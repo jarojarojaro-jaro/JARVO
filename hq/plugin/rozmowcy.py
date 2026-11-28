@@ -1,4 +1,4 @@
-"""Rozmówcy panelu w silniku (centrum §1, §3): lista z konfiguracji, stałe wątki, sesja tematu i stan co 2 s.
+"""Rozmówcy panelu w silniku (centrum §1, §3): lista z konfiguracji, stałe wątki, sesja tematu i stan na bieżąco.
 
 - **Lista**: `agenci.rozmowcy` (flota z `telegram_topic`, wpisy sesje.json z `panel.zaplecze = omp` przez
   `omp_sesje.rozmowcy`); temat Telegrama rozmówcy floty z `tematy.temat`. `synchronizuj` zapisuje ją w rozmowy.db
@@ -9,7 +9,9 @@
 - **Stan** (wspólny słownik): `pracuje | czeka | wolny | terminal | kolejka | offline`. Hermes z przebiegów wątku
   (zgoda albo pytanie `[[czeka-na-tak]]` = czeka); omp z `omp_sesje.stan` (blokada, dzierżawa, skrzynka). Zmiana
   idzie zdarzeniem `rozmowca.stan` w strumieniu (bez odpytywania przeglądarki); `czeka`/`kolejka` dłużej niż 2 min
-  (D2: „nigdy ciche czekanie”) dostaje w zdarzeniu `powiadom: true` raz.
+  (D2: „nigdy ciche czekanie”) dostaje w zdarzeniu `powiadom: true` raz. Rundę `stany` silnik woła co 2 s i od razu
+  po zmianie stanu przebiegu w wątku rozmówcy (`watki`) albo plików omp (`sygnatura_omp`: sam `stat` stan.json,
+  `nowe/`, `zrobione/`, `bledy/` skrzynki i pliku sesji); wpisy sesje.json czytane ponownie tylko po zmianie pliku.
 - **Raporty rutyn** (`raporty`, z archiwum Aktualizacji): rutyna z `attach_to_session` trafia do sesji tematu
   lustrem Hermesa (`[Cron delivery: …]`, oś: `rutyna`). Temat bez trasy bramy (nikt w nim jeszcze nie pisał) nie ma
   sesji, więc lustro przepada; wtedy raport rozmówcy floty (bez koordynatora, temat General) idzie do jego wątku jako
@@ -45,6 +47,11 @@ class Serwis:
         self._powiadomione: set[str] = set()
         self._sync_at = 0.0
         self._temat_at = 0.0
+        self._wpisy: dict[str, Any] = {}
+        self._wpisy_syg: tuple | None = None
+        self._cele_omp: list[str] = []                   # cele rozmówców omp z ostatniej rundy (czujnik plików)
+        self._sesje_pliki: dict[str, tuple] = {}        # klucz wpisu → (sygnatura katalogu sesji, plik sesji)
+        self.watki: frozenset[str] = frozenset()        # wątki rozmówców (silnik: budzenie po zmianie przebiegu)
 
     # ------------------------------------------------------------------------------------------- lista
     def konfiguracja(self) -> list[dict]:
@@ -200,21 +207,70 @@ class Serwis:
         return {"stan": st.get("stan") if st.get("stan") in STANY else "offline", "czeka": int(st.get("czeka") or 0),
                 "powod": st.get("powod") or "", "terminal_od": st.get("terminal_od")}
 
+    def wpisy_omp(self) -> dict:
+        """`omp.wpisy` z pamięci; sesje.json czytany ponownie tylko po zmianie (i-węzeł, mtime, rozmiar)."""
+        if self.omp is None:
+            return {}
+        plik = self.dane / "jarvo" / "konfig" / getattr(self.omp, "PLIK_KONFIGURACJI", "sesje.json")
+        try:
+            s = plik.stat()
+            syg = (s.st_ino, s.st_mtime_ns, s.st_size)
+        except OSError:
+            syg = None
+        if syg is None or syg != self._wpisy_syg:
+            try:
+                self._wpisy = self.omp.wpisy(self.dane)
+            except Exception:
+                self._wpisy, syg = {}, None
+            self._wpisy_syg = syg
+        return self._wpisy
+
+    def _plik_sesji(self, w) -> Path | None:
+        """Plik sesji omp wpisu; katalog sesji przeszukiwany ponownie tylko po jego zmianie (nowy plik)."""
+        try:
+            s = w.sesje.stat() if w.sesje is not None else None
+        except OSError:
+            s = None
+        syg = (str(w.sesje), s.st_ino, s.st_mtime_ns) if s else None
+        stary = self._sesje_pliki.get(w.klucz)
+        if stary is not None and syg is not None and stary[0] == syg:
+            return stary[1]
+        plik = self.omp.plik_sesji(w)
+        self._sesje_pliki[w.klucz] = (syg, plik)
+        return plik
+
+    def sygnatura_omp(self) -> tuple:
+        """Sam `stat` (mtime, rozmiar) plików, których zmiana zmienia stan albo oś rozmówców omp: stan.json skrzynki,
+        katalogi `nowe/`, `zrobione/`, `bledy/` i plik sesji. Czujnik silnika porównuje kolejne sygnatury."""
+        wpisy = self.wpisy_omp()
+        out = []
+        for cel in self._cele_omp:
+            w = wpisy.get(cel)
+            if w is None or getattr(w, "blad", "") or w.skrzynka is None:
+                continue
+            for p in (w.plik_stanu, w.nowe, w.zrobione, w.bledy, self._plik_sesji(w)):
+                if p is None:
+                    continue
+                try:
+                    s = p.stat()
+                    out.append((str(p), s.st_mtime_ns, s.st_size))
+                except OSError:
+                    out.append((str(p), None, None))
+        return tuple(out)
+
     def stany(self) -> list[dict]:
-        """Jedna runda stanów (wątek tła silnika co 2 s); zmiany idą zdarzeniem `rozmowca.stan`."""
+        """Jedna runda stanów (wątek tła silnika: co 2 s i po budzeniu); zmiany idą zdarzeniem `rozmowca.stan`."""
         teraz = self.zegar()
         if teraz - self._sync_at >= SYNCHRONIZUJ_S:
             self.synchronizuj()
         if teraz - self._temat_at >= TEMAT_S:
             self.sesje_tematow()
-        wpisy: dict[str, Any] = {}
-        if self.omp is not None:
-            try:
-                wpisy = self.omp.wpisy(self.dane)
-            except Exception:
-                wpisy = {}
+        wpisy = self.wpisy_omp()
         zmienione = []
-        for r in self.db.rozmowcy():
+        rozmowcy = self.db.rozmowcy()
+        self.watki = frozenset(r["watek_id"] for r in rozmowcy if r.get("watek_id"))
+        self._cele_omp = [r["cel"] for r in rozmowcy if r["zaplecze"] == "omp"]
+        for r in rozmowcy:
             st = self._stan_omp(r, wpisy) if r["zaplecze"] == "omp" else self._stan_hermes(r)
             if r["zaplecze"] == "omp" and r.get("watek_id") and r["cel"] in wpisy:
                 self._os_omp(r, wpisy[r["cel"]])

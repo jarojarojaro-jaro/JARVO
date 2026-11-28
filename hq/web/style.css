@@ -2067,11 +2067,12 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 @container app (max-width: 639px) {
   .j-uklad { padding: 0; gap: 0; }
   .j-glowna { gap: 0; }
-  .j-gora { height: 52px; padding: 0 0 0 4px; gap: 6px; }
+  /* górny bezpieczny obszar (iPhone z wycięciem, viewport-fit=cover): belka i nagłówek paska schodzą pod zegar */
+  .j-gora { height: calc(52px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 0 0 4px; gap: 6px; }
   .j-gora .j-wspolna { display: none; }
   /* pasek na telefonie: nowa rozmowa jako ikona w belce, Aktualizacje, Mózg i Ustawienia w lewym dolnym rogu */
   .j-pasek { width: min(320px, 86%); padding: 0 10px; }
-  .j-pasek-g { height: 60px; padding: 0 4px 0 8px; }
+  .j-pasek-g { height: calc(60px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 4px 0 8px; }
   .j-uklad .j-pisz { display: inline-grid; width: 44px; height: 44px; }
   .j-uklad .j-zamknij-pasek, .j-pasek > .j-nowa, .j-pasek > .j-nawig.is-gora { display: none; }
   .j-nawig .j-tylko-telefon { display: list-item; }
@@ -2099,9 +2100,12 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-komp-pole, .j-komp-w.is-start .j-komp-pole { font-size: 16px; padding: 12px 14px 4px; min-height: 50px; }
   .j-zywo { left: 8px; right: 8px; }
   .j-zywo-n { display: none !important; }
-  .j-komp-w.is-start { position: sticky; bottom: 0; order: 3; }
-  .j-wyslij { width: 40px; height: 40px; }
-  .j-do { height: 40px; }
+  /* z-index: przyklejone pole to osobny kontekst nakładania, a kafelki pod nim (pozycjonowane, dalej w DOM) malowały
+     się na liście „Do:” (28.11 IMG_1167: lista agentów przezroczysta, ikony kafelków na niej) */
+  .j-komp-w.is-start { position: sticky; bottom: 0; order: 3; z-index: 5; }
+  /* cele dotyku 44 px (iOS HIG; karta t_50114e55 p. 4: 42 cele poniżej 44 px w jednej rozmowie) */
+  .j-wyslij { width: 44px; height: 44px; }
+  .j-do { height: 44px; }
   .j-do-x { width: 30px; height: 30px; }
   .j-do-jeden { display: none; }
   .j-komp-pod { white-space: normal; font-size: 12px; }
@@ -2113,7 +2117,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-start-os { order: 1; }
   .j-start-pod { order: 2; margin: 0 0 12px; gap: 12px; }
   .j-zgoda-b .j-btn, .j-blad-b .j-btn { height: 40px; }
-  .j-wiersz-m { width: 40px; height: 40px; }
+  .j-wiersz-m { width: 44px; height: 44px; }
   .j-okno.j-podglad { width: 100%; height: 100%; }
   .j-witaj { font-size: 27px; }
   .j-poz { padding: 16px 16px 22px; }
@@ -2123,12 +2127,15 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz-cel { height: 40px; }
   .j-glos-p { right: auto; left: 0; width: min(280px, calc(100vw - 32px)); }
   .j-got-w .j-btn { height: 40px; }
-  .j-podp-x { width: 40px; height: 40px; opacity: 1; }
+  .j-podp-x { width: 44px; height: 44px; opacity: 1; }
+  .jarvo-app .j-got-x { width: 44px; height: 44px; }
+  .j-kroki-b { min-height: 44px; height: auto; }
+  .j-msg-akcje .j-btn { min-width: 44px; min-height: 44px; }
+  .j-md-kod-b { height: 44px; padding: 0 12px; }
   .j-odznaka { height: 32px; }
-  .j-btn-cichy.is-ikona { width: 40px; height: 40px; }
+  .j-btn-cichy.is-ikona { width: 44px; height: 44px; }
   .j-wiersz-w { min-height: 44px; }
   .j-szukaj { height: 44px; }
-  .j-wiersz-m { width: 40px; height: 40px; }
   .j-szuflada, .j-szuflada.is-szeroka { width: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); border-left: 0; }
   .j-szuflada[data-widok="lista"] .j-sz-glowna, .j-szuflada[data-widok="sekcja"] .j-sz-nav { display: none; }
   .jarvo-app .j-na-telefonie { display: flex; }
@@ -2204,7 +2211,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* „Inne rozmowy ▾” pod rozmówcami */
 .j-pasek-rozm > .j-inne { display: flex; align-items: center; gap: 8px; width: calc(100% + 16px); height: 40px; font-size: 13px; font-weight: 600; color: var(--j-tekst); }
 .j-pasek-rozm > .j-inne small { margin-left: auto; font: 400 10.5px var(--j-font-mono); color: var(--j-tekst-3); }
-.j-dok-rozm { display: flex; justify-content: space-around; gap: 1px; background: var(--j-rowek); padding: 0 0 env(safe-area-inset-bottom); }
+/* tło paska, nie rowka: dolny bezpieczny obszar iPhone'a (padding) był czarną plamą pod paskiem (karta t_50114e55 p. 2) */
+.j-dok-rozm { display: flex; justify-content: space-around; gap: 0; background: var(--j-tlo-pasek); padding: 0 0 env(safe-area-inset-bottom); }
 .j-dok-rozm a { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 56px; min-height: 52px;
   font: 500 10px var(--j-font-mono); letter-spacing: .04em; color: var(--j-tekst-2); text-decoration: none; background: var(--j-tlo-pasek); }
 .j-dok-rozm a span:not(.j-rozm-av) { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2643,6 +2651,28 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-osf-w.is-dziecko { margin-left: calc(var(--j-osf-poziom, 1) * 12px); }
   .j-osf-pelny { padding: 10px 12px 14px; }
 }
+/* szukanie (JARO 28.11): pole nad filtrami (.j-szukaj z paska, na telefonie 44 px i 16 px tekstu bez powiększania
+   strony w Safari), × własny zamiast systemowego; wynik z wielu dni ma dzień nad godziną, trafienia w <mark>, fragment
+   promptu albo wyniku w drugim rzędzie (≤ 2 linie) */
+.j-osf-szukaj { display: flex; align-items: center; gap: 4px; padding: 10px 12px; box-shadow: inset 0 -1px 0 var(--j-linia); }
+.j-osf-szukaj:has(+ .j-osf-filtr) { padding-bottom: 0; box-shadow: none; }
+.j-osf-szukaj .j-szukaj { flex: 1; min-width: 0; height: 34px; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); }
+.j-osf-szukaj .j-szukaj:focus-within { box-shadow: inset 0 0 0 1px var(--j-linia-mocna); }
+.jarvo-app .j-osf-szukaj input:focus-visible { outline: none !important; }   /* fokus na całym polu, jak .j-komp */
+.j-osf-szukaj .j-szukaj:has(input:focus-visible) { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
+.j-osf-szukaj input::-webkit-search-cancel-button { display: none; -webkit-appearance: none; }
+.j-osf-dz { display: block; font-size: 10.5px; color: var(--j-tekst-3); }
+.j-osf-traf { padding: 0 1px; border-radius: 2px; background: var(--j-uwaga-linia); color: var(--j-tekst); }
+.j-osf-l > .j-osf-frag { grid-column: 2 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal;
+  font-size: 12.5px; line-height: 18px; color: var(--j-tekst-2); overflow-wrap: anywhere; }
+.j-osf-frag b { margin-right: 6px; font: 500 10px/18px var(--j-font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--j-tekst-3); }
+.j-osf-ul.is-laduje { opacity: .6; transition: opacity .2s var(--j-ease); }
+.j-osf-wiecej { margin: 0; padding: 10px 12px; font-size: 12.5px; color: var(--j-tekst-3); box-shadow: inset 0 1px 0 var(--j-linia); }
+@container app (max-width: 640px) {
+  .j-osf-szukaj .j-szukaj { height: 44px; }
+  .j-osf-szukaj input { font-size: 16px; }
+  .j-osf-ul.is-szukanie .j-osf-l { grid-template-areas: "godz kto czas stan" "godz tytul tytul zas"; }
+}
 /* @@pakiet rdzen */
 /* @@pakiet stopka */
 /* stopka kompozytora (33-stopka.js), TARS: model, wysiłek i tryb szybki jako segmenty zrośnięte z „Do:” (rowek 1 px),
@@ -2717,7 +2747,11 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-wm-pusto { padding: 18px 16px; color: var(--j-tekst-3); font-size: 13px; }
 .j-wys.is-wysilek { width: min(264px, calc(100vw - 16px)); }
 .j-ww { --ww-red: #E0261B; --ww-amber: #E8B56D; }
-.j-ww-zegar { display: block; width: calc(100% - 20px); margin: 10px 10px 0; cursor: pointer; touch-action: none; }
+/* tarcza: trzy SVG jednej wielkości (tło, wskazówka, oś z nazwą); wskazówka to osobny element obracany transformacją
+   CSS, więc animuje ją kompozytor bez przerysowania tarczy z filtrami (28.11: 45 kl./s i zadania po 60 ms przy CPU 4×) */
+.j-ww-zegar { position: relative; display: block; width: calc(100% - 20px); margin: 10px 10px 0; cursor: pointer; touch-action: none; }
+.j-ww-zegar > svg { display: block; width: 100%; height: auto; }
+.j-ww-zegar > svg + svg { position: absolute; inset: 0; height: 100%; pointer-events: none; }
 .j-ww-ramka { fill: none; stroke: url(#j-ww-stal); stroke-width: 4; }
 .j-ww-redline { fill: none; stroke: var(--ww-red); stroke-width: 7; opacity: .85; }
 .j-ww-tor { fill: none; stroke: rgba(255, 255, 255, .08); stroke-width: 2; }
@@ -2730,7 +2764,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-ww-tik.is-red text { fill: #B4473F; }
 .j-ww-tik.is-on text { fill: #FFFFFF; }
 .j-ww-tik.is-red.is-on text { fill: #FF4A3D; }
-.j-ww-wsk { transform-origin: 140px 124px; transform-box: view-box; transition: transform .55s cubic-bezier(.3, 1.5, .45, 1); }
+.j-ww-wsk { transform-origin: 50% 54.386%; transition: transform .55s cubic-bezier(.3, 1.5, .45, 1); will-change: transform; }
 .j-ww-wsk path { fill: #FF3B2F; filter: drop-shadow(0 0 5px rgba(255, 59, 47, .7)); }
 .j-ww-os2 { fill: #111114; }
 .j-ww-tytul { fill: #F5F4F0; font: 700 17px var(--j-font-naglowek); letter-spacing: .16em; }
@@ -2760,17 +2794,38 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   font: 600 13px var(--j-font-ui); cursor: pointer; transition: background .2s var(--j-ease); }
 .j-wk-btn:hover, .j-wk-btn:focus-visible { background: var(--j-akcent-hover); outline: none; }
 .j-wk-btn.is-cichy { margin: 12px 16px 16px; background: none; color: var(--j-tekst); box-shadow: inset 0 0 0 1px var(--j-linia-2); }
-@media (prefers-reduced-motion: reduce) { .j-wys { animation: none; } .j-ww-wsk, .j-ww-pelny, .j-wk-pier .j-pier-w { transition: none; } }
+/* telefon: wysuwka jako arkusz od dołu ekranu na całą szerokość, z zasłoną (33-stopka.js Wysuwka); przy klawiaturze
+   przy górze widocznego obszaru (--j-vtop, --j-vh z 06-tokeny.js), cele dotyku 44 px, pola 16 px (iOS nie powiększa) */
+.j-wys-tlo { position: fixed; inset: 0; z-index: 69; background: var(--j-zaslona); touch-action: none; animation: j-pojaw .18s var(--j-ease); }
+.j-wys.is-arkusz { left: 0; right: 0; bottom: 0; width: auto; max-height: min(82dvh, calc(var(--j-vh, 100dvh) - 40px));
+  padding-bottom: env(safe-area-inset-bottom, 0px); overscroll-behavior: contain; animation: j-arkusz-in .26s var(--j-serwo); }
+@keyframes j-arkusz-in { from { transform: translateY(100%); } to { transform: none; } }
+.j-wys.is-arkusz .j-wys-g { padding: 16px 16px 12px; }
+.j-wys.is-arkusz .j-wm-szukaj { height: 44px; margin: 10px 12px 6px; }
+.j-wys.is-arkusz .j-wm-szukaj input, .j-wys.is-arkusz .j-wk-komp-f input { font-size: 16px; }
+.j-wys.is-arkusz .j-wm-g, .j-wys.is-arkusz .j-wm-m { min-height: 44px; }
+.j-wys.is-arkusz .j-ww-zegar { width: min(300px, calc(100% - 20px)); margin: 10px auto 0; }
+.j-wys.is-arkusz .j-ww-suwak { width: min(300px, calc(100% - 40px)); height: 44px; margin: 2px auto 10px; }
+.j-wys.is-arkusz .j-wk-komp-f input, .j-wys.is-arkusz .j-wk-btn { height: 44px; }
+/* arkusz modelu na telefonie: wiersz „Wysiłek myślenia” przechodzi do tarczy (w rozmowie z „Do:” pigułki wysiłku brak) */
+.j-wm-wys { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--j-linia);
+  background: none; color: var(--j-tekst-2); font: 500 13.5px var(--j-font-ui); text-align: left; cursor: pointer; }
+.j-wm-wys b { font: 600 11px var(--j-font-mono); letter-spacing: .1em; color: var(--j-tekst); }
+.j-wm-wys .j-i { color: var(--j-tekst-3); }
+.j-wm-wys:active { background: var(--j-tlo-3); }
+@media (prefers-reduced-motion: reduce) { .j-wys, .j-wys.is-arkusz, .j-wys-tlo { animation: none; } .j-ww-wsk, .j-ww-pelny, .j-wk-pier .j-pier-w { transition: none; } }
 @container app (max-width: 639px) {
   .j-pig-w .j-pig.is-fast, .j-do + .j-pig-w .j-pig.is-zb, .j-komp-pasek .j-do-l { display: none; }
-  .j-pig { padding: 0 8px; height: 40px; }
+  .j-pig { padding: 0 8px; height: 44px; }
   .j-pig-w .j-pig { flex: 0 1 auto; min-width: 0; overflow: hidden; }
-  /* telefon: model ma pierwszeństwo (krótka nazwa, przy braku miejsca wielokropek), wysiłek, limit i kontekst same znaki */
-  .j-pig-w .j-pig:first-child { flex: 0 1 auto; display: block; line-height: 40px; text-overflow: ellipsis; }
-  .j-pig-w .j-pig.is-zb { flex: none; }
+  /* telefon: model ma pierwszeństwo (krótka nazwa, przy braku miejsca wielokropek), wysiłek, limit i kontekst same znaki;
+     w rozmowie z „Do:” wysiłek jest w arkuszu modelu (wiersz „Wysiłek myślenia”), na pigułkę nie ma miejsca */
+  .j-pig-w .j-pig:first-child { flex: 0 1 auto; display: block; line-height: 44px; text-overflow: ellipsis; }
+  .j-pig-w .j-pig.is-zb { flex: none; min-width: 44px; justify-content: center; }
   .j-pig.is-zb > span:not(.j-sr), .j-pig-l > span:last-child, .j-pig-k > span { display: none; }
   .j-pig-l, .j-pig-k { padding: 0 6px; }
   .j-komp-pasek { gap: 4px; }
+  :root[data-klawiatura] .j-wys.is-arkusz { top: var(--j-vtop, 0px); bottom: auto; max-height: var(--j-vh, 100dvh); padding-bottom: 0; }
 }
 /* @@pakiet rdzen */
 /* przycisk „Na żywo” (41-na-zywo.js): stały w pasku pracy i przy pasku podagentów; ikona urządzenia, napis, nazwa

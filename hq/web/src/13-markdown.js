@@ -479,7 +479,7 @@ function BlokKodu({ jezyk, kod }) {
 }
 
 // tekst wiadomości jako Markdown. Strumień: stały początek (do ostatniej pustej linii poza kodem) parsowany raz,
-// ogon na nowo co klatkę animacji (delty przychodzą co ≤ 50 ms, rysujemy najwyżej raz na klatkę)
+// ogon na nowo przy każdej zmianie (delty wchodzą do sklepu najwyżej raz na klatkę animacji, 11-strumien.js)
 // sparsowane bloki po tekście (ostatnie 300): wiadomość montowana znowu (powrót do rozmowy, przełączanie) nie parsuje
 // się od nowa; ogon strumienia (`ogon`, inny co klatkę) parsuje się bez pamięci
 const mdPamiec = new Map();
@@ -492,32 +492,8 @@ function blokiZPamieci(tekst) {
 }
 const BlokiMd = React.memo ? React.memo(({ tekst, pomin, ogon }) => renderujBloki(ogon ? Md.parsuj(tekst) : blokiZPamieci(tekst), { pomin })) : null;
 
-// Jedno rysowanie naraz, z najnowszym tekstem: kolejna delta nie anuluje czekającej klatki (inaczej przy deltach
-// częstszych niż klatki, np. w karcie w tle, gdzie klatek nie ma, tekst stałby do końca odpowiedzi); gdy klatki
-// nie przychodzą, rysuje zegar po 100 ms (w tle przeglądarka i tak tnie go do 1 na sekundę).
-function useKlatka(wartosc, wlaczone) {
-  const [w, setW] = useState(wartosc);
-  const najnowsza = useRef(wartosc);
-  const plan = useRef(null);
-  najnowsza.current = wartosc;
-  const odwolaj = () => {
-    if (!plan.current) return;
-    cancelAnimationFrame(plan.current.r);
-    clearTimeout(plan.current.t);
-    plan.current = null;
-  };
-  useEffect(() => {
-    if (!wlaczone) { odwolaj(); setW(wartosc); return; }
-    if (plan.current) return;
-    const rysuj = () => { odwolaj(); setW(najnowsza.current); };
-    plan.current = { r: requestAnimationFrame(rysuj), t: setTimeout(rysuj, 100) };
-  }, [wartosc, wlaczone]);
-  useEffect(() => odwolaj, []);
-  return wlaczone ? w : wartosc;
-}
-
 function TrescMd({ tekst, zywy = false, pomin = null, klasa }) {
-  const t = useKlatka(String(tekst || ""), zywy);
+  const t = String(tekst || "");
   if (!zywy) return html`<div class=${cx("j-md", klasa)}><${BlokiMd} tekst=${t} pomin=${pomin}/></div>`;
   const g = Md.granica(t);
   return html`<div class=${cx("j-md", klasa)}><${BlokiMd} tekst=${t.slice(0, g)} pomin=${pomin}/><${BlokiMd} tekst=${t.slice(g)} pomin=${pomin} ogon/></div>`;

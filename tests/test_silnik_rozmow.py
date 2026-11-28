@@ -271,6 +271,33 @@ def test_strumien_powtorka_od_kursora(swiat):
     assert ("reset", {"powod": "epoka"}) in [(t, d) for _i, t, d in reset]
 
 
+def test_granica_tekstu_przed_narzedziem(swiat):
+    """Tekst czekający na wspólną deltę idzie przed ramką narzędzia, a start narzędzia po tekście niesie
+    `granica: [indeks, ts]` z indeksem = długość tekstu wysłanego do tej chwili; migawka (`widok`) ma te `granice`."""
+    out = swiat.nowy("@teste2ea [wolno:3] granica")
+    pid = out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "pracuje")
+    r = swiat.sil.rejestr
+    ts = time.time()
+
+    async def wstrzyknij():
+        r._zdarzenie(pid, {"event": "message.delta", "delta": "Przed narzędziem.", "timestamp": ts})
+        r._zdarzenie(pid, {"event": "tool.started", "tool": "terminal", "preview": "ls", "timestamp": ts + 0.01})
+        return r.widok(r.db.przebieg(pid))
+
+    migawka = asyncio.run_coroutine_threadsafe(wstrzyknij(), swiat.sil.loop).result(5)
+    ramki = [(t, d) for t, d in swiat.ramki() if d.get("id") == pid and t in ("przebieg.delta", "przebieg.narzedzie")]
+    i = next(i for i, (t, d) in enumerate(ramki) if t == "przebieg.narzedzie" and d["krok"]["narzedzie"] == "terminal")
+    przed = "".join(d["tekst"] for t, d in ramki[:i] if t == "przebieg.delta")
+    assert przed.endswith("Przed narzędziem.")
+    assert ramki[i][1]["granica"] == [len(przed), ts + 0.01]
+    assert not any("Przed" in d["tekst"] for t, d in ramki[i + 1:] if t == "przebieg.delta")
+    # pierwszy krok atrapy (read_file) przyszedł przed tekstem: bez granicy
+    assert "granica" not in next(d for t, d in ramki if t == "przebieg.narzedzie" and d["krok"]["narzedzie"] == "read_file")
+    assert migawka["granice"] == [[len(przed), ts + 0.01]] and migawka["tekst_dotad"] == przed
+    swiat.do_stanu(pid, "gotowe")
+
+
 # ----------------------------------------------------------------------------------------------- restart, Ponów
 
 def test_restart_silnika_przebieg_odlaczony(swiat):

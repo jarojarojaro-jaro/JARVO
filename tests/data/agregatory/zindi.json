@@ -1,0 +1,73 @@
+{
+ "data": [
+  {
+   "end_time": "2026-12-13T04:59:00.000Z",
+   "entries_close_at": null,
+   "id": "GenAI-for-Good-Challenge",
+   "image": "https://zindi-public-release.s3.eu-west-2.amazonaws.com/uploads/competition/image/775/thumb_ab7522ce-d479-443b-a8bc-dae9bc950fa3.png",
+   "is_access_restricted": false,
+   "is_beginner_friendly": false,
+   "is_participant": false,
+   "kind": "competition",
+   "open": true,
+   "organization": "IEEE Humanitarian Technologies x UNDP",
+   "participations_count": 858,
+   "reward": "$40 000 USD",
+   "reward_type": "prize",
+   "sealed": false,
+   "secret_code_required": false,
+   "show_ranks": false,
+   "start_time": "2026-11-05T16:30:00.000Z",
+   "title": "GenAI for Good Challenge: Cities Edition (Phase 1 Technical Assessment)",
+   "cohort": false
+  },
+  {
+   "end_time": "2027-02-05T22:00:00.000Z",
+   "entries_close_at": null,
+   "id": "ai-agents-for-ran-challenge",
+   "image": "https://zindi-public-release.s3.eu-west-2.amazonaws.com/uploads/competition/image/780/thumb_9a081dc7-5a00-4662-85ad-ea557b9b8d0c.jpg",
+   "is_access_restricted": false,
+   "is_beginner_friendly": false,
+   "is_participant": false,
+   "kind": "competition",
+   "open": true,
+   "organization": "ITU",
+   "participations_count": 404,
+   "reward": "€30 000 EUR",
+   "reward_type": "prize",
+   "sealed": false,
+   "secret_code_required": false,
+   "show_ranks": false,
+   "start_time": "2026-11-27T12:00:00.000Z",
+   "title": "AI Agents for RAN Challenge",
+   "cohort": false
+  },
+  {
+   "end_time": "2026-11-28T08:00:00.000Z",
+   "entries_close_at": "2026-11-28T07:55:00.000Z",
+   "id": "indabax-drc",
+   "image": "https://zindi-public-release.s3.eu-west-2.amazonaws.com/uploads/competition/image/786/thumb_107170f0-9099-4616-8a2b-22be1f067e09.jpeg",
+   "is_access_restricted": true,
+   "is_beginner_friendly": false,
+   "is_participant": false,
+   "kind": "hackathon",
+   "open": false,
+   "organization": "IndabaX",
+   "participations_count": 49,
+   "reward": "$450 USD",
+   "reward_type": "prize",
+   "sealed": false,
+   "secret_code_required": true,
+   "show_ranks": true,
+   "start_time": "2026-11-23T22:00:00.000Z",
+   "title": "IndabaX DRC 2026: Kongo MT Challenge",
+   "cohort": false
+  }
+ ],
+ "meta": {
+  "total_count": 528,
+  "open_count": 9,
+  "closed_count": 519,
+  "per_page": 3
+ }
+}

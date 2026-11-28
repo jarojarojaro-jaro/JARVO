@@ -60,6 +60,10 @@ Stany (nazwy dokładnie jak w `przebiegi.stan`): `kolejka` (powód `start` | `za
   Drugie Ponów tego samego przebiegu zwraca ponowienie, które trwa albo się udało (bez drugiej wysyłki); po
   ponowieniu anulowanym albo nieudanym Ponów tworzy następne.
 - **Koniec**: każde przejście do stanu końcowego (też `anulowane` i `wlaczony`) wysyła `przebieg.koniec`.
+- **Strumień**: tekst bramy sklejany do 30 ms w jedną `przebieg.delta` (sesja omp: partia ogona od razu); przed każdą
+  inną ramką przebiegu (narzędzie, komentarz, myśl, podagent, zgoda, stan, koniec) czekający tekst idzie najpierw.
+  `przebieg.narzedzie` start po tekście niesie `granica: [indeks, ts]` (indeks = długość wysłanego tekstu w jednostkach
+  UTF-16, `dl16`, jak indeksy cięć), ten sam zapis jest w `Dziennik.granice` i w migawce (`widok`: `granice`).
 - **Restart dashboardu** (`uruchom`): `kolejka`/`dopisany` zostają (`dopisany` zapamiętane jako niepewne), `wysylanie` wysyła to samo ciało z tym samym
   kluczem (brama zwraca istniejący przebieg), przebiegi z `run_id` dostają `odlaczony` i odpytywanie (strumienia
   `/events` nie da się podpiąć drugi raz).
@@ -173,8 +177,11 @@ CISZA_S = 90.0
 ZGUBIONY_404_S = 60.0
 ZGUBIONY_S = 600.0
 ODPYTANIE_S = 2.0
-DELTA_S = 0.05
-OMP_ODSTEP_S = 0.5      # stan i ogon tury sesji omp (tylko w trakcie przebiegu)
+DELTA_S = 0.03         # tekst bramy Hermesa sklejany w jedną `przebieg.delta` (sesje omp: od razu po partii ogona)
+OMP_ODSTEP_S = 0.5     # pełny odczyt stanu sesji omp (skrzynka, wpis, gorące pola) i odpytywanie przebiegu w skrzynce
+OMP_SZYBKO_S = 0.05    # w trakcie tury: `stat` pliku tury, ogon czytany tylko, gdy plik urósł
+OMP_BRAK_S = 10.0      # wiadomości nie ma w skrzynce tyle sekund z rzędu = `zgubione`
+GRANICE_MAKS = 200     # granice tekst/narzędzie pamiętane w dzienniku przebiegu
 TEKST_MAKS = 256 * 1024
 MYSL_MAKS = 2048
 PODGLAD_MAKS = 500
@@ -244,6 +251,12 @@ def czas_zgody_z_configu(sciezka: Path | str) -> float:
     return ZGODA_DOMYSLNIE_S
 
 
+def dl16(tekst: str) -> int:
+    """Długość tekstu w jednostkach UTF-16, jak `String.length` w przeglądarce: indeksy cięć i granic dymka (emoji
+    spoza BMP to dwie jednostki, więc licząc znakami Pythona front ciąłby w połowie znaku)."""
+    return len(tekst.encode("utf-16-le")) // 2
+
+
 def watek_krotki(w: Mapping) -> dict:
     """WatekKrotki (pozycja listy) z wiersza `Rozmowy.watek`."""
     return {k: w.get(k) for k in ("id", "tytul", "przypiety", "archiwum", "usuniety_at", "rodzaj", "kanal", "czlonkowie",
@@ -275,6 +288,9 @@ class Dziennik:
         self.zaplanowana = False
         self.dopisane: dict[str, str] = {}        # dopiski tego celu po końcu tury: id → wrocil | wlaczony | sprawdz
         self.ciecia: list[dict] = []               # dopiski właściciela w trakcie tury: {wpis, tekst (długość), ts}
+        # granice tekst/narzędzie: [indeks w tekście, ts kroku] przy starcie narzędzia, gdy od poprzedniej przybył tekst
+        self.granice: list[list] = []
+        self.granica_od = 0
 
     def dopisz(self, tekst: str) -> None:
         if not tekst:
@@ -335,6 +351,8 @@ class Rejestr:
         self.omp = None
         self.omp_dane: Path | None = None
         self._omp_sledzone: dict[str, asyncio.Task] = {}
+        # zmiana stanu przebiegu (silnik: budzi pętlę stanów rozmówców, gdy przebieg jest w wątku rozmówcy)
+        self.po_zmianie: Callable[[dict], Any] | None = None
         self._auto_proby: dict[str, str] = {}         # wiadomość z kolejki → tura, do której dyspozytor już próbował
 
     # =========================================================================================== pomocnicze
@@ -390,10 +408,11 @@ class Rejestr:
         out["dlugo"] = p["id"] in self._dlugo
         out["lustro_nie"] = '"nie_doszlo"' in str(p.get("lustro") or "")     # „nie doszło do Telegrama” (lustro.py)
         if tekst:
-            # bez tekstu czekającego na wspólną deltę (≤ 50 ms): ten przyjdzie jako `przebieg.delta` z seq > `seq`
+            # bez tekstu czekającego na wspólną deltę (≤ 30 ms): ten przyjdzie jako `przebieg.delta` z seq > `seq`
             out["tekst_dotad"] = (dz.tekst[:len(dz.tekst) - len(dz.oczekuje)] if dz.oczekuje else dz.tekst) if dz else ""
             out["kroki_dotad"] = list(dz.kroki) if dz else list(p.get("kroki") or [])
             out["ciecia"] = list(dz.ciecia) if dz else []
+            out["granice"] = [list(g) for g in dz.granice if g[0] <= dl16(out["tekst_dotad"])] if dz else []
             out["seq"] = self.hub.kursor()
         return out
 
@@ -402,15 +421,18 @@ class Rejestr:
         stoi nad dopiskiem. Cięcia idą w migawce (`widok`), żeby przeładowana karta dzieliła dymek tak samo."""
         dz = self._dzienniki.get(pid)
         if dz is not None and not any(c["wpis"] == wpis["id"] for c in dz.ciecia):
-            dz.ciecia.append({"wpis": wpis["id"], "tekst": len(dz.tekst) - len(dz.oczekuje), "ts": wpis["utworzony_at"]})
+            dz.ciecia.append({"wpis": wpis["id"], "tekst": dl16(dz.tekst) - dl16(dz.oczekuje), "ts": wpis["utworzony_at"]})
 
     def _nadaj(self, p: Mapping, typ: str, dane: dict) -> None:
+        if typ != "przebieg.delta":     # czekający tekst przed każdą inną ramką: kolejność tekst/krok jak w turze
+            self._wyslij_delte(p["id"])
         if p.get("zrodlo") == "nadzor" and typ in ("przebieg.delta", "przebieg.komentarz", "przebieg.mysl"):
             return          # nadzór niczego nie streamuje: „[SILENT]” nigdy nie trafia do przeglądarki
         self.hub.nadaj(typ, {"id": p["id"], "watek_id": p["watek_id"], "agent": p["agent"], **dane},
                        watek_id=p["watek_id"])
 
     def _nadaj_stan(self, p: Mapping) -> None:
+        self._wyslij_delte(p["id"])     # `przebieg.stan` i `przebieg.koniec` po tekście, który już przyszedł
         self.hub.nadaj("przebieg.stan", {"przebieg": self.widok(p, tekst=False)}, watek_id=p["watek_id"])
 
     def _zapisz_goraca(self, p: Mapping, *, zawsze: bool = False) -> dict:
@@ -463,6 +485,11 @@ class Rejestr:
                                                "stan": stan, "blad": nowy.get("blad")}, watek_id=nowy["watek_id"])
         if stan != stary:
             self._status_watku(nowy["watek_id"])
+            if self.po_zmianie is not None:
+                try:
+                    self.po_zmianie(nowy)
+                except Exception as exc:                 # budzik stanów to dodatek: przejście idzie dalej
+                    self.log(f"jarvo-hq: przebieg {pid}: po zmianie {type(exc).__name__}")
         return nowy
 
     def _zmien(self, p: Mapping, **pola) -> dict:
@@ -753,7 +780,8 @@ class Rejestr:
     # =========================================================================================== zaplecze omp
     # Przebieg rozmówcy omp (centrum §3.2): wiadomość idzie do skrzynki sesji (omp_sesje.wyslij, klucz = id
     # przebiegu), turę prowadzi proces skrzynki. Stany: przyjety(kolejka | terminal) → pracuje → gotowe | blad;
-    # ogon pliku tury co 0,5 s daje te same `przebieg.delta` i `przebieg.narzedzie` co brama Hermesa.
+    # ogon pliku tury (stat co 0,05 s, odczyt przy przyroście) daje te same `przebieg.delta` i `przebieg.narzedzie`
+    # co brama Hermesa; linia `koniec` tury kończy przebieg od razu, stan skrzynki (co 0,5 s) jest zapasem.
     def _wpis_omp(self, p: Mapping):
         if self.omp is None or self.omp_dane is None:
             return None
@@ -822,59 +850,105 @@ class Rejestr:
                                   "duration": max(0.0, teraz - start), "timestamp": teraz})
 
     async def _omp_petla(self, pid: str) -> None:
-        tura, od, brak = None, 0, 0
+        """Przebieg omp do końca: stan skrzynki (`omp.przebieg`, wpis, gorące pola) najwyżej co OMP_ODSTEP_S, a gdy
+        tura jest znana, `stat` pliku tury co OMP_SZYBKO_S i ogon przy każdym przyroście (delty partii idą od razu).
+        Linia `koniec` kończy przebieg bez czekania, aż skrzynka przeniesie wiadomość (stara skrzynka robiła to po
+        lustrze do Telegrama); stan skrzynki to zapas (np. linia `koniec` bez `blad` ze starej skrzynki)."""
+        tura, od, rozmiar, w = None, 0, -1, None
+        stan_at, brak_od = 0.0, None
         dz = self.dziennik(pid)
         try:
             while self._dziala:
                 p = self.db.przebieg(pid)
                 if p is None or p["stan"] in STANY_KONCOWE:
                     return
-                w = await self._w_tle(self._wpis_omp, p)
-                if w is None:
-                    self._omp_niedostepny(p, w)
-                    return
-                st = await self._w_tle(self.omp.przebieg, w, pid)
-                s = st.get("stan")
-                if st.get("tura") and st["tura"] != tura:
-                    tura, od = st["tura"], 0
-                if tura and s in ("pracuje", "gotowe", "blad"):
-                    zdarzenia, od = await self._w_tle(self.omp.ogon, w, tura, od)
-                    for e in zdarzenia:
-                        self._omp_zdarzenie(pid, e)
-                    p = self.db.przebieg(pid) or p
-                if s == "kolejka":
-                    powod = "terminal" if st.get("terminal") else "kolejka"
-                    if p["stan"] == "dopisany":         # tura skończyła się przed dopiskiem: czeka jako własna tura
-                        teraz = self.zegar()
-                        self._przejdz(p, "przyjety", powod=powod, dopisany_do=None, wyslany_at=teraz, przyjety_at=teraz)
-                    elif p["stan"] == "przyjety" and p.get("powod") != powod:
-                        self._zmien(p, powod=powod)
-                elif s == "wlaczony":                   # dopisek wszedł do trwającej tury skrzynki
-                    self._koniec(p, "wlaczony")
-                    return
-                elif s == "pracuje":
-                    if p["stan"] in ("przyjety", "czeka_na_ture", "dopisany"):
-                        self._przejdz(p, "pracuje", **({"dopisany_do": None} if p["stan"] == "dopisany" else {}))
-                elif s == "gotowe":
-                    if not dz.tekst and st.get("odpowiedz"):
-                        dz.dopisz(str(st["odpowiedz"]))
-                    self._koniec(p, "gotowe")
-                    return
-                elif s == "blad":
-                    if p["stan"] == "zatrzymywanie":
-                        self._koniec(p, "zatrzymane")
-                    else:
-                        self._koniec(p, "blad", blad={"kod": "omp", "komunikat": str(st.get("blad") or "Tura się nie udała.")[:300]})
-                    return
-                else:                                   # brak: plik jeszcze nie widoczny albo usunięty ze skrzynki
-                    brak += 1
-                    if brak > 20:
-                        self._koniec(p, "zgubione")
+                teraz = time.monotonic()
+                st = None
+                if w is None or teraz - stan_at >= OMP_ODSTEP_S:
+                    stan_at = teraz
+                    w = await self._w_tle(self._wpis_omp, p)
+                    if w is None:
+                        self._omp_niedostepny(p, w)
                         return
-                self._zapisz_goraca(self.db.przebieg(pid) or p)
-                await asyncio.sleep(OMP_ODSTEP_S)
+                    st = await self._w_tle(self.omp.przebieg, w, pid)
+                    # tura z `wlaczony` to cudza tura (dopisek do niej wszedł): jej ogon nie jest tego przebiegu
+                    if st.get("tura") and st["tura"] != tura and st.get("stan") in ("pracuje", "gotowe", "blad"):
+                        tura, od, rozmiar = st["tura"], 0, -1
+                if tura:            # także gdy skrzynka mówi `kolejka`: tura już się skończyła, wiadomość czeka w nowe/
+                    nowy = self.omp.rozmiar_tury(w, tura)
+                    if st is not None or nowy != rozmiar:
+                        rozmiar = nowy
+                        zdarzenia, od = await self._w_tle(self.omp.ogon, w, tura, od)
+                        koniec = None
+                        for e in zdarzenia:
+                            if e.get("typ") == "koniec":
+                                koniec = e
+                            else:
+                                self._omp_zdarzenie(pid, e)
+                        self._wyslij_delte(pid)           # partia ogona od razu, bez sklejania DELTA_S
+                        p = self.db.przebieg(pid) or p
+                        if koniec is not None and self._omp_koniec(p, koniec):
+                            return
+                if st is not None:
+                    if self._omp_stan(p, st, dz, brak_od):
+                        return
+                    brak_od = (brak_od or teraz) if st.get("stan") not in (
+                        "kolejka", "wlaczony", "pracuje", "gotowe", "blad") else None
+                    self._zapisz_goraca(self.db.przebieg(pid) or p)
+                # w trakcie tury szybko; wiadomość czekająca w skrzynce: tylko pełny odczyt co OMP_ODSTEP_S
+                await asyncio.sleep(OMP_SZYBKO_S if tura else max(0.0, stan_at + OMP_ODSTEP_S - time.monotonic()))
         finally:
             self._omp_sledzone.pop(pid, None)
+
+    def _omp_koniec(self, p: dict, e: Mapping) -> bool:
+        """Linia `koniec` tury przebiegu; True = przebieg skończony. Nieudana bez `blad` (stara skrzynka, sprzątanie
+        po padniętej) albo z `ponowi` (wiadomości zostały w nowe/ i ruszą znowu) rozstrzyga stan skrzynki."""
+        if e.get("ok"):
+            dz = self.dziennik(p["id"])
+            if not dz.tekst and e.get("odpowiedz"):
+                dz.dopisz(str(e["odpowiedz"]))
+            self._koniec(p, "gotowe")
+            return True
+        if "blad" not in e or e.get("ponowi"):
+            return False
+        if p["stan"] == "zatrzymywanie":
+            self._koniec(p, "zatrzymane")
+        else:
+            self._koniec(p, "blad", blad={"kod": "omp", "komunikat": str(e.get("blad") or "Tura się nie udała.")[:300]})
+        return True
+
+    def _omp_stan(self, p: dict, st: Mapping, dz: Dziennik, brak_od: float | None) -> bool:
+        """Pełny odczyt stanu skrzynki (`omp.przebieg`); True = przebieg skończony."""
+        s = st.get("stan")
+        if s == "kolejka":
+            powod = "terminal" if st.get("terminal") else "kolejka"
+            if p["stan"] == "dopisany":         # tura skończyła się przed dopiskiem: czeka jako własna tura
+                teraz = self.zegar()
+                self._przejdz(p, "przyjety", powod=powod, dopisany_do=None, wyslany_at=teraz, przyjety_at=teraz)
+            elif p["stan"] == "przyjety" and p.get("powod") != powod:
+                self._zmien(p, powod=powod)
+        elif s == "wlaczony":                   # dopisek wszedł do trwającej tury skrzynki
+            self._koniec(p, "wlaczony")
+            return True
+        elif s == "pracuje":
+            if p["stan"] in ("przyjety", "czeka_na_ture", "dopisany"):
+                self._przejdz(p, "pracuje", **({"dopisany_do": None} if p["stan"] == "dopisany" else {}))
+        elif s == "gotowe":
+            if not dz.tekst and st.get("odpowiedz"):
+                dz.dopisz(str(st["odpowiedz"]))
+            self._koniec(p, "gotowe")
+            return True
+        elif s == "blad":
+            if p["stan"] == "zatrzymywanie":
+                self._koniec(p, "zatrzymane")
+            else:
+                self._koniec(p, "blad", blad={"kod": "omp", "komunikat": str(st.get("blad") or "Tura się nie udała.")[:300]})
+            return True
+        elif brak_od is not None and time.monotonic() - brak_od > OMP_BRAK_S:
+            # brak: plik jeszcze nie widoczny albo usunięty ze skrzynki
+            self._koniec(p, "zgubione")
+            return True
+        return False
 
     async def _stop_omp(self, p: dict) -> dict:
         if p["stan"] not in ("przyjety", "pracuje", "czeka_na_ture"):
@@ -1091,7 +1165,14 @@ class Rejestr:
             krok = self._krok(ev)
             dz.kroki.append(krok)
             dz.otwarte.setdefault(krok["narzedzie"], deque()).append(krok)
-            self._nadaj(p, "przebieg.narzedzie", {"faza": "start", "krok": krok})
+            dane: dict[str, Any] = {"faza": "start", "krok": krok}
+            self._wyslij_delte(pid)
+            if dl16(dz.tekst) > dz.granica_od:        # tekst przed narzędziem: granica dymka (indeks = wysłany tekst, UTF-16)
+                dz.granica_od = dl16(dz.tekst)
+                dane["granica"] = [dz.granica_od, krok["ts"]]
+                dz.granice.append(list(dane["granica"]))
+                del dz.granice[:-GRANICE_MAKS]
+            self._nadaj(p, "przebieg.narzedzie", dane)
         elif typ == "tool.completed":
             p = self._do_pracy(p)
             nazwa = str(ev.get("tool") or "?")

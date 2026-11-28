@@ -129,11 +129,8 @@ function duration(ts, now) {
   return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
 }
 
-function clock(ts) {
-  if (!ts) return "";
-  const d = new Date(ts * 1000);
-  return d.toLocaleTimeString(L("pl-PL", "en-GB"), { hour: "2-digit", minute: "2-digit" });
-}
+// godzina „14:05” tym samym zapamiętanym formatem co Czas.godzina (14-czas.js)
+const clock = (ts) => Czas.godzina(ts);
 
 function bytes(n) {
   if (n == null) return "";

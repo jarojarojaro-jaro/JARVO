@@ -563,8 +563,10 @@ do złożenia najpierw. Wysłanie aplikacji, konto na platformie i kontakt z fun
 
 **Skille:** `mapa-finansowania` (+ kategorie, źródła PL i UE, źródła globalne, narzędzia i bazy, metody),
 `baza-okazji`, `ocena-okazji`, `lista-inwestorow`, `pakiet-aplikacji`, `przeglad-okazji` (+ źródła obserwowane);
-7 skilli zewnętrznych. Skrypt: `okazje.py` (dodaj bez dubli z walidacją źródła i dat, lista, terminy, ocen, status,
-stare, eksport `OKAZJE.md` i `okazje.csv`).
+7 skilli zewnętrznych. Skrypty: `okazje.py` (dodaj bez dubli z walidacją źródła i dat, lista, terminy, ocen, status,
+stare, eksport `OKAZJE.md` i `okazje.csv`), `trackery.py` (codzienne trackery finansowania: EU Funding & Tenders,
+mapadotacji.gov.pl, paliwownia.pl, Causo Deadlines, RaiseFunding; kandydaci spoza bazy bez listy zamkniętej krajów
+siedziby w `out/trackery-kandydaci.md`) i `raport_rano.py` (rutyna `bigshort-terminy`).
 
 ## `jarvo-hacker`: Łowca hackathonów
 

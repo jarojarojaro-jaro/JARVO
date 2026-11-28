@@ -122,7 +122,9 @@ PAKIETY = {
 # włóknami, impulsami i kamerą ok. 6 KB, strona notatki z „Edytuj”); pakiet idzie tylko po wejściu w Mózg. Rdzeń
 # 100 KB (20.11, było 95 KB): rozwijane kroki i komendy po „/” w kompozytorze
 # (oba muszą działać od pierwszej rozmowy). Mózg 26 KB od 27.11: nagłówek notatki bez podwójnych napisów.
-BUDZET_GZIP = {"app-rdzen.js": 100 * 1024, "app-rdzen.css": 18 * 1024, "mozg.js": 26 * 1024}
+# Rdzeń 101 KB od 28.11: jeden dymek pracy na dole wątku z podziałem tekstu jak na osi, linia kolejki przy wiadomości,
+# delty w klatce animacji i szybkie wznowienie strumienia (latencja wiadomości, ok. 100,4 KB gzip).
+BUDZET_GZIP = {"app-rdzen.js": 101 * 1024, "app-rdzen.css": 18 * 1024, "mozg.js": 26 * 1024}
 ZNACZNIK_PAKIETOW = '"@@PAKIETY@@"'
 ZNACZNIK_CSS = re.compile(r"^/\* @@pakiet (\w+) \*/$", re.M)
 DEKLARACJA = re.compile(r"^(?:async\s+)?(?:function\*?\s+([A-Za-z_$][\w$]*)|class\s+([A-Za-z_$][\w$]*)"

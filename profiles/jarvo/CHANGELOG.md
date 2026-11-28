@@ -1,6 +1,11 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Moja odpowiedź w panelu HQ idzie na bieżąco i kończy się razem z Telegramem: „pracuje” znika od razu po końcu tury, odpowiedź staje w miejscu dymka, a wiadomości w kolejce mają linię „Czeka w kolejce” zamiast pustych dymków.
+- Wiadomość z panelu albo Telegrama do sesji omp, która pracuje w turze rozpoczętej przez samo omp (wynik zadania w tle), idzie do niej od razu jako dopisek.
+- Oś floty ma szukanie: w panelu pole nad filtrami (adres `#/os?q=`), w terminalu `jarvo flota os --szukaj <tekst>`, szuka we wszystkich dniach po treści zlecenia, tytule i wyniku bez wielkości liter i polskich znaków („zolw” znajduje „żółw”).
+- Bigshort co rano w rutynie `bigshort-terminy` dostaje kandydatów z trackerów finansowania spoza swojej bazy (`trackery.py`), a programy z listy zamkniętej krajów siedziby nie wracają do jego researchu bez decyzji JARO o relokacji.
+- Hacker co rano dostaje z `agregatory.py` 13 źródeł hackathonów (doszły Hackathon Radar, AIHackathon.app, WhatDaHack.pl, Zindi, Superteam Earn, AllHackathons i Tatum), a przy pozycjach z AIHackathon.app widzi prawa do kodu L1 do L4.
 - SMS do ludzi piszę jak JARO: małe litery, bez przecinków i polskich znaków, najwyżej 2 krótkie zdania, link na końcu po „ - ” (skill `telefon` 1.3.0).
 - Oś floty: każde zlecenie każdego agenta (panel, Telegram, karta, rutyna, Kernel, Operator) to wpis od zlecenia do końca z urządzeniami i wynikiem; przed turą widzę blok „Teraz we flocie” z zadaniami innych i zajętymi urządzeniami, całość czytam `jarvo flota os`.
 - Prośba o zgodę czeka na odpowiedź JARO do doby, a w panelu agent z pytaniem albo prośbą ma stan PYTANIE pulsujący na pomarańczowo.

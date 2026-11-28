@@ -22,8 +22,9 @@ pierścień zdarzeń z wznowieniem od kursora i routing po wątkach.
 - **Najwyżej 20 strumieni** naraz: nowy zamyka najstarszy (z dziennikiem).
 - **Wątki**: `nadaj` woła wątek silnika; każde połączenie pamięta pętlę serwera i dostaje ramki przez
   `loop.call_soon_threadsafe`. Kolejka połączenia ma 1000 miejsc; przepełnienie = `reset` i zrzucenie zaległości.
-- **Czas życia**: każdy strumień kończy się sam po 25 s (po ramce `retry: 1000`), `: ping` co 10 s; przeglądarka
-  łączy się ponownie z kursorem. Dzięki temu restart dashboardu (uvicorn czeka na otwarte odpowiedzi bez limitu)
+- **Czas życia**: każdy strumień kończy się sam po 25 s ramką `koniec` (po niej klient od razu otwiera nowe połączenie
+  z kursorem `?od=`, bez czekania `retry: 1000` przeglądarki: przerwa w tekście to jedno połączenie, nie sekunda),
+  `: ping` co 10 s. Dzięki temu restart dashboardu (uvicorn czeka na otwarte odpowiedzi bez limitu)
   trwa najwyżej 25 s, a z `zamknij_wszystkie()` (hak `handle_exit`, silnik.py) poniżej sekundy.
 Czysty Python (asyncio); testy: tests/test_strumien.py.
 """
@@ -136,6 +137,7 @@ class Polaczenie:
                     break
                 teraz = time.monotonic()
                 if teraz >= koniec_at:
+                    yield _ramka(None, "koniec", {"powod": "czas"})
                     break
                 if teraz >= ping_at:
                     yield b": ping\n\n"

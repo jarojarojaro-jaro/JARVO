@@ -44,7 +44,9 @@ Kontrakt dla panelu (CentrumUI; wszystko synchroniczne i szybkie, wołać w wąt
     ogon(wpis, tura, od=0) -> (zdarzenia, od) zdarzenia tury od bajtu `od`: {typ: delta, tekst} |
                                               {typ: narzedzie, nazwa, id, intencja} | {typ: mysl, tekst} |
                                               {typ: wyjscie|narzedzie_koniec, id, nazwa, tekst[, blad]} |
-                                              {typ: koniec, ok, kod, odpowiedz}
+                                              {typ: koniec, ok, kod, odpowiedz[, blad][, ponowi]} (`blad` przy
+                                              nieudanej; `ponowi`: wiadomości zostały w nowe/ i ruszą jeszcze raz)
+    rozmiar_tury(wpis, tura) -> int           rozmiar pliku tury (-1 = brak): tani `stat` przed odczytem ogona
     zatrzymaj(wpis) -> bool                   abort bieżącej tury (prośba do skrzynki; bez skrzynki SIGTERM, tylko
                                               dla procesu omp z `--session-dir` wpisu)
     ponow(wpis, klucz) -> dict                ta sama wiadomość jeszcze raz do `nowe/` (nowy klucz `<klucz>-p<n>`)
@@ -840,6 +842,16 @@ def ogon(w: Wpis, tura: str, od: int = 0) -> tuple[list[dict], int]:
         if isinstance(z, dict) and z.get("typ") in ("delta", "narzedzie", "koniec", "mysl", "wyjscie", "narzedzie_koniec"):
             zdarzenia.append(z)
     return zdarzenia, od + koniec
+
+
+def rozmiar_tury(w: Wpis, tura: str) -> int:
+    """Rozmiar `tura/<tura>.jsonl` w bajtach (-1, gdy go nie ma): panel czyta ogon tylko, gdy plik urósł."""
+    if not TURA_RE.fullmatch(tura or "") or w.skrzynka is None:
+        return -1
+    try:
+        return (w.tura / f"{tura}.jsonl").stat().st_size
+    except OSError:
+        return -1
 
 
 def proces_tury(w: Wpis, pid) -> bool:

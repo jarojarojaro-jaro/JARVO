@@ -6,7 +6,8 @@
 //   #/mozg                 Mózg Jarva (pakiet „mozg” na żądanie)
 //   #/aktualizacje[/<dzień RRRR-MM-DD>][/<rodzaj>]   Aktualizacje: raporty z dnia (domyślnie najnowszy dzień z raportami),
 //                          filtr rodzaju = id zadania crona (pakiet „raporty”)
-//   #/os[/<dzień RRRR-MM-DD>]  Oś floty: zadania floty z dnia (domyślnie dziś), pakiet „osfloty”
+//   #/os[/<dzień RRRR-MM-DD>][?q=<fraza>]  Oś floty: zadania floty z dnia (domyślnie dziś), z q szukanie we wszystkich
+//                          dniach; pakiet „osfloty”
 //   #/ustawienia[/<sekcja>[/<pod>]]   strona Ustawień      …?n=<narzędzie>&p=<ścieżka>   narzędzie na pełny ekran
 // parsuj/zbuduj są czyste (testy node); reszta dotyka location i sessionStorage.
 
@@ -33,8 +34,10 @@ const Trasa = (() => {
       if (c === "m" && POZYCJA.test(d || "")) t.pozycja = d;
     } else if (a === "s" && PROFIL.test(b || "") && SESJA.test(c || "")) t = { widok: "sesja", profil: b, sesja: c };
     else if (a === "mozg" && !b) t = { widok: "mozg" };
-    else if (a === "os" && (!b || (DZIEN.test(b) && !c))) t = b ? { widok: "os", dzien: b } : { widok: "os" };
-    else if (a === "aktualizacje") {
+    else if (a === "os" && (!b || (DZIEN.test(b) && !c))) {
+      t = b ? { widok: "os", dzien: b } : { widok: "os" };
+      if ((q.get("q") || "").trim()) t.q = q.get("q").slice(0, 200);
+    } else if (a === "aktualizacje") {
       t = { widok: "aktualizacje" };
       const [dz, rodz] = DZIEN.test(b || "") ? [b, c] : [null, b];
       if (dz) t.dzien = dz;
@@ -60,7 +63,7 @@ const Trasa = (() => {
     else if (t.widok === "os") s += "os" + (t.dzien ? `/${e(t.dzien)}` : "");
     else if (t.widok === "aktualizacje") s += "aktualizacje" + (t.dzien ? `/${e(t.dzien)}` : "") + (t.rodzaj ? `/${e(t.rodzaj)}` : "");
     else if (t.widok === "ustawienia") s += "ustawienia" + (t.sekcja ? `/${e(t.sekcja)}${t.pod ? "/" + e(t.pod) : ""}` : "");
-    const q = [];
+    const q = t.widok === "os" && t.q ? [`q=${e(t.q)}`] : [];
     if (t.n) { q.push(`n=${e(t.n)}`); if (t.p) q.push(`p=${e(t.p)}`); }
     return q.length ? `${s}?${q.join("&")}` : s;
   }

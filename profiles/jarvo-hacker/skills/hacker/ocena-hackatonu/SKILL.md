@@ -1,7 +1,7 @@
 ---
 name: ocena-hackatonu
 description: "Czy ten hackathon jest dla nas: zasady, szanse, wartość."
-version: 1.0.0
+version: 1.1.0
 author: Jarvo
 license: MIT
 metadata:
@@ -30,7 +30,8 @@ metadata:
 ## Kroki
 1. **Od tropu do zasad:** strona hackathonu, regulamin (rules, official rules, terms), FAQ, strona sponsora tracku.
 2. **Twarde warunki:** kraj (Polska i UE), wiek, solo albo minimalny zespół, KYC, portfel, obecność na miejscu (także
-   finał i odbiór nagrody), kod sprzed hackathonu, kod pisany przez AI, licencja i prawa do IP, wymagane konta.
+   finał i odbiór nagrody), kod sprzed hackathonu, kod pisany przez AI, licencja i prawa do IP (poziom praw do kodu
+   L1 do L4 z `out/ZRODLA.md` jest tropem do cytatu z regulaminu; przy L4 nie używamy kodu Enigmy), wymagane konta.
    - ✅ Punkt kontrolny: każdy warunek ma cytat z regulaminu albo „niejasne”; tylko taki warunek albo wynik testu daje ≤ 3.
 3. **Nagroda:** pula, tracki i nagrody sponsorów, które da się łączyć, nagrody w kredytach osobno od gotówki; brak puli
    w agregatorze sprawdzasz u organizatora, a wygrana bez gotówki (finał, oferta pracy, sprzęt) też jest nagrodą.

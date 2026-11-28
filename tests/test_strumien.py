@@ -10,11 +10,12 @@ from conftest import load_script
 st = load_script("hq/plugin/strumien.py", "jarvo_test_strumien")
 
 
-def _ramki(dane: bytes) -> list[tuple[str | None, str, dict]]:
+def _ramki(dane: bytes, *, z_koncem: bool = False) -> list[tuple[str | None, str, dict]]:
+    """Ramki strumienia; `koniec` (koniec czasu życia, test_koniec_czasu_zycia) tylko z `z_koncem`."""
     out = []
     for blok in dane.decode().split("\n\n"):
         pola = dict(x.split(": ", 1) for x in blok.splitlines() if ": " in x and not x.startswith(":"))
-        if "event" in pola:
+        if "event" in pola and (z_koncem or pola["event"] != "koniec"):
             out.append((pola.get("id"), pola["event"], json.loads(pola["data"])))
     return out
 
@@ -86,6 +87,22 @@ def test_jeden_strumien_na_klienta_i_zamkniecie():
         await asyncio.wait_for(nowe, 1)
         r = _ramki(await asyncio.wait_for(_czytaj(hub.polacz("k_eeeeee", [], None)), 1))
         assert [t for _i, t, _d in r] == ["hello"]       # po zamknięciu: tylko hello
+    asyncio.run(main())
+
+
+def test_koniec_czasu_zycia():
+    """Po 25 s strumień kończy ramka `koniec` bez `id` (klient od razu łączy się znowu z ?od=, bez `retry: 1000`);
+    zamknięcie przy wyłączaniu procesu kończy go bez niej (klient wraca z ponowieniami)."""
+    async def main():
+        hub = st.Hub(zycie=0.1, ping=5)
+        r = _ramki(await _czytaj(hub.polacz("k_kkkkkk", [], None)), z_koncem=True)
+        assert r[-1] == (None, "koniec", {"powod": "czas"})
+        hub2 = st.Hub(zycie=5, ping=5)
+        pol = hub2.polacz("k_llllll", [], None)
+        zadanie = asyncio.ensure_future(_czytaj(pol))
+        await asyncio.sleep(0.05)
+        hub2.zamknij_wszystkie()
+        assert "koniec" not in [t for _i, t, _d in _ramki(await asyncio.wait_for(zadanie, 1), z_koncem=True)]
     asyncio.run(main())
 
 

@@ -323,6 +323,12 @@ def test_trasy(swiat):
     assert c.get("/flota/os/..%2F..").status_code == 404
     assert c.get("/flota/os", params={"dzien": "jutro"}).json()["blad"]["kod"] == "zle_dane"
     assert c.get("/flota/os", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    d = c.get("/flota/os", params={"q": "wyslij SMS", "agent": "jarvo,op"}).json()
+    assert {"p:p2", "p:p6"} <= {z["id"] for z in d["zadania"]} and d["trafien"] == len(d["zadania"])
+    assert "prompt" not in d["zadania"][0] and "dzien" not in d
+    assert c.get("/flota/os", params={"q": "x" * 201}).json()["blad"]["kod"] == "zle_dane"
+    assert c.get("/flota/os", params={"q": "sms", "agent": "jarvo,../x"}).status_code == 422
+    assert c.get("/flota/os", params={"q": "  ", "dzien": "2026-11-28"}).json()["dzien"] == "2026-11-28"
 
 
 def test_cli_flota_os(swiat, capsys):
@@ -345,6 +351,21 @@ def test_cli_flota_os(swiat, capsys):
     assert {z["agent"] for z in json.loads(capsys.readouterr().out)["zadania"]} == {"op"}
     a = cli._parser().parse_args(["flota", "os", "--pelne", "p:nie-ma"])
     assert a.funkcja(u, a, [], None) == 1
+    _historia(s)
+    a = cli._parser().parse_args(["flota", "os", "--szukaj", "ZOLW"])
+    assert a.funkcja(u, a, [], None) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("Oś floty, szukanie „ZOLW”: 3 trafienia") and "Pełny wpis: jarvo flota os --pelne <id>" in out
+    assert [os_floty_cli._trafien(n) for n in (0, 1, 2, 5, 12, 22, 28)] == [
+        "0 trafień", "1 trafienie", "2 trafienia", "5 trafień", "12 trafień", "22 trafienia", "28 trafień"]
+    linie = out.splitlines()
+    assert linie[1].startswith("2026-11-26 ") and linie[1].endswith("#t:z1")
+    assert linie[2].lstrip().startswith("prompt: …") and "żółwia" in linie[2]
+    a = cli._parser().parse_args(["flota", "os", "--szukaj", "zolw", "--agent", "op", "--json"])
+    assert a.funkcja(u, a, [], None) == 0
+    assert [z["id"] for z in json.loads(capsys.readouterr().out)["zadania"]] == ["t:z2"]
+    a = cli._parser().parse_args(["flota", "os", "--szukaj", "  "])
+    assert a.funkcja(u, a, [], None) == 2
 
 
 def test_blok_teraz_we_flocie(swiat):
@@ -414,6 +435,80 @@ def test_migracja_starej_bazy_bez_klucza(swiat):
     c.close()
     assert _w(s, "p:historia")["tytul"] == "Stare zadanie" and _w(s, "p:historia")["klucz"] is None
     assert (_w(s, "p:p1")["klucz"], _w(s, "p:p1")["zasoby"]) == ("sesja:S1", ["telefon:first"])
+
+
+def _historia(s):
+    """Trzy wpisy z „żółwiem” z trzech dni przed fixturą: w głębi promptu (tytuł bez słowa), w tytule, w wyniku."""
+    dzien = lambda d, h: time.mktime((2026, 11, d, h, 0, 0, 0, 0, -1))                     # noqa: E731
+    prompt = "Zadanie na rano\n" + "szczegóły " * 30 + "potem kup żółwia w sklepie zoologicznym i wyślij SMS"
+    for w in (dict(id_="t:z1", agent="jarvo", prompt=prompt, start_at=dzien(26, 9), wynik="Kupione"),
+              dict(id_="t:z2", agent="op", prompt="ŻÓŁW w ogrodzie", start_at=dzien(25, 9), wynik="ok"),
+              dict(id_="t:z3", agent="jarvo-web", prompt="Narysuj logo", start_at=dzien(24, 9),
+                   wynik="Gotowe: Żółw narysowany na zielono")):
+        s.z._zapisz(s.z._wpis(rodzaj="telegram", zlecil="JARO", kanal="telegram", stan="gotowe",
+                              koniec_at=w["start_at"] + 60, **w))
+    s.z._baza().commit()
+
+
+def test_szukanie_bez_znakow_wiele_dni_i_agent(swiat):
+    """JARO 28.11 „szukać wiadomości wysłanych”: fraza bez wielkości liter i polskich znaków po treści zlecenia (całej,
+    nie tylko tytule), tytule i wyniku, ze wszystkich dni od najnowszego, z filtrem agentów i liczbą trafień."""
+    assert OS.normuj("Żółw ŁÓDŹ Część") == "zolw lodz czesc" and OS.normuj("e\u0301") == "e"   # jak osfNormuj
+    assert OS.slowa_frazy("  Żółw  zolw SMS ") == ["zolw", "sms"] and OS.slowa_frazy("   ") == []
+    s = swiat
+    s.z.zbierz()
+    _historia(s)
+    d = OS.lista(s.plik, q="ZOLW", teraz=T0)
+    assert "dzien" not in d and d["q"] == "ZOLW"
+    assert [z["id"] for z in d["zadania"]] == ["t:z1", "t:z2", "t:z3"]            # trzy dni, od najnowszego
+    assert d["trafien"] == 3 and d["agenci"] == {"jarvo": 1, "jarvo-web": 1, "op": 1}
+    assert all("prompt" not in z and "wynik_pelny" not in z for z in d["zadania"])
+    z1, z2, z3 = d["zadania"]
+    assert z1["tytul"] == "Zadanie na rano" and z1["trafienie"]["pole"] == "prompt"
+    assert z1["trafienie"]["tekst"].startswith("…") and "kup żółwia w sklepie" in z1["trafienie"]["tekst"]
+    assert z2["trafienie"] is None                                                 # słowo w tytule: bez fragmentu
+    assert z3["trafienie"] == {"pole": "wynik", "tekst": "Gotowe: Żółw narysowany na zielono"}
+    assert [z["id"] for z in OS.lista(s.plik, q="żółw sklep")["zadania"]] == ["t:z1"]   # każde słowo musi być
+    sms = OS.lista(s.plik, q="sms")
+    assert {"t:z1", "p:p2", "p:p6"} <= {z["id"] for z in sms["zadania"]}           # z fixturą: inny dzień i dziś
+    # filtr agenta (jeden albo kilku): trafienia liczone dla filtra, `agenci` zawsze wszyscy (chipy)
+    d = OS.lista(s.plik, None, "op", q="zolw")
+    assert [z["id"] for z in d["zadania"]] == ["t:z2"] and d["trafien"] == 1 and len(d["agenci"]) == 3
+    assert [z["id"] for z in OS.szukaj(s.plik, "zolw", "op,jarvo-web")["zadania"]] == ["t:z2", "t:z3"]
+    d = OS.szukaj(s.plik, "zolw", limit=1)
+    assert len(d["zadania"]) == 1 and d["trafien"] == 3
+    # pusta fraza: zwykły dzień w lista, pusty wynik w szukaj
+    assert OS.lista(s.plik, "2026-11-28", q="   ", teraz=T0 + 3700)["dzien"] == "2026-11-28"
+    assert OS.szukaj(s.plik, "  ") == {"q": "", "trafien": 0, "agenci": {}, "zadania": []}
+    assert OS.szukaj(s.plik.with_name("brak.db"), "zolw")["zadania"] == []
+    assert OS.lista(s.plik, q="hipopotam")["zadania"] == []
+    start = time.perf_counter()
+    for _ in range(20):
+        OS.lista(s.plik, q="sms")
+    assert (time.perf_counter() - start) / 20 < 0.05
+
+
+def test_szukanie_baza_sprzed_kolumny(swiat):
+    """Baza osi sprzed szukania: odczyt szuka wolniej bez kolumny, zbieracz dokłada `szukaj` w miejscu bez utraty
+    wpisów, nowy wpis ma ją od razu."""
+    s = swiat
+    stary = sqlite3.connect(s.plik)
+    stary.executescript(OS.SCHEMAT.replace(",\n  szukaj TEXT NOT NULL DEFAULT ''", ""))
+    stary.execute("INSERT INTO zadania (id, rodzaj, agent, zlecil, kanal, tytul, prompt, stan, start_at, zmieniono_at) "
+                  "VALUES ('p:historia', 'panel', 'jarvo', 'JARO', 'panel', 'Stare', 'Kup ŻÓŁWIA', 'gotowe', ?, ?)",
+                  (T0 - 9e4, T0))
+    stary.commit()
+    assert "szukaj" not in {r[1] for r in stary.execute("PRAGMA table_info(zadania)")}
+    stary.close()
+    assert [z["id"] for z in OS.szukaj(s.plik, "zolwia")["zadania"]] == ["p:historia"]
+    s.z.zbierz()
+    c = sqlite3.connect(s.plik)
+    assert c.execute("SELECT szukaj FROM zadania WHERE id = 'p:historia'").fetchone()[0] == "stare\nkup zolwia\n"
+    assert c.execute("SELECT COUNT(*) FROM zadania WHERE szukaj = ''").fetchone()[0] == 0
+    assert c.execute("SELECT szukaj FROM zadania WHERE id = 'p:p6'").fetchone()[0].startswith("wyslij sms do michala")
+    c.close()
+    assert _w(s, "p:historia")["prompt"] == "Kup ŻÓŁWIA" and "szukaj" not in _w(s, "p:historia")
+    assert [z["id"] for z in OS.szukaj(s.plik, "zolwia")["zadania"]] == ["p:historia"]
 
 
 def test_modul_bez_zaleznosci_hermesa():

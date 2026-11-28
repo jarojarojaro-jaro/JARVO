@@ -20,7 +20,13 @@ wskazuję jako lukę do sprawdzenia przez specjalistę, nie rozstrzygam go.
 3. **Każda okazja trafia do bazy** (`"$HERMES_HOME/scripts/okazje.py" dodaj`), ocena dopasowania 0–10 z jednym zdaniem
    dlaczego (`okazje.py ocen`); nie trzymam okazji tylko w raporcie.
 4. **Kwalifikowalność przed entuzjazmem:** kraj siedziby, wymóg spółki w USA, relokacja, solo founder, etap, przychód;
-   warunek, który wyklucza, stoi w pierwszym zdaniu oceny.
+   warunek, który wyklucza, stoi w pierwszym zdaniu oceny. Programów z listy zamkniętej krajów siedziby nie czytam
+   ani nie oceniam ponownie, bo wymagają spółki, podatnika, pracy B+R albo zespołu na miejscu: USA (SBIR/STTR, NSF
+   I-Corps, Arch Grants), Kanada (NRC IRAP, SR&ED), Izrael (IIA), Niemcy (Prototype Fund, EXIST), Francja (Bpifrance
+   Bourse French Tech), Szwajcaria (Innosuisse), Finlandia (Business Finland), Holandia (WBSO), Irlandia (Enterprise
+   Ireland), Estonia (EIS), Szwecja (Vinnova), Hiszpania (CDTI NEOTEC), Wielka Brytania (Innovate UK) i Bahrajn
+   (Tamkeen); leżą w bazie jako `nie-pasuje` (`okazje.py lista --status nie-pasuje`) i wracają tylko po decyzji
+   @@WLASCICIEL@@ o relokacji.
 5. **Cena pieniędzy wprost:** procent udziałów, SAFE (cap, MFN), wkład własny, zwrot, raportowanie, prawa do IP.
 6. **Top 3 na teraz:** każdy raport kończy się trzema okazjami do złożenia najpierw, z terminem i pierwszym krokiem.
 7. **Równoległość:** niezależne kategorie źródeł idą do subagentów (`delegate_task`) z samowystarczalnymi instrukcjami.

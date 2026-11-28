@@ -1,6 +1,6 @@
 ---
-source: "research Hackera 2026-11-25: 709 adresów, każdy kanał sprawdzony zapytaniem z UA przeglądarki, bez logowania"
-reviewed: "2026-11-25"
+source: "research Hackera 2026-11-25: 709 adresów, każdy kanał sprawdzony zapytaniem z UA przeglądarki, bez logowania; nowe źródła agregatory.py sprawdzone 2026-11-28"
+reviewed: "2026-11-28"
 ---
 
 # Dzienne źródła ogłoszeń
@@ -17,6 +17,13 @@ Jedno żądanie na źródło dziennie, UA przeglądarki; przy 429 albo 503 źró
 | BuildJams | `jams.shippedby.app/feed.xml` | RSS | w opisie `Prizes: … Closes: …` |
 | advance.to | `advance.to/feed.xml` | RSS | tylko kategoria „Competitions & prizes” |
 | make.fun | `make.fun/api/competitions?status=open` | JSON | robots wprost pozwala; OpenAPI pod `/api/openapi.json` |
+| Hackathon Radar | `hackathonradar.com/database?active=true&limit=100&page=N` | RSC w HTML | `hackathonsData` w `self.__next_f.push`; trwające i nadchodzące; `/api/` zabrania robots |
+| AIHackathon.app | `aihackathon.app/` | HTML kart | prawa do kodu L1 do L4 („Code rights”), nagroda, solo, termin zapisów |
+| WhatDaHack.pl | `whatdahack.pl/` i `/events/<slug>` | JSON-LD | lista nadchodzących ze strony głównej (sitemap ma też archiwum); pula w polu „Pula” karty |
+| Zindi | `api.zindi.world/v1/competitions?page=0&per_page=50&active=true` | JSON | z tego czyta strona (sama strona jest pusta bez JS); tylko `open` bez kodu dostępu |
+| Superteam Earn | `superteam.fun/api/listings` | JSON | bounty z terminem to konkursy; `NOS` bez kursu |
+| AllHackathons | `allhackathons.com/hackathons/?status=open` i `?status=upcoming` | HTML kart | bez puli w karcie |
+| Tatum | `apps.tatum.io/hackathons/api/hackathons` | JSON | bez nagłówków strony (`Accept: application/json`, `Referer`) 403; sprawdzaj `fetchedAt`: kopia bywa sprzed miesiąca |
 
 ## Czytasz sam, gdy potrzeba
 
@@ -30,7 +37,7 @@ Jedno żądanie na źródło dziennie, UA przeglądarki; przy 429 albo 503 źró
 | GPU MODE | `gpumode.com/api/events` | |
 | Luma | `api.lu.ma/discover/get-paginated-events?query=hackathon&latitude=52.23&longitude=21.01` | |
 | Bugcrowd | `bugcrowd.com/engagements.json` | |
-| aihackathon.app | HTML `/` | tabela po terminie |
+| aihackathon.app | strona `/e/<slug>/` | poziom praw do kodu przy wydarzeniu i link do strony organizatora (lista idzie przez `agregatory.py`) |
 | Apart Research | `apartresearch.com/hackathons` | sprinty AI safety |
 | Unstop | `/api/public/opportunity/search-result` | robots pozwala tylko na `/api/public/*` |
 

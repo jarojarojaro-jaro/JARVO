@@ -1,0 +1,147 @@
+{
+ "version": 6,
+ "fetchedAt": "2026-10-29T11:14:19.864Z",
+ "nextRefreshAt": "2026-11-05T11:14:19.864Z",
+ "sources": [
+  {
+   "id": "allhackathons",
+   "label": "AllHackathons",
+   "count": 907,
+   "ok": true
+  },
+  {
+   "id": "luma",
+   "label": "Luma",
+   "count": 139,
+   "ok": true
+  },
+  {
+   "id": "tatum",
+   "label": "Tatum",
+   "count": 1,
+   "ok": true
+  },
+  {
+   "id": "dorahacks",
+   "label": "DoraHacks",
+   "count": 13,
+   "ok": true
+  },
+  {
+   "id": "ethglobal",
+   "label": "ETHGlobal",
+   "count": 3,
+   "ok": true
+  },
+  {
+   "id": "devpost",
+   "label": "Devpost",
+   "count": 137,
+   "ok": true
+  },
+  {
+   "id": "devfolio",
+   "label": "Devfolio",
+   "count": 17,
+   "ok": true
+  },
+  {
+   "id": "taikai",
+   "label": "TAIKAI",
+   "count": 1,
+   "ok": true
+  },
+  {
+   "id": "unstop",
+   "label": "Unstop",
+   "count": 196,
+   "ok": true
+  }
+ ],
+ "liveCount": 62,
+ "livePrizeUsd": 476533,
+ "upcomingCount": 22,
+ "featuredId": "tatum:total-recall",
+ "hackathons": [
+  {
+   "id": "devpost:31667",
+   "name": "Kiroween 2026",
+   "url": "https://kiroween.devpost.com/",
+   "source": "devpost",
+   "status": "live",
+   "format": "online",
+   "eventType": "hackathon",
+   "blockchains": [],
+   "prizeUsd": 100000,
+   "prizeLabel": "$100,000",
+   "when": "Oct 30, 2026 to Dec 4, 2026",
+   "startsAt": "2026-10-30T00:00:00.000Z",
+   "endsAt": "2026-12-04T00:00:00.000Z",
+   "location": "Online",
+   "organizer": "Kiro",
+   "summary": "Beginner Friendly · Machine Learning/AI · Open Ended",
+   "registrants": 2014,
+   "image": "https://d112y698adiu2z.cloudfront.net/photos/production/challenge_thumbnails/005/585/149/datas/medium_square.png"
+  },
+  {
+   "id": "allhackathons:hacktrent-2026",
+   "name": "HackTrent 2026",
+   "url": "https://allhackathons.com/hackathon/hacktrent-2026/",
+   "source": "allhackathons",
+   "status": "ended",
+   "format": "offline",
+   "eventType": "hackathon",
+   "blockchains": [],
+   "prizeUsd": null,
+   "prizeLabel": null,
+   "when": "Nov 6, 2026 to Nov 8, 2026",
+   "startsAt": "2026-11-06T00:00:00.000Z",
+   "endsAt": "2026-11-08T00:00:00.000Z",
+   "location": null,
+   "organizer": null,
+   "summary": "About the challenge Dive into a 24-hour challenge designed to ignite creativity and technical prowess! Whether you&#x27;re a seasoned coder or a first-time hacker, this …",
+   "registrants": null,
+   "image": "https://allhackathons.com/media/data/c/hacktrent-2026.None.400x300_q85_background-%23ffffff_crop_upscale.jpg"
+  },
+  {
+   "id": "allhackathons:global-ai-data-hackathon-summit",
+   "name": "Global AI & Data Hackathon Summit",
+   "url": "https://chuli.org/hackathon",
+   "source": "allhackathons",
+   "status": "ended",
+   "format": "offline",
+   "eventType": "summit",
+   "blockchains": [],
+   "prizeUsd": null,
+   "prizeLabel": null,
+   "when": "Aug 29, 2026",
+   "startsAt": "2026-08-29T00:00:00.000Z",
+   "endsAt": "2026-08-29T00:00:00.000Z",
+   "location": null,
+   "organizer": null,
+   "summary": "Ready to turn bold ideas into powerful code? Hackathon @ Chuli is where developers, creators, and innovators assemble to push boundaries, solve real-world problems, and …",
+   "registrants": null,
+   "image": "https://allhackathons.com/media/data/f/hackathon-at-chuli-logo.png.400x300_q85_background-%23ffffff_crop_upscale.png"
+  },
+  {
+   "id": "allhackathons:hoya-hacks-2027",
+   "name": "Hoya Hacks 2027",
+   "url": "https://allhackathons.com/hackathon/hoya-hacks-2027/",
+   "source": "allhackathons",
+   "status": "upcoming",
+   "format": "offline",
+   "eventType": "hackathon",
+   "blockchains": [],
+   "prizeUsd": null,
+   "prizeLabel": null,
+   "when": "Jan 22, 2027 to Jan 24, 2027",
+   "startsAt": "2027-01-22T00:00:00.000Z",
+   "endsAt": "2027-01-24T00:00:00.000Z",
+   "location": null,
+   "organizer": null,
+   "summary": "Coming Soon!",
+   "registrants": null,
+   "image": "https://allhackathons.com/media/data/7/hoya-hacks-2027.None.400x300_q85_background-%23ffffff_crop_upscale.jpg"
+  }
+ ]
+}

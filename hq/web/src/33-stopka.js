@@ -18,7 +18,7 @@ const krotkiModel = (m) => String(m || "?").split("/").pop().replace(/^claude-/,
   .replace(/(\d)-(?=\d)/g, "$1.").replace(/-/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase())
   .replace(/\b(Gpt|Glm|Ds)\b/g, (s) => s.toUpperCase());
 const dolary = (x) => `$${Number(x || 0).toFixed(2)}`;
-const godzina = (s) => new Date(s * 1000).toLocaleTimeString(isPL() ? "pl-PL" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+const godzina = (s) => Czas.godzina(s);
 
 // nazwy poziomów wprost (23.11 właściciel: „nie głęboko, szeroko, dokładnie, po prostu off, auto, low… max”)
 const NAZWA_WYSILKU = { off: "OFF", minimal: "MINIMAL", low: "LOW", medium: "MEDIUM", high: "HIGH", xhigh: "EXTRA HIGH", max: "MAX" };
@@ -41,24 +41,53 @@ function Slupki({ poziom }) {
       class=${i < pelne ? "is-pelny" : ""}/>`)}</svg>`;
 }
 
-// wysuwka nad pigułką: Esc i klik obok zamykają, fokus wraca do pigułki
+// wysuwka nad pigułką: Esc i klik obok zamykają, fokus wraca do pigułki. Na telefonie (< 640 px) arkusz od dołu ekranu
+// na całą szerokość z zasłoną (28.11 właściciel: „wybieranie modeli i effortu na mobile mega laggy i zbugowany”):
+// bez dwóch przebiegów pomiaru, w zasięgu kciuka, stuknięcie w zasłonę tylko zamyka (nie trafia w rozmowę pod spodem).
+// Arkusz rysuje treść klatkę po ramce: pierwsza klatka po stuknięciu to sama ramka z zasłoną (arkusz i tak wjeżdża
+// spod krawędzi), lista modeli albo tarcza dochodzą w następnej, więc odpowiedź na dotyk nie czeka na całą listę.
+// Na biurku pozycja nad pigułką liczona też po zmianie rozmiaru treści (lista dochodzi po „Wczytuję…”), a fokus wchodzi
+// do środka, gdy wysuwka jest już widoczna (ukrytej przeglądarka nie daje fokusu, więc strzałki nie działały).
 function Wysuwka({ kotwica, onZamknij, etykieta, klasa, children }) {
   const ref = useRef(null);
+  const arkusz = useTelefon();
   useWarstwa(true, onZamknij, ref, { pulapka: false });
-  const [miejsce, setMiejsce] = useState({ visibility: "hidden" });
-  React.useLayoutEffect(() => {
-    const el = ref.current, r = kotwica.getBoundingClientRect();
-    const w = el.offsetWidth, h = el.offsetHeight;
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
-    const top = r.top - 8 - h >= 8 ? r.top - 8 - h : Math.min(r.bottom + 8, window.innerHeight - h - 8);
-    setMiejsce({ left, top });
-  }, []);
+  const [miejsce, setMiejsce] = useState(arkusz ? null : { visibility: "hidden" });
+  const [tresc, setTresc] = useState(!arkusz);
   useEffect(() => {
-    const obok = (e) => { if (ref.current && !ref.current.contains(e.target) && !kotwica.contains(e.target)) onZamknij(); };
+    if (tresc) return undefined;
+    const r = requestAnimationFrame(() => setTresc(true));
+    return () => cancelAnimationFrame(r);
+  }, [tresc]);
+  React.useLayoutEffect(() => {
+    if (arkusz) return undefined;
+    const el = ref.current;
+    const ustaw = () => {
+      const r = kotwica.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+      const top = r.top - 8 - h >= 8 ? r.top - 8 - h : Math.min(r.bottom + 8, window.innerHeight - h - 8);
+      setMiejsce((m) => (m && m.left === left && m.top === top ? m : { left, top }));
+    };
+    ustaw();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(ustaw) : null;
+    if (ro) ro.observe(el);
+    return () => { if (ro) ro.disconnect(); };
+  }, [arkusz]);
+  const widoczna = arkusz || !(miejsce && miejsce.visibility);
+  useEffect(() => {
+    const el = ref.current;
+    if (!widoczna || !el || arkusz || el.contains(document.activeElement)) return;
+    const f = [...el.querySelectorAll("[data-fokus]")].find((x) => x.offsetParent !== null);
+    if (f) f.focus({ preventScroll: true });
+  }, [widoczna, children]);
+  useEffect(() => {
+    // zasłona arkusza zamyka sama, kliknięciem: zamknięcie już na pointerdown oddałoby „click” rozmowie pod spodem
+    const obok = (e) => { const c = e.target; if (ref.current && !ref.current.contains(c) && !kotwica.contains(c) && !(c.classList && c.classList.contains("j-wys-tlo"))) onZamknij(); };
     const t = setTimeout(() => document.addEventListener("pointerdown", obok), 0);
     return () => { clearTimeout(t); document.removeEventListener("pointerdown", obok); };
   }, []);
-  return html`<div class=${cx("j-wys", klasa)} role="dialog" aria-label=${etykieta} ref=${ref} tabIndex="-1" style=${miejsce}>${children}</div>`;
+  return html`${arkusz && html`<div class="j-wys-tlo" onClick=${onZamknij}></div>`}
+    <div class=${cx("j-wys", klasa, arkusz && "is-arkusz")} role="dialog" aria-label=${etykieta} ref=${ref} tabIndex="-1" style=${arkusz ? null : miejsce}>${tresc ? children : null}</div>`;
 }
 
 // strzałki ↑ ↓ między przyciskami listy (i z pola szukania do pierwszego)
@@ -76,29 +105,37 @@ const KOLEJNOSC_RODZIN = ["Opus", "Sonnet", "Fable", "Mythos", "Haiku"];
 const rodzina = (n) => { const s = String(n || "").split(/\s+/); return (s[0] === "Claude" && s[1] ? s[1] : s[0].split(/[-/]/)[0]) || "?"; };
 const bezRodziny = (n) => String(n || "").replace(/^Claude\s+/, "");
 
-function ModelWybor({ o, onWybierz }) {
+// porównanie nazw z liczbami („Opus 4.10” po „Opus 4.9”): jeden Collator, bo localeCompare z opcjami tworzy go przy
+// każdym porównaniu (sortowanie 105 modeli Command Code to ok. 700 porównań)
+const PO_NAZWIE = new Intl.Collator(undefined, { numeric: true });
+
+function ModelWybor({ o, onWybierz, dodatek = null }) {
   const [q, setQ] = useState("");
+  const telefon = useTelefon();
   const biezacy = o.modele.find((m) => m.biezacy);
   const [otwarte, setOtwarte] = useState(() => new Set(biezacy ? [biezacy.grupa] : []));
   const ref = useRef(null);
   const fraza = q.trim().toLowerCase();
-  const grupy = [...o.grupy].sort((a, b) => (biezacy && b.slug === biezacy.grupa) - (biezacy && a.slug === biezacy.grupa)
-    || (a.rodzaj === "klucz") - (b.rodzaj === "klucz"));
-  const sekcje = grupy.map((g) => {
-    const lista = o.modele.filter((m) => m.grupa === g.slug && (!fraza || `${m.nazwa} ${m.model}`.toLowerCase().includes(fraza)));
-    const rodziny = new Map();
-    for (const m of lista) { const r = rodzina(m.nazwa); if (!rodziny.has(r)) rodziny.set(r, []); rodziny.get(r).push(m); }
-    const pozycja = (r) => { const i = KOLEJNOSC_RODZIN.indexOf(r); return i < 0 ? 99 : i; };
-    const posortowane = [...rodziny.entries()].sort((a, b) => pozycja(a[0]) - pozycja(b[0]) || a[0].localeCompare(b[0]))
-      .map(([r, ms]) => [r, ms.sort((a, b) => b.nazwa.localeCompare(a.nazwa, undefined, { numeric: true }))]);
-    return { g, lista, rodziny: posortowane };
-  }).filter((s) => s.lista.length);
+  const sekcje = useMemo(() => {
+    const grupy = [...o.grupy].sort((a, b) => (biezacy && b.slug === biezacy.grupa) - (biezacy && a.slug === biezacy.grupa)
+      || (a.rodzaj === "klucz") - (b.rodzaj === "klucz"));
+    return grupy.map((g) => {
+      const lista = o.modele.filter((m) => m.grupa === g.slug && (!fraza || `${m.nazwa} ${m.model}`.toLowerCase().includes(fraza)));
+      const rodziny = new Map();
+      for (const m of lista) { const r = rodzina(m.nazwa); if (!rodziny.has(r)) rodziny.set(r, []); rodziny.get(r).push(m); }
+      const pozycja = (r) => { const i = KOLEJNOSC_RODZIN.indexOf(r); return i < 0 ? 99 : i; };
+      const posortowane = [...rodziny.entries()].sort((a, b) => pozycja(a[0]) - pozycja(b[0]) || a[0].localeCompare(b[0]))
+        .map(([r, ms]) => [r, ms.sort((a, b) => PO_NAZWIE.compare(b.nazwa, a.nazwa))]);
+      return { g, lista, rodziny: posortowane };
+    }).filter((s) => s.lista.length);
+  }, [o, fraza]);
   const przelacz = (slug) => setOtwarte((s) => { const n = new Set(s); n.has(slug) ? n.delete(slug) : n.add(slug); return n; });
   return html`<div class="j-wm" ref=${ref} onKeyDown=${(e) => strzalki(e, ref.current, ".j-wm-m, .j-wm-g")}>
     <div class="j-wys-g"><span class="j-wys-t">${L("Model", "Model")}</span>
       ${biezacy && html`<span class="j-wys-teraz">${bezRodziny(biezacy.nazwa)}</span>`}</div>
+    ${dodatek}
     <label class="j-wm-szukaj"><${Ikona} n="search" r=${14}/>
-      <input type="search" data-fokus value=${q} placeholder=${L("Szukaj modelu…", "Search models…")}
+      <input type="search" data-fokus=${telefon ? undefined : ""} value=${q} placeholder=${L("Szukaj modelu…", "Search models…")}
         aria-label=${L("Szukaj modelu", "Search models")} onInput=${(e) => setQ(e.currentTarget.value)}
         onKeyDown=${(e) => { if (e.key === "Enter") { const m = sekcje[0] && sekcje[0].lista[0]; if (m) onWybierz(m); } }}/></label>
     <div class="j-wm-lista">
@@ -128,22 +165,48 @@ function ModelWybor({ o, onWybierz }) {
 // tarcza w stalowym pierścieniu, stalowa podziałka, czerwone pole ostatnich dwóch poziomów jak redline, cienki
 // bursztynowy łuk do wybranego poziomu i czerwona wskazówka ze sprężystym ruchem za kursorem albo strzałkami.
 // Na tarczy nazwa poziomu i jego kod. Klik w tarczę, puszczenie suwaka albo Enter ustawia poziom (cicho, bez wpisu
-// w rozmowie); bez kursora wskazówka stoi na bieżącym poziomie.
+// w rozmowie); bez kursora wskazówka stoi na bieżącym poziomie. Palcem: przeciągnięcie po tarczy i puszczenie ustawia
+// poziom (wcześniej wskazówka wracała, bo dotyk nie daje „click” po ruchu), stuknięcie jak klik.
+// Tarcza to trzy warstwy SVG jednej wielkości: tło (podziałka, łuki, opisy, przerysowywane tylko przy zmianie poziomu),
+// wskazówka (osobny element obracany transformacją CSS: kompozytor animuje ją bez przerysowania tarczy z filtrami)
+// i oś z nazwą poziomu na wierzchu, w tej samej kolejności rysowania co jeden SVG.
 const ZEGAR = { cx: 140, cy: 124, r: 88, od: 210, luk: 240 };
 const katPoziomu = (i, n) => ZEGAR.od - (ZEGAR.luk * i) / Math.max(1, n - 1);
 const punkt = (kat, r) => [ZEGAR.cx + r * Math.cos((kat * Math.PI) / 180), ZEGAR.cy - r * Math.sin((kat * Math.PI) / 180)];
 const lukMiedzy = (a, b, r) => { const [x0, y0] = punkt(a, r), [x1, y1] = punkt(b, r); return `M${x0} ${y0} A${r} ${r} 0 ${a - b > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
 
+function TarczaTlo({ n, czerwone }) {
+  return html`<defs>
+      <radialGradient id="j-ww-tarcza" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#1b1c20"/><stop offset="1" stop-color="#050506"/></radialGradient>
+      <linearGradient id="j-ww-stal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e4e4e8"/>
+        <stop offset=".45" stop-color="#4a4b52"/><stop offset=".7" stop-color="#9a9ba3"/><stop offset="1" stop-color="#2a2b30"/></linearGradient>
+      <radialGradient id="j-ww-os" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#f2f2f4"/><stop offset="1" stop-color="#3a3b40"/></radialGradient>
+    </defs>
+    <circle cx=${ZEGAR.cx} cy=${ZEGAR.cy} r=${ZEGAR.r + 30} class="j-ww-ramka"/>
+    <circle cx=${ZEGAR.cx} cy=${ZEGAR.cy} r=${ZEGAR.r + 27} fill="url(#j-ww-tarcza)"/>
+    <path d=${lukMiedzy(katPoziomu(czerwone, n), ZEGAR.od - ZEGAR.luk, ZEGAR.r + 4)} class="j-ww-redline"/>
+    <path d=${lukMiedzy(ZEGAR.od, ZEGAR.od - ZEGAR.luk, ZEGAR.r - 6)} class="j-ww-tor"/>`;
+}
+
+function TarczaPodzialka({ n, czerwone }) {
+  return Array.from({ length: 49 }, (_, k) => {
+    const kat = ZEGAR.od - (ZEGAR.luk * k) / 48, [ax, ay] = punkt(kat, ZEGAR.r + 1), [bx, by] = punkt(kat, ZEGAR.r + (k % 4 ? 6 : 9));
+    return html`<line key=${k} class=${cx("j-ww-drob", kat <= katPoziomu(czerwone, n) + 0.01 && "is-red")} x1=${ax} y1=${ay} x2=${bx} y2=${by}/>`;
+  });
+}
+
 function WysilekWybor({ poziomy, biezacy, onWybierz }) {
   const n = poziomy.length;
   const i0 = poziomy.indexOf(biezacy);
   const [pod, setPod] = useState(null);
-  const suwak = useRef(null);
+  const dotyk = useRef(null);                         // {x, y, ruch}: palec na tarczy od pointerdown
+  const wybrany = useRef(null);                       // jeden wybór na gest (puszczenie suwaka i Enter to ten sam)
   const i = pod != null ? pod : i0;
   const p = i >= 0 ? poziomy[i] : null;
   const tytul = nazwaWysilku(p);
   const czerwone = Math.max(1, n - 2);                // od tego poziomu pole czerwone (xhigh, max)
-  useEffect(() => { if (suwak.current) suwak.current.focus({ preventScroll: true }); }, []);
+  const tlo = useMemo(() => html`<${TarczaTlo} n=${n} czerwone=${czerwone}/><${TarczaPodzialka} n=${n} czerwone=${czerwone}/>`, [n, czerwone]);
+  const wybierz = (q) => { if (q && wybrany.current !== q) { wybrany.current = q; onWybierz(q); } };
   // kąt kursora nad tarczą → najbliższy poziom
   const zKursora = (e) => {
     const r = e.currentTarget.getBoundingClientRect(), s = r.width / 280;
@@ -153,48 +216,53 @@ function WysilekWybor({ poziomy, biezacy, onWybierz }) {
     const k = Math.round(((ZEGAR.od - Math.max(ZEGAR.od - ZEGAR.luk, Math.min(ZEGAR.od, kat))) / ZEGAR.luk) * (n - 1));
     return Math.max(0, Math.min(n - 1, k));
   };
+  const naDol = (e) => {
+    if (e.pointerType === "mouse") return;
+    dotyk.current = { x: e.clientX, y: e.clientY, ruch: false };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) { /* bez przechwytu: ruch tylko nad tarczą */ }
+    setPod(zKursora(e));
+  };
+  const ruch = (e) => {
+    const d = dotyk.current;
+    if (d && !d.ruch && Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 8) d.ruch = true;
+    setPod(zKursora(e));
+  };
+  // palec po ruchu: wybór przy puszczeniu (po ruchu nie ma „click”); stuknięcie bez ruchu wybiera „click”
+  const naGore = (e) => { const d = dotyk.current; dotyk.current = null; if (d && d.ruch) wybierz(poziomy[zKursora(e)]); };
   const katW = i >= 0 ? katPoziomu(i, n) : ZEGAR.od;
   return html`<div class=${cx("j-ww", i >= czerwone && "is-red")}>
     <div class="j-wys-g"><span class="j-wys-t">${L("Wysiłek myślenia", "Thinking effort")}</span>
       <span class="j-wys-teraz">${biezacy || "auto"}</span></div>
-    <svg class="j-ww-zegar" viewBox="0 0 280 228" aria-hidden="true" onPointerMove=${(e) => setPod(zKursora(e))}
-      onPointerLeave=${() => setPod(null)} onClick=${(e) => onWybierz(poziomy[zKursora(e)])}>
-      <defs>
-        <radialGradient id="j-ww-tarcza" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#1b1c20"/><stop offset="1" stop-color="#050506"/></radialGradient>
-        <linearGradient id="j-ww-stal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e4e4e8"/>
-          <stop offset=".45" stop-color="#4a4b52"/><stop offset=".7" stop-color="#9a9ba3"/><stop offset="1" stop-color="#2a2b30"/></linearGradient>
-        <radialGradient id="j-ww-os" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#f2f2f4"/><stop offset="1" stop-color="#3a3b40"/></radialGradient>
-      </defs>
-      <circle cx=${ZEGAR.cx} cy=${ZEGAR.cy} r=${ZEGAR.r + 30} class="j-ww-ramka"/>
-      <circle cx=${ZEGAR.cx} cy=${ZEGAR.cy} r=${ZEGAR.r + 27} fill="url(#j-ww-tarcza)"/>
-      <path d=${lukMiedzy(katPoziomu(czerwone, n), ZEGAR.od - ZEGAR.luk, ZEGAR.r + 4)} class="j-ww-redline"/>
-      <path d=${lukMiedzy(ZEGAR.od, ZEGAR.od - ZEGAR.luk, ZEGAR.r - 6)} class="j-ww-tor"/>
-      ${i > 0 && html`<path d=${lukMiedzy(ZEGAR.od, katW, ZEGAR.r - 6)} class="j-ww-pelny"/>`}
-      ${Array.from({ length: 49 }, (_, k) => {
-        const kat = ZEGAR.od - (ZEGAR.luk * k) / 48, [ax, ay] = punkt(kat, ZEGAR.r + 1), [bx, by] = punkt(kat, ZEGAR.r + (k % 4 ? 6 : 9));
-        return html`<line key=${k} class=${cx("j-ww-drob", kat <= katPoziomu(czerwone, n) + 0.01 && "is-red")} x1=${ax} y1=${ay} x2=${bx} y2=${by}/>`;
-      })}
-      ${poziomy.map((q, k) => {
-        const kat = katPoziomu(k, n), [ax, ay] = punkt(kat, ZEGAR.r - 1), [bx, by] = punkt(kat, ZEGAR.r + 13), [lx, ly] = punkt(kat, ZEGAR.r - 20);
-        return html`<g key=${q} class=${cx("j-ww-tik", k === i && "is-on", k >= czerwone && "is-red")}>
-          <line x1=${ax} y1=${ay} x2=${bx} y2=${by}/>
-          <text x=${lx} y=${ly + 3.5} text-anchor="middle">${q === "minimal" ? "min" : q === "medium" ? "med" : q}</text></g>`;
-      })}
-      <g class="j-ww-wsk" style=${{ transform: `rotate(${90 - katW}deg)` }}>
-        <path d=${`M${ZEGAR.cx - 3} ${ZEGAR.cy + 16} L${ZEGAR.cx} ${ZEGAR.cy - ZEGAR.r + 4} L${ZEGAR.cx + 3} ${ZEGAR.cy + 16} Z`}/></g>
-      <circle cx=${ZEGAR.cx} cy=${ZEGAR.cy} r="9" fill="url(#j-ww-os)"/><circle cx=${ZEGAR.cx} cy=${ZEGAR.cy} r="3" class="j-ww-os2"/>
-      <text x=${ZEGAR.cx} y=${ZEGAR.cy + 50} text-anchor="middle" class="j-ww-tytul">${tytul}</text>
-    </svg>
-    <input ref=${suwak} type="range" class="j-ww-suwak" min="0" max=${n - 1} step="1" value=${Math.max(0, i)}
+    <div class="j-ww-zegar" aria-hidden="true" onPointerDown=${naDol} onPointerMove=${ruch} onPointerUp=${naGore}
+      onPointerCancel=${() => { dotyk.current = null; setPod(null); }}
+      onPointerLeave=${() => { if (!dotyk.current) setPod(null); }} onClick=${(e) => wybierz(poziomy[zKursora(e)])}>
+      <svg viewBox="0 0 280 228">
+        ${tlo}
+        ${i > 0 && html`<path d=${lukMiedzy(ZEGAR.od, katW, ZEGAR.r - 6)} class="j-ww-pelny"/>`}
+        ${poziomy.map((q, k) => {
+          const kat = katPoziomu(k, n), [ax, ay] = punkt(kat, ZEGAR.r - 1), [bx, by] = punkt(kat, ZEGAR.r + 13), [lx, ly] = punkt(kat, ZEGAR.r - 20);
+          return html`<g key=${q} class=${cx("j-ww-tik", k === i && "is-on", k >= czerwone && "is-red")}>
+            <line x1=${ax} y1=${ay} x2=${bx} y2=${by}/>
+            <text x=${lx} y=${ly + 3.5} text-anchor="middle">${q === "minimal" ? "min" : q === "medium" ? "med" : q}</text></g>`;
+        })}
+      </svg>
+      <svg viewBox="0 0 280 228" class="j-ww-wsk" style=${{ transform: `rotate(${90 - katW}deg)` }}>
+        <path d=${`M${ZEGAR.cx - 3} ${ZEGAR.cy + 16} L${ZEGAR.cx} ${ZEGAR.cy - ZEGAR.r + 4} L${ZEGAR.cx + 3} ${ZEGAR.cy + 16} Z`}/></svg>
+      <svg viewBox="0 0 280 228">
+        <circle cx=${ZEGAR.cx} cy=${ZEGAR.cy} r="9" fill="url(#j-ww-os)"/><circle cx=${ZEGAR.cx} cy=${ZEGAR.cy} r="3" class="j-ww-os2"/>
+        <text x=${ZEGAR.cx} y=${ZEGAR.cy + 50} text-anchor="middle" class="j-ww-tytul">${tytul}</text></svg>
+    </div>
+    <input type="range" class="j-ww-suwak" data-fokus min="0" max=${n - 1} step="1" value=${Math.max(0, i)}
       aria-label=${L("Wysiłek myślenia", "Thinking effort")} aria-valuetext=${p || "auto"}
       onInput=${(e) => setPod(Number(e.currentTarget.value))}
-      onPointerUp=${(e) => onWybierz(poziomy[Number(e.currentTarget.value)])}
-      onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); onWybierz(poziomy[Math.max(0, i)]); } }}/>
+      onPointerUp=${(e) => wybierz(poziomy[Number(e.currentTarget.value)])}
+      onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); wybierz(poziomy[Math.max(0, i)]); } }}/>
   </div>`;
 }
 
 function KontekstWybor({ d, onKomenda }) {
   const [skup, setSkup] = useState("");
+  const telefon = useTelefon();                       // na telefonie bez fokusu w polu: klawiatura nie wyskakuje sama
   const zaj = d.okno ? Math.round(d.procent) : null;
   const k = d.kompresja;
   return html`<div class="j-wk">
@@ -218,7 +286,7 @@ function KontekstWybor({ d, onKomenda }) {
     </dl>
     ${d.koszt > 0 && html`<p class="j-wk-uw">${L("Ceny API jako równoważnik; przy subskrypcji to nie jest rachunek.", "API prices as an equivalent; not a bill on a subscription.")}</p>`}
     ${d.zaplecze === "omp" ? html`<form class="j-wk-komp-f" onSubmit=${(e) => { e.preventDefault(); onKomenda(`/compact${skup.trim() ? ` ${skup.trim()}` : ""}`); }}>
-        <input type="text" data-fokus value=${skup} onInput=${(e) => setSkup(e.currentTarget.value)}
+        <input type="text" data-fokus=${telefon ? undefined : ""} value=${skup} onInput=${(e) => setSkup(e.currentTarget.value)}
           placeholder=${L("Na czym się skupić (opcjonalnie)", "What to focus on (optional)")} aria-label=${L("Na czym się skupić", "What to focus on")}/>
         <button type="submit" class="j-wk-btn"><${Ikona} n="repeat" r=${14}/><span>${L("Skompresuj teraz", "Compact now")}</span></button></form>`
       : html`<button type="button" class="j-wk-btn is-cichy" onClick=${() => onKomenda("/context")}>${L("Szczegóły (/context)", "Details (/context)")}</button>`}
@@ -262,12 +330,37 @@ function LimitWybor({ konto }) {
   </div>`;
 }
 
+// Opcje wybieraków (GET /rozmowy/{id}/opcje) w pamięci karty: wysuwka otwiera się od razu, z ostatnią odpowiedzią
+// albo z „Wczytuję…”, a świeża przychodzi w tle (28.11 właściciel: „wybieranie modeli i effortu na mobile mega laggy”;
+// serwer pyta przy każdym GET bramę albo katalog omp, przez Tailscale z telefonu to pół sekundy i więcej, zanim
+// cokolwiek się pokazało). Pierwsze pobranie idzie w wolnej chwili po pokazaniu stopki i przy dotknięciu pigułki.
+const OPCJE_MS = 5 * 60 * 1000;
+const OPCJE = new Map();                             // wątek → {t, o, w: obietnica w toku}
+function opcjeWatku(watek) {
+  const x = OPCJE.get(watek) || {};
+  if (x.w) return x.w;
+  if (x.o && Date.now() - x.t < OPCJE_MS) return Promise.resolve(x.o);
+  const w = api.rozmowy.opcje(watek).then(
+    (r) => { OPCJE.set(watek, { t: Date.now(), o: r.opcje }); return r.opcje; },
+    (e) => { OPCJE.set(watek, { ...x, w: null }); throw e; });
+  OPCJE.set(watek, { ...x, w });
+  return w;
+}
+const opcjeZPamieci = (watek) => (OPCJE.get(watek) || {}).o || null;
+// stan z licznika (zmiana z terminala albo przed chwilą z panelu) wygrywa z zapamiętanymi opcjami
+function zLicznikiem(o, d) {
+  if (!o || (o.model === d.model && o.wysilek === d.wysilek && o.fast === d.fast)) return o;
+  return { ...o, model: d.model, wysilek: d.wysilek, fast: d.fast,
+    modele: o.modele.map((m) => (m.biezacy === (m.model === d.model) ? m : { ...m, biezacy: m.model === d.model })) };
+}
+
 function Stopka({ watek }) {
   const praca = useSklep((s) => Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)).length > 0);
   const [d, setD] = useState(null);
   const [nr, setNr] = useState(0);
   const [menu, setMenu] = useState(null);           // {co: model|wysilek|kontekst|limit, kotwica, o}
   const limity = useLimity();
+  const telefon = useTelefon();
   useEffect(() => {
     let zywy = true, t = 0, w = 0, ostatnio = 0;
     const tik = async () => {
@@ -290,11 +383,23 @@ function Stopka({ watek }) {
     tik();
     return () => { zywy = false; clearTimeout(t); clearTimeout(w); haki.forEach((f) => f()); document.removeEventListener("visibilitychange", widok); };
   }, [watek, praca, nr]);
-  if (!d || !(d.model || d.kontekst || d.wejscie)) return html`<span class="j-rozpych"></span>`;
-  // model, wysiłek i tryb szybki cicho (stan widać w stopce, bez wpisu w rozmowie); odmowa jako komunikat
+  const jest = !!(d && (d.model || d.kontekst || d.wejscie));
+  useEffect(() => {
+    if (!jest) return undefined;
+    const t = setTimeout(() => opcjeWatku(watek).catch(() => {}), 1500);
+    return () => clearTimeout(t);
+  }, [watek, jest]);
+  if (!jest) return html`<span class="j-rozpych"></span>`;
+  // model, wysiłek i tryb szybki cicho (stan widać w stopce, bez wpisu w rozmowie); odmowa jako komunikat. Pigułka
+  // pokazuje wybór od razu (licznik po komendzie potwierdza albo cofa), opcje po zmianie modelu trzeba pobrać na nowo
   const kom = async (t) => {
     setMenu(null);
-    const cicho = /^\/(model|effort|fast)\b/.test(t);
+    const [, nazwa, arg] = /^\/(\w+)\s*(\S*)/.exec(t) || [];
+    const cicho = /^(model|effort|fast)$/.test(nazwa || "");
+    if (nazwa === "model" && arg) setD((s) => s && { ...s, model: arg });
+    if (nazwa === "effort" && arg) setD((s) => s && { ...s, wysilek: arg });
+    if (nazwa === "fast" && arg) setD((s) => s && { ...s, fast: arg === "on" });
+    if (nazwa === "model") OPCJE.set(watek, { ...(OPCJE.get(watek) || {}), t: 0 });
     try {
       const odp = await Komendy.wykonaj({ watek, tekst: t, cicho });
       const w = odp && odp.wynik;
@@ -302,20 +407,27 @@ function Stopka({ watek }) {
     } catch (e) { akcje._blad(e); }
     setNr((n) => n + 1);
   };
-  const otworz = async (co, e) => {
+  const otworz = (co, e) => {
     const kotwica = e.currentTarget;
     if (menu && menu.kotwica === kotwica) { setMenu(null); return; }
     if (co === "fast") { kom(`/fast ${d.fast ? "off" : "on"}`); return; }
     if (co === "kontekst" || co === "limit") { setMenu({ co, kotwica }); return; }
-    try { setMenu({ co, kotwica, o: (await api.rozmowy.opcje(watek)).opcje }); } catch (er) { akcje._blad(er); }
+    setMenu({ co, kotwica, o: opcjeZPamieci(watek) });
+    opcjeWatku(watek).then((o) => setMenu((m) => (m && m.co === co && m.kotwica === kotwica && m.o !== o ? { ...m, o } : m)),
+      (er) => { setMenu((m) => (m && m.co === co && !m.o ? null : m)); akcje._blad(er); });
   };
   const zaj = d.okno ? Math.round(d.procent) : null;
   const konto = kontoLimitu(limity, d.dostawca);
   const dymek = `${L("Kontekst", "Context")}: ${d.szacunek ? "≈" : ""}${krotko(d.kontekst)}${d.okno ? ` / ${krotko(d.okno)} (${zaj}%)` : ""}`;
+  // dotknięcie pigułki (pointerdown przed „click”) już pyta o opcje, jeśli pamięć jest pusta albo stara
   const pig = (co, tresc, tip, klasa) => html`<button type="button" class=${cx("j-pig", klasa, menu && menu.co === co && "is-otw")} title=${tip}
     aria-haspopup=${co === "fast" ? undefined : "dialog"} aria-expanded=${co === "fast" ? undefined : String(!!(menu && menu.co === co))}
+    onPointerDown=${co === "model" || co === "wysilek" ? () => opcjeWatku(watek).catch(() => {}) : undefined}
     onClick=${(e) => otworz(co, e)}>${tresc}</button>`;
   const zamknij = () => setMenu(null);
+  const o = menu && zLicznikiem(menu.o, d);
+  const wczytuje = (tytul, teraz) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span><span class="j-wys-teraz">${teraz}</span></div>
+    <p class="j-wm-pusto" role="status">${L("Wczytuję…", "Loading…")}</p>`;
   return html`<span class="j-pig-w">
       ${pig("model", krotkiModel(d.model), `${d.model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`)}
       ${pig("wysilek", html`<${Slupki} poziom=${d.wysilek}/><span>${d.wysilek || L("domyślne", "default")}</span>`,
@@ -334,9 +446,14 @@ function Stopka({ watek }) {
     ${menu && menu.co === "limit" && konto && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${T("limity.etykieta")} klasa="is-limit">
       <${LimitWybor} konto=${konto}/></${Wysuwka}>`}
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
-      <${ModelWybor} o=${menu.o} onWybierz=${(m) => (m.biezacy ? zamknij() : kom(Komendy.komendaModelu(m)))}/></${Wysuwka}>`}
+      ${o ? html`<${ModelWybor} o=${o} onWybierz=${(m) => (m.biezacy ? zamknij() : kom(Komendy.komendaModelu(m)))}
+          dodatek=${telefon && html`<button type="button" class="j-wm-wys" onClick=${() => setMenu((m) => m && { ...m, co: "wysilek" })}>
+            <${Slupki} poziom=${d.wysilek}/><span>${L("Wysiłek myślenia", "Thinking effort")}</span><span class="j-rozpych"></span>
+            <b>${nazwaWysilku(d.wysilek)}</b><${Ikona} n="right" r=${12}/></button>`}/>`
+        : wczytuje(L("Model", "Model"), krotkiModel(d.model))}</${Wysuwka}>`}
     ${menu && menu.co === "wysilek" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wysiłek myślenia", "Thinking effort")} klasa="is-wysilek">
-      <${WysilekWybor} poziomy=${menu.o.poziomy} biezacy=${menu.o.wysilek} onWybierz=${(p) => kom(`/effort ${p}`)}/></${Wysuwka}>`}
+      ${o ? html`<${WysilekWybor} poziomy=${o.poziomy} biezacy=${o.wysilek} onWybierz=${(p) => kom(`/effort ${p}`)}/>`
+        : wczytuje(L("Wysiłek myślenia", "Thinking effort"), d.wysilek || "auto")}</${Wysuwka}>`}
     ${menu && menu.co === "kontekst" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Kontekst rozmowy", "Conversation context")} klasa="is-kontekst">
       <${KontekstWybor} d=${d} onKomenda=${kom}/></${Wysuwka}>`}`;
 }

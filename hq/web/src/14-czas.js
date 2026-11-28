@@ -3,6 +3,15 @@
 
 const Czas = (() => {
   const loc = () => (typeof isPL === "function" && !isPL() ? "en-GB" : "pl-PL");
+  // Intl.DateTimeFormat raz na język i opcje: toLocale…String(loc, opcje) buduje go przy każdym wywołaniu, a długa
+  // rozmowa woła godzinę i datę setki razy (28.11 profil 60 tur na telefonie: 200 ms z 1,4 s skryptu)
+  const formaty = new Map();
+  const format = (o) => {
+    const k = `${loc()}|${o.year ? 1 : 0}${o.day ? "d" : "t"}`;
+    let f = formaty.get(k);
+    if (!f) formaty.set(k, (f = new Intl.DateTimeFormat(loc(), o)));
+    return f;
+  };
   const polnoc = (ts) => { const d = new Date(ts * 1000); d.setHours(0, 0, 0, 0); return d; };
   const teraz = () => Date.now() / 1000;
 
@@ -18,14 +27,14 @@ const Czas = (() => {
   }
 
   function godzina(ts) {
-    return ts ? new Date(ts * 1000).toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit" }) : "";
+    return ts ? format({ hour: "2-digit", minute: "2-digit" }).format(new Date(ts * 1000)) : "";
   }
 
   function data(ts, t = teraz()) {
     if (!ts) return "";
     const d = new Date(ts * 1000), o = { day: "numeric", month: "short" };
     if (d.getFullYear() !== new Date(t * 1000).getFullYear()) o.year = "numeric";
-    return d.toLocaleDateString(loc(), o);
+    return format(o).format(d);
   }
 
   // „teraz”, „5 min temu”, „2 godz. temu”, „wczoraj”, potem data

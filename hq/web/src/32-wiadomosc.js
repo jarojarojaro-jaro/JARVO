@@ -64,17 +64,20 @@ function Zrodlo({ zrodlo }) {
   return html`<span class="j-zrodlo" data-zrodlo=${zrodlo}>${T(`zrodlo.${zrodlo}`)}</span>`;
 }
 
-// stan przebiegu wiadomości właściciela (wpis_id → stan): jedna mapa na stan sklepu zamiast przeglądu wszystkich
-// przebiegów przez każdy dymek przy każdym zdarzeniu strumienia (pierwszy przebieg wpisu wygrywa, jak wcześniej)
-let stanyWpisow = { p: null, m: null };
-function stanWpisu(przebiegi, id) {
-  if (stanyWpisow.p !== przebiegi) {
+// przebiegi wiadomości właściciela (wpis_id → przebiegi): jedna mapa na stan sklepu zamiast przeglądu wszystkich
+// przebiegów przez każdy dymek przy każdym zdarzeniu strumienia (stan: pierwszy przebieg wpisu wygrywa, jak wcześniej)
+let przebiegiWpisow = { p: null, m: null };
+function przebiegiWpisu(przebiegi, id) {
+  if (przebiegiWpisow.p !== przebiegi) {
     const m = new Map();
-    for (const p of Object.values(przebiegi)) if (p.wpis_id && !m.has(p.wpis_id)) m.set(p.wpis_id, p.stan);
-    stanyWpisow = { p: przebiegi, m };
+    for (const p of Object.values(przebiegi)) if (p.wpis_id) m.set(p.wpis_id, (m.get(p.wpis_id) || []).concat([p]));
+    przebiegiWpisow = { p: przebiegi, m };
   }
-  return stanyWpisow.m.get(id) || null;
+  return przebiegiWpisow.m.get(id) || [];
 }
+const stanWpisu = (przebiegi, id) => (przebiegiWpisu(przebiegi, id)[0] || {}).stan || null;
+// przebieg wiadomości, który czeka (Os.czekaWiadomosc): linia „W kolejce” pod nią zamiast pustego dymka agenta
+const czekajacyWpisu = (przebiegi, id) => przebiegiWpisu(przebiegi, id).find(Os.czekaWiadomosc) || null;
 
 function WiadomoscWlasciciela({ x, k, rozmowca }) {
   const o = x.oczekuje, w = x.wpis || {};
@@ -90,6 +93,7 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
   // „Dopisuję…”, potem „Dopisana”; wróciła do kolejki albo poszła jako własna tura = pokazuje to jej żywy dymek
   const dop = !!(w.dane && w.dane.dopisane_do);
   const stanDop = useSklep((s) => (o ? null : stanWpisu(s.przebiegi, x.id)));
+  const czeka = useSklep((s) => (o ? null : czekajacyWpisu(s.przebiegi, x.id)));
   return html`<article class="j-msg j-msg-ja" data-wpis=${o ? undefined : x.id} data-zrodlo=${rozmowca ? x.zrodlo || "panel" : undefined}>
     <h3 class="j-sr">${T("os.ty")}, ${Czas.godzina(x.ts)}</h3>${x.ts ? html`<time class="j-msg-ts" aria-hidden="true">${Czas.godzina(x.ts)}</time>` : null}
     ${bezposrednio && adresaci.length > 0 && html`<p class="j-msg-tag"><${Ikona} n="turn" r=${14}/>
@@ -102,6 +106,7 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
     ${o && html`<${StanWysylki} o=${o} k=${k}/>`}
     ${(stanDop === "dopisany" || stanDop === "wlaczony" || (dop && !stanDop)) && html`<p class="j-msg-stan is-dop">
       <${Ikona} n="plus" r=${12}/>${T(stanDop === "dopisany" ? "msg.dopisuje" : "msg.dopisana")}</p>`}
+    ${czeka && html`<${LiniaKolejki} p=${czeka}/>`}
   </article>`;
 }
 
@@ -395,9 +400,30 @@ function BladPrzebiegu({ p }) {
 
 const POWODY_KOLEJKI = new Set(["zajety_agent", "tura", "limit", "wstrzymane", "misja", "start", "brama"]);
 
+// przyciski kolejki panelu: Wyślij teraz (wstrzymane, misja), Wyślij teraz do trwającej pracy, Anuluj
+function PrzyciskiKolejki({ p }) {
+  return html`${(p.powod === "wstrzymane" || p.powod === "misja") && html`<button type="button" class="j-link"
+      onClick=${() => akcje.wyslijTeraz(p.id)}>${T("kolejka.wyslij_teraz")}</button>`}
+    ${(p.zrodlo || "wlasciciel") === "wlasciciel" && p.powod !== "misja" && html`<button type="button" class="j-link"
+      onClick=${() => akcje.doPracy(p.id)}>${T("kolejka.do_pracy")}</button>`}
+    <button type="button" class="j-link" onClick=${() => akcje.anuluj(p.id)}>${T("kolejka.anuluj")}</button>`;
+}
+
+// wiadomość właściciela czeka (Os.czekaWiadomosc): kolejka panelu (powód i przyciski), skrzynka sesji omp za trwającą
+// turą albo terminalem, cudza tura Hermesa. Zamiast osobnego pustego dymka agenta przy każdej czekającej wiadomości
+// (28.11, Kernel: trzy „Kernel ▪▪▪” przeplecione z wiadomościami); pracę agenta pokazuje jeden dymek na dole wątku.
+function LiniaKolejki({ p }) {
+  const kolejka = p.stan === "kolejka";
+  const tekst = kolejka ? T(`kolejka.${POWODY_KOLEJKI.has(p.powod) ? p.powod : "inne"}`)
+    : p.stan === "czeka_na_ture" ? T("przebieg.czeka_na_ture") : T(p.powod === "terminal" ? "zywo.terminal" : "zywo.kolejka");
+  return html`<p class="j-msg-stan is-kolejka" data-stan=${p.stan}><span class="j-kropka"></span><span>${tekst}</span>
+    ${kolejka && html`<${PrzyciskiKolejki} p=${p}/>`}</p>`;
+}
+
 // linia stanu pod dymkiem. Trwającą pracę (stan, czas, Zatrzymaj) pokazuje raz pasek nad kompozytorem, a w dymku
-// widać kropki pisania i tekst; tu zostaje tylko to, czego pasek nie mówi: powód kolejki z jej przyciskami, „trwa
-// dłużej niż zwykle” i „Zatrzymane · Ponów” po Stopie.
+// widać kropki pisania i tekst; tu zostaje tylko to, czego pasek nie mówi: powód kolejki z jej przyciskami (przebieg
+// w kolejce z treścią; bez treści linia stoi pod wiadomością właściciela), „trwa dłużej niż zwykle” i „Zatrzymane ·
+// Ponów” po Stopie.
 function MetaPrzebiegu({ p }) {
   const trwa = !Os.KONCOWE.has(p.stan);
   const kolejka = p.stan === "kolejka";
@@ -405,42 +431,43 @@ function MetaPrzebiegu({ p }) {
   const tekst = kolejka ? T(`kolejka.${POWODY_KOLEJKI.has(p.powod) ? p.powod : "inne"}`)
     : p.stan === "zatrzymane" ? T("przebieg.zatrzymane") : T("przebieg.dlugo");
   return html`<p class="j-msg-meta" data-stan=${p.stan}>${kolejka ? html`<span class="j-kropka"></span>` : null}<span>${tekst}</span>
-    ${kolejka && (p.powod === "wstrzymane" || p.powod === "misja") && html`<button type="button" class="j-link"
-      onClick=${() => akcje.wyslijTeraz(p.id)}>${T("kolejka.wyslij_teraz")}</button>`}
-    ${kolejka && (p.zrodlo || "wlasciciel") === "wlasciciel" && p.powod !== "misja" && html`<button type="button" class="j-link"
-      onClick=${() => akcje.doPracy(p.id)}>${T("kolejka.do_pracy")}</button>`}
-    ${kolejka && html`<button type="button" class="j-link" onClick=${() => akcje.anuluj(p.id)}>${T("kolejka.anuluj")}</button>`}
+    ${kolejka && html`<${PrzyciskiKolejki} p=${p}/>`}
     ${p.stan === "zatrzymane" && html`<button type="button" class="j-link" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</button>`}
   </p>`;
 }
 
 const Pisze = () => html`<p class="j-pisze" aria-hidden="true"><i></i><i></i><i></i></p>`;
 
-// żywy dymek przebiegu: tekst z delt (po przeładowaniu z tekst_dotad migawki), kroki, zgoda, błąd, stan. Odcinek
+// żywy dymek przebiegu: tekst z delt (po przeładowaniu z tekst_dotad migawki), kroki, zgoda, błąd, stan. Układ jak
+// wiadomość na osi po końcu tury (Os.podzialDymka: tekst sprzed narzędzi to komentarze w krokach, w treści tekst po
+// ostatnim narzędziu; akcje od początku), więc zamiana dymka na odpowiedź z osi niczego nie przesuwa. Odcinek
 // (`odcinek`, Os.widok: tura z dopiskami właściciela) pokazuje swój kawałek tekstu i kroków; wcześniejsze odcinki
 // stoją nad dopiskami jak zwykła wiadomość, stan, zgoda i akcje ma tylko ostatni.
 function ZywyDymek({ p, ctx, odcinek = null }) {
   const ostatni = !odcinek || odcinek.ostatni;
   const trwa = ostatni && !Os.KONCOWE.has(p.stan);
-  const tekstP = odcinek ? odcinek.tekst : p.tekst, kroki = odcinek ? odcinek.kroki : p.kroki;
+  const tekstP = odcinek ? odcinek.tekst : p.tekst, krokiP = odcinek ? odcinek.kroki : p.kroki;
+  const { tekst, kroki } = useMemo(() => Os.podzialDymka(tekstP, krokiP, p.granice, odcinek ? odcinek.od || 0 : 0),
+    [tekstP, krokiP, p.granice, odcinek]);
   const z = p.zgoda;
   const zgoda = ostatni && p.stan === "czeka_na_zgode" && z && !z.wygasla;
   const wygasla = ostatni && !zgoda && (p.zgoda_wygasla || (z && z.wygasla ? z : null));
   const blad = ostatni && (p.stan === "blad" || p.stan === "przerwane" || p.stan === "zgubione");
   const od = p.przyjety_at || p.utworzony_at;
   const bezposrednio = p.agent !== ctx.koordynator && (p.zrodlo || "wlasciciel") === "wlasciciel";
+  const tresc = bezZnacznika(tekst.trim() ? tekst : "");
   return html`<article class=${cx("j-msg j-msg-ag", ostatni && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>
     <h3 class="j-sr">${nazwaAgenta(p.agent)}, ${Czas.godzina(od)}</h3>
     <${NaglowekAgenta} agent=${p.agent} ts=${od} bezposrednio=${bezposrednio}/>
     ${kroki && kroki.length > 0 && html`<${Kroki} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
-    ${tekstP ? html`<${TrescMd} tekst=${bezZnacznika(tekstP)} zywy=${trwa} klasa="j-msg-t"/>`
+    ${tresc ? html`<${TrescMd} tekst=${tresc} zywy=${trwa} klasa="j-msg-t"/>`
       : trwa && !zgoda && p.stan !== "kolejka" ? html`<${Pisze}/>` : null}
     ${zgoda && html`<${Zgoda} key=${z.request_id} p=${p}/>`}
     ${wygasla && html`<${ZgodaWygasla} p=${p} z=${wygasla} ctx=${ctx}/>`}
     ${ostatni && !zgoda && !wygasla && p.zgoda_odp && html`<${ZgodaOdpowiedz} odp=${p.zgoda_odp} pid=${p.id}/>`}
     ${blad && html`<${BladPrzebiegu} p=${p}/>`}
     ${ostatni && html`<${MetaPrzebiegu} p=${p}/>`}
-    ${ostatni && !trwa && p.tekst && html`<${AkcjeWiadomosci} tekst=${p.tekst} agent=${p.agent} watek=${ctx.watek} koordynator=${ctx.koordynator}/>`}
+    ${ostatni && html`<${AkcjeWiadomosci} tekst=${tresc} agent=${ctx.rozmowca ? null : p.agent} watek=${ctx.watek} koordynator=${ctx.koordynator}/>`}
   </article>`;
 }
 

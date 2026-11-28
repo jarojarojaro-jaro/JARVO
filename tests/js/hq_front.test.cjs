@@ -14,13 +14,13 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
   "13-markdown.js", "14-czas.js", "15-os.js", "33-komendy.js", "37-poznajmy.js", "64-raporty.js", "65-os-floty.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {} };\n`;
-const PO = "\n;({ T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie });";
+const PO = "\n;({ T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
 const M = vm.runInContext(kod, kontekst, { filename: "hq-front.js" });
 const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy,
-  osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie } = M;
+  osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez } = M;
 
 let ile = 0;
 function test(nazwa, f) {
@@ -378,7 +378,8 @@ test("Os.widok: trwająca praca pod ostatnim dopiskiem właściciela, nie wyżej
   const e2 = { id: "e2", rodzaj: "wlasciciel", ts: 5, wpis: { dane: { dopisane_do: "r1" } } };
   const e3 = { id: "e3", rodzaj: "wlasciciel", ts: 6 };
   const zywy = { id: "r1", stan: "pracuje", wpis_id: "e1", agent: "jarvo", tekst: "" };
-  eq(Os.widok([e1, e2, e3], [zywy]).map((x) => x.id), ["e1", "e2", "z:r1", "e3"]);
+  // 28.11: trwająca praca zawsze na samym dole wątku, także pod późniejszą wiadomością, która nie jest dopiskiem
+  eq(Os.widok([e1, e2, e3], [zywy]).map((x) => x.id), ["e1", "e2", "e3", "z:r1"]);
   const dopisek = { id: "r2", stan: "wlaczony", wpis_id: "e3", dopisany_do: "r1", agent: "jarvo" };
   eq(Os.widok([e1, e2, e3], [zywy, dopisek]).map((x) => x.id), ["e1", "e2", "e3", "z:r1"]);
   // tura skończona: odpowiedź ma przebieg ostatniego dopisku (bez `dopisany_do` po wejściu do tury), dymek r1 znika,
@@ -483,13 +484,15 @@ test("Os.widok: tura omp w toku tylko w dymku, po końcu na osi (20.11: dymek �
 test("Os.widok: żywy dymek za wpisem, schowane pozycje w toku, koniec po odpowiedzi", () => {
   const poz = [p("m1", { rodzaj: "wlasciciel" }), p("t1", { rodzaj: "agent", przebieg_id: "p1", w_toku: true }), p("m2", { rodzaj: "wlasciciel" })];
   const zywy = { id: "p1", wpis_id: "m1", stan: "pracuje", tekst: "pi" };
-  eq(Os.widok(poz, [zywy]).map((x) => x.id), ["m1", "z:p1", "m2"]);
-  const bezWpisu = { id: "p2", wpis_id: "brak", stan: "kolejka" };
-  eq(Os.widok(poz, [zywy, bezWpisu]).map((x) => x.id), ["m1", "z:p1", "m2", "z:p2"]);
+  eq(Os.widok(poz, [zywy]).map((x) => x.id), ["m1", "m2", "z:p1"]);              // trwająca praca na samym dole (28.11)
+  const bezWpisu = { id: "p2", wpis_id: "brak", stan: "kolejka" };                // kolejka bez treści: bez dymka
+  eq(Os.widok(poz, [zywy, bezWpisu]).map((x) => x.id), ["m1", "m2", "z:p1"]);
   eq(Os.widok(poz, [{ ...zywy, stan: "dopisany" }]).map((x) => x.id), ["m1", "t1", "m2"]);
   eq(Os.widok(poz, [{ ...zywy, zrodlo: "nadzor" }]).map((x) => x.id), ["m1", "t1", "m2"]);
   const gotowy = { ...zywy, stan: "gotowe", tekst: "pełna" };
-  eq(Os.widok(poz, [gotowy]).map((x) => x.id), ["m1", "z:p1", "m2"]);
+  // skończony bez odpowiedzi na osi: pod ostatnią wiadomością właściciela sprzed końca (tam stanie odpowiedź)
+  eq(Os.widok(poz, [gotowy]).map((x) => x.id), ["m1", "m2", "z:p1"]);
+  eq(Os.widok(poz, [{ ...gotowy, zakonczony_at: 0.5 }]).map((x) => x.id), ["m1", "z:p1", "m2"]);
   const zOdp = poz.concat([p("a1", { rodzaj: "agent", przebieg_id: "p1" })]);
   eq(Os.widok(zOdp, [gotowy]).map((x) => x.id), ["m1", "t1", "m2", "a1"]);
   eq(Os.widok(poz, [{ ...zywy, stan: "zatrzymane", tekst: "" }]).map((x) => x.id), ["m1", "t1", "m2"]);
@@ -500,7 +503,7 @@ test("Os.widok: żywy dymek za wpisem, schowane pozycje w toku, koniec po odpowi
   eq([!!v[1].zatrzymany, v[3].zatrzymany && v[3].zatrzymany.id], [false, "p1"]);
   eq(Os.widok(poz, [{ ...zywy, stan: "zatrzymane", tekst: "" }])[1].zatrzymany.id, "p1");
   // zatrzymany przed pierwszym słowem i bez pozycji agenta: pusty dymek z „Zatrzymane · Ponów”
-  eq(Os.widok([poz[0], poz[2]], [{ ...zywy, stan: "zatrzymane", tekst: "" }]).map((x) => x.id), ["m1", "z:p1", "m2"]);
+  eq(Os.widok([poz[0], poz[2]], [{ ...zywy, stan: "zatrzymane", tekst: "", zakonczony_at: 0.5 }]).map((x) => x.id), ["m1", "z:p1", "m2"]);
   // po Ponów (nowy przebieg z ponowienie_z) linia znika
   eq(Os.widok(zOdp, [stop, { id: "p9", wpis_id: "m1", stan: "gotowe", tekst: "x", ponowienie_z: "p1" }]).some((x) => x.zatrzymany), false);
 });
@@ -873,6 +876,15 @@ test("Oś floty: trasa #/os[/<dzień>]", () => {
   eq(Trasa.parsuj("#/os/2026-11-27/x"), { widok: "start" });
   for (const t of [{ widok: "os" }, { widok: "os", dzien: "2026-11-27" }]) eq(Trasa.parsuj(Trasa.zbuduj(t)), t);
   assert.strictEqual(Trasa.zbuduj({ widok: "os", dzien: "2026-11-27" }), "#/os/2026-11-27");
+  // szukanie w adresie: #/os?q= trzyma frazę po odświeżeniu, pusta albo z samych spacji nie liczy się
+  eq(Trasa.parsuj("#/os?q=sms%20do%20Micha%C5%82a"), { widok: "os", q: "sms do Michała" });
+  eq(Trasa.parsuj("#/os/2026-11-27?q=sms"), { widok: "os", dzien: "2026-11-27", q: "sms" });
+  eq(Trasa.parsuj("#/os?q=%20%20"), { widok: "os" });
+  eq(Trasa.parsuj("#/mozg?q=sms"), { widok: "mozg" });
+  assert.strictEqual(Trasa.parsuj(`#/os?q=${"a".repeat(300)}`).q.length, 200);
+  assert.strictEqual(Trasa.zbuduj({ widok: "os", q: "żółw & co" }), "#/os?q=%C5%BC%C3%B3%C5%82w%20%26%20co");
+  assert.strictEqual(Trasa.zbuduj({ widok: "watek", watek: W, q: "x" }).includes("q="), false);
+  for (const t of [{ widok: "os", q: "sms" }, { widok: "os", dzien: "2026-11-27", q: "a/b?c#d" }]) eq(Trasa.parsuj(Trasa.zbuduj(t)), t);
 });
 test("Oś floty: kolejność (w toku i pytanie od najstarszego, reszta od najnowszej, rutyna po końcu)", () => {
   const z = [{ id: "a", stan: "gotowe", start_at: ts("2026-11-28T09:00:00") }, { id: "b", stan: "w_toku", start_at: ts("2026-11-28T11:00:00") },
@@ -927,6 +939,34 @@ test("Oś floty: sąsiednie dni, zasoby, czas trwania", () => {
   T.wymus = "en";
   assert.strictEqual(osfNazwaZasobu("telefon:first"), "phone first");
   T.wymus = "pl";
+});
+test("Oś floty: szukanie bez wielkości liter i polskich znaków, podświetlenie, dzień wyniku, odświeżenie wyników", () => {
+  // ta sama normalizacja co normuj() w hq/plugin/os_floty.py (wektory wspólne z tests/test_os_floty.py)
+  assert.strictEqual(osfNormuj("Żółw ŁÓDŹ Część"), "zolw lodz czesc");
+  assert.strictEqual(osfNormuj("e\u0301"), "e");                                 // rozłożony znak też
+  eq(osfSlowa("  Żółw  zolw SMS "), ["zolw", "sms"]);
+  eq(osfSlowa("   "), []);
+  eq(osfSlowa(null), []);
+  eq(osfSlowa("a b c d e f g h i j"), ["a", "b", "c", "d", "e", "f", "g", "h"]);
+  eq(osfPodswietl("Wyślij SMS do Michała", ["wyslij", "michal"]),
+    [["Wyślij", true], [" SMS do ", false], ["Michał", true], ["a", false]]);
+  eq(osfPodswietl("sms SMS", ["sms"]), [["sms", true], [" ", false], ["SMS", true]]);
+  eq(osfPodswietl("żółw", []), [["żółw", false]]);
+  eq(osfPodswietl("", ["x"]), []);
+  eq(osfPodswietl("e\u0301tap", ["etap"]), [["e\u0301tap", true]]);            // pozycje liczone znak po znaku
+  const teraz = ts("2026-11-28T22:00:00");
+  assert.strictEqual(osfDzienKrotki(ts("2026-11-27T21:53:00"), teraz), "27.11");
+  assert.strictEqual(osfDzienKrotki(ts("2025-12-31T10:00:00"), teraz), "31.12.25");
+  T.wymus = "en";
+  assert.strictEqual(osfDzienKrotki(ts("2026-11-07T09:00:00"), teraz), "07/11");
+  T.wymus = "pl";
+  const wyniki = [{ id: "a", stan: "w_toku", trafienie: { pole: "prompt", tekst: "…sms…" }, zmieniono_at: 100 }, { id: "b", stan: "gotowe", zmieniono_at: 100 }];
+  const s = osfOdswiez(wyniki, [{ id: "a", stan: "gotowe", wynik: "ok", zmieniono_at: 200 }, { id: "b", stan: "blad", zmieniono_at: 50 },
+    { id: "nowy", stan: "w_toku", zmieniono_at: 300 }, null]);
+  eq(s.map((w) => [w.id, w.stan]), [["a", "gotowe"], ["b", "gotowe"]]);          // nowych nie dopisuje, starsza zmiana nie cofa
+  eq(s[0].trafienie, { pole: "prompt", tekst: "…sms…" });
+  assert.strictEqual(osfOdswiez(wyniki, [{ id: "x", zmieniono_at: 900 }]), wyniki);
+  assert.strictEqual(osfOdswiez(wyniki, undefined), wyniki);
 });
 
 // ------------------------------------------------------------------------------------------------ komendy po „/”
@@ -1118,6 +1158,34 @@ test("Mózg: teksty interfejsu bez myślników „—” i „–”", () => {
   assert.ok(!/[—–]/.test(fs.readFileSync(path.join(SRC, "63-mozg.js"), "utf8")));
 });
 
+// ------------------------------------------------------------------------------------------------ stopka (33-stopka.js)
+// opcje wybieraków w pamięci karty (wysuwka otwiera się od razu) i stan z licznika ponad zapamiętanymi opcjami
+const STOPKA = (() => {
+  const wolania = [];
+  const ctx = vm.createContext({ React: {}, html: () => null, Zasoby: { daj() {} }, Intl, Date, Math, JSON, Map, Set, Object, Array, Number, String, RegExp,
+    Promise, wolania, api: { rozmowy: { opcje: (w) => { wolania.push(w); return w === "zly" ? Promise.reject(new Error("x")) : Promise.resolve({ opcje: { model: "a", wysilek: "", fast: false, modele: [{ model: "a", biezacy: true }, { model: "b", biezacy: false }] } }); } } } });
+  vm.runInContext(fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8") + "\n;globalThis.M = { opcjeWatku, opcjeZPamieci, zLicznikiem };", ctx);
+  return { ...ctx.M, wolania };
+})();
+test("Stopka: opcje raz na wątek (wspólne zapytanie w toku), błąd nie zostaje w pamięci, licznik wygrywa", () => (async () => {
+  const { opcjeWatku, opcjeZPamieci, zLicznikiem, wolania } = STOPKA;
+  assert.strictEqual(opcjeZPamieci("w1"), null);
+  const [a, b] = [opcjeWatku("w1"), opcjeWatku("w1")];
+  assert.strictEqual(a, b);
+  const o = await a;
+  assert.strictEqual(await opcjeWatku("w1"), o);
+  assert.strictEqual(opcjeZPamieci("w1"), o);
+  eq(wolania, ["w1"]);
+  await assert.rejects(opcjeWatku("zly"));
+  await assert.rejects(opcjeWatku("zly"));
+  eq(wolania, ["w1", "zly", "zly"]);
+  assert.strictEqual(zLicznikiem(o, { model: "a", wysilek: "", fast: false }), o);
+  const z = zLicznikiem(o, { model: "b", wysilek: "high", fast: false });
+  eq(z.modele.map((m) => m.biezacy), [false, true]);
+  assert.strictEqual(z.wysilek, "high");
+  assert.strictEqual(zLicznikiem(null, { model: "a" }), null);
+})().catch((e) => { console.error(`BŁĄD: Stopka\n${e.stack}`); process.exit(1); }));
+
 // ------------------------------------------------------------------------------------------------ podgląd na żywo
 // rdzeń (41-na-zywo.js): urządzenie z kroku i przycisk; pakiet „podglad” (42-podglad.js): czyste funkcje okna
 const NA_ZYWO = (() => {
@@ -1267,6 +1335,53 @@ test("Podagenci w tle: licznik gotowych i czy któraś delegacja trwa", () => {
   eq(stanPodagentow(d), { gotowe: 2, przerwane: 0, razem: 3, trwa: true });
   eq(stanPodagentow([{ ...d[0], koniec: true, zadania: [{ koniec: true }, { koniec: true, stan: "interrupted" }] }]),
     { gotowe: 1, przerwane: 1, razem: 2, trwa: false });
+});
+
+// ------------------------------------------------------------------------------------------------ latencja wątku (28.11)
+test("Os.widok: kolejka u Kernela to jeden wskaźnik na dole, nie pusty dymek przy każdej wiadomości (28.11, IMG_1170)", () => {
+  // Kernel w turze z zadaniami w tle, właściciel dosyła trzy wiadomości: każda miała pusty dymek „Kernel ▪▪▪”
+  // przy sobie, w kolejności startu (22:25, 22:15, 22:26), przeplecione z wiadomościami
+  const w = (id, ts) => ({ id, rodzaj: "wlasciciel", ts });
+  const poz = [w("e1", 100), w("e2", 200), w("e3", 300)];
+  const q = (id, wpis, at) => ({ id, wpis_id: wpis, agent: "s:gpu", stan: "przyjety", powod: "kolejka", przyjety_at: at, tekst: "", kroki: [] });
+  const kolejka = [q("p2", "e2", 210), q("p1", "e1", 250), q("p3", "e3", 310)];
+  const v = Os.widok(poz, kolejka);
+  eq(v.map((x) => x.id), ["e1", "e2", "e3", "z:p2"]);                      // jeden wskaźnik, na samym dole
+  for (const p of kolejka) assert.ok(Os.czekaWiadomosc(p), p.id);             // każda wiadomość: „Czeka w kolejce”
+  // agent pracuje nad inną wiadomością: jej dymek jest tym jednym wskaźnikiem, kolejka bez dymków
+  const praca = { id: "p0", wpis_id: "e0", agent: "s:gpu", stan: "pracuje", przyjety_at: 50, tekst: "Sprawdzam", kroki: [] };
+  eq(Os.widok([w("e0", 50), ...poz], [praca, ...kolejka]).map((x) => x.id), ["e0", "e1", "e2", "e3", "z:p0"]);
+  // partia omp (kilka przebiegów jednej tury, ten sam tekst): po końcu jeden dymek, nie dwa
+  const gotowe = kolejka.map((p) => ({ ...p, stan: "gotowe", tekst: "Wynik", zakonczony_at: 400 }));
+  eq(Os.widok(poz, gotowe).filter((x) => x.rodzaj === "zywy").length, 1);
+  // krótka wysyłka i przyjęcie przez bramę Hermesa bez linii kolejki; kolejka panelu i cudza tura z linią
+  assert.ok(!Os.czekaWiadomosc({ stan: "wysylanie" }) && !Os.czekaWiadomosc({ stan: "przyjety", powod: "" }));
+  assert.ok(Os.czekaWiadomosc({ stan: "kolejka", powod: "zajety_agent" }) && Os.czekaWiadomosc({ stan: "czeka_na_ture" }));
+  assert.ok(!Os.czekaWiadomosc({ stan: "przyjety", powod: "kolejka", tekst: "x" }));
+});
+
+test("Os.podzialDymka: dymek w trakcie tury układa się jak odpowiedź na osi po końcu (bez przeskoku, 28.11)", () => {
+  // dymek: tekst przebiegu z granicą przy starcie narzędzia; oś po końcu: komentarz i odpowiedź jako dwie wiadomości
+  const tekst = "Sprawdzam logi.\n\nWynik: działa.";
+  const kroki = [{ ts: 10, narzedzie: "bash", czas_ms: 300 }];
+  const d = Os.podzialDymka(tekst, kroki, [[15, 10]]);
+  const os = Os.widok([{ id: "w1", rodzaj: "wlasciciel", ts: 0 },
+    { id: "k1", rodzaj: "kroki", ts: 10, agent: "jarvo", przebieg_id: "p1", kroki },
+    { id: "a1", rodzaj: "agent", ts: 10, agent: "jarvo", przebieg_id: "p1", tekst: "Sprawdzam logi." },
+    { id: "a2", rodzaj: "agent", ts: 20, agent: "jarvo", przebieg_id: "p1", tekst: "Wynik: działa." }], []);
+  const odp = os.find((x) => x.rodzaj === "agent");
+  eq(d.tekst.trim(), odp.tekst);
+  eq(d.kroki.map((x) => x.komentarz || x.narzedzie), odp.kroki.map((x) => x.komentarz || x.narzedzie));
+  eq(d.kroki.map((x) => x.komentarz || x.narzedzie), ["Sprawdzam logi.", "bash"]);
+  // bez granic (Hermes przed zmianą, tura bez narzędzi) wszystko zostaje treścią; granica na końcu tekstu = sam komentarz
+  eq(Os.podzialDymka(tekst, kroki, []), { tekst, kroki });
+  eq(Os.podzialDymka("Sprawdzam.", kroki, [[10, 10]]).tekst, "");
+  // odcinek po dopisku (cięcie przy 15): granice liczone od początku tekstu przebiegu
+  eq(Os.podzialDymka("\n\nDalej robię.\n\nKoniec.", [], [[15, 30], [30, 40]], 15).kroki.map((x) => x.komentarz), ["Dalej robię."]);
+  // reduktor: granica ze startu narzędzia trafia do przebiegu
+  let s = { przebiegi: { p1: { id: "p1", tekst: "Sprawdzam.", kroki: [], komentarze: [], mysli: [] } } };
+  s = Os.zastosujZdarzenie(s, "przebieg.narzedzie", { id: "p1", faza: "start", krok: { ts: 5, narzedzie: "bash" }, granica: [10, 5] }, "e.2");
+  eq(s.przebiegi.p1.granice, [[10, 5]]);
 });
 
 console.log(`ok ${ile}`);

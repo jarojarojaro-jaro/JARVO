@@ -14,8 +14,13 @@ w telefon `first`), a JARO, co flota zrobiła dziś.
   pusty tytuł, prompt i wynik źródła nie zeruje zapisanych (np. treść przebiegu zerowana po 90 dniach).
 - Tytuł, prompt i wynik przez `utajnij` (ochrona.py); prompt i wynik pełny ≤ 20 000 znaków, tytuł ≤ 120, wynik ≤ 300.
 - **Trasy** (`dolacz`, GET tylko z karty panelu jak raporty.py): `GET /flota/os?dzien=RRRR-MM-DD&agent=<a>` →
-  {dzien, dni, zadania: [skrót]}, `GET /flota/os/{id}` → {zadanie}; strumień `flota.os` {zadania: [skrót…]} z wpisami
+  {dzien, dni, zadania: [skrót]}, `GET /flota/os?q=<fraza>&agent=<a[,b]>` → szukanie we wszystkich dniach
+  (`szukaj`), `GET /flota/os/{id}` → {zadanie}; strumień `flota.os` {zadania: [skrót…]} z wpisami
   zmienionymi w obiegu (najwyżej ZDARZENIE_MAKS najnowszych).
+- **Szukanie** (JARO 28.11: „szukać wiadomości wysłanych”): kolumna `szukaj` = `normuj(tytuł, prompt, wynik pełny)`
+  (małe litery bez znaków diakrytycznych, „żółw” → „zolw”), pisana przez zbieracz razem z wpisem; baza bez kolumny
+  dostaje ją przy otwarciu przez zbieracz i wypełnia w miejscu. Każde słowo frazy musi wystąpić (`instr`), od
+  najnowszych, ≤ SZUKAJ_MAKS wpisów z liczbą wszystkich trafień i fragmentem promptu albo wyniku przy trafieniu.
 Czysty Python (sqlite3); testy: tests/test_os_floty.py.
 """
 
@@ -27,6 +32,7 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -44,6 +50,11 @@ ODCZYT_ZRODLA = ("same-origin", "none")
 DZIEN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 AGENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
 ID_RE = re.compile(r"^[pkrto]:[A-Za-z0-9_.:@+-]{1,300}$")
+SZUKAJ_MAKS = 100
+FRAZA_MAKS = 200
+SLOWA_MAKS = 8
+FRAGMENT_PRZED, FRAGMENT_PO = 50, 110
+TYTUL_WIDAC = 40                # słowo dalej w tytule (na telefonie ucięte „…”) też dostaje fragment promptu
 
 STANY_OTWARTE = ("w_toku", "pytanie")
 STANY_KONCOWE = ("gotowe", "przerwane", "blad")
@@ -85,7 +96,8 @@ CREATE TABLE IF NOT EXISTS zadania (
   rodzic TEXT,
   watek_id TEXT,
   klucz TEXT,
-  zmieniono_at REAL NOT NULL
+  zmieniono_at REAL NOT NULL,
+  szukaj TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS zadania_start ON zadania(start_at);
 CREATE INDEX IF NOT EXISTS zadania_stan ON zadania(stan);
@@ -95,6 +107,11 @@ CREATE TABLE IF NOT EXISTS stan (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL);
 # strażnika telefonu (zgody/plugin `_klucz_zadania`): `sesja:<session_id>` (przebieg, tura Telegrama) albo
 # `karta:<task_id>`; omp i rutyny bez klucza. Baza sprzed tej zmiany dostaje kolumnę przy otwarciu.
 INDEKS_KLUCZA = "CREATE INDEX IF NOT EXISTS zadania_klucz ON zadania(klucz)"
+
+# Normalizacja szukania, ta sama w 65-os-floty.js (osfNormuj): małe litery, rozkład NFD bez znaków łączących
+# U+0300–U+036F; litery bez rozkładu (ł, đ, ø, ı) wprost. Długość tekstu zostaje (fragment liczy pozycje na oryginale).
+_BEZ_ROZKLADU = str.maketrans("łđøı", "ldoi")
+_LACZACE = re.compile("[\u0300-\u036f]")
 
 
 # ----------------------------------------------------------------------------------------------- pomocnicze
@@ -161,12 +178,46 @@ def _wiersz(r: sqlite3.Row | dict, pola: Iterable[str]) -> dict:
     return d
 
 
+def normuj(*teksty: Any) -> str:
+    """Tekst do szukania: małe litery bez znaków diakrytycznych („Żółw” → „zolw”), pola rozdzielone nową linią."""
+    t = "\n".join(str(x or "") for x in teksty).lower().translate(_BEZ_ROZKLADU)
+    return _LACZACE.sub("", unicodedata.normalize("NFD", t))
+
+
+def slowa_frazy(fraza: Any) -> list[str]:
+    """Znormalizowane słowa frazy bez powtórzeń (≤ SLOWA_MAKS); puste = brak szukania."""
+    return list(dict.fromkeys(normuj(str(fraza or "")[:FRAZA_MAKS]).split()))[:SLOWA_MAKS]
+
+
+def fragment(tekst: str, slowa: list[str]) -> str:
+    """Wycinek tekstu wokół pierwszego trafienia któregoś słowa (białe znaki zwinięte, „…” na uciętych końcach)
+    albo "" bez trafienia."""
+    n, mapa = normuj(tekst), None
+    if len(n) != len(tekst):                    # znak rozłożony inaczej (np. „e” i akcent osobno): pozycje znak po znaku
+        czesci = [normuj(z) for z in tekst]
+        n, mapa = "".join(czesci), [i for i, c in enumerate(czesci) for _ in c]
+    pozycje = [i for i in (n.find(s) for s in slowa) if i >= 0]
+    if not pozycje:
+        return ""
+    i = mapa[min(pozycje)] if mapa else min(pozycje)
+    od, do = max(0, i - FRAGMENT_PRZED), min(len(tekst), i + FRAGMENT_PO)
+    if od > 0:                                   # bez uciętego słowa na brzegach
+        od = next((j + 1 for j in range(od, i) if tekst[j].isspace()), od)
+    if do < len(tekst):
+        do = next((j for j in range(do, max(i, do - 30), -1) if tekst[j].isspace()), do)
+    w = " ".join(tekst[od:do].split())
+    return ("…" if od > 0 else "") + w + ("…" if do < len(tekst) else "")
+
+
 # ----------------------------------------------------------------------------------------------- odczyt
 
 def lista(plik: Path | str, dzien: str | None = None, agent: str | None = None, *,
-          teraz: float | None = None) -> dict:
+          teraz: float | None = None, q: str | None = None) -> dict:
     """{dzien, dni (z wpisami, malejąco, ≤ DNI_MAKS), zadania: [skrót]}: w toku i pytania na górze (od najstarszego
-    startu; dziś wszystkie, inny dzień tylko jego), potem reszta dnia malejąco po starcie."""
+    startu; dziś wszystkie, inny dzień tylko jego), potem reszta dnia malejąco po starcie. `agent`: jeden albo kilku
+    po przecinku. Niepusta fraza `q` zamiast dnia: wynik `szukaj` (wszystkie dni)."""
+    if slowa_frazy(q):
+        return szukaj(plik, q, agent)
     dzis = _dzis(teraz)
     dzien_ = dzien or dzis
     if not DZIEN_RE.match(dzien_):
@@ -175,7 +226,8 @@ def lista(plik: Path | str, dzien: str | None = None, agent: str | None = None, 
         return {"dzien": dzien_, "dni": [], "zadania": []}
     od, do = granice_dnia(dzien_)
     start = "COALESCE(start_at, koniec_at, zmieniono_at)"
-    warunek, arg = ("AND agent = ?", [agent]) if agent else ("", [])
+    agenci = [a for a in (agent or "").split(",") if a]
+    warunek, arg = (f"AND agent IN ({', '.join('?' * len(agenci))})", agenci) if agenci else ("", [])
     otwarte = "stan IN ('w_toku', 'pytanie')"
     conn = _ro(plik)
     try:
@@ -192,6 +244,48 @@ def lista(plik: Path | str, dzien: str | None = None, agent: str | None = None, 
     finally:
         conn.close()
     return {"dzien": dzien_, "dni": dni, "zadania": gora + reszta}
+
+
+def szukaj(plik: Path | str, q: str | None, agent: str | None = None, *, limit: int = SZUKAJ_MAKS) -> dict:
+    """{q, trafien, agenci: {agent: trafienia bez filtra agenta}, zadania: [skrót + trafienie]}: wpisy ze wszystkimi
+    słowami frazy w tytule, prompcie albo wyniku, ze wszystkich dni, od najnowszego startu, ≤ limit. `trafienie`:
+    {pole: prompt|wynik, tekst: fragment} przy słowie spoza pierwszych TYTUL_WIDAC znaków tytułu, inaczej None."""
+    slowa = slowa_frazy(q)
+    wynik = {"q": str(q or "").strip()[:FRAZA_MAKS], "trafien": 0, "agenci": {}, "zadania": []}
+    if not slowa or not Path(plik).is_file():
+        return wynik
+    agenci = [a for a in (agent or "").split(",") if a]
+    conn = _ro(plik)
+    try:
+        if "szukaj" in {r[1] for r in conn.execute("PRAGMA table_info(zadania)")}:
+            pole = "szukaj"
+        else:                                    # baza sprzed kolumny (zbieracz jeszcze jej nie otworzył): wolniej
+            conn.create_function("normuj", 3, normuj, deterministic=True)
+            pole = "normuj(tytul, prompt, wynik_pelny)"
+        warunek = " AND ".join(f"instr({pole}, ?) > 0" for _ in slowa)
+        wynik["agenci"] = dict(conn.execute(
+            f"SELECT agent, COUNT(*) AS n FROM zadania WHERE {warunek} GROUP BY agent ORDER BY n DESC, agent",
+            slowa).fetchall())
+        if agenci:
+            warunek += f" AND agent IN ({', '.join('?' * len(agenci))})"
+        start = "COALESCE(start_at, koniec_at, zmieniono_at)"
+        wiersze = conn.execute(f"SELECT {', '.join(SKROT)}, prompt, wynik_pelny FROM zadania WHERE {warunek} "
+                               f"ORDER BY {start} DESC, id DESC LIMIT ?", [*slowa, *agenci, limit]).fetchall()
+    finally:
+        conn.close()
+    wynik["trafien"] = sum(n for a, n in wynik["agenci"].items() if not agenci or a in agenci)
+    for r in wiersze:
+        w = _wiersz(r, SKROT)
+        w["trafienie"] = None
+        tytul = normuj(r["tytul"])
+        reszta = [s for s in slowa if not 0 <= tytul.find(s) < TYTUL_WIDAC]
+        for nazwa, tekst in (("prompt", r["prompt"]), ("wynik", r["wynik_pelny"] or r["wynik"])):
+            f = fragment(tekst or "", reszta) if reszta else ""
+            if f:
+                w["trafienie"] = {"pole": nazwa, "tekst": f}
+                break
+        wynik["zadania"].append(w)
+    return wynik
 
 
 def wpis(plik: Path | str, id_: str) -> dict | None:
@@ -242,9 +336,14 @@ class Zbieracz:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=NORMAL")
             db.executescript(SCHEMAT)
-            if "klucz" not in {r[1] for r in db.execute("PRAGMA table_info(zadania)")}:
+            kolumny = {r[1] for r in db.execute("PRAGMA table_info(zadania)")}
+            if "klucz" not in kolumny:
                 db.execute("ALTER TABLE zadania ADD COLUMN klucz TEXT")
             db.execute(INDEKS_KLUCZA)
+            if "szukaj" not in kolumny:          # baza sprzed szukania: kolumna wypełniona w miejscu, wpisy zostają
+                db.execute("ALTER TABLE zadania ADD COLUMN szukaj TEXT NOT NULL DEFAULT ''")
+            db.create_function("normuj", 3, normuj, deterministic=True)
+            db.execute("UPDATE zadania SET szukaj = normuj(tytul, prompt, wynik_pelny) WHERE szukaj = ''")
             db.commit()
             self._db = db
         return self._db
@@ -294,6 +393,7 @@ class Zbieracz:
         if stary is not None and all(stary[k] == w[k] for k in KOLUMNY):
             return False
         w["zmieniono_at"] = self.zegar()
+        w["szukaj"] = normuj(w["tytul"], w["prompt"], w["wynik_pelny"])
         self._baza().execute(f"INSERT OR REPLACE INTO zadania ({', '.join(w)}) VALUES ({', '.join('?' * len(w))})",
                              list(w.values()))
         self._zmienione[w["id"]] = w
@@ -665,14 +765,16 @@ def dolacz(router, *, plik: Path | str, log: Callable[[str], None] | None = None
         return False
 
     @router.get("/flota/os")
-    async def os_floty(request: Request, dzien: str | None = None, agent: str | None = None):
+    async def os_floty(request: Request, dzien: str | None = None, agent: str | None = None, q: str | None = None):
         if obca(request):
             return blad(403, "csrf", "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.",
                         "Read refused: the request did not come from the Jarvo dashboard.")
-        if (dzien and not DZIEN_RE.match(dzien)) or (agent and not AGENT_RE.match(agent)):
-            return blad(422, "zle_dane", "Niepoprawny dzień (RRRR-MM-DD) albo agent.", "Invalid day (YYYY-MM-DD) or agent.")
+        if ((dzien and not DZIEN_RE.match(dzien)) or (agent and not all(AGENT_RE.match(a) for a in agent.split(",")))
+                or (q and len(q) > FRAZA_MAKS)):
+            return blad(422, "zle_dane", "Niepoprawny dzień (RRRR-MM-DD), agent albo fraza (≤ 200 znaków).",
+                        "Invalid day (YYYY-MM-DD), agent or query (≤ 200 characters).")
         try:
-            return await asyncio.to_thread(lista, plik, dzien or None, agent or None)
+            return await asyncio.to_thread(lista, plik, dzien or None, agent or None, q=q or None)
         except ValueError:
             return blad(422, "zle_dane", "Niepoprawny dzień (RRRR-MM-DD).", "Invalid day (YYYY-MM-DD).")
         except sqlite3.Error as e:

@@ -809,7 +809,19 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     `waiting_for_approval`), `zatrzymywanie`, `wysylanie` (brama jeszcze nie przyjęła tury), `terminal` (sesję omp
     trzyma terminal), `odmowa` (brama albo skrzynka odrzuciły). Sesja omp: `dopisz_omp` kładzie dopisek przez
     `omp_sesje.dopisz` (steer RPC skrzynki); skrzynka mówi `wlaczony` albo puszcza go jako własną turę (`dopisany`
-    → `przyjety` → `pracuje` → koniec), a po restarcie dashboardu `dopisany` omp śledzi dalej `_omp_petla`. Ten sam `klucz` dopisku =
+    → `przyjety` → `pracuje` → koniec), a po restarcie dashboardu `dopisany` omp śledzi dalej `_omp_petla`. Tura omp
+    w panelu idzie na żywo: w trakcie tury `_omp_petla` co 0,05 s sprawdza samym `stat` rozmiar pliku tury
+    (`tura/<id>.jsonl`) i czyta ogon tylko przy przyroście, a delty jednej partii idą od razu; stan skrzynki, wpis
+    i gorące pola czyta najwyżej co 0,5 s (wiadomość czekająca w skrzynce tylko tak). Linia `koniec` pliku tury
+    kończy przebieg od razu (`ok` = `gotowe`, nieudana z polem `blad` = `blad` z tym komunikatem albo `zatrzymane`
+    po Stopie), bez czekania na przeniesienie wiadomości; nieudana bez `blad` (stara skrzynka, sprzątanie po
+    padniętej) albo z `ponowi` (restart skrzynki, wiadomości ruszą znowu) i brak wiadomości przez 10 s rozstrzyga
+    stan skrzynki. Skrzynka (`jarvo/sesje_omp.py`, `po_turze`) przenosi wiadomości tury do `zrobione/` albo `bledy/`
+    przed lustrem do Telegrama, więc stan rozmówcy mówi „wolny” od razu, a Telegram to kanał boczny. Stan
+    rozmówców (`rozmowca.stan`) i oś omp (`watek.os`) liczy pętla rozmówców silnika co 2 s i od razu po budzeniu
+    (najwyżej raz na 0,15 s): budzi ją zmiana stanu przebiegu w wątku rozmówcy oraz czujnik plików omp, który co
+    0,15 s robi sam `stat` pliku stan.json, katalogów `nowe/`, `zrobione/`, `bledy/` skrzynki i pliku sesji; lustro,
+    raporty i oś floty dalej co 2 s. Ten sam `klucz` dopisku =
     ta sama odpowiedź bez drugiego steera; klucze wiadomości i dopisków są osobne, a `klucz` należący już do innej
     wiadomości = 409 `klucz_zajety`. Dopisz w wątku w koszu = 409 `w_koszu`. Archiwum albo kosz z `praca=zatrzymaj`
     w trakcie steera nie kończy się błędem: dopisek w drodze rozstrzyga się sam. Obserwator i oś czasu rozpoznają
@@ -840,11 +852,15 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   z `id:` chwili połączenia: klient patrzący na cichy wątek przesuwa kursor, choć nie dostał żadnego zdarzenia,
   i nie wypada z pierścienia. Reset po przepełnieniu ma `id:` ramki, która się nie zmieściła; spóźnione ramki
   sprzed niego (inny wątek nadawał równolegle) już nie przychodzą. Pierścień ma też limit 8 MB, a strumieni
-  naraz jest najwyżej 20 (nadmiarowe najstarsze zamykane). Każde połączenie kończy się po 25 s (`retry: 1000`,
-  `: ping` co 10 s). Zdarzenia: `hello` (`epoka`, `klient`, `wersja` pakietu
+  naraz jest najwyżej 20 (nadmiarowe najstarsze zamykane). Każde połączenie kończy się po 25 s ramką `koniec`, po
+  której przeglądarka od razu otwiera nowe z `?od=` (bez sekundy `retry: 1000`, która przy dłuższej odpowiedzi
+  zatrzymywała tekst co 25 s), `: ping` co 10 s. Zdarzenia: `hello` (`epoka`, `klient`, `wersja` pakietu
   aplikacji, `silnik`), `reset`, globalne `watek.zmiana`, `watek.usuniety`, `agenci.zmiana`, `aktualizacja`
   i wątkowe (tylko dla subskrybentów wątku) `watek.wpis`, `watek.os` (`pelny` po kompresji), `przebieg.stan`,
-  `przebieg.delta` (sklejane do 50 ms), `przebieg.komentarz`, `przebieg.mysl`, `przebieg.narzedzie`,
+  `przebieg.delta` (Hermes: sklejane do 30 ms; omp: partia ogona od razu; czekający tekst zawsze przed każdą inną
+  ramką przebiegu), `przebieg.komentarz`, `przebieg.mysl`, `przebieg.narzedzie` (start po tekście z
+  `granica: [indeks, ts]`: indeks = długość tekstu wysłanego do tej chwili w jednostkach UTF-16; migawka przebiegu ma te same
+  `granice`),
   `przebieg.podagent`, `przebieg.zgoda`, `przebieg.koniec`. Subskrypcje kart przeglądarki:
   `POST /strumien/<klient>/subskrypcje {watki}`; serwer pamięta je dla klienta (do 200 klientów, 50 s po
   rozłączeniu) razem z adresem połączenia, bo EventSource łączy się ponownie z pierwotnym adresem: wznowienie
@@ -1157,9 +1173,14 @@ innych kanałów etap 6.
   (znak agenta TARS: monolit z czterech segmentów w pozie i odcieniu agenta, `22-figurka.js`, sekcja 5a),
   nazwa, czas, Markdown, karty plików, pod nią **Kopiuj** i **Odpowiedz: <agent>** (po najechaniu i przy fokusie, na
   dotyku zawsze); znacznik „bezpośrednio” przy wiadomości z pominięciem koordynatora. Trwająca praca to jeden żywy
-  dymek: tekst z delt (po przeładowaniu z `tekst_dotad` migawki, bez rwania), kropki pisania i kroki. Stan, czas
-  i **Zatrzymaj** pokazuje raz pasek nad kompozytorem; pod dymkiem zostaje tylko to, czego pasek nie mówi (powód
-  kolejki z jej przyciskami, „trwa dłużej niż zwykle”, „Zatrzymane · Ponów”). Kroki: w trybie Prosty jedna linia
+  dymek na agenta, zawsze na samym dole wątku: tekst z delt (po przeładowaniu z `tekst_dotad` migawki, bez rwania),
+  kropki pisania i kroki, w układzie odpowiedzi z osi (tekst sprzed narzędzi to komentarze w krokach według `granice`
+  przebiegu, w treści tekst po ostatnim narzędziu, akcje od początku), więc odpowiedź staje na miejscu dymka bez
+  przeskoku. Wiadomość, która czeka (kolejka panelu, skrzynka sesji omp za trwającą turą albo terminalem, cudza tura),
+  nie ma pustego dymka agenta, tylko linię „Czeka w kolejce” (powód i przyciski kolejki) pod sobą (28.11: przy Kernelu
+  w pracy każda dosłana wiadomość miała pusty dymek „Kernel ▪▪▪”). Stan, czas
+  i **Zatrzymaj** pokazuje raz pasek nad kompozytorem; pod dymkiem zostaje tylko to, czego pasek nie mówi („trwa
+  dłużej niż zwykle”, „Zatrzymane · Ponów”). Kroki: w trybie Prosty jedna linia
   „12 kroków · 2:05” do rozwinięcia, bez licznika błędów narzędzi (błędny krok widać na rozwiniętej liście),
   w Szczegółach lista z podglądem wyników i liczba błędów (`ustawienia.szczegoly`). Każdy krok z adresem rozwija
   się osobno jak w terminalu: myśl, polecenie i argumenty, diff, wynik z **Pokaż więcej** (`GET /rozmowy/<id>/krok`);
@@ -1257,8 +1278,9 @@ innych kanałów etap 6.
   ma najwyżej 50 kolumn (szersza zostaje tekstem) i 10 000 komórek (najwyżej 500 wierszy; dalsze linie idą zwykłym tekstem).
   Listy numerowane i punktowane mają własne znaczniki (liczby, kropki, kółka na drugim poziomie).
   Wiadomość dłuższa niż 200 KB idzie zwykłym tekstem. Przy strumieniu stały początek (do ostatniej pustej linii poza
-  kodem) jest parsowany raz, ogon co klatkę animacji (`useKlatka`: najwyżej jedno odświeżenie na klatkę, z zapasem
-  `setTimeout` 100 ms, bo schowana karta wstrzymuje `requestAnimationFrame` i tekst stałby w miejscu). Bloki kodu z **Kopiuj**; globalny styl `code` Hermesa jest
+  kodem) jest parsowany raz, ogon przy każdej zmianie; delty tekstu wchodzą do sklepu najwyżej raz na klatkę animacji
+  (`Strumien` w `11-strumien.js` skleja `przebieg.delta` do `requestAnimationFrame`, z zapasem `setTimeout` 100 ms, bo
+  schowana karta wstrzymuje klatki, a każda inna ramka najpierw wpisuje czekające delty). Bloki kodu z **Kopiuj**; globalny styl `code` Hermesa jest
   zresetowany pod `.jarvo-app`.
 - **Eksport**: menu wątku → **Eksportuj (Markdown)** pobiera `GET /rozmowy/<id>/eksport` (sekcja 2e) jako plik.
 - **Szuflada ustawień** (`61-szuflada.js`, adres `#/…?u=<sekcja>[/<pod>]`, Ctrl/⌘+,; wersja minimalna ze spec §15.1, żeby
@@ -1319,9 +1341,11 @@ innych kanałów etap 6.
   przebiegu, np. tura z Telegrama, gdzie Hermes zapisuje każdy komentarz między narzędziami osobno) to jedna
   wiadomość: tekst = ostatnia odpowiedź, wcześniejsze komentarze („Sprawdzam…”) stoją w rozwijanej linii kroków
   między narzędziami (`{ts, komentarz}`, nie liczą się jako kroki), czas nagłówka = początek tury (`zlozTury`;
-  Szczegóły pokazują wiadomości osobno); trwająca tura jest jednym żywym dymkiem za wiadomością,
-  na którą odpowiada, a jej pozycje `w_toku` są schowane; dymek znika, gdy oś ma już skończoną odpowiedź z tym
-  `przebieg_id` (bez mrugnięcia między końcem przebiegu a wpisem osi). Przebieg zatrzymany (Stop), po którym oś ma
+  Szczegóły pokazują wiadomości osobno); trwająca praca agenta jest jednym żywym dymkiem na samym dole wątku (przebiegi
+  bez treści, które czekają, bez dymka: `Os.czekaWiadomosc`), a pozycje tury `w_toku` są schowane; skończony dymek
+  stoi pod ostatnią wiadomością właściciela sprzed końca (`zakonczony_at`, tam stanie odpowiedź osi) i znika, gdy oś
+  ma już skończoną odpowiedź z tym `przebieg_id` (bez mrugnięcia między końcem przebiegu a wpisem osi); tura omp
+  oddana partią to jeden dymek. Przebieg zatrzymany (Stop), po którym oś ma
   już odpowiedź agenta, nie zostawia drugiego dymka: ostatnia jego pozycja agenta dostaje `zatrzymany` i pod
   wiadomością stoi linia stanu „Zatrzymane” z **Ponów** (przebieg ponowiony albo ukryty jej nie dostaje). Teksty agentów, tytuły i nazwy plików idą
   zawsze jako węzły tekstowe (bez `innerHTML`, sekcja 2e). Pomocnicze: `Os.noweOdTad`, `ryzyko`, `wyboryZgody`,
@@ -1448,7 +1472,8 @@ innych kanałów etap 6.
   do `app-baza` (aplikacja ma znaki TARS zamiast figurek), a styl pierwszego spotkania do `app-poznajmy`. Wejście
   Mózgu to od 22.11 prosta sieć SVG w `mozg.js` (budżet 21 KB; pakiet `app-kosmos` z czarną dziurą usunięty, właściciel: „ma być prosty i czytelny”). Pliki rdzenia nie mogą
   sięgać do nazw z pakietów inaczej niż przez `Zasoby.wez`, a pakiety nie zmieniają `let` rdzenia (język ustawia
-  `ustawJezyk`).
+  `ustawJezyk`). 28.11: budżet rdzenia JS 100 → 101 KB (ok. 100,4 KB gzip: jeden dymek pracy na dole wątku z podziałem
+  tekstu jak na osi, linia kolejki przy wiadomości, delty w klatce animacji, szybkie wznowienie strumienia).
 
 ### Limity planów (stopka kompozytora)
 
@@ -1462,9 +1487,9 @@ z subskrypcji) i konta z `omp usage --json` (np. Claude); dostawca floty z omp o
 
 Widok osi zadań floty w panelu (28.11 JARO: agent widzi, co robią inni i które urządzenia są zajęte, JARO widzi, co
 flota zrobiła dziś). Pozycja „Oś floty” w pasku nad Aktualizacjami (na telefonie na dole paska razem z nimi). Adres
-`#/os[/<RRRR-MM-DD>]`; bez dnia dziś (serwer liczy dzień w swojej strefie). Dane: `GET /flota/os?dzien=` (skróty
-wpisów i `dni` z wpisami), `GET /flota/os/{id}` (pełny wpis), zdarzenie strumienia `flota.os`; baza i źródła po
-stronie serwera opisuje rozdział zbieracza osi.
+`#/os[/<RRRR-MM-DD>][?q=<fraza>]`; bez dnia dziś (serwer liczy dzień w swojej strefie). Dane: `GET /flota/os?dzien=`
+(skróty wpisów i `dni` z wpisami), `GET /flota/os?q=` (szukanie), `GET /flota/os/{id}` (pełny wpis), zdarzenie
+strumienia `flota.os`; baza i źródła po stronie serwera opisuje rozdział zbieracza osi.
 
 - **Linia** (jedna na zadanie, gęsto, mono metadane): godzina startu (rutyna: godzina raportu), „kto → komu” (JARO,
   Operator, „rutyna” albo nazwa agenta → agent wykonujący), skrót tytułu, stan jako etykieta `.j-st` jak u rozmówców
@@ -1478,6 +1503,15 @@ stronie serwera opisuje rozdział zbieracza osi.
   z `GET /flota/os/{id}` przy rozwinięciu i po każdej zmianie wpisu ze strumienia.
 - **Filtr agentów:** chipy agentów dnia (od najczęstszego, „Wszyscy” czyści), wybór kilku naraz, po stronie
   przeglądarki (lista dnia przychodzi cała, chipy nie znikają po wyborze).
+- **Szukanie** (28.11 JARO: „szukać wiadomości wysłanych”): pole nad chipami (na telefonie 44 px, tekst 16 px, więc
+  Safari nie powiększa strony); fraza idzie do adresu `#/os?q=` po 250 ms bez pisania (pierwsza dokłada wpis
+  historii, kolejne go podmieniają; odświeżenie strony trzyma szukanie), Enter od razu. Serwer szuka we wszystkich
+  dniach (treść zlecenia, tytuł, wynik; bez wielkości liter i polskich znaków, każde słowo musi wystąpić), chipy to
+  wtedy agenci trafień, a wybór idzie na serwer (`agent=a,b`). Wyniki to te same linie od najnowszej z dniem nad
+  godziną („27.11”), trafienia w `<mark>`, fragment promptu albo wyniku w drugim rzędzie (gdy słowa nie ma na
+  początku tytułu); klik rozwija wpis jak w dniu; powyżej 100 trafień „Pokazane 100 najnowszych z N”. Esc albo × czyści
+  i wraca do dnia, ‹ › i kalendarz też (dzień bez frazy). `flota.os` odświeża stan wyników po id, nowych nie dopisuje.
+  Czyste funkcje `osfNormuj`, `osfSlowa`, `osfPodswietl`, `osfDzienKrotki`, `osfOdswiez` w `tests/js/hq_front.test.cjs`.
 - **Na żywo:** `flota.os` scala wpisy po id (starsza `zmieniono_at` nie cofa nowszej), nowy wpis dochodzi, gdy jego
   start wypada w oglądanym dniu (w toku: zawsze na dzisiejszym widoku); po ponownym połączeniu strumienia dzień
   wczytuje się od nowa. Czysta logika (`osfPorzadek`, `osfDrzewo`, `osfScal`, `osfSasiedzi`) ma testy w
@@ -1498,12 +1532,16 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
 
 - **Baza** `<dane>/jarvo/state/os-floty.db` (WAL, 0600): tabela `zadania` (id, rodzaj, agent, zlecil, kanal, tytul,
   prompt, stan, start_at, koniec_at, wynik, wynik_pelny, wywolania, zasoby JSON, rodzic, watek_id, klucz,
-  zmieniono_at) i `stan` (znaczniki ostatnio przeczytanego per źródło). Pisze tylko zbieracz; trasy, CLI i hak czytają
+  zmieniono_at, szukaj) i `stan` (znaczniki ostatnio przeczytanego per źródło). Pisze tylko zbieracz; trasy, CLI i hak czytają
   `mode=ro`. `klucz` to klucz zadania jak u strażnika telefonu (zgody/plugin `_klucz_zadania`): `sesja:<session_id>`
   przebiegu (jego sesja, a przed jej nadaniem sesja członka wątku) i tury Telegrama, `karta:<task_id>` karty; omp
   i rutyny bez klucza. Baza bez tej kolumny (pierwszy kształt) dostaje ją przy otwarciu (ALTER TABLE, indeks).
   Wpis raz zapisany zostaje (usunięta rozmowa nie zabiera historii); pusty tytuł, prompt czy wynik źródła nie zeruje
   zapisanego. Tytuł (≤ 120), prompt i wynik (≤ 20 000, skrót ≤ 300) przechodzą przez `ochrona.utajnij`.
+  `szukaj` = `normuj(tytul, prompt, wynik_pelny)` (małe litery, NFD bez znaków U+0300–U+036F, ł/đ/ø/ı wprost;
+  „Żółw” → „zolw”, ta sama normalizacja co `osfNormuj` frontu), pisana z każdym wpisem; baza bez tej kolumny dostaje
+  ją przy otwarciu przez zbieracz i wypełnia w miejscu (UPDATE pustych, wpisy zostają; do tego czasu odczyt liczy
+  normalizację w locie, wolniej).
 - **Zbieracz** (`Zbieracz.runda`): pętla rozmówców silnika (co 2 s) woła go razem z raportami, a on zbiera co 5 s
   w wątku tła; zmienione wpisy idą zdarzeniem `flota.os` `{"zadania": [skrót…]}` (najwyżej 100 najnowszych po starcie,
   pierwszy obieg po wdrożeniu importuje całą historię). Błąd albo brak jednego źródła pomija tylko je.
@@ -1534,9 +1572,16 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
 - **Trasy** (tylko panel, jak raporty): `GET /flota/os?dzien=RRRR-MM-DD&agent=<a>` → `{dzien, dni (≤ 60, malejąco),
   zadania: [skrót]}` (skrót bez `prompt` i `wynik_pelny`, `zasoby` jako lista; w toku i pytania na górze od
   najstarszego startu, dziś wszystkie otwarte, potem reszta dnia malejąco po starcie; dzień w strefie serwera),
-  `GET /flota/os/{id}` → `{zadanie}` albo 404.
-- **`jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--pelne <id>] [--json]`** (`jarvo/os_floty_cli.py`): ten sam
-  odczyt w terminalu; linia kończy się `#<id>` do `--pelne` (prompt i pełny wynik).
+  `GET /flota/os/{id}` → `{zadanie}` albo 404. `agent` może wymieniać kilku po przecinku.
+  `GET /flota/os?q=<fraza ≤ 200>&agent=<a[,b]>` (niepusta fraza zamiast dnia) → `{q, trafien, agenci: {agent:
+  trafienia bez filtra agenta}, zadania: [skrót + trafienie]}`: wpisy wszystkich dni, w których `szukaj` zawiera każde
+  słowo frazy (≤ 8 słów, `instr`), od najnowszego startu, ≤ 100; `trafienie` = `{pole: prompt|wynik, tekst: fragment
+  ≤ ~160 znaków}` przy słowie spoza pierwszych 40 znaków tytułu (dalej tytuł na telefonie jest ucięty), inaczej
+  `null`. Kopia bazy z 28.11 (1031 wpisów, 22 dni): „sms” 28 trafień z 6 dni w ~15 ms, „huntera” ~7 ms (bez
+  kolumny, w locie: 200–420 ms).
+- **`jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] [--json]`**
+  (`jarvo/os_floty_cli.py`): ten sam odczyt w terminalu; linia kończy się `#<id>` do `--pelne` (prompt i pełny
+  wynik); `--szukaj` daje trafienia wszystkich dni z datą przed linią i fragmentem pod nią.
 - **Hak „Teraz we flocie”** (`pre_llm_call` wtyczki jarvo-wiedza, którą ma każdy profil Hermesa jako dostawcę
   pamięci; `wiedza/plugin/flota_teraz.py`): przed turą ≤ 12 linii `<agent> · <tytuł> · od HH:MM · <zasoby>` z wpisów
   w toku i z pytaniem z ostatniej doby poza bieżącym zadaniem (`klucz` = `sesja:<session_id>` haka albo

@@ -7,7 +7,8 @@ jobs:
   - id: bigshort-terminy
     name: "Bigshort: raport finansowania"
     schedule: "35 8 * * *"
-    # najlepsze 3 okazje do wzięcia dla każdego projektu i nasze aplikacje w toku; 0 tokenów; odświeża
+    # najlepsze 3 okazje do wzięcia dla każdego projektu i nasze aplikacje w toku, potem kandydaci z trackerów
+    # finansowania spoza bazy (trackery.py: out/trackery-kandydaci.md i .json); 0 tokenów; odświeża
     # out/KALENDARZ.md, out/finansowanie.ics i notatkę „kalendarz finansowania” w Mózgu
     script: raport_rano.py
     no_agent: true

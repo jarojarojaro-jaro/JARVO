@@ -4,10 +4,13 @@
 // mu swoje subskrypcje wątków, a lider wysyła ich sumę (POST /strumien/<klient>/subskrypcje). Każda karta stosuje
 // tylko ramki wątków, które sama subskrybuje, i pamięta kursor <epoka>.<seq> ostatniej ramki: duplikaty odpadają,
 // a nowy lider (zamknięta karta lidera) otwiera strumień od tego kursora (?od=). Własne ponowne otwarcie zawsze niesie
-// ?od= (nowy EventSource nie wysyła Last-Event-ID): pies ciszy (30 s bez ramki), powrót karty, sieć. Strumień zamknięty
-// błędem (odpowiedź inna niż 200) → sprawdzenie sesji: 401 = logowanie z zachowanym hashem, inaczej ponowienie po
-// 1, 2, 4, 8, 15 s i pasek „Połączenie przerwane” po 5 s. Migawki (GET z `seq`) nie rwą tekstu: ramki wątku z czasu
-// pobierania czekają w buforze i po migawce wchodzą tylko te o kursorze późniejszym niż jej `seq`.
+// ?od= (nowy EventSource nie wysyła Last-Event-ID): pies ciszy (30 s bez ramki), powrót karty, sieć, ramka `koniec`
+// (serwer kończy strumień po 25 s: nowe połączenie od razu, bez sekundy `retry` przeglądarki i bez ponowień). Strumień
+// zamknięty błędem (odpowiedź inna niż 200) → sprawdzenie sesji: 401 = logowanie z zachowanym hashem, inaczej ponowienie
+// po 1, 2, 4, 8, 15 s i pasek „Połączenie przerwane” po 5 s. Migawki (GET z `seq`) nie rwą tekstu: ramki wątku z czasu
+// pobierania czekają w buforze i po migawce wchodzą tylko te o kursorze późniejszym niż jej `seq`. Delty tekstu
+// (`przebieg.delta`) wchodzą do sklepu najwyżej raz na klatkę animacji (jedna zmiana sklepu i jeden render wątku na
+// klatkę zamiast na ramkę); każda inna ramka i każda migawka najpierw wpisuje czekające delty, więc kolejność zostaje.
 // Bez logowania (127.0.0.1, docs/NATYWNIE.md W11) EventSource nie wyśle nagłówka z tokenem sesji, a Hermes wpuszcza
 // wtedy /api/ tylko z nim: lider czyta ten sam strumień przez fetch (ZrodloFetch, ten sam interfejs); jego koniec
 // albo błąd sieci to readyState 2 i to samo ponowienie z ?od= co po zamkniętym EventSource.
@@ -96,7 +99,7 @@ class ZrodloFetch {
 }
 
 const Strumien = (() => {
-  const ZDARZENIA = ["hello", "reset", "kursor", "watek.zmiana", "watek.usuniety", "watek.wpis", "watek.os", "przebieg.stan",
+  const ZDARZENIA = ["hello", "reset", "kursor", "koniec", "watek.zmiana", "watek.usuniety", "watek.wpis", "watek.os", "przebieg.stan",
     "przebieg.delta", "przebieg.komentarz", "przebieg.mysl", "przebieg.narzedzie", "przebieg.podagent", "przebieg.zgoda",
     "przebieg.koniec", "przebieg.nadzor", "karta.zmiana", "decyzje.zmiana", "flota.stan", "lista.zmiana", "sesja.os",
     "misje.zmiana", "aktualizacja", "agenci.zmiana", "efekty.zmiana",
@@ -138,8 +141,27 @@ const Strumien = (() => {
   }
 
   // ---------------------------------------------------------------------------------------------- stosowanie ramek
+  // delty czekające na klatkę, po kolei; wpisane jednym `sklep.ustaw` (reduktor każdej osobno: kursor migawki działa
+  // dla każdej ramki jak wcześniej)
+  let delty = [];
+  let planDelt = null;
+  function wpiszDelty() {
+    if (planDelt) { cancelAnimationFrame(planDelt.r); clearTimeout(planDelt.t); planDelt = null; }
+    if (!delty.length) return;
+    const lista = delty;
+    delty = [];
+    sklep.ustaw((s) => lista.reduce((st, x) => Os.zastosujZdarzenie(st, x.typ, x.dane, x.id), s));
+  }
+
   function wykonaj(z) {
-    sklep.ustaw((s) => Os.zastosujZdarzenie(s, z.typ, z.dane, z.id));
+    if (z.typ === "przebieg.delta") {
+      delty.push(z);
+      // klatka; zegar 100 ms, gdy klatek nie ma (karta w tle)
+      if (!planDelt) planDelt = { r: requestAnimationFrame(wpiszDelty), t: setTimeout(wpiszDelty, 100) };
+    } else {
+      wpiszDelty();
+      sklep.ustaw((s) => Os.zastosujZdarzenie(s, z.typ, z.dane, z.id));
+    }
     for (const typ of [z.typ, "*"]) for (const f of haki.get(typ) || []) { try { f(z.dane, z); } catch (e) { console.error("Jarvo:", e); } }
   }
 
@@ -190,6 +212,7 @@ const Strumien = (() => {
         if (zrodlo !== es) return;
         ostatnia = Date.now();
         proba = 0;
+        if (typ === "koniec") { otworz(); return; }        // koniec życia strumienia: nowe połączenie od razu (?od=)
         pilnuj();
         let dane = null;
         try { dane = JSON.parse(e.data); } catch (_) { return; }
@@ -273,6 +296,7 @@ const Strumien = (() => {
       bufory.set(watek, bufor);
       try {
         const wynik = await pobierz();
+        wpiszDelty();                       // delty sprzed migawki najpierw: migawka niesie ich tekst, swój kursor i tak je odrzuci
         wgraj(wynik);
         const seq = wynik && wynik.seq;
         bufory.delete(watek);
@@ -376,6 +400,7 @@ const Strumien = (() => {
     dziala = false;
     zamknijEs();
     clearTimeout(czasSub); clearTimeout(czasPrzerwy);
+    wpiszDelty();
     zegnaj();
     if (bc) { bc.close(); bc = null; }
     document.removeEventListener("visibilitychange", widoczna);

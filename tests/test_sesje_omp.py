@@ -137,6 +137,28 @@ def test_tura_z_panelu(w, at):
     assert s["tura"] is None and s["rpc"] is None and om.stan(w)["stan"] == "wolny"
 
 
+def test_wiadomosc_w_zrobione_przed_lustrem(w, at):
+    """28.11: lustro do Telegrama (dwa podprocesy, ~1 s) szło przed przeniesieniem wiadomości, więc panel i stan
+    rozmówcy „pracowały” dalej, choć Telegram miał już odpowiedź. Teraz w chwili lustra tura jest już skończona
+    w skrzynce (wiadomość w zrobione/ albo bledy/), a nieudana linia `koniec` niesie `blad`."""
+    om.wyslij(w, "sprawdź", "k1")
+    widziane = []
+
+    def tg(tekst, czat, watek):
+        widziane.append(((w.nowe / "panel-k1.json").exists(), om.przebieg(w, "k1")["stan"], om.stan(w)["stan"]))
+        return True
+
+    so.skrzynka(w, tg)
+    assert len(widziane) == 2 and all(x[:2] == (False, "gotowe") and x[2] != "kolejka" for x in widziane), widziane
+    (at / "tryb").write_text("blad")
+    om.wyslij(w, "x", "k2")
+    widziane.clear()
+    so.skrzynka(w, lambda *a: widziane.append(((w.nowe / "panel-k2.json").exists(), om.przebieg(w, "k2")["stan"])))
+    assert widziane == [(False, "blad")]
+    zdarzenia, _ = om.ogon(w, json.loads((w.bledy / "panel-k2.json").read_text())["tura"])
+    assert zdarzenia[-1]["ok"] is False and "model niedostępny" in zdarzenia[-1]["blad"]
+
+
 def test_bez_lustra_i_z_telegrama(w, at):
     om.wyslij(w, "cicho", "k1", lustro=False)
     tg = Telegram()
@@ -276,6 +298,18 @@ def test_tura_bez_wiadomosci_przyjmuje_dopisek(w):
     om.dopisz(w, "dawaj, działaj", "k2")
     t._zbierz_dopiski()
     assert list(t.dopiski) == [f"{om._plik_klucza('k2')}"] and t.gdzie == so.cel(w, {})
+
+
+def test_tura_bez_wiadomosci_wysyla_dopisek_jako_steer(w):
+    """28.11: Kernel od 20:45 w turze, którą omp zaczął sam (zadania w tle), a 14 wiadomości panelu leżało w `nowe/`:
+    gotowy wynik takiej tury blokował zbieranie dopisków w `pilnuj`. Dopisek ma pójść jako steer od razu."""
+    wyslane = []
+    rpc = type("R", (), {"wyslij": lambda self, typ, **pola: wyslane.append((typ, pola)) or "id"})()
+    s = type("S", (), {"w": w, "rpc": rpc})()
+    t = so.Tura(s, [], None)
+    om.dopisz(w, "dawaj, działaj", "k2")
+    t.pilnuj()
+    assert [typ for typ, _ in wyslane] == ["steer"] and "dawaj, działaj" in wyslane[0][1]["message"]
 
 
 def test_niedostarczony_dopisek_wraca_jako_tura(w, at):

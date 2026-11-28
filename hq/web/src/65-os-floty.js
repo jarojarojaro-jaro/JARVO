@@ -5,8 +5,12 @@
 // w Markdown, kanał, wywołania, „Otwórz rozmowę”). Wpisy z `rodzic` wcięte pod rodzicem, filtr agentów chipami (po
 // stronie przeglądarki, więc chipy pokazują wszystkich agentów dnia). Zdarzenie `flota.os` scala wpisy po id bez
 // przeładowania. Dzień z ‹ › i ←/→ po dniach z wpisami (`dni` z serwera), kalendarz z boku jak w Aktualizacjach.
+// Szukanie (JARO 28.11: „szukać wiadomości wysłanych”): pole nad filtrami, fraza w adresie (#/os?q=) po 250 ms bez
+// pisania, serwer szuka we wszystkich dniach po treści zlecenia, tytule i wyniku (bez wielkości liter i polskich
+// znaków), filtr agentów idzie wtedy na serwer; wyniki to te same linie z dniem nad godziną, trafienia podświetlone,
+// fragment promptu albo wyniku pod linią. Esc albo × czyści i wraca do dnia.
 // Pakiet `osfloty` (ten plik) ładuje się po wejściu w widok razem z pakietem `raporty` (kalendarz, daty i ich style);
-// własne style w bloku „@@pakiet osfloty” style.css. Dane: GET /flota/os?dzien=, GET /flota/os/{id}.
+// własne style w bloku „@@pakiet osfloty” style.css. Dane: GET /flota/os?dzien= albo ?q=, GET /flota/os/{id}.
 
 // ------------------------------------------------------------------------------------------------- teksty
 // Teksty widoku idą z pakietem (28.11: rdzeń ponad budżetem gzip); w rdzeniu (04-i18n.js) zostaje tylko „osf.tytul”
@@ -26,6 +30,11 @@ Object.assign(SLOWNIK.pl, {
   "osf.agenci": "Agenci", "osf.wszyscy": "Wszyscy", "osf.dzis": "Dziś",
   "osf.poprzedni": "Poprzedni dzień z zadaniami (←)", "osf.nastepny": "Następny dzień z zadaniami (→)",
   "osf.pusto": "Tego dnia flota nie miała zadań.", "osf.pusto_filtr": "Wybrani agenci nie mieli tego dnia zadań.",
+  "osf.szukaj": "Szukaj w zleceniach", "osf.szukaj_etyk": "Szukaj w treści zleceń, tytułach i wynikach wszystkich dni",
+  "osf.wyczysc": "Wyczyść szukanie (Esc)", "osf.wyniki": "Wyniki szukania", "osf.pole_prompt": "zlecenie",
+  "osf.pole_wynik": "wynik", "osf.najnowsze": "Pokazane {n} najnowszych z {m}.",
+  "osf.pusto_szukaj": "Nic nie znaleziono dla „{q}”.",
+  "osf.trafienia": { one: "{n} trafienie", few: "{n} trafienia", many: "{n} trafień", other: "{n} trafienia" },
   "osf.zadania": { one: "{n} zadanie", few: "{n} zadania", many: "{n} zadań", other: "{n} zadania" },
   "osf.w_toku_n": { one: "{n} w toku", few: "{n} w toku", many: "{n} w toku", other: "{n} w toku" },
   "osf.pytania_n": { one: "{n} pytanie", few: "{n} pytania", many: "{n} pytań", other: "{n} pytania" },
@@ -45,6 +54,11 @@ Object.assign(SLOWNIK.en, {
   "osf.agenci": "Agents", "osf.wszyscy": "All", "osf.dzis": "Today",
   "osf.poprzedni": "Previous day with tasks (←)", "osf.nastepny": "Next day with tasks (→)",
   "osf.pusto": "The fleet had no tasks on this day.", "osf.pusto_filtr": "The selected agents had no tasks on this day.",
+  "osf.szukaj": "Search tasks", "osf.szukaj_etyk": "Search task prompts, titles and results of all days",
+  "osf.wyczysc": "Clear search (Esc)", "osf.wyniki": "Search results", "osf.pole_prompt": "prompt",
+  "osf.pole_wynik": "result", "osf.najnowsze": "Showing the {n} newest of {m}.",
+  "osf.pusto_szukaj": "Nothing found for “{q}”.",
+  "osf.trafienia": { one: "{n} match", other: "{n} matches" },
   "osf.zadania": { one: "{n} task", other: "{n} tasks" },
   "osf.w_toku_n": { one: "{n} in progress", other: "{n} in progress" },
   "osf.pytania_n": { one: "{n} question", other: "{n} questions" },
@@ -52,7 +66,7 @@ Object.assign(SLOWNIK.en, {
 
 // trasy osi przy widoku, nie w 10-api.js (28.11: rdzeń ponad budżetem gzip)
 const osfApi = {
-  lista: (p) => zadanie("GET", `/flota/os${zapytanieUrl(p)}`),     // {dzien, agent} → {dzien, dni, zadania}
+  lista: (p) => zadanie("GET", `/flota/os${zapytanieUrl(p)}`),     // {dzien, agent} → {dzien, dni, zadania}; {q, agent} → szukanie
   wpis: (id) => zadanie("GET", `/flota/os/${kodujUrl(id)}`),       // → {zadanie}
 };
 
@@ -170,6 +184,66 @@ function osfSasiedzi(dni, dzien, dzis) {
   return { poprzedni: wszystkie.filter((k) => k < dzien).pop() || null, nastepny: wszystkie.find((k) => k > dzien) || null };
 }
 
+// Zdarzenie `flota.os` przy wynikach szukania: znane wpisy podmienione po id (stan, wynik), nowych nie dopisuje (nie
+// wiadomo, czy pasują do frazy). Bez zmian: ta sama tablica.
+function osfOdswiez(zadania, nowe) {
+  const wg = new Map((nowe || []).filter((n) => n && n.id).map((n) => [n.id, n]));
+  let zmiana = false;
+  const out = (zadania || []).map((w) => {
+    const n = wg.get(w.id);
+    if (!n || (n.zmieniono_at || 0) < (w.zmieniono_at || 0)) return w;
+    zmiana = true;
+    return { ...w, ...n };
+  });
+  return zmiana ? out : zadania;
+}
+
+// ------------------------------------------------------------------------------------------------- szukanie (czyste)
+// Tekst do szukania jak normuj() w hq/plugin/os_floty.py: małe litery, NFD bez znaków łączących U+0300–U+036F, litery
+// bez rozkładu (ł, đ, ø, ı) wprost; „Żółw” → „zolw”, długość zwykle ta sama (osfPodswietl liczy pozycje na oryginale).
+const OSF_BEZ_ROZKLADU = { "ł": "l", "đ": "d", "ø": "o", "ı": "i" };
+const osfNormuj = (t) => String(t || "").toLowerCase().replace(/[łđøı]/g, (z) => OSF_BEZ_ROZKLADU[z])
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+// słowa frazy jak slowa_frazy() serwera: znormalizowane, bez powtórzeń, ≤ 8; [] = bez szukania
+const osfSlowa = (q) => [...new Set(osfNormuj(String(q || "").slice(0, 200)).split(/\s+/).filter(Boolean))].slice(0, 8);
+
+// tekst → [[kawałek, trafiony], …]: wystąpienia słów (bez wielkości liter i znaków) zaznaczone, sąsiednie scalone
+function osfPodswietl(tekst, slowa) {
+  const t = String(tekst || "");
+  let n = osfNormuj(t), mapa = null;
+  if (n.length !== t.length) {             // znak rozłożony inaczej (np. „e” i akcent osobno): pozycje znak po znaku
+    n = ""; mapa = [];
+    for (let i = 0; i < t.length; i++) for (const z of osfNormuj(t[i])) { n += z; mapa.push(i); }
+  }
+  const traf = new Array(t.length).fill(false);
+  for (const s of slowa || []) {
+    for (let i = s ? n.indexOf(s) : -1; i >= 0; i = n.indexOf(s, i + s.length)) {
+      let od = i, koniec = i + s.length;
+      if (mapa) {
+        od = mapa[i];
+        koniec = mapa[i + s.length - 1] + 1;
+        while (koniec < t.length && !osfNormuj(t[koniec])) koniec++;   // znaki łączące za trafieniem
+      }
+      traf.fill(true, od, koniec);
+    }
+  }
+  const out = [];
+  for (let i = 0; i < t.length;) {
+    let j = i;
+    while (j < t.length && traf[j] === traf[i]) j++;
+    out.push([t.slice(i, j), traf[i]]);
+    i = j;
+  }
+  return out;
+}
+
+// dzień wyniku szukania nad godziną: „27.11” (inny rok „27.11.25”; en-GB „27/11”)
+function osfDzienKrotki(ts, teraz = Date.now() / 1000) {
+  const d = new Date(ts * 1000), o = { day: "2-digit", month: "2-digit" };
+  if (d.getFullYear() !== new Date(teraz * 1000).getFullYear()) o.year = "2-digit";
+  return d.toLocaleDateString(isPL() ? "pl-PL" : "en-GB", o);
+}
+
 // kto zlecił: JARO i Operator wprost, rutyna słowem, agent nazwą w bieżącym języku
 const osfKto = (z) => (!z || z === "JARO" || z === "Operator" ? z || "" : z === "rutyna" ? T("osf.rutyna") : nazwaAgenta(z));
 const osfSlowo = (znane, przedrostek, v) => (znane.includes(v) ? T(`${przedrostek}${v}`) : v || "");
@@ -208,21 +282,29 @@ function OsfPelny({ w, id }) {
   </div>`;
 }
 
-function OsfWiersz({ r, otwarty, przelacz, teraz }) {
+// tekst z trafieniami frazy w <mark>
+const OsfTekst = ({ t, slowa }) => osfPodswietl(t, slowa).map(([k, traf], i) => (traf ? html`<mark key=${i} class="j-osf-traf">${k}</mark>` : k));
+
+// `slowa` (wyniki szukania): dzień nad godziną, trafienia podświetlone, fragment promptu albo wyniku pod linią
+function OsfWiersz({ r, otwarty, przelacz, teraz, slowa }) {
   const w = r.w, id = `j-osf-p-${w.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
   const zasoby = osfZasoby(w).map(osfNazwaZasobu).join(", ");
   const st = OSF_STANY[w.stan] || "przerwane";
+  const tekst = (t) => (slowa ? html`<${OsfTekst} t=${t} slowa=${slowa}/>` : t);
   return html`<li class=${cx("j-osf-w", `is-${st}`, r.poziom > 0 && "is-dziecko", otwarty && "is-otwarty")} data-zadanie=${w.id}
       style=${r.poziom > 0 ? { "--j-osf-poziom": Math.min(r.poziom, 4) } : undefined}>
     <button type="button" class="j-osf-l" aria-expanded=${String(otwarty)} aria-controls=${id} onClick=${() => przelacz(w.id)}>
       <time class="j-osf-godz" datetime=${osfStart(w) ? new Date(osfStart(w) * 1000).toISOString() : undefined}>
+        ${slowa && osfStart(w) ? html`<span class="j-osf-dz">${osfDzienKrotki(osfStart(w), teraz)}</span>` : null}
         ${r.poziom > 0 && html`<span class="j-sr">${T("osf.pod")}: </span>`}${osfStart(w) ? Czas.godzina(osfStart(w)) : ""}</time>
       <span class="j-osf-kto">${osfKto(w.zlecil)} → ${nazwaAgenta(w.agent)}</span>
-      <span class="j-osf-tytul" title=${w.tytul}>${w.tytul}</span>
+      <span class="j-osf-tytul" title=${w.tytul}>${tekst(w.tytul)}</span>
       <em class=${`j-st is-${st}`}>${osfSlowo(Object.keys(OSF_STANY), "osf.st_", w.stan)}</em>
       <span class="j-osf-zas">${zasoby}</span>
       <span class="j-osf-czas">${osfCzas(w, teraz)}</span>
-      <span class="j-osf-wynik" title=${w.wynik || undefined}>${w.wynik}</span>
+      <span class="j-osf-wynik" title=${w.wynik || undefined}>${tekst(w.wynik)}</span>
+      ${slowa && w.trafienie && html`<span class="j-osf-frag"><b>${T(w.trafienie.pole === "wynik" ? "osf.pole_wynik" : "osf.pole_prompt")}</b>
+        ${tekst(w.trafienie.tekst)}</span>`}
     </button>
     ${otwarty && html`<${OsfPelny} w=${w} id=${id}/>`}
   </li>`;
@@ -262,6 +344,13 @@ function OsFloty({ trasa }) {
   const numer = useRef(0);                 // ostatnie zapytanie: spóźniona odpowiedź poprzedniego dnia nie wygrywa
   useEffect(() => () => { zywy.current = false; }, []);
   const dzien = trasa.dzien || dzis;
+  const q = trasa.q || "";
+  const slowa = useMemo(() => osfSlowa(q), [q]);
+  const szukanie = slowa.length > 0;
+  const [fraza, setFraza] = useState(q);                        // pole; adres dostaje ją po 250 ms bez pisania
+  const [szuk, setSzuk] = useState({ wynik: null, laduje: false, blad: null });
+  const numerSzuk = useRef(0);
+  const wyslana = useRef(q);               // ostatnia fraza wpisana do adresu przez pole (inna zmiana adresu = z zewnątrz)
 
   const wczytaj = async () => {
     const n = ++numer.current;
@@ -276,12 +365,45 @@ function OsFloty({ trasa }) {
     }
   };
   useEffect(() => { wczytaj(); }, [trasa.dzien]);
-  useEffect(() => { if (lista.current) lista.current.scrollTop = 0; }, [trasa.dzien]);
+  useEffect(() => { if (lista.current) lista.current.scrollTop = 0; }, [trasa.dzien, q]);
+
+  // szukanie: fraza → adres po 250 ms (pierwsza dokłada wpis historii, kolejne go podmieniają), adres → wyniki
+  const szukajTeraz = (f) => {
+    wyslana.current = f;
+    Trasa.idz({ widok: "os", dzien: trasa.dzien, q: f || undefined }, { zastap: !!q || !f });
+  };
+  const wyczysc = () => { setFraza(""); szukajTeraz(""); };
+  useEffect(() => { if (q !== wyslana.current) { wyslana.current = q; setFraza(q); } }, [q]);
+  useEffect(() => {
+    if (fraza.trim() === q.trim()) return undefined;
+    const t = setTimeout(() => szukajTeraz(fraza.trim()), 250);
+    return () => clearTimeout(t);
+  }, [fraza, q, trasa.dzien]);
+  const agenciKlucz = [...agenci].sort().join(",");
+  const wczytajSzukanie = () => {
+    const n = ++numerSzuk.current;
+    if (!szukanie) { setSzuk({ wynik: null, laduje: false, blad: null }); return; }
+    setSzuk((s) => ({ ...s, laduje: true, blad: null }));
+    osfApi.lista({ q, agent: agenciKlucz || undefined }).then((d) => {
+      if (!zywy.current || n !== numerSzuk.current) return;
+      setSzuk({ wynik: d, laduje: false, blad: null });
+      setTeraz(Date.now() / 1000);
+    }, (e) => { if (zywy.current && n === numerSzuk.current) setSzuk((s) => ({ ...s, laduje: false, blad: e.message || String(e) })); });
+  };
+  useEffect(() => { wczytajSzukanie(); }, [q, agenciKlucz]);
+  const klawiszSzukania = (e) => {
+    if (e.key === "Escape" && (fraza || q)) { e.preventDefault(); wyczysc(); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      if (fraza.trim() !== q.trim()) szukajTeraz(fraza.trim());
+      if (window.matchMedia && matchMedia("(pointer: coarse)").matches) e.currentTarget.blur();   // klawiatura telefonu w dół
+    }
+  };
 
   // żywa oś: zmienione wpisy scalone po id; po ponownym połączeniu strumienia (hello) dzień od nowa, bo zdarzenia
   // z przerwy nie doszły
   const biezacy = useRef({});
-  biezacy.current = { dzien, dzis, wczytaj };
+  biezacy.current = { dzien, dzis, wczytaj, wczytajSzukanie };
   useEffect(() => {
     const zdejmij = [
       Strumien.naZdarzenie("flota.os", (d) => setSt((s) => {
@@ -291,7 +413,12 @@ function OsFloty({ trasa }) {
         if (zadania === s.zadania) return s;
         return { ...s, zadania, dni: s.dni.includes(b.dzien) ? s.dni : [b.dzien, ...s.dni] };
       })),
-      Strumien.naZdarzenie("hello", () => biezacy.current.wczytaj()),
+      Strumien.naZdarzenie("flota.os", (d) => setSzuk((s) => {
+        if (!s.wynik) return s;
+        const zadania = osfOdswiez(s.wynik.zadania, d && d.zadania);
+        return zadania === s.wynik.zadania ? s : { ...s, wynik: { ...s.wynik, zadania } };
+      })),
+      Strumien.naZdarzenie("hello", () => { biezacy.current.wczytaj(); biezacy.current.wczytajSzukanie(); }),
     ];
     return () => zdejmij.forEach((f) => f && f());
   }, []);
@@ -306,26 +433,30 @@ function OsFloty({ trasa }) {
 
   const idzDo = (k) => { setKalOtwarty(false); Trasa.idz({ widok: "os", dzien: k === dzis ? undefined : k }); };
   const { poprzedni, nastepny } = osfSasiedzi(st.dni, dzien, dzis);
-  // ←/→ poprzedni / następny dzień jak w Aktualizacjach (nie w polach tekstowych, menu i oknach)
+  // ←/→ poprzedni / następny dzień jak w Aktualizacjach, Esc kończy szukanie (nie w polach tekstowych, menu i oknach;
+  // pole szukania obsługuje Esc samo)
   const sasiedzi = useRef({});
-  sasiedzi.current = { poprzedni, nastepny, idzDo };
+  sasiedzi.current = { poprzedni, nastepny, idzDo, szukanie, wyczysc };
   useEffect(() => {
     const klawisz = (e) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable], [role=menu], [role=listbox], [role=dialog]")) return;
       const s = sasiedzi.current, cel = e.key === "ArrowLeft" ? s.poprzedni : e.key === "ArrowRight" ? s.nastepny : null;
+      if (e.key === "Escape" && s.szukanie) { e.preventDefault(); s.wyczysc(); return; }
       if (cel) { e.preventDefault(); s.idzDo(cel); }
     };
     document.addEventListener("keydown", klawisz);
     return () => document.removeEventListener("keydown", klawisz);
   }, []);
 
-  // chipy: agenci dnia od najczęstszego
+  // chipy: agenci dnia od najczęstszego; przy szukaniu agenci trafień (serwer, od najczęstszego)
   const agenciDnia = useMemo(() => {
     const ile = new Map();
     for (const w of st.zadania) ile.set(w.agent, (ile.get(w.agent) || 0) + 1);
     return [...ile].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).map(([a]) => a);
   }, [st.zadania]);
+  const agenciChipy = szukanie ? Object.keys((szuk.wynik && szuk.wynik.agenci) || {}) : agenciDnia;
+  const wyniki = useMemo(() => ((szuk.wynik && szuk.wynik.zadania) || []).map((w) => ({ w, poziom: 0, aktywna: false })), [szuk.wynik]);
   const widoczne = useMemo(() => osfDrzewo(agenci.size ? st.zadania.filter((w) => agenci.has(w.agent)) : st.zadania), [st.zadania, agenci]);
   const naGorze = widoczne.filter((r) => r.aktywna), reszta = widoczne.filter((r) => !r.aktywna);
   const przelacz = (id) => setOtwarte((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -333,9 +464,11 @@ function OsFloty({ trasa }) {
 
   const nd = nazwaDnia(dzien);
   const wToku = st.zadania.filter((w) => w.stan === "w_toku").length, pytania = st.zadania.filter((w) => w.stan === "pytanie").length;
-  const opis = st.zadania.length ? [T("osf.zadania", { n: st.zadania.length }), wToku > 0 && T("osf.w_toku_n", { n: wToku }),
-    pytania > 0 && T("osf.pytania_n", { n: pytania })].filter(Boolean).join(" · ") : null;
-  const wiersze = (rz) => rz.map((r) => html`<${OsfWiersz} key=${r.w.id} r=${r} otwarty=${otwarte.has(r.w.id)} przelacz=${przelacz} teraz=${teraz}/>`);
+  const opis = szukanie ? (szuk.wynik ? T("osf.trafienia", { n: szuk.wynik.trafien }) : null)
+    : st.zadania.length ? [T("osf.zadania", { n: st.zadania.length }), wToku > 0 && T("osf.w_toku_n", { n: wToku }),
+      pytania > 0 && T("osf.pytania_n", { n: pytania })].filter(Boolean).join(" · ") : null;
+  const wiersze = (rz, sl) => rz.map((r) => html`<${OsfWiersz} key=${r.w.id} r=${r} otwarty=${otwarte.has(r.w.id)} przelacz=${przelacz}
+    teraz=${teraz} slowa=${sl}/>`);
   return html`<section class="j-rap j-osf" aria-label=${T("osf.tytul")}>
     <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.os} tytul=${T("osf.tytul")} opis=${opis}>
       <div class="j-rap-nawig">
@@ -348,17 +481,33 @@ function OsFloty({ trasa }) {
     </${NaglowekWidoku}>
     <div class="j-rap-tresc" ref=${lista}><div class="j-rap-uklad">
       <div class="j-osf-lista">
-        ${(agenciDnia.length > 1 || agenci.size > 0) && html`<div class="j-osf-filtr" role="group" aria-label=${T("osf.agenci")}>
+        <div class="j-osf-szukaj" role="search">
+          <label class="j-szukaj"><${Ikona} n="search" r=${16}/>
+            <input type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" maxLength="200" value=${fraza}
+              placeholder=${T("osf.szukaj")} aria-label=${T("osf.szukaj_etyk")} onInput=${(e) => setFraza(e.currentTarget.value)}
+              onKeyDown=${klawiszSzukania}/></label>
+          ${fraza && html`<${Przycisk} rodzaj="cichy" ikona="x" etykieta=${T("osf.wyczysc")} onClick=${wyczysc}/>`}
+        </div>
+        ${(agenciChipy.length > 1 || agenci.size > 0) && html`<div class="j-osf-filtr" role="group" aria-label=${T("osf.agenci")}>
           <${Chip} wybrany=${!agenci.size} onClick=${() => setAgenci(new Set())}>${T("osf.wszyscy")}</${Chip}>
-          ${[...agenciDnia, ...[...agenci].filter((a) => !agenciDnia.includes(a))].map((a) => html`<${Chip} key=${a} wybrany=${agenci.has(a)}
+          ${[...agenciChipy, ...[...agenci].filter((a) => !agenciChipy.includes(a))].map((a) => html`<${Chip} key=${a} wybrany=${agenci.has(a)}
             onClick=${() => wybierz(a)}>${nazwaAgenta(a)}</${Chip}>`)}
         </div>`}
-        ${naGorze.length > 0 && html`<h2 class="j-osf-sekcja">${T("osf.teraz")}</h2><ul class="j-osf-ul">${wiersze(naGorze)}</ul>`}
-        ${reszta.length > 0 && html`<h2 class="j-osf-sekcja">${T(dzien === dzis ? "osf.reszta" : "osf.caly_dzien")}</h2><ul class="j-osf-ul">${wiersze(reszta)}</ul>`}
-        ${st.blad && html`<p class="j-pasek-pusto" role="alert">${st.blad}
-          <button type="button" class="j-link" onClick=${() => wczytaj()}>${T("ui.ponow")}</button></p>`}
-        ${!st.blad && !st.laduje && !widoczne.length && html`<${Pusto} ikona=${IKONY_WIDOKOW.os} tytul=${T(agenci.size ? "osf.pusto_filtr" : "osf.pusto")}/>`}
-        ${st.laduje && !st.zadania.length && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
+        ${szukanie ? html`
+          ${szuk.wynik && html`<p class="j-sr" role="status">${opis}</p>`}
+          ${wyniki.length > 0 && html`<h2 class="j-osf-sekcja">${T("osf.wyniki")} · ${opis}</h2>
+            <ul class=${cx("j-osf-ul", "is-szukanie", szuk.laduje && "is-laduje")}>${wiersze(wyniki, slowa)}</ul>`}
+          ${szuk.wynik && szuk.wynik.trafien > wyniki.length && html`<p class="j-osf-wiecej">${T("osf.najnowsze", { n: wyniki.length, m: szuk.wynik.trafien })}</p>`}
+          ${szuk.blad && html`<p class="j-pasek-pusto" role="alert">${szuk.blad}
+            <button type="button" class="j-link" onClick=${() => wczytajSzukanie()}>${T("ui.ponow")}</button></p>`}
+          ${!szuk.blad && !szuk.laduje && szuk.wynik && !wyniki.length && html`<${Pusto} ikona="search" tytul=${T("osf.pusto_szukaj", { q: q.trim() })}/>`}
+          ${szuk.laduje && !wyniki.length && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}` : html`
+          ${naGorze.length > 0 && html`<h2 class="j-osf-sekcja">${T("osf.teraz")}</h2><ul class="j-osf-ul">${wiersze(naGorze)}</ul>`}
+          ${reszta.length > 0 && html`<h2 class="j-osf-sekcja">${T(dzien === dzis ? "osf.reszta" : "osf.caly_dzien")}</h2><ul class="j-osf-ul">${wiersze(reszta)}</ul>`}
+          ${st.blad && html`<p class="j-pasek-pusto" role="alert">${st.blad}
+            <button type="button" class="j-link" onClick=${() => wczytaj()}>${T("ui.ponow")}</button></p>`}
+          ${!st.blad && !st.laduje && !widoczne.length && html`<${Pusto} ikona=${IKONY_WIDOKOW.os} tytul=${T(agenci.size ? "osf.pusto_filtr" : "osf.pusto")}/>`}
+          ${st.laduje && !st.zadania.length && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}`}
       </div>
       <aside class=${cx("j-rap-bok", kalOtwarty && "is-otwarty")} id="jarvo-os-floty-bok">
         <${OsfKalendarz} wybrany=${dzien} dni=${st.dni} dzis=${dzis} idzDo=${idzDo}/>

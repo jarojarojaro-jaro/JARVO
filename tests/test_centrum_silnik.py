@@ -427,3 +427,83 @@ def test_omp_enter_w_trakcie_tury_dopisuje(c, monkeypatch):
     c.do_stanu(q2["id"], "gotowe")
     stany[pid] = {"stan": "gotowe", "odpowiedz": "zrobione"}
     c.do_stanu(pid, "gotowe")
+
+
+def _ramki_z_czasem(c, typ: str) -> list[tuple[float, dict]]:
+    """Ramki strumienia z czasem nadania (zegar Hub: time.monotonic)."""
+    with c.hub._lock:
+        bufor = list(c.hub._bufor)
+    out = []
+    for _s, t, _w, ramka in bufor:
+        linie = ramka.decode().splitlines()
+        if linie[1].split(": ", 1)[1] == typ:
+            out.append((t, json.loads(linie[2].split(": ", 1)[1])))
+    return out
+
+
+def test_omp_koniec_z_pliku_tury_bez_czekania_na_skrzynke(c, monkeypatch):
+    """28.11 właściciel: Telegram miał już odpowiedź, a panel dalej „pracował”. Skrzynka stoi na lustrze do Telegrama
+    (wiadomość wciąż w nowe/, `omp_sesje.przebieg` mówi `kolejka`), a linia `koniec` w pliku tury kończy przebieg
+    od razu: `gotowe` z tekstem z ogona; nieudana linia z `blad` daje `blad` z tym komunikatem."""
+    om = M.omp_sesje
+    stany: dict[str, dict] = {}
+    tury: dict[str, str] = {}
+
+    def dopisz(w, tekst, klucz, media=(), lustro=True):
+        stany[klucz] = {"stan": "pracuje", "tura": next(v for k, v in tury.items() if k in tekst)}
+        return {"nowy": True, "tryb": "kolejka"}
+
+    monkeypatch.setattr(om, "dopisz", dopisz)
+    monkeypatch.setattr(om, "przebieg", lambda w, klucz: stany.get(klucz, {"stan": "brak"}))
+    w = c.so.rdzen.wpisy(c.home)["op"]
+    w.katalogi()
+
+    def tura(tekst: str, tid: str, linie: list[dict], koniec: dict) -> tuple[str, float]:
+        tury[tekst] = tid
+        (w.tura / f"{tid}.jsonl").write_text("".join(json.dumps(z) + "\n" for z in linie), encoding="utf-8")
+        pid = c.wyslij("s:op", tekst)["przebiegi"][0]["id"]
+        c.do_stanu(pid, "pracuje")
+        czekaj(lambda: "".join(d["tekst"] for d in c.ramki("przebieg.delta") if d["id"] == pid)
+               == "".join(z["tekst"] for z in linie), opis="delty z ogona")
+        stany[pid] = {"stan": "kolejka", "terminal": False}       # tura skończona, wiadomość czeka na lustro
+        t0 = time.time()
+        with (w.tura / f"{tid}.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(koniec) + "\n")
+        return pid, t0
+
+    pid, t0 = tura("pierwsza prośba", "20261128-120000-abcdef", [{"typ": "delta", "tekst": "Ala "}, {"typ": "delta", "tekst": "ma kota"}],
+                   {"typ": "koniec", "ok": True, "kod": 0, "odpowiedz": "Ala ma kota"})
+    p = c.do_stanu(pid, "gotowe", czas=5)
+    assert p["zakonczony_at"] - t0 < 0.3, p["zakonczony_at"] - t0
+    assert any(d["id"] == pid and d["stan"] == "gotowe" for d in c.ramki("przebieg.koniec"))
+    pid, t0 = tura("druga prośba", "20261128-120001-abcdef", [{"typ": "delta", "tekst": "Próbuję"}],
+                   {"typ": "koniec", "ok": False, "kod": 1, "odpowiedz": "", "blad": "model niedostępny"})
+    p = c.do_stanu(pid, "blad", czas=5)
+    assert p["zakonczony_at"] - t0 < 0.3 and p["blad"]["komunikat"] == "model niedostępny"
+
+
+def test_omp_stan_rozmowcy_od_razu_po_koncu_tury(c):
+    """Koniec tury omp spoza panelu (stan.json bez `tura`): `rozmowca.stan` wolny przychodzi w ułamku sekundy (czujnik
+    plików budzi pętlę stanów), nie po rundzie co 2 s; nowy wpis w pliku sesji daje `watek.os` tak samo szybko."""
+    w = c.so.rdzen.wpisy(c.home)["gpu"]
+    w.katalogi()
+    czekaj(lambda: c.rozmowcy()["s:gpu"]["stan"] == "wolny", opis="wolny na starcie")
+    ja = os.getpid()
+    c.so.rdzen.zapisz_stan(w, rpc={"pid": ja, "skrzynka": ja, "od": time.time()},
+                           tura={"id": "20261128-130000-abcdef", "pid": ja, "start": time.time(), "klucze": []})
+    czekaj(lambda: any(d["klucz"] == "s:gpu" and d["stan"] == "pracuje" for _t, d in _ramki_z_czasem(c, "rozmowca.stan")),
+           opis="pracuje")
+    time.sleep(0.3)                                          # następna runda nie zbiega się przypadkiem z końcem tury
+    t0 = time.monotonic()
+    c.so.rdzen.zapisz_stan(w, tura=None)
+    t, _d = czekaj(lambda: next(((t, d) for t, d in _ramki_z_czasem(c, "rozmowca.stan")
+                                 if t >= t0 and d["klucz"] == "s:gpu" and d["stan"] == "wolny"), None), 5, "wolny")
+    assert t - t0 < 0.5, t - t0
+    wid = c.wid("s:gpu")
+    time.sleep(0.3)
+    t1 = time.monotonic()
+    (c.home.parent / "gpu" / "sesje" / f"2026_{SESJA_GPU}.jsonl").write_text(json.dumps(
+        {"type": "session", "version": 3, "id": SESJA_GPU, "timestamp": "2026-11-28T13:00:00Z", "cwd": "/tmp"}) + "\n")
+    t, _d = czekaj(lambda: next(((t, d) for t, d in _ramki_z_czasem(c, "watek.os") if t >= t1 and d["watek_id"] == wid),
+                                None), 5, "watek.os")
+    assert t - t1 < 0.5, t - t1

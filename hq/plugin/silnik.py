@@ -40,6 +40,9 @@ RESTARTY = (2.0, 4.0, 8.0)
 RAPORTY_WSTECZ_S = 86400.0       # po starcie: raporty rutyn tej doby do wątków rozmówców (rozmowcy.raporty)
 DZIENNIK_MAKS = 2 * 1024 * 1024
 DZIENNIK_KOPIE = 4
+RUNDA_PELNA_S = 2.0              # lustro, raporty, oś floty i runda stanów bez budzenia
+RUNDA_MIN_S = 0.15               # najwyżej jedna runda stanów rozmówców na tyle (budzenia w serii)
+CZUJNIK_OMP_S = 0.15             # `stat` plików skrzynek i sesji omp (zmiana = runda stanów od razu)
 
 
 class SilnikNiedostepny(RuntimeError):
@@ -169,6 +172,7 @@ class Silnik:
         self.db = self.brama = self.rejestr = self.obserwator = self.czytnik = self.rozmowcy = self.lustro = None
         self._gotowy = threading.Event()
         self._koniec: asyncio.Event | None = None
+        self._budzik_rozmowcow: asyncio.Event | None = None
         self.czytnik = moduly.czytnik.Czytnik(self.home / "profiles", agenci.nazwy, log=self.log)
         self.os_floty = os_floty          # zbieracz osi zadań floty (os_floty.Zbieracz): czyta state.db tym czytnikiem
         if os_floty is not None and os_floty.czytnik is None:
@@ -240,6 +244,7 @@ class Silnik:
         self.rejestr.omp, self.rejestr.omp_dane = omp, self.home
         self.lustro = m.lustro.Lustro(self.db, self.home, self.hub, log=self.log)
         self.rejestr.po_koncu = self.lustro.po_koncu
+        self.rejestr.po_zmianie = self._po_zmianie_przebiegu
         self.rozmowcy = m.rozmowcy.Serwis(db=self.db, agenci=self.agenci, hub=self.hub, dane=self.home,
                                           tematy=m.tematy, omp=omp, czytnik=self.czytnik,
                                           czytnik_omp=getattr(m, "czytnik_omp", None), log=self.log)
@@ -279,19 +284,65 @@ class Silnik:
                  f"{' (' + str(kontekst.get('message'))[:80] + ')' if not exc and kontekst.get('message') else ''}")
 
     async def _petla_rozmowcow(self) -> None:
-        """Co 2 s: stan rozmówców (`rozmowca.stan`), sesje tematów, zaległe lustro do Telegrama, nowe raporty rutyn
-        (archiwum Aktualizacji zbiera co 30 s, nowe idą zdarzeniem `raporty.nowe` i do wątków rozmówców:
-        `rozmowcy.raporty`) i oś zadań floty (zbiera co 5 s, zmienione wpisy idą zdarzeniem `flota.os`), wszystko
-        w wątku tła."""
-        while True:
-            for zadanie in (self.rozmowcy.stany, self.lustro.runda, self._raporty, self._os_floty):
+        """Stan rozmówców (`rozmowca.stan`) i oś omp (`watek.os`): runda co 2 s i od razu po budzeniu (zmiana stanu
+        przebiegu w wątku rozmówcy, zmiana plików omp z czujnika), najwyżej jedna na RUNDA_MIN_S. Co 2 s także sesje
+        tematów, zaległe lustro do Telegrama, nowe raporty rutyn (archiwum Aktualizacji zbiera co 30 s, nowe idą
+        zdarzeniem `raporty.nowe` i do wątków rozmówców: `rozmowcy.raporty`) i oś zadań floty (zbiera co 5 s,
+        zmienione wpisy idą zdarzeniem `flota.os`), wszystko w wątku tła."""
+        self._budzik_rozmowcow = budzik = asyncio.Event()
+        czujnik = asyncio.get_running_loop().create_task(self._czujnik_omp())
+        pelna_at = -RUNDA_PELNA_S
+        try:
+            while True:
+                budzik.clear()          # przed rundą: budzenie w trakcie rundy nie ginie
+                start = time.monotonic()
+                pelna = start - pelna_at >= RUNDA_PELNA_S
+                if pelna:
+                    pelna_at = start
+                for zadanie in ((self.rozmowcy.stany, self.lustro.runda, self._raporty, self._os_floty) if pelna
+                                else (self.rozmowcy.stany,)):
+                    try:
+                        await asyncio.to_thread(zadanie)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        self.log(f"jarvo-hq: rozmówcy: {type(exc).__name__}")
                 try:
-                    await asyncio.to_thread(zadanie)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    self.log(f"jarvo-hq: rozmówcy: {type(exc).__name__}")
-            await asyncio.sleep(2.0)
+                    await asyncio.wait_for(budzik.wait(), timeout=max(0.0, pelna_at + RUNDA_PELNA_S - time.monotonic()))
+                except asyncio.TimeoutError:
+                    pass
+                reszta = RUNDA_MIN_S - (time.monotonic() - start)
+                if reszta > 0:
+                    await asyncio.sleep(reszta)
+        finally:
+            czujnik.cancel()
+            await asyncio.gather(czujnik, return_exceptions=True)
+
+    def _budz_rozmowcow(self) -> None:
+        if self._budzik_rozmowcow is not None:
+            self._budzik_rozmowcow.set()
+
+    def _po_zmianie_przebiegu(self, p: dict) -> None:
+        """Hak rejestru (pętla silnika): zmiana stanu albo koniec przebiegu w wątku rozmówcy budzi rundę stanów."""
+        if self.rozmowcy is not None and p.get("watek_id") in self.rozmowcy.watki:
+            self._budz_rozmowcow()
+
+    async def _czujnik_omp(self) -> None:
+        """Co CZUJNIK_OMP_S sam `stat` plików omp rozmówców (`Serwis.sygnatura_omp`); zmiana budzi rundę stanów,
+        więc koniec tury z Telegrama, terminala albo panelu i każdy krok w pliku sesji są w panelu bez czekania 2 s."""
+        poprzednia = None
+        while True:
+            await asyncio.sleep(CZUJNIK_OMP_S)
+            try:
+                syg = await asyncio.to_thread(self.rozmowcy.sygnatura_omp)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.log(f"jarvo-hq: czujnik omp: {type(exc).__name__}")
+                continue
+            if poprzednia is not None and syg != poprzednia:
+                self._budz_rozmowcow()
+            poprzednia = syg
 
     def _raporty(self) -> None:
         if self.raporty is None:

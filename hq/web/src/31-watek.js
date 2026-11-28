@@ -63,11 +63,13 @@ function Watek({ id, panel = 0, rozmowca = null }) {
     return () => document.removeEventListener("visibilitychange", oznacz);
   }, [id, nieprzeczytane, aktywnosc]);
 
-  // „Nowe od tąd”: liczba nieprzeczytanych z chwili otwarcia, granica liczona raz po pierwszej stronie osi
+  // „Nowe od tąd”: liczba nieprzeczytanych z chwili otwarcia, granica liczona raz po pierwszej stronie osi; w efekcie
+  // układu (przed malowaniem), więc pierwsza klatka rozmowy stoi już na dole albo przy granicy. Zwykły efekt rysował
+  // jedną klatkę od góry osi i dopiero potem skakał na dół (28.11: przeskok przy każdym przełączeniu rozmowy)
   const nieprzeczytane0 = useRef(null);
   if (nieprzeczytane0.current === null && watek) nieprzeczytane0.current = watek.nieprzeczytane || 0;
   const [granica, setGranica] = useState(undefined);
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (granica === undefined && os && !os.laduje) setGranica(Os.noweOdTad(os.pozycje, nieprzeczytane0.current || 0));
   }, [os, granica]);
 
@@ -125,11 +127,14 @@ function Watek({ id, panel = 0, rozmowca = null }) {
     naDole.current = d;
     if (d === pokazDol) setPokazDol(!d);
   };
+  // nowa treść (tresc) i zmiana wysokości samej osi (scroller: klawiatura telefonu zmienia --j-vh, a .jarvo-app jest
+  // fixed, więc przeglądarka nie trzyma pozycji sama): przewinięcie z powrotem na dół, jeśli właściciel tam był
   useEffect(() => {
     const el = tresc.current;
     if (!el || !window.ResizeObserver) return undefined;
     const ro = new ResizeObserver(() => { if (naDole.current && wysokoscPrzed.current == null) naDol(false); });
     ro.observe(el);
+    if (scroller.current) ro.observe(scroller.current);
     return () => ro.disconnect();
   }, []);
   // pierwsze ustawienie: na granicę „Nowe od tąd” albo na dół

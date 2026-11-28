@@ -441,6 +441,7 @@ class Tura:
         self.odpowiedz = ""
         self.koncowe: list[str] = []               # teksty asystenta po ostatnim wywołaniu narzędzia (odpowiedź tury)
         self.prompt_id: str | None = None
+        self.sama = gdzie is None                  # omp ruszył sam: zbiera dopiski do ciszy sesji, mimo gotowego wyniku
         self.wynik: dict | None = None if gdzie is not None else {"status": "completed"}
         self.cisza = False
         self.usuwane: dict[str, str] = {}          # id remove_queued_message → plik dopisku
@@ -585,7 +586,8 @@ class Tura:
             self.sigterm = True
             log(self.w, f"tura {self.id}: omp nie kończy tury po stopie, SIGTERM")
             self.s.rpc.proc.terminate()
-        if self.wynik is None and self.zatrzymana is None:
+        otwarta = self.wynik is None or self.sama
+        if otwarta and self.zatrzymana is None:
             self._zbierz_dopiski()
         while True:
             try:
@@ -593,7 +595,7 @@ class Tura:
             except queue.Empty:
                 break
             d = self.dopiski[nazwa]
-            if self.wynik is not None or self.zatrzymana is not None:
+            if not otwarta or self.zatrzymana is not None:
                 d["stan"] = "wrocil"
                 continue
             d.update(tekst=tekst, stan="wyslany")
@@ -630,8 +632,10 @@ class Tura:
         tekst, obrazy = dopisek(self.w, m)
         self.przygotowane.put((nazwa, tekst, obrazy))
 
-    def zamknij(self) -> bool:
-        """Linia `koniec` w pliku tury; True = udana (odpowiedź jest)."""
+    def zamknij(self, ponowi: bool = False) -> bool:
+        """Linia `koniec` w pliku tury; True = udana (odpowiedź jest). Nieudana niesie `blad` (ostatnie 300 znaków),
+        żeby panel skończył przebieg od razu z tej linii; `ponowi` = wiadomości zostają w nowe/ i ruszą jeszcze raz
+        (restart skrzynki w trakcie tury), więc panel czeka na następną turę."""
         status = (self.wynik or {}).get("status")
         if not self.blad:
             if status == "aborted":
@@ -643,7 +647,12 @@ class Tura:
                 self.blad = "tura bez odpowiedzi"
             self.kod = 1 if self.blad else 0
         ok = not self.blad
-        self._zapisz({"typ": "koniec", "ok": ok, "kod": self.kod, "odpowiedz": self.odpowiedz if ok else ""})
+        z = {"typ": "koniec", "ok": ok, "kod": self.kod, "odpowiedz": self.odpowiedz if ok else ""}
+        if not ok:
+            z["blad"] = self.blad[-300:]
+        if ponowi:
+            z["ponowi"] = True
+        self._zapisz(z)
         return ok
 
 
@@ -862,7 +871,7 @@ class Sesja:
                         t.pilnuj()
                 except BaseException:                 # restart skrzynki (SIGTERM): wiadomości zostają w nowe/
                     t.blad = "skrzynka zatrzymana w trakcie tury; wiadomości czekają w skrzynce"
-                    t.zamknij()
+                    t.zamknij(ponowi=True)
                     raise
                 ok = t.zamknij()
                 t.f = None
@@ -893,27 +902,30 @@ class Sesja:
             return
         gdzie = self.ostatnie_gdzie = t.gdzie
         if not ok:
-            log(w, f"tura {t.id}: błąd {t.kod} po {sekundy} s")
-            self.tg(f"⚠️ {w.nazwa}: tura nie wyszła ({t.blad[-200:] or f'kod {t.kod}'}). Wiadomości czekają "
-                    "w skrzynce (bledy/).", *gdzie)
+            # wiadomości do bledy/ przed lustrem: stan skrzynki i panel mówią „koniec” od razu, Telegram to kanał boczny
             for p, m in wszystkie:
                 przenies(p, m, w.bledy, blad=t.blad[-2000:] or f"kod {t.kod}", kod=t.kod, tura=t.id)
             rdzen.zapisz_stan(w, ostatni_blad=time.time())
+            log(w, f"tura {t.id}: błąd {t.kod} po {sekundy} s")
+            self.tg(f"⚠️ {w.nazwa}: tura nie wyszła ({t.blad[-200:] or f'kod {t.kod}'}). Wiadomości czekają "
+                    "w skrzynce (bledy/).", *gdzie)
             return
         panel = all(m.get("zrodlo") == "panel" for _, m in wszystkie)
         # lustro panelu (centrum D10): w temacie najpierw „🖥 <prośba>” (jak lustro rozmówców Hermesa), potem
         # odpowiedź, więc historia w Telegramie jest pełna także dla wiadomości z panelu
         prosby = [" ".join(str(m.get("tekst") or "").split()) for _, m in wszystkie
                   if m.get("zrodlo") == "panel" and m.get("lustro")]
+        # wiadomości do zrobione/ PRZED lustrem: dwa podprocesy Telegrama trwają ~1 s, a panel i stan rozmówcy liczą
+        # koniec tury od pustego nowe/ (28.11: Telegram miał odpowiedź, panel dalej „pracował”)
+        for p, m in wszystkie:
+            przenies(p, m, w.zrobione, odpowiedz=t.odpowiedz, sekundy=sekundy, tura=t.id)
+        rdzen.zapisz_stan(w, ostatnia_tura=time.time(), ostatnia_tura_s=sekundy)
+        log(w, f"tura {t.id}: ok po {sekundy} s, odpowiedź {len(t.odpowiedz)} znaków"
+               + (f", dopiski {len(wlaczone)}" if wlaczone else ""))
         if any(prosby):
             self.tg("🖥 " + "\n\n".join(p if len(p) <= 300 else p[:299].rstrip() + "…" for p in prosby if p), *gdzie)
         if not panel or prosby:
             self.tg(f"{w.nazwa}\n\n{t.odpowiedz}", *gdzie)
-        for p, m in wszystkie:
-            przenies(p, m, w.zrobione, odpowiedz=t.odpowiedz, sekundy=sekundy, tura=t.id)
-        log(w, f"tura {t.id}: ok po {sekundy} s, odpowiedź {len(t.odpowiedz)} znaków"
-               + (f", dopiski {len(wlaczone)}" if wlaczone else ""))
-        rdzen.zapisz_stan(w, ostatnia_tura=time.time(), ostatnia_tura_s=sekundy)
         po_turze_mozg(w, [m for _, m in wszystkie], t.odpowiedz)
 
     # ---- pętla

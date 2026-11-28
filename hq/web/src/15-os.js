@@ -139,7 +139,9 @@ const Os = (() => {
     switch (typ) {
       case "przebieg.stan": n = { ...b, ...d.przebieg }; break;
       case "przebieg.delta": n = { ...b, tekst: b.tekst + (d.tekst || "") }; break;
-      case "przebieg.narzedzie": n = { ...b, kroki: krok(b.kroki, d.faza, d.krok || {}) }; break;
+      // `granica` (start narzędzia po tekście): tekst do tej chwili to komentarz w krokach dymka (podzialDymka)
+      case "przebieg.narzedzie": n = { ...b, kroki: krok(b.kroki, d.faza, d.krok || {}),
+        ...(d.granica ? { granice: (b.granice || []).concat([d.granica]) } : {}) }; break;
       case "przebieg.komentarz": n = { ...b, komentarze: b.komentarze.concat([{ tekst: d.tekst, typ: d.typ, przyjete: d.przyjete }]) }; break;
       case "przebieg.mysl": n = { ...b, mysli: b.mysli.concat([d.tekst]).slice(-20) }; break;
       case "przebieg.podagent": n = { ...b, podagenci: (b.podagenci || []).concat([{ faza: d.faza, opis: d.opis }]) }; break;
@@ -249,9 +251,13 @@ const Os = (() => {
   // ------------------------------------------------------------------------------------------- widok osi
   // Pozycje do pokazania: w trybie Prosty kolejne grupy kroków jednego agenta sklejone w jedną, a kroki tuż przed
   // odpowiedzią tego agenta (ten sam przebieg) dołączone do niej (`kroki` pozycji agenta); pozycje trwającej
-  // tury (w_toku) przebiegu z dymkiem schowane, bo pokazuje je żywy dymek ({rodzaj: "zywy", przebieg}) wstawiony za
-  // wpisem właściciela, na który odpowiada (inaczej na końcu). Dymek zakończonego przebiegu znika, gdy oś ma już jego
-  // odpowiedź (pozycję agenta z tym przebieg_id i bez w_toku).
+  // tury (w_toku) przebiegu z dymkiem schowane, bo pokazuje je żywy dymek ({rodzaj: "zywy", przebieg}). Trwająca praca
+  // to jeden dymek na agenta, zawsze na samym dole wątku (28.11 właściciel: „jeden wskaźnik pisania, zawsze na dole”);
+  // przebieg, który bez treści czeka (kolejka, skrzynka sesji za trwającą turą, cudza tura), nie ma własnego dymka,
+  // tylko linię „W kolejce” pod swoją wiadomością (`czekaWiadomosc`, 32-wiadomosc.js), a gdy agent nie ma innej pracy,
+  // jego dymek jest wskaźnikiem pisania na dole. Dymek zakończonego przebiegu stoi pod ostatnią wiadomością właściciela
+  // sprzed końca (tam stanie odpowiedź na osi, po czasie) i znika, gdy oś ma już jego odpowiedź (pozycję agenta z tym
+  // przebieg_id i bez w_toku); tura omp oddana partią (kilka przebiegów, ten sam tekst) to jeden dymek.
   // Wiadomości w drodze (`oczekujace`, optymistyczne dymki właściciela) stoją za osią, a znikają, gdy oś ma wpis
   // z tym samym kluczem. Nieudany przebieg zostaje dymkiem z „Ponów”, dopóki nie ma odpowiedzi ani ponowienia.
   // Budzenia kart przekazanych w tym wątku pokazuje karta pracy (35-karty.js): ostatnie „completed” karty zostaje
@@ -349,43 +355,95 @@ const Os = (() => {
       for (const [pid, i] of ostatnia) out[i] = { ...out[i], zatrzymany: stop.get(pid) };
     }
     for (const o of oczekujaceWidoczne(pozycje, oczekujace)) out.push({ rodzaj: "wlasciciel", id: `o:${o.klucz}`, ts: o.ts, tekst: o.tekst, oczekuje: o });
-    // dopiski do trwającej tury (wpis z `dane.dopisane_do` albo przebieg z `dopisany_do` = ten przebieg) stoją na osi
-    // pod wpisem tury. Z cięciami (`ciecia`) dymek dzieli się na odcinki: odcinek j stoi pod swoją kotwicą (wpis tury,
-    // potem kolejne dopiski), a żywy jest tylko ostatni, jak na osi po końcu tury. Bez cięć (dopisek innej karty
-    // przed migawką) cały dymek idzie pod ostatni dopisek: pracę widać pod najnowszą wiadomością właściciela (24.11).
-    const dopiski = new Map();
-    const dopisz = (pid, wid) => { if (pid && wid) dopiski.set(pid, (dopiski.get(pid) || []).concat(wid)); };
-    for (const q of lista) dopisz(q.dopisany_do, q.wpis_id);
-    for (const x of out) if (x.rodzaj === "wlasciciel" && x.wpis && x.wpis.dane) dopisz(x.wpis.dane.dopisane_do, x.id);
-    const wstaw = (kotwica, z) => {
+    // dopiski do trwającej tury tną jej dymek (`ciecia`): odcinek j stoi pod swoją kotwicą (wpis tury, potem kolejne
+    // dopiski), jak na osi po końcu tury; żywy jest tylko ostatni
+    const wybrane = new Map();             // agent → przebieg z dymkiem trwającej pracy
+    const ranga = (p) => (!czeka(p) ? 0 : p.stan === "kolejka" ? 2 : 1);
+    for (const p of zywe) {
+      const r = ranga(p);
+      if (KONCOWE.has(p.stan) || r === 2) continue;      // kolejka panelu bez pracy agenta: tylko linia przy wiadomości
+      const jest = wybrane.get(p.agent);
+      if (!jest || r < ranga(jest) || (r === ranga(jest) && start(p) < start(jest))) wybrane.set(p.agent, p);
+    }
+    const teksty = new Set();
+    const pokazane = zywe.filter((p) => {
+      if (!KONCOWE.has(p.stan)) return wybrane.get(p.agent) === p;
+      const k = `${p.agent}\n${p.tekst || ""}`;
+      if (p.tekst && teksty.has(k)) return false;
+      teksty.add(k);
+      return true;
+    });
+    // skończony: pod ostatnią wiadomością właściciela sprzed końca, nie wyżej niż kotwica; bez kotwicy na końcu
+    const wstaw = (kotwica, z, koniec) => {
       let i = out.findIndex((x) => x.id === kotwica);
       if (i < 0) { out.push(z); return; }
+      if (koniec !== undefined) for (let j = i + 1; j < out.length; j++) if (out[j].rodzaj === "wlasciciel" && (out[j].ts || 0) <= koniec) i = j;
       while (i + 1 < out.length && out[i + 1].rodzaj === "zywy") i++;
       out.splice(i + 1, 0, z);
     };
-    for (const p of zywe) {
+    const naDole = [];
+    const dymek = (p, z, kotwica) => {
+      if (!KONCOWE.has(p.stan)) naDole.push(z);
+      else wstaw(kotwica, z, p.zakonczony_at || Infinity);
+    };
+    for (const p of pokazane) {
       const ciecia = (p.ciecia || []).filter((c) => out.some((x) => x.id === c.wpis));
       if (ciecia.length) {
         const kotwice = [p.wpis_id, ...ciecia.map((c) => c.wpis)];
         const tekst = p.tekst || "", kroki = p.kroki || [];
         kotwice.forEach((kotwica, j) => {
           const od = j ? ciecia[j - 1] : null, d = ciecia[j] || null, ostatni = j === ciecia.length;
+          const pocz = od ? Math.min(od.tekst, tekst.length) : 0;
           const odcinek = {
-            tekst: tekst.slice(od ? Math.min(od.tekst, tekst.length) : 0, d ? Math.min(d.tekst, tekst.length) : tekst.length),
+            tekst: tekst.slice(pocz, d ? Math.min(d.tekst, tekst.length) : tekst.length), od: pocz,
             kroki: kroki.filter((k) => (!od || (k.ts || 0) >= od.ts) && (!d || (k.ts || 0) < d.ts)),
             ostatni,
           };
-          if (ostatni || odcinek.tekst.trim() || odcinek.kroki.length) wstaw(kotwica, { rodzaj: "zywy", id: `z:${p.id}:${j}`, przebieg: p, odcinek });
+          const z = { rodzaj: "zywy", id: `z:${p.id}:${j}`, przebieg: p, odcinek };
+          if (ostatni) dymek(p, z, kotwica);
+          else if (odcinek.tekst.trim() || odcinek.kroki.length) wstaw(kotwica, z);
         });
         continue;
       }
-      let kotwica = p.wpis_id;
-      if (!KONCOWE.has(p.stan)) for (const wid of dopiski.get(p.id) || []) {
-        if (out.findIndex((x) => x.id === wid) > out.findIndex((x) => x.id === kotwica)) kotwica = wid;
-      }
-      wstaw(kotwica, { rodzaj: "zywy", id: `z:${p.id}`, przebieg: p });
+      dymek(p, { rodzaj: "zywy", id: `z:${p.id}`, przebieg: p }, p.wpis_id);
+    }
+    // trwająca praca na samym dole (po kolei od startu), nad kartami pracy swojej tury (karta stoi od razu pod dymkiem)
+    naDole.sort((a, b) => start(a.przebieg) - start(b.przebieg));
+    for (const z of naDole) {
+      let i = out.length;
+      while (i > 0 && out[i - 1].rodzaj === "przekazanie" && jego(out[i - 1], z.przebieg)) i--;
+      out.splice(i, 0, z);
     }
     return out;
+  }
+
+  // przebieg bez treści, który czeka: kolejka panelu, wysyłka, skrzynka sesji omp za trwającą turą, cudza tura Hermesa
+  const CZEKA = new Set(["kolejka", "wysylanie", "przyjety", "czeka_na_ture"]);
+  const bezTresci = (p) => !p.tekst && !(p.kroki || []).length && !p.blad && !p.zgoda;
+  const czeka = (p) => CZEKA.has(p.stan) && bezTresci(p);
+  const start = (p) => p.przyjety_at || p.utworzony_at || 0;
+  // linia „W kolejce” pod wiadomością właściciela (zamiast pustego dymka agenta): kolejka panelu, cudza tura, skrzynka
+  // sesji (przyjęta z powodem `kolejka` albo `terminal`); krótka wysyłka i przyjęcie przez bramę bez linii
+  const czekaWiadomosc = (p) => !!p && bezTresci(p) && (p.stan === "kolejka" || p.stan === "czeka_na_ture"
+    || (p.stan === "przyjety" && !!p.powod));
+
+  // Dymek trwającej tury jak wiadomość na osi po jej końcu (28.11 „po chwili przeskok”): tekst sprzed kolejnych narzędzi
+  // (granice z serwera: [indeks w tekście przebiegu, ts narzędzia]) to komentarze w krokach, w treści zostaje tylko tekst
+  // po ostatnim narzędziu. `od`: początek odcinka (cięcia dopisków) w tekście przebiegu.
+  function podzialDymka(tekst, kroki, granice, od = 0) {
+    const t = String(tekst || ""), k = kroki || [];
+    const g = (granice || []).filter((x) => x[0] - od > 0 && x[0] - od <= t.length);
+    if (!g.length) return { tekst: t, kroki: k };
+    const kom = [];
+    let poz = 0;
+    for (const [i, ts] of g) {
+      const c = t.slice(poz, i - od).trim();
+      if (c) kom.push({ ts, komentarz: c });
+      poz = i - od;
+    }
+    const razem = k.concat(kom).map((x, n) => [x, n]);
+    razem.sort((a, b) => (a[0].ts || 0) - (b[0].ts || 0) || (b[0].komentarz != null) - (a[0].komentarz != null) || a[1] - b[1]);
+    return { tekst: t.slice(poz), kroki: razem.map((x) => x[0]) };
   }
 
   // karty kanbana przekazane w wątku (pozycje `przekazanie` z task_id), w kolejności osi
@@ -509,7 +567,8 @@ const Os = (() => {
 
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
-    noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, agenciRozmowcow, rozmowcaWatku, ciecie };
+    noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, agenciRozmowcow, rozmowcaWatku, ciecie,
+    podzialDymka, czekaWiadomosc };
 })();
 
 // ------------------------------------------------------------------------------------------------- kompozytor
