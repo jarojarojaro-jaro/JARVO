@@ -56,5 +56,5 @@ def test_restart_bramy_czeka_na_rozmowe_w_toku(tmp_path, monkeypatch, capsys):
     praca.write_text(json.dumps({"aktywne": 1, "opis": ["Jarvo: rozmowa"], "at": time.time()}))
     assert telefon.restart_gdy_wolno(u, "Local AI") == 0 and not restarty
     assert "trwa praca (Jarvo: rozmowa)" in capsys.readouterr().out
-    praca.write_text(json.dumps({"aktywne": 0, "opis": [], "at": time.time()}))
+    praca.write_text(json.dumps({"aktywne": 1, "opis": ["s:op: rozmowa"], "at": time.time()}))   # sesja omp bez bramy
     assert telefon.restart_gdy_wolno(u, "Local AI") == 0 and restarty == [1]
