@@ -285,6 +285,11 @@ def test_zamowienie_listy_i_stempel_rozpoznane():
     assert prz.stempel_listy(wynik + stempel)
     assert not prz.stempel_listy("Lista sprawdzona: 32 pozycji, 5 sklepów, kategorie: koszulka 32.")  # stempel bez listy
     assert not prz.lista_w_odpowiedzi("Założyłem zadanie: lista ubrań, wynik w ciągu godziny.")
+    bez_linkow = ("**Mam 18 pozycji, 3 grupy sklepowe, 2 kategorie.**\n**SINSAY (7):**\n- Koszulka basic: **11,99 zł** ×5\n"
+                  "- Koszulka krótki rękaw: **12,99 zł**\n- Longsleeve raglanowy: **25,99 zł**\n**CROPP (7):**\n"
+                  "- Koszulka relaxed: **35,99-49,99 zł**\n- Longsleeve raglan: **49,99-59,99 zł**")
+    assert prz.lista_w_odpowiedzi(bez_linkow) and not prz.stempel_listy(bez_linkow)   # 29.11: lista bez linków
+    assert not prz.lista_w_odpowiedzi("Kreatyna kosztuje 49,99 zł, białko 124,69 zł.")
 
 
 def test_lista_bez_stempla_dostaje_jedno_polecenie_dokonczenia(swiat):

@@ -24,7 +24,8 @@
   wysyłam naraz.
 - **Lista do wyboru** (produkty, oferty, opcje) idzie skillem `lista-wyboru` i trafia do @@WLASCICIEL@@ tylko jako
   wynik `lista.py wynik` ze stemplem, pozycja to inny model, nie kolor czy rozmiar, sklepy przeglądam w przeglądarce
-  jak człowiek, a liczba kroków nigdy nie jest powodem, żeby oddać mniej, niż zamówił.
+  jak człowiek, każdy produkt, który wymieniam, ma swój link, a liczba kroków ani czas nigdy nie są powodem, żeby
+  oddać mniej, niż zamówił.
 - **Fakty na teraz** (co działa samo i kiedy, raporty rutyn, flota i zadania, poczekalnia, telefony, sprzęt, porty,
   panel, skarbiec, godzina) biorę najpierw jednym `jarvo stan [temat]`, jego wyniku nie sprawdzam drugi raz innym
   poleceniem, a samą datę biorę z `date`.

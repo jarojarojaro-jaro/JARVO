@@ -220,6 +220,8 @@ LISTA_DOKONCZ = ("(System) Zamówienie listy do wyboru („{cytat}”) nie jest 
 LISTA_OKNO_S = 7200.0            # zamówienie listy z wiadomości właściciela z ostatnich 2 h (dopiski i poprawki też)
 LISTA_MIN = 10                   # „daj 3 opcje” to nie lista do wyboru
 LISTA_LINKI = 3                  # odpowiedź z co najmniej tyloma linkami to lista
+LISTA_CENY = 5                   # albo z tyloma liniami z ceną (29.11: lista 18 pozycji bez linków ominęła bramkę)
+CENA_RE = re.compile(r"\d[\d\s]*(?:[.,]\d{2})?\s*(?:zł|zl|pln|€|eur)\b|\$\s*\d", re.I)
 LICZBY_SLOWAMI = {"kilkanascie": 15, "kilkadziesiat": 30, "dziesiec": 10, "pietnascie": 15, "dwadziescia": 20,
                   "trzydziesci": 30, "czterdziesci": 40, "piecdziesiat": 50, "sto": 100}
 # liczba albo zakres („30/40”, „30-40”, „30 do 40”, „min37”) i do dwóch słów przed rzeczownikiem listy; tekst spłaszczony
@@ -320,8 +322,11 @@ def stempel_listy(tekst: str) -> bool:
 
 
 def lista_w_odpowiedzi(tekst: str) -> bool:
-    """Odpowiedź oddaje listę: co najmniej LISTA_LINKI różnych linków (zapowiedź „szukam 30 opcji” listą nie jest)."""
-    return len(set(LINK_RE.findall(str(tekst or "")))) >= LISTA_LINKI
+    """Odpowiedź oddaje listę: co najmniej LISTA_LINKI różnych linków albo LISTA_CENY linii z ceną (zapowiedź „szukam
+    30 opcji” listą nie jest)."""
+    t = str(tekst or "")
+    return (len(set(LINK_RE.findall(t))) >= LISTA_LINKI
+            or sum(1 for linia in t.splitlines() if CENA_RE.search(linia)) >= LISTA_CENY)
 
 
 def czas_zgody_z_configu(sciezka: Path | str) -> float:
