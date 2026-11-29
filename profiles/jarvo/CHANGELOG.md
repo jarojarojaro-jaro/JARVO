@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Sesja omp po ostrzeżeniu o limicie konta sama wraca do pracy po odnowieniu okna (także gdy skrzynka nie ma wiadomości), a ostrzeżenie nie przychodzi z danych sprzed odnowienia.
 - Komputer Jarva, zrzuty, PDF i wideo z HTML działają na Google Chrome z systemu (sam się aktualizuje), a `jarvo update` usuwa stare kopie Chrome for Testing (ok. 0,7 GB); bez Chrome `jarvo doctor` podaje polecenie instalacji.
 - Sesja omp (Operator, Kernel) nie zamyka procesu po bezczynności, dopóki jej podagenci pracują, więc podagent w tle nie ginie w połowie pracy.
 - Jedno zadanie może działać na kilku telefonach floty (np. „na każdym telefonie załóż konto”); strażnik blokuje tylko telefon, na którym w ostatnich 10 minutach działało inne zadanie.
