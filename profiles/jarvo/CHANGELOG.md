@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Każdy produkt wymieniony właścicielowi ma swój link, a bramka listy w panelu łapie też listę z cenami bez linków.
 - `lista.py` (skill `lista-wyboru` 1.1.0) liczy sklepy jednej grupy (LPP, Inditex, H&M) jako jeden, przy „inne” wymaga 15 sklepów i najwyżej 25% pozycji z jednej grupy, a skład z procentami potwierdza na stronie produktu albo w przeglądarce.
 - Polecenie terminala, którego Hermes nie umie rozebrać (za długie albo z zepsutymi cudzysłowami), dostaje od razu blokadę z radą „zapisz skrypt do pliku i uruchom go po ścieżce” i nie czeka na zgodę właściciela.
 - Listę do wyboru prowadzę skillem `lista-wyboru` (`lista.py`: plan kategorii i źródeł, model raz na sklep, sprawdzone linki, wynik ze stemplem „Lista sprawdzona: …”), a odpowiedź z listą bez stempla dostaje od panelu HQ jedno polecenie dokończenia.
