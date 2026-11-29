@@ -64,6 +64,8 @@ _REPO = Path(__file__).resolve().parents[1]
 NA_RAZ = 6
 CZEKA_POWIADOM = 120
 BEZCZYNNA_S = 300.0          # proces RPC bez pracy (wpis bez `zamykaj_bezczynna_min`): potem koniec, sesja wolna
+PODAGENCI_RUCH_S = 600.0     # transkrypt podagenta zmieniony w tym czasie = podagent pracuje (długie narzędzie bez linii)
+PODAGENCI_SPRAWDZ_S = 60.0   # proces bez tury, a podagenci pracują: następne sprawdzenie po tylu sekundach
 TIK_S = 0.25                 # co tyle skrzynka patrzy w nowe/, komendy/ i prośby, czekając na zdarzenia omp
 SCALANIE_S = 0.05            # delty tekstu i myślenia sklejane w jedną linię pliku tury (panel czyta ogon co 0,05 s)
 WYJSCIE_S = 0.3              # wyjście narzędzia w trakcie najwyżej co tyle; ostatnie czekające idzie po odstępie
@@ -185,6 +187,20 @@ ochrona = _modul_hq("jarvo_ochrona", "ochrona.py")            # redakcja sekret�
 def log(w, tekst: str) -> None:
     with (w.skrzynka / "sesja.log").open("a", encoding="utf-8") as f:
         f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {tekst}\n")
+
+
+def podagenci_pracuja(w, teraz: float | None = None) -> bool:
+    """Podagent sesji (narzędzie `task`, transkrypt `<sesje>/<plik sesji bez .jsonl>/<Nazwa>.jsonl`) pisał w ostatnich
+    PODAGENCI_RUCH_S: proces omp nie kończy się na bezczynność, bo zabiłby go w połowie pracy."""
+    plik = rdzen.plik_sesji(w)
+    if plik is None:
+        return False
+    teraz = time.time() if teraz is None else teraz
+    try:
+        with os.scandir(plik.with_suffix("")) as it:
+            return any(e.name.endswith(".jsonl") and teraz - e.stat().st_mtime < PODAGENCI_RUCH_S for e in it)
+    except OSError:
+        return False
 
 
 def telegram(tekst: str, czat: str, watek: str) -> bool:
@@ -1236,8 +1252,13 @@ class Sesja:
                     return 0
                 bez_pracy = time.time() - self.ruch
                 if bez_pracy >= self.bezczynna_s and (self.statystyki is None or bez_pracy >= self.bezczynna_s + 10):
-                    log(self.w, f"proces omp bez pracy {round(time.time() - self.ruch)} s: zamykam, sesja wolna")
-                    return 0
+                    if podagenci_pracuja(self.w):
+                        # 29.11: proces zamknięty po 5 min bez tury zabił podagenta (ChromeStable), który pracował dalej
+                        log(self.w, "proces omp bez tury, ale podagenci pracują: zostaje")
+                        self.ruch = time.time() - self.bezczynna_s + PODAGENCI_SPRAWDZ_S
+                    else:
+                        log(self.w, f"proces omp bez pracy {round(time.time() - self.ruch)} s: zamykam, sesja wolna")
+                        return 0
                 self.krok(TIK_S)
         except BaseException:
             self.zamknij_proces(szybko=True)

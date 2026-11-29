@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Sesja omp (Operator, Kernel) nie zamyka procesu po bezczynności, dopóki jej podagenci pracują, więc podagent w tle nie ginie w połowie pracy.
 - Jedno zadanie może działać na kilku telefonach floty (np. „na każdym telefonie załóż konto”); strażnik blokuje tylko telefon, na którym w ostatnich 10 minutach działało inne zadanie.
 - Lekka instalacja dla małych komputerów: `JARVO_LEKKA=1` przed `bash` w poleceniu instalacji stawia sam rdzeń (Hermes, Telegram, panel HQ, kanban, skarbiec, przeglądanie stron), a `jarvo dodatki` pokazuje i doinstalowuje resztę (OCR, lektor, wideo, SEO…) bez ponownej instalacji.
 - Instalacja zajmuje mniej miejsca: źródła skilli floty pobierają się bez historii i bez nieużywanych plików (85 MB zamiast 1,4 GB), Hermes nie trzyma historii gita, strony i testów, a `jarvo update` usuwa stare narzędzia npm floty poza bieżącymi i poprzednimi.

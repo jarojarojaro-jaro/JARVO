@@ -567,6 +567,24 @@ def test_bezczynny_proces_zamyka_sie(w, at, monkeypatch):
     assert om.czytaj_stan(w)["rpc"] is None and not om.blokada_zajeta(w) and om.stan(w)["proces_od"] is None
 
 
+def test_bezczynny_proces_zostaje_gdy_podagent_pracuje(w, at, monkeypatch):
+    """29.11: skrzynka zamknęła proces omp po 5 min bez tury i zabiła podagenta, który pracował dalej. Świeży
+    transkrypt podagenta w katalogu sesji trzyma proces; stary (ponad PODAGENCI_RUCH_S) już nie."""
+    monkeypatch.setattr(so, "BEZCZYNNA_S", 1.0)
+    monkeypatch.setattr(so, "PODAGENCI_SPRAWDZ_S", 0.5)
+    om.wyslij(w, "a", "k1")
+    watek = w_tle(w)
+    czekaj(lambda: om.przebieg(w, "k1")["stan"] == "gotowe", opis="tura")
+    podagent = om.plik_sesji(w).with_suffix("") / "Badanie.jsonl"
+    podagent.parent.mkdir(exist_ok=True)
+    podagent.write_text("{}\n")
+    time.sleep(2.5)
+    assert watek.is_alive() and "podagenci pracują: zostaje" in (w.skrzynka / "sesja.log").read_text()
+    os.utime(podagent, (time.time() - so.PODAGENCI_RUCH_S - 1,) * 2)
+    watek.join(10)
+    assert not watek.is_alive()
+
+
 def test_zamykaj_bezczynna_min_z_wpisu(tmp_path, at):
     wpis = om.wpis_z("gpu", surowy_wpis(tmp_path, zamykaj_bezczynna_min=30), tmp_path)
     assert so.Sesja(wpis).bezczynna_s == 1800
