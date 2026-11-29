@@ -349,13 +349,23 @@ const Kroki = React.memo(function KrokiW({ kroki, szczegoly, zywe, watek }) {
     <${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe}/></div>` : null;
   return html`<div class=${cx("j-kroki", zywe && "is-zywe")}>
     <button type="button" class="j-kroki-b" aria-expanded=${String(otwarte)} aria-controls=${id} onClick=${() => setOtwarte(!otwarte)}>
-      <${Ikona} n="right" r=${14}/><span>${T("os.kroki", { n: s.n })}${s.sekundy ? ` · ${Czas.trwanie(s.sekundy)}` : ""}</span>
+      <${Ikona} n="right" r=${14}/><span>${T("os.kroki", { n: s.n })}${zywe ? html`<${CzasKrokow} s=${s}/>` : s.sekundy ? ` · ${Czas.trwanie(s.sekundy)}` : ""}</span>
       ${szczegoly && s.bledy > 0 && html`<span class="j-kroki-blad">· ${T("kroki.bledy", { n: s.bledy })}</span>`}
       ${zywe && s.ostatni && html`<span class="j-kroki-teraz">· ${czasownik(s.ostatni)}</span>`}
     </button>
     <div id=${id} hidden=${!otwarte}>${otwarte && html`<${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe}/>`}</div>
   </div>`;
 });
+
+// czas kroków w trakcie tury: skończone narzędzia + trwające liczone co sekundę (29.11 właściciel: „ma liczyć na
+// bieżąco”); osobny komponent, więc co sekundę rysuje się tylko ten napis, nie lista kroków
+function CzasKrokow({ s }) {
+  const teraz = useTeraz(1000, true);
+  const ost = s.ostatni;
+  const trwa = ost && ost.czas_ms == null && ost.ts ? Math.max(0, teraz - ost.ts) : 0;
+  const sek = Math.round((s.ms || 0) / 1000 + trwa) || s.sekundy;
+  return sek ? ` · ${Czas.trwanie(sek)}` : "";
+}
 
 // ------------------------------------------------------------------------------------------------- zgoda
 function Zgoda({ p }) {

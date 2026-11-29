@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Panel liczy czas kroków trwającej tury na bieżąco co sekundę, a Jarvo przy liście do wyboru liczy różne pozycje z wielu źródeł, nie warianty koloru, i nie kończy wcześniej z powodu liczby kroków.
 - `jarvo local-ai on` dodaje własne modele (serwer zgodny z OpenAI, np. llama-swap na GPU) jako dostawcę „Local AI” w wyborze modelu Jarva i agentów.
 - Wybór modelu w rozmowie Jarva nie pada po restarcie bramy, a restart bramy z `jarvo telefon` i `jarvo local-ai` czeka na koniec trwających rozmów.
 - Pasek pracy pokazuje przycisk „Na żywo” z ostatnim urządzeniem rozmowy z ostatnich 30 minut, także gdy bieżąca tura nie ma jeszcze kroku na urządzeniu.

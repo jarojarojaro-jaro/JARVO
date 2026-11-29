@@ -568,7 +568,7 @@ test("Os.ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania", () => {
   eq(Os.wyboryZgody(null), { widoczne: ["once", "deny"], wiecej: [] });
   for (const w of ["once", "session", "always", "deny"]) assert.ok(SLOWNIK.pl[`zgoda.w_${w}`], w);
   eq(SLOWNIK.pl["zgoda.w_session"], "Zezwól do końca tej odpowiedzi");
-  eq(Os.krokiPodsumowanie([{ ts: 10, czas_ms: 1500 }, { ts: 20, blad: true, czas_ms: 2600 }]), { n: 2, sekundy: 4, bledy: 1, ostatni: { ts: 20, blad: true, czas_ms: 2600 } });
+  eq(Os.krokiPodsumowanie([{ ts: 10, czas_ms: 1500 }, { ts: 20, blad: true, czas_ms: 2600 }]), { n: 2, sekundy: 4, ms: 4100, bledy: 1, ostatni: { ts: 20, blad: true, czas_ms: 2600 } });
   eq(Os.krokiPodsumowanie([{ ts: 10 }, { ts: 70 }]).sekundy, 60);
   eq(Os.doZatrzymania([{ id: 1, stan: "pracuje" }, { id: 2, stan: "gotowe" }, { id: 3, stan: "czeka_na_zgode" }, { id: 4, stan: "kolejka" }]).map((x) => x.id), [1, 3]);
 });

@@ -572,7 +572,7 @@ const Os = (() => {
       if (x.blad) bledy++;
     }
     const rozpietosc = k.length > 1 ? Math.max(0, (k[k.length - 1].ts || 0) - (k[0].ts || 0)) : 0;
-    return { n, sekundy: Math.round(ms ? ms / 1000 : rozpietosc), bledy, ostatni };
+    return { n, sekundy: Math.round(ms ? ms / 1000 : rozpietosc), ms, bledy, ostatni };
   }
 
   // Prosty: jedna tura agenta = jedna wiadomość (19.11 właściciel: tura z Telegrama wyglądała jak 15 odpowiedzi).
