@@ -48,8 +48,8 @@ z paskiem i nazwą kroku:
       --bin-dir = bin-floty, --hermes-src = checkout) i install_fleet.py; restart usług zleca krok „Serwis”,
   15. `<stan>/srodowisko.json` (tylko część Jarva: bez PATH właściciela i przełączników bootstrapu, więc drugi
       przebieg z innego okna niczego nie zmienia; ze zmiennymi narzędzi i bramy z buildu) i `<stan>/ustawienia.json`
-      (JARVO_PANEL_PORT, JARVO_API_PORT: zadanie Harmonogramu nie przekazuje zmiennych sesji, więc porty pamięta
-      instalacja),
+      (JARVO_PANEL_PORT, JARVO_API_PORT, JARVO_LEKKA i JARVO_DODATKI: zadanie Harmonogramu nie przekazuje zmiennych
+      sesji, więc porty i profil pamięta instalacja),
       stara instalacja z Dockerem (migracja.wykryj, tylko odczyt): przeniesienie danych `jarvo migruj` za zgodą
       przed poleceniem, autostartem i startem (nigdy dwie floty naraz); bez zgody kod 3 i stara flota pracuje dalej,
   16. polecenie `jarvo` dla właściciela: Windows `<root>\\bin\\jarvo.cmd` i wpis w PATH użytkownika (HKCU\\Environment,
@@ -79,6 +79,11 @@ znacznika, narzędzie bez katalogu) potrzebuje wtedy sieci, bo jej kół, paczek
 lock przy aktualizacji pobiera koła od nowa. Zostają źródła skilli buildu (`<cache>/build`: aktualizacja buduje flotę)
 i cache npm (`--web-lokalnie` robi `npm ci` od nowa). Na końcu wiersz „Miejsce” z tym, ile zajmuje Jarvo i ile jest
 wolnego (to samo pokazuje `jarvo doctor`).
+
+Lekka instalacja (JARVO_LEKKA=1, profil_instalacji, docs/INSTALER.md „Lekka instalacja”): kroki 3–5 i 13 biorą tylko
+rdzeń z sekcji `lekka` manifestu i wybrane dodatki (JARVO_DODATKI, `jarvo dodatki <nazwa>`, oraz dodatki, które już są
+w narzedzia.json); programy floty na POSIX dostają wtedy Pythona 3.13 Jarva zamiast venvu narzędzi, a sprzątanie usuwa
+też cache npm frontu. Wybór zostaje w `<stan>/ustawienia.json`, więc ponowna instalacja i `jarvo update` go trzymają.
 
 Każda zmiana poza katalogami Jarva idzie przez jarvo/zmiany_hosta.py (wpis w dzienniku przed zmianą, D08), żeby
 `jarvo uninstall` cofnął ją od końca. Przebieg jest idempotentny: drugi niczego nie zmienia (narzędzia ze zgodną
@@ -144,7 +149,12 @@ W_KORZENIU = frozenset({"program", "dane", "stan", "logi", "cache", "build", "bi
 PRZYKLAD_KORZENIA = "D:\\Jarvo" if WINDOWS else "~/jarvo-natywnie"
 # zmienne instalacji w <stan>/ustawienia.json: polecenie jarvo bierze je, gdy nie ma ich w otoczeniu, bo zadanie
 # Harmonogramu, LaunchAgent i jednostka systemd nie znają zmiennych sesji, w której instalowano
-USTAWIENIA = ("JARVO_PANEL_PORT", "JARVO_API_PORT")
+PORTY_USTAWIEN = ("JARVO_PANEL_PORT", "JARVO_API_PORT")
+ZMIENNA_LEKKA = "JARVO_LEKKA"           # "1" = lekka instalacja: rdzeń z sekcji `lekka` manifestu i wybrane dodatki
+ZMIENNA_DODATKOW = "JARVO_DODATKI"      # dodatki lekkiej instalacji po przecinku albo „wszystkie” (jarvo dodatki)
+WSZYSTKIE_DODATKI = "wszystkie"
+USTAWIENIA = (*PORTY_USTAWIEN, ZMIENNA_LEKKA, ZMIENNA_DODATKOW)
+SEKCJE_CZESCI = ("narzedzia", "venvy", "modele", "kroki")    # części rdzenia i dodatków (scripts/natywne.py)
 _LINIA_ENV = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
 ZATRZYMANIE = "zatrzymany.json"  # <stan>/zatrzymany.json: znacznik `jarvo down` (zapas, gdy nadzorca go nie zna)
 MECHANIZMY_STARTU = ("harmonogram", "launchagent", "systemd")   # autostart, który umie uruchomić serwis od razu
@@ -770,6 +780,105 @@ def ustawienia(u: Uklad) -> dict[str, str]:
     return {k: str(dane[k]).strip() for k in USTAWIENIA if str(dane.get(k) or "").strip()}
 
 
+def wartosc_ustawienia(u: Uklad, env: dict | None, nazwa: str) -> str:
+    """Zmienna instalacji z otoczenia, a bez niej z `<stan>/ustawienia.json` (jak port_api): instalator wołany wprost
+    (testy, stara wersja polecenia jarvo) też trzyma zapamiętany profil."""
+    wartosc = str((os.environ if env is None else env).get(nazwa) or "").strip()
+    return wartosc or ustawienia(u).get(nazwa, "")
+
+
+def lista_dodatkow(tekst: str) -> list[str]:
+    """Nazwy dodatków z JARVO_DODATKI („ocr, seo” albo „ocr seo”), małymi literami, bez powtórzeń."""
+    return list(dict.fromkeys(n for n in re.split(r"[,;\s]+", str(tekst or "").strip().lower()) if n))
+
+
+def jest_lekka(u: Uklad) -> bool:
+    """Czy ta instalacja jest lekka (JARVO_LEKKA=1 w `<stan>/ustawienia.json`, zapisane przez instalator): status,
+    doctor i komunikaty narzędzi patrzą na stan instalacji, nie na zmienne bieżącej powłoki."""
+    return ustawienia(u).get(ZMIENNA_LEKKA) == "1"
+
+
+@dataclass(frozen=True)
+class Profil:
+    """Wybór części instalacji: pełna (`czesci` None: wszystko z `kiedy: instalacja`) albo lekka (rdzeń i dodatki
+    z sekcji `lekka` manifestu, profil_instalacji)."""
+    lekka: bool = False
+    dodatki: tuple[str, ...] = ()          # dodatki lekkiej instalacji w tym przebiegu
+    czesci: dict | None = None             # {sekcja: frozenset nazw} z SEKCJE_CZESCI; None = wszystko
+    wszystkie: bool = False                # JARVO_DODATKI=wszystkie: także dodatki, które dojdą w nowszej wersji
+    nieznane: tuple[str, ...] = ()         # nazwy z JARVO_DODATKI, których manifest tej wersji nie zna
+
+    @property
+    def nazwa(self) -> str:
+        return "lekka" if self.lekka else "pełna"
+
+    def dozwolone(self, sekcja: str, nazwa: str) -> bool:
+        return self.czesci is None or nazwa in self.czesci.get(sekcja, ())
+
+    def ustawienia(self) -> dict[str, str]:
+        """Wpisy `<stan>/ustawienia.json` tego profilu: pełna instalacja ich nie ma."""
+        if not self.lekka:
+            return {}
+        dodatki = WSZYSTKIE_DODATKI if self.wszystkie else ",".join(self.dodatki)
+        return {ZMIENNA_LEKKA: "1", **({ZMIENNA_DODATKOW: dodatki} if dodatki else {})}
+
+
+def _tesseract_w_kodzie(app: Path) -> bool:
+    return (Path(app) / "vendor" / "pixi" / "tesseract" / "pixi.lock").is_file()
+
+
+def klucze_czesci(app: Path, platforma: str, czesci: dict) -> list[str]:
+    """Wpisy `<stan>/narzedzia.json`, które dają części `czesci` ({sekcja: [nazwy]}) na tej platformie: narzędzie bez
+    pliku dla platformy (`brak`) pomijamy, Tesseract tylko z pixi i projektem pixi w kodzie, narzędzia npm floty tylko
+    z Node.js dla platformy i infra/node w kodzie."""
+    narz = manifest.wczytaj(app)
+    klucze = []
+    for nazwa in czesci.get("narzedzia") or ():
+        with contextlib.suppress(manifest.BrakNarzedzia):
+            manifest.plik(narz, nazwa, platforma)
+            klucze.append(nazwa)
+    klucze += [f"venv-{n}" for n in czesci.get("venvy") or ()] + [f"model-{n}" for n in czesci.get("modele") or ()]
+    for krok in czesci.get("kroki") or ():
+        if krok == "tesseract" and "pixi" in klucze and _tesseract_w_kodzie(app):
+            klucze.append("tesseract")
+        elif krok == "node-floty" and "node" in narzedzia_instalacji(narz, platforma) \
+                and modul_node_floty(app) is not None:
+            klucze.append("node-floty")
+    return list(dict.fromkeys(klucze))
+
+
+def braki_dodatkow(u: Uklad, app: Path, platforma: str, spis: dict | None = None) -> dict[str, list[str]]:
+    """{dodatek: wpisy narzedzia.json, których brakuje} dla dodatków sekcji `lekka` manifestu wersji `app`; pusta
+    lista = dodatek jest na tej instalacji. Tylko odczyt."""
+    spis = srodowisko.narzedzia(u) if spis is None else spis
+    return {nazwa: [k for k in klucze_czesci(app, platforma, wpis) if k not in spis]
+            for nazwa, wpis in (manifest.lekka(app).get("dodatki") or {}).items() if isinstance(wpis, dict)}
+
+
+def profil_instalacji(u: Uklad, app: Path, env: dict | None, platforma: str) -> Profil:
+    """Profil przebiegu: JARVO_LEKKA=1 (otoczenie, potem `<stan>/ustawienia.json`) daje rdzeń z sekcji `lekka`
+    manifestu z dodatkami z JARVO_DODATKI („wszystkie” = każdy) i z tymi, które już są w narzedzia.json (instalacja
+    przełączona z pełnej na lekką niczego nie gubi, a `jarvo update` aktualizuje to, co jest). Wersja bez sekcji
+    `lekka` w manifeście instaluje się w całości."""
+    if wartosc_ustawienia(u, env, ZMIENNA_LEKKA) != "1":
+        return Profil()
+    sekcja = manifest.lekka(app)
+    dodatki = {n: w for n, w in (sekcja.get("dodatki") or {}).items() if isinstance(w, dict)}
+    if not isinstance(sekcja.get("rdzen"), dict):
+        return Profil()
+    chciane = lista_dodatkow(wartosc_ustawienia(u, env, ZMIENNA_DODATKOW))
+    wszystkie = WSZYSTKIE_DODATKI in chciane
+    obecne = [n for n, brak in braki_dodatkow(u, app, platforma).items() if not brak]
+    wybrane = sorted(set(dodatki) if wszystkie else ({n for n in chciane if n in dodatki} | set(obecne)))
+    czesci = {s: set(sekcja["rdzen"].get(s) or ()) for s in SEKCJE_CZESCI}
+    for nazwa in wybrane:
+        for s in SEKCJE_CZESCI:
+            czesci[s] |= set(dodatki[nazwa].get(s) or ())
+    return Profil(lekka=True, dodatki=tuple(wybrane), czesci={s: frozenset(v) for s, v in czesci.items()},
+                  wszystkie=wszystkie,
+                  nieznane=tuple(n for n in chciane if n not in dodatki and n != WSZYSTKIE_DODATKI))
+
+
 def env_floty(env: dict) -> dict[str, str]:
     """Otoczenie procesu Jarva bez sekretów i zmiennych obcych (srodowisko.przechodzi: SEKRET, OBCE; bez wielkości
     liter): JARVO_TOKEN, klucze API i agent ssh z powłoki właściciela nie trafiają do nadzorcy, bramy ani panelu."""
@@ -1351,7 +1460,8 @@ def modul_node_floty(app: Path) -> Any | None:
     return modul_kodu(katalog / "node_floty.py", "jarvo_node_floty")
 
 
-def potrzebne_miejsce(u: Uklad, app: Path, platforma: str, *, wszystko: bool = False) -> list[Potrzeba]:
+def potrzebne_miejsce(u: Uklad, app: Path, platforma: str, *, wszystko: bool = False, profil: Profil | None = None,
+                      hermes_i_flota: bool = True) -> list[Potrzeba]:
     """Ile miejsca zajmie instalacja z manifestu tej wersji (vendor/natywne.lock.json) na platformie `platforma`:
     narzędzia z `kiedy: instalacja` (plik w <cache>/pobrane i rozpakowany w <program>), venvy (venvy.miejsce:
     pobranie_mb i venv_mb, koła w cache uv), modele (rozmiary plików), Tesseract (tesseract.miejsce: rozmiary paczek
@@ -1359,11 +1469,14 @@ def potrzebne_miejsce(u: Uklad, app: Path, platforma: str, *, wszystko: bool = F
     platformy), Hermes z frontem dla pinu z manifestu (stałe HERMES_MB) i flota (FLOTA_MB, gdy kod ma fleet.yaml).
     Części, które już są (znacznik sumy narzędzia, venvu, modelu, Tesseracta, narzędzi npm tego locka, Hermesa
     i frontu tego pinu, źródła skilli w <cache>/build, profile w <dane>), liczą się jako 0, więc drugi przebieg
-    potrzebuje tylko zapasu; `wszystko=True` liczy całość jak na pustym dysku. Bez zapasu (dolicza go
-    bilans_dyskow). Tylko odczyt."""
+    potrzebuje tylko zapasu; `wszystko=True` liczy całość jak na pustym dysku. `profil` (lekka instalacja) zawęża
+    narzędzia, venvy, modele, Tesseracta i narzędzia npm do jego części; `hermes_i_flota=False` liczy same te części
+    (`jarvo dodatki`). Bez zapasu (dolicza go bilans_dyskow). Tylko odczyt."""
     from . import hermes, modele, tesseract, venvy
+    profil = profil or Profil()
     narz = manifest.wczytaj(app)
-    nazwy = narzedzia_instalacji(narz, platforma)
+    wszystkie_narzedzia = narzedzia_instalacji(narz, platforma)
+    nazwy = [n for n in wszystkie_narzedzia if profil.dozwolone("narzedzia", n)]
     wynik: list[Potrzeba] = []
     archiwa = rozp = ile = 0
     for nazwa in nazwy:
@@ -1377,29 +1490,33 @@ def potrzebne_miejsce(u: Uklad, app: Path, platforma: str, *, wszystko: bool = F
                   Potrzeba(f"narzędzia ({ile})", u.program, rozp, rozp)]
     venv = cache = ile = 0
     for nazwa, wpis in manifest.venvy(app).items():
-        if not _do_instalacji(wpis) or (not wszystko and venvy.zainstalowany(venvy.katalog(u, nazwa, wpis), wpis)):
+        if not _do_instalacji(wpis) or not profil.dozwolone("venvy", nazwa) \
+                or (not wszystko and venvy.zainstalowany(venvy.katalog(u, nazwa, wpis), wpis)):
             continue
         v, c = venvy.miejsce(wpis, platforma)
         venv, cache, ile = venv + v, cache + c, ile + 1
     if ile:
         wynik += [Potrzeba(f"venvy ({ile})", u.program, venv, venv), Potrzeba("cache uv venvów", u.cache, cache, 0)]
     pliki = ile = 0
-    for model in manifest.modele(app).values():
-        if not _do_instalacji(model) or (not wszystko and modele.gotowy(modele.katalog(u.jarvo_dane / "models",
-                                                                                         model), model)):
+    for nazwa, model in manifest.modele(app).items():
+        if not _do_instalacji(model) or not profil.dozwolone("modele", nazwa) \
+                or (not wszystko and modele.gotowy(modele.katalog(u.jarvo_dane / "models", model), model)):
             continue
         pliki, ile = pliki + sum(int(p.get("rozmiar") or 0) for p in model.get("pliki") or []), ile + 1
     if pliki:
         wynik.append(Potrzeba(f"modele ({ile})", u.jarvo_dane / "models", pliki, pliki))
-    if "pixi" in nazwy and tesseract.projekt(app) is not None and (wszystko or not tesseract.zainstalowany(u, app)):
+    if "pixi" in nazwy and profil.dozwolone("kroki", "tesseract") and tesseract.projekt(app) is not None \
+            and (wszystko or not tesseract.zainstalowany(u, app)):
         cache, srodowisko_pixi, zostaje = tesseract.miejsce(app, platforma)
         wynik += [Potrzeba("cache pixi (Tesseract)", u.cache, cache, 0),
                   Potrzeba("Tesseract", u.program, srodowisko_pixi, zostaje)]
-    nf = modul_node_floty(app) if "node" in nazwy else None
+    nf = modul_node_floty(app) if "node" in wszystkie_narzedzia and profil.dozwolone("kroki", "node-floty") else None
     if nf is not None and (wszystko or not nf.gotowy(nf.katalog_wersji(u.program, nf.suma_locka()), nf.suma_locka())):
         wynik += [Potrzeba("narzędzia npm floty", u.program, NODE_FLOTY_MB["katalog"] * MB,
                            NODE_FLOTY_MB["katalog"] * MB),
                   Potrzeba("cache npm narzędzi floty", u.cache, NODE_FLOTY_MB["cache"] * MB, 0)]
+    if not hermes_i_flota:
+        return wynik
     try:
         pin = manifest.hermes(app)
     except KeyError:                                # manifest bez przypięcia Hermesa (tylko narzędzia)
@@ -1748,7 +1865,8 @@ def sprawdz_miejsce(u: Uklad, ot: Otoczenie | None = None) -> dict:
         platforma = ""
     if not (u.program / "current.json").is_file():
         try:
-            potrzeby = potrzebne_miejsce(u, app, platforma) if platforma else None
+            potrzeby = potrzebne_miejsce(u, app, platforma, profil=profil_instalacji(u, app, ot.env, platforma)) \
+                if platforma else None
         except (OSError, ValueError, KeyError):
             potrzeby = None
         if potrzeby is None:
@@ -1834,6 +1952,7 @@ class _Instalacja:
         self.wynik_floty: dict | None = None  # podsumowanie install_fleet.py z tego przebiegu
         self.panel_po_flocie = False         # panel wstał (albo wstał od nowa) po instalacji floty w tym przebiegu
         self.stara: Any = None               # stara instalacja z Dockerem (migracja.Wykrycie): najpierw przeniesienie
+        self.profil = Profil()               # pełna albo lekka (profil_instalacji, ustala kroki())
 
     # dziennik instalacji: ekran + <logi>/instalacja.log (bez sekretów: komunikaty ich nie zawierają)
     def log(self, tekst: str) -> None:
@@ -1854,20 +1973,23 @@ class _Instalacja:
         """Kroki tej instalacji: narzędzia, venvy i modele z manifestu dla tej platformy (c3)."""
         self.platforma = self.platforma or sciezki.platforma()
         narz = manifest.wczytaj(self.app)
-        nazwy = narzedzia_instalacji(narz, self.platforma)
+        self.profil = p = profil_instalacji(self.u, self.app, self.ot.env, self.platforma)
+        nazwy = [n for n in narzedzia_instalacji(narz, self.platforma) if p.dozwolone("narzedzia", n)]
         venvy = [n for n, w in manifest.venvy(self.app).items()
-                 if isinstance(w, dict) and (w.get("kiedy") or "instalacja") == "instalacja"]
+                 if isinstance(w, dict) and (w.get("kiedy") or "instalacja") == "instalacja"
+                 and p.dozwolone("venvy", n)]
         modele = [n for n, m in manifest.modele(self.app).items()
-                  if isinstance(m, dict) and (m.get("kiedy") or "instalacja") == "instalacja"]
+                  if isinstance(m, dict) and (m.get("kiedy") or "instalacja") == "instalacja"
+                  and p.dozwolone("modele", n)]
         k: list[tuple[str, Callable[[], None]]] = [("Sprawdzenie komputera", self.sprawdzenie),
                                                     ("Katalogi", self.katalogi)]
         k += [(OPISY.get(nazwa, nazwa), lambda n=nazwa: self.narzedzie(n)) for nazwa in nazwy]
         k += [(f"Venv {nazwa}", lambda n=nazwa: self.venv(n)) for nazwa in venvy]
         k += [(f"Model {nazwa}", lambda n=nazwa: self.model(n)) for nazwa in modele]
-        if "pixi" in nazwy and (self.app / "vendor" / "pixi" / "tesseract" / "pixi.lock").is_file():
+        if "pixi" in nazwy and p.dozwolone("kroki", "tesseract") and _tesseract_w_kodzie(self.app):
             k.append(("Tesseract", self.tesseract))
-        if "node" in nazwy and modul_node_floty(self.app) is not None:      # po Node.js i ffmpeg z manifestu
-            k.append(("Narzędzia npm floty", self.node_floty))
+        if "node" in nazwy and p.dozwolone("kroki", "node-floty") and modul_node_floty(self.app) is not None:
+            k.append(("Narzędzia npm floty", self.node_floty))               # po Node.js i ffmpeg z manifestu
         k += [("Spis narzędzi", self.spis_narzedzi), ("Wersja Jarva", self.wersja_jarva), ("Hermes", self.hermes),
               ("Front panelu", self.front), ("Bezpieczne ustawienia Hermesa", self.konfiguracja),
               ("Klucz API bramy", self.klucz_api), ("Przełączenie wersji", self.przelaczenie),
@@ -1894,6 +2016,7 @@ class _Instalacja:
                      f"{e}). Pobierz Jarvo jeszcze raz poleceniem instalacji.")
             return 1
         self.log(f"Jarvo natywnie: instalacja w {self.u.root}")
+        self._opis_profilu()
         for i, (nazwa, krok) in enumerate(kroki, 1):
             self.log(f"{_pasek(i, len(kroki))}  {nazwa}")
             try:
@@ -1920,6 +2043,21 @@ class _Instalacja:
             self.log(f"Panel: {adres_panelu(self.ot.env)}")
         self.log(self._polecenia())
         return 0
+
+    def _opis_profilu(self) -> None:
+        """Wiersz o lekkiej instalacji: rdzeń i wybrane dodatki, nazwy, których ta wersja nie zna, albo JARVO_LEKKA=1
+        przy kodzie bez sekcji `lekka` w manifeście (wtedy instalacja w całości)."""
+        p = self.profil
+        if not p.lekka:
+            if wartosc_ustawienia(self.u, self.ot.env, ZMIENNA_LEKKA) == "1":
+                self.uwagi.append("JARVO_LEKKA=1, a manifest tej wersji nie ma profilu lekkiego: instalacja w całości")
+            return
+        dodatki = ", ".join(p.dodatki) or "bez dodatków"
+        self.log(f"Lekka instalacja (JARVO_LEKKA=1): rdzeń, dodatki: {dodatki}. Pozostałe doinstaluje "
+                 "`jarvo dodatki <nazwa>` (lista: jarvo dodatki).")
+        if p.nieznane:
+            znane = ", ".join(manifest.lekka(self.app).get("dodatki") or {})
+            self.uwagi.append(f"JARVO_DODATKI: tej wersji nieznane {', '.join(p.nieznane)} (są: {znane}); pomijam je")
 
     def _po_bledzie(self) -> None:
         """Znacznik zatrzymania z tej aktualizacji nie zostaje (to nie `jarvo down`): autostart może podnieść serwis
@@ -1960,6 +2098,15 @@ class _Instalacja:
         return f"Polecenia: jarvo panel, jarvo status, jarvo doctor, {chat} ({gdzie})."
 
     # -- sprzątanie po udanym przebiegu (c3 pkt 11, Z31; docstring modułu)
+    def _pod_zamkiem(self, zamek: str, katalog: Path) -> None:
+        """Usuwa `katalog` pod zamkiem `<stan>/<zamek>` bez czekania: instalator, który go trzyma (budowa frontu),
+        zostawia katalog do następnego sprzątania."""
+        try:
+            with przenosne.Zamek(self.u.stan / zamek, czekaj=False):
+                usun_drzewo(katalog)
+        except BlockingIOError:
+            self.podlog(f"{katalog}: zostaje do następnego sprzątania (drugi instalator go używa)")
+
     def _funkcja(self, modul: str, nazwa: str) -> Callable | None:
         """Funkcja modułu Jarva z Otoczenia albo None (brak modułu albo starsza wersja bez tej funkcji)."""
         try:
@@ -2021,6 +2168,9 @@ class _Instalacja:
         if nf is not None:
             npm_floty = self.u.cache / nf.CACHE_NPM
             mierz("cache npm narzędzi floty", npm_floty, lambda: usun_drzewo(npm_floty), prog=1)
+        if self.profil.lekka:                            # mała karta: front gotowy, nowy pin pobierze paczki od nowa
+            npm_frontu = self.u.cache / "npm"
+            mierz("cache npm frontu", npm_frontu, lambda: self._pod_zamkiem("hermes.lock", npm_frontu))
         for stary in sorted((self.u.program / "narzedzia").glob("*/*.stary-*")):
             mierz(f"stara wersja {stary.parent.name}", stary, lambda s=stary: usun_drzewo(s), prog=1)
         razem = sum(z for _o, z in zwolnione)
@@ -2052,7 +2202,7 @@ class _Instalacja:
             raise BladInstalacji(f"{powod}. Jarvo potrzebuje osobnego katalogu, bo dostęp do całego korzenia dostaje "
                                  f"tylko właściciel: ustaw JARVO_ROOT na nowy katalog (np. {PRZYKLAD_KORZENIA}) i "
                                  "uruchom polecenie instalacji ponownie.")
-        for zmienna in USTAWIENIA:
+        for zmienna in PORTY_USTAWIEN:
             port = str(self.ot.env.get(zmienna) or "").strip()
             if port and not port_poprawny(port):
                 raise BladInstalacji(f"{zmienna}={port!r}: potrzebny numer portu od 1 do 65535.")
@@ -2083,7 +2233,7 @@ class _Instalacja:
                                                f"enableOwnership {w.punkt})" if "noowners" in w.opcje else ""))
             self.podlog(f"uwaga: {uwaga}")
             self.uwagi.append(uwaga)
-        potrzeby = potrzebne_miejsce(self.u, self.app, self.platforma)
+        potrzeby = potrzebne_miejsce(self.u, self.app, self.platforma, profil=self.profil)
         bilans = bilans_dyskow(self.u, potrzeby, self.ot)
         for b in bilans:
             wolne = "nie wiem, ile" if b["wolne"] is None else f"{gb(b['wolne'])} GB"
@@ -2382,7 +2532,9 @@ class _Instalacja:
             self.uwagi.append(f"stała ścieżka {blad}: prompty floty dostaną ścieżki z wersją (do następnej instalacji)")
 
     def zapis_srodowiska(self) -> None:
-        ust = {k: str(self.ot.env[k]).strip() for k in USTAWIENIA if str(self.ot.env.get(k) or "").strip()}
+        # porty z otoczenia (polecenie jarvo wkłada tam zapisane), profil z tego przebiegu (profil_instalacji)
+        ust = {k: str(self.ot.env[k]).strip() for k in PORTY_USTAWIEN if str(self.ot.env.get(k) or "").strip()}
+        ust.update(self.profil.ustawienia())
         cel = self.u.stan / "ustawienia.json"
         if (ust or cel.is_file()) and _zapisz_jesli_inne(cel, _json(ust)):
             self.zmiany.append("ustawienia.json")
@@ -2398,17 +2550,26 @@ class _Instalacja:
             self.restart = True                  # nadzorca trzyma środowisko usług od swojego startu
 
     def programy_floty(self) -> None:
-        """bin-floty: python3, jarvo-tts, jarvo-stt, jarvo-klucz i tesseract (jarvo/bin_floty.py, S01, F12)."""
+        """bin-floty: python3, jarvo-tts, jarvo-stt, jarvo-klucz i tesseract (jarvo/bin_floty.py, S01, F12). Lekka
+        instalacja bez venvu narzędzi dostaje je na POSIX z Pythonem 3.13 Jarva: jarvo-klucz działa, a jarvo-tts
+        i jarvo-stt mówią, który dodatek doinstalować (jarvo/programy_floty.py). Nakładka agent-browsera i manimgx
+        zawsze."""
         narz = self._narz()
         venv = narz.get("venv-narzedzia")
-        if not isinstance(venv, dict) or not venv.get("python"):
+        python = Path(venv["python"]) if isinstance(venv, dict) and venv.get("python") else None
+        if python is None and self.profil.lekka and not WINDOWS and "python313" in self.narz:
+            python = self._bin_narzedzia("python313")
+            self.podlog("lekka instalacja bez venvu narzędzi: programy floty na Pythonie 3.13 Jarva (lektor i mowa: "
+                        "jarvo dodatki lektor, jarvo dodatki narzedzia)")
+        zmiany: list = []
+        if python is None:
             self.podlog("ta wersja nie ma venvu narzędzi: programy floty pominięte")
-            return
-        tess = (narz.get("tesseract") or {}).get("program")
-        zmiany = self.ot.modul("bin_floty").przygotuj(
-            self.u, venv_python=Path(venv["python"]), uv=self._bin_narzedzia("uv") if "uv" in self.narz else None,
-            tesseract=Path(tess) if tess else None, log=self.podlog)
-        zmiany = list(zmiany or []) + self._agent_browser(narz) + self._manimgx()
+        else:
+            tess = (narz.get("tesseract") or {}).get("program")
+            zmiany = list(self.ot.modul("bin_floty").przygotuj(
+                self.u, venv_python=python, uv=self._bin_narzedzia("uv") if "uv" in self.narz else None,
+                tesseract=Path(tess) if tess else None, log=self.podlog) or [])
+        zmiany += self._agent_browser(narz) + self._manimgx()
         self.podlog(f"programy floty w {self.u.bin_floty}: " + ("zapisane" if zmiany else "bez zmian"))
         if zmiany:
             self.zmiany.append("programy floty")

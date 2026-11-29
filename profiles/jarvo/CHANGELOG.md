@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Lekka instalacja dla małych komputerów: `JARVO_LEKKA=1` przed `bash` w poleceniu instalacji stawia sam rdzeń (Hermes, Telegram, panel HQ, kanban, skarbiec, przeglądanie stron), a `jarvo dodatki` pokazuje i doinstalowuje resztę (OCR, lektor, wideo, SEO…) bez ponownej instalacji.
 - Podgląd na żywo pokazuje sam ekran urządzenia, bez listy kroków agenta pod spodem, a lista rozmów nie pokazuje znaczników `[[oddaj]]` i `[[czeka-na-tak]]`.
 - Sesja omp (Operator, Kernel) oddaje każdą skończoną sprawę od razu: tekst z `[[oddaj]]` idzie w tej chwili do Telegrama i stoi w panelu jako osobna odpowiedź, a praca toczy się dalej.
 - W Aktualizacjach długa etykieta sekcji raportu wydłuża wiersz zamiast nachodzić na następny akapit, a pogrubiony tytuł raportu stoi na całą szerokość.

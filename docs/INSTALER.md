@@ -28,7 +28,8 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
   api.github.com, instalator w Pythonie go nie dostaje), `JARVO_YES=1` (zgoda na przeniesienie danych starej
   instalacji bez pytań), `JARVO_MIGRACJA=nie` (bez propozycji przeniesienia: próby obok starej floty),
   `JARVO_NO_AUTOSTART=1`, `JARVO_WEB_LOKALNIE=1` (front panelu od nowa), `JARVO_BEZ_PATH=1` (polecenie `jarvo` tylko
-  w `<root>/bin`), `JARVO_DRY_RUN=1` (sam plan; w install.ps1 razem z `JARVO_FAKE_ARCH`).
+  w `<root>/bin`), `JARVO_LEKKA=1` (lekka instalacja: sam rdzeń, niżej „Lekka instalacja”), `JARVO_DODATKI` (dodatki
+  lekkiej instalacji od razu, np. `ocr,lektor`), `JARVO_DRY_RUN=1` (sam plan; w install.ps1 razem z `JARVO_FAKE_ARCH`).
 - Programy przypięte w manifeście (`vendor/natywne.yaml`) instalator pobiera sam, z sumą sha256: uv, Python, Node.js,
   git (Windows), ffmpeg, przeglądarki, lektory, OCR, model wektorów skarbca wiedzy i inne. Na macOS i Linuksie
   potrzebny jest systemowy git (bez niego krok kończy się radą: `xcode-select --install` albo menedżer pakietów).
@@ -67,6 +68,99 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
   usuwa ją dopiero `jarvo migruj --sprzatanie` po okresie przejściowym.
 - Stara droga z Dockerem (sekcje niżej: `install.sh`, `install.ps1`, `bin/jarvo` w katalogu głównym repo) zostaje do
   usunięcia w następnym kroku etapu E13; serwer (VPS) dalej działa na obrazie (RUNBOOK.md).
+
+## Lekka instalacja (małe komputery, np. Raspberry Pi)
+
+Pełna instalacja natywna zajmuje na Linuksie kilka GB, choć większość to części dla wideo, OCR, SEO i lektora. Lekka
+instalacja (`JARVO_LEKKA=1`, od 2026-11-29) stawia tylko rdzeń, a resztę doinstaluje później jedno polecenie bez
+ponownej instalacji. Wybór (profil i dodatki) zostaje w `<stan>/ustawienia.json`, więc ponowne wklejenie polecenia
+instalacji i `jarvo update` go trzymają.
+
+Instalacja (Debian 13 trixie arm64 na Raspberry Pi 4B; najpierw systemowy git, bo instalator go nie pobiera na Linuksie):
+
+```
+sudo apt install -y git curl
+curl -fsSL https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap/install.sh | JARVO_LEKKA=1 bash
+```
+
+Zmienna stoi przed `bash`, nie przed `curl` (inaczej dostaje ją tylko curl). Dodatki od razu przy instalacji:
+`… | JARVO_LEKKA=1 JARVO_DODATKI=ocr,lektor bash`. Plan bez pobierania: `… | JARVO_LEKKA=1 JARVO_DRY_RUN=1 bash`
+(bootstrap pokazuje wtedy wiersz o lekkiej instalacji i polecenie instalatora; listę kroków instalator wypisuje przy
+prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybranego profilu).
+
+- **Rdzeń:** Hermes z venvem (brama, Telegram, kanban, panel HQ, skarbiec wiedzy), Python 3.13 (polecenie `jarvo`,
+  nadzorca), uv, git z systemu, Node.js (budowa frontu panelu), ripgrep, jq, Lightpanda i agent-browser (przeglądanie
+  stron przez agentów). Flota buduje się w całości (wszyscy agenci), tak jak w pełnej instalacji.
+- **Skarbiec wiedzy bez wektorów:** model e5-small działa tylko w venvie narzędzi (onnxruntime, tokenizers, ok. 0,8 GB),
+  a wyszukiwanie skarbca bez usługi wektorów samo przechodzi na szukanie po słowach (SQLite FTS5, `wiedza.szukaj`), więc
+  e5-small jest w dodatku `narzedzia`, nie w rdzeniu; `jarvo doctor` pokazuje to jako informację.
+- **Dodatki** (sekcja `lekka` w `vendor/natywne.yaml`; każdy wpis `kiedy: instalacja` jest w rdzeniu albo w dodatku,
+  pilnuje tego `scripts/natywne.py`): `jarvo dodatki` pokazuje listę z miejscem na dysku, `jarvo dodatki ocr lektor`
+  doinstalowuje wybrane, `jarvo dodatki --wszystkie` wszystkie (także te, które dojdą w nowszych wersjach). Polecenie
+  uruchamia instalator aktywnej wersji z opcjami tej instalacji (jak `jarvo update`): gotowe części zostają, nowe
+  pobierają się z sumą, programy floty, środowisko procesów i flota dostają nowe narzędzia, serwis startuje od nowa.
+  Miejsce poniżej to szacunek z manifestu dla linux-arm64 na pustym dysku (wspólne części liczone w każdym dodatku):
+
+| Dodatek | Co daje | Części | Na dysku |
+|---|---|---|---|
+| `narzedzia` | wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (głosówki Telegrama; model Parakeet 0,67 GB pobiera się przy pierwszym użyciu), trafilatura i yt-dlp (Jarvo, Sherlock), mniejsze PDF i zdjęcia HEIC | Python 3.12, venv `narzedzia`, model `e5-small` | ok. 1,0 GB |
+| `lektor` | lektor jarvo-tts bez sieci (HQ, Wideograf, odpowiedzi głosowe) | Python 3.12, venv `narzedzia`, modele `matcha-pl`, `paradee` | ok. 1,2 GB |
+| `ocr` | skill odczyt-ekranu (każdy agent), Konwerter (strony PDF) | Python 3.12, venv `ocr`, modele `indra-ocr`, `tessdata-fast`, pixi i Tesseract | ok. 0,69 GB |
+| `seo` | skrypty skilli SEO Weba (claude-seo) | Python 3.12, venv `claude-seo` | ok. 0,82 GB |
+| `dokumenty` | pandoc, qpdf, exiftool (konwersje dokumentów, PDF, metadane: Jarvo, Sherlock, Konwerter HQ) | narzędzia `pandoc`, `qpdf`, `exiftool` | ok. 0,15 GB |
+| `media` | wideo i render: Wideograf, Studio, edytor HQ, zrzuty i PDF stron Weba, HyperFrames, Lighthouse, inspo-mcp | ffmpeg, chrome-headless-shell, ffmpeg-playwright, fonty Inter, DejaVu i Noto, narzędzia npm floty | ok. 1,6 GB |
+
+- **Gdy części brakuje:** `jarvo-stt` i `jarvo-tts` (bin-floty, POSIX na Pythonie 3.13 Jarva), Tesseract w programach
+  floty, skille odczyt-ekranu (`ocr.py`) i konwersja-plikow (`konwertuj.py`) oraz pobierz_link Jarva (yt-dlp) kończą się
+  komunikatem z poleceniem `jarvo dodatki <nazwa>`. `jarvo status` (wiersz `profil:`) i `jarvo doctor` („profil
+  instalacji”, „wektory skarbca”) pokazują profil i brakujące dodatki jako informację, nie błąd.
+- **Przejście na pełną:** `jarvo dodatki --wszystkie` albo polecenie instalacji z `JARVO_LEKKA=0`. Przełączenie pełnej
+  na lekką niczego nie usuwa: części, które już są w `<stan>/narzedzia.json`, zostają dodatkami i dostają aktualizacje.
+- Na Windowsie lekka instalacja nie ma programów floty bez venvu narzędzi (`jarvo-stt`, `jarvo-tts`, `python3`
+  w bin-floty); profil był projektowany i sprawdzany dla Linuksa.
+
+### Pomiar: co zajmuje miejsce (pełna instalacja na tym serwerze, linux-x64, 2026-11-29, `du -sh`)
+
+| Część (na dysku) | Rozmiar | Skąd (manifest, krok) | Kto używa | Lekka |
+|---|---|---|---|---|
+| `program/hermes/<commit>` | 900 MB (.venv 403, .git 238, website, tests i apps 130) | `hermes` (pin), kroki „Hermes” i „Front panelu” | brama, Telegram, kanban, panel HQ, wszyscy agenci | rdzeń |
+| `program/app/<sha>` | 44 MB na wersję (tu 3 wersje: 133 MB) | bootstrap, `jarvo update` | polecenie jarvo, nadzorca, flota | rdzeń |
+| `program/web-dist` | 3 MB | krok „Front panelu” | panel HQ | rdzeń |
+| `narzedzia/node` | 230 MB (w tym include 67) | `node` | budowa frontu panelu (npm), narzędzia npm floty, MCP z Node | rdzeń |
+| `narzedzia/python313` | 112 MB | `python313` (bootstrap) | polecenie jarvo, nadzorca, Hermes (.venv), nakładka agent-browsera | rdzeń |
+| `narzedzia/lightpanda` | 75 MB | `lightpanda` | przeglądarka agentów (Hermes browser_*) | rdzeń |
+| `narzedzia/uv` | 37 MB | `uv` (bootstrap) | instalator (Hermes, venvy) | rdzeń |
+| `narzedzia/agent-browser` | 20 MB | `agent-browser` | przeglądanie stron przez agentów | rdzeń |
+| `narzedzia/ripgrep`, `narzedzia/jq` | 6 MB, 2 MB | `ripgrep`, `jq` | search_files Hermesa, skille (Łowca, Mobile, Wideograf), HQ | rdzeń |
+| `narzedzia/python312` | 111 MB | `python312` | Python venvów `narzedzia`, `ocr`, `claude-seo` | dodatek |
+| `venvs/narzedzia-*` | 814 MB | venv `narzedzia` | jarvo-tts, jarvo-stt, wektory skarbca, trafilatura i yt-dlp (Jarvo, Sherlock), konwertuj.py (pikepdf), Camoufox | `narzedzia`, `lektor` |
+| `venvs/claude-seo-*` | 736 MB | venv `claude-seo` | skille SEO Weba | `seo` |
+| `venvs/ocr-*` | 302 MB | venv `ocr` | odczyt-ekranu (każdy agent), Konwerter | `ocr` |
+| `node-floty/<skrót locka>` | 485 MB na lock (tu 7 locków: 2,8 GB, stare nie są sprzątane) | krok „Narzędzia npm floty” (infra/node) | HyperFrames (Wideograf), Lighthouse, axe, html-validate, linkinator (Web), inspo-mcp (MCP Weba), svgo, sharp, favicons (Web, Studio), three (warsztat 3D), playwright-core | `media` |
+| `narzedzia/ffmpeg` | 517 MB | `ffmpeg` | Wideograf, edytor HQ, Studio, klatki filmu w OCR | `media` |
+| `narzedzia/chrome-headless-shell` | 283 MB | `chrome-headless-shell` | zrzuty i PDF stron (Web, Wideograf, Studio), zapas Hermesa dla Lightpandy, HyperFrames | `media` |
+| `narzedzia/fonty-inter`, `fonty-dejavu`, `ffmpeg-playwright` | 60, 12, 5 MB | te wpisy | render HTML i wideo, nagrania Playwright | `media` |
+| `narzedzia/pandoc`, `exiftool`, `qpdf` | 163, 35, 11 MB | te wpisy | konwersje dokumentów (Jarvo, konwersja-plikow), metadane (Sherlock, HQ), PDF (Konwerter) | `dokumenty` |
+| `narzedzia/tesseract`, `narzedzia/pixi` | 160, 70 MB | krok „Tesseract”, `pixi` | zapasowy OCR (odczyt-ekranu, Mobile) | `ocr` |
+| `models/matcha-pl`, `paradee` | 268, 9 MB | modele | jarvo-tts (polski i angielski lektor) | `lektor` |
+| `models/e5-small` | 130 MB | model | usługa wektorów skarbca | `narzedzia` |
+| `models/indra-ocr`, `tessdata-fast` | 37, 19 MB | modele | OCR | `ocr` |
+| `models/fonty-noto-emoji`, `fonty-noto-sans` | 11, 2,5 MB | modele | render HTML i napisów | `media` |
+| `models/parakeet-tdt-0.6b-v3`, `silero-vad` | 640, 2 MB | `kiedy: przy-uzyciu` | jarvo-stt (pierwsza głosówka) | poza instalacją w obu profilach |
+| `narzedzia/camoufox`, `chrome-komputer`, `kdenlive`, `inkscape`, `platform-tools` | 1,3 GB, 413, 205, 115, 15 MB | `kiedy: przy-uzyciu` | Komputer Jarva, Studio, telefon testowy | poza instalacją w obu profilach |
+| `program/narzedzia-floty`, `program/python` | 588, 111 MB | instalacje floty w locie (impeccable, venv-mgaudio, Python z uv) | skille w trakcie pracy | poza instalatorem |
+| `~/.cache/jarvo/build` | 1,4 GB (tu dwie wersje HyperFrames po zmianie pinu; z jedną ok. 1,0 do 1,1 GB) | krok „Flota” (źródła skilli, 34 repo) | build floty przy każdej aktualizacji | zostaje w obu profilach |
+| `~/.cache/jarvo/npm` | 577 MB | cache npm frontu panelu i npx | budowa frontu, npx | lekka usuwa po instalacji |
+
+**Szacunek lekkiej instalacji na linux-arm64** (szacunek z pomiaru na linux-x64, nie pomiar na Pi): rdzeń ok. 1,7 GB
+(narzędzia 0,48, Hermes 0,90, kod i front 0,05, build floty 0,1, profile 0,15), do tego źródła skilli floty
+w `~/.cache/jarvo/build` ok. 1,0 do 1,1 GB, razem ok. 2,7 do 2,8 GB. Manifest (`potrzebne_miejsce`, stałe z zapasem)
+daje 3,8 GB po sprzątaniu, z tego 1,57 GB bez floty, wobec 8,2 GB pełnej instalacji. Pobranie dla linux-arm64:
+archiwa narzędzi rdzenia 176 MB z manifestu (pełna 591 MB, do tego koła venvów 469 MB, modele 495 MB, Tesseract
+i paczki npm floty), koła Hermesa ok. 0,35 GB, paczki npm frontu i klony źródeł skilli ok. 0,9 GB (szacunek). Cel
+1,5 GB wymaga jeszcze zmian poza wyborem części: źródła skilli bez historii i bez zasobów, których skille nie używają
+(scripts/build.py; największe HyperFrames 0,3 do 0,4 GB, remocn-studio i lemo-opuscar po 0,16 GB) i checkout Hermesa
+bez .git, website i tests (jarvo/hermes.py, ok. 0,37 GB).
 
 ---
 

@@ -21,6 +21,9 @@ JARVO_ROOT) ustawia korzeń jak JARVO_ROOT: zadanie Harmonogramu nie przekazuje 
                        Hermes wobec pinu, porty, brama API (klucz w <dane>/.env, GET /health), narzędzia, venvy
                        i modele z narzedzia.json, programy floty, autostart, polecenie jarvo, git (Windows: z Git Bash)
   version, help        wersja kodu i przypięty Hermes (też --wersja) / pomoc, także jednego polecenia (N16)
+  dodatki [nazwa…|--wszystkie]
+                       lekka instalacja (JARVO_LEKKA=1): lista dodatków albo ich doinstalowanie (jarvo/dodatki.py);
+                       status i doctor pokazują profil, a brak dodatku to informacja, nie błąd
   update [--sprawdz] [--ref REF] [--json]
                        aktualizacja (N09, c4; jarvo/aktualizacja.py): wersja z GitHuba obok starej, instalator nowej
                        wersji, doctor, powrót do poprzedniej przy błędzie, sprzątanie starych wersji; ta sama wersja =
@@ -192,6 +195,8 @@ def _parser() -> argparse.ArgumentParser:
     stan.dodaj_polecenia(sub)
     from . import os_floty_cli              # oś zadań floty (docs/HQ.md „Oś floty”): jarvo flota os
     os_floty_cli.dodaj_polecenia(sub)
+    from . import dodatki                   # lekka instalacja: jarvo dodatki [nazwa…|--wszystkie]
+    dodatki.dodaj_polecenia(sub)
 
     s = sub.add_parser("komputer", add_help=False, help="Komputer Jarva: przeglądarka Jarva (on, off, status, …) "
                        "i ręce na Twoim ekranie (komputer rece on|off|status)",
@@ -672,6 +677,11 @@ def _panel_siec():
     return panel_siec
 
 
+def _dodatki():
+    from . import dodatki                        # profil instalacji i dodatki lekkiej instalacji (jarvo dodatki)
+    return dodatki
+
+
 def zbierz_status(u: Uklad, ot: Otoczenie) -> dict:
     biez = srodowisko.biezace(u)
     stan, powod = stan_serwisu(u, ot)
@@ -688,6 +698,7 @@ def zbierz_status(u: Uklad, ot: Otoczenie) -> dict:
         "zainstalowane": bool(biez.get("app")),
         "wersja": biez.get("wersja"), "app": biez.get("app"), "hermes": biez.get("hermes"),
         "narzedzia": {n: w.get("wersja") for n, w in sorted(srodowisko.narzedzia(u).items()) if isinstance(w, dict)},
+        "profil": _dodatki().stan(u) if biez.get("app") else None,
         "serwis": {"dziala": stan is not None, "powod": powod, "stan": stan if stan is not None else z_pliku,
                    "z_pliku": stan is None and bool(z_pliku),
                    "proces_zyje": bool(stan is not None or z_pliku.get("dziala")),
@@ -753,6 +764,8 @@ def opis_statusu(r: dict) -> str:
         w.append(f"  Hermes:     {r.get('hermes') or 'brak (instalacja niepełna)'}")
         if r["narzedzia"]:
             w.append("  narzędzia:  " + ", ".join(f"{n} {v}" for n, v in r["narzedzia"].items()))
+        if r.get("profil"):
+            w.append(f"  profil:     {_dodatki().opis(r['profil'])}")
     s = r["serwis"]
     z = s.get("zatrzymanie")
     if s["dziala"]:
@@ -1225,6 +1238,8 @@ def zbierz_diagnoze(u: Uklad, ot: Otoczenie) -> dict:
     wyniki = [sprawdz_korzen(u), sprawdz_miejsce(u), sprawdz_python(u), *sprawdz_sqlite(u), sprawdz_uv(u, app),
               sprawdz_hermesa(u, app), *sprawdz_porty(u, ot, stan), sprawdz_brame(u, ot, stan),
               *sprawdz_narzedzia(u), sprawdz_autostart(u, ot), sprawdz_polecenie(u, ot), sprawdz_git(u, ot)]
+    if _zainstalowane(u):                       # lekka instalacja: brak dodatku to informacja (jarvo dodatki)
+        wyniki.append(_dodatki().sprawdzenie(u))
     if (u.dane / "profiles").is_dir():          # skarbiec, rutyny i Telegram mają sens dopiero z flotą (K08)
         from . import wiedza_cli, zgody_cli
         wyniki += wiedza_cli.sprawdzenia(u, ot)

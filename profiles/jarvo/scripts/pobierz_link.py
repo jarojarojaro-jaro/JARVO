@@ -204,7 +204,8 @@ def _blad_ytdlp(stderr: str) -> Blad:
 def ytdlp() -> str:
     p = narzedzie("yt-dlp")
     if not p:
-        raise Blad("brak programu yt-dlp (venv narzędzi floty; `jarvo doctor` pokaże, czego brakuje)")
+        raise Blad("brak programu yt-dlp (venv narzędzi floty; `jarvo doctor` pokaże, czego brakuje; lekka "
+                   "instalacja Jarva: doinstaluj `jarvo dodatki narzedzia`)")
     return p
 
 

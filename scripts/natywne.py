@@ -5,7 +5,8 @@
     python scripts/natywne.py generuj      # zapis vendor/natywne.lock.json (czyta go instalator bez YAML)
 
 Lock trzyma też sumę każdego locka venvu (sekcja `venvy`), więc zmiana manifestu albo locka venvu bez nowego
-natywne.lock.json nie przejdzie `sprawdz` ani testu tests/test_natywne.py.
+natywne.lock.json nie przejdzie `sprawdz` ani testu tests/test_natywne.py. Sekcja `lekka` (rdzeń i dodatki lekkiej
+instalacji, JARVO_LEKKA=1) idzie do locka z listami nazw; każdy wpis `kiedy: instalacja` musi być w rdzeniu albo dodatku.
 """
 from __future__ import annotations
 
@@ -30,6 +31,8 @@ POLA_PLIKU = {"url", "sha256", "rozmiar", "format", "usun_poziom", "bin", "env",
               "zmien_nazwe", "brak", "zamiast"}
 POLA_MODELU = {"zrodlo", "rewizja", "licencja", "rola", "kiedy", "katalog", "pliki"}
 POLA_VENVU = {"python", "lock", "kiedy", "rola", "bez", "pobranie_mb", "venv_mb", "torch_backend"}
+SEKCJE_LEKKIEJ = ("narzedzia", "venvy", "modele", "kroki")      # części rdzenia i dodatków lekkiej instalacji
+KROKI_LEKKIEJ = ("tesseract", "node-floty")                     # kroki instalatora spoza manifestu (jarvo/instalator.py)
 TORCH_BACKEND = {"cpu"}          # `uv pip install --torch-backend <wartość>`: torch z indeksu PyTorch (sumy w locku)
 NAZWA = re.compile(r"^[a-z][a-z0-9-]*$")
 SHA = re.compile(r"^[0-9a-f]{64}$")
@@ -199,6 +202,51 @@ def bledy(dane: dict, zrodla: dict | None = None, repo: Path | None = None) -> l
         if not m.get("pliki"):
             wynik.append(f"{gdzie}: brak plików")
     wynik += _bledy_venvow(dane.get("venvy") or {}, narzedzia, Path(repo) if repo else fl.REPO_ROOT)
+    if "lekka" in dane:
+        wynik += _bledy_lekkiej(dane)
+    return wynik
+
+
+def _czesci(wpis: dict) -> dict[str, list]:
+    return {s: [str(n) for n in wpis.get(s) or []] for s in SEKCJE_LEKKIEJ}
+
+
+def _bledy_lekkiej(dane: dict) -> list[str]:
+    """Sekcja lekka: rdzeń i dodatki z nazwami z sekcji narzedzia, venvy, modele (i krokami instalatora), a każdy wpis
+    `kiedy: instalacja` w rdzeniu albo w co najmniej jednym dodatku, żeby nowe narzędzie nie wypadło z wyboru po cichu."""
+    lekka = dane.get("lekka")
+    if not isinstance(lekka, dict) or not isinstance(lekka.get("rdzen"), dict) \
+            or not isinstance(lekka.get("dodatki"), dict) or not lekka["dodatki"]:
+        return ["natywne.yaml/lekka: rdzen (słownik sekcji) i dodatki ({nazwa: wpis})"]
+    wynik: list[str] = []
+    znane = {s: set(dane.get(s) or {}) for s in ("narzedzia", "venvy", "modele")}
+    znane["kroki"] = set(KROKI_LEKKIEJ)
+    pokryte: dict[str, set] = {s: set() for s in SEKCJE_LEKKIEJ}
+    for nazwa, wpis in {"rdzen": lekka["rdzen"], **lekka["dodatki"]}.items():
+        gdzie = f"natywne.yaml/lekka/{nazwa}"
+        if not isinstance(wpis, dict):
+            wynik.append(f"{gdzie}: wpis musi być słownikiem")
+            continue
+        dozwolone = set(SEKCJE_LEKKIEJ) | ({"opis"} if nazwa != "rdzen" else set())
+        if set(wpis) - dozwolone:
+            wynik.append(f"{gdzie}: nieznane pola {sorted(set(wpis) - dozwolone)}")
+        if nazwa != "rdzen":
+            if not NAZWA.match(str(nazwa)) or nazwa == "wszystkie":
+                wynik.append(f"{gdzie}: nazwa dodatku z małych liter, cyfr i myślników (bez „wszystkie”)")
+            if not str(wpis.get("opis") or "").strip():
+                wynik.append(f"{gdzie}: brak pola opis")
+        for sekcja in SEKCJE_LEKKIEJ:
+            if not isinstance(wpis.get(sekcja) or [], list):
+                wynik.append(f"{gdzie}: {sekcja} to lista nazw")
+                continue
+            for n in _czesci(wpis)[sekcja]:
+                if n not in znane[sekcja]:
+                    wynik.append(f"{gdzie}: {sekcja}: {n!r} nie ma w manifeście")
+                pokryte[sekcja].add(n)
+    for sekcja in ("narzedzia", "venvy", "modele"):
+        for n, w in (dane.get(sekcja) or {}).items():
+            if isinstance(w, dict) and (w.get("kiedy") or "instalacja") == "instalacja" and n not in pokryte[sekcja]:
+                wynik.append(f"natywne.yaml/lekka: {sekcja}/{n} (kiedy: instalacja) nie jest w rdzeniu ani w dodatku")
     return wynik
 
 
@@ -284,7 +332,14 @@ def lock(dane: dict, repo: Path | None = None) -> dict:
                          "licencja": str(m["licencja"]), "zrodlo": str(m["zrodlo"]), "katalog": str(m["katalog"]),
                          "pliki": [{k: p[k] for k in ("cel", "url", "sha256", "rozmiar")} for p in m.get("pliki") or []]}
     venvy = {nazwa: _venv_do_locka(dane["venvy"][nazwa], repo) for nazwa in sorted(dane.get("venvy") or {})}
-    return {"version": 1, "hermes": hermes, "narzedzia": out, "modele": modele, "venvy": venvy}
+    wynik = {"version": 1, "hermes": hermes, "narzedzia": out, "modele": modele, "venvy": venvy}
+    if dane.get("lekka"):
+        lk = dane["lekka"]
+        wynik["lekka"] = {"rdzen": {s: n for s, n in _czesci(lk.get("rdzen") or {}).items() if n},
+                          "dodatki": {nazwa: {"opis": str(w.get("opis") or ""),
+                                              **{s: n for s, n in _czesci(w).items() if n}}
+                                      for nazwa, w in (lk.get("dodatki") or {}).items()}}
+    return wynik
 
 
 def tekst_locka(dane: dict, repo: Path | None = None) -> str:

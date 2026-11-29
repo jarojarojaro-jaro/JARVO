@@ -2131,5 +2131,99 @@
    },
    "venv_mb": 651
   }
+ },
+ "lekka": {
+  "rdzen": {
+   "narzedzia": [
+    "uv",
+    "python313",
+    "git",
+    "node",
+    "ripgrep",
+    "jq",
+    "lightpanda",
+    "agent-browser"
+   ]
+  },
+  "dodatki": {
+   "narzedzia": {
+    "opis": "venv narzędzi floty: wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (głosówki), czytanie stron i filmów (trafilatura, yt-dlp), mniejsze PDF i zdjęcia HEIC",
+    "narzedzia": [
+     "python312"
+    ],
+    "venvy": [
+     "narzedzia"
+    ],
+    "modele": [
+     "e5-small"
+    ]
+   },
+   "lektor": {
+    "opis": "lektor jarvo-tts bez sieci: polski Matcha i angielski Paradee (głos w HQ, u Wideografa i w odpowiedziach głosowych)",
+    "narzedzia": [
+     "python312"
+    ],
+    "venvy": [
+     "narzedzia"
+    ],
+    "modele": [
+     "matcha-pl",
+     "paradee"
+    ]
+   },
+   "ocr": {
+    "opis": "odczyt ekranu, skanów i PDF (Indra OCR, zapasowo Tesseract): skill odczyt-ekranu, Konwerter",
+    "narzedzia": [
+     "python312",
+     "pixi"
+    ],
+    "venvy": [
+     "ocr"
+    ],
+    "modele": [
+     "indra-ocr",
+     "tessdata-fast"
+    ],
+    "kroki": [
+     "tesseract"
+    ]
+   },
+   "seo": {
+    "opis": "skrypty skilli SEO Weba (claude-seo: audyt, schema, sitemap)",
+    "narzedzia": [
+     "python312"
+    ],
+    "venvy": [
+     "claude-seo"
+    ]
+   },
+   "dokumenty": {
+    "opis": "dokumenty: pandoc (DOCX, Markdown), qpdf (PDF), exiftool (metadane zdjęć)",
+    "narzedzia": [
+     "pandoc",
+     "qpdf",
+     "exiftool"
+    ]
+   },
+   "media": {
+    "opis": "wideo, render stron i grafika: ffmpeg, chrome-headless-shell (zrzuty i PDF stron), fonty, narzędzia npm floty (HyperFrames, Lighthouse, inspo-mcp, svgo, sharp)",
+    "narzedzia": [
+     "ffmpeg",
+     "ffmpeg-macos",
+     "ffprobe-macos",
+     "ffmpeg-playwright",
+     "chrome-headless-shell",
+     "fonty-inter",
+     "fonty-dejavu"
+    ],
+    "modele": [
+     "fonty-noto-sans",
+     "fonty-noto-emoji"
+    ],
+    "kroki": [
+     "node-floty"
+    ]
+   }
+  }
  }
 }

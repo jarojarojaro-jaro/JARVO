@@ -927,6 +927,27 @@ def podagenci_w_toku(u: Uklad) -> list[str]:
     return wynik
 
 
+def opcje_instalacji(u: Uklad, ot: Otoczenie) -> tuple[list[str], bool]:
+    """(opcje instalatora jak przy instalacji, czy serwis działał): --bez-path, gdy polecenie jarvo nie trafiło do PATH
+    (dziennik zmian hosta), --bez-autostartu, gdy autostart jest wyłączony, --bez-startu, gdy serwis nie działał.
+    Biorą je `jarvo update` i `jarvo dodatki` (jarvo/dodatki.py)."""
+    wpisy = zmiany_hosta.wpisy(u)
+    if WINDOWS:
+        w_path = any(w["rodzaj"] == "path-uzytkownika" for w in wpisy)
+    else:
+        dom = os.path.normcase(str(Path.home() / ".local" / "bin" / "jarvo"))
+        w_path = any(w["rodzaj"] == "plik" and os.path.normcase(str(w["szczegoly"].get("sciezka"))) == dom
+                     for w in wpisy)
+    auto = instalator.stan_autostartu(u, ot)
+    dzialal = instalator.stan_serwisu(u, ot)[0] is not None
+    opcje = [] if w_path else ["--bez-path"]
+    if not (auto.get("wlaczony") and auto.get("nasz")):
+        opcje.append("--bez-autostartu")
+    if not dzialal:
+        opcje.append("--bez-startu")
+    return opcje, dzialal
+
+
 class _Aktualizacja:
     def __init__(self, u: Uklad, ot: Otoczenie, z: Zaplecze, log: Callable[[str], None], *, ref: str | None,
                  tylko_sprawdz: bool, magazyn: Callable[[Uklad], str | None], mimo_kart: bool = False,
@@ -1106,24 +1127,7 @@ class _Aktualizacja:
         return self._koniec("zaktualizowano", opis, kod=0)
 
     def _opcje(self) -> tuple[list[str], bool]:
-        """Opcje instalatora jak przy instalacji: --bez-path, gdy polecenie jarvo nie trafiło do PATH (dziennik zmian
-        hosta), --bez-autostartu, gdy autostart jest wyłączony, --bez-startu, gdy serwis nie działał."""
-        u = self.u
-        wpisy = zmiany_hosta.wpisy(u)
-        if WINDOWS:
-            w_path = any(w["rodzaj"] == "path-uzytkownika" for w in wpisy)
-        else:
-            dom = os.path.normcase(str(Path.home() / ".local" / "bin" / "jarvo"))
-            w_path = any(w["rodzaj"] == "plik" and os.path.normcase(str(w["szczegoly"].get("sciezka"))) == dom
-                         for w in wpisy)
-        auto = instalator.stan_autostartu(u, self.ot)
-        dzialal = instalator.stan_serwisu(u, self.ot)[0] is not None
-        opcje = [] if w_path else ["--bez-path"]
-        if not (auto.get("wlaczony") and auto.get("nasz")):
-            opcje.append("--bez-autostartu")
-        if not dzialal:
-            opcje.append("--bez-startu")
-        return opcje, dzialal
+        return opcje_instalacji(self.u, self.ot)
 
     def _instalator(self, app: Path, opcje: list[str]) -> int:
         czas = float(self.ot.env.get("JARVO_UPDATE_TIMEOUT") or CZAS_INSTALATORA)

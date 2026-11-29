@@ -20,7 +20,9 @@
 # Zmienne (opcjonalne): JARVO_ROOT, JARVO_REF (gałąź, tag albo pełny SHA), JARVO_TOKEN (klucz do prywatnej kopii
 # repo: curl dostaje go na wejściu (-K -), więc nie widać go w liście procesów ani na ekranie), JARVO_NO_AUTOSTART=1,
 # JARVO_WEB_LOKALNIE=1, JARVO_BEZ_PATH=1 (polecenie jarvo tylko w <root>/bin, bez ~/.local/bin i plików startowych
-# powłoki: próby), JARVO_DRY_RUN=1 (tylko plan, bez pobierania i zapisu).
+# powłoki: próby), JARVO_LEKKA=1 (lekka instalacja: sam rdzeń, dodatki później `jarvo dodatki`; instalator dostaje
+# ją z otoczenia i zapamiętuje), JARVO_DODATKI (dodatki lekkiej instalacji od razu, np. ocr,lektor), JARVO_DRY_RUN=1
+# (tylko plan, bez pobierania i zapisu). Zmienna idzie przed bash: curl … | JARVO_LEKKA=1 bash.
 # Bash 3.2 (macOS): bez tablic asocjacyjnych, ${x,,} i mapfile. Całość siedzi w funkcji main, więc ucięty transfer
 # `curl | bash` niczego nie uruchomi; wczytany przez `source` (testy) skrypt tylko definiuje funkcje.
 if [ -z "${BASH_VERSION:-}" ]; then              # `curl … | sh` (dash): czytelna odmowa zamiast błędu pipefail
@@ -250,6 +252,9 @@ main() {
   platforma
   katalogi
   say "platforma $PLATFORMA, katalog $ROOT"
+  if [ "${JARVO_LEKKA:-}" = 1 ]; then
+    say "lekka instalacja (JARVO_LEKKA=1): sam rdzeń${JARVO_DODATKI:+ i dodatki: $JARVO_DODATKI}; reszta później: jarvo dodatki"
+  fi
   narzedzie uv
   narzedzie python313
   PY_KAT="$KAT"

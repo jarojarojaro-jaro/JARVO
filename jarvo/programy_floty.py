@@ -17,6 +17,8 @@ nowych programów. python3 (Windows) to Python venvu narzędzi z tymi samymi arg
 z instalacji pixi (`<stan>/narzedzia.json`, wpis tesseract, pole program). Uruchomione poza procesami Jarva (np.
 z terminala właściciela pełną ścieżką) biorą brakujące zmienne z `<stan>/srodowisko.json` (modele, PATH narzędzi),
 nigdy nie nadpisując tych, które już są. Moduł działa na bibliotece standardowej, bez importu pakietu jarvo.
+W lekkiej instalacji (JARVO_LEKKA=1) program bez swojej części (DODATKI) kończy się kodem 1 z poleceniem
+`jarvo dodatki <nazwa>`, które ją doinstaluje.
 """
 from __future__ import annotations
 
@@ -31,6 +33,11 @@ from pathlib import Path
 SKRYPTY = ("jarvo-tts", "jarvo-stt", "jarvo-klucz")       # skrypty z infra/bin aktywnej wersji
 PROGRAMY = ("python3", "tesseract")                        # programy z instalacji wołane z tymi samymi argumentami
 POZIOMY = 5                                                # tyle katalogów w górę szukamy current.json
+# lekka instalacja (JARVO_LEKKA=1, docs/INSTALER.md): część, bez której program nie ruszy, i dodatek `jarvo dodatki`,
+# który ją daje: (dodatek, co to, wpisy narzedzia.json potrzebne wszystkie, z których wystarczy jeden)
+DODATKI = {"jarvo-stt": ("narzedzia", "rozpoznawanie mowy", ("venv-narzedzia",), ()),
+           "jarvo-tts": ("lektor", "lektor", ("venv-narzedzia",), ("model-matcha-pl", "model-paradee")),
+           "tesseract": ("ocr", "Tesseract", ("tesseract",), ())}
 
 
 class BladProgramu(RuntimeError):
@@ -95,6 +102,21 @@ def skrypt(nazwa: str, program: Path) -> Path:
     return p
 
 
+def brak_dodatku(nazwa: str, program: Path) -> str | None:
+    """Lekka instalacja (JARVO_LEKKA=1 w `<stan>/ustawienia.json`) bez części, której program `nazwa` potrzebuje
+    (DODATKI): komunikat z poleceniem `jarvo dodatki <dodatek>`; inaczej None (pełna instalacja: bez zmian)."""
+    if nazwa not in DODATKI:
+        return None
+    stan = Path(program).parent / "stan"
+    if str(_czytaj_json(stan / "ustawienia.json").get("JARVO_LEKKA") or "").strip() != "1":
+        return None
+    dodatek, co, wszystkie, ktorys = DODATKI[nazwa]
+    narz = _czytaj_json(stan / "narzedzia.json")
+    if all(k in narz for k in wszystkie) and (not ktorys or any(k in narz for k in ktorys)):
+        return None
+    return f"{co}: brak w tej lekkiej instalacji Jarva; doinstaluj: jarvo dodatki {dodatek}"
+
+
 def program_narzedzia(nazwa: str, program: Path) -> str:
     """Program z instalacji: python3 = Python venvu narzędzi (venv-narzedzia), tesseract = wpis tesseract
     (`<stan>/narzedzia.json`, pole program)."""
@@ -104,7 +126,8 @@ def program_narzedzia(nazwa: str, program: Path) -> str:
     if nazwa == "python3" and not sciezka:
         sciezka = sys.executable
     if not sciezka or not Path(sciezka).is_file():
-        raise BladProgramu(f"{nazwa}: nie ma go w tej instalacji ({Path(program).parent / 'stan' / 'narzedzia.json'})")
+        raise BladProgramu(brak_dodatku(nazwa, program) or
+                           f"{nazwa}: nie ma go w tej instalacji ({Path(program).parent / 'stan' / 'narzedzia.json'})")
     return str(sciezka)
 
 
@@ -118,6 +141,9 @@ def uruchom_skrypt(nazwa: str, argv: list[str]) -> int:
     try:
         program = katalog_programu()
         p = skrypt(nazwa, program)
+        blad = brak_dodatku(nazwa, program)
+        if blad:
+            raise BladProgramu(blad)
     except BladProgramu as e:
         return _blad(nazwa, e)
     uzupelnij_srodowisko(program)

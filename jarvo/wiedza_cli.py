@@ -647,14 +647,19 @@ def _liczby_wektorow(stan: Path, model: str, poza: tuple[str, ...]) -> tuple[int
 
 def sprawdz_wektory(u: Uklad, ot) -> dict:
     """Model e5-small (narzedzia.json), usługa `wektory` nadzorcy (stan i /zdrowie z tokenem ze state/wektory.json)
-    i wektory notatek w indeksie. Bez nich przypomnienia działają słowami, więc najwyżej uwaga."""
+    i wektory notatek w indeksie. Bez nich przypomnienia działają słowami, więc najwyżej uwaga; lekka instalacja bez
+    dodatku `narzedzia` to informacja („ok”) z poleceniem, które go doinstaluje."""
     nazwa = "wektory skarbca"
     narz = srodowisko.narzedzia(u)
     model = narz.get("model-e5-small") or {}
+    venv = (narz.get("venv-narzedzia") or {}).get("python")
+    if instalator.jest_lekka(u) and not (model.get("katalog") and venv):
+        return _wynik(nazwa, "ok", "lekka instalacja bez wektorów: przypomnienia skarbca szukają słowami (po "
+                      "znaczeniu po `jarvo dodatki narzedzia`)")
     if not model.get("katalog") or not Path(str(model["katalog"])).is_dir():
         return _wynik(nazwa, "uwaga", "model e5-small nie jest zainstalowany: przypomnienia skarbca szukają słowami",
                       "Uruchom instalację jeszcze raz (polecenie z README) albo jarvo update.")
-    if not (narz.get("venv-narzedzia") or {}).get("python"):
+    if not venv:
         return _wynik(nazwa, "uwaga", "brak venvu narzędzi: usługa wektorów nie ma czym działać",
                       "Uruchom instalację jeszcze raz (polecenie z README).")
     stan, powod = instalator.stan_serwisu(u, ot)

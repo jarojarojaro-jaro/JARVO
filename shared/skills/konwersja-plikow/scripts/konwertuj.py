@@ -865,7 +865,8 @@ def _pdfium(zadanie: dict) -> dict:
     da."""
     py = python_pdfium()
     if py is None:
-        raise Blad("Strony i tekst z PDF czyta PDFium (pypdfium2 z venvu OCR instalacji Jarva), a tu go nie ma.")
+        raise Blad("Strony i tekst z PDF czyta PDFium (pypdfium2 z venvu OCR instalacji Jarva), a tu go nie ma. "
+                   "Lekka instalacja Jarva: doinstaluj `jarvo dodatki ocr`.")
     wynik = wykonaj_pdfium(zadanie) if py == "" else _zadanie_w(py, "--pdfium-zadanie", zadanie, "PDFium",
                                                                 "venvu OCR")
     if wynik.get("blad"):
@@ -1020,7 +1021,8 @@ class Pikepdf(Silnik):
     def zamien(self, src, dst, z, na, opt, tmp):
         py = python_pikepdf()
         if py is None:
-            raise Blad("Mniejszy PDF z przeliczonymi obrazami robi pikepdf (venv narzędzi Jarva), a tu go nie ma.")
+            raise Blad("Mniejszy PDF z przeliczonymi obrazami robi pikepdf (venv narzędzi Jarva), a tu go nie ma. "
+                       "Lekka instalacja Jarva: doinstaluj `jarvo dodatki narzedzia`.")
         zadanie = {"pdf": os.path.abspath(src), "wyjscie": os.path.abspath(dst), "jakosc": opt.jakosc}
         wynik = wykonaj_pikepdf(zadanie) if py == "" else _zadanie_w(py, "--pikepdf-zadanie", zadanie, "pikepdf",
                                                                      "venvu narzędzi")

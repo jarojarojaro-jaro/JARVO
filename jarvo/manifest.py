@@ -44,6 +44,12 @@ def venvy(app: Path) -> dict:
     return json.loads((Path(app) / LOCK).read_text(encoding="utf-8")).get("venvy") or {}
 
 
+def lekka(app: Path) -> dict:
+    """Lekka instalacja (JARVO_LEKKA=1): {"rdzen": {sekcja: [nazwy]}, "dodatki": {nazwa: {"opis", sekcja: [nazwy]}}},
+    sekcje narzedzia, venvy, modele i kroki (tesseract, node-floty); {} = wersja bez profilu lekkiego."""
+    return json.loads((Path(app) / LOCK).read_text(encoding="utf-8")).get("lekka") or {}
+
+
 def plik(narzedzia: dict, nazwa: str, platforma: str) -> dict:
     """Wpis pliku narzędzia dla platformy; BrakNarzedzia, gdy narzędzia nie ma albo platforma ma `brak`."""
     wpis = narzedzia.get(nazwa)

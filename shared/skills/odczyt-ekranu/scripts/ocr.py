@@ -238,10 +238,12 @@ def _strona_indry(conv, obraz):
 def czytaj_indra(plik: Path, strony: str | None, dpi: float, watki: int, wzory: bool) -> list[dict]:
     ind = _indra()
     if ind is None:
-        raise Blad("brak Indry OCR (venv OCR z instalacji Jarva: JARVO_OCR_PYTHON, w obrazie /opt/jarvo/venvs/ocr)")
+        raise Blad("brak Indry OCR (venv OCR z instalacji Jarva: JARVO_OCR_PYTHON, w obrazie /opt/jarvo/venvs/ocr); "
+                   "lekka instalacja Jarva: doinstaluj `jarvo dodatki ocr`")
     md = katalog_modeli()
     if md is None:
-        raise Blad("brak modeli Indry (INDRA_OCR_MODEL_DIR; w obrazie /opt/jarvo/models/indra-ocr)")
+        raise Blad("brak modeli Indry (INDRA_OCR_MODEL_DIR; w obrazie /opt/jarvo/models/indra-ocr); lekka instalacja "
+                   "Jarva: doinstaluj `jarvo dodatki ocr`")
     zablokuj_siec()
     bez_telemetrii()
     conv = ind.load(str(md), threads=watki, dpi=dpi, mode="auto", math=wzory)
@@ -331,7 +333,8 @@ def strony_pdf_gs(plik: Path, strony: str | None, dpi: float, tmp: Path) -> list
 
 def czytaj_tesseract(plik: Path, strony: str | None, dpi: float, jezyk: str, tmp: Path) -> list[dict]:
     if not shutil.which("tesseract"):
-        raise Blad("brak Tesseracta (program tesseract z instalacji Jarva: natywnie bin-floty, w obrazie apt)")
+        raise Blad("brak Tesseracta (program tesseract z instalacji Jarva: natywnie bin-floty, w obrazie apt); lekka "
+                   "instalacja Jarva: doinstaluj `jarvo dodatki ocr`")
     obrazy: list[tuple[int, bytes]]
     rozdzielczosc: list[str] = []
     if _pdf(plik):
