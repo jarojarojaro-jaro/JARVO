@@ -393,6 +393,21 @@ def _hermes_pyta_o_kod() -> bool:
 _PRZEPUSZCZONE: "collections.OrderedDict[Tuple[str, str], None]" = collections.OrderedDict()
 
 
+# opisy Hermesa (tools/approval_detection.py) dla polecenia, którego jego parser nie rozbierze: bez rady agent czekał
+# na zgodę właściciela (profil czatu ma approvals.mode manual i ten klucz poza command_allowlist)
+NIECZYTELNE_HERMESA = ("command parser limit exceeded", "command parser limit or malformed executable payload")
+
+
+def _hermes_nieczytelne(polecenie: str) -> bool:
+    """Czy Hermes uzna polecenie za nieczytelne dla swojego parsera (limit albo zepsute cudzysłowy przy interpreterze)."""
+    try:
+        from tools.approval_detection import detect_dangerous_command, detect_hardline_command
+        return (detect_hardline_command(polecenie)[1] in NIECZYTELNE_HERMESA
+                or detect_dangerous_command(polecenie)[2] in NIECZYTELNE_HERMESA)
+    except Exception:
+        return False
+
+
 def _hermes_zapyta(narzedzie: str, tresc: str) -> Optional[Tuple[str, str, str]]:
     """(klucz sesji, klucz wzorca, opis), gdy Hermes w trybie smart da to wywołanie strażnikowi smart, a przy jego DENY
     albo ESCALATE człowiekowi na approvals.timeout (tools/approval.py:1159-1224 terminal, :1233-1300 execute_code,
@@ -3555,6 +3570,10 @@ def _terminal(args: Dict[str, Any], m: _Miejsca, task_id: str) -> Optional[Dict[
     straznik = _straznik_kasowania("terminal", kasowania, m)
     if straznik:
         return straznik   # masowe kasowanie: w każdym trybie, przed zgodami Hermesa i command_allowlist
+    if not m.yolo and _hermes_nieczytelne(polecenie):
+        return _blok(f"Hermes nie umie sprawdzić polecenia `{_poczatek(polecenie, 80)}` (za długie albo z cudzysłowami, "
+                     "których nie rozbierze), więc czekałoby na zgodę właściciela: zapisz skrypt do pliku przez "
+                     "write_file i uruchom go po ścieżce (`bash plik.sh`, `python3 plik.py`).")
     werdykty: List[_Werdykt] = []
     for pokaz, sciezki in a.cele:
         if sciezki is None:

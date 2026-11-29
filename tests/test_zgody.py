@@ -1566,6 +1566,18 @@ def test_hermes_zapyta_tylko_gdy_hermes_czekalby_na_czlowieka(monkeypatch):
         assert z._hermes_zapyta("execute_code", "print(1)") is None, kwargs
 
 
+def test_polecenie_nieczytelne_dla_hermesa_blokada_z_rada_zamiast_zgody(sr, monkeypatch):
+    """29.11: Jarvo (approvals.mode manual) czekał 13 min na zgodę właściciela przy długim curl + python z heredoc,
+    bo Hermes nie rozebrał cudzysłowów („command parser limit or malformed executable payload”)."""
+    atrapa_hermesa(monkeypatch)
+    sys.modules["tools.approval_detection"].detect_dangerous_command = lambda c: (
+        (True, z.NIECZYTELNE_HERMESA[1], z.NIECZYTELNE_HERMESA[1]) if "python3 - <<" in c else (False, None, None))
+    ustaw_tryb(monkeypatch, "auto")
+    w = hak("terminal", command="curl -sL https://example.com -o /tmp/a.html\npython3 - <<'PY'\nprint(\"x')\nPY")
+    assert akcja(w) == "block" and "write_file" in w["message"], w
+    assert hak("terminal", command="ls -la") is None
+
+
 def test_smart_werdykt_w_limicie_czasu_haka(monkeypatch):
     assert z.SMART_LIMIT_S < 30                                    # plugins.hook_callback_timeout Hermesa
     smart = types.ModuleType("tools.approval_smart")
