@@ -311,6 +311,10 @@ def test_omp_compact_komendy_skrzynki_i_licznik(tmp_path, monkeypatch):
     assert lic["zaplecze"] == "omp" and lic["procent"] == 25.0 and lic["okno"] == 200_000 and not lic["szacunek"]
     assert ctx["ok"] and "50 000" in ctx["wynik"] and "25%" in ctx["wynik"] and "$0.30" in ctx["wynik"]
     assert "—" not in json.dumps([d1, d2, d3, pomoc, ctx], ensure_ascii=False)
+    # 29.11: wybór z panelu działa od następnej tury, a stopka od razu pokazuje model tej tury (nie ostatniej odpowiedzi)
+    om.ustaw_model_skrzynki(w, "anthropic/claude-opus-5-5")
+    lic2 = asyncio.run(wyk.licznik(k))
+    assert lic2["model"] == "anthropic/claude-opus-5-5" and lic2["kontekst"] == 50_000
 
 
 def test_omp_effort_i_fast_w_model_json(tmp_path, monkeypatch):

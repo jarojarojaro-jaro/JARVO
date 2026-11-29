@@ -172,6 +172,60 @@ def test_bez_lustra_i_z_telegrama(w, at):
     assert "[Telegram · gpu" in tury(at)[-1]["message"]
 
 
+def test_limit_konta_wiadomosci_czekaja_i_skrzynka_wznawia_sama(w, at, monkeypatch):
+    """29.11 właściciel: limit Opusa uciął Kernela w trakcie pracy na GPU. Tura na 429 nie idzie do bledy/: wiadomość
+    czeka, stan mówi „limit do”, a po odnowieniu (retry-after) skrzynka sama robi turę z wiadomością i wznowieniem."""
+    monkeypatch.setattr(so, "LIMIT_ZAPAS_S", 0.0)
+    (at / "tryb").write_text("limit")
+    om.wyslij(w, "zrób pomiar", "k1")
+    tg, stany = Telegram(), []
+    oryg = so.Sesja.czekaj_na_limit
+
+    def patrz(self):
+        do = oryg(self)
+        if do:
+            stany.append((om.stan(w)["stan"], om.przebieg(w, "k1")["stan"]))
+        return do
+
+    monkeypatch.setattr(so.Sesja, "czekaj_na_limit", patrz)
+    so.skrzynka(w, tg)
+    assert stany and stany[0] == ("limit", "kolejka")
+    assert tg.wyslane[0][0].startswith("⏸ Kernel: limit konta modelu. Wracam sam o ")
+    pierwsza, druga = tury(at)
+    assert "zrób pomiar" in pierwsza["message"] and "zrób pomiar" in druga["message"]
+    assert "Limit konta modelu odnowił się" in druga["message"] and "[Limit · gpu ·" in druga["message"]
+    assert om.przebieg(w, "k1")["stan"] == "gotowe" and not list(w.bledy.iterdir())
+    assert "limit" not in om.czytaj_stan(w) or om.czytaj_stan(w)["limit"] is None
+
+
+def test_limit_blisko_tura_dostaje_polecenie_zabezpieczenia(w, at):
+    """Przy 90% okna konta trwająca tura dostaje jedno polecenie: zapisz stan, zadania w tle bez Ciebie, bez nowych
+    podagentów, krótki raport; dane zużycia z pamięci skrzynki (`omp usage`)."""
+    reset = time.time() + 3600
+    om.zapisz_atomowo(w.skrzynka / "uzycie.json", {"t": time.time(), "dane": {"reports": [{"provider": "anthropic", "limits": [
+        {"scope": {"windowId": "5h", "shared": True}, "window": {"resetsAt": reset * 1000}, "amount": {"usedFraction": 0.93}},
+        {"scope": {"windowId": "7d", "tier": "fable"}, "window": {"resetsAt": 0}, "amount": {"usedFraction": 0.99}}]}]}})
+    (at / "tryb").write_text("czekaj")
+    om.wyslij(w, "długa praca", "k1")
+    so.skrzynka(w, Telegram())
+    (steer,) = komendy(at, "steer")
+    assert steer["message"].startswith("(System: limit konta Claude zużyty w 93%, odnowienie ")
+    assert "zapisz w pliku stanu" in steer["message"] and "nie startuj nowych podagentów" in steer["message"]
+    assert om.przebieg(w, "k1")["stan"] == "gotowe"
+
+
+def test_koniec_limitu_i_uzycie_z_raportu():
+    teraz = 1000.0
+    assert so.koniec_limitu('429 {"type":"rate_limit_error"} retry-after-ms=8068000', teraz) == teraz + 8068
+    assert so.koniec_limitu("rate_limit_error", teraz, reset=5000.0) == 5000.0
+    assert so.koniec_limitu("model niedostępny", teraz) is None
+    dane = {"reports": [{"provider": "anthropic", "limits": [
+        {"scope": {"windowId": "5h"}, "window": {"resetsAt": 2_000_000}, "amount": {"usedFraction": 0.4}},
+        {"scope": {"windowId": "7d"}, "window": {"resetsAt": 9_000_000}, "amount": {"usedFraction": 0.95}}]}]}
+    assert so.uzycie_z_raportu(dane, "anthropic") == {"procent": 95.0, "reset": 9000.0, "dostawca": "anthropic"}
+    assert so.uzycie_z_raportu(dane, "openai") is None
+
+
 def test_blad_tury(w, at):
     (at / "tryb").write_text("blad")
     om.wyslij(w, "x", "k1")

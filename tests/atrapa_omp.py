@@ -15,7 +15,8 @@ i `[[czeka-na-tak]]`. `compact` daje `tokensBefore` 5000 i kontekst 1200 (plik `
 
 Tryby: ok | blad (prompt_result z błędem modelu) | spi (tura czeka na abort do 60 s, plik `spi`) | czekaj (tura
 czeka na steer do 30 s, plik `czeka`, potem go dostarcza) | nie_dostarczaj (jak czekaj, ale steer zostaje
-w kolejce) | padnij (proces kończy się w trakcie tury kodem 3). Tryby poza ok i blad działają na jedną turę (plik
+w kolejce) | padnij (proces kończy się w trakcie tury kodem 3) | limit (prompt_result z 429 i retry-after-ms=1500).
+Tryby poza ok i blad działają na jedną turę (plik
 `tryb` znika), następna tura jest zwykła.
 """
 from __future__ import annotations
@@ -110,6 +111,10 @@ def tura(id_, prompt):
     if t == "blad":
         print("model niedostępny", file=sys.stderr, flush=True)
         return koniec(id_, "error", error={"message": "model niedostępny", "retryable": False})
+    if t == "limit":                              # limit konta Claude (29.11): 429 z retry-after jak w omp 19.2.1
+        return koniec(id_, "error", error={"message": '429 {"type":"error","error":{"type":"rate_limit_error","message":'
+                                                      '"This request would exceed your account\'s rate limit."}} '
+                                                      "retry-after-ms=1500", "retryable": False})
     if t == "padnij":
         print("omp padł", file=sys.stderr, flush=True)
         os._exit(3)

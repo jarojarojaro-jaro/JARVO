@@ -527,6 +527,12 @@ class Wykonawca:
                 except Exception:
                     d = {}
             out = {x: d.get(x) or v for x, v in LICZNIK_ZERO.items()}
+            # 29.11: wybór z panelu działa od następnej tury, a plik sesji mówi o ostatniej odpowiedzi (Kernel stał
+            # na „Opus 4.5” po wyborze 5.5); stopka pokazuje model, na którym pójdzie następna tura
+            if k.wpis_omp is not None and not getattr(k.wpis_omp, "blad", ""):
+                wybor = await asyncio.to_thread(self.m.omp_sesje.model_skrzynki, k.wpis_omp)
+                if wybor and wybor != out["model"]:
+                    out.update(model=wybor, okno=0)
             if not out["okno"] and out["model"]:     # bez skrzynki RPC okno zna tylko katalog modeli omp
                 out["okno"] = int(self.model_omp(str(out["model"])).get("okno") or 0)
                 out["procent"] = round(100.0 * int(out["kontekst"]) / out["okno"], 1) if out["okno"] else 0.0

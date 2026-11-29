@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Sesja omp (Operator, Kernel) na limicie konta modelu nie kończy się błędem: wiadomości czekają, panel pokazuje „limit do HH:MM”, a po odnowieniu skrzynka sama wznawia pracę; przy 90% okna trwająca tura dostaje polecenie zabezpieczenia pracy.
+- Stopka rozmowy omp pokazuje model wybrany w panelu od razu, a nie model ostatniej odpowiedzi.
 - Tura zakończona zapowiedzią mojego kroku („Przewijam w dół…”) zamiast wynikiem albo pytaniem dostaje od panelu polecenie dokończenia, najwyżej 2 razy z rzędu.
 - Karta zgody w panelu to zdanie, co krok robi (mój komentarz przed krokiem), i polecenie od razu pod nim; powód zgody jest pod „Dlaczego pyta”.
 - Link z samym komentarzem JARO (zachwyt, „goldmine”) to nie zlecenie: daję ocenę i propozycję, a zadanie dla agenta i działanie na zewnątrz robię na wprost wypowiedziane polecenie.

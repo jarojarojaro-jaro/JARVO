@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-STANY = ("pracuje", "czeka", "wolny", "terminal", "kolejka", "offline")
+STANY = ("pracuje", "czeka", "wolny", "terminal", "kolejka", "offline", "limit")
 AKTYWNE = ("wysylanie", "przyjety", "pracuje", "czeka_na_ture", "zatrzymywanie")
 POWIADOM_PO_S = 120.0
 SYNCHRONIZUJ_S = 60.0
@@ -93,6 +93,7 @@ class Serwis:
                         else r["kolejnosc"], "potwierdzenia": bool(k.get("potwierdzenia")), "watek_id": r.get("watek_id"),
                         "stan": r["stan"], "stan_od": r.get("stan_od"), "czeka": st.get("czeka", 0),
                         "powod": st.get("powod") or k.get("blad") or "", "terminal_od": st.get("terminal_od"),
+                        "limit_do": st.get("limit_do"),
                         "nieprzeczytane": (w or {}).get("nieprzeczytane", 0), "podglad": (w or {}).get("podglad", ""),
                         "aktywnosc_at": (w or {}).get("aktywnosc_at"),
                         **(self.podagenci.stan(r["klucz"]) if self.podagenci is not None and r["zaplecze"] == "omp" else {})})
@@ -207,7 +208,7 @@ class Serwis:
         except Exception as exc:
             return {"stan": "offline", "powod": type(exc).__name__}
         return {"stan": st.get("stan") if st.get("stan") in STANY else "offline", "czeka": int(st.get("czeka") or 0),
-                "powod": st.get("powod") or "", "terminal_od": st.get("terminal_od")}
+                "powod": st.get("powod") or "", "terminal_od": st.get("terminal_od"), "limit_do": st.get("limit_do")}
 
     def wpisy_omp(self) -> dict:
         """`omp.wpisy` z pamięci; sesje.json czytany ponownie tylko po zmianie (i-węzeł, mtime, rozmiar)."""

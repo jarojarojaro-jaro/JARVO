@@ -720,6 +720,11 @@ def stan(w: Wpis) -> dict:
     if tura and zyje(tura.get("pid")):
         wynik.update(stan="pracuje", tura={k: tura.get(k) for k in ("id", "pid", "start", "klucze")})
         return wynik
+    lim = s.get("limit") if isinstance(s.get("limit"), dict) else None
+    if lim and float(lim.get("do") or 0) > time.time():   # limit konta modelu: skrzynka czeka do odnowienia
+        do = float(lim["do"])
+        wynik.update(stan="limit", limit_do=do, powod=f"limit konta do {time.strftime('%H:%M', time.localtime(do))}")
+        return wynik
     rpc = proces_skrzynki(w, s)
     if rpc is not None:
         wynik["proces_od"] = rpc.get("od")

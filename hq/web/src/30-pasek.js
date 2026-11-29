@@ -113,7 +113,7 @@ function OdznakaAktualizacji({ otworz }) {
 // Sekcja ROZMÓWCY (centrum §1, §2.1): stała kolejność z konfiguracji, wiersz = znak agenta z kwadratem stanu, nazwa,
 // skrót ⌘1–⌘4 albo licznik nieprzeczytanych i linia „ETYKIETA STANU podgląd” (kwadrat i słowo: czytnik ekranu,
 // daltonizm). Lista to role=listbox: strzałki, Home/End, Enter; jeden wiersz w kolejności Tab (aktywny albo pierwszy).
-const STANY_ROZMOWCY = new Set(["pracuje", "czeka", "wolny", "terminal", "kolejka", "offline"]);
+const STANY_ROZMOWCY = new Set(["pracuje", "czeka", "wolny", "terminal", "kolejka", "offline", "limit"]);
 const nazwaRozmowcy = (r) => (r ? (!isPL() && r.nazwa_en) || r.nazwa || r.klucz : "");
 const agentRozmowcy = (r) => (r.zaplecze === "omp" ? r.klucz : r.cel);
 // wolny rozmówca z nieprzeczytaną odpowiedzią = „odpowiedź” (26.11 właściciel: ma być widać, że odpowiedź czeka)
@@ -123,6 +123,7 @@ const stanRozmowcy = (r) => {
 };
 function slowoStanu(r) {
   const st = stanRozmowcy(r);
+  if (st === "limit") return T("rozm.limit", { godz: Czas.godzina(r.limit_do) });
   return st === "kolejka" ? T("rozm.kolejka", { n: Math.max(1, r.czeka || 0) }) : T(`rozm.${st}`);
 }
 // stan jako etykieta TARS (mono, wersaliki, kolor = stan: czerwień pracuje, bursztyn czeka) i reszta linijki

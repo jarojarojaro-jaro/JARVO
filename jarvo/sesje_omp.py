@@ -81,6 +81,84 @@ POTWIERDZENIA = ("Zasada potwierdzeń: wdrożenie (jarvo update, restart bramy),
 WSTEP_DOPISKU = ("Dopisek od właściciela w trakcie Twojej pracy: zanim zrobisz następny krok, napisz mu jedno zdanie, "
                  "co z nim robisz (widzi to od razu w panelu), potem zmień plan według dopisku, a w odpowiedzi daj "
                  "punkt z wnioskiem.")
+# Limit konta modelu (29.11 właściciel: „jak się zbliża limit albo hituje, wszystko się stopuje i zapisuje”): tura, która
+# padła na 429, nie idzie do bledy/; wiadomości czekają w nowe/, skrzynka czeka do odnowienia i sama wznawia pracę,
+# a w trakcie tury przy LIMIT_OSTRZEZ zużycia okna sesja dostaje polecenie zabezpieczenia pracy
+LIMIT_RE = re.compile(r"rate_limit_error|exceed your account's rate limit|usage limit|\b429\b")
+PONOW_RE = re.compile(r"retry-after-ms=(\d+)")
+LIMIT_DOMYSLNIE_S = 1800.0   # limit bez retry-after i bez znanego odnowienia okna
+LIMIT_ZAPAS_S = 60.0         # wznowienie chwilę po odnowieniu
+LIMIT_OSTRZEZ = 0.90         # zużycie okna konta (5 h albo tydzień), od którego tura dostaje polecenie zabezpieczenia
+UZYCIE_S = 240.0             # świeżość `omp usage` w skrzynce (jedno zapytanie na tyle sekund, tylko w turze)
+SPRAWDZ_LIMIT_S = 60.0       # co tyle w turze skrzynka patrzy w zużycie
+OSTRZEZENIE_LIMITU = (
+    "(System: limit konta {dostawca} zużyty w {procent}%, odnowienie {godz}) Limit się kończy. Zabezpiecz pracę teraz: "
+    "zapisz w pliku stanu, co trwa i jak to wznowić (zadania na GPU, podagenci, pliki wyników), zadania w tle zostaw tak, "
+    "żeby dokończyły się bez Ciebie, albo zatrzymaj je czysto, nie startuj nowych podagentów i zakończ turę krótkim "
+    "raportem. Po odnowieniu limitu skrzynka sama wznowi pracę.")
+WZNOWIENIE_LIMITU = (
+    "Limit konta modelu odnowił się ({godz}). Poprzednia praca urwała się na limicie: sprawdź stan zadań w tle (GPU, "
+    "podagenci, pliki stanu), dokończ przerwaną pracę i odpowiedz na wiadomości, które czekały.")
+
+
+def koniec_limitu(blad: str, teraz: float, reset: float | None = None) -> float | None:
+    """Czas wznowienia po błędzie limitu konta (429 / rate_limit_error): `retry-after-ms` z błędu, inaczej znane
+    odnowienie okna, inaczej LIMIT_DOMYSLNIE_S; None = to nie limit."""
+    if not LIMIT_RE.search(blad or ""):
+        return None
+    m = PONOW_RE.search(blad)
+    if m:
+        return teraz + int(m.group(1)) / 1000.0
+    return reset if reset and reset > teraz else teraz + LIMIT_DOMYSLNIE_S
+
+
+def godzina(ts: float) -> str:
+    return time.strftime("%H:%M", time.localtime(ts))
+
+
+def uzycie_z_raportu(dane: dict, dostawca: str) -> dict | None:
+    """Najbardziej zużyte okno konta dostawcy z `omp usage --json`: {procent, reset, dostawca}; okna jednego modelu
+    (`scope.tier`) pomijane, bo limit całego konta zatrzymuje sesję."""
+    najw = None
+    for r in (dane or {}).get("reports") or []:
+        if r.get("provider") != dostawca:
+            continue
+        for lim in r.get("limits") or []:
+            if (lim.get("scope") or {}).get("tier"):
+                continue
+            frac = float((lim.get("amount") or {}).get("usedFraction") or 0)
+            reset = float((lim.get("window") or {}).get("resetsAt") or 0) / 1000.0
+            if najw is None or frac > najw["procent"] / 100:
+                najw = {"procent": round(frac * 100, 1), "reset": reset, "dostawca": dostawca}
+    return najw
+
+
+def uzycie_konta(w, dostawca: str, teraz: float | None = None) -> dict | None:
+    """Zużycie konta z pamięci `<skrzynka>/uzycie.json` (najwyżej UZYCIE_S); starsza pamięć odświeża się w tle
+    (`omp usage --json`, do 45 s), a odpowiedź od razu daje to, co jest."""
+    teraz = time.time() if teraz is None else teraz
+    plik = w.skrzynka / "uzycie.json"
+    try:
+        z = json.loads(plik.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        z = {}
+    if teraz - float(z.get("t") or 0) >= UZYCIE_S and teraz - float(z.get("proba") or 0) >= UZYCIE_S:
+        rdzen.zapisz_atomowo(plik, {**z, "proba": teraz})
+        threading.Thread(target=_odswiez_uzycie, args=(plik,), daemon=True).start()
+    return uzycie_z_raportu(z.get("dane") or {}, dostawca)
+
+
+def _odswiez_uzycie(plik: Path) -> None:
+    program = rdzen.program_omp()
+    if not program:
+        return
+    try:
+        r = subprocess.run([program, "usage", "--json"], capture_output=True, text=True, timeout=45)
+        dane = json.loads(r.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return
+    rdzen.zapisz_atomowo(plik, {"t": time.time(), "dane": {"reports": [
+        {"provider": x.get("provider"), "limits": x.get("limits")} for x in dane.get("reports") or []]}})
 
 
 def _modul_hq(nazwa: str, plik: str):
@@ -448,6 +526,8 @@ class Tura:
         self.cisza = False
         self.usuwane: dict[str, str] = {}          # id remove_queued_message → plik dopisku
         self.zatrzymana: float | None = None
+        self.blad_modelu = ""                     # errorMessage odpowiedzi modelu (np. 429 limitu konta)
+        self.limit_do: float | None = None         # tura padła na limicie konta: wznowienie po tym czasie
         self.sigterm = False
         self.blad, self.kod = "", 0
         self.koniec = False
@@ -566,6 +646,8 @@ class Tura:
             m = e.get("message") or {}
             tekst = _tekst(m)
             narzedzia = any(isinstance(c, dict) and c.get("type") == "toolCall" for c in m.get("content") or [])
+            if m.get("role") == "assistant" and m.get("errorMessage"):
+                self.blad_modelu = str(m["errorMessage"])
             if m.get("role") == "assistant" and narzedzia:
                 self.koncowe = []                     # tekst przy wywołaniu narzędzia to komentarz w trakcie, nie odpowiedź
             elif m.get("role") == "assistant" and tekst:
@@ -703,15 +785,19 @@ class Tura:
                 self.blad = "zatrzymana (stop z panelu)" if self.zatrzymana else "przerwana w omp"
             elif status == "error":
                 err = (self.wynik or {}).get("error")
-                self.blad = str(err.get("message") if isinstance(err, dict) else err or "błąd modelu")
+                self.blad = str(err.get("message") if isinstance(err, dict) else err or self.blad_modelu or "błąd modelu")
             elif not self.odpowiedz:
-                self.blad = "tura bez odpowiedzi"
+                self.blad = self.blad_modelu or "tura bez odpowiedzi"
             self.kod = 1 if self.blad else 0
         ok = not self.blad
+        if not ok and not self.zatrzymana:
+            self.limit_do = koniec_limitu(self.blad + " " + self.blad_modelu, time.time())
         z = {"typ": "koniec", "ok": ok, "kod": self.kod, "odpowiedz": self.odpowiedz if ok else ""}
         if not ok:
             z["blad"] = self.blad[-300:]
-        if ponowi:
+        if self.limit_do:                          # limit konta: wiadomości czekają w nowe/ do odnowienia
+            z.update(ponowi=True, limit_do=round(self.limit_do))
+        elif ponowi:
             z["ponowi"] = True
         self._zapisz(z)
         return ok
@@ -741,6 +827,8 @@ class Sesja:
         self.myslenie, self.fast = "", None        # z get_state procesu (do licznika panelu)
         self.ruch = time.time()
         self.bezczynna_s = w.zamykaj_bezczynna_min * 60 if w.zamykaj_bezczynna_min else BEZCZYNNA_S
+        self._limit_spr = 0.0                          # ostatnie sprawdzenie zużycia konta w turze
+        self._ostrzezono: float | None = None          # odnowienie okna, przed którym tura dostała już ostrzeżenie
 
     # ---- proces
     def proces(self, tura: bool = False) -> Rpc:
@@ -931,6 +1019,7 @@ class Sesja:
                         self.krok(t.termin(TIK_S))      # sklejone delty i czekające wyjście nie czekają tiku
                         t.w_terminie()
                         t.pilnuj()
+                        self.straz_limitu(t)
                 except BaseException:                 # restart skrzynki (SIGTERM): wiadomości zostają w nowe/
                     t.blad = "skrzynka zatrzymana w trakcie tury; wiadomości czekają w skrzynce"
                     t.zamknij(ponowi=True)
@@ -944,6 +1033,59 @@ class Sesja:
         self.po_turze(t, ok, round(time.time() - start))
         self.licz()
 
+    # ---- limit konta modelu
+    def straz_limitu(self, t: Tura) -> None:
+        """W turze co SPRAWDZ_LIMIT_S: zużycie okna konta od LIMIT_OSTRZEZ = jedno polecenie zabezpieczenia pracy
+        (steer) na okno; dane z `omp usage` w pamięci skrzynki, odświeżane w tle."""
+        teraz = time.time()
+        if teraz - self._limit_spr < SPRAWDZ_LIMIT_S or t.wynik is not None or t.zatrzymana or self.rpc is None:
+            return
+        self._limit_spr = teraz
+        model = rdzen.model_skrzynki(self.w) or next(
+            (a.split("=", 1)[1] for a in self.w.omp_arg if a.startswith("--model=")), "")
+        dostawca = model.split("/", 1)[0] if "/" in model else "anthropic"
+        u = uzycie_konta(self.w, dostawca, teraz)
+        if not u or u["procent"] < LIMIT_OSTRZEZ * 100 or u["reset"] == self._ostrzezono:
+            return
+        self._ostrzezono = u["reset"]
+        nazwa = {"anthropic": "Claude"}.get(dostawca, dostawca)
+        self.rpc.wyslij("steer", message=OSTRZEZENIE_LIMITU.format(dostawca=nazwa, procent=round(u["procent"]),
+                                                                   godz=godzina(u["reset"])))
+        log(self.w, f"tura {t.id}: limit konta {u['procent']}%, polecenie zabezpieczenia pracy "
+                    f"(odnowienie {godzina(u['reset'])})")
+
+    def na_limicie(self, t: Tura, wszystkie: list[tuple[Path, dict]], sekundy: int) -> None:
+        """Tura padła na limicie konta: wiadomości zostają w nowe/ (bez znaku „włączony”), stan skrzynki `limit`,
+        jedna wiadomość do tematu; pętla czeka do odnowienia i wznawia pracę sama."""
+        w = self.w
+        for p, m in wszystkie:
+            if p.exists() and "wlaczony" in m:
+                rdzen.zapisz_atomowo(p, {k: v for k, v in m.items() if k != "wlaczony"})
+        rdzen.zapisz_stan(w, limit={"do": t.limit_do, "od": time.time(), "tura": t.id})
+        log(w, f"tura {t.id}: limit konta po {sekundy} s, wiadomości czekają do {godzina(t.limit_do)}")
+        gdzie = t.gdzie or getattr(self, "ostatnie_gdzie", None)
+        if gdzie:
+            self.tg(f"⏸ {w.nazwa}: limit konta modelu. Wracam sam o {godzina(t.limit_do)}, wiadomości czekają "
+                    "w skrzynce.", *gdzie)
+
+    def czekaj_na_limit(self) -> float | None:
+        """Czas wznowienia, póki trwa limit konta; po nim stan bez limitu i wiadomość wznowienia w nowe/ (tura
+        rusza także wtedy, gdy nic innego nie czeka, bo praca urwała się w połowie)."""
+        lim = rdzen.czytaj_stan(self.w).get("limit")
+        if not isinstance(lim, dict):
+            return None
+        do = float(lim.get("do") or 0) + LIMIT_ZAPAS_S
+        if time.time() < do:
+            return do
+        w = self.w
+        rdzen.zapisz_stan(w, limit=None)
+        rdzen.zapisz_atomowo(w.nowe / f"limit-{int(time.time())}.json", {
+            "dopisek": w.klucz, "nazwa": w.nazwa, "tekst": WZNOWIENIE_LIMITU.format(godz=godzina(time.time())),
+            "media": [], "czas": time.strftime("%Y-%m-%d %H:%M:%S"), "zrodlo": "limit",
+            "chat_id": w.czat or "", "watek": w.watek or ""})
+        log(w, "limit konta odnowiony: wznawiam pracę")
+        return None
+
     def po_turze(self, t: Tura, ok: bool, sekundy: int) -> None:
         w = self.w
         # czekające i niewysłane dopiski, które model przeniósł do zrobione/ w trakcie tury: z powrotem do kolejki
@@ -955,6 +1097,9 @@ class Sesja:
                 if d["stan"] != "wlaczony" and d["p"].exists():
                     przenies(d["p"], d["m"], w.bledy, blad="zatrzymana przed dostarczeniem (stop z panelu)",
                              kod=1, tura=t.id)
+        if t.limit_do:
+            self.na_limicie(t, wszystkie, sekundy)
+            return
         if not wszystkie:
             log(w, f"tura {t.id} (omp ruszył sam): {'ok' if ok else 'błąd'} po {sekundy} s")
             # wynik zadania w tle po odpowiedzi tury (podagent, Gemini): tam, gdzie poszła ostatnia odpowiedź
@@ -1017,6 +1162,12 @@ class Sesja:
                     log(self.w, "terminal czeka na sesję: oddaję ją")
                     return 0
                 (self.w.skrzynka / rdzen.PLIK_ZATRZYMAJ).unlink(missing_ok=True)     # stop bez tury
+                do = self.czekaj_na_limit()
+                if do:                                 # limit konta: proces zamknięty, wiadomości czekają w nowe/
+                    if self.rpc is not None:
+                        self.zamknij_proces()
+                    time.sleep(min(5.0, max(0.2, do - time.time())))
+                    continue
                 wszystkie = wczytaj(self.w)
                 if wszystkie:
                     self.tura_z(wszystkie)
