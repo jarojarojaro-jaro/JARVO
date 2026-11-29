@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Listę do wyboru prowadzę skillem `lista-wyboru` (`lista.py`: plan kategorii i źródeł, model raz na sklep, sprawdzone linki, wynik ze stemplem „Lista sprawdzona: …”), a odpowiedź z listą bez stempla dostaje od panelu HQ jedno polecenie dokończenia.
 - Panel liczy czas kroków trwającej tury na bieżąco co sekundę, a Jarvo przy liście do wyboru liczy różne pozycje z wielu źródeł, nie warianty koloru, i nie kończy wcześniej z powodu liczby kroków.
 - `jarvo local-ai on` dodaje własne modele (serwer zgodny z OpenAI, np. llama-swap na GPU) jako dostawcę „Local AI” w wyborze modelu Jarva i agentów.
 - Wybór modelu w rozmowie Jarva nie pada po restarcie bramy, a restart bramy z `jarvo telefon` i `jarvo local-ai` czeka na koniec trwających rozmów.

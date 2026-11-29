@@ -239,8 +239,9 @@ Wszystkie źródła bez kluczy. Odmowa źródła = blokada, bez obchodzenia; opi
 Ekran: stałe zgody na działania w tle (`cua:<działanie>:background`) i na działania wejścia na wierzchu w aktywnym
 oknie (`cua:<działanie>:foreground`); okno na wierzch zatwierdza człowiek. Szczegóły: [KOMPUTER.md](KOMPUTER.md).
 
-Warsztat (`skills/warsztat/`): pakiet końcowy misji składa `pack.py`, PDF robi `to_pdf.py` (oba w `profiles/jarvo/scripts/`);
-wtyczka Hermesa `document-reader` czyta dokumenty.
+Warsztat (`skills/warsztat/`): pakiet końcowy misji składa `pack.py`, PDF robi `to_pdf.py` (oba w `profiles/jarvo/scripts/`),
+listę do wyboru sprawdza `lista-wyboru/scripts/lista.py` (plan, model raz na sklep, kategorie, źródła, linki zapytaniem
+jak przeglądarka, wynik ze stemplem); wtyczka Hermesa `document-reader` czyta dokumenty.
 
 Z katalogu wtyczek Hermesa do oceny w fazie 6: `afterforge` (zamienia porażki agentów
 w przejrzane testy regresji), `gonogo` (wynik evali → decyzja o wdrożeniu).

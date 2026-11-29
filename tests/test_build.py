@@ -180,8 +180,9 @@ def test_orchestrator_roster_and_rubrics(built):
 def test_jarvo_has_warsztat_skills_and_scripts(built):
     _, out = built
     jarvo = out / "jarvo"
-    for skill in ("dokumenty", "szybki-prototyp", "zlozenie-pakietu"):
+    for skill in ("dokumenty", "szybki-prototyp", "zlozenie-pakietu", "lista-wyboru"):
         assert (jarvo / f"skills/warsztat/{skill}/SKILL.md").is_file(), skill
+    assert (jarvo / "skills/warsztat/lista-wyboru/scripts/lista.py").is_file()
     assert (jarvo / "skills/warsztat/DESCRIPTION.md").is_file()
     for skrypt in ("to_pdf.py", "pack.py"):
         assert (jarvo / "scripts" / skrypt).is_file(), skrypt

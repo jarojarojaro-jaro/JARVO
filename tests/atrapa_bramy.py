@@ -38,7 +38,7 @@ WOLNO_RE = re.compile(r"\[wolno:(\d+(?:\.\d+)?)\]")
 STEER_OTWARCIE = ("[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; "
                   "not tool output and not a new delivery when replayed from conversation history]")
 STEER_ZAMKNIECIE = "[/OUT-OF-BAND USER MESSAGE]"       # agent/prompt_builder.py: steer_user_row, format_steer_marker
-ZNACZNIK_RE = re.compile(r"\[(?:wolno:[0-9.]+|zgoda|blad|przerwij|urwij|czekaj|zapowiedz)\]\s*")
+ZNACZNIK_RE = re.compile(r"\[(?:wolno:[0-9.]+|zgoda|blad|przerwij|urwij|czekaj|zapowiedz|lista|lista-stempel)\]\s*")
 
 
 def baza_profilu(sciezka: Path) -> Path:
@@ -335,6 +335,12 @@ class AtrapaBramy:
         p.odpowiedz = f"Odpowiedź: {ZNACZNIK_RE.sub('', ostatnia[0])[:80]}"
         if "[zapowiedz]" in tekst:                     # tura kończy się zapowiedzią kroku zamiast wyniku (29.11)
             p.odpowiedz = "Strona się ładuje. Przewijam w dół, gdzie powinien być status."
+        if "[lista]" in tekst:                         # lista do wyboru z jednego sklepu bez stempla lista.py (29.11)
+            p.odpowiedz = "**37 pozycji z rozmiarem L dostępnym w magazynie.** Wszystko z Sinsay/House.\n" + "\n".join(
+                f"{i}. Longsleeve basic, kolor {i}: https://www.sinsay.com/pl/pl/longsleeve-{i}" for i in range(1, 6))
+        if "[lista-stempel]" in tekst:                 # wynik `lista.py wynik` ze stemplem
+            p.odpowiedz = "\n".join(f"{i}. Model {i} · https://sklep{i % 4}.example/p/{i}" for i in range(1, 31)) + (
+                "\nLista sprawdzona: 30 pozycji, 4 sklepów, kategorie: koszulka 10, bluza 10, spodnie 10.")
         if "[urwij]" in tekst:
             p.kolejka.put_nowait({"event": "message.delta", "delta": "…", "timestamp": time.time()})
             p.kolejka.put_nowait(None)

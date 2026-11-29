@@ -259,6 +259,70 @@ def test_tura_konczaca_sie_zapowiedzia_kroku_dokancza_sie_sama(swiat):
     assert len(wlasciciel) == 1
 
 
+def test_zamowienie_listy_i_stempel_rozpoznane():
+    """29.11: właściciel zamówił 30-40 opcji wielkimi literami, bez polskich znaków i z literówkami, częściowo
+    w dopiskach; Jarvo oddał „37 pozycji” z jednego sklepu bez sprawdzenia skryptem `lista.py`."""
+    prz = M.przebiegi
+    for tekst, cytat in (
+            ("masz znalesc conjamniej 30/40 opcji do wyboru - intersuja mnie tylko meskie l", "30/40 opcji"),
+            ("MASZ ZNALESC CONJAMNIEJ 30/40 OPCJI DO WYBORU", "30/40 OPCJI"),
+            ("Znajdź 30-40 ofert, męskie L, bawełna.", "30-40 ofert"),
+            ("sprawdz zalando. 30 do 40 propozycji prosze", "30 do 40 propozycji"),
+            ("ZNALAZLES MIN37 pozycji czyli kilka kolorow jednego longsleeva", "37 pozycji"),
+            ("potrzebuję kilkadziesiąt różnych produktów z bawełny", "kilkadziesiąt różnych produktów"),
+            ("daj mi 20 fajnych opcji koszulek", "20 fajnych opcji")):
+        assert prz.zamowienie_listy(tekst) == cytat, tekst
+    for tekst in ("NA CO MI 93 KOSZULKI", "WPIERW ZNAJDZ SKLEPY POZNIEJ ZNAJDZ FILTRY - ZAPLANUJ PRACE",
+                  "TY MOZESZ SE WEJSC NA STRONE I SCROLLOWAC I PATRZEC, NIE MUSISZ MIEC JSONA W HTML",
+                  "daj 3 opcje na prezent", "o 18:30 spotkanie w sprawie oferty", "kup 2 koszulki", "masz 40 minut",
+                  "zrób 30 pompek", "30 adopcji", ""):
+        assert not prz.zamowienie_listy(tekst), tekst
+    jedna_marka = ("**37 pozycji z rozmiarem L dostępnym w magazynie.** Wszystko z Sinsay/House (LPP, Gdańsk).\n"
+                   + "\n".join(f"{i}. Longsleeve {i}: https://www.sinsay.com/pl/pl/l-{i}" for i in range(1, 38)))
+    assert prz.lista_w_odpowiedzi(jedna_marka) and not prz.stempel_listy(jedna_marka)
+    wynik = "\n".join(f"{i}. **Model {i}** · https://s{i % 5}.example/p/{i}" for i in range(1, 33))
+    stempel = "\nLista sprawdzona: 32 pozycji, 5 sklepów, kategorie: koszulka 8, bluza 8, spodnie 8, spodenki 8."
+    assert prz.stempel_listy(wynik + stempel)
+    assert not prz.stempel_listy("Lista sprawdzona: 32 pozycji, 5 sklepów, kategorie: koszulka 32.")  # stempel bez listy
+    assert not prz.lista_w_odpowiedzi("Założyłem zadanie: lista ubrań, wynik w ciągu godziny.")
+
+
+def test_lista_bez_stempla_dostaje_jedno_polecenie_dokonczenia(swiat):
+    """Lista do wyboru oddana bez stempla `lista.py wynik` dostaje od panelu jedno polecenie dokończenia skillem
+    lista-wyboru (bez nowej wiadomości właściciela); drugie nie przychodzi w tym samym łańcuchu."""
+    out = swiat.nowy("@teste2ea [lista] masz znalesc conjamniej 30/40 opcji do wyboru, meskie l")
+    wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "gotowe")
+    dalej = czekaj(lambda: next((q for q in swiat.sil.db.przebiegi_watku(wid) if q.get("ponowienie_z") == pid), None),
+                   10, "przebieg dokończenia listy")
+    prosba = (dalej.get("payload") or {}).get("prosba", "")
+    assert prosba.startswith("(System) Zamówienie listy do wyboru („30/40 opcji”)") and "lista-wyboru" in prosba
+    swiat.do_stanu(dalej["id"], "gotowe")
+    time.sleep(0.3)
+    assert len(swiat.sil.db.przebiegi_watku(wid)) == 2
+    wlasciciel = [x for x in swiat.k.get(f"{P}/rozmowy/{wid}/os").json()["pozycje"] if x["rodzaj"] == "wlasciciel"]
+    assert len(wlasciciel) == 1
+
+
+def test_lista_zamowiona_wczesniej_i_lista_ze_stemplem(swiat):
+    """Zamówienie z wcześniejszej wiadomości w wątku niesie się na poprawkę bez liczby („wejdź na stronę i przewijaj”);
+    lista ze stemplem `lista.py wynik` kończy łańcuch bez polecenia."""
+    out = swiat.nowy("@teste2ea masz znalezc conajmniej 30/40 opcji do wyboru")
+    wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "gotowe")
+    drugi = swiat.wyslij(wid, "@teste2ea [lista] wejdz na strone i scrolluj, nie musisz miec jsona").json()["przebiegi"][0]["id"]
+    swiat.do_stanu(drugi, "gotowe")
+    dalej = czekaj(lambda: next((q for q in swiat.sil.db.przebiegi_watku(wid) if q.get("ponowienie_z") == drugi), None),
+                   10, "przebieg dokończenia listy z wcześniejszego zamówienia")
+    assert "„30/40 opcji”" in dalej["payload"]["prosba"]
+    swiat.do_stanu(dalej["id"], "gotowe")
+    out = swiat.nowy("@teste2ea [lista-stempel] znajdz 30-40 ofert")
+    wid2, pid2 = out["watek"]["id"], out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid2, "gotowe")
+    time.sleep(0.3)
+    assert len(swiat.sil.db.przebiegi_watku(wid2)) == 1
+
+
 def test_rownolegle_i_kolejka_czlonka(swiat):
     out = swiat.nowy("@teste2ea @teste2eb [wolno:1] razem")
     wid = out["watek"]["id"]

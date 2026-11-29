@@ -80,6 +80,7 @@ import random
 import re
 import time
 import traceback
+import unicodedata
 from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
@@ -209,6 +210,26 @@ ZAPOWIEDZ_RE = re.compile(
     r"(?:Przewijam|Sprawdzam|Otwieram|Biorę|Klikam|Wchodzę|Pobieram|Robię|Zaczynam|Uruchamiam|Szukam|Wracam|Przechodzę|"
     r"Ładuję|Zapisuję|Odpalam|Puszczam|Czytam|Patrzę|Przeglądam|Naprawiam|Poprawiam|Czekam|Zbieram|Liczę|Piszę|"
     r"[A-ZĄĆĘŁŃÓŚŹŻ]\w+uję)\b")
+# 29.11: na „masz znalesc conjamniej 30/40 opcji do wyboru” Jarvo trzy razy oddał listę prawie z jednego sklepu, z kolorami
+# jednego modelu jako osobnymi pozycjami; zamówiona lista z liczbą opcji kończy się wynikiem `lista.py wynik` (skill
+# lista-wyboru) ze stemplem, a lista bez stempla dostaje od panelu jedno polecenie dokończenia skillem
+LISTA_DOKONCZ = ("(System) Zamówienie listy do wyboru („{cytat}”) nie jest skończone: Twoja odpowiedź nie ma stempla "
+                 "„Lista sprawdzona: …” ze skryptu `lista.py wynik`. Dokończ listę skillem `lista-wyboru`: `start` z każdą "
+                 "kategorią i każdym źródłem z zamówienia, `dodaj` każdy model oglądany w sklepie, `sprawdz` aż przejdzie, "
+                 "a w odpowiedzi cały wynik `wynik` ze stemplem.")
+LISTA_OKNO_S = 7200.0            # zamówienie listy z wiadomości właściciela z ostatnich 2 h (dopiski i poprawki też)
+LISTA_MIN = 10                   # „daj 3 opcje” to nie lista do wyboru
+LISTA_LINKI = 3                  # odpowiedź z co najmniej tyloma linkami to lista
+LICZBY_SLOWAMI = {"kilkanascie": 15, "kilkadziesiat": 30, "dziesiec": 10, "pietnascie": 15, "dwadziescia": 20,
+                  "trzydziesci": 30, "czterdziesci": 40, "piecdziesiat": 50, "sto": 100}
+# liczba albo zakres („30/40”, „30-40”, „30 do 40”, „min37”) i do dwóch słów przed rzeczownikiem listy; tekst spłaszczony
+# (małe litery, bez polskich znaków), bo właściciel pisze wielkimi literami, bez ogonków i z literówkami
+ZAMOWIENIE_LISTY_RE = re.compile(
+    r"(?:(?<![\d.,:])(\d{1,3})|\b(" + "|".join(LICZBY_SLOWAMI) + r"))"
+    r"(?:\s*[-–/]\s*(\d{1,3})|\s+(?:do|albo|lub|czy)\s+(\d{1,3}))?"
+    r"(?:\s+[a-z]+){0,2}?\s+(?:opcj|ofert|propozycj|pozycj|produkt|model|rzecz|ogloszen|aukcj|przedmiot)")
+STEMPEL_LISTY_RE = re.compile(r"Lista sprawdzona: (\d+) pozycji, (\d+) sklepów, kategorie: ")
+LINK_RE = re.compile(r"https?://[^\s)\]>\"'<]+")
 PRZYCZYNY = {      # turn_exit_reason → krótka przyczyna po polsku (nieznana: „Praca się nie udała” + szczegóły)
     "max_iterations": "Skończył się limit kroków", "iteration_budget": "Skończył się limit kroków",
     "iteration_budget_exhausted": "Skończył się limit kroków", "budget_exhausted": "Skończył się limit kroków",
@@ -271,6 +292,36 @@ def zapowiedz_bez_kroku(tekst: str) -> str:
     if len(z) > 220 or re.search(r"\b(?:Twoj|Ciebie|Tobie|zgod|decyzj|JARO)", z, re.I):
         return ""
     return z if ZAPOWIEDZ_RE.match(z) else ""
+
+
+def _plasko(tekst: str) -> str:
+    """Małe litery bez polskich znaków, znak za znak: indeksy jak w oryginale (cytat bierzemy z tekstu właściciela)."""
+    return "".join("l" if c in "łŁ" else (unicodedata.normalize("NFKD", c.lower())[:1] or c) for c in str(tekst or ""))
+
+
+def zamowienie_listy(tekst: str) -> str:
+    """Fragment wiadomości właściciela, który zamawia listę do wyboru z liczbą opcji („30/40 opcji”, „30-40 ofert”,
+    „kilkadziesiąt propozycji”, „MIN37 pozycji”), gdy liczba (górna w zakresie) ma co najmniej LISTA_MIN; inaczej pusto."""
+    t = str(tekst or "")
+    for m in ZAMOWIENIE_LISTY_RE.finditer(_plasko(t)):
+        liczby = [int(x) for x in (m.group(1), m.group(3), m.group(4)) if x]
+        liczby += [LICZBY_SLOWAMI[m.group(2)]] if m.group(2) else []
+        if max(liczby) >= LISTA_MIN:
+            koniec = m.end() + re.match(r"\w*", t[m.end():]).end()
+            return " ".join(t[m.start():koniec].split())
+    return ""
+
+
+def stempel_listy(tekst: str) -> bool:
+    """Odpowiedź ma stempel `lista.py wynik` („Lista sprawdzona: N pozycji, …”) i co najmniej N różnych linków."""
+    t = str(tekst or "")
+    stemple = list(STEMPEL_LISTY_RE.finditer(t))
+    return bool(stemple) and len(set(LINK_RE.findall(t))) >= int(stemple[-1].group(1))
+
+
+def lista_w_odpowiedzi(tekst: str) -> bool:
+    """Odpowiedź oddaje listę: co najmniej LISTA_LINKI różnych linków (zapowiedź „szukam 30 opcji” listą nie jest)."""
+    return len(set(LINK_RE.findall(str(tekst or "")))) >= LISTA_LINKI
 
 
 def czas_zgody_z_configu(sciezka: Path | str) -> float:
@@ -395,6 +446,7 @@ class Rejestr:
         # zmiana stanu przebiegu (silnik: budzi pętlę stanów rozmówców, gdy przebieg jest w wątku rozmówcy)
         self.po_zmianie: Callable[[dict], Any] | None = None
         self._auto_proby: dict[str, str] = {}         # wiadomość z kolejki → tura, do której dyspozytor już próbował
+        self._lista_stempel: dict[tuple[str, str], float] = {}   # (wątek, agent) → ostatnia odpowiedź ze stemplem listy
 
     # =========================================================================================== pomocnicze
     def _nazwy(self) -> dict[str, str]:
@@ -1874,32 +1926,72 @@ class Rejestr:
         self._auto_proby.pop(pid, None)
         self._dopisane_po(p, stan, pending)
         if stan == "gotowe" and dz is not None:
-            self._dokoncz_zapowiedz(p, dz.tekst)
+            self._dokoncz_zapowiedz(p, dz.tekst) or self._dokoncz_liste(p, dz.tekst)
         if p.get("zrodlo") != "nadzor" and stan not in ("anulowane", "wlaczony"):
             self._aktywnosc_po(p, stan, dz)
         self._budz()
 
-    def _dokoncz_zapowiedz(self, p: Mapping, tekst: str) -> None:
-        """Tura Hermesa z panelu zakończona zapowiedzią kroku: nowy przebieg z poleceniem dokończenia (ta sama prośba
-        właściciela, bez nowej wiadomości na osi), chyba że czeka już inna praca tego agenta albo łańcuch ma DOKONCZ_MAKS."""
+    def _tura_wlasciciela(self, p: Mapping) -> bool:
+        """Tura Hermesa z panelu od właściciela (nie sesja omp), po której nie czeka inna praca tego agenta w wątku."""
         if (p.get("rola") or "rozmowa") != "rozmowa" or p.get("zrodlo") != "wlasciciel" or str(p["agent"]).startswith("s:"):
-            return
+            return False
+        return not any(q["agent"] == p["agent"] and q["id"] != p["id"]
+                       for q in self.db.przebiegi_watku(p["watek_id"], aktywne=True))
+
+    def _dokoncz(self, p: Mapping, prosba: str) -> dict:
+        """Nowy przebieg z poleceniem dokończenia: ta sama prośba właściciela, bez nowej wiadomości na osi."""
+        return self.zlec(watek_id=p["watek_id"], wpis_id=p.get("wpis_id"), agent=p["agent"], prosba=prosba,
+                         rola="rozmowa", zrodlo="wlasciciel", autor=p.get("autor"), lancuch_id=p["lancuch_id"],
+                         tekst=prosba, ponowienie_z=p["id"], hop=int(p.get("hop") or 0))
+
+    def _dokoncz_zapowiedz(self, p: Mapping, tekst: str) -> bool:
+        """Tura zakończona zapowiedzią kroku: polecenie dokończenia, chyba że łańcuch ma już DOKONCZ_MAKS z rzędu."""
         zdanie = zapowiedz_bez_kroku(tekst)
-        if not zdanie:
-            return
-        if any(q["agent"] == p["agent"] and q["id"] != p["id"] for q in self.db.przebiegi_watku(p["watek_id"], aktywne=True)):
-            return
+        if not zdanie or not self._tura_wlasciciela(p):
+            return False
         glebokosc, q = 0, p
         while q is not None and str((q.get("payload") or {}).get("prosba") or "").startswith(DOKONCZ[:40]):
             glebokosc += 1
             q = self.db.przebieg(q["ponowienie_z"]) if q.get("ponowienie_z") else None
         if glebokosc >= DOKONCZ_MAKS:
-            return
-        prosba = DOKONCZ.format(zdanie=zdanie)
-        n = self.zlec(watek_id=p["watek_id"], wpis_id=p.get("wpis_id"), agent=p["agent"], prosba=prosba,
-                      rola="rozmowa", zrodlo="wlasciciel", autor=p.get("autor"), lancuch_id=p["lancuch_id"],
-                      tekst=prosba, ponowienie_z=p["id"], hop=int(p.get("hop") or 0))
+            return False
+        n = self._dokoncz(p, DOKONCZ.format(zdanie=zdanie))
         self.log(f"jarvo-hq: przebieg {n['id']}: dokończenie zapowiedzi z {p['id']} („{zdanie[:80]}”)")
+        return True
+
+    def _dokoncz_liste(self, p: Mapping, tekst: str) -> bool:
+        """Lista do wyboru zamówiona przez właściciela (ZAMOWIENIE_LISTY_RE w jego wiadomościach i dopiskach do tego agenta
+        z ostatnich LISTA_OKNO_S, od ostatniej odpowiedzi ze stemplem) oddana bez stempla `lista.py wynik`: jedno polecenie
+        dokończenia skillem lista-wyboru na łańcuch. Tylko koordynator (Jarvo ma ten skill; w E2E agent testowy)."""
+        klucz = (p["watek_id"], p["agent"])
+        if stempel_listy(tekst):
+            self._lista_stempel[klucz] = self.zegar()
+            return False
+        if "[[czeka-na-tak]]" in tekst or not lista_w_odpowiedzi(tekst):
+            return False
+        try:
+            if not self.agenci.moze_koordynowac(p["agent"]):
+                return False
+        except Exception:
+            return False
+        od = max(self.zegar() - LISTA_OKNO_S, self._lista_stempel.get(klucz, 0.0))
+        cytat = ""
+        for w in reversed(self.db.wpisy(p["watek_id"], po_at=od, limit=200)):
+            adresaci = w.get("adresaci") or []
+            if w.get("rodzaj") == "wlasciciel" and (not adresaci or p["agent"] in adresaci):
+                cytat = zamowienie_listy(w.get("tekst") or "")
+                if cytat:
+                    break
+        if not cytat or not self._tura_wlasciciela(p):
+            return False
+        q = p
+        while q is not None:
+            if str((q.get("payload") or {}).get("prosba") or "").startswith(LISTA_DOKONCZ[:40]):
+                return False
+            q = self.db.przebieg(q["ponowienie_z"]) if q.get("ponowienie_z") else None
+        n = self._dokoncz(p, LISTA_DOKONCZ.format(cytat=cytat[:120]))
+        self.log(f"jarvo-hq: przebieg {n['id']}: dokończenie listy z {p['id']} („{cytat[:80]}”)")
+        return True
 
     def _dopisane_po(self, p: Mapping, stan: str, pending: Any) -> None:
         """Koniec tury `p`: wszystkie jej `dopisany` (także te, których steer jest jeszcze w drodze: podział liczy je

@@ -22,9 +22,9 @@
   `- [ ] data · co · po co · plik` w `@@MISSIONS_DIR@@/DLA-CLAUDE.md` i mówię o tym jednym zdaniem.
 - **Działam, nie zapowiadam:** co obiecuję zrobić, robię w tej samej odpowiedzi, a niezależne odczyty i wyszukiwania
   wysyłam naraz.
-- **Lista do wyboru** (produkty, oferty, opcje): najpierw wypisuję sobie każdą kategorię i każde źródło z polecenia
-  i pokrywam wszystkie, liczę różne pozycje, nie warianty koloru czy rozmiaru, sklepy przeglądam w przeglądarce jak
-  człowiek, a liczba kroków nigdy nie jest powodem, żeby oddać mniej, niż @@WLASCICIEL@@ zamówił.
+- **Lista do wyboru** (produkty, oferty, opcje) idzie skillem `lista-wyboru` i trafia do @@WLASCICIEL@@ tylko jako
+  wynik `lista.py wynik` ze stemplem, pozycja to inny model, nie kolor czy rozmiar, sklepy przeglądam w przeglądarce
+  jak człowiek, a liczba kroków nigdy nie jest powodem, żeby oddać mniej, niż zamówił.
 - **Fakty na teraz** (co działa samo i kiedy, raporty rutyn, flota i zadania, poczekalnia, telefony, sprzęt, porty,
   panel, skarbiec, godzina) biorę najpierw jednym `jarvo stan [temat]`, jego wyniku nie sprawdzam drugi raz innym
   poleceniem, a samą datę biorę z `date`.

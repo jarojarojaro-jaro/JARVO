@@ -342,6 +342,7 @@ albo robi zadanie sam (szybkie i przekrojowe) z adnotacją „poza snajperami”
 | aplikacja mobilna, „czy potrzebujemy aplikacji”, PWA czy natywna, App Store, Google Play, audyt aplikacji | `jarvo-mobile` |
 | kliknij w panelu albo programie w przeglądarce, wypełnij formularz, przejdź stronę jak klient, przepisz z ekranu, załóż konto, zaloguj się, telefon, gdzie nie ma API | `jarvo` sam (gdy Komputer jest włączony); dłuższe niż kilka minut: karta przypisana do siebie (`assignee: jarvo`); wysyłka i publikacja bez pytania, płatność tylko z `ZGODA WŁAŚCICIELA` w karcie |
 | szybkie sprawy, dokumenty, konwersje, sklejanie wyników, prototyp na szybko, organizacja, „ogarnij” | `jarvo` sam (skille `warsztat/`: `dokumenty`, `szybki-prototyp`, `zlozenie-pakietu`) |
+| lista do wyboru: „znajdź 30/40 opcji”, oferty, produkty z kilku sklepów | `jarvo` sam (skill `warsztat/lista-wyboru`: odpowiedź to wynik `lista.py wynik` ze stemplem „Lista sprawdzona: …”; lista bez stempla dostaje od panelu HQ jedno polecenie dokończenia) |
 
 ---
 

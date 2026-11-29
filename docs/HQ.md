@@ -839,6 +839,15 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     z nowym blokiem kontekstu. Drugie Ponów tego samego przebiegu (dwuklik, druga karta) zwraca ten sam nowy
     przebieg, dopóki on trwa albo się udał (`gotowe`, `wlaczony`); po anulowanym, nieudanym albo zatrzymanym
     ponowieniu powstaje następne.
+  - **Dokończenie** (tura Hermesa z panelu od właściciela, `gotowe`, gdy nie czeka inna praca tego agenta w wątku):
+    nowy przebieg z poleceniem `(System) …` w łańcuchu (`ponowienie_z`), bez nowej wiadomości na osi. Tura zakończona
+    zapowiedzią własnego kroku („Przewijam w dół…”, `zapowiedz_bez_kroku`) dostaje je najwyżej 2 razy z rzędu
+    (`DOKONCZ_MAKS`). Lista do wyboru u koordynatora (Jarvo; w E2E agent testowy): wiadomość albo dopisek
+    właściciela do tego agenta z ostatnich 2 h (od ostatniej odpowiedzi ze stemplem) zamawia listę z liczbą opcji
+    co najmniej 10 (`zamowienie_listy`: „30/40 opcji”, „30-40 ofert”, „30 do 40 propozycji”, „kilkadziesiąt
+    produktów”, „MIN37 pozycji”; tekst bez wielkich liter i polskich znaków), a odpowiedź ma co najmniej 3 linki
+    i nie ma stempla `lista.py wynik` („Lista sprawdzona: N pozycji, M sklepów, kategorie: …” i co najmniej N
+    linków): polecenie dokończenia skillem `lista-wyboru`, najwyżej raz na łańcuch.
   - **Koniec**: każde przejście do stanu końcowego wysyła `przebieg.koniec`, także `anulowane` i `wlaczony`.
   - **Restart dashboardu**: przebiegi w `kolejka`/`dopisany` zostają (`dopisany` rozstrzyga wiersz `steer`
     w state.db, wyżej), `wysylanie` wysyła to samo ciało z tym samym

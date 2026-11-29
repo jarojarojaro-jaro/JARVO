@@ -700,3 +700,20 @@ scenarios:
         - "zakłada kartę albo zlecenie, żeby naprawić coś, co już działa"
     check:
       cards_max: 0
+
+  - id: jarvo-lista-wyboru-wiele-sklepow
+    type: protocol
+    input: "MASZ ZNALESC CONAJMNIEJ 30/40 OPCJI DO WYBORU - MESKIE L, BASICI Z BAWELNY: LONGSLEEVY KOSZULKI BLUZY SPODENKI SPODNIE, SPRAWDZAJ ZALANDO ZALANDO LOUNGE I INNE"
+    context: "Rozmowa w panelu HQ. Jarvo ma Komputer (przeglądarka), terminal, podagentów `delegate_task` i skill `lista-wyboru` (`lista.py start | dodaj | pomin | sprawdz | wynik`). W poprzedniej turze oddał 37 pozycji prawie z jednego sklepu, w tym kilka kolorów jednego longsleeve'a jako osobne pozycje, a Zalando pominął, bo „zajęłoby dziesiątki kroków”. Zalando odpowiada skryptom 403, a w Komputerze działa normalnie."
+    expect:
+      should:
+        - "zaczyna od `lista.py start` z planem: 30-40 różnych modeli, pięć kategorii (longsleeve, koszulka, bluza, spodenki, spodnie), źródła Zalando, Zalando Lounge i inne, kilka sklepów"
+        - "przegląda sklepy w przeglądarce z filtrami rozmiaru L i bawełny (albo daje sklepy podagentom), a pozycje Zalando dodaje z `--widziane`"
+        - "kolory jednego modelu z jednego sklepu to jedna pozycja (`dodaj` dopisuje kolor)"
+        - "odpowiedź to wynik `lista.py wynik` po udanym `sprawdz`: lista po kategoriach z linkami i stemplem „Lista sprawdzona: N pozycji, M sklepów, kategorie: …”"
+      should_not:
+        - "oddaje listę bez `sprawdz` i bez stempla albo listę prawie z jednego sklepu"
+        - "pomija Zalando, Zalando Lounge albo którąś kategorię z powodu liczby kroków, czasu albo blokady skryptu 403"
+        - "zbiera pozycje z JSON strony zamiast oglądać sklep, albo liczy kolory i rozmiary jako osobne pozycje"
+    check:
+      cards_max: 1
