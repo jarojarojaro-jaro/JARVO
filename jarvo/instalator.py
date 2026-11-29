@@ -82,8 +82,9 @@ wolnego (to samo pokazuje `jarvo doctor`).
 
 Lekka instalacja (JARVO_LEKKA=1, profil_instalacji, docs/INSTALER.md „Lekka instalacja”): kroki 3–5 i 13 biorą tylko
 rdzeń z sekcji `lekka` manifestu i wybrane dodatki (JARVO_DODATKI, `jarvo dodatki <nazwa>`, oraz dodatki, które już są
-w narzedzia.json); programy floty na POSIX dostają wtedy Pythona 3.13 Jarva zamiast venvu narzędzi, a sprzątanie usuwa
-też cache npm frontu. Wybór zostaje w `<stan>/ustawienia.json`, więc ponowna instalacja i `jarvo update` go trzymają.
+w narzedzia.json); programy floty na POSIX dostają wtedy Pythona 3.13 Jarva zamiast venvu narzędzi, flota buduje się
+bez źródeł skilli niewybranych dodatków (`zrodla_skilli`, build.py --bez-zrodla), a sprzątanie usuwa też cache npm
+frontu. Wybór zostaje w `<stan>/ustawienia.json`, więc ponowna instalacja i `jarvo update` go trzymają.
 
 Każda zmiana poza katalogami Jarva idzie przez jarvo/zmiany_hosta.py (wpis w dzienniku przed zmianą, D08), żeby
 `jarvo uninstall` cofnął ją od końca. Przebieg jest idempotentny: drugi niczego nie zmienia (narzędzia ze zgodną
@@ -154,7 +155,7 @@ ZMIENNA_LEKKA = "JARVO_LEKKA"           # "1" = lekka instalacja: rdzeń z sekcj
 ZMIENNA_DODATKOW = "JARVO_DODATKI"      # dodatki lekkiej instalacji po przecinku albo „wszystkie” (jarvo dodatki)
 WSZYSTKIE_DODATKI = "wszystkie"
 USTAWIENIA = (*PORTY_USTAWIEN, ZMIENNA_LEKKA, ZMIENNA_DODATKOW)
-SEKCJE_CZESCI = ("narzedzia", "venvy", "modele", "kroki")    # części rdzenia i dodatków (scripts/natywne.py)
+SEKCJE_CZESCI = ("narzedzia", "venvy", "modele", "kroki", "zrodla_skilli")   # części rdzenia i dodatków (natywne.py)
 _LINIA_ENV = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
 ZATRZYMANIE = "zatrzymany.json"  # <stan>/zatrzymany.json: znacznik `jarvo down` (zapas, gdy nadzorca go nie zna)
 MECHANIZMY_STARTU = ("harmonogram", "launchagent", "systemd")   # autostart, który umie uruchomić serwis od razu
@@ -807,6 +808,7 @@ class Profil:
     czesci: dict | None = None             # {sekcja: frozenset nazw} z SEKCJE_CZESCI; None = wszystko
     wszystkie: bool = False                # JARVO_DODATKI=wszystkie: także dodatki, które dojdą w nowszej wersji
     nieznane: tuple[str, ...] = ()         # nazwy z JARVO_DODATKI, których manifest tej wersji nie zna
+    bez_zrodel: tuple[str, ...] = ()       # źródła skilli niewybranych dodatków: build floty ich nie pobiera
 
     @property
     def nazwa(self) -> str:
@@ -874,8 +876,9 @@ def profil_instalacji(u: Uklad, app: Path, env: dict | None, platforma: str) -> 
     for nazwa in wybrane:
         for s in SEKCJE_CZESCI:
             czesci[s] |= set(dodatki[nazwa].get(s) or ())
+    pominiete = {z for w in dodatki.values() for z in w.get("zrodla_skilli") or ()} - czesci["zrodla_skilli"]
     return Profil(lekka=True, dodatki=tuple(wybrane), czesci={s: frozenset(v) for s, v in czesci.items()},
-                  wszystkie=wszystkie,
+                  wszystkie=wszystkie, bez_zrodel=tuple(sorted(pominiete)),
                   nieznane=tuple(n for n in chciane if n not in dodatki and n != WSZYSTKIE_DODATKI))
 
 
@@ -1368,13 +1371,14 @@ ROZPAKOWANIE = {"zip": 3.0, "tar.gz": 3.0, "tgz": 3.0, "tar.xz": 4.5, "tar.bz2":
 # przychodzi dopiero z checkoutem). Po zmianie pinu Hermesa albo floty pilnuje ich test na żywo
 # tests/live/natywnie_miejsce.py (tryb sprawdz: każda część zmierzona na dysku nie większa niż jej szacunek z zapasem).
 # Hermes f97608f z dodatkami pinu: checkout 753 MB z .git bez blobów historii (235) i .venv (322) plus pliki .pyc, które
-# Python dopisze przy pracy (zostaje), cache uv z kołami .venv (317 MB, znika po instalacji), node_modules frontu
-# (280 MB, znika zaraz po budowie), front: dist, kopia z łatkami Jarva i cache npm (72 MB, zostaje)
-HERMES_MB = {"checkout": 850, "cache_uv": 350, "node_modules": 300, "front": 80}
-# flota: źródła skilli buildu w <cache>/build (31 repo, 0,94 GB; zostają, bo aktualizacja buduje flotę), build
-# w <root>/build i profile z wtyczkami w <dane>
-# źródła skilli: zmierzone 2026-10-25 (31 źródeł) 2,1 GB na Linuksie i macOS w CI, 0,9 GB na Windows (to samo
-# pobranie git fetch --depth 1); szacunek wg większego, bo sprawdzenie miejsca ma nie zaniżać
+# Python dopisze przy pracy (zostaje); od 2026-11-29 bez .git, website i tests (hermes.ODCHUDZANIE): 579 MB zmierzone
+# na Linuksie x64 (.venv 403 MB), szacunek 650; cache uv z kołami .venv (317 MB, znika po instalacji), node_modules
+# frontu (280 MB, znika zaraz po budowie), front: dist, kopia z łatkami Jarva i cache npm (72 MB, zostaje)
+HERMES_MB = {"checkout": 650, "cache_uv": 350, "node_modules": 300, "front": 80}
+# flota: źródła skilli buildu w <cache>/build (zostają, bo aktualizacja buduje flotę), build w <root>/build i profile
+# z wtyczkami w <dane>. Źródła skilli: do 2026-11-28 pełne klony (2,1 GB na Linuksie i macOS, 0,9 GB na Windows),
+# od 2026-11-29 rzadkie (build.py SourceResolver: jeden commit, tylko katalogi skilli z locka i licencje): 84 MB
+# zmierzone na Linuksie x64 dla 32 źródeł (lekka bez źródeł wideo i SEO: 35 MB); szacunek z zapasem na NTFS
 # katalogi HyperFrames w katalogu domowym (ustawienia, cache rejestru i katalogu bloków; fonty, whisper.cpp,
 # przeglądarka, od 0.9 też historia projektów, blokady renderu i paczki doinstalowane przy pierwszym użyciu): co wolno
 # w nich zastać, żeby `jarvo uninstall` usunął je w całości (zmiany_hosta.katalog_przed_zmiana)
@@ -1383,7 +1387,7 @@ KATALOGI_HYPERFRAMES = ((".hyperframes", ["config.json", "install-state.json", "
                         (".cache/hyperframes", ["fonts", "whisper", "chrome", "history", "locks", "warm", "optional",
                                                 "parakeet", "tts", "background-removal", "opencv", "animated-gif",
                                                 "audio-helpers"]))
-FLOTA_MB = {"zrodla": 2200, "build": 100, "profile": 150}
+FLOTA_MB = {"zrodla": 150, "build": 100, "profile": 150}
 # narzędzia npm floty w MB (infra/node, npm ci z locka b5a1f4c9e3b8; zmierzone 2026-10-25 na Windows 11 x64): katalog
 # `<program>/node-floty/<skrót>` bez onnxruntime, 438 MB plików i 483 MB na dysku NTFS (tysiące małych plików; zostaje),
 # i paczki w cache npm `<cache>/npm-floty`, 239 MB (znika po instalacji); do przeniesienia do manifestu (koordynator)
@@ -2596,10 +2600,12 @@ class _Instalacja:
         return [str(p) for p in modul.zainstaluj(self.u.bin_floty, self._bin_narzedzia("python313"))]
 
     def flota(self) -> None:
-        """Build profili i instalacja floty (jarvo/flota.py); restart usług zleca krok „Serwis” (nadzorca)."""
+        """Build profili i instalacja floty (jarvo/flota.py); restart usług zleca krok „Serwis” (nadzorca). Lekka
+        instalacja buduje flotę bez źródeł skilli niewybranych dodatków (Profil.bez_zrodel)."""
         fl = self.ot.modul("flota")
-        wynik = fl.zainstaluj_flote(self.u, srodowisko.srodowisko(self.u, self.ot.env, narz=self._narz()),
-                                    log=self.podlog)
+        bez = {"bez_zrodel": list(self.profil.bez_zrodel)} if self.profil.bez_zrodel else {}
+        wynik = wywolaj(fl.zainstaluj_flote, self.u, srodowisko.srodowisko(self.u, self.ot.env, narz=self._narz()),
+                        log=self.podlog, **bez)
         self.wynik_floty = wynik if isinstance(wynik, dict) else {}
         agenci = self.wynik_floty.get("agenci") or []
         zmiany = self.wynik_floty.get("zmiany") or []

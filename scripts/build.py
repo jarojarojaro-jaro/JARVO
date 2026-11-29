@@ -29,7 +29,9 @@ Kroki dla każdego aktywnego agenta z fleet.yaml:
   4. config.yaml: podstawienie tokenów @@...@@ (modele, katalogi, strefa czasowa) i wartości układu,
   5. skille zewnętrzne z vendor/skills.lock.yaml (+ licencje, + DESCRIPTION.md kategorii); każdy przechodzi
      skan bezpieczeństwa (scripts/skan_skilli.py): high/critical bez wyjątku z vendor/skan-wyjatki.yaml
-     zatrzymuje build; wspólne skille Jarva (shared/skills) dostają tokeny jak skille własne,
+     zatrzymuje build; wspólne skille Jarva (shared/skills) dostają tokeny jak skille własne; klony źródeł w --cache
+     są rzadkie (jeden commit, tylko katalogi skilli z locka i licencje), klony spoza locka build usuwa, a źródła
+     z --bez-zrodla (lekka instalacja) pomija,
   6. dla Jarva: skill `roster` i rubryki sędziego generowane z fleet.yaml i quality/rubric.md,
   7. cron/jobs.yaml → cron/jobs.json (przez API crona Hermesa, stałe ID zadań).
 
@@ -46,6 +48,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -575,15 +578,42 @@ def z_aktualizacjami(cel: str, aktualizacje: str) -> str:
 
 # ------------------------------------------------------------------------ vendoring
 
-class SourceResolver:
-    """Zwraca katalog z drzewem źródła skilli (hermes-tree albo repo git na commicie)."""
+# Klon źródła skilli w cache (`<cache>/<nazwa>@<rev12>`): jeden commit bez historii (--depth 1), bez blobów poza
+# ścieżkami, które build kopiuje (--filter=blob:none i sparse checkout: katalogi skilli z locka, plik licencji, NOTICE).
+# Pełny klon hyperframes zajmował 402 MB, rzadki 7 MB. Wzorce leżą w `.git/` jako ZNACZNIK_RZADKI: klon bez znacznika
+# (pełny, ze starszej wersji) zastępuje rzadki, a inne wzorce (nowy skill z tego samego commitu) dociągają pliki.
+ZNACZNIK_RZADKI = "jarvo-rzadki"
+NOTICE = ("NOTICE", "NOTICE.md", "NOTICE.txt")
 
-    def __init__(self, lock: dict, hermes_src: Path | None, cache: Path, local_src: dict[str, Path]):
+
+def wzorce_zrodla(lock: dict, name: str) -> list[str] | None:
+    """Wzorce sparse checkout (bez stożka) dla źródła `name`: katalogi skilli wszystkich agentów z locka, licencja
+    i NOTICE z korzenia; None, gdy któryś skill to cały korzeń repo (wtedy klon bez sparse)."""
+    sciezki = sorted({str(e["path"]).strip("/") for wpisy in (lock.get("agents") or {}).values()
+                      for e in wpisy or [] if e.get("source") == name})
+    if any(p in ("", ".") for p in sciezki):
+        return None
+    spec = lock["sources"][name]
+    pliki = [spec["license_file"]] if spec.get("license_file") and spec["license_file"] != "per-skill" else []
+    return [f"/{p}/" for p in sciezki] + [f"/{p}" for p in [*pliki, *NOTICE]]
+
+
+class SourceResolver:
+    """Zwraca katalog z drzewem źródła skilli (hermes-tree albo repo git na commicie). Źródła z `pomin` (lekka
+    instalacja: skille, które służą tylko dodatkom, np. wideo albo SEO) nie są pobierane ani kopiowane."""
+
+    def __init__(self, lock: dict, hermes_src: Path | None, cache: Path, local_src: dict[str, Path],
+                 pomin: tuple[str, ...] | list[str] = ()):
+        self.lock = lock
         self.sources = lock.get("sources", {})
         self.hermes_src = hermes_src
         self.cache = cache
         self.local_src = local_src
+        self.pomin = frozenset(pomin)
         self._resolved: dict[str, Path] = {}
+
+    def katalog(self, name: str) -> Path:
+        return self.cache / f"{name}@{self.sources[name]['rev'][:12]}"
 
     def resolve(self, name: str) -> Path:
         if name in self._resolved:
@@ -601,15 +631,59 @@ class SourceResolver:
             if head != spec["rev"]:
                 raise SystemExit(f"Lokalne źródło {name} jest na {head}, lock wymaga {spec['rev']}.")
         else:
-            path = self.cache / f"{name}@{spec['rev'][:12]}"
-            if not (path / ".git").exists():
-                path.parent.mkdir(parents=True, exist_ok=True)
-                _git(["init", "-q", str(path)])
-                _git(["remote", "add", "origin", spec["repo"]], cwd=path)
-                _git(["fetch", "-q", "--depth", "1", "origin", spec["rev"]], cwd=path)
-                _git(["checkout", "-q", "FETCH_HEAD"], cwd=path)
+            path = self.katalog(name)
+            self._klon(path, spec, wzorce_zrodla(self.lock, name))
         self._resolved[name] = path
         return path
+
+    def _klon(self, path: Path, spec: dict, wzorce: list[str] | None) -> None:
+        """Rzadki klon jednego commitu (opis przy ZNACZNIK_RZADKI); gotowy z tymi samymi wzorcami zostaje bez gita."""
+        znacznik = path / ".git" / ZNACZNIK_RZADKI
+        tresc = "".join(f"{w}\n" for w in wzorce) if wzorce else "*\n"
+        if path.exists() and not znacznik.is_file():
+            _usun_klon(path)                       # pełny klon starszej wersji buildu albo resztki przerwanego
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _git(["init", "-q", str(path)])
+            _git(["remote", "add", "origin", spec["repo"]], cwd=path)
+            _git(["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", spec["rev"]], cwd=path)
+            if wzorce:
+                _git(["config", "core.sparseCheckout", "true"], cwd=path)
+                zapisz(path / ".git" / "info" / "sparse-checkout", tresc)
+            _git(["checkout", "-q", "FETCH_HEAD"], cwd=path)
+        elif znacznik.read_text(encoding="utf-8") != tresc:
+            _git(["config", "core.sparseCheckout", "true" if wzorce else "false"], cwd=path)
+            if wzorce:                             # nowy skill z tego samego commitu: git dociąga jego pliki
+                zapisz(path / ".git" / "info" / "sparse-checkout", tresc)
+            _git(["read-tree", "-mu", "HEAD"], cwd=path)
+        else:
+            return
+        zapisz(znacznik, tresc)
+
+    def sprzataj(self) -> list[str]:
+        """Usuwa z cache klony `<nazwa>@<rev>` spoza locka (stare wersje źródeł) i źródeł z `pomin`; zwraca nazwy."""
+        if not self.cache.is_dir():
+            return []
+        zostaja = {self.katalog(n).name for n, s in self.sources.items()
+                   if s.get("type") == "git" and n not in self.pomin}
+        usuniete = []
+        for p in sorted(self.cache.iterdir()):
+            if "@" in p.name and p.is_dir() and not p.is_symlink() and p.name not in zostaja:
+                _usun_klon(p)
+                usuniete.append(p.name)
+        return usuniete
+
+
+def _usun_klon(path: Path) -> None:
+    """Klon źródła z cache: pliki paczek gita są tylko do odczytu (Windows ich wprost nie usunie), więc przy błędzie
+    zdejmujemy atrybut i ponawiamy."""
+    def ponow(funkcja, sciezka, _blad) -> None:
+        os.chmod(sciezka, stat.S_IWRITE | stat.S_IREAD)
+        funkcja(sciezka)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=ponow)
+    else:                                          # pragma: no cover - Python obrazu sprzed 3.12
+        shutil.rmtree(path, onerror=ponow)
 
 
 def _git(args: list[str], cwd: Path | None = None) -> str:
@@ -633,9 +707,12 @@ def stan_nakladki(n: Path | None) -> dict | None:
 def vendor_skills(agent: str, out_skills: Path, lock: dict, resolver: SourceResolver, report: list,
                   straznik: skan_skilli.Straznik | None = None, tokens: dict[str, str] | None = None) -> None:
     """Skille z locka. Wspólne skille Jarva (źródło repo-tree, shared/skills) dostają tokeny @@…@@ w plikach .md jak
-    skille własne (wspólny kontrakt ścieżek E4); cudzych plików nie zmieniamy."""
+    skille własne (wspólny kontrakt ścieżek E4); cudzych plików nie zmieniamy. Źródła z `resolver.pomin` (lekka
+    instalacja, `--bez-zrodla`) pomijamy: ich skille dojdą z dodatkiem przy następnym buildzie."""
     for entry in lock.get("agents", {}).get(agent, []) or []:
         source = entry["source"]
+        if source in getattr(resolver, "pomin", ()):
+            continue
         spec = lock["sources"][source]
         src_root = resolver.resolve(source)
         src = src_root / entry["path"]
@@ -717,12 +794,19 @@ def _ignore(pomin: list[str] | None):
 
 
 def _hermes_rev(root: Path) -> str:
+    """Commit drzewa Hermesa: install-stamp.json obrazu, `.hermes_build_sha` checkoutu bez .git (instalacja
+    natywna, jarvo/hermes.py, jak obraz Hermesa), inaczej HEAD gita."""
     stamp = root / "install-stamp.json"
     if stamp.exists():
         try:
             return json.loads(stamp.read_text(encoding="utf-8"))["commit"]
         except Exception:
             pass
+    sha = root / ".hermes_build_sha"
+    if sha.is_file():
+        tekst = sha.read_text(encoding="utf-8").strip()
+        if re.fullmatch(r"[0-9a-f]{40}", tekst):
+            return tekst
     try:
         return _git(["rev-parse", "HEAD"], cwd=root).strip()
     except Exception:
@@ -741,7 +825,9 @@ def write_category_descriptions(skills_root: Path) -> None:
 
 # ---------------------------------------------------------------- generated (Jarvo)
 
-def render_roster_skill(fleet: fl.Fleet) -> str:
+def render_roster_skill(fleet: fl.Fleet, bez_zrodel=()) -> str:
+    """Skill `roster` Jarva; skille ze źródeł `bez_zrodel` (lekka instalacja) nie trafiają na listy, bo profil
+    wykonawcy ich nie ma, a karta z nieistniejącym skillem by się nie udała."""
     lines = [
         "---",
         "name: roster",
@@ -775,17 +861,20 @@ def render_roster_skill(fleet: fl.Fleet) -> str:
         "",
     ]
     lock = fl.load_lock()
+    pominiete = {Path(e["dest"]).name for wpisy in (lock.get("agents") or {}).values() for e in wpisy or []
+                 if e.get("source") in set(bez_zrodel)}
     for a in fleet.active():
         if a.name == fleet.orchestrator:
             continue
         own = sorted(fl.available_skills(a.dir / "skills")[0].keys())
-        vendored = sorted(fl.skille_z_locka(lock, a.name))
+        vendored = sorted(n for n in fl.skille_z_locka(lock, a.name) if n not in pominiete)
         lines.append(f"### `{a.name}`")
         lines.append(f"- workflowy własne: {', '.join(f'`{n}`' for n in own) or '—'}")
         if vendored:
             lines.append(f"- skille zewnętrzne: {', '.join(f'`{n}`' for n in vendored)}")
-        if a.pin_skills:
-            lines.append(f"- przypinaj domyślnie: {', '.join(f'`{n}`' for n in a.pin_skills)}")
+        piny = [n for n in a.pin_skills if n not in pominiete]
+        if piny:
+            lines.append(f"- przypinaj domyślnie: {', '.join(f'`{n}`' for n in piny)}")
         lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -1361,7 +1450,7 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
     if agent.name == fleet.orchestrator:
         roster = dest / "skills" / "fleet" / "roster" / "SKILL.md"
         roster.parent.mkdir(parents=True, exist_ok=True)
-        zapisz(roster, render_roster_skill(fleet))
+        zapisz(roster, render_roster_skill(fleet, getattr(resolver, "pomin", ())))
         copy_rubrics(fleet, dest / "skills" / "fleet" / "sdlc-review" / "references")
 
     # skille zewnętrzne (wspólne skille Jarva z tokenami jak własne)
@@ -1419,6 +1508,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="natywnie: Chromium dla silnika chrome, AGENT_BROWSER_EXECUTABLE_PATH bramy na Windows "
                          "(domyślnie CHROME_PATH przy budowie na tym komputerze)")
     ap.add_argument("--agent", action="append", default=[], help="buduj tylko wskazanych agentów")
+    ap.add_argument("--bez-zrodla", action="append", default=[], metavar="ŹRÓDŁO",
+                    help="lekka instalacja: bez skilli z tego źródła vendor/skills.lock.yaml (sekcja `lekka` "
+                         "vendor/natywne.yaml, zrodla_skilli dodatków); klon źródła znika z cache")
     args = ap.parse_args(argv)
     uklad = uklad_z_argumentow(args)
 
@@ -1453,7 +1545,12 @@ def main(argv: list[str] | None = None) -> int:
     if profiles_out.exists():
         remove_tree(profiles_out)
     profiles_out.mkdir(parents=True)
-    resolver = SourceResolver(lock, hermes_src, cache, local_src)
+    nieznane = sorted(set(args.bez_zrodla) - set(lock.get("sources") or {}))
+    if nieznane:
+        print(f"! --bez-zrodla: lock nie zna {', '.join(nieznane)} (pomijam)")
+    resolver = SourceResolver(lock, hermes_src, cache, local_src, pomin=args.bez_zrodla)
+    if resolver.pomin:
+        print(f"Bez źródeł skilli (lekka instalacja): {', '.join(sorted(resolver.pomin))}")
 
     report: list[dict] = []
     summary = []
@@ -1466,6 +1563,8 @@ def main(argv: list[str] | None = None) -> int:
         n_skills = len(list(fl.iter_skill_files(profiles_out / agent.name / "skills")))
         summary.append({"agent": agent.name, "skills": n_skills, "cron_jobs": n_jobs})
         print(f"✓ {agent.name}: {n_skills} skilli, {n_jobs} rutyn cron")
+    for stary in resolver.sprzataj():
+        print(f"  usunięty klon źródła spoza locka albo pominiętego (--bez-zrodla): {stary}")
 
     blad = straznik.blad()
     if blad:
@@ -1550,6 +1649,7 @@ def main(argv: list[str] | None = None) -> int:
         "modele": {"env": provider_env, "dostawca": fleet.provider, "z_aplikacji": z_aplikacji},
         "plugins": wtyczki,
         "vendored": report,
+        **({"bez_zrodel": sorted(resolver.pomin)} if resolver.pomin else {}),
         "skan_skilli": skan,
         "notes": notes,
     }

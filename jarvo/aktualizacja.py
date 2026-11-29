@@ -552,7 +552,8 @@ def _sciezki_w(dane) -> set[str]:
 def do_sprzatniecia(u: Uklad) -> list[Path]:
     """Katalogi wersji, których nie używa bieżąca instalacja: kod, checkout Hermesa i front panelu spoza current.json
     (każda ścieżka z niego: app, hermes, web_dist), venvy i wersje narzędzi spoza narzedzia.json (katalog, bin,
-    python, program) oraz resztki (`.new`, `.stary-*`, `.usun-*`)."""
+    python, program), narzędzia npm floty poza bieżącym i poprzednim lockiem (stare_node_floty) oraz resztki
+    (`.new`, `.stary-*`, `.usun-*`)."""
     zostaja = _sciezki_w(srodowisko.biezace(u))
     for wpis in srodowisko.narzedzia(u).values():
         if isinstance(wpis, dict):
@@ -561,12 +562,36 @@ def do_sprzatniecia(u: Uklad) -> list[Path]:
     poziomy = [u.program / "app", u.program / "hermes", u.program / "venvs", u.program / "web-dist"]
     poziomy += _katalogi_w(u.program / "narzedzia")             # <program>/narzedzia/<nazwa>/<wersja>
     for poziom in poziomy:
-        for k in _katalogi_w(poziom):
-            klucz = os.path.normcase(os.path.abspath(str(k)))
-            if klucz in zostaja or any(z.startswith(klucz + os.sep) for z in zostaja):
-                continue
-            kandydaci.append(k)
-    return kandydaci
+        kandydaci += [k for k in _katalogi_w(poziom) if not _w_uzyciu(k, zostaja)]
+    return kandydaci + stare_node_floty(u, zostaja)
+
+
+def _w_uzyciu(k: Path, zostaja: set[str]) -> bool:
+    """Czy katalog `k` albo coś w nim jest wśród ścieżek bieżącej instalacji (`zostaja`, _sciezki_w)."""
+    klucz = os.path.normcase(os.path.abspath(str(k)))
+    return klucz in zostaja or any(z.startswith(klucz + os.sep) for z in zostaja)
+
+
+def stare_node_floty(u: Uklad, zostaja: set[str]) -> list[Path]:
+    """`<program>/node-floty/<skrót locka>` do usunięcia: każdy nowy lock infra/node to nowy katalog (ok. 0,5 GB),
+    a dotąd żaden nie znikał (2026-11-29: 7 katalogów, 2,8 GB). Zostaje bieżący (wpis node-floty w narzedzia.json,
+    `zostaja`) i poprzedni (najnowszy z pozostałych według znacznika `.jarvo-lock`), jak przy wersjach kodu: powrót do
+    poprzedniej wersji Jarva ma wtedy jej narzędzia npm. Resztki (`.new`, `.usun-*`) idą zawsze; alias node_modules
+    to dowiązanie, więc go tu nie ma."""
+    wynik, wersje = [], []
+    for k in _katalogi_w(u.program / "node-floty"):
+        if _RESZTKI.search(k.name):
+            wynik.append(k)
+        elif re.fullmatch(r"[0-9a-f]{12}", k.name) and not _w_uzyciu(k, zostaja):
+            wersje.append(k)
+
+    def czas(k: Path) -> float:
+        znacznik = k / ".jarvo-lock"
+        try:
+            return (znacznik if znacznik.is_file() else k).stat().st_mtime
+        except OSError:
+            return 0.0
+    return wynik + sorted(wersje, key=czas, reverse=True)[1:]
 
 
 def stare_archiwa(u: Uklad, app: Path) -> list[Path]:

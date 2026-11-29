@@ -76,7 +76,7 @@ KLUCZE_WSZYSTKICH = {"updates.check": False,          # jak hermes.BEZPIECZNE dl
                         for dostawca, modele in MODELE_Z_OBRAZEM.items()},
                      "auxiliary.vision.timeout": 45, "auxiliary.vision.reasoning_effort": "low",
                      "tools.tool_search.enabled": "off", "approvals.timeout": 86400}
-CZAS_BUILDU = 3600.0             # pierwszy build klonuje 34 repo skilli (ok. 0,9 GB), kolejne biorą je z <cache>/build
+CZAS_BUILDU = 3600.0             # pierwszy build klonuje rzadko 34 repo skilli (ok. 0,1 GB), kolejne biorą je z cache
 CZAS_INSTALACJI = 3600.0         # profile update kopiuje skille 10 profili, zasiew skarbca, lint
 # Tokeny ścieżek E4 (wspólny kontrakt build.py, install_fleet.py i skilli; docs/NATYWNIE.md S06, F12, F14, F17)
 # → opcje build.py, które je ustawiają; pierwsza nazwa znana tej wersji build.py wygrywa. JARVO_DIR, KNOWLEDGE_DIR,
@@ -92,6 +92,7 @@ OPCJE_BUILDU = (
 # wartości per system z S06 (silnik przeglądarki, wyszukiwarka, polecenia STT i TTS, zakazy)
 OPCJA_UKLADU = ("--uklad", "natywny")
 OPCJA_SYSTEMU = "--system"
+OPCJA_BEZ_ZRODLA = "--bez-zrodla"  # lekka instalacja: bez skilli z tych źródeł (build.py zna ją od wersji z lekką)
 _OPCJA = re.compile(r"^\s+(?:-\w(?: \S+)?, )?(--[a-z][a-z0-9-]*)")
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _SLOWO = re.compile(r"[A-Za-z0-9_./:@%+=,-]+")              # słowo polecenia powłoki, które nie wymaga cudzysłowu
@@ -352,9 +353,10 @@ def nakladka_floty(u: Uklad, env: dict, log: Callable[[str], None] = print) -> P
 
 
 def zainstaluj_flote(u: Uklad, env: dict, *, log: Callable[[str], None] = print, pierwsza: bool | None = None,
-                     wznow_rutyny: bool = False) -> dict:
+                     wznow_rutyny: bool = False, bez_zrodel: list[str] | tuple[str, ...] = ()) -> dict:
     """Build profili do `<root>/build` i instalacja floty w `<dane>` (opis w docstringu modułu). Zwraca podsumowanie
-    install_fleet.py z polem `build`; BladFloty, gdy któryś krok się nie uda."""
+    install_fleet.py z polem `build`; BladFloty, gdy któryś krok się nie uda. `bez_zrodel`: źródła skilli, których
+    lekka instalacja nie pobiera (`build.py --bez-zrodla`, jarvo/instalator.py Profil.bez_zrodel)."""
     app = katalog_kodu(u)
     checkout, python = python_hermesa(u)
     for k in (u.build, u.cache, u.stan, u.dane):
@@ -369,13 +371,18 @@ def zainstaluj_flote(u: Uklad, env: dict, *, log: Callable[[str], None] = print,
         raise BladFloty(f"{app} nie ma scripts/build.py i scripts/install_fleet.py: to nie jest kod Jarva.")
 
     log(f"Build floty: {u.build}")
-    argv, uzyte, brak = argv_buildu(u, app, checkout, python, py_floty, opcje_buildu(python, build_py, e, app))
+    znane = opcje_buildu(python, build_py, e, app)
+    argv, uzyte, brak = argv_buildu(u, app, checkout, python, py_floty, znane)
     if brak:
         log(f"  ! ta wersja build.py nie zna opcji dla tokenów {', '.join(brak)}: w buildzie zostają ich wartości "
             "kontenerowe (np. /opt/data)")
+    if bez_zrodel and OPCJA_BEZ_ZRODLA in znane:
+        argv += [x for z in bez_zrodel for x in (OPCJA_BEZ_ZRODLA, z)]
+    elif bez_zrodel:
+        log(f"  ! ta wersja build.py nie zna {OPCJA_BEZ_ZRODLA}: buduję wszystkie skille")
     start = time.monotonic()
     kod, ogon = _strumien(argv, cwd=app, env=e, log=log, czas=CZAS_BUILDU,
-                          opis_ciszy="pierwszy build pobiera źródła skilli, ok. 0,9 GB")
+                          opis_ciszy="pierwszy build pobiera źródła skilli, ok. 0,1 GB")
     czas_buildu = round(time.monotonic() - start, 1)
     if kod or not (u.build / "BUILD.json").is_file():
         raise BladFloty(f"build floty nie przeszedł (kod {kod}):\n" + "\n".join(f"    {x}" for x in ogon[-6:]))

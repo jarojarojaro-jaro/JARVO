@@ -1514,8 +1514,10 @@ venvy:
 # microSD) tylko rdzeń: Hermes z venvem (przypięcie wyżej), Python 3.13, uv, git, Node.js dla frontu panelu, ripgrep, jq,
 # Lightpanda i agent-browser. Reszta wpisów `kiedy: instalacja` to dodatki: `jarvo dodatki <nazwa>` doinstaluje je bez
 # ponownej instalacji, a instalator i `jarvo update` pamiętają wybór w <stan>/ustawienia.json. Każdy wpis instalacji jest
-# w rdzeniu albo w co najmniej jednym dodatku (scripts/natywne.py sprawdza). Sekcje: narzedzia, venvy, modele i kroki
-# instalatora (tesseract: środowisko pixi z vendor/pixi/tesseract; node-floty: narzędzia npm floty z infra/node).
+# w rdzeniu albo w co najmniej jednym dodatku (scripts/natywne.py sprawdza). Sekcje: narzedzia, venvy, modele, kroki
+# instalatora (tesseract: środowisko pixi z vendor/pixi/tesseract; node-floty: narzędzia npm floty z infra/node)
+# i zrodla_skilli: źródła git z vendor/skills.lock.yaml, których skille służą tylko temu dodatkowi (lekka instalacja
+# bez dodatku buduje flotę bez nich: build.py --bez-zrodla).
 lekka:
   rdzen:
     narzedzia: [uv, python313, git, node, ripgrep, jq, lightpanda, agent-browser]
@@ -1540,6 +1542,7 @@ lekka:
       opis: "skrypty skilli SEO Weba (claude-seo: audyt, schema, sitemap)"
       narzedzia: [python312]
       venvy: [claude-seo]
+      zrodla_skilli: [claude-seo]
     dokumenty:
       opis: "dokumenty: pandoc (DOCX, Markdown), qpdf (PDF), exiftool (metadane zdjęć)"
       narzedzia: [pandoc, qpdf, exiftool]
@@ -1548,3 +1551,6 @@ lekka:
       narzedzia: [ffmpeg, ffmpeg-macos, ffprobe-macos, ffmpeg-playwright, chrome-headless-shell, fonty-inter, fonty-dejavu]
       modele: [fonty-noto-sans, fonty-noto-emoji]
       kroki: [node-floty]
+      zrodla_skilli: [hyperframes, remotion-skills, remocn-studio, lemo-opuscar, anidoodle, motion-graphics, claude-animation,
+                      pixel2motion, live-panel, bang-motion, iart-kinetic-typography, iart-data-animation,
+                      iart-tiktok-video]

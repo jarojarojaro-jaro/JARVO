@@ -80,6 +80,9 @@ elif polecenie == "checkout":
     Path("pyproject.toml").write_text(tresc, encoding="utf-8")
     Path("web").mkdir(exist_ok=True)
     Path("web", "package.json").write_text("{}", encoding="utf-8")
+    for plik in ("website/docs/index.md", "tests/test_a.py", "tests-js/package.json"):
+        Path(plik).parent.mkdir(parents=True, exist_ok=True)
+        Path(plik).write_text("x", encoding="utf-8")
 elif polecenie == "rev-parse":
     print(Path(".git", "HEAD_ATRAPY").read_text(encoding="utf-8"))
 elif polecenie == "fetch":
@@ -318,8 +321,11 @@ def test_zainstaluj_checkout_zaleznosci_z_sumami_a_drugi_przebieg_nic_nie_robi(a
     znacznik = json.loads((checkout / hermes.ZNACZNIK).read_text(encoding="utf-8"))
     assert znacznik["commit"] == COMMIT and znacznik["dodatki"] == ["all", "messaging"]
     assert znacznik["budowa"] == ["setuptools==83.0.0", "wheel==0.48.0"]
-    wyklucz = (checkout / ".git" / "info" / "exclude").read_text(encoding="utf-8").splitlines()
-    assert f"/{hermes.ZNACZNIK}" in wyklucz and f"/{hermes.ZNACZNIK_WEB}" in wyklucz
+    # checkout bez .git, strony i testów Pythona (ODCHUDZANIE); commit w .hermes_build_sha, workspace'y npm zostają
+    assert not {".git", "website", "tests"} & {p.name for p in checkout.iterdir()}
+    assert (checkout / "tests-js" / "package.json").is_file() and (checkout / "web" / "package.json").is_file()
+    assert (checkout / ".hermes_build_sha").read_text(encoding="utf-8") == COMMIT + "\n"
+    assert srodowisko.commit_hermesa(checkout) == COMMIT
     assert not [x for x in logi if "aiohttp==" in x] and "gotowy" in logi[-1]   # lista paczek nie zasypuje logu
     assert BEZ_CWD not in os.environ                                           # przywrócone po szukaniu programów
 
@@ -373,6 +379,9 @@ def test_inny_head_niz_pin_zatrzymuje_instalacje(atrapa, tmp_path, monkeypatch):
     (docelowy / ".git" / "HEAD_ATRAPY").unlink()
     (docelowy / ".git").rmdir()
     with pytest.raises(hermes.BladHermesa, match="nie jest checkoutem gita"):
+        atrapa.instaluj(u)
+    (docelowy / ".hermes_build_sha").write_text("e" * 40 + "\n", encoding="utf-8")   # checkout bez .git, inny pin
+    with pytest.raises(hermes.BladHermesa, match="ma commit eeeeeeeeeeee"):
         atrapa.instaluj(u)
     assert atrapa.wpisy("uv") == []
 

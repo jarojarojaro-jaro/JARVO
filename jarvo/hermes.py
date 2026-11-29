@@ -7,7 +7,8 @@ vendor/natywne.yaml, czytany przez `manifest.hermes(app)`.
 
 `zainstaluj`  `git clone --filter=blob:none --no-checkout` do `<program>/hermes/<commit[:12]>.new`, potem
               `git -c core.longpaths=true -c core.autocrlf=false checkout <commit>` i kontrola `rev-parse HEAD`;
-              dopiero zgodny checkout dostaje nazwę `<commit[:12]>` (przerwany klon nie udaje gotowego). Potem trzy
+              dopiero zgodny checkout dostaje nazwę `<commit[:12]>` (przerwany klon nie udaje gotowego), już bez .git,
+              website i tests (ODCHUDZANIE: commit w `.hermes_build_sha`, jak w obrazie Hermesa). Potem trzy
               kroki uv (venv w `.venv`, H02), każdy plik z sumą:
               1. `uv sync --locked --no-install-project --no-build --extra <dodatek>…`: zależności z uv.lock, same
                  gotowe koła (paczka ze źródeł budowałaby się z zależnościami budowy z PyPI bez sum);
@@ -122,6 +123,12 @@ from .sciezki import WINDOWS, Uklad
 
 ZNACZNIK = ".jarvo-hermes.json"          # w checkoucie: commit, dodatki i Python zainstalowanego venvu
 ZNACZNIK_WEB = ".jarvo-web-dist.json"    # w checkoucie: commit, z którego zbudowano hermes_cli/web_dist
+# Checkout bez tego, czego Hermes w pracy nie czyta (jak obraz Hermesa, który nie ma .git): historia gita (.git, ok.
+# 0,24 GB), strona dokumentacji (website, 29 MB; czyta ją tylko `hermes update`, którego Jarvo nie woła, H16) i testy
+# Pythona (tests, 54 MB). Commit zostaje w `.hermes_build_sha`: z niego Hermes bierze wersję kodu (build_info.py),
+# a Jarvo kontrolę pinu (doctor, ponowny przebieg). Zostają tests-js i apps: to workspace'y npm z package.json
+# korzenia, bez nich `npm ci` frontu (także `--web-lokalnie`) nie przejdzie.
+ODCHUDZANIE = (".git", "website", "tests")
 # kod tej wersji Jarva (branding/ z łatkami dista); bez resolve(), jak instalator: krótka nazwa 8.3 zostaje ASCII
 APP = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # pliki brandingu, od których zależy łatana kopia dista (patch_dashboard.py --web --natywnie); zmiana = nowy katalog
@@ -497,10 +504,19 @@ def _head(git: str, katalog: Path, env: dict) -> str | None:
     return w.stdout.strip().lower() if w.returncode == 0 else None
 
 
+def _odchudz(katalog: Path, commit: str) -> None:
+    """Commit w `.hermes_build_sha`, potem bez ODCHUDZANIE (opis przy stałej): plik commitu najpierw, więc przerwane
+    usuwanie zostawia checkout, który kolejny przebieg rozpozna."""
+    przenosne.zapisz_atomowo(katalog / srodowisko.PLIK_COMMITU_HERMESA, commit + "\n")
+    for nazwa in ODCHUDZANIE:
+        if (katalog / nazwa).exists():
+            _usun_drzewo(katalog / nazwa)
+
+
 def _checkout(repo: str, commit: str, docelowy: Path, *, git: str, log) -> None:
     env = _env_git(docelowy.parent)
     if docelowy.exists():
-        head = _head(git, docelowy, env)
+        head = _head(git, docelowy, env) or srodowisko.commit_hermesa(docelowy)
         if head is None:
             raise BladHermesa(f"{docelowy} istnieje, ale nie jest checkoutem gita. Usuń ten katalog i uruchom "
                               "instalację jeszcze raz.")
@@ -539,7 +555,7 @@ def _checkout(repo: str, commit: str, docelowy: Path, *, git: str, log) -> None:
     if head != commit:
         raise BladHermesa(f"Po checkoucie HEAD to {head or 'nic'}, a przypięty jest {commit}: nie instaluję kodu "
                           "innego niż przypięty.")
-    _wyklucz(nowy, ZNACZNIK, ZNACZNIK_WEB)
+    _odchudz(nowy, commit)
     _przenies(nowy, docelowy)
 
 

@@ -31,8 +31,9 @@ POLA_PLIKU = {"url", "sha256", "rozmiar", "format", "usun_poziom", "bin", "env",
               "zmien_nazwe", "brak", "zamiast"}
 POLA_MODELU = {"zrodlo", "rewizja", "licencja", "rola", "kiedy", "katalog", "pliki"}
 POLA_VENVU = {"python", "lock", "kiedy", "rola", "bez", "pobranie_mb", "venv_mb", "torch_backend"}
-SEKCJE_LEKKIEJ = ("narzedzia", "venvy", "modele", "kroki")      # części rdzenia i dodatków lekkiej instalacji
+SEKCJE_LEKKIEJ = ("narzedzia", "venvy", "modele", "kroki", "zrodla_skilli")   # części rdzenia i dodatków
 KROKI_LEKKIEJ = ("tesseract", "node-floty")                     # kroki instalatora spoza manifestu (jarvo/instalator.py)
+SKILLS_LOCK = fl.REPO_ROOT / "vendor" / "skills.lock.yaml"      # zrodla_skilli: źródła git skilli floty (build.py)
 TORCH_BACKEND = {"cpu"}          # `uv pip install --torch-backend <wartość>`: torch z indeksu PyTorch (sumy w locku)
 NAZWA = re.compile(r"^[a-z][a-z0-9-]*$")
 SHA = re.compile(r"^[0-9a-f]{64}$")
@@ -221,6 +222,8 @@ def _bledy_lekkiej(dane: dict) -> list[str]:
     wynik: list[str] = []
     znane = {s: set(dane.get(s) or {}) for s in ("narzedzia", "venvy", "modele")}
     znane["kroki"] = set(KROKI_LEKKIEJ)
+    zrodla = (fl.load_yaml(SKILLS_LOCK) or {}).get("sources") or {} if SKILLS_LOCK.is_file() else {}
+    znane["zrodla_skilli"] = {n for n, s in zrodla.items() if isinstance(s, dict) and s.get("type") == "git"}
     pokryte: dict[str, set] = {s: set() for s in SEKCJE_LEKKIEJ}
     for nazwa, wpis in {"rdzen": lekka["rdzen"], **lekka["dodatki"]}.items():
         gdzie = f"natywne.yaml/lekka/{nazwa}"

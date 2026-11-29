@@ -10,7 +10,9 @@ instalacji) bez sieci; profil w doctor i status jako informacja; programy floty 
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,9 +21,12 @@ import pytest
 from conftest import REPO, WINDOWS
 
 sys.path.insert(0, str(REPO))
-from jarvo import cli, dodatki, instalator, manifest, programy_floty, sciezki, srodowisko, wiedza_cli  # noqa: E402
+from jarvo import aktualizacja, cli, dodatki, instalator, manifest, programy_floty, sciezki, srodowisko  # noqa: E402
+from jarvo import wiedza_cli  # noqa: E402
 
-import natywne  # noqa: E402  (scripts/ w sys.path z conftest)
+import build  # noqa: E402  (scripts/ w sys.path z conftest)
+import fleetlib as fl  # noqa: E402
+import natywne  # noqa: E402
 import test_natywne_cli as tc  # noqa: E402
 import test_natywne_instalacja as ti  # noqa: E402
 
@@ -57,10 +62,13 @@ def test_sekcja_lekka_obejmuje_kazdy_wpis_instalacji_i_jest_w_locku():
     zle = json.loads(json.dumps(dane))
     zle["lekka"]["dodatki"]["seo"]["venvy"] = ["nie-ma"]
     zle["lekka"]["dodatki"]["wszystkie"] = {"narzedzia": "pandoc"}
+    zle["lekka"]["dodatki"]["media"]["zrodla_skilli"] = ["hyperframes", "nie-ma-zrodla"]
     b = "\n".join(natywne._bledy_lekkiej(zle))
     for fragment in ("venvy: 'nie-ma' nie ma w manifeście", "venvy/claude-seo (kiedy: instalacja) nie jest w rdzeniu",
-                     "bez „wszystkie”", "wszystkie: brak pola opis", "narzedzia to lista nazw"):
+                     "bez „wszystkie”", "wszystkie: brak pola opis", "narzedzia to lista nazw",
+                     "zrodla_skilli: 'nie-ma-zrodla'"):
         assert fragment in b, b
+    assert "'hyperframes'" not in b
     assert "lekka" not in natywne.lock({k: v for k, v in dane.items() if k != "lekka"})
 
 
@@ -129,12 +137,12 @@ def test_wersja_bez_sekcji_lekkiej_instaluje_sie_w_calosci(tmp_path, stanowisko)
 
 def _app_lekka(tmp_path: Path, adres: str, www: Path) -> Path:
     """_pelna_aplikacja z sekcją lekka: rdzeń uv, Python 3.13, git i Node.js; dodatki lektor (Python 3.12, venv
-    narzędzi, model paradee) i ocr (pixi i Tesseract)."""
+    narzędzi, model paradee, źródło skilli src-lektor) i ocr (pixi i Tesseract)."""
     app = ti._pelna_aplikacja(tmp_path, adres, www)
     lock = json.loads((app / manifest.LOCK).read_text(encoding="utf-8"))
     lock["lekka"] = {"rdzen": {"narzedzia": ["uv", "python313", "git", "node"]},
                      "dodatki": {"lektor": {"opis": "lektor", "narzedzia": ["python312"], "venvy": ["narzedzia"],
-                                            "modele": ["paradee"]},
+                                            "modele": ["paradee"], "zrodla_skilli": ["src-lektor"]},
                                  "ocr": {"opis": "ocr", "narzedzia": ["pixi"], "kroki": ["tesseract"]}}}
     (app / manifest.LOCK).write_text(json.dumps(lock), encoding="utf-8")
     return app
@@ -155,6 +163,7 @@ def test_lekka_instalacja_na_atrapach_i_profil_przez_aktualizacje(tmp_path, stan
     assert kroki[:4] == ["Sprawdzenie komputera", "Katalogi", "uv", "Python 3.13"]
     assert not {"Python 3.12", "pixi", "Venv narzedzia", "Model paradee", "Tesseract"} & set(kroki)
     assert "Programy floty" in kroki and "Flota" in kroki
+    assert s["flota"].wywolania[-1]["bez_zrodel"] == ["src-lektor"]       # build floty bez skilli dodatku
     assert any("Lekka instalacja (JARVO_LEKKA=1): rdzeń, dodatki: bez dodatków" in x for x in s["log"])
     assert set(srodowisko.narzedzia(u)) == {"uv", "python313", "node"} | ({"git"} if WINDOWS else set())
     port = {"JARVO_PANEL_PORT": "19199"}                                    # tc._ot: port panelu prób
@@ -180,6 +189,7 @@ def test_lekka_instalacja_na_atrapach_i_profil_przez_aktualizacje(tmp_path, stan
     s["env"] = {"JARVO_LEKKA": "0"}
     assert tc._instaluj(s, app) == 0, "\n".join(s["log"])
     assert {"Python 3.12", "Venv narzedzia", "Model paradee"} <= set(_kroki(s))
+    assert s["flota"].wywolania[-1]["bez_zrodel"] == []
     assert "JARVO_LEKKA" not in json.loads((u.stan / "ustawienia.json").read_text(encoding="utf-8"))
 
 
@@ -294,3 +304,121 @@ def test_programy_floty_w_lekkiej_instalacji_podaja_dodatek(tmp_path):
     _spis(u, "python313", "venv-narzedzia", "model-paradee")
     assert programy_floty.brak_dodatku("jarvo-stt", u.program) is None
     assert programy_floty.brak_dodatku("jarvo-tts", u.program) is None
+
+
+# ---------------------------------------------------------------- źródła skilli, Hermes bez .git, narzędzia npm
+
+def test_profil_lekki_buduje_flote_bez_zrodel_skilli_dodatkow(tmp_path):
+    u = _uklad(tmp_path)
+    lekka = instalator.profil_instalacji(u, REPO, {"JARVO_LEKKA": "1"}, "linux-arm64")
+    assert {"hyperframes", "claude-seo", "remocn-studio", "lemo-opuscar"} <= set(lekka.bez_zrodel)
+    assert not {"marketingskills", "lottie", "screenwriting-skills"} & set(lekka.bez_zrodel)
+    media = instalator.profil_instalacji(u, REPO, {"JARVO_LEKKA": "1", "JARVO_DODATKI": "media"}, "linux-arm64")
+    assert media.bez_zrodel == ("claude-seo",)
+    assert instalator.profil_instalacji(u, REPO, {}, "linux-arm64").bez_zrodel == ()
+
+
+def _git(*argv: str, cwd: Path) -> str:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *argv], cwd=cwd, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def _repo_zrodla(tmp_path: Path) -> tuple[Path, str]:
+    """Repo skilli z dwoma skillami, dużym zasobem, licencją i NOTICE; serwer pozwala na filtr i fetch po SHA."""
+    repo = tmp_path / "zrodlo"
+    for rel, tresc in {"skills/a/SKILL.md": "a", "skills/b/SKILL.md": "b", "assets/duzy.bin": "x" * 100_000,
+                       "LICENSE": "MIT", "NOTICE": "uwaga"}.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(tresc, encoding="utf-8")
+    _git("init", "-q", cwd=repo)
+    _git("add", ".", cwd=repo)
+    _git("commit", "-q", "-m", "skille", cwd=repo)
+    _git("config", "uploadpack.allowFilter", "true", cwd=repo)
+    _git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=repo)
+    return repo, _git("rev-parse", "HEAD", cwd=repo)
+
+
+def test_zrodla_skilli_rzadki_klon_jednego_commitu_i_sprzatanie(tmp_path, monkeypatch):
+    repo, rev = _repo_zrodla(tmp_path)
+    lock = {"sources": {"src": {"type": "git", "repo": repo.as_uri(), "rev": rev, "license": "MIT",
+                                "license_file": "LICENSE"}},
+            "agents": {"x": [{"source": "src", "path": "skills/a", "dest": "cat/a"}]}}
+    cache = tmp_path / "cache"
+    k = build.SourceResolver(lock, None, cache, {}).resolve("src")
+    assert k == cache / f"src@{rev[:12]}"
+    assert (k / "skills/a/SKILL.md").is_file() and (k / "LICENSE").is_file() and (k / "NOTICE").is_file()
+    assert not (k / "skills/b").exists() and not (k / "assets").exists()
+    assert _git("rev-parse", "HEAD", cwd=k) == rev and _git("rev-list", "--count", "HEAD", cwd=k) == "1"
+    # gotowy klon z tymi samymi wzorcami: kolejny build bez gita
+    wywolania: list = []
+    monkeypatch.setattr(build, "_git", lambda *a, **kw: wywolania.append(a) or "")
+    build.SourceResolver(lock, None, cache, {}).resolve("src")
+    assert wywolania == []
+    monkeypatch.undo()
+    # nowy skill z tego samego commitu: git dociąga jego pliki, zasoby dalej poza dyskiem
+    lock["agents"]["y"] = [{"source": "src", "path": "skills/b", "dest": "cat/b"}]
+    build.SourceResolver(lock, None, cache, {}).resolve("src")
+    assert (k / "skills/b/SKILL.md").is_file() and not (k / "assets").exists()
+    # pełny klon starszej wersji buildu (bez znacznika) zamieniony na rzadki
+    (k / ".git" / build.ZNACZNIK_RZADKI).unlink()
+    (k / "assets").mkdir()
+    build.SourceResolver(lock, None, cache, {}).resolve("src")
+    assert not (k / "assets").exists() and (k / ".git" / build.ZNACZNIK_RZADKI).is_file()
+    # sprzątanie: stara wersja źródła i źródło pominięte (lekka) znikają, cache skanu zostaje
+    (cache / "src@000000000000").mkdir()
+    (cache / "skan").mkdir()
+    assert build.SourceResolver(lock, None, cache, {}).sprzataj() == ["src@000000000000"]
+    assert build.SourceResolver(lock, None, cache, {}, pomin=["src"]).sprzataj() == [k.name]
+    assert sorted(p.name for p in cache.iterdir()) == ["skan"]
+
+
+def test_build_bez_zrodel_pomija_skille_i_roster(tmp_path):
+    lock = {"sources": {"wideo": {"type": "git", "repo": "https://example.invalid/wideo", "rev": "a" * 40,
+                                  "license": "MIT"}},
+            "agents": {"a": [{"source": "wideo", "path": "skills/x", "dest": "video/x"}]}}
+    out = tmp_path / "skills"
+    out.mkdir()
+    raport: list = []
+    build.vendor_skills("a", out, lock, build.SourceResolver(lock, None, tmp_path / "c", {}, pomin=["wideo"]), raport)
+    assert raport == [] and not (tmp_path / "c").exists() and not list(out.iterdir())
+    fleet = fl.load_fleet()
+    assert "`hyperframes`" in build.render_roster_skill(fleet)
+    lekki = build.render_roster_skill(fleet, ("hyperframes",))
+    assert "`hyperframes`" not in lekki and "`hyperframes-cli`" not in lekki and "`krotki-film`" in lekki
+
+
+def test_hermes_bez_git_commit_z_hermes_build_sha(tmp_path):
+    """Checkout bez .git (hermes.ODCHUDZANIE): doctor i build biorą commit z `.hermes_build_sha`."""
+    u = _uklad(tmp_path)
+    pin = manifest.hermes(REPO)["commit"]
+    checkout = u.program / "hermes" / pin[:12]
+    srodowisko.hermes_python(checkout).parent.mkdir(parents=True)
+    srodowisko.hermes_python(checkout).write_bytes(b"")
+    (u.program / "current.json").write_text(json.dumps({"hermes": str(checkout)}), encoding="utf-8")
+    assert cli.sprawdz_hermesa(u, REPO)["stan"] == "blad"
+    (checkout / ".hermes_build_sha").write_text(pin + "\n", encoding="utf-8")
+    wynik = cli.sprawdz_hermesa(u, REPO)
+    assert wynik["stan"] == "ok" and pin[:7] in wynik["opis"]
+    assert build._hermes_rev(checkout) == pin
+    (checkout / ".hermes_build_sha").write_text("e" * 40, encoding="utf-8")
+    assert "a pin ma" in cli.sprawdz_hermesa(u, REPO)["opis"]
+
+
+def test_aktualizacja_sprzata_stare_narzedzia_npm_floty(tmp_path):
+    """Zostaje bieżący lock (wpis node-floty w narzedzia.json) i poprzedni (najnowszy z reszty), resztki idą."""
+    u = _uklad(tmp_path)
+    nf = u.program / "node-floty"
+    for i, nazwa in enumerate(["aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd"]):
+        (nf / nazwa / "node_modules").mkdir(parents=True)
+        znacznik = nf / nazwa / ".jarvo-lock"
+        znacznik.write_text(nazwa, encoding="utf-8")
+        os.utime(znacznik, (1000 + i, 1000 + i))
+    (nf / "eeeeeeeeeeee.new").mkdir()
+    if not WINDOWS:
+        (nf / "node_modules").symlink_to("bbbbbbbbbbbb/node_modules")
+    biez = nf / "bbbbbbbbbbbb"
+    (u.stan / "narzedzia.json").write_text(json.dumps({"node-floty": {
+        "katalog": str(biez), "bin": [str(biez / "node_modules" / ".bin")],
+        "env": {"NODE_PATH": str(biez / "node_modules")}}}), encoding="utf-8")
+    stare = sorted(p.name for p in aktualizacja.do_sprzatniecia(u) if p.parent == nf)
+    assert stare == ["aaaaaaaaaaaa", "cccccccccccc", "eeeeeeeeeeee.new"]      # zostają b (bieżący) i d (poprzedni)

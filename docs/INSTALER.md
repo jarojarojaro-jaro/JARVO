@@ -90,7 +90,13 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 
 - **Rdzeń:** Hermes z venvem (brama, Telegram, kanban, panel HQ, skarbiec wiedzy), Python 3.13 (polecenie `jarvo`,
   nadzorca), uv, git z systemu, Node.js (budowa frontu panelu), ripgrep, jq, Lightpanda i agent-browser (przeglądanie
-  stron przez agentów). Flota buduje się w całości (wszyscy agenci), tak jak w pełnej instalacji.
+  stron przez agentów). Flota buduje się z wszystkimi agentami, ale bez skilli zewnętrznych, które służą tylko
+  dodatkom: `zrodla_skilli` dodatków `media` (HyperFrames, Remotion, motion graphics i inne skille Wideografa, 13 źródeł)
+  i `seo` (claude-seo); doinstalowanie dodatku dokłada je przy tym samym przebiegu instalatora (`build.py --bez-zrodla`).
+- **W obu profilach od 2026-11-29:** źródła skilli floty w `~/.cache/jarvo/build` to rzadkie klony jednego commitu (tylko
+  katalogi skilli z locka i licencje: 85 MB zamiast 1,4 GB, lekka 37 MB), klony spoza locka build usuwa; checkout
+  Hermesa nie ma `.git`, `website` i `tests` (commit w `.hermes_build_sha`, jak w obrazie Hermesa; 0,58 GB zamiast
+  0,9 GB); `jarvo update` usuwa stare `program/node-floty/<lock>` poza bieżącym i poprzednim.
 - **Skarbiec wiedzy bez wektorów:** model e5-small działa tylko w venvie narzędzi (onnxruntime, tokenizers, ok. 0,8 GB),
   a wyszukiwanie skarbca bez usługi wektorów samo przechodzi na szukanie po słowach (SQLite FTS5, `wiedza.szukaj`), więc
   e5-small jest w dodatku `narzedzia`, nie w rdzeniu; `jarvo doctor` pokazuje to jako informację.
@@ -106,9 +112,9 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 | `narzedzia` | wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (głosówki Telegrama; model Parakeet 0,67 GB pobiera się przy pierwszym użyciu), trafilatura i yt-dlp (Jarvo, Sherlock), mniejsze PDF i zdjęcia HEIC | Python 3.12, venv `narzedzia`, model `e5-small` | ok. 1,0 GB |
 | `lektor` | lektor jarvo-tts bez sieci (HQ, Wideograf, odpowiedzi głosowe) | Python 3.12, venv `narzedzia`, modele `matcha-pl`, `paradee` | ok. 1,2 GB |
 | `ocr` | skill odczyt-ekranu (każdy agent), Konwerter (strony PDF) | Python 3.12, venv `ocr`, modele `indra-ocr`, `tessdata-fast`, pixi i Tesseract | ok. 0,69 GB |
-| `seo` | skrypty skilli SEO Weba (claude-seo) | Python 3.12, venv `claude-seo` | ok. 0,82 GB |
+| `seo` | skrypty skilli SEO Weba (claude-seo) | Python 3.12, venv `claude-seo`, skille SEO (źródło claude-seo) | ok. 0,82 GB |
 | `dokumenty` | pandoc, qpdf, exiftool (konwersje dokumentów, PDF, metadane: Jarvo, Sherlock, Konwerter HQ) | narzędzia `pandoc`, `qpdf`, `exiftool` | ok. 0,15 GB |
-| `media` | wideo i render: Wideograf, Studio, edytor HQ, zrzuty i PDF stron Weba, HyperFrames, Lighthouse, inspo-mcp | ffmpeg, chrome-headless-shell, ffmpeg-playwright, fonty Inter, DejaVu i Noto, narzędzia npm floty | ok. 1,6 GB |
+| `media` | wideo i render: Wideograf, Studio, edytor HQ, zrzuty i PDF stron Weba, HyperFrames, Lighthouse, inspo-mcp | ffmpeg, chrome-headless-shell, ffmpeg-playwright, fonty Inter, DejaVu i Noto, narzędzia npm floty, skille wideo Wideografa (13 źródeł) | ok. 1,6 GB |
 
 - **Gdy części brakuje:** `jarvo-stt` i `jarvo-tts` (bin-floty, POSIX na Pythonie 3.13 Jarva), Tesseract w programach
   floty, skille odczyt-ekranu (`ocr.py`) i konwersja-plikow (`konwertuj.py`) oraz pobierz_link Jarva (yt-dlp) kończą się
@@ -123,7 +129,7 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 
 | Część (na dysku) | Rozmiar | Skąd (manifest, krok) | Kto używa | Lekka |
 |---|---|---|---|---|
-| `program/hermes/<commit>` | 900 MB (.venv 403, .git 238, website, tests i apps 130) | `hermes` (pin), kroki „Hermes” i „Front panelu” | brama, Telegram, kanban, panel HQ, wszyscy agenci | rdzeń |
+| `program/hermes/<commit>` | 900 MB (.venv 403, .git 238, website, tests i apps 130); nowy checkout bez .git, website i tests: ok. 580 MB | `hermes` (pin), kroki „Hermes” i „Front panelu” | brama, Telegram, kanban, panel HQ, wszyscy agenci | rdzeń |
 | `program/app/<sha>` | 44 MB na wersję (tu 3 wersje: 133 MB) | bootstrap, `jarvo update` | polecenie jarvo, nadzorca, flota | rdzeń |
 | `program/web-dist` | 3 MB | krok „Front panelu” | panel HQ | rdzeń |
 | `narzedzia/node` | 230 MB (w tym include 67) | `node` | budowa frontu panelu (npm), narzędzia npm floty, MCP z Node | rdzeń |
@@ -136,7 +142,7 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 | `venvs/narzedzia-*` | 814 MB | venv `narzedzia` | jarvo-tts, jarvo-stt, wektory skarbca, trafilatura i yt-dlp (Jarvo, Sherlock), konwertuj.py (pikepdf), Camoufox | `narzedzia`, `lektor` |
 | `venvs/claude-seo-*` | 736 MB | venv `claude-seo` | skille SEO Weba | `seo` |
 | `venvs/ocr-*` | 302 MB | venv `ocr` | odczyt-ekranu (każdy agent), Konwerter | `ocr` |
-| `node-floty/<skrót locka>` | 485 MB na lock (tu 7 locków: 2,8 GB, stare nie są sprzątane) | krok „Narzędzia npm floty” (infra/node) | HyperFrames (Wideograf), Lighthouse, axe, html-validate, linkinator (Web), inspo-mcp (MCP Weba), svgo, sharp, favicons (Web, Studio), three (warsztat 3D), playwright-core | `media` |
+| `node-floty/<skrót locka>` | 485 MB na lock (tu 7 locków: 2,8 GB; od 2026-11-29 `jarvo update` zostawia bieżący i poprzedni) | krok „Narzędzia npm floty” (infra/node) | HyperFrames (Wideograf), Lighthouse, axe, html-validate, linkinator (Web), inspo-mcp (MCP Weba), svgo, sharp, favicons (Web, Studio), three (warsztat 3D), playwright-core | `media` |
 | `narzedzia/ffmpeg` | 517 MB | `ffmpeg` | Wideograf, edytor HQ, Studio, klatki filmu w OCR | `media` |
 | `narzedzia/chrome-headless-shell` | 283 MB | `chrome-headless-shell` | zrzuty i PDF stron (Web, Wideograf, Studio), zapas Hermesa dla Lightpandy, HyperFrames | `media` |
 | `narzedzia/fonty-inter`, `fonty-dejavu`, `ffmpeg-playwright` | 60, 12, 5 MB | te wpisy | render HTML i wideo, nagrania Playwright | `media` |
@@ -149,18 +155,28 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 | `models/parakeet-tdt-0.6b-v3`, `silero-vad` | 640, 2 MB | `kiedy: przy-uzyciu` | jarvo-stt (pierwsza głosówka) | poza instalacją w obu profilach |
 | `narzedzia/camoufox`, `chrome-komputer`, `kdenlive`, `inkscape`, `platform-tools` | 1,3 GB, 413, 205, 115, 15 MB | `kiedy: przy-uzyciu` | Komputer Jarva, Studio, telefon testowy | poza instalacją w obu profilach |
 | `program/narzedzia-floty`, `program/python` | 588, 111 MB | instalacje floty w locie (impeccable, venv-mgaudio, Python z uv) | skille w trakcie pracy | poza instalatorem |
-| `~/.cache/jarvo/build` | 1,4 GB (tu dwie wersje HyperFrames po zmianie pinu; z jedną ok. 1,0 do 1,1 GB) | krok „Flota” (źródła skilli, 34 repo) | build floty przy każdej aktualizacji | zostaje w obu profilach |
+| `~/.cache/jarvo/build` | 1,4 GB pełnymi klonami (tu dwie wersje HyperFrames); rzadkie klony 85 MB, lekka 37 MB | krok „Flota” (źródła skilli, 32 repo) | build floty przy każdej aktualizacji | lekka bez źródeł `media` i `seo` |
 | `~/.cache/jarvo/npm` | 577 MB | cache npm frontu panelu i npx | budowa frontu, npx | lekka usuwa po instalacji |
+| `<root>/build` | 93 MB (lekka 74 MB, zmierzone buildem do katalogu próbnego) | krok „Flota” | profile agentów przed instalacją floty | rdzeń |
 
-**Szacunek lekkiej instalacji na linux-arm64** (szacunek z pomiaru na linux-x64, nie pomiar na Pi): rdzeń ok. 1,7 GB
-(narzędzia 0,48, Hermes 0,90, kod i front 0,05, build floty 0,1, profile 0,15), do tego źródła skilli floty
-w `~/.cache/jarvo/build` ok. 1,0 do 1,1 GB, razem ok. 2,7 do 2,8 GB. Manifest (`potrzebne_miejsce`, stałe z zapasem)
-daje 3,8 GB po sprzątaniu, z tego 1,57 GB bez floty, wobec 8,2 GB pełnej instalacji. Pobranie dla linux-arm64:
-archiwa narzędzi rdzenia 176 MB z manifestu (pełna 591 MB, do tego koła venvów 469 MB, modele 495 MB, Tesseract
-i paczki npm floty), koła Hermesa ok. 0,35 GB, paczki npm frontu i klony źródeł skilli ok. 0,9 GB (szacunek). Cel
-1,5 GB wymaga jeszcze zmian poza wyborem części: źródła skilli bez historii i bez zasobów, których skille nie używają
-(scripts/build.py; największe HyperFrames 0,3 do 0,4 GB, remocn-studio i lemo-opuscar po 0,16 GB) i checkout Hermesa
-bez .git, website i tests (jarvo/hermes.py, ok. 0,37 GB).
+**Szacunek lekkiej instalacji na linux-arm64** (szacunek z pomiarów na linux-x64 2026-11-29, nie pomiar na Pi):
+
+| Część | MB | Skąd liczba |
+|---|---|---|
+| narzędzia rdzenia (Python 3.13 112, Node.js 230, Lightpanda 75, uv 37, agent-browser 20, ripgrep 6, jq 2) | 482 | `du` pełnej instalacji |
+| Hermes bez .git, website i tests (z .venv 403) | 579 | 900 minus 238 (.git), 29 (website) i 54 (tests) z `du` |
+| kod Jarva jednej wersji i front panelu | 48 | `du` (44 i 3) |
+| `<root>/build` lekkiej floty | 74 | build lekki do katalogu próbnego |
+| profile floty w `<dane>` | ok. 150 | stała FLOTA_MB (kopie profili z buildu i wtyczki) |
+| źródła skilli (rzadkie, bez `media` i `seo`) | 37 | `du` cache próbnego |
+| **razem** | **ok. 1370 (1,37 GB)** | po sprzątaniu (cache uv i npm usunięte) |
+
+Szacunek instalatora z manifestu (`potrzebne_miejsce`, stałe z zapasem, `jarvo doctor` przed instalacją) to dla
+lekkiej 1,5 GB po sprzątaniu i 2,3 GB w szczycie instalacji (pełna: 5,9 GB i 9,4 GB). Do tego dochodzą dane, które
+rosną w pracy (sesje, skarbiec, logi), a `jarvo update` trzyma obok poprzednią wersję kodu i Hermesa, dopóki jej nie
+sprzątnie. Pobranie dla linux-arm64: archiwa narzędzi rdzenia 176 MB z manifestu (pełna 591 MB, do tego koła venvów
+469 MB, modele 495 MB, Tesseract i paczki npm floty), koła Hermesa ok. 0,35 GB, paczki npm frontu ok. 0,3 GB
+i rzadkie klony źródeł skilli ok. 40 MB (szacunek).
 
 ---
 

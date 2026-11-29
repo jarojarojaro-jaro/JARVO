@@ -1037,9 +1037,10 @@ def sprawdz_hermesa(u: Uklad, app: Path) -> dict:
         pin = manifest.hermes(app)
     except (OSError, ValueError, KeyError):
         pin = {}
-    head = instalator.head_gita(checkout)
+    head = instalator.head_gita(checkout) or srodowisko.commit_hermesa(checkout)    # bez .git: .hermes_build_sha
     if not checkout.is_dir() or head is None:
-        return _wynik("Hermes", "blad", f"{checkout}: brak checkoutu gita", "Uruchom instalację ponownie.")
+        return _wynik("Hermes", "blad", f"{checkout}: brak checkoutu Hermesa (ani .git, ani .hermes_build_sha)",
+                      "Uruchom instalację ponownie.")
     if pin.get("commit") and head != pin["commit"]:
         return _wynik("Hermes", "blad", f"{checkout}: commit {head[:12]}, a pin ma {str(pin['commit'])[:12]} "
                       f"({pin.get('tag', '?')})", "Uruchom instalację ponownie: zrobi checkout przypiętego commitu. "

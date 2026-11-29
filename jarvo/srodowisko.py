@@ -147,6 +147,19 @@ def hermes_python(checkout: Path) -> Path:
     return checkout / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
 
 
+PLIK_COMMITU_HERMESA = ".hermes_build_sha"    # commit checkoutu bez .git (jarvo/hermes.py, jak obraz Hermesa)
+
+
+def commit_hermesa(checkout: Path) -> str | None:
+    """Commit checkoutu Hermesa bez .git z `.hermes_build_sha` (ten sam plik czyta Hermes: hermes_cli/build_info.py)
+    albo None."""
+    try:
+        sha = (Path(checkout) / PLIK_COMMITU_HERMESA).read_text(encoding="utf-8").strip().lower()
+    except OSError:
+        return None
+    return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None
+
+
 def przechodzi(nazwa: str) -> bool:
     """Czy zmienna otoczenia właściciela przechodzi do procesów Jarva: nie jest obca (OBCE) ani nie wygląda na sekret
     (SEKRET, poza POTRZEBNE_MIMO_NAZWY). Bez wielkości liter."""

@@ -624,6 +624,20 @@ def test_flota_zainstalowana_bez_first_run_z_rutynami(instalacja):
     assert a[a.index("--env-file") + 1] == str(u.jarvo_dane / "konfig" / "jarvo.env")
 
 
+def test_lekka_flota_bez_zrodel_skilli_gdy_build_zna_opcje(instalacja):
+    """Lekka instalacja (jarvo/instalator.py Profil.bez_zrodel): `--bez-zrodla` dla każdego źródła, gdy build.py tej
+    wersji zna opcję; starszy build bez niej buduje wszystko z ostrzeżeniem."""
+    u, _app, _checkout, env = instalacja
+    flota.zainstaluj_flote(u, {**env, "ATRAPA_OPCJE": "--bez-zrodla ŹRÓDŁO"}, log=lambda _t: None,
+                           bez_zrodel=["hyperframes", "claude-seo"])
+    a = json.loads((u.build / "argv.json").read_text(encoding="utf-8"))["argv"]
+    assert [a[i + 1] for i, x in enumerate(a) if x == "--bez-zrodla"] == ["hyperframes", "claude-seo"]
+    linie: list[str] = []
+    flota.zainstaluj_flote(u, env, log=linie.append, bez_zrodel=["hyperframes"])
+    assert "--bez-zrodla" not in json.loads((u.build / "argv.json").read_text(encoding="utf-8"))["argv"]
+    assert any("nie zna --bez-zrodla: buduję wszystkie skille" in x for x in linie)
+
+
 def test_blad_buildu_zatrzymuje_instalacje(instalacja):
     u, _app, _checkout, env = instalacja
     with pytest.raises(flota.BladFloty, match=r"build floty nie przeszedł \(kod 3\)"):

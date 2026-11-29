@@ -993,8 +993,8 @@ class AtrapaFloty:
         self.zmiany = ["profil jarvo", "wtyczka jarvo-hq"]
         self.blad: str | None = None
 
-    def zainstaluj_flote(self, u, env, *, log=print, pierwsza=None, wznow_rutyny=False):
-        self.wywolania.append({"env": dict(env), "biez": srodowisko.biezace(u)})
+    def zainstaluj_flote(self, u, env, *, log=print, pierwsza=None, wznow_rutyny=False, bez_zrodel=()):
+        self.wywolania.append({"env": dict(env), "biez": srodowisko.biezace(u), "bez_zrodel": list(bez_zrodel)})
         if self.blad:
             raise RuntimeError(self.blad)
         (u.dane / "profiles" / "jarvo").mkdir(parents=True, exist_ok=True)
