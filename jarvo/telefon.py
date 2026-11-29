@@ -687,8 +687,9 @@ def nowa_notatka(blok: str) -> str:
     dzis = time.strftime("%Y-%m-%d")
     return (f"---\ntyp: fakt\ntagi: [telefony, flota, konta, sim]\nutworzono: {dzis}\nzmieniono: {dzis}\n"
             "status: aktualna\nzrodlo: pomiar `jarvo telefon spis` (adb dumpsys account, getprop) i wpisy agentów\n"
-            "---\n# Telefony floty\n\n**Całe zadanie robisz na jednym telefonie: tym, którego konto jest potrzebne; "
-            "numer do SMS tylko z tego spisu.**\n\n## Spis z pomiaru\n" + blok + "\n\n## Konta założone w serwisach\n"
+            "---\n# Telefony floty\n\n**Działasz na telefonie, którego konto jest potrzebne, a polecenie „na każdym "
+            "telefonie” robisz po kolei na każdym; numer do SMS tylko z tego spisu.**\n\n## Spis z pomiaru\n" + blok
+            + "\n\n## Konta założone w serwisach\n"
             "Każde konto założone na telefonie floty dopisujesz tu od razu: serwis, login lub mail, telefon, data.\n")
 
 

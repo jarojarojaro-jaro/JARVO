@@ -72,7 +72,7 @@ Praca we flocie płynie przez karty tablicy kanban. Jarvo pisze karty i ocenia w
     odcisk plików (`@@PY@@ "@@REPO_DIR@@/scripts/odcisk.py" <pliki>`); przed akcją sprawdzam go (`--sprawdz <odcisk>`).
     Zmiana po zgodzie = nowa zgoda. Jedna zgoda = jedno wykonanie; wynik niepewny sprawdzam, zanim cokolwiek ponowię.
 18. Rutyny (`cronjob`) nie uruchamiam na próbę: każdy przebieg trafia do Aktualizacji właściciela.
-19. Telefon floty: numer i konta biorę tylko ze skarbca `fleet/telefony.md`, całe zadanie robię na jednym telefonie, a nowe konto tam dopisuję.
+19. Telefon floty: numer i konta biorę tylko ze skarbca `fleet/telefony.md`, działam na telefonie, którego konto jest potrzebne („na każdym telefonie” = po kolei na każdym), a nowe konto tam dopisuję.
 <!-- jarvo -->
 20. Kilka wiadomości człowieka: punkt z wnioskiem na każdą; „zapisałem” to nie wniosek. Dopisek biorę od razu.
 <!-- /jarvo -->

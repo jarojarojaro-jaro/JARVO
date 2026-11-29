@@ -1,7 +1,6 @@
-"""Strażnik zgód: jedno zadanie = jeden telefon floty i blokada prywatnego numeru właściciela (26.11)."""
+"""Strażnik zgód: telefon floty prowadzi jedno zadanie naraz i blokada prywatnego numeru właściciela (26.11)."""
 from __future__ import annotations
 
-import collections
 import hashlib
 import importlib.util
 import json
@@ -27,7 +26,6 @@ def straz(tmp_path, monkeypatch):
     monkeypatch.setattr(z, "_hermes_home", lambda: home)
     monkeypatch.setattr(z, "_decyzja", lambda tool_name, args, task_id: None)
     monkeypatch.setattr(z, "_mapa_ip", lambda: {ip: n for n, ip in IP.items()})
-    monkeypatch.setattr(z, "_TELEFON_ZADANIA", collections.OrderedDict())
     monkeypatch.setattr(z, "_NUMERY_CACHE", {})
     monkeypatch.setattr(z, "_cialo_odpowiada", lambda nazwa: False)       # ciało PhoneUse nie odpowiada
     monkeypatch.delenv("HERMES_KANBAN_TASK", raising=False)
@@ -43,34 +41,23 @@ def zablokowane(w):
     return bool(w) and w["action"] == "block"
 
 
-def test_mcp_przeskok_w_zadaniu_blokowany(straz):
+def test_jedno_zadanie_na_kilku_telefonach(straz):
+    """29.11 właściciel: „na każdym telefonie załóż konto”, a strażnik trzymał zadanie na first i blokował second
+    i third. Jedno zadanie działa na każdym telefonie (MCP, przepis, adb, pętla adb po telefonach)."""
     assert hak("mcp__phone__act", cmd="tap") is None              # brak phone = first
-    w = hak("mcp__phone__act", phone="third", cmd="tap")
-    assert zablokowane(w) and "telefonie first" in w["message"]
-
-
-def test_przepis_telefonu_wiaze_jak_akcja(straz):
-    """`run_recipe` stuka i pisze jak `batch`, więc też wiąże zadanie z telefonem; `find` i `read_list` tylko czytają."""
+    assert hak("mcp__phone__act", phone="third", cmd="tap") is None
     assert hak("mcp__phone__run_recipe", phone="second", name="lista") is None
-    assert zablokowane(hak("mcp__phone__run_recipe", phone="third", name="lista"))
+    assert hak("terminal", command=f"adb -s {IP['third']}:5555 shell am start -a android.intent.action.VIEW") is None
+    polecenie = f"for N in first:{IP['first']} third:{IP['third']}; do adb -s ${{N#*:}}:5555 shell input keyevent 3; done"
+    assert hak("terminal", command=polecenie) is None
     assert hak("mcp__phone__read_list", phone="third") is None
 
 
-def test_inne_zadanie_zaczyna_od_zera(straz, monkeypatch):
-    assert hak("mcp__phone__act", phone="first", cmd="tap") is None
+def test_inne_zadanie_nie_wchodzi_na_zajety_telefon_wielu(straz):
+    """Zadanie na kilku telefonach zajmuje każdy z nich: inne zadanie nie stuka w żaden, wolny dalej działa."""
+    assert hak("terminal", command=f"for S in {IP['first']} {IP['second']}; do adb -s $S:5555 shell input tap 1 2; done") is None
+    assert zablokowane(hak("mcp__phone__act", sesja="s2", phone="second", cmd="tap"))
     assert hak("mcp__phone__act", sesja="s2", phone="third", cmd="tap") is None
-    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_nowa")
-    assert hak("mcp__phone__act", phone="second", cmd="tap") is None
-
-
-def test_adb_akcja_na_innym_telefonie_blokowana(straz):
-    assert hak("terminal", command=f"adb -s {IP['first']}:5555 shell input tap 1 2") is None
-    assert zablokowane(hak("terminal", command=f"adb -s {IP['third']}:5555 shell am start -a android.intent.action.VIEW"))
-
-
-def test_petla_akcji_po_dwoch_telefonach_blokowana(straz):
-    polecenie = f"for N in first:{IP['first']} third:{IP['third']}; do adb -s ${{N#*:}}:5555 shell input keyevent 3; done"
-    assert zablokowane(hak("terminal", command=polecenie))
 
 
 def test_odczyt_nie_wiaze_i_nie_blokuje(straz):
@@ -82,14 +69,6 @@ def test_odczyt_nie_wiaze_i_nie_blokuje(straz):
     polecenie = f"for S in {IP['first']} {IP['third']}; do adb -s $S:5555 shell pm list packages | grep olx; done"
     assert hak("terminal", command=polecenie) is None
     assert hak("terminal", command="ls 100.99.0.1") is None        # bez adb nie dotyczy telefonu
-
-
-def test_wiazanie_rozmowy_wygasa(straz, monkeypatch):
-    zegar = [1000.0]
-    monkeypatch.setattr(z.time, "monotonic", lambda: zegar[0])
-    assert hak("mcp__phone__act", phone="first", cmd="tap") is None
-    zegar[0] += 1801
-    assert hak("mcp__phone__act", phone="third", cmd="tap") is None
 
 
 def test_telefon_zajety_przez_inne_zadanie(straz, monkeypatch):

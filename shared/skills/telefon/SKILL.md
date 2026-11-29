@@ -1,7 +1,7 @@
 ---
 name: telefon
 description: "Telefon floty: narzędzia, odczyt ekranu, listy, przepisy, plansze Sklepu Play."
-version: 1.3.0
+version: 1.4.0
 author: Jarvo
 license: MIT
 metadata:
@@ -53,7 +53,7 @@ numerowane wiersze w 0,1 do 0,2 s, każdy krok wraca z paragonem, a ryzykowne kr
 - Prawdziwa płatność albo zakup czeka na „tak” @@WLASCICIEL@@, a każdy inny krok robisz bez pytania.
 
 ## Zasady
-- Jedno zadanie pracuje na jednym telefonie, z tym samym `phone` w każdym wywołaniu.
+- Każde wywołanie ma `phone` telefonu, którego konto jest potrzebne, a polecenie „na każdym telefonie” robisz po kolei na każdym.
 - Ekranem sterujesz tylko narzędziami telefonu, bo surowe adb (`input`, `uiautomator dump`, `screencap`, `am start`, `monkey`) jest odrzucane, gdy ciało PhoneUse odpowiada.
 - Link albo aplikację otwierasz `act` `open` z `url`, `package` albo `app`.
 - SMS piszesz `act` `open` z `url` `sms:<numer bez spacji>?body=<tekst zakodowany jak w adresie>`, co otwiera wątek tego numeru z tekstem w polu, potem na `shot` sprawdzasz, że pole ma dokładnie ten tekst (stary szkic wątku zostaje), i stukasz „Send message”, a gdy zamiast wątku z polem widzisz inny tryb (np. „Forward message”), zamykasz Wiadomości `adb shell am force-stop com.google.android.apps.messaging` i otwierasz adres jeszcze raz.
