@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Podgląd modelu GLB w przeglądarce (Chromium z obrazu Hermesa albo chrome-headless-shell z instalacji Jarva, WebGL
+ * Podgląd modelu GLB w przeglądarce (Chromium z obrazu Hermesa albo Google Chrome z systemu w instalacji Jarva, WebGL
  * na CPU przez SwiftShader): PNG albo klatki filmu obrotu. Woła go cad.py (nie Ty):
  *   node cad_render.cjs <zadanie.json>   → wynik JSON na stdout
  *   node cad_render.cjs --sprawdz        → kod 0, gdy są playwright-core i three (cad.py: czy podgląd przez Node)
@@ -33,7 +33,9 @@ function browserPath(z) {
   if (z && z.chrome && fs.existsSync(z.chrome)) return z.chrome;
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
   const f = '/etc/hermes/agent-browser-executable-path';
-  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() || undefined : undefined;
+  const sciezka = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : '';
+  if (sciezka) return sciezka;
+  throw new Error(process.env.JARVO_CHROME_BRAK || 'Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.');
 }
 
 function threeRoot() {

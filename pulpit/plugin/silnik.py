@@ -461,7 +461,7 @@ class Pulpit:
             cmd = Path(f"/proc/{w.get_pid()}/cmdline").read_bytes()
         except OSError:
             cmd = b""
-        if b"chrome-komputer" in cmd or b"komputer/profil" in cmd:
+        if b"komputer/profil" in cmd:                # --user-data-dir Komputera (Chrome właściciela ma inny profil)
             return "to okno Komputera Jarva: strony w nim obsługujesz narzędziem komputer"
         return None
 

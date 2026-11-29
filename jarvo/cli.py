@@ -64,7 +64,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from . import instalator, manifest, sciezki, srodowisko
+from . import chrome, instalator, manifest, sciezki, srodowisko
 from .instalator import (Otoczenie, _uruchom, adres_panelu, kto_slucha, port_panelu, port_zajety,  # noqa: F401
                          stan_serwisu)
 from .sciezki import MACOS, WINDOWS, BladUkladu, Uklad
@@ -1171,6 +1171,15 @@ def sprawdz_git(u: Uklad, ot: Otoczenie) -> dict:
     return _wynik("git", "uwaga", "brak w PATH (potrzebny do instalacji i aktualizacji Hermesa)", rada)
 
 
+def sprawdz_chrome(ot: Otoczenie) -> dict:
+    """Google Chrome z systemu (jarvo/chrome.py): przeglądarka Komputera i pracy na pikselach (zrzuty, PDF, wideo)."""
+    program = chrome.znajdz(ot.env)
+    if program is None:
+        return _wynik("Google Chrome", "uwaga", "brak (Komputer, zrzuty, PDF i wideo z HTML nie zadziałają)",
+                      chrome.brak())
+    return _wynik("Google Chrome", "ok", f"{chrome.wersja(program) or '?'} ({program})")
+
+
 def sprawdz_narzedzia(u: Uklad) -> list[dict]:
     """Narzędzia, venvy, modele i programy floty z `<stan>/narzedzia.json`: czy są na dysku (bez uruchamiania)."""
     if not _zainstalowane(u):
@@ -1238,7 +1247,8 @@ def zbierz_diagnoze(u: Uklad, ot: Otoczenie) -> dict:
     stan, _ = stan_serwisu(u, ot)
     wyniki = [sprawdz_korzen(u), sprawdz_miejsce(u), sprawdz_python(u), *sprawdz_sqlite(u), sprawdz_uv(u, app),
               sprawdz_hermesa(u, app), *sprawdz_porty(u, ot, stan), sprawdz_brame(u, ot, stan),
-              *sprawdz_narzedzia(u), sprawdz_autostart(u, ot), sprawdz_polecenie(u, ot), sprawdz_git(u, ot)]
+              *sprawdz_narzedzia(u), sprawdz_chrome(ot), sprawdz_autostart(u, ot), sprawdz_polecenie(u, ot),
+              sprawdz_git(u, ot)]
     if _zainstalowane(u):                       # lekka instalacja: brak dodatku to informacja (jarvo dodatki)
         wyniki.append(_dodatki().sprawdzenie(u))
     if (u.dane / "profiles").is_dir():          # skarbiec, rutyny i Telegram mają sens dopiero z flotą (K08)

@@ -324,65 +324,12 @@ narzedzia:
         bin: ["."]
 
   # ── Przeglądarki (C01–C07) ────────────────────────────────────────────────────────────────────────────────────────
-  # Chrome for Testing: chrome-headless-shell 158.0.8127.36 dla skryptów floty, a na Windows także silnik browser_*
-  # (C06). playwright-core 1.63.0 (browsers.json: rewizja 1243 = CfT 153) zostaje, bo musi trafić w Chromium obrazu
-  # Hermesa; natywnie skrypty kładą tę binarkę jako chromium_headless_shell-<rewizja z browsers.json>, a Playwright
-  # 1.63.0 steruje 158 bez zmian (2026-11-19: launch, setContent, PDF, zrzut). Pliki u Google
-  # (storage.googleapis.com; cdn.playwright.dev/builds/cft/... przekierowuje do tych samych obiektów). Google nie
-  # publikuje sha256: policzone przy przeglądzie dwa razy, md5 z x-goog-hash zgodne. Archiwum zostaje z katalogiem
-  # chrome-headless-shell-<platforma>/ (bez usun_poziom), jak w PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-<rewizja>.
-  # Windows arm64: plik win64 w emulacji x64 (tylko Windows 11), bo CfT nie wydaje win-arm64.
-  chrome-headless-shell:
-    zrodlo: chrome-for-testing
-    wersja: "158.0.8127.36"
-    licencja: BSD-3-Clause (Chromium) + składniki w LICENSE.headless_shell; binarka Google (chrome://terms)
-    rola: "Chromium headless dla skryptów floty (zrzuty, PDF, Lighthouse, Playwright, HyperFrames); na Windows silnik browser_*"
-    pliki:
-      windows-x64: &chs-win64
-        url: https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/win64/chrome-headless-shell-win64.zip
-        sha256: 9655950dfeddf565561cd64cfe8ee716ccd6482fa3798503b632219efc65a71e
-        rozmiar: 127876264
-        format: zip
-        env:
-          CHROME_PATH: "{katalog}/chrome-headless-shell-win64/chrome-headless-shell.exe"
-          PUPPETEER_EXECUTABLE_PATH: "{katalog}/chrome-headless-shell-win64/chrome-headless-shell.exe"
-          HYPERFRAMES_BROWSER_PATH: "{katalog}/chrome-headless-shell-win64/chrome-headless-shell.exe"
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-          PUPPETEER_SKIP_DOWNLOAD: "1"
-      windows-arm64: *chs-win64
-      macos-arm64:
-        url: https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/mac-arm64/chrome-headless-shell-mac-arm64.zip
-        sha256: c24d40a3786322ff3a5e3ac6eed162226cbaf07ebe468715407827226b0f8897
-        rozmiar: 105057133
-        format: zip
-        env:
-          CHROME_PATH: "{katalog}/chrome-headless-shell-mac-arm64/chrome-headless-shell"
-          PUPPETEER_EXECUTABLE_PATH: "{katalog}/chrome-headless-shell-mac-arm64/chrome-headless-shell"
-          HYPERFRAMES_BROWSER_PATH: "{katalog}/chrome-headless-shell-mac-arm64/chrome-headless-shell"
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-          PUPPETEER_SKIP_DOWNLOAD: "1"
-      linux-x64:
-        url: https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/linux64/chrome-headless-shell-linux64.zip
-        sha256: 2d3a23017323c54fd457a678e4351f895c4076d8050e39d5aa6247f93448b73a
-        rozmiar: 132087165
-        format: zip
-        env:
-          CHROME_PATH: "{katalog}/chrome-headless-shell-linux64/chrome-headless-shell"
-          PUPPETEER_EXECUTABLE_PATH: "{katalog}/chrome-headless-shell-linux64/chrome-headless-shell"
-          HYPERFRAMES_BROWSER_PATH: "{katalog}/chrome-headless-shell-linux64/chrome-headless-shell"
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-          PUPPETEER_SKIP_DOWNLOAD: "1"
-      linux-arm64:
-        url: https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/linux-arm64/chrome-headless-shell-linux-arm64.zip
-        sha256: 176ee5c55486c22de43128871189061365ea28e881fc96016fd18e7cb59437c8
-        rozmiar: 129938239
-        format: zip
-        env:
-          CHROME_PATH: "{katalog}/chrome-headless-shell-linux-arm64/chrome-headless-shell"
-          PUPPETEER_EXECUTABLE_PATH: "{katalog}/chrome-headless-shell-linux-arm64/chrome-headless-shell"
-          HYPERFRAMES_BROWSER_PATH: "{katalog}/chrome-headless-shell-linux-arm64/chrome-headless-shell"
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-          PUPPETEER_SKIP_DOWNLOAD: "1"
+  # Google Chrome stable nie jest w manifeście (decyzja właściciela 29.11): Komputer, zrzuty, PDF, HyperFrames,
+  # Lighthouse, rendery 3D i silnik chrome agent-browsera biorą Chrome zainstalowany w systemie, który aktualizuje się
+  # sam (jarvo/chrome.py; bez niego `jarvo doctor`, `jarvo komputer on` i instalator mówią, jak go zainstalować).
+  # Chrome for Testing (chrome-headless-shell, chrome-komputer) wypadł; instalacje, które go mają, tracą go przy
+  # sprzątaniu `jarvo update` (instalator.spis_narzedzi zdejmuje wpisy spoza manifestu). Tu zostają Lightpanda
+  # (agenci czytający strony) i Camoufox (zapas antybot).
 
   # ffmpeg Playwrighta rewizji 1011 (browsers.json playwright-core 1.63.0): nagrywanie stron (record_video w
   # demo_strony.py), układ PLAYWRIGHT_BROWSERS_PATH/ffmpeg-1011. FFmpeg n7.0.1 bez --enable-gpl (LGPL) z libvpx
@@ -429,7 +376,7 @@ narzedzia:
     pliki:
       windows-x64: &lp-brak
         brak: "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.2)"
-        zamiast: chrome-headless-shell
+        zamiast: "Google Chrome z systemu (silnik chrome agent-browsera, jarvo/chrome.py)"
       windows-arm64: *lp-brak
       macos-arm64:
         url: https://github.com/lightpanda-io/browser/releases/download/1.0.5/lightpanda-aarch64-macos
@@ -545,52 +492,6 @@ narzedzia:
         usun: *cf-usun-linux
         env:
           JARVO_CAMOUFOX: "{katalog}/camoufox-bin"
-
-  # Chrome for Testing Stable dla Komputera Jarva (J01, I17): pełny Chrome z własnym profilem
-  # <dane>/jarvo/komputer/profil, sterowany przez CDP po potoku (komputer/usluga.py, bez portu DevTools), cały ruch przez
-  # proxy filtrujące. Pobiera go dopiero `jarvo komputer on` (kiedy: przy-uzyciu), z paskiem i sumą; `jarvo komputer
-  # odswiez` i następne `on` biorą nowy pin po `jarvo update`. CfT sam się nie aktualizuje: pin podbijany co tydzień
-  # w rutynie źródeł (nowy pin = nowy przegląd). Google nie publikuje sha256: policzone strumieniowo w dwóch
-  # niezależnych pobraniach, md5 z x-goog-hash zgodne. Archiwum zostaje z katalogiem
-  # chrome-<platforma>/ (bez usun_poziom). Windows arm64: plik win64 w emulacji x64 (CfT nie wydaje win-arm64).
-  chrome-komputer:
-    zrodlo: chrome-for-testing
-    wersja: "158.0.8127.36"
-    licencja: BSD-3-Clause (Chromium) + składniki w LICENSE i ABOUT; binarka Google Chrome for Testing (chrome://terms)
-    rola: "Przeglądarka Jarva dla Komputera: osobny profil, CDP po potoku, proxy filtrujące, podgląd w HQ"
-    kiedy: przy-uzyciu
-    pliki:
-      windows-x64: &cftk-win64
-        url: https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/win64/chrome-win64.zip
-        sha256: 6a8ad290952cc612c7777ffb3eb62f345539a2a1a8d440cfac190c6d36b34d2c
-        rozmiar: 214927656
-        format: zip
-        env:
-          JARVO_KOMPUTER_CHROME: "{katalog}/chrome-win64/chrome.exe"
-      # Windows arm64: win64 w emulacji (CfT nie ma win-arm64; natywny Chromium z chromium-browser-snapshots to build
-      # z main, którego renderer pada na sprawdzeniu Blink: docs/NATYWNIE.md Z42)
-      windows-arm64: *cftk-win64
-      macos-arm64:
-        url: https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/mac-arm64/chrome-mac-arm64.zip
-        sha256: b86d3b393def1f87d369b022abff0a51acb015d6fcb79ddfd1c379c9d72fbbe2
-        rozmiar: 200339070
-        format: zip
-        env:
-          JARVO_KOMPUTER_CHROME: "{katalog}/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
-      linux-x64:
-        url: https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/linux64/chrome-linux64.zip
-        sha256: dba9cc838e1ce269c33ea68170881127bd15d078fc3ca5891c90802819a4d7c7
-        rozmiar: 208062943
-        format: zip
-        env:
-          JARVO_KOMPUTER_CHROME: "{katalog}/chrome-linux64/chrome"
-      linux-arm64:
-        url: https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/linux-arm64/chrome-linux-arm64.zip
-        sha256: f811b64a50cbc73f94fda7b3f3b3bf62be5d9409b3207e6ead9b61e6706afffe
-        rozmiar: 205790900
-        format: zip
-        env:
-          JARVO_KOMPUTER_CHROME: "{katalog}/chrome-linux-arm64/chrome"
 
   # ── Media (M01, M03) ──────────────────────────────────────────────────────────────────────────────────────────────
   # FFmpeg 9.0.2 (M01, I20). Windows i Linux: BtbN, wariant gpl (statyczne binarki), wydanie miesięczne
@@ -1547,7 +1448,7 @@ lekka:
       opis: "dokumenty: pandoc (DOCX, Markdown), qpdf (PDF), exiftool (metadane zdjęć)"
       narzedzia: [pandoc, qpdf, exiftool]
     media:
-      opis: "wideo, render stron i grafika: ffmpeg, chrome-headless-shell (zrzuty i PDF stron), fonty, narzędzia npm floty (HyperFrames, Lighthouse, inspo-mcp, svgo, sharp)"
-      narzedzia: [ffmpeg, ffmpeg-macos, ffprobe-macos, ffmpeg-playwright, chrome-headless-shell, fonty-inter, fonty-dejavu]
+      opis: "wideo, render stron i grafika: ffmpeg, fonty, narzędzia npm floty (HyperFrames, Lighthouse, inspo-mcp, svgo, sharp); przeglądarka to Google Chrome z systemu"
+      narzedzia: [ffmpeg, ffmpeg-macos, ffprobe-macos, ffmpeg-playwright, fonty-inter, fonty-dejavu]
       modele: [fonty-noto-sans, fonty-noto-emoji]
       kroki: [node-floty]

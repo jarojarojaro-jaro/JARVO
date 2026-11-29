@@ -1213,9 +1213,9 @@ def strona(plany: list[dict] | None = None):
     from playwright.sync_api import sync_playwright
     try:
         import narzedzia as nz
-        exe = nz.headless_shell()
-    except Exception:  # noqa: BLE001 - poza obrazem floty: domyślna przeglądarka playwright
-        exe = None
+    except ImportError:  # poza obrazem floty: domyślna przeglądarka playwright
+        nz = None
+    exe = nz.wymagaj_przegladarki() if nz else None
     with sync_playwright() as p:
         browser = p.chromium.launch(**({"executable_path": exe} if exe else {}))
         page = browser.new_page()

@@ -44,14 +44,14 @@ Usługi (uslugi_jarva; flagi i zmienne sprawdzone w kodzie Hermesa f97608f):
   w narzedzia.json usługi nie ma, a przypomnienia idą słowami.
 - komputer: Komputer Jarva, czyli przeglądarka Jarva (docs/NATYWNIE.md J12), `<python Jarva> -I -X utf8
   <app>/komputer/usluga.py --korzen R --zastap`. Usługa z bramką: działa tylko wtedy, gdy właściciel ją włączył
-  (`jarvo komputer on`: `wlaczony: true` w `<stan>/komputer/ustawienia.json`) i przeglądarka jest zainstalowana
+  (`jarvo komputer on`: `wlaczony: true` w `<stan>/komputer/ustawienia.json`) i Google Chrome jest w systemie
   (jarvo/komputer.py do_startu); inaczej ma stan `wylaczona` i to nie jest błąd. Okno albo tło, program przeglądarki
-  i stronę próby usługa czyta przy każdym starcie z ustawień, więc `jarvo komputer on|off|okno|odswiez` zmienia
+  i stronę próby usługa czyta przy każdym starcie z ustawień i z systemu, więc `jarvo komputer on|off|okno` zmienia
   ustawienia, a start, zatrzymanie i powrót po awarii, restarcie komputera i `jarvo update` robi nadzorca. Startuje
   po panelu (kolejność 2), gotowa, gdy odpowiada na `stan` na kanale `ster` (komputer/kanal.py). `--zastap`: usługa
   uruchomiona wcześniej poza nadzorcą (`jarvo komputer on` bez działającego serwisu) dostaje `stop` i ustępuje, więc
-  na korzeń działa jedna (blokada `<stan>/komputer/usluga.lock`). Otoczenie jak procesów Jarva, bez zmiennej programu
-  przeglądarki z chwili startu nadzorcy (po `jarvo komputer odswiez` liczy się nowy pin). Ctrl+Break albo SIGTERM
+  na korzeń działa jedna (blokada `<stan>/komputer/usluga.lock`). Otoczenie jak procesów Jarva; Chrome zainstalowany
+  po starcie nadzorcy usługa znajduje sama (jarvo/chrome.py szuka przy każdym starcie). Ctrl+Break albo SIGTERM
   zatrzymuje ją łagodnie (kanały, przeglądarka, proxy), po 30 s zabicie. Bez kodu usługi w `app` usługi nie ma.
 
 Pętla (c2): start w kolejności (panel czeka na gotowość bramy, najdłużej `limit_kolejnosci`); kod 75 = restart po
@@ -1298,14 +1298,13 @@ def usluga_komputera(u: Uklad, env: dict[str, str], app: str | Path | None) -> U
         return None
     from . import komputer
     from .instalator import python_jarva
-    env_uslugi = komputer.env_uslugi(env)
     try:                                  # bramka HERMES_CUA_DRIVER_CMD na kod tej wersji (stare usuwa `jarvo update`)
         komputer.nakladka_bramki(u, Path(str(app)), python_jarva(u))
     except OSError:
         pass                              # bez zapisu zostaje poprzednia; `jarvo komputer on` zapisze ją ponownie
     argv = [str(python_jarva(u)), "-I", "-X", "utf8", str(skrypt), "--korzen", str(u.root), "--zastap"]
-    return Usluga(KOMPUTER, argv, cwd=u.stan, env=env_uslugi, gotowa=partial(komputer_gotowy, u), kolejnosc=2,
-                  limit_stopu=LIMIT_STOPU_KOMPUTERA, wlaczona=partial(komputer.do_startu, u, env_uslugi))
+    return Usluga(KOMPUTER, argv, cwd=u.stan, env=env, gotowa=partial(komputer_gotowy, u), kolejnosc=2,
+                  limit_stopu=LIMIT_STOPU_KOMPUTERA, wlaczona=partial(komputer.do_startu, u, env))
 
 
 def uslugi_jarva(u: Uklad, env: dict[str, str]) -> list[Usluga]:

@@ -1,10 +1,9 @@
 """Polecenie `jarvo komputer` natywnie (docs/NATYWNIE.md N13, J01, J09, J11, J12): przeglądarka Jarva.
 
-  on [--okno|--w-tle]   przeglądarka Jarva (Chrome for Testing z manifestu, wpis `chrome-komputer`, pobierana przy
-                        pierwszym włączeniu z paskiem i sumą sha256), nakładka bramki `jarvo-cua` dla Hermesa
-                        (HERMES_CUA_DRIVER_CMD), `wlaczony: true` w ustawieniach, start usługi (komputer/usluga.py:
-                        proxy filtrujące z samotestem, przeglądarka, wejście z twardymi zasadami) i czekanie, aż
-                        odpowie
+  on [--okno|--w-tle]   przeglądarka Jarva (Google Chrome z systemu, jarvo/chrome.py; bez niego jedno zdanie
+                        z poleceniem instalacji), nakładka bramki `jarvo-cua` dla Hermesa (HERMES_CUA_DRIVER_CMD),
+                        `wlaczony: true` w ustawieniach, start usługi (komputer/usluga.py: proxy filtrujące
+                        z samotestem, przeglądarka, wejście z twardymi zasadami) i czekanie, aż odpowie
   off                   `wlaczony: false` i zatrzymanie usługi (profil, pobrane pliki, dziennik i pauza zostają)
   status [--json]       działa czy nie, okno albo w tle, pauza (kto, dlaczego), sesje Jarva, filtr ruchu
                         (zablokowane połączenia), pobrane i odrzucone pliki, piaskownica, postój, wersja przeglądarki
@@ -14,19 +13,18 @@
   dziennik [N]          ostatnie N decyzji twardych zasad (bez wpisywanych treści)
   wyczysc [--tak]       po potwierdzeniu kasuje profil przeglądarki (zalogowania, ciasteczka, historia), pobrane
                         pliki i pliki do wysłania
-  odswiez               przeglądarka z pinu manifestu tej wersji Jarva (po `jarvo update` z nowym pinem CfT: pobranie
-                        z sumą i start usługi od nowa); `on` sprawdza pin tak samo
 Ekran w HQ (J10) rozmawia z usługą przez ten sam kanał `ster` z tokenem właściciela (klatka podglądu, przejmij,
 wejście właściciela, wznow), opis w komputer/wejscie_natywne.py.
 
 Podpięte w jarvo/cli.py (polecenie_komputer): `jarvo komputer …` woła main(reszta, u=u, ot=ot) bez własnej pomocy
 argparse jarvo, a `jarvo komputer rece …` idzie do jarvo/rece.py (ekran właściciela, K6).
 
-Kto uruchamia usługę. Ustawienia `<stan>/komputer/ustawienia.json` mówią, jak ma wstać: `wlaczony`, `okno`, `chrome`
-i `wersja` (pin), na Linuksie `ekran` (DISPLAY, WAYLAND_DISPLAY i XAUTHORITY z terminala, w którym właściciel włączył
-okno), a w próbach `proba` (przeglądarka ze zmiennej próby) i `strona_testowa`. Przy działającym serwisie (`jarvo
+Kto uruchamia usługę. Ustawienia `<stan>/komputer/ustawienia.json` mówią, jak ma wstać: `wlaczony`, `okno`, na
+Linuksie `ekran` (DISPLAY, WAYLAND_DISPLAY i XAUTHORITY z terminala, w którym właściciel włączył okno), a w próbach
+`proba` (przeglądarka ze zmiennej próby) i `strona_testowa`. Pin Chrome for Testing ze starszych wersji (`chrome`,
+`wersja`, `sha256`) `on` usuwa: przeglądarką jest Chrome z systemu. Przy działającym serwisie (`jarvo
 serwis`) usługę `komputer` trzyma nadzorca (jarvo/nadzorca.py, usluga_komputera): startuje ją po bramie i panelu, gdy
-ustawienia mówią `wlaczony: true` i przeglądarka jest zainstalowana (do_startu), podnosi po awarii, po restarcie
+ustawienia mówią `wlaczony: true` i Google Chrome jest w systemie (do_startu), podnosi po awarii, po restarcie
 komputera i po `jarvo update`, a po `off` zatrzymuje. `on` zapisuje wtedy ustawienia i czeka, aż usługa nadzorcy
 odpowie (usługę, która stoi po awarii, rusza od razu restartem z kanału nadzorcy); sam niczego nie uruchamia, więc
 nie ma drugiej usługi. Bez działającego nadzorcy (albo z nadzorcą starszej wersji, bez tej usługi) `on` uruchamia
@@ -42,7 +40,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import instalator, manifest, pobieracz, przenosne, sciezki, srodowisko
+from . import chrome, instalator, przenosne, sciezki, srodowisko
 from .sciezki import WINDOWS, Uklad
 
 APP = Path(__file__).resolve().parent.parent
@@ -50,6 +48,7 @@ CZAS_STARTU = 120.0                 # pierwszy start: profil, samotest proxy i p
 CZAS_STOPU = 40.0
 LOG = "komputer.log"
 ZMIENNE_EKRANU = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")   # Linux: pulpit właściciela dla okna przeglądarki
+PIN_CFT = {"chrome": None, "wersja": None, "sha256": None}      # ustawienia starszych wersji: pin Chrome for Testing
 
 
 def _kanal():
@@ -113,32 +112,22 @@ def dziala(u: Uklad) -> dict | None:
     return odp if odp.get("ok") else None
 
 
-# ---------------------------------------------------------------- przeglądarka z manifestu
+# ---------------------------------------------------------------- przeglądarka z systemu
 
-def wpis_przegladarki(app: Path) -> tuple[str, dict]:
-    """(wersja, plik dla tej platformy) wpisu `chrome-komputer`; manifest.BrakNarzedzia, gdy go nie ma."""
-    narz = manifest.wczytaj(app)
-    nazwa = _przegladarka().NARZEDZIE
-    return manifest.wersja(narz, nazwa), manifest.plik(narz, nazwa, sciezki.platforma())
+class BrakChrome(RuntimeError):
+    """Google Chrome nie ma w systemie albo zmienna próby wskazuje plik, którego nie ma."""
 
 
 def program_przegladarki(u: Uklad, env: dict) -> str | None:
-    """Zainstalowana przeglądarka Jarva (zmienna próby, próba z ustawień, narzedzia.json albo pin z ustawień
-    Komputera: ta sama kolejność co w usłudze) albo None."""
-    p = _przegladarka().program(env, srodowisko.narzedzia(u), ustawienia(u))
+    """Przeglądarka Jarva (zmienna próby, próba z ustawień, Google Chrome z systemu: ta sama kolejność co w usłudze)
+    albo None."""
+    p = _przegladarka().program(env, ustawienia(u))
     return p if p and Path(p).is_file() else None
-
-
-def env_uslugi(env: dict) -> dict:
-    """Otoczenie usługi pod nadzorcą: środowisko procesów Jarva bez zmiennej programu przeglądarki. Nadzorca składa
-    środowisko raz, przy swoim starcie, a usługa ma przy każdym starcie brać pin z narzedzia.json i ustawień (po
-    `jarvo komputer odswiez` nowy)."""
-    return {k: v for k, v in env.items() if k != _przegladarka().ZMIENNA_PROGRAMU}
 
 
 def do_startu(u: Uklad, env: dict) -> bool:
     """Bramka usługi `komputer` nadzorcy: właściciel włączył Komputer (`wlaczony: true`) i przeglądarka jest
-    zainstalowana. Inaczej usługa nie startuje i to nie jest błąd."""
+    w systemie. Inaczej usługa nie startuje i to nie jest błąd."""
     return bool(ustawienia(u).get("wlaczony")) and program_przegladarki(u, env) is not None
 
 
@@ -157,63 +146,19 @@ def usluga_nadzorcy(u: Uklad, ot: instalator.Otoczenie):
     return (klient, us) if isinstance(us, dict) else None
 
 
-def _katalog_pinu(u: Uklad, wersja: str) -> Path:
-    return u.program / "narzedzia" / _przegladarka().NARZEDZIE / pobieracz.katalog_wersji(wersja)
-
-
-def przegladarka_aktualna(u: Uklad, wersja: str, plik: dict) -> bool:
-    """Czy pin z manifestu jest już zainstalowany (znacznik `.jarvo-suma` z tą samą sumą) i zapisany w ustawieniach."""
-    try:
-        suma = (_katalog_pinu(u, wersja) / ".jarvo-suma").read_text(encoding="utf-8").strip()
-    except OSError:
-        return False
-    chrome = ustawienia(u).get("chrome")
-    return suma == plik.get("sha256") and bool(chrome) and Path(chrome).is_file() and \
-        ustawienia(u).get("wersja") == wersja
-
-
-def zainstaluj_przegladarke(u: Uklad, app: Path, log=print) -> str:
-    """Pobiera przeglądarkę Jarva z manifestu (suma przed rozpakowaniem) do `<program>/narzedzia`. Ścieżka programu.
-    Pin już zainstalowany z tą samą sumą: bez pobierania."""
-    wersja, plik = wpis_przegladarki(app)
-    if not przegladarka_aktualna(u, wersja, plik):
-        log(f"Pobieram przeglądarkę Jarva (Chrome for Testing {wersja}, {plik.get('rozmiar', 0) / 1e6:.0f} MB, "
-            "suma sha256 sprawdzana przed rozpakowaniem)…")
-    katalog = pobieracz.zainstaluj(_przegladarka().NARZEDZIE, wersja, plik, u.program / "narzedzia",
-                                   u.cache / "pobrane", usun_archiwum=True)
-    # jak każde narzędzie przy pierwszym użyciu: prawo odczytu dla piaskownicy Chromium (Windows) i wpis
-    # w narzedzia.json, bez którego sprzątanie `jarvo update` uznawało przeglądarkę za starą wersję i ją usuwało
-    przenosne.dla_piaskownicy_chromium(katalog)
-    from . import przy_uzyciu
-    przy_uzyciu.zapisz_wpis(u, _przegladarka().NARZEDZIE, przy_uzyciu.spis_narzedzia(wersja, plik, katalog))
-    zmienna = _przegladarka().ZMIENNA_PROGRAMU
-    sciezka = str((plik.get("env") or {}).get(zmienna) or "").replace("{katalog}", str(katalog))
-    sciezka = os.path.normpath(sciezka) if sciezka else ""
-    if not sciezka or not Path(sciezka).is_file():
-        raise pobieracz.BladPobierania(f"w paczce przeglądarki nie ma programu {sciezka or '(brak env)'}")
-    zapisz_ustawienia(u, chrome=sciezka, wersja=wersja, sha256=plik.get("sha256"))
-    return sciezka
-
-
-def przegladarka_do_startu(u: Uklad, app: Path, env: dict, log=print) -> str:
-    """Program przeglądarki dla usługi (J01, J12). Zmienna próby JARVO_KOMPUTER_CHROME_PROBA wygrywa (próby i testy);
-    inaczej pin z manifestu tej wersji Jarva: brak albo inna suma niż zainstalowana = pobranie z sumą, więc po
-    `jarvo update` z nowym pinem CfT następne `on` (i `odswiez`) bierze nową przeglądarkę. Manifest bez wpisu:
-    przeglądarka zainstalowana wcześniej, a bez niej manifest.BrakNarzedzia."""
+def przegladarka_do_startu(env: dict) -> str:
+    """Program przeglądarki dla usługi (J01): zmienna próby JARVO_KOMPUTER_CHROME_PROBA wygrywa (próby i testy),
+    inaczej Google Chrome z systemu. BrakChrome z jednym zdaniem dla właściciela, gdy go nie ma."""
     przegl = _przegladarka()
     proba = str(env.get(przegl.ZMIENNA_PROBY) or "").strip()
     if proba:
         if not Path(proba).is_file():
-            raise pobieracz.BladPobierania(f"{przegl.ZMIENNA_PROBY}: nie ma pliku {proba}")
+            raise BrakChrome(f"{przegl.ZMIENNA_PROBY}: nie ma pliku {proba}")
         return proba
-    try:
-        wpis_przegladarki(app)
-    except manifest.BrakNarzedzia:
-        obecna = ustawienia(u).get("chrome")
-        if obecna and Path(obecna).is_file():
-            return obecna
-        raise
-    return zainstaluj_przegladarke(u, app, log)
+    program = chrome.znajdz(env)
+    if program is None:
+        raise BrakChrome(chrome.brak())
+    return program
 
 
 def nakladka_bramki(u: Uklad, app: Path, python: Path) -> Path:
@@ -333,19 +278,15 @@ def polecenie_on(u: Uklad, a, ot: instalator.Otoczenie) -> int:
     ekran = _ekran(ot.env) if okno else {}
     if stan:
         nakladka_bramki(u, app, instalator.python_jarva(u))
-        zapisz_ustawienia(u, wlaczony=True, okno=okno, **ekran)
+        zapisz_ustawienia(u, wlaczony=True, okno=okno, **ekran, **PIN_CFT)
         uslugi = stan.get("usluga") or {}
         if bool(uslugi.get("okno")) != okno:
             zapytaj(u, {"polecenie": "okno", "okno": okno}, 120.0, wlasciciel=True)
         print(f"Komputer Jarva już działa ({'okno widoczne' if okno else 'w tle'}).")
         return 0
     try:
-        program = przegladarka_do_startu(u, app, ot.env)
-    except manifest.BrakNarzedzia as e:
-        print(f"BŁĄD: manifest tej wersji Jarva nie ma przeglądarki Komputera ({e}). Komputer natywnie "
-              "przychodzi z etapem E10 (docs/NATYWNIE.md).", file=sys.stderr)
-        return 1
-    except (pobieracz.BladPobierania, OSError) as e:
+        program = przegladarka_do_startu(ot.env)
+    except BrakChrome as e:
         print(f"BŁĄD: {e}", file=sys.stderr)
         return 1
     python = instalator.python_jarva(u)
@@ -355,7 +296,7 @@ def polecenie_on(u: Uklad, a, ot: instalator.Otoczenie) -> int:
     # wszystko, czego usługa potrzebuje do startu, jest w ustawieniach: pod nadzorcą czyta je przy każdym starcie
     proba = program if str(ot.env.get(_przegladarka().ZMIENNA_PROBY) or "").strip() else None
     strona = str(Path(a.strona_testowa).resolve()) if a.strona_testowa else None
-    zapisz_ustawienia(u, wlaczony=True, okno=okno, proba=proba, strona_testowa=strona, **ekran)
+    zapisz_ustawienia(u, wlaczony=True, okno=okno, proba=proba, strona_testowa=strona, **ekran, **PIN_CFT)
     print(f"Startuję Komputer Jarva (przeglądarka {'w oknie' if okno else 'w tle'}, filtr ruchu z samotestem)…")
     if usluga_nadzorcy(u, ot) is not None:
         stan, powod = _czekaj_na_nadzorce(u, ot, CZAS_STARTU)
@@ -397,37 +338,13 @@ def polecenie_off(u: Uklad, a, ot: instalator.Otoczenie) -> int:
     return 0
 
 
-def polecenie_odswiez(u: Uklad, a, ot: instalator.Otoczenie) -> int:
-    """Pin przeglądarki z manifestu tej wersji Jarva (J12): inny niż zainstalowany = pobranie z sumą; działająca
-    usługa startuje od nowa z nową przeglądarką (profil, pobrane, dziennik i pauza zostają)."""
-    app = instalator.katalog_aplikacji(u)
-    try:
-        wersja, plik = wpis_przegladarki(app)
-    except manifest.BrakNarzedzia as e:
-        print(f"BŁĄD: manifest tej wersji Jarva nie ma przeglądarki Komputera ({e}).", file=sys.stderr)
-        return 1
-    if przegladarka_aktualna(u, wersja, plik):
-        print(f"Przeglądarka Jarva jest aktualna (Chrome for Testing {wersja}).")
-        return 0
-    try:
-        zainstaluj_przegladarke(u, app)
-    except (pobieracz.BladPobierania, OSError) as e:
-        print(f"BŁĄD: {e}", file=sys.stderr)
-        return 1
-    print(f"Przeglądarka Jarva: Chrome for Testing {wersja}.")
-    if not dziala(u):
-        return 0
-    polecenie_off(u, a, ot)
-    a.okno, a.strona_testowa = None, None
-    return polecenie_on(u, a, ot)
-
-
 def zbierz_stan(u: Uklad) -> dict:
     k = katalogi(u)
     ust = ustawienia(u)
     stan = dziala(u)
+    program = program_przegladarki(u, os.environ)
     wynik = {"wlaczony": bool(ust.get("wlaczony")), "dziala": bool(stan), "okno": bool(ust.get("okno")),
-             "przegladarka": ust.get("chrome"), "wersja": ust.get("wersja"), "profil": str(k["profil"]),
+             "przegladarka": program, "wersja": chrome.wersja(program), "profil": str(k["profil"]),
              "pobrane": sorted(p.name for p in k["pobrane"].iterdir() if p.is_file())[:50]
              if k["pobrane"].is_dir() else []}
     if stan:
@@ -618,7 +535,7 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="jarvo komputer", description="Komputer Jarva: przeglądarka Jarva "
                                 "(osobny profil, filtr ruchu, twarde zasady).")
     sub = p.add_subparsers(dest="akcja", metavar="akcja", title="akcje")
-    s = sub.add_parser("on", help="włącz (przy pierwszym razie pobiera przeglądarkę z sumą)")
+    s = sub.add_parser("on", help="włącz (Google Chrome z systemu, własny profil)")
     tryb = s.add_mutually_exclusive_group()
     tryb.add_argument("--okno", dest="okno", action="store_true", default=None, help="okno na pulpicie")
     tryb.add_argument("--w-tle", dest="okno", action="store_false", help="w tle (--headless=new)")
@@ -644,8 +561,6 @@ def _parser() -> argparse.ArgumentParser:
     s = sub.add_parser("wyczysc", help="skasuj profil przeglądarki, pobrane pliki i pliki do wysłania")
     s.add_argument("--tak", action="store_true", help="bez pytania")
     s.set_defaults(funkcja=polecenie_wyczysc)
-    s = sub.add_parser("odswiez", help="przeglądarka z pinu manifestu tej wersji Jarva (pobranie z sumą)")
-    s.set_defaults(funkcja=polecenie_odswiez)
     return p
 
 

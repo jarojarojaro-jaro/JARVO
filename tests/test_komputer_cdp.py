@@ -1,5 +1,5 @@
-"""Sterownik CDP na prawdziwej przeglądarce (docs/NATYWNIE.md J02, J05, J06, J07): chrome-headless-shell albo Chrome
-for Testing z manifestu, wskazany w JARVO_KOMPUTER_CHROME_PROBA (pobrany pobieraczem z sumą). Bez niej testy są
+"""Sterownik CDP na prawdziwej przeglądarce (docs/NATYWNIE.md J02, J05, J06, J07): Google Chrome z systemu (albo inny
+Chromium do prób), wskazany w JARVO_KOMPUTER_CHROME_PROBA. Bez niej testy są
 pomijane. Na Linuksie bez przestrzeni nazw użytkownika (AppArmor) przeglądarka wstaje z --no-sandbox, tak samo jak
 w usłudze (przegladarka.brak_piaskownicy). Strona testowa (komputer/strona_testowa) przychodzi przez
 Fetch.fulfillRequest pod https://*.jarvo.test/, ramka płatności z drugiej witryny (OOPIF). Zasady oceniają opisy ze
@@ -22,13 +22,15 @@ import pytest
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
+from jarvo import chrome  # noqa: E402
 from komputer import cdp, filtr, kanal, przegladarka, sterownik_cdp, wejscie_natywne, zasady_natywne  # noqa: E402
 
 zasady = zasady_natywne.zasady
 PROGRAM = os.environ.get("JARVO_KOMPUTER_CHROME_PROBA") or ""
 pytestmark = pytest.mark.skipif(not (PROGRAM and Path(PROGRAM).is_file()),
-                                reason="potrzebna przeglądarka z manifestu: JARVO_KOMPUTER_CHROME_PROBA")
+                                reason="potrzebna przeglądarka: JARVO_KOMPUTER_CHROME_PROBA=/opt/google/chrome/chrome")
 STRONA = REPO / "komputer" / "strona_testowa"
+MARKA = "Google Chrome" if chrome.markowy(PROGRAM) else None     # Chrome stable: marka w podpowiedziach klienta
 
 
 def wolny_port() -> int:
@@ -96,7 +98,7 @@ def przegl():
             b.zamknij(5)
             if bez_piaskownicy or not (przegladarka.LINUX and przegladarka.brak_piaskownicy(log)):
                 raise
-    st = sterownik_cdp.Sterownik(b, pobrane=pobrane, strona_testowa=STRONA)
+    st = sterownik_cdp.Sterownik(b, pobrane=pobrane, strona_testowa=STRONA, marka=MARKA)
     st.start()
     yield st, proxy, pobrane
     b.zamknij()
@@ -1020,7 +1022,7 @@ def test_klik_reka_i_odcisk_przegladarki_w_tle_jak_u_czlowieka(przegl):
                         "k.onmessage = e => r(e.data)}), (await navigator.userAgentData.getHighEntropyValues("
                         "['fullVersionList'])).fullVersionList])()", czekaj=True)
     wersja = st.b.wyslij("Browser.getVersion")["product"].split("/")[1]
-    assert (odcisk[0], odcisk[4]) == sterownik_cdp.marki_chromium(wersja) and "Headless" not in odcisk[3], odcisk
+    assert (odcisk[0], odcisk[4]) == sterownik_cdp.marki_chromium(wersja, MARKA) and "Headless" not in odcisk[3], odcisk
     if "headless-shell" not in PROGRAM:                       # stary tryb bez okna nie zna --screen-info i blink-settings
         assert odcisk[1] and odcisk[2], odcisk
     nr = otworz(st, "https://sklep.jarvo.test/formularz.html")                  # ramka płatności z innej witryny

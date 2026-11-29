@@ -4,7 +4,7 @@
  *
  *   node har.cjs <url> <plik.har> [--czekaj 3000] [--przewin]
  *
- * Chromium z CHROME_PATH (chrome-headless-shell z instalacji; w obrazie Hermesa zapasowo z /etc/hermes),
+ * Google Chrome z CHROME_PATH (Chrome z systemu, jarvo/chrome.py; w obrazie Hermesa zapasowo z /etc/hermes),
  * playwright-core z NODE_PATH; bez obrazków, fontów i multimediów.
  * User-Agent uczciwy (JARVO_UA od zrodlo.py: jarvo-lowca). Odmowa (401/403/429/503) albo strona ochrony
  * antybotowej = kod 3: to blokada, nie zagadka; nie obchodzimy jej.
@@ -28,7 +28,7 @@ function browserPath() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
   const f = '/etc/hermes/agent-browser-executable-path';
   if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8').trim();
-  return undefined; // playwright-core spróbuje domyślnej instalacji
+  throw new Error(process.env.JARVO_CHROME_BRAK || 'Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.');
 }
 
 // --no-sandbox tylko tam, gdzie piaskownica Chromium nie ruszy (jak audit.py i Hermes): Linux jako root, w kontenerze

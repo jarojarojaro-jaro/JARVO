@@ -561,15 +561,15 @@ def test_nakladka_bramki_i_ustawienia(tmp_path):
     assert jk.zapisz_ustawienia(u, okno=True)["okno"] is True and jk.ustawienia(u)["okno"] is True
 
 
-def test_on_bez_przegladarki_w_manifescie(tmp_path, monkeypatch, capsys):
-    """Manifest bez wpisu `chrome-komputer` (przed etapem E10 w vendor/natywne.yaml): jasny błąd, nic nie startuje."""
-    from jarvo import instalator, manifest
-    monkeypatch.setattr(jk, "wpis_przegladarki", lambda app: (_ for _ in ()).throw(manifest.BrakNarzedzia(
-        "chrome-komputer: nie ma w manifeście")))
-    ot = instalator.Otoczenie(env={k: v for k, v in os.environ.items() if not k.startswith("JARVO_KOMPUTER_CHROME")},
+def test_on_bez_google_chrome_jedno_zdanie_z_poleceniem(tmp_path, capsys):
+    """Bez Google Chrome w systemie (zmienna próby resolvera na plik, którego nie ma): jedno zdanie z poleceniem
+    instalacji, nic nie startuje."""
+    from jarvo import chrome, instalator
+    env = {k: v for k, v in os.environ.items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
+    ot = instalator.Otoczenie(env={**env, chrome.ZMIENNA_PROBY: str(tmp_path / "nie-ma")},
                               uruchom_w_tle=lambda *a: pytest.fail("bez przeglądarki usługa nie startuje"))
     assert jk.main(["on"], u=_uklad(tmp_path), ot=ot) == 1
-    assert "nie ma przeglądarki Komputera" in capsys.readouterr().err
+    assert capsys.readouterr().err.strip() == f"BŁĄD: {chrome.brak()}"
 
 
 def test_on_startuje_usluge_w_tle_z_nakladka(tmp_path, monkeypatch):
@@ -594,51 +594,32 @@ def test_on_startuje_usluge_w_tle_z_nakladka(tmp_path, monkeypatch):
     assert (tmp_path / "program" / "bin-floty" / ("jarvo-cua.cmd" if os.name == "nt" else "jarvo-cua")).is_file()
 
 
-def test_pin_przegladarki_z_manifestu_i_odswiez(tmp_path, monkeypatch, capsys):
-    """J01, J12: `on` bierze pin `chrome-komputer` z manifestu tej wersji Jarva; ten sam pin = bez pobierania, nowy pin
-    (po `jarvo update`) = pobranie z sumą; `odswiez` mówi, czy przeglądarka jest aktualna."""
-    from jarvo import instalator
+def test_przegladarka_z_systemu_i_stary_pin_cft_znika(tmp_path):
+    """J01: `on` bierze Google Chrome z systemu (jarvo/chrome.py), a pin Chrome for Testing ze starszych wersji
+    (`chrome`, `wersja`, `sha256` w ustawieniach) nie liczy się i znika; zmienna próby Komputera wygrywa, ale musi
+    wskazywać istniejący plik."""
+    from jarvo import chrome
     u = _uklad(tmp_path)
-    pin = {"wersja": "156.0.8078.47", "sha256": "a" * 64}
-    pobrania: list = []
-
-    def wpis(app):
-        return pin["wersja"], {"url": "https://example.invalid/chrome.zip", "sha256": pin["sha256"], "rozmiar": 10,
-                               "format": "zip", "env": {"JARVO_KOMPUTER_CHROME": "{katalog}/chrome-win64/chrome.exe"}}
-
-    def zainstaluj(nazwa, wersja, plik, narzedzia, pobrane, **_):
-        katalog = narzedzia / nazwa / wersja
-        if (katalog / ".jarvo-suma").is_file() and (katalog / ".jarvo-suma").read_text().strip() == plik["sha256"]:
-            return katalog
-        pobrania.append(wersja)
-        (katalog / "chrome-win64").mkdir(parents=True, exist_ok=True)
-        (katalog / "chrome-win64" / "chrome.exe").write_bytes(b"x")
-        (katalog / ".jarvo-suma").write_text(plik["sha256"] + "\n", encoding="utf-8")
-        return katalog
-    monkeypatch.setattr(jk, "wpis_przegladarki", wpis)
-    monkeypatch.setattr(jk.pobieracz, "zainstaluj", zainstaluj)
+    systemowy = tmp_path / "google-chrome"
+    systemowy.write_bytes(b"x")
+    stary = tmp_path / "narzedzia" / "chrome-komputer" / "158.0.8127.36" / "chrome-linux64" / "chrome"
+    stary.parent.mkdir(parents=True)
+    stary.write_bytes(b"x")
+    jk.zapisz_ustawienia(u, chrome=str(stary), wersja="158.0.8127.36", sha256="a" * 64)
     env = {k: v for k, v in os.environ.items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
-    pierwszy = jk.przegladarka_do_startu(u, REPO, env, log=lambda t: None)
-    assert pierwszy.endswith(os.path.join("156.0.8078.47", "chrome-win64", "chrome.exe")) and pobrania == ["156.0.8078.47"]
-    assert jk.ustawienia(u)["sha256"] == "a" * 64 and jk.przegladarka_aktualna(u, *wpis(REPO))
-    assert jk.przegladarka_do_startu(u, REPO, env, log=lambda t: None) == pierwszy and len(pobrania) == 1
-    # wpis w narzedzia.json jak przy każdym narzędziu przy pierwszym użyciu: sprzątanie `jarvo update` go nie rusza
-    from jarvo import aktualizacja, srodowisko
-    spis = srodowisko.narzedzia(u)["chrome-komputer"]
-    assert spis["wersja"] == "156.0.8078.47" and spis["env"]["JARVO_KOMPUTER_CHROME"].endswith("chrome.exe")
-    assert not [k for k in aktualizacja.do_sprzatniecia(u) if "chrome-komputer" in str(k)]
-    ot = instalator.Otoczenie(env=env)
-    assert jk.main(["odswiez"], u=u, ot=ot) == 0 and "aktualna" in capsys.readouterr().out
-    pin.update(wersja="157.0.8100.5", sha256="b" * 64)                  # jarvo update przyniósł nowy pin CfT
-    assert not jk.przegladarka_aktualna(u, *wpis(REPO))
-    assert jk.main(["odswiez"], u=u, ot=ot) == 0 and pobrania[-1] == "157.0.8100.5"
-    assert jk.ustawienia(u)["wersja"] == "157.0.8100.5" and "157.0.8100.5" in jk.ustawienia(u)["chrome"]
-    # zmienna próby wygrywa z manifestem, ale musi wskazywać istniejący plik
-    proba = tmp_path / "chs.exe"
+    env[chrome.ZMIENNA_PROBY] = str(systemowy)
+    assert jk.przegladarka_do_startu(env) == str(systemowy)
+    assert jk.program_przegladarki(u, env) == str(systemowy)
+    assert jk.zbierz_stan(u)["przegladarka"] != str(stary)
+    assert not ({"chrome", "wersja", "sha256"} & set(jk.zapisz_ustawienia(u, **jk.PIN_CFT)))
+    proba = tmp_path / "cft.exe"
     proba.write_bytes(b"x")
-    assert jk.przegladarka_do_startu(u, REPO, {**env, "JARVO_KOMPUTER_CHROME_PROBA": str(proba)}) == str(proba)
-    with pytest.raises(jk.pobieracz.BladPobierania):
-        jk.przegladarka_do_startu(u, REPO, {**env, "JARVO_KOMPUTER_CHROME_PROBA": str(tmp_path / "nie-ma.exe")})
+    assert jk.przegladarka_do_startu({**env, "JARVO_KOMPUTER_CHROME_PROBA": str(proba)}) == str(proba)
+    with pytest.raises(jk.BrakChrome):
+        jk.przegladarka_do_startu({**env, "JARVO_KOMPUTER_CHROME_PROBA": str(tmp_path / "nie-ma.exe")})
+    with pytest.raises(jk.BrakChrome, match="Brak Google Chrome"):
+        jk.przegladarka_do_startu({**env, chrome.ZMIENNA_PROBY: str(tmp_path / "nie-ma")})
+    assert not jk.do_startu(u, {**env, chrome.ZMIENNA_PROBY: str(tmp_path / "nie-ma")})
 
 
 def test_kanal_i_dziennik_bez_sekretow_w_powodzie_pauzy(usluga):

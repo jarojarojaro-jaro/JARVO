@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Komputer Jarva, zrzuty, PDF i wideo z HTML działają na Google Chrome z systemu (sam się aktualizuje), a `jarvo update` usuwa stare kopie Chrome for Testing (ok. 0,7 GB); bez Chrome `jarvo doctor` podaje polecenie instalacji.
 - Sesja omp (Operator, Kernel) nie zamyka procesu po bezczynności, dopóki jej podagenci pracują, więc podagent w tle nie ginie w połowie pracy.
 - Jedno zadanie może działać na kilku telefonach floty (np. „na każdym telefonie załóż konto”); strażnik blokuje tylko telefon, na którym w ostatnich 10 minutach działało inne zadanie.
 - Lekka instalacja dla małych komputerów: `JARVO_LEKKA=1` przed `bash` w poleceniu instalacji stawia sam rdzeń (Hermes, Telegram, panel HQ, kanban, skarbiec, przeglądanie stron), a `jarvo dodatki` pokazuje i doinstalowuje resztę (OCR, lektor, wideo, SEO…) bez ponownej instalacji.

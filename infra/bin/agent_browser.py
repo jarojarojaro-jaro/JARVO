@@ -17,8 +17,8 @@ się nie da, polecenie nie idzie dalej. Odrzuca (kod 1, przy --json odpowiedź J
 - `--auto-connect`, `profiles` i `--profile <nazwa>` (także AGENT_BROWSER_AUTO_CONNECT i AGENT_BROWSER_PROFILE): to
   przeglądarka i profile Chrome właściciela z zalogowanymi kontami; własny profil agenta to ścieżka katalogu.
 Silnik chrome (Windows: zawsze, bo Lightpanda nie ma tam wydania; macOS i Linux: zapas Hermesa dla zrzutów) dostaje
-AGENT_BROWSER_EXECUTABLE_PATH = CHROME_PATH (chrome-headless-shell z manifestu), gdy nikt go nie ustawił; Lightpanda
-nigdy (agent-browser użyłby tej ścieżki także dla niej, infra/Dockerfile).
+AGENT_BROWSER_EXECUTABLE_PATH = CHROME_PATH (Google Chrome z systemu, jarvo/chrome.py), gdy nikt go nie ustawił;
+Lightpanda nigdy (agent-browser użyłby tej ścieżki także dla niej, infra/Dockerfile).
 
 `snapshot --help` (i `-h`) dostaje po pomocy binarki dopisek POMOC_SNAPSHOT: snapshot jest do klikania, a treść z cenami
 daje `read` (docs/TOOLBOX.md „agent-browser: czytanie treści”).
@@ -34,12 +34,13 @@ Program w `<program>/bin-floty` (pierwszy w PATH procesów floty; Hermes szuka g
 Python z python-build-standalone: ten sam plik, który uruchamia każdy skrypt z `pip install` na Windows), wiersz
 `#!"<python>" -I -S -X utf8` i zip z tym modułem jako __main__.py; na macOS i Linuksie `agent-browser` = dwa wiersze
 sh (exec Pythona na tym samym pliku) i ten sam zip. Bez .cmd, bo cmd.exe przetwarza argumenty po swojemu (& w adresie,
-%, cudzysłowy i nowe wiersze w skryptach `eval`). Na macOS i Linuksie obok staje `chromium` (exec chrome-headless-shell),
-jak /usr/local/bin/chromium w obrazie: Hermes sprawdza nim, czy jest Chromium do zapasu Lightpandy.
+%, cudzysłowy i nowe wiersze w skryptach `eval`). Na macOS i Linuksie obok staje `chromium` (exec Google Chrome
+z systemu), jak /usr/local/bin/chromium w obrazie: Hermes sprawdza nim, czy jest Chromium do zapasu Lightpandy.
 """
 from __future__ import annotations
 
 import glob
+import importlib.util
 import io
 import json
 import os
@@ -221,24 +222,32 @@ def zewnetrzna(globalne: list[str], env: dict) -> bool:
 
 
 def program_chrome(env: dict) -> str:
-    """Chromium dla silnika chrome: pełny Chrome for Testing Komputera (JARVO_KOMPUTER_CHROME, gdy jest), bo
-    chrome-headless-shell (CHROME_PATH) to stary tryb bez okna, który antyboty rozpoznają po samym odcisku."""
-    for zmienna in ("JARVO_KOMPUTER_CHROME", "CHROME_PATH"):
-        sciezka = env.get(zmienna) or ""
-        if sciezka and os.path.isfile(sciezka):
-            return sciezka
-    return ""
+    """Chromium dla silnika chrome: Google Chrome z systemu (CHROME_PATH procesów Jarva, jarvo/srodowisko.py)."""
+    sciezka = env.get("CHROME_PATH") or ""
+    return sciezka if os.path.isfile(sciezka) else ""
 
 
-def user_agent(program: str) -> str | None:
-    """User-agent jak Chrome z oknem tej samej wersji (wersja z katalogu manifestu, np. …/157.0.8103.78/…): przeglądarka
-    w tle przedstawia się „HeadlessChrome”, a to blokuje wiele stron od pierwszego żądania."""
-    wersja = re.search(r"[/\\](\d+)\.\d+\.\d+\.\d+[/\\]", program)
+def _modul_chrome(env: dict):
+    """jarvo/chrome.py z kodu Jarva (JARVO_REPO procesów Jarva) albo None: nakładka to sam zip z tym plikiem."""
+    plik = Path(env.get("JARVO_REPO") or "") / "jarvo" / "chrome.py"
+    if not env.get("JARVO_REPO") or not plik.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("jarvo_chrome", plik)
+    modul = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modul)
+    return modul
+
+
+def user_agent(program: str, env: dict) -> str | None:
+    """User-agent jak Chrome z oknem tej samej wersji (jarvo/chrome.py wersja): przeglądarka w tle przedstawia się
+    „HeadlessChrome”, a to blokuje wiele stron od pierwszego żądania."""
+    modul = _modul_chrome(env) if program else None
+    wersja = modul.wersja(program) if modul else None
     if not wersja:
         return None
     system = {"win32": "Windows NT 10.0; Win64; x64", "darwin": "Macintosh; Intel Mac OS X 10_15_7"}.get(
         sys.platform, "X11; Linux x86_64")
-    return (f"Mozilla/5.0 ({system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{wersja.group(1)}.0.0.0 "
+    return (f"Mozilla/5.0 ({system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{wersja.split('.')[0]}.0.0.0 "
             "Safari/537.36")
 
 
@@ -274,7 +283,7 @@ def srodowisko(globalne: list[str], env: dict) -> dict:
     nowe = [f for f in flagi if f.split("=", 1)[0] not in obecne]
     # user-agent flagą Chrome, nie AGENT_BROWSER_USER_AGENT: nadpisanie przez CDP zostawia pustą listę marek
     # (navigator.userAgentData.brands), a to zdradza automat tak samo jak „HeadlessChrome”
-    ua = user_agent(env.get("AGENT_BROWSER_EXECUTABLE_PATH") or chrome)
+    ua = user_agent(env.get("AGENT_BROWSER_EXECUTABLE_PATH") or chrome, env)
     if (ua and "--user-agent" not in obecne and not env.get("AGENT_BROWSER_USER_AGENT")
             and wartosc(globalne, "--user-agent") is None):
         nowe.append(f"--user-agent={ua}")
@@ -764,7 +773,7 @@ def tresc_programu(python: Path, *, windows: bool = WINDOWS) -> bytes:
 
 
 def tresc_chromium(chrome: str) -> bytes:
-    return (f"#!/bin/sh\n# Jarvo: chrome-headless-shell z instalacji (jak /usr/local/bin/chromium w obrazie); plik pisze "
+    return (f"#!/bin/sh\n# Jarvo: Google Chrome z systemu (jak /usr/local/bin/chromium w obrazie); plik pisze "
             f"instalacja Jarva\nexec {_sh(chrome)} \"$@\"\n").encode("utf-8")
 
 
@@ -791,7 +800,8 @@ def _zapisz(cel: Path, tresc: bytes, tryb: int) -> bool:
 
 def zainstaluj(bin_floty: Path, python: Path, *, chrome: str | None = None) -> list[Path]:
     """Program `agent-browser` (Windows: `agent-browser.exe`) w bin-floty dla Pythona `python` (python-build-standalone
-    z instalacji, bez venvu), a na macOS i Linuksie także `chromium`, gdy znamy chrome-headless-shell. Zwraca
+    z instalacji, bez venvu), a na macOS i Linuksie także `chromium` dla Google Chrome z systemu (bez niego stary
+    `chromium` znika, żeby nie wskazywał przeglądarki, której już nie ma). Zwraca
     zmienione pliki; drugi przebieg z tą samą treścią nic nie zmienia. Instalacja woła to przy każdym przebiegu, także
     po aktualizacji: program ma w sobie ścieżkę Pythona i kod nakładki tej wersji Jarva."""
     bin_floty = Path(bin_floty)
@@ -804,9 +814,12 @@ def zainstaluj(bin_floty: Path, python: Path, *, chrome: str | None = None) -> l
     cel = bin_floty / ("agent-browser.exe" if WINDOWS else "agent-browser")
     if _zapisz(cel, tresc_programu(python), 0o755):
         zmiany.append(cel)
-    if not WINDOWS and chrome:
+    if not WINDOWS:
         cel = bin_floty / "chromium"
-        if _zapisz(cel, tresc_chromium(chrome), 0o755):
+        if chrome and _zapisz(cel, tresc_chromium(chrome), 0o755):
+            zmiany.append(cel)
+        elif not chrome and cel.is_file():
+            cel.unlink()
             zmiany.append(cel)
     return zmiany
 

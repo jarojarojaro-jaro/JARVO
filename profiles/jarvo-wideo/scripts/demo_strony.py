@@ -202,8 +202,7 @@ def ensure_playwright() -> None:
 
 
 def przegladarka(p):
-    exe = nz.headless_shell()
-    return p.chromium.launch(**({"executable_path": exe} if exe else {}))
+    return p.chromium.launch(executable_path=nz.wymagaj_przegladarki())
 
 
 def widoczne(page) -> list[dict]:

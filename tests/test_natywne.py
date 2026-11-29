@@ -162,7 +162,7 @@ def test_srodowisko_narzedzia_modele_i_zmienne_obce(tmp_path):
             "lightpanda": {"env": {"LIGHTPANDA_DISABLE_TELEMETRY": "1", "LIGHTPANDA_DISABLE_CORE_DUMP": "1"}},
             "exiftool": {"env": {"EXIFTOOL_HOME": "/e"}}, "pixi": {"env": {"PIXI_NO_TELEMETRY": "1",
                                                                           "PIXI_NO_CONFIG": "1"}},
-            "chrome-headless-shell": {"env": {"HYPERFRAMES_BROWSER_PATH": "/c/chs"}},
+            "node-floty": {"env": {"PRODUCER_FORCE_SCREENSHOT": "true"}},
             "platform-tools": {"env": {"ADB_MDNS": "0"}}}
     checkout = tmp_path / "hermes"
     baza = {"PATH": "", "npm_config_PREFIX": "/obcy", "NPM_CONFIG_PREFIX": "/obcy", "ripgrep_config_path": "/rc",
@@ -560,29 +560,6 @@ def test_chron_tylko_wlasciciel(tmp_path):
     else:
         assert p.stat().st_mode & 0o777 == 0o600
     assert p.read_text(encoding="utf-8") == "A=1\n"
-
-
-def test_piaskownica_chromium_czyta_pliki_przegladarki(tmp_path):
-    """Windows: katalog przeglądarki z prawem RX dla ALL RESTRICTED APPLICATION PACKAGES (usługa sieciowa Chromium
-    w piaskownicy LPAC), dziedziczonym przez pliki; raz, ze znacznikiem. Poza Windows nic."""
-    k = tmp_path / "chrome"
-    (k / "chrome-win64").mkdir(parents=True)
-    (k / "chrome-win64" / "chrome.exe").write_bytes(b"MZ")
-    przenosne.chron(tmp_path, katalog=True)
-    assert przenosne.dla_piaskownicy_chromium(k) is (os.name == "nt")
-    assert przenosne.dla_piaskownicy_chromium(k) is False                     # znacznik: drugi raz nic
-    if os.name == "nt":
-        # ACL w SDDL (icacls /save): SID-y zamiast nazw grup, które zależą od języka Windows; RX = 0x1200a9
-        zapis = tmp_path / "acl.txt"
-        subprocess.run(["icacls", str(k / "chrome-win64" / "chrome.exe"), "/save", str(zapis)], capture_output=True,
-                       check=True)
-        sddl = zapis.read_bytes().decode("utf-16-le", errors="replace")
-        assert re.search(r"\(A;[^;]*;0x1200a9;;;S-1-15-2-2\)", sddl), sddl
-        assert (k / przenosne.ZNACZNIK_PIASKOWNICY).is_file()
-    else:
-        assert not (k / przenosne.ZNACZNIK_PIASKOWNICY).exists()
-    assert set(przenosne.PRZEGLADARKI_CHROMIUM) <= set(json.loads(
-        (REPO / "vendor" / "natywne.lock.json").read_text(encoding="utf-8"))["narzedzia"])
 
 
 def test_modele_w_manifescie_i_instalacja(serwer, tmp_path):

@@ -20,7 +20,7 @@ z paskiem i nazwą kroku:
       właściciel), `<dane>` i `<stan>` jeszcze osobno,
    3. narzędzia z manifestu (vendor/natywne.lock.json): każdy wpis z `kiedy: instalacja` z plikiem dla tej platformy
       (wpis `brak` pomijamy), w kolejności uv, Python 3.13 i 3.12, git (Windows: Git for Windows z Git Bash), Node.js,
-      potem reszta (ffmpeg, Chrome for Testing, pandoc, qpdf, ExifTool, pixi…), każde przez pobieracz: suma przed
+      potem reszta (ffmpeg, pandoc, qpdf, ExifTool, pixi…), każde przez pobieracz: suma przed
       rozpakowaniem, katalog wersji, drugi przebieg bez sieci (znacznik z sumą),
    4. venvy z `kiedy: instalacja` (narzedzia, ocr, claude-seo; jarvo/venvy.py: uv venv + uv pip install
       --require-hashes --no-deps z locka o sumie z manifestu, do `<program>/venvs/<nazwa>-<skrót locka>`),
@@ -121,7 +121,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import manifest, pobieracz, przenosne, sciezki, srodowisko
+from . import chrome, manifest, pobieracz, przenosne, sciezki, srodowisko
 from .sciezki import MACOS, WINDOWS, Uklad
 
 # bez resolve(): na Windows rozwinąłby krótką nazwę 8.3 (ASCII) do pełnej z polskimi znakami, a `<program>` ma mieć
@@ -2039,6 +2039,8 @@ class _Instalacja:
         if self.oznaczone:                   # bez startu teraz (--bez-startu): autostart podniesie nową wersję sam
             zdejmij_zatrzymanie(self.u, self.ot)
         self.sprzatanie()
+        if chrome.znajdz(self.ot.env) is None:      # Komputer i praca na pikselach biorą Chrome z systemu
+            self.uwagi.append(chrome.brak())
         for uwaga in self.uwagi:
             self.log(f"Uwaga: {uwaga}")
         zmiany = ", ".join(dict.fromkeys(self.zmiany)) or "brak"
@@ -2281,8 +2283,6 @@ class _Instalacja:
         except OSError:
             bylo = False
         katalog = pobieracz.zainstaluj(nazwa, wersja, wpis, self.u.program / "narzedzia", self.u.cache / "pobrane")
-        if nazwa in przenosne.PRZEGLADARKI_CHROMIUM and przenosne.dla_piaskownicy_chromium(katalog):
-            self.podlog(f"{nazwa}: odczyt dla piaskownicy Chromium (ALL RESTRICTED APPLICATION PACKAGES)")
         self.narz[nazwa] = {
             "wersja": wersja, "katalog": str(katalog),
             "bin": [str(katalog / b) for b in wpis.get("bin") or []],
@@ -2364,7 +2364,12 @@ class _Instalacja:
             self.zmiany.append("narzędzia npm floty")
 
     def spis_narzedzi(self) -> None:
-        spis = {**srodowisko.narzedzia(self.u), **self.narz}
+        """narzedzia.json: wpisy z dysku i z tego przebiegu. Narzędzie, którego manifest tej wersji już nie ma (np.
+        chrome-headless-shell i chrome-komputer po przejściu na Google Chrome z systemu, jarvo/chrome.py), wypada,
+        więc sprzątanie aktualizacji usuwa jego katalogi (aktualizacja.do_sprzatniecia)."""
+        znane = manifest.wczytaj(self.app)
+        spis = {k: v for k, v in {**srodowisko.narzedzia(self.u), **self.narz}.items()
+                if k in znane or k.startswith(("venv-", "model-")) or k in ("tesseract", "node-floty")}
         if _zapisz_jesli_inne(self.u.stan / "narzedzia.json", _json(spis)):
             self.zmiany.append("narzedzia.json")
 
@@ -2580,12 +2585,13 @@ class _Instalacja:
 
     def _agent_browser(self, narz: dict) -> list:
         """Program `agent-browser` w bin-floty (nakładka Jarva z infra/bin/agent_browser.py tej wersji: wyłącza serwer
-        podglądu demona, C05) dla Pythona z instalacji; na macOS i Linuksie także `chromium` dla chrome-headless-shell."""
+        podglądu demona, C05) dla Pythona z instalacji; na macOS i Linuksie także `chromium` dla Google Chrome z systemu
+        (jarvo/chrome.py), a bez niego bez `chromium`."""
         if not isinstance(narz.get("agent-browser"), dict):
             return []
         modul = modul_kodu(self.app / "infra" / "bin" / "agent_browser.py", "jarvo_agent_browser")
-        chrome = ((narz.get("chrome-headless-shell") or {}).get("env") or {}).get("CHROME_PATH")
-        return [str(p) for p in modul.zainstaluj(self.u.bin_floty, self._bin_narzedzia("python313"), chrome=chrome)]
+        return [str(p) for p in modul.zainstaluj(self.u.bin_floty, self._bin_narzedzia("python313"),
+                                                 chrome=chrome.znajdz(self.ot.env))]
 
     def _manimgx(self) -> list:
         """Program `manimgx` w bin-floty (jarvo/manimgx.py tej wersji, M04) dla Pythona 3.13 z instalacji, zbudowany

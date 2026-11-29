@@ -18,9 +18,9 @@ Podgląd i film: Three.js (MIT) na stronie cad_podglad.html, WebGL na CPU przez 
 Paczki three i playwright-core to narzędzia npm floty z infra/node/package-lock.json: w obrazie /opt/jarvo/node,
 natywnie `<program>/node-floty/<skrót locka>` z instalacji (NODE_PATH, wpis `node-floty` w narzedzia.json). Gdy Node
 je widzi (próba `cad_render.cjs --sprawdz`, ta sama ścieżka wyszukiwania co render), podgląd robi cad_render.cjs
-w Chromium z obrazu albo w chrome-headless-shell z instalacji (CHROME_PATH). Inaczej (np. proces bez środowiska Jarva)
-cad_render.py: Playwright dla Pythona z venvu narzędzi i Three.js z katalogu node-floty z narzedzia.json albo
-z NODE_PATH. JARVO_CAD_RENDER=node|python wymusza sposób podglądu.
+w Chromium z obrazu albo w Google Chrome z systemu (CHROME_PATH, jarvo/chrome.py). Inaczej (np. proces bez
+środowiska Jarva) cad_render.py: Playwright dla Pythona z venvu narzędzi i Three.js z katalogu node-floty
+z narzedzia.json albo z NODE_PATH. JARVO_CAD_RENDER=node|python wymusza sposób podglądu.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def _przy_uzyciu():
     """(moduł jarvo/przy_uzyciu.py aktywnej wersji Jarva, układ katalogów) w instalacji natywnej (JARVO_ROOT
     z program/current.json), inaczej (None, None): w obrazie silnik i Three.js są gotowe. Pakiet jarvo ładujemy
     z kodu instalacji (JARVO_REPO albo current.json) bez dopisywania katalogu kodu do sys.path. Moduł daje też wpisy
-    `<stan>/narzedzia.json` (`wpis`: node-floty z Three.js, chrome-headless-shell)."""
+    `<stan>/narzedzia.json` (`wpis`: node-floty z Three.js), a pakiet jarvo szukanie Google Chrome (jarvo.chrome)."""
     korzen = os.environ.get("JARVO_ROOT")
     biezace = Path(korzen) / "program" / "current.json" if korzen else None
     if biezace is None or not biezace.is_file():
@@ -266,20 +266,28 @@ def three_root() -> Path:
 
 
 def przegladarka() -> str | None:
-    """Chromium do podglądu: CHROME_PATH (natywnie chrome-headless-shell z instalacji), wpis narzędzia z CHROME_PATH
-    w narzedzia.json (proces bez środowiska Jarva), plik Hermesa z obrazu."""
+    """Chrome do podglądu: CHROME_PATH (natywnie Google Chrome z systemu), Google Chrome ze wspólnego szukania Jarva
+    (jarvo/chrome.py; proces bez środowiska Jarva), plik Hermesa z obrazu."""
     c = os.environ.get("CHROME_PATH")
     if c and Path(c).is_file():
         return c
-    pu, u = _przy_uzyciu()
+    pu, _u = _przy_uzyciu()
     if pu is not None:
-        for nazwa in ("chrome-headless-shell",):
-            sciezka = ((pu.wpis(u, nazwa) or {}).get("env") or {}).get("CHROME_PATH")
-            if sciezka and Path(sciezka).is_file():
-                return sciezka
+        try:
+            sciezka = importlib.import_module("jarvo.chrome").znajdz()
+        except ImportError:                # starsza wersja Jarva bez jarvo/chrome.py
+            sciezka = None
+        if sciezka:
+            return sciezka
     if PRZEGLADARKA_KONTENER.is_file():
         return PRZEGLADARKA_KONTENER.read_text(encoding="utf-8").strip() or None
     return None
+
+
+def brak_chrome() -> str:
+    """Jedno zdanie bez Google Chrome: JARVO_CHROME_BRAK ze środowiska Jarva (z poleceniem instalacji)."""
+    return (os.environ.get("JARVO_CHROME_BRAK")
+            or "Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.")
 
 
 def python_playwright() -> str | None:
@@ -311,7 +319,7 @@ def _node(zadanie: dict, limit: int = 900, node: str | None = None) -> dict:
     node = node or shutil.which("node")
     if not node:
         raise Blad("brak node (w kontenerze Jarva jest w obrazie, natywnie w instalacji)")
-    zadanie = {**zadanie, "chrome": przegladarka()}       # natywnie chrome-headless-shell z instalacji
+    zadanie = {**zadanie, "chrome": przegladarka()}       # natywnie Google Chrome z systemu
     return _uruchom_render([node, str(RENDER_JS)], zadanie, limit, "cad_render.cjs")
 
 
@@ -322,7 +330,7 @@ def _python(zadanie: dict, limit: int = 900) -> dict:
                    "w obrazie: Node)")
     chrome = przegladarka()
     if not chrome:
-        raise Blad("brak Chromium do podglądu (natywnie chrome-headless-shell z instalacji: CHROME_PATH)")
+        raise Blad(f"brak przeglądarki do podglądu. {brak_chrome()}")
     zadanie = {**zadanie, "three": str(three_root()), "chrome": chrome}
     return _uruchom_render([py, "-I", *_utf8(), str(RENDER_PY)], zadanie, limit, "cad_render.py")
 

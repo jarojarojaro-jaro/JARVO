@@ -340,16 +340,22 @@ def rola_zasad(rola_cdp: str, typ: str = "") -> str:
     return ROLE.get(r, r)
 
 
-def marki_chromium(pelna: str) -> tuple[list[dict], list[dict]]:
-    """(brands, fullVersionList) navigator.userAgentData tak, jak liczy je Chromium bez marki Google Chrome (Chrome
-    for Testing): marka-zmyłka (GREASE) i jej wersja z wersji głównej, kolejność z jej parzystości
-    (components/embedder_support/user_agent_utils.cc; sprawdzone na CfT 157 i 158 w tle bez nadpisania)."""
+def marki_chromium(pelna: str, marka: str | None = None) -> tuple[list[dict], list[dict]]:
+    """(brands, fullVersionList) navigator.userAgentData tak, jak liczy je Chromium tej wersji: marka-zmyłka (GREASE)
+    i jej wersja z wersji głównej, „Chromium” i `marka` („Google Chrome” w Chrome stable; bez niej Chromium bez marki,
+    np. Chrome for Testing), kolejność z wersji głównej (components/embedder_support/user_agent_utils.cc,
+    GenerateBrandVersionList; sprawdzone na CfT 157 i 158 i na Chrome 158 w tle bez nadpisania)."""
     glowna = int(pelna.split(".")[0] or 0)
     znaki = (" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_")
     zmylka, wersja = f"Not{znaki[glowna % 11]}A{znaki[(glowna + 1) % 11]}Brand", ("8", "99", "24")[glowna % 3]
-    kolej = [(zmylka, wersja, wersja + ".0.0.0"), ("Chromium", str(glowna), pelna)]
-    if glowna % 2:
-        kolej.reverse()
+    zmylka_t, chromium = (zmylka, wersja, wersja + ".0.0.0"), ("Chromium", str(glowna), pelna)
+    if marka:
+        kolejnosc = ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0))[glowna % 6]
+        kolej: list = [None] * 3
+        for miejsce, wpis in zip(kolejnosc, (zmylka_t, chromium, (marka, str(glowna), pelna))):
+            kolej[miejsce] = wpis
+    else:
+        kolej = [chromium, zmylka_t] if glowna % 2 else [zmylka_t, chromium]
     return [{"brand": m, "version": w} for m, w, _ in kolej], [{"brand": m, "version": p} for m, _, p in kolej]
 
 
@@ -415,13 +421,14 @@ class Sterownik:
 
     def __init__(self, przegl: cdp.Przegladarka, *, pobrane: Path, w_tle: bool = True,
                  strona_testowa: Path | None = None, log: Callable[[str], None] | None = None,
-                 wysylane: Path | None = None):
+                 wysylane: Path | None = None, marka: str | None = None):
         self.b = przegl
         self.pobrane = Path(pobrane)
         self.w_toku = self.pobrane / ".w-toku"
         # pliki, które właściciel wybiera dla strony (HQ zapisuje je tutaj): tylko z tego katalogu, nie z całego dysku
         self.wysylane = Path(wysylane) if wysylane else self.pobrane.parent / "wysylane"
         self.w_tle = w_tle
+        self.marka = marka                          # „Google Chrome” (Chrome stable) w markach nadpisania w tle
         self.strona_testowa = Path(strona_testowa) if strona_testowa else None
         self.log = log or (lambda _t: None)
         self._lock = threading.RLock()
@@ -485,7 +492,7 @@ class Sterownik:
         wersja = re.search(r"Chrome/([\d.]+)", self.produkt or ua)
         pelna = wersja.group(1) if wersja else "0.0.0.0"
         system = {"win32": "Windows", "darwin": "macOS"}.get(sys.platform, "Linux")
-        marki, pelne = marki_chromium(pelna)
+        marki, pelne = marki_chromium(pelna, self.marka)
         arm = platform.machine().lower() in ("arm64", "aarch64")
         return {"userAgent": ua, "acceptLanguage": "pl-PL,pl,en-US,en",
                 "platform": {"Windows": "Win32", "macOS": "MacIntel"}.get(system, "Linux x86_64"),

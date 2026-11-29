@@ -154,8 +154,8 @@ CHROME_WRAPPER_SH = """#!/bin/sh
 exec "${JARVO_CHROME_REAL:?brak JARVO_CHROME_REAL: najpierw eval narzedzia.py env html}" --no-sandbox "$@"
 """
 
-# układy katalogów przeglądarki w PLAYWRIGHT_BROWSERS_PATH (nowy: chrome-headless-shell, starszy: headless_shell),
-# jak w rejestrze playwright dla każdego systemu
+# układy katalogów przeglądarki w PLAYWRIGHT_BROWSERS_PATH obrazu Hermesa (nowy: chrome-headless-shell, starszy:
+# headless_shell), jak w rejestrze playwright dla każdego systemu; natywnie przeglądarką jest Google Chrome z systemu
 SHELL_LAYOUTS = (("chrome-headless-shell-linux64", "chrome-headless-shell"), ("chrome-linux", "headless_shell"))
 if sys.platform == "darwin":
     SHELL_LAYOUTS = (("chrome-headless-shell-mac-arm64", "chrome-headless-shell"),
@@ -240,21 +240,30 @@ def _build_no(d: Path) -> int:
     return int(m.group(1)) if m else -1
 
 
-def headless_shell() -> str | None:
-    """Chromium headless dla Playwrighta: rewizja z PLAYWRIGHT_BROWSERS_PATH (obraz Hermesa), a natywnie, gdzie tego
-    katalogu nie ma, chrome-headless-shell z manifestu Jarva (CHROME_PATH, PUPPETEER_EXECUTABLE_PATH z narzedzia.json;
-    docs/NATYWNIE.md C01); niczego nie pobieramy."""
+def przegladarka() -> str | None:
+    """Chrome dla Playwrighta, Puppeteera, Remotion i Lemo: CHROME_PATH (natywnie Google Chrome z systemu,
+    jarvo/chrome.py; w obrazie /usr/local/bin/chromium), a w obrazie Hermesa bez niej najnowsza rewizja
+    z PLAYWRIGHT_BROWSERS_PATH; niczego nie pobieramy."""
+    p = os.environ.get("CHROME_PATH")
+    if p and Path(p).is_file():
+        return p
     base = Path(browsers_path())
     for d in sorted(base.glob("chromium_headless_shell-*"), key=_build_no, reverse=True):
         for sub, exe in SHELL_LAYOUTS:
             path = d / sub / exe
             if path.exists():
                 return str(path)
-    for zmienna in ("CHROME_PATH", "PUPPETEER_EXECUTABLE_PATH"):
-        p = os.environ.get(zmienna)
-        if p and Path(p).is_file():
-            return p
     return None
+
+
+def wymagaj_przegladarki() -> str:
+    """przegladarka() albo koniec z jednym zdaniem, jak zainstalować Google Chrome (JARVO_CHROME_BRAK ze środowiska
+    Jarva, jarvo/chrome.py)."""
+    p = przegladarka()
+    if not p:
+        raise SystemExit(os.environ.get("JARVO_CHROME_BRAK")
+                         or "Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.")
+    return p
 
 
 def dodatek(nazwa: str) -> bool:
@@ -707,7 +716,7 @@ def status() -> dict:
     node_v = _wyjscie(["node", "--version"]).strip() if shutil.which("node") else None
     hdri = LEMO / "core" / "assets" / "polyhaven"
     instruments = LEMO / "core" / "audio" / "instruments"
-    shell = headless_shell()
+    shell = przegladarka()
     return {
         "katalog": ROOT.as_posix(), "node": node_v, "ffmpeg": bool(ff), "prores_ks": "prores_ks" in ff,
         "przegladarka": shell and Path(shell).as_posix(), "playwright": (NODE / "node_modules" / "playwright").exists(),
@@ -755,7 +764,7 @@ def env_for(tool: str) -> dict:
     """Zmienne środowiska narzędzia w postaci systemu (na Windows ścieżki z „\\”, PATH z separatorem „;”);
     `env` przerabia je na zapis dla powłoki, `uruchom` przekazuje wprost."""
     base = {"PLAYWRIGHT_BROWSERS_PATH": browsers_path(), **NO_DOWNLOAD}
-    shell = headless_shell() or ""
+    shell = przegladarka() or ""
     chrome = str(CHROME_WRAPPER) if shell and CHROME_WRAPPER.exists() else shell     # dla puppeteer i CHROME_BIN
     real = {"JARVO_CHROME_REAL": shell} if shell else {}
     if tool in ("motion", "html", "mg", "huashu", "silnikjava"):
@@ -1123,8 +1132,10 @@ def main(argv: list[str] | None = None) -> int:
                               *([install_mgaudio] if dodatek("mgaudio") else [])]}.get(what)
         if not steps:
             raise SystemExit(f"instaluj: {' | '.join(TOOLS)} | wszystko")
-        if not headless_shell():
-            print(f"! brak chromium_headless_shell w {browsers_path()}: narzędzia pobiorą własną przeglądarkę", file=sys.stderr)
+        if not przegladarka():
+            print("! " + (os.environ.get("JARVO_CHROME_BRAK")
+                          or "Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome."),
+                  file=sys.stderr)
         for step in steps:
             step()
         print(json.dumps(status(), ensure_ascii=False, indent=1))

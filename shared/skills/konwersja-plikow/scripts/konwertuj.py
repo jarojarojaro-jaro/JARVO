@@ -264,13 +264,19 @@ def natywnie() -> bool:
 
 
 def chromium() -> str | None:
-    """Chromium skryptów: CHROME_PATH (natywnie chrome-headless-shell z instalacji, w obrazie /usr/local/bin/chromium),
-    potem PATH."""
-    for cand in (os.environ.get("CHROME_PATH"), program("chromium"), program("chromium-browser"),
-                 program("chrome-headless-shell"), program("google-chrome")):
+    """Chrome skryptów: CHROME_PATH (natywnie Google Chrome z systemu, jarvo/chrome.py; w obrazie
+    /usr/local/bin/chromium), potem PATH."""
+    for cand in (os.environ.get("CHROME_PATH"), program("google-chrome-stable"), program("google-chrome"),
+                 program("chromium"), program("chromium-browser")):
         if cand and os.path.isfile(cand):
             return cand
     return None
+
+
+def brak_chrome() -> str:
+    """Jedno zdanie bez Google Chrome: JARVO_CHROME_BRAK ze środowiska Jarva (z poleceniem instalacji)."""
+    return (os.environ.get("JARVO_CHROME_BRAK")
+            or "Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.")
 
 
 # przestrzenie nazw użytkownika, bez których piaskownica Chromium nie ruszy (chrome-headless-shell nie ma programu
@@ -1419,6 +1425,8 @@ def rada_libreoffice() -> str:
 def podpowiedz(z: str, na: str) -> str:
     if (na in LO_ARKUSZ | LO_SLAJDY | {"doc"} or z in LO_ARKUSZ | LO_SLAJDY | {"doc"}) and not soffice():
         return f" Arkusze, prezentacje i stare pliki Office wymagają LibreOffice: {rada_libreoffice()}"
+    if chromium() is None and (na == "pdf" or (z == "svg" and na == "png")):
+        return f" Druk do PDF i SVG przez przeglądarkę: {brak_chrome()}"
     if z == "pdf" and FORMATY[na][0] in ("dokument", "tekst", "arkusz", "prezentacja"):
         return (" Z PDF nie zrobisz Worda ani arkusza: sam tekst daje --na txt (skan bez tekstu: skill odczyt-ekranu, "
                 "ocr.py).")

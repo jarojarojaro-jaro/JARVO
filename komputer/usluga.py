@@ -13,9 +13,9 @@ Kolejność startu (każdy krok, który się nie uda, kończy usługę: Komputer
      każdym starcie, tylko dla właściciela);
   2. proxy filtrujące na 127.0.0.1 (port od systemu) i samotest: metadane chmury, panel i API Jarva na pętli
      zwrotnej, sieć lokalna i port 25 muszą dostać 403;
-  3. przeglądarka Jarva (Chrome for Testing z manifestu, profil `<dane>/jarvo/komputer/profil`, okno widoczne albo
-     `--headless=new`) z CDP przez potok, sterownik (sterownik_cdp.py) i samotest przeglądarki: karta z adresem panelu
-     Jarva musi pójść przez proxy i zostać odrzucona;
+  3. przeglądarka Jarva (Google Chrome z systemu, jarvo/chrome.py; profil `<dane>/jarvo/komputer/profil`, okno
+     widoczne albo `--headless=new`) z CDP przez potok, sterownik (sterownik_cdp.py) i samotest przeglądarki: karta
+     z adresem panelu Jarva musi pójść przez proxy i zostać odrzucona;
   4. kanały `cua` (MCP dla bramki floty) i `ster` (stan, pauza, wznowienie, dziennik; właściciel: stop, okno,
      wyczyść oraz Ekran w HQ: klatka podglądu, przejmij, wejście właściciela), stan w `<stan>/komputer/usluga.json`.
 Pliki, które właściciel wybiera dla strony (pole pliku), HQ kładzie w `<dane>/jarvo/komputer/wysylane`: sterownik
@@ -58,7 +58,7 @@ _APP = Path(__file__).resolve().parent.parent
 if str(_APP) not in sys.path:
     sys.path.insert(0, str(_APP))
 
-from jarvo import przenosne, sciezki, srodowisko, zmiany_hosta  # noqa: E402
+from jarvo import chrome, przenosne, sciezki, srodowisko, zmiany_hosta  # noqa: E402
 from komputer import cdp, filtr, kanal, przegladarka, sterownik_cdp, wejscie_natywne  # noqa: E402
 
 KOD_BLAD = 1
@@ -155,14 +155,14 @@ class Usluga:
         return env
 
     def _slad_raportow_awarii(self) -> None:
-        """macOS i Windows: Chrome for Testing zakłada domyślny katalog danych dla raportów awarii (Crashpad) mimo
+        """macOS i Windows: Chrome zakłada domyślny katalog danych dla raportów awarii (Crashpad) mimo
         --user-data-dir (chrome_paths.cc, DIR_CRASH_DUMPS). Gdy go jeszcze nie ma, wpis w dzienniku zmian hosta przed
         startem: `jarvo uninstall` usunie go, jeśli w środku są tylko raporty awarii (cudzego nie rusza)."""
         if sciezki.MACOS:
-            cel = Path.home() / "Library" / "Application Support" / "Google" / "Chrome for Testing"
+            cel = Path.home() / "Library" / "Application Support" / "Google" / "Chrome"
             dozwolone = ["Crashpad"]
         elif sciezki.WINDOWS and os.environ.get("LOCALAPPDATA"):
-            cel = Path(os.environ["LOCALAPPDATA"]) / "Google" / "Chrome for Testing"
+            cel = Path(os.environ["LOCALAPPDATA"]) / "Google" / "Chrome"
             dozwolone = ["User Data/Crashpad"]
         else:
             return
@@ -194,7 +194,8 @@ class Usluga:
             break
         self.k["wysylane"].mkdir(parents=True, exist_ok=True)
         st = sterownik_cdp.Sterownik(b, pobrane=self.k["pobrane"], w_tle=not self.okno,
-                                     strona_testowa=self.strona_testowa, log=log, wysylane=self.k["wysylane"])
+                                     strona_testowa=self.strona_testowa, log=log, wysylane=self.k["wysylane"],
+                                     marka="Google Chrome" if chrome.markowy(self.program) else None)
         st.start()
         self.przegl, self.sterownik = b, st
         if self.wejscie is not None:
@@ -504,8 +505,8 @@ def main(argv: list[str] | None = None) -> int:
     tryb.add_argument("--okno", action="store_true", default=None, help="okno przeglądarki widoczne na pulpicie")
     tryb.add_argument("--w-tle", dest="okno", action="store_false", help="przeglądarka w tle (--headless=new)")
     p.add_argument("--strona-testowa", metavar="KATALOG", help="próby: strona z katalogu pod https://*.jarvo.test/")
-    p.add_argument("--przegladarka", metavar="PROGRAM", help="program przeglądarki (jarvo komputer on podaje pin z "
-                   "manifestu); bez niego zmienna próby albo ustawienia Komputera")
+    p.add_argument("--przegladarka", metavar="PROGRAM", help="program przeglądarki (jarvo komputer on podaje Google "
+                   "Chrome z systemu); bez niego zmienna próby albo Chrome z systemu")
     p.add_argument("--zastap", action="store_true", help="zastąp usługę tego korzenia uruchomioną poza nadzorcą")
     p.add_argument("--port-proxy", type=int, default=int(os.environ.get("JARVO_KOMPUTER_PORT_PROXY") or 0),
                    help="port proxy filtrującego na 127.0.0.1 (domyślnie dowolny wolny)")
@@ -518,9 +519,9 @@ def main(argv: list[str] | None = None) -> int:
         log(f"BŁĄD: {e}")
         return KOD_BLAD
     ust = ustawienia(u)
-    program = a.przegladarka or przegladarka.program(os.environ, srodowisko.narzedzia(u), ust)
+    program = a.przegladarka or przegladarka.program(os.environ, ust)
     if not program or not Path(program).is_file():
-        log("BŁĄD: nie ma przeglądarki Jarva (Chrome for Testing): `jarvo komputer on` pobierze ją z sumą")
+        log(f"BŁĄD: nie ma przeglądarki Jarva. {chrome.brak()}")
         return KOD_BLAD
     okno = a.okno if a.okno is not None else bool(ust.get("okno"))
     port = os.environ.get("JARVO_PANEL_PORT") or srodowisko.wczytaj_json(u.stan / "ustawienia.json").get(

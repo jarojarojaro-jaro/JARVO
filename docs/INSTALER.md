@@ -114,7 +114,15 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 | `ocr` | skill odczyt-ekranu (każdy agent), Konwerter (strony PDF) | Python 3.12, venv `ocr`, modele `indra-ocr`, `tessdata-fast`, pixi i Tesseract | ok. 0,69 GB |
 | `seo` | skrypty skilli SEO Weba (claude-seo) | Python 3.12, venv `claude-seo` | ok. 0,82 GB |
 | `dokumenty` | pandoc, qpdf, exiftool (konwersje dokumentów, PDF, metadane: Jarvo, Sherlock, Konwerter HQ) | narzędzia `pandoc`, `qpdf`, `exiftool` | ok. 0,15 GB |
-| `media` | wideo i render: Wideograf, Studio, edytor HQ, zrzuty i PDF stron Weba, HyperFrames, Lighthouse, inspo-mcp | ffmpeg, chrome-headless-shell, ffmpeg-playwright, fonty Inter, DejaVu i Noto, narzędzia npm floty | ok. 1,6 GB |
+| `media` | wideo i render: Wideograf, Studio, edytor HQ, zrzuty i PDF stron Weba, HyperFrames, Lighthouse, inspo-mcp | ffmpeg, ffmpeg-playwright, fonty Inter, DejaVu i Noto, narzędzia npm floty; przeglądarka to Google Chrome z systemu (`jarvo/chrome.py`, nie pobieramy go) | ok. 1,3 GB |
+
+**Google Chrome z systemu.** Komputer Jarva i cała praca na pikselach (zrzuty, PDF, HyperFrames, Lighthouse, rendery
+3D, silnik chrome agent-browsera) biorą Google Chrome stable zainstalowany w systemie (`jarvo/chrome.py`); Jarvo go
+nie pobiera. Gdy go nie ma, instalator na końcu, `jarvo doctor` i `jarvo komputer on` podają jedno zdanie
+z poleceniem: Linux `wget -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+&& sudo apt install -y /tmp/chrome.deb` (arm64: `_arm64.deb`), macOS i Windows https://www.google.com/chrome.
+Dawne kopie Chrome for Testing (`narzedzia/chrome-headless-shell` 283 MB, `chrome-komputer` 413 MB) usuwa sprzątanie
+`jarvo update`.
 
 - **Gdy części brakuje:** `jarvo-stt` i `jarvo-tts` (bin-floty, POSIX na Pythonie 3.13 Jarva), Tesseract w programach
   floty, skille odczyt-ekranu (`ocr.py`) i konwersja-plikow (`konwertuj.py`) oraz pobierz_link Jarva (yt-dlp) kończą się
@@ -144,7 +152,6 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 | `venvs/ocr-*` | 302 MB | venv `ocr` | odczyt-ekranu (każdy agent), Konwerter | `ocr` |
 | `node-floty/<skrót locka>` | 485 MB na lock (tu 7 locków: 2,8 GB; od 2026-11-29 `jarvo update` zostawia bieżący i poprzedni) | krok „Narzędzia npm floty” (infra/node) | HyperFrames (Wideograf), Lighthouse, axe, html-validate, linkinator (Web), inspo-mcp (MCP Weba), svgo, sharp, favicons (Web, Studio), three (warsztat 3D), playwright-core | `media` |
 | `narzedzia/ffmpeg` | 517 MB | `ffmpeg` | Wideograf, edytor HQ, Studio, klatki filmu w OCR | `media` |
-| `narzedzia/chrome-headless-shell` | 283 MB | `chrome-headless-shell` | zrzuty i PDF stron (Web, Wideograf, Studio), zapas Hermesa dla Lightpandy, HyperFrames | `media` |
 | `narzedzia/fonty-inter`, `fonty-dejavu`, `ffmpeg-playwright` | 60, 12, 5 MB | te wpisy | render HTML i wideo, nagrania Playwright | `media` |
 | `narzedzia/pandoc`, `exiftool`, `qpdf` | 163, 35, 11 MB | te wpisy | konwersje dokumentów (Jarvo, konwersja-plikow), metadane (Sherlock, HQ), PDF (Konwerter) | `dokumenty` |
 | `narzedzia/tesseract`, `narzedzia/pixi` | 160, 70 MB | krok „Tesseract”, `pixi` | zapasowy OCR (odczyt-ekranu, Mobile) | `ocr` |
@@ -153,7 +160,7 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 | `models/indra-ocr`, `tessdata-fast` | 37, 19 MB | modele | OCR | `ocr` |
 | `models/fonty-noto-emoji`, `fonty-noto-sans` | 11, 2,5 MB | modele | render HTML i napisów | `media` |
 | `models/parakeet-tdt-0.6b-v3`, `silero-vad` | 640, 2 MB | `kiedy: przy-uzyciu` | jarvo-stt (pierwsza głosówka) | poza instalacją w obu profilach |
-| `narzedzia/camoufox`, `chrome-komputer`, `kdenlive`, `inkscape`, `platform-tools` | 1,3 GB, 413, 205, 115, 15 MB | `kiedy: przy-uzyciu` | Komputer Jarva, Studio, telefon testowy | poza instalacją w obu profilach |
+| `narzedzia/camoufox`, `kdenlive`, `inkscape`, `platform-tools` | 1,3 GB, 205, 115, 15 MB | `kiedy: przy-uzyciu` | Studio, zapas antybot, telefon testowy | poza instalacją w obu profilach |
 | `program/narzedzia-floty`, `program/python` | 588, 111 MB | instalacje floty w locie (impeccable, venv-mgaudio, Python z uv) | skille w trakcie pracy | poza instalatorem |
 | `~/.cache/jarvo/build` | 1,4 GB pełnymi klonami (tu dwie wersje HyperFrames); rzadkie klony 85 MB, lekka 37 MB | krok „Flota” (źródła skilli, 32 repo) | build floty przy każdej aktualizacji | lekka bez źródeł `media` i `seo` |
 | `~/.cache/jarvo/npm` | 577 MB | cache npm frontu panelu i npx | budowa frontu, npx | lekka usuwa po instalacji |

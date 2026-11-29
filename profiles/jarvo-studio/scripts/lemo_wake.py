@@ -44,7 +44,8 @@ PY_PAKIETY = ["numpy==2.5.3", "pillow==12.3.0", "pillow-heif==1.8.0", "psd-tools
               "opencv-python-headless==4.14.0.94", "onnxruntime==1.30.0"]
 SKRYPTY = LIB / "skills" / "wake" / "scripts"
 PW_VERSION = "1.63.0"                   # = package-lock.json skilla = Chromium headless z obrazu Hermesa
-# przeglądarka w PLAYWRIGHT_BROWSERS_PATH: katalog i plik jak w rejestrze playwright (jak narzedzia.py Wideografa)
+# przeglądarka w PLAYWRIGHT_BROWSERS_PATH obrazu Hermesa: katalog i plik jak w rejestrze playwright (jak narzedzia.py
+# Wideografa); natywnie Google Chrome z systemu (CHROME_PATH)
 POWLOKA = {"darwin": [("chrome-headless-shell-mac-arm64", "chrome-headless-shell"),
                       ("chrome-headless-shell-mac-x64", "chrome-headless-shell")],
            "win32": [("chrome-headless-shell-win64", "chrome-headless-shell.exe")]}.get(
@@ -203,6 +204,11 @@ def instaluj() -> None:
 
 
 def przegladarka() -> str | None:
+    """CHROME_PATH (natywnie Google Chrome z systemu, jarvo/chrome.py), w obrazie Hermesa najnowsza rewizja
+    z PLAYWRIGHT_BROWSERS_PATH."""
+    p = os.environ.get("CHROME_PATH")
+    if p and Path(p).is_file():
+        return p
     base = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/hermes/.playwright"))
     for d in sorted(base.glob("chromium_headless_shell-*"), key=lambda p: int(re.sub(r"\D", "", p.name) or 0), reverse=True):
         for katalog, plik in POWLOKA:

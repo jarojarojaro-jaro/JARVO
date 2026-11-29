@@ -11,9 +11,10 @@ na tym komputerze (localhost); każdy inny adres dostaje `security_check.py nagl
 Ta sama logika co dawny audit.sh, ale w Pythonie (bash 3.2 na macOS nie zna tablic asocjacyjnych, a Windows nie ma
 basha poza Git Bash; docs/NATYWNIE.md F02). Narzędzia npm (lighthouse, linkinator) uruchamia Node na skrypcie `bin`
 z package.json paczki znalezionej w NODE_PATH, a nie przez nakładki z node_modules/.bin: na Windows to pliki .cmd,
-a cmd.exe rozbija adres z „&” na dwa polecenia. Chromium: CHROME_PATH (chrome-headless-shell z instalacji; w obrazie
-także /etc/hermes/agent-browser-executable-path). `--no-sandbox` tylko tam, gdzie piaskownica Chromium nie ruszy:
-root, kontener, Linux z apparmor_restrict_unprivileged_userns=1 (jak Hermes, tools/browser_tool_session.py).
+a cmd.exe rozbija adres z „&” na dwa polecenia. Chrome: CHROME_PATH (Google Chrome z systemu, jarvo/chrome.py;
+w obrazie także /etc/hermes/agent-browser-executable-path), bez niego zdanie z JARVO_CHROME_BRAK (jak zainstalować).
+`--no-sandbox` tylko tam, gdzie piaskownica Chromium nie ruszy: root, kontener, Linux
+z apparmor_restrict_unprivileged_userns=1 (jak Hermes, tools/browser_tool_session.py).
 """
 from __future__ import annotations
 
@@ -32,13 +33,20 @@ CHROME_OBRAZU = Path("/etc/hermes/agent-browser-executable-path")      # obraz H
 # ------------------------------------------------------------------ wspólne z brand_extract.py
 
 def chrome_path() -> str | None:
-    """Chromium skryptów: CHROME_PATH, w obrazie Hermesa zapasowo ścieżka z /etc/hermes."""
+    """Chrome skryptów: CHROME_PATH (Google Chrome z systemu), w obrazie Hermesa zapasowo ścieżka z /etc/hermes."""
     if os.environ.get("CHROME_PATH"):
         return os.environ.get("CHROME_PATH")
     try:
         return CHROME_OBRAZU.read_text(encoding="utf-8").strip() or None
     except OSError:
         return None
+
+
+def brak_chrome() -> str:
+    """Jedno zdanie bez Google Chrome: JARVO_CHROME_BRAK ze środowiska Jarva (jarvo/chrome.py, z poleceniem
+    instalacji dla tego systemu), poza Jarvem strona Google."""
+    return (os.environ.get("JARVO_CHROME_BRAK")
+            or "Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.")
 
 
 def bez_piaskownicy(platforma: str | None = None) -> bool:
@@ -284,6 +292,8 @@ def main(argv: list[str] | None = None) -> int:
     chrome = chrome_path()
     if chrome:
         os.environ["CHROME_PATH"] = chrome             # Lighthouse (chrome-launcher) i skrypty .cjs biorą ją z env
+    else:
+        print(brak_chrome(), file=sys.stderr)          # Lighthouse, axe i zrzuty bez niego nie ruszą
     node = shutil.which("node")
     a = Audyt(url, out)
     lh = program_npm("lighthouse")

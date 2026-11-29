@@ -992,6 +992,7 @@ def test_komputer_dziala_tylko_wlaczony_i_z_przegladarka(u, tmp_path):
     (app / "komputer" / "usluga.py").write_text(ATRAPA_KOMPUTERA, encoding="utf-8")
     u.root.mkdir(parents=True, exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
+    env["JARVO_CHROME_PROBA"] = str(chrome)                               # Google Chrome z systemu (jarvo/chrome.py)
     assert nadzorca.usluga_komputera(u, env, tmp_path / "bez-kodu") is None
     n = nowy(u, [nadzorca.usluga_komputera(u, env, app)], co_ile_wlaczona=0.05)
 
@@ -999,7 +1000,7 @@ def test_komputer_dziala_tylko_wlaczony_i_z_przegladarka(u, tmp_path):
         return usluga(n, nadzorca.KOMPUTER)
     with dziala(n):
         czekaj(lambda: stan().get("stan") == "wylaczona", opis="komputer wyłączony")
-        jk.zapisz_ustawienia(u, wlaczony=True, chrome=str(chrome))        # włączony, ale przeglądarki jeszcze nie ma
+        jk.zapisz_ustawienia(u, wlaczony=True)                            # włączony, ale Chrome w systemie jeszcze nie ma
         time.sleep(0.5)
         assert not starty(plik) and stan()["stan"] == "wylaczona" and not stan()["powod"]
         chrome.write_bytes(b"x")

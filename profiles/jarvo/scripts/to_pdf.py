@@ -8,7 +8,7 @@
 - DOCX/ODT: LibreOffice, jeśli jest; inaczej pandoc → HTML → Chromium (treść, tabele i obrazki zostają, układ strony
   jest uproszczony).
 - XLSX/PPTX/ODS/ODP/DOC/XLS/PPT: tylko LibreOffice.
-Programy (docs/NATYWNIE.md F05, E07, E09): Chromium z CHROME_PATH (natywnie chrome-headless-shell z instalacji, w obrazie
+Programy (docs/NATYWNIE.md F05, E07, E09): Chrome z CHROME_PATH (natywnie Google Chrome z systemu, w obrazie
 /usr/local/bin/chromium), pandoc z PATH procesów Jarva, LibreOffice: JARVO_SOFFICE i wpis `libreoffice` w narzedzia.json
 (miejsce na dodatek E07, dziś pusty), PATH (w obrazie dodatek `office`; bez snapa, który nie widzi plików Jarva), a
 natywnie LibreOffice właściciela (Program Files, Aplikacje, /opt). Na Windows programy bez okna konsoli. Na Linuksie,
@@ -67,12 +67,12 @@ def natywnie() -> bool:
 
 
 def chromium() -> str:
-    for cand in (os.environ.get("CHROME_PATH"), shutil.which("chromium"), shutil.which("chromium-browser"),
-                 shutil.which("chrome-headless-shell"), shutil.which("google-chrome")):
+    for cand in (os.environ.get("CHROME_PATH"), shutil.which("google-chrome-stable"), shutil.which("google-chrome"),
+                 shutil.which("chromium"), shutil.which("chromium-browser")):
         if cand and os.path.isfile(cand):
             return cand
-    raise SystemExit("Brak Chromium (CHROME_PATH: natywnie chrome-headless-shell z instalacji Jarva, "
-                     "w obrazie /usr/local/bin/chromium).")
+    raise SystemExit(os.environ.get("JARVO_CHROME_BRAK")
+                     or "Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.")
 
 
 def _sysctl(p: Path) -> str | None:

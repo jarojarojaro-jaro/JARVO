@@ -11,15 +11,16 @@ Zapisuje do <skarbiec>/brands/<slug>/ (skarbiec: JARVO_KNOWLEDGE_DIR, w obrazie 
 Na końcu JSON: {"kit": <katalog z „/”>, "design_md": true|false, "tokens": true|false}.
 
 Ta sama logika co dawny brand_extract.sh (docs/NATYWNIE.md F02). dembrandt uruchamia Node na skrypcie paczki
-z NODE_PATH (audit.program_npm, bez .cmd), z --no-sandbox tylko tam, gdzie piaskownica Chromium nie ruszy
-(audit.bez_piaskownicy). dembrandt otwiera Chromium przez playwright-core bez ścieżki programu, więc szuka go
-w PLAYWRIGHT_BROWSERS_PATH (chromium_headless_shell-<rewizja z browsers.json>). Gdy instalacja go tam nie położyła,
-skrypt na czas pracy wskazuje chrome-headless-shell z CHROME_PATH (dowiązanie w katalogu roboczym: junction na
-Windows, symlink gdzie indziej), a bez żadnego Chromium kończy się błędem: dembrandt pobrałby wtedy przeglądarkę
-z sieci bez sumy.
+z NODE_PATH (audit.program_npm, bez .cmd). Sam otwiera tylko przeglądarkę Playwrighta (bez ścieżki programu, a tej
+Jarvo nie pobiera), więc skrypt na czas każdego przebiegu uruchamia Google Chrome z systemu (CHROME_PATH,
+jarvo/chrome.py) z `--headless=new`, własnym profilem w katalogu roboczym i portem DevTools od systemu na 127.0.0.1,
+a dembrandt łączy się z nim przez BROWSER_CDP_ENDPOINT; `--no-sandbox` tylko tam, gdzie piaskownica Chromium nie
+ruszy (audit.bez_piaskownicy). Bez Chrome kończy się zdaniem, jak go zainstalować: dembrandt pobrałby inaczej
+przeglądarkę z sieci bez sumy.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -27,13 +28,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit import bez_piaskownicy, chrome_path, katalog_paczki, program_npm, utf8  # noqa: E402
+from audit import bez_piaskownicy, brak_chrome, chrome_path, program_npm, utf8  # noqa: E402
 
 UZYCIE = "Użycie: brand_extract.py <url> <slug> [--pages N] [--kit <ścieżka w skarbcu>]"
 SKARBIEC_OBRAZU = "/opt/data/jarvo/knowledge"
+CZAS_STARTU_CHROME = 30.0
 
 
 def blad(tekst: str, kod: int = 2) -> int:
@@ -41,47 +44,35 @@ def blad(tekst: str, kod: int = 2) -> int:
     return kod
 
 
-def rewizja_headless_shell() -> str | None:
-    """Rewizja chrome-headless-shell, której szuka playwright-core z NODE_PATH (browsers.json, np. 1243)."""
-    katalog = katalog_paczki("playwright-core")
-    try:
-        dane = json.loads((katalog / "browsers.json").read_text(encoding="utf-8")) if katalog else {}
-    except (OSError, ValueError):
-        return None
-    return next((str(b.get("revision")) for b in dane.get("browsers") or []
-                 if b.get("name") == "chromium-headless-shell" and b.get("revision")), None)
-
-
-def _dowiaz(link: Path, cel: Path) -> None:
-    """Katalog-dowiązanie bez uprawnień administratora: junction na Windows, symlink gdzie indziej."""
-    link.parent.mkdir(parents=True, exist_ok=True)
-    if os.name == "nt":
-        import _winapi
-        _winapi.CreateJunction(str(cel), str(link))
-    else:
-        os.symlink(cel, link, target_is_directory=True)
-
-
-def przegladarka_dembrandt(praca: Path, env: dict) -> tuple[dict, Path | None]:
-    """Środowisko dembrandt z Chromium, które playwright-core znajdzie bez pobierania. Zwraca też dowiązanie do
-    usunięcia przed sprzątaniem katalogu roboczego (żeby rmtree nie zszedł do instalacji Chromium)."""
-    rewizja = rewizja_headless_shell()
-    if not rewizja:
-        return env, None                     # bez playwright-core w NODE_PATH dembrandt i tak się nie uruchomi
-    nazwa = f"chromium_headless_shell-{rewizja}"
-    pbp = env.get("PLAYWRIGHT_BROWSERS_PATH") or ""
-    if pbp and (Path(pbp) / nazwa).is_dir():
-        return env, None                     # instalacja (albo obraz Hermesa) ma już ten układ
+@contextlib.contextmanager
+def chrome_cdp(profil: Path):
+    """Google Chrome z systemu w tle na czas jednego przebiegu dembrandt; daje adres BROWSER_CDP_ENDPOINT. Port
+    DevTools wybiera system (`--remote-debugging-port=0`, Chrome zapisuje go w DevToolsActivePort profilu)."""
     chrome = chrome_path()
-    prawdziwy = Path(os.path.realpath(chrome)) if chrome else None
-    if prawdziwy is None or not prawdziwy.is_file() or not prawdziwy.parent.name.startswith("chrome-headless-shell-"):
-        raise RuntimeError("brak Chromium dla dembrandt: ustaw CHROME_PATH na chrome-headless-shell z instalacji "
-                           f"(albo PLAYWRIGHT_BROWSERS_PATH z {nazwa}); bez tego dembrandt pobrałby przeglądarkę "
-                           "z sieci bez sumy")
-    katalog = praca / "przegladarki"
-    link = katalog / nazwa
-    _dowiaz(link, prawdziwy.parent.parent)
-    return {**env, "PLAYWRIGHT_BROWSERS_PATH": str(katalog)}, link
+    if not chrome or not Path(chrome).is_file():
+        raise RuntimeError(brak_chrome())
+    argv = [chrome, "--headless=new", f"--user-data-dir={profil}", "--remote-debugging-port=0", "--no-first-run",
+            "--no-default-browser-check", "--disable-extensions", "--disable-blink-features=AutomationControlled",
+            *(["--no-sandbox"] if bez_piaskownicy() else []), "about:blank"]
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        plik, koniec = profil / "DevToolsActivePort", time.monotonic() + CZAS_STARTU_CHROME
+        port = ""
+        while not port and proc.poll() is None and time.monotonic() < koniec:
+            with contextlib.suppress(OSError):
+                port = plik.read_text(encoding="utf-8").split("\n", 1)[0].strip()
+            if not port:
+                time.sleep(0.1)
+        if not port.isdigit():
+            raise RuntimeError(f"Google Chrome ({chrome}) nie otworzył portu DevTools w {CZAS_STARTU_CHROME:g} s")
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
 
 
 def najnowszy(wzor: str, katalog: Path) -> Path | None:
@@ -120,40 +111,31 @@ def main(argv: list[str] | None = None) -> int:
         (kit / "logo").mkdir(parents=True, exist_ok=True)
 
     praca = Path(tempfile.mkdtemp(prefix="brand_extract-"))
-    link = None
     try:
-        try:
-            env, link = przegladarka_dembrandt(praca, dict(os.environ))
-        except RuntimeError as e:
-            return blad(f"✗ {e}", 1)
         wspolne = [*(["--no-sandbox"] if bez_piaskownicy() else []), "--crawl", strony, "--slow"]
         print("▶ dembrandt: surowe dane", file=sys.stderr, flush=True)
-        with open(kit / "dembrandt.json", "wb") as f:
-            kod = subprocess.run([*dembrandt, url, *wspolne, "--json-only"], cwd=praca, env=env,
+        with chrome_cdp(praca / "profil-1") as cdp, open(kit / "dembrandt.json", "wb") as f:
+            kod = subprocess.run([*dembrandt, url, *wspolne, "--json-only"], cwd=praca,
+                                 env={**os.environ, "BROWSER_CDP_ENDPOINT": cdp},
                                  stdin=subprocess.DEVNULL, stdout=f).returncode
         if kod:
             return blad(f"✗ dembrandt zakończył się kodem {kod}", kod)
         print("▶ dembrandt: DESIGN.md + tokeny DTCG + WCAG + zrzut", file=sys.stderr, flush=True)
-        subprocess.run([*dembrandt, url, *wspolne, "--design-md", "--dtcg", "--wcag", "--screenshot",
-                        str(kit / "screenshots" / "viewport.png")], cwd=praca, env=env, stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL)
+        with chrome_cdp(praca / "profil-2") as cdp:
+            subprocess.run([*dembrandt, url, *wspolne, "--design-md", "--dtcg", "--wcag", "--screenshot",
+                            str(kit / "screenshots" / "viewport.png")], cwd=praca,
+                           env={**os.environ, "BROWSER_CDP_ENDPOINT": cdp}, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL)
 
         # dembrandt zapisuje eksporty do output/<domena>/ w katalogu roboczym
         if design := najnowszy("output/*/DESIGN.md", praca):
             shutil.copyfile(design, kit / "DESIGN.md")
         if tokeny := najnowszy("output/*/*.tokens.json", praca):
             shutil.copyfile(tokeny, kit / "tokens.json")
+    except RuntimeError as e:
+        return blad(f"✗ {e}", 1)
     finally:
-        if link is not None:                 # najpierw samo dowiązanie: rmtree nie może zejść do Chromium instalacji
-            try:
-                if os.name == "nt":
-                    os.rmdir(link)           # junction: usuwa samo dowiązanie, nie katalog docelowy
-                else:
-                    os.unlink(link)
-            except OSError:
-                pass
-        if link is None or not os.path.lexists(link):
-            shutil.rmtree(praca, ignore_errors=True)
+        shutil.rmtree(praca, ignore_errors=True)
 
     try:
         d = json.loads((kit / "dembrandt.json").read_text(encoding="utf-8"))

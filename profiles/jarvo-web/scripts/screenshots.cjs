@@ -4,7 +4,7 @@
  *
  *   node screenshots.cjs <url> <outdir> [--widths 375,768,1440] [--full] [--montaz plik.jpg [--montaz-szer 1600]]
  *
- * Używa playwright-core z Chromium z CHROME_PATH (chrome-headless-shell z instalacji Jarva), w obrazie
+ * Używa playwright-core z Google Chrome z CHROME_PATH (Chrome z systemu, jarvo/chrome.py), w obrazie
  * Hermesa zapasowo z /etc/hermes/agent-browser-executable-path.
  * Wynik: <outdir>/<szerokość>.png + <outdir>/screenshots.json; z --montaz także wszystkie zrzuty obok siebie
  * w jednym JPEG o szerokości --montaz-szer (jedno wywołanie wzroku zamiast kilku; szybki_audyt.py bez Pillow).
@@ -22,7 +22,7 @@ function browserPath() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
   const f = '/etc/hermes/agent-browser-executable-path';
   if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8').trim();
-  return undefined; // playwright-core spróbuje domyślnej instalacji
+  throw new Error(process.env.JARVO_CHROME_BRAK || 'Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.');
 }
 
 // --no-sandbox tylko tam, gdzie piaskownica Chromium nie ruszy (jak audit.py i Hermes): Linux jako root, w kontenerze

@@ -741,15 +741,16 @@ def test_code_tools_helpers(monkeypatch, tmp_path):
     nz = load_script("profiles/jarvo-wideo/scripts/narzedzia.py")
     # starszy układ przeglądarki (chrome-linux/headless_shell) i wybór najnowszego buildu po numerze, nie alfabetycznie
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path))
-    assert nz.headless_shell() is None
+    monkeypatch.delenv("CHROME_PATH", raising=False)
+    assert nz.przegladarka() is None
     old = tmp_path / "chromium_headless_shell-999" / Path(*nz.SHELL_LAYOUTS[-1])
     new = tmp_path / "chromium_headless_shell-1200" / Path(*nz.SHELL_LAYOUTS[0])
     for p in (old, new):
         p.parent.mkdir(parents=True)
         p.write_text("", encoding="utf-8")
-    assert nz.headless_shell() == str(new)
+    assert nz.przegladarka() == str(new)
     new.unlink()
-    assert nz.headless_shell() == str(old)
+    assert nz.przegladarka() == str(old)
     assert nz.npm_name("@remotion/cli@4.0.484") == "@remotion/cli"
     assert nz.npm_name("remotion@4.0.484") == "remotion" and nz.npm_name("esbuild") == "esbuild"
     assert nz.npm_name("puppeteer@24") == "puppeteer"
@@ -984,24 +985,24 @@ def test_html_wideo_sprzata_klatki_po_bledzie(monkeypatch, tmp_path, pada):
     assert len(list(robocze.iterdir())) == 1 and len(list(next(robocze.iterdir()).glob("*.png"))) == 2
 
 
-def test_przegladarka_renderu_z_manifestu(monkeypatch, tmp_path):
-    """Bez Chromium w PLAYWRIGHT_BROWSERS_PATH (natywnie nie ma /opt/hermes/.playwright) html_wideo bierze
-    chrome-headless-shell z manifestu (CHROME_PATH z narzedzia.json); rewizja z obrazu wygrywa, gdy jest."""
+def test_przegladarka_renderu_chrome_z_systemu(monkeypatch, tmp_path):
+    """Natywnie html_wideo, demo_strony, Remotion i Lemo biorą Google Chrome z systemu (CHROME_PATH z jarvo/chrome.py);
+    w obrazie bez niej rewizja z PLAYWRIGHT_BROWSERS_PATH; bez żadnej jedno zdanie, jak zainstalować Chrome."""
     nz = load_script("profiles/jarvo-wideo/scripts/narzedzia.py")
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "pw"))
-    chs = tmp_path / "narzedzia" / "chrome-headless-shell" / ("chrome-headless-shell.exe" if os.name == "nt"
-                                                                 else "chrome-headless-shell")
-    chs.parent.mkdir(parents=True)
-    chs.write_bytes(b"")
-    monkeypatch.delenv("PUPPETEER_EXECUTABLE_PATH", raising=False)
+    chrome = tmp_path / "google-chrome"
+    chrome.write_bytes(b"")
     monkeypatch.setenv("CHROME_PATH", str(tmp_path / "brak"))
-    assert nz.headless_shell() is None
-    monkeypatch.setenv("CHROME_PATH", str(chs))
-    assert nz.headless_shell() == str(chs)
+    monkeypatch.setenv("JARVO_CHROME_BRAK", "Brak Google Chrome: zainstaluj go poleceniem `wget …`.")
+    assert nz.przegladarka() is None
+    with pytest.raises(SystemExit, match="Brak Google Chrome"):
+        nz.wymagaj_przegladarki()
     obraz = tmp_path / "pw" / "chromium_headless_shell-1243" / Path(*nz.SHELL_LAYOUTS[0])
     obraz.parent.mkdir(parents=True)
     obraz.write_bytes(b"")
-    assert nz.headless_shell() == str(obraz)
+    assert nz.przegladarka() == str(obraz)
+    monkeypatch.setenv("CHROME_PATH", str(chrome))
+    assert nz.przegladarka() == nz.wymagaj_przegladarki() == str(chrome)
 
 
 def test_montaz_filmu_napisy_ass_z_krojami_jarva(monkeypatch, tmp_path):

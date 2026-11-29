@@ -408,30 +408,33 @@ def test_flagi_chrome_bez_webdriver_i_z_user_agentem(tmp_path):
     chrome = tmp_path / "chrome-komputer" / "157.0.8103.78" / "chrome-linux64" / "chrome"
     chrome.parent.mkdir(parents=True)
     chrome.write_bytes(b"x")
-    env = AB.srodowisko(["--engine", "chrome"], {"JARVO_KOMPUTER_CHROME": str(chrome), "AGENT_BROWSER_ARGS": "--no-sandbox"})
+    env = AB.srodowisko(["--engine", "chrome"], {"CHROME_PATH": str(chrome), "JARVO_REPO": str(REPO),
+                                                 "AGENT_BROWSER_ARGS": "--no-sandbox"})
     assert env["AGENT_BROWSER_EXECUTABLE_PATH"] == str(chrome)
     flagi = env["AGENT_BROWSER_ARGS"]
     assert flagi.startswith("--no-sandbox,--disable-blink-features=AutomationControlled,")
     assert "Chrome/157.0.0.0 Safari/537.36" in flagi and "Headless" not in flagi
-    assert "AGENT_BROWSER_ARGS" not in AB.srodowisko(["--engine", "lightpanda"], {"JARVO_KOMPUTER_CHROME": str(chrome)})
-    assert "AGENT_BROWSER_ARGS" not in AB.srodowisko(["--cdp", "9222"], {"JARVO_KOMPUTER_CHROME": str(chrome)})
+    assert "AGENT_BROWSER_ARGS" not in AB.srodowisko(["--engine", "lightpanda"], {"CHROME_PATH": str(chrome)})
+    assert "AGENT_BROWSER_ARGS" not in AB.srodowisko(["--cdp", "9222"], {"CHROME_PATH": str(chrome)})
+    assert AB.user_agent(str(chrome), {}) is None                       # bez kodu Jarva (JARVO_REPO) bez wersji
 
 
 def test_flagi_chrome_w_tle_ekran_i_karta_graficzna(tmp_path, monkeypatch):
     """Bez okna: ekran z paskiem zadań zamiast 800×600 i na Linuksie z kartą graficzną WebGL z karty (nie
     SwiftShader); z --headed (albo AGENT_BROWSER_HEADED) bez tych flag."""
-    chrome = tmp_path / "chrome-komputer" / "158.0.8127.36" / "chrome-linux64" / "chrome"
+    chrome = tmp_path / "chrome" / "158.0.8127.36" / "chrome-linux64" / "chrome"
+    jarvo = {"CHROME_PATH": str(chrome), "JARVO_REPO": str(REPO)}
     chrome.parent.mkdir(parents=True)
     chrome.write_bytes(b"x")
     monkeypatch.setattr(AB, "gpu_linux", lambda: True)
-    flagi = AB.srodowisko([], {"JARVO_KOMPUTER_CHROME": str(chrome)})["AGENT_BROWSER_ARGS"]
+    flagi = AB.srodowisko([], dict(jarvo))["AGENT_BROWSER_ARGS"]
     assert "--screen-info={0,0 1920x1080 workAreaBottom=48}" in flagi and "availablePointerTypes=4" in flagi
     assert ",--use-gl=angle,--use-angle=gl-egl," in flagi and "Chrome/158.0.0.0" in flagi
     for globalne, env in (["--headed"], {}), ([], {"AGENT_BROWSER_HEADED": "1"}):
-        flagi = AB.srodowisko(globalne, {"JARVO_KOMPUTER_CHROME": str(chrome), **env})["AGENT_BROWSER_ARGS"]
+        flagi = AB.srodowisko(globalne, {**jarvo, **env})["AGENT_BROWSER_ARGS"]
         assert "--screen-info" not in flagi and "--use-angle" not in flagi and "--blink-settings" not in flagi
     monkeypatch.setattr(AB, "gpu_linux", lambda: False)
-    flagi = AB.srodowisko([], {"JARVO_KOMPUTER_CHROME": str(chrome)})["AGENT_BROWSER_ARGS"]
+    flagi = AB.srodowisko([], dict(jarvo))["AGENT_BROWSER_ARGS"]
     assert "--screen-info" in flagi and "--use-angle" not in flagi
 
 

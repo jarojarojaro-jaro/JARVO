@@ -569,7 +569,7 @@ natywny ma mniej funkcji.
 | Git for Windows | 2.56.1.windows.1 | tar.bz2 (ucrt64) | tar.bz2 (clangarm64) | brak: git z systemu | brak: git z systemu | instalacja | `git --version`, `ls-remote` po https i Git Bash 5.3 na Windows 11; `GIT_CONFIG_NOSYSTEM=1` |
 | ripgrep | 15.2.0 | zip | x64 w emulacji | tar.gz | tar.gz (musl) | instalacja | PCRE2 10.46 w binarce |
 | jq | 1.8.2 | `jq.exe` | `jq.exe` arm64 | plik | plik | instalacja | atestacja SLSA; kod floty go nie używa |
-| chrome-headless-shell (Chrome for Testing) | 158.0.8127.36 | zip | x64 w emulacji | zip | zip | instalacja | pod rewizją 1243 Playwrighta 1.63 (obraz: Chromium Hermesa 153); na Windows silnik `browser_*` |
+| Google Chrome (z systemu, poza manifestem) | stable | Program Files | Program Files | `/Applications` | `.deb` Google | właściciel | Komputer i piksele: zrzuty, PDF, HyperFrames, Lighthouse, 3D; na Windows silnik `browser_*`; `jarvo/chrome.py` |
 | ffmpeg Playwrighta | 1011 | zip | x64 w emulacji | zip | zip | instalacja | LGPL, tylko VP8/WebM, PNG, MJPEG |
 | Lightpanda | 1.0.5 | brak: silnik `chrome` | brak: silnik `chrome` | plik | plik | instalacja | Linux = binarka z obrazu; telemetria wyłączona zmiennymi |
 | agent-browser | 0.43.0 | plik z wydania | x64 w emulacji | plik | plik | instalacja | te same bajty co w paczce npm platformy z atestacją |

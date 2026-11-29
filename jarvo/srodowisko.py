@@ -5,7 +5,8 @@ W kontenerze te zmienne ustawiał Dockerfile i compose. Natywnie instalator zapi
 (`<stan>/narzedzia.json`: narzędzia z manifestu, venvy `venv-<nazwa>`, modele `model-<nazwa>`, Tesseract) i bieżącą
 wersję (`<program>/current.json`), a build floty zmienne bramy (`<root>/build/host/srodowisko.json`, np.
 HERMES_LOCAL_STT_COMMAND). `srodowisko()` składa z nich słownik: katalogi Jarva, wszystkie zmienne `env` wpisów
-narzedzia.json (JARVO_TOOLS_PYTHON, JARVO_OCR_PYTHON, CHROME_PATH, TESSDATA_PREFIX…) i zmienne buildu, a PATH zaczyna
+narzedzia.json (JARVO_TOOLS_PYTHON, JARVO_OCR_PYTHON, TESSDATA_PREFIX…), zmienne buildu i Google Chrome z systemu
+(jarvo/chrome.py: CHROME_PATH, PUPPETEER_EXECUTABLE_PATH, HYPERFRAMES_BROWSER_PATH), a PATH zaczyna
 od `<program>/bin-floty` i katalogów `bin` narzędzi. Zmienne ustawiamy tylko w procesach Jarva, nigdy w zmiennych
 użytkownika: odinstalowanie nie zostawia śladów, a prywatny Hermes właściciela nie widzi Jarva.
 """
@@ -16,7 +17,7 @@ import os
 import re
 from pathlib import Path
 
-from . import przenosne
+from . import chrome, przenosne
 from .sciezki import WINDOWS, Uklad, krotka_sciezka
 
 ENV_BUILDU = Path("host") / "srodowisko.json"      # w <root>/build: zmienne bramy z buildu (scripts/build.py)
@@ -39,7 +40,7 @@ POTRZEBNE_MIMO_NAZWY = ("XAUTHORITY",)
 # srodowisko.json: część Jarva po przedrostku albo nazwie, do tego każdy klucz `env` narzędzi z narzedzia.json
 PRZEDROSTKI_PLIKU = ("HERMES_", "JARVO_", "PYTHON", "UV_", "PLAYWRIGHT_", "PUPPETEER_", "npm_config_", "PIP_", "HF_",
                      "XDG_")
-NAZWY_PLIKU = ("PATH", "NODE_PATH", "CHROME_PATH", "INDRA_OCR_MODEL_DIR", "TESSDATA_PREFIX")
+NAZWY_PLIKU = ("PATH", "NODE_PATH", *chrome.ZMIENNE_FLOTY, "INDRA_OCR_MODEL_DIR", "TESSDATA_PREFIX")
 # katalogi modeli w <dane>/jarvo/models (vendor/natywne.yaml, modele.<nazwa>.katalog) dla programów, które je czytają:
 # jarvo-tts (Paradee, Matcha) i ocr.py (Indra); Tesseract osobno, bo bez swoich danych nie wraca do domyślnych
 MODELE = {"JARVO_TTS_MODEL_DIR": "paradee", "JARVO_TTS_MATCHA_DIR": "matcha-pl",
@@ -233,6 +234,12 @@ def srodowisko(u: Uklad, baza: dict | None = None, *, biez: dict | None = None,
         sciezka += [str(Path(k)) for k in wpis.get("bin") or []]
         env.update({str(k): str(v) for k, v in (wpis.get("env") or {}).items()})
     env.update(build)
+    # Google Chrome z systemu dla skryptów floty, Puppeteera, HyperFrames i Lighthouse; wartości z otoczenia
+    # i z wpisów starszych wersji (chrome-headless-shell) nie zostają, a bez Chrome procesy dostają zdanie z poleceniem
+    # instalacji (JARVO_CHROME_BRAK), które skrypty wypisują
+    for zmienna in (*chrome.ZMIENNE_FLOTY, chrome.ZMIENNA_BRAKU):
+        env.pop(zmienna, None)
+    env.update(chrome.env_floty(chrome.znajdz(env)))
     env["PATH"] = os.pathsep.join([*dict.fromkeys(sciezka), env.get("PATH", "")]).rstrip(os.pathsep)
     # bramka Komputera Jarva (komputer/jarvo_cua.py; plik w bin-floty zakłada `jarvo komputer on`). Zawsze ta ścieżka:
     # Hermes sprawdza plik przy każdym starcie agenta, więc Jarvo dostaje computer_use bez restartu bramy, a bez

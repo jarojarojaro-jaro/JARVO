@@ -37,7 +37,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import seo_check  # noqa: E402
-from audit import chrome_path, utf8  # noqa: E402
+from audit import brak_chrome, chrome_path, utf8  # noqa: E402
 
 # ------------------------------------------------------------------------------------------------ progi
 TITLE_MIN, TITLE_MAX = 30, 60                 # znaków
@@ -310,7 +310,9 @@ def zrzuty(katalog: Path, out: Path) -> dict:
     if not node:
         return {"pominiete": "brak node w PATH (zrzuty i przewijanie w bok nie sprawdzone)"}
     chrome = chrome_path()
-    env = dict(os.environ, **({"CHROME_PATH": chrome} if chrome else {}))
+    if not chrome:
+        return {"pominiete": brak_chrome()}
+    env = dict(os.environ, CHROME_PATH=chrome)
     try:
         import PIL  # noqa: F401
         pil = True

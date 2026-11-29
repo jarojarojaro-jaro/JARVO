@@ -168,15 +168,19 @@ przeglądarka ma 7 procesów zamiast 10 i ok. 0,19 GB w spoczynku zamiast 0,29 G
 
 ### Instalacja natywna: usługa pod nadzorcą i postój
 
-W instalacji natywnej (docs/NATYWNIE.md, wiersze J i sekcja c2) Komputer to przeglądarka Jarva (Chrome for Testing)
-z usługą `komputer/usluga.py`. Polecenia są te same, a działają tak:
+W instalacji natywnej (docs/NATYWNIE.md, wiersze J i sekcja c2) Komputer to przeglądarka Jarva: Google Chrome stable
+zainstalowany w systemie (`jarvo/chrome.py`: Linux `google-chrome-stable`, `google-chrome` z PATH i
+`/opt/google/chrome/chrome`; macOS `/Applications` i `~/Applications`; Windows Program Files, Program Files (x86)
+i LocalAppData), sam się aktualizuje jak u człowieka i działa na własnym profilu `--user-data-dir`, z usługą
+`komputer/usluga.py`. Flagi: bez bfcache (`BackForwardCache` w `--disable-features`, pomiar 29.11: −46% RAM po sesji
+9 stron w jednej karcie), bez okna wyboru wyszukiwarki, pierwszego uruchomienia, domyślnej przeglądarki i dymka
+przywracania; po starcie `/json/list` ma tylko `about:blank` (sprawdzone na Chrome 158). Polecenia są te same, a działają tak:
 
 | Co | Jak |
 |---|---|
-| `jarvo komputer on [--okno\|--w-tle]` | pobiera przeglądarkę z sumą (pierwszy raz), zapisuje `wlaczony: true` w `<stan>/komputer/ustawienia.json` i czeka, aż usługa odpowie. Przy działającym serwisie usługę uruchamia nadzorca (`jarvo serwis`, usługa `komputer`), więc Komputer wraca sam po awarii, po restarcie komputera i po `jarvo update`, a na Linuksie działa w cgroup `jarvo.service`. Bez działającego serwisu `on` uruchamia usługę sam, w tle; nadzorca, który wstanie później, zastępuje ją swoją |
+| `jarvo komputer on [--okno\|--w-tle]` | bierze Google Chrome z systemu (bez niego jedno zdanie z poleceniem instalacji, np. Linux `wget -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && sudo apt install -y /tmp/chrome.deb`), usuwa pin Chrome for Testing ze starszych ustawień, zapisuje `wlaczony: true` w `<stan>/komputer/ustawienia.json` i czeka, aż usługa odpowie. Przy działającym serwisie usługę uruchamia nadzorca (`jarvo serwis`, usługa `komputer`), więc Komputer wraca sam po awarii, po restarcie komputera i po `jarvo update`, a na Linuksie działa w cgroup `jarvo.service`. Bez działającego serwisu `on` uruchamia usługę sam, w tle; nadzorca, który wstanie później, zastępuje ją swoją |
 | `jarvo komputer off` | zapisuje `wlaczony: false` i zatrzymuje usługę; nadzorca jej nie podnosi (w `jarvo status`: `komputer: wylaczona`) |
 | `jarvo komputer okno on\|off` | zapisuje ustawienie i przełącza działającą przeglądarkę; na Linuksie zapamiętuje pulpit z Twojego terminala (ustawienie `ekran`: DISPLAY, WAYLAND_DISPLAY, XAUTHORITY), bo usługa pod nadzorcą nie zawsze go zna |
-| `jarvo komputer odswiez` | nowy pin przeglądarki z manifestu tej wersji Jarva i start usługi od nowa |
 
 **Postój.** Strona zostawiona po zadaniu (animacja, skrypty) zajmowała ponad rdzeń procesora godzinami, także
 w tle. Dlatego gdy z ekranu nikt nie korzysta przez 60 s, usługa przenosi każdą kartę ze stroną na pustą stronę
@@ -190,7 +194,7 @@ albo przejąłeś go w HQ) strona zostaje taka, jaka jest, i dalej zużywa proce
 
 **Sterownik CDP: punkt kliknięcia, kolejność migawki, paragon i nowe karty** (`komputer/sterownik_cdp.py`, testy na
 prawdziwej przeglądarce w `tests/test_komputer_cdp.py` ze stroną `komputer/strona_testowa/dluga.html`, puszczane na
-chrome-headless-shell 153 i na Chrome for Testing 156, którego używa usługa: `JARVO_KOMPUTER_CHROME_PROBA`):
+Google Chrome 158 z systemu, którego używa usługa: `JARVO_KOMPUTER_CHROME_PROBA=/opt/google/chrome/chrome`):
 
 | Co | Jak |
 |---|---|

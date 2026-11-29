@@ -4,7 +4,7 @@ Jarvo na Telegramie i w czacie HQ nie ma terminala, więc rysunek renderuje serw
 CSP bez sieci i skryptów (`default-src 'none'`), headless Chromium robi zrzut w rozmiarze rysunku (×2 dla ostrości),
 a PNG ląduje w `<dane>/jarvo/workspaces/jarvo/schematy/` (podgląd w czacie HQ; Telegram wysyła świeży plik). Wynik ma
 linię `MEDIA:<ścieżka>`, którą agent dokleja do odpowiedzi. Na Windows (docs/NATYWNIE.md K05) przeglądarka to
-JARVO_CHROMIUM, CHROME_PATH (chrome-headless-shell instalatora) albo zainstalowany Chrome lub Edge, a potok DevTools
+JARVO_CHROMIUM, CHROME_PATH (Google Chrome z systemu, jarvo/chrome.py) albo zainstalowany Chrome lub Edge, a potok DevTools
 idzie przez uchwyty z `--remote-debugging-io-pipes`, bo fd 3/4 i preexec_fn tam nie istnieją.
 """
 
@@ -29,7 +29,7 @@ MAX_ZNAKOW = 200_000
 BOK = (200, 2400)                    # najmniejszy i największy bok rysunku w pikselach CSS
 DOMYSLNY = (1200, 800)
 CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"
-CHROMIUM = ("chromium", "chromium-browser", "google-chrome")
+CHROMIUM = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser")
 WINDOWS = os.name == "nt"
 CHROMIUM_WINDOWS = ("chrome", "msedge", "chromium")          # nazwy w PATH na Windows, potem typowe miejsca instalacji
 INSTALACJE_WINDOWS = (("PROGRAMFILES", "Google", "Chrome", "Application", "chrome.exe"),
@@ -99,11 +99,13 @@ def slug(tekst: str) -> str:
 
 
 def chromium() -> str | None:
-    """JARVO_CHROMIUM albo przeglądarka z PATH; na Windows także CHROME_PATH i Chrome lub Edge z typowych miejsc."""
+    """JARVO_CHROMIUM, CHROME_PATH (Google Chrome z systemu) albo przeglądarka z PATH; na Windows także Chrome lub Edge
+    z typowych miejsc."""
     if os.environ.get("JARVO_CHROMIUM"):
         return os.environ["JARVO_CHROMIUM"]
     if not WINDOWS:
-        return next((p for p in map(shutil.which, CHROMIUM) if p), None)
+        kandydaci = [os.environ.get("CHROME_PATH"), *map(shutil.which, CHROMIUM)]
+        return next((k for k in kandydaci if k and os.path.isfile(k)), None)
     kandydaci = [os.environ.get("CHROME_PATH"), *map(shutil.which, CHROMIUM_WINDOWS)]
     kandydaci += [os.path.join(os.environ[z], *czesci) for z, *czesci in INSTALACJE_WINDOWS if os.environ.get(z)]
     return next((k for k in kandydaci if k and os.path.isfile(k)), None)
@@ -112,8 +114,8 @@ def chromium() -> str | None:
 def renderuj(svg: str, tytul: str, katalog: Path, przegladarka: str | None = None) -> Path:
     przegladarka = przegladarka or chromium()
     if not przegladarka:
-        raise RuntimeError("brak Chrome, Edge ani chrome-headless-shell (ustaw JARVO_CHROMIUM)" if WINDOWS
-                           else "brak Chromium w kontenerze")
+        raise RuntimeError(os.environ.get("JARVO_CHROME_BRAK")
+                           or ("brak Chrome ani Edge (ustaw JARVO_CHROMIUM)" if WINDOWS else "brak Chromium w kontenerze"))
     w, h = wymiary(svg)
     katalog.mkdir(parents=True, exist_ok=True)
     out = katalog / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug(tytul)}.png"

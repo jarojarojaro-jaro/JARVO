@@ -23,6 +23,12 @@ def test_flagi_proxy_quic_webrtc_i_tryb(tmp_path):
     assert "--headless=new" in f and "--deny-permission-prompts" in f and "--site-per-process" in f
     assert "--disable-extensions" in f and "--disable-sync" in f and f[-1] == "about:blank"
     assert any(x.startswith("--disable-features=") and "MediaRouter" in x for x in f)   # Cast szuka w sieci po UDP
+    # Chrome stable: bez bfcache (pomiar 29.11: −46% RAM po sesji), bez okna wyboru wyszukiwarki i dymka przywracania,
+    # własny profil (Chrome 136+ nie wpuszcza CDP na domyślny)
+    cechy = next(x for x in f if x.startswith("--disable-features=")).split("=", 1)[1].split(",")
+    assert "BackForwardCache" in cechy and "SpareRendererForSitePerProcess" in cechy
+    assert "--disable-search-engine-choice-screen" in f and "--hide-crash-restore-bubble" in f
+    assert "--no-first-run" in f and "--no-default-browser-check" in f and f[0].startswith("--user-data-dir=")
     okno = przegladarka.flagi(profil=tmp_path, port_proxy=19201, okno=True)
     assert "--headless=new" not in okno
     # GPU tylko bez emulacji: x64 na Windows arm64 bez GPU i bez SwiftShadera (renderer nowej karty nie czeka na JIT)
@@ -182,11 +188,14 @@ def test_bezpieczna_nazwa_pobranego_pliku(tmp_path):
 
 
 def test_program_przegladarki(tmp_path):
-    assert przegladarka.program({}, {}) is None
-    assert przegladarka.program({"JARVO_KOMPUTER_CHROME_PROBA": "x"}, {}) == "x"
-    narz = {"chrome-komputer": {"env": {"JARVO_KOMPUTER_CHROME": str(tmp_path / "chrome")}}}
-    assert przegladarka.program({}, narz) == str(tmp_path / "chrome")
-    assert przegladarka.program({"JARVO_KOMPUTER_CHROME": "y"}, narz) == "y"
+    """Zmienna próby Komputera, próba z ustawień, potem Google Chrome z systemu (jarvo/chrome.py)."""
+    chrome = tmp_path / "google-chrome"
+    chrome.write_bytes(b"")
+    brak = {"JARVO_CHROME_PROBA": str(tmp_path / "nie-ma")}
+    assert przegladarka.program(brak, {}) is None
+    assert przegladarka.program({**brak, "JARVO_KOMPUTER_CHROME_PROBA": "x"}, {}) == "x"
+    assert przegladarka.program(brak, {"proba": "y", "chrome": "/stary/pin/cft"}) == "y"
+    assert przegladarka.program({"JARVO_CHROME_PROBA": str(chrome)}, {"chrome": "/stary/pin/cft"}) == str(chrome)
 
 
 def test_x64_w_emulacji_po_naglowku_pe(tmp_path):

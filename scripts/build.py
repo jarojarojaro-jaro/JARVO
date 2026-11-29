@@ -4,7 +4,7 @@
     python scripts/build.py --hermes-src /opt/hermes [--env-file /srv/jarvo/compose/jarvo.env]
     python scripts/build.py --uklad natywny --dane <HERMES_HOME> --hermes-src <checkout Hermesa> --out <root>/build
         [--repo-dir <kod Jarva>] [--bin-dir <program>/bin-floty] [--tools-dir <program>/narzedzia-floty] [--py <python>]
-        [--system windows|macos|linux] [--node-modules <narzędzia npm>] [--chrome <chrome-headless-shell>]
+        [--system windows|macos|linux] [--node-modules <narzędzia npm>] [--chrome <Google Chrome z systemu>]
 
 Wynik: build/
   profiles/<agent>/   dystrybucja gotowa do `hermes profile install` / `update`
@@ -223,10 +223,11 @@ def uklad_z_argumentow(args: argparse.Namespace) -> Uklad:
             dom = sciezka_ukladu(os.path.expanduser("~"), system, "dom")
         except SystemExit:
             dom = ""
-    # Narzędzia npm i Chromium tej instalacji: jawnie z opcji, a przy budowie na tym komputerze ze środowiska procesów
-    # Jarva (jarvo/flota.py woła build w nim: NODE_PATH i CHROME_PATH z narzedzia.json; cudze NODE_PATH właściciela
-    # srodowisko.py odcina). Bez nich node_modules ma domyślne miejsce w <program>, a Chromium nie ma (wtedy build
-    # nie ustawia AGENT_BROWSER_EXECUTABLE_PATH; nakładka agent-browsera i tak bierze CHROME_PATH dla silnika chrome).
+    # Narzędzia npm i Chrome tej instalacji: jawnie z opcji, a przy budowie na tym komputerze ze środowiska procesów
+    # Jarva (jarvo/flota.py woła build w nim: NODE_PATH z narzedzia.json, CHROME_PATH = Google Chrome z systemu,
+    # jarvo/chrome.py; cudze NODE_PATH właściciela srodowisko.py odcina). Bez nich node_modules ma domyślne miejsce
+    # w <program>, a Chrome nie ma (wtedy build nie ustawia AGENT_BROWSER_EXECUTABLE_PATH; nakładka agent-browsera
+    # i tak bierze CHROME_PATH dla silnika chrome).
     na_tym = system == system_tego_komputera()
     node_modules = (args.node_modules or (os.environ.get("NODE_PATH", "").split(os.pathsep)[0] if na_tym else "")
                     or program + "/node-floty/node_modules")
@@ -477,9 +478,9 @@ def ustaw_natywnie(cfg: dict, fleet: fl.Fleet, u: Uklad, czat: bool) -> None:
     """Wartości profilu zależne od systemu w układzie natywnym (docs/NATYWNIE.md C06, U01, V11, F15, P06, (d))."""
     browser = cfg.get("browser")
     if u.windows and isinstance(browser, dict) and browser.get("engine") == "lightpanda":
-        # Lightpanda nie ma wydania na Windows (Z01): Chromium z instalacji (chrome-headless-shell, CHROME_PATH), który
-        # agent-browser dostaje przez AGENT_BROWSER_EXECUTABLE_PATH (host/srodowisko.json i nakładka agent_browser.py);
-        # macOS i Linux bez zmian (Lightpanda z manifestu, zapas Hermesa dla zrzutów: chromium w bin-floty)
+        # Lightpanda nie ma wydania na Windows (Z01): Google Chrome z systemu (CHROME_PATH), który agent-browser
+        # dostaje przez AGENT_BROWSER_EXECUTABLE_PATH (host/srodowisko.json i nakładka agent_browser.py); macOS
+        # i Linux bez zmian (Lightpanda z manifestu, zapas Hermesa dla zrzutów: chromium w bin-floty)
         browser["engine"] = "chrome"
     ustaw_mcp(cfg, u)
     web = cfg.get("web")
@@ -1505,7 +1506,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="natywnie: narzędzia npm floty (infra/node) dla serwerów MCP z Node (domyślnie pierwszy katalog "
                          "NODE_PATH przy budowie na tym komputerze, inaczej <root>/program/node-floty/node_modules)")
     ap.add_argument("--chrome", default=None,
-                    help="natywnie: Chromium dla silnika chrome, AGENT_BROWSER_EXECUTABLE_PATH bramy na Windows "
+                    help="natywnie: Google Chrome dla silnika chrome, AGENT_BROWSER_EXECUTABLE_PATH bramy na Windows "
                          "(domyślnie CHROME_PATH przy budowie na tym komputerze)")
     ap.add_argument("--agent", action="append", default=[], help="buduj tylko wskazanych agentów")
     ap.add_argument("--bez-zrodla", action="append", default=[], metavar="ŹRÓDŁO",

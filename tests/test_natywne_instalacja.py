@@ -91,7 +91,8 @@ def test_narzedzia_instalacji_z_manifestu_w_kolejnosci(platforma):
         assert "url" in manifest.plik(narz, n, platforma)
     assert ("lightpanda" in nazwy) is (not platforma.startswith("windows"))
     assert ("ffmpeg-macos" in nazwy) is (platforma == "macos-arm64")
-    assert {"pixi", "chrome-headless-shell", "pandoc", "qpdf", "exiftool", "ripgrep", "jq"} <= set(nazwy)
+    assert {"pixi", "pandoc", "qpdf", "exiftool", "ripgrep", "jq"} <= set(nazwy)
+    assert not {"chrome-headless-shell", "chrome-komputer"} & set(nazwy)     # Google Chrome z systemu (jarvo/chrome.py)
 
 
 def test_narzedzia_instalacji_pomija_brak_i_przy_uzyciu():

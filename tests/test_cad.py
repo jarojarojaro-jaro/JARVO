@@ -369,7 +369,9 @@ def test_podglad_python_przekazuje_chromium_i_three(natywnie, monkeypatch, tmp_p
     assert zlecone["zadanie"]["chrome"] == str(chrome) and zlecone["zadanie"]["three"] == str(pu.three)
     monkeypatch.delenv("CHROME_PATH")
     monkeypatch.setattr(cad, "PRZEGLADARKA_KONTENER", tmp_path / "nie-ma")
-    with pytest.raises(cad.Blad, match="CHROME_PATH"):
+    monkeypatch.setenv("JARVO_CHROME_PROBA", str(tmp_path / "nie-ma"))      # bez Google Chrome w systemie
+    monkeypatch.setenv("JARVO_CHROME_BRAK", "Brak Google Chrome: zainstaluj go.")
+    with pytest.raises(cad.Blad, match="Brak Google Chrome"):
         cad._python({"tryb": "png"})
     monkeypatch.setattr(cad, "python_playwright", lambda: None)
     with pytest.raises(cad.Blad, match="Playwright"):

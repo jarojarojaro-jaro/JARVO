@@ -1,5 +1,11 @@
 """Przeglądarka Jarva natywnie (docs/NATYWNIE.md J01, J07, J11): program, flagi, preferencje profilu i pobrane pliki.
 
+Program to Google Chrome stable z systemu (jarvo/chrome.py, decyzja właściciela 29.11: ten sam co u człowieka, sam się
+aktualizuje), z własnym profilem `--user-data-dir` (Chrome 136+ nie wpuszcza CDP na profil domyślny, więc Chrome
+właściciela zostaje nietknięty). Ekranów pierwszego uruchomienia, domyślnej przeglądarki, wyboru wyszukiwarki
+i przywracania stron po awarii nie ma (flagi), a „Co nowego” po aktualizacji Chrome nie otwiera się, bo start podaje
+adres (about:blank; sprawdzone 29.11 na Chrome 158: /json/list ma tylko about:blank), więc nic nie zasłania CDP.
+
 Polityk maszynowych (HKLM, /etc/opt/chrome/policies) nie używamy, bo wymagają admina i działałyby też na Chrome
 właściciela. Zamiast nich:
   - flagi startu: bez synchronizacji, rozszerzeń, aplikacji domyślnych, Cast (MediaRouter szuka urządzeń w sieci
@@ -26,13 +32,13 @@ import sys
 import time
 from pathlib import Path
 
+from jarvo import chrome
+
 WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
 LINUX = sys.platform.startswith("linux")
 EKRAN = (1440, 900)
-NARZEDZIE = "chrome-komputer"                       # wpis manifestu (vendor/natywne.yaml, kiedy: przy-uzyciu)
-ZMIENNA_PROGRAMU = "JARVO_KOMPUTER_CHROME"          # env wpisu manifestu: ścieżka programu w katalogu narzędzia
-ZMIENNA_PROBY = "JARVO_KOMPUTER_CHROME_PROBA"       # tylko próby i testy: inna przeglądarka (np. chrome-headless-shell)
+ZMIENNA_PROBY = "JARVO_KOMPUTER_CHROME_PROBA"       # tylko próby i testy: inna przeglądarka (np. Chrome for Testing)
 # przeglądarka w tle bez okna nie ma myszy: wskaźnik precyzyjny z najeżdżaniem jak na komputerze (typy Blinka: fine=4,
 # hover=2), bo (any-pointer: none) przy desktopowym user-agencie to cecha trybu bez okna
 MYSZ_W_TLE = "primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2"
@@ -47,19 +53,16 @@ py pyw pyc pyz pl rb php lua
 """.split())
 
 
-def program(env: dict | None = None, narzedzia: dict | None = None, ustawienia: dict | None = None) -> str | None:
+def program(env: dict | None = None, ustawienia: dict | None = None) -> str | None:
     """Program przeglądarki: zmienna próby, przeglądarka próby z ustawień Komputera (`proba`: zapisuje ją `jarvo
-    komputer on` wywołane ze zmienną próby, żeby usługa pod nadzorcą wzięła tę samą), zmienna z wpisu manifestu,
-    wpis w narzedzia.json i pin z ustawień (`chrome`). None, gdy przeglądarki nie zainstalowano."""
+    komputer on` wywołane ze zmienną próby, żeby usługa pod nadzorcą wzięła tę samą), potem Google Chrome z systemu
+    (jarvo/chrome.py). None, gdy Chrome nie ma."""
     env = os.environ if env is None else env
-    ustawienia = ustawienia or {}
-    wpis = (narzedzia or {}).get(NARZEDZIE) or {}
-    for p in (env.get(ZMIENNA_PROBY), ustawienia.get("proba"), env.get(ZMIENNA_PROGRAMU),
-              (wpis.get("env") or {}).get(ZMIENNA_PROGRAMU), ustawienia.get("chrome")):
+    for p in (env.get(ZMIENNA_PROBY), (ustawienia or {}).get("proba")):
         p = str(p or "").strip()
         if p:
             return p
-    return None
+    return chrome.znajdz(env)
 
 
 def x64_w_emulacji(program: str | Path, maszyna: str = "") -> bool:
@@ -86,7 +89,7 @@ def flagi(*, profil: Path, port_proxy: int | None, okno: bool, ekran: tuple[int,
     """Argumenty startu przeglądarki Jarva (bez --remote-debugging-pipe, który dokłada cdp.Przegladarka).
     `emulacja`: przeglądarka x64 w emulacji (Windows arm64): bez GPU i bez SwiftShadera, którego JIT x64 w emulacji
     potrafi zatrzymać renderer nowej karty na dziesiątki sekund (CI natywnie, WARM: Page.enable bez odpowiedzi).
-    `program`: ścieżka przeglądarki z wersją w katalogu manifestu, z niej user-agent w tle (user_agent)."""
+    `program`: ścieżka przeglądarki, z jej wersji user-agent w tle (user_agent)."""
     f = [f"--user-data-dir={profil}", "--site-per-process", "--no-first-run", "--no-default-browser-check",
          "--disable-sync",
          "--disable-extensions", "--disable-component-extensions-with-background-pages", "--disable-default-apps",
@@ -94,11 +97,16 @@ def flagi(*, profil: Path, port_proxy: int | None, okno: bool, ekran: tuple[int,
          "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
          # WebUI* i SpareRenderer: bez ukrytych kart przycisku przeładowania i podpowiedzi paska oraz zapasowego
          # renderera (pomiar 10.11 na CfT 156: 7 procesów zamiast 10, bezczynnie ok. -31% PSS, ze stroną ok. -60 MB;
-         # logowanie, ciasteczka, pobieranie, CDP i zrzuty bez zmian). Nazwy eksperymentalne: przy podbiciu pinu
-         # sprawdzić, że /json/list po starcie ma tylko about:blank.
+         # logowanie, ciasteczka, pobieranie, CDP i zrzuty bez zmian). BackForwardCache: karta nie trzyma poprzednich
+         # stron w pamięci (pomiar 29.11 na Chrome 158, 9 stron w jednej karcie: 474 zamiast 876 MB minutę po sesji,
+         # 7 zamiast 14 procesów; „Wstecz” wczytuje stronę od nowa). Nazwy eksperymentalne: po nowej wersji Chrome
+         # sprawdzić, że /json/list po starcie ma tylko about:blank (scripts/komputer_test.py).
          "--disable-features=MediaRouter,GlobalMediaControls,DialMediaRouteProvider,CastMediaRouteProvider,"
          "Translate,AutofillServerCommunication,OptimizationHints,WebUIReloadButton,WebUIOmniboxPopup,"
-         "WebUIOmniboxAimPopup,SpareRendererForSitePerProcess",
+         "WebUIOmniboxAimPopup,SpareRendererForSitePerProcess,BackForwardCache",
+         # Chrome stable w UE pokazuje przy pierwszym starcie okno wyboru wyszukiwarki, a po zabiciu usługi dymek
+         # „Przywrócić strony?”; jedno i drugie zasłania okno właścicielowi
+         "--disable-search-engine-choice-screen", "--hide-crash-restore-bubble",
          # CDP przez potok włącza w Blinku AutomationControlled, czyli navigator.webdriver = true, po którym Turnstile
          # i DataDome odrzucają stronę od razu; Komputer działa na kontach właściciela jak człowiek, więc bez tej flagi
          "--disable-blink-features=AutomationControlled",
@@ -134,15 +142,15 @@ def flagi(*, profil: Path, port_proxy: int | None, okno: bool, ekran: tuple[int,
 
 
 def user_agent(program: str | Path | None) -> str | None:
-    """User-agent jak Chrome z oknem tej samej wersji (z katalogu manifestu, np. …/158.0.8127.36/…) dla przeglądarki
-    w tle, która przedstawia się „HeadlessChrome”. Flagą, bo nadpisanie przez CDP (sterownik_cdp, karty z markami
-    i pełną wersją) nie sięga do service workerów: CreepJS czytał w nich „HeadlessChrome” (pomiar 27.11)."""
-    wersja = re.search(r"[/\\](\d+)\.\d+\.\d+\.\d+[/\\]", str(program or ""))
+    """User-agent jak Chrome z oknem tej samej wersji (chrome.wersja: katalog wersji, Info.plist albo --version) dla
+    przeglądarki w tle, która przedstawia się „HeadlessChrome”. Flagą, bo nadpisanie przez CDP (sterownik_cdp, karty
+    z markami i pełną wersją) nie sięga do service workerów: CreepJS czytał w nich „HeadlessChrome” (pomiar 27.11)."""
+    wersja = chrome.wersja(program)
     if not wersja:
         return None
     system = ("Windows NT 10.0; Win64; x64" if WINDOWS else "Macintosh; Intel Mac OS X 10_15_7" if MACOS
               else "X11; Linux x86_64")
-    return (f"Mozilla/5.0 ({system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{wersja.group(1)}.0.0.0 "
+    return (f"Mozilla/5.0 ({system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{wersja.split('.')[0]}.0.0.0 "
             "Safari/537.36")
 
 

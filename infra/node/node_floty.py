@@ -28,7 +28,9 @@ Wpis dla `<stan>/narzedzia.json` (jarvo/srodowisko.py składa z niego środowisk
        i HYPERFRAMES_FFPROBE_PATH na programy z katalogów `bin_ffmpeg` (ffmpeg z manifestu; na macOS ffmpeg i ffprobe
        są w osobnych katalogach),
        HYPERFRAMES_EXTRACT_CACHE_DIR w `<root>/cache/hyperframes` (domyślnie %TEMP%, czyli zwykle dysk C:);
-       przeglądarkę daje już wpis chrome-headless-shell (HYPERFRAMES_BROWSER_PATH); npm_config_prefix na
+       przeglądarkę daje Google Chrome z systemu (HYPERFRAMES_BROWSER_PATH, jarvo/srodowisko.py), a
+       PRODUCER_FORCE_SCREENSHOT=true każe HyperFrames robić klatki zrzutami (beginFrame ma tylko
+       chrome-headless-shell); npm_config_prefix na
        `<katalog>/npm-prefix` (prefix_npm: globalny bin npm z `hyperframes`, jak dowiązanie w obrazie), bo `npx
        hyperframes` ze skilli HyperFrames szuka programu w globalnym bin npm, nie w PATH, a bez niego pobrałby z
        rejestru najnowszą wersję; `npm install -g` agenta zostaje wtedy w katalogu Jarva, nie w profilu właściciela.
@@ -155,8 +157,12 @@ def alias_biezacy(katalog: Path) -> bool:
 def wpis(katalog: Path, suma: str, bin_ffmpeg: Iterable[Path] = (), cache: Path | None = None) -> dict:
     """Wpis narzedzia.json dla gotowego katalogu (bez sprawdzania dysku); `cache` = `<root>/cache`."""
     nm = Path(katalog) / "node_modules"
+    # PRODUCER_FORCE_SCREENSHOT: HyperFrames na Google Chrome z systemu (HYPERFRAMES_BROWSER_PATH, jarvo/chrome.py)
+    # od razu zrzutami; HeadlessExperimental.beginFrame ma tylko chrome-headless-shell, a bez tej zmiennej każdy
+    # render najpierw go próbuje (pomiar 29.11, 0.9.75: klatki bit w bit te same co z headless shell)
     env = {"NODE_PATH": str(nm), "HYPERFRAMES_NO_TELEMETRY": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1",
-           "HYPERFRAMES_NO_AUTO_INSTALL": "1", "npm_config_prefix": str(Path(katalog) / PREFIX)}
+           "HYPERFRAMES_NO_AUTO_INSTALL": "1", "PRODUCER_FORCE_SCREENSHOT": "true",
+           "npm_config_prefix": str(Path(katalog) / PREFIX)}
     if WINDOWS or sys.platform == "darwin":
         # strażnik renderu HyperFrames (0.8.78, bez zmian do 0.9.75) poza Linuksem sprawdza tylko, czy PID-y przodków
         # żyją: łańcuch rodziców z migawki procesów sięga przez martwy proces (np. ten, który uruchomił nadzorcę)

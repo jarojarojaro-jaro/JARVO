@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Animacja HTML albo Lottie → klatki, arkusz do oceny i wideo (przeglądarka z obrazu Hermesa albo chrome-headless-shell
-z instalacji natywnej Jarva, bez pobierania).
+"""Animacja HTML albo Lottie → klatki, arkusz do oceny i wideo (przeglądarka z obrazu Hermesa albo Google Chrome
+z systemu w instalacji natywnej Jarva, bez pobierania).
 
     python3 html_wideo.py klatki anim.html --czasy 0,1.5,3 [--preset iart] [--out katalog] [--arkusz arkusz.jpg]
     python3 html_wideo.py wideo  anim.html --dlugosc 6 [--fps 30] -o film.mp4 [--preset …] [--alfa] [--od 12.4]
@@ -231,11 +231,10 @@ def ensure_playwright() -> None:
 
 
 def launch(p):
-    """Chromium headless: rewizja z obrazu Hermesa albo natywnie chrome-headless-shell z manifestu (nz.headless_shell),
-    bez pobierania. Natywnie z fonts.conf Jarva (wl.env_krojow: Inter, DejaVu, Noto i emoji dla fontconfig na
-    Linuksie); w obrazie środowisko bez zmian."""
-    exe = nz.headless_shell()
-    kwargs = {"args": BROWSER_ARGS, **({"executable_path": exe} if exe else {})}
+    """Chrome headless (--headless=new): natywnie Google Chrome z systemu (nz.wymagaj_przegladarki: CHROME_PATH),
+    w obrazie rewizja Hermesa, bez pobierania. Natywnie z fonts.conf Jarva (wl.env_krojow: Inter, DejaVu, Noto i emoji
+    dla fontconfig na Linuksie); w obrazie środowisko bez zmian."""
+    kwargs = {"args": BROWSER_ARGS, "executable_path": nz.wymagaj_przegladarki()}
     env = wl.env_krojow()
     if env.get("FONTCONFIG_FILE") and env.get("FONTCONFIG_FILE") != os.environ.get("FONTCONFIG_FILE"):
         kwargs["env"] = env

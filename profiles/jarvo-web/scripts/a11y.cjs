@@ -12,7 +12,8 @@ const { chromium } = require('playwright-core');
 function browserPath() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
   const f = '/etc/hermes/agent-browser-executable-path';
-  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : undefined;
+  if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8').trim();
+  throw new Error(process.env.JARVO_CHROME_BRAK || 'Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.');
 }
 
 // --no-sandbox tylko tam, gdzie piaskownica Chromium nie ruszy (jak audit.py i Hermes): Linux jako root, w kontenerze

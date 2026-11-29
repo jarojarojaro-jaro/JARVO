@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Render grafiki HTML/CSS do PNG w dokładnych wymiarach (Chromium z obrazu Hermesa albo natywnie chrome-headless-shell
- * z instalacji Jarva: CHROME_PATH; playwright-core z NODE_PATH narzędzi npm floty).
+ * Render grafiki HTML/CSS do PNG w dokładnych wymiarach (Chromium z obrazu Hermesa albo natywnie Google Chrome
+ * z systemu: CHROME_PATH; playwright-core z NODE_PATH narzędzi npm floty).
  *
  *   node render_html.cjs <plik.html> <out-prefix> --size 1080x1350 [--size 1080x1920 ...] [--scale 1]
  *
@@ -16,7 +16,8 @@ const { chromium } = require('playwright-core');
 function browserPath() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
   const f = '/etc/hermes/agent-browser-executable-path';
-  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : undefined;
+  if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8').trim();
+  throw new Error(process.env.JARVO_CHROME_BRAK || 'Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.');
 }
 
 // Piaskownica Chromium tam, gdzie działa (jak cad_render.cjs i audit.py): bez niej tylko Linux jako root, w kontenerze

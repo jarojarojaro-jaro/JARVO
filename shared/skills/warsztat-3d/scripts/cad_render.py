@@ -4,7 +4,7 @@ cad_render.cjs, gdy Node nie widzi paczek three i playwright-core narzędzi npm 
 (nie Ty):  <python z playwright> -I cad_render.py <zadanie.json>   → wynik JSON w ostatniej linii stdout
 
     {"tryb": "png", "glb", "out", "w", "h", "kat", "wysokosc", "kolor", "tlo", "siatka", "krawedzie", "skala",
-     "three": <katalog paczki three>, "chrome": <chrome-headless-shell z instalacji>}
+     "three": <katalog paczki three>, "chrome": <Google Chrome z systemu>}
     {"tryb": "obrot", "glb", "katalog", "klatek", ...}    → katalog/k00000.png … (360° w `klatek` krokach)
 
 Strona (cad_podglad.html), Three.js i model idą z adresu http://cad.jarvo/ przez page.route; każdy inny adres jest

@@ -71,7 +71,7 @@ elif skrypt == "dembrandt.js":
         (d / "DESIGN.md").write_text("# Design", encoding="utf-8")
         (d / "x.tokens.json").write_text("{}", encoding="utf-8")
         with open(os.environ["LOG_NODE"], "a", encoding="utf-8") as f:
-            f.write(json.dumps(["env", os.environ.get("PLAYWRIGHT_BROWSERS_PATH")]) + "\n")
+            f.write(json.dumps(["env", os.environ.get("BROWSER_CDP_ENDPOINT")]) + "\n")
 '''
 
 
@@ -99,7 +99,7 @@ def npm(tmp_path, monkeypatch):
     monkeypatch.setenv("NODE_PATH", os.pathsep.join([str(nm), str(tmp_path / "inne")]))
     monkeypatch.setenv("PATH", atrapy.sciezka(bin_dir))
     monkeypatch.setenv("LOG_NODE", str(tmp_path / "node.jsonl"))
-    for zmienna in ("CHROME_PATH", "PLAYWRIGHT_BROWSERS_PATH"):
+    for zmienna in ("CHROME_PATH", "PLAYWRIGHT_BROWSERS_PATH", "JARVO_CHROME_BRAK"):
         monkeypatch.delenv(zmienna, raising=False)
     return types.SimpleNamespace(nm=nm, log=tmp_path / "node.jsonl")
 
@@ -234,19 +234,24 @@ def skarbiec(tmp_path, monkeypatch):
     return k
 
 
-def chrome_z_instalacji(tmp_path) -> Path:
-    """Układ jak w manifeście: <wersja>/chrome-headless-shell-<platforma>/chrome-headless-shell[.exe]."""
-    chrome = tmp_path / "narzedzia" / "chrome-headless-shell" / "158.0.8127.36" / "chrome-headless-shell-win64" / \
-        "chrome-headless-shell.exe"
-    chrome.parent.mkdir(parents=True)
-    chrome.write_bytes(b"x")
-    return chrome
+# atrapa Google Chrome: z --remote-debugging-port=0 zapisuje DevToolsActivePort w --user-data-dir (jak Chrome) i czeka
+# na zakończenie; argumenty startu dopisuje do LOG_NODE
+CHROME = r'''
+import json, os, sys, time
+profil = next(a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--user-data-dir="))
+with open(os.environ["LOG_NODE"], "a", encoding="utf-8") as f:
+    f.write(json.dumps(["chrome", *sys.argv[1:]]) + "\n")
+os.makedirs(profil, exist_ok=True)
+open(os.path.join(profil, "DevToolsActivePort"), "w").write("45123\n/devtools/browser/x\n")
+time.sleep(60)
+'''
 
 
-def test_brand_extract_kit_marki_i_chromium_z_instalacji(npm, skarbiec, tmp_path, monkeypatch, capsys):
-    """dembrandt dostaje PLAYWRIGHT_BROWSERS_PATH z chromium_headless_shell-<rewizja> wskazującym chrome-headless-shell
-    z instalacji (inaczej pobrałby przeglądarkę bez sumy); dowiązanie znika, a instalacja Chromium zostaje."""
-    chrome = chrome_z_instalacji(tmp_path)
+def test_brand_extract_kit_marki_na_chrome_z_systemu(npm, skarbiec, tmp_path, monkeypatch, capsys):
+    """dembrandt łączy się przez BROWSER_CDP_ENDPOINT z Google Chrome z systemu (CHROME_PATH) uruchomionym
+    z --headless=new i własnym profilem w katalogu roboczym (inaczej pobrałby przeglądarkę bez sumy); po przebiegu
+    Chrome kończy się, a katalog roboczy znika."""
+    chrome = program(tmp_path / "chrome", "google-chrome", CHROME)
     monkeypatch.setenv("CHROME_PATH", str(chrome))
     assert BRAND.main(["https://x.pl", "marka-x", "--pages", "2"]) == 0
     wynik = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
@@ -255,20 +260,20 @@ def test_brand_extract_kit_marki_i_chromium_z_instalacji(npm, skarbiec, tmp_path
     assert json.loads((kit / "wcag.json").read_text(encoding="utf-8")) == {"ok": 3}
     assert (kit / "BRAND.md").read_text(encoding="utf-8") == "# Marka" and (kit / "logo").is_dir()
     w = wywolania(npm.log)
-    assert w[0][0] == "dembrandt.js" and w[0][1:] == ["https://x.pl", "--crawl", "2", "--slow", "--json-only"]
-    pbp = next(x[1] for x in w if x[0] == "env")
-    assert Path(pbp).name == "przegladarki" and not Path(pbp).exists()            # katalog roboczy posprzątany
-    assert chrome.is_file()
+    starty = [x for x in w if x[0] == "chrome"]
+    assert len(starty) == 2 and all("--headless=new" in s and "--remote-debugging-port=0" in s for s in starty)
+    profil = Path(next(a for a in starty[0] if a.startswith("--user-data-dir=")).split("=", 1)[1])
+    assert not profil.parent.exists()                                              # katalog roboczy posprzątany
+    d = [x for x in w if x[0] == "dembrandt.js"]
+    assert d[0][1:] == ["https://x.pl", "--crawl", "2", "--slow", "--json-only"]
+    assert {x[1] for x in w if x[0] == "env"} == {"http://127.0.0.1:45123"}
 
 
 def test_brand_extract_strona_referencyjna_bez_logo_i_szablonu(npm, skarbiec, tmp_path, monkeypatch, capsys):
-    pbp = tmp_path / "pw"
-    (pbp / "chromium_headless_shell-1243").mkdir(parents=True)                   # układ instalacji: bez dowiązania
-    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(pbp))
+    monkeypatch.setenv("CHROME_PATH", str(program(tmp_path / "chrome", "google-chrome", CHROME)))
     assert BRAND.main(["https://x.pl", "x.pl", "--kit", "inspiracje/strony/domy/x.pl"]) == 0
     kit = skarbiec / "inspiracje" / "strony" / "domy" / "x.pl"
     assert (kit / "DESIGN.md").is_file() and not (kit / "logo").exists() and not (kit / "BRAND.md").exists()
-    assert next(x[1] for x in wywolania(npm.log) if x[0] == "env") == str(pbp)
 
 
 @pytest.mark.parametrize("kit", ["/abs/sciezka", "../poza", "brands/../../x", r"brands\x", "C:/x", ""])
@@ -277,9 +282,11 @@ def test_brand_extract_kit_tylko_wzgledny_w_skarbcu(npm, skarbiec, kit, capsys):
     assert "--kit" in capsys.readouterr().err and wywolania(npm.log) == []
 
 
-def test_brand_extract_bez_chromium_nie_pozwala_pobierac(npm, skarbiec, capsys):
+def test_brand_extract_bez_chrome_jedno_zdanie(npm, skarbiec, monkeypatch, capsys):
+    monkeypatch.setattr(BRAND, "chrome_path", lambda: None)
+    monkeypatch.setenv("JARVO_CHROME_BRAK", "Brak Google Chrome: zainstaluj go poleceniem `wget …`.")
     assert BRAND.main(["https://x.pl", "marka"]) == 1
-    assert "bez sumy" in capsys.readouterr().err and wywolania(npm.log) == []
+    assert "✗ Brak Google Chrome: zainstaluj go poleceniem" in capsys.readouterr().err and wywolania(npm.log) == []
 
 
 # ------------------------------------------------------------------ Sherlock: search_fanout.py
