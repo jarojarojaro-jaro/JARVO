@@ -215,6 +215,50 @@ def test_rozmowa_od_wyslania_do_odpowiedzi(swiat):
     assert any("przebieg" in linia and "→gotowe" in linia for linia in swiat.logi)
 
 
+def test_nieoczekiwany_wyjatek_wysylki_ponawia_sie_raz_sam(swiat, monkeypatch):
+    """29.11: trzy wiadomości panelu padły na RuntimeError przy wysyłce („Wewnętrzny błąd aplikacji”), a ręczne
+    ponowienie przeszło: pierwszy taki wyjątek trafia do dziennika z miejscem, a wysyłka ponawia się sama."""
+    import sys
+    rej, ile = swiat.sil.rejestr, []
+    oryg = rej._wejscie
+    monkeypatch.setattr(sys.modules[type(rej).__module__], "PONOW_WEWN_S", 0.05)
+
+    def raz_pada(payload):
+        ile.append(1)
+        if len(ile) == 1:
+            raise RuntimeError("chwilowy")
+        return oryg(payload)
+
+    monkeypatch.setattr(rej, "_wejscie", raz_pada)
+    pid = swiat.nowy("@teste2ea po błędzie")["przebiegi"][0]["id"]
+    p = swiat.do_stanu(pid, "gotowe")
+    assert p["stan"] == "gotowe" and len(ile) == 2
+    assert any("wysyłka RuntimeError: chwilowy @ " in linia for linia in swiat.logi)
+
+
+def test_tura_konczaca_sie_zapowiedzia_kroku_dokancza_sie_sama(swiat):
+    """29.11: Hacker skończył turę zdaniem „Przewijam w dół, gdzie powinien być status.” i stał 7 minut. Taka tura
+    dostaje jeden przebieg z poleceniem dokończenia (bez nowej wiadomości właściciela); odpowiedź-wynik kończy łańcuch."""
+    import sys
+    prz = sys.modules[type(swiat.sil.rejestr).__module__]
+    assert prz.zapowiedz_bez_kroku("Strona ma formularz. Przewijam w dół, gdzie powinien być status.")
+    assert prz.zapowiedz_bez_kroku("Zarejestrowani. Przeładowuję stronę.")
+    for koniec in ("Gotowe, zarejestrowani.", "Sprawdzam to jutro?", "Czekam na Twoją decyzję.", "Dziękuję."):
+        assert not prz.zapowiedz_bez_kroku(koniec), koniec
+    out = swiat.nowy("@teste2ea [zapowiedz] sprawdź stronę")
+    wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "gotowe")
+    dalej = czekaj(lambda: next((q for q in swiat.sil.db.przebiegi_watku(wid) if q.get("ponowienie_z") == pid), None),
+                   10, "przebieg dokończenia")
+    assert (dalej.get("payload") or {}).get("prosba", "").startswith("(System) Twoja tura skończyła się zapowiedzią")
+    assert "„Przewijam w dół, gdzie powinien być status.”" in dalej["payload"]["prosba"]
+    swiat.do_stanu(dalej["id"], "gotowe")
+    time.sleep(0.3)
+    assert len(swiat.sil.db.przebiegi_watku(wid)) == 2
+    wlasciciel = [x for x in swiat.k.get(f"{P}/rozmowy/{wid}/os").json()["pozycje"] if x["rodzaj"] == "wlasciciel"]
+    assert len(wlasciciel) == 1
+
+
 def test_rownolegle_i_kolejka_czlonka(swiat):
     out = swiat.nowy("@teste2ea @teste2eb [wolno:1] razem")
     wid = out["watek"]["id"]
@@ -466,13 +510,15 @@ def test_zgoda_odpowiedz_i_wygasniecie(swiat):
     swiat.do_stanu(pid, "czeka_na_zgode")
     z = swiat.k.get(f"{P}/przebiegi/{pid}").json()["przebieg"]["zgoda"]
     assert z["wybory"] == ["once", "session", "deny"] and z["ryzyko"] == "Agent chce usunąć pliki"
+    # 29.11 właściciel: karta zgody = zdanie, co krok robi (ostatnie zdanie komentarza agenta przed krokiem) + polecenie
+    assert z["co"] == "Usuwam katalog testowy." and z["polecenie"] == "rm -rf /tmp/jarvo-e2e-zgoda"
     assert swiat.k.get(f"{P}/rozmowy/{wid}").json()["watek"]["status"] == "czeka"
     r = swiat.k.post(f"{P}/przebiegi/{pid}/zgoda", json={"wybor": "zawsze", "request_id": z["request_id"]})
     assert r.status_code == 422 and r.json()["blad"]["kod"] == "zly_wybor"
     r = swiat.k.post(f"{P}/przebiegi/{pid}/zgoda", json={"wybor": "deny", "request_id": z["request_id"]})
     assert r.status_code == 200, r.text
     swiat.do_stanu(pid, "gotowe")
-    assert swiat.sil.rejestr.widok(swiat.p(pid))["tekst_dotad"].startswith("zgoda:deny")
+    assert swiat.sil.rejestr.widok(swiat.p(pid))["tekst_dotad"].endswith("zgoda:deny Odpowiedź: usuń pliki")
     # druga prośba bez odpowiedzi: po 2 s (approvals.timeout profilu) wygasa, przebieg wraca do pracuje
     drugi = swiat.wyslij(wid, "@teste2ea [zgoda] znowu").json()["przebiegi"][0]["id"]
     swiat.do_stanu(drugi, "czeka_na_zgode")
@@ -498,7 +544,7 @@ def test_zgoda_brama_odmawia_pierwsza(swiat):
     p = swiat.do_stanu(pid, "gotowe", czas=15)
     assert [d["zgoda"]["wygasla"] for _t, d in swiat.ramki("przebieg.zgoda") if d["id"] == pid] == [False, True]
     assert p["zgoda"]["wygasla"] is True
-    assert swiat.sil.rejestr.widok(p)["tekst_dotad"].startswith("zgoda:czas")
+    assert swiat.sil.rejestr.widok(p)["tekst_dotad"].endswith("zgoda:czas Odpowiedź: usuń pliki")
     r = swiat.k.post(f"{P}/przebiegi/{pid}/zgoda", json={"wybor": "once", "request_id": rid})
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "zgoda_wygasla"
     assert any("czas na zgodę minął" in x for x in swiat.logi)

@@ -79,6 +79,7 @@ import os
 import random
 import re
 import time
+import traceback
 from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
@@ -194,9 +195,20 @@ STOP_PROBY = 5
 STOP_PONOW_WOLNO_S = 30.0        # po STOP_PROBY szybkich próbach: wolne ponawianie, dopóki przebieg się nie skończy
 STOP_SIEROTA_S = 3600.0          # stop przebiegu bez wiersza (wątek usunięty na stałe): ponawiany najwyżej godzinę
 PRZERWA_429_S = 60.0             # 429 po dłuższym czekaniu z innego powodu (tura, wstrzymane) zaczyna budżet od nowa
+PONOW_WEWN_S = 2.0               # jedno samo ponowienie wysyłki po nieoczekiwanym wyjątku (np. RuntimeError 29.11)
 DLUGO_S = float(os.environ.get("JARVO_HQ_DLUGO_S") or 7200)
 OKNO_SHA = 2.0
 KONTYNUACJA = "Poprzednia tura nie dokończyła się ({powod}). Odpowiedz jeszcze raz na moją ostatnią wiadomość."
+# 29.11: Hacker skończył turę zdaniem „Przewijam w dół, gdzie powinien być status.” i stał 7 minut; tura zakończona
+# zapowiedzią własnego kroku (nie wynikiem i nie pytaniem) dostaje od panelu polecenie dokończenia, najwyżej 2 razy z rzędu
+DOKONCZ = ("(System) Twoja tura skończyła się zapowiedzią kroku bez jego wykonania: „{zdanie}”. Zrób ten krok teraz "
+           "i pracuj dalej do końca zadania; turę kończysz wynikiem albo pytaniem do mnie.")
+DOKONCZ_MAKS = 2
+ZAPOWIEDZ_RE = re.compile(
+    r"^(?:Teraz |Najpierw |Zaraz |Dalej |Więc )?(?!Dziękuj|Proponuj|Rekomenduj|Sugeruj|Polecam|Potwierdzam)"
+    r"(?:Przewijam|Sprawdzam|Otwieram|Biorę|Klikam|Wchodzę|Pobieram|Robię|Zaczynam|Uruchamiam|Szukam|Wracam|Przechodzę|"
+    r"Ładuję|Zapisuję|Odpalam|Puszczam|Czytam|Patrzę|Przeglądam|Naprawiam|Poprawiam|Czekam|Zbieram|Liczę|Piszę|"
+    r"[A-ZĄĆĘŁŃÓŚŹŻ]\w+uję)\b")
 PRZYCZYNY = {      # turn_exit_reason → krótka przyczyna po polsku (nieznana: „Praca się nie udała” + szczegóły)
     "max_iterations": "Skończył się limit kroków", "iteration_budget": "Skończył się limit kroków",
     "iteration_budget_exhausted": "Skończył się limit kroków", "budget_exhausted": "Skończył się limit kroków",
@@ -235,6 +247,30 @@ def ryzyko(zgoda: Mapping) -> str:
     tekst = " ".join(str(zgoda.get(k) or "") for k in ("pattern_key", "description"))
     tekst += " " + " ".join(str(k) for k in zgoda.get("pattern_keys") or [])
     return next((zdanie for wzor, zdanie in RYZYKA if wzor.search(tekst)), RYZYKO_DOMYSLNE)
+
+
+def zdanie_zgody(komentarz: str) -> str:
+    """Zdanie karty zgody (29.11 właściciel: „krótkie streszczenie, co to robi, zdanie plus kod i tyle”): ostatnie
+    zdanie komentarza agenta tuż przed krokiem (agent zapowiada krok, np. „Pobieram listę katalogów startupów.”),
+    najwyżej 200 znaków; bez komentarza pusto (karta pokazuje wtedy zdanie o ryzyku)."""
+    t = " ".join(str(komentarz or "").replace("*", "").replace("`", "").split())
+    if not t:
+        return ""
+    zdania = [z for z in re.split(r"(?<=[.!?])\s+", t) if z.strip()]
+    z = zdania[-1] if zdania else t
+    return z if len(z) <= 200 else z[:199].rstrip() + "…"
+
+
+def zapowiedz_bez_kroku(tekst: str) -> str:
+    """Ostatnie zdanie odpowiedzi, gdy zapowiada krok agenta („Przewijam w dół…”), a nie jest wynikiem ani pytaniem
+    do właściciela; inaczej pusto."""
+    t = " ".join(str(tekst or "").replace("*", "").split())
+    if not t or "?" in t[-300:] or "[[czeka-na-tak]]" in t:
+        return ""
+    z = re.split(r"(?<=[.!…])\s+", t)[-1].strip()
+    if len(z) > 220 or re.search(r"\b(?:Twoj|Ciebie|Tobie|zgod|decyzj|JARO)", z, re.I):
+        return ""
+    return z if ZAPOWIEDZ_RE.match(z) else ""
 
 
 def czas_zgody_z_configu(sciezka: Path | str) -> float:
@@ -293,6 +329,8 @@ class Dziennik:
         self.granica_od = 0
         self.mysl: dict | None = None             # krok „myślę” pisany na żywo (sesje omp: `mysl_d`), do końca myśli
         self.kid = 0                               # numer kroków myśli w przebiegu (`kid` dla ramek `przebieg.krokd`)
+        self.od_znaku = 0                          # początek tekstu od ostatniego narzędzia (komentarz przed krokiem)
+        self.komentarz = ""                        # komentarz agenta tuż przed ostatnim narzędziem (zdanie karty zgody)
 
     def dopisz(self, tekst: str) -> None:
         if not tekst:
@@ -338,6 +376,7 @@ class Rejestr:
         self._sprzed_startu: set[str] = set()          # `dopisany` sprzed restartu: nie wiadomo, czy steer doszedł
         self._konflikty: dict[str, float] = {}
         self._pierwszy_blad: dict[str, float] = {}
+        self._ponowione_wewn: set[str] = set()     # przebiegi po jednym ponowieniu wysyłki po nieoczekiwanym wyjątku
         self._pierwszy_429: dict[str, tuple[float, float]] = {}    # (pierwsza odmowa, kiedy miała być następna próba)
         self._stop_ponowiony: set[str] = set()         # stop w `wysylanie`: jedno ponowienie POST (mógł dotrzeć)
         self._stop_proby: dict[str, dict] = {}         # nieudany stop: n, at, od, agent, run_id, sierota
@@ -1011,12 +1050,25 @@ class Rejestr:
             self._koniec(self.db.przebieg(pid), "blad", blad={"kod": e.kod, "komunikat": e.komunikat})
             return
         except Exception as exc:
-            self.log(f"jarvo-hq: przebieg {pid}: wysyłka {type(exc).__name__}")
+            # 29.11: trzy wiadomości panelu padły na RuntimeError przy wysyłce, ręczne ponowienie po 30 s przeszło;
+            # wyjątek z miejscem idzie do dziennika, a wysyłka ponawia się raz sama po 2 s, zanim przebieg dostanie błąd
+            ramka = traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
+            gdzie = f" @ {Path(ramka.filename).name}:{ramka.lineno} {ramka.name}" if ramka else ""
+            self.log(f"jarvo-hq: przebieg {pid}: wysyłka {type(exc).__name__}: {str(exc)[:200]}{gdzie}")
+            if pid not in self._ponowione_wewn:
+                self._ponowione_wewn.add(pid)
+                self._zadanie(self._ponow_wysylke(pid))
+                return
             self._koniec(self.db.przebieg(pid), "blad", blad={"kod": "wewnetrzny", "komunikat": "Wewnętrzny błąd aplikacji."})
             return
+        self._ponowione_wewn.discard(pid)
         self._pierwszy_blad.pop(pid, None)
         self._pierwszy_429.pop(pid, None)
         await self._przyjety(pid, odp, agent=p["agent"])
+
+    async def _ponow_wysylke(self, pid: str) -> None:
+        await asyncio.sleep(PONOW_WEWN_S)
+        await self._wyslij(pid)
 
     async def _przyjety(self, pid: str, odp: Mapping, *, agent: str | None = None) -> None:
         p = self.db.przebieg(pid)
@@ -1163,6 +1215,7 @@ class Rejestr:
             if not ev.get("already_streamed"):
                 p = self._do_pracy(p)
                 self._nadaj(p, "przebieg.komentarz", {"tekst": str(ev.get("text") or ""), "typ": "interim"})
+            dz.komentarz = str(ev.get("text") or "").strip() or dz.komentarz
         elif typ == "reasoning.available":            # Hermes: myśl po wywołaniu modelu (brama nie daje jej delt)
             p = self._do_pracy(p)
             tekst = str(ev.get("text") or "").strip()
@@ -1172,6 +1225,8 @@ class Rejestr:
             p = self._do_pracy(p)
             self._zamknij_mysl(p, dz)                 # myśl bez linii końca (stara skrzynka) nie pisze się dalej
             dz.po_narzedziu = True
+            dz.komentarz = dz.tekst[dz.od_znaku:].strip() or dz.komentarz
+            dz.od_znaku = len(dz.tekst)
             krok = self._krok(ev)
             dz.kroki.append(krok)
             dz.otwarte.setdefault(krok["narzedzie"], deque()).append(krok)
@@ -1224,7 +1279,7 @@ class Rejestr:
             opis = str(ev.get("goal") or ev.get("summary") or ev.get("preview") or ev.get("text") or "")[:300]
             self._nadaj(p, "przebieg.podagent", {"faza": typ.split(".", 1)[1], "opis": opis})
         elif typ == "approval.request":
-            self._prosba_o_zgode(p, ev)
+            self._prosba_o_zgode(p, ev, dz.komentarz)
         elif typ == "approval.responded":
             rid = str(ev.get("request_id") or "")
             if p["stan"] == "czeka_na_zgode" and (not rid or rid == (p.get("zgoda") or {}).get("request_id")):
@@ -1295,7 +1350,7 @@ class Rejestr:
             self._nadaj(p, "przebieg.delta", {"tekst": tekst})
 
     # =========================================================================================== zgoda
-    def _prosba_o_zgode(self, p: dict, ev: Mapping) -> dict:
+    def _prosba_o_zgode(self, p: dict, ev: Mapping, komentarz: str = "") -> dict:
         rid = str(ev.get("request_id") or "")
         if rid and rid in self._wygasle:
             return p
@@ -1304,6 +1359,7 @@ class Rejestr:
         zgoda = {"request_id": rid, "od": od, "wygasa_at": od + float(self.czas_zgody(p["agent"])), "wygasla": False,
                  "ryzyko": ryzyko(ev), "opis": self.utajnij(str(ev.get("description") or ""))[:500],
                  "polecenie": self.utajnij(str(ev.get("command") or ""))[:2000], "wybory": wybory,
+                 "co": self.utajnij(zdanie_zgody(komentarz)),
                  "klucz_wzorca": str(ev.get("pattern_key") or "")}
         if p["stan"] in ("przyjety", "czeka_na_ture", "pracuje", "czeka_na_zgode"):
             p = self._przejdz(p, "czeka_na_zgode", zgoda=zgoda)
@@ -1817,9 +1873,33 @@ class Rejestr:
         self._stop_ponowiony.discard(pid)
         self._auto_proby.pop(pid, None)
         self._dopisane_po(p, stan, pending)
+        if stan == "gotowe" and dz is not None:
+            self._dokoncz_zapowiedz(p, dz.tekst)
         if p.get("zrodlo") != "nadzor" and stan not in ("anulowane", "wlaczony"):
             self._aktywnosc_po(p, stan, dz)
         self._budz()
+
+    def _dokoncz_zapowiedz(self, p: Mapping, tekst: str) -> None:
+        """Tura Hermesa z panelu zakończona zapowiedzią kroku: nowy przebieg z poleceniem dokończenia (ta sama prośba
+        właściciela, bez nowej wiadomości na osi), chyba że czeka już inna praca tego agenta albo łańcuch ma DOKONCZ_MAKS."""
+        if (p.get("rola") or "rozmowa") != "rozmowa" or p.get("zrodlo") != "wlasciciel" or str(p["agent"]).startswith("s:"):
+            return
+        zdanie = zapowiedz_bez_kroku(tekst)
+        if not zdanie:
+            return
+        if any(q["agent"] == p["agent"] and q["id"] != p["id"] for q in self.db.przebiegi_watku(p["watek_id"], aktywne=True)):
+            return
+        glebokosc, q = 0, p
+        while q is not None and str((q.get("payload") or {}).get("prosba") or "").startswith(DOKONCZ[:40]):
+            glebokosc += 1
+            q = self.db.przebieg(q["ponowienie_z"]) if q.get("ponowienie_z") else None
+        if glebokosc >= DOKONCZ_MAKS:
+            return
+        prosba = DOKONCZ.format(zdanie=zdanie)
+        n = self.zlec(watek_id=p["watek_id"], wpis_id=p.get("wpis_id"), agent=p["agent"], prosba=prosba,
+                      rola="rozmowa", zrodlo="wlasciciel", autor=p.get("autor"), lancuch_id=p["lancuch_id"],
+                      tekst=prosba, ponowienie_z=p["id"], hop=int(p.get("hop") or 0))
+        self.log(f"jarvo-hq: przebieg {n['id']}: dokończenie zapowiedzi z {p['id']} („{zdanie[:80]}”)")
 
     def _dopisane_po(self, p: Mapping, stan: str, pending: Any) -> None:
         """Koniec tury `p`: wszystkie jej `dopisany` (także te, których steer jest jeszcze w drodze: podział liczy je
@@ -1894,7 +1974,7 @@ class Rejestr:
             a = st.get("approval") or {}
             rid = str(a.get("request_id") or "")
             if rid and rid not in self._wygasle and (p.get("zgoda") or {}).get("request_id") != rid:
-                self._prosba_o_zgode(p, a)
+                self._prosba_o_zgode(p, a, self.dziennik(p["id"]).komentarz)
         elif s == "running":
             if p["stan"] == "czeka_na_zgode":
                 self._po_zgodzie(p)

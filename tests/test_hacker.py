@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "profiles" / "jarvo-hacker" / "scripts"))
 import hackatony  # noqa: E402
 
 TERAZ = dt.datetime(2026, 11, 25, 12, 0)
+REGULAMIN = ("--regulamin", "https://rules.example", "--cytat", "Open worldwide, solo allowed")
 
 
 def jsonl(tmp_path: Path, *wpisy: dict, nazwa: str = "w.jsonl") -> str:
@@ -69,7 +70,10 @@ def test_terminy_w_czasie_polskim_tylko_otwarte(tmp_path, capsys):
 
 def test_ocena_z_powodem_i_eksport(tmp_path, capsys):
     uruchom(tmp_path, "dodaj", jsonl(tmp_path, wpis(), wpis(nazwa="ETHGlobal Online", platforma="ETHGlobal", ai_kod="niejasne")))
-    uruchom(tmp_path, "ocen", "gemini-agents-challenge", "8", "agenci to nasz rdzeń, solo, online")
+    uruchom(tmp_path, "ocen", "gemini-agents-challenge", "8", "agenci to nasz rdzeń, solo, online", *REGULAMIN)
+    # 29.11: ocena 8/10 z opisu agregatora, regulamin wykluczał nasz silnik; od 5/10 regulamin i cytat obowiązkowe
+    with pytest.raises(SystemExit, match="--regulamin"):
+        uruchom(tmp_path, "ocen", "ethglobal-online", "7", "agenci, online")
     with pytest.raises(SystemExit, match="powód"):
         uruchom(tmp_path, "ocen", "ethglobal-online", "5", "")
     uruchom(tmp_path, "status", "ethglobal-online", "zgloszony")
@@ -119,9 +123,9 @@ def test_raport_do_wziecia_i_nasze_starty_migruje_stara_baze(tmp_path, capsys):
     uruchom(tmp_path, "dodaj", jsonl(tmp_path, wpis(nazwa="Daleki", zgloszenie_do="2027-02-01"),
                                      wpis(nazwa="Słaby", zgloszenie_do="2026-12-05"), wpis(nazwa="Minął", zgloszenie_do="2026-11-20"),
                                      wpis(nazwa="Nasz", zgloszenie_do="2026-12-10")))
-    uruchom(tmp_path, "ocen", "daleki", "8", "agenci to nasz rdzeń")
+    uruchom(tmp_path, "ocen", "daleki", "8", "agenci to nasz rdzeń", *REGULAMIN)
     uruchom(tmp_path, "ocen", "slaby", "3", "web3 i KYC")
-    uruchom(tmp_path, "ocen", "minal", "9", "za późno")
+    uruchom(tmp_path, "ocen", "minal", "9", "za późno", *REGULAMIN)
     uruchom(tmp_path, "status", "nasz", "budujemy")
     uruchom(tmp_path, "ustaw", "nasz", "krok=demo", "krok_do=2026-12-08")
     capsys.readouterr()
@@ -129,9 +133,26 @@ def test_raport_do_wziecia_i_nasze_starty_migruje_stara_baze(tmp_path, capsys):
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "Hackathony do wzięcia teraz (najlepsze z 2 otwartych):"
     assert out[1].startswith("1. [Daleki](https://gemini.devpost.com) · 100 000 USD · zgłoszenie do 2027-02-01 (")
-    assert out[1].endswith("ocena 8: agenci to nasz rdzeń · nowy") and out[2].startswith("2. [Słaby]")
+    assert out[1].endswith("ocena 8: agenci to nasz rdzeń [regulamin: https://rules.example „Open worldwide, solo allowed”] · nowy")
+    assert out[2].startswith("2. [Słaby]")
     assert out[3] == "Nasze starty:" and "**budujemy**" in out[4] and "następny krok: demo do 2026-12-08" in out[4]
     assert "Minął" not in "\n".join(out)
+
+
+def test_stara_ocena_bez_regulaminu_za_sprawdzonymi_z_dopiskiem(tmp_path, capsys):
+    """29.11: oceny od 5/10 sprzed wymogu regulaminu (np. 8/10 z opisu agregatora) idą za sprawdzonymi i z dopiskiem,
+    żeby agent sprawdził regulamin, zanim pokaże je właścicielowi."""
+    import sqlite3
+    uruchom(tmp_path, "dodaj", jsonl(tmp_path, wpis(nazwa="Sprawdzony", zgloszenie_do="2027-02-01"),
+                                     wpis(nazwa="Z opisu", zgloszenie_do="2026-12-05")))
+    uruchom(tmp_path, "ocen", "sprawdzony", "6", "agenci", *REGULAMIN)
+    with sqlite3.connect(tmp_path / "baza" / "h.db") as c:
+        c.execute("UPDATE hackatony SET ocena = 9, dlaczego = 'opis agregatora' WHERE id = 'z-opisu'")
+    capsys.readouterr()
+    uruchom(tmp_path, "raport")
+    out = capsys.readouterr().out.splitlines()
+    assert out[1].startswith("1. [Sprawdzony]") and "ocena 6: agenci [regulamin: " in out[1]
+    assert out[2].startswith("2. [Z opisu]") and "ocena 9 (niesprawdzona w regulaminie): opis agregatora" in out[2]
 
 
 def test_udzial_historia_i_notatka_w_mozgu(tmp_path, capsys, monkeypatch):
@@ -141,7 +162,7 @@ def test_udzial_historia_i_notatka_w_mozgu(tmp_path, capsys, monkeypatch):
     monkeypatch.setenv("JARVO_DATA_DIR", str(tmp_path / "dane"))
     monkeypatch.delenv("JARVO_KNOWLEDGE_DIR", raising=False)
     uruchom(tmp_path, "dodaj", jsonl(tmp_path, wpis(), wpis(nazwa="Kaggle Gemma", zgloszenie_do="2026-12-10")))
-    uruchom(tmp_path, "ocen", "kaggle-gemma", "7", "nasz kernel")
+    uruchom(tmp_path, "ocen", "kaggle-gemma", "7", "nasz kernel", *REGULAMIN)
     uruchom(tmp_path, "status", "gemini-agents-challenge", "zapisani", "konto Devpost gotowe")
     uruchom(tmp_path, "ustaw", "gemini-agents-challenge", "konto=Devpost jaro", "krok=nagrać demo", "krok_do=2026-11-26T20:00")
     uruchom(tmp_path, "notuj", "gemini-agents-challenge", "mentor potwierdził track agents")

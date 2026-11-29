@@ -1755,6 +1755,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-kroki-o { overflow-wrap: anywhere; }
 .j-kroki-l li.is-komentarz { margin: 4px 0; }
 .j-kroki-kom { color: var(--j-tresc); font: 400 13px/1.5 var(--j-font-ui); overflow-wrap: anywhere; }
+.j-kroki-l li > .j-kroki-kom { grid-column: 2; margin: 2px 0 6px; }
 .j-kroki-kom .j-md > * + * { margin-top: .3em; }
 /* na żywo (sesje omp): myśl modelu przygaszona kursywą, krok w toku z bursztynową kreską i wyjściem pod spodem */
 .j-kroki-l li.is-mysl .j-kroki-kom { color: var(--j-tekst-2); font-style: italic; max-height: 7.5em; overflow: auto; }
@@ -1786,7 +1787,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-zgoda-p { font-size: 13.5px; color: var(--j-tresc); line-height: 1.55; overflow-wrap: anywhere; }
 .j-zgoda-b { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .j-zgoda-pol { margin: 12px 0 0; padding: 10px 12px; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); font: 12px/1.55 var(--j-font-mono);
-  color: var(--j-link); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+  color: var(--j-link); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
 .j-zgoda-pol[hidden] { display: none; }
 .j-zgoda.is-wygasla { background: transparent; box-shadow: inset 2px 0 0 var(--j-tekst-3), inset 0 0 0 1px var(--j-linia); }
 .j-zgoda.is-wygasla .j-zgoda-h { color: var(--j-tekst-2); }

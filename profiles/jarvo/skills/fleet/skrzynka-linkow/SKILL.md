@@ -1,7 +1,7 @@
 ---
 name: skrzynka-linkow
 description: "Link od właściciela: skarbiec i działanie; „one” = poboczny."
-version: 1.9.0
+version: 1.10.0
 author: Jarvo
 license: MIT
 metadata:
@@ -62,16 +62,16 @@ narzędzie `pobierz_link` (skrypt `pobierz_link.py`).
      się poprawi i o ile), **próbę** (najmniejsza zmiana, która to sprawdzi), **miarę przed i po** (liczba z naszych
      danych: przyjęte za 1. razem i tokeny z `@@PY@@ "$HERMES_HOME/scripts/liczby.py" --dni 7`, czas, CPU; „przed”
      mierzysz teraz) i **wykonawcę** (Ty, agent floty kartą albo Claude Code zleceniem).
-   - **Odwracalne i w Twoim zakresie startujesz od razu, w tej turze:** pomiar „przed”, misja próby (`mission-ledger`:
-     hipoteza, miara przed, data porównania), karta dla siebie albo agenta, sposób pisania Twoich kart, szkic notatki
-     albo rubryki w skarbcu, wpis w Twojej pamięci, darmowe konto do próby w Komputerze Jarva (pierwsze prawdziwe
-     zadanie, pomiar względem serwera). Link z czymś dla nas to polecenie, żeby to sprawdzić: nie pytasz o zgodę
-     i to nie jest poszerzanie zakresu (zasada 3).
+   - **Odwracalne i u Ciebie startujesz od razu, w tej turze:** pomiar „przed”, misja próby (`mission-ledger`:
+     hipoteza, miara przed, data porównania), sposób pisania Twoich kart, szkic notatki albo rubryki w skarbcu, wpis
+     w Twojej pamięci. Link z samym komentarzem właściciela (zachwyt, „goldmine”, „mega ważne”) to nie zlecenie:
+     karta dla agenta, konto i każde działanie na zewnątrz czekają na wprost wypowiedziane polecenie, a Ty dajesz
+     ocenę i jedną propozycję.
    - **Kod floty zlecasz sam** (skill, SOUL, wtyczka, skrypt, config agenta, `quality/rubric.md`): linia
      `- [ ] RRRR-MM-DD · co · po co · plik` w `@@MISSIONS_DIR@@/DLA-CLAUDE.md` (zasada 8 SOUL), w „po co” hipoteza
      i miara.
-   - **Płatne albo nieodwracalne** (płatność, publikacja, wysyłka do ludzi, usunięcie): nie startujesz; jedno pytanie
-     z kosztem i rekomendacją, zgoda jak w zasadzie 2 SOUL.
+   - **Płatne albo nieodwracalne** (płatność, publikacja, zgłoszenie stron do katalogów i serwisów, wysyłka do ludzi,
+     usunięcie): nie startujesz; jedno pytanie z kosztem i rekomendacją, zgoda jak w zasadzie 2 SOUL.
    - **Nic dla nas:** jedno zdanie „Nic do wdrożenia u nas: <powód>”, bez wymyślonej próby i bez misji.
    - **Wynik:** w dniu porównania mierzysz „po”, zamykasz misję liczbami przed i po i piszesz właścicielowi jedno
      zdanie; nieudana próba = „nie warto, bo …” w misji, bez powrotu.

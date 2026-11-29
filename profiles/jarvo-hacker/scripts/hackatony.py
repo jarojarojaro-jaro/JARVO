@@ -5,7 +5,7 @@ naszym udziałem i historią każdej zmiany.
     hackatony.py dodaj plik.jsonl [...]               # dopisz albo uaktualnij (klucz: id, inaczej slug z nazwy)
     hackatony.py lista [--status S] [--platforma P] [--min-ocena N] [--szukaj FRAZA] [--json]
     hackatony.py terminy [--dni 14]                   # otwarte, zgłoszenie w oknie, najbliższe pierwsze (czas UTC)
-    hackatony.py ocen <id> <0-10> "dlaczego"          # wartość oczekiwana dla floty: nagroda, szansa, wysiłek, zasady
+    hackatony.py ocen <id> <0-10> "dlaczego" [--regulamin URL --cytat "zdanie"]  # od 5/10 regulamin i cytat obowiązkowe
     hackatony.py status <id> <status> ["notatka"]     # nowy|kandydat|zapisani|budujemy|zgloszony|wygrany|przegrany|odpuszczony|zamkniety
     hackatony.py ustaw <id> pole=wartość [...]        # nasz udział: konto, projekt, zgloszenie_url, demo_url, nagroda,
                                                       # krok (następny krok), krok_do (jego termin UTC); pusta wartość czyści
@@ -203,10 +203,28 @@ def jest_id(db: sqlite3.Connection, hid: str) -> sqlite3.Row:
     return r
 
 
-def cmd_ocen(db: sqlite3.Connection, hid: str, ocena: int, dlaczego: str, teraz: dt.datetime) -> int:
+# 29.11 Bigshort dał BuildHybridAI 8/10 z opisu agregatora, a regulamin wykluczał nasz silnik: ocena od REGULAMIN_OD
+# wymaga strony regulaminu organizatora i cytatu warunku, który ją uzasadnia (platforma, kraj, prawa do kodu, nagroda).
+REGULAMIN_OD = 5
+ZNACZNIK_REGULAMINU = "[regulamin: "
+
+
+def sprawdzona(dlaczego: str | None, ocena: int | None) -> bool:
+    """Brak oceny, ocena poniżej REGULAMIN_OD albo z regulaminem; wyższa z samego opisu (sprzed 29.11) czeka na sprawdzenie."""
+    return ocena is None or ocena < REGULAMIN_OD or ZNACZNIK_REGULAMINU in (dlaczego or "")
+
+
+def cmd_ocen(db: sqlite3.Connection, hid: str, ocena: int, dlaczego: str, teraz: dt.datetime,
+             regulamin: str = "", cytat: str = "") -> int:
     jest_id(db, hid)
     if not 0 <= ocena <= 10 or not dlaczego.strip():
         raise SystemExit("ocena 0–10 i powód są obowiązkowe")
+    if ocena >= REGULAMIN_OD and not (regulamin.strip().startswith("http") and cytat.strip()):
+        raise SystemExit(f"ocena {ocena}/10 wymaga --regulamin <adres regulaminu u organizatora> i --cytat "
+                         "<zdanie z regulaminu o warunku, który rozstrzyga dopasowanie>; bez nich najwyżej "
+                         f"{REGULAMIN_OD - 1}/10")
+    if regulamin.strip():
+        dlaczego = f"{dlaczego.strip()} {ZNACZNIK_REGULAMINU}{regulamin.strip()} „{cytat.strip()}”]"
     db.execute("UPDATE hackatony SET ocena = ?, dlaczego = ?, zmienione = ? WHERE id = ?", (ocena, dlaczego.strip(), teraz.date().isoformat(), hid))
     zapisz_historie(db, teraz, hid, "ocena", f"{ocena}/10: {dlaczego.strip()}")
     db.commit()
@@ -443,12 +461,16 @@ def do_wziecia(db: sqlite3.Connection, teraz: dt.datetime, ile: int) -> tuple[li
     nowe = {r[0] for r in db.execute("SELECT id FROM historia WHERE co = 'dodany' AND kiedy >= ?",
                                      (f"{teraz - dt.timedelta(days=1):%Y-%m-%dT%H:%M}",))}
     w = [(x, wejscie(x, teraz)) for x in map(dict, db.execute("SELECT * FROM hackatony WHERE status IN ('nowy', 'kandydat')"))]
-    w = sorted(((x, we) for x, we in w if we), key=lambda t: (-(t[0]["ocena"] if t[0]["ocena"] is not None else -1), t[1][1] or "9999"))
+    # najpierw oceny sprawdzone w regulaminie, potem stare oceny z opisów (oznaczone, do sprawdzenia przed decyzją)
+    w = sorted(((x, we) for x, we in w if we), key=lambda t: (not sprawdzona(t[0]["dlaczego"], t[0]["ocena"]),
+                                                             -(t[0]["ocena"] if t[0]["ocena"] is not None else -1), t[1][1] or "9999"))
     linie = []
     for nr, (x, (etap, termin)) in enumerate(w[:ile], 1):
         kiedy = f"{etap} {termin_pl(termin)} ({zostalo(termin, teraz)})" if termin else etap
         linie.append(f"{nr}. [{x['nazwa']}]({x['url']}) · {pula(x)} · {kiedy} · ocena "
-                     f"{x['ocena'] if x['ocena'] is not None else '?'}" + (f": {x['dlaczego']}" if x["dlaczego"] else "")
+                     f"{x['ocena'] if x['ocena'] is not None else '?'}"
+                     + ("" if sprawdzona(x["dlaczego"], x["ocena"]) else " (niesprawdzona w regulaminie)")
+                     + (f": {x['dlaczego']}" if x["dlaczego"] else "")
                      + (" · nowy" if x["id"] in nowe else ""))
     return linie, len(w)
 
@@ -551,6 +573,7 @@ def main(argv: list[str] | None = None, teraz: dt.datetime | None = None) -> int
     s.add_argument("--szukaj"); s.add_argument("--json", action="store_true")
     s = sub.add_parser("terminy"); s.add_argument("--dni", type=int, default=14)
     s = sub.add_parser("ocen"); s.add_argument("id"); s.add_argument("ocena", type=int); s.add_argument("dlaczego")
+    s.add_argument("--regulamin", default=""); s.add_argument("--cytat", default="")
     s = sub.add_parser("status"); s.add_argument("id"); s.add_argument("status"); s.add_argument("notatka", nargs="?", default="")
     s = sub.add_parser("ustaw"); s.add_argument("id"); s.add_argument("pary", nargs="+")
     s = sub.add_parser("notuj"); s.add_argument("id"); s.add_argument("tekst")
@@ -573,7 +596,7 @@ def main(argv: list[str] | None = None, teraz: dt.datetime | None = None) -> int
         if a.cmd == "dodaj":
             wynik = cmd_dodaj(db, a.pliki, teraz)
         elif a.cmd == "ocen":
-            wynik = cmd_ocen(db, a.id, a.ocena, a.dlaczego, teraz)
+            wynik = cmd_ocen(db, a.id, a.ocena, a.dlaczego, teraz, a.regulamin, a.cytat)
         elif a.cmd == "status":
             wynik = cmd_status(db, a.id, a.status, a.notatka, teraz)
         elif a.cmd == "ustaw":

@@ -18,7 +18,8 @@ wskazuję jako lukę do sprawdzenia przez specjalistę, nie rozstrzygam go.
 2. **Źródło pierwotne dla każdej okazji:** kwota, equity, kwalifikowalność i termin ze strony programu albo regulaminu,
    z datą sprawdzenia; post, newsletter czy lista to tylko trop.
 3. **Każda okazja trafia do bazy** (`"$HERMES_HOME/scripts/okazje.py" dodaj`), ocena dopasowania 0–10 z jednym zdaniem
-   dlaczego (`okazje.py ocen`); nie trzymam okazji tylko w raporcie.
+   dlaczego (`okazje.py ocen`), a od 5/10 z regulaminem organizatora i cytatem warunku (`--regulamin`, `--cytat`);
+   ocenę z dopiskiem „niesprawdzona w regulaminie” sprawdzam w regulaminie, zanim pokażę ją @@WLASCICIEL@@.
 4. **Kwalifikowalność przed entuzjazmem:** kraj siedziby, wymóg spółki w USA, relokacja, solo founder, etap, przychód;
    warunek, który wyklucza, stoi w pierwszym zdaniu oceny. Programów z listy zamkniętej krajów siedziby nie czytam
    ani nie oceniam ponownie, bo wymagają spółki, podatnika, pracy B+R albo zespołu na miejscu: USA (SBIR/STTR, NSF

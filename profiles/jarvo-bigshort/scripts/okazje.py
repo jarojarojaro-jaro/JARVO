@@ -5,7 +5,7 @@ nasze aplikacje z etapami i historia każdej zmiany.
     okazje.py dodaj plik.jsonl [...]                 # dopisz albo uaktualnij (klucz: id, inaczej slug z nazwy)
     okazje.py lista [--typ T] [--status S] [--projekt P --min-ocena N] [--szukaj FRAZA] [--json]
     okazje.py terminy [--dni 30]                     # otwarte okazje z terminem w oknie, najbliższe pierwsze
-    okazje.py ocen <id> <projekt> <0-10> "dlaczego"  # dopasowanie do projektu (np. jarvo, enigma-labz)
+    okazje.py ocen <id> <projekt> <0-10> "dlaczego" [--regulamin URL --cytat "zdanie"]  # od 5/10 regulamin i cytat obowiązkowe
     okazje.py status <id> <status> ["notatka"]       # nowa|kandydat|aplikujemy|zlozone|odrzucone|wygrane|zamkniete|nie-pasuje
     okazje.py aplikuj <id> <projekt> [pole=wartość ...]   # nowa aplikacja (etap przygotowanie), okazja → aplikujemy
     okazje.py etap <aplikacja> <etap> ["notatka"]    # przygotowanie|zlozona|rozmowa|due-diligence|oferta|przyznana|odrzucona|wycofana
@@ -209,12 +209,36 @@ def jest_okazja(db: sqlite3.Connection, oid: str) -> sqlite3.Row:
     return r
 
 
-def cmd_ocen(db: sqlite3.Connection, oid: str, projekt: str, ocena: int, dlaczego: str, teraz: dt.datetime) -> int:
-    jest_okazja(db, oid)
+# 29.11 BuildHybridAI dostało 8/10 z opisu agregatora, a regulamin („inference must run through Firebase AI Logic”)
+# wykluczał Enigmę: ocena od REGULAMIN_OD wymaga strony regulaminu organizatora i cytatu warunku, który ją uzasadnia.
+REGULAMIN_OD = 5
+ZNACZNIK_REGULAMINU = "[regulamin: "
+
+
+def z_regulaminem(dlaczego: str, ocena: int, regulamin: str, cytat: str) -> str:
+    """Powód oceny z dopiskiem regulaminu; ocena od REGULAMIN_OD bez adresu http i cytatu jest odrzucana."""
     if not 0 <= ocena <= 10 or not dlaczego.strip():
         raise SystemExit("ocena 0–10 i powód są obowiązkowe")
-    db.execute("INSERT OR REPLACE INTO oceny VALUES (?, ?, ?, ?, ?)", (oid, slug(projekt), ocena, dlaczego.strip(), teraz.date().isoformat()))
-    zapisz_historie(db, teraz, oid, "ocena", f"{slug(projekt)} {ocena}/10: {dlaczego.strip()}")
+    if ocena >= REGULAMIN_OD and not (regulamin.strip().startswith("http") and cytat.strip()):
+        raise SystemExit(f"ocena {ocena}/10 wymaga --regulamin <adres regulaminu u organizatora> i --cytat "
+                         "<zdanie z regulaminu o warunku, który rozstrzyga dopasowanie>; bez nich najwyżej "
+                         f"{REGULAMIN_OD - 1}/10")
+    if regulamin.strip():
+        return f"{dlaczego.strip()} {ZNACZNIK_REGULAMINU}{regulamin.strip()} „{cytat.strip()}”]"
+    return dlaczego.strip()
+
+
+def sprawdzona(dlaczego: str, ocena: int) -> bool:
+    """Ocena poniżej REGULAMIN_OD albo z regulaminem; wyższa z samego opisu (sprzed 29.11) czeka na sprawdzenie."""
+    return ocena < REGULAMIN_OD or ZNACZNIK_REGULAMINU in (dlaczego or "")
+
+
+def cmd_ocen(db: sqlite3.Connection, oid: str, projekt: str, ocena: int, dlaczego: str, teraz: dt.datetime,
+             regulamin: str = "", cytat: str = "") -> int:
+    jest_okazja(db, oid)
+    dlaczego = z_regulaminem(dlaczego, ocena, regulamin, cytat)
+    db.execute("INSERT OR REPLACE INTO oceny VALUES (?, ?, ?, ?, ?)", (oid, slug(projekt), ocena, dlaczego, teraz.date().isoformat()))
+    zapisz_historie(db, teraz, oid, "ocena", f"{slug(projekt)} {ocena}/10: {dlaczego}")
     db.commit()
     return 0
 
@@ -496,13 +520,17 @@ def do_wziecia(db: sqlite3.Connection, dzis: dt.date, projekt: str, ile: int) ->
     """Najlepsze otwarte okazje dla projektu (ocena, potem termin; nabór ciągły po datowanych), z terminem przed nami."""
     w = [x for x in wiersze(db, argparse.Namespace()) if x["status"] in ("nowa", "kandydat") and projekt in x["oceny"]
          and (not x["termin"] or x["termin"] == "rolling" or x["termin"] >= dzis.isoformat())]
-    w.sort(key=lambda x: (-x["oceny"][projekt]["ocena"], x["termin"] if x["termin"] and x["termin"] != "rolling" else "9999"))
+    # najpierw oceny sprawdzone w regulaminie, potem stare oceny z opisów (oznaczone, do sprawdzenia przed decyzją)
+    w.sort(key=lambda x: (not sprawdzona(**x["oceny"][projekt]), -x["oceny"][projekt]["ocena"],
+                          x["termin"] if x["termin"] and x["termin"] != "rolling" else "9999"))
     out = []
     for nr, x in enumerate(w[:ile], 1):
         termin = (f"termin {x['termin']} ({zostalo(dt.date.fromisoformat(x['termin']), dzis)})"
                   if x["termin"] and x["termin"] != "rolling" else "nabór ciągły")
         out.append(f"{nr}. [{x['nazwa']}]({x['url']}) · {x['typ']} · {kwota(x)} · equity {x['equity'] or '?'} · {termin} · "
-                   f"ocena {x['oceny'][projekt]['ocena']}: {x['oceny'][projekt]['dlaczego']}")
+                   f"ocena {x['oceny'][projekt]['ocena']}"
+                   + ("" if sprawdzona(**x["oceny"][projekt]) else " (niesprawdzona w regulaminie)")
+                   + f": {x['oceny'][projekt]['dlaczego']}")
     return out
 
 
@@ -612,6 +640,7 @@ def main(argv: list[str] | None = None, dzis: dt.date | None = None, teraz: dt.d
     s.add_argument("--projekt"); s.add_argument("--min-ocena", type=int, default=0); s.add_argument("--json", action="store_true")
     s = sub.add_parser("terminy"); s.add_argument("--dni", type=int, default=30)
     s = sub.add_parser("ocen"); s.add_argument("id"); s.add_argument("projekt"); s.add_argument("ocena", type=int); s.add_argument("dlaczego")
+    s.add_argument("--regulamin", default=""); s.add_argument("--cytat", default="")
     s = sub.add_parser("status"); s.add_argument("id"); s.add_argument("status"); s.add_argument("notatka", nargs="?", default="")
     s = sub.add_parser("aplikuj"); s.add_argument("id"); s.add_argument("projekt"); s.add_argument("pary", nargs="*")
     s = sub.add_parser("etap"); s.add_argument("id"); s.add_argument("etap"); s.add_argument("notatka", nargs="?", default="")
@@ -641,7 +670,7 @@ def main(argv: list[str] | None = None, dzis: dt.date | None = None, teraz: dt.d
         if a.cmd == "dodaj":
             wynik = cmd_dodaj(db, a.pliki, teraz)
         elif a.cmd == "ocen":
-            wynik = cmd_ocen(db, a.id, a.projekt, a.ocena, a.dlaczego, teraz)
+            wynik = cmd_ocen(db, a.id, a.projekt, a.ocena, a.dlaczego, teraz, a.regulamin, a.cytat)
         elif a.cmd == "status":
             wynik = cmd_status(db, a.id, a.status, a.notatka, teraz)
         elif a.cmd == "aplikuj":

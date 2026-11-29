@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "profiles" / "jarvo-bigshort" / "scripts"))
 import okazje  # noqa: E402
 
 DZIS = dt.date(2026, 11, 25)
+REGULAMIN = ("--regulamin", "https://program.example/terms", "--cytat", "Open to founders worldwide")
 
 
 def jsonl(tmp_path: Path, *wpisy: dict, nazwa: str = "w.jsonl") -> str:
@@ -73,7 +74,10 @@ def test_terminy_tylko_otwarte_w_oknie_najblizsze_pierwsze(tmp_path, capsys):
 def test_ocena_projektu_filtr_i_eksport_z_rankingiem(tmp_path, capsys):
     uruchom(tmp_path, "dodaj", jsonl(tmp_path, wpis(), wpis(nazwa="NVIDIA Inception", typ="kredyty", termin="rolling", equity="0%")))
     uruchom(tmp_path, "ocen", "vercel-x", "Enigma Labz", "4", "front, nie inferencja")
-    uruchom(tmp_path, "ocen", "nvidia-inception", "Enigma Labz", "9", "silnik inferencji na GPU NVIDIA")
+    uruchom(tmp_path, "ocen", "nvidia-inception", "Enigma Labz", "9", "silnik inferencji na GPU NVIDIA", *REGULAMIN)
+    # 29.11: BuildHybridAI 8/10 z opisu agregatora, regulamin wykluczał silnik; od 5/10 regulamin i cytat obowiązkowe
+    with pytest.raises(SystemExit, match="--regulamin"):
+        uruchom(tmp_path, "ocen", "vercel-x", "Enigma Labz", "8", "hybrydowa AI pasuje")
     with pytest.raises(SystemExit, match="powód"):
         uruchom(tmp_path, "ocen", "vercel-x", "jarvo", "5", " ")
     capsys.readouterr()
@@ -104,7 +108,7 @@ def test_aplikacje_etapy_historia_kalendarz_i_notatka_w_mozgu(tmp_path, capsys, 
     monkeypatch.setenv("JARVO_DATA_DIR", str(tmp_path / "dane"))
     monkeypatch.delenv("JARVO_KNOWLEDGE_DIR", raising=False)
     uruchom(tmp_path, "dodaj", jsonl(tmp_path, wpis(), wpis(nazwa="NVIDIA Inception", typ="kredyty", termin="rolling")))
-    uruchom(tmp_path, "ocen", "nvidia-inception", "enigma-labz", "9", "GPU")
+    uruchom(tmp_path, "ocen", "nvidia-inception", "enigma-labz", "9", "GPU", *REGULAMIN)
     uruchom(tmp_path, "aplikuj", "vercel-x", "Jarvo", "kwota=30 000", "krok=wideo 1 min", "krok_do=2026-11-27",
             "kontakt=partner programu")
     with pytest.raises(SystemExit, match="już jest"):
@@ -125,7 +129,8 @@ def test_aplikacje_etapy_historia_kalendarz_i_notatka_w_mozgu(tmp_path, capsys, 
     uruchom(tmp_path, "raport")
     out = capsys.readouterr().out.splitlines()
     assert out[:2] == ["Finansowanie do wzięcia teraz: enigma-labz",
-                       "1. [NVIDIA Inception](https://vercel.com/x) · kredyty · 30 000 USD · equity 0% · nabór ciągły · ocena 9: GPU"]
+                       "1. [NVIDIA Inception](https://vercel.com/x) · kredyty · 30 000 USD · equity 0% · nabór ciągły · ocena 9: GPU"
+                       " [regulamin: https://program.example/terms „Open to founders worldwide”]"]
     assert out[2] == "Nasze aplikacje:" and "**zlozona**" in out[3] and "następny krok: wideo 1 min do 2026-11-27" in out[3]
     md = (tmp_path / "dane" / "knowledge" / "agenci" / "jarvo-bigshort" / "kalendarz finansowania.md").read_text(encoding="utf-8")
     sekcja = lambda n: md.split(f"## {n}\n")[1].split("\n## ")[0]            # noqa: E731

@@ -277,7 +277,8 @@ const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szcz
   }
   if (tekstowy) {
     if (!String(k.komentarz).trim()) return null;
-    return html`<li class=${cx("is-komentarz", k.mysl && "is-mysl", !otwarty && "is-linia")}><time>${Czas.godzina(k.ts)}</time>
+    // linia przycisku zawsze jedna (skrót), pełny tekst po rozwinięciu pod nią, w kolumnie treści (nie pod godziną)
+    return html`<li class=${cx("is-komentarz", k.mysl && "is-mysl", "is-linia")}><time>${Czas.godzina(k.ts)}</time>
       <button type="button" class="j-kroki-o j-kroki-k" aria-expanded=${String(otwarty)} onClick=${() => przelacz(klucz)}>
         <span>${k.mysl ? html`<b>${T("krok.mysle")}</b> <i>${skrot(k.komentarz)}</i>` : skrot(bezZnacznika(k.komentarz))}</span><${Ikona} n="right" r=${12}/></button>
       ${otwarty && html`<div class="j-kroki-kom">${k.mysl ? html`<p>${k.komentarz}</p>` : html`<${TrescMd} tekst=${bezZnacznika(k.komentarz)}/>`}</div>`}</li>`;
@@ -359,7 +360,7 @@ function Zgoda({ p }) {
   const z = p.zgoda;
   const teraz = useTeraz(1000);
   const [wysylam, setWysylam] = useState(null);
-  const [polecenie, setPolecenie] = useState(false);
+  const [szczegolyOtwarte, setSzczegoly] = useState(false);
   const [wiecej, setWiecej] = useState(null);
   const id = useIdJarvo();
   const { widoczne, wiecej: ukryte } = Os.wyboryZgody(z.wybory);
@@ -368,29 +369,29 @@ function Zgoda({ p }) {
     setWysylam(w);
     try { await akcje.zgoda(p, w); } finally { setWysylam(null); }
   };
+  // 29.11 właściciel: „krótkie streszczenie, co to robi, zdanie plus kod i tyle”: zdanie agenta przed krokiem (`co`),
+  // bez niego zdanie o ryzyku; polecenie widać od razu, powód zgody (opis Hermesa, techniczny) tylko pod „Dlaczego pyta”
   const ryzyko = isPL() && z.ryzyko ? z.ryzyko : T(`zgoda.r_${Os.ryzyko(z)}`);
-  // opis z Hermesa jest po angielsku: po polsku tylko pod „Pokaż polecenie”, obok samego polecenia
-  const opisWSzczegolach = !!z.opis && isPL();
-  const szczegoly = !!z.polecenie || opisWSzczegolach;
+  const zdanie = z.co || ryzyko;
+  const szczegoly = !!z.opis;
   return html`<div class="j-zgoda" role="group" aria-labelledby=${`${id}-q`}>
     <p class="j-zgoda-h"><${Ikona} n="hand" r=${14}/><span>${T("zgoda.naglowek", { agent: nazwaAgenta(p.agent) })}</span>
       <span class="j-rozpych"></span>
       <span class=${cx("j-zgoda-czas", odliczanie.zostalo <= 10 && "is-malo")} role="timer" aria-live="off"
         title=${T("zgoda.czas_opis")}>${odliczanie.minelo ? T("zgoda.mija") : odliczanie.tekst}</span></p>
-    <p class="j-zgoda-q" id=${`${id}-q`}>${ryzyko}</p>
-    ${z.opis && !isPL() && html`<p class="j-zgoda-p">${z.opis}</p>`}
+    <p class="j-zgoda-q" id=${`${id}-q`}>${zdanie}</p>
+    ${z.polecenie && html`<pre class="j-zgoda-pol"><code>${z.polecenie}</code></pre>`}
     <div class="j-zgoda-b">
       ${widoczne.map((w, i) => html`<${Przycisk} key=${w} maly rodzaj=${w === "deny" ? "cichy" : i === 0 ? "mocny" : "zwykly"}
         disabled=${!!wysylam} onClick=${() => odpowiedz(w)}>${wysylam === w ? html`<${Spinner}/>` : null}${T(`zgoda.w_${w}`)}</${Przycisk}>`)}
       ${ukryte.length > 0 && html`<${Przycisk} maly rodzaj="cichy" ikona="more" aria-haspopup="menu" disabled=${!!wysylam}
         onClick=${(e) => setWiecej(e.currentTarget)}>${T("zgoda.wiecej")}</${Przycisk}>`}
       <span class="j-rozpych"></span>
-      ${szczegoly && html`<button type="button" class="j-link" aria-expanded=${String(polecenie)} aria-controls=${`${id}-p`}
-        onClick=${() => setPolecenie(!polecenie)}>${T(polecenie ? "zgoda.ukryj_polecenie" : "zgoda.pokaz_polecenie")}<${Ikona} n="down" r=${14}/></button>`}
+      ${szczegoly && html`<button type="button" class="j-link" aria-expanded=${String(szczegolyOtwarte)} aria-controls=${`${id}-p`}
+        onClick=${() => setSzczegoly(!szczegolyOtwarte)}>${T("zgoda.dlaczego")}<${Ikona} n="down" r=${14}/></button>`}
     </div>
-    ${szczegoly && html`<div class="j-zgoda-szcz" id=${`${id}-p`} hidden=${!polecenie}>
-      ${opisWSzczegolach && html`<p class="j-zgoda-p">${z.opis}</p>`}
-      ${z.polecenie && html`<pre class="j-zgoda-pol"><code>${z.polecenie}</code></pre>`}</div>`}
+    ${szczegoly && html`<div class="j-zgoda-szcz" id=${`${id}-p`} hidden=${!szczegolyOtwarte}>
+      ${z.co && html`<p class="j-zgoda-p">${ryzyko}</p>`}<p class="j-zgoda-p">${z.opis}</p></div>`}
     ${wiecej && html`<${Menu} kotwica=${wiecej} etykieta=${T("zgoda.wiecej")} onZamknij=${() => setWiecej(null)}
       pozycje=${ukryte.map((w) => ({ id: w, tekst: T(`zgoda.w_${w}`), ikona: "check", akcja: () => odpowiedz(w) }))}/>`}
   </div>`;

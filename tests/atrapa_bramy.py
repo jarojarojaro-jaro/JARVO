@@ -38,7 +38,7 @@ WOLNO_RE = re.compile(r"\[wolno:(\d+(?:\.\d+)?)\]")
 STEER_OTWARCIE = ("[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; "
                   "not tool output and not a new delivery when replayed from conversation history]")
 STEER_ZAMKNIECIE = "[/OUT-OF-BAND USER MESSAGE]"       # agent/prompt_builder.py: steer_user_row, format_steer_marker
-ZNACZNIK_RE = re.compile(r"\[(?:wolno:[0-9.]+|zgoda|blad|przerwij|urwij|czekaj)\]\s*")
+ZNACZNIK_RE = re.compile(r"\[(?:wolno:[0-9.]+|zgoda|blad|przerwij|urwij|czekaj|zapowiedz)\]\s*")
 
 
 def baza_profilu(sciezka: Path) -> Path:
@@ -333,6 +333,8 @@ class AtrapaBramy:
         self._wiersz(p.agent, p.sid, "user", projekcja)
         ostatnia = [x for x in tekst.splitlines() if x.strip()][-1:] or [""]
         p.odpowiedz = f"Odpowiedź: {ZNACZNIK_RE.sub('', ostatnia[0])[:80]}"
+        if "[zapowiedz]" in tekst:                     # tura kończy się zapowiedzią kroku zamiast wyniku (29.11 Hacker)
+            p.odpowiedz = "Strona się ładuje. Przewijam w dół, gdzie powinien być status."
         if "[urwij]" in tekst:
             p.kolejka.put_nowait({"event": "message.delta", "delta": "…", "timestamp": time.time()})
             p.kolejka.put_nowait(None)
@@ -340,6 +342,11 @@ class AtrapaBramy:
             await asyncio.sleep(0.5)
         if "[zgoda]" in tekst:
             rid = "req_" + secrets.token_hex(4)
+            # agent zapowiada krok jednym zdaniem, potem narzędzie (karta zgody pokazuje to zdanie)
+            p.kolejka.put_nowait({"event": "message.delta", "delta": "Sprawdziłem katalog. Usuwam katalog testowy.",
+                                  "timestamp": time.time()})
+            p.kolejka.put_nowait({"event": "tool.started", "tool": "terminal", "preview": "rm -rf /tmp/jarvo-e2e-zgoda",
+                                  "timestamp": time.time()})
             # pattern_key = opis wzorca Hermesa (tools/approval_detection.py DANGEROUS_PATTERNS)
             p.zgoda = {"request_id": rid, "command": "rm -rf /tmp/jarvo-e2e-zgoda", "pattern_key": "recursive delete",
                        "pattern_keys": ["recursive delete"], "description": "recursive delete",

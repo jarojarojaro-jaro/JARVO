@@ -1,6 +1,11 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Tura zakończona zapowiedzią mojego kroku („Przewijam w dół…”) zamiast wynikiem albo pytaniem dostaje od panelu polecenie dokończenia, najwyżej 2 razy z rzędu.
+- Karta zgody w panelu to zdanie, co krok robi (mój komentarz przed krokiem), i polecenie od razu pod nim; powód zgody jest pod „Dlaczego pyta”.
+- Link z samym komentarzem JARO (zachwyt, „goldmine”) to nie zlecenie: daję ocenę i propozycję, a zadanie dla agenta i działanie na zewnątrz robię na wprost wypowiedziane polecenie.
+- Wiadomość z panelu, której wysyłka padła na nieoczekiwanym wyjątku, wysyła się sama jeszcze raz po 2 s.
+- Rozwinięty komentarz w liście kroków panelu stoi w kolumnie treści, a nie pionowo pod godziną.
 - Rozmowy z Operatorem i Kernelem w panelu HQ piszą się na żywo jak terminal omp (tekst, myślenie i wyjście narzędzia w trakcie), rozwinięty jest tylko bieżący krok, a każdy skończony zwija się do jednej linii.
 - Panel HQ pokazuje przy Operatorze i Kernelu, ilu ich podagentów pracuje, z nazwą, czasem i ostatnią czynnością każdego.
 - Oś floty, Aktualizacje, Mózg, Ustawienia i pasek rozmówców w panelu HQ działają szybciej przy tym samym wyglądzie: oś przerysowuje tylko zmienione linie, powrót do widoku rysuje się od razu z pamięci, a pakiety widoków wczytują się w tle.
