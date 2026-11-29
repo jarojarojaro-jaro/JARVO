@@ -314,3 +314,15 @@ def test_status_linku_jak_przegladarka(monkeypatch):
     assert L.status_linku("https://sklep.example/p/znikl")[0] == "martwy"
     assert L.status_linku("https://sklep.example/p/cisza")[:2] == ("martwy", "nie odpowiada (TimeoutError)")
     assert all("Chrome/" in ua and t == L.TIMEOUT for _, ua, t in zapytania)
+
+
+def test_linia_na_duze_rozmiary_odrzucona_gdy_zamowienie_jej_nie_chce(plik, capsys):
+    """29.11: „Men Plus BERMUDA … up to 8 XL” trafiło na listę jako zwykłe L."""
+    start(plik, capsys)
+    for model, url in (("Men Plus Spodnie dresowe", "https://www.zalando.pl/men-plus-spodnie-m8n22e01t-k11.html"),
+                       ("Szorty BERMUDA", "https://www.zalando.pl/men-plus-bermuda-stomach-fit-up-to-8-xl-szorty.html"),
+                       ("Koszulka Big & Tall", "https://sklep.example/p/1")):
+        kod, _, err = dodaj(plik, capsys, "spodnie", "Zalando", model, url)
+        assert kod == 1 and "duże rozmiary" in err, model
+    kod, _, err = dodaj(plik, capsys, "spodnie", "Zalando", "Pier One Spodnie dresowe", "https://www.zalando.pl/pier-one-spodnie.html")
+    assert kod == 0, err

@@ -1,7 +1,7 @@
 ---
 name: lista-wyboru
 description: "Lista do wyboru: plan, różne modele z wielu sklepów, stempel"
-version: 1.1.0
+version: 1.1.1
 author: Jarvo
 license: MIT
 metadata:
@@ -57,7 +57,9 @@ propozycji”). Listę prowadzi skrypt, a właściciel dostaje ją dopiero z jeg
 długość pracy nie są powodem: skrypt ich nie przyjmie.
 
 ## Czego nie robisz
-- lista bez `sprawdz` i bez stempla, choćby częściowa „na razie”;
+- lista bez `sprawdz` i bez stempla, choćby częściowa „na razie”, i pozycje wypisywane w trakcie pracy (postęp to
+  jedno zdanie z liczbami, cała lista przychodzi raz, w wyniku);
+- linie na duże rozmiary (Men Plus, plus size, Big & Tall), gdy zamówienie ich nie chce (`dodaj` je odrzuca);
 - kolory, rozmiary albo warianty jednego modelu jako osobne pozycje;
 - lista z kilku sklepów jednej grupy (np. same LPP) albo bez kategorii i źródła, które właściciel wymienił;
 - skład wpisany z nazwy kategorii albo filtra, bez procentów albo bez przeczytania karty produktu;

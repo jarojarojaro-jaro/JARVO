@@ -82,6 +82,9 @@ MATERIAL_W_ZLECENIU = re.compile(r"bawel|cotton")
 PROCENT = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d+)?)\s*%")
 # „liczba kroków nigdy nie jest powodem” (ZASADY Jarva): pominięcie źródła z takim powodem nie przechodzi
 POWOD_ZAKAZANY = re.compile(r"\bkrok|\bczasu?\b|zajel|zajmie|dlugo|token|duzo pracy|zbyt wiel|za wiel|pracochlon")
+# linie i kroje na duże rozmiary (29.11: „Men Plus … up to 8 XL, stomach fit” jako zwykłe L): tylko gdy zamówienie o nie prosi
+DUZE_ROZMIARY = re.compile(r"\bmen plus\b|\bplus ?size\b|\bbig (?:and|&)? ?tall\b|\bkingsize\b|\bking size\b|\bbig size\b|"
+                           r"\bup to \d+ ?xl\b|\bstomach fit\b|\bduze rozmiary\b|\bdla puszystych\b|\bplus\s+\d+xl\b")
 
 
 class Blad(Exception):
@@ -293,6 +296,8 @@ def _dodaj_jedna(plan: dict, poz: dict) -> str:
     link, sklep, model = str(poz["link"]).strip(), " ".join(str(poz["sklep"]).split()), " ".join(str(poz["model"]).split())
     if urllib.parse.urlsplit(link).scheme not in ("http", "https") or not urllib.parse.urlsplit(link).netloc:
         raise Blad(f"--link {link!r} to nie adres http(s)")
+    if DUZE_ROZMIARY.search(plasko(f"{model} {link.replace('-', ' ')}")) and not DUZE_ROZMIARY.search(plasko(plan["zlecenie"])):
+        raise Blad(f"{model!r} to linia na duże rozmiary (plus size), a zamówienie jej nie chce: rozmiar L ma być zwykłym L")
     material = plan.get("material")
     if material:
         sklad = sklad_procenty(str(poz["sklad"]))

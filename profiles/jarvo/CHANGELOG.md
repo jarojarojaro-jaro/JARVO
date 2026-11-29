@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- `lista.py dodaj` odrzuca linie na duże rozmiary (Men Plus, plus size, Big & Tall), gdy zamówienie ich nie chce, a pozycje listy przychodzą raz, w wyniku, nie w trakcie pracy.
 - Każdy produkt wymieniony właścicielowi ma swój link, a bramka listy w panelu łapie też listę z cenami bez linków.
 - `lista.py` (skill `lista-wyboru` 1.1.0) liczy sklepy jednej grupy (LPP, Inditex, H&M) jako jeden, przy „inne” wymaga 15 sklepów i najwyżej 25% pozycji z jednej grupy, a skład z procentami potwierdza na stronie produktu albo w przeglądarce.
 - Polecenie terminala, którego Hermes nie umie rozebrać (za długie albo z zepsutymi cudzysłowami), dostaje od razu blokadę z radą „zapisz skrypt do pliku i uruchom go po ścieżce” i nie czeka na zgodę właściciela.
