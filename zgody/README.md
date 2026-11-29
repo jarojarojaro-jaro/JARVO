@@ -51,6 +51,10 @@ Zawsze, w każdym trybie:
   człowieka i w trybie pełnym blokada (na karcie bez tej linii z poradą `kanban_block(kind="needs_input")`). Pozostałe
   narzędzia telefonu wtyczka zostawia Hermesowi. Pod YOLO
   każdy profil ma zablokowany telefon tak jak `computer_use` i `komputer` (od 14.11; wcześniej tylko `jarvo`).
+- prywatny numer właściciela (sumy SHA-256 ostatnich 9 cyfr w `<dane>/jarvo/konfig/prywatne-numery.json`) w tekście
+  narzędzi i telefonu = blokada w każdym trybie, także pod YOLO; wpisują go tylko agenci z `prywatny_numer: true`
+  we `fleet.yaml` (build zapisuje ich listę w `plugins/jarvo-zgody/prywatny-numer.json`; publiczna flota nie ma
+  takiego agenta, dodaje go nakładka prywatna, [docs/FLEET.md](../docs/FLEET.md#agenci-biznesowi)).
 
 Folder projektu to katalog startu czatu: `JARVO_FOLDER_PROJEKTU` albo `TERMINAL_CWD` (u pracownika karty: katalog
 karty). Katalog domowy i korzeń dysku nie są folderem projektu: wtedy tryb projekt pyta o każdy zapis. Ścieżki Git Bash
@@ -86,7 +90,7 @@ konkretne pliki po jawnej ścieżce, a całość zostawić właścicielowi (na k
 |---|---|
 | katalog domowy, `~/dev`, `~/strony`, `~/jarvo-testy`, każde repozytorium git (katalog z `.git`; poza katalogami tymczasowymi i katalogami kart), skarbiec, misje, katalogi robocze kart | skasować miejsca w całości, jego zawartości (`rm -rf ~/dev/*`, `rsync --delete` do niego) ani katalogu nad nim; skasować `.git` repozytorium |
 | `~/.ssh`, `~/.config`, `~/.phoneuse` | skasować cokolwiek w środku, także pojedynczy plik, ani opróżnić pliku |
-| dane i kod Jarva (`~/.local/share/jarvo`, `HERMES_HOME`, `JARVO_ROOT`, kod Hermesa; poza skarbcem, misjami, katalogami kart i HOME terminala) | skasować drzewo w środku ani nadpisać pliku; usunąć pojedynczy plik (`rm`, `unlink`, `os.remove`) poza tymi miejscami i katalogami roboczymi profili (`cache`, `home`, `workspace`, `plans`, `sandboxes`, `audio_cache`, `image_cache`): 27.11 Hacker chciał tak usunąć bazę w profilu i czekał 300 s na zgodę |
+| dane i kod Jarva (`~/.local/share/jarvo`, `HERMES_HOME`, `JARVO_ROOT`, kod Hermesa; poza skarbcem, misjami, katalogami kart i HOME terminala) | skasować drzewo w środku ani nadpisać pliku; usunąć pojedynczy plik (`rm`, `unlink`, `os.remove`) poza tymi miejscami i katalogami roboczymi profili (`cache`, `home`, `workspace`, `plans`, `sandboxes`, `audio_cache`, `image_cache`): 27.11 specjalista chciał tak usunąć bazę w profilu i czekał 300 s na zgodę |
 | pliki startowe powłoki (`.bashrc`, `.gitconfig`…), pliki w `.git`, `config.yaml` Hermesa; pliki instrukcji (`AGENTS.md`, `SOUL.md`…) | usunąć (startowe) albo opróżnić (`> plik`, `truncate`, `dd of=`, `cp /dev/null`, `tee`, `write_file` z pustą treścią, `patch` usuwający całą treść, V4A `*** Delete File`) |
 
 Rozpoznawane formy: `rm -r`/`-R`/`--recursive` i `-f` w każdej kolejności (także po celach), pod `sudo`, `env`,

@@ -333,7 +333,7 @@ class AtrapaBramy:
         self._wiersz(p.agent, p.sid, "user", projekcja)
         ostatnia = [x for x in tekst.splitlines() if x.strip()][-1:] or [""]
         p.odpowiedz = f"Odpowiedź: {ZNACZNIK_RE.sub('', ostatnia[0])[:80]}"
-        if "[zapowiedz]" in tekst:                     # tura kończy się zapowiedzią kroku zamiast wyniku (29.11 Hacker)
+        if "[zapowiedz]" in tekst:                     # tura kończy się zapowiedzią kroku zamiast wyniku (29.11)
             p.odpowiedz = "Strona się ładuje. Przewijam w dół, gdzie powinien być status."
         if "[urwij]" in tekst:
             p.kolejka.put_nowait({"event": "message.delta", "delta": "…", "timestamp": time.time()})

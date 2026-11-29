@@ -42,6 +42,17 @@ const NaZywo = (() => {
     watekTrasy: (s, t) => t.watek || (t.rozmowca && ((s.rozmowcy || []).find((r) => r.klucz === t.rozmowca) || {}).watek_id) || null,
     // ostatnie urządzenie w krokach przebiegu: przycisk stoi w pasku od pierwszego kroku na urządzeniu, nie skacze
     ostatnie: (kroki) => { for (let i = (kroki || []).length - 1; i >= 0; i--) { const u = urzadzenie(kroki[i]); if (u) return u; } return null; },
+    // ostatnie urządzenie rozmowy `wid` z przebiegów od `od` (s), najnowszy przebieg pierwszy: 29.11 właściciel zamknął
+    // podgląd Komputera, a następna tura Jarva (dopisek) nie miała jeszcze kroku na urządzeniu i przycisk zniknął
+    ostatnieWatku: (przebiegi, wid, od) => {
+      const lista = (przebiegi || []).filter((p) => p.watek_id === wid && (p.przyjety_at || p.utworzony_at || 0) >= od)
+        .sort((a, b) => (b.przyjety_at || b.utworzony_at || 0) - (a.przyjety_at || a.utworzony_at || 0));
+      for (const p of lista) {
+        const kroki = p.kroki || [];
+        for (let i = kroki.length - 1; i >= 0; i--) { const u = urzadzenie(kroki[i]); if (u) return u; }
+      }
+      return null;
+    },
     sluchaj: (f) => { sluchacze.add(f); return () => sluchacze.delete(f); },
     otworz: (u) => ustaw({ otwarte: true, u: u || null, od: Date.now() }),
     zamknij: () => ustaw({ otwarte: false }),

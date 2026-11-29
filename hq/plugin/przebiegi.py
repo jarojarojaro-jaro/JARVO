@@ -199,7 +199,7 @@ PONOW_WEWN_S = 2.0               # jedno samo ponowienie wysyłki po nieoczekiwa
 DLUGO_S = float(os.environ.get("JARVO_HQ_DLUGO_S") or 7200)
 OKNO_SHA = 2.0
 KONTYNUACJA = "Poprzednia tura nie dokończyła się ({powod}). Odpowiedz jeszcze raz na moją ostatnią wiadomość."
-# 29.11: Hacker skończył turę zdaniem „Przewijam w dół, gdzie powinien być status.” i stał 7 minut; tura zakończona
+# 29.11: specjalista skończył turę zdaniem „Przewijam w dół, gdzie powinien być status.” i stał 7 minut; tura zakończona
 # zapowiedzią własnego kroku (nie wynikiem i nie pytaniem) dostaje od panelu polecenie dokończenia, najwyżej 2 razy z rzędu
 DOKONCZ = ("(System) Twoja tura skończyła się zapowiedzią kroku bez jego wykonania: „{zdanie}”. Zrób ten krok teraz "
            "i pracuj dalej do końca zadania; turę kończysz wynikiem albo pytaniem do mnie.")

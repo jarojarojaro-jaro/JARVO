@@ -1,6 +1,7 @@
 # Changelog: jarvo-wideo
 
 ## Niewydane
+- Wzór żywego schematu „Jak działa flota Jarva” (`zywy-schemat/references/flota-jarva.py` i `.json`) pokazuje publiczną flotę: 8 agentów, 7 ramek specjalistów.
 - Poza płatnością i zakupem nic nie czeka na zgodę: groźne polecenie dostaje od razu werdykt strażnika smart, a usunięcie pliku w danych Jarva poza katalogami roboczymi to blokada z radą.
 - `browser_*` działa na Chrome z trwałym profilem przeglądarki (logowania zostają między zadaniami), nawigacja zwraca zwartą listę elementów z refami i tekstem, klik, klawisz i Wstecz zwracają widok strony po ustaleniu, a blokada antybotowa mówi wprost: telefon floty, potem `kanban_block`.
 - Narzędzie `pulpit` (docs/PULPIT.md) otwiera na pulpicie serwera Kdenlive, edytor HQ i GIMP, a skille `kdenlive` (z `melt.py`: pionowa wersja z napisem), `edytor-hq`, `gimp` i `pulpit` mówią, kiedy skrypt, a kiedy okno.

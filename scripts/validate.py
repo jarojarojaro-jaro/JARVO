@@ -126,7 +126,7 @@ def check_fleet(fleet: fl.Fleet, r: Report) -> None:
     for a in fleet.agents:
         # wątki grupy Jarvo HQ: Jarvo (General), agenci biznesowi i sesje zewnętrzne (Kernel, sesje.json); specjalista
         # domyślnie pracuje przez Jarva (decyzja 16.11), a własny wątek i miejsce w Rozmówcach dostaje tylko z decyzji
-        # właściciela, zawsze pod swoim uchwytem (25.11: Bigshort i Hacker)
+        # właściciela, zawsze pod swoim uchwytem (25.11)
         if a.telegram_topic and not (a.telegram_topic == "general" and a.name == fleet.orchestrator or a.marka
                                      or a.telegram_topic == a.handle):
             r.err(f"{a.name}: telegram_topic tylko u Jarva (general), agentów biznesowych (marka) albo pod własnym "

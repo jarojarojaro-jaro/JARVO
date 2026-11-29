@@ -1271,6 +1271,12 @@ test("Podgląd na żywo: przycisk tylko przy urządzeniu, z nazwą; stoi od krok
   const kroki = [{ narzedzie: "mcp__phone__act", args: { phone: "third" } }, { narzedzie: "read_file" }, { komentarz: "patrzę" }];
   eq(NaZywo.ostatnie(kroki).u, "third");
   assert.strictEqual(NaZywo.ostatnie([{ narzedzie: "read_file" }]), null);
+  // 29.11: nowa tura bez kroku na urządzeniu bierze ostatnie urządzenie rozmowy z 30 min (przycisk nie znika)
+  const prz = [{ watek_id: "w1", przyjety_at: 100, kroki: [{ narzedzie: "komputer", args: { cmd: "klik" } }] },
+    { watek_id: "w1", przyjety_at: 200, kroki: [{ narzedzie: "read_file" }] },
+    { watek_id: "w2", przyjety_at: 300, kroki: [{ narzedzie: "mcp__phone__act", args: { phone: "first" } }] }];
+  eq(NaZywo.ostatnieWatku(prz, "w1", 0).u, "komputer");
+  assert.strictEqual(NaZywo.ostatnieWatku(prz, "w1", 150), null);
 });
 test("Podgląd na żywo: kodek z SPS, punkt stuknięcia na obrazie (obrót), napisy stanów bez czarnego ekranu", () => {
   const { spsZKonfiguracji, kodekAvc, punktNaObrazie, napisPodgladu, kadrObrazu } = NA_ZYWO;

@@ -237,7 +237,7 @@ def test_nieoczekiwany_wyjatek_wysylki_ponawia_sie_raz_sam(swiat, monkeypatch):
 
 
 def test_tura_konczaca_sie_zapowiedzia_kroku_dokancza_sie_sama(swiat):
-    """29.11: Hacker skończył turę zdaniem „Przewijam w dół, gdzie powinien być status.” i stał 7 minut. Taka tura
+    """29.11: specjalista skończył turę zdaniem „Przewijam w dół, gdzie powinien być status.” i stał 7 minut. Taka tura
     dostaje jeden przebieg z poleceniem dokończenia (bez nowej wiadomości właściciela); odpowiedź-wynik kończy łańcuch."""
     import sys
     prz = sys.modules[type(swiat.sil.rejestr).__module__]

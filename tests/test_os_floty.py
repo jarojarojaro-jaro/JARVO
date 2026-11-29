@@ -30,10 +30,10 @@ class Czytnik:
     """Atrapa czytnika panelu: dzierżawy tur (Telegram), ostatni wiersz właściciela, odpowiedź tury."""
 
     def __init__(self):
-        self.dzierzawy: dict[str, list[dict]] = {"jarvo-hacker": [
+        self.dzierzawy: dict[str, list[dict]] = {"jarvo-lowca": [
             {"sesja_id": "TG1", "platforma": "telegram", "od": T0 + 200, "do": T0 + 9999},
             {"sesja_id": "API", "platforma": "api_server", "od": T0 + 200, "do": T0 + 9999}]}
-        self.odpowiedzi = {("jarvo", "S1", 5): "Oferty w tabeli", ("jarvo-hacker", "TG1", 10): "Poczta sprawdzona"}
+        self.odpowiedzi = {("jarvo", "S1", 5): "Oferty w tabeli", ("jarvo-lowca", "TG1", 10): "Poczta sprawdzona"}
 
     def dzierzawy_profilu(self, agent, teraz):
         return list(self.dzierzawy.get(agent, []))
@@ -153,7 +153,7 @@ def swiat(tmp_path):
     cz = Czytnik()
     z = OS.Zbieracz(state / "os-floty.db", dane=dane, rozmowy_db=state / "rozmowy.db", kanban_db=dane / "kanban.db",
                     raporty_db=state / "raporty.db", telefony=telefony, omp=OMP, czytnik=cz,
-                    agenci=lambda: ["jarvo", "jarvo-hacker", "jarvo-web"], dom=tmp_path,
+                    agenci=lambda: ["jarvo", "jarvo-lowca", "jarvo-web"], dom=tmp_path,
                     utajnij=lambda t: str(t).replace("sk-tajny", "[ukryte]"), zegar=lambda: zegar[0])
     yield types.SimpleNamespace(z=z, dane=dane, state=state, sk=sk, telefony=telefony, zegar=zegar, cz=cz,
                                 plik=state / "os-floty.db")
@@ -205,12 +205,12 @@ def test_zbieracz_wszystkie_zrodla(swiat):
     assert _w(s, "o:op:20261128-110000-500")["stan"] == "w_toku"          # w trwającej turze
     assert _w(s, "o:op:20261128-110500-501") is None                     # czeka na następną turę
     assert OS.wpis(s.plik, "o:op:panel-p2") is None                      # panel to już przebieg p2
-    tg = _w(s, f"t:jarvo-hacker:TG1:{int(T0 + 200)}")
+    tg = _w(s, f"t:jarvo-lowca:TG1:{int(T0 + 200)}")
     assert (tg["rodzaj"], tg["zlecil"], tg["kanal"], tg["stan"], tg["zasoby"]) == \
         ("telegram", "JARO", "telegram", "w_toku", ["telefon:second"])
     assert tg["prompt"] == "Sprawdź pocztę od [ukryte]" and tg["klucz"] == "sesja:TG1"   # utajnione przed zapisem
     assert _w(s, "p:p3")["klucz"] == "sesja:S1"                          # dopisek bez sesji: sesja członka wątku
-    assert not [z for z in zmiany if z["id"].startswith("t:jarvo-hacker:API")]
+    assert not [z for z in zmiany if z["id"].startswith("t:jarvo-lowca:API")]
     assert s.z.zbierz() == []                                            # nic nowego: brak zdarzenia
 
 
@@ -220,7 +220,7 @@ def test_przyrost_koniec_i_historia(swiat):
     c = sqlite3.connect(s.state / "rozmowy.db")
     c.execute("UPDATE przebiegi SET stan = 'gotowe', zakonczony_at = ? WHERE id = 'p1'", (T0 + 3690,))
     c.execute("DELETE FROM przebiegi WHERE id = 'p2'")                  # rozmowa usunięta: wpis osi zostaje
-    _przebieg(c, "p5", agent="jarvo-hacker", stan="kolejka", t=T0 + 3695, payload=json.dumps({"prosba": "Nowe"}))
+    _przebieg(c, "p5", agent="jarvo-lowca", stan="kolejka", t=T0 + 3695, payload=json.dumps({"prosba": "Nowe"}))
     c.commit()
     c.close()
     k = sqlite3.connect(s.dane / "kanban.db")
@@ -241,14 +241,14 @@ def test_przyrost_koniec_i_historia(swiat):
     s.zegar[0] = T0 + 3720
     zmiany = {z["id"]: z for z in s.z.zbierz()}
     assert set(zmiany) == {"p:p1", "p:p3", "p:p5", "k:t1", "r:jarvo/x/c", "o:op:20261128-110000-500",
-                           f"t:jarvo-hacker:TG1:{int(T0 + 200)}"}
+                           f"t:jarvo-lowca:TG1:{int(T0 + 200)}"}
     p1 = _w(s, "p:p1")
     assert (p1["stan"], p1["koniec_at"], p1["wynik"], p1["zasoby"]) == ("gotowe", T0 + 3690, "Oferty w tabeli", ["telefon:first"])
     assert _w(s, "p:p3")["stan"] == "gotowe"
     assert _w(s, "p:p2")["wynik"] == "SMS wysłany"
     assert (_w(s, "k:t1")["stan"], _w(s, "k:t1")["wynik"], _w(s, "k:t1")["zasoby"]) == ("gotowe", "Strona stoi", ["pulpit"])
     assert _w(s, "o:op:20261128-110000-500")["wynik"] == "Zrzut zrobiony"
-    tg = _w(s, f"t:jarvo-hacker:TG1:{int(T0 + 200)}")
+    tg = _w(s, f"t:jarvo-lowca:TG1:{int(T0 + 200)}")
     assert (tg["stan"], tg["koniec_at"], tg["wynik"]) == ("gotowe", T0 + 3720, "Poczta sprawdzona")
     assert zmiany["p:p5"]["stan"] == "w_toku" and zmiany["p:p5"]["zmieniono_at"] == T0 + 3720
 
@@ -377,7 +377,7 @@ def test_blok_teraz_we_flocie(swiat):
     assert linie[0] == TERAZ.NAGLOWEK and len(linie) <= TERAZ.MAKS_LINII
     assert "jarvo-web · Strona OLX · od 10:01 · pulpit" in linie
     assert "jarvo-ads · Hasło do panelu (czeka na odpowiedź) · od 10:02" in linie
-    assert any(x.startswith("jarvo-hacker · Sprawdź pocztę od [ukryte] · od 10:03 · telefon:second") for x in linie)
+    assert any(x.startswith("jarvo-lowca · Sprawdź pocztę od [ukryte] · od 10:03 · telefon:second") for x in linie)
     assert "jarvo (twoja inna rozmowa) · Wyślij SMS do Michała · od 10:05" in linie
     assert not any("Znajdź 5 ofert" in x or "i jeszcze ceny" in x for x in linie)   # własna sesja S1 (i jej dopisek)
     assert not any("telefon:first" in x for x in linie)                  # telefon własnej sesji

@@ -883,6 +883,7 @@ def render_roster_skill(fleet: fl.Fleet, bez_zrodel=()) -> str:
 WIEDZA_PLUGIN = "jarvo-wiedza"
 KOMPUTER_PLUGIN = "jarvo-komputer"     # narzędzie `komputer` (komputer/plugin) dla agentów z `komputer: true`
 ZGODY_PLUGIN = "jarvo-zgody"           # tryby zgód pytaj/projekt/pełny (zgody/plugin), tylko w układzie natywnym
+PRYWATNY_NUMER_PLIK = "prywatny-numer.json"   # obok wtyczki zgód: agenci z `prywatny_numer: true` (fleet.yaml)
 SESJE_PLUGIN = "jarvo-sesje"           # skrzynki sesji zewnętrznych (sesje/plugin): host i każdy profil, tylko natywnie
 PULPIT_PLUGIN = "jarvo-pulpit"         # narzędzie `pulpit` (pulpit/plugin) dla agentów z `pulpit: true`, tylko natywnie
 PRZEGLADARKA_PLUGIN = "jarvo-przegladarka"   # wyniki browser_* (komputer/przegladarka_plugin): każdy profil
@@ -1620,9 +1621,12 @@ def main(argv: list[str] | None = None) -> int:
         shutil.copytree(fl.REPO_ROOT / "zgody" / "plugin", zp, ignore=COPY_IGNORE)
         # zgoda właściciela z karty (linia ZGODA WŁAŚCICIELA): ten sam parser co wejście Komputera, dla bramki telefonu
         shutil.copy2(fl.REPO_ROOT / "komputer" / "zgoda_karty.py", zp / "zgoda_karty.py")
+        # prywatny numer właściciela podają tylko agenci z `prywatny_numer: true`; reszcie floty wtyczka go blokuje
+        z_numerem = [a.name for a in fleet.active() if a.prywatny_numer]
+        fl.write_json(zp / PRYWATNY_NUMER_PLIK, {"profile": z_numerem})
         wtyczki.append(ZGODY_PLUGIN)
         print(f"✓ plugins/{ZGODY_PLUGIN}: tryby zgód w każdym profilu i w hoście, profil czatu {fleet.orchestrator} "
-              f"z approvals.mode {TRYB_ZGOD_CZATU}")
+              f"z approvals.mode {TRYB_ZGOD_CZATU}; prywatny numer właściciela: {', '.join(z_numerem) or 'nikt'}")
         # skrzynki sesji zewnętrznych („… gpu” → sesja Kernel): zwykła wtyczka w hoście i w każdym profilu; brama woła
         # pre_gateway_dispatch w zakresie profilu trasy (DM właściciela → jarvo), z menedżera wtyczek tego profilu
         shutil.copytree(fl.REPO_ROOT / "sesje" / "plugin", sp, ignore=COPY_IGNORE)

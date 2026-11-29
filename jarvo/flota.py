@@ -65,7 +65,7 @@ USTAWIENIA_PROFILI = "flota-ustawienia.json"          # <stan>: klucze configu p
 # stanął na limicie 200 wywołań (3 i 4 oferty z 5), bez niego 28.11 dał 5 ofert z linkami w 52 min (A/B za zgodą
 # JARO). Próg kompresji 700k bez zmian.
 # Prośba o zgodę (dziś tylko płatność i zakup) czeka na JARO dobę zamiast 300 s: panel pokazuje ją przy agencie jako
-# pulsujące PYTANIE (26.11 prośba Bigshorta wygasła po 300 s, zanim JARO ją zobaczył).
+# pulsujące PYTANIE (26.11 prośba specjalisty wygasła po 300 s, zanim JARO ją zobaczył).
 MODELE_Z_OBRAZEM = {"commandcode": {"deepseek/deepseek-v4.1-flash": True, "deepseek/deepseek-v4-flash": True,
                                     "moonshotai/Kimi-K2.6": True, "deepseek/deepseek-v4-pro": False}}
 KLUCZE_WSZYSTKICH = {"updates.check": False,          # jak hermes.BEZPIECZNE dla hosta (build ich nie ustawia)

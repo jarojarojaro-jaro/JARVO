@@ -27,6 +27,8 @@ def straz(tmp_path, monkeypatch):
     monkeypatch.setattr(z, "_decyzja", lambda tool_name, args, task_id: None)
     monkeypatch.setattr(z, "_mapa_ip", lambda: {ip: n for n, ip in IP.items()})
     monkeypatch.setattr(z, "_NUMERY_CACHE", {})
+    # lista z buildu (fleet.yaml `prywatny_numer`); brak pliku = nikt nie wpisuje prywatnego numeru
+    monkeypatch.setattr(z, "PROFILE_NUMERU", tmp_path / "prywatny-numer.json")
     monkeypatch.setattr(z, "_cialo_odpowiada", lambda nazwa: False)       # ciało PhoneUse nie odpowiada
     monkeypatch.delenv("HERMES_KANBAN_TASK", raising=False)
     monkeypatch.delenv("PHONEUSE_ONLY", raising=False)
@@ -104,9 +106,10 @@ def test_prywatny_numer_blokowany(straz):
     assert hak("mcp__phone__act", sesja="s9", phone="second", cmd="type", text="+48 600 100 201") is None
 
 
-@pytest.mark.parametrize("profil,wolno", [("jarvo-hacker", True), ("jarvo-bigshort", True), ("jarvo", False),
-                                          ("jarvo-inny", False)])
-def test_prywatny_numer_tylko_hacker_i_bigshort(straz, monkeypatch, profil, wolno):
+@pytest.mark.parametrize("profil,wolno", [("jarvo-konkursy", True), ("jarvo", False), ("jarvo-inny", False)])
+def test_prywatny_numer_tylko_agenci_z_pozwoleniem(straz, monkeypatch, profil, wolno):
+    """27.11: prywatny numer wpisuje tylko agent z `prywatny_numer: true` we fleet.yaml (lista z buildu obok wtyczki)."""
+    z.PROFILE_NUMERU.write_text(json.dumps({"profile": ["jarvo-konkursy"]}), encoding="utf-8")
     home = straz.parent / profil
     home.mkdir(exist_ok=True)
     monkeypatch.setattr(z, "_hermes_home", lambda: home)
@@ -199,7 +202,7 @@ def cialo(straz, monkeypatch):
     """Prawdziwa sonda _cialo_odpowiada na atrapie ciała third (127.0.0.1); first (127.0.0.2) bez ciała."""
     c = _Cialo()
     mapa = {ip: n for n, ip in LOKALNY.items()}
-    stan = {"t": 0.0, "ip": mapa, "wlaczony": True, "przydzialy": {"jarvo-hacker": "first"}}
+    stan = {"t": 0.0, "ip": mapa, "wlaczony": True, "przydzialy": {"jarvo-sklep": "first"}}
     monkeypatch.setattr(z, "_cialo_odpowiada", SONDA)
     monkeypatch.setattr(z, "_CIALA", {})
     monkeypatch.setattr(z, "PORT_CIALA", c.port)
@@ -255,11 +258,11 @@ def test_cialo_wylaczone_adb_przechodzi_i_pamiec_odpowiedzi(cialo, monkeypatch):
 
 def test_adb_ekranu_tylko_telefony_profilu(cialo, monkeypatch, straz):
     _, stan = cialo
-    hacker = straz.parent / "jarvo-hacker"
-    hacker.mkdir()
-    monkeypatch.setattr(z, "_hermes_home", lambda: hacker)
+    sklep = straz.parent / "jarvo-sklep"
+    sklep.mkdir()
+    monkeypatch.setattr(z, "_hermes_home", lambda: sklep)
     assert hak("terminal", command="adb -s 127.0.0.1:5555 shell input tap 1 2") is None    # third: nie jego serwer
-    stan["przydzialy"] = {"jarvo-hacker": "third"}
+    stan["przydzialy"] = {"jarvo-sklep": "third"}
     assert zablokowane(hak("terminal", command="adb -s 127.0.0.1:5555 shell input tap 1 2"))
     monkeypatch.setattr(z, "_hermes_home", lambda: straz)
     stan["wlaczony"] = False                                                              # jarvo telefon off

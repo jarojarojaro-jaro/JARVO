@@ -15,8 +15,8 @@ i do oceny, jak wynik wygląda.
 | `jarvo-wideo` | Kdenlive i edytor HQ: podgląd i poprawki montażu, formaty, których `projekt.py` nie ma |
 | `jarvo-studio` | GIMP i Inkscape: miniatury, grafiki, poprawki obrazu, którego nie da się zrobić skryptem |
 
-Pozostali agenci pracują kodem, przeglądarką albo API (Sherlock, Web, Ads, Łowca, Twórca aplikacji, Bigshort,
-Hacker); gdy potrzebują programu z oknem, zlecają to Jarvowi. Jeden ekran ma naraz jedno zadanie agenta, więc mniej
+Pozostali agenci pracują kodem, przeglądarką albo API (Sherlock, Web, Ads, Łowca, Twórca aplikacji); gdy
+potrzebują programu z oknem, zlecają to Jarvowi. Jeden ekran ma naraz jedno zadanie agenta, więc mniej
 agentów z pulpitem to mniej odmów „pulpit zajęty”.
 
 ## Jak działa

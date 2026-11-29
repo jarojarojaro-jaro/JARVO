@@ -41,7 +41,7 @@ def test_brief_z_20_11_bez_myslnikow():
     ("Zakładam kartę dla Wideografa, karta `t_e2666e55`.", "Zakładam zadanie dla Wideografa, zadanie `t_e2666e55`."),
     ("Nowa karta stoi.", "Nowe zadanie stoi."),
     ("Rozdane: 3 karty w toku, w kartach są dowody.", "Rozdane: 3 zadania w toku, w zadaniach są dowody."),
-    ("Jak w karcie Hackera.", "Jak w zadaniu Hackera."),
+    ("Jak w karcie Łowcy.", "Jak w zadaniu Łowcy."),
     ("Karta graficzna Intela koduje, płacę kartą kredytową.", "Karta graficzna Intela koduje, płacę kartą kredytową."),
     ("Plik `karta.md` i https://x.pl/karta zostają.", "Plik `karta.md` i https://x.pl/karta zostają."),
 ])

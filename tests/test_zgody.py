@@ -222,22 +222,22 @@ def test_tryb_domyslny_to_auto_bez_prosb(sr, monkeypatch):
 
 
 def test_straznik_rutyn_bez_prob_i_kopii(sr, monkeypatch):
-    """26.11 właściciel („nie może być więcej takich błędów”): Bigshort dał 4 rodzaje raportów w Aktualizacjach z nocnych
+    """26.11 właściciel („nie może być więcej takich błędów”): specjalista dał 4 rodzaje raportów w Aktualizacjach z nocnych
     prób rutyny i własnej kopii wstrzymanej rutyny z repo. W każdym trybie: przebieg na próbę i rutyna próbna albo
     o nazwie istniejącej (także wstrzymanej) to block z job_id do poprawy; nowa docelowa rutyna przechodzi."""
     ustaw_tryb(monkeypatch, "auto")
     (sr.home / "cron").mkdir()
     (sr.home / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
-        {"id": "bigshort-terminy", "name": "Bigshort: raport finansowania", "enabled": False, "state": "paused"}]}),
+        {"id": "lowca-sygnaly", "name": "Łowca: raport sygnałów", "enabled": False, "state": "paused"}]}),
         encoding="utf-8")
-    w = hak("cronjob_manage", action="run", job_id="bigshort-terminy")
+    w = hak("cronjob_manage", action="run", job_id="lowca-sygnaly")
     assert akcja(w) == "block" and "Aktualizacji" in w["message"]
-    w = hak("cronjob_manage", action="create", name="bigshort: raport finansowania", schedule="35 8 * * *", prompt="x")
-    assert akcja(w) == "block" and "job_id=bigshort-terminy" in w["message"] and "wstrzymana" in w["message"]
+    w = hak("cronjob_manage", action="create", name="łowca: raport sygnałów", schedule="35 8 * * *", prompt="x")
+    assert akcja(w) == "block" and "job_id=lowca-sygnaly" in w["message"] and "wstrzymana" in w["message"]
     assert akcja(hak("cronjob_manage", action="create", name="test-raport-rano", schedule="in 1m", prompt="x")) == "block"
-    assert hak("cronjob_manage", action="create", name="Bigshort: przypomnienie o skrzynkach", schedule="0 9 * * *",
+    assert hak("cronjob_manage", action="create", name="Łowca: przypomnienie o skrzynkach", schedule="0 9 * * *",
                prompt="x") is None
-    assert hak("cronjob_manage", action="resume", job_id="bigshort-terminy") is None
+    assert hak("cronjob_manage", action="resume", job_id="lowca-sygnaly") is None
 
 
 def test_tryb_auto_zostawia_strazniki(sr, monkeypatch):
@@ -1382,17 +1382,17 @@ def test_decyzja_wlasciciela_w_tabeli_decyzji_misji(sr, monkeypatch):
 
 # ------------------------------------------------------------------------------------------------ nic nie czeka na zgodę
 # Decyzja właściciela 27.11 (ostateczna): cała flota pyta o zgodę tylko przy płatnościach i zakupach, masowe kasowanie
-# blokujemy twardo w każdym trybie. 27.11 05:15:45 i 05:21:36 Hacker w panelu czekał dwa razy po 300 s: wtyczka zwróciła
+# blokujemy twardo w każdym trybie. 27.11 05:15:45 i 05:21:36 specjalista w panelu czekał dwa razy po 300 s: wtyczka zwróciła
 # approve dla `rm -f` pliku w danych Jarva (tryb auto, „chronione: dane Jarva”), a Hermes czekał na przycisk w HQ.
 
-INCYDENT_27_11 = 'echo "JARVO_DATA_DIR=[$JARVO_DATA_DIR]"; F={baza}/hackatony.db; ls -la "$F"; rm -f "$F"; rmdir {baza}'
+INCYDENT_27_11 = 'echo "JARVO_DATA_DIR=[$JARVO_DATA_DIR]"; F={baza}/dane.db; ls -la "$F"; rm -f "$F"; rmdir {baza}'
 
 
 @pytest.mark.parametrize("tryb", ["auto"] + TRYBY_PRACY)
 def test_incydent_27_11_plik_w_danych_jarva_blokada_bez_czekania(sr, monkeypatch, tryb):
     baza = sr.home / "baza"
     baza.mkdir()
-    (baza / "hackatony.db").write_bytes(b"")
+    (baza / "dane.db").write_bytes(b"")
     if tryb == "auto":
         ustaw_tryb(monkeypatch, "auto")
     else:
@@ -1400,7 +1400,7 @@ def test_incydent_27_11_plik_w_danych_jarva_blokada_bez_czekania(sr, monkeypatch
     w = hak("terminal", command=INCYDENT_27_11.format(baza=baza))
     assert akcja(w) == "block", w
     assert "dane Jarva" in w["message"] and "jednym zdaniem ze ścieżką" in w["message"], w
-    for polecenie in (f"unlink '{baza / 'hackatony.db'}'", f"python3 -c \"import os; os.remove('{baza / 'hackatony.db'}')\""):
+    for polecenie in (f"unlink '{baza / 'dane.db'}'", f"python3 -c \"import os; os.remove('{baza / 'dane.db'}')\""):
         assert akcja(hak("terminal", command=polecenie)) == "block", polecenie
 
 
@@ -1602,11 +1602,11 @@ ZGODY_SMART = ["rm -r katalogu w workspace", "find -name -delete w workspace", "
 def test_panel_hermesa_nic_nie_czeka(tmp_path, werdykt):
     """Prawdziwy Hermes w układzie panelu (tests/zgody_panel_hermesa.py): poza płatnością nic nie czeka na człowieka."""
     dom = tmp_path / "dom"
-    profil = dom / ".local" / "share" / "jarvo" / "dane" / "profiles" / "jarvo-hacker"
-    ws = profil.parent.parent / "jarvo" / "workspaces" / "jarvo-hacker"
+    profil = dom / ".local" / "share" / "jarvo" / "dane" / "profiles" / "jarvo-web"
+    ws = profil.parent.parent / "jarvo" / "workspaces" / "jarvo-web"
     for d in (profil, ws, tmp_path / "t"):
         d.mkdir(parents=True)
-    cfg = yaml.safe_load((REPO / "profiles" / "jarvo-hacker" / "config.yaml").read_text(encoding="utf-8"))
+    cfg = yaml.safe_load((REPO / "profiles" / "jarvo-web" / "config.yaml").read_text(encoding="utf-8"))
     (profil / "config.yaml").write_text(yaml.safe_dump(
         {"approvals": {k: v for k, v in cfg["approvals"].items() if k != "deny"},
          "security": {**cfg["security"], "tirith_enabled": False}}, allow_unicode=True), encoding="utf-8")

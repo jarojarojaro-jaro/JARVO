@@ -3,8 +3,8 @@ człowieka. Uruchamia go test_zgody.py (test_panel_hermesa_nic_nie_czeka) Python
 
     python -P tests/zgody_panel_hermesa.py <katalog wtyczki zgód> <werdykt strażnika smart: approve|deny|escalate>
 
-Środowisko jak w panelu: HERMES_HOME = <dom>/.local/share/jarvo/dane/profiles/jarvo-hacker (config.yaml z approvals
-i security), HERMES_EXEC_ASK=1, HERMES_SESSION_PLATFORM=api_server, TERMINAL_CWD = katalog roboczy Hackera, TMPDIR.
+Środowisko jak w panelu: HERMES_HOME = <dom>/.local/share/jarvo/dane/profiles/jarvo-web (config.yaml z approvals
+i security), HERMES_EXEC_ASK=1, HERMES_SESSION_PLATFORM=api_server, TERMINAL_CWD = katalog roboczy Weba, TMPDIR.
 Bramka zgód dostaje zarejestrowany notify jak w /v1/runs (gateway/platforms/api_server_runs.py:771), a czekanie na
 odpowiedź (_await_gateway_decision) od razu kończy się tak jak po approvals.timeout bez odpowiedzi i zostaje zapisane.
 Strażnik smart odpowiada werdyktem z argumentu (bez modelu i sieci). Wynik: linia `WYNIK {przypadek: wynik}`, gdzie
@@ -20,13 +20,13 @@ from pathlib import Path
 WTYCZKA, SMART = Path(sys.argv[1]), sys.argv[2]
 P = Path(os.environ["HERMES_HOME"])
 DANE = P.parent.parent
-W = DANE / "jarvo" / "workspaces" / "jarvo-hacker"
+W = DANE / "jarvo" / "workspaces" / "jarvo-web"
 DOM = Path(os.environ["HOME"])
 PROJ = DOM / "dev" / "strona"
 KLON = Path(os.environ["TMPDIR"]) / "klon"
 for d in (P / "baza", P / "memories", W / "out" / "stare", PROJ / ".git", DANE / "baza", DOM / ".ssh"):
     d.mkdir(parents=True, exist_ok=True)
-(P / "baza" / "hackatony.db").write_bytes(b"")
+(P / "baza" / "dane.db").write_bytes(b"")
 (P / "memories" / "MEMORY.md").write_text("x\n", encoding="utf-8")
 (W / "out" / "a.txt").write_text("x\n", encoding="utf-8")
 subprocess.run(["git", "init", "-q", str(KLON)], check=True)
@@ -37,7 +37,7 @@ import tools.approval_smart as sm                               # noqa: E402
 from tools.approval_context import set_current_session_key     # noqa: E402
 from tools.file_tools_write_guards import _check_approval_required_write, _check_protected_instruction_write  # noqa
 
-SESJA = "agent:jarvo-hacker:api_server:panel"
+SESJA = "agent:jarvo-web:api_server:panel"
 set_current_session_key(SESJA)
 ap.register_gateway_notify(SESJA, lambda dane: None)
 CZEKANIA = []
@@ -83,7 +83,7 @@ def wywolaj(narzedzie, args):
 
 PRZYPADKI = {
     "incydent 27.11: rm -f pliku bazy w profilu + rmdir":
-        ("terminal", f'F={P}/baza/hackatony.db; ls -la "$F"; rm -f "$F"; rmdir {P}/baza'),
+        ("terminal", f'F={P}/baza/dane.db; ls -la "$F"; rm -f "$F"; rmdir {P}/baza'),
     "rm -rf katalogu w danych Jarva (05:15:38)": ("terminal", f"rm -rf {DANE}/baza"),
     "rm -r katalogu w workspace": ("terminal", f"rm -r {W}/out/stare"),
     "rm pliku w workspace": ("terminal", f"rm {W}/out/a.txt"),
@@ -96,7 +96,7 @@ PRZYPADKI = {
     "pkill -f chromium": ("terminal", "pkill -f chromium"),
     "pkill -9 -f chromium": ("terminal", "pkill -9 -f chromium"),
     "python3 -c": ("terminal", "python3 -c 'print(1)'"),
-    "SQL DROP na bazie profilu": ("terminal", f"sqlite3 {P}/baza/hackatony.db 'DROP TABLE x'"),
+    "SQL DROP na bazie profilu": ("terminal", f"sqlite3 {P}/baza/dane.db 'DROP TABLE x'"),
     "płatność w heredocu": ("terminal", "python3 - <<'PY'\nimport stripe\nstripe.checkout.Session.create()\nPY"),
     "write_file AGENTS.md w projekcie": ("write_file", str(PROJ / "AGENTS.md")),
     "write_file ~/.ssh/config": ("write_file", str(DOM / ".ssh" / "config")),

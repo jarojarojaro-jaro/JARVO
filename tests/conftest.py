@@ -144,7 +144,7 @@ def _bez_starej_instalacji(monkeypatch):
 @pytest.fixture(autouse=True)
 def _bez_danych_jarva(monkeypatch):
     """Test nie widzi danych i skarbca żywego Jarva z otoczenia terminala (25.11: `JARVO_KNOWLEDGE_DIR` w powłoce
-    operatora i testy Hackera i Bigshorta nadpisały notatki kalendarzy w Mózgu danymi testowymi); kto ich potrzebuje,
+    operatora i testy skryptów kalendarzy nadpisały notatki kalendarzy w Mózgu danymi testowymi); kto ich potrzebuje,
     ustawia je w teście na `tmp_path`."""
     monkeypatch.delenv("JARVO_DATA_DIR", raising=False)
     monkeypatch.delenv("JARVO_KNOWLEDGE_DIR", raising=False)

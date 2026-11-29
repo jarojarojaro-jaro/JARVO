@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Pasek pracy pokazuje przycisk „Na żywo” z ostatnim urządzeniem rozmowy z ostatnich 30 minut, także gdy bieżąca tura nie ma jeszcze kroku na urządzeniu.
+- Dwaj własni specjaliści właściciela (finansowanie i hackathony) przeszli z publicznej floty do jego prywatnej nakładki, a prywatny numer właściciela wpisują tylko agenci z `prywatny_numer: true` we `fleet.yaml`.
 - Sesja omp po ostrzeżeniu o limicie konta sama wraca do pracy po odnowieniu okna (także gdy skrzynka nie ma wiadomości), a ostrzeżenie nie przychodzi z danych sprzed odnowienia.
 - Komputer Jarva, zrzuty, PDF i wideo z HTML działają na Google Chrome z systemu (sam się aktualizuje), a `jarvo update` usuwa stare kopie Chrome for Testing (ok. 0,7 GB); bez Chrome `jarvo doctor` podaje polecenie instalacji.
 - Sesja omp (Operator, Kernel) nie zamyka procesu po bezczynności, dopóki jej podagenci pracują, więc podagent w tle nie ginie w połowie pracy.
@@ -23,8 +25,6 @@
 - Moja odpowiedź w panelu HQ idzie na bieżąco i kończy się razem z Telegramem: „pracuje” znika od razu po końcu tury, odpowiedź staje w miejscu dymka, a wiadomości w kolejce mają linię „Czeka w kolejce” zamiast pustych dymków.
 - Wiadomość z panelu albo Telegrama do sesji omp, która pracuje w turze rozpoczętej przez samo omp (wynik zadania w tle), idzie do niej od razu jako dopisek.
 - Oś floty ma szukanie: w panelu pole nad filtrami (adres `#/os?q=`), w terminalu `jarvo flota os --szukaj <tekst>`, szuka we wszystkich dniach po treści zlecenia, tytule i wyniku bez wielkości liter i polskich znaków („zolw” znajduje „żółw”).
-- Bigshort co rano w rutynie `bigshort-terminy` dostaje kandydatów z trackerów finansowania spoza swojej bazy (`trackery.py`), a programy z listy zamkniętej krajów siedziby nie wracają do jego researchu bez decyzji JARO o relokacji.
-- Hacker co rano dostaje z `agregatory.py` 13 źródeł hackathonów (doszły Hackathon Radar, AIHackathon.app, WhatDaHack.pl, Zindi, Superteam Earn, AllHackathons i Tatum), a przy pozycjach z AIHackathon.app widzi prawa do kodu L1 do L4.
 - SMS do ludzi piszę jak JARO: małe litery, bez przecinków i polskich znaków, najwyżej 2 krótkie zdania, link na końcu po „ - ” (skill `telefon` 1.3.0).
 - Oś floty: każde zlecenie każdego agenta (panel, Telegram, karta, rutyna, Kernel, Operator) to wpis od zlecenia do końca z urządzeniami i wynikiem; przed turą widzę blok „Teraz we flocie” z zadaniami innych i zajętymi urządzeniami, całość czytam `jarvo flota os`.
 - Prośba o zgodę czeka na odpowiedź JARO do doby, a w panelu agent z pytaniem albo prośbą ma stan PYTANIE pulsujący na pomarańczowo.
@@ -56,7 +56,6 @@
 - Telefon floty: zadanie działa na tym telefonie, na którym pierwszy raz coś zrobiło (w rozmowie do 30 min bez działania), a odczyt każdego telefonu (ekran, lista aplikacji) jest wolny; numer i konta każdego telefonu są w skarbcu `fleet/telefony.md` z pomiaru `jarvo telefon spis`.
 - Strażnik blokuje wpisanie albo wysłanie prywatnego numeru właściciela w każdym narzędziu.
 - Czyszczenie danych, odinstalowanie, wyłączenie aplikacji i kasowanie plików na telefonie floty przez adb strażnik blokuje do wyraźnego polecenia właściciela.
-- Hacker robi bez pytania wszystko, czego wymaga praca (konta, logowania, formularze, telefon, publikacja, zgłoszenia), a o zgodę pyta tylko przy płatności.
 - Stopka wpisywania pokazuje krótką nazwę modelu (np. „DS 4.1 Flash”, „Opus 5.5”), a na telefonie wysiłek, limit i kontekst jako same znaki (liczby po stuknięciu).
 - Film w rozmowie ma wyraźny przycisk „Edytuj film”.
 - Rozmowa agenta na DeepSeek kompresuje się przy 700 tys. tokenów.
@@ -73,9 +72,8 @@
 - „Skompresuj teraz” w panelu od razu pokazuje w rozmowie, że kompresja trwa, a drugie kliknięcie w trakcie nie zaczyna drugiej kompresji; rozmówca omp, który bierze wiadomość z panelu, ma stan „pracuje”, nie „w terminalu”.
 - Wiadomość właściciela w panelu stoi po prawej, na jaśniejszej, chłodniejszej płycie z białą krawędzią z prawej, więc nie ginie między odpowiedziami agenta po lewej.
 - Tabela w czacie z tekstem w ostatniej kolumnie nie ściska już pozostałych kolumn do jednej litery w linii: czcionkę liczb i brak łamania dostają tylko kolumny z samymi liczbami.
-- Raport rutyny agenta z własnym wątkiem trafia też do jego rozmowy w panelu (także zanim ktoś napisze w temacie), bez nieudanej kopii w UPDATES, a Hacker i Bigshort raportują codziennie, co jest do wzięcia.
+- Raport rutyny agenta z własnym wątkiem trafia też do jego rozmowy w panelu (także zanim ktoś napisze w temacie), bez nieudanej kopii w UPDATES.
 - Odpowiedź agenta w panelu stoi na stalowej płycie z krawędzią w kolorze agenta i jasnym tekstem, więc wynik nie wygląda już jak szary tekst myślenia.
-- Dwóch nowych specjalistów: Bigshort (`@bigshort`, finansowanie: fundusze, granty, akceleratory, kredyty) i Hacker (`@hacker`, hackathony: radar, ocena, plan pod jury, budowa, zgłoszenie); wzorce misji 13 i 14.
 - Podgląd na żywo otwiera się sam (domyślnie), na telefonie pływające okno jest widoczne w rogu zamiast pod ekranem, a dopiski w trakcie pracy tną dymek agenta, więc nowsze wiadomości nie stoją nad starszą pracą.
 - Oś rozmowy po kompresji w trakcie tury nie pokazuje prośby drugi raz i trzyma dalszą pracę w żywym dymku.
 - Podgląd na żywo należy do rozmowy, z której go otwarto: przejście do innej rozmowy (np. z Jarva do Kernela) go zamyka.

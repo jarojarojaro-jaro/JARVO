@@ -217,29 +217,6 @@ Wszystkie źródła bez kluczy. Odmowa źródła = blokada, bez obchodzenia; opi
 
 ---
 
-## `jarvo-bigshort`: Łowca finansowania
-
-| Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
-|---|---|---|---|---|
-| `okazje.py`, `raport_rano.py` | baza okazji finansowania w SQLite (biblioteka standardowa): dodaj bez dubli z walidacją źródła i dat, terminy, oceny projektów, aplikacje z etapami i następnym krokiem, historia każdej zmiany, eksport `OKAZJE.md` i CSV, kalendarz `KALENDARZ.md` i `finansowanie.ics`, notatka „kalendarz finansowania” w Mózgu, raport dnia bez modelu (do wzięcia, nasze aplikacje, kandydaci z trackerów) | własny kod | n/d | skrypt, cron `bigshort-terminy` |
-| `trackery.py` | codzienny odczyt trackerów finansowania (biblioteka standardowa): EU Funding & Tenders SEARCH API (multipart, bez klucza), mapadotacji.gov.pl i paliwownia.pl (RSS), Causo Deadlines (HTML), RaiseFunding (sitemap); kandydaci spoza bazy bez listy zamkniętej krajów siedziby i wpisy z innym terminem, `out/trackery-kandydaci.md` i `.json` | własny kod | n/d | skrypt, cron `bigshort-terminy` |
-| [EU Funding & Tenders API](https://ec.europa.eu/info/funding-tenders/opportunities/portal), [EDGAR](https://www.sec.gov/edgar/search/), [grants.gov](https://www.grants.gov/api) | nabory UE, świeże rundy funduszy (Form D), granty USA bez klucza | dane publiczne | n/d | `trackery.py` (EU), `web_extract` / terminal |
-
-Bazy z zakazem automatyzacji w regulaminie (Crunchbase, Signal NFX, OpenVC) tylko ręcznie przez właściciela; agent
-przygotowuje filtry i sprawdza wyniki ([narzedzia-i-bazy.md](../profiles/jarvo-bigshort/skills/bigshort/mapa-finansowania/references/narzedzia-i-bazy.md)).
-
----
-
-## `jarvo-hacker`: Łowca hackathonów
-
-| Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
-|---|---|---|---|---|
-| `hackatony.py`, `raport_rano.py` | baza hackathonów w SQLite (biblioteka standardowa): dodaj bez dubli z walidacją zasad i dat UTC, terminy w godzinach, oceny, nasz udział z następnym krokiem, historia każdej zmiany, eksport `HACKATONY.md` i CSV, kalendarz `KALENDARZ.md` i `hackatony.ics`, notatka „kalendarz hackathonów” w Mózgu, dane raportu dnia (do wzięcia, nasze starty) dla rutyny z przeglądem | własny kod | n/d | skrypt, cron `hacker-terminy` |
-
-Kanały radaru (platformy, agregatory, API i kanały RSS bez logowania, regulaminy): [platformy.md](../profiles/jarvo-hacker/skills/hacker/radar-hackatonow/references/platformy.md).
-
----
-
 ## `jarvo`: szef floty
 
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |

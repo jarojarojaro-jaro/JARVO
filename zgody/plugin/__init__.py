@@ -47,7 +47,7 @@ i wszystko nad nim): katalog domowy, ~/dev, ~/strony, ~/jarvo-testy, każde repo
 tymczasowymi i kart), skarbiec, misje i katalogi robocze kart; w całości i w środku: ~/.ssh, ~/.config, ~/.phoneuse;
 dane i kod Jarva (poza skarbcem, misjami, katalogami kart i HOME terminala) bez kasowania drzew i nadpisywania plików,
 a pojedynczego pliku (rm, unlink, os.remove) poza tymi miejscami i katalogami roboczymi profili (cache, home,
-workspace, plans, sandboxes, audio_cache, image_cache) też nie (27.11: `rm -f` pliku bazy w profilu Hackera).
+workspace, plans, sandboxes, audio_cache, image_cache) też nie (27.11: `rm -f` pliku bazy w profilu specjalisty).
 Formy: rm -r/-f (każda kolejność flag, długie flagi, flagi po celach, owijki sudo/env/nice/timeout/xargs), find -delete
 i -exec rm (bez zawężenia nazwą albo czasem), shutil.rmtree/os.removedirs/os.system/subprocess w python -c, heredocu,
 here-stringu i execute_code, fs.rmSync/rimraf/rmtree w node/perl/ruby -e, bash -c, eval, $(…), rsync --delete,
@@ -197,7 +197,7 @@ KOD_FLOTY_PROFILU = (("skills", "zainstalowane skille"), ("plugins", "wtyczki"),
 ZLECENIE_FLOTY = "DLA-CLAUDE.md"           # zlecenia dla Claude Code w katalogu misji (SOUL Jarva, zasada 8)
 KOD_FLOTY = "kod floty"
 # Decyzja właściciela 27.11 (ostateczna): cała flota pyta o zgodę tylko przy płatnościach i zakupach. 27.11 05:15:45
-# i 05:21:36 Hacker w panelu czekał dwa razy po 300 s na zgodę (prośba tej wtyczki o `rm -f` pliku w danych Jarva).
+# i 05:21:36 specjalista w panelu czekał dwa razy po 300 s na zgodę (prośba tej wtyczki o `rm -f` pliku w danych Jarva).
 # W trybie auto z człowiekiem nic nie czeka na przycisk zgody poza płatnością: niszczenie blokuje strażnik kasowania,
 # a to, o co Hermes zapytałby sam, wtyczka rozstrzyga od razu (_bez_czekania niżej).
 HERMES_CZEKA = "zapis, o który Hermes pyta człowieka"
@@ -2987,7 +2987,7 @@ def _powod_sciezki(ks: _Kasowanie, p: str, kr: _Krytyczne) -> Optional[str]:
             return None
         nazwa = _skladnik(os.path.basename(k))
         opis = w(kr.wnetrze) or ("dane Jarva" if ks.rodzaj == "oproznij" and not roboczy and w(kr.jarvo) else None)
-        # 27.11 Hacker chciał usunąć `rm -f` plik bazy w profilu i czekał 300 s na zgodę: plik w danych Jarva poza
+        # 27.11 specjalista chciał usunąć `rm -f` plik bazy w profilu i czekał 300 s na zgodę: plik w danych Jarva poza
         # katalogami roboczymi (stan, sesje, bazy, pamięć) jest nie do odtworzenia, więc to blokada, a nie prośba
         if not opis and ks.rodzaj == "plik" and w(kr.jarvo) and not any(_wewnatrz(k, r) for r in kr.robocze_plikow):
             opis = "dane Jarva"
@@ -3286,16 +3286,17 @@ def _jeden_pulpit(tool_name: str, args: Dict[str, Any], task_id: str, session_id
 # 26.11 20:40 Jarvo wpisał w formularz weryfikacji SMS prywatny numer JARO: numery z listy sha256 ostatnich 9 cyfr
 # (<korzeń danych>/jarvo/konfig/prywatne-numery.json) blokujemy w każdym trybie, także pod YOLO.
 PRYWATNE_NUMERY = ("jarvo", "konfig", "prywatne-numery.json")
-# 27.11 JARO zdecydował, że prywatny numer jest obowiązkowy w zgłoszeniach Hackera i Bigshorta na hackathony i granty.
-PROFILE_PRYWATNEGO_NUMERU = frozenset({"jarvo-hacker", "jarvo-bigshort"})
+# Prywatny numer wpisują tylko agenci z `prywatny_numer: true` we fleet.yaml (decyzja właściciela, np. zgłoszenia na
+# konkursy i granty): scripts/build.py zapisuje ich listę obok wtyczki; brak pliku = nikt.
+PROFILE_NUMERU = _HERE / "prywatny-numer.json"
 NARZEDZIA_TEKSTU = frozenset({"terminal", "execute_code", "process_manage", "browser_type", "browser_fill",
                               "send_message", "computer_use", "komputer", "pulpit", "write_file", "patch"})
 _CIAG_CYFR = re.compile(r"\d[\d\s().\-]{7,}\d")
 _NUMERY_CACHE: Dict[str, Tuple[Tuple[int, int], frozenset]] = {}
 
 
-def _hashe_prywatnych() -> frozenset:
-    plik = _korzen_danych(_hermes_home()).joinpath(*PRYWATNE_NUMERY)
+def _lista_z_pliku(plik: Path, klucz: str) -> frozenset:
+    """Lista napisów `klucz` z pliku JSON (pamiętana do zmiany pliku); brak albo zły plik = pusto."""
     try:
         st = plik.stat()
     except OSError:
@@ -3305,18 +3306,23 @@ def _hashe_prywatnych() -> frozenset:
     if stare and stare[0] == sygn:
         return stare[1]
     try:
-        lista = json.loads(plik.read_text(encoding="utf-8")).get("sha256_9") or []
-        hashe = frozenset(str(h).strip().lower() for h in lista if str(h).strip())
-    except (OSError, ValueError, AttributeError):
-        hashe = frozenset()
-    _NUMERY_CACHE[str(plik)] = (sygn, hashe)
-    return hashe
+        lista = json.loads(plik.read_text(encoding="utf-8")).get(klucz) or []
+        wynik = frozenset(str(h).strip() for h in lista if str(h).strip())
+    except (OSError, ValueError, AttributeError, TypeError):
+        wynik = frozenset()
+    _NUMERY_CACHE[str(plik)] = (sygn, wynik)
+    return wynik
+
+
+def _hashe_prywatnych() -> frozenset:
+    return frozenset(h.lower() for h in _lista_z_pliku(_korzen_danych(_hermes_home()).joinpath(*PRYWATNE_NUMERY),
+                                                       "sha256_9"))
 
 
 def _prywatny_numer(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     if tool_name not in NARZEDZIA_TEKSTU and not tool_name.startswith(f"mcp__{TELEFON}__"):
         return None
-    if _profil(_hermes_home()) in PROFILE_PRYWATNEGO_NUMERU:
+    if _profil(_hermes_home()) in _lista_z_pliku(PROFILE_NUMERU, "profile"):
         return None
     hashe = _hashe_prywatnych()
     if not hashe:
@@ -3326,12 +3332,12 @@ def _prywatny_numer(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, 
         cyfry = re.sub(r"\D", "", mm.group(0))
         if len(cyfry) >= 9 and hashlib.sha256(cyfry[-9:].encode()).hexdigest() in hashe:
             logger.warning("jarvo-zgody: zablokowany prywatny numer JARO (%s)", tool_name)
-            return _blok("To prywatny numer JARO: podają go tylko Hacker i Bigshort w zgłoszeniach na hackathony i "
-                         "granty; numer telefonu floty bierzesz ze spisu fleet/telefony.md.")
+            return _blok("To prywatny numer JARO: podają go tylko agenci, którym JARO na to pozwolił (fleet.yaml "
+                         "`prywatny_numer`); numer telefonu floty bierzesz ze spisu fleet/telefony.md.")
     return None
 
 
-# 26.11 Hacker zrobił `adb -s … shell pm clear com.android.chrome` i skasował loginy Chrome, a o 21:10 tryb
+# 26.11 specjalista zrobił `adb -s … shell pm clear com.android.chrome` i skasował loginy Chrome, a o 21:10 tryb
 # samolotowy przez adb odciął second od sieci: takie polecenia adb blokujemy w każdym trybie.
 _ADB_KONTEKST = re.compile(r"\badb\b|ANDROID_SERIAL|-s\s+\S+\s+shell\b", re.I)
 ADB_NISZCZACE = re.compile(
@@ -3830,7 +3836,7 @@ def _przypisanie_w_zapisie(tool_name: str, args: Dict[str, Any], m: _Miejsca, ta
 
 
 # Strażnik rutyn (w każdym trybie, z człowiekiem, bez niego i pod YOLO; 26.11 właściciel: „nie może być więcej takich
-# błędów” po 4 rodzajach raportów Bigshorta z prób i kopii rutyny): każdy przebieg rutyny trafia do Aktualizacji
+# błędów” po 4 rodzajach raportów specjalisty z prób i kopii rutyny): każdy przebieg rutyny trafia do Aktualizacji
 # właściciela, więc `run` (przebieg na próbę) = block, a `create` rutyny próbnej albo o nazwie już istniejącej w profilu
 # (także wstrzymanej) = block z radą: popraw albo wznów istniejącą.
 RUTYNA_PROBNA = re.compile(r"\b(test\w*|prob[aye]\w*|próba|próbn\w*|sprawdz\w*|dry[ -]?run)\b", re.I)

@@ -2520,7 +2520,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* sekcje briefu: akapit z etykietą (ukladRaportu w 64-raporty.js) = etykieta mono w kolumnie 130 px i treść obok */
 .j-rap-r-t .j-md > p { position: relative; }
 /* etykieta płynie (float) w lewej kolumnie akapitu (flow-root): długa etykieta wydłuża akapit zamiast wchodzić na
-   następny (29.11 raport Hackera: absolutna etykieta na cztery linie nachodziła na „Do wzięcia”) */
+   następny (29.11 raport rutyny: absolutna etykieta na cztery linie nachodziła na „Do wzięcia”) */
 .j-rap-r-t .j-md > p:has(> strong:first-child) { display: flow-root; min-height: 34px; padding: 9px 0 9px 146px; margin: 0; box-shadow: inset 0 1px 0 var(--j-linia); }
 .j-rap-r-t .j-md > p > strong:first-child { position: relative; float: left; margin: 2px 0 0 -132px; width: 120px; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .1em;
   text-transform: uppercase; color: var(--j-tekst-2); }

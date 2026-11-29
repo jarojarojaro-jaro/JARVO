@@ -226,7 +226,7 @@ def test_profile_without_fleet_entry(repo_copy):
 
 
 def test_watek_telegrama_tylko_jarvo_biznesowi_i_wlasny_uchwyt(repo_copy):
-    """Decyzja 16.11: specjalista pracuje przez Jarva; 25.11 właściciel dał Bigshortowi i Hackerowi własne wątki, więc
+    """Decyzja 16.11: specjalista pracuje przez Jarva; 25.11 właściciel dał dwóm specjalistom własne wątki, więc
     specjalista może mieć wątek tylko pod swoim uchwytem, nigdy cudzy temat."""
     p = repo_copy / "fleet.yaml"
     tekst = p.read_text(encoding="utf-8")

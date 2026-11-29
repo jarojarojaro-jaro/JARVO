@@ -274,6 +274,9 @@ class Agent:
     oddaj_gdy: str = ""                       # kiedy Jarvo oddaje zadanie temu agentowi (roster w prompcie); tabela generowana
     komputer: bool = False                    # agent z narzędziem computer_use (Komputer Jarva, docs/KOMPUTER.md)
     pulpit: bool = False                      # agent z narzędziem `pulpit` (programy na ekranie serwera, docs/PULPIT.md)
+    # prywatny numer właściciela (<dane>/jarvo/konfig/prywatne-numery.json) wolno mu wpisać i wysłać; reszcie floty
+    # blokuje go wtyczka jarvo-zgody (lista z buildu: plugins/jarvo-zgody/prywatny-numer.json)
+    prywatny_numer: bool = False
     # agent biznesowy: slug marki = katalog brands/<marka>/ w skarbcu; widzi w wiedzy tylko swoją markę
     # (docs/FLEET.md „Agenci biznesowi”); "" = bez marki, widzi wszystko
     marka: str = ""
@@ -447,6 +450,7 @@ def _agent(entry: dict, root: Path | None = None) -> Agent:
         oddaj_gdy=" ".join(str(entry.get("oddaj_gdy", "") or "").split()),
         komputer=entry.get("komputer") is True,
         pulpit=entry.get("pulpit") is True,
+        prywatny_numer=entry.get("prywatny_numer") is True,
         marka=str(entry.get("marka") or ""),
         root=root,
     )

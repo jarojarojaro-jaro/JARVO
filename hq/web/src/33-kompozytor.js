@@ -111,13 +111,16 @@ function PasekNaZywo({ przebiegi, watek }) {
   const zatrzymuje = stop || przebiegi.every((x) => x.stan === "zatrzymywanie");
   const zatrzymaj = async () => { setStop(true); try { await akcje.zatrzymaj(watek); } finally { setStop(false); } };
   const krok = p.stan === "pracuje" ? Os.krokiPodsumowanie(p.kroki || []).ostatni : null;
+  // urządzenie z tej tury, a gdy jeszcze go nie ma: ostatnie z rozmowy w ostatnich 30 min (przycisk nie znika)
+  const urzadzenie = przebiegi.map((x) => NaZywo.ostatnie(x.kroki)).find(Boolean)
+    || NaZywo.ostatnieWatku(Object.values(sklep.stan().przebiegi || {}), watek, teraz - 1800);
   return html`<div class="j-zywo" role="group" aria-label=${T("zywo.etykieta")}>
     <span class="j-zywo-z"><${Awatar} agent=${sklep.stan().agenci[p.agent] || { name: p.agent }} r=${22}/></span>
     <b class="j-zywo-n">${nazwaAgenta(p.agent)}</b>
     <span class="j-zywo-t" title=${krok && krok.detail ? `${czasownik(krok)} ${krok.detail}` : undefined}>${krok
       ? html`<b>${czasownik(krok)}</b>${krok.detail ? ` ${krok.detail}` : "…"}` : stanPracy(p)}${przebiegi.length > 1 ? ` · ${T("zywo.i_inni", { n: przebiegi.length - 1 })}` : ""}</span>
     ${od ? html`<span class="j-zywo-c" aria-hidden="true">${Czas.trwanie(teraz - od)}</span>` : null}
-    <${PrzyciskNaZywo} urz=${przebiegi.map((x) => NaZywo.ostatnie(x.kroki)).find(Boolean) || null}/>
+    <${PrzyciskNaZywo} urz=${urzadzenie}/>
     <${Przycisk} maly rodzaj="cichy" ikona="stop" disabled=${zatrzymuje} onClick=${zatrzymaj} podpowiedz=${T("zywo.esc")}>
       ${T(zatrzymuje ? "zywo.zatrzymuje" : "zywo.zatrzymaj")}</${Przycisk}>
   </div>`;
