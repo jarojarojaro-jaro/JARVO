@@ -11,7 +11,8 @@ wpisu w pliku, +1 dla kroków wiadomości z tekstem), więc okno ostatnich wpis�
 a żywy dymek skończonej tury zostawał zamiast niej). Wpis osi:
 
     {"id", "czas", "typ": "uzytkownik", "zrodlo": "telegram|panel|terminal|<inne>", "tekst"}
-    {"id", "czas", "typ": "asystent", "tekst", "czeka_na_tak": bool}    znacznik [[czeka-na-tak]] wycięty
+    {"id", "czas", "typ": "asystent", "tekst", "czeka_na_tak": bool[, "oddane": True]}   znaczniki [[czeka-na-tak]]
+                                                       i [[oddaj]] wycięte
     {"id", "czas", "typ": "kroki", "kroki": [{"nazwa", "intencja", "id", "wpis"[, "args"]}, …]}   kolejne narzędzia
                                                        w jednym wpisie; `id` wywołania i `wpis` asystenta = adres
                                                        szczegółów; `args` tylko dla telefonu i Komputera
@@ -38,6 +39,7 @@ from pathlib import Path
 WERSJE = (3,)
 SCHEMAT_WYMAGANY = {"session": ("type", "version", "id"), "wpis": ("type", "id")}
 ZNACZNIK_TAK = "[[czeka-na-tak]]"
+ZNACZNIK_ODDAJ = "[[oddaj]]"     # skończona sprawa oddana w trakcie tury (jarvo/sesje_omp.py): osobna wiadomość w panelu
 _NAGLOWEK = re.compile(r"^\[(Telegram|Panel|[A-ZŁŚŻŹĆŃÓĘĄ][\w ]{0,20}) · ([^\]\n]*)wiadomość \d+/\d+\]\n", re.M)
 _KLUCZ = re.compile(r"· #([A-Za-z0-9][A-Za-z0-9_-]{0,63}) · $")
 # dopisek skrzynki (jarvo/sesje_omp.py `prompt`) z treścią pobraną spod linków: to kontekst dla modelu, nie słowa
@@ -193,7 +195,10 @@ def _skrot(e: dict) -> dict | None:
         wynik = {"czas": czas, "kroki": kroki}
         if tekst:
             tak = ZNACZNIK_TAK in tekst
-            wynik.update(typ="asystent", tekst=tekst.replace(ZNACZNIK_TAK, "").strip(), czeka_na_tak=tak)
+            wynik.update(typ="asystent", tekst=tekst.replace(ZNACZNIK_TAK, "").replace(ZNACZNIK_ODDAJ, "").strip(),
+                         czeka_na_tak=tak)
+            if ZNACZNIK_ODDAJ in tekst:
+                wynik["oddane"] = True
         elif kroki:
             wynik["typ"] = "kroki"
         else:

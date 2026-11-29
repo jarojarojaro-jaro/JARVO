@@ -141,7 +141,9 @@ const KARTA_RE = /(^|[^\p{L}`/.-])(karta|karty|kartę|kartą|karcie|kartami|kart
 const zJak = (wzor, s) => (wzor[0] === wzor[0].toUpperCase() ? s[0].toUpperCase() + s.slice(1) : s);
 const bezKarty = (t) => (!t || !/kar(t|ci)/i.test(t) ? t : t.split(/(`[^`\n]*`)/).map((c, i) => (i % 2 ? c : c.replace(KARTA_RE,
   (_, przed, r, czas) => przed + zJak(r, KARTA[r.toLowerCase()]) + (czas && r.toLowerCase() === "karta" ? czas.slice(0, -1) + "o" : czas || "")))).join(""));
-const bezZnacznika = (t) => bezKarty(t && t.includes(ZNACZNIK_TAK) ? t.split(ZNACZNIK_TAK).join("").trim() : t);
+// „[[oddaj]]” (jarvo/sesje_omp.py): skończona sprawa oddana w trakcie tury; w widoku bez znacznika
+const bezZnacznika = (t) => bezKarty(t && (t.includes(ZNACZNIK_TAK) || t.includes(Os.ZNACZNIK_ODDAJ))
+  ? t.split(ZNACZNIK_TAK).join("").split(Os.ZNACZNIK_ODDAJ).join("").trim() : t);
 const czekaNaTak = (x) => !!(x && (x.czeka_na_tak || String(x.tekst || "").includes(ZNACZNIK_TAK)
   || (x.przebieg && String(x.przebieg.tekst || "").includes(ZNACZNIK_TAK))));
 
@@ -492,7 +494,8 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   const krokiP = useMemo(() => (odcinek && !ostatni ? odcinek.kroki
     : odTs != null ? krokiCale.filter((k) => (k.ts || 0) >= odTs) : krokiCale), [odcinek, ostatni, odTs, krokiCale]);
   const g = Os.ostatniaGranica(p.granice, od, tekstP.length), przed = tekstP.slice(0, g);
-  const kroki = useMemo(() => (g ? Os.podzialDymka(przed, krokiP, p.granice, od).kroki : krokiP), [g, przed, krokiP, p.granice, od]);
+  const podzial = useMemo(() => (g ? Os.podzialDymka(przed, krokiP, p.granice, od) : { kroki: krokiP, oddane: [] }), [g, przed, krokiP, p.granice, od]);
+  const kroki = podzial.kroki;
   const tekst = tekstP.slice(g);
   const z = p.zgoda;
   const zgoda = ostatni && p.stan === "czeka_na_zgode" && z && !z.wygasla;
@@ -507,6 +510,7 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   return html`<article class=${cx("j-msg j-msg-ag", trwa && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>
     <h3 class="j-sr">${nazwaAgenta(p.agent)}, ${Czas.godzina(start)}</h3>
     <${NaglowekAgenta} agent=${p.agent} ts=${start} bezposrednio=${bezposrednio}/>
+    ${podzial.oddane.map((t, i) => html`<${TrescMd} key=${`o${i}`} tekst=${bezZnacznika(t)} klasa="j-msg-t j-msg-oddane"/>`)}
     ${kroki.length > 0 && html`<${Kroki} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
     ${tresc ? html`<${TrescMd} tekst=${tresc} zywy=${trwa} klasa="j-msg-t"/>`
       : trwa && !zgoda && p.stan !== "kolejka" ? html`<${Pisze}/>` : null}

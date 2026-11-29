@@ -66,6 +66,21 @@ def test_os_aktywnej_galezi_bez_wynikow_narzedzi(tmp_path):
     assert "SEKRET" not in calosc and "porzucona" not in calosc
 
 
+def test_oddane_w_trakcie_tury_osobna_wiadomosc(tmp_path):
+    """Tekst z [[oddaj]] (skończona sprawa w trakcie tury) jest na osi bez znacznika i z `oddane`, także gdy niesie
+    wywołanie narzędzia (panel stawia go jako osobną odpowiedź, 15-os.js zlozTury)."""
+    p = tmp_path / "2026_01a13b13.jsonl"
+    zapisz(p, [{"type": "session", "version": 3, "id": "01a13b13", "timestamp": "t", "cwd": "/tmp"},
+               msg("u1", None, "user", [{"type": "text", "text": "dwie rzeczy"}]),
+               msg("a1", "u1", "assistant", [{"type": "text", "text": "[[oddaj]] Pierwsza gotowa."},
+                                             {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}]),
+               msg("r1", "a1", "toolResult", [{"type": "text", "text": "x"}], toolCallId="c1"),
+               msg("a2", "r1", "assistant", [{"type": "text", "text": "Druga gotowa."}])])
+    a1, k1, a2 = cz.os_sesji(p)["wpisy"][1:]
+    assert (a1["tekst"], a1.get("oddane"), k1["typ"]) == ("Pierwsza gotowa.", True, "kroki")
+    assert a2["tekst"] == "Druga gotowa." and "oddane" not in a2
+
+
 def test_przyrostowo_i_kompresja_bez_mutacji(tmp_path):
     p = sesja(tmp_path)
     cz.os_sesji(p)

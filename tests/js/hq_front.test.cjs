@@ -1397,10 +1397,25 @@ test("Os.podzialDymka: dymek w trakcie tury układa się jak odpowiedź na osi p
   eq(d.kroki.map((x) => x.komentarz || x.narzedzie), odp.kroki.map((x) => x.komentarz || x.narzedzie));
   eq(d.kroki.map((x) => x.komentarz || x.narzedzie), ["Sprawdzam logi.", "bash"]);
   // bez granic (Hermes przed zmianą, tura bez narzędzi) wszystko zostaje treścią; granica na końcu tekstu = sam komentarz
-  eq(Os.podzialDymka(tekst, kroki, []), { tekst, kroki });
+  eq(Os.podzialDymka(tekst, kroki, []), { tekst, kroki, oddane: [] });
   eq(Os.podzialDymka("Sprawdzam.", kroki, [[10, 10]]).tekst, "");
   // odcinek po dopisku (cięcie przy 15): granice liczone od początku tekstu przebiegu
   eq(Os.podzialDymka("\n\nDalej robię.\n\nKoniec.", [], [[15, 30], [30, 40]], 15).kroki.map((x) => x.komentarz), ["Dalej robię."]);
+  // [[oddaj]] (29.11): skończona sprawa w trakcie tury stoi w dymku od razu, nie w zwiniętych krokach; po końcu tury
+  // na osi to osobna wiadomość, a następne teksty i kroki tej tury idą do kolejnej
+  const zOddanym = "[[oddaj]] Plan dyktowania gotowy.\n\nSprawdzam Pi.\n\nPi: arm64.";
+  const dz = Os.podzialDymka(zOddanym, [{ ts: 10, narzedzie: "task" }, { ts: 20, narzedzie: "bash" }], [[33, 10], [48, 20]]);
+  eq(dz.oddane, ["Plan dyktowania gotowy."]);
+  eq(dz.kroki.map((x) => x.komentarz || x.narzedzie), ["task", "Sprawdzam Pi.", "bash"]);
+  eq(dz.tekst.trim(), "Pi: arm64.");
+  const osOddane = Os.widok([{ id: "w1", rodzaj: "wlasciciel", ts: 0 },
+    { id: "a1", rodzaj: "agent", ts: 10, agent: "op", przebieg_id: "p1", tekst: "Plan dyktowania gotowy.", oddane: true },
+    { id: "k1", rodzaj: "kroki", ts: 10, agent: "op", przebieg_id: "p1", kroki: [{ ts: 10, narzedzie: "task" }] },
+    { id: "a2", rodzaj: "agent", ts: 20, agent: "op", przebieg_id: "p1", tekst: "Sprawdzam Pi." },
+    { id: "a3", rodzaj: "agent", ts: 30, agent: "op", przebieg_id: "p1", tekst: "Pi: arm64." }], []);
+  eq(osOddane.map((x) => x.id), ["w1", "a1", "a3"]);
+  eq(osOddane[1].tekst, "Plan dyktowania gotowy.");
+  eq(osOddane[2].kroki.map((x) => x.komentarz || x.narzedzie), ["task", "Sprawdzam Pi."]);
   // reduktor: granica ze startu narzędzia trafia do przebiegu
   let s = { przebiegi: { p1: { id: "p1", tekst: "Sprawdzam.", kroki: [], komentarze: [] } } };
   s = Os.zastosujZdarzenie(s, "przebieg.narzedzie", { id: "p1", faza: "start", krok: { ts: 5, narzedzie: "bash" }, granica: [10, 5] }, "e.2");

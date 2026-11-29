@@ -226,6 +226,21 @@ def test_koniec_limitu_i_uzycie_z_raportu():
     assert so.uzycie_z_raportu(dane, "openai") is None
 
 
+def test_oddaj_skonczona_sprawa_idzie_od_razu(w, at):
+    """29.11 właściciel: kilka zadań w jednej wiadomości, a wszystko przyszło razem po godzinie. Tekst z [[oddaj]] idzie
+    do Telegrama w trakcie tury (prośba „🖥” raz, przed nim), odpowiedź końcowa go nie powtarza, a przebieg i zrobione/
+    mają całość (oddane + końcowa)."""
+    (at / "tryb").write_text("oddaj")
+    om.wyslij(w, "zrób dwie rzeczy", "k1")
+    tg = Telegram()
+    so.skrzynka(w, tg)
+    assert [t for t, *_ in tg.wyslane] == ["🖥 zrób dwie rzeczy", "Kernel\n\nPierwsza sprawa gotowa.",
+                                          "Kernel\n\nGotowe, zrobione."]
+    assert "[[oddaj]]" in tury(at)[0]["message"]
+    p = om.przebieg(w, "k1")
+    assert p["stan"] == "gotowe" and p["odpowiedz"] == "Pierwsza sprawa gotowa.\n\nGotowe, zrobione."
+
+
 def test_blad_tury(w, at):
     (at / "tryb").write_text("blad")
     om.wyslij(w, "x", "k1")

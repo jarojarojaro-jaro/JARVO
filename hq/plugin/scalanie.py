@@ -422,7 +422,7 @@ def pozycje_omp(r: Mapping, os_: Mapping, utajnij: Callable[[str], str] | None =
             wsp.update(przebieg_id=tura[-1], przebiegi=tura)
         if typ == "asystent":
             out.append(_pozycja(rodzaj="agent", tekst=str(e.get("tekst") or ""), czeka_na_tak=bool(e.get("czeka_na_tak")),
-                                **wsp))
+                                **({"oddane": True} if e.get("oddane") else {}), **wsp))
         elif typ == "kroki":
             out.append(_pozycja(rodzaj="kroki", kroki=[
                 {"ts": wsp["ts"], "narzedzie": str(k.get("nazwa") or "?"), "verb": str(k.get("nazwa") or "?"),

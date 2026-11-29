@@ -1626,6 +1626,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-msg-g .j-awatar { --s: 22px !important; width: 22px; height: 22px; }
 .j-msg-n { font: 600 14px/20px var(--j-font-naglowek); font-stretch: 125%; color: var(--j-tekst); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .j-msg-t { color: var(--j-tresc); line-height: 1.6; max-width: 664px; overflow-wrap: anywhere; }
+/* sprawa oddana w trakcie tury ([[oddaj]]): pełna odpowiedź nad krokami pracy, która trwa dalej */
+.j-msg-ag > .j-msg-oddane { margin-bottom: 8px; }
 .j-msg-ag > .j-msg-t { color: var(--j-tekst); max-width: min(704px, 100%); padding: 14px 20px 16px;
   background: var(--j-stal), var(--j-tlo-karta); box-shadow: inset 0 1px 0 var(--j-hi), inset 2px 0 0 var(--a, var(--j-akcent)); }
 .j-msg-ag.is-zywy > .j-msg-t { box-shadow: inset 0 1px 0 var(--j-hi), inset 2px 0 0 var(--j-praca); }

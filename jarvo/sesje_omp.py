@@ -23,8 +23,9 @@ taki proces przy wyjściu przestawił go na starszy punkt rozmowy.
              (compact); licznik zużycia (`get_session_stats`) do `licznik.json` po każdej odpowiedzi modelu.
              Strumień tury do `tura/<tura>.jsonl` (tekst, myśli, krok z jednolinijkowym opisem, ostatnie 1500 znaków
              wyjścia kroku, wszystko po redakcji sekretów; panel pokazuje pracę na żywo jak terminal), odpowiedź =
-             ostatni `message_end` asystenta, do Telegrama (`jarvo telegram
-             wyslij`), wiadomości do `zrobione/` albo `bledy/`. Bez pracy przez `panel.zamykaj_bezczynna_min`
+             teksty po ostatnim narzędziu, do Telegrama (`jarvo telegram wyslij`); tekst z `[[oddaj]]` (skończona
+             sprawa w trakcie tury) idzie do Telegrama od razu i nie wraca w odpowiedzi końcowej, wiadomości do
+             `zrobione/` (z całością) albo `bledy/`. Bez pracy przez `panel.zamykaj_bezczynna_min`
              (domyślnie 5 min) proces omp się kończy i sesja jest wolna. Przed każdą turą hak `panel.przed_tura`
              (Kernel: `kernel.py system` składa system.md z arsenałem); zmieniony plik z `omp_arg` albo model
              z panelu = nowy proces omp między turami. Mózg sesji (`panel.wiedza`, `panel.tozsamosc`,
@@ -99,6 +100,11 @@ OSTRZEZENIE_LIMITU = (
 WZNOWIENIE_LIMITU = (
     "Limit konta modelu odnowił się ({godz}). Poprzednia praca urwała się na limicie: sprawdź stan zadań w tle (GPU, "
     "podagenci, pliki stanu), dokończ przerwaną pracę i odpowiedz na wiadomości, które czekały.")
+# 29.11 właściciel dał kilka zadań naraz i dostał wszystko w jednej odpowiedzi po godzinie: skończona sprawa idzie
+# od razu (Telegram w tej chwili, panel jako osobna wiadomość), odpowiedź końcowa jej nie powtarza
+ZNACZNIK_ODDAJ = "[[oddaj]]"
+ODDAWANIE = ("Każdą skończoną sprawę oddaj od razu: osobny tekst zaczęty od [[oddaj]] idzie do właściciela w tej "
+             "chwili, a Ty pracujesz dalej.")
 
 
 def koniec_limitu(blad: str, teraz: float, reset: float | None = None) -> float | None:
@@ -301,8 +307,8 @@ def prompt(w, partia: list[tuple[Path, dict]]) -> tuple[str, list[str]]:
         bloki.append(b)
         obrazy += o
     zrodla = {str(m.get("zrodlo") or "telegram") for _, m in partia}
-    wstep = (f"Wiadomości od właściciela ({', '.join(sorted(zrodla))}). Zrób je według zasad sesji. Na końcu jedna "
-             "odpowiedź" + (" z krótkim punktem dla każdej wiadomości." if len(partia) > 1 else "."))
+    wstep = (f"Wiadomości od właściciela ({', '.join(sorted(zrodla))}). Zrób je według zasad sesji. " + ODDAWANIE
+             + (" Na końcu krótki punkt dla każdej wiadomości, bez powtarzania oddanych." if len(partia) > 1 else ""))
     if w.potwierdzenia and "panel" in zrodla:
         wstep += "\n" + POTWIERDZENIA
     # przypomnienie przed pierwszym nagłówkiem: model je widzi, panel (czytnik_omp) pokazuje tylko wiadomości
@@ -409,6 +415,19 @@ def przed_tura(w) -> None:
 
 def _jest(program: str) -> bool:
     return shutil.which(program) is not None
+
+
+def _lustro(wszystkie: list[tuple[Path, dict]]) -> tuple[bool, list[str]]:
+    """(same wiadomości z panelu, prośby z lustrem): lustro panelu (centrum D10) w temacie Telegrama to najpierw
+    „🖥 <prośba>” (jak lustro rozmówców Hermesa), potem odpowiedź; tura tylko z panelu bez lustra nie idzie do Telegrama."""
+    panel = all(m.get("zrodlo") == "panel" for _, m in wszystkie)
+    prosby = [" ".join(str(m.get("tekst") or "").split()) for _, m in wszystkie
+              if m.get("zrodlo") == "panel" and m.get("lustro")]
+    return panel, prosby
+
+
+def _tekst_prosb(prosby: list[str]) -> str:
+    return "🖥 " + "\n\n".join(p if len(p) <= 300 else p[:299].rstrip() + "…" for p in prosby if p)
 
 
 # ---------------------------------------------------------------- proces RPC
@@ -527,6 +546,9 @@ class Tura:
         self.usuwane: dict[str, str] = {}          # id remove_queued_message → plik dopisku
         self.zatrzymana: float | None = None
         self.blad_modelu = ""                     # errorMessage odpowiedzi modelu (np. 429 limitu konta)
+        self.oddane: list[str] = []                # teksty z [[oddaj]]: wysłane w trakcie tury, poza odpowiedzią końcową
+        self.wysylka: threading.Thread | None = None   # ostatnia wysyłka oddanego tekstu (kolejność, koniec tury czeka)
+        self.lustro = False                        # „🖥 prośba” poszła już do Telegrama (przy pierwszym oddanym tekście)
         self.limit_do: float | None = None         # tura padła na limicie konta: wznowienie po tym czasie
         self.sigterm = False
         self.blad, self.kod = "", 0
@@ -648,7 +670,16 @@ class Tura:
             narzedzia = any(isinstance(c, dict) and c.get("type") == "toolCall" for c in m.get("content") or [])
             if m.get("role") == "assistant" and m.get("errorMessage"):
                 self.blad_modelu = str(m["errorMessage"])
-            if m.get("role") == "assistant" and narzedzia:
+            if m.get("role") == "assistant" and ZNACZNIK_ODDAJ in tekst:
+                # skończona sprawa w trakcie tury (29.11 właściciel: „jak coś jest gotowe, to jest zwracane”): do
+                # właściciela od razu, nie do odpowiedzi końcowej
+                czysty = tekst.replace(ZNACZNIK_ODDAJ, "").strip()
+                if czysty:
+                    self.oddane.append(czysty)
+                    self.s.oddaj(self, czysty)
+                if narzedzia:
+                    self.koncowe = []
+            elif m.get("role") == "assistant" and narzedzia:
                 self.koncowe = []                     # tekst przy wywołaniu narzędzia to komentarz w trakcie, nie odpowiedź
             elif m.get("role") == "assistant" and tekst:
                 # odpowiedź = wszystkie teksty po ostatnim narzędziu: 23.11 Kernel napisał pełne podsumowanie linków,
@@ -786,13 +817,13 @@ class Tura:
             elif status == "error":
                 err = (self.wynik or {}).get("error")
                 self.blad = str(err.get("message") if isinstance(err, dict) else err or self.blad_modelu or "błąd modelu")
-            elif not self.odpowiedz:
+            elif not self.odpowiedz and not self.oddane:
                 self.blad = self.blad_modelu or "tura bez odpowiedzi"
             self.kod = 1 if self.blad else 0
         ok = not self.blad
         if not ok and not self.zatrzymana:
             self.limit_do = koniec_limitu(self.blad + " " + self.blad_modelu, time.time())
-        z = {"typ": "koniec", "ok": ok, "kod": self.kod, "odpowiedz": self.odpowiedz if ok else ""}
+        z = {"typ": "koniec", "ok": ok, "kod": self.kod, "odpowiedz": self.pelna if ok else ""}
         if not ok:
             z["blad"] = self.blad[-300:]
         if self.limit_do:                          # limit konta: wiadomości czekają w nowe/ do odnowienia
@@ -801,6 +832,11 @@ class Tura:
             z["ponowi"] = True
         self._zapisz(z)
         return ok
+
+    @property
+    def pelna(self) -> str:
+        """Cała odpowiedź tury: oddane w trakcie i końcowa (zapis w zrobione/, mózg sesji, panel bez delt)."""
+        return "\n\n".join(self.oddane + ([self.odpowiedz] if self.odpowiedz else []))
 
 
 # ---------------------------------------------------------------- skrzynka
@@ -1086,8 +1122,36 @@ class Sesja:
         log(w, "limit konta odnowiony: wznawiam pracę")
         return None
 
+    def oddaj(self, t: Tura, tekst: str) -> None:
+        """Tekst z [[oddaj]] w trakcie tury: do Telegrama od razu (te same zasady lustra co odpowiedź końcowa, prośba
+        „🖥” raz na turę), w osobnym wątku po kolei, żeby strumień tury do panelu nie stał na wysyłce."""
+        w = self.w
+        gdzie = t.gdzie or getattr(self, "ostatnie_gdzie", None)
+        log(w, f"tura {t.id}: oddane w trakcie, {len(tekst)} znaków")
+        wszystkie = t.partia + [(d["p"], d["m"]) for d in t.dopiski.values() if d["stan"] == "wlaczony"]
+        panel, prosby = _lustro(wszystkie)
+        if not gdzie or (wszystkie and panel and not prosby):
+            return
+        teksty = []
+        if any(prosby) and not t.lustro:
+            teksty.append(_tekst_prosb(prosby))
+            t.lustro = True
+        teksty.append(f"{w.nazwa}\n\n{tekst}")
+        poprzednia = t.wysylka
+
+        def wyslij() -> None:
+            if poprzednia is not None:
+                poprzednia.join()
+            for x in teksty:
+                self.tg(x, *gdzie)
+
+        t.wysylka = threading.Thread(target=wyslij, daemon=True, name="oddaj")
+        t.wysylka.start()
+
     def po_turze(self, t: Tura, ok: bool, sekundy: int) -> None:
         w = self.w
+        if t.wysylka is not None:                  # oddane w trakcie idą do Telegrama przed odpowiedzią końcową
+            t.wysylka.join(timeout=60)
         # czekające i niewysłane dopiski, które model przeniósł do zrobione/ w trakcie tury: z powrotem do kolejki
         odzyskaj_polkniete(w, t.pominiete | {n for n, d in t.dopiski.items() if d["stan"] not in ("wlaczony", "wyslany")})
         wlaczone = [(d["p"], d["m"]) for d in t.dopiski.values() if d["stan"] == "wlaczony"]
@@ -1117,23 +1181,19 @@ class Sesja:
             self.tg(f"⚠️ {w.nazwa}: tura nie wyszła ({t.blad[-200:] or f'kod {t.kod}'}). Wiadomości czekają "
                     "w skrzynce (bledy/).", *gdzie)
             return
-        panel = all(m.get("zrodlo") == "panel" for _, m in wszystkie)
-        # lustro panelu (centrum D10): w temacie najpierw „🖥 <prośba>” (jak lustro rozmówców Hermesa), potem
-        # odpowiedź, więc historia w Telegramie jest pełna także dla wiadomości z panelu
-        prosby = [" ".join(str(m.get("tekst") or "").split()) for _, m in wszystkie
-                  if m.get("zrodlo") == "panel" and m.get("lustro")]
+        panel, prosby = _lustro(wszystkie)
         # wiadomości do zrobione/ PRZED lustrem: dwa podprocesy Telegrama trwają ~1 s, a panel i stan rozmówcy liczą
         # koniec tury od pustego nowe/ (28.11: Telegram miał odpowiedź, panel dalej „pracował”)
         for p, m in wszystkie:
-            przenies(p, m, w.zrobione, odpowiedz=t.odpowiedz, sekundy=sekundy, tura=t.id)
+            przenies(p, m, w.zrobione, odpowiedz=t.pelna, sekundy=sekundy, tura=t.id)
         rdzen.zapisz_stan(w, ostatnia_tura=time.time(), ostatnia_tura_s=sekundy)
         log(w, f"tura {t.id}: ok po {sekundy} s, odpowiedź {len(t.odpowiedz)} znaków"
-               + (f", dopiski {len(wlaczone)}" if wlaczone else ""))
-        if any(prosby):
-            self.tg("🖥 " + "\n\n".join(p if len(p) <= 300 else p[:299].rstrip() + "…" for p in prosby if p), *gdzie)
-        if not panel or prosby:
+               + (f", oddane {len(t.oddane)}" if t.oddane else "") + (f", dopiski {len(wlaczone)}" if wlaczone else ""))
+        if any(prosby) and not t.lustro:
+            self.tg(_tekst_prosb(prosby), *gdzie)
+        if (not panel or prosby) and t.odpowiedz:
             self.tg(f"{w.nazwa}\n\n{t.odpowiedz}", *gdzie)
-        po_turze_mozg(w, [m for _, m in wszystkie], t.odpowiedz)
+        po_turze_mozg(w, [m for _, m in wszystkie], t.pelna)
 
     # ---- pętla
     def zwolnij(self) -> bool:

@@ -499,18 +499,20 @@ const Os = (() => {
   function podzialDymka(tekst, kroki, granice, od = 0) {
     const t = String(tekst || ""), k = kroki || [];
     const g = (granice || []).filter((x) => x[0] - od > 0 && x[0] - od <= t.length);
-    if (!g.length) return { tekst: t, kroki: k };
-    const kom = [];
+    if (!g.length) return { tekst: t, kroki: k, oddane: [] };
+    const kom = [], oddane = [];
     let poz = 0;
     for (const [i, ts] of g) {
       const c = t.slice(poz, i - od).trim();
-      if (c) kom.push({ ts, komentarz: c });
+      // tekst z [[oddaj]] to skończona sprawa, nie komentarz: stoi w dymku od razu, nie w zwiniętych krokach
+      if (c) (c.includes(ZNACZNIK_ODDAJ) ? oddane.push(c.split(ZNACZNIK_ODDAJ).join("").trim()) : kom.push({ ts, komentarz: c }));
       poz = i - od;
     }
     const razem = k.concat(kom).map((x, n) => [x, n]);
     razem.sort((a, b) => (a[0].ts || 0) - (b[0].ts || 0) || (b[0].komentarz != null) - (a[0].komentarz != null) || a[1] - b[1]);
-    return { tekst: t.slice(poz), kroki: razem.map((x) => x[0]) };
+    return { tekst: t.slice(poz), kroki: razem.map((x) => x[0]), oddane };
   }
+  const ZNACZNIK_ODDAJ = "[[oddaj]]";
 
   // karty kanbana przekazane w wątku (pozycje `przekazanie` z task_id), w kolejności osi
   function kartyWatku(pozycje) {
@@ -588,7 +590,9 @@ const Os = (() => {
       if (a.rodzaj !== "agent" || a.czeka_na_tak) { i++; continue; }
       let m = a, j = i + 1, tsTekstu = a.ts;
       const karty = [];
-      while (j < out.length) {
+      // skończona sprawa oddana w trakcie tury (`oddane`, znacznik [[oddaj]]) zamyka swoją wiadomość: następne teksty
+      // i kroki tej tury idą do kolejnej, więc każda oddana sprawa stoi jako osobna odpowiedź (29.11 właściciel)
+      while (j < out.length && !m.oddane) {
         const x = out[j];
         if (x.rodzaj === "przekazanie" && x.agent === a.agent && !x.w_toku) { karty.push(x); j++; continue; }
         if (x.rodzaj === "kroki" && tura(a, x)) { m = { ...m, kroki: (m.kroki || []).concat(x.kroki || []) }; j++; continue; }
@@ -634,7 +638,7 @@ const Os = (() => {
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, agenciRozmowcow, rozmowcaWatku, ciecie,
-    podzialDymka, ostatniaGranica, szkielety, czekaWiadomosc };
+    podzialDymka, ostatniaGranica, szkielety, czekaWiadomosc, ZNACZNIK_ODDAJ };
 })();
 
 // ------------------------------------------------------------------------------------------------- kompozytor

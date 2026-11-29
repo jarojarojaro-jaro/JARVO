@@ -15,7 +15,8 @@ i `[[czeka-na-tak]]`. `compact` daje `tokensBefore` 5000 i kontekst 1200 (plik `
 
 Tryby: ok | blad (prompt_result z błędem modelu) | spi (tura czeka na abort do 60 s, plik `spi`) | czekaj (tura
 czeka na steer do 30 s, plik `czeka`, potem go dostarcza) | nie_dostarczaj (jak czekaj, ale steer zostaje
-w kolejce) | padnij (proces kończy się w trakcie tury kodem 3) | limit (prompt_result z 429 i retry-after-ms=1500).
+w kolejce) | padnij (proces kończy się w trakcie tury kodem 3) | limit (prompt_result z 429 i retry-after-ms=1500) |
+oddaj (przed narzędziem wiadomość asystenta „[[oddaj]] Pierwsza sprawa gotowa.” z wywołaniem narzędzia).
 Tryby poza ok i blad działają na jedną turę (plik
 `tryb` znika), następna tura jest zwykła.
 """
@@ -118,6 +119,10 @@ def tura(id_, prompt):
     if t == "padnij":
         print("omp padł", file=sys.stderr, flush=True)
         os._exit(3)
+    if t == "oddaj":                              # skończona sprawa w trakcie tury (29.11): tekst z [[oddaj]] przy narzędziu
+        e(type="message_end", message={"role": "assistant", "content": [
+            {"type": "text", "text": "[[oddaj]] Pierwsza sprawa gotowa."},
+            {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "cat SEKRET"}}]})
     e(type="tool_execution_start", toolCallId="c1", toolName="bash", intent="Sprawdzam GPU", args={"command": "cat SEKRET"})
     e(type="tool_execution_end", toolCallId="c1", toolName="bash", isError=False, result={"content": [{"type": "text", "text": "SEKRET"}]})
     if t == "spi":
