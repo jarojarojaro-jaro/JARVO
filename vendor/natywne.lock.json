@@ -2195,9 +2195,6 @@
     ],
     "venvy": [
      "claude-seo"
-    ],
-    "zrodla_skilli": [
-     "claude-seo"
     ]
    },
    "dokumenty": {
@@ -2225,21 +2222,6 @@
     ],
     "kroki": [
      "node-floty"
-    ],
-    "zrodla_skilli": [
-     "hyperframes",
-     "remotion-skills",
-     "remocn-studio",
-     "lemo-opuscar",
-     "anidoodle",
-     "motion-graphics",
-     "claude-animation",
-     "pixel2motion",
-     "live-panel",
-     "bang-motion",
-     "iart-kinetic-typography",
-     "iart-data-animation",
-     "iart-tiktok-video"
     ]
    }
   }

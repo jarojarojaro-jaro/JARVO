@@ -308,13 +308,11 @@ def test_programy_floty_w_lekkiej_instalacji_podaja_dodatek(tmp_path):
 
 # ---------------------------------------------------------------- źródła skilli, Hermes bez .git, narzędzia npm
 
-def test_profil_lekki_buduje_flote_bez_zrodel_skilli_dodatkow(tmp_path):
+def test_profil_lekki_buduje_cala_flote_ze_wszystkimi_skillami(tmp_path):
+    """29.11 właściciel: Jarvo dla każdego to cała flota (Web, Researcher, Wideograf…) bez jego dodatków, więc lekka
+    instalacja buduje wszystkie skille; dodatki dokładają tylko programy, venvy i modele."""
     u = _uklad(tmp_path)
-    lekka = instalator.profil_instalacji(u, REPO, {"JARVO_LEKKA": "1"}, "linux-arm64")
-    assert {"hyperframes", "claude-seo", "remocn-studio", "lemo-opuscar"} <= set(lekka.bez_zrodel)
-    assert not {"marketingskills", "lottie", "screenwriting-skills"} & set(lekka.bez_zrodel)
-    media = instalator.profil_instalacji(u, REPO, {"JARVO_LEKKA": "1", "JARVO_DODATKI": "media"}, "linux-arm64")
-    assert media.bez_zrodel == ("claude-seo",)
+    assert instalator.profil_instalacji(u, REPO, {"JARVO_LEKKA": "1"}, "linux-arm64").bez_zrodel == ()
     assert instalator.profil_instalacji(u, REPO, {}, "linux-arm64").bez_zrodel == ()
 
 

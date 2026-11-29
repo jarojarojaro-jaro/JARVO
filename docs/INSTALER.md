@@ -90,9 +90,9 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 
 - **Rdzeń:** Hermes z venvem (brama, Telegram, kanban, panel HQ, skarbiec wiedzy), Python 3.13 (polecenie `jarvo`,
   nadzorca), uv, git z systemu, Node.js (budowa frontu panelu), ripgrep, jq, Lightpanda i agent-browser (przeglądanie
-  stron przez agentów). Flota buduje się z wszystkimi agentami, ale bez skilli zewnętrznych, które służą tylko
-  dodatkom: `zrodla_skilli` dodatków `media` (HyperFrames, Remotion, motion graphics i inne skille Wideografa, 13 źródeł)
-  i `seo` (claude-seo); doinstalowanie dodatku dokłada je przy tym samym przebiegu instalatora (`build.py --bez-zrodla`).
+  stron przez agentów). Flota buduje się z wszystkimi agentami i wszystkimi ich skillami (Jarvo dla każdego to cała
+  flota bez dodatków właściciela); dodatki dokładają tylko programy, venvy i modele. Mechanizm `zrodla_skilli`
+  (`build.py --bez-zrodla`) zostaje, ale żaden dodatek dziś go nie używa.
 - **W obu profilach od 2026-11-29:** źródła skilli floty w `~/.cache/jarvo/build` to rzadkie klony jednego commitu (tylko
   katalogi skilli z locka i licencje: 85 MB zamiast 1,4 GB, lekka 37 MB), klony spoza locka build usuwa; checkout
   Hermesa nie ma `.git`, `website` i `tests` (commit w `.hermes_build_sha`, jak w obrazie Hermesa; 0,58 GB zamiast
@@ -112,9 +112,9 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 | `narzedzia` | wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (głosówki Telegrama; model Parakeet 0,67 GB pobiera się przy pierwszym użyciu), trafilatura i yt-dlp (Jarvo, Sherlock), mniejsze PDF i zdjęcia HEIC | Python 3.12, venv `narzedzia`, model `e5-small` | ok. 1,0 GB |
 | `lektor` | lektor jarvo-tts bez sieci (HQ, Wideograf, odpowiedzi głosowe) | Python 3.12, venv `narzedzia`, modele `matcha-pl`, `paradee` | ok. 1,2 GB |
 | `ocr` | skill odczyt-ekranu (każdy agent), Konwerter (strony PDF) | Python 3.12, venv `ocr`, modele `indra-ocr`, `tessdata-fast`, pixi i Tesseract | ok. 0,69 GB |
-| `seo` | skrypty skilli SEO Weba (claude-seo) | Python 3.12, venv `claude-seo`, skille SEO (źródło claude-seo) | ok. 0,82 GB |
+| `seo` | skrypty skilli SEO Weba (claude-seo) | Python 3.12, venv `claude-seo` | ok. 0,82 GB |
 | `dokumenty` | pandoc, qpdf, exiftool (konwersje dokumentów, PDF, metadane: Jarvo, Sherlock, Konwerter HQ) | narzędzia `pandoc`, `qpdf`, `exiftool` | ok. 0,15 GB |
-| `media` | wideo i render: Wideograf, Studio, edytor HQ, zrzuty i PDF stron Weba, HyperFrames, Lighthouse, inspo-mcp | ffmpeg, chrome-headless-shell, ffmpeg-playwright, fonty Inter, DejaVu i Noto, narzędzia npm floty, skille wideo Wideografa (13 źródeł) | ok. 1,6 GB |
+| `media` | wideo i render: Wideograf, Studio, edytor HQ, zrzuty i PDF stron Weba, HyperFrames, Lighthouse, inspo-mcp | ffmpeg, chrome-headless-shell, ffmpeg-playwright, fonty Inter, DejaVu i Noto, narzędzia npm floty | ok. 1,6 GB |
 
 - **Gdy części brakuje:** `jarvo-stt` i `jarvo-tts` (bin-floty, POSIX na Pythonie 3.13 Jarva), Tesseract w programach
   floty, skille odczyt-ekranu (`ocr.py`) i konwersja-plikow (`konwertuj.py`) oraz pobierz_link Jarva (yt-dlp) kończą się
