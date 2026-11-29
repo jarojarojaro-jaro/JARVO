@@ -212,6 +212,20 @@ def test_limit_blisko_tura_dostaje_polecenie_zabezpieczenia(w, at):
     assert steer["message"].startswith("(System: limit konta Claude zużyty w 93%, odnowienie ")
     assert "zapisz w pliku stanu" in steer["message"] and "nie startuj nowych podagentów" in steer["message"]
     assert om.przebieg(w, "k1")["stan"] == "gotowe"
+    # 29.11: po ostrzeżeniu sesja kończy turę; po odnowieniu okna skrzynka sama daje wiadomość wznowienia
+    assert om.czytaj_stan(w)["wznow_o"] >= reset
+    om.zapisz_stan(w, wznow_o=time.time() - 1)
+    so.skrzynka(w, Telegram())
+    ost = tury(at)[-1]["message"]
+    assert "Limit konta modelu odnowił się" in ost
+
+
+def test_uzycie_sprzed_odnowienia_okna_nie_ostrzega(w):
+    """29.11 17:16: ostrzeżenie „95%, odnowienie 17:10” z pamięci sprzed odnowienia; minione okno = brak danych."""
+    om.zapisz_atomowo(w.skrzynka / "uzycie.json", {"t": time.time(), "proba": time.time(), "dane": {"reports": [
+        {"provider": "anthropic", "limits": [{"scope": {}, "window": {"resetsAt": (time.time() - 60) * 1000},
+                                              "amount": {"usedFraction": 0.95}}]}]}})
+    assert so.uzycie_konta(w, "anthropic") is None
 
 
 def test_koniec_limitu_i_uzycie_z_raportu():

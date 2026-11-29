@@ -150,10 +150,15 @@ def uzycie_konta(w, dostawca: str, teraz: float | None = None) -> dict | None:
         z = json.loads(plik.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         z = {}
-    if teraz - float(z.get("t") or 0) >= UZYCIE_S and teraz - float(z.get("proba") or 0) >= UZYCIE_S:
-        rdzen.zapisz_atomowo(plik, {**z, "proba": teraz})
-        threading.Thread(target=_odswiez_uzycie, args=(plik,), daemon=True).start()
-    return uzycie_z_raportu(z.get("dane") or {}, dostawca)
+    u = uzycie_z_raportu(z.get("dane") or {}, dostawca)
+    # pamięć sprzed odnowienia okna (reset minął) jest nieważna: 29.11 o 17:16 ostrzeżenie „95%, odnowienie 17:10”
+    # przyszło z danych sprzed 17:10; wtedy odświeżenie od razu, a ostrzeżenia nie ma
+    stare = u is not None and u["reset"] and u["reset"] <= teraz
+    if stare or (teraz - float(z.get("t") or 0) >= UZYCIE_S and teraz - float(z.get("proba") or 0) >= UZYCIE_S):
+        if teraz - float(z.get("proba") or 0) >= 30:
+            rdzen.zapisz_atomowo(plik, {**z, "proba": teraz})
+            threading.Thread(target=_odswiez_uzycie, args=(plik,), daemon=True).start()
+    return None if stare else u
 
 
 def _odswiez_uzycie(plik: Path) -> None:
@@ -1103,8 +1108,26 @@ class Sesja:
         nazwa = {"anthropic": "Claude"}.get(dostawca, dostawca)
         self.rpc.wyslij("steer", message=OSTRZEZENIE_LIMITU.format(dostawca=nazwa, procent=round(u["procent"]),
                                                                    godz=godzina(u["reset"])))
+        # 29.11: sesja zakończyła turę na ostrzeżenie, a po odnowieniu nikt jej nie obudził (limit nie padł, więc nie było
+        # pauzy): po odnowieniu okna skrzynka sama daje wiadomość wznowienia (wznow_po_ostrzezeniu)
+        rdzen.zapisz_stan(self.w, wznow_o=max(u["reset"], teraz) + LIMIT_ZAPAS_S)
         log(self.w, f"tura {t.id}: limit konta {u['procent']}%, polecenie zabezpieczenia pracy "
                     f"(odnowienie {godzina(u['reset'])})")
+
+    def wznow_po_ostrzezeniu(self) -> None:
+        """Po ostrzeżeniu o limicie (straz_limitu) i odnowieniu okna: wiadomość wznowienia w nowe/, raz."""
+        o = rdzen.czytaj_stan(self.w).get("wznow_o")
+        if isinstance(o, (int, float)) and time.time() >= o:
+            rdzen.zapisz_stan(self.w, wznow_o=None)
+            self.wiadomosc_wznowienia()
+            log(self.w, "okno konta odnowione po ostrzeżeniu o limicie: wznawiam pracę")
+
+    def wiadomosc_wznowienia(self) -> None:
+        w = self.w
+        rdzen.zapisz_atomowo(w.nowe / f"limit-{int(time.time())}.json", {
+            "dopisek": w.klucz, "nazwa": w.nazwa, "tekst": WZNOWIENIE_LIMITU.format(godz=godzina(time.time())),
+            "media": [], "czas": time.strftime("%Y-%m-%d %H:%M:%S"), "zrodlo": "limit",
+            "chat_id": w.czat or "", "watek": w.watek or ""})
 
     def na_limicie(self, t: Tura, wszystkie: list[tuple[Path, dict]], sekundy: int) -> None:
         """Tura padła na limicie konta: wiadomości zostają w nowe/ (bez znaku „włączony”), stan skrzynki `limit`,
@@ -1129,13 +1152,9 @@ class Sesja:
         do = float(lim.get("do") or 0) + LIMIT_ZAPAS_S
         if time.time() < do:
             return do
-        w = self.w
-        rdzen.zapisz_stan(w, limit=None)
-        rdzen.zapisz_atomowo(w.nowe / f"limit-{int(time.time())}.json", {
-            "dopisek": w.klucz, "nazwa": w.nazwa, "tekst": WZNOWIENIE_LIMITU.format(godz=godzina(time.time())),
-            "media": [], "czas": time.strftime("%Y-%m-%d %H:%M:%S"), "zrodlo": "limit",
-            "chat_id": w.czat or "", "watek": w.watek or ""})
-        log(w, "limit konta odnowiony: wznawiam pracę")
+        rdzen.zapisz_stan(self.w, limit=None)
+        self.wiadomosc_wznowienia()
+        log(self.w, "limit konta odnowiony: wznawiam pracę")
         return None
 
     def oddaj(self, t: Tura, tekst: str) -> None:
@@ -1244,6 +1263,7 @@ class Sesja:
                         self.zamknij_proces()
                     time.sleep(min(5.0, max(0.2, do - time.time())))
                     continue
+                self.wznow_po_ostrzezeniu()
                 wszystkie = wczytaj(self.w)
                 if wszystkie:
                     self.tura_z(wszystkie)
@@ -1446,7 +1466,10 @@ def wez_blokade(blok) -> bool:
 def skrzynka(w, wyslij=telegram) -> int:
     import fcntl
     w.katalogi()
-    if not rdzen.czekajace(w) and not rdzen.komendy_czekajace(w):
+    st = rdzen.czytaj_stan(w)
+    wznow = isinstance(st.get("wznow_o"), (int, float)) and time.time() >= st["wznow_o"]
+    # limit konta albo odnowienie po ostrzeżeniu: skrzynka rusza bez wiadomości (ponowienie co 2 min ją budzi)
+    if not rdzen.czekajace(w) and not rdzen.komendy_czekajace(w) and not st.get("limit") and not wznow:
         return 0
     with w.blokada.open("a") as blok:
         if not wez_blokade(blok):
