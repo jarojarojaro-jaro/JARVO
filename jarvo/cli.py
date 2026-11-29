@@ -189,6 +189,8 @@ def _parser() -> argparse.ArgumentParser:
     android.dodaj_polecenia(sub)
     from . import telefon                   # telefon przez PHONEUSE (serwer MCP phone): jarvo telefon status|on|off|przydziel
     telefon.dodaj_polecenia(sub)
+    from . import local_ai                  # własne modele (llama-swap na GPU) w wyborze modelu: jarvo local-ai status|on|off
+    local_ai.dodaj_polecenia(sub)
     from . import sesje_omp                 # sesje omp z sesje.json (centrum 1d): jarvo sesja <klucz> stan|terminal|skrzynka
     sesje_omp.dodaj_polecenia(sub)
     from . import stan                      # stan instalacji jednym poleceniem: jarvo stan [temat…]

@@ -301,14 +301,15 @@ def plik_powloki(u: Uklad, agent: str) -> Path:
 
 def ustawienia_profili(u: Uklad, agenci: list[str]) -> dict:
     """Klucze configu profili zależne od instalacji (dla install_fleet.py --ustawienia-profili); z włączonym
-    `jarvo telefon` także serwer MCP phone w jarvo i u agentów z przydziałem telefonu (wzór w jarvo/telefon.py)."""
+    `jarvo telefon` także serwer MCP phone w jarvo i u agentów z przydziałem telefonu (wzór w jarvo/telefon.py),
+    a z `jarvo local-ai` dostawca Local AI we wszystkich profilach (jarvo/local_ai.py)."""
     profile: dict[str, dict] = {}
     if WINDOWS:
         profile = {a: {"terminal.shell_init_files": [str(plik_powloki(u, a))]} for a in agenci}
-    from . import telefon
+    from . import local_ai, telefon
     for agent, klucze in telefon.klucze_profili(u, agenci).items():
         profile.setdefault(agent, {}).update(klucze)
-    return {"wersja": 1, "wszystkie": dict(KLUCZE_WSZYSTKICH), "profile": profile}
+    return {"wersja": 1, "wszystkie": {**KLUCZE_WSZYSTKICH, **local_ai.klucze(u)}, "profile": profile}
 
 
 def przygotuj_powloki(u: Uklad, agenci: list[str]) -> None:

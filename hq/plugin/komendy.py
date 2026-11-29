@@ -1114,7 +1114,9 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
         tylko_panel(request)
         sil = s()
         k, _ = await asyncio.to_thread(kontekst, sil, wid, None)
-        return {"opcje": await wyk.opcje(k)}
+        # na pętli silnika: klient bramy (httpx) należy do niej; z pętli panelu po restarcie bramy padał na
+        # „Event bound to a different event loop” (29.11: wybór modelu Jarva dawał 500)
+        return {"opcje": await sil.wykonaj(wyk.opcje(k))}
 
     @trasa("POST", "/komendy")
     @obsluga

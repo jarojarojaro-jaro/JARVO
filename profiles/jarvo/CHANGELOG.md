@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- `jarvo local-ai on` dodaje własne modele (serwer zgodny z OpenAI, np. llama-swap na GPU) jako dostawcę „Local AI” w wyborze modelu Jarva i agentów.
+- Wybór modelu w rozmowie Jarva nie pada po restarcie bramy, a restart bramy z `jarvo telefon` i `jarvo local-ai` czeka na koniec trwających rozmów.
 - Pasek pracy pokazuje przycisk „Na żywo” z ostatnim urządzeniem rozmowy z ostatnich 30 minut, także gdy bieżąca tura nie ma jeszcze kroku na urządzeniu.
 - Dwaj własni specjaliści właściciela (finansowanie i hackathony) przeszli z publicznej floty do jego prywatnej nakładki, a prywatny numer właściciela wpisują tylko agenci z `prywatny_numer: true` we `fleet.yaml`.
 - Sesja omp po ostrzeżeniu o limicie konta sama wraca do pracy po odnowieniu okna (także gdy skrzynka nie ma wiadomości), a ostrzeżenie nie przychodzi z danych sprzed odnowienia.

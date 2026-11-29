@@ -330,6 +330,14 @@ def restart_gdy_wolno(u: Uklad, co: str) -> int:
               f"pracę. {co} zadziała po następnym restarcie bramy albo po jarvo update. Gdy karty się skończą: "
               "jarvo serwis --restart brama.")
         return 0
+    # rozmowy i tury agentów (praca.json panelu, świeży): 29.11 `jarvo local-ai on` zrestartowało bramę w środku tury
+    # Jarva, bo sprawdzało tylko karty kanbana
+    praca = srodowisko.wczytaj_json(u.dane / "jarvo" / "state" / "praca.json") or {}
+    if isinstance(praca, dict) and praca.get("aktywne") and time.time() - float(praca.get("at") or 0) < 120:
+        print(f"Brama Jarva bez restartu: trwa praca ({', '.join(praca.get('opis') or [])[:200]}), restart by ją "
+              f"przerwał. {co} zadziała po następnym restarcie bramy albo po jarvo update; gdy agenci skończą: "
+              "jarvo serwis --restart brama.")
+        return 0
     wynik = zrestartuj_brame(u)
     if wynik == "zrestartowana":
         print(f"Brama Jarva zrestartowana przez nadzorcę: {co} działa.")
