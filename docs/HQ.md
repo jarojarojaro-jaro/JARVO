@@ -812,7 +812,13 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     → `przyjety` → `pracuje` → koniec), a po restarcie dashboardu `dopisany` omp śledzi dalej `_omp_petla`. Tura omp
     w panelu idzie na żywo: w trakcie tury `_omp_petla` co 0,05 s sprawdza samym `stat` rozmiar pliku tury
     (`tura/<id>.jsonl`) i czyta ogon tylko przy przyroście, a delty jednej partii idą od razu; stan skrzynki, wpis
-    i gorące pola czyta najwyżej co 0,5 s (wiadomość czekająca w skrzynce tylko tak). Linia `koniec` pliku tury
+    i gorące pola czyta najwyżej co 0,5 s (wiadomość czekająca w skrzynce tylko tak). Skrzynka pisze turę na żywo jak
+    terminal omp: delty tekstu (`delta`) i myślenia (`mysl_d` z `od` = startem myśli) sklejone najwyżej 50 ms
+    (`SCALANIE_S`), na końcu myśli cała zredagowana (`mysl`, ten sam `od`), wyjście narzędzia w trakcie najwyżej co
+    0,3 s bez powtórek (`WYJSCIE_S`, ostatnie czekające idzie po odstępie, nie ginie). Panel robi z myśli jeden krok
+    „myślę” (`kid`, `trwa`), który rośnie ramkami `przebieg.krokd`, a koniec myśli (albo start narzędzia) zwija go
+    ramką `zmiana`; myśl Hermesa (`reasoning.available`, brama daje ją całą po wywołaniu modelu) to taki sam krok,
+    od razu skończony. Linia `koniec` pliku tury
     kończy przebieg od razu (`ok` = `gotowe`, nieudana z polem `blad` = `blad` z tym komunikatem albo `zatrzymane`
     po Stopie), bez czekania na przeniesienie wiadomości; nieudana bez `blad` (stara skrzynka, sprzątanie po
     padniętej) albo z `ponowi` (restart skrzynki, wiadomości ruszą znowu) i brak wiadomości przez 10 s rozstrzyga
@@ -858,7 +864,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   aplikacji, `silnik`), `reset`, globalne `watek.zmiana`, `watek.usuniety`, `agenci.zmiana`, `aktualizacja`
   i wątkowe (tylko dla subskrybentów wątku) `watek.wpis`, `watek.os` (`pelny` po kompresji), `przebieg.stan`,
   `przebieg.delta` (Hermes: sklejane do 30 ms; omp: partia ogona od razu; czekający tekst zawsze przed każdą inną
-  ramką przebiegu), `przebieg.komentarz`, `przebieg.mysl`, `przebieg.narzedzie` (start po tekście z
+  ramką przebiegu), `przebieg.komentarz`, `przebieg.krokd` (delta myśli kroku `kid`, do sklepu raz na klatkę jak
+  `przebieg.delta`), `przebieg.narzedzie` (fazy `start`, `wyjscie`, `koniec` i `zmiana` kroku `kid`; start po tekście z
   `granica: [indeks, ts]`: indeks = długość tekstu wysłanego do tej chwili w jednostkach UTF-16; migawka przebiegu ma te same
   `granice`),
   `przebieg.podagent`, `przebieg.zgoda`, `przebieg.koniec`. Subskrypcje kart przeglądarki:
@@ -879,9 +886,12 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   (wiadomość spoza aplikacji), `kompresja`, `blad_tury`, `luka` (sesja rodowodu usunięta). Obcy dopisek pokazujemy
   bez znacznika Hermesa. Odpowiedź asystenta bez linii `[SILENT]` (cicha odpowiedź na budzenie, `scalanie.bez_ciszy`);
   sama cisza nie daje pozycji. Pozycje trwającej tury
-  mają `w_toku` i wracają po kursorze `po`, aż się skończy. Kursor jest nieprzezroczysty; zmiana pokolenia kompresji =
-  `pelny: true`. Członek, którego state.db nie da się przeczytać (zmieniony schemat Hermesa), wypada z osi
-  z `niedostepni: [agent]` zamiast błędu całej osi.
+  mają `w_toku` i wracają po kursorze `po`, aż się skończy. Oś rozmówcy omp to okno ostatnich 200 wpisów pliku sesji:
+  pozycje mają stały numer wpisu z czytnika (`n`, nie miejsce w oknie), więc `po` przynosi nowe wpisy także przy
+  długiej sesji, a otwarta grupa kroków na końcu (tura w toku) wraca jeszcze raz (28.11: indeks w oknie stał w miejscu,
+  `po` po turze Operatora wracał pusty i skończony żywy dymek zostawał zamiast odpowiedzi). Kursor jest
+  nieprzezroczysty; zmiana pokolenia kompresji = `pelny: true`. Członek, którego state.db nie da się przeczytać
+  (zmieniony schemat Hermesa), wypada z osi z `niedostepni: [agent]` zamiast błędu całej osi.
 - **Obserwator plików** (`hq/plugin/obserwator.py`, co 1 s, co 0,5 s przy pracy): state.db członków (przedłużenie
   rodowodu po kompresji z rotacją, nowe wiersze spoza naszej tury = `watek.os`; nieprzeczytane i podgląd tylko
   o wiadomości agenta wśród nich: odpowiedź kończąca turę bez `tool_calls` i bez samej ciszy `[SILENT]` albo raport
@@ -1176,16 +1186,23 @@ innych kanałów etap 6.
   dymek na agenta, zawsze na samym dole wątku: tekst z delt (po przeładowaniu z `tekst_dotad` migawki, bez rwania),
   kropki pisania i kroki, w układzie odpowiedzi z osi (tekst sprzed narzędzi to komentarze w krokach według `granice`
   przebiegu, w treści tekst po ostatnim narzędziu, akcje od początku), więc odpowiedź staje na miejscu dymka bez
-  przeskoku. Wiadomość, która czeka (kolejka panelu, skrzynka sesji omp za trwającą turą albo terminalem, cudza tura),
+  przeskoku. Czerwony sygnał pracy (kropka na osi i krawędź treści, `is-zywy`) ma tylko dymek trwającej tury; dymek
+  skończonej tury, który czeka na odpowiedź z osi, wygląda jak odpowiedź. Oś dostaje szkielety przebiegów
+  (`Os.szkielety`: bez tekstu i kroków, które zmienia każda delta), a dymek czyta swój przebieg ze sklepu po id, więc
+  delta tekstu, myśli albo wyjścia rysuje tylko dymek, nie cały wątek. Wiadomość, która czeka (kolejka panelu,
+  skrzynka sesji omp za trwającą turą albo terminalem, cudza tura),
   nie ma pustego dymka agenta, tylko linię „Czeka w kolejce” (powód i przyciski kolejki) pod sobą (28.11: przy Kernelu
   w pracy każda dosłana wiadomość miała pusty dymek „Kernel ▪▪▪”). Stan, czas
   i **Zatrzymaj** pokazuje raz pasek nad kompozytorem; pod dymkiem zostaje tylko to, czego pasek nie mówi („trwa
-  dłużej niż zwykle”, „Zatrzymane · Ponów”). Kroki: w trybie Prosty jedna linia
+  dłużej niż zwykle”, „Zatrzymane · Ponów”). Kroki: w trakcie tury lista otwarta jak w terminalu omp, ale rozwinięty
+  jest tylko bieżący krok (myśl, która właśnie się pisze, albo narzędzie z wyjściem na żywo); każdy skończony krok to
+  jedna linia (godzina, narzędzie albo „myślę”, skrót) rozwijana stuknięciem, a widać ostatnie 6 linii, reszta pod
+  „Pokaż wcześniejsze” (28.11 właściciel: „po każdym kroku ma się zwijać”). Po turze w trybie Prosty jedna linia
   „12 kroków · 2:05” do rozwinięcia, bez licznika błędów narzędzi (błędny krok widać na rozwiniętej liście),
   w Szczegółach lista z podglądem wyników i liczba błędów (`ustawienia.szczegoly`). Każdy krok z adresem rozwija
   się osobno jak w terminalu: myśl, polecenie i argumenty, diff, wynik z **Pokaż więcej** (`GET /rozmowy/<id>/krok`);
   kroki żywego dymka rozwijają się, gdy tura stanie na osi (strumień bramy i plik tury omp nie niosą wpisu
-  z wywołaniem; do tego czasu krok pokazuje nazwę i intencję jak dotąd). Błąd tury
+  z wywołaniem; do tego czasu krok pokazuje nazwę i intencję, myśl i komentarz swój tekst). Błąd tury
   jednym zdaniem po polsku z wielkiej litery (`blad.komunikat` z przebiegu: znana przyczyna, np. „Model przestał
   odpowiadać”, inaczej „Praca się nie udała”), surowy komunikat zwinięty pod **Szczegóły** (`blad.szczegoly`),
   przyciski **Ponów** (`POST /przebiegi/<id>/ponow`) i, gdy to wina klucza albo modelu, Klucze/Modele. Karta błędu
@@ -1278,8 +1295,10 @@ innych kanałów etap 6.
   ma najwyżej 50 kolumn (szersza zostaje tekstem) i 10 000 komórek (najwyżej 500 wierszy; dalsze linie idą zwykłym tekstem).
   Listy numerowane i punktowane mają własne znaczniki (liczby, kropki, kółka na drugim poziomie).
   Wiadomość dłuższa niż 200 KB idzie zwykłym tekstem. Przy strumieniu stały początek (do ostatniej pustej linii poza
-  kodem) jest parsowany raz, ogon przy każdej zmianie; delty tekstu wchodzą do sklepu najwyżej raz na klatkę animacji
-  (`Strumien` w `11-strumien.js` skleja `przebieg.delta` do `requestAnimationFrame`, z zapasem `setTimeout` 100 ms, bo
+  kodem, liczony przyrostowo `Md.granice`) jest parsowany raz, w kawałkach po ok. 4 KB (nowy kawałek tylko na pustej
+  linii bez wcięcia i znaku listy), więc nowy akapit długiej odpowiedzi parsuje ostatni kawałek, a nie całość; ogon
+  przy każdej zmianie; delty tekstu wchodzą do sklepu najwyżej raz na klatkę animacji
+  (`Strumien` w `11-strumien.js` skleja `przebieg.delta` i `przebieg.krokd` do `requestAnimationFrame`, z zapasem `setTimeout` 100 ms, bo
   schowana karta wstrzymuje klatki, a każda inna ramka najpierw wpisuje czekające delty). Bloki kodu z **Kopiuj**; globalny styl `code` Hermesa jest
   zresetowany pod `.jarvo-app`.
 - **Eksport**: menu wątku → **Eksportuj (Markdown)** pobiera `GET /rozmowy/<id>/eksport` (sekcja 2e) jako plik.
@@ -1473,7 +1492,13 @@ innych kanałów etap 6.
   Mózgu to od 22.11 prosta sieć SVG w `mozg.js` (budżet 21 KB; pakiet `app-kosmos` z czarną dziurą usunięty, właściciel: „ma być prosty i czytelny”). Pliki rdzenia nie mogą
   sięgać do nazw z pakietów inaczej niż przez `Zasoby.wez`, a pakiety nie zmieniają `let` rdzenia (język ustawia
   `ustawJezyk`). 28.11: budżet rdzenia JS 100 → 101 KB (ok. 100,4 KB gzip: jeden dymek pracy na dole wątku z podziałem
-  tekstu jak na osi, linia kolejki przy wiadomości, delty w klatce animacji, szybkie wznowienie strumienia).
+  tekstu jak na osi, linia kolejki przy wiadomości, delty w klatce animacji, szybkie wznowienie strumienia). Pakiety
+  widoków idą też w tle: 3 s po starcie aplikacja wczytuje po kolei w bezczynności (`requestIdleCallback`)
+  `osfloty` (z `raporty`), `ustawienia`, `stopka` i Mózg (`Zasoby.wTle`; bez tego przy `navigator.connection.saveData`),
+  więc pierwsze wejście w te widoki nie czeka na pobranie i wykonanie pakietu. Teksty widoków na żądanie (PL i EN)
+  idą z ich pakietami jako `Object.assign(SLOWNIK.…)`: Oś floty, Ustawienia (`62-ustawienia.js`) i Aktualizacje
+  (`64-raporty.js`; w rdzeniu zostają `rap.tytul`, `rap.nowe`, `rap.rutyna` z paska i osi rozmowy); 28.11 to zdjęło
+  z rdzenia ok. 2,2 KB gzip (bloki `Object.assign` w `04-i18n.js` szły z rdzeniem w obu językach).
 
 ### Limity planów (stopka kompozytora)
 
@@ -1515,7 +1540,12 @@ strumienia `flota.os`; baza i źródła po stronie serwera opisuje rozdział zbi
 - **Na żywo:** `flota.os` scala wpisy po id (starsza `zmieniono_at` nie cofa nowszej), nowy wpis dochodzi, gdy jego
   start wypada w oglądanym dniu (w toku: zawsze na dzisiejszym widoku); po ponownym połączeniu strumienia dzień
   wczytuje się od nowa. Czysta logika (`osfPorzadek`, `osfDrzewo`, `osfScal`, `osfSasiedzi`) ma testy w
-  `tests/js/hq_front.test.cjs`.
+  `tests/js/hq_front.test.cjs`. Wydajność (28.11 pomiar na telefonie, CPU 4×): wpis bez zmienionej wartości zostaje
+  tym samym obiektem (także po ponownym wczytaniu dnia), linia (`OsfWiersz`) i kalendarz to `React.memo`, więc
+  zdarzenie, rozwinięcie, litera w polu szukania i tyknięcie minuty (tylko linie w toku) rysują tylko to, co się
+  zmieniło; nazwy dni i formaty dat z pamięci (`nazwaDnia`, `formatDnia` w `64-raporty.js`); linie poza ekranem bez
+  układu i malowania (`content-visibility: auto`); ostatnio oglądane dni i pełne wpisy w pamięci karty (ponowne wejście
+  i powrót do dnia rysują się od razu, lista z serwera podmienia je w tle, niezmieniony wpis rozwija się bez zapytania).
 - **Dni:** ‹ › i ←/→ po dniach z wpisami i dziś, „Dziś” poza dzisiejszym dniem, obok kalendarz miesiąca (dni z
   zadaniami jasne z kropką); układ, nagłówek i kalendarz jak w Aktualizacjach. Średnia szerokość (≤ 1023 px kontenera)
   chowa wynik w linii (jest w rozwinięciu); telefon (≤ 760 px): kalendarz pod datą; poniżej 640 px linia na dwa rzędy
@@ -1623,7 +1653,10 @@ otwiera ostatni dzień z raportami (tego rodzaju przy filtrze).
   `{ts, rodzaj, nowy, blad}` bez treści, rodzaje, najnowszy), `POST /raporty/przeczytane {do}` (znacznik tylko
   rośnie); GET tylko z karty panelu. `GET /app` ma `raporty: {nieprzeczytane, przeczytane_do}`; strumień:
   `raporty.nowe` (nowy raport, otwarty widok wczytuje się na nowo) i `raporty.licznik`.
-- **Pakiet** `raporty` (`hq/web/src/64-raporty.js`, style w bloku „@@pakiet raporty”) ładuje się po wejściu w widok.
+- **Pakiet** `raporty` (`hq/web/src/64-raporty.js`, style w bloku „@@pakiet raporty”) ładuje się po wejściu w widok
+  (albo w tle po starcie razem z osią floty). Ostatnie odpowiedzi kalendarza (miesiąc) i dni (dzień z rodzajem) są
+  w pamięci karty: ponowne wejście i powrót do dnia rysują się od razu, świeże dane podmieniają je w tle; raport to
+  `React.memo`, nazwy dni i formaty dat z pamięci.
 - **Raport w rozmowie**: rutyna z `attach_to_session` wpisuje raport do sesji tematu agenta jako wiadomość użytkownika
   `[Cron delivery: <rutyna>]`; oś (`scalanie.py`, rodzaj `rutyna`) pokazuje ją jako wiadomość agenta ze znacznikiem
   „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”. Telegram: temat UPDATES dostaje kopię
@@ -1641,7 +1674,9 @@ Wiedza Jarva w aplikacji, poukładana w kilka głównych części (19.11 właśc
 w które wchodzą wszystkie notatki”), od 22.11 jako jedna mapa-neuron (właściciel: „widać od razu wszystkie kropki
 i jak się klika, to przybliża na te kropki”, „niech będzie neural, to wszystko połączone… każda sekcja swój kolor…
 jak się łączą, to gradientowo… smooth”, „jak się kliknie na pojedynczą notatkę, to niech się otworzy jej page już
-z tekstem i jakieś edytuj”). Pakiet `mozg` ładuje się dopiero po wejściu w widok.
+z tekstem i jakieś edytuj”). Pakiet `mozg` ładuje się po wejściu w widok albo w tle po starcie aplikacji. Mapa źródła
+(węzły, linki, sąsiedzi) zostaje w pamięci karty (`MOZG_DANE`): ponowne wejście w Mózg rysuje ją od razu, a świeży graf
+z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: węzły z datami, liczba linków).
 
 - **Kod.** `hq/web/src/63-mozg.js` (widok `MozgWidok`, części, grupy, strona notatki `MozgStrona`, „Edytuj”
   (`MozgUwaga`, `MozgPamiec`), szukanie; czyste funkcje `mozgMapa`, `mozgSekcje`, `mozgKolejnosc`, `mozgSzukaj`,

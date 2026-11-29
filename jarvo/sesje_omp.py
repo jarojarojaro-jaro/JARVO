@@ -64,6 +64,8 @@ NA_RAZ = 6
 CZEKA_POWIADOM = 120
 BEZCZYNNA_S = 300.0          # proces RPC bez pracy (wpis bez `zamykaj_bezczynna_min`): potem koniec, sesja wolna
 TIK_S = 0.25                 # co tyle skrzynka patrzy w nowe/, komendy/ i prośby, czekając na zdarzenia omp
+SCALANIE_S = 0.05            # delty tekstu i myślenia sklejane w jedną linię pliku tury (panel czyta ogon co 0,05 s)
+WYJSCIE_S = 0.3              # wyjście narzędzia w trakcie najwyżej co tyle; ostatnie czekające idzie po odstępie
 ZATRZYMAJ_S = 15.0           # abort bez końca tury przez tyle sekund → SIGTERM dla omp
 OBRAZ_MAKS = 700_000         # większy obraz idzie tylko ścieżką w tekście (ramka RPC ≤ 1 MiB po base64)
 MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
@@ -451,32 +453,87 @@ class Tura:
         self.koniec = False
         self.f = None
         self.mysl: list[str] = []                  # myślenie modelu od ostatniego kroku (panel pokazuje je jak terminal)
-        self.wyjscie_at: dict[str, float] = {}     # id wywołania → ostatni zapis wyjścia na żywo (najwyżej co sekundę)
+        self.mysl_od: float | None = None          # start bieżącej myśli (krok „myślę” w panelu, na żywo `mysl_d`)
+        self.bufor: list = []                      # [typ, tekst] delt tekstu (`delta`) i myślenia (`mysl_d`) do zapisu
+        self.bufor_at = 0.0                        # monotoniczny czas pierwszej delty w buforze
+        self.wyjscie_at: dict[str, float] = {}     # id wywołania → ostatni zapis wyjścia na żywo (najwyżej co WYJSCIE_S)
+        self.wyjscie_tekst: dict[str, str] = {}    # id wywołania → ostatnie zapisane wyjście (bez powtórek)
+        self.wyjscie_czeka: dict[str, dict] = {}   # id wywołania → wyjście czekające na odstęp WYJSCIE_S
 
     def klucze(self) -> list[str]:
         return [str(m.get("klucz")) for _, m in self.partia if m.get("klucz")]
 
     def _zapisz(self, z: dict) -> None:
         if self.f is not None:
+            if z.get("typ") not in ("delta", "mysl_d"):
+                self._wypchnij()                   # delty przed każdą inną linią: kolejność jak w turze
             if z.get("typ") in ("narzedzie", "narzedzie_koniec", "mysl"):   # czas kroku przeżywa restart panelu
                 z = {**z, "t": round(time.time(), 3)}
             self.f.write(json.dumps(z, ensure_ascii=False) + "\n")
             self.f.flush()
 
+    def _delta(self, typ: str, tekst: str) -> None:
+        """Delta tekstu albo myślenia: sklejana z kolejnymi tego samego typu najwyżej SCALANIE_S (jedna linia pliku na
+        ok. 50 ms zamiast linii na token), inny typ albo inna linia zapisuje bufor od razu."""
+        if self.bufor and self.bufor[-1][0] != typ:
+            self._wypchnij()
+        if not self.bufor:
+            self.bufor_at = time.monotonic()
+            self.bufor.append([typ, tekst])
+        else:
+            self.bufor[-1][1] += tekst
+        if time.monotonic() - self.bufor_at >= SCALANIE_S:
+            self._wypchnij()
+
+    def _wypchnij(self) -> None:
+        bufor, self.bufor = self.bufor, []
+        for typ, tekst in bufor:
+            z = {"typ": typ, "tekst": tekst}
+            if typ == "mysl_d":                    # na żywo z redakcją kawałka; całość zredagowana w linii `mysl`
+                z.update(tekst=ochrona.utajnij_krok(tekst), od=self.mysl_od)
+            self._zapisz(z)
+
+    def termin(self, maks: float) -> float:
+        """Ile najwyżej czekać na następne zdarzenie omp: do zapisu sklejonych delt albo czekającego wyjścia."""
+        teraz, t = time.monotonic(), maks
+        if self.bufor:
+            t = min(t, self.bufor_at + SCALANIE_S - teraz)
+        for ident in self.wyjscie_czeka:
+            t = min(t, self.wyjscie_at.get(ident, 0) + WYJSCIE_S - teraz)
+        return max(0.005, t)
+
+    def w_terminie(self) -> None:
+        """Po każdym zdarzeniu i tiku: sklejone delty po SCALANIE_S, czekające wyjście po WYJSCIE_S."""
+        teraz = time.monotonic()
+        if self.bufor and teraz - self.bufor_at >= SCALANIE_S:
+            self._wypchnij()
+        for ident, z in list(self.wyjscie_czeka.items()):
+            if teraz - self.wyjscie_at.get(ident, 0) >= WYJSCIE_S:
+                del self.wyjscie_czeka[ident]
+                self._wyjscie(z)
+
+    def _wyjscie(self, z: dict) -> None:
+        self.wyjscie_at[z["id"]], self.wyjscie_tekst[z["id"]] = time.monotonic(), z["tekst"]
+        self._zapisz({**z, "tekst": ochrona.utajnij_krok(z["tekst"][-1500:])})
+
     def _mysl(self) -> None:
+        """Koniec myśli: cała zredagowana (`od` = start, ten sam krok co delty `mysl_d`); pusta tylko po deltach."""
         tekst = "".join(self.mysl).strip()
-        self.mysl = []
-        if tekst:
-            self._zapisz({"typ": "mysl", "tekst": ochrona.utajnij_krok(tekst[-2000:])})
+        od, self.mysl, self.mysl_od = self.mysl_od, [], None
+        if tekst or od is not None:
+            self._zapisz({"typ": "mysl", "tekst": ochrona.utajnij_krok(tekst[-2000:]), "od": od})
 
     def zdarzenie(self, e: dict) -> None:
         typ = e.get("type")
         if typ == "message_update":
             a = e.get("assistantMessageEvent") or {}
             if a.get("type") == "text_delta" and a.get("delta"):
-                self._zapisz({"typ": "delta", "tekst": str(a["delta"])})
+                self._delta("delta", str(a["delta"]))
             elif a.get("type") == "thinking_delta" and a.get("delta"):
+                if self.mysl_od is None:
+                    self.mysl_od = round(time.time(), 3)
                 self.mysl.append(str(a["delta"]))
+                self._delta("mysl_d", str(a["delta"]))
             elif a.get("type") in ("thinking_end", "toolcall_start", "text_start"):
                 self._mysl()
         elif typ == "tool_execution_start":
@@ -490,17 +547,21 @@ class Tura:
             self._zapisz(z)
         elif typ in ("tool_execution_update", "tool_execution_end"):
             ident = str(e.get("toolCallId") or "")
-            teraz = time.monotonic()
-            if typ == "tool_execution_update" and teraz - self.wyjscie_at.get(ident, 0) < 1.0:
-                return
-            self.wyjscie_at[ident] = teraz
             tekst = _tekst_wyniku(e.get("result") if typ == "tool_execution_end" else e.get("partialResult"))
             z = {"typ": "wyjscie" if typ == "tool_execution_update" else "narzedzie_koniec", "id": ident,
-                 "nazwa": str(e.get("toolName") or ""), "tekst": ochrona.utajnij_krok(tekst[-1500:])}
-            if typ == "tool_execution_end":
-                z["blad"] = bool(e.get("isError"))
-            if tekst or typ == "tool_execution_end":
-                self._zapisz(z)
+                 "nazwa": str(e.get("toolName") or ""), "tekst": tekst}
+            if typ == "tool_execution_update":
+                if not tekst or tekst == self.wyjscie_tekst.get(ident):
+                    return
+                if time.monotonic() - self.wyjscie_at.get(ident, 0) >= WYJSCIE_S:
+                    self.wyjscie_czeka.pop(ident, None)
+                    self._wyjscie(z)
+                else:
+                    self.wyjscie_czeka[ident] = z      # ostatnie wyjście nie ginie: zapis po odstępie (w_terminie)
+                return
+            self.wyjscie_czeka.pop(ident, None)
+            self.wyjscie_tekst.pop(ident, None)
+            self._zapisz({**z, "tekst": ochrona.utajnij_krok(tekst[-1500:]), "blad": bool(e.get("isError"))})
         elif typ == "message_end":
             m = e.get("message") or {}
             tekst = _tekst(m)
@@ -867,7 +928,8 @@ class Sesja:
                         if self.rpc is None:
                             t.padl(0, "")
                             break
-                        self.krok(TIK_S)
+                        self.krok(t.termin(TIK_S))      # sklejone delty i czekające wyjście nie czekają tiku
+                        t.w_terminie()
                         t.pilnuj()
                 except BaseException:                 # restart skrzynki (SIGTERM): wiadomości zostają w nowe/
                     t.blad = "skrzynka zatrzymana w trakcie tury; wiadomości czekają w skrzynce"

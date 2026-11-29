@@ -22,11 +22,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import sys
+import threading
+import time
+from collections import OrderedDict
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Iterator
 
 PREFIKS_JSON = "\x00json:"                    # hermes_state.SessionDB._CONTENT_JSON_PREFIX (treść listowa)
 PRZEDROSTKI_STRESZCZENIA = ("[CONTEXT COMPACTION — ", "[CONTEXT SUMMARY]:")
@@ -64,23 +69,121 @@ def uri_tylko_odczyt(state_db: Path | str) -> str:
 
 
 def _polacz(state_db: Path | str) -> sqlite3.Connection:
-    conn = sqlite3.connect(uri_tylko_odczyt(state_db), uri=True, timeout=5)
+    conn = sqlite3.connect(uri_tylko_odczyt(state_db), uri=True, timeout=5, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA query_only = 1")
     return conn
 
 
+# Pula połączeń tylko do odczytu (proces panelu): otwarcie state.db to parsowanie całego schematu Hermesa (ok. 2–5 ms,
+# kilkadziesiąt tabel, indeksów i wyzwalaczy), a obserwator, pętla rozmówców i oś floty pytają setki razy na minutę.
+# Połączenie wraca do puli po zapytaniu (bez otwartej transakcji: WAL nie trzyma migawki), inny plik pod tą ścieżką
+# (i-węzeł) albo błąd SQLite = nowe połączenie; wolne dłużej niż PULA_BEZCZYNNA_S są zamykane przy następnym użyciu.
+PULA_WOLNYCH = 4
+PULA_BEZCZYNNA_S = 60.0
+PAMIEC_ODCZYTOW = 16             # sesje (i liczniki) w pamięci czytnika, najdawniej użyte wypadają
+_PULA: dict[str, dict] = {}
+_PULA_BLOKADA = threading.Lock()
+
+
+def _tozsamosc(sciezka: str) -> tuple | None:
+    try:
+        st = os.stat(sciezka)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def _zamknij_wszystkie(conns: Iterable[sqlite3.Connection]) -> None:
+    for c in conns:
+        try:
+            c.close()
+        except sqlite3.Error:
+            pass
+
+
+@contextmanager
+def _odczyt(state_db: Path | str) -> Iterator[sqlite3.Connection]:
+    """Połączenie tylko do odczytu z puli procesu (jedno zapytanie albo jedna migawka `BEGIN … ROLLBACK`)."""
+    klucz = os.path.abspath(state_db)           # bez resolve (syscalle): tożsamość pliku sprawdza i-węzeł
+    ident = _tozsamosc(klucz)
+    teraz = time.monotonic()
+    conn = None
+    stare: list[sqlite3.Connection] = []
+    with _PULA_BLOKADA:
+        p = _PULA.get(klucz)
+        if p is not None and p["id"] != ident:
+            stare += [c for c, _t in p["wolne"]]
+            p = None
+        if p is None:
+            p = _PULA[klucz] = {"id": ident, "wolne": []}
+        stare += [c for c, t in p["wolne"] if teraz - t > PULA_BEZCZYNNA_S]
+        p["wolne"] = [(c, t) for c, t in p["wolne"] if teraz - t <= PULA_BEZCZYNNA_S]
+        if p["wolne"]:
+            conn = p["wolne"].pop()[0]
+    _zamknij_wszystkie(stare)
+    if conn is None:
+        conn = _polacz(klucz)
+    ok = False
+    try:
+        yield conn
+        ok = True
+    finally:
+        oddaj = ok and ident is not None and not conn.in_transaction
+        if oddaj:
+            with _PULA_BLOKADA:
+                p = _PULA.get(klucz)
+                oddaj = p is not None and p["id"] == ident and len(p["wolne"]) < PULA_WOLNYCH
+                if oddaj:
+                    p["wolne"].append((conn, time.monotonic()))
+        if not oddaj:
+            _zamknij_wszystkie([conn])
+
+
+def zamknij_pule() -> None:
+    """Zamyka wolne połączenia puli (testy, koniec procesu)."""
+    with _PULA_BLOKADA:
+        stare = [c for p in _PULA.values() for c, _t in p["wolne"]]
+        _PULA.clear()
+    _zamknij_wszystkie(stare)
+
+
+class _Wersje:
+    """`PRAGMA data_version` state.db na jednym stałym połączeniu na plik: liczba zmienia się po każdym zapisie innego
+    połączenia (bramy Hermesa), więc ta sama liczba = te same wiersze i odczyt z pamięci jest dokładny."""
+
+    def __init__(self):
+        self._polaczenia: dict[str, tuple[tuple | None, sqlite3.Connection]] = {}
+        self._blokada = threading.Lock()
+
+    def wersja(self, state_db: Path | str) -> tuple | None:
+        klucz = os.path.abspath(state_db)
+        ident = _tozsamosc(klucz)
+        if ident is None:
+            return None
+        with self._blokada:
+            stare = self._polaczenia.get(klucz)
+            try:
+                if stare is None or stare[0] != ident:
+                    if stare is not None:
+                        _zamknij_wszystkie([stare[1]])
+                    stare = (ident, _polacz(klucz))
+                    self._polaczenia[klucz] = stare
+                return (*ident, int(stare[1].execute("PRAGMA data_version").fetchone()[0]))
+            except sqlite3.Error:
+                if klucz in self._polaczenia:
+                    _zamknij_wszystkie([self._polaczenia.pop(klucz)[1]])
+                return None
+
+
 def sprawdz_schemat(state_db: Path | str) -> list[str]:
     """Brakujące kolumny jako `tabela.kolumna` (pusta lista = schemat zgodny)."""
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         brak = []
         for tabela, kolumny in SCHEMAT_WYMAGANY.items():
             sa = {r[1] for r in conn.execute(f"PRAGMA table_info({tabela})")}
             brak += [f"{tabela}.{k}" for k in kolumny if k not in sa]
         return brak
-    finally:
-        conn.close()
 
 
 def tekst_tresci(content: Any) -> str:
@@ -177,11 +280,8 @@ def normalizuj(m: dict, sesja_id: str) -> dict:
 
 
 def _sesja_istnieje(state_db: Path | str, sesja_id: str) -> bool:
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         return conn.execute("SELECT 1 FROM sessions WHERE id = ?", (sesja_id,)).fetchone() is not None
-    finally:
-        conn.close()
 
 
 # ----------------------------------------------------------------------------------------------- droga zapasowa
@@ -254,8 +354,7 @@ def projektuj(m: dict) -> dict:
 
 def czytaj_zapasowo(state_db: Path | str, sesja_id: str) -> list[dict] | None:
     """Pozycje sesji przez surowy SQL tylko do odczytu; None = sesji nie ma (usunięta przez Hermesa)."""
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (sesja_id,)).fetchone() is None:
             return None
         conn.execute("BEGIN")          # jeden spójny odczyt (WAL: migawka)
@@ -263,8 +362,6 @@ def czytaj_zapasowo(state_db: Path | str, sesja_id: str) -> list[dict] | None:
             wiersze = _wiersze_widoku(conn, sesja_id)
         finally:
             conn.execute("ROLLBACK")
-    finally:
-        conn.close()
     return [normalizuj(projektuj(_jak_hermes(r)), sesja_id) for r in wiersze]
 
 
@@ -315,6 +412,29 @@ class Czytnik:
         if tryb == "hermes" and self._tryb != "hermes":
             raise RuntimeError("projekcja Hermesa niedostępna")
         self._schemat: dict[str, list[str]] = {}
+        self._wersje = _Wersje()
+        self._pamiec: OrderedDict[tuple, tuple] = OrderedDict()
+        self._pamiec_blokada = threading.Lock()
+        self._root_r = self.root.resolve()
+
+    def _z_pamieci(self, sciezka: Path, klucz: tuple, fn: Callable[[], Any]) -> Any:
+        """Wynik `fn` z pamięci, dopóki state.db profilu nie ma nowego zapisu (`_Wersje`): oś długiej rozmowy czytana
+        drugi raz bez zmian w bazie nie przelicza projekcji Hermesa (≈ 3000 wierszy, kilkaset ms)."""
+        wersja = self._wersje.wersja(sciezka)
+        if wersja is not None:
+            with self._pamiec_blokada:
+                jest = self._pamiec.get(klucz)
+                if jest is not None and jest[0] == wersja:
+                    self._pamiec.move_to_end(klucz)
+                    return jest[1]
+        wynik = fn()
+        if wersja is not None:
+            with self._pamiec_blokada:
+                self._pamiec[klucz] = (wersja, wynik)
+                self._pamiec.move_to_end(klucz)
+                while len(self._pamiec) > PAMIEC_ODCZYTOW:
+                    self._pamiec.popitem(last=False)
+        return wynik
 
     @property
     def tryb(self) -> str:
@@ -326,7 +446,7 @@ class Czytnik:
         if not PROFIL_RE.fullmatch(str(profil or "")) or profil not in set(self.agenci()):
             raise ValueError(f"nieznany profil {profil!r}")
         sciezka = (self.root / profil / "state.db").resolve()
-        if self.root.resolve() not in sciezka.parents:
+        if self._root_r not in sciezka.parents:
             raise ValueError(f"profil {profil!r} poza katalogiem profili")
         return sciezka
 
@@ -338,13 +458,18 @@ class Czytnik:
         return self._schemat[profil]
 
     def sesja(self, profil: str, sesja_id: str) -> list[dict] | None:
-        """Pozycje jednej sesji agenta (None = `brak_sesji`). SchematZmieniony, gdy brak wymaganych kolumn."""
+        """Pozycje jednej sesji agenta (None = `brak_sesji`). SchematZmieniony, gdy brak wymaganych kolumn.
+        Lista z pamięci (te same obiekty przy tej samej wersji state.db): wołający jej nie zmieniają."""
         sciezka = self.state_db(profil)
         if not sciezka.exists():
             return None
         brak = self.schemat(profil)
         if brak:
             raise SchematZmieniony(f"{profil}: brak kolumn {', '.join(brak)}")
+        return self._z_pamieci(sciezka, ("sesja", self._tryb, profil, sesja_id),
+                               lambda: self._czytaj_sesje(sciezka, sesja_id))
+
+    def _czytaj_sesje(self, sciezka: Path, sesja_id: str) -> list[dict] | None:
         if self._tryb == "hermes":
             try:
                 return czytaj_hermes(sciezka, sesja_id, home=sciezka.parent)
@@ -402,7 +527,18 @@ class Czytnik:
         return self._sonda(profil, steery_po, list(sesje), od_ts, domyslna=[])
 
     def zuzycie(self, profil: str, sesje: Iterable[str]) -> dict:
-        return self._sonda(profil, zuzycie, list(sesje), domyslna=dict(ZUZYCIE_ZERO))
+        sesje = list(sesje)
+        try:
+            sciezka = self.state_db(profil)
+        except ValueError:
+            return dict(ZUZYCIE_ZERO)
+        if not sciezka.exists():
+            return dict(ZUZYCIE_ZERO)
+        try:
+            return dict(self._z_pamieci(sciezka, ("zuzycie", profil, tuple(sesje)), lambda: zuzycie(sciezka, sesje)))
+        except sqlite3.Error as exc:
+            self.log(f"jarvo-hq: sonda state.db {profil} ({type(exc).__name__})")
+            return dict(ZUZYCIE_ZERO)
 
     @staticmethod
     def tekst_steera(tresc: str) -> str:
@@ -441,12 +577,9 @@ def dzierzawy(state_db: Path | str, sesje: list[str], teraz: float) -> list[dict
     o każdy id rodowodu)."""
     if not sesje:
         return []
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         rows = conn.execute(f"SELECT conversation_id, holder, acquired_at, expires_at FROM session_turn_leases "
                             f"WHERE conversation_id IN ({_w(sesje)}) AND expires_at > ?", (*sesje, teraz)).fetchall()
-    finally:
-        conn.close()
     return [{"sesja_id": r["conversation_id"], "platforma": platforma(r["holder"]), "od": float(r["acquired_at"]),
              "do": float(r["expires_at"])} for r in rows]
 
@@ -454,12 +587,9 @@ def dzierzawy(state_db: Path | str, sesje: list[str], teraz: float) -> list[dict
 def dzierzawy_profilu(state_db: Path | str, teraz: float) -> list[dict]:
     """Wszystkie ważne dzierżawy tur profilu (praca floty do `praca.json`, tury Telegrama na osi floty: `od` = start
     tury, część klucza wpisu osi)."""
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         rows = conn.execute("SELECT conversation_id, holder, acquired_at, expires_at FROM session_turn_leases "
                             "WHERE expires_at > ?", (teraz,)).fetchall()
-    finally:
-        conn.close()
     return [{"sesja_id": r["conversation_id"], "platforma": platforma(r["holder"]), "od": float(r["acquired_at"] or 0),
              "do": float(r["expires_at"])} for r in rows]
 
@@ -475,14 +605,12 @@ def nasz_wiersz(state_db: Path | str, sesje: list[str], sha: str, od_ts: float) 
     Hermes zapisuje go raz, na starcie tury, gdy już trzyma dzierżawę."""
     if not sesje or not sha:
         return None
-    conn = _polacz(state_db)
-    try:
-        for r in conn.execute(f"SELECT id, content FROM messages WHERE session_id IN ({_w(sesje)}) AND role = 'user' "
-                              f"AND timestamp >= ? ORDER BY id", (*sesje, od_ts)):
-            if hashlib.sha256(_tresc_wiersza(r["content"]).encode("utf-8", "surrogatepass")).hexdigest() == sha:
-                return int(r["id"])
-    finally:
-        conn.close()
+    with _odczyt(state_db) as conn:
+        rows = conn.execute(f"SELECT id, content FROM messages WHERE session_id IN ({_w(sesje)}) AND role = 'user' "
+                            f"AND timestamp >= ? ORDER BY id", (*sesje, od_ts)).fetchall()
+    for r in rows:
+        if hashlib.sha256(_tresc_wiersza(r["content"]).encode("utf-8", "surrogatepass")).hexdigest() == sha:
+            return int(r["id"])
     return None
 
 
@@ -490,12 +618,9 @@ def odpowiedz_po(state_db: Path | str, sesje: list[str], po_id: int) -> bool:
     """Czy po wierszu `po_id` jest odpowiedź asystenta z tekstem (przebieg „tylko z osi czasu”)."""
     if not sesje:
         return False
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         return conn.execute(f"SELECT 1 FROM messages WHERE session_id IN ({_w(sesje)}) AND id > ? AND role = 'assistant' "
                             f"AND COALESCE(content, '') != '' LIMIT 1", (*sesje, po_id)).fetchone() is not None
-    finally:
-        conn.close()
 
 
 def wiadomosci_po(state_db: Path | str, sesje: list[str], po_id: int) -> list[tuple[str, str]]:
@@ -506,8 +631,7 @@ def wiadomosci_po(state_db: Path | str, sesje: list[str], po_id: int) -> list[tu
     widoczną już do `po_id` (ten sam `display_order` tej sesji), też."""
     if not sesje:
         return []
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         rows = conn.execute(f"SELECT session_id, role, content, tool_calls, display_kind, display_metadata, display_order "
                             f"FROM messages WHERE session_id IN ({_w(sesje)}) AND id > ? AND role IN ('assistant', 'user')"
                             f"{_WIDOCZNE} ORDER BY id", (*sesje, po_id)).fetchall()
@@ -529,8 +653,6 @@ def wiadomosci_po(state_db: Path | str, sesje: list[str], po_id: int) -> list[tu
                 pozycje.add(poz)
             out.append((r["role"], tekst))
         return out
-    finally:
-        conn.close()
 
 
 def odpowiedz_tury(state_db: Path | str, sesje: list[str], po_id: int, maks: int = 400) -> str:
@@ -538,13 +660,10 @@ def odpowiedz_tury(state_db: Path | str, sesje: list[str], po_id: int, maks: int
     następnego wiersza użytkownika innego niż dopisek (`steer`) i najwyżej `maks` wierszy (wynik wpisu osi floty)."""
     if not sesje or po_id <= 0:
         return ""
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         rows = conn.execute(f"SELECT role, content, tool_calls, display_kind FROM messages WHERE session_id IN "
                             f"({_w(sesje)}) AND id > ? AND role IN ('assistant', 'user'){_WIDOCZNE} ORDER BY id LIMIT ?",
                             (*sesje, po_id, maks)).fetchall()
-    finally:
-        conn.close()
     wynik = ""
     for r in rows:
         if r["role"] == "user":
@@ -560,12 +679,9 @@ def stan_sesji(state_db: Path | str, sesje: list[str]) -> dict:
     """Znak wodny obserwatora: najwyższe id wiadomości i liczba wierszy skompaktowanych (pokolenie kompresji)."""
     if not sesje:
         return {"max_id": 0, "skompaktowane": 0}
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         r = conn.execute(f"SELECT COALESCE(MAX(id), 0), COALESCE(SUM(compacted = 1), 0) FROM messages "
                          f"WHERE session_id IN ({_w(sesje)})", sesje).fetchone()
-    finally:
-        conn.close()
     return {"max_id": int(r[0] or 0), "skompaktowane": int(r[1] or 0)}
 
 
@@ -578,16 +694,13 @@ def zuzycie(state_db: Path | str, sesje: list[str]) -> dict:
     to, co model dostanie w następnym wywołaniu, bez promptu systemowego i narzędzi)."""
     if not sesje:
         return dict(ZUZYCIE_ZERO)
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         r = conn.execute(
             "SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cache_read_tokens), 0), "
             "COALESCE(SUM(cache_write_tokens), 0), COALESCE(SUM(CASE WHEN actual_cost_usd > 0 THEN actual_cost_usd "
             f"ELSE estimated_cost_usd END), 0) FROM sessions WHERE id IN ({_w(sesje)})", sesje).fetchone()
         z = conn.execute("SELECT COALESCE(SUM(LENGTH(COALESCE(content, '')) + LENGTH(COALESCE(tool_calls, ''))), 0) "
                          "FROM messages WHERE session_id = ? AND active = 1 AND compacted = 0", (sesje[-1],)).fetchone()
-    finally:
-        conn.close()
     return {"wejscie": int(r[0] or 0), "wyjscie": int(r[1] or 0), "cache_odczyt": int(r[2] or 0),
             "cache_zapis": int(r[3] or 0), "koszt": float(r[4] or 0), "znaki": int(z[0] or 0)}
 
@@ -596,14 +709,11 @@ def dzieci_kompresji(state_db: Path | str, sesje: list[str]) -> list[tuple[str, 
     """(dziecko, rodzic): sesje potomne rodowodu, których rodzic skończył się kompresją z rotacją."""
     if not sesje:
         return []
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         return [(r[0], r[1]) for r in conn.execute(
             f"SELECT s.id, s.parent_session_id FROM sessions s JOIN sessions p ON p.id = s.parent_session_id "
             f"WHERE s.parent_session_id IN ({_w(sesje)}) AND p.end_reason = 'compression' ORDER BY s.started_at, s.id",
             sesje)]
-    finally:
-        conn.close()
 
 
 def ostatni_uzytkownika(state_db: Path | str, sesje: list[str]) -> tuple[str, str]:
@@ -611,12 +721,9 @@ def ostatni_uzytkownika(state_db: Path | str, sesje: list[str]) -> tuple[str, st
     `steer` = dopisek w trakcie tury)."""
     if not sesje:
         return "", ""
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         r = conn.execute(f"SELECT content, display_kind FROM messages WHERE session_id IN ({_w(sesje)}) "
                          f"AND role = 'user' ORDER BY id DESC LIMIT 1", sesje).fetchone()
-    finally:
-        conn.close()
     return (_tresc_wiersza(r["content"]), str(r["display_kind"] or "")) if r else ("", "")
 
 
@@ -629,12 +736,9 @@ def steery_po(state_db: Path | str, sesje: list[str], od_ts: float) -> list[str]
     dopisek, którego `pending_steer` nie rozstrzygnął)."""
     if not sesje:
         return []
-    conn = _polacz(state_db)
-    try:
+    with _odczyt(state_db) as conn:
         rows = conn.execute(f"SELECT content, display_kind FROM messages WHERE session_id IN ({_w(sesje)}) "
                             f"AND role = 'user' AND timestamp >= ? ORDER BY id", (*sesje, od_ts)).fetchall()
-    finally:
-        conn.close()
     out = []
     for r in rows:
         tresc = _tresc_wiersza(r["content"])

@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Rozmowy z Operatorem i Kernelem w panelu HQ piszą się na żywo jak terminal omp (tekst, myślenie i wyjście narzędzia w trakcie), rozwinięty jest tylko bieżący krok, a każdy skończony zwija się do jednej linii.
+- Panel HQ pokazuje przy Operatorze i Kernelu, ilu ich podagentów pracuje, z nazwą, czasem i ostatnią czynnością każdego.
+- Oś floty, Aktualizacje, Mózg, Ustawienia i pasek rozmówców w panelu HQ działają szybciej przy tym samym wyglądzie: oś przerysowuje tylko zmienione linie, powrót do widoku rysuje się od razu z pamięci, a pakiety widoków wczytują się w tle.
 - Moja odpowiedź w panelu HQ idzie na bieżąco i kończy się razem z Telegramem: „pracuje” znika od razu po końcu tury, odpowiedź staje w miejscu dymka, a wiadomości w kolejce mają linię „Czeka w kolejce” zamiast pustych dymków.
 - Wiadomość z panelu albo Telegrama do sesji omp, która pracuje w turze rozpoczętej przez samo omp (wynik zadania w tle), idzie do niej od razu jako dopisek.
 - Oś floty ma szukanie: w panelu pole nad filtrami (adres `#/os?q=`), w terminalu `jarvo flota os --szukaj <tekst>`, szuka we wszystkich dniach po treści zlecenia, tytule i wyniku bez wielkości liter i polskich znaków („zolw” znajduje „żółw”).

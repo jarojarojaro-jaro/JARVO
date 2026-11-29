@@ -39,11 +39,12 @@ function NaglowekAgenta({ agent, ts, bezposrednio, rutyna }) {
     ${ts ? html`<time title=${czasPelny(ts)}>${Czas.godzina(ts)}</time>` : null}</header>`;
 }
 
-// akcje pod wiadomością (widoczne po najechaniu i przy fokusie; na dotyku zawsze): Kopiuj, Odpowiedz: <agent>
-function AkcjeWiadomosci({ tekst, agent, watek, koordynator }) {
+// akcje pod wiadomością (widoczne po najechaniu i przy fokusie; na dotyku zawsze): Kopiuj, Odpowiedz: <agent>.
+// `tekst` może być funkcją (żywy dymek: tekst w chwili kliknięcia, akcje nie rysują się przy każdej delcie)
+const AkcjeWiadomosci = React.memo(function AkcjeWiadomosciW({ tekst, agent, watek, koordynator }) {
   const [ok, setOk] = useState(false);
   const kopiuj = async () => {
-    try { await copyText(tekst); setOk(true); setTimeout(() => setOk(false), 1500); } catch (e) { Komunikaty.pokaz(e.message || String(e), { rodzaj: "blad" }); }
+    try { await copyText(typeof tekst === "function" ? tekst() : tekst); setOk(true); setTimeout(() => setOk(false), 1500); } catch (e) { Komunikaty.pokaz(e.message || String(e), { rodzaj: "blad" }); }
   };
   const etykieta = T(ok ? "md.skopiowano" : "msg.kopiuj");
   return html`<div class="j-msg-akcje">
@@ -51,7 +52,7 @@ function AkcjeWiadomosci({ tekst, agent, watek, koordynator }) {
     ${agent && agent !== koordynator && html`<${Przycisk} rodzaj="cichy" maly ikona="turn" klasa="j-msg-odp"
       onClick=${() => akcje.odpowiedz(watek, agent)}>${T("msg.odpowiedz", { agent: nazwaAgenta(agent) })}</${Przycisk}>`}
   </div>`;
-}
+});
 
 const OBRAZ_DATA = /^data:image\/(png|jpeg|gif|webp);base64,/;
 
@@ -259,57 +260,90 @@ function KrokSzczegoly({ id, watek, krokRef }) {
   </div>`;
 }
 
-// Krok z adresem (`ref`) w wątku rozwija się sam (każdy osobno), reszta zostaje zwykłą linią. Na żywo (`zywe`) jak
-// w terminalu: myśli między krokami i wyjście kroku, który właśnie trwa (23.11 właściciel: „nie widać, co agent robi”).
+// Lista kroków jak w terminalu omp, ale bez ściany (28.11 właściciel: „po każdym kroku ma się zwijać”): rozwinięty jest
+// tylko bieżący krok trwającej tury (myśl, która właśnie się pisze, albo narzędzie z wyjściem na żywo), każdy skończony
+// to jedna linia (godzina, narzędzie albo „myślę”, skrót), rozwijana stuknięciem: krok z adresem (`ref`) pyta serwer
+// o szczegóły (KrokSzczegoly), myśl i komentarz pokazują całość, krok Hermesa bez adresu swój podgląd. Na żywo widać
+// ostatnie KROKI_ZYWE linie, reszta pod „Pokaż wcześniejsze”. Każda linia to osobny komponent (memo): delta myśli
+// i wyjście narzędzia rysują tylko swój krok.
+const KROKI_ZYWE = 6;
+const skrot = (t) => String(t || "").replace(/\s+/g, " ").trim().slice(0, 200);
+
+const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szczegoly, watek, id, przelacz }) {
+  const tekstowy = k.komentarz != null;
+  if (tekstowy && trwa) {       // myśl, która właśnie się pisze: cały tekst, przewinięty na koniec
+    return html`<li class=${cx("is-komentarz", k.mysl && "is-mysl", "is-trwa")}><time>${Czas.godzina(k.ts)}</time>
+      <${TekstNaZywo} tekst=${k.komentarz}/></li>`;
+  }
+  if (tekstowy) {
+    if (!String(k.komentarz).trim()) return null;
+    return html`<li class=${cx("is-komentarz", k.mysl && "is-mysl", !otwarty && "is-linia")}><time>${Czas.godzina(k.ts)}</time>
+      <button type="button" class="j-kroki-o j-kroki-k" aria-expanded=${String(otwarty)} onClick=${() => przelacz(klucz)}>
+        <span>${k.mysl ? html`<b>${T("krok.mysle")}</b> <i>${skrot(k.komentarz)}</i>` : skrot(bezZnacznika(k.komentarz))}</span><${Ikona} n="right" r=${12}/></button>
+      ${otwarty && html`<div class="j-kroki-kom">${k.mysl ? html`<p>${k.komentarz}</p>` : html`<${TrescMd} tekst=${bezZnacznika(k.komentarz)}/>`}</div>`}</li>`;
+  }
+  const zRef = !!(watek && k.ref), zPodgladem = !zRef && !!k.podglad;
+  const opis = html`<b>${czasownik(k)}</b>${k.detail ? ` ${k.detail}` : ""}${k.blad ? html` <span class="j-kroki-blad">· ${T("kroki.blad")}</span>` : null}
+    ${szczegoly && k.czas_ms > 0 && html` <span class="j-kroki-czas">${Czas.trwanie(k.czas_ms / 1000)}</span>`}`;
+  return html`<li class=${cx(k.blad && "is-blad", trwa && "is-trwa", !trwa && !otwarty && !szczegoly && "is-linia")}>
+    <time>${Czas.godzina(k.ts)}</time>
+    ${zRef || zPodgladem ? html`<button type="button" class="j-kroki-o j-kroki-k" aria-expanded=${String(otwarty)} aria-controls=${id}
+        onClick=${() => przelacz(klucz)}><span>${opis}</span><${Ikona} n="right" r=${12}/></button>`
+      : html`<span class="j-kroki-o">${opis}</span>`}
+    ${(szczegoly || trwa || (otwarty && zPodgladem)) && k.podglad && !(otwarty && zRef) && html`<${PodgladKroku} tekst=${k.podglad}/>`}
+    ${otwarty && zRef && html`<${KrokSzczegoly} id=${id} watek=${watek} krokRef=${k.ref}/>`}</li>`;
+});
+
 function KrokiLista({ kroki, szczegoly, watek, zywe }) {
   const [wszystkie, setWszystkie] = useState(false);
   const [rozwiniete, setRozwiniete] = useState(() => new Set());
   const id = useIdJarvo();
-  const przelacz = (ref) => setRozwiniete((s) => {
+  const przelacz = useCallback((klucz) => setRozwiniete((s) => {
     const n = new Set(s);
-    if (n.has(ref)) n.delete(ref); else n.add(ref);
+    if (n.has(klucz)) n.delete(klucz); else n.add(klucz);
     return n;
-  });
-  const widoczne = wszystkie ? kroki : kroki.slice(-KROKI_NAJPIERW);
-  let trwa = -1;
-  if (zywe) for (let i = widoczne.length - 1; i >= 0; i--) if (widoczne[i].komentarz == null) { if (widoczne[i].czas_ms == null) trwa = i; break; }
+  }), []);
+  const start = Math.max(0, kroki.length - (wszystkie ? kroki.length : zywe ? KROKI_ZYWE : KROKI_NAJPIERW));
+  // bieżący krok: ostatni, gdy tura trwa, a on jeszcze się pisze (myśl `trwa`) albo trwa (narzędzie bez czasu)
+  const ost = kroki[kroki.length - 1];
+  const trwa = zywe && ost && (ost.komentarz != null ? !!ost.trwa : ost.czas_ms == null) ? kroki.length - 1 : -1;
+  const linie = [];
+  for (let i = start; i < kroki.length; i++) {
+    const k = kroki[i], klucz = k.kid || k.ref || String(i);
+    linie.push(html`<${KrokLinia} key=${klucz} k=${k} klucz=${klucz} otwarty=${rozwiniete.has(klucz)} trwa=${i === trwa}
+      szczegoly=${szczegoly} watek=${watek} id=${`${id}-${i}`} przelacz=${przelacz}/>`);
+  }
   return html`<div class="j-kroki-l">
-    ${widoczne.length < kroki.length && html`<button type="button" class="j-link" onClick=${() => setWszystkie(true)}>
-      ${T("kroki.wczesniejsze", { n: kroki.length - widoczne.length })}</button>`}
-    <ol>${widoczne.map((k, i) => {
-      if (k.komentarz != null) {
-        return html`<li key=${i} class=${cx("is-komentarz", k.mysl && "is-mysl")}><time>${Czas.godzina(k.ts)}</time><div class="j-kroki-kom"><${TrescMd} tekst=${bezZnacznika(k.komentarz)}/></div></li>`;
-      }
-      const moze = !!(watek && k.ref);
-      const otwarty = moze && rozwiniete.has(k.ref);
-      const opis = html`<b>${czasownik(k)}</b>${k.detail ? ` ${k.detail}` : ""}${k.blad ? html` <span class="j-kroki-blad">· ${T("kroki.blad")}</span>` : null}
-        ${szczegoly && k.czas_ms > 0 && html` <span class="j-kroki-czas">${Czas.trwanie(k.czas_ms / 1000)}</span>`}`;
-      return html`<li key=${i} class=${cx(k.blad && "is-blad", i === trwa && "is-trwa")}>
-      <time>${Czas.godzina(k.ts)}</time>
-      ${moze ? html`<button type="button" class="j-kroki-o j-kroki-k" aria-expanded=${String(otwarty)} aria-controls=${`${id}-${i}`}
-          onClick=${() => przelacz(k.ref)}><span>${opis}</span><${Ikona} n="right" r=${12}/></button>`
-        : html`<span class="j-kroki-o">${opis}</span>`}
-      ${(szczegoly || i === trwa) && k.podglad && !otwarty && html`<${PodgladKroku} tekst=${k.podglad}/>`}
-      ${otwarty && html`<${KrokSzczegoly} id=${`${id}-${i}`} watek=${watek} krokRef=${k.ref}/>`}</li>`;
-    })}</ol></div>`;
+    ${start > 0 && html`<button type="button" class="j-link" onClick=${() => setWszystkie(true)}>
+      ${T("kroki.wczesniejsze", { n: start })}</button>`}
+    <ol>${linie}</ol></div>`;
+}
+
+// myśl, która się pisze, przewinięta na koniec; bez Markdown (zmienia się co klatkę)
+function TekstNaZywo({ tekst }) {
+  const ref = useRef(null);
+  React.useLayoutEffect(() => { if (ref.current) ref.current.scrollTop = ref.current.scrollHeight; }, [tekst]);
+  return html`<div ref=${ref} class="j-kroki-kom"><p>${tekst}</p></div>`;
 }
 
 // wyjście kroku przewinięte na koniec (jak terminal: widać ostatnie linie)
 function PodgladKroku({ tekst }) {
   const ref = useRef(null);
-  useEffect(() => { if (ref.current) ref.current.scrollTop = ref.current.scrollHeight; }, [tekst]);
+  React.useLayoutEffect(() => { if (ref.current) ref.current.scrollTop = ref.current.scrollHeight; }, [tekst]);
   return html`<pre ref=${ref} class="j-kroki-podglad">${tekst}</pre>`;
 }
 
 // Prosty: zwinięta linia „12 kroków · 2:05” (przy trwającej pracy też ostatni krok), bez licznika błędów narzędzi
 // (zwykle odzyskane potknięcia, a czerwone „2 błędy” pod odpowiedzią wyglądało jak awaria; błąd widać na liście kroków);
-// Szczegóły: rozwinięte, z licznikiem błędów. Każdy krok z adresem rozwija się dalej sam (KrokSzczegoly).
-function Kroki({ kroki, szczegoly, zywe, watek }) {
+// w trakcie tury lista otwarta (bieżący krok rozwinięty, reszta to linie), po turze zwinięta. Myśl przed pierwszym
+// narzędziem: sama lista, bez linii „0 kroków”. Szczegóły: rozwinięte, z licznikiem błędów i podglądem wyników.
+const Kroki = React.memo(function KrokiW({ kroki, szczegoly, zywe, watek }) {
   const [otwarte, setOtwarte] = useState(!!(szczegoly || zywe));
   useEffect(() => setOtwarte(!!(szczegoly || zywe)), [szczegoly, zywe]);
   const id = useIdJarvo();
   const s = Os.krokiPodsumowanie(kroki);
-  if (!s.n) return null;
+  if (!s.n) return zywe && kroki.length ? html`<div class="j-kroki is-zywe">
+    <${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe}/></div>` : null;
   return html`<div class=${cx("j-kroki", zywe && "is-zywe")}>
     <button type="button" class="j-kroki-b" aria-expanded=${String(otwarte)} aria-controls=${id} onClick=${() => setOtwarte(!otwarte)}>
       <${Ikona} n="right" r=${14}/><span>${T("os.kroki", { n: s.n })}${s.sekundy ? ` · ${Czas.trwanie(s.sekundy)}` : ""}</span>
@@ -318,7 +352,7 @@ function Kroki({ kroki, szczegoly, zywe, watek }) {
     </button>
     <div id=${id} hidden=${!otwarte}>${otwarte && html`<${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe}/>`}</div>
   </div>`;
-}
+});
 
 // ------------------------------------------------------------------------------------------------- zgoda
 function Zgoda({ p }) {
@@ -442,24 +476,37 @@ const Pisze = () => html`<p class="j-pisze" aria-hidden="true"><i></i><i></i><i>
 // wiadomość na osi po końcu tury (Os.podzialDymka: tekst sprzed narzędzi to komentarze w krokach, w treści tekst po
 // ostatnim narzędziu; akcje od początku), więc zamiana dymka na odpowiedź z osi niczego nie przesuwa. Odcinek
 // (`odcinek`, Os.widok: tura z dopiskami właściciela) pokazuje swój kawałek tekstu i kroków; wcześniejsze odcinki
-// stoją nad dopiskami jak zwykła wiadomość, stan, zgoda i akcje ma tylko ostatni.
-function ZywyDymek({ p, ctx, odcinek = null }) {
+// stoją nad dopiskami jak zwykła wiadomość, stan, zgoda i akcje ma tylko ostatni. Oś daje szkielet przebiegu
+// (Os.szkielety), a dymek czyta przebieg ze sklepu po id: delta rysuje tylko dymek, nie cały wątek; dzieli tylko tekst
+// do ostatniej granicy (komentarze w krokach), a Markdown parsuje ogon (TrescMd). Czerwony sygnał pracy (`is-zywy`)
+// tylko w trakcie tury: skończony dymek wygląda jak odpowiedź (28.11 „odpowiedź na czerwono”: dymek skończonej tury
+// Operatora stał do przeładowania, bo `?po=` osi nie przynosił jej odpowiedzi).
+function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
+  const p = useSklep((s) => s.przebiegi[szkielet.id]) || szkielet;
   const ostatni = !odcinek || odcinek.ostatni;
   const trwa = ostatni && !Os.KONCOWE.has(p.stan);
-  const tekstP = odcinek ? odcinek.tekst : p.tekst, krokiP = odcinek ? odcinek.kroki : p.kroki;
-  const { tekst, kroki } = useMemo(() => Os.podzialDymka(tekstP, krokiP, p.granice, odcinek ? odcinek.od || 0 : 0),
-    [tekstP, krokiP, p.granice, odcinek]);
+  const od = odcinek ? odcinek.od || 0 : 0, odTs = odcinek && ostatni ? odcinek.odTs : null;
+  const tekstP = odcinek && !ostatni ? odcinek.tekst : (p.tekst || "").slice(od);
+  const krokiCale = p.kroki || [];
+  const krokiP = useMemo(() => (odcinek && !ostatni ? odcinek.kroki
+    : odTs != null ? krokiCale.filter((k) => (k.ts || 0) >= odTs) : krokiCale), [odcinek, ostatni, odTs, krokiCale]);
+  const g = Os.ostatniaGranica(p.granice, od, tekstP.length), przed = tekstP.slice(0, g);
+  const kroki = useMemo(() => (g ? Os.podzialDymka(przed, krokiP, p.granice, od).kroki : krokiP), [g, przed, krokiP, p.granice, od]);
+  const tekst = tekstP.slice(g);
   const z = p.zgoda;
   const zgoda = ostatni && p.stan === "czeka_na_zgode" && z && !z.wygasla;
   const wygasla = ostatni && !zgoda && (p.zgoda_wygasla || (z && z.wygasla ? z : null));
   const blad = ostatni && (p.stan === "blad" || p.stan === "przerwane" || p.stan === "zgubione");
-  const od = p.przyjety_at || p.utworzony_at;
+  const start = p.przyjety_at || p.utworzony_at;
   const bezposrednio = p.agent !== ctx.koordynator && (p.zrodlo || "wlasciciel") === "wlasciciel";
   const tresc = bezZnacznika(tekst.trim() ? tekst : "");
-  return html`<article class=${cx("j-msg j-msg-ag", ostatni && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>
-    <h3 class="j-sr">${nazwaAgenta(p.agent)}, ${Czas.godzina(od)}</h3>
-    <${NaglowekAgenta} agent=${p.agent} ts=${od} bezposrednio=${bezposrednio}/>
-    ${kroki && kroki.length > 0 && html`<${Kroki} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
+  const trescRef = useRef(tresc);
+  trescRef.current = tresc;
+  const kopia = useCallback(() => trescRef.current, []);
+  return html`<article class=${cx("j-msg j-msg-ag", trwa && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>
+    <h3 class="j-sr">${nazwaAgenta(p.agent)}, ${Czas.godzina(start)}</h3>
+    <${NaglowekAgenta} agent=${p.agent} ts=${start} bezposrednio=${bezposrednio}/>
+    ${kroki.length > 0 && html`<${Kroki} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
     ${tresc ? html`<${TrescMd} tekst=${tresc} zywy=${trwa} klasa="j-msg-t"/>`
       : trwa && !zgoda && p.stan !== "kolejka" ? html`<${Pisze}/>` : null}
     ${zgoda && html`<${Zgoda} key=${z.request_id} p=${p}/>`}
@@ -467,7 +514,7 @@ function ZywyDymek({ p, ctx, odcinek = null }) {
     ${ostatni && !zgoda && !wygasla && p.zgoda_odp && html`<${ZgodaOdpowiedz} odp=${p.zgoda_odp} pid=${p.id}/>`}
     ${blad && html`<${BladPrzebiegu} p=${p}/>`}
     ${ostatni && html`<${MetaPrzebiegu} p=${p}/>`}
-    ${ostatni && html`<${AkcjeWiadomosci} tekst=${tresc} agent=${ctx.rozmowca ? null : p.agent} watek=${ctx.watek} koordynator=${ctx.koordynator}/>`}
+    ${ostatni && html`<${AkcjeWiadomosci} tekst=${tresc ? kopia : ""} agent=${ctx.rozmowca ? null : p.agent} watek=${ctx.watek} koordynator=${ctx.koordynator}/>`}
   </article>`;
 }
 

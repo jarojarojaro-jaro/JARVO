@@ -9,8 +9,9 @@
 // zamknięty błędem (odpowiedź inna niż 200) → sprawdzenie sesji: 401 = logowanie z zachowanym hashem, inaczej ponowienie
 // po 1, 2, 4, 8, 15 s i pasek „Połączenie przerwane” po 5 s. Migawki (GET z `seq`) nie rwą tekstu: ramki wątku z czasu
 // pobierania czekają w buforze i po migawce wchodzą tylko te o kursorze późniejszym niż jej `seq`. Delty tekstu
-// (`przebieg.delta`) wchodzą do sklepu najwyżej raz na klatkę animacji (jedna zmiana sklepu i jeden render wątku na
-// klatkę zamiast na ramkę); każda inna ramka i każda migawka najpierw wpisuje czekające delty, więc kolejność zostaje.
+// (`przebieg.delta`) i delty myśli na żywo (`przebieg.krokd`) wchodzą do sklepu najwyżej raz na klatkę animacji (jedna
+// zmiana sklepu i jeden render żywego dymka na klatkę zamiast na ramkę); każda inna ramka i każda migawka najpierw
+// wpisuje czekające delty, więc kolejność zostaje.
 // Bez logowania (127.0.0.1, docs/NATYWNIE.md W11) EventSource nie wyśle nagłówka z tokenem sesji, a Hermes wpuszcza
 // wtedy /api/ tylko z nim: lider czyta ten sam strumień przez fetch (ZrodloFetch, ten sam interfejs); jego koniec
 // albo błąd sieci to readyState 2 i to samo ponowienie z ?od= co po zamkniętym EventSource.
@@ -100,11 +101,13 @@ class ZrodloFetch {
 
 const Strumien = (() => {
   const ZDARZENIA = ["hello", "reset", "kursor", "koniec", "watek.zmiana", "watek.usuniety", "watek.wpis", "watek.os", "przebieg.stan",
-    "przebieg.delta", "przebieg.komentarz", "przebieg.mysl", "przebieg.narzedzie", "przebieg.podagent", "przebieg.zgoda",
+    "przebieg.delta", "przebieg.komentarz", "przebieg.krokd", "przebieg.narzedzie", "przebieg.podagent", "przebieg.zgoda",
     "przebieg.koniec", "przebieg.nadzor", "karta.zmiana", "decyzje.zmiana", "flota.stan", "lista.zmiana", "sesja.os",
     "misje.zmiana", "aktualizacja", "agenci.zmiana", "efekty.zmiana",
     // centrum: stan rozmówcy co 2 s bez odpytywania (pracuje, czeka, terminal, kolejka…), lista i lustro do Telegrama
     "rozmowca.stan", "rozmowcy.lista", "przebieg.lustro",
+    // podagenci sesji omp rozmówcy tylko przy zmianie ({klucz, podagenci, at}, 37-podagenci.js)
+    "rozmowca.podagenci",
     // Aktualizacje: nowy raport rutyny i zmiana znacznika przeczytanych (licznik w lewej kolumnie)
     "raporty.nowe", "raporty.licznik",
     // Oś floty: wpisy zmienione w obiegu zbieracza ({zadania: [skrót…]}, scala widok 65-os-floty.js)
@@ -154,7 +157,7 @@ const Strumien = (() => {
   }
 
   function wykonaj(z) {
-    if (z.typ === "przebieg.delta") {
+    if (z.typ === "przebieg.delta" || z.typ === "przebieg.krokd") {
       delty.push(z);
       // klatka; zegar 100 ms, gdy klatek nie ma (karta w tle)
       if (!planDelt) planDelt = { r: requestAnimationFrame(wpiszDelty), t: setTimeout(wpiszDelty, 100) };

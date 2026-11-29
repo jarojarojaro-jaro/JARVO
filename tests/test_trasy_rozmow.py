@@ -556,6 +556,35 @@ def test_eksport_rozmowy_markdown(swiat):
     assert swiat.k.get(f"{P}/rozmowy/w_{'0' * 21}/eksport").status_code == 404
 
 
+def test_eksport_jak_kolejne_strony_osi(swiat):
+    """Eksport z jednego odczytu historii (`scalanie.pozycje_eksportu`) daje te same pozycje, co strony `os_watku`
+    od najnowszej wstecz sklejone w jedną listę (tak eksport działał przed zmianą), także przy limicie."""
+    out = swiat.nowy("@teste2ea pierwsza")
+    wid = out["watek"]["id"]
+    swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+    for i in range(4):
+        r = swiat.k.post(f"{P}/rozmowy/{wid}/wiadomosci", json={"tekst": f"@teste2ea kolejna {i}", "klucz": f"eks{i}"})
+        assert r.status_code in (200, 201, 202), r.text
+        swiat.do_stanu(r.json()["przebiegi"][0]["id"], "gotowe")
+    sil = swiat.sil
+    kw = {"budzenia": M.budzenia, "etykieta": M.hq_core.tool_label, "utajnij": M.ochrona.utajnij}
+
+    def strony(limit: int, stron: int) -> list[dict]:
+        wynik, przed = [], None
+        for _ in range(stron):
+            o = M.scalanie.os_watku(sil.db, sil.czytnik, wid, przed=przed, limit=limit, **kw)
+            wynik.append(o["pozycje"])
+            przed = o.get("przed")
+            if not przed:
+                break
+        return [p for s in reversed(wynik) for p in s]
+
+    wszystkie = strony(3, 100)
+    assert len(wszystkie) > 6
+    assert M.scalanie.pozycje_eksportu(sil.db, sil.czytnik, wid, limit=10_000, **kw) == wszystkie
+    assert M.scalanie.pozycje_eksportu(sil.db, sil.czytnik, wid, limit=6, **kw) == strony(3, 2)
+
+
 def test_szczegoly_kroku_hermesa(swiat):
     """Rozwinięty krok członka Hermesa: argumenty, myśl i wynik z jego sesji w wątku, sekrety ukryte; odczyt tylko
     z panelu; krok innego agenta, obcy wątek i zły adres = 404."""

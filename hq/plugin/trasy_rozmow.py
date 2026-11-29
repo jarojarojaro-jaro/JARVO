@@ -922,22 +922,15 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
     @trasa("GET", "/rozmowy/{wid}/eksport")
     @obsluga
     async def eksport_rozmowy(wid: str, request: Request):
-        """Cała rozmowa jako plik Markdown do pobrania (strony osi od najnowszej wstecz)."""
+        """Cała rozmowa jako plik Markdown do pobrania (najwyżej EKSPORT_STRON stron osi, z jednego odczytu historii)."""
         tylko_ta_strona(request)
         sil = s()
         w = await watek_lub_404(sil, wid)
 
         def zbierz() -> str:
-            strony, przed = [], None
-            for _ in range(EKSPORT_STRON):
-                o = m.scalanie.os_watku(sil.db, sil.czytnik, w["id"], przed=przed, limit=m.scalanie.LIMIT_MAKS,
-                                        budzenia=m.budzenia, etykieta=core.tool_label, utajnij=ochrona.utajnij,
-                                        plik=plik, omp_os=lambda r: omp_os(sil, r))
-                strony.append(o["pozycje"])
-                przed = o.get("przed")
-                if not przed or o.get("pelny"):
-                    break
-            pozycje = [p for strona in reversed(strony) for p in strona]
+            pozycje = m.scalanie.pozycje_eksportu(
+                sil.db, sil.czytnik, w["id"], limit=EKSPORT_STRON * m.scalanie.LIMIT_MAKS, budzenia=m.budzenia,
+                etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik, omp_os=lambda r: omp_os(sil, r))
             return eksport_md(w.get("tytul") or "", pozycje, nazwy(), teraz=zegar(), utajnij=ochrona.utajnij)
 
         tresc = await asyncio.to_thread(zbierz)

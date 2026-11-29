@@ -25,7 +25,8 @@ function useOgloszenia() {
 function Watek({ id, panel = 0, rozmowca = null }) {
   const watek = useSklep((s) => s.watki[id] || (s.lista.wg_klucza[`w:${id}`] || {}).watek || null);
   const os = useSklep((s) => s.os[id]);
-  const przebiegi = useSklep((s) => Object.values(s.przebiegi).filter((p) => p.watek_id === id), plytko);
+  // szkielety przebiegów (Os.szkielety): delta tekstu i myśli nie zmienia wątku, tylko żywy dymek (czyta przebieg po id)
+  const przebiegi = useSklep((s) => Os.szkielety(s.przebiegi, id), plytko);
   const oczekujace = useSklep((s) => s.wysylane[id]);
   const szczegoly = useSklep((s) => s.ustawienia.szczegoly);
   const [blad, setBlad] = useState(null);
@@ -211,6 +212,7 @@ function Watek({ id, panel = 0, rozmowca = null }) {
       ${pokazDol && html`<button type="button" class="j-dodolu" onClick=${() => naDol(true)} aria-label=${T("watek.na_dol")}>
         <${Ikona} n="down" r=${18}/></button>`}
       ${rozmowca && html`<${BanerRozmowcy} klucz=${rozmowca}/>`}
+      ${rozmowca && html`<${PasekPodagentow} klucz=${rozmowca}/>`}
       ${wKoszu ? html`<div class="j-kosz-uwaga"><${Ikona} n="trash" r=${16}/><span>${T("watek.w_koszu_opis")}</span>
           <${Przycisk} maly onClick=${() => akcje.przywroc(id)}>${T("watek.przywroc")}</${Przycisk}></div>`
         : html`<${Kompozytor} key=${id} watek=${id} panel=${panel} koordynator=${koordynator} staly=${!!rozmowca}/>`}

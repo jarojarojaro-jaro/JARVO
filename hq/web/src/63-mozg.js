@@ -16,6 +16,10 @@
 
 const MOZG_WIEDZA = { korzen: "/api/plugins/jarvo-wiedza" };
 const MOZG_SKARBIEC = { klucz: "jarvo", nazwa: "Skarbiec Jarva", nazwa_en: "Jarvo's vault", rodzaj: "skarbiec" };
+// Mapa źródła w pamięci karty (klucz źródła → {dane, podpis}): ponowne wejście w Mózg pokazuje mapę od razu, a świeża
+// odpowiedź serwera (skarbiec: ~600 KB) przebudowuje układ tylko, gdy coś się zmieniło (podpis: węzły i ich daty, linki)
+const MOZG_DANE = new Map();
+const mozgPodpis = (d) => `${(d.linki || []).length}|${(d.wezly || []).map((n) => `${n.id}:${n.zmieniono || ""}:${n.streszczono || ""}:${n.we || 0}:${n.wy || 0}:${n.status || ""}:${n.tytul || ""}`).join("|")}`;
 
 // `jedna`: folder bez podziału na podkatalogi (umiejętności floty to jedna grupa, ostatnia w Zespole); `nazwy`: nazwa
 // grupy folderu tylko w tej części (`jarvo` to też agent: jego grupa w Zespole zostaje „Jarvo”)
@@ -548,18 +552,27 @@ function MozgWidok() {
 
   useEffect(() => {
     let zywy = true;
-    if (wczytany.current !== z.klucz) { setDane(null); setBlad(false); }   // odświeżenie tego samego źródła bez migania
+    const zPamieci = MOZG_DANE.get(z.klucz);
+    if (wczytany.current !== z.klucz) {         // odświeżenie tego samego źródła bez migania
+      setBlad(false);
+      if (zPamieci) { setDane(zPamieci.dane); wczytany.current = z.klucz; } else setDane(null);
+    }
     streszczenia.current.clear(); setDymek(null);
     (z.rodzaj === "skarbiec" ? zadanie("GET", "/graph", undefined, MOZG_WIEDZA) : zadanie("GET", `/mozg/${encodeURIComponent(z.klucz)}`)).then((d) => {
       if (!zywy) return;
+      // ta sama mapa co w pamięci karty (ponowne wejście w Mózg): bez nowego układu i budowy neuronu
+      const podpis = mozgPodpis(d);
+      if (zPamieci && zPamieci.podpis === podpis && wczytany.current === z.klucz) return;
       // _t: nazwa do pokazania (mozgTytul), szukanie zna też tytuł ze skarbca
       const wezly = (d.wezly || []).map((n) => { const t = mozgTytul(n); return { ...n, _t: t, _p: mozgProste(t), _s: mozgProste(`${t} ${n.tytul || ""} ${n.id}`) }; });
       const byId = new Map(wezly.map((n) => [n.id, n])), sasiedzi = new Map(), ogon = new Map();
       for (const n of wezly) { const o = mozgProste(n.id.split("/").pop()); if (!ogon.has(o)) ogon.set(o, n.id); }
       for (const l of d.linki || []) for (const [a, b] of [[l.z, l.do], [l.do, l.z]]) if (a !== b && byId.has(b)) { if (!sasiedzi.has(a)) sasiedzi.set(a, new Set()); sasiedzi.get(a).add(b); }
-      setDane({ wezly, linki: d.linki || [], byId, sasiedzi, ogon });
+      const nowe = { wezly, linki: d.linki || [], byId, sasiedzi, ogon };
+      MOZG_DANE.set(z.klucz, { dane: nowe, podpis });
+      setDane(nowe);
       wczytany.current = z.klucz;
-    }, () => zywy && setBlad(true));
+    }, () => zywy && !MOZG_DANE.has(z.klucz) && setBlad(true));
     return () => { zywy = false; };
   }, [z.klucz, odsw]);
 

@@ -530,14 +530,14 @@ test("Os.widok: wiadomości w drodze za osią, znikają po wpisie z tym kluczem;
   eq(Os.widok(poz, [{ id: "p3", wpis_id: "m1", stan: "przerwane", tekst: "" }]).map((x) => x.id), ["m1", "z:p3"]);
 });
 test("Os.dodajPrzebiegi: nowy z odpowiedzi, znany zostaje z tekstem ze strumienia", () => {
-  const s0 = { p1: { id: "p1", stan: "pracuje", tekst: "Ala ma", kroki: [1], komentarze: [], mysli: [] } };
+  const s0 = { p1: { id: "p1", stan: "pracuje", tekst: "Ala ma", kroki: [1], komentarze: [] } };
   const s1 = Os.dodajPrzebiegi(s0, [{ id: "p1", stan: "wysylanie", tekst_dotad: "", seq: "e.1", agent: "a" }, { id: "p2", stan: "kolejka", agent: "b" }]);
   eq(s1.p1.tekst, "Ala ma"); eq(s1.p1.stan, "pracuje"); eq(s1.p1.agent, "a");
   eq(s1.p2.tekst, ""); eq(s1.p2.stan, "kolejka"); assert.ok(!("seq" in s1.p2) && !("tekst_dotad" in s1.p1));
   assert.strictEqual(Os.dodajPrzebiegi(s0, []), s0);
 });
 test("Os.scalPrzebieg: stan z serwera, tekst zostaje, koniec się nie cofa", () => {
-  const s0 = { p1: { id: "p1", stan: "pracuje", tekst: "x", kroki: [], komentarze: [], mysli: [] } };
+  const s0 = { p1: { id: "p1", stan: "pracuje", tekst: "x", kroki: [], komentarze: [] } };
   const s1 = Os.scalPrzebieg(s0, { id: "p1", stan: "zatrzymywanie", tekst_dotad: "" });
   eq([s1.p1.stan, s1.p1.tekst], ["zatrzymywanie", "x"]);
   const s2 = Os.scalPrzebieg({ p1: { ...s0.p1, stan: "gotowe" } }, { id: "p1", stan: "pracuje" }, { zgoda_odp: { wybor: "once" } });
@@ -922,6 +922,29 @@ test("Oś floty: zdarzenie flota.os scala po id, starsza zmiana nie cofa, nowe t
   eq(osfScal(baza, nowe, { dzien: "2026-11-27", dzis }).map((w) => w.id), ["e", "a", "b", "d"]);
   assert.strictEqual(osfScal(baza, [{ id: "b", zmieniono_at: 50 }], { dzien: dzis, dzis }), baza);
   assert.strictEqual(osfScal(baza, undefined, { dzien: dzis, dzis }), baza);
+});
+test("Oś floty: zdarzenie bez zmian zostawia te same obiekty (linie pomijają render), dzień z pamięci formatów", () => {
+  const dzis = "2026-11-28";
+  const baza = osfPorzadek([{ id: "a", stan: "w_toku", tytul: "A", zasoby: ["telefon:first"], start_at: ts("2026-11-28T10:00:00"), zmieniono_at: 100 },
+    { id: "b", stan: "gotowe", tytul: "B", start_at: ts("2026-11-28T09:00:00"), zmieniono_at: 100 }]);
+  // ten sam wpis jeszcze raz (zbieracz wysyła skrót, zasoby jako nowa lista): ta sama tablica
+  assert.strictEqual(osfScal(baza, [{ id: "a", stan: "w_toku", tytul: "A", zasoby: ["telefon:first"], zmieniono_at: 100 }], { dzien: dzis, dzis }), baza);
+  // zmiana jednego wpisu: nowa tablica, drugi wpis ten sam obiekt
+  const s = osfScal(baza, [{ id: "a", stan: "gotowe", zmieniono_at: 150 }], { dzien: dzis, dzis });
+  assert.notStrictEqual(s, baza);
+  assert.strictEqual(s.find((w) => w.id === "b"), baza.find((w) => w.id === "b"));
+  assert.strictEqual(s.find((w) => w.id === "a").tytul, "A");
+  // nazwa dnia z pamięci: ten sam wynik przy drugim wywołaniu, język w kluczu
+  const nazwaDnia = vm.runInContext("nazwaDnia", kontekst), teraz = ts("2026-11-28T12:00:00");
+  T.wymus = "pl";
+  const a = nazwaDnia("2026-11-24", teraz);
+  eq(a, { glowna: "Wtorek", pod: "24 listopada" });
+  assert.strictEqual(nazwaDnia("2026-11-24", teraz), a);
+  eq(nazwaDnia("2026-11-27", teraz), { glowna: "Wczoraj", pod: "piątek, 27 listopada" });
+  eq(nazwaDnia("2025-12-31", teraz).pod, "31 grudnia 2025");
+  T.wymus = "en";
+  eq(nazwaDnia("2026-11-24", teraz), { glowna: "Tuesday", pod: "24 November" });
+  T.wymus = "pl";
 });
 test("Oś floty: sąsiednie dni, zasoby, czas trwania", () => {
   const dni = ["2026-11-27", "2026-11-20"];
@@ -1379,9 +1402,138 @@ test("Os.podzialDymka: dymek w trakcie tury układa się jak odpowiedź na osi p
   // odcinek po dopisku (cięcie przy 15): granice liczone od początku tekstu przebiegu
   eq(Os.podzialDymka("\n\nDalej robię.\n\nKoniec.", [], [[15, 30], [30, 40]], 15).kroki.map((x) => x.komentarz), ["Dalej robię."]);
   // reduktor: granica ze startu narzędzia trafia do przebiegu
-  let s = { przebiegi: { p1: { id: "p1", tekst: "Sprawdzam.", kroki: [], komentarze: [], mysli: [] } } };
+  let s = { przebiegi: { p1: { id: "p1", tekst: "Sprawdzam.", kroki: [], komentarze: [] } } };
   s = Os.zastosujZdarzenie(s, "przebieg.narzedzie", { id: "p1", faza: "start", krok: { ts: 5, narzedzie: "bash" }, granica: [10, 5] }, "e.2");
   eq(s.przebiegi.p1.granice, [[10, 5]]);
 });
+
+// ------------------------------------------------------------------------------------------------ pisanie na żywo (28.11)
+test("Os: myśl pisze się na żywo jednym krokiem (kid), koniec myśli podmienia go, migawka bez dubla", () => {
+  // 28.11 właściciel: „nie pokazywało realtime, jak się pisze”; skrzynka trzymała myśl do thinking_end
+  let s = { przebiegi: { p1: { id: "p1", stan: "pracuje", tekst: "", kroki: [], komentarze: [] } } };
+  const z = (typ, d, k) => { s = Os.zastosujZdarzenie(s, typ, { id: "p1", ...d }, k); };
+  z("przebieg.narzedzie", { faza: "start", krok: { ts: 5, komentarz: "", mysl: true, kid: "m1", trwa: true } }, "e.1");
+  z("przebieg.krokd", { kid: "m1", tekst: "Sprawdzam " }, "e.2");
+  z("przebieg.krokd", { kid: "m1", tekst: "logi." }, "e.3");
+  eq(s.przebiegi.p1.kroki, [{ ts: 5, komentarz: "Sprawdzam logi.", mysl: true, kid: "m1", trwa: true }]);
+  const przed = s.przebiegi.p1.kroki;
+  z("przebieg.krokd", { kid: "m9", tekst: "obca" }, "e.4");                       // nieznany krok: bez zmian
+  assert.strictEqual(s.przebiegi.p1.kroki, przed);
+  z("przebieg.narzedzie", { faza: "start", krok: { ts: 5, komentarz: "x", mysl: true, kid: "m1", trwa: true } }, "e.5");
+  eq(s.przebiegi.p1.kroki.length, 1);                                               // ta sama myśl z migawki
+  z("przebieg.narzedzie", { faza: "zmiana", krok: { ts: 5, komentarz: "Sprawdzam logi [ukryte].", mysl: true, kid: "m1" } }, "e.6");
+  eq(s.przebiegi.p1.kroki, [{ ts: 5, komentarz: "Sprawdzam logi [ukryte].", mysl: true, kid: "m1" }]);
+  z("przebieg.krokd", { kid: "m1", tekst: "x".repeat(3000) }, "e.7");
+  eq(s.przebiegi.p1.kroki[0].komentarz.length, 2048);                             // ogon jak serwer (MYSL_MAKS)
+});
+
+test("Os.szkielety: delta tekstu, myśli i wyjścia nie zmienia wątku (ten sam obiekt), zmiana stanu i nowy przebieg tak", () => {
+  // Watek liczy Os.widok ze szkieletów: przy każdej delcie przerysowywał całą oś (26–30 ms na 4× CPU)
+  const p = { id: "p1", watek_id: "w1", agent: "s:op", stan: "pracuje", tekst: "Ala", kroki: [{ ts: 1, narzedzie: "bash" }], granice: [[1, 1]] };
+  const a = Os.szkielety({ p1: p, x: { id: "x", watek_id: "w2" } }, "w1");
+  eq(a.length, 1);
+  eq([a[0].tekst, a[0].kroki.length, "granice" in a[0]], ["…", 1, false]);
+  const b = Os.szkielety({ p1: { ...p, tekst: "Ala ma kota", kroki: [...p.kroki, { ts: 2, narzedzie: "read" }] } }, "w1");
+  assert.strictEqual(b[0], a[0]);
+  const c = Os.szkielety({ p1: { ...p, stan: "czeka_na_zgode" } }, "w1");
+  assert.notStrictEqual(c[0], a[0]);
+  // skończony przebieg: pełny (tekst do sklejania partii omp); cięcie dopiskiem: część sprzed cięcia jest dokładna
+  const g = { ...p, stan: "gotowe" };
+  assert.strictEqual(Os.szkielety({ p1: g }, "w1")[0], g);
+  const ciete = { ...p, id: "p2", tekst: "Przed.Po", ciecia: [{ wpis: "e2", tekst: 6, ts: 5 }], kroki: [{ ts: 1, narzedzie: "bash" }, { ts: 9, narzedzie: "read" }] };
+  const s = Os.szkielety({ p2: ciete }, "w1")[0];
+  eq(s.tekst, "Przed.…");
+  eq(s.kroki.length, 2);
+  eq(s.kroki[0], { ts: 1, narzedzie: "bash" });
+  // widok ze szkieletu: dymek z odcinkami jak z pełnego przebiegu (odcinek nad dopiskiem dokładny, ostatni z `od`)
+  const poz = [{ id: "e1", rodzaj: "wlasciciel", ts: 0 }, { id: "e2", rodzaj: "wlasciciel", ts: 5 }];
+  const v = Os.widok(poz, [{ ...s, wpis_id: "e1" }]);
+  const o = v.filter((x) => x.rodzaj === "zywy").map((x) => x.odcinek);
+  eq(o.map((x) => [x.tekst, x.kroki.length, x.od, x.odTs, x.ostatni]), [["Przed.", 1, 0, null, false], ["…", 1, 6, 5, true]]);
+});
+
+test("Os.ostatniaGranica: dymek dzieli tylko tekst do ostatniej granicy (komentarze), reszta to treść", () => {
+  eq(Os.ostatniaGranica([[10, 1], [25, 2]], 0, 40), 25);
+  eq(Os.ostatniaGranica([[10, 1], [25, 2]], 0, 20), 10);                          // granica dalej niż tekst: nie liczy
+  eq(Os.ostatniaGranica([[10, 1], [25, 2]], 15, 40), 10);                         // odcinek od 15: 25 − 15
+  eq(Os.ostatniaGranica([], 0, 40), 0);
+  const t = "Sprawdzam.\n\nCzytam.\n\nWynik: ok";
+  const gr = [[10, 1], [21, 2]];
+  const g = Os.ostatniaGranica(gr, 0, t.length);
+  const pelny = Os.podzialDymka(t, [{ ts: 1, narzedzie: "bash" }, { ts: 2, narzedzie: "read" }], gr);
+  const czesc = Os.podzialDymka(t.slice(0, g), [{ ts: 1, narzedzie: "bash" }, { ts: 2, narzedzie: "read" }], gr);
+  assert.strictEqual(JSON.stringify([czesc.kroki, t.slice(g)]), JSON.stringify([pelny.kroki, pelny.tekst]));
+});
+
+test("Md.granice: przyrostowo jak całość, kawałki stałego początku na pustej linii bez listy", () => {
+  const tekst = Array.from({ length: 400 }, (_, i) => (i % 9 === 4 ? "- punkt " + i : "Akapit " + i + " " + "słowo ".repeat(6))).join("\n\n")
+    + "\n\n```\nkod\n\nw środku\n```\n\nkoniec";
+  let st = null;
+  for (let i = 1; i <= tekst.length; i += 37) {
+    st = Md.granice(tekst.slice(0, i), st);
+    assert.strictEqual(st.ost, Md.granica(tekst.slice(0, i)), String(i));
+  }
+  st = Md.granice(tekst, st);
+  const cale = Md.granice(tekst, null);
+  assert.strictEqual(JSON.stringify([st.ost, st.kaw]), JSON.stringify([cale.ost, cale.kaw]));
+  assert.ok(cale.kaw.length >= 4 && cale.kaw[0] === 0);
+  for (const k of cale.kaw.slice(1)) {
+    assert.ok(tekst.slice(k - 2, k) === "\n\n" && !/^[\s\-*+\d>|]/.test(tekst[k]), String(k));
+  }
+  // kawałki parsowane osobno dają te same bloki co całość (tekst bez list ciągnących się przez puste linie)
+  const bloki = (t) => Md.parsuj(t).length;
+  const k = cale.kaw.concat([cale.ost]);
+  let suma = 0;
+  for (let i = 0; i + 1 < k.length; i++) suma += bloki(tekst.slice(k[i], k[i + 1]));
+  eq(suma, bloki(tekst.slice(0, cale.ost)));
+  // tekst zmieniony w środku (nie przedłuża poprzedniego): liczony od nowa
+  eq(Md.granice("x\n\ny", Md.granice("a\n\nb", null)).ost, 3);
+});
+
+// ------------------------------------------------------------------------------------------------ podagenci omp
+// 37-podagenci.js (rdzeń: sklep, licznik) i 37-podagenci-pasek.js (pakiet: podsumowanie, czynność, czas) w osobnym
+// kontekście: zdarzenie strumienia `rozmowca.podagenci` przez atrapę Strumien, sklep z 02-sklep.js
+{
+  const POD = ["02-sklep.js", "04-i18n.js", "14-czas.js", "37-podagenci.js", "37-podagenci-pasek.js"];
+  const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
+    + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
+    + "\n;({ T, sklep, haki, podagenciRozmowcy, pracujacychPodagentow, podsumowaniePodagentow, czynnoscPodagenta, czasPodagenta });";
+  const P = vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
+    Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp }), { filename: "hq-podagenci.js" });
+  const pa = (nazwa, stan, x = {}) => ({ nazwa, stan, faza: "narzedzie", narzedzie: "bash", od: 1000, koniec: null, ...x });
+
+  test("podagenci omp: zdarzenie strumienia i GET /app, wygrywa nowsze", () => {
+    const s0 = { rozmowcy: [{ klucz: "s:op", podagenci: [pa("A", "pracuje")], podagenci_at: 10 }], podagenci: {} };
+    P.sklep.ustaw(s0);
+    eq(P.podagenciRozmowcy(P.sklep.stan(), "s:op").map((p) => p.nazwa), ["A"]);
+    P.haki["rozmowca.podagenci"]({ klucz: "s:op", podagenci: [pa("A", "gotowe"), pa("B", "pracuje")], at: 12 });
+    const s = P.sklep.stan();
+    eq(P.podagenciRozmowcy(s, "s:op").map((p) => `${p.nazwa}:${p.stan}`), ["A:gotowe", "B:pracuje"]);
+    assert.strictEqual(P.pracujacychPodagentow(P.podagenciRozmowcy(s, "s:op")), 1);
+    // starsze zdarzenie niż świeża lista z /app (po ponownym wczytaniu) przegrywa; pusta lista = ta sama stała
+    const s2 = { ...s, rozmowcy: [{ klucz: "s:op", podagenci: [], podagenci_at: 20 }] };
+    assert.strictEqual(P.podagenciRozmowcy(s2, "s:op"), P.podagenciRozmowcy(s2, "s:gpu"));
+    eq(P.podagenciRozmowcy(s2, "s:op"), []);
+  });
+
+  test("podagenci omp: podsumowanie, czynność jednym słowem, czas pracy", () => {
+    T.wymus = "pl";
+    const l = [pa("A", "pracuje"), pa("B", "pracuje", { faza: "model" }), pa("C", "gotowe", { koniec: 1300 }), pa("D", "przerwany")];
+    eq(P.podsumowaniePodagentow(l), { pracuje: 2, gotowe: 1, przerwane: 1, razem: 4 });
+    assert.strictEqual(P.czynnoscPodagenta(l[0]), "terminal");
+    assert.strictEqual(P.czynnoscPodagenta(l[1]), "myśli");
+    assert.strictEqual(P.czynnoscPodagenta(pa("E", "pracuje", { narzedzie: "mcp__phone_act" })), "phone act");
+    assert.strictEqual(P.czasPodagenta(l[0], 1250), 250);
+    assert.strictEqual(P.czasPodagenta(l[2], 9999), 300);
+    assert.strictEqual(P.czasPodagenta(pa("F", "pracuje", { od: null }), 5), null);
+    P.T.wymus = "pl";
+    assert.strictEqual(P.T("pod.pracuje", { n: 1 }), "1 podagent pracuje");
+    assert.strictEqual(P.T("pod.pracuje", { n: 3 }), "3 podagentów pracuje");
+    assert.strictEqual(P.T("pod.pracuje", { n: 5 }), "5 podagentów pracuje");
+    P.T.wymus = "en";
+    assert.strictEqual(P.T("pod.pracuje", { n: 3 }), "3 subagents working");
+    P.T.wymus = "pl";
+  });
+}
 
 console.log(`ok ${ile}`);

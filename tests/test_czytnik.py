@@ -144,6 +144,42 @@ def test_czytnik_profili_sprawdza_nazwe_i_schemat(tmp_path):
     assert "messages.display_order" in c.schemat("jarvo-web")
 
 
+def test_pula_polaczen_i_pamiec_sesji(tmp_path):
+    """Połączenia tylko do odczytu wracają do puli (bez otwartej transakcji); nowy plik pod tą samą ścieżką to nowe
+    połączenie. Sesja z pamięci tylko przy tej samej wersji state.db: zapis bramy (inne połączenie) = świeży odczyt."""
+    root = tmp_path / "profiles"
+    (root / "test-e2e-a").mkdir(parents=True)
+    baza = stan_hermesa.zbuduj(root / "test-e2e-a" / "state.db")
+    with cz._odczyt(baza) as a:
+        assert not a.in_transaction
+    with cz._odczyt(baza) as b:
+        assert b is a                                              # z puli, bez ponownego parsowania schematu
+        with cz._odczyt(baza) as c:                                # równoległe użycie: osobne połączenie
+            assert c is not a
+    with pytest.raises(sqlite3.OperationalError):
+        with cz._odczyt(baza) as d:
+            d.execute("SELECT * FROM nie_ma_takiej")
+    with cz._odczyt(baza) as e:
+        assert e is not d                                          # połączenie po błędzie nie wraca do puli
+    czyt = cz.Czytnik(root, lambda: ["test-e2e-a"], tryb="zapasowy")
+    pierwsza = czyt.sesja("test-e2e-a", "s-pusta")
+    assert pierwsza == [] and czyt.sesja("test-e2e-a", "s-pusta") is pierwsza
+    assert czyt.zuzycie("test-e2e-a", ["s-pusta"])["znaki"] == 0
+    conn = sqlite3.connect(baza)
+    conn.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('s-pusta', 'user', 'nowa', 5.0)")
+    conn.commit()
+    conn.close()
+    assert [w["tresc"] for w in czyt.sesja("test-e2e-a", "s-pusta")] == ["nowa"]
+    assert czyt.zuzycie("test-e2e-a", ["s-pusta"])["znaki"] == 4
+    # state.db podmieniony (odtworzenie z kopii): inny i-węzeł, pula i pamięć go nie mylą
+    nowa = stan_hermesa.zbuduj(tmp_path / "inna.db")
+    nowa.replace(baza)
+    assert czyt.sesja("test-e2e-a", "s-pusta") == []
+    with cz._odczyt(baza) as f:
+        assert f.execute("SELECT COUNT(*) FROM messages WHERE session_id = 's-pusta'").fetchone()[0] == 0
+    cz.zamknij_pule()
+
+
 def test_schemat_atrapy_ma_wymagane_kolumny(baza):
     assert cz.sprawdz_schemat(baza) == []
 

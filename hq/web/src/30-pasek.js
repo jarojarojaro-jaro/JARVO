@@ -60,11 +60,12 @@ function WierszWatku({ w, aktywny, edycja, onMenu, onKoniecEdycji }) {
   </div>`;
 }
 
-// element listy po typie: dziś tylko wątek aplikacji; etap 6 doda sesję z innych kanałów
-function WierszListy({ el, ...reszta }) {
+// element listy po typie: dziś tylko wątek aplikacji; etap 6 doda sesję z innych kanałów. React.memo: przejście do
+// innego widoku albo zmiana jednego wątku nie składa od nowa wszystkich wierszy paska
+const WierszListy = React.memo(function WierszListyW({ el, ...reszta }) {
   if (el.typ === "watek") return html`<${WierszWatku} w=${el.watek} ...${reszta}/>`;
   return null;
-}
+});
 
 // grupy listy: przypięte na górze (filtr „rozmowy”), reszta po dniu ostatniej aktywności
 function grupyListy(lista, teraz) {
@@ -176,7 +177,7 @@ function ListaRozmowcow({ trasa }) {
         <span class="j-rozm-n">${nazwaRozmowcy(r)}</span>
         ${n > 0 ? html`<span class="j-rozm-licz" aria-hidden="true">${n > 99 ? "99+" : n}</span>`
           : i < 4 ? html`<kbd class="j-rozm-skrot" aria-hidden="true">${Skroty.opis(`Mod+${i + 1}`)}</kbd>` : html`<span></span>`}
-        <span class="j-rozm-st" aria-hidden="true"><${LiniaStanu} r=${r}/></span>
+        <span class="j-rozm-st" aria-hidden="true"><${LiniaStanu} r=${r}/><${LicznikPodagentow} klucz=${r.klucz}/></span>
       </li>`;
     })}
   </ul>`;
@@ -227,7 +228,7 @@ function DokRozmowcow({ trasa }) {
   return html`<nav class="j-dok-rozm" aria-label=${T("rozm.sekcja")}>${rozmowcy.slice(0, 5).map((r) => html`<a key=${r.klucz}
       href=${Trasa.zbuduj({ widok: "rozmowca", rozmowca: r.klucz })} aria-current=${trasa.rozmowca === r.klucz ? "page" : undefined}
       aria-label=${`${nazwaRozmowcy(r)}, ${slowoStanu(r)}`} class=${cx(trasa.rozmowca === r.klucz && "is-aktywny")}>
-    <${AwatarRozmowcy} r=${r} rozmiar=${28}/><span>${nazwaRozmowcy(r)}</span>
+    <${AwatarRozmowcy} r=${r} rozmiar=${28}/><span>${nazwaRozmowcy(r)}</span><${LicznikPodagentow} klucz=${r.klucz}/>
     ${r.nieprzeczytane > 0 && html`<b class="j-rozm-licz" aria-hidden="true">${r.nieprzeczytane}</b>`}</a>`)}</nav>`;
 }
 
@@ -311,8 +312,11 @@ function Pasek({ trasa, warstwa = false }) {
     return () => { cancelAnimationFrame(ramka); el.removeEventListener("scroll", mierz); window.removeEventListener("resize", mierz); };
   }, [dlugaLista, inne]);
   const filtr = lista.filtr;
+  const koniecEdycji = useCallback(() => setEdycja(null), []);
+  const naMenu = useCallback((w, kotwica) => setMenu({ w, kotwica }), []);
+  const pl = isPL();         // wiersze (React.memo) rysują się od nowa po zmianie języka
   const wiersz = (el) => html`<${WierszListy} key=${el.klucz} el=${el} aktywny=${trasa.watek === el.watek.id}
-    edycja=${edycja === el.watek.id} onKoniecEdycji=${() => setEdycja(null)} onMenu=${(w, kotwica) => setMenu({ w, kotwica })}/>`;
+    edycja=${edycja === el.watek.id} onKoniecEdycji=${koniecEdycji} onMenu=${naMenu} pl=${pl}/>`;
   let tresc;
   if (dlugaLista) {
     const o = oknoListy(plaskie, okno.wiersz, okno.gora, okno.wys);

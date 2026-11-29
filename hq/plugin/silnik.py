@@ -173,6 +173,7 @@ class Silnik:
         self._gotowy = threading.Event()
         self._koniec: asyncio.Event | None = None
         self._budzik_rozmowcow: asyncio.Event | None = None
+        self._budzenie_pelne = False      # budzenie zmianą przebiegu (wszyscy rozmówcy), nie samym czujnikiem omp
         self.czytnik = moduly.czytnik.Czytnik(self.home / "profiles", agenci.nazwy, log=self.log)
         self.os_floty = os_floty          # zbieracz osi zadań floty (os_floty.Zbieracz): czyta state.db tym czytnikiem
         if os_floty is not None and os_floty.czytnik is None:
@@ -248,6 +249,10 @@ class Silnik:
         self.rozmowcy = m.rozmowcy.Serwis(db=self.db, agenci=self.agenci, hub=self.hub, dane=self.home,
                                           tematy=m.tematy, omp=omp, czytnik=self.czytnik,
                                           czytnik_omp=getattr(m, "czytnik_omp", None), log=self.log)
+        # podagenci sesji omp rozmówców (podagenci_omp.py): tik w czujniku omp, zmiana = zdarzenie `rozmowca.podagenci`
+        if getattr(m, "podagenci_omp", None) is not None and omp is not None:
+            self.rozmowcy.podagenci = m.podagenci_omp.Czujnik(self.hub, self.rozmowcy.wpisy_omp, omp.plik_sesji,
+                                                              log=self.log)
         try:
             self.rozmowcy.synchronizuj()
         except Exception as exc:                    # zła konfiguracja nie zatrzymuje silnika; pętla spróbuje znowu
@@ -269,6 +274,8 @@ class Silnik:
         try:
             await self._koniec.wait()
         finally:
+            if self.rozmowcy is not None and getattr(self.rozmowcy, "podagenci", None) is not None:
+                self.rozmowcy.podagenci.zamknij()          # deskryptory inotify (restart silnika)
             # obserwator i jego porządki (przypinanie, sprzątanie) kończą się przed pętlami rejestru i klientem HTTP
             zadania = [t for t in (obs, petla_rozmowcow, getattr(self.obserwator, "_porzadki", None)) if t is not None]
             for t in zadania:
@@ -285,10 +292,12 @@ class Silnik:
 
     async def _petla_rozmowcow(self) -> None:
         """Stan rozmówców (`rozmowca.stan`) i oś omp (`watek.os`): runda co 2 s i od razu po budzeniu (zmiana stanu
-        przebiegu w wątku rozmówcy, zmiana plików omp z czujnika), najwyżej jedna na RUNDA_MIN_S. Co 2 s także sesje
-        tematów, zaległe lustro do Telegrama, nowe raporty rutyn (archiwum Aktualizacji zbiera co 30 s, nowe idą
-        zdarzeniem `raporty.nowe` i do wątków rozmówców: `rozmowcy.raporty`) i oś zadań floty (zbiera co 5 s,
-        zmienione wpisy idą zdarzeniem `flota.os`), wszystko w wątku tła."""
+        przebiegu w wątku rozmówcy, zmiana plików omp z czujnika), najwyżej jedna na RUNDA_MIN_S. Budzenie samym
+        czujnikiem omp liczy tylko rozmówców omp (krok tury omp nie zmienia stanu Hermesa, a ich sondy state.db były
+        większością kosztu rundy). Co 2 s także sesje tematów, zaległe lustro do Telegrama, nowe raporty rutyn
+        (archiwum Aktualizacji zbiera co 30 s, nowe idą zdarzeniem `raporty.nowe` i do wątków rozmówców:
+        `rozmowcy.raporty`) i oś zadań floty (zbiera co 5 s, zmienione wpisy idą zdarzeniem `flota.os`), wszystko
+        w wątku tła."""
         self._budzik_rozmowcow = budzik = asyncio.Event()
         czujnik = asyncio.get_running_loop().create_task(self._czujnik_omp())
         pelna_at = -RUNDA_PELNA_S
@@ -297,10 +306,12 @@ class Silnik:
                 budzik.clear()          # przed rundą: budzenie w trakcie rundy nie ginie
                 start = time.monotonic()
                 pelna = start - pelna_at >= RUNDA_PELNA_S
+                tylko_omp = not pelna and not self._budzenie_pelne
+                self._budzenie_pelne = False
                 if pelna:
                     pelna_at = start
                 for zadanie in ((self.rozmowcy.stany, self.lustro.runda, self._raporty, self._os_floty) if pelna
-                                else (self.rozmowcy.stany,)):
+                                else (lambda: self.rozmowcy.stany(tylko_omp=tylko_omp),)):
                     try:
                         await asyncio.to_thread(zadanie)
                     except asyncio.CancelledError:
@@ -318,8 +329,9 @@ class Silnik:
             czujnik.cancel()
             await asyncio.gather(czujnik, return_exceptions=True)
 
-    def _budz_rozmowcow(self) -> None:
+    def _budz_rozmowcow(self, pelne: bool = True) -> None:
         if self._budzik_rozmowcow is not None:
+            self._budzenie_pelne = self._budzenie_pelne or pelne
             self._budzik_rozmowcow.set()
 
     def _po_zmianie_przebiegu(self, p: dict) -> None:
@@ -328,21 +340,28 @@ class Silnik:
             self._budz_rozmowcow()
 
     async def _czujnik_omp(self) -> None:
-        """Co CZUJNIK_OMP_S sam `stat` plików omp rozmówców (`Serwis.sygnatura_omp`); zmiana budzi rundę stanów,
-        więc koniec tury z Telegrama, terminala albo panelu i każdy krok w pliku sesji są w panelu bez czekania 2 s."""
+        """Co CZUJNIK_OMP_S sam `stat` plików omp rozmówców (`Serwis.sygnatura_omp`); zmiana budzi rundę stanów
+        rozmówców omp, więc koniec tury z Telegrama, terminala albo panelu i każdy krok w pliku sesji są w panelu bez
+        czekania 2 s."""
         poprzednia = None
         while True:
             await asyncio.sleep(CZUJNIK_OMP_S)
             try:
-                syg = await asyncio.to_thread(self.rozmowcy.sygnatura_omp)
+                syg = await asyncio.to_thread(self._tik_czujnika)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 self.log(f"jarvo-hq: czujnik omp: {type(exc).__name__}")
                 continue
             if poprzednia is not None and syg != poprzednia:
-                self._budz_rozmowcow()
+                self._budz_rozmowcow(pelne=False)
             poprzednia = syg
+
+    def _tik_czujnika(self) -> tuple:
+        """Wątek czujnika: podagenci sesji omp (sami nadają zmianę) i sygnatura plików omp rozmówców."""
+        if getattr(self.rozmowcy, "podagenci", None) is not None:
+            self.rozmowcy.podagenci.tik()
+        return self.rozmowcy.sygnatura_omp()
 
     def _raporty(self) -> None:
         if self.raporty is None:

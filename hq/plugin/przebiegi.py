@@ -291,6 +291,8 @@ class Dziennik:
         # granice tekst/narzędzie: [indeks w tekście, ts kroku] przy starcie narzędzia, gdy od poprzedniej przybył tekst
         self.granice: list[list] = []
         self.granica_od = 0
+        self.mysl: dict | None = None             # krok „myślę” pisany na żywo (sesje omp: `mysl_d`), do końca myśli
+        self.kid = 0                               # numer kroków myśli w przebiegu (`kid` dla ramek `przebieg.krokd`)
 
     def dopisz(self, tekst: str) -> None:
         if not tekst:
@@ -426,7 +428,7 @@ class Rejestr:
     def _nadaj(self, p: Mapping, typ: str, dane: dict) -> None:
         if typ != "przebieg.delta":     # czekający tekst przed każdą inną ramką: kolejność tekst/krok jak w turze
             self._wyslij_delte(p["id"])
-        if p.get("zrodlo") == "nadzor" and typ in ("przebieg.delta", "przebieg.komentarz", "przebieg.mysl"):
+        if p.get("zrodlo") == "nadzor" and typ in ("przebieg.delta", "przebieg.komentarz", "przebieg.krokd"):
             return          # nadzór niczego nie streamuje: „[SILENT]” nigdy nie trafia do przeglądarki
         self.hub.nadaj(typ, {"id": p["id"], "watek_id": p["watek_id"], "agent": p["agent"], **dane},
                        watek_id=p["watek_id"])
@@ -833,8 +835,12 @@ class Rejestr:
         ref = f"o:_:{e['id']}" if e.get("id") else ""
         if e.get("typ") == "delta" and e.get("tekst"):
             self._zdarzenie(pid, {"event": "message.delta", "delta": str(e["tekst"]), "timestamp": teraz})
-        elif e.get("typ") == "mysl" and e.get("tekst"):
-            self._zdarzenie(pid, {"event": "omp.mysl", "text": utajnij(str(e["tekst"])), "timestamp": teraz})
+        elif e.get("typ") == "mysl_d" and e.get("tekst"):  # myśl na żywo (skrzynka skleja delty do 50 ms)
+            od = e.get("od") if isinstance(e.get("od"), (int, float)) else teraz
+            self._zdarzenie(pid, {"event": "omp.mysl_delta", "text": utajnij(str(e["tekst"])), "od": od, "timestamp": teraz})
+        elif e.get("typ") == "mysl" and (e.get("tekst") or e.get("od") is not None):
+            self._zdarzenie(pid, {"event": "omp.mysl", "text": utajnij(str(e.get("tekst") or "")), "od": e.get("od"),
+                                  "timestamp": teraz})
         elif e.get("typ") == "narzedzie":
             self._zdarzenie(pid, {"event": "tool.started", "tool": str(e.get("nazwa") or "?"), "ref": ref,
                                   "preview": utajnij(str(e.get("intencja") or "")), "timestamp": teraz,
@@ -1157,10 +1163,14 @@ class Rejestr:
             if not ev.get("already_streamed"):
                 p = self._do_pracy(p)
                 self._nadaj(p, "przebieg.komentarz", {"tekst": str(ev.get("text") or ""), "typ": "interim"})
-        elif typ == "reasoning.available":
-            self._nadaj(p, "przebieg.mysl", {"tekst": str(ev.get("text") or "")[:MYSL_MAKS]})
+        elif typ == "reasoning.available":            # Hermes: myśl po wywołaniu modelu (brama nie daje jej delt)
+            p = self._do_pracy(p)
+            tekst = str(ev.get("text") or "").strip()
+            if tekst:
+                self._krok_mysli(p, dz, float(ev.get("timestamp") or self.zegar()), tekst, trwa=False)
         elif typ == "tool.started":
             p = self._do_pracy(p)
+            self._zamknij_mysl(p, dz)                 # myśl bez linii końca (stara skrzynka) nie pisze się dalej
             dz.po_narzedziu = True
             krok = self._krok(ev)
             dz.kroki.append(krok)
@@ -1194,12 +1204,22 @@ class Rejestr:
             if krok is not None and krok.get("czas_ms") is None:
                 krok["podglad"] = str(ev.get("preview") or "")[-PODGLAD_MAKS:]
                 self._nadaj(p, "przebieg.narzedzie", {"faza": "wyjscie", "krok": krok})
-        elif typ == "omp.mysl":                       # myśl modelu między krokami (sesje omp), jak w terminalu
+        elif typ == "omp.mysl_delta":                 # myśl pisana na żywo (sesje omp): jeden krok „myślę”, który rośnie
             p = self._do_pracy(p)
-            krok = {"ts": float(ev.get("timestamp") or self.zegar()), "komentarz": str(ev.get("text") or "")[:MYSL_MAKS],
-                    "mysl": True}
-            dz.kroki.append(krok)
-            self._nadaj(p, "przebieg.narzedzie", {"faza": "start", "krok": krok})
+            od = float(ev.get("od") or ev.get("timestamp") or self.zegar())
+            if dz.mysl is None or dz.mysl["ts"] != od:
+                self._zamknij_mysl(p, dz)
+                self._krok_mysli(p, dz, od, "", trwa=True)
+            tekst = str(ev.get("text") or "")
+            dz.mysl["komentarz"] = (dz.mysl["komentarz"] + tekst)[-MYSL_MAKS:]
+            self._nadaj(p, "przebieg.krokd", {"kid": dz.mysl["kid"], "tekst": tekst})
+        elif typ == "omp.mysl":                       # cała myśl (zredagowana): kończy krok na żywo albo staje jako nowy
+            p = self._do_pracy(p)
+            tekst = str(ev.get("text") or "")[-MYSL_MAKS:]
+            if dz.mysl is not None and (ev.get("od") is None or dz.mysl["ts"] == float(ev["od"])):
+                self._zamknij_mysl(p, dz, tekst)
+            elif tekst:
+                self._krok_mysli(p, dz, float(ev.get("od") or ev.get("timestamp") or self.zegar()), tekst, trwa=False)
         elif typ.startswith("subagent."):
             opis = str(ev.get("goal") or ev.get("summary") or ev.get("preview") or ev.get("text") or "")[:300]
             self._nadaj(p, "przebieg.podagent", {"faza": typ.split(".", 1)[1], "opis": opis})
@@ -1233,6 +1253,27 @@ class Rejestr:
             if czyste:
                 krok["args"] = czyste
         return krok
+
+    def _krok_mysli(self, p: Mapping, dz: Dziennik, ts: float, tekst: str, *, trwa: bool) -> dict:
+        """Krok „myślę” w liście kroków (`kid` = adres dla `przebieg.krokd` i zmiany); `trwa` = pisze się na żywo."""
+        dz.kid += 1
+        krok = {"ts": ts, "komentarz": tekst[-MYSL_MAKS:], "mysl": True, "kid": f"m{dz.kid}"}
+        if trwa:
+            krok["trwa"] = True
+            dz.mysl = krok
+        dz.kroki.append(krok)
+        self._nadaj(p, "przebieg.narzedzie", {"faza": "start", "krok": dict(krok)})
+        return krok
+
+    def _zamknij_mysl(self, p: Mapping, dz: Dziennik, tekst: str | None = None) -> None:
+        """Koniec myśli na żywo: krok zwija się do linii (`trwa` zdjęte); `tekst` = cała myśl po redakcji."""
+        krok, dz.mysl = dz.mysl, None
+        if krok is None:
+            return
+        krok.pop("trwa", None)
+        if tekst is not None:
+            krok["komentarz"] = tekst
+        self._nadaj(p, "przebieg.narzedzie", {"faza": "zmiana", "krok": dict(krok)})
 
     def _zaplanuj_delte(self, pid: str) -> None:
         dz = self._dzienniki.get(pid)

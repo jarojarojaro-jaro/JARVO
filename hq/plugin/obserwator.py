@@ -314,19 +314,53 @@ class Obserwator:
                 continue
             self._syg_profili[agent] = s
             zmienione.add(agent)
-            for (wid, rola), rodowod in czlonkowie.items():
-                try:
-                    await self._czlonek(agent, wid, rola, rodowod)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    self.bledy += 1
-                    self.log(f"jarvo-hq: obserwator {agent}/{wid}: {type(exc).__name__}")
+            await self._czlonkowie_profilu(agent, czlonkowie)
             self.rejestr.zmiana_stanu(agent)
         return zmienione
 
-    async def _czlonek(self, agent: str, wid: str, rola: str, rodowod: list[str]) -> None:
-        dzieci = await asyncio.to_thread(self.czytnik.dzieci_kompresji, agent, rodowod)
+    def _blad_czlonka(self, agent: str, wid: str, exc: BaseException) -> None:
+        self.bledy += 1
+        self.log(f"jarvo-hq: obserwator {agent}/{wid}: {type(exc).__name__}")
+
+    @staticmethod
+    def _kazdy(fn: Callable, agent: str, rodowody: list[list[str]]) -> list:
+        """`fn(agent, rodowód)` dla każdego rodowodu w jednym wątku tła (wynik albo wyjątek na pozycji)."""
+        out = []
+        for r in rodowody:
+            try:
+                out.append(fn(agent, r))
+            except Exception as exc:
+                out.append(exc)
+        return out
+
+    async def _czlonkowie_profilu(self, agent: str, czlonkowie: dict[tuple, list[str]]) -> None:
+        """Wszyscy członkowie profilu po zmianie jego state.db: zapytania o kompresje i znaki wodne idą w dwóch
+        wątkach tła na cały profil (a nie dwa na członka), połączenia z puli czytnika. Błąd członka pomija tylko jego."""
+        lista = list(czlonkowie.items())
+        dzieci = await asyncio.to_thread(self._kazdy, self.czytnik.dzieci_kompresji, agent, [r for _k, r in lista])
+        rodowody: list[tuple[str, str, list[str]]] = []
+        for ((wid, rola), rodowod), d in zip(lista, dzieci):
+            if isinstance(d, Exception):
+                self._blad_czlonka(agent, wid, d)
+                continue
+            try:
+                rodowody.append((wid, rola, self._przedluz(agent, wid, rola, rodowod, d)))
+            except Exception as exc:
+                self._blad_czlonka(agent, wid, exc)
+        stany = await asyncio.to_thread(self._kazdy, self.czytnik.stan_sesji, agent, [r for _w, _r, r in rodowody])
+        for (wid, rola, rodowod), st in zip(rodowody, stany):
+            if isinstance(st, Exception):
+                self._blad_czlonka(agent, wid, st)
+                continue
+            try:
+                await self._czlonek(agent, wid, rola, rodowod, st)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self._blad_czlonka(agent, wid, exc)
+
+    def _przedluz(self, agent: str, wid: str, rola: str, rodowod: list[str], dzieci: list[tuple[str, str]]) -> list[str]:
+        """Rodowód przedłużony o sesje potomne po kompresji z rotacją (wiersz `sesje`, notka systemu)."""
         znane = set(rodowod)
         for dziecko, rodzic in dzieci:
             if dziecko in znane:
@@ -339,7 +373,9 @@ class Obserwator:
             rodowod = rodowod + [dziecko]
             self.log(f"jarvo-hq: wątek {wid}: rodowód {agent} przedłużony po kompresji")
             self._notka_kompresji(wid, agent)
-        st = await asyncio.to_thread(self.czytnik.stan_sesji, agent, rodowod)
+        return rodowod
+
+    async def _czlonek(self, agent: str, wid: str, rola: str, rodowod: list[str], st: dict) -> None:
         klucz = (wid, agent, rola)
         poprzedni = self._czlonkowie.get(klucz)
         self._czlonkowie[klucz] = st

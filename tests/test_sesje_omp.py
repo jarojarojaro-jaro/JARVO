@@ -126,7 +126,9 @@ def test_tura_z_panelu(w, at):
     d = json.loads((w.zrobione / "panel-k1.json").read_text())
     assert d["odpowiedz"] == "Gotowe, zrobione." and om.przebieg(w, "k1")["stan"] == "gotowe"
     zdarzenia, _ = om.ogon(w, d["tura"])
-    assert [z["typ"] for z in zdarzenia] == ["narzedzie", "narzedzie_koniec", "delta", "delta", "koniec"]
+    typy = [z["typ"] for z in zdarzenia]                      # delty w odstępie < SCALANIE_S idą jedną linią pliku
+    assert typy[:2] == ["narzedzie", "narzedzie_koniec"] and typy[-1] == "koniec" and set(typy[2:-1]) == {"delta"}
+    assert "".join(z["tekst"] for z in zdarzenia if z["typ"] == "delta") == "Gotowe, zrobione."
     bez_t = [{k: v for k, v in z.items() if k != "t"} for z in zdarzenia]
     assert bez_t[0] == {"typ": "narzedzie", "nazwa": "bash", "id": "c1", "intencja": "Sprawdzam GPU"}
     # wyjście kroku idzie do panelu na żywo (23.11 właściciel: „nie widać, co agent robi”), po redakcji sekretów
@@ -719,3 +721,49 @@ def czytnik_omp_bloki(tekst):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return [b["tekst"] for b in mod.bloki_obwiedni(tekst)]
+
+
+def test_tura_pisze_na_zywo_sklejone_delty_mysl_i_wyjscie(w, monkeypatch):
+    """28.11 właściciel: „nie pokazywało realtime, jak się pisze”. Myśl szła do pliku tury dopiero po `thinking_end`,
+    wyjście narzędzia najwyżej raz na sekundę (z gubieniem ostatniego), a tekst linia na token. Teraz: delty tekstu
+    i myśli sklejone do SCALANIE_S (linia na ok. 50 ms), myśl na żywo (`mysl_d` z `od` = startem myśli) i na końcu
+    cała (`mysl`, ten sam `od`), wyjście co WYJSCIE_S bez powtórek, ostatnie czekające nie ginie; kolejność jak w turze."""
+    import io
+    zegar = {"t": 100.0}
+    monkeypatch.setattr(so.time, "monotonic", lambda: zegar["t"])
+    t = so.Tura(type("S", (), {"w": w, "rpc": None})(), [], None)
+    t.f = io.StringIO()
+    mu = lambda typ, **a: {"type": "message_update", "assistantMessageEvent": {"type": typ, **a}}  # noqa: E731
+
+    def zd(e, dt=0.01):
+        t.zdarzenie(e)
+        zegar["t"] += dt
+        t.w_terminie()
+
+    for i in range(10):                                   # 10 delt myśli co 10 ms: dwie linie (sklejanie 50 ms)
+        zd(mu("thinking_delta", delta=f"m{i} "))
+    zd(mu("thinking_end"))
+    for i in range(3):
+        zd(mu("text_delta", delta=f"t{i} "))
+    assert 0 < t.termin(1.0) <= so.SCALANIE_S
+    zegar["t"] += so.SCALANIE_S
+    t.w_terminie()                                        # tik bez zdarzeń wypycha czekający tekst
+    zd({"type": "tool_execution_start", "toolCallId": "c1", "toolName": "bash", "args": {"command": "ls"}})
+    for i in range(5):                                    # wyjście co 10 ms: pierwsze od razu, reszta czeka
+        zd({"type": "tool_execution_update", "toolCallId": "c1", "toolName": "bash",
+            "partialResult": {"content": [{"type": "text", "text": "x" * (i + 1)}]}})
+    zd({"type": "tool_execution_update", "toolCallId": "c1", "toolName": "bash",
+        "partialResult": {"content": [{"type": "text", "text": "xxxxx"}]}})          # powtórka: bez linii
+    zegar["t"] += so.WYJSCIE_S
+    t.w_terminie()                                        # ostatnie czekające wyjście po odstępie
+    zd({"type": "tool_execution_end", "toolCallId": "c1", "toolName": "bash", "isError": False,
+        "result": {"content": [{"type": "text", "text": "xxxxx"}]}})
+    linie = [json.loads(x) for x in t.f.getvalue().splitlines()]
+    typy = [z["typ"] for z in linie]
+    assert typy == ["mysl_d", "mysl_d", "mysl", "delta", "narzedzie", "wyjscie", "wyjscie", "narzedzie_koniec"], typy
+    md = [z for z in linie if z["typ"] == "mysl_d"]
+    assert "".join(z["tekst"] for z in md) == "".join(f"m{i} " for i in range(10))
+    mysl = linie[2]
+    assert md[0]["od"] == md[1]["od"] == mysl["od"] and mysl["tekst"] == " ".join(f"m{i}" for i in range(10))
+    assert linie[3]["tekst"] == "t0 t1 t2 "
+    assert [z["tekst"] for z in linie if z["typ"] == "wyjscie"] == ["x", "xxxxx"]

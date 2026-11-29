@@ -45,6 +45,7 @@ TYTUL_MAX = 120
 TYTUL_AUTO = 60
 OSTATNI_MAX = 2
 KOPIE_MIGRACJI = 2
+PULA_ODCZYTU = 4          # wolne połączenia odczytu innych wątków (otwarcie z PRAGMA to kilka zapytań na każdy odczyt)
 _MODEL = "model:"         # klucz `meta` modelu członka z `/model` w panelu: model:<wątek>:<agent>
 
 STANY_AKTYWNE = ("kolejka", "wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie",
@@ -386,7 +387,8 @@ def _plik_0600(sciezka: Path) -> None:
 
 class Rozmowy:
     """Repozytorium rozmowy.db. Tworzy je wątek silnika (jedno połączenie piszące, chronione blokadą); metody
-    odczytu wołane z innego wątku otwierają własne krótkie połączenie (WAL: nie czekają na zapis)."""
+    odczytu wołane z innego wątku biorą połączenie tylko do odczytu z małej puli (WAL: nie czekają na zapis;
+    połączenie wraca bez otwartej transakcji, więc nie trzyma starej migawki)."""
 
     def __init__(self, sciezka: Path | str = SCIEZKA, zegar: Callable[[], float] = time.time):
         self.sciezka = Path(sciezka)
@@ -396,6 +398,8 @@ class Rozmowy:
         self.sciezka.parent.mkdir(parents=True, exist_ok=True)
         _plik_0600(self.sciezka)            # treści właściciela: plik od początku 0600 (sqlite nie zmienia trybu)
         self._conn = self._polacz()
+        self._wolne: list[sqlite3.Connection] = []          # pula połączeń odczytu innych wątków (trasy, pętle tła)
+        self._wolne_blokada = threading.Lock()
 
     # ---- połączenia
     def _polacz(self, tylko_odczyt: bool = False) -> sqlite3.Connection:
@@ -411,6 +415,10 @@ class Rozmowy:
         return conn
 
     def zamknij(self) -> None:
+        with self._wolne_blokada:
+            wolne, self._wolne = self._wolne, []
+        for c in wolne:
+            c.close()
         with self._blokada:
             self._conn.close()
 
@@ -433,11 +441,23 @@ class Rozmowy:
             with self._blokada:
                 yield self._conn
             return
-        conn = self._polacz(tylko_odczyt=True)
+        with self._wolne_blokada:
+            conn = self._wolne.pop() if self._wolne else None
+        if conn is None:
+            conn = self._polacz(tylko_odczyt=True)
+        ok = False
         try:
             yield conn
+            ok = True
         finally:
-            conn.close()
+            oddaj = ok and not conn.in_transaction
+            if oddaj:
+                with self._wolne_blokada:
+                    oddaj = len(self._wolne) < PULA_ODCZYTU
+                    if oddaj:
+                        self._wolne.append(conn)
+            if not oddaj:
+                conn.close()
 
     # ---- migracje
     def wersja(self) -> int:

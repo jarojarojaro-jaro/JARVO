@@ -52,6 +52,7 @@ class Serwis:
         self._cele_omp: list[str] = []                   # cele rozmówców omp z ostatniej rundy (czujnik plików)
         self._sesje_pliki: dict[str, tuple] = {}        # klucz wpisu → (sygnatura katalogu sesji, plik sesji)
         self.watki: frozenset[str] = frozenset()        # wątki rozmówców (silnik: budzenie po zmianie przebiegu)
+        self.podagenci = None                            # podagenci_omp.Czujnik (silnik): podagenci sesji omp rozmówców
 
     # ------------------------------------------------------------------------------------------- lista
     def konfiguracja(self) -> list[dict]:
@@ -93,7 +94,8 @@ class Serwis:
                         "stan": r["stan"], "stan_od": r.get("stan_od"), "czeka": st.get("czeka", 0),
                         "powod": st.get("powod") or k.get("blad") or "", "terminal_od": st.get("terminal_od"),
                         "nieprzeczytane": (w or {}).get("nieprzeczytane", 0), "podglad": (w or {}).get("podglad", ""),
-                        "aktywnosc_at": (w or {}).get("aktywnosc_at")})
+                        "aktywnosc_at": (w or {}).get("aktywnosc_at"),
+                        **(self.podagenci.stan(r["klucz"]) if self.podagenci is not None and r["zaplecze"] == "omp" else {})})
         return out
 
     # ------------------------------------------------------------------------------------------- sesja tematu
@@ -227,11 +229,14 @@ class Serwis:
 
     def _plik_sesji(self, w) -> Path | None:
         """Plik sesji omp wpisu; katalog sesji przeszukiwany ponownie tylko po jego zmianie (nowy plik)."""
+        katalog = getattr(w, "sesje", None)
+        if katalog is None:
+            return self.omp.plik_sesji(w)
         try:
-            s = w.sesje.stat() if w.sesje is not None else None
+            s = katalog.stat()
         except OSError:
             s = None
-        syg = (str(w.sesje), s.st_ino, s.st_mtime_ns) if s else None
+        syg = (str(katalog), s.st_ino, s.st_mtime_ns) if s else None
         stary = self._sesje_pliki.get(w.klucz)
         if stary is not None and syg is not None and stary[0] == syg:
             return stary[1]
@@ -258,8 +263,10 @@ class Serwis:
                     out.append((str(p), None, None))
         return tuple(out)
 
-    def stany(self) -> list[dict]:
-        """Jedna runda stanów (wątek tła silnika: co 2 s i po budzeniu); zmiany idą zdarzeniem `rozmowca.stan`."""
+    def stany(self, tylko_omp: bool = False) -> list[dict]:
+        """Jedna runda stanów (wątek tła silnika: co 2 s i po budzeniu); zmiany idą zdarzeniem `rozmowca.stan`.
+        `tylko_omp`: budzenie samym czujnikiem plików omp (krok tury, koniec tury) liczy tylko rozmówców omp; stan
+        rozmówców Hermesa zmienia przebieg (on budzi pełną rundę) albo dzierżawa tury z Telegrama (runda co 2 s)."""
         teraz = self.zegar()
         if teraz - self._sync_at >= SYNCHRONIZUJ_S:
             self.synchronizuj()
@@ -271,6 +278,8 @@ class Serwis:
         self.watki = frozenset(r["watek_id"] for r in rozmowcy if r.get("watek_id"))
         self._cele_omp = [r["cel"] for r in rozmowcy if r["zaplecze"] == "omp"]
         for r in rozmowcy:
+            if tylko_omp and r["zaplecze"] != "omp":
+                continue
             st = self._stan_omp(r, wpisy) if r["zaplecze"] == "omp" else self._stan_hermes(r)
             if r["zaplecze"] == "omp" and r.get("watek_id") and r["cel"] in wpisy:
                 self._os_omp(r, wpisy[r["cel"]])
@@ -298,7 +307,7 @@ class Serwis:
         (`czytnik_omp.odpowiedzi`; turę z panelu liczy koniec przebiegu), więc tura z dwudziestoma krokami to jedna
         wiadomość. Pierwszy odczyt po starcie i nowy plik sesji (inna ścieżka albo i-węzeł) tylko zapamiętują stan."""
         try:
-            plik = self.omp.plik_sesji(w)
+            plik = self._plik_sesji(w)
             s = plik.stat() if plik else None
         except OSError:
             s = None

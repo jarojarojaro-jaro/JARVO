@@ -403,7 +403,10 @@ def pozycje_omp(r: Mapping, os_: Mapping, utajnij: Callable[[str], str] | None =
     przebiegu znika, gdy oś ma już odpowiedź z pliku sesji (bez dubla)."""
     out, agent, tura = [], r["klucz"], []
     for i, e in enumerate(os_.get("wpisy") or []):
-        wsp = {"id": f"o:{agent}:{e.get('id')}", "ts": _czas(e.get("czas")), "agent": agent, "rola": "rozmowa", "_i": i}
+        # `_i` = stały numer wpisu z czytnika (`n`): okno ostatnich wpisów sesji przesuwa się, a kursor `?po=` ma widzieć
+        # nowe wpisy (28.11: indeks w oknie stał w miejscu i `?po=` po turze Operatora wracał pusty)
+        wsp = {"id": f"o:{agent}:{e.get('id')}", "ts": _czas(e.get("czas")), "agent": agent, "rola": "rozmowa",
+               "_i": int(e["n"]) if isinstance(e.get("n"), int) else i}
         typ = e.get("typ")
         if typ == "uzytkownik":
             tura = [str(k) for k in e.get("klucze") or []]
@@ -573,8 +576,11 @@ def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = 
             bledy.append({"agent": (r or {}).get("klucz") or "omp", "blad": str(os_["blad"])})
         else:
             out["omp"] = pozycje_omp(r, os_, utajnij)
-            info["omp"] = {"koniec": len(out["omp"]), "od_ponownie": None, "skompaktowane": 0,
-                           "pelny": bool(os_.get("pelny"))}
+            ost = (os_.get("wpisy") or [{}])[-1]
+            koniec = max((p["_i"] + 1 for p in out["omp"]), default=0)
+            # otwarta grupa kroków na końcu (tura w toku) rośnie w miejscu: `?po=` przynosi ją jeszcze raz
+            info["omp"] = {"koniec": koniec, "skompaktowane": 0, "pelny": bool(os_.get("pelny")),
+                           "od_ponownie": int(ost["n"]) if ost.get("typ") == "kroki" and isinstance(ost.get("n"), int) else None}
         return {"zrodla": out, "info": info, "g": 0, "bledy": bledy}
     for c in db.czlonkowie(wid):
         sesje = [s["sesja_id"] for s in db.sesje_watku(wid, agent=c["agent"], rola=c["rola"])]
@@ -650,6 +656,14 @@ def os_watku(db, czytnik, wid: str, *, przed: str | None = None, po: str | None 
     if dane["bledy"]:                            # członek nieczytelny (schemat Hermesa): UI pokazuje żółtą linię
         wynik["niedostepni"] = sorted({b["agent"] for b in dane["bledy"]})
     return wynik
+
+
+def pozycje_eksportu(db, czytnik, wid: str, *, limit: int, **kw) -> list[dict]:
+    """Ostatnie `limit` pozycji osi od najstarszej (eksport rozmowy): to samo co kolejne strony `os_watku` od
+    najnowszej wstecz sklejone w jedną listę, ale z jednego odczytu historii zamiast odczytu na stronę."""
+    strona = _scal(zrodla(db, czytnik, wid, **kw)["zrodla"])[-max(1, int(limit)):]
+    _podglady_strony(strona, kw.get("utajnij"))
+    return [_czyste(p) for _s, p in strona]
 
 
 def pozycje_kontekstu(db, czytnik, wid: str, **kw) -> list[dict]:

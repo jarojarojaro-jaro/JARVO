@@ -298,6 +298,43 @@ def test_granica_tekstu_przed_narzedziem(swiat):
     swiat.do_stanu(pid, "gotowe")
 
 
+
+def test_mysl_na_zywo_jednym_krokiem_i_mysl_hermesa(swiat):
+    """28.11 „realtime jak w terminalu omp”: delty myśli z pliku tury (`mysl_d`) to jeden krok „myślę” (`kid`,
+    `trwa`), który rośnie ramkami `przebieg.krokd`; cała myśl (`mysl` z tym samym `od`) kończy go ramką `zmiana`
+    z tekstem po redakcji, a start narzędzia zamyka myśl bez linii końca. Migawka ma krok z tekstem do tej chwili.
+    Myśl Hermesa (`reasoning.available`) to taki sam krok, od razu skończony."""
+    out = swiat.nowy("@teste2ea [wolno:3] mysl")
+    pid = out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "pracuje")
+    r = swiat.sil.rejestr
+    ts = time.time()
+
+    async def wstrzyknij():
+        r._omp_zdarzenie(pid, {"typ": "mysl_d", "tekst": "Sprawdzam ", "od": ts})
+        r._omp_zdarzenie(pid, {"typ": "mysl_d", "tekst": "logi.", "od": ts})
+        w1 = json.loads(json.dumps(r.widok(r.db.przebieg(pid))))      # migawka jak w odpowiedzi trasy
+        r._omp_zdarzenie(pid, {"typ": "mysl", "tekst": "Sprawdzam logi.", "od": ts, "t": ts + 1})
+        r._omp_zdarzenie(pid, {"typ": "mysl_d", "tekst": "Teraz ", "od": ts + 2})
+        r._zdarzenie(pid, {"event": "tool.started", "tool": "terminal", "preview": "ls", "timestamp": ts + 3})
+        r._zdarzenie(pid, {"event": "reasoning.available", "text": "Myśl Hermesa", "timestamp": ts + 4})
+        return w1
+
+    w1 = asyncio.run_coroutine_threadsafe(wstrzyknij(), swiat.sil.loop).result(5)
+    (m1,) = [k for k in w1["kroki_dotad"] if k.get("mysl")]
+    assert (m1["komentarz"], m1["ts"], m1["trwa"]) == ("Sprawdzam logi.", ts, True)
+    ramki = [(t, d) for t, d in swiat.ramki() if d.get("id") == pid and t in ("przebieg.krokd", "przebieg.narzedzie")]
+    mysli = [(t, d.get("faza"), (d.get("krok") or {}).get("kid") or d.get("kid"), (d.get("krok") or {}).get("komentarz", d.get("tekst")))
+             for t, d in ramki if t == "przebieg.krokd" or d["krok"].get("mysl")]
+    kid1, kid2, kid3 = m1["kid"], *sorted({k for _, _, k, _ in mysli} - {m1["kid"]})
+    assert mysli == [("przebieg.narzedzie", "start", kid1, ""), ("przebieg.krokd", None, kid1, "Sprawdzam "),
+                     ("przebieg.krokd", None, kid1, "logi."), ("przebieg.narzedzie", "zmiana", kid1, "Sprawdzam logi."),
+                     ("przebieg.narzedzie", "start", kid2, ""), ("przebieg.krokd", None, kid2, "Teraz "),
+                     ("przebieg.narzedzie", "zmiana", kid2, "Teraz "), ("przebieg.narzedzie", "start", kid3, "Myśl Hermesa")]
+    assert not any(d["krok"].get("trwa") for t, d in ramki if t == "przebieg.narzedzie" and d["faza"] == "zmiana")
+    swiat.do_stanu(pid, "gotowe")
+
+
 # ----------------------------------------------------------------------------------------------- restart, Ponów
 
 def test_restart_silnika_przebieg_odlaczony(swiat):

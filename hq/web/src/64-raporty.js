@@ -8,6 +8,33 @@
 // Nowy raport (zdarzenie `raporty.nowe`) odświeża kalendarz i dzień. Dane: GET /raporty, GET /raporty/kalendarz.
 // Pakiet `raporty` (ten plik) ładuje się dopiero po wejściu w widok; style w bloku „@@pakiet raporty” style.css.
 
+// Teksty widoku w obu językach idą z pakietem (28.11: poza rdzeniem, budżet gzip); w rdzeniu (04-i18n.js) zostaje nazwa
+// w pasku („rap.tytul”), licznik nowych („rap.nowe”) i znacznik rutyny na osi rozmowy („rap.rutyna”)
+Object.assign(SLOWNIK.pl, {
+  "rap.filtr": "Rodzaj raportu", "rap.wszystkie": "Wszystkie", "rap.nowy": "nowy", "rap.blad": "rutyna się nie udała",
+  "rap.odpowiedz": "Odpowiedz", "rap.odpowiedz_tip": "Otwiera rozmowę z: {kto}, z cytatem tego raportu w polu wiadomości",
+  "rap.calosc": "Pokaż całość", "rap.zwin": "Zwiń",
+  "rap.pusto": "Jeszcze nie ma raportów. Pierwszy przyjdzie z najbliższą rutyną.",
+  "rap.dzien_pusto": "Tego dnia nie było raportów.", "rap.dzien_pusto_rodzaj": "Tego dnia nie było raportów tego rodzaju.",
+  "rap.najnowsze": "Najnowsze", "rap.najnowsze_tip": "Ostatni dzień z raportami",
+  "rap.poprzedni": "Poprzedni dzień z raportami (←)", "rap.nastepny": "Następny dzień z raportami (→)",
+  "rap.kalendarz": "Kalendarz",
+  "rap.w_dniu": { one: "{n} raport", few: "{n} raporty", many: "{n} raportów", other: "{n} raportu" },
+  "rap.cytat": "Odpowiadam na",
+});
+Object.assign(SLOWNIK.en, {
+  "rap.filtr": "Report type", "rap.wszystkie": "All", "rap.nowy": "new", "rap.blad": "routine failed",
+  "rap.odpowiedz": "Reply", "rap.odpowiedz_tip": "Opens the conversation with {kto}, with this report quoted in the message box",
+  "rap.calosc": "Show all", "rap.zwin": "Collapse",
+  "rap.pusto": "No reports yet. The first one arrives with the next routine.",
+  "rap.dzien_pusto": "No reports on this day.", "rap.dzien_pusto_rodzaj": "No reports of this type on this day.",
+  "rap.najnowsze": "Latest", "rap.najnowsze_tip": "Last day with reports",
+  "rap.poprzedni": "Previous day with reports (←)", "rap.nastepny": "Next day with reports (→)",
+  "rap.kalendarz": "Calendar",
+  "rap.w_dniu": { one: "{n} report", other: "{n} reports" },
+  "rap.cytat": "Replying to",
+});
+
 const RAPORT_ZWINIETY = 1600;           // dłuższy raport pokazuje się zwinięty (fragment i „Pokaż całość”)
 const DZIEN_MAKS = 100;                 // raportów jednego dnia na jedną odpowiedź (rutyny dają kilka dziennie)
 // poranny brief to główny raport dnia: pierwszy na liście dnia i w filtrach, reszta od najnowszej
@@ -69,20 +96,32 @@ function cytatRaportu(r, teraz = Date.now() / 1000) {
   return `> ${T("rap.cytat")} „${r.nazwa}”${numer ? ` ${numer}` : ""} (${kiedy})\n\n`;
 }
 
-// nagłówek dnia: Dziś / Wczoraj, dalej dzień tygodnia z datą (rok tylko poza bieżącym)
+// nagłówek dnia: Dziś / Wczoraj, dalej dzień tygodnia z datą (rok tylko poza bieżącym). Wynik zapamiętany na język,
+// dzień i dzisiejszą datę, formaty Intl raz na opcje: kalendarz woła to dwa razy na komórkę przy każdym renderze, a
+// toLocaleDateString buduje formatter od nowa (28.11 profil osi floty na telefonie: 95 ms na zdarzenie `flota.os`)
+const DNI_NAZWY = new Map(), DNI_FORMATY = new Map();
+const formatDnia = (loc, o) => {
+  const k = `${loc}|${JSON.stringify(o)}`;
+  let f = DNI_FORMATY.get(k);
+  if (!f) DNI_FORMATY.set(k, (f = new Intl.DateTimeFormat(loc, o)));
+  return f;
+};
 function nazwaDnia(klucz, teraz = Date.now() / 1000) {
+  const loc = isPL() ? "pl-PL" : "en-GB", pamiec = `${loc}|${klucz}|${kluczDnia(teraz)}`;
+  const byla = DNI_NAZWY.get(pamiec);
+  if (byla) return byla;
   const { od } = granicyDnia(klucz);
   const g = Czas.grupa(od + 3600, teraz);
   const d = new Date(od * 1000);
-  const pelna = d.toLocaleDateString(isPL() ? "pl-PL" : "en-GB", {
-    weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() !== new Date(teraz * 1000).getFullYear() ? { year: "numeric" } : {}) });
+  const rok = d.getFullYear() !== new Date(teraz * 1000).getFullYear() ? { year: "numeric" } : {};
   const duza = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-  if (g === "dzis" || g === "wczoraj") return { glowna: T(`grupa.${g}`), pod: pelna };
   // inny dzień też w dwóch liniach jak „Dziś”: dzień tygodnia nad datą (jedna wysokość i szerokość w nawigacji)
-  const tydzien = d.toLocaleDateString(isPL() ? "pl-PL" : "en-GB", { weekday: "long" });
-  const data = d.toLocaleDateString(isPL() ? "pl-PL" : "en-GB", {
-    day: "numeric", month: "long", ...(d.getFullYear() !== new Date(teraz * 1000).getFullYear() ? { year: "numeric" } : {}) });
-  return { glowna: duza(tydzien), pod: data };
+  const wynik = g === "dzis" || g === "wczoraj"
+    ? { glowna: T(`grupa.${g}`), pod: formatDnia(loc, { weekday: "long", day: "numeric", month: "long", ...rok }).format(d) }
+    : { glowna: duza(formatDnia(loc, { weekday: "long" }).format(d)), pod: formatDnia(loc, { day: "numeric", month: "long", ...rok }).format(d) };
+  if (DNI_NAZWY.size > 500) DNI_NAZWY.clear();
+  DNI_NAZWY.set(pamiec, wynik);
+  return wynik;
 }
 
 // Układ raportu w motywie TARS (tylko wygląd, treść ta sama): linia „Etykieta: treść” (krótka etykieta na początku
@@ -126,7 +165,9 @@ function odpowiedzNaRaport(r, rozmowca) {
 }
 
 // ------------------------------------------------------------------------------------------------- raport
-function Raport({ r, rozmowca, kolor }) {
+// React.memo: przełączenie kalendarza, „Całość” w innym raporcie czy odświeżenie dnia nie składa od nowa każdego raportu
+// (testy node mają React bez memo)
+const Raport = (React.memo || ((f) => f))(function RaportW({ r, rozmowca, kolor }) {
   const dlugi = (r.tekst || "").length > RAPORT_ZWINIETY;
   const [caly, setCaly] = useState(!dlugi);
   const [ok, setOk] = useState(false);
@@ -152,15 +193,18 @@ function Raport({ r, rozmowca, kolor }) {
       <${Przycisk} rodzaj="cichy" maly ikona=${ok ? "check" : "copy"} etykieta=${T(ok ? "md.skopiowano" : "msg.kopiuj")} klasa="j-rap-kopiuj" onClick=${kopiuj}/>
     </footer>
   </article>`;
-}
+});
+
+// „Listopad 2026”: nagłówek kalendarza miesiąca (Aktualizacje i Oś floty)
+const tytulMiesiaca = (rok, miesiac) => formatDnia(isPL() ? "pl-PL" : "en-GB", { month: "long", year: "numeric" })
+  .format(new Date(rok, miesiac, 1)).replace(/^./, (z) => z.toUpperCase());
 
 // ------------------------------------------------------------------------------------------------- kalendarz
 // Bez własnych strzałek miesiąca (19.11 właściciel: „dwa sety strzałek, po co miesiące”): miesiąc kalendarza idzie
 // za wybranym dniem, a dni zmieniają ‹ › w nagłówku i ←/→; jedyne strzałki w widoku to te dzienne.
 function Kalendarz({ miesiac, wybrany, dni, rodzaj, idzDo, dzis, kolory }) {
   const komorki = useMemo(() => siatkaMiesiaca(miesiac.r, miesiac.m), [miesiac.r, miesiac.m]);
-  const pl = isPL() ? "pl-PL" : "en-GB";
-  const tytul = new Date(miesiac.r, miesiac.m, 1).toLocaleDateString(pl, { month: "long", year: "numeric" }).replace(/^./, (z) => z.toUpperCase());
+  const tytul = tytulMiesiaca(miesiac.r, miesiac.m);
   const naglowki = DNI_TYGODNIA[isPL() ? "pl" : "en"];
   return html`<div class="j-kal" role="group" aria-label=${T("rap.kalendarz")}>
     <div class="j-kal-g"><b class="j-kal-t" aria-live="polite">${tytul}</b></div>
@@ -198,6 +242,17 @@ function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
 }
 
 // ------------------------------------------------------------------------------------------------- widok
+// ostatni dzień z raportami (tego rodzaju przy filtrze), gdy adres nie ma dnia
+function ostatniDzienRaportow(rodzaje, rodzaj) {
+  const zrodlo = rodzaj ? rodzaje.filter((x) => x.rodzaj === rodzaj) : rodzaje;
+  const ts = zrodlo.reduce((m, x) => Math.max(m, x.ostatni || 0), 0);
+  return ts ? kluczDnia(ts) : null;
+}
+// Ostatnie odpowiedzi w pamięci karty (miesiąc kalendarza, dzień z rodzajem): ponowne wejście w Aktualizacje i powrót
+// do oglądanego dnia rysują się od razu z pamięci, świeże dane z serwera podmieniają je w tle
+const RAP_PAMIEC = { kal: new Map(), dzien: new Map() };
+const RAP_KAL_PUSTY = { wpisy: [], rodzaje: [], najnowszy: null, wczytany: false };
+
 function Aktualizacje({ trasa }) {
   const rodzaj = trasa.rodzaj || null;
   const wersja = useSklep((s) => s.raporty.wersja);
@@ -205,19 +260,17 @@ function Aktualizacje({ trasa }) {
   const dzis = kluczDnia(Date.now() / 1000);
   const start = trasa.dzien || dzis;
   const [miesiac, setMiesiac] = useState(() => { const [r, m] = start.split("-").map(Number); return { r, m: m - 1 }; });
-  const [kal, setKal] = useState({ wpisy: [], rodzaje: [], najnowszy: null, wczytany: false });
-  const [st, setSt] = useState({ raporty: [], poprzedni: null, nastepny: null, laduje: true, blad: null, dzien: null });
+  const [kal, setKal] = useState(() => RAP_PAMIEC.kal.get(`${miesiac.r}-${miesiac.m}`) || RAP_KAL_PUSTY);
+  const [st, setSt] = useState(() => {
+    const d0 = trasa.dzien || (kal.wczytany ? ostatniDzienRaportow(kal.rodzaje, rodzaj) || dzis : null);
+    return (d0 && RAP_PAMIEC.dzien.get(`${d0}|${rodzaj || ""}`)) || { raporty: [], poprzedni: null, nastepny: null, laduje: true, blad: null, dzien: null };
+  });
   const [kalOtwarty, setKalOtwarty] = useState(false);       // telefon: kalendarz pod przyciskiem z datą
   const zywy = useRef(true);
   const lista = useRef(null);
   useEffect(() => () => { zywy.current = false; }, []);
 
-  // ostatni dzień z raportami (tego rodzaju przy filtrze), gdy adres nie ma dnia
-  const ostatni = useMemo(() => {
-    const zrodlo = rodzaj ? kal.rodzaje.filter((x) => x.rodzaj === rodzaj) : kal.rodzaje;
-    const ts = zrodlo.reduce((m, x) => Math.max(m, x.ostatni || 0), 0);
-    return ts ? kluczDnia(ts) : null;
-  }, [kal.rodzaje, rodzaj]);
+  const ostatni = useMemo(() => ostatniDzienRaportow(kal.rodzaje, rodzaj), [kal.rodzaje, rodzaj]);
   const dzien = trasa.dzien || (kal.wczytany ? ostatni || dzis : null);
 
   // kalendarz miesiąca widoku (z dniami sąsiednich miesięcy w siatce)
@@ -225,7 +278,9 @@ function Aktualizacje({ trasa }) {
     const kom = siatkaMiesiaca(miesiac.r, miesiac.m);
     const od = granicyDnia(kom[0].klucz).od, przed = granicyDnia(kom[kom.length - 1].klucz).przed;
     api.raporty.kalendarz({ od, do: przed }).then((d) => {
-      if (zywy.current) setKal({ wpisy: d.wpisy || [], rodzaje: d.rodzaje || [], najnowszy: d.najnowszy || null, wczytany: true });
+      const k = { wpisy: d.wpisy || [], rodzaje: d.rodzaje || [], najnowszy: d.najnowszy || null, wczytany: true };
+      RAP_PAMIEC.kal.set(`${miesiac.r}-${miesiac.m}`, k);
+      if (zywy.current) setKal(k);
     }, (e) => { if (zywy.current) setKal((k) => ({ ...k, wczytany: true })); setSt((s) => ({ ...s, blad: e.message || String(e) })); });
   }, [miesiac.r, miesiac.m, wersja]);
 
@@ -239,12 +294,15 @@ function Aktualizacje({ trasa }) {
   // raporty dnia
   const wczytajDzien = async () => {
     if (!dzien) return;
-    setSt((s) => ({ ...s, laduje: true, blad: null }));
+    const klucz = `${dzien}|${rodzaj || ""}`, zPamieci = RAP_PAMIEC.dzien.get(klucz);
+    setSt((s) => (zPamieci && s.dzien !== dzien ? { ...zPamieci, laduje: true } : { ...s, laduje: true, blad: null }));
     try {
       const { od, przed } = granicyDnia(dzien);
       const d = await api.raporty.lista({ od, przed, rodzaj: rodzaj || undefined, limit: DZIEN_MAKS });
+      const nowy = { raporty: d.raporty || [], poprzedni: d.poprzedni || null, nastepny: d.nastepny || null, laduje: false, blad: null, dzien };
+      RAP_PAMIEC.dzien.set(klucz, nowy);
       if (!zywy.current) return;
-      setSt({ raporty: d.raporty || [], poprzedni: d.poprzedni || null, nastepny: d.nastepny || null, laduje: false, blad: null, dzien });
+      setSt(nowy);
       sklep.zmien("raporty", { nieprzeczytane: d.nieprzeczytane || 0 });
       // dzień bez filtra pokazuje wszystko z tego dnia: jego najnowszy raport = przeczytane do tej chwili
       const naj = (d.raporty || [])[0];

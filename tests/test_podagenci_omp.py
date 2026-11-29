@@ -1,0 +1,233 @@
+"""hq/plugin/podagenci_omp.py: stan podagentów sesji omp z ogona transkryptu, katalog (inotify i stat), czujnik."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from conftest import load_script
+
+po = load_script("hq/plugin/podagenci_omp.py", "jarvo_podagenci_omp")
+TRYBY = [pytest.param(True, id="inotify", marks=pytest.mark.skipif(not sys.platform.startswith("linux"),
+                                                                    reason="inotify: Linux")),
+         pytest.param(False, id="stat")]
+T0 = 1_795_900_000.0
+
+
+def iso(t: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + f".{int(t * 1000) % 1000:03d}Z"
+
+
+def linia(typ: str, t: float, **reszta) -> str:
+    """Wpis w kolejności kluczy jak w omp 19 (type, customType…, id, parentId, timestamp, message…)."""
+    if typ == "narzedzie":
+        d = {"type": "custom", "customType": "tool_execution_start",
+             "data": {"toolCallId": "toolu_1", "toolName": reszta["nazwa"], "startedAt": iso(t),
+                      "args": {"command": "x" * reszta.get("dlugosc", 10)}}, "id": "a", "parentId": None,
+             "timestamp": iso(t)}
+    elif typ == "wynik":
+        d = {"type": "message", "id": "b", "parentId": "a", "timestamp": iso(t), "runtime": {"version": "19.2.1"},
+             "message": {"role": "toolResult", "content": [{"type": "text", "text": "y" * reszta.get("dlugosc", 10)}]}}
+    elif typ == "asystent":
+        d = {"type": "message", "id": "c", "parentId": "b", "timestamp": iso(t), "runtime": {"version": "19.2.1"},
+             "message": {"role": "assistant", "content": [{"type": "text", "text": reszta.get("tekst", "ok")}],
+                         "usage": {"input": 1}, "stopReason": reszta["stop"], "timestamp": int(t * 1000)}}
+    elif typ == "wyjscie":
+        d = {"type": "custom", "customType": "session_exit",
+             "data": {"reason": "dispose", "kind": reszta.get("kind", "normal"), "recordedAt": iso(t)},
+             "id": "d", "parentId": "c", "timestamp": iso(t)}
+    elif typ == "dopisek":
+        d = {"type": "custom_message", "customType": "irc", "content": "hej", "id": "e", "parentId": "d",
+             "timestamp": iso(t)}
+    else:
+        raise ValueError(typ)
+    return json.dumps(d, separators=(",", ":")) + "\n"
+
+
+def nowy(katalog: Path, nazwa: str, t: float) -> Path:
+    p = katalog / f"{nazwa}.jsonl"
+    p.write_text(json.dumps({"type": "title", "v": 1, "title": "", "pad": " " * 100}) + "\n"
+                 + json.dumps({"type": "session", "version": 3, "id": "01a2", "timestamp": iso(t), "cwd": "/tmp"},
+                              separators=(",", ":")) + "\n", encoding="utf-8")
+    (katalog / f".{nazwa}.jsonl.lock.os").touch()
+    return p
+
+
+def dopisz(p: Path, *linie: str) -> None:
+    with p.open("a", encoding="utf-8") as f:
+        f.write("".join(linie))
+
+
+@pytest.fixture
+def katalog(tmp_path):
+    k = tmp_path / "2026-11-15T13-42-44-107Z_01a1df72"
+    k.mkdir()
+    return k
+
+
+def nazwy(k) -> list[str]:
+    return [p["nazwa"] for p in k.lista()]
+
+
+@pytest.mark.parametrize("inotify", TRYBY)
+def test_praca_narzedzie_koniec_i_znikniecie(katalog, inotify):
+    teraz = time.time()
+    k = po.Katalog(katalog, inotify=inotify, proc=None)
+    assert k.tik(teraz) is False and k.lista() == []
+    p = nowy(katalog, "PisanieNaZywo", teraz - 30)
+    dopisz(p, linia("narzedzie", teraz - 5, nazwa="bash"))
+    assert k.tik(teraz) is True
+    assert k.lista() == [{"nazwa": "PisanieNaZywo", "stan": "pracuje", "faza": "narzedzie", "narzedzie": "bash",
+                          "od": pytest.approx(teraz - 30, abs=0.01), "koniec": None}]
+    assert k.tik(teraz) is False                                   # bez zmian: nic
+    dopisz(p, linia("wynik", teraz - 4))
+    assert k.tik(teraz) is True and k.lista()[0]["faza"] == "model"
+    dopisz(p, linia("wynik", teraz - 3))                            # dalej myśli: widok ten sam
+    assert k.tik(teraz) is False
+    dopisz(p, linia("asystent", teraz - 2, stop="stop"))
+    assert k.tik(teraz) is True
+    assert k.lista()[0]["stan"] == "gotowe" and k.lista()[0]["koniec"] == pytest.approx(teraz - 2, abs=0.01)
+    dopisz(p, linia("wyjscie", teraz - 1))                          # dispose po końcu nic nie zmienia
+    assert k.tik(teraz) is False
+    assert k.tik(teraz - 2 + po.PO_KONCU_S + 0.1) is True and k.lista() == []
+    k.zamknij()
+
+
+@pytest.mark.parametrize("inotify", TRYBY)
+def test_przerwany_restart_i_wznowienie(katalog, inotify):
+    teraz = time.time()
+    k = po.Katalog(katalog, inotify=inotify, proc=None)
+    p = nowy(katalog, "WidokiSzybciej", teraz - 60)
+    dopisz(p, linia("narzedzie", teraz - 9, nazwa="edit"), linia("wyjscie", teraz - 8, kind="process_exit"))
+    k.tik(teraz)
+    assert k.lista()[0]["stan"] == "przerwany" and k.lista()[0]["koniec"] == pytest.approx(teraz - 8, abs=0.01)
+    dopisz(p, linia("dopisek", teraz - 1))                          # omp po restarcie wznawia podagenta
+    assert k.tik(teraz) is True and k.lista()[0]["stan"] == "pracuje" and k.lista()[0]["koniec"] is None
+    dopisz(p, linia("asystent", teraz, stop="aborted"))
+    k.tik(teraz)
+    assert k.lista()[0]["stan"] == "przerwany"
+    k.zamknij()
+
+
+@pytest.mark.parametrize("inotify", TRYBY)
+def test_ogon_duzego_transkryptu_i_niepelna_linia(katalog, inotify):
+    teraz = time.time()
+    p = nowy(katalog, "Duzy", teraz - 3600)
+    dopisz(p, *[linia("wynik", teraz - 100, dlugosc=5000) for _ in range(400)])      # ok. 2 MB historii
+    dopisz(p, linia("narzedzie", teraz - 2, nazwa="grep"))
+    k = po.Katalog(katalog, inotify=inotify, proc=None)
+    k.tik(teraz)
+    assert k.lista()[0]["narzedzie"] == "grep" and k.lista()[0]["od"] == pytest.approx(teraz - 3600, abs=0.01)
+    pod = k._podagenci["Duzy"]
+    assert pod.bajt == p.stat().st_size
+    kawalek = linia("asystent", teraz - 1, stop="stop")
+    dopisz(p, kawalek[:40])                                         # omp jeszcze pisze linię
+    assert k.tik(teraz) is False and k.lista()[0]["stan"] == "pracuje"
+    dopisz(p, kawalek[40:])
+    assert k.tik(teraz) is True and k.lista()[0]["stan"] == "gotowe"
+    # wielka linia na końcu (wynik większy niż OKNO_START): ogon szuka dalej
+    q = nowy(katalog, "Wielki", teraz - 50)
+    dopisz(q, linia("narzedzie", teraz - 3, nazwa="read"), linia("wynik", teraz - 2, dlugosc=po.OKNO_START * 2))
+    k2 = po.Katalog(katalog, inotify=inotify, proc=None)
+    k2.tik(teraz)
+    assert {x["nazwa"]: x["faza"] for x in k2.lista()}["Wielki"] == "model"
+    k.zamknij()
+    k2.zamknij()
+
+
+@pytest.mark.parametrize("inotify", TRYBY)
+def test_stare_nieczytane_az_do_wznowienia_i_pominiete_pliki(katalog, inotify):
+    teraz = time.time()
+    stary = nowy(katalog, "AktualneHack", teraz - 3 * 86400)
+    dopisz(stary, linia("narzedzie", teraz - 3 * 86400, nazwa="bash"))   # zabity dawno bez session_exit
+    os.utime(stary, (teraz - 3 * 86400, teraz - 3 * 86400))
+    (katalog / "changes.jsonl").write_text(linia("narzedzie", teraz, nazwa="bash"), encoding="utf-8")
+    (katalog / "2026-10-14T15-41-26-227Z_01a13b13.jsonl").write_text(linia("narzedzie", teraz, nazwa="bash"))
+    (katalog / "1041.bash.log").write_text("x")
+    k = po.Katalog(katalog, inotify=inotify, proc=None)
+    k.tik(teraz)
+    assert k.lista() == []                                          # stary bez odczytu, reszta to nie podagenci
+    dopisz(stary, linia("dopisek", teraz))                          # rodzic pisze do zaparkowanego podagenta
+    t = teraz
+    for _ in range(int(po.ZIMNE_OBIEG_S / 0.15) + 2):                # bez inotify: obieg zimnych w ZIMNE_OBIEG_S
+        t += 0.15
+        if k.tik(t):
+            break
+    assert nazwy(k) == ["AktualneHack"] and k.lista()[0]["stan"] == "pracuje"
+    os.remove(stary)
+    k.tik(t + 0.15)
+    k.tik(t + 0.3)
+    assert k.lista() == []
+    k.zamknij()
+
+
+def test_martwy_proces_bez_session_exit(katalog, tmp_path):
+    teraz = time.time()
+    p = nowy(katalog, "Zabity", teraz - 600)
+    dopisz(p, linia("narzedzie", teraz - 300, nazwa="bash"))
+    os.utime(p, (teraz - 300, teraz - 300))
+    q = nowy(katalog, "Czeka", teraz - 600)
+    dopisz(q, linia("narzedzie", teraz - 300, nazwa="wait"))
+    os.utime(q, (teraz - 300, teraz - 300))
+    proc = tmp_path / "proc"
+    (proc / "4242" / "fd").mkdir(parents=True)
+    (proc / "4242" / "fd" / "7").symlink_to(q)                      # omp trzyma tylko transkrypt „Czeka”
+    (proc / "self").mkdir()
+    k = po.Katalog(katalog, inotify=False, proc=proc)
+    assert k.tik(teraz) is True
+    assert {x["nazwa"]: x["stan"] for x in k.lista()} == {"Czeka": "pracuje", "Zabity": "przerwany"}
+    assert k._pid == 4242
+
+
+def test_bez_proc_cisza_dluzsza_niz_limit(katalog):
+    teraz = time.time()
+    p = nowy(katalog, "Cichy", teraz - 600)
+    dopisz(p, linia("narzedzie", teraz - 200, nazwa="bash"))
+    os.utime(p, (teraz - 200, teraz - 200))
+    k = po.Katalog(katalog, inotify=False, proc=None)
+    k.tik(teraz)
+    assert k.lista()[0]["stan"] == "pracuje"                        # długie narzędzie bez /proc: dalej pracuje
+    assert k.tik(teraz + po.BEZ_PROC_S) is True and k.lista()[0]["stan"] == "przerwany"
+
+
+class Hub:
+    def __init__(self):
+        self.ramki = []
+
+    def nadaj(self, typ, dane, watek_id=None):
+        self.ramki.append((typ, dane))
+
+
+def test_czujnik_zdarzenie_tylko_przy_zmianie(tmp_path):
+    sesje = tmp_path / "sesje"
+    sesje.mkdir()
+    plik = sesje / "2026-11-15T13-42-44-107Z_01a1df72-2c8b.jsonl"
+    plik.write_text("{}\n")
+    w = SimpleNamespace(klucz="op", sesje=sesje, sesja="01a1df72-2c8b", blad="")
+    zly = SimpleNamespace(klucz="gpu", sesje=None, sesja="", blad="niebezpieczna ścieżka")
+    hub, wolania = Hub(), []
+
+    def plik_sesji(w_):
+        wolania.append(w_.klucz)
+        return plik
+
+    cz = po.Czujnik(hub, lambda: {"op": w, "gpu": zly}, plik_sesji, proc=None)
+    assert cz.tik() == [] and hub.ramki == []                       # sesja bez podagentów: nic
+    assert cz.stan("s:op") == {"podagenci": [], "podagenci_at": pytest.approx(time.time(), abs=5)}
+    katalog = sesje / plik.name[:-6]
+    katalog.mkdir()
+    teraz = time.time()
+    dopisz(nowy(katalog, "ZapleczeSzybciej", teraz - 10), linia("narzedzie", teraz, nazwa="wait"))
+    z = cz.tik()
+    assert [r[0] for r in hub.ramki] == ["rozmowca.podagenci"]
+    assert z[0]["klucz"] == "s:op" and [p["nazwa"] for p in z[0]["podagenci"]] == ["ZapleczeSzybciej"]
+    assert cz.stan("s:op")["podagenci"] == z[0]["podagenci"]
+    ile = len(wolania)                                              # nowy katalog podagentów: plik sesji szukany znowu
+    assert cz.tik() == [] and len(hub.ramki) == 1                   # bez zmian: bez zdarzenia
+    assert len(wolania) == ile                                      # katalog sesji stoi: bez szukania pliku sesji
+    cz.zamknij()

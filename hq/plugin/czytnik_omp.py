@@ -5,7 +5,10 @@
     szczegoly(plik, wpis, wywolanie) -> dict | None   jeden krok na żądanie (rozwinięty krok w panelu)
 
 Aktywna gałąź: od ostatniego wpisu (liść) w górę po `parentId`. `pelny` = sesja odgałęziona z innej
-(`parentSession` w nagłówku): jej początek leży w innym pliku. Wpis osi:
+(`parentSession` w nagłówku): jej początek leży w innym pliku. Każdy wpis osi ma też `n`: stały numer (2 × kolejność
+wpisu w pliku, +1 dla kroków wiadomości z tekstem), więc okno ostatnich wpisów może się przesuwać, a kursor osi
+(`GET /os?po=`) i tak widzi nowe wpisy (28.11: przy sesji dłuższej niż okno `?po=` nie zwracał nowej odpowiedzi,
+a żywy dymek skończonej tury zostawał zamiast niej). Wpis osi:
 
     {"id", "czas", "typ": "uzytkownik", "zrodlo": "telegram|panel|terminal|<inne>", "tekst"}
     {"id", "czas", "typ": "asystent", "tekst", "czeka_na_tak": bool}    znacznik [[czeka-na-tak]] wycięty
@@ -205,7 +208,7 @@ def _czytaj(plik: Path) -> dict:
     p = _PAMIEC.get(klucz)
     if not p or p["ino"] != st.st_ino or st.st_size < p["od"]:
         p = {"ino": st.st_ino, "od": 0, "naglowek": None, "wpisy": {}, "lisc": None, "blad": None, "odpowiedzi": 0,
-             "wywolania": {}, "wyniki": {}, "wpis_wywolania": {}}
+             "wywolania": {}, "wyniki": {}, "wpis_wywolania": {}, "nr": {}}
         _PAMIEC[klucz] = p
     if st.st_size == p["od"] or p["blad"]:
         return p
@@ -229,6 +232,7 @@ def _czytaj(plik: Path) -> dict:
             if ident:
                 i = ident.group(1).decode()
                 p["wpisy"][i] = ((rodzic.group(2) or b"").decode() or None if rodzic else None, None)
+                p["nr"].setdefault(i, len(p["nr"]))
                 p["lisc"] = i
             continue
         try:
@@ -247,6 +251,7 @@ def _czytaj(plik: Path) -> dict:
             continue
         skrot = _skrot(e)
         p["wpisy"][e["id"]] = (e.get("parentId"), skrot)
+        p["nr"].setdefault(e["id"], len(p["nr"]))
         if skrot and skrot.get("kroki"):
             p["wywolania"][str(e["id"])] = od
             for k in skrot["kroki"]:                    # krok na żywo zna tylko id wywołania (ref `o:_:<id>`)
@@ -410,7 +415,7 @@ def os_sesji(plik: Path | str | None, ostatnie: int = 200) -> dict:
         widziane.add(i)
         rodzic, skrot = p["wpisy"].get(i, (None, None))
         if skrot:
-            galaz.append({"id": i, **skrot})
+            galaz.append({"id": i, **skrot, "n": 2 * p["nr"].get(i, 0)})
         i = rodzic
     galaz.reverse()
     wpisy: list[dict] = []
@@ -419,7 +424,7 @@ def os_sesji(plik: Path | str | None, ostatnie: int = 200) -> dict:
         if w["typ"] == "asystent":
             wpisy.append(w)
             if kroki:
-                wpisy.append({"id": w["id"] + ":k", "czas": w["czas"], "typ": "kroki", "kroki": kroki})
+                wpisy.append({"id": w["id"] + ":k", "czas": w["czas"], "typ": "kroki", "kroki": kroki, "n": w["n"] + 1})
         elif w["typ"] == "kroki" and wpisy and wpisy[-1]["typ"] == "kroki":
             wpisy[-1]["kroki"].extend(kroki)
         elif w["typ"] == "kroki":

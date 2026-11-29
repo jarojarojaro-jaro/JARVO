@@ -190,3 +190,59 @@ def test_opis_kroku_bez_intencji():
     assert cz.opis_kroku("edit", {"input": "[/home/x/y.py#AB12]\nPUT 1:"}) == "/home/x/y.py"
     assert cz.opis_kroku("task", {"tasks": [{"name": "A"}, {"name": "B"}]}) == "A, B"
     assert cz.opis_kroku("wait", {}) == ""
+
+
+def test_kursor_osi_po_dlugiej_sesji(tmp_path):
+    """28.11 „odpowiedź na czerwono”: oś omp to okno ostatnich 200 wpisów, a pozycje miały indeks w oknie, więc przy
+    dłuższej sesji `GET /os?po=` po turze wracał pusty: odpowiedź nie dochodziła do osi i skończony żywy dymek
+    (czerwona krawędź pracy) zostawał zamiast niej. Stały numer wpisu (`n`) z czytnika: `?po=` przynosi nowe wpisy,
+    a otwarta grupa kroków (tura w toku) przychodzi jeszcze raz, gdy rośnie."""
+    sc = load_script("hq/plugin/scalanie.py", "jarvo_test_czytnik_omp_kursor")
+    p, linie, st = tmp_path / "2026_d.jsonl", [], {"r": None, "n": 0}
+
+    def m(rola, tresc):
+        st["n"] += 1
+        i = f"m{st['n']}"
+        linie.append(wpis(i, st["r"], rola, tresc, 1795900000 + st["n"]))
+        st["r"] = i
+
+    def krok(k, j):
+        m("assistant", [{"type": "toolCall", "id": f"c{k}_{j}", "name": "bash", "arguments": {"command": "ls"}}])
+        m("toolResult", [{"type": "text", "text": "ok"}])
+
+    def tura(k, odpowiedz=True):
+        m("user", [{"type": "text", "text": f"pytanie {k}"}])
+        for j in range(3):
+            krok(k, j)
+        if odpowiedz:
+            m("assistant", [{"type": "text", "text": f"odpowiedź {k}"}])
+
+    def dopisz():
+        zapisz(p, linie)
+        linie.clear()
+
+    class Db:
+        watek = staticmethod(lambda wid: {"zaplecze": "omp"})
+        wpisy = staticmethod(lambda wid, limit=0: [])
+        przebiegi_watku = staticmethod(lambda wid: [])
+        rozmowca_watku = staticmethod(lambda wid: {"klucz": "s:op"})
+
+    os_ = lambda **kw: sc.os_watku(Db(), None, "w", omp_os=lambda r: cz.os_sesji(p), **kw)
+    linie.append({"type": "session", "version": 3, "id": "d", "timestamp": "t", "cwd": "/tmp"})
+    for k in range(300):
+        tura(k)
+    dopisz()
+    a = os_()
+    assert a["pozycje"][-1]["tekst"] == "odpowiedź 299"
+    tura(300, odpowiedz=False)                   # tura w toku: grupa kroków na końcu
+    dopisz()
+    b = os_(po=a["po"])
+    assert [x["rodzaj"] for x in b["pozycje"]] == ["wlasciciel", "kroki"] and len(b["pozycje"][1]["kroki"]) == 3
+    krok(300, 3)
+    m("assistant", [{"type": "text", "text": "odpowiedź 300"}])
+    dopisz()
+    c = os_(po=b["po"])
+    assert [(x["rodzaj"], len(x["kroki"]) if x["rodzaj"] == "kroki" else x["tekst"]) for x in c["pozycje"]] \
+        == [("kroki", 4), ("agent", "odpowiedź 300")]
+    assert c["pozycje"][0]["id"] == b["pozycje"][1]["id"]          # ta sama pozycja: front podmienia ją w miejscu
+    assert os_(po=c["po"])["pozycje"] == []

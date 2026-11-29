@@ -159,7 +159,9 @@ function osfDrzewo(zadania) {
 }
 
 // Zdarzenie `flota.os` ({zadania: [skrót…]}): znany wpis podmieniony po id (starsza zmiana nie cofa nowszej), nowy
-// dopisany, gdy należy do oglądanego dnia (wpis w toku zawsze na dzisiejszym widoku). Bez zmian: ta sama tablica.
+// dopisany, gdy należy do oglądanego dnia (wpis w toku zawsze na dzisiejszym widoku). Bez zmian: ta sama tablica;
+// wpis bez żadnej zmienionej wartości zostaje tym samym obiektem (linia pomija render).
+const osfTakieSame = (a, b) => a === b || (a && b && typeof a === "object" && typeof b === "object" && JSON.stringify(a) === JSON.stringify(b));
 function osfScal(zadania, nowe, { dzien, dzis }) {
   const wg = new Map((zadania || []).map((w) => [w.id, w]));
   let zmiana = false;
@@ -168,6 +170,7 @@ function osfScal(zadania, nowe, { dzien, dzis }) {
     const byl = wg.get(n.id);
     if (byl) {
       if ((n.zmieniono_at || 0) < (byl.zmieniono_at || 0)) continue;
+      if (Object.keys(n).every((k) => osfTakieSame(n[k], byl[k]))) continue;
       wg.set(n.id, { ...byl, ...n });
       zmiana = true;
     } else if ((osfStart(n) ? kluczDnia(osfStart(n)) : dzis) === dzien || (dzien === dzis && osfAktywny(n))) {
@@ -237,11 +240,12 @@ function osfPodswietl(tekst, slowa) {
   return out;
 }
 
-// dzień wyniku szukania nad godziną: „27.11” (inny rok „27.11.25”; en-GB „27/11”)
+// dzień wyniku szukania nad godziną: „27.11” (inny rok „27.11.25”; en-GB „27/11”); format Intl z pamięci (formatDnia
+// z Aktualizacji), sto wyników to sto dat na render
 function osfDzienKrotki(ts, teraz = Date.now() / 1000) {
   const d = new Date(ts * 1000), o = { day: "2-digit", month: "2-digit" };
   if (d.getFullYear() !== new Date(teraz * 1000).getFullYear()) o.year = "2-digit";
-  return d.toLocaleDateString(isPL() ? "pl-PL" : "en-GB", o);
+  return formatDnia(isPL() ? "pl-PL" : "en-GB", o).format(d);
 }
 
 // kto zlecił: JARO i Operator wprost, rutyna słowem, agent nazwą w bieżącym języku
@@ -249,14 +253,21 @@ const osfKto = (z) => (!z || z === "JARO" || z === "Operator" ? z || "" : z === 
 const osfSlowo = (znane, przedrostek, v) => (znane.includes(v) ? T(`${przedrostek}${v}`) : v || "");
 
 // ------------------------------------------------------------------------------------------------- linia i rozwinięcie
+// pełne wpisy w pamięci karty po id: ponowne rozwinięcie niezmienionego wpisu rysuje się od razu i bez zapytania
+const OSF_PELNE = new Map();
 function OsfPelny({ w, id }) {
-  const [pelny, setPelny] = useState(null);
+  const zPamieci = () => { const p = OSF_PELNE.get(w.id); return p && p.zmieniono_at === w.zmieniono_at ? p : null; };
+  const [pelny, setPelny] = useState(zPamieci);
   const [blad, setBlad] = useState(null);
   // pełny wpis przy rozwinięciu i po każdej zmianie wpisu (stan, wynik) ze strumienia
   useEffect(() => {
+    if (zPamieci()) { setPelny(zPamieci()); return undefined; }
     let zywy = true;
-    osfApi.wpis(w.id).then((d) => { if (zywy) { setPelny((d && d.zadanie) || null); setBlad(null); } },
-      (e) => { if (zywy) setBlad(e.message || String(e)); });
+    osfApi.wpis(w.id).then((d) => {
+      const z = (d && d.zadanie) || null;
+      if (z) { if (OSF_PELNE.size > 200) OSF_PELNE.clear(); OSF_PELNE.set(w.id, { ...z, zmieniono_at: w.zmieniono_at }); }
+      if (zywy) { setPelny(z); setBlad(null); }
+    }, (e) => { if (zywy) setBlad(e.message || String(e)); });
     return () => { zywy = false; };
   }, [w.id, w.zmieniono_at]);
   const p = { ...w, ...(pelny || {}) };
@@ -285,8 +296,12 @@ function OsfPelny({ w, id }) {
 // tekst z trafieniami frazy w <mark>
 const OsfTekst = ({ t, slowa }) => osfPodswietl(t, slowa).map(([k, traf], i) => (traf ? html`<mark key=${i} class="j-osf-traf">${k}</mark>` : k));
 
-// `slowa` (wyniki szukania): dzień nad godziną, trafienia podświetlone, fragment promptu albo wyniku pod linią
-function OsfWiersz({ r, otwarty, przelacz, teraz, slowa }) {
+// `slowa` (wyniki szukania): dzień nad godziną, trafienia podświetlone, fragment promptu albo wyniku pod linią.
+// React.memo: zdarzenie `flota.os` (co 5 s), rozwinięcie innej linii, litera w polu szukania i tyknięcie minuty
+// (tylko linie w toku) nie składają od nowa całej listy; linia tego samego wpisu ma ten sam obiekt (osfScal)
+const osfTaSamaLinia = (a, b) => a.r.w === b.r.w && a.r.poziom === b.r.poziom && a.otwarty === b.otwarty && a.przelacz === b.przelacz && a.pl === b.pl
+  && a.slowa === b.slowa && (a.teraz === b.teraz || (!osfAktywny(a.r.w) && !a.slowa));
+const OsfWiersz = (React.memo || ((f) => f))(function OsfWierszW({ r, otwarty, przelacz, teraz, slowa }) {
   const w = r.w, id = `j-osf-p-${w.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
   const zasoby = osfZasoby(w).map(osfNazwaZasobu).join(", ");
   const st = OSF_STANY[w.stan] || "przerwane";
@@ -308,14 +323,15 @@ function OsfWiersz({ r, otwarty, przelacz, teraz, slowa }) {
     </button>
     ${otwarty && html`<${OsfPelny} w=${w} id=${id}/>`}
   </li>`;
-}
+}, osfTaSamaLinia);
 
-// kalendarz miesiąca wybranego dnia (siatka i style z Aktualizacji): dzień z zadaniami jasny z kropką
-function OsfKalendarz({ wybrany, dni, dzis, idzDo }) {
+// kalendarz miesiąca wybranego dnia (siatka i style z Aktualizacji): dzień z zadaniami jasny z kropką; React.memo:
+// rysuje się tylko przy zmianie dnia albo listy dni, nie przy każdym zdarzeniu osi
+const OsfKalendarz = (React.memo || ((f) => f))(function OsfKalendarzW({ wybrany, dni, dzis, idzDo }) {
   const [r, m] = wybrany.split("-").map(Number);
   const komorki = useMemo(() => siatkaMiesiaca(r, m - 1), [r, m]);
   const ma = useMemo(() => new Set(dni), [dni]);
-  const tytul = new Date(r, m - 1, 1).toLocaleDateString(isPL() ? "pl-PL" : "en-GB", { month: "long", year: "numeric" }).replace(/^./, (z) => z.toUpperCase());
+  const tytul = tytulMiesiaca(r, m - 1);
   return html`<div class="j-kal" role="group" aria-label=${T("rap.kalendarz")}>
     <div class="j-kal-g"><b class="j-kal-t" aria-live="polite">${tytul}</b></div>
     <div class="j-kal-siatka">
@@ -329,12 +345,19 @@ function OsfKalendarz({ wybrany, dni, dzis, idzDo }) {
       </button>`)}
     </div>
   </div>`;
-}
+});
 
 // ------------------------------------------------------------------------------------------------- widok
+// ostatnio oglądane dni w pamięci karty: ponowne wejście w oś i powrót do dnia rysują listę od razu, a świeża lista
+// z serwera podmienia ją w tle (wpisy z tym samym id zostają tymi samymi obiektami, więc linie bez zmian stoją)
+const OSF_DNI = new Map();
 function OsFloty({ trasa }) {
   const dzis = kluczDnia(Date.now() / 1000);
-  const [st, setSt] = useState({ zadania: [], dni: [], laduje: true, blad: null });
+  const dzien = trasa.dzien || dzis;
+  const [st, setSt] = useState(() => {
+    const z = OSF_DNI.get(dzien);
+    return z ? { ...z, laduje: true, blad: null } : { zadania: [], dni: [], laduje: true, blad: null, dzien };
+  });
   const [otwarte, setOtwarte] = useState(() => new Set());
   const [agenci, setAgenci] = useState(() => new Set());        // filtr: puste = wszyscy
   const [teraz, setTeraz] = useState(() => Date.now() / 1000);
@@ -343,7 +366,6 @@ function OsFloty({ trasa }) {
   const lista = useRef(null);
   const numer = useRef(0);                 // ostatnie zapytanie: spóźniona odpowiedź poprzedniego dnia nie wygrywa
   useEffect(() => () => { zywy.current = false; }, []);
-  const dzien = trasa.dzien || dzis;
   const q = trasa.q || "";
   const slowa = useMemo(() => osfSlowa(q), [q]);
   const szukanie = slowa.length > 0;
@@ -353,18 +375,28 @@ function OsFloty({ trasa }) {
   const wyslana = useRef(q);               // ostatnia fraza wpisana do adresu przez pole (inna zmiana adresu = z zewnątrz)
 
   const wczytaj = async () => {
-    const n = ++numer.current;
-    setSt((s) => ({ ...s, laduje: true, blad: null }));
+    const n = ++numer.current, cel = trasa.dzien || dzis, z = OSF_DNI.get(cel);
+    setSt((s) => (z && s.dzien !== cel ? { ...z, laduje: true, blad: null } : { ...s, laduje: true, blad: null }));
     try {
       const d = await osfApi.lista({ dzien: trasa.dzien || undefined });
       if (!zywy.current || n !== numer.current) return;
-      setSt({ zadania: osfPorzadek(d.zadania || []), dni: d.dni || [], laduje: false, blad: null });
+      setSt((s) => {
+        // wpisy bez zmian z poprzedniej listy tego dnia zostają tymi samymi obiektami (linie pomijają render)
+        const byly = new Map(s.dzien === cel ? s.zadania.map((w) => [w.id, w]) : []);
+        const zadania = osfPorzadek((d.zadania || []).map((w) => {
+          const b = byly.get(w.id);
+          return b && Object.keys(w).every((k) => osfTakieSame(w[k], b[k])) && Object.keys(b).length === Object.keys(w).length ? b : w;
+        }));
+        return { zadania, dni: d.dni || [], laduje: false, blad: null, dzien: cel };
+      });
       setTeraz(Date.now() / 1000);
     } catch (e) {
       if (zywy.current && n === numer.current) setSt((s) => ({ ...s, laduje: false, blad: e.message || String(e) }));
     }
   };
   useEffect(() => { wczytaj(); }, [trasa.dzien]);
+  // pamięć dnia idzie za listą (także za zdarzeniami `flota.os`)
+  useEffect(() => { if (!st.laduje && !st.blad && st.dzien) OSF_DNI.set(st.dzien, { zadania: st.zadania, dni: st.dni, dzien: st.dzien }); }, [st]);
   useEffect(() => { if (lista.current) lista.current.scrollTop = 0; }, [trasa.dzien, q]);
 
   // szukanie: fraza → adres po 250 ms (pierwsza dokłada wpis historii, kolejne go podmieniają), adres → wyniki
@@ -431,7 +463,7 @@ function OsFloty({ trasa }) {
     return () => clearInterval(t);
   }, [saAktywne]);
 
-  const idzDo = (k) => { setKalOtwarty(false); Trasa.idz({ widok: "os", dzien: k === dzis ? undefined : k }); };
+  const idzDo = useCallback((k) => { setKalOtwarty(false); Trasa.idz({ widok: "os", dzien: k === dzis ? undefined : k }); }, [dzis]);
   const { poprzedni, nastepny } = osfSasiedzi(st.dni, dzien, dzis);
   // ←/→ poprzedni / następny dzień jak w Aktualizacjach, Esc kończy szukanie (nie w polach tekstowych, menu i oknach;
   // pole szukania obsługuje Esc samo)
@@ -459,7 +491,7 @@ function OsFloty({ trasa }) {
   const wyniki = useMemo(() => ((szuk.wynik && szuk.wynik.zadania) || []).map((w) => ({ w, poziom: 0, aktywna: false })), [szuk.wynik]);
   const widoczne = useMemo(() => osfDrzewo(agenci.size ? st.zadania.filter((w) => agenci.has(w.agent)) : st.zadania), [st.zadania, agenci]);
   const naGorze = widoczne.filter((r) => r.aktywna), reszta = widoczne.filter((r) => !r.aktywna);
-  const przelacz = (id) => setOtwarte((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const przelacz = useCallback((id) => setOtwarte((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; }), []);
   const wybierz = (a) => setAgenci((s) => { const n = new Set(s); if (n.has(a)) n.delete(a); else n.add(a); return n; });
 
   const nd = nazwaDnia(dzien);
@@ -467,8 +499,9 @@ function OsFloty({ trasa }) {
   const opis = szukanie ? (szuk.wynik ? T("osf.trafienia", { n: szuk.wynik.trafien }) : null)
     : st.zadania.length ? [T("osf.zadania", { n: st.zadania.length }), wToku > 0 && T("osf.w_toku_n", { n: wToku }),
       pytania > 0 && T("osf.pytania_n", { n: pytania })].filter(Boolean).join(" · ") : null;
+  const pl = isPL();
   const wiersze = (rz, sl) => rz.map((r) => html`<${OsfWiersz} key=${r.w.id} r=${r} otwarty=${otwarte.has(r.w.id)} przelacz=${przelacz}
-    teraz=${teraz} slowa=${sl}/>`);
+    teraz=${teraz} slowa=${sl} pl=${pl}/>`);
   return html`<section class="j-rap j-osf" aria-label=${T("osf.tytul")}>
     <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.os} tytul=${T("osf.tytul")} opis=${opis}>
       <div class="j-rap-nawig">
@@ -510,7 +543,7 @@ function OsFloty({ trasa }) {
           ${st.laduje && !st.zadania.length && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}`}
       </div>
       <aside class=${cx("j-rap-bok", kalOtwarty && "is-otwarty")} id="jarvo-os-floty-bok">
-        <${OsfKalendarz} wybrany=${dzien} dni=${st.dni} dzis=${dzis} idzDo=${idzDo}/>
+        <${OsfKalendarz} wybrany=${dzien} dni=${st.dni} dzis=${dzis} idzDo=${idzDo} pl=${pl}/>
       </aside>
     </div></div>
   </section>`;

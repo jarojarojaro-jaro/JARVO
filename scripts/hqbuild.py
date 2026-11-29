@@ -47,8 +47,9 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 "aplikacja.py", "podpowiedzi.py", "glos.py", "mozg.py", "trasy_aplikacji.py",
                 # panel w sieci Tailscale: drugi nasłuch z logowaniem kluczem jednorazowym (docs/HQ.md „Panel w sieci”)
                 "siec.py",
-                # sesje omp jako rozmówcy (centrum 1d): skrzynka, stan, ogon tury; oś z pliku sesji bez wyników narzędzi
-                "omp_sesje.py", "czytnik_omp.py",
+                # sesje omp jako rozmówcy (centrum 1d): skrzynka, stan, ogon tury; oś z pliku sesji bez wyników narzędzi;
+                # podagenci sesji omp na żywo (inotify na katalogu podagentów)
+                "omp_sesje.py", "czytnik_omp.py", "podagenci_omp.py",
                 # rozmówcy panelu (centrum 1b): sesja tematu Telegrama, lustro panel → temat, stałe wątki i stan
                 "tematy.py", "lustro.py", "rozmowcy.py",
                 # źródła Mózgu (docs/HQ.md „Mózg”): skarbiec Jarva i grafy z konfig/mozg.json
@@ -112,6 +113,8 @@ PAKIETY = {
     # okno podglądu na żywo (dekoder H.264 WebCodecs, JPEG Komputera, stany, zakładki): po kliknięciu „Podgląd na
     # żywo”; w rdzeniu zostaje tylko wykrywanie urządzenia z kroku i przycisk (41-na-zywo.js)
     "podglad": {"pliki": ("42-podglad.js",), "zalezy": ()},
+    # pasek podagentów sesji omp z listą (37-podagenci-pasek.js): gdy rozmówca ma podagentów; licznik w rdzeniu
+    "podagenci": {"pliki": ("37-podagenci-pasek.js",), "zalezy": ()},
 }
 # budżet gzip (bajty) z projektu etapu 1 §7: przekroczenie zatrzymuje build. Mózg 20 KB (20.11, było 14 KB, przedtem
 # 6 KB): części, grupy, szukanie w treści, [[linki]] i skupiska w grafie, a od 20.11 tożsamość Jarva, edytor pamięci
@@ -124,6 +127,8 @@ PAKIETY = {
 # (oba muszą działać od pierwszej rozmowy). Mózg 26 KB od 27.11: nagłówek notatki bez podwójnych napisów.
 # Rdzeń 101 KB od 28.11: jeden dymek pracy na dole wątku z podziałem tekstu jak na osi, linia kolejki przy wiadomości,
 # delty w klatce animacji i szybkie wznowienie strumienia (latencja wiadomości, ok. 100,4 KB gzip).
+# 28.11 noc: teksty Ustawień i Aktualizacji (PL i EN) poszły z rdzenia do ich pakietów (−2,2 KB gzip), żeby rdzeń
+# z dymkiem pisanym na żywo i licznikiem podagentów zmieścił się w 101 KB bez podnoszenia budżetu.
 BUDZET_GZIP = {"app-rdzen.js": 101 * 1024, "app-rdzen.css": 18 * 1024, "mozg.js": 26 * 1024}
 ZNACZNIK_PAKIETOW = '"@@PAKIETY@@"'
 ZNACZNIK_CSS = re.compile(r"^/\* @@pakiet (\w+) \*/$", re.M)

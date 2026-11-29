@@ -111,13 +111,22 @@ const Os = (() => {
   // migawka GET /przebiegi/{id}: tekst i kroki do chwili `seq`; późniejsze zdarzenia dochodzą po kursorze
   const zMigawki = (p) => {
     const { tekst_dotad, kroki_dotad, seq, ...reszta } = p;
-    return { ...reszta, tekst: tekst_dotad || "", kroki: kroki_dotad || [], komentarze: [], mysli: [], _kursor: seq || null };
+    return { ...reszta, tekst: tekst_dotad || "", kroki: kroki_dotad || [], komentarze: [], _kursor: seq || null };
   };
   const swiezy = (p, kursor) => !p || !p._kursor || !kursor || porownaj(kursor, p._kursor) > 0;
+  // krok myśli na żywo (`kid`, sesje omp): `zmiana` podmienia go (koniec myśli: zwinięty, tekst po redakcji), delty
+  // `przebieg.krokd` dopisują tekst (ostatnie MYSL_ZYWA znaków, jak serwer)
+  const MYSL_ZYWA = 2048;
+  const poKid = (kroki, kid) => { for (let i = kroki.length - 1; i >= 0; i--) if (kroki[i].kid === kid) return i; return -1; };
   function krok(kroki, faza, k) {
     if (faza === "wyjscie") {                    // wyjście kroku w trakcie (sesje omp): ten sam krok z nowym podglądem
       const i = kroki.findIndex((x) => x.ref && x.ref === k.ref);
       if (i < 0) return kroki;
+      const n = kroki.slice(); n[i] = k; return n;
+    }
+    if (faza === "zmiana") {
+      const i = k.kid ? poKid(kroki, k.kid) : -1;
+      if (i < 0) return kroki.concat([k]);
       const n = kroki.slice(); n[i] = k; return n;
     }
     if (faza === "koniec") {
@@ -126,9 +135,17 @@ const Os = (() => {
         if (x.narzedzie === k.narzedzie && x.ts === k.ts && x.czas_ms == null) { const n = kroki.slice(); n[i] = k; return n; }
       }
     }
+    if (faza === "start" && k.kid && poKid(kroki, k.kid) >= 0) return kroki;     // ta sama myśl z migawki i ze strumienia
     return kroki.concat([k]);
   }
-  const pusty = (id) => ({ id, tekst: "", kroki: [], komentarze: [], mysli: [] });
+  function krokDelta(kroki, kid, tekst) {
+    const i = poKid(kroki, kid);
+    if (i < 0 || !tekst) return kroki;
+    const n = kroki.slice();
+    n[i] = { ...kroki[i], komentarz: (kroki[i].komentarz + tekst).slice(-MYSL_ZYWA) };
+    return n;
+  }
+  const pusty = (id) => ({ id, tekst: "", kroki: [], komentarze: [] });
   function przebieg(przebiegi, typ, d, kursor) {
     const id = typ === "przebieg.stan" ? d.przebieg && d.przebieg.id : d.id;
     if (!id) return przebiegi;
@@ -142,8 +159,8 @@ const Os = (() => {
       // `granica` (start narzędzia po tekście): tekst do tej chwili to komentarz w krokach dymka (podzialDymka)
       case "przebieg.narzedzie": n = { ...b, kroki: krok(b.kroki, d.faza, d.krok || {}),
         ...(d.granica ? { granice: (b.granice || []).concat([d.granica]) } : {}) }; break;
+      case "przebieg.krokd": n = { ...b, kroki: krokDelta(b.kroki, d.kid, d.tekst) }; break;
       case "przebieg.komentarz": n = { ...b, komentarze: b.komentarze.concat([{ tekst: d.tekst, typ: d.typ, przyjete: d.przyjete }]) }; break;
-      case "przebieg.mysl": n = { ...b, mysli: b.mysli.concat([d.tekst]).slice(-20) }; break;
       case "przebieg.podagent": n = { ...b, podagenci: (b.podagenci || []).concat([{ faza: d.faza, opis: d.opis }]) }; break;
       // wygasła prośba zostaje w `zgoda_wygasla` także po końcu przebiegu („Czas minął” + „Poproś ponownie”)
       case "przebieg.zgoda": n = { ...b, zgoda: d.zgoda, ...(d.zgoda && d.zgoda.wygasla ? { zgoda_wygasla: d.zgoda } : {}) }; break;
@@ -394,8 +411,9 @@ const Os = (() => {
         kotwice.forEach((kotwica, j) => {
           const od = j ? ciecia[j - 1] : null, d = ciecia[j] || null, ostatni = j === ciecia.length;
           const pocz = od ? Math.min(od.tekst, tekst.length) : 0;
+          // ostatni odcinek trwającej tury: dymek bierze tekst i kroki od `od` / `odTs` z przebiegu w sklepie (żywe)
           const odcinek = {
-            tekst: tekst.slice(pocz, d ? Math.min(d.tekst, tekst.length) : tekst.length), od: pocz,
+            tekst: tekst.slice(pocz, d ? Math.min(d.tekst, tekst.length) : tekst.length), od: pocz, odTs: od ? od.ts : null,
             kroki: kroki.filter((k) => (!od || (k.ts || 0) >= od.ts) && (!d || (k.ts || 0) < d.ts)),
             ostatni,
           };
@@ -417,6 +435,47 @@ const Os = (() => {
     return out;
   }
 
+  // Szkielet przebiegu dla Os.widok w wątku (31-watek.js): bez tekstu i kroków, które zmienia każda delta, więc oś
+  // (Os.widok, Os.stabilny, Watek) nie liczy się na nowo przy każdym tokenie; żywy dymek czyta przebieg ze sklepu po id
+  // (32-wiadomosc.js). Widok potrzebuje z tekstu i kroków tylko: czy są (znacznik), tekstu skończonego przebiegu (ta
+  // sama tura omp partią) i części sprzed ostatniego cięcia dopiskiem (odcinki nad dopiskami, już się nie zmieniają).
+  const ZNAK_KROKU = Object.freeze({ ts: Infinity, znacznik: true });
+  const ZMIENNE = new Set(["tekst", "kroki", "granice", "komentarze", "podagenci", "_kursor"]);
+  function szkielet(p) {
+    if (KONCOWE.has(p.stan)) return p;
+    const c = p.ciecia || [], tekst = p.tekst || "", kroki = p.kroki || [];
+    let t0 = 0, ts0 = -Infinity;
+    for (const x of c) { t0 = Math.max(t0, x.tekst); ts0 = Math.max(ts0, x.ts); }
+    const st = c.length ? kroki.filter((k) => (k.ts || 0) < ts0) : [];
+    const out = {};
+    for (const k of Object.keys(p)) if (!ZMIENNE.has(k)) out[k] = p[k];
+    out.tekst = tekst.slice(0, t0) + (tekst.length > t0 ? "…" : "");
+    out.kroki = st.length < kroki.length ? st.concat([ZNAK_KROKU]) : st;
+    return out;
+  }
+  const rowneTablice = (a, b) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+  const rowneSzkielety = (a, b) => {
+    const ka = Object.keys(a);
+    return ka.length === Object.keys(b).length && ka.every((k) => Object.is(a[k], b[k])
+      || (Array.isArray(a[k]) && Array.isArray(b[k]) && rowneTablice(a[k], b[k])));
+  };
+  // szkielety przebiegów wątku: ten sam obiekt, dopóki szkielet się nie zmienił (wybór useSklep z `plytko`)
+  const szkieletyPamiec = new Map();         // id → {p, s}
+  function szkielety(przebiegi, wid) {
+    const out = [];
+    for (const p of Object.values(przebiegi)) {
+      if (p.watek_id !== wid) continue;
+      const jest = szkieletyPamiec.get(p.id);
+      if (jest && jest.p === p) { out.push(jest.s); continue; }
+      let s = szkielet(p);
+      if (jest && rowneSzkielety(s, jest.s)) s = jest.s;
+      szkieletyPamiec.set(p.id, { p, s });
+      out.push(s);
+    }
+    if (szkieletyPamiec.size > 500) for (const k of [...szkieletyPamiec.keys()].slice(0, 250)) szkieletyPamiec.delete(k);
+    return out;
+  }
+
   // przebieg bez treści, który czeka: kolejka panelu, wysyłka, skrzynka sesji omp za trwającą turą, cudza tura Hermesa
   const CZEKA = new Set(["kolejka", "wysylanie", "przyjety", "czeka_na_ture"]);
   const bezTresci = (p) => !p.tekst && !(p.kroki || []).length && !p.blad && !p.zgoda;
@@ -427,6 +486,13 @@ const Os = (() => {
   const czekaWiadomosc = (p) => !!p && bezTresci(p) && (p.stan === "kolejka" || p.stan === "czeka_na_ture"
     || (p.stan === "przyjety" && !!p.powod));
 
+  // ostatnia granica w tekście odcinka (indeks od początku odcinka, 0 = brak): tekst przed nią to komentarze w krokach
+  // i już się nie zmienia, więc żywy dymek dzieli tylko ją (podzialDymka) zamiast całego tekstu przy każdej delcie
+  function ostatniaGranica(granice, od, dl) {
+    let g = 0;
+    for (const x of granice || []) if (x[0] - od > 0 && x[0] - od <= dl && x[0] - od > g) g = x[0] - od;
+    return g;
+  }
   // Dymek trwającej tury jak wiadomość na osi po jej końcu (28.11 „po chwili przeskok”): tekst sprzed kolejnych narzędzi
   // (granice z serwera: [indeks w tekście przebiegu, ts narzędzia]) to komentarze w krokach, w treści zostaje tylko tekst
   // po ostatnim narzędziu. `od`: początek odcinka (cięcia dopisków) w tekście przebiegu.
@@ -568,7 +634,7 @@ const Os = (() => {
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, agenciRozmowcow, rozmowcaWatku, ciecie,
-    podzialDymka, czekaWiadomosc };
+    podzialDymka, ostatniaGranica, szkielety, czekaWiadomosc };
 })();
 
 // ------------------------------------------------------------------------------------------------- kompozytor

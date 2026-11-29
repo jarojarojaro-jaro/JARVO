@@ -299,15 +299,17 @@ function AppJarvo() {
   return jezyk === "laduje" ? null : html`<${AplikacjaJarvo}/>`;
 }
 
-// rozmowa z rozmówcą (#/o/<klucz>): jego stały wątek; przed GET /app spinner, nieznany klucz = komunikat
+// rozmowa z rozmówcą (#/o/<klucz>): jego stały wątek; przed GET /app spinner, nieznany klucz = komunikat. Ze sklepu
+// tylko id wątku: zmiana stanu rozmówcy (pracuje, wolny, kolejka; w turze omp kilka razy na sekundę) nie składa od
+// nowa całego wątku, nagłówek i pasek czytają stan same
 function WidokRozmowcy({ klucz }) {
-  const r = useSklep((s) => s.rozmowcy.find((x) => x.klucz === klucz) || null);
+  const watekId = useSklep((s) => { const r = s.rozmowcy.find((x) => x.klucz === klucz); return r ? r.watek_id || "" : null; });
   const wczytane = useSklep((s) => s.gotowosc !== null || s.wersja !== null);
-  if (!r) {
+  if (watekId === null) {
     return wczytane ? html`<${Pusto} ikona="alert" tytul=${T("rozm.brak")}><a class="j-link" href="#/">${T("watek.do_startu")}</a></${Pusto}>`
       : html`<p class="j-pasek-pusto"><${Spinner}/></p>`;
   }
-  return html`<${Watek} key=${r.watek_id} id=${r.watek_id} rozmowca=${r.klucz}/>`;
+  return html`<${Watek} key=${watekId} id=${watekId || undefined} rozmowca=${klucz}/>`;
 }
 
 // Mózg Jarva (#/mozg): pakiet „mozg” (63-mozg.js, MozgWidok) dopiero po wejściu w widok
@@ -365,7 +367,9 @@ function AplikacjaJarvo() {
     const t = setTimeout(() => d.removeAttribute("data-jarvo-wstepnie"), znanyStart ? 200 : 2500);
     return () => clearTimeout(t);
   }, [znanyStart]);
-
+  // pakiety widoków w tle 3 s po starcie: pierwsze wejście w Oś floty, Aktualizacje, Ustawienia, rozmowę i Mózg bez
+  // czekania na pobranie i wykonanie pakietu (28.11 pomiar: 200–230 ms na telefonie)
+  useEffect(() => { const t = setTimeout(() => Zasoby.wTle(["osfloty", "ustawienia", "stopka", "mozg"]), 3000); return () => clearTimeout(t); }, []);
   // mózg podłączony poza pierwszym spotkaniem (Ustawienia › Połączenia, druga karta): profil jest, pierwszej sesji
   // jeszcze nie było, więc zaczyna się sama (raz na instalację pilnuje serwer)
   const polaczony = !!(got && got.model && got.model.polaczony);

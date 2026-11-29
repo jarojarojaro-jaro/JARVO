@@ -41,8 +41,9 @@ Kontrakt dla panelu (CentrumUI; wszystko synchroniczne i szybkie, wołać w wąt
                                               tury jako steer (jak Enter w terminalu omp), bez tury = zwykła wiadomość
     przebieg(wpis, klucz) -> dict             {stan: kolejka|pracuje|wlaczony|gotowe|blad|brak, terminal, tura,
                                               odpowiedz, blad}; `wlaczony` = dopisek doszedł do trwającej tury `tura`
-    ogon(wpis, tura, od=0) -> (zdarzenia, od) zdarzenia tury od bajtu `od`: {typ: delta, tekst} |
-                                              {typ: narzedzie, nazwa, id, intencja} | {typ: mysl, tekst} |
+    ogon(wpis, tura, od=0) -> (zdarzenia, od) zdarzenia tury od bajtu `od`: {typ: delta, tekst} (sklejone do 50 ms) |
+                                              {typ: narzedzie, nazwa, id, intencja} | {typ: mysl_d, tekst, od} (myśl
+                                              na żywo, `od` = jej start) | {typ: mysl, tekst, od} (cała myśl) |
                                               {typ: wyjscie|narzedzie_koniec, id, nazwa, tekst[, blad]} |
                                               {typ: koniec, ok, kod, odpowiedz[, blad][, ponowi]} (`blad` przy
                                               nieudanej; `ponowi`: wiadomości zostały w nowe/ i ruszą jeszcze raz)
@@ -839,7 +840,8 @@ def ogon(w: Wpis, tura: str, od: int = 0) -> tuple[list[dict], int]:
             z = json.loads(linia)
         except ValueError:
             continue
-        if isinstance(z, dict) and z.get("typ") in ("delta", "narzedzie", "koniec", "mysl", "wyjscie", "narzedzie_koniec"):
+        if isinstance(z, dict) and z.get("typ") in ("delta", "narzedzie", "koniec", "mysl", "mysl_d", "wyjscie",
+                                                    "narzedzie_koniec"):
             zdarzenia.append(z)
     return zdarzenia, od + koniec
 

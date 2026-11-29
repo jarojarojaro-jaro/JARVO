@@ -69,6 +69,13 @@ const Zasoby = (() => {
     },
     daj: (nazwy) => Object.assign(W, nazwy),
     wez: (nazwa) => W[nazwa],
+    // pakiety widoków po kolei w bezczynności (bez oszczędzania danych): pierwsze wejście w widok bez czekania na pakiet
+    wTle(nazwy) {
+      const c = navigator.connection, bezczynnie = window.requestIdleCallback || ((f) => setTimeout(f, 50));
+      if (!P || (c && c.saveData)) return;
+      const dalej = (i) => i < nazwy.length && bezczynnie(() => this.wczytaj(nazwy[i]).then(() => dalej(i + 1), () => {}), { timeout: 5000 });
+      dalej(0);
+    },
   };
 })();
 

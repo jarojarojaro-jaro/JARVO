@@ -367,23 +367,31 @@ const Md = (() => {
     return bloki(s.split("\n"), 0);
   }
 
-  // stały początek strumieniowanego tekstu: do ostatniej pustej linii poza blokiem kodu (tylko ogon parsujemy znowu)
-  function granica(tekst) {
+  // stały początek strumieniowanego tekstu: do ostatniej pustej linii poza blokiem kodu (tylko ogon parsujemy znowu).
+  // Przyrostowo: `st` to wynik dla wcześniejszego tekstu, który ten przedłuża (delta dopisuje na końcu), więc każda
+  // delta czyta tylko nowe linie. `kaw`: początki kawałków stałego początku (co ok. KAWALEK znaków, na pustej linii,
+  // po której nie stoi wcięcie ani znak listy): kawałek parsuje się raz, a dłuższa odpowiedź nie parsuje całego
+  // początku od nowa przy każdym nowym akapicie.
+  const KAWALEK = 4096;
+  function granice(tekst, st) {
     const s = String(tekst || "");
-    let i = 0, kod = null, ost = 0;
+    let { i, kod, ost, kaw } = st && s.startsWith(st.s) ? st : { i: 0, kod: null, ost: 0, kaw: [0] };
     while (i < s.length) {
-      let j = s.indexOf("\n", i);
-      if (j < 0) j = s.length;
+      const j = s.indexOf("\n", i);
+      if (j < 0) break;                          // linia bez końca: czytana jeszcze raz przy następnej delcie
+      // pierwsza linia po pustej: tu może zacząć się nowy kawałek (znak linii znany i przy całości, i przy delcie)
+      if (i === ost && ost - kaw[kaw.length - 1] >= KAWALEK && /^[^\s\-*+\d>|]/.test(s[i])) kaw = kaw.concat([ost]);
       const l = s.slice(i, j);
       const p = /^ {0,3}(`{3,}|~{3,})/.exec(l);
       if (p) {
         if (!kod) kod = p[1];
         else if (p[1][0] === kod[0] && p[1].length >= kod.length && !l.trim().slice(p[1].length).trim()) kod = null;
-      } else if (!kod && !l.trim() && j < s.length) ost = j + 1;
+      } else if (!kod && !l.trim()) ost = j + 1;
       i = j + 1;
     }
-    return ost;
+    return { s, i, kod, ost, kaw };
   }
+  const granica = (tekst) => granice(tekst, null).ost;
 
   // zwykły tekst bloków (podgląd, kopiowanie, testy)
   function tekstWezlow(w) {
@@ -397,7 +405,7 @@ const Md = (() => {
     return out;
   }
 
-  return { MAKS, parsuj, inline, linki, granica, bezpiecznyUrl, sciezkaFloty, obrazData, tekstWezlow, plikLinia };
+  return { MAKS, parsuj, inline, linki, granica, granice, bezpiecznyUrl, sciezkaFloty, obrazData, tekstWezlow, plikLinia };
 })();
 
 // ------------------------------------------------------------------------------------------------- render
@@ -478,9 +486,10 @@ function BlokKodu({ jezyk, kod }) {
     <pre tabIndex="0"><code>${kod}</code></pre></figure>`;
 }
 
-// tekst wiadomości jako Markdown. Strumień: stały początek (do ostatniej pustej linii poza kodem) parsowany raz,
-// ogon na nowo przy każdej zmianie (delty wchodzą do sklepu najwyżej raz na klatkę animacji, 11-strumien.js)
-// sparsowane bloki po tekście (ostatnie 300): wiadomość montowana znowu (powrót do rozmowy, przełączanie) nie parsuje
+// tekst wiadomości jako Markdown. Strumień: stały początek (do ostatniej pustej linii poza kodem) w kawałkach
+// (Md.granice, liczone przyrostowo) parsowanych raz, ogon na nowo przy każdej zmianie (delty wchodzą do sklepu
+// najwyżej raz na klatkę animacji, 11-strumien.js); delta rysuje więc tylko ostatni kawałek i ogon, a nie całą odpowiedź.
+// Sparsowane bloki po tekście (ostatnie 300): wiadomość montowana znowu (powrót do rozmowy, przełączanie) nie parsuje
 // się od nowa; ogon strumienia (`ogon`, inny co klatkę) parsuje się bez pamięci
 const mdPamiec = new Map();
 function blokiZPamieci(tekst) {
@@ -494,7 +503,10 @@ const BlokiMd = React.memo ? React.memo(({ tekst, pomin, ogon }) => renderujBlok
 
 function TrescMd({ tekst, zywy = false, pomin = null, klasa }) {
   const t = String(tekst || "");
+  const st = useRef(null);
   if (!zywy) return html`<div class=${cx("j-md", klasa)}><${BlokiMd} tekst=${t} pomin=${pomin}/></div>`;
-  const g = Md.granica(t);
-  return html`<div class=${cx("j-md", klasa)}><${BlokiMd} tekst=${t.slice(0, g)} pomin=${pomin}/><${BlokiMd} tekst=${t.slice(g)} pomin=${pomin} ogon/></div>`;
+  const g = st.current = Md.granice(t, st.current);
+  const kaw = g.kaw.filter((k) => k < g.ost);
+  return html`<div class=${cx("j-md", klasa)}>${kaw.map((k, i) => html`<${BlokiMd} key=${k} tekst=${t.slice(k, i + 1 < kaw.length ? kaw[i + 1] : g.ost)}
+    pomin=${pomin} ogon=${i + 1 === kaw.length}/>`)}<${BlokiMd} key="ogon" tekst=${t.slice(g.ost)} pomin=${pomin} ogon/></div>`;
 }
