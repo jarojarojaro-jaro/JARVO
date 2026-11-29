@@ -2517,9 +2517,16 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-rap-r.is-zwiniety .j-rap-r-t { max-height: 26em; overflow: hidden; mask-image: linear-gradient(#000 75%, transparent); }
 /* sekcje briefu: akapit z etykietą (ukladRaportu w 64-raporty.js) = etykieta mono w kolumnie 130 px i treść obok */
 .j-rap-r-t .j-md > p { position: relative; }
-.j-rap-r-t .j-md > p:has(> strong:first-child) { min-height: 34px; padding: 9px 0 9px 146px; margin: 0; box-shadow: inset 0 1px 0 var(--j-linia); }
-.j-rap-r-t .j-md > p > strong:first-child { position: absolute; left: 14px; top: 11px; width: 120px; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .1em;
+/* etykieta płynie (float) w lewej kolumnie akapitu (flow-root): długa etykieta wydłuża akapit zamiast wchodzić na
+   następny (29.11 raport Hackera: absolutna etykieta na cztery linie nachodziła na „Do wzięcia”) */
+.j-rap-r-t .j-md > p:has(> strong:first-child) { display: flow-root; min-height: 34px; padding: 9px 0 9px 146px; margin: 0; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-rap-r-t .j-md > p > strong:first-child { position: relative; float: left; margin: 2px 0 0 -132px; width: 120px; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .1em;
   text-transform: uppercase; color: var(--j-tekst-2); }
+/* akapit z samym pogrubieniem = tytuł raportu na całą szerokość, nie etykieta */
+.j-rap-r-t .j-md > p.is-pogrubiony:has(> strong:first-child) { padding-left: 14px; }
+.j-rap-r-t .j-md > p.is-pogrubiony > strong:first-child { float: none; display: block; width: auto; margin: 0; font: 600 13.5px/20px var(--j-font-ui);
+  letter-spacing: 0; text-transform: none; color: var(--j-tekst); }
+.j-rap-r-t .j-md > p.is-pogrubiony > strong:first-child::before { display: none; }
 /* sama etykieta (mały nagłówek): sekcja z listą pod spodem; lista punktów w kolumnie treści, decyzje na całą szerokość */
 .j-rap-r-t .j-md > .j-md-h4 { position: relative; margin: 0; padding: 11px 0 8px 14px; box-shadow: inset 0 1px 0 var(--j-linia); font: 500 10.5px/16px var(--j-font-mono);
   letter-spacing: .1em; text-transform: uppercase; color: var(--j-tekst-2); }
@@ -2531,7 +2538,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* „Czeka na Ciebie”: etykieta tuż przed listą numerowaną = decyzje, bursztyn */
 .j-rap-r-t .j-md > .j-md-h4:has(+ ol) { color: var(--j-uwaga); }
 .j-rap-r-t .j-md > .j-md-h4:has(+ ol)::before, .j-rap-r-t .j-md > p:has(+ ol) > strong:first-child::before { background: var(--j-uwaga); box-shadow: none; }
-.j-rap-r-t .j-md > p:has(+ ol) > strong:first-child { position: relative; left: auto; top: auto; display: block; width: auto; color: var(--j-uwaga); }
+.j-rap-r-t .j-md > p:has(+ ol) > strong:first-child { position: relative; float: none; margin: 0; display: block; width: auto; color: var(--j-uwaga); }
 .j-rap-r-t .j-md > p:has(> strong:first-child):has(+ ol) { padding-left: 14px; }
 .j-rap-r-t .j-md > ol { list-style: none; counter-reset: dec; display: grid; gap: 1px; padding: 0; margin: 0 0 12px; background: var(--j-rowek); }
 .j-rap-r-t .j-md > ol > li { counter-increment: dec; position: relative; margin: 0; padding: 7px 16px 8px 54px; background: var(--j-tlo-karta); box-shadow: inset 0 1px 0 var(--j-hi);

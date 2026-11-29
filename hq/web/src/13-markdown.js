@@ -439,7 +439,9 @@ function renderujBloki(bloki, opcje = {}, k = "b") {
   return (bloki || []).map((b, i) => {
     const key = `${k}${i}`;
     switch (b.t) {
-      case "p": return html`<p key=${key}>${renderujInline(b.d, key)}</p>`;
+      // akapit z samym pogrubieniem (tytuł raportu „**Przegląd 29.11 (…)**”): klasa, żeby układ raportu nie brał go za
+      // etykietę sekcji w wąskiej kolumnie (29.11: etykieta na cztery linie wchodziła na następny akapit)
+      case "p": return html`<p key=${key} class=${b.d && b.d.length === 1 && b.d[0].t === "b" ? "is-pogrubiony" : undefined}>${renderujInline(b.d, key)}</p>`;
       case "h": return React.createElement(`h${Math.min(6, b.n + 2)}`, { key, className: `j-md-h j-md-h${b.n}` }, renderujInline(b.d, key));
       case "hr": return html`<hr key=${key}/>`;
       case "kod": return html`<${BlokKodu} key=${key} jezyk=${b.jezyk} kod=${b.v}/>`;
