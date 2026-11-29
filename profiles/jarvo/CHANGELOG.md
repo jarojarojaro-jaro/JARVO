@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Podgląd na żywo pokazuje sam ekran urządzenia, bez listy kroków agenta pod spodem, a lista rozmów nie pokazuje znaczników `[[oddaj]]` i `[[czeka-na-tak]]`.
 - Sesja omp (Operator, Kernel) oddaje każdą skończoną sprawę od razu: tekst z `[[oddaj]]` idzie w tej chwili do Telegrama i stoi w panelu jako osobna odpowiedź, a praca toczy się dalej.
 - W Aktualizacjach długa etykieta sekcji raportu wydłuża wiersz zamiast nachodzić na następny akapit, a pogrubiony tytuł raportu stoi na całą szerokość.
 - Sesja omp (Operator, Kernel) na limicie konta modelu nie kończy się błędem: wiadomości czekają, panel pokazuje „limit do HH:MM”, a po odnowieniu skrzynka sama wznawia pracę; przy 90% okna trwająca tura dostaje polecenie zabezpieczenia pracy.

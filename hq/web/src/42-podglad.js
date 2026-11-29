@@ -57,45 +57,6 @@ function napisPodgladu(s, nazwa, koniecS) {
   return null;
 }
 
-// Dziennik działań agenta obok obrazu (wzór dashboardu agent-browser): ostatnie kroki narzędzi pracujących przebiegów
-// otwartej rozmowy `wid` (sklep, na żywo), a gdy nikt nie pracuje, ostatniej tury z osi rozmowy (`pozycje` z krokami
-// tego samego przebiegu); najstarszy u góry. {agent, wpis_id: wiadomość, od której tura ruszyła, wpisy}
-const KROKI_DZIENNIKA = 12;
-function dziennikDzialan(przebiegi, wid, pozycje, ile = KROKI_DZIENNIKA) {
-  const pusty = { agent: null, wpis_id: null, wpisy: [] };
-  if (!wid) return pusty;
-  const kroki = (lista) => (lista || []).filter((k) => k && k.komentarz == null && k.narzedzie);
-  const wpis = (k, agent, koniec) => ({ ts: k.ts || 0, agent, krok: k, urz: (NaZywo.urzadzenie(k) || {}).u || null,
-    wynik: k.blad ? "blad" : k.czas_ms == null && !koniec ? "trwa" : "ok", czas_ms: k.czas_ms });
-  const poCzasie = (a, b) => a.ts - b.ts;
-  const pracuja = (przebiegi || []).filter((p) => p && p.watek_id === wid && p.stan === "pracuje");
-  if (pracuja.length) {
-    const ost = pracuja.reduce((a, p) => ((p.utworzony_at || 0) >= (a.utworzony_at || 0) ? p : a));
-    const wpisy = pracuja.flatMap((p) => kroki(p.kroki).map((k) => wpis(k, p.agent, false))).sort(poCzasie);
-    return { agent: ost.agent, wpis_id: ost.wpis_id || null, wpisy: wpisy.slice(-ile) };
-  }
-  const lista = pozycje || [];
-  let i = lista.length - 1;
-  while (i >= 0 && !kroki(lista[i] && lista[i].kroki).length) i--;
-  if (i < 0) return pusty;
-  const ost = lista[i];
-  const tejTury = (x) => !!x && x.rodzaj !== "wlasciciel" && (ost.przebieg_id ? x.przebieg_id === ost.przebieg_id : x.agent === ost.agent);
-  let j = i;
-  while (j > 0 && tejTury(lista[j - 1])) j--;
-  let w = j - 1;
-  while (w >= 0 && lista[w].rodzaj !== "wlasciciel") w--;
-  const wpisy = lista.slice(j, i + 1).flatMap((x) => kroki(x.kroki).map((k) => wpis(k, x.agent || ost.agent, true))).sort(poCzasie);
-  return { agent: ost.agent, wpis_id: w >= 0 ? lista[w].id : null, wpisy: wpisy.slice(-ile) };
-}
-// nazwa zadania: pierwsza linia wiadomości, od której przebieg się zaczął (`wpis_id` na osi rozmowy), do 90 znaków
-function nazwaZadania(pozycje, wpisId) {
-  const p = wpisId ? (pozycje || []).find((x) => x && x.id === wpisId) : null;
-  const t = p && typeof p.tekst === "string" ? p.tekst.trim().split("\n")[0].trim() : "";
-  return t.length > 90 ? `${t.slice(0, 89)}…` : t;
-}
-const dwie = (x) => String(x).padStart(2, "0");
-const godzinaSek = (ts) => { if (!ts) return ""; const d = new Date(ts * 1000); return `${dwie(d.getHours())}:${dwie(d.getMinutes())}:${dwie(d.getSeconds())}`; };
-const czasKroku = (ms) => (ms == null ? "" : ms < 60000 ? `${(ms / 1000).toFixed(1).replace(".", L(",", "."))} s` : Czas.trwanie(ms / 1000));
 // pulpit: agent działa w obrazie 1280 px szerokości (narzędzie `pulpit`), klatka mówi o ekranie w pikselach
 const ekranPulpitu = (o) => (o && o.szer && o.wys ? { szer: Math.min(1280, o.szer), wys: Math.round(o.wys * Math.min(1280, o.szer) / o.szer) } : null);
 
@@ -345,17 +306,7 @@ function PodgladOkno({ stan, biezacy, wid }) {
   }, []);
   const kadr = kadrObrazu(pole, s.obraz || (pionowy ? { w: 9, h: 19.5 } : { w: 16, h: 10 }), pionowy ? RAMKA_TELEFONU : 0);
   const nrTelefonu = (id) => (s.telefony || []).findIndex((t) => t.id === id) + 1;
-  // dziennik działań: kroki przebiegów tej rozmowy, nazwa zadania (wiadomość, od której przebieg ruszył) i rozmowy
-  const przebiegi = useSklep((x) => x.przebiegi);
-  const tytulRozmowy = useSklep((x) => (wid && x.watki && x.watki[wid] && x.watki[wid].tytul) || "");
-  const pozycje = useSklep((x) => (wid && x.os && x.os[wid] && x.os[wid].pozycje) || null);
-  const dz = dziennikDzialan(Object.values(przebiegi || {}), wid, pozycje);
-  const zadanie = nazwaZadania(pozycje, dz.wpis_id);
-  const naglowekDz = [dz.agent && html`<b key="a">${nazwaAgenta(dz.agent)}</b>`, zadanie && html`<span key="z">${zadanie}</span>`,
-    tytulRozmowy && html`<span key="r" class="j-pz-dz-r">${L("rozmowa", "chat")}: ${tytulRozmowy}</span>`].filter(Boolean);
-  const dzRef = useRef(null);
-  const ostatniWpis = dz.wpisy.length ? `${dz.wpisy[dz.wpisy.length - 1].ts}:${dz.wpisy[dz.wpisy.length - 1].wynik}` : "";
-  useEffect(() => { const el = dzRef.current; if (el) el.scrollTop = el.scrollHeight; }, [ostatniWpis]);
+  // 29.11 właściciel: pod obrazem bez listy kroków agenta („słabo wygląda”); kroki są w rozmowie, tu sam ekran
   // „Przejmij” (Komputer): klik, prawy klik, kółko i klawiatura idą do karty, agent czeka do „Oddaj”
   const steruje = !!(s.przejete && widac === "komputer" && (szeroki || pelny));
   const kolko = useRef({ dx: 0, dy: 0, t: null, p: null });
@@ -411,14 +362,6 @@ function PodgladOkno({ stan, biezacy, wid }) {
       </div>
       ${napis && html`<p class="j-pz-napis" role="status">${s.polaczenie !== "otwarte" || (!s.klatka && s.stan !== "niedostepny") ? html`<${Spinner}/>` : null}${napis}</p>`}
     </div>
-    ${(szeroki || pelny) && html`<section class="j-pz-dz" aria-label=${L("Dziennik działań agenta", "Agent action log")}>
-      <p class="j-pz-dz-g" title=${[zadanie, tytulRozmowy].filter(Boolean).join(" · ")}>${naglowekDz.map((c, i) => [i ? " · " : "", c])}</p>
-      ${dz.wpisy.length ? html`<ol ref=${dzRef}>${dz.wpisy.map((w, i) => html`<li key=${`${w.ts}:${i}`} class=${`is-${w.wynik}`}>
-          <time>${godzinaSek(w.ts)}</time><span class="j-pz-dz-i">${w.urz ? html`<${Ikona} n=${ikonaUrzadzenia(w.urz)} r=${12}/>` : null}</span>
-          <span class="j-pz-dz-o"><b>${czasownik(w.krok)}</b>${w.krok.detail ? ` ${w.krok.detail}` : ""}</span>
-          <span class="j-pz-dz-w">${w.wynik === "blad" ? L("błąd", "error") : w.wynik === "trwa" ? L("trwa", "running") : czasKroku(w.czas_ms)}</span></li>`)}</ol>`
-        : html`<p class="j-pz-dz-pusto">${L("W tej rozmowie agent jeszcze nic nie zrobił.", "No agent actions in this chat yet.")}</p>`}
-    </section>`}
   </aside>`;
 }
 
@@ -484,4 +427,4 @@ function PodagenciLinia({ watek, pidy, agent }) {
 }
 
 Zasoby.daj({ PodgladOkno, PodagenciLinia, stanPodagentow, spsZKonfiguracji, kodekAvc, punktNaObrazie, kadrObrazu, napisPodgladu,
-  dziennikDzialan, nazwaZadania, czasKroku, ekranPulpitu, punktKlikniecia, zdarzenieKlawisza });
+  ekranPulpitu, punktKlikniecia, zdarzenieKlawisza });

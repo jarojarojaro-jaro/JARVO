@@ -1920,7 +1920,8 @@ class Rejestr:
     def _aktywnosc_po(self, p: Mapping, stan: str, dz: Dziennik | None) -> None:
         nazwa = self._nazwy().get(p["agent"], p["agent"])
         if stan == "gotowe":
-            tekst = (dz.tekst if dz else "") or "gotowe"
+            # znaczniki sesji ([[oddaj]], [[czeka-na-tak]]) nie idą do podglądu na liście rozmów (29.11: „s:gpu: [[oddaj]]…”)
+            tekst = re.sub(r"\[\[(?:oddaj|czeka-na-tak)\]\]", "", dz.tekst if dz else "").strip() or "gotowe"
         elif stan == "blad":
             tekst = "błąd: " + str((p.get("blad") or {}).get("komunikat") or "")
         elif stan == "zatrzymane":
