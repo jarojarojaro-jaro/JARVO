@@ -218,12 +218,21 @@ def pompuj_natywnie(root: str) -> int:
     import socket
     import threading
     kanal = _kanal()
-    try:
+
+    def polacz():
         s = kanal.polacz(kanal.adres(root, "cua"), 5.0, kanal.pid_uslugi(root))
         s.sendall(powiadomienie_karty() + powiadomienie_grupy())     # karta: pierwsza wiadomość sesji
+        return s
+    try:
+        s = polacz()
     except (kanal.BladKanalu, OSError) as e:
-        print(f"{powod_braku()} ({e})", file=sys.stderr)
-        return KOD_BRAK_KOMPUTERA
+        try:                                   # uśpiony przez strażnika bezczynności: wstaje przy pierwszym użyciu
+            if not obudz(root):
+                raise e
+            s = polacz()
+        except (kanal.BladKanalu, OSError) as e2:
+            print(f"{powod_braku()} ({e2})", file=sys.stderr)
+            return KOD_BRAK_KOMPUTERA
     koniec_wejscia: list[float] = []
 
     def do_komputera() -> None:
@@ -259,6 +268,24 @@ def pompuj_natywnie(root: str) -> int:
     finally:
         s.close()
     return 0
+
+
+def obudz(root: str) -> bool:
+    """Komputer zatrzymany przez `jarvo komputer off --uspij` (`uspiony` w ustawieniach): `jarvo komputer on` z kodu
+    tej wersji; wyjście polecenia idzie na stderr, bo stdout bramki to rozmowa MCP. Zwykłe `off` właściciela zostaje."""
+    import subprocess
+    try:
+        ust = json.loads((_kanal().katalog_stanu(root) / "ustawienia.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not (isinstance(ust, dict) and ust.get("uspiony")):
+        return False
+    start = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "jarvo", "start.py")
+    try:
+        return subprocess.run([sys.executable, "-I", "-X", "utf8", start, "komputer", "on"], stdin=subprocess.DEVNULL,
+                              stdout=sys.stderr, stderr=sys.stderr, timeout=180).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def powod_braku() -> str:

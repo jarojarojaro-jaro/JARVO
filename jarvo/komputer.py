@@ -296,7 +296,7 @@ def polecenie_on(u: Uklad, a, ot: instalator.Otoczenie) -> int:
     # wszystko, czego usługa potrzebuje do startu, jest w ustawieniach: pod nadzorcą czyta je przy każdym starcie
     proba = program if str(ot.env.get(_przegladarka().ZMIENNA_PROBY) or "").strip() else None
     strona = str(Path(a.strona_testowa).resolve()) if a.strona_testowa else None
-    zapisz_ustawienia(u, wlaczony=True, okno=okno, proba=proba, strona_testowa=strona, **ekran, **PIN_CFT)
+    zapisz_ustawienia(u, wlaczony=True, uspiony=None, okno=okno, proba=proba, strona_testowa=strona, **ekran, **PIN_CFT)
     print(f"Startuję Komputer Jarva (przeglądarka {'w oknie' if okno else 'w tle'}, filtr ruchu z samotestem)…")
     if usluga_nadzorcy(u, ot) is not None:
         stan, powod = _czekaj_na_nadzorce(u, ot, CZAS_STARTU)
@@ -321,10 +321,13 @@ def polecenie_off(u: Uklad, a, ot: instalator.Otoczenie) -> int:
     """Najpierw ustawienia (nadzorca nie podniesie usługi znowu, a próba nie zostaje na następny start), potem
     `stop` do usługi; usługę pod nadzorcą, która nie odpowiada, zatrzymuje nadzorca (bramka)."""
     kanal = _kanal()
-    zapisz_ustawienia(u, wlaczony=False, proba=None, strona_testowa=None)
+    # `--uspij` (strażnik bezczynności): bramka sterownika włącza Komputer sama przy pierwszym użyciu przez agenta;
+    # zwykłe `off` to decyzja właściciela i agent go nie podniesie
+    uspij = True if getattr(a, "uspij", False) else None
+    zapisz_ustawienia(u, wlaczony=False, uspiony=uspij, proba=None, strona_testowa=None)
     pid = kanal.pid_uslugi(u.root)
     if not dziala(u):
-        print("Komputer Jarva nie działa.")
+        print("Komputer Jarva nie działa." + (" Wstanie sam, gdy agent go użyje." if uspij else ""))
         return 0
     try:
         zapytaj(u, {"polecenie": "stop"}, 10.0, wlasciciel=True)
@@ -334,7 +337,8 @@ def polecenie_off(u: Uklad, a, ot: instalator.Otoczenie) -> int:
     koniec = ot.zegar() + CZAS_STOPU
     while ot.zegar() < koniec and _zyje(pid) and katalogi(u)["usluga"].exists():
         ot.czekaj(0.3)
-    print("Komputer Jarva zatrzymany (profil, pobrane pliki, dziennik i pauza zostają).")
+    print("Komputer Jarva zatrzymany (profil, pobrane pliki, dziennik i pauza zostają)."
+          + (" Wstanie sam, gdy agent go użyje." if uspij else ""))
     return 0
 
 
@@ -542,6 +546,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--strona-testowa", metavar="KATALOG", help=argparse.SUPPRESS)
     s.set_defaults(funkcja=polecenie_on)
     s = sub.add_parser("off", help="zatrzymaj (profil i pobrane zostają)")
+    s.add_argument("--uspij", action="store_true", help="do pierwszego użycia przez agenta (bramka włącza go sama)")
     s.set_defaults(funkcja=polecenie_off)
     s = sub.add_parser("status", help="stan Komputera")
     s.add_argument("--json", action="store_true")

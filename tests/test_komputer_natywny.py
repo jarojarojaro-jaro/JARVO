@@ -535,6 +535,24 @@ def test_jarvo_komputer_przy_dzialajacej_usludze(usluga):
     assert kod == 0 and [c for c in usluga.polecenia if c != "stan"][-1] == "wyczysc"
 
 
+def test_uspiony_komputer_bramka_budzi_a_wylaczony_przez_wlasciciela_nie(tmp_path):
+    """30.11 Komputer chodził 9 h bez sesji; strażnik gasi go po 10 min bezczynności przez `off --uspij`, a bramka
+    sterownika sama woła `jarvo komputer on` przy pierwszym użyciu. Zwykłe `off` właściciela agent nie podnosi.
+    Próba bez Google Chrome (zmienna resolvera na brak pliku): budzenie kończy się zdaniem o instalacji Chrome."""
+    from jarvo import chrome
+    ustawienia = tmp_path / "stan" / "komputer" / "ustawienia.json"
+    env = {**env_natywny(tmp_path), chrome.ZMIENNA_PROBY: str(tmp_path / "nie-ma")}
+    bramka = lambda: subprocess.run([sys.executable, "-I", str(BRAMKA), "mcp"], capture_output=True, text=True,  # noqa: E731
+                                    encoding="utf-8", env=env, timeout=60, stdin=subprocess.DEVNULL)
+    kod, tekst = _cli(["off", "--uspij"], tmp_path)
+    assert kod == 0 and "Wstanie sam" in tekst and json.loads(ustawienia.read_text())["uspiony"] is True
+    r = bramka()
+    assert r.returncode == 69 and chrome.brak() in r.stderr and r.stdout == ""       # próbowała go włączyć
+    assert _cli(["off"], tmp_path)[0] == 0 and "uspiony" not in json.loads(ustawienia.read_text())
+    r = bramka()
+    assert r.returncode == 69 and chrome.brak() not in r.stderr and "jarvo komputer on" in r.stderr
+
+
 def test_jarvo_komputer_bez_uslugi(tmp_path):
     kod, tekst = _cli(["status"], tmp_path)
     assert kod == 1 and "nie działa" in tekst
