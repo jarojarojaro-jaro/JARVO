@@ -390,7 +390,10 @@ const Os = (() => {
       teksty.add(k);
       return true;
     });
-    // skończony: pod ostatnią wiadomością właściciela sprzed końca, nie wyżej niż kotwica; bez kotwicy na końcu
+    // skończony: pod ostatnią wiadomością właściciela sprzed końca, nie wyżej niż kotwica; bez kotwicy na końcu.
+    // Tura sesji bez wiadomości z panelu (`tlo`) nie ma wpisu właściciela: jej pierwszy odcinek stoi tuż nad pierwszym
+    // dopiskiem (`przedWpisem`)
+    const przedWpisem = (wpis, z) => { const i = out.findIndex((x) => x.id === wpis); out.splice(i < 0 ? out.length : i, 0, z); };
     const wstaw = (kotwica, z, koniec) => {
       let i = out.findIndex((x) => x.id === kotwica);
       if (i < 0) { out.push(z); return; }
@@ -419,7 +422,7 @@ const Os = (() => {
           };
           const z = { rodzaj: "zywy", id: `z:${p.id}:${j}`, przebieg: p, odcinek };
           if (ostatni) dymek(p, z, kotwica);
-          else if (odcinek.tekst.trim() || odcinek.kroki.length) wstaw(kotwica, z);
+          else if (odcinek.tekst.trim() || odcinek.kroki.length) (kotwica ? wstaw(kotwica, z) : przedWpisem(d.wpis, z));
         });
         continue;
       }
@@ -625,6 +628,20 @@ const Os = (() => {
   const rowneAktywne = (a, b) => a.length === b.length && a.every((p, i) => ["id", "stan", "powod", "agent", "przyjety_at"].every((k) => p[k] === b[i][k]));
   // przebiegi wątku, które Stop (i Esc Esc) zatrzymuje: także nadzór i wysyłane
   const doZatrzymania = (przebiegiWatku) => (przebiegiWatku || []).filter((p) => DO_ZATRZYMANIA.has(p.stan));
+  // przebieg, który pasek pracy pokazuje (kto, krok, czas): ten, który pracuje, przed czekającymi w skrzynce sesji
+  // (30.11 właściciel: wiadomość czekała za trwającą turą, a pasek liczył czas czekania zamiast pokazać jej kroki)
+  const wiodacy = (aktywne) => aktywne.find((p) => p.stan === "pracuje") || aktywne.find((p) => p.stan !== "czeka_na_zgode") || aktywne[0];
+  // trwająca praca tego samego agenta w wątku, za którą czeka wiadomość `p` (linia „W kolejce” pod nią pokazuje jej
+  // ostatni krok i czas od startu); także tura sesji omp bez wiadomości z panelu (`tlo`). Null = nikt przed nią nie pracuje
+  const PRACUJACE = new Set(["pracuje", "czeka_na_zgode", "zatrzymywanie"]);
+  function pracaPrzed(przebiegi, p) {
+    let q = null;
+    for (const x of Object.values(przebiegi || {})) {
+      if (x.id === p.id || x.watek_id !== p.watek_id || x.agent !== p.agent || x.zrodlo === "nadzor" || !PRACUJACE.has(x.stan)) continue;
+      if (!q || start(x) < start(q)) q = x;
+    }
+    return q ? { id: q.id, od: start(q), krok: krokiPodsumowanie(q.kroki).ostatni } : null;
+  }
 
   // błąd przebiegu → co pokazać: brak klucza i model prowadzą do Połączeń, reszta do „Ponów”
   function klasaBledu(blad) {
@@ -638,7 +655,7 @@ const Os = (() => {
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, agenciRozmowcow, rozmowcaWatku, ciecie,
-    podzialDymka, ostatniaGranica, szkielety, czekaWiadomosc, ZNACZNIK_ODDAJ };
+    podzialDymka, ostatniaGranica, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ };
 })();
 
 // ------------------------------------------------------------------------------------------------- kompozytor

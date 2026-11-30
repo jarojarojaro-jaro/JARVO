@@ -12,6 +12,8 @@
   (D2: „nigdy ciche czekanie”) dostaje w zdarzeniu `powiadom: true` raz. Rundę `stany` silnik woła co 2 s i od razu
   po zmianie stanu przebiegu w wątku rozmówcy (`watki`) albo plików omp (`sygnatura_omp`: sam `stat` stan.json,
   `nowe/`, `zrobione/`, `bledy/` skrzynki i pliku sesji); wpisy sesje.json czytane ponownie tylko po zmianie pliku.
+  Trwające tury sesji omp z ostatniej rundy daje `tury_omp` (silnik zakłada przebieg turze bez wiadomości z panelu:
+  `Rejestr.tura_omp`).
 - **Raporty rutyn** (`raporty`, z archiwum Aktualizacji): rutyna z `attach_to_session` trafia do sesji tematu
   lustrem Hermesa (`[Cron delivery: …]`, oś: `rutyna`). Temat bez trasy bramy (nikt w nim jeszcze nie pisał) nie ma
   sesji, więc lustro przepada; wtedy raport rozmówcy floty (bez koordynatora, temat General) idzie do jego wątku jako
@@ -64,6 +66,7 @@ class Serwis:
         self._cele_omp: list[str] = []                   # cele rozmówców omp z ostatniej rundy (czujnik plików)
         self._sesje_pliki: dict[str, tuple] = {}        # klucz wpisu → (sygnatura katalogu sesji, plik sesji)
         self.watki: frozenset[str] = frozenset()        # wątki rozmówców (silnik: budzenie po zmianie przebiegu)
+        self._tury: dict[str, dict] = {}                 # klucz rozmówcy omp → {watek_id, agent, tura} trwającej tury
         self.podagenci = None                            # podagenci_omp.Czujnik (silnik): podagenci sesji omp rozmówców
 
     # ------------------------------------------------------------------------------------------- lista
@@ -217,6 +220,7 @@ class Serwis:
         return {"stan": "czeka" if (w or {}).get("status") == "czeka" else "wolny"}
 
     def _stan_omp(self, r: dict, wpisy: dict) -> dict:
+        self._tury.pop(r["klucz"], None)
         w = wpisy.get(r["cel"])
         if w is None:
             return {"stan": "offline", "powod": "brak wpisu"}
@@ -224,8 +228,15 @@ class Serwis:
             st = self.omp.stan(w)
         except Exception as exc:
             return {"stan": "offline", "powod": type(exc).__name__}
+        tura = st.get("tura") if st.get("stan") == "pracuje" and isinstance(st.get("tura"), dict) else None
+        if tura and tura.get("id") and r.get("watek_id"):
+            self._tury[r["klucz"]] = {"watek_id": r["watek_id"], "agent": r["klucz"], "tura": dict(tura)}
         return {"stan": st.get("stan") if st.get("stan") in STANY else "offline", "czeka": int(st.get("czeka") or 0),
                 "powod": st.get("powod") or "", "terminal_od": st.get("terminal_od"), "limit_do": st.get("limit_do")}
+
+    def tury_omp(self) -> list[dict]:
+        """Trwające tury sesji omp rozmówców z ostatniej rundy stanów: [{watek_id, agent, tura {id, start, klucze, sama}}]."""
+        return list(self._tury.values())
 
     def wpisy_omp(self) -> dict:
         """`omp.wpisy` z pamięci; sesje.json czytany ponownie tylko po zmianie (i-węzeł, mtime, rozmiar)."""

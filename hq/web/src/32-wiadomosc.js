@@ -438,11 +438,11 @@ function BladPrzebiegu({ p }) {
   return html`<div class="j-blad-p" role="group" aria-label=${T("przebieg.blad")}>
     <p class="j-blad-t"><${Ikona} n="alert" r=${16}/><span>${tekst}</span></p>
     <${SzczegolyBledu} tekst=${b.szczegoly}/>
-    <div class="j-blad-b">
+    ${(kl.sekcja || !p.tlo) && html`<div class="j-blad-b">
       ${kl.sekcja && html`<${Przycisk} maly onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: kl.sekcja, pod: kl.pod })}>
         ${T(kl.pod === "klucze" ? "blad.otworz_klucze" : "blad.otworz_modele")}</${Przycisk}>`}
-      <${Przycisk} maly rodzaj="mocny" ikona="repeat" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</${Przycisk}>
-    </div></div>`;
+      ${!p.tlo && html`<${Przycisk} maly rodzaj="mocny" ikona="repeat" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</${Przycisk}>`}
+    </div>`}</div>`;
 }
 
 const POWODY_KOLEJKI = new Set(["zajety_agent", "tura", "limit", "wstrzymane", "misja", "start", "brama"]);
@@ -456,15 +456,37 @@ function PrzyciskiKolejki({ p }) {
     <button type="button" class="j-link" onClick=${() => akcje.anuluj(p.id)}>${T("kolejka.anuluj")}</button>`;
 }
 
+// trwająca praca tego agenta, za którą czeka wiadomość (Os.pracaPrzed): jej ostatni krok i czas od startu tury
+// (30.11 właściciel: wiadomość stała „w kolejce”, a nie było widać, co agent robi i jak długo)
+function ZaPraca({ p }) {
+  const q = useSklep((s) => Os.pracaPrzed(s.przebiegi, p), plytko);
+  const teraz = useTeraz(1000, !!q);
+  if (!q) return null;
+  return html`<span class="j-msg-za" data-za=${q.id}>${T("kolejka.za_praca")}${q.krok
+    ? html`: <b>${czasownik(q.krok)}</b>${q.krok.detail ? ` ${q.krok.detail}` : ""}` : ""} · <span class="j-zywo-c">${Czas.trwanie(Math.max(0, teraz - q.od))}</span></span>`;
+}
+
 // wiadomość właściciela czeka (Os.czekaWiadomosc): kolejka panelu (powód i przyciski), skrzynka sesji omp za trwającą
 // turą albo terminalem, cudza tura Hermesa. Zamiast osobnego pustego dymka agenta przy każdej czekającej wiadomości
-// (28.11, Kernel: trzy „Kernel ▪▪▪” przeplecione z wiadomościami); pracę agenta pokazuje jeden dymek na dole wątku.
+// (28.11, Kernel: trzy „Kernel ▪▪▪” przeplecione z wiadomościami); pracę agenta pokazuje jeden dymek na dole wątku,
+// a linia mówi, za jaką pracą wiadomość czeka (ZaPraca).
 function LiniaKolejki({ p }) {
   const kolejka = p.stan === "kolejka";
   const tekst = kolejka ? T(`kolejka.${POWODY_KOLEJKI.has(p.powod) ? p.powod : "inne"}`)
     : p.stan === "czeka_na_ture" ? T("przebieg.czeka_na_ture") : T(p.powod === "terminal" ? "zywo.terminal" : "zywo.kolejka");
   return html`<p class="j-msg-stan is-kolejka" data-stan=${p.stan}><span class="j-kropka"></span><span>${tekst}</span>
+    <${ZaPraca} p=${p}/>
     ${kolejka && html`<${PrzyciskiKolejki} p=${p}/>`}</p>`;
+}
+
+// tura sesji omp bez wiadomości z panelu (`tlo`, przebiegi.Rejestr.tura_omp): zdanie, czemu agent pracuje, i czas od
+// startu tury (30.11 właściciel: nagłówek mówił „pracuje”, a w rozmowie nie było kroków ani czasu)
+const opisTla = (p) => T(p.tlo.sama ? "zywo.sama" : "zywo.obca");
+function LiniaTla({ p, trwa }) {
+  const teraz = useTeraz(1000, trwa);
+  const od = p.przyjety_at || p.utworzony_at;
+  return html`<p class="j-msg-tlo"><span>${opisTla(p)}</span>
+    ${trwa && od ? html`<span class="j-zywo-c">${Czas.trwanie(Math.max(0, teraz - od))}</span>` : null}</p>`;
 }
 
 // linia stanu pod dymkiem. Trwającą pracę (stan, czas, Zatrzymaj) pokazuje raz pasek nad kompozytorem, a w dymku
@@ -479,7 +501,7 @@ function MetaPrzebiegu({ p }) {
     : p.stan === "zatrzymane" ? T("przebieg.zatrzymane") : T("przebieg.dlugo");
   return html`<p class="j-msg-meta" data-stan=${p.stan}>${kolejka ? html`<span class="j-kropka"></span>` : null}<span>${tekst}</span>
     ${kolejka && html`<${PrzyciskiKolejki} p=${p}/>`}
-    ${p.stan === "zatrzymane" && html`<button type="button" class="j-link" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</button>`}
+    ${p.stan === "zatrzymane" && !p.tlo && html`<button type="button" class="j-link" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</button>`}
   </p>`;
 }
 
@@ -520,6 +542,7 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   return html`<article class=${cx("j-msg j-msg-ag", trwa && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>
     <h3 class="j-sr">${nazwaAgenta(p.agent)}, ${Czas.godzina(start)}</h3>
     <${NaglowekAgenta} agent=${p.agent} ts=${start} bezposrednio=${bezposrednio}/>
+    ${ostatni && p.tlo && html`<${LiniaTla} p=${p} trwa=${trwa}/>`}
     ${podzial.oddane.map((t, i) => html`<${TrescMd} key=${`o${i}`} tekst=${bezZnacznika(t)} klasa="j-msg-t j-msg-oddane"/>`)}
     ${kroki.length > 0 && html`<${Kroki} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
     ${tresc ? html`<${TrescMd} tekst=${tresc} zywy=${trwa} klasa="j-msg-t"/>`

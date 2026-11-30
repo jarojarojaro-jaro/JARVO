@@ -28,7 +28,9 @@ taki proces przy wyjściu przestawił go na starszy punkt rozmowy.
              `zrobione/` (z całością) albo `bledy/`. Bez pracy przez `panel.zamykaj_bezczynna_min`
              (domyślnie 5 min) proces omp się kończy i sesja jest wolna. Przed każdą turą hak `panel.przed_tura`
              (Kernel: `kernel.py system` składa system.md z arsenałem); zmieniony plik z `omp_arg` albo model
-             z panelu = nowy proces omp między turami. Mózg sesji (`panel.wiedza`, `panel.tozsamosc`,
+             z panelu = nowy proces omp między turami. Blok startowy (`panel.na_start`): wyjście polecenia wpisu
+             w `<stan-na-start>` przed wiadomościami pierwszej tury, tury po kompresji kontekstu i co 12 h, a przy
+             kompresji w trakcie tury jako steer. Mózg sesji (`panel.wiedza`, `panel.tozsamosc`,
              jarvo/mozg_sesji.py): stała część promptu złożona przed turą i terminalem (zapis tylko przy zmianie),
              blok `<memory-context>` (notatki z bazy sesji, linki od właściciela) między wstępem a wiadomościami tury
              i dopisku, po udanej turze sprawdzenie linków, wektory zmienionych notatek i graf Mózgu.
@@ -107,6 +109,13 @@ WZNOWIENIE_LIMITU = (
 ZNACZNIK_ODDAJ = "[[oddaj]]"
 ODDAWANIE = ("Każdą skończoną sprawę oddaj od razu: osobny tekst zaczęty od [[oddaj]] idzie do właściciela w tej "
              "chwili, a Ty pracujesz dalej.")
+# 30.11 Operator po 26 kompresjach w jednej sesji pracował na samym streszczeniu: kontrole i otwarte polecenia
+# właściciela wracają do modelu po każdej kompresji
+NA_START_CO_S = 12 * 3600.0  # blok startowy także bez kompresji, gdy sesja pracuje tyle od ostatniego
+NA_START_ZNAKOW = 8000
+PLIK_NA_START = "na-start.json"
+PO_KOMPRESJI = ("(System: kontekst sesji został właśnie skompresowany, z rozmowy zostało Ci streszczenie.) Niżej "
+                "aktualny stan: przeczytaj go, zanim zrobisz następny krok, i pracuj dalej nad tym samym zadaniem.")
 
 
 def koniec_limitu(blad: str, teraz: float, reset: float | None = None) -> float | None:
@@ -334,7 +343,10 @@ def prompt(w, partia: list[tuple[Path, dict]]) -> tuple[str, list[str]]:
         wstep += "\n" + POTWIERDZENIA
     # przypomnienie przed pierwszym nagłówkiem: model je widzi, panel (czytnik_omp) pokazuje tylko wiadomości
     pamiec = pamiec_tury(w, [m for _, m in partia], linki)
-    return wstep + "\n\n" + (pamiec + "\n\n" if pamiec else "") + "\n\n---\n\n".join(bloki), obrazy
+    start = na_start_tekst(w) if na_start_potrzebny(w) else ""
+    if start:
+        na_start_zapisz(w)
+    return wstep + "\n\n" + "".join(x + "\n\n" for x in (start, pamiec) if x) + "\n\n---\n\n".join(bloki), obrazy
 
 
 def dopisek(w, m: dict) -> tuple[str, list[str]]:
@@ -432,6 +444,37 @@ def przed_tura(w) -> None:
             log(w, f"przed_tura: kod {r.returncode}: {(r.stderr or '').strip()[-300:]}")
     except (OSError, subprocess.TimeoutExpired) as e:
         log(w, f"przed_tura: {e}")
+
+
+def na_start_potrzebny(w) -> bool:
+    """Blok startowy (`panel.na_start`) należy się turze, gdy sesja go jeszcze nie dostała, kontekst skompresowano
+    po ostatnim bloku albo minęło NA_START_CO_S."""
+    if not w.na_start:
+        return False
+    try:
+        ostatni = float(json.loads((w.skrzynka / PLIK_NA_START).read_text(encoding="utf-8")).get("czas") or 0)
+    except (OSError, ValueError, AttributeError, TypeError):
+        ostatni = 0.0
+    kompresja = (rdzen.licznik(w).get("kompresja") or {}).get("czas") or 0
+    return not ostatni or kompresja > ostatni or time.time() - ostatni >= NA_START_CO_S
+
+
+def na_start_tekst(w) -> str:
+    """Wyjście polecenia `panel.na_start` w znaczniku `<stan-na-start>` (pusty tekst = nic; błąd tylko w logu)."""
+    try:
+        r = subprocess.run(w.na_start, capture_output=True, text=True, timeout=180, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log(w, f"na_start: {e}")
+        return ""
+    tekst = (r.stdout or "").strip()[:NA_START_ZNAKOW]
+    if r.returncode or not tekst:
+        log(w, f"na_start: kod {r.returncode}, {len(tekst)} znaków: {(r.stderr or '').strip()[-300:]}")
+        return ""
+    return f"<stan-na-start>\n{tekst}\n</stan-na-start>"
+
+
+def na_start_zapisz(w) -> None:
+    rdzen.zapisz_atomowo(w.skrzynka / PLIK_NA_START, {"czas": time.time()})
 
 
 def _jest(program: str) -> bool:
@@ -558,6 +601,7 @@ class Tura:
         # pliki w nowe/, które czekają na własną turę; te sprzed startu tury (np. ponad partię) nie są dopiskami
         self.pominiete: set[str] = {p.name for p in rdzen.czekajace(self.w)} if gdzie is not None else set()
         self.przygotowane: queue.Queue = queue.Queue()
+        self.po_kompresji: queue.Queue = queue.Queue()   # blok startowy po kompresji w tej turze (tekst do steera)
         self.odpowiedz = ""
         self.koncowe: list[str] = []               # teksty asystenta po ostatnim wywołaniu narzędzia (odpowiedź tury)
         self.prompt_id: str | None = None
@@ -800,6 +844,14 @@ class Tura:
             img = obrazy_rpc(obrazy)
             self.s.rpc.wyslij("steer", message=tekst, **({"images": img} if img else {}))
             log(self.w, f"tura {self.id}: dopisek {nazwa} wysłany jako steer")
+        try:                                       # blok startowy po kompresji w trakcie tury (wątek z obsluz)
+            blok_startu = self.po_kompresji.get_nowait()
+        except queue.Empty:
+            return
+        if blok_startu and otwarta and self.zatrzymana is None:    # tura skończona: blok dostanie następna (prompt)
+            self.s.rpc.wyslij("steer", message=PO_KOMPRESJI + "\n\n" + blok_startu)
+            na_start_zapisz(self.w)
+            log(self.w, f"tura {self.id}: blok startowy po kompresji wysłany jako steer")
 
     def _zbierz_dopiski(self) -> None:
         """Wiadomość z `steer` (panel: dopisz) albo z Telegrama, na to samo miejsce odpowiedzi co tura. Skrypty
@@ -979,6 +1031,10 @@ class Sesja:
             self.licz()
         elif typ == "agent_start" and self.tura is None:
             self.tura = Tura(self, [], None)       # omp ruszył sam: strumień też do pliku tury
+        elif typ == "auto_compaction_end" and e.get("result") and not e.get("aborted") and self.w.na_start \
+                and self.tura is not None:
+            t = self.tura                          # polecenie trwa sekundy: w wątku, steer wyśle pilnuj
+            threading.Thread(target=lambda: t.po_kompresji.put(na_start_tekst(self.w)), daemon=True).start()
         if self.tura is not None and typ != "koniec_procesu":
             self.tura.zdarzenie(e)
 
@@ -1067,7 +1123,7 @@ class Sesja:
     def prowadz(self, t: Tura) -> None:
         start = time.time()
         rdzen.zapisz_stan(self.w, tura={"id": t.id, "pid": self.rpc.pid if self.rpc else None, "start": start,
-                                        "klucze": t.klucze()})
+                                        "klucze": t.klucze(), "sama": t.sama})
         try:
             with t.plik.open("a", encoding="utf-8") as f:
                 t.f = f

@@ -567,6 +567,28 @@ def test_dopisek_do_tury_starej_skrzynki_idzie_do_kolejki(w, at):
     assert om.dopisz(w, "i jeszcze to", "k9")["tryb"] == "kolejka"
 
 
+def test_tura_ktora_omp_zaczal_sam_jest_w_stanie_jako_sama(w, at, monkeypatch):
+    """30.11 właściciel: Operator „pracuje”, a rozmowa w panelu nie pokazuje kroków ani czasu. Turę, którą omp zaczął
+    sam (wynik zadania w tle), stan.json znaczy `sama`, więc panel zakłada jej przebieg z opisem „pracuje sam”
+    (przebiegi.Rejestr.tura_omp); tura z wiadomości ma `sama: false`, a `stan()` oddaje to pole panelowi."""
+    tury_stanu = []
+    prawdziwy = om.zapisz_stan
+
+    def zapisz(wpis, **zmiany):
+        if zmiany.get("tura"):
+            tury_stanu.append(zmiany["tura"])
+        return prawdziwy(wpis, **zmiany)
+
+    monkeypatch.setattr(om, "zapisz_stan", zapisz)
+    s = so.Sesja(w, Telegram())
+    s.prowadz(so.Tura(s, [], None))                    # tura po `agent_start` bez wiadomości (Sesja.obsluz)
+    om.wyslij(w, "sprawdź GPU", "k1")
+    assert so.skrzynka(w, Telegram()) == 0
+    assert [(t["sama"], t["klucze"]) for t in tury_stanu] == [(True, []), (False, ["k1"])]
+    prawdziwy(w, tura={**tury_stanu[0], "pid": os.getpid()})
+    assert om.stan(w)["tura"]["sama"] is True
+
+
 def test_bezczynny_proces_zamyka_sie(w, at, monkeypatch):
     monkeypatch.setattr(so, "BEZCZYNNA_S", 1.5)
     om.wyslij(w, "a", "k1")
@@ -631,6 +653,49 @@ def test_przed_tura_i_nowy_system(tmp_path, at, monkeypatch):
     (wpis.skrzynka / om.PLIK_ZWOLNIJ).write_text(str(os.getpid()))
     watek.join(10)
     assert not watek.is_alive()
+
+
+def wpis_ze_startem(tmp_path, licz):
+    hak = ("import pathlib, sys; n = pathlib.Path(sys.argv[1]); n.write_text((n.read_text() if n.exists() else '')"
+           " + '.'); print('❌ Kopia: ostatni push 9 h temu')")
+    wpis = om.wpis_z("op", surowy_wpis(tmp_path, na_start=[sys.executable, "-c", hak, str(licz)]), tmp_path)
+    (tmp_path / "k" / "sesje").mkdir(parents=True)
+    wpis.katalogi()
+    return wpis
+
+
+def test_blok_startowy_w_pierwszej_turze_i_po_kompresji(tmp_path, at, monkeypatch):
+    """30.11: Operator po 26 kompresjach jednej sesji pracował na samym streszczeniu i nie wiedział o czerwonych
+    kontrolach. `panel.na_start`: wyjście polecenia przed wiadomościami pierwszej tury i tury po kompresji, nie w każdej."""
+    licz = tmp_path / "start.txt"
+    wpis = wpis_ze_startem(tmp_path, licz)
+    for i in (1, 2):
+        om.wyslij(wpis, f"wiadomość {i}", f"k{i}")
+        so.skrzynka(wpis, Telegram())
+    t1, t2 = (t["message"] for t in tury(at))
+    assert "<stan-na-start>\n❌ Kopia: ostatni push 9 h temu\n</stan-na-start>" in t1
+    assert t1.index("<stan-na-start>") < t1.index("wiadomość 1/1]")
+    assert "<stan-na-start>" not in t2 and licz.read_text() == "."
+    monkeypatch.setattr(om, "licznik", lambda _w: {"kompresja": {"przed": 700000, "po": 48000, "czas": time.time() + 5}})
+    om.wyslij(wpis, "po kompresji", "k3")
+    so.skrzynka(wpis, Telegram())
+    assert "<stan-na-start>" in tury(at)[2]["message"] and licz.read_text() == ".."
+
+
+def test_blok_startowy_po_kompresji_w_trakcie_tury(tmp_path, at):
+    """Kompresja w środku tury: model dostaje blok od razu jako steer, a następna tura nie dostaje go drugi raz."""
+    licz = tmp_path / "start.txt"
+    wpis = wpis_ze_startem(tmp_path, licz)
+    so.na_start_zapisz(wpis)                                        # sesja dostała już blok na starcie
+    (at / "tryb").write_text("kompresja")
+    om.wyslij(wpis, "długa praca", "k1")
+    so.skrzynka(wpis, Telegram())
+    (steer,) = komendy(at, "steer")
+    assert steer["message"].startswith(so.PO_KOMPRESJI) and "<stan-na-start>\n❌ Kopia" in steer["message"]
+    assert om.przebieg(wpis, "k1")["stan"] == "gotowe"
+    om.wyslij(wpis, "następna", "k2")
+    so.skrzynka(wpis, Telegram())
+    assert not any("<stan-na-start>" in t["message"] for t in tury(at)) and licz.read_text() == "."
 
 
 def test_terminal_prosi_skrzynke_o_sesje(w, at, monkeypatch):

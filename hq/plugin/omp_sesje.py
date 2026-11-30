@@ -13,16 +13,23 @@ Wpis w `<dane>/jarvo/konfig/sesje.json` (klucz = dopisek; rozmówcą jest tylko 
                            "opis": "…", "kolejnosc": 2, "potwierdzenia": false, "zamykaj_bezczynna_min": 30,
                            "pobierz_linki": ["/ścieżka/python", "/ścieżka/pobierz_link.py"],
                            "przed_tura": ["python3", "~/…/kernel.py", "system"],
+                           "na_start": ["~/…/stan", "--blok"],
+                           "komendy": {"kolejka": {"opis": "…", "polecenie": ["~/…/kolejka", "panel"]}},
                            "wiedza": {"katalog": "~/…/wiki", …}, "tozsamosc": {"soul": "…", "plik": "~/…/system.md", …}}}}
 
 `przed_tura`: polecenie, które skrzynka uruchamia przed każdą turą (np. Kernel składa system.md z arsenałem floty);
 gdy zmieni plik podany w `omp_arg` (np. `--append-system-prompt`), skrzynka między turami startuje nowy proces omp.
+`na_start`: polecenie, którego wyjście (stan kontroli, otwarte polecenia właściciela) model dostaje w pierwszej turze,
+po każdej kompresji kontekstu i co 12 h pracy sesji, bo po kompresji zostaje mu samo streszczenie.
+`komendy`: własne komendy rozmowy (`/kolejka`): panel uruchamia polecenie wpisu od razu, także w trakcie tury,
+i pokazuje jego wyjście (Markdown); argumentów z panelu polecenie nie dostaje.
 `wiedza` i `tozsamosc`: mózg sesji jak u Jarva (przypomnienie przed turą, linki od właściciela w rejestrze, graf Mózgu,
 stała część promptu z SOUL, ZASADY i rdzenia mapy); opis pól i obiegu: jarvo/mozg_sesji.py.
 
 Układ skrzynki: `nowe/` (czeka), `zrobione/`, `bledy/`, `tura/<tura>.jsonl` (strumień tury), `sesja.lock` (flock:
-skrzynka i terminal), `stan.json` (`tura {id, pid, start, klucze}`, `rpc {pid, skrzynka, od}` (proces `omp --mode rpc`
-skrzynki), `terminal {pid, od}`, `powiadomiono`), `komendy/<klucz>.json` i `komendy/zrobione/` (komendy panelu, np.
+skrzynka i terminal), `stan.json` (`tura {id, pid, start, klucze, sama}` (`sama`: omp ruszył sam, bez wiadomości,
+np. po wyniku zadania w tle), `rpc {pid, skrzynka, od}` (proces `omp --mode rpc` skrzynki), `terminal {pid, od}`,
+`powiadomiono`), `komendy/<klucz>.json` i `komendy/zrobione/` (komendy panelu, np.
 /compact), `licznik.json` (zużycie sesji, skrzynka odświeża je w trakcie tury), `zatrzymaj` (prośba o abort tury),
 `zwolnij` (terminal czeka na sesję: proces RPC kończy się po turze), `nowe/.budzik` (budzi usługę skrzynki: jednostka
 systemd `.path` patrzy na `nowe/`).
@@ -130,6 +137,8 @@ class Wpis:
     zamykaj_bezczynna_min: float = 0
     pobierz_linki: list[str] = field(default_factory=list)
     przed_tura: list[str] = field(default_factory=list)
+    na_start: list[str] = field(default_factory=list)
+    komendy_wpisu: dict[str, dict] = field(default_factory=dict)   # własne komendy: nazwa → {opis, polecenie}
     wiedza: dict = field(default_factory=dict)
     tozsamosc: dict = field(default_factory=dict)
     sekrety: dict[str, Path] = field(default_factory=dict)   # zmienna → plik KEY=wartość (konfig/…) dla procesu omp
@@ -213,6 +222,14 @@ def wpis_z(klucz: str, surowy: dict, dom: Path | None = None) -> Wpis | None:
     w.omp_arg = [_arg(str(a)) for a in panel.get("omp_arg") or [] if isinstance(a, (str, int, float))]
     w.pobierz_linki = [_program_narzedzi(_arg(str(a))) for a in panel.get("pobierz_linki") or [] if isinstance(a, str)]
     w.przed_tura = [_arg(str(a)) for a in panel.get("przed_tura") or [] if isinstance(a, str)]
+    w.na_start = [_arg(str(a)) for a in panel.get("na_start") or [] if isinstance(a, str)]
+    w.komendy_wpisu = {
+        str(n).lower(): {"opis": str(d.get("opis") or n)[:200],
+                         "polecenie": [_arg(str(a)) for a in d["polecenie"] if isinstance(a, str)]}
+        for n, d in (panel.get("komendy") if isinstance(panel.get("komendy"), dict) else {}).items()
+        if isinstance(d, dict) and isinstance(d.get("polecenie"), list) and d["polecenie"]
+        and _NAZWA_KOMENDY.fullmatch(str(n).lower()) and str(n).lower() not in KOMENDY
+        and str(n).lower() not in {a for _o, al in KOMENDY.values() for a in al}}
     w.wiedza = panel["wiedza"] if isinstance(panel.get("wiedza"), dict) else {}
     w.tozsamosc = panel["tozsamosc"] if isinstance(panel.get("tozsamosc"), dict) else {}
     w.sekrety = {k: p for k, a in (panel.get("sekrety") or {}).items()
@@ -232,6 +249,7 @@ def wpis_z(klucz: str, surowy: dict, dom: Path | None = None) -> Wpis | None:
 
 
 _NAZWA_ZMIENNEJ = re.compile(r"[A-Z_][A-Z0-9_]*")
+_NAZWA_KOMENDY = re.compile(r"[a-z][a-z0-9-]{1,30}")
 _ZMIENNA_RE = re.compile(r"^\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$")
 
 
@@ -718,7 +736,7 @@ def stan(w: Wpis) -> dict:
     s = czytaj_stan(w)
     tura = s.get("tura") if isinstance(s.get("tura"), dict) else None
     if tura and zyje(tura.get("pid")):
-        wynik.update(stan="pracuje", tura={k: tura.get(k) for k in ("id", "pid", "start", "klucze")})
+        wynik.update(stan="pracuje", tura={k: tura.get(k) for k in ("id", "pid", "start", "klucze", "sama")})
         return wynik
     lim = s.get("limit") if isinstance(s.get("limit"), dict) else None
     if lim and float(lim.get("do") or 0) > time.time():   # limit konta modelu: skrzynka czeka do odnowienia
@@ -926,11 +944,14 @@ def obudz(w: Wpis) -> None:
 def komendy_omp(w: Wpis) -> list[dict]:
     if w.blad:
         return []
-    return [{"nazwa": n, "opis": o, "aliasy": list(a)} for n, (o, a) in KOMENDY.items()]
+    return ([{"nazwa": n, "opis": o, "aliasy": list(a)} for n, (o, a) in KOMENDY.items()]
+            + [{"nazwa": n, "opis": d["opis"], "aliasy": []} for n, d in w.komendy_wpisu.items()])
 
 
-def nazwa_komendy(nazwa: str) -> str:
+def nazwa_komendy(nazwa: str, w: Wpis | None = None) -> str:
     n = str(nazwa or "").strip().lstrip("/").lower()
+    if w is not None and n in w.komendy_wpisu:
+        return n
     for k, (_opis, aliasy) in KOMENDY.items():
         if n == k or n in aliasy:
             return k
@@ -942,13 +963,25 @@ def komenda(w: Wpis, nazwa: str, argumenty, klucz: str) -> dict:
     przez RPC omp, także gdy procesu nie ma (uruchamia go). W trakcie tury czeka na jej koniec."""
     if w.blad or w.skrzynka is None:
         raise ValueError(w.blad or "wpis bez skrzynki")
-    n = nazwa_komendy(nazwa)
+    n = nazwa_komendy(nazwa, w)
     if not KLUCZ_RE.fullmatch(klucz or ""):
         raise ValueError("zły klucz komendy")
     w.katalogi()
     for p in (w.komendy / f"{klucz}.json", w.komendy / "zrobione" / f"{klucz}.json"):
         if p.exists():
             return {"plik": str(p), "nowy": False}
+    if n in w.komendy_wpisu:                     # własna komenda wpisu: polecenie rusza od razu, bez skrzynki i bez omp
+        try:
+            r = subprocess.run(w.komendy_wpisu[n]["polecenie"], capture_output=True, text=True, timeout=60,
+                               stdin=subprocess.DEVNULL)
+            wynik = (r.stdout or "").strip()[:4000]
+            b = None if r.returncode == 0 else ((r.stderr or "").strip()[-300:] or f"kod {r.returncode}")
+        except (OSError, subprocess.TimeoutExpired) as e:
+            wynik, b = "", str(e)[:300] or type(e).__name__
+        plik = w.komendy / "zrobione" / f"{klucz}.json"
+        zapisz_atomowo(plik, {"nazwa": n, "klucz": klucz, "stan": "blad" if b else "gotowe", "wynik": wynik, "blad": b,
+                              "koniec": time.strftime("%Y-%m-%d %H:%M:%S")})
+        return {"plik": str(plik), "nowy": True}
     arg = " ".join(map(str, argumenty)) if isinstance(argumenty, (list, tuple)) else str(argumenty or "")
     plik = w.komendy / f"{klucz}.json"
     zapisz_atomowo(plik, {"nazwa": n, "argumenty": arg.strip()[:4000], "klucz": klucz, "stan": "kolejka",

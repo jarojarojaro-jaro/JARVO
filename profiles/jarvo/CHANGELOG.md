@@ -1,6 +1,10 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Sesja omp z `panel.na_start` dostaje wyjście tego polecenia (stan kontroli, otwarte polecenia właściciela) w pierwszej turze, po każdej kompresji kontekstu i co 12 h pracy.
+- Sesja omp z `panel.komendy` ma własne komendy rozmowy (np. `/kolejka`): panel uruchamia polecenie wpisu od razu, także w trakcie tury, i pokazuje jego wyjście.
+- Figura floty w przykładzie danych nazywa rolę Jarva „szef floty”.
+- Rozmowa z sesją omp pokazuje kroki na żywo, czas od startu tury i Stop także wtedy, gdy sesja zaczęła pracę sama (po wyniku zadania w tle) albo z wiadomości spoza panelu, a wiadomość wysłana w trakcie takiej pracy dopisuje się do niej albo czeka z widocznym krokiem i czasem trwającej pracy.
 - Bez Telegrama raporty rutyn Jarva (poranny brief, przegląd tygodnia) trafiają do jego rozmowy w panelu.
 - Nagłówek „wspólna rozmowa” nie pokazuje Telegrama, gdy brama go nie łączy.
 - REACTOR przy modelu Local AI pokazuje na żywo decode średni odpowiedzi i prefill (t/s albo czas, z postępem, gdy serwer go podaje), także w zwiniętym pasku, i odświeża się co 0,25 s w trakcie tury.

@@ -55,6 +55,10 @@ Stany (nazwy dokładnie jak w `przebiegi.stan`): `kolejka` (powód `start` | `za
   „Wyślij teraz do trwającej pracy” (`dopisz_kolejke`, Hermes i omp, także `wstrzymane`) robi to z wiadomością
   z kolejki; odmowa = 409 ze zdaniem z `POWODY_DOPISKU`. Dyspozytor sam (`_auto_dopisz`) dopisuje czekające wiadomości
   właściciela (`zajety_agent`) do tury członka, gdy tylko ta pracuje (jedna próba na parę wiadomość, tura).
+  Tura sesji omp bez przebiegu panelu (omp ruszył sam po wyniku zadania w tle albo wiadomość przyszła z Telegrama,
+  budzika): `tura_omp` zakłada przebieg `pracuje` bez wpisu właściciela (`zrodlo: system`, `lancuch_id: tura:<id>`,
+  w widoku `tlo: {tura, sama}`), który tylko śledzi plik tury (`_omp_petla_tury`). Rozmowa ma wtedy żywy dymek
+  z krokami, czas od startu tury i Stop, a `do_dopisania` wskazuje go wiadomości właściciela jak każdą trwającą pracę.
 - **Ponów**: nowy przebieg (`ponowienie_z`); gdy nasz wiersz jest w state.db, krótkie „Poprzednia tura nie
   dokończyła się (…). Odpowiedz jeszcze raz na moją ostatnią wiadomość.”, inaczej cała prośba z nowym blokiem.
   Drugie Ponów tego samego przebiegu zwraca ponowienie, które trwa albo się udało (bez drugiej wysyłki); po
@@ -131,6 +135,17 @@ OPCJE_META = "opcje:"
 WYSILKI_HERMESA = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
+def tura_tla(p: Mapping | None) -> str:
+    """Id tury sesji omp, którą przebieg tylko śledzi (`Rejestr.tura_omp`: tura bez wiadomości z panelu); "" = zwykły
+    przebieg. Z `lancuch_id`, bo `payload` skończonych przebiegów znika po kilku dniach; dopisek do takiej tury
+    dziedziczy jej łańcuch, ale ma źródło `wlasciciel`."""
+    p = p or {}
+    lancuch = str(p.get("lancuch_id") or "")
+    if not lancuch.startswith(TURA_OMP) or p.get("zrodlo") != "system" or p.get("wpis_id"):
+        return ""
+    return lancuch[len(TURA_OMP):]
+
+
 def opcje_czlonka(db, wid: str, agent: str) -> dict:
     """{wysilek: poziom albo "", fast: bool albo None} wybrane w panelu dla członka rozmowy."""
     try:
@@ -182,7 +197,8 @@ ODPYTANIE_S = 2.0
 DELTA_S = 0.03         # tekst bramy Hermesa sklejany w jedną `przebieg.delta` (sesje omp: od razu po partii ogona)
 OMP_ODSTEP_S = 0.5     # pełny odczyt stanu sesji omp (skrzynka, wpis, gorące pola) i odpytywanie przebiegu w skrzynce
 OMP_SZYBKO_S = 0.05    # w trakcie tury: `stat` pliku tury, ogon czytany tylko, gdy plik urósł
-OMP_BRAK_S = 10.0      # wiadomości nie ma w skrzynce tyle sekund z rzędu = `zgubione`
+OMP_BRAK_S = 10.0      # wiadomości nie ma w skrzynce (albo tury w stan.json) tyle sekund z rzędu = `zgubione` (`przerwane`)
+TURA_OMP = "tura:"     # `lancuch_id` przebiegu, który śledzi turę sesji omp bez wiadomości z panelu: `tura:<id tury>`
 GRANICE_MAKS = 200     # granice tekst/narzędzie pamiętane w dzienniku przebiegu
 TEKST_MAKS = 256 * 1024
 MYSL_MAKS = 2048
@@ -512,6 +528,8 @@ class Rejestr:
             out["ciecia"] = list(dz.ciecia) if dz else []
             out["granice"] = [list(g) for g in dz.granice if g[0] <= dl16(out["tekst_dotad"])] if dz else []
             out["seq"] = self.hub.kursor()
+        tura = tura_tla(p)
+        out["tlo"] = {"tura": tura, "sama": bool((p.get("payload") or {}).get("sama"))} if tura else None
         return out
 
     def zaznacz_ciecie(self, pid: str, wpis: Mapping) -> None:
@@ -923,7 +941,37 @@ class Rejestr:
     def _sledz_omp(self, pid: str) -> None:
         t = self._omp_sledzone.get(pid)
         if t is None or t.done():
-            self._omp_sledzone[pid] = self._zadanie(self._omp_petla(pid))
+            petla = self._omp_petla_tury if tura_tla(self.db.przebieg(pid)) else self._omp_petla
+            self._omp_sledzone[pid] = self._zadanie(petla(pid))
+
+    def tura_omp(self, *, watek_id: str, agent: str, tura: Mapping) -> dict | None:
+        """Trwająca tura sesji omp (`omp_sesje.stan`: `tura {id, start, klucze, sama}`), której nie prowadzi żaden
+        przebieg panelu: omp ruszył sam (wynik zadania w tle) albo wiadomość przyszła z Telegrama czy budzika. Zakłada
+        przebieg `pracuje` bez wpisu właściciela, z czasem od startu tury, który śledzi jej plik do linii `koniec`
+        (30.11 właściciel: nagłówek mówił „pracuje”, a rozmowa nie miała kroków, kółka ani czasu). Jeden na turę
+        (`lancuch_id`); None = turę prowadzi przebieg panelu (jej `klucze`) albo już ją śledzimy."""
+        tid = str(tura.get("id") or "")
+        if not tid or self.omp is None or any(tura_tla(q) for q in self.db.przebiegi_lancucha(TURA_OMP + tid)):
+            return None
+        if any(self.db.przebieg(str(k)) is not None for k in tura.get("klucze") or []):
+            return None
+        w = self.db.watek(watek_id)
+        if w is None or w.get("usuniety_at"):
+            return None
+        start = tura.get("start")
+        start = float(start) if isinstance(start, (int, float)) and 0 < start <= self.zegar() else self.zegar()
+        sama = bool(tura.get("sama"))
+        opis = ("(praca własna sesji, bez wiadomości: np. po wyniku zadania w tle)" if sama
+                else "(tura sesji z wiadomości spoza panelu)")
+        p = self.db.dodaj_przebieg(watek_id=watek_id, wpis_id=None, agent=agent, rola="rozmowa", zrodlo="system",
+                                   lancuch_id=TURA_OMP + tid, lancuch_zrodlo="obca", stan="pracuje", powod="",
+                                   utworzony_at=start, wyslany_at=start, przyjety_at=start, zaplecze="omp",
+                                   payload={"prosba": opis, "obrazy": [], "sama": sama})
+        self.log(f"jarvo-hq: przebieg {p['id']} {agent} —→pracuje (tura sesji {tid}{', sama' if sama else ''})")
+        self._nadaj_stan(p)
+        self._status_watku(watek_id)
+        self._sledz_omp(p["id"])
+        return p
 
     def _omp_zdarzenie(self, pid: str, e: Mapping) -> None:
         teraz = float(e["t"]) if isinstance(e.get("t"), (int, float)) else self.zegar()   # czas z ogona tury (restart panelu)
@@ -1002,14 +1050,73 @@ class Rejestr:
         finally:
             self._omp_sledzone.pop(pid, None)
 
+    def _tura_trwa(self, w, tura: str) -> bool:
+        """Skrzynka prowadzi teraz tę turę (stan.json, żywy proces)."""
+        t = self.omp.czytaj_stan(w).get("tura")
+        return isinstance(t, dict) and t.get("id") == tura and bool(self.omp.zyje(t.get("pid")))
+
+    async def _omp_petla_tury(self, pid: str) -> None:
+        """Przebieg tury bez wiadomości z panelu (`tura_omp`) do jej końca: ogon pliku tury jak w `_omp_petla` (`stat`
+        co OMP_SZYBKO_S, odczyt przy przyroście; po restarcie panelu od początku pliku), linia `koniec` kończy przebieg.
+        Tura, której skrzynka nie prowadzi od OMP_BRAK_S, a jej plik nie ma linii `koniec` (skrzynka padła) = `przerwane`."""
+        od, rozmiar, w = 0, -1, None
+        stan_at, brak_od = 0.0, None
+        try:
+            while self._dziala:
+                p = self.db.przebieg(pid)
+                if p is None or p["stan"] in STANY_KONCOWE:
+                    return
+                tura = tura_tla(p)
+                teraz = time.monotonic()
+                pelny = w is None or teraz - stan_at >= OMP_ODSTEP_S
+                if pelny:
+                    stan_at = teraz
+                    w = await self._w_tle(self._wpis_omp, p)
+                    if w is None or getattr(w, "blad", ""):
+                        self._omp_niedostepny(p, w)
+                        return
+                    brak_od = None if await self._w_tle(self._tura_trwa, w, tura) else (brak_od or teraz)
+                nowy = self.omp.rozmiar_tury(w, tura)
+                if pelny or nowy != rozmiar:
+                    rozmiar = nowy
+                    zdarzenia, od = await self._w_tle(self.omp.ogon, w, tura, od)
+                    koniec = None
+                    for e in zdarzenia:
+                        if e.get("typ") == "koniec":
+                            koniec = e
+                        else:
+                            self._omp_zdarzenie(pid, e)
+                    self._wyslij_delte(pid)
+                    p = self.db.przebieg(pid) or p
+                    if koniec is not None:
+                        self._omp_koniec(p, koniec)
+                        return
+                if pelny:
+                    if brak_od is not None and teraz - brak_od > OMP_BRAK_S:
+                        self._omp_koniec(p, {"ok": False})
+                        return
+                    self._zapisz_goraca(p)
+                await asyncio.sleep(OMP_SZYBKO_S)
+        finally:
+            self._omp_sledzone.pop(pid, None)
+
     def _omp_koniec(self, p: dict, e: Mapping) -> bool:
         """Linia `koniec` tury przebiegu; True = przebieg skończony. Nieudana bez `blad` (stara skrzynka, sprzątanie
-        po padniętej) albo z `ponowi` (wiadomości zostały w nowe/ i ruszą znowu) rozstrzyga stan skrzynki."""
+        po padniętej) albo z `ponowi` (wiadomości zostały w nowe/ i ruszą znowu) rozstrzyga stan skrzynki; przebieg
+        tury bez wiadomości z panelu (`tura_tla`) kończy się zawsze, bo nie ma wiadomości, która ruszy jeszcze raz."""
         if e.get("ok"):
             dz = self.dziennik(p["id"])
             if not dz.tekst and e.get("odpowiedz"):
                 dz.dopisz(str(e["odpowiedz"]))
             self._koniec(p, "gotowe")
+            return True
+        if tura_tla(p):
+            if p["stan"] == "zatrzymywanie":
+                self._koniec(p, "zatrzymane")
+            elif e.get("blad"):
+                self._koniec(p, "blad", blad={"kod": "omp", "komunikat": str(e["blad"])[:300]})
+            else:
+                self._koniec(p, "przerwane", blad={"kod": "omp", "komunikat": "Tura sesji została przerwana."})
             return True
         if "blad" not in e or e.get("ponowi"):
             return False
@@ -1932,7 +2039,7 @@ class Rejestr:
         self._dopisane_po(p, stan, pending)
         if stan == "gotowe" and dz is not None:
             self._dokoncz_zapowiedz(p, dz.tekst) or self._dokoncz_liste(p, dz.tekst)
-        if p.get("zrodlo") != "nadzor" and stan not in ("anulowane", "wlaczony"):
+        if p.get("zrodlo") != "nadzor" and stan not in ("anulowane", "wlaczony") and self._liczy_aktywnosc(p):
             self._aktywnosc_po(p, stan, dz)
         self._budz()
 
@@ -2013,6 +2120,15 @@ class Rejestr:
         for q in kandydaci:
             if q["id"] not in self._w_locie:
                 self._dopisany_po_koncu(q, p)
+
+    def _liczy_aktywnosc(self, p: Mapping) -> bool:
+        """Koniec przebiegu podbija aktywność i nieprzeczytane wątku. Turę bez wiadomości z panelu liczy plik sesji
+        (`rozmowcy._os_omp`), chyba że weszła do niej wiadomość z panelu (dopisek `wlaczony`): wtedy odpowiedź należy
+        w pliku sesji do tury z panelu i tam się nie liczy."""
+        if not tura_tla(p):
+            return True
+        return bool(self.db._przebiegi("watek_id = ? AND agent = ? AND stan = 'wlaczony' AND zakonczony_at >= ?",
+                                       (p["watek_id"], p["agent"], float(p.get("przyjety_at") or p["utworzony_at"]))))
 
     def _aktywnosc_po(self, p: Mapping, stan: str, dz: Dziennik | None) -> None:
         nazwa = self._nazwy().get(p["agent"], p["agent"])
@@ -2239,6 +2355,9 @@ class Rejestr:
         if p["stan"] not in ("blad", "przerwane", "zgubione", "zatrzymane"):
             raise Blad(409, "nieaktywny", "Ponowić można pracę, która się nie udała albo została przerwana.",
                        "Only a failed or interrupted run can be retried.")
+        if tura_tla(p):                             # tura bez wiadomości z panelu: nie ma czego wysłać jeszcze raz
+            raise Blad(409, "nieaktywny", "Ta praca nie zaczęła się wiadomością z panelu, nie ma czego ponowić.",
+                       "This work did not start with a message from the app, there is nothing to retry.")
         juz = self._ponowienie(p)
         if juz is not None:                         # drugi klik, druga karta, ponowione żądanie: to samo ponowienie
             return juz

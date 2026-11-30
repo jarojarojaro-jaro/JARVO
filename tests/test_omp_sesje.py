@@ -176,3 +176,26 @@ def test_zatrzymaj_tylko_omp_wpisu(w, tmp_path):
         assert nasz.wait(timeout=10) != 0
     finally:
         nasz.kill()
+
+
+def test_wlasna_komenda_wpisu_dziala_od_razu_takze_w_trakcie_tury(tmp_path, monkeypatch):
+    """30.11 właściciel nie widział, co Operator ma w kolejce, dopóki ten nie skończył tury. `panel.komendy`: panel
+    uruchamia polecenie wpisu sam i od razu daje wynik; skrzynka i omp nie biorą w tym udziału, a nazwa wbudowanej
+    komendy (`compact`, `compress`) ani zła nazwa nie przejdzie."""
+    monkeypatch.setenv("ATRAPA_OMP", str(tmp_path / "atrapa"))
+    monkeypatch.setenv("JARVO_OMP", str(atrapa_omp.zrob(tmp_path / "atrapa")))
+    polecenie = [sys.executable, "-c", "print('Otwarte polecenia: 2\\n- 4 · telegram\\n- 17 · math')"]
+    wpis = om.wpis_z("op", konfig(tmp_path, komendy={
+        "Kolejka": {"opis": "Otwarte polecenia właściciela", "polecenie": polecenie},
+        "compress": {"polecenie": polecenie}, "zła nazwa": {"polecenie": polecenie}, "pusta": {"polecenie": []}}), tmp_path)
+    (tmp_path / "k" / "sesje").mkdir(parents=True)
+    wpis.katalogi()
+    assert [c["nazwa"] for c in om.komendy_omp(wpis)] == ["compact", "kolejka"]
+    om.zapisz_stan(wpis, tura={"id": "t", "pid": os.getpid(), "start": time.time(), "klucze": []})   # tura trwa
+    r = om.komenda(wpis, "/kolejka", "rm -rf /", "k1")
+    assert r["nowy"] and om.komendy_czekajace(wpis) == []
+    assert om.wynik_komendy(wpis, "k1") == {**om.wynik_komendy(wpis, "k1"), "stan": "gotowe",
+                                            "wynik": "Otwarte polecenia: 2\n- 4 · telegram\n- 17 · math"}
+    with pytest.raises(ValueError):
+        om.komenda(om.wpis_z("gpu", konfig(tmp_path), tmp_path), "kolejka", "", "k2")
+

@@ -297,7 +297,7 @@ class Silnik:
         większością kosztu rundy). Co 2 s także sesje tematów, zaległe lustro do Telegrama, nowe raporty rutyn
         (archiwum Aktualizacji zbiera co 30 s, nowe idą zdarzeniem `raporty.nowe` i do wątków rozmówców:
         `rozmowcy.raporty`) i oś zadań floty (zbiera co 5 s, zmienione wpisy idą zdarzeniem `flota.os`), wszystko
-        w wątku tła."""
+        w wątku tła. Po rundzie stanów trwająca tura sesji omp bez wiadomości z panelu dostaje przebieg (`_tury_omp`)."""
         self._budzik_rozmowcow = budzik = asyncio.Event()
         czujnik = asyncio.get_running_loop().create_task(self._czujnik_omp())
         pelna_at = -RUNDA_PELNA_S
@@ -318,6 +318,7 @@ class Silnik:
                         raise
                     except Exception as exc:
                         self.log(f"jarvo-hq: rozmówcy: {type(exc).__name__}")
+                self._tury_omp()
                 try:
                     await asyncio.wait_for(budzik.wait(), timeout=max(0.0, pelna_at + RUNDA_PELNA_S - time.monotonic()))
                 except asyncio.TimeoutError:
@@ -328,6 +329,16 @@ class Silnik:
         finally:
             czujnik.cancel()
             await asyncio.gather(czujnik, return_exceptions=True)
+
+    def _tury_omp(self) -> None:
+        """Trwające tury sesji omp z ostatniej rundy stanów: tura, której nie prowadzi przebieg panelu (omp ruszył sam,
+        wiadomość z Telegrama), dostaje przebieg śledzący jej plik (`Rejestr.tura_omp`), więc rozmowa pokazuje kroki
+        i czas na żywo. Na pętli silnika (rejestr)."""
+        for t in self.rozmowcy.tury_omp():
+            try:
+                self.rejestr.tura_omp(watek_id=t["watek_id"], agent=t["agent"], tura=t["tura"])
+            except Exception as exc:
+                self.log(f"jarvo-hq: tura sesji omp: {type(exc).__name__}")
 
     def _budz_rozmowcow(self, pelne: bool = True) -> None:
         if self._budzik_rozmowcow is not None:

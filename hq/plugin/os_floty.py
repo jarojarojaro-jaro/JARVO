@@ -473,6 +473,8 @@ class Zbieracz:
         nowy_znak = znak
         for r in wiersze.values():
             nowy_znak = max(nowy_znak, float(r["utworzony_at"] or 0))
+            if str(r["lancuch_id"] or "").startswith("tura:") and r["zrodlo"] == "system" and not r["wpis_id"]:
+                continue          # przebieg, który tylko śledzi turę sesji omp bez wiadomości z panelu, to nie zadanie
             id_ = f"p:{r['id']}"
             stary = self._stary(id_)
             if stary is not None and stary["stan"] in STANY_KONCOWE:

@@ -101,16 +101,19 @@ function ZalacznikiKompozytora({ obrazy, pliki, wgrywa, onUsunObraz, onUsunPlik 
 }
 
 // ------------------------------------------------------------------------------------------------- pasek pracy
-// żywy moduł TARS nad kompozytorem: znak z czerwoną krawędzią, kto, co robi teraz (ostatni krok albo stan), czas, Zatrzymaj
+// żywy moduł TARS nad kompozytorem: znak z czerwoną krawędzią, kto, co robi teraz (ostatni krok albo stan), czas, Zatrzymaj.
+// Pokazuje przebieg, który pracuje (Os.wiodacy), a jego ostatni krok czyta ze sklepu: lista `przebiegi` (Os.rowneAktywne)
+// nie zmienia się przy krokach.
 function PasekNaZywo({ przebiegi, watek }) {
   const teraz = useTeraz(1000, przebiegi.length > 0);
   const [stop, setStop] = useState(false);
+  const p = Os.wiodacy(przebiegi);
+  const krok = useSklep((s) => { const q = p && s.przebiegi[p.id]; return q && q.stan === "pracuje" ? Os.krokiPodsumowanie(q.kroki || []).ostatni : null; });
   // sama prośba o zgodę: karta w wątku mówi wszystko, pasek by ją powtarzał (Esc Esc dalej zatrzymuje)
   if (!przebiegi.length || przebiegi.every((x) => x.stan === "czeka_na_zgode")) return null;
-  const p = przebiegi.find((x) => x.stan !== "czeka_na_zgode") || przebiegi[0], od = p.przyjety_at || p.utworzony_at;
+  const od = p.przyjety_at || p.utworzony_at;
   const zatrzymuje = stop || przebiegi.every((x) => x.stan === "zatrzymywanie");
   const zatrzymaj = async () => { setStop(true); try { await akcje.zatrzymaj(watek); } finally { setStop(false); } };
-  const krok = p.stan === "pracuje" ? Os.krokiPodsumowanie(p.kroki || []).ostatni : null;
   // urządzenie z tej tury, a gdy jeszcze go nie ma: ostatnie z rozmowy w ostatnich 30 min (przycisk nie znika)
   const urzadzenie = przebiegi.map((x) => NaZywo.ostatnie(x.kroki)).find(Boolean)
     || NaZywo.ostatnieWatku(Object.values(sklep.stan().przebiegi || {}), watek, teraz - 1800);
@@ -125,8 +128,9 @@ function PasekNaZywo({ przebiegi, watek }) {
       ${T(zatrzymuje ? "zywo.zatrzymuje" : "zywo.zatrzymaj")}</${Przycisk}>
   </div>`;
 }
-// wiadomość do sesji omp czeka w skrzynce (przyjęta, powód terminal albo kolejka): „w terminalu” zamiast „Przyjęte”
-const stanPracy = (p) => (p.stan === "przyjety" && (p.powod === "terminal" || p.powod === "kolejka")
+// wiadomość do sesji omp czeka w skrzynce (przyjęta, powód terminal albo kolejka): „w terminalu” zamiast „Przyjęte”;
+// tura sesji bez wiadomości z panelu (`tlo`): zdanie, czemu agent pracuje
+const stanPracy = (p) => (p.tlo && p.stan === "pracuje" ? opisTla(p) : p.stan === "przyjety" && (p.powod === "terminal" || p.powod === "kolejka")
   ? T(p.powod === "terminal" ? "zywo.terminal" : "zywo.kolejka") : T(`przebieg.${p.stan}`));
 
 // ------------------------------------------------------------------------------------------------- kompozytor

@@ -247,6 +247,9 @@ Przejęte z kontraktu firstmate i dostosowane do nas:
   czeka na sesję, prosi skrzynkę o nią (`zwolnij`) i dostaje ją po bieżącej turze. `przed_tura` (lista argumentów)
   skrzynka uruchamia przed każdą turą: Kernel (`kernel.py skrzynka` przekazuje pracę `jarvo sesja gpu skrzynka`) ma tam
   `kernel.py system`, który składa system.md z arsenałem floty; zmieniony plik z `omp_arg` = nowy proces omp między turami.
+  `na_start` (lista argumentów): wyjście polecenia idzie do modelu w pierwszej turze, po każdej kompresji kontekstu
+  i co 12 h pracy sesji (stan kontroli, otwarte polecenia właściciela). `komendy` (nazwa → `opis`, `polecenie`): własne
+  komendy rozmowy, które panel uruchamia sam, także w trakcie tury (Operator: `/kolejka`).
   Wzór: `{"inz": {"nazwa": "Inżynier", "skrzynka": "~/inz/skrzynka", "czat": "-100…", "watek": "12",
   "panel": {"zaplecze": "omp", "sesje": "~/inz/sesje", "sesja": "<id>", "cwd": "~/…", "omp_arg": [],
   "kolejnosc": 0, "potwierdzenia": true, "zamykaj_bezczynna_min": 0}}}` (kontrakt: `hq/plugin/omp_sesje.py`).

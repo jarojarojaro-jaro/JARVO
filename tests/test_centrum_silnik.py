@@ -507,3 +507,158 @@ def test_omp_stan_rozmowcy_od_razu_po_koncu_tury(c):
     t, _d = czekaj(lambda: next(((t, d) for t, d in _ramki_z_czasem(c, "watek.os") if t >= t1 and d["watek_id"] == wid),
                                 None), 5, "watek.os")
     assert t - t1 < 0.5, t - t1
+
+
+# ---------------------------------------------------------------- tura sesji bez wiadomości z panelu (30.11)
+
+def _tura_bez_wiadomosci(c, klucz: str, tid: str, linie: list[dict], *, sama: bool = True, od: float = 30.0):
+    """Skrzynka prowadzi turę, której nie zaczęła wiadomość z panelu: stan.json i plik tury jak z jarvo/sesje_omp.py
+    (proces testu udaje skrzynkę i jej omp). Zwraca wpis i start tury."""
+    w = c.so.rdzen.wpisy(c.home)[klucz]
+    w.katalogi()
+    start, ja = time.time() - od, os.getpid()
+    (w.tura / f"{tid}.jsonl").write_text("".join(json.dumps(z) + "\n" for z in linie), encoding="utf-8")
+    c.so.rdzen.zapisz_stan(w, rpc={"pid": ja, "skrzynka": ja, "od": start},
+                           tura={"id": tid, "pid": ja, "start": start, "klucze": [], "sama": sama})
+    return w, start
+
+
+def _koniec_tury(c, w, tid: str, **koniec):
+    with (w.tura / f"{tid}.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"typ": "koniec", **koniec}) + "\n")
+    c.so.rdzen.zapisz_stan(w, tura=None)
+
+
+def _przebieg_tury(c, wid: str, tid: str) -> dict:
+    return czekaj(lambda: next((p for p in c.sil.db.przebiegi_watku(wid) if p["lancuch_id"] == f"tura:{tid}"
+                                and p["zrodlo"] == "system"), None), opis="przebieg tury bez wiadomości")
+
+
+def _migawka(c, pid: str) -> dict:
+    r = c.k.get(f"{P}/przebiegi/{pid}")
+    assert r.status_code == 200, r.text
+    return r.json()["przebieg"]
+
+
+def test_omp_tura_ktora_zaczal_sam_ma_zywy_przebieg_z_krokami_i_czasem(c):
+    """30.11 właściciel (11:58 i 12:02): nagłówek Operatora mówił „pracuje”, a w rozmowie nie było kroków, kółka ani
+    czasu, bo turę omp zaczął sam (wynik zadania w tle) i nie niósł jej żaden przebieg panelu. Taka tura dostaje
+    przebieg `pracuje` bez wpisu właściciela, z czasem od jej startu, krokami i tekstem z ogona; `koniec` go kończy."""
+    tid = "20261130-115236-995665"
+    w, start = _tura_bez_wiadomosci(c, "op", tid, [
+        {"typ": "narzedzie", "nazwa": "bash", "id": "c1", "intencja": "Zakładam fork repo", "t": time.time() - 20},
+        {"typ": "narzedzie_koniec", "nazwa": "bash", "id": "c1", "tekst": "ok", "t": time.time() - 18},
+        {"typ": "delta", "tekst": "Fork założony, "}])
+    wid = c.wid("s:op")
+    p = _przebieg_tury(c, wid, tid)
+    assert (p["stan"], p["wpis_id"], p["zaplecze"], p["agent"]) == ("pracuje", None, "omp", "s:op")
+    assert p["przyjety_at"] == pytest.approx(start) and p["utworzony_at"] == pytest.approx(start)
+    # rozmowa po otwarciu: aktywny przebieg z opisem „pracuje sam”; migawka niesie kroki i tekst tury
+    (akt,) = c.k.get(f"{P}/rozmowy/{wid}").json()["watek"]["przebiegi_aktywne"]
+    assert akt["id"] == p["id"] and akt["tlo"] == {"tura": tid, "sama": True} and akt["przyjety_at"] == pytest.approx(start)
+    m = czekaj(lambda: (lambda m: m if m["tekst_dotad"] else None)(_migawka(c, p["id"])), opis="ogon tury w przebiegu")
+    assert m["tekst_dotad"] == "Fork założony, " and m["tlo"]["sama"] is True
+    assert [(k["narzedzie"], k["detail"]) for k in m["kroki_dotad"]] == [("bash", "Zakładam fork repo")]
+    assert c.rozmowcy()["s:op"]["stan"] == "pracuje"
+    # nowy krok na żywo (strumień) i jeden przebieg na turę, choć runda stanów widzi ją wiele razy
+    with (w.tura / f"{tid}.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"typ": "narzedzie", "nazwa": "read", "id": "c2", "intencja": "Czytam log", "t": time.time()}) + "\n")
+    czekaj(lambda: any(d["id"] == p["id"] and d["faza"] == "start" and d["krok"]["detail"] == "Czytam log"
+                       for d in c.ramki("przebieg.narzedzie")), opis="krok na żywo")
+    time.sleep(0.6)
+    assert len([q for q in c.sil.db.przebiegi_watku(wid) if q["lancuch_id"] == f"tura:{tid}"]) == 1
+    # oś: wpisy pliku sesji z czasu tej tury należą do jej przebiegu (żywy dymek je chowa, bez dubla kroków)
+    kiedy = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - 10))
+    (c.home.parent / "op" / "sesje" / f"2026_{SESJA_OP}.jsonl").write_text("".join(json.dumps(x) + "\n" for x in (
+        {"type": "session", "version": 3, "id": SESJA_OP, "timestamp": kiedy, "cwd": "/tmp"},
+        {"type": "message", "id": "a1", "parentId": None, "timestamp": kiedy,
+         "message": {"role": "assistant", "content": [{"type": "text", "text": "Zakładam fork."}]}})), encoding="utf-8")
+    (poz,) = czekaj(lambda: _agent(c.os("s:op"), "Zakładam fork."), opis="oś z pliku sesji")
+    assert poz["przebieg_id"] == p["id"] and poz["przebiegi"] == [p["id"]]
+    # Ponów nie ma czego wysłać (tura nie zaczęła się wiadomością); koniec tury kończy przebieg bez lustra do Telegrama
+    _koniec_tury(c, w, tid, ok=True, kod=0, odpowiedz="Fork założony, gotowe.")
+    p = c.do_stanu(p["id"], "gotowe", czas=5)
+    assert any(d["id"] == p["id"] and d["stan"] == "gotowe" for d in c.ramki("przebieg.koniec"))
+    assert c.k.post(f"{P}/przebiegi/{p['id']}/ponow").status_code == 409
+    assert c.tg.wyslane == [] and c.tg_api.wyslane == [] and not p.get("lustro")
+    assert c.k.get(f"{P}/rozmowy/{wid}").json()["watek"]["przebiegi_aktywne"] == []
+    time.sleep(0.2)                    # odpowiedź tury bez wiadomości z panelu liczy plik sesji, nie koniec przebiegu
+    assert "Fork" not in (c.sil.db.watek(wid).get("podglad") or "")
+
+
+def test_omp_wiadomosc_w_trakcie_tury_bez_przebiegu_dopisuje_sie_albo_czeka_za_nia(c, monkeypatch):
+    """30.11: wiadomość właściciela wysłana, gdy omp pracował sam, kończyła jako „Dopisana” i rozmowa dalej nie miała
+    kroków ani czasu. Teraz idzie do przebiegu tury jak do każdej trwającej pracy (dopisek tnie jej dymek), a gdy
+    skrzynka jej nie wciśnie, czeka w kolejce obok trwającego przebiegu tury (linia „w kolejce” zna jego krok i czas)."""
+    om = M.omp_sesje
+    stany, tryby = {}, {}
+
+    def dopisz(w, tekst, klucz, media=(), lustro=True):
+        stany[klucz] = {"stan": "kolejka"} if "osobno" in tekst else {"stan": "wlaczony", "tura": tid}
+        tryby[klucz] = tekst
+        return {"nowy": True, "tryb": "steer"}
+
+    monkeypatch.setattr(om, "dopisz", dopisz)
+    monkeypatch.setattr(om, "przebieg", lambda w, klucz: stany.get(klucz, {"stan": "brak"}))
+    tid = "20261130-120000-abcdef"
+    w, start = _tura_bez_wiadomosci(c, "op", tid, [
+        {"typ": "narzedzie", "nazwa": "bash", "id": "c1", "intencja": "Instaluję Lean", "t": time.time() - 5},
+        {"typ": "delta", "tekst": "Instaluję. "}], sama=False)
+    wid = c.wid("s:op")
+    tura = _przebieg_tury(c, wid, tid)
+    czekaj(lambda: _migawka(c, tura["id"])["tekst_dotad"], opis="ogon tury")
+
+    def enter(tekst):
+        r = c.k.post(f"{P}/rozmowy/{wid}/wiadomosci", json={"tekst": tekst, "klucz": secrets.token_hex(6),
+                                                             "tryb_kolejki": "dopisz"})
+        assert r.status_code == 202, r.text
+        return r.json()
+
+    # (c) dopisek wchodzi do tury: przebieg tury pracuje dalej, a wpis właściciela tnie jej dymek
+    d = enter("co teraz robisz?")
+    (q,) = d["przebiegi"]
+    assert q["dopisany_do"] == tura["id"] and d["wpis"]["dane"]["dopisane_do"] == tura["id"] and q["tlo"] is None
+    c.do_stanu(q["id"], "wlaczony")
+    m = _migawka(c, tura["id"])
+    assert m["stan"] == "pracuje" and m["tlo"] == {"tura": tid, "sama": False}
+    assert [x["wpis"] for x in m["ciecia"]] == [d["wpis"]["id"]] and m["kroki_dotad"][0]["detail"] == "Instaluję Lean"
+    # (b) wiadomość, której skrzynka nie wcisnęła w turę: czeka w skrzynce, a trwający przebieg tury stoi obok niej
+    d2 = enter("osobno proszę")
+    q2 = c.do_stanu(d2["przebiegi"][0]["id"], "przyjety")
+    assert q2["powod"] == "kolejka" and q2["wpis_id"] == d2["wpis"]["id"]
+    akt = {x["id"]: x for x in c.k.get(f"{P}/rozmowy/{wid}").json()["watek"]["przebiegi_aktywne"]}
+    assert akt[tura["id"]]["stan"] == "pracuje" and akt[tura["id"]]["przyjety_at"] == pytest.approx(start)
+    assert akt[q2["id"]]["stan"] == "przyjety" and akt[q2["id"]]["agent"] == akt[tura["id"]]["agent"]
+    # koniec tury: jej przebieg gotowy, a że weszła do niej wiadomość z panelu, podbija podgląd rozmowy
+    _koniec_tury(c, w, tid, ok=True, kod=0, odpowiedz="Instaluję. Lean gotowy.")
+    c.do_stanu(tura["id"], "gotowe", czas=5)
+    czekaj(lambda: (c.sil.db.watek(wid).get("podglad") or "").endswith(": Instaluję."), 5, "podgląd po turze z dopiskiem")
+    stany[q2["id"]] = {"stan": "gotowe", "odpowiedz": "ok"}
+    c.do_stanu(q2["id"], "gotowe")
+
+
+def test_omp_tura_bez_wiadomosci_stop_i_przerwanie(c, monkeypatch):
+    """Stop w rozmowie zatrzymuje też turę, którą omp zaczął sam (`zatrzymane`, bez „Ponów”); nieudana tura kończy
+    przebieg błędem z komunikatem skrzynki, a tura bez linii `koniec` (skrzynka padła) po chwili jest `przerwane`."""
+    om = M.omp_sesje
+    zatrzymane = []
+    monkeypatch.setattr(om, "zatrzymaj", lambda w: zatrzymane.append(w.klucz) or True)
+    monkeypatch.setattr(M.przebiegi, "OMP_BRAK_S", 0.3)
+    wid = c.wid("s:op")
+    t1 = "20261130-130000-aaaaaa"
+    w, _ = _tura_bez_wiadomosci(c, "op", t1, [{"typ": "delta", "tekst": "Pracuję"}])
+    p = _przebieg_tury(c, wid, t1)
+    r = c.k.post(f"{P}/przebiegi/{p['id']}/stop")
+    assert r.status_code == 202 and r.json()["przebieg"]["stan"] == "zatrzymywanie" and zatrzymane == ["op"]
+    _koniec_tury(c, w, t1, ok=False, kod=1, odpowiedz="", blad="zatrzymana (stop z panelu)")
+    c.do_stanu(p["id"], "zatrzymane", czas=5)
+    t2 = "20261130-130100-bbbbbb"
+    w, _ = _tura_bez_wiadomosci(c, "op", t2, [{"typ": "delta", "tekst": "Próbuję"}])
+    p = _przebieg_tury(c, wid, t2)
+    _koniec_tury(c, w, t2, ok=False, kod=1, odpowiedz="", blad="model niedostępny")
+    assert c.do_stanu(p["id"], "blad", czas=5)["blad"]["komunikat"] == "model niedostępny"
+    t3 = "20261130-130200-cccccc"
+    w, _ = _tura_bez_wiadomosci(c, "op", t3, [{"typ": "delta", "tekst": "Zaczynam"}])
+    p = _przebieg_tury(c, wid, t3)
+    c.so.rdzen.zapisz_stan(w, tura=None, rpc=None)             # skrzynka padła: tury nie ma w stanie, linii `koniec` też
+    assert c.do_stanu(p["id"], "przerwane", czas=5)["blad"]["komunikat"] == "Tura sesji została przerwana."

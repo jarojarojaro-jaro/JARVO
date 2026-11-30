@@ -823,7 +823,13 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     po Stopie), bez czekania na przeniesienie wiadomości; nieudana bez `blad` (stara skrzynka, sprzątanie po
     padniętej) albo z `ponowi` (restart skrzynki, wiadomości ruszą znowu) i brak wiadomości przez 10 s rozstrzyga
     stan skrzynki. Skrzynka (`jarvo/sesje_omp.py`, `po_turze`) przenosi wiadomości tury do `zrobione/` albo `bledy/`
-    przed lustrem do Telegrama, więc stan rozmówcy mówi „wolny” od razu, a Telegram to kanał boczny. Stan
+    przed lustrem do Telegrama, więc stan rozmówcy mówi „wolny” od razu, a Telegram to kanał boczny. Tura, której
+    nie zaczęła wiadomość z panelu (omp ruszył sam po wyniku zadania w tle: `sama` w stan.json; wiadomość z Telegrama,
+    budzik), też ma przebieg: po rundzie stanów `Rejestr.tura_omp` zakłada go w stanie `pracuje` bez wpisu
+    właściciela (`zrodlo: system`, `lancuch_id: tura:<id>`, czas od startu tury, w widoku `tlo: {tura, sama}`),
+    a `_omp_petla_tury` czyta ogon jej pliku do linii `koniec` (bez niej i bez tury w stan.json przez 10 s =
+    `przerwane`). Rozmowa ma więc żywy dymek z krokami, pasek z czasem i Stop, wiadomość właściciela dopisuje się
+    do niej przez `do_dopisania`, a pozycje osi z czasu tej tury niosą jej przebieg (`scalanie.pozycje_omp`). Stan
     rozmówców (`rozmowca.stan`) i oś omp (`watek.os`) liczy pętla rozmówców silnika co 2 s i od razu po budzeniu
     (najwyżej raz na 0,15 s): budzi ją zmiana stanu przebiegu w wątku rozmówcy oraz czujnik plików omp, który co
     0,15 s robi sam `stat` pliku stan.json, katalogów `nowe/`, `zrobione/`, `bledy/` skrzynki i pliku sesji; lustro,

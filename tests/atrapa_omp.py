@@ -16,7 +16,8 @@ i `[[czeka-na-tak]]`. `compact` daje `tokensBefore` 5000 i kontekst 1200 (plik `
 Tryby: ok | blad (prompt_result z błędem modelu) | spi (tura czeka na abort do 60 s, plik `spi`) | czekaj (tura
 czeka na steer do 30 s, plik `czeka`, potem go dostarcza) | nie_dostarczaj (jak czekaj, ale steer zostaje
 w kolejce) | padnij (proces kończy się w trakcie tury kodem 3) | limit (prompt_result z 429 i retry-after-ms=1500) |
-oddaj (przed narzędziem wiadomość asystenta „[[oddaj]] Pierwsza sprawa gotowa.” z wywołaniem narzędzia).
+oddaj (przed narzędziem wiadomość asystenta „[[oddaj]] Pierwsza sprawa gotowa.” z wywołaniem narzędzia) |
+kompresja (zdarzenie `auto_compaction_end` z wynikiem po narzędziu, potem jak czekaj).
 Tryby poza ok i blad działają na jedną turę (plik
 `tryb` znika), następna tura jest zwykła.
 """
@@ -128,7 +129,9 @@ def tura(id_, prompt):
     if t == "spi":
         (k / "spi").write_text(str(os.getpid()))
         stan["abort"].wait(60)
-    if t in ("czekaj", "nie_dostarczaj"):
+    if t == "kompresja":                          # kompresja kontekstu w trakcie tury (omp: auto_compaction_end)
+        e(type="auto_compaction_end", action="context-full", result={"tokensBefore": 5000}, aborted=False, willRetry=False)
+    if t in ("czekaj", "nie_dostarczaj", "kompresja"):
         (k / "czeka").write_text(str(os.getpid()))
         for _ in range(300):
             if stan["kolejka"] or stan["abort"].is_set():

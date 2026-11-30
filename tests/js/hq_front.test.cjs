@@ -412,6 +412,44 @@ test("Os.widok: dopiski tną żywy dymek, praca sprzed dopisku zostaje nad nim (
   assert.strictEqual(Os.ciecie(g, e2.wpis), g);
 });
 
+test("Os.widok: tura sesji bez wiadomości z panelu ma żywy dymek, dopisek go tnie, kolejka widzi jej krok (30.11)", () => {
+  // 30.11 właściciel: nagłówek Operatora mówił „pracuje”, a rozmowa nie miała kroków, kółka ani czasu, bo turę
+  // omp zaczął sam i żaden przebieg jej nie niósł; teraz niesie ją przebieg `tlo` bez wpisu właściciela
+  const e0 = { id: "e0", rodzaj: "wlasciciel", ts: 0 };
+  const stara = { id: "a0", rodzaj: "agent", ts: 5, agent: "s:op", przebieg_id: "r0", przebiegi: ["r0"], tekst: "Poprzednia odpowiedź" };
+  const tlo = { id: "t1", stan: "pracuje", wpis_id: null, agent: "s:op", watek_id: "w1", zrodlo: "system", przyjety_at: 10,
+    tlo: { tura: "20261130-115236-995665", sama: true }, tekst: "Zakładam fork.", kroki: [{ ts: 12, narzedzie: "bash", verb: "bash" }] };
+  // pozycje z pliku sesji z czasu tej tury niosą jej przebieg (scalanie.pozycje_omp): chowa je żywy dymek na dole
+  const krokiOsi = { id: "k1", rodzaj: "kroki", ts: 12, agent: "s:op", przebieg_id: "t1", przebiegi: ["t1"], kroki: [{ ts: 12, narzedzie: "bash" }] };
+  eq(Os.widok([e0, stara, krokiOsi], [tlo]).map((x) => x.id), ["e0", "a0", "z:t1"]);
+  // (c) dopisek właściciela do tej tury: praca sprzed dopisku nad nim, żywy odcinek pod nim
+  const e2 = { id: "e2", rodzaj: "wlasciciel", ts: 20, wpis: { id: "e2", utworzony_at: 20, dane: { dopisane_do: "t1" } } };
+  let przebiegi = Os.ciecie({ t1: tlo }, e2.wpis);
+  przebiegi = { t1: { ...przebiegi.t1, tekst: przebiegi.t1.tekst + " Już patrzę.", kroki: przebiegi.t1.kroki.concat([{ ts: 25, narzedzie: "read", verb: "read" }]) } };
+  const dopisek = { id: "r2", stan: "wlaczony", wpis_id: "e2", agent: "s:op", watek_id: "w1" };
+  const v = Os.widok([e0, stara, e2], [przebiegi.t1, dopisek]);
+  eq(v.map((x) => x.id), ["e0", "a0", "z:t1:0", "e2", "z:t1:1"]);
+  eq(v.filter((x) => x.odcinek).map((x) => [x.odcinek.tekst, x.odcinek.kroki.map((k) => k.narzedzie), x.odcinek.ostatni]),
+    [["Zakładam fork.", ["bash"], false], [" Już patrzę.", ["read"], true]]);
+  // (b) wiadomość czeka w skrzynce za tą turą: bez własnego dymka, linia pod nią zna trwającą pracę (krok, start),
+  // a pasek pracy pokazuje przebieg, który pracuje, nie czekający
+  const e3 = { id: "e3", rodzaj: "wlasciciel", ts: 30 };
+  const czeka = { id: "r3", stan: "przyjety", powod: "kolejka", wpis_id: "e3", agent: "s:op", watek_id: "w1", przyjety_at: 30 };
+  eq(Os.widok([e0, stara, e3], [czeka, tlo]).map((x) => x.id), ["e0", "a0", "e3", "z:t1"]);
+  assert.strictEqual(Os.czekaWiadomosc(czeka), true);
+  eq(Os.pracaPrzed({ r3: czeka, t1: tlo }, czeka), { id: "t1", od: 10, krok: { ts: 12, narzedzie: "bash", verb: "bash" } });
+  assert.strictEqual(Os.pracaPrzed({ r3: czeka }, czeka), null);
+  assert.strictEqual(Os.pracaPrzed({ r3: czeka, inny: { ...tlo, id: "inny", watek_id: "w2" } }, czeka), null);
+  assert.strictEqual(Os.wiodacy([czeka, tlo]).id, "t1");
+  assert.strictEqual(Os.wiodacy([czeka]).id, "r3");
+  assert.strictEqual(Os.wiodacy([]), undefined);
+  // koniec tury: dymek znika, gdy oś ma odpowiedź z jej przebiegiem; `tlo` przychodzi w `przebieg.stan`
+  const odp = { id: "a1", rodzaj: "agent", ts: 40, agent: "s:op", przebieg_id: "t1", przebiegi: ["t1"], tekst: "Fork gotowy." };
+  eq(Os.widok([e0, stara, odp], [{ ...tlo, stan: "gotowe", tekst: "Fork gotowy." }]).map((x) => x.id), ["e0", "a0", "a1"]);
+  const s = Os.przebieg({}, "przebieg.stan", { przebieg: { id: "t1", watek_id: "w1", agent: "s:op", stan: "pracuje", tlo: tlo.tlo } });
+  eq(s.t1.tlo, { tura: "20261130-115236-995665", sama: true });
+});
+
 test("Os.widok: tura z Telegrama to jedna wiadomość, komentarze między narzędziami w krokach", () => {
   // 19.11: link z Telegrama, Jarvo komentował każdy krok („Sprawdzam…”, „Działa…”) i panel pokazał 15 wiadomości
   const wl = { id: "w1", rodzaj: "wlasciciel", ts: 0 };

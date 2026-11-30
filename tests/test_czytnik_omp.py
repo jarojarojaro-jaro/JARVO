@@ -125,6 +125,38 @@ def test_partia_panel_i_telegram_z_kluczami(tmp_path):
     assert poz[1]["przebieg_id"] == "p_abc123" and poz[1]["przebiegi"] == ["p_abc123"]
 
 
+def test_pozycje_tury_bez_wiadomosci_z_panelu_naleza_do_jej_przebiegu(tmp_path):
+    """30.11 właściciel: Operator „pracuje”, a w rozmowie nie widać, co robi. Turę, którą omp zaczął sam, plik sesji
+    dopisuje bez wpisu użytkownika, więc jej kroki niosły przebieg poprzedniej tury z panelu. Z przedziałem tury
+    (przebiegi.Rejestr.tura_omp) pozycje z jej czasu należą do jej przebiegu, a dopisek z panelu zostaje ostatnim."""
+    def o(i, rodzic, rola, tresc, sek):
+        return {"type": "message", "id": i, "parentId": rodzic, "timestamp": f"2026-11-30T10:52:{sek:02d}.000Z",
+                "message": {"role": rola, "content": tresc}}
+    p = tmp_path / "2026_s3.jsonl"
+    zapisz(p, [
+        {"type": "session", "version": 3, "id": "s3", "timestamp": "t", "cwd": "/tmp"},
+        o("u1", None, "user", [{"type": "text", "text": "Wstęp.\n\n[Panel · op · 11:50 · #p_stara · wiadomość 1/1]\nco z Math?"}], 1),
+        o("a1", "u1", "assistant", [{"type": "text", "text": "Masz rację."}], 11),
+        o("a2", "a1", "assistant", [{"type": "text", "text": "Zakładam fork."},
+                                    {"type": "toolCall", "id": "c1", "name": "bash", "intent": "Fork repo", "arguments": {}}], 47),
+        o("u2", "a2", "user", [{"type": "text", "text": "Wstęp.\n\n[Panel · op · 11:58 · #p_dopisek · wiadomość 1/1]\nco robisz?"}], 50),
+        o("a3", "u2", "assistant", [{"type": "text", "text": "Fork gotowy."}], 55),
+        o("a4", "a3", "assistant", [{"type": "text", "text": "Następna tura."}], 59),
+    ])
+    sc = load_script("hq/plugin/scalanie.py", "jarvo_test_czytnik_omp_scalanie_tury")
+    t = sc._czas("2026-11-30T10:52:00.000Z")
+    bez = sc.pozycje_omp({"klucz": "s:op"}, cz.os_sesji(p))
+    assert [x["przebieg_id"] for x in bez if x["rodzaj"] != "wlasciciel"] == ["p_stara", "p_stara", "p_stara", "p_dopisek", "p_dopisek"]
+    poz = sc.pozycje_omp({"klucz": "s:op"}, cz.os_sesji(p), tury=[(t + 36, t + 57, "p_tura")])
+    assert [(x["rodzaj"], x["przebieg_id"], x["przebiegi"]) for x in poz] == [
+        ("agent", "p_stara", ["p_stara"]),                          # poprzednia tura z panelu: bez zmian
+        ("agent", "p_tura", ["p_tura"]), ("kroki", "p_tura", ["p_tura"]),   # tura, którą omp zaczął sam
+        ("agent", "p_dopisek", ["p_tura", "p_dopisek"]),           # po dopisku z panelu: jego przebieg i przebieg tury
+        ("agent", "p_dopisek", ["p_dopisek"])]                      # po końcu tury: jak dotąd
+    trwa = sc.pozycje_omp({"klucz": "s:op"}, cz.os_sesji(p), tury=[(t + 36, None, "p_tura")])
+    assert [x["przebiegi"][0] for x in trwa] == ["p_stara", "p_tura", "p_tura", "p_tura", "p_tura"]
+
+
 def test_tresc_linkow_nie_w_dymku_wlasciciela():
     """20.11: panel pokazywał w dymku właściciela całą treść pobraną spod linku (i błąd pobierania), choć wysłał
     tylko link z dopiskiem. Dopisek skrzynki to kontekst dla modelu; załączniki po nim zostają."""

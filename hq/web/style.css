@@ -1949,6 +1949,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-komp-pod:empty { min-height: 0; margin: 0; }
 .j-komp-pod.is-zle { color: var(--j-blad); }
 .j-msg-stan.is-dop { gap: 4px; }
+.j-msg-stan .j-msg-za b { font-weight: 600; color: var(--j-tekst); }
+.j-msg-tlo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 6px; font-size: 12.5px; color: var(--j-tekst-2); }
 .j-komp-w.is-start { margin-top: 26px; }
 .j-komp-w.is-start .j-komp-pole { font-size: 15px; padding: 18px 56px 8px 18px; min-height: 62px; }
 .j-wyslij { width: 32px; height: 32px; display: grid; place-items: center; flex: none; background: var(--j-tlo-3); color: var(--j-tekst-3);
