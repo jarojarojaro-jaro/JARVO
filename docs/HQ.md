@@ -1849,6 +1849,17 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   spokojna strona 0 przed i po. Pulpit `:0` przy zmieniającym się obrazie ok. 12% rdzenia, telefon zrzutami 0,1%;
   okno zamknięte: 0.
 
+### REACTOR w rozmowie Kernela (tylko nasza instalacja)
+
+Właściciel 30.11: „jak działa serwer, pokazywał się ten reactor u nas na czacie z boku”. Rozmowa `s:gpu` (Kernel) stoi
+w `.j-z-reaktorem` (90-app.js `WidokRozmowcy`), a z prawej pakiet `reaktor` (`42-reaktor.js`, style za znacznikiem
+`@@pakiet reaktor`): kolumna 300 px z liczbami monitora `reactor` serwera GPU (rdzeń z obciążeniem i t/s, LLM, GPU,
+CPU, I/O, wykresy z ostatniej minuty), zwijana do paska 44 px (localStorage `j-reaktor-zwiniety`), poniżej 1100 px
+okna schowana. Dane: `GET /reactor` pluginu (`plugin_api.py`) pyta `JARVO_REACTOR_URL` (domyślnie
+`http://127.0.0.1:18797/json`): tam tunel SSH Kernela do `reactor_api.py` na serwerze GPU (repo KERNEL, `monitor/`).
+Brak odpowiedzi = `{"ok": false}` i kolumny nie ma, więc inne instalacje jej nie widzą. Panel pyta co 1 s przy
+działającym serwerze i widocznej karcie, co 15 s bez serwera; serwer próbkuje tylko 15 s po ostatnim pytaniu.
+
 ## 2g. Panel w sieci (Tailscale)
 
 Instalacja natywna: panel słucha na `127.0.0.1:<port>` (domyślnie 9119) bez hasła. Żeby właściciel używał go

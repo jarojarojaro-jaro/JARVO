@@ -309,7 +309,9 @@ function WidokRozmowcy({ klucz }) {
     return wczytane ? html`<${Pusto} ikona="alert" tytul=${T("rozm.brak")}><a class="j-link" href="#/">${T("watek.do_startu")}</a></${Pusto}>`
       : html`<p class="j-pasek-pusto"><${Spinner}/></p>`;
   }
-  return html`<${Watek} key=${watekId} id=${watekId || undefined} rozmowca=${klucz}/>`;
+  const watek = html`<${Watek} key=${watekId} id=${watekId || undefined} rozmowca=${klucz}/>`;
+  // Kernel (s:gpu): z prawej REACTOR serwera GPU (pakiet „reaktor”, 42-reaktor.js), gdy serwer działa
+  return klucz === "s:gpu" ? html`<div class="j-z-reaktorem">${watek}<${Leniwy} pakiet="reaktor" nazwa="ReaktorBok"/></div>` : watek;
 }
 
 // Mózg Jarva (#/mozg): pakiet „mozg” (63-mozg.js, MozgWidok) dopiero po wejściu w widok

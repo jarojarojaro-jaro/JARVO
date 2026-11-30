@@ -1538,6 +1538,24 @@ async def host_info():
             "preview_port": _port_podgladu(), "android": android, "katalog_danych": sciezki.jako_tekst(HOME)}
 
 
+# --------------------------------------------------------------------------- REACTOR (rozmowa Kernela)
+# Liczby monitora `reactor` z serwera GPU: reactor_api.py tam (KERNEL/monitor), tunel SSH Kernela tutaj
+# (reactor-tunel.service → 127.0.0.1:18797). Brak tunelu albo serwer wyłączony = {"ok": false}, kolumny nie ma.
+REACTOR_URL = os.environ.get("JARVO_REACTOR_URL", "http://127.0.0.1:18797/json")
+
+
+@router.get("/reactor")
+async def reactor():
+    try:
+        async with httpx.AsyncClient(timeout=1.5) as c:
+            r = await c.get(REACTOR_URL)
+        if r.status_code == 200:
+            return Response(r.content, media_type="application/json", headers={"Cache-Control": "no-store"})
+    except httpx.HTTPError:
+        pass
+    return {"ok": False}
+
+
 # --------------------------------------------------------------------------- czat
 
 def _read_env(path: Path) -> dict[str, str]:

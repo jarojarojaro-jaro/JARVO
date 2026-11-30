@@ -338,6 +338,8 @@ Object.assign(liveApi, {
   },
   // limity planów modeli w pasku (limity.py)
   limity: () => zadanie("GET", "/limity"),
+  // REACTOR serwera GPU w rozmowie Kernela (plugin_api.py GET /reactor; {ok: false}, gdy serwer nie działa)
+  reaktor: () => zadanie("GET", "/reactor"),
   // Aktualizacje (raporty.py): archiwum raportów rutyn i znacznik przeczytanych
   raporty: {
     lista: (p) => zadanie("GET", `/raporty${zapytanieUrl(p)}`),                // {rodzaj, od, przed, limit}
