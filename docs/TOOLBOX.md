@@ -60,7 +60,7 @@ własną przeglądarkę i ~0,3 GB; całą witrynę audytujemy `audit.sh` po kole
 | [SearXNG](https://github.com/searxng/searxng) 2026.10.19-81371861f | własna metawyszukiwarka (70+ silników), bez kluczy i limitów; obraz przypięty wersją i digestem w `infra/docker-compose.yml` | AGPL-3.0 | 2026-10 | sidecar + dostawca `searxng` |
 | [trafilatura](https://github.com/adbar/trafilatura) | czysta treść artykułów, metadane, daty publikacji (`extract.py`) | Apache-2.0 | 2026-09 | skrypt |
 | [Lightpanda](https://github.com/lightpanda-io/browser) | strony z JS do Markdown bez Chromium: `lightpanda fetch --dump markdown <url>`; silnik `browser_*` | AGPL-3.0 (osobny program) | 2026-10 | CLI + Hermes |
-| [Camoufox](https://github.com/daijro/camoufox) 159.0-beta.42 + biblioteka `camoufox` 0.5.6 | zapasowa przeglądarka tylko po odmowie strony (`ostrozna.py`, wspólny skill `ostrozna-przegladarka`, [niżej](#łowca-i-sherlock-skill-ostrozna-przegladarka)) | MPL-2.0 (przeglądarka), MIT (biblioteka) | 2026-11 | skrypt |
+| [Camoufox](https://github.com/daijro/camoufox) 159.0-beta.43 + biblioteka `camoufox` 0.5.6 | zapasowa przeglądarka tylko po odmowie strony (`ostrozna.py`, wspólny skill `ostrozna-przegladarka`, [niżej](#łowca-i-sherlock-skill-ostrozna-przegladarka)) | MPL-2.0 (przeglądarka), MIT (biblioteka) | 2026-11 | skrypt |
 | [Scrapling](https://github.com/D4Vinci/Scrapling) | odporny scraping (skill [H] `scrapling`) | BSD-3 | 2026-09 | CLI |
 | [Docling](https://github.com/docling-project/docling) | PDF-y, raporty, tabele → Markdown | MIT | 2026-09 | skrypt |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | napisy i transkrypcje z wideo jako źródła | Unlicense | 2026-09 | CLI |
@@ -126,7 +126,7 @@ Wideo: sekcja [`jarvo-wideo`](#jarvo-wideo-wideograf).
 | [Pexels API](https://www.pexels.com/api/) | darmowe ujęcia i zdjęcia stock (klucz `PEXELS_API_KEY`) | Pexels License | n/d | `stock.py` |
 | [Pixabay API](https://pixabay.com/api/docs/) | darmowe ujęcia i zdjęcia stock (klucz `PIXABAY_API_KEY`), cache 24 h | Pixabay Content License | n/d | `stock.py` |
 | [Openverse API](https://api.openverse.org/v1/) (WordPress, bez klucza: 20 zapytań/min, 200/dzień; więcej z `OPENVERSE_CLIENT_ID`/`_SECRET`) | dźwięki do filmów: efekty, tło, muzyka; z indeksu tylko Freesound (Wikimedia to głównie wymowa słów, strony Jamendo nie dają się sprawdzić); CC0 i PDM, CC BY z podpisem, nigdy NC/ND/SA; licencja i to, że dźwięk istnieje, sprawdzane na stronie pliku (indeks pokazuje też usunięte); cache 24 h | licencja każdego pliku (CC0 / CC BY) | 2026-10 | `stock.py --typ dzwiek` |
-| HyperFrames 0.9.75 (skille `hyperframes`, `hyperframes-cli`, `media-use`, `slideshow` z tagu v0.9.52) | wideo z HTML + GSAP → MP4/WebM | Apache-2.0 | 2026-11 | CLI w obrazie (`npx hyperframes` bez pobierania; render przez Chromium obrazu, GSAP z paczki, bez telemetrii) |
+| HyperFrames 0.10.0 (skille `hyperframes`, `hyperframes-cli`, `media-use`, `slideshow` z tagu v0.9.52) | wideo z HTML + GSAP → MP4/WebM | Apache-2.0 | 2026-11 | CLI w obrazie (`npx hyperframes` bez pobierania; render przez Chromium obrazu, GSAP z paczki, bez telemetrii) |
 | [motion-broll](https://github.com/Barty-Bart/motion-graphics) | animowany B-roll do nagrania, zgrany ze słowami; panele ProRes 4444 z alfą | MIT | 2026-09 | skill + `narzedzia.py` |
 | [lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar) | cały film w 43 stylach (keynote, akwarela, anime, 3D, miedzioryt, hologram…); lektor PL przez `lektor_linie.py` | MIT | 2026-09 | skill + biblioteka (`narzedzia.py`; sample i Kokoro tylko z `JARVO_EXTRAS=lemo` w `compose/.env`, bez przebudowy obrazu: compose przekazuje zmienną do kontenera) |
 | [anidoodle](https://github.com/alexgreensh/anidoodle) | rysunek kodem w 31 stylach, timelapse, HTML offline, muzyka syntezowana | Apache-2.0 | 2026-09 | skill + `narzedzia.py` |
@@ -327,7 +327,7 @@ Aleo i rejestr.io (403); G2 raz przepuszcza, raz nie. Wyniki Google zabrania rob
 
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
-| [Camoufox](https://github.com/daijro/camoufox) 159.0-beta.42 (binarka z wydania, SHA-256 amd64 i arm64 w `infra/Dockerfile`) | Firefox z podmienionym odciskiem przeglądarki; w obrazie tylko fonty z grup Linuksa (bez grup macOS i Windows, bez fontów Adobe i Microsoftu, bez Iosevki), więc udaje tylko Linuksa; bez pobierania wtyczek GMP przy starcie | MPL-2.0 | 2026-11 | `/opt/jarvo/camoufox`, healthcheck `ostrozna.py --sprawdz` |
+| [Camoufox](https://github.com/daijro/camoufox) 159.0-beta.43 (binarka z wydania, SHA-256 amd64 i arm64 w `infra/Dockerfile`) | Firefox z podmienionym odciskiem przeglądarki; w obrazie tylko fonty z grup Linuksa (bez grup macOS i Windows, bez fontów Adobe i Microsoftu, bez Iosevki), więc udaje tylko Linuksa; bez pobierania wtyczek GMP przy starcie | MPL-2.0 | 2026-11 | `/opt/jarvo/camoufox`, healthcheck `ostrozna.py --sprawdz` |
 | biblioteka [`camoufox`](https://pypi.org/project/camoufox/) 0.5.6 + [Playwright](https://github.com/microsoft/playwright-python) 1.62.0 | odcisk przeglądarki (BrowserForge) i sterowanie Firefoksem; Playwright na Node z obrazu | MIT / Apache-2.0 | 2026-09 | venv `/opt/jarvo/venv` |
 | GTK 3 (`libgtk-3-0t64`, apt) | biblioteka, bez której Firefox nie startuje, także bez okna | LGPL-2.1 | n/d | pakiet systemowy |
 
@@ -439,7 +439,7 @@ Zasady obrazu Hermesa, których pilnujemy (`make pins` sprawdza piny przed zmian
   Dockerfile sprawdza, że ta rewizja jest w obrazie, a `/usr/local/bin/chromium` wskazuje tę samą binarkę, i uruchamia
   ją testowo. Niczego nie dociąga: Playwright nie sprawdza sumy pobranej przeglądarki, więc brak rewizji zatrzymuje build,
 - `AGENT_BROWSER_EXECUTABLE_PATH` celowo nieustawione: agent-browser użyłby go też dla silnika lightpanda,
-- agent-browser bez serwera podglądu: demon agent-browsera (0.38.1 … 0.43.0) przy starcie każdej sesji otwiera
+- agent-browser bez serwera podglądu: demon agent-browsera (0.38.1 … 0.45.0) przy starcie każdej sesji otwiera
   na 127.0.0.1 serwer WebSocket/HTTP bez hasła (obraz strony, polecenia z wynikami i wpisywanymi wartościami,
   wstrzykiwanie myszy i klawiatury, zakładanie sesji), a strona otwarta w przeglądarce agenta mogłaby go znaleźć.
   Zmienną ani flagą się go nie wyłączy. Nakładka [`/opt/jarvo/bin/agent-browser`](../infra/bin/agent-browser), pierwsza
@@ -541,17 +541,17 @@ natywny ma mniej funkcji.
 
 | Narzędzie | Wersja | Windows x64 | Windows arm64 | macOS arm64 | Linux x64 i arm64 | Kiedy | Wynik |
 |---|---|---|---|---|---|---|---|
-| uv | 0.13.9 | zip | zip arm64 | tar.gz | tar.gz | instalacja | sumy z `.sha256` |
+| uv | 0.13.10 | zip | zip arm64 | tar.gz | tar.gz | instalacja | sumy z `.sha256` |
 | Python (python-build-standalone 20261021) | 3.13.17, 3.12.15 | tar.gz | x64 w emulacji | tar.gz | tar.gz | instalacja | SQLite 3.53.1 bez błędu WAL-reset |
 | Node.js | 26.13.1 | zip | x64 w emulacji | tar.gz | tar.xz | instalacja | `SHASUMS256.txt` z podpisem GPG; `npm_config_update_notifier=false` |
 | Git for Windows | 2.56.1.windows.1 | tar.bz2 (ucrt64) | tar.bz2 (clangarm64) | brak: git z systemu | brak: git z systemu | instalacja | `git --version`, `ls-remote` po https i Git Bash 5.3 na Windows 11; `GIT_CONFIG_NOSYSTEM=1` |
-| ripgrep | 15.2.0 | zip | x64 w emulacji | tar.gz | tar.gz (musl) | instalacja | PCRE2 10.46 w binarce |
+| ripgrep | 16.0.0 | zip | x64 w emulacji | tar.gz | tar.gz (musl) | instalacja | PCRE2 10.46 w binarce |
 | jq | 1.8.2 | `jq.exe` | `jq.exe` arm64 | plik | plik | instalacja | atestacja SLSA; kod floty go nie używa |
 | Google Chrome (z systemu, poza manifestem) | stable | Program Files | Program Files | `/Applications` | `.deb` Google | właściciel | Komputer i piksele: zrzuty, PDF, HyperFrames, Lighthouse, 3D; na Windows silnik `browser_*`; `jarvo/chrome.py` |
 | ffmpeg Playwrighta | 1011 | zip | x64 w emulacji | zip | zip | instalacja | LGPL, tylko VP8/WebM, PNG, MJPEG |
-| Lightpanda | 1.0.5 | brak: silnik `chrome` | brak: silnik `chrome` | plik | plik | instalacja | Linux = binarka z obrazu; telemetria wyłączona zmiennymi |
-| agent-browser | 0.43.0 | plik z wydania | x64 w emulacji | plik | plik | instalacja | te same bajty co w paczce npm platformy z atestacją |
-| Camoufox | 159.0-beta.42 | zip | x64 w emulacji | zip | zip, bez grup fontów macOS i Windows | przy użyciu | paczki Windows i macOS mają fonty wszystkich systemów (decyzja właściciela); 1,30–1,33 GB |
+| Lightpanda | 1.0.6 | brak: silnik `chrome` | brak: silnik `chrome` | plik | plik | instalacja | Linux = binarka z obrazu; telemetria wyłączona zmiennymi |
+| agent-browser | 0.45.0 | plik z wydania | x64 w emulacji | plik | plik | instalacja | te same bajty co w paczce npm platformy z atestacją |
+| Camoufox | 159.0-beta.43 | zip | x64 w emulacji | zip | zip, bez grup fontów macOS i Windows | przy użyciu | paczki Windows i macOS mają fonty wszystkich systemów (decyzja właściciela); 1,30–1,33 GB |
 | Chrome for Testing (Komputer Jarva) | 158.0.8127.36 | zip | x64 w emulacji | zip | zip | przy użyciu | `jarvo komputer on`; CDP po potoku, ruch przez proxy filtrujące; 134/134 sprawdzeń Komputera na Windows 11 (na 157) |
 | FFmpeg (BtbN, gpl) | 9.0.2 | zip | x64 w emulacji (winarm64 bez libvpx) | brak: build Riedla | tar.xz | instalacja | filtry i kodery floty na Windows 11; libass na Windows potrzebuje `fontsdir` |
 | FFmpeg i ffprobe (Martin Riedl) | 9.0.2 | brak: BtbN | brak: BtbN | dwa zipy, Developer ID | brak: BtbN | instalacja | bez vidstab i librsvg |
@@ -559,7 +559,7 @@ natywny ma mniej funkcji.
 | pandoc | 3.14 | zip | x64 w emulacji | zip (od macOS 15) | tar.gz | instalacja | Authenticode SignPath; natywnie z `--data-dir` |
 | qpdf | 12.4.2 | zip | zip arm64 | zip (od macOS 15) | zip (glibc 2.34+) | instalacja | lista sum z podpisem PGP; dowiązania `lib/libqpdf.*` |
 | ExifTool | 13.59 | zip z Perlem | x64 w emulacji | tar.gz na Perlu systemu | tar.gz na Perlu systemu | instalacja | `exiftool.exe` po zmianie nazwy; `EXIFTOOL_HOME` |
-| pixi (tylko Tesseract) | 0.84.2 | zip | zip arm64 (`--platform win-64`) | tar.gz | tar.gz (musl) | instalacja | projekt [`vendor/pixi/tesseract`](../vendor/pixi/tesseract/pixi.toml); `PIXI_NO_TELEMETRY=1` |
+| pixi (tylko Tesseract) | 0.85.0 | zip | zip arm64 (`--platform win-64`) | tar.gz | tar.gz (musl) | instalacja | projekt [`vendor/pixi/tesseract`](../vendor/pixi/tesseract/pixi.toml); `PIXI_NO_TELEMETRY=1` |
 | scrcpy | 5.0.1 | zip | zip arm64 | tar.gz | x64 tar.gz, arm64 brak | przy użyciu | `SHA256SUMS.txt` z podpisem GPG |
 | Android platform-tools (adb) | r37.0.1 | zip (x86, podpis Google) | ten sam zip w emulacji | zip (universal) | x64 zip, arm64 brak | przy użyciu | `usun` bez sqlite3 3.50.6 (WAL-reset), mke2fs, make_f2fs, etc1tool, hprof-conv; `ADB_MDNS=0`; `adb version` i `fastboot --version` na Windows 11 |
 | cua-driver-rs (ręce, K6) | 0.38.0 | zip, Authenticode Cua AI | zip arm64, Authenticode | tar.gz (CuaDriver.app, Developer ID) | tar.gz (X11 albo XWayland) | przy użyciu | `jarvo komputer rece on`; bez pracownika UIAccess; tylko przez bramkę rąk |

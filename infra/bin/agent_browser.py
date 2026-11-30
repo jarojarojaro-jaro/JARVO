@@ -4,7 +4,7 @@ Odpowiednik nakładki bash z obrazu (infra/bin/agent-browser) dla instalacji nat
 (docs/NATYWNIE.md C05, docs/TOOLBOX.md „agent-browser bez serwera podglądu”). Sama biblioteka standardowa: działa
 Pythonem z python-build-standalone, bez venvu.
 
-Demon agent-browsera (0.38.1 … 0.43.0) przy starcie każdej sesji otwiera na 127.0.0.1 serwer WebSocket/HTTP bez hasła: obraz
+Demon agent-browsera (0.38.1 … 0.45.0) przy starcie każdej sesji otwiera na 127.0.0.1 serwer WebSocket/HTTP bez hasła: obraz
 strony, każde polecenie z wynikiem (także wpisywane wartości), wstrzykiwanie myszy i klawiatury, zakładanie sesji.
 Strona otwarta w przeglądarce agenta (np. podgląd serwera deweloperskiego na localhost) mogłaby go znaleźć. Zmienną ani
 flagą się go nie wyłączy (AGENT_BROWSER_STREAM_PORT zmienia tylko port), tylko poleceniem `stream disable` do
@@ -54,7 +54,7 @@ from pathlib import Path
 
 WINDOWS = os.name == "nt"
 
-# flagi globalne jak w agent-browser 0.43.0 (cli/src/flags.rs, clean_args): z wartością i bez (to samo co w nakładce bash)
+# flagi globalne jak w agent-browser 0.45.0 (cli/src/flags.rs, clean_args): z wartością i bez (to samo co w nakładce bash)
 Z_WARTOSCIA = frozenset("""
     --session --restore-save --restore-check-url --restore-check-text --restore-check-fn --namespace --headers
     --executable-path --cdp --extension --init-script --enable --profile --state --proxy --proxy-bypass --args
@@ -66,7 +66,7 @@ BEZ_WARTOSCI = frozenset("""
     --auto-connect --pin-tab --no-pin-tab --no-ca-cert --annotate --content-boundaries --confirm-interactive
     --no-auto-dialog -v --verbose -q --quiet --offline --quick --fix --no-auto-connect --relaunch --use-system-ca""".split())
 WPROST = frozenset({"--version", "-V", "--help", "-h"})
-# polecenia, które nie łączą się z demonem (agent-browser 0.43.0, cli/src/main.rs): prosto do binarki
+# polecenia, które nie łączą się z demonem (agent-browser 0.45.0, cli/src/main.rs): prosto do binarki
 BEZ_DEMONA = frozenset({"", "help", "doctor", "skills", "plugin", "plugins", "session", "chat"})
 KONTENER = "/opt/jarvo/node/node_modules/@agent-browser/cli-linux-*/bin/agent-browser"   # binarka w obrazie (bez manifestu)
 

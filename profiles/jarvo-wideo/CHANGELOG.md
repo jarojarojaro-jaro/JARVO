@@ -1,6 +1,7 @@
 # Changelog: jarvo-wideo
 
 ## Niewydane
+- HyperFrames 0.10.0 (polecenia i flagi bez zmian, wymaga Node.js od 22.19, instalacja ma 26.13.1), sharp 0.35.6, agent-browser 0.45.0 i Lightpanda 1.0.6.
 - Wzór żywego schematu „Jak działa flota Jarva” (`zywy-schemat/references/flota-jarva.py` i `.json`) pokazuje publiczną flotę: 8 agentów, 7 ramek specjalistów.
 - Poza płatnością i zakupem nic nie czeka na zgodę: groźne polecenie dostaje od razu werdykt strażnika smart, a usunięcie pliku w danych Jarva poza katalogami roboczymi to blokada z radą.
 - `browser_*` działa na Chrome z trwałym profilem przeglądarki (logowania zostają między zadaniami), nawigacja zwraca zwartą listę elementów z refami i tekstem, klik, klawisz i Wstecz zwracają widok strony po ustaleniu, a blokada antybotowa mówi wprost: telefon floty, potem `kanban_block`.

@@ -541,7 +541,8 @@ def test_uspiony_komputer_bramka_budzi_a_wylaczony_przez_wlasciciela_nie(tmp_pat
     Próba bez Google Chrome (zmienna resolvera na brak pliku): budzenie kończy się zdaniem o instalacji Chrome."""
     from jarvo import chrome
     ustawienia = tmp_path / "stan" / "komputer" / "ustawienia.json"
-    env = {**env_natywny(tmp_path), chrome.ZMIENNA_PROBY: str(tmp_path / "nie-ma")}
+    env = {k: v for k, v in env_natywny(tmp_path).items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
+    env[chrome.ZMIENNA_PROBY] = str(tmp_path / "nie-ma")       # maszyna testów ma własną próbę przeglądarki w otoczeniu
     bramka = lambda: subprocess.run([sys.executable, "-I", str(BRAMKA), "mcp"], capture_output=True, text=True,  # noqa: E731
                                     encoding="utf-8", env=env, timeout=60, stdin=subprocess.DEVNULL)
     kod, tekst = _cli(["off", "--uspij"], tmp_path)

@@ -1,7 +1,7 @@
 #!/bin/bash
 # agent-browser bez serwera podglądu (docs/TOOLBOX.md, „agent-browser bez serwera podglądu”).
 #
-# Demon agent-browsera (0.38.1 … 0.43.0) przy starcie każdej sesji zawsze otwiera na 127.0.0.1 serwer
+# Demon agent-browsera (0.38.1 … 0.45.0) przy starcie każdej sesji zawsze otwiera na 127.0.0.1 serwer
 # WebSocket/HTTP bez hasła: obraz strony, każde polecenie z wynikiem (także wpisywane wartości), wstrzykiwanie
 # myszy i klawiatury, zakładanie nowych sesji. Strona otwarta w przeglądarce agenta (np. podgląd serwera
 # deweloperskiego na localhost) mogłaby go znaleźć. Zmienną ani flagą się go nie wyłączy, tylko poleceniem
@@ -28,7 +28,7 @@ AB=${bin[0]}
 export AGENT_BROWSER_NO_VERSION_CHECK=${AGENT_BROWSER_NO_VERSION_CHECK:-1}
 [[ -n ${AGENT_BROWSER_DAEMON-} ]] && exec "$AB" "$@"
 
-# flagi globalne jak w agent-browser 0.43.0 (cli/src/flags.rs, clean_args): z wartością i bez
+# flagi globalne jak w agent-browser 0.45.0 (cli/src/flags.rs, clean_args): z wartością i bez
 Z_WARTOSCIA=" --session --restore-save --restore-check-url --restore-check-text --restore-check-fn --namespace
  --headers --executable-path --cdp --extension --init-script --enable --profile --state --proxy --proxy-bypass
  --args --user-agent -p --provider --device --session-name --color-scheme --download-path --max-output
@@ -106,7 +106,7 @@ case "${polecenie[0]-} ${polecenie[1]-}" in
   "mcp "*) odmowa "serwer MCP agent-browsera nie jest w Jarvie używany (otwierałby sesje z serwerem podglądu)" ;;
 esac
 
-# polecenia, które nie uruchamiają demona (agent-browser 0.43.0, cli/src/main.rs), idą prosto do binarki
+# polecenia, które nie uruchamiają demona (agent-browser 0.45.0, cli/src/main.rs), idą prosto do binarki
 case "${polecenie[0]-}" in
   ""|help|install|upgrade|doctor|profiles|skills|plugin|plugins|session|chat) exec "$AB" "$@" ;;
 esac
