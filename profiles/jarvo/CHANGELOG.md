@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Telegram jest poza obiegiem: brama go nie łączy, rutyny raportują do panelu, a włącza go tylko `JARVO_TELEGRAM=1`.
+- Rozmowa z modelem Local AI (Jarvo, agenci, sesje omp) ma z prawej REACTOR serwera GPU od chwili wyboru modelu, z prędkością na żywo, modelem wczytanym w llama-swap i przełączaniem modeli, zwijany do wąskiego paska z t/s i fazą.
 - `lista.py dodaj` odrzuca linie na duże rozmiary (Men Plus, plus size, Big & Tall), gdy zamówienie ich nie chce, a pozycje listy przychodzą raz, w wyniku, nie w trakcie pracy.
 - Każdy produkt wymieniony właścicielowi ma swój link, a bramka listy w panelu łapie też listę z cenami bez linków.
 - `lista.py` (skill `lista-wyboru` 1.1.0) liczy sklepy jednej grupy (LPP, Inditex, H&M) jako jeden, przy „inne” wymaga 15 sklepów i najwyżej 25% pozycji z jednej grupy, a skład z procentami potwierdza na stronie produktu albo w przeglądarce.

@@ -275,9 +275,23 @@ def test_host_routes(tmp_path):
 
 
 def test_host_routes_missing_ids_are_reported(tmp_path):
-    notes = build.build_host(_z_watkiem(fl.load_fleet(), "jarvo-web", "web"), tmp_path, {"TELEGRAM_HQ_CHAT_ID": "-100"})
+    notes = build.build_host(_z_watkiem(fl.load_fleet(), "jarvo-web", "web"), tmp_path,
+                             {"JARVO_TELEGRAM": "1", "TELEGRAM_HQ_CHAT_ID": "-100"})
     joined = " ".join(notes)
     assert "TELEGRAM_OWNER_ID" in joined and "TELEGRAM_TOPIC_WEB" in joined
+    assert fl.load_yaml(tmp_path / "config.yaml")["platforms"]["telegram"]["enabled"] is True
+
+
+def test_telegram_poza_obiegiem_bez_jarvo_telegram(tmp_path):
+    """30.11 właściciel: „wypierdalamy Telegram, tylko panel”. Bez JARVO_TELEGRAM=1 brama nie łączy Telegrama
+    (enabled: false wygrywa z tokenem w .env), a rutyny raportują `local` (panel czyta je z crona)."""
+    env = build.bez_telegrama({"TELEGRAM_OWNER_ID": "111", "TELEGRAM_HQ_CHAT_ID": "-100", "JARVO_X": "1"})
+    assert env == {"JARVO_X": "1"}
+    assert build.build_host(fl.load_fleet(), tmp_path, env) == []
+    cfg = fl.load_yaml(tmp_path / "config.yaml")
+    assert cfg["platforms"]["telegram"]["enabled"] is False and cfg["gateway"]["profile_routes"] == []
+    jarvo = fl.load_fleet().agent("jarvo")
+    assert build.base_tokens(fl.load_fleet(), jarvo, "/b", env)["ROUTINE_DELIVER"] == "local"
 
 
 def test_read_env_file(tmp_path, monkeypatch):

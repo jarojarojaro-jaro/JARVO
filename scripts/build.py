@@ -115,6 +115,16 @@ def read_env_file(path: Path | None) -> dict[str, str]:
     return env
 
 
+def telegram_wlaczony(env: dict[str, str]) -> bool:
+    """Telegram jest poza obiegiem (decyzja właściciela 30.11: „tylko panel”), chyba że `JARVO_TELEGRAM=1`."""
+    return env.get("JARVO_TELEGRAM", "").strip() == "1"
+
+
+def bez_telegrama(env: dict[str, str]) -> dict[str, str]:
+    """Środowisko buildu bez TELEGRAM_*, gdy Telegram wyłączony: rutyny idą `local` (panel czyta je z crona), bez tras."""
+    return env if telegram_wlaczony(env) else {k: v for k, v in env.items() if not k.startswith("TELEGRAM_")}
+
+
 # --------------------------------------------------------------------------- układ
 
 UKLADY = ("kontener", "natywny")
@@ -1259,9 +1269,11 @@ def build_host(fleet: fl.Fleet, out: Path, env: dict[str, str], uklad: Uklad | N
     routes = []
     owner = env.get("TELEGRAM_OWNER_ID", "").strip()
     hq = env.get("TELEGRAM_HQ_CHAT_ID", "").strip()
+    wlaczony = telegram_wlaczony(env)
+    config.setdefault("platforms", {}).setdefault("telegram", {})["enabled"] = wlaczony
     if owner:
         routes.append({"name": "owner-dm", "platform": "telegram", "chat_id": owner, "profile": fleet.orchestrator})
-    else:
+    elif wlaczony:
         notes.append("Brak TELEGRAM_OWNER_ID: DM z botem nie zostanie skierowany do Jarva.")
     if hq:
         for a in fleet.active():
@@ -1277,7 +1289,7 @@ def build_host(fleet: fl.Fleet, out: Path, env: dict[str, str], uklad: Uklad | N
                                "thread_id": thread, "profile": a.name})
             else:
                 notes.append(f"Brak TELEGRAM_TOPIC_{topic.upper()}: wątek {a.name} w Jarvo HQ nie ma trasy.")
-    else:
+    elif wlaczony:
         notes.append("Brak TELEGRAM_HQ_CHAT_ID: grupa „Jarvo HQ” nie ma tras (działa tylko DM).")
     config.setdefault("gateway", {})["profile_routes"] = routes
     config["timezone"] = fleet.raw.get("shared", {}).get("timezone", "Europe/Warsaw")
@@ -1525,7 +1537,7 @@ def main(argv: list[str] | None = None) -> int:
     for item in args.local_src:
         name, _, path = item.partition("=")
         local_src[name] = Path(path).resolve()
-    env = read_env_file(Path(args.env_file) if args.env_file else None)
+    env = bez_telegrama(read_env_file(Path(args.env_file) if args.env_file else None))
     provider_env = (env.get("JARVO_MODEL_PROVIDER") or "").strip()
     wybor = None
     if args.wybor_modelu and Path(args.wybor_modelu).is_file():

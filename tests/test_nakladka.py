@@ -23,7 +23,8 @@ from jarvo import cli, flota, sciezki  # noqa: E402
 
 AGENT = "jarvo-sklep"
 WZORZEC = "## Sklep: zapytanie klienta\n\n`jarvo-sklep` zbiera zapytanie i szkic odpowiedzi, Jarvo sprawdza i oddaje.\n"
-ENV = {"TELEGRAM_OWNER_ID": "111111111", "TELEGRAM_HQ_CHAT_ID": "-1002222222222", "TELEGRAM_TOPIC_SKLEP": "77"}
+ENV = {"JARVO_TELEGRAM": "1", "TELEGRAM_OWNER_ID": "111111111", "TELEGRAM_HQ_CHAT_ID": "-1002222222222",
+       "TELEGRAM_TOPIC_SKLEP": "77"}
 
 
 def _wpis() -> dict:
