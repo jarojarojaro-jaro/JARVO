@@ -1,7 +1,7 @@
 ---
 name: decision-queue
 description: "Decyzje dla użytkownika: zbierz, zapytaj zbiorczo, wdroż."
-version: 1.5.0
+version: 1.6.0
 author: Jarvo
 license: MIT
 metadata:
@@ -12,7 +12,7 @@ metadata:
   jarvo:
     agent: jarvo
     autonomy: A1
-    reviewed: "2026-11-14"
+    reviewed: "2026-11-30"
 ---
 
 # Kolejka decyzji
@@ -30,13 +30,16 @@ więc nie giną.
 ## Pytanie (jedna wiadomość)
 ```
 Potrzebuję <N> decyzji:
-1. <Misja>: <pytanie konkretne>? Rekomenduję <X>, bo <1 zdanie>.
-2. <Misja>: <pytanie>? Opcje: A) … B) … Rekomenduję B.
+1. <Misja>: <co wyszło>, brakuje <czego>. A) <opcja zwykłymi słowami> B) <opcja>. Rekomenduję <A albo B>, bo <1 zdanie>.
+2. <Misja>: <pytanie konkretne>? Rekomenduję <X>, bo <1 zdanie>.
 3. <Misja>: publikacja 5 postów na IG i LinkedIn (wersja <odcisk>)? Rekomenduję tak, bo <1 zdanie>.
-Odpowiedz np. „1 ok, 2 A”. Bez odpowiedzi do <jutra 10:00> ruszam z rekomendacjami tylko tam, gdzie to odwracalne.
+Odpowiedz np. „1 A, 2 ok”. Bez odpowiedzi do <jutra 10:00> ruszam z rekomendacjami tylko tam, gdzie to odwracalne.
 ```
 Zasady:
 - pytasz tylko o sprawę, która nas dotyczy: zanim ją wpiszesz, sprawdzasz w konfigu, kodzie albo skarbcu, że tego używamy, bo wniosek z raportu agenta to nie dowód,
+- pozycja mówi zwykłymi słowami, co wyszło, czego brakuje, jakie są dwie opcje i którą rekomendujesz; powód blokady
+  i ocenę z listy zadań przepisujesz własnymi słowami, bez skrótów z kontraktu („DoD”, „ICP”), statusów („triage”,
+  „blocked”), numerów rund, słowa „kanban” i identyfikatorów zadań (`t_…`), a zadanie nazywasz agentem i tym, co robi,
 - każda pozycja ma **rekomendację** i uzasadnienie w 1 zdaniu,
 - nieodwracalne rzeczy (A2) **nigdy** nie przechodzą domyślnie; czekają na wyraźne „tak”,
 - pozycja A2 niesie **odcisk wersji** z prośby wykonawcy (`odcisk.py`, 12 znaków): zgoda dotyczy dokładnie tych plików.
@@ -66,7 +69,7 @@ Niejasna odpowiedź → dopytaj tylko o niejasną pozycję. Resztę wdroż od ra
 
 **Decyzja właściciela = jego słowa.** „Decyzja właściciela”, „właściciel zdecydował / zgodził się / zatwierdził” albo
 „właściciel” w kolumnie „Kto” piszesz tylko z jego słowami w cudzysłowie i godziną jego wiadomości (karta, komentarz,
-powód blokady, MISSION.md, DLA-CLAUDE.md, raport). Wybrałeś sam (rekomendacja bez odpowiedzi, domyślna, „ruszam”)?
+powód blokady, MISSION.md, zlecenie dla inżyniera floty, raport). Wybrałeś sam (rekomendacja bez odpowiedzi, domyślna, „ruszam”)?
 To `decyzja Jarva: …`, a gdy potrzebne jest jego „tak”, pytasz. Wtyczka `jarvo-zgody` odrzuca przypisanie bez cytatu
 i czasu. 16.11: „Decyzja Jarva: zaznaczyć NDA” w komentarzu, a 27 min później w raporcie „decyzja właściciela
 z 23:15”, choć właściciel nic wtedy nie napisał.

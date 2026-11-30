@@ -122,11 +122,11 @@ dokumenty opisują Telegram tylko jako stan po jej włączeniu.
    ```
    `chat` (zaczyna się od `-100`) → `TELEGRAM_HQ_CHAT_ID`, `thread` dla każdego tematu → `TELEGRAM_TOPIC_*`.
    Alternatywa: w aplikacji „Kopiuj link” do tematu → `https://t.me/c/<grupa>/<ID-wątku>`.
-   **Natywnie (bez ręcznego kopiowania ID):** właściciel pisze w grupie „start”; bot zapisuje grupę i wątek, a gdy grupa
-   nie ma jeszcze wątków agentów, dopisuje zlecenie dla Claude Code w `missions/DLA-CLAUDE.md`. Operator uruchamia
-   `jarvo telegram tematy`: zakłada brakujące wątki, a gdy bot zna tylko numer grupy sprzed włączenia tematów, sam
-   pobiera nowy numer supergrupy (Telegram podaje go w błędzie wysyłki, `migrate_to_chat_id`). Właściciel nie uruchamia
-   niczego na serwerze.
+   **Natywnie (bez ręcznego kopiowania ID):** właściciel pisze w grupie „start”; bot zapisuje grupę i wątek i mówi,
+   że wątki agentów założy `jarvo telegram tematy` w terminalu tego komputera: polecenie zakłada brakujące wątki, a gdy
+   bot zna tylko numer grupy sprzed włączenia tematów, samo pobiera nowy numer supergrupy (Telegram podaje go
+   w błędzie wysyłki, `migrate_to_chat_id`). W instalacji z inżynierem floty (plik zleceń `missions/DLA-CLAUDE.md`
+   istnieje) bot dopisuje mu to polecenie jako zlecenie, a właściciel nie uruchamia niczego na serwerze.
 
 ---
 

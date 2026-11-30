@@ -4,7 +4,7 @@ tagi: [jarvo, wlasciciel, brief, decyzje]
 utworzono: 2026-11-23
 zmieniono: 2026-11-23
 status: aktualna
-zrodlo: "brief B-2026-11-23/3 (z B-2026-11-18/6, raport misji Z-261118-monid); właściciel 23.11 do operatora: „dostałem pytanie na temat czegoś, co nas nawet nie dotyczy”"
+zrodlo: "brief B-2026-11-23/3 (z B-2026-11-18/6, raport misji Z-261118-monid); właściciel 23.11: „dostałem pytanie na temat czegoś, co nas nawet nie dotyczy”"
 agent: jarvo
 sygnatury: ["Custom Search JSON API"]
 wystapienia: 1

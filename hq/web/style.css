@@ -1452,7 +1452,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-glos-o { height: 30px; padding: 0 12px; background: var(--j-tlo-3); font-size: 13px; color: var(--j-tekst-2); }
 .j-glos-o.is-wybrany { background: var(--j-akcent); color: var(--j-akcent-na); }
 .j-glos-i { font-size: 12px; line-height: 1.45; color: var(--j-tekst-2); }
-.j-poz-in { flex: 1; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 48px; padding-top: 30px; align-items: start; }
+/* duży monitor: arkusz i pytanie trzymają się środka (najwyżej 1360 px) i schodzą niżej razem z wysokością okna */
+.j-poz-in { flex: 1; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 48px; padding-top: clamp(30px, 9vh, 110px);
+  align-items: start; width: 100%; max-width: 1360px; margin-inline: auto; }
 .j-poz-arkusz { min-width: 0; padding-top: 6px; }
 .j-poz-kicker { font: 500 11px/16px var(--j-font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--j-uwaga); }
 .j-poz-boh { margin-top: 10px; font: 700 clamp(40px, 5.6vw, 76px)/1 var(--j-font-naglowek); font-stretch: 125%; letter-spacing: -.02em; }
@@ -1539,6 +1541,21 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-poz-kroki { display: flex; gap: 10px; margin-top: 4px; list-style: none; font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-poz-kroki li.is-zrobiony { text-decoration: line-through; }
 .j-poz-kroki li.is-teraz { color: var(--j-uwaga); font-weight: 600; }
+/* wąski ekran: pytanie nad arkuszem, jedno pod drugim. Reguły stoją w pakiecie, bo jego styl wchodzi po rdzeniu
+   i przy tej samej wadze selektora wygrywa: te same linie w rdzeniu nie działały (od 17.11 telefon i tablet miały dwie
+   ściśnięte kolumny; pilnuje tego tests/test_hq_zasoby.py) */
+@container app (max-width: 1023px) {
+  .j-poz-in { grid-template-columns: minmax(0, 1fr); align-content: start; padding-top: 30px; max-width: 720px; }
+  .j-poz-rozm { order: -1; }
+}
+@container app (max-width: 639px) {
+  .j-poz { padding: 16px 16px 22px; }
+  .j-poz-in { gap: 26px; padding-top: 20px; }
+  .j-poz-rozm { padding: 18px 16px 16px; }
+  .j-poz-kupony { grid-template-columns: minmax(0, 1fr); }
+  .j-poz-cel { height: 40px; }
+  .j-glos-p { right: auto; left: 0; width: min(280px, calc(100vw - 32px)); }
+}
 /* @@pakiet rdzen */
 .j-czeka, .j-podp { min-width: 0; }
 .j-lbl { display: flex; align-items: center; gap: 10px; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--j-tekst-3); margin: 0 0 8px; }
@@ -2064,8 +2081,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 @container app (max-width: 1279px) { .j-uklad { --j-pasek-w: 248px; } .j-os { padding-right: 16px; } .j-dok { padding-left: 16px; padding-right: 16px; } }
 @container app (max-width: 1023px) {
   .j-uklad, .j-uklad.is-zwiniety { grid-template-columns: minmax(0, 1fr); }
-  .j-poz-in { grid-template-columns: minmax(0, 1fr); }
-  .j-poz-rozm { order: -1; }
   .j-pasek { position: absolute; left: 0; top: 0; bottom: 0; width: min(304px, 86%); z-index: 40; transform: translateX(-102%); visibility: hidden;
     transition: transform .32s var(--j-serwo), visibility 0s .32s; box-shadow: var(--j-cien-2); }
   .j-uklad.is-wysuniety .j-pasek { transform: none; visibility: visible; transition: transform .32s var(--j-serwo); }
@@ -2131,12 +2146,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-wiersz-m { width: 44px; height: 44px; }
   .j-okno.j-podglad { width: 100%; height: 100%; }
   .j-witaj { font-size: 27px; }
-  .j-poz { padding: 16px 16px 22px; }
-  .j-poz-in { gap: 26px; padding-top: 20px; }
-  .j-poz-rozm { padding: 18px 16px 16px; }
-  .j-poz-kupony { grid-template-columns: minmax(0, 1fr); }
-  .j-poz-cel { height: 40px; }
-  .j-glos-p { right: auto; left: 0; width: min(280px, calc(100vw - 32px)); }
   .j-got-w .j-btn { height: 40px; }
   .j-podp-x { width: 44px; height: 44px; opacity: 1; }
   .jarvo-app .j-got-x { width: 44px; height: 44px; }

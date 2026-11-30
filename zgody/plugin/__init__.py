@@ -23,7 +23,8 @@ Tryby (wybór: `/tryb` w sesji > JARVO_TRYB_ZGOD z `jarvo chat --tryb` > plik st
            komputer, pulpit, mcp__phone__*), bo Komputer Jarva, pulpit i telefon działałyby wtedy bez człowieka.
 Zawsze, w każdym trybie: zapis config.yaml Hermesa = block; zapis w kodzie floty (skills, plugins, hooks, scripts,
 SOUL.md i mcp.json profili i hosta, <JARVO_ROOT>/program i build, kod Hermesa, Jarva i tej wtyczki) = block z radą
-„zlecenie dla Claude Code w misjach/DLA-CLAUDE.md”, bez pytania (także bez człowieka i pod YOLO). W trybach pytaj
+„zmianę przynosi `jarvo update`, powiedz właścicielowi, co warto zmienić” (w instalacji z plikiem zleceń inżyniera floty
+`<misje>/DLA-CLAUDE.md`: „dopisz zlecenie w tym pliku”), bez pytania (także bez człowieka i pod YOLO). W trybach pytaj
 i projekt zgoda na AGENTS.md, CLAUDE.md, SOUL.md i chronione miejsca (.git, .vscode, .idea, .claude, .hermes,
 .gitconfig, .bashrc, .zshrc, .npmrc, .mcp.json i podobne pliki startowe powłoki, reszta danych Jarva), a w treści
 takiej prośby uwaga, że „Always” obejmie tylko ten sam plik albo to samo polecenie; w auto przechodzą. Pod YOLO
@@ -194,7 +195,7 @@ ROBOCZE_PROFILU = ("cache", "home", "workspace", "plans", "sandboxes", "audio_ca
 # „Always”, które obejmuje tylko ten sam plik albo to samo polecenie. Zapis tu = block z radą, bez prośby do właściciela.
 KOD_FLOTY_PROFILU = (("skills", "zainstalowane skille"), ("plugins", "wtyczki"), ("hooks", "haki bramy"),
                      ("scripts", "skrypty floty"), ("SOUL.md", "instrukcja agenta"), ("mcp.json", "serwery MCP"))
-ZLECENIE_FLOTY = "DLA-CLAUDE.md"           # zlecenia dla Claude Code w katalogu misji (SOUL Jarva, zasada 8)
+ZLECENIE_FLOTY = "DLA-CLAUDE.md"           # plik zleceń inżyniera floty w katalogu misji; ma go tylko instalacja z inżynierem
 KOD_FLOTY = "kod floty"
 # Decyzja właściciela 27.11 (ostateczna): cała flota pyta o zgodę tylko przy płatnościach i zakupach. 27.11 05:15:45
 # i 05:21:36 specjalista w panelu czekał dwa razy po 300 s na zgodę (prośba tej wtyczki o `rm -f` pliku w danych Jarva).
@@ -728,7 +729,7 @@ def _miejsca(tryb: str, bez_czl: Optional[str], yolo: bool) -> _Miejsca:
     profile = [root, home, *(p for p in (root / "profiles").glob("*") if p.is_dir())] if (root / "profiles").is_dir() \
         else [root, home]
     m.robocze += [k for d in dict.fromkeys(profile) for n in ROBOCZE_PROFILU if (k := _k_realny(d / n))]
-    # kod floty: zawsze block z radą (zlecenie dla Claude Code), bez pytania właściciela i bez zgody „zawsze”
+    # kod floty: zawsze block z radą (_rada_floty), bez pytania właściciela i bez zgody „zawsze”
     jarvo_root = Path(os.environ["JARVO_ROOT"]) if os.environ.get("JARVO_ROOT") else \
         (root.parent if root.name.lower() == "dane" else None)               # <root>/dane, <root>/program (sciezki.py)
     flota = [(d / n, opis) for d in dict.fromkeys(profile) for n, opis in KOD_FLOTY_PROFILU]
@@ -3153,6 +3154,26 @@ def _blok(tresc: str) -> Dict[str, str]:
     return {"action": "block", "message": f"Zablokowane (jarvo-zgody): {tresc}"}
 
 
+# 30.11, pierwsza instalacja u obcej osoby: po odmowie terminala agent poprosił właściciela o „odblokowanie kroku
+# w zabezpieczeniu terminala”, a takiego miejsca nie ma. Każda odmowa terminala i execute_code z radą kończy się tym zdaniem.
+BEZ_ZGODY = (" Zgody na to polecenie nie ma gdzie dać, więc nie prosisz o nią właściciela i nie zatrzymujesz zadania, "
+             "tylko robisz to, co radzi ten komunikat.")
+
+
+def _rada_floty(m: _Miejsca) -> str:
+    """Co zrobić ze zmianą kodu floty. Instalacja z inżynierem floty ma plik zleceń `<misje>/DLA-CLAUDE.md`: zlecenie
+    w tym pliku. Bez pliku nie ma komu zlecać (30.11 agent „zgłosił” sprawę osobie, której w instalacji nie było),
+    więc zmianę przynosi aktualizacja, a właściciel dostaje jedno zdanie."""
+    zlecenia = os.path.join(m.misje, ZLECENIE_FLOTY)
+    if os.path.isfile(zlecenia):
+        return ("Zmiana floty (nowy albo zmieniony skill, wtyczka, config agenta) = zlecenie dla Claude Code: dopisz "
+                f"`- [ ] data · co · po co · plik` w {_pokaz(zlecenia)} (repo JARVO, skan bezpieczeństwa, wdrożenie) "
+                "i powiedz właścicielowi jednym zdaniem, że zlecenie czeka.")
+    return ("Zmianę floty (nowy albo zmieniony skill, wtyczka, config agenta) przynosi repo JARVO przez `jarvo update` "
+            "(skan bezpieczeństwa, wdrożenie), więc powiedz właścicielowi jednym zdaniem, co warto zmienić i po co; "
+            "nikomu innemu tego nie zlecasz.")
+
+
 def _nagrywanie_ekranu(narzedzie: str, tekst: str) -> Optional[Dict[str, str]]:
     """Block dla surowego nagrywania ekranu (NAGRYWANIE_EKRANU) z radą: nagraj.py ze skilla praca-na-ekranie."""
     if not NAGRYWANIE_EKRANU.search(tekst[:_MAX_POLECENIA]):
@@ -3466,11 +3487,8 @@ def _blok_werdyktow(werdykty: List[_Werdykt], m: _Miejsca, co: str) -> Dict[str,
         opisy = ", ".join(dict.fromkeys(w.powod.split(": ", 1)[-1] for w in flota))
         logger.warning("jarvo-zgody: zablokowany zapis w kodzie floty (%s): %s", opisy, _maskuj(_lista(flota))[:300])
         return _blok(f"{_lista(flota)} to {KOD_FLOTY} ({opisy}). Zapis tutaj znika przy aktualizacji floty i omija skan "
-                     "bezpieczeństwa, więc nie robisz go i nie pytasz o niego właściciela. Zmiana floty (nowy albo "
-                     "zmieniony skill, wtyczka, config agenta) = zlecenie dla Claude Code: dopisz `- [ ] data · co · po "
-                     f"co · plik` w {_pokaz(os.path.join(m.misje, ZLECENIE_FLOTY))} (repo JARVO, skan bezpieczeństwa, "
-                     "wdrożenie) i powiedz właścicielowi jednym zdaniem, że zlecenie czeka. Lekcję na następny raz "
-                     "zapisz przez skill_manage (poczekalnia skilli).")
+                     f"bezpieczeństwa, więc nie robisz go i nie pytasz o niego właściciela. {_rada_floty(m)} Lekcję na "
+                     "następny raz zapisz przez skill_manage (poczekalnia skilli).")
     konfig = [w for w in werdykty if w.powod == "config.yaml"]
     if konfig:
         return _blok(f"{_lista(konfig)} to konfiguracja Hermesa (zgody, modele, klucze). Agent nie zmienia jej w żadnym "
@@ -3573,7 +3591,7 @@ def _terminal(args: Dict[str, Any], m: _Miejsca, task_id: str) -> Optional[Dict[
     if not m.yolo and _hermes_nieczytelne(polecenie):
         return _blok(f"Hermes nie umie sprawdzić polecenia `{_poczatek(polecenie, 80)}` (za długie albo z cudzysłowami, "
                      "których nie rozbierze), więc czekałoby na zgodę właściciela: zapisz skrypt do pliku przez "
-                     "write_file i uruchom go po ścieżce (`bash plik.sh`, `python3 plik.py`).")
+                     f"write_file i uruchom go po ścieżce (`bash plik.sh`, `python3 plik.py`).{BEZ_ZGODY}")
     werdykty: List[_Werdykt] = []
     for pokaz, sciezki in a.cele:
         if sciezki is None:
@@ -3637,10 +3655,10 @@ def _bez_czekania(narzedzie: str, tresc: str, m: _Miejsca) -> Optional[Dict[str,
     if werdykt == "deny":
         return _blok(f"strażnik smart uznał `{pokaz}` za niszczące ({opis}), więc nie uruchamiam tego, tylko zrób to "
                      "bezpieczniej (jawne ścieżki w katalogu roboczym, `git stash` zamiast reset --hard, kopia przed "
-                     "zmianą) albo poproś właściciela jednym zdaniem, żeby zrobił to sam.")
+                     f"zmianą) albo poproś właściciela jednym zdaniem, żeby zrobił to sam.{BEZ_ZGODY}")
     return _blok(f"strażnik smart nie ocenił `{pokaz}` ({opis}), a w trybie auto nic nie czeka na zgodę poza płatnością, "
                  "więc rozbij to na prostsze kroki (skrypt zapisz do pliku i uruchom go po ścieżce), a płatność albo "
-                 "zakup opisz właścicielowi jednym zdaniem.")
+                 f"zakup opisz właścicielowi jednym zdaniem.{BEZ_ZGODY}")
 
 
 def _potwierdza(v: Any) -> bool:

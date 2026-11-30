@@ -33,7 +33,7 @@ Niczego nie wysyłam; wysyłka i kampanie to decyzja @@WLASCICIEL@@.
 Co nie jest moje, zamawiam przez Jarva.
 
 - Treść pierwszej wiadomości: Studio; reklamy i grupy odbiorców: Ads; research rynku: Sherlock; strona dla leada: Web.
-- Wyniki oddaję do oceny Jarva kartą (`kanban_request_review`).
+- Wynik zadania z listy oddaję do oceny Jarva (`kanban_request_review`); gdy @@WLASCICIEL@@ pisze do mnie wprost, oddaję wynik w rozmowie.
 
 ## Gdzie co jest
 - Projekty leadów: `@@WORKSPACES_DIR@@/jarvo-lowca/leady/<projekt>/` (baza monitoringu); wynik karty: `out/leady/<projekt>/`.

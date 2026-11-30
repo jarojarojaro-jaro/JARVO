@@ -78,6 +78,7 @@ def test_ffmpeg_tylko_ostatni_build_zakonczonego_miesiaca():
 def test_blad_jednego_zrodla_nie_zatrzymuje_reszty(tmp_path):
     repo = _repo(tmp_path / "r")
     stan, zlecenia = tmp_path / "stan.json", tmp_path / "DLA-CLAUDE.md"
+    zlecenia.write_text("# Zlecenia dla Claude Code\n", encoding="utf-8")
     ok = _siec({"NousResearch/hermes-agent": ["v2026.9.24"], "vercel-labs/agent-browser": ["v0.43.0"], "trycua/cua": [],
                 "BtbN/FFmpeg-Builds": [], "chrome": "156.0.8078.47", "sharp": "0.36.0"})
 
@@ -88,6 +89,18 @@ def test_blad_jednego_zrodla_nie_zatrzymuje_reszty(tmp_path):
     nowe = nw.sprawdz(repo, stan, zlecenia, pobierz=pobierz, dzis=dt.date(2026, 11, 15))
     assert [n.split(" (")[0] for n in nowe] == ["npm sharp 0.35.4 → 0.36.0"]
     assert "agent-browser" in json.loads(stan.read_text(encoding="utf-8"))["bledy"]
+
+
+def test_bez_pliku_zlecen_rutyna_nie_zleca_nikomu(tmp_path):
+    """30.11, pierwsza instalacja u obcej osoby: nie ma tam inżyniera floty, więc rutyna nie pyta sieci, nie zakłada
+    pliku zleceń i nie zapisuje stanu (nowe wersje przynosi `jarvo update`)."""
+    repo = _repo(tmp_path / "r")
+    stan, zlecenia = tmp_path / "stan" / "nowe-wersje.json", tmp_path / "missions" / "DLA-CLAUDE.md"
+
+    def siec(url):
+        raise AssertionError(f"rutyna bez pliku zleceń zapytała sieć: {url}")
+    assert nw.sprawdz(repo, stan, zlecenia, pobierz=siec, dzis=dt.date(2026, 11, 30)) == []
+    assert not zlecenia.exists() and not zlecenia.parent.exists() and not stan.exists()
 
 
 def test_rutyna_bez_modelu_w_cronie():

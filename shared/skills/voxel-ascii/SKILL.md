@@ -55,7 +55,7 @@ zapas-mocy uruchom --tlo --wyslij "$V:/data/home/voxel-ascii" [--wyslij moja_sce
 zapas-mocy zadanie <numer> --odbierz /data/home/wynik/latarnia/lighthouse-noc.mp4:out/wideo/src/voxel/latarnia.mp4
 @@PY@@ "$N/voxel.py" film lighthouse --wariant noc --surowy out/wideo/src/voxel/latarnia.mp4 -o out/wideo/latarnia.mp4 [-- --muzyka m.wav]
 ```
-- Brak ffmpeg albo kroju DejaVu na maszynie (`set -e` przerwie zadanie) zgłaszasz operatorowi floty.
+- Brak ffmpeg albo kroju DejaVu na maszynie (`set -e` przerwie zadanie) to blokada: zgłaszasz ją jednym zdaniem z komunikatem błędu.
 - `zadanie` czeka do 10 min, więc gdy render trwa, wołasz je ponownie z tym samym numerem.
 - Kilka filmów naraz idzie na różne maszyny (`ZAPAS_MOCY_MASZYNA=flota-02`).
 - MP4 nazywa się `<scena>[-wariant].mp4`.

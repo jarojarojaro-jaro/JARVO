@@ -600,6 +600,7 @@ def punkt_zrzuty(browser, ctx, base: str, watek: str | None, wyniki: Path, zrzut
     user_md = stan_plikow.pliki["user_md"] if stan_plikow else None
     pusty = stan_plikow.kopie["user_md"] if stan_plikow else None
     po_tescie = user_md.read_bytes() if user_md is not None and user_md.is_file() else None
+    eksport = None
     for motyw, schemat in (("jasny", "light"), ("ciemny", "dark")):
         for szer, wys in ((1440, 900), (390, 844)):
             c = kontekst(browser, szer, wys, schemat, stan)
@@ -619,6 +620,17 @@ def punkt_zrzuty(browser, ctx, base: str, watek: str | None, wyniki: Path, zrzut
                 s.wait_for_selector("[data-jarvo-korzen] .j-witaj", timeout=30000)
                 s.wait_for_timeout(1200)
                 zrzuty.append(zrzut(s, wyniki, f"start-{motyw}-{szer}"))
+                # stała rozmowa z Jarvem: nagłówek rozmówcy ma „Więcej” z eksportem całej historii do pliku Markdown
+                s.goto(base + "/jarvo#/o/f:jarvo")
+                s.wait_for_selector(".j-gora.is-rozmowca h1", timeout=30000)
+                s.wait_for_timeout(800)
+                zrzuty.append(zrzut(s, wyniki, f"rozmowca-{motyw}-{szer}"))
+                if eksport is None:
+                    s.click('.j-gora.is-rozmowca button[aria-haspopup="menu"]')
+                    with s.expect_download(timeout=30000) as pobranie:
+                        s.click('[role="menuitem"]:has-text("Markdown")')
+                    eksport = pobranie.value.suggested_filename
+                    musi(eksport.endswith(".md"), f"eksport rozmowy z rozmówcą: plik {eksport}")
                 if watek:
                     s.evaluate("(w) => { location.hash = `#/r/${w}`; }", watek)
                     s.wait_for_selector("article.j-msg-ag[data-pozycja]", timeout=30000)
@@ -626,7 +638,7 @@ def punkt_zrzuty(browser, ctx, base: str, watek: str | None, wyniki: Path, zrzut
                     zrzuty.append(zrzut(s, wyniki, f"sesja-{motyw}-{szer}"))
             finally:
                 c.close()
-    return {"zestaw": "jasny i ciemny, 1440 i 390 px"}
+    return {"zestaw": "jasny i ciemny, 1440 i 390 px", "eksport_rozmowcy": eksport}
 
 
 # ----------------------------------------------------------------------------------------------- całość

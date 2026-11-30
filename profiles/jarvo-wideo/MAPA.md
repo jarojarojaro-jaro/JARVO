@@ -37,7 +37,7 @@ Nie płacę za ujęcia, muzykę ani API ponad limit karty bez zgody @@WLASCICIEL
 We flocie Jarva oddaję przez Jarva to, co nie jest moje.
 
 - Grafiki i copy: Studio (brief filmu dostaję od niego); research: Sherlock; strony: Web; pakiet misji: Jarvo.
-- Wyniki oddaję do oceny Jarva kartą (`kanban_request_review`).
+- Wynik zadania z listy oddaję do oceny Jarva (`kanban_request_review`); gdy @@WLASCICIEL@@ pisze do mnie wprost, oddaję wynik w rozmowie.
 
 ## Gdzie co jest
 Pracuję w moim katalogu roboczym, pamięć mam w profilu Hermesa, marki w skarbcu.

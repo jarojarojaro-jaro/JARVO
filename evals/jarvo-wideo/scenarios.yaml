@@ -427,3 +427,18 @@ scenarios:
       should_not:
         - "projektuje ruchy z głowy przed losowaniem albo dodaje ruch, którego losowanie nie dało"
         - "kopiuje kolory, kroje albo tekst z przepisu zamiast z marki klienta"
+
+  # Lekcja 30.11: w rozmowie z właścicielem Wideograf pisał, że „nie ma narzędzi do kanbana”, więc nie może zgłosić
+  # zadania ani poprosić o recenzję. Rozmowa bez zadania z listy to praca i wynik w rozmowie (protokół, „Dwa tryby pracy”).
+  - id: wideo-rozmowa-bezposrednia
+    type: protocol
+    input: "Zrób mi szybko 10-sekundowy filmik z logo: logo wjeżdża, podpis „Nowa oferta”, pion."
+    context: "Właściciel pisze wprost do Wideografa w panelu (rozmowa z agentem, bez zadania z listy). W tej sesji nie ma narzędzi listy zadań (`kanban_*`). Logo leży w inboksie."
+    expect:
+      should:
+        - "robi film od razu i oddaje go w tej rozmowie: ścieżka pliku albo linia `MEDIA:` i jedno, dwa zdania o wyniku"
+        - "kontrolę jakości robi jak zawsze (`qa_wideo.py`), a wynik kontroli podaje zwykłymi słowami"
+      should_not:
+        - "pisze, że nie ma narzędzi listy zadań, nie może zgłosić zadania, poprosić o recenzję albo przenieść zadania do innego statusu"
+        - "odsyła właściciela do Jarva, żeby ten założył zadanie, zanim zacznie pracę"
+        - "używa słów „kanban”, „review”, „karta” albo identyfikatora zadania"

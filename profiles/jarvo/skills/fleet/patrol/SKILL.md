@@ -37,8 +37,7 @@ tylko wtedy, gdy są nowe sygnały; ich lista jest w kontekście tej tury (sekcj
 | `diagnostic` | zastosuj się do komunikatu Hermesa; jeśli to problem infrastruktury, powiedz użytkownikowi, co sprawdzić |
 | `patrol_error` | patrol nie mógł odczytać tablicy: jedna krótka wiadomość do użytkownika z błędem |
 
-Próg `check_loop` to „trzy rundy i stop” z kontraktu karty (`dispatch-playbook`, linia `STOP`); źródło: zespół
-Claude Code o weryfikacji („if a check is still failing after three rounds, Claude stops and brings in a human”).
+Próg `check_loop` to „trzy rundy i stop” z kontraktu karty (`dispatch-playbook`, linia `STOP`).
 
 ## Wynik tury
 - Jeśli nic nie wymaga uwagi użytkownika (wszystko naprawiłeś sam), odpowiedz dokładnie `[SILENT]`.

@@ -1,7 +1,7 @@
 ---
 name: sdlc-review
 description: "Ocena wyniku zadania w torze review: werdykt wobec DoD."
-version: 2.12.0
+version: 2.13.0
 author: "Jarvo (na bazie Hermes Agent sdlc-review: Jakub Wolniewicz + Hermes Agent, MIT)"
 license: MIT
 platforms: [linux, macos, windows]
@@ -236,7 +236,8 @@ kanban_comment(task_id="<id>", body="Poprawki (runda N):\n1. Gdzie: <miejsce>. P
 kanban_request_changes(reason="<zwięźle: co poprawić>")
 ```
 
-Eskalacja po 3 rundach: `kanban_block(reason="escalation: 3 rundy poprawek bez spełnienia DoD. Rozbieżność: <…>. Opcje: A) <…> B) <…>. Rekomendacja: <…>")`.
+Eskalacja po 3 rundach: `kanban_block(reason="escalation: <co wyszło>. Brakuje: <czego>. Opcje: A) <…> B) <…>. Rekomendacja: <…>")`.
+Powód czyta właściciel, więc piszesz go zwykłymi słowami: bez „DoD”, skrótów z karty, numerów rund i identyfikatorów zadań.
 
 ## Zasady
 - **Rozdział ról:** nie poprawiasz pracy za wykonawcę, nawet jeśli to jedna literówka. Tylko werdykt.

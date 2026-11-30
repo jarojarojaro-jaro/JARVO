@@ -23,9 +23,11 @@ Zawsze, w każdym trybie:
 - zapis `config.yaml` Hermesa (profilu i katalogu danych) = blokada;
 - zapis w kodzie floty = blokada z radą, bez pytania (z człowiekiem, bez niego i pod YOLO): `skills`, `plugins`,
   `hooks`, `scripts`, `SOUL.md` i `mcp.json` każdego profilu i hosta, `<JARVO_ROOT>/program` i `build`, kod Hermesa
-  (`HERMES_SRC`), Jarva (`JARVO_REPO`) i tej wtyczki. Rada dla agenta: zmiana floty (nowy albo zmieniony skill,
-  wtyczka, config agenta) to zlecenie dla Claude Code w `<misje>/DLA-CLAUDE.md` (repo JARVO, skan skilli, wdrożenie);
-  zapis w zainstalowanym profilu znika przy aktualizacji i omija skan. 14.11 Jarvo wgrał tak ręcznie skill do
+  (`HERMES_SRC`), Jarva (`JARVO_REPO`) i tej wtyczki. Rada dla agenta: zmianę floty (nowy albo zmieniony skill,
+  wtyczka, config agenta) przynosi repo JARVO przez `jarvo update` (skan skilli, wdrożenie), więc agent mówi
+  właścicielowi jednym zdaniem, co warto zmienić, i nikomu jej nie zleca; w instalacji z inżynierem floty (plik zleceń
+  `<misje>/DLA-CLAUDE.md` istnieje) rada brzmi: zlecenie dla Claude Code w tym pliku. Zapis w zainstalowanym profilu
+  znika przy aktualizacji i omija skan. 14.11 Jarvo wgrał tak ręcznie skill do
   `jarvo-web`, a właściciel osiem razy klikał „Always”;
 - w trybach pytaj i projekt zgoda na `AGENTS.md`, `CLAUDE.md`, `SOUL.md` i chronione miejsca: `.git`, `.vscode`, `.idea`,
   `.claude`, `.hermes`, `.gitconfig`, `.bashrc`, `.zshrc`, `.npmrc`, `.mcp.json` (i inne pliki startowe powłoki), reszta
@@ -142,7 +144,7 @@ bez jego słów w cudzysłowie („…”) i godziny albo daty w tym samym akapi
 - tekst narzędzi kanbana: `kanban_comment` (body), `kanban_block` i `kanban_request_changes` (reason),
   `kanban_complete` (summary, result), `kanban_request_review` (summary), `kanban_create` (title, body),
   `kanban_heartbeat` (note);
-- nowe linie `write_file` i `patch` w misjach (`MISSION.md`, `DLA-CLAUDE.md`, raporty) i w skarbcu; linia, która już
+- nowe linie `write_file` i `patch` w misjach (`MISSION.md`, plik zleceń inżyniera floty, raporty) i w skarbcu; linia, która już
   była w pliku, nie blokuje poprawki obok niej.
 
 Przechodzi: `decyzja właściciela (16.11 23:15): „tak, zaznacz NDA”`, linia `ZGODA WŁAŚCICIELA` z cytatem i datą,

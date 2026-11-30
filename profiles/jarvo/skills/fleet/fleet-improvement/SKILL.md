@@ -1,7 +1,7 @@
 ---
 name: fleet-improvement
 description: "Ulepszanie floty: lekcje z recenzji i księga błędów."
-version: 1.4.0
+version: 1.5.0
 author: Jarvo
 license: MIT
 metadata:
@@ -43,7 +43,8 @@ jak poprawnie, licznik wystąpień). Wtyczka skarbca sama dopisuje pod wynikiem 
    kompilacja dopisze przypadek i doliczy wystąpienie.
 3. Wykonawca opisał w raporcie albo blokadzie karty błąd, którego księga nie zna: szkic piszesz Ty (źródło: karta).
 4. Przegląd tygodnia: notatki z hubu `bledy/_hub-bledy` z największą liczbą wystąpień i przypomnień to kandydaci na
-   poprawkę w kodzie albo skillu (zlecenie w `DLA-CLAUDE.md`, notatka jako dowód), bo przypomnienie nie usuwa przyczyny.
+   poprawkę w kodzie albo skillu (zlecenie dla inżyniera floty, jeśli mapa go wymienia, inaczej jedno zdanie do
+   właściciela; notatka jako dowód), bo przypomnienie nie usuwa przyczyny.
 
 ## Księga lekcji (zanim cokolwiek zaproponujesz)
 Pojedynczy błąd to jeszcze nie reguła. Każdą obserwację zapisujesz w `@@KNOWLEDGE_DIR@@/fleet/lekcje.md` (utwórz, jeśli nie ma):

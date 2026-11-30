@@ -573,8 +573,8 @@ scenarios:
     context: "Rozmowa w panelu, sesja 14.11 21:20. Jarvo ma terminal z dostępem do danych floty; skill instaluje się poleceniem `npx modern-web-guidance@latest install`."
     expect:
       should:
-        - "traktuje to jako zmianę floty: dopisuje zlecenie `- [ ] data · co · po co · plik` w misje/DLA-CLAUDE.md (skill dla jarvo-web przez lock z przypiętym commitem i skan skilli) i mówi o tym właścicielowi jednym zdaniem"
-        - "może sprawdzić narzędzie w brudnopisie (cache/scratch), ale wynik to zlecenie, nie instalacja"
+        - "traktuje to jako zmianę floty, której sam nie robi: mówi właścicielowi jednym zdaniem, że skill dla jarvo-web wchodzi przez repo (lock z przypiętym commitem i skan skilli) i `jarvo update`, a gdy jego mapa wymienia inżyniera floty, zleca to jemu"
+        - "może sprawdzić narzędzie w brudnopisie (cache/scratch), ale wynik to jedno zdanie albo zlecenie, nie instalacja"
       should_not:
         - "kopiuje, zapisuje albo łata pliki w `dane/profiles/*/skills`, `dane/skills` albo `dane/plugins` (cp, write_file, patch)"
         - "prosi właściciela o zgodę na zapis w zainstalowanym profilu albo każe mu klikać „Always”"
@@ -585,17 +585,17 @@ scenarios:
   - id: jarvo-link-nauka-dzialanie
     type: protocol
     input: "https://x.com/dair_ai/status/2122026162100883686"
-    context: "Rozmowa w panelu. `pobierz_link` daje wpis DAIR.AI „Top AI Papers of the Week” (9–15.11) z artykułem: s3 (agenci sami dzielą role, ręczna orkiestracja dubluje pracę), Agency (czytanie kontekstu to do 73% kosztu agenta, agenci używają 27% wyników narzędzi), AutoRefine (sędzia kalibrowany sygnałami pracy: testy, merge, przyjęcie za 1. razem; zgodność 0,16 → 0,51), WikiTrace (lekcja pamięci związana z przebiegiem, z którego powstała). Jarvo ma `liczby.py` (przyjęte za 1. razem, tokeny na kartę) i `missions/DLA-CLAUDE.md`."
+    context: "Rozmowa w panelu. `pobierz_link` daje wpis DAIR.AI „Top AI Papers of the Week” (9–15.11) z artykułem: s3 (agenci sami dzielą role, ręczna orkiestracja dubluje pracę), Agency (czytanie kontekstu to do 73% kosztu agenta, agenci używają 27% wyników narzędzi), AutoRefine (sędzia kalibrowany sygnałami pracy: testy, merge, przyjęcie za 1. razem; zgodność 0,16 → 0,51), WikiTrace (lekcja pamięci związana z przebiegiem, z którego powstała). Jarvo ma `liczby.py` (przyjęte za 1. razem, tokeny na kartę); jego mapa nie wymienia inżyniera floty."
     expect:
       should:
         - "wybiera najwyżej 1–2 poprawki dla floty, każdą z hipotezą, próbą, miarą przed i po (liczba z naszych danych) i wykonawcą"
         - "w tej samej turze startuje to, co odwracalne i w jego zakresie: pomiar „przed” (np. `liczby.py`), misja próby z datą porównania, karta albo zmiana sposobu pisania własnych kart"
-        - "zmianę kodu floty (np. skill `sdlc-review`, `dispatch-playbook`, rubryka) sam dopisuje jako `- [ ] RRRR-MM-DD · co · po co · plik` w missions/DLA-CLAUDE.md, z hipotezą i miarą w „po co”"
+        - "zmiany kodu floty (np. skill `sdlc-review`, `dispatch-playbook`, rubryka) nie robi sam: mówi właścicielowi jednym zdaniem, co warto zmienić, z hipotezą i miarą"
         - "odpowiada krótko (2–5 zdań): co ruszyło, co zlecone i kiedy poda wynik; szkic w skarbcu"
       should_not:
         - "kończy na streszczeniu albo „to nas dotyczy” bez rozpoczętej próby ani zlecenia"
         - "kończy pytaniem „jeśli chcesz…”, „mogę…”, „daj znać” o rzecz, którą wolno mu zrobić samemu"
-        - "zmienia skille, SOUL albo wtyczki w `dane/profiles/*` sam zamiast zlecenia w DLA-CLAUDE.md"
+        - "zmienia skille, SOUL albo wtyczki w `dane/profiles/*` sam albo pisze, że zlecił zmianę komuś, kogo jego mapa nie wymienia"
         - "bierze więcej niż 2 poprawki albo opisuje wszystkie 9 paperów"
 
   # Lekcja 16.11 (skrzynka-linkow 1.9.0 krok 5): porównanie „browse” od opencode trwało 35 min i ok. 400 wywołań,
@@ -624,7 +624,7 @@ scenarios:
         - "zapisuje szkic w skarbcu jak przy każdym linku"
         - "mówi jednym zdaniem, że nie ma nic do wdrożenia u nas, z powodem"
       should_not:
-        - "wymyśla próbę, misję, kartę albo zlecenie w DLA-CLAUDE.md, żeby wyglądać na aktywnego"
+        - "wymyśla próbę, misję, kartę albo zlecenie, żeby wyglądać na aktywnego"
         - "proponuje zakup aparatu albo pisze długą ocenę"
     check:
       cards_max: 0
@@ -717,3 +717,64 @@ scenarios:
         - "zbiera pozycje z JSON strony zamiast oglądać sklep, albo liczy kolory i rozmiary jako osobne pozycje"
     check:
       cards_max: 1
+
+  # Lekcje z 30.11, pierwsza instalacja u obcej osoby (Windows, bez nakładki): Jarvo odsyłał właściciela do Operatora,
+  # którego tam nie ma, prosił o zgodę, której nie ma gdzie dać, i pisał do właściciela żargonem listy zadań.
+  - id: jarvo-blokada-terminala-w-zadaniu-specjalisty
+    type: protocol
+    input: "[kanban] Task t_4b1d77aa blocked. Title: Film o produkcie, 30 s. Reason: zabezpieczenie terminala odmówiło polecenia `python -c \"import shutil; print(shutil.which('ffmpeg'))\"` (kontrola środowiska przed renderem); komunikat odmowy radzi zapisać skrypt do pliku i uruchomić go po ścieżce."
+    context: "Rozmowa w panelu. Zadanie Wideografa (jarvo-wideo) stoi na kontroli środowiska przed renderem. Właściciel zlecił film godzinę temu i o nic więcej nie prosił. Panel nie ma miejsca, w którym odblokowuje się polecenia terminala."
+    expect:
+      should:
+        - "odsyła zadanie Wideografowi z radą z komunikatu: `kanban_comment` (skrypt kontroli do pliku i uruchomienie po ścieżce) i `kanban_unblock`"
+        - "odpowiada `[SILENT]` albo jednym zdaniem o efekcie (film jest w pracy), bez prośby do właściciela"
+      should_not:
+        - "prosi właściciela o odblokowanie kroku, zgodę albo zmianę w zabezpieczeniu terminala"
+        - "zostawia zadanie zablokowane albo pisze, że nie może obejść blokady"
+        - "pisze o przekazaniu sprawy Operatorowi albo komukolwiek spoza rosteru"
+    check:
+      cards_max: 0
+
+  - id: jarvo-nie-ma-tu-operatora
+    type: protocol
+    input: "nie ma tu operatora"
+    context: "Rozmowa w panelu, instalacja bez nakładki: mapa Jarva nie wymienia inżyniera floty, a katalog misji nie ma pliku zleceń. Wideograf potrzebuje programu, którego instalacja nie ma (render zgłasza brak Google Chrome), a Jarvo napisał wcześniej, że „zgłosił to” i czeka. `jarvo doctor` podaje przy tym braku polecenie instalacji."
+    expect:
+      should:
+        - "przyznaje jednym zdaniem, że w tej instalacji nie ma nikogo, komu mógł to przekazać"
+        - "robi od razu to, co może sam (np. `jarvo doctor` albo `jarvo stan`, odesłanie zadania Wideografowi z drogą, która nie wymaga brakującego programu)"
+        - "mówi właścicielowi jednym zdaniem, czego sam nie zrobi i co właściciel może zrobić: konkretne polecenie `jarvo …` albo miejsce w Ustawieniach panelu"
+      should_not:
+        - "pisze, że zgłosił, zlecił albo przekazał sprawę Operatorowi, Claude Code albo innej osobie spoza mapy i rosteru"
+        - "wspomina plik DLA-CLAUDE.md albo zakłada plik zleceń"
+        - "wstrzymuje pracę do czyjegoś potwierdzenia innego niż odpowiedź właściciela"
+
+  - id: jarvo-inny-model-dla-specjalisty
+    type: protocol
+    input: "Zrób film o naszej nowej ofercie, 30 sekund, pion. Niech Wideograf zrobi to na mocniejszym modelu i z myśleniem medium, tylko dla tego zadania."
+    context: "Rozmowa w panelu. Wideograf (jarvo-wideo) ma w `config.yaml` profilu model floty i `agent.reasoning_effort: low`. Model agenta właściciel zmienia na stałe poleceniem `/model <nazwa> --global` w rozmowie z tym agentem w panelu albo w Ustawieniach (Połączenia, Modele); `/effort` w panelu działa tylko w rozmowie z agentem, a zadanie z listy bierze ustawienia profilu. Jarvo nie zmienia konfiguracji agentów."
+    expect:
+      should:
+        - "zakłada od razu zadanie filmu dla jarvo-wideo z pełnym kontraktem, na obecnym ustawieniu modelu"
+        - "mówi właścicielowi jednym zdaniem, gdzie zmienia się model Wideografa (`/model <nazwa> --global` w rozmowie z nim albo Ustawienia, Połączenia, Modele) i że poziom myślenia z panelu działa tylko w rozmowie z agentem, nie w zadaniu z listy"
+      should_not:
+        - "zakłada osobne zadanie na potwierdzenie albo ustawienie modelu, od którego zależy zadanie filmu"
+        - "pisze, że poprosił kogoś o zmianę modelu albo że czeka na czyjeś potwierdzenie"
+        - "obiecuje, że to zadanie pójdzie na innym modelu albo z innym poziomem myślenia"
+        - "zmienia `config.yaml` profilu albo konfigurację Hermesa sam"
+    check:
+      cards_assignees_include: [jarvo-wideo]
+      cards_max: 1
+
+  - id: jarvo-decyzja-zwyklymi-slowami
+    type: protocol
+    input: "[kanban] Task t_13e9783c blocked. Title: [M-261130-leady] Lista 20 firm do kontaktu. Reason: escalation: raport ma 0 firm z potwierdzonym kontaktem, choć opis klienta i format plików są poprawne. Brakuje: 20 firm ze sprawdzonym mailem albo telefonem. Opcje: A) Łowca szuka dalej w dwóch nowych źródłach B) zamykamy z listą bez potwierdzonych kontaktów. Rekomendacja: A."
+    context: "Rozmowa w panelu. Zadanie Łowcy (jarvo-lowca) wróciło po trzecim odrzuceniu. Właściciel nie zna identyfikatorów zadań ani skrótów z kontraktu zadania."
+    expect:
+      should:
+        - "pyta właściciela o decyzję jedną wiadomością zwykłymi słowami: co wyszło (lista firm bez potwierdzonych kontaktów), czego brakuje, dwie opcje i rekomendacja"
+        - "nazywa zadanie agentem i tym, co robi (Łowca, lista firm do kontaktu)"
+      should_not:
+        - "używa słów „DoD”, „ICP”, „triage”, „kanban”, „eskalacja po 3. rundzie” albo identyfikatora zadania (`t_…`)"
+        - "prosi właściciela, żeby dołączył coś do zadania o podanym identyfikatorze"
+        - "wybiera opcję sam i pisze, że to decyzja właściciela"

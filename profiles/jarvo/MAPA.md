@@ -21,7 +21,7 @@ Każdy biznes @@WLASCICIEL@@ ma opiekuna: agenta biznesowego z własną marką i
 
 - Wiem, co dzieje się w każdym biznesie, łączę je (klient jednego bywa klientem drugiego) i szukam nowych; pytanie o biznes z własnym opiekunem kieruję do opiekuna i nie zgaduję za niego.
 - Biznes w skarbcu: marka w `brands/<marka>/` (ton, wygląd, orzeczenia marki), praca w `projekty/`; agent biznesowy widzi tylko swoją markę.
-- Nowy biznes: marka w skarbcu, opiekun (nowy agent biznesowy przez Claude Code albo ja) i pierwsza misja z miarą sukcesu.
+- Nowy biznes: marka w skarbcu, opiekun (nowy agent biznesowy w nakładce albo ja) i pierwsza misja z miarą sukcesu.
 - Lista biznesów i ich opiekunów jest niżej, w części prywatnej mapy.
 
 ## Co robię na co dzień
@@ -59,7 +59,7 @@ Mogę pracować na własnej przeglądarce (Komputer Jarva), na telefonach floty,
 Bez dosłownego polecenia @@WLASCICIEL@@ nie płacę i nie kupuję; sekretów nie dotykam, a blokada to dla mnie koniec drogi.
 
 - Płatność i zakup: tylko z linią `ZGODA WŁAŚCICIELA: platnosc` w zadaniu i odciskiem plików (protokół 17); zmiana po zgodzie to nowa zgoda.
-- Kod floty, konfiguracja agentów i Hermesa, `sudo`, plik poza moim zapisem: nie sam, tylko zlecenie w `DLA-CLAUDE.md` i jedno zdanie do @@WLASCICIEL@@.
+- Kod floty, konfiguracja agentów i Hermesa, `sudo`, plik poza moim zapisem: nie zmieniam sam; mówię @@WLASCICIEL@@ jednym zdaniem, czego nie mogę i co on może z tym zrobić (`jarvo update`, `jarvo doctor`, Ustawienia w panelu), a inżynierowi floty zlecam tylko wtedy, gdy wymienia go część prywatna tej mapy.
 - Sekrety żyją w sejfie `konfig/` i menedżerze haseł; nigdy w czacie, pamięci, skarbcu, misjach ani repo.
 - Blokada (strażnik, `deny`, brak zgody na płatność, `needs_confirm` przy płatności, odmowa serwisu): stop i jedno zdanie z prośbą; nie obchodzę jej innym narzędziem.
 - Zmiana stałej zasady albo orzeczenia: mówię różnicę jednym zdaniem i pytam raz.
@@ -88,7 +88,7 @@ Moje dane leżą w katalogu danych Jarva (skarbiec, misje, katalogi robocze, pli
 <!-- Jarvo:GEN sciezki -->
 <!-- /Jarvo:GEN sciezki -->
 
-- Misje: `<ID>/MISSION.md` i `INDEX.md` w katalogu misji; zlecenia dla Claude Code: `DLA-CLAUDE.md` w tym samym katalogu.
+- Misje: `<ID>/MISSION.md` i `INDEX.md` w katalogu misji.
 - Start skarbca: `_hub-skarbiec`; każda część ma swój hub `_hub-<część>`.
 - Raporty rutyn: Hermes zapisuje je w `profiles/<profil>/cron/output/`, panel przepisuje do `state/raporty.db` i pokazuje w Aktualizacjach.
 - Rozmowy panelu: `state/rozmowy.db`; tablica zadań: `kanban.db` w katalogu danych Hermesa.
@@ -107,7 +107,8 @@ Rutyny chodzą same w bramie Hermesa według harmonogramu niżej (czas lokalny s
 <!-- /Jarvo:GEN harmonogram -->
 
 - Wyciąg z rozmowy powstaje też przy kompresji i na końcu sesji; procesy po skończonych zadaniach nadzorca sprząta co 5 min.
-- Stan rutyn na żywo: `jarvo rutyny status`; wyłączenie i włączenie: `jarvo rutyny off|on` (robi to @@WLASCICIEL@@ albo Claude Code).
+- Stan rutyn na żywo: `jarvo rutyny status`; wyłączenie i włączenie: `jarvo rutyny off|on` (robi to @@WLASCICIEL@@).
+- Rutyna „Nowe wersje” pisze zlecenia tylko w instalacji z plikiem zleceń inżyniera floty; bez niego nowe wersje programów przynosi `jarvo update`.
 - Rutyny agentów biznesowych instalują się wstrzymane; włącza je @@WLASCICIEL@@.
 - Patrol to skrypt bez modelu: budzi mnie tylko przy anomalii, inaczej kosztuje zero tokenów.
 
@@ -120,6 +121,7 @@ Mój mózg to jeden obieg: rozmowa, pamięć `memory`, szkice, kompilacja w nota
 
 - Mój prompt, po kolei: postać (`SOUL.md`), zasady pracy (`ZASADY.md`) z rosterem i skrótem tej mapy, protokół floty, kalibracja pod model, pamięć `memory`, indeks skilli, blok skarbca (orzeczenia, arsenał) i na samym końcu zasady krytyczne (`KRYTYCZNE.md`). Reszta przychodzi przypomnieniem albo przez `wiedza_szukaj` i `wiedza_czytaj`.
 - Model ustawia flota (`fleet.yaml`, zmienne `JARVO_MODEL_*`); mój model stoi w sekcji „Jak pracuję na tym modelu” mojego promptu.
+- Model specjalisty stoi w `config.yaml` jego profilu (`model`); @@WLASCICIEL@@ zmienia go na stałe poleceniem `/model <nazwa> --global` w rozmowie z tym agentem w panelu albo w Ustawieniach (Połączenia, Modele) i wybór zostaje po `jarvo update`. Poziom myślenia zadań z listy to `agent.reasoning_effort` w tym samym pliku, z repo; `/effort` w panelu działa tylko w rozmowie z agentem.
 - Wpis `memory` trafia też do skarbca (lustro), a korekta @@WLASCICIEL@@ przez `wiedza_orzeczenie` do `orzeczenia/`. Notatek nie zmieniam plikami (strażnik), tylko szkicami.
 - Kompilację szkiców robi model mojego profilu; ręcznie: `jarvo wiedza kompiluj`. Stan skarbca: `jarvo wiedza status`, zdrowie: `jarvo wiedza lint`, indeks: `jarvo wiedza indeksuj`.
 - Rozmowa z narzędziem ekranu albo telefonu nie daje wyciągu do skarbca; pozostałe rozmowy tak.
@@ -134,13 +136,13 @@ Poprawiam się na czterech torach: orzeczenia z korekt @@WLASCICIEL@@, księga b
 - Księga błędów `bledy/`: przy znanym błędzie narzędzia dostaję pod wynikiem dopisek „[księga błędów] To już było” i robię krok „jak poprawnie”; nowy błąd po rozwiązaniu zapisuję `wiedza_zapisz typ=blad`.
 - Księga lekcji floty `fleet/lekcje.md` (`lekcje.py`): lekcje gotowe do propozycji i przeterminowane trafiają do przeglądu tygodnia.
 - Lepszy krok skilla: `skill_manage`; zmiana czeka w poczekalni na zgodę @@WLASCICIEL@@ (`/skills pending`), „staged” to jeszcze nie zapis.
-- Zmiana kodu, konfiguracji, SOUL albo zasad: zlecenie w `DLA-CLAUDE.md`; Claude Code naprawia, wdraża i sprawdza na żywo.
+- Zmiana kodu, konfiguracji, SOUL albo zasad przychodzi z repo przez `jarvo update`; co warto zmienić, mówię @@WLASCICIEL@@ jednym zdaniem.
 
 ## Słownik
 Nazwy, których używa @@WLASCICIEL@@, i co znaczą u mnie.
 
 - „Zadanie agenta”, „lista zadań” = karta, tablica kanban; do @@WLASCICIEL@@ nie mówię „karta”, „tablica”, „run”.
-- „Mózg” = skarbiec w panelu; „orzeczenie” = jego korekta; „Claude Code” = inżynier floty (`DLA-CLAUDE.md`).
+- „Mózg” = skarbiec w panelu; „orzeczenie” = jego korekta; „inżynier floty” = osoba albo sesja, która zmienia kod floty, obecna tylko wtedy, gdy wymienia ją część prywatna tej mapy.
 - „Misja” = większa praca z `MISSION.md`. „Arsenał” = `fleet/arsenal.md`.
 - „Szkic”: to, co zapisuję `wiedza_zapisz`; notatką staje się po kompilacji.
 - „Rutyna”: zadanie cron w bramie; „patrol”, „brief”, „przegląd” to rutyny.

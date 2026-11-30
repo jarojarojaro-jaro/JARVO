@@ -360,3 +360,40 @@ def test_zwiez_js_zachowuje_dzialanie(hqbuild, tmp_path):
     assert a == b
     zw = hqbuild.zwiez_js(ZWIEZ_PROBA)
     assert "komentarz\n" not in zw and "/* blok */" not in zw and "    wcięcie zostaje" in zw
+
+
+def test_rdzen_nie_poprawia_stylu_pakietu_w_zapytaniu_o_szerokosc(hqbuild):
+    """30.11: pierwsze spotkanie na telefonie miało dwie ściśnięte kolumny. Reguły wąskiego ekranu (`@container app`)
+    stały w rdzeniu, a zwykłe reguły tych samych selektorów w pakiecie „poznajmy”, którego styl wchodzi po rdzeniu
+    i przy tej samej wadze wygrywa. Reguła w @media albo @container rdzenia nie może więc ustawiać własności, którą
+    ten sam selektor ustawia na najwyższym poziomie pakietu."""
+    import re
+    src = (REPO / "hq" / "web" / "style.css").read_text(encoding="utf-8")
+    src = re.sub(r"/\*(?! @@pakiet).*?\*/", "", src, flags=re.S)
+    sekcje, poz, nazwa = [], 0, "rdzen"
+    for m in re.finditer(r"^/\* @@pakiet (\w+) \*/$", src, re.M):
+        sekcje.append((nazwa, src[poz:m.start()]))
+        nazwa, poz = m.group(1), m.end()
+    sekcje.append((nazwa, src[poz:]))
+
+    def reguly(tekst: str, at: str = ""):
+        i = 0
+        while (j := tekst.find("{", i)) >= 0:
+            sel, d, k = tekst[i:j].strip(), 1, j + 1
+            while k < len(tekst) and d:
+                d += {"{": 1, "}": -1}.get(tekst[k], 0)
+                k += 1
+            if sel.startswith(("@media", "@container", "@supports")):
+                yield from reguly(tekst[j + 1:k - 1], sel)
+            elif not sel.startswith("@"):
+                for s in sel.split(","):
+                    for w in tekst[j + 1:k - 1].split(";"):
+                        if ":" in w:
+                            yield at, " ".join(s.split()), w.split(":", 1)[0].strip()
+            i = k
+
+    pakietu = {(s, w): n for n, t in sekcje if n != "rdzen" for at, s, w in reguly(t) if not at}
+    konflikty = sorted({f"{pakietu[s, w]}: {s} {{ {w} }} w „{at}” rdzenia" for n, t in sekcje if n == "rdzen"
+                        for at, s, w in reguly(t)
+                        if at and (s, w) in pakietu and "width" in at})
+    assert not konflikty, konflikty

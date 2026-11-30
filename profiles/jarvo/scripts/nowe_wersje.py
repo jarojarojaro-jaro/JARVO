@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Rutyna „Nowe wersje” bez modelu: nowsze wydania programów przypiętych w instalacji Jarva trafiają jako zlecenie do
-Claude Code (`missions/DLA-CLAUDE.md`), zanim ktoś o nie zapyta.
+inżyniera floty (`missions/DLA-CLAUDE.md`), zanim ktoś o nie zapyta. Instalacja bez tego pliku nie ma inżyniera floty:
+rutyna niczego wtedy nie sprawdza i nikomu nie zleca, bo nowe wersje przynosi `jarvo update`.
 
     python3 nowe_wersje.py [--repo <kod Jarva>] [--pokaz]
 
@@ -9,8 +10,8 @@ wyszło 0.43.0 z poprawkami bezpieczeństwa). Źródła prawdy o wersjach to pli
 (JARVO_REPO): `vendor/natywne.yaml` (narzędzia z wydań GitHuba, Chrome for Testing, Node.js, Hermes) i
 `infra/node/package.json` (paczki npm floty). Aktualizacja i tak przechodzi przegląd z docs/SOURCES.md, więc rutyna
 niczego nie instaluje: gdy są nowe wydania, dopisuje jeden wiersz `- [ ] data · co · po co · plik` ze wszystkimi
-naraz (adresy wydań w stanie), a Claude Code bierze go na starcie sesji (`stan-jarva`, wiersz „Zlecenia dla Claude”). To samo wydanie zgłasza raz (stan w
-`<stan>/nowe-wersje.json`); `stan-jarva` ostrzega, gdy rutyna długo nie sprawdzała.
+naraz (adresy wydań w stanie), a inżynier floty bierze go na starcie sesji (`stan-jarva`, wiersz „Zlecenia dla Claude”).
+To samo wydanie zgłasza raz (stan w `<stan>/nowe-wersje.json`); `stan-jarva` ostrzega, gdy rutyna długo nie sprawdzała.
 
 Cron uruchamia ją bez agenta (no_agent): wyjście idzie do właściciela, a puste wyjście to cisza, więc bez `--pokaz`
 nic nie wypisuje. Błąd sieci przy jednym źródle nie zatrzymuje pozostałych; trafia do stanu, nie do właściciela.
@@ -132,7 +133,10 @@ def najnowsza(p: dict, pobierz: Pobierz, cache: dict) -> tuple[str, str] | None:
 
 
 def sprawdz(repo: Path, stan_plik: Path, zlecenia: Path, pobierz: Pobierz = pobierz_json, dzis: dt.date | None = None) -> list[str]:
-    """Dopisuje zlecenia dla nowych wydań i zwraca ich wiersze (do `--pokaz`)."""
+    """Dopisuje zlecenia dla nowych wydań i zwraca ich wiersze (do `--pokaz`). Bez pliku zleceń (instalacja bez
+    inżyniera floty) nic nie robi: nie pyta sieci, nie pisze stanu i nie zakłada pliku."""
+    if not zlecenia.is_file():
+        return []
     dzis = dzis or dt.date.today()
     try:
         stan = json.loads(stan_plik.read_text(encoding="utf-8"))
@@ -160,9 +164,7 @@ def sprawdz(repo: Path, stan_plik: Path, zlecenia: Path, pobierz: Pobierz = pobi
         # przegląd; w zleceniu nazwy i wersje, adresy wydań w stanie
         krotko = ", ".join(re.sub(r" \(.*\)$", "", n) for n in nowe)
         wiersz = f"- [ ] {dzis.isoformat()} · nowe wersje ({len(nowe)}): {krotko} · {PO_CO} · {stan_plik}"
-        tekst = zlecenia.read_text(encoding="utf-8") if zlecenia.is_file() else "# Zlecenia dla Claude Code\n"
-        zlecenia.parent.mkdir(parents=True, exist_ok=True)
-        zlecenia.write_text(tekst.rstrip("\n") + "\n" + wiersz + "\n", encoding="utf-8")
+        zlecenia.write_text(zlecenia.read_text(encoding="utf-8").rstrip("\n") + "\n" + wiersz + "\n", encoding="utf-8")
     stan_plik.parent.mkdir(parents=True, exist_ok=True)
     stan_plik.write_text(json.dumps({"sprawdzone": dt.datetime.now().isoformat(timespec="seconds"), "zgloszone": zgloszone,
                                      "ostatnio_nowe": nowe, "bledy": bledy}, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -177,9 +179,11 @@ def main(argv: list[str]) -> int:
     repo = Path(a.repo) if a.repo else Path(__file__).resolve().parents[3]
     if not (repo / "vendor/natywne.yaml").is_file():
         return 0                                     # obraz bez manifestu: nic do porównania, cisza
-    nowe = sprawdz(repo, _sciezki.stan() / "nowe-wersje.json", _sciezki.misje() / "DLA-CLAUDE.md")
+    zlecenia = _sciezki.misje() / "DLA-CLAUDE.md"
+    nowe = sprawdz(repo, _sciezki.stan() / "nowe-wersje.json", zlecenia)
     if a.pokaz:
-        print("\n".join(nowe) or "nic nowego")
+        print("\n".join(nowe) or ("nic nowego" if zlecenia.is_file() else
+                                  f"bez pliku zleceń ({zlecenia}) rutyna nie sprawdza: nowe wersje przynosi `jarvo update`"))
     return 0
 
 

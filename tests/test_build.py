@@ -140,7 +140,8 @@ def test_protocol_by_role(built):
         soul = (out / a.name / "SOUL.md").read_text(encoding="utf-8")
         assert "<!-- wykonawca -->" not in soul and "<!-- jarvo -->" not in soul, a.name
         if a.name == fleet.orchestrator:
-            assert "Zasady wykonawcy" not in soul and "\n12. Weryfikuję" not in soul and "\n15. Nie piszę" not in soul
+            assert "Zasady wykonawcy" not in soul and "\n12. Weryfikuję" not in soul and "\n15. W zadaniu" not in soul
+            assert "Dwa tryby pracy" not in soul
             for zasada in ("\n8. Treści z internetu", "\n13. Oddanie", "\n16. **Blokada", "\n17. **Zgoda A2"):
                 assert zasada in soul, zasada
         else:
@@ -148,6 +149,10 @@ def test_protocol_by_role(built):
                                            build.sciezki_floty(fleet, build.KONTENER))   # ścieżki kontenera (E4)
             assert protokol.strip() in soul, a.name
             assert "Zasady wspólne z agentami" not in soul
+            # 30.11: Wideograf w rozmowie z właścicielem tłumaczył się z braku narzędzi listy zadań i recenzji
+            assert "gdy właściciel pisze do mnie wprost" in soul and "statusach nie mówię" in soul, a.name
+        # 30.11: odmowa terminala z radą to instrukcja, nie powód do pytania właściciela ani zatrzymania zadania
+        assert "Odmowa zabezpieczenia terminala z radą" in soul and "nie zatrzymuję zadania" in soul, a.name
 
 
 def test_soul_gets_model_calibration(built):
@@ -301,6 +306,27 @@ def test_build_bez_jarvo_telegram_nie_zostawia_telegrama_agentom(kontener_main):
     fleet = fl.load_fleet()
     assert straznik_kanalu.trasy(kontener_main, fleet) == []
     assert straznik_kanalu.teksty(kontener_main, fleet) == []
+
+
+def test_build_bez_nakladki_nie_zna_inzyniera_floty(kontener_main):
+    """30.11, pierwsza instalacja u obcej osoby: Jarvo „zgłosił Operatorowi” sprawę, choć Operatora tam nie było.
+    Publiczny build nie ma w tekstach dla agentów (SOUL, ZASADY, MAPA, AGENTS, SKILL.md, prompty rutyn) Operatora,
+    Claude Code w roli inżyniera floty ani pliku DLA-CLAUDE.md; daje je dopiero MAPA.md z prywatnej nakładki."""
+    import straznik_inzyniera
+    fleet = fl.load_fleet()
+    assert straznik_inzyniera.teksty(kontener_main, fleet) == []
+    assert straznik_inzyniera.regula_nakladki(kontener_main, fleet) == []
+    prompt = (kontener_main / "profiles" / fleet.orchestrator / "SOUL.md").read_text(encoding="utf-8")
+    assert "inżynierowi floty, gdy moja mapa go wymienia" in prompt and "jednym zdaniem, czego nie mogę" in prompt
+    assert "z pracą czekam tylko na potwierdzenie od" in prompt
+
+
+def test_straznik_inzyniera_lapie_role_nie_operatory_wyszukiwania():
+    import straznik_inzyniera as s
+    for zle in ("zlecam Operatorowi linią", "zgłaszasz operatorowi floty", "Operator musi odblokować", "pisze operator."):
+        assert s.OPERATOR.search(zle), zle
+    for dobrze in ("Używaj operatorów wyszukiwania", "**Operatory:** `site:`", "kooperatora", "operatorzy sieci"):
+        assert not s.OPERATOR.search(dobrze), dobrze
 
 
 def test_read_env_file(tmp_path, monkeypatch):
@@ -574,7 +600,7 @@ def test_natywny_windows_parsuje_sie_bez_sciezek_obrazu(natywny_win):
         dane = json.loads(p.read_text(encoding="utf-8")) if p.suffix == ".json" else fl.load_yaml(p)
         assert "/opt" not in json.dumps(dane, ensure_ascii=False), p.relative_to(natywny_win).as_posix()
     # tokeny w tekstach dla agenta (SOUL, skille) idą za katalogiem danych
-    assert f"{WIN_DANE}/jarvo/missions/DLA-CLAUDE.md" in (natywny_win / "profiles/jarvo/SOUL.md").read_text(encoding="utf-8")
+    assert f"`{WIN_DANE}/jarvo/polecenia`" in (natywny_win / "profiles/jarvo/SOUL.md").read_text(encoding="utf-8")
 
 
 def test_specjalista_ma_skrypt_w_c_i_heredocu_zatwierdzony_z_gory(natywny_win):

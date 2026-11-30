@@ -213,8 +213,8 @@ def _odmowa_floty(u: Uklad, co: str) -> int | None:
     znak = proces_floty(dict(os.environ), u.dane)
     if znak is None:
         return None
-    print(f"{co} tylko właściciel albo operator, w swoim terminalu. To polecenie wywołał proces Jarva ({znak}): "
-          "odmowa.", file=sys.stderr)
+    print(f"{co} tylko człowiek w swoim terminalu. To polecenie wywołał proces Jarva ({znak}): odmowa.",
+          file=sys.stderr)
     return 1
 
 

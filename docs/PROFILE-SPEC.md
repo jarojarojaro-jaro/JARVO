@@ -258,9 +258,11 @@ uprawnień to granica, treści z internetu i blok kontekstu rozmowy w aplikacji 
 pliki z inboxu, pamięć tylko na trwałe fakty)
 i koniec (12–17: jedna pełna kontrola, najwyżej 2 cykle poprawek i żadnego osłabiania kontroli (testy, progi, skrypty QA),
 oddanie przez `kanban_request_review`, poprawki po recenzji (niejasne → pytanie, błędne → sprzeciw z dowodem, każda
-poprawka sprawdzona), brak wiadomości do użytkownika w trakcie misji (wiadomość z `@uchwytem` w aplikacji to jedna
-prośba bez karty), blokada to koniec, zgoda A2 przypięta do odcisku
-wersji plików z `scripts/odcisk.py`). Pełna treść: `shared/protocol/kontrakt-zlecenia.md`.
+poprawka sprawdzona), brak wiadomości do właściciela w zadaniu z listy, blokada to koniec (odmowa terminala z radą
+„skrypt do pliku i uruchomienie po ścieżce” to instrukcja do wykonania, nie blokada), zgoda A2 przypięta do odcisku
+wersji plików z `scripts/odcisk.py`). Przed zasadami stoi zdanie o dwóch trybach pracy: zasady pracy nad kartą
+dotyczą zadania z listy, a gdy właściciel pisze do agenta wprost (rozmowa z agentem albo `@uchwyt`), agent robi pracę
+i oddaje wynik w rozmowie, bez mowy o liście zadań, recenzji i statusach. Pełna treść: `shared/protocol/kontrakt-zlecenia.md`.
 
 Protokół jest dzielony według roli (`fleetlib.protocol_for`, build i walidator): bloki `<!-- wykonawca -->` (zasady
 pracy nad kartą 1–7, 12, 14, 15) dostają tylko agenci, `<!-- jarvo -->` tylko Jarvo. Jarvo pisze karty i ocenia wyniki,

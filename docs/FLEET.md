@@ -11,11 +11,11 @@ każdego agenta są w [TOOLBOX.md](TOOLBOX.md), a infrastruktura w [VPS.md](VPS.
 
 | Agent | Main prompt | Workflowy własne | Skille zewnętrzne | Skrypty | Evals |
 |---|---|---|---|---|---|
-| `jarvo` | [SOUL](../profiles/jarvo/SOUL.md) (postać) + [ZASADY](../profiles/jarvo/ZASADY.md) | 27: [17 w `skills/fleet/`](../profiles/jarvo/skills/fleet) + generowany `roster`, [5 w `skills/ekran/`](../profiles/jarvo/skills/ekran), [1 w `skills/social/`](../profiles/jarvo/skills/social), [4 w `skills/warsztat/`](../profiles/jarvo/skills/warsztat) | 3 (`writing-for-agents`, mattpocock; wspólne `konwersja-plikow` i `odczyt-ekranu`) | patrol, brief, przegląd, raport floty, liczby floty, świeżość, linter kontraktu, prosty polski, księga lekcji, poczekalnia skilli, wgrywanie stron, skrzynka linków, kopalnia pomysłów, pack (pakiet misji), to_pdf, lista (lista do wyboru ze stemplem); wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu; natywnie strony: idz, patrz, kroki, czekaj i ścieżki: sciezki, zapisz_sciezke, odtworz) + narzędzie `computer_use` Hermesa przez bramkę `komputer/jarvo_cua.py` | [58](../evals/jarvo/scenarios.yaml) |
+| `jarvo` | [SOUL](../profiles/jarvo/SOUL.md) (postać) + [ZASADY](../profiles/jarvo/ZASADY.md) | 27: [17 w `skills/fleet/`](../profiles/jarvo/skills/fleet) + generowany `roster`, [5 w `skills/ekran/`](../profiles/jarvo/skills/ekran), [1 w `skills/social/`](../profiles/jarvo/skills/social), [4 w `skills/warsztat/`](../profiles/jarvo/skills/warsztat) | 3 (`writing-for-agents`, mattpocock; wspólne `konwersja-plikow` i `odczyt-ekranu`) | patrol, brief, przegląd, raport floty, liczby floty, świeżość, linter kontraktu, prosty polski, księga lekcji, poczekalnia skilli, wgrywanie stron, skrzynka linków, kopalnia pomysłów, pack (pakiet misji), to_pdf, lista (lista do wyboru ze stemplem); wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu; natywnie strony: idz, patrz, kroki, czekaj i ścieżki: sciezki, zapisz_sciezke, odtworz) + narzędzie `computer_use` Hermesa przez bramkę `komputer/jarvo_cua.py` | [62](../evals/jarvo/scenarios.yaml) |
 | `jarvo-sherlock` | [SOUL](../profiles/jarvo-sherlock/SOUL.md) | [9 w `skills/sherlock/`](../profiles/jarvo-sherlock/skills/sherlock) | 18 (Hermes, marketingskills, wspólne `transkrypcja-filmu`, `konwersja-plikow`, `odczyt-ekranu` i `ostrozna-przegladarka`) | search_fanout, extract, sources (rejestr cytowań), fakty (brief do filmu) | [16](../evals/jarvo-sherlock/scenarios.yaml) |
 | `jarvo-web` | [SOUL](../profiles/jarvo-web/SOUL.md) | [12 w `skills/web/`](../profiles/jarvo-web/skills/web) | 62 (web-quality, claude-seo, marketingskills, Anthropic, Hermes, getsentry, Trail of Bits, impeccable, GSAP, Three.js, motion, Lottie, wspólne `graf-kodu`, `izometria`, `warsztat-3d`, `konwersja-plikow` i `odczyt-ekranu`) | audit, szybki_audyt, seo_check, screenshots, a11y, favicons, images, brand_extract, hostile, security_check | [21](../evals/jarvo-web/scenarios.yaml) |
 | `jarvo-studio` | [SOUL](../profiles/jarvo-studio/SOUL.md) | [7 w `skills/studio/`](../profiles/jarvo-studio/skills/studio) | 28 (marketingskills, Anthropic, Hermes, impeccable, lemo-wake, wspólne `hooki`, `izometria`, `konwersja-plikow` i `odczyt-ekranu`) | render_html, check_media, lemo_wake | [15](../evals/jarvo-studio/scenarios.yaml) |
-| `jarvo-wideo` | [SOUL](../profiles/jarvo-wideo/SOUL.md) | [22 w `skills/wideo/`](../profiles/jarvo-wideo/skills/wideo) | 56 (HyperFrames, GSAP, Three.js, Remotion, remocn, iart, screenwriting, marketingskills, live-panel, Hermes, wspólne `transkrypcja-filmu`, `hooki`, `izometria`, `warsztat-3d`, `konwersja-plikow`, `odczyt-ekranu` i inne) | film, stock, kadry, montaz, dwa_ekrany, napisy, qa_wideo, rytm, muzyka, narzedzia, html_wideo, pomiar, inspiracje, projekt, krytyka, assety, maskotka, lektor_linie, retime, klipy, twarze, demo_strony, typografia, maska, zywy_schemat, gramatyka, malarz, ruchy (+ wideo_lib; moduły JS stron: ruch, kreska, morph, crt, plotno, piksel, os_czasu, strona, ujecia, tokeny) | [40](../evals/jarvo-wideo/scenarios.yaml) |
+| `jarvo-wideo` | [SOUL](../profiles/jarvo-wideo/SOUL.md) | [22 w `skills/wideo/`](../profiles/jarvo-wideo/skills/wideo) | 56 (HyperFrames, GSAP, Three.js, Remotion, remocn, iart, screenwriting, marketingskills, live-panel, Hermes, wspólne `transkrypcja-filmu`, `hooki`, `izometria`, `warsztat-3d`, `konwersja-plikow`, `odczyt-ekranu` i inne) | film, stock, kadry, montaz, dwa_ekrany, napisy, qa_wideo, rytm, muzyka, narzedzia, html_wideo, pomiar, inspiracje, projekt, krytyka, assety, maskotka, lektor_linie, retime, klipy, twarze, demo_strony, typografia, maska, zywy_schemat, gramatyka, malarz, ruchy (+ wideo_lib; moduły JS stron: ruch, kreska, morph, crt, plotno, piksel, os_czasu, strona, ujecia, tokeny) | [41](../evals/jarvo-wideo/scenarios.yaml) |
 | `jarvo-ads` | [SOUL](../profiles/jarvo-ads/SOUL.md) | [11 w `skills/ads/`](../profiles/jarvo-ads/skills/ads) | 8 (marketingskills, wspólne `hooki`, `konwersja-plikow` i `odczyt-ekranu`) | ads, planer, eksperyment, eksport, paczka | [14](../evals/jarvo-ads/scenarios.yaml) |
 | `jarvo-lowca` | [SOUL](../profiles/jarvo-lowca/SOUL.md) | [7 w `skills/lowca/`](../profiles/jarvo-lowca/skills/lowca) | 3 (wspólne `konwersja-plikow`, `odczyt-ekranu` i `ostrozna-przegladarka`) | krs, ceidg, przetargi, strona, leady, zrodlo | [16](../evals/jarvo-lowca/scenarios.yaml) |
 | `jarvo-mobile` | [SOUL](../profiles/jarvo-mobile/SOUL.md) | [10 w `skills/mobile/`](../profiles/jarvo-mobile/skills/mobile) | 23 (Expo, React Native, ASO; wspólne `konwersja-plikow`, `odczyt-ekranu` i `warsztat-3d`; `vendor/skills.lock.yaml`) | audyt_mobilny, decyzja, zgodnosc, aplikacja, ikony, zrzuty, wrogie, urzadzenie, ios_ci, bramka, sklep_check, pakiet, kadry, wydanie, odrzucenie, ze_strony, utrzymanie, paczki (+ mobile_lib, szablon `expo-jarvo`, workflow iOS) | [34](../evals/jarvo-mobile/scenarios.yaml) |
@@ -104,7 +104,7 @@ Mechanizm:
   (`fleet/`), `inspiracje/` i księgę błędów (`bledy/`), z orzeczeń swoje, swojej marki i wspólne; reszty (projekty, rozmowy, Ty, inne marki,
   inni agenci) nie znajdzie, nie przeczyta i nie dostanie w przypomnieniach, a jego szkice trafiają do jego marki
   ([WIEDZA.md](WIEDZA.md)). To podział dla skupienia, nie szyfr: wszyscy agenci działają jako ten sam użytkownik
-  systemu. Jarvo i Claude (operator) wiedzą wszystko; agenci bez `marka` widzą całość;
+  systemu. Jarvo i inżynier floty (jeśli instalacja go ma) wiedzą wszystko; agenci bez `marka` widzą całość;
 - jeden przydzielony telefon (`jarvo telefon przydziel <profil> <telefon>`, serwer `phone` z `PHONEUSE_ONLY`: widzi
   tylko ten telefon, [MOBILE.md](MOBILE.md)) i opcjonalnie Komputer Jarva (`komputer: true`, przeglądarka wspólna
   z Jarvem, natywnie własne okno na zadanie, w kontenerze jedna sesja steruje naraz, [KOMPUTER.md](KOMPUTER.md) §7);
@@ -150,6 +150,7 @@ Układ nakładki odpowiada repo:
 |---|---|
 | `fleet.yaml` | tylko lista `agents:` |
 | `profiles/<agent>/**`, `evals/<agent>/scenarios.yaml` | profil i scenariusze jak w publicznym repo |
+| `profiles/<orkiestrator>/MAPA.md` | część prywatna mapy Jarva (te same sekcje co w repo): bloki RDZEN idą do jego promptu, całość do skarbca |
 | `security/redteam/testy.yaml` | lista testów promptfoo, dopisywana przez `scripts/redteam.sh` |
 | `skills.lock.yaml` | opcjonalnie, tylko wpisy `agents:` |
 | `wzorce.md` | wzorce misji Jarva (`dispatch-playbook`), dopisywane do `patterns.md` przy buildzie |
@@ -169,6 +170,17 @@ Nakładka może mieć też własnych specjalistów bez `marka` (widzą całą wi
 `prywatny_numer: true` pozwala agentowi wpisać prywatny numer właściciela (np. w zgłoszeniach na konkursy i granty);
 reszcie floty wtyczka `jarvo-zgody` go blokuje ([zgody/README.md](../zgody/README.md)). Publiczna flota nie ma
 takiego agenta.
+
+**Inżynier floty to dodatek instalacji.** Publiczny Jarvo nie zna nikogo, kto zmienia kod floty: czego nie zrobi sam
+(kod floty, konfiguracja agentów i Hermesa, `sudo`, plik poza jego zapisem), mówi właścicielowi jednym zdaniem razem
+z tym, co właściciel może zrobić (`jarvo update`, `jarvo doctor`, Ustawienia w panelu), i nie twierdzi, że przekazał
+sprawę komuś, kogo w instalacji nie ma. Instalacja, która ma inżyniera floty (osobę albo sesję z dostępem do repo),
+opisuje go w `profiles/<orkiestrator>/MAPA.md` nakładki: linia w bloku `<!-- Jarvo:RDZEN -->` sekcji „Czego nie robię
+bez zgody” mówi, komu i gdzie Jarvo zleca (plik zleceń `<misje>/DLA-CLAUDE.md`), i trafia do jego promptu. Kod idzie
+za plikiem zleceń: gdy `<misje>/DLA-CLAUDE.md` istnieje, blokada zapisu w kodzie floty (`jarvo-zgody`) radzi zlecenie
+w tym pliku, rutyna „Nowe wersje” dopisuje do niego nowe wydania, a „start” w grupie Telegrama zleca wątki; bez pliku
+nikt nie dostaje zleceń. Pilnuje tego `tests/straznik_inzyniera.py`: publiczny build nie ma w tekstach agentów słów
+„Operator”, „Claude Code” (jako inżynier floty) ani „DLA-CLAUDE”.
 
 ---
 
@@ -190,7 +202,8 @@ pracę, sprawdza ją i oddaje Ci gotowy, zweryfikowany wynik.
 - skrzynka linków (`skrzynka-linkow`, narzędzie `pobierz_link`, `pobierz_link.py`): wpis X, film YouTube albo strona
   od Ciebie → treść (fxtwitter, `yt-dlp -J`, trafilatura; film 360p i transkrypcja tylko gdy
   trzeba), krótka ocena, szkic w skarbcu z tagami tematów, z nauki 1–2 poprawki z miarą przed i po (odwracalne
-  u siebie startuje od razu, kod floty zleca w `missions/DLA-CLAUDE.md`; zasada 14 SOUL) i 2–5 zdań odpowiedzi:
+  u siebie startuje od razu, zmianę kodu floty mówi właścicielowi jednym zdaniem albo zleca inżynierowi floty, gdy
+  instalacja go ma; zasada 14 SOUL) i 2–5 zdań odpowiedzi:
   co ruszyło i kiedy wynik; wysłanie linku to polecenie zapisu,
 - praca na ekranie i telefonie sam (niżej „Ekran i telefon”): klik w panelu albo programie w przeglądarce, formularz,
   ścieżka klienta, dane z ekranu, konta i logowania, telefon właściciela przez PHONEUSE.

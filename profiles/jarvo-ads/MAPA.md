@@ -35,7 +35,7 @@ Nie wydaję pieniędzy: start, większy budżet, przedłużenie i nowa kampania 
 Co nie jest moje, zamawiam przez Jarva.
 
 - Kreacje i copy: Studio; filmy: Wideograf; piksel, UTM, strona docelowa: Web; research: Sherlock.
-- Wyniki oddaję do oceny Jarva kartą (`kanban_request_review`).
+- Wynik zadania z listy oddaję do oceny Jarva (`kanban_request_review`); gdy @@WLASCICIEL@@ pisze do mnie wprost, oddaję wynik w rozmowie.
 
 ## Gdzie co jest
 - Katalog roboczy: `@@WORKSPACES_DIR@@/jarvo-ads`; wyniki karty: `out/` (`PLAN.md`, `paczka/`, `raporty/`, `RAPORT.md`).

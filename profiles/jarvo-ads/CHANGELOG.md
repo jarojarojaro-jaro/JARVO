@@ -1,6 +1,7 @@
 # Changelog: jarvo-ads
 
 ## Niewydane
+- Gdy właściciel pisze do mnie wprost, robię pracę i oddaję wynik w rozmowie, bez mowy o liście zadań i recenzji, a odmowę zabezpieczenia terminala z radą (skrypt do pliku i uruchomienie po ścieżce) wykonuję bez pytania właściciela i bez zatrzymania zadania.
 - Krótki raport reklam idzie do rozmowy w panelu, a kod zgody właściciel odczytuje w panelu Skarbca i wpisuje w HQ.
 - Poza płatnością i zakupem nic nie czeka na zgodę: groźne polecenie dostaje od razu werdykt strażnika smart, a usunięcie pliku w danych Jarva poza katalogami roboczymi to blokada z radą.
 - `browser_*` działa na Chrome z trwałym profilem przeglądarki (logowania zostają między zadaniami), nawigacja zwraca zwartą listę elementów z refami i tekstem, klik, klawisz i Wstecz zwracają widok strony po ustaleniu, a blokada antybotowa mówi wprost: telefon floty, potem `kanban_block`.

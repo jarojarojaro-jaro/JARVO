@@ -4,7 +4,7 @@ tagi: [komputer, cloudflare, captcha, telefon]
 utworzono: 2026-11-17
 zmieniono: 2026-11-17
 status: aktualna
-zrodlo: "misja M-261116-pilot-ankiety (karty t_87d11e3a, t_8a2f5f5e), komputer.log 16.11 22:24–23:37; analiza operatora 16.11 23:53"
+zrodlo: "misja M-261116-pilot-ankiety (karty t_87d11e3a, t_8a2f5f5e), komputer.log 16.11 22:24–23:37; analiza logów 16.11 23:53"
 agent: jarvo
 karta: t_8a2f5f5e
 sygnatury: [weryfikacja_czlowieka, Weryfikacja negatywna, "We couldn't verify you're human", "/verification (failed|unsuccessful|expired)/", "Sorry, you have been blocked", "/(verify|confirm) (that )?you('| a)re (a )?human/", challenges.cloudflare.com]

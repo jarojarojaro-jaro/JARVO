@@ -1,7 +1,7 @@
 ---
 name: mission-ledger
 description: "Dziennik misji: MISSION.md, INDEX.md, raport końcowy."
-version: 1.1.0
+version: 1.2.0
 author: Jarvo
 license: MIT
 metadata:
@@ -39,8 +39,8 @@ ID: `M-RRMMDD-slug` (misja) albo `Z-RRMMDD-slug` (pojedyncze zlecenie). Slug: 2�
 Zapisuj od razu, nie „na końcu tury”. Jeśli rozmowa się urwie, dziennik ma być aktualny.
 
 **Kto zdecydował.** W kolumnie „Kto” „właściciel” tylko z jego słowami w cudzysłowie („Słowa właściciela”) i godziną
-jego wiadomości; co wybrałeś sam (domyślnie, z rekomendacji, bez odpowiedzi), to „Jarvo”. To samo w raporcie, w `DLA-CLAUDE.md`
-i na kartach: bez cytatu i czasu piszesz „decyzja Jarva”, nie „decyzja właściciela” (wtyczka `jarvo-zgody` odrzuca
+jego wiadomości; co wybrałeś sam (domyślnie, z rekomendacji, bez odpowiedzi), to „Jarvo”. To samo w raporcie, w zleceniu
+dla inżyniera floty i na kartach: bez cytatu i czasu piszesz „decyzja Jarva”, nie „decyzja właściciela” (wtyczka `jarvo-zgody` odrzuca
 taki zapis; 16.11 raport misji podał „decyzja właściciela z 23:15”, choć właściciel nic nie napisał).
 
 ## Odtwarzanie stanu (po restarcie, kompresji, nowej sesji)

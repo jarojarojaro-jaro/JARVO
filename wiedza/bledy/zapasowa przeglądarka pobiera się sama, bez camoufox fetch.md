@@ -2,7 +2,7 @@
 typ: blad
 tagi: [przegladarka, camoufox, narzedzia]
 utworzono: 2026-11-17
-zmieniono: 2026-11-17
+zmieniono: 2026-11-30
 status: aktualna
 zrodlo: "porównanie przeglądarki opencode 16.11 (Jarvo); JARVO cdcf6cd2"
 agent: jarvo
@@ -17,7 +17,7 @@ wystapienia: 1
 
 **Przyczyna:** dodatek „przy pierwszym użyciu” nie miał w kodzie drogi pobrania, a rada „poproś właściciela” pchnęła agenta do obejścia.
 
-**Jak poprawnie:** stronę przez zapasową przeglądarkę otwierasz zwykłym poleceniem skilla `ostrozna-przegladarka`: przy pierwszej stronie sam pobierze wpis `camoufox` z manifestu Jarva (wersja i suma). `--sprawdz` mówi, czy jest gotowa. Gdy pobranie się nie uda, zgłaszasz błąd z jego komunikatem (zlecenie w `DLA-CLAUDE.md`), a nie pobierasz innej wersji ręcznie i nie prosisz właściciela.
+**Jak poprawnie:** stronę przez zapasową przeglądarkę otwierasz zwykłym poleceniem skilla `ostrozna-przegladarka`: przy pierwszej stronie sam pobierze wpis `camoufox` z manifestu Jarva (wersja i suma). `--sprawdz` mówi, czy jest gotowa. Gdy pobranie się nie uda, zgłaszasz błąd z jego komunikatem (zlecenie dla inżyniera floty, jeśli mapa go wymienia, inaczej jedno zdanie do właściciela), a nie pobierasz innej wersji ręcznie i nie prosisz właściciela o instalację.
 
 ## Powiązane
 - hub: [[bledy/_hub-bledy|Księga błędów]]

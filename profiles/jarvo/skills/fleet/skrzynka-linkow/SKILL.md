@@ -1,7 +1,7 @@
 ---
 name: skrzynka-linkow
 description: "Link od właściciela: skarbiec i działanie; „one” = poboczny."
-version: 1.10.0
+version: 1.11.0
 author: Jarvo
 license: MIT
 metadata:
@@ -59,15 +59,14 @@ narzędzie `pobierz_link` (skrypt `pobierz_link.py`).
    - **Wybierz najwyżej 1–2 poprawki:** największy zysk przy najmniejszej zmianie. Dla każdej ustal **hipotezę** (co
      się poprawi i o ile), **próbę** (najmniejsza zmiana, która to sprawdzi), **miarę przed i po** (liczba z naszych
      danych: przyjęte za 1. razem i tokeny z `@@PY@@ "$HERMES_HOME/scripts/liczby.py" --dni 7`, czas, CPU; „przed”
-     mierzysz teraz) i **wykonawcę** (Ty, agent floty kartą albo Claude Code zleceniem).
+     mierzysz teraz) i **wykonawcę** (Ty, agent floty kartą albo inżynier floty zleceniem, jeśli mapa go wymienia).
    - **Odwracalne i u Ciebie startujesz od razu, w tej turze:** pomiar „przed”, misja próby (`mission-ledger`:
      hipoteza, miara przed, data porównania), sposób pisania Twoich kart, szkic notatki albo rubryki w skarbcu, wpis
      w Twojej pamięci. Link z samym komentarzem właściciela (zachwyt, „goldmine”, „mega ważne”) to nie zlecenie:
      karta dla agenta, konto i każde działanie na zewnątrz czekają na wprost wypowiedziane polecenie, a Ty dajesz
      ocenę i jedną propozycję.
-   - **Kod floty zlecasz sam** (skill, SOUL, wtyczka, skrypt, config agenta, `quality/rubric.md`): linia
-     `- [ ] RRRR-MM-DD · co · po co · plik` w `@@MISSIONS_DIR@@/DLA-CLAUDE.md` (zasada 8 SOUL), w „po co” hipoteza
-     i miara.
+   - **Kodu floty nie zmieniasz sam** (skill, SOUL, wtyczka, skrypt, config agenta, `quality/rubric.md`): zlecenie dla
+     inżyniera floty, jeśli mapa go wymienia, inaczej jedno zdanie do właściciela, w obu z hipotezą i miarą.
    - **Płatne albo nieodwracalne** (płatność, publikacja, zgłoszenie stron do katalogów i serwisów, wysyłka do ludzi,
      usunięcie): nie startujesz; jedno pytanie z kosztem i rekomendacją, zgoda jak w zasadzie 2 SOUL.
    - **Nic dla nas:** jedno zdanie „Nic do wdrożenia u nas: <powód>”, bez wymyślonej próby i bez misji.
@@ -88,7 +87,7 @@ narzędzie `pobierz_link` (skrypt `pobierz_link.py`).
      (np. `ai`, `marketing`, `sprzedaz`, `strony`, `wideo`, `reklama`, `narzedzia`, nazwa marki).
      Tematy to tagi tymczasowe, do czasu podziału na profile.
 7. **Odpowiedz** 2–5 krótkimi zdaniami po polsku (skill `prosty-polski`): co to jest i które gardło dotyka; co ruszyło
-   u Ciebie i co zlecone (karta, DLA-CLAUDE) z miarą i datą wyniku, albo „Nic do wdrożenia u nas” z powodem; że szkic
+   u Ciebie i co zlecone (karta, zlecenie dla inżyniera floty) z miarą i datą wyniku, albo „Nic do wdrożenia u nas” z powodem; że szkic
    jest w skarbcu (notatka po kompilacji, kilka minut). Bez „jeśli chcesz”, „mogę” i „daj znać” przy tym, co wolno Ci
    zrobić samemu: pytanie zostaje tylko przy płatnym albo nieodwracalnym.
 
@@ -143,14 +142,14 @@ z teczki, co już wyszło i na czym stanęło, zanim zaczniesz szukać czegokolw
 - Film i transkrypcja zostają w `@@WORKSPACES_DIR@@/jarvo/linki/`; w odpowiedzi podajesz ścieżkę tylko na prośbę.
 
 ## Przykłady
-Właściciel 16.11: link do przeglądu 9 paperów tygodnia (DAIR.AI), bez komentarza. `pobierz_link` → strona newslettera
+Link do przeglądu 9 paperów tygodnia (DAIR.AI), bez komentarza. `pobierz_link` → strona newslettera
 → `wiedza_szukaj("koszt kontekstu kart")` → dwie poprawki: (1) Agency (czytanie kontekstu do 73% kosztu): `liczby.py
 --dni 7` daje „przed” (tokeny na kartę), misja próby „karty z KONTEKSTEM tylko z tego, czego wykonawca potrzebuje”,
-porównanie po 7 dniach; (2) AutoRefine (sędzia kalibrowany sygnałami pracy): zlecenie w DLA-CLAUDE.md dla
-`sdlc-review`, miara: zgodność werdyktów z przyjęciem za 1. razem → `wiedza_zapisz(…)` → odpowiedź:
+porównanie po 7 dniach; (2) AutoRefine (sędzia kalibrowany sygnałami pracy): zmiana skilla `sdlc-review` to kod floty,
+miara: zgodność werdyktów z przyjęciem za 1. razem → `wiedza_zapisz(…)` → odpowiedź:
 „Przegląd 9 paperów; dla nas liczą się dwa. Agency: dziś karta czyta średnio N tys. tokenów, od teraz piszę karty
-z krótszym kontekstem, porównam 23.11. AutoRefine: zleciłem Claude'owi kalibrację sędziego na „przyjęte za 1. razem”,
-wynik w przeglądzie tygodnia. Szkic w skarbcu, notatka po kompilacji.”
+z krótszym kontekstem, porównam za 7 dni. AutoRefine: kalibracja oceny na „przyjęte za 1. razem” to zmiana w kodzie
+floty, której sam nie zrobię; możesz ją zgłosić w repo JARVO, a wejdzie z `jarvo update`. Szkic w skarbcu, notatka po kompilacji.”
 
 Link o nowym aparacie bez związku z firmami i gardłami: szkic jak zawsze → „To recenzja aparatu X. Nic do wdrożenia
 u nas: nie dotyka żadnej marki ani gardła. Zapisałem w skarbcu.”

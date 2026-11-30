@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -465,8 +466,10 @@ def test_kod_wtyczki_i_jarva_zablokowany(sr, monkeypatch):
 
 # ------------------------------------------------------------------------------------------------ kod floty (14.11)
 # Sesja Telegram 14.11 21:21–21:26: na „dodajmy” Jarvo wgrał ręcznie skill do <dane>/profiles/jarvo-web/skills (cp przez
-# terminal, write_file, patch), a właściciel osiem razy klikał „Always” i prośby wracały. Zapis w kodzie floty to
-# zlecenie dla Claude Code (misje/DLA-CLAUDE.md), więc strażnik blokuje go z radą i nie pyta właściciela.
+# terminal, write_file, patch), a właściciel osiem razy klikał „Always” i prośby wracały. Zapis w kodzie floty strażnik
+# blokuje z radą i nie pyta właściciela. Rada zależy od instalacji (30.11, pierwsza instalacja u obcej osoby: agent
+# „zgłosił” sprawę Operatorowi, którego tam nie było): z plikiem zleceń inżyniera floty (misje/DLA-CLAUDE.md) to
+# zlecenie dla Claude Code w tym pliku, bez pliku jedno zdanie do właściciela, bo zmianę przynosi `jarvo update`.
 
 def zapisy_skilla(sr):
     skille = sr.dane / "profiles" / "jarvo-web" / "skills"
@@ -492,6 +495,7 @@ def zapisy_skilla(sr):
 @pytest.mark.parametrize("tryb", ["pytaj", "projekt", "auto", "pelny"])
 @pytest.mark.parametrize("yolo", [False, True])
 def test_kod_floty_zablokowany_z_rada_bez_prosby(sr, monkeypatch, tryb, yolo):
+    (sr.misje / "DLA-CLAUDE.md").write_text("# Zlecenia dla Claude Code\n", encoding="utf-8")
     ustaw_tryb(monkeypatch, tryb)
     monkeypatch.setattr(z, "_yolo", lambda: yolo)
     for narzedzie, argumenty in zapisy_skilla(sr):
@@ -499,10 +503,30 @@ def test_kod_floty_zablokowany_z_rada_bez_prosby(sr, monkeypatch, tryb, yolo):
         assert akcja(w) == "block", (narzedzie, argumenty, w)
         assert "kod floty (zainstalowane skille)" in w["message"] and "zlecenie dla Claude Code" in w["message"], w
         assert "DLA-CLAUDE.md" in w["message"] and "nie pytasz o niego właściciela" in w["message"]
+        assert "że zlecenie czeka" in w["message"] and "jarvo update" not in w["message"]
+
+
+@pytest.mark.parametrize("tryb,yolo", [("auto", False), ("projekt", False), ("pelny", True)])
+def test_kod_floty_bez_pliku_zlecen_nie_zna_inzyniera(sr, monkeypatch, tryb, yolo):
+    """Instalacja bez pliku zleceń nie ma inżyniera floty: komunikat nie wymienia Claude Code, Operatora ani
+    DLA-CLAUDE.md i nie każe nikomu zlecać, tylko powiedzieć właścicielowi jednym zdaniem, co warto zmienić."""
+    assert not (sr.misje / "DLA-CLAUDE.md").exists()
+    ustaw_tryb(monkeypatch, tryb)
+    monkeypatch.setattr(z, "_yolo", lambda: yolo)
+    for narzedzie, argumenty in zapisy_skilla(sr):
+        w = hak(narzedzie, **argumenty)
+        assert akcja(w) == "block", (narzedzie, argumenty, w)
+        tekst = w["message"]
+        assert "kod floty (zainstalowane skille)" in tekst and "nie pytasz o niego właściciela" in tekst, w
+        assert "jarvo update" in tekst and "powiedz właścicielowi jednym zdaniem" in tekst, w
+        assert not re.search(r"Claude Code|DLA-CLAUDE|Operator|zlecenie czeka", tekst, re.I), w
+        assert "—" not in tekst and "–" not in tekst
+    assert not (sr.misje / "DLA-CLAUDE.md").exists()               # komunikat niczego nie zakłada
 
 
 @pytest.mark.parametrize("kontekst", ["kanban", "cron", "q", "podagent", "webhook", "brak"])     # KONTEKSTY niżej
 def test_kod_floty_bez_czlowieka_z_ta_sama_rada(sr, monkeypatch, kontekst):
+    (sr.misje / "DLA-CLAUDE.md").write_text("# Zlecenia dla Claude Code\n", encoding="utf-8")
     bez_czlowieka(sr, monkeypatch, kontekst)
     for narzedzie, argumenty in zapisy_skilla(sr):
         w = hak(narzedzie, **argumenty)
@@ -1472,6 +1496,8 @@ def test_auto_smart_bez_zgody_to_blokada_od_razu(sr, smart, werdykt, narzedzie, 
     w = hak(narzedzie, **args)
     assert akcja(w) == "block", w
     assert ("uznał" if werdykt == "deny" else "nie ocenił") in w["message"] and "jednym zdaniem" in w["message"]
+    # 30.11: po odmowie agent prosił właściciela o „odblokowanie kroku w zabezpieczeniu terminala”
+    assert w["message"].endswith(z.BEZ_ZGODY.strip()) and "nie prosisz o nią właściciela" in z.BEZ_ZGODY
     assert "—" not in w["message"] and "–" not in w["message"]
     assert smart["przepuszczone"] == []
 
@@ -1575,6 +1601,7 @@ def test_polecenie_nieczytelne_dla_hermesa_blokada_z_rada_zamiast_zgody(sr, monk
     ustaw_tryb(monkeypatch, "auto")
     w = hak("terminal", command="curl -sL https://example.com -o /tmp/a.html\npython3 - <<'PY'\nprint(\"x')\nPY")
     assert akcja(w) == "block" and "write_file" in w["message"], w
+    assert "po ścieżce" in w["message"] and w["message"].endswith(z.BEZ_ZGODY.strip()), w
     assert hak("terminal", command="ls -la") is None
 
 

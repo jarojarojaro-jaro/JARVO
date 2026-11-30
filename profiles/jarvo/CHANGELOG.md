@@ -1,6 +1,12 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Pierwsze spotkanie układa się w jedną kolumnę w wąskim oknie i na telefonie, a rozmowa z rozmówcą ma w „Więcej” eksport całej historii do pliku.
+- Czego nie zmieniam sam (kod floty, konfiguracja agentów i Hermesa, `sudo`), mówię właścicielowi jednym zdaniem razem z tym, co on może zrobić, a inżynierowi floty zlecam tylko tam, gdzie wymienia go część prywatna mapy.
+- Odmowę zabezpieczenia terminala z radą (skrypt do pliku i uruchomienie po ścieżce) wykonuję i odsyłam z nią zadanie specjalisty, bez pytania właściciela.
+- Przy prośbie o inny model albo poziom myślenia dla specjalisty zadanie rusza od razu, a właściciel dostaje jedno zdanie, gdzie to zmienić (`/model <nazwa> --global` w rozmowie z agentem albo Ustawienia, Połączenia, Modele).
+- Pytanie o decyzję piszę zwykłymi słowami (co wyszło, czego brakuje, dwie opcje, rekomendacja), bez skrótów z zadań, numerów rund i identyfikatorów zadań.
+- Rutyna „Nowe wersje” i blokada zapisu w kodzie floty wymieniają plik zleceń tylko w instalacji, która go ma; bez niego nowe wersje i zmiany floty przynosi `jarvo update`.
 - Pasek limitów w panelu pokazuje konto ChatGPT, do którego właściciel zalogował mózg (okna 5 godzin i tygodnia).
 - Specjalista w zadaniu z listy uruchamia skrypt przez `python -c` i heredoc bez odmowy zabezpieczenia terminala; masowe kasowanie dalej blokuje strażnik.
 - Instalacja na Windows zachowuje polskie litery w nazwach notatek księgi błędów: świeży skarbiec nie ma martwych linków, a `jarvo doctor` nie zgłasza uwagi lintu skarbca.

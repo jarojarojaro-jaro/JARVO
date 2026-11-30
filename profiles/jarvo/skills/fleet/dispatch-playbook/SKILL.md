@@ -1,7 +1,7 @@
 ---
 name: dispatch-playbook
 description: "Rozdawanie pracy: karty z kontraktem, zależności, misje."
-version: 1.9.0
+version: 1.10.0
 author: Jarvo
 license: MIT
 metadata:
@@ -56,8 +56,8 @@ Linia `ZGODA WŁAŚCICIELA`, gdy właściciel kazał założyć konto (`konto`),
 konto: cytujesz jego słowa. Czyta ją kod (Komputer Jarva, bramka telefonu), nie model; bez niej taki klik na karcie
 oddajesz właścicielowi (`oddaj-ekran`). W Komputerze logowanie i rejestracja przechodzą i bez niej, na telefonie zgoda na regulamin
 potrzebuje `konto`.
-Linia `STOP` to próg „trzy rundy i stop” (zespół Claude Code o weryfikacji: kontrola, która po trzech rundach dalej
-nie przechodzi, zatrzymuje pracę i woła człowieka; 16.11 karta t_87d11e3a klikała Cloudflare 26 min). Wykonawca każdą
+Linia `STOP` to próg „trzy rundy i stop”: kontrola, która po trzech rundach dalej nie przechodzi, zatrzymuje pracę
+i woła człowieka. Wykonawca każdą
 nieudaną kontrolę zapisuje notatką postępu (`kanban_heartbeat`, note) w formacie `KONTROLA <nazwa>: NIE — <błąd>`.
 Gdy ta sama kontrola nie przejdzie w trzech kolejnych notatkach, nie ponawia jej, tylko `kanban_block` z dowodem:
 nazwa kontroli, trzy godziny notatek, ostatni komunikat błędu. Patrol czyta te notatki i zrobi to samo, gdy wykonawca nie zdąży.
@@ -117,6 +117,7 @@ przerabiania treści).
 | `changes_requested` (ocena odesłała do poprawki) | nic: wykonawca poprawia, tor review oceni ponownie. Odpowiedź: `[SILENT]`. Nie oceniasz karty drugi raz w rozmowie (SOUL, zasada 12) |
 | `completed` karty pośredniej | zaktualizuj tabelę w MISSION.md. Odpowiedź: `[SILENT]` |
 | `completed` ostatniej karty misji (zwykle „złożenie”) | zamknij misję i wyślij raport końcowy (`mission-ledger`) |
+| `blocked` po odmowie zabezpieczenia terminala (komunikat radzi inną drogę) | to instrukcja, nie decyzja: `kanban_comment` z radą z komunikatu (skrypt do pliku i uruchomienie po ścieżce), potem `kanban_unblock`. Odpowiedź: `[SILENT]`; właściciela o to nie pytasz |
 | `blocked` z `needs_input` | dodaj do kolejki decyzji i wyślij zbiorcze pytanie (`decision-queue`) |
 | `blocked` z `capability` | przenieś: `kanban_create` dla właściwego agenta (ta sama treść + uwaga wykonawcy), potem `kanban_comment` na starej karcie („przeniesione do <nowa>”) i `kanban_complete(task_id=<stara>, summary="Przeniesione do <nowa>: <powód>")`. Nikt nie pasuje → zapytaj użytkownika |
 | `gave_up`, `crashed`, `timed_out` | przeczytaj `kanban_show`: przejściowe → `kanban_unblock`; powtarzalne → eskalacja z dowodem |

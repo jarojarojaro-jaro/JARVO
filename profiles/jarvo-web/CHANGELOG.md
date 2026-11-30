@@ -1,6 +1,7 @@
 # Changelog: jarvo-web
 
 ## Niewydane
+- Gdy właściciel pisze do mnie wprost, robię pracę i oddaję wynik w rozmowie, bez mowy o liście zadań i recenzji, a odmowę zabezpieczenia terminala z radą (skrypt do pliku i uruchomienie po ścieżce) wykonuję bez pytania właściciela i bez zatrzymania zadania.
 - Audyt wielu stron idzie z maszyny zapasowej z arsenału floty, a skille mówią o stronach właściciela bez nazw jego kont.
 - Podgląd lokalny strony człowiek dostaje linkiem z `jarvo_link.py` w rozmowie w panelu.
 - html-validate 11.24.0, dembrandt 0.43.0, sharp 0.35.6, agent-browser 0.45.0 i Lightpanda 1.0.6.

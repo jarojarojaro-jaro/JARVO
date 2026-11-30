@@ -1,6 +1,7 @@
 # Changelog: jarvo-wideo
 
 ## Niewydane
+- Gdy właściciel pisze do mnie wprost, robię pracę i oddaję wynik w rozmowie, bez mowy o liście zadań i recenzji, a odmowę zabezpieczenia terminala z radą (skrypt do pliku i uruchomienie po ścieżce) wykonuję bez pytania właściciela i bez zatrzymania zadania.
 - `html_wideo.py` bez Google Chrome kończy się jednym zdaniem z poleceniem instalacji, zanim ruszy Playwright, a HyperFrames trzyma pamięć podręczną i ustawienia w katalogach Jarva.
 - Wzór żywego schematu floty pokazuje zlecenie właściciela w panelu Jarvo.
 - HyperFrames 0.10.0 (polecenia i flagi bez zmian, wymaga Node.js od 22.19, instalacja ma 26.13.1), sharp 0.35.6, agent-browser 0.45.0 i Lightpanda 1.0.6.

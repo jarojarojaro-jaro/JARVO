@@ -242,7 +242,8 @@ function NaglowekRozmowcy({ klucz }) {
     <div class="j-gora-rozm"><h1 class="j-gora-t" tabIndex="-1">${nazwaRozmowcy(r)}</h1>
       ${opis && html`<p class="j-gora-opis">${opis}</p>`}</div>
     <span class=${`j-sygn is-${st}`}><i aria-hidden="true"></i>${slowoStanu(r)}</span>
-    ${kanaly.length > 1 && html`<span class="j-wspolna" title=${T("rozm.wspolna_opis")}><span class="j-wspolna-t">${T("rozm.wspolna")}</span><small>${kanaly.join(" · ")}</small></span>`}`;
+    ${kanaly.length > 1 && html`<span class="j-wspolna" title=${T("rozm.wspolna_opis")}><span class="j-wspolna-t">${T("rozm.wspolna")}</span><small>${kanaly.join(" · ")}</small></span>`}
+    ${r.watek_id && html`<${MenuRozmowcy} watekId=${r.watek_id}/>`}`;
 }
 
 // ------------------------------------------------------------------------------------------------- nagłówek wątku
@@ -265,6 +266,20 @@ function EdycjaTytulu({ watek, onKoniec, klasa, fokusPo }) {
       if (e.key === "Enter") { e.preventDefault(); klawisz.current = true; e.currentTarget.blur(); }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setT(watek.tytul || ""); koniec(); }
     }}/>`;
+}
+
+// stała rozmowa z rozmówcą (#/o/<klucz>) nie ma menu wątku (nazwy, kosza), więc eksport całej historii i poziom
+// szczegółów pracy mają tu własne „Więcej” (30.11: pierwsza osoba spoza nas nie miała jak wysłać nam rozmowy z Jarvem)
+function MenuRozmowcy({ watekId }) {
+  const [kotwica, setKotwica] = useState(null);
+  const szczegoly = useSklep((s) => s.ustawienia.szczegoly);
+  const pozycje = [
+    { id: "eksport", ikona: "dl", tekst: T("watek.eksportuj"), akcja: () => akcje.eksport(watekId) },
+    { id: "szczegoly", ikona: "spark", tekst: T(szczegoly ? "watek.prosty" : "watek.szczegoly"),
+      akcja: () => sklep.zmien("ustawienia", { szczegoly: !szczegoly }) }];
+  return html`<${Przycisk} rodzaj="cichy" ikona="more" etykieta=${T("watek.menu")} aria-haspopup="menu"
+      aria-expanded=${kotwica ? "true" : "false"} onClick=${(e) => setKotwica(e.currentTarget)}/>
+    ${kotwica && html`<${Menu} kotwica=${kotwica} etykieta=${T("watek.menu")} pozycje=${pozycje} onZamknij=${() => setKotwica(null)}/>`}`;
 }
 
 function MenuWatku({ watek, onZmienNazwe }) {
