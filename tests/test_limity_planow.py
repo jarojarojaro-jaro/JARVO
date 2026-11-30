@@ -34,6 +34,25 @@ def test_bez_omp_pusto_i_jedno_zapytanie_na_okres(monkeypatch):
     assert len(wywolania) == 1
 
 
+def test_swiezy_stan_na_zadanie_karty(monkeypatch):
+    """30.11 właściciel zresetował limit konta, a pasek dalej pokazywał 94%: odpowiedź żyje 30 s, a karta, która
+    otwiera wysuwkę limitu albo wraca na ekran, dostaje stan nie starszy niż 5 s."""
+    assert limity.CZAS_S <= 30
+    wywolania, czas = [], [1000.0]
+    monkeypatch.setattr(limity.time, "time", lambda: czas[0])
+    l = limity.Limity(program=lambda: "omp")
+    monkeypatch.setattr(l, "_zapytaj", lambda: wywolania.append(1) or [])
+    l.pobierz()
+    czas[0] += 3
+    l.pobierz(swieze=True)                      # za wcześnie nawet na żądanie: jedno zapytanie na 5 s
+    assert len(wywolania) == 1
+    czas[0] += 4
+    l.pobierz()                                 # zwykłe odpytanie karty dalej z pamięci
+    assert len(wywolania) == 1
+    l.pobierz(swieze=True)
+    assert len(wywolania) == 2
+
+
 def test_konto_floty_command_code_zamiast_konta_z_omp(monkeypatch):
     """26.11: omp miał stare konto Command Code (0%), a flota pracuje na nowym (GOAT): pasek pokazuje konto floty."""
     cc = limity.z_commandcode({"windowLimits": {"fiveHour": {"used": 0.13, "cap": 14, "resetAt": 1_795_711_938_940},

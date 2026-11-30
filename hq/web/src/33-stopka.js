@@ -295,22 +295,25 @@ function KontekstWybor({ d, onKomenda }) {
 
 // Limit planu rozmówcy (GET /limity, 26.11 właściciel: „pod danym chatem, Jarvo to DeepSeek, Kernel to Claude”): konto
 // dostawcy z licznika (`dostawca`: commandcode…, anthropic), dwa cienkie paski (5 h, tydzień) z procentem; klik =
-// wysuwka z planem i czasem odnowienia. Jedna odpowiedź serwera na wszystkie rozmowy, świeża co 5 min.
-const LIMITY_CO_MS = 5 * 60 * 1000;
+// wysuwka z planem i czasem odnowienia. Jedna odpowiedź serwera na wszystkie rozmowy, świeża co 30 s; otwarcie
+// wysuwki i powrót do karty (telefon wraca do aplikacji) pytają serwer od razu o aktualny stan.
+const LIMITY_CO_MS = 30 * 1000;
 const LIMITY = { t: 0, d: null, w: null, sluchacze: new Set() };
+function limityWczytaj(teraz) {
+  if (document.hidden || LIMITY.w || (!teraz && Date.now() - LIMITY.t < LIMITY_CO_MS)) return;
+  LIMITY.w = (api.limity ? api.limity(teraz === true) : Promise.resolve(null)).then((x) => { LIMITY.d = (x && x.dostawcy) || []; LIMITY.t = Date.now(); },
+    () => {}).finally(() => { LIMITY.w = null; LIMITY.sluchacze.forEach((f) => f()); });
+}
 function useLimity() {
   const [d, setD] = useState(LIMITY.d);
   useEffect(() => {
     const pokaz = () => setD(LIMITY.d);
     LIMITY.sluchacze.add(pokaz);
-    const wczytaj = () => {
-      if (document.hidden || LIMITY.w || Date.now() - LIMITY.t < LIMITY_CO_MS) return;
-      LIMITY.w = (api.limity ? api.limity() : Promise.resolve(null)).then((x) => { LIMITY.d = (x && x.dostawcy) || []; LIMITY.t = Date.now(); },
-        () => {}).finally(() => { LIMITY.w = null; LIMITY.sluchacze.forEach((f) => f()); });
-    };
-    wczytaj();
-    const t = setInterval(wczytaj, 60000);
-    return () => { LIMITY.sluchacze.delete(pokaz); clearInterval(t); };
+    const tik = () => limityWczytaj(false), wrocil = () => limityWczytaj(true);
+    tik();
+    const t = setInterval(tik, 15000);
+    document.addEventListener("visibilitychange", wrocil);
+    return () => { LIMITY.sluchacze.delete(pokaz); clearInterval(t); document.removeEventListener("visibilitychange", wrocil); };
   }, []);
   return d;
 }
@@ -428,6 +431,7 @@ function Stopka({ watek }) {
     const kotwica = e.currentTarget;
     if (menu && menu.kotwica === kotwica) { setMenu(null); return; }
     if (co === "fast") { kom(`/fast ${d.fast ? "off" : "on"}`); return; }
+    if (co === "limit") limityWczytaj(true);
     if (co === "kontekst" || co === "limit") { setMenu({ co, kotwica }); return; }
     setMenu({ co, kotwica, o: opcjeZPamieci(watek) });
     opcjeWatku(watek).then((o) => setMenu((m) => (m && m.co === co && m.kotwica === kotwica && m.o !== o ? { ...m, o } : m)),

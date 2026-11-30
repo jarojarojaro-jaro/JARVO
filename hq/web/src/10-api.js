@@ -337,7 +337,7 @@ Object.assign(liveApi, {
     zmien: (klucz, zmiana) => zadanie("PATCH", `/rozmowcy/${kodujUrl(klucz)}`, zmiana),   // {lustro?, kolejnosc?}
   },
   // limity planów modeli w pasku (limity.py)
-  limity: () => zadanie("GET", "/limity"),
+  limity: (swieze) => zadanie("GET", swieze ? "/limity?swieze=1" : "/limity"),
   // REACTOR serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI (plugin_api.py GET /reactor; {ok: false}, gdy serwer nie działa)
   reaktor: () => zadanie("GET", "/reactor"),
   // Aktualizacje (raporty.py): archiwum raportów rutyn i znacznik przeczytanych

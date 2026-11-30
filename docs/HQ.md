@@ -1521,7 +1521,8 @@ W stopce bloczka wpisywania, obok pierścienia kontekstu: limit konta, na który
 Hermes z modelu profilu, omp z prefiksu modelu), dwa cienkie paski 5 h i tygodnia z procentami, od 80% bursztyn, od 95%
 czerwień; klik = wysuwka z planem i czasem odnowienia. Konta: Command Code z kluczem profilu jarvo (z planem
 z subskrypcji) i konta z `omp usage --json` (np. Claude); dostawca floty z omp odpada. Serwer (`hq/plugin/limity.py`,
-`GET /limity`) pyta źródła najwyżej raz na 5 minut, karta trzyma jedną odpowiedź dla wszystkich rozmów.
+`GET /limity`) pyta źródła najwyżej raz na 30 s, karta trzyma jedną odpowiedź dla wszystkich rozmów i odświeża ją co
+30 s; otwarcie wysuwki limitu i powrót do karty pytają z `?swieze=1` (stan nie starszy niż 5 s).
 
 ### Oś floty (`#/os`)
 

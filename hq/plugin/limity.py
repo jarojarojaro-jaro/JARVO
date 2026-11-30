@@ -9,10 +9,11 @@
   poświadczenia). Okna wspólne całego konta: `window.id` 5h i 7d, bez okien jednego modelu (`scope.tier`).
   Dostawca, którego konto podaje flota, z omp odpada (flota pokazuje konto, na którym naprawdę pracuje).
 Błąd źródła = brak jego kont; bez żadnego konta pasek nie pokazuje sekcji. Wynik w pamięci przez CZAS_S, więc karta
-odpytuje często, a dostawcy dostają najwyżej jedno zapytanie na CZAS_S.
+odpytuje często, a dostawcy dostają najwyżej jedno zapytanie na CZAS_S; `?swieze=1` (właściciel otworzył wysuwkę
+limitu albo wrócił do karty) skraca ten czas do SWIEZE_S.
 
-Trasa: `GET /limity` (tylko z karty panelu: `Sec-Fetch-Site` same-origin/none) → {dostawcy: [{id, nazwa, plan,
-okna: [{id, procent, reset}]}], czas}. Testy: tests/test_limity_planow.py.
+Trasa: `GET /limity[?swieze=1]` (tylko z karty panelu: `Sec-Fetch-Site` same-origin/none) → {dostawcy: [{id, nazwa,
+plan, okna: [{id, procent, reset}]}], czas}. Testy: tests/test_limity_planow.py.
 """
 
 import asyncio
@@ -27,7 +28,10 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-CZAS_S = 300.0                      # świeżość odpowiedzi omp
+# 30.11 właściciel zresetował limit konta, a pasek jeszcze kilka minut pokazywał 94%: pamięć serwera i karty miały
+# po 5 min. `omp usage --json` trwa 0,3 s, więc odpowiedź żyje 30 s, a na żądanie karty 5 s.
+CZAS_S = 30.0                       # świeżość odpowiedzi źródeł
+SWIEZE_S = 5.0                      # świeżość, gdy karta prosi o aktualny stan (`?swieze=1`)
 LIMIT_S = 45.0                      # najdłuższe czekanie na `omp usage`
 OKNA = ("5h", "7d")                 # okna konta w kolejności pokazywania
 NAZWY = {"anthropic": "Claude", "commandcode": "Command Code", "openai-codex": "ChatGPT", "google-antigravity": "Antigravity"}
@@ -166,10 +170,10 @@ class Limity:
         ids = {d["id"] for d in flota}
         return flota + [d for d in self._omp() if d["id"] not in ids]
 
-    def pobierz(self) -> dict:
+    def pobierz(self, swieze: bool = False) -> dict:
         with self._lock:
             teraz = time.time()
-            if self._wynik is None or teraz - self._kiedy >= self.czas_s:
+            if self._wynik is None or teraz - self._kiedy >= (min(self.czas_s, SWIEZE_S) if swieze else self.czas_s):
                 self._wynik = {"dostawcy": self._zapytaj(), "czas": teraz}
                 self._kiedy = teraz
             return self._wynik
@@ -190,4 +194,4 @@ def dolacz(router, *, limity: Limity, log: Callable[[str], None] | None = None) 
             return JSONResponse({"blad": {"kod": "csrf", "komunikat": "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.",
                                           "komunikat_en": "Read refused: the request did not come from the Jarvo dashboard."}},
                                 status_code=403)
-        return await asyncio.to_thread(limity.pobierz)
+        return await asyncio.to_thread(limity.pobierz, request.query_params.get("swieze") == "1")
