@@ -640,7 +640,10 @@ class Tura:
         self._zapisz({**z, "tekst": ochrona.utajnij_krok(z["tekst"][-1500:])})
 
     def _mysl(self) -> None:
-        """Koniec myśli: cała zredagowana (`od` = start, ten sam krok co delty `mysl_d`); pusta tylko po deltach."""
+        """Koniec myśli: cała zredagowana (`od` = start, ten sam krok co delty `mysl_d`); pusta tylko po deltach.
+        Ostatnie delty idą PRZED zerowaniem `mysl_od` (30.11: zapisane z `od` None stawały w panelu jako druga myśl,
+        a cała myśl jako trzecia: każde „myślę” dwa razy)."""
+        self._wypchnij()
         tekst = "".join(self.mysl).strip()
         od, self.mysl, self.mysl_od = self.mysl_od, [], None
         if tekst or od is not None:

@@ -868,3 +868,20 @@ def test_tura_pisze_na_zywo_sklejone_delty_mysl_i_wyjscie(w, monkeypatch):
     assert md[0]["od"] == md[1]["od"] == mysl["od"] and mysl["tekst"] == " ".join(f"m{i}" for i in range(10))
     assert linie[3]["tekst"] == "t0 t1 t2 "
     assert [z["tekst"] for z in linie if z["typ"] == "wyjscie"] == ["x", "xxxxx"]
+
+
+def test_koniec_mysli_tuz_po_delcie_ma_ten_sam_od(w, monkeypatch):
+    """30.11 właściciel: „czemu się powtarzają rzeczy, niektóre są podwójnie”. `thinking_end` przed upływem SCALANIE_S
+    od ostatniej delty zapisywał ją z `od` None (po zerowaniu startu myśli), a panel stawiał ją jako drugą myśl."""
+    import io
+    zegar = {"t": 100.0}
+    monkeypatch.setattr(so.time, "monotonic", lambda: zegar["t"])
+    t = so.Tura(type("S", (), {"w": w, "rpc": None})(), [], None)
+    t.f = io.StringIO()
+    mu = lambda typ, **a: {"type": "message_update", "assistantMessageEvent": {"type": typ, **a}}  # noqa: E731
+    t.zdarzenie(mu("thinking_delta", delta="raz "))
+    t.zdarzenie(mu("thinking_delta", delta="dwa"))
+    t.zdarzenie(mu("thinking_end"))
+    linie = [json.loads(x) for x in t.f.getvalue().splitlines()]
+    assert [z["typ"] for z in linie] == ["mysl_d", "mysl"]
+    assert linie[0]["od"] is not None and linie[0]["od"] == linie[1]["od"]

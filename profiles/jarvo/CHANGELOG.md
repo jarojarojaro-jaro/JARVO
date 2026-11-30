@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Krok „myślę” w rozmowie z sesją omp stoi w panelu raz, a nie podwójnie, gdy myśl kończy się tuż po ostatnim kawałku tekstu.
 - `jarvo update --po-kartach` czeka też na tury agentów spoza panelu (budzenie z tablicy, rutyna), które widać w `praca.json`.
 - Telegram jest poza obiegiem: brama go nie łączy, rutyny raportują do panelu, a włącza go tylko `JARVO_TELEGRAM=1`.
 - Rozmowa z modelem Local AI (Jarvo, agenci, sesje omp) ma z prawej REACTOR serwera GPU od chwili wyboru modelu, z prędkością na żywo, modelem wczytanym w llama-swap i przełączaniem modeli, zwijany do wąskiego paska z t/s i fazą.
