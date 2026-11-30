@@ -142,3 +142,15 @@ def test_telegram_wylaczony_w_configu_bramy(tmp_path):
     assert not r.telegram_wlaczony(tmp_path)
     (tmp_path / "config.yaml").write_text("platforms:\n  telegram:\n    reply_to_mode: first\n", encoding="utf-8")
     assert r.telegram_wlaczony(tmp_path)
+
+
+def test_bez_telegrama_raport_koordynatora_w_jego_watku(swiat):
+    """30.11: po wyłączeniu Telegrama poranny brief Jarva (deliver local) nie miał lustra w temacie General i nie trafił
+    do jego wątku w panelu; bez Telegrama raport koordynatora idzie do wątku jak u specjalisty."""
+    dane, db, s, arch, zegar = (swiat[k] for k in ("dane", "db", "s", "arch", "zegar"))
+    (dane / "config.yaml").write_text("platforms:\n  telegram:\n    enabled: false\n", encoding="utf-8")
+    s.synchronizuj()
+    _zapisz(dane, "jarvo", "jarvo-daily-brief", "2026-11-30_07-53-09", _skrypt("Poranny brief", "☀️ Brief"), zegar[0] - 60)
+    arch.runda(po_nowych=s.raporty)
+    poz = sc.os_watku(db, Czytnik(), _watek(db, "f:jarvo"))["pozycje"]
+    assert [(p["rodzaj"], p["rutyna"], p["tekst"]) for p in poz] == [("rutyna", {"nazwa": "Poranny brief"}, "☀️ Brief")]

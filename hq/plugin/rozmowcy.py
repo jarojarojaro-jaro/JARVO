@@ -161,9 +161,11 @@ class Serwis:
 
     def raporty(self, raporty: Iterable[Mapping]) -> int:
         """Raporty rutyn (raporty.Archiwum: {id, profil, nazwa, ts, tekst, blad}) do wątków rozmówców floty, gdy lustro
-        Hermesa nie miało dokąd trafić. Zwraca liczbę dodanych wpisów."""
+        Hermesa nie miało dokąd trafić. Zwraca liczbę dodanych wpisów. Koordynator (temat General) dostawał raporty
+        tylko lustrem z Telegrama; bez Telegrama (30.11: poranny brief przepadł) jego raporty też idą do wątku."""
+        telegram = telegram_wlaczony(Path(self.dane))
         rozmowcy = {r["profil"]: r for r in self._lista
-                    if r.get("zaplecze") == "hermes" and r.get("profil") and r.get("temat") != "general"}
+                    if r.get("zaplecze") == "hermes" and r.get("profil") and (not telegram or r.get("temat") != "general")}
         dodane = 0
         for rap in sorted(raporty, key=lambda x: float(x["ts"])):
             k = rozmowcy.get(rap.get("profil"))
