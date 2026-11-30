@@ -336,3 +336,13 @@ brakuje usługi z `metadata.jarvo.wymaga` (i dopisuje je do SOUL jako niedostęp
 tokeny `@@…@@` w `config.yaml`, `distribution.yaml` i skillach, wspólne zakazy w `approvals.deny`, `fallback_providers`,
 `DESCRIPTION.md` kategorii, skille z locka z licencjami oraz `cron/jobs.json` (u Wideografa także silnik edytora HQ
 `edytor.py`, `edytor_napisy.js`, `edytor_typografia.js` i kroje `kroje/` w `scripts/`).
+
+Właściciel w tekstach agentów (SOUL, ZASADY, MAPA, skille, szablony w `shared/templates/`) to token z formą przypadka:
+`@@WLASCICIEL@@` mianownik (kto?), `@@WLASCICIEL_D@@` dopełniacz i biernik (kogo?: „do”, „od”, „bez”, „dla”, „zgoda”,
+„decyzja”, „proszę”), `@@WLASCICIEL_C@@` celownik (komu?: „mówię”, „pokazuję”), `@@WLASCICIEL_N@@` narzędnik (z kim?),
+`@@WLASCICIEL_MS@@` miejscownik (o kim?); obok nich `@@WLASCICIEL_MARKA@@` i `@@WLASCICIEL_CEL@@` w SOUL Jarva. Build
+bez nakładki wstawia słowo „właściciel” we właściwej formie („do właściciela”, „mówię właścicielowi”). Nakładka
+prywatna podaje w `fleet.yaml` sekcję `wlasciciel:` z kluczami `imie`, `marka`, `cel` i opcjonalnie
+`odmiana: {d: …, c: …, n: …, ms: …}`: samo `imie` trafia do każdej formy (imię nieodmienne), a `odmiana` daje formy
+imienia odmiennego (brakująca forma = `imie`). Wartości i lista tokenów: `fleetlib.tokeny_wlasciciela`;
+`scripts/validate.py` zgłasza token właściciela spoza tej listy.

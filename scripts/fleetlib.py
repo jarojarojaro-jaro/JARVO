@@ -308,7 +308,7 @@ class Fleet:
     raw: dict
     agents: list[Agent]
     nakladka: Path | None = None              # nakładka prywatna, z której doszli agenci (load_fleet)
-    wlasciciel: dict[str, str] = field(default_factory=dict)   # kim jest właściciel (nakładka; repo jest publiczne)
+    wlasciciel: dict = field(default_factory=dict)   # kim jest właściciel i `odmiana` imienia (nakładka; repo jest publiczne)
 
     @property
     def orchestrator(self) -> str:
@@ -419,12 +419,24 @@ def _plik_nakladki(n: Path, nazwa: str, klucze: set[str]) -> dict:
 # Tożsamość właściciela w SOUL (@@WLASCICIEL@@…): imię, marka i to, za co agent odpowiada, przychodzą z nakładki
 # prywatnej (`wlasciciel:` w jej fleet.yaml), bo publiczne repo nie zna właściciela. Bez nakładki: słowo ogólne.
 WLASCICIEL_DOMYSLNIE = {"imie": "właściciel", "marka": "", "cel": "jego firma ma rosnąć"}
+# Przypadki w zdaniach: @@WLASCICIEL@@ to mianownik (kto?), pozostałe formy mają tokeny @@WLASCICIEL_D@@ (dopełniacz
+# i biernik, kogo?: obie formy rzeczownika męskoosobowego są równe, więc jeden token), @@WLASCICIEL_C@@ (celownik,
+# komu?), @@WLASCICIEL_N@@ (narzędnik, z kim?) i @@WLASCICIEL_MS@@ (miejscownik, o kim?). Nakładka z samym `imie`
+# daje to imię w każdej formie (imię nieodmienne); odmianę imienia podaje `odmiana: {d: …, c: …, n: …, ms: …}`.
+WLASCICIEL_ODMIANA = {"d": "właściciela", "c": "właścicielowi", "n": "właścicielem", "ms": "właścicielu"}
+WLASCICIEL_KLUCZ_ODMIANY = "odmiana"
 
 
 def tokeny_wlasciciela(fleet: "Fleet") -> dict[str, str]:
-    w = {**WLASCICIEL_DOMYSLNIE, **{k: " ".join(str(v).split()) for k, v in fleet.wlasciciel.items() if v}}
-    return {"WLASCICIEL": w["imie"], "WLASCICIEL_MARKA": f" (marka {w['marka']})" if w["marka"] else "",
-            "WLASCICIEL_CEL": w["cel"]}
+    def czysty(v) -> str:
+        return " ".join(str(v or "").split())
+    dane = {k: v for k, v in fleet.wlasciciel.items() if k != WLASCICIEL_KLUCZ_ODMIANY}
+    w = {**WLASCICIEL_DOMYSLNIE, **{k: czysty(v) for k, v in dane.items() if v}}
+    podane = fleet.wlasciciel.get(WLASCICIEL_KLUCZ_ODMIANY) or {}
+    formy = {k: czysty(podane.get(k)) or (w["imie"] if dane.get("imie") else domyslna)
+             for k, domyslna in WLASCICIEL_ODMIANA.items()}
+    return {"WLASCICIEL": w["imie"], **{f"WLASCICIEL_{k.upper()}": v for k, v in formy.items()},
+            "WLASCICIEL_MARKA": f" (marka {w['marka']})" if w["marka"] else "", "WLASCICIEL_CEL": w["cel"]}
 
 
 def _agent(entry: dict, root: Path | None = None) -> Agent:
@@ -466,9 +478,17 @@ def load_fleet(path: Path | None = None, nakladka: Path | None = _Z_ENV) -> Flee
     if n is not None:
         dane = _plik_nakladki(n, "fleet.yaml", {"agents", "wlasciciel"})
         wpisy = list(dane.get("agents") or [])
-        wlasciciel = {str(k): str(v) for k, v in (dane.get("wlasciciel") or {}).items()}
+        wlasciciel = {str(k): v for k, v in (dane.get("wlasciciel") or {}).items()}
+        odmiana = wlasciciel.pop(WLASCICIEL_KLUCZ_ODMIANY, None) or {}
         if set(wlasciciel) - set(WLASCICIEL_DOMYSLNIE):
-            raise SystemExit(f"nakładka {n}: wlasciciel ma tylko {', '.join(WLASCICIEL_DOMYSLNIE)}")
+            raise SystemExit(f"nakładka {n}: wlasciciel ma tylko {', '.join(WLASCICIEL_DOMYSLNIE)} "
+                             f"i {WLASCICIEL_KLUCZ_ODMIANY}")
+        if not isinstance(odmiana, dict) or set(map(str, odmiana)) - set(WLASCICIEL_ODMIANA):
+            raise SystemExit(f"nakładka {n}: wlasciciel.{WLASCICIEL_KLUCZ_ODMIANY} to mapa form imienia z kluczami "
+                             f"{', '.join(WLASCICIEL_ODMIANA)}")
+        wlasciciel = {k: str(v) for k, v in wlasciciel.items()}
+        if odmiana:
+            wlasciciel[WLASCICIEL_KLUCZ_ODMIANY] = {str(k): str(v) for k, v in odmiana.items() if v}
         publiczni = {a.name for a in agents}
         for entry in wpisy:
             if entry.get("name") in publiczni:

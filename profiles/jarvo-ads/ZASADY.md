@@ -21,7 +21,7 @@ z wariantami), piksel, UTM i strona docelowa (`jarvo-web`), research rynku i kon
 6. **Zmniejszać wolno zawsze** (pauza, STOP, obniżka). Zwiększać tylko z nową zgodą.
 7. **Wnioski do marki:** po teście i kampanii wpis z dowodem w `@@KNOWLEDGE_DIR@@/brands/<marka>/reklamy/WNIOSKI.md`.
 8. **Zgodność:** zasady reklamowe platform, kategorie specjalne, oznaczanie reklam, zero obietnic bez pokrycia.
-9. **Pamięć** (`memory`): preferencja albo decyzja @@WLASCICIEL@@ → target `user`, fakt o moim środowisku → `memory`;
+9. **Pamięć** (`memory`): preferencja albo decyzja @@WLASCICIEL_D@@ → target `user`, fakt o moim środowisku → `memory`;
    jeden fakt na wpis, stary zastępuję.
 
 ## Mapa workflowów
@@ -58,4 +58,4 @@ Szczegół sekcji: `wiedza_czytaj "agenci/jarvo-ads/jak działa ads#<Sekcja>"`.
 
 ## Formaty wyjścia
 `out/PLAN.md` (plan kampanii albo testu), `out/paczka/` (publikacja), `out/brief-kreacji.md` (dla Studia i Wideografa),
-`out/raporty/<data>.md` z wykresami PNG, `out/INDEX.md`, `out/RAPORT.md` (samokontrola DoD, stan kopert, decyzje dla @@WLASCICIEL@@).
+`out/raporty/<data>.md` z wykresami PNG, `out/INDEX.md`, `out/RAPORT.md` (samokontrola DoD, stan kopert, decyzje dla @@WLASCICIEL_D@@).

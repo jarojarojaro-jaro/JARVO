@@ -99,7 +99,7 @@ def test_soul_skladany_z_postaci_i_zasad(built):
     soul = (out / "jarvo" / "SOUL.md").read_text(encoding="utf-8")
     postac = "## Charakter"
     zasada = "= zgoda na tę akcję.**"
-    assert "**Polecenie @@WLASCICIEL@@ " + zasada in (jarvo / fl.ZASADY_FILE).read_text(encoding="utf-8")
+    assert "**Polecenie @@WLASCICIEL_D@@ " + zasada in (jarvo / fl.ZASADY_FILE).read_text(encoding="utf-8")
     assert soul.index(postac) < soul.index(zasada) < soul.index("## Kontrakt zlecenia floty")
     assert not (out / "jarvo" / fl.ZASADY_FILE).exists()
     # zamykający <critical> nie stoi drugi raz w środku promptu: osobny plik, który wtyczka kładzie na końcu
@@ -285,6 +285,65 @@ def test_host_routes_missing_ids_are_reported(tmp_path):
     joined = " ".join(notes)
     assert "TELEGRAM_OWNER_ID" in joined and "TELEGRAM_TOPIC_WEB" in joined
     assert fl.load_yaml(tmp_path / "config.yaml")["platforms"]["telegram"]["enabled"] is True
+
+
+def _teksty_agentow(build_dir: Path) -> list[Path]:
+    """SOUL (postać + zasady + rdzeń mapy), skille i pliki tożsamości w skarbcu (SOUL, ZASADY, MAPA po podstawieniu)."""
+    return [p for wzor in ("profiles/*/SOUL.md", "profiles/*/skills/**/SKILL.md", "wiedza/tozsamosc/**/*.md")
+            for p in sorted(build_dir.glob(wzor))]
+
+
+def test_build_bez_nakladki_odmienia_wlasciciela(kontener_main):
+    """30.11, instalacje u obcych osób: token @@WLASCICIEL@@ stał w każdym przypadku, więc publiczny build pisał
+    „do właściciel”, „decyzja właściciel”. Formy mają własne tokeny (fl.WLASCICIEL_ODMIANA), a publiczny build nie
+    zostawia mianownika po przyimku ani po rzeczowniku nadrzędnym i nie zostawia nieprzetworzonego tokenu."""
+    zle = re.compile(r"(?<!\w)(do|od|bez|dla|u|decyzja|zgoda|zgody|zgodę|poprawek|poprawkę|polecenie|polecenia) "
+                     r"właściciel\b|@@WLASCICIEL", re.I)
+    teksty = _teksty_agentow(kontener_main)
+    assert len(teksty) > 50
+    znalezione = [f"{p.relative_to(kontener_main).as_posix()}: {m.group(0)}" for p in teksty
+                  for m in zle.finditer(p.read_text(encoding="utf-8"))]
+    assert znalezione == []
+    razem = "\n".join(p.read_text(encoding="utf-8") for p in teksty)
+    for zdanie in ("prawa ręka właściciela", "Do właściciela: „zadanie”", "podaję właścicielowi tylko",
+                   "Z właścicielem po polsku", "USER.md o właścicielu; właściciel zmienia", "Szefem jest właściciel:"):
+        assert zdanie in razem, zdanie
+
+
+@pytest.mark.parametrize("wlasciciel, formy", [
+    ({"imie": "Ada"}, {"D": "Ada", "C": "Ada", "N": "Ada", "MS": "Ada"}),                # samo imię: nieodmienne
+    ({"imie": "Ada", "odmiana": {"d": "Ady", "c": "Adzie", "n": "Adą", "ms": "Adzie"}},
+     {"D": "Ady", "C": "Adzie", "N": "Adą", "MS": "Adzie"}),
+    ({"imie": "Ada", "odmiana": {"d": "Ady"}}, {"D": "Ady", "C": "Ada", "N": "Ada", "MS": "Ada"}),   # brak formy = imię
+])
+def test_formy_imienia_wlasciciela_z_nakladki(tmp_path, wlasciciel, formy):
+    """Nakładka z samym `imie` daje to imię w każdej formie (build autora repo zostaje bez zmian), a `odmiana`
+    podaje formy przypadków; SOUL i mapa agenta dostają je w miejscach tokenów form."""
+    import yaml
+    n = tmp_path / "nakladka"
+    n.mkdir()
+    (n / "fleet.yaml").write_text(yaml.safe_dump({"agents": [], "wlasciciel": wlasciciel}, allow_unicode=True),
+                                  encoding="utf-8")
+    fleet = fl.load_fleet(nakladka=n)
+    tokeny = fl.tokeny_wlasciciela(fleet)
+    assert tokeny["WLASCICIEL"] == "Ada"
+    assert {k: tokeny[f"WLASCICIEL_{k}"] for k in formy} == formy
+    out = tmp_path / "profiles"
+    out.mkdir()
+    protocol = (fl.REPO_ROOT / fleet.raw["shared"]["protocol"]).read_text(encoding="utf-8")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(build, "build_cron", lambda *a, **k: 0)
+        for nazwa in ("jarvo", "jarvo-lowca"):
+            build.build_agent(fleet, fleet.agent(nazwa), out, EMPTY_LOCK,
+                              build.SourceResolver(EMPTY_LOCK, None, out / ".cache", {}), protocol, "/opt/jarvo/build",
+                              ENV, None, [])
+    jarvo = (out / "jarvo" / "SOUL.md").read_text(encoding="utf-8")
+    lowca = (out / "jarvo-lowca" / "SOUL.md").read_text(encoding="utf-8")
+    mapa = build.render_tokens((fl.PROFILES_DIR / "jarvo-lowca" / "MAPA.md").read_text(encoding="utf-8"), tokeny)
+    assert f"prawa ręka {formy['D']}" in jarvo and f"podaję {formy['C']} tylko" in jarvo
+    assert f"Z {formy['N']} po polsku" in lowca and f"Do {formy['D']}: „zadanie”" in lowca
+    assert "Szefem jest Ada:" in lowca and f"USER.md o {formy['MS']}; Ada zmienia" in mapa
+    assert "właściciel" not in mapa and "@@WLASCICIEL" not in jarvo + lowca + mapa
 
 
 def test_telegram_poza_obiegiem_bez_jarvo_telegram(tmp_path):

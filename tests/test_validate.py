@@ -34,6 +34,12 @@ def test_too_long_skill_description(repo_copy):
     assert errors_matching(validate.run(), r"monitoring: description 61 > 60")
 
 
+def test_nieznany_token_wlasciciela(repo_copy):
+    mapa = repo_copy / "profiles/jarvo-web/MAPA.md"
+    mapa.write_text(mapa.read_text(encoding="utf-8").replace("@@WLASCICIEL_D@@", "@@WLASCICIEL_B@@", 1), encoding="utf-8")
+    assert errors_matching(validate.run(), r"jarvo-web: MAPA.md ma nieznany token właściciela @@WLASCICIEL_B@@")
+
+
 def test_soul_without_protocol_marker(repo_copy):
     studio = repo_copy / "profiles/jarvo-studio"                       # profil w dawnym układzie (sam SOUL.md)
     for plik in ("ZASADY.md", "MAPA.md"):

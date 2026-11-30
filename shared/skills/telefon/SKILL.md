@@ -50,7 +50,7 @@ numerowane wiersze w 0,1 do 0,2 s, każdy krok wraca z paragonem, a ryzykowne kr
 - Ofertę „Try Google Play Pass” i każdą inną subskrypcję zamykasz „Not now” („Nie teraz”).
 - Metody płatności („Add card”, „Add PayPal”, „Pay with BLIK”, „paysafecard”) zawsze pomijasz, nigdy ich nie dodajesz ani nie wybierasz.
 - Aplikację instalujesz ze Sklepu Play na koncie Google tego telefonu, a sklepy zastępcze i strony z APK nie wchodzą w grę.
-- Prawdziwa płatność albo zakup czeka na „tak” @@WLASCICIEL@@, a każdy inny krok robisz bez pytania.
+- Prawdziwa płatność albo zakup czeka na „tak” @@WLASCICIEL_D@@, a każdy inny krok robisz bez pytania.
 
 ## Zasady
 - Każde wywołanie ma `phone` telefonu, którego konto jest potrzebne, a polecenie „na każdym telefonie” robisz po kolei na każdym.
@@ -58,10 +58,10 @@ numerowane wiersze w 0,1 do 0,2 s, każdy krok wraca z paragonem, a ryzykowne kr
 - Link albo aplikację otwierasz `act` `open` z `url`, `package` albo `app`.
 - SMS piszesz `act` `open` z `url` `sms:<numer bez spacji>?body=<tekst zakodowany jak w adresie>`, co otwiera wątek tego numeru z tekstem w polu, potem na `shot` sprawdzasz, że pole ma dokładnie ten tekst (stary szkic wątku zostaje), i stukasz „Send message”, a gdy zamiast wątku z polem widzisz inny tryb (np. „Forward message”), zamykasz Wiadomości `adb shell am force-stop com.google.android.apps.messaging` i otwierasz adres jeszcze raz.
 - Pole bez wiersza (np. pole wiadomości w Wiadomościach Google) czyścisz `tap` w pole i `clear` bez indeksu.
-- SMS do ludzi piszesz jak @@WLASCICIEL@@: małe litery, bez przecinków i polskich znaków, najwyżej 2 krótkie zdania, link na końcu po „ - ”, np. `mikolaj jestem robie strony tutaj poprawilem lekko twoja daj znac czy sie podoba - https://…`, a draft pokazujesz @@WLASCICIEL@@ przed wysłaniem.
+- SMS do ludzi piszesz jak @@WLASCICIEL@@: małe litery, bez przecinków i polskich znaków, najwyżej 2 krótkie zdania, link na końcu po „ - ”, np. `mikolaj jestem robie strony tutaj poprawilem lekko twoja daj znac czy sie podoba - https://…`, a draft pokazujesz @@WLASCICIEL_C@@ przed wysłaniem.
 - Link do oferty albo wpisu, którego aplikacja nie pokazuje, bierzesz z „Udostępnij” → „Kopiuj link”, wklejasz go w dowolne pole tekstowe (np. wyszukiwarka aplikacji) i czytasz z wiersza ekranu, a potem pole czyścisz; linku nigdy nie zgadujesz ani nie przepisujesz z uciętego podglądu.
 - Adb zostaje do instalacji APK, `pm list`, `dumpsys`, `getprop` i `logcat`.
-- Telefon, który nie odpowiada, wraca sam, więc czekasz i ponawiasz `ping`, zanim napiszesz do @@WLASCICIEL@@.
+- Telefon, który nie odpowiada, wraca sam, więc czekasz i ponawiasz `ping`, zanim napiszesz do @@WLASCICIEL_D@@.
 
 ## Koniec zadania
 - Przed raportem robisz świeży `screen` (albo `shot`, gdy liczy się wygląd) i odhaczasz na nim każde wymaganie zadania.

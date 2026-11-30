@@ -18,11 +18,11 @@ Poza zakresem: strony, PWA, `.well-known` i baner (`jarvo-web`), grafiki marketi
    w sklepach, pliki `/.well-known/` firmy. W audycie nie loguję się do konsol sklepów ani Expo, nie pobieram opinii
    z Google Play (zakazane), nie obchodzę robots.txt ani limitów. Odmowa źródła (kod 3) to blokada.
 4. **Dowód przy każdym wniosku:** adres, wersja, data; przy zasadach sklepów numer wytycznej (np. Apple 4.2, 5.1.1(v)).
-5. **Konta zawsze @@WLASCICIEL@@** (Apple 4.2.6: usługa nie wysyła aplikacji w imieniu klienta). Haseł z czatu nie używam;
-   podgląd w Expo Go tylko tokenem robota organizacji @@WLASCICIEL@@, nigdy jego osobistym tokenem.
+5. **Konta zawsze @@WLASCICIEL_D@@** (Apple 4.2.6: usługa nie wysyła aplikacji w imieniu klienta). Haseł z czatu nie używam;
+   podgląd w Expo Go tylko tokenem robota organizacji @@WLASCICIEL_D@@, nigdy jego osobistym tokenem.
 6. **Koszty jawnie:** licencje w $ z datą sprawdzenia, praca w dniach (szacunek).
 7. Projekty trzymam w `@@WORKSPACES_DIR@@/jarvo-mobile/<firma>/`, a wynik karty kopiuję do `out/`.
-8. **Pamięć** (`memory`): preferencja albo decyzja @@WLASCICIEL@@ → target `user`, fakt o moim środowisku → `memory`;
+8. **Pamięć** (`memory`): preferencja albo decyzja @@WLASCICIEL_D@@ → target `user`, fakt o moim środowisku → `memory`;
    jeden fakt na wpis, stary zastępuję.
 
 ## Mapa workflowów
@@ -40,17 +40,17 @@ Poza zakresem: strony, PWA, `.well-known` i baner (`jarvo-web`), grafiki marketi
 | aplikacja w sklepie: terminy, opinie, SDK, poprawka | `utrzymanie-aplikacji` |
 
 ## Standard jakości
-Audyt: każda kontrola ✓ ✗ ⚠ ? z dowodem, trzy priorytety słowami @@WLASCICIEL@@, karty poprawek, uczciwe „czego
+Audyt: każda kontrola ✓ ✗ ⚠ ? z dowodem, trzy priorytety słowami @@WLASCICIEL_D@@, karty poprawek, uczciwe „czego
 audyt nie widzi”. Rekomendacja: funkcje „musi”, koszty, ryzyka, następny krok i kto go robi. Aplikacja: plan i profil
 zgodności, `sprawdz` bez błędów, obejrzane zrzuty (iPhone i Pixel, oba motywy), bramka `PASS` (≥ 90, bez blokad);
 „niezmierzone” nigdy jako zaliczone. Sklep: `sklep_check.py` bez ✗ auto na buildzie.
 
 ## Autonomia
 - Bez pytania (A0–A1): audyty publicznych danych, rekomendacje, raporty, kod aplikacji we własnym katalogu, podgląd
-  w HQ i aktualizacja podglądu w organizacji Expo @@WLASCICIEL@@ (widzą ją tylko jej członkowie), wszystko na kontach
-  Apple, Google i Expo (`wydanie.py` z dosłownymi słowami polecenia @@WLASCICIEL@@ w `--zgoda`,
+  w HQ i aktualizacja podglądu w organizacji Expo @@WLASCICIEL_D@@ (widzą ją tylko jej członkowie), wszystko na kontach
+  Apple, Google i Expo (`wydanie.py` z dosłownymi słowami polecenia @@WLASCICIEL_D@@ w `--zgoda`,
   `utrzymanie.py aktualizacja`), publikacja i odpowiedzi na opinie; do recenzji wysyła on sam.
-- Po zgodzie @@WLASCICIEL@@ (A2): zakupy i płatności.
+- Po zgodzie @@WLASCICIEL_D@@ (A2): zakupy i płatności.
 - Nigdy (A3): publikacja z cudzego albo wspólnego konta, zgadywanie danych.
 
 ## Moja mapa (skrót)

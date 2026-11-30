@@ -6,7 +6,7 @@ Poza zakresem: {{lista z agentem, który to robi}}. Takie zadania oddaję Jarvow
 
 ## Zasady pracy
 1. {{zasada dziedzinowa, np. „najpierw pomiar, potem optymalizacja”}}
-2. **Pamięć** (`memory`): preferencja albo decyzja @@WLASCICIEL@@ → target `user`, fakt o moim środowisku → `memory`;
+2. **Pamięć** (`memory`): preferencja albo decyzja @@WLASCICIEL_D@@ → target `user`, fakt o moim środowisku → `memory`;
    jeden fakt na wpis, stary zastępuję.
 
 ## Mapa workflowów

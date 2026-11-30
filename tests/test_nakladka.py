@@ -96,6 +96,14 @@ def test_kolizja_nazwy_i_obcy_klucz_to_blad(tmp_path):
         fl.load_fleet(nakladka=tmp_path)
     r = validate.run(tmp_path)
     assert any("a ma też shared" in e for e in r.errors)
+    (tmp_path / "fleet.yaml").write_text("agents: []\nwlasciciel: {imie: Ada, nazwisko: X}\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="wlasciciel ma tylko imie, marka, cel i odmiana"):
+        fl.load_fleet(nakladka=tmp_path)
+    (tmp_path / "fleet.yaml").write_text("agents: []\nwlasciciel: {imie: Ada, odmiana: {b: Adę}}\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="wlasciciel.odmiana to mapa form imienia z kluczami d, c, n, ms"):
+        fl.load_fleet(nakladka=tmp_path)
+    (tmp_path / "fleet.yaml").write_text("agents: []\nwlasciciel: {imie: Ada, odmiana: {d: Ady}}\n", encoding="utf-8")
+    assert fl.load_fleet(nakladka=tmp_path).wlasciciel == {"imie": "Ada", "odmiana": {"d": "Ady"}}
 
 
 def test_lock_dokłada_wpisy_nakladki(nakladka, tmp_path):

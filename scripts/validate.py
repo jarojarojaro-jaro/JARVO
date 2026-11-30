@@ -217,6 +217,16 @@ def zbudowany_prompt(fleet: fl.Fleet, a: fl.Agent, protocol: str) -> str:
     return re.sub(r"@@[A-Z_]+@@", "x" * DLUGOSC_SCIEZKI, zbudowany)
 
 
+def check_tokeny_wlasciciela(nazwa: str, katalog: Path, znane: set[str], r: Report) -> None:
+    """Token właściciela spoza `fl.tokeny_wlasciciela` (literówka w formie przypadka, np. @@WLASCICIEL_B@@) zostałby
+    w tekście agenta nieprzetworzony: build podstawia tylko znane formy."""
+    for plik in sorted(katalog.rglob("*.md")):
+        obce = sorted(set(re.findall(r"@@(WLASCICIEL[A-Z_]*)@@", plik.read_text(encoding="utf-8", errors="ignore"))) - znane)
+        if obce:
+            r.err(f"{nazwa}: {plik.relative_to(katalog).as_posix()} ma nieznany token właściciela "
+                  f"{', '.join(f'@@{t}@@' for t in obce)} (znane: {', '.join(f'@@{t}@@' for t in sorted(znane))})")
+
+
 def check_mapa(fleet: fl.Fleet, a: fl.Agent, soul: str, r: Report) -> None:
     """Mapa agenta (docs/WIEDZA.md §2b): orkiestrator ma ją zawsze, a każdy agent w układzie Jarva (z ZASADY.md) też.
     MAPA.md ⇔ znacznik `<!-- Jarvo:MAPA -->` w ZASADY.md (w SOUL.md postaci nie), sekcje tylko z wiedza/mapa.py SEKCJE
@@ -1114,8 +1124,11 @@ def run(nakladka: Path | None = None) -> Report:
     check_routing(fleet, r)
     check_services(fleet, r)
     own: dict[str, set[str]] = {}
+    tokeny_wlasciciela = set(fl.tokeny_wlasciciela(fleet))
+    check_tokeny_wlasciciela("shared", fl.SHARED_DIR, tokeny_wlasciciela, r)
     for a in fleet.active():
         own[a.name] = check_profile(fleet, a, protocol, r)
+        check_tokeny_wlasciciela(a.name, a.dir, tokeny_wlasciciela, r)
     check_lock(fleet, own, r)
     check_skan_wyjatki(r)
     check_zrodla(r)

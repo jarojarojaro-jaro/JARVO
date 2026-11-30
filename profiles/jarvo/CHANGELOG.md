@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- W instalacji bez prywatnej nakładki słowo „właściciel” w moich tekstach i notatkach Mózgu ma właściwy przypadek („do właściciela”, „mówię właścicielowi”), a imię z nakładki może mieć podaną odmianę (`odmiana` w sekcji `wlasciciel`).
 - W zdaniu pierwszego spotkania znak po podkreślonym kawałku zostaje przy nim także na telefonie.
 - Link do notatki Mózgu otwarty w nowej karcie otwiera tę notatkę.
 - Pierwsza sesja u twórcy porównuje twórców z jego niszy i nie szuka klientów firmowych, a zadanie bez wyniku kończy się jednym zdaniem w podsumowaniu (skill `pierwsza-sesja` 1.2.0).

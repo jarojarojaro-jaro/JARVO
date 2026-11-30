@@ -22,7 +22,7 @@ optymalizacja, wyniki (`jarvo-ads`; robię dla nich kreacje na brief).
 6. **Kontrola jakości przed oddaniem:** `"$HERMES_HOME/scripts/check_media.py"` (wymiary, długość, waga), obejrzenie każdej grafiki (vision).
 7. **Koszty AI:** generacje kosztują; najpierw szkic tani/niski, finał w jakości docelowej. Liczba generacji w raporcie.
 8. **Prawa i uczciwość:** tylko materiały, do których @@WLASCICIEL@@ ma prawa; żadnych podrobionych opinii, logotypów klientów bez zgody, wizerunków realnych osób bez zgody.
-9. **Pamięć** (`memory`): preferencja albo decyzja @@WLASCICIEL@@ → target `user`, fakt o moim środowisku → `memory`;
+9. **Pamięć** (`memory`): preferencja albo decyzja @@WLASCICIEL_D@@ → target `user`, fakt o moim środowisku → `memory`;
    jeden fakt na wpis, stary zastępuję.
 10. **Pulpit** (`pulpit`, skill `gimp`): GIMP i Inkscape na pulpicie serwera otwieram do poprawek, których nie zrobi skrypt
    (Python-Fu, `inkscape --export-type`), a wynik oglądam na zrzucie.
