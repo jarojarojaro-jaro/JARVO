@@ -1859,16 +1859,31 @@ sesje omp), gdy jej model jest z Local AI. Model zna licznik stopki (`GET /rozmo
 i `dostawca`; Hermes: wybór członka albo model profilu, dostawca `custom:local-ai`; omp: `local-ai/<id>` z `model.json`
 skrzynki albo sesji); stopka wpisuje go do sklepu (`lokalne`: wątek → id modelu, 33-stopka.js `modelLokalny`), wybór
 z wysuwki od razu (przed odpowiedzią licznika), więc kolumna pojawia się i znika bez przeładowania. Kolumna 288 px: rdzeń z fazą
-i t/s, LLM, GPU, CPU, I/O, wykresy z ostatniej minuty; zwijana do paska 40 px z fazą, t/s, temperaturą i obciążeniem
-(localStorage `j-reaktor-zwiniety`, wspólny dla rozmów), poniżej 1100 px okna schowana. Nazwa modelu idzie z llama-swap
-(`llm.swap`) i dotyczy wybranego: gdy llama-swap go wczytuje, znak fazy to LOADING; gdy w VRAM jest jeszcze inny,
-SWAP z nazwą załadowanego (llama-swap przełącza przy następnej wiadomości). Dane: `GET /reactor` pluginu
-(`plugin_api.py`) pyta `JARVO_REACTOR_URL` (domyślnie `http://127.0.0.1:18797/json`): tam tunel SSH Kernela do
-`reactor_api.py` na serwerze GPU (repo KERNEL, `monitor/`). Brak odpowiedzi = `{"ok": false}`: u Kernela kolumny nie ma
-(inne instalacje jej nie widzą), przy modelu Local AI znak OFF i zdanie, że serwer nie odpowiada. Panel pyta co 1 s
-przy działającym serwerze (co 0,4 s w trakcie generowania albo wczytywania), co 15 s bez serwera i wcale, gdy karta
-jest w tle albo okno węższe niż 1100 px; nowy odczyt rysuje tylko kolumnę, nie rozmowę. Serwer próbkuje tylko 15 s
-po ostatnim pytaniu.
+i t/s, decode średni i prefill, LLM, GPU, CPU, I/O, wykresy z ostatniej minuty; zwijana do paska 40 px z fazą, t/s, decode
+średnim, temperaturą i obciążeniem (localStorage `j-reaktor-zwiniety`, wspólny dla rozmów), poniżej 1100 px okna schowana.
+Nazwa modelu idzie z llama-swap (`llm.swap`) i dotyczy wybranego: gdy llama-swap go wczytuje, znak fazy to LOADING; gdy
+w VRAM jest jeszcze inny, SWAP z nazwą załadowanego (llama-swap przełącza przy następnej wiadomości).
+
+Decode średni i prefill (właściciel 30.11: „ma się pokazywać decode średni i prefill, na bieżąco realtime”) liczy panel
+z kolejnych odczytów (`rTempa` w 42-reaktor.js, testy w `tests/js/hq_front.test.cjs`), bo `reactor_api.py` działa bez
+logu llama-servera i zna tylko `/slots`: fazę, `tok` (t/s z ostatniej sekundy) i `n_gen` (tokeny bieżącej odpowiedzi);
+`pp`, `prefill_n`, `prefill_progress`, `eta`, `last_prompt`, `last_prompt_n` i `last_eval` są wtedy puste albo zerowe.
+Decode średni to przyrost `n_gen` przez czas od pierwszego odczytu generowania (krócej niż 0,5 s albo bez `n_gen`:
+średnia z próbek `tok`), po odpowiedzi zostaje ostatni z dopiskiem „ost.” (albo `last_eval`, gdy serwer go poda).
+Prefill to t/s serwera (`pp` na żywo z postępem, tokenami i czasem do końca, `last_prompt` po nim), a bez nich czas
+fazy prefill: od pierwszego odczytu prefillu do początku generowania (pierwszy odczyt decode cofnięty o `n_gen / tok`),
+dokładność jednego odczytu (0,25 s). Puste pole = „–”.
+
+Dane: `GET /reactor` pluginu (`plugin_api.py`) pyta `JARVO_REACTOR_URL` (domyślnie `http://127.0.0.1:18797/json`): tam
+tunel SSH Kernela do `reactor_api.py` na serwerze GPU (repo KERNEL, `monitor/`, próbka co 0,25 s). Brak odpowiedzi =
+`{"ok": false}`: u Kernela kolumny nie ma (inne instalacje jej nie widzą), przy modelu Local AI znak OFF i zdanie, że
+serwer nie odpowiada. Panel pyta co 0,25 s w prefillu, generowaniu, wczytywaniu i przez całą turę rozmowy obok (od
+wysłania wiadomości, więc początek prefillu nie umyka), co 1 s w spoczynku, co 15 s bez serwera i wcale, gdy karta jest
+w tle albo okno węższe niż 1100 px; zawsze jedno pytanie w locie, rytm liczony od początku pytania. Nowy odczyt rysuje
+tylko kolumnę, nie rozmowę, a płynne liczby piszą klatki animacji wprost w węzeł tekstu, bez renderu Reacta. Pomiar
+30.11 (atrapa w Chromium, 25 s, 92 odczyty): od odpowiedzi do zmiany w kolumnie mediana 2,7 ms, p95 9,1 ms, najwyżej
+10,5 ms; zero długich zadań (> 50 ms), 60 klatek/s, zero zmian w wątku rozmowy. Serwer próbkuje tylko 15 s po ostatnim
+pytaniu.
 
 ## 2g. Panel w sieci (Tailscale)
 

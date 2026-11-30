@@ -318,7 +318,7 @@ function WidokRozmowcy({ klucz }) {
 function ZReaktorem({ watekId, rozmowca, zawsze }) {
   const lokalny = useSklep((s) => (s.lokalne && s.lokalne[watekId]) || "");
   return html`<div class="j-z-reaktorem"><${Watek} key=${watekId} id=${watekId || undefined} rozmowca=${rozmowca}/>
-    ${(zawsze || lokalny) && html`<${Leniwy} pakiet="reaktor" nazwa="ReaktorBok" model=${lokalny}/>`}</div>`;
+    ${(zawsze || lokalny) && html`<${Leniwy} pakiet="reaktor" nazwa="ReaktorBok" model=${lokalny} watek=${watekId}/>`}</div>`;
 }
 
 // Mózg Jarva (#/mozg): pakiet „mozg” (63-mozg.js, MozgWidok) dopiero po wejściu w widok

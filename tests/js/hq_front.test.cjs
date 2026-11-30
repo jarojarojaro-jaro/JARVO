@@ -11,15 +11,15 @@ const assert = require("assert");
 
 const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
-  "13-markdown.js", "14-czas.js", "15-os.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "64-raporty.js", "65-os-floty.js"];
+  "13-markdown.js", "14-czas.js", "15-os.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "42-reaktor.js", "64-raporty.js", "65-os-floty.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {} };\n`;
-const PO = "\n;({ T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez });";
+const PO = "\n;({ T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
 const M = vm.runInContext(kod, kontekst, { filename: "hq-front.js" });
-const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym,
+const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, rTempa,
   osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez } = M;
 
 let ile = 0;
@@ -1029,6 +1029,38 @@ test("Stopka: model Local AI rozmowy (REACTOR obok rozmowy) z licznika Hermesa i
   const s2 = zLokalnym(s1, "w2", { model: "local-ai/qwen3.8-27b", dostawca: "local-ai" });
   eq(s2.lokalne, { w1: "inkling-2-mini", w2: "qwen3.8-27b" });
   eq(zLokalnym(s2, "w1", { model: "gpt-5.4", dostawca: "openai-codex" }).lokalne, { w1: "", w2: "qwen3.8-27b" });
+});
+test("REACTOR: decode średni i prefill z odczytów monitora (rTempa)", () => {
+  const krok = (a, t, llm) => rTempa(a, { t, llm });
+  const przebieg = (odczyty) => odczyty.reduce((a, [t, llm]) => krok(a, t, llm), null);
+  // reactor_api.py dziś (tylko /slots): faza, tok i n_gen, bez pól prefillu
+  let a = przebieg([[100, { phase: "idle", tok: 0 }], [100.25, { phase: "prefill", pp: 0 }], [100.5, { phase: "prefill", pp: 0 }]]);
+  eq([a.faza, a.dec, a.pre.zywy, a.pre.s, a.pre.tps], ["prefill", null, true, 0.25, null]);
+  a = krok(a, 101, { phase: "decode", tok: 110, n_gen: 30 });
+  eq([a.pre.zywy, +a.pre.s.toFixed(3), a.dec.zywy, a.dec.sr], [false, 0.477, true, 110]); // koniec prefillu: 101 − 30/110 s
+  a = krok(a, 101.5, { phase: "decode", tok: 125, n_gen: 90 });
+  assert.strictEqual(a.dec.sr, 120);                                                       // (90 − 30) / 0,5 s
+  a = krok(a, 102, { phase: "decode", tok: 118, n_gen: 150 });
+  assert.strictEqual(a.dec.sr, 120);
+  a = krok(a, 102.25, { phase: "idle", tok: 0, n_gen: null, last_eval: null });
+  eq([a.faza, a.dec.zywy, a.dec.sr, a.dec.n, +a.pre.s.toFixed(3)], ["idle", false, 120, 150, 0.477]); // po odpowiedzi zostaje ostatnia
+  // monitor z logiem llama-servera: t/s prefillu, postęp, ETA, a po końcu liczby serwera
+  a = krok(a, 110, { phase: "prefill", pp: 1000, prefill_n: 4000, prefill_progress: 0.5, eta: 4 });
+  eq([a.pre.zywy, a.pre.tps, a.pre.n, a.pre.postep, a.pre.eta, a.dec.sr], [true, 1000, 4000, 0.5, 4, 120]);
+  a = krok(a, 114, { phase: "decode", tok: 100, n_gen: 5, last_prompt: 1100, last_prompt_n: 8000 });
+  eq([a.pre.zywy, a.pre.tps, a.pre.n, a.pre.postep, +a.pre.s.toFixed(2), a.dec.zywy, a.dec.sr], [false, 1100, 8000, null, 3.95, true, 100]);
+  a = krok(a, 115, { phase: "decode", tok: 96, n_gen: 100 });
+  assert.strictEqual(a.dec.sr, 95);
+  // druga odpowiedź bez przerwy w odczytach: n_gen spada = liczenie od nowa
+  a = krok(a, 115.25, { phase: "decode", tok: 90, n_gen: 3 });
+  eq([a.dec.n0, a.dec.sr], [3, 90]);
+  a = krok(a, 116, { phase: "idle", last_eval: 118.4 });
+  eq([a.dec.zywy, a.dec.sr], [false, 118.4]);
+  // braki: bez pól liczby są puste (panel pisze „–”), pusty odczyt nie wywraca liczenia
+  a = przebieg([[5, { phase: "decode" }], [6, { phase: "decode", tok: null, n_gen: "x" }]]);
+  eq([a.dec.sr, a.dec.n], [null, null]);
+  eq(rTempa(null, {}), { faza: "idle", dec: null, pre: null });
+  eq(rTempa(undefined, null), { faza: "idle", dec: null, pre: null });
 });
 
 // ------------------------------------------------------------------------------------------------ okna i wersja

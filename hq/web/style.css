@@ -3016,14 +3016,24 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-r-duza { display: flex; align-items: baseline; gap: 8px; }
 .j-r-duza b { font: 700 40px/44px var(--j-font-mono); letter-spacing: -.02em; color: var(--j-tekst); transition: color .5s, text-shadow .5s; }
 .j-reaktor.is-praca .j-r-duza b { color: var(--j-r-akcent); text-shadow: 0 0 18px color-mix(in srgb, var(--j-r-akcent) 40%, transparent); }
-.j-r-duza span { color: var(--j-tekst-3); font-size: 11px; }
+.j-r-duza > span { color: var(--j-tekst-3); font-size: 11px; }
 .j-r-duza em { margin-left: auto; font-style: normal; font-size: 11px; color: var(--j-tekst-2); }
 .j-r-trzy { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--j-linia); }
-.j-r-trzy span { display: flex; flex-direction: column; padding: 5px 8px; }
-.j-r-trzy span + span { border-left: 1px solid var(--j-linia); }
+.j-r-trzy > span { display: flex; flex-direction: column; padding: 5px 8px; }
+.j-r-trzy > span + span { border-left: 1px solid var(--j-linia); }
 .j-r-trzy b { font: 700 20px/24px var(--j-font-mono); transition: color .5s; }
 .j-r-trzy b small { margin-left: 2px; font-size: 11px; font-weight: 500; color: var(--j-tekst-3); }
 .j-r-trzy em { font-style: normal; font-size: 10px; line-height: 14px; color: var(--j-tekst-3); }
+/* decode średni i prefill (42-reaktor.js RTempa): dwie stałe komórki pod bieżącą prędkością, stała wysokość */
+.j-r-dwie { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--j-linia); }
+.j-r-dwie > span { display: flex; flex-direction: column; min-width: 0; padding: 5px 8px; }
+.j-r-dwie > span + span { border-left: 1px solid var(--j-linia); }
+.j-r-dwie em { font-style: normal; font-size: 10px; line-height: 14px; letter-spacing: .06em; color: var(--j-tekst-3); }
+.j-r-dwie em small { color: var(--j-tekst-3); opacity: .7; }
+.j-r-dwie b { font: 700 18px/22px var(--j-font-mono); color: var(--j-tekst); transition: color .5s; }
+.j-r-dwie b small { margin-left: 3px; font-size: 10px; font-weight: 500; color: var(--j-tekst-3); }
+.j-r-dwie > span > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 14px; color: var(--j-tekst-3); }
+.j-r-dwie > span.is-zywy em { color: var(--j-r-akcent); }
 .j-r-wiersz { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 3px; align-items: center; }
 .j-r-k { color: var(--j-tekst-3); } .j-r-v { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .j-r-seg { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; height: 6px; }

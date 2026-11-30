@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- REACTOR przy modelu Local AI pokazuje na żywo decode średni odpowiedzi i prefill (t/s albo czas, z postępem, gdy serwer go podaje), także w zwiniętym pasku, i odświeża się co 0,25 s w trakcie tury.
 - Krok „myślę” w rozmowie z sesją omp stoi w panelu raz, a nie podwójnie, gdy myśl kończy się tuż po ostatnim kawałku tekstu.
 - `jarvo update --po-kartach` czeka też na tury agentów spoza panelu (budzenie z tablicy, rutyna), które widać w `praca.json`.
 - Telegram jest poza obiegiem: brama go nie łączy, rutyny raportują do panelu, a włącza go tylko `JARVO_TELEGRAM=1`.

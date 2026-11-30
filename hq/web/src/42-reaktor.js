@@ -3,43 +3,97 @@
 // WidokRozmowcy, `model` = id wybranego modelu w llama-swap). Dane: GET /reactor pluginu (plugin_api.py), a ten pyta
 // reactor_api.py po tunelu SSH Kernela. Serwer wyłączony albo brak tunelu = {ok: false}: u Kernela kolumny nie ma,
 // przy wybranym modelu lokalnym kolumna mówi, że serwer nie odpowiada (pytamy wtedy co 15 s). Przy działającym
-// serwerze co 1 s, w trakcie generowania co 0,4 s; kolumna schowana (wąskie okno) albo karta w tle = bez pytań.
+// serwerze co 1 s, w trakcie prefillu, generowania i wczytywania co 0,25 s (tyle próbkuje reactor_api.py); zawsze
+// jedno pytanie w locie, kolumna schowana (wąskie okno) albo karta w tle = bez pytań.
 // Liczby płyną między odczytami (requestAnimationFrame), kolor dużej liczby i wykresu idzie za prędkością.
 // Właściciel 30.11: „pokazywał się ten reactor u nas na czacie z boku”, „bez scrolla”, „przyjemne dla oka, ale nie
-// za mocno; kolorki, szczególnie jak zapierdala, realtime”; „wybieram np. Inklinga i od razu otwiera się REACTOR”.
-const ReaktorDane = { GIB: 2 ** 30, SWIEZE_MS: 5000, CO_MS: 1000, CO_PRACA_MS: 400, CO_OFF_MS: 15000, CO_UKRYTY_MS: 3000,
-  UKRYTY: "(max-width: 1100px)", ZWINIETY: "j-reaktor-zwiniety" };
+// za mocno; kolorki, szczególnie jak zapierdala, realtime”; „wybieram np. Inklinga i od razu otwiera się REACTOR”;
+// „ma się pokazywać decode średni i prefill, na bieżąco realtime, wszystko mega wydajne”.
+const ReaktorDane = { GIB: 2 ** 30, SWIEZE_MS: 5000, CO_MS: 1000, CO_PRACA_MS: 250, CO_OFF_MS: 15000, CO_UKRYTY_MS: 3000,
+  UKRYTY: "(max-width: 1100px)", ZWINIETY: "j-reaktor-zwiniety", SR_MIN_S: 0.5 };
 
-// undefined = jeszcze bez odpowiedzi, null = serwer nie odpowiada, obiekt = świeży odczyt
-function useReaktor() {
+// Decode średni i prefill odpowiedzi z kolejnych odczytów (`t` serwera w sekundach). reactor_api.py bez logu
+// llama-servera zna tylko /slots: fazę, `tok` (t/s z ostatniej sekundy) i `n_gen` (tokeny bieżącej odpowiedzi), a pola
+// prefillu (`pp`, `prefill_n`, `prefill_progress`, `last_prompt`, `last_eval`) bywają puste. Stąd: decode średni =
+// przyrost `n_gen` przez czas od pierwszego odczytu generowania (bez `n_gen` średnia z próbek `tok`), po końcu
+// odpowiedzi `last_eval` serwera, jeśli jest; prefill = t/s serwera (`pp` na żywo, `last_prompt` po nim), a bez nich
+// czas fazy prefill z odczytów. Wynik: {faza, dec: {sr, n, zywy} | null, pre: {tps, n, postep, eta, s, zywy} | null}.
+function rTempa(a, x) {
+  const l = (x && x.llm) || {}, f = l.phase || "idle", t = Number(x && x.t) || 0;
+  const liczba = (v) => (typeof v === "number" && isFinite(v) ? v : null);
+  const was = (a && a.faza) || "idle";
+  let dec = (a && a.dec) || null, pre = (a && a.pre) || null;
+  if (f === "prefill") {
+    if (was !== "prefill" || !pre) pre = { t0: t, s: 0, tps: null, n: null, postep: null, eta: null, zywy: true };
+    pre = { ...pre, s: Math.max(0, t - pre.t0), tps: liczba(l.pp) > 0 ? l.pp : pre.tps, n: liczba(l.prefill_n) ?? pre.n,
+      postep: liczba(l.prefill_progress), eta: liczba(l.eta), zywy: true };
+  } else if (pre && pre.zywy) {
+    // koniec prefillu: pierwszy odczyt generowania cofnięty o czas już wygenerowanych tokenów (n_gen / tok)
+    const n = liczba(l.n_gen), tok = liczba(l.tok);
+    const koniec = f === "decode" ? (n > 0 && tok > 0 ? Math.max(pre.t0, t - n / tok) : t) : null;
+    pre = { ...pre, s: koniec != null ? Math.max(0, koniec - pre.t0) : pre.s, tps: liczba(l.last_prompt) ?? pre.tps,
+      n: liczba(l.last_prompt_n) ?? pre.n, postep: null, eta: null, zywy: false };
+  }
+  if (f === "decode") {
+    const n = liczba(l.n_gen), tok = liczba(l.tok) || 0;
+    // nowa odpowiedź: wejście w generowanie albo licznik tokenów od nowa (dwie odpowiedzi bez przerwy w odczytach)
+    if (was !== "decode" || !dec || !dec.zywy || (n != null && dec.n != null && n < dec.n)) {
+      dec = { t0: t, n0: n, t, n, suma: 0, ile: 0, sr: null, zywy: true };
+    }
+    dec = { ...dec, t, n: n ?? dec.n, suma: dec.suma + (tok > 0 ? tok : 0), ile: dec.ile + (tok > 0 ? 1 : 0), zywy: true };
+    dec.sr = dec.n != null && dec.n0 != null && dec.t - dec.t0 >= ReaktorDane.SR_MIN_S && dec.n > dec.n0
+      ? (dec.n - dec.n0) / (dec.t - dec.t0) : dec.ile ? dec.suma / dec.ile : null;
+  } else if (dec && dec.zywy) {
+    dec = { ...dec, sr: liczba(l.last_eval) ?? dec.sr, n: liczba(l.n_gen) ?? dec.n, zywy: false };
+  }
+  return { faza: f, dec, pre };
+}
+
+// undefined = jeszcze bez odpowiedzi, null = serwer nie odpowiada, obiekt = świeży odczyt z `tempa` (rTempa).
+// `tura`: rozmowa obok ma trwającą turę; wtedy odczyt od razu i co 0,25 s jeszcze przed prefillem, żeby początek
+// prefillu był widać z dokładnością jednego odczytu (w spoczynku co 1 s)
+function useReaktor(tura) {
   const [d, setD] = useState(undefined);
-  const ost = useRef(0), praca = useRef(false);
+  const ost = useRef(0), praca = useRef(false), tempa = useRef(null), t0 = useRef(0), naTure = useRef(null), trwa = useRef(false);
+  trwa.current = !!tura;
+  useEffect(() => { if (tura && naTure.current) naTure.current(); }, [tura]);
   useEffect(() => {
-    let zyje = true, t = null;
+    let zyje = true, t = null, wLocie = false;
     const ukryty = window.matchMedia ? window.matchMedia(ReaktorDane.UKRYTY) : { matches: false };
-    const zgas = () => { if (Date.now() - ost.current > ReaktorDane.SWIEZE_MS) { ost.current = 0; setD(null); } };
+    const zgas = () => { if (Date.now() - ost.current > ReaktorDane.SWIEZE_MS) { ost.current = 0; tempa.current = null; setD(null); } };
     const krok = async () => {
+      if (wLocie) return;                                   // jedno pytanie w locie, nigdy zaległe naraz
+      clearTimeout(t);
       let nast = ReaktorDane.CO_OFF_MS;
+      const start = performance.now();
       if (document.visibilityState !== "visible" || ukryty.matches) nast = ReaktorDane.CO_UKRYTY_MS;
       else if (api.reaktor) {
+        wLocie = true;
         try {
           const x = await api.reaktor();
           if (!zyje) return;
           if (x && x.ok) {
             ost.current = Date.now();
             const s = x.llm && x.llm.swap;
-            praca.current = !!(x.llm && x.llm.phase !== "idle") || (x.gpu && x.gpu.busy > 20) || !!(s && s.some((m) => m.state !== "ready"));
-            setD((p) => (p && p.t === x.t ? p : x));          // ten sam odczyt serwera nie rysuje kolumny na nowo
+            praca.current = !!(x.llm && x.llm.phase && x.llm.phase !== "idle") || (x.gpu && x.gpu.busy > 20) || !!(s && s.some((m) => m.state !== "ready"));
+            if (x.t !== t0.current) {                       // ten sam odczyt serwera nie rysuje kolumny na nowo
+              t0.current = x.t;
+              tempa.current = rTempa(tempa.current, x);
+              x.tempa = tempa.current;
+              setD(x);
+            }
           } else zgas();
         } catch (_) {
           if (zyje) zgas();
-        }
-        if (ost.current) nast = praca.current ? ReaktorDane.CO_PRACA_MS : ReaktorDane.CO_MS;
+        } finally { wLocie = false; }
+        // rytm od początku pytania (nie od odpowiedzi): co 0,25 s w pracy, co 1 s w spoczynku
+        if (ost.current) nast = Math.max(0, (praca.current || trwa.current ? ReaktorDane.CO_PRACA_MS : ReaktorDane.CO_MS) - (performance.now() - start));
       }
       if (zyje) t = setTimeout(krok, nast);
     };
     // karta wraca na wierzch albo okno się rozszerza: odczyt od razu, nie po przerwie
-    const teraz = () => { if (document.visibilityState === "visible" && !ukryty.matches) { clearTimeout(t); krok(); } };
+    const teraz = () => { if (document.visibilityState === "visible" && !ukryty.matches) krok(); };
+    naTure.current = teraz;
     document.addEventListener("visibilitychange", teraz);
     if (ukryty.addEventListener) ukryty.addEventListener("change", teraz);
     krok();
@@ -70,24 +124,27 @@ function rKolor(x) {
 const rPredkosc = (tps) => rKolor((tps || 0) / 160);     // 160 t/s = najgorętszy kolor (szczyt Mai ok. 160)
 const rTemp = (t) => rKolor(((t || 0) - 35) / 55);      // 35 °C chłodno, 90 °C koral
 
-// liczba płynie od poprzedniej wartości do nowej (ease-out ~0,45 s); renderuje się tylko ona, nie cała kolumna
+// liczba płynie od poprzedniej wartości do nowej (ease-out ~0,28 s, krócej niż odstęp odczytów w pracy). Klatki
+// animacji piszą tekst wprost w węzeł (bez renderu Reacta), nowy odczyt zmienia tylko cel; pierwszy tekst przed
+// malowaniem (useLayoutEffect), więc bez pustej klatki
 function RPlynna({ v, n = 0 }) {
-  const [w, setW] = useState(v);
-  const r = useRef({ v, raf: 0 });
-  useEffect(() => {
-    if (v == null || !isFinite(v)) { setW(v); return undefined; }
-    const od = r.current.v == null || !isFinite(r.current.v) ? v : r.current.v, t0 = performance.now();
-    cancelAnimationFrame(r.current.raf);
+  const el = useRef(null), r = useRef({ v: null, raf: 0 });
+  React.useLayoutEffect(() => {
+    const w = el.current, s = r.current;
+    cancelAnimationFrame(s.raf);
+    if (!w) return undefined;
+    if (v == null || !isFinite(v) || s.v == null || !isFinite(s.v)) { s.v = v; w.textContent = rLiczba(v, n); return undefined; }
+    const od = s.v, t0 = performance.now();
     const krok = (t) => {
-      const p = Math.min(1, (t - t0) / 450), e = 1 - (1 - p) ** 3;
-      r.current.v = od + (v - od) * e;
-      setW(r.current.v);
-      if (p < 1) r.current.raf = requestAnimationFrame(krok);
+      const p = Math.min(1, (t - t0) / 280), e = 1 - (1 - p) ** 3;
+      s.v = od + (v - od) * e;
+      w.textContent = rLiczba(s.v, n);
+      if (p < 1) s.raf = requestAnimationFrame(krok);
     };
-    r.current.raf = requestAnimationFrame(krok);
-    return () => cancelAnimationFrame(r.current.raf);
-  }, [v]);
-  return rLiczba(w, n);
+    s.raf = requestAnimationFrame(krok);
+    return () => cancelAnimationFrame(s.raf);
+  }, [v, n]);
+  return html`<span ref=${el}></span>`;
 }
 
 let rWykresId = 0;
@@ -140,8 +197,27 @@ function rModel(llm, wybrany) {
   return { faza: "inny", nazwa: wybrany, wybrany, zaladowany: rNazwa(zal) };
 }
 
-function ReaktorBok({ model = "" }) {
-  const d = useReaktor();
+// decode średni i prefill (rTempa) obok bieżącej prędkości: dwie stałe komórki, puste pola = „–”
+function RTempa({ tp, kolor }) {
+  const dec = tp && tp.dec, pre = tp && tp.pre;
+  const preSub = pre ? [pre.n != null && `${rLiczba(pre.n)} tok`, pre.postep != null && `${rLiczba(pre.postep * 100)}%`,
+    pre.eta != null && `${L("zostało", "left")} ${rLiczba(pre.eta)} s`, pre.tps != null && pre.s > 0 && `${rLiczba(pre.s, 1)} s`].filter(Boolean).join(" · ") : "";
+  return html`<div class="j-r-dwie">
+    <span class=${cx(dec && dec.zywy && "is-zywy")}>
+      <em>${L("decode śr.", "decode avg")}${dec && !dec.zywy ? html` <small>${L("ost.", "last")}</small>` : null}</em>
+      <b style=${dec && dec.zywy ? { color: kolor } : null}>${dec && dec.sr != null ? html`<${RPlynna} v=${dec.sr} n=${1}/>` : "–"}<small>t/s</small></b>
+      <small>${dec && dec.n != null ? `${rLiczba(dec.n)} tok` : " "}</small></span>
+    <span class=${cx(pre && pre.zywy && "is-zywy")}>
+      <em>prefill${pre && !pre.zywy ? html` <small>${L("ost.", "last")}</small>` : null}</em>
+      <b>${!pre ? html`–<small>t/s</small>` : pre.tps != null ? html`<${RPlynna} v=${pre.tps}/><small>t/s</small>`
+        : html`<${RPlynna} v=${pre.s} n=${1}/><small>s</small>`}</b>
+      <small>${preSub || " "}</small></span></div>`;
+}
+
+function ReaktorBok({ model = "", watek = "" }) {
+  // trwająca tura rozmowy obok (jak stopka): REACTOR pyta szybko już od wysłania wiadomości
+  const tura = useSklep((s) => !!watek && Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)).length > 0);
+  const d = useReaktor(tura);
   const [zwiniety, setZw] = useState(() => { try { return localStorage.getItem(ReaktorDane.ZWINIETY) === "1"; } catch (_) { return false; } });
   const zmien = () => setZw((z) => { try { localStorage.setItem(ReaktorDane.ZWINIETY, z ? "0" : "1"); } catch (_) { /* tryb prywatny */ } return !z; });
   // u Kernela bez serwera kolumny nie ma; przy wybranym modelu lokalnym widać, że serwer nie odpowiada
@@ -150,7 +226,10 @@ function ReaktorBok({ model = "" }) {
   const m = d ? rModel(llm, model) : { faza: "off", nazwa: model };
   // znak fazy mówi też o modelu (LOADING, SWAP, OFF); liczby idą za tym, co serwer robi naprawdę
   const fl = llm.phase || "idle", faza = m.faza || fl, pracuje = fl !== "idle" || faza === "laduje";
-  const tps = fl === "decode" ? llm.tok : fl === "prefill" ? llm.pp : 0;
+  const tp = d && d.tempa, pre = tp && tp.pre, dec = tp && tp.dec;
+  // zwinięty pasek: bieżąca prędkość, w prefillu bez t/s z serwera jego czas
+  const [tps, tpsJ, tpsN] = fl === "decode" ? [llm.tok, "t/s", 0] : fl === "prefill" && !(llm.pp > 0) ? [pre ? pre.s : null, "s", 1]
+    : [fl === "prefill" ? llm.pp : 0, "t/s", 0];
   const kolLlm = fl === "prefill" ? rKolor(Math.min(1, (llm.pp || 0) / 1500)) : faza === "laduje" ? R_UWAGA
     : rPredkosc(fl === "decode" ? llm.tok : llm.tok_peak);
   const znak = html`<span class=${cx("j-r-faza", `is-${faza}`)}><i aria-hidden="true"></i>${R_FAZY[faza] || faza.toUpperCase()}</span>`;
@@ -159,8 +238,10 @@ function ReaktorBok({ model = "" }) {
       <button type="button" class="j-r-rozwin" onClick=${zmien} aria-label=${L("Rozwiń REACTOR", "Expand REACTOR")}
         title=${`${L("Rozwiń REACTOR", "Expand REACTOR")}${m.nazwa ? ` · ${m.nazwa}` : ""}`}>
         <span class="j-r-pion">REACTOR</span>${znak}
-        ${d ? html`<b class="j-r-tps" style=${tps > 0 ? { color: kolLlm } : null}><${RPlynna} v=${tps}/></b><small>t/s</small>
-          <b style=${{ color: rTemp(g.t_junc) }}>${rLiczba(g.t_junc)}°</b><b>${g.busy || 0}%</b>` : null}</button></aside>`;
+        ${d ? html`<b class="j-r-tps" style=${fl !== "idle" ? { color: kolLlm } : null}><${RPlynna} key=${fl} v=${tps} n=${tpsN}/></b><small>${tpsJ}</small>
+          <b class="j-r-tps" style=${dec && dec.zywy ? { color: kolLlm } : null}>${dec && dec.sr != null ? html`<${RPlynna} v=${dec.sr}/>` : "–"}</b>
+          <small>${L("śr.", "avg")}</small>
+          <b style=${{ color: rTemp(g.t_junc) }}>${rLiczba(g.t_junc)}°</b><b>${rLiczba(g.busy)}%</b>` : null}</button></aside>`;
   }
   const gora = html`<header class="j-r-gora"><b>REACTOR</b><span class="j-r-host">${d ? `${d.host} · up ${rCzas(c.uptime || 0)}` : ""}</span>
       <button type="button" class="j-r-zwin" onClick=${zmien} title=${L("Zwiń", "Collapse")} aria-label=${L("Zwiń", "Collapse")}>›</button></header>`;
@@ -172,8 +253,10 @@ function ReaktorBok({ model = "" }) {
   }
   const vram = g.vram_total ? g.vram_used / g.vram_total : 0, ram = c.mem_total ? c.mem_used / c.mem_total : 0;
   const moc = g.cap ? (g.power || 0) / g.cap : 0;
-  const [duza, jednostka] = fl === "decode" ? [llm.tok || 0, "t/s"] : fl === "prefill" ? [llm.pp || 0, "t/s prefill"]
-    : [llm.tok_peak || 0, L("t/s szczyt (1 min)", "t/s peak (1 min)")];
+  // duża liczba: bieżąca prędkość; w prefillu bez t/s z serwera czas prefillu, w spoczynku szczyt z ostatniej minuty
+  const [duza, jednostka, dzies] = fl === "decode" ? [llm.tok || 0, "t/s", 0]
+    : fl === "prefill" ? (llm.pp > 0 ? [llm.pp, "t/s prefill", 0] : [pre ? pre.s : null, L("s prefill", "s prefill"), 1])
+    : [llm.tok_peak || 0, L("t/s szczyt (1 min)", "t/s peak (1 min)"), 0];
   return html`<aside class=${cx("j-reaktor", pracuje && "is-praca")} aria-label="REACTOR" style=${{ "--j-r-akcent": kolLlm }}>
     ${gora}
     <section class="j-r-sek j-r-llm">
@@ -181,12 +264,12 @@ function ReaktorBok({ model = "" }) {
       ${m.faza === "laduje" && html`<p class="j-r-uwaga">${L("llama-swap wczytuje model do VRAM…", "llama-swap is loading the model into VRAM…")}</p>`}
       ${m.faza === "inny" && html`<p class="j-r-uwaga">${m.zaladowany ? L(`Teraz w VRAM: ${m.zaladowany}. `, `In VRAM now: ${m.zaladowany}. `) : ""}${
         L("llama-swap przełączy na wybrany model przy następnej wiadomości.", "llama-swap switches to the chosen model with the next message.")}</p>`}
-      <div class="j-r-duza"><b><${RPlynna} v=${duza}/></b><span>${jednostka}</span>
+      <div class="j-r-duza"><b><${RPlynna} key=${fl} v=${duza} n=${dzies}/></b><span>${jednostka}</span>
         ${fl === "decode" && llm.n_gen != null && html`<em>${rLiczba(llm.n_gen)} tok</em>`}</div>
-      ${fl === "prefill" && llm.prefill_progress != null ? html`<${RWiersz} k="prompt"
-        v=${`${rLiczba(llm.prefill_n)} tok · ${rLiczba(llm.prefill_progress * 100)}%${llm.eta != null ? ` · ${rLiczba(llm.eta)} s` : ""}`}
-        x=${llm.prefill_progress} kolor=${kolLlm}/>`
-        : html`<${RWiersz} k=${L("ost. prompt", "last prompt")} v=${llm.last_prompt != null ? `${rLiczba(llm.last_prompt)} t/s · ${rLiczba(llm.last_prompt_n)} tok` : "–"}/>`}
+      <${RTempa} tp=${tp} kolor=${kolLlm}/>
+      ${fl === "prefill" && pre && pre.postep != null && html`<${RWiersz} k="prompt"
+        v=${`${rLiczba(pre.n)} tok · ${rLiczba(pre.postep * 100)}%${pre.eta != null ? ` · ${rLiczba(pre.eta)} s` : ""}`}
+        x=${pre.postep} kolor=${kolLlm}/>`}
       <${RWykres} v=${h.tok} kolor=${rPredkosc(llm.tok_peak)} wys=${28}/>
     </section>
     <${RSekcja} tytul=${g.name || "GPU"} prawa=${[g.gfx, g.link].filter(Boolean).join(" · ")}>
