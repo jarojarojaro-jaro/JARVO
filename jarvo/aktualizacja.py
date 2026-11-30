@@ -914,7 +914,20 @@ def karty_w_toku(u: Uklad) -> list[str]:
                 conn.close()
         except Exception:                     # noqa: BLE001 - odczyt pomocniczy; brak odpowiedzi bazy nie blokuje
             continue
-    return wynik + podagenci_w_toku(u)
+    return wynik + podagenci_w_toku(u) + praca_poza_panelem(u)
+
+
+PRACA_SWIEZA_S = 120          # praca.json starszy = nikt go nie odświeża (brama stoi), nie blokuje
+
+
+def praca_poza_panelem(u: Uklad) -> list[str]:
+    """Tury agentów Hermesa spoza przebiegów panelu (budzenie z tablicy, rutyna, inny kanał) z `praca.json`, który
+    panel odświeża w trakcie pracy: 30.11 02:51 wgranie ruszyło w środku takiej tury Jarva. Wpisy `s:` to sesje
+    omp (własne usługi, restart bramy ich nie dotyka)."""
+    praca = srodowisko.wczytaj_json(u.dane / "jarvo" / "state" / "praca.json")
+    if time.time() - float(praca.get("at") or 0) > PRACA_SWIEZA_S:
+        return []
+    return [f"praca {x}" for x in praca.get("opis") or [] if not str(x).startswith("s:")]
 
 
 KONIEC_PODAGENTA = re.compile(r"^\S+ final\s*\|\s*(?:end )?status=\w+", re.M)

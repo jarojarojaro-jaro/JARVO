@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- `jarvo update --po-kartach` czeka też na tury agentów spoza panelu (budzenie z tablicy, rutyna), które widać w `praca.json`.
 - Telegram jest poza obiegiem: brama go nie łączy, rutyny raportują do panelu, a włącza go tylko `JARVO_TELEGRAM=1`.
 - Rozmowa z modelem Local AI (Jarvo, agenci, sesje omp) ma z prawej REACTOR serwera GPU od chwili wyboru modelu, z prędkością na żywo, modelem wczytanym w llama-swap i przełączaniem modeli, zwijany do wąskiego paska z t/s i fazą.
 - `lista.py dodaj` odrzuca linie na duże rozmiary (Men Plus, plus size, Big & Tall), gdy zamówienie ich nie chce, a pozycje listy przychodzą raz, w wyniku, nie w trakcie pracy.

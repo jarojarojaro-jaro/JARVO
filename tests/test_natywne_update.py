@@ -758,6 +758,22 @@ def test_tura_rozmowy_w_panelu_to_praca_w_toku(tmp_path):
     assert aktualizacja.karty_w_toku(u) == ["p_1 jarvo: tura rozmowy w panelu", "p_4 jarvo-web: tura rozmowy w panelu"]
 
 
+def test_tura_spoza_panelu_z_praca_json_czeka(tmp_path):
+    """30.11 02:51: wgranie ruszyło w środku tury Jarva spoza przebiegów panelu (budzenie z tablicy). Świeży
+    `praca.json` z wpisem agenta blokuje; sesje omp („s:”) i nieodświeżany plik nie."""
+    import time as czas
+    u, _ = _instalacja(tmp_path)
+    stan = u.dane / "jarvo" / "state"
+    stan.mkdir(parents=True, exist_ok=True)
+    (stan / "praca.json").write_text(json.dumps({"aktywne": 2, "opis": ["Jarvo: rozmowa", "s:op: rozmowa"],
+                                                 "at": czas.time()}), encoding="utf-8")
+    assert aktualizacja.karty_w_toku(u) == ["praca Jarvo: rozmowa"]
+    (stan / "praca.json").write_text(json.dumps({"opis": ["s:op: rozmowa"], "at": czas.time()}), encoding="utf-8")
+    assert aktualizacja.karty_w_toku(u) == []
+    (stan / "praca.json").write_text(json.dumps({"opis": ["Jarvo: rozmowa"], "at": czas.time() - 600}), encoding="utf-8")
+    assert aktualizacja.karty_w_toku(u) == []
+
+
 def test_podagenci_w_tle_to_praca_w_toku(tmp_path):
     """24.11 13:22: wgranie po kartach zabiło trzech podagentów `delegate_task` (tura Jarva już się skończyła, więc
     ani karta, ani przebieg nie blokowały). Delegacja z zadaniem bez końca czeka; skończona, zabita przez wcześniejszy
