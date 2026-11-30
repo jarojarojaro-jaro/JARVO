@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Bez Telegrama raporty rutyn Jarva (poranny brief, przegląd tygodnia) trafiają do jego rozmowy w panelu.
 - Nagłówek „wspólna rozmowa” nie pokazuje Telegrama, gdy brama go nie łączy.
 - REACTOR przy modelu Local AI pokazuje na żywo decode średni odpowiedzi i prefill (t/s albo czas, z postępem, gdy serwer go podaje), także w zwiniętym pasku, i odświeża się co 0,25 s w trakcie tury.
 - Krok „myślę” w rozmowie z sesją omp stoi w panelu raz, a nie podwójnie, gdy myśl kończy się tuż po ostatnim kawałku tekstu.
