@@ -1849,16 +1849,26 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   spokojna strona 0 przed i po. Pulpit `:0` przy zmieniającym się obrazie ok. 12% rdzenia, telefon zrzutami 0,1%;
   okno zamknięte: 0.
 
-### REACTOR w rozmowie Kernela (tylko nasza instalacja)
+### REACTOR obok rozmowy: Kernel i model Local AI (tylko nasza instalacja)
 
-Właściciel 30.11: „jak działa serwer, pokazywał się ten reactor u nas na czacie z boku”. Rozmowa `s:gpu` (Kernel) stoi
-w `.j-z-reaktorem` (90-app.js `WidokRozmowcy`), a z prawej pakiet `reaktor` (`42-reaktor.js`, style za znacznikiem
-`@@pakiet reaktor`): kolumna 300 px z liczbami monitora `reactor` serwera GPU (rdzeń z obciążeniem i t/s, LLM, GPU,
-CPU, I/O, wykresy z ostatniej minuty), zwijana do paska 44 px (localStorage `j-reaktor-zwiniety`), poniżej 1100 px
-okna schowana. Dane: `GET /reactor` pluginu (`plugin_api.py`) pyta `JARVO_REACTOR_URL` (domyślnie
-`http://127.0.0.1:18797/json`): tam tunel SSH Kernela do `reactor_api.py` na serwerze GPU (repo KERNEL, `monitor/`).
-Brak odpowiedzi = `{"ok": false}` i kolumny nie ma, więc inne instalacje jej nie widzą. Panel pyta co 1 s przy
-działającym serwerze i widocznej karcie, co 15 s bez serwera; serwer próbkuje tylko 15 s po ostatnim pytaniu.
+Właściciel 30.11: „jak działa serwer, pokazywał się ten reactor u nas na czacie z boku”, „wybieram np. Inklinga i od
+razu otwiera się REACTOR”. Każda rozmowa stoi w `.j-z-reaktorem` (90-app.js `WidokRozmowcy`, ta sama obwódka zawsze,
+więc zmiana modelu nie składa wątku od nowa), a z prawej pakiet `reaktor` (`42-reaktor.js`, style za znacznikiem
+`@@pakiet reaktor`, klasy `.j-r-*`): u Kernela (`s:gpu`) zawsze, w każdej innej rozmowie (Jarvo, agenci Hermesa,
+sesje omp), gdy jej model jest z Local AI. Model zna licznik stopki (`GET /rozmowy/{id}/licznik`, pola `model`
+i `dostawca`; Hermes: wybór członka albo model profilu, dostawca `custom:local-ai`; omp: `local-ai/<id>` z `model.json`
+skrzynki albo sesji); stopka wpisuje go do sklepu (`lokalne`: wątek → id modelu, 33-stopka.js `modelLokalny`), wybór
+z wysuwki od razu (przed odpowiedzią licznika), więc kolumna pojawia się i znika bez przeładowania. Kolumna 288 px: rdzeń z fazą
+i t/s, LLM, GPU, CPU, I/O, wykresy z ostatniej minuty; zwijana do paska 40 px z fazą, t/s, temperaturą i obciążeniem
+(localStorage `j-reaktor-zwiniety`, wspólny dla rozmów), poniżej 1100 px okna schowana. Nazwa modelu idzie z llama-swap
+(`llm.swap`) i dotyczy wybranego: gdy llama-swap go wczytuje, znak fazy to LOADING; gdy w VRAM jest jeszcze inny,
+SWAP z nazwą załadowanego (llama-swap przełącza przy następnej wiadomości). Dane: `GET /reactor` pluginu
+(`plugin_api.py`) pyta `JARVO_REACTOR_URL` (domyślnie `http://127.0.0.1:18797/json`): tam tunel SSH Kernela do
+`reactor_api.py` na serwerze GPU (repo KERNEL, `monitor/`). Brak odpowiedzi = `{"ok": false}`: u Kernela kolumny nie ma
+(inne instalacje jej nie widzą), przy modelu Local AI znak OFF i zdanie, że serwer nie odpowiada. Panel pyta co 1 s
+przy działającym serwerze (co 0,4 s w trakcie generowania albo wczytywania), co 15 s bez serwera i wcale, gdy karta
+jest w tle albo okno węższe niż 1100 px; nowy odczyt rysuje tylko kolumnę, nie rozmowę. Serwer próbkuje tylko 15 s
+po ostatnim pytaniu.
 
 ## 2g. Panel w sieci (Tailscale)
 

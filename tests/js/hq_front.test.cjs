@@ -11,15 +11,15 @@ const assert = require("assert");
 
 const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
-  "13-markdown.js", "14-czas.js", "15-os.js", "33-komendy.js", "37-poznajmy.js", "64-raporty.js", "65-os-floty.js"];
+  "13-markdown.js", "14-czas.js", "15-os.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "64-raporty.js", "65-os-floty.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {} };\n`;
-const PO = "\n;({ T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez });";
+const PO = "\n;({ T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
 const M = vm.runInContext(kod, kontekst, { filename: "hq-front.js" });
-const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy,
+const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym,
   osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez } = M;
 
 let ile = 0;
@@ -1011,6 +1011,24 @@ test("Komendy: komenda czy zwykły tekst (wektory wspólne z komendy.py), menu p
   assert.strictEqual(Komendy.komendaModelu({ model: "gpt-5.4", provider: "openai-codex" }), "/model gpt-5.4 --provider openai-codex");
   assert.strictEqual(Komendy.komendaModelu({ model: "anthropic/claude-opus-5", provider: "" }), "/model anthropic/claude-opus-5");
   assert.ok(Komendy.zWpisu({ wpis: { dane: { typ: "komenda" } } }) && !Komendy.zWpisu({ wpis: { dane: { typ: "dolaczyl" } } }));
+});
+test("Stopka: model Local AI rozmowy (REACTOR obok rozmowy) z licznika Hermesa i omp", () => {
+  assert.strictEqual(modelLokalny("custom:local-ai", "inkling-2-mini"), "inkling-2-mini");     // Hermes, providers.local-ai
+  assert.strictEqual(modelLokalny("local-ai", "local-ai/qwen3.8-27b"), "qwen3.8-27b");        // omp: dostawca z prefiksu
+  assert.strictEqual(modelLokalny("Custom:Local AI", "bonsai-2.5"), "bonsai-2.5");
+  assert.strictEqual(modelLokalny("", "local-ai/inkling-2-mini-1m"), "inkling-2-mini-1m");    // bez dostawcy: prefiks modelu
+  assert.strictEqual(modelLokalny("openai-codex", "gpt-5.4"), "");
+  assert.strictEqual(modelLokalny("anthropic", "anthropic/claude-opus-5"), "");
+  assert.strictEqual(modelLokalny("custom:local-ai-2", "x"), "");
+  const s0 = { rozmowcy: [] };
+  const s1 = zLokalnym(s0, "w1", { model: "inkling-2-mini", dostawca: "custom:local-ai" });
+  eq(s1.lokalne, { w1: "inkling-2-mini" });
+  assert.strictEqual(zLokalnym(s1, "w1", { model: "inkling-2-mini", dostawca: "custom:local-ai" }), s1);   // bez zmiany: ten sam stan
+  assert.strictEqual(zLokalnym(s0, "w1", { model: "gpt-5.4", dostawca: "openai-codex" }), s0);           // nie lokalny i nie było
+  assert.strictEqual(zLokalnym(s1, "", { model: "local-ai/qwen3.8-27b", dostawca: "local-ai" }), s1);   // bez wątku: nic
+  const s2 = zLokalnym(s1, "w2", { model: "local-ai/qwen3.8-27b", dostawca: "local-ai" });
+  eq(s2.lokalne, { w1: "inkling-2-mini", w2: "qwen3.8-27b" });
+  eq(zLokalnym(s2, "w1", { model: "gpt-5.4", dostawca: "openai-codex" }).lokalne, { w1: "", w2: "qwen3.8-27b" });
 });
 
 // ------------------------------------------------------------------------------------------------ okna i wersja

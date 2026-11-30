@@ -115,7 +115,7 @@ PAKIETY = {
     "podglad": {"pliki": ("42-podglad.js",), "zalezy": ()},
     # pasek podagentów sesji omp z listą (37-podagenci-pasek.js): gdy rozmówca ma podagentów; licznik w rdzeniu
     "podagenci": {"pliki": ("37-podagenci-pasek.js",), "zalezy": ()},
-    # REACTOR w rozmowie Kernela (42-reaktor.js): kolumna z liczbami serwera GPU, tylko w tej rozmowie
+    # REACTOR (42-reaktor.js): kolumna z liczbami serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI
     "reaktor": {"pliki": ("42-reaktor.js",), "zalezy": ()},
 }
 # budżet gzip (bajty) z projektu etapu 1 §7: przekroczenie zatrzymuje build. Mózg 20 KB (20.11, było 14 KB, przedtem

@@ -1,36 +1,53 @@
-// REACTOR w rozmowie Kernela (pakiet na żądanie „reaktor”): kolumna z prawej z liczbami monitora `reactor` serwera
-// GPU (jaroserverai, RX 7900 XTX). Dane: GET /reactor pluginu (plugin_api.py), a ten pyta reactor_api.py po tunelu
-// SSH Kernela. Serwer wyłączony albo brak tunelu = {ok: false} i kolumny nie ma (pytamy wtedy co 15 s). Przy
-// działającym serwerze co 1 s, w trakcie generowania co 0,4 s; liczby płyną między odczytami (requestAnimationFrame),
-// kolor dużej liczby i wykresu idzie za prędkością. Właściciel 30.11: „pokazywał się ten reactor u nas na czacie
-// z boku”, „bez scrolla”, „przyjemne dla oka, ale nie za mocno; kolorki, szczególnie jak zapierdala, realtime”.
-const ReaktorDane = { GIB: 2 ** 30, SWIEZE_MS: 5000, CO_MS: 1000, CO_PRACA_MS: 400, CO_OFF_MS: 15000 };
+// REACTOR obok rozmowy (pakiet na żądanie „reaktor”): kolumna z prawej z liczbami monitora `reactor` serwera GPU
+// (jaroserverai, RX 7900 XTX). U Kernela zawsze, w każdej innej rozmowie, gdy jej model jest z Local AI (90-app.js
+// WidokRozmowcy, `model` = id wybranego modelu w llama-swap). Dane: GET /reactor pluginu (plugin_api.py), a ten pyta
+// reactor_api.py po tunelu SSH Kernela. Serwer wyłączony albo brak tunelu = {ok: false}: u Kernela kolumny nie ma,
+// przy wybranym modelu lokalnym kolumna mówi, że serwer nie odpowiada (pytamy wtedy co 15 s). Przy działającym
+// serwerze co 1 s, w trakcie generowania co 0,4 s; kolumna schowana (wąskie okno) albo karta w tle = bez pytań.
+// Liczby płyną między odczytami (requestAnimationFrame), kolor dużej liczby i wykresu idzie za prędkością.
+// Właściciel 30.11: „pokazywał się ten reactor u nas na czacie z boku”, „bez scrolla”, „przyjemne dla oka, ale nie
+// za mocno; kolorki, szczególnie jak zapierdala, realtime”; „wybieram np. Inklinga i od razu otwiera się REACTOR”.
+const ReaktorDane = { GIB: 2 ** 30, SWIEZE_MS: 5000, CO_MS: 1000, CO_PRACA_MS: 400, CO_OFF_MS: 15000, CO_UKRYTY_MS: 3000,
+  UKRYTY: "(max-width: 1100px)", ZWINIETY: "j-reaktor-zwiniety" };
 
+// undefined = jeszcze bez odpowiedzi, null = serwer nie odpowiada, obiekt = świeży odczyt
 function useReaktor() {
-  const [d, setD] = useState(null);
+  const [d, setD] = useState(undefined);
   const ost = useRef(0), praca = useRef(false);
   useEffect(() => {
     let zyje = true, t = null;
+    const ukryty = window.matchMedia ? window.matchMedia(ReaktorDane.UKRYTY) : { matches: false };
+    const zgas = () => { if (Date.now() - ost.current > ReaktorDane.SWIEZE_MS) { ost.current = 0; setD(null); } };
     const krok = async () => {
       let nast = ReaktorDane.CO_OFF_MS;
-      if (document.visibilityState === "visible" && api.reaktor) {
+      if (document.visibilityState !== "visible" || ukryty.matches) nast = ReaktorDane.CO_UKRYTY_MS;
+      else if (api.reaktor) {
         try {
           const x = await api.reaktor();
           if (!zyje) return;
           if (x && x.ok) {
             ost.current = Date.now();
-            praca.current = !!(x.llm && x.llm.phase !== "idle") || (x.gpu && x.gpu.busy > 20);
-            setD(x);
-          } else if (Date.now() - ost.current > ReaktorDane.SWIEZE_MS) { ost.current = 0; setD(null); }
+            const s = x.llm && x.llm.swap;
+            praca.current = !!(x.llm && x.llm.phase !== "idle") || (x.gpu && x.gpu.busy > 20) || !!(s && s.some((m) => m.state !== "ready"));
+            setD((p) => (p && p.t === x.t ? p : x));          // ten sam odczyt serwera nie rysuje kolumny na nowo
+          } else zgas();
         } catch (_) {
-          if (zyje && Date.now() - ost.current > ReaktorDane.SWIEZE_MS) { ost.current = 0; setD(null); }
+          if (zyje) zgas();
         }
         if (ost.current) nast = praca.current ? ReaktorDane.CO_PRACA_MS : ReaktorDane.CO_MS;
-      } else if (ost.current) nast = 3000;
+      }
       if (zyje) t = setTimeout(krok, nast);
     };
+    // karta wraca na wierzch albo okno się rozszerza: odczyt od razu, nie po przerwie
+    const teraz = () => { if (document.visibilityState === "visible" && !ukryty.matches) { clearTimeout(t); krok(); } };
+    document.addEventListener("visibilitychange", teraz);
+    if (ukryty.addEventListener) ukryty.addEventListener("change", teraz);
     krok();
-    return () => { zyje = false; clearTimeout(t); };
+    return () => {
+      zyje = false; clearTimeout(t);
+      document.removeEventListener("visibilitychange", teraz);
+      if (ukryty.removeEventListener) ukryty.removeEventListener("change", teraz);
+    };
   }, []);
   return d;
 }
@@ -41,6 +58,7 @@ const rTempo = (b) => (b == null ? "–" : b >= 1e9 ? `${(b / 1e9).toFixed(1)} G
   : b >= 1e3 ? `${(b / 1e3).toFixed(0)} kB/s` : `${Math.round(b)} B/s`);
 const rCzas = (s) => (s >= 86400 ? `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h`
   : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor(s / 60)} min`);
+const rNazwa = (m) => String((m && (m.name || m.id)) || "").replace(/\s*\(Local AI, XTX\)$/, "");
 
 // stonowana skala: chłodny turkus → zieleń → złoto → koral (jasność podobna, żadna barwa nie krzyczy)
 const R_SKALA = [[94, 196, 214], [122, 214, 150], [236, 196, 98], [255, 128, 96]];
@@ -77,10 +95,10 @@ function RWykres({ v, max, kolor, wys = 20 }) {
   const id = useMemo(() => `rw${++rWykresId}`, []);
   const pkt = (v || []).map((y) => (y == null ? 0 : y));
   const styl = kolor ? { color: kolor } : null;
-  if (pkt.length < 2) return html`<svg class="r-wyk" style=${styl} viewBox=${`0 0 100 ${wys}`} preserveAspectRatio="none" aria-hidden="true"></svg>`;
+  if (pkt.length < 2) return html`<svg class="j-r-wyk" style=${styl} viewBox=${`0 0 100 ${wys}`} preserveAspectRatio="none" aria-hidden="true"></svg>`;
   const m = max || Math.max(1e-9, ...pkt), n = pkt.length;
   const xy = pkt.map((y, i) => `${((i / (n - 1)) * 100).toFixed(2)},${(wys - Math.min(1, y / m) * (wys - 1)).toFixed(2)}`);
-  return html`<svg class="r-wyk" style=${styl} viewBox=${`0 0 100 ${wys}`} preserveAspectRatio="none" aria-hidden="true">
+  return html`<svg class="j-r-wyk" style=${styl} viewBox=${`0 0 100 ${wys}`} preserveAspectRatio="none" aria-hidden="true">
     <defs><linearGradient id=${id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".28"/>
       <stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
     <polygon points=${`0,${wys} ${xy.join(" ")} 100,${wys}`} fill=${`url(#${id})`}/>
@@ -92,57 +110,87 @@ function RWykres({ v, max, kolor, wys = 20 }) {
 const R_SEG = 24;
 function RSeg({ x, vu, kolor }) {
   const n = Math.round(Math.max(0, Math.min(1, x || 0)) * R_SEG);
-  return html`<div class="r-seg" aria-hidden="true">${Array.from({ length: R_SEG }, (_, i) => html`<i key=${i}
+  return html`<div class="j-r-seg" aria-hidden="true">${Array.from({ length: R_SEG }, (_, i) => html`<i key=${i}
     style=${i < n ? { background: vu ? rKolor(i / (R_SEG - 1)) : kolor } : null}></i>`)}</div>`;
 }
 
-function RWiersz({ k, v, x, vu, kolor }) {
-  return html`<div class="r-wiersz"><span class="r-k">${k}</span><span class="r-v">${v}</span>
+function RWiersz({ k, v, x, vu, kolor, tytul }) {
+  return html`<div class="j-r-wiersz"><span class="j-r-k">${k}</span><span class="j-r-v" title=${tytul}>${v}</span>
     ${x != null && html`<${RSeg} x=${x} vu=${vu} kolor=${kolor}/>`}</div>`;
 }
 
 function RSekcja({ tytul, prawa, children }) {
-  return html`<section class="r-sek"><h3><span>${tytul}</span>${prawa && html`<small>${prawa}</small>`}</h3>${children}</section>`;
+  return html`<section class="j-r-sek"><h3><span>${tytul}</span>${prawa && html`<small>${prawa}</small>`}</h3>${children}</section>`;
 }
 
 const R_SPOKOJNY = "rgb(94,196,214)", R_UWAGA = "rgb(236,196,98)", R_ALARM = "rgb(255,128,96)";
 const rProg = (x, uwaga, alarm) => (x >= alarm ? R_ALARM : x >= uwaga ? R_UWAGA : R_SPOKOJNY);
+const R_FAZY = { decode: "DECODE", prefill: "PREFILL", idle: "IDLE", laduje: "LOADING", inny: "SWAP", off: "OFF" };
 
-function ReaktorBok() {
+// Model w llama-swap wobec wybranego w rozmowie: {faza: laduje|inny|null, nazwa, wybrany, zaladowany}. llama-swap
+// wczytuje model przy pierwszym pytaniu o niego, więc tuż po wyborze na serwerze bywa jeszcze poprzedni (SWAP),
+// a w trakcie przełączania jego stan to „starting” (LOADING)
+function rModel(llm, wybrany) {
+  const swap = llm.swap || [];
+  const zal = swap.find((m) => m.state === "ready") || swap[0] || null;
+  const nazwa = rNazwa(zal) || String(llm.model || "");
+  if (!wybrany) return { faza: zal && zal.state !== "ready" ? "laduje" : null, nazwa };
+  const ten = swap.find((m) => m.id === wybrany);
+  if (ten) return { faza: ten.state === "ready" ? null : "laduje", nazwa: rNazwa(ten) };
+  return { faza: "inny", nazwa: wybrany, wybrany, zaladowany: rNazwa(zal) };
+}
+
+function ReaktorBok({ model = "" }) {
   const d = useReaktor();
-  const [zwiniety, setZw] = useState(() => { try { return localStorage.getItem("j-reaktor-zwiniety") === "1"; } catch (_) { return false; } });
-  const zmien = () => setZw((z) => { try { localStorage.setItem("j-reaktor-zwiniety", z ? "0" : "1"); } catch (_) { /* tryb prywatny */ } return !z; });
-  if (!d) return null;
-  const g = d.gpu || {}, c = d.cpu || {}, io = d.io || {}, llm = d.llm || {}, h = d.h || {};
-  const faza = llm.phase || "idle", pracuje = faza !== "idle";
+  const [zwiniety, setZw] = useState(() => { try { return localStorage.getItem(ReaktorDane.ZWINIETY) === "1"; } catch (_) { return false; } });
+  const zmien = () => setZw((z) => { try { localStorage.setItem(ReaktorDane.ZWINIETY, z ? "0" : "1"); } catch (_) { /* tryb prywatny */ } return !z; });
+  // u Kernela bez serwera kolumny nie ma; przy wybranym modelu lokalnym widać, że serwer nie odpowiada
+  if (d === undefined || (!d && !model)) return null;
+  const g = (d && d.gpu) || {}, c = (d && d.cpu) || {}, io = (d && d.io) || {}, llm = (d && d.llm) || {}, h = (d && d.h) || {};
+  const m = d ? rModel(llm, model) : { faza: "off", nazwa: model };
+  // znak fazy mówi też o modelu (LOADING, SWAP, OFF); liczby idą za tym, co serwer robi naprawdę
+  const fl = llm.phase || "idle", faza = m.faza || fl, pracuje = fl !== "idle" || faza === "laduje";
+  const tps = fl === "decode" ? llm.tok : fl === "prefill" ? llm.pp : 0;
+  const kolLlm = fl === "prefill" ? rKolor(Math.min(1, (llm.pp || 0) / 1500)) : faza === "laduje" ? R_UWAGA
+    : rPredkosc(fl === "decode" ? llm.tok : llm.tok_peak);
+  const znak = html`<span class=${cx("j-r-faza", `is-${faza}`)}><i aria-hidden="true"></i>${R_FAZY[faza] || faza.toUpperCase()}</span>`;
   if (zwiniety) {
-    return html`<aside class="j-reaktor is-zwiniety" aria-label="REACTOR">
-      <button type="button" class="r-rozwin" onClick=${zmien} title=${L("Rozwiń REACTOR", "Expand REACTOR")}>
-        <span class="r-pion">REACTOR</span><b style=${{ color: rTemp(g.t_junc) }}>${rLiczba(g.t_junc)}°</b><b>${g.busy || 0}%</b>
-        ${llm.tok > 0 && html`<b style=${{ color: rPredkosc(llm.tok) }}>${rLiczba(llm.tok)}</b>`}</button></aside>`;
+    return html`<aside class=${cx("j-reaktor is-zwiniety", pracuje && "is-praca")} aria-label="REACTOR" style=${{ "--j-r-akcent": kolLlm }}>
+      <button type="button" class="j-r-rozwin" onClick=${zmien} aria-label=${L("Rozwiń REACTOR", "Expand REACTOR")}
+        title=${`${L("Rozwiń REACTOR", "Expand REACTOR")}${m.nazwa ? ` · ${m.nazwa}` : ""}`}>
+        <span class="j-r-pion">REACTOR</span>${znak}
+        ${d ? html`<b class="j-r-tps" style=${tps > 0 ? { color: kolLlm } : null}><${RPlynna} v=${tps}/></b><small>t/s</small>
+          <b style=${{ color: rTemp(g.t_junc) }}>${rLiczba(g.t_junc)}°</b><b>${g.busy || 0}%</b>` : null}</button></aside>`;
   }
-  const model = ((llm.swap && llm.swap[0] && (llm.swap[0].name || llm.swap[0].id)) || llm.model || "").replace(/\s*\(Local AI, XTX\)$/, "");
+  const gora = html`<header class="j-r-gora"><b>REACTOR</b><span class="j-r-host">${d ? `${d.host} · up ${rCzas(c.uptime || 0)}` : ""}</span>
+      <button type="button" class="j-r-zwin" onClick=${zmien} title=${L("Zwiń", "Collapse")} aria-label=${L("Zwiń", "Collapse")}>›</button></header>`;
+  if (!d) {
+    return html`<aside class="j-reaktor" aria-label="REACTOR">${gora}
+      <section class="j-r-sek j-r-llm"><h3>${znak}<small title=${model}>${model}</small></h3>
+        <p class="j-r-uwaga">${L("Serwer GPU nie odpowiada (wyłączony albo brak tunelu). Sprawdzam co 15 s.",
+          "The GPU server does not answer (off or no tunnel). Checking every 15 s.")}</p></section></aside>`;
+  }
   const vram = g.vram_total ? g.vram_used / g.vram_total : 0, ram = c.mem_total ? c.mem_used / c.mem_total : 0;
   const moc = g.cap ? (g.power || 0) / g.cap : 0;
-  const [duza, jednostka] = faza === "decode" ? [llm.tok || 0, "t/s"] : faza === "prefill" ? [llm.pp || 0, "t/s prefill"]
+  const [duza, jednostka] = fl === "decode" ? [llm.tok || 0, "t/s"] : fl === "prefill" ? [llm.pp || 0, "t/s prefill"]
     : [llm.tok_peak || 0, L("t/s szczyt (1 min)", "t/s peak (1 min)")];
-  const kolLlm = faza === "prefill" ? rKolor(Math.min(1, (llm.pp || 0) / 1500)) : rPredkosc(faza === "decode" ? llm.tok : llm.tok_peak);
-  return html`<aside class=${cx("j-reaktor", pracuje && "is-praca")} aria-label="REACTOR" style=${{ "--r-akcent": kolLlm }}>
-    <header class="r-gora"><b>REACTOR</b><span class="r-host">${d.host} · up ${rCzas(c.uptime || 0)}</span>
-      <button type="button" class="r-zwin" onClick=${zmien} title=${L("Zwiń", "Collapse")} aria-label=${L("Zwiń", "Collapse")}>›</button></header>
-    <section class="r-sek r-llm">
-      <h3><span class=${cx("r-faza", `is-${faza}`)}><i aria-hidden="true"></i>${faza === "decode" ? "DECODE" : faza === "prefill" ? "PREFILL" : "IDLE"}</span>
-        <small title=${model}>${model || L("brak modelu", "no model")}</small></h3>
-      <div class="r-duza"><b><${RPlynna} v=${duza}/></b><span>${jednostka}</span>
-        ${faza === "decode" && llm.n_gen != null && html`<em>${rLiczba(llm.n_gen)} tok</em>`}</div>
-      ${faza === "prefill" && llm.prefill_progress != null ? html`<${RWiersz} k="prompt"
+  return html`<aside class=${cx("j-reaktor", pracuje && "is-praca")} aria-label="REACTOR" style=${{ "--j-r-akcent": kolLlm }}>
+    ${gora}
+    <section class="j-r-sek j-r-llm">
+      <h3>${znak}<small title=${m.nazwa}>${m.nazwa || L("brak modelu", "no model")}</small></h3>
+      ${m.faza === "laduje" && html`<p class="j-r-uwaga">${L("llama-swap wczytuje model do VRAM…", "llama-swap is loading the model into VRAM…")}</p>`}
+      ${m.faza === "inny" && html`<p class="j-r-uwaga">${m.zaladowany ? L(`Teraz w VRAM: ${m.zaladowany}. `, `In VRAM now: ${m.zaladowany}. `) : ""}${
+        L("llama-swap przełączy na wybrany model przy następnej wiadomości.", "llama-swap switches to the chosen model with the next message.")}</p>`}
+      <div class="j-r-duza"><b><${RPlynna} v=${duza}/></b><span>${jednostka}</span>
+        ${fl === "decode" && llm.n_gen != null && html`<em>${rLiczba(llm.n_gen)} tok</em>`}</div>
+      ${fl === "prefill" && llm.prefill_progress != null ? html`<${RWiersz} k="prompt"
         v=${`${rLiczba(llm.prefill_n)} tok · ${rLiczba(llm.prefill_progress * 100)}%${llm.eta != null ? ` · ${rLiczba(llm.eta)} s` : ""}`}
         x=${llm.prefill_progress} kolor=${kolLlm}/>`
         : html`<${RWiersz} k=${L("ost. prompt", "last prompt")} v=${llm.last_prompt != null ? `${rLiczba(llm.last_prompt)} t/s · ${rLiczba(llm.last_prompt_n)} tok` : "–"}/>`}
       <${RWykres} v=${h.tok} kolor=${rPredkosc(llm.tok_peak)} wys=${28}/>
     </section>
     <${RSekcja} tytul=${g.name || "GPU"} prawa=${[g.gfx, g.link].filter(Boolean).join(" · ")}>
-      <div class="r-trzy">
+      <div class="j-r-trzy">
         <span><b style=${{ color: g.busy > 5 ? rKolor(g.busy / 100) : null }}><${RPlynna} v=${g.busy}/><small>%</small></b><em>GPU</em></span>
         <span><b style=${{ color: rTemp(g.t_junc) }}><${RPlynna} v=${g.t_junc}/><small>°C</small></b><em>junction</em></span>
         <span><b style=${{ color: moc > 0.15 ? rKolor(moc) : null }}><${RPlynna} v=${g.power}/><small>W</small></b><em>/ ${rLiczba(g.cap)} W</em></span>
@@ -151,7 +199,7 @@ function ReaktorBok() {
       <${RWiersz} k="VRAM" v=${`${rGib(g.vram_used)} / ${rGib(g.vram_total)} GiB`} x=${vram} kolor=${rProg(vram, 0.985, 0.997)}/>
       <${RWiersz} k=${L("moc", "power")} v=${`${rLiczba(moc * 100)}%`} x=${moc} vu=${true}/>
       <${RWiersz} k=${L("szyna pamięci", "mem bus")} v=${`${g.mbusy == null ? "–" : g.mbusy}%`} x=${(g.mbusy || 0) / 100} vu=${true}/>
-      <div class="r-male">
+      <div class="j-r-male">
         <span>edge <b style=${{ color: rTemp(g.t_edge) }}>${rLiczba(g.t_edge)}°</b></span><span>mem <b style=${{ color: rTemp(g.t_mem - 10) }}>${rLiczba(g.t_mem)}°</b></span>
         <span>${L("went.", "fan")} <b>${rLiczba(g.fan)}</b></span>
         <span>sclk <b>${rLiczba(g.sclk)}</b></span><span>mclk <b>${rLiczba(g.mclk)}</b></span>
@@ -159,13 +207,13 @@ function ReaktorBok() {
       </div>
     </${RSekcja}>
     <${RSekcja} tytul="CPU" prawa=${`${rLiczba(c.temp)}°C · ${rLiczba(c.freq)} MHz`}>
-      <div class="r-watki" aria-hidden="true">${(c.threads || []).map((x, i) => html`<i key=${i}
+      <div class="j-r-watki" aria-hidden="true">${(c.threads || []).map((x, i) => html`<i key=${i}
         style=${{ height: `${Math.max(3, x || 0)}%`, background: (x || 0) > 3 ? rKolor((x || 0) / 100) : null }}></i>`)}</div>
       <${RWiersz} k="CPU" v=${`${rLiczba(c.total)}% · load ${rLiczba((c.load || [])[0], 2)}`} x=${(c.total || 0) / 100} vu=${true}/>
       <${RWiersz} k="RAM" v=${`${rGib(c.mem_used)} / ${rGib(c.mem_total)} GiB`} x=${ram} kolor=${rProg(ram, 0.9, 0.97)}/>
     </${RSekcja}>
     <${RSekcja} tytul="I/O">
-      <div class="r-male r-io"><span>disk ↓ <b>${rTempo(io.rd)}</b></span><span>disk ↑ <b>${rTempo(io.wr)}</b></span>
+      <div class="j-r-male j-r-io"><span>disk ↓ <b>${rTempo(io.rd)}</b></span><span>disk ↑ <b>${rTempo(io.wr)}</b></span>
         <span>net ↓ <b>${rTempo(io.rx)}</b></span><span>net ↑ <b>${rTempo(io.tx)}</b></span></div>
     </${RSekcja}>
   </aside>`;

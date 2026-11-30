@@ -305,13 +305,16 @@ function AppJarvo() {
 function WidokRozmowcy({ klucz }) {
   const watekId = useSklep((s) => { const r = s.rozmowcy.find((x) => x.klucz === klucz); return r ? r.watek_id || "" : null; });
   const wczytane = useSklep((s) => s.gotowosc !== null || s.wersja !== null);
+  const lokalny = useSklep((s) => (s.lokalne && s.lokalne[watekId]) || "");
   if (watekId === null) {
     return wczytane ? html`<${Pusto} ikona="alert" tytul=${T("rozm.brak")}><a class="j-link" href="#/">${T("watek.do_startu")}</a></${Pusto}>`
       : html`<p class="j-pasek-pusto"><${Spinner}/></p>`;
   }
-  const watek = html`<${Watek} key=${watekId} id=${watekId || undefined} rozmowca=${klucz}/>`;
-  // Kernel (s:gpu): z prawej REACTOR serwera GPU (pakiet „reaktor”, 42-reaktor.js), gdy serwer działa
-  return klucz === "s:gpu" ? html`<div class="j-z-reaktorem">${watek}<${Leniwy} pakiet="reaktor" nazwa="ReaktorBok"/></div>` : watek;
+  // z prawej REACTOR serwera GPU (pakiet „reaktor”, 42-reaktor.js): u Kernela (s:gpu) zawsze, w każdej innej rozmowie,
+  // gdy jej model jest z Local AI (sklep `lokalne` z licznika stopki, 33-stopka.js). Ta sama obwódka zawsze, więc zmiana modelu
+  // nie składa wątku od nowa
+  return html`<div class="j-z-reaktorem"><${Watek} key=${watekId} id=${watekId || undefined} rozmowca=${klucz}/>
+    ${(klucz === "s:gpu" || lokalny) && html`<${Leniwy} pakiet="reaktor" nazwa="ReaktorBok" model=${lokalny}/>`}</div>`;
 }
 
 // Mózg Jarva (#/mozg): pakiet „mozg” (63-mozg.js, MozgWidok) dopiero po wejściu w widok

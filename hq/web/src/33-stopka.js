@@ -353,6 +353,18 @@ function zLicznikiem(o, d) {
   return { ...o, model: d.model, wysilek: d.wysilek, fast: d.fast,
     modele: o.modele.map((m) => (m.biezacy === (m.model === d.model) ? m : { ...m, biezacy: m.model === d.model })) };
 }
+// Model Local AI (llama-swap na serwerze GPU, jarvo/local_ai.py): Hermes podaje dostawcę `custom:local-ai` (albo
+// `local-ai`), omp model `local-ai/<id>`. Wynik: id modelu w llama-swap albo "" (inny dostawca)
+function modelLokalny(dostawca, model) {
+  const d = String(dostawca || "").trim().toLowerCase().replace(/^custom:/, "").replace(/\s+/g, "-");
+  const m = String(model || "").trim();
+  return (d ? d === "local-ai" : /^local-ai\//i.test(m)) ? m.replace(/^local-ai\//i, "") : "";
+}
+// sklep `lokalne` (wątek → model Local AI) z licznika stopki: 90-app.js WidokRozmowcy stawia obok rozmowy REACTOR
+function zLokalnym(s, watek, d) {
+  const m = modelLokalny(d.dostawca, d.model);
+  return !watek || ((s.lokalne || {})[watek] || "") === m ? s : { ...s, lokalne: { ...s.lokalne, [watek]: m } };
+}
 
 function Stopka({ watek }) {
   const praca = useSklep((s) => Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)).length > 0);
@@ -389,6 +401,9 @@ function Stopka({ watek }) {
     const t = setTimeout(() => opcjeWatku(watek).catch(() => {}), 1500);
     return () => clearTimeout(t);
   }, [watek, jest]);
+  // model Local AI dla REACTORA obok rozmowy (90-app.js): po każdej zmianie modelu albo dostawcy, także chwilowej z wyboru
+  const dModel = d ? d.model : "", dDostawca = d ? d.dostawca : "";
+  useEffect(() => { if (dModel) sklep.ustaw((s) => zLokalnym(s, watek, { model: dModel, dostawca: dDostawca })); }, [watek, dModel, dDostawca]);
   if (!jest) return html`<span class="j-rozpych"></span>`;
   // model, wysiłek i tryb szybki cicho (stan widać w stopce, bez wpisu w rozmowie); odmowa jako komunikat. Pigułka
   // pokazuje wybór od razu (licznik po komendzie potwierdza albo cofa), opcje po zmianie modelu trzeba pobrać na nowo
@@ -396,7 +411,9 @@ function Stopka({ watek }) {
     setMenu(null);
     const [, nazwa, arg] = /^\/(\w+)\s*(\S*)/.exec(t) || [];
     const cicho = /^(model|effort|fast)$/.test(nazwa || "");
-    if (nazwa === "model" && arg) setD((s) => s && { ...s, model: arg });
+    // wybór z wysuwki: Hermes „/model <id> --provider <slug>”, omp „/model <dostawca>/<id>” (dostawca od razu, REACTOR)
+    const prov = (/\s--provider\s+(\S+)/.exec(t) || [])[1];
+    if (nazwa === "model" && arg) setD((s) => s && { ...s, model: arg, dostawca: prov || (s.zaplecze === "omp" ? (/^([^/]+)\//.exec(arg) || [])[1] || "" : s.dostawca) });
     if (nazwa === "effort" && arg) setD((s) => s && { ...s, wysilek: arg });
     if (nazwa === "fast" && arg) setD((s) => s && { ...s, fast: arg === "on" });
     if (nazwa === "model") OPCJE.set(watek, { ...(OPCJE.get(watek) || {}), t: 0 });

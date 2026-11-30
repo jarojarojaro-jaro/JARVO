@@ -1538,9 +1538,10 @@ async def host_info():
             "preview_port": _port_podgladu(), "android": android, "katalog_danych": sciezki.jako_tekst(HOME)}
 
 
-# --------------------------------------------------------------------------- REACTOR (rozmowa Kernela)
+# --------------------------------------------------------------------------- REACTOR (Kernel i model Local AI)
 # Liczby monitora `reactor` z serwera GPU: reactor_api.py tam (KERNEL/monitor), tunel SSH Kernela tutaj
-# (reactor-tunel.service → 127.0.0.1:18797). Brak tunelu albo serwer wyłączony = {"ok": false}, kolumny nie ma.
+# (reactor-tunel.service → 127.0.0.1:18797). Panel pyta w rozmowie Kernela i w rozmowie z modelem Local AI.
+# Brak tunelu albo serwer wyłączony = {"ok": false}.
 REACTOR_URL = os.environ.get("JARVO_REACTOR_URL", "http://127.0.0.1:18797/json")
 
 
