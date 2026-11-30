@@ -33,6 +33,18 @@ SYNCHRONIZUJ_S = 60.0
 TEMAT_S = 10.0
 
 
+def telegram_wlaczony(dane: Path) -> bool:
+    """Brama łączy Telegram (`platforms.telegram.enabled` w `<dane>/config.yaml`; od 30.11 build wyłącza go bez
+    JARVO_TELEGRAM=1): bez niego rozmówcy nie mają tematu Telegrama, a nagłówek nie pokazuje go we „wspólnej rozmowie”."""
+    try:
+        import yaml
+        cfg = yaml.safe_load((dane / "config.yaml").read_text(encoding="utf-8")) or {}
+    except Exception:                                # brak albo zły config: jak Hermes, Telegram według tokenu
+        return True
+    tg = ((cfg.get("platforms") or {}).get("telegram") or {}) if isinstance(cfg, dict) else {}
+    return tg.get("enabled") is not False
+
+
 class Serwis:
     def __init__(self, *, db, agenci, hub, dane: Path | str, tematy, omp=None, czytnik=None, czytnik_omp=None,
                  log: Callable[[str], None] | None = None, zegar: Callable[[], float] = time.time):
@@ -63,8 +75,11 @@ class Serwis:
             except Exception as exc:                 # zły sesje.json nie psuje floty
                 self.log(f"jarvo-hq: rozmówcy omp: {type(exc).__name__}")
         lista = self.agenci.rozmowcy(wpisy)
+        telegram = telegram_wlaczony(Path(self.dane))
         for r in lista:
-            if r["zaplecze"] == "hermes":
+            if not telegram:                         # sesje omp też mają wątek Telegrama w sesje.json
+                r["czat"], r["watek_tg"] = "", ""
+            elif r["zaplecze"] == "hermes":
                 t = self.tematy.temat(self.dane, r.get("temat") or "", r["nazwa"])
                 r["czat"], r["watek_tg"] = t if t else ("", "")
         return lista

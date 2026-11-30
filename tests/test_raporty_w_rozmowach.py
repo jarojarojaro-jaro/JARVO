@@ -130,3 +130,15 @@ def test_raport_w_otwartym_watku_bez_nieprzeczytanych_i_po_ostatnim_wpisie(swiat
     poz = sc.os_watku(db, Czytnik(), sklep)["pozycje"]
     assert [p["rodzaj"] for p in poz] == ["wlasciciel", "rutyna"]     # czas rośnie z kolejnością wpisów
     assert db.watek(sklep)["nieprzeczytane"] == 0
+
+
+def test_telegram_wylaczony_w_configu_bramy(tmp_path):
+    """30.11 właściciel: „Telegrama ma nie być w obiegu”. Nagłówek „wspólna rozmowa” brał kanał z tematu Telegrama
+    rozmówcy; przy `platforms.telegram.enabled: false` rozmówcy nie mają tematu, a bez configu działa jak dotąd."""
+    from conftest import load_script
+    r = load_script("hq/plugin/rozmowcy.py", "jarvo_test_tg_rozmowcy")
+    assert r.telegram_wlaczony(tmp_path)
+    (tmp_path / "config.yaml").write_text("platforms:\n  telegram:\n    enabled: false\n", encoding="utf-8")
+    assert not r.telegram_wlaczony(tmp_path)
+    (tmp_path / "config.yaml").write_text("platforms:\n  telegram:\n    reply_to_mode: first\n", encoding="utf-8")
+    assert r.telegram_wlaczony(tmp_path)
