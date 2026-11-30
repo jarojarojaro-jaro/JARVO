@@ -6,6 +6,8 @@
 
 /* === Teksty Ustawień w obu językach z pakietem „ustawienia” (28.11: poza rdzeniem, budżet gzip) === */
 Object.assign(SLOWNIK.pl, {
+  "zespol.p1": "Piszesz do Jarva. On rozdziela pracę między agentów i pilnuje, żeby była zrobiona.", "zespol.p2": "Chcesz napisać prosto do agenta? Zacznij wiadomość od @uchwytu albo wybierz go w „Do:”. To działa na jedną wiadomość, następna idzie znowu do Jarva.", "zespol.p3": "Gdy agent potrzebuje Twojej zgody, zobaczysz kartę w rozmowie i na ekranie startu w „Czeka na Ciebie”.",
+  "zespol.agenci": "Agenci", "zespol.napisz": "Napisz", "zespol.napisz_do": "Napisz do: {agent}",
   "ust.rozmowcy": "Rozmówcy", "ust.rozmowcy_opis": "Stałe rozmowy z lewej kolumny. Każdy rozmówca ma swój temat w Telegramie; lustro wysyła tam też to, co piszesz w panelu.",
   "ust.model": "Model", "ust.model_opis": "Klucze dostawców i modele, na których pracują agenci.",
   "ust.telegram": "Telegram", "ust.telegram_opis": "Tematy rozmówców w grupie Jarvo. Odpowiedź w temacie trafia do tej samej rozmowy co w panelu.",
@@ -33,6 +35,8 @@ Object.assign(SLOWNIK.pl, {
   "ust.paleta": "Paleta", "ust.paleta_opis": "Fosfor to monochromatyczny terminal z 1982 roku: jeden kolor na ciemnym tle.",
 });
 Object.assign(SLOWNIK.en, {
+  "zespol.p1": "You write to Jarvo. He splits the work between the agents and makes sure it gets done.", "zespol.p2": "Want to write straight to an agent? Start the message with @handle or pick the agent in “To:”. It works for one message, the next one goes to Jarvo again.", "zespol.p3": "When an agent needs your approval, you'll see a card in the conversation and on the start screen under “Waiting for you”.",
+  "zespol.agenci": "Agents", "zespol.napisz": "Write", "zespol.napisz_do": "Write to: {agent}",
   "ust.rozmowcy": "Partners", "ust.rozmowcy_opis": "Standing conversations from the left column. Each partner has a Telegram topic; the mirror also sends what you type in the panel there.",
   "ust.model": "Model", "ust.model_opis": "Provider keys and the models the agents work on.",
   "ust.telegram": "Telegram", "ust.telegram_opis": "Partner topics in the Jarvo group. A reply in a topic lands in the same conversation as in the panel.",
