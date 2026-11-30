@@ -305,16 +305,20 @@ function AppJarvo() {
 function WidokRozmowcy({ klucz }) {
   const watekId = useSklep((s) => { const r = s.rozmowcy.find((x) => x.klucz === klucz); return r ? r.watek_id || "" : null; });
   const wczytane = useSklep((s) => s.gotowosc !== null || s.wersja !== null);
-  const lokalny = useSklep((s) => (s.lokalne && s.lokalne[watekId]) || "");
   if (watekId === null) {
     return wczytane ? html`<${Pusto} ikona="alert" tytul=${T("rozm.brak")}><a class="j-link" href="#/">${T("watek.do_startu")}</a></${Pusto}>`
       : html`<p class="j-pasek-pusto"><${Spinner}/></p>`;
   }
-  // z prawej REACTOR serwera GPU (pakiet „reaktor”, 42-reaktor.js): u Kernela (s:gpu) zawsze, w każdej innej rozmowie,
-  // gdy jej model jest z Local AI (sklep `lokalne` z licznika stopki, 33-stopka.js). Ta sama obwódka zawsze, więc zmiana modelu
-  // nie składa wątku od nowa
-  return html`<div class="j-z-reaktorem"><${Watek} key=${watekId} id=${watekId || undefined} rozmowca=${klucz}/>
-    ${(klucz === "s:gpu" || lokalny) && html`<${Leniwy} pakiet="reaktor" nazwa="ReaktorBok" model=${lokalny}/>`}</div>`;
+  return html`<${ZReaktorem} watekId=${watekId} rozmowca=${klucz} zawsze=${klucz === "s:gpu"}/>`;
+}
+
+// wątek z REACTOREM serwera GPU z prawej (pakiet „reaktor”, 42-reaktor.js): u Kernela (s:gpu) zawsze, w każdej innej
+// rozmowie (rozmówcy #/o/ i każdej z „Inne rozmowy” #/r/), gdy jej model jest z Local AI (sklep `lokalne` z licznika
+// stopki, 33-stopka.js). Ta sama obwódka zawsze, więc zmiana modelu nie składa wątku od nowa
+function ZReaktorem({ watekId, rozmowca, zawsze }) {
+  const lokalny = useSklep((s) => (s.lokalne && s.lokalne[watekId]) || "");
+  return html`<div class="j-z-reaktorem"><${Watek} key=${watekId} id=${watekId || undefined} rozmowca=${rozmowca}/>
+    ${(zawsze || lokalny) && html`<${Leniwy} pakiet="reaktor" nazwa="ReaktorBok" model=${lokalny}/>`}</div>`;
 }
 
 // Mózg Jarva (#/mozg): pakiet „mozg” (63-mozg.js, MozgWidok) dopiero po wejściu w widok
@@ -459,7 +463,7 @@ function AplikacjaJarvo() {
   }
   const zastepczy = html`<p class="j-pasek-pusto"><${Spinner}/></p>`;
   let widok;
-  if (trasa.widok === "watek") widok = html`<${Watek} key=${trasa.watek} id=${trasa.watek}/>`;
+  if (trasa.widok === "watek") widok = html`<${ZReaktorem} key=${trasa.watek} watekId=${trasa.watek}/>`;
   else if (trasa.widok === "rozmowca") widok = html`<${WidokRozmowcy} klucz=${trasa.rozmowca}/>`;
   else if (trasa.widok === "sesja") widok = html`<${Pusto} ikona="msg" tytul=${T("sesja.wkrotce")}/>`;
   else if (trasa.widok === "mozg") widok = html`<${WidokMozgu}/>`;
