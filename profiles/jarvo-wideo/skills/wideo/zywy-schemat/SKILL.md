@@ -50,7 +50,7 @@ motywy Jarva, polskie kroje i kontrolę, a `html_wideo.py` (preset `livepanel`) 
      (kontrast WCAG, marginesy, kroje zastępcze). Pomiar ma odcisk plików z katalogu strony: plik dopisany tam później
      (np. arkusz obok strony) go unieważnia i `film` ostrzega „zmierz ponownie”; klatki i arkusz trzymaj w `$P/klatki/`.
 5. **Film:** `zywy_schemat.py film schemat.html -o out/wideo/<projekt>/schemat.mp4`: około 2 min na 28 s w 4:5,
-   z cichą ścieżką AAC (Telegram i komunikatory nie zamieniają go w GIF). Muzyka: `--bez-audio`, potem `film.py`.
+   z cichą ścieżką AAC (komunikatory nie zamieniają go w GIF). Muzyka: `--bez-audio`, potem `film.py`.
 6. **Oddanie:** MP4, strona HTML (na stronę firmy osadza `jarvo-web`), `RAPORT.md` ze źródłami liczb, formatem,
    motywem i wynikami kontroli; post i opis przygotowuje `jarvo-studio`.
 

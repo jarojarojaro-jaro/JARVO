@@ -52,7 +52,7 @@ def flow(points, when=None, color="pk", period=1.4, offsets=(0, 0.5)):
 FLOWS = []
 # Ty
 E.append(box(300, 218, 480, 68, "gy", "gyf", [{"t": "👤 Ty: zlecenie", "size": 20, "b": 1, "c": "ink"},
-          {"t": "na Telegramie albo w HQ, zwykłym językiem", "size": 14, "c": "dim"}], when=seq(0, 7), glow="ak", pad=(9, 8, 8)))
+          {"t": "w panelu Jarvo, zwykłym językiem", "size": 14, "c": "dim"}], when=seq(0, 7), glow="ak", pad=(9, 8, 8)))
 E.append(path([[CX, 286], [CX, 326]], when=seq(0)))
 FLOWS.append(flow([[CX, 286], [CX, 326]], when=seq(0), period=1.0))
 # Jarvo

@@ -23,7 +23,7 @@ na samym początku (logowanie, płatności, treści użytkowników, „strona w 
 |---|---|---|
 | **Darmowy audyt mobilny** dowolnej firmy (bez dostępu do kont) | czy firma ma aplikację, jak stara jest ostatnia wersja, ocena i trend, jakość karty w sklepie (tytuł, opis, zrzuty, polska wersja), co widać publicznie z wymogów (polityka prywatności, usuwanie konta, dane przedsiębiorcy DSA), czy działają linki strona → aplikacja (Universal Links, App Links), baner aplikacji na stronie, manifest PWA | raport ✓/✗ z linkami i gotowymi poprawkami; każdy punkt da się kliknąć |
 | **„Natywna czy PWA?”** | uczciwa rekomendacja przed jakimkolwiek kodem: rezerwacje, karta lojalnościowa, katalog i wydarzenia zwykle wystarczą jako PWA albo karta w Wallet; natywna ma sens przy narzędziach terenowych (offline, aparat, skaner, podpis), powtarzalnych zamówieniach z powiadomieniami, sieciach punktów | tabela potrzeba → rozwiązanie → koszt; PWA przekazuje do Weba |
-| **Prototyp na telefonie w kilka minut** | aplikacja Expo z briefu albo ze strony; link na Telegramie otwiera ją w Expo Go na iPhonie i Androidzie właściciela; podgląd w dashboardzie | otwierasz na telefonie, klikasz |
+| **Prototyp na telefonie w kilka minut** | aplikacja Expo z briefu albo ze strony; link z rozmowy w panelu otwiera ją w Expo Go na iPhonie i Androidzie właściciela; podgląd w dashboardzie | otwierasz na telefonie, klikasz |
 | **Android w przeglądarce** | gdy serwer to pozwala (§5): wirtualny telefon z Androidem w dashboardzie, na którym agent testuje, a właściciel może sam poklikać | zakładka w dashboardzie, obraz na żywo |
 | **Raport z bramki aplikacji** | rubryka 0–100 i testy wrogie na urządzeniu (mały ekran, duża czcionka, tryb ciemny, brak sieci, odmowa uprawnień, klawiatura, przycisk wstecz, wycięcie ekranu), zrzuty z Androida i iPhone'a | werdykt `PASS` / `REVISE` / `BLOCK` ze zrzutami |
 | **Pakiet do sklepów** | ikony i ekran startowy, zrzuty w wymaganych wymiarach (z nagłówkami po polsku), opisy w limitach znaków i bajtów, szkic polityki prywatności, odpowiedzi do formularzy prywatności (Apple) i Data safety (Google), konto demo i notatki dla recenzenta po angielsku | `sklep_check.py`: zero błędów przed wysłaniem (§8) |
@@ -213,8 +213,7 @@ z publicznego repo (`keys/adbkey`) i domyślnie `SKIP_AUTH=true`, więc adb chro
 wyłącznie w `jarvo-net` (bez portów na hoście), a Komputer Jarva, który otwiera dowolne strony, jest w osobnej sieci.
 
 **Telefon właściciela z Androidem:** Expo Go ze Sklepu Play działa dziś bez logowania (Expo zapowiada logowanie także
-na Androidzie, bez daty), plik APK z buildu `preview` przez link EAS albo kod QR. Bot Telegrama wysyła pliki do 50 MB,
-więc większy APK idzie jako link.
+na Androidzie, bez daty), plik APK z buildu `preview` przez link EAS albo kod QR.
 
 ### 5.2. iPhone (bez Maca)
 
@@ -224,7 +223,7 @@ więc większy APK idzie jako link.
    aktualizacje otwiera tylko właściciel projektu albo członek jego organizacji ([logowanie](https://expo.dev/changelog/expo-go-57-login),
    [ładowanie aktualizacji](https://expo.dev/changelog/expo-go-loading-changes-may-2026)). Dlatego: właściciel raz zakłada darmowe konto
    Expo i organizację i loguje się w Expo Go; agent publikuje `eas update --channel podglad` **tokenem robota** tej
-   organizacji i wysyła link. Link `exp://` z Telegrama może nie być klikalny, więc idzie link https do strony
+   organizacji i wysyła link. Link `exp://` w rozmowie może nie być klikalny, więc idzie link https do strony
    w dashboardzie, która przekierowuje do aplikacji. Serwera deweloperskiego na iPhonie **nie używamy**: wymagałby
    osobistego tokenu właściciela z pełnym dostępem do jego konta.
 2. **TestFlight (99 $/rok, konto Apple Developer).** Testerzy wewnętrzni (do 100 osób z zespołu) bez recenzji Apple, wersja
@@ -585,7 +584,7 @@ udział ekranów WebView.
 | `natywna-czy-pwa` | potrzeba → rekomendacja z kosztami (sklepy, konta, utrzymanie) |
 | `nowa-aplikacja` | brief → plan i profil zgodności → makiety → szablon JARVO → pętla §5 → `bramka-aplikacji` |
 | `aplikacja-ze-strony` | `ze_strony.py`: strona firmy → dane, oferta, sygnały, funkcje natywne z ★, szkice konfiguracji i praca dla Weba; mniej niż 3 ★ → `natywna-czy-pwa` (§12) |
-| `podglad-aplikacji` | wersja webowa w HQ, link EAS Update do Expo Go, urządzenie Android w dashboardzie, zrzuty na Telegram |
+| `podglad-aplikacji` | wersja webowa w HQ, link EAS Update do Expo Go, urządzenie Android w dashboardzie, zrzuty w rozmowie |
 | `bramka-aplikacji` | rubryka 0–100, testy wrogie na Androidzie i w symulatorze iOS, werdykt (§6) |
 | `pakiet-do-sklepow` | zrzuty (§9), ikony, opisy w limitach, formularze prywatności, konto demo, notatki dla recenzenta |
 | `wydanie` | `wydanie.py`: plan i bramki, EAS Build (A2), AAB i IPA z listą kontrolną (§8), TestFlight i testy Google (A2), karta App Store (A2), lista kliknięć właściciela do recenzji i wydania |

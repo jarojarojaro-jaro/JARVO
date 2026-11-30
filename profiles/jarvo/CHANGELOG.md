@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Kanałem floty jest panel: teksty agentów, etykiety panelu, `jarvo doctor`, `jarvo rutyny` i dokumentacja mówią o rozmowie w panelu i kanale „Aktualizacje”, a `jarvo telegram wyslij` bez `JARVO_TELEGRAM=1` niczego nie wysyła (kod 3).
 - Komputer Jarva uśpiony przez `jarvo komputer off --uspij` wstaje sam, gdy agent go użyje; zwykłe `off` zostaje wyłączeniem właściciela.
 - Limit planu w pasku rozmowy jest świeży co 30 s, a otwarcie wysuwki limitu i powrót do karty pokazują stan z ostatnich 5 s.
 - Narzędzia floty w wersjach z listy „Nowe wersje” 22–30.11 (decyzja właściciela 16.11; sumy pobrań w manifeście): uv 0.13.10, ripgrep 16.0.0, pixi 0.85.0, Lightpanda 1.0.6, agent-browser 0.45.0, Camoufox 159.0-beta.43, HyperFrames 0.10.0, html-validate 11.24.0, dembrandt 0.43.0 i sharp 0.35.6.

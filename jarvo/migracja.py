@@ -29,7 +29,7 @@ Jedno polecenie przenosi dane starej floty do instalacji natywnej i nic po drodz
      przepisanie ścieżek (najdłuższy prefiks najpierw, tylko na granicy ścieżki) w bazach Hermesa i HQ w ich miejscach
      (baza_hermesa: transakcja, integrity_check przed i po, wal_checkpoint(TRUNCATE); tabeli messages nie ruszamy;
      tylko na SQLite 3.51.3+, Z14) i w plikach (.env, distribution.yaml, cron/jobs.json, board.json), sekrety przez
-     scalenie (jak merge_env.py) do `<dane>/jarvo/konfig`, rutyny wstrzymane do próbnej wiadomości na Telegram (I36),
+     scalenie (jak merge_env.py) do `<dane>/jarvo/konfig`, rutyny wstrzymane do `jarvo migruj --wznow-rutyny` (I36),
      manifest po imporcie zgodny ze spisem kopii, raport resztek „/opt/” (same liczby), bezpieczne ustawienia Hermesa
      (I13) i indeks skarbca,
   7. unieszkodliwienie starych logowań: auth.json i .env w starej kopii dostają nazwę `*.przeniesione-<data>`,
@@ -80,7 +80,7 @@ KATALOG = "migracja"                    # <root>/migracja: kopia, kopie zapasowe
 OKRES_PRZEJSCIOWY_DNI = 14              # sprzątanie starej instalacji najwcześniej po tylu dniach od importu
 MIN_WOLNE_GB = 2.0
 POWOD_ZATRZYMANIA = "migracja z Dockera (jarvo migruj)"
-POWOD_RUTYN = "jarvo migruj: wstrzymane do próbnej wiadomości na Telegram (I36)"
+POWOD_RUTYN = "jarvo migruj: wstrzymane do jarvo migruj --wznow-rutyny (I36)"
 ZNACZNIK_NATYWNY = "Jarvo natywnie (jarvo instaluj)"      # jak instalator.ZNACZNIK: jarvo.cmd jest już nasz
 KONTENER = "jarvo-hermes"
 WOLUMEN = "jarvo-hermes-data"
@@ -2847,7 +2847,7 @@ class Migracja:
             self.s.wypisz(f"Migracja zakończona {self.stan.d.get('zakonczona')}: stara flota rozbrojona, dane w "
                           f"{self.u.dane}. Nic do zrobienia.")
             if self.stan.d.get("wstrzymane_rutyny") and not self.stan.d.get("rutyny_wznowione"):
-                self.s.wypisz("Rutyny czekają na próbną wiadomość na Telegram; potem: jarvo migruj --wznow-rutyny")
+                self.s.wypisz("Rutyny są wstrzymane; gdy panel działa: jarvo migruj --wznow-rutyny")
             return 0
         self.s.wypisz(opis_wykrycia(w))
         self.s.wypisz("Po migracji wróciły ślady starej floty: rozbrajam je jeszcze raz.")
@@ -2885,7 +2885,7 @@ class Migracja:
             linie.append("Flota bez odtworzenia (--bez-floty): config.yaml, SOUL i skille profili odtworzy "
                          "`jarvo instaluj`.")
         if self.stan.d.get("wstrzymane_rutyny"):
-            linie.append("Rutyny są wstrzymane: po próbnej wiadomości na Telegram wpisz `jarvo migruj --wznow-rutyny`.")
+            linie.append("Rutyny są wstrzymane: gdy panel działa, wpisz `jarvo migruj --wznow-rutyny`.")
         linie.append("Stara instalacja zostaje do sprzątania (najwcześniej za "
                      f"{OKRES_PRZEJSCIOWY_DNI} dni: `jarvo migruj --sprzatanie`); powrót: `jarvo migruj --wycofaj`.")
         return "\n".join(linie)

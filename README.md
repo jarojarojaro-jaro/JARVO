@@ -78,7 +78,7 @@ make models          # czy modele z fleet.yaml istnieją u wybranego dostawcy (o
 
 Stara piaskownica z Dockerem (kontener floty jak na VPS, za proxy): `JARVO_LOCAL=<scratchpad>/jarvo-local bash scripts/sandbox-up.sh`.
 
-Wdrożenie na VPS krok po kroku: **[docs/RUNBOOK.md](docs/RUNBOOK.md)** (bootstrap serwera, Telegram,
+Wdrożenie na VPS krok po kroku: **[docs/RUNBOOK.md](docs/RUNBOOK.md)** (bootstrap serwera, opcja Telegrama,
 sekrety, `scripts/deploy.sh --first-run`, test, rutyny, backupy). Cała flota mieści się na VPS
 **4 vCPU / 8 GB RAM / 80 GB**: obraz 2,5 GB do pobrania (7,3 GB po rozpakowaniu), w spoczynku ok. 0,7 GB RAM (pomiary: [VPS.md §2](docs/VPS.md#2-rozmiar-serwera)).
 
@@ -86,9 +86,9 @@ sekrety, `scripts/deploy.sh --first-run`, test, rutyny, backupy). Cała flota mi
 
 | Ścieżka | Co tam jest |
 |---|---|
-| [`fleet.yaml`](fleet.yaml) | rejestr floty: agenci, modele (domyślnie `openai-codex`, presety OpenRouter i CommandCode), tematy Telegrama, wspólne katalogi |
+| [`fleet.yaml`](fleet.yaml) | rejestr floty: agenci, modele (domyślnie `openai-codex`, presety OpenRouter i CommandCode), rozmówcy panelu (`telegram_topic`, z opcją Telegrama także temat), wspólne katalogi |
 | [`profiles/<agent>/`](profiles) | każdy agent jako dystrybucja Hermesa: `SOUL.md`, `config.yaml`, skille, skrypty, rubryka, toolbox |
-| [`profiles/_host/`](profiles/_host) | profil hosta: gateway z multipleksacją, trasy Telegrama, dispatcher kanbana |
+| [`profiles/_host/`](profiles/_host) | profil hosta: gateway z multipleksacją, dispatcher kanbana, trasy opcji Telegrama |
 | [`shared/protocol/`](shared/protocol) | kontrakt zlecenia wstrzykiwany do każdego SOUL (karta: CEL, DoD, WYJŚCIA, GRANICE…) |
 | [`shared/security/deny.yaml`](shared/security/deny.yaml) | zakazy dla całej floty, dopinane do `approvals.deny` każdego profilu |
 | [`shared/skills/`](shared/skills) | skille własne wspólne dla kilku agentów (`graf-kodu` u Weba, `transkrypcja-filmu` (tekst mowy z linku do filmu) u Sherlocka i Wideografa, `hooki` (trzy warstwy hooka, 18 taktyk) u Studia, Wideografa i Ads, `izometria` (figury izometryczne ze świeceniem: strona, PNG, film) u Weba, Studia i Wideografa, `warsztat-3d` (model 3D z kodu build123d: STEP, STL, GLB, 3MF do druku i na stronę, podgląd PNG, film obrotu) u Weba, Wideografa i Mobile, `konwersja-plikow` (plik → inny format: zdjęcia, wideo, audio, PDF, Word; plik bez metadanych, np. GPS) i `odczyt-ekranu` (tekst ze zrzutu ekranu, skanu, PDF albo klatki filmu w ułamku sekundy: Indra OCR, zapas Tesseract) u wszystkich, `ostrozna-przegladarka` (jedna próba zapasową przeglądarką Camoufox po odmowie strony) u Łowcy i Sherlocka) |
@@ -146,9 +146,9 @@ sekrety, `scripts/deploy.sh --first-run`, test, rutyny, backupy). Cała flota mi
 ## Jak to działa w skrócie
 
 ```
-Ty (Telegram DM / aplikacja Jarvo)
- └─ gateway Hermesa (multipleks profili) ─┬─ DM, wątek General → jarvo (szef floty)
-                                          └─ wątki Sherlock / Web / Studio / Wideo / Ads / Łowca → snajper
+Ty (panel Jarvo / `jarvo chat`; Telegram to opcja, docs/RUNBOOK.md §3)
+ └─ gateway Hermesa (multipleks profili) ─┬─ rozmowa z Jarvem → jarvo (szef floty)
+                                          └─ @uchwyt albo rozmówca agenta → snajper
 jarvo: intake → MISSION.md → karty kanban (CEL, DoD, GRANICE) → snajperzy pracują w swoich katalogach
     → kanban_request_review → jarvo sędziuje (rubryka agenta) → poprawki albo akceptacja → raport efektów
 patrol co 30 min (skrypt bez modelu; budzi Jarva tylko przy anomaliach), brief rano, przegląd tygodnia

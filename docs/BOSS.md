@@ -30,7 +30,7 @@ Dzięki temu po każdym restarcie, kompresji czy nowej rozmowie Jarvo odtwarza p
 ## 2. Role i topologia
 
 ```
-  Ty (Telegram DM / "Jarvo HQ" / terminal / desktop)
+  Ty (panel Jarvo / terminal; Telegram to opcja, RUNBOOK.md §3)
         │
         ▼
   ┌──────────────┐  kanban_create (karty z kontraktem)   ┌───────────────────┐
@@ -160,21 +160,19 @@ zdarzenie `completed`:
 | **Świeżość wiedzy** (cron 1. dnia miesiąca 09:20) | skrypt `swiezosc.py` bez modelu: skille z `reviewed:` starszym niż 120 dni (ten sam próg co ostrzeżenie walidatora) i notatki skarbca po `wazne_do` albo `do-sprawdzenia` → lista do przejrzenia; nic przestarzałego = cisza | 0 tokenów |
 | **Nowe wersje** (cron codziennie 07:15) | skrypt `nowe_wersje.py` bez modelu: wydania nowsze niż przypięte w kodzie instalacji (`vendor/natywne.yaml`: wydania GitHuba, Chrome for Testing, Node.js, Hermes; `infra/node/package.json`: paczki npm) → jedno zlecenie dla Claude Code w `missions/DLA-CLAUDE.md`; decyzja właściciela 16.11: nowe wersje bierzemy od razu (pin, suma, dostosowanie kodu, automatyczne testy repo), bez testów porównawczych; każde wydanie zgłasza raz, do właściciela nic nie wysyła | 0 tokenów |
 
-Rutyny instalują się **wstrzymane**. Włączasz je po sprawdzeniu, że Telegram działa:
-`scripts/install-fleet.sh --resume-cron` (albo `hermes -p jarvo cron resume <id>`).
+Rutyny instalują się **wstrzymane**. Włączasz je, gdy panel działa: `jarvo rutyny on`
+(VPS: `scripts/install-fleet.sh --resume-cron`, albo `hermes -p jarvo cron resume <id>`).
 
-Rutyny Jarva idą do jego domu, tematu General „JARVO” grupy Jarvo HQ, jako wiadomość Jarva (`@@ROUTINE_DELIVER@@`:
-`telegram:<TELEGRAM_HQ_CHAT_ID>:1`, General jako wątek 1, i kopia w temacie UPDATES `telegram:<grupa>:<TELEGRAM_TOPIC_UPDATES>`;
-bez grupy DM właściciela; decyzje 17.11 i 18.11). Cel bez wątku z `attach_to_session` kazał Hermesowi zakładać przy każdym
-przebiegu temat „Hermes — <rutyna>”; z wątkiem 1 raport trafia do General i do sesji tematu JARVO (Hermes
-`mirror_to_session`: wiadomość `[Cron delivery: <rutyna>]` w historii), więc odpowiedź „1 ok, 2 nie” w JARVO albo w panelu
-Jarvo rozumie bez cytowania. UPDATES to archiwum do przeglądania (w panelu kanał „Aktualizacje”, `docs/HQ.md`).
-Rutyny agentów z własnym wątkiem idą tylko do tego wątku (`@@AGENT_ROUTINE_DELIVER@@` w `cron/jobs.yaml` profilu:
-`telegram:<TELEGRAM_HQ_CHAT_ID>:<TELEGRAM_TOPIC_<temat>>`; bez kopii w UPDATES, bo profil agenta nie ma do niej trasy
-bramy) i do jego rozmowy w panelu; bez tematu w `.env` do domu Jarva. Specjaliści bez wątku wyniki oddają przez Jarva.
-Do domu Jarva idą też
-wyniki kart i blokady `needs_input` (karta założona z DM budzi Jarva w temacie JARVO, `cisza_tablicy.py`) i
-powiadomienia bramy (`TELEGRAM_HOME_CHANNEL`). DM jest wejściem zapasowym: Jarvo odpowiada tam, ale sam do DM nie pisze.
+Raport rutyny trafia do panelu: cel `deliver` to `local` (`@@ROUTINE_DELIVER@@`, `@@AGENT_ROUTINE_DELIVER@@`
+i `@@AGENT_DELIVER@@` z `scripts/build.py`), Hermes zapisuje raport w `profiles/<profil>/cron/output/<rutyna>/`,
+a panel dodaje go do rozmowy tego agenta i do kanału „Aktualizacje” (`hq/plugin/raporty.py`, `rozmowcy.raporty`,
+`docs/HQ.md`), więc odpowiedź „1 ok, 2 nie” w rozmowie Jarvo rozumie bez cytowania. Specjaliści bez własnej rozmowy
+wyniki oddają przez Jarva. Wyniki zadań i blokady `needs_input` Jarvo zgłasza w rozmowie w panelu.
+
+Z opcją Telegrama ([RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq)) te same tokeny wskazują wątek
+agenta w grupie (`telegram:<TELEGRAM_HQ_CHAT_ID>:<wątek>`, Jarvo: General jako wątek 1 i kopia w temacie UPDATES),
+`attach_to_session` dopisuje raport do historii tej rozmowy, a subskrypcję zadania założonego z DM wtyczka
+`cisza_tablicy.py` przenosi do tematu Jarva (`TELEGRAM_HOME_CHANNEL`).
 
 ---
 
@@ -297,7 +295,7 @@ Dalej proponuję: <1–2 propozycje, opcjonalnie>
 ```markdown
 # <ID>: <tytuł>
 status: planowanie | w toku | czeka na decyzję | zakończona | anulowana
-utworzona: <RRRR-MM-DD HH:MM> · kanał: <telegram DM / Jarvo HQ / cli>
+utworzona: <RRRR-MM-DD HH:MM> · kanał: <panel / cli>
 
 ## Intencja (dosłownie)
 > <Twoja wiadomość>
@@ -352,11 +350,11 @@ albo robi zadanie sam (szybkie i przekrojowe) z adnotacją „poza snajperami”
 ## 10. Co jest weryfikowane w fazie 0
 
 Stan według [PLAN.md §6](PLAN.md#6-roadmapa): ✅ sprawdzone lokalnie · 🟡 zakodowane, czeka na test na VPS
-z prawdziwymi modelami i Telegramem.
+z prawdziwymi modelami.
 
 - 🟡 snajper → `kanban_request_review(reviewer="jarvo")` → pracownik `jarvo` z naszym `sdlc-review` → werdykt,
 - 🟡 `request_changes` wraca do tego samego snajpera, a re-review trafia znowu do `jarvo`,
-- 🟡 czat `jarvo` na Telegramie dostaje wake po zdarzeniach i potrafi odpowiedzieć `[SILENT]`,
+- 🟡 rozmowa z `jarvo` dostaje wake po zdarzeniach i potrafi odpowiedzieć `[SILENT]`,
 - ✅ patrol: skrypt bez anomalii nie budzi modelu (prawdziwa tablica, cron z bramką skryptu);
   🟡 z anomalią budzi i dostarcza wiadomość,
 - 🟡 `workspace_kind: dir` w katalogu misji zachowuje pliki po akceptacji.

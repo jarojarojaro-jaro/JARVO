@@ -14,7 +14,7 @@ napisy, tytuł, muzykę, a eksport robi nową wersję.
 ## 1. Przepływ
 
 ```
-  Ty: plik (czat HQ 📎 / Telegram) + „zrób rolki z tego”        (link: transkrypcja-filmu pobiera; YouTube z VPS bywa blokowany)
+  Ty: plik (czat HQ 📎) + „zrób rolki z tego”                   (link: transkrypcja-filmu pobiera; YouTube z VPS bywa blokowany)
         │
         ▼
   ① klipy.py przygotuj <nagranie>            skrypt, 0 tokenów

@@ -791,7 +791,7 @@ def test_migracja_windows_pelna(windows):
     impeccable = (u.program / "narzedzia-floty" / "impeccable").as_posix()
     assert f"IMPECCABLE_HOME={impeccable}" in (d / "profiles" / "jarvo" / ".env").read_text(encoding="utf-8")
     assert f"TELEGRAM_BOT_TOKEN={TOKEN_TG}" in (d / ".env").read_text(encoding="utf-8")
-    # rutyny wstrzymane do próbnej wiadomości na Telegram (I36)
+    # rutyny wstrzymane do `jarvo migruj --wznow-rutyny` (I36)
     prace = {p["id"]: p for p in json.loads((d / "profiles" / "jarvo" / "cron" / "jobs.json").read_text(
         encoding="utf-8"))["jobs"]}
     assert prace["patrol"]["enabled"] is False and prace["patrol"]["state"] == "paused"

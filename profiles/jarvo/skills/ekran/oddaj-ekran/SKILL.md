@@ -41,8 +41,8 @@ na pulpicie serwera, gdzie okno Komputera Jarva jest widoczne.
    Dobrze: „Przez VNC na pulpicie serwera kliknij obrazki w CAPTCHA na proton.me i daj znać”. „Sprawdź koszyk
    (2 produkty, 318 zł) i kliknij Zapłać”. Źle: „Coś się zablokowało”.
 3. Komputer staje (pauza z Twoją prośbą). Wznowić może tylko właściciel; Ty nie próbujesz.
-4. Karta kanbana: `kanban_block` z tym samym zdaniem i `screenshot_path`. Rozmowa (HQ, Telegram): napisz prośbę
-   i dołącz zrzut (na Telegramie przez MEDIA).
+4. Karta kanbana: `kanban_block` z tym samym zdaniem i `screenshot_path`. Rozmowa w panelu: napisz prośbę
+   i dołącz zrzut linią `MEDIA:<pełna ścieżka>`.
 5. Po wznowieniu: najpierw `capture` (właściciel mógł zmienić ekran), dopiero potem dalsza praca.
 
 ## Nigdy

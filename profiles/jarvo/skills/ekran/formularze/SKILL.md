@@ -22,7 +22,7 @@ publikuje, wysyłasz tylko z linią `ZGODA WŁAŚCICIELA` w karcie; bez niej wej
 (`przycisk_wrazliwy`) i Enter (`formularz_wrazliwy`).
 
 ## Przed wypełnieniem
-1. Dane tylko z karty albo od właściciela. Czego brakuje, nie zmyślasz: pytasz (`clarify` na Telegramie) albo
+1. Dane tylko z karty albo od właściciela. Czego brakuje, nie zmyślasz: pytasz właściciela w rozmowie albo
    zostawiasz pole puste i piszesz w raporcie.
 2. `komputer` `patrz` (w kontenerze `capture` `mode: ax`): lista pól (rola `entry`, `combo box`, `check box`,
    `radio button`), ich napisy i przycisk wysyłki. Zapisz w `todo` mapę „pole → wartość”.

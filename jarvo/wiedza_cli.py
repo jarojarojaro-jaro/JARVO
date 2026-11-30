@@ -14,8 +14,9 @@ K02, K03, K07, K08, H06, H11, decyzja I36).
         które dostaje `jarvo doctor`
   jarvo rutyny [status|on|off] [--json]
         rutyny Jarva (cron Hermesa w bramie): stan z cron/jobs.json profilu jarvo, włączenie i wstrzymanie przez
-        `hermes -p jarvo cron resume|pause` (H06). Po instalacji są wstrzymane; włącza je udana próbna wiadomość
-        na Telegram (`jarvo telegram test`, I36), a `jarvo rutyny off` wyłącza je na stałe, aż `jarvo rutyny on`
+        `hermes -p jarvo cron resume|pause` (H06). Po instalacji są wstrzymane; włącza je `jarvo rutyny on`
+        (z opcją Telegrama także udana próbna wiadomość, `jarvo telegram test`, I36), a `jarvo rutyny off` wyłącza
+        je na stałe, aż `jarvo rutyny on`. Raporty rutyn czyta panel (rozmowa agenta i kanał „Aktualizacje”)
   jarvo telegram ustaw [--wlasciciel ID] [--grupa ID] [--token-ze-stdin] [--bez-wdrozenia] [--bez-sprawdzenia]
         token bota, lista dozwolonych i kanał domowy bramy (TELEGRAM_HOME_CHANNEL = dom Jarva) do `<dane>/.env`
         (wartości nigdy na ekran ani do logu), trasy z pliku Jarva `<dane>/jarvo/konfig/jarvo.env` (TELEGRAM_OWNER_ID:
@@ -617,8 +618,8 @@ def sprawdz_lint(u: Uklad) -> dict:
 def sprawdz_brame(u: Uklad, ot) -> dict:
     stan, powod = instalator.stan_serwisu(u, ot)
     if stan is None:
-        return _wynik("brama", "uwaga", f"serwis nie działa ({powod or 'brak nadzorcy'}): rutyny, Telegram i "
-                      "kompilacja skarbca stoją", "jarvo up")
+        co = "rutyny, Telegram i kompilacja skarbca" if telegram_wlaczony(u) else "rutyny i kompilacja skarbca"
+        return _wynik("brama", "uwaga", f"serwis nie działa ({powod or 'brak nadzorcy'}): {co} stoją", "jarvo up")
     b = instalator.usluga_nadzorcy(stan, "brama")
     if b.get("stan") == "dziala":
         return _wynik("brama", "ok", f"działa (PID {b.get('pid')})" + ("" if b.get("gotowa", True) else ", wstaje"))
@@ -717,7 +718,16 @@ def sprawdz_rutyny(u: Uklad, ot, *, linux: bool = LINUX, uruchom: Callable | Non
             else:
                 wyniki.append(_wynik("rutyny", "uwaga", "wstrzymane od instalacji",
                                      "Włączy je udana próbna wiadomość: jarvo telegram test (najpierw jarvo telegram "
-                                     "ustaw); bez Telegrama: jarvo rutyny on."))
+                                     "ustaw); bez Telegrama: jarvo rutyny on." if telegram_wlaczony(u) else
+                                     "Włącz je: jarvo rutyny on."))
+        elif not telegram_wlaczony(u):         # kanałem jest panel: cel `local` to stan poprawny
+            opis = f"włączone {len(wlaczone)}/{len(rutyny['lista'])}"
+            telegramem = [r["id"] for r in wlaczone if str(r.get("deliver") or "").startswith("telegram")]
+            if telegramem:
+                wyniki.append(_wynik("rutyny", "uwaga", opis + f"; cel Telegram przy wyłączonym Telegramie: "
+                                     f"{', '.join(telegramem)}", "Cel `local` wchodzi przy wdrożeniu floty: jarvo instaluj."))
+            else:
+                wyniki.append(_wynik("rutyny", "ok", opis + "; raporty: panel"))
         else:
             lokalnie = [r["id"] for r in wlaczone if not str(r.get("deliver") or "").startswith("telegram")]
             opis = f"włączone {len(wlaczone)}/{len(rutyny['lista'])}"
@@ -727,15 +737,16 @@ def sprawdz_rutyny(u: Uklad, ot, *, linux: bool = LINUX, uruchom: Callable | Non
                                      "--bez-wdrozenia) albo jarvo instaluj."))
             else:
                 wyniki.append(_wynik("rutyny", "ok", opis + ("; dostarczanie: Telegram" if not lokalnie else
-                                                            "; dostarczanie: lokalnie (bez Telegrama)")))
+                                                            "; raporty: panel")))
         if catch_up_wylaczony(u):
             wyniki.append(_wynik("rutyny po uśpieniu", "uwaga", "cron.catch_up_missed: false w configu",
                                  "Bez tego komputer uśpiony w porze rutyny nie nadrobi jej po wybudzeniu: usuń tę linię."))
     if linux:
         jest = linger(uruchom=uruchom)
         if jest is not None:
-            wyniki.append(_wynik("praca bez logowania", "ok", "linger włączony: rutyny i Telegram działają też bez "
-                                 "zalogowania" if jest else "linger wyłączony: rutyny i Telegram działają po zalogowaniu "
+            co = "rutyny i Telegram działają" if telegram_wlaczony(u) else "rutyny działają"
+            wyniki.append(_wynik("praca bez logowania", "ok", f"linger włączony: {co} też bez "
+                                 "zalogowania" if jest else f"linger wyłączony: {co} po zalogowaniu "
                                  "(praca 24/7: loginctl enable-linger, za Twoją zgodą)"))
     return wyniki
 
@@ -753,6 +764,8 @@ def catch_up_wylaczony(u: Uklad) -> bool:
 
 
 def sprawdz_telegram(u: Uklad, ot=None, teraz: float | None = None) -> list[dict]:
+    if not telegram_wlaczony(u):               # kanałem jest panel: doctor nie pokazuje wiersza o Telegramie
+        return []
     k = konfiguracja_telegrama(u)
     wyniki = []
     if not k["token"]:
@@ -887,7 +900,7 @@ def opis_rutyn(u: Uklad) -> list[str]:
             w.append(f"  {x['id']}: brak")
             continue
         dokad = "Telegram" if str(x["deliver"]).startswith("telegram") else \
-            "lokalnie" if str(x["deliver"] or "local") == "local" else x["deliver"]
+            "panel" if str(x["deliver"] or "local") == "local" else x["deliver"]
         w.append(f"  {x['nazwa']} ({x['id']}): {'włączona' if x['wlaczona'] else 'wstrzymana'} · {x['harmonogram']} · "
                  f"dostarczanie: {dokad}" + (f" · następnie {x['nastepny']}" if x["wlaczona"] and x["nastepny"] else ""))
     return w
@@ -917,7 +930,9 @@ def polecenie_rutyny(u: Uklad, a, _reszta, ot, *, uruchom: Callable | None = Non
         return 1
     for i, w in stan["wyniki"].items():
         print(f"  {i}: {w}")
-    if wlacz and not konfiguracja_telegrama(u)["wlasciciel"]:
+    if wlacz and not telegram_wlaczony(u):
+        print("Raporty rutyn zobaczysz w panelu: w rozmowie z Jarvem i w „Aktualizacjach”.")
+    elif wlacz and not konfiguracja_telegrama(u)["wlasciciel"]:
         print("Telegram nie jest ustawiony: rutyny zapiszą wyniki lokalnie (jarvo telegram ustaw, żeby pisały do Ciebie).")
     return 0 if all(w == "ok" for w in stan["wyniki"].values()) else 1
 
@@ -971,6 +986,31 @@ def zapisz_env(p: Path, zmiany: dict[str, str | None]) -> list[str]:
     with contextlib.suppress(OSError):
         przenosne.chron(p)
     return zmienione
+
+
+def telegram_wlaczony(u: Uklad) -> bool:
+    """Brama łączy Telegram: `platforms.telegram.enabled` w `<dane>/config.yaml` (build wpisuje false bez
+    JARVO_TELEGRAM=1, docs/RUNBOOK.md §3). Brak pliku albo klucza = włączony, jak w Hermesie."""
+    try:
+        linie = (u.dane / "config.yaml").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return True
+    sciezka: list[tuple[int, str]] = []
+    for linia in linie:
+        tresc = linia.strip()
+        klucz, dwukropek, wartosc = tresc.partition(":")
+        if not tresc or tresc.startswith(("#", "-")) or not dwukropek:
+            continue
+        wciecie = len(linia) - len(linia.lstrip())
+        sciezka = [s for s in sciezka if s[0] < wciecie] + [(wciecie, klucz.strip().strip("'\""))]
+        if [k for _, k in sciezka] == ["platforms", "telegram", "enabled"]:
+            return wartosc.split("#")[0].strip().lower() not in ("false", "no", "off")
+    return True
+
+
+TELEGRAM_WYLACZONY = ("Telegram jest wyłączony, kanałem jest panel. Włączenie: JARVO_TELEGRAM=1 w jarvo.env "
+                      "i jarvo instaluj (docs/RUNBOOK.md §3).")
+KOD_WYLACZONY = 3                              # `jarvo telegram wyslij` przy wyłączonym Telegramie: nic nie wysłano
 
 
 def konfiguracja_telegrama(u: Uklad) -> dict:
@@ -1548,7 +1588,9 @@ def polecenie_telegram_test(u: Uklad, a, _reszta, ot, *, uruchom: Callable | Non
     print("Rutyny włączone." if not bledy else "Nie wszystkie rutyny się włączyły: " +
           "; ".join(f"{i}: {w}" for i, w in bledy.items()))
     lokalnie = [r["id"] for r in stan_rutyn(u)["lista"] if r.get("jest") and not str(r.get("deliver")).startswith("telegram")]
-    if lokalnie:
+    if not telegram_wlaczony(u):
+        print(TELEGRAM_WYLACZONY + " Raporty rutyn czyta panel.")
+    elif lokalnie:
         print("Uwaga: rutyny nadal piszą lokalnie (" + ", ".join(lokalnie) + "): trasa do Ciebie wejdzie przy wdrożeniu "
               "floty (jarvo instaluj).")
     return 0 if not bledy else 1
@@ -1586,6 +1628,9 @@ def polecenie_telegram_wyslij(u: Uklad, a, _reszta, _ot) -> int:
     odpowiedź Kernela w jego wątku; `--czat <ID właściciela>` do DM. Token nigdy nie trafia na ekran."""
     if not _zainstalowane(u):
         return _brak_instalacji(u)
+    if not telegram_wlaczony(u):
+        print(TELEGRAM_WYLACZONY, file=sys.stderr)
+        return KOD_WYLACZONY
     czat = (getattr(a, "czat", None) or "").strip()
     watek = (getattr(a, "watek", None) or "").strip()
     if (czat and not ID_RE.match(czat)) or (watek and not ID_WATKU_RE.match(watek)):
@@ -1696,6 +1741,8 @@ def polecenie_telegram_status(u: Uklad, a, _reszta, ot) -> int:
     if a.json:
         print(json.dumps(wynik, ensure_ascii=False, indent=1))
         return 0
+    if not telegram_wlaczony(u):
+        print(TELEGRAM_WYLACZONY)
     print(f"Bot: {'ustawiony' if k['token'] else 'brak'}" + (f" ({wynik['bot']})" if wynik.get("bot") else "")
           + (f"; sprawdzenie: {wynik['bot_blad']}" if wynik.get("bot_blad") else ""))
     print(f"Dozwolone osoby: {len(k['dozwoleni'])}" + ("; wszyscy (TELEGRAM_ALLOW_ALL_USERS)" if k["wszyscy"] else ""))

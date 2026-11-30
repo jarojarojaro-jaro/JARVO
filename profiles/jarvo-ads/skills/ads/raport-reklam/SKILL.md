@@ -22,7 +22,7 @@ metadata:
   `@@PY@@ "$HERMES_HOME/scripts/eksport.py" plik.csv` (tabela) / `--json` (dla `eksperyment.py`).
 
 ## Rodzaje
-- **krótki** (Telegram, ≤ 8 linii): wydane / koperta, wynik i CPA vs cel, co się zmieniło, decyzja do podjęcia,
+- **krótki** (rozmowa w panelu, ≤ 8 linii): wydane / koperta, wynik i CPA vs cel, co się zmieniło, decyzja do podjęcia,
 - **tygodniowy**: jak krótki + trend dzień po dniu (wykres PNG), najlepsze i najsłabsze reklamy, testy, wnioski, plan,
 - **końcowy testu/kampanii**: pytanie → wynik z `eksperyment.py` (P, przedziały) → co to znaczy → wniosek → następny test.
 

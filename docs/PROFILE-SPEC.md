@@ -190,8 +190,8 @@ Poziomy autonomii (każda akcja agenta ma przypisany poziom):
 
 Mechanizmy techniczne:
 - **toolsety:** każdy profil ma włączone tylko potrzebne toolsety, osobno na platformę (np. agent bez ekranu nie ma
-  `computer_use`; Jarvo ma ekran, terminal i kanban także na Telegramie i w czacie HQ); czat HQ to platforma `api_server`,
-  ustawiana jawnie jak Telegram (bez `clarify`), inaczej Hermes dałby jej domyślny zestaw (walidator tego pilnuje),
+  `computer_use`; Jarvo ma ekran, terminal i kanban także w rozmowie w panelu); czat HQ to platforma `api_server`,
+  ustawiana jawnie (bez `clarify`; platforma `telegram` obok niej służy opcji Telegrama), inaczej Hermes dałby jej domyślny zestaw (walidator tego pilnuje),
 - **sandbox:** `terminal.backend: local` wewnątrz kontenera `jarvo-hermes` (repo i build zamontowane `:ro`),
 - **zatwierdzanie komend:** Hermes pyta o ryzykowne komendy, więc nie wyłączamy tego; pracownicy bez człowieka
   (`cron_mode`, `single_query_mode`, `unattended_mode`) mają `deny`,

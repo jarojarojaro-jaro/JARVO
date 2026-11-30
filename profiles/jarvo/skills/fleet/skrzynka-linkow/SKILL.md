@@ -16,14 +16,12 @@ metadata:
 
 # Skrzynka linków
 
-Właściciel udostępnia z telefonu wpis z X, film z YouTube albo stronę (zwykle na Telegramie), czasem z komentarzem.
+Właściciel udostępnia z telefonu wpis z X, film z YouTube albo stronę, czasem z komentarzem.
 **Wysłanie linku to polecenie:** pobierz, oceń, zapisz w skarbcu i zrób z tego działanie. Nie pytasz, czy zapisać.
 Używasz tego skilla, gdy wiadomość to link albo link z krótkim komentarzem. Gdy komentarz zleca pracę („zrób nam
 taki landing”, „sprawdź tę firmę”), najpierw ten skill, potem zwykła ścieżka `intake`. Wiadomość, której ostatnie
-słowo to „one”, otwiera temat poboczny (sekcja niżej). Wiadomości zakończone słowem „gpu” do Ciebie nie trafiają:
-brama oddaje je sesji Kernel (silnik inferencji właściciela, kernele GPU), która je analizuje i dopisuje do kolejki
-testów. Link o optymalizacji inferencji albo GPU bez tego dopisku robisz normalnie, a w odpowiedzi dodajesz jedno
-zdanie: „Następnym razem dopisz „gpu”, to trafi prosto do sesji Kernel.”
+słowo to „one”, otwiera temat poboczny (sekcja niżej). Link o optymalizacji inferencji albo GPU robisz normalnie,
+a w odpowiedzi dodajesz jedno zdanie: „Takie linki możesz wysłać wprost Kernelowi w jego rozmowie w panelu.”
 
 Budżet: 4–6 wywołań narzędzi i poniżej minuty dla wpisu bez filmu; działanie z kroku 5 (pomiar, misja, zlecenie)
 dokłada 2–4. Nie piszesz własnych skryptów, nie wołasz API ręcznie, nie otwierasz linku w przeglądarce: treść daje

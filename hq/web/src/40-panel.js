@@ -193,13 +193,14 @@ function AboutTab({ data, fleetInfo }) {
   const a = data.agent;
   const info = fleetInfo || {};
   const s = data.stats || {};
+  const tg = useSklep((x) => (x.rozmowcy || []).some((r) => r.temat));      // Telegram włączony w bramie
   const pct = s.done_7d ? Math.round((100 * s.first_pass_7d) / s.done_7d) : null;
   return html`<div class="thq-about">
     <p>${info.description || a.description || ""}</p>
     <dl class="thq-facts">
       <div><dt>Model</dt><dd>${info.model || a.model_tier}</dd></div>
       <div><dt>${L("Maks. autonomia", "Max autonomy")}</dt><dd>${a.autonomy_max} <span class="thq-muted">${L("(publikacje, wdrożenia i płatności tylko za Twoją zgodą)", "(publishing, deployments and payments only with your approval)")}</span></dd></div>
-      ${info.telegram_topic && html`<div><dt>Telegram</dt><dd>${info.telegram_topic === "general" ? L("DM i wątek General w Jarvo HQ", "DM and the General topic in Jarvo HQ") : L(`wątek „${info.telegram_topic}” w Jarvo HQ`, `the “${info.telegram_topic}” topic in Jarvo HQ`)}</dd></div>`}
+      ${tg && info.telegram_topic && html`<div><dt>Telegram</dt><dd>${info.telegram_topic === "general" ? L("DM i wątek General w Jarvo HQ", "DM and the General topic in Jarvo HQ") : L(`wątek „${info.telegram_topic}” w Jarvo HQ`, `the “${info.telegram_topic}” topic in Jarvo HQ`)}</dd></div>`}
       <div><dt>${L("7 dni", "7 days")}</dt><dd>${s.done_7d || 0} ${L("zamkniętych kart", "cards closed")}${pct != null ? L(`, ${pct}% przyjętych za pierwszym razem`, `, ${pct}% accepted first time`) : ""}</dd></div>
       ${data.evals && html`<${EvalFact} ev=${data.evals}/>`}
     </dl>

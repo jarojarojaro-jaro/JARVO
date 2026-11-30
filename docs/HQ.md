@@ -46,11 +46,11 @@ pokój, swoją minifigurkę i dymek z tym, co robi w tej chwili. Kliknięcie pok
 | Okno karty | kanban + katalog roboczy karty | na wierzchu **cel** (inny kolor), kontekst, **wynik** (pliki z `WYJŚCIA` oznaczone ★) i raport wykonawcy; pełne zlecenie (wejścia, DoD, granice), komentarze i historia zwinięte |
 | Panel agenta: Wyniki | katalogi robocze | pliki z `out/`: miniatury grafik, podgląd tekstu, PDF, wideo (bez katalogów roboczych: `node_modules`, `.git`, sylwetki `<film>.maska/`) |
 | Czat: zdjęcia i pliki | czat HQ + `/opt/data/jarvo/inbox/` | 📎, wklejanie Ctrl+V (zrzut ekranu) i przeciąganie. Plik trafia do `inbox/<data>/`, agent dostaje jego ścieżkę (linia `📎 …`), zdjęcie także jako obraz (model bez widzenia dostaje opis od Hermesa) |
-| Czat: pliki od agenta | odpowiedź agenta | linia `MEDIA:<ścieżka>` i obrazy `data:image` jako miniatury, ścieżki `/opt/data/jarvo/…` i adresy http(s) klikalne; obraz ma „Kopiuj obraz” (np. do Telegrama) |
+| Czat: pliki od agenta | odpowiedź agenta | linia `MEDIA:<ścieżka>` i obrazy `data:image` jako miniatury, ścieżki `/opt/data/jarvo/…` i adresy http(s) klikalne; obraz ma „Kopiuj obraz” |
 | Akcje pliku wynikowego | plugin + pomocnik hosta | **▶ Odpal** (strona HTML w nowej karcie, `:9120`), **Pokaż w folderze** (Eksplorator Windows w lokalnej instalacji WSL; gdzie indziej: **Kopiuj ścieżkę**), **Pobierz**, podgląd/kod |
 | **✎ Edytuj** (każdy film) | edytor w HQ + ffmpeg w kontenerze | montaż w stylu CapCut: oś czasu z miniaturami, cięcie (S), przycinanie krawędzi, przestawianie klipów, tempo 0,25–4×, głośność i wyciszenie, zdjęcia jako plansze, napisy (styl, krój, kolor, przeciąganie na podglądzie), muzyka z katalogu albo z dysku, format 16:9 / 9:16 / 1:1 / 4:5, cofnij/ponów, skróty klawiszowe, uwagi przypięte do osi i kadr z podglądu dla Wideografa. **Eksportuj** zapisuje nową wersję obok oryginału (`film-edycja.mp4`, oryginał zostaje), **Poproś agenta** wysyła Wideografowi prośbę z projektem montażu. Szczegóły: sekcja 2a |
 | **◐ Animacja** (animacja HTML Wideografa) | serwer podglądu `:9120` + `parametry.json` + `pomiar.json` obok strony | animacja z kodu bez renderowania MP4: przewijanie, odtwarzanie, klatka po klatce, suwaki, kolory, teksty, przełączniki i krzywe ruchu z `parametry.json` widoczne od razu, **Zapisz parametry**, lista ustaleń pomiaru (klik przewija do chwili) i **Poproś Wideografa**. Szczegóły: sekcja 2b |
-| Panel agenta: Czat | API gatewaya | rozmowa bezpośrednia z agentem (sesja HQ, osobna od Telegrama) |
+| Panel agenta: Czat | API gatewaya | rozmowa bezpośrednia z agentem (sesja HQ) |
 | **📱 Ekran telefonu** (panel Twórcy aplikacji) | telefon testowy floty (`jarvo android on`) + proxy `:9122` | ekran Androida w nowej karcie (ws-scrcpy: podgląd na żywo, klikanie, pisanie), link z tokenem ważny 12 h; przycisk widać tylko, gdy telefon działa |
 | Panel agenta: O agencie | fleet.yaml, SOUL, skille | opis, model, autonomia, parametry osobowości, workflowy |
 | Centrala: Decyzje | kanban (`blocked` + `needs_input`, karty porzucone po błędach) | pytania agentów; odpowiedź idzie do Jarva, który odblokowuje kartę i zapisuje decyzję. Karta porzucona po błędach ma **Ponów kartę** (wraca do kolejki) albo **Przekaż Jarvowi** |
@@ -1673,10 +1673,11 @@ otwiera ostatni dzień z raportami (tego rodzaju przy filtrze).
   (albo w tle po starcie razem z osią floty). Ostatnie odpowiedzi kalendarza (miesiąc) i dni (dzień z rodzajem) są
   w pamięci karty: ponowne wejście i powrót do dnia rysują się od razu, świeże dane podmieniają je w tle; raport to
   `React.memo`, nazwy dni i formaty dat z pamięci.
-- **Raport w rozmowie**: rutyna z `attach_to_session` wpisuje raport do sesji tematu agenta jako wiadomość użytkownika
-  `[Cron delivery: <rutyna>]`; oś (`scalanie.py`, rodzaj `rutyna`) pokazuje ją jako wiadomość agenta ze znacznikiem
-  „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”. Telegram: temat UPDATES dostaje kopię
-  (`ROUTINE_DELIVER`, `docs/BOSS.md`).
+- **Raport w rozmowie**: raport rutyny (cel `local`, zapis w `cron/output/`) silnik wpisuje do wątku rozmówcy
+  (`rozmowcy.raporty`, niżej); oś (`scalanie.py`, rodzaj `rutyna`) pokazuje go jako wiadomość agenta ze znacznikiem
+  „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”. Z opcją Telegrama rutyna
+  z `attach_to_session` wpisuje raport do sesji tematu agenta jako `[Cron delivery: <rutyna>]`, a temat UPDATES
+  dostaje kopię (`ROUTINE_DELIVER`, `docs/BOSS.md`).
 - **Temat bez sesji** (25.11): lustro Hermesa szuka trasy bramy tematu; temat, w którym nikt jeszcze nie
   pisał, jej nie ma, więc raport nie trafia do żadnej sesji. Wtedy silnik (`rozmowcy.raporty`, przy każdym nowym
   raporcie archiwum i po starcie dla raportów z ostatniej doby) wpisuje raport rozmówcy floty (bez koordynatora) do

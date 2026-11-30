@@ -33,7 +33,7 @@ ustalenia sprawdziłem jeszcze raz na żywo: lista jest w sekcji (l).
 - macOS arm64 (Apple Silicon), od macOS 15 (I07): `curl -fsSL https://jarvo.pl/install.sh | bash`. Bez Homebrew i bez Colimy. macOS x64 (Intel) nie jest wspierany (decyzja I06): instalator mówi to wprost i kończy pracę.
 - Linux x64 i arm64: to samo polecenie, bez Docker Engine. sudo najwyżej raz, na biblioteki Chromium, jeśli ich brak.
 
-Ma działać wszystko, co działa dziś: czat w terminalu z trybami zgód, pierwsze uruchomienie (mózg, pierwsze spotkanie, pierwsza sesja), cała flota i zlecanie pracy specjalistom, panel w przeglądarce, skarbiec, rutyny, Telegram, ciężkie narzędzia, Komputer Jarva, polecenia `jarvo` i migracja ze starej instalacji.
+Ma działać wszystko, co działa dziś: czat w terminalu z trybami zgód, pierwsze uruchomienie (mózg, pierwsze spotkanie, pierwsza sesja), cała flota i zlecanie pracy specjalistom, panel w przeglądarce, skarbiec, rutyny, opcja Telegrama, ciężkie narzędzia, Komputer Jarva, polecenia `jarvo` i migracja ze starej instalacji.
 
 **Zasady.**
 1. Bez Dockera i WSL na ścieżce użytkownika. Docker zostaje tylko: na VPS do czasu przejścia, w teście migracji w CI i jako opcja „mocna izolacja” Komputera na Linuksie.
@@ -62,7 +62,7 @@ Ma działać wszystko, co działa dziś: czat w terminalu z trybami zgód, pierw
 | **H08** Delegacja (delegate_task) | wątki w procesie agenta | bez zmian | bez zmian | bez zmian | bez człowieka prośby o zgodę kończą się odmową (sekcja d) |
 | **H09** Dashboard 24/7 | usługa s6 na 0.0.0.0:9119, web_dist łatany w obrazie | nadzorca uruchamia `dashboard --host 127.0.0.1 --port 9119 --no-open --skip-build` (inny port: JARVO_PANEL_PORT, zapamiętany w `<stan>\ustawienia.json`) z `HERMES_WEB_DIST`; sam Hermes nie ma autostartu dashboardu | to samo | to samo | w procesie dashboardu działa silnik rozmów HQ, podgląd :9120 i rendery, więc bez niego nie ma aplikacji |
 | **H10** Logowanie do panelu | basic auth (bind 0.0.0.0) + klucz jednorazowy przez łatkę dostawcy basic | loopback: bez hasła, token sesji w index.html; tryb sieci (Tailscale, `jarvo panel siec on`): drugi nasłuch tego samego procesu na adresie Tailscale za bramką wtyczki jarvo-hq (`hq/plugin/siec.py`), logowanie kluczem jednorazowym przez dostawcę `jarvo` w rejestrze Hermesa (`register_global_provider`), docs/HQ.md §2g | to samo | to samo; VPS: bind na IP Tailscale z bramką | ryzyko: token przeczyta każdy lokalny proces, a CORS wpuszcza `localhost:*` (h); tryb sieci zrobiony |
-| **H11** Telegram | adapter w bramie; token z secrets/host.env, trasy z compose/jarvo.env | ten sam adapter; token i allowlista przez kreator QR Hermesa albo formularz HQ do `<dane>\.env`; trasy z pliku Jarva | to samo | to samo | na jednym tokenie słucha jedna instancja: przed startem wyłączyć starą flotę, inaczej błąd 409 |
+| **H11** Telegram (opcja, `JARVO_TELEGRAM=1`, [RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq)) | adapter w bramie; token z secrets/host.env, trasy z compose/jarvo.env | ten sam adapter; token i allowlista przez kreator QR Hermesa albo formularz HQ do `<dane>\.env`; trasy z pliku Jarva | to samo | to samo | na jednym tokenie słucha jedna instancja: przed startem wyłączyć starą flotę, inaczej błąd 409 |
 | **H12** Jedna brama i jeden dashboard na użytkownika | osobny system plików kontenera | `HERMES_GATEWAY_LOCK_DIR=<stan>\gateway-locks` w środowisku procesów Jarva | to samo | to samo | bez tego Jarvo dołączy do prywatnego Hermesa albo wpadnie w pętlę kodu 75 |
 | **H13** Polecenie hermes, PATH, HERMES_HOME | PATH=/opt/hermes/bin, HERMES_HOME=/opt/data | jarvo woła `<venv>\Scripts\python.exe -P -m hermes_cli.main` (-P: bieżący katalog poza sys.path, więc podrzucony json.py nie podmieni modułu procesu) i ustawia HERMES_HOME oraz HERMES_GIT_BASH_PATH tylko w swoim procesie | to samo (`venv/bin/python`) | to samo | żadnych zmiennych użytkownika; `hermes uninstall` kasuje je bez sprawdzania wartości |
 | **H14** Profile (`hermes -p`) | /opt/data/profiles/`<agent>` | `<dane>\profiles\<agent>`; bez `--alias`, bo alias zasłania polecenie jarvo | to samo | to samo | nazwy i układ jak dziś |
@@ -591,7 +591,7 @@ Stan (2026-10-25): wtyczka jest w `zgody/plugin` (jarvo-zgody, opis w [zgody/REA
    - Pliki z uid 10000 dostają właściciela i ACL użytkownika.
 9. **Unieszkodliwienie starych logowań:** drugi start Ubuntu (flota już nie wstanie) i zmiana nazw `auth.json` oraz `.env` (główne i w `profiles/*`) na `*.przeniesione-<data>`.
 10. **Kontrola przed startem:** `wsl -l --running` bez Ubuntu i Jarvo; porty 9119, 9120, 9122 i 8642 wolne; w Docker Desktop brak kontenerów jarvo-*.
-11. **Pierwszy start natywny:** `jarvo serwis`, `hermes auth status` (tylko odczyt), pierwsze zapytanie do modelu, `jarvo doctor`, rozmowa ze starej historii widoczna w HQ, notatka ze skarbca widoczna. Rutyny zostają wstrzymane do próbnej wiadomości na Telegram.
+11. **Pierwszy start natywny:** `jarvo serwis`, `hermes auth status` (tylko odczyt), pierwsze zapytanie do modelu, `jarvo doctor`, rozmowa ze starej historii widoczna w HQ, notatka ze skarbca widoczna. Rutyny zostają wstrzymane do `jarvo migruj --wznow-rutyny`.
 12. **Wycofanie:** przywrócenie nazw `*.przeniesione`, `jarvo up` w starym systemie. Nigdy równolegle z wersją natywną.
 13. **Sprzątanie, tylko za zgodą i po okresie przejściowym:** `wsl --unregister Jarvo`; projekt jarvo i obrazy w Docker Desktop (jarvo-hermes:local 9,78 GB, src-b4b5cfed5bf6 9,78 GB, tars-hermes:local 6,29 GB); obrazy w Docker Engine w Ubuntu (9,6 GB); stare dane w Ubuntu. Dysk ext4.vhdx sam się nie zmniejszy. Repo ~/jarvo i ~/TARS to osobna decyzja.
 
@@ -865,7 +865,7 @@ Wszystko, co bierzemy z Hermesa albo z obcych projektów, wymaga zgody właścic
 | **I33** | Migracja | `jarvo migruj` z (f): `wsl --export` strumieniem, próba bez sekretów, sprzątanie tylko za zgodą | `hermes backup` w kontenerze (gubi .git skarbca i sam stawia bramę) |
 | **I34** | Klucz prywatnej kopii | magazyn systemu, klucz fine-grained od właściciela, osobny na osobę | GitHub App z kodem urządzenia (rejestracja aplikacji); biblioteka keyring 25.7.0 zamiast własnego modułu |
 | **I35** | Zasady CLAUDE.md | przepisać pod natywność w jednym commicie z JARVO-CALOSC §9 (R01–R06) | zostawić do końca przejścia |
-| **I36** | Rutyny po instalacji | wstrzymane, włączane automatycznie po udanej próbnej wiadomości na Telegram; przełącznik w HQ | włączone od razu z dostarczaniem lokalnym |
+| **I36** | Rutyny po instalacji | wstrzymane, włącza je `jarvo rutyny on` (z opcją Telegrama także udana próbna wiadomość, `jarvo telegram test`); raporty czyta panel | włączone od razu z dostarczaniem lokalnym |
 | **I37** | Monitoring | tylko VPS | Beszel na komputerze (zbędne) |
 | **I38** | Sufit pamięci | limity współbieżności (przebiegi HQ, pracownicy kanbana, jedna Chromium); max_in_progress z RAM | Job Object i cgroups po pomiarach |
 | **I39** | Modele | pobierane u źródła (HF, rewizja + suma), bez naszej redystrybucji; SOURCES §5 przepisać | własne kopie (zostają obowiązki CC BY-SA i OpenRAIL-M) |

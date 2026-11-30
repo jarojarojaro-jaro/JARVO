@@ -2,7 +2,7 @@
 """Jedyne wejście agenta Ads do kont reklamowych: rozmawia ze Skarbcem (osobny kontener z tokenami i polityką).
 
 Agent nie ma tokenów Meta ani Google. Skarbiec wymusza: szkice tylko PAUSED, start i zwiększenie wydatku tylko w kopercie
-zatwierdzonej kodem, który użytkownik dostaje od Skarbca (Telegram / inny podłączony komunikator / panel HQ).
+zatwierdzonej kodem, który użytkownik odczytuje w panelu Skarbca i wpisuje w HQ.
 
   ads.py doctor                              # czy Skarbiec działa, jakie konta i uprawnienia
   ads.py konta                               # konta reklamowe z polityki (Meta, Google), waluta, limit miesięczny

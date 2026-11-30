@@ -17,8 +17,8 @@ metadata:
 # Podgląd i wdrożenie
 
 ## Podgląd (A1, bez pytania)
-- lokalny: `npx astro preview --host 127.0.0.1` (adres działa tylko na tym komputerze, nie na telefonie ani
-  w Telegramie: człowiekowi podaj link z `@@PY@@ "@@REPO_DIR@@/scripts/jarvo_link.py" <katalog dist/>`, ścieżkę i komendę w raporcie),
+- lokalny: `npx astro preview --host 127.0.0.1` (adres działa tylko na tym komputerze, nie na telefonie:
+  człowiekowi podaj link z `@@PY@@ "@@REPO_DIR@@/scripts/jarvo_link.py" <katalog dist/>`, ścieżkę i komendę w raporcie),
 - tymczasowy publiczny: skill `cloudflare-temporary-deploy` (link wygasa). Użyj, gdy użytkownik ma obejrzeć stronę z telefonu.
 
 ## Wdrożenie produkcyjne (A2)

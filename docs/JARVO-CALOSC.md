@@ -65,7 +65,7 @@ Jarvo i 7 specjalistów) i profil hosta `profiles/_host/`. Prywatna nakładka w�
 i dwóch jego własnych specjalistów, razem 12 profili w `<dane>/profiles/`. Liczba skilli w tabeli = pliki `SKILL.md` w `profiles/<agent>/skills/`
 (Jarvo: 17 `fleet/` + 5 `ekran/` + 1 `social/` + 4 `warsztat/`; roster i skille zewnętrzne dochodzą przy buildzie).
 
-| Agent | Rola | Uchwyt | Pokój HQ | Temat Telegram | Skille |
+| Agent | Rola | Uchwyt | Pokój HQ | Rozmowa w panelu | Skille |
 |---|---|---|---|---|---|
 | 🛰️ `jarvo` | **Prawa ręka właściciela i szef floty** — intake, misje, karty, ocena wyników, raporty, patrol, szybkie sprawy, dokumenty i konwersje, prototypy, złożenie pakietu końcowego misji, listy do wyboru (produkty i oferty z wielu sklepów, sprawdzone `lista.py`), wgrywanie stron właściciela na hosting, skrzynka linków (link od właściciela → ocena i szkic w skarbcu), kopalnia pomysłów (w briefie jedna rzecz warta zbudowania), komentarze na X z telefonów na polecenie; sam pracuje na ekranie Komputera Jarva (computer use) i na telefonie właściciela (PHONEUSE), zakłada konta, loguje się, wysyła i publikuje; płatność tylko z `ZGODA WŁAŚCICIELA` w karcie | `@jarvo` | Mostek dowodzenia (`bridge`) | general | 27 |
 | 🔎 `jarvo-sherlock` | **Researcher-detektyw** — szybki research (domyślnie 10–15 min, raport na jedną stronę), pełne śledztwo na zamówienie, weryfikacja faktów, raporty z cytatami z rejestru źródeł sprawdzanymi przed oddaniem, transkrypcja filmu z linku | `@sherlock` | Gabinet śledczy (`study`) | — (przez Jarva) | 9 |
@@ -76,14 +76,12 @@ i dwóch jego własnych specjalistów, razem 12 profili w `<dane>/profiles/`. Li
 | 🎯 `jarvo-lowca` | **Łowca leadów** — sygnały zakupowe (KRS, CEIDG, przetargi BZP/TED, strony firm, oferty pracy), kwalifikacja wg profilu klienta, ranking z „dlaczego teraz”, kontakt opublikowany ze źródłem, monitoring, rozpoznanie nowego źródła; nic nie wysyła | `@lowca` | Radar sprzedaży (`radar`) | — (przez Jarva) | 7 |
 | 📱 `jarvo-mobile` | **Twórca aplikacji** — uczciwe „natywna czy PWA” z kosztami, darmowy audyt mobilny (App Store, Google Play, linki strona → aplikacja, PWA, opinie), aplikacje Expo z szablonu ze zgodnością ze sklepami, podgląd w HQ i Expo Go, bramka jakości (Android, iOS w CI), pakiet do sklepów z listą 44 punktów, wydanie na polecenie i nauka z odrzuceń, aplikacja ze strony firmy, utrzymanie (terminy, opinie, SDK, poprawki OTA), kontrola paczek npm; konta zawsze właściciela | `@mobile` | Pracownia aplikacji (`apps`) | — (przez Jarva) | 10 |
 
-**Telegram** (`jarvo telegram status`): jeden bot, grupa **JARVO HQ** z tematami: **JARVO** (General: Jarvo, jego dom:
-rutyny, karty, powiadomienia), **JARODEV** (agent `jarvo-jarodev`), **TRANSLATOR** (agent `jarvo-translator`),
-**KERNEL** (sesja omp Kernel przez skrzynkę), **OPERATOR** (sesja omp Operator przez skrzynkę), **UPDATES** (kopia
-raportów rutyn; rozmowa z Jarvem zostaje w JARVO). Specjaliści z repo nie mają tematów od 16.11: pracują przez Jarva.
-DM właściciela to wejście zapasowe do Jarva; wiadomość zakończona „gpu” idzie do Kernela. Tematy z agentami i sesjami
-zapisuje `jarvo telegram tematy` w `<dane>/jarvo/konfig/sesje.json` (wpis z `profil` = agent floty, wpis ze
-`skrzynka` = sesja zewnętrzna, sesje/plugin); wiadomość, której brama nie oddała sesji, wrzuca ręcznie
-`profiles/jarvo/scripts/wrzuc_do_kernel.py <id>:<tekst>` (domyślnie Kernel, `--sesja <klucz>` inna).
+**Kanał floty to panel Jarvo:** rozmowy z rozmówcami (Jarvo, agenci z nakładki z własną rozmową, sesje omp Kernel
+i Operator przez skrzynkę), raporty rutyn w rozmowie agenta i w kanale „Aktualizacje”. Specjaliści z repo własnej
+rozmowy nie mają: pracują przez Jarva (`@uchwyt` kieruje do nich jedną wiadomość). Wiadomość do sesji omp wrzuca też
+ręcznie `profiles/jarvo/scripts/wrzuc_do_kernel.py <id>:<tekst>` (domyślnie Kernel, `--sesja <klucz>` inna).
+Telegram (jeden bot, grupa z tematami na rozmówców) to opcja włączana `JARVO_TELEGRAM=1`:
+[RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq).
 
 ### 2a°. Jarvo przy ekranie i telefonie — szczegóły (najnowszy)
 Od 2026-11-14 Jarvo sam pracuje na ekranie (etap K3 z [KOMPUTER.md](KOMPUTER.md)); osobnego agenta ekranu nie ma:
@@ -97,7 +95,7 @@ Pętla z `praca-na-ekranie`: najpierw droga bez ekranu (`web_extract`), potem `c
 po numerze elementu, paragon sterownika po każdym działaniu (`confirmed` ze zmianą = dalej bez `capture`,
 `suspected_noop` i `verify_fresh_state` = najpierw `capture`) i werdykt (`escalate`). Skille w `skills/ekran/`:
 `praca-na-ekranie`, `formularze`, `dane-z-ekranu`, `przejscie-strony`, `oddaj-ekran`. Konfiguracja: toolsety
-`computer_use`, `komputer` i `terminal` na Telegramie, w czacie HQ i w CLI; `computer_use`:
+`computer_use`, `komputer` i `terminal` w rozmowie i w CLI; `computer_use`:
 `permission_mode: standard`, `capture_after_mode: ax`, `ax_max_elements: 300`, `max_image_dimension: 1456`;
 18 stałych zgód (`command_allowlist`) `cua:<działanie>:background` i `cua:<działanie>:foreground` dla działań
 wejścia (na pulpicie X11 klawiatura, przewijanie i przeciąganie działają tylko na wierzchu; wejście przepuszcza je
@@ -231,17 +229,17 @@ z osi filmu, efekty w tych samych chwilach, −14 LUFS i kontrola słyszalności
 ## 3. Jak to jest spięte (przepływ)
 
 ```
-Ty (Telegram: grupa JARVO HQ i DM / panel Jarvo / `jarvo chat`)
- └─ brama Hermesa (multipleks profili, wtyczka jarvo-sesje)
-      ├─ temat JARVO (General) + DM → jarvo (szef floty)
-      ├─ tematy JARODEV, TRANSLATOR → agenci z nakładki
-      └─ tematy KERNEL, OPERATOR, „… gpu” w DM → skrzynka sesji omp (sesje.json), nie Jarvo
+Ty (panel Jarvo / `jarvo chat`; Telegram to opcja)
+ └─ brama Hermesa (multipleks profili)
+      ├─ rozmowa z Jarvem → jarvo (szef floty)
+      ├─ rozmowy JARODEV, TRANSLATOR → agenci z nakładki
+      └─ rozmowy KERNEL, OPERATOR → skrzynka sesji omp (sesje.json), nie Jarvo
 jarvo: intake → MISSION.md → karty kanban (CEL, DoD, GRANICE, WYJŚCIA)
      → snajperzy pracują w swoich workspace'ach
      → kanban_request_review → jarvo sędziuje (rubryka agenta)
      → poprawki albo akceptacja → raport efektów
 patrol co 30 min (skrypt bez modelu; budzi Jarva tylko przy anomaliach)
-nowe wersje 07:15, brief 07:50, przegląd tygodnia niedziela 18:50 (cron/jobs.yaml, `jarvo telegram status`)
+nowe wersje 07:15, brief 07:50, przegląd tygodnia niedziela 18:50 (cron/jobs.yaml, `jarvo rutyny status`)
 ```
 
 **Kontrakt zlecenia** (`shared/protocol/kontrakt-zlecenia.md`) jest wstrzykiwany do każdego SOUL (Jarvo dostaje
@@ -386,8 +384,8 @@ z formularzem, skrzynka szkiców z kompilacją, lint, dziennik ([WIEDZA.md](WIED
   rsync bez plików `chronione` i metadanych repo, weryfikacja sumami sha256 przez to samo połączenie, potem tag
   `wgranie-…` i przewinięcie `main`; cofnięcie nowym commitem z drzewem tagu. Śledzony sekret z `.gitignore` = odmowa.
 - **Skrzynka linków** (skill Jarva `skrzynka-linkow`, narzędzie `pobierz_link` z wtyczki `jarvo-wiedza`,
-  `profiles/jarvo/scripts/pobierz_link.py`): właściciel udostępnia z telefonu wpis X, film YouTube albo stronę na
-  Telegramie; Jarvo pobiera treść narzędziem (fxtwitter bez logowania, `yt-dlp -J`, trafilatura;
+  `profiles/jarvo/scripts/pobierz_link.py`): właściciel udostępnia z telefonu wpis X, film YouTube albo stronę;
+  Jarvo pobiera treść narzędziem (fxtwitter bez logowania, `yt-dlp -J`, trafilatura;
   film 360p i transkrypcja skryptem `transkrypcja-filmu` tylko na żądanie), ocenia ją i zawsze zgłasza szkic
   `wiedza_zapisz` (źródło = link, tagi `skrzynka-linkow` i tematy). Z nauki robi działanie (zasada 14 SOUL): najwyżej
   1–2 poprawki z hipotezą i miarą przed i po; we własnym zakresie (pomiar, misja próby, karta, notatka) startuje je
@@ -417,9 +415,9 @@ nagłówki `curl -sI https://jarvo.pl | grep -i -E "strict-transport|content-sec
 
 | Ścieżka | Co tam jest |
 |---|---|
-| `fleet.yaml` | rejestr floty: agenci, modele, tematy Telegrama, wspólne katalogi |
+| `fleet.yaml` | rejestr floty: agenci, modele, rozmówcy panelu (`telegram_topic`), wspólne katalogi |
 | `profiles/<agent>/` | każdy agent jako dystrybucja Hermesa (SOUL, config, skille, skrypty, rubryka, toolbox) |
-| `profiles/_host/` | profil hosta: gateway z multipleksacją, trasy Telegrama, dispatcher kanbana |
+| `profiles/_host/` | profil hosta: gateway z multipleksacją, dispatcher kanbana, trasy opcji Telegrama |
 | `shared/protocol/` | kontrakt zlecenia (17 zasad) wstrzykiwany do każdego SOUL |
 | `shared/security/deny.yaml` | reguły blokad dla całej floty |
 | `shared/skills/` | skille wspólne (`graf-kodu`; `transkrypcja-filmu`: link do filmu → tekst mowy; `hooki`: trzy warstwy hooka, 18 taktyk; `izometria`: figury izometryczne ze świeceniem na stronę, PNG i film; `warsztat-3d`: model 3D z kodu build123d → STEP, STL, GLB, 3MF, podgląd PNG i film obrotu; `konwersja-plikow`: plik → inny format albo bez metadanych u każdego agenta; `odczyt-ekranu`: tekst ze zrzutu ekranu, skanu, PDF albo klatki filmu (Indra OCR, zapas Tesseract) u każdego agenta; `ostrozna-przegladarka`: zapasowa przeglądarka Camoufox Łowcy i Sherlocka po odmowie strony) |

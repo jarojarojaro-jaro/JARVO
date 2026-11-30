@@ -128,9 +128,9 @@ PANEL: tuple[Def, ...] = (
         "Compact the session context (optionally: what to focus on)", "[instrukcje]", aliasy=("compress",),
         zaplecza=("omp",),
         powody={"hermes": ("Brama Hermesa nie ma kompresji na żądanie dla sesji z panelu (tylko automatyczną przy progu "
-                           "kontekstu); ręczne /compress działa w Telegramie i w terminalu. Czysta sesja: /new.",
+                           "kontekstu); ręczne /compress działa w terminalu (`hermes`). Czysta sesja: /new.",
                            "The Hermes gateway has no on-demand compression for panel sessions (only the automatic one "
-                           "at the context threshold); a manual /compress works in Telegram and in the terminal. For a "
+                           "at the context threshold); a manual /compress works in the terminal (`hermes`). For a "
                            "clean session: /new.")}),
     Def("effort", "Wysiłek myślenia modelu w tej rozmowie", "Model thinking effort in this conversation", "[poziom]",
         aliasy=("thinking", "reasoning")),
@@ -139,10 +139,9 @@ PANEL: tuple[Def, ...] = (
     Def("help", "Komendy dostępne w tej rozmowie", "Commands available in this conversation", aliasy=("commands",)),
 )
 _PANEL = {n: d for d in PANEL for n in (d.nazwa, *d.aliasy)}
-INNE_HERMES = ("Tej komendy Hermesa panel nie wykonuje (brama nie ma dla niej API). Użyj jej w Telegramie albo "
-               "w terminalu (`hermes`).",
-               "The panel does not run this Hermes command (the gateway has no API for it). Use it in Telegram or in "
-               "the terminal (`hermes`).")
+INNE_HERMES = ("Tej komendy Hermesa panel nie wykonuje (brama nie ma dla niej API). Użyj jej w terminalu (`hermes`).",
+               "The panel does not run this Hermes command (the gateway has no API for it). Use it in the terminal "
+               "(`hermes`).")
 
 
 def rejestr_hermesa() -> list[dict]:
@@ -719,9 +718,9 @@ class Wykonawca:
                 w.linia(f"- ~~/{c['nazwa']}~~: {c['powod']}", f"- ~~/{c['nazwa']}~~: {c['powod_en']}")
         if k.zaplecze == "hermes":
             w.linia("", "")
-            w.linia("Pozostałe komendy Hermesa działają w Telegramie i w terminalu; panel pokaże je w menu jako "
+            w.linia("Pozostałe komendy Hermesa działają w terminalu (`hermes`); panel pokaże je w menu jako "
                     "niedostępne. Tekst od „//” idzie do agenta jak zwykła wiadomość.",
-                    "Other Hermes commands work in Telegram and in the terminal; the panel menu shows them as "
+                    "Other Hermes commands work in the terminal (`hermes`); the panel menu shows them as "
                     "unavailable. Text starting with “//” goes to the agent as a normal message.")
         return w
 
@@ -958,8 +957,8 @@ class Wykonawca:
         if s["tury"] != r["tury"]:
             w.linia(f"Bieżąca sesja: {s['tury']} tur · razem {_liczba(s['razem'])} tokenów.",
                     f"Current session: {s['tury']} turns · total {_liczba(s['razem'])} tokens.")
-        w.linia("Limity konta dostawcy pokazuje `/usage` w Telegramie albo w terminalu (`hermes`).",
-                "Provider account limits: `/usage` in Telegram or in the terminal (`hermes`).")
+        w.linia("Limity konta dostawcy pokazuje `/usage` w terminalu (`hermes`).",
+                "Provider account limits: `/usage` in the terminal (`hermes`).")
         return w
 
     async def _status(self, k: Kontekst, args: str) -> Wynik:

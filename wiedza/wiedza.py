@@ -3017,8 +3017,9 @@ def zasiej(sk: Skarbiec, fleet: dict | None, docs: Path | None, schema: Path | N
                             if zmiany else "")
             uchwyt = f"uchwyt: @{a['handle']} · " if a.get("handle") else ""   # @… w rozmowie aplikacji Jarvo
             uchwyt += f"marka: [[{hub_marki(marka)}|{marka}]] · " if marka else ""
+            rozmowa = f" · rozmowa w panelu: `{a['telegram_topic']}`" if a.get("telegram_topic") else ""
             gen = (f"## Z rejestru floty (fleet.yaml)\n- rola: {a.get('kind', '')} · autonomia: {a.get('autonomy_max', '')} · "
-                   f"{uchwyt}pokój HQ: {a.get('label', a.get('room', ''))} (`{a.get('room', '')}`) · temat Telegrama: `{a.get('telegram_topic', '')}`\n"
+                   f"{uchwyt}pokój HQ: {a.get('label', a.get('room', ''))} (`{a.get('room', '')}`){rozmowa}\n"
                    f"- skille ({len(a.get('skills', []))}):\n{skille}{zewn_linia}\n- skrypty: {skrypty}{mcp_linia}{zmiany_linia}")
             pl = sk.plik(rel)
             tekst = pl.read_text(encoding="utf-8")

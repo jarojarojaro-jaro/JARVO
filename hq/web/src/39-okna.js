@@ -58,7 +58,7 @@ function FileActions({ file, onPreview, compact }) {
           title=${hostPathOf(file.path, host)}>${L("Pokaż w folderze", "Show in folder")}</button>`
       : html`<button type="button" class="thq-act-btn" onClick=${copy} title=${hostPathOf(file.path, host)}>${L("Kopiuj ścieżkę", "Copy path")}</button>`}
     ${file.kind === "image" && html`<button type="button" class="thq-act-btn" onClick=${run(() => copyImage(file), L("Obraz w schowku: wklej go w czacie", "Image copied: paste it into a chat"))}
-      title=${L("Skopiuj obraz do schowka (np. do Telegrama)", "Copy the image to the clipboard (e.g. for Telegram)")}>${L("Kopiuj obraz", "Copy image")}</button>`}
+      title=${L("Skopiuj obraz do schowka", "Copy the image to the clipboard")}>${L("Kopiuj obraz", "Copy image")}</button>`}
     ${!compact && html`<button type="button" class="thq-act-btn" onClick=${run(() => downloadFile(file))} title=${L("Zapisz plik na dysku", "Save the file to disk")}>${L("Pobierz", "Download")}</button>`}
     ${note && html`<span class=${cx("thq-act-note", note.bad && "is-bad")} role="status">${note.text}</span>`}
   </span>`;

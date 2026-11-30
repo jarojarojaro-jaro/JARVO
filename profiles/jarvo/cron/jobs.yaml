@@ -1,14 +1,13 @@
 # Rutyny Jarva. scripts/build.py zamienia ten plik na cron/jobs.json przez API crona Hermesa.
 # `id` musi być stały (aktualizacje dystrybucji scalają zadania po id). Harmonogramy w strefie
 # z config.yaml (timezone). Z dystrybucji zadania instalują się WSTRZYMANE: włącz je świadomie
-# (`hermes -p jarvo cron resume <id>`) po sprawdzeniu, że Telegram działa (scripts/install-fleet.sh --resume-cron).
+# (`jarvo rutyny on` albo `hermes -p jarvo cron resume <id>`; VPS: scripts/install-fleet.sh --resume-cron).
 # Głęboko myśli tylko przegląd tygodnia (wnioski, lekcje). Patrol i brief: płytkie myślenie, bo skrypt już zebrał dane;
 # model zostaje modelem Jarva (przypięty tu nie poszedłby za zmianą modelu w panelu). Świeżość wiedzy bez modelu (no_agent).
-# `attach_to_session: true` (każda rutyna, także bez modelu): wiadomość rutyny trafia też do historii rozmowy w domu
-# Jarva (temat JARVO grupy Jarvo HQ, bez grupy DM), więc odpowiedź „1 ok, 2 nie” bez cytowania jest zrozumiała (12.11:
-# brief z 5 decyzjami był tylko w sesji crona, czat by go nie znał). Token ROUTINE_DELIVER (scripts/build.py) = dom
-# Jarva (decyzja 17.11; General jako wątek 1, inaczej Hermes zakłada co przebieg temat „Hermes — <rutyna>”) i kopia
-# w temacie UPDATES, archiwum raportów (18.11; panel: kanał „Aktualizacje” czyta cron/output).
+# Token ROUTINE_DELIVER (scripts/build.py) = `local`: Hermes zapisuje raport w cron/output/<id>/, panel dodaje go do
+# rozmowy Jarva i do kanału „Aktualizacje” (hq/plugin/raporty.py, rozmowcy.raporty), więc odpowiedź „1 ok, 2 nie”
+# bez cytowania jest zrozumiała. Z opcją Telegrama (JARVO_TELEGRAM=1, docs/RUNBOOK.md §3) token wskazuje wątek Jarva
+# w grupie i temat UPDATES, a `attach_to_session: true` dopisuje wiadomość rutyny do historii tej rozmowy.
 
 jobs:
   - id: jarvo-patrol

@@ -1,6 +1,6 @@
 # RUNBOOK: stawiamy Jarva na VPS
 
-Instrukcja krok po kroku: od pustego serwera do floty odpowiadającej na Telegramie, plus codzienna
+Instrukcja krok po kroku: od pustego serwera do floty odpowiadającej w panelu Jarvo, plus codzienna
 obsługa. Architektura i uzasadnienia są w [VPS.md](VPS.md) i [BOSS.md](BOSS.md), tu są same kroki.
 
 Czas: ok. 1,5 h przy pierwszym razie (z czego ~20 min to budowa obrazu).
@@ -19,7 +19,7 @@ Czas: ok. 1,5 h przy pierwszym razie (z czego ~20 min to budowa obrazu).
 | Konto [OpenRouter](https://openrouter.ai) z kredytami | obrazy i wideo AI (modele tylko przy zestawie `openrouter`) | **11 kluczy**: host + 10 agentów, każdy z limitem kredytów |
 | Klucz [Pexels](https://www.pexels.com/api/) albo [Pixabay](https://pixabay.com/api/docs/) (darmowy) | ujęcia stock dla Wideografa | `PEXELS_API_KEY` / `PIXABAY_API_KEY` w Keys (profil główny) |
 | Token [CEIDG](https://dane.biznes.gov.pl) (darmowy, opcjonalny) | jednoosobowe działalności dla Łowcy | `CEIDG_TOKEN` w Keys przy profilu `jarvo-lowca` (Własne klucze); kroki: [LEADY.md](LEADY.md#token-ceidg) |
-| Konto Telegram | główny kanał | bot + supergrupa „Jarvo HQ” z tematami |
+| Konto Telegram (opcja) | drugi kanał obok panelu, włączany `JARVO_TELEGRAM=1` ([§3](#3-telegram-opcja-bot-i-jarvo-hq)) | bot + supergrupa „Jarvo HQ” z tematami |
 | Miejsce na backup (Backblaze B2, S3 albo SFTP) | nocne kopie restic | poza serwerem |
 
 Limity kluczy OpenRouter na start (miesięcznie, do korekty po 2 tygodniach): `jarvo` 30 $, `jarvo-sherlock` 20 $,
@@ -81,7 +81,18 @@ Zainstaluj Tailscale też na laptopie i telefonie. Od teraz łącz się przez `s
 
 ---
 
-## 3. Telegram: bot i „Jarvo HQ”
+## 3. Telegram (opcja): bot i „Jarvo HQ”
+
+**Kanałem floty jest panel Jarvo (HQ).** Rozmowa z agentem, raporty rutyn (rozmowa agenta i kanał „Aktualizacje”)
+i powiadomienia są w panelu; build wpisuje bramie `platforms.telegram.enabled: false`, nie tworzy tras
+(`gateway.profile_routes`) i daje rutynom cel `local` (Hermes zapisuje raport w `cron/output/`, panel go czyta).
+Ten rozdział możesz pominąć.
+
+**Włączenie Telegrama:** dopisz `JARVO_TELEGRAM=1` do pliku ustawień floty (`/srv/jarvo/compose/jarvo.env`, natywnie
+`<dane>/jarvo/konfig/jarvo.env`), wykonaj kroki niżej i wdróż flotę (`deploy.sh --no-pull`, natywnie `jarvo instaluj`).
+Bez tej zmiennej zmienne `TELEGRAM_*` nie mają skutku, `jarvo doctor` nie pokazuje wiersza o Telegramie,
+a `jarvo telegram wyslij` kończy się kodem 3 i niczego nie wysyła. To jedyne miejsce z opisem opcji; pozostałe
+dokumenty opisują Telegram tylko jako stan po jej włączeniu.
 
 1. **Bot:** w [@BotFather](https://t.me/BotFather) → `/newbot` → nazwa (np. „Jarvo”) → zapisz **token**.
 2. **Prywatność:** `/setprivacy` → wybierz bota → **Disable**. Bez tego bot w grupie widzi tylko komendy i @wzmianki.
@@ -137,8 +148,10 @@ HERMES_CPUS=4                      # sufit CPU; deploy.sh obniża go do liczby p
 JARVO_EXTRAS=                      # opcjonalnie: rembg media office docling manim (więcej dysku, nie RAM); Wideograf: lemo mgaudio
 ```
 
-**`/srv/jarvo/compose/jarvo.env`** (ID Telegrama i dostawca modeli, nie sekrety):
+**`/srv/jarvo/compose/jarvo.env`** (ustawienia floty i dostawca modeli, nie sekrety; linie `TELEGRAM_*` tylko z opcją
+Telegrama, §3):
 ```ini
+JARVO_TELEGRAM=1                    # opcja: bez tej linii kanałem jest tylko panel
 TELEGRAM_OWNER_ID=123456789
 TELEGRAM_HQ_CHAT_ID=-1001234567890
 TELEGRAM_TOPIC_SKLEP=2              # wątek agenta biznesowego z nakładki (przykład); specjaliści bez wątków
@@ -206,7 +219,7 @@ Co się dzieje (i co powinieneś zobaczyć):
 | budowa obrazu `jarvo-hermes:local` | kilkanaście minut za pierwszym razem |
 | start usług | `hermes`, `searxng`, `valkey` w stanie `running` |
 | walidacja repo | `Walidacja: 0 błędów` |
-| build dystrybucji | `✓ jarvo: … skilli, 5 rutyn cron`, `✓ jarvo-sherlock: …` itd., `✓ skan skilli: … (… znanych wyjątków, … ostrzeżeń)`; brak linii `!` o Telegramie i o wyjątkach skanu |
+| build dystrybucji | `✓ jarvo: … skilli, 5 rutyn cron`, `✓ jarvo-sherlock: …` itd., `✓ skan skilli: … (… znanych wyjątków, … ostrzeżeń)`; brak linii `!` o wyjątkach skanu (z opcją Telegrama także o Telegramie) |
 | instalacja floty | `Instalacja profilu …` ×8, `✅ Flota zainstalowana` |
 | healthchecki | `✓` przy narzędziach, `○` przy opcjonalnych (dodatki `JARVO_EXTRAS`, narzędzia Wideografa z `narzedzia.py`, klucze Pexels/Pixabay, postiz, skarbiec); każdy `✗` sprawdź w sekcji 10 |
 
@@ -246,7 +259,7 @@ sudo systemctl start jarvo-updater
 ## 7. Włączenie rutyn i onboarding
 
 Rutyny Jarva (patrol co 30 min, poranny brief, przegląd tygodnia, świeżość wiedzy) instalują się wstrzymane.
-Po udanym teście Telegrama:
+Gdy panel działa i odpowiada Ci Jarvo:
 
 ```bash
 bash scripts/deploy.sh --no-pull --resume-cron
@@ -268,7 +281,7 @@ hermes -p jarvo-sklep cron resume sklep-dzien     # w kontenerze: docker exec -u
 do `<root>/nakladka` (Linux `~/.local/share/jarvo/nakladka`, macOS `~/.jarvo/nakladka`, Windows
 `%LOCALAPPDATA%\Jarvo\nakladka`) albo ustaw `JARVO_NAKLADKA=<katalog>`, potem `jarvo update`. Update robi najpierw
 `git pull --ff-only` nakładki (błąd tylko w logu, update idzie dalej), a `jarvo status` pokazuje `nakładka: <ścieżka>
-<commit>`. Wątek agenta: `TELEGRAM_TOPIC_<TEMAT>` w `.env` (np. `TELEGRAM_TOPIC_SKLEP`, `jarvo telegram tematy`); klucze
+<commit>`. Rozmowa z agentem jest w panelu; z opcją Telegrama jego wątek to `TELEGRAM_TOPIC_<TEMAT>` w `jarvo.env` (np. `TELEGRAM_TOPIC_SKLEP`, `jarvo telegram tematy`); klucze
 agenta: zwykły plik `secrets/<agent>.env`, nigdy w repo nakładki. Wyłączenie: usuń katalog (albo zmienną) i `jarvo update`.
 
 
@@ -402,7 +415,7 @@ przeglądarki nieosiągalny. Wyniki otwiera **▶ Odpal** (w aplikacji Jarvo **O
 | Objaw | Przyczyna i naprawa |
 |---|---|
 | bot milczy w grupie, w DM odpowiada | prywatność bota włączona albo bot dodany przed jej wyłączeniem → `/setprivacy` Disable, usuń i dodaj bota |
-| w temacie odpowiada Jarvo zamiast snajpera | złe `TELEGRAM_TOPIC_*` → popraw `jarvo.env`, `deploy.sh --no-pull`; build wypisuje `!` przy brakach |
+| (opcja Telegrama) w temacie odpowiada Jarvo zamiast snajpera | złe `TELEGRAM_TOPIC_*` → popraw `jarvo.env`, `deploy.sh --no-pull`; build wypisuje `!` przy brakach |
 | karty wiszą w `ready` | nie działa dispatcher: `hermes gateway status`; patrol zgłosi to sam po 20 min |
 | karta w `blocked` `capability` | brak narzędzia albo klucza: Jarvo pyta w kolejce decyzji; dopisz klucz do `secrets/<agent>.env`, `deploy.sh --no-pull` |
 | agent odpowiada błędem 401/402 | `openai-codex`: wygasłe logowanie ChatGPT → ponów Models → Login przy profilu „default”; zestaw `openrouter`: zły klucz OpenRouter albo wyczerpany limit kredytów tego klucza |
@@ -416,7 +429,7 @@ przeglądarki nieosiągalny. Wyniki otwiera **▶ Odpal** (w aplikacji Jarvo **O
 | pierwsza wiadomość głosowa długo się przetwarza | pobiera się model Parakeet (0,65 GB) do `/srv/jarvo/data/hermes/jarvo/models`; raz. Z góry: `docker exec -u hermes jarvo-hermes jarvo-stt --prefetch` |
 | typografia bez napisu za osobą, w logu „maska osoby niedostępna” | model MODNet (26 MB) pobiera się przy pierwszym planie do `/srv/jarvo/data/hermes/jarvo/models/modnet`; bez sieci plan idzie bez maski. Z góry: `docker exec -u hermes jarvo-hermes /opt/jarvo/venv/bin/python /opt/data/profiles/jarvo-wideo/scripts/maska.py model` |
 | rolka z clipmakera skadrowana na środek, w logu „wykrywanie twarzy niedostępne” | model YuNet (230 KB) pobiera się przy pierwszym `klipy.py zbuduj` do `/srv/jarvo/data/hermes/jarvo/models/yunet`; bez sieci kadr idzie z planu albo ze środka, a rolka nie ma okładki ani sprawdzenia pierwszej klatki. Z góry: `docker exec -u hermes jarvo-hermes /opt/jarvo/venv/bin/python /opt/data/profiles/jarvo-wideo/scripts/twarze.py model` |
-| aplikacja: tura agenta stoi na „czeka na swoją kolej” (`czeka_na_ture`) | sesję tego agenta zajmuje inna tura (budzenie po karcie kanbana, Telegram, cron); przebieg ruszy sam, gdy ona się skończy. Długo trwa: **Zatrzymaj** w aplikacji albo poczekaj; przebieg, który pracuje ponad 2 h, ma w `/przebiegi/<id>` znacznik `dlugo` (`JARVO_HQ_DLUGO_S`) |
+| aplikacja: tura agenta stoi na „czeka na swoją kolej” (`czeka_na_ture`) | sesję tego agenta zajmuje inna tura (budzenie po karcie kanbana, cron); przebieg ruszy sam, gdy ona się skończy. Długo trwa: **Zatrzymaj** w aplikacji albo poczekaj; przebieg, który pracuje ponad 2 h, ma w `/przebiegi/<id>` znacznik `dlugo` (`JARVO_HQ_DLUGO_S`) |
 | aplikacja: przebieg stoi w `przyjety` albo `pracuje` bez tekstu | stan w `/api/plugins/jarvo-hq/przebiegi/<id>` (zalogowana przeglądarka): `czeka_na_zgode` = agent czeka na decyzję (po `approvals.timeout` profilu zgoda wygasa i polecenie się nie wykona), `odlaczony: true` = po restarcie dashboardu przebieg jest odpytywany co 2 s. Przejścia są w `jarvo-hq.log` (`grep <id przebiegu>`). Strażnik pyta bramę po 90 s ciszy; `zgubione` dopiero, gdy brama nie zna przebiegu i 10 min nic nie przybyło. Zawsze można **Zatrzymaj**, potem **Ponów** |
 | aplikacja: przebieg kończy się `blad` z kodem `klucz` | profil nie ma `API_SERVER_KEY` w `.env` (`/srv/jarvo/data/hermes/profiles/<agent>/.env`) albo klucz się rozjechał z bramą; `deploy.sh --no-pull` dopisuje brakujący klucz (`install-fleet.sh`, krok 3b), potem **Ponów** |
 | aplikacja: przebiegi czekają w kolejce z powodem `brama` | brama Hermesa nie odpowiada: `docker exec -u hermes jarvo-hermes hermes gateway status`; po 2 min bez bramy przebieg kończy się błędem (bez limitu w trakcie aktualizacji). Restart bramy przerywa trwające tury: `install-fleet.sh` ostrzega przed nim („trwa praca agentów”), a przerwaną turę wznawia **Ponów** |

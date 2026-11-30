@@ -253,7 +253,7 @@ jobs:
     reasoning_effort: low
     skills: [{slug}-workflow]
     enabled_toolsets: [kanban, terminal, file, memory, skills]
-    deliver: "@@AGENT_ROUTINE_DELIVER@@"   # wątek agenta w grupie Jarvo HQ (bez grupy DM) i jego rozmowa w panelu (build.py)
+    deliver: "@@AGENT_ROUTINE_DELIVER@@"   # `local`: raport w rozmowie agenta w panelu i w „Aktualizacjach” (build.py)
     paused: true
     paused_reason: "włącza właściciel, gdy agent ma źródła i telefon (docs/RUNBOOK.md)"
     prompt: >-
@@ -436,7 +436,7 @@ def dalej_biznesowy(name: str, slug: str, marka: str, n: Path | None) -> str:
         f"Dalej (agent biznesowy marki {marka}, docs/FLEET.md „Agenci biznesowi”):",
         f"  1. SOUL, ZASADY i MAPA ({{{{…}}}}), skille (≥ 3 workflowy z DoD), rubryka, toolbox; evals/{name}: scenariusze in_scope z TODO.",
         *kroki,
-        f"  7. Po wdrożeniu: `jarvo telegram tematy` (wątek {slug} w grupie Jarvo HQ), "
+        f"  7. Po wdrożeniu: rozmowa {slug} jest w panelu (z opcją Telegrama także `jarvo telegram tematy`), "
         f"`jarvo telefon przydziel {name} <telefon>` (każdy agent biznesowy dostaje telefon floty: właściciel z nim "
         "rozmawia i zleca mu zadania, a bez telefonu agent nie sprawdzi niczego na żywo, 20.11),",
         f"     potem `hermes -p {name} cron resume {slug}-dzien` (rutyna instaluje się wstrzymana).",

@@ -324,7 +324,7 @@ def czesc_polecenia(u: Uklad, _ot, _wolaj: Wolaj, _teraz: float) -> list[str]:
 
 def czesc_raporty(u: Uklad, _ot, _wolaj: Wolaj, teraz: float) -> list[str]:
     """Raporty rutyn: gdzie je czytać i ostatnie wpisy z `<dane>/jarvo/state/raporty.db`."""
-    w = ["raporty rutyn czyta się w panelu w zakładce Aktualizacje i tam, dokąd rutyna dostarcza (Telegram)"]
+    w = ["raporty rutyn czyta się w panelu: w rozmowie agenta i w zakładce Aktualizacje"]
     baza = u.jarvo_dane / "state" / "raporty.db"
     if not baza.is_file():
         return w + ["żadnego raportu jeszcze nie ma"]

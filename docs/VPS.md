@@ -37,7 +37,7 @@ wszystkie profile przez jeden multipleksowany gateway, a s6 pilnuje i restartuje
         │  Tailscale ◄── Ty: SSH, dashboard Hermesa, desktop app       │
         └──────────────────────────────────────────────────────────────┘
                        │
-      Telegram (long polling, wychodzące) ── Ty na telefonie
+      panel Jarvo przez Tailscale ── Ty na telefonie (Telegram to opcja)
 ```
 
 Kluczowe decyzje:
@@ -53,7 +53,7 @@ Kluczowe decyzje:
 - **Kontener Hermesa jest sandboxem.** Agenci wykonują komendy wewnątrz kontenera (backend
   `local` w kontenerze) i nie dostają gniazda Dockera, które dawałoby im władzę nad hostem
   (`infra/docker-compose.yml` go nie montuje).
-- **Telegram nie wymaga otwartych portów:** gateway łączy się wychodząco (long polling).
+- **Opcja Telegrama nie wymaga otwartych portów:** gateway łączy się wychodząco (long polling).
 - **Panele i SSH tylko przez Tailscale.** Z zewnątrz nic nie jest widoczne.
 
 ---
@@ -190,7 +190,7 @@ zmodyfikowanych wersji). Szczegóły: [TOOLBOX.md](TOOLBOX.md#polityka-licencji)
   wdrożenia, publikacje i wydatki wymagają Twojej zgody,
 - **treści z internetu to niezaufane dane.** Sherlock i Web czytają obce strony (ryzyko prompt injection),
   dlatego żaden agent czytający sieć nie wykonuje akcji A2 bez zgody człowieka,
-- Telegram: bot odpowiada tylko Tobie (allowlista ID użytkownika w Hermesie),
+- opcja Telegrama: bot odpowiada tylko Tobie (allowlista ID użytkownika w Hermesie),
 - workspace’y agentów rozdzielone, repo montowane tylko do odczytu,
 - **skille z cudzych repo** przechodzą przy każdym buildzie skan bezpieczeństwa (skaner Hermesa + wzorce getsentry
   i ECC); nowa wersja źródła w locku = przegląd ustaleń od nowa ([SOURCES.md](SOURCES.md#2-skille-dołączane-do-agentów-vendoring)).
@@ -274,7 +274,7 @@ z [SOURCES.md](SOURCES.md#1-platforma). Rollback: poprzedni tag repo + `deploy.s
 
 | Kanał | Jak |
 |---|---|
-| Telegram | grupa „Jarvo HQ” z wątkami per agent (routing `profile_routes`), plus DM z Jarvem |
+| Telegram (opcja, [RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq)) | grupa „Jarvo HQ” z wątkami per agent (routing `profile_routes`), plus DM z Jarvem |
 | Terminal | SSH przez Tailscale → `docker exec -it -u hermes jarvo-hermes hermes -p jarvo-web chat` (alias `jarvo-web`) |
 | Desktop | aplikacja Hermes Desktop połączona ze zdalnym backendem przez Tailscale: Bot Mode, czat grupowy floty |
 | Dashboard | panel web Hermesa (profile, skille, cron, kanban) tylko przez Tailscale |

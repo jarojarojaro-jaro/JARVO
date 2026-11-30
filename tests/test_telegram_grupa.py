@@ -296,6 +296,16 @@ def test_wyslij_do_watku_grupy(inst, monkeypatch):
     assert wc.polecenie_telegram_wyslij(u, _a(watek="abc"), [], ot) == 2
 
 
+def test_wyslij_przy_wylaczonym_telegramie_nic_nie_wysyla(inst, monkeypatch, capsys):
+    """30.11: bez JARVO_TELEGRAM brama ma `platforms.telegram.enabled: false`; `wyslij` nie omija tego tokenem
+    z .env (odpowiedzi sesji omp zostają w panelu), kod 3 mówi wołającemu, że to nie błąd wysyłki."""
+    u, ot, api, _f = inst
+    (u.dane / "config.yaml").write_text("platforms:\n  telegram:\n    enabled: false\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "stdin", io.StringIO("tekst"))
+    assert wc.polecenie_telegram_wyslij(u, _a(czat=GRUPA, watek="102"), [], ot) == wc.KOD_WYLACZONY == 3
+    assert api.metody("sendMessage") == [] and "JARVO_TELEGRAM=1" in capsys.readouterr().err
+
+
 def test_wyslij_ponawia_po_zerwanym_polaczeniu_ale_nie_po_bledzie_api(inst, monkeypatch):
     """28.11: „Connection reset by peer” przy wysyłce = zgubione powiadomienie Kernela, że GPU jest włączone."""
     u, ot, _api, _f = inst

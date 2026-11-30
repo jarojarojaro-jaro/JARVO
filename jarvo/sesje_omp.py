@@ -218,14 +218,15 @@ def podagenci_pracuja(w, teraz: float | None = None) -> bool:
 
 
 def telegram(tekst: str, czat: str, watek: str) -> bool:
-    """`jarvo telegram wyslij` (token zna tylko to polecenie); bez czatu = dom Jarva."""
+    """`jarvo telegram wyslij` (token zna tylko to polecenie); bez czatu = dom Jarva. Kod 3 = Telegram wyłączony
+    (wiedza_cli.KOD_WYLACZONY): nic do wysłania, odpowiedź jest w panelu."""
     gdzie = (["--czat", czat] if czat else []) + (["--watek", watek] if watek else [])
     try:
         r = subprocess.run([sys.executable, "-X", "utf8", "-m", "jarvo", "telegram", "wyslij", *gdzie], input=tekst,
                            text=True, capture_output=True, cwd=_REPO, timeout=120)
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return r.returncode == 0
+    return r.returncode in (0, 3)
 
 
 def polecenie(w, *reszta: str, tura: bool = False) -> list[str]:

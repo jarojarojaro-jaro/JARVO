@@ -349,6 +349,36 @@ def test_rutyny_w_diagnozie(inst):
         assert z_lingerem[-1]["stan"] == "ok" and "linger wyłączony" in z_lingerem[-1]["opis"]
 
 
+def test_diagnoza_z_panelem_jako_kanalem(inst, capsys):
+    """30.11: Telegram poza obiegiem (`platforms.telegram.enabled: false` z buildu). Cel `local` jest poprawny (raporty
+    czyta panel), rada nie odsyła do Telegrama, a wiersza „Telegram” w diagnozie nie ma, także z tokenem w .env."""
+    u, ot = inst
+    (u.dane / ".env").write_text("TELEGRAM_BOT_TOKEN=123456:" + "a" * 35 + "\n", encoding="utf-8")
+    (u.dane / "config.yaml").write_text("platforms:\n  api_server:\n    enabled: true\n  telegram:\n"
+                                        "    drop_pending_on_cold_boot: false\n    enabled: false\n", encoding="utf-8")
+    assert wc.telegram_wlaczony(u) is False
+    _jobs(u)
+    r = wc.sprawdz_rutyny(u, ot, linux=False)[0]
+    assert r["stan"] == "uwaga" and r["rada"] == "Włącz je: jarvo rutyny on."
+    _jobs(u, wlaczone=True)
+    r = wc.sprawdz_rutyny(u, ot, linux=False)[0]
+    assert (r["stan"], r["rada"]) == ("ok", "") and r["opis"].endswith("raporty: panel")
+    _jobs(u, wlaczone=True, deliver="telegram:123456789")                 # stary cel sprzed wyłączenia: do wdrożenia
+    r = wc.sprawdz_rutyny(u, ot, linux=False)[0]
+    assert r["stan"] == "uwaga" and "jarvo instaluj" in r["rada"] and "jarvo telegram" not in r["rada"]
+    _jobs(u, wlaczone=True)
+    assert wc.sprawdz_telegram(u, ot) == []
+    wyniki = wc.sprawdzenia(u, ot)
+    assert not [w for w in wyniki if "telegram" in (w["nazwa"] + w["opis"] + w["rada"]).lower()]
+    assert all("dostarczanie: panel" in linia for linia in wc.opis_rutyn(u))
+
+    class R:
+        stdout = "Linger=yes\n"
+    assert not [w for w in wc.sprawdz_rutyny(u, ot, linux=True, uruchom=lambda argv: R()) if "Telegram" in w["opis"]]
+    (u.dane / "config.yaml").write_text("platforms:\n  telegram:\n    enabled: true\n", encoding="utf-8")
+    assert wc.telegram_wlaczony(u) is True and wc.sprawdz_telegram(u, ot)
+
+
 # ---------------------------------------------------------------- przełącznik rutyn
 
 def test_rutyny_on_off_przez_crona_hermesa(inst, capsys):

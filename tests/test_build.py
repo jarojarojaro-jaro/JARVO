@@ -294,6 +294,15 @@ def test_telegram_poza_obiegiem_bez_jarvo_telegram(tmp_path):
     assert build.base_tokens(fl.load_fleet(), jarvo, "/b", env)["ROUTINE_DELIVER"] == "local"
 
 
+def test_build_bez_jarvo_telegram_nie_zostawia_telegrama_agentom(kontener_main):
+    """Cała flota zbudowana bez JARVO_TELEGRAM: zero tras, rutyny `local`, a teksty dla agentów (SOUL, MAPA, AGENTS,
+    SKILL.md, prompty rutyn) nie wspominają Telegrama poza plikami z listy `straznik_kanalu.DOZWOLONE`."""
+    import straznik_kanalu
+    fleet = fl.load_fleet()
+    assert straznik_kanalu.trasy(kontener_main, fleet) == []
+    assert straznik_kanalu.teksty(kontener_main, fleet) == []
+
+
 def test_read_env_file(tmp_path, monkeypatch):
     for key in list(os.environ):
         if key.startswith(("JARVO_", "TELEGRAM_")):

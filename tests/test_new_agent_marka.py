@@ -102,7 +102,7 @@ def test_szkielet_agenta_biznesowego_w_nakladce(kopia, tmp_path):
 
     assert "Dalej" in p.stdout
     for krok in (f"{n.resolve()}/security/redteam/testy.yaml", f"{n.resolve()}/wzorce.md", "--nakladka",
-                 "jarvo telegram tematy", "jarvo telefon przydziel", "cron resume kwiaty-dzien", "docs/FLEET.md"):
+                 "rozmowa kwiaty jest w panelu", "jarvo telefon przydziel", "cron resume kwiaty-dzien", "docs/FLEET.md"):
         assert krok in p.stdout, krok
 
     # walidator po przełączeniu na active: zostają tylko {{…}} szablonu skilla, które autor i tak wypełnia

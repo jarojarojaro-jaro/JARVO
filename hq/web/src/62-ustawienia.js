@@ -1,6 +1,6 @@
 // Strona Ustawień (centrum §2.4, docs/HQ.md „Aplikacja”): #/ustawienia[/<sekcja>[/<pod>]], wejście kołem zębatym,
-// Ctrl/⌘+, i pozycją pod rozmówcami. Sekcje: Rozmówcy (kafle, lustro do Telegrama), Model (Klucze i Modele jako
-// osadzone strony Hermesa), Telegram (tematy, tylko odczyt), Powiadomienia, Dostęp (panel w sieci, tylko odczyt),
+// Ctrl/⌘+, i pozycją pod rozmówcami. Sekcje: Rozmówcy (kafle; z Telegramem także lustro), Model (Klucze i Modele jako
+// osadzone strony Hermesa), Telegram (tematy, tylko odczyt; sekcja tylko przy włączonym Telegramie), Powiadomienia, Dostęp (panel w sieci, tylko odczyt),
 // Wygląd (motyw i palety Fosforu), Język, Zespół, System (aktualizacja, wylogowanie, klasyczny panel, wersja,
 // skróty) i Stara Baza. Szeroko: nawigacja z lewej i treść; na telefonie (390 px) lista sekcji, potem sekcja z „Wróć”.
 
@@ -8,7 +8,7 @@
 Object.assign(SLOWNIK.pl, {
   "zespol.p1": "Piszesz do Jarva. On rozdziela pracę między agentów i pilnuje, żeby była zrobiona.", "zespol.p2": "Chcesz napisać prosto do agenta? Zacznij wiadomość od @uchwytu albo wybierz go w „Do:”. To działa na jedną wiadomość, następna idzie znowu do Jarva.", "zespol.p3": "Gdy agent potrzebuje Twojej zgody, zobaczysz kartę w rozmowie i na ekranie startu w „Czeka na Ciebie”.",
   "zespol.agenci": "Agenci", "zespol.napisz": "Napisz", "zespol.napisz_do": "Napisz do: {agent}",
-  "ust.rozmowcy": "Rozmówcy", "ust.rozmowcy_opis": "Stałe rozmowy z lewej kolumny. Każdy rozmówca ma swój temat w Telegramie; lustro wysyła tam też to, co piszesz w panelu.",
+  "ust.rozmowcy": "Rozmówcy", "ust.rozmowcy_opis": "Stałe rozmowy z lewej kolumny.",
   "ust.model": "Model", "ust.model_opis": "Klucze dostawców i modele, na których pracują agenci.",
   "ust.telegram": "Telegram", "ust.telegram_opis": "Tematy rozmówców w grupie Jarvo. Odpowiedź w temacie trafia do tej samej rozmowy co w panelu.",
   "ust.powiadomienia": "Powiadomienia", "ust.powiadomienia_opis": "Gdy rozmówca czeka na Ciebie albo kończy długą pracę.",
@@ -21,7 +21,7 @@ Object.assign(SLOWNIK.pl, {
   "ust.zaplecze_omp": "terminal (omp)", "ust.zaplecze_hermes": "Hermes",
   "ust.temat_jest": "temat w Telegramie ✓", "ust.temat_brak": "bez tematu w Telegramie",
   "ust.lustro": "Lustro", "ust.lustro_dla": "Lustro do Telegrama: {nazwa}",
-  "ust.lustro_opis": "Lustro wł.: wiadomości z panelu i odpowiedzi pojawiają się też w temacie Telegrama. Telegram zawsze trafia do panelu.",
+  "ust.lustro_opis": "Każdy rozmówca ma swój temat w Telegramie. Lustro wł.: wiadomości z panelu i odpowiedzi pojawiają się też w temacie Telegrama. Telegram zawsze trafia do panelu.",
   "ust.lustro_wl": "lustro wł.", "ust.lustro_wyl": "lustro wył.", "ust.lustro_zmien": "Zmień lustro",
   "ust.powiadomienia_przegladarki": "Powiadomienia przeglądarki",
   "ust.zgoda_default": "Przeglądarka zapyta o zgodę po włączeniu.", "ust.zgoda_granted": "Zgoda przeglądarki jest.",
@@ -37,7 +37,7 @@ Object.assign(SLOWNIK.pl, {
 Object.assign(SLOWNIK.en, {
   "zespol.p1": "You write to Jarvo. He splits the work between the agents and makes sure it gets done.", "zespol.p2": "Want to write straight to an agent? Start the message with @handle or pick the agent in “To:”. It works for one message, the next one goes to Jarvo again.", "zespol.p3": "When an agent needs your approval, you'll see a card in the conversation and on the start screen under “Waiting for you”.",
   "zespol.agenci": "Agents", "zespol.napisz": "Write", "zespol.napisz_do": "Write to: {agent}",
-  "ust.rozmowcy": "Partners", "ust.rozmowcy_opis": "Standing conversations from the left column. Each partner has a Telegram topic; the mirror also sends what you type in the panel there.",
+  "ust.rozmowcy": "Partners", "ust.rozmowcy_opis": "Standing conversations from the left column.",
   "ust.model": "Model", "ust.model_opis": "Provider keys and the models the agents work on.",
   "ust.telegram": "Telegram", "ust.telegram_opis": "Partner topics in the Jarvo group. A reply in a topic lands in the same conversation as in the panel.",
   "ust.powiadomienia": "Notifications", "ust.powiadomienia_opis": "When a partner is waiting for you or finishes long work.",
@@ -50,7 +50,7 @@ Object.assign(SLOWNIK.en, {
   "ust.zaplecze_omp": "terminal (omp)", "ust.zaplecze_hermes": "Hermes",
   "ust.temat_jest": "Telegram topic ✓", "ust.temat_brak": "no Telegram topic",
   "ust.lustro": "Mirror", "ust.lustro_dla": "Mirror to Telegram: {nazwa}",
-  "ust.lustro_opis": "Mirror on: panel messages and replies also appear in the Telegram topic. Telegram always reaches the panel.",
+  "ust.lustro_opis": "Each partner has a Telegram topic. Mirror on: panel messages and replies also appear in the Telegram topic. Telegram always reaches the panel.",
   "ust.lustro_wl": "mirror on", "ust.lustro_wyl": "mirror off", "ust.lustro_zmien": "Change mirror",
   "ust.powiadomienia_przegladarki": "Browser notifications",
   "ust.zgoda_default": "The browser will ask for permission when you turn this on.", "ust.zgoda_granted": "The browser allows notifications.",
@@ -209,20 +209,24 @@ function Przelacznik({ wl, etykieta, onZmien, ...reszta }) {
 
 const Naglowek = ({ id }) => html`<h3 tabindex="-1">${T(`ust.${id}`)}</h3><p class="j-sz-lead">${T(`ust.${id}_opis`)}</p>`;
 
-// Rozmówcy: kafel na rozmówcę (stan, zaplecze, temat w Telegramie) i lustro panel → Telegram (PATCH /rozmowcy/<klucz>)
+// Telegram włączony w bramie = któryś rozmówca ma temat (rozmowcy.py czyści tematy bez platforms.telegram.enabled)
+const maTelegram = (s) => (s.rozmowcy || []).some((r) => r.temat);
+
+// Rozmówcy: kafel na rozmówcę (stan, zaplecze); z Telegramem także temat i lustro panel → Telegram (PATCH /rozmowcy/<klucz>)
 function SekcjaRozmowcy() {
   const rozmowcy = useSklep((s) => s.rozmowcy) || [];
+  const tg = maTelegram({ rozmowcy });
   return html`<${Naglowek} id="rozmowcy"/>
     ${rozmowcy.length === 0 ? html`<p class="j-sz-uwaga">${T("rozm.brak")}</p>` : html`<ul class="j-ust-kafle">${rozmowcy.map((r) => html`
       <li key=${r.klucz} class=${cx("j-ust-kafel", `is-${stanRozmowcy(r)}`)} data-rozmowca=${r.klucz}>
         <a class="j-ust-kafel-t" href=${Trasa.zbuduj({ widok: "rozmowca", rozmowca: r.klucz })}>
           <b>${nazwaRozmowcy(r)}</b><small>${slowoStanu(r)} · ${r.zaplecze === "omp" ? T("ust.zaplecze_omp") : T("ust.zaplecze_hermes")}</small></a>
-        <span class="j-ust-kafel-tg">${r.temat ? T("ust.temat_jest") : T("ust.temat_brak")}</span>
+        ${tg && html`<span class="j-ust-kafel-tg">${r.temat ? T("ust.temat_jest") : T("ust.temat_brak")}</span>
         <label class="j-ust-kafel-l"><span>${T("ust.lustro")}</span>
           <${Przelacznik} wl=${r.lustro} etykieta=${T("ust.lustro_dla", { nazwa: nazwaRozmowcy(r) })}
-            onZmien=${(v) => akcje.zmienRozmowce(r.klucz, { lustro: v })}/></label>
+            onZmien=${(v) => akcje.zmienRozmowce(r.klucz, { lustro: v })}/></label>`}
       </li>`)}</ul>`}
-    <p class="j-sz-uwaga">${T("ust.lustro_opis")}</p>`;
+    ${tg && html`<p class="j-sz-uwaga">${T("ust.lustro_opis")}</p>`}`;
 }
 
 // Model: Klucze i Modele (osadzone strony Hermesa); klasaBledu (15-os.js) prowadzi tu z błędu klucza albo modelu
@@ -344,7 +348,9 @@ function SekcjaStaraBaza() {
 }
 
 function Ustawienia({ trasa }) {
-  const sekcja = SEKCJE_USTAWIEN.some((s) => s.id === trasa.sekcja) ? trasa.sekcja : null;   // null: lista (telefon)
+  const tg = useSklep(maTelegram);
+  const sekcje = SEKCJE_USTAWIEN.filter((s) => s.id !== "telegram" || tg);
+  const sekcja = sekcje.some((s) => s.id === trasa.sekcja) ? trasa.sekcja : null;   // null: lista (telefon)
   const aktywna = sekcja || "rozmowcy";
   const waski = useWaskiEkran();
   const osadzona = aktywna === "model" && OSADZONE[trasa.pod];
@@ -382,7 +388,7 @@ function Ustawienia({ trasa }) {
       <${Przycisk} rodzaj="cichy" ikona="x" etykieta=${T("ui.zamknij")} klasa="j-na-telefonie" onClick=${wyjdz}/>
     </${NaglowekWidoku}>
     <nav class="j-sz-nav" aria-label=${tytul} onKeyDown=${klawisz}>
-      ${SEKCJE_USTAWIEN.map((s, i) => (s.oddzielnik ? html`<div key=${i} class="j-sz-sep"></div>` : html`<button type="button"
+      ${sekcje.map((s, i) => (s.oddzielnik ? html`<div key=${i} class="j-sz-sep"></div>` : html`<button type="button"
         key=${s.id} class="j-sz-p" data-sekcja=${s.id} aria-current=${s.id === aktywna ? "true" : undefined} data-fokus=${s.id === aktywna ? "" : undefined}
         onClick=${() => wejdz(s.id)}><${Ikona} n=${s.ikona}/><span>${T(`ust.${s.id}`)}</span><${Ikona} n="right" r=${16} klasa="j-sz-dalej"/></button>`))}
     </nav>

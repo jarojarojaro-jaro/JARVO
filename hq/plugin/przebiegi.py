@@ -125,8 +125,8 @@ POWODY_DOPISKU = {
                  "The terminal holds the session, the message goes in once it is released."),
     "stara_skrzynka": ("Tura zaczęta na starej wersji skrzynki nie przyjmuje dopisków, wiadomość wejdzie zaraz po niej.",
                        "A turn started on the old inbox version takes no additions, the message goes right after it."),
-    "inny_kanal": ("Sesję zajmuje tura z innego kanału (Telegram, terminal), wiadomość wejdzie zaraz po niej.",
-                   "A turn from another channel (Telegram, terminal) holds the session, the message goes right after it."),
+    "inny_kanal": ("Sesję zajmuje tura z innego kanału, wiadomość wejdzie zaraz po niej.",
+                   "A turn from another channel holds the session, the message goes right after it."),
 }
 
 # `/effort` i `/fast` w panelu (komendy.py) dla członka rozmowy z Hermesem: {wysilek, fast} w `meta` rozmowy pod

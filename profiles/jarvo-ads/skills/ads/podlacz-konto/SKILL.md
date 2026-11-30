@@ -44,8 +44,7 @@ na serwerze, nigdy w czacie z Tobą. Jeśli wklei token w czacie: nie powtarzaj 
 5. Budżet konta w Google (Płatności → budżet konta) jako ostatnia warstwa ochrony.
 
 ## Kanał zgód
-Kody zgody Skarbiec wysyła przez **podłączony komunikator** (Telegram / Discord / Slack: to, co ma użytkownik)
-i pokazuje w HQ pole na kod. Brak komunikatora → kody tylko w panelu Skarbca (osobne hasło).
+Kod zgody użytkownik odczytuje w panelu Skarbca (osobne hasło) i wpisuje w polu na kod w HQ.
 Limit miesięczny (domyślnie 1000 zł) użytkownik ustawia sam w `compose/skarbiec.yaml`; agent nie może go zmienić.
 
 ## Weryfikacja

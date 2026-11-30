@@ -109,8 +109,9 @@ Mechanizm:
   tylko ten telefon, [MOBILE.md](MOBILE.md)) i opcjonalnie Komputer Jarva (`komputer: true`, przeglądarka wspólna
   z Jarvem, natywnie własne okno na zadanie, w kontenerze jedna sesja steruje naraz, [KOMPUTER.md](KOMPUTER.md) §7);
   pod YOLO ekran i telefon są zablokowane w każdym profilu;
-- wątek agenta w grupie Jarvo HQ (`telegram_topic`, `TELEGRAM_TOPIC_<TEMAT>` w `.env`), DM z dopiskiem (np. „sklep”)
-  albo `@uchwyt` w aplikacji; rutyny z `deliver: "@@AGENT_DELIVER@@"` piszą w wątku agenta;
+- rozmowa z agentem w panelu (rozmówca z `telegram_topic` we `fleet.yaml`, `@uchwyt`); rutyny z
+  `deliver: "@@AGENT_DELIVER@@"` piszą w rozmowie agenta w panelu; z opcją Telegrama
+  ([RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq)) także wątek agenta w grupie i DM z dopiskiem (np. „sklep”);
 - sekcja „Agenci biznesowi” w porannym briefie i przeglądzie tygodnia Jarva (lejek, szkice do zgody, rutyny, telefon,
   brand kit). Wysyła i publikuje tylko za „tak” właściciela;
 - obieg mózgu jak u Jarva (22.11, [PROFILE-SPEC.md §1](PROFILE-SPEC.md), [WIEDZA.md §2a](WIEDZA.md)): `SOUL.md` to postać
@@ -133,7 +134,7 @@ zakłada sam. Agenta biznesowego do publicznego repo nie zapisze (chyba że z `-
 `[a-z0-9-]+` i marki, która ma już agenta. Zakłada wpis z `marka`, profil w układzie Jarva: `SOUL.md` (postać), `ZASADY.md`
 (nic nie wychodzi bez „tak” właściciela ani bez linii `ZGODA WŁAŚCICIELA` na karcie, bez zimnych maili, telefonów i SMS-ów
 do firm (art. 398 PKE), RODO z minimum danych, wiedza tylko z `brands/<slug>/`: „to nie mój obszar, zapytaj Jarva”, zasada
-pamięci) i `MAPA.md` z sekcją „Biznesy”, config bez ekranu w Telegramie, czacie HQ i cronie, jedną wstrzymaną rutynę dnia
+pamięci) i `MAPA.md` z sekcją „Biznesy”, config bez ekranu w rozmowie (panel, opcja Telegrama) i cronie, jedną wstrzymaną rutynę dnia
 (`@@AGENT_DELIVER@@`), 10 scenariuszy evals (w tym pytanie o cudzą markę i odmowa wysyłki bez zgody) i wpis ze wspólnym
 skillem `telefon` w `agents:` locka skilli nakładki (z `--publiczny`: `vendor/skills.lock.yaml`), bo każdy agent
 biznesowy dostaje telefon floty. Resztę wypisuje jako „Dalej”.
@@ -156,7 +157,7 @@ Układ nakładki odpowiada repo:
 | `README.md` | opis nakładki |
 
 Build i instalacja traktują agentów nakładki jak publicznych (skille, skrypty, klucze, cron, `fleet.json` z `marka`,
-wątki Telegrama, kanban, roster). Ta sama nazwa
+rozmówcy panelu, kanban, roster). Ta sama nazwa
 agenta w nakładce i w publicznym repo = błąd buildu. Skrypty repo (`scripts/build.py`, evals, kuźnia) widzą nakładkę
 tylko z `JARVO_NAKLADKA`; `make validate` sprawdza samo publiczne repo, także przy ustawionej `JARVO_NAKLADKA` (ten sam
 wynik w CI i na każdej maszynie). `scripts/validate.py --nakladka DIR` sprawdza dodatkowo agentów nakładki (pliki,
@@ -187,7 +188,7 @@ pracę, sprawdza ją i oddaje Ci gotowy, zweryfikowany wynik.
 - wgrywanie stron właściciela na hosting (`wgrywanie-stron`, `wgraj.py`): plan z odciskiem, wgranie tego odcisku
   na Twoje polecenie z kopią na serwerze i weryfikacją sumami, cofnięcie do tagu,
 - skrzynka linków (`skrzynka-linkow`, narzędzie `pobierz_link`, `pobierz_link.py`): wpis X, film YouTube albo strona
-  od Ciebie (zwykle z Telegrama) → treść (fxtwitter, `yt-dlp -J`, trafilatura; film 360p i transkrypcja tylko gdy
+  od Ciebie → treść (fxtwitter, `yt-dlp -J`, trafilatura; film 360p i transkrypcja tylko gdy
   trzeba), krótka ocena, szkic w skarbcu z tagami tematów, z nauki 1–2 poprawki z miarą przed i po (odwracalne
   u siebie startuje od razu, kod floty zleca w `missions/DLA-CLAUDE.md`; zasada 14 SOUL) i 2–5 zdań odpowiedzi:
   co ruszyło i kiedy wynik; wysłanie linku to polecenie zapisu,
@@ -230,7 +231,7 @@ wyniki kart misji w jeden pakiet końcowy przez `pack.py`), `lista-wyboru` (list
 z każdą kategorią i źródłem zamówienia, model liczony raz na sklep, `lista.py sprawdz` z działającymi linkami, wynik
 ze stemplem „Lista sprawdzona: …”).
 
-**Toolsety:** na Telegramie `kanban`, `memory`, `file`, `web`, `session_search`, `clarify`, `todo`, `skills`, `cronjob`,
+**Toolsety:** w rozmowie `kanban`, `memory`, `file`, `web`, `session_search`, `clarify`, `todo`, `skills`, `cronjob`,
 `computer_use`, `komputer`, `terminal`; narzędzia `schemat` (SVG → PNG w rozmowie) i `pobierz_link` (skrzynka linków: skrypt profilu w venvie narzędzi) daje mu wtyczka `jarvo-wiedza` razem z narzędziami skarbca; w czacie HQ (`api_server`) to samo bez `clarify`. Pracownik-sędzia (CLI) ma dodatkowo `browser` i `vision` do weryfikacji wyników.
 Pracy dziedzinowej nie wykonuje (zasada SOUL, nie brak narzędzi).
 

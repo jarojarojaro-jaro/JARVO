@@ -200,7 +200,7 @@ def test_nieznana_niedostepna_i_powtorka(swiat):
     w = _komenda(swiat, "/foo", wid)["wynik"]
     assert not w["ok"] and "Nie znam komendy" in w["wynik"]
     w = _komenda(swiat, "/retry", wid)["wynik"]                              # z rejestru Hermesa: powód zamiast ciszy
-    assert not w["ok"] and "Telegram" in w["wynik"]
+    assert not w["ok"] and "terminalu" in w["wynik"] and "Telegram" not in w["wynik"]
     w = _komenda(swiat, "/compact", wid)["wynik"]
     assert not w["ok"] and "kompresji" in w["wynik"]
     klucz = secrets.token_hex(6)

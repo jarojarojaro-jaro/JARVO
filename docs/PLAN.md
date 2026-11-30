@@ -330,7 +330,7 @@ Wake word, Home Assistant, aplikacja mobilna, kolejne specjalizacje…
 | D1 | Lista specjalistów | ✅ Ustalone: flota v1 (sekcja 8) | |
 | D2 | Modele | ✅ Domyślnie `openai-codex` (`gpt-6-luna` na wszystkich poziomach, głębia przez `reasoning_effort`: high dla Jarva, low dla reszty); presety `openrouter` / `commandcode` / `commandcode-anthropic` przez `JARVO_MODEL_PROVIDER`; obrazy i wideo przez OpenRouter | Orkiestracja wymaga osądu, a wykonanie jasno opisanych zadań nie |
 | D3 | Gdzie działa | ✅ Ustalone: VPS (x86_64, UE), Docker, szczegóły w [VPS.md](VPS.md) | |
-| D4 | Główny kanał | ✅ Telegram (DM + grupa „Jarvo HQ” z tematami) + CLI; desktop jako dodatek | Najtańszy start, działa z telefonu |
+| D4 | Główny kanał | ✅ Panel Jarvo (HQ) + CLI; Telegram (DM + grupa „Jarvo HQ” z tematami) jako opcja `JARVO_TELEGRAM=1` (decyzja 30.11) | Jedna rozmowa, raporty i powiadomienia w jednym miejscu, działa z telefonu |
 | D5 | Wspólna pamięć | ✅ MVP: wbudowana pamięć + USER.md z onboardingu; Honcho (self-host) w fazie 3, gdy MVP okaże się za mały | Mniej ruchomych części na start; Honcho nadal pasuje do modelu „wspólny użytkownik, osobni agenci” |
 | D6 | Nazewnictwo profili | Prefiks `jarvo-` (`jarvo-web`, `jarvo-sherlock`…) | Profile stają się komendami w shellu, a prefiks unika kolizji |
 | D7 | Język | Polski domyślnie, skille technicznie po angielsku tam, gdzie pomaga modelowi | Naturalna rozmowa i precyzyjne instrukcje |

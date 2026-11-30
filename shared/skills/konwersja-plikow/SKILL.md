@@ -49,7 +49,7 @@ K="$HERMES_HOME/skills/pliki/konwersja-plikow/scripts/konwertuj.py"
    dokument: PDF) i powiedz, co wybrałeś.
 2. Uruchom skrypt. Wynik to JSON: `pliki` (ścieżki), `trasa` (kroki i silniki), `rozmiar_przed` i `rozmiar_po`,
    `uwaga` (np. wynik nie jest mniejszy).
-3. Oddaj plik: każdy wynik linią `MEDIA:<ścieżka>` (Telegram wyśle go jako plik). Dużo plików (np. 40 stron PDF
+3. Oddaj plik: każdy wynik linią `MEDIA:<ścieżka>` (panel pokaże go w rozmowie jako plik). Dużo plików (np. 40 stron PDF
    jako obrazy) albo duży film: link `@@PY@@ "@@REPO_DIR@@/scripts/jarvo_link.py" <katalog albo plik>`.
    W odpowiedzi jedno zdanie: co na co, rozmiar przed i po.
 

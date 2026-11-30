@@ -21,7 +21,7 @@ Właściciel ma 12 stron na hostingu współdzielonym (SEOHost). Każda strona t
 Na serwer wgrywasz **tylko Ty** i **tylko** skryptem `@@PY@@ "$HERMES_HOME/scripts/wgraj.py"`, na polecenie
 właściciela i bez pytania o „tak”, bo jego polecenie jest zgodą. Każde wgranie dotyczy jednego planu i jego odcisku.
 
-Skrypt potrzebuje narzędzia terminal; masz je w rozmowie (Telegram, czat HQ), w sesji CLI i na karcie. Gdy w tej
+Skrypt potrzebuje narzędzia terminal; masz je w rozmowie w panelu, w sesji CLI i na karcie. Gdy w tej
 sesji terminala nie ma (np. rutyna), powiedz właścicielowi, że plan i wgranie zrobisz w sesji z terminalem, i nie
 szukaj innej drogi.
 

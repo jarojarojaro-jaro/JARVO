@@ -1,6 +1,6 @@
 # <ID>: <tytuł>
 status: planowanie | w toku | czeka na decyzję | zakończona | anulowana
-utworzona: <RRRR-MM-DD HH:MM> · kanał: <telegram DM / Jarvo HQ / cli>
+utworzona: <RRRR-MM-DD HH:MM> · kanał: <panel / cli>
 
 ## Intencja (dosłownie)
 > <wiadomość użytkownika, bez przeróbek>
