@@ -19,7 +19,7 @@ Object.assign(SLOWNIK.pl, {
   "osf.teraz": "Teraz", "osf.reszta": "Reszta dnia", "osf.caly_dzien": "Zadania dnia",
   "osf.st_w_toku": "w toku", "osf.st_pytanie": "pytanie", "osf.st_gotowe": "gotowe", "osf.st_przerwane": "przerwane", "osf.st_blad": "błąd",
   "osf.od": "od {godz}", "osf.chwila": "<1 min", "osf.min": "{n} min", "osf.godz": "{h} h {m} min",
-  "osf.z_telefon": "telefon {nazwa}", "osf.z_komputer": "komputer", "osf.z_pulpit": "pulpit", "osf.rutyna": "rutyna",
+  "osf.z_telefon": "telefon {nazwa}", "osf.z_komputer": "komputer", "osf.z_pulpit": "pulpit", "osf.rutyna": "rutyna", "osf.wlasciciel": "Ty",
   "osf.rodzaj": "Rodzaj", "osf.r_panel": "rozmowa w panelu", "osf.r_karta": "karta", "osf.r_rutyna": "rutyna",
   "osf.r_telegram": "Telegram", "osf.r_omp": "sesja terminala (omp)",
   "osf.kanal": "Kanał", "osf.k_panel": "panel", "osf.k_telegram": "Telegram", "osf.k_lista": "lista zadań",
@@ -43,7 +43,7 @@ Object.assign(SLOWNIK.en, {
   "osf.teraz": "Now", "osf.reszta": "Rest of the day", "osf.caly_dzien": "Tasks of the day",
   "osf.st_w_toku": "in progress", "osf.st_pytanie": "question", "osf.st_gotowe": "done", "osf.st_przerwane": "stopped", "osf.st_blad": "error",
   "osf.od": "since {godz}", "osf.chwila": "<1 min", "osf.min": "{n} min", "osf.godz": "{h} h {m} min",
-  "osf.z_telefon": "phone {nazwa}", "osf.z_komputer": "computer", "osf.z_pulpit": "desktop", "osf.rutyna": "routine",
+  "osf.z_telefon": "phone {nazwa}", "osf.z_komputer": "computer", "osf.z_pulpit": "desktop", "osf.rutyna": "routine", "osf.wlasciciel": "You",
   "osf.rodzaj": "Kind", "osf.r_panel": "panel conversation", "osf.r_karta": "card", "osf.r_rutyna": "routine",
   "osf.r_telegram": "Telegram", "osf.r_omp": "terminal session (omp)",
   "osf.kanal": "Channel", "osf.k_panel": "panel", "osf.k_telegram": "Telegram", "osf.k_lista": "task list",
@@ -248,8 +248,12 @@ function osfDzienKrotki(ts, teraz = Date.now() / 1000) {
   return formatDnia(isPL() ? "pl-PL" : "en-GB", o).format(d);
 }
 
-// kto zlecił: JARO i Operator wprost, rutyna słowem, agent nazwą w bieżącym języku
-const osfKto = (z) => (!z || z === "JARO" || z === "Operator" ? z || "" : z === "rutyna" ? T("osf.rutyna") : nazwaAgenta(z));
+// kto zlecił: właściciel imieniem, Operator wprost, rutyna słowem, agent nazwą w bieżącym języku
+// („JARO” to stały znacznik właściciela w bazie osi: na ekranie jego imię z pierwszego spotkania)
+const osfKto = (z) => {
+  if (z === "JARO") { const w = sklep.stan().wlasciciel; return (w && w.imie) || T("osf.wlasciciel"); }
+  return !z || z === "Operator" ? z || "" : z === "rutyna" ? T("osf.rutyna") : nazwaAgenta(z);
+};
 const osfSlowo = (znane, przedrostek, v) => (znane.includes(v) ? T(`${przedrostek}${v}`) : v || "");
 
 // ------------------------------------------------------------------------------------------------- linia i rozwinięcie

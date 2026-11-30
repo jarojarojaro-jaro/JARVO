@@ -287,8 +287,7 @@ function useGestPaska(wlaczony, otwarty) {
 }
 
 // pierwsze spotkanie (37-poznajmy.js, pakiet „poznajmy”): otwarte, dopóki właściciel nie ma profilu i go nie pominął
-const POZNANIE_POMINIETE = "jarvo.poznanie.pominiete.v1";
-const poznanieOtwarte = (got) => !!got && !got.profil_wlasciciela && !Pamiec.wez(POZNANIE_POMINIETE, false);
+// (poznanieOtwarte i rozmowcaNaStart: 03-trasa.js)
 
 // Angielski słownik to osobny pakiet „en” (polski jest w rdzeniu): przy angielskim dashboardzie aplikacja czeka na
 // niego pod zasłoną startową, żeby nie mignąć polskimi tekstami.
@@ -400,16 +399,17 @@ function AplikacjaJarvo() {
   }, [trasa.widok, trasa.watek, trasa.rozmowca]);
 
   // pierwsze wejście bez adresu (#/) na komputerze: ostatni rozmówca, domyślnie pierwszy (centrum §3.3); telefon
-  // zaczyna od nowej rozmowy (23.11 właściciel: „jak się otworzy, to powinien być nowy chat”), rozmówcy są w pasku
+  // zaczyna od nowej rozmowy (23.11 właściciel: „jak się otworzy, to powinien być nowy chat”), rozmówcy są w pasku.
+  // Czeka na gotowość z GET /app: bez profilu właściciela zostaje pierwsze spotkanie (rozmowcaNaStart)
   const startowy = useRef(!location.hash || location.hash === "#/" || location.hash === "#");
+  const wczytane = useSklep((s) => s.gotowosc !== null || s.wersja !== null);
   useEffect(() => {
-    if (!saRozmowcy || !startowy.current) return;
+    if (!saRozmowcy || !wczytane || !startowy.current) return;
     startowy.current = false;
-    if (telefon || Trasa.biezaca().widok !== "start") return;
-    const lista = sklep.stan().rozmowcy, ost = Pamiec.wez("jarvo.ostatni_rozmowca", null);
-    const r = lista.find((x) => x.klucz === ost) || lista[0];
-    Trasa.idz({ widok: "rozmowca", rozmowca: r.klucz }, { zastap: true });
-  }, [saRozmowcy]);
+    const klucz = rozmowcaNaStart(sklep.stan().gotowosc, telefon, Trasa.biezaca().widok, sklep.stan().rozmowcy,
+      Pamiec.wez("jarvo.ostatni_rozmowca", null));
+    if (klucz) Trasa.idz({ widok: "rozmowca", rozmowca: klucz }, { zastap: true });
+  }, [saRozmowcy, wczytane]);
 
   // gotowość (karta na starcie): świeża po wyjściu z Ustawień (model mógł zostać połączony) i co 10 s, dopóki brama
   // nie odpowiada

@@ -137,3 +137,13 @@ function useTrasa() {
   const hash = React.useSyncExternalStore(Trasa.sluchaj, () => location.hash);
   return useMemo(() => Trasa.parsuj(hash), [hash]);
 }
+
+// pierwsze spotkanie (37-poznajmy.js, pakiet „poznajmy”): otwarte, dopóki właściciel nie ma profilu i go nie pominął
+const POZNANIE_POMINIETE = "jarvo.poznanie.pominiete.v1";
+const poznanieOtwarte = (got) => !!got && !got.profil_wlasciciela && !Pamiec.wez(POZNANIE_POMINIETE, false);
+// pierwsze wejście bez adresu (#/): klucz rozmówcy, do którego idzie komputer, albo null (telefon, inny widok niż
+// start, otwarte pierwsze spotkanie: nowy właściciel najpierw odpowiada na pytania i podłącza mózg)
+function rozmowcaNaStart(got, telefon, widok, lista, ostatni) {
+  if (telefon || widok !== "start" || poznanieOtwarte(got) || !lista.length) return null;
+  return (lista.find((x) => x.klucz === ostatni) || lista[0]).klucz;
+}

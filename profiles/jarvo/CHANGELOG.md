@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Nowa instalacja na komputerze zaczyna od pierwszego spotkania (imię, firma, podłączenie mózgu), a Oś floty pokazuje imię właściciela.
 - Kanałem floty jest panel: teksty agentów, etykiety panelu, `jarvo doctor`, `jarvo rutyny` i dokumentacja mówią o rozmowie w panelu i kanale „Aktualizacje”, a `jarvo telegram wyslij` bez `JARVO_TELEGRAM=1` niczego nie wysyła (kod 3).
 - Komputer Jarva uśpiony przez `jarvo komputer off --uspij` wstaje sam, gdy agent go użyje; zwykłe `off` zostaje wyłączeniem właściciela.
 - Limit planu w pasku rozmowy jest świeży co 30 s, a otwarcie wysuwki limitu i powrót do karty pokazują stan z ostatnich 5 s.

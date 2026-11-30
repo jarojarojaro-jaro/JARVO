@@ -14,7 +14,7 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
   "13-markdown.js", "14-czas.js", "15-os.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "42-reaktor.js", "64-raporty.js", "65-os-floty.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {} };\n`;
-const PO = "\n;({ T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez });";
+const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -28,6 +28,21 @@ function test(nazwa, f) {
 }
 const eq = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);
 const ts = (s) => Date.parse(s) / 1000;          // czas lokalny (TZ=Europe/Warsaw) → sekundy
+
+// ------------------------------------------------------------------------------------------------ start
+test("pierwsze wejście: nowy właściciel zostaje na pierwszym spotkaniu, znany idzie do rozmówcy", () => {
+  // 30.11: świeża instalacja na komputerze od razu przechodziła do rozmowy z Jarvem (#/o/f:jarvo) i pierwsze
+  // spotkanie (imię, firma, podłączenie mózgu) nie pokazywało się wcale
+  const lista = [{ klucz: "f:jarvo" }, { klucz: "s:op" }];
+  const nowy = { profil_wlasciciela: false }, znany = { profil_wlasciciela: true };
+  assert.strictEqual(M.poznanieOtwarte(nowy), true);
+  assert.strictEqual(M.rozmowcaNaStart(nowy, false, "start", lista, null), null);
+  assert.strictEqual(M.rozmowcaNaStart(znany, false, "start", lista, null), "f:jarvo");
+  assert.strictEqual(M.rozmowcaNaStart(znany, false, "start", lista, "s:op"), "s:op");
+  assert.strictEqual(M.rozmowcaNaStart(znany, true, "start", lista, null), null);          // telefon: nowa rozmowa
+  assert.strictEqual(M.rozmowcaNaStart(znany, false, "ustawienia", lista, null), null);    // wejście z adresem
+  assert.strictEqual(M.rozmowcaNaStart(znany, false, "start", [], null), null);
+});
 
 // ------------------------------------------------------------------------------------------------ teksty
 test("T: liczba mnoga pl (one/few/many)", () => {
