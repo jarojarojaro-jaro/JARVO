@@ -1464,6 +1464,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-poz-zd.is-puste { color: var(--j-tekst-3); }
 .j-poz-u { position: relative; display: inline-block; color: var(--j-tekst); text-decoration: underline; text-decoration-color: var(--j-uwaga);
   text-decoration-thickness: 2px; text-underline-offset: 5px; animation: j-poz-wpis .45s var(--j-serwo) both; }
+.j-poz-zn { display: inline-block; font-style: normal; color: var(--j-tresc); }
 .j-poz-u small { position: absolute; left: 0; top: calc(100% - 2px); font: 500 10.5px/1 var(--j-font-mono); letter-spacing: .1em; text-transform: uppercase;
   color: var(--j-uwaga); white-space: nowrap; }
 @keyframes j-poz-wpis { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

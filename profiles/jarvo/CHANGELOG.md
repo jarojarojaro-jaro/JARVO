@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- W zdaniu pierwszego spotkania znak po podkreślonym kawałku zostaje przy nim także na telefonie.
 - Link do notatki Mózgu otwarty w nowej karcie otwiera tę notatkę.
 - Pierwsza sesja u twórcy porównuje twórców z jego niszy i nie szuka klientów firmowych, a zadanie bez wyniku kończy się jednym zdaniem w podsumowaniu (skill `pierwsza-sesja` 1.2.0).
 - Mózg w panelu pokazuje i liczy notatki właściciela i zespołu; dokumentacja Jarva, opisy umiejętności i lekcje dołączone do instalacji stoją pod przełącznikiem „Wiedza wbudowana (N)”, a agenci korzystają z nich jak dotąd.

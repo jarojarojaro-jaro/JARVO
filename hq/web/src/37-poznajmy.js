@@ -289,9 +289,12 @@ function KartaMozgu({ gotowe, pozniej, wejscie }) {
 function ZdaniePoznania({ d }) {
   const k = Poznanie.zdanie(d, isPL());
   if (!k.length) return html`<p class="j-poz-zd is-puste">${T("poz.zdanie_puste")}</p>`;
+  // znak po podkreślonym kawałku (dwukropek, kropka, przecinek) idzie razem z nim: sam spadał do osobnej linii, gdy
+  // długa nazwa zajęła całą szerokość (telefon)
+  const znak = (i) => (k[i] && !k[i].notka && /^[:.,;]+/.exec(k[i].t) || [""])[0];
   return html`<p class="j-poz-zd">${k.map((x, i) => (x.notka
-    ? html`<span key=${i} class="j-poz-u" data-notka=${x.notka}>${x.t}<small>${T(`poz.notka.${x.notka}`)}</small></span>`
-    : html`<span key=${i}>${x.t}</span>`))}</p>`;
+    ? html`<span key=${i} class="j-poz-u" data-notka=${x.notka}>${x.t}${znak(i + 1) && html`<i class="j-poz-zn">${znak(i + 1)}</i>`}<small>${T(`poz.notka.${x.notka}`)}</small></span>`
+    : html`<span key=${i}>${i && k[i - 1].notka ? x.t.slice(znak(i).length) : x.t}</span>`))}</p>`;
 }
 
 // Powitanie (krok „witaj”): robot i „Cześć. Jestem Jarvo.” wchodzą animacją, a po chwili (albo po kliknięciu,
