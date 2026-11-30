@@ -671,3 +671,49 @@ def test_napraw_huby_po_starych_przenosinach(dane, capsys):
     log = (sk.root / "LOG.md").read_text(encoding="utf-8")
     assert _cli(dane, "napraw-huby") == 0 and "poprawione: 0" in capsys.readouterr().out
     assert (sk.root / "LOG.md").read_text(encoding="utf-8") == log                   # drugi przebieg: nic, bez wpisu w LOG
+
+
+def test_graf_oznacza_wiedze_wbudowana(tmp_path, monkeypatch):
+    """`wbudowana` w grafie (Mózg domyślnie jej nie pokazuje): węzeł skilla (status `generowane`), kopia repo i zasiana,
+    nietknięta notatka księgi błędów. Zasiana, ale zmieniona u właściciela, jego własna lekcja, notatka projektu, huby,
+    tożsamość i notatki agentów to wiedza właściciela. Stan zasiewu bez skrótów (format 17.11) niczego nie oznacza."""
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-11-30")
+    docs, repo_bledy, fleet = tmp_path / "docs", tmp_path / "bledy", tmp_path / "fleet.json"
+    docs.mkdir()
+    repo_bledy.mkdir()
+    (docs / "PLAN.md").write_text("# Plan\nTreść.\n", encoding="utf-8")
+    zrodla = sorted((REPO / "wiedza" / "bledy").glob("*.md"))[:2]
+    for p in zrodla:
+        (repo_bledy / p.name).write_text(p.read_text(encoding="utf-8"), encoding="utf-8")
+    nietknieta, zmieniona = (f"bledy/{p.stem}" for p in zrodla)
+    fleet.write_text(json.dumps(FLEET, ensure_ascii=False), encoding="utf-8")
+    root, stan = tmp_path / "knowledge", tmp_path / "state"
+    assert w.main(["--skarbiec", str(root), "--stan", str(stan), "zasiej", "--fleet", str(fleet), "--docs", str(docs),
+                   "--bledy", str(repo_bledy)]) == 0
+    sk = w.Skarbiec(root, stan)
+    plik = sk.plik(zmieniona)
+    plik.write_text(plik.read_text(encoding="utf-8") + "\nU nas wyszło to też 30.11 przy sklepie.\n", encoding="utf-8")
+    fm = {"tagi": ["test"], "utworzono": "2026-11-30", "zmieniono": "2026-11-30", "status": "aktualna", "zrodlo": "rozmowa"}
+    sk.zapisz_plik("projekty/sklep", w.sklej({"typ": "projekt", **fm}, "# Sklep\n\n**Sklep właściciela.**\n"))
+    sk.zapisz_plik("bledy/moja lekcja", w.sklej({"typ": "blad", **fm}, "# Moja lekcja\n\n**Lekcja agenta u właściciela.**\n"))
+    sk.zapisz_plik("agenci/jarvo-web/kalendarz", w.sklej({"typ": "fakt", **fm, "status": "generowane"},    # skrypt agenta
+                                                         "# Kalendarz\n\n**Terminy właściciela.**\n"))
+
+    def wbudowane() -> set[str]:
+        ix = w.Indeks(sk)
+        try:
+            ix.odswiez()
+            g = ix.graf()
+        finally:
+            ix.zamknij()
+        assert {"projekty/sklep", "bledy/moja lekcja", zmieniona, "jarvo/_hub-jarvo", "agenci/jarvo-web/_hub-web",
+                "bledy/_hub-bledy", "agenci/jarvo-web/kalendarz"} <= {n["id"] for n in g["wezly"]}
+        assert all(n["wbudowana"] is True for n in g["wezly"] if "wbudowana" in n)
+        return {n["id"] for n in g["wezly"] if n.get("wbudowana")}
+
+    wb = wbudowane()
+    assert {"fleet/skille/nowa-strona", "zrodla/jarvo-repo/PLAN", nietknieta} <= wb
+    assert {i for i in wb if not i.startswith(("zrodla/jarvo-repo/", "fleet/skille/"))} == {nietknieta}
+    zapis = stan / w.ZASIANE_BLEDY
+    zapis.write_text(json.dumps(sorted(json.loads(zapis.read_text(encoding="utf-8")))), encoding="utf-8")
+    assert not {i for i in wbudowane() if i.startswith("bledy/")}

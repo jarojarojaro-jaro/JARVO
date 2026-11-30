@@ -1697,11 +1697,21 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
 
 - **Kod.** `hq/web/src/63-mozg.js` (widok `MozgWidok`, części, grupy, strona notatki `MozgStrona`, „Edytuj”
   (`MozgUwaga`, `MozgPamiec`), szukanie; czyste funkcje `mozgMapa`, `mozgSekcje`, `mozgKolejnosc`, `mozgSzukaj`,
-  `mozgWiki`, `mozgStan`/`mozgHash`, `mozgWstecz`, `mozgPamiec`, `mozgBladPamieci`, `mozgProsba`, `mozgSpis`)
+  `mozgWiki`, `mozgStan`/`mozgHash`, `mozgWstecz`, `mozgPamiec`, `mozgBladPamieci`, `mozgProsba`, `mozgSpis`, `mozgFiltr`)
   i `hq/web/src/63-mozg-neuron.js` (układ `neuronUklad`, trasy włókien `neuronTrasa`, rysowanie `utworzNeuron`:
   WebGL bez bibliotek, napisy w Canvas 2D). Testy: `tests/js/hq_front.test.cjs` i `tests/test_mozg_zrodla.py` (układ
   w node albo bun). Style w `hq/web/style.css` w bloku `/* @@pakiet mozg */`. Budżet pakietu: 25 KB gzip po
   minifikacji (22.11: ok. 24 KB; wspólny graf `shared/web/graf.js` został tylko w zakładce Wiedza).
+- **Wiedza wbudowana.** Graf oznacza `wbudowana: true` notatki, które instalacja dostaje z repo (docs/WIEDZA.md
+  „Wiedza wbudowana w grafie”: kopia dokumentacji `zrodla/jarvo-repo/`, węzły skilli, zasiane i nietknięte notatki
+  księgi błędów). Mózg domyślnie ich nie pokazuje i nie liczy (`mozgFiltr`): mapa, liczba notatek i połączeń
+  w nagłówku, liczba w środku mapy, części, „Najważniejsze”, dymki i szukanie biorą tylko notatki właściciela i zespołu
+  oraz połączenia między nimi, a część bez żadnej takiej notatki znika z mapy. Na wejściu w lewym dolnym rogu stoi
+  cichy przełącznik **Wiedza wbudowana (N)** (`.j-mozg-wbud`, `aria-pressed`), który pokazuje całość; wybór zostaje
+  w pamięci przeglądarki (`Pamiec`, klucz `jarvo.mozg.wbudowane.v1`). Link do notatki wbudowanej (z rozmowy, z treści
+  innej notatki) otwiera ją także przy wyłączonym przełączniku. Dopóki właściciel nie ma własnej notatki w `user/`,
+  `projekty/` ani `brands/`, nad przełącznikiem stoi jedno zdanie (`.j-mozg-pusto`): Mózg rośnie z rozmów, a pierwsze
+  notatki powstają po pierwszym spotkaniu i pierwszej sesji.
 - **Części** (główne punkty wejścia, w tej kolejności): **Jarvo** (`jarvo`, `orzeczenia`: kim jest, zasady pracy,
   pamięć i Twoje poprawki), **Ty** (`user`: profil, decyzje i to, co Jarvo o Tobie pamięta), **Projekty i marki**
   (`projekty`, `brands`, `inspiracje`), **Zespół** (`agenci`, a cały `fleet` jedną ostatnią grupą **Umiejętności**),

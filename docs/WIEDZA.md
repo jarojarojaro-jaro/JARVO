@@ -630,6 +630,13 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
    **Kopia repo w grafie:** `zrodla/jarvo-repo/` jest poza domyślnym szukaniem (`--zrodla` ją włącza), ale w grafie:
    hub skarbca linkuje dokumenty repo i spis źródeł, hub agenta jego zasady (SOUL), README, rubrykę i cały CHANGELOG,
    a węzeł skilla jego materiały (`references`).
+   **Wiedza wbudowana w grafie:** węzeł grafu (`Indeks.graf()`, `GET /graph`) ma `wbudowana: true`, gdy notatka jest wiedzą
+   produktu, a nie właściciela: leży w `zrodla/jarvo-repo/`, ma status `generowane` (węzły skilli; huby, folder `jarvo/` i foldery agentów nigdy)
+   albo jest notatką księgi błędów z zasiewu repo, której treść ma dalej skrót zapisany w `state/bledy-zasiane.json` (zmieniona
+   przez kompilację albo człowieka, sprzed zasiewu albo ze stanu w starym formacie bez skrótów liczy się jako wiedza właściciela).
+   Notatki agentów (`agenci/<agent>/`), profil, orzeczenia, `fleet/lekcje`, `fleet/arsenal` i notatka bez statusu poza kopią repo
+   nie są wbudowane. Pole czyta tylko Mózg (docs/HQ.md „Mózg”: domyślnie ich nie pokazuje i nie liczy); zasiew, indeks,
+   szukanie i przypomnienia działają na wszystkich notatkach jak dotąd.
    **Cała flota w grafie:** każdy skill floty (własny i wspólny z `shared/skills/`) to węzeł `fleet/skille/<skill>`: opis, wersja,
    data przeglądu, plik w repo, agenci (linki do hubów), powiązane skille (z `related_skills` i nazw w treści skilla), skrypty floty
    wymienione w skillu, sekcje i materiały (linki do kopii `references/**/*.md`, także z podkatalogów, np. karty stylów). Hub agenta linkuje swoje skille, więc graf pokazuje agent → skill → skrypty i skill → skill.

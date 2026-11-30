@@ -44,6 +44,14 @@ test("pierwsze wejście: nowy właściciel zostaje na pierwszym spotkaniu, znany
   assert.strictEqual(M.rozmowcaNaStart(znany, false, "start", [], null), null);
 });
 
+test("Trasa: link do notatki Mózgu przeżywa przywrócenie adresu po starcie", () => {
+  // 30.11: adres #/mozg?o=<notatka> otwarty w nowej karcie kończył na samym #/mozg, bo trasa gubiła zapytanie
+  const h = "#/mozg?k=zespol&o=agenci%2Fjarvo-web%2Fzasady%20pracy";
+  assert.strictEqual(Trasa.zbuduj(Trasa.parsuj(h)), h);
+  assert.strictEqual(Trasa.zbuduj(Trasa.parsuj("#/mozg")), "#/mozg");
+  assert.strictEqual(Trasa.parsuj(h).widok, "mozg");
+});
+
 // ------------------------------------------------------------------------------------------------ teksty
 test("T: liczba mnoga pl (one/few/many)", () => {
   T.wymus = "pl";
@@ -1167,7 +1175,7 @@ const MOZG = (() => {
     URLSearchParams, Date, Math, JSON, Map, Set, String, Number, Array, Object, RegExp, Infinity, encodeURIComponent });
   vm.runInContext("const isPL = () => globalThis.PL !== false; const L = (pl, en) => (isPL() ? pl : en);\n" + fs.readFileSync(path.join(SRC, "63-mozg.js"), "utf8")
     + "\n;globalThis.M = { MOZG_KATEGORIE, MOZG_BLEDY_PAMIECI, mozgMapa, mozgSekcje, mozgSzukaj, mozgTytul, mozgProste, mozgWycofana, mozgWyzej, mozgWstecz,"
-    + " mozgPamiec, mozgBladPamieci, mozgProsba, mozgPopros, mozgWiki, mozgPodziel, mozgCzysty, mozgSciezkaSekcji, mozgHash, mozgStan };", ctx, { filename: "63-mozg.js" });
+    + " mozgPamiec, mozgBladPamieci, mozgProsba, mozgPopros, mozgWiki, mozgPodziel, mozgCzysty, mozgSciezkaSekcji, mozgHash, mozgStan, mozgIle, mozgFiltr, mozgPodpis };", ctx, { filename: "63-mozg.js" });
   return { ...ctx.M, ctx, slad };
 })();
 const mozgWezel = (id, o = {}) => {
@@ -1279,6 +1287,39 @@ test("Mózg: „Edytuj” w pliku Jarva = szkic nowej rozmowy do Jarva (bez wysy
   MOZG.ctx.PL = false;
   assert.strictEqual(MOZG.mozgProsba("x.md", ""), "Change in x.md: ");
   MOZG.ctx.PL = true;
+});
+test("Mózg: wiedza wbudowana poza widokiem, licznikami i szukaniem; przełącznik pokazuje całość; pusty stan", () => {
+  const wb = new Set(["fleet/skille/s1", "fleet/skille/s2", "fleet/skille/s3", "fleet/skille/s4", "zrodla/jarvo-repo/HQ", "bledy/zasiana"]);
+  const wezly = [...MOZG_WEZLY, mozgWezel("bledy/_hub-bledy", { hub: true, tytul: "Błędy" }), mozgWezel("bledy/zasiana", { typ: "blad" })]
+    .map((n) => (wb.has(n.id) ? { ...n, wbudowana: true } : n));
+  const linki = [{ z: "agenci/jarvo-web/_hub-web", do: "fleet/skille/s1" }, { z: "fleet/skille/s1", do: "fleet/skille/s2" }, { z: "_hub-skarbiec", do: "zrodla/jarvo-repo/HQ" },
+    { z: "user/_hub-ty", do: "user/firma" }, { z: "agenci/jarvo-web/lekcja a", do: "agenci/jarvo-web/_hub-web" }];
+  // liczba z rzeczownikiem: po odfiltrowaniu wbudowanych nagłówek ma małe liczby („74 notatek” raziło)
+  assert.deepStrictEqual([1, 2, 5, 12, 22, 74, 112, 419].map((n) => MOZG.mozgIle(n, "notatka", "notatki", "notatek", "notes")),
+    ["1 notatka", "2 notatki", "5 notatek", "12 notatek", "22 notatki", "74 notatki", "112 notatek", "419 notatek"]);
+  const f = MOZG.mozgFiltr(wezly, linki, false);
+  eq([f.wezly.length, f.linki.length, f.wbudowane, f.pusty], [wezly.length - 6, 2, 6, false]);
+  assert.ok(!f.wezly.some((n) => n.wbudowana) && !f.byId.has("fleet/skille/s1") && f.byId.has("fleet/arsenal"));
+  eq(f.linki.map((l) => l.do), ["user/firma", "agenci/jarvo-web/_hub-web"]);
+  eq([...f.sasiedzi.get("agenci/jarvo-web/_hub-web")], ["agenci/jarvo-web/lekcja a"]);
+  // części: dokumentacja i lekcje znikają (zostały same huby), w Zespole agenci i arsenał bez opisów umiejętności
+  const czesci = (x) => MOZG.mozgMapa(x.wezly, MOZG.MOZG_KATEGORIE).kat.filter((d) => d.ile > 0).map((d) => [d.k, d.ile]);
+  eq(czesci(f), [["jarvo", 7], ["ty", 2], ["zespol", 3], ["swiat", 2], ["archiwum", 2]]);
+  assert.strictEqual(MOZG.mozgMapa(f.wezly, MOZG.MOZG_KATEGORIE).korzen.id, "_hub-skarbiec");   // „Najważniejsze” zostaje
+  eq([MOZG.mozgSzukaj(f.wezly, "s1")[1], MOZG.mozgSzukaj(wezly, "s1")[1]], [0, 1]);
+  // przełącznik: cały graf bez kopii; graf bez wbudowanych też wraca bez kopii
+  const c = MOZG.mozgFiltr(wezly, linki, true);
+  assert.ok(c.wezly === wezly && c.linki === linki && c.wbudowane === 6 && c.byId.has("fleet/skille/s1"));
+  eq(czesci(c), [["jarvo", 7], ["ty", 2], ["zespol", 7], ["swiat", 2], ["lekcje", 1], ["zrodla", 1], ["archiwum", 2]]);
+  const bez = MOZG.mozgFiltr(MOZG_WEZLY, linki, false);
+  assert.ok(bez.wezly === MOZG_WEZLY && bez.linki === linki && bez.wbudowane === 0);
+  // pusty stan: żadnej własnej notatki o właścicielu, markach ani projektach (huby i wbudowane się nie liczą)
+  const swiezy = [...wezly.filter((n) => n.hub || !n.id.startsWith("user/")), { ...mozgWezel("projekty/wzor"), wbudowana: true }];
+  assert.strictEqual(MOZG.mozgFiltr(swiezy, linki, false).pusty, true);
+  assert.strictEqual(MOZG.mozgFiltr(swiezy, linki, true).pusty, true);
+  assert.strictEqual(MOZG.mozgFiltr([...swiezy, mozgWezel("brands/acme/brand")], linki, false).pusty, false);
+  // zmiana oznaczenia zmienia podpis grafu (mapa w pamięci przeglądarki przebudowuje się)
+  assert.notStrictEqual(MOZG.mozgPodpis({ wezly, linki }), MOZG.mozgPodpis({ wezly: wezly.map((n) => ({ ...n, wbudowana: false })), linki }));
 });
 test("Mózg: teksty interfejsu bez myślników „—” i „–”", () => {
   assert.ok(!/[—–]/.test(fs.readFileSync(path.join(SRC, "63-mozg.js"), "utf8")));

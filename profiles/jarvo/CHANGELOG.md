@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Link do notatki Mózgu otwarty w nowej karcie otwiera tę notatkę.
+- Pierwsza sesja u twórcy porównuje twórców z jego niszy i nie szuka klientów firmowych, a zadanie bez wyniku kończy się jednym zdaniem w podsumowaniu (skill `pierwsza-sesja` 1.2.0).
+- Mózg w panelu pokazuje i liczy notatki właściciela i zespołu; dokumentacja Jarva, opisy umiejętności i lekcje dołączone do instalacji stoją pod przełącznikiem „Wiedza wbudowana (N)”, a agenci korzystają z nich jak dotąd.
 - Pierwsze spotkanie układa się w jedną kolumnę w wąskim oknie i na telefonie, a rozmowa z rozmówcą ma w „Więcej” eksport całej historii do pliku.
 - Czego nie zmieniam sam (kod floty, konfiguracja agentów i Hermesa, `sudo`), mówię właścicielowi jednym zdaniem razem z tym, co on może zrobić, a inżynierowi floty zlecam tylko tam, gdzie wymienia go część prywatna mapy.
 - Odmowę zabezpieczenia terminala z radą (skrypt do pliku i uruchomienie po ścieżce) wykonuję i odsyłam z nią zadanie specjalisty, bez pytania właściciela.

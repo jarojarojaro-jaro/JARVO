@@ -1,7 +1,7 @@
 ---
 name: pierwsza-sesja
 description: "Pierwsza sesja: audyt strony, konkurencja, klienci, 3 ruchy."
-version: 1.1.0
+version: 1.2.0
 author: Jarvo
 license: MIT
 metadata:
@@ -43,12 +43,18 @@ nie właściciel; dane firmy bierzesz z `USER.md`, nie z niej.
    - Brak miasta: konkurencja i klienci z całej Polski, a w podsumowaniu prosisz o miasto.
    - Firma sprzedaje osobom prywatnym (sklep, salon, gabinet): karta `klienci` szuka miejsc, gdzie ci ludzie są
      (lokalne grupy, partnerzy, firmy z sąsiedztwa do współpracy), nie listy osób.
+   - Twórca albo osoba bez oferty dla firm (kanał, profil, portfolio zamiast firmy): karta `audyt` ocenia jego kanał
+     albo profil, karta `konkurencja` porównuje 3 twórców z tej samej niszy (co publikują, jak często, co u nich
+     działa), a karty `klienci` nie zakładasz; trzeci ruch w podsumowaniu wynika wtedy z audytu.
    - GRANICE każdej karty: A0/A1, nic nie publikuje, nie wysyła, nie loguje się na konta właściciela.
 4. **Melduj wyniki, jak przychodzą.** Ocenia je tor review (sędzia), nie Ty w czacie: nie wołasz `sdlc-review`,
    `kanban_complete` ani `kanban_request_changes` na tych kartach. Gdy karta skończy (budzenie w tym wątku):
    - jedno zdanie z wynikiem tej karty (co znaleźli, liczba) i ścieżka; nie czekasz na dwie pozostałe,
    - twierdzenie, które podajesz jako fakt (problem strony, konkurent, sygnał), najpierw sam otwierasz u źródła,
    - karta nieudana albo odrzucona przez sędziego: mówisz to wprost, bez zgadywania jej wyniku,
+   - karta, która wraca bez wyniku (brak dowodów, brak kontaktów), kończy się na tym: w podsumowaniu jedno zdanie,
+     czego nie znaleźliście i dlaczego; w pierwszej sesji nie pytasz właściciela o decyzję w sprawie karty i nie
+     zlecasz jej kolejnych poprawek,
    - po 10 minutach od startu: podsumowanie z tego, co jest, i jedno zdanie, na co jeszcze czekasz.
 5. **Podsumowanie** w tym samym wątku, prostym polskim (`prosty-polski`):
    - po jednym zdaniu z każdej karty (co znaleźli, liczby),

@@ -188,6 +188,9 @@ WYJATKI: list[tuple[str, str, str]] = [
     ("local:share/applications/mimeapps.list", "dowolnie", CHROME_SYSTEMU + "pusty mimeapps.list skryptu startowego"),
     ("app-support-google:chrome/crashpad", "dowolnie", CHROME_SYSTEMU + "raporty awarii"),
     ("app-support-google:googleupdater*", "dowolnie", CHROME_SYSTEMU + "aktualizator Google"),
+    # macos-15 (30.11): Chrome przy pierwszym starcie zakłada też znacznik RLZ; katalog Google nad nim wyjaśnia się
+    # sam, gdy każda zmiana w środku ma wyjaśnienie (profil Chrome poza Jarvem dalej jest błędem)
+    ("app-support-google:rlz*", "dowolnie", CHROME_SYSTEMU + "znacznik instalacji RLZ"),
     ("launchagents:com.google.googleupdater.*", "dowolnie", CHROME_SYSTEMU + "LaunchAgent aktualizatora Google"),
     ("launchagents:com.google.keystone.*", "dowolnie", CHROME_SYSTEMU + "LaunchAgent aktualizatora Google"),
     ("library-caches:com.google.googleupdater", "dowolnie", CHROME_SYSTEMU + "pamięć podręczna aktualizatora Google"),

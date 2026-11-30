@@ -1376,6 +1376,8 @@ class Indeks:
         return self.db.execute("SELECT * FROM linki").fetchall()
 
     def graf(self) -> dict:
+        """Graf skarbca dla Mózgu i zakładki Wiedza. Węzeł wiedzy produktu, a nie właściciela, ma `wbudowana: true`
+        (`_wbudowana`); Mózg domyślnie go nie pokazuje i nie liczy. Wyszukiwanie i przypomnienia tego pola nie znają."""
         we: dict[str, int] = {}
         wy: dict[str, int] = {}
         linki = []
@@ -1387,6 +1389,7 @@ class Indeks:
             linki.append({"z": l["z"], "do": l["do_"], "auto": bool(l["auto"])})
         def w_grafie(s: str) -> bool:                  # kopia repo (docs, zasady agentów, materiały skilli) też jest w grafie
             return not s.startswith(SUROWE) or s.startswith(LUSTRO_REPO + "/")
+        zasiane = self._zasiane_bledy()
         wezly = []
         for r in self.notatki():
             if not w_grafie(r["sciezka"]):
@@ -1396,8 +1399,42 @@ class Indeks:
                  "wy": wy.get(r["sciezka"], 0)}
             if r["hub"] or r["typ"] == "tozsamosc" or r["sciezka"].startswith(ARCHIWUM + "/"):
                 w.update(self._pola_mozgu(r["sciezka"], bool(r["hub"])))
+            if self._wbudowana(r, zasiane):
+                w["wbudowana"] = True
             wezly.append(w)
         return {"wezly": wezly, "linki": [l for l in linki if w_grafie(l["z"])]}
+
+    def _zasiane_bledy(self) -> dict:
+        """state/bledy-zasiane.json zasiewu księgi błędów (`zasiej_bledy`): notatka → skrót zasianej treści. Tylko
+        wpisy ze skrótem: pusty skrót to notatka skarbca sprzed zasiewu, a stan w starym formacie (sama lista) skrótów
+        nie ma, dopóki następny zasiew ich nie dopisze."""
+        try:
+            dane = json.loads((self.sk.stan / ZASIANE_BLEDY).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {k: v for k, v in dane.items() if v and isinstance(v, str)} if isinstance(dane, dict) else {}
+
+    def _wbudowana(self, r, zasiane: dict) -> bool:
+        """Notatka wbudowana: wiedza produktu, którą instalacja dostaje z repo, a nie wiedza właściciela.
+        (a) status `generowane` (węzły skilli i inne notatki generowane z repo i floty) poza hubami, folderem
+        tożsamości Jarva i folderami agentów (`agenci/<agent>/`: notatka, którą agent generuje u właściciela, np. jego
+        kalendarz, jest wiedzą tej instalacji); (b) kopia repo `zrodla/jarvo-repo/`; (c) notatka księgi błędów
+        z zasiewu repo, której treść ma dalej skrót zapisany przy zasiewie (zmieniona przez kompilację albo człowieka
+        jest już wiedzą właściciela). Notatka bez statusu poza kopią repo nie jest wbudowana: nieznane pochodzenie
+        liczy się jako wiedza właściciela."""
+        rel = r["sciezka"]
+        if rel.startswith(LUSTRO_REPO + "/"):
+            return True
+        if r["status"] == "generowane":
+            return not r["hub"] and not rel.startswith((TOZSAMOSC + "/", "agenci/"))
+        skrot = zasiane.get(unicodedata.normalize("NFC", rel)) if rel.startswith(KSIEGA + "/") else None
+        if not skrot:
+            return False
+        try:
+            tresc = self.sk.plik(rel).read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            return False
+        return hashlib.sha256(tresc.encode("utf-8")).hexdigest() == skrot
 
     def _pola_mozgu(self, rel: str, hub: bool) -> dict:
         """Pola węzła dla Mózgu z pliku (huby, tożsamość, archiwum: kilkadziesiąt plików): `edycja`, `pamiec`, `profil`

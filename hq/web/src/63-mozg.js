@@ -19,7 +19,7 @@ const MOZG_SKARBIEC = { klucz: "jarvo", nazwa: "Skarbiec Jarva", nazwa_en: "Jarv
 // Mapa źródła w pamięci karty (klucz źródła → {dane, podpis}): ponowne wejście w Mózg pokazuje mapę od razu, a świeża
 // odpowiedź serwera (skarbiec: ~600 KB) przebudowuje układ tylko, gdy coś się zmieniło (podpis: węzły i ich daty, linki)
 const MOZG_DANE = new Map();
-const mozgPodpis = (d) => `${(d.linki || []).length}|${(d.wezly || []).map((n) => `${n.id}:${n.zmieniono || ""}:${n.streszczono || ""}:${n.we || 0}:${n.wy || 0}:${n.status || ""}:${n.tytul || ""}`).join("|")}`;
+const mozgPodpis = (d) => `${(d.linki || []).length}|${(d.wezly || []).map((n) => `${n.id}:${n.zmieniono || ""}:${n.streszczono || ""}:${n.we || 0}:${n.wy || 0}:${n.status || ""}:${n.tytul || ""}:${n.wbudowana ? 1 : ""}`).join("|")}`;
 
 // `jedna`: folder bez podziału na podkatalogi (umiejętności floty to jedna grupa, ostatnia w Zespole); `nazwy`: nazwa
 // grupy folderu tylko w tej części (`jarvo` to też agent: jego grupa w Zespole zostaje „Jarvo”)
@@ -44,6 +44,8 @@ const MOZG_KATEGORIE = [
   { k: "archiwum", ikona: "clip", foldery: ["archiwum"], drugorzedna: true, nazwa: "Archiwum", nazwa_en: "Archive",
     opis: "Wycofane i zastąpione", opis_en: "Retired and replaced" },
 ];
+// liczba z rzeczownikiem po polsku (1 notatka, 2 notatki, 5 notatek, 22 notatki, 112 notatek)
+const mozgIle = (n, a, b, c, en) => `${n} ${L(n === 1 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? b : c, en)}`;
 // nazwy grup (folder albo ostatni człon ścieżki) i rodzajów notatek
 const MOZG_NAZWY = { user: ["Ty", "You"], projekty: ["Projekty", "Projects"], brands: ["Marki", "Brands"],
   marki: ["Marki", "Brands"], inspiracje: ["Inspiracje", "Inspiration"], agenci: ["Agenci", "Agents"], fleet: ["Umiejętności", "Skills"],
@@ -149,6 +151,21 @@ function mozgSekcje(lista) {
   const ul = (t) => (a, b) => (t === "tozsamosc" && mozgMiejsceT(a) - mozgMiejsceT(b)) || mozgWycofana(a) - mozgWycofana(b) || mozgNowsze(a, b);
   return [...m].map(([t, l]) => ({ t, nazwa: t ? mozgN(MOZG_TYPY[t]) : L("Notatki", "Notes"), wezly: l.sort(ul(t)) }))
     .sort((a, b) => (b.t === "tozsamosc") - (a.t === "tozsamosc") || b.wezly.length - a.wezly.length);
+}
+
+// Wiedza wbudowana (węzeł grafu z `wbudowana`: kopia dokumentacji Jarva, opisy umiejętności, lekcje zasiane z repo)
+// stoi w skarbcu dla agentów, ale Mózg domyślnie jej nie pokazuje i nie liczy: zostają notatki właściciela i zespołu
+// oraz połączenia między nimi. `wbud` (przełącznik „Wiedza wbudowana (N)”, wybór w pamięci przeglądarki) pokazuje
+// wszystko. `wbudowane`: ile ich jest; `pusty`: właściciel nie ma jeszcze notatki o sobie, markach ani projektach.
+const MOZG_WBUD = "jarvo.mozg.wbudowane.v1";
+const MOZG_WLASNE = ["user", "projekty", "brands"];
+function mozgFiltr(wezly, linki, wbud) {
+  const ukryte = new Set(wezly.filter((n) => n.wbudowana).map((n) => n.id)), calosc = wbud || !ukryte.size;
+  const w = calosc ? wezly : wezly.filter((n) => !n.wbudowana), l = calosc ? linki : linki.filter((x) => !ukryte.has(x.z) && !ukryte.has(x.do));
+  const byId = new Map(w.map((n) => [n.id, n])), sasiedzi = new Map();
+  for (const x of l) for (const [a, b] of [[x.z, x.do], [x.do, x.z]]) if (a !== b && byId.has(b)) { if (!sasiedzi.has(a)) sasiedzi.set(a, new Set()); sasiedzi.get(a).add(b); }
+  return { wezly: w, linki: l, byId, sasiedzi, wbudowane: ukryte.size,
+    pusty: !wezly.some((n) => !n.wbudowana && !n.hub && MOZG_WLASNE.includes(n.id.split("/")[0])) };
 }
 
 // szukanie po tytule i ścieżce bez ogonków; każde słowo musi pasować; tytuł od zapytania > tytuł z nim > ścieżka;
@@ -506,6 +523,7 @@ function MozgWidok() {
   const [tresc, setTresc] = useState([]);
   const [sekcja, setSekcja] = useState(["", ""]);   // [notatka, sekcja] z wybranego wyniku szukania
   const [odsw, setOdsw] = useState(0);        // po zapisie pamięci: mapa, notatka i wyniki szukania od nowa
+  const [wbud, setWbud] = useState(() => !!Pamiec.wez(MOZG_WBUD, false));   // wiedza wbudowana na mapie i w licznikach
   const [poprz, setPoprz] = useState("");     // hash poprzedniego widoku Mózgu w historii przeglądarki („Wstecz”)
   const ostatni = useRef(""), wczytany = useRef(""), wGoreZ = useRef(null);
   const z = zrodla.find((x) => x.klucz === (s.z || "jarvo")) || zrodla[0];
@@ -565,10 +583,9 @@ function MozgWidok() {
       if (zPamieci && zPamieci.podpis === podpis && wczytany.current === z.klucz) return;
       // _t: nazwa do pokazania (mozgTytul), szukanie zna też tytuł ze skarbca
       const wezly = (d.wezly || []).map((n) => { const t = mozgTytul(n); return { ...n, _t: t, _p: mozgProste(t), _s: mozgProste(`${t} ${n.tytul || ""} ${n.id}`) }; });
-      const byId = new Map(wezly.map((n) => [n.id, n])), sasiedzi = new Map(), ogon = new Map();
+      const ogon = new Map();
       for (const n of wezly) { const o = mozgProste(n.id.split("/").pop()); if (!ogon.has(o)) ogon.set(o, n.id); }
-      for (const l of d.linki || []) for (const [a, b] of [[l.z, l.do], [l.do, l.z]]) if (a !== b && byId.has(b)) { if (!sasiedzi.has(a)) sasiedzi.set(a, new Set()); sasiedzi.get(a).add(b); }
-      const nowe = { wezly, linki: d.linki || [], byId, sasiedzi, ogon };
+      const nowe = { ...mozgFiltr(wezly, d.linki || [], true), ogon };
       MOZG_DANE.set(z.klucz, { dane: nowe, podpis });
       setDane(nowe);
       wczytany.current = z.klucz;
@@ -577,8 +594,10 @@ function MozgWidok() {
   }, [z.klucz, odsw]);
 
   // bez `z` w zależnościach: odpowiedź /mozg/zrodla daje nowy obiekt źródła, a mapa nie powinna od tego ruszać od nowa
-  const mapa = useMemo(() => dane && mozgMapa(dane.wezly, z.kategorie || (z.rodzaj === "skarbiec" ? MOZG_KATEGORIE : null)), [dane, z.kategorie, z.rodzaj]);
-  const uklad = useMemo(() => mapa && neuronUklad(mapa, dane.linki, mozgKolejnosc), [mapa]);
+  // `dane`: cały graf (link do notatki wbudowanej dalej ją otwiera); `wid`: to, co Mózg pokazuje i liczy
+  const wid = useMemo(() => dane && mozgFiltr(dane.wezly, dane.linki, wbud), [dane, wbud]);
+  const mapa = useMemo(() => wid && mozgMapa(wid.wezly, z.kategorie || (z.rodzaj === "skarbiec" ? MOZG_KATEGORIE : null)), [wid, z.kategorie, z.rodzaj]);
+  const uklad = useMemo(() => mapa && neuronUklad(mapa, wid.linki, mozgKolejnosc), [mapa]);
   const kat = (mapa && mapa.kat.find((d) => d.k === s.k)) || null;
   const grupa = (kat && (kat.grupy.find((x) => x.k === s.g) || (kat.grupy.length === 1 ? kat.grupy[0] : null))) || null;
   const doNotatki = (id) => { const gd = mapa.gdzie.get(id) || {}; return { k: gd.kat || "", g: gd.grupa || "", o: id }; };
@@ -610,7 +629,7 @@ function MozgWidok() {
     } };
   const centrum = z.klucz === "jarvo" ? "JARVO" : z.klucz.toUpperCase();
   klik.current = {
-    centrum, podpis: mapa ? `${mapa.kat.reduce((a, d) => a + d.ile, 0)} ${L("notatek", "notes")}` : "",
+    centrum, podpis: mapa ? mozgIle(mapa.kat.reduce((a, d) => a + d.ile, 0), "notatka", "notatki", "notatek", "notes") : "",
     miejsce: (id) => (mapa ? nazwaMiejsca(mapa.gdzie.get(id)) : ""),
     notatka: (id) => idz(doNotatki(id)),
     czesc: (k, g) => idz({ k, g: g || "", o: "" }),
@@ -622,7 +641,7 @@ function MozgWidok() {
     },
   };
 
-  const [tytuly, ileTytulow] = useMemo(() => (dane ? mozgSzukaj(dane.wezly, q) : [[], 0]), [dane, q]);
+  const [tytuly, ileTytulow] = useMemo(() => (wid ? mozgSzukaj(wid.wezly, q) : [[], 0]), [wid, q]);
   useEffect(() => {
     setTresc([]);
     if (z.rodzaj !== "skarbiec" || mozgProste(q).trim().length < 3) return undefined;
@@ -634,7 +653,7 @@ function MozgWidok() {
   // wyniki z treści: notatka albo jej sekcja (`sciezka#Sekcja`, najwyżej jedna na notatkę); sekcja zostaje także przy
   // notatce, która już jest wśród tytułów (wskazuje konkretne miejsce)
   const opcje = useMemo(() => {
-    const zt = dane ? tresc.map((r) => { const [p, sek] = mozgSciezkaSekcji(r.sciezka); return { n: dane.byId.get(p), sek, op: r.streszczenie, wTresci: 1 }; })
+    const zt = wid ? tresc.map((r) => { const [p, sek] = mozgSciezkaSekcji(r.sciezka); return { n: wid.byId.get(p), sek, op: r.streszczenie, wTresci: 1 }; })
       .filter((o) => o.n && (o.sek || !tytuly.includes(o.n))) : [];
     return [...tytuly.map((n) => ({ n, sek: "" })), ...zt];
   }, [tytuly, tresc]);
@@ -673,19 +692,21 @@ function MozgWidok() {
   if (kat && grupa && kat.grupy.length > 1) okruszki.push([grupa.nazwa, href({ o: "" })]);
   const wGrupie = grupa && kat.grupy.length > 1, tytKat = kat && (wGrupie ? grupa.nazwa : nazwaKat(kat));
   const hub = wGrupie ? grupa.hub : kat ? kat.hub : mapa && mapa.korzen;
+  const pusto = !!wid && wid.pusty && z.rodzaj === "skarbiec";
+  const przelaczWbud = () => { Pamiec.daj(MOZG_WBUD, !wbud || null); setWbud(!wbud); };
 
   return html`<div ref=${korzen} class=${cx("j-mozg", s.o && dane && "is-strona", szukam && "is-szuka")} onKeyDown=${esc} data-mozg>
     <${NaglowekWidoku} klasa="j-mozg-gora" ikona=${IKONY_WIDOKOW.mozg}
       tytul=${html`<span class="j-mozg-okruszki">${okruszki.map(([t, h], k) => html`<span key=${k} class="j-mozg-ok">${k > 0 && html`<span class="j-mozg-ok-sep" aria-hidden="true">›</span>`}${k === okruszki.length - 1 && !s.o
         ? html`<span aria-current="page">${t}</span>` : html`<a href=${h}>${t}</a>`}</span>`)}</span>`}
-      opis=${dane && `${dane.wezly.length} ${L("notatek", "notes")} · ${dane.linki.length} ${L("połączeń", "links")}`}>
+      opis=${wid && `${mozgIle(wid.wezly.length, "notatka", "notatki", "notatek", "notes")} · ${mozgIle(wid.linki.length, "połączenie", "połączenia", "połączeń", "links")}`}>
       ${zrodla.length > 1 && html`<div class="j-mozg-zrodla">${zrodla.map((x) => html`<button key=${x.klucz} type="button" aria-label=${L(x.nazwa, x.nazwa_en)}
         aria-pressed=${x === z} onClick=${() => { location.hash = mozgHash({ z: x.klucz }); }}><span class="j-mozg-zr-d">${L(x.nazwa, x.nazwa_en)}</span><span class="j-mozg-zr-k" aria-hidden="true">${x.klucz.toUpperCase()}</span></button>`)}</div>`}
     </${NaglowekWidoku}>
     <div class="j-mozg-cialo">
       <div ref=${pudlo} class="j-mozg-mapa" tabIndex="0" role="img"
         aria-label=${L(`Mapa mózgu: ${centrum} w środku, części wokół, kropka to notatka. Klik przybliża, Esc oddala.`, `Brain map: ${centrum} in the middle, parts around, a dot is a note. Click zooms in, Esc zooms out.`)}></div>
-      ${dymek && dane && mapa && dymek.id !== s.o && html`<${MozgDymek} key=${dymek.id || dymek.czesc} d=${dymek} z=${z} dane=${dane} mapa=${mapa} pamiec=${streszczenia}
+      ${dymek && dane && mapa && dymek.id !== s.o && html`<${MozgDymek} key=${dymek.id || dymek.czesc} d=${dymek} z=${z} dane=${wid} mapa=${mapa} pamiec=${streszczenia}
         nazwaMiejsca=${nazwaMiejsca} nazwaKat=${nazwaKat} barwa=${barwaCzesci} szer=${pudlo.current ? pudlo.current.clientWidth : 1200}/>`}
       ${(bezGl || blad || !dane) && html`<div class="j-mozg-stan" role="status">${blad ? L("Nie udało się wczytać mózgu.", "Could not load the brain.")
         : bezGl ? L("Ta przeglądarka nie rysuje mapy (brak WebGL). Szukanie działa.", "This browser cannot draw the map (no WebGL). Search works.") : html`<${Spinner}/>`}</div>`}
@@ -710,11 +731,18 @@ function MozgWidok() {
         ${hub && html`<a class="j-mozg-przeglad" href=${hrefNotatki(hub.id)}>${L("Przegląd tej części", "Overview of this part")} →</a>`}
       </div>`}
       ${!kat && hub && html`<a class="j-mozg-naj" href=${hrefNotatki(hub.id)}>${L("Najważniejsze", "Key points")} →</a>`}
+      ${!kat && !szukam && wid && (pusto || wid.wbudowane > 0) && html`<div class="j-mozg-dol">
+        ${pusto && html`<p class="j-mozg-pusto">${L("Mózg rośnie z rozmów: pierwsze notatki o Tobie, markach i projektach powstają po pierwszym spotkaniu i pierwszej sesji.",
+          "The brain grows from your talks: the first notes about you, your brands and projects appear after the first meeting and the first session.")}</p>`}
+        ${wid.wbudowane > 0 && html`<button type="button" class="j-mozg-wbud" aria-pressed=${wbud} onClick=${przelaczWbud}
+          title=${L("Dokumentacja Jarva, opisy umiejętności i lekcje dołączone do instalacji", "Jarvo's docs, skill descriptions and lessons that come with the install")}>
+          ${L(`Wiedza wbudowana (${wid.wbudowane})`, `Built-in knowledge (${wid.wbudowane})`)}</button>`}
+      </div>`}
       ${mapa && html`<nav class="j-sr" aria-label=${L("Części mózgu", "Brain parts")}><ul>${mapa.kat.filter((d) => d.ile > 0).map((d) => html`<li key=${d.k}>
         <a href=${href({ k: d.k, g: "", o: "" })}>${nazwaKat(d)} (${d.ile})</a>
         ${d === kat && d.grupy.length > 1 && html`<ul>${d.grupy.map((g) => html`<li key=${g.k}><a href=${href({ g: g.k, o: "" })}>${g.nazwa} (${g.ile})</a>
           ${g === grupa && html`<ul>${g.wezly.map((n) => html`<li key=${n.id}><a href=${hrefNotatki(n.id)}>${n._t}</a></li>`)}</ul>`}</li>`)}</ul>`}</li>`)}</ul></nav>`}
-      ${s.o && dane && mapa && html`<${MozgStrona} key=${z.klucz + s.o} z=${z} id=${s.o} dane=${dane} mapa=${mapa} href=${hrefNotatki} cel=${celLinku}
+      ${s.o && dane && mapa && html`<${MozgStrona} key=${z.klucz + s.o} z=${z} id=${s.o} dane=${wid.byId.has(s.o) ? wid : dane} mapa=${mapa} href=${hrefNotatki} cel=${celLinku}
         nazwaMiejsca=${nazwaMiejsca} barwa=${barwaCzesci((mapa.gdzie.get(s.o) || {}).kat)} wstecz=${wstecz} sekcja=${sekcja[0] === s.o ? sekcja[1] : ""} odsw=${odsw}
         onZapis=${() => setOdsw((x) => x + 1)} onClose=${() => wGore({ ...s, o: "" })}/>`}
     </div>

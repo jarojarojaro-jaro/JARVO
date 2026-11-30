@@ -33,7 +33,11 @@ const Trasa = (() => {
       t = { widok: "watek", watek: b };
       if (c === "m" && POZYCJA.test(d || "")) t.pozycja = d;
     } else if (a === "s" && PROFIL.test(b || "") && SESJA.test(c || "")) t = { widok: "sesja", profil: b, sesja: c };
-    else if (a === "mozg" && !b) t = { widok: "mozg" };
+    else if (a === "mozg" && !b) {
+      t = { widok: "mozg" };                               // źródło, część, grupa i notatka Mózgu (pola 63-mozg.js)
+      const mq = ["z", "k", "g", "o"].filter((p) => q.get(p)).map((p) => `${p}=${encodeURIComponent(q.get(p))}`).join("&");
+      if (mq) t.mq = mq;
+    }
     else if (a === "os" && (!b || (DZIEN.test(b) && !c))) {
       t = b ? { widok: "os", dzien: b } : { widok: "os" };
       if ((q.get("q") || "").trim()) t.q = q.get("q").slice(0, 200);
@@ -59,7 +63,7 @@ const Trasa = (() => {
     else if (t.widok === "rozmowca" && t.rozmowca) s += `o/${e(t.rozmowca).replace(/%3A/g, ":")}`;
     else if (t.widok === "watek" && t.watek) s += `r/${e(t.watek)}` + (t.pozycja ? `/m/${e(t.pozycja)}` : "");
     else if (t.widok === "sesja" && t.profil && t.sesja) s += `s/${e(t.profil)}/${e(t.sesja)}`;
-    else if (t.widok === "mozg") s += "mozg";
+    else if (t.widok === "mozg") return s + "mozg" + (t.mq ? "?" + t.mq : "");
     else if (t.widok === "os") s += "os" + (t.dzien ? `/${e(t.dzien)}` : "");
     else if (t.widok === "aktualizacje") s += "aktualizacje" + (t.dzien ? `/${e(t.dzien)}` : "") + (t.rodzaj ? `/${e(t.rodzaj)}` : "");
     else if (t.widok === "ustawienia") s += "ustawienia" + (t.sekcja ? `/${e(t.sekcja)}${t.pod ? "/" + e(t.pod) : ""}` : "");
