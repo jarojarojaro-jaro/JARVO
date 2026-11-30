@@ -26,11 +26,12 @@ Punkty:
      instalacji wybiera dla stylu „Inter” krój Inter-Bold, a nie zastępczy krój systemu; do tego film z jedną sceną
      i angielskim lektorem (en-US-Paradee): MP4 z dźwiękiem o długości z planu i SRT
   4. animacja HTML → wideo: html_wideo.py wideo (2 s, 30 kl./s, 2 przeglądarki naraz, zegar strony przez --seek) na
-     chrome-headless-shell z instalacji: 60 klatek w MP4
+     Google Chrome z systemu (CHROME_PATH procesów Jarva): 60 klatek w MP4
   5. HyperFrames z node_modules/.bin narzędzi npm floty (wpis node-floty w narzedzia.json z kroku instalatora
      „Narzędzia npm floty”, lock z infra/node; brak wpisu to błąd): wersja 0.10.0, ta sama przez `npx --yes=false
-     hyperframes` (globalny prefix npm procesów Jarva, bez pobierania najnowszej), przeglądarka instalacji, render
-     krótkiej kompozycji CSS (bez sieci)
+     hyperframes` (globalny prefix npm procesów Jarva, bez pobierania najnowszej), przeglądarka Jarva, pamięć
+     podręczna i ustawienia skierowane do katalogów Jarva (HYPERFRAMES_CACHE_DIR w `<cache>`, HYPERFRAMES_CONFIG_DIR
+     w `<stan>`, nie katalog domowy), render krótkiej kompozycji CSS (bez sieci)
   6. edytor HQ przez panel: lektor (POST /edit/lektor, film.py lektor w procesie panelu), analiza mowy (/edit/speech:
      ffmpeg + jarvo-stt), eksport filmu z punktu 3 z napisem PNG (/edit/export, postęp z /edit/job) → plik obok
      oryginału; anulowanie dłuższego eksportu kończy ffmpeg i nie zostawia pliku ani pliku częściowego
@@ -39,7 +40,7 @@ Punkty:
      HERMES_LOCAL_STT_COMMAND (shlex jak tools/transcription_local.py) → transkrypcja z „dzień”; odpowiedź głosem
      przez tts.providers.matcha z config.yaml (render_command_template i run_command_provider Hermesa) → WAV
   9. pozostałe narzędzia npm floty z NODE_PATH wpisu node-floty: `lighthouse --version` (13.6.0), grafika HTML Studia
-     (render_html.cjs: playwright-core z NODE_PATH, chrome-headless-shell z instalacji, PNG w dokładnych wymiarach)
+     (render_html.cjs: playwright-core z NODE_PATH, Google Chrome z systemu, PNG w dokładnych wymiarach)
      i podgląd 3D warsztatu (cad.py `stan` = podgląd przez Node, `podglad` sześcianu GLB: Three.js z node-floty, bez
      silnika CAD i bez pobierania)
 Każdy punkt w raporcie: ok, blad, uwaga (błąd dopuszczony przez --dopusc z powodem) albo pominiete (z powodem) i czas
@@ -356,6 +357,14 @@ def punkt_hyperframes(p: Proba) -> dict:
          f"HyperFrames bierze inną przeglądarkę: {przegladarka}")
     musi(p.env.get("HYPERFRAMES_NO_TELEMETRY") == "1" and p.env.get("HYPERFRAMES_NO_UPDATE_CHECK") == "1",
          "HyperFrames bez HYPERFRAMES_NO_TELEMETRY i HYPERFRAMES_NO_UPDATE_CHECK w środowisku procesów Jarva")
+    # pamięć podręczna i ustawienia w katalogach Jarva: z domyślnymi (~/.cache/hyperframes, ~/.hyperframes) każde
+    # wydanie HyperFrames dokładało pliki, które zostawały po `jarvo uninstall` (0.10.0: gpu-choice.json i cache
+    # kompilacji Node)
+    katalogi = {"HYPERFRAMES_CACHE_DIR": p.u.cache, "HYPERFRAMES_CONFIG_DIR": p.u.stan}
+    for zmienna, baza in katalogi.items():
+        wartosc = p.env.get(zmienna) or ""
+        musi(wartosc and os.path.normcase(str(Path(wartosc).parent)) == os.path.normcase(str(baza)),
+             f"{zmienna} = {wartosc!r}, a ma być katalogiem w {baza}")
     kat = p.kat / "hyperframes"
     kat.mkdir(parents=True, exist_ok=True)
     (kat / "index.html").write_text(KOMPOZYCJA, encoding="utf-8")
@@ -627,7 +636,7 @@ def punkt_glos_bramy(p: Proba) -> dict:
 PUNKTY = [("1", "lektor jarvo-tts: trzy głosy (Matcha męski i damski, Paradee) jednym wsadem", punkt_lektor),
           ("2", "jarvo-stt na nagraniu z polską nazwą (modele z manifestu z sumą)", punkt_stt),
           ("3", "krótki film: render z lektorem PL i EN i napisami ASS z krojem Inter z instalacji", punkt_film),
-          ("4", "animacja HTML → wideo w 2 przeglądarkach naraz (chrome-headless-shell z instalacji)", punkt_html),
+          ("4", "animacja HTML → wideo w 2 przeglądarkach naraz (Google Chrome z systemu)", punkt_html),
           ("5", f"HyperFrames {HYPERFRAMES} z node_modules/.bin narzędzi npm floty", punkt_hyperframes),
           ("6", "edytor HQ przez panel: lektor, analiza mowy, eksport i anulowanie eksportu", punkt_edytor),
           ("7", "głos Jarva w aplikacji (POST /app/glos): polski męski i damski, angielski", punkt_glos_aplikacji),

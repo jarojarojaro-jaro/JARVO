@@ -1592,6 +1592,8 @@ def test_narzedzia_npm_floty_krok_instalatora_i_drugi_przebieg(tmp_path, stanowi
     assert katalogi == [{"sciezka": str(dom / ".cache" / "hyperframes"),
                          "dozwolone": sorted(dict(instalator.KATALOGI_HYPERFRAMES)[".cache/hyperframes"])}]
     assert "history" in katalogi[0]["dozwolone"] and "locks" in katalogi[0]["dozwolone"]    # HyperFrames 0.9: render
+    assert "node-compile-cache" in katalogi[0]["dozwolone"]                                 # HyperFrames 0.10: start
+    assert "gpu-choice.json" in dict(instalator.KATALOGI_HYPERFRAMES)[".hyperframes"]
     log = "\n".join(s["log"])
     kroki = re.findall(r"^\[[#-]+\] +\d+/\d+  (.+)$", log, re.M)
     assert kroki.index("Tesseract") < kroki.index("Narzędzia npm floty") == kroki.index("Spis narzędzi") - 1
@@ -1603,6 +1605,9 @@ def test_narzedzia_npm_floty_krok_instalatora_i_drugi_przebieg(tmp_path, stanowi
     zapisane = json.loads((u.stan / "srodowisko.json").read_text(encoding="utf-8"))
     assert zapisane["NODE_PATH"] == str(kat / "node_modules")
     assert zapisane["npm_config_prefix"] == str(kat / "npm-prefix")
+    # HyperFrames od 0.10.0 w katalogach Jarva, nie w katalogu domowym: po `jarvo uninstall` nic nie zostaje
+    assert zapisane["HYPERFRAMES_CACHE_DIR"] == str(u.cache / "hyperframes-cache")
+    assert zapisane["HYPERFRAMES_CONFIG_DIR"] == str(u.stan / "hyperframes")
     assert str(kat / "node_modules" / ".bin") in zapisane["PATH"].split(os.pathsep)
     wywolania = [json.loads(x) for x in zapis.read_text(encoding="utf-8").splitlines()]
     assert len(wywolania) == 1 and wywolania[0]["argv"][:2] == ["ci", "--ignore-scripts"]

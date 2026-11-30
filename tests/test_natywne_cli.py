@@ -516,12 +516,53 @@ def test_bootstrap_sh_pobiera_sprawdza_sume_i_rozpakowuje(tmp_path, serwer):
     assert not kat.exists() and not list(pobrane.glob("*.czesc"))
 
 
-def _archiwum_kodu(sha: str, *, start: bool = True) -> bytes:
-    """Jak archiwum codeload: katalog JARVO-<sha>/ z kodem."""
-    pliki = {f"JARVO-{sha}/README.md": b"readme"}
+NOTATKA_PL = "wiedza/bledy/płatność w sklepie, zażółć gęślą jaźń.md"     # jak notatki księgi błędów w repo
+
+
+def _archiwum_kodu(sha: str, *, start: bool = True, dodatkowe: dict[str, bytes] | None = None) -> bytes:
+    """Jak archiwum codeload (git archive): katalog JARVO-<sha>/ z kodem, nagłówki ustar z nazwami w UTF-8."""
+    pliki = {f"JARVO-{sha}/README.md": b"readme", f"JARVO-{sha}/{NOTATKA_PL}": "treść".encode()}
     if start:
         pliki[f"JARVO-{sha}/jarvo/start.py"] = b"# start"
-    return _tar_gz(pliki)
+    pliki.update(dodatkowe or {})
+    bufor = io.BytesIO()
+    with tarfile.open(fileobj=bufor, mode="w:gz", format=tarfile.USTAR_FORMAT, encoding="utf-8") as tf:
+        for nazwa, dane in pliki.items():
+            info = tarfile.TarInfo(nazwa)
+            info.size = len(dane)
+            tf.addfile(info, io.BytesIO(dane))
+    return bufor.getvalue()
+
+
+def _kod_rozpakowania() -> str:
+    """Kod Pythona z JarvoRozpakujKod: napis PowerShella w apostrofach, podwojony apostrof to apostrof."""
+    m = re.search(r"function JarvoRozpakujKod\([^\n]*\n\s*\$kod = '((?:[^'\n]|'')*)'\n", PS1.read_text(encoding="ascii"))
+    assert m, "install.ps1: JarvoRozpakujKod bez wiersza $kod = '…'"
+    kod = m.group(1).replace("''", "'")
+    # Windows PowerShell 5.1 nie zabezpiecza cudzysłowów w argumentach programów, a ukośnik na końcu zjada cudzysłów
+    assert '"' not in kod and "\\" not in kod and "$" not in kod and "`" not in kod, kod
+    return kod
+
+
+def test_bootstrap_ps1_rozpakowuje_kod_z_polskimi_nazwami(tmp_path):
+    """Kod, którym install.ps1 rozpakowuje archiwum Jarva, na każdym systemie: polskie nazwy plików zostają (tar.exe
+    z Windows psuł je i świeży skarbiec miał martwe linki), katalog z archiwum znika, a wpis spoza celu to błąd."""
+    kod = _kod_rozpakowania()
+    archiwum, cel = tmp_path / "kod.tar.gz", tmp_path / "Michał Żółć" / "app.new"
+    archiwum.write_bytes(_archiwum_kodu(SHA_JARVA))
+    cel.mkdir(parents=True)
+    r = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", kod, str(archiwum), str(cel)], capture_output=True,
+                       encoding="utf-8", errors="replace", timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (cel / NOTATKA_PL).read_text(encoding="utf-8") == "treść"
+    assert sorted(p.relative_to(cel).as_posix() for p in cel.rglob("*") if p.is_file()) == [
+        "README.md", "jarvo/start.py", NOTATKA_PL]
+    zly, cel2 = tmp_path / "zly.tar.gz", tmp_path / "cel2" / "app.new"
+    zly.write_bytes(_archiwum_kodu(SHA_JARVA, dodatkowe={f"JARVO-{SHA_JARVA}/../../poza.txt": b"x"}))
+    cel2.mkdir(parents=True)
+    r = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", kod, str(zly), str(cel2)], capture_output=True,
+                       encoding="utf-8", errors="replace", timeout=120)
+    assert r.returncode != 0 and not (tmp_path / "poza.txt").exists() and not (tmp_path / "cel2" / "poza.txt").exists()
 
 
 @pytest.mark.windows_only
@@ -533,15 +574,17 @@ def test_bootstrap_ps1_kod_jarva_z_archiwum(tmp_path, serwer):
     (cel / "resztka").mkdir(parents=True)                        # przerwana próba: katalog bez jarvo\start.py
     wstep = _PS_FUNKCJE.format(skrypt=PS1)
     r = _ps(wstep + f"function JarvoAdresKodu([string]$Sha) {{ '{adres}/app.tar.gz' }}\n"
-                    f"JarvoKod '{SHA_JARVA}' '{cel}' '{pobrane}'\nJarvoKod '{SHA_JARVA}' '{cel}' '{pobrane}'\n")
+                    f"JarvoKod '{SHA_JARVA}' '{cel}' '{pobrane}' '{sys.executable}'\n"
+                    f"JarvoKod '{SHA_JARVA}' '{cel}' '{pobrane}' '{sys.executable}'\n")
     assert r.returncode == 0, r.stdout + r.stderr
     assert (cel / "jarvo" / "start.py").read_bytes() == b"# start" and (cel / "README.md").is_file()
+    assert (cel / NOTATKA_PL).read_text(encoding="utf-8") == "treść", "polskie litery w nazwie pliku z archiwum"
     assert (cel / ".jarvo-wersja").read_text(encoding="utf-8").strip() == SHA_JARVA
     assert not (cel / "resztka").exists(), "niepełny katalog zastąpiony, nie zagnieżdżony"
     assert "juz jest" in r.stdout and not list(pobrane.glob("*.tar.gz"))
     zly = tmp_path / "program" / "app" / "zly"
     r = _ps(wstep + f"function JarvoAdresKodu([string]$Sha) {{ '{adres}/zly.tar.gz' }}\n"
-                    f"JarvoKod '{SHA_JARVA}' '{zly}' '{pobrane}'\n")
+                    f"JarvoKod '{SHA_JARVA}' '{zly}' '{pobrane}' '{sys.executable}'\n")
     assert r.returncode != 0 and "nie ma jarvo" in r.stdout + r.stderr and not zly.exists()
 
 

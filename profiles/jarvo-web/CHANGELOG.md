@@ -1,6 +1,7 @@
 # Changelog: jarvo-web
 
 ## Niewydane
+- Audyt wielu stron idzie z maszyny zapasowej z arsenału floty, a skille mówią o stronach właściciela bez nazw jego kont.
 - Podgląd lokalny strony człowiek dostaje linkiem z `jarvo_link.py` w rozmowie w panelu.
 - html-validate 11.24.0, dembrandt 0.43.0, sharp 0.35.6, agent-browser 0.45.0 i Lightpanda 1.0.6.
 - Poza płatnością i zakupem nic nie czeka na zgodę: groźne polecenie dostaje od razu werdykt strażnika smart, a usunięcie pliku w danych Jarva poza katalogami roboczymi to blokada z radą.

@@ -125,7 +125,12 @@ WZORY_SEKRETOW: list[tuple[str, re.Pattern]] = [
 KANDYDAT_SEKRETU = (re.compile(r"[A-Za-z0-9_\-]{16,}"), re.compile(r"[A-Za-z0-9_\-.~+/=]{16,}"))
 
 # Różnice migawek, które nie są śladem Jarva: (wzór klucza bez wielkości liter, kiedy, powód). „kiedy”: dowolnie,
-# pusty (wpis dodany jako pusty katalog), zmieniony. Klucz to `<miejsce>:<ścieżka względna>` z migawki.
+# pusty (wpis dodany jako pusty katalog), zmieniony. Klucz to `<miejsce>:<ścieżka względna>` z migawki. Katalog
+# z zawartością („d”) wyjaśniają też wyjaśnione zmiany w jego środku (roznica: W_SRODKU), więc wyjątek wskazuje sam
+# plik albo najgłębszy katalog, a nie całe ~/.local.
+CHROME_SYSTEMU = ("Google Chrome z systemu (program właściciela, jarvo/chrome.py: Jarvo go nie pobiera, nie przypina "
+                  "i nie usuwa) na runnerze startuje pierwszy raz i zakłada swoje pliki poza profilem, który daje mu "
+                  "Jarvo (--user-data-dir): ")
 WYJATKI: list[tuple[str, str, str]] = [
     ("localappdata:temp", "dowolnie", "katalog tymczasowy Windows (TEMP) zmienia się sam; odinstalowanie działa "
                                       "z kopii w %TEMP%"),
@@ -164,7 +169,34 @@ WYJATKI: list[tuple[str, str, str]] = [
     ("config:systemd", "pusty", "pusty katalog jednostek użytkownika zostaje celowo"),
     ("config:systemd/user", "pusty", "pusty katalog jednostek użytkownika zostaje celowo"),
     ("library:launchagents", "pusty", "pusty katalog LaunchAgentów macOS zostaje celowo"),
+    # gh z obrazu runnera zapisuje swój identyfikator przy pierwszym wywołaniu. Woła go Hermes, nie kod Jarva: spis
+    # dostawców modelu (GET /api/model/options bramy, karta mózgu w panelu) sprawdza Copilota przez `gh auth token`
+    # (hermes_cli/copilot_auth.py). 30.11: plik powstał w sekundzie odpowiedzi na to zapytanie (W64 13:00:37)
+    ("gh-cli:device-id", "dowolnie", "identyfikator GitHub CLI z obrazu runnera (Hermes pyta `gh auth token` przy "
+                                     "spisie dostawców modelu)"),
+    ("local:state/gh/device-id", "dowolnie", "identyfikator GitHub CLI z obrazu runnera (Hermes pyta `gh auth token` "
+                                             "przy spisie dostawców modelu)"),
+    # Google Chrome z systemu (decyzja z 29.11). Linux: ustawienia raportów awarii w domyślnym katalogu danych mimo
+    # --user-data-dir (chrome_paths.cc, DIR_CRASH_DUMPS), baza certyfikatów NSS użytkownika i pusty mimeapps.list,
+    # który zakłada skrypt startowy /opt/google/chrome/google-chrome przy każdym uruchomieniu, także --version
+    # (doctor). macOS: raporty awarii i aktualizator Google (Keystone, GoogleUpdater), który rejestruje się sam.
+    # Profil przeglądarki (Default, Local State…) w tych katalogach wyjątkiem NIE jest: znaczyłby start bez
+    # --user-data-dir
+    ("config:google-chrome/crash reports", "dowolnie", CHROME_SYSTEMU + "ustawienia raportów awarii"),
+    ("xdg-config:google-chrome/crash reports", "dowolnie", CHROME_SYSTEMU + "ustawienia raportów awarii"),
+    ("local:share/pki/nssdb", "dowolnie", CHROME_SYSTEMU + "baza certyfikatów NSS użytkownika"),
+    ("local:share/applications/mimeapps.list", "dowolnie", CHROME_SYSTEMU + "pusty mimeapps.list skryptu startowego"),
+    ("app-support-google:chrome/crashpad", "dowolnie", CHROME_SYSTEMU + "raporty awarii"),
+    ("app-support-google:googleupdater*", "dowolnie", CHROME_SYSTEMU + "aktualizator Google"),
+    ("launchagents:com.google.googleupdater.*", "dowolnie", CHROME_SYSTEMU + "LaunchAgent aktualizatora Google"),
+    ("launchagents:com.google.keystone.*", "dowolnie", CHROME_SYSTEMU + "LaunchAgent aktualizatora Google"),
+    ("library-caches:com.google.googleupdater", "dowolnie", CHROME_SYSTEMU + "pamięć podręczna aktualizatora Google"),
+    ("library:google", "dowolnie", CHROME_SYSTEMU + "aktualizator Google (GoogleSoftwareUpdate, Brand.plist)"),
 ]
+
+# Katalog z migawki płytkiej → przedrostek kluczy, które pokazują jego środek (ta sama ścieżka w migawce głębszej)
+W_SRODKU = {"dom:.local": "local:", "dom:.config": "config:", "dom:.cache": "cache:",
+            "localappdata:github cli": "gh-cli:", "app-support:google": "app-support-google:"}
 
 
 class BladE2E(RuntimeError):
@@ -625,7 +657,8 @@ def miejsca(env: dict | None = None) -> list[tuple[str, Path, int, str]]:
              ("folder-autostartu", menu / "Startup", 1, "tresc"),
              ("profil-powershell", dom / "Documents" / "WindowsPowerShell", 1, "tresc"),
              ("profil-pwsh", dom / "Documents" / "PowerShell", 1, "tresc"),
-             ("local", dom / ".local", 3, "nazwy"), ("config", dom / ".config", 2, "nazwy")]
+             ("local", dom / ".local", 3, "nazwy"), ("config", dom / ".config", 2, "nazwy"),
+             ("gh-cli", lad / "GitHub CLI", 1, "nazwy")]
         odciski = [lad / "uv", lad / "npm-cache", rad / "npm-cache", rad / "npm", lad / "pip", lad / "ms-playwright",
                    lad / "hermes", dom / ".hermes", dom / ".cache", dom / ".npm", rad / "uv", lad / "Programs"]
     else:
@@ -644,6 +677,7 @@ def miejsca(env: dict | None = None) -> list[tuple[str, Path, int, str]]:
             lib = dom / "Library"
             m += [("library", lib, 1, "nazwy"), ("launchagents", lib / "LaunchAgents", 1, "tresc"),
                   ("app-support", lib / "Application Support", 1, "nazwy"),
+                  ("app-support-google", lib / "Application Support" / "Google", 2, "nazwy"),
                   ("library-caches", lib / "Caches", 1, "nazwy")]
             odciski += [lib / "Caches" / "ms-playwright", lib / "Application Support" / "hermes"]
         if LINUX:
@@ -781,7 +815,9 @@ def _pasuje(klucz: str, wzor: str) -> bool:
 
 
 def roznica(przed: dict, po: dict, wyjatki: Iterable[tuple[str, str, str]] = ()) -> dict:
-    """Różnica migawek: każdy dodany, usunięty i zmieniony wpis z wyjaśnieniem (wyjątek i powód) albo bez."""
+    """Różnica migawek: każdy dodany, usunięty i zmieniony wpis z wyjaśnieniem (wyjątek i powód) albo bez. Katalog
+    z zawartością (dodany albo dotąd pusty) jest wyjaśniony także wtedy, gdy migawka pokazuje zmiany w jego środku
+    i każda z nich ma wyjaśnienie; katalog na granicy głębokości migawki (bez wpisów ze środka) go nie dostaje."""
     a, b = przed.get("wpisy") or {}, po.get("wpisy") or {}
     reguly = [*WYJATKI, *wyjatki]
     zmiany = []
@@ -801,6 +837,19 @@ def roznica(przed: dict, po: dict, wyjatki: Iterable[tuple[str, str, str]] = ())
                 break
         zmiany.append({"klucz": klucz, "rodzaj": rodzaj, "przed": a.get(klucz), "po": b.get(klucz),
                        "wyjasnienie": powod})
+    while True:                                   # od najgłębszych: wyjaśniony środek wyjaśnia katalog nad nim
+        zmiana = False
+        for z in zmiany:
+            if z["wyjasnienie"] or z["po"] != "d" or z["rodzaj"] == "usunięty":
+                continue
+            klucz = z["klucz"].lower()
+            przedrostki = tuple(p for p in (klucz + "/", W_SRODKU.get(klucz)) if p)
+            srodek = [x for x in zmiany if x is not z and x["klucz"].lower().startswith(przedrostki)]
+            if srodek and all(x["wyjasnienie"] for x in srodek):
+                powody = list(dict.fromkeys(x["wyjasnienie"].removeprefix("w środku: ") for x in srodek))
+                z["wyjasnienie"], zmiana = "w środku: " + "; ".join(powody), True
+        if not zmiana:
+            break
     nie = [z for z in zmiany if not z["wyjasnienie"]]
     return {"czas": teraz(), "zmiany": zmiany, "niewyjasnione": len(nie), "wyjasnione": len(zmiany) - len(nie)}
 

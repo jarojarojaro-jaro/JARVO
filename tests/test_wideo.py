@@ -1159,7 +1159,7 @@ for n in ("hyperframes", "hyperframes.cmd"):
     monkeypatch.setenv("npm_config_registry", "https://obcy.example")       # konfiguracja właściciela nie przechodzi
     monkeypatch.setenv("npm_config_prefix", str(tmp_path / "prefix-wlasciciela"))
     program = tmp_path / "program"
-    wpis, zmiana = nf.zainstaluj(program, npm, cache=tmp_path / "cache", log=lambda t: None,
+    wpis, zmiana = nf.zainstaluj(program, npm, cache=tmp_path / "cache", stan=tmp_path / "stan", log=lambda t: None,
                                  bin_ffmpeg=[tmp_path / "ffmpeg" / "bin", tmp_path / "ffprobe"])
     kat = program / "node-floty" / nf.suma_locka()[:12]
     assert zmiana and wpis["katalog"] == str(kat) and wpis["bin"] == [str(kat / "node_modules" / ".bin")]
@@ -1169,6 +1169,10 @@ for n in ("hyperframes", "hyperframes.cmd"):
     assert wpis["env"]["HYPERFRAMES_FFMPEG_PATH"] == str(tmp_path / "ffmpeg" / "bin" / f"ffmpeg{rozsz}")
     assert wpis["env"]["HYPERFRAMES_FFPROBE_PATH"] == str(tmp_path / "ffprobe" / f"ffprobe{rozsz}")
     assert wpis["env"]["HYPERFRAMES_EXTRACT_CACHE_DIR"] == str(tmp_path / "cache" / "hyperframes")
+    # pamięć podręczna i ustawienia HyperFrames w katalogach Jarva, nie w katalogu domowym (zmienne od 0.10.0)
+    assert wpis["env"]["HYPERFRAMES_CACHE_DIR"] == str(tmp_path / "cache" / "hyperframes-cache")
+    assert wpis["env"]["HYPERFRAMES_CONFIG_DIR"] == str(tmp_path / "stan" / "hyperframes")
+    assert "HYPERFRAMES_CONFIG_DIR" not in nf.wpis(kat, nf.suma_locka(), cache=tmp_path / "cache")["env"]
     assert wpis["env"]["npm_config_prefix"] == str(kat / "npm-prefix")
     # strażnik przodków renderu HyperFrames poza Linuksem myli odzyskane PID-y: tam render „odłączony”
     assert (wpis["env"].get("HYPERFRAMES_RENDER_DETACHED") == "1") is (os.name == "nt" or sys.platform == "darwin")

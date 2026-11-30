@@ -121,6 +121,44 @@ def test_lint_przyjmuje_ksiege_i_lapie_zle_sygnatury(sk):
         ix.zamknij()
 
 
+def test_zasiew_z_kodu_rozpakowanego_jak_w_install_ps1_bez_bledow_lintu(tmp_path, monkeypatch):
+    """Świeża instalacja na Windows (CI natywnie 17–30.11: lint skarbca 28 błędów, same martwe linki do `bledy/…`):
+    księga błędów przechodzi przez archiwum commitu (git archive: nagłówki ustar, nazwy plików w UTF-8) i przez kod,
+    którym install.ps1 je rozpakowuje. Notatki mają potem nazwy z repo, a lint po zasiewie nie ma błędów."""
+    import io
+    import subprocess
+    import tarfile
+    from test_natywne_cli import _kod_rozpakowania
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-11-30")
+    notatki = sorted(ZASIEW.glob("*.md"))
+    assert any(not p.name.isascii() for p in notatki), "księga ma notatki z polskimi literami w nazwie"
+    bufor = io.BytesIO()
+    with tarfile.open(fileobj=bufor, mode="w:gz", format=tarfile.USTAR_FORMAT, encoding="utf-8") as tf:
+        for p in notatki:
+            tf.add(p, arcname=f"JARVO-{'a' * 40}/wiedza/bledy/{p.name}")
+    archiwum, kod = tmp_path / "kod.tar.gz", tmp_path / "Michał" / "app"
+    archiwum.write_bytes(bufor.getvalue())
+    kod.mkdir(parents=True)
+    r = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", _kod_rozpakowania(), str(archiwum), str(kod)],
+                       capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert sorted(p.name for p in (kod / "wiedza" / "bledy").iterdir()) == [p.name for p in notatki]
+    fleet = tmp_path / "fleet.json"
+    fleet.write_text(json.dumps(FLEET, ensure_ascii=False), encoding="utf-8")
+    root, stan = tmp_path / "knowledge", tmp_path / "state"
+    assert w.main(["--skarbiec", str(root), "--stan", str(stan), "zasiej", "--fleet", str(fleet),
+                   "--bledy", str(kod / "wiedza" / "bledy")]) == 0
+    sk = w.Skarbiec(root, stan)
+    ix = w.Indeks(sk)
+    try:
+        raport = w.lint(sk, ix)
+    finally:
+        ix.zamknij()
+    assert raport["bledy"] == [], raport["bledy"][:5]
+    assert [o for o in raport["ostrzezenia"] if "bledy/" in o] == []
+    assert sk.plik(GOOGLE).is_file() and sk.plik(EKRAN).is_file()
+
+
 def test_lista_frontmatteru_z_przecinkiem_w_cudzyslowie():
     fm, _ = w.podziel('---\nsygnatury: [a, "b, c", \'d\', "/x{1,2}\\\\d/"]\n---\n# T\n')
     assert fm["sygnatury"] == ["a", "b, c", "d", "/x{1,2}\\d/"]

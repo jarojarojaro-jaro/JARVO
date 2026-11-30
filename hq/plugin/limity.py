@@ -1,7 +1,8 @@
 """Limity planów modeli (Claude, Command Code…) w pasku panelu (docs/HQ.md „Limity planów”).
 
 Źródła, każde konto raz:
-- **flota**: konto dostawcy, na którym pracuje Jarvo (`model.provider` w config.yaml profilu jarvo). Command Code
+- **flota**: konto dostawcy, na którym pracuje Jarvo (`model.provider` w config.yaml profilu jarvo). Konto zalogowane
+  w panelu (np. ChatGPT, `openai-codex`): `fetch_account_usage` Hermesa (okna Session i Weekly). Command Code
   (`commandcode`, `commandcode-anthropic`): klucz `COMMANDCODE_API_KEY` ze środowiska albo `.env` profilu (wartość
   zostaje w procesie), `GET /alpha/billing/credits` (okna 5 h i tygodnia: used, cap, resetAt) i
   `/alpha/billing/subscriptions` (planId, np. individual-goat → GOAT);
@@ -122,10 +123,43 @@ def z_commandcode(kredyty: dict, subskrypcja: dict | None) -> dict | None:
     return {"id": "commandcode", "nazwa": NAZWY["commandcode"], "plan": plan.rsplit("-", 1)[-1].upper() or None, "okna": okna}
 
 
-def z_floty(profil: Path, dostawca: Callable[[Path], tuple]) -> list[dict]:
-    """Konto dostawcy, na którym pracuje Jarvo (dziś: Command Code); inny dostawca albo błąd = pusta lista."""
-    if dostawca(profil)[0] not in CC_DOSTAWCY:
+HERMES_OKNA = {"session": "5h", "weekly": "7d"}        # etykiety okien w agent/account_usage.py Hermesa
+
+
+def _konto_hermesa(dostawca_id: str):
+    """Limity konta dostawcy z Hermesa (agent/account_usage.py: poświadczenia z logowania w panelu zostają u niego)."""
+    from agent.account_usage import fetch_account_usage
+    return fetch_account_usage(dostawca_id)
+
+
+def z_hermesa(dostawca_id: str, konto: Callable = _konto_hermesa) -> list[dict]:
+    """Konto, do którego właściciel zalogował mózg w panelu (np. ChatGPT kodem urządzenia, `openai-codex`): okna 5 h
+    i tygodnia z odpowiedzi dostawcy. 30.11 u pierwszej osoby spoza nas pasek był pusty, bo znał tylko Command Code
+    i konta z omp. Dostawca bez limitów w Hermesie albo błąd = pusta lista."""
+    try:
+        stan = konto(dostawca_id)
+    except Exception:                         # noqa: BLE001 - źródło pomocnicze: błąd = brak jego kont
         return []
+    okna = []
+    for o in getattr(stan, "windows", None) or ():
+        oid, procent = HERMES_OKNA.get(str(getattr(o, "label", "")).lower()), getattr(o, "used_percent", None)
+        if oid and isinstance(procent, (int, float)):
+            reset = getattr(o, "reset_at", None)
+            okna.append({"id": oid, "procent": round(max(0.0, min(100.0, float(procent))), 1),
+                         "reset": reset.timestamp() if hasattr(reset, "timestamp") else None})
+    if not okna:
+        return []
+    okna.sort(key=lambda o: OKNA.index(o["id"]))
+    return [{"id": dostawca_id, "nazwa": NAZWY.get(dostawca_id, dostawca_id), "plan": getattr(stan, "plan", None) or None,
+             "okna": okna}]
+
+
+def z_floty(profil: Path, dostawca: Callable[[Path], tuple], konto: Callable = _konto_hermesa) -> list[dict]:
+    """Konto dostawcy, na którym pracuje Jarvo: Command Code z jego API, inne (np. ChatGPT) z Hermesa; błąd = pusta
+    lista."""
+    dostawca_id = str(dostawca(profil)[0] or "")
+    if dostawca_id not in CC_DOSTAWCY:
+        return z_hermesa(dostawca_id, konto) if dostawca_id else []
     klucz = wartosc_zmiennej(profil, "COMMANDCODE_API_KEY")
     if not klucz:
         return []

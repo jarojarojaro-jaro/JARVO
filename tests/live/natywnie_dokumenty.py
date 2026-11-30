@@ -17,9 +17,11 @@ Pliki próby znikają po teście, także po błędzie (--zostaw: zostają). Skry
 (dowolny Python 3.11+); pakiet jarvo/ bierze z tego repo.
 
 Punkty:
-  1. programy i silniki: natywnie pandoc, qpdf, exiftool, ffmpeg, ffprobe, tesseract (bin-floty) i CHROME_PATH są
-     w `<program>` (nie z PATH właściciela), `konwertuj.py --formaty` ma pillow, ffmpeg, pdfium, pikepdf, qpdf, pandoc
-     i chromium, a PDFium i pikepdf biegną w Pythonie skryptów (venv narzędzi); w obrazie zamiast pikepdf Ghostscript;
+  1. programy i silniki: natywnie pandoc, qpdf, exiftool, ffmpeg, ffprobe, tesseract (bin-floty) są w `<program>`
+     (nie z PATH właściciela), a CHROME_PATH to Google Chrome z systemu (jarvo/chrome.py: ten sam plik, który
+     znajduje `chrome.znajdz`, z marką Google, nie kopia w `<program>`); `konwertuj.py --formaty` ma pillow, ffmpeg,
+     pdfium, pikepdf, qpdf, pandoc i chromium, a PDFium i pikepdf biegną w Pythonie skryptów (venv narzędzi);
+     w obrazie Chromium obrazu i zamiast pikepdf Ghostscript;
      `ocr.py --stan`: Indra z modelami, Tesseract z językiem pol, strony PDF dla Tesseracta przez pypdfium2
   2. md → pdf (pandoc + Chromium) z polskim tekstem i tabelą; ten PDF → txt (PDFium) ma „Zażółć gęślą jaźń”
   3. docx → pdf: DOCX z pandoca, potem PDF trasą pandoc → Chromium (bez LibreOffice), a z LibreOffice jego trasą;
@@ -73,7 +75,7 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from jarvo import sciezki, srodowisko  # noqa: E402
+from jarvo import chrome, sciezki, srodowisko  # noqa: E402
 
 WINDOWS = os.name == "nt"
 BEZ_OKNA = getattr(subprocess, "CREATE_NO_WINDOW", 0) if WINDOWS else 0
@@ -224,6 +226,22 @@ class Instalacja(Srodowisko):
         a, b = os.path.normcase(os.path.abspath(sciezka)), os.path.normcase(os.path.abspath(self.u.program))
         return a.startswith(b.rstrip("\\/") + os.sep)
 
+    def blad_przegladarki(self) -> str | None:
+        """Natywnie przeglądarką całego Jarva jest Google Chrome z systemu (jarvo/chrome.py, decyzja z 29.11):
+        CHROME_PATH procesów Jarva to plik, który znajduje `chrome.znajdz`, z marką Google. Jarvo go nie pobiera, więc
+        nie leży w `<program>` (tam była kopia chrome-headless-shell sprzed tej decyzji)."""
+        if not self.chrome:
+            return ("brak CHROME_PATH w środowisku procesów Jarva. "
+                    + (self.env.get(chrome.ZMIENNA_BRAKU) or chrome.brak()))
+        if not Path(self.chrome).is_file():
+            return f"CHROME_PATH wskazuje plik, którego nie ma: {self.chrome}"
+        szukany = chrome.znajdz(self.env)
+        if not szukany or os.path.normcase(os.path.abspath(szukany)) != os.path.normcase(os.path.abspath(self.chrome)):
+            return f"CHROME_PATH {self.chrome} to nie Google Chrome z systemu ({szukany or 'brak'})"
+        if self.w_programie(self.chrome) or not chrome.markowy(self.chrome):
+            return f"CHROME_PATH {self.chrome} to nie Google Chrome z marką Google z systemu"
+        return None
+
 
 class Obraz(Srodowisko):
     """Kontener z obrazu Jarva: skrypty z tego repo, `python3` i programy obrazu z PATH, CHROME_PATH obrazu."""
@@ -245,6 +263,9 @@ class Obraz(Srodowisko):
 
     def w_programie(self, sciezka: str | None) -> bool:
         return bool(sciezka) and os.path.isfile(sciezka)
+
+    def blad_przegladarki(self) -> str | None:
+        return None if self.w_programie(self.chrome) else f"brak Chromium obrazu (CHROME_PATH): {self.chrome}"
 
 
 def _konwertuj_modul(i: Srodowisko):
@@ -272,7 +293,7 @@ def otoczenie(env: dict):
 
 
 def zrzut(i: Srodowisko, html: str, cel: Path, tmp: Path, szer: int = 1200, wys: int = 500) -> Path:
-    """Zrzut ekranu strony z dysku przez Chromium z instalacji (jak agent: `"$CHROME_PATH" --headless --screenshot`);
+    """Zrzut ekranu strony z dysku przez przeglądarkę Jarva (jak agent: `"$CHROME_PATH" --headless --screenshot`);
     na Linuksie, gdzie piaskownica nie ruszy mimo bez_piaskownicy(), druga próba bez niej (jak konwertuj.py)."""
     strona = tmp / f"strona-{cel.stem}.html"
     strona.write_text(html, encoding="utf-8")
@@ -300,7 +321,8 @@ def p1_programy(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     sciezki_ = {n: i.program(n) for n in PROGRAMY}
     zle = {n: p for n, p in sciezki_.items() if not i.w_programie(p)}
     musi(not zle, f"programy spoza instalacji Jarva albo brak: {zle}")
-    musi(i.chrome and Path(i.chrome).is_file() and i.w_programie(i.chrome), f"CHROME_PATH spoza instalacji: {i.chrome}")
+    blad = i.blad_przegladarki()
+    musi(not blad, blad or "")
     fm = i.json(i.konwertuj, "--formaty", cwd=kat)
     wymagane = SILNIKI_OBRAZU if i.obraz else SILNIKI_NATYWNIE
     brak = [s for s in wymagane if not fm["silniki"].get(s)]

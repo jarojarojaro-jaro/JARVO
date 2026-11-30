@@ -25,7 +25,8 @@ a nową wersję test podkłada, zmieniając jego treść. Na końcu serwis wraca
          „done” z nową wersją, current.json na niej, serwis i panel działają,
       7. „Zaktualizuj, gdy skończą”: POST /update {action: update, gdy: wolne} = 202 i `po_pracy`, prośbę zapisuje
          obserwator panelu po 30 s bez pracy, pomocnik ją zabiera → „done”,
-      8. sprzątanie: znowu ta sama wersja usuwa stare wersje kodu, z których nic nie korzysta (zostaje bieżąca).
+      8. sprzątanie: znowu ta sama wersja usuwa stare wersje kodu, z których nic nie korzysta (zostaje bieżąca
+         i stała ścieżka `<program>/app/current`, która na nią wskazuje).
   odinstalowanie [--korzen R] [--migawka-przed PLIK]
       `jarvo uninstall --all --yes --json`, czekanie na proces sprzątający (Windows), potem migawka: korzeń, logi
       i cache usunięte, PATH użytkownika, blok w pliku startowym, polecenie jarvo, autostart i procesy bez śladów
@@ -69,7 +70,7 @@ TU = Path(__file__).resolve().parent
 if str(TU) not in sys.path:
     sys.path.insert(0, str(TU))
 import natywnie_e2e as e2e  # noqa: E402  (dodaje też katalog repo do sys.path)
-from jarvo import aktualizacja, instalator, odinstalowanie, srodowisko  # noqa: E402
+from jarvo import aktualizacja, instalator, odinstalowanie, przenosne, srodowisko  # noqa: E402
 
 WINDOWS = os.name == "nt"
 POMIN_KOPII = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".pytest_cache", "node_modules")
@@ -182,6 +183,23 @@ def front_jest(u) -> bool:
     /api/status także bez niego, więc sam status tego nie pokaże)."""
     w = srodowisko.biezace(u).get("web_dist")
     return not w or (Path(str(w)) / "index.html").is_file()
+
+
+def wersje_kodu(u, obecna: Path) -> tuple[list[str], str | None]:
+    """(wpisy w `<program>/app` poza stałą ścieżką, błąd stałej ścieżki albo None). `<program>/app/current`
+    (srodowisko.STALY_KOD: dowiązanie, na Windows junction) nie jest wersją kodu: flota ma ją w promptach i skillach
+    zamiast katalogu ze skrótem wersji, sprzątanie jej nie usuwa, a po każdej aktualizacji ma wskazywać wersję
+    z current.json. Zwykły plik albo katalog o tej nazwie zostaje na liście (to nie stała ścieżka)."""
+    app, link = u.program / "app", u.program / srodowisko.STALY_KOD
+    if not app.is_dir():
+        return [], None
+    wpisy = sorted(p.name for p in app.iterdir() if not (p.name == link.name and przenosne.jest_dowiazaniem(p)))
+    if not przenosne.jest_dowiazaniem(link):
+        return wpisy, None                   # system plików bez dowiązań: ścieżki zostają z wersją (uzgodnij_stale)
+    cel = przenosne.cel_dowiazania(link)
+    if cel is None or not instalator.ten_sam_katalog(cel, obecna):
+        return wpisy, f"stała ścieżka {link} wskazuje {cel or 'katalog, którego nie ma'}, a nie {obecna}"
+    return wpisy, None
 
 
 def update_json(inst: e2e.Instalacja, *argumenty: str, fake: Path | None, art: Path, nazwa: str,
@@ -464,13 +482,15 @@ def polecenie_aktualizacja(a) -> int:
             czekaj_na_stare_wersje(u, obecna)
             w, r = update_json(inst, fake=_zrodlo_biezacej(u, zrodla), art=art, nazwa="sprzatanie",
                                czas=budzet.czas(900))
-            zostaly = sorted(p.name for p in (u.program / "app").iterdir()) if (u.program / "app").is_dir() else []
+            zostaly, blad_stalej = wersje_kodu(u, obecna)
             oczekiwane = [obecna.name] if odinstalowanie.w_katalogu(str(obecna), u.program / "app") else []
             sp = r.get("sprzatanie") or {}
-            szczegoly["kroki"]["sprzatanie"] = {"kod": w.kod, "raport": r, "app": zostaly,
+            szczegoly["kroki"]["sprzatanie"] = {"kod": w.kod, "raport": r, "app": zostaly, "stala": blad_stalej,
                                                 "czas_s": round(w.sekundy, 1)}
             rap.punkt("update-sprzatanie", "jarvo update sprząta stare wersje, z których nic nie korzysta",
-                      w.kod == 0 and r.get("wynik") == "aktualne" and zostaly == oczekiwane and front_jest(u),
+                      w.kod == 0 and r.get("wynik") == "aktualne" and zostaly == oczekiwane and not blad_stalej
+                      and front_jest(u),
+                      (f"{blad_stalej}; " if blad_stalej else "") +
                       f"kod {w.kod}; front panelu {'jest' if front_jest(u) else 'ZNIKNĄŁ'}; w {u.program / 'app'}: "
                       f"{', '.join(zostaly) or 'pusto'}; usunięte: {len(sp.get('usuniete') or [])}, zwolnione "
                       f"{sp.get('zwolnione_mb')} MB; w użyciu: {sp.get('w_uzyciu')}"
@@ -485,8 +505,11 @@ def polecenie_aktualizacja(a) -> int:
 
 
 def czekaj_na_stare_wersje(u, obecna: Path, czas: float = 180) -> None:
-    """Czeka, aż żaden proces nie korzysta z wersji kodu innej niż bieżąca (np. kończący się `jarvo update`)."""
-    stare = [p for p in (u.program / "app").iterdir() if p.is_dir() and p.name != obecna.name] \
+    """Czeka, aż żaden proces nie korzysta z wersji kodu innej niż bieżąca (np. kończący się `jarvo update`). Stała
+    ścieżka `app/current` to dowiązanie do bieżącej wersji, nie stara wersja: z nią czekalibyśmy zawsze pełny czas,
+    bo usługi Jarva działają właśnie z bieżącej."""
+    stare = [p for p in (u.program / "app").iterdir()
+             if p.is_dir() and p.name != obecna.name and not przenosne.jest_dowiazaniem(p)] \
         if (u.program / "app").is_dir() else []
     koniec = time.monotonic() + czas
     while stare and time.monotonic() < koniec:

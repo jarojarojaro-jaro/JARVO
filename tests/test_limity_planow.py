@@ -64,3 +64,19 @@ def test_konto_floty_command_code_zamiast_konta_z_omp(monkeypatch):
     l = limity.Limity(program=lambda: "omp", flota=lambda: [cc])
     monkeypatch.setattr(l, "_omp", lambda: [{"id": "commandcode", "plan": None, "okna": []}, {"id": "anthropic", "okna": []}])
     assert [(d["id"], d.get("plan")) for d in l.pobierz()["dostawcy"]] == [("commandcode", "GOAT"), ("anthropic", None)]
+
+
+def test_konto_chatgpt_zalogowane_w_panelu_ma_okna_w_pasku(tmp_path):
+    """30.11, pierwsza osoba spoza nas: mózg podłączony logowaniem ChatGPT, a pasek limitów pusty, bo flota znała tylko
+    Command Code. Okna Session i Weekly z Hermesa idą jako 5 h i 7 dni; dostawca bez limitów albo błąd nie daje konta."""
+    import datetime as dt
+    from types import SimpleNamespace as N
+    reset = dt.datetime(2026, 11, 30, 21, 0, tzinfo=dt.timezone.utc)
+    stan = N(plan="Plus", windows=(N(label="Weekly", used_percent=41.26, reset_at=None),
+                                   N(label="Session", used_percent=7, reset_at=reset), N(label="Inne", used_percent=1)))
+    wynik = limity.z_floty(tmp_path, lambda p: ("openai-codex", ""), konto=lambda d: stan)
+    assert wynik == [{"id": "openai-codex", "nazwa": "ChatGPT", "plan": "Plus", "okna": [
+        {"id": "5h", "procent": 7.0, "reset": reset.timestamp()}, {"id": "7d", "procent": 41.3, "reset": None}]}]
+    assert limity.z_floty(tmp_path, lambda p: ("openrouter", ""), konto=lambda d: None) == []
+    assert limity.z_floty(tmp_path, lambda p: ("openai-codex", ""), konto=lambda d: 1 / 0) == []
+    assert limity.z_floty(tmp_path, lambda p: ("", ""), konto=lambda d: stan) == []

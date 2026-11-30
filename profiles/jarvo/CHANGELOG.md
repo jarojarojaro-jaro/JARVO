@@ -1,6 +1,11 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Pasek limitów w panelu pokazuje konto ChatGPT, do którego właściciel zalogował mózg (okna 5 godzin i tygodnia).
+- Specjalista w zadaniu z listy uruchamia skrypt przez `python -c` i heredoc bez odmowy zabezpieczenia terminala; masowe kasowanie dalej blokuje strażnik.
+- Instalacja na Windows zachowuje polskie litery w nazwach notatek księgi błędów: świeży skarbiec nie ma martwych linków, a `jarvo doctor` nie zgłasza uwagi lintu skarbca.
+- HyperFrames trzyma pamięć podręczną i ustawienia w katalogach Jarva, więc `jarvo uninstall` nie zostawia po nim plików w katalogu domowym.
+- Konwerter plików bez Google Chrome radzi instalację przeglądarki tylko przy druku do PDF i SVG; przy filmie do PDF mówi, że z filmu powstaje tylko film, GIF albo dźwięk, a `html_wideo.py` bez Chrome kończy się jednym zdaniem z poleceniem instalacji.
 - Nowa instalacja na komputerze zaczyna od pierwszego spotkania (imię, firma, podłączenie mózgu), a Oś floty pokazuje imię właściciela.
 - Kanałem floty jest panel: teksty agentów, etykiety panelu, `jarvo doctor`, `jarvo rutyny` i dokumentacja mówią o rozmowie w panelu i kanale „Aktualizacje”, a `jarvo telegram wyslij` bez `JARVO_TELEGRAM=1` niczego nie wysyła (kod 3).
 - Komputer Jarva uśpiony przez `jarvo komputer off --uspij` wstaje sam, gdy agent go użyje; zwykłe `off` zostaje wyłączeniem właściciela.

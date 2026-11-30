@@ -30,7 +30,7 @@ metadata:
 
 ## Kto robi
 - **Jarvo sam:** `podglad` i `arkusz` na tym komputerze.
-- **Wideograf:** pełny film na InstaBox, tutaj tylko krótka próba i projekt edytora.
+- **Wideograf:** pełny film na maszynie zapasowej z arsenału floty, tutaj tylko krótka próba i projekt edytora.
 
 ## Przebieg
 ```bash
@@ -44,7 +44,8 @@ nice -n 15 @@PY@@ "$N/voxel.py" film lighthouse -o out/wideo/proba.mp4 [--warian
 - Tutaj zawsze `nice -n 15` i najwyżej `--watki 2`, bo film 20 s to ok. 10 min na 4 rdzeniach.
 - Wyniki w `out/wideo/src/voxel/<scena>[-wariant]/`, cache obok, a zmiana samego `look` nie liczy cieni od nowa (pierwszy raz ok. 3 min).
 
-**Pełny film na InstaBox** (`--tlo`, bo render trwa ponad 600 s):
+**Pełny film na maszynie zapasowej** (polecenie `zapas-mocy` z arsenału floty, `--tlo`, bo render trwa ponad 600 s; bez
+takiej maszyny ten sam `run.py … --video --jobs 2` idzie na tym komputerze):
 ```bash
 zapas-mocy uruchom --tlo --wyslij "$V:/data/home/voxel-ascii" [--wyslij moja_scena.py:/data/home/voxel-ascii/scenes/moja.py] \
   -- 'set -e; command -v ffmpeg >/dev/null; test -f /usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf;

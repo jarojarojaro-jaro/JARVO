@@ -1630,6 +1630,34 @@ def test_test_na_zywo_aktualizacji_gotowy_dla_ci(tmp_path, monkeypatch, capsys):
     assert podsumowanie["punkty"][0]["id"] == "update-instalacja" and podsumowanie["punkty"][0]["ok"] is False
 
 
+def test_test_na_zywo_sprzatania_zna_stala_sciezke(tmp_path, monkeypatch):
+    """`<program>/app/current` (dowiązanie albo junction do bieżącej wersji, srodowisko.STALY_KOD) nie jest starą
+    wersją kodu: test sprzątania nie liczy jej jako resztki (CI natywnie 20–30.11: „w app: <sha>, current” = błąd)
+    i nie czeka na procesy, które z niej korzystają (każda usługa Jarva), ale pilnuje, że wskazuje bieżącą wersję."""
+    import types
+    from conftest import load_script
+    zywo = load_script("tests/live/natywnie_update.py", "natywnie_update_test")
+    u = types.SimpleNamespace(program=tmp_path / "program")
+    app = u.program / "app"
+    assert zywo.wersje_kodu(u, app / "aaa") == ([], None)
+    (app / "aaa").mkdir(parents=True)
+    (app / "bbb").mkdir()
+    assert zywo.wersje_kodu(u, app / "aaa") == (["aaa", "bbb"], None), "system plików bez dowiązań: bez stałej ścieżki"
+    zywo.przenosne.ustaw_dowiazanie(app / "current", app / "aaa")
+    assert zywo.wersje_kodu(u, app / "aaa") == (["aaa", "bbb"], None)
+    wpisy, blad = zywo.wersje_kodu(u, app / "bbb")
+    assert wpisy == ["aaa", "bbb"] and "current" in blad and "bbb" in blad, "stała ścieżka na starej wersji to błąd"
+    # sama bieżąca wersja i stała ścieżka: nie ma na co czekać (procesów nawet nie czytamy)
+    (app / "bbb").rmdir()
+    monkeypatch.setattr(zywo.odinstalowanie, "procesy", lambda: pytest.fail("czekanie na stałą ścieżkę app/current"))
+    zywo.czekaj_na_stare_wersje(u, app / "aaa", czas=60)
+    # zwykły katalog o tej nazwie to nie stała ścieżka: zostaje na liście
+    inny = types.SimpleNamespace(program=tmp_path / "inny")
+    (inny.program / "app" / "current").mkdir(parents=True)
+    (inny.program / "app" / "aaa").mkdir()
+    assert zywo.wersje_kodu(inny, inny.program / "app" / "aaa") == (["aaa", "current"], None)
+
+
 # ---------------------------------------------------------------- nowy Python przy tym samym pinie: katalogi obok
 
 def test_hermes_nowy_python_przy_tym_samym_pinie_obok(tmp_path, monkeypatch):
@@ -2245,8 +2273,8 @@ def test_bootstrap_ps1_zapisuje_ref(tmp_path, pliki):
         pytest.skip("brak PowerShella")
     cel, pobrane = tmp_path / "program" / "app" / SHA_NOWA[:12], tmp_path / "pobrane"
     skrypt = (_PS_FUNKCJE.format(skrypt=PS1) + f"function JarvoAdresKodu([string]$Sha) {{ '{adres}/app.tar.gz' }}\n"
-              f"JarvoKod '{SHA_NOWA}' '{cel}' '{pobrane}' 'claude/epic-allen'\n"
-              f"JarvoKod '{SHA_NOWA}' '{tmp_path / 'bez-refu'}' '{pobrane}'\n")
+              f"JarvoKod '{SHA_NOWA}' '{cel}' '{pobrane}' '{sys.executable}' 'claude/epic-allen'\n"
+              f"JarvoKod '{SHA_NOWA}' '{tmp_path / 'bez-refu'}' '{pobrane}' '{sys.executable}'\n")
     r = subprocess.run([ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
                         skrypt], capture_output=True, encoding="utf-8", errors="replace", timeout=180)
     assert r.returncode == 0, r.stdout + r.stderr

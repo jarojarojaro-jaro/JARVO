@@ -409,6 +409,14 @@ print(json.dumps(list(dict.fromkeys(klucze))))
 """
 
 
+# Specjalista pracuje głównie bez człowieka (zadanie z listy, podagent), a tam Hermes odmawia każdego groźnego wzorca
+# spoza command_allowlist (approvals.unattended_mode: deny). 30.11 na świeżej instalacji Wideograf utknął w zadaniu na
+# `python -c` (kontrola środowiska przed renderem), a Jarvo kazał właścicielowi „zatwierdzić polecenie”, czego nie ma
+# gdzie zrobić; u nas Web miał 138 takich odmów w jednym logu. Skrypt w -c i w heredocu czyta strażnik kasowania
+# jarvo-zgody (w każdym trybie, przed tą listą), więc te dwa klucze specjalista ma zatwierdzone z góry.
+WZORCE_SPECJALISTY = ("script execution via -e/-c flag", "script execution via heredoc")
+
+
 def wzorce_z_gory(klucze: list[str]) -> list[str]:
     """Klucze groźnych wzorców Hermesa zatwierdzane z góry w profilu czatu: wszystkie poza ZA_ZGODA."""
     return [k for k in klucze if not ZA_ZGODA.search(k)]
@@ -1440,6 +1448,9 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
                     print(f"✓ {agent.name}: {len(z_gory)} groźnych wzorców terminala Hermesa zatwierdzonych z góry")
                 else:
                     print(f"! {agent.name}: bez --hermes-src groźne wzorce terminala zostają za pytaniem")
+            else:
+                obecne = [str(k) for k in cfg.get("command_allowlist") or []]
+                cfg["command_allowlist"] = obecne + [k for k in WZORCE_SPECJALISTY if k not in obecne]
         zapisz(dest / "config.yaml", naglowek + "\n" + fl.dump_yaml(cfg))
     # model zapasowy zestawu: agent nie milknie, gdy główny model odmówi (np. poza planem)
     if fleet.fallback and (dest / "config.yaml").exists():

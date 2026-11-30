@@ -1380,13 +1380,18 @@ HERMES_MB = {"checkout": 650, "cache_uv": 350, "node_modules": 300, "front": 80}
 # od 2026-11-29 rzadkie (build.py SourceResolver: jeden commit, tylko katalogi skilli z locka i licencje): 84 MB
 # zmierzone na Linuksie x64 dla 32 źródeł (lekka bez źródeł wideo i SEO: 35 MB); szacunek z zapasem na NTFS
 # katalogi HyperFrames w katalogu domowym (ustawienia, cache rejestru i katalogu bloków; fonty, whisper.cpp,
-# przeglądarka, od 0.9 też historia projektów, blokady renderu i paczki doinstalowane przy pierwszym użyciu): co wolno
-# w nich zastać, żeby `jarvo uninstall` usunął je w całości (zmiany_hosta.katalog_przed_zmiana)
+# przeglądarka, od 0.9 też historia projektów, blokady renderu i paczki doinstalowane przy pierwszym użyciu, od 0.10
+# wybór GPU, cache kompilacji Node i szablony): co wolno w nich zastać, żeby `jarvo uninstall` usunął je w całości
+# (zmiany_hosta.katalog_przed_zmiana). Od 0.10.0 procesy Jarva kierują HyperFrames do katalogów Jarva
+# (HYPERFRAMES_CACHE_DIR, HYPERFRAMES_CONFIG_DIR we wpisie node-floty); lista zostaje dla katalogów, które założyły
+# wersje sprzed tych zmiennych
 KATALOGI_HYPERFRAMES = ((".hyperframes", ["config.json", "install-state.json", "projects.json", "running", "cache",
-                                          "catalog", "models"]),
+                                          "catalog", "models", "gpu-choice.json", "outside-files.json", "uploads",
+                                          "auto-update.log", "cloudrun-state.json"]),
                         (".cache/hyperframes", ["fonts", "whisper", "chrome", "history", "locks", "warm", "optional",
                                                 "parakeet", "tts", "background-removal", "opencv", "animated-gif",
-                                                "audio-helpers"]))
+                                                "audio-helpers", "node-compile-cache", "template-manifests",
+                                                "state"]))
 FLOTA_MB = {"zrodla": 150, "build": 100, "profile": 150}
 # narzędzia npm floty w MB (infra/node, npm ci z locka b5a1f4c9e3b8; zmierzone 2026-10-25 na Windows 11 x64): katalog
 # `<program>/node-floty/<skrót>` bez onnxruntime, 438 MB plików i 483 MB na dysku NTFS (tysiące małych plików; zostaje),
@@ -2348,15 +2353,16 @@ class _Instalacja:
         bin_ffmpeg = [Path(k) for nazwa in ("ffmpeg", "ffmpeg-macos", "ffprobe-macos")
                       for k in (self.narz.get(nazwa) or {}).get("bin") or []]
         try:
-            spis, zmiana = nf.zainstaluj(self.u.program, npm, cache=self.u.cache, bin_ffmpeg=bin_ffmpeg,
-                                         log=self.podlog)
+            spis, zmiana = nf.zainstaluj(self.u.program, npm, cache=self.u.cache, stan=self.u.stan,
+                                         bin_ffmpeg=bin_ffmpeg, log=self.podlog)
         except nf.BladNodeFloty as e:
             raise BladInstalacji(f"{e}\nPrzy błędzie sieci uruchom instalację jeszcze raz: pobrane już paczki zostają "
                                  f"w {self.u.cache / nf.CACHE_NPM}.") from None
         self.narz["node-floty"] = spis
         self.podlog(f"narzędzia npm floty: {'zainstalowane' if zmiana else 'już są'} ({spis['katalog']})")
-        # HyperFrames pisze do katalogu domowego (homedir(), bez zmiennej do przeniesienia): gdy tych katalogów nie
-        # było, wpis w dzienniku zmian hosta, więc `jarvo uninstall` je usuwa (CI natywnie: migawka po odinstalowaniu)
+        # HyperFrames przed 0.10.0 pisał do katalogu domowego (homedir(), bez zmiennej do przeniesienia): gdy tych
+        # katalogów nie było, wpis w dzienniku zmian hosta, więc `jarvo uninstall` je usuwa (CI natywnie: migawka po
+        # odinstalowaniu); od 0.10.0 wpis node-floty kieruje go do katalogów Jarva, a wpisy zostają dla starych śladów
         zm = self.ot.modul("zmiany_hosta")
         for cel, dozwolone in KATALOGI_HYPERFRAMES:
             zm.katalog_przed_zmiana(self.u, Path.home() / cel, dozwolone)

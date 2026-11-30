@@ -37,8 +37,9 @@ Wynik: raport priorytetów, który da się od razu zamienić na karty poprawek.
      według wagi, całość w `security.json`; szczegóły: skill `bezpieczenstwo-aplikacji`,
    - **nagłówki tylko na domenie ze zmiany** (tej, na której właśnie coś wgrano): jedno żądanie nagłówków na domenę
      (`curl -sI`), nie skrypt i nie scrapowanie; nagłówki zmienia wgranie, nie upływ czasu. `security_check.py url` wolno
-     tylko na naszym podglądzie (localhost), nigdy na produkcji. Audyt wielu stron robisz z zewnątrz (InstaBox flota-01
-     przez `zapas-mocy`), nie z serwera JARO (18.11: skan 12 domen z serwera, ok. 660 żądań, i SEOHost zablokował nasze IP),
+     tylko na naszym podglądzie (localhost), nigdy na produkcji. Audyt wielu stron robisz z maszyny
+     zapasowej z arsenału floty (`fleet/arsenal.md`), nie z komputera właściciela: seria żądań z jednego adresu kończy się
+     blokadą IP na hostingu współdzielonym,
    - zrzuty 375/768/1440 + wykrywanie poziomego przewijania.
    - ✅ Punkt kontrolny: `out/audyt/summary.json` istnieje; błędy narzędzi są opisane, nie przemilczane.
 2. **Ocena eksperta:** przejdź checklisty `web-quality-audit` i `seo-technical` z wynikami automatów w ręku.

@@ -150,10 +150,15 @@ class Obsluga(BaseHTTPRequestHandler):
             self._json(404, {"error": {"message": "nie ma"}})
 
     def do_POST(self) -> None:
+        dlugosc = int(self.headers.get("Content-Length") or 0)
         if not self.path.rstrip("/").endswith("/chat/completions"):
+            # ciało trzeba przeczytać także tutaj: połączenie zostaje otwarte (HTTP/1.1), więc nieprzeczytane ciało
+            # serwer wziąłby za wiersz następnego zapytania („Bad request syntax”), a klient, który już zamknął
+            # połączenie, dawał na Windows ślad ConnectionAbortedError [WinError 10053] w logu testu (Hermes pyta
+            # atrapę POST-em o model, np. /api/show)
+            self.rfile.read(dlugosc)
             self._json(404, {"error": {"message": "nie ma"}})
             return
-        dlugosc = int(self.headers.get("Content-Length") or 0)
         try:
             zapytanie = json.loads(self.rfile.read(dlugosc) or b"{}")
         except ValueError:

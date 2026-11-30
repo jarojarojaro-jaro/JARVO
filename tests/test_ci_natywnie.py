@@ -246,6 +246,44 @@ def test_wyjatki_doctora_z_macierzy_parsuja_sie(e2e, zadanie):
         assert ("autostart" in {n for n, _s, _p in wyjatki}) == noga["os"].startswith("ubuntu"), noga["noga"]
 
 
+def test_wyjatki_doctora_bez_telegrama(e2e, zadanie):
+    """Telegram jest wyłączony domyślnie (kanałem jest panel): `jarvo doctor` nie ma wiersza „Telegram”, a rutyny świeżej
+    instalacji czekają na `jarvo rutyny on` (jarvo/wiedza_cli.py, sprawdz_rutyny). Wyjątki nóg to tylko wolne miejsce,
+    rutyny i (Linux) autostart: uwaga lintu skarbca albo brak Google Chrome ma zostać czerwona."""
+    for noga in zadanie["strategy"]["matrix"]["include"]:
+        wyjatki = e2e.parsuj_dopusc([noga["dopusc"]])
+        nazwy = {n for n, _s, _p in wyjatki}
+        assert nazwy == {"wolne miejsce", "rutyny"} | ({"autostart"} if noga["os"].startswith("ubuntu") else set())
+        assert "telegram" not in noga["dopusc"].lower(), noga["noga"]
+        assert all(stany == {"uwaga"} for _n, stany, _p in wyjatki), "błąd doctora nigdy nie jest dopuszczony"
+        d = {"wyniki": [{"nazwa": "rutyny", "stan": "uwaga", "opis": "wstrzymane od instalacji"},
+                        {"nazwa": "rutyny", "stan": "ok", "opis": "włączone 3/3; raporty: panel"}]}
+        assert e2e.ocen_doctora(d, wyjatki)[0] is True
+        for wiersz in ({"nazwa": "lint skarbca", "stan": "uwaga", "opis": "208 notatek, błędy: 28"},
+                       {"nazwa": "Google Chrome", "stan": "uwaga", "opis": "brak"},
+                       {"nazwa": "Telegram", "stan": "uwaga", "opis": "bot nie jest ustawiony"},
+                       {"nazwa": "rutyny po uśpieniu", "stan": "uwaga", "opis": "cron.catch_up_missed: false"}):
+            assert e2e.ocen_doctora({"wyniki": [wiersz]}, wyjatki)[0] is False, wiersz["nazwa"]
+
+
+def test_chrome_z_systemu_na_runnerze_bez_niego(e2e, kroki):
+    """Jarvo bierze Google Chrome z systemu i sam go nie pobiera (jarvo/chrome.py). Obraz ubuntu-24.04-arm go nie ma:
+    krok przed migawką instaluje go poleceniem z rady doctora (ten sam adres i `apt install`), bez uruchamiania
+    przeglądarki (jej pierwsze pliki w katalogu domowym mają powstać przy pracy Jarva, po migawce)."""
+    chrome = e2e.srodowisko.chrome
+    krok = _krok(kroki, "Google Chrome z systemu")
+    assert krok["if"] == "runner.os == 'Linux'"
+    assert kroki.index(krok) < kroki.index(_krok(kroki, "Migawka komputera przed")) < kroki.index(_instalacje(kroki)[0])
+    run = krok["run"]
+    assert run.lstrip().startswith("if command -v google-chrome-stable >/dev/null; then"), "obraz z Chrome: bez zmian"
+    for maszyna, arch in (("aarch64", "arm64"), ("x86_64", "amd64")):
+        rada = chrome.brak("linux", maszyna)
+        adres = chrome.DEB.format(arch=arch)
+        assert adres in rada and adres.replace(arch, "$(dpkg --print-architecture)") in run
+        assert "sudo apt install -y /tmp/chrome.deb" in rada and "sudo apt install -y /tmp/chrome.deb" in run
+    assert "google-chrome-stable --version" not in run and "google-chrome --" not in run
+
+
 def test_skrypt_e2e_pomoc():
     r = subprocess.run([sys.executable, "-X", "utf8", "-B", str(E2E), "--help"], capture_output=True, text=True,
                        encoding="utf-8", timeout=120)
@@ -362,6 +400,66 @@ def test_wyjatki_szumu_systemu(e2e):
     r = {z["klucz"]: z["wyjasnienie"] for z in e2e.roznica({"wpisy": {}}, {"wpisy": {
         "appdata:Mozilla": "d", "localappdata:Mozilla": "d0", "appdata:Jarvo": "d"}})["zmiany"]}
     assert r["appdata:Mozilla"] and r["localappdata:Mozilla"] and r["appdata:Jarvo"] is None
+
+
+def test_roznica_katalog_wyjasniony_przez_srodek(e2e):
+    """Katalog z zawartością jest wyjaśniony, gdy migawka pokazuje jego środek i każda zmiana w środku ma wyjaśnienie;
+    jedna niewyjaśniona rzecz w środku zostawia czerwony cały łańcuch katalogów nad nią."""
+    # L64 30.11 (przebieg 46420772164): Google Chrome z systemu i gh z obrazu runnera, nic z Jarva
+    po = {"config:google-chrome": "d", "config:google-chrome/Crash Reports": "d", "dom:.cache": "d0", "dom:.config": "d",
+          "dom:.local": "d", "local:bin": "d0", "local:share": "d", "local:share/applications": "d",
+          "local:share/applications/mimeapps.list": "f", "local:share/pki": "d", "local:share/pki/nssdb": "d",
+          "local:state": "d", "local:state/gh": "d", "local:state/gh/device-id": "f",
+          "xdg-config:google-chrome": "d", "xdg-config:google-chrome/Crash Reports": "d"}
+    r = e2e.roznica({"wpisy": {"dom:.config": "d0"}}, {"wpisy": po})
+    assert r["niewyjasnione"] == 0, [z["klucz"] for z in r["zmiany"] if not z["wyjasnienie"]]
+    powody = {z["klucz"]: z["wyjasnienie"] for z in r["zmiany"]}
+    assert powody["dom:.local"].startswith("w środku: ") and "Google Chrome z systemu" in powody["dom:.local"]
+    assert "GitHub CLI" in powody["local:state"] and "Google Chrome" not in powody["local:state"]
+    # profil przeglądarki w domyślnym katalogu (start bez --user-data-dir) i logowanie gh wyjątkiem nie są
+    for obcy, nad in (("config:google-chrome/Default", ("config:google-chrome", "dom:.config")),
+                      ("local:state/gh/hosts.yml", ("local:state/gh", "local:state", "dom:.local")),
+                      ("local:share/jarvo", ("local:share", "dom:.local"))):
+        r = e2e.roznica({"wpisy": {"dom:.config": "d0"}}, {"wpisy": {**po, obcy: "d"}})
+        nie = {z["klucz"] for z in r["zmiany"] if not z["wyjasnienie"]}
+        assert nie == {obcy, *nad}, obcy
+    # Windows: gh zapisuje identyfikator w %LOCALAPPDATA%\GitHub CLI; macOS: raporty awarii i aktualizator Google
+    r = e2e.roznica({"wpisy": {}}, {"wpisy": {"localappdata:GitHub CLI": "d", "gh-cli:device-id": "f"}})
+    assert r["niewyjasnione"] == 0
+    r = e2e.roznica({"wpisy": {}}, {"wpisy": {"localappdata:GitHub CLI": "d", "gh-cli:device-id": "f",
+                                             "gh-cli:hosts.yml": "f"}})
+    assert {z["klucz"] for z in r["zmiany"] if not z["wyjasnienie"]} == {"localappdata:GitHub CLI", "gh-cli:hosts.yml"}
+    mac = {"app-support:Google": "d", "app-support-google:Chrome": "d", "app-support-google:Chrome/Crashpad": "d",
+           "app-support-google:GoogleUpdater": "d", "app-support-google:GoogleUpdater/prefs.json": "f",
+           "launchagents:com.google.GoogleUpdater.wake.plist": "f:873:bbcf",
+           "launchagents:com.google.keystone.agent.plist": "f:181:9770",
+           "launchagents:com.google.keystone.xpcservice.plist": "f:181:9770",
+           "library-caches:com.google.GoogleUpdater": "d", "library:Google": "d"}
+    assert e2e.roznica({"wpisy": {}}, {"wpisy": mac})["niewyjasnione"] == 0
+    r = e2e.roznica({"wpisy": {}}, {"wpisy": {**mac, "app-support-google:Chrome/Default": "d",
+                                             "launchagents:pl.jarvo.nadzorca.plist": "f:1:a"}})
+    assert {z["klucz"] for z in r["zmiany"] if not z["wyjasnienie"]} == {
+        "app-support:Google", "app-support-google:Chrome", "app-support-google:Chrome/Default",
+        "launchagents:pl.jarvo.nadzorca.plist"}
+    # katalog na granicy głębokości migawki (bez wpisów ze środka) i katalog usunięty nie dostają wyjaśnienia
+    r = e2e.roznica({"wpisy": {"dom:stary": "d"}}, {"wpisy": {"dom:.hyperframes": "d", "cache:hyperframes": "d"}})
+    assert r["niewyjasnione"] == 3
+
+
+def test_migawka_zaglada_do_katalogow_gh_i_google(e2e, tmp_path, monkeypatch):
+    """Migawka pokazuje środek katalogów, które zakładają gh (Windows) i Google Chrome (macOS): wyjątek dotyczy
+    wtedy jednego pliku albo podkatalogu, a nie całego katalogu programu."""
+    monkeypatch.setattr(e2e, "WINDOWS", True)
+    env = {"USERPROFILE": str(tmp_path), "LOCALAPPDATA": str(tmp_path / "L"), "APPDATA": str(tmp_path / "R")}
+    assert ("gh-cli", tmp_path / "L" / "GitHub CLI", 1, "nazwy") in e2e.miejsca(env)
+    monkeypatch.setattr(e2e, "WINDOWS", False)
+    monkeypatch.setattr(e2e, "MACOS", True)
+    monkeypatch.setattr(e2e, "LINUX", False)
+    monkeypatch.setattr(e2e.Path, "home", staticmethod(lambda: tmp_path))
+    assert ("app-support-google", tmp_path / "Library" / "Application Support" / "Google", 2, "nazwy") in e2e.miejsca({})
+    etykiety = {m[0] for m in e2e.miejsca({})} | {"gh-cli", "localappdata"}
+    for katalog, srodek in e2e.W_SRODKU.items():
+        assert katalog == katalog.lower() and srodek.endswith(":") and srodek[:-1] in etykiety, katalog
 
 
 def test_skan_usuwa_plik_z_sekretem(e2e, tmp_path, monkeypatch):

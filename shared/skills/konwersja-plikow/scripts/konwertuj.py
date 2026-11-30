@@ -1425,13 +1425,14 @@ def rada_libreoffice() -> str:
 def podpowiedz(z: str, na: str) -> str:
     if (na in LO_ARKUSZ | LO_SLAJDY | {"doc"} or z in LO_ARKUSZ | LO_SLAJDY | {"doc"}) and not soffice():
         return f" Arkusze, prezentacje i stare pliki Office wymagają LibreOffice: {rada_libreoffice()}"
-    if chromium() is None and (na == "pdf" or (z == "svg" and na == "png")):
-        return f" Druk do PDF i SVG przez przeglądarkę: {brak_chrome()}"
     if z == "pdf" and FORMATY[na][0] in ("dokument", "tekst", "arkusz", "prezentacja"):
         return (" Z PDF nie zrobisz Worda ani arkusza: sam tekst daje --na txt (skan bez tekstu: skill odczyt-ekranu, "
                 "ocr.py).")
     if FORMATY[z][0] in ("wideo", "audio") and FORMATY[na][0] in ("obraz", "pdf", "dokument", "tekst"):
         return " Z filmu i dźwięku da się zrobić tylko inny film, GIF albo dźwięk."
+    # dopiero teraz przeglądarka: film → PDF nie uda się także z Chrome, więc rada instalacji Chrome by myliła
+    if chromium() is None and (na == "pdf" or (z == "svg" and na == "png")):
+        return f" Druk do PDF i SVG przez przeglądarkę: {brak_chrome()}"
     return ""
 
 

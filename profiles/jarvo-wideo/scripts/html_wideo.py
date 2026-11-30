@@ -228,6 +228,9 @@ def lottie_check(data: dict) -> list[str]:
 
 def ensure_playwright() -> None:
     nz.wymagaj_playwright(__file__, "JARVO_HTML_REEXEC")
+    # brak Google Chrome: jedno zdanie z poleceniem instalacji, zanim ruszy Playwright (wyjście z jego wnętrza kończyło
+    # się śladem TargetClosedError z wątków Playwrighta zamiast tego zdania)
+    nz.wymagaj_przegladarki()
 
 
 def launch(p):

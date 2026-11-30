@@ -1,7 +1,7 @@
 """Narzędzia npm floty natywnie (docs/NATYWNIE.md P02, M02, I32): infra/node → `<program>/node-floty/<skrót locka>`.
 
-    zainstaluj(program, npm, *, cache, bin_ffmpeg=(), log=print) -> (wpis, zmiana)   # wpis narzedzia.json "node-floty"
-    python -I node_floty.py <program> --npm <npm> --cache <root>/cache [--ffmpeg <katalog bin> …]
+    zainstaluj(program, npm, *, cache, stan=None, bin_ffmpeg=(), log=print) -> (wpis, zmiana)   # wpis "node-floty"
+    python -I node_floty.py <program> --npm <npm> --cache <root>/cache [--stan <stan>] [--ffmpeg <katalog bin> …]
 
 W obrazie te same paczki z tego samego locka instaluje infra/Dockerfile (`npm ci` w /opt/jarvo/node; globalny bin
 npm ma tylko dowiązanie do tej kopii HyperFrames, żeby `npx hyperframes` ze skilli nie pobierał paczki). Natywnie
@@ -28,6 +28,9 @@ Wpis dla `<stan>/narzedzia.json` (jarvo/srodowisko.py składa z niego środowisk
        i HYPERFRAMES_FFPROBE_PATH na programy z katalogów `bin_ffmpeg` (ffmpeg z manifestu; na macOS ffmpeg i ffprobe
        są w osobnych katalogach),
        HYPERFRAMES_EXTRACT_CACHE_DIR w `<root>/cache/hyperframes` (domyślnie %TEMP%, czyli zwykle dysk C:);
+       HYPERFRAMES_CACHE_DIR w `<root>/cache/hyperframes-cache` i HYPERFRAMES_CONFIG_DIR w `<stan>/hyperframes`
+       (zmienne od 0.10.0: bez nich HyperFrames pisze do `~/.cache/hyperframes` i `~/.hyperframes`, a każde wydanie
+       dokłada tam nowe pliki, które zostawały po `jarvo uninstall`);
        przeglądarkę daje Google Chrome z systemu (HYPERFRAMES_BROWSER_PATH, jarvo/srodowisko.py), a
        PRODUCER_FORCE_SCREENSHOT=true każe HyperFrames robić klatki zrzutami (beginFrame ma tylko
        chrome-headless-shell); npm_config_prefix na
@@ -154,8 +157,10 @@ def alias_biezacy(katalog: Path) -> bool:
     return True
 
 
-def wpis(katalog: Path, suma: str, bin_ffmpeg: Iterable[Path] = (), cache: Path | None = None) -> dict:
-    """Wpis narzedzia.json dla gotowego katalogu (bez sprawdzania dysku); `cache` = `<root>/cache`."""
+def wpis(katalog: Path, suma: str, bin_ffmpeg: Iterable[Path] = (), cache: Path | None = None,
+         stan: Path | None = None) -> dict:
+    """Wpis narzedzia.json dla gotowego katalogu (bez sprawdzania dysku); `cache` = `<root>/cache`, `stan` = katalog
+    stanu instalacji."""
     nm = Path(katalog) / "node_modules"
     # PRODUCER_FORCE_SCREENSHOT: HyperFrames na Google Chrome z systemu (HYPERFRAMES_BROWSER_PATH, jarvo/chrome.py)
     # od razu zrzutami; HeadlessExperimental.beginFrame ma tylko chrome-headless-shell, a bez tej zmiennej każdy
@@ -177,6 +182,12 @@ def wpis(katalog: Path, suma: str, bin_ffmpeg: Iterable[Path] = (), cache: Path 
             env[zmienna] = str(p)
     if cache:
         env["HYPERFRAMES_EXTRACT_CACHE_DIR"] = str(Path(cache) / "hyperframes")
+        # pamięć podręczna (fonty, historia, blokady, cache kompilacji Node) i ustawienia HyperFrames w katalogach
+        # Jarva, nie w katalogu domowym właściciela: próba 30.11 z 0.10.0 na Linuksie (po renderze 1 s w katalogu
+        # domowym nie ma plików HyperFrames)
+        env["HYPERFRAMES_CACHE_DIR"] = str(Path(cache) / "hyperframes-cache")
+    if stan:
+        env["HYPERFRAMES_CONFIG_DIR"] = str(Path(stan) / "hyperframes")
     return {"wersja": suma[:12], "katalog": str(katalog), "bin": [str(nm / ".bin")], "env": env}
 
 
@@ -208,10 +219,11 @@ def env_npm(npm: Path | str, cache: Path, katalog: Path) -> dict:
     return env
 
 
-def zainstaluj(program: Path, npm: Path | str, *, cache: Path, bin_ffmpeg: Iterable[Path] = (),
-               log: Callable[[str], None] = print) -> tuple[dict, bool]:
+def zainstaluj(program: Path, npm: Path | str, *, cache: Path, stan: Path | None = None,
+               bin_ffmpeg: Iterable[Path] = (), log: Callable[[str], None] = print) -> tuple[dict, bool]:
     """npm ci z locka tej wersji do `<program>/node-floty/<skrót>`; (wpis narzedzia.json, czy coś zainstalowano).
-    `cache` = `<root>/cache` (paczki npm w `npm-floty/`, klatki HyperFrames w `hyperframes/`)."""
+    `cache` = `<root>/cache` (paczki npm w `npm-floty/`, klatki HyperFrames w `hyperframes/`, jego pamięć podręczna
+    w `hyperframes-cache/`), `stan` = katalog stanu instalacji (ustawienia HyperFrames w `hyperframes/`)."""
     for plik in PLIKI:
         if not (TU / plik).is_file():
             raise BladNodeFloty(f"brak {TU / plik} w kodzie Jarva")
@@ -220,7 +232,7 @@ def zainstaluj(program: Path, npm: Path | str, *, cache: Path, bin_ffmpeg: Itera
     katalog = katalog_wersji(program, suma)
     if gotowy(katalog, suma):                        # katalog sprzed prefiksu i aliasu dostaje je teraz (bez npm)
         zmiana = prefix_npm(katalog)
-        return wpis(katalog, suma, bin_ffmpeg, cache), alias_biezacy(katalog) or zmiana
+        return wpis(katalog, suma, bin_ffmpeg, cache, stan), alias_biezacy(katalog) or zmiana
     nowy = katalog.with_name(katalog.name + ".new")
     if nowy.exists():
         shutil.rmtree(nowy, ignore_errors=True)
@@ -258,7 +270,7 @@ def zainstaluj(program: Path, npm: Path | str, *, cache: Path, bin_ffmpeg: Itera
         shutil.rmtree(katalog, ignore_errors=True)
     os.replace(nowy, katalog)
     alias_biezacy(katalog)
-    return wpis(katalog, suma, bin_ffmpeg, cache), True
+    return wpis(katalog, suma, bin_ffmpeg, cache, stan), True
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -266,13 +278,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("program", help="katalog <program> instalacji Jarva")
     ap.add_argument("--npm", required=True, help="npm z Node z manifestu (Windows: npm.cmd)")
     ap.add_argument("--cache", required=True,
-                    help="cache Jarva (<root>/cache: paczki npm w npm-floty/, HyperFrames w hyperframes/)")
+                    help="cache Jarva (<root>/cache: paczki npm w npm-floty/, HyperFrames w hyperframes/ "
+                         "i hyperframes-cache/)")
+    ap.add_argument("--stan", help="katalog stanu instalacji (ustawienia HyperFrames w hyperframes/)")
     ap.add_argument("--ffmpeg", action="append", default=[],
                     help="katalog bin z ffmpeg albo ffprobe z manifestu (HYPERFRAMES_FFMPEG_PATH, _FFPROBE_PATH)")
     a = ap.parse_args(argv)
     try:
-        spis, zmiana = zainstaluj(Path(a.program), a.npm, cache=Path(a.cache), bin_ffmpeg=[Path(k) for k in a.ffmpeg],
-                                  log=lambda t: print(t, file=sys.stderr))
+        spis, zmiana = zainstaluj(Path(a.program), a.npm, cache=Path(a.cache), stan=Path(a.stan) if a.stan else None,
+                                  bin_ffmpeg=[Path(k) for k in a.ffmpeg], log=lambda t: print(t, file=sys.stderr))
     except (BladNodeFloty, OSError, subprocess.SubprocessError) as e:
         print(f"node_floty: {e}", file=sys.stderr)
         return 1

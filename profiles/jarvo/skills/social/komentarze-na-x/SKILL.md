@@ -30,14 +30,14 @@ Właściciel chce odpowiedź pod wpisem na X z telefonów (`first`, `second`, `t
 Test: czy tak napisałby to zwykły użytkownik, który właśnie zobaczył wpis? Jeśli nie, pisz od nowa.
 
 - **Jedno zdanie, może dwa.** Długość nie jest celem samym w sobie: „Id love to test” jest dobre, ale „been waiting for something like this, might actually try it” też jest dobre. Złe są trzy zdania gadaniny, które nic nie wnoszą.
-- **Nic o Enigmie, nic o flocie, nic o agentach, nic o własnym serwerze.** Zero self-promo i zero tłumaczenia się, kim jesteś. To komentarz pod cudzym wpisem, nie wizytówka.
+- **Nic o produktach właściciela, nic o flocie, nic o agentach, nic o własnym serwerze.** Zero self-promo i zero tłumaczenia się, kim jesteś. To komentarz pod cudzym wpisem, nie wizytówka.
 - **Zero marketingu:** bez nazw własnych produktu, bez „300k VM minutes”, bez liczb, bez „at real scale”, bez „would love a month of X”.
 - **Bez wyliczanek i bez myślników** (— i –). Bez emoji, bez hasztagów.
 - **Po ludzku, nie gramatycznie idealnie**: „Id love to test” jest lepsze niż „I'd love to test”. Małe potknięcia są w porządku, sztuczna poprawność nie.
 - **Bez powtarzania tej samej treści na kilku kontach.** Ten sam sens, inne słowa: jedno zachwyt („wow would love to try capy”), drugie sucho („gonna try this”).
 - Język wpisu rządzi: wpis po angielsku = odpowiedź po angielsku.
 
-Zły przykład (odrzucony przez właściciela): „Building an agent fleet on our own inference engine (Enigma, 14 agents on a home server) — this is the first pricing that makes swarms affordable...”. To AI slop: długie, reklamowe, z liczbami, o sobie.
+Zły przykład (odrzucony przez właściciela): „Building an agent fleet on our own inference engine (14 agents on a home server) — this is the first pricing that makes swarms affordable...”. To AI slop: długie, reklamowe, z liczbami, o sobie.
 
 ## Jak wysłać (PhoneUse)
 

@@ -22,7 +22,7 @@ metadata:
 - tymczasowy publiczny: skill `cloudflare-temporary-deploy` (link wygasa). Użyj, gdy użytkownik ma obejrzeć stronę z telefonu.
 
 ## Wdrożenie produkcyjne (A2)
-**Strony właściciela na jego hostingu** (12 domen, repo `jarojarojaro-jaro/<domena>`, `main` = strona na żywo) **nie
+**Strony właściciela na jego hostingu** (każda ma prywatne repo `<konto właściciela>/<domena>`, `main` = strona na żywo) **nie
 wdrażasz sam.** Twoja część: zmiana na gałęzi repo strony (strona z builda: wpisy z `z_buildu` w `.strona.json`
 podmieniasz zawartością `build/`, reszta repo bez zmian), podgląd w `<dane>/jarvo/workspaces/podglad/<domena>/`
 (zawartość repo bez `.git`, `.github`, `.gitignore`, `.strona.json`) i `kanban_request_review`. Wgrywa tylko Jarvo
@@ -40,8 +40,8 @@ Z zgodą:
 3. Po wdrożeniu: `seo_check.py <produkcyjny URL>` (bez `--podglad`: noindex i soft 404 to błędy) + Lighthouse, zrzuty, weryfikacja przekierowań i HTTPS.
    Nagłówki bezpieczeństwa mierzysz **tylko na domenie, którą właśnie wdrożyłeś**, jednym żądaniem: `curl -sI <produkcyjny URL>`
    (albo `security_check.py naglowki <produkcyjny URL>`, też jedno żądanie). Nigdy `security_check.py url` na produkcji
-   (pełny skan tylko na podglądzie) i nigdy pętla po innych domenach: nagłówki zmienia wgranie, nie upływ czasu (18.11 skan
-   12 domen, ok. 660 żądań, i wspólny hosting zablokował nasze IP).
+   (pełny skan tylko na podglądzie) i nigdy pętla po innych domenach: nagłówki zmienia wgranie, nie upływ czasu (seria
+   żądań z jednego adresu kończy się blokadą IP na hostingu współdzielonym).
 4. Zgłoszenie wyszukiwarkom ([references/wyszukiwarki.md](references/wyszukiwarki.md)): gdy kontrola z punktu 3 nie ma błędów,
    `@@PY@@ "@@REPO_DIR@@/profiles/jarvo-web/scripts/indexnow.py" zglos <produkcyjny URL> --katalog <projekt>/public`
    (adresy z sitemapy do IndexNow: Bing i reszta wyszukiwarek IndexNow; zgoda na wdrożenie obejmuje to zgłoszenie).

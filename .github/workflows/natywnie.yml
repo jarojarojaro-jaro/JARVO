@@ -17,6 +17,8 @@
 #     nadzorcą (usługa aktualizacje), sprzątanie starych wersji,
 #   - jarvo uninstall --all --yes, a migawka katalogów, PATH i autostartu po nim jest taka jak przed instalacją
 #     (różnica pusta poza listą wyjątków z powodami w natywnie_e2e.py).
+# Google Chrome: Jarvo bierze go z systemu (jarvo/chrome.py) i sam nie pobiera; obraz ubuntu-24.04-arm go nie ma, więc
+# krok przed migawką instaluje go poleceniem z rady `jarvo doctor`, jak właściciel takiego komputera.
 # Linux: runner nie ma sesji systemd użytkownika (user bus), więc instalacja z JARVO_NO_AUTOSTART=1 (oba przebiegi,
 # inaczej drugi włączałby autostart). Artefakty (logi instalacji i usług, doctor.json, raport, różnica migawek, zrzuty
 # z obszaru e6 w <artefakty>/zrzuty, gdy będą) idą zawsze, ale dopiero po skanie sekretów i z retencją 14 dni: logi
@@ -82,7 +84,7 @@ jobs:
             dopusc_e11: "manimgx=render ManimGX na runnerze bez GPU niesprawdzony (docs/NATYWNIE.md M04)"
             dopusc: >-
               wolne miejsce=uwaga:dysk runnera bywa mniejszy niż 10 GB wolnego;
-              rutyny=uwaga:świeża instalacja bez Telegrama, rutyny czekają na jarvo telegram test albo jarvo rutyny on; Telegram=uwaga:CI bez bota, jarvo telegram ustaw robi właściciel
+              rutyny=uwaga:świeża instalacja, rutyny wstrzymane do polecenia jarvo rutyny on (włącza je właściciel)
           - noga: WARM
             os: windows-11-arm
             bez_autostartu: ""
@@ -90,7 +92,7 @@ jobs:
             dopusc_e11: "manimgx=render ManimGX na Windows arm64 (koło x64 w emulacji) niesprawdzony"
             dopusc: >-
               wolne miejsce=uwaga:dysk runnera bywa mniejszy niż 10 GB wolnego;
-              rutyny=uwaga:świeża instalacja bez Telegrama, rutyny czekają na jarvo telegram test albo jarvo rutyny on; Telegram=uwaga:CI bez bota, jarvo telegram ustaw robi właściciel
+              rutyny=uwaga:świeża instalacja, rutyny wstrzymane do polecenia jarvo rutyny on (włącza je właściciel)
           - noga: MARM
             os: macos-15
             bez_autostartu: ""
@@ -98,7 +100,7 @@ jobs:
             dopusc_e11: "manimgx=render ManimGX przez Metal na runnerze macOS niesprawdzony"
             dopusc: >-
               wolne miejsce=uwaga:dysk runnera bywa mniejszy niż 10 GB wolnego;
-              rutyny=uwaga:świeża instalacja bez Telegrama, rutyny czekają na jarvo telegram test albo jarvo rutyny on; Telegram=uwaga:CI bez bota, jarvo telegram ustaw robi właściciel
+              rutyny=uwaga:świeża instalacja, rutyny wstrzymane do polecenia jarvo rutyny on (włącza je właściciel)
           - noga: L64
             os: ubuntu-24.04
             bez_autostartu: "1"
@@ -107,7 +109,7 @@ jobs:
             dopusc: >-
               wolne miejsce=uwaga:dysk runnera bywa mniejszy niż 10 GB wolnego;
               autostart=uwaga:runner bez user busa systemd, instalacja z JARVO_NO_AUTOSTART=1;
-              rutyny=uwaga:świeża instalacja bez Telegrama, rutyny czekają na jarvo telegram test albo jarvo rutyny on; Telegram=uwaga:CI bez bota, jarvo telegram ustaw robi właściciel
+              rutyny=uwaga:świeża instalacja, rutyny wstrzymane do polecenia jarvo rutyny on (włącza je właściciel)
           - noga: LARM
             os: ubuntu-24.04-arm
             bez_autostartu: "1"
@@ -116,7 +118,7 @@ jobs:
             dopusc: >-
               wolne miejsce=uwaga:dysk runnera bywa mniejszy niż 10 GB wolnego;
               autostart=uwaga:runner bez user busa systemd, instalacja z JARVO_NO_AUTOSTART=1;
-              rutyny=uwaga:świeża instalacja bez Telegrama, rutyny czekają na jarvo telegram test albo jarvo rutyny on; Telegram=uwaga:CI bez bota, jarvo telegram ustaw robi właściciel
+              rutyny=uwaga:świeża instalacja, rutyny wstrzymane do polecenia jarvo rutyny on (włącza je właściciel)
     env:
       JARVO_E2E_NOGA: ${{ matrix.noga }} (${{ matrix.os }})
       # tylko „tak” albo „nie”: sama wartość sekretu nie trafia do otoczenia zadania (instalatora, usług, kroków)
@@ -149,6 +151,21 @@ jobs:
           node --version
           npm --version
           df -h "$HOME" || true
+
+      # Google Chrome z systemu: jedyna przeglądarka Chromium Jarva (jarvo/chrome.py), Jarvo jej nie pobiera. Obrazy
+      # Windows, macOS i ubuntu-24.04 mają ją fabrycznie, ubuntu-24.04-arm nie: tam instalujemy ją poleceniem z rady
+      # `jarvo doctor` (chrome.brak), jak właściciel takiego komputera. Przed migawką: to stan komputera sprzed Jarva.
+      # Bez uruchamiania przeglądarki, żeby jej pierwsze pliki w katalogu domowym powstały dopiero przy pracy Jarva
+      - name: Google Chrome z systemu (Linux, gdy obraz runnera go nie ma)
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          if command -v google-chrome-stable >/dev/null; then echo "Google Chrome jest: $(command -v google-chrome-stable)"; exit 0; fi
+          sudo apt-get update -qq
+          wget -nv -O /tmp/chrome.deb "https://dl.google.com/linux/direct/google-chrome-stable_current_$(dpkg --print-architecture).deb"
+          sudo apt install -y /tmp/chrome.deb
+          command -v google-chrome-stable
+          dpkg-query -W google-chrome-stable
 
       - name: Migawka komputera przed instalacją
         run: python -X utf8 -B tests/live/natywnie_e2e.py migawka --wyjscie "$RUNNER_TEMP/natywnie-artefakty/migawka-przed.json"

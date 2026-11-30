@@ -176,6 +176,19 @@ def test_libreoffice_wygrywa_i_odblokowuje_arkusze(silniki):
     assert K.trasa("csv", "xlsx") == [("csv", "xlsx", "libreoffice")]
 
 
+def test_podpowiedz_bez_chrome_nie_zaslania_innych_powodow(silniki, monkeypatch):
+    """Bez Google Chrome rada instalacji przeglądarki jest tylko tam, gdzie przeglądarka by pomogła (druk do PDF,
+    SVG → PNG); film → PDF nie uda się także z Chrome (CI natywnie na runnerze bez Chrome: „Brak Google Chrome”
+    zamiast „tylko inny film”)."""
+    silniki(WSZYSTKIE - {"chromium"})
+    monkeypatch.setattr(K, "chromium", lambda: None)
+    monkeypatch.setenv("JARVO_CHROME_BRAK", "Brak Google Chrome: zainstaluj go i uruchom polecenie jeszcze raz.")
+    assert "tylko inny film" in K.podpowiedz("mp4", "pdf") and "Chrome" not in K.podpowiedz("mp4", "pdf")
+    assert "--na txt" in K.podpowiedz("pdf", "docx")
+    for z, na in (("md", "pdf"), ("docx", "pdf"), ("svg", "png")):
+        assert "Brak Google Chrome: zainstaluj go" in K.podpowiedz(z, na), (z, na)
+
+
 def test_rada_libreoffice_obraz_i_natywnie(silniki, monkeypatch):
     silniki(WSZYSTKIE)
     monkeypatch.delenv("JARVO_ROOT", raising=False)
@@ -1463,6 +1476,38 @@ def test_test_na_zywo_bez_instalacji_konczy_sie_raportem(tmp_path, capsys):
     wynik.parent.mkdir(parents=True)
     wynik.write_bytes(b"x")
     assert live._sprzatnij([wynik], skrzynka) == [] and skrzynka.is_dir() and not any(skrzynka.iterdir())
+
+
+def test_test_na_zywo_przegladarka_to_chrome_z_systemu(tmp_path, monkeypatch):
+    """Punkt 1 testu na żywo: natywnie CHROME_PATH to Google Chrome z systemu (jarvo/chrome.py, decyzja z 29.11), nie
+    kopia w `<program>`; brak Chrome kończy się zdaniem z poleceniem instalacji."""
+    import types
+    live = load_script("tests/live/natywnie_dokumenty.py", "natywnie_dokumenty_test")
+    program = tmp_path / "jarvo" / "program"
+    systemowy, kopia = tmp_path / "opt" / "google" / "chrome" / "chrome", program / "narzedzia" / "chs" / "chrome"
+    for p in (systemowy, kopia):
+        p.parent.mkdir(parents=True)
+        p.write_bytes(b"")
+    markowy = {"tak": True}
+    monkeypatch.setattr(live.chrome, "markowy", lambda p: markowy["tak"])
+    inst = object.__new__(live.Instalacja)
+    inst.u = types.SimpleNamespace(program=program)
+
+    def blad(chrome_path, proba):
+        inst.chrome, inst.env = chrome_path, {live.chrome.ZMIENNA_PROBY: str(proba)}
+        return inst.blad_przegladarki()
+    assert blad(str(systemowy), systemowy) is None
+    assert "brak CHROME_PATH" in blad(None, tmp_path / "nie-ma") and "Brak Google Chrome" in blad(None, systemowy)
+    assert "którego nie ma" in blad(str(tmp_path / "nie-ma"), systemowy)
+    assert "to nie Google Chrome z systemu" in blad(str(kopia), systemowy)
+    assert "z marką Google" in blad(str(kopia), kopia), "kopia przeglądarki w <program> to stan sprzed decyzji"
+    markowy["tak"] = False
+    assert "z marką Google" in blad(str(systemowy), systemowy), "Chromium bez marki to nie Google Chrome"
+    obraz = object.__new__(live.Obraz)
+    obraz.chrome = str(systemowy)
+    assert obraz.blad_przegladarki() is None
+    obraz.chrome = None
+    assert "brak Chromium obrazu" in obraz.blad_przegladarki()
 
 
 def test_obraz_yml_probuje_skryptow_w_zbudowanym_obrazie():

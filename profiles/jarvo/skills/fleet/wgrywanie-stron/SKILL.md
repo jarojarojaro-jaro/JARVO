@@ -16,8 +16,8 @@ metadata:
 
 # Wgrywanie stron na hosting
 
-Właściciel ma 12 stron na hostingu współdzielonym (SEOHost). Każda strona to prywatne repo
-`jarojarojaro-jaro/<domena>`: korzeń repo to dokładnie `public_html` serwera, a gałąź `main` to strona na żywo.
+Strony właściciela stoją na hostingu współdzielonym (alias SSH `seohost` albo `--host`). Każda strona to prywatne repo
+`<konto właściciela>/<domena>`: korzeń repo to dokładnie `public_html` serwera, a gałąź `main` to strona na żywo.
 Na serwer wgrywasz **tylko Ty** i **tylko** skryptem `@@PY@@ "$HERMES_HOME/scripts/wgraj.py"`, na polecenie
 właściciela i bez pytania o „tak”, bo jego polecenie jest zgodą. Każde wgranie dotyczy jednego planu i jego odcisku.
 

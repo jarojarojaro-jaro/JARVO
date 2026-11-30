@@ -577,6 +577,18 @@ def test_natywny_windows_parsuje_sie_bez_sciezek_obrazu(natywny_win):
     assert f"{WIN_DANE}/jarvo/missions/DLA-CLAUDE.md" in (natywny_win / "profiles/jarvo/SOUL.md").read_text(encoding="utf-8")
 
 
+def test_specjalista_ma_skrypt_w_c_i_heredocu_zatwierdzony_z_gory(natywny_win):
+    """30.11, pierwsza instalacja u obcej osoby (Windows): Wideograf w zadaniu z listy utknął na `python -c` (Hermes
+    bez człowieka odmawia groźnego wzorca spoza command_allowlist), a Jarvo odesłał właściciela do zgody, której nie
+    ma gdzie dać. Każdy specjalista ma te dwa klucze na liście; reszta groźnych wzorców zostaje za odmową."""
+    for p in natywny_win.glob("profiles/*/config.yaml"):
+        if p.parent.name == fl.load_fleet().orchestrator:
+            continue
+        lista = fl.load_yaml(p).get("command_allowlist") or []
+        assert set(build.WZORCE_SPECJALISTY) <= set(lista), p.parent.name
+        assert "recursive delete" not in lista and "pipe remote content to shell" not in lista, p.parent.name
+
+
 def test_natywny_windows_sciezki_i_wartosci_per_system(natywny_win):
     fleet = fl.load_fleet()
     profile = natywny_win / "profiles"

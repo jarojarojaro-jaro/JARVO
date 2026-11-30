@@ -13,7 +13,8 @@
 #      dla tar.gz, Expand-Archive dla zip; znacznik .jarvo-suma jak w jarvo/pobieracz.py, wiec instalator
 #      w Pythonie niczego nie pobiera drugi raz,
 #   3. kod Jarva: ref ($env:JARVO_REF albo main) -> SHA przez API GitHuba, archiwum tego commitu do
-#      <root>\program\app\<sha12> (nowa wersja obok starej),
+#      <root>\program\app\<sha12> (nowa wersja obok starej), rozpakowane Pythonem z kroku 2 (nazwy plikow w UTF-8;
+#      tar.exe czyta je w stronie kodowej systemu i psul polskie litery w nazwach notatek skarbca),
 #   4. python -I -X utf8 <app>\jarvo\start.py instaluj: dalej instalator w Pythonie (jarvo/instalator.py), juz bez
 #      JARVO_TOKEN w otoczeniu (klucz byl potrzebny tylko do pobrania kodu).
 # Drugie uruchomienie niczego nie psuje: sprawdzone pliki zostaja, gotowe kroki sa pomijane.
@@ -259,9 +260,19 @@
     return "https://codeload.github.com/$JarvoRepo/tar.gz/$Sha"
   }
 
+  # Archiwum tar.gz kodu do $Cel bez katalogu z archiwum (poziom 1), Pythonem z kroku 2: tarfile czyta nazwy plikow
+  # jako UTF-8 i pilnuje sciezek (filtr "data", jak jarvo/pobieracz.py przy `jarvo update`). tar.exe z Windows czyta
+  # nazwy z naglowka tar w stronie kodowej systemu: notatki wiedza\bledy\*.md z polskimi literami w nazwie trafialy
+  # na dysk ze znieksztalcona nazwa, a swiezy skarbiec mial martwe linki (lint w `jarvo doctor`).
+  # Kod Pythona bez cudzyslowow: Windows PowerShell 5.1 nie zabezpiecza ich w argumentach programow.
+  function JarvoRozpakujKod([string]$Python, [string]$Archiwum, [string]$Cel) {
+    $kod = 'import sys, tarfile; t = tarfile.open(sys.argv[1]); m = [x for x in t.getmembers() if ''/'' in x.name]; [setattr(x, ''name'', x.name.split(''/'', 1)[1]) for x in m]; t.extractall(sys.argv[2], members=m, filter=''data''); t.close()'
+    JarvoProgram $Python @('-I', '-X', 'utf8', '-c', $kod, $Archiwum, $Cel) 'nie udalo sie rozpakowac kodu Jarva'
+  }
+
   # Kod Jarva z commitu $Sha do $Cel (bez .git); .jarvo-wersja = pelny SHA dla instalatora i `jarvo --wersja`,
   # .jarvo-ref = ref z JARVO_REF (albo main): `jarvo update` sprawdza potem ten sam ref (jarvo/aktualizacja.py)
-  function JarvoKod([string]$Sha, [string]$Cel, [string]$Pobrane, [string]$Ref) {
+  function JarvoKod([string]$Sha, [string]$Cel, [string]$Pobrane, [string]$Python, [string]$Ref) {
     $archiwum = Join-Path $Pobrane "jarvo-$Sha.tar.gz"
     $adres = JarvoAdresKodu $Sha
     if ($JarvoNaSucho) {
@@ -284,8 +295,7 @@
     $nowy = "$Cel.new"
     if (Test-Path -LiteralPath $nowy) { Remove-Item -LiteralPath $nowy -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $nowy | Out-Null
-    $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
-    JarvoProgram $tar @('-xzf', $archiwum, '-C', $nowy, '--strip-components=1') "nie udalo sie rozpakowac kodu Jarva"
+    JarvoRozpakujKod $Python $archiwum $nowy
     if (-not (Test-Path -LiteralPath (Join-Path $nowy 'jarvo\start.py'))) {
       JarvoBlad "archiwum $adres nie ma jarvo\start.py (zly ref? ustaw JARVO_REF)."
     }
@@ -328,7 +338,7 @@
     $sha = JarvoWersja $ref
     if (-not $sha) { $sha = 'SHA-z-' + ($ref -replace '[^\w.-]', '_') }     # tylko na sucho: SHA zna dopiero API
     $app = Join-Path $program ('app\' + $sha.Substring(0, [math]::Min(12, $sha.Length)))
-    JarvoKod $sha $app $pobrane $ref
+    JarvoKod $sha $app $pobrane $python $ref
     $argumenty = @('-I', '-X', 'utf8', (Join-Path $app 'jarvo\start.py'), 'instaluj')
     if ($env:JARVO_NO_AUTOSTART -eq '1') { $argumenty += '--bez-autostartu' }
     if ($env:JARVO_WEB_LOKALNIE -eq '1') { $argumenty += '--web-lokalnie' }

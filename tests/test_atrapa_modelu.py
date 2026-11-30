@@ -1,4 +1,5 @@
 """Atrapa modelu (scripts/atrapa_modelu.py): przewidywalne odpowiedzi i zgodność z OpenAI Chat Completions."""
+import http.client
 import json
 import os
 import socket
@@ -118,6 +119,24 @@ def test_serwer_strumien_narzedzie_i_blad(serwer):
     with pytest.raises(urllib.error.HTTPError) as e:
         _post(serwer + "/chat/completions", {"model": "m", "messages": [{"role": "user", "content": "[blad]"}]})
     assert e.value.code == 500
+
+
+def test_serwer_czyta_cialo_takze_przy_404(serwer):
+    """POST pod inny adres niż /chat/completions (Hermes pyta lokalny serwer o model, np. /api/show) dostaje 404, a jego
+    ciało jest przeczytane: następne zapytanie na tym samym połączeniu działa. Nieprzeczytane ciało serwer brał za wiersz
+    następnego zapytania („Bad request syntax”) i na Windows sypał śladami ConnectionAbortedError w logu testu."""
+    port = int(serwer.split(":")[2].split("/")[0])
+    pol = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        cialo = json.dumps({"name": "atrapa", "opis": "kilka słów ze spacjami"}).encode()
+        pol.request("POST", "/api/show", cialo, {"Content-Type": "application/json"})
+        o = pol.getresponse()
+        assert o.status == 404 and json.loads(o.read())["error"]["message"] == "nie ma"
+        pol.request("GET", "/v1/models")
+        o = pol.getresponse()
+        assert o.status == 200 and json.loads(o.read())["data"][0]["id"] == "atrapa"
+    finally:
+        pol.close()
 
 
 def test_serwer_wolno_dziennik_i_plik(serwer, tmp_path):

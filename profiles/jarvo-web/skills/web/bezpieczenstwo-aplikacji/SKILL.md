@@ -59,8 +59,8 @@ statyczny landing: tylko krok 2 (nagłówki, wycieki, klucze w JS). Skany i pró
    `curl -sI https://domena.pl` albo `security_check.py naglowki https://domena.pl` (też jedno żądanie HEAD, bez
    przekierowań). Nie skrypt `url`, nie scrapowanie i nie pętla po innych domenach: nagłówki zmienia wgranie, nie upływ
    czasu. `security_check.py url` wolno tylko na naszym podglądzie (localhost), nigdy na produkcji. Audyt wielu stron
-   robisz z zewnątrz (InstaBox flota-01 przez `zapas-mocy`), nie z serwera JARO: 18.11 skan 12 domen z serwera (ok. 660
-   żądań w 48 s) i SEOHost zablokował nasze IP. Skrypt sam pilnuje ruchu: limit żądań na domenę razem z przekierowaniami
+   robisz z maszyny zapasowej z arsenału floty (`fleet/arsenal.md`), nie z komputera właściciela: seria żądań z jednego
+   adresu kończy się blokadą IP na hostingu współdzielonym. Skrypt sam pilnuje ruchu: limit żądań na domenę razem z przekierowaniami
    (`naglowki` 1, `url` 20, podgląd z `--zgoda-wlasciciela` 120) i co najmniej 1 s między żądaniami do cudzego hosta.
 2b. **Próby na działającej aplikacji** (podgląd z backendem): dwa konta testowe (A i B) zakładasz sam na podglądzie,
    ich nagłówki sesji bierzesz z odpowiedzi logowania, potem:
