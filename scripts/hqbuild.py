@@ -384,7 +384,7 @@ def fleet_json(fleet: fl.Fleet | None = None) -> dict:
             "name": a.name, "title": a.title, "emoji": a.emoji, "kind": a.kind,
             "room": a.hq_room, "label": a.hq_label or a.title, "short": a.hq_short, "rola": a.rola,
             "handle": a.handle, "aliasy": a.aliasy,   # uchwyt @… i złożone aliasy wzmianki (hq/plugin/wzmianki.py)
-            "description": a.description, "model_tier": a.model_tier, "model": fleet.model_for(a.model_tier),
+            "description": a.description, "model_tier": a.model_tier, "model": fleet.model_agenta(a)[1],
             "delegation_tier": a.delegation_tier,
             "autonomy_max": a.autonomy_max, "telegram_topic": a.telegram_topic,
             "skills": sorted(fl.skill_names(a.dir / "skills").keys()),

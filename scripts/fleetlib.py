@@ -288,6 +288,9 @@ class Agent:
     marka: str = ""
     root: Path | None = None                  # katalog nakładki prywatnej, z której jest agent; None = publiczne repo
     wlasny: bool = False                      # agent właściciela z `<dane>/jarvo/agenci` (AGENCI_ENV)
+    # model spoza poziomów floty (pole `model` wpisu: {provider, default}): dostawca z `models.dostawcy`; działa tylko,
+    # gdy instalacja ma plik jego klucza (Fleet.dostepni), inaczej agent zostaje na `model_tier` zestawu floty
+    model_wlasny: dict = field(default_factory=dict)
 
     @property
     def dir(self) -> Path:
@@ -316,6 +319,7 @@ class Fleet:
     agents: list[Agent]
     nakladka: Path | None = None              # nakładka prywatna, z której doszli agenci (load_fleet)
     wlasciciel: dict = field(default_factory=dict)   # kim jest właściciel i `odmiana` imienia (nakładka; repo jest publiczne)
+    dostepni: set[str] = field(default_factory=set)  # dostawcy z `models.dostawcy` z plikiem klucza (ustaw_dostepnych)
 
     @property
     def orchestrator(self) -> str:
@@ -393,6 +397,43 @@ class Fleet:
 
     def model_for(self, tier: str) -> str:
         return self.tiers[tier]
+
+    @property
+    def dostawcy(self) -> dict[str, dict]:
+        """Dostawcy spoza rejestru Hermesa (`models.dostawcy`, w config.yaml profilu jako `providers:`)."""
+        return {str(k): dict(v) for k, v in (self.raw["models"].get("dostawcy") or {}).items()}
+
+    def ustaw_dostepnych(self, konfig: Path | None) -> set[str]:
+        """Dostawcy, których plik klucza (`plik_klucza` względem `<dane>/jarvo/konfig`) jest w tej instalacji; brak
+        pliku (np. instalacja u kogoś bez tego konta) = dostawca niedostępny, agenci zostają na zestawie floty."""
+        self.dostepni = {n for n, d in self.dostawcy.items()
+                         if konfig is not None and d.get("plik_klucza") and (konfig / str(d["plik_klucza"])).is_file()}
+        return self.dostepni
+
+    def providers_hermesa(self) -> dict[str, dict]:
+        """Blok `providers:` config.yaml (nazwany dostawca OpenAI-compatible Hermesa) dla dostępnych dostawców; klucz
+        tylko jako nazwa zmiennej (`key_env`), wartość Hermes czyta z .env profilu."""
+        return {n: {k: d[k] for k in ("api", "key_env", "transport", "models") if d.get(k)}
+                for n, d in self.dostawcy.items() if n in self.dostepni}
+
+    def wlasny_aktywny(self, agent: Agent) -> bool:
+        return bool(agent.model_wlasny) and agent.model_wlasny["provider"] in self.dostepni
+
+    def model_agenta(self, agent: Agent) -> tuple[str, str]:
+        """(dostawca, model) agenta: własny model (pole `model`), gdy jego dostawca jest dostępny, inaczej zestaw
+        floty na poziomie `model_tier`."""
+        if self.wlasny_aktywny(agent):
+            return agent.model_wlasny["provider"], agent.model_wlasny["default"]
+        return self.provider, self.model_for(agent.model_tier)
+
+    def zapasowe(self, agent: Agent) -> list[dict]:
+        """fallback_providers agenta: przy własnym modelu najpierw jego poziom u dostawcy floty (429 albo błąd
+        własnego dostawcy przechodzi na zestaw floty), potem model zapasowy zestawu."""
+        out = [{"provider": self.provider, "model": self.model_for(agent.model_tier)}] \
+            if self.wlasny_aktywny(agent) else []
+        if self.fallback and self.fallback not in out:
+            out.append(self.fallback)
+        return out
 
 
 def katalog_nakladki() -> Path | None:
@@ -472,6 +513,7 @@ def _agent(entry: dict, root: Path | None = None, *, wlasny: bool = False) -> Ag
         pulpit=entry.get("pulpit") is True,
         prywatny_numer=entry.get("prywatny_numer") is True,
         marka=str(entry.get("marka") or ""),
+        model_wlasny={k: str(v) for k, v in (entry.get("model") or {}).items()},
         root=root,
         wlasny=wlasny,
     )
@@ -543,6 +585,11 @@ def load_fleet(path: Path | None = None, nakladka: Path | None = _Z_ENV, wlasni:
     w = _katalog_env(AGENCI_ENV) if wlasni is _Z_ENV else (Path(wlasni) if wlasni else None)
     if w is not None:
         agents += wlasni_agenci(w, {x for a in agents for x in (a.name, *a.aliasy)})
+    for a in agents:
+        if a.model_wlasny and not a.wlasny and (set(a.model_wlasny) != {"provider", "default"}
+                                                or a.model_wlasny["provider"] not in fleet.dostawcy):
+            raise SystemExit(f"agent {a.name}: `model` to {{provider, default}} z dostawcą z models.dostawcy "
+                             f"({', '.join(sorted(fleet.dostawcy)) or 'pusto'})")
     return fleet
 
 

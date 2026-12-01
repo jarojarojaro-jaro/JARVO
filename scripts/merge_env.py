@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Scala sekrety z /opt/jarvo/secrets/<x>.env do docelowego .env profilu.
 
-    python merge_env.py <źródło.env> <cel.env>
+    python merge_env.py <źródło.env> <cel.env> [--klucz NAZWA]...
 
 - klucz z niepustą wartością w źródle nadpisuje cel,
 - pusta wartość w źródle NIE kasuje istniejącej w celu (szablon nie zeruje kluczy),
 - pozostałe linie celu (komentarze, klucze dopisane przez Hermesa) zostają,
+- `--klucz NAZWA` (można powtórzyć): scala tylko te zmienne (klucz dostawcy z pliku konta, np. NUMES_API_KEY),
 - plik docelowy jest tylko dla właściciela (POSIX: 0600, Windows: ACL). Wartości nigdy nie są wypisywane.
 """
 
@@ -33,7 +34,8 @@ def parse(path: Path) -> dict[str, str]:
 
 def main(argv: list[str]) -> int:
     src, dst = Path(argv[0]), Path(argv[1])
-    updates = {k: v for k, v in parse(src).items() if v not in ("", '""', "''")}
+    tylko = {argv[i + 1] for i in range(2, len(argv) - 1) if argv[i] == "--klucz"}
+    updates = {k: v for k, v in parse(src).items() if v not in ("", '""', "''") and (not tylko or k in tylko)}
     lines = dst.read_text(encoding="utf-8").splitlines() if dst.exists() else []
     seen = set()
     for i, line in enumerate(lines):

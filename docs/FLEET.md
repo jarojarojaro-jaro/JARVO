@@ -171,6 +171,12 @@ Nakładka może mieć też własnych specjalistów bez `marka` (widzą całą wi
 reszcie floty wtyczka `jarvo-zgody` go blokuje ([zgody/README.md](../zgody/README.md)). Publiczna flota nie ma
 takiego agenta.
 
+Pole `model: {provider, default}` daje agentowi model spoza poziomów floty u dostawcy z `models.dostawcy` w
+`fleet.yaml` (np. Numes z darmowymi modelami). Działa tylko w instalacji z plikiem klucza tego dostawcy
+(`<dane>/jarvo/konfig/<plik_klucza>`): build wpisuje wtedy `providers:` do każdego profilu, a agentowi model,
+podagentów na tym samym modelu i `fallback_providers` z jego `model_tier` u dostawcy floty na początku, więc 429 albo
+błąd dostawcy przechodzi na flotę. Bez pliku klucza agent zostaje na `model_tier`.
+
 **Inżynier floty to dodatek instalacji.** Publiczny Jarvo nie zna nikogo, kto zmienia kod floty: czego nie zrobi sam
 (kod floty, konfiguracja agentów i Hermesa, `sudo`, plik poza jego zapisem), mówi właścicielowi jednym zdaniem razem
 z tym, co właściciel może zrobić (`jarvo update`, `jarvo doctor`, Ustawienia w panelu), i nie twierdzi, że przekazał

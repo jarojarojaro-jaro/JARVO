@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Agent może mieć własny model u dostawcy Numes (`models.dostawcy` w fleet.yaml, pole `model`), gdy instalacja ma plik klucza w `konfig/numes-konta/third.env`, a 429 albo błąd Numesa przechodzi na jego poziom u dostawcy floty.
 - Agent z przeglądarką zakłada nowe konto narzędziem `browser_vault_new_login`: sejf Hermesa tworzy hasło, zapisuje je dla strony i wpisuje w pola hasła, a agent widzi tylko uchwyt, więc rejestracja działa też w zadaniu bez okna.
 - Wynik pośredni większy niż 1 GB na serwerze albo InstaBox agent zgłasza właścicielowi z rozmiarem, ścieżką i pytaniem „usuwamy?”, a sam niczego nie kasuje.
 - Instalator przy chwilowym błędzie serwera pobierania próbuje 7 razy przez około minutę, więc krótka awaria GitHuba nie przerywa instalacji.

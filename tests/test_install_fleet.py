@@ -347,6 +347,27 @@ def flota_na(dane: Path, build: Path, *dodatki: str) -> install_fleet.Flota:
     return install_fleet.Flota(a, wypisz=lambda _t: None)
 
 
+def test_klucz_dostawcy_z_pliku_konta_w_konfig_do_glownego_env(tmp_path):
+    """BUILD.json `klucze_dostawcow` (Numes z fleet.yaml models.dostawcy): z pliku konta w konfig do głównego .env
+    trafia tylko `key_env`; brak pliku konta nic nie psuje."""
+    build, dane, konfig = tmp_path / "build", tmp_path / "dane", tmp_path / "konfig"
+    zbuduj(build)
+    manifest = json.loads((build / "BUILD.json").read_text(encoding="utf-8"))
+    manifest["klucze_dostawcow"] = {"numes": {"key_env": "NUMES_API_KEY", "plik_klucza": "numes-konta/third.env"}}
+    _pisz(build / "BUILD.json", json.dumps(manifest))
+    _pisz(konfig / "host.env", "OPENROUTER_API_KEY=or-test\n")
+    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build), "--natywnie",
+                                           "--sekrety", str(konfig)])
+    f = install_fleet.Flota(a, wypisz=lambda _t: None)
+    f.sprawdz()
+    f.profil_hosta()
+    assert "NUMES_API_KEY" not in _env(dane / ".env") and _env(dane / ".env")["OPENROUTER_API_KEY"] == "or-test"
+    _pisz(konfig / "numes-konta" / "third.env", "NUMES_API_KEY=numes-test\nNUMES_HASLO=tajne\n")
+    f.profil_hosta()
+    env = _env(dane / ".env")
+    assert env["NUMES_API_KEY"] == "numes-test" and "NUMES_HASLO" not in env
+
+
 def test_dowiazanie_wtyczki_i_jego_usuniecie(tmp_path):
     dane = tmp_path / "dane"
     _pisz(dane / "plugins" / "jarvo-zgody" / "plugin.yaml", "name: jarvo-zgody\n")

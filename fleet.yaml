@@ -54,6 +54,18 @@ models:
     openai-codex: {provider: commandcode, model: deepseek/deepseek-v4-pro}
     commandcode-anthropic: {provider: commandcode, model: deepseek/deepseek-v4-pro}
     commandcode: {provider: commandcode, model: deepseek/deepseek-v4-flash}
+  # dostawcy spoza rejestru Hermesa (API zgodne z OpenAI): build wpisuje ich do `providers:` w config.yaml każdego
+  # profilu tylko wtedy, gdy instalacja ma plik klucza `<dane>/jarvo/konfig/<plik_klucza>`; instalacja (install_fleet.py)
+  # scala z niego samą zmienną `key_env` do głównego .env, a share_keys.py rozdaje ją agentom. Bez pliku dostawcy nie
+  # ma, a agent z polem `model` na tym dostawcy zostaje na swoim `model_tier`.
+  dostawcy:
+    numes:                                  # Numes: darmowe modele (zmierzone 2026-12-01: tool calling tak, obraz nie)
+      api: https://api.numes.ai/api/v1
+      key_env: NUMES_API_KEY
+      plik_klucza: numes-konta/third.env
+      transport: chat_completions
+      models:
+        "deepseek/deepseek-v4.1-flash:free": {context_length: 1048576, supports_vision: false}
   media:
     image: openrouter                       # image_gen.provider (domyślny łańcuch modeli wtyczki)
     video: openrouter                       # video_gen.provider (domyślny model wtyczki)

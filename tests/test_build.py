@@ -1007,3 +1007,87 @@ def test_zgody_z_gory_w_profilu_czatu():
 def test_klucze_wzorcow_z_hermesa():
     klucze = build.klucze_wzorcow(Path(HERMES_SRC))
     assert {"script execution via heredoc", "script execution via -e/-c flag", "recursive delete", "execute_code"} <= set(klucze)
+
+
+# ---------------------------------------------------------------- dostawcy spoza Hermesa (fleet.yaml models.dostawcy)
+
+NUMES = "deepseek/deepseek-v4.1-flash:free"
+
+
+def _flota_z_modelem_wlasnym(konfig: Path | None):
+    """Flota publiczna, w której jarvo-web ma własny model na Numesie (jak Hacker w nakładce); `konfig` z plikiem
+    klucza albo bez niego."""
+    fleet = fl.load_fleet(nakladka=None, wlasni=None)
+    fleet.agents = [dataclasses.replace(a, model_wlasny={"provider": "numes", "default": NUMES})
+                    if a.name == "jarvo-web" else a for a in fleet.agents]
+    fleet.ustaw_dostepnych(konfig)
+    return fleet
+
+
+def _config_agenta(fleet, name: str, out: Path) -> dict:
+    protocol = (fl.REPO_ROOT / fleet.raw["shared"]["protocol"]).read_text(encoding="utf-8")
+    resolver = build.SourceResolver(EMPTY_LOCK, None, out / ".cache", {})
+    original = build.build_cron
+    build.build_cron = lambda *a, **k: 0
+    try:
+        build.build_agent(fleet, fleet.agent(name), out, EMPTY_LOCK, resolver, protocol, "/opt/jarvo/build", ENV, None, [])
+    finally:
+        build.build_cron = original
+    return fl.load_yaml(out / name / "config.yaml")
+
+
+def test_numes_z_kluczem_model_agenta_z_zapasem_floty_i_providers_w_kazdym_profilu(tmp_path):
+    konfig = tmp_path / "konfig"
+    (konfig / "numes-konta").mkdir(parents=True)
+    (konfig / "numes-konta" / "third.env").write_text("", encoding="utf-8")     # sama obecność pliku
+    fleet = _flota_z_modelem_wlasnym(konfig)
+    assert fleet.dostepni == {"numes"}
+    web, sherlock = _config_agenta(fleet, "jarvo-web", tmp_path), _config_agenta(fleet, "jarvo-sherlock", tmp_path)
+    poziom = {"provider": fleet.provider, "model": fleet.model_for("strong")}
+    assert web["model"] == {"provider": "numes", "default": NUMES}
+    assert web["fallback_providers"][0] == poziom and (fleet.fallback is None or fleet.fallback in web["fallback_providers"])
+    assert web["delegation"]["provider"] == "numes" and web["delegation"]["model"] == NUMES
+    assert web["delegation"]["fallback_providers"] == web["fallback_providers"]
+    # skarbiec zostaje u dostawcy floty, a obraz (Numes bez obrazu) opisuje model poziomu agenta u dostawcy floty
+    assert web["auxiliary"]["jarvo_wiedza"]["provider"] == fleet.provider
+    assert {k: web["auxiliary"]["vision"][k] for k in ("provider", "model")} == {"provider": fleet.provider,
+                                                                                 "model": fleet.model_for("strong")}
+    for cfg in (web, sherlock):
+        numes = cfg["providers"]["numes"]
+        assert numes["api"] == "https://api.numes.ai/api/v1" and numes["key_env"] == "NUMES_API_KEY"
+        assert "plik_klucza" not in numes and numes["models"][NUMES] == {"context_length": 1048576,
+                                                                         "supports_vision": False}
+    # agent bez własnego modelu: zestaw floty jak dotąd, bez dostawcy Numes w modelu i bez vision pomocniczego
+    assert sherlock["model"]["provider"] == fleet.provider and "vision" not in sherlock["auxiliary"]
+    assert "provider" not in sherlock["auxiliary"]["jarvo_wiedza"]
+
+
+def test_numes_bez_pliku_klucza_agent_zostaje_na_poziomie_floty(tmp_path):
+    fleet = _flota_z_modelem_wlasnym(tmp_path / "konfig")
+    assert fleet.dostepni == set()
+    web = _config_agenta(fleet, "jarvo-web", tmp_path)
+    assert web["model"] == {"provider": fleet.provider, "default": fleet.model_for("strong")}
+    assert "providers" not in web and "fallback_providers" not in web["delegation"]
+    assert web["auxiliary"] == {"jarvo_wiedza": {"model": fleet.model_for("frontier"),
+                                                 "timeout": build.CZAS_ZADANIA_WIEDZY}}
+
+
+def test_main_szuka_klucza_numesa_w_konfig_danych_i_zapisuje_go_w_build_json(tmp_path):
+    dane = tmp_path / "dane"
+    (dane / "jarvo" / "konfig" / "numes-konta").mkdir(parents=True)
+    (dane / "jarvo" / "konfig" / "numes-konta" / "third.env").write_text("", encoding="utf-8")
+    out = _main_bez_zrodel(tmp_path / "z", "--uklad", "natywny", "--system", "linux", "--dane", str(dane))
+    assert json.loads((out / "BUILD.json").read_text(encoding="utf-8"))["klucze_dostawcow"] == \
+        {"numes": {"key_env": "NUMES_API_KEY", "plik_klucza": "numes-konta/third.env"}}
+    assert fl.load_yaml(out / "profiles" / "jarvo-web" / "config.yaml")["providers"]["numes"]["key_env"] == "NUMES_API_KEY"
+    assert json.loads((_main_bez_zrodel(tmp_path / "bez") / "BUILD.json").read_text(encoding="utf-8"))[
+        "klucze_dostawcow"] == {}
+
+
+def test_model_agenta_z_nieznanym_dostawca_zatrzymuje_flote(tmp_path):
+    n = tmp_path / "nakladka"
+    (n / "profiles" / "jarvo-proba").mkdir(parents=True)
+    (n / "fleet.yaml").write_text("agents:\n  - name: jarvo-proba\n    kind: specialist\n    status: active\n"
+                                  "    model: {provider: nie-ma, default: x}\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="jarvo-proba"):
+        fl.load_fleet(nakladka=n, wlasni=None)

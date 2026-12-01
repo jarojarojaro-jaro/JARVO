@@ -433,6 +433,7 @@ class Flota:
         self.log = Log(wypisz)
         self.jd = self.dane / "jarvo"
         self.agenci: list[str] = []
+        self.klucze_dostawcow: dict[str, dict] = {}   # BUILD.json: dostawcy spoza Hermesa z plikiem klucza w konfig
         self.zmiany: list[dict] = []
         self.ostrzezenia: list[str] = []
         self.wtyczki: dict[str, str] = {}
@@ -617,6 +618,7 @@ class Flota:
         try:
             dane = json.loads(build_json.read_text(encoding="utf-8"))
             self.agenci = [str(a["agent"]) for a in dane["agents"]]
+            self.klucze_dostawcow = dict(dane.get("klucze_dostawcow") or {})
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise BladFloty(f"{build_json}: nie rozumiem listy agentów ({e}); zbuduj flotę ponownie.") from None
         self.dane.mkdir(parents=True, exist_ok=True)
@@ -754,6 +756,13 @@ class Flota:
         if self.sekrety is not None and (self.sekrety / "host.env").is_file():
             self.log.z_pliku(self.sekrety / "host.env")
             self.pomocnik("merge_env", [self.sekrety / "host.env", self.dane / ".env"])
+        # klucz dostawcy spoza Hermesa (fleet.yaml models.dostawcy) z pliku konta w konfig: sama zmienna `key_env`
+        # do głównego .env, agentom rozdaje ją share_keys.py; brak pliku = dostawcy nie ma (build go nie wpisał)
+        for dostawca in self.klucze_dostawcow.values():
+            plik = self.sekrety / str(dostawca.get("plik_klucza") or "") if self.sekrety is not None else None
+            if plik is not None and dostawca.get("key_env") and plik.is_file():
+                self.log.z_pliku(plik)
+                self.pomocnik("merge_env", [plik, self.dane / ".env", "--klucz", dostawca["key_env"]])
         if {str(p): spis(p) for p in pliki} != przed:
             self.zmiana("profil hosta")
         self.odswiez_prompty("host", self.dane, soul)

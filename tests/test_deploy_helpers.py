@@ -59,6 +59,16 @@ def test_merge_env_missing_source_is_noop(tmp_path):
     assert dst.read_text(encoding="utf-8") == "A=1\n"
 
 
+def test_merge_env_tylko_wskazany_klucz_z_pliku_konta(tmp_path, capsys):
+    src = tmp_path / "konto.env"
+    src.write_text("NUMES_API_KEY=numes-test\nNUMES_EMAIL=a@b.c\nNUMES_HASLO=tajne\n", encoding="utf-8")
+    dst = tmp_path / ".env"
+    dst.write_text("A=1\n", encoding="utf-8")
+    merge_env.main([str(src), str(dst), "--klucz", "NUMES_API_KEY"])
+    assert dst.read_text(encoding="utf-8") == "A=1\nNUMES_API_KEY=numes-test\n"
+    assert "numes-test" not in capsys.readouterr().out
+
+
 # ------------------------------------------------------------ merge_host_config
 
 def test_merge_host_config(tmp_path):

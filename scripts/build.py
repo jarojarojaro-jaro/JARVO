@@ -563,9 +563,12 @@ def base_tokens(fleet: fl.Fleet, agent: fl.Agent, runtime_build_dir: str, env: d
     aktualizacje = cel_aktualizacji(env)
     u = uklad or Uklad(build=runtime_build_dir)
     return {
-        "PROVIDER": fleet.provider,
-        "MODEL": fleet.model_for(agent.model_tier),
-        "DELEGATION_MODEL": fleet.model_for(agent.delegation_tier),
+        # model agenta: własny (pole `model`, dostawca z models.dostawcy z kluczem w tej instalacji) albo zestaw floty
+        # na poziomie model_tier; podagenci własnego modelu idą tym samym modelem (łańcuch zapasowy w delegation)
+        "PROVIDER": fleet.model_agenta(agent)[0],
+        "MODEL": fleet.model_agenta(agent)[1],
+        "DELEGATION_MODEL": fleet.model_agenta(agent)[1] if fleet.wlasny_aktywny(agent)
+        else fleet.model_for(agent.delegation_tier),
         "MODEL_FRONTIER": fleet.model_for("frontier"),
         "MODEL_STRONG": fleet.model_for("strong"),
         "MODEL_FAST": fleet.model_for("fast"),
@@ -1374,7 +1377,7 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
     if fl.PROTOCOL_MARKER not in soul:
         raise SystemExit(f"[{agent.name}] SOUL.md ani {fl.ZASADY_FILE} nie ma znacznika {fl.PROTOCOL_MARKER}")
     # kalibracja pod rodzinę modelu agenta (shared/calibration/, za oh-my-hermes): tuż po protokole floty
-    calibration = fl.calibration_section(fleet.model_for(agent.model_tier), agent.name == fleet.orchestrator)
+    calibration = fl.calibration_section(fleet.model_agenta(agent)[1], agent.name == fleet.orchestrator)
     soul = soul.replace(fl.PROTOCOL_MARKER, f"{fl.protocol_for(protocol, agent.name == fleet.orchestrator).strip()}\n\n{calibration}")
     if agent.name == fleet.orchestrator:
         soul = soul.replace(fl.ROSTER_MARKER, fl.render_roster_summary(fleet))
@@ -1440,6 +1443,21 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
                 if plat != "cron" and isinstance(ts, list) and TOOLSET_PULPIT not in ts:
                     ts.append(TOOLSET_PULPIT)
         cfg.setdefault("auxiliary", {})["jarvo_wiedza"] = {"model": fleet.model_for("frontier"), "timeout": CZAS_ZADANIA_WIEDZY}
+        # dostawcy spoza rejestru Hermesa z kluczem w tej instalacji (fleet.yaml models.dostawcy): w każdym profilu,
+        # klucz tylko jako nazwa zmiennej (key_env), wartość z .env profilu (share_keys.py)
+        if fleet.providers_hermesa():
+            cfg.setdefault("providers", {}).update(fleet.providers_hermesa())
+        if fleet.wlasny_aktywny(agent):
+            dostawca, model = fleet.model_agenta(agent)
+            # skarbiec zostaje na modelu frontier zestawu floty (decyzja właściciela), nie na modelu agenta
+            cfg["auxiliary"]["jarvo_wiedza"]["provider"] = fleet.provider
+            # podagenci z dostawcą przypiętym w delegation potrzebują własnego łańcucha zapasowego (inaczej błąd)
+            if isinstance(cfg.get("delegation"), dict) and cfg["delegation"].get("provider"):
+                cfg["delegation"]["fallback_providers"] = fleet.zapasowe(agent)
+            # model bez obrazu: opis zrzutu i vision_analyze robi model poziomu agenta u dostawcy floty (widzi obraz)
+            if ((fleet.dostawcy[dostawca].get("models") or {}).get(model) or {}).get("supports_vision") is False:
+                cfg["auxiliary"].setdefault("vision", {}).update(
+                    {"provider": fleet.provider, "model": fleet.model_for(agent.model_tier)})
         if agent.kind == "generalist":
             # skille specjalistów nakładki prywatnej: publiczny config wymienia tylko agentów repo (validate.py)
             sk = cfg.setdefault("skills", {})
@@ -1463,11 +1481,11 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
                 obecne = [str(k) for k in cfg.get("command_allowlist") or []]
                 cfg["command_allowlist"] = obecne + [k for k in WZORCE_SPECJALISTY if k not in obecne]
         zapisz(dest / "config.yaml", naglowek + "\n" + fl.dump_yaml(cfg))
-    # model zapasowy zestawu: agent nie milknie, gdy główny model odmówi (np. poza planem)
-    if fleet.fallback and (dest / "config.yaml").exists():
-        fb = fleet.fallback
+    # model zapasowy: agent nie milknie, gdy główny model odmówi (np. poza planem albo 429 dostawcy własnego modelu)
+    if fleet.zapasowe(agent) and (dest / "config.yaml").exists():
         with (dest / "config.yaml").open("a", encoding="utf-8", newline="\n") as f:
-            f.write(f'\nfallback_providers:\n  - provider: "{fb["provider"]}"\n    model: "{fb["model"]}"\n')
+            f.write("\nfallback_providers:\n" + "".join(f'  - provider: "{fb["provider"]}"\n    model: "{fb["model"]}"\n'
+                                                       for fb in fleet.zapasowe(agent)))
 
     # wzorce misji Jarva dla agentów nakładki prywatnej (wzorce.md) na końcu dispatch-playbook, z tokenami jak reszta
     wzorce = fl.wzorce_nakladki(fleet.nakladka) if agent.name == fleet.orchestrator else ""
@@ -1572,6 +1590,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Dostawca z aplikacji: {env['JARVO_MODEL_PROVIDER']}")
     fleet.apply_model_overrides(env)
     print(f"Modele: {fleet.provider} · " + ", ".join(f"{t}={m}" for t, m in fleet.tiers.items()))
+    # dostawcy spoza rejestru Hermesa (models.dostawcy): tylko z plikiem klucza w <dane>/jarvo/konfig tej instalacji
+    konfig = Path(sciezki_floty(fleet, uklad)["JARVO_DIR"]) / "konfig"
+    if fleet.dostawcy:
+        dostepni = fleet.ustaw_dostepnych(konfig)
+        print("Dostawcy spoza Hermesa: " + ", ".join(f"{n} ({'jest klucz' if n in dostepni else 'bez pliku klucza'})"
+                                                     for n in sorted(fleet.dostawcy)))
     if uklad.natywny:
         print(f"Układ natywny ({uklad.system}): dane {uklad.dane}, program {uklad.bin.rsplit('/', 1)[0]}, "
               f"Python skryptów {uklad.py}")
@@ -1686,6 +1710,9 @@ def main(argv: list[str] | None = None) -> int:
         "nakladka": nakladka,
         # JARVO_MODEL_PROVIDER z jarvo.env przy tym buildzie: aplikacja zapisuje go jako `nad` przy wyborze dostawcy
         "modele": {"env": provider_env, "dostawca": fleet.provider, "z_aplikacji": z_aplikacji},
+        # dostawcy spoza Hermesa z kluczem: install_fleet.py scala `key_env` z konfig/<plik_klucza> do głównego .env
+        "klucze_dostawcow": {n: {"key_env": fleet.dostawcy[n]["key_env"], "plik_klucza": fleet.dostawcy[n]["plik_klucza"]}
+                             for n in sorted(fleet.dostepni)},
         "plugins": wtyczki,
         "vendored": report,
         **({"bez_zrodel": sorted(resolver.pomin)} if resolver.pomin else {}),
