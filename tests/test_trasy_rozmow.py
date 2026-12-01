@@ -671,7 +671,10 @@ def test_eksport_wielu_rozmow(swiat):
     pliki = archiwum({"rozmowcy": "f:jarvo,s:nie-ma", "agenci": "test-e2e-a,test-e2e-b"})
     assert list(pliki) == ["rozmowa-jarvo.md", "rozmowa-zloty-klos.md", "rozmowa-zloty-klos-2.md"]
     assert all(t.startswith("# ") for t in pliki.values())
-    assert "druga prośba" in pliki["rozmowa-zloty-klos.md"] and "pierwsza prośba" in pliki["rozmowa-zloty-klos-2.md"]
+    # kolejność plików idzie za aktywnością rozmów (odpowiedzi agentów przychodzą w dowolnej kolejności), więc
+    # sprawdzamy, że każda rozmowa jest w archiwum cała, a nie który plik dostał „-2”
+    dwie = [t for n, t in pliki.items() if n != "rozmowa-jarvo.md"]
+    assert sorted(("Odpowiedź: pierwsza prośba" in t, "Odpowiedź: druga prośba" in t) for t in dwie) == [(False, True), (True, False)]
     assert list(archiwum({"pozostale": "1"})) == ["rozmowa-zloty-klos.md", "rozmowa-zloty-klos-2.md"]   # bez rozmówcy
 
     assert swiat.k.delete(f"{P}/rozmowy/{b['watek']['id']}").status_code == 204                      # kosz odpada
@@ -767,6 +770,8 @@ def test_zwykla_rozmowa_bez_roli_koordynatora(swiat):
     t = swiat.k.get(f"{P}/rozmowy/{wid}/eksport").text
     assert t.startswith("# Szybkie pytanie\n") and "zwykła rozmowa" in t.splitlines()[2]
     assert "ile to dwa plus dwa?" in t and "**Test A** ·" in t
+    # odpowiedź tury zwykłej podpisana jak w dymku, tura po @jarvo nazwą agenta
+    assert t.count("**Zwykła rozmowa** ·") == 3 and t.count("**Jarvo** ·") == 1, t
     assert swiat.k.patch(f"{P}/rozmowy/{wid}", json={"archiwum": True}).status_code == 200
     r = swiat.k.get(f"{P}/eksport/rozmowy", params={"pozostale": "1"})
     assert r.status_code == 200 and "ile to dwa plus dwa?" in r.text
@@ -775,6 +780,15 @@ def test_zwykla_rozmowa_bez_roli_koordynatora(swiat):
     assert n["watek"]["czat"] is False
     assert "instructions" not in tura("jarvo", 6)
     swiat.do_stanu(n["przebiegi"][0]["id"], "gotowe")
+    # archiwum ZIP (Ustawienia › Eksport, pozostałe rozmowy): ten sam podpis w pliku zwykłej rozmowy
+    import io
+    import zipfile
+    r = swiat.k.get(f"{P}/eksport/rozmowy", params={"pozostale": "1"})
+    pliki = zipfile.ZipFile(io.BytesIO(r.content))
+    tresci = {n_: pliki.read(n_).decode("utf-8") for n_ in pliki.namelist()}
+    [czat_md] = [x for x in tresci.values() if "zwykła rozmowa ·" in x.splitlines()[2]]
+    assert czat_md.count("**Zwykła rozmowa** ·") == 3 and "**Jarvo** ·" in czat_md
+    assert all("**Zwykła rozmowa**" not in x for x in tresci.values() if x is not czat_md)
 
 
 def test_agenci_z_uchwytami_i_testowymi(swiat):

@@ -1142,7 +1142,8 @@ innych kanałów etap 6.
   floty. Wątek zwykłej rozmowy ma w pasku znak iskry z podpisem
   „Zwykła rozmowa”, w kompozytorze „Do: Zwykła rozmowa” (lista z tą pozycją na górze) i podpowiedź pod polem; tytuł,
   przypięcie, archiwum, kosz i eksport jak każdy wątek („Inne rozmowy”, Ustawienia › Eksport jako pozostałe rozmowy;
-  nagłówek pliku „Eksport rozmowy z Jarva · zwykła rozmowa”). Panel pamięta ostatni wybór **Do:** nowej rozmowy na
+  nagłówek pliku „Eksport rozmowy z Jarva · zwykła rozmowa”, odpowiedzi tur zwykłych podpisane „Zwykła rozmowa”, a tury
+  po wzmiance nazwą agenta; opis w liście **Do:** zawija się do dwóch linii). Panel pamięta ostatni wybór **Do:** nowej rozmowy na
   urządzeniu (`localStorage` `jarvo.do.v1`: zwykła rozmowa albo agent, który dalej jest we flocie; × i Esc cofają
   wybór agenta do Jarva); świeża instalacja = Jarvo. `#/nowa/<agent>` (też „Napisz” u Jarva w Ustawieniach › Zespół)
   ustawia tego agenta bez zmiany pamięci; skrót nowej rozmowy bez zmian.

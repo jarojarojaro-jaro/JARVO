@@ -267,7 +267,8 @@ def eksport_md(tytul: str, pozycje: list[dict], nazwy: dict[str, str], *, teraz:
     for p in pozycje:
         rodzaj, tekst = p.get("rodzaj"), (p.get("tekst") or "").strip()
         if rodzaj in ("wlasciciel", "agent", "rutyna"):
-            kto = "Ty" if rodzaj == "wlasciciel" else nazwy.get(p.get("agent") or "", p.get("agent") or "Agent")
+            kto = "Ty" if rodzaj == "wlasciciel" else "Zwykła rozmowa" if p.get("czat") else \
+                nazwy.get(p.get("agent") or "", p.get("agent") or "Agent")       # tura zwykłej rozmowy jak w dymku
             tryb = " · bezpośrednio" if p.get("tryb") == "bezposrednio" else ""
             if rodzaj == "rutyna":
                 tryb = f" · {(p.get('rutyna') or {}).get('nazwa') or 'rutyna'}"

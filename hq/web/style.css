@@ -1993,6 +1993,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-opcja-ag { display: flex; align-items: center; gap: 10px; padding: 6px 8px; cursor: pointer; }
 .j-opcja-ag.is-aktywna { background: var(--j-tlo-3); box-shadow: inset 2px 0 0 var(--j-akcent); }
 .j-opcja-ag.is-czat { border-bottom: 1px solid var(--j-linia); margin-bottom: 4px; }
+.j-opcja-ag.is-czat small { white-space: normal; }
 .j-opcja-t { flex: 1; min-width: 0; display: grid; }
 .j-opcja-t b { font-size: 13.5px; font-weight: 600; color: var(--j-tekst); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .j-opcja-t small { font-size: 12px; color: var(--j-tekst-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
