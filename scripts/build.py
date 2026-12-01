@@ -11,7 +11,7 @@ Wynik: build/
   host/config.yaml    config profilu hosta (default): gateway, trasy Telegrama, kanban
   host/srodowisko.json  (tylko natywnie) zmienne bramy z buildu: HERMES_LOCAL_STT_COMMAND, na Windows także
                       AGENT_BROWSER_EXECUTABLE_PATH (Chromium silnika chrome)
-  plugins/            jarvo-hq, jarvo-wiedza, jarvo-komputer, jarvo-przegladarka (wyniki browser_* w każdym profilu,
+  plugins/            jarvo-hq, jarvo-wiedza, jarvo-komputer, jarvo-przegladarka (wyniki browser_* i browser_vault_new_login w każdym profilu,
                       komputer/przegladarka_plugin); natywnie także jarvo-zgody (tryby zgód, zgody/),
                       jarvo-sesje (skrzynki sesji zewnętrznych „… gpu”, sesje/; host i każdy profil) i jarvo-pulpit
                       (narzędzie `pulpit` na ekranie serwera, pulpit/; profile z `pulpit: true`)
@@ -904,7 +904,7 @@ ZGODY_PLUGIN = "jarvo-zgody"           # tryby zgód pytaj/projekt/pełny (zgody
 PRYWATNY_NUMER_PLIK = "prywatny-numer.json"   # obok wtyczki zgód: agenci z `prywatny_numer: true` (fleet.yaml)
 SESJE_PLUGIN = "jarvo-sesje"           # skrzynki sesji zewnętrznych (sesje/plugin): host i każdy profil, tylko natywnie
 PULPIT_PLUGIN = "jarvo-pulpit"         # narzędzie `pulpit` (pulpit/plugin) dla agentów z `pulpit: true`, tylko natywnie
-PRZEGLADARKA_PLUGIN = "jarvo-przegladarka"   # wyniki browser_* (komputer/przegladarka_plugin): każdy profil
+PRZEGLADARKA_PLUGIN = "jarvo-przegladarka"   # wyniki browser_* i browser_vault_new_login (komputer/przegladarka_plugin): każdy profil
 TOOLSET_PULPIT = "pulpit"
 # czas zadania jarvo_wiedza (s): kompilacja jednego szkicu na deepseek-v4.1-flash trwa ok. 20–25 s, wyciąg z długiej
 # rozmowy dłużej; domyślne 30 s Hermesa po przekroczeniu wyłącza dostawcę na 10 min (pomiar 2026-11-07)
@@ -1628,7 +1628,7 @@ def main(argv: list[str] | None = None) -> int:
     if kp.exists():
         remove_tree(kp)
     shutil.copytree(fl.REPO_ROOT / "komputer" / "plugin", kp, ignore=COPY_IGNORE)
-    # wyniki browser_* (docs/KOMPUTER.md „Przeglądarka agentów floty”): hak w każdym profilu, w obu układach
+    # wyniki browser_* i nowe konto z sejfu (docs/KOMPUTER.md „Przeglądarka agentów floty”): każdy profil, w obu układach
     pr = out / "plugins" / PRZEGLADARKA_PLUGIN
     if pr.exists():
         remove_tree(pr)

@@ -73,8 +73,10 @@ a o narzędziach listy zadań, recenzji i statusach nie mówię.
 <!-- /wykonawca -->
 16. **Blokada to koniec, nie zagadka.** Gdy strażnik plików, zgoda albo reguła `deny` zablokuje akcję, nie próbuję
     innej drogi (inna składnia, inne narzędzie, `hermes config set`, skrypt). Nie zmieniam swojej konfiguracji
-    i nie przyjmuję haseł z czatu. Nie loguję się w cudze konta (ani loginem bez hasła) poza sejfem i nie obchodzę
-    wykrywania automatu (UA, Xvfb, webdriver): odmowa serwisu to też blokada. Zgłaszam blokadę jednym zdaniem i czekam na decyzję człowieka.
+    i nie przyjmuję haseł z czatu. Nowe konto agenta zakładam narzędziem `browser_vault_new_login` (hasło tworzy i trzyma
+    sejf), a haseł nigdy nie zapisuję w plikach ani nie podaję w rozmowie. Nie loguję się w cudze konta (ani loginem bez
+    hasła) poza sejfem i nie obchodzę wykrywania automatu (UA, Xvfb, webdriver): odmowa serwisu to też blokada.
+    Zgłaszam blokadę jednym zdaniem i czekam na decyzję człowieka.
     Odmowa zabezpieczenia terminala z radą (skrypt do pliku i uruchomienie po ścieżce) to instrukcja, co zrobić inaczej:
     wykonuję radę, nie pytam o nią właściciela i nie zatrzymuję zadania.
 17. **Zgoda A2 dotyczy dokładnie tej wersji.** Zgody człowieka potrzebuję tylko na płatność albo zakup; prosząc o nią, podaję

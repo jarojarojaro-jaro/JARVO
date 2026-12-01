@@ -665,7 +665,30 @@ tekstu, napisów z ekranu i adresów).
 - macOS: Hermes f97608f uruchamia demona bounded tylko z `CuaDriver.app`, którego ścieżka niesie polecenie
   sterownika, więc `serve` przez bramkę wymaga tam zmiany po stronie Hermesa.
 
-## 10. Źródła
+## 10. Przeglądarka agentów floty
+
+Agenci z toolsetem `browser` (każdy specjalista z przeglądarką, Jarvo w `cli`) pracują w przeglądarce Hermesa, nie na
+Komputerze Jarva. Wtyczka `jarvo-przegladarka` (`komputer/przegladarka_plugin`, włączona w każdym profilu przez
+`scripts/build.py`) daje im dwie rzeczy:
+
+- **Wyniki `browser_*` po polsku** (hak `transform_tool_result`): `browser_navigate` bez rad o planie Browserbase
+  i z rozpoznaniem blokady antybotowej po treści strony (droga floty: telefon, potem `kanban_block`), a `browser_click`,
+  `browser_press` i `browser_back` z widokiem strony po ustaleniu (`stan_po`).
+- **Nowe konto agenta z hasłem z sejfu**: narzędzie `browser_vault_new_login` (toolset `browser`, ta sama bramka
+  dostępności co `browser_vault_*` Hermesa). Na stronie rejestracji agent podaje `identifier` (e-mail albo login konta
+  agenta), opcjonalnie `label`, `dlugosc` (domyślnie 24, 12 do 64) i `znaki` (domyślnie tak: litery, cyfry i symbole
+  `-_.!@#%+=`; `false` = tylko litery i cyfry). Narzędzie tworzy hasło (`secrets`), zapisuje je w lokalnym sejfie
+  Hermesa profilu jako wpis `login` przypięty do originu strony (`identifier_type`, `identifier`, `password`) i wpisuje
+  je w każde widoczne pole hasła (hasło i powtórzenie) kanałem `browser_vault_fill`: inspekcja pól skryptem bez
+  sekretu, wpis tylko przez gniazdo CDP nadzorcy (nigdy przez argumenty CLI), z originem sprawdzonym w tym samym
+  skrypcie i bajtami hasła zgłoszonymi do redakcji wyników przeglądarki. Wynik to tylko `success`, `handle`, `origin`,
+  `identifier`, `wypelnione_pola` i `next`; hasło nie trafia do argumentów, wyniku, historii sesji, dziennika ani tekstu
+  błędu. Bez pola hasła na stronie nic nie jest zapisane, a wpis, którego strona nie przyjęła, jest usuwany. Później
+  agent loguje się zwykłym `browser_vault_fill` z uchwytem; dotąd `browser_vault_save_login` pytał właściciela o hasło
+  i w sesji bez okna (kanban, API) kończył się `prompt_unavailable`. Zasada dla agentów stoi w kontrakcie zlecenia
+  (`shared/protocol/kontrakt-zlecenia.md`, punkt 16).
+
+## 11. Źródła
 
 | Źródło | Licencja | Stan |
 |---|---|---|
