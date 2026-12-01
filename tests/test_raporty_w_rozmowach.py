@@ -5,6 +5,7 @@ rozmówcy jako pozycja `rutyna` raz, cisza nigdy, temat z trasą zostaje lustru 
 Prawdziwe rozmowy.db, archiwum raportów i tematy; brama i przeglądarka to atrapy."""
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -108,7 +109,8 @@ def test_raport_rutyny_bez_sesji_tematu_raz_w_watku_rozmowcy(swiat):
     # agent nie ma raportu w swojej sesji panelu: blok kontekstu niesie go linią systemu z plikiem raportu
     kontekst = sc.pozycje_kontekstu(db, Czytnik(), sklep)
     assert kontekst[0]["rodzaj"] == "system" and kontekst[0]["tekst"].startswith("raport rutyny „Terminy”: 📅")
-    assert kontekst[0]["pliki"][0].endswith("profiles/jarvo-sklep/cron/output/sklep-terminy/2026-11-25_08-35-30.md")
+    assert Path(kontekst[0]["pliki"][0]).as_posix().endswith(
+        "profiles/jarvo-sklep/cron/output/sklep-terminy/2026-11-25_08-35-30.md")
 
     # temat z trasą bramy (lustro Hermesa już na osi) i koordynator: bez wpisu
     for klucz in ("f:jarvo-salon", "f:jarvo"):

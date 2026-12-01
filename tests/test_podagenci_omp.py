@@ -166,7 +166,30 @@ def test_stare_nieczytane_az_do_wznowienia_i_pominiete_pliki(katalog, inotify):
     k.zamknij()
 
 
+def test_nowy_podagent_w_tym_samym_ziarnie_mtime_katalogu(katalog, monkeypatch):
+    """mtime katalogu ma ziarno zegara systemu plików (Windows ok. 16 ms, HFS+ 1 s): transkrypt utworzony w tym samym
+    ziarnie co poprzedni tik go nie zmienia, a podagent ma być widoczny w następnym tiku (CI Windows 30.11: test
+    pracy podagenta padał co któryś bieg). Przegląd o ZIARNO_S późniejszy niż mtime jest pewny i się nie powtarza."""
+    teraz = time.time()
+    k = po.Katalog(katalog, inotify=False, proc=None)
+    assert k.tik(teraz) is False
+    przed = os.stat(katalog).st_mtime_ns
+    p = nowy(katalog, "WZiarnie", teraz - 30)
+    dopisz(p, linia("narzedzie", teraz - 5, nazwa="bash"))
+    os.utime(katalog, ns=(przed, przed))                            # jak plik utworzony w tym samym ziarnie
+    assert k.tik(teraz) is True and nazwy(k) == ["WZiarnie"]
+    przeglady, prawdziwy = [], os.scandir
+    monkeypatch.setattr(po.os, "scandir", lambda *a, **kw: (przeglady.append(a), prawdziwy(*a, **kw))[1])
+    pozniej = przed / 1e9 + po.ZIARNO_S + 1
+    assert k.tik(pozniej) is False and len(przeglady) == 1          # ostatni przegląd był jeszcze w ziarnie
+    assert k.tik(pozniej) is False and len(przeglady) == 1          # ten już po nim: katalog bez zmian, bez przeglądu
+    k.zamknij()
+
+
+@pytest.mark.posix_only
 def test_martwy_proces_bez_session_exit(katalog, tmp_path):
+    """Atrapa linuksowego /proc/<pid>/fd z dowiązań symbolicznych (na macOS tylko jako atrapa). Windows nie ma /proc,
+    a `os.readlink` oddaje tam cel z przedrostkiem `\\\\?\\`, więc ta atrapa nie pokazuje niczego, co kod tam spotka."""
     teraz = time.time()
     p = nowy(katalog, "Zabity", teraz - 600)
     dopisz(p, linia("narzedzie", teraz - 300, nazwa="bash"))

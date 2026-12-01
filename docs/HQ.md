@@ -1576,7 +1576,7 @@ strumienia `flota.os`; baza i źródła po stronie serwera opisuje rozdział zbi
 Zaplecze widoku `#/os` (`hq/plugin/os_floty.py`, testy `tests/test_os_floty.py`). Każde zlecenie dowolnego agenta to
 jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy składa panel ze źródeł.
 
-- **Baza** `<dane>/jarvo/state/os-floty.db` (WAL, 0600): tabela `zadania` (id, rodzaj, agent, zlecil, kanal, tytul,
+- **Baza** `<dane>/jarvo/state/os-floty.db` (WAL, 0600, na Windows lista dostępu tylko dla właściciela): tabela `zadania` (id, rodzaj, agent, zlecil, kanal, tytul,
   prompt, stan, start_at, koniec_at, wynik, wynik_pelny, wywolania, zasoby JSON, rodzic, watek_id, klucz,
   zmieniono_at, szukaj) i `stan` (znaczniki ostatnio przeczytanego per źródło). Pisze tylko zbieracz; trasy, CLI i hak czytają
   `mode=ro`. `klucz` to klucz zadania jak u strażnika telefonu (zgody/plugin `_klucz_zadania`): `sesja:<session_id>`

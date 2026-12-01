@@ -288,8 +288,10 @@ def test_host_routes_missing_ids_are_reported(tmp_path):
 
 
 def _teksty_agentow(build_dir: Path) -> list[Path]:
-    """SOUL (postać + zasady + rdzeń mapy), skille i pliki tożsamości w skarbcu (SOUL, ZASADY, MAPA po podstawieniu)."""
-    return [p for wzor in ("profiles/*/SOUL.md", "profiles/*/skills/**/SKILL.md", "wiedza/tozsamosc/**/*.md")
+    """SOUL (postać + zasady + rdzeń mapy), skille, pliki tożsamości w skarbcu (SOUL, ZASADY, MAPA po podstawieniu)
+    i kopia SOUL i ZASADY dla Mózgu (`wiedza/repo`)."""
+    return [p for wzor in ("profiles/*/SOUL.md", "profiles/*/skills/**/SKILL.md", "wiedza/tozsamosc/**/*.md",
+                           "wiedza/repo/profiles/*/SOUL.md", f"wiedza/repo/profiles/*/{fl.ZASADY_FILE}")
             for p in sorted(build_dir.glob(wzor))]
 
 
@@ -305,7 +307,7 @@ def test_build_bez_nakladki_odmienia_wlasciciela(kontener_main):
                   for m in zle.finditer(p.read_text(encoding="utf-8"))]
     assert znalezione == []
     razem = "\n".join(p.read_text(encoding="utf-8") for p in teksty)
-    for zdanie in ("prawa ręka właściciela", "Do właściciela: „zadanie”", "podaję właścicielowi tylko",
+    for zdanie in ("prawa ręka właściciela", "Do właściciela: „zadanie”", "podaję właścicielowi tylko", "„Ty” to właściciel;",
                    "Z właścicielem po polsku", "USER.md o właścicielu; właściciel zmienia", "Szefem jest właściciel:"):
         assert zdanie in razem, zdanie
 
@@ -340,7 +342,7 @@ def test_formy_imienia_wlasciciela_z_nakladki(tmp_path, wlasciciel, formy):
     jarvo = (out / "jarvo" / "SOUL.md").read_text(encoding="utf-8")
     lowca = (out / "jarvo-lowca" / "SOUL.md").read_text(encoding="utf-8")
     mapa = build.render_tokens((fl.PROFILES_DIR / "jarvo-lowca" / "MAPA.md").read_text(encoding="utf-8"), tokeny)
-    assert f"prawa ręka {formy['D']}" in jarvo and f"podaję {formy['C']} tylko" in jarvo
+    assert f"prawa ręka {formy['D']}" in jarvo and f"podaję {formy['C']} tylko" in jarvo and "„Ty” to Ada, właściciel;" in jarvo
     assert f"Z {formy['N']} po polsku" in lowca and f"Do {formy['D']}: „zadanie”" in lowca
     assert "Szefem jest Ada:" in lowca and f"USER.md o {formy['MS']}; Ada zmienia" in mapa
     assert "właściciel" not in mapa and "@@WLASCICIEL" not in jarvo + lowca + mapa

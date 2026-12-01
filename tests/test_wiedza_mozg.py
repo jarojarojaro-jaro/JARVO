@@ -222,6 +222,16 @@ def test_szkic_z_user_md_trafia_do_user(dane):
 
 # --------------------------------------------------------------- zapis pamięci z Mózgu (GET/PUT /pamiec)
 
+def test_pamiec_z_koncami_linii_windows(tmp_path):
+    """Hermes zapisuje pamięć w trybie tekstowym, na Windows z CRLF (także w separatorze wpisów) i tak samo ją czyta;
+    Mózg czytał bajty i pokazywał tam całą pamięć jako jeden wpis, którego nie dało się zapisać z powrotem."""
+    plik = tmp_path / "MEMORY.md"
+    plik.write_bytes("Patrol co 30 minut\r\n§\r\nBrief o 07:50\r\ndruga linia".encode())
+    p = w.czytaj_pamiec(plik)
+    assert p["wpisy"] == ["Patrol co 30 minut", "Brief o 07:50\ndruga linia"]
+    assert p["uzyte"] == len("Patrol co 30 minut\n§\nBrief o 07:50\ndruga linia")
+
+
 def test_pamiec_get_put_409_limit_i_bledy(dane):
     sk, d, profil = dane["sk"], dane["dane"], dane["profil"]
     panel = pm.Panel(sk.root, sk.stan, repo=dane["tmp"] / "repo", dane=d)
@@ -230,7 +240,9 @@ def test_pamiec_get_put_409_limit_i_bledy(dane):
     assert g["memory"]["wpisy"] == ["Patrol co 30 minut", "Brief o 07:50"] and g["memory"]["limit"] == 300
     assert g["user"]["limit"] == 200 and g["user"]["uzyte"] == len("JARO pisze krótko") and g["user"]["wersja"]
     r = panel.zapisz_pamiec("memory", ["Patrol co 30 minut", " Brief o 08:00 ", "Nowy wpis\nw dwóch liniach"], g["memory"]["wersja"])
-    assert (profil / "memories" / "MEMORY.md").read_bytes() == "Patrol co 30 minut\n§\nBrief o 08:00\n§\nNowy wpis\nw dwóch liniach".encode()
+    # zapis tekstowy jak w Hermesie (utils.atomic_write_text): końce linii systemu, na Windows CRLF
+    assert (profil / "memories" / "MEMORY.md").read_bytes() == (
+        "Patrol co 30 minut\n§\nBrief o 08:00\n§\nNowy wpis\nw dwóch liniach".replace("\n", os.linesep).encode())
     assert r["wpisy"][1] == "Brief o 08:00" and r["wersja"] != g["memory"]["wersja"]
     assert "- Nowy wpis\n  w dwóch liniach" in sk.wczytaj("jarvo/pamięć jarva").tresc               # lustro od razu
     assert "add memory: Brief o 08:00" in (sk.root / "skrzynka" / "pamiec-jarvo.md").read_text(encoding="utf-8")

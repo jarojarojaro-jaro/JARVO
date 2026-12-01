@@ -1123,12 +1123,14 @@ class Sesja:
 
     def prowadz(self, t: Tura) -> None:
         start = time.time()
-        rdzen.zapisz_stan(self.w, tura={"id": t.id, "pid": self.rpc.pid if self.rpc else None, "start": start,
-                                        "klucze": t.klucze(), "sama": t.sama})
         try:
             with t.plik.open("a", encoding="utf-8") as f:
                 t.f = f
                 try:
+                    # stan dostaje turę dopiero pod tą obsługą: SIGTERM tuż po zapisie też kończy plik tury linią
+                    # `koniec` (inaczej panel czekał na turę, której nikt już nie prowadził)
+                    rdzen.zapisz_stan(self.w, tura={"id": t.id, "pid": self.rpc.pid if self.rpc else None,
+                                                    "start": start, "klucze": t.klucze(), "sama": t.sama})
                     while not t.koniec:
                         if self.rpc is None:
                             t.padl(0, "")

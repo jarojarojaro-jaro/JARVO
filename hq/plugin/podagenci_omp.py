@@ -21,9 +21,10 @@ Bez `/proc` (macOS) przerwany po BEZ_PROC_S ciszy.
 
 Koszt (zmierzony, docs/HQ.md): tik bez zmian to `stat` katalogu podagentów i transkryptów „gorących” (pracuje albo
 ruch w ostatnich GORACE_S) plus kawałek pozostałych (cały katalog obchodzony w ZIMNE_OBIEG_S: wznowiony stary
-podagent też jest widoczny); nazwy z `scandir` tylko po zmianie mtime katalogu (nowy podagent). Zmieniony transkrypt =
-odczyt od ostatniego bajtu (pierwszy raz: ostatnie OKNO_START bajtów), z linii tylko początek i koniec (typ, rola,
-narzędzie, `stopReason`), bez parsowania JSON i bez treści.
+podagent też jest widoczny); nazwy z `scandir` tylko po zmianie mtime katalogu (nowy podagent) i w kolejnych tikach,
+dopóki przegląd nie jest o ZIARNO_S późniejszy niż ta zmiana (mtime ma ziarno zegara systemu plików). Zmieniony
+transkrypt = odczyt od ostatniego bajtu (pierwszy raz: ostatnie OKNO_START bajtów), z linii tylko początek i koniec
+(typ, rola, narzędzie, `stopReason`), bez parsowania JSON i bez treści.
 
 Kontrakt dla panelu:
 
@@ -56,6 +57,7 @@ STARY_S = 6 * 3600.0        # przy pierwszym spojrzeniu ogon czytany tylko w tra
 CISZA_S = 120.0             # pracuje, a transkrypt stoi tyle: czy proces omp jeszcze trzyma plik
 SPRAWDZ_S = 60.0            # sprawdzenie procesów najwyżej raz na tyle (na katalog)
 BEZ_PROC_S = 3 * 3600.0     # bez /proc: tyle ciszy w pracy = przerwany
+ZIARNO_S = 2.0              # najgrubsze ziarno mtime katalogu (zegar Windows ok. 16 ms, HFS+ 1 s, FAT 2 s)
 OKNO_START = 64 * 1024      # pierwszy odczyt (i po podmianie pliku): koniec transkryptu
 OKNO_MAKS = 4 * 1024 * 1024  # najdłuższy odczyt naraz (przyrost większy = sam koniec)
 GLOWA = 4096                # nagłówek `session` (czas startu) w pierwszych bajtach
@@ -237,6 +239,7 @@ class Katalog:
         self._in: _Inotify | None = None
         self._jest = False                    # katalog istnieje (ostatni tik)
         self._mtime: int | None = None
+        self._przeglad_t = 0.0                # czas ostatniego przeglądu nazw (zegar tiku)
         self._podagenci: dict[str, Podagent] = {}
         self._gorace: dict[str, Podagent] = {}      # pracuje albo ruch w GORACE_S (bez inotify: `stat` w każdym tiku)
         self._zimne: list[str] = []                  # reszta (bez inotify: kawałek na tik, cały w ZIMNE_OBIEG_S)
@@ -316,8 +319,11 @@ class Katalog:
             else:                                    # obserwacja od teraz: stan całego katalogu raz, potem zdarzenia
                 return self._przeglad(teraz) | self._wszystkie(teraz)
         zmiana = False
-        if mt != self._mtime:
-            self._mtime = mt
+        # plik utworzony w tym samym ziarnie mtime co poprzedni przegląd nie zmienia mtime katalogu (Windows: nowy
+        # podagent tuż po tiku zostawał niewidoczny do następnej zmiany katalogu), więc przegląd zrobiony wcześniej
+        # niż ZIARNO_S po mtime powtarzamy w następnym tiku
+        if mt != self._mtime or self._przeglad_t - mt / 1e9 < ZIARNO_S:
+            self._mtime, self._przeglad_t = mt, teraz
             zmiana = self._przeglad(teraz)
         for p in list(self._gorace.values()):
             zmiana |= self._sprawdz(p, teraz)

@@ -77,6 +77,9 @@ def test_dziennik_ostatnie_linie_utajnione(swiat):
     assert len(linie) == 40 and linie[0] == "linia 61" and linie[-2] == "linia 99"
     assert KLUCZ not in linie[-1] and M.ochrona.UKRYTE in linie[-1]
     assert swiat.k.get(f"{P}/rozmowy/{wid}/podagenci/{DID}/1").json() == {"linie": []}   # jeszcze bez dziennika
+    # dziennik pisany na Windows w trybie tekstowym ma końce linii CRLF: linie bez znaku powrotu karetki
+    (k / "task-1.log").write_bytes(b"pierwsza\r\ndruga\r\n")
+    assert M.obserwator.ogon_dziennika(k, 1) == ["pierwsza", "druga"]
 
 
 @pytest.mark.parametrize("did, nr", [("..", "0"), ("deleg_83f69bbe%2F..", "0"), (DID, "..%2Fmanifest.json"),

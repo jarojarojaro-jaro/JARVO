@@ -134,10 +134,10 @@ def _powershell() -> str | None:
     return shutil.which("powershell") if WINDOWS else shutil.which("pwsh")
 
 
-def _ps(polecenie: str, env: dict | None = None) -> subprocess.CompletedProcess:
-    ps = _powershell()
+def _ps(polecenie: str, env: dict | None = None, program: str | None = None) -> subprocess.CompletedProcess:
+    ps = shutil.which(program) if program else _powershell()
     if ps is None:
-        pytest.skip("brak PowerShella")
+        pytest.skip(f"brak {program or 'PowerShella'}")
     return subprocess.run([ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                            "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " + polecenie],
                           env={**os.environ, **(env or {})}, capture_output=True, encoding="utf-8", errors="replace",
@@ -225,7 +225,9 @@ def test_bootstrap_ps1_tylko_ascii_bez_bom():
     assert not zle, f"znak spoza ASCII w bajcie {zle[0]}: PowerShell 5.1 czyta plik bez BOM jako ANSI"
     tekst = dane.decode("ascii")
     assert "$ErrorActionPreference = 'Stop'" in tekst and "Tls12" in tekst
-    assert "Get-FileHash" in tekst and "tar.exe" in tekst and "Expand-Archive" in tekst
+    assert "Get-FileHash" in tekst and "tar.exe" in tekst and "ZipFile]::ExtractToDirectory" in tekst
+    # Expand-Archive tylko w komentarzu: funkcja modułu, którą PowerShell 5.1 z PSModulePath siódemki bierze z jej modułów
+    assert not [w for w in tekst.splitlines() if "Expand-Archive" in w and not w.lstrip().startswith("#")]
     # wartość klucza tylko w nagłówku (i przechowana na czas instalatora, żeby wróciła do sesji); nigdy w napisie dla
     # człowieka ani w argv programu (nazwa zmiennej może być)
     for linia in tekst.splitlines():
@@ -342,8 +344,12 @@ $JarvoRepo = 'jarojarojaro-jaro/JARVO'
 
 
 @pytest.mark.windows_only
-def test_bootstrap_ps1_pobiera_sprawdza_sume_i_rozpakowuje(tmp_path, serwer):
-    """Prawdziwe funkcje install.ps1 (wyjęte z AST, bez uruchamiania całości) na plikach z serwera 127.0.0.1."""
+@pytest.mark.parametrize("powloka", ["powershell", "pwsh"])
+def test_bootstrap_ps1_pobiera_sprawdza_sume_i_rozpakowuje(tmp_path, serwer, powloka):
+    """Prawdziwe funkcje install.ps1 (wyjęte z AST, bez uruchamiania całości) na plikach z serwera 127.0.0.1,
+    w Windows PowerShell 5.1 i w PowerShellu 7. W CI testy startują z PowerShella 7, a 5.1 uruchomiony przez Pythona
+    dziedziczy jego PSModulePath (z modułem Archive 1.2.7, CI 30.11): tak instalację widzi ktoś, kto uruchomił
+    `powershell` przez inny program (cmd, edytor) z sesji siódemki."""
     www, adres = serwer
     tgz = _tar_gz({"python/python.exe": b"atrapa", "python/Lib/os.py": b"#"})
     (www / "py.tar.gz").write_bytes(tgz)
@@ -360,7 +366,7 @@ def test_bootstrap_ps1_pobiera_sprawdza_sume_i_rozpakowuje(tmp_path, serwer):
         f"url = '{adres}/uv.zip'; sha256 = '{_sha(zbufor.getvalue())}' }}\n"
         f"foreach ($w in @($py, $uv)) {{ JarvoNarzedzie $w (JarvoKatalogNarzedzia '{program}' $w) '{pobrane}' }}\n"
         f"JarvoNarzedzie $py (JarvoKatalogNarzedzia '{program}' $py) '{pobrane}'\n")
-    r = _ps(polecenie)
+    r = _ps(polecenie, program=powloka)
     assert r.returncode == 0, r.stdout + r.stderr
     kat = program / "narzedzia" / "python313" / "3.13.17"
     assert (kat / "python.exe").read_bytes() == b"atrapa" and (kat / "Lib" / "os.py").is_file()
@@ -375,7 +381,7 @@ def test_bootstrap_ps1_pobiera_sprawdza_sume_i_rozpakowuje(tmp_path, serwer):
     zly = wstep + (f"$w = @{{ nazwa = 'zly'; katalog = '1.0'; format = 'tar.gz'; poziom = 1; rozmiar = 1; "
                    f"url = '{adres}/py.tar.gz'; sha256 = '{'0' * 64}' }}\n"
                    f"JarvoNarzedzie $w (JarvoKatalogNarzedzia '{program}' $w) '{pobrane}'\n")
-    r = _ps(zly)
+    r = _ps(zly, program=powloka)
     assert r.returncode != 0 and "suma sha256" in r.stdout + r.stderr
     assert not (program / "narzedzia" / "zly").exists() and not list(pobrane.glob("*.czesc"))
 
@@ -641,6 +647,8 @@ def test_start_py_zostawia_krotka_nazwe_8_3(tmp_path):
     w ASCII): bez Path.resolve(), który rozwinąłby ją do pełnej."""
     dlugi = tmp_path / "Michał Żółć"
     shutil.copytree(REPO / "jarvo", dlugi / "jarvo", ignore=shutil.ignore_patterns("__pycache__"))
+    # polecenia CLI ładują moduły wtyczki HQ po ścieżce (sesje omp, oś floty): w instalacji leżą obok pakietu
+    shutil.copytree(REPO / "hq" / "plugin", dlugi / "hq" / "plugin", ignore=shutil.ignore_patterns("__pycache__"))
     krotki = sciezki.krotka_sciezka(dlugi)
     if krotki == dlugi or not str(krotki).isascii():
         pytest.skip("ten wolumen nie ma krótkich nazw 8.3")

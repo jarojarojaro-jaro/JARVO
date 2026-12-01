@@ -47,7 +47,8 @@ def kandydaci(env: dict | None = None, *, system: str | None = None, which=shuti
         return [*(p for p in z_path if p), "/opt/google/chrome/chrome"]
     if s == "macos":
         app = "Google Chrome.app/Contents/MacOS/Google Chrome"
-        return [f"/Applications/{app}", str(Path(dom or Path.home()) / "Applications" / app)]
+        # napisem, jak ścieżki Windows niżej: lista dla macOS jest ta sama na każdym systemie, na którym biegnie kod
+        return [f"/Applications/{app}", f"{str(dom or Path.home()).rstrip('/')}/Applications/{app}"]
     exe = "Google\\Chrome\\Application\\chrome.exe"
     katalogi = [env.get("ProgramFiles") or env.get("PROGRAMFILES") or "C:\\Program Files",
                 env.get("ProgramFiles(x86)") or env.get("PROGRAMFILES(X86)") or "C:\\Program Files (x86)",

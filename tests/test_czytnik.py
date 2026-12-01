@@ -145,8 +145,8 @@ def test_czytnik_profili_sprawdza_nazwe_i_schemat(tmp_path):
 
 
 def test_pula_polaczen_i_pamiec_sesji(tmp_path):
-    """Połączenia tylko do odczytu wracają do puli (bez otwartej transakcji); nowy plik pod tą samą ścieżką to nowe
-    połączenie. Sesja z pamięci tylko przy tej samej wersji state.db: zapis bramy (inne połączenie) = świeży odczyt."""
+    """Połączenia tylko do odczytu wracają do puli (bez otwartej transakcji). Sesja z pamięci tylko przy tej samej
+    wersji state.db: zapis bramy (inne połączenie) = świeży odczyt."""
     root = tmp_path / "profiles"
     (root / "test-e2e-a").mkdir(parents=True)
     baza = stan_hermesa.zbuduj(root / "test-e2e-a" / "state.db")
@@ -171,11 +171,30 @@ def test_pula_polaczen_i_pamiec_sesji(tmp_path):
     conn.close()
     assert [w["tresc"] for w in czyt.sesja("test-e2e-a", "s-pusta")] == ["nowa"]
     assert czyt.zuzycie("test-e2e-a", ["s-pusta"])["znaki"] == 4
-    # state.db podmieniony (odtworzenie z kopii): inny i-węzeł, pula i pamięć go nie mylą
+    cz.zamknij_pule()
+
+
+@pytest.mark.posix_only
+def test_podmieniony_state_db_to_nowe_polaczenie_i_swiezy_odczyt(tmp_path):
+    """state.db podmieniony pod działającym panelem (odtworzenie z kopii): inny i-węzeł, pula i pamięć go nie mylą.
+    Tylko POSIX: Windows nie pozwala podmienić pliku z otwartym połączeniem (SQLite otwiera go bez FILE_SHARE_DELETE,
+    `os.replace` kończy się WinError 5), więc do podmiany pod działającym panelem tam nie dochodzi."""
+    root = tmp_path / "profiles"
+    (root / "test-e2e-a").mkdir(parents=True)
+    baza = stan_hermesa.zbuduj(root / "test-e2e-a" / "state.db")
+    conn = sqlite3.connect(baza)
+    conn.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('s-pusta', 'user', 'nowa', 5.0)")
+    conn.commit()
+    conn.close()
+    czyt = cz.Czytnik(root, lambda: ["test-e2e-a"], tryb="zapasowy")
+    with cz._odczyt(baza) as a:
+        assert a.execute("SELECT COUNT(*) FROM messages WHERE session_id = 's-pusta'").fetchone()[0] == 1
+    assert [w["tresc"] for w in czyt.sesja("test-e2e-a", "s-pusta")] == ["nowa"]
     nowa = stan_hermesa.zbuduj(tmp_path / "inna.db")
     nowa.replace(baza)
     assert czyt.sesja("test-e2e-a", "s-pusta") == []
     with cz._odczyt(baza) as f:
+        assert f is not a
         assert f.execute("SELECT COUNT(*) FROM messages WHERE session_id = 's-pusta'").fetchone()[0] == 0
     cz.zamknij_pule()
 

@@ -2,6 +2,7 @@
 
 ## Niewydane
 - W instalacji bez prywatnej nakładki słowo „właściciel” w moich tekstach i notatkach Mózgu ma właściwy przypadek („do właściciela”, „mówię właścicielowi”), a imię z nakładki może mieć podaną odmianę (`odmiana` w sekcji `wlasciciel`).
+- Kopia moich SOUL i ZASADY w Mózgu (`zrodla/jarvo-repo`) nazywa właściciela słowem albo imieniem, bez znaczników `@@WLASCICIEL…@@`.
 - W zdaniu pierwszego spotkania znak po podkreślonym kawałku zostaje przy nim także na telefonie.
 - Link do notatki Mózgu otwarty w nowej karcie otwiera tę notatkę.
 - Pierwsza sesja u twórcy porównuje twórców z jego niszy i nie szuka klientów firmowych, a zadanie bez wyniku kończy się jednym zdaniem w podsumowaniu (skill `pierwsza-sesja` 1.2.0).
@@ -315,6 +316,13 @@
 - Skill `writing-for-agents` (mattpocock/skills, MIT): warsztat pisania dokumentów dla agentów (wskaźniki kontekstu, hierarchia informacji, kryteria ukończenia). `fleet-improvement`: zanim zaproponujesz zmianę w SOUL albo skillu, `writing-for-agents` (gdzie umieścić, opis jako wskaźnik, kryterium ukończenia).
 - Kontrakt zlecenia (wspólny): nie osłabiam kontroli, żeby zaliczyć DoD (za ECC loop-design-check); poprawki po recenzji z pytaniem przy niejasnym punkcie i sprzeciwem z dowodem przy błędnym (za superpowers receiving-code-review); reguła 17: zgoda A2 przypięta do odcisku wersji plików (`scripts/odcisk.py`, za ECC operator-approval-loop). Sędzia (`sdlc-review` 4b): sprzeciw z dowodem zamyka punkt, osłabiona kontrola blokuje, prośba o A2 bez odcisku wraca do poprawki. `decision-queue`: pytanie i decyzja A2 z odciskiem. `dispatch-playbook`: karta `goal_mode` nazywa, czego nie wolno ruszyć.
 - Czat Jarvo HQ (`platform_toolsets.api_server`) ustawiony jawnie: te same narzędzia co na Telegramie (bez `clarify`). Wcześniej Hermes dawał tu terminal bez kanbana, więc z HQ nie dało się rozdać kart.
+- Instalacja na Windows poleceniem `irm … | iex` działa także w Windows PowerShell 5.1 uruchomionym przez inny program (cmd, edytor) z sesji PowerShella 7: archiwum ZIP z uv rozpakowuje .NET, bez `Expand-Archive`.
+- Mózg na Windows pokazuje i zapisuje pamięć agenta (`MEMORY.md`, `USER.md`) wpis po wpisie także wtedy, gdy Hermes zapisał plik z końcami linii CRLF.
+- Koniec dziennika podagenta w panelu nie ma na Windows znaków powrotu karetki na końcach linii.
+- Na Windows panel sprawdza, czy proces sesji omp działa, bez wysyłania Ctrl+C do programów w swojej konsoli, a baza osi floty (`os-floty.db`) ma listę dostępu tylko dla właściciela.
+- Skrzynka sesji omp zatrzymana tuż po starcie tury kończy plik tury linią `koniec`, więc panel nie czeka na turę, której nikt nie prowadzi.
+- Podagent sesji omp utworzony tuż po poprzednim jest widoczny w panelu od razu także tam, gdzie panel śledzi katalog podagentów bez inotify (macOS).
+- Pełny zestaw testów przechodzi w workflow `ci` na Linuksie, Windows i macOS, a zadanie testów Windows i macOS ma limit 45 minut.
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,

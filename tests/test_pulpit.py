@@ -160,7 +160,10 @@ def test_kroki_paragon_i_stop_na_odmowie():
 
 
 # ------------------------------------------------------------------------------------------------ wtyczka
+# Wtyczka pulpitu steruje ekranem X11 serwera i trzyma zamek przez fcntl.flock; build włącza ją tylko na Linuksie
+# (test_build_linux_wlacza_pulpit_tylko_z_flaga), a Windows nie ma modułu fcntl, więc jej testy biegną na POSIX.
 
+@pytest.mark.posix_only
 def test_wynik_obraz_jako_multimodal(wtyczka, tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hh"))
     b64 = base64.b64encode(b"\xff\xd8\xff jpeg").decode()
@@ -177,6 +180,7 @@ def test_wynik_obraz_jako_multimodal(wtyczka, tmp_path, monkeypatch):
     assert wtyczka.wynik({"ok": True, "tekst": "ok klik"}) == "ok klik"
 
 
+@pytest.mark.posix_only
 def test_zamek_pulpitu(wtyczka, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", "/x/profiles/jarvo-wideo")
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_9")
@@ -187,12 +191,14 @@ def test_zamek_pulpitu(wtyczka, monkeypatch):
     assert wtyczka.zajmij("b", teraz=1010.0 + wtyczka.ZAJETE_S + 1) is None    # po ciszy inne zadanie przejmuje
 
 
+@pytest.mark.posix_only
 def test_obsluz_zajete_i_zla_akcja(wtyczka, monkeypatch):
     monkeypatch.setattr(wtyczka, "zajmij", lambda klucz: "pulpit zajęty: test")
     assert wtyczka.obsluz({"akcja": "klik", "numer": 1}, session_id="s") == "ODMOWA: pulpit zajęty: test"
     assert wtyczka.obsluz({"akcja": "rm"}).startswith("BŁĄD pulpit: akcja")
 
 
+@pytest.mark.posix_only
 def test_rozmowa_z_silnikiem_atrapa(wtyczka, tmp_path, monkeypatch):
     """Wtyczka ↔ silnik: wiersz gotowości, polecenie z id i odpowiedź; zobacz wraca jako obraz."""
     atrapa = tmp_path / "silnik.py"
@@ -219,11 +225,13 @@ def test_rozmowa_z_silnikiem_atrapa(wtyczka, tmp_path, monkeypatch):
         wtyczka._koniec()
 
 
+@pytest.mark.posix_only
 def test_program_z_manifestu_bez_instalacji(wtyczka):
     with pytest.raises(RuntimeError, match="brak instalacji natywnej"):
         wtyczka.program_z_manifestu("kdenlive")
 
 
+@pytest.mark.posix_only
 def test_schemat_i_manifest_wtyczki(wtyczka):
     assert fl.load_yaml(REPO / "pulpit" / "plugin" / "plugin.yaml")["provides_tools"] == ["pulpit"]
     akcje = wtyczka.SCHEMAT["parameters"]["properties"]["akcja"]["enum"]

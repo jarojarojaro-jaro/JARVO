@@ -43,7 +43,8 @@ jobs:
       matrix:
         os: [windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # pełny zestaw trwa na Windows 24–29 min (macOS ok. 17 min): limit 30 min ucinałby zielony bieg tuż przed końcem
+    timeout-minutes: 45
     env:
       PYTHONUTF8: "1"
     steps:

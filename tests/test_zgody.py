@@ -1421,10 +1421,13 @@ def test_incydent_27_11_plik_w_danych_jarva_blokada_bez_czekania(sr, monkeypatch
         ustaw_tryb(monkeypatch, "auto")
     else:
         tryb_pracy(sr, monkeypatch, tryb)
-    w = hak("terminal", command=INCYDENT_27_11.format(baza=baza))
+    # ścieżki z ukośnikami: w poleceniu basha bez cudzysłowów odwrotny ukośnik Windows jest znakiem ucieczki, więc
+    # `F=C:\Users\…` wskazywałoby inny plik niż ten w danych Jarva
+    plik = (baza / "dane.db").as_posix()
+    w = hak("terminal", command=INCYDENT_27_11.format(baza=baza.as_posix()))
     assert akcja(w) == "block", w
     assert "dane Jarva" in w["message"] and "jednym zdaniem ze ścieżką" in w["message"], w
-    for polecenie in (f"unlink '{baza / 'dane.db'}'", f"python3 -c \"import os; os.remove('{baza / 'dane.db'}')\""):
+    for polecenie in (f"unlink '{plik}'", f"python3 -c \"import os; os.remove('{plik}')\""):
         assert akcja(hak("terminal", command=polecenie)) == "block", polecenie
 
 

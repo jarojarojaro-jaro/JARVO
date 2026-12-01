@@ -1035,7 +1035,7 @@ def test_migracja_z_kontenera_bez_profilu(tmp_path):
 
 
 def test_przegladarka_bez_sladow_poza_jarvem(tmp_path, monkeypatch):
-    """Chrome for Testing trzyma raporty awarii w domyślnym katalogu danych mimo --user-data-dir: na Linuksie XDG
+    """Chrome trzyma raporty awarii w domyślnym katalogu danych mimo --user-data-dir: na Linuksie XDG
     przeglądarki w katalogu Komputera (bez ~/.config, ~/.local/share/pki, ~/.cache/fontconfig), na macOS i Windows
     wpis w dzienniku zmian hosta przed startem, gdy domyślnego katalogu jeszcze nie ma (uninstall go zdejmie)."""
     from jarvo import zmiany_hosta
@@ -1061,10 +1061,10 @@ def test_przegladarka_bez_sladow_poza_jarvem(tmp_path, monkeypatch):
     wpisy = [w for w in zmiany_hosta.wpisy(u) if w["rodzaj"] == "katalog"]
     if sciezki.MACOS:
         assert wpisy and wpisy[0]["szczegoly"]["sciezka"] == str(dom / "Library" / "Application Support" / "Google")
-        assert wpisy[0]["szczegoly"]["dozwolone"] == ["Chrome for Testing/Crashpad"]
+        assert wpisy[0]["szczegoly"]["dozwolone"] == ["Chrome/Crashpad"]
     elif sciezki.WINDOWS:
         assert wpisy and wpisy[0]["szczegoly"]["sciezka"] == str(dom / "AppData" / "Local" / "Google")
-        assert wpisy[0]["szczegoly"]["dozwolone"] == ["Chrome for Testing/User Data/Crashpad"]
+        assert wpisy[0]["szczegoly"]["dozwolone"] == ["Chrome/User Data/Crashpad"]
     else:
         assert wpisy == []
 

@@ -77,6 +77,9 @@ def test_sprzatanie_odpina_sesje_usunietych_watkow(swiat):
     na_silniku(swiat, postarz)
     czekaj(lambda: swiat.brama.sesja("test-e2e-a", sid)["pinned"] == 0, 10, "odpięta w Hermesie")
     assert swiat.sil.db.watek(wid) is None
+    # silnik odpina sesję w Hermesie i zaraz potem zapisuje to w rozmowy.db: drugi zapis chwilę po pierwszym
+    czekaj(lambda: not any(s["przypieta"] for s in swiat.sil.db.sesje_czlonkow("test-e2e-a") if s["sesja_id"] == sid),
+           5, "przypieta = 0 w rozmowy.db")
     nagrobki = [s for s in swiat.sil.db.sesje_czlonkow("test-e2e-a") if s["sesja_id"] == sid]
     assert nagrobki and nagrobki[0]["watek_id"] is None and not nagrobki[0]["przypieta"]
     assert swiat.sil.db.usun_nagrobki("test-e2e-a") == 1

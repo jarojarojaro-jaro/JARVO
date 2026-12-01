@@ -436,6 +436,7 @@ def tokeny_wlasciciela(fleet: "Fleet") -> dict[str, str]:
     formy = {k: czysty(podane.get(k)) or (w["imie"] if dane.get("imie") else domyslna)
              for k, domyslna in WLASCICIEL_ODMIANA.items()}
     return {"WLASCICIEL": w["imie"], **{f"WLASCICIEL_{k.upper()}": v for k, v in formy.items()},
+            "WLASCICIEL_ROLA": ", właściciel" if dane.get("imie") else "",      # „Ty to Ada, właściciel” / „Ty to właściciel”
             "WLASCICIEL_MARKA": f" (marka {w['marka']})" if w["marka"] else "", "WLASCICIEL_CEL": w["cel"]}
 
 

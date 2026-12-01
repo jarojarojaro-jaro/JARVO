@@ -158,7 +158,7 @@ def ogon_dziennika(katalog: Path, nr: int, *, linie: int = 40, bajty: int = 6553
             dane = f.read()
     except OSError:
         return []
-    tekst = dane.decode("utf-8", errors="replace")
+    tekst = dane.decode("utf-8", errors="replace").replace("\r\n", "\n")     # Windows: dziennik pisany z CRLF
     if rozmiar > bajty:                              # pierwsza linia urwana w środku
         tekst = tekst.split("\n", 1)[-1]
     return tekst.rstrip("\n").split("\n")[-linie:] if tekst.strip() else []

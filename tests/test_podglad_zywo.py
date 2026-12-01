@@ -17,6 +17,7 @@ import struct
 import sys
 import time
 import types
+from pathlib import Path
 
 import pytest
 
@@ -518,8 +519,8 @@ def test_telefony_z_konfiguracji_jarva(tmp_path):
                                                        "python": "/x/py", "dom": "/home/w",
                                                        "profile": {"jarvo-translator": "second", "zly": "../x"}}))
     t = pz.Telefony.z_konfiguracji(tmp_path, {})
-    assert (str(t.tools), t.python, t.dom) == ("/x/PHONEUSE/tools", "/x/py", "/home/w")
-    assert str(t.stan_phoneuse) == "/home/w/.phoneuse/state" and t.przydzialy == {"jarvo-translator": "second"}
+    assert (t.tools, t.python, t.dom) == (Path("/x/PHONEUSE/tools"), "/x/py", "/home/w")
+    assert t.stan_phoneuse == Path("/home/w/.phoneuse/state") and t.przydzialy == {"jarvo-translator": "second"}
 
 
 def test_podglad_bez_instalacji_natywnej_mowi_niedostepny(monkeypatch):

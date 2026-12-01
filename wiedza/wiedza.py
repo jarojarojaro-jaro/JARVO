@@ -2105,10 +2105,10 @@ def wpisy_z_pamieci(surowy: str) -> list[str]:
 
 
 def czytaj_pamiec(plik: Path) -> dict:
-    """{"wpisy", "wersja", "zmieniono", "uzyte"}: wpisy jak po wczytaniu w Hermesie (UTF-8 z BOM-em albo bez, bez
-    powtórzeń), wersja = sha256 bajtów pliku (brak pliku = skrót pustego), zmieniono = czas pliku ISO (albo ""), uzyte =
-    znaki wpisów ze separatorami (tak liczy limit Hermes). Plik, którego nie da się przeczytać jako UTF-8: ValueError
-    (Hermes też odmawia wtedy zapisu, żeby nie skasować pamięci)."""
+    """{"wpisy", "wersja", "zmieniono", "uzyte"}: wpisy jak po wczytaniu w Hermesie (UTF-8 z BOM-em albo bez, końce
+    linii LF i CRLF, bez powtórzeń), wersja = sha256 bajtów pliku (brak pliku = skrót pustego), zmieniono = czas pliku
+    ISO (albo ""), uzyte = znaki wpisów ze separatorami (tak liczy limit Hermes). Plik, którego nie da się przeczytać
+    jako UTF-8: ValueError (Hermes też odmawia wtedy zapisu, żeby nie skasować pamięci)."""
     try:
         dane, mtime = plik.read_bytes(), plik.stat().st_mtime
     except FileNotFoundError:
@@ -2116,7 +2116,9 @@ def czytaj_pamiec(plik: Path) -> dict:
     except OSError as e:
         raise ValueError(f"nie czytam {plik.name}: {e.strerror or e}") from e
     try:
-        surowy = dane.decode("utf-8-sig")
+        # końce linii jak w odczycie tekstowym Hermesa (read_text): na Windows zapisuje on plik z CRLF, a separator
+        # wpisów liczy w LF; bez tego Mózg pokazywał tam całą pamięć jako jeden wpis
+        surowy = dane.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
     except UnicodeDecodeError as e:
         raise ValueError(f"{plik.name} nie jest poprawnym UTF-8 (Hermes też go nie zapisze)") from e
     wpisy = list(dict.fromkeys(wpisy_z_pamieci(surowy)))
@@ -2293,7 +2295,8 @@ def zapisz_pamiec(profil: str | Path, cel: str, wpisy, wersja: str, skaner=None,
             raise BladPamieci("zmieniona", "pamięć zmieniła się w międzyczasie (agent albo inne okno); wczytaj ponownie",
                               409, aktualna=stan_pamieci(profil, cel, meta))
         tresc = SEPARATOR_PAMIECI.join(czyste)
-        if plik.read_bytes() != tresc.encode("utf-8") if plik.exists() else True:
+        # bajty jak z zapisu tekstowego (_zapisz_jak_hermes): na Windows koniec linii to CRLF
+        if not plik.exists() or plik.read_bytes() != tresc.replace("\n", os.linesep).encode("utf-8"):
             _zapisz_jak_hermes(plik, tresc)
     return stan_pamieci(profil, cel, meta)
 

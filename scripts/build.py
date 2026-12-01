@@ -1054,13 +1054,14 @@ def repo_do_skarbca(fleet: fl.Fleet, out: Path, dane: dict) -> int:
         zapisz(cel, tekst if tekst is not None else src.read_text(encoding="utf-8"))
         pliki += 1
 
+    wlasciciel = fl.tokeny_wlasciciela(fleet)      # kopia jest w Mózgu: właściciel słowem albo imieniem, nie znacznikiem
     for a in fleet.active():
         baza = f"profiles/{a.name}"
         for nazwa in ("SOUL.md", fl.ZASADY_FILE):
             plik = a.dir / nazwa
             if plik.is_file():
-                kopiuj(plik, f"{baza}/{nazwa}", plik.read_text(encoding="utf-8").replace(fl.PROTOCOL_MARKER + "\n\n", "")
-                       .replace(fl.PROTOCOL_MARKER, ""))
+                kopiuj(plik, f"{baza}/{nazwa}", render_tokens(plik.read_text(encoding="utf-8"), wlasciciel)
+                       .replace(fl.PROTOCOL_MARKER + "\n\n", "").replace(fl.PROTOCOL_MARKER, ""))
         for rel in ("README.md", "CHANGELOG.md", "quality/rubric.md"):
             kopiuj(a.dir / rel, f"{baza}/{rel}")
     for a in dane["agents"]:

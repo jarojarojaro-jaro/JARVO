@@ -484,7 +484,10 @@ def test_outputs_scan_limit_stops_whole_walk(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "SCAN_MAX", 3)
     listed = []
     real_walk = os.walk
-    monkeypatch.setattr(core.os, "walk", lambda d: ((listed.append(r), (r, s, n))[1] for r, s, n in real_walk(d)))
+    # atrapa przyjmuje argumenty os.walk: na Windows sprzątanie tmp_path (shutil.rmtree) woła os.walk(…, topdown=False)
+    # jeszcze przed zdjęciem atrapy
+    monkeypatch.setattr(core.os, "walk", lambda d, *a, **kw: ((listed.append(r), (r, s, n))[1]
+                                                               for r, s, n in real_walk(d, *a, **kw)))
     files = core.list_outputs(dirs, core.Roots(jarvo_dir=jarvo))
     assert len(files) == 3 and len(listed) <= 5
 

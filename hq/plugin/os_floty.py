@@ -26,10 +26,12 @@ Czysty Python (sqlite3); testy: tests/test_os_floty.py.
 
 import asyncio
 import datetime
+import importlib.util
 import json
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
 import unicodedata
@@ -302,6 +304,23 @@ def wpis(plik: Path | str, id_: str) -> dict | None:
 
 # ----------------------------------------------------------------------------------------------- zbieracz
 
+def _tylko_wlasciciel(sciezka: Path) -> None:
+    """Windows: tryb 0600 z `os.open` niczego tam nie chroni, więc baza dostaje listę dostępu tylko dla właściciela
+    (przenosne.tryb_pliku, jak rozmowy.db). To ochrona pomocnicza: jej błąd nie zatrzymuje osi."""
+    if os.name != "nt":
+        return
+    mod = sys.modules.get("jarvo_hq_przenosne")
+    try:
+        if mod is None:
+            spec = importlib.util.spec_from_file_location("jarvo_hq_przenosne", Path(__file__).with_name("przenosne.py"))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            sys.modules["jarvo_hq_przenosne"] = mod
+        mod.tryb_pliku(sciezka, 0o600)
+    except OSError:
+        pass
+
+
 class Zbieracz:
     """Zbiera wpisy osi ze źródeł (wołać z jednego wątku naraz: `runda` z pętli silnika). `czytnik`: czytnik.Czytnik
     panelu (tury Telegrama, odpowiedź Hermesa), `omp`: moduł omp_sesje, `agenci()`: profile Hermesa floty."""
@@ -331,6 +350,7 @@ class Zbieracz:
             self.plik.parent.mkdir(parents=True, exist_ok=True)
             if not self.plik.exists():                     # prompty i wyniki: tylko właściciel
                 os.close(os.open(self.plik, os.O_WRONLY | os.O_CREAT, 0o600))
+                _tylko_wlasciciel(self.plik)
             db = sqlite3.connect(self.plik, timeout=5, check_same_thread=False)
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA journal_mode=WAL")

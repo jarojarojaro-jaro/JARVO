@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 import time
 import types
 from pathlib import Path
@@ -17,6 +19,7 @@ OS = load_script("hq/plugin/os_floty.py", "jarvo_test_os_floty")
 ROZ = load_script("hq/plugin/rozmowy.py", "jarvo_test_os_floty_rozmowy")
 RAP = load_script("hq/plugin/raporty.py", "jarvo_test_os_floty_raporty")
 OMP = load_script("hq/plugin/omp_sesje.py", "jarvo_test_os_floty_omp")
+PRZ = load_script("hq/plugin/przenosne.py", "jarvo_test_os_floty_przenosne")
 TERAZ = load_script("wiedza/plugin/flota_teraz.py", "jarvo_test_flota_teraz")
 
 T0 = time.mktime((2026, 11, 28, 10, 0, 0, 0, 0, -1))        # 28.11 10:00 czasu lokalnego
@@ -272,7 +275,11 @@ def test_brak_zrodel_nie_przeszkadza(tmp_path):
     assert OS.lista(tmp_path / "nie-ma.db", "2026-11-28") == {"dzien": "2026-11-28", "dni": [], "zadania": []}
     assert OS.wpis(tmp_path / "nie-ma.db", "p:x") is None
     z.zamknij()
-    assert oct((tmp_path / "os.db").stat().st_mode & 0o777) == "0o600"
+    # prompty i wyniki tylko dla właściciela: POSIX tryb 0600, Windows lista dostępu (os.chmod niczego tam nie chroni)
+    if os.name == "nt":
+        assert PRZ.tylko_dla_wlasciciela(tmp_path / "os.db")
+    else:
+        assert oct((tmp_path / "os.db").stat().st_mode & 0o777) == "0o600"
 
 
 def test_kolejnosc_dnia_filtr_i_dni(swiat):
@@ -509,6 +516,20 @@ def test_szukanie_baza_sprzed_kolumny(swiat):
     c.close()
     assert _w(s, "p:historia")["prompt"] == "Kup ŻÓŁWIA" and "szukaj" not in _w(s, "p:historia")
     assert [z["id"] for z in OS.szukaj(s.plik, "zolwia")["zadania"]] == ["p:historia"]
+
+
+def test_zyje_pyta_o_proces_bez_sygnalu():
+    """Stan tury pyta `omp_sesje.zyje(pid)`. Na Windows `os.kill(pid, 0)` to CTRL_C_EVENT dla konsoli pytającego:
+    zestaw testów kończył się KeyboardInterrupt chwilę po pierwszym takim pytaniu (CI 30.11, testy osi floty)."""
+    zakonczony = subprocess.Popen([sys.executable, "-c", "pass"])
+    zakonczony.wait()
+    try:
+        assert OMP.zyje(os.getpid()) is True and OMP.zyje(str(os.getpid())) is True
+        assert OMP.zyje(zakonczony.pid) is False
+        assert OMP.zyje(None) is False and OMP.zyje("x") is False
+        time.sleep(0.5)                                  # Ctrl+C z konsoli dochodzi do głównego wątku z opóźnieniem
+    except KeyboardInterrupt:
+        pytest.fail("zyje() wysłało Ctrl+C do konsoli testów", pytrace=False)
 
 
 def test_modul_bez_zaleznosci_hermesa():

@@ -10,7 +10,7 @@
 #      krotka nazwa 8.3 korzenia, jak jarvo/sciezki.py); stara instalacja z WSL i Dockerem: instalator w Pythonie
 #      przenosi jej dane (jarvo migruj, zgoda przed kazda zmiana) przed startem; bez zgody kod 3 = stara zostaje,
 #   2. uv i Python do <root>\program\narzedzia\<nazwa>\<wersja>: suma przed rozpakowaniem (SHA-256 z .NET), tar.exe
-#      dla tar.gz, Expand-Archive dla zip; znacznik .jarvo-suma jak w jarvo/pobieracz.py, wiec instalator
+#      dla tar.gz, ZipFile z .NET dla zip; znacznik .jarvo-suma jak w jarvo/pobieracz.py, wiec instalator
 #      w Pythonie niczego nie pobiera drugi raz,
 #   3. kod Jarva: ref ($env:JARVO_REF albo main) -> SHA przez API GitHuba, archiwum tego commitu do
 #      <root>\program\app\<sha12> (nowa wersja obok starej), rozpakowane Pythonem z kroku 2 (nazwy plikow w UTF-8;
@@ -214,7 +214,11 @@
     if (Test-Path -LiteralPath $nowy) { Remove-Item -LiteralPath $nowy -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $nowy | Out-Null
     if ($Wpis.format -eq 'zip') {
-      Expand-Archive -LiteralPath $archiwum -DestinationPath $nowy -Force
+      # ZIP wprost z .NET: Expand-Archive to funkcja modulu z PSModulePath, a Windows PowerShell 5.1 uruchomiony
+      # przez inny program (cmd, Python, edytor) z sesji PowerShella 7 dziedziczy jej sciezke modulow, dostaje
+      # modul Archive siodemki i konczy sie bledem "Cannot find an overload for ExtractToDirectory"
+      [void][System.Reflection.Assembly]::LoadWithPartialName('System.IO.Compression.FileSystem')
+      [System.IO.Compression.ZipFile]::ExtractToDirectory($archiwum, $nowy)
     } else {
       $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
       JarvoProgram $tar @('-xzf', $archiwum, '-C', $nowy, "--strip-components=$($Wpis.poziom)") "nie udalo sie rozpakowac $archiwum"

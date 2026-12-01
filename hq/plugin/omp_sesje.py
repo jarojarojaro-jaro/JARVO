@@ -356,11 +356,33 @@ def zapisz_atomowo(plik: Path, dane: dict) -> None:
 
 
 def zyje(pid) -> bool:
+    """Czy proces o tym PID-zie działa. Windows: OpenProcess + GetExitCodeProcess (STILL_ACTIVE), nigdy
+    `os.kill(pid, 0)`: zero to tam CTRL_C_EVENT, czyli Ctrl+C dla programów w konsoli pytającego (po takim pytaniu
+    o własny PID bieg pytest kończył się komunikatem KeyboardInterrupt)."""
     try:
-        os.kill(int(pid), 0)
+        pid = int(pid)
+        if os.name != "nt":
+            os.kill(pid, 0)
+            return True
     except (OSError, ValueError, TypeError):
         return False
-    return True
+    if pid <= 0:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    uchwyt = k32.OpenProcess(0x1000, False, pid)              # PROCESS_QUERY_LIMITED_INFORMATION
+    if not uchwyt:
+        return ctypes.get_last_error() == 5                   # odmowa dostępu: proces jest, tylko cudzy
+    try:
+        kod = wintypes.DWORD()
+        return bool(k32.GetExitCodeProcess(uchwyt, ctypes.byref(kod))) and kod.value == 259    # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(uchwyt)
 
 
 def czekajace(w: Wpis) -> list[Path]:

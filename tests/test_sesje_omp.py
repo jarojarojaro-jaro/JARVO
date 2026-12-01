@@ -360,12 +360,14 @@ def test_dopisek_w_trakcie_tury(w, at):
     r = om.dopisz(w, "i dodaj wykres", "k2")
     assert r["nowy"] and r["tryb"] == "steer"
     czekaj(lambda: om.przebieg(w, "k2")["stan"] == "wlaczony", opis="dopisek w turze")
-    tura = om.przebieg(w, "k1")["tura"]
-    assert om.przebieg(w, "k2")["tura"] == tura
+    tura = om.przebieg(w, "k2")["tura"]                             # dopisek niesie turę, do której doszedł
     watek.join(20)
     (steer,) = komendy(at, "steer")
     assert steer["message"].startswith(so.WSTEP_DOPISKU) and "#k2 · wiadomość 1/1]\ni dodaj wykres" in steer["message"]
-    assert om.przebieg(w, "k1")["stan"] == "gotowe"
+    # ta sama tura co wiadomość k1; czytana po końcu pracy, bo między końcem tury a przeniesieniem wiadomości do
+    # zrobione/ jej stan przez chwilę nie niesie tury (pod obciążeniem test trafiał w tę chwilę)
+    k1 = om.przebieg(w, "k1")
+    assert k1["stan"] == "gotowe" and k1["tura"] == tura
     p2 = om.przebieg(w, "k2")
     assert p2 == {**p2, "stan": "wlaczony", "tura": tura} and p2["odpowiedz"] == "Gotowe, zrobione. Dopiski: 1."
     assert len(tury(at)) == 2 and "zwykła, po turze" in tury(at)[1]["message"]
@@ -721,17 +723,29 @@ def test_proces_padl(w, at):
     assert om.przebieg(w, "k2")["stan"] == "gotowe" and len(procesy(at)) == 2
 
 
-def test_restart_skrzynki_w_trakcie_tury(w, at, tmp_path):
+@pytest.mark.parametrize("po_zapisie_tury", [0.0, 1.0])
+def test_restart_skrzynki_w_trakcie_tury(w, at, tmp_path, po_zapisie_tury):
+    """SIGTERM skrzynki w trakcie tury: plik tury kończy linia `koniec`, wiadomość zostaje w nowe/. Drugi wariant
+    trzyma usługę 1 s tuż po zapisie tury w stan.json, czyli w chwili, w której panel już tę turę widzi (CI 30.11:
+    bez linii `koniec`, bo zapis stanu stał przed obsługą przerwania)."""
     (at / "tryb").write_text("spi")
     om.wyslij(w, "długie", "k1")
-    kod = ("import json, signal, sys; from pathlib import Path; sys.path.insert(0, sys.argv[3]);"
-           "from jarvo import sesje_omp as so;"
-           "w = so.rdzen.wpis_z('gpu', json.loads(sys.argv[1]), Path(sys.argv[2]));"
+    kod = ("import json, signal, sys, time; from pathlib import Path; sys.path.insert(0, sys.argv[3])\n"
+           "from jarvo import sesje_omp as so\n"
+           "zapisz = so.rdzen.zapisz_stan\n"
+           "def zapisz_i_czekaj(w, **zmiany):\n"
+           "    s = zapisz(w, **zmiany)\n"
+           "    if isinstance(zmiany.get('tura'), dict):\n"
+           "        time.sleep(float(sys.argv[4]))\n"
+           "    return s\n"
+           "so.rdzen.zapisz_stan = zapisz_i_czekaj\n"
+           "w = so.rdzen.wpis_z('gpu', json.loads(sys.argv[1]), Path(sys.argv[2]))\n"
            "signal.signal(signal.SIGTERM, so.koniec_uslugi); so.skrzynka(w, lambda *a: True)")
-    usluga = subprocess.Popen([sys.executable, "-c", kod, json.dumps(surowy_wpis(tmp_path)), str(tmp_path), str(REPO)],
-                              cwd=REPO)
+    usluga = subprocess.Popen([sys.executable, "-c", kod, json.dumps(surowy_wpis(tmp_path)), str(tmp_path), str(REPO),
+                               str(po_zapisie_tury)], cwd=REPO)
     try:
-        czekaj(lambda: (at / "spi").exists() and om.stan(w)["stan"] == "pracuje", opis="tura usługi")
+        czekaj(lambda: (at / "spi").exists() and om.stan(w)["stan"] == "pracuje"
+               and isinstance(om.czytaj_stan(w).get("tura"), dict), opis="tura usługi")
         omp = om.czytaj_stan(w)["rpc"]["pid"]
         tura = om.czytaj_stan(w)["tura"]["id"]
         usluga.send_signal(signal.SIGTERM)

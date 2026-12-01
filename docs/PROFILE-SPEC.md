@@ -340,7 +340,8 @@ tokeny `@@…@@` w `config.yaml`, `distribution.yaml` i skillach, wspólne zakaz
 Właściciel w tekstach agentów (SOUL, ZASADY, MAPA, skille, szablony w `shared/templates/`) to token z formą przypadka:
 `@@WLASCICIEL@@` mianownik (kto?), `@@WLASCICIEL_D@@` dopełniacz i biernik (kogo?: „do”, „od”, „bez”, „dla”, „zgoda”,
 „decyzja”, „proszę”), `@@WLASCICIEL_C@@` celownik (komu?: „mówię”, „pokazuję”), `@@WLASCICIEL_N@@` narzędnik (z kim?),
-`@@WLASCICIEL_MS@@` miejscownik (o kim?); obok nich `@@WLASCICIEL_MARKA@@` i `@@WLASCICIEL_CEL@@` w SOUL Jarva. Build
+`@@WLASCICIEL_MS@@` miejscownik (o kim?); obok nich `@@WLASCICIEL_ROLA@@` (dopisek „, właściciel” po imieniu z nakładki,
+pusty bez imienia), `@@WLASCICIEL_MARKA@@` i `@@WLASCICIEL_CEL@@` w SOUL Jarva. Build
 bez nakładki wstawia słowo „właściciel” we właściwej formie („do właściciela”, „mówię właścicielowi”). Nakładka
 prywatna podaje w `fleet.yaml` sekcję `wlasciciel:` z kluczami `imie`, `marka`, `cel` i opcjonalnie
 `odmiana: {d: …, c: …, n: …, ms: …}`: samo `imie` trafia do każdej formy (imię nieodmienne), a `odmiana` daje formy
