@@ -20,6 +20,9 @@ tej samej bramki co zrzut `computer_use` (wpisy modeli w `jarvo/flota.py`, `MODE
 | **pełny** | tylko na sesję: `jarvo chat --tryb pelny` (czyli `--yolo`) albo `/yolo`; Hermes zatwierdza prośby sam; wtyczka nigdy nie włącza go sama, a w każdym profilu blokuje pod nim narzędzia ekranu i telefonu (`computer_use`, `komputer`, `mcp__phone__*`; ekran i telefon mają Jarvo i agent biznesowy z przydziałem) |
 
 Zawsze, w każdym trybie:
+- ścieżka względna danych Jarva (`workspaces/…`, `missions/…`, `knowledge/…`, `inbox/…`) w treści zadania
+  (`kanban_create`, `kanban_comment`) = blokada z gotową pełną ścieżką i informacją, czy plik jest: wykonawca liczy
+  ścieżkę względną od swojego katalogu pracy i pliku nie znajdzie (1.12, Wideograf zablokował zadanie);
 - zapis `config.yaml` Hermesa (profilu i katalogu danych) = blokada;
 - zapis w kodzie floty = blokada z radą, bez pytania (z człowiekiem, bez niego i pod YOLO): `skills`, `plugins`,
   `hooks`, `scripts`, `SOUL.md` i `mcp.json` każdego profilu i hosta, `<JARVO_ROOT>/program` i `build`, kod Hermesa

@@ -268,13 +268,20 @@ def _modele_wiersza(w: Mapping) -> list[str]:
 
 
 def dostawcy_bramy(opcje: Mapping) -> list[dict]:
-    """Wiersze `/api/model/options` z modelami i działającym logowaniem: {slug, nazwa, modele, razem, biezacy}."""
+    """Wiersze `/api/model/options` z modelami i działającym logowaniem albo kluczem: {slug, nazwa, modele, razem,
+    biezacy}. Pomija wylogowanych, szkielety bez modeli i dwa wiersze, które Hermes pokazuje bez poświadczeń (1.12
+    u kolegi z samym ChatGPT lista miała też „Mixture of Agents” i Command Code): wirtualny `moa` (domyślny preset
+    Hermesa, nie wybór właściciela; zostaje, gdy jest bieżący) i blok `providers.<slug>.models` z configu bez adresu
+    (jarvo/flota.py dopisuje tam modele z obrazem commandcode; dostawca z kluczem przychodzi osobnym wierszem)."""
     out = []
     for w in opcje.get("providers") or []:
         if not isinstance(w, dict) or not w.get("slug") or w.get("authenticated") is False:
             continue
         modele = _modele_wiersza(w)
         if not modele and w.get("source") == "canonical":
+            continue
+        if not w.get("is_current") and (str(w["slug"]).lower() == "moa"
+                                         or (w.get("source") == "user-config" and not w.get("api_url"))):
             continue
         out.append({"slug": str(w["slug"]), "nazwa": str(w.get("name") or w["slug"]), "modele": modele,
                     "razem": int(w.get("total_models") or len(modele)), "biezacy": bool(w.get("is_current"))})

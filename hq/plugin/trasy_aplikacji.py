@@ -26,6 +26,10 @@
   Jarva (skill `pierwsza-sesja`, treść `aplikacja.PIERWSZA_PROSBA`, bez wiadomości właściciela); odpowiedź
   `{watek_id, nowa}`. Druga próba zwraca ten sam wątek (`nowa: false`; pusty `watek_id`, gdy wątek usunięto).
   Bez podłączonego modelu 409 `brak_modelu`, bez imienia w USER.md 409 `brak_profilu`.
+- `GET /app/agenci`: agenci właściciela i stan ich wdrożenia (aplikacja.AgenciWlasni, jarvo/agenci.py);
+  `POST /app/agenci` `{nazwa, rola, instrukcja}`: nowy agent z własną rozmową (Ustawienia › Zespół › Nowy agent),
+  zapis w `<dane>/jarvo/agenci` i prośba o wdrożenie dla pomocnika aktualizacji; 202 `{agent, agenci, wdrozenie}`,
+  422 `zle_dane`, 409 `zajete`, 503 `brak_agentow` (kontener albo testy bez instalacji natywnej).
 GET tylko z karty panelu (`Sec-Fetch-Site` same-origin/none), błędy w kształcie `{"blad": {kod, komunikat, …}}`.
 Testy: tests/test_aplikacja.py.
 """
@@ -48,7 +52,7 @@ UPLOAD_MAX = 52_428_800
 def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, nawyki, stan_aktualizacji: Callable[[], dict],
            hello: Callable[[], dict], decyzje: Callable[[], list] | None = None, glos=None,
            mozg: dict | None = None, dostep: Callable[[], dict] | None = None,
-           raporty: Callable[[], dict] | None = None, rutyny=None,
+           raporty: Callable[[], dict] | None = None, rutyny=None, agenci_wlasni=None,
            log: Callable[[str], None] | None = None) -> list[str]:
     """Rejestruje trasy startu. `trasy`: moduł trasy_rozmow (BladTrasy, blad, czytaj_cialo, _Model, ODCZYT_ZRODLA).
     `decyzje`: pytania zespołu ze Starej Bazy (hq_core.build_state → decisions). Języka nie podajemy: wybiera go
@@ -112,6 +116,11 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         glos: Literal["meski", "damski"] = "meski"
         tempo: Literal["spokojnie", "normalnie", "zwawo"] = "normalnie"
         jezyk: Literal["pl", "en"] = "pl"
+
+    class AgentBody(trasy._Model):
+        nazwa: str = Field(..., min_length=1, max_length=80)
+        rola: str = Field(..., min_length=1, max_length=400)
+        instrukcja: str = Field("", max_length=120_000)
 
     def trasa(metoda: str, sciezka: str, **kw):
         sciezki.append(f"{metoda} {sciezka}")
@@ -183,7 +192,8 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
                            "zalaczniki_max": trasy.ZALACZNIKI_MAKS, "obrazy_max": trasy.OBRAZY_MAKS,
                            "obrazy_body_max": trasy.OBRAZY_BAJTY},
             "funkcje": {"obrazy_wprost": obrazy_wprost, "komputer": os.environ.get("JARVO_KOMPUTER") == "1",
-                        "telefon": bool(os.environ.get("JARVO_ANDROID_SCREEN_URL")), "agenci_wlasni": False,
+                        "telefon": bool(os.environ.get("JARVO_ANDROID_SCREEN_URL")),
+                        "agenci_wlasni": bool(agenci_wlasni is not None and agenci_wlasni.dostepne),
                         "e2e": os.environ.get("JARVO_E2E") == "1"},
             "decyzje": len(pytania), "aktualizacja": aktual,
             "dostep": _dostep(), "raporty": await asyncio.to_thread(_raporty),
@@ -386,5 +396,37 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         except OSError as exc:
             log(f"jarvo-hq: pierwsza sesja: {type(exc).__name__}")
             raise trasy.BladTrasy(500, "zapis", "Nie udało się zacząć sesji.", "Could not start the session.") from None
+
+    # ------------------------------------------------------------------------------------------- agenci właściciela
+    def _wlasni():
+        if agenci_wlasni is None or not agenci_wlasni.dostepne:
+            raise trasy.BladTrasy(503, "brak_agentow", "Nowego agenta zakłada instalacja Jarva na komputerze.",
+                                  "New agents need a Jarvo install on a computer.")
+        return agenci_wlasni
+
+    @trasa("GET", "/app/agenci")
+    @obsluga
+    async def agenci_lista(request: Request):
+        tylko_ta_strona(request)
+        if agenci_wlasni is None:
+            return {"dostepne": False, "agenci": [], "wdrozenie": {}}
+        return await asyncio.to_thread(agenci_wlasni.stan)
+
+    @trasa("POST", "/app/agenci", status_code=202)
+    @obsluga
+    async def agent_nowy(request: Request):
+        body = await trasy.czytaj_cialo(request, AgentBody, maks=200_000)
+        w = _wlasni()
+        try:
+            wpis = await asyncio.to_thread(w.nowy, body.nazwa, body.rola, body.instrukcja)
+        except ValueError as e:                        # agenci.BladAgenta (pl, en, kod)
+            raise trasy.BladTrasy(409 if getattr(e, "kod", "") == "zajete" else 422, getattr(e, "kod", "zle_dane"),
+                                  getattr(e, "pl", str(e)), getattr(e, "en", str(e))) from None
+        except OSError as exc:
+            log(f"jarvo-hq: nowy agent: {type(exc).__name__}")
+            raise trasy.BladTrasy(500, "zapis", "Nie udało się zapisać agenta.", "Could not save the agent.") from None
+        log(f"jarvo-hq: nowy agent {wpis['name']}: wdrożenie zlecone")
+        return {"agent": {k: wpis.get(k, "") for k in ("name", "title", "handle", "rola")},
+                **await asyncio.to_thread(w.stan)}
 
     return sciezki

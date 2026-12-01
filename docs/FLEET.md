@@ -184,6 +184,26 @@ nikt nie dostaje zleceń. Pilnuje tego `tests/straznik_inzyniera.py`: publiczny 
 
 ---
 
+## Agenci właściciela
+
+Własnego agenta właściciel zakłada bez repo i bez terminala: w panelu **Ustawienia › Zespół › Nowy agent** (nazwa, rola
+jednym zdaniem, instrukcja tekstem albo z pliku `.md`/`.txt`; w **Ustawieniach › Rozmówcy** prowadzi tam przycisk „Nowy
+agent”) albo prosi o to Jarva, który woła `jarvo agent nowy --nazwa … --rola … --instrukcja <plik>` (`jarvo/agenci.py`;
+`jarvo agent lista` pokazuje agentów i stan wdrożenia, `jarvo agent wdroz` wdraża od razu w terminalu).
+
+- **Zapis**: `<dane>/jarvo/agenci/fleet.yaml` (lista `agents:`, JSON, który jest też YAML) i
+  `<dane>/jarvo/agenci/profiles/jarvo-<slug>/SOUL.md` z rolą i instrukcją. To dane właściciela, nie repo ani nakładka,
+  więc przeżywają `jarvo update`. Nazwa, uchwyt albo alias zajęty przez flotę = odmowa z komunikatem.
+- **Wdrożenie**: zapis zostawia prośbę `<dane>/jarvo/state/agenci-request`; pomocnik aktualizacji (usługa
+  `aktualizacje` nadzorcy) uruchamia w tle `jarvo agent wdroz`, które czeka na koniec pracy agentów (karty, tury,
+  podagenci, jak `jarvo update`), potem pod zamkiem aktualizacji robi build i instalację floty z restartem bramy i panelu.
+  Stan dla panelu: `<dane>/jarvo/state/agenci-wdrozenie.json` (`czeka`, `wdraza`, `gotowe`, `blad`).
+- **Build**: `jarvo/flota.py` podaje katalog w `JARVO_AGENCI`, `fleetlib.wlasni_agenci` robi z wpisu aktywnego
+  specjalistę z `telegram_topic` = slug (stała rozmowa w lewej kolumnie, skarbiec `agenci/<agent>/`, katalog roboczy,
+  wiersz w tabeli „komu oddać”), a `build.py` dokłada brakujące pliki profilu z `shared/templates/agent-wlasny/`
+  (config, distribution) i protokół floty. Zły wpis wypada z ostrzeżeniem, build floty idzie dalej.
+- Usunięcie: wpis z `fleet.yaml` i `jarvo agent wdroz`; dane profilu w `<dane>/profiles` zostają.
+
 ## `jarvo`: szef floty
 
 **Misja:** jedyny punkt kontaktu do większych zadań. Rozumie, czego chcesz, rozdziela

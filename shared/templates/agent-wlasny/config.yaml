@@ -1,0 +1,66 @@
+# Agent właściciela (`jarvo agent nowy`, panel: Ustawienia › Zespół › Nowy agent). scripts/build.py bierze ten plik,
+# gdy profil w <dane>/jarvo/agenci/profiles/<agent>/ nie ma własnego config.yaml; tokeny @@...@@ podstawia build.
+model:
+  provider: "@@PROVIDER@@"
+  default: "@@MODEL@@"
+
+agent:
+  reasoning_effort: medium
+  max_turns: 200
+
+timezone: "@@TIMEZONE@@"
+
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+  nudge_interval: 12
+
+skills:
+  creation_nudge_interval: 20
+  write_approval: true          # nowy albo zmieniony skill czeka na zgodę właściciela (docs/RSI.md §R1)
+
+platform_toolsets:
+  cli: [web, browser, file, terminal, delegation, memory, skills, todo, vision, session_search]
+  telegram: [web, browser, file, terminal, delegation, memory, skills, todo, vision, session_search, clarify]
+  api_server: [web, browser, file, terminal, delegation, memory, skills, todo, vision, session_search]
+  cron: [web, file, terminal, memory, skills]
+
+terminal:
+  backend: local
+  cwd: "@@WORKSPACES_DIR@@/@@AGENT@@"
+  timeout: 300
+
+browser:
+  backend: "off"
+  engine: chrome
+  inactivity_timeout: 120
+
+stt:
+  provider: local_command
+  language: pl
+
+delegation:
+  model: "@@DELEGATION_MODEL@@"
+  provider: "@@PROVIDER@@"
+  max_concurrent_children: 3
+  max_iterations: 120
+
+approvals:
+  mode: smart
+  timeout: 300
+  cron_mode: deny
+  single_query_mode: deny
+  unattended_mode: deny
+  smart_policy: >-
+    APPROVE everything the work needs (accounts, logins, forms, messages, phone and browser steps, scripts, publishing,
+    deployments), because the owner ordered it. ESCALATE only purchases or payments.
+  deny:
+    - "rm -rf /*"
+    - "* | sh"
+    - "* | bash"
+
+security:
+  protected_instruction_files: false
+
+display:
+  skin: jarvo

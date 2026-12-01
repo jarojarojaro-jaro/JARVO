@@ -468,6 +468,45 @@ class Rutyny:
                      + (f" (bez: {', '.join(bledy)})" if bledy else ""))
 
 
+# ----------------------------------------------------------------------------------------------- agenci właściciela
+class AgenciWlasni:
+    """Nowy agent z panelu (Ustawienia › Zespół › Nowy agent): ten sam kod co `jarvo agent nowy` (jarvo/agenci.py
+    aktywnej wersji, JARVO_ROOT i JARVO_REPO w otoczeniu panelu). Zapis w `<dane>/jarvo/agenci` i prośba o wdrożenie
+    dla pomocnika aktualizacji (usługa nadzorcy), bo build floty restartuje też ten panel. Kontener i testy bez tych
+    zmiennych: `dostepne` = False. Wołać przez asyncio.to_thread."""
+
+    def __init__(self, env: dict | None = None):
+        self.env = dict(os.environ if env is None else env)
+        root, app = self.env.get("JARVO_ROOT"), self.env.get("JARVO_REPO")
+        self.app = Path(app) if root and app and (Path(app) / "jarvo" / "agenci.py").is_file() else None
+
+    @property
+    def dostepne(self) -> bool:
+        return self.app is not None
+
+    def _modul(self):
+        if str(self.app) not in sys.path:
+            sys.path.append(str(self.app))            # na końcu: moduły Hermesa wygrywają z katalogami repo Jarva
+        from jarvo import agenci, przy_uzyciu
+        return agenci, przy_uzyciu.uklad(self.env)
+
+    def stan(self) -> dict:
+        """{dostepne, agenci: [{name, title, handle, rola, utworzony}], wdrozenie: {stan, opis, at}}."""
+        if self.app is None:
+            return {"dostepne": False, "agenci": [], "wdrozenie": {}}
+        agenci, u = self._modul()
+        pola = ("name", "title", "handle", "rola", "utworzony")
+        return {"dostepne": True, "agenci": [{k: a.get(k, "") for k in pola} for a in agenci.lista(u)],
+                "wdrozenie": {k: v for k, v in agenci.stan(u).items() if k in ("stan", "opis", "at")}}
+
+    def nowy(self, nazwa: str, rola: str, instrukcja: str) -> dict:
+        """Zapis agenta i prośba o wdrożenie; `agenci.BladAgenta` (pl, en, kod) przy złych danych."""
+        agenci, u = self._modul()
+        wpis = agenci.nowy(u, nazwa, rola, instrukcja)
+        agenci.zlec_wdrozenie(u)
+        return wpis
+
+
 # ----------------------------------------------------------------------------------------------- całość
 class Gotowosc:
     """Gotowość do `GET /app` z pamięcią podręczną (model 30 s, brama 3 s). Wołać przez asyncio.to_thread."""

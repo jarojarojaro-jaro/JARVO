@@ -199,6 +199,8 @@ def _parser() -> argparse.ArgumentParser:
     os_floty_cli.dodaj_polecenia(sub)
     from . import dodatki                   # lekka instalacja: jarvo dodatki [nazwa…|--wszystkie]
     dodatki.dodaj_polecenia(sub)
+    from . import agenci                    # agenci właściciela: jarvo agent nowy|lista|wdroz (docs/FLEET.md)
+    agenci.dodaj_polecenia(sub)
 
     s = sub.add_parser("komputer", add_help=False, help="Komputer Jarva: przeglądarka Jarva (on, off, status, …) "
                        "i ręce na Twoim ekranie (komputer rece on|off|status)",

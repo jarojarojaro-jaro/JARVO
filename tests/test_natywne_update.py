@@ -1320,6 +1320,25 @@ def test_pomocnik_update_uruchamia_jarvo_update_w_tle(tmp_path):
     assert panel["state"] == "updating" and isinstance(panel["started_at"], float)
 
 
+def test_pomocnik_wdraza_nowych_agentow_w_tle(tmp_path):
+    """1.12: Nowy agent z panelu (jarvo/agenci.py) zostawia prośbę; pomocnik uruchamia `jarvo agent wdroz` w tle, bo
+    build floty restartuje też panel. Przy trwającej aktualizacji prośba czeka."""
+    from jarvo import agenci
+    u, _ = _instalacja(tmp_path)
+    w_tle = []
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_STARA))},
+             uruchom_w_tle=lambda argv, env, log: w_tle.append((argv, log)) or 778)
+    agenci.zlec_wdrozenie(u)
+    with przenosne.Zamek(u.stan / aktualizacja.ZAMEK, czekaj=False):
+        aktualizacja.pomocnik(u, ot, raz=True, log=lambda t: None, magazyn=lambda _u: None)
+    assert not w_tle and agenci.prosba(u)
+    aktualizacja.pomocnik(u, ot, raz=True, log=lambda t: None, magazyn=lambda _u: None)
+    assert not agenci.prosba(u) and len(w_tle) == 1
+    argv, log = w_tle[0]
+    assert argv[-2:] == ["agent", "wdroz"] and str(u.root) in argv and log == u.logi / agenci.LOG
+    assert agenci.stan(u)["stan"] == "czeka"
+
+
 def test_pomocnik_ignoruje_zla_prosbe_i_trwajaca_aktualizacje(tmp_path):
     u, _ = _instalacja(tmp_path)
     w_tle = []

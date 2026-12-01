@@ -1340,6 +1340,16 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
     src = agent.dir
     dest = out_root / agent.name
     shutil.copytree(src, dest, ignore=COPY_IGNORE)
+    if agent.wlasny:
+        # agent właściciela (<dane>/jarvo/agenci): w danych leży tylko jego SOUL.md, reszta profilu z szablonu repo,
+        # więc po `jarvo update` dostaje bieżący config floty; protokół floty doklejony, gdy go nie wpisał
+        for szablon in fl.WLASNY_SZABLON.iterdir():
+            if not (dest / szablon.name).exists():
+                shutil.copy2(szablon, dest / szablon.name)
+        (dest / "skills").mkdir(exist_ok=True)
+        soul_wlasny = dest / "SOUL.md"
+        if fl.PROTOCOL_MARKER not in fl.soul_zrodlo(dest):
+            zapisz(soul_wlasny, soul_wlasny.read_text(encoding="utf-8").rstrip() + f"\n\n{fl.PROTOCOL_MARKER}\n")
     tokens = base_tokens(fleet, agent, u.build, env, u)
     # workflowy, którym brakuje usługi (`metadata.jarvo.wymaga`), nie trafiają do profilu: agent nie ma martwych ścieżek
     _, pominiete = fl.available_skills(src / "skills")

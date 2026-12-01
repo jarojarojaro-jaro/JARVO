@@ -44,6 +44,16 @@ Object.assign(SLOWNIK.pl, {
   "eks.pozostale_opis": "Rozmowy spoza stałych rozmówców, także z Archiwum. Kosz zostaje.", "eks.pobierz": "Pobierz",
   "eks.trwa": "Przygotowuję plik…", "eks.wynik": "Jedna rozmowa to plik .md, kilka to archiwum ZIP z plikiem .md na każdą rozmowę.",
   "eks.nic": "Zaznacz przynajmniej jedną pozycję.",
+  "agent.nowy": "Nowy agent", "agent.dodaj": "Nowy agent",
+  "agent.opis": "Agent dostaje własną stałą rozmowę w lewej kolumnie, swoją wiedzę i sprawy. Jarvo może też zlecać mu zadania. Zapis zostaje w Twoich danych i przetrwa aktualizacje.",
+  "agent.nazwa": "Nazwa", "agent.rola": "Rola jednym zdaniem", "agent.rola_przyklad": "np. prowadzi kanał YouTube o technologii",
+  "agent.instrukcja": "Instrukcja (opcjonalnie)", "agent.instrukcja_opis": "Jak ma pracować, czego unikać, przykłady. Możesz też wczytać plik.",
+  "agent.z_pliku": "Instrukcja z pliku (.md, .txt)", "agent.plik_blad": "Nie udało się przeczytać pliku.",
+  "agent.utworz": "Utwórz agenta", "agent.tworze": "Tworzę…",
+  "agent.stan_czeka": "Agent zapisany. Jarvo doda go do zespołu, gdy agenci skończą bieżącą pracę.",
+  "agent.stan_wdraza": "Dodaję agenta do zespołu. Panel za chwilę odświeży się sam.",
+  "agent.stan_gotowe": "Gotowe: agent ma swoją rozmowę w lewej kolumnie.",
+  "agent.stan_blad": "Nie udało się dodać agenta. Spróbuj jeszcze raz albo zapytaj Jarva.",
 });
 Object.assign(SLOWNIK.en, {
   "zespol.p1": "You write to Jarvo. He splits the work between the agents and makes sure it gets done.", "zespol.p2": "Want to write straight to an agent? Start the message with @handle or pick the agent in “To:”. It works for one message, the next one goes to Jarvo again.", "zespol.p3": "When an agent needs your approval, you'll see a card in the conversation and on the start screen under “Waiting for you”.",
@@ -83,6 +93,16 @@ Object.assign(SLOWNIK.en, {
   "eks.pozostale_opis": "Conversations outside the standing partners, Archive included. Trash stays out.", "eks.pobierz": "Download",
   "eks.trwa": "Preparing the file…", "eks.wynik": "One conversation is an .md file, several are a ZIP archive with an .md file per conversation.",
   "eks.nic": "Select at least one item.",
+  "agent.nowy": "New agent", "agent.dodaj": "New agent",
+  "agent.opis": "The agent gets its own standing conversation in the left column, its own knowledge and matters. Jarvo can hand it tasks too. It is saved in your data and survives updates.",
+  "agent.nazwa": "Name", "agent.rola": "Role in one sentence", "agent.rola_przyklad": "e.g. runs a YouTube channel about technology",
+  "agent.instrukcja": "Instructions (optional)", "agent.instrukcja_opis": "How it should work, what to avoid, examples. You can also load a file.",
+  "agent.z_pliku": "Instructions from a file (.md, .txt)", "agent.plik_blad": "Could not read the file.",
+  "agent.utworz": "Create agent", "agent.tworze": "Creating…",
+  "agent.stan_czeka": "Agent saved. Jarvo will add it to the team when the agents finish their current work.",
+  "agent.stan_wdraza": "Adding the agent to the team. The panel will refresh by itself in a moment.",
+  "agent.stan_gotowe": "Done: the agent has its own conversation in the left column.",
+  "agent.stan_blad": "Could not add the agent. Try again or ask Jarvo.",
 });
 /* === koniec Ustawień === */
 
@@ -135,6 +155,7 @@ function Wybor({ etykieta, wartosc, opcje, onWybierz }) {
 function SekcjaZespol() {
   const agenci = useSklep((s) => s.agenci);
   const kolejnosc = useSklep((s) => s.kolejnosc);
+  const wlasni = useSklep((s) => !!(s.funkcje && s.funkcje.agenci_wlasni));
   const lista = kolejnosc.map((n) => agenci[n]).filter((a) => a && a.stan !== "archiwum");
   // nowa rozmowa (wyjście ze strony Ustawień); fokus w kompozytorze startu, „Do:” ten agent (Jarvo też: inaczej
   // zapamiętana „Zwykła rozmowa” wzięłaby wiadomość do Jarva)
@@ -145,17 +166,66 @@ function SekcjaZespol() {
     <ul class="j-karta j-zespol-l">${lista.map((a) => html`<li key=${a.name} data-agent=${a.name}>
       <${Awatar} agent=${a} r=${30}/><span class="j-zespol-t"><b>${nazwaAgenta(a.name)}${a.handle ? html` <small>@${a.handle}</small>` : ""}</b>
       <small>${rolaAgenta(a)}</small></span>
-      <${Przycisk} maly rodzaj="cichy" etykieta=${T("zespol.napisz_do", { agent: nazwaAgenta(a.name) })} onClick=${() => napisz(a)}>${T("zespol.napisz")}</${Przycisk}></li>`)}</ul>`;
+      <${Przycisk} maly rodzaj="cichy" etykieta=${T("zespol.napisz_do", { agent: nazwaAgenta(a.name) })} onClick=${() => napisz(a)}>${T("zespol.napisz")}</${Przycisk}></li>`)}</ul>
+    ${wlasni && html`<${NowyAgent}/>`}`;
 }
-// polecenie do skopiowania (pomocnik aktualizacji): opis, kod, „Kopiuj”
-function Polecenie({ etykieta, kod }) {
+
+// Nowy agent (1.12, GET i POST /app/agenci, jarvo/agenci.py): nazwa, rola i instrukcja (tekst albo plik .md/.txt).
+// Serwer zapisuje agenta w danych właściciela i zleca wdrożenie floty; stan odświeżany co 10 s, dopóki trwa.
+const AGENT_PUSTY = { nazwa: "", rola: "", instrukcja: "" };
+const trwaWdrozenie = (d) => !!(d && d.wdrozenie && ["czeka", "wdraza"].includes(d.wdrozenie.stan));
+function NowyAgent() {
+  const [d, setD] = useState(null);
+  const [f, setF] = useState(AGENT_PUSTY);
+  const [wysyla, setWysyla] = useState(false);
+  const [blad, setBlad] = useState("");
+  const wczytaj = () => zadanie("GET", "/app/agenci").then(setD, () => {});
+  useEffect(() => { wczytaj(); }, []);
+  useEffect(() => {
+    if (!trwaWdrozenie(d)) return undefined;
+    const t = setTimeout(wczytaj, 10000);
+    return () => clearTimeout(t);
+  }, [d]);
+  const pole = (k) => (e) => setF({ ...f, [k]: e.currentTarget.value });
+  const plik = (e) => {
+    const p = e.currentTarget.files && e.currentTarget.files[0];
+    if (p) p.text().then((t) => setF((x) => ({ ...x, instrukcja: t })), () => setBlad(T("agent.plik_blad")));
+  };
+  const utworz = async (e) => {
+    e.preventDefault();
+    setWysyla(true); setBlad("");
+    try { setD(await zadanie("POST", "/app/agenci", f)); setF(AGENT_PUSTY); } catch (er) { setBlad(er.tekst ? er.tekst() : String(er)); }
+    setWysyla(false);
+  };
+  const w = (d && d.wdrozenie) || {};
+  return html`<p class="j-sz-sub">${T("agent.nowy")}</p>
+    <form class="j-karta j-agent-f" onSubmit=${utworz}>
+      <p class="j-sz-uwaga">${T("agent.opis")}</p>
+      <label><span>${T("agent.nazwa")}</span><input type="text" maxlength="40" required value=${f.nazwa} onInput=${pole("nazwa")}
+        placeholder="FutureDoze"/></label>
+      <label><span>${T("agent.rola")}</span><input type="text" maxlength="200" required value=${f.rola} onInput=${pole("rola")}
+        placeholder=${T("agent.rola_przyklad")}/></label>
+      <label><span>${T("agent.instrukcja")}</span><textarea rows="6" value=${f.instrukcja} onInput=${pole("instrukcja")}
+        placeholder=${T("agent.instrukcja_opis")}></textarea></label>
+      <label class="j-agent-plik"><span>${T("agent.z_pliku")}</span><input type="file" accept=".md,.txt,text/plain,text/markdown" onChange=${plik}/></label>
+      ${blad && html`<p class="j-agent-blad" role="alert">${blad}</p>`}
+      <div><${Przycisk} type="submit" disabled=${wysyla}>${T(wysyla ? "agent.tworze" : "agent.utworz")}</${Przycisk}></div>
+    </form>
+    ${d && d.agenci && d.agenci.length > 0 && html`<ul class="j-karta j-agent-l">${d.agenci.map((a) => html`<li key=${a.name}>
+      <b>${a.title} <small>@${a.handle}</small></b><small>${a.rola}</small></li>`)}</ul>`}
+    ${w.stan && html`<p class="j-sz-uwaga" role="status">${T(`agent.stan_${w.stan}`)}${w.opis ? ` (${w.opis})` : ""}</p>`}`;
+}
+// „Kopiuj” do schowka (polecenia pomocnika, adres panelu w Dostępie)
+function KopiujKod({ kod }) {
   const [ok, setOk] = useState(false);
   const kopiuj = async () => {
     try { await navigator.clipboard.writeText(kod); setOk(true); setTimeout(() => setOk(false), 1500); } catch (_) { /* bez schowka */ }
   };
-  return html`<div class="j-polecenie"><small>${etykieta}</small><code>${kod}</code>
-    <${Przycisk} maly rodzaj="cichy" onClick=${kopiuj}>${T(ok ? "md.skopiowano" : "md.kopiuj")}</${Przycisk}></div>`;
+  return html`<${Przycisk} maly rodzaj="cichy" onClick=${kopiuj}>${T(ok ? "md.skopiowano" : "md.kopiuj")}</${Przycisk}>`;
 }
+// polecenie do skopiowania (pomocnik aktualizacji): opis, kod, „Kopiuj”
+const Polecenie = ({ etykieta, kod }) => html`<div class="j-polecenie"><small>${etykieta}</small><code>${kod}</code>
+  <${KopiujKod} kod=${kod}/></div>`;
 const POLECENIA_POMOCNIKA = (start) => html`<div class="j-polecenia">
   <${Polecenie} etykieta=${T("akt.na_komputerze")} kod="jarvo updater"/>
   <${Polecenie} etykieta=${T("akt.na_serwerze")} kod=${`sudo systemctl ${start ? "start" : "restart"} jarvo-updater`}/></div>`;
@@ -239,8 +309,11 @@ const maTelegram = (s) => (s.rozmowcy || []).some((r) => r.temat);
 // Rozmówcy: kafel na rozmówcę (stan, zaplecze); z Telegramem także temat i lustro panel → Telegram (PATCH /rozmowcy/<klucz>)
 function SekcjaRozmowcy() {
   const rozmowcy = useSklep((s) => s.rozmowcy) || [];
+  const wlasni = useSklep((s) => !!(s.funkcje && s.funkcje.agenci_wlasni));
   const tg = maTelegram({ rozmowcy });
   return html`<${Naglowek} id="rozmowcy"/>
+    ${wlasni && html`<div><${Przycisk} maly ikona="plus" onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: "zespol" })}>
+      ${T("agent.dodaj")}</${Przycisk}></div>`}
     ${rozmowcy.length === 0 ? html`<p class="j-sz-uwaga">${T("rozm.brak")}</p>` : html`<ul class="j-ust-kafle">${rozmowcy.map((r) => html`
       <li key=${r.klucz} class=${cx("j-ust-kafel", `is-${stanRozmowcy(r)}`)} data-rozmowca=${r.klucz}>
         <a class="j-ust-kafel-t" href=${Trasa.zbuduj({ widok: "rozmowca", rozmowca: r.klucz })}>
@@ -300,7 +373,8 @@ function SekcjaPowiadomienia() {
     </div>`;
 }
 
-// Dostęp (tylko odczyt, GET /app `dostep`): panel w sieci; klucz jednorazowy wydaje `jarvo panel klucz`
+// Dostęp (tylko odczyt, GET /app `dostep`): panel w sieci; adres raz, pod tytułem (długi łamie się), z „Kopiuj”;
+// klucz jednorazowy wydaje `jarvo panel klucz`
 function SekcjaDostep() {
   const d = useSklep((s) => s.dostep);
   const adres = d && (d.nazwa || d.adres) ? `http://${d.nazwa || d.adres}${d.port ? `:${d.port}` : ""}` : "";
@@ -308,7 +382,7 @@ function SekcjaDostep() {
   return html`<${Naglowek} id="dostep"/>
     <div class="j-karta" data-stan=${stan}>
       <${Wiersz} ikona="globe" tytul=${T(`ust.dostep_${stan}`)} opis=${d && d.blad ? String(d.blad) : adres}>
-        ${adres && stan === "ok" && html`<code class="j-sz-kod">${adres}</code>`}</${Wiersz}>
+        ${adres && stan === "ok" && html`<${KopiujKod} kod=${adres}/>`}</${Wiersz}>
     </div>
     <p class="j-sz-uwaga">${T("ust.dostep_klucz")}</p>
     <${Polecenie} etykieta=${T("akt.na_serwerze")} kod="jarvo panel klucz"/>`;

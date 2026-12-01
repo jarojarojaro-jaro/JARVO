@@ -187,7 +187,7 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         # karty pracy (karty.py): kanban.db i state.db pracowników tylko do odczytu (mode=ro)
         "/karty", "/karty/{tid}",
         # start aplikacji (trasy_aplikacji.py): USER.md, config i .env profilu Jarva tylko po nazwach, nawyki.db mode=ro
-        "/app", "/podpowiedzi",
+        "/app", "/app/agenci", "/podpowiedzi",
         # Mózg (mozg_zrodla.py): konfig/mozg.json, pliki grafów i notatki z katalogu źródła tylko do odczytu (wynik
         # grafu w pamięci procesu)
         "/mozg/zrodla", "/mozg/{klucz}", "/mozg/{klucz}/notatka",

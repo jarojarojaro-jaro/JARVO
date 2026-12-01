@@ -1,0 +1,5 @@
+name: "@@AGENT@@"
+version: 1.0.0
+description: "Agent właściciela (jarvo agent nowy)"
+author: "Jarvo fleet"
+license: MIT

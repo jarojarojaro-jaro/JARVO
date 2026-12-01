@@ -444,3 +444,60 @@ def test_nowa_rozmowa_na_gorze_paska():
     assert 'Skroty.dodaj({ komb: "Mod+Shift+O", opis: "skroty.nowa", akcja: nowa })' in app
     assert 'Trasa.idz({ widok: "nowa" })' in app
     assert "Mod+N" not in app + t
+
+
+def _reguly_css(css: str = CSS):
+    """Reguły style.css jako (nagłówek @container/@media albo "", selektory, deklaracje); bez komentarzy."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    reguly, stos, start = [], [], 0
+    for m in re.finditer(r"[{}]", css):
+        if m.group() == "{":
+            stos.append(css[start:m.start()].strip())
+        elif stos:
+            naglowek = stos.pop()
+            if not naglowek.startswith("@"):
+                reguly.append((stos[-1] if stos else "", [s.strip() for s in re.split(r",(?![^()]*\))", naglowek)],
+                               css[start:m.start()]))
+        start = m.end()
+    return reguly
+
+
+def _px(deklaracje: str, wlasnosc: str):
+    m = re.search(rf"(?:^|;)\s*{wlasnosc}\s*:\s*(\d+(?:\.\d+)?)px", deklaracje)
+    return float(m.group(1)) if m else None
+
+
+def test_wiersz_ustawien_nie_sciska_tytulu():
+    """1.12 IMG_1205 (Ustawienia › Dostęp na telefonie): adres w <code> obok tytułu zabrał wiersz, tytuł „Panel w sieci
+    działa” stał po jednym słowie w pionie, a adres wjechał na tytuł i stał drugi raz pod nim. Wiersz zawija się (dziecko
+    schodzi pod spód), tytuł ma szerokość bazową i łamie długie słowa; Dostęp pokazuje adres raz, z „Kopiuj”."""
+    reguly = {s: d for _, sel, d in _reguly_css() for s in sel}
+    assert re.search(r"flex-wrap\s*:\s*wrap", reguly[".j-wiersz"])
+    assert re.search(r"flex\s*:\s*1 1 [1-9]", reguly[".j-wiersz-t"]) and "overflow-wrap: anywhere" in reguly[".j-wiersz-t"]
+    dostep = _tekst("62-ustawienia.js").split("function SekcjaDostep(", 1)[1].split("\n}\n", 1)[0]
+    assert "<code" not in dostep and "<${KopiujKod} kod=${adres}/>" in dostep
+
+
+def test_cele_dotyku_na_telefonie_co_najmniej_32px():
+    """Audyt 1.12 (390 px): przyciski „maly” 28 px, filtry Osi 26 px, przełączniki Ustawień 28 px. Każda reguła bez
+    zapytania, która daje przyciskowi (j-btn, j-chip, przełącznik, summary, „Do: ×”) wysokość poniżej 32 px, ma na telefonie
+    (@container app do 1023 px) regułę z tym samym selektorem i height albo min-height ≥ 32 px."""
+    reguly = _reguly_css()
+    przycisk = re.compile(r"^\.j.*(\.j-btn|\.j-chip|-sw|summary|\.j-do-x)[^ >+~:]*$")     # aplikacja, bez ::before
+    telefon = {}
+    for ctx, sel, d in reguly:
+        m = re.match(r"@container app \(max-width: (\d+)px\)", ctx)
+        if m and int(m.group(1)) <= 1023:
+            for s in sel:
+                wys = max(filter(None, (_px(d, "height"), _px(d, "min-height"))), default=None)
+                if wys is not None:
+                    telefon[s] = wys
+    zle = []
+    for ctx, sel, d in reguly:
+        wys = _px(d, "height")
+        if wys is None or wys >= 32:
+            continue
+        for s in sel:
+            if przycisk.search(s) and telefon.get(s, 0) < 32:
+                zle.append(f"{s}: {wys:g}px, telefon {telefon.get(s)}")
+    assert not zle, zle

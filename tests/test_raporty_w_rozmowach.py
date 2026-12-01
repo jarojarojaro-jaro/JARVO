@@ -156,3 +156,28 @@ def test_bez_telegrama_raport_koordynatora_w_jego_watku(swiat):
     arch.runda(po_nowych=s.raporty)
     poz = sc.os_watku(db, Czytnik(), _watek(db, "f:jarvo"))["pozycje"]
     assert [(p["rodzaj"], p["rutyna"], p["tekst"]) for p in poz] == [("rutyna", {"nazwa": "Poranny brief"}, "☀️ Brief")]
+
+
+def _odpowiedz(nazwa, tekst):
+    return f"# Cron Job: {nazwa}\n\n**Job ID:** jarvo-patrol\n\n## Prompt\n\nx\n\n## Response\n\n{tekst}\n"
+
+
+def test_patrol_w_aktualizacjach_do_rozmowy_tylko_decyzja(swiat):
+    """1.12 (u kolegi bez Telegrama): patrol wpisał do rozmowy z Jarvem listę pięciu zablokowanych zadań z „naruszeniem
+    protokołu”. Cały raport zostaje w Aktualizacjach, a do rozmowy idzie samo zdanie z linii „Do decyzji:”."""
+    dane, db, s, arch, zegar = (swiat[k] for k in ("dane", "db", "s", "arch", "zegar"))
+    (dane / "config.yaml").write_text("platforms:\n  telegram:\n    enabled: false\n", encoding="utf-8")
+    s.synchronizuj()
+    _zapisz(dane, "jarvo", "jarvo-patrol", "2026-12-01_16-00-00",
+            _odpowiedz("Patrol floty", "Pięć zadań stoi, dopisałem komentarze."), zegar[0] - 120)
+    _zapisz(dane, "jarvo", "jarvo-patrol", "2026-12-01_16-30-00",
+            _odpowiedz("Patrol floty", "Odblokowałem dwa zadania.\n\n**Do decyzji:** Czy film może mieć muzykę z biblioteki "
+                       "YouTube? Bez tego montaż stoi."), zegar[0] - 60)
+    zdarzenie = arch.runda(po_nowych=s.raporty)
+    assert len(zdarzenie["nowe"]) == 2                                    # oba raporty w Aktualizacjach
+    assert "Odblokowałem" in arch.lista(rodzaj="jarvo-patrol")["raporty"][0]["tekst"]
+    poz = sc.os_watku(db, Czytnik(), _watek(db, "f:jarvo"))["pozycje"]
+    assert [(p["rutyna"], p["tekst"]) for p in poz] == [
+        ({"nazwa": "Patrol floty"}, "Czy film może mieć muzykę z biblioteki YouTube? Bez tego montaż stoi.")]
+    assert rc.do_rozmowy({"rodzaj": "jarvo-patrol", "tekst": "Do decyzji: x", "blad": True}) == ""
+    assert rc.do_rozmowy({"rodzaj": "jarvo-daily-brief", "tekst": "☀️ Brief"}) == "☀️ Brief"

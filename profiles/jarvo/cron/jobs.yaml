@@ -6,8 +6,9 @@
 # Głęboko myśli tylko przegląd tygodnia (wnioski, lekcje). Patrol i brief: płytkie myślenie, bo skrypt już zebrał dane;
 # model zostaje modelem Jarva (przypięty tu nie poszedłby za zmianą modelu w panelu). Świeżość wiedzy bez modelu (no_agent).
 # Token ROUTINE_DELIVER (scripts/build.py) = `local`: Hermes zapisuje raport w cron/output/<id>/, panel dodaje go do
-# rozmowy Jarva i do kanału „Aktualizacje” (hq/plugin/raporty.py, rozmowcy.raporty), więc odpowiedź „1 ok, 2 nie”
-# bez cytowania jest zrozumiała. Z opcją Telegrama (JARVO_TELEGRAM=1, docs/RUNBOOK.md §3) token wskazuje wątek Jarva
+# kanału „Aktualizacje” i do rozmowy Jarva (hq/plugin/raporty.py, rozmowcy.raporty), więc odpowiedź „1 ok, 2 nie”
+# bez cytowania jest zrozumiała. Patrol (1.12) idzie do rozmowy tylko linią „Do decyzji: …” (rozmowcy.TYLKO_DECYZJE),
+# cały raport zostaje w Aktualizacjach. Z opcją Telegrama (JARVO_TELEGRAM=1, docs/RUNBOOK.md §3) token wskazuje wątek Jarva
 # w grupie i temat UPDATES, a `attach_to_session: true` dopisuje wiadomość rutyny do historii tej rozmowy.
 
 jobs:
@@ -22,8 +23,11 @@ jobs:
     attach_to_session: true
     prompt: >-
       Patrol floty. Powyżej masz sygnały z tablicy i dziennika misji. Postępuj według skilla `patrol`.
-      Napraw to, co możesz, sam. Jeśli nic nie wymaga uwagi użytkownika, odpowiedz dokładnie [SILENT].
-      W przeciwnym razie jedna zwięzła wiadomość po polsku, w stylu efektów.
+      Napraw to, co możesz, sam. Jeśli nic się nie zmieniło i niczego nie naprawiłeś, odpowiedz dokładnie [SILENT].
+      W przeciwnym razie krótki raport po polsku do „Aktualizacji”: co zauważyłeś i co zrobiłeś.
+      Tylko gdy na nowo coś czeka na decyzję właściciela, dodaj na końcu jedną linię „Do decyzji: …”: jedno albo dwa
+      zdania prostym językiem, czego potrzebujesz i po co, bez identyfikatorów, nazw narzędzi i słów technicznych.
+      Tylko ta linia trafia do rozmowy z właścicielem.
 
   - id: jarvo-daily-brief
     name: "Poranny brief"

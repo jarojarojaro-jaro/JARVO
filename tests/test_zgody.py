@@ -1364,6 +1364,28 @@ def test_decyzja_wlasciciela_bez_cytatu_zablokowana(sr, monkeypatch, tryb, narze
 
 
 @pytest.mark.parametrize("tryb", TRYBY_PRACY)
+def test_sciezka_wzgledna_jarva_w_tresci_zadania(sr, monkeypatch, tryb):
+    """1.12 (Windows u kolegi): zadanie Wideografa wskazywało `workspaces/jarvo/FutureDoze/Agent-FutureDoze.md`;
+    Hermes liczy ścieżkę względną od katalogu pracy wykonawcy, więc pliku nie znalazł i zablokował zadanie. Blokada
+    podaje pełną ścieżkę do wklejenia i mówi, że to rada, nie prośba o zgodę."""
+    monkeypatch.setattr(z, "_status_karty", lambda tid, tablica: "todo")
+    tryb_pracy(sr, monkeypatch, tryb)
+    plik = sr.ws_root / "jarvo" / "FutureDoze" / "Agent-FutureDoze.md"
+    plik.parent.mkdir(parents=True)
+    plik.write_text("# FutureDoze\n", encoding="utf-8")
+    for narzedzie in ("kanban_create", "kanban_comment"):
+        w = hak(narzedzie, task_id="t_1", body="WEJŚCIA: instrukcja workspaces/jarvo/FutureDoze/Agent-FutureDoze.md, "
+                                              "logo jarvo\\inbox\\2026-12-01\\logo.png.")
+        assert akcja(w) == "block", w
+        assert f"`{plik}`" in w["message"] and "(tego pliku nie ma)" in w["message"]      # logo nie istnieje
+        assert w["message"].count("(tego pliku nie ma)") == 1 and "nie zatrzymujesz zadania" in w["message"]
+    pelne = (f"WEJŚCIA: {plik}; {plik.as_posix()}; $HERMES_KANBAN_WORKSPACE/out/film.mp4; "
+             "https://example.com/inbox/a; @@MISSIONS_DIR@@/Z-1/wideo; zapis do out/.")
+    assert hak("kanban_create", task_id="t_1", body=pelne) is None
+    assert hak("kanban_complete", task_id="t_1", summary="wynik w workspaces/jarvo/x.md") is None   # tylko treść zadania
+
+
+@pytest.mark.parametrize("tryb", TRYBY_PRACY)
 def test_decyzja_wlasciciela_w_misjach_i_skarbcu(sr, monkeypatch, tryb):
     tryb_pracy(sr, monkeypatch, tryb)
     monkeypatch.setenv("JARVO_MISSIONS_DIR", str(sr.misje))

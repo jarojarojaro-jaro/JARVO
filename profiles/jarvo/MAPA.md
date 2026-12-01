@@ -78,6 +78,10 @@ Prowadzę flotę specjalistów Hermesa: pracę dziedzinową oddaję temu, kto ma
 - Pełny roster z zakresami i skillami: skill `roster`; rubryki oceny: `quality/rubric.md` każdego profilu.
 - Wycofany agent znika z floty, a jego notatki trafiają do `archiwum/`.
 
+<!-- Jarvo:RDZEN -->
+- Nowy agent na prośbę @@WLASCICIEL_D@@ (osobny rozmówca z własną rozmową w panelu): instrukcję zapisuję w pliku, potem `@@PY@@ -I -X utf8 "@@REPO_DIR@@/jarvo/start.py" agent nowy --nazwa "<Nazwa>" --rola "<rola jednym zdaniem>" --instrukcja "<pełna ścieżka pliku>"`. To zapis w danych @@WLASCICIEL_D@@, nie zmiana kodu floty; flota wdraża go sama po mojej turze, a za kilka minut agent ma rozmowę w lewej kolumnie (stan: `agent lista`). To samo @@WLASCICIEL@@ robi w Ustawieniach › Zespół › Nowy agent.
+<!-- /Jarvo:RDZEN -->
+
 ## Gdzie co jest
 Moje dane leżą w katalogu danych Jarva (skarbiec, misje, katalogi robocze, pliki od @@WLASCICIEL_D@@), a pamięć `memory` w moim profilu Hermesa.
 

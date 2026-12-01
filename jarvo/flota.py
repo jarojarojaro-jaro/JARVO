@@ -327,6 +327,7 @@ def przygotuj_powloki(u: Uklad, agenci: list[str]) -> None:
 # --- przebieg -----------------------------------------------------------------------------------------------------
 
 NAKLADKA_ENV = "JARVO_NAKLADKA"                      # jak scripts/fleetlib.py
+AGENCI_ENV = "JARVO_AGENCI"                          # jak scripts/fleetlib.py (agenci właściciela, jarvo/agenci.py)
 CZAS_PULL = 120.0                                    # git pull nakładki: dłużej nie czekamy, aktualizacja idzie dalej
 
 
@@ -366,6 +367,8 @@ def zainstaluj_flote(u: Uklad, env: dict, *, log: Callable[[str], None] = print,
     n = nakladka_floty(u, e, log)
     if n is not None:
         e[NAKLADKA_ENV] = str(n)                  # build.py i install_fleet.py (fleetlib) biorą agentów nakładki
+    if (u.jarvo_dane / "agenci" / "fleet.yaml").is_file():   # agenci właściciela (jarvo/agenci.py, fleetlib.wlasni_agenci)
+        e[AGENCI_ENV] = str(u.jarvo_dane / "agenci")
     py_floty = python_floty(u, python)
     build_py = app / "scripts" / "build.py"
     if not build_py.is_file() or not (app / "scripts" / "install_fleet.py").is_file():

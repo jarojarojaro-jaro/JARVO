@@ -1392,6 +1392,23 @@ test("Stopka: opcje raz na wątek (wspólne zapytanie w toku), błąd nie zostaj
   assert.strictEqual(zLicznikiem(null, { model: "a" }), null);
 })().catch((e) => { console.error(`BŁĄD: Stopka\n${e.stack}`); process.exit(1); }));
 
+test("Wybór modelu: na dole „Dodaj model” prowadzi do Ustawień › Model", () => {
+  // 1.12: lista ma tylko podłączonych dostawców (komendy.dostawcy_bramy), nowego dostawcę dodaje się w Ustawieniach
+  const trasy = [];
+  const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
+  const ctx = vm.createContext({ React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
+    L: (pl, en) => `${pl}/${en}`, useState: (v) => [typeof v === "function" ? v() : v, () => {}], useMemo: (f) => f(),
+    useRef: (v) => ({ current: v }), useTelefon: () => false, Ikona: () => null, Zasoby: { daj() {} },
+    Trasa: { idz: (t) => trasy.push(t) }, Intl, Date, Math, JSON, Map, Set, Object, Array, Number, String, RegExp });
+  vm.runInContext(fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8") + "\n;globalThis.M = { ModelWybor };", ctx);
+  const o = { modele: [{ model: "gpt-6", nazwa: "GPT-6", grupa: "openai-codex", biezacy: true }], grupy: [{ slug: "openai-codex", nazwa: "ChatGPT", rodzaj: "subskrypcja" }] };
+  const w = drzewo(ctx.M.ModelWybor({ o, onWybierz() {} }));
+  const dodaj = w.find((x) => x.s.includes("j-wm-dodaj"));
+  assert.ok(dodaj && dodaj.v.includes("Dodaj model/Add model"));
+  dodaj.v[dodaj.s.slice(0, dodaj.s.indexOf("j-wm-dodaj")).split("|").length - 1]();     // onClick: pierwsza wartość po klasie
+  eq(trasy, [{ widok: "ustawienia", sekcja: "model" }]);
+});
+
 // ------------------------------------------------------------------------------------------------ podgląd na żywo
 // rdzeń (41-na-zywo.js): urządzenie z kroku i przycisk; pakiet „podglad” (42-podglad.js): czyste funkcje okna
 const NA_ZYWO = (() => {

@@ -28,6 +28,12 @@ NAKLADKA_ENV = "JARVO_NAKLADKA"
 NAKLADKA_WZORCE = "wzorce.md"                 # wzorce misji agentów nakładki, doklejane do dispatch-playbook Jarva
 NAKLADKA_REDTEAM = Path("security") / "redteam" / "testy.yaml"
 _Z_ENV: Any = object()                         # domyślny argument: nakładka z JARVO_NAKLADKA
+# agenci właściciela założeni w panelu albo przez Jarva (`jarvo agent nowy`, jarvo/agenci.py): `<dane>/jarvo/agenci`
+# w danych instalacji, poza repo i nakładką, więc przeżywają `jarvo update`. Układ jak nakładka (fleet.yaml z samą
+# listą `agents:`, profiles/<agent>/SOUL.md); brakujące pliki profilu build bierze z WLASNY_SZABLON. Ścieżkę podaje
+# jarvo/flota.py; zły wpis nie zatrzymuje buildu floty (właściciel nie ma terminala), tylko wypada z ostrzeżeniem.
+AGENCI_ENV = "JARVO_AGENCI"
+WLASNY_SZABLON = SHARED_DIR / "templates" / "agent-wlasny"
 # wzorce misji Jarva (dispatch-playbook) w profilu orkiestratora; validate sprawdza, build dokleja wzorce nakładki
 PATTERNS_FILE = "skills/fleet/dispatch-playbook/references/patterns.md"
 
@@ -281,6 +287,7 @@ class Agent:
     # (docs/FLEET.md „Agenci biznesowi”); "" = bez marki, widzi wszystko
     marka: str = ""
     root: Path | None = None                  # katalog nakładki prywatnej, z której jest agent; None = publiczne repo
+    wlasny: bool = False                      # agent właściciela z `<dane>/jarvo/agenci` (AGENCI_ENV)
 
     @property
     def dir(self) -> Path:
@@ -440,7 +447,7 @@ def tokeny_wlasciciela(fleet: "Fleet") -> dict[str, str]:
             "WLASCICIEL_MARKA": f" (marka {w['marka']})" if w["marka"] else "", "WLASCICIEL_CEL": w["cel"]}
 
 
-def _agent(entry: dict, root: Path | None = None) -> Agent:
+def _agent(entry: dict, root: Path | None = None, *, wlasny: bool = False) -> Agent:
     return Agent(
         name=entry["name"],
         kind=entry["kind"],
@@ -466,16 +473,51 @@ def _agent(entry: dict, root: Path | None = None) -> Agent:
         prywatny_numer=entry.get("prywatny_numer") is True,
         marka=str(entry.get("marka") or ""),
         root=root,
+        wlasny=wlasny,
     )
 
 
-def load_fleet(path: Path | None = None, nakladka: Path | None = _Z_ENV) -> Fleet:
+WLASNY_NAZWA = re.compile(r"jarvo-[a-z0-9][a-z0-9-]{0,38}")
+
+
+def wlasni_agenci(katalog: Path, zajete: set[str]) -> list[Agent]:
+    """Agenci właściciela z `<katalog>/fleet.yaml` (AGENCI_ENV): specjaliści z własną rozmową (`telegram_topic`).
+    Wpis z nazwą albo uchwytem już zajętym (`zajete`: nazwy i aliasy floty), złą nazwą albo bez SOUL.md wypada
+    z ostrzeżeniem na stderr; build floty idzie dalej."""
+    import sys
+    plik = katalog / "fleet.yaml"
+    try:
+        dane = load_yaml(plik) if plik.is_file() else {}
+    except Exception as e:  # noqa: BLE001 - zły plik właściciela nie zatrzymuje buildu floty
+        print(f"! agenci właściciela: {plik} nieczytelny ({e}); pomijam", file=sys.stderr)
+        return []
+    out: list[Agent] = []
+    for entry in (dane or {}).get("agents") or [] if isinstance(dane, dict) else []:
+        nazwa = str(entry.get("name") or "") if isinstance(entry, dict) else ""
+        try:
+            a = _agent({**entry, "kind": "specialist", "status": "active"}, katalog, wlasny=True) \
+                if WLASNY_NAZWA.fullmatch(nazwa) else None
+        except (KeyError, TypeError, AttributeError):
+            a = None
+        powod = ("zła nazwa albo wpis" if a is None else "nazwa albo uchwyt zajęty" if zajete & {a.name, *a.aliasy}
+                 else "bez SOUL.md" if not (a.dir / "SOUL.md").is_file() else "")
+        if powod:
+            print(f"! agent właściciela {nazwa or '?'} pominięty: {powod}", file=sys.stderr)
+            continue
+        zajete |= {a.name, *a.aliasy}
+        out.append(a)
+    return out
+
+
+def load_fleet(path: Path | None = None, nakladka: Path | None = _Z_ENV, wlasni: Path | None = _Z_ENV) -> Fleet:
     """Flota z fleet.yaml i agenci nakładki prywatnej (`nakladka`, domyślnie z JARVO_NAKLADKA; None = bez nakładki).
     Agent nakładki dochodzi na koniec listy (też do `raw["agents"]`) i zna swój katalog (`Agent.root`); nazwa jak
-    u agenta publicznego to błąd, nie podmiana."""
+    u agenta publicznego to błąd, nie podmiana. Na końcu agenci właściciela (`wlasni`, domyślnie z JARVO_AGENCI;
+    wlasni_agenci)."""
     raw = load_yaml(path or FLEET_FILE)
     agents = [_agent(entry) for entry in raw.get("agents", [])]
     n = _nakladka(nakladka)
+    fleet = Fleet(raw=raw, agents=agents, nakladka=n)
     if n is not None:
         dane = _plik_nakladki(n, "fleet.yaml", {"agents", "wlasciciel"})
         wpisy = list(dane.get("agents") or [])
@@ -497,8 +539,18 @@ def load_fleet(path: Path | None = None, nakladka: Path | None = _Z_ENV) -> Flee
                                  "agent nakładki potrzebuje własnej nazwy")
         raw["agents"] = [*(raw.get("agents") or []), *wpisy]
         agents += [_agent(entry, n) for entry in wpisy]
-        return Fleet(raw=raw, agents=agents, nakladka=n, wlasciciel=wlasciciel)
-    return Fleet(raw=raw, agents=agents, nakladka=n)
+        fleet.wlasciciel = wlasciciel
+    w = _katalog_env(AGENCI_ENV) if wlasni is _Z_ENV else (Path(wlasni) if wlasni else None)
+    if w is not None:
+        agents += wlasni_agenci(w, {x for a in agents for x in (a.name, *a.aliasy)})
+    return fleet
+
+
+def _katalog_env(zmienna: str) -> Path | None:
+    """Katalog ze zmiennej środowiska; pusto albo brak katalogu = None (agenci właściciela są opcjonalni)."""
+    wartosc = os.environ.get(zmienna, "").strip()
+    p = Path(wartosc).expanduser() if wartosc else None
+    return p.resolve() if p is not None and p.is_dir() else None
 
 
 def w_repo_albo_nakladce(rel: str | Path, repo: Path | None = None) -> Path:

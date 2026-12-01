@@ -334,6 +334,12 @@
 - Na starcie i w nowej rozmowie obok „Do:” jest wybór modelu (ta sama lista co w rozmowie, także Local AI); wybrany model prowadzi rozmowę od pierwszej wiadomości.
 - Sesja omp zapisuje w `sesja.log`, kto i dlaczego wysyła jej sygnał, przerwaną z zewnątrz turę ponawia raz, Stop w panelu nie jest błędem, a straż zamyka tylko omp z katalogu sesji swojego wpisu.
 - Sesja omp prowadzona z panelu dostaje na początku każdej tury linię z modelem i poziomem myślenia tej tury oraz zużyciem limitu konta (5 h i tydzień z godziną odnowienia, także osobny limit tygodniowy tego modelu).
+- Nowego agenta z własną rozmową w panelu zakładam na prośbę właściciela poleceniem `agent nowy` (zapis w jego danych, wdrożenie po mojej turze); właściciel robi to samo w Ustawieniach › Zespół › Nowy agent.
+- Raport patrolu trafia do Aktualizacji, a do rozmowy z właścicielem idzie tylko linia „Do decyzji:”, jednym prostym zdaniem i tylko przy nowej decyzji.
+- W treści zadania podaję pełne ścieżki plików: ścieżkę względną wykonawca liczy od swojego katalogu, a wtyczka zgód odrzuca taką treść z gotową pełną ścieżką.
+- Wykonawca, który nie znajdzie pliku z WEJŚCIA, pracuje z treści zadania i pisze o tym jedno zdanie w `risks`, zamiast blokować zadanie.
+- Wybór modelu w rozmowie i na starcie pokazuje tylko podłączonych dostawców i ma na dole „Dodaj model” do Ustawień › Model.
+- Panel bez błędów układu na telefonie: Ustawienia › Dostęp ma tytuł w jednej linii i adres raz (z „Kopiuj”), przyciski mają co najmniej 32 px, „Do:” nie ścina nazwy agenta, a boczna kolumna Aktualizacji nie wychodzi poza okno przy 768 px.
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,

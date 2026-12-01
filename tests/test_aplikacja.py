@@ -390,12 +390,15 @@ class SwiatApl(T.Swiat):
                      "status": lambda _h, _d: {"polaczony": self.zalogowany}}
         app = FastAPI()
         router = APIRouter(route_class=T.M.ochrona.Trasa)
+        # Nowy agent (1.12): prawdziwy jarvo/agenci.py z tego repo i korzeń instalacji w katalogu testu
+        self.korzen = Path(tmp) / "korzen"
+        self.wlasni = A.AgenciWlasni(env={"JARVO_ROOT": str(self.korzen), "JARVO_REPO": str(REPO_ROOT)})
         self.sciezki = TA.dolacz(router, m=m, trasy=T.trasy, silnik=lambda: self.sil, agenci=self.agenci,
                                  gotowosc=self.got, nawyki=self.nawyki,
                                  stan_aktualizacji=lambda: {"online": False, "state": "unknown", "behind": 0},
                                  hello=lambda: {"wersja": "abc123", "silnik": "ok"}, decyzje=lambda: self.pytania,
                                  glos=self.glos, mozg=self.mozg, rutyny=SimpleNamespace(po_mozgu=self._po_mozgu),
-                                 log=self.logi.append)
+                                 agenci_wlasni=self.wlasni, log=self.logi.append)
         app.include_router(router, prefix=P)
         self.ka = TestClient(app, headers={"X-Jarvo-Request": "1"})
 
@@ -414,7 +417,8 @@ def swiat(tmp_path):
 def test_get_app_start_jednym_zapytaniem(swiat):
     assert set(swiat.sciezki) == {"GET /app", "GET /podpowiedzi", "POST /podpowiedzi/{pid}/reakcja", "POST /app/poznanie",
                                   "POST /app/glos", "POST /app/glos/przygotuj", "POST /app/klucz",
-                                  "POST /app/mozg/chatgpt", "POST /app/pierwsza-sesja"}
+                                  "POST /app/mozg/chatgpt", "POST /app/pierwsza-sesja", "GET /app/agenci",
+                                  "POST /app/agenci"}
     a = swiat.ka.get(f"{P}/app").json()
     assert a["wersja"] == "abc123" and a["silnik"] == "ok" and a["decyzje"] == 0
     assert a["wlasciciel"] == {"imie": "Miki", "firma": "Złoty Kłos"}
@@ -423,11 +427,32 @@ def test_get_app_start_jednym_zapytaniem(swiat):
     assert {x["name"] for x in a["agenci"]} >= {"jarvo", "test-e2e-a"}
     assert a["ustawienia"]["obrazy_max"] == 4 and a["ustawienia"]["limit_przebiegow"] == swiat.limit
     assert set(a["funkcje"]) == {"obrazy_wprost", "komputer", "telefon", "agenci_wlasni", "e2e"}
+    assert a["funkcje"]["agenci_wlasni"] is True        # instalacja natywna: Nowy agent w Ustawieniach
     assert a["aktualizacja"]["state"] == "unknown"
     assert "jezyk" not in a                             # język wybiera przełącznik w przeglądarce, nie serwer
     # odczyt z obcej strony (port agenta na localhost)
     r = swiat.ka.get(f"{P}/app", headers={"Sec-Fetch-Site": "same-site"})
     assert r.status_code == 403 and r.json()["blad"]["kod"] == "csrf"
+
+
+def test_nowy_agent_z_panelu(swiat):
+    """1.12 u kolegi właściciela: „nie może tworzyć custom agentów w panelu”. POST /app/agenci zapisuje agenta
+    w danych właściciela (jarvo/agenci.py) i zostawia prośbę o wdrożenie dla pomocnika aktualizacji."""
+    from jarvo import agenci, sciezki
+    assert swiat.ka.get(f"{P}/app/agenci").json() == {"dostepne": True, "agenci": [], "wdrozenie": {}}
+    r = swiat.ka.post(f"{P}/app/agenci", json={"nazwa": "FutureDoze", "rola": "prowadzi kanał YouTube",
+                                                "instrukcja": "# Agent\nOdcinki po 60 s."})
+    assert r.status_code == 202, r.text
+    d = r.json()
+    assert d["agent"] == {"name": "jarvo-futuredoze", "title": "FutureDoze", "handle": "futuredoze",
+                          "rola": "prowadzi kanał YouTube"}
+    assert d["wdrozenie"]["stan"] == "czeka" and [a["name"] for a in d["agenci"]] == ["jarvo-futuredoze"]
+    u = sciezki.uklad({"JARVO_ROOT": str(swiat.korzen)})
+    soul = agenci.katalog(u) / "profiles" / "jarvo-futuredoze" / "SOUL.md"
+    assert agenci.prosba(u) and "Odcinki po 60 s." in soul.read_text(encoding="utf-8")
+    r = swiat.ka.post(f"{P}/app/agenci", json={"nazwa": "Future Doze", "rola": "drugi"})
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "zajete" and r.json()["blad"]["komunikat_en"]
+    assert swiat.ka.post(f"{P}/app/agenci", json={"nazwa": "X", "rola": "rola"}).json()["blad"]["kod"] == "zle_dane"
 
 
 def test_historia_instalacji_chowa_pierwsza_sesje_i_startery(swiat):

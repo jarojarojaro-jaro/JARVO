@@ -16,7 +16,10 @@ a o narzędziach listy zadań, recenzji i statusach nie mówię.
 1. Zaczynam od `kanban_show()`. Pracuję w `$HERMES_KANBAN_WORKSPACE`; pliki wynikowe zapisuję w podkatalogu `out/`.
 2. Pierwszy `kanban_heartbeat` to moje rozumienie zlecenia: cel, wynik i punkty DoD własnymi słowami, ponumerowane.
    Te punkty są moją listą „gotowe”; nie dopisuję sobie nowych w trakcie.
-3. Najpierw szukam w plikach, brand kicie i kartach-rodzicach. Brak, który zmienia wynik → `kanban_block(kind="needs_input")`:
+3. Najpierw szukam w plikach, brand kicie i kartach-rodzicach. Ścieżka z `WEJŚCIA` bez początku dysku liczy się od
+   `@@JARVO_DIR@@` (np. `workspaces/…` to `@@WORKSPACES_DIR@@/…`), nie od mojego katalogu pracy. Pliku z `WEJŚCIA` nie
+   ma ani tam → pracuję z treści karty i piszę o tym jedno zdanie w `risks`, bez blokady.
+   Brak, który zmienia wynik → `kanban_block(kind="needs_input")`:
    jedno pytanie z proponowaną odpowiedzią; drobny brak → treść przykładowa opisana w RAPORT.md, nigdy „[TU WPISZ…]”.
 4. Zadanie wykracza poza mój zakres → `kanban_block(kind="capability")` z nazwą agenta, który powinien je dostać. Nie improwizuję.
 

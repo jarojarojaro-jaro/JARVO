@@ -62,8 +62,16 @@ def test_znajdz_model():
         {"slug": "openrouter", "name": "OpenRouter", "models": ["openai/gpt-5.4", "anthropic/claude-opus-5"]},
         {"slug": "custom:lan", "name": "LAN", "models": ["qwen"], "total_models": 40},
         {"slug": "anthropic", "name": "Anthropic", "models": ["claude-opus-5"], "authenticated": False},
-        {"slug": "nous", "name": "Nous", "models": [], "source": "canonical"}]})
-    assert [x["slug"] for x in d] == ["openai-codex", "openrouter", "custom:lan"]   # bez wylogowanych i szkieletów
+        {"slug": "nous", "name": "Nous", "models": [], "source": "canonical"},
+        {"slug": "moa", "name": "Mixture of Agents", "models": ["default"], "source": "virtual", "authenticated": True},
+        {"slug": "commandcode", "name": "commandcode", "models": ["deepseek/deepseek-v4-flash"], "source": "user-config",
+         "is_user_defined": True, "api_url": ""},
+        {"slug": "local-ai", "name": "local-ai", "models": ["qwen3"], "source": "user-config", "is_user_defined": True,
+         "api_url": "http://127.0.0.1:18080/v1"}]})
+    # bez wylogowanych, szkieletów, wirtualnego MoA i bloku modeli bez adresu (1.12: tylko podłączeni dostawcy)
+    assert [x["slug"] for x in d] == ["openai-codex", "openrouter", "custom:lan", "local-ai"]
+    assert [x["slug"] for x in K.dostawcy_bramy({"providers": [
+        {"slug": "moa", "name": "Mixture of Agents", "models": ["default"], "is_current": True}]})] == ["moa"]
     assert K.znajdz_model(d, "GPT-5.4")[0] == {"model": "gpt-5.4", "provider": "openai-codex", "nazwa": "OpenAI Codex"}
     assert K.znajdz_model(d, "openrouter/openai/gpt-5.4")[0]["provider"] == "openrouter"   # dostawca/model
     assert K.znajdz_model(d, "openai/gpt-5.4")[0]["provider"] == "openrouter"              # nazwa z ukośnikiem

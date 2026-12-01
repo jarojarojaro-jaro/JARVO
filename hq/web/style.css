@@ -1363,12 +1363,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-sz-uwaga { font-size: 12.5px; color: var(--j-tekst-2); margin-top: 8px; max-width: 620px; }
 .j-sz-akcje { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
 .j-karta { background: var(--j-tlo-karta); box-shadow: inset 0 1px 0 var(--j-hi), inset 0 0 0 1px var(--j-linia); overflow: hidden; }
-.j-wiersz { display: flex; align-items: center; gap: 12px; padding: 12px 16px; box-shadow: inset 0 1px 0 var(--j-linia); }
-.j-wiersz:first-child { box-shadow: none; }
-.j-wiersz-i { width: 32px; height: 32px; display: grid; place-items: center; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia-2); color: var(--j-tekst-2); flex: none; }
-.j-wiersz-t { flex: 1; min-width: 0; }
-.j-wiersz-t b { display: block; font-size: 14px; font-weight: 600; color: var(--j-tekst); }
-.j-wiersz-t small { display: block; font-size: 12.5px; color: var(--j-tekst-2); margin-top: 1px; }
 .j-wybor { display: flex; gap: 2px; flex-wrap: wrap; max-width: 100%; }
 .j-wybor button { height: 32px; padding: 0 14px; font-size: 13px; color: var(--j-tekst-2); background: var(--j-tlo-3); box-shadow: inset 0 1px 0 var(--j-hi);
   transition: background .24s var(--j-ease), color .24s var(--j-ease); }
@@ -1556,6 +1550,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz-kupony { grid-template-columns: minmax(0, 1fr); }
   .j-poz-cel { height: 40px; }
   .j-glos-p { right: auto; left: 0; width: min(280px, calc(100vw - 32px)); }
+  .j-poz-pomin, .j-glos-b { min-height: 44px; }
 }
 /* @@pakiet rdzen */
 .j-czeka, .j-podp { min-width: 0; }
@@ -2134,8 +2129,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-komp-w.is-start { position: sticky; bottom: 0; order: 3; z-index: 5; }
   /* cele dotyku 44 px (iOS HIG; karta t_50114e55 p. 4: 42 cele poniżej 44 px w jednej rozmowie) */
   .j-wyslij { width: 44px; height: 44px; }
-  .j-do { height: 44px; }
-  .j-do-x { width: 30px; height: 30px; }
+  .j-do { height: 44px; flex-shrink: 0; }      /* „Jar…” przy modelu: najpierw ściska się model, „Do:” do 45% */
+  .j-do-x { width: 32px; height: 32px; }
   .j-do-jeden { display: none; }
   .j-komp-pod { white-space: normal; font-size: 12px; }
   /* nowa rozmowa jak w czatach na telefonie: powitanie na środku, podpowiedzi nad polem, pole przy kciuku */
@@ -2156,7 +2151,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-msg-akcje .j-btn { min-width: 44px; min-height: 44px; }
   .j-md-kod-b { height: 44px; padding: 0 12px; }
   .j-odznaka { height: 32px; }
-  .j-btn-cichy.is-ikona { width: 44px; height: 44px; }
+  .j-btn.is-maly, .j-karta-wiecej, .j-pas .j-link { min-height: 32px; }
+  .j-btn.is-maly.is-ikona { min-width: 32px; }
+  .j-btn.j-btn-cichy.is-ikona { width: 44px; height: 44px; }
+  .j-kroki-k { padding-block: 5px 6px; }
   .j-wiersz-w { min-height: 44px; }
   .j-szukaj { height: 44px; }
   .j-szuflada, .j-szuflada.is-szeroka { width: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); border-left: 0; }
@@ -2304,6 +2302,15 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-ust > .j-sz-nav, .j-ust > .j-sz-glowna { background: var(--j-stal), var(--j-tlo-pasek); box-shadow: var(--j-cien-1); }
 .j-ust .j-sz-tresc { max-width: 800px; }
 .j-ust.is-szeroka .j-sz-tresc { max-width: none; }
+/* wiersz sekcji: ikona, tytuł z opisem, po prawej przełącznik albo przycisk; za ciasno = przycisk schodzi pod spód,
+   tytuł nie łamie się po słowie (1.12 IMG_1205: Dostęp, „Panel / w / sieci / działa” i adres na tytule) */
+.j-wiersz { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-wiersz:first-child { box-shadow: none; }
+.j-wiersz > :last-child:not(.j-wiersz-t) { margin-left: auto; }
+.j-wiersz-i { width: 32px; height: 32px; display: grid; place-items: center; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia-2); color: var(--j-tekst-2); flex: none; }
+.j-wiersz-t { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+.j-wiersz-t b { display: block; font-size: 14px; font-weight: 600; color: var(--j-tekst); }
+.j-wiersz-t small { display: block; font-size: 12.5px; color: var(--j-tekst-2); margin-top: 1px; }
 /* przełącznik TARS: prostokątna szczelina z suwakiem; włączony = biel (tu jesteś) */
 .j-ust-sw { position: relative; width: 40px; height: 22px; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia-2); flex: none; }
 .j-ust-sw > span { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; background: var(--j-tekst-3); transition: transform .28s var(--j-serwo), background .2s var(--j-ease); }
@@ -2321,6 +2328,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-ust-probka { width: 10px; height: 10px; box-shadow: inset 0 0 0 1px var(--j-linia-mocna); }
 .j-wybor button[aria-checked="true"] .j-ust-probka { box-shadow: 0 0 0 1px var(--j-akcent-na); }
 .j-ust .j-polecenie { margin-top: 8px; }
+.j-ust .j-sz-lead + .j-wybor { margin-top: 16px; }     /* Język: przełącznik nie klei się do opisu */
 /* Użycie: wiersz na konto (nazwa z planem, okna 5 h i tygodnia z paskiem); Eksport: pola wyboru w wierszach */
 .j-uz, .j-eks { list-style: none; }
 .j-uz-k { display: grid; grid-template-columns: minmax(140px, 1fr) repeat(2, minmax(0, 1.4fr)); gap: 10px 20px; align-items: start; padding: 14px 16px; }
@@ -2340,15 +2348,29 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-eks-l { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 16px; cursor: pointer; }
 .j-eks-l:hover { background: var(--j-tlo-hover); }
 .j-eks-l input { width: 18px; height: 18px; flex: none; accent-color: var(--j-akcent); }
+/* Zespół › Nowy agent (1.12): formularz nazwy, roli i instrukcji; lista agentów właściciela */
+.j-agent-f { display: grid; gap: 12px; padding: 14px 16px; }
+.j-agent-f label { display: grid; gap: 6px; font-size: 13px; color: var(--j-tresc); }
+.j-agent-f :is(input[type=text], textarea) { padding: 8px 10px; border: 0; background: var(--j-wneka); color: var(--j-tekst);
+  box-shadow: inset 0 0 0 1px var(--j-linia-2); font: 400 14px var(--j-font-ui); }
+.j-agent-f textarea { resize: vertical; min-height: 96px; }
+.j-agent-plik input[type=file] { font-size: 12.5px; color: var(--j-tekst-2); max-width: 100%; }
+.j-agent-f :is(input[type=text], textarea):focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--j-linia-mocna); }
+.j-agent-blad { color: var(--j-blad); font-size: 13px; }
+.j-agent-l { list-style: none; margin-top: 8px; }
+.j-agent-l li { display: grid; padding: 10px 16px; }
+.j-agent-l li + li { box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-agent-l small { font-size: 12.5px; color: var(--j-tekst-2); }
 @container app (max-width: 1023px) {
   .j-ust, .j-ust.is-szeroka { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .j-ust[data-widok="lista"] .j-sz-glowna, .j-ust[data-widok="sekcja"] .j-sz-nav { display: none; }
   .j-ust-kafle { grid-template-columns: minmax(0, 1fr); }
-  .j-ust-sw { width: 48px; height: 28px; border-radius: 14px; }
-  .j-ust-sw > span { width: 20px; height: 20px; }
+  .j-ust-sw { width: 52px; height: 32px; border-radius: 16px; }
+  .j-ust-sw > span { top: 4px; left: 4px; width: 24px; height: 24px; }
   .j-ust-sw[aria-checked="true"] > span { transform: translateX(20px); }
   .j-uz-k { grid-template-columns: minmax(0, 1fr); }
   .j-uz-bez { grid-column: auto; }
+  .j-ust .j-sz-det > summary { min-height: 32px; }
 }
 @media (prefers-reduced-motion: reduce) { .j-ust-sw > span { transition: none; } }
 /* @@pakiet rdzen */
@@ -2506,13 +2528,13 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-mozg { gap: 0; }
   .j-mozg .j-gora-ikona, .j-mozg .j-gora-opis { display: none; }
   .j-mozg-szukaj { left: 8px; top: 8px; width: calc(100% - 16px); }
-  .j-mozg .j-mozg-naj { top: 58px; right: 8px; padding: 7px 12px; font-size: 12.5px; }      /* pod polem szukania, nie na nim */
+  .j-mozg .j-mozg-naj { top: 58px; right: 8px; padding: 9px 12px; font-size: 12.5px; }      /* pod polem szukania, nie na nim; 32 px pod palec */
   .j-mozg-poziom { left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 8px 14px 10px 16px; }
   .j-mozg-dol { left: 12px; bottom: 8px; max-width: calc(100% - 24px); }
   /* belka: z okruszków tylko bieżący poziom (wstecz jest w panelu poziomu), źródła wąsko i w jednej linii */
   .j-mozg-okruszki { overflow: hidden; }
   .j-mozg-ok:not(:last-child), .j-mozg-ok-sep { display: none; }
-  .j-mozg-ok:last-child > :not(.j-mozg-ok-sep) { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .j-mozg-ok:last-child > :not(.j-mozg-ok-sep) { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 32px; }
   .j-mozg-zrodla { flex: none; }
   .j-mozg-zrodla button { padding: 0 12px; white-space: nowrap; font: 600 11px var(--j-font-mono); letter-spacing: .1em; }
   .j-mozg-zr-d { display: none; }
@@ -2547,8 +2569,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-rap-data-i { display: none; grid-row: 1 / span 2; grid-column: 2; color: var(--j-tekst-3); }
 .j-rap-uklad { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 8px; align-items: start; }
 .j-rap-lista { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }   /* kolumna auto rosła do nagłówka raportu: telefon przesuwał się w bok */
-/* bok (kalendarz i rodzaje) stoi przy przewijaniu raportów; wyższy niż okno przewija się sam, więc żaden rodzaj nie ginie */
-.j-rap-bok { position: sticky; top: 0; display: grid; gap: 8px; max-height: 100cqh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* bok (kalendarz i rodzaje) stoi przy przewijaniu raportów; wyższy niż okno przewija się sam, więc żaden rodzaj nie ginie;
+   kolumna minmax(0, 1fr): długa nazwa rodzaju (nowrap) rozpychała bok poza okno przy 768 px (audyt 1.12) */
+.j-rap-bok { position: sticky; top: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-height: 100cqh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 /* raport: moduł z nagłówkiem, treścią w sekcjach i stopką za rowkiem */
 .j-rap-r { position: relative; padding: 0 24px; background: var(--j-stal), var(--j-tlo-pasek); box-shadow: var(--j-cien-1); }
 .j-rap-r.is-nowy { box-shadow: var(--j-cien-1), inset 2px 0 0 var(--j-akcent); }
@@ -2620,7 +2643,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-kal-d.is-blad::after { content: ""; position: absolute; top: 3px; right: 4px; width: 5px; height: 5px; background: var(--j-uwaga); }
 /* rodzaje (filtr): wybrany segment z białą krawędzią */
 .j-rap-rodzaje { padding: 8px; background: var(--j-stal), var(--j-tlo-pasek); box-shadow: var(--j-cien-1); }
-.j-rap-rodzaje ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.j-rap-rodzaje ul { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
 .j-rap-f { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px 0 14px; color: var(--j-tekst-2); text-decoration: none; font-size: 13px; white-space: nowrap;
   transition: background .24s var(--j-ease), color .24s var(--j-ease); }
 .j-rap-f span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
@@ -2714,6 +2737,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-osf-w.is-dziecko { margin-left: calc(var(--j-osf-poziom, 1) * 12px); }
   .j-osf-pelny { padding: 10px 12px 14px; }
   .j-osf-w { contain-intrinsic-size: auto 48px; }
+  .j-osf-filtr .j-chip { height: 32px; }
 }
 /* szukanie (JARO 28.11): pole nad filtrami (.j-szukaj z paska, na telefonie 44 px i 16 px tekstu bez powiększania
    strony w Safari), × własny zamiast systemowego; wynik z wielu dni ma dzień nad godziną, trafienia w <mark>, fragment
@@ -2809,6 +2833,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-wm-okno { min-width: 34px; text-align: right; font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-wm-ok { display: inline-flex; width: 14px; color: var(--j-tekst); }
 .j-wm-pusto { padding: 18px 16px; color: var(--j-tekst-3); font-size: 13px; }
+/* „Dodaj model” pod listą (1.12): lista ma tylko podłączonych dostawców, logowanie i klucze są w Ustawieniach › Model */
+.j-wm-dodaj { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 16px; border: 0; border-top: 1px solid var(--j-linia);
+  background: none; color: var(--j-tekst-2); font: 500 13px var(--j-font-ui); text-align: left; cursor: pointer; flex: none; }
+.j-wm-dodaj:hover, .j-wm-dodaj:focus-visible { background: var(--j-tlo-hover); color: var(--j-tekst); outline: none; }
 .j-wys.is-wysilek { width: min(264px, calc(100vw - 16px)); }
 .j-ww { --ww-red: #E0261B; --ww-amber: #E8B56D; }
 /* tarcza: trzy SVG jednej wielkości (tło, wskazówka, oś z nazwą); wskazówka to osobny element obracany transformacją
@@ -2887,7 +2915,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-pig-w .j-pig:first-child { flex: 0 1 auto; display: block; line-height: 44px; text-overflow: ellipsis; }
   .j-pig-w .j-pig.is-zb { flex: none; min-width: 44px; justify-content: center; }
   .j-pig.is-zb > span:not(.j-sr), .j-pig-l > span:last-child, .j-pig-k > span { display: none; }
-  .j-pig-l, .j-pig-k { padding: 0 6px; }
+  .j-pig-l, .j-pig-k { padding: 0 6px; min-width: 32px; justify-content: center; }
   .j-komp-pasek { gap: 4px; }
   :root[data-klawiatura] .j-wys.is-arkusz { top: var(--j-vtop, 0px); bottom: auto; max-height: var(--j-vh, 100dvh); padding-bottom: 0; }
 }

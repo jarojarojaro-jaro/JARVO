@@ -1,7 +1,7 @@
 ---
 name: patrol
 description: "Patrol floty: reaguj na anomalie tablicy i misji."
-version: 1.1.0
+version: 1.2.0
 author: Jarvo
 license: MIT
 metadata:
@@ -12,7 +12,7 @@ metadata:
   jarvo:
     agent: jarvo
     autonomy: A1
-    reviewed: "2026-11-19"
+    reviewed: "2026-12-01"
 ---
 
 # Patrol floty
@@ -40,8 +40,12 @@ tylko wtedy, gdy są nowe sygnały; ich lista jest w kontekście tej tury (sekcj
 Próg `check_loop` to „trzy rundy i stop” z kontraktu karty (`dispatch-playbook`, linia `STOP`).
 
 ## Wynik tury
-- Jeśli nic nie wymaga uwagi użytkownika (wszystko naprawiłeś sam), odpowiedz dokładnie `[SILENT]`.
-- Jeśli wymaga: **jedna** wiadomość w stylu efektów (co się stało, co zrobiłeś, czego potrzebujesz).
+Odpowiedź idzie do kanału „Aktualizacje” panelu. Do rozmowy z właścicielem trafia z niej tylko linia `Do decyzji:`.
+- Nic się nie zmieniło i niczego nie naprawiłeś: odpowiedz dokładnie `[SILENT]`.
+- Coś naprawiłeś albo zauważyłeś: krótki raport w stylu efektów (co się stało, co zrobiłeś).
+- Coś **na nowo** czeka na decyzję albo ruch właściciela (nie pytałeś o to wcześniej; też „flota stoi”): na końcu jedna linia
+  `Do decyzji: …`, jedno albo dwa zdania prostym językiem: czego potrzebujesz i po co. Bez identyfikatorów zadań,
+  nazw narzędzi i słów technicznych (np. „protokół”, „blocked”). O zadania, o które już pytałeś, nie pytasz znowu.
 - Nie opisuj mechaniki patrolu.
 
 Patrol nie zastępuje reakcji na zdarzenia. Łapie to, co umknęło: restart, zgubione powiadomienie, utknięty proces.

@@ -3872,6 +3872,35 @@ def _przypisanie_w_zapisie(tool_name: str, args: Dict[str, Any], m: _Miejsca, ta
     return _blok_przypisania(f"{tool_name} {_pokaz(realne[0], 60)}", fragmenty) if fragmenty else None
 
 
+# Ścieżki względne w treści zadania (1.12, Windows u kolegi): Jarvo podał wykonawcy `workspaces/jarvo/FutureDoze/
+# Agent-FutureDoze.md`, czyli ścieżkę od swojego katalogu danych `<dane>/jarvo`. Hermes liczy ścieżkę względną od
+# katalogu pracy zadania (tools/file_tools_paths.py `_resolve_base_dir`: HERMES_KANBAN_WORKSPACE wykonawcy), więc
+# Wideograf szukał pliku w katalogu misji, nie znalazł go i zablokował zadanie. Treść zadania (kanban_create,
+# kanban_comment) z taką ścieżką = blokada z gotową pełną ścieżką do wklejenia.
+SCIEZKI_KART = {"kanban_create": "body", "kanban_comment": "body"}
+_WZGLEDNA_JARVA = re.compile(r"(?<![\w/\\.~$@%:-])(?:jarvo[/\\])?(?:workspaces|missions|knowledge|inbox)[/\\]"
+                             r"[^\s`'\"<>()\[\],;]+")
+
+
+def _sciezki_wzgledne_karty(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    pole = SCIEZKI_KART.get(tool_name)
+    tekst = args.get(pole) if pole else None
+    if not isinstance(tekst, str):
+        return None
+    znalezione = list(dict.fromkeys(m.group(0).rstrip(".:") for m in _WZGLEDNA_JARVA.finditer(tekst)))
+    if not znalezione:
+        return None
+    jarvo = _korzen_danych(_hermes_home()) / "jarvo"
+    pary = []
+    for w in znalezione[:5]:
+        rel = re.sub(r"^jarvo[/\\]", "", w).replace("\\", "/")
+        pelna = jarvo.joinpath(*rel.split("/"))
+        pary.append(f"`{w}` → `{pelna}`" + ("" if pelna.exists() else " (tego pliku nie ma)"))
+    return _blok(f"{tool_name}: ścieżka względna w treści zadania. Wykonawca liczy ją od swojego katalogu pracy, więc "
+                 f"pliku nie znajdzie. Wpisz pełną ścieżkę: {'; '.join(pary)}. Krótki plik możesz też wkleić w treść."
+                 + BEZ_ZGODY)
+
+
 # Strażnik rutyn (w każdym trybie, z człowiekiem, bez niego i pod YOLO; 26.11 właściciel: „nie może być więcej takich
 # błędów” po 4 rodzajach raportów specjalisty z prób i kopii rutyny): każdy przebieg rutyny trafia do Aktualizacji
 # właściciela, więc `run` (przebieg na próbę) = block, a `create` rutyny próbnej albo o nazwie już istniejącej w profilu
@@ -3917,7 +3946,7 @@ def _decyzja(tool_name: str, args: Dict[str, Any], task_id: str) -> Optional[Dic
     if tool_name in TELEFON_POTWIERDZENIA:
         return _telefon(tool_name, args)
     if tool_name in TEKSTY_KANBANA:
-        przypisanie = _przypisanie_w_kanbanie(tool_name, args)
+        przypisanie = _przypisanie_w_kanbanie(tool_name, args) or _sciezki_wzgledne_karty(tool_name, args)
         if przypisanie:
             return przypisanie
     if tool_name in WERDYKTY_KART:

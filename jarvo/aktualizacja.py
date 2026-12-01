@@ -99,7 +99,7 @@ import zlib
 from pathlib import Path
 from typing import Callable
 
-from . import instalator, manifest, pobieracz, przenosne, srodowisko, venvy, zmiany_hosta
+from . import agenci, instalator, manifest, pobieracz, przenosne, srodowisko, venvy, zmiany_hosta
 from .instalator import Otoczenie
 from .odinstalowanie import (MAGAZYN_KLUCZA, Proces, Zaplecze, env_podprocesu, rozmiar, uklad_instalacji, usun_drzewo,
                              uzywaja, zawiera_sciezke)
@@ -1424,9 +1424,14 @@ def w_jednostce_jarva(cgroup: str | None = None) -> bool:
 
 
 def argv_aktualizacji(u: Uklad, env: dict) -> list[str]:
-    """`jarvo update` tej instalacji do uruchomienia w tle; w jednostce systemd --user Jarva przez `systemd-run --user
+    """`jarvo update` tej instalacji do uruchomienia w tle (argv_w_tle)."""
+    return argv_w_tle(u, env, "update")
+
+
+def argv_w_tle(u: Uklad, env: dict, *argumenty: str) -> list[str]:
+    """Polecenie jarvo tej instalacji do uruchomienia w tle; w jednostce systemd --user Jarva przez `systemd-run --user
     --scope` (własna grupa cgroup: KillMode=mixed nie zabije go razem z nadzorcą, którego zatrzyma instalator)."""
-    argv = instalator.polecenie_jarva(u, "update", env=env)
+    argv = instalator.polecenie_jarva(u, *argumenty, env=env)
     if LINUX and w_jednostce_jarva():
         systemd_run = shutil.which("systemd-run", path="/usr/bin:/bin")
         if systemd_run:
@@ -1546,6 +1551,10 @@ def pomocnik(u: Uklad, ot: Otoczenie | None = None, *, raz: bool = False, log: C
                     puls = teraz
                 if przerwana_aktualizacja(u):
                     log("aktualizacja przerwana: jarvo update skończył się bez wyniku (stan „failed” dla panelu)")
+                if agenci.prosba(u) and not trwa(u) and agenci.wez_prosbe(u):
+                    pid = agenci.uruchom_w_tle(u, ot)
+                    log("nowi agenci z panelu: " + (f"jarvo agent wdroz w tle (PID {pid})" if pid
+                                                    else "start się nie udał"))
                 if teraz - puls >= CO_ILE_PULS and not trwa(u):
                     zapisz_panel(u, beat=time.time(), updater_pid=os.getpid())
                     puls = teraz

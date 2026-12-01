@@ -18,12 +18,14 @@
   lustrem Hermesa (`[Cron delivery: …]`, oś: `rutyna`). Temat bez trasy bramy (nikt w nim jeszcze nie pisał) nie ma
   sesji, więc lustro przepada; wtedy raport rozmówcy floty (bez koordynatora, temat General) idzie do jego wątku jako
   wpis systemu `{typ: rutyna, agent, nazwa}` (oś: ta sama pozycja `rutyna`), raz na raport (klucz `raport:<id>`),
-  z aktywnością i nieprzeczytanymi jak odpowiedź agenta.
+  z aktywnością i nieprzeczytanymi jak odpowiedź agenta. Patrol (`TYLKO_DECYZJE`) zostaje w Aktualizacjach, a do wątku
+  idzie tylko jego linia „Do decyzji: …” (`do_rozmowy`).
 Testy: tests/test_rozmowcy.py.
 """
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
@@ -33,6 +35,21 @@ AKTYWNE = ("wysylanie", "przyjety", "pracuje", "czeka_na_ture", "zatrzymywanie")
 POWIADOM_PO_S = 120.0
 SYNCHRONIZUJ_S = 60.0
 TEMAT_S = 10.0
+# Rutyny, których raport zostaje w „Aktualizacjach”, a do rozmowy agenta idzie tylko decyzja właściciela (1.12: patrol
+# co 30 min wpisywał do rozmowy z Jarvem listę zablokowanych zadań z żargonem): linia „Do decyzji: …” odpowiedzi
+# (profiles/jarvo/cron/jobs.yaml, skill `patrol`); bez niej nic nie idzie do rozmowy.
+TYLKO_DECYZJE = frozenset({"jarvo-patrol"})
+DECYZJA = re.compile(r"^[\s>*_-]*(?:do decyzji|decision needed)[*_]*\s*:[*_]*\s*(.+?)\s*$", re.I | re.M)
+
+
+def do_rozmowy(rap: Mapping) -> str:
+    """Tekst raportu rutyny do wątku rozmówcy: cały raport, a przy rutynie z TYLKO_DECYZJE samo zdanie z linii
+    „Do decyzji:” (pusto, gdy jej nie ma albo raport to błąd rutyny: ten zostaje w Aktualizacjach)."""
+    tekst = str(rap.get("tekst") or "")
+    if rap.get("rodzaj") not in TYLKO_DECYZJE:
+        return tekst
+    m = None if rap.get("blad") else DECYZJA.search(tekst)
+    return m.group(1).strip() if m else ""
 
 
 def telegram_wlaczony(dane: Path) -> bool:
@@ -163,9 +180,10 @@ class Serwis:
         return gdzie is None or gdzie[0] == r["watek_id"]
 
     def raporty(self, raporty: Iterable[Mapping]) -> int:
-        """Raporty rutyn (raporty.Archiwum: {id, profil, nazwa, ts, tekst, blad}) do wątków rozmówców floty, gdy lustro
-        Hermesa nie miało dokąd trafić. Zwraca liczbę dodanych wpisów. Koordynator (temat General) dostawał raporty
-        tylko lustrem z Telegrama; bez Telegrama (30.11: poranny brief przepadł) jego raporty też idą do wątku."""
+        """Raporty rutyn (raporty.Archiwum: {id, profil, rodzaj, nazwa, ts, tekst, blad}) do wątków rozmówców floty, gdy
+        lustro Hermesa nie miało dokąd trafić. Zwraca liczbę dodanych wpisów. Koordynator (temat General) dostawał
+        raporty tylko lustrem z Telegrama; bez Telegrama (30.11: poranny brief przepadł) jego raporty też idą do wątku.
+        Rutyny z TYLKO_DECYZJE (patrol) zostają w Aktualizacjach; do wątku idzie samo zdanie z linii „Do decyzji:”."""
         telegram = telegram_wlaczony(Path(self.dane))
         rozmowcy = {r["profil"]: r for r in self._lista
                     if r.get("zaplecze") == "hermes" and r.get("profil") and (not telegram or r.get("temat") != "general")}
@@ -175,11 +193,14 @@ class Serwis:
             r = self.db.rozmowca(k["klucz"]) if k else None
             if not r or not r.get("watek_id") or r.get("usuniety_at") or self._lustro_hermesa(r):
                 continue
+            tekst = do_rozmowy(rap)
+            if not tekst:
+                continue
             wid = r["watek_id"]
             ostatni = self.db.wpisy(wid, limit=1)            # czas rośnie z `seq`: oś scala wpisy po czasie
             at = max([float(rap["ts"])] + [float(w["utworzony_at"]) for w in ostatni])
             profil, zadanie, stem = str(rap["id"]).split("/", 2)
-            w = self.db.dodaj_wpis(wid, rodzaj="system", tekst=rap["tekst"], klucz=f"raport:{rap['id']}", at=at,
+            w = self.db.dodaj_wpis(wid, rodzaj="system", tekst=tekst, klucz=f"raport:{rap['id']}", at=at,
                                    dane={"typ": "rutyna", "agent": r["cel"], "nazwa": rap["nazwa"],
                                          "blad": bool(rap.get("blad")),
                                          "plik": str(self.dane / "profiles" / profil / "cron" / "output" / zadanie
@@ -190,7 +211,7 @@ class Serwis:
             self.hub.nadaj("watek.os", {"watek_id": wid, "agent": r["cel"]}, watek_id=wid)
             otwarty = wid in self.hub.subskrybowane_watki()
             w_ = self.db.aktywnosc(wid, at=at, nieprzeczytane_plus=0 if otwarty else 1,
-                                   podglad=f"{r['nazwa']} · {rap['nazwa']}: {' '.join(rap['tekst'].split())[:120]}")
+                                   podglad=f"{r['nazwa']} · {rap['nazwa']}: {' '.join(tekst.split())[:120]}")
             if w_:
                 self.hub.nadaj("watek.zmiana", {"watek": {k_: w_.get(k_) for k_ in (
                     "id", "aktywnosc_at", "nieprzeczytane", "status", "podglad")}})

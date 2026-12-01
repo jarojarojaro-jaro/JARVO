@@ -158,7 +158,9 @@ function ModelWybor({ o, onWybierz, dodatek = null }) {
         </section>`;
       })}
       ${!sekcje.length && html`<p class="j-wm-pusto">${L("Nie ma takiego modelu.", "No such model.")}</p>`}
-    </div></div>`;
+    </div>
+    <button type="button" class="j-wm-dodaj" onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: "model" })}>
+      <${Ikona} n="plus" r=${14}/><span>${L("Dodaj model", "Add model")}</span></button></div>`;
 }
 
 // wysiłek jako obrotomierz (23.11 właściciel: kolorowa tęcza „do poprawy”, wcześniej „męsko, 007 Bond”): czarna

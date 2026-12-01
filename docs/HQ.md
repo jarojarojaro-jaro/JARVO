@@ -1315,7 +1315,9 @@ innych kanałów etap 6.
   „modele podzielone na subskrypcje, effort fajne grafiki”): **model** (szukajka, dostawcy z `grupy` w `GET
   /rozmowy/<id>/opcje` jako „subskrypcja” albo „klucz API · za tokeny”, zwijane, bieżący rozwinięty i pierwszy, w nich
   rodziny Opus, Sonnet, Fable, Mythos, Haiku, potem reszta alfabetycznie, od najnowszych, przy modelu okno kontekstu;
-  datowane dublety typu `claude-haiku-4-5-20251001` ukryte), **wysiłek** (zegar: łuk 220° z podziałką poziomów od stali
+  datowane dublety typu `claude-haiku-4-5-20251001` ukryte; tylko dostawcy podłączeni logowaniem albo kluczem, bez
+  wirtualnego „Mixture of Agents” i bloku modeli bez adresu, `komendy.dostawcy_bramy`; na dole „Dodaj model” do
+  Ustawień › Model), **wysiłek** (zegar: łuk 220° z podziałką poziomów od stali
   do bursztynu przy `max`, sprężysta wskazówka jedzie za kursorem, klik w zegar ustawia; pod nim nazwa poziomu, suwak
   ze strzałkami i Enterem, wskaźniki szybkości i głębi, opis, „Jak ustawienie agenta”), **kontekst** (duży pierścień, tokeny w oknie, ostatnia
   kompresja „611k → 44k”, wejście, wyjście, cache, koszt dziś i sesji jako równoważnik cen API, omp: pole „na czym się
@@ -1616,6 +1618,14 @@ grupy, `wait` i zamknięcie terminala. Bieg trwa ok. 4 s, nie zużywa tokenów i
 nie czeka (pierwsza odpowiedź jest bez liczb, następne z pamięci). Wynik żyje 10 min; `?swieze=1` wymusza bieg
 najwyżej raz na 60 s; nigdy dwa naraz; nieudany bieg zostawia ostatni dobry wynik.
 
+### Ustawienia › Zespół › Nowy agent
+
+Formularz pod listą agentów (tylko instalacja natywna, `funkcje.agenci_wlasni` w `GET /app`): nazwa, rola jednym
+zdaniem, instrukcja tekstem albo z pliku `.md`/`.txt`. `POST /app/agenci` zapisuje agenta w danych właściciela
+(`jarvo/agenci.py`, `docs/FLEET.md` „Agenci właściciela”) i zleca wdrożenie pomocnikowi aktualizacji; 202, 422
+`zle_dane`, 409 `zajete`. `GET /app/agenci` daje listę i stan wdrożenia, formularz odświeża go co 10 s, dopóki trwa.
+W Ustawieniach › Rozmówcy przycisk „Nowy agent” prowadzi do tego formularza.
+
 ### Ustawienia › Użycie i Eksport
 
 - **Użycie** (`#/ustawienia/uzycie`, `SekcjaUzycie` w `62-ustawienia.js`): wiersz na każde konto z `konta` (nazwa
@@ -1785,7 +1795,8 @@ otwiera ostatni dzień z raportami (tego rodzaju przy filtrze).
   (`rozmowcy.raporty`, niżej); oś (`scalanie.py`, rodzaj `rutyna`) pokazuje go jako wiadomość agenta ze znacznikiem
   „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”. Z opcją Telegrama rutyna
   z `attach_to_session` wpisuje raport do sesji tematu agenta jako `[Cron delivery: <rutyna>]`, a temat UPDATES
-  dostaje kopię (`ROUTINE_DELIVER`, `docs/BOSS.md`).
+  dostaje kopię (`ROUTINE_DELIVER`, `docs/BOSS.md`). Patrol floty (`rozmowcy.TYLKO_DECYZJE`) zostaje w Aktualizacjach,
+  a do rozmowy z Jarvem idzie tylko jego linia „Do decyzji: …”; bez niej raport patrolu do rozmowy nie trafia.
 - **Temat bez sesji** (25.11): lustro Hermesa szuka trasy bramy tematu; temat, w którym nikt jeszcze nie
   pisał, jej nie ma, więc raport nie trafia do żadnej sesji. Wtedy silnik (`rozmowcy.raporty`, przy każdym nowym
   raporcie archiwum i po starcie dla raportów z ostatniej doby) wpisuje raport rozmówcy floty (bez koordynatora) do

@@ -1,7 +1,7 @@
 ---
 name: dispatch-playbook
 description: "Rozdawanie pracy: karty z kontraktem, zależności, misje."
-version: 1.10.0
+version: 1.10.1
 author: Jarvo
 license: MIT
 metadata:
@@ -12,7 +12,7 @@ metadata:
   jarvo:
     agent: jarvo
     autonomy: A1
-    reviewed: "2026-11-24"
+    reviewed: "2026-12-01"
 ---
 
 # Dispatch: jak rozdać pracę
@@ -38,7 +38,9 @@ Szablon: `references/card-template.md`. Minimum:
 CEL: <co ma powstać, 1–2 zdania>
 KONTEKST: <najwyżej 5 punktów: dla kogo i po co, decyzje już podjęte, ograniczenia, czego NIE robić, znane braki
           wykonawcy (1–3 z `liczby.py --json` → `braki[<agent>]`)>
-WEJŚCIA: <pliki/URL; brand kit: @@KNOWLEDGE_DIR@@/brands/<marka>/; wyniki rodziców: ścieżka do ich out/, nie treść;
+WEJŚCIA: <pliki/URL, zawsze pełną ścieżką (wykonawca pracuje w swoim katalogu, `workspaces/…` liczy od niego i pliku
+         nie znajdzie; wtyczka zgód odrzuci taką treść z gotową pełną ścieżką); brand kit: @@KNOWLEDGE_DIR@@/brands/<marka>/;
+         Twoje pliki robocze: @@WORKSPACES_DIR@@/jarvo/…; wyniki rodziców: ścieżka do ich out/, nie treść;
          zdjęcia i pliki od użytkownika: pełne ścieżki @@INBOX_DIR@@/… (z linii 📎 w rozmowie)>
 DoD:
 - <mierzalny warunek 1>
