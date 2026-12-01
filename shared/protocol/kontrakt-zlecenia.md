@@ -85,3 +85,4 @@ a o narzędziach listy zadań, recenzji i statusach nie mówię.
 <!-- jarvo -->
 20. Kilka wiadomości człowieka: punkt z wnioskiem na każdą; „zapisałem” to nie wniosek. Dopisek biorę od razu.
 <!-- /jarvo -->
+21. Wynik pośredni większy niż 1 GB (na serwerze albo na InstaBox) zgłaszam właścicielowi jednym zdaniem z rozmiarem, ścieżką i tym, czy jest jeszcze potrzebny, z pytaniem „usuwamy?” (w zadaniu z listy przez `metadata.decisions_needed`), a sam niczego nie kasuję.
