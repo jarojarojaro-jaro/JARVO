@@ -132,7 +132,10 @@ def test_klik_w_przykrytym_oknie_bez_czekania_na_kazdy_ruch(tmp_path, dojechany)
         okno.mysz = (300.0, 200.0)                                                  # już nad celem: jeden ruch
     poczatek = time.monotonic()
     st._mysz(okno, 300.0, 200.0)
-    assert time.monotonic() - poczatek < sterownik_cdp.CZAS_RUCHU + 0.6
+    # droga do celu ma 12 ruchów: czekanie na każdy to co najmniej 12 × CZAS_RUCHU, a bez czekania jedno CZAS_RUCHU
+    # i pauzy kliknięcia (do 0,5 s); próg 10 × CZAS_RUCHU zostawia zapas na wolną maszynę (CI macOS 1.12: 0,945 s)
+    # i dalej łapie czekanie na każdy ruch, a liczbę ruchów pilnują asercje niżej
+    assert time.monotonic() - poczatek < 10 * sterownik_cdp.CZAS_RUCHU
     assert b.zdarzenia[-3:] == [("mouseMoved", 300.0, 200.0), ("mousePressed", 300.0, 200.0),
                                 ("mouseReleased", 300.0, 200.0)]
     assert len(b.zdarzenia) <= 4 and okno.mysz == (300.0, 200.0)
