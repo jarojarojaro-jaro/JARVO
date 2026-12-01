@@ -245,7 +245,8 @@ SEKRETY = [
     ("klucz Google", re.compile(r"\bAIza[0-9A-Za-z_-]{30,}")),
     ("JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}")),
     ("klucz prywatny", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
-    ("hasło w tekście", re.compile(r"(?i)\b(has[łl]o|password|passwd)\s*[:=]\s*\S{4,}")),
+    # wartość z cyfrą albo znakiem, albo długa (2.12: „blokada: hasło: sejf niedostępny” to opis, nie hasło)
+    ("hasło w tekście", re.compile(r"(?i)\b(has[łl]o|password|passwd)\s*[:=]\s*(?:(?=\S*?(?:\d|[^\w\s]))\S{4,}|\S{10,})")),
     ("klucz API w tekście", re.compile(r"(?i)\b(api[_ -]?key|secret|token)\s*[:=]\s*[A-Za-z0-9_\-]{16,}")),
 ]
 GIT_TOZSAMOSC = ["-c", "user.name=Jarvo", "-c", "user.email=jarvo@localhost", "-c", "commit.gpgsign=false"]

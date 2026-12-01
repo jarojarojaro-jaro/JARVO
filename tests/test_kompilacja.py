@@ -290,6 +290,21 @@ def test_blad_wywolania_modelu_przerywa_przebieg_a_zly_json_nie(sk):
     assert not (sk.root / f"{rels[2]}.md").exists() and (sk.root / "pojecia/fakt 2.md").exists()
 
 
+def test_limit_konta_modelu_nie_zabiera_proby(sk):
+    """2.12: dwa przebiegi w 5-godzinnym limicie Command Code (429) odrzuciły szkic Hackera po 3 „próbach”, choć model
+    w ogóle nie odpowiedział: limit konta przerywa przebieg, ale szkic czeka bez zmiany licznika."""
+    rel = szkic(sk, "fakt", "Portfel", "Portfel Solana floty jest od 29.11.")
+
+    def limit(system, user):
+        raise RuntimeError("RateLimitError: Error code: 429 - You've reached your 5-hour usage limit for your plan.")
+    for _ in range(4):
+        r = k.Kompilacja(sk, limit).uruchom()
+        assert "przerwana" in r
+    p = sk.root / f"{rel}.md"
+    assert p.exists() and w.podziel(p.read_text(encoding="utf-8"))[0].get("proby") in (None, 0, "0")
+    assert "limit konta modelu, szkic czeka" in (sk.root / "LOG.md").read_text(encoding="utf-8")
+
+
 def _proces_spiacy():
     """Żywy proces innego właściciela (jak install_fleet.py w trakcie zasiewu): jego PID trafia do znacznika."""
     return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL)

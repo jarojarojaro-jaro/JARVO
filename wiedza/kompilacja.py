@@ -60,6 +60,7 @@ DECYZJE = ("nowa", "aktualizacja", "sprzecznosc", "odrzuc")
 LIMIT_SZKICOW = 40
 LIMIT_NOTATEK = 60
 LIMIT_PROB = 3                      # nieudane wywołania modelu na szkic, potem szkic ląduje w zrobione/ z wpisem w LOG
+LIMIT_KONTA = re.compile(r"RateLimit|\b429\b|usage limit", re.I)   # awaria = limit konta modelu: próba się nie liczy
 ZROBIONE_DNI = 30                  # szkice po kompilacji zostają tyle dni (źródła są w zrodla/, decyzje w LOG.md)
 KANDYDATOW = 6
 ROWNOLEGLE = 3                     # wywołań modelu naraz (szkice jednej fali); zapis i tak po kolei, pod jedną blokadą
@@ -809,7 +810,10 @@ class Kompilacja:
                         wyniki = [self.nowa_wersja(szkic, wyniki, wlasna)]
                     if wyniki is None:
                         self.raport["bledy"] += 1
-                        if szkic["proby"] + 1 >= LIMIT_PROB:
+                        if LIMIT_KONTA.search(self._awaria or ""):   # limit konta (429): nie wina szkicu, próba się nie
+                            # liczy (2.12: dwa przebiegi w limicie Command Code odrzuciły szkic Hackera o portfelu)
+                            wpisy.append(f"{p.name}: limit konta modelu, szkic czeka bez zmiany licznika prób")
+                        elif szkic["proby"] + 1 >= LIMIT_PROB:
                             self._zrobione(p)
                             wpisy.append(f"{p.name}: odrzucony po {LIMIT_PROB} nieudanych próbach modelu")
                         else:
