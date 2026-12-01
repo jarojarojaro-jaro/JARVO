@@ -80,7 +80,7 @@ def sha256_pliku(p: Path) -> str:
 
 
 def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, nazwa: str | None = None,
-            naglowki: dict | None = None, proby: int = 4, pasek: bool = True, wyjscie=None) -> Path:
+            naglowki: dict | None = None, proby: int = 7, pasek: bool = True, wyjscie=None) -> Path:
     """Pobiera `url` do `cel` i sprawdza sumę. Plik już obecny z dobrą sumą = bez pobierania. Zwraca `cel`."""
     cel = Path(cel)
     sha256 = sha256.lower().strip()
@@ -123,7 +123,9 @@ def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, naz
                 raise BladPobierania(f"{nazwa or cel.name}: {ostatni_blad} dla {url}") from None
         except (urllib.error.URLError, OSError, TimeoutError) as e:
             ostatni_blad = str(getattr(e, "reason", e))[:200]
-        time.sleep(min(2 ** proba, 15))
+        # przerwy 1, 2, 4, 8, 16, 30 s: chwilowy HTTP 500 GitHuba trwa czasem dłużej niż 15 s (1.12: pandoc na CI)
+        if proba < proby - 1:
+            time.sleep(min(2 ** proba, 30))
     else:
         raise BladPobierania(f"{nazwa or cel.name}: nie udało się pobrać ({ostatni_blad})")
     suma = sha256_pliku(czesc)

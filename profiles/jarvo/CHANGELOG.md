@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Instalator przy chwilowym błędzie serwera pobierania próbuje 7 razy przez około minutę, więc krótka awaria GitHuba nie przerywa instalacji.
 - Wiadomość wysłana do wolnej sesji omp (Operator, Kernel) pokazuje od razu pracę, a „w kolejce” tylko wtedy, gdy naprawdę czeka za turą albo terminalem.
 - W instalacji bez prywatnej nakładki słowo „właściciel” w moich tekstach i notatkach Mózgu ma właściwy przypadek („do właściciela”, „mówię właścicielowi”), a imię z nakładki może mieć podaną odmianę (`odmiana` w sekcji `wlasciciel`).
 - Kopia moich SOUL i ZASADY w Mózgu (`zrodla/jarvo-repo`) nazywa właściciela słowem albo imieniem, bez znaczników `@@WLASCICIEL…@@`.
