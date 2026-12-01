@@ -5,16 +5,21 @@ entry”). Zapomniany drugi proces omp na tej samej sesji przy zamknięciu (SIGH
 swój `session_exit` z rodzicem ze swojego starego punktu, więc następne wznowienie pokazuje rozmowę sprzed dni.
 28.11: omp 18.22 wisiał 9 dni na sesji operatora, reboot, wznowienie wróciło do 18.11 i streściło tamten stan.
 
-  procesy()              procesy omp tego użytkownika: {pid, start, stary, sesja}; sesja = id albo plik z `--resume`,
-                         a dla omp w terminalu plik z ~/.omp/agent/terminal-sessions/pts-N (aktualny po /resume);
+  procesy()              procesy omp tego użytkownika: {pid, start, stary, sesja, katalog}; sesja = id albo plik
+                         z `--resume`, a dla omp w terminalu plik z ~/.omp/agent/terminal-sessions/pts-N (aktualny po
+                         /resume); katalog = `--session-dir` albo katalog pliku sesji (None: nie wiadomo);
                          stary = program podmieniony po starcie procesu (aktualizacja omp), czyli wersja sprzed niej
-  procesy_sesji(id)      procesy z tą sesją
+  procesy_sesji(id, katalog=…)
+                         procesy z tą sesją; z `katalog` tylko te, których katalog sesji to ten katalog albo nieznany.
+                         1.12: testy z atrapą sesji „01a13b13-14db” (przedrostek id Kernela) zamykały prawdziwy omp
+                         Kernela z ~/kernel/sesje, bo samo id pasowało; omp z innym `--session-dir` to inna sesja
   koniec(plik)           {ok, powod, lisc, najnowsza, cel, czas}: ostatnia linia to „wyjście z przeszłości”, gdy jest
                          `session_exit`, którego gałąź nie ma ostatniej wiadomości zapisanej przed nim, a do tego jest
                          po sygnale albo ze starszej wersji omp (zwykłe wyjście tej samej wersji = świadome /tree, ok);
                          `cel` = ostatni wpis przed ciągiem takich wyjść (punkt ostatniego prawdziwego procesu)
   napraw(plik)           dopisuje wpis `custom` `jarvo-straz-konca` z rodzicem `cel`; reszta pliku nietknięta
-  zamknij(pidy)          SIGTERM, do 20 s, potem SIGKILL; zwraca pidy, które się skończyły
+  zamknij(pidy, wyslij)  SIGTERM, do 20 s, potem SIGKILL; `wyslij(pid, sygnał)` zamiast os.kill (wpis sesji zapisuje
+                         w swoim logu, kto i po co wysyła sygnał); zwraca pidy, które się skończyły
   apt_pracuje()          polecenia apt, dpkg i unattended-upgrade w toku (restart w trakcie psuje pakiety)
 """
 from __future__ import annotations
@@ -88,6 +93,22 @@ def id_sesji(sesja: str | None) -> str | None:
     return m.group(1) if m else (Path(sesja).name if "/" not in sesja else None)
 
 
+def katalog_sesji(pid: int, argv: list[str], sesja: str | None) -> str | None:
+    """Katalog sesji procesu: `--session-dir` (względny od katalogu roboczego procesu), inaczej katalog pliku sesji
+    (omp w terminalu, `--resume <plik>`); None = omp z domyślnym katalogiem, którego stąd nie wiadomo."""
+    for i, a in enumerate(argv):
+        k = argv[i + 1] if a == "--session-dir" and i + 1 < len(argv) else (
+            a.split("=", 1)[1] if a.startswith("--session-dir=") else None)
+        if k:
+            if not os.path.isabs(k):
+                try:
+                    k = os.path.join(os.readlink(f"/proc/{pid}/cwd"), k)
+                except OSError:
+                    return None
+            return os.path.realpath(k)
+    return os.path.realpath(os.path.dirname(sesja)) if sesja and "/" in sesja else None
+
+
 def _sesja_terminala(pid: int, start: float, pola: list[str]) -> str | None:
     try:
         n = pts(int(pola[4]))
@@ -130,14 +151,18 @@ def procesy() -> list[dict]:
         except (IndexError, ValueError):
             start = 0.0
         sesja = _sesja_terminala(pid, start, pola) or sesja_z_argumentow(argv)
-        wynik.append({"pid": pid, "start": round(start), "stary": stary, "sesja": sesja, "id": id_sesji(sesja)})
+        wynik.append({"pid": pid, "start": round(start), "stary": stary, "sesja": sesja, "id": id_sesji(sesja),
+                      "katalog": katalog_sesji(pid, argv, sesja)})
     return sorted(wynik, key=lambda p: p["start"])
 
 
-def procesy_sesji(sesja: str, wszystkie: list[dict] | None = None) -> list[dict]:
-    """Procesy omp z sesją `sesja` (id albo jego przedrostek)."""
+def procesy_sesji(sesja: str, wszystkie: list[dict] | None = None, katalog: Path | str | None = None) -> list[dict]:
+    """Procesy omp z sesją `sesja` (id albo jego przedrostek); z `katalog` bez procesów z innym katalogiem sesji
+    (to inna sesja, choćby id było to samo)."""
+    k = os.path.realpath(katalog) if katalog else None
     return [p for p in (procesy() if wszystkie is None else wszystkie)
-            if p["id"] and (p["id"].startswith(sesja) or sesja.startswith(p["id"]))]
+            if p["id"] and (p["id"].startswith(sesja) or sesja.startswith(p["id"]))
+            and (k is None or p.get("katalog") in (None, k))]
 
 
 def zyje(pid: int) -> bool:
@@ -145,11 +170,12 @@ def zyje(pid: int) -> bool:
     return bool(pola) and pola[0] != "Z"
 
 
-def zamknij(pidy: list[int], czas: float = ZAMKNIJ_S) -> list[int]:
-    """SIGTERM (omp zapisuje wyjście), po `czas` s SIGKILL. Zwraca pidy, które już nie żyją."""
+def zamknij(pidy: list[int], czas: float = ZAMKNIJ_S, wyslij=os.kill) -> list[int]:
+    """SIGTERM (omp zapisuje wyjście), po `czas` s SIGKILL; sygnał przez `wyslij(pid, sygnał)`. Zwraca pidy, które
+    już nie żyją."""
     for pid in pidy:
         try:
-            os.kill(pid, signal.SIGTERM)
+            wyslij(pid, signal.SIGTERM)
         except OSError:
             pass
     koniec = time.monotonic() + czas
@@ -158,7 +184,7 @@ def zamknij(pidy: list[int], czas: float = ZAMKNIJ_S) -> list[int]:
     for pid in pidy:
         if zyje(pid):
             try:
-                os.kill(pid, signal.SIGKILL)
+                wyslij(pid, signal.SIGKILL)
             except OSError:
                 pass
     time.sleep(0.2)

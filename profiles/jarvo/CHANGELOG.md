@@ -332,6 +332,8 @@
 - Użycie w Ustawieniach pokazuje tygodniowy limit Groka w procentach z planem i godziną odnowienia, odczytany z ekranu `/usage` Groka najwyżej raz na 10 minut.
 - W zwykłej rozmowie czytam pamięć i wiedzę o właścicielu, ale niczego z niej nie zapisuję (pamięć, skarbiec, orzeczenia, przypomnienia, rutyny, zadania), a brief, przegląd tygodnia, Oś floty i szukanie w historii jej nie widzą.
 - Na starcie i w nowej rozmowie obok „Do:” jest wybór modelu (ta sama lista co w rozmowie, także Local AI); wybrany model prowadzi rozmowę od pierwszej wiadomości.
+- Sesja omp zapisuje w `sesja.log`, kto i dlaczego wysyła jej sygnał, przerwaną z zewnątrz turę ponawia raz, Stop w panelu nie jest błędem, a straż zamyka tylko omp z katalogu sesji swojego wpisu.
+- Sesja omp prowadzona z panelu dostaje na początku każdej tury linię z modelem i poziomem myślenia tej tury oraz zużyciem limitu konta (5 h i tydzień z godziną odnowienia, także osobny limit tygodniowy tego modelu).
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,

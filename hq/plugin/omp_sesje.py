@@ -46,17 +46,21 @@ Kontrakt dla panelu (CentrumUI; wszystko synchroniczne i szybkie, wołać w wąt
     dopisz(wpis, tekst, klucz, media=(), lustro=True) -> dict
                                               {plik, nowy, tryb: steer|kolejka}: w trakcie tury skrzynka wysyła ją do
                                               tury jako steer (jak Enter w terminalu omp), bez tury = zwykła wiadomość
-    przebieg(wpis, klucz) -> dict             {stan: kolejka|pracuje|wlaczony|gotowe|blad|brak, terminal, tura,
-                                              odpowiedz, blad}; `wlaczony` = dopisek doszedł do trwającej tury `tura`
+    przebieg(wpis, klucz) -> dict             {stan: kolejka|pracuje|wlaczony|gotowe|zatrzymane|blad|brak, terminal,
+                                              tura, odpowiedz, blad}; `wlaczony` = dopisek doszedł do trwającej tury
+                                              `tura`; `zatrzymane` = tura zatrzymana przez właściciela (Stop w panelu)
     ogon(wpis, tura, od=0) -> (zdarzenia, od) zdarzenia tury od bajtu `od`: {typ: delta, tekst} (sklejone do 50 ms) |
                                               {typ: narzedzie, nazwa, id, intencja} | {typ: mysl_d, tekst, od} (myśl
                                               na żywo, `od` = jej start) | {typ: mysl, tekst, od} (cała myśl) |
                                               {typ: wyjscie|narzedzie_koniec, id, nazwa, tekst[, blad]} |
-                                              {typ: koniec, ok, kod, odpowiedz[, blad][, ponowi]} (`blad` przy
-                                              nieudanej; `ponowi`: wiadomości zostały w nowe/ i ruszą jeszcze raz)
+                                              {typ: koniec, ok, kod, odpowiedz[, blad][, ponowi][, zatrzymana]}
+                                              (`blad` przy nieudanej; `ponowi`: wiadomości zostały w nowe/ i ruszą
+                                              jeszcze raz; `zatrzymana`: Stop właściciela, nie błąd)
     rozmiar_tury(wpis, tura) -> int           rozmiar pliku tury (-1 = brak): tani `stat` przed odczytem ogona
     zatrzymaj(wpis) -> bool                   abort bieżącej tury (prośba do skrzynki; bez skrzynki SIGTERM, tylko
                                               dla procesu omp z `--session-dir` wpisu)
+    sygnal(wpis, pid, sygnał, kto, dlaczego)  każdy sygnał dla omp sesji: najpierw linia w sesja.log, potem os.kill;
+                                              nadawca_sygnalu(wpis, pid, od) czyta ją z powrotem (None = z zewnątrz)
     ponow(wpis, klucz) -> dict                ta sama wiadomość jeszcze raz do `nowe/` (nowy klucz `<klucz>-p<n>`)
     komendy_omp(wpis) -> list[dict]           komendy, które skrzynka wykonuje: [{nazwa, opis, aliasy}]
     komenda(wpis, nazwa, argumenty, klucz) -> dict
@@ -88,6 +92,7 @@ import secrets
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -383,6 +388,59 @@ def zyje(pid) -> bool:
         return bool(k32.GetExitCodeProcess(uchwyt, ctypes.byref(kod))) and kod.value == 259    # STILL_ACTIVE
     finally:
         k32.CloseHandle(uchwyt)
+
+
+def log(w: Wpis, tekst: str) -> None:
+    """Linia w `<skrzynka>/sesja.log` wpisu (dziennik skrzynki: tury, procesy omp, sygnały)."""
+    with (w.skrzynka / "sesja.log").open("a", encoding="utf-8") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {tekst}\n")
+
+
+def sygnal(w: Wpis, pid, sig: int, kto: str, dlaczego: str) -> bool:
+    """Jedyna droga sygnału do procesu omp sesji wpisu: NAJPIERW linia w sesja.log (kto: funkcja i PID wołającego
+    z poleceniem, do kogo, dlaczego), potem os.kill. 1.12 Kernel dwa razy dostał SIGTERM bez śladu, kto go wysłał.
+    False = sygnał nie poszedł (procesu już nie ma)."""
+    nazwa = signal.Signals(sig).name
+    wolajacy = " ".join([os.path.basename(sys.executable), *sys.argv])[:160]
+    log(w, f"sygnał {nazwa} dla omp {pid} od {kto} (pid {os.getpid()}: {wolajacy}): {dlaczego}")
+    try:
+        os.kill(int(pid), sig)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+_SYGNALY_KONCA = tuple(s for s in (getattr(signal, n, None) for n in ("SIGTERM", "SIGKILL", "SIGINT", "SIGHUP",
+                                                                      "SIGQUIT")) if s is not None)
+
+
+def sygnal_konca(kod) -> str | None:
+    """Nazwa sygnału, którym skończył się proces (kod -N z Popen albo 128+N, gdy omp sam wyszedł po sygnale)."""
+    for s in _SYGNALY_KONCA:
+        if kod in (-s, 128 + s):
+            return s.name
+    return None
+
+
+def nadawca_sygnalu(w: Wpis, pid, od: float = 0.0) -> str | None:
+    """Kto (według sesja.log) wysłał sygnał procesowi omp `pid` od chwili `od`: tekst po „od” z linii `sygnal()`,
+    najnowsza; None = nikt z naszego kodu nie zapisał sygnału dla tego procesu, czyli sygnał z zewnątrz."""
+    try:
+        with (w.skrzynka / "sesja.log").open("rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - 256 * 1024))
+            ogon = f.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    wzor = re.compile(rf"^(\d{{4}}-\d\d-\d\d \d\d:\d\d:\d\d) sygnał (SIG\w+) dla omp {int(pid)} od (.*)$", re.M)
+    wynik = None
+    for m in wzor.finditer(ogon):
+        try:
+            czas = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
+        except ValueError:
+            continue
+        if czas >= int(od):
+            wynik = f"{m.group(2)} od {m.group(3)}"
+    return wynik
 
 
 def czekajace(w: Wpis) -> list[Path]:
@@ -864,7 +922,8 @@ def przebieg(w: Wpis, klucz: str) -> dict:
             return {**wynik, "stan": "pracuje", "tura": t.get("id")}
         return {**wynik, "stan": "kolejka", "terminal": s["stan"] == "terminal"}
     if gdzie == "zrobione":
-        return {**wynik, "stan": "gotowe", "tura": d.get("tura"), "odpowiedz": d.get("odpowiedz")}
+        return {**wynik, "stan": "zatrzymane" if d.get("zatrzymana") else "gotowe", "tura": d.get("tura"),
+                "odpowiedz": d.get("odpowiedz")}
     return {**wynik, "stan": "blad", "tura": d.get("tura"), "blad": str(d.get("blad") or "")[-300:]}
 
 
@@ -928,11 +987,8 @@ def zatrzymaj(w: Wpis) -> bool:
     if proces_skrzynki(w, s) is not None:
         (w.skrzynka / PLIK_ZATRZYMAJ).write_text(str(tura.get("id") or ""), encoding="utf-8")
         return True
-    try:
-        os.kill(int(pid), signal.SIGTERM)
-    except OSError:
-        return False
-    return True
+    return sygnal(w, pid, signal.SIGTERM, "omp_sesje.zatrzymaj (Stop w panelu)",
+                  f"Stop tury {tura.get('id') or '?'} z panelu, a skrzynki nie ma, więc nikt nie zrobi abortu")
 
 
 def ponow(w: Wpis, klucz: str) -> dict:

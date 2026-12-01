@@ -217,7 +217,8 @@ def test_ekran_groka_w_pseudoterminalu_i_sprzatanie(tmp_path, monkeypatch, tryb,
     w = limity.ekran_groka([str(atrapa), tryb], None, czas_s=4, gotowy_s=0.2, katalog=katalog, zegar=lambda: TERAZ)
     trwalo = time.monotonic() - t0
     assert w == wynik
-    assert trwalo < (3 if wynik[1] else 4 + 5)          # z liczbami od razu; bez nich czas_s i sprzątanie (do 4 s)
+    # z liczbami przed upływem czas_s (runner macOS 1.12: 3,0 do 3,2 s ze sprzątaniem); bez nich czas_s i sprzątanie
+    assert trwalo < (3.9 if wynik[1] else 4 + 5)
     pidy = [int((tmp_path / n).read_text()) for n in ("pid", "pid.dziecko") if (tmp_path / n).exists()]
     koniec = time.monotonic() + 3
     while any(_zyje(p) for p in pidy) and time.monotonic() < koniec:

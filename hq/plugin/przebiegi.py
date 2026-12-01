@@ -1042,7 +1042,8 @@ class Rejestr:
                         return
                     st = await self._w_tle(self.omp.przebieg, w, pid)
                     # tura z `wlaczony` to cudza tura (dopisek do niej wszedł): jej ogon nie jest tego przebiegu
-                    if st.get("tura") and st["tura"] != tura and st.get("stan") in ("pracuje", "gotowe", "blad"):
+                    if st.get("tura") and st["tura"] != tura and st.get("stan") in ("pracuje", "gotowe", "zatrzymane",
+                                                                                   "blad"):
                         tura, od, rozmiar = st["tura"], 0, -1
                 if tura:            # także gdy skrzynka mówi `kolejka`: tura już się skończyła, wiadomość czeka w nowe/
                     nowy = self.omp.rozmiar_tury(w, tura)
@@ -1063,7 +1064,7 @@ class Rejestr:
                     if self._omp_stan(p, st, dz, brak_od):
                         return
                     brak_od = (brak_od or teraz) if st.get("stan") not in (
-                        "kolejka", "wlaczony", "pracuje", "gotowe", "blad") else None
+                        "kolejka", "wlaczony", "pracuje", "gotowe", "zatrzymane", "blad") else None
                     self._zapisz_goraca(self.db.przebieg(pid) or p)
                 # w trakcie tury szybko; wiadomość czekająca w skrzynce: tylko pełny odczyt co OMP_ODSTEP_S
                 await asyncio.sleep(OMP_SZYBKO_S if tura else max(0.0, stan_at + OMP_ODSTEP_S - time.monotonic()))
@@ -1123,7 +1124,8 @@ class Rejestr:
     def _omp_koniec(self, p: dict, e: Mapping) -> bool:
         """Linia `koniec` tury przebiegu; True = przebieg skończony. Nieudana bez `blad` (stara skrzynka, sprzątanie
         po padniętej) albo z `ponowi` (wiadomości zostały w nowe/ i ruszą znowu) rozstrzyga stan skrzynki; przebieg
-        tury bez wiadomości z panelu (`tura_tla`) kończy się zawsze, bo nie ma wiadomości, która ruszy jeszcze raz."""
+        tury bez wiadomości z panelu (`tura_tla`) kończy się zawsze, bo nie ma wiadomości, która ruszy jeszcze raz.
+        `zatrzymana` (Stop właściciela) = `zatrzymane`, także gdy przebieg nie jest już w `zatrzymywanie`."""
         if e.get("ok"):
             dz = self.dziennik(p["id"])
             if not dz.tekst and e.get("odpowiedz"):
@@ -1131,7 +1133,7 @@ class Rejestr:
             self._koniec(p, "gotowe")
             return True
         if tura_tla(p):
-            if p["stan"] == "zatrzymywanie":
+            if p["stan"] == "zatrzymywanie" or e.get("zatrzymana"):
                 self._koniec(p, "zatrzymane")
             elif e.get("blad"):
                 self._koniec(p, "blad", blad={"kod": "omp", "komunikat": str(e["blad"])[:300]})
@@ -1140,7 +1142,7 @@ class Rejestr:
             return True
         if "blad" not in e or e.get("ponowi"):
             return False
-        if p["stan"] == "zatrzymywanie":
+        if p["stan"] == "zatrzymywanie" or e.get("zatrzymana"):
             self._koniec(p, "zatrzymane")
         else:
             self._koniec(p, "blad", blad={"kod": "omp", "komunikat": str(e.get("blad") or "Tura się nie udała.")[:300]})
@@ -1166,6 +1168,9 @@ class Rejestr:
             if not dz.tekst and st.get("odpowiedz"):
                 dz.dopisz(str(st["odpowiedz"]))
             self._koniec(p, "gotowe")
+            return True
+        elif s == "zatrzymane":                 # Stop właściciela: nie błąd, nie „Czeka na Ciebie”
+            self._koniec(p, "zatrzymane")
             return True
         elif s == "blad":
             if p["stan"] == "zatrzymywanie":

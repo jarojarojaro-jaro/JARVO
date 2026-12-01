@@ -83,3 +83,19 @@ def test_terminal_i_argumenty_procesu():
     assert so.procesy_sesji("01a1df72", [{"pid": 1, "id": "01a1df72-2c8b-76c1-99d5-f4865d11da9b"},
                                          {"pid": 2, "id": None}, {"pid": 3, "id": "01a2227b"}]) == \
         [{"pid": 1, "id": "01a1df72-2c8b-76c1-99d5-f4865d11da9b"}]
+
+
+def test_inny_katalog_sesji_to_inna_sesja(tmp_path):
+    """1.12: atrapa testu „01a13b13-14db” w katalogu testu pasowała id do żywego omp Kernela (~/kernel/sesje) i straż
+    testu go zamknęła. Z `katalog` zostają tylko procesy z tym katalogiem sesji albo z nieznanym (omp bez
+    `--session-dir` i bez pliku sesji)."""
+    kernel, test = str(tmp_path / "kernel" / "sesje"), str(tmp_path / "test" / "sesje")
+    procesy = [{"pid": 1, "id": "01a13b13-14db-71be-beb0-1fa2146a74f8", "katalog": kernel},
+               {"pid": 2, "id": "01a13b13-14db-71be-beb0-1fa2146a74f8", "katalog": test},
+               {"pid": 3, "id": "01a13b13-14db", "katalog": None}]
+    assert [p["pid"] for p in so.procesy_sesji("01a13b13-14db", procesy, katalog=test)] == [2, 3]
+    assert [p["pid"] for p in so.procesy_sesji("01a13b13-14db", procesy)] == [1, 2, 3]
+    assert so.katalog_sesji(1, ["omp", "--session-dir", kernel, "--resume", "01a13b13"], "01a13b13") == kernel
+    assert so.katalog_sesji(1, ["omp", f"--session-dir={test}"], None) == test
+    assert so.katalog_sesji(1, ["omp", "--resume", "x"], f"{kernel}/2026_01a13b13.jsonl") == kernel
+    assert so.katalog_sesji(1, ["omp", "--resume", "01a13b13"], "01a13b13") is None

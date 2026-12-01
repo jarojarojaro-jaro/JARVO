@@ -1596,6 +1596,12 @@ i omp z oknami, jak przed 1.12), Ustawienia › Użycie bierze `konta` (każde k
 | Grok Build | `grok models` (logowanie i domyślny model, bez zużycia limitu), `grok usage --json`, a gdy ten nie da liczb (bez usługi w tle Groka kończy się błędem; pliki stanu Groka limitu nie mają): ekran `/usage` interaktywnego Groka | tak: okno tygodnia (`Weekly`, a `5-hour` albo `Daily` jako 5 h, gdy się pojawią), plan z nawiasu (np. SuperGrok Lite), procent i `Resets:`; bez nich „zalogowany, model X” |
 | Gemini przez agy | wyjście `agy-konta stan`, grupa „Gemini Models” każdego konta (plików kont Jarvo nie czyta) | okna 5 h i tygodnia; agy podaje, ile limitu zostało, więc zużycie = 100 minus ta liczba; konto, które nie odpowiada, odpada |
 
+Sesja omp prowadzona przez panel (skrzynka, `jarvo/sesje_omp.linia_modelu`) zaczyna każdą turę linią
+`[Model tej tury: Opus 5.5, myślenie high; konto Claude: 5 h 12% (odnowa 22:20), tydzień 79% (odnowa 6.12 01:00)]`:
+model i myślenie z `<skrzynka>/model.json` (wybór panelu, potem `omp_arg`), okna 5 h i tygodnia konta z tych samych
+raportów `omp usage --json` z pamięci `<skrzynka>/uzycie.json` (bez czekania, odświeżanej w tle), okno jednego modelu
+(`scope.tier`, np. Fable) tylko dla tego modelu, a bez danych limitu sama nazwa modelu.
+
 Grok i agy są opcjonalne: brak programu = brak wiersza. Biegną w wątku tła (`limity.WTle`, program najwyżej 60 s),
 a odpowiedź czeka na nie najwyżej 3 s; wolniejszy program daje wynik poprzedniego biegu, a świeży przychodzi
 z następną odpowiedzią.

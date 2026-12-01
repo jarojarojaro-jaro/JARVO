@@ -41,6 +41,11 @@ w wątku wpisu; `panel.zamykaj_bezczynna_min` zamyka terminal bez ruchu tak dłu
 `[Telegram · …]`; odpowiedź na wiadomość z panelu idzie do wątku Telegrama z 🖥, gdy wiadomość ma `lustro`.
 Proces omp padł: tura `blad` z powodem, następna wiadomość startuje nowy. Restart skrzynki (SIGTERM) w trakcie tury:
 wiadomości zostają w `nowe/`, nowa skrzynka zamyka osierocony proces omp i robi je jeszcze raz.
+Sygnały: każdy sygnał dla omp sesji z naszego kodu idzie przez omp_sesje.sygnal, czyli najpierw linia `sygnał … dla
+omp <pid> od <funkcja> (pid <wołający>: <polecenie>): <powód>` w `sesja.log`; omp zakończony sygnałem bez takiej linii
+ma w logu „sygnał z zewnątrz”. Stop właściciela w panelu to `zatrzymane` (zrobione/ ze znakiem `zatrzymana`), nie błąd;
+tura przerwana sygnałem w inny sposób: wiadomości wracają do `nowe/` raz (`przerwania`, PRZERWANIA_PONOW), za drugim
+razem `bledy/`. 1.12: SIGTERM dla Kernela wysłał test repo (atrapa sesji z przedrostkiem id Kernela), bez śladu.
 """
 from __future__ import annotations
 
@@ -72,6 +77,11 @@ TIK_S = 0.25                 # co tyle skrzynka patrzy w nowe/, komendy/ i proś
 SCALANIE_S = 0.05            # delty tekstu i myślenia sklejane w jedną linię pliku tury (panel czyta ogon co 0,05 s)
 WYJSCIE_S = 0.3              # wyjście narzędzia w trakcie najwyżej co tyle; ostatnie czekające idzie po odstępie
 ZATRZYMAJ_S = 15.0           # abort bez końca tury przez tyle sekund → SIGTERM dla omp
+# 1.12: omp Kernela dostał w turze SIGTERM spoza skrzynki (test repo z atrapą tej samej sesji), wiadomość właściciela
+# poszła do bledy/ bez odpowiedzi. Tura przerwana sygnałem (nie Stop właściciela) rusza jeszcze raz tyle razy
+PRZERWANIA_PONOW = 1
+PONOWIENIE = ("(System: poprzednia tura z tą wiadomością została przerwana w trakcie pracy: proces omp skończył się "
+              "sygnałem. Sprawdź w rozmowie i plikach, co już zrobiłeś, i dokończ, zamiast zaczynać od nowa.)")
 OBRAZ_MAKS = 700_000         # większy obraz idzie tylko ścieżką w tekście (ramka RPC ≤ 1 MiB po base64)
 MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 DIALOGI = ("select", "confirm", "input", "editor", "ask")   # pytania rozszerzeń: skrzynka nie ma kogo zapytać
@@ -154,20 +164,31 @@ def uzycie_konta(w, dostawca: str, teraz: float | None = None) -> dict | None:
     """Zużycie konta z pamięci `<skrzynka>/uzycie.json` (najwyżej UZYCIE_S); starsza pamięć odświeża się w tle
     (`omp usage --json`, do 45 s), a odpowiedź od razu daje to, co jest."""
     teraz = time.time() if teraz is None else teraz
-    plik = w.skrzynka / "uzycie.json"
-    try:
-        z = json.loads(plik.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        z = {}
+    z = _pamiec_uzycia(w)
     u = uzycie_z_raportu(z.get("dane") or {}, dostawca)
     # pamięć sprzed odnowienia okna (reset minął) jest nieważna: 29.11 o 17:16 ostrzeżenie „95%, odnowienie 17:10”
     # przyszło z danych sprzed 17:10; wtedy odświeżenie od razu, a ostrzeżenia nie ma
-    stare = u is not None and u["reset"] and u["reset"] <= teraz
-    if stare or (teraz - float(z.get("t") or 0) >= UZYCIE_S and teraz - float(z.get("proba") or 0) >= UZYCIE_S):
-        if teraz - float(z.get("proba") or 0) >= 30:
-            rdzen.zapisz_atomowo(plik, {**z, "proba": teraz})
-            threading.Thread(target=_odswiez_uzycie, args=(plik,), daemon=True).start()
+    stare = bool(u is not None and u["reset"] and u["reset"] <= teraz)
+    _odswiez_w_tle(w, z, teraz, wymus=stare)
     return None if stare else u
+
+
+def _pamiec_uzycia(w) -> dict:
+    """`<skrzynka>/uzycie.json`: {t, proba, dane: raport `omp usage --json` (dostawcy i ich okna)}; brak = {}."""
+    try:
+        z = json.loads((w.skrzynka / "uzycie.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return z if isinstance(z, dict) else {}
+
+
+def _odswiez_w_tle(w, z: dict, teraz: float, wymus: bool = False) -> None:
+    """Pamięć starsza niż UZYCIE_S (albo `wymus`: minione okno) = `omp usage --json` w wątku tła, najwyżej raz na 30 s."""
+    proba = float(z.get("proba") or 0)
+    if (wymus or (teraz - float(z.get("t") or 0) >= UZYCIE_S and teraz - proba >= UZYCIE_S)) and teraz - proba >= 30:
+        plik = w.skrzynka / "uzycie.json"
+        rdzen.zapisz_atomowo(plik, {**z, "proba": teraz})
+        threading.Thread(target=_odswiez_uzycie, args=(plik,), daemon=True).start()
 
 
 def _odswiez_uzycie(plik: Path) -> None:
@@ -183,6 +204,89 @@ def _odswiez_uzycie(plik: Path) -> None:
         {"provider": x.get("provider"), "limits": x.get("limits")} for x in dane.get("reports") or []]}})
 
 
+# 1.12 właściciel: „zmieniłem na Opus 5.5, więc limit tutaj jest inny; powinieneś to jakoś wiedzieć, czego używasz”.
+# Każda tura skrzynki zaczyna się linią z modelem i myśleniem tej tury (wybór panelu) i limitem konta tego modelu
+def model_tury(w) -> str:
+    """Model tury skrzynki: wybór `/model` w panelu albo `--model` z `omp_arg` wpisu; "" = domyślny omp."""
+    arg = rdzen.argumenty_tury(w)
+    for i, a in enumerate(arg):
+        if a == "--model" and i + 1 < len(arg):
+            return arg[i + 1]
+        if a.startswith("--model="):
+            return a.split("=", 1)[1]
+    return ""
+
+
+def dostawca_modelu(model: str) -> str:
+    return model.split("/", 1)[0] if "/" in model else "anthropic"
+
+
+def krotki_model(model: str) -> str:
+    """Ta sama krótka nazwa co w stopce panelu (33-stopka.js): „anthropic/claude-opus-5-5” → „Opus 5.5”."""
+    s = re.sub(r"^deepseek-v?", "DS ", re.sub(r"^claude-", "", model.split("/")[-1]), flags=re.I)
+    s = re.sub(r"(\d)-(?=\d)", r"\1.", s).replace("-", " ")
+    s = re.sub(r"\b[a-z]", lambda m: m.group().upper(), s)
+    return re.sub(r"\b(Gpt|Glm|Ds)\b", lambda m: m.group().upper(), s)
+
+
+def okna_modelu(dane: dict, dostawca: str, model: str, teraz: float) -> tuple[list[dict], bool]:
+    """Okna 5 h i tygodnia konta dostawcy z raportu `omp usage --json` (te same co `GET /limity`) i okna jednego
+    modelu (`scope.tier`, np. Fable), gdy dotyczą modelu tej tury: ([{etykieta, procent, reset}], minione okno w pamięci)."""
+    ogolne, modelu, stare = {}, [], False
+    for r in (dane or {}).get("reports") or []:
+        if not isinstance(r, dict) or r.get("provider") != dostawca:
+            continue
+        for lim in r.get("limits") or []:
+            if not isinstance(lim, dict):
+                continue
+            okno, zakres = lim.get("window") or {}, lim.get("scope") or {}
+            wid, tier = okno.get("id") or zakres.get("windowId"), str(zakres.get("tier") or "")
+            procent = limity._procent(lim.get("amount") or {})
+            if wid not in limity.OKNA or procent is None or (tier and tier.lower() not in model.lower()):
+                continue
+            reset = okno.get("resetsAt")
+            reset = reset / 1000 if isinstance(reset, (int, float)) and reset else None
+            if reset is not None and reset <= teraz:
+                stare = True
+                continue
+            etykieta = {"5h": "5 h", "7d": "tydzień"}[wid]
+            if tier:
+                modelu.append({"etykieta": f"{etykieta} {tier.capitalize()}", "procent": procent, "reset": reset})
+            else:
+                ogolne.setdefault(wid, {"etykieta": etykieta, "procent": procent, "reset": reset})
+    return [ogolne[i] for i in limity.OKNA if i in ogolne] + modelu, stare
+
+
+def _kiedy(ts: float, teraz: float) -> str:
+    d = time.localtime(ts)
+    return godzina(ts) if d[:3] == time.localtime(teraz)[:3] else f"{d.tm_mday}.{d.tm_mon} {godzina(ts)}"
+
+
+def linia_modelu(w, model: str = "", myslenie: str = "", fast: bool | None = None, teraz: float | None = None) -> str:
+    """`[Model tej tury: Opus 5.5, myślenie high; konto Claude: 5 h 58% (odnowa 17:20), tydzień 72% (odnowa 6.12
+    01:00)]`. Model i myślenie z wyboru panelu (model.json), potem z `omp_arg`, potem z procesu (`model`, `myslenie`,
+    `fast` z get_state); limit z pamięci `uzycie.json` (bez czekania, starsza odświeża się w tle). Brak danych limitu
+    = sama nazwa modelu, nieznany model = "" (brak linii)."""
+    teraz = time.time() if teraz is None else teraz
+    model = model_tury(w) or model
+    if not model:
+        return ""
+    o = rdzen.opcje_skrzynki(w)
+    mysl = o["myslenie"] or rdzen.myslenie_z_argumentow(rdzen.argumenty_tury(w)) or myslenie
+    fast = o["fast"] if o["fast"] is not None else fast
+    tekst = f"Model tej tury: {krotki_model(model)}" + (f", myślenie {mysl}" if mysl else "") + (
+        ", tryb szybki" if fast else "")
+    dostawca = dostawca_modelu(model)
+    z = _pamiec_uzycia(w)
+    okna, stare = okna_modelu(z.get("dane") or {}, dostawca, model, teraz)
+    _odswiez_w_tle(w, z, teraz, wymus=stare)
+    if okna:
+        tekst += f"; konto {limity.NAZWY.get(dostawca, dostawca)}: " + ", ".join(
+            f"{x['etykieta']} {round(x['procent'])}%" + (f" (odnowa {_kiedy(x['reset'], teraz)})" if x["reset"] else "")
+            for x in okna)
+    return f"[{tekst}]"
+
+
 def _modul_hq(nazwa: str, plik: str):
     """Moduł wtyczki HQ (`hq/plugin/<plik>`): jedna definicja dla CLI i panelu; wtyczka HQ jest bez pakietu jarvo."""
     if nazwa not in sys.modules:
@@ -196,11 +300,10 @@ def _modul_hq(nazwa: str, plik: str):
 rdzen = _modul_hq("jarvo_omp_sesje", "omp_sesje.py")
 czytnik = _modul_hq("jarvo_czytnik_omp", "czytnik_omp.py")   # opis kroku jedną linią (ten sam co na osi panelu)
 ochrona = _modul_hq("jarvo_ochrona", "ochrona.py")            # redakcja sekretów przed zapisem ogona tury
+limity = _modul_hq("jarvo_limity", "limity.py")              # okna kont z `omp usage --json` (jak `GET /limity`)
 
 
-def log(w, tekst: str) -> None:
-    with (w.skrzynka / "sesja.log").open("a", encoding="utf-8") as f:
-        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {tekst}\n")
+log = rdzen.log                 # sesja.log wpisu (ten sam zapis co linie sygnałów w omp_sesje.sygnal)
 
 
 def podagenci_pracuja(w, teraz: float | None = None) -> bool:
@@ -331,17 +434,24 @@ def pamiec_tury(w, wiadomosci: list[dict], linki: list[str], rejestruj: bool = T
         return ""
 
 
-def prompt(w, partia: list[tuple[Path, dict]]) -> tuple[str, list[str]]:
+def prompt(w, partia: list[tuple[Path, dict]], model: str = "", myslenie: str = "",
+           fast: bool | None = None) -> tuple[str, list[str]]:
+    """Prompt tury: linia modelu i limitu (linia_modelu; `model`, `myslenie`, `fast` = stan procesu na zapas), wstęp,
+    blok startowy, przypomnienie i wiadomości w obwiedniach."""
     bloki, obrazy, linki = [], [], []
     for i, (_p, m) in enumerate(partia, 1):
         b, o = blok(w, m, i, len(partia), linki)
         bloki.append(b)
         obrazy += o
     zrodla = {str(m.get("zrodlo") or "telegram") for _, m in partia}
-    wstep = (f"Wiadomości od właściciela ({', '.join(sorted(zrodla))}). Zrób je według zasad sesji. " + ODDAWANIE
-             + (" Na końcu krótki punkt dla każdej wiadomości, bez powtarzania oddanych." if len(partia) > 1 else ""))
+    linia = linia_modelu(w, model, myslenie, fast)
+    wstep = (linia + "\n" if linia else "") + (
+        f"Wiadomości od właściciela ({', '.join(sorted(zrodla))}). Zrób je według zasad sesji. " + ODDAWANIE
+        + (" Na końcu krótki punkt dla każdej wiadomości, bez powtarzania oddanych." if len(partia) > 1 else ""))
     if w.potwierdzenia and "panel" in zrodla:
         wstep += "\n" + POTWIERDZENIA
+    if any(m.get("przerwania") for _, m in partia):
+        wstep += "\n" + PONOWIENIE
     # przypomnienie przed pierwszym nagłówkiem: model je widzi, panel (czytnik_omp) pokazuje tylko wiadomości
     pamiec = pamiec_tury(w, [m for _, m in partia], linki)
     start = na_start_tekst(w) if na_start_potrzebny(w) else ""
@@ -502,6 +612,7 @@ class Rpc:
     kolejki (pełny bufor nigdy nie wstrzymuje omp), stderr do ogona dla powodu błędu."""
 
     def __init__(self, w):
+        self.w = w
         self.argumenty = rdzen.argumenty_tury(w)
         self.odcisk = odcisk(self.argumenty)
         self.myslenie, self.fast = "", None        # opcje panelu już wysłane do tego procesu (zastosuj_opcje)
@@ -559,15 +670,21 @@ class Rpc:
             self._watek_bledow.join(2)              # ostatnie linie stderr procesu, który właśnie padł
         return "\n".join(self._stderr).strip()
 
+    def sygnal(self, sig: int, kto: str, dlaczego: str) -> None:
+        """Sygnał dla tego procesu omp (gdy jeszcze żyje): przez omp_sesje.sygnal, więc najpierw linia w sesja.log."""
+        if self.proc.poll() is None:
+            rdzen.sygnal(self.w, self.pid, sig, kto, dlaczego)
+
     def kod(self) -> int:
         try:
             return self.proc.wait(10)
         except subprocess.TimeoutExpired:
-            self.proc.kill()
+            self.sygnal(signal.SIGKILL, "sesje_omp.Rpc.kod", "stdout omp zamknięty, a proces żyje jeszcze 10 s")
             return self.proc.wait()
 
-    def zamknij(self, szybko: bool = False) -> None:
-        """Bez pracy: koniec stdin (omp kończy się sam i zapisuje sesję); przerwanie skrzynki: od razu SIGTERM."""
+    def zamknij(self, szybko: bool = False, dlaczego: str = "koniec pracy skrzynki") -> None:
+        """Bez pracy: koniec stdin (omp kończy się sam i zapisuje sesję); przerwanie skrzynki: od razu SIGTERM.
+        `dlaczego` trafia do linii sygnału w sesja.log."""
         if self.proc.poll() is None and not szybko:
             try:
                 self.proc.stdin.close()
@@ -576,13 +693,13 @@ class Rpc:
             try:
                 self.proc.wait(15)
             except subprocess.TimeoutExpired:
-                pass
+                dlaczego += "; omp nie skończył się 15 s po zamknięciu stdin"
         if self.proc.poll() is None:
-            self.proc.terminate()
+            self.sygnal(signal.SIGTERM, "sesje_omp.Rpc.zamknij", dlaczego)
             try:
                 self.proc.wait(10)
             except subprocess.TimeoutExpired:
-                self.proc.kill()
+                self.sygnal(signal.SIGKILL, "sesje_omp.Rpc.zamknij", dlaczego + "; SIGTERM bez skutku przez 10 s")
                 self.proc.wait()
 
 
@@ -616,7 +733,8 @@ class Tura:
         self.wysylka: threading.Thread | None = None   # ostatnia wysyłka oddanego tekstu (kolejność, koniec tury czeka)
         self.lustro = False                        # „🖥 prośba” poszła już do Telegrama (przy pierwszym oddanym tekście)
         self.limit_do: float | None = None         # tura padła na limicie konta: wznowienie po tym czasie
-        self.sigterm = False
+        self.sigterm = False                       # skrzynka wysłała SIGTERM po Stopie, na który omp nie odpowiedział
+        self.przerwanie: str | None = None         # omp skończył się w turze sygnałem, nie po Stopie: jakim i od kogo
         self.blad, self.kod = "", 0
         self.koniec = False
         self.f = None
@@ -800,10 +918,15 @@ class Tura:
             rdzen.zapisz_atomowo(d["p"], d["m"])        # przebieg() widzi `wlaczony` od razu
         log(self.w, f"tura {self.id}: dopisek {nazwa} doszedł do tury")
 
-    def padl(self, kod: int, bledy: str) -> None:
+    def padl(self, kod: int, bledy: str, przerwanie: str | None = None) -> None:
+        """Proces omp skończył się w trakcie tury; `przerwanie` = opis sygnału, którym się skończył (od kogo albo
+        „sygnał z zewnątrz”). Po Stopie właściciela to zatrzymanie, nie przerwanie."""
         powod = f"proces omp skończył się w trakcie tury (kod {kod})"
-        if self.sigterm or kod in (-signal.SIGTERM, 128 + signal.SIGTERM):
-            powod += "; zatrzymana (SIGTERM)"
+        if self.zatrzymana:
+            powod += "; zatrzymana przez właściciela (Stop w panelu)"
+        elif przerwanie:
+            self.przerwanie = przerwanie
+            powod += f"; {przerwanie}"
         self.blad, self.kod = (bledy[-1500:] + "\n" + powod).strip(), kod or 1
         for d in self.dopiski.values():
             if d["stan"] != "wlaczony":
@@ -827,8 +950,8 @@ class Tura:
                 log(self.w, f"tura {self.id}: stop z panelu")
         if self.zatrzymana and not self.sigterm and time.time() - self.zatrzymana > ZATRZYMAJ_S:
             self.sigterm = True
-            log(self.w, f"tura {self.id}: omp nie kończy tury po stopie, SIGTERM")
-            self.s.rpc.proc.terminate()
+            self.s.rpc.sygnal(signal.SIGTERM, "sesje_omp.Tura.pilnuj",
+                              f"Stop tury {self.id} z panelu: omp nie kończy jej {ZATRZYMAJ_S:.0f} s po abort")
         otwarta = self.wynik is None or self.sama
         if otwarta and self.zatrzymana is None:
             self._zbierz_dopiski()
@@ -883,10 +1006,18 @@ class Tura:
         tekst, obrazy = dopisek(self.w, m)
         self.przygotowane.put((nazwa, tekst, obrazy))
 
+    def do_ponowienia(self) -> list[tuple[Path, dict]]:
+        """Wiadomości tury (partia i dopiski, które do niej weszły), które po przerwaniu sygnałem ruszą jeszcze raz:
+        jeszcze w nowe/ i przerwane mniej niż PRZERWANIA_PONOW razy."""
+        wlaczone = [(d["p"], d["m"]) for d in self.dopiski.values() if d["stan"] == "wlaczony"]
+        return [(p, m) for p, m in self.partia + wlaczone
+                if p.exists() and int(m.get("przerwania") or 0) < PRZERWANIA_PONOW]
+
     def zamknij(self, ponowi: bool = False) -> bool:
         """Linia `koniec` w pliku tury; True = udana (odpowiedź jest). Nieudana niesie `blad` (ostatnie 300 znaków),
         żeby panel skończył przebieg od razu z tej linii; `ponowi` = wiadomości zostają w nowe/ i ruszą jeszcze raz
-        (restart skrzynki w trakcie tury), więc panel czeka na następną turę."""
+        (restart skrzynki w trakcie tury, omp przerwany sygnałem po raz pierwszy), więc panel czeka na następną turę;
+        `zatrzymana` = Stop właściciela (panel: `zatrzymane`, nie błąd)."""
         status = (self.wynik or {}).get("status")
         if not self.blad:
             if status == "aborted":
@@ -906,6 +1037,10 @@ class Tura:
         if self.limit_do:                          # limit konta: wiadomości czekają w nowe/ do odnowienia
             z.update(ponowi=True, limit_do=round(self.limit_do))
         elif ponowi:
+            z["ponowi"] = True
+        elif not ok and self.zatrzymana:
+            z["zatrzymana"] = True
+        elif not ok and self.przerwanie and self.do_ponowienia():
             z["ponowi"] = True
         self._zapisz(z)
         return ok
@@ -952,7 +1087,7 @@ class Sesja:
         if self.rpc is not None and (self.rpc.argumenty, self.rpc.odcisk) != (rdzen.argumenty_tury(self.w),
                                                                             odcisk(rdzen.argumenty_tury(self.w))):
             log(self.w, "model z panelu albo pliki z argumentów omp (np. system) zmienione: nowy proces omp")
-            self.zamknij_proces()
+            self.zamknij_proces(dlaczego="model z panelu albo pliki z argumentów omp zmienione: nowy proces")
         if self.rpc is None:
             self.rpc = Rpc(self.w)
             rdzen.zapisz_stan(self.w, rpc={"pid": self.rpc.pid, "skrzynka": os.getpid(), "od": self.rpc.od})
@@ -977,9 +1112,9 @@ class Sesja:
             log(self.w, f"opcje z panelu: myślenie {o['myslenie'] or 'jak sesja'}, fast {o['fast']}")
             self.stan_id = self.rpc.wyslij("get_state")
 
-    def zamknij_proces(self, szybko: bool = False) -> None:
+    def zamknij_proces(self, szybko: bool = False, dlaczego: str = "skrzynka kończy pracę") -> None:
         if self.rpc is not None:
-            self.rpc.zamknij(szybko)
+            self.rpc.zamknij(szybko, dlaczego)
             self.rpc = None
             self.statystyki = self.stan_id = None
             rdzen.zapisz_stan(self.w, rpc=None)
@@ -1000,12 +1135,19 @@ class Sesja:
             kod, bledy = rpc.kod(), rpc.bledy()
             self.statystyki = self.stan_id = None
             rdzen.zapisz_stan(self.w, rpc=None)
-            log(self.w, f"proces omp rpc {rpc.pid} skończył się, kod {kod}")
+            przerwanie = None
+            sygnal = rdzen.sygnal_konca(kod)
+            if sygnal:          # kto: linia omp_sesje.sygnal w sesja.log; bez niej nikt z naszego kodu go nie wysłał
+                od = rdzen.nadawca_sygnalu(self.w, rpc.pid, rpc.od)
+                przerwanie = od or (f"sygnał z zewnątrz ({sygnal}): nie wysłała go skrzynka ani kod Jarva, który "
+                                    "zapisuje sygnały w tym logu")
+            log(self.w, f"proces omp rpc {rpc.pid} skończył się, kod {kod}"
+                        + (f": {przerwanie}" if przerwanie else ""))
             for k in list(self.komendy.values()):
                 self.komenda_koniec(k, blad=f"proces omp skończył się (kod {kod})")
             self.komendy.clear()
             if self.tura is not None and not self.tura.koniec:
-                self.tura.padl(kod, bledy)
+                self.tura.padl(kod, bledy, przerwanie)
             return
         if typ == "extension_ui_request" and e.get("method") in DIALOGI and e.get("id"):
             self.rpc.ramka({"type": "extension_ui_response", "id": e["id"], "cancelled": True})
@@ -1113,7 +1255,7 @@ class Sesja:
     def tura_z(self, wszystkie: list[tuple[Path, dict]]) -> None:
         gdzie = cel(self.w, wszystkie[0][1])
         partia = [x for x in wszystkie if cel(self.w, x[1]) == gdzie][:NA_RAZ]
-        tresc, obrazy = prompt(self.w, partia)
+        tresc, obrazy = prompt(self.w, partia, self.model, self.myslenie, self.fast)
         rpc = self.proces(tura=True)
         t = Tura(self, partia, gdzie)
         log(self.w, f"tura {t.id}: {len(partia)} wiadomości")
@@ -1160,9 +1302,8 @@ class Sesja:
         if teraz - self._limit_spr < SPRAWDZ_LIMIT_S or t.wynik is not None or t.zatrzymana or self.rpc is None:
             return
         self._limit_spr = teraz
-        model = rdzen.model_skrzynki(self.w) or next(
-            (a.split("=", 1)[1] for a in self.w.omp_arg if a.startswith("--model=")), "")
-        dostawca = model.split("/", 1)[0] if "/" in model else "anthropic"
+        model = model_tury(self.w)
+        dostawca = dostawca_modelu(model)
         u = uzycie_konta(self.w, dostawca, teraz)
         if not u or u["procent"] < LIMIT_OSTRZEZ * 100 or u["reset"] == self._ostrzezono:
             return
@@ -1253,11 +1394,10 @@ class Sesja:
         odzyskaj_polkniete(w, t.pominiete | {n for n, d in t.dopiski.items() if d["stan"] not in ("wlaczony", "wyslany")})
         wlaczone = [(d["p"], d["m"]) for d in t.dopiski.values() if d["stan"] == "wlaczony"]
         wszystkie = t.partia + wlaczone
-        if t.zatrzymana:                           # stop z panelu: niedostarczone dopiski nie ruszają same
+        if t.zatrzymana:                           # Stop właściciela: niedostarczone dopiski nie ruszają same
             for d in t.dopiski.values():
                 if d["stan"] != "wlaczony" and d["p"].exists():
-                    przenies(d["p"], d["m"], w.bledy, blad="zatrzymana przed dostarczeniem (stop z panelu)",
-                             kod=1, tura=t.id)
+                    przenies(d["p"], d["m"], w.zrobione, tura=t.id, zatrzymana=t.id)
         if t.limit_do:
             self.na_limicie(t, wszystkie, sekundy)
             return
@@ -1269,6 +1409,30 @@ class Sesja:
                 self.tg(f"{w.nazwa}\n\n{t.odpowiedz}", *gdzie)
             return
         gdzie = self.ostatnie_gdzie = t.gdzie
+        if not ok and t.zatrzymana:
+            # Stop właściciela to jego decyzja, nie błąd skrzynki: zrobione/ ze znakiem `zatrzymana` (panel:
+            # `zatrzymane`, poza „Czeka na Ciebie”), bez ostatni_blad i bez „tura nie wyszła” w Telegramie
+            for p, m in wszystkie:
+                przenies(p, m, w.zrobione, odpowiedz=t.pelna, sekundy=sekundy, tura=t.id, zatrzymana=t.id)
+            log(w, f"tura {t.id}: zatrzymana przez właściciela (Stop w panelu) po {sekundy} s")
+            return
+        if not ok and t.przerwanie:
+            # omp skończył się sygnałem, którego nie chciał właściciel: wiadomości wracają do kolejki raz (ponowienie);
+            # te, które już raz tak wróciły, idą niżej do bledy/
+            wracaja = t.do_ponowienia()
+            for p, m in wracaja:
+                rdzen.zapisz_atomowo(p, {**{k: v for k, v in m.items() if k != "wlaczony"},
+                                         "przerwania": int(m.get("przerwania") or 0) + 1})
+            if wracaja:
+                rdzen.zapisz_stan(w, ostatni_blad=time.time())
+                log(w, f"tura {t.id}: przerwana po {sekundy} s ({t.przerwanie[:300]}); wiadomości wracają do kolejki "
+                       f"(ponowienie, najwyżej {PRZERWANIA_PONOW}): {', '.join(p.name for p, _ in wracaja)}")
+                self.tg(f"⚠️ {w.nazwa}: tura przerwana w trakcie ({t.przerwanie[:160]}). Wiadomość wraca do kolejki, "
+                        "ponawiam ją raz.", *gdzie)
+                ponowione = {p for p, _ in wracaja}
+                wszystkie = [x for x in wszystkie if x[0] not in ponowione]
+                if not wszystkie:
+                    return
         if not ok:
             # wiadomości do bledy/ przed lustrem: stan skrzynki i panel mówią „koniec” od razu, Telegram to kanał boczny
             for p, m in wszystkie:
@@ -1322,7 +1486,7 @@ class Sesja:
                 do = self.czekaj_na_limit()
                 if do:                                 # limit konta: proces zamknięty, wiadomości czekają w nowe/
                     if self.rpc is not None:
-                        self.zamknij_proces()
+                        self.zamknij_proces(dlaczego="limit konta modelu: proces zamknięty do odnowienia")
                     time.sleep(min(5.0, max(0.2, do - time.time())))
                     continue
                 self.wznow_po_ostrzezeniu()
@@ -1342,8 +1506,9 @@ class Sesja:
                         log(self.w, f"proces omp bez pracy {round(time.time() - self.ruch)} s: zamykam, sesja wolna")
                         return 0
                 self.krok(TIK_S)
-        except BaseException:
-            self.zamknij_proces(szybko=True)
+        except BaseException as e:
+            self.zamknij_proces(szybko=True, dlaczego=f"skrzynka przerwana ({type(e).__name__}: SIGTERM skrzynki "
+                                                      "albo jej błąd), wiadomości zostają w nowe/")
             raise
         finally:
             self.zamknij_proces()
@@ -1360,20 +1525,15 @@ def _sprzatnij_po_poprzedniej(w) -> None:
     r = s.get("rpc") if isinstance(s.get("rpc"), dict) else {}
     pid = r.get("pid")
     if pid and rdzen.zyje(pid) and rdzen.proces_tury(w, pid):
-        log(w, f"proces omp {pid} po poprzedniej skrzynce: zamykam")
-        try:
-            os.kill(int(pid), signal.SIGTERM)
-        except OSError:
-            pass
+        powod = "omp po poprzedniej skrzynce (padła albo restart), blokada jest już nasza: sierota"
+        rdzen.sygnal(w, pid, signal.SIGTERM, "sesje_omp._sprzatnij_po_poprzedniej", powod)
         for _ in range(60):
             if not rdzen.zyje(pid):
                 break
             time.sleep(0.25)
         else:
-            try:
-                os.kill(int(pid), signal.SIGKILL)
-            except OSError:
-                pass
+            rdzen.sygnal(w, pid, signal.SIGKILL, "sesje_omp._sprzatnij_po_poprzedniej",
+                         powod + "; żyje 15 s po SIGTERM")
     t = s.get("tura") if isinstance(s.get("tura"), dict) else {}
     if rdzen.TURA_RE.fullmatch(str(t.get("id") or "")):
         plik = w.tura / f"{t['id']}.jsonl"
@@ -1391,10 +1551,15 @@ def _sprzatnij_po_poprzedniej(w) -> None:
 def straz(w, *, sieroty: bool = False, wypisz: bool = False) -> dict:
     """Przed otwarciem sesji: omp sprzed aktualizacji na tej sesji zamknięty (`sieroty` = każdy proces na niej, gdy
     nikt nie trzyma dzierżawy omp), potem koniec pliku sesji naprawiony, o ile nikt jej już nie trzyma (żywy proces
-    i tak dopisałby od swojego punktu). 28.11: stary omp przy reboocie przestawił sesję operatora na 18.11."""
-    na_sesji = straz_omp.procesy_sesji(w.sesja)
+    i tak dopisałby od swojego punktu). 28.11: stary omp przy reboocie przestawił sesję operatora na 18.11.
+    Proces na tej sesji = to samo id i ten sam katalog sesji wpisu (1.12: test z atrapą w innym katalogu i id
+    Kernela zamknął żywy omp Kernela); każdy sygnał najpierw w sesja.log (omp_sesje.sygnal)."""
+    na_sesji = straz_omp.procesy_sesji(w.sesja, katalog=w.sesje)
     do_zamkniecia = [p for p in na_sesji if p["stary"] or sieroty]
-    zamkniete = straz_omp.zamknij([p["pid"] for p in do_zamkniecia]) if do_zamkniecia else []
+    powody = {p["pid"]: "straż sesji: " + ("omp sprzed aktualizacji omp" if p["stary"] else
+                                           "omp bez dzierżawy, a sesję otwiera terminal") for p in do_zamkniecia}
+    zamkniete = straz_omp.zamknij([p["pid"] for p in do_zamkniecia], wyslij=lambda pid, sig: rdzen.sygnal(
+        w, pid, sig, "sesje_omp.straz", powody[pid])) if do_zamkniecia else []
     for p in do_zamkniecia:
         rodzaj = "wersja sprzed aktualizacji omp" if p["stary"] else "bez dzierżawy"
         tekst = (f"proces omp {p['pid']} na tej sesji ({rodzaj}, od "
@@ -1420,7 +1585,7 @@ def straz(w, *, sieroty: bool = False, wypisz: bool = False) -> dict:
 def stan_strazy(w) -> dict:
     """`jarvo sesja <klucz> straz`: procesy omp na sesji i koniec pliku sesji, bez zmian (stan-jarva)."""
     plik = rdzen.plik_sesji(w)
-    return {"klucz": w.klucz, "nazwa": w.nazwa, "procesy": straz_omp.procesy_sesji(w.sesja),
+    return {"klucz": w.klucz, "nazwa": w.nazwa, "procesy": straz_omp.procesy_sesji(w.sesja, katalog=w.sesje),
             "koniec": straz_omp.koniec(plik) if plik else {"ok": True, "powod": "brak pliku sesji"}}
 
 
@@ -1446,11 +1611,19 @@ def przed_restartem(u: Uklad, czekaj_s: float = 5.0) -> int:
         moje.add(p)
         p = int((straz_omp._stat(p) or ["", "1"])[1])
     omp = [x for x in straz_omp.procesy() if x["pid"] not in moje]
-    zamkniete = straz_omp.zamknij([x["pid"] for x in omp]) if omp else []
+    wpisy = [w for w in rdzen.wpisy(u.dane).values() if not w.blad]
+    wpis_pidu = {p["pid"]: w for w in wpisy for p in straz_omp.procesy_sesji(w.sesja, omp, katalog=w.sesje)}
+
+    def wyslij(pid: int, sig: int) -> None:          # omp sesji wpisu: najpierw linia w jego sesja.log
+        if pid in wpis_pidu:
+            rdzen.sygnal(wpis_pidu[pid], pid, sig, "sesje_omp.przed_restartem",
+                         "jarvo przed-restartem: każdy omp zamknięty przed restartem serwera")
+        else:
+            os.kill(pid, sig)
+
+    zamkniete = straz_omp.zamknij([x["pid"] for x in omp], wyslij=wyslij) if omp else []
     print(f"Sesje omp: zamknięte {len(zamkniete)} z {len(omp)} (rozmowy zapisane, wznowisz je po restarcie).")
-    for w in rdzen.wpisy(u.dane).values():
-        if w.blad:
-            continue
+    for w in wpisy:
         k = straz(w)["koniec"] or {}
         print(f"{w.nazwa}: {'koniec sesji naprawiony' if k.get('naprawiono') else 'koniec sesji w porządku'}")
     if len(zamkniete) < len(omp):
@@ -1462,15 +1635,12 @@ def przed_restartem(u: Uklad, czekaj_s: float = 5.0) -> int:
 
 # ---------------------------------------------------------------- skrzynka i terminal
 
-def zamknij_bezczynna(w) -> bool:
+def zamknij_bezczynna(w, dlaczego: str) -> bool:
     """SIGTERM dla omp tego wpisu, który trzyma blokadę (terminal); do 20 s czekania na wolną blokadę."""
     s = rdzen.czytaj_stan(w).get("terminal") or {}
     pid = s.get("omp") if isinstance(s, dict) else None
     if pid and rdzen.zyje(pid) and rdzen.proces_tury(w, pid):
-        try:
-            os.kill(int(pid), signal.SIGTERM)
-        except OSError:
-            pass
+        rdzen.sygnal(w, pid, signal.SIGTERM, "sesje_omp.zamknij_bezczynna", dlaczego)
     for _ in range(20):
         if not rdzen.blokada_zajeta(w):
             return True
@@ -1490,13 +1660,14 @@ def _zajeta(w, wyslij=telegram) -> int:
         return 0
     term = rdzen.czytaj_stan(w).get("terminal")
     if isinstance(term, dict) and rdzen.blokada_zajeta(w) and rdzen.terminal_w_tle(term.get("pid")) \
-            and rdzen.ostatni_ruch_s(w) >= rdzen.W_TLE_S and zamknij_bezczynna(w):
+            and rdzen.ostatni_ruch_s(w) >= rdzen.W_TLE_S \
+            and zamknij_bezczynna(w, f"terminal w tle (tmux bez ekranu) bez ruchu, w skrzynce czeka {n}"):
         log(w, f"terminal w tle (tmux bez ekranu) bez ruchu: zamknięty, w skrzynce {n}")   # 28.11: panel ma być na żywo
         return skrzynka(w, wyslij)
     ostatni_ruch = max((p.stat().st_mtime for p in w.sesje.glob("*.jsonl")), default=time.time())
     bezczynna = time.time() - ostatni_ruch
     if w.zamykaj_bezczynna_min and bezczynna > w.zamykaj_bezczynna_min * 60 and rdzen.blokada_zajeta(w) \
-            and zamknij_bezczynna(w):
+            and zamknij_bezczynna(w, f"terminal bez ruchu {round(bezczynna / 60)} min, w skrzynce czeka {n}"):
         log(w, f"terminal bez ruchu {round(bezczynna / 60)} min: zamknięty, w skrzynce {n}")
         wyslij(f"{w.nazwa}: sesja w terminalu stała bez ruchu {round(bezczynna / 60)} min i blokowała {n} "
                "wiadomość(i). Zamknąłem ją (rozmowa zapisana) i biorę wiadomości.", w.czat, w.watek)

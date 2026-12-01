@@ -444,7 +444,8 @@ def _ramki_z_czasem(c, typ: str) -> list[tuple[float, dict]]:
 def test_omp_koniec_z_pliku_tury_bez_czekania_na_skrzynke(c, monkeypatch):
     """28.11 właściciel: Telegram miał już odpowiedź, a panel dalej „pracował”. Skrzynka stoi na lustrze do Telegrama
     (wiadomość wciąż w nowe/, `omp_sesje.przebieg` mówi `kolejka`), a linia `koniec` w pliku tury kończy przebieg
-    od razu: `gotowe` z tekstem z ogona; nieudana linia z `blad` daje `blad` z tym komunikatem."""
+    od razu: `gotowe` z tekstem z ogona; nieudana linia z `blad` daje `blad` z tym komunikatem, a linia ze znakiem
+    `zatrzymana` (Stop właściciela) daje `zatrzymane`, nie błąd, także gdy przebieg nie jest w `zatrzymywanie`."""
     om = M.omp_sesje
     stany: dict[str, dict] = {}
     tury: dict[str, str] = {}
@@ -480,6 +481,10 @@ def test_omp_koniec_z_pliku_tury_bez_czekania_na_skrzynke(c, monkeypatch):
                    {"typ": "koniec", "ok": False, "kod": 1, "odpowiedz": "", "blad": "model niedostępny"})
     p = c.do_stanu(pid, "blad", czas=5)
     assert p["zakonczony_at"] - t0 < 0.3 and p["blad"]["komunikat"] == "model niedostępny"
+    pid, t0 = tura("trzecia prośba", "20261128-120002-abcdef", [{"typ": "delta", "tekst": "Zaczynam"}],
+                   {"typ": "koniec", "ok": False, "kod": 1, "odpowiedz": "", "blad": "zatrzymana (stop z panelu)",
+                    "zatrzymana": True})
+    assert c.do_stanu(pid, "zatrzymane", czas=5)["stan"] == "zatrzymane"
 
 
 def test_omp_stan_rozmowcy_od_razu_po_koncu_tury(c):

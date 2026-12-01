@@ -34,6 +34,11 @@ def at(tmp_path, monkeypatch):
     monkeypatch.setenv("ATRAPA_OMP", str(k))
     monkeypatch.setenv("JARVO_OMP", str(atrapa_omp.zrob(k)))
     monkeypatch.setattr(so, "BEZCZYNNA_S", 0.0)        # jak dawna tura `-p`: proces kończy się, gdy nic nie czeka
+    # 1.12: straż w teście (terminal) zamknęła żywy omp Kernela, bo id atrapy to przedrostek jego sesji. Testy widzą
+    # tylko procesy omp z katalogiem sesji w swoim katalogu tymczasowym, nigdy omp właściciela ani operatora
+    prawdziwe, moj = so.straz_omp.procesy, os.path.realpath(tmp_path) + os.sep
+    monkeypatch.setattr(so.straz_omp, "procesy",
+                        lambda: [p for p in prawdziwe() if (p.get("katalog") or "").startswith(moj)])
     om._dzierzawy.clear()
     return k
 
@@ -240,6 +245,41 @@ def test_koniec_limitu_i_uzycie_z_raportu():
     assert so.uzycie_z_raportu(dane, "openai") is None
 
 
+def test_tura_zna_model_mysleniem_i_limit_konta(w, at):
+    """1.12 właściciel: „zmieniłem na Opus 5.5, więc limit tutaj jest inny; powinieneś to wiedzieć, czego używasz”.
+    Prompt tury zaczyna się linią z modelem i myśleniem z panelu i oknami konta z pamięci `omp usage` (okno jednego
+    modelu, np. Fable, tylko dla tego modelu); brak danych limitu = sama nazwa; zmiana modelu w panelu zmienia linię."""
+    teraz = time.time()
+    r5, r7 = teraz + 3600, teraz + 4 * 86400
+    om.zapisz_atomowo(w.skrzynka / "uzycie.json", {"t": teraz, "proba": teraz, "dane": {"reports": [
+        {"provider": "anthropic", "limits": [
+            {"scope": {"windowId": "5h", "shared": True}, "window": {"id": "5h", "resetsAt": r5 * 1000},
+             "amount": {"usedFraction": 0.58}},
+            {"scope": {"windowId": "7d", "shared": True}, "window": {"id": "7d", "resetsAt": r7 * 1000},
+             "amount": {"usedFraction": 0.72}},
+            {"scope": {"windowId": "7d", "tier": "fable"}, "window": {"id": "7d", "resetsAt": r7 * 1000},
+             "amount": {"usedFraction": 0.95}}]}]}})
+    om.ustaw_model_skrzynki(w, "anthropic/claude-opus-5-5")
+    om.ustaw_opcje_skrzynki(w, myslenie="high")
+    om.wyslij(w, "x", "k1")
+    so.skrzynka(w, Telegram())
+    okna = f"5 h 58% (odnowa {so._kiedy(r5, teraz)}), tydzień 72% (odnowa {so._kiedy(r7, teraz)})"
+    assert so._kiedy(r7, teraz).count(".") == 1                      # inny dzień: z datą „6.12 01:00”
+    assert tury(at)[-1]["message"].startswith(f"[Model tej tury: Opus 5.5, myślenie high; konto Claude: {okna}]\n"
+                                              "Wiadomości od właściciela (panel).")
+    om.ustaw_model_skrzynki(w, "anthropic/claude-fable-1")             # zmiana modelu w panelu między turami
+    om.wyslij(w, "y", "k2")
+    so.skrzynka(w, Telegram())
+    assert tury(at)[-1]["message"].startswith(
+        f"[Model tej tury: Fable 1, myślenie high; konto Claude: {okna}, tydzień Fable 95% (odnowa "
+        f"{so._kiedy(r7, teraz)})]\n")
+    om.zapisz_atomowo(w.skrzynka / "uzycie.json", {"proba": teraz})   # brak danych (odświeżenie już próbowane)
+    om.wyslij(w, "z", "k3")
+    so.skrzynka(w, Telegram())
+    assert tury(at)[-1]["message"].startswith("[Model tej tury: Fable 1, myślenie high]\nWiadomości od")
+    assert so.krotki_model("deepseek/deepseek-v4.1-flash") == "DS 4.1 Flash"
+
+
 def test_oddaj_skonczona_sprawa_idzie_od_razu(w, at):
     """29.11 właściciel: kilka zadań w jednej wiadomości, a wszystko przyszło razem po godzinie. Tekst z [[oddaj]] idzie
     do Telegrama w trakcie tury (prośba „🖥” raz, przed nim), odpowiedź końcowa go nie powtarza, a przebieg i zrobione/
@@ -311,7 +351,8 @@ def test_terminal_w_tle_oddaje_sesje_wiadomosci_od_razu(w, at, monkeypatch):
     monkeypatch.setattr(om, "terminal_w_tle", lambda pid: pid == os.getpid())
     monkeypatch.setattr(om, "ostatni_ruch_s", lambda _w: om.W_TLE_S + 1)
 
-    def zamknij(w_):                                  # jak SIGTERM dla omp terminalu: blokada wolna, stan bez terminalu
+    def zamknij(w_, dlaczego):                        # jak SIGTERM dla omp terminalu: blokada wolna, stan bez terminalu
+        assert "terminal w tle" in dlaczego
         blok.close()
         om.zapisz_stan(w_, terminal=None)
         return True
@@ -335,19 +376,90 @@ def test_proba_panelu_nie_zatrzymuje_skrzynki(w, at):
 
 
 def test_stop_z_panelu(w, at):
+    """Stop właściciela to nie błąd skrzynki: wiadomość w zrobione/ ze znakiem `zatrzymana` (panel: `zatrzymane`,
+    poza „Czeka na Ciebie”), bez `ostatni_blad` i bez „tura nie wyszła” w Telegramie."""
     (at / "tryb").write_text("spi")
     om.wyslij(w, "długie", "k1")
-    watek = w_tle(w)
+    tg = Telegram()
+    watek = w_tle(w, tg)
     czekaj(lambda: om.stan(w)["stan"] == "pracuje" and (at / "spi").exists(), opis="tura śpi")
     assert om.przebieg(w, "k1")["stan"] == "pracuje"
     assert om.zatrzymaj(w) is True
     watek.join(20)
     assert not watek.is_alive()
     p = om.przebieg(w, "k1")
-    assert p["stan"] == "blad" and "zatrzymana" in p["blad"]
+    assert p["stan"] == "zatrzymane" and not list(w.bledy.iterdir())
     assert komendy(at, "abort_and_restore_queue")                  # abort przez RPC, proces nie był zabijany
     zdarzenia, _ = om.ogon(w, p["tura"])
-    assert zdarzenia[-1]["typ"] == "koniec" and zdarzenia[-1]["ok"] is False
+    assert zdarzenia[-1]["typ"] == "koniec" and zdarzenia[-1]["ok"] is False and zdarzenia[-1]["zatrzymana"] is True
+    assert "ostatni_blad" not in om.czytaj_stan(w) and not any("nie wyszła" in t for t, *_ in tg.wyslane)
+    assert "zatrzymana przez właściciela" in (w.skrzynka / "sesja.log").read_text(encoding="utf-8")
+
+
+def _przerwij_z_zewnatrz(w, at, tg):
+    """Tura śpi w atrapie omp, a test (obcy proces, nie skrzynka) wysyła jej SIGTERM, jak 1.12 bieg testów Kernelowi."""
+    watek = w_tle(w, tg)
+    czekaj(lambda: om.stan(w)["stan"] == "pracuje" and (at / "spi").exists(), opis="tura śpi")
+    pid = om.czytaj_stan(w)["rpc"]["pid"]
+    os.kill(pid, signal.SIGTERM)
+    watek.join(20)
+    assert not watek.is_alive()
+    return pid
+
+
+def test_przerwanie_z_zewnatrz_ponawia_ture_raz(w, at):
+    """1.12: omp Kernela dostał w turze SIGTERM spoza skrzynki, wiadomość właściciela poszła do bledy/ bez odpowiedzi,
+    a w logu nie było, kto to zrobił. Teraz log nazywa to „sygnał z zewnątrz”, a wiadomość wraca do kolejki raz
+    i rusza znowu z prośbą, żeby model sprawdził, co już zrobił."""
+    (at / "tryb").write_text("spi")
+    om.wyslij(w, "długie", "k1")
+    tg = Telegram()
+    pid = _przerwij_z_zewnatrz(w, at, tg)
+    log = (w.skrzynka / "sesja.log").read_text(encoding="utf-8")
+    assert f"proces omp rpc {pid} skończył się, kod -15: sygnał z zewnątrz (SIGTERM)" in log
+    assert "wiadomości wracają do kolejki" in log and "panel-k1.json" in log
+    assert om.przebieg(w, "k1")["stan"] == "gotowe" and not list(w.bledy.iterdir())
+    pierwsza, druga = tury(at)
+    assert so.PONOWIENIE not in pierwsza["message"] and so.PONOWIENIE in druga["message"]
+    assert json.loads((w.zrobione / "panel-k1.json").read_text())["przerwania"] == 1
+    assert any("przerwana w trakcie" in t and "sygnał z zewnątrz" in t for t, *_ in tg.wyslane)
+    zdarzenia, _ = om.ogon(w, json.loads((w.zrobione / "panel-k1.json").read_text())["tura"])
+    assert zdarzenia[-1]["ok"] is True
+
+
+def test_drugie_przerwanie_idzie_do_bledow(w, at):
+    """Ponowienie jest jedno: wiadomość przerwana drugi raz idzie do bledy/ (panel: błąd z powodem)."""
+    (at / "tryb").write_text("spi")
+    om.wyslij(w, "długie", "k1")
+    p = w.nowe / "panel-k1.json"
+    om.zapisz_atomowo(p, {**json.loads(p.read_text()), "przerwania": 1})
+    _przerwij_z_zewnatrz(w, at, Telegram())
+    b = om.przebieg(w, "k1")
+    assert b["stan"] == "blad" and "sygnał z zewnątrz (SIGTERM)" in b["blad"] and len(tury(at)) == 1
+
+
+def test_straz_nie_rusza_omp_innej_sesji_o_tym_samym_id(w, at, tmp_path):
+    """1.12 (przyczyna): terminal w teście zamykał każdy omp z id pasującym do atrapy „01a13b13-14db”, także żywy omp
+    Kernela (`--session-dir ~/kernel/sesje`, id 01a13b13-14db-71be-…) i bez śladu w jego logu. Straż zamyka tylko
+    omp z katalogiem sesji wpisu i przed sygnałem zapisuje w sesja.log, kto i dlaczego go wysyła."""
+    pelne = w.sesja + "-71be-beb0-1fa2146a74f8"
+    spi = "import time; time.sleep(60)"
+    obcy = subprocess.Popen(["omp", "-c", spi, "--session-dir", str(tmp_path / "kernel" / "sesje"), "--resume", pelne],
+                            executable=sys.executable)
+    swoj = subprocess.Popen(["omp", "-c", spi, "--session-dir", str(w.sesje), "--resume", pelne],
+                            executable=sys.executable)
+    try:
+        czekaj(lambda: {obcy.pid, swoj.pid} <= {p["pid"] for p in so.straz_omp.procesy()}, opis="atrapy omp")
+        assert so.terminal(w, [], po_wyjsciu=lambda *a: None) == 0
+        assert swoj.wait(10) == -signal.SIGTERM and obcy.poll() is None
+    finally:
+        obcy.kill()
+        swoj.kill()
+        obcy.wait()
+        swoj.wait()
+    log = (w.skrzynka / "sesja.log").read_text(encoding="utf-8")
+    assert f"sygnał SIGTERM dla omp {swoj.pid} od sesje_omp.straz (pid {os.getpid()}: " in log
+    assert f"omp {obcy.pid}" not in log
 
 
 def test_dopisek_w_trakcie_tury(w, at):
@@ -770,6 +882,8 @@ def test_sierota_po_padnietej_skrzynce(w, at):
         om.wyslij(w, "x", "k1")
         so.skrzynka(w, Telegram())
         assert sierota.wait(10) != 0
+        assert f"sygnał SIGTERM dla omp {sierota.pid} od sesje_omp._sprzatnij_po_poprzedniej" in \
+            (w.skrzynka / "sesja.log").read_text(encoding="utf-8")
     finally:
         sierota.kill()
     zdarzenia, _ = om.ogon(w, "20261117-120000-abcdef")
