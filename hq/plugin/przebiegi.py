@@ -59,6 +59,9 @@ Stany (nazwy dokładnie jak w `przebiegi.stan`): `kolejka` (powód `start` | `za
   budzika): `tura_omp` zakłada przebieg `pracuje` bez wpisu właściciela (`zrodlo: system`, `lancuch_id: tura:<id>`,
   w widoku `tlo: {tura, sama}`), który tylko śledzi plik tury (`_omp_petla_tury`). Rozmowa ma wtedy żywy dymek
   z krokami, czas od startu tury i Stop, a `do_dopisania` wskazuje go wiadomości właściciela jak każdą trwającą pracę.
+- **Zwykła rozmowa** (wątek `czat`, docs/HQ.md „Zwykła rozmowa”): wiadomość bez wzmianki to przebieg koordynatora
+  z `payload.czat`: bez części koordynatora w bloku kontekstu, z instrukcją `CZAT` w ciele `/v1/runs` (`instructions`
+  bramy: dopisek do promptu systemowego tej jednej tury) i bez poleceń dokończenia (zapowiedź, lista); Ponów ją zachowuje.
 - **Ponów**: nowy przebieg (`ponowienie_z`); gdy nasz wiersz jest w state.db, krótkie „Poprzednia tura nie
   dokończyła się (…). Odpowiedz jeszcze raz na moją ostatnią wiadomość.”, inaczej cała prośba z nowym blokiem.
   Drugie Ponów tego samego przebiegu zwraca ponowienie, które trwa albo się udało (bez drugiej wysyłki); po
@@ -216,6 +219,16 @@ PONOW_WEWN_S = 2.0               # jedno samo ponowienie wysyłki po nieoczekiwa
 DLUGO_S = float(os.environ.get("JARVO_HQ_DLUGO_S") or 7200)
 OKNO_SHA = 2.0
 KONTYNUACJA = "Poprzednia tura nie dokończyła się ({powod}). Odpowiedz jeszcze raz na moją ostatnią wiadomość."
+# zwykła rozmowa (1.12 właściciel: „czasami chcę coś po prostu napisać, niekoniecznie do agenta”): tura profilu
+# koordynatora jak zwykły czat z modelem. Brama Hermesa nie ma tury bez promptu profilu ani bez jego narzędzi, więc
+# tryb to ta instrukcja i brak części koordynatora w bloku (wzmianka @jarvo w tej rozmowie wraca do pełnej roli)
+CZAT = ("Tryb: zwykła rozmowa. Właściciel pisze tu jak w zwykłym czacie z modelem, nie zleca pracy floty. Odpowiadaj "
+        "sam i wprost, z historii tej rozmowy i załączników. Nie zlecaj zadań specjalistom, nie zakładaj kart ani misji, "
+        "nie prowadź listy zadań, nie pisz raportów ani ocen. Narzędzi używaj tylko do tego, o co właściciel wprost prosi "
+        "(np. przeczytanie załączonego pliku). Gdy prośba wymaga pracy zespołu, powiedz jednym zdaniem, że może napisać @jarvo. "
+        "Nie przedstawiaj się jako Jarvo ani szef floty: odpowiadaj jak zwykły asystent. Pamięć i wiedzę o właścicielu "
+        "możesz czytać, ale niczego z tej rozmowy nie zapisuj w pamięci ani w wiedzy i nie zakładaj przypomnień ani "
+        "zadań na później.")
 # 29.11: specjalista skończył turę zdaniem „Przewijam w dół, gdzie powinien być status.” i stał 7 minut; tura zakończona
 # zapowiedzią własnego kroku (nie wynikiem i nie pytaniem) dostaje od panelu polecenie dokończenia, najwyżej 2 razy z rzędu
 DOKONCZ = ("(System) Twoja tura skończyła się zapowiedzią kroku bez jego wykonania: „{zdanie}”. Zrób ten krok teraz "
@@ -368,7 +381,8 @@ def dl16(tekst: str) -> int:
 def watek_krotki(w: Mapping) -> dict:
     """WatekKrotki (pozycja listy) z wiersza `Rozmowy.watek`."""
     return {k: w.get(k) for k in ("id", "tytul", "przypiety", "archiwum", "usuniety_at", "rodzaj", "kanal", "czlonkowie",
-                                  "ostatni_agenci", "aktywnosc_at", "nieprzeczytane", "status", "podglad", "koordynator")}
+                                  "ostatni_agenci", "aktywnosc_at", "nieprzeczytane", "status", "podglad", "koordynator",
+                                  "czat")}
 
 
 class Blad(Exception):
@@ -530,6 +544,8 @@ class Rejestr:
             out["seq"] = self.hub.kursor()
         tura = tura_tla(p)
         out["tlo"] = {"tura": tura, "sama": bool((p.get("payload") or {}).get("sama"))} if tura else None
+        if (p.get("payload") or {}).get("czat"):            # tura zwykłej rozmowy: żywy dymek bez nazwy agenta
+            out["czat"] = True
         return out
 
     def zaznacz_ciecie(self, pid: str, wpis: Mapping) -> None:
@@ -749,10 +765,14 @@ class Rejestr:
     # =========================================================================================== zlecenia
     def zlec(self, *, watek_id: str, wpis_id: str | None, agent: str, prosba: str, obrazy: Iterable[Mapping] = (),
              rola: str = "rozmowa", zrodlo: str = "wlasciciel", autor: dict | None = None, lancuch_id: str | None = None,
-             nadzorowany: bool = False, tekst: str | None = None, ponowienie_z: str | None = None, hop: int = 0) -> dict:
+             nadzorowany: bool = False, tekst: str | None = None, ponowienie_z: str | None = None, hop: int = 0,
+             czat: bool = False) -> dict:
         """Nowy przebieg w `kolejka(start)`. `prosba` = treść dla agenta z liniami 📎 (bez bloku kontekstu: ten
-        powstaje, gdy przebieg wychodzi z kolejki). `tekst` podany = treść stała, bez bloku (kontynuacja Ponów)."""
+        powstaje, gdy przebieg wychodzi z kolejki). `tekst` podany = treść stała, bez bloku (kontynuacja Ponów).
+        `czat`: tura zwykłej rozmowy (instrukcja CZAT, bez roli koordynatora)."""
         payload: dict[str, Any] = {"prosba": prosba, "obrazy": [{"path": o["path"], "mime": o["mime"]} for o in obrazy]}
+        if czat:
+            payload["czat"] = True
         pola: dict[str, Any] = {}
         if tekst is not None:
             payload.update(tekst=tekst, wprost=False, obrazy=[])
@@ -813,7 +833,7 @@ class Rejestr:
                 pozycje = await self._w_tle(lambda: self.scalanie.pozycje_kontekstu(
                     self.db, self.czytnik, wid, budzenia=self.budzenia, etykieta=self.etykieta))
                 koord = None
-                if agent == watek.get("koordynator") and rola == "rozmowa":
+                if agent == watek.get("koordynator") and rola == "rozmowa" and not payload.get("czat"):
                     w_toku = sorted({q["agent"] for q in self.db.przebiegi_watku(wid, aktywne=True)
                                      if q["agent"] != agent and q["stan"] in STANY_W_LIMICIE})
                     koord = {"ostatnia": self.scalanie.ostatnia_praca(pozycje, agent), "w_toku": w_toku,
@@ -1195,7 +1215,7 @@ class Rejestr:
                 model = wybor_czlonka(self.db, p["watek_id"], p["agent"])
                 if (p.get("payload") or {}).get("model") != model:
                     p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model})
-            c = self.cialo(sesja, wejscie, p.get("autor"), model)
+            c = self.cialo(sesja, wejscie, p.get("autor"), model, **({"instrukcje": CZAT} if payload.get("czat") else {}))
             sha = self.cialo_sha(c)
             if p.get("cialo_sha") and p["cialo_sha"] != sha:
                 self.log(f"jarvo-hq: BŁĄD przebieg {pid}: ciało ponowienia różni się od pierwszego, nie wysyłam")
@@ -2037,7 +2057,7 @@ class Rejestr:
         self._stop_ponowiony.discard(pid)
         self._auto_proby.pop(pid, None)
         self._dopisane_po(p, stan, pending)
-        if stan == "gotowe" and dz is not None:
+        if stan == "gotowe" and dz is not None and not (p.get("payload") or {}).get("czat"):
             self._dokoncz_zapowiedz(p, dz.tekst) or self._dokoncz_liste(p, dz.tekst)
         if p.get("zrodlo") != "nadzor" and stan not in ("anulowane", "wlaczony") and self._liczy_aktywnosc(p):
             self._aktywnosc_po(p, stan, dz)
@@ -2378,12 +2398,14 @@ class Rejestr:
             tekst = KONTYNUACJA.format(powod=powod)
             q = self.zlec(watek_id=p["watek_id"], wpis_id=p.get("wpis_id"), agent=p["agent"], prosba=tekst,
                           rola=p.get("rola") or "rozmowa", zrodlo=p.get("zrodlo") or "wlasciciel", autor=p.get("autor"),
-                          lancuch_id=p["lancuch_id"], tekst=tekst, ponowienie_z=pid, hop=int(p.get("hop") or 0))
+                          lancuch_id=p["lancuch_id"], tekst=tekst, ponowienie_z=pid, hop=int(p.get("hop") or 0),
+                          czat=bool(payload.get("czat")))
         else:
             q = self.zlec(watek_id=p["watek_id"], wpis_id=p.get("wpis_id"), agent=p["agent"],
                           prosba=payload.get("prosba") or "", obrazy=payload.get("obrazy") or [],
                           rola=p.get("rola") or "rozmowa", zrodlo=p.get("zrodlo") or "wlasciciel", autor=p.get("autor"),
-                          lancuch_id=p["lancuch_id"], ponowienie_z=pid, hop=int(p.get("hop") or 0))
+                          lancuch_id=p["lancuch_id"], ponowienie_z=pid, hop=int(p.get("hop") or 0),
+                          czat=bool(payload.get("czat")))
         self.log(f"jarvo-hq: przebieg {q['id']}: ponowienie {pid} ({'kontynuacja' if jest else 'cała treść'})")
         return q
 

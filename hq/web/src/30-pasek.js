@@ -50,7 +50,7 @@ function WierszWatku({ w, aktywny, edycja, onMenu, onKoniecEdycji }) {
   return html`<div class=${cx("j-wiersz-l", aktywny && "is-aktywny")}>
     <a class=${cx("j-wiersz-w", w.nieprzeczytane > 0 && "is-nowe")} href=${Trasa.zbuduj({ widok: "watek", watek: w.id })}
         aria-current=${aktywny ? "page" : undefined} data-watek=${w.id} ...${dotyk}>
-      <span class="j-wiersz-zr"><${Ikona} n=${w.przypiety ? "pin" : w.kanal === "telegram" ? "tg" : "msg"} r=${16}/></span>
+      <span class="j-wiersz-zr" title=${w.czat ? T("czat.nazwa") : undefined}><${Ikona} n=${w.przypiety ? "pin" : w.kanal === "telegram" ? "tg" : w.czat ? "spark" : "msg"} r=${16}/></span>
       <span class="j-wiersz-tyt">${w.tytul || T("watek.bez_tytulu")}</span>
       <span class="j-wiersz-st"><${ZnakStanu} stan=${w.status}/>${w.nieprzeczytane > 0
         && html`<span class="j-sr">${T("watek.nieprzeczytane", { n: w.nieprzeczytane })}</span>`}</span>

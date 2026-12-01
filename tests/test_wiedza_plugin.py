@@ -364,6 +364,76 @@ def test_sesja_z_ekranem_albo_telefonem_bez_wyciagu(srodowisko, monkeypatch):
     assert len(wywolania) == 1
 
 
+def _rozmowy_z_czatem(stan: Path, sesja: str, agent: str):
+    """rozmowy.db panelu z wątkiem zwykłej rozmowy (`czat`), sesją `sesja` członka `agent` i jedną turą zwykłą."""
+    from conftest import load_script
+    rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_wiedza_rozmowy")
+    db = rz.Rozmowy(stan / "rozmowy.db")
+    db.migruj()
+    wt = db.utworz_watek(tytul="waciki", czat=True)
+    db.ustaw_sesje(wt["id"], agent, sesja, powod="start")
+
+    def tura(tekst: str, czat: bool, at: float) -> None:
+        e = db.dodaj_wpis(wt["id"], rodzaj="wlasciciel", tekst=tekst, dane={"czat": True} if czat else {})
+        p = db.dodaj_przebieg(watek_id=wt["id"], wpis_id=e["id"], agent=agent, lancuch_id=e["id"],
+                              payload={"prosba": tekst, **({"czat": True} if czat else {})})
+        db.zmien_przebieg(p["id"], sesja_id=sesja, wyslany_at=at)
+
+    return db, tura
+
+
+def test_zwykla_rozmowa_czyta_ale_nic_nie_zapisuje(srodowisko, monkeypatch):
+    """1.12 właściciel: zwykła rozmowa ma pamięć i wiedzę do czytania, ale niczego nie zapisuje i nic z niej nie wraca
+    („szukałem wacików, a tydzień później nikt mi nie pisze o zniżce”). Tura zwykła: strażnik i narzędzia skarbca
+    odmawiają zapisu (memory, wiedza_zapisz, wiedza_orzeczenie, cronjob_manage, kanban_create, skill_manage); cała
+    rozmowa: bez wyciągu, bez bufora ciszy, bez dziennika przypomnień, bez trafień w session_search innych sesji.
+    Tura po wzmiance agenta zapisuje normalnie. Czytanie (przypomnienie przed turą) zostaje."""
+    root, home, sk, p = srodowisko
+    stan = root / "jarvo" / "state"
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    db, tura = _rozmowy_z_czatem(stan, "sesja-czat", "jarvo-web")
+    tura("znajdź mi waciki kosmetyczne", True, time.time())
+    assert pl._czat_sesji("sesja-czat") == (True, True) and pl._czat_sesji("sesja-123") == (False, False)
+    for narzedzie in sorted(pl.ZAPISY_CZATU):
+        r = pl.straznik(narzedzie, {"action": "add", "content": "szuka wacików"}, session_id="sesja-czat")
+        assert r and r["action"] == "block" and "zwykła rozmowa" in r["message"], narzedzie
+    assert pl.straznik("memory", {"action": "add", "content": "lubi kawę"}, session_id="sesja-123") is None   # inna sesja
+    assert pl.straznik("web_search", {"query": "waciki"}, session_id="sesja-czat") is None                  # reszta działa
+    wywolania = []
+    monkeypatch.setattr(pl.SkarbiecProvider, "_model", staticmethod(lambda s, u, max_tokens=1200: wywolania.append(u) or "## Fakty\n- x"))
+    cz = pl.SkarbiecProvider()
+    cz.initialize("sesja-czat", hermes_home=str(home), platform="api_server", agent_context="primary")
+    odp = json.loads(cz.handle_tool_call("wiedza_zapisz", {"typ": "fakt", "tytul": "Waciki", "tresc": "szuka wacików", "zrodlo": "rozmowa"}))
+    assert "zwykła rozmowa" in odp["error"] and not list((sk.root / "skrzynka").glob("*waciki*"))
+    assert "zwykła rozmowa" in json.loads(cz.handle_tool_call("wiedza_orzeczenie", {"tresc": "x", "cytat": "x y"}))["error"]
+    assert json.loads(cz.handle_tool_call("wiedza_szukaj", {"zapytanie": "lightpanda"}))["wyniki"]          # czytanie tak
+    dziennik = stan / "wiedza-przypomnienia.jsonl"
+    przed = dziennik.read_text(encoding="utf-8") if dziennik.exists() else ""
+    assert "lightpanda" in cz.prefetch("czemu lightpanda nie renderuje three.js?")                         # przypomnienie tak
+    assert (dziennik.read_text(encoding="utf-8") if dziennik.exists() else "") == przed                   # dziennik nie
+    rozmowa = [m for i in range(6) for m in ({"role": "user", "content": f"znajdź waciki {i}, najlepiej tanie i miękkie"},
+                                             {"role": "assistant", "content": "Oto trzy sklepy z wacikami."})]
+    cz.sync_turn("znajdź waciki", "Oto sklepy", session_id="sesja-czat")
+    assert "sesja-czat" not in cz._bufor
+    assert cz.on_pre_compress(rozmowa) == ""
+    cz.on_session_end(rozmowa)
+    assert wywolania == [] and not list((sk.root / "zrodla/rozmowy").glob("*.md"))
+    # tura po wzmiance agenta: zapis normalny (wyciąg całej rozmowy dalej nie)
+    tura("@web zapamiętaj, że strona ma być zielona", False, time.time() + 1)
+    assert pl._czat_sesji("sesja-czat") == (True, False)
+    assert pl.straznik("memory", {"action": "add", "content": "strona zielona"}, session_id="sesja-czat") is None
+    assert "szkic" in json.loads(cz.handle_tool_call("wiedza_zapisz", {"typ": "fakt", "tytul": "Zielona strona", "tresc": "Strona ma być zielona.", "zrodlo": "rozmowa"}))
+    cz.on_session_end(rozmowa)
+    assert wywolania == []
+    # session_search innej sesji: trafienia ze zwykłej rozmowy znikają, reszta zostaje; bez zwykłych trafień bez zmian
+    wynik = json.dumps({"success": True, "results": [{"session_id": "sesja-czat", "snippet": "waciki"},
+                                                     {"session_id": "sesja-inna", "snippet": "faktury"}], "count": 2})
+    nowy = json.loads(pl.przypomnienie_bledu("session_search", wynik, session_id="sesja-123"))
+    assert [x["session_id"] for x in nowy["results"]] == ["sesja-inna"]
+    assert pl.przypomnienie_bledu("session_search", json.dumps({"results": [{"session_id": "sesja-inna"}]}), session_id="sesja-123") is None
+    db.zamknij()
+
+
 def test_hak_kanbana(srodowisko, monkeypatch):
     root, home, sk, p = srodowisko
     monkeypatch.setenv("HERMES_HOME", str(home))

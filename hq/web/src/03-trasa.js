@@ -1,5 +1,6 @@
 // Trasy w aplikacji (docs/HQ.md „Aplikacja”): ścieżka dashboardu to dokładnie /jarvo, więc widok niesie hash.
-//   #/                     start          #/nowa[/<agent>]           nowa rozmowa (bez agenta: „Do:” domyślnie Jarvo)
+//   #/                     start          #/nowa[/<agent>]           nowa rozmowa (bez agenta: „Do:” ostatni wybór z tego
+//                          urządzenia, także „Zwykła rozmowa”; na świeżej instalacji Jarvo)
 //   #/o/<rozmówca>         stała rozmowa z rozmówcą (klucz f:<profil> albo s:<wpis>, centrum §4)
 //   #/r/<watek>            wątek          #/r/<watek>/m/<pozycja>    wątek przewinięty do pozycji
 //   #/s/<profil>/<sesja>   obca sesja (tylko odczyt)

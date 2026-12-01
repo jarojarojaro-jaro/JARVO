@@ -6,7 +6,7 @@
   licznik kanału Aktualizacje `raporty` {nieprzeczytane, przeczytane_do} (raporty.py)
   i korzeń danych `katalog_danych` (ścieżki floty w tekście: /opt/data albo korzeń instalacji natywnej).
 - `GET /podpowiedzi?miejsce=start`: „Czeka na Ciebie” (zgody, pytania zespołu jednym wierszem, nieudana praca) i startery „Na początek”
-  (nawyki.db, podpowiedzi.py) w budżecie 4 rzeczy.
+  (nawyki.db, podpowiedzi.py) w budżecie 4 rzeczy; instalacja z historią pracy (`gotowosc.historia`) bez starterów.
 - `POST /podpowiedzi/{id}/reakcja` `{rodzaj, klucz}`: pokazana / kliknieta / odrzucona / nigdy; 204, idempotentne po
   `klucz`; nieznana podpowiedź = 409 `nieznana`. Ochrona zapisu (CSRF) z routera wtyczki (`ochrona.Trasa`).
 - `POST /app/poznanie` `{imie, firma, zajecie, linki: [{rodzaj, wartosc}], cele}`: pierwsze spotkanie bez modelu
@@ -200,11 +200,12 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         rows, pytania = await asyncio.gather(_czeka(), _decyzje())
         czeka = m.podpowiedzi.czeka_wiersze(rows, 0, pytania)
         floty = await asyncio.to_thread(lambda: [a["name"] for a in agenci.lista()])
-        try:
-            wynik = await asyncio.to_thread(nawyki.start, floty, czeka=len(czeka))
-        except Exception as exc:                       # nawyki.db zepsuta: same „Czeka”, bez starterów
-            log(f"jarvo-hq: podpowiedzi: {type(exc).__name__}")
-            wynik = {"tryb": "start", "podpowiedzi": [], "wersja": ""}
+        wynik = {"tryb": "start", "podpowiedzi": [], "wersja": ""}
+        if not await asyncio.to_thread(gotowosc.historia):  # instalacja z historią pracy: bez starterów „Na początek”
+            try:
+                wynik = await asyncio.to_thread(nawyki.start, floty, czeka=len(czeka))
+            except Exception as exc:                   # nawyki.db zepsuta: same „Czeka”, bez starterów
+                log(f"jarvo-hq: podpowiedzi: {type(exc).__name__}")
         return {**wynik, "czeka": czeka}
 
     @trasa("POST", "/podpowiedzi/{pid}/reakcja", status_code=204)

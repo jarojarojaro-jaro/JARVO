@@ -21,6 +21,10 @@
   - `pierwsza_sesja`: id wątku „Pierwsza sesja” albo pusty napis (sesji jeszcze nie było); plik
     `<HERMES_HOME>/jarvo/state/pierwsza-sesja.json`, zapisuje go trasa `POST /app/pierwsza-sesja` (raz na instalację).
   - `rutyny`: choć jedna rutyna Jarva jest włączona (`Rutyny.dzialaja`, instalacja natywna; inaczej `false`).
+  - `historia`: instalacja ma już historię pracy (jest `pierwsza-sesja.json` albo co najmniej HISTORIA_WATKI wątków
+    z odpowiedzią agenta starszych niż HISTORIA_DNI, `Rozmowy.watki_z_odpowiedzia`): start nie pokazuje wtedy
+    „Pierwszej sesji” ani starterów „Na początek” (1.12 właściciel z miesięczną instalacją dalej je widział). Wynik
+    w pamięci: „tak” na zawsze (historia nie znika), „nie” przez HISTORIA_CACHE_S.
 - **Rutyny** (`Rutyny`): po podłączeniu mózgu w pierwszym spotkaniu (`POST /app/klucz`, `POST /app/mozg/chatgpt`)
   rutyny Jarva, które na niego czekały, włączają się od razu (`jarvo/wiedza_cli.py` `wlacz_po_mozgu`: raz na
   instalację, nigdy po `jarvo rutyny off`).
@@ -47,6 +51,9 @@ BRAMA_MLODA_S = 120.0
 BRAMA_PO_OK_S = 60.0
 MODEL_CACHE_S = 30.0
 BRAMA_CACHE_S = 3.0
+HISTORIA_WATKI = 5
+HISTORIA_DNI = 7
+HISTORIA_CACHE_S = 600.0
 STATUS_TIMEOUT_S = 12.0
 FIRMA_MAKS = 60
 IMIE_MAKS = 40
@@ -468,10 +475,13 @@ class Gotowosc:
     def __init__(self, *, home: Path | str, profil: Path | str, user_md: Path | str, api_base: str,
                  status: Callable[[Path, str], dict | None] = status_hermesa,
                  zdrowie: Callable[[str], bool] = zdrowie_bramy, zegar: Callable[[], float] = time.time,
-                 pierwsza: Path | str | None = None, rutyny: Callable[[], bool] | None = None):
+                 pierwsza: Path | str | None = None, rutyny: Callable[[], bool] | None = None,
+                 watki_z_odpowiedzia: Callable[..., int] | None = None):
         self.home, self.profil, self.user_md, self.api_base = Path(home), Path(profil), Path(user_md), api_base
         self.pierwsza = Path(pierwsza) if pierwsza else self.home / "jarvo" / "state" / "pierwsza-sesja.json"
         self.status, self.zdrowie, self.zegar, self.rutyny = status, zdrowie, zegar, rutyny
+        self.watki_z_odpowiedzia = watki_z_odpowiedzia     # Rozmowy.watki_z_odpowiedzia(przed=, ile=) albo None
+        self._historia: tuple[float, bool] | None = None
         self._lock = threading.Lock()
         self._model: tuple[float, dict] | None = None
         self._brama: tuple[float, str] | None = None
@@ -538,9 +548,30 @@ class Gotowosc:
     def zapisz_poznanie(self, dane: dict) -> dict:
         return zapisz_poznanie(self.user_md, dane, time.strftime("%Y-%m-%d", time.localtime(self.zegar())))
 
+    def historia(self) -> bool:
+        """Instalacja z historią pracy (docstring modułu, `historia`): plik pierwszej sesji za każdym razem, jedno
+        zapytanie do rozmowy.db z wynikiem w pamięci (błąd zapytania = jak świeża instalacja, bez zapamiętania)."""
+        if pierwsza_sesja(self.pierwsza) is not None:
+            return True
+        teraz = self.zegar()
+        with self._lock:
+            jest = self._historia
+        if jest and (jest[1] or teraz - jest[0] < HISTORIA_CACHE_S):
+            return jest[1]
+        if self.watki_z_odpowiedzia is None:
+            return False
+        try:
+            wynik = self.watki_z_odpowiedzia(przed=teraz - HISTORIA_DNI * 86400, ile=HISTORIA_WATKI) >= HISTORIA_WATKI
+        except Exception:                     # rozmowy.db zajęta albo silnik jeszcze nie wstał
+            return False
+        with self._lock:
+            self._historia = (teraz, wynik)
+        return wynik
+
     def calosc(self) -> tuple[dict, dict]:
         """(wlasciciel, gotowosc)."""
         w = self.wlasciciel()
         ps = pierwsza_sesja(self.pierwsza)
         return w, {"model": self.model(), "brama": self.brama(), "profil_wlasciciela": bool(w["imie"]),
-                   "pierwsza_sesja": ps["watek_id"] if ps else "", "rutyny": bool(self.rutyny and self.rutyny())}
+                   "pierwsza_sesja": ps["watek_id"] if ps else "", "rutyny": bool(self.rutyny and self.rutyny()),
+                   "historia": self.historia()}

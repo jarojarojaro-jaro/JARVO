@@ -66,21 +66,23 @@ def tresc_wlasciciela(tekst: str) -> str:
 
 
 def wiadomosci_wlasciciela(dane: Path, od: float) -> list[dict]:
-    """Wiadomości właściciela (rola user) od `od`, najnowsze ostatnie; razem najwyżej MAX_ZNAKOW_RAZEM znaków."""
+    """Wiadomości właściciela (rola user) od `od`, najnowsze ostatnie; razem najwyżej MAX_ZNAKOW_RAZEM znaków. Bez
+    zwykłych rozmów panelu (`_sciezki.sesje_zwyklej_rozmowy`: z nich nic nie wraca w briefie)."""
     baza = dane / "profiles" / "jarvo" / "state.db"
     if not baza.is_file():
         return []
     conn = sqlite3.connect(baza.absolute().as_uri() + "?mode=ro", uri=True, timeout=5)
     try:
         rows = conn.execute(
-            "SELECT s.source, m.timestamp, m.content FROM messages m JOIN sessions s ON s.id = m.session_id "
+            "SELECT s.source, m.timestamp, m.content, s.id FROM messages m JOIN sessions s ON s.id = m.session_id "
             "WHERE m.role = 'user' AND m.timestamp >= ? AND m.content IS NOT NULL AND m.content != '' "
             "ORDER BY m.timestamp", (od,)).fetchall()
+        czat = _sciezki.sesje_zwyklej_rozmowy(dane, conn)
     finally:
         conn.close()
     wynik: list[dict] = []
-    for zrodlo, ts, tresc in rows:
-        if (zrodlo or "") in POMIJANE_ZRODLA or not isinstance(tresc, str):
+    for zrodlo, ts, tresc, sid in rows:
+        if (zrodlo or "") in POMIJANE_ZRODLA or not isinstance(tresc, str) or sid in czat:
             continue
         tekst = _maskuj(" ".join(tresc_wlasciciela(tresc).split()))
         if not tekst:

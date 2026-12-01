@@ -66,6 +66,29 @@ def test_tydzien_z_bazy_sesji(tmp_path):
     assert p.tydzien(tmp_path / "brak", now) == {"wiadomosci": 0, "w_normie": 0, "najczestsze": []}
 
 
+def test_tydzien_bez_zwyklych_rozmow_panelu(tmp_path, monkeypatch):
+    """Odpowiedzi w zwykłej rozmowie panelu (wątek `czat`) nie wchodzą do przeglądu tygodnia."""
+    monkeypatch.delenv("JARVO_STATE_DIR", raising=False)
+    baza = tmp_path / "profiles" / "jarvo" / "state.db"
+    baza.parent.mkdir(parents=True)
+    c = sqlite3.connect(baza)
+    c.execute("CREATE TABLE sessions (id TEXT, source TEXT)")
+    c.execute("CREATE TABLE messages (session_id TEXT, role TEXT, content TEXT, tool_calls TEXT, timestamp REAL)")
+    c.executemany("INSERT INTO sessions VALUES (?, ?)", [("czat", "api_server"), ("praca", "api_server")])
+    now = 1_000_000.0
+    c.executemany("INSERT INTO messages VALUES (?, ?, ?, ?, ?)", [
+        ("czat", "assistant", URZEDOWE, None, now - 100), ("praca", "assistant", "Strona gotowa.", None, now - 100)])
+    c.commit()
+    c.close()
+    rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_prosty_rozmowy")
+    (tmp_path / "jarvo" / "state").mkdir(parents=True)
+    db = rz.Rozmowy(tmp_path / "jarvo" / "state" / "rozmowy.db")
+    db.migruj()
+    db.ustaw_sesje(db.utworz_watek(czat=True)["id"], "jarvo", "czat", powod="start")
+    db.zamknij()
+    assert p.wiadomosci_tygodnia(tmp_path, now) == ["Strona gotowa."]
+
+
 def test_cli(capsys):
     assert p.main(["--tekst", URZEDOWE]) == 1
     out = capsys.readouterr().out.strip().splitlines()

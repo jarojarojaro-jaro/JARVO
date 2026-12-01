@@ -241,7 +241,7 @@ def test_gotowosc_calosc_bez_sekretow(tmp_path):
     w, got = g.calosc()
     assert w == {"imie": "Miki", "firma": "Złoty Kłos"}
     assert got == {"model": {"dostawca": "openrouter", "polaczony": True, "sposob": "klucz"}, "brama": "ok",
-                   "profil_wlasciciela": True, "pierwsza_sesja": "", "rutyny": False}
+                   "profil_wlasciciela": True, "pierwsza_sesja": "", "rutyny": False, "historia": False}
     assert sekret not in json.dumps([w, got])
     g.rutyny = lambda: True
     assert g.calosc()[1]["rutyny"] is True
@@ -349,7 +349,8 @@ class SwiatApl(T.Swiat):
         (user / "USER.md").write_text(USER_PELNY, encoding="utf-8")
         self.po_mozgu, self.rutyny_dzialaja = 0, False     # atrapa aplikacja.Rutyny: po_mozgu włącza rutyny
         self.got = A.Gotowosc(home=self.home, profil=self.home / "profiles" / "jarvo", user_md=user / "USER.md",
-                              api_base="http://x", zdrowie=lambda _u: True, rutyny=lambda: self.rutyny_dzialaja)
+                              api_base="http://x", zdrowie=lambda _u: True, rutyny=lambda: self.rutyny_dzialaja,
+                              watki_z_odpowiedzia=lambda **kw: self.sil.db.watki_z_odpowiedzia(**kw))
         self.nawyki = PD.Nawyki(self.jarvo / "state" / "nawyki.db")
         self.pytania: list = []                            # decyzje Starej Bazy (hq_core.build_state → decisions)
         m = SimpleNamespace(**vars(T.M), aplikacja=A, podpowiedzi=PD, glos=G, mozg=MZ)
@@ -418,7 +419,7 @@ def test_get_app_start_jednym_zapytaniem(swiat):
     assert a["wersja"] == "abc123" and a["silnik"] == "ok" and a["decyzje"] == 0
     assert a["wlasciciel"] == {"imie": "Miki", "firma": "Złoty Kłos"}
     assert a["gotowosc"] == {"model": {"dostawca": "custom", "polaczony": True, "sposob": "klucz"}, "brama": "ok",
-                             "profil_wlasciciela": True, "pierwsza_sesja": "", "rutyny": False}
+                             "profil_wlasciciela": True, "pierwsza_sesja": "", "rutyny": False, "historia": False}
     assert {x["name"] for x in a["agenci"]} >= {"jarvo", "test-e2e-a"}
     assert a["ustawienia"]["obrazy_max"] == 4 and a["ustawienia"]["limit_przebiegow"] == swiat.limit
     assert set(a["funkcje"]) == {"obrazy_wprost", "komputer", "telefon", "agenci_wlasni", "e2e"}
@@ -427,6 +428,37 @@ def test_get_app_start_jednym_zapytaniem(swiat):
     # odczyt z obcej strony (port agenta na localhost)
     r = swiat.ka.get(f"{P}/app", headers={"Sec-Fetch-Site": "same-site"})
     assert r.status_code == 403 and r.json()["blad"]["kod"] == "csrf"
+
+
+def test_historia_instalacji_chowa_pierwsza_sesje_i_startery(swiat):
+    """1.12 właściciel z miesięczną instalacją dalej widział „Zacznij pierwszą sesję” i „Na początek”: instalacja z co
+    najmniej 5 wątkami z odpowiedzią agenta starszymi niż 7 dni (albo z `pierwsza-sesja.json`) ma `historia` i nie
+    dostaje starterów; świeża instalacja jak dotąd. „Nie” w pamięci 10 min, „tak” na zawsze."""
+    db, stare = swiat.sil.db, time.time() - 8 * 86400
+
+    def watek(at: float, stan: str = "gotowe") -> None:
+        w = db.utworz_watek(tytul="praca", at=at)
+        db.zmien_przebieg(db.dodaj_przebieg(watek_id=w["id"], wpis_id=None, agent="jarvo", lancuch_id=w["id"])["id"],
+                          stan=stan)
+
+    for _ in range(4):
+        watek(stare)
+    watek(time.time())                                   # świeży wątek się nie liczy
+    watek(stare, "blad")                                 # wątek bez odpowiedzi agenta też nie
+    assert db.watki_z_odpowiedzia(przed=time.time() - 7 * 86400, ile=5) == 4
+    assert swiat.ka.get(f"{P}/app").json()["gotowosc"]["historia"] is False
+    assert swiat.ka.get(f"{P}/podpowiedzi").json()["podpowiedzi"]          # świeża instalacja: startery jak dotąd
+    watek(stare)
+    assert swiat.ka.get(f"{P}/app").json()["gotowosc"]["historia"] is False   # „nie” w pamięci
+    swiat.got._historia = (time.time() - A.HISTORIA_CACHE_S - 1, False)
+    assert swiat.ka.get(f"{P}/app").json()["gotowosc"]["historia"] is True
+    assert swiat.ka.get(f"{P}/podpowiedzi").json()["podpowiedzi"] == []
+    # pierwsza sesja w pliku wystarczy, bez zapytania do bazy; błąd zapytania = jak świeża instalacja
+    g = A.Gotowosc(home=swiat.home, profil=swiat.home / "p", user_md=swiat.home / "U.md", api_base="http://x",
+                   watki_z_odpowiedzia=lambda **kw: 1 / 0)
+    assert g.historia() is False and g._historia is None
+    A.zapisz_pierwsza_sesja(g.pierwsza, "w_" + "0" * 21, time.time())
+    assert g.historia() is True
 
 
 def test_podpowiedzi_czeka_na_ciebie_i_reakcje(swiat):

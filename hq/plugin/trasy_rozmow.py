@@ -20,6 +20,9 @@ więc każda trasa zapisu dostaje ochronę CSRF z `ochrona.Trasa`).
   trwającej tury (`Rejestr.do_dopisania`, Hermes `dopisz`, omp `dopisz_omp`, także z obrazami jako liniami 📎); gdy
   się nie da, wiadomość czeka w kolejce, a odpowiedź niesie `dopisz_niemozliwe:<powód>` (`zgoda`, `zatrzymywanie`,
   `wysylanie`, `terminal`, `odmowa`). Domyślne `czekaj` (inni klienci API) = kolejka jak dotąd.
+- Zwykła rozmowa: `POST /rozmowy {czat: true}` zakłada wątek `czat`; jego wiadomość bez wiodącej wzmianki i bez
+  `adresaci` idzie do koordynatora jako tura zwykłej rozmowy (`zlec(czat=True)`, wpis `dane.czat`), bez nadzoru;
+  wzmianka albo wybór w kompozytorze wołają agenta jak w każdym wątku.
 - Przebiegi: `GET /przebiegi/{id}`, `POST …/stop` (i `…/zatrzymaj`), `…/anuluj`, `…/wyslij` (i `…/wyslij-teraz`),
   `…/zgoda`, `…/dopisz`, `…/ponow`.
 - Strumień: `GET /strumien` (SSE, jeden na przeglądarkę), `POST /strumien/{klient}/subskrypcje`.
@@ -109,6 +112,7 @@ class WyslijBody(_Model):
 class NowyWatekBody(_Model):
     tytul: str = Field("", max_length=120)
     koordynator: str = Field("jarvo", max_length=64)
+    czat: bool = False                  # zwykła rozmowa: wiadomość bez wzmianki do modelu, bez roli koordynatora
     wiadomosc: WyslijBody | None = None
 
 
@@ -251,13 +255,15 @@ def watki_eksportu(db, *, rozmowcy: set[str], agenci: set[str], pozostale: bool)
 
 
 def eksport_md(tytul: str, pozycje: list[dict], nazwy: dict[str, str], *, teraz: float,
-               utajnij: Callable[[str], str] = lambda t: t) -> str:
+               utajnij: Callable[[str], str] = lambda t: t, czat: bool = False) -> str:
     """Oś czasu wątku jako Markdown: teksty właściciela i agentów, pliki (ścieżki), kroki w jednej linii, notatki
-    systemowe kursywą. Całość przez `utajnij` (sekrety z treści i podglądów nie wychodzą w pliku)."""
+    systemowe kursywą. Całość przez `utajnij` (sekrety z treści i podglądów nie wychodzą w pliku). `czat`: zwykła
+    rozmowa (dopisek w nagłówku)."""
     def kiedy(ts: float) -> str:
         return time.strftime("%Y-%m-%d %H:%M", time.localtime(float(ts or 0)))
 
-    linie = [f"# {' '.join((tytul or 'Rozmowa').split())}", "", f"Eksport rozmowy z Jarva · {kiedy(teraz)}", ""]
+    rodzaj_ = " · zwykła rozmowa" if czat else ""
+    linie = [f"# {' '.join((tytul or 'Rozmowa').split())}", "", f"Eksport rozmowy z Jarva{rodzaj_} · {kiedy(teraz)}", ""]
     for p in pozycje:
         rodzaj, tekst = p.get("rodzaj"), (p.get("tekst") or "").strip()
         if rodzaj in ("wlasciciel", "agent", "rutyna"):
@@ -534,7 +540,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             out.append({k: e.get(k) for k in ("path", "name", "size", "kind")})
         return out
 
-    def adresaci_z(body: WyslijBody, koordynator: str) -> tuple[list[str], str, list[str]]:
+    def adresaci_z(body: WyslijBody, koordynator: str) -> tuple[list[str], str, list[str], bool]:
+        """(adresaci, treść, ostrzeżenia, wskazani): `wskazani` = wiodąca wzmianka albo wybór w kompozytorze."""
         lista = agenci.lista()
         wynik = m.wzmianki.parsuj(body.tekst, m.wzmianki.mapa_aliasow(lista), koordynator=koordynator, nazwy=nazwy())
         ostrzezenia = list(wynik.ostrzezenia)
@@ -549,18 +556,20 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         if agenci.agent(koordynator) is None and koordynator in adresaci:
             raise BladTrasy(409, "nieznany_agent", "Agent tej rozmowy nie jest już dostępny.",
                             "This conversation's agent is no longer available.")
-        return adresaci, wynik.tresc, ostrzezenia
+        return adresaci, wynik.tresc, ostrzezenia, wynik.wiodace or body.adresaci is not None
 
-    def przygotuj_wysylke(body: WyslijBody, koordynator: str, adresat: str | None = None) -> dict:
+    def przygotuj_wysylke(body: WyslijBody, koordynator: str, adresat: str | None = None, *, czat: bool = False) -> dict:
         """Wszystko, co da się sprawdzić bez zapisu: obrazy, załączniki, adresaci, pusta treść (tempo sprawdza
         trasa przed czytaniem treści). Blokujące (dekodowanie do 7 MB obrazów, stat plików): trasa woła przez
-        `asyncio.to_thread`. `adresat` = wątek rozmówcy: jedna stała rozmowa, bez wzmianek innych agentów."""
+        `asyncio.to_thread`. `adresat` = wątek rozmówcy: jedna stała rozmowa, bez wzmianek innych agentów. `czat` =
+        zwykła rozmowa: wiadomość bez wskazanego agenta to tura zwykłej rozmowy (`czat` w wyniku)."""
         obrazy = obrazy_z(body)
         zalaczniki = zalaczniki_z(body)
+        wskazani = False
         if adresat:
             adresaci, tresc, ostrzezenia = [adresat], body.tekst.strip(), []
         else:
-            adresaci, tresc, ostrzezenia = adresaci_z(body, koordynator)
+            adresaci, tresc, ostrzezenia, wskazani = adresaci_z(body, koordynator)
         if m.komendy.parsuj(body.tekst) or m.komendy.parsuj(tresc):
             raise BladTrasy(409, "komenda", "To komenda: panel wykonuje ją sam (POST /komendy), nie wysyła jej agentowi.",
                             "This is a command: the panel runs it itself (POST /komendy) instead of sending it to the agent.")
@@ -568,7 +577,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             raise BladTrasy(409, "pusta_tresc", "Nie ma czego wysłać.", "There is nothing to send.")
         ostrzezenia = [o for o in ostrzezenia if o != "pusta_tresc"]
         return {"obrazy": obrazy, "zalaczniki": zalaczniki, "adresaci": adresaci, "tresc": tresc,
-                "ostrzezenia": ostrzezenia}
+                "ostrzezenia": ostrzezenia, "czat": czat and not adresat and not wskazani}
 
     async def wyslij_na_silniku(sil, wid: str, body: WyslijBody, prz: dict) -> dict:
         """Zapis wpisu i przebiegów (na wątku silnika). Ten sam `klucz` = ta sama odpowiedź, bez drugiej wysyłki
@@ -633,6 +642,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                     dane["dopisane_do"] = cele[0]
             if body.odpowiedz_na and ochrona.WPIS_RE.fullmatch(body.odpowiedz_na):
                 dane["odpowiedz_na"] = body.odpowiedz_na
+            if prz.get("czat"):                     # zwykła rozmowa: do modelu, bez roli koordynatora
+                dane["czat"] = True
             w = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=body.tekst, tresc=tresc, adresaci=adresaci, tryb=tryb,
                               zalaczniki=prz["zalaczniki"], obrazy=obrazy, dane=dane, klucz=body.klucz)
         except BaseException:
@@ -662,7 +673,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             tekst_a = m.kontekst.prosba_wlasciciela(prosba, inni=[x for x in adresaci if x != a], nazwy=n)
             nowe.append(rej.zlec(watek_id=wid, wpis_id=w["id"], agent=a, prosba=tekst_a,
                                  obrazy=[{"path": o["path"], "mime": o["mime"]} for o in obrazy],
-                                 lancuch_id=w["id"], nadzorowany=a != koordynator))
+                                 lancuch_id=w["id"], nadzorowany=a != koordynator and not watek.get("czat"),
+                                 czat=bool(prz.get("czat"))))
         if not watek.get("tytul") and watek.get("tytul_zrodlo", "auto") == "auto":
             tytul = m.rozmowy.tytul_z_tresci(tresc, obrazy=len(obrazy), at=w["utworzony_at"])
             if tytul:
@@ -707,14 +719,15 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 jest = await asyncio.to_thread(powtorka_watku, sil, body.wiadomosc.klucz)
                 if jest is not None:                # powtórzone żądanie: ten sam wątek, bez walidacji i tempa
                     return JSONResponse(jest, status_code=201)
-            prz = await asyncio.to_thread(przygotuj_wysylke, body.wiadomosc, koord) if body.wiadomosc else None
+            prz = (await asyncio.to_thread(przygotuj_wysylke, body.wiadomosc, koord, czat=body.czat)
+                   if body.wiadomosc else None)
 
             async def _r():
                 if body.wiadomosc:                  # pierwsze żądanie z tym kluczem skończyło się w międzyczasie
                     jest = powtorka_watku(sil, body.wiadomosc.klucz)
                     if jest is not None:
                         return jest
-                w = sil.db.utworz_watek(tytul=" ".join(body.tytul.split()), koordynator=koord,
+                w = sil.db.utworz_watek(tytul=" ".join(body.tytul.split()), koordynator=koord, czat=body.czat,
                                         tytul_zrodlo="wlasciciel" if body.tytul.strip() else None)
                 out: dict[str, Any] = {}
                 if prz is not None:
@@ -971,7 +984,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         pozycje = m.scalanie.pozycje_eksportu(
             sil.db, sil.czytnik, w["id"], limit=EKSPORT_STRON * m.scalanie.LIMIT_MAKS, budzenia=m.budzenia,
             etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik, omp_os=lambda r: omp_os(sil, r))
-        return eksport_md(w.get("tytul") or "", pozycje, nazwy(), teraz=zegar(), utajnij=ochrona.utajnij)
+        return eksport_md(w.get("tytul") or "", pozycje, nazwy(), teraz=zegar(), utajnij=ochrona.utajnij,
+                          czat=bool(w.get("czat")))
 
     def plik_md(w: dict, tresc: str) -> Response:
         return Response(tresc.encode("utf-8"), media_type="text/markdown; charset=utf-8", headers={
@@ -1106,7 +1120,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             if jest is not None:                    # powtórzone żądanie: zapisana odpowiedź, bez walidacji i tempa
                 return JSONResponse(jest, status_code=202)
             adresat = await asyncio.to_thread(adresat_rozmowcy, sil, w)
-            prz = await asyncio.to_thread(przygotuj_wysylke, body, w.get("koordynator") or "jarvo", adresat)
+            prz = await asyncio.to_thread(przygotuj_wysylke, body, w.get("koordynator") or "jarvo", adresat,
+                                          czat=bool(w.get("czat")))
             wynik = await sil.wykonaj(wyslij_na_silniku(sil, wid, body, prz))
             nowy = bool(wynik.pop("_nowy", False))
             return JSONResponse(wynik, status_code=202)

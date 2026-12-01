@@ -685,6 +685,98 @@ def test_eksport_wielu_rozmow(swiat):
         assert r.status_code == 403 and r.json()["blad"]["kod"] == "csrf"
 
 
+# ----------------------------------------------------------------------------------------------- zwykła rozmowa
+
+def test_zwykla_rozmowa_bez_roli_koordynatora(swiat):
+    """Zwykła rozmowa (`POST /rozmowy {czat: true}`): wiadomość bez wzmianki to tura profilu koordynatora z instrukcją
+    CZAT (`instructions` w ciele `/v1/runs`), bez części koordynatora w bloku kontekstu, bez nadzoru i bez kart; wiodąca
+    @wzmianka woła agenta bez trybu czat (także @jarvo: pełna rola). Rozmowa jest na liście z `czat`, przypina się,
+    archiwizuje i eksportuje (pojedynczo i jako „pozostałe rozmowy”)."""
+    assert "instructions" not in M.brama.cialo("s", "x")
+    assert M.brama.cialo("s", "x", instrukcje="y")["instructions"] == "y"
+    db = swiat.sil.db
+
+    def tura(agent: str, n: int) -> dict:
+        return T.czekaj(lambda: (lambda r: r[n - 1]["cialo"] if len(r) >= n else None)(swiat.brama.runs(agent)),
+                        opis=f"tura {n} {agent}")
+
+    r = swiat.k.post(f"{P}/rozmowy", json={"czat": True, "wiadomosc": {"tekst": "ile to dwa plus dwa?", "klucz": "k-czat-1"}})
+    assert r.status_code == 201, r.text
+    out = r.json()
+    wid = out["watek"]["id"]
+    assert out["watek"]["czat"] is True and out["watek"]["koordynator"] == "jarvo"
+    assert out["wpis"]["dane"].get("czat") is True and out["wpis"]["adresaci"] == ["jarvo"]
+    [p1] = out["przebiegi"]
+    assert p1["agent"] == "jarvo" and swiat.p(p1["id"])["payload"]["czat"] is True and not swiat.p(p1["id"])["nadzorowany"]
+    assert p1["czat"] is True                                   # żywy dymek: podpis „Zwykła rozmowa”, nie „Jarvo”
+    c1 = tura("jarvo", 1)
+    assert c1["instructions"] == M.przebiegi.CZAT and "nie zlecaj zadań specjalistom" in c1["instructions"].lower()
+    assert "nie przedstawiaj się jako jarvo" in c1["instructions"].lower()
+    assert "niczego z tej rozmowy nie zapisuj w pamięci ani w wiedzy" in c1["instructions"]
+    swiat.do_stanu(p1["id"], "gotowe")
+
+    # wiodąca wzmianka: agent dostaje wiadomość jak w każdym wątku, bez instrukcji zwykłej rozmowy i bez nadzoru
+    r = swiat.wyslij(wid, "@teste2ea policz faktury")
+    assert r.status_code == 202, r.text
+    [pa] = r.json()["przebiegi"]
+    assert pa["agent"] == "test-e2e-a" and "czat" not in swiat.p(pa["id"])["payload"] and not swiat.p(pa["id"])["nadzorowany"]
+    assert "czat" not in r.json()["wpis"]["dane"]
+    assert "instructions" not in tura("test-e2e-a", 1)
+    swiat.do_stanu(pa["id"], "gotowe")
+
+    # znów bez wzmianki: tura zwykłej rozmowy widzi odpowiedź agenta w bloku, ale bez linii koordynatora
+    r = swiat.wyslij(wid, "a co z tego wynika?")
+    [p2] = r.json()["przebiegi"]
+    c2 = tura("jarvo", 2)
+    assert c2["instructions"] == M.przebiegi.CZAT
+    assert "kontekst rozmowy" in c2["input"] and "Ostatnia praca w rozmowie" not in c2["input"]
+    swiat.do_stanu(p2["id"], "gotowe")
+
+    # @jarvo w zwykłej rozmowie: Jarvo w pełnej roli koordynatora (bez instrukcji, z linią koordynatora w bloku)
+    r = swiat.wyslij(wid, "@teste2ea a teraz koszty")
+    swiat.do_stanu(r.json()["przebiegi"][0]["id"], "gotowe")
+    r = swiat.wyslij(wid, "@jarvo zrób z tego zadanie")
+    [p3] = r.json()["przebiegi"]
+    assert p3["agent"] == "jarvo" and "czat" not in swiat.p(p3["id"])["payload"]
+    c3 = tura("jarvo", 3)
+    assert "instructions" not in c3 and "Ostatnia praca w rozmowie" in c3["input"]
+    swiat.do_stanu(p3["id"], "gotowe")
+    assert db.karty_watku(wid) == []
+
+    # Ponów zatrzymanej tury zwykłej rozmowy zostaje zwykłą rozmową
+    p4 = swiat.wyslij(wid, "[czekaj] długie pytanie").json()["przebiegi"][0]
+    swiat.do_stanu(p4["id"], "przyjety")
+    assert swiat.k.post(f"{P}/przebiegi/{p4['id']}/stop").status_code == 202
+    swiat.do_stanu(p4["id"], "zatrzymane")
+    q = swiat.k.post(f"{P}/przebiegi/{p4['id']}/ponow").json()["przebieg"]
+    assert swiat.p(q["id"])["payload"]["czat"] is True and tura("jarvo", 5)["instructions"] == M.przebiegi.CZAT
+    swiat.brama.zwolnij(swiat.do_stanu(q["id"], "przyjety", "pracuje", "gotowe")["run_id"])
+    swiat.do_stanu(q["id"], "gotowe")
+
+    # oś: odpowiedzi tur zwykłej rozmowy mają `czat` (panel podpisuje je „Zwykła rozmowa”), odpowiedzi po wzmiance nie
+    agenci_osi = [(x["agent"], bool(x.get("czat"))) for x in swiat.k.get(f"{P}/rozmowy/{wid}/os").json()["pozycje"]
+                  if x["rodzaj"] == "agent"]
+    assert agenci_osi == [("jarvo", True), ("test-e2e-a", False), ("jarvo", True), ("test-e2e-a", False),
+                          ("jarvo", False), ("jarvo", True)], agenci_osi
+
+    # lista, przypięcie, archiwum, eksport
+    lista = swiat.k.get(f"{P}/rozmowy").json()["watki"]
+    assert [w["czat"] for w in lista if w["id"] == wid] == [True]
+    assert swiat.k.patch(f"{P}/rozmowy/{wid}", json={"przypiety": True, "tytul": "Szybkie pytanie"}).status_code == 200
+    assert [w["id"] for w in swiat.k.get(f"{P}/rozmowy", params={"filtr": "przypiete"}).json()["watki"]] == [wid]
+    t = swiat.k.get(f"{P}/rozmowy/{wid}/eksport").text
+    assert t.startswith("# Szybkie pytanie\n") and "zwykła rozmowa" in t.splitlines()[2]
+    assert "ile to dwa plus dwa?" in t and "**Test A** ·" in t
+    assert swiat.k.patch(f"{P}/rozmowy/{wid}", json={"archiwum": True}).status_code == 200
+    r = swiat.k.get(f"{P}/eksport/rozmowy", params={"pozostale": "1"})
+    assert r.status_code == 200 and "ile to dwa plus dwa?" in r.text
+    # zwykły wątek Jarva dalej bez instrukcji zwykłej rozmowy
+    n = swiat.nowy("hej, zrób stronę")
+    assert n["watek"]["czat"] is False
+    assert "instructions" not in tura("jarvo", 6)
+    swiat.do_stanu(n["przebiegi"][0]["id"], "gotowe")
+
+
 def test_agenci_z_uchwytami_i_testowymi(swiat):
     r = swiat.k.get(f"{P}/agenci")
     assert r.status_code == 200

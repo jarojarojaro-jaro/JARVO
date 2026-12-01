@@ -30,7 +30,8 @@ function stanGotowosci(got) {
   if (got.brama === "startuje" || got.brama === "niedostepna") return got.brama;
   if (!(got.model || {}).polaczony) return "model";
   if (!got.profil_wlasciciela) return "poznajmy";
-  if (got.pierwsza_sesja === "" && !Pamiec.wez(PIERWSZA_ODRZUCONA, false)) return "pierwsza";
+  // instalacja z historią pracy (gotowosc.historia, aplikacja.py) nie dostaje już zachęty pierwszej sesji
+  if (got.pierwsza_sesja === "" && !got.historia && !Pamiec.wez(PIERWSZA_ODRZUCONA, false)) return "pierwsza";
   return null;
 }
 const PIERWSZA_ODRZUCONA = "jarvo.pierwsza.odrzucona.v1";
@@ -101,8 +102,9 @@ function oznaczPokazane(lista) {
   Pamiec.daj("jarvo.pokazane.v1", { dzien, ids: [...ids].slice(-40) });
 }
 
-// ---- „Na początek”: startery N0 (tytuł, agent · powód), klik wkłada prośbę do kompozytora; × ukrywa, potem „nigdy”
-function NaPoczatek({ lista }) {
+// ---- „Na początek”: startery N0 (tytuł, agent · powód), klik wkłada prośbę do kompozytora (adresat: koordynator, także
+// gdy „Do:” pamięta zwykłą rozmowę: starter to praca zespołu); × ukrywa, potem „nigdy”
+function NaPoczatek({ lista, koordynator }) {
   const agenci = useSklep((s) => s.agenci);
   const [ukryte, setUkryte] = useState({});           // id → "odrzucona" | "nigdy"
   const id = useIdJarvo();
@@ -117,6 +119,7 @@ function NaPoczatek({ lista }) {
   const pole = (p, k) => (!pl && p[`${k}_en`]) || p[k] || "";
   const kliknij = (p) => {
     akcje.reakcja(p.id, "kliknieta");
+    sklep.zmien("adresaci", { "0:nowa": koordynator });
     akcje.doKompozytora("nowa", { tekst: pole(p, "prompt"), fokus: true });
   };
   const odrzuc = (p, rodzaj) => {
@@ -182,7 +185,7 @@ function EkranStartu({ agent }) {
       <${Kompozytor} key=${agent || "nowa"} start=${true} koordynator=${koordynator}/>
       ${(czeka.length > 0 || startery.length > 0) && html`<div class="j-start-pod">
         <${CzekaNaCiebie} wiersze=${czeka}/>
-        <${NaPoczatek} lista=${startery}/>
+        <${NaPoczatek} lista=${startery} koordynator=${koordynator}/>
       </div>`}
     </div>
   </div>`;

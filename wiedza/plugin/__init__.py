@@ -24,6 +24,9 @@ profilu ma `memory.provider: jarvo-wiedza`). Co robi:
 Agent biznesowy (`marka` z state/wiedza-agenci.json, docs/WIEDZA.md §4a) widzi tylko swój zakres skarbca (wiedza.zakres_marki):
 szukanie, czytanie, przypomnienia, orzeczenia i strażnik narzędzi plików; jego szkice niosą `marka`.
 Agenci nie piszą notatek: notatki, INDEX i huby pisze kompilacja (etap 4) i `wiedza.py`.
+Zwykła rozmowa panelu (wątek `czat` w rozmowy.db, docs/HQ.md „Zwykła rozmowa”): czyta jak każda sesja, ale tura
+zwykła nie zapisuje (ZAPISY_CZATU: strażnik i narzędzia skarbca odmawiają), a cała rozmowa nie trafia do wyciągu,
+dziennika przypomnień ani do wyników session_search innych sesji (_czat_sesji, _sesje_czatu).
 """
 from __future__ import annotations
 
@@ -240,6 +243,12 @@ def przypomnienie_bledu(tool_name: str = "", result: Any = None, status: str = "
     także przy własnym błędzie haka: przypomnienie nigdy nie psuje wyniku narzędzia)."""
     if not isinstance(result, str) or not tool_name:
         return None
+    if tool_name == "session_search":          # cudze zwykłe rozmowy nie wracają przez szukanie w historii
+        try:
+            return _bez_zwyklych_rozmow(result, session_id)
+        except Exception as e:
+            logger.debug("jarvo-wiedza: session_search bez zwykłych rozmów: %s", e)
+            return None
     try:
         skarbiec, stan = _sciezki(_hermes_home())
         dopisek = _modul("jarvo_ksiega_bledow", "ksiega_bledow.py").dopisek(
@@ -393,6 +402,94 @@ def _sesja_ekranu(sid: str, messages: Optional[List[Dict[str, Any]]] = None) -> 
                 _oznacz_ekran(sid)
     with _SESJE_EKRANU_LOCK:
         return bool(sid) and sid in _SESJE_EKRANU
+
+
+# Zwykła rozmowa panelu (docs/HQ.md „Zwykła rozmowa”, 1.12 właściciel: „szukałem wacików, a tydzień później nikt mi nie
+# pisze o zniżce na waciki”): sesja z wątku `czat` w rozmowy.db panelu. Czytanie zostaje (prompt, przypomnienie przed
+# turą, wiedza_szukaj), ale tura zwykła (ostatni wysłany przebieg tego członka ma `czat` w payloadzie albo we wpisie
+# właściciela) nic nie zapisuje (strażnik: ZAPISY_CZATU, także fork przeglądu pamięci Hermesa po turze, który dzieli
+# session_id), a cała rozmowa nie idzie do wyciągu, dziennika przypomnień ani wyników session_search innych sesji.
+# Tura po wzmiance agenta (@jarvo, @web) pisze normalnie. Brak bazy, stara baza bez `czat`, błąd = zwykła sesja.
+ZAPISY_CZATU = frozenset({"memory", "wiedza_zapisz", "wiedza_orzeczenie", "cronjob_manage", "kanban_create", "skill_manage"})
+ODMOWA_CZATU = ("To zwykła rozmowa właściciela: nic z niej nie zapisujesz (pamięć, skarbiec, orzeczenia, skille, "
+                "przypomnienia, rutyny ani zadania na później). Odpowiedz w rozmowie bez zapisu.")
+_SQL_CZATU = (
+    "WITH s(watek_id, agent) AS (SELECT watek_id, agent FROM sesje WHERE sesja_id = ? AND watek_id IS NOT NULL "
+    "UNION SELECT watek_id, agent FROM przebiegi WHERE sesja_id = ?) "
+    "SELECT (SELECT json_array(p.payload, e.dane) FROM przebiegi p LEFT JOIN wpisy e ON e.id = p.wpis_id "
+    "WHERE p.watek_id = s.watek_id AND p.agent = s.agent AND p.wyslany_at IS NOT NULL ORDER BY p.wyslany_at DESC LIMIT 1) "
+    "FROM s JOIN watki w ON w.id = s.watek_id WHERE w.czat = 1 LIMIT 1")
+
+
+def _rozmowy_db(stan: Optional[Path] = None) -> Optional[sqlite3.Connection]:
+    baza = (stan or _sciezki(_hermes_home())[1]) / "rozmowy.db"
+    if not baza.is_file():
+        return None
+    return sqlite3.connect(baza.absolute().as_uri() + "?mode=ro", uri=True, timeout=2)
+
+
+def _czat_sesji(sid: str, stan: Optional[Path] = None) -> tuple:
+    """(sesja z wątku zwykłej rozmowy, jej ostatnia tura z panelu jest zwykła)."""
+    if not sid:
+        return False, False
+    try:
+        conn = _rozmowy_db(stan)
+        if conn is None:
+            return False, False
+        try:
+            row = conn.execute(_SQL_CZATU, (sid, sid)).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False, False
+    if row is None:
+        return False, False
+
+    def czat_w(tekst: Any) -> bool:
+        try:
+            d = json.loads(tekst) if isinstance(tekst, str) else None
+        except ValueError:
+            return False
+        return isinstance(d, dict) and d.get("czat") is True
+
+    return True, any(czat_w(t) for t in json.loads(row[0] or "[]"))
+
+
+def _sesje_czatu(stan: Optional[Path] = None) -> set:
+    """Wszystkie sesje wątków zwykłej rozmowy (rodowód i sesje przebiegów); błąd = pusty zbiór."""
+    try:
+        conn = _rozmowy_db(stan)
+        if conn is None:
+            return set()
+        try:
+            return {x for (x,) in conn.execute(
+                "SELECT s.sesja_id FROM sesje s JOIN watki w ON w.id = s.watek_id WHERE w.czat = 1 "
+                "UNION SELECT p.sesja_id FROM przebiegi p JOIN watki w ON w.id = p.watek_id "
+                "WHERE w.czat = 1 AND p.sesja_id IS NOT NULL")}
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return set()
+
+
+def _bez_zwyklych_rozmow(result: str, session_id: str) -> Optional[str]:
+    """Wynik session_search bez trafień z cudzych zwykłych rozmów (listy obiektów z `session_id`); None = bez zmian."""
+    try:
+        dane = json.loads(result)
+    except ValueError:
+        return None
+    if not isinstance(dane, dict):
+        return None
+    czat = _sesje_czatu() - {session_id}
+    if not czat:
+        return None
+    zmiana = False
+    for k, v in list(dane.items()):
+        if isinstance(v, list):
+            zostaje = [x for x in v if not (isinstance(x, dict) and x.get("session_id") in czat)]
+            if len(zostaje) != len(v):
+                dane[k], zmiana = zostaje, True
+    return json.dumps(dane, ensure_ascii=False) if zmiana else None
 
 
 def _zapis_rozmowy(messages: List[Dict[str, Any]], od_tury: int = 0) -> tuple[str, int, List[str]]:
@@ -820,7 +917,7 @@ class SkarbiecProvider(MemoryProvider):
             wynik = ""
         ms = round((time.perf_counter() - start) * 1000, 1)
         self._cache = (query, time.time(), wynik)
-        if wynik:
+        if wynik and not _czat_sesji(session_id or self._session_id, self._stan)[0]:   # zwykła rozmowa: bez dziennika
             self._zapisz_przypomnienie(query, wynik, session_id or self._session_id, szukano=tekst, zrodlo=zrodlo, ms=ms,
                                        silnik=silnik)
         return wynik
@@ -978,6 +1075,8 @@ class SkarbiecProvider(MemoryProvider):
         sk = self._sk()
         if sk is None:
             return json.dumps({"error": "skarbiec wiedzy niedostępny (brak katalogu)"}, ensure_ascii=False)
+        if tool_name in ZAPISY_CZATU and _czat_sesji(self._session_id, self._stan)[1]:
+            return json.dumps({"error": ODMOWA_CZATU}, ensure_ascii=False)
         try:
             if tool_name == "wiedza_szukaj":
                 return json.dumps(self._szukaj(sk, args), ensure_ascii=False)
@@ -1091,6 +1190,8 @@ class SkarbiecProvider(MemoryProvider):
         if self._kontekst != "primary":
             return
         sid = session_id or self._session_id
+        if _czat_sesji(sid, self._stan)[0]:
+            return                                        # zwykła rozmowa: bez bufora, więc bez wyciągu po ciszy
         _sesja_ekranu(sid, messages)                      # oznacza sesję, gdy tura miała narzędzie ekranu albo telefonu
         with self._lock:
             b = self._bufor.setdefault(sid, {"tury": [], "ts": 0.0, "wyciagnieto": 0})
@@ -1146,6 +1247,8 @@ class SkarbiecProvider(MemoryProvider):
     def _wyciag(self, messages: List[Dict[str, Any]], sid: str, *, od_tury: int, powod: str) -> Optional[Dict[str, Any]]:
         if _sesja_ekranu(sid, messages):
             return None                     # sesja z ekranem albo telefonem: wyniki narzędzi to treść ekranu (cudze dane)
+        if _czat_sesji(sid, self._stan)[0]:
+            return None                     # zwykła rozmowa właściciela: nic z niej nie idzie do skarbca
         sk = self._sk()
         if sk is None:
             return None
@@ -1690,6 +1793,8 @@ def straznik(tool_name: str = "", args: Optional[Dict[str, Any]] = None, task_id
     if _narzedzie_ekranu(tool_name):
         _oznacz_ekran(session_id)            # z tej sesji nie będzie wyciągu do skarbca (_sesja_ekranu)
     try:
+        if tool_name in ZAPISY_CZATU and _czat_sesji(session_id)[1]:
+            return {"action": "block", "message": ODMOWA_CZATU}   # zwykła rozmowa: odczyt tak, zapis nie
         if tool_name == "memory":
             for tekst in _teksty_pamieci(args):
                 if (_lib().zawiera_sekret(tekst) or _LOGOWANIE_RE.search(tekst) or _LOGIN_RE.search(tekst)

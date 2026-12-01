@@ -292,7 +292,7 @@ async function plikApi(sciezka, zapas) {
 Object.assign(liveApi, {
   rozmowy: {
     lista: (p) => zadanie("GET", `/rozmowy${zapytanieUrl(p)}`),                 // {filtr, q, limit, przed}
-    utworz: (cialo) => zadanie("POST", "/rozmowy", cialo, { ponawiaj: !!cialo.wiadomosc }),   // {tytul, koordynator, wiadomosc?}
+    utworz: (cialo) => zadanie("POST", "/rozmowy", cialo, { ponawiaj: !!cialo.wiadomosc }),   // {tytul, koordynator, czat?, wiadomosc?}
     wez: (id) => zadanie("GET", `/rozmowy/${kodujUrl(id)}`),
     zmien: (id, zmiana) => zadanie("PATCH", `/rozmowy/${kodujUrl(id)}`, zmiana),   // {tytul?, przypiety?, archiwum?, praca?}
     usun: (id, { trwale = false, praca } = {}) => zadanie("DELETE", `/rozmowy/${kodujUrl(id)}${zapytanieUrl({ trwale: trwale ? 1 : 0, praca })}`),

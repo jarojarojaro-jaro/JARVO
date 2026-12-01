@@ -206,10 +206,10 @@ const akcje = {
   // Dymek właściciela od razu (wysylane w sklepie), potem POST. Bez wątku (`watek` null): POST /rozmowy z pierwszą
   // wiadomością i przejście do nowego wątku. Ten sam `klucz` przy ponowieniu = ta sama wiadomość na serwerze.
   // Zawsze `tryb_kolejki: "dopisz"`: Enter w trakcie pracy agenta dopisuje wiadomość do trwającej tury (jak terminal).
-  async wyslij({ watek = null, tekst = "", pliki = [], obrazy = [], adresaci = null, koordynator = "jarvo", klucz = null }) {
+  async wyslij({ watek = null, tekst = "", pliki = [], obrazy = [], adresaci = null, koordynator = "jarvo", klucz = null, czat = false }) {
     const k = watek || "nowa";
     klucz = klucz || Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16)));
-    const o = { klucz, tekst, pliki, obrazy, adresaci, koordynator, ts: Date.now() / 1000, stan: "wysylanie", blad: null };
+    const o = { klucz, tekst, pliki, obrazy, adresaci, koordynator, czat, ts: Date.now() / 1000, stan: "wysylanie", blad: null };
     const zmienO = (s, f) => ({ ...s.wysylane, [k]: (s.wysylane[k] || []).flatMap((x) => (x.klucz === klucz ? f(x) : [x])) });
     sklep.ustaw((s) => ({ ...s, wysylane: { ...s.wysylane, [k]: (s.wysylane[k] || []).filter((x) => x.klucz !== klucz).concat([o]) } }));
     if (window.performance && performance.mark) performance.mark("jarvo:babel");
@@ -217,7 +217,8 @@ const akcje = {
     if (adresaci) cialo.adresaci = adresaci;
     try {
       if (!watek) {
-        const odp = await api.rozmowy.utworz({ tytul: "", koordynator, wiadomosc: cialo });
+        // czat: zwykła rozmowa (wiadomość bez wzmianki do modelu, bez roli koordynatora)
+        const odp = await api.rozmowy.utworz({ tytul: "", koordynator, czat, wiadomosc: cialo });
         const id = odp.watek.id;
         sklep.ustaw((s) => ({ ...s, wysylane: zmienO(s, () => []),
           watki: { ...s.watki, [id]: odp.watek },

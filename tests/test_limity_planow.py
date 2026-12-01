@@ -2,9 +2,13 @@
 i tygodnia konta, konta bez liczb, Grok Build i Gemini przez agy na atrapach wyjścia."""
 
 import importlib.util
+import os
 import sys
 import time
+import types
 from pathlib import Path
+
+import pytest
 
 _SPEC = importlib.util.spec_from_file_location("jarvo_hq_limity_test", Path(__file__).parents[1] / "hq" / "plugin" / "limity.py")
 limity = importlib.util.module_from_spec(_SPEC)
@@ -112,20 +116,167 @@ GROK_MODELS = "You are logged in with grok.com.\n\nDefault model: grok-4.7\n\nAv
 def test_grok_zalogowany_bez_liczb_i_z_liczbami():
     """Grok Build: `grok models` (bez zużycia limitu) daje logowanie i model; `grok usage --json` poza usługą w tle
     Groka kończy się błędem, więc konto bez okien („zalogowany, model X”); gdy poda limit, są okna."""
+    bez_ekranu = types.SimpleNamespace(daj=lambda argv, env, swieze=False: None)
     wyjscie, wolane = _wyjscia({"models": GROK_MODELS, "usage": None})
-    assert limity.z_groka(program=lambda: "/x/grok", wyjscie=wyjscie) == [
+    assert limity.z_groka(program=lambda: "/x/grok", wyjscie=wyjscie, ekran=bez_ekranu) == [
         {"id": "grok", "nazwa": "Grok", "plan": None, "okna": [], "model": "grok-4.7"}]
     assert wolane == [["models"], ["usage", "--json"]]
     usage = '{"plan": "SuperGrok", "limits": [{"window": "weekly", "usedPercent": 42.5, "resetsAt": "2026-12-07T10:00:00Z"},' \
             ' {"label": "5 hour", "used": 3, "limit": 12}]}'
     wyjscie, _ = _wyjscia({"models": GROK_MODELS, "usage": usage})
-    (konto,) = limity.z_groka(program=lambda: "/x/grok", wyjscie=wyjscie)
+    (konto,) = limity.z_groka(program=lambda: "/x/grok", wyjscie=wyjscie, ekran=bez_ekranu)
     assert konto["plan"] == "SuperGrok" and konto["okna"] == [
         {"id": "5h", "procent": 25.0, "reset": None}, {"id": "7d", "procent": 42.5, "reset": 1_796_637_600.0}]
     wyjscie, _ = _wyjscia({"models": "Usage limits are managed by your team.\n", "usage": "nie json"})
-    assert limity.z_groka(program=lambda: "/x/grok", wyjscie=wyjscie) == []          # bez logowania: brak wiersza
+    assert limity.z_groka(program=lambda: "/x/grok", wyjscie=wyjscie, ekran=bez_ekranu) == []   # bez logowania
     wyjscie, wolane = _wyjscia({"models": GROK_MODELS})
-    assert limity.z_groka(program=lambda: None, wyjscie=wyjscie) == [] and wolane == []   # brak programu
+    assert limity.z_groka(program=lambda: None, wyjscie=wyjscie, ekran=bez_ekranu) == [] and wolane == []
+    # bez liczb z `grok usage --json`: okna z ekranu /usage (z pamięci EkranGroka), `swieze` idzie dalej
+    wolania = []
+    z_ekranu = types.SimpleNamespace(daj=lambda argv, env, swieze=False: wolania.append((argv, swieze)) or (
+        "SuperGrok Lite", [{"id": "7d", "procent": 2.0, "reset": 1_796_299_380.0}]))
+    wyjscie, _ = _wyjscia({"models": GROK_MODELS, "usage": None})
+    assert limity.z_groka(program=lambda: "/x/grok", wyjscie=wyjscie, ekran=z_ekranu, swieze=True) == [
+        {"id": "grok", "nazwa": "Grok", "plan": "SuperGrok Lite", "okna": [{"id": "7d", "procent": 2.0, "reset": 1_796_299_380.0}]}]
+    assert wolania == [(["/x/grok"], True)]
+
+
+# ekran /usage interaktywnego Groka (1.12, zapis z serwera po zdjęciu kodów terminala)
+EKRAN = ("\x1b[2J\x1b[1;1H Context usage \x1b[7m Usage limit \x1b[0m Session info \x1b[3;2HWeekly limit (SuperGrok Lite)"
+         "\x1b[4;2H\x1b[38;5;45m█░░░░░░░░░\x1b[0m 2%\x1b[5;2HResets: December 3, 13:03\x1b[7;2HLoading session usage…")
+TERAZ = time.mktime((2026, 12, 1, 14, 0, 0, 0, 0, -1))
+RESET = time.mktime((2026, 12, 3, 13, 3, 0, 0, 0, -1))
+
+
+def test_ekran_usage_groka_parsowanie():
+    """Pełny ekran, zgubione litery (ekran rysuje się kawałkami), 5-hour i Daily, nieznane okno, brak procentu,
+    data bez roku po Nowym Roku."""
+    tekst = limity.bez_ansi(EKRAN)
+    assert "Weekly limit (SuperGrok Lite)" in tekst and "\x1b" not in tekst
+    assert limity.grok_ekran(tekst, TERAZ) == ("SuperGrok Lite", [{"id": "7d", "procent": 2.0, "reset": RESET}])
+    zgubione = "Context usage Usage limit Weekly imit (SuperGrok Lite) █░░░ 2% Resets: Decmber 3, 13:03 Loading session usage…"
+    assert limity.grok_ekran(zgubione, TERAZ) == ("SuperGrok Lite", [{"id": "7d", "procent": 2.0, "reset": RESET}])
+    dwa = ("5-hour limit (SuperGrok) ██ 41.5% Resets: December 1, 18:00 Monthly limit 9% Resets: January 1, 00:00 "
+           "Weekly limit 12% Resets: Dec 7, 09:30")
+    plan, okna = limity.grok_ekran(dwa, TERAZ)
+    assert plan == "SuperGrok" and [(o["id"], o["procent"]) for o in okna] == [("5h", 41.5), ("7d", 12.0)]
+    assert okna[1]["reset"] == time.mktime((2026, 12, 7, 9, 30, 0, 0, 0, -1))
+    assert limity.grok_ekran("Daily limit 3% Resets: January 2, 08:00", TERAZ)[1] == [
+        {"id": "5h", "procent": 3.0, "reset": time.mktime((2027, 1, 2, 8, 0, 0, 0, 0, -1))}]
+    assert limity.grok_ekran("Context usage Usage limit Weekly limit (SuperGrok Lite) Loading session usage…", TERAZ) == (None, [])
+    assert limity.grok_ekran("Monthly limit 9% Resets: January 1, 00:00", TERAZ) == (None, [])
+
+
+ATRAPA_GROKA = r'''#!{python}
+import os, signal, subprocess, sys, time
+tryb = sys.argv[1]
+open(os.environ["PID_PLIK"], "w").write(str(os.getpid()))
+if tryb == "uparty":                  # nie słucha Ctrl+C ani SIGTERM i ma dziecko w tej samej grupie
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    dziecko = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"])
+    open(os.environ["PID_PLIK"] + ".dziecko", "w").write(str(dziecko.pid))
+sys.stdout.write("\x1b[2JGrok ready\n"); sys.stdout.flush()
+linia = sys.stdin.readline()
+if tryb in ("pelny", "zgubione") and "/usage" in linia:
+    ekran = {ekran!r} if tryb == "pelny" else "Weekly imit (SuperGrok Lite) \u2588 2% Resets: Decmber 3, 13:03"
+    for kawalek in (ekran[:30], ekran[30:]):
+        sys.stdout.write(kawalek); sys.stdout.flush(); time.sleep(0.2)
+elif tryb == "bez_procentu":
+    sys.stdout.write("Usage limit Weekly limit (SuperGrok Lite) Loading session usage"); sys.stdout.flush()
+time.sleep(60)
+'''
+
+
+def _zyje(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    try:                                  # zombie po SIGKILL to już nie proces
+        return Path(f"/proc/{pid}/status").read_text().find("State:\tZ") < 0
+    except OSError:
+        return True
+
+
+@pytest.mark.skipif(os.name == "nt", reason="pseudoterminal tylko na POSIX")
+@pytest.mark.parametrize("tryb, wynik", [("pelny", ("SuperGrok Lite", [{"id": "7d", "procent": 2.0, "reset": RESET}])),
+                                         ("zgubione", ("SuperGrok Lite", [{"id": "7d", "procent": 2.0, "reset": RESET}])),
+                                         ("bez_procentu", (None, [])), ("uparty", (None, []))])
+def test_ekran_groka_w_pseudoterminalu_i_sprzatanie(tmp_path, monkeypatch, tryb, wynik):
+    """Atrapa Groka w pseudoterminalu: `/usage` po ciszy na ekranie, wynik z pełnego ekranu i ze zgubioną literą;
+    bez procentu i przy przekroczonym czasie koniec po `czas_s`; po każdym biegu nie żyje ani Grok, ani jego dziecko
+    (także uparte na Ctrl+C i SIGTERM), a Grok pracuje w katalogu roboczym podanym przez Jarva."""
+    atrapa = tmp_path / "grok"
+    atrapa.write_text(ATRAPA_GROKA.replace("{python}", sys.executable).replace("{ekran!r}", repr(EKRAN)), encoding="utf-8")
+    atrapa.chmod(0o755)
+    monkeypatch.setenv("PID_PLIK", str(tmp_path / "pid"))
+    katalog = tmp_path / "praca"
+    katalog.mkdir()
+    t0 = time.monotonic()
+    w = limity.ekran_groka([str(atrapa), tryb], None, czas_s=4, gotowy_s=0.2, katalog=katalog, zegar=lambda: TERAZ)
+    trwalo = time.monotonic() - t0
+    assert w == wynik
+    assert trwalo < (3 if wynik[1] else 4 + 5)          # z liczbami od razu; bez nich czas_s i sprzątanie (do 4 s)
+    pidy = [int((tmp_path / n).read_text()) for n in ("pid", "pid.dziecko") if (tmp_path / n).exists()]
+    koniec = time.monotonic() + 3
+    while any(_zyje(p) for p in pidy) and time.monotonic() < koniec:
+        time.sleep(0.05)
+    assert pidy and not any(_zyje(p) for p in pidy), pidy
+
+
+def test_ekran_groka_bez_pty_i_bez_programu(tmp_path, monkeypatch):
+    """Windows (brak modułu pty): None bez uruchamiania czegokolwiek; program, którego nie ma: pusty wynik."""
+    import builtins
+    prawdziwy = builtins.__import__
+    monkeypatch.setattr(builtins, "__import__", lambda n, *a, **k: (_ for _ in ()).throw(ImportError(n)) if n == "pty"
+                        else prawdziwy(n, *a, **k))
+    assert limity.ekran_groka(["/nie/ma/grok"], None, katalog=tmp_path) is None
+    monkeypatch.setattr(builtins, "__import__", prawdziwy)
+    if os.name != "nt":
+        assert limity.ekran_groka([str(tmp_path / "nie-ma")], None, czas_s=2, gotowy_s=0.1, katalog=tmp_path) == (None, [])
+
+
+def test_pamiec_ekranu_groka_10_min_wymuszenie_60_s_jeden_naraz(tmp_path):
+    """Bieg w tle (odpowiedź nie czeka), wynik żyje 10 min, `swieze` wymusza najwyżej raz na 60 s, nigdy dwa naraz;
+    nieudany bieg zostawia stary wynik. Stała sesja Groka: `--session-id`, potem `--resume`."""
+    import threading
+    zegar, wolania, puszczony = [1000.0], [], threading.Event()
+    dobry = ("SuperGrok Lite", [{"id": "7d", "procent": 2.0, "reset": RESET}])
+
+    def czytaj(argv, env):
+        wolania.append(argv)
+        puszczony.wait(5)
+        return dobry if len(wolania) != 3 else None
+    e = limity.EkranGroka(czytaj=czytaj, zegar=lambda: zegar[0])
+    t0 = time.monotonic()
+    assert e.daj(["g"], {}) is None and time.monotonic() - t0 < 0.5          # pierwszy raz bez liczb, bez czekania
+    assert e.daj(["g"], {}, swieze=True) is None and len(wolania) == 1        # bieg trwa: drugiego nie ma
+    puszczony.set()
+    e._watek.join(5)
+    assert e.daj(["g"], {}) == dobry and len(wolania) == 1                   # z pamięci
+    zegar[0] += 59
+    assert e.daj(["g"], {}, swieze=True) == dobry and len(wolania) == 1      # wymuszenie dopiero po 60 s
+    zegar[0] += 1
+    e.daj(["g"], {}, swieze=True)
+    e._watek.join(5)
+    assert len(wolania) == 2
+    zegar[0] += 599
+    e.daj(["g"], {})
+    assert len(wolania) == 2                                                 # 10 min jeszcze nie minęło
+    zegar[0] += 1
+    e.daj(["g"], {})
+    e._watek.join(5)
+    assert len(wolania) == 3 and e.daj(["g"], {}) == dobry                    # nieudany bieg: stary wynik
+
+    biegi = []
+    proba = lambda argv, env, katalog: biegi.append(argv) or (dobry if len(biegi) != 3 else None)   # noqa: E731
+    for _ in range(4):
+        limity.ekran_groka_w_sesji(["grok"], {}, katalog=tmp_path / "praca", czytaj=proba)
+    sid = biegi[0][-1]
+    assert biegi[0] == ["grok", "--no-memory", "--session-id", sid]
+    assert biegi[1] == biegi[2] == ["grok", "--no-memory", "--resume", sid]
+    assert biegi[3][2] == "--session-id" and biegi[3][3] != sid             # sesji nie dało się wznowić: nowa
 
 
 AGY_STAN = """glowne:

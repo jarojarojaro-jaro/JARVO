@@ -97,16 +97,17 @@ def test_kopia_przed_migracja_zostaja_dwie(tmp_path, zegar, monkeypatch):
     d.migruj()
     w = d.utworz_watek(tytul="Stary")
     dodatkowe = ["CREATE TABLE x2 (a);", "CREATE TABLE x3 (a);", "CREATE TABLE x4 (a);"]
-    for n in range(2, 5):
-        monkeypatch.setattr(rz, "MIGRACJE", (rz.MIGRACJA_1, *dodatkowe[:n - 1]))
-        assert d.migruj() == n
+    baza = len(rz.MIGRACJE)
+    for n in range(1, 4):
+        monkeypatch.setattr(rz, "MIGRACJE", (*rz.MIGRACJE[:baza], *dodatkowe[:n]))
+        assert d.migruj() == baza + n
     kopie = sorted(p.name for p in tmp_path.glob("r.db.bak-v*"))
-    assert kopie == ["r.db.bak-v2", "r.db.bak-v3"]
-    stara = sqlite3.connect(tmp_path / "r.db.bak-v3")
-    assert stara.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert kopie == [f"r.db.bak-v{baza + 1}", f"r.db.bak-v{baza + 2}"]
+    stara = sqlite3.connect(tmp_path / f"r.db.bak-v{baza + 2}")
+    assert stara.execute("PRAGMA user_version").fetchone()[0] == baza + 2
     assert stara.execute("SELECT tytul FROM watki WHERE id = ?", (w["id"],)).fetchone()[0] == "Stary"
     stara.close()
-    _tylko_wlasciciel(tmp_path / "r.db.bak-v3")
+    _tylko_wlasciciel(tmp_path / f"r.db.bak-v{baza + 2}")
     d.zamknij()
 
 
@@ -420,6 +421,21 @@ def test_migracja_1_do_2_zachowuje_dane(tmp_path, zegar, monkeypatch):
     assert {"zaplecze", "lustro_at", "lustro"} <= _kolumny(c, "przebiegi")
     assert d.watek(w["id"])["tytul"] == "Stara rozmowa" and d.watek(w["id"])["zaplecze"] == "hermes"
     assert d.przebieg(p["id"])["zaplecze"] == "hermes" and d.przebieg(p["id"])["lustro_at"] is None
+
+
+def test_migracja_3_zwykla_rozmowa(tmp_path, zegar, monkeypatch):
+    """Wersja 2 → 3: kolumna `czat` (zwykła rozmowa), stare wątki to zwykłe wątki floty; `utworz_watek(czat=True)`."""
+    monkeypatch.setattr(rz, "MIGRACJE", (rz.MIGRACJA_1, rz.MIGRACJA_2))
+    d = rz.Rozmowy(tmp_path / "r.db", zegar=zegar)
+    assert d.migruj() == 2
+    stary = d.utworz_watek(tytul="Stara rozmowa")
+    monkeypatch.setattr(rz, "MIGRACJE", (rz.MIGRACJA_1, rz.MIGRACJA_2, rz.MIGRACJA_3))
+    assert d.migruj() == 3 and "czat" in _kolumny(d._conn, "watki")
+    assert d.watek(stary["id"])["czat"] is False
+    nowy = d.utworz_watek(czat=True)
+    assert d.watek(nowy["id"])["czat"] is True and nowy["koordynator"] == "jarvo"
+    assert {w["id"]: w["czat"] for w in d.lista()[0]} == {stary["id"]: False, nowy["id"]: True}
+    d.zamknij()
 
 
 ROZMOWCY = [

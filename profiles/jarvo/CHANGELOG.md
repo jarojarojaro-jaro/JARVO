@@ -326,6 +326,10 @@
 - Moje rutyny (poranny brief, patrol i pozostałe) włączają się same, raz, gdy mózg jest podłączony: w panelu od razu po podłączeniu mózgu, a po podłączeniu w terminalu albo przy instalacji w ciągu kilku minut pracy serwisu; `jarvo rutyny off` wyłącza je na stałe, aż wpiszesz `jarvo rutyny on`.
 - Lista podagentów w rozmowie pokazuje przy każdym model i poziom myślenia, na którym pracuje.
 - Ustawienia mają sekcję Użycie ze wszystkimi podłączonymi kontami modeli i zużyciem ich limitów (także Grok i Gemini przez agy, gdy są na komputerze) oraz sekcję Eksport, która jednym pobraniem daje rozmowy wybranych rozmówców i agentów jako plik Markdown albo archiwum ZIP.
+- Nowa rozmowa może być zwykłą rozmową: „Zwykła rozmowa” na górze wyboru „Do:” to czat z modelem, w którym odpowiadam sam, bez zadań dla zespołu, raportów i ocen; agenta wołasz przez `@`, a panel pamięta ostatni wybór „Do:” na tym urządzeniu.
+- Start panelu na instalacji z historią pracy (co najmniej 5 rozmów z odpowiedzią agenta starszych niż tydzień albo po pierwszej sesji) nie pokazuje już zachęty „Zacznij pierwszą sesję” ani listy „Na początek”; świeża instalacja bez zmian.
+- Użycie w Ustawieniach pokazuje tygodniowy limit Groka w procentach z planem i godziną odnowienia, odczytany z ekranu `/usage` Groka najwyżej raz na 10 minut.
+- W zwykłej rozmowie czytam pamięć i wiedzę o właścicielu, ale niczego z niej nie zapisuję (pamięć, skarbiec, orzeczenia, przypomnienia, rutyny, zadania), a brief, przegląd tygodnia, Oś floty i szukanie w historii jej nie widzą.
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,

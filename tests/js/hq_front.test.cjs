@@ -655,6 +655,32 @@ test("Pisanie.adresat: wiodąca wzmianka wygrywa z wyborem, wybór na jedną wia
   // z koordynatorem wśród wzmianek idzie tylko do niego: bez pytania
   eq(a("@jarvo @web @lowca @studio @sherlock hej", null).wielu, false);
 });
+test("Zwykła rozmowa w wyborze „Do:”: znacznik zamiast agenta, wzmianka woła agenta, pamięć wyboru na urządzeniu", () => {
+  const C = Pisanie.CZAT;
+  assert.ok(!/^[a-z0-9-]{1,64}$/.test(C), "znacznik nie może być nazwą profilu");
+  // nowa rozmowa albo wątek zwykłej rozmowy: bez wyboru i bez wiodącej wzmianki = model, nie koordynator
+  const c = (t, w) => Pisanie.adresat(t, w, ALIASY, C, NAZWY);
+  eq(c("co to jest fotosynteza?", null), { agenci: [C], zrodlo: null, adresaci: null, srodek: [], nieznany: null, bezposrednio: false, wielu: false });
+  // @jarvo i @web na początku wołają agenta w zwykłej rozmowie (serwer: `wskazani`, tura bez trybu czat)
+  eq(c("@jarvo zrób stronę", null), { agenci: ["jarvo"], zrodlo: "tekst", adresaci: null, srodek: [], nieznany: null, bezposrednio: true, wielu: false });
+  eq(c("@web popraw stopkę", null).agenci, ["jarvo-web"]);
+  // wybór Jarva z listy w zwykłej rozmowie to wybór na tę wiadomość (pełna rola), nie powrót do bazy
+  eq(c("zrób stronę", "jarvo"), { agenci: ["jarvo"], zrodlo: "wybor", adresaci: ["jarvo"], srodek: [], nieznany: null, bezposrednio: true, wielu: false });
+  eq(c("niech @web to zrobi", null).agenci, [C]);
+  // pamięć „Do:” nowej rozmowy: zwykła rozmowa i agent floty zostają; świeża instalacja i agent, którego już nie ma = null (Jarvo)
+  eq(Pisanie.zapamietany(null, AGENCI), null);
+  eq(Pisanie.zapamietany(C, AGENCI), C);
+  eq(Pisanie.zapamietany("jarvo-web", AGENCI), "jarvo-web");
+  eq(Pisanie.zapamietany("jarvo-zniknal", AGENCI), null);
+  eq(Pisanie.zapamietany({ name: "jarvo" }, AGENCI), null);
+  for (const j of ["pl", "en"]) for (const k of ["czat.nazwa", "czat.opis", "czat.wezwij", "czat.model"]) assert.ok(SLOWNIK[j][k], `${j} ${k}`);
+  eq(SLOWNIK.pl["czat.nazwa"], "Zwykła rozmowa");
+  eq(SLOWNIK.en["czat.nazwa"], "Plain chat");
+  // odpowiedź tury zwykłej rozmowy (pozycja z `czat` od serwera) zostaje oznaczona w widoku osi: podpis „Zwykła rozmowa”
+  const w = Os.widok([{ id: "p1", rodzaj: "agent", agent: "jarvo", czat: true, ts: 1, tekst: "4", kroki: [], pliki: [] },
+    { id: "p2", rodzaj: "agent", agent: "jarvo-web", ts: 2, tekst: "ok", kroki: [], pliki: [] }], [], { szczegoly: false, oczekujace: [] });
+  eq(w.map((x) => [x.id, !!x.czat]), [["p1", true], ["p2", false]]);
+});
 test("Pisanie.wzmiankaPrzyKursorze i wstawWzmianke", () => {
   eq(Pisanie.wzmiankaPrzyKursorze("hej @we", 7), { od: 4, do: 7, q: "we" });
   eq(Pisanie.wzmiankaPrzyKursorze("@", 1), { od: 0, do: 1, q: "" });

@@ -22,6 +22,9 @@ import time
 from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _sciezki  # noqa: E402  (sesje zwykłych rozmów panelu poza przeglądem)
+
 AKAPIT_MAX, LANCUCH_MAX = 6, 2
 SLOWNIK_MD = Path(__file__).resolve().parent.parent / "skills" / "fleet" / "prosty-polski" / "references" / "slownik.md"
 # skróty z kropką, które nie kończą zdania
@@ -112,7 +115,8 @@ def sprawdz(tekst: str, slow: list | None = None) -> dict:
 
 
 def wiadomosci_tygodnia(dane: Path, now: float, dni: int = 7) -> list[str]:
-    """Końcowe odpowiedzi Jarva (bez wywołań narzędzi) z ostatnich dni: rozmowy i rutyny, bez tablicy i terminala."""
+    """Końcowe odpowiedzi Jarva (bez wywołań narzędzi) z ostatnich dni: rozmowy i rutyny, bez tablicy i terminala
+    i bez zwykłych rozmów panelu (`_sciezki.sesje_zwyklej_rozmowy`)."""
     baza = dane / "profiles" / "jarvo" / "state.db"
     if not baza.is_file():
         return []
@@ -120,14 +124,16 @@ def wiadomosci_tygodnia(dane: Path, now: float, dni: int = 7) -> list[str]:
     conn = sqlite3.connect(baza.absolute().as_uri() + "?mode=ro", uri=True, timeout=5)
     try:
         rows = conn.execute(
-            "SELECT s.source, m.content FROM messages m JOIN sessions s ON s.id = m.session_id "
+            "SELECT s.source, m.content, s.id FROM messages m JOIN sessions s ON s.id = m.session_id "
             "WHERE m.role = 'assistant' AND m.timestamp >= ? AND m.content IS NOT NULL AND m.content != '' "
             "AND (m.tool_calls IS NULL OR m.tool_calls IN ('', '[]'))", (now - dni * 86400,)).fetchall()
+        czat = _sciezki.sesje_zwyklej_rozmowy(dane, conn)
     except sqlite3.Error:
         return []
     finally:
         conn.close()
-    return [c for src, c in rows if (src or "") not in POMIJANE_ZRODLA and c.strip() not in ("[SILENT]", "")]
+    return [c for src, c, sid in rows if (src or "") not in POMIJANE_ZRODLA and sid not in czat
+            and c.strip() not in ("[SILENT]", "")]
 
 
 def tydzien(dane: Path, now: float, dni: int = 7) -> dict:

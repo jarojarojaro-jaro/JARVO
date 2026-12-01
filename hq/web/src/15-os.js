@@ -707,5 +707,11 @@ const Pisanie = (() => {
     return s;
   }
 
-  return { adresat, wzmiankaPrzyKursorze, podpowiedzi, wstawWzmianke, klucz };
+  // „Zwykła rozmowa” w wyborze „Do:” (docs/HQ.md „Zwykła rozmowa”): znacznik w miejscu agenta (nie pasuje do nazwy
+  // profilu). `zapamietany`: ostatni wybór „Do:” nowej rozmowy z tego urządzenia, gdy nadal ma sens (zwykła rozmowa
+  // albo agent floty); inaczej null, czyli koordynator (świeża instalacja, agent zniknął)
+  const CZAT = "~czat";
+  const zapamietany = (m, agenci) => (m === CZAT || (agenci || []).some((a) => a && a.name === m) ? m : null);
+
+  return { adresat, wzmiankaPrzyKursorze, podpowiedzi, wstawWzmianke, klucz, CZAT, zapamietany };
 })();

@@ -29,11 +29,13 @@ function useAgent(nazwa) {
 }
 
 const czasPelny = (ts) => (ts ? `${Czas.data(ts)}, ${Czas.godzina(ts)}` : "");
+const nazwaTury = (agent, czat) => (czat ? T("czat.nazwa") : nazwaAgenta(agent));
 
-// `rutyna`: nazwa rutyny przy raporcie (Poranny brief, Patrol floty) zamiast znacznika „bezpośrednio”
-function NaglowekAgenta({ agent, ts, bezposrednio, rutyna }) {
+// `rutyna`: nazwa rutyny przy raporcie (Poranny brief, Patrol floty) zamiast znacznika „bezpośrednio”; `czat`: tura
+// zwykłej rozmowy (pozycja i przebieg z `czat`) ma znak iskry i podpis „Zwykła rozmowa”, nie nazwę agenta
+function NaglowekAgenta({ agent, ts, bezposrednio, rutyna, czat }) {
   const a = useAgent(agent);
-  return html`<header class="j-msg-g"><${Awatar} agent=${a} r=${28}/><b class="j-msg-n">${nazwaAgenta(agent)}</b>
+  return html`<header class="j-msg-g">${czat ? html`<${ZnakDo} n=${DO_CZAT} r=${28}/>` : html`<${Awatar} agent=${a} r=${28}/>`}<b class="j-msg-n">${nazwaTury(agent, czat)}</b>
     ${bezposrednio && html`<span class="j-tag">${T("msg.bezposrednio")}</span>`}
     ${rutyna && html`<span class="j-tag is-rutyna" data-rutyna=${rutyna}><span aria-hidden="true">↻ </span>${rutyna}</span>`}
     ${ts ? html`<time title=${czasPelny(ts)}>${Czas.godzina(ts)}</time>` : null}</header>`;
@@ -176,8 +178,8 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
   const tekst = bezZnacznika(x.tekst);
   const rutyna = x.rodzaj === "rutyna" ? (x.rutyna && x.rutyna.nazwa) || T("rap.rutyna") : null;
   return html`<article class=${cx("j-msg", "j-msg-ag", rutyna && "is-rutyna")} data-pozycja=${x.id} data-agent=${x.agent}>
-    <h3 class="j-sr">${nazwaAgenta(x.agent)}${rutyna ? ` · ${rutyna}` : ""}, ${Czas.godzina(x.ts)}</h3>
-    <${NaglowekAgenta} agent=${x.agent} ts=${x.ts} bezposrednio=${bezposrednio} rutyna=${rutyna}/>
+    <h3 class="j-sr">${nazwaTury(x.agent, x.czat)}${rutyna ? ` · ${rutyna}` : ""}, ${Czas.godzina(x.ts)}</h3>
+    <${NaglowekAgenta} agent=${x.agent} ts=${x.ts} bezposrednio=${bezposrednio} rutyna=${rutyna} czat=${x.czat}/>
     ${x.kroki && x.kroki.length > 0 && html`<${Kroki} kroki=${x.kroki} szczegoly=${ctx.szczegoly} watek=${ctx.watek}/>`}
     <${TrescMd} tekst=${tekst} pomin=${pomin} klasa="j-msg-t"/>
     ${x.pliki && x.pliki.length > 0 && html`<div class="j-pliki">${x.pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p}/>`)}</div>`}
@@ -540,8 +542,8 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   trescRef.current = tresc;
   const kopia = useCallback(() => trescRef.current, []);
   return html`<article class=${cx("j-msg j-msg-ag", trwa && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>
-    <h3 class="j-sr">${nazwaAgenta(p.agent)}, ${Czas.godzina(start)}</h3>
-    <${NaglowekAgenta} agent=${p.agent} ts=${start} bezposrednio=${bezposrednio}/>
+    <h3 class="j-sr">${nazwaTury(p.agent, p.czat)}, ${Czas.godzina(start)}</h3>
+    <${NaglowekAgenta} agent=${p.agent} ts=${start} bezposrednio=${bezposrednio} czat=${p.czat}/>
     ${ostatni && p.tlo && html`<${LiniaTla} p=${p} trwa=${trwa}/>`}
     ${podzial.oddane.map((t, i) => html`<${TrescMd} key=${`o${i}`} tekst=${bezZnacznika(t)} klasa="j-msg-t j-msg-oddane"/>`)}
     ${kroki.length > 0 && html`<${Kroki} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}

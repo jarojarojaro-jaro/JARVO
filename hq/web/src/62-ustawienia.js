@@ -136,8 +136,9 @@ function SekcjaZespol() {
   const agenci = useSklep((s) => s.agenci);
   const kolejnosc = useSklep((s) => s.kolejnosc);
   const lista = kolejnosc.map((n) => agenci[n]).filter((a) => a && a.stan !== "archiwum");
-  // nowa rozmowa (wyjście ze strony Ustawień); fokus w kompozytorze startu
-  const napisz = (a) => { Fokus.odloz("kompozytor"); Trasa.idz(a.rodzaj === "orchestrator" ? { widok: "start" } : { widok: "nowa", agent: a.name }); };
+  // nowa rozmowa (wyjście ze strony Ustawień); fokus w kompozytorze startu, „Do:” ten agent (Jarvo też: inaczej
+  // zapamiętana „Zwykła rozmowa” wzięłaby wiadomość do Jarva)
+  const napisz = (a) => { Fokus.odloz("kompozytor"); Trasa.idz({ widok: "nowa", agent: a.name }); };
   return html`<h3>${T("ust.zespol")}</h3><p class="j-sz-lead">${T("zespol.p1")}</p>
     <p class="j-sz-uwaga">${T("zespol.p2")}</p><p class="j-sz-uwaga">${T("zespol.p3")}</p>
     <p class="j-sz-sub">${T("zespol.agenci")}</p>

@@ -11,8 +11,9 @@
   poświadczenia). Okna wspólne całego konta: `window.id` 5h i 7d, bez okien jednego modelu (`scope.tier`); konto
   bez tych okien (np. same kredyty) zostaje kontem bez okien. Dostawca, którego konto podaje flota, z omp odpada;
 - **Grok Build** (opcjonalny, `grok` z PATH albo `~/.grok/bin`): `grok models` (nie zużywa limitu) mówi, czy jest
-  logowanie, i podaje domyślny model; `grok usage --json` podaje limit planu tylko przy usłudze w tle Groka (bez niej
-  kończy się błędem i konto zostaje bez okien: „zalogowany, model X”). Pliki stanu Groka limitu nie mają;
+  logowanie, i podaje domyślny model; `grok usage --json` podaje limit planu tylko przy usłudze w tle Groka. Bez niej
+  liczby daje ekran `/usage` interaktywnego Groka (EkranGroka: pseudoterminal, tylko POSIX, w tle, wynik w pamięci
+  10 min); bez liczb konto zostaje bez okien („zalogowany, model X”). Pliki stanu Groka limitu nie mają;
 - **Gemini przez agy** (opcjonalny, `agy-konta` z PATH albo `~/.local/bin`): wyjście `agy-konta stan`, grupa „Gemini
   Models” każdego konta; agy podaje, ile limitu ZOSTAŁO, więc procent zużycia to 100 minus ta liczba. Konto, które
   nie odpowiada, odpada. Plików kont ten moduł nie czyta.
@@ -289,8 +290,234 @@ def grok_okna(dane: object) -> tuple[str | None, list[dict]]:
     return (plan[0] if plan else None), [okna[i] for i in OKNA if i in okna]
 
 
-def z_groka(program: Callable[[], str | None] = program_groka, wyjscie: Callable = _wyjscie) -> list[dict]:
-    """Grok Build: konto z `grok models` (logowanie, model), okna z `grok usage --json`, gdy Grok je podaje."""
+# ---- ekran `/usage` interaktywnego Groka (1.12 właściciel: „Grok podaje zużycie normalnie”; `grok usage --json`
+# bez usługi w tle Groka kończy się błędem, a ekran /usage w TUI pokazuje limit planu, np. „Weekly limit (SuperGrok
+# Lite) █░░░ 2% Resets: December 3, 13:03”). Bieg trwa ok. 15 s i nie zużywa tokenów.
+EKRAN_S = 25.0                      # najdłuższe czekanie na procent i odnowienie po starcie Groka
+EKRAN_PAMIEC_S = 600.0              # wynik ekranu żyje 10 min
+EKRAN_WYMUS_S = 60.0                # `?swieze=1` (np. „Odśwież” w Użyciu) wymusza bieg najwyżej raz na 60 s
+ANSI = re.compile(r"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78DEHM]")
+GROK_OKNA = ((re.compile(r"\bW\w{0,2}e?\w{0,2}k\w{0,2}y\b|\bweekly\b", re.I), "7d"),
+             (re.compile(r"\b5\s*-?\s*h(?:our|r)?s?\b|\bDa?i?ly\b", re.I), "5h"))
+MIESIACE = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+            "november", "december")
+GROK_RESET = re.compile(r"R\w{0,3}s\w{0,3}t?s?\s*:?\s*([A-Za-z]{2,10})\.?\s+(\d{1,2}),?\s+(\d{1,2}):(\d{2})")
+
+
+def bez_ansi(dane: bytes | str) -> str:
+    """Tekst ekranu bez kodów terminala, białe znaki złączone w spacje."""
+    tekst = dane.decode("utf-8", "replace") if isinstance(dane, bytes) else dane
+    return " ".join(ANSI.sub(" ", tekst).split())
+
+
+def _miesiac(slowo: str) -> int | None:
+    """Nazwa miesiąca także ze zgubioną literą („Decmber”, „Dcember”): pierwsze trzy litery albo najbliższa nazwa."""
+    import difflib
+    s = slowo.lower()
+    trafione = [i for i, m in enumerate(MIESIACE) if m.startswith(s[:3])] or \
+        [MIESIACE.index(m) for m in difflib.get_close_matches(s, MIESIACE, n=1, cutoff=0.6)]
+    return trafione[0] + 1 if trafione else None
+
+
+def _reset_grok(m: re.Match, teraz: float) -> float | None:
+    """„December 3, 13:03” (czas lokalny, bez roku) → najbliższa chwila nie wcześniejsza niż godzinę temu."""
+    miesiac = _miesiac(m.group(1))
+    if miesiac is None:
+        return None
+    rok = time.localtime(teraz).tm_year
+    for r in (rok, rok + 1):
+        try:
+            t = time.mktime((r, miesiac, int(m.group(2)), int(m.group(3)), int(m.group(4)), 0, 0, 0, -1))
+        except (OverflowError, ValueError):
+            continue
+        if t >= teraz - 3600:
+            return t
+    return None
+
+
+def grok_ekran(tekst: str, teraz: float) -> tuple[str | None, list[dict]]:
+    """Ekran `/usage` (bez kodów terminala) → (plan, okna). Okno: nazwa (Weekly → 7d, 5-hour albo Daily → 5h, także
+    ze zgubioną literą; inne okna odpadają), plan z nawiasu po nazwie, pierwszy procent zużycia i „Resets:” do
+    następnego okna. Okno bez procentu odpada."""
+    trafienia = sorted((m.start(), m.end(), oid) for wzor, oid in GROK_OKNA for m in wzor.finditer(tekst))
+    plan, okna = None, {}
+    for i, (_p, koniec, oid) in enumerate(trafienia):
+        odcinek = tekst[koniec:trafienia[i + 1][0] if i + 1 < len(trafienia) else len(tekst)]
+        if oid in okna:
+            continue
+        r = GROK_RESET.search(odcinek)
+        p = re.search(r"(\d{1,3}(?:[.,]\d+)?)\s*%", odcinek[:r.start()] if r else odcinek)
+        if not p:
+            continue
+        n = re.match(r"\s*\w{0,8}\s*\(([^()]{2,40})\)", odcinek)
+        plan = plan or (n.group(1).strip() if n else None)
+        okna[oid] = {"id": oid, "procent": round(max(0.0, min(100.0, float(p.group(1).replace(",", ".")))), 1),
+                     "reset": _reset_grok(r, teraz) if r else None}
+    return plan, [okna[i] for i in OKNA if i in okna]
+
+
+def katalog_groka() -> Path:
+    """Katalog roboczy interaktywnego Groka: pamięć podręczna Jarva (nie repo i nie katalog domowy)."""
+    if os.environ.get("JARVO_DATA_DIR"):
+        baza = Path(os.environ["JARVO_DATA_DIR"])
+    elif os.environ.get("HERMES_HOME"):
+        h = Path(os.environ["HERMES_HOME"])
+        baza = (h.parent.parent if h.parent.name == "profiles" else h) / "jarvo"
+    else:
+        baza = Path.home() / ".cache" / "jarvo"
+    k = baza / "cache" / "grok-usage"
+    k.mkdir(parents=True, exist_ok=True)
+    return k
+
+
+def _zakoncz(proces: subprocess.Popen, fd: int) -> None:
+    """Grok i jego dzieci (własna grupa procesów): Ctrl+C w terminalu, SIGTERM grupy, po 2 s SIGKILL grupy; zawsze
+    `wait` (bez zombie) i zamknięcie pseudoterminala."""
+    import signal
+    try:
+        os.write(fd, b"\x03\x03")
+    except OSError:
+        pass
+    for sygnal in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proces.pid, sygnal)
+        except OSError:
+            pass
+        try:
+            proces.wait(2.0)
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    try:
+        os.killpg(proces.pid, signal.SIGKILL)     # dzieci, które zostały w grupie po wyjściu Groka
+    except OSError:
+        pass
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
+def ekran_groka(argv: list[str], env: dict | None = None, *, czas_s: float = EKRAN_S, gotowy_s: float = 3.0,
+                katalog: Path | None = None, zegar: Callable[[], float] = time.time) -> tuple[str | None, list[dict]] | None:
+    """Interaktywny Grok w pseudoterminalu (120x40, własna sesja i grupa procesów; Popen, bez fork z wątku Pythona):
+    gdy ekran ucichnie (albo po 10 s) wpisuje `/usage` i Enter, czyta ekran, aż ma procent z odnowieniem (najwyżej
+    `czas_s` od startu), potem zamyka Groka i jego grupę procesów także przy błędzie. Bez pty (Windows) = None,
+    program, którego nie ma = (None, [])."""
+    try:
+        import fcntl
+        import pty
+        import select
+        import struct
+        import termios
+    except ImportError:
+        return None
+    katalog = katalog or katalog_groka()
+    env = {**(env if env is not None else os.environ), "TERM": "xterm-256color", "COLUMNS": "120", "LINES": "40"}
+    fd, terminal = pty.openpty()
+    try:
+        fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+        proces = subprocess.Popen(argv, stdin=terminal, stdout=terminal, stderr=terminal, cwd=katalog, env=env,
+                                  start_new_session=True, close_fds=True)
+    except OSError:
+        os.close(fd)
+        return None, []
+    finally:
+        os.close(terminal)
+    start, ostatnio, bufor, wyslane, wynik = time.monotonic(), time.monotonic(), b"", 0.0, (None, [])
+    try:
+        while time.monotonic() - start < czas_s:
+            gotowe, _, _ = select.select([fd], [], [], 0.2)
+            if gotowe:
+                try:
+                    kawalek = os.read(fd, 65536)
+                except OSError:
+                    break
+                if not kawalek:
+                    break
+                bufor += kawalek
+                ostatnio = time.monotonic()
+            teraz = time.monotonic()
+            if not wyslane and teraz - start >= gotowy_s and (teraz - ostatnio >= 1.5 or teraz - start >= 10):
+                bufor, wyslane = b"", teraz
+                try:
+                    os.write(fd, b"/usage")
+                    time.sleep(0.3)
+                    os.write(fd, b"\r")
+                except OSError:                    # Grok już się zamknął
+                    break
+            elif wyslane and gotowe:
+                wynik = grok_ekran(bez_ansi(bufor), zegar())
+                if any(o["reset"] for o in wynik[1]):
+                    break
+        if wyslane:
+            wynik = grok_ekran(bez_ansi(bufor), zegar())
+    finally:
+        _zakoncz(proces, fd)
+    return wynik
+
+
+def ekran_groka_w_sesji(argv: list[str], env: dict | None = None, *, katalog: Path | None = None,
+                        czytaj: Callable = ekran_groka) -> tuple[str | None, list[dict]] | None:
+    """Ekran `/usage` w jednej stałej sesji Groka na instalację: pierwszy bieg `--session-id <uuid>`, następne
+    `--resume <uuid>` (identyfikator w `grok-usage-sesja` obok katalogu roboczego), bo każdy bieg bez tego zostawiał
+    nową sesję w `~/.grok/sessions`. Sesja, której nie da się wznowić, dostaje nowy identyfikator przy następnym biegu."""
+    import uuid
+    katalog = katalog or katalog_groka()
+    plik = katalog.parent / "grok-usage-sesja"
+    try:
+        sid = plik.read_text(encoding="utf-8").strip()
+    except OSError:
+        sid = ""
+    znana = bool(re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", sid))
+    sid = sid if znana else str(uuid.uuid4())
+    wynik = czytaj([*argv, "--no-memory", "--resume" if znana else "--session-id", sid], env, katalog=katalog)
+    if wynik and wynik[1]:
+        plik.write_text(sid, encoding="utf-8")
+    elif znana:
+        plik.unlink(missing_ok=True)
+    return wynik
+
+
+class EkranGroka:
+    """Wynik ekranu `/usage` w pamięci: bieg w osobnym wątku (nikt na niego nie czeka; pierwszy raz konto jest bez
+    liczb, następna odpowiedź ma liczby), najwyżej jeden naraz, nowy po EKRAN_PAMIEC_S albo na `swieze` po
+    EKRAN_WYMUS_S. Nieudany bieg też liczy się do odstępu (bez ciągłych prób), ostatni dobry wynik zostaje."""
+
+    def __init__(self, czytaj: Callable = ekran_groka_w_sesji, pamiec_s: float = EKRAN_PAMIEC_S,
+                 wymus_s: float = EKRAN_WYMUS_S, zegar: Callable[[], float] = time.monotonic):
+        self.czytaj, self.pamiec_s, self.wymus_s, self.zegar = czytaj, pamiec_s, wymus_s, zegar
+        self._lock = threading.Lock()
+        self._watek: threading.Thread | None = None
+        self._kiedy: float | None = None
+        self.wynik: tuple[str | None, list[dict]] | None = None
+
+    def _bieg(self, argv: list[str], env: dict) -> None:
+        try:
+            w = self.czytaj(argv, env)
+        except Exception:                     # noqa: BLE001 - źródło pomocnicze: błąd = stary wynik zostaje
+            w = None
+        if w and w[1]:
+            self.wynik = w
+
+    def daj(self, argv: list[str], env: dict, swieze: bool = False) -> tuple[str | None, list[dict]] | None:
+        with self._lock:
+            wiek = float("inf") if self._kiedy is None else self.zegar() - self._kiedy
+            wolny = self._watek is None or not self._watek.is_alive()
+            if wolny and (wiek >= self.pamiec_s or (swieze and wiek >= self.wymus_s)):
+                self._kiedy = self.zegar()
+                self._watek = threading.Thread(target=self._bieg, args=(argv, env), name="jarvo-grok-usage", daemon=True)
+                self._watek.start()
+            return self.wynik
+
+
+EKRAN_GROKA = EkranGroka()
+
+
+def z_groka(program: Callable[[], str | None] = program_groka, wyjscie: Callable = _wyjscie,
+            ekran: EkranGroka | None = None, swieze: bool = False) -> list[dict]:
+    """Grok Build: konto z `grok models` (logowanie, model), okna z `grok usage --json`, a bez nich z ekranu
+    `/usage` (EkranGroka, w tle); bez liczb konto bez okien z modelem."""
     grok = program()
     if not grok:
         return []
@@ -307,7 +534,9 @@ def z_groka(program: Callable[[], str | None] = program_groka, wyjscie: Callable
             plan, okna = grok_okna(json.loads(tekst))
         except ValueError:
             pass
-    return [_konto({"id": "grok", "nazwa": "Grok", "plan": plan, "okna": okna}, model=model)]
+    if not okna:
+        plan, okna = (ekran or EKRAN_GROKA).daj([grok], env, swieze) or (plan, okna)
+    return [_konto({"id": "grok", "nazwa": "Grok", "plan": plan, "okna": okna}, model=None if okna else model)]
 
 
 def program_agy_kont() -> str | None:
@@ -357,16 +586,18 @@ def z_agy_tekstu(tekst: str, teraz: float) -> list[dict]:
 
 
 def z_agy(program: Callable[[], str | None] = program_agy_kont, wyjscie: Callable = _wyjscie,
-          zegar: Callable[[], float] = time.time) -> list[dict]:
-    """Gemini przez agy: konta z `agy-konta stan` (polecenie samo pyta agy, najwyżej raz na swój czas ważności)."""
+          zegar: Callable[[], float] = time.time, swieze: bool = False) -> list[dict]:
+    """Gemini przez agy: konta z `agy-konta stan` (polecenie samo pyta agy, najwyżej raz na swój czas ważności, więc
+    `swieze` nic tu nie zmienia)."""
     agy = program()
     return z_agy_tekstu(wyjscie([agy, "stan"]) or "", zegar()) if agy else []
 
 
 class WTle:
     """Źródło opcjonalne (program obok Jarva): bieg w wątku tła z limitem PROGRAM_S. `uruchom` zaczyna bieg, gdy
-    żaden nie trwa; `wynik(do)` czeka najwyżej do chwili `do` (time.monotonic) i oddaje wynik ostatniego
-    skończonego biegu (pierwszy raz: nic), więc wolny program nie trzyma odpowiedzi, a jego wynik przyjdzie z następną."""
+    żaden nie trwa (`swieze` idzie do źródła jako `swieze=True`); `wynik(do)` czeka najwyżej do chwili `do`
+    (time.monotonic) i oddaje wynik ostatniego skończonego biegu (pierwszy raz: nic), więc wolny program nie trzyma
+    odpowiedzi, a jego wynik przyjdzie z następną."""
 
     def __init__(self, fn: Callable[[], list[dict]]):
         self.fn = fn
@@ -374,16 +605,16 @@ class WTle:
         self._watek: threading.Thread | None = None
         self._wynik: list[dict] = []
 
-    def _bieg(self) -> None:
+    def _bieg(self, swieze: bool) -> None:
         try:
-            self._wynik = list(self.fn() or [])
+            self._wynik = list((self.fn(swieze=True) if swieze else self.fn()) or [])
         except Exception:                     # noqa: BLE001 - źródło pomocnicze: błąd = brak jego kont
             self._wynik = []
 
-    def uruchom(self) -> None:
+    def uruchom(self, swieze: bool = False) -> None:
         with self._lock:
             if self._watek is None or not self._watek.is_alive():
-                self._watek = threading.Thread(target=self._bieg, name="jarvo-limity", daemon=True)
+                self._watek = threading.Thread(target=self._bieg, args=(swieze,), name="jarvo-limity", daemon=True)
                 self._watek.start()
 
     def wynik(self, do: float) -> list[dict]:
@@ -436,7 +667,7 @@ class Limity:
             if self._wynik is None or teraz - self._kiedy >= (min(self.czas_s, SWIEZE_S) if swieze else self.czas_s):
                 do = time.monotonic() + self.czekaj_s
                 for z in self.opcjonalne:
-                    z.uruchom()
+                    z.uruchom(swieze)
                 glowne = self._zapytaj()
                 konta = glowne + [d for z in self.opcjonalne for d in z.wynik(do)]
                 self._wynik = {"dostawcy": [d for d in glowne if d.get("okna")], "konta": konta, "czas": teraz}

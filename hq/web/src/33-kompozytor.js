@@ -1,5 +1,6 @@
 // Kompozytor (docs/HQ.md „Aplikacja”, §13.11): pole wiadomości z wyborem adresata na jedną wiadomość (ChipAdresata:
-// „Do: Jarvo” albo „Do: Web · tylko ta wiadomość”, × i Esc anulują, po wysłaniu wraca „Do: Jarvo”), podpowiedziami
+// „Do: Jarvo” albo „Do: Web · tylko ta wiadomość”, × i Esc anulują, po wysłaniu wraca „Do: Jarvo”; w nowej rozmowie
+// i w zwykłej rozmowie na górze listy „Zwykła rozmowa”, a wybór „Do:” nowej rozmowy zostaje na urządzeniu), podpowiedziami
 // @wzmianek (listbox, strzałki, Enter/Tab, Esc), załącznikami (przycisk, wklejenie, przeciągnięcie; obrazy jako data URL,
 // reszta przez /upload), szkicem na wątek, Enter = wyślij, Shift+Enter = nowa linia, ↑ w pustym polu = ostatnia własna
 // wiadomość, paskiem trwającej pracy z „Zatrzymaj” i Esc Esc (stop wszystkich prac wątku), komendami po „/” (menu
@@ -9,7 +10,11 @@ const ZAL_OBRAZ = /^image\/(png|jpeg|webp|gif)$/;
 const ZAL_PLIKI_MAKS = 8, ZAL_OBRAZY_MAKS = 4, ZAL_OBRAZY_BAJTY = 7000000, ZAL_PLIK_BAJTY = 50 * 1024 * 1024;
 
 const uchwytAgenta = (a) => a.handle || Wzmianki.aliasyAgenta(a)[0] || a.name;
-
+// „Zwykła rozmowa” (docs/HQ.md „Zwykła rozmowa”, Pisanie.CZAT); ostatni wybór „Do:” nowej rozmowy w DO_PAMIEC
+const DO_CZAT = Pisanie.CZAT, DO_PAMIEC = "jarvo.do.v1";
+const nazwaDo = (n) => (n === DO_CZAT ? T("czat.nazwa") : nazwaAgenta(n));
+const ZnakDo = ({ n, r }) => (n === DO_CZAT ? html`<${Ikona} n="spark" r=${r - 6}/>`
+  : html`<${Awatar} agent=${sklep.stan().agenci[n] || { name: n }} r=${r}/>`);
 
 // agenci floty w kolejności z /app (koordynator pierwszy), bez archiwalnych
 function useAgenciFloty(koordynator) {
@@ -33,7 +38,8 @@ function zapiszSzkic(k, tekst, pliki) {
 }
 
 // ------------------------------------------------------------------------------------------------- wybór adresata
-function ChipAdresata({ wybor, koordynator, agenci, onWybierz }) {
+// `baza`: kto dostaje wiadomość bez wyboru (koordynator albo DO_CZAT), `rdzen`: wybór, który znaczy „bez wyboru”
+function ChipAdresata({ wybor, koordynator, baza, rdzen, opcje, onWybierz }) {
   const [otwarte, setOtwarte] = useState(false);
   const [i, setI] = useState(0);
   const btn = useRef(null), lista = useRef(null);
@@ -46,14 +52,14 @@ function ChipAdresata({ wybor, koordynator, agenci, onWybierz }) {
     const t = setTimeout(() => document.addEventListener("pointerdown", obok), 0);
     return () => { clearTimeout(t); document.removeEventListener("pointerdown", obok); };
   }, [otwarte]);
-  const otworz = () => { setI(Math.max(0, agenci.findIndex((a) => a.name === (wybor.agenci[0] || koordynator)))); setOtwarte(true); };
-  const wybierz = (a) => { zamknij(); onWybierz(a.name === koordynator ? null : a.name); };
+  const otworz = () => { setI(Math.max(0, opcje.findIndex((a) => a.name === (wybor.agenci[0] || baza)))); setOtwarte(true); };
+  const wybierz = (a) => { zamknij(); onWybierz(a.name === rdzen ? null : a.name); };
   const klawisz = (e) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); setI((i + 1) % agenci.length); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setI((i - 1 + agenci.length) % agenci.length); }
+    if (e.key === "ArrowDown") { e.preventDefault(); setI((i + 1) % opcje.length); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setI((i - 1 + opcje.length) % opcje.length); }
     else if (e.key === "Home") { e.preventDefault(); setI(0); }
-    else if (e.key === "End") { e.preventDefault(); setI(agenci.length - 1); }
-    else if ((e.key === "Enter" || e.key === " ") && agenci[i]) { e.preventDefault(); wybierz(agenci[i]); }
+    else if (e.key === "End") { e.preventDefault(); setI(opcje.length - 1); }
+    else if ((e.key === "Enter" || e.key === " ") && opcje[i]) { e.preventDefault(); wybierz(opcje[i]); }
     else if (e.key === "Tab") { e.preventDefault(); zamknij(); }   // jak menu: Tab zamyka listę, fokus wraca na chip
   };
   // fokus wyszedł z listy (czytnik ekranu, kliknięcie poza nią): lista się zamyka
@@ -66,23 +72,22 @@ function ChipAdresata({ wybor, koordynator, agenci, onWybierz }) {
     else if (el.offsetTop + el.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = el.offsetTop + el.offsetHeight - ul.clientHeight;
   }, [i, otwarte]);
   const jeden = wybor.zrodlo != null;
-  const nazwy = (jeden ? wybor.agenci : [koordynator]).map(nazwaAgenta).join(", ");
-  const glowny = sklep.stan().agenci[jeden ? wybor.agenci[0] : koordynator] || { name: koordynator };
+  const glowny = jeden ? wybor.agenci[0] : baza;
   return html`<span class=${cx("j-do", jeden && "is-jeden")}>
-    <button type="button" class="j-do-b" ref=${btn} data-agent=${jeden ? wybor.agenci[0] : koordynator} aria-haspopup="listbox" aria-expanded=${String(otwarte)}
+    <button type="button" class="j-do-b" ref=${btn} data-agent=${glowny} aria-haspopup="listbox" aria-expanded=${String(otwarte)}
       aria-controls=${otwarte ? id : undefined} title=${T("kompozytor.do_opis")} onClick=${() => (otwarte ? zamknij() : otworz())}>
-      <span class="j-do-l">${T("kompozytor.do")}</span><${Awatar} agent=${glowny} r=${20}/><b>${nazwy}</b>
+      <span class="j-do-l">${T("kompozytor.do")}</span><${ZnakDo} n=${glowny} r=${20}/><b>${(jeden ? wybor.agenci : [baza]).map(nazwaDo).join(", ")}</b>
       ${jeden ? html`<span class="j-do-jeden">· ${T("kompozytor.tylko_ta")}</span>` : html`<${Ikona} n="down" r=${14}/>`}
     </button>
     ${wybor.zrodlo === "wybor" && html`<button type="button" class="j-do-x" aria-label=${T("kompozytor.anuluj_wybor")}
       title=${T("kompozytor.anuluj_wybor")} onClick=${() => onWybierz(null)}><${Ikona} n="x" r=${14}/></button>`}
     ${otwarte && html`<ul class="j-lista-ag" role="listbox" id=${id} ref=${lista} tabIndex="-1" aria-label=${T("kompozytor.do_opis")} onBlur=${wyszedl}
         aria-activedescendant=${`${id}-${i}`} onKeyDown=${klawisz} data-fokus="">
-      ${agenci.map((a, n) => html`<li key=${a.name} id=${`${id}-${n}`} data-i=${n} data-agent=${a.name} role="option" aria-selected=${String(n === i)}
-          class=${cx("j-opcja-ag", n === i && "is-aktywna")} onMouseMove=${() => n !== i && setI(n)} onClick=${() => wybierz(a)}>
-        <${Awatar} agent=${a} r=${26}/><span class="j-opcja-t"><b>${nazwaAgenta(a.name)}</b>
-          <small>${a.name === koordynator ? T("kompozytor.koordynuje") : rolaAgenta(a)}</small></span>
-        <span class="j-opcja-u">@${uchwytAgenta(a)}</span></li>`)}
+      ${opcje.map((a, n) => html`<li key=${a.name} id=${`${id}-${n}`} data-i=${n} data-agent=${a.name} role="option" aria-selected=${String(n === i)}
+          class=${cx("j-opcja-ag", n === i && "is-aktywna", a.name === DO_CZAT && "is-czat")} onMouseMove=${() => n !== i && setI(n)} onClick=${() => wybierz(a)}>
+        <${ZnakDo} n=${a.name} r=${26}/><span class="j-opcja-t"><b>${nazwaDo(a.name)}</b>
+          <small>${a.name === DO_CZAT ? T("czat.opis") : a.name === koordynator && baza === koordynator ? T("kompozytor.koordynuje") : rolaAgenta(a)}</small></span>
+        ${a.name !== DO_CZAT && html`<span class="j-opcja-u">@${uchwytAgenta(a)}</span>`}</li>`)}
     </ul>`}
   </span>`;
 }
@@ -118,8 +123,8 @@ function PasekNaZywo({ przebiegi, watek }) {
   const urzadzenie = przebiegi.map((x) => NaZywo.ostatnie(x.kroki)).find(Boolean)
     || NaZywo.ostatnieWatku(Object.values(sklep.stan().przebiegi || {}), watek, teraz - 1800);
   return html`<div class="j-zywo" role="group" aria-label=${T("zywo.etykieta")}>
-    <span class="j-zywo-z"><${Awatar} agent=${sklep.stan().agenci[p.agent] || { name: p.agent }} r=${22}/></span>
-    <b class="j-zywo-n">${nazwaAgenta(p.agent)}</b>
+    <span class="j-zywo-z"><${ZnakDo} n=${p.czat ? DO_CZAT : p.agent} r=${22}/></span>
+    <b class="j-zywo-n">${nazwaTury(p.agent, p.czat)}</b>
     <span class="j-zywo-t" title=${krok && krok.detail ? `${czasownik(krok)} ${krok.detail}` : undefined}>${krok
       ? html`<b>${czasownik(krok)}</b>${krok.detail ? ` ${krok.detail}` : "…"}` : stanPracy(p)}${przebiegi.length > 1 ? ` · ${T("zywo.i_inni", { n: przebiegi.length - 1 })}` : ""}</span>
     ${od ? html`<span class="j-zywo-c" aria-hidden="true">${Czas.trwanie(teraz - od)}</span>` : null}
@@ -136,14 +141,20 @@ const stanPracy = (p) => (p.tlo && p.stan === "pracuje" ? opisTla(p) : p.stan ==
 // ------------------------------------------------------------------------------------------------- kompozytor
 // memo: wątek rysuje się przy każdej delcie strumienia, a pole z paskiem pracy nie ma po co (jego dane to props i sklep)
 // `staly`: rozmowa z rozmówcą (Operator, Jarvo, Kernel…) idzie zawsze do niego: bez wyboru „Do:” i bez kierowania
-// wzmianką (23.11 właściciel: „w tych czatach wybór, do kogo wiadomość, wypierdolmy; zawsze jest do danego agenta”)
-const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, koordynator = "jarvo", start = false, staly = false }) {
+// wzmianką (23.11 właściciel: „w tych czatach wybór, do kogo wiadomość, wypierdolmy; zawsze jest do danego agenta”).
+// `czat`: zwykła rozmowa: bez wyboru wiadomość idzie do modelu (DO_CZAT), agenta woła wybór albo wiodąca @wzmianka
+const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, koordynator = "jarvo", start = false, staly = false, czat: czatWatku = false }) {
   const k = watek || "nowa";
   const kluczA = `${panel}:${k}`;
-  const wybrany = useSklep((s) => s.adresaci[kluczA] || null);
   const brama = useSklep((s) => (s.gotowosc && s.gotowosc.brama) || null);
   const aktywne = useSklep((s) => (watek ? Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)) : []), Os.rowneAktywne);
   const agenci = useAgenciFloty(koordynator);
+  // nowa rozmowa: bez wyboru w sklepie ostatni wybór „Do:” z tego urządzenia (agent, który zniknął, = koordynator)
+  const wybrany = useSklep((s) => s.adresaci[kluczA] || null) || (watek ? null : Pisanie.zapamietany(Pamiec.wez(DO_PAMIEC, null), agenci));
+  const czat = czatWatku || (!watek && wybrany === DO_CZAT);
+  const baza = czat ? DO_CZAT : koordynator;
+  const rdzen = czatWatku ? DO_CZAT : koordynator;
+  const opcje = useMemo(() => (!watek || czatWatku ? [{ name: DO_CZAT }, ...agenci] : agenci), [watek, czatWatku, agenci]);
   const aliasy = useMemo(() => Wzmianki.mapaAliasow(agenci), [agenci]);
   const nazwy = useMemo(() => Wzmianki.nazwyAgentow(agenci), [agenci]);
   const szkic = useMemo(() => sklep.stan().szkice[k] || {}, [k]);
@@ -160,8 +171,11 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   const id = useIdJarvo();
 
   const a = useMemo(() => (staly ? Pisanie.adresat("", null, aliasy, koordynator, nazwy)
-    : Pisanie.adresat(tekst, wybrany, aliasy, koordynator, nazwy)), [staly, tekst, wybrany, aliasy, koordynator, nazwy]);
-  const ustawWybor = (agent) => sklep.zmien("adresaci", { [kluczA]: agent || undefined });
+    : Pisanie.adresat(tekst, wybrany === DO_CZAT ? null : wybrany, aliasy, baza, nazwy)), [staly, tekst, wybrany, aliasy, baza, koordynator, nazwy]);
+  const ustawWybor = (agent) => {
+    sklep.zmien("adresaci", { [kluczA]: agent || undefined });
+    if (!watek) Pamiec.daj(DO_PAMIEC, agent || null);
+  };
   const pokazUwage = (t, zle = false, ms = 4000) => {
     clearTimeout(czasUwagi.current);
     setUwaga({ t, zle });
@@ -292,11 +306,11 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     if (Komendy.parsuj(tekst)) { wykonajKomende(tekst.trim()); return; }
     // powyżej progu WIELU (wzmianki.py i 12-wzmianki.js) pytamy, zanim praca pójdzie do kilku agentów naraz
     if (a.wielu && !(await akcje.zapytaj({ rodzaj: "wielu", dane: { n: a.agenci.length } }))) return;
-    akcje.wyslij({ watek, tekst: tekst.trim(), pliki, obrazy, adresaci: a.zrodlo === "wybor" ? a.adresaci : null, koordynator });
+    akcje.wyslij({ watek, tekst: tekst.trim(), pliki, obrazy, adresaci: a.zrodlo === "wybor" ? a.adresaci : null, koordynator, czat: !watek && czat });
     setTekst(""); setPliki([]); setObrazy([]); setWzm(null);
     stan.current = { tekst: "", pliki: [], obrazy: [] };
     zapiszSzkic(k, "", []);
-    if (wybrany) ustawWybor(null);
+    if (wybrany && watek) ustawWybor(null);       // nowa rozmowa: wybór „Do:” zostaje (DO_PAMIEC)
   };
   // ↑ w pustym polu: ostatnia własna wiadomość jako szkic (historia Hermesa jest tylko do dopisywania)
   const przywolaj = () => {
@@ -330,7 +344,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     }
     if (e.key === "ArrowUp" && !tekst && !pliki.length && przywolaj()) { e.preventDefault(); return; }
     if (e.key === "Escape" && !e.defaultPrevented) {
-      if (wybrany) { e.preventDefault(); ustawWybor(null); return; }
+      if (wybrany && wybrany !== DO_CZAT) { e.preventDefault(); ustawWybor(null); return; }
       if (aktywne.length) {
         e.preventDefault();
         const t = Date.now();
@@ -353,7 +367,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
 
   // ------------------------------------------------------------------- podpowiedź pod polem (jedna naraz)
   // podczas pisania wzmianki (lista podpowiedzi przy kursorze) nie podpowiadamy jeszcze, kto dostanie wiadomość
-  const koord = nazwaAgenta(koordynator);
+  const koord = czat ? T("czat.model") : nazwaAgenta(koordynator);
   let pod = null;
   if (uwaga) pod = uwaga;
   else if (wzm) pod = null;
@@ -363,6 +377,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   else if (a.zrodlo === "wybor") pod = { t: T("kompozytor.wybor_opis") };
   // na starcie stan bramy pokazuje karta gotowości (jedno miejsce, nie dwa)
   else if (!start && (brama === "startuje" || brama === "niedostepna")) pod = { t: T(`kompozytor.brama_${brama}`) };
+  else if (czat && !a.zrodlo) pod = { t: `${T("czat.opis")} ${T("czat.wezwij")}` };
   const placeholder = T(start ? "kompozytor.ph_start" : "kompozytor.ph");
   const aktywnaWzm = wzm && podp.length ? `${id}-w-${wzm.i || 0}` : !wzm && podpKom.length ? `${id}-k-${iK}` : undefined;
   const listaPola = wzm && podp.length ? `${id}-w` : !wzm && podpKom.length ? `${id}-k` : undefined;
@@ -395,7 +410,8 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     ${!wzm && html`<${MenuKomend} id=${`${id}-k`} lista=${podpKom} aktywna=${iK} onNajedz=${setIKom}
       onWybierz=${(c) => wykonajKomende(`/${c.nazwa}`)}/>`}
     <div class="j-komp-pasek">
-      ${!staly && html`<${ChipAdresata} wybor=${a} koordynator=${koordynator} agenci=${agenci} onWybierz=${(x) => { ustawWybor(x); requestAnimationFrame(() => pole.current && pole.current.focus()); }}/>`}
+      ${!staly && html`<${ChipAdresata} wybor=${a} koordynator=${koordynator} baza=${baza} rdzen=${rdzen} opcje=${opcje}
+        onWybierz=${(x) => { ustawWybor(x); requestAnimationFrame(() => pole.current && pole.current.focus()); }}/>`}
       ${watek ? html`<${Leniwy} pakiet="stopka" nazwa="Stopka" watek=${watek} zastepczy=${html`<span class="j-rozpych"></span>`}/>`
         : html`<span class="j-rozpych"></span>`}
       <${Przycisk} rodzaj="cichy" ikona="clip" etykieta=${T("zal.dodaj")} podpowiedz=${T("zal.dodaj")} onClick=${() => wybierak.current && wybierak.current.click()}/>

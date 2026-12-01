@@ -24,7 +24,7 @@ Aplikacja (szczegóły: sekcja [2f](#2f-aplikacja-rozmowa-pasek-szuflada)):
 | Ekran startu (`#/`) | `GET /app` (właściciel z `USER.md`, gotowość), `GET /podpowiedzi` | robot Jarva (CRT) i powitanie po imieniu („Dzień dobry, Ania”, pod spodem firma); bez imienia w `USER.md` zamiast startu **pierwsze spotkanie** na całym ekranie (rozmowa bez modelu, głos Jarva, zapis do `USER.md`, mózg na miejscu, potem wątek „Pierwsza sesja”; `POST /app/poznanie`, `POST /app/glos`, `POST /app/klucz`, `POST /app/mozg/chatgpt`, `POST /app/pierwsza-sesja`). Jedno zdanie gotowości z najwyżej jednym przyciskiem, tylko gdy czegoś brakuje: **Podłącz** („Podłącz mózg, a zacznę pierwszą sesję.”; otwiera kartę mózgu pierwszego spotkania), **Poznajmy się** (otwiera pierwsze spotkanie po „Pomiń”), **Zacznij pierwszą sesję** (profil i mózg są, sesji jeszcze nie było; × = „Nie teraz”, `localStorage` `jarvo.pierwsza.odrzucona.v1`); brama, która wstaje, = „Jarvo się uruchamia…” bez czerwonego paska. Pole wiadomości zakłada nową rozmowę; pod nim najwyżej 4 rzeczy: **Czeka na Ciebie** (zgody, pytania zespołu, nieudana praca) i **Na początek** (startery tylko z połączonym modelem; × ukrywa, potem „Nie pokazuj tego więcej”) |
 | Pasek rozmów | `rozmowy.db` (`GET /rozmowy`) + strumień | **Nowa rozmowa**, pod nią **Oś floty** (zadania floty dzień po dniu) i **Aktualizacje** (raporty rutyn z licznikiem), szukaj, wątki w grupach (Przypięte, Dziś, Wczoraj, …), menu wiersza, Archiwum i Kosz; nawigacja Mózg, **Ustawienia** (jedyne wejście do szuflady w pasku); stopka: stan połączenia słowem („● połączono”, bez połączenia „⚠ Łączę ponownie…”), odznaka **⬆ N** (dostępna aktualizacja) |
 | Rozmowa (`#/r/<wątek>`) | oś czasu wątku (`rozmowy.db` + `state.db` agentów) | wiadomości z Markdownem, żywy dymek pracy agenta (tekst na bieżąco, kroki, czas, **Zatrzymaj**), zgody z odliczaniem, karty plików (Podgląd, Pobierz, Kopiuj ścieżkę, Odpal), błąd z **Ponów**, znacznik „bezpośrednio” |
-| Pole wiadomości | wybór adresata, załączniki, szkic | „Do: Jarvo”; `@uchwyt` na początku albo lista **Do:** = tylko ta wiadomość wprost do agenta, potem znów Jarvo; zdjęcia (wklejenie, przeciągnięcie) i pliki; szkic na wątek |
+| Pole wiadomości | wybór adresata, załączniki, szkic | „Do: Jarvo”; `@uchwyt` na początku albo lista **Do:** = tylko ta wiadomość wprost do agenta, potem znów Jarvo; w nowej rozmowie na górze listy **Zwykła rozmowa** (sam model, bez zadań dla zespołu; ostatni wybór „Do:” zostaje na urządzeniu); zdjęcia (wklejenie, przeciągnięcie) i pliki; szkic na wątek |
 | Szuflada ustawień (pozycja Ustawienia, Ctrl/⌘+,) | strony Hermesa w ramce, `GET/POST /update` | **Połączenia** (Klucze, Modele), **Wygląd** (motyw), **Konto** (język PL/EN także dla stron Hermesa, Wyloguj, klasyczny panel, skróty), **System › Aktualizacja** (bezpieczna aktualizacja: przy pracy agentów pytanie „Zaktualizuj, gdy skończą”), **Stara Baza** |
 | Paski stanu | strumień, `GET /app`, `GET /update` | „Łączę ponownie…”, aktualizacja w toku, awaria silnika, nieudane wczytanie z **Ponów**, „Nowa wersja Jarva” z **Odśwież**, kilka kart bez zamka |
 
@@ -601,7 +601,8 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   zapis w jednej transakcji `BEGIN IMMEDIATE`; inne wątki czytają krótkimi połączeniami tylko do odczytu. Tabele:
   - `watki`: rozmowy z paska bocznego (tytuł i jego źródło `auto`/`wlasciciel`/`import`, rodzaj `zwykly`, `import`,
     `decyzje`, `kontynuacja`, `test`, przypięcie, archiwum, kosz `usuniety_at`, koordynator, kanał, nieprzeczytane,
-    status `cisza`/`pracuje`/`czeka`/`blad`, podgląd do 140 znaków, dwaj ostatni agenci);
+    status `cisza`/`pracuje`/`czeka`/`blad`, podgląd do 140 znaków, dwaj ostatni agenci, `czat` = zwykła rozmowa,
+    migracja 3);
   - `czlonkowie`: agent w wątku w roli `rozmowa` albo `nadzor`, jego bieżąca sesja Hermesa (tworzona leniwie),
     `widzial_at` (do bloku kontekstu), `odczyt_id`, liczba tur;
   - `sesje`: rodowód sesji Hermesa (powód `start`, `kompresja`, `import`, `przejecie`, `rotacja`; rodzic, przypięcie).
@@ -616,7 +617,7 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   - `przekazy` (przekazania i pytania między agentami, idempotentne po kluczu), `karty` (karty kanbana wątku)
     i `blokady_kart`, `meta` (ustawienia silnika), `migracje` (dziennik).
 
-  Migracje są numerowane (`PRAGMA user_version`, dziś 1 = cały schemat, każda w jednej transakcji). Przed przejściem
+  Migracje są numerowane (`PRAGMA user_version`, dziś 3: cały schemat, rozmówcy, zwykła rozmowa; każda w jednej transakcji). Przed przejściem
   na nową wersję powstaje kopia `rozmowy.db.bak-v<stara>` (`sqlite3 .backup`, zostają dwie ostatnie); nieudana
   migracja zostawia starą wersję. Lista wątków ma filtry `rozmowy`, `przypiete`, `archiwum`, `kosz`, wyszukiwanie po
   tytule bez polskich znaków i wielkości liter, kursor `<ts>:<id>` (przypięte: `p:<ts>:<id>`); wątki testowe (`test`)
@@ -1084,7 +1085,10 @@ innych kanałów etap 6.
   gotowości** (spec §13.10, `p.j-gotowosc[data-gotowosc]`) to jedno zdanie pod powitaniem z najwyżej jednym
   przyciskiem, tylko gdy czegoś brakuje; kolejność: brama, model, profil właściciela. „Połącz model, żeby zespół mógł
   odpowiadać.” z **Połącz** otwiera w szufladzie Klucze (dostawca na klucz) albo Modele (OAuth); bez modelu startery
-  się nie pokazują (obiecywałyby pracę, której nikt nie zrobi). Bez profilu właściciela start ustępuje
+  się nie pokazują (obiecywałyby pracę, której nikt nie zrobi). Instalacja z historią pracy (`gotowosc.historia`:
+  jest `pierwsza-sesja.json` albo co najmniej 5 wątków z odpowiedzią agenta starszych niż 7 dni; jedno zapytanie do
+  `rozmowy.db`, „nie” w pamięci 10 min, „tak” na zawsze) nie dostaje linii „Pierwsza sesja” ani starterów
+  (`GET /podpowiedzi` zwraca pustą listę); świeża instalacja bez zmian. Bez profilu właściciela start ustępuje
   **pierwszemu spotkaniu** (niżej); po „Pomiń” zostaje linia z **Poznajmy się**, która je otwiera. Brama, która wstaje = „Jarvo się uruchamia…” ze wskaźnikiem (`role=status`), dłużej bez
   odpowiedzi = „Jarvo chwilowo nie odpowiada. Spróbuję ponownie.”; czerwonego paska nie ma. Opis zespołu i lista
   agentów są w Ustawieniach › Zespół, nie na starcie. Wiadomość wysłana ze startu, zanim brama wstanie, czeka w kolejce. Koordynator nowej rozmowy to Jarvo; tylko
@@ -1107,6 +1111,41 @@ innych kanałów etap 6.
     (`hq/plugin/podpowiedzi.py`, warstwa nauki N0): budżet 4 (najpierw „Czeka na Ciebie”, potem do 3 starterów),
     starter na specjalistę z floty, PL i EN, reakcje `pokazana`, `kliknieta`, `odrzucona`, `nigdy` w `nawyki.db`
     (idempotentne po `klucz`), kolejność z rankingu Beta; starter odrzucony 2 razy śpi 14 dni, 3 razy = wyłączony.
+    Klik startera ustawia „Do:” na koordynatora także wtedy, gdy panel pamięta „Zwykłą rozmowę” (starter to praca zespołu).
+- **Zwykła rozmowa** (1.12 właściciel: „czasami chcę coś po prostu napisać, niekoniecznie do agenta”): w liście **Do:**
+  nowej rozmowy (start, `#/nowa`) pierwsza pozycja, oddzielona kreską, to **Zwykła rozmowa** (EN „Plain chat”, znak
+  iskry zamiast agenta, opis „Sam model z Twoją pamięcią; nic z tej rozmowy nie jest zapisywane.”). Wybór idzie jako
+  `POST /rozmowy {czat: true}`: wątek `czat` (koordynator `jarvo` jak zawsze, kolumna z migracji 3). Wiadomość bez
+  wiodącej wzmianki i bez wyboru w kompozytorze to tura zwykłej rozmowy: ten sam przebieg profilu koordynatora
+  (model z `/model` wątku, historia jego sesji, załączniki, Stop, Ponów), ale z `payload.czat`, bez linii koordynatora
+  w bloku kontekstu, bez nadzoru, bez poleceń dokończenia i z instrukcją `przebiegi.CZAT` jako `instructions` w ciele
+  `/v1/runs` (brama Hermesa dopisuje ją do promptu systemowego tej jednej tury): odpowiadaj sam i wprost, nie zlecaj
+  zadań specjalistom, nie zakładaj kart ani misji, bez listy zadań, raportów i ocen, narzędzia tylko na wyraźną prośbę
+  (np. przeczytanie załączonego pliku). **Granica:** brama `/v1/runs` nie ma tury bez promptu profilu, więc model dalej
+  widzi SOUL Jarva, jego pamięć i wiedzę o właścicielu (USER.md) oraz ma narzędzia profilu pod tymi samymi zgodami;
+  tryb zwykłej rozmowy to instrukcja i brak części koordynatora, nie osobny profil bez narzędzi. **Czyta, nie zapisuje**
+  (1.12 właściciel: „szukałem wacików, a tydzień później nikt mi nie pisze o zniżce”): pamięć w prompcie, przypomnienie
+  wiedzy przed turą i `wiedza_szukaj` działają; zapisów pilnuje kod. Wtyczka jarvo-wiedza (każdy profil) czyta
+  `rozmowy.db` panelu tylko do odczytu (`_czat_sesji`: sesja z rodowodu `sesje` albo przebiegu, wątek `czat`, ostatni
+  wysłany przebieg członka z `czat` w payloadzie albo we wpisie) i w turze zwykłej odmawia `memory`, `wiedza_zapisz`,
+  `wiedza_orzeczenie`, `cronjob_manage`, `kanban_create` i `skill_manage` (strażnik `pre_tool_call` i narzędzia
+  skarbca; także fork przeglądu pamięci Hermesa po turze, bo dzieli `session_id`). Cała rozmowa `czat` nie idzie do
+  wyciągu do skarbca (koniec sesji, kompresja, cisza), dziennika przypomnień ani do wyników `session_search` innych
+  sesji; tury zwykłe nie trafiają do Osi floty ani „Teraz we flocie”, a kopalnia porannego briefu i przegląd tygodnia
+  (`_sciezki.sesje_zwyklej_rozmowy`, z dziećmi kompresji ze state.db) jej nie czytają; wątki `czat` nie liczą się do
+  `gotowosc.historia`. Tylko w instrukcji zostaje: zapis przez terminal albo pliki poza skarbcem (np. `jarvo` w
+  terminalu, plik w katalogu roboczym). Wiodąca `@wzmianka`
+  albo wybór agenta w **Do:** wołają agenta jak w każdym wątku (`@jarvo` = Jarvo w pełnej roli koordynatora, ta sama
+  sesja); wzmianka w środku zdania zostaje w zwykłej rozmowie. Odpowiedzi tur zwykłej rozmowy (pozycja osi i przebieg
+  z `czat`, z wpisu `dane.czat`) mają w dymku i na pasku pracy znak iskry i podpis „Zwykła rozmowa” zamiast Jarva;
+  odpowiedzi po wzmiance mają nazwę agenta. Instrukcja mówi też, żeby model nie przedstawiał się jako Jarvo ani szef
+  floty. Wątek zwykłej rozmowy ma w pasku znak iskry z podpisem
+  „Zwykła rozmowa”, w kompozytorze „Do: Zwykła rozmowa” (lista z tą pozycją na górze) i podpowiedź pod polem; tytuł,
+  przypięcie, archiwum, kosz i eksport jak każdy wątek („Inne rozmowy”, Ustawienia › Eksport jako pozostałe rozmowy;
+  nagłówek pliku „Eksport rozmowy z Jarva · zwykła rozmowa”). Panel pamięta ostatni wybór **Do:** nowej rozmowy na
+  urządzeniu (`localStorage` `jarvo.do.v1`: zwykła rozmowa albo agent, który dalej jest we flocie; × i Esc cofają
+  wybór agenta do Jarva); świeża instalacja = Jarvo. `#/nowa/<agent>` (też „Napisz” u Jarva w Ustawieniach › Zespół)
+  ustawia tego agenta bez zmiany pamięci; skrót nowej rozmowy bez zmian.
 - **Pierwsze spotkanie** (`37-poznajmy.js`, głos `36-glos.js`, robot `23-robot.js`; kierunek „arkusz”): gdy w `USER.md`
   nie ma imienia (`gotowosc.profil_wlasciciela` = false) i właściciel nie kliknął **Pomiń** (`localStorage`
   `jarvo.poznanie.pominiete.v1`), aplikacja zamiast startu prowadzi na całym ekranie (bez paska rozmów i górnej belki;
@@ -1542,12 +1581,22 @@ i omp z oknami, jak przed 1.12), Ustawienia › Użycie bierze `konta` (każde k
 | Command Code (konto floty) | klucz `COMMANDCODE_API_KEY` profilu jarvo, `GET /alpha/billing/credits` i `/subscriptions` | okna 5 h i tygodnia, plan (np. GOAT) |
 | ChatGPT i inni dostawcy floty | `fetch_account_usage` Hermesa (logowanie w panelu); ChatGPT także wtedy, gdy flota pracuje na innym dostawcy | okna Session i Weekly; dostawca bez nich (np. klucz OpenRouter) = „podłączone, dostawca nie podaje zużycia” |
 | Claude i inne konta omp | `omp usage --json` (omp trzyma poświadczenia) | okna 5h i 7d konta, plan, konto (adres skrócony); konto bez tych okien = bez liczb; dostawca floty z omp odpada |
-| Grok Build | `grok models` (logowanie i domyślny model, bez zużycia limitu), `grok usage --json` | limit planu tylko przy usłudze w tle Groka (bez niej `grok usage` kończy się błędem, a pliki stanu Groka limitu nie mają): zwykle „zalogowany, model X” |
+| Grok Build | `grok models` (logowanie i domyślny model, bez zużycia limitu), `grok usage --json`, a gdy ten nie da liczb (bez usługi w tle Groka kończy się błędem; pliki stanu Groka limitu nie mają): ekran `/usage` interaktywnego Groka | tak: okno tygodnia (`Weekly`, a `5-hour` albo `Daily` jako 5 h, gdy się pojawią), plan z nawiasu (np. SuperGrok Lite), procent i `Resets:`; bez nich „zalogowany, model X” |
 | Gemini przez agy | wyjście `agy-konta stan`, grupa „Gemini Models” każdego konta (plików kont Jarvo nie czyta) | okna 5 h i tygodnia; agy podaje, ile limitu zostało, więc zużycie = 100 minus ta liczba; konto, które nie odpowiada, odpada |
 
 Grok i agy są opcjonalne: brak programu = brak wiersza. Biegną w wątku tła (`limity.WTle`, program najwyżej 60 s),
 a odpowiedź czeka na nie najwyżej 3 s; wolniejszy program daje wynik poprzedniego biegu, a świeży przychodzi
 z następną odpowiedzią.
+
+Ekran `/usage` Groka (`limity.EkranGroka`, tylko POSIX; na Windows zostaje „zalogowany, model X”): Grok startuje
+w pseudoterminalu 120x40 we własnej sesji i grupie procesów (`subprocess.Popen` z `start_new_session`), w katalogu
+`<dane Jarva>/cache/grok-usage`, z `--no-memory` i jedną stałą sesją na instalację (`--session-id`, potem
+`--resume`; identyfikator w `cache/grok-usage-sesja`), żeby biegi nie zostawiały nowych sesji w `~/.grok/sessions`.
+Po ciszy na ekranie wpisuje `/usage` i Enter, czyta ekran (bez kodów terminala; nazwy okna i miesiąca także ze
+zgubioną literą) najwyżej 25 s, aż ma procent z odnowieniem, potem zawsze: Ctrl+C, SIGTERM grupy, po 2 s SIGKILL
+grupy, `wait` i zamknięcie terminala. Bieg trwa ok. 4 s, nie zużywa tokenów i idzie w osobnym wątku, na który nic
+nie czeka (pierwsza odpowiedź jest bez liczb, następne z pamięci). Wynik żyje 10 min; `?swieze=1` wymusza bieg
+najwyżej raz na 60 s; nigdy dwa naraz; nieudany bieg zostawia ostatni dobry wynik.
 
 ### Ustawienia › Użycie i Eksport
 

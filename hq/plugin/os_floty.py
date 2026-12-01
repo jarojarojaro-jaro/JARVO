@@ -9,7 +9,8 @@ w telefon `first`), a JARO, co flota zrobiła dziś.
 - **Źródła** (agenci niczego nie dopisują): przebiegi panelu (`rozmowy.db`), karty (`kanban.db`), rutyny (`raporty.db`),
   sesje omp (`<skrzynka>/zrobione|bledy/*.json` spoza panelu i tura w toku ze `stan.json`), tury Telegrama Hermesa
   (dzierżawy tur w state.db przez czytnik panelu, tylko od wdrożenia) i zasoby z `<stan>/telefon-zadania.json`
-  (strażnik telefonu w zgody/plugin). Brak źródła = pomija je.
+  (strażnik telefonu w zgody/plugin). Brak źródła = pomija je. Tury zwykłej rozmowy panelu (`czat` w payloadzie albo
+  we wpisie) nie są zadaniami: nie trafiają do osi ani do haka „Teraz we flocie”.
 - **Wpis raz zapisany zostaje** (historia nie znika z rozmową): zbieracz zmienia stan, koniec, wynik i dokłada zasoby;
   pusty tytuł, prompt i wynik źródła nie zeruje zapisanych (np. treść przebiegu zerowana po 90 dniach).
 - Tytuł, prompt i wynik przez `utajnij` (ochrona.py); prompt i wynik pełny ≤ 20 000 znaków, tytuł ≤ 120, wynik ≤ 300.
@@ -131,6 +132,12 @@ def _json(raw: Any, domyslna: Any) -> Any:
         return json.loads(raw)
     except ValueError:
         return domyslna
+
+
+def _czy_czat(raw: Any) -> bool:
+    """Payload przebiegu albo `dane` wpisu właściciela z `czat: true` (tura zwykłej rozmowy panelu)."""
+    d = _json(raw, None)
+    return isinstance(d, dict) and d.get("czat") is True
 
 
 def tytul_z(tekst: str) -> str:
@@ -470,7 +477,7 @@ class Zbieracz:
         conn = _ro(self.rozmowy_db)
         try:
             # klucz sesji: sesja przebiegu, a przed jej nadaniem (kolejka, dopisek) sesja członka wątku
-            sql = ("SELECT p.*, w.tekst AS wpis_tekst, c.sesja_id AS sesja_czlonka FROM przebiegi p "
+            sql = ("SELECT p.*, w.tekst AS wpis_tekst, w.dane AS wpis_dane, c.sesja_id AS sesja_czlonka FROM przebiegi p "
                    "LEFT JOIN wpisy w ON w.id = p.wpis_id LEFT JOIN czlonkowie c ON c.watek_id = p.watek_id "
                    "AND c.agent = p.agent AND c.rola = p.rola WHERE ")
             wiersze = {r["id"]: r for r in conn.execute(sql + "p.utworzony_at > ? ORDER BY p.utworzony_at",
@@ -495,6 +502,8 @@ class Zbieracz:
             nowy_znak = max(nowy_znak, float(r["utworzony_at"] or 0))
             if str(r["lancuch_id"] or "").startswith("tura:") and r["zrodlo"] == "system" and not r["wpis_id"]:
                 continue          # przebieg, który tylko śledzi turę sesji omp bez wiadomości z panelu, to nie zadanie
+            if _czy_czat(r["payload"]) or _czy_czat(r["wpis_dane"]):
+                continue          # tura zwykłej rozmowy (docs/HQ.md „Zwykła rozmowa”): nie zadanie floty, nie wraca w osi
             id_ = f"p:{r['id']}"
             stary = self._stary(id_)
             if stary is not None and stary["stan"] in STANY_KONCOWE:

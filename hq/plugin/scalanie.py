@@ -196,8 +196,12 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
         w_toku = bool(biezacy and biezacy.get("aktywny"))
         if w_toku and od_ponownie is None:
             od_ponownie = idx
-        return {"ts": float(m["ts"]), "agent": agent, "rola": rola, "przebieg_id": biezacy["id"] if biezacy else None,
-                "w_toku": w_toku, "_i": idx}
+        d = {"ts": float(m["ts"]), "agent": agent, "rola": rola, "przebieg_id": biezacy["id"] if biezacy else None,
+             "w_toku": w_toku, "_i": idx}
+        # tura zwykłej rozmowy (wpis `dane.czat`): panel podpisuje ją „Zwykła rozmowa”, nie nazwą agenta
+        if biezacy and ((wpisy_id.get(biezacy.get("wpis_id") or "") or {}).get("dane") or {}).get("czat"):
+            d["czat"] = True
+        return d
 
     for s in linia:
         if s.get("stan") == "brak_sesji":

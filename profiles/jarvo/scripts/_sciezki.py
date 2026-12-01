@@ -6,14 +6,49 @@ i kontener je ustawiają). Bez HERMES_HOME i bez zmiennych: układ kontenera (/o
 
 Moduł pomocniczy (nazwa z „_”): build.py nie liczy go jako skryptu agenta. Skrypty importują go po dopisaniu swojego
 katalogu do sys.path (cron i tak zaczyna od katalogu skryptu, testy ładują skrypt po ścieżce).
+
+`sesje_zwyklej_rozmowy`: sesje Hermesa zwykłych rozmów panelu (docs/HQ.md „Zwykła rozmowa”), których brief i przegląd
+tygodnia nie czytają jako źródła.
 """
 from __future__ import annotations
 
 import os
 import shutil
+import sqlite3
 from pathlib import Path
 
 KONTENER = Path("/opt/data")
+
+
+def sesje_zwyklej_rozmowy(dane_: Path, conn: sqlite3.Connection | None = None) -> set[str]:
+    """Sesje z wątków `czat` panelu: rodowód `sesje` i sesje przebiegów w `<stan>/rozmowy.db` (tylko odczyt), a z `conn`
+    (state.db profilu) także ich dzieci kompresji (`sessions.parent_session_id`). Bez bazy albo w bazie sprzed zwykłej
+    rozmowy (bez kolumny `czat`) pusty zbiór."""
+    baza = Path(os.environ.get("JARVO_STATE_DIR") or Path(dane_) / "jarvo" / "state") / "rozmowy.db"
+    if not baza.is_file():
+        return set()
+    try:
+        r = sqlite3.connect(baza.absolute().as_uri() + "?mode=ro", uri=True, timeout=5)
+        try:
+            sesje = {x for (x,) in r.execute(
+                "SELECT s.sesja_id FROM sesje s JOIN watki w ON w.id = s.watek_id WHERE w.czat = 1 "
+                "UNION SELECT p.sesja_id FROM przebiegi p JOIN watki w ON w.id = p.watek_id "
+                "WHERE w.czat = 1 AND p.sesja_id IS NOT NULL")}
+        finally:
+            r.close()
+    except sqlite3.Error:
+        return set()
+    if conn is not None and sesje:
+        try:
+            nowe = set(sesje)
+            while nowe:                                 # dzieci kompresji, wnuki…
+                znak = ",".join("?" * len(nowe))
+                nowe = {x for (x,) in conn.execute(f"SELECT id FROM sessions WHERE parent_session_id IN ({znak})",
+                                                   tuple(nowe))} - sesje
+                sesje |= nowe
+        except sqlite3.Error:
+            pass
+    return sesje
 
 
 def dane() -> Path:

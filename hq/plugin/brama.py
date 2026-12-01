@@ -3,7 +3,8 @@ z `multiplex_profiles` (`/p/<profil>/…`; profil domyślny bez prefiksu, `jarvo
 
 - **Klucze.** `API_SERVER_KEY` z `.env` profilu czyta proces dashboardu (`Klucze`, pamięć 60 s); klucz nie trafia do
   przeglądarki, do dziennika ani do odpowiedzi.
-- **Przebieg.** `POST /v1/runs {input, session_id[, author][, model, provider]}` (model z `/model` w panelu) z
+- **Przebieg.** `POST /v1/runs {input, session_id[, author][, model, provider][, instructions]}` (model z `/model`
+  w panelu, instrukcja tylko w zwykłej rozmowie) z
   `Idempotency-Key: jarvo-<id przebiegu>` → 202
   `{run_id, status}`. Brama liczy odcisk z całego ciała JSON, więc ciało jest czystą funkcją tego, co przebieg ma
   zapisane przed pierwszym POST (`cialo`, `cialo_sha`): ponowienie po restarcie daje to samo ciało i ten sam przebieg.
@@ -123,12 +124,16 @@ class Klucze:
             self._pamiec.pop(agent, None)
 
 
-def cialo(sesja_id: str, wejscie: Any, autor: dict | None = None, model: dict | None = None) -> dict:
-    """Ciało `POST /v1/runs`. Bez `instructions`; `model` i `provider` tylko z wyboru `/model` w panelu (komendy.py,
-    zapisany w przebiegu przed pierwszym POST), inaczej decyduje konfiguracja profilu. `/effort` i `/fast` w panelu
-    (`wysilek`, `fast` w tym samym wyborze) idą jako `model_options.reasoning_effort` i `model_options.fast` (brama:
-    `_request_reasoning_config`, `_request_service_tier`; bez nich effort i tier z config.yaml profilu)."""
+def cialo(sesja_id: str, wejscie: Any, autor: dict | None = None, model: dict | None = None,
+          instrukcje: str | None = None) -> dict:
+    """Ciało `POST /v1/runs`. `instructions` tylko w zwykłej rozmowie (`instrukcje`, przebiegi.CZAT: brama dopisuje je
+    do promptu systemowego tej jednej tury, nie zapisuje w sesji); `model` i `provider` tylko z wyboru `/model` w panelu
+    (komendy.py, zapisany w przebiegu przed pierwszym POST), inaczej decyduje konfiguracja profilu. `/effort` i `/fast`
+    w panelu (`wysilek`, `fast` w tym samym wyborze) idą jako `model_options.reasoning_effort` i `model_options.fast`
+    (brama: `_request_reasoning_config`, `_request_service_tier`; bez nich effort i tier z config.yaml profilu)."""
     out: dict[str, Any] = {"input": wejscie, "session_id": sesja_id}
+    if instrukcje:
+        out["instructions"] = instrukcje
     if autor:
         out["author"] = dict(autor)
     if model and model.get("model"):

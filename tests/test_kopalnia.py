@@ -47,6 +47,29 @@ def test_tylko_wiadomosci_wlasciciela_z_okna_i_bez_kluczy(tmp_path):
     assert all(x["skad"] == "telegram" for x in w)
 
 
+def test_bez_zwyklych_rozmow_panelu(tmp_path, monkeypatch):
+    """Zwykła rozmowa panelu (wątek `czat`, docs/HQ.md): jej wiadomości, także z sesji po kompresji (dziecko w state.db),
+    nie trafiają do kopalni porannego briefu (1.12: „szukałem wacików, a tydzień później nikt mi nie pisze o zniżce”)."""
+    monkeypatch.delenv("JARVO_STATE_DIR", raising=False)
+    _baza(tmp_path, [("api_server", "user", "znajdź mi waciki kosmetyczne", 3),
+                     ("api_server", "user", "zrób stronę dla piekarni", 2),
+                     ("api_server", "user", "a te waciki bambusowe?", 1)])
+    conn = sqlite3.connect(tmp_path / "profiles" / "jarvo" / "state.db")
+    conn.execute("ALTER TABLE sessions ADD COLUMN parent_session_id TEXT")
+    conn.execute("UPDATE sessions SET parent_session_id = 's0' WHERE id = 's2'")        # s2 = dziecko kompresji s0
+    conn.commit()
+    conn.close()
+    rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_kopalnia_rozmowy")
+    (tmp_path / "jarvo" / "state").mkdir(parents=True)
+    db = rz.Rozmowy(tmp_path / "jarvo" / "state" / "rozmowy.db")
+    db.migruj()
+    db.ustaw_sesje(db.utworz_watek(czat=True)["id"], "jarvo", "s0", powod="start")
+    db.ustaw_sesje(db.utworz_watek()["id"], "jarvo", "s1", powod="start")
+    db.zamknij()
+    w = kopalnia.wiadomosci_wlasciciela(tmp_path, TERAZ.timestamp() - 48 * 3600)
+    assert [x["tekst"] for x in w] == ["zrób stronę dla piekarni"]
+
+
 def test_wczesniejsze_pomysly_z_odpowiedzia(tmp_path):
     (tmp_path / "briefy").mkdir()
     (tmp_path / "briefy" / "B-2026-11-16.md").write_text(

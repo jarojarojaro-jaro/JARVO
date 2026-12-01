@@ -2325,7 +2325,8 @@ siec.zahacz(core.JARVO_DIR, _log_hq)
 RUTYNY = roz.aplikacja.Rutyny(log=_log_hq)
 GOTOWOSC = roz.aplikacja.Gotowosc(home=HOME, profil=HOME / "profiles" / "jarvo",
                                   user_md=core.JARVO_DIR / "knowledge" / "user" / "USER.md", api_base=API_BASE,
-                                  rutyny=RUTYNY.dzialaja)
+                                  rutyny=RUTYNY.dzialaja,
+                                  watki_z_odpowiedzia=lambda **kw: _silnik().db.watki_z_odpowiedzia(**kw))
 NAWYKI = roz.podpowiedzi.Nawyki(core.JARVO_DIR / "state" / "nawyki.db")
 GLOS = roz.glos.Glos(core.JARVO_DIR / "state" / "glos")   # głos Jarva w aplikacji (lokalny jarvo-tts, pamięć WAV)
 def _decyzje() -> list[dict]:

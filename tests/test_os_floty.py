@@ -217,6 +217,22 @@ def test_zbieracz_wszystkie_zrodla(swiat):
     assert s.z.zbierz() == []                                            # nic nowego: brak zdarzenia
 
 
+def test_tura_zwyklej_rozmowy_poza_osia(swiat):
+    """Tura zwykłej rozmowy panelu (`czat` w payloadzie albo we wpisie właściciela) nie jest zadaniem floty: nie trafia
+    do osi ani do haka „Teraz we flocie” (z niej nic nie wraca); tura po wzmiance agenta w tym wątku trafia."""
+    s = swiat
+    c = sqlite3.connect(s.state / "rozmowy.db")
+    c.execute("INSERT INTO wpisy (id, watek_id, seq, rodzaj, tekst, dane, utworzony_at) "
+              "VALUES ('e9', 'w2', 9, 'wlasciciel', 'znajdź waciki', '{\"czat\": true}', ?)", (T0,))
+    _przebieg(c, "pc1", t=T0 + 400, wpis="e9", watek_id="w2", sesja_id="S2")
+    _przebieg(c, "pc2", t=T0 + 410, watek_id="w2", sesja_id="S2", payload=json.dumps({"prosba": "a bambusowe?", "czat": True}))
+    _przebieg(c, "pc3", agent="jarvo-web", t=T0 + 420, watek_id="w2", payload=json.dumps({"prosba": "@web zrób stronę"}))
+    c.commit()
+    c.close()
+    s.z.zbierz()
+    assert _w(s, "p:pc1") is None and _w(s, "p:pc2") is None and _w(s, "p:pc3")["agent"] == "jarvo-web"
+
+
 def test_przyrost_koniec_i_historia(swiat):
     s = swiat
     s.z.zbierz()

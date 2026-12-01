@@ -246,7 +246,13 @@ CREATE TABLE rozmowcy (
 );
 """
 
-MIGRACJE: tuple[str, ...] = (MIGRACJA_1, MIGRACJA_2)     # migracja n = MIGRACJE[n - 1]; nowe tylko dopisujemy na końcu
+# Migracja 3: zwykła rozmowa (docs/HQ.md „Zwykła rozmowa”): wiadomość bez wzmianki idzie do modelu właściciela bez
+# roli koordynatora (przebiegi.py: `payload.czat`, instrukcja CZAT w ciele `/v1/runs`).
+MIGRACJA_3 = """
+ALTER TABLE watki ADD COLUMN czat INTEGER NOT NULL DEFAULT 0;
+"""
+
+MIGRACJE: tuple[str, ...] = (MIGRACJA_1, MIGRACJA_2, MIGRACJA_3)   # migracja n = MIGRACJE[n - 1]; nowe tylko na końcu
 
 # kolumny JSON i logiczne każdej tabeli (dekodowane przy odczycie, kodowane przy zapisie)
 JSON_POLA = {
@@ -257,7 +263,7 @@ JSON_POLA = {
     "przekazy": {"pliki": []},
 }
 BOOL_POLA = {
-    "watki": ("przypiety", "archiwum"),
+    "watki": ("przypiety", "archiwum", "czat"),
     "przebiegi": ("nadzorowany", "odlaczony", "stop_lokalny"),
     "przekazy": ("spoznione",),
     "sesje": ("przypieta",),
@@ -522,7 +528,8 @@ class Rozmowy:
         return d
 
     def utworz_watek(self, *, tytul: str = "", rodzaj: str = "zwykly", koordynator: str = "jarvo",
-                     kanal: str | None = None, tytul_zrodlo: str | None = None, at: float | None = None) -> dict:
+                     kanal: str | None = None, tytul_zrodlo: str | None = None, at: float | None = None,
+                     czat: bool = False) -> dict:
         teraz = self.zegar() if at is None else at
         tytul = str(tytul or "")[:TYTUL_MAX]
         wid = nowe_id("w", teraz)
@@ -531,6 +538,8 @@ class Rozmowy:
             c.execute("INSERT INTO watki (id, tytul, tytul_zrodlo, tytul_szukaj, rodzaj, koordynator, kanal, "
                       "utworzony_at, aktywnosc_at, przeczytane_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                       (wid, tytul, zrodlo, zloz(tytul), rodzaj, koordynator, kanal, teraz, teraz, teraz))
+            if czat:                        # kolumna z migracji 3 (zwykła rozmowa)
+                c.execute("UPDATE watki SET czat = 1 WHERE id = ?", (wid,))
         return self.watek(wid)
 
     def watek(self, wid: str) -> dict | None:
@@ -1055,6 +1064,16 @@ class Rozmowy:
                 "ORDER BY p.stan = 'czeka_na_zgode' DESC, at DESC LIMIT ?", (od, max(1, min(int(limit), 20)))).fetchall()
         return [{"rodzaj": "zgoda" if r["stan"] == "czeka_na_zgode" else "blad", "przebieg": r["id"], "agent": r["agent"],
                  "watek": r["watek_id"], "tytul": r["tytul"], "at": r["at"]} for r in rows]
+
+    def watki_z_odpowiedzia(self, *, przed: float, ile: int) -> int:
+        """Ile wątków (najwyżej `ile`, bez prób agenta i zwykłych rozmów) założonych przed `przed` ma choć jedną
+        skończoną turę agenta (`gotowe`): instalacja z historią pracy nie dostaje zachęt pierwszej sesji
+        (aplikacja.Gotowosc.historia)."""
+        with self._odczyt() as c:
+            return int(c.execute(
+                "SELECT count(*) FROM (SELECT 1 FROM watki w WHERE w.rodzaj != 'test' AND w.czat = 0 AND w.utworzony_at < ? "
+                "AND EXISTS (SELECT 1 FROM przebiegi p WHERE p.watek_id = w.id AND p.stan = 'gotowe') LIMIT ?)",
+                (przed, max(1, int(ile)))).fetchone()[0])
 
     # ------------------------------------------------------------------------------------------- sprzątanie, zdrowie
     def sprzataj(self) -> dict:
