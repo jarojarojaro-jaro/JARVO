@@ -2319,6 +2319,25 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-ust-probka { width: 10px; height: 10px; box-shadow: inset 0 0 0 1px var(--j-linia-mocna); }
 .j-wybor button[aria-checked="true"] .j-ust-probka { box-shadow: 0 0 0 1px var(--j-akcent-na); }
 .j-ust .j-polecenie { margin-top: 8px; }
+/* Użycie: wiersz na konto (nazwa z planem, okna 5 h i tygodnia z paskiem); Eksport: pola wyboru w wierszach */
+.j-uz, .j-eks { list-style: none; }
+.j-uz-k { display: grid; grid-template-columns: minmax(140px, 1fr) repeat(2, minmax(0, 1.4fr)); gap: 10px 20px; align-items: start; padding: 14px 16px; }
+.j-uz-k + .j-uz-k, .j-eks li + li { box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-uz-n, .j-eks-l span { display: grid; min-width: 0; }
+.j-uz-n b, .j-eks-l b { font-size: 14px; font-weight: 600; color: var(--j-tekst); }
+.j-uz-n small, .j-uz-o small, .j-eks-l small { font-size: 12.5px; color: var(--j-tekst-2); overflow-wrap: anywhere; }
+.j-uz-bez { grid-column: 2 / -1; font-size: 13px; color: var(--j-tekst-2); }
+.j-uz-stan { align-self: center; font-size: 12.5px; color: var(--j-tekst-2); }
+.j-uz-o { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 13px; color: var(--j-tekst-2); }
+.j-uz-o b { font: 600 13px var(--j-font-mono); color: var(--j-tekst); font-variant-numeric: tabular-nums; }
+.j-uz-pasek { grid-column: 1 / -1; height: 5px; background: var(--j-linia-2); overflow: hidden; }
+.j-uz-pasek i { display: block; height: 100%; background: var(--j-tekst); }
+.j-uz-o small { grid-column: 1 / -1; }
+.j-uz-o.is-duzo b { color: var(--j-uwaga); } .j-uz-o.is-duzo i { background: var(--j-uwaga); }
+.j-uz-o.is-blad b { color: var(--j-blad); } .j-uz-o.is-blad i { background: var(--j-blad); }
+.j-eks-l { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 16px; cursor: pointer; }
+.j-eks-l:hover { background: var(--j-tlo-hover); }
+.j-eks-l input { width: 18px; height: 18px; flex: none; accent-color: var(--j-akcent); }
 @container app (max-width: 1023px) {
   .j-ust, .j-ust.is-szeroka { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .j-ust[data-widok="lista"] .j-sz-glowna, .j-ust[data-widok="sekcja"] .j-sz-nav { display: none; }
@@ -2326,6 +2345,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-ust-sw { width: 48px; height: 28px; border-radius: 14px; }
   .j-ust-sw > span { width: 20px; height: 20px; }
   .j-ust-sw[aria-checked="true"] > span { transform: translateX(20px); }
+  .j-uz-k { grid-template-columns: minmax(0, 1fr); }
+  .j-uz-bez { grid-column: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .j-ust-sw > span { transition: none; } }
 /* @@pakiet rdzen */

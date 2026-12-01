@@ -932,6 +932,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   | `GET /rozmowy/<id>/krok?ref=&wiecej=0\|1` | szczegóły jednego kroku dopiero po jego rozwinięciu (oś ich nie niesie): argumenty (polecenie, plik, wzorzec…), myśl i tekst modelu tuż przed wywołaniem, wynik (60 linii / 4 KB, po „Pokaż więcej” do 64 KB), diff edycji, kod wyjścia, czas. Tylko z zapisu sesji: omp z offsetów czytnika (`czytnik_omp.szczegoly`, dwie linie pliku, bez skanowania), Hermes z linii członka tego wątku (`scalanie.krok_hermesa`, `reasoning` wiersza). Redakcja `ochrona.utajnij_krok` przed przycięciem; krok przy pliku z poświadczeniami (`.env`, `auth.json`, `~/.ssh`…) bez wyniku i treści zapisu. Adres spoza wątku = 404, odczyt tylko z panelu (`Sec-Fetch-Site`) |
   | `POST /rozmowy/<id>/wiadomosci {tekst, klucz, zalaczniki, obrazy, adresaci?, tryb_kolejki?}` | wysyłka (202): wpis właściciela i przebieg na adresata; ten sam `klucz` = ten sam wpis; wątek w koszu = 409 `w_koszu`, usunięty = 404, także gdy DELETE przyszedł w trakcie sprawdzania wysyłki (silnik czyta wątek na nowo przed zapisem obrazów, steerem i wpisem) |
   | `GET /rozmowy/<id>/eksport` | cała rozmowa jako plik Markdown do pobrania (`rozmowa-<tytuł ASCII>.md`, `Content-Disposition: attachment`): teksty, ścieżki plików, kroki w jednej linii, notatki kursywą; całość przez `ochrona.utajnij`, najwyżej 100 stron osi |
+  | `GET /eksport/rozmowy?rozmowcy=<klucz>,…&agenci=<profil>,…&pozostale=1` | Ustawienia › Eksport: stałe rozmowy wybranych rozmówców, zwykłe rozmowy z wybranymi agentami (członkowie wątku) i przy `pozostale=1` wszystkie zwykłe rozmowy (z Archiwum, bez kosza), każda raz. Jedna rozmowa = ten sam plik `.md` co wyżej; więcej = `rozmowy-jarvo-<RRRR-MM-DD>.zip` z plikiem `.md` na rozmowę (`rozmowa-<tytuł ASCII>.md`, powtórka z `-2`, `-3`: nazwy bezpieczne na Windows), składany w pliku tymczasowym na dysku i wysyłany kawałkami po 64 KB; pusty wybór = 422 `pusto`, odczyt tylko z panelu (`Sec-Fetch-Site`) |
   | `GET /agenci` | agenci aplikacji: nazwa, uchwyt, aliasy wzmianek, opis (z `JARVO_E2E=1` także testowi); źródło listy „Do:” i podpowiedzi `@` |
   | `GET /przebiegi/<id>`, `POST …/stop`, `…/anuluj`, `…/wyslij-teraz`, `…/zgoda {wybor, request_id}`, `…/dopisz {tekst, klucz?}`, `…/ponow` | przebieg i sterowanie nim |
   | `GET /karty?id=t_a,t_b` | karty pracy wątku (`hq/plugin/karty.py`, najwyżej 40): `etap` (`czeka`, `pracuje`, `do_oceny`, `ocena`, `poprawki`, `zablokowana`, `gotowe`, `porzucona`), `agent` (wykonawca, nie sędzia, któremu karta przeszła), `od`/`koniec`, `notatka` (heartbeat), `teraz` (ostatni krok sesji pracownika), `podsumowanie` (co zrobił wykonawca), `ocena` (werdykt sędziego), `pliki` (artefakty), `proby`, `powod` (blokada); teksty przez `ochrona.utajnij` |
@@ -1323,7 +1324,8 @@ innych kanałów etap 6.
   (`Strumien` w `11-strumien.js` skleja `przebieg.delta` i `przebieg.krokd` do `requestAnimationFrame`, z zapasem `setTimeout` 100 ms, bo
   schowana karta wstrzymuje klatki, a każda inna ramka najpierw wpisuje czekające delty). Bloki kodu z **Kopiuj**; globalny styl `code` Hermesa jest
   zresetowany pod `.jarvo-app`.
-- **Eksport**: menu wątku → **Eksportuj (Markdown)** pobiera `GET /rozmowy/<id>/eksport` (sekcja 2e) jako plik.
+- **Eksport**: menu wątku → **Eksportuj (Markdown)** pobiera `GET /rozmowy/<id>/eksport` (sekcja 2e) jako plik; wiele
+  rozmów naraz: Ustawienia › Eksport (sekcja „Ustawienia › Użycie i Eksport”).
 - **Szuflada ustawień** (`61-szuflada.js`, adres `#/…?u=<sekcja>[/<pod>]`, Ctrl/⌘+,; wersja minimalna ze spec §15.1, żeby
   po schowaniu menu Hermesa nic nie zostało bez wejścia): **Połączenia** (Klucze `/env` i Modele `/models` Hermesa
   w ramce z `data-jarvo-embed`, bez menu Hermesa, z **Otwórz w pełnym oknie**; Esc w ramce zamyka szufladę),
@@ -1526,10 +1528,42 @@ innych kanałów etap 6.
 
 W stopce bloczka wpisywania, obok pierścienia kontekstu: limit konta, na którym pracuje rozmówca (`dostawca` z licznika:
 Hermes z modelu profilu, omp z prefiksu modelu), dwa cienkie paski 5 h i tygodnia z procentami, od 80% bursztyn, od 95%
-czerwień; klik = wysuwka z planem i czasem odnowienia. Konta: Command Code z kluczem profilu jarvo (z planem
-z subskrypcji) i konta z `omp usage --json` (np. Claude); dostawca floty z omp odpada. Serwer (`hq/plugin/limity.py`,
-`GET /limity`) pyta źródła najwyżej raz na 30 s, karta trzyma jedną odpowiedź dla wszystkich rozmów i odświeża ją co
-30 s; otwarcie wysuwki limitu i powrót do karty pytają z `?swieze=1` (stan nie starszy niż 5 s).
+czerwień; klik = wysuwka z planem i czasem odnowienia. Serwer (`hq/plugin/limity.py`, `GET /limity`) pyta źródła
+najwyżej raz na 30 s, przeglądarka trzyma jedną odpowiedź dla wszystkich rozmów i odświeża ją co 30 s; otwarcie
+wysuwki limitu i powrót do panelu pytają z `?swieze=1` (stan nie starszy niż 5 s). Odpowiedź: `{dostawcy, konta,
+czas}`; konto = `{id, nazwa, plan, okna: [{id: 5h|7d, procent, reset}], konto?, model?}` (`konto`: nazwa konta albo
+adres skrócony do dwóch znaków przed @, `model`: gdy dostawca nie podaje liczb). Pasek bierze `dostawcy` (konta floty
+i omp z oknami, jak przed 1.12), Ustawienia › Użycie bierze `konta` (każde konto, także Grok i Gemini).
+
+Źródła kont, każde konto raz:
+
+| Dostawca | Skąd | Liczby |
+|---|---|---|
+| Command Code (konto floty) | klucz `COMMANDCODE_API_KEY` profilu jarvo, `GET /alpha/billing/credits` i `/subscriptions` | okna 5 h i tygodnia, plan (np. GOAT) |
+| ChatGPT i inni dostawcy floty | `fetch_account_usage` Hermesa (logowanie w panelu); ChatGPT także wtedy, gdy flota pracuje na innym dostawcy | okna Session i Weekly; dostawca bez nich (np. klucz OpenRouter) = „podłączone, dostawca nie podaje zużycia” |
+| Claude i inne konta omp | `omp usage --json` (omp trzyma poświadczenia) | okna 5h i 7d konta, plan, konto (adres skrócony); konto bez tych okien = bez liczb; dostawca floty z omp odpada |
+| Grok Build | `grok models` (logowanie i domyślny model, bez zużycia limitu), `grok usage --json` | limit planu tylko przy usłudze w tle Groka (bez niej `grok usage` kończy się błędem, a pliki stanu Groka limitu nie mają): zwykle „zalogowany, model X” |
+| Gemini przez agy | wyjście `agy-konta stan`, grupa „Gemini Models” każdego konta (plików kont Jarvo nie czyta) | okna 5 h i tygodnia; agy podaje, ile limitu zostało, więc zużycie = 100 minus ta liczba; konto, które nie odpowiada, odpada |
+
+Grok i agy są opcjonalne: brak programu = brak wiersza. Biegną w wątku tła (`limity.WTle`, program najwyżej 60 s),
+a odpowiedź czeka na nie najwyżej 3 s; wolniejszy program daje wynik poprzedniego biegu, a świeży przychodzi
+z następną odpowiedzią.
+
+### Ustawienia › Użycie i Eksport
+
+- **Użycie** (`#/ustawienia/uzycie`, `SekcjaUzycie` w `62-ustawienia.js`): wiersz na każde konto z `konta` (nazwa
+  dostawcy, plan i konto bez pełnego adresu), okna 5 h i tygodnia z procentem, paskiem (od 80% bursztyn, od 95%
+  czerwień) i czasem odnowienia; bez liczb jedno zdanie („Podłączone, dostawca nie podaje zużycia.” albo „Zalogowany,
+  model X.”). **Odśwież** pyta z `?swieze=1`, obok godzina stanu. Świeża instalacja z samym ChatGPT ma jeden wiersz.
+- **Eksport** (`#/ustawienia/eksport`, `SekcjaEksport`): pola wyboru z danych instalacji: rozmówcy (stała rozmowa,
+  `GET /rozmowcy`) i agenci spoza rozmówców (rozmowy, w których brali udział, `GET /agenci`, bez agentów testowych
+  i w archiwum), skróty **Tylko Jarvo** (rozmówca albo agent `kind: orchestrator`; zdejmuje też pozostałe rozmowy)
+  i **Wszyscy**, pole **Także pozostałe rozmowy** (zwykłe rozmowy spoza stałych rozmówców, także z Archiwum).
+  **Pobierz** = jedno pobranie `GET /eksport/rozmowy` (sekcja 2e): jedna rozmowa to plik `.md`, więcej to ZIP.
+- Obie sekcje mają układ pozostałych (szeroko w kolumnie treści, na telefonie jedna kolumna i wiersze 48 px), teksty
+  PL i EN, kod i style w pakiecie „ustawienia” (w rdzeniu tylko wspólne pobieranie pliku `plikApi` w `10-api.js`),
+  natywne pola wyboru i przyciski (Tab, Spacja, Enter), stan („Sprawdzam konta…”, „Przygotowuję plik…”) w
+  `role="status"`.
 
 ### Oś floty (`#/os`)
 

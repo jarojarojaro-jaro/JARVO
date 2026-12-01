@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import secrets
 import sqlite3
 
@@ -628,6 +629,60 @@ def test_eksport_md_czysty():
     assert "**Web** ·" in t and "i 2 więcej_" in t and "_Starsza część rozmowy" in t
     assert tr.nazwa_pliku_eksportu("Strona dla piekarni Złoty Kłos!") == "rozmowa-strona-dla-piekarni-zloty-klos.md"
     assert tr.nazwa_pliku_eksportu("„…”") == "rozmowa.md"
+
+
+def test_nazwy_plikow_archiwum_czytelne_i_bezpieczne_na_windows():
+    """Polskie znaki po ASCII, powtórzony tytuł z „-2”, pusty tytuł i nazwa zastrzeżona Windows z przedrostkiem."""
+    nazwy = T.trasy.nazwy_plikow_eksportu(["Złoty Kłos", "ZŁOTY  kłos!", "", "„…”", "CON", "Żółć: a/b\\c?*"])
+    assert nazwy == ["rozmowa-zloty-klos.md", "rozmowa-zloty-klos-2.md", "rozmowa.md", "rozmowa-2.md", "rozmowa-con.md",
+                     "rozmowa-zolc-a-b-c.md"]
+    assert all(re.fullmatch(r"rozmowa(-[a-z0-9]+)*(-\d+)?\.md", n) for n in nazwy)
+
+
+def test_eksport_wielu_rozmow(swiat):
+    """Ustawienia › Eksport: wybrani rozmówcy (stały wątek), agenci (zwykłe wątki z nimi) i pozostałe rozmowy; jedna
+    rozmowa = plik .md, więcej = ZIP z plikiem .md na rozmowę; kosz pomijany; odczyt tylko z panelu."""
+    import io
+    import zipfile
+    swiat.sil.db.zsynchronizuj_rozmowcow([{"klucz": "f:jarvo", "zrodlo": "flota", "zaplecze": "hermes", "profil": "jarvo",
+                                           "nazwa": "Jarvo", "kolejnosc": 1}])
+    a = swiat.nowy("@teste2ea pierwsza prośba")
+    b = swiat.nowy("@teste2eb druga prośba")
+    for out in (a, b):
+        swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+        assert swiat.k.patch(f"{P}/rozmowy/{out['watek']['id']}", json={"tytul": "Złoty Kłos"}).status_code == 200
+    url = f"{P}/eksport/rozmowy"
+
+    r = swiat.k.get(url, params={"rozmowcy": "f:jarvo"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/markdown")
+    assert r.headers["content-disposition"] == 'attachment; filename="rozmowa-jarvo.md"' and r.text.startswith("# Jarvo\n")
+    r = swiat.k.get(url, params={"agenci": "test-e2e-a"})
+    assert r.headers["content-disposition"] == 'attachment; filename="rozmowa-zloty-klos.md"'
+    assert "Odpowiedź: pierwsza prośba" in r.text and "druga" not in r.text
+
+    def archiwum(params):
+        r = swiat.k.get(url, params=params)
+        assert r.status_code == 200 and r.headers["content-type"] == "application/zip", r.text
+        assert re.fullmatch(r'attachment; filename="rozmowy-jarvo-\d{4}-\d{2}-\d{2}\.zip"', r.headers["content-disposition"])
+        assert r.headers["cache-control"] == "no-store" and int(r.headers["content-length"]) == len(r.content)
+        z = zipfile.ZipFile(io.BytesIO(r.content))
+        return {n: z.read(n).decode("utf-8") for n in z.namelist()}
+
+    pliki = archiwum({"rozmowcy": "f:jarvo,s:nie-ma", "agenci": "test-e2e-a,test-e2e-b"})
+    assert list(pliki) == ["rozmowa-jarvo.md", "rozmowa-zloty-klos.md", "rozmowa-zloty-klos-2.md"]
+    assert all(t.startswith("# ") for t in pliki.values())
+    assert "druga prośba" in pliki["rozmowa-zloty-klos.md"] and "pierwsza prośba" in pliki["rozmowa-zloty-klos-2.md"]
+    assert list(archiwum({"pozostale": "1"})) == ["rozmowa-zloty-klos.md", "rozmowa-zloty-klos-2.md"]   # bez rozmówcy
+
+    assert swiat.k.delete(f"{P}/rozmowy/{b['watek']['id']}").status_code == 204                      # kosz odpada
+    r = swiat.k.get(url, params={"pozostale": "1"})
+    assert r.headers["content-type"].startswith("text/markdown") and "pierwsza prośba" in r.text
+    r = swiat.k.get(url, params={"agenci": "test-e2e-b"})
+    assert r.status_code == 422 and r.json()["blad"]["kod"] == "pusto"
+    assert swiat.k.get(url).status_code == 422
+    for skad in ("same-site", "cross-site"):
+        r = swiat.k.get(url, params={"pozostale": "1"}, headers={"sec-fetch-site": skad})
+        assert r.status_code == 403 and r.json()["blad"]["kod"] == "csrf"
 
 
 def test_agenci_z_uchwytami_i_testowymi(swiat):

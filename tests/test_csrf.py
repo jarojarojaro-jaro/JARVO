@@ -203,8 +203,12 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         # Aktualizacje (raporty.py lista, kalendarz): odczyt archiwum raportów; brak pliku = pusta lista (archiwum
         # zakłada silnik)
         "/raporty", "/raporty/kalendarz",
-        # limity planów (limity.py): `omp usage --json`, wynik w pamięci procesu, bez zapisu panelu
+        # limity planów (limity.py): `omp usage --json`, `grok models`, `agy-konta stan`, wynik w pamięci procesu,
+        # bez zapisu panelu
         "/limity",
+        # eksport wybranych rozmów (trasy_rozmow.py): odczyt rozmowy.db i sesji; ZIP w pliku tymczasowym, który znika
+        # po wysłaniu
+        "/eksport/rozmowy",
         # REACTOR (plugin_api.py): przekazuje odczyt monitora serwera GPU (tunel Kernela), bez zapisu
         "/reactor",
         # oś floty (os_floty.py lista, wpis): os-floty.db tylko do odczytu (mode=ro); bazę pisze zbieracz silnika

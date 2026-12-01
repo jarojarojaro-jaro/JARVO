@@ -6,7 +6,9 @@ więc każda trasa zapisu dostaje ochronę CSRF z `ochrona.Trasa`).
 - Szczegóły kroku: `GET /rozmowy/{id}/krok?ref=<adres kroku z osi>&wiecej=0|1` (argumenty, myśl, wynik; tylko to, co
   już jest w zapisie sesji: omp z offsetów czytnika, Hermes z linii członka wątku; `ochrona.utajnij_krok`, krok przy
   pliku z poświadczeniami bez wyniku, przycięte jak `scalanie.WIDOK_KROKU`); obcy adres albo krok spoza wątku = 404.
-- Eksport: `GET /rozmowy/{id}/eksport` (cała oś jako plik Markdown, przez `ochrona.utajnij`); agenci: `GET /agenci`.
+- Eksport: `GET /rozmowy/{id}/eksport` (cała oś jako plik Markdown, przez `ochrona.utajnij`), `GET /eksport/rozmowy`
+  (Ustawienia › Eksport: wybrani rozmówcy, agenci i pozostałe rozmowy; jedna = plik .md, więcej = ZIP z pliku
+  tymczasowego, plik .md na rozmowę); agenci: `GET /agenci`.
 - Podagenci w tle: `GET /rozmowy/{id}/podagenci` (delegacje `deleg_…` z kroków przebiegów wątku z ostatnich 24 h ze
   stanem zadań z manifestów `profiles/<agent>/cache/delegation/live/<id>/`), `GET /rozmowy/{id}/podagenci/{deleg}/{nr}`
   (ostatnie 40 linii `task-<nr>.log` przez `ochrona.utajnij`; delegacja spoza wątku albo plik poza jej katalogiem = 404).
@@ -58,7 +60,9 @@ import os
 import time
 import re
 import sqlite3
+import tempfile
 import unicodedata
+import zipfile
 from collections import deque
 from pathlib import Path
 from types import SimpleNamespace
@@ -190,17 +194,60 @@ async def czytaj_cialo(request: Request, model: type[_Model], *, maks: int = CIA
 # ----------------------------------------------------------------------------------------------- eksport
 
 EKSPORT_STRON = 100                # najwyżej 100 stron osi po 200 pozycji (20 000 pozycji)
+EKSPORT_KAWALEK = 64 * 1024        # ZIP wielu rozmów idzie do przeglądarki z pliku tymczasowego po tyle bajtów
 _ETYKIETY_EKSPORTU = {"system": "", "kompresja": "", "luka": "", "dostawa": "Wynik w tle: ", "budzenie": "Powrót z pracą: ",
                       "dopisano": "Dopisane do trwającej pracy: ", "obca": "Wiadomość spoza aplikacji: ",
                       "blad_tury": "Tura się nie udała: ", "przekazanie": "Przekazanie: "}
 
 
 def nazwa_pliku_eksportu(tytul: str) -> str:
-    """„Strona dla piekarni Złoty Kłos” → „rozmowa-strona-dla-piekarni-zloty-klos.md” (ASCII, do 60 znaków)."""
+    """„Strona dla piekarni Złoty Kłos” → „rozmowa-strona-dla-piekarni-zloty-klos.md” (ASCII, do 60 znaków: czytelna
+    i bezpieczna na Windows, bez znaków zakazanych i nazw zastrzeżonych, bo zawsze z przedrostkiem „rozmowa”)."""
     s = unicodedata.normalize("NFKD", (tytul or "").replace("ł", "l").replace("Ł", "L"))
     s = "".join(c for c in s if not unicodedata.combining(c)).encode("ascii", "ignore").decode().lower()
     s = "-".join("".join(c if c.isalnum() else " " for c in s).split())[:60].strip("-")
     return f"rozmowa-{s}.md" if s else "rozmowa.md"
+
+
+def nazwy_plikow_eksportu(tytuly: list[str]) -> list[str]:
+    """Nazwy plików archiwum, każda raz (Windows nie odróżnia wielkości liter, a nazwy i tak są małymi): powtórka
+    dostaje „-2”, „-3”…"""
+    zajete: set[str] = set()
+    out = []
+    for t in tytuly:
+        baza = nazwa_pliku_eksportu(t)[:-3]
+        nazwa, i = f"{baza}.md", 2
+        while nazwa in zajete:
+            nazwa, i = f"{baza}-{i}.md", i + 1
+        zajete.add(nazwa)
+        out.append(nazwa)
+    return out
+
+
+def watki_eksportu(db, *, rozmowcy: set[str], agenci: set[str], pozostale: bool) -> list[dict]:
+    """Wątki wybrane do eksportu (Ustawienia › Eksport), każdy raz: stałe wątki wybranych rozmówców (klucze
+    `rozmowcy`), potem zwykłe wątki (z Archiwum, bez kosza i wątków próbnych): z którymś z `agenci` wśród członków,
+    a przy `pozostale` wszystkie. Kolejność: rozmówcy jak w pasku, wątki od najnowszej aktywności."""
+    out, byly = [], set()
+    for r in db.rozmowcy():
+        w = db.watek(r["watek_id"]) if r["klucz"] in rozmowcy and r.get("watek_id") else None
+        if w and not w.get("usuniety_at") and w["id"] not in byly:
+            byly.add(w["id"])
+            out.append(w)
+    if not (agenci or pozostale):
+        return out
+    for filtr in ("rozmowy", "archiwum"):
+        przed = None
+        while True:
+            strona, przed = db.lista(filtr=filtr, limit=50, przed=przed)
+            for w in strona:
+                if w.get("rozmowca") or w["id"] in byly or not (pozostale or agenci & set(w.get("czlonkowie") or ())):
+                    continue
+                byly.add(w["id"])
+                out.append(w)
+            if not przed:
+                break
+    return out
 
 
 def eksport_md(tytul: str, pozycje: list[dict], nazwy: dict[str, str], *, teraz: float,
@@ -919,24 +966,69 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             raise nie_ma
         return {"linie": ochrona.utajnij("\n".join(linie)).split("\n") if linie else []}
 
+    def md_watku(sil, w: dict) -> str:
+        """Cała rozmowa jako Markdown (najwyżej EKSPORT_STRON stron osi, z jednego odczytu historii)."""
+        pozycje = m.scalanie.pozycje_eksportu(
+            sil.db, sil.czytnik, w["id"], limit=EKSPORT_STRON * m.scalanie.LIMIT_MAKS, budzenia=m.budzenia,
+            etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik, omp_os=lambda r: omp_os(sil, r))
+        return eksport_md(w.get("tytul") or "", pozycje, nazwy(), teraz=zegar(), utajnij=ochrona.utajnij)
+
+    def plik_md(w: dict, tresc: str) -> Response:
+        return Response(tresc.encode("utf-8"), media_type="text/markdown; charset=utf-8", headers={
+            "Content-Disposition": f'attachment; filename="{nazwa_pliku_eksportu(w.get("tytul") or "")}"',
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
     @trasa("GET", "/rozmowy/{wid}/eksport")
     @obsluga
     async def eksport_rozmowy(wid: str, request: Request):
-        """Cała rozmowa jako plik Markdown do pobrania (najwyżej EKSPORT_STRON stron osi, z jednego odczytu historii)."""
+        """Cała rozmowa jako plik Markdown do pobrania."""
         tylko_ta_strona(request)
         sil = s()
         w = await watek_lub_404(sil, wid)
+        return plik_md(w, await asyncio.to_thread(md_watku, sil, w))
 
-        def zbierz() -> str:
-            pozycje = m.scalanie.pozycje_eksportu(
-                sil.db, sil.czytnik, w["id"], limit=EKSPORT_STRON * m.scalanie.LIMIT_MAKS, budzenia=m.budzenia,
-                etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik, omp_os=lambda r: omp_os(sil, r))
-            return eksport_md(w.get("tytul") or "", pozycje, nazwy(), teraz=zegar(), utajnij=ochrona.utajnij)
+    def archiwum_eksportu(sil, watki: list[dict]):
+        """ZIP z plikiem Markdown na rozmowę w pliku tymczasowym (na dysku, nie w pamięci; znika po zamknięciu):
+        rozmowa po rozmowie, więc w pamięci jest naraz tylko jedna."""
+        plik_zip = tempfile.TemporaryFile()
+        try:
+            with zipfile.ZipFile(plik_zip, "w", zipfile.ZIP_DEFLATED) as z:
+                for w, nazwa in zip(watki, nazwy_plikow_eksportu([w.get("tytul") or "" for w in watki])):
+                    z.writestr(nazwa, md_watku(sil, w).encode("utf-8"))
+            rozmiar = plik_zip.tell()
+            plik_zip.seek(0)
+            return plik_zip, rozmiar
+        except BaseException:
+            plik_zip.close()
+            raise
 
-        tresc = await asyncio.to_thread(zbierz)
-        nazwa = nazwa_pliku_eksportu(w.get("tytul") or "")
-        return Response(tresc.encode("utf-8"), media_type="text/markdown; charset=utf-8", headers={
-            "Content-Disposition": f'attachment; filename="{nazwa}"',
+    def kawalki(plik_zip):
+        try:
+            while kawalek := plik_zip.read(EKSPORT_KAWALEK):
+                yield kawalek
+        finally:
+            plik_zip.close()
+
+    @trasa("GET", "/eksport/rozmowy")
+    @obsluga
+    async def eksport_wielu(request: Request):
+        """Wybrane rozmowy jednym pobraniem (Ustawienia › Eksport): `rozmowcy=<klucz>,…` (stałe wątki rozmówców),
+        `agenci=<profil>,…` (zwykłe wątki z nimi), `pozostale=1` (wszystkie zwykłe wątki). Jedna rozmowa = plik .md
+        jak `GET /rozmowy/{id}/eksport`, więcej = ZIP z plikiem .md na rozmowę, wysyłany z pliku tymczasowego kawałkami."""
+        tylko_ta_strona(request)
+        sil = s()
+        q = request.query_params
+        lista = lambda k: {x.strip() for x in (q.get(k) or "").split(",") if x.strip()}   # noqa: E731
+        watki = await asyncio.to_thread(watki_eksportu, sil.db, rozmowcy=lista("rozmowcy"), agenci=lista("agenci"),
+                                        pozostale=q.get("pozostale") == "1")
+        if not watki:
+            raise BladTrasy(422, "pusto", "W tym wyborze nie ma rozmów do eksportu.", "This selection has no conversations to export.")
+        if len(watki) == 1:
+            return plik_md(watki[0], await asyncio.to_thread(md_watku, sil, watki[0]))
+        plik_zip, rozmiar = await asyncio.to_thread(archiwum_eksportu, sil, watki)
+        nazwa = f"rozmowy-jarvo-{time.strftime('%Y-%m-%d', time.localtime(zegar()))}.zip"
+        return StreamingResponse(kawalki(plik_zip), media_type="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="{nazwa}"', "Content-Length": str(rozmiar),
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     @trasa("GET", "/agenci")

@@ -280,6 +280,15 @@ const zapytanieUrl = (p) => {
 };
 const kodujUrl = encodeURIComponent;
 
+// plik z trasy pluginu: {blob, nazwa} (nazwa z Content-Disposition, inaczej `zapas`); błąd jak w `zadanie`
+async function plikApi(sciezka, zapas) {
+  let r;
+  try { r = await fetch(`${basePath()}${API_ROOT}${sciezka}`, { credentials: "include", cache: "no-store", headers: authHeaders() }); } catch (_) { throw new BladApi(0, null); }
+  if (!r.ok) { let d = null; try { d = await r.json(); } catch (_) { /* nie-JSON */ } if (r.status === 401) naLogowanie(); throw new BladApi(r.status, d); }
+  const m = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "");
+  return { blob: await r.blob(), nazwa: m ? m[1] : zapas };
+}
+
 Object.assign(liveApi, {
   rozmowy: {
     lista: (p) => zadanie("GET", `/rozmowy${zapytanieUrl(p)}`),                 // {filtr, q, limit, przed}
@@ -294,15 +303,10 @@ Object.assign(liveApi, {
     wyslij: (id, cialo) => zadanie("POST", `/rozmowy/${kodujUrl(id)}/wiadomosci`, cialo, { ponawiaj: true }),
     licznik: (id) => zadanie("GET", `/rozmowy/${kodujUrl(id)}/licznik`),   // {licznik: {model, kontekst, okno, procent, wysilek, fast, …}}
     opcje: (id) => zadanie("GET", `/rozmowy/${kodujUrl(id)}/opcje`),       // {opcje: {modele, poziomy, wysilek, fast, …}}
-    eksportUrl: (id) => `${basePath()}${API_ROOT}/rozmowy/${kodujUrl(id)}/eksport`,
     // plik Markdown całej rozmowy: {blob, nazwa} (pobranie przez <a download>, nazwa z Content-Disposition)
-    async eksport(id) {
-      let r;
-      try { r = await fetch(liveApi.rozmowy.eksportUrl(id), { credentials: "include", cache: "no-store", headers: authHeaders() }); } catch (_) { throw new BladApi(0, null); }
-      if (!r.ok) { let d = null; try { d = await r.json(); } catch (_) { /* nie-JSON */ } if (r.status === 401) naLogowanie(); throw new BladApi(r.status, d); }
-      const m = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "");
-      return { blob: await r.blob(), nazwa: m ? m[1] : "rozmowa.md" };
-    },
+    eksport: (id) => plikApi(`/rozmowy/${kodujUrl(id)}/eksport`, "rozmowa.md"),
+    // Ustawienia › Eksport: {rozmowcy, agenci, pozostale} → jedna rozmowa .md albo ZIP (trasy_rozmow.py)
+    eksportWielu: (p) => plikApi(`/eksport/rozmowy${zapytanieUrl(p)}`, "rozmowy.zip"),
   },
   przebiegi: {
     wez: (id) => zadanie("GET", `/przebiegi/${kodujUrl(id)}`),

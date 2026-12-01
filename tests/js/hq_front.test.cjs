@@ -1676,4 +1676,59 @@ test("Md.granice: przyrostowo jak całość, kawałki stałego początku na pust
   });
 }
 
+// ------------------------------------------------------------------------------------------------ Ustawienia: Użycie i Eksport
+{
+  const ctx = vm.createContext({ React: {}, Zasoby: { daj() {} }, html: () => null, T, SLOWNIK, Czas, Date, Math, JSON, Set, Object, Array, String });
+  vm.runInContext(fs.readFileSync(path.join(SRC, "62-ustawienia.js"), "utf8")
+    + "\n;globalThis.U = { SEKCJE_USTAWIEN, wierszeUzycia, pozycjeEksportu, zapytanieEksportu };", ctx, { filename: "62-ustawienia.js" });
+  const U = ctx.U;
+
+  test("Ustawienia › Użycie: konta z oknami w procentach z odnowieniem, bez liczb jednym zdaniem, PL i EN", () => {
+    const ids = U.SEKCJE_USTAWIEN.map((s) => s.id);
+    assert.ok(ids.indexOf("uzycie") === ids.indexOf("model") + 1 && ids.includes("eksport"));
+    const reset = ts("2026-12-01T18:49:00");
+    const d = { dostawcy: [], czas: reset, konta: [
+      { id: "commandcode", nazwa: "Command Code", plan: "GOAT", okna: [{ id: "5h", procent: 37.4, reset }, { id: "7d", procent: 96, reset: null }] },
+      { id: "anthropic", nazwa: "Claude", plan: "Max 5x", konto: "mi…@gmail.com", okna: [{ id: "7d", procent: 81, reset: null }] },
+      { id: "grok", nazwa: "Grok", plan: null, okna: [], model: "grok-4.7" },
+      { id: "openrouter", nazwa: "OpenRouter", plan: null, okna: [] }] };
+    T.wymus = "pl";
+    const w = U.wierszeUzycia(d);
+    eq(w.map((k) => [k.nazwa, k.szczegol, k.bez]), [["Command Code", "GOAT", ""], ["Claude", "Max 5x · mi…@gmail.com", ""],
+      ["Grok", "", "Zalogowany, model grok-4.7. Dostawca nie podaje zużycia."], ["OpenRouter", "", "Podłączone, dostawca nie podaje zużycia."]]);
+    eq(w[0].okna.map((o) => [o.etykieta, o.p, o.poziom]), [["5 godzin", 37, ""], ["Tydzień", 96, "is-blad"]]);
+    assert.strictEqual(w[0].okna[0].reset, `odnowi się ${Czas.data(reset)}, 18:49`);
+    assert.strictEqual(w[0].okna[1].reset, "");
+    assert.strictEqual(w[1].okna[0].poziom, "is-duzo");
+    eq(U.wierszeUzycia({ dostawcy: [d.konta[0]] }).map((k) => k.nazwa), ["Command Code"]);    // serwer bez `konta`
+    eq(U.wierszeUzycia(null), []);
+    T.wymus = "en";
+    eq(U.wierszeUzycia(d).slice(2).map((k) => k.bez), ["Signed in, model grok-4.7. The provider does not report usage.",
+      "Connected, the provider does not report usage."]);
+    assert.strictEqual(U.wierszeUzycia(d)[0].okna[0].etykieta, "5 hours");
+    // teksty obu sekcji: nazwa i opis w obu językach, bez myślników i słów spoza słownika aplikacji
+    for (const jezyk of ["pl", "en"]) {
+      for (const k of Object.keys(SLOWNIK[jezyk]).filter((x) => /^(uz|eks)\.|^ust\.(uzycie|eksport)/.test(x))) {
+        const t = SLOWNIK[jezyk][k];
+        assert.ok(typeof t === "string" && t && !/[—–]|kart[aęy]|tablic|worker/i.test(t), `${jezyk} ${k}`);
+        assert.ok(typeof SLOWNIK[jezyk === "pl" ? "en" : "pl"][k] === "string", `${k} w obu językach`);
+      }
+    }
+    T.wymus = "pl";
+  });
+
+  test("Ustawienia › Eksport: rozmówcy i agenci z danych instalacji, „Tylko Jarvo”, zapytanie trasy", () => {
+    const rozmowcy = [{ klucz: "f:jarvo", zaplecze: "hermes", cel: "jarvo" }, { klucz: "s:kernel", zaplecze: "omp", cel: "kernel" }];
+    const agenci = [{ name: "jarvo", rodzaj: "orchestrator" }, { name: "jarvo-web", rodzaj: "specialist" },
+      { name: "test-e2e-a", rodzaj: "test", test: true }, { name: "stary", rodzaj: "specialist", stan: "archiwum" }];
+    const p = U.pozycjeEksportu(rozmowcy, agenci);
+    eq(p.map((x) => [x.klucz, x.jarvo]), [["r:f:jarvo", true], ["r:s:kernel", false], ["a:jarvo-web", false]]);
+    // bez stałej rozmowy z Jarvem (rozmówcy jeszcze nie przyszli) Jarvo jest na liście jako agent
+    eq(U.pozycjeEksportu([], agenci).map((x) => [x.klucz, x.jarvo]), [["a:jarvo", true], ["a:jarvo-web", false]]);
+    eq(U.zapytanieEksportu(new Set(["r:f:jarvo", "a:jarvo-web", "r:s:kernel"]), true),
+      { rozmowcy: "f:jarvo,s:kernel", agenci: "jarvo-web", pozostale: 1 });
+    eq(U.zapytanieEksportu(new Set(["r:f:jarvo"]), false), { rozmowcy: "f:jarvo", agenci: "", pozostale: null });
+  });
+}
+
 console.log(`ok ${ile}`);

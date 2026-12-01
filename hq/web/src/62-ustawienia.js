@@ -1,8 +1,9 @@
 // Strona Ustawień (centrum §2.4, docs/HQ.md „Aplikacja”): #/ustawienia[/<sekcja>[/<pod>]], wejście kołem zębatym,
 // Ctrl/⌘+, i pozycją pod rozmówcami. Sekcje: Rozmówcy (kafle; z Telegramem także lustro), Model (Klucze i Modele jako
-// osadzone strony Hermesa), Telegram (tematy, tylko odczyt; sekcja tylko przy włączonym Telegramie), Powiadomienia, Dostęp (panel w sieci, tylko odczyt),
-// Wygląd (motyw i palety Fosforu), Język, Zespół, System (aktualizacja, wylogowanie, klasyczny panel, wersja,
-// skróty) i Stara Baza. Szeroko: nawigacja z lewej i treść; na telefonie (390 px) lista sekcji, potem sekcja z „Wróć”.
+// osadzone strony Hermesa), Użycie (konta modeli i ich limity), Telegram (tematy, tylko odczyt; sekcja tylko przy
+// włączonym Telegramie), Powiadomienia, Dostęp (panel w sieci, tylko odczyt), Wygląd (motyw i palety Fosforu), Język,
+// Zespół, Eksport (rozmowy do pobrania), System (aktualizacja, wylogowanie, klasyczny panel, wersja, skróty) i Stara
+// Baza. Szeroko: nawigacja z lewej i treść; na telefonie (390 px) lista sekcji, potem sekcja z „Wróć”.
 
 /* === Teksty Ustawień w obu językach z pakietem „ustawienia” (28.11: poza rdzeniem, budżet gzip) === */
 Object.assign(SLOWNIK.pl, {
@@ -33,6 +34,16 @@ Object.assign(SLOWNIK.pl, {
   "ust.dostep_czeka": "Panel w sieci uruchamia się", "ust.dostep_brak": "Brak danych o dostępie",
   "ust.dostep_klucz": "Klucz jednorazowy do logowania z telefonu wydasz poleceniem:",
   "ust.paleta": "Paleta", "ust.paleta_opis": "Fosfor to monochromatyczny terminal z 1982 roku: jeden kolor na ciemnym tle.",
+  "ust.uzycie": "Użycie", "ust.uzycie_opis": "Podłączone konta modeli i ile limitu już zużyły.",
+  "uz.wczytuje": "Sprawdzam konta…", "uz.sprawdzone": "Stan z {godzina}", "uz.bez_liczb": "Podłączone, dostawca nie podaje zużycia.",
+  "uz.zalogowany": "Zalogowany, model {model}. Dostawca nie podaje zużycia.", "uz.brak": "Nie widzę podłączonego konta modelu. Podłączysz je w sekcji Model.",
+  "uz.blad": "Nie udało się sprawdzić kont. Spróbuj odświeżyć.", "uz.uwaga": "Pasek limitu pod rozmową pokazuje konto, na którym pracuje ten rozmówca.",
+  "ust.eksport": "Eksport", "ust.eksport_opis": "Rozmowy do pobrania jako pliki Markdown.",
+  "eks.kogo": "Czyje rozmowy", "eks.tylko_jarvo": "Tylko Jarvo", "eks.wszyscy": "Wszyscy", "eks.rozmowca": "stała rozmowa",
+  "eks.agent": "rozmowy, w których brał udział", "eks.pozostale": "Także pozostałe rozmowy",
+  "eks.pozostale_opis": "Rozmowy spoza stałych rozmówców, także z Archiwum. Kosz zostaje.", "eks.pobierz": "Pobierz",
+  "eks.trwa": "Przygotowuję plik…", "eks.wynik": "Jedna rozmowa to plik .md, kilka to archiwum ZIP z plikiem .md na każdą rozmowę.",
+  "eks.nic": "Zaznacz przynajmniej jedną pozycję.",
 });
 Object.assign(SLOWNIK.en, {
   "zespol.p1": "You write to Jarvo. He splits the work between the agents and makes sure it gets done.", "zespol.p2": "Want to write straight to an agent? Start the message with @handle or pick the agent in “To:”. It works for one message, the next one goes to Jarvo again.", "zespol.p3": "When an agent needs your approval, you'll see a card in the conversation and on the start screen under “Waiting for you”.",
@@ -62,18 +73,30 @@ Object.assign(SLOWNIK.en, {
   "ust.dostep_czeka": "Panel on the network is starting", "ust.dostep_brak": "No access data",
   "ust.dostep_klucz": "Issue a one-time key for signing in from a phone with:",
   "ust.paleta": "Palette", "ust.paleta_opis": "Phosphor is a monochrome 1982 terminal: one colour on a dark background.",
+  "ust.uzycie": "Usage", "ust.uzycie_opis": "Connected model accounts and how much of their limit is used.",
+  "uz.wczytuje": "Checking accounts…", "uz.sprawdzone": "As of {godzina}", "uz.bez_liczb": "Connected, the provider does not report usage.",
+  "uz.zalogowany": "Signed in, model {model}. The provider does not report usage.", "uz.brak": "No connected model account. Connect one in the Model section.",
+  "uz.blad": "Could not check the accounts. Try refreshing.", "uz.uwaga": "The limit bar under a conversation shows the account that partner works on.",
+  "ust.eksport": "Export", "ust.eksport_opis": "Conversations to download as Markdown files.",
+  "eks.kogo": "Whose conversations", "eks.tylko_jarvo": "Jarvo only", "eks.wszyscy": "Everyone", "eks.rozmowca": "standing conversation",
+  "eks.agent": "conversations they took part in", "eks.pozostale": "Other conversations too",
+  "eks.pozostale_opis": "Conversations outside the standing partners, Archive included. Trash stays out.", "eks.pobierz": "Download",
+  "eks.trwa": "Preparing the file…", "eks.wynik": "One conversation is an .md file, several are a ZIP archive with an .md file per conversation.",
+  "eks.nic": "Select at least one item.",
 });
 /* === koniec Ustawień === */
 
 const SEKCJE_USTAWIEN = [
   { id: "rozmowcy", ikona: "msg" },
   { id: "model", ikona: "cpu" },
+  { id: "uzycie", ikona: "bolt" },
   { id: "telegram", ikona: "tg" },
   { id: "powiadomienia", ikona: "alert" },
   { id: "dostep", ikona: "globe" },
   { id: "wyglad", ikona: "palette" },
   { id: "jezyk", ikona: "book" },
   { id: "zespol", ikona: "users" },
+  { id: "eksport", ikona: "dl" },
   { id: "system", ikona: "wrench" },
   { oddzielnik: true },
   { id: "stara-baza", ikona: "monitor" },
@@ -342,6 +365,89 @@ function SekcjaSystem() {
     </details>`;
 }
 
+// ---- Użycie (GET /limity `konta`, hq/plugin/limity.py): każde podłączone konto modelu z oknami 5 h i tygodnia
+// (procent zużycia, odnowienie), bez liczb jednym zdaniem; „Odśwież” pyta z `?swieze=1`. Pasek pod rozmową zostaje
+// przy `dostawcy` tej samej odpowiedzi.
+const poziomUzycia = (p) => (p >= 95 ? "is-blad" : p >= 80 ? "is-duzo" : "");
+// wiersze sekcji z odpowiedzi; serwer sprzed `konta` daje same `dostawcy`
+function wierszeUzycia(d) {
+  return ((d && (d.konta || d.dostawcy)) || []).map((k) => ({
+    nazwa: k.nazwa || k.id, szczegol: [k.plan, k.konto].filter(Boolean).join(" · "),
+    bez: (k.okna || []).length ? "" : T(k.model ? "uz.zalogowany" : "uz.bez_liczb", { model: k.model }),
+    okna: (k.okna || []).map((o) => ({ id: o.id, p: Math.round(o.procent), poziom: poziomUzycia(o.procent), etykieta: T(`limity.${o.id}_pelna`),
+      reset: o.reset ? T("limity.reset", { kiedy: `${Czas.data(o.reset)}, ${Czas.godzina(o.reset)}` }) : "" })),
+  }));
+}
+
+function SekcjaUzycie() {
+  const [d, setD] = useState(null);
+  const [trwa, setTrwa] = useState(true);
+  const wczytaj = async (swieze) => {
+    setTrwa(true);
+    try { setD(await api.limity(swieze)); } catch (_) { setD((x) => x || { blad: true }); }
+    setTrwa(false);
+  };
+  useEffect(() => { wczytaj(false); }, []);
+  const wiersze = wierszeUzycia(d);
+  return html`<${Naglowek} id="uzycie"/>
+    <div class="j-sz-akcje"><${Przycisk} maly ikona="repeat" data-akcja="odswiez" disabled=${trwa} onClick=${() => wczytaj(true)}>${T("ui.odswiez")}</${Przycisk}>
+      <span class="j-uz-stan" role="status">${trwa ? T("uz.wczytuje") : d && d.czas ? T("uz.sprawdzone", { godzina: Czas.godzina(d.czas) }) : ""}</span></div>
+    ${d && !wiersze.length ? html`<p class="j-sz-uwaga">${T(d.blad ? "uz.blad" : "uz.brak")}</p>`
+      : html`<ul class="j-karta j-uz">${wiersze.map((k, i) => html`<li key=${i} class="j-uz-k">
+        <span class="j-uz-n"><b>${k.nazwa}</b>${k.szczegol && html`<small>${k.szczegol}</small>`}</span>
+        ${k.bez ? html`<p class="j-uz-bez">${k.bez}</p>` : k.okna.map((o) => html`<div key=${o.id} class=${cx("j-uz-o", o.poziom)}>
+          <span>${o.etykieta}</span><b>${o.p}%</b>
+          <span class="j-uz-pasek" role="meter" aria-label=${`${k.nazwa}: ${o.etykieta}`} aria-valuemin="0" aria-valuemax="100"
+            aria-valuenow=${o.p}><i style=${{ width: `${Math.min(100, o.p)}%` }}></i></span>${o.reset && html`<small>${o.reset}</small>`}</div>`)}
+      </li>`)}</ul>`}
+    <p class="j-sz-uwaga">${T("uz.uwaga")}</p>`;
+}
+
+// ---- Eksport (GET /eksport/rozmowy, hq/plugin/trasy_rozmow.py): rozmówcy (ich stałe rozmowy) i agenci spoza
+// rozmówców (zwykłe rozmowy z nimi) z danych instalacji, skróty „Tylko Jarvo” (koordynator floty) i „Wszyscy”,
+// „Także pozostałe rozmowy”; jedna rozmowa = plik .md, więcej = ZIP z plikiem .md na rozmowę, jednym pobraniem
+function pozycjeEksportu(rozmowcy, agenci) {
+  const koord = new Set(agenci.filter((a) => a.rodzaj === "orchestrator").map((a) => a.name));
+  const cele = new Set(rozmowcy.filter((r) => r.zaplecze !== "omp").map((r) => r.cel));
+  return [...rozmowcy.map((r) => ({ klucz: `r:${r.klucz}`, r, jarvo: r.zaplecze !== "omp" && koord.has(r.cel) })),
+    ...agenci.filter((a) => !a.test && a.stan !== "archiwum" && !cele.has(a.name)).map((a) => ({ klucz: `a:${a.name}`, a, jarvo: koord.has(a.name) }))];
+}
+const zapytanieEksportu = (wybrane, pozostale) => {
+  const z = (p) => [...wybrane].filter((k) => k.startsWith(p)).map((k) => k.slice(2)).join(",");
+  return { rozmowcy: z("r:"), agenci: z("a:"), pozostale: pozostale ? 1 : null };
+};
+
+function SekcjaEksport() {
+  const rozmowcy = useSklep((s) => s.rozmowcy) || [];
+  const agenci = useSklep((s) => s.agenci);
+  const kolejnosc = useSklep((s) => s.kolejnosc);
+  const pozycje = pozycjeEksportu(rozmowcy, kolejnosc.map((n) => agenci[n]).filter(Boolean));
+  const [wybor, setWybor] = useState(null);         // null = wszyscy (lista mogła jeszcze nie przyjść)
+  const [pozostale, setPozostale] = useState(true);
+  const [trwa, setTrwa] = useState(false);
+  const wybrane = wybor || new Set(pozycje.map((p) => p.klucz));
+  const zmien = (k, v) => { const n = new Set(wybrane); if (v) n.add(k); else n.delete(k); setWybor(n); };
+  const tylkoJarvo = () => { setWybor(new Set(pozycje.filter((p) => p.jarvo).map((p) => p.klucz))); setPozostale(false); };
+  const pusto = !pozostale && !pozycje.some((p) => wybrane.has(p.klucz));
+  const pobierz = async () => {
+    setTrwa(true);
+    try { const r = await api.rozmowy.eksportWielu(zapytanieEksportu(wybrane, pozostale)); pobierzBlob(r.blob, r.nazwa); } catch (e) { akcje._blad(e); }
+    setTrwa(false);
+  };
+  const pole = (klucz, wl, onZmien, tytul, opis) => html`<li key=${klucz}><label class="j-eks-l">
+    <input type="checkbox" checked=${wl} onChange=${(e) => onZmien(e.currentTarget.checked)}/><span><b>${tytul}</b><small>${opis}</small></span></label></li>`;
+  return html`<${Naglowek} id="eksport"/>
+    <p class="j-sz-sub">${T("eks.kogo")}</p>
+    <div class="j-sz-akcje"><${Przycisk} maly rodzaj="cichy" data-akcja="jarvo" onClick=${tylkoJarvo}>${T("eks.tylko_jarvo")}</${Przycisk}>
+      <${Przycisk} maly rodzaj="cichy" data-akcja="wszyscy" onClick=${() => setWybor(null)}>${T("eks.wszyscy")}</${Przycisk}></div>
+    <ul class="j-karta j-eks">${pozycje.map((p) => pole(p.klucz, wybrane.has(p.klucz), (v) => zmien(p.klucz, v),
+      p.r ? nazwaRozmowcy(p.r) : nazwaAgenta(p.a.name), T(p.r ? "eks.rozmowca" : "eks.agent")))}
+      ${pole("pozostale", pozostale, setPozostale, T("eks.pozostale"), T("eks.pozostale_opis"))}</ul>
+    <div class="j-sz-akcje"><${Przycisk} rodzaj="mocny" ikona="dl" data-akcja="pobierz" disabled=${trwa || pusto} onClick=${pobierz}>
+      ${T(trwa ? "eks.trwa" : "eks.pobierz")}</${Przycisk}></div>
+    <p class="j-sz-uwaga" role="status">${T(pusto ? "eks.nic" : "eks.wynik")}</p>`;
+}
+
 function SekcjaStaraBaza() {
   return html`<${Naglowek} id="stara-baza"/>
     <div class="j-sz-akcje"><${Przycisk} rodzaj="mocny" onClick=${() => sklep.ustaw({ stara_baza: true })}>${T("szuflada.stara_baza_otworz")}</${Przycisk}></div>`;
@@ -373,12 +479,14 @@ function Ustawienia({ trasa }) {
   const tresc = {
     rozmowcy: html`<${SekcjaRozmowcy}/>`,
     model: html`<${SekcjaModel} pod=${trasa.pod} idz=${idz} zamknij=${() => idz("model")}/>`,
+    uzycie: html`<${SekcjaUzycie}/>`,
     telegram: html`<${SekcjaTelegram} idz=${idz}/>`,
     powiadomienia: html`<${SekcjaPowiadomienia}/>`,
     dostep: html`<${SekcjaDostep}/>`,
     wyglad: html`<${SekcjaWyglad}/>`,
     jezyk: html`<${SekcjaJezyk}/>`,
     zespol: html`<${SekcjaZespol}/>`,
+    eksport: html`<${SekcjaEksport}/>`,
     system: html`<${SekcjaSystem}/>`,
     "stara-baza": html`<${SekcjaStaraBaza}/>`,
   }[aktywna];
