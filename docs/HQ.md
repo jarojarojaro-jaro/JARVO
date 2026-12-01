@@ -1090,7 +1090,8 @@ innych kanałów etap 6.
   w instalacji testu (`funkcje.e2e`) test podmienia go na `test-e2e-j` (`localStorage` `jarvo.e2e.koordynator`).
   - `GET /app` (`hq/plugin/trasy_aplikacji.py`, `aplikacja.py`): `wersja`, `silnik`, `agenci` (z krótką `rola`
     i `pokoj` z `fleet.yaml`), `wlasciciel {imie, firma}`, `gotowosc {model {dostawca, polaczony, sposob}, brama
-    ok|startuje|niedostepna, profil_wlasciciela}`, `ustawienia` (limity wysyłki), `funkcje`, `decyzje` (liczba pytań
+    ok|startuje|niedostepna, profil_wlasciciela, pierwsza_sesja, rutyny}` (`rutyny`: choć jedna rutyna Jarva jest
+    włączona; instalacja natywna), `ustawienia` (limity wysyłki), `funkcje`, `decyzje` (liczba pytań
     zespołu), `aktualizacja`, `katalog_danych` (korzeń danych z „/”: w kontenerze `/opt/data`, natywnie korzeń
     instalacji; po nim `07-sciezki.js` rozpoznaje ścieżki floty w tekście). Języka serwer nie podaje: wybiera go przełącznik dashboardu w przeglądarce. Gotowość
     niesie same nazwy i wartości logiczne: status logowania Hermesa liczy osobny proces z `HERMES_HOME` profilu Jarva
@@ -1131,6 +1132,12 @@ innych kanałów etap 6.
     w pasku rozmów). Mózg podłączony już wcześniej: to samo od razu po zapisie profilu. Bez profilu (spotkanie
     pominięte, mózg z linii gotowości) sesji nie ma, zostaje **Do pracy**. Mózg podłączony poza spotkaniem (szuflada
     Połączeń) przy gotowym profilu też zaczyna sesję sam, raz.
+  - **Rutyny po podłączeniu mózgu.** Udane `POST /app/klucz` i `POST /app/mozg/chatgpt` włączają rutyny Jarva, które
+    czekały na mózg (`aplikacja.Rutyny.po_mozgu` → `jarvo/wiedza_cli.py` `wlacz_po_mozgu`: raz na instalację, nigdy
+    po `jarvo rutyny off`; [BOSS.md §4](BOSS.md#4-pilnowanie-nic-nie-ginie)). Gdy `gotowosc.rutyny` jest prawdą, pod
+    kwestią Jarva stoi jedno zdanie (`poz.rutyny`, pakiet `poznajmy`): „Od teraz codziennie rano piszę Ci brief i sam
+    pilnuję pracy, a wyłączysz to poleceniem jarvo rutyny off.”, a wątek **Pierwsza sesja** otwiera się wtedy po 6 s
+    zamiast 1,6 s. Ustawienia nie mają przełącznika rutyn, więc zdanie podaje samo polecenie.
   - `POST /app/poznanie {imie, firma?, zajecie?, linki?: [{rodzaj, wartosc}], cele?}` (`aplikacja.zapisz_poznanie`)
     zapisuje `USER.md` w skarbcu w układzie szablonu `onboarding-interview` (`SZABLON_USER`, test pilnuje zgodności):
     Imię, Czym się zajmuję, Firma / marki (`firma → strona`), listy Cele i „Narzędzia i konta” (bez powtórek),

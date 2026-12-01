@@ -20,6 +20,8 @@
   `brak_polaczenia`, 409 `brak_zestawu`, 500 `zapis`. Klucz nie wraca w odpowiedzi ani w dzienniku.
 - `POST /app/mozg/chatgpt`: po zalogowaniu ChatGPT w karcie (Hermes: `/api/providers/oauth/openai-codex/start` i
   `/poll`, kod urządzenia) flota przechodzi na `openai-codex`; bez zalogowania 409 `brak_logowania`.
+  Obie trasy mózgu po udanym podłączeniu włączają rutyny Jarva, które na mózg czekały (`rutyny.po_mozgu`,
+  aplikacja.Rutyny), a `gotowosc.rutyny` w odpowiedzi mówi, czy działają.
 - `POST /app/pierwsza-sesja` `{jezyk}`: raz na instalację wątek „Pierwsza sesja” z wpisem systemowym i przebiegiem
   Jarva (skill `pierwsza-sesja`, treść `aplikacja.PIERWSZA_PROSBA`, bez wiadomości właściciela); odpowiedź
   `{watek_id, nowa}`. Druga próba zwraca ten sam wątek (`nowa: false`; pusty `watek_id`, gdy wątek usunięto).
@@ -46,14 +48,16 @@ UPLOAD_MAX = 52_428_800
 def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, nawyki, stan_aktualizacji: Callable[[], dict],
            hello: Callable[[], dict], decyzje: Callable[[], list] | None = None, glos=None,
            mozg: dict | None = None, dostep: Callable[[], dict] | None = None,
-           raporty: Callable[[], dict] | None = None, log: Callable[[str], None] | None = None) -> list[str]:
+           raporty: Callable[[], dict] | None = None, rutyny=None,
+           log: Callable[[str], None] | None = None) -> list[str]:
     """Rejestruje trasy startu. `trasy`: moduł trasy_rozmow (BladTrasy, blad, czytaj_cialo, _Model, ODCZYT_ZRODLA).
     `decyzje`: pytania zespołu ze Starej Bazy (hq_core.build_state → decisions). Języka nie podajemy: wybiera go
     przełącznik dashboardu w przeglądarce (localStorage), serwer go nie zna. `glos`: lektor aplikacji (glos.Glos);
     None = trasy głosu odpowiadają 503 `brak_glosu`. `mozg`: {home, flota (wywołanie → fleet.json), stan, build_json,
     rozdaj, status} dla tras mózgu; None = 503 `brak_mozgu`. `dostep`: panel w sieci (siec.dostep, Ustawienia ›
     Dostęp, tylko odczyt); None = brak trybu sieci. `raporty`: licznik kanału Aktualizacje (raporty.Archiwum.licznik);
-    None = bez licznika."""
+    None = bez licznika. `rutyny`: aplikacja.Rutyny (rutyny Jarva po podłączeniu mózgu); None = trasy mózgu ich nie
+    ruszają."""
     log = log or (lambda _m: None)
     decyzje = decyzje or (lambda: [])
     sciezki: list[str] = []
@@ -306,6 +310,8 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
                 log(f"jarvo-hq: mózg: klucz {dostawca or 'nieznany'}: {e.kod}")
                 raise _blad_mozgu(e.kod, nazwa) from None
         log(f"jarvo-hq: mózg: {wynik['dostawca']} podłączony ({len(wynik['profile'])} profili)")
+        if rutyny is not None:
+            await asyncio.to_thread(rutyny.po_mozgu)
         gotowosc.odswiez()
         _w, got = await asyncio.to_thread(gotowosc.calosc)
         return {"dostawca": wynik["dostawca"], "nazwa": wynik["nazwa"], "gotowosc": got}
@@ -326,6 +332,8 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
                 log(f"jarvo-hq: mózg: chatgpt: {e.kod}")
                 raise _blad_mozgu(e.kod, "ChatGPT") from None
         log(f"jarvo-hq: mózg: chatgpt podłączony ({len(wynik['profile'])} profili)")
+        if rutyny is not None:
+            await asyncio.to_thread(rutyny.po_mozgu)
         gotowosc.odswiez()
         _w, got = await asyncio.to_thread(gotowosc.calosc)
         return {"dostawca": wynik["dostawca"], "nazwa": wynik["nazwa"], "gotowosc": got}

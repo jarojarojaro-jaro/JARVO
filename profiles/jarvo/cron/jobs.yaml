@@ -1,7 +1,8 @@
 # Rutyny Jarva. scripts/build.py zamienia ten plik na cron/jobs.json przez API crona Hermesa.
 # `id` musi być stały (aktualizacje dystrybucji scalają zadania po id). Harmonogramy w strefie
-# z config.yaml (timezone). Z dystrybucji zadania instalują się WSTRZYMANE: włącz je świadomie
-# (`jarvo rutyny on` albo `hermes -p jarvo cron resume <id>`; VPS: scripts/install-fleet.sh --resume-cron).
+# z config.yaml (timezone). Z dystrybucji zadania instalują się wstrzymane i włączają się same, gdy mózg jest
+# podłączony (jarvo/wiedza_cli.py wlacz_po_mozgu); właściciel wyłącza je i włącza poleceniem `jarvo rutyny off|on`
+# (VPS z kontenerem: scripts/install-fleet.sh --resume-cron albo `hermes -p jarvo cron resume <id>`).
 # Głęboko myśli tylko przegląd tygodnia (wnioski, lekcje). Patrol i brief: płytkie myślenie, bo skrypt już zebrał dane;
 # model zostaje modelem Jarva (przypięty tu nie poszedłby za zmianą modelu w panelu). Świeżość wiedzy bez modelu (no_agent).
 # Token ROUTINE_DELIVER (scripts/build.py) = `local`: Hermes zapisuje raport w cron/output/<id>/, panel dodaje go do

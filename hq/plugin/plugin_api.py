@@ -2320,9 +2320,12 @@ roz.komendy.dolacz(router, m=roz, trasy=trasy_rozmow, silnik=_silnik, agenci=AGE
 # jednorazowym, gdy <dane>/jarvo/konfig/panel-siec.json ma wlaczony (jarvo panel siec on); 127.0.0.1 bez zmian
 siec = _load("jarvo_hq_siec", "siec.py")
 siec.zahacz(core.JARVO_DIR, _log_hq)
-# start aplikacji (GET /app, podpowiedzi N0): gotowość bez sekretów (aplikacja.py), nawyki.db (podpowiedzi.py)
+# start aplikacji (GET /app, podpowiedzi N0): gotowość bez sekretów (aplikacja.py), nawyki.db (podpowiedzi.py);
+# rutyny Jarva włączają się same po podłączeniu mózgu (aplikacja.Rutyny, instalacja natywna)
+RUTYNY = roz.aplikacja.Rutyny(log=_log_hq)
 GOTOWOSC = roz.aplikacja.Gotowosc(home=HOME, profil=HOME / "profiles" / "jarvo",
-                                  user_md=core.JARVO_DIR / "knowledge" / "user" / "USER.md", api_base=API_BASE)
+                                  user_md=core.JARVO_DIR / "knowledge" / "user" / "USER.md", api_base=API_BASE,
+                                  rutyny=RUTYNY.dzialaja)
 NAWYKI = roz.podpowiedzi.Nawyki(core.JARVO_DIR / "state" / "nawyki.db")
 GLOS = roz.glos.Glos(core.JARVO_DIR / "state" / "glos")   # głos Jarva w aplikacji (lokalny jarvo-tts, pamięć WAV)
 def _decyzje() -> list[dict]:
@@ -2350,7 +2353,7 @@ MOZG = {"home": HOME, "flota": lambda: json.loads(FLEET_FILE.read_text(encoding=
 trasy_aplikacji.dolacz(router, m=roz, trasy=trasy_rozmow, silnik=_silnik, agenci=AGENCI, gotowosc=GOTOWOSC,
                        nawyki=NAWYKI, stan_aktualizacji=_update_state, hello=_hello, decyzje=_decyzje, glos=GLOS,
                        mozg=MOZG, dostep=lambda: siec.dostep(siec.Sciezki(core.JARVO_DIR)), raporty=RAPORTY.licznik,
-                       log=_log_hq)
+                       rutyny=RUTYNY, log=_log_hq)
 # Mózg aplikacji (#/mozg): skarbiec Jarva i grafy z konfig/mozg.json instalacji (mozg_zrodla.py)
 _load("jarvo_hq_mozg_zrodla", "mozg_zrodla.py").dolacz(router, konfig=core.JARVO_DIR / "konfig" / "mozg.json", log=_log_hq)
 # Aktualizacje (#/aktualizacje): GET /raporty, POST /raporty/przeczytane

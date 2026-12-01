@@ -833,6 +833,42 @@ def test_kompilacja_skarbca_jeden_przebieg_naraz_i_wynik_w_dzienniku(u, tmp_path
     assert n._kompilacja is None and any("kompilacja skarbca: wynik kod 0" in x for x in wpisy)
 
 
+def test_rutyny_po_mozgu_w_watku_najwyzej_co_okres(u, monkeypatch):
+    """Rutyny Jarva czekają na mózg: nadzorca woła wiedza_cli.wlacz_po_mozgu w wątku, najwyżej raz na `co_ile_rutyny`,
+    a wynik trafia do dziennika (ten sam błąd raz). Gdy nic nie czeka, wątku nie ma."""
+    from jarvo import wiedza_cli
+    czekaja, wynik, wolania, wpisy = {"tak": False}, {"stan": None}, [], []
+    monkeypatch.setattr(wiedza_cli, "rutyny_czekaja", lambda _u: czekaja["tak"])
+
+    def wlacz(_u, env):
+        wolania.append(env)
+        if isinstance(wynik["stan"], Exception):
+            raise wynik["stan"]
+        return wynik["stan"]
+    monkeypatch.setattr(wiedza_cli, "wlacz_po_mozgu", wlacz)
+    n = nowy(u, [], log=wpisy.append, co_ile_rutyny=300.0)
+
+    def tyk(teraz):
+        n._wlacz_rutyny(teraz)
+        if n._rutyny is not None:
+            n._rutyny.join(10)
+    tyk(60.0)
+    assert n._rutyny is None and wolania == []                     # nic nie czeka (albo właściciel je wyłączył)
+    czekaja["tak"] = True
+    tyk(120.0)
+    assert wolania == [n.env] and wpisy == []                      # mózgu nie ma: cisza
+    tyk(180.0)
+    assert len(wolania) == 1                                       # przed upływem okresu drugiej próby nie ma
+    wynik["stan"] = RuntimeError("brak środowiska Hermesa")
+    tyk(420.0)
+    tyk(720.0)
+    assert len(wolania) == 3 and len(wpisy) == 1                   # ten sam błąd trafia do dziennika raz
+    assert wpisy[0].endswith("nadzorca: rutyny Jarva: RuntimeError: brak środowiska Hermesa")
+    wynik["stan"] = {"wyniki": {"jarvo-patrol": "ok", "jarvo-daily-brief": "ok"}}
+    tyk(1020.0)
+    assert wpisy[-1].endswith("nadzorca: rutyny Jarva włączone (2): mózg jest podłączony")
+
+
 def test_sprzata_proces_po_poprzednim_nadzorcy(u, tmp_path):
     stary_plik, plik = tmp_path / "stary.jsonl", tmp_path / "a.jsonl"
     flagi = {"creationflags": 0x08000000 | 0x00000200} if WINDOWS else {"start_new_session": True}

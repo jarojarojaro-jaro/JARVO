@@ -1,5 +1,5 @@
 // Pasek podagentów sesji omp nad kompozytorem rozmowy (pakiet „podagenci”, wejście w rdzeniu: PasekPodagentow
-// w 37-podagenci.js): „3 podagentów pracuje” z nazwami, klik = lista (nazwa, stan, ostatnia czynność, czas pracy).
+// w 37-podagenci.js): „3 podagentów pracuje” z nazwami, klik = lista (nazwa, stan, ostatnia czynność, model z poziomem myślenia, czas pracy).
 // Widoczny także po końcu tury, dopóki podagenci pracują; po końcu wszystkich krótko „Podagenci skończyli” (serwer
 // trzyma skończonych PO_KONCU_S, potem lista jest pusta i pasek znika). Zegar czasu pracy tyka tylko przy otwartej liście.
 
@@ -42,6 +42,9 @@ function czynnoscPodagenta(p) {
   return n ? L(n[0], n[1]) : String(p.narzedzie || "").replace(/^mcp__/, "").replace(/_/g, " ");
 }
 
+// model podagenta krótko: bez dostawcy i przedrostka „claude-”, z poziomem myślenia („opus-5-5 · medium”)
+const modelPodagenta = (p) => (p.model ? [String(p.model).split("/").pop().replace(/^claude-/, ""), p.poziom].filter(Boolean).join(" · ") : "");
+
 // czas pracy w sekundach: do teraz albo do końca; bez czasu startu null
 const czasPodagenta = (p, teraz) => (p.od ? Math.max(0, (p.koniec || teraz) - p.od) : null);
 
@@ -68,9 +71,10 @@ function PasekPodagentowOmp({ klucz, lista }) {
         <b class="j-po-nazwa">${p.nazwa}</b>
         <em class="j-po-st">${T(`pod.st_${p.stan}`)}</em>
         <span class="j-po-cz" title=${p.narzedzie || ""}>${czynnoscPodagenta(p)}</span>
+        ${p.model && html`<span class="j-po-m" title=${p.model}>${modelPodagenta(p)}</span>`}
         <time class="j-po-czas">${sek == null ? "" : Czas.trwanie(sek)}</time></li>`;
     })}</ul>`}
   </section>`;
 }
 
-Zasoby.daj({ PasekPodagentowOmp, podsumowaniePodagentow, czynnoscPodagenta, czasPodagenta });
+Zasoby.daj({ PasekPodagentowOmp, podsumowaniePodagentow, czynnoscPodagenta, czasPodagenta, modelPodagenta });

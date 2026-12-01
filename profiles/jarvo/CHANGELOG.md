@@ -323,6 +323,8 @@
 - Skrzynka sesji omp zatrzymana tuż po starcie tury kończy plik tury linią `koniec`, więc panel nie czeka na turę, której nikt nie prowadzi.
 - Podagent sesji omp utworzony tuż po poprzednim jest widoczny w panelu od razu także tam, gdzie panel śledzi katalog podagentów bez inotify (macOS).
 - Pełny zestaw testów przechodzi w workflow `ci` na Linuksie, Windows i macOS, a zadanie testów Windows i macOS ma limit 45 minut.
+- Moje rutyny (poranny brief, patrol i pozostałe) włączają się same, raz, gdy mózg jest podłączony: w panelu od razu po podłączeniu mózgu, a po podłączeniu w terminalu albo przy instalacji w ciągu kilku minut pracy serwisu; `jarvo rutyny off` wyłącza je na stałe, aż wpiszesz `jarvo rutyny on`.
+- Lista podagentów w rozmowie pokazuje przy każdym model i poziom myślenia, na którym pracuje.
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,

@@ -248,15 +248,15 @@ def test_wyjatki_doctora_z_macierzy_parsuja_sie(e2e, zadanie):
 
 def test_wyjatki_doctora_bez_telegrama(e2e, zadanie):
     """Telegram jest wyłączony domyślnie (kanałem jest panel): `jarvo doctor` nie ma wiersza „Telegram”, a rutyny świeżej
-    instalacji czekają na `jarvo rutyny on` (jarvo/wiedza_cli.py, sprawdz_rutyny). Wyjątki nóg to tylko wolne miejsce,
-    rutyny i (Linux) autostart: uwaga lintu skarbca albo brak Google Chrome ma zostać czerwona."""
+    instalacji bez mózgu czekają na jego podłączenie (jarvo/wiedza_cli.py, sprawdz_rutyny). Wyjątki nóg to tylko wolne
+    miejsce, rutyny i (Linux) autostart: uwaga lintu skarbca albo brak Google Chrome ma zostać czerwona."""
     for noga in zadanie["strategy"]["matrix"]["include"]:
         wyjatki = e2e.parsuj_dopusc([noga["dopusc"]])
         nazwy = {n for n, _s, _p in wyjatki}
         assert nazwy == {"wolne miejsce", "rutyny"} | ({"autostart"} if noga["os"].startswith("ubuntu") else set())
         assert "telegram" not in noga["dopusc"].lower(), noga["noga"]
         assert all(stany == {"uwaga"} for _n, stany, _p in wyjatki), "błąd doctora nigdy nie jest dopuszczony"
-        d = {"wyniki": [{"nazwa": "rutyny", "stan": "uwaga", "opis": "wstrzymane od instalacji"},
+        d = {"wyniki": [{"nazwa": "rutyny", "stan": "uwaga", "opis": "czekają na mózg"},
                         {"nazwa": "rutyny", "stan": "ok", "opis": "włączone 3/3; raporty: panel"}]}
         assert e2e.ocen_doctora(d, wyjatki)[0] is True
         for wiersz in ({"nazwa": "lint skarbca", "stan": "uwaga", "opis": "208 notatek, błędy: 28"},

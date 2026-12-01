@@ -140,7 +140,7 @@ profiles/jarvo-fin/
 ├── skills/             # procedury domenowe (SKILL.md + scripts/ + references/)
 │   ├── budzet-miesieczny/SKILL.md
 │   └── analiza-wyciagu/SKILL.md
-├── cron/jobs.yaml      # rutyny (build → jobs.json; instalowane jako wstrzymane)
+├── cron/jobs.yaml      # rutyny (build → jobs.json; instalowane jako wstrzymane, rutyny Jarva włącza podłączony mózg)
 └── README.md
 ```
 
@@ -363,4 +363,5 @@ Kolejni specjaliści dojdą później, każdy według tego samego kontraktu.
    (pamięć, sesje, klucze) nigdy nie trafiają do repo.
 3. **Jeden specjalista naraz.** Każdego „dogfoodujemy” i testujemy evalsami przed dodaniem następnego.
 4. **Nie psujemy cache’u promptów.** Zmiany SOUL i skilli działają od nowej sesji (tak projektuje Hermes).
-5. **Bezpieczeństwo domyślnie:** zatwierdzanie ryzykownych komend, crony z dystrybucji startują wstrzymane.
+5. **Bezpieczeństwo domyślnie:** zatwierdzanie ryzykownych komend, crony z dystrybucji startują wstrzymane (rutyny
+   Jarva włączają się same dopiero po podłączeniu mózgu).

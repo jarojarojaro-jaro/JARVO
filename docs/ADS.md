@@ -260,7 +260,7 @@ Wykresy do raportów agent robi sam według skilla `raport-reklam` (HTML → PNG
 
 ## 7. Rutyny
 
-Instalują się **wstrzymane**, jak wszystkie rutyny floty ([BOSS.md §4](BOSS.md#4-pilnowanie-nic-nie-ginie)).
+Instalują się **wstrzymane**; same włączają się tylko rutyny Jarva ([BOSS.md §4](BOSS.md#4-pilnowanie-nic-nie-ginie)).
 
 **Stan: jeszcze niezbudowane.** Strażnik powstanie razem ze Skarbcem. Rutyny agenta wymagają `profiles/jarvo-ads/cron/jobs.yaml`
 (dziś go nie ma) i dopisania ich id do `scripts/install-fleet.sh --resume-cron` (dziś wznawia tylko rutyny Jarva).

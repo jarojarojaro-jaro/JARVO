@@ -160,8 +160,12 @@ zdarzenie `completed`:
 | **Świeżość wiedzy** (cron 1. dnia miesiąca 09:20) | skrypt `swiezosc.py` bez modelu: skille z `reviewed:` starszym niż 120 dni (ten sam próg co ostrzeżenie walidatora) i notatki skarbca po `wazne_do` albo `do-sprawdzenia` → lista do przejrzenia; nic przestarzałego = cisza | 0 tokenów |
 | **Nowe wersje** (cron codziennie 07:15) | skrypt `nowe_wersje.py` bez modelu, tylko w instalacji z inżynierem floty (plik zleceń `missions/DLA-CLAUDE.md` istnieje; bez pliku skrypt nic nie robi, bo nowe wersje przynosi `jarvo update`): wydania nowsze niż przypięte w kodzie instalacji (`vendor/natywne.yaml`: wydania GitHuba, Chrome for Testing, Node.js, Hermes; `infra/node/package.json`: paczki npm) → jedno zlecenie w pliku zleceń; decyzja właściciela 16.11: nowe wersje bierzemy od razu (pin, suma, dostosowanie kodu, automatyczne testy repo), bez testów porównawczych; każde wydanie zgłasza raz, do właściciela nic nie wysyła | 0 tokenów |
 
-Rutyny instalują się **wstrzymane**. Włączasz je, gdy panel działa: `jarvo rutyny on`
-(VPS: `scripts/install-fleet.sh --resume-cron`, albo `hermes -p jarvo cron resume <id>`).
+Rutyny Jarva włączają się same, raz, gdy mózg jest podłączony: panel włącza je od razu po podłączeniu mózgu
+w pierwszym spotkaniu, a serwis sprawdza to minutę po starcie i potem co 5 minut (mózg podłączony w terminalu albo
+już przy instalacji). Bez mózgu czekają. Wyłączasz je poleceniem `jarvo rutyny off` i wtedy zostają wyłączone, aż
+wpiszesz `jarvo rutyny on`; stan pokazuje `jarvo rutyny status`. Instalacja, na której rutyny już działają albo są
+wyłączone przez Ciebie, po `jarvo update` zachowuje swój stan
+(VPS z kontenerem: `scripts/install-fleet.sh --resume-cron` albo `hermes -p jarvo cron resume <id>`).
 
 Raport rutyny trafia do panelu: cel `deliver` to `local` (`@@ROUTINE_DELIVER@@`, `@@AGENT_ROUTINE_DELIVER@@`
 i `@@AGENT_DELIVER@@` z `scripts/build.py`), Hermes zapisuje raport w `profiles/<profil>/cron/output/<rutyna>/`,

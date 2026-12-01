@@ -1401,8 +1401,8 @@ class Nadzorca:
                  reset_po: float = 600.0, szybki_restart: float = 60.0, limit_stopu: float = 30.0,
                  limit_kolejnosci: float = 60.0, co_ile_gotowosc: float = 1.0, co_ile_zycie: float = 30.0,
                  co_ile_rotacja: float = 5.0, co_ile_znacznik: float = 1.0, co_ile_sprzatanie: float = 300.0,
-                 co_ile_kompilacja: float = 60.0, co_ile_wlaczona: float = 1.0, takt: float = 0.25,
-                 log_max: int = 10 * 2 ** 20, log_kopie: int = 3, kanal: bool = True,
+                 co_ile_kompilacja: float = 60.0, co_ile_rutyny: float = 300.0, co_ile_wlaczona: float = 1.0,
+                 takt: float = 0.25, log_max: int = 10 * 2 ** 20, log_kopie: int = 3, kanal: bool = True,
                  szanuj_zatrzymanie: bool = False, log: Callable[[str], None] | None = None):
         nazwy = [x.nazwa for x in uslugi]
         if len(set(nazwy)) != len(nazwy):
@@ -1418,7 +1418,11 @@ class Nadzorca:
         self.co_ile_gotowosc, self.co_ile_zycie, self.co_ile_rotacja = co_ile_gotowosc, co_ile_zycie, co_ile_rotacja
         self.co_ile_znacznik, self.co_ile_sprzatanie = co_ile_znacznik, co_ile_sprzatanie
         self.co_ile_kompilacja, self.co_ile_wlaczona, self.takt = co_ile_kompilacja, co_ile_wlaczona, takt
+        self.co_ile_rutyny = co_ile_rutyny
         self._kompilacja: subprocess.Popen | None = None
+        self._rutyny: threading.Thread | None = None
+        self._rutyny_nie_przed = 0.0                   # pętla (time.monotonic): najbliższe sprawdzenie mózgu
+        self._blad_rutyn: str | None = None
         self._stany = {x.nazwa: _Stan(x, _Dziennik(u.logi / f"{x.nazwa}.log", log_max, log_kopie))
                        for x in sorted(uslugi, key=lambda x: x.kolejnosc)}
         self._dziennik = _Dziennik(u.logi / "nadzorca.log", log_max, log_kopie)
@@ -1574,6 +1578,7 @@ class Nadzorca:
                     ostatnia_kompilacja = teraz
                     self._archiwizuj_briefy()
                     self._kompiluj_skarbiec()
+                    self._wlacz_rutyny(teraz)
                 if self._brudny or teraz - ostatni_zapis >= 30:
                     ostatni_zapis = teraz
                     self._zapisz_stan()
@@ -1632,6 +1637,34 @@ class Nadzorca:
                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self._log(f"nadzorca: kompilacja skarbca: szkice czekają, start (pid {self._kompilacja.pid})")
+
+    def _wlacz_rutyny(self, teraz: float) -> None:
+        """Rutyny Jarva, które czekają na mózg (wiedza_cli.rutyny_czekaja, same odczyty plików), włączają się same,
+        gdy jest podłączony: wiedza_cli.wlacz_po_mozgu w wątku (stan modelu i `hermes cron resume` to osobne
+        procesy), jeden naraz i najwyżej co `co_ile_rutyny`. Decyzji właściciela (`jarvo rutyny off`) nie zmienia."""
+        from . import wiedza_cli
+        w = self._rutyny
+        if (w is not None and w.is_alive()) or teraz < self._rutyny_nie_przed or not wiedza_cli.rutyny_czekaja(self.u):
+            return
+        self._rutyny_nie_przed = teraz + self.co_ile_rutyny
+        self._rutyny = threading.Thread(target=self._rutyny_po_mozgu, name="jarvo-rutyny", daemon=True)
+        self._rutyny.start()
+
+    def _rutyny_po_mozgu(self) -> None:
+        from . import wiedza_cli
+        try:
+            stan = wiedza_cli.wlacz_po_mozgu(self.u, self.env)
+        except Exception as e:            # wątek nie może paść bez śladu; ten sam błąd trafia do dziennika raz
+            stan, blad = None, f"{type(e).__name__}: {str(e)[:160]}"
+        else:
+            if stan is None:
+                return
+            blad = "; ".join(f"{i}: {w}" for i, w in stan["wyniki"].items() if w != "ok") or None
+        if stan is not None and blad is None:
+            self._log(f"nadzorca: rutyny Jarva włączone ({len(stan['wyniki'])}): mózg jest podłączony")
+        elif blad != self._blad_rutyn:
+            self._log(f"nadzorca: rutyny Jarva: {blad}")
+        self._blad_rutyn = blad
 
     def _obsluz_polecenia(self) -> None:
         while True:

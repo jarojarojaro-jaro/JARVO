@@ -30,7 +30,7 @@ Kontrakt dla panelu:
 
     Katalog(katalog).tik(teraz) -> bool       jeden katalog podagentów; True = widoczna lista się zmieniła
     Katalog.lista() -> list[dict]             [{nazwa, stan: pracuje|gotowe|przerwany|blad, faza: narzedzie|model|"",
-                                               narzedzie, od, koniec}] pracujący i skończeni w ostatnich PO_KONCU_S,
+                                               narzedzie, od, koniec, model?, poziom?}] pracujący i skończeni w ostatnich PO_KONCU_S,
                                                po czasie startu
     Czujnik(hub, wpisy, plik_sesji).tik()     wszyscy rozmówcy omp (`s:<wpis>`, agenci.rozmowcy): zmiana listy =
                                                zdarzenie `rozmowca.podagenci` {klucz, podagenci, at}; woła go czujnik
@@ -70,6 +70,8 @@ _TYP = re.compile(rb'^\{"type": ?"([a-z_]+)"(?:, ?"customType": ?"([A-Za-z_]+)")
 _ROLA = re.compile(rb'"message": ?\{"role": ?"([A-Za-z]+)"')
 _STOP = re.compile(rb'"stopReason": ?"([A-Za-z]+)"')
 _NARZ = re.compile(rb'"toolName": ?"([A-Za-z0-9_.:-]{1,64})"')
+_MODEL = re.compile(rb'"model": ?"([A-Za-z0-9_./:@-]{1,80})"')
+_POZIOM = re.compile(rb'"thinkingLevel": ?"([a-z]{1,12})"')
 _CZAS = re.compile(rb'"(?:timestamp|recordedAt)": ?"(\d{4}-\d\d-\d\dT[0-9:.]+Z?)"')
 
 
@@ -85,7 +87,7 @@ def _epoka(surowy: bytes | None) -> float | None:
 
 class Podagent:
     __slots__ = ("nazwa", "sciezka", "syg", "bajt", "stan", "faza", "narzedzie", "od", "koniec", "ruch", "glowa",
-                 "zauwazony")
+                 "zauwazony", "model", "poziom")
 
     def __init__(self, nazwa: str, sciezka: str):
         self.nazwa, self.sciezka = nazwa, sciezka
@@ -99,6 +101,8 @@ class Podagent:
         self.ruch = 0.0                     # mtime transkryptu (ostatni zapis omp)
         self.glowa = False                  # nagłówek `session` już przeczytany
         self.zauwazony = 0.0                # martwy proces wykryty po czasie: lista liczy PO_KONCU_S od wykrycia
+        self.model = ""                     # ostatni wpis `model_change` (dostawca/model), "" = nieznany
+        self.poziom = ""                    # ostatni wpis `thinking_level_change` (poziom myślenia)
 
     def linia(self, ln: bytes, ruch: float) -> None:
         """Jeden wpis transkryptu (pełna linia, bez \\n) do stanu: tylko początek i koniec linii."""
@@ -117,6 +121,13 @@ class Podagent:
             return
         if typ == b"custom_message":
             self._pracuje("model")
+            return
+        if typ == b"model_change":
+            self.ustaw_model(ln)
+            return
+        if typ == b"thinking_level_change":
+            m = _POZIOM.search(ln[-TYL:])
+            self.poziom = m.group(1).decode("ascii") if m else self.poziom
             return
         if typ == b"session":
             if self.od is None:
@@ -144,6 +155,10 @@ class Podagent:
         else:
             self._pracuje("model")
 
+    def ustaw_model(self, ln: bytes) -> None:
+        m = _MODEL.search(ln[-TYL:])
+        self.model = m.group(1).decode("ascii") if m else self.model
+
     def _pracuje(self, faza: str, narzedzie: str | None = None) -> None:
         self.stan, self.faza, self.koniec, self.zauwazony = "pracuje", faza, None, 0.0
         if narzedzie is not None:
@@ -153,8 +168,13 @@ class Podagent:
         self.stan, self.faza, self.koniec = stan, "", kiedy
 
     def widok(self) -> dict:
-        return {"nazwa": self.nazwa, "stan": self.stan, "faza": self.faza, "narzedzie": self.narzedzie,
-                "od": round(self.od, 3) if self.od else None, "koniec": round(self.koniec, 3) if self.koniec else None}
+        w = {"nazwa": self.nazwa, "stan": self.stan, "faza": self.faza, "narzedzie": self.narzedzie,
+             "od": round(self.od, 3) if self.od else None, "koniec": round(self.koniec, 3) if self.koniec else None}
+        if self.model:                      # model i poziom myślenia tylko, gdy transkrypt je podał
+            w["model"] = self.model
+            if self.poziom:
+                w["poziom"] = self.poziom
+        return w
 
 
 def _linie(dane: bytes, z_przodu: bool) -> tuple[list[bytes], int]:
@@ -418,7 +438,8 @@ class Katalog:
             p.bajt = rozmiar
 
     def _glowa(self, p: Podagent) -> None:
-        """Czas startu z nagłówka `session` (pierwsze bajty), raz na podagenta."""
+        """Czas startu z nagłówka `session` i model startowy z `model_change` (pierwsze bajty), raz na podagenta;
+        późniejsze zmiany modelu przychodzą z końca transkryptu (`linia`)."""
         p.glowa = True
         try:
             with open(p.sciezka, "rb") as f:
@@ -426,10 +447,45 @@ class Katalog:
         except OSError:
             return
         for ln in dane.split(b"\n")[:-1] if len(dane) == GLOWA else dane.split(b"\n"):
-            if ln.startswith(b'{"type":"session"') or ln.startswith(b'{"type": "session"'):
+            m = _TYP.match(ln[:PRZOD])
+            typ = m.group(1) if m else b""
+            if typ == b"session":
                 c = _CZAS.search(ln[:PRZOD])
                 p.od = _epoka(c.group(1)) if c else p.od
-                return
+            elif typ == b"model_change" and not p.model:
+                p.ustaw_model(ln)
+        if p.stan == "pracuje":
+            self._model_ze_srodka(p)
+
+    @staticmethod
+    def _model_ze_srodka(p: Podagent) -> None:
+        """Model i poziom myślenia zmienione w trakcie pracy, zanim panel zaczął patrzeć: ostatnie wpisy
+        `model_change` i `thinking_level_change` szukane od końca pliku kawałkami po 1 MB, raz na pracującego
+        podagenta (koniec transkryptu, który `linia` już przeczytała, ma pierwszeństwo)."""
+        brak = {b'\n{"type":"model_change"': "model"}       # ostatni w pliku wygrywa także z modelem z nagłówka
+        if not p.poziom:
+            brak[b'\n{"type":"thinking_level_change"'] = "poziom"
+        kawalek, zakladka = 1 << 20, 4096
+        try:
+            with open(p.sciezka, "rb") as f:
+                koniec = os.fstat(f.fileno()).st_size
+                dno = max(0, koniec - (64 << 20))
+                while brak and koniec > dno:
+                    start = max(dno, koniec - kawalek)
+                    f.seek(start)
+                    dane = f.read(koniec - start + zakladka)
+                    for z, pole in list(brak.items()):
+                        i = dane.rfind(z)
+                        if i < 0:
+                            continue
+                        ln = dane[i + 1:dane.find(b"\n", i + 1) if dane.find(b"\n", i + 1) > 0 else len(dane)]
+                        m = (_MODEL if pole == "model" else _POZIOM).search(ln[-TYL:])
+                        if m:
+                            setattr(p, pole, m.group(1).decode("ascii"))
+                        del brak[z]
+                    koniec = start
+        except OSError:
+            return
 
     def _ochlodz(self, teraz: float) -> None:
         for p in [p for p in self._gorace.values() if p.stan != "pracuje" and teraz - p.ruch > GORACE_S]:

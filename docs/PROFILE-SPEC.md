@@ -173,7 +173,8 @@ Pełna, zweryfikowana lista: [TOOLBOX.md](TOOLBOX.md). Instalacja na VPS: [VPS.m
 `cron/jobs.yaml` → `cron/jobs.json` przy buildzie: zadania cykliczne agenta. Dziś ma je Jarvo (patrol, poranny brief,
 przegląd tygodnia, świeżość wiedzy) i agenci biznesowi (np. `sklep-dzien` agenta `jarvo-sklep` z `paused: true`: włącza go
 właściciel po przydziale telefonu). Rutyny snajperów (np. monitoring Sherlocka) zakłada Jarvo po Twojej zgodzie.
-Z dystrybucji instalują się **wstrzymane**, a włączasz je świadomie.
+Z dystrybucji instalują się **wstrzymane**; rutyny Jarva włączają się same, gdy mózg jest podłączony
+([BOSS.md §4](BOSS.md#4-pilnowanie-nic-nie-ginie)), pozostałe włączasz świadomie.
 
 ---
 

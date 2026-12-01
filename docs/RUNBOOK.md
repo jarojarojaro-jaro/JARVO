@@ -258,15 +258,16 @@ sudo systemctl start jarvo-updater
 
 ## 7. Włączenie rutyn i onboarding
 
-Rutyny Jarva (patrol co 30 min, poranny brief, przegląd tygodnia, świeżość wiedzy) instalują się wstrzymane.
-Gdy panel działa i odpowiada Ci Jarvo:
+Na własnym komputerze (instalator, polecenie `jarvo`) rutyny Jarva (patrol co 30 min, poranny brief, przegląd
+tygodnia, świeżość wiedzy) włączają się same, gdy mózg jest podłączony; `jarvo rutyny off` wyłącza je na stałe,
+a `jarvo rutyny on` włącza z powrotem ([BOSS.md §4](BOSS.md#4-pilnowanie-nic-nie-ginie)).
+
+Na VPS z kontenerem instalują się wstrzymane. Gdy panel działa i odpowiada Ci Jarvo:
 
 ```bash
 bash scripts/deploy.sh --no-pull --resume-cron
 docker exec -u hermes jarvo-hermes hermes -p jarvo cron list
 ```
-
-Na własnym komputerze (instalator, polecenie `jarvo`): `JARVO_RESUME_CRON=1 jarvo up`.
 
 **Agenci biznesowi** ([FLEET.md](FLEET.md#agenci-biznesowi)) mają własne rutyny dnia, też wstrzymane
 (`paused: true`), i `--resume-cron` ich nie rusza. Włączasz je sam, gdy agent ma czym pracować (przykład `jarvo-sklep`):

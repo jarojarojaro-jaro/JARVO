@@ -20,6 +20,10 @@
   - `profil_wlasciciela`: w USER.md jest imię.
   - `pierwsza_sesja`: id wątku „Pierwsza sesja” albo pusty napis (sesji jeszcze nie było); plik
     `<HERMES_HOME>/jarvo/state/pierwsza-sesja.json`, zapisuje go trasa `POST /app/pierwsza-sesja` (raz na instalację).
+  - `rutyny`: choć jedna rutyna Jarva jest włączona (`Rutyny.dzialaja`, instalacja natywna; inaczej `false`).
+- **Rutyny** (`Rutyny`): po podłączeniu mózgu w pierwszym spotkaniu (`POST /app/klucz`, `POST /app/mozg/chatgpt`)
+  rutyny Jarva, które na niego czekały, włączają się od razu (`jarvo/wiedza_cli.py` `wlacz_po_mozgu`: raz na
+  instalację, nigdy po `jarvo rutyny off`).
 - **Pierwsze spotkanie** (`zapisz_poznanie`, trasa `POST /app/poznanie`): imię, firma, czym się zajmuje, linki i cele
   z rozmowy w aplikacji (bez modelu) trafiają do tych samych pól USER.md, które wypełnia skill `onboarding-interview`.
   Brak pliku = szablon skillu. Pola wpisujemy jedną linią (bez znaków Markdownu), listy „Cele” i „Narzędzia i konta”
@@ -412,6 +416,51 @@ def zdrowie_bramy(api_base: str, timeout: float = 1.5) -> bool:
         return False
 
 
+# ----------------------------------------------------------------------------------------------- rutyny
+class Rutyny:
+    """Rutyny Jarva z aplikacji. Instalacja natywna (JARVO_ROOT i JARVO_REPO w otoczeniu panelu): kod z
+    `jarvo/wiedza_cli.py` aktywnej wersji. Kontener i testy bez tych zmiennych: `dzialaja()` = False, `po_mozgu()` nic
+    nie robi. Wołać przez asyncio.to_thread (odczyt plików, a `po_mozgu` uruchamia `hermes cron resume`)."""
+
+    def __init__(self, env: dict | None = None, log: Callable[[str], None] | None = None):
+        self.env = dict(os.environ if env is None else env)
+        self.log = log or (lambda _m: None)
+        root, app = self.env.get("JARVO_ROOT"), self.env.get("JARVO_REPO")
+        self.app = Path(app) if root and app and (Path(app) / "jarvo" / "wiedza_cli.py").is_file() else None
+
+    def _wiedza(self):
+        if str(self.app) not in sys.path:
+            sys.path.append(str(self.app))            # na końcu: moduły Hermesa wygrywają z katalogami repo Jarva
+        from jarvo import przy_uzyciu, wiedza_cli
+        return wiedza_cli, przy_uzyciu.uklad(self.env)
+
+    def dzialaja(self) -> bool:
+        """Czy choć jedna rutyna Jarva jest włączona (pole `gotowosc.rutyny`)."""
+        if self.app is None:
+            return False
+        try:
+            wiedza_cli, u = self._wiedza()
+            return bool(wiedza_cli.rutyny_dzialaja(u))
+        except Exception as exc:                      # zły plik rutyn nie psuje startu aplikacji
+            self.log(f"jarvo-hq: rutyny: stan: {type(exc).__name__}")
+            return False
+
+    def po_mozgu(self) -> None:
+        """Mózg właśnie podłączony w aplikacji: rutyny, które na niego czekały, włączają się (raz na instalację)."""
+        if self.app is None:
+            return
+        try:
+            wiedza_cli, u = self._wiedza()
+            stan = wiedza_cli.wlacz_po_mozgu(u, self.env, mozg=True)
+        except Exception as exc:                      # mózg jest podłączony; rutyny włączy potem nadzorca
+            self.log(f"jarvo-hq: rutyny po podłączeniu mózgu: {type(exc).__name__}")
+            return
+        if stan is not None:
+            bledy = sorted(i for i, w in stan["wyniki"].items() if w != "ok")
+            self.log("jarvo-hq: rutyny Jarva włączone po podłączeniu mózgu"
+                     + (f" (bez: {', '.join(bledy)})" if bledy else ""))
+
+
 # ----------------------------------------------------------------------------------------------- całość
 class Gotowosc:
     """Gotowość do `GET /app` z pamięcią podręczną (model 30 s, brama 3 s). Wołać przez asyncio.to_thread."""
@@ -419,10 +468,10 @@ class Gotowosc:
     def __init__(self, *, home: Path | str, profil: Path | str, user_md: Path | str, api_base: str,
                  status: Callable[[Path, str], dict | None] = status_hermesa,
                  zdrowie: Callable[[str], bool] = zdrowie_bramy, zegar: Callable[[], float] = time.time,
-                 pierwsza: Path | str | None = None):
+                 pierwsza: Path | str | None = None, rutyny: Callable[[], bool] | None = None):
         self.home, self.profil, self.user_md, self.api_base = Path(home), Path(profil), Path(user_md), api_base
         self.pierwsza = Path(pierwsza) if pierwsza else self.home / "jarvo" / "state" / "pierwsza-sesja.json"
-        self.status, self.zdrowie, self.zegar = status, zdrowie, zegar
+        self.status, self.zdrowie, self.zegar, self.rutyny = status, zdrowie, zegar, rutyny
         self._lock = threading.Lock()
         self._model: tuple[float, dict] | None = None
         self._brama: tuple[float, str] | None = None
@@ -494,4 +543,4 @@ class Gotowosc:
         w = self.wlasciciel()
         ps = pierwsza_sesja(self.pierwsza)
         return w, {"model": self.model(), "brama": self.brama(), "profil_wlasciciela": bool(w["imie"]),
-                   "pierwsza_sesja": ps["watek_id"] if ps else ""}
+                   "pierwsza_sesja": ps["watek_id"] if ps else "", "rutyny": bool(self.rutyny and self.rutyny())}

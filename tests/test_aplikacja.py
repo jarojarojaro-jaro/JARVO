@@ -241,8 +241,42 @@ def test_gotowosc_calosc_bez_sekretow(tmp_path):
     w, got = g.calosc()
     assert w == {"imie": "Miki", "firma": "Złoty Kłos"}
     assert got == {"model": {"dostawca": "openrouter", "polaczony": True, "sposob": "klucz"}, "brama": "ok",
-                   "profil_wlasciciela": True, "pierwsza_sesja": ""}
+                   "profil_wlasciciela": True, "pierwsza_sesja": "", "rutyny": False}
     assert sekret not in json.dumps([w, got])
+    g.rutyny = lambda: True
+    assert g.calosc()[1]["rutyny"] is True
+
+
+def test_rutyny_jarva_z_aplikacji(tmp_path, monkeypatch):
+    """aplikacja.Rutyny: bez instalacji natywnej (kontener, testy) nic nie robi. Natywnie stan rutyn czyta kod
+    jarvo/wiedza_cli.py, a po podłączeniu mózgu idzie wlacz_po_mozgu(mozg=True); błąd zostaje w dzienniku."""
+    logi: list[str] = []
+    brak = A.Rutyny(env={}, log=logi.append)
+    assert brak.dzialaja() is False and brak.po_mozgu() is None and logi == []
+    r = A.Rutyny(env={"JARVO_ROOT": str(tmp_path / "j"), "JARVO_REPO": str(REPO_ROOT)}, log=logi.append)
+    wiedza_cli, u = r._wiedza()
+    assert u.root == tmp_path / "j" and r.dzialaja() is False
+    p = wiedza_cli.profil(u) / "cron" / "jobs.json"
+    p.parent.mkdir(parents=True)
+    p.write_text(json.dumps({"jobs": [{"id": "jarvo-patrol", "enabled": True, "state": "scheduled"}]}), encoding="utf-8")
+    assert r.dzialaja() is True
+    wolania = []
+
+    def wlacz(u_, env, **kw):
+        wolania.append((u_.root, kw))
+        return {"wyniki": {"jarvo-patrol": "ok", "jarvo-daily-brief": "błąd (kod 1)"}}
+    monkeypatch.setattr(wiedza_cli, "wlacz_po_mozgu", wlacz)
+    r.po_mozgu()
+    assert wolania == [(u.root, {"mozg": True})]
+    assert logi == ["jarvo-hq: rutyny Jarva włączone po podłączeniu mózgu (bez: jarvo-daily-brief)"]
+    monkeypatch.setattr(wiedza_cli, "wlacz_po_mozgu", lambda *_a, **_k: None)       # nic nie czekało: cisza
+    r.po_mozgu()
+
+    def zle(*_a, **_k):
+        raise RuntimeError("brak środowiska Hermesa")
+    monkeypatch.setattr(wiedza_cli, "wlacz_po_mozgu", zle)
+    r.po_mozgu()
+    assert logi[1:] == ["jarvo-hq: rutyny po podłączeniu mózgu: RuntimeError"]
 
 
 # ----------------------------------------------------------------------------------------------- podpowiedzi N0
@@ -313,8 +347,9 @@ class SwiatApl(T.Swiat):
         user = self.jarvo / "knowledge" / "user"
         user.mkdir(parents=True)
         (user / "USER.md").write_text(USER_PELNY, encoding="utf-8")
+        self.po_mozgu, self.rutyny_dzialaja = 0, False     # atrapa aplikacja.Rutyny: po_mozgu włącza rutyny
         self.got = A.Gotowosc(home=self.home, profil=self.home / "profiles" / "jarvo", user_md=user / "USER.md",
-                              api_base="http://x", zdrowie=lambda _u: True)
+                              api_base="http://x", zdrowie=lambda _u: True, rutyny=lambda: self.rutyny_dzialaja)
         self.nawyki = PD.Nawyki(self.jarvo / "state" / "nawyki.db")
         self.pytania: list = []                            # decyzje Starej Bazy (hq_core.build_state → decisions)
         m = SimpleNamespace(**vars(T.M), aplikacja=A, podpowiedzi=PD, glos=G, mozg=MZ)
@@ -358,9 +393,14 @@ class SwiatApl(T.Swiat):
                                  gotowosc=self.got, nawyki=self.nawyki,
                                  stan_aktualizacji=lambda: {"online": False, "state": "unknown", "behind": 0},
                                  hello=lambda: {"wersja": "abc123", "silnik": "ok"}, decyzje=lambda: self.pytania,
-                                 glos=self.glos, mozg=self.mozg, log=self.logi.append)
+                                 glos=self.glos, mozg=self.mozg, rutyny=SimpleNamespace(po_mozgu=self._po_mozgu),
+                                 log=self.logi.append)
         app.include_router(router, prefix=P)
         self.ka = TestClient(app, headers={"X-Jarvo-Request": "1"})
+
+    def _po_mozgu(self) -> None:
+        self.po_mozgu += 1
+        self.rutyny_dzialaja = True
 
 
 @pytest.fixture
@@ -378,7 +418,7 @@ def test_get_app_start_jednym_zapytaniem(swiat):
     assert a["wersja"] == "abc123" and a["silnik"] == "ok" and a["decyzje"] == 0
     assert a["wlasciciel"] == {"imie": "Miki", "firma": "Złoty Kłos"}
     assert a["gotowosc"] == {"model": {"dostawca": "custom", "polaczony": True, "sposob": "klucz"}, "brama": "ok",
-                             "profil_wlasciciela": True, "pierwsza_sesja": ""}
+                             "profil_wlasciciela": True, "pierwsza_sesja": "", "rutyny": False}
     assert {x["name"] for x in a["agenci"]} >= {"jarvo", "test-e2e-a"}
     assert a["ustawienia"]["obrazy_max"] == 4 and a["ustawienia"]["limit_przebiegow"] == swiat.limit
     assert set(a["funkcje"]) == {"obrazy_wprost", "komputer", "telefon", "agenci_wlasni", "e2e"}
@@ -653,6 +693,22 @@ def test_chatgpt_tylko_po_zalogowaniu(swiat):
     r = swiat.ka.post(f"{P}/app/mozg/chatgpt", json={})
     assert r.status_code == 200 and r.json()["dostawca"] == "openai-codex"
     assert "provider: openai-codex" in (swiat.home / "profiles" / "jarvo" / "config.yaml").read_text(encoding="utf-8")
+
+
+def test_podlaczenie_mozgu_w_aplikacji_wlacza_rutyny(swiat):
+    """Klucz przyjęty przez dostawcę albo konto ChatGPT po zalogowaniu: rutyny Jarva włączają się od razu
+    (rutyny.po_mozgu), a `gotowosc.rutyny` w odpowiedzi mówi o tym aplikacji. Nieudane podłączenie niczego nie rusza."""
+    assert swiat.ka.get(f"{P}/app").json()["gotowosc"]["rutyny"] is False
+    swiat.odpowiedz_dostawcy = 401
+    assert swiat.ka.post(f"{P}/app/klucz", json={"klucz": KLUCZ_OR}).status_code == 422
+    assert swiat.ka.post(f"{P}/app/mozg/chatgpt", json={}).status_code == 409
+    assert swiat.po_mozgu == 0
+    swiat.odpowiedz_dostawcy = 200
+    r = swiat.ka.post(f"{P}/app/klucz", json={"klucz": KLUCZ_OR})
+    assert r.status_code == 200 and swiat.po_mozgu == 1 and r.json()["gotowosc"]["rutyny"] is True
+    swiat.zalogowany = True
+    r = swiat.ka.post(f"{P}/app/mozg/chatgpt", json={})
+    assert r.status_code == 200 and swiat.po_mozgu == 2 and r.json()["gotowosc"]["rutyny"] is True
 
 
 def test_pierwsza_sesja_raz_na_instalacje(swiat):

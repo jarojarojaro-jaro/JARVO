@@ -14,9 +14,10 @@ K02, K03, K07, K08, H06, H11, decyzja I36).
         które dostaje `jarvo doctor`
   jarvo rutyny [status|on|off] [--json]
         rutyny Jarva (cron Hermesa w bramie): stan z cron/jobs.json profilu jarvo, włączenie i wstrzymanie przez
-        `hermes -p jarvo cron resume|pause` (H06). Po instalacji są wstrzymane; włącza je `jarvo rutyny on`
-        (z opcją Telegrama także udana próbna wiadomość, `jarvo telegram test`, I36), a `jarvo rutyny off` wyłącza
-        je na stałe, aż `jarvo rutyny on`. Raporty rutyn czyta panel (rozmowa agenta i kanał „Aktualizacje”)
+        `hermes -p jarvo cron resume|pause` (H06). Włączają się same, raz, gdy mózg jest podłączony (wlacz_po_mozgu:
+        nadzorca minutę po starcie serwisu i co 5 minut, panel od razu po podłączeniu mózgu w pierwszym spotkaniu;
+        I36), a `jarvo rutyny off` wyłącza je na stałe, aż `jarvo rutyny on`. Raporty rutyn czyta panel (rozmowa
+        agenta i kanał „Aktualizacje”)
   jarvo telegram ustaw [--wlasciciel ID] [--grupa ID] [--token-ze-stdin] [--bez-wdrozenia] [--bez-sprawdzenia]
         token bota, lista dozwolonych i kanał domowy bramy (TELEGRAM_HOME_CHANNEL = dom Jarva) do `<dane>/.env`
         (wartości nigdy na ekran ani do logu), trasy z pliku Jarva `<dane>/jarvo/konfig/jarvo.env` (TELEGRAM_OWNER_ID:
@@ -74,6 +75,14 @@ from jarvo.sciezki import LINUX, WINDOWS, Uklad  # noqa: E402
 
 PROFIL = "jarvo"                                       # profil z rutynami i modelem kompilacji (zadanie jarvo_wiedza)
 RUTYNY = ("jarvo-patrol", "jarvo-daily-brief", "jarvo-weekly-review", "jarvo-knowledge-freshness")   # zapas bez jobs.yaml
+POWOD_MOZGU = "mózg podłączony"                        # `powod` w rutyny.json po włączeniu przez automat
+POWOD_MIGRACJI = "jarvo migruj"                        # początek paused_reason z migracja.POWOD_RUTYN (--wznow-rutyny)
+# stan modelu profilu tą samą miarą co panel (hq/plugin/aplikacja.py stan_modelu), liczony Pythonem Hermesa
+SKRYPT_MOZGU = ("import importlib.util, json, sys\n"
+                "s = importlib.util.spec_from_file_location('jarvo_hq_aplikacja', sys.argv[1])\n"
+                "m = importlib.util.module_from_spec(s)\n"
+                "s.loader.exec_module(m)\n"
+                "print(json.dumps(m.stan_modelu(sys.argv[2])))\n")
 TELEGRAM_API = "https://api.telegram.org"
 TOKEN_RE = re.compile(r"^\d{5,16}:[A-Za-z0-9_-]{30,64}$")
 TOKEN_W_TEKSCIE = re.compile(r"\d{5,16}:[A-Za-z0-9_-]{30,64}")
@@ -715,11 +724,12 @@ def sprawdz_rutyny(u: Uklad, ot, *, linux: bool = LINUX, uruchom: Callable | Non
         elif not wlaczone:
             if reczne.get("reczne") and reczne.get("wlaczone") is False:
                 wyniki.append(_wynik("rutyny", "ok", "wyłączone przez Ciebie (jarvo rutyny off)"))
+            elif rutyny_czekaja(u):
+                wyniki.append(_wynik("rutyny", "uwaga", "czekają na mózg",
+                                     "Włączą się same, gdy podłączysz mózg (jarvo panel); serwis sprawdza to co "
+                                     "5 minut. Od razu: jarvo rutyny on."))
             else:
-                wyniki.append(_wynik("rutyny", "uwaga", "wstrzymane od instalacji",
-                                     "Włączy je udana próbna wiadomość: jarvo telegram test (najpierw jarvo telegram "
-                                     "ustaw); bez Telegrama: jarvo rutyny on." if telegram_wlaczony(u) else
-                                     "Włącz je: jarvo rutyny on."))
+                wyniki.append(_wynik("rutyny", "uwaga", "wstrzymane", "Włącz je: jarvo rutyny on."))
         elif not telegram_wlaczony(u):         # kanałem jest panel: cel `local` to stan poprawny
             opis = f"włączone {len(wlaczone)}/{len(rutyny['lista'])}"
             telegramem = [r["id"] for r in wlaczone if str(r.get("deliver") or "").startswith("telegram")]
@@ -830,8 +840,9 @@ def _uruchamialna(job: dict) -> bool:
 
 
 def stan_rutyn(u: Uklad) -> dict:
-    """{"zainstalowane": bool, "lista": [{"id", "jest", "nazwa", "wlaczona", "stan", "deliver", "harmonogram",
-    "nastepny"}]} z `<dane>/profiles/jarvo/cron/jobs.json` (tylko odczyt)."""
+    """{"zainstalowane": bool, "lista": [{"id", "jest", "nazwa", "wlaczona", "stan", "powod", "biegla", "deliver",
+    "harmonogram", "nastepny"}]} z `<dane>/profiles/jarvo/cron/jobs.json` (tylko odczyt). `powod` to powód
+    wstrzymania (paused_reason), `biegla`: rutyna miała już przebieg (last_run_at)."""
     plik = profil(u) / "cron" / "jobs.json"
     dane = _json(plik)
     zadania = {str(j.get("id")): j for j in (dane.get("jobs") or []) if isinstance(j, dict)}
@@ -845,8 +856,9 @@ def stan_rutyn(u: Uklad) -> dict:
         harm = j.get("schedule_display") or ((sched.get("expr") or sched.get("display")) if isinstance(sched, dict)
                                              else sched)
         lista.append({"id": i, "jest": True, "nazwa": j.get("name") or i, "wlaczona": _uruchamialna(j),
-                      "stan": j.get("state") or "", "deliver": j.get("deliver") or "", "harmonogram": harm or "",
-                      "nastepny": j.get("next_run_at") or ""})
+                      "stan": j.get("state") or "", "powod": j.get("paused_reason") or "",
+                      "biegla": bool(j.get("last_run_at")), "deliver": j.get("deliver") or "",
+                      "harmonogram": harm or "", "nastepny": j.get("next_run_at") or ""})
     return {"zainstalowane": plik.is_file(), "plik": str(plik), "lista": lista}
 
 
@@ -871,8 +883,9 @@ def przelacz_rutyny(u: Uklad, env: dict, wlacz: bool, powod: str, *, reczne: boo
                     uruchom: Callable | None = None) -> dict:
     """`hermes -p jarvo cron resume|pause <id>` dla każdej rutyny Jarva (równolegle: jobs.json ma blokadę między
     procesami, a wątek crona bramy czyta go przy każdym tyknięciu, więc restart bramy nie jest potrzebny). Zapis
-    w `<dane>/jarvo/state/rutyny.json`: kto i kiedy (reczne=True: decyzja właściciela, której próbna wiadomość
-    nie zmienia)."""
+    w `<dane>/jarvo/state/rutyny.json`: kto i kiedy (reczne=True: decyzja właściciela, której automat ani próbna
+    wiadomość nie zmienia). Bez `reczne` zapis powstaje tylko wtedy, gdy choć jedna rutyna się przełączyła: nieudana
+    próba automatu nie zostawia śladu i ponawia się."""
     if _checkout(u) is None or _python_hermesa(u) is None:
         raise RuntimeError("brak środowiska Hermesa: uruchom instalację ponownie")
     rutyny = [r["id"] for r in stan_rutyn(u)["lista"] if r.get("jest")]
@@ -886,8 +899,52 @@ def przelacz_rutyny(u: Uklad, env: dict, wlacz: bool, powod: str, *, reczne: boo
     wyniki = {i: "ok" if kod == 0 else f"błąd (kod {kod}): {_bez_tokenu(tekst)[-160:]}" for i, (kod, tekst) in kody.items()}
     stan = {"wlaczone": wlacz, "kiedy": time.strftime("%Y-%m-%dT%H:%M:%S"), "powod": powod, "reczne": reczne,
             "wyniki": wyniki}
-    przenosne.zapisz_atomowo(stan_skarbca(u) / "rutyny.json", json.dumps(stan, ensure_ascii=False, indent=1) + "\n")
+    if reczne or "ok" in wyniki.values():
+        przenosne.zapisz_atomowo(stan_skarbca(u) / "rutyny.json", json.dumps(stan, ensure_ascii=False, indent=1) + "\n")
     return stan
+
+
+def rutyny_dzialaja(u: Uklad) -> bool:
+    """Czy choć jedna rutyna Jarva jest włączona (odczyt jobs.json)."""
+    return any(r.get("wlaczona") for r in stan_rutyn(u)["lista"])
+
+
+def rutyny_czekaja(u: Uklad) -> bool:
+    """Czy rutyny Jarva czekają na mózg: są zainstalowane, żadna nie działa i żadna jeszcze nie biegła, nie ma zapisu
+    decyzji w state/rutyny.json (ani właściciela, ani automatu) i żadnej nie wstrzymała migracja (ta czeka na
+    `jarvo migruj --wznow-rutyny`). Same odczyty plików."""
+    jest = [r for r in stan_rutyn(u)["lista"] if r.get("jest")]
+    if not jest or any(r["wlaczona"] or r["biegla"] or str(r["powod"]).startswith(POWOD_MIGRACJI) for r in jest):
+        return False
+    return "wlaczone" not in _json(stan_skarbca(u) / "rutyny.json")
+
+
+def mozg_podlaczony(u: Uklad, env: dict, uruchom: Callable | None = None) -> bool:
+    """Czy model profilu jarvo jest podłączony, tą samą miarą co `gotowosc.model.polaczony` w panelu (hq/plugin/
+    aplikacja.py stan_modelu: dostawca z configu profilu i status logowania Hermesa albo niepusta zmienna klucza).
+    Liczy to Python Hermesa w osobnym procesie; bez Hermesa, bez profilu i przy błędzie odpowiedź brzmi „nie”."""
+    python, plik = _python_hermesa(u), _app(u) / "hq" / "plugin" / "aplikacja.py"
+    if python is None or not plik.is_file() or not profil(u).is_dir():
+        return False
+    e = srodowisko.srodowisko(u, env)
+    e.pop("HERMES_YOLO_MODE", None)
+    argv = [str(python), "-I", "-X", "utf8", "-c", SKRYPT_MOZGU, str(plik), str(profil(u))]
+    try:
+        r = (uruchom or _uruchom_hermesa)(argv, e, _checkout(u))
+        return r.returncode == 0 and bool(json.loads((r.stdout or "").strip().splitlines()[-1]).get("polaczony"))
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError, AttributeError):
+        return False
+
+
+def wlacz_po_mozgu(u: Uklad, env: dict, *, mozg: bool | None = None, uruchom: Callable | None = None) -> dict | None:
+    """Rutyny Jarva włączają się same, raz: gdy czekają na mózg (rutyny_czekaja) i mózg jest podłączony (`mozg` od
+    wołającego, który właśnie to sprawdził, inaczej mozg_podlaczony). Zwraca zapis jak przelacz_rutyny albo None, gdy
+    nie ma nic do zrobienia. Wołają to nadzorca (minutę po starcie serwisu i co 5 minut) i panel zaraz po podłączeniu
+    mózgu w pierwszym spotkaniu. Zapis w rutyny.json sprawia, że następne wywołania nic nie robią, także po
+    `jarvo rutyny off` i po restarcie serwisu."""
+    if not rutyny_czekaja(u) or not (mozg_podlaczony(u, env, uruchom) if mozg is None else mozg):
+        return None
+    return przelacz_rutyny(u, env, True, POWOD_MOZGU, reczne=False, uruchom=uruchom)
 
 
 def opis_rutyn(u: Uklad) -> list[str]:
@@ -917,6 +974,8 @@ def polecenie_rutyny(u: Uklad, a, _reszta, ot, *, uruchom: Callable | None = Non
         print("Rutyny Jarva (cron w bramie; działają, gdy działa serwis):")
         for linia in opis_rutyn(u):
             print(linia)
+        if rutyny_czekaja(u):
+            print("Rutyny czekają na mózg: włączą się same, gdy go podłączysz.")
         b = sprawdz_brame(u, ot)
         if b["stan"] != "ok":
             print(f"Uwaga: brama {b['opis']}.")
@@ -1818,8 +1877,8 @@ def dodaj_polecenia(sub) -> None:
     k.set_defaults(funkcja=polecenie_wiedza_doctor)
 
     s = sub.add_parser("rutyny", help="rutyny Jarva (patrol, brief, przegląd, świeżość): status, on, off",
-                       description="Rutyny Jarva działają w bramie. Po instalacji są wstrzymane; włącza je udana "
-                       "próbna wiadomość (jarvo telegram test) albo `jarvo rutyny on`.")
+                       description="Rutyny Jarva działają w bramie. Włączają się same, gdy mózg jest podłączony; "
+                       "`jarvo rutyny off` wyłącza je na stałe, aż `jarvo rutyny on`.")
     s.add_argument("akcja", nargs="?", choices=("status", "on", "off"), default="status", metavar="status|on|off")
     s.add_argument("--json", action="store_true")
     s.set_defaults(funkcja=polecenie_rutyny)

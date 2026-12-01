@@ -852,6 +852,7 @@ test("kwestiePoznania mózg: zapis, brak mózgu, start pierwszej sesji; teksty k
   eq(kwestiePoznania("mozg", { zapisane: true }, 9), ["Zapisałem. Teraz wiem, dla kogo pracuję.", T("poz.mozg")]);
   eq(kwestiePoznania("mozg", {}, 9), [T("poz.mozg")]);
   eq(kwestiePoznania("mozg", { model: true, start: true }, 9), ["Mam mózg. Zaczynam pierwszą sesję."]);
+  eq(T("poz.rutyny"), "Od teraz codziennie rano piszę Ci brief i sam pilnuję pracy, a wyłączysz to poleceniem jarvo rutyny off.");
   for (const jezyk of ["pl", "en"]) {
     T.wymus = jezyk;
     for (const k of ["mam_mozg", "otwieram", "etykieta", "mozg_wybor", "ponow", "chatgpt_zaloguj", "chatgpt_jak", "chatgpt_krok1",
@@ -859,6 +860,7 @@ test("kwestiePoznania mózg: zapis, brak mózgu, start pierwszej sesji; teksty k
       "chatgpt_blad", "klucz_etykieta", "klucz_przyklad", "klucz_podlacz", "klucz_nieznany", "klucz_brak"])
       assert.ok(!/^poz\./.test(T(`poz.${k}`)), `${jezyk} poz.${k}`);
     assert.ok(!/\{/.test(T("poz.klucz_sprawdzam", { nazwa: "OpenAI" })), jezyk);
+    assert.ok(/ jarvo rutyny off\.$/.test(T("poz.rutyny")) && !/[—–]/.test(T("poz.rutyny")), `${jezyk} poz.rutyny`);   // jedno zdanie o rutynach
     for (const k of ["model_sesja", "pierwsza", "pierwsza_zacznij", "pierwsza_nie"]) assert.ok(!/^gotowosc\./.test(T(`gotowosc.${k}`)), `${jezyk} gotowosc.${k}`);
   }
   T.wymus = "pl";
@@ -1632,7 +1634,7 @@ test("Md.granice: przyrostowo jak całość, kawałki stałego początku na pust
   const POD = ["02-sklep.js", "04-i18n.js", "14-czas.js", "37-podagenci.js", "37-podagenci-pasek.js"];
   const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
     + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
-    + "\n;({ T, sklep, haki, podagenciRozmowcy, pracujacychPodagentow, podsumowaniePodagentow, czynnoscPodagenta, czasPodagenta });";
+    + "\n;({ T, sklep, haki, podagenciRozmowcy, pracujacychPodagentow, podsumowaniePodagentow, czynnoscPodagenta, czasPodagenta, modelPodagenta });";
   const P = vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
     Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp }), { filename: "hq-podagenci.js" });
   const pa = (nazwa, stan, x = {}) => ({ nazwa, stan, faza: "narzedzie", narzedzie: "bash", od: 1000, koniec: null, ...x });
@@ -1659,6 +1661,9 @@ test("Md.granice: przyrostowo jak całość, kawałki stałego początku na pust
     assert.strictEqual(P.czynnoscPodagenta(l[1]), "myśli");
     assert.strictEqual(P.czynnoscPodagenta(pa("E", "pracuje", { narzedzie: "mcp__phone_act" })), "phone act");
     assert.strictEqual(P.czasPodagenta(l[0], 1250), 250);
+    assert.strictEqual(P.modelPodagenta(pa("M", "pracuje", { model: "anthropic/claude-opus-5-5", poziom: "medium" })), "opus-5-5 · medium");
+    assert.strictEqual(P.modelPodagenta(pa("M", "pracuje", { model: "openai/gpt-6" })), "gpt-6");
+    assert.strictEqual(P.modelPodagenta(l[0]), "");
     assert.strictEqual(P.czasPodagenta(l[2], 9999), 300);
     assert.strictEqual(P.czasPodagenta(pa("F", "pracuje", { od: null }), 5), null);
     P.T.wymus = "pl";

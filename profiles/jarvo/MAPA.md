@@ -107,7 +107,7 @@ Rutyny chodzą same w bramie Hermesa według harmonogramu niżej (czas lokalny s
 <!-- /Jarvo:GEN harmonogram -->
 
 - Wyciąg z rozmowy powstaje też przy kompresji i na końcu sesji; procesy po skończonych zadaniach nadzorca sprząta co 5 min.
-- Stan rutyn na żywo: `jarvo rutyny status`; wyłączenie i włączenie: `jarvo rutyny off|on` (robi to @@WLASCICIEL@@).
+- Moje rutyny włączają się same, gdy mózg jest podłączony; stan na żywo: `jarvo rutyny status`, wyłączenie i włączenie: `jarvo rutyny off|on` (robi to @@WLASCICIEL@@).
 - Rutyna „Nowe wersje” pisze zlecenia tylko w instalacji z plikiem zleceń inżyniera floty; bez niego nowe wersje programów przynosi `jarvo update`.
 - Rutyny agentów biznesowych instalują się wstrzymane; włącza je @@WLASCICIEL@@.
 - Patrol to skrypt bez modelu: budzi mnie tylko przy anomalii, inaczej kosztuje zero tokenów.

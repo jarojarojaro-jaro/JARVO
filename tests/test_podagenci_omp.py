@@ -254,3 +254,28 @@ def test_czujnik_zdarzenie_tylko_przy_zmianie(tmp_path):
     assert cz.tik() == [] and len(hub.ramki) == 1                   # bez zmian: bez zdarzenia
     assert len(wolania) == ile                                      # katalog sesji stoi: bez szukania pliku sesji
     cz.zamknij()
+
+
+def test_model_i_poziom_myslenia_podagenta(tmp_path):
+    """1.12 właściciel: przy podagencie ma być widać, na jakim modelu pracuje. Model startowy stoi w nagłówku,
+    zmiana w trakcie pracy w środku albo na końcu transkryptu; panel uruchomiony później czyta tylko koniec pliku."""
+    zm = lambda t, model: json.dumps({"type": "model_change", "id": "m", "parentId": None, "timestamp": iso(t),  # noqa: E731
+                                      "runtime": {"version": "19.2.1"}, "model": model}, separators=(",", ":")) + "\n"
+    poziom = json.dumps({"type": "thinking_level_change", "id": "t", "parentId": "m", "timestamp": iso(T0),
+                         "thinkingLevel": "medium", "configured": "medium"}, separators=(",", ":")) + "\n"
+    kat = tmp_path / "sesja"
+    kat.mkdir()
+    p = nowy(kat, "Stary", T0 - 600)
+    dopisz(p, zm(T0 - 600, "anthropic/claude-fable-5-2"), poziom, zm(T0 - 500, "anthropic/claude-opus-5-5"),
+           linia("wynik", T0 - 400, dlugosc=po.OKNO_START * 2), linia("narzedzie", T0 - 5, nazwa="bash"))
+    q = nowy(kat, "BezModelu", T0 - 60)
+    dopisz(q, linia("narzedzie", T0 - 5, nazwa="read"))
+    k = po.Katalog(kat, inotify=False)
+    k.tik(T0)
+    widok = {w["nazwa"]: w for w in k.lista()}
+    assert (widok["Stary"]["model"], widok["Stary"]["poziom"]) == ("anthropic/claude-opus-5-5", "medium")
+    assert "model" not in widok["BezModelu"] and "poziom" not in widok["BezModelu"]
+    dopisz(p, zm(T0 + 1, "openai/gpt-6"))                           # zmiana na żywo: z końca transkryptu
+    os.utime(p, (T0 + 1, T0 + 1))
+    assert k.tik(T0 + 3) is True
+    assert {w["nazwa"]: w for w in k.lista()}["Stary"]["model"] == "openai/gpt-6"

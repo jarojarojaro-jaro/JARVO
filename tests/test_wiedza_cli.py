@@ -104,10 +104,11 @@ def _szkic(u, tytul):
     return w.zapisz_szkic(sk, "fakt", tytul, f"Treść szkicu: {tytul}.", "próba", "jarvo")
 
 
-def _jobs(u, *, wlaczone=False, deliver="local", brak=()):
+def _jobs(u, *, wlaczone=False, deliver="local", brak=(), powod=None, biegla=False):
     jobs = [{"id": i, "name": i, "enabled": wlaczone, "state": "scheduled" if wlaczone else "paused",
-             "paused_at": None if wlaczone else "2026-10-25T02:00:00", "deliver": deliver, "schedule": {"expr": "every 30m"},
-             "schedule_display": "every 30m"} for i in RUTYNY if i not in brak]
+             "paused_at": None if wlaczone else "2026-10-25T02:00:00", "paused_reason": None if wlaczone else powod,
+             "last_run_at": "2026-10-24T07:50:00" if biegla else None, "deliver": deliver,
+             "schedule": {"expr": "every 30m"}, "schedule_display": "every 30m"} for i in RUTYNY if i not in brak]
     p = wc.profil(u) / "cron" / "jobs.json"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
@@ -326,7 +327,8 @@ def test_rutyny_w_diagnozie(inst):
     assert wc.sprawdz_rutyny(u, ot, linux=False)[0]["opis"].startswith("brak rutyn")
     _jobs(u)
     r = wc.sprawdz_rutyny(u, ot, linux=False)[0]
-    assert r["stan"] == "uwaga" and "wstrzymane" in r["opis"] and "jarvo telegram test" in r["rada"]
+    assert (r["stan"], r["opis"]) == ("uwaga", "czekają na mózg") and "Włączą się same" in r["rada"]
+    assert "jarvo telegram" not in r["rada"]
     _jobs(u, wlaczone=True)
     assert wc.sprawdz_rutyny(u, ot, linux=False)[0]["stan"] == "ok"
     (u.dane / ".env").write_text("TELEGRAM_BOT_TOKEN=123456:" + "a" * 35 + "\n", encoding="utf-8")
@@ -359,7 +361,7 @@ def test_diagnoza_z_panelem_jako_kanalem(inst, capsys):
     assert wc.telegram_wlaczony(u) is False
     _jobs(u)
     r = wc.sprawdz_rutyny(u, ot, linux=False)[0]
-    assert r["stan"] == "uwaga" and r["rada"] == "Włącz je: jarvo rutyny on."
+    assert r["stan"] == "uwaga" and r["opis"] == "czekają na mózg" and r["rada"].endswith("Od razu: jarvo rutyny on.")
     _jobs(u, wlaczone=True)
     r = wc.sprawdz_rutyny(u, ot, linux=False)[0]
     assert (r["stan"], r["rada"]) == ("ok", "") and r["opis"].endswith("raporty: panel")
@@ -412,6 +414,134 @@ def test_rutyny_on_off_przez_crona_hermesa(inst, capsys):
     assert wc.polecenie_rutyny(u, _a(akcja="status", json=True), [], ot) == 0
     st = json.loads(capsys.readouterr().out)
     assert [r["id"] for r in st["lista"]] == RUTYNY and st["zapis"]["reczne"] is True
+
+
+def _hermes_ok(wolane):
+    def hermes(argv, env, cwd):
+        wolane.append([str(x) for x in argv])
+        return subprocess.CompletedProcess(argv, 0, "ok", "")
+    return hermes
+
+
+def _zapis_rutyn(u):
+    return wc._json(wc.stan_skarbca(u) / "rutyny.json")
+
+
+def test_rutyny_czekaja_bez_mozgu_i_wlaczaja_sie_raz_po_podlaczeniu(inst, capsys):
+    """Świeża instalacja: rutyny czekają na mózg i bez niego nikt ich nie rusza. Mózg podłączony: `hermes cron resume`
+    dla każdej rutyny i zapis automatu w rutyny.json. Drugie wywołanie (kolejny start serwisu) nic nie robi, także gdy
+    właściciel wstrzymał potem rutyny inną drogą."""
+    u, ot = inst
+    wolane = []
+    assert wc.rutyny_czekaja(u) is False and wc.wlacz_po_mozgu(u, ot.env, mozg=True, uruchom=_hermes_ok(wolane)) is None
+    _jobs(u)
+    assert wc.rutyny_czekaja(u) is True and wc.rutyny_dzialaja(u) is False
+    assert wc.wlacz_po_mozgu(u, ot.env, mozg=False, uruchom=_hermes_ok(wolane)) is None
+    assert wolane == [] and _zapis_rutyn(u) == {} and wc.rutyny_czekaja(u) is True
+    assert wc.polecenie_rutyny(u, _a(akcja="status", json=False), [], ot) == 0
+    assert "Rutyny czekają na mózg" in capsys.readouterr().out
+
+    stan = wc.wlacz_po_mozgu(u, ot.env, mozg=True, uruchom=_hermes_ok(wolane))
+    assert sorted(a[a.index("cron") + 2] for a in wolane) == sorted(RUTYNY)
+    assert {a[a.index("cron") + 1] for a in wolane} == {"resume"}
+    assert stan == _zapis_rutyn(u) and set(stan["wyniki"].values()) == {"ok"}
+    assert (stan["wlaczone"], stan["reczne"], stan["powod"]) == (True, False, "mózg podłączony")
+
+    wolane.clear()
+    for wlaczone in (True, False):                   # rutyny działają; potem wstrzymane poza `jarvo rutyny off`
+        _jobs(u, wlaczone=wlaczone)
+        assert wc.rutyny_czekaja(u) is False
+        assert wc.wlacz_po_mozgu(u, ot.env, mozg=True, uruchom=_hermes_ok(wolane)) is None
+    assert wolane == [] and _zapis_rutyn(u) == stan
+    assert wc.sprawdz_rutyny(u, ot, linux=False)[0]["opis"] == "wstrzymane"
+    assert wc.polecenie_rutyny(u, _a(akcja="status", json=False), [], ot) == 0
+    assert "czekają na mózg" not in capsys.readouterr().out
+
+
+def test_reczne_wylaczenie_rutyn_zostaje_po_starcie_i_aktualizacji(inst):
+    """`jarvo rutyny off` jest trwałe: automat nie włącza rutyn ani przy kolejnym starcie, ani po aktualizacji, która
+    dokłada nową rutynę (Hermes instaluje ją wstrzymaną)."""
+    u, ot = inst
+    _jobs(u, brak=("jarvo-new-versions",))
+    wolane = []
+    assert wc.polecenie_rutyny(u, _a(akcja="off", json=False), [], ot, uruchom=_hermes_ok(wolane)) == 0
+    reczne = _zapis_rutyn(u)
+    assert (reczne["wlaczone"], reczne["reczne"]) == (False, True)
+    wolane.clear()
+    assert wc.rutyny_czekaja(u) is False
+    assert wc.wlacz_po_mozgu(u, ot.env, mozg=True, uruchom=_hermes_ok(wolane)) is None      # kolejny start serwisu
+    _jobs(u)                                                                                # po `jarvo update`
+    assert wc.wlacz_po_mozgu(u, ot.env, mozg=True, uruchom=_hermes_ok(wolane)) is None
+    assert wolane == [] and _zapis_rutyn(u) == reczne
+    assert wc.sprawdz_rutyny(u, ot, linux=False)[0]["opis"] == "wyłączone przez Ciebie (jarvo rutyny off)"
+
+
+def test_stan_istniejacej_instalacji_zostaje_po_aktualizacji(inst):
+    """Istniejąca instalacja zachowuje swój stan: rutyny działają (z zapisem albo bez), właściciel wstrzymał je sam
+    po tym, jak biegły, wstrzymała je migracja, włączyła je kiedyś próbna wiadomość. Wstrzymane od instalacji przy
+    podłączonym mózgu włączają się przy pierwszym starcie po aktualizacji."""
+    from jarvo import migracja
+    u, ot = inst
+    wolane = []
+    assert migracja.POWOD_RUTYN.startswith(wc.POWOD_MIGRACJI)
+
+    def nic(**jobs):
+        _jobs(u, **jobs)
+        przed = _zapis_rutyn(u)
+        assert wc.rutyny_czekaja(u) is False
+        assert wc.wlacz_po_mozgu(u, ot.env, mozg=True, uruchom=_hermes_ok(wolane)) is None
+        assert wolane == [] and _zapis_rutyn(u) == przed
+    nic(wlaczone=True)                                                    # działają, bez zapisu (hermes cron resume)
+    nic(biegla=True)                                                      # biegły, potem wstrzymane w Hermesie
+    nic(powod=migracja.POWOD_RUTYN)                                       # czekają na jarvo migruj --wznow-rutyny
+    (wc.stan_skarbca(u) / "rutyny.json").write_text(json.dumps(
+        {"wlaczone": True, "reczne": False, "powod": "próbna wiadomość Telegram"}), encoding="utf-8")
+    nic()                                                                 # włączone kiedyś próbną wiadomością
+    nic(wlaczone=True)
+    (wc.stan_skarbca(u) / "rutyny.json").unlink()
+
+    _jobs(u, powod="Installed from a profile distribution; review it, then resume.")
+    assert wc.rutyny_czekaja(u) is True
+    stan = wc.wlacz_po_mozgu(u, ot.env, mozg=True, uruchom=_hermes_ok(wolane))
+    assert len(wolane) == len(RUTYNY) and stan["powod"] == wc.POWOD_MOZGU and _zapis_rutyn(u) == stan
+
+
+def test_nieudane_wlaczenie_po_mozgu_ponawia_sie(inst):
+    """Żadna rutyna się nie włączyła (Hermes zawiódł): automat nie zostawia zapisu, więc następna próba rusza znowu."""
+    u, ot = inst
+    _jobs(u)
+
+    def zly(argv, env, cwd):
+        return subprocess.CompletedProcess(argv, 1, "", "Failed to resume job")
+    stan = wc.wlacz_po_mozgu(u, ot.env, mozg=True, uruchom=zly)
+    assert all(w.startswith("błąd (kod 1)") for w in stan["wyniki"].values())
+    assert _zapis_rutyn(u) == {} and wc.rutyny_czekaja(u) is True
+    wolane = []
+    assert wc.wlacz_po_mozgu(u, ot.env, mozg=True, uruchom=_hermes_ok(wolane))["wlaczone"] is True
+    assert len(wolane) == len(RUTYNY) and _zapis_rutyn(u)["powod"] == wc.POWOD_MOZGU
+
+
+def test_mozg_podlaczony_ta_sama_miara_co_panel(inst):
+    """Stan modelu liczy hq/plugin/aplikacja.py (stan_modelu) w Pythonie Hermesa: bez dostawcy „nie”, dostawca własny
+    z adresem „tak”; od tej odpowiedzi zależy włączenie rutyn, gdy wołający sam mózgu nie sprawdził."""
+    pytest.importorskip("yaml")
+    u, ot = inst
+    _jobs(u)
+    wolane = []
+
+    def uruchom(argv, env, cwd):
+        if "cron" in argv:
+            return _hermes_ok(wolane)(argv, env, cwd)
+        assert argv[:4] == [sys.executable, "-I", "-X", "utf8"] and Path(argv[-1]) == wc.profil(u)
+        assert Path(argv[-2]) == REPO / "hq" / "plugin" / "aplikacja.py" and "HERMES_YOLO_MODE" not in env
+        return wc._uruchom_hermesa(argv, env, cwd)
+    assert wc.mozg_podlaczony(u, ot.env, uruchom) is False
+    assert wc.wlacz_po_mozgu(u, ot.env, uruchom=uruchom) is None and wolane == []
+    (wc.profil(u) / "config.yaml").write_text("model:\n  provider: custom\n  base_url: http://127.0.0.1:9/v1\n",
+                                              encoding="utf-8")
+    assert wc.mozg_podlaczony(u, ot.env, uruchom) is True
+    assert wc.wlacz_po_mozgu(u, ot.env, uruchom=uruchom)["powod"] == wc.POWOD_MOZGU and len(wolane) == len(RUTYNY)
+    assert wc.mozg_podlaczony(u, ot.env, lambda argv, env, cwd: subprocess.CompletedProcess(argv, 1, "", "")) is False
 
 
 def test_rutyny_ids_z_jobs_yaml():

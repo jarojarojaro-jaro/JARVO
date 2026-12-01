@@ -4,7 +4,9 @@
 // USER.md (pola skillu onboarding-interview), więc cała flota wie, dla kogo pracuje. Potem „Brakuje mi tylko mózgu”
 // w tej samej karcie: konto ChatGPT (kod urządzenia przez trasy Hermesa) albo klucz API (POST /app/klucz, dostawca
 // po przedrostku). W chwili podłączenia: „Mam mózg. Zaczynam pierwszą sesję.” i przejście do wątku „Pierwsza sesja”
-// (POST /app/pierwsza-sesja, raz na instalację). Pokazuje się sam, dopóki USER.md nie ma imienia i właściciel nie
+// (POST /app/pierwsza-sesja, raz na instalację); gdy rutyny Jarva działają (gotowosc.rutyny: włączają się same po
+// podłączeniu mózgu), pod spodem stoi jedno zdanie o porannym briefie i o tym, jak to wyłączyć, a wątek otwiera się
+// po 6 s zamiast 1,6 s, żeby dało się je przeczytać. Pokazuje się sam, dopóki USER.md nie ma imienia i właściciel nie
 // kliknął „Pomiń”; z linii gotowości na starcie otwiera się od razu na kroku „mózg” (sklep.poznanie = "mozg").
 
 // Teksty pierwszego spotkania i głosu idą z pakietem (30.11: rdzeń ponad budżetem gzip); w rdzeniu (04-i18n.js)
@@ -22,6 +24,7 @@ Object.assign(SLOWNIK.pl, {
   "poz.cel_inny_przyklad": "np. pełna sala w tygodniu", "poz.zapisane": "Zapisałem. Teraz wiem, dla kogo pracuję.",
   "poz.mozg": "Brakuje mi tylko mózgu. Podłącz konto ChatGPT albo wklej klucz API, a od razu pokażę Ci, co umiemy.",
   "poz.gotowe": "Mam już mózg. Możemy zaczynać.", "poz.mam_mozg": "Mam mózg. Zaczynam pierwszą sesję.", "poz.otwieram": "Otwieram pierwszą sesję…",
+  "poz.rutyny": "Od teraz codziennie rano piszę Ci brief i sam pilnuję pracy, a wyłączysz to poleceniem jarvo rutyny off.",
   "poz.mozg_wybor": "Jak podłączyć mózg", "poz.ponow": "Spróbuj jeszcze raz", "poz.chatgpt_zaloguj": "Zaloguj się",
   "poz.chatgpt_jak": "Otworzy się strona OpenAI. Wpiszesz tam kod, który tu pokażę.", "poz.chatgpt_krok1": "1. Otwórz stronę logowania OpenAI",
   "poz.chatgpt_otworz": "Otwórz stronę", "poz.chatgpt_krok2": "2. Wpisz ten kod", "poz.chatgpt_kopiuj": "Kopiuj",
@@ -55,6 +58,7 @@ Object.assign(SLOWNIK.en, {
   "poz.cel_inny": "Something else", "poz.cel_inny_przyklad": "e.g. a full house on weekdays", "poz.zapisane": "Saved. Now I know who I work for.",
   "poz.mozg": "All I need now is a brain. Sign in with ChatGPT or paste an API key, and I'll show you what we can do right away.",
   "poz.gotowe": "I have a brain now. Let's get started.", "poz.mam_mozg": "I have a brain. Starting the first session.",
+  "poz.rutyny": "From now on I write you a brief every morning and keep an eye on the work myself, and you can turn this off with the command jarvo rutyny off.",
   "poz.otwieram": "Opening the first session…", "poz.mozg_wybor": "How to connect a brain", "poz.ponow": "Try again",
   "poz.chatgpt_zaloguj": "Sign in", "poz.chatgpt_jak": "An OpenAI page will open. You'll type in the code I show here.",
   "poz.chatgpt_krok1": "1. Open the OpenAI sign-in page", "poz.chatgpt_otworz": "Open the page", "poz.chatgpt_krok2": "2. Enter this code",
@@ -187,8 +191,8 @@ function MozgChatgpt({ gotowe, wejscie }) {
         if (r.status === "approved") {
           sid.current = "";
           setSt((x) => ({ ...x, etap: "laczy" }));
-          await api.mozgChatgpt();
-          if (!stop) gotowe("ChatGPT");
+          const mozg = await api.mozgChatgpt();
+          if (!stop) gotowe(mozg);
           return;
         }
         if (r.status !== "pending") { sid.current = ""; setSt((x) => ({ ...x, etap: "blad", blad: T(r.status === "expired" ? "poz.chatgpt_wygasl" : "poz.chatgpt_blad") })); return; }
@@ -250,7 +254,7 @@ function MozgKlucz({ gotowe, wejscie }) {
     try {
       const r = await api.klucz(klucz.trim());
       setKlucz("");
-      gotowe(r.nazwa || nazwa);
+      gotowe(r);
     } catch (err) {
       setSt({ trwa: false, blad: err.status ? err.tekst() : T("blad.siec") });
     }
@@ -347,6 +351,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const wejscie = useRef(null);
   const model = !!(got && got.model && got.model.polaczony);
   const bylaSesja = !!(got && got.pierwsza_sesja);
+  const rutyny = !!(got && got.rutyny);
   const kwestie = kwestiePoznania(krok, { ...d, model, zapisane, start: sesja.start }, ileAgentow || 9);
 
   // stałe kwestie do lektora od razu (wsad w tle), żeby grały bez czekania
@@ -384,19 +389,19 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   // (lektor zaczyna mówić) przechodzi do wątku; błąd zostawia „Do pracy”. Bez profilu (spotkanie pominięte, mózg
 // z linii gotowości) sesji nie ma: serwer chce imienia z USER.md, więc zostaje „Do pracy”.
   const profil = !!(got && got.profil_wlasciciela);
-  const zacznijSesje = () => {
+  const zacznijSesje = (zRutynami = rutyny) => {
     if (sesja.start || !profil) return;
     setSesja({ start: true, blad: null });
     setTimeout(() => {
       akcje.zacznijPierwszaSesje().catch((e) => setSesja({ start: false, blad: e.status ? e.tekst() : T("blad.siec") }));
-    }, 1600);
+    }, zRutynami ? 6000 : 1600);
   };
   useEffect(() => {
     if (krok !== "mozg" || !model) return;
     if (!bylaSesja && !sesja.blad) zacznijSesje();
   }, [krok, model, profil]);
   useEffect(() => { if (sesja.start) Glos.powiedz([T("poz.mam_mozg")]); }, [sesja.start]);
-  const podlaczony = () => { akcje.wczytajAplikacje(); zacznijSesje(); };
+  const podlaczony = (r) => { akcje.wczytajAplikacje(); zacznijSesje(!!(r && r.gotowosc && r.gotowosc.rutyny)); };
 
   const dalej = (nastepny, zmiana) => {
     Glos.odblokuj();
@@ -479,6 +484,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
             ? html`${sesja.blad && html`<p class="j-poz-blad" role="alert">${sesja.blad}</p>`}
                 <div class="j-poz-akcje"><button type="button" class="j-btn j-btn-glowny" ref=${wejscie} onClick=${() => koniec()}>${T("poz.do_pracy")}<${Ikona} n="right" r=${16}/></button></div>`
             : html`<${KartaMozgu} gotowe=${podlaczony} pozniej=${() => koniec()} wejscie=${wejscie}/>`)}
+        ${krok === "mozg" && model && rutyny && html`<p class="j-mozg-o" data-rutyny="">${T("poz.rutyny")}</p>`}
         ${zapis.blad && html`<p class="j-poz-blad" role="alert">${zapis.blad}</p>`}
         ${krok !== "mozg" && html`<div class="j-poz-akcje">
           <button type="submit" class="j-btn j-btn-glowny" disabled=${(krok === "imie" && !Poznanie.imie(pole)) || zapis.trwa}>
