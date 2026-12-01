@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Wiadomość wysłana do wolnej sesji omp (Operator, Kernel) pokazuje od razu pracę, a „w kolejce” tylko wtedy, gdy naprawdę czeka za turą albo terminalem.
 - W instalacji bez prywatnej nakładki słowo „właściciel” w moich tekstach i notatkach Mózgu ma właściwy przypadek („do właściciela”, „mówię właścicielowi”), a imię z nakładki może mieć podaną odmianę (`odmiana` w sekcji `wlasciciel`).
 - Kopia moich SOUL i ZASADY w Mózgu (`zrodla/jarvo-repo`) nazywa właściciela słowem albo imieniem, bez znaczników `@@WLASCICIEL…@@`.
 - W zdaniu pierwszego spotkania znak po podkreślonym kawałku zostaje przy nim także na telefonie.

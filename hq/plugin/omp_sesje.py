@@ -110,6 +110,7 @@ SESJA_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z-]{5,63}")
 TURA_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
 DZIERZAWA_S = 2.0
 W_TLE_S = 60.0              # terminal w tmux bez ekranu i bez zapisu w sesji tyle sekund = wolny dla panelu i skrzynki
+START_S = 30.0              # wiadomość w wolnej sesji młodsza niż tyle sekund: skrzynka ją właśnie bierze (start tury)
 _dzierzawy: dict[str, tuple[float, bool | None]] = {}
 PLIK_LICZNIKA, PLIK_ZATRZYMAJ, PLIK_ZWOLNIJ, BUDZIK = "licznik.json", "zatrzymaj", "zwolnij", ".budzik"
 # komendy panelu, które skrzynka wykonuje przez RPC omp (jarvo/sesje_omp.py): nazwa → (opis, aliasy)
@@ -837,15 +838,25 @@ def stan(w: Wpis) -> dict:
             return wynik
         if term_zyje and terminal_w_tle(term.get("pid")):
             if ostatni_ruch_s(w) >= W_TLE_S:   # wiadomość z panelu zamknie terminal w tle i weźmie sesję
-                wynik.update(stan="kolejka" if nowe else "wolny", powod="terminal w tle")
+                wynik.update(stan=_bez_tury(nowe, wynik), powod="terminal w tle")
                 return wynik
             wynik["powod"] = "terminal w tle, pracuje"
         wynik["stan"] = "terminal"
         if term_zyje:
             wynik["terminal_od"] = term.get("od")
         return wynik
-    wynik["stan"] = "kolejka" if nowe else "wolny"
+    wynik["stan"] = _bez_tury(nowe, wynik)
+    if wynik["stan"] == "pracuje":
+        wynik["powod"] = "start"
     return wynik
+
+
+def _bez_tury(nowe: list, wynik: dict) -> str:
+    """Wolna sesja: świeża wiadomość to start tury (`pracuje`), a nie kolejka; `kolejka` dopiero, gdy skrzynka jej nie
+    bierze dłużej niż START_S (1.12 właściciel: „1 w kolejce” przez dwie sekundy po wysłaniu do wolnej sesji)."""
+    if not nowe:
+        return "wolny"
+    return "pracuje" if wynik.get("najstarsza_s", 0) < START_S else "kolejka"
 
 
 # ---------------------------------------------------------------- skrzynka: wysyłka, przebieg, ogon
@@ -920,7 +931,8 @@ def przebieg(w: Wpis, klucz: str) -> dict:
         t = s.get("tura") or {}
         if s["stan"] == "pracuje" and klucz in (t.get("klucze") or []):
             return {**wynik, "stan": "pracuje", "tura": t.get("id")}
-        return {**wynik, "stan": "kolejka", "terminal": s["stan"] == "terminal"}
+        return {**wynik, "stan": "kolejka", "terminal": s["stan"] == "terminal",
+                "start": s["stan"] == "pracuje" and not s.get("tura")}
     if gdzie == "zrobione":
         return {**wynik, "stan": "zatrzymane" if d.get("zatrzymana") else "gotowe", "tura": d.get("tura"),
                 "odpowiedz": d.get("odpowiedz")}

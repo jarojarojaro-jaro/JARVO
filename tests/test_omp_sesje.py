@@ -78,7 +78,14 @@ def test_stan(w, tmp_path, monkeypatch):
     assert om.stan(w)["stan"] == "wolny"
     om.wyslij(w, "a", "k1")
     s = om.stan(w)
-    assert s["stan"] == "kolejka" and s["czeka"] == 1
+    # wolna sesja, świeża wiadomość: start tury, nie kolejka (1.12: „1 w kolejce” przez dwie sekundy)
+    assert s["stan"] == "pracuje" and s["powod"] == "start" and s["czeka"] == 1
+    assert om.przebieg(w, "k1")["start"] is True
+    stary = time.time() - om.START_S - 5
+    os.utime(w.nowe / "panel-k1.json", (stary, stary))
+    s = om.stan(w)
+    assert s["stan"] == "kolejka" and s["czeka"] == 1      # skrzynka jej nie bierze: dopiero wtedy kolejka
+    assert om.przebieg(w, "k1")["start"] is False
     with w.blokada.open("a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         assert om.stan(w)["stan"] == "terminal"           # blokada bez zapisu skrzynki = terminal
@@ -124,7 +131,7 @@ def test_terminal_w_tle_jest_wolny_dla_panelu(w, tmp_path, monkeypatch):
         assert om.terminal_w_tle(os.getpid()) is True
         assert om.stan(w)["stan"] == "wolny" and om.stan(w)["powod"] == "terminal w tle"
         om.wyslij(w, "a", "k1")
-        assert om.stan(w)["stan"] == "kolejka"
+        assert om.stan(w)["stan"] == "pracuje"
         sesja.write_text("{}\n{}\n")                       # omp w tle jeszcze pracuje: nie przerywać
         s = om.stan(w)
         assert s["stan"] == "terminal" and s["powod"] == "terminal w tle, pracuje"

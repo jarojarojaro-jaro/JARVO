@@ -138,6 +138,15 @@ OPCJE_META = "opcje:"
 WYSILKI_HERMESA = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
+def _powod_omp(st: Mapping | None) -> str:
+    """Powód przyjętej wiadomości w skrzynce sesji omp: `terminal`, `kolejka` (za trwającą turą) albo "" (wolna sesja
+    właśnie ją bierze, `start` z `omp_sesje.przebieg`: bez linii „Czeka w kolejce”)."""
+    st = st or {}
+    if st.get("terminal"):
+        return "terminal"
+    return "" if st.get("start") or st.get("stan") == "pracuje" else "kolejka"
+
+
 def tura_tla(p: Mapping | None) -> str:
     """Id tury sesji omp, którą przebieg tylko śledzi (`Rejestr.tura_omp`: tura bez wiadomości z panelu); "" = zwykły
     przebieg. Z `lancuch_id`, bo `payload` skończonych przebiegów znika po kilku dniach; dopisek do takiej tury
@@ -953,8 +962,12 @@ class Rejestr:
             self._koniec(self.db.przebieg(pid), "blad", blad={"kod": "wewnetrzny",
                                                               "komunikat": "Nie udało się położyć wiadomości w skrzynce sesji."})
             return
+        try:
+            st = await self._w_tle(self.omp.przebieg, w, pid)
+        except Exception:                       # tylko etykieta czekania: bez odczytu jak dotąd „w kolejce”
+            st = None
         teraz = self.zegar()
-        self._przejdz(self.db.przebieg(pid) or p, "przyjety", powod="kolejka", wyslany_at=p.get("wyslany_at") or teraz,
+        self._przejdz(self.db.przebieg(pid) or p, "przyjety", powod=_powod_omp(st), wyslany_at=p.get("wyslany_at") or teraz,
                       przyjety_at=teraz)
         self._sledz_omp(pid)
 
@@ -1152,7 +1165,7 @@ class Rejestr:
         """Pełny odczyt stanu skrzynki (`omp.przebieg`); True = przebieg skończony."""
         s = st.get("stan")
         if s == "kolejka":
-            powod = "terminal" if st.get("terminal") else "kolejka"
+            powod = _powod_omp(st)
             if p["stan"] == "dopisany":         # tura skończyła się przed dopiskiem: czeka jako własna tura
                 teraz = self.zegar()
                 self._przejdz(p, "przyjety", powod=powod, dopisany_do=None, wyslany_at=teraz, przyjety_at=teraz)
