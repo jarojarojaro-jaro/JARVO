@@ -1083,7 +1083,7 @@ NODE = REPO / "infra" / "node"
 
 
 def test_lock_npm_floty_z_hyperframes_i_sumami():
-    """infra/node/package-lock.json (docs/NATYWNIE.md P02, I32): te same paczki co package.json, HyperFrames 0.10.0
+    """infra/node/package-lock.json (docs/NATYWNIE.md P02, I32): te same paczki co package.json, HyperFrames 0.10.4
     w tym samym locku, każda paczka z sumą integrity z registry.npmjs.org; wersja jak w toolbox.yaml Wideografa."""
     pkg = json.loads((NODE / "package.json").read_text(encoding="utf-8"))
     lock = json.loads((NODE / "package-lock.json").read_text(encoding="utf-8"))
@@ -1092,13 +1092,13 @@ def test_lock_npm_floty_z_hyperframes_i_sumami():
     paczki = {k: v for k, v in lock["packages"].items() if k}
     for nazwa, wersja in pkg["dependencies"].items():
         assert paczki[f"node_modules/{nazwa}"]["version"] == wersja, nazwa
-    assert pkg["dependencies"]["hyperframes"] == "0.10.0"
+    assert pkg["dependencies"]["hyperframes"] == "0.10.4"
     for k, v in paczki.items():
         if v.get("link"):
             continue
         assert v["integrity"].startswith("sha512-") and v["resolved"].startswith("https://registry.npmjs.org/"), k
     toolbox = (REPO / "profiles" / "jarvo-wideo" / "toolbox.yaml").read_text(encoding="utf-8")
-    assert re.search(r"name: hyperframes, .*version: 0\.10\.0, ", toolbox)
+    assert re.search(r"name: hyperframes, .*version: 0\.10\.4, ", toolbox)
     assert b"\r\n" not in (NODE / "package-lock.json").read_bytes()
 
 
@@ -1186,8 +1186,7 @@ for n in ("hyperframes", "hyperframes.cmd"):
     assert not list(kat.glob(".npmrc*"))
     prefix = kat / "npm-prefix"
     if os.name == "nt":                     # npx sprawdza plik bez rozszerzenia, a cmd.exe uruchamia .cmd
-        assert (prefix / "hyperframes.cmd").read_bytes() == \
-            b'@"%~dp0..\\node_modules\\.bin\\hyperframes.cmd" %*\r\n'
+        assert (prefix / "hyperframes.cmd").read_bytes() == nf.CMD_GLOBALNY.format(program="hyperframes").encode()
         assert (prefix / "hyperframes").is_file()
     else:
         assert os.readlink(prefix / "bin" / "hyperframes") == "../../node_modules/.bin/hyperframes"
@@ -1251,6 +1250,26 @@ def test_node_floty_prefix_npm_dowiazania_wzgledne(tmp_path):
     cel.unlink()
     cel.write_text("obcy", encoding="utf-8")
     assert nf.prefix_npm(tmp_path / "x", windows=False) and cel.is_symlink()
+
+
+@pytest.mark.windows_only
+def test_node_floty_prefix_npm_cmd_w_cudzyslowie(tmp_path):
+    """Windows: npx z npm od 11.21.2 woła program przez cmd.exe nazwą w cudzysłowie (`"hyperframes"`), a cmd.exe liczy
+    wtedy %~dp0 od bieżącego katalogu: `<prefix>\\hyperframes.cmd` trafia w node_modules\\.bin swojej kopii z obcego
+    katalogu i po zmianie nazwy z `.new`, z cudzysłowem i bez."""
+    nf = _node_floty()
+    b = tmp_path / "x.new" / "node_modules" / ".bin"
+    b.mkdir(parents=True)
+    (b / "hyperframes.cmd").write_text("@echo kopia Jarva %*\r\n", encoding="utf-8", newline="")
+    assert nf.prefix_npm(tmp_path / "x.new") and not nf.prefix_npm(tmp_path / "x.new")
+    os.replace(tmp_path / "x.new", tmp_path / "x")
+    obcy = tmp_path / "obcy"
+    obcy.mkdir()
+    env = {**os.environ, "PATH": os.pathsep.join([str(tmp_path / "x" / "npm-prefix"), os.environ.get("PATH", "")])}
+    for polecenie in ('"hyperframes" --version', "hyperframes --version"):
+        r = subprocess.run(f'cmd.exe /d /s /c "{polecenie}"', cwd=obcy, env=env, capture_output=True, text=True,
+                           timeout=60)
+        assert (r.returncode, r.stdout.strip()) == (0, "kopia Jarva --version"), (polecenie, r.stdout, r.stderr)
 
 
 def test_test_na_zywo_mediow_bez_instalacji(tmp_path):

@@ -21,8 +21,8 @@ Wpis dla `<stan>/narzedzia.json` (jarvo/srodowisko.py składa z niego środowisk
   bin  node_modules/.bin w PATH: `hyperframes`, `lighthouse`, `svgo`… (na Windows pliki .cmd, w Git Bash skrypty sh),
   env  NODE_PATH (playwright-core i three dla skryptów floty, serwery MCP z Node, build.py), HYPERFRAMES_NO_TELEMETRY
        i HYPERFRAMES_NO_UPDATE_CHECK (jak ENV w obrazie: bez PostHoga i bez pytania npm o nowszą wersję; przy
-       NO_UPDATE_CHECK hyperframes 0.10.0 nie instaluje też nowszej wersji w tle ani nie sprawdza skilli), do tego
-       HYPERFRAMES_NO_AUTO_INSTALL (0.10.0 wyłącza autoaktualizację każdym z nich); na Windows i macOS
+       NO_UPDATE_CHECK hyperframes 0.10.4 nie instaluje też nowszej wersji w tle ani nie sprawdza skilli), do tego
+       HYPERFRAMES_NO_AUTO_INSTALL (od 0.10.0 autoaktualizację wyłącza każda z nich); na Windows i macOS
        HYPERFRAMES_RENDER_DETACHED (strażnik przodków renderu bez sprawdzania tożsamości procesów myli odzyskane
        PID-y i przerywa render; na Linuksie i w obrazie sprawdza czas startu, więc zostaje); HYPERFRAMES_FFMPEG_PATH
        i HYPERFRAMES_FFPROBE_PATH na programy z katalogów `bin_ffmpeg` (ffmpeg z manifestu; na macOS ffmpeg i ffprobe
@@ -65,6 +65,12 @@ SPRAWDZ = ("hyperframes", "inspo-mcp", "lighthouse", "playwright-core", "sharp",
 # wersję z rejestru (bez przeglądu i bez sumy z locka); `npm install -g` agenta trafia tu, a nie do profilu właściciela
 PREFIX = "npm-prefix"
 GLOBALNE = ("hyperframes", "hyperframes-localize-fonts")
+# Windows: `<prefix>\<program>.cmd`. npx z npm od 11.21.2 (Node.js od 26.14.0) woła program przez cmd.exe nazwą
+# w cudzysłowie (`"hyperframes"`), a cmd.exe liczy wtedy %~dp0 od bieżącego katalogu, nie od miejsca skryptu w PATH
+# („The system cannot find the path specified.”); %~dp0 w podprogramie z CALL to zawsze katalog skryptu, jak w plikach
+# .cmd, które pisze sam npm
+CMD_GLOBALNY = ("@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\n"
+                "CALL :find_dp0\r\n\"%dp0%..\\node_modules\\.bin\\{program}.cmd\" %*\r\n")
 ALIAS = "node_modules"                 # <program>/node-floty/node_modules → node_modules bieżącego locka
 WINDOWS = os.name == "nt"
 BEZ_OKNA = getattr(subprocess, "CREATE_NO_WINDOW", 0) if WINDOWS else 0
@@ -95,8 +101,8 @@ def _zapisz(p: Path, tresc: str, nowa_linia: str) -> bool:
 
 def prefix_npm(katalog: Path, *, windows: bool = WINDOWS) -> bool:
     """`<katalog>/npm-prefix`: globalny bin npm z programami GLOBALNE tej kopii (Windows: `<prefix>\\<program>.cmd`
-    i plik bez rozszerzenia, który sprawdza npx; macOS i Linux: `<prefix>/bin/<program>`, dowiązanie względne do
-    node_modules/.bin). Ścieżki względne: katalog działa po zmianie nazwy z `.new`. True = coś zapisano."""
+    z CMD_GLOBALNY i plik bez rozszerzenia, który sprawdza npx; macOS i Linux: `<prefix>/bin/<program>`, dowiązanie
+    względne do node_modules/.bin). Ścieżki względne: katalog działa po zmianie nazwy z `.new`. True = coś zapisano."""
     p = Path(katalog) / PREFIX
     zmiana = False
     for program in GLOBALNE:
@@ -104,7 +110,7 @@ def prefix_npm(katalog: Path, *, windows: bool = WINDOWS) -> bool:
             continue
         if windows:
             p.mkdir(parents=True, exist_ok=True)
-            zmiana |= _zapisz(p / f"{program}.cmd", f'@"%~dp0..\\node_modules\\.bin\\{program}.cmd" %*\r\n', "")
+            zmiana |= _zapisz(p / f"{program}.cmd", CMD_GLOBALNY.format(program=program), "")
             zmiana |= _zapisz(p / program, f'#!/bin/sh\nexec "$(dirname "$0")/../node_modules/.bin/{program}" "$@"\n',
                               "\n")
             continue
@@ -169,7 +175,7 @@ def wpis(katalog: Path, suma: str, bin_ffmpeg: Iterable[Path] = (), cache: Path 
            "HYPERFRAMES_NO_AUTO_INSTALL": "1", "PRODUCER_FORCE_SCREENSHOT": "true",
            "npm_config_prefix": str(Path(katalog) / PREFIX)}
     if WINDOWS or sys.platform == "darwin":
-        # strażnik renderu HyperFrames (0.8.78, bez zmian do 0.10.0) poza Linuksem sprawdza tylko, czy PID-y przodków
+        # strażnik renderu HyperFrames (0.8.78, bez zmian do 0.10.4) poza Linuksem sprawdza tylko, czy PID-y przodków
         # żyją: łańcuch rodziców z migawki procesów sięga przez martwy proces (np. ten, który uruchomił nadzorcę)
         # do obcego procesu o odzyskanym PID-zie, a jego koniec przerywa render („render_cancelled_parent_exited”,
         # próba na Windows 11)
