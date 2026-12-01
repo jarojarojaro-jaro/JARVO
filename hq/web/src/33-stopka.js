@@ -1,4 +1,4 @@
-// Stopka bloczka wpisywania (pakiet „stopka”, ładowany przy pierwszej otwartej rozmowie; docs/HQ.md „Kompozytor”): dolny rząd
+// Stopka bloczka wpisywania (pakiet „stopka”, ładowany przy pierwszej otwartej rozmowie albo na starcie; docs/HQ.md „Kompozytor”): dolny rząd
 // białego bloczka jak w czatach z agentami. Lewo, obok „Do:”: pigułki model (skrót nazwy), wysiłek myślenia (mała
 // skala i poziom) i ⚡ tryb szybki (wyciszony, gdy wyłączony). Prawo, przy spinaczu: pierścień kontekstu z procentem okna
 // (kolor uwagi od 80%). Klik w pigułkę otwiera wysuwkę nad nią (23.11 właściciel: „modele podzielone na subskrypcje,
@@ -479,4 +479,33 @@ function Stopka({ watek }) {
       <${KontekstWybor} d=${d} onKomenda=${kom}/></${Wysuwka}>`}`;
 }
 
-Zasoby.daj({ Stopka });
+// Wybór modelu na starcie i w #/nowa (1.12 właściciel: „chcę wysłać lokalnemu modelowi, a nie mogę wybrać”): ta sama
+// lista (GET /opcje?agent=, Wykonawca.opcje jak stopka) i ten sam ModelWybor dla koordynatora zakładanej rozmowy, zanim
+// rozmowa powstanie. Pigułka pokazuje model, na którym rozmowa i tak by poszła (domyślny agenta); inny wybór czeka
+// w sklepie (`model_startu`) i idzie z POST /rozmowy (16-akcje.js), więc pierwsza tura już na nim (trasy_rozmow.model_startu).
+const tenModel = (m, x) => m.model === x.model && m.provider === x.provider;
+// wybór w liście startu: null = domyślny agenta (bez wyboru rozmowy), inaczej {model, provider} do POST /rozmowy
+const wyborStartu = (o, m) => (o.modele.some((x) => x.biezacy && tenModel(x, m)) ? null : { model: m.model, provider: m.provider });
+// lista do ModelWybor z zaznaczonym wyborem startu (bez wyboru: domyślny z opcji)
+const listaStartu = (o, wybor) => (wybor ? { ...o, modele: o.modele.map((m) => ({ ...m, biezacy: tenModel(m, wybor) })) } : o);
+
+function ModelStartu({ agent }) {
+  const [o, setO] = useState(null);
+  const [kotwica, setKotwica] = useState(null);
+  const wybor = useSklep((s) => s.model_startu || null);
+  useEffect(() => {
+    let zywy = true;
+    zadanie("GET", `/opcje?agent=${encodeURIComponent(agent || "")}`).then((r) => { if (zywy) setO(r.opcje); }, () => {});
+    return () => { zywy = false; sklep.ustaw({ model_startu: null }); };
+  }, [agent]);
+  if (!o || !o.model) return html`<span class="j-rozpych"></span>`;
+  const model = wybor ? wybor.model : o.model;
+  const wybierz = (m) => { setKotwica(null); sklep.ustaw({ model_startu: wyborStartu(o, m) }); };
+  return html`<span class="j-pig-w"><button type="button" class=${cx("j-pig", kotwica && "is-otw")} aria-haspopup="dialog"
+      aria-expanded=${String(!!kotwica)} title=${`${model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`}
+      onClick=${(e) => setKotwica(kotwica ? null : e.currentTarget)}>${krotkiModel(model)}</button></span><span class="j-rozpych"></span>
+    ${kotwica && html`<${Wysuwka} kotwica=${kotwica} onZamknij=${() => setKotwica(null)} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
+      <${ModelWybor} o=${listaStartu(o, wybor)} onWybierz=${wybierz}/></${Wysuwka}>`}`;
+}
+
+Zasoby.daj({ Stopka, ModelStartu });

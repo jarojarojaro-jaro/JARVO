@@ -331,6 +331,7 @@
 - Start panelu na instalacji z historią pracy (co najmniej 5 rozmów z odpowiedzią agenta starszych niż tydzień albo po pierwszej sesji) nie pokazuje już zachęty „Zacznij pierwszą sesję” ani listy „Na początek”; świeża instalacja bez zmian.
 - Użycie w Ustawieniach pokazuje tygodniowy limit Groka w procentach z planem i godziną odnowienia, odczytany z ekranu `/usage` Groka najwyżej raz na 10 minut.
 - W zwykłej rozmowie czytam pamięć i wiedzę o właścicielu, ale niczego z niej nie zapisuję (pamięć, skarbiec, orzeczenia, przypomnienia, rutyny, zadania), a brief, przegląd tygodnia, Oś floty i szukanie w historii jej nie widzą.
+- Na starcie i w nowej rozmowie obok „Do:” jest wybór modelu (ta sama lista co w rozmowie, także Local AI); wybrany model prowadzi rozmowę od pierwszej wiadomości.
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,

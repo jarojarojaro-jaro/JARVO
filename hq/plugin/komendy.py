@@ -1,5 +1,6 @@
 """Komendy po `/` w panelu Jarvo (docs/HQ.md „Komendy”): `/model`, `/effort`, `/fast`, `/new`, `/stop`, `/usage`,
-`/context`, `/status`, `/compact` (omp), `/help`, oraz stopka rozmowy (`GET /rozmowy/{id}/licznik` i `…/opcje`).
+`/context`, `/status`, `/compact` (omp), `/help`, oraz stopka rozmowy (`GET /rozmowy/{id}/licznik` i `…/opcje`) i wybór
+modelu na ekranie startu (`GET /opcje?agent=`: ta sama lista przed założeniem rozmowy).
 
 Brama Hermesa (API server: `/v1/runs`, `/api/sessions`) nie wykonuje komend: `input` przebiegu idzie prosto do
 `AIAgent.run_conversation`, a obsługa `/…` żyje tylko w GatewayRunnerze kanałów (Telegram, Discord). Dlatego panel
@@ -1115,6 +1116,16 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
         k, _ = await asyncio.to_thread(kontekst, sil, wid, None)
         # na pętli silnika: klient bramy (httpx) należy do niej; z pętli panelu po restarcie bramy padał na
         # „Event bound to a different event loop” (29.11: wybór modelu Jarva dawał 500)
+        return {"opcje": await sil.wykonaj(wyk.opcje(k))}
+
+    @trasa("GET", "/opcje")
+    @obsluga
+    async def opcje_startu(request: Request, agent: str = ""):
+        """Wybór modelu na ekranie startu, przed założeniem rozmowy (ta sama lista co stopka rozmowy, dla agenta, który
+        poprowadzi rozmowę); wybór idzie z `POST /rozmowy` jako `model` (trasy_rozmow.model_startu)."""
+        tylko_panel(request)
+        sil = s()
+        k, _ = await asyncio.to_thread(kontekst, sil, None, agent or None)
         return {"opcje": await sil.wykonaj(wyk.opcje(k))}
 
     @trasa("POST", "/komendy")

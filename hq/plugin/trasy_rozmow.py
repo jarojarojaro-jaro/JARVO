@@ -109,10 +109,16 @@ class WyslijBody(_Model):
     odpowiedz_na: str | None = None
 
 
+class ModelStartuBody(_Model):
+    model: str = Field(..., min_length=1, max_length=200)
+    provider: str = Field("", max_length=80)
+
+
 class NowyWatekBody(_Model):
     tytul: str = Field("", max_length=120)
     koordynator: str = Field("jarvo", max_length=64)
     czat: bool = False                  # zwykła rozmowa: wiadomość bez wzmianki do modelu, bez roli koordynatora
+    model: ModelStartuBody | None = None   # model wybrany na starcie: model rozmowy koordynatora od pierwszej tury
     wiadomosc: WyslijBody | None = None
 
 
@@ -602,6 +608,22 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             return None
         return {"watek": watek_pelny(sil, w), **(powtorka(sil, w["id"], klucz) or {})}
 
+    async def model_startu(sil, agent: str, wybor: ModelStartuBody) -> dict | None:
+        """Model wybrany na ekranie startu: ten sam wybór co `/model` w rozmowie (komendy.py, model rozmowy członka,
+        nie profilu). {model, provider} albo None, gdy to domyślny model agenta. Lista dostawców z bramy jak `/model`;
+        brama chwilowo bez listy = wybór jak podany (panel wziął go z tej samej listy, przebieg i tak go wyśle)."""
+        try:
+            opcje = await sil.brama.opcje_modeli(agent)
+        except m.brama.BladBramy:
+            return {"model": wybor.model, "provider": wybor.provider}
+        cel, _ = m.komendy.znajdz_model(m.komendy.dostawcy_bramy(opcje), wybor.model, wybor.provider)
+        if cel is None:
+            raise BladTrasy(422, "nieznany_model", "Nie ma takiego modelu u dostawców agenta.",
+                            "No such model among the agent's providers.")
+        if cel["model"] == str(opcje.get("model") or "") and cel["provider"] == str(opcje.get("provider") or ""):
+            return None
+        return {"model": cel["model"], "provider": cel["provider"]}
+
     async def _wyslij_na_silniku(sil, wid: str, body: WyslijBody, prz: dict) -> dict:
         db, rej = sil.db, sil.rejestr
         # wątek na nowo, na pętli silnika: kosz albo trwałe usunięcie mogły przyjść w trakcie sprawdzania wysyłki
@@ -728,8 +750,11 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                     jest = powtorka_watku(sil, body.wiadomosc.klucz)
                     if jest is not None:
                         return jest
+                cel = await model_startu(sil, koord, body.model) if body.model else None
                 w = sil.db.utworz_watek(tytul=" ".join(body.tytul.split()), koordynator=koord, czat=body.czat,
                                         tytul_zrodlo="wlasciciel" if body.tytul.strip() else None)
+                if cel:                             # jak `/model` w rozmowie, zanim pierwsza tura wyjdzie z kolejki
+                    sil.db.ustaw_model_czlonka(w["id"], koord, cel)
                 out: dict[str, Any] = {}
                 if prz is not None:
                     try:

@@ -412,8 +412,8 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     <div class="j-komp-pasek">
       ${!staly && html`<${ChipAdresata} wybor=${a} koordynator=${koordynator} baza=${baza} rdzen=${rdzen} opcje=${opcje}
         onWybierz=${(x) => { ustawWybor(x); requestAnimationFrame(() => pole.current && pole.current.focus()); }}/>`}
-      ${watek ? html`<${Leniwy} pakiet="stopka" nazwa="Stopka" watek=${watek} zastepczy=${html`<span class="j-rozpych"></span>`}/>`
-        : html`<span class="j-rozpych"></span>`}
+      <${Leniwy} pakiet="stopka" nazwa=${watek ? "Stopka" : "ModelStartu"} watek=${watek} agent=${koordynator}
+        zastepczy=${html`<span class="j-rozpych"></span>`}/>
       <${Przycisk} rodzaj="cichy" ikona="clip" etykieta=${T("zal.dodaj")} podpowiedz=${T("zal.dodaj")} onClick=${() => wybierak.current && wybierak.current.click()}/>
       <input type="file" multiple hidden ref=${wybierak} onChange=${(e) => { dodajPliki(e.target.files); e.target.value = ""; }}/>
       <button type="button" class=${cx("j-wyslij", mozna && "is-gotowy")} disabled=${!mozna} onClick=${wyslij}

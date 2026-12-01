@@ -200,6 +200,8 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         "/rozmowy/{wid}/licznik",
         # opcje stopki (komendy.py): katalog modeli, poziomy myślenia, bieżący wybór z rozmowy/model.json, bez zapisu
         "/rozmowy/{wid}/opcje",
+        # wybór modelu na starcie (komendy.py, ta sama lista bez rozmowy): katalog modeli z bramy, bez zapisu
+        "/opcje",
         # Aktualizacje (raporty.py lista, kalendarz): odczyt archiwum raportów; brak pliku = pusta lista (archiwum
         # zakłada silnik)
         "/raporty", "/raporty/kalendarz",

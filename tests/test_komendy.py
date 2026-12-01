@@ -383,3 +383,14 @@ def test_effort_fast_i_opcje_stopki_hermes(swiat):
     r = swiat.wyslij(wid, "jeszcze")
     swiat.do_stanu(r.json()["przebiegi"][0]["id"], "gotowe")
     assert "model_options" not in swiat.brama.runs("jarvo")[-1]["cialo"]
+
+
+def test_opcje_startu_przed_rozmowa(swiat):
+    """`GET /opcje?agent=` (wybór modelu na ekranie startu): ta sama lista co stopka rozmowy, przed założeniem rozmowy;
+    bieżący = domyślny model agenta, na którym rozmowa i tak by poszła; odczyt tylko z panelu."""
+    o = swiat.k.get(f"{P}/opcje", params={"agent": "jarvo"}).json()["opcje"]
+    assert o["model"] == "gpt-5.4" and o["zaplecze"] == "hermes"
+    assert [m["model"] for m in o["modele"] if m["biezacy"]] == ["gpt-5.4"]
+    assert {m["grupa"] for m in o["modele"]} >= {"openai-codex", "anthropic"}
+    assert swiat.k.get(f"{P}/opcje").json()["opcje"]["model"] == "gpt-5.4"          # bez agenta: koordynator
+    assert swiat.k.get(f"{P}/opcje", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403

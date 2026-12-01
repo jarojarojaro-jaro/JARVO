@@ -1147,6 +1147,17 @@ innych kanałów etap 6.
   urządzeniu (`localStorage` `jarvo.do.v1`: zwykła rozmowa albo agent, który dalej jest we flocie; × i Esc cofają
   wybór agenta do Jarva); świeża instalacja = Jarvo. `#/nowa/<agent>` (też „Napisz” u Jarva w Ustawieniach › Zespół)
   ustawia tego agenta bez zmiany pamięci; skrót nowej rozmowy bez zmian.
+- **Model na starcie** (1.12 właściciel: „chcę wysłać lokalnemu modelowi, a nie mogę wybrać”): na starcie i w `#/nowa`
+  obok „Do:” pigułka modelu (`ModelStartu` w pakiecie „stopka”, ten sam `ModelWybor` i ta sama wysuwka co w stopce
+  rozmowy; w rdzeniu tylko wejście `Leniwy`). Lista z `GET /opcje?agent=<koordynator>` (komendy.py: `Wykonawca.opcje`
+  bez rozmowy, jak `GET /rozmowy/{id}/opcje`, z Local AI z llama-swap), pigułka pokazuje domyślny model agenta, na
+  którym rozmowa i tak by poszła. Inny wybór czeka w sklepie (`model_startu`, znika przy wyjściu ze startu) i idzie
+  z `POST /rozmowy` jako `model {model, provider}`; trasa (`model_startu` w trasy_rozmow.py) sprawdza go na liście
+  bramy jak `/model` (spoza listy = 422 `nieznany_model`, bez wątku; brama chwilowo bez listy = wybór jak podany)
+  i zapisuje jako model rozmowy koordynatora (`ustaw_model_czlonka`, ta sama semantyka co `/model` w rozmowie: wątek
+  i członek, nie profil) w tej samej korutynie, zanim powstanie pierwszy przebieg, więc pierwsza tura już na nim
+  idzie. Działa w zwykłej rozmowie i w rozmowie z Jarvem; wiadomość wybrana w „Do:” do innego agenta idzie na jego
+  domyślnym modelu, jak w otwartej rozmowie. Przy Local AI REACTOR obok rozmowy z licznika stopki jak w innych.
 - **Pierwsze spotkanie** (`37-poznajmy.js`, głos `36-glos.js`, robot `23-robot.js`; kierunek „arkusz”): gdy w `USER.md`
   nie ma imienia (`gotowosc.profil_wlasciciela` = false) i właściciel nie kliknął **Pomiń** (`localStorage`
   `jarvo.poznanie.pominiete.v1`), aplikacja zamiast startu prowadzi na całym ekranie (bez paska rozmów i górnej belki;

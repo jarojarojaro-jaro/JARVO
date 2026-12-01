@@ -14,7 +14,7 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
   "13-markdown.js", "14-czas.js", "15-os.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "42-reaktor.js", "64-raporty.js", "65-os-floty.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez });";
+const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -1118,6 +1118,17 @@ test("Stopka: model Local AI rozmowy (REACTOR obok rozmowy) z licznika Hermesa i
   const s2 = zLokalnym(s1, "w2", { model: "local-ai/qwen3.8-27b", dostawca: "local-ai" });
   eq(s2.lokalne, { w1: "inkling-2-mini", w2: "qwen3.8-27b" });
   eq(zLokalnym(s2, "w1", { model: "gpt-5.4", dostawca: "openai-codex" }).lokalne, { w1: "", w2: "qwen3.8-27b" });
+});
+test("Model na starcie: ta sama lista co stopka, domyślny agenta = bez wyboru, wybór zaznaczony w liście", () => {
+  const { wyborStartu, listaStartu } = M;
+  const o = { model: "gpt-5.4", modele: [{ model: "gpt-5.4", provider: "openai-codex", biezacy: true },
+    { model: "qwen3.8-27b", provider: "custom:local-ai", biezacy: false }, { model: "gpt-5.4", provider: "openrouter", biezacy: false }] };
+  assert.strictEqual(wyborStartu(o, o.modele[0]), null);                                     // domyślny: rozmowa bez wyboru
+  eq(wyborStartu(o, o.modele[1]), { model: "qwen3.8-27b", provider: "custom:local-ai" });  // Local AI idzie z POST /rozmowy
+  eq(wyborStartu(o, o.modele[2]), { model: "gpt-5.4", provider: "openrouter" });           // ta sama nazwa, inny dostawca
+  assert.strictEqual(listaStartu(o, null), o);
+  eq(listaStartu(o, { model: "qwen3.8-27b", provider: "custom:local-ai" }).modele.map((m) => m.biezacy), [false, true, false]);
+  assert.strictEqual(modelLokalny("custom:local-ai", wyborStartu(o, o.modele[1]).model), "qwen3.8-27b");   // REACTOR po założeniu
 });
 test("REACTOR: decode średni i prefill z odczytów monitora (rTempa)", () => {
   const krok = (a, t, llm) => rTempa(a, { t, llm });

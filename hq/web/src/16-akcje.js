@@ -217,8 +217,8 @@ const akcje = {
     if (adresaci) cialo.adresaci = adresaci;
     try {
       if (!watek) {
-        // czat: zwykła rozmowa (wiadomość bez wzmianki do modelu, bez roli koordynatora)
-        const odp = await api.rozmowy.utworz({ tytul: "", koordynator, czat, wiadomosc: cialo });
+        // czat: zwykła rozmowa (wiadomość bez wzmianki do modelu, bez roli koordynatora); model: wybór ze startu (33-stopka.js)
+        const odp = await api.rozmowy.utworz({ tytul: "", koordynator, czat, model: sklep.stan().model_startu, wiadomosc: cialo });
         const id = odp.watek.id;
         sklep.ustaw((s) => ({ ...s, wysylane: zmienO(s, () => []),
           watki: { ...s.watki, [id]: odp.watek },

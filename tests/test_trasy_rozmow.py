@@ -791,6 +791,42 @@ def test_zwykla_rozmowa_bez_roli_koordynatora(swiat):
     assert all("**Zwykła rozmowa**" not in x for x in tresci.values() if x is not czat_md)
 
 
+def test_nowa_rozmowa_z_modelem_ze_startu(swiat):
+    """Model wybrany na starcie (1.12 właściciel: „chcę wysłać lokalnemu modelowi”) idzie z `POST /rozmowy` i jest
+    modelem rozmowy koordynatora (jak `/model` w rozmowie, nie profilu) już przy pierwszej turze: zwykła rozmowa
+    i rozmowa z Jarvem. Domyślny model agenta = bez wyboru; model spoza listy bramy = 422 bez wątku."""
+    swiat.brama.opcje_modeli["providers"].append({"slug": "custom:local-ai", "name": "Local AI", "is_current": False,
+                                                  "models": ["qwen3.8-27b"], "total_models": 1, "source": "custom"})
+    lokalny = {"model": "qwen3.8-27b", "provider": "custom:local-ai"}
+    n = 0
+    for czat in (True, False):
+        r = swiat.k.post(f"{P}/rozmowy", json={"czat": czat, "model": lokalny, "wiadomosc": {
+            "tekst": f"ile to dwa plus dwa ({'czat' if czat else 'jarvo'})?", "klucz": f"k-model-{czat}"}})
+        assert r.status_code == 201, r.text
+        wid, [p] = r.json()["watek"]["id"], r.json()["przebiegi"]
+        assert swiat.sil.db.model_czlonka(wid, "jarvo") == lokalny
+        n += 1
+        cialo = T.czekaj(lambda: (lambda x: x[n - 1]["cialo"] if len(x) >= n else None)(swiat.brama.runs("jarvo")), opis="tura")
+        assert (cialo["model"], cialo["provider"]) == ("qwen3.8-27b", "custom:local-ai")      # pierwsza tura już na nim
+        swiat.do_stanu(p["id"], "gotowe")
+        r = swiat.wyslij(wid, "a trzy plus trzy?")                                         # dalej jak wybór w rozmowie
+        n += 1
+        assert T.czekaj(lambda: (lambda x: x[n - 1]["cialo"] if len(x) >= n else None)(swiat.brama.runs("jarvo")),
+                        opis="druga tura")["model"] == "qwen3.8-27b"
+        swiat.do_stanu(r.json()["przebiegi"][0]["id"], "gotowe")
+    r = swiat.k.post(f"{P}/rozmowy", json={"model": {"model": "gpt-5.4", "provider": "openai-codex"},
+                                           "wiadomosc": {"tekst": "hej, co słychać?", "klucz": "k-model-domyslny"}})
+    assert swiat.sil.db.model_czlonka(r.json()["watek"]["id"], "jarvo") is None                # domyślny agenta
+    n += 1
+    assert "model" not in T.czekaj(lambda: (lambda x: x[n - 1]["cialo"] if len(x) >= n else None)(swiat.brama.runs("jarvo")),
+                                   opis="tura domyślna")
+    swiat.do_stanu(r.json()["przebiegi"][0]["id"], "gotowe")
+    ile = len(_watki(swiat))
+    r = swiat.k.post(f"{P}/rozmowy", json={"model": {"model": "nie-ma-takiego", "provider": "anthropic"},
+                                           "wiadomosc": {"tekst": "hej", "klucz": "k-model-zly"}})
+    assert r.status_code == 422 and r.json()["blad"]["kod"] == "nieznany_model" and len(_watki(swiat)) == ile
+
+
 def test_agenci_z_uchwytami_i_testowymi(swiat):
     r = swiat.k.get(f"{P}/agenci")
     assert r.status_code == 200
