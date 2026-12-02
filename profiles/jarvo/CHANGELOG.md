@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Nowe wersje: uv 0.13.12 i HyperFrames 0.10.10, a playwright-core zostaje przy Chromium obrazu Hermesa i rutyna „Nowe wersje” nie zgłasza go osobno.
 - Kompilacja skarbca nie zabiera szkicowi próby, gdy model odmówił z powodu limitu konta (429), więc szkic czeka do odnowy limitu, a opis blokady „hasło: sejf niedostępny” nie jest już brany za hasło.
 - Agent może mieć własny model u dostawcy Numes (`models.dostawcy` w fleet.yaml, pole `model`), gdy instalacja ma plik klucza w `konfig/numes-konta/third.env`, a 429 albo błąd Numesa przechodzi na jego poziom u dostawcy floty.
 - Agent z przeglądarką zakłada nowe konto narzędziem `browser_vault_new_login`: sejf Hermesa tworzy hasło, zapisuje je dla strony i wpisuje w pola hasła, a agent widzi tylko uchwyt, więc rejestracja działa też w zadaniu bez okna.

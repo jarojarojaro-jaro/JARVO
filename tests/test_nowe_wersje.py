@@ -25,7 +25,7 @@ def _repo(tmp: Path) -> Path:
             "ffmpeg": {"wersja": "9.0.2", "pliki": {"linux-x64": {"url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/f"}}},
             "chrome-komputer": {"wersja": "156.0.8078.47", "pliki": {"linux-x64": {"url": "https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.47/linux64/c.zip"}}},
         }}), encoding="utf-8")
-    (tmp / "infra/node/package.json").write_text(json.dumps({"dependencies": {"sharp": "0.35.4"}}), encoding="utf-8")
+    (tmp / "infra/node/package.json").write_text(json.dumps({"dependencies": {"sharp": "0.35.4", "playwright-core": "1.63.0"}}), encoding="utf-8")
     return tmp
 
 
@@ -36,7 +36,8 @@ def _siec(wydania: dict):
         if "chrome-for-testing" in url:
             return {"channels": {"Stable": {"version": wydania["chrome"]}}}
         if "registry.npmjs.org" in url:
-            return {"version": wydania["sharp"]}
+            # playwright-core rośnie z obrazem Hermesa: nowsze wydanie w rejestrze nie jest zleceniem
+            return {"version": "1.65.2" if "playwright-core" in url else wydania["sharp"]}
         raise AssertionError(url)
     return pobierz
 

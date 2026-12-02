@@ -42,6 +42,10 @@ NODE_INDEX = "https://nodejs.org/dist/index.json"
 NPM = "https://registry.npmjs.org/{}/latest"
 PO_CO = ("decyzja właściciela 16.11: nowe wersje bierzemy od razu, bez testów porównawczych (sprawdził je producent); "
          "zostają automatyczne testy repo i sumy pobrań")
+# paczki npm, których wersja idzie za Chromium obrazu Hermesa (rewizja chrome-headless-shell z browsers.json musi być
+# w obrazie, infra/Dockerfile): rosną razem z Hermesem, więc samo nowe wydanie nie jest zleceniem (2.12: 1.65.2 chce
+# rewizji 1255, obraz Hermesa v2026.9.24 ma 1243)
+Z_HERMESEM = {"playwright-core"}
 
 Pobierz = Callable[[str], object]
 
@@ -89,6 +93,8 @@ def przypiete(repo: Path) -> list[dict]:
     pakiet = repo / "infra/node/package.json"
     if pakiet.is_file():
         for nazwa, pin in (json.loads(pakiet.read_text(encoding="utf-8")).get("dependencies") or {}).items():
+            if nazwa in Z_HERMESEM:
+                continue
             wynik.append({"nazwa": f"npm {nazwa}", "pin": str(pin), "rodzaj": "npm", "pakiet": nazwa, "plik": "infra/node/package.json"})
     return wynik
 
