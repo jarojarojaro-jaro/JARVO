@@ -270,7 +270,10 @@ async function przypadek(odp, { zamknij = false } = {}) {
   for (const typ of ["hello", "watek.wpis", "message"]) z.addEventListener(typ, (e) => zdarzenia.push([e.type, e.data, e.lastEventId]));
   z.onerror = () => bledy.push(z.readyState);
   if (zamknij) { await czekaj(5); z.close(); }
-  await czekaj(80);
+  // koniec strumienia zamiast stałych 80 ms: setTimeout(1) na Windows trwa do ~16 ms, więc trzy kawałki nie zdążały
+  // (2.12 CI: stan 1, a onerror doszedł już po zwróceniu wyniku); potem chwila na ewentualny drugi onerror
+  for (let t = 0; t < 300 && z.readyState !== 2; t++) await czekaj(10);
+  await czekaj(30);
   return { zapytania, zdarzenia, bledy, stan: z.readyState, status: z.status };
 }
 (async () => {

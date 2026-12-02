@@ -788,9 +788,14 @@ test("Md: budżet czasu (≤ 50 ms na 100 KB, z zapasem na wolną maszynę CI) i
     "|".repeat(3000) + "\n" + "|-".repeat(1500) + "\n", "_a".repeat(50000), "~~a ".repeat(25000), "[a](".repeat(25000),
     "https://a.pl/".repeat(8000), "1. a\n".repeat(20000), "> - > - > - > - a\n".repeat(5000), "![](".repeat(25000), "<".repeat(100000)];
   for (const w of wejscia) {
-    const t0 = Date.now();
-    Md.parsuj(w);
-    const ms = Date.now() - t0;
+    // najlepszy z 3 przebiegów: pierwszy niesie kompilację JIT tej ścieżki parsera, a runner CI bywa zajęty
+    // (2.12 Windows: 284 ms za pierwszym razem, lokalnie 69 ms → 36 ms); kwadratowy parser i tak przebije budżet
+    let ms = Infinity;
+    for (let p = 0; p < 3 && ms >= 250; p++) {
+      const t0 = Date.now();
+      Md.parsuj(w);
+      ms = Math.min(ms, Date.now() - t0);
+    }
     assert.ok(ms < 250, `${JSON.stringify(w.slice(0, 12))}…: ${ms} ms`);
   }
   const duzy = "a".repeat(Md.MAKS + 10);
