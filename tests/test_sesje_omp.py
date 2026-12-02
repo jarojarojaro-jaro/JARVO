@@ -820,7 +820,8 @@ def test_terminal_prosi_skrzynke_o_sesje(w, at, monkeypatch):
     czekaj(lambda: om.przebieg(w, "k1")["stan"] == "gotowe", opis="tura")
     start = time.time()
     assert so.terminal(w, [], po_wyjsciu=lambda *a: None) == 0
-    assert time.time() - start < 20 and not watek.is_alive()
+    log = w.skrzynka / "sesja.log"                   # 2.12 flota-01: raz 60,4 s (skrzynka nie oddała sesji); dziennik do analizy
+    assert time.time() - start < 20 and not watek.is_alive(), log.read_text(encoding="utf-8") if log.exists() else "brak sesja.log"
     assert not (w.skrzynka / om.PLIK_ZWOLNIJ).exists() and wywolania(at)[-1][:2] == ["--session-dir", str(w.sesje)]
 
 
