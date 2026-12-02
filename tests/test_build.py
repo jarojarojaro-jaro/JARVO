@@ -1076,7 +1076,7 @@ def test_main_szuka_klucza_numesa_w_konfig_danych_i_zapisuje_go_w_build_json(tmp
     dane = tmp_path / "dane"
     (dane / "jarvo" / "konfig" / "numes-konta").mkdir(parents=True)
     (dane / "jarvo" / "konfig" / "numes-konta" / "third.env").write_text("", encoding="utf-8")
-    out = _main_bez_zrodel(tmp_path / "z", "--uklad", "natywny", "--system", "linux", "--dane", str(dane))
+    out = _main_bez_zrodel(tmp_path / "z", "--uklad", "natywny", "--dane", str(dane))   # system gospodarza (CI: Windows)
     assert json.loads((out / "BUILD.json").read_text(encoding="utf-8"))["klucze_dostawcow"] == \
         {"numes": {"key_env": "NUMES_API_KEY", "plik_klucza": "numes-konta/third.env"}}
     assert fl.load_yaml(out / "profiles" / "jarvo-web" / "config.yaml")["providers"]["numes"]["key_env"] == "NUMES_API_KEY"

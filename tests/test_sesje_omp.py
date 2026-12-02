@@ -438,6 +438,7 @@ def test_drugie_przerwanie_idzie_do_bledow(w, at):
     assert b["stan"] == "blad" and "sygnał z zewnątrz (SIGTERM)" in b["blad"] and len(tury(at)) == 1
 
 
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="straż procesów omp czyta /proc: tylko Linux")
 def test_straz_nie_rusza_omp_innej_sesji_o_tym_samym_id(w, at, tmp_path):
     """1.12 (przyczyna): terminal w teście zamykał każdy omp z id pasującym do atrapy „01a13b13-14db”, także żywy omp
     Kernela (`--session-dir ~/kernel/sesje`, id 01a13b13-14db-71be-…) i bez śladu w jego logu. Straż zamyka tylko
