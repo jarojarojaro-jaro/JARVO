@@ -47,9 +47,11 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -60,6 +62,12 @@ CACHE_NPM = "npm-floty"                                  # <root>/cache/npm-flot
 CIEZKIE = ("onnxruntime-node", "onnxruntime-common")     # tylko dla `dembrandt --ai`, którego flota nie używa
 # paczki, które muszą być po npm ci (three: podgląd warsztatu 3D, cad.py; playwright-core: skrypty .cjs floty)
 SPRAWDZ = ("hyperframes", "inspo-mcp", "lighthouse", "playwright-core", "sharp", "three")
+# npm ci przerwany przez sieć dostaje kolejną próbę (paczki z poprzedniej są w cache npm); ten sam wzór co
+# jarvo/hermes.py SIEC_NPM (ten plik chodzi z `python -I`, bez pakietu jarvo)
+SIEC_NPM = re.compile(r"\b(EIDLETIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|"
+                      r"ENETUNREACH|EPIPE)\b|npm error network|socket hang up")
+PROBY_NPM = 3
+PRZERWA_NPM_S = 10.0                                     # przed próbą n czekamy (n-1) × tyle
 # globalny prefix npm procesów Jarva (npm_config_prefix) z programami, które skille wołają przez npx: `npx hyperframes`
 # szuka programu w node_modules/.bin projektu i w globalnym bin npm, nie w PATH, więc bez tego wpisu pobrałby najnowszą
 # wersję z rejestru (bez przeglądu i bez sumy z locka); `npm install -g` agenta trafia tu, a nie do profilu właściciela
@@ -250,13 +258,20 @@ def zainstaluj(program: Path, npm: Path | str, *, cache: Path, stan: Path | None
         npm_cache.mkdir(parents=True, exist_ok=True)
         log(f"narzędzia npm floty: npm ci z package-lock.json ({suma[:12]}, bez skryptów instalacyjnych)…")
         argv = [str(npm), "ci", "--ignore-scripts", "--omit=dev", "--no-audit", "--no-fund", "--loglevel=error"]
-        try:
-            r = subprocess.run(argv, cwd=nowy, env=env_npm(npm, npm_cache, nowy), capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", creationflags=BEZ_OKNA, timeout=1800)
-        except subprocess.TimeoutExpired:
-            raise BladNodeFloty(f"npm ci w {nowy} trwał ponad 30 min (wolna albo przerwana sieć)") from None
-        except OSError as e:
-            raise BladNodeFloty(f"nie uruchomię {npm} ({e.strerror or e})") from None
+        for proba in range(1, PROBY_NPM + 1):
+            try:
+                r = subprocess.run(argv, cwd=nowy, env=env_npm(npm, npm_cache, nowy), capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", creationflags=BEZ_OKNA, timeout=1800)
+            except subprocess.TimeoutExpired:
+                raise BladNodeFloty(f"npm ci w {nowy} trwał ponad 30 min (wolna albo przerwana sieć)") from None
+            except OSError as e:
+                raise BladNodeFloty(f"nie uruchomię {npm} ({e.strerror or e})") from None
+            wyjscie = (r.stderr or "") + (r.stdout or "")
+            if r.returncode == 0 or proba == PROBY_NPM or not SIEC_NPM.search(wyjscie):
+                break
+            log(f"narzędzia npm floty: npm ci przerwany przez sieć, próba {proba + 1} z {PROBY_NPM} "
+                f"za {PRZERWA_NPM_S * proba:.0f} s…")
+            time.sleep(PRZERWA_NPM_S * proba)
         if r.returncode != 0:
             ogon = "\n".join(f"    {x}" for x in (r.stderr or r.stdout or "").strip().splitlines()[-8:])
             raise BladNodeFloty(f"npm ci w {nowy} nie przeszedł (kod {r.returncode}):\n{ogon}")

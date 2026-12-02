@@ -1538,6 +1538,10 @@ import json, os, sys
 from pathlib import Path
 with open(os.environ["ATRAPA_NPM_LOG"], "a", encoding="utf-8") as f:
     f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "cache": os.environ.get("npm_config_cache")}) + "\n")
+siec = os.environ.get("ATRAPA_NPM_SIEC")             # plik z liczbą npm ci, które jeszcze przerwie sieć
+if siec and int(Path(siec).read_text()) > 0:
+    Path(siec).write_text(str(int(Path(siec).read_text()) - 1))
+    sys.exit("npm error code ECONNRESET\nnpm error network aborted")
 Path(os.environ["npm_config_cache"], "_cacache").mkdir(parents=True, exist_ok=True)
 Path(os.environ["npm_config_cache"], "_cacache", "paczki.bin").write_bytes(b"t" * 3000)       # paczki z rejestru
 for p in ("hyperframes", "inspo-mcp", "lighthouse", "playwright-core", "sharp", "three"):
@@ -1622,6 +1626,27 @@ def test_narzedzia_npm_floty_krok_instalatora_i_drugi_przebieg(tmp_path, stanowi
     assert "Gotowe. Zmiany w tym przebiegu: brak." in s["log"]
     assert "    narzędzia npm floty: już są" in "\n".join(s["log"])
     assert len(zapis.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_narzedzia_npm_floty_npm_ci_przerwany_przez_siec_probuje_znowu(tmp_path, monkeypatch):
+    """npm ci przerwany przez sieć (2.12 natywnie macOS: EIDLETIMEOUT) dostaje kolejną próbę, a po PROBY_NPM
+    próbach kończy się błędem z wyjściem npm; katalog nie zostaje w połowie."""
+    nf = instalator.modul_node_floty(REPO)
+    monkeypatch.setattr(nf, "PRZERWA_NPM_S", 0.0)
+    zapis, licznik = tmp_path / "npm.jsonl", tmp_path / "siec.txt"
+    monkeypatch.setenv("ATRAPA_NPM_LOG", str(zapis))
+    monkeypatch.setenv("ATRAPA_NPM_SIEC", str(licznik))
+    npm = atrapy.program(tmp_path / "bin", "npm", ATRAPA_NPM)
+    licznik.write_text("9")
+    with pytest.raises(nf.BladNodeFloty, match="ECONNRESET"):
+        nf.zainstaluj(tmp_path / "program", npm, cache=tmp_path / "cache", log=lambda _t: None)
+    assert len(zapis.read_text(encoding="utf-8").splitlines()) == nf.PROBY_NPM
+    assert not list((tmp_path / "program" / "node-floty").glob("*.new"))
+    licznik.write_text("1")
+    logi: list[str] = []
+    nf.zainstaluj(tmp_path / "program", npm, cache=tmp_path / "cache", log=logi.append)
+    assert len(zapis.read_text(encoding="utf-8").splitlines()) == nf.PROBY_NPM + 2
+    assert len([x for x in logi if "przerwany przez sieć" in x]) == 1
 
 
 def test_narzedzia_npm_floty_tylko_z_lockiem_i_npm_z_manifestu(tmp_path, stanowisko):

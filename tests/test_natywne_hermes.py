@@ -134,6 +134,12 @@ argv = sys.argv[1:]
 if os.environ.get("ATRAPA_NPM_BLAD"):
     print("npm error code EBADENGINE", file=sys.stderr)
     sys.exit(1)
+siec = os.environ.get("ATRAPA_NPM_SIEC")             # plik z liczbą npm ci, które jeszcze przerwie sieć
+if siec and argv[0] == "ci" and int(Path(siec).read_text()) > 0:
+    Path(siec).write_text(str(int(Path(siec).read_text()) - 1))
+    print("npm error code EIDLETIMEOUT", file=sys.stderr)
+    print("npm error Idle timeout reached for host `registry.npmjs.org:443`", file=sys.stderr)
+    sys.exit(1)
 if argv[0] == "ci":
     Path("..", "node_modules").mkdir(exist_ok=True)
 elif argv[:2] == ["run", "build"]:
@@ -251,7 +257,7 @@ def atrapa(tmp_path, monkeypatch):
     dziennik = tmp_path / "dziennik.jsonl"
     monkeypatch.setenv("ATRAPA_DZIENNIK", str(dziennik))
     for zmienna in ("ATRAPA_GIT_HEAD", "ATRAPA_GIT_KLON_BLAD", "ATRAPA_UV_BLAD", "ATRAPA_UV_SUMA", "ATRAPA_BUDOWA",
-                    "ATRAPA_NPM_BLAD", "NODE_ENV"):
+                    "ATRAPA_NPM_BLAD", "ATRAPA_NPM_SIEC", "NODE_ENV"):
         monkeypatch.delenv(zmienna, raising=False)
     return Atrapy(tmp_path / "bin", dziennik)
 
@@ -533,6 +539,34 @@ def test_web_dist_bledy(atrapa, tmp_path, monkeypatch):
     with pytest.raises(hermes.BladHermesa, match="EBADENGINE"):
         hermes.web_dist(u, checkout, npm=atrapa.npm, log=_cicho)
     assert not (checkout / hermes.ZNACZNIK_WEB).exists()
+
+
+def test_web_dist_npm_ci_przerwany_przez_siec_probuje_znowu(atrapa, tmp_path, monkeypatch):
+    # 2.12 natywnie macOS: EIDLETIMEOUT registry.npmjs.org w npm ci frontu zatrzymał całą instalację
+    u = _uklad(tmp_path)
+    checkout = atrapa.instaluj(u)
+    monkeypatch.setattr(hermes, "PRZERWA_NPM_S", 0.0)
+    licznik = tmp_path / "siec.txt"
+    monkeypatch.setenv("ATRAPA_NPM_SIEC", str(licznik))
+    licznik.write_text("2")
+    atrapa.wyczysc()
+    logi: list[str] = []
+    assert (hermes.web_dist(u, checkout, npm=atrapa.npm, log=logi.append) / "index.html").is_file()
+    assert [w["argv"][0] for w in atrapa.wpisy("npm")] == ["ci", "ci", "ci", "run"]
+    assert len([x for x in logi if "przerwany przez sieć" in x]) == 2
+    # sieć pada przy każdej próbie: po PROBY_NPM próbach błąd z powodem, bez budowy
+    (checkout / hermes.ZNACZNIK_WEB).unlink()
+    licznik.write_text("9")
+    atrapa.wyczysc()
+    with pytest.raises(hermes.BladHermesa, match="EIDLETIMEOUT"):
+        hermes.web_dist(u, checkout, npm=atrapa.npm, log=_cicho)
+    assert [w["argv"][0] for w in atrapa.wpisy("npm")] == ["ci"] * hermes.PROBY_NPM
+    # błąd, który nie jest siecią: jedna próba
+    monkeypatch.setenv("ATRAPA_NPM_BLAD", "1")
+    atrapa.wyczysc()
+    with pytest.raises(hermes.BladHermesa, match="EBADENGINE"):
+        hermes.web_dist(u, checkout, npm=atrapa.npm, log=_cicho)
+    assert len(atrapa.wpisy("npm")) == 1
 
 
 def test_przerwanie_zatrzymuje_cale_drzewo_procesow(tmp_path, monkeypatch):

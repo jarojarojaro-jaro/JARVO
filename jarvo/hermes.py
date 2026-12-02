@@ -129,6 +129,12 @@ ZNACZNIK_WEB = ".jarvo-web-dist.json"    # w checkoucie: commit, z którego zbud
 # a Jarvo kontrolę pinu (doctor, ponowny przebieg). Zostają tests-js i apps: to workspace'y npm z package.json
 # korzenia, bez nich `npm ci` frontu (także `--web-lokalnie`) nie przejdzie.
 ODCHUDZANIE = (".git", "website", "tests")
+# npm ci frontu przerwany przez sieć (2.12 natywnie macOS: EIDLETIMEOUT registry.npmjs.org po 7 min) dostaje kolejną
+# próbę; pobrane już paczki leżą w cache npm, więc następna idzie szybciej. Inne błędy npm kończą krok od razu.
+SIEC_NPM = re.compile(r"\b(EIDLETIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|"
+                      r"ENETUNREACH|EPIPE)\b|npm error network|socket hang up")
+PROBY_NPM = 3
+PRZERWA_NPM_S = 10.0                    # przed próbą n czekamy (n-1) × tyle
 # kod tej wersji Jarva (branding/ z łatkami dista); bez resolve(), jak instalator: krótka nazwa 8.3 zostaje ASCII
 APP = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # pliki brandingu, od których zależy łatana kopia dista (patch_dashboard.py --web --natywnie); zmiana = nowy katalog
@@ -832,8 +838,13 @@ def web_dist(u: Uklad, checkout: Path, *, npm=None, log: Callable[[str], None] =
         (checkout / ZNACZNIK_WEB).unlink(missing_ok=True)
         env = _env_npm(u, npm)
         log("Hermes: zależności frontu (npm ci z package-lock.json, bez skryptów instalacyjnych)…")
-        kod, ogon = _strumien([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--include=dev"],
-                              cwd=web, env=env, log=log)
+        for proba in range(1, PROBY_NPM + 1):
+            kod, ogon = _strumien([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--include=dev"],
+                                  cwd=web, env=env, log=log)
+            if not kod or proba == PROBY_NPM or not any(SIEC_NPM.search(x) for x in ogon):
+                break
+            log(f"Hermes: npm ci przerwany przez sieć, próba {proba + 1} z {PROBY_NPM} za {PRZERWA_NPM_S * proba:.0f} s…")
+            time.sleep(PRZERWA_NPM_S * proba)
         if kod:
             raise BladHermesa(f"npm ci w {web} nie przeszedł (kod {kod}):\n" + _koncowka(*ogon))
         log("Hermes: budowa frontu (npm run build)…")
