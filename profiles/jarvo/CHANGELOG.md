@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Sesja omp (Operator, Kernel) dostaje polecenie zabezpieczenia pracy przy 90% okna 5 h albo 98% tygodnia, raz na okno, z nazwą okna i datą odnowienia.
 - Rozmowa z agentem Hermesa w panelu pokazuje tekst modelu raz: kopia tego tekstu z bramy nie staje już obok jako krok „myślę”.
 - Instalacja przy chwilowym zerwaniu połączenia z rejestrem npm (front panelu, narzędzia npm floty) próbuje `npm ci` do 3 razy, więc jeden timeout sieci nie przerywa instalacji.
 - Nowe wersje: uv 0.13.12 i HyperFrames 0.10.10, a playwright-core zostaje przy Chromium obrazu Hermesa i rutyna „Nowe wersje” nie zgłasza go osobno.

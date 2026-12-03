@@ -103,11 +103,14 @@ LIMIT_RE = re.compile(r"rate_limit_error|exceed your account's rate limit|usage 
 PONOW_RE = re.compile(r"retry-after-ms=(\d+)")
 LIMIT_DOMYSLNIE_S = 1800.0   # limit bez retry-after i bez znanego odnowienia okna
 LIMIT_ZAPAS_S = 60.0         # wznowienie chwilę po odnowieniu
-LIMIT_OSTRZEZ = 0.90         # zużycie okna konta (5 h albo tydzień), od którego tura dostaje polecenie zabezpieczenia
+LIMIT_OSTRZEZ = 0.90         # zużycie okna 5 h, od którego tura dostaje polecenie zabezpieczenia
+# 3.12 właściciel: „limit tygodniowy to nie 5 h, więc tam może być 90%”: 10% tygodnia to jeszcze dni pracy, więc okno
+# tygodniowe ostrzega dopiero przy prawie pełnym zużyciu
+LIMIT_OSTRZEZ_TYDZIEN = 0.98
 UZYCIE_S = 240.0             # świeżość `omp usage` w skrzynce (jedno zapytanie na tyle sekund, tylko w turze)
 SPRAWDZ_LIMIT_S = 60.0       # co tyle w turze skrzynka patrzy w zużycie
 OSTRZEZENIE_LIMITU = (
-    "(System: limit konta {dostawca} zużyty w {procent}%, odnowienie {godz}) Limit się kończy. Zabezpiecz pracę teraz: "
+    "(System: limit konta {dostawca} zużyty w {procent}% ({okno}), odnowienie {godz}) Limit się kończy. Zabezpiecz pracę teraz: "
     "zapisz w pliku stanu, co trwa i jak to wznowić (zadania na GPU, podagenci, pliki wyników), zadania w tle zostaw tak, "
     "żeby dokończyły się bez Ciebie, albo zatrzymaj je czysto, nie startuj nowych podagentów i zakończ turę krótkim "
     "raportem. Po odnowieniu limitu skrzynka sama wznowi pracę.")
@@ -144,8 +147,9 @@ def godzina(ts: float) -> str:
 
 
 def uzycie_z_raportu(dane: dict, dostawca: str) -> dict | None:
-    """Najbardziej zużyte okno konta dostawcy z `omp usage --json`: {procent, reset, dostawca}; okna jednego modelu
-    (`scope.tier`) pomijane, bo limit całego konta zatrzymuje sesję."""
+    """Okno konta dostawcy z `omp usage --json` najbliżej swojego progu ostrzeżenia (5 h: LIMIT_OSTRZEZ, tydzień:
+    LIMIT_OSTRZEZ_TYDZIEN): {procent, reset, dostawca, okno, prog}; okna jednego modelu (`scope.tier`) pomijane, bo
+    limit całego konta zatrzymuje sesję."""
     najw = None
     for r in (dane or {}).get("reports") or []:
         if r.get("provider") != dostawca:
@@ -155,8 +159,11 @@ def uzycie_z_raportu(dane: dict, dostawca: str) -> dict | None:
                 continue
             frac = float((lim.get("amount") or {}).get("usedFraction") or 0)
             reset = float((lim.get("window") or {}).get("resetsAt") or 0) / 1000.0
-            if najw is None or frac > najw["procent"] / 100:
-                najw = {"procent": round(frac * 100, 1), "reset": reset, "dostawca": dostawca}
+            okno = str((lim.get("scope") or {}).get("windowId") or (lim.get("window") or {}).get("id") or "")
+            prog = LIMIT_OSTRZEZ_TYDZIEN if okno.startswith("7d") else LIMIT_OSTRZEZ
+            if najw is None or frac / prog > najw["procent"] / 100 / najw["prog"]:
+                najw = {"procent": round(frac * 100, 1), "reset": reset, "dostawca": dostawca, "okno": okno,
+                        "prog": prog}
     return najw
 
 
@@ -1296,8 +1303,10 @@ class Sesja:
 
     # ---- limit konta modelu
     def straz_limitu(self, t: Tura) -> None:
-        """W turze co SPRAWDZ_LIMIT_S: zużycie okna konta od LIMIT_OSTRZEZ = jedno polecenie zabezpieczenia pracy
-        (steer) na okno; dane z `omp usage` w pamięci skrzynki, odświeżane w tle."""
+        """W turze co SPRAWDZ_LIMIT_S: zużycie okna konta od jego progu (5 h LIMIT_OSTRZEZ, tydzień
+        LIMIT_OSTRZEZ_TYDZIEN) = jedno polecenie zabezpieczenia pracy (steer) na okno; dane z `omp usage` w pamięci
+        skrzynki, odświeżane w tle. Czas odnowienia z `omp usage` drga o sekundy (3.12: „00:59” i „01:00” tego samego
+        okna), więc to samo okno to odnowienie w promieniu godziny."""
         teraz = time.time()
         if teraz - self._limit_spr < SPRAWDZ_LIMIT_S or t.wynik is not None or t.zatrzymana or self.rpc is None:
             return
@@ -1305,12 +1314,14 @@ class Sesja:
         model = model_tury(self.w)
         dostawca = dostawca_modelu(model)
         u = uzycie_konta(self.w, dostawca, teraz)
-        if not u or u["procent"] < LIMIT_OSTRZEZ * 100 or u["reset"] == self._ostrzezono:
+        if not u or u["procent"] < u["prog"] * 100 or (
+                self._ostrzezono is not None and abs(u["reset"] - self._ostrzezono) < 3600):
             return
         self._ostrzezono = u["reset"]
         nazwa = {"anthropic": "Claude"}.get(dostawca, dostawca)
+        okno = {"5h": "okno 5 h", "7d": "tydzień"}.get(u["okno"][:2], u["okno"] or "okno")
         self.rpc.wyslij("steer", message=OSTRZEZENIE_LIMITU.format(dostawca=nazwa, procent=round(u["procent"]),
-                                                                   godz=godzina(u["reset"])))
+                                                                   okno=okno, godz=_kiedy(u["reset"], teraz)))
         # 29.11: sesja zakończyła turę na ostrzeżenie, a po odnowieniu nikt jej nie obudził (limit nie padł, więc nie było
         # pauzy): po odnowieniu okna skrzynka sama daje wiadomość wznowienia (wznow_po_ostrzezeniu)
         rdzen.zapisz_stan(self.w, wznow_o=max(u["reset"], teraz) + LIMIT_ZAPAS_S)

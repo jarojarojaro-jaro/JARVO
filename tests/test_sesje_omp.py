@@ -214,7 +214,7 @@ def test_limit_blisko_tura_dostaje_polecenie_zabezpieczenia(w, at):
     om.wyslij(w, "długa praca", "k1")
     so.skrzynka(w, Telegram())
     (steer,) = komendy(at, "steer")
-    assert steer["message"].startswith("(System: limit konta Claude zużyty w 93%, odnowienie ")
+    assert steer["message"].startswith("(System: limit konta Claude zużyty w 93% (okno 5 h), odnowienie ")
     assert "zapisz w pliku stanu" in steer["message"] and "nie startuj nowych podagentów" in steer["message"]
     assert om.przebieg(w, "k1")["stan"] == "gotowe"
     # 29.11: po ostrzeżeniu sesja kończy turę; po odnowieniu okna skrzynka sama daje wiadomość wznowienia
@@ -241,7 +241,17 @@ def test_koniec_limitu_i_uzycie_z_raportu():
     dane = {"reports": [{"provider": "anthropic", "limits": [
         {"scope": {"windowId": "5h"}, "window": {"resetsAt": 2_000_000}, "amount": {"usedFraction": 0.4}},
         {"scope": {"windowId": "7d"}, "window": {"resetsAt": 9_000_000}, "amount": {"usedFraction": 0.95}}]}]}
-    assert so.uzycie_z_raportu(dane, "anthropic") == {"procent": 95.0, "reset": 9000.0, "dostawca": "anthropic"}
+    assert so.uzycie_z_raportu(dane, "anthropic") == {"procent": 95.0, "reset": 9000.0, "dostawca": "anthropic",
+                                                      "okno": "7d", "prog": so.LIMIT_OSTRZEZ_TYDZIEN}
+    # 3.12 właściciel: „limit tygodniowy to nie 5 h, więc tam może być 90%”: tydzień 90% nie ostrzega, 5 h 90% tak
+    tydzien = {"reports": [{"provider": "anthropic", "limits": [
+        {"scope": {"windowId": "5h"}, "window": {"resetsAt": 2_000_000}, "amount": {"usedFraction": 0.06}},
+        {"scope": {"windowId": "7d"}, "window": {"resetsAt": 9_000_000}, "amount": {"usedFraction": 0.90}}]}]}
+    u = so.uzycie_z_raportu(tydzien, "anthropic")
+    assert u["okno"] == "7d" and u["procent"] < u["prog"] * 100
+    tydzien["reports"][0]["limits"][0]["amount"]["usedFraction"] = 0.91
+    u = so.uzycie_z_raportu(tydzien, "anthropic")
+    assert u["okno"] == "5h" and u["procent"] >= u["prog"] * 100
     assert so.uzycie_z_raportu(dane, "openai") is None
 
 
