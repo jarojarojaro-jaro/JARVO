@@ -22,7 +22,11 @@ function useOgloszenia() {
   return [tekst, oglos];
 }
 
-function Watek({ id, panel = 0, rozmowca = null }) {
+// `przed`: treść na początku przewijanej osi (aplikacja agenta w rozmowie na telefonie, 66-aplikacje.js); z nią
+// wcześniejsze wiadomości dochodzą tylko przyciskiem (samo dociąganie przy przewijaniu w górę odsuwałoby `przed`
+// bez końca); `nadKompozytorem`: rząd nad polem wiadomości (szybkie wpisy aplikacji); `karta(tekst, pomin)`:
+// odpowiedź agenta jako karta aplikacji albo null (wtedy zwykły tekst)
+function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem = null, karta = null }) {
   const watek = useSklep((s) => s.watki[id] || (s.lista.wg_klucza[`w:${id}`] || {}).watek || null);
   const os = useSklep((s) => s.os[id]);
   // szkielety przebiegów (Os.szkielety): delta tekstu i myśli nie zmienia wątku, tylko żywy dymek (czyta przebieg po id)
@@ -136,8 +140,11 @@ function Watek({ id, panel = 0, rozmowca = null }) {
     const ro = new ResizeObserver(() => { if (naDole.current && wysokoscPrzed.current == null) naDol(false); });
     ro.observe(el);
     if (scroller.current) ro.observe(scroller.current);
+    // treść nad osią (panel aplikacji) rośnie po wczytaniu danych: dół zostaje na dole, bez skoku pod palcem
+    const nad = el.previousElementSibling;
+    if (nad) ro.observe(nad);
     return () => ro.disconnect();
-  }, []);
+  }, [!!przed]);
   // pierwsze ustawienie: na granicę „Nowe od tąd” albo na dół
   React.useLayoutEffect(() => {
     if (granica === undefined) return;
@@ -168,11 +175,11 @@ function Watek({ id, panel = 0, rozmowca = null }) {
   }, [pierwsza, os && os.laduje]);
   useEffect(() => {
     const el = gora.current;
-    if (!el || granica === undefined || !window.IntersectionObserver) return undefined;
+    if (!el || granica === undefined || przed || !window.IntersectionObserver) return undefined;
     const io = new IntersectionObserver((w) => { if (w.some((x) => x.isIntersecting)) wczesniej(); }, { root: scroller.current, rootMargin: "200px 0px 0px 0px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [granica, id]);
+  }, [granica, id, !!przed]);
 
   // upuszczone pliki gdziekolwiek w wątku trafiają do kompozytora
   const [nad, setNad] = useState(false);
@@ -187,7 +194,7 @@ function Watek({ id, panel = 0, rozmowca = null }) {
   // ctx stały między renderami (ElementOsi jest memo): nowy tylko przy zmianie wątku, ustawień albo języka; liczony
   // przed wczesnym returnem błędu (inaczej błąd ładowania wątku zmienia liczbę hooków i React gasi cały panel)
   const pl = isPL();
-  const ctx = useMemo(() => ({ watek: id, k: id, koordynator, szczegoly, panel, pl, rozmowca }), [id, koordynator, szczegoly, panel, pl, rozmowca]);
+  const ctx = useMemo(() => ({ watek: id, k: id, koordynator, szczegoly, panel, pl, rozmowca, karta }), [id, koordynator, szczegoly, panel, pl, rozmowca, karta]);
   if (blad) {
     return html`<${Pusto} ikona="alert" tytul=${blad.status === 404 ? T("watek.brak") : blad.tekst ? blad.tekst() : String(blad)}>
       <a class="j-link" href="#/">${T("watek.do_startu")}</a></${Pusto}>`;
@@ -195,7 +202,7 @@ function Watek({ id, panel = 0, rozmowca = null }) {
   const wKoszu = !!(watek && watek.usuniety_at);
   return html`<div class=${cx("j-watek", nad && "is-nad")} onDragOver=${(e) => { if (zPlikami(e)) { e.preventDefault(); setNad(true); } }}
       onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setNad(false); }} onDrop=${upusc}>
-    <div class="j-watek-s" ref=${scroller} onScroll=${naScroll}>
+    <div class="j-watek-s" ref=${scroller} onScroll=${naScroll}>${przed}
       <div class="j-os" role="log" aria-live="off" tabIndex="0" aria-label=${(watek && watek.tytul) || T("watek.bez_tytulu")} ref=${tresc}>
         <div ref=${gora} class="j-os-gora"></div>
         ${os && os.przed && html`<button type="button" class="j-link j-wczesniej" disabled=${os.laduje} onClick=${wczesniej}>
@@ -213,6 +220,7 @@ function Watek({ id, panel = 0, rozmowca = null }) {
         <${Ikona} n="down" r=${18}/></button>`}
       ${rozmowca && html`<${BanerRozmowcy} klucz=${rozmowca}/>`}
       ${rozmowca && html`<${PasekPodagentow} klucz=${rozmowca}/>`}
+      ${!wKoszu && nadKompozytorem}
       ${wKoszu ? html`<div class="j-kosz-uwaga"><${Ikona} n="trash" r=${16}/><span>${T("watek.w_koszu_opis")}</span>
           <${Przycisk} maly onClick=${() => akcje.przywroc(id)}>${T("watek.przywroc")}</${Przycisk}></div>`
         : html`<${Kompozytor} key=${id} watek=${id} panel=${panel} koordynator=${koordynator} staly=${!!rozmowca} czat=${!!(watek && watek.czat)}/>`}
@@ -243,19 +251,7 @@ function NaglowekRozmowcy({ klucz }) {
       ${opis && html`<p class="j-gora-opis">${opis}</p>`}</div>
     <span class=${`j-sygn is-${st}`}><i aria-hidden="true"></i>${slowoStanu(r)}</span>
     ${kanaly.length > 1 && html`<span class="j-wspolna" title=${T("rozm.wspolna_opis")}><span class="j-wspolna-t">${T("rozm.wspolna")}</span><small>${kanaly.join(" · ")}</small></span>`}
-    ${r.cel && html`<${WejscieAplikacji} agent=${r.cel}/>`}
     ${r.watek_id && html`<${MenuRozmowcy} watekId=${r.watek_id}/>`}`;
-}
-
-// wejście do aplikacji agenta (#/app/<agent>, pakiet „aplikacje”) z nagłówka rozmowy, gdy jego profil ma
-// app/app.json (GET /app `aplikacje`); kolor akcentu z manifestu tylko na znaku
-function WejscieAplikacji({ agent }) {
-  const a = useSklep((s) => s.aplikacje.find((x) => x.agent === agent));
-  if (!a) return null;
-  const nazwa = (!isPL() && a.nazwa_en) || a.nazwa;
-  return html`<a class="j-apl-wejscie" href=${Trasa.zbuduj({ widok: "app", agent })} title=${T("apl.otworz_opis", { nazwa })}
-      aria-label=${T("apl.otworz_opis", { nazwa })} style=${{ "--apl": a.akcent || "var(--j-uwaga)" }}>
-    <span class="j-apl-wejscie-i" aria-hidden="true">${a.ikona}</span><span class="j-apl-wejscie-t">${T("apl.otworz")}</span></a>`;
 }
 
 // ------------------------------------------------------------------------------------------------- nagłówek wątku

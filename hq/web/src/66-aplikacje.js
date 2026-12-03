@@ -7,7 +7,7 @@
 
 Object.assign(SLOWNIK.pl, {
   "apl.rozmowa": "Rozmowa", "apl.odswiez": "Odśwież", "apl.blad": "Nie udało się wczytać aplikacji.", "apl.laduje": "Wczytuję aplikację…",
-  "apl.szybki": "Szybki wpis", "apl.z_limitu": "z {n} (limit dnia)",
+  "apl.szybki": "Szybki wpis", "apl.z_limitu": "z {n} (limit dnia)", "apl.zmien": "Zmień",
   "apl.widoki": "Widoki aplikacji", "apl.poziom": "Poziom", "apl.do_poziomu": "do poziomu {p}: {xp}",
   "apl.nastepna_ranga": "{nazwa} od poziomu {p}", "apl.maks": "Najwyższy poziom", "apl.dzis_plus": "+{n} dziś",
   "apl.poz": "poz. {n}", "apl.seria": "Seria",
@@ -33,10 +33,14 @@ Object.assign(SLOWNIK.pl, {
   "apl.do_rozmowy": "do rozmowy", "apl.od_razu": "zapis od razu",
   "apl.swieto_awans": "Awans!", "apl.swieto_odznaka": "Nowa odznaka", "apl.swieto_rekord": "Nowy rekord",
   "apl.dalej": "Dalej", "apl.super": "Super!", "apl.swieta": "Świętujemy", "apl.najlepszy": "najlepszy", "apl.teraz": "teraz",
+  "apl.zapisane": "zapisane, limit XP", "apl.cofniete": "Nie zapisałem „{co}”: {blad} Cofnięte.", "apl.do_postepu": "Pokaż postęp",
+  "apl.karta": "Karta wyniku", "apl.awans": "Awans!", "apl.nowa_odznaka": "Nowa odznaka", "apl.rekord": "Rekord",
+  "apl.misje": "Misje", "apl.wyzwanie": "Wyzwanie tygodnia", "apl.sufit": "sufit dnia", "apl.dzis": "Dziś",
+  "apl.seria_dni": "{n} dni serii", "apl.zagrozona_krotko": "dziś jeszcze bez ruchu",
 });
 Object.assign(SLOWNIK.en, {
   "apl.rozmowa": "Chat", "apl.odswiez": "Refresh", "apl.blad": "Could not load the app.", "apl.laduje": "Loading the app…",
-  "apl.szybki": "Quick log", "apl.z_limitu": "of {n} (daily limit)",
+  "apl.szybki": "Quick log", "apl.z_limitu": "of {n} (daily limit)", "apl.zmien": "Change",
   "apl.widoki": "App views", "apl.poziom": "Level", "apl.do_poziomu": "to level {p}: {xp}",
   "apl.nastepna_ranga": "{nazwa} from level {p}", "apl.maks": "Top level", "apl.dzis_plus": "+{n} today",
   "apl.poz": "lvl {n}", "apl.seria": "Streak",
@@ -62,6 +66,10 @@ Object.assign(SLOWNIK.en, {
   "apl.do_rozmowy": "to the chat", "apl.od_razu": "saved right away",
   "apl.swieto_awans": "Level up!", "apl.swieto_odznaka": "New badge", "apl.swieto_rekord": "New record",
   "apl.dalej": "Next", "apl.super": "Nice!", "apl.swieta": "Celebration", "apl.najlepszy": "best", "apl.teraz": "now",
+  "apl.zapisane": "saved, XP limit", "apl.cofniete": "Could not save “{co}”: {blad} Undone.", "apl.do_postepu": "Show progress",
+  "apl.karta": "Score card", "apl.awans": "Level up!", "apl.nowa_odznaka": "New badge", "apl.rekord": "Record",
+  "apl.misje": "Quests", "apl.wyzwanie": "Weekly challenge", "apl.sufit": "daily cap", "apl.dzis": "Today",
+  "apl.seria_dni": "{n}-day streak", "apl.zagrozona_krotko": "no activity yet today",
 });
 
 // ------------------------------------------------------------------------------------------------ czyste pomocniki
@@ -147,6 +155,79 @@ function aplWynik(w) {
   return { n: w.wpisy.length, nierozpoznane: nier, nic: !w.wpisy.length };
 }
 
+// stan po szybkim wpisie bez czekania na zapis: źródło z manifestu `podglad` („<źródło>.<klucz>”) niesie
+// {szablon: {klucz źródła: nowa wartość}}; nowe dane albo null (brak podglądu dla tego tekstu)
+function aplPodglad(dane, sciezka, tekst) {
+  if (!sciezka) return null;
+  const zr = String(sciezka).split(".")[0];
+  const p = aplWez(dane, sciezka);
+  const z = p && typeof p === "object" ? p[String(tekst || "").trim()] : null;
+  if (!z || typeof z !== "object" || !dane[zr] || typeof dane[zr] !== "object") return null;
+  return { ...dane, [zr]: { ...dane[zr], ...z } };
+}
+
+// karta wyniku gry w odpowiedzi agenta (manifest "odpowiedzi": "karta-wyniku", format `gra.py wynik` profilu
+// Workout): linie od „🎮 <dzień>: +N XP” do pierwszej linii spoza formatu (agent może dopisać zdanie przed i po);
+// {przed, karta, po} albo null, gdy treść nie ma karty (wtedy zwykła wiadomość)
+const APL_EMOJI = /\p{Extended_Pictographic}/u;
+const aplNum = (s) => {
+  const t = String(s == null ? "" : s).replace(/\s/g, "").replace(",", ".");
+  return t && Number.isFinite(Number(t)) ? Number(t) : null;
+};
+function aplLiniaKarty(l, k) {
+  let r;
+  if ((r = /^⭐\s*Poziom\s+(\d+)\s+(.*?)\s*([▰▱]+)\s*(\d[\d\s]*(?:,\d+)?)\s*XP(?:\s*·\s*do poziomu\s+\d+:\s*(\d[\d\s]*)\s*XP)?(.*)$/u.exec(l))) {
+    const pelne = (r[3].match(/▰/g) || []).length;
+    k.poziom = { n: Number(r[1]), ranga: r[2], procent: (100 * pelne) / r[3].length, xp: aplNum(r[4]), do: aplNum(r[5]), awans: /AWANS/i.test(r[6]) };
+  } else if ((r = /^🔥\s*Seria\s+(\d+)\s+\S+(.*)$/u.exec(l))) {
+    const rek = /rekord\s+(\d+)/.exec(r[2]), zam = /zamrożenia\s+(\d+)/.exec(r[2]);
+    k.seria = { n: Number(r[1]), zagrozona: /zagrożona/.test(r[2]), rekord: rek ? Number(rek[1]) : null, zamrozenia: zam ? Number(zam[1]) : null };
+  } else if ((r = /^🏅\s*Nowa odznaka:\s*(.+)$/u.exec(l))) k.nowe.push({ rodzaj: "odznaka", tekst: r[1] });
+  else if ((r = /^🏆\s*Rekord:\s*(.+)$/u.exec(l))) k.nowe.push({ rodzaj: "rekord", tekst: r[1] });
+  else if ((r = /^📋\s*Misje:\s*(.+)$/u.exec(l))) {
+    k.misje = r[1].split(/\s+·\s+/).map((x) => {
+      const m = /^(✅|⬜|☑️|✔️)?\s*(.+?)(?:\s*\((\d[\d,.]*)\/(\d[\d,.]*)\))?$/u.exec(x.trim());
+      return { zrobione: !!m[1] && m[1] !== "⬜", opis: m[2], postep: aplNum(m[3]), cel: aplNum(m[4]) };
+    });
+  } else if ((r = /^🗓️?\s*Wyzwanie tygodnia:\s*(.+?)\s*(✅)?$/u.exec(l))) k.wyzwanie = { opis: r[1], wykonane: !!r[2] };
+  else if ((r = /^🍽️?\s*(.+)$/u.exec(l))) k.jedzenie = r[1];
+  else if ((r = /^⛔\s*(.+)$/u.exec(l))) k.limity.push(r[1]);
+  else if ((r = /^(\S+)\s+([^:]+?):\s*\+(\d[\d\s]*(?:,\d+)?)(.*)$/u.exec(l)) && APL_EMOJI.test(r[1])) {
+    k.pozycje.push({ ikona: r[1], opis: r[2], xp: aplNum(r[3]), uwaga: r[4].replace(/^[\s(]+|[\s)]+$/g, "").replace(/\)\s*\(/g, " · ") });
+  } else {
+    const atr = l.split(/\s+·\s+/).map((x) => /^(\S+)\s+(\p{L}+)\s+(\d+)(?:\s*\(\+(\d[\d,]*)(\s*⬆️?)?\))?$/u.exec(x.trim()));
+    if (atr.length < 3 || atr.some((x) => !x || !APL_EMOJI.test(x[1]))) return false;
+    k.atrybuty = atr.map((x) => ({ ikona: x[1], nazwa: x[2], poziom: Number(x[3]), plus: aplNum(x[4]), awans: !!x[5] }));
+  }
+  return true;
+}
+function aplKartaWyniku(tekst) {
+  const linie = String(tekst || "").split("\n");
+  const czysta = (l) => l.replace(/^\s*(?:[-*]\s+)?/, "").replace(/\*\*|__/g, "").trim();
+  const start = linie.findIndex((l) => /^🎮\s*(.*?):\s*\+(\d[\d\s]*(?:,\d+)?)\s*XP/u.test(czysta(l)));
+  if (start < 0) return null;
+  const g = /^🎮\s*(.*?):\s*\+(\d[\d\s]*(?:,\d+)?)\s*XP(.*)$/u.exec(czysta(linie[start]));
+  const k = { data: g[1], xp: aplNum(g[2]), sufit: /sufit/.test(g[3]), pozycje: [], limity: [], nowe: [], misje: null,
+    poziom: null, seria: null, atrybuty: null, wyzwanie: null, jedzenie: null };
+  let koniec = start + 1, rozpoznane = 0;
+  for (let i = start + 1; i < linie.length; i++) {
+    const l = czysta(linie[i]);
+    if (!l || /^```/.test(l)) continue;
+    if (!aplLiniaKarty(l, k)) break;
+    rozpoznane += 1;
+    koniec = i + 1;
+  }
+  if (!rozpoznane) return null;
+  const bezPlotu = (xs, odKonca) => {               // płot ``` wokół karty znika razem z nią
+    const out = xs.slice();
+    const idx = () => (odKonca ? out.length - 1 : 0);
+    while (out.length && !out[idx()].trim()) out.splice(idx(), 1);
+    if (out.length && /^\s*```/.test(out[idx()])) out.splice(idx(), 1);
+    return out.join("\n").trim();
+  };
+  return { przed: bezPlotu(linie.slice(0, start), true), karta: k, po: bezPlotu(linie.slice(koniec), false) };
+}
+
 // ------------------------------------------------------------------------------------------------ komponenty
 // Każdy dostaje `d` (dane spod ścieżki z manifestu) i `ctx` ({agent, m, wczytaj, …}); brak danych = pusty stan.
 
@@ -162,8 +243,9 @@ function AplPoziom({ d, kompakt }) {
     <div class="j-apl-poziom-t">
       <p class="j-apl-ranga">${d.ranga}</p>
       <${AplPasek} procent=${d.procent} klasa="is-xp"/>
-      <p class="j-apl-xp"><b>${aplLiczba(d.xp)}</b><span> / ${aplLiczba(d.xp_do)} XP</span>
-        ${!maks && html`<em>${T("apl.do_poziomu", { p: d.poziom + 1, xp: `${aplLiczba(d.do_nastepnego != null ? d.do_nastepnego : d.xp_do - d.xp)} XP` })}</em>`}</p>
+      <p class="j-apl-xp"><b>${aplLiczba(d.xp)}</b><span><span class="j-apl-xp-do">/ ${aplLiczba(d.xp_do)}</span>${" XP"}</span>
+        ${!maks && html`<em>${T("apl.do_poziomu", { p: d.poziom + 1, xp: `${aplLiczba(d.do_nastepnego != null ? d.do_nastepnego : d.xp_do - d.xp)} XP` })}</em>`}
+        ${kompakt && d.dzis != null && html`<span class="j-apl-xp-dzis">${T("apl.dzis_plus", { n: aplLiczba(d.dzis) })}</span>`}</p>
       ${!kompakt && (d.nastepna_ranga ? html`<p class="j-apl-opis">${T("apl.nastepna_ranga", { nazwa: d.nastepna_ranga.nazwa, p: d.nastepna_ranga.poziom })}</p>`
         : html`<p class="j-apl-opis">${T("apl.maks")}</p>`)}
     </div></div>`;
@@ -263,14 +345,16 @@ function AplOdznaki({ d }) {
   const zdobyte = d.filter((o) => o.tier > 0).length;
   const o = otwarta && d.find((x) => x.id === otwarta);
   return html`<div class="j-apl-odznaki"><p class="j-apl-licznik">${T("apl.zdobyte", { n: zdobyte, z: d.length })}</p>
-    <ul>${d.map((x) => html`<li key=${x.id}><button type="button" class=${cx("j-apl-odz", `is-t${x.tier || 0}`)}
-        aria-label=${`${x.nazwa}, ${x.tier ? x.tier_nazwa : T("apl.zablokowana")}`} onClick=${() => setOtwarta(x.id)}>
+    <ul>${d.map((x) => html`<${React.Fragment} key=${x.id}><li><button type="button" class=${cx("j-apl-odz", `is-t${x.tier || 0}`, otwarta === x.id && "is-otwarta")}
+        aria-expanded=${otwarta === x.id ? "true" : "false"} aria-label=${`${x.nazwa}, ${x.tier ? x.tier_nazwa : T("apl.zablokowana")}`}
+        onClick=${() => setOtwarta(otwarta === x.id ? null : x.id)}>
       <span class="j-apl-odz-i" aria-hidden="true">${x.ikona}${!x.tier && html`<i class="j-apl-odz-klodka">🔒</i>`}</span>
       <span class="j-apl-odz-n">${x.nazwa}</span>
       <span class="j-apl-odz-tiery" aria-hidden="true">${(x.tiery || []).map((t, i) => html`<i key=${i} class=${cx(i < x.tier && "is-jest")}></i>`)}</span>
       ${x.nastepny_prog != null && html`<${AplPasek} procent=${x.procent}/>`}
-    </button></li>`)}</ul>
-    ${o && html`<${Okno} tytul=${o.nazwa} klasa="j-apl-okno" onZamknij=${() => setOtwarta(null)}>
+    </button></li>
+    ${o && o.id === x.id && html`<li class="j-apl-odz-roz" role="region" aria-label=${o.nazwa}>
+      <div class="j-apl-odz-roz-g"><b>${o.nazwa}</b><${Przycisk} rodzaj="cichy" maly ikona="x" etykieta=${T("ui.zamknij")} onClick=${() => setOtwarta(null)}/></div>
       <div class=${cx("j-apl-odz-szcz", `is-t${o.tier || 0}`)}>
         <span class="j-apl-odz-i is-duza" aria-hidden="true">${o.ikona}</span>
         <div><p class="j-apl-odz-tier">${o.tier ? o.tier_nazwa : T("apl.zablokowana")}</p><p class="j-apl-opis">${o.opis}</p>
@@ -282,7 +366,7 @@ function AplOdznaki({ d }) {
       ${o.nastepny_prog != null ? html`<div class="j-apl-odz-dalej"><p>${T("apl.nastepny_prog", { nazwa: (o.tiery[o.tier] || {}).nazwa || "" })}</p>
           <${AplPasek} procent=${o.procent}/><small>${aplLiczba(o.wartosc)} / ${aplLiczba(o.nastepny_prog)} ${o.jednostka || ""}</small></div>`
         : html`<p class="j-apl-odz-komplet">🥇 ${T("apl.komplet")}</p>`}
-    </${Okno}>`}
+    </li>`}</${React.Fragment}>`)}</ul>
   </div>`;
 }
 
@@ -313,6 +397,47 @@ function AplWykres({ d }) {
     ${s.map((x, i) => html`<div key=${i} class=${cx("j-apl-slupek", x.wyroznij && "is-teraz", Number(x.wartosc) === maks && "is-maks")}>
       <b>${aplLiczba(x.wartosc)}</b><span class="j-apl-slupek-k"><i style=${{ height: `${Math.max(2, (100 * (Number(x.wartosc) || 0)) / maks)}%` }}></i></span>
       <small>${x.wyroznij ? T("apl.teraz") : x.etykieta}</small></div>`)}
+  </div>`;
+}
+
+// odpowiedź agenta z kartą wyniku (aplKartaWyniku): zdanie przed i po zostaje zwykłym tekstem, karta w środku
+function AplOdpowiedz({ k: { przed, karta: k, po }, pomin }) {
+  const plus = (x) => `+${aplLiczba(x)}`;
+  return html`<div class="j-apl-odp">
+    ${przed && html`<${TrescMd} tekst=${przed} pomin=${pomin} klasa="j-msg-t"/>`}
+    <section class="j-apl-wynik" aria-label=${T("apl.karta")}>
+      <header class="j-apl-wynik-g">
+        <span class="j-apl-wynik-d">${/^\d{4}-\d\d-\d\d$/.test(k.data) ? aplData(k.data) : k.data}</span>
+        <b class="j-apl-wynik-xp">${plus(k.xp)} <small>XP</small></b>
+        ${k.sufit && html`<span class="j-apl-chip">${T("apl.sufit")}</span>`}
+      </header>
+      ${k.pozycje.length > 0 && html`<ul class="j-apl-wynik-poz">${k.pozycje.map((p, i) => html`<li key=${i}>
+        <span class="j-apl-emo" aria-hidden="true">${p.ikona}</span><span class="j-apl-wynik-o">${p.opis}${p.uwaga && html`<small>${p.uwaga}</small>`}</span>
+        <b>${plus(p.xp)}</b></li>`)}</ul>`}
+      ${k.limity.map((u, i) => html`<p key=${i} class="j-apl-uwaga"><span aria-hidden="true">⛔</span> ${u}</p>`)}
+      ${k.nowe.length > 0 && html`<ul class="j-apl-wynik-nowe">${k.nowe.map((x, i) => html`<li key=${i} class=${`is-${x.rodzaj}`}>
+        <span class="j-apl-emo" aria-hidden="true">${x.rodzaj === "odznaka" ? "🏅" : "🏆"}</span>
+        <span><small>${T(x.rodzaj === "odznaka" ? "apl.nowa_odznaka" : "apl.rekord")}</small><b>${x.tekst}</b></span></li>`)}</ul>`}
+      ${(k.poziom || k.seria) && html`<div class="j-apl-wynik-stan">
+        ${k.poziom && html`<div class="j-apl-wynik-lvl">
+          <span class="j-apl-wynik-godlo" aria-label=${`${T("apl.poziom")} ${k.poziom.n}`}>${k.poziom.n}</span>
+          <div><p><b>${k.poziom.ranga}</b>${k.poziom.awans && html` <span class="j-apl-chip is-nagroda">${T("apl.awans")}</span>`}</p>
+            <${AplPasek} procent=${k.poziom.procent} klasa="is-xp"/>
+            <small>${aplLiczba(k.poziom.xp)} XP${k.poziom.do != null ? ` · ${T("apl.do_poziomu", { p: k.poziom.n + 1, xp: `${aplLiczba(k.poziom.do)} XP` })}` : ""}</small></div></div>`}
+        ${k.seria && html`<div class=${cx("j-apl-wynik-seria", k.seria.zagrozona && "is-zagrozona")}>
+          <span aria-hidden="true">🔥</span><b>${k.seria.n}</b><small>${T("apl.dni", { n: k.seria.n }).replace(/^\S+\s/, "")}</small>
+          ${k.seria.zagrozona && html`<em>${T("apl.zagrozona_krotko")}</em>`}</div>`}
+      </div>`}
+      ${k.atrybuty && html`<ul class="j-apl-wynik-atr">${k.atrybuty.map((a, i) => html`<li key=${i} class=${cx(a.plus && "is-plus", a.awans && "is-awans")}>
+        <span aria-hidden="true">${a.ikona}</span>${a.nazwa} <b>${a.poziom}</b>${a.plus ? html`<small>${plus(a.plus)}${a.awans ? " ⬆" : ""}</small>` : null}</li>`)}</ul>`}
+      ${k.misje && html`<div class="j-apl-wynik-misje"><p class="j-et">${T("apl.misje")}</p><ul>${k.misje.map((x, i) => html`<li key=${i} class=${cx(x.zrobione && "is-zrobione")}>
+        <span class="j-apl-wynik-ok" aria-hidden="true">${x.zrobione ? "✓" : ""}</span><span>${x.opis}</span>
+        ${!x.zrobione && x.cel ? html`<small>${aplLiczba(x.postep)}/${aplLiczba(x.cel)}</small>` : null}</li>`)}</ul></div>`}
+      ${(k.wyzwanie || k.jedzenie) && html`<div class="j-apl-wynik-stopka">
+        ${k.wyzwanie && html`<p><span aria-hidden="true">🗓️</span> ${k.wyzwanie.opis}${k.wyzwanie.wykonane ? " ✓" : ""}</p>`}
+        ${k.jedzenie && html`<p><span aria-hidden="true">🍽️</span> ${k.jedzenie}</p>`}</div>`}
+    </section>
+    ${po && html`<${TrescMd} tekst=${po} pomin=${pomin} klasa="j-msg-t"/>`}
   </div>`;
 }
 
@@ -359,21 +484,25 @@ function AplWpis({ id, ctx, stale, onKoniec }) {
     if (trwa) return;
     if (a.zdjecie && !obraz) { setInfo({ blad: true, tekst: T("apl.zdjecie_brak") }); return; }
     setTrwa(true);
+    let cofnij = null;
     try {
       if (a.rodzaj === "rozmowa") { await doRozmowy(aplWiadomosc(a, tekst), obraz ? [obraz] : []); return; }
+      cofnij = ctx.optymistycznie(tekst, a.ikona);
       const r = await aplApi.akcja(ctx.agent, id, a.pole || a.szablon ? tekst : null);
       const w = aplWynik(r && r.wynik);
-      ctx.wczytaj(r && r.odswiez, { poAkcji: true });
+      ctx.koniecZapisu(cofnij);
+      ctx.wczytaj(r && r.odswiez, { poAkcji: !cofnij, gotowe: r && r.dane });
       if (w.nic || w.nierozpoznane.length) {
         setInfo({ tekst: w.nic ? T("apl.nic") : `${T("apl.zapisano", { n: w.n })} ${T("apl.nierozpoznane", { tekst: w.nierozpoznane.join(", ") })}`,
           zapas: a.zapas === "rozmowa" ? (w.nic ? tekst : w.nierozpoznane.join(", ")) : null, blad: w.nic });
         return;
       }
-      Komunikaty.pokaz(T("apl.zapisano", { n: w.n }));
+      if (!cofnij) Komunikaty.pokaz(T("apl.zapisano", { n: w.n }));
       setTekst(stale ? "" : a.szablon || "");
       setInfo(null);
       if (onKoniec) onKoniec();
     } catch (err) {
+      if (cofnij) { ctx.koniecZapisu(cofnij); cofnij(); }
       setInfo({ blad: true, tekst: err && err.tekst ? err.tekst() : T("blad.ogolny"), zapas: a.zapas === "rozmowa" ? tekst : null });
     } finally { setTrwa(false); }
   };
@@ -440,30 +569,92 @@ function AplSwieto({ lista, onDalej, styl }) {
     </div></div>`;
 }
 
+const wRozmowieFn = (watekId) => watekId !== undefined;
+
+// szybkie wpisy nad polem wiadomości (aplikacja w rozmowie): jeden dotyk. Akcja „polecenie” z szablonem (np.
+// „sauna 15 min”) zmienia grę od razu z podglądu źródła (manifest `podglad`), zapisuje w tle i przy błędzie cofa
+// zmianę z komunikatem; bez podglądu czeka na zapis i pokazuje komunikat z „Zmień” (szablon do pola wiadomości).
+// „rozmowa” ze zdjęciem otwiera wybór zdjęcia i wysyła je od razu, bez zdjęcia wstawia szablon do pola wiadomości.
+function AplSzybkie({ ids, ctx, watekId }) {
+  const [trwa, setTrwa] = useState(null);
+  const wybor = useRef(null), doZdjecia = useRef(null);
+  const doPola = (tekst) => akcje.doKompozytora(watekId, { tekst, fokus: true });
+  const klik = async (id) => {
+    const a = ctx.m.akcje[id];
+    if (a.rodzaj === "rozmowa") {
+      if (a.zdjecie) { doZdjecia.current = id; if (wybor.current) wybor.current.click(); return; }
+      doPola(a.szablon || "");
+      return;
+    }
+    if (!a.szablon) { doPola(""); return; }
+    const cofnij = ctx.optymistycznie(a.szablon, a.ikona);
+    if (!cofnij) setTrwa(id);
+    try {
+      const r = await aplApi.akcja(ctx.agent, id, a.szablon);
+      const w = aplWynik(r && r.wynik);
+      ctx.koniecZapisu(cofnij);
+      ctx.wczytaj(r && r.odswiez, { poAkcji: !cofnij, gotowe: r && r.dane });
+      if (w.nic || !cofnij) {
+        Komunikaty.pokaz(w.nic ? T("apl.nic") : `${T("apl.zapisano", { n: w.n })} ${a.szablon}`,
+          { etykieta: T("apl.zmien"), akcja: () => doPola(a.szablon) });
+      }
+    } catch (e) {
+      if (cofnij) { ctx.koniecZapisu(cofnij); cofnij(); }
+      Komunikaty.pokaz(T("apl.cofniete", { co: a.szablon, blad: e && e.tekst ? e.tekst() : T("blad.ogolny") }), { rodzaj: "blad" });
+    } finally { setTrwa(null); }
+  };
+  const zdjecie = async (f) => {
+    const a = ctx.m.akcje[doZdjecia.current];
+    if (!f || !a) return;
+    if (!ZAL_OBRAZ.test(f.type || "")) { Komunikaty.pokaz(T("apl.zly_obraz"), { rodzaj: "blad" }); return; }
+    setTrwa(doZdjecia.current);
+    try {
+      const ok = await ctx.doRozmowy(aplWiadomosc(a, ""), [{ nazwa: f.name || "zdjecie", dane: await imageDataUrl(f) }]);
+      if (!ok) Komunikaty.pokaz(T("apl.blad_wysylki"), { rodzaj: "blad" });
+    } catch (_) { Komunikaty.pokaz(T("apl.zly_obraz"), { rodzaj: "blad" }); } finally { setTrwa(null); }
+  };
+  return html`<div class="j-aplr-szybkie" role="group" aria-label=${T("apl.szybki")}>
+    ${ids.map((id) => {
+      const a = ctx.m.akcje[id], et = aplTekst(a, "etykieta");
+      return html`<button type="button" key=${id} class="j-aplr-chip" disabled=${trwa === id} aria-label=${et}
+          title=${a.rodzaj === "rozmowa" ? T("apl.do_rozmowy") : `${a.szablon || ""} · ${T("apl.od_razu")}`} onClick=${() => klik(id)}>
+        ${trwa === id ? html`<${Spinner}/>` : html`<span class="j-aplr-chip-i" aria-hidden="true">${a.ikona}</span>`}<span>${et}</span></button>`;
+    })}
+    <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden ref=${wybor} tabIndex="-1" aria-hidden="true"
+      onChange=${(e) => { zdjecie(e.target.files && e.target.files[0]); e.target.value = ""; }}/>
+  </div>`;
+}
+
 const APL_WIDZIANE = (agent) => `jarvo.apl.swieta.${agent}`;
 
-function AplikacjaAgenta({ agent, zakladka }) {
+// `watekId` (i `rozmowca`): aplikacja w rozmowie z agentem (#/o/<rozmówca>, domyślnie dla agenta z aplikacją): jedna
+// przewijana oś (panel gry nad rozmową na telefonie, obok na komputerze), pasek stanu stałej wysokości, szybkie wpisy
+// nad polem wiadomości. Bez `watekId`: sama aplikacja z zakładkami (#/app/<agent> agenta bez stałej rozmowy).
+function AplikacjaAgenta({ agent, zakladka, watekId, rozmowca: kluczRozmowcy }) {
+  const telefon = useWaskiEkran();                  // < 1024 px: panel gry w osi rozmowy, szerzej obok niej
   const [m, setM] = useState(null);
   const [blad, setBlad] = useState(null);
   const [proba, setProba] = useState(0);
   const [dane, setDane] = useState({});
   const [bledy, setBledy] = useState({});
   const [laduje, setLaduje] = useState(false);
-  const [przyrost, setPrzyrost] = useState(null);     // {n, id}: „+25 XP” nad postacią po zapisie
+  const [przyrost, setPrzyrost] = useState(null);     // {n, id, ikona}: „+25 XP” pod paskiem stanu po wpisie
   const [swieta, setSwieta] = useState([]);
   const [szybki, setSzybki] = useState(false);      // szybki wpis pod kciukiem (przycisk „+” z każdego widoku)
   const [przewiniete, setPrzewiniete] = useState(false);   // telefon: pas bohatera zwinięty po przewinięciu
-  const mRef = useRef(null), daneRef = useRef({});
+  const mRef = useRef(null), daneRef = useRef({}), oczekuje = useRef(0), korzen = useRef(null);
   const rozmowca = useSklep((s) => s.rozmowcy.find((r) => r.cel === agent) || null);
   const klucz = rozmowca && rozmowca.klucz;
 
-  const wczytaj = useCallback(async (zrodla, { poAkcji = false } = {}) => {
+  const wczytaj = useCallback(async (zrodla, { poAkcji = false, gotowe = null } = {}) => {
     const mm = mRef.current;
     if (!mm) return;
     const ids = (zrodla && zrodla.length ? zrodla : Object.keys(mm.zrodla)).filter((z) => mm.zrodla[z]);
     setLaduje(true);
     const przed = mm.przyrost ? aplWez(daneRef.current, mm.przyrost.dane) : undefined;
-    const wyniki = await Promise.all(ids.map((z) => aplApi.dane(agent, z).then((r) => [z, r.dane, null], (e) => [z, undefined, e])));
+    // nowy stan z odpowiedzi zapisu (POST …/akcje zwraca `dane`) bez drugiego zapytania; reszta z GET …/dane
+    const wyniki = await Promise.all(ids.map((z) => (gotowe && gotowe[z] !== undefined ? Promise.resolve([z, gotowe[z], null])
+      : aplApi.dane(agent, z).then((r) => [z, r.dane, null], (e) => [z, undefined, e]))));
     const nowe = { ...daneRef.current }, bl = {};
     for (const [z, d, e] of wyniki) { if (e) bl[z] = e.tekst ? e.tekst() : String(e); else nowe[z] = d; }
     daneRef.current = nowe;
@@ -479,6 +670,31 @@ function AplikacjaAgenta({ agent, zakladka }) {
       if (nowo.length) setSwieta((q) => q.concat(nowo.filter((z) => !q.some((x) => x.klucz === z.klucz))));
     }
   }, [agent]);
+
+  // natychmiastowa zmiana po szybkim wpisie (manifest `podglad`): nowy stan od razu, zapis w tle; zwraca cofnięcie
+  // albo null (brak podglądu dla tekstu albo trwa już inny zapis: podgląd liczony przed nim by go zgubił)
+  const optymistycznie = useCallback((tekst, ikona) => {
+    const mm = mRef.current;
+    if (!mm || !mm.podglad || oczekuje.current > 0) return null;
+    const przed = daneRef.current;
+    const nowe = aplPodglad(przed, mm.podglad, tekst);
+    if (!nowe) return null;
+    oczekuje.current += 1;
+    daneRef.current = nowe;
+    setDane(nowe);
+    const n = mm.przyrost ? aplPrzyrost(aplWez(przed, mm.przyrost.dane), aplWez(nowe, mm.przyrost.dane)) : 0;
+    setPrzyrost({ n, id: Date.now(), ikona });
+    return () => {
+      if (daneRef.current === nowe) { daneRef.current = przed; setDane(przed); } else wczytaj();
+      setPrzyrost(null);
+    };
+  }, [wczytaj]);
+  const koniecZapisu = useCallback((cofnij) => { if (cofnij) oczekuje.current = Math.max(0, oczekuje.current - 1); }, []);
+  // odpowiedź agenta w formacie z manifestu („odpowiedzi”) jako karta w rozmowie, inna zostaje zwykłym tekstem
+  const karta = useMemo(() => (m && m.odpowiedzi === "karta-wyniku" ? (tekst, pomin) => {
+    const k = aplKartaWyniku(tekst);
+    return k ? html`<${AplOdpowiedz} k=${k} pomin=${pomin}/>` : null;
+  } : null), [m]);
 
   useEffect(() => {
     let zyje = true;
@@ -520,10 +736,10 @@ function AplikacjaAgenta({ agent, zakladka }) {
 
   const dzisIso = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
   const ctx = useMemo(() => ({
-    agent, m, dane, bledy, wczytaj, doRozmowy, jednostka: (m && m.przyrost && m.przyrost.jednostka) || "XP",
+    agent, m, dane, bledy, wczytaj, doRozmowy, optymistycznie, koniecZapisu, jednostka: (m && m.przyrost && m.przyrost.jednostka) || "XP",
     // rekord z ostatnich 3 dni dostaje znacznik „nowy”
     swieze: (iso) => !!iso && (Date.parse(`${dzisIso}T12:00:00`) - Date.parse(`${iso}T12:00:00`)) / 864e5 < 3,
-  }), [agent, m, dane, bledy, wczytaj, doRozmowy, dzisIso]);
+  }), [agent, m, dane, bledy, wczytaj, doRozmowy, optymistycznie, koniecZapisu, dzisIso]);
 
   const nazwa = m ? aplTekst(m, "nazwa") : nazwaAgenta(agent);
   const doRozmowcy = klucz ? Trasa.zbuduj({ widok: "rozmowca", rozmowca: klucz }) : Trasa.zbuduj({ widok: "nowa", agent });
@@ -532,33 +748,64 @@ function AplikacjaAgenta({ agent, zakladka }) {
     <${Przycisk} rodzaj="cichy" ikona="repeat" etykieta=${T("apl.odswiez")} disabled=${!m || laduje} onClick=${() => wczytaj()}/>
     <a class="j-apl-do-rozmowy" href=${doRozmowcy}><${Ikona} n="msg" r=${16}/><span>${T("apl.rozmowa")}</span></a>
   </${NaglowekWidoku}>`;
-  if (blad) {
+  if (blad && !wRozmowieFn(watekId)) {
     return html`${naglowek}<${Pusto} ikona="alert" tytul=${blad.status === 404 ? blad.tekst() : T("apl.blad")}>
       ${blad.status !== 404 && html`<button type="button" class="j-link" onClick=${() => { setBlad(null); setProba((p) => p + 1); }}>${T("ui.ponow")}</button>`}</${Pusto}>`;
   }
+  const wRozmowie = wRozmowieFn(watekId);
+  if (wRozmowie && (blad || !m)) return html`<${Watek} key=${watekId} id=${watekId || undefined} rozmowca=${kluczRozmowcy}/>`;
   if (!m) return html`${naglowek}<p class="j-pasek-pusto" role="status"><${Spinner}/> ${T("apl.laduje")}</p>`;
   const widok = m.widoki.find((w) => w.id === zakladka) || m.widoki[0];
   const zakonczSwieto = () => {
     const z = swieta[0];
-    if (z) Pamiec.daj(APL_WIDZIANE(agent), [...Pamiec.wez(APL_WIDZIANE(agent), []), z.klucz].slice(-300));
+    // po ostatnim z kolejki widziane są wszystkie bieżące (ponad 5 naraz nie wyskoczą później w trakcie pracy)
+    const lista = swieta.length === 1 ? aplWez(daneRef.current, m.swieta) : null;
+    const reszta = Array.isArray(lista) ? lista.map((x) => x && x.klucz).filter(Boolean) : [];
+    if (z) Pamiec.daj(APL_WIDZIANE(agent), [...new Set([...Pamiec.wez(APL_WIDZIANE(agent), []), z.klucz, ...reszta])].slice(-300));
     setSwieta((q) => q.slice(1));
   };
   const styl = { "--apl": m.akcent || "var(--j-uwaga)", "--apl-2": m.akcent_2 || m.akcent || "var(--j-uwaga)" };
   // wszystkie akcje z sekcji „akcje” (kolejność z manifestu): przycisk „+” pokazuje je w każdym widoku bez nich
   const szybkie = [...new Set(m.widoki.flatMap((w) => w.sekcje.filter((s) => s.typ === "akcje").flatMap((s) => s.akcje || [])))];
   const zAkcjami = widok.sekcje.some((s) => s.typ === "akcje");
+  const plus = przyrost && html`<span class="j-apl-przyrost" key=${przyrost.id} role="status">${przyrost.ikona && html`<span aria-hidden="true">${przyrost.ikona}</span>`}
+    ${przyrost.n > 0 ? `+${aplLiczba(przyrost.n)} ${ctx.jednostka}` : T("apl.zapisane")}</span>`;
+  const naglowekSekcje = () => m.naglowek.map((s, i) => {
+    const K = APL_KOMPONENTY[s.typ];
+    const d = aplWez(dane, s.dane);
+    return K && d !== undefined ? html`<div key=${i} class=${`j-apl-boh-${s.typ}`}><${K} d=${d} ctx=${ctx} kompakt=${true}/></div>` : null;
+  });
+  if (wRozmowie) {
+    const sekcje = (m.uklad || m.widoki.flatMap((w) => w.sekcje)).filter((s) => s.typ !== "akcje");
+    const panelGry = html`<div class="j-aplr-gra" aria-label=${aplTekst(m, "nazwa")} role="region">
+      ${sekcje.map((s, i) => html`<${AplSekcja} key=${i} s=${s} ctx=${ctx} i=${i}/>`)}</div>`;
+    const ids = (m.szybkie || szybkie).filter((id) => m.akcje[id]);
+    // telefon: dotknięcie paska stanu przewija oś do panelu gry (jak dotknięcie paska u góry ekranu w iOS)
+    const doGory = () => {
+      const s = korzen.current && korzen.current.querySelector(".j-watek-s");
+      // daleko (długa rozmowa) od razu, blisko płynnie: wielosekundowy przejazd przez historię męczy wzrok
+      if (s) s.scrollTo({ top: 0, behavior: s.scrollTop > 3 * s.clientHeight ? "auto" : Ruch.zachowanie() });
+    };
+    return html`<div class="j-aplr" style=${styl} aria-busy=${laduje ? "true" : "false"} ref=${korzen}>
+      ${(m.naglowek || []).length > 0 && html`<div class="j-apl-bohater is-zwiniety j-aplr-stan">
+        ${telefon ? html`<button type="button" class="j-aplr-stan-b" aria-label=${T("apl.do_postepu")} onClick=${doGory}>${naglowekSekcje()}</button>`
+          : naglowekSekcje()}
+        ${plus}</div>`}
+      <div class="j-aplr-t">
+        <${Watek} key=${watekId} id=${watekId || undefined} rozmowca=${kluczRozmowcy} przed=${telefon ? panelGry : null} karta=${karta}
+          nadKompozytorem=${ids.length > 0 && html`<${AplSzybkie} ids=${ids} ctx=${ctx} watekId=${watekId}/>`}/>
+        ${!telefon && html`<aside class="j-aplr-bok">${panelGry}</aside>`}
+      </div>
+    </div>
+    ${swieta.length > 0 && html`<${AplSwieto} lista=${swieta} onDalej=${zakonczSwieto} styl=${styl}/>`}`;
+  }
   return html`${naglowek}
     <div class="j-apl" style=${styl} aria-busy=${laduje ? "true" : "false"} onScroll=${(e) => {
       const t = e.currentTarget.scrollTop;                 // z zapasem między progami: zwinięcie nie drga przy granicy
       if (t > 120 && !przewiniete) setPrzewiniete(true); else if (t < 24 && przewiniete) setPrzewiniete(false);
     }}>
       ${(m.naglowek || []).length > 0 && html`<div class=${cx("j-apl-bohater", (widok.id !== m.widoki[0].id || przewiniete) && "is-zwiniety")}>
-        ${m.naglowek.map((s, i) => {
-          const K = APL_KOMPONENTY[s.typ];
-          const d = aplWez(dane, s.dane);
-          return K && d !== undefined ? html`<div key=${i} class=${`j-apl-boh-${s.typ}`}><${K} d=${d} ctx=${ctx} kompakt=${true}/></div>` : null;
-        })}
-        ${przyrost && html`<span class="j-apl-przyrost" key=${przyrost.id} role="status">+${aplLiczba(przyrost.n)} ${ctx.jednostka}</span>`}
+        ${naglowekSekcje()}${plus}
       </div>`}
       <nav class="j-apl-zakladki" role="tablist" aria-label=${T("apl.widoki")}
           ref=${(el) => { const a = el && el.querySelector(".is-aktywna"); if (a && el.scrollWidth > el.clientWidth) el.scrollLeft = a.offsetLeft - (el.clientWidth - a.offsetWidth) / 2; }}>${m.widoki.map((w) => html`<button type="button" key=${w.id}

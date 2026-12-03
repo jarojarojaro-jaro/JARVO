@@ -2090,16 +2090,25 @@ jarvo panel siec https on  # tailscale serve: panel pod https://<nazwa MagicDNS>
 
 ## 2h. Aplikacje agentów (`#/app/<agent>`)
 
-Profil agenta może mieć `app/app.json`: panel pokazuje wtedy jego aplikację (widok `#/app/<agent>[/<widok>]`, przycisk
-**Aplikacja** w nagłówku rozmowy z agentem, ostatni segment doku rozmówców na telefonie). Manifest opisuje dane
-i układ, kodu nie ma w nim wcale; widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądanie).
+Profil agenta może mieć `app/app.json`: panel pokazuje wtedy jego aplikację. Agent ze stałą rozmową (rozmówca) ma
+aplikację w tej rozmowie, na jednym ekranie: `#/o/<rozmówca>` to aplikacja, a `#/app/<agent>` przechodzi do niej. U góry
+pasek stanu stałej wysokości (`naglowek`; na telefonie dotknięcie przewija do panelu gry), sekcje `uklad` na początku
+jedynej przewijanej osi rozmowy (telefon, do 1023 px) albo w kolumnie obok (komputer), nad polem wiadomości rząd
+szybkich wpisów (`szybkie`), a odpowiedzi agenta w formacie z `odpowiedzi` rysują się jako karta. Agent bez stałej
+rozmowy ma sam widok z zakładkami (`#/app/<agent>[/<widok>]`). Manifest opisuje dane i układ, kodu nie ma w nim wcale;
+widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądanie).
 
 - **Manifest** (`wersja: 1`): `nazwa`, `ikona` (emoji), `akcent`/`akcent_2` (`#RRGGBB`), `opis`, pola `_en`;
-  `zrodla` `{id: {polecenie: ["scripts/<skrypt>.py", …argumenty], limit_s ≤ 60, odswiez_s}}` (polecenie wypisuje JSON);
+  `zrodla` `{id: {polecenie: ["scripts/<skrypt>.py", …argumenty], limit_s ≤ 60, odswiez_s}}` (polecenie wypisuje JSON;
+  argument: litery, cyfry, spacje w środku i `.,:=/+-`, do 64 znaków, idzie jako jeden argv);
   `akcje` `{id: {etykieta, ikona, rodzaj: "rozmowa"|"polecenie", szablon, pole, zdjecie, polecenie, odswiez, zapas}}`;
   `widoki` `[{id, tytul, ikona, sekcje: [{typ, dane: "<źródło>.<klucz>…", tytul, szeroka}]}]`; `naglowek` (sekcje
-  bohatera nad zakładkami), `swieta` (lista `{klucz, rodzaj: awans|odznaka|rekord, ikona, tytul, opis}` pokazywana
-  raz na urządzeniu na pełnym ekranie), `przyrost` (`{dane, jednostka}`: „+N XP” po zapisie). Sprawdza go
+  paska stanu), `uklad` (sekcje aplikacji w rozmowie, do 16) i `szybkie` (do 8 akcji nad polem wiadomości), `swieta`
+  (lista `{klucz, rodzaj: awans|odznaka|rekord, ikona, tytul, opis}` pokazywana raz na urządzeniu na pełnym ekranie,
+  najwyżej 5 naraz, reszta bieżących znika razem z ostatnim), `przyrost` (`{dane, jednostka}`: pigułka „+N XP” pod
+  paskiem stanu po wpisie), `podglad` (ścieżka do `{szablon akcji: {klucz źródła: nowa wartość}}`: stan po szybkim
+  wpisie policzony przez źródło bez zapisu), `odpowiedzi` (`"karta-wyniku"`: wiadomość agenta z kartą wyniku
+  `gra.py wynik` jako karta; reszta tekstu i wiadomości spoza formatu zostają zwykłym tekstem). Sprawdza go
   `aplikacje_agentow.sprawdz` w panelu i w `scripts/validate.py`; zły manifest panel pomija z wpisem w dzienniku.
 - **Komponenty i kształt danych:** `poziom` {poziom, ranga, xp, xp_od, xp_do, procent, do_nastepnego, nastepna_ranga};
   `liczby` [{ikona, etykieta, wartosc, ton}]; `atrybuty` [{id, ikona, nazwa, poziom, procent, dzis}]; `rozbicie`
@@ -2107,14 +2116,17 @@ i układ, kodu nie ma w nim wcale; widok składa się z gotowych komponentów `6
   nagroda}]; `bilans` [{etykieta, wartosc, cel, jednostka}]; `seria` {dlugosc, rekord, zamrozenia, zamrozenia_maks,
   zagrozona, aktywny_dzis, aktywne_w_tygodniu, tydzien_w_celu, dni: [{data, stan, xp}]} (kalendarz pełnych tygodni,
   klik w dzień = szczegóły); `odznaki` [{id, nazwa, ikona, opis, jednostka, tier 0–3, tier_nazwa, wartosc,
-  nastepny_prog, procent, tiery: [{nazwa, ikona, prog, data}]}] (klik = okno ze szczegółami progów); `rekordy` [{ikona,
+  nastepny_prog, procent, tiery: [{nazwa, ikona, prog, data}]}] (klik = szczegóły progów w miejscu, pod odznaką); `rekordy` [{ikona,
   nazwa, wartosc, data}]; `wyzwanie` {opis, postep, cel, wykonane, nagroda}; `wykres` {jednostka, slupki: [{etykieta,
   wartosc, wyroznij}]}; `akcje` (lista akcji z manifestu: pole jednego zdania i przyciski szybkich wpisów).
 - **Akcje:** `rozmowa` wysyła tekst (i zdjęcie) jako wiadomość właściciela do stałej rozmowy z agentem tą samą drogą
   co pole „Wiadomość” (`akcje.wyslij`, `POST /rozmowy/<wątek>/wiadomosci`), więc agent odpowiada w rozmowie, a widok
   odświeża się, gdy agent skończy turę; `polecenie` = `POST /aplikacje/<agent>/akcje/<id>` `{tekst}` uruchamia
-  zadeklarowany zapis (`{tekst}` w poleceniu) i odświeża źródła z `odswiez`. Wynik `{wpisy, nierozpoznane}` z pustym
-  albo częściowym rozpoznaniem daje przy `zapas: "rozmowa"` przycisk **Wyślij do rozmowy**.
+  zadeklarowany zapis (`{tekst}` w poleceniu) i w tej samej odpowiedzi zwraca `dane` źródeł z `odswiez` (bez drugiego
+  zapytania). Szybki wpis z szablonem, dla którego źródło ma `podglad`, zmienia widok od razu (pasek stanu, dziś,
+  misje, seria), zapis idzie w tle, a błąd zapisu cofa zmianę z komunikatem; bez podglądu widok czeka na zapis. Wynik
+  `{wpisy, nierozpoznane}` z pustym albo częściowym rozpoznaniem daje przy `zapas: "rozmowa"` przycisk **Wyślij do
+  rozmowy**.
 - **Granice:** sieć wybiera tylko identyfikatory (agent z floty, źródło, akcja); jedyna wartość z sieci to tekst pola:
   jedno zdanie do 300 znaków, bez znaków sterujących i bez „-” na początku, podany jako jeden argument (bez powłoki).
   Skrypt tylko z `scripts/` profilu, sprawdzany po rozwiązaniu ścieżki (symlink na zewnątrz = manifest odrzucony),

@@ -108,7 +108,13 @@ def test_manifest_dobry_i_bledy(tmp_path):
     assert "skrypt profilu" in bledy(zrodla={"gra": {"polecenie": ["../bin/sh", "-c", "id"]}})
     assert "skrypt profilu" in bledy(zrodla={"gra": {"polecenie": ["/usr/bin/python3", "x.py"]}})
     assert "{tekst} bez pola" in bledy(zrodla={"gra": {"polecenie": ["scripts/gra.py", "{tekst}"]}})
-    assert "poza [A-Za-z0-9" in bledy(zrodla={"gra": {"polecenie": ["scripts/gra.py", "a;rm -rf"]}})
+    assert "litery, cyfry, spacje w środku" in bledy(zrodla={"gra": {"polecenie": ["scripts/gra.py", "a;rm -rf"]}})
+    assert "litery, cyfry, spacje w środku" in bledy(zrodla={"gra": {"polecenie": ["scripts/gra.py", " sauna"]}})
+    # argument ze spacją i polskimi literami (szablon szybkiego wpisu do podglądu) idzie jako jeden argv
+    assert bledy(zrodla={"gra": {"polecenie": ["scripts/gra.py", "dane", "--podglad", "rozciąganie 15 min"]}}) == ""
+    assert bledy(podglad="gra.podglad", odpowiedzi="karta-wyniku") == ""
+    assert "podglad: ścieżka danych" in bledy(podglad="obce.podglad")
+    assert "odpowiedzi: jeden z karta-wyniku" in bledy(odpowiedzi="html")
     akcja = {"etykieta": "X", "rodzaj": "rozmowa", "pole": True, "polecenie": ["scripts/gra.py"]}
     assert "nie ma polecenia" in bledy(akcje={"x": akcja}, widoki=[{"id": "a", "tytul": "A", "sekcje": [{"typ": "akcje", "akcje": ["x"]}]}])
     assert "dokładnie jeden argument {tekst}" in bledy(akcje={"x": {"etykieta": "X", "rodzaj": "polecenie", "pole": True,
@@ -206,6 +212,7 @@ def test_akcja_polecenie_tekst_jako_jeden_argument(swiat):
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["wynik"]["argv"] == [tekst, "--json"] and d["odswiez"] == ["gra"]
+    assert d["dane"]["gra"]["postac"]["xp"] == 35.0              # nowy stan w tej samej odpowiedzi (bez drugiego zapytania)
     assert swiat.k.get(f"{P}/aplikacje/{AGENT}/dane/gra").json()["dane"]["postac"]["xp"] == 35.0
     # tekst, który skrypt wziąłby za opcję, i pusty: 422 bez uruchamiania
     n = len(swiat.wywolania)

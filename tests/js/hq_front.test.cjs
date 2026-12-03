@@ -15,7 +15,7 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
   "66-aplikacje.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, APL_KOMPONENTY });";
+const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -1830,6 +1830,44 @@ test("aplikacje: wynik zapisu (wpisy, nierozpoznane) i treść wpisu do rozmowy 
   eq(M.aplWynik({ ok: true }), { n: 1, nierozpoznane: [], nic: false });
   assert.strictEqual(M.aplWiadomosc({ szablon: "Zdjęcie ekranu urządzenia." }, "  "), "Zdjęcie ekranu urządzenia.");
   assert.strictEqual(M.aplWiadomosc({ szablon: "Posiłek: " }, "Posiłek: owsianka 80 g "), "Posiłek: owsianka 80 g");
+});
+test("aplikacje: podgląd szybkiego wpisu podmienia klucze źródła (reszta bez zmian), brak podglądu = null", () => {
+  const d = { gra: { postac: { xp: 100 }, seria: { dlugosc: 3 }, podglad: { "sauna 15 min": { postac: { xp: 115 } } } } };
+  const po = M.aplPodglad(d, "gra.podglad", " sauna 15 min ");
+  assert.strictEqual(po.gra.postac.xp, 115);
+  assert.strictEqual(po.gra.seria, d.gra.seria);
+  assert.strictEqual(d.gra.postac.xp, 100);
+  assert.strictEqual(M.aplPodglad(d, "gra.podglad", "bieg 5 km"), null);
+  assert.strictEqual(M.aplPodglad(d, null, "sauna 15 min"), null);
+  assert.strictEqual(M.aplPodglad({}, "gra.podglad", "sauna 15 min"), null);
+});
+test("aplikacje: karta wyniku z odpowiedzi agenta (format gra.py wynik), zdanie przed i po zostaje tekstem", () => {
+  const tekst = ["Mocny dzień, zapisane.", "", "```", "🎮 2026-12-03: +140,6 XP (sufit dnia)", "  🏃 cardio bieg 41 min, 7,6 km: +90 (z 133,9, limit dnia)",
+    "  🧖 sauna 15 min: +9 (×0,6)", "  ⛔ limit cardio: 90 XP dziennie", "  🎯 misje: +10",
+    "⭐ Poziom 10 Bywalec ▰▰▰▱▱▱▱▱▱▱ 5360 XP · do poziomu 11: 531 XP 🎉 AWANS!",
+    "🔥 Seria 27 dni (dziś jeszcze bez aktywności: zagrożona) · rekord 27 · ❄️ zamrożenia 2",
+    "💪 Siła 5 · 🫀 Kondycja 14 (+90,4) · 🛡️ Wytrwałość 6 (+37 ⬆️)",
+    "🏅 Nowa odznaka: Godziny cardio 🥈 srebro", "🏆 Rekord: najszybsze tempo 5:23 min/km (było 5:30)",
+    "📋 Misje: ✅ cardio co najmniej 15 min · ⬜ białko 176 g (47/176)", "🗓️ Wyzwanie tygodnia: 170 min cardio w tygodniu ✅",
+    "🍽️ kcal 520/2300, białko 47/176 g", "```", "", "Na wieczór dobij białko."].join("\n");
+  const w = M.aplKartaWyniku(tekst);
+  assert.strictEqual(w.przed, "Mocny dzień, zapisane.");
+  assert.strictEqual(w.po, "Na wieczór dobij białko.");
+  const k = w.karta;
+  eq([k.data, k.xp, k.sufit], ["2026-12-03", 140.6, true]);
+  eq(k.pozycje.map((p) => [p.ikona, p.opis, p.xp, p.uwaga]), [["🏃", "cardio bieg 41 min, 7,6 km", 90, "z 133,9, limit dnia"],
+    ["🧖", "sauna 15 min", 9, "×0,6"], ["🎯", "misje", 10, ""]]);
+  eq(k.limity, ["limit cardio: 90 XP dziennie"]);
+  eq([k.poziom.n, k.poziom.ranga, k.poziom.procent, k.poziom.xp, k.poziom.do, k.poziom.awans], [10, "Bywalec", 30, 5360, 531, true]);
+  eq([k.seria.n, k.seria.zagrozona, k.seria.rekord, k.seria.zamrozenia], [27, true, 27, 2]);
+  eq(k.atrybuty.map((a) => [a.nazwa, a.poziom, a.plus, a.awans]), [["Siła", 5, null, false], ["Kondycja", 14, 90.4, false], ["Wytrwałość", 6, 37, true]]);
+  eq(k.nowe.map((x) => x.rodzaj), ["odznaka", "rekord"]);
+  eq(k.misje, [{ zrobione: true, opis: "cardio co najmniej 15 min", postep: null, cel: null }, { zrobione: false, opis: "białko 176 g", postep: 47, cel: 176 }]);
+  eq(k.wyzwanie, { opis: "170 min cardio w tygodniu", wykonane: true });
+  assert.strictEqual(k.jedzenie, "kcal 520/2300, białko 47/176 g");
+  // zwykła odpowiedź i sam nagłówek bez reszty karty zostają tekstem
+  assert.strictEqual(M.aplKartaWyniku("Zapisane. Białko 112/176 g."), null);
+  assert.strictEqual(M.aplKartaWyniku("🎮 dziś: +15 XP\nA potem zwykłe zdanie."), null);
 });
 test("aplikacje: wpis „rozmowa” idzie wiadomością do stałej rozmowy agenta (bez niej: nowa rozmowa z nim jako adresatem)", () => {
   const rozmowcy = [{ klucz: "f:jarvo", cel: "jarvo", watek_id: "w_" + "1".repeat(21) },

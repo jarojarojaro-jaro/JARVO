@@ -36,18 +36,21 @@ MANIFEST = Path("app") / "app.json"
 ID = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 PROFIL = re.compile(r"^[a-z0-9-]{1,64}$")
 SKRYPT = re.compile(r"^scripts/[A-Za-z0-9_-]{1,64}\.py$")
-ARGUMENT = re.compile(r"^[A-Za-z0-9_.,:=/+-]{1,64}$")
+# argument polecenia: litery (też polskie), cyfry, spacje w środku i .,:=/+- (idzie jako jeden argv, bez powłoki)
+ARGUMENT = re.compile(r"^[\w.,:=/+-](?:[\w .,:=/+-]{0,62}[\w.,:=/+-])?$")
 SCIEZKA = re.compile(r"^[a-z][a-z0-9_]{0,31}(?:\.[A-Za-z0-9_]{1,40}){0,8}$")
 KOLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 POLE = "{tekst}"
 # komponenty panelu (66-aplikacje.js KOMPONENTY): każdy ma opisany kształt danych w docs/HQ.md
 TYPY = ("poziom", "liczby", "atrybuty", "rozbicie", "misje", "bilans", "seria", "odznaki", "rekordy", "wyzwanie",
         "wykres", "akcje")
+# odpowiedzi agenta w rozmowie rysowane jako karta (66-aplikacje.js APL_ODPOWIEDZI), gdy treść ma ten format
+ODPOWIEDZI = ("karta-wyniku",)
 LIMIT_S, LIMIT_MAKS_S = 20, 60
 WYJSCIE_MAKS = 4_000_000
 TEKST_MAKS = 300
 KLUCZE = {"wersja", "nazwa", "nazwa_en", "opis", "opis_en", "ikona", "akcent", "akcent_2", "zrodla", "akcje", "widoki",
-          "naglowek", "swieta", "przyrost"}
+          "naglowek", "swieta", "przyrost", "uklad", "szybkie", "podglad", "odpowiedzi"}
 KLUCZE_ZRODLA = {"polecenie", "limit_s", "odswiez_s"}
 KLUCZE_AKCJI = {"etykieta", "etykieta_en", "ikona", "rodzaj", "szablon", "pole", "podpowiedz", "podpowiedz_en", "zdjecie",
                 "polecenie", "limit_s", "odswiez", "zapas", "opis", "opis_en"}
@@ -91,7 +94,7 @@ def _polecenie(p: Any, gdzie: str, bledy: list[str], profil: Path | None, z_pole
     pola = [x for x in p[1:] if x == POLE]
     for x in p[1:]:
         if x != POLE and not ARGUMENT.fullmatch(x):
-            bledy.append(f"{gdzie}: argument {x[:30]!r} poza [A-Za-z0-9_.,:=/+-] (1–64 znaki)")
+            bledy.append(f"{gdzie}: argument {x[:30]!r}: litery, cyfry, spacje w środku i .,:=/+- (1–64 znaki)")
     if z_polem and len(pola) != 1:
         bledy.append(f"{gdzie}: akcja z polem ma dokładnie jeden argument {POLE}")
     if not z_polem and pola:
@@ -220,8 +223,24 @@ def sprawdz(m: Any, profil: Path | None = None) -> list[str]:
         naglowek = []
     for j, s in enumerate(naglowek):
         _sekcja(s, f"naglowek[{j}]", m, bledy)
+    # aplikacja w rozmowie (domyślna dla agenta ze stałą rozmową): kolejność sekcji jednego widoku i szybkie wpisy
+    # nad polem wiadomości; bez nich panel bierze sekcje widoków po kolei i akcje z sekcji „akcje”
+    uklad = m.get("uklad", [])
+    if not isinstance(uklad, list) or len(uklad) > 16:
+        bledy.append("uklad: najwyżej 16 sekcji")
+        uklad = []
+    for j, s in enumerate(uklad):
+        _sekcja(s, f"uklad[{j}]", m, bledy)
+    if "szybkie" in m and not (isinstance(m["szybkie"], list) and len(m["szybkie"]) <= 8
+                               and all(x in (m.get("akcje") or {}) for x in m["szybkie"])):
+        bledy.append("szybkie: najwyżej 8 akcji z manifestu")
     if "swieta" in m:
         _sciezka(m["swieta"], "swieta", zrodla, bledy)
+    # natychmiastowa zmiana po szybkim wpisie: {szablon akcji: {klucz źródła: nowa wartość}} z danych źródła
+    if "podglad" in m:
+        _sciezka(m["podglad"], "podglad", zrodla, bledy)
+    if "odpowiedzi" in m and m["odpowiedzi"] not in ODPOWIEDZI:
+        bledy.append(f"odpowiedzi: jeden z {', '.join(ODPOWIEDZI)}")
     if "przyrost" in m:
         p = m["przyrost"]
         if not isinstance(p, dict) or set(p) - {"dane", "jednostka"}:
@@ -383,7 +402,15 @@ class Aplikacje:
         except ValueError:
             wynik, napis = None, utajnij(tresc.strip())[:2000]
         self.log(f"jarvo-hq: aplikacja {agent}: akcja {akcja}")
-        return {"wynik": wynik, "tekst": napis, "odswiez": list(a.get("odswiez") or list(m["zrodla"]))}
+        odswiez = list(a.get("odswiez") or list(m["zrodla"]))
+        # nowy stan od razu w odpowiedzi (bez drugiego zapytania przeglądarki); źródło z błędem przeglądarka dociąga sama
+        dane = {}
+        for z in odswiez:
+            try:
+                dane[z] = await self.dane(agent, z, utajnij)
+            except BladAplikacji:
+                pass
+        return {"wynik": wynik, "tekst": napis, "odswiez": odswiez, "dane": dane}
 
 
 # ----------------------------------------------------------------------------------------------- trasy

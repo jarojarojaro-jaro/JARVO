@@ -2242,13 +2242,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-dok-rozm a span:not(.j-rozm-av) { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .j-dok-rozm a[aria-current="page"] { color: var(--j-tekst); background: var(--j-tlo-3); box-shadow: inset 0 2px 0 var(--j-akcent); }
 .j-dok-rozm .j-rozm-licz { position: absolute; top: 4px; right: 6px; }
-/* aplikacja agenta (66-aplikacje.js): wejście w nagłówku rozmowy i ostatni segment doku na telefonie; znak w kolorze
-   akcentu z manifestu (--apl) */
-.j-apl-wejscie { align-self: stretch; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; flex: none; box-shadow: inset 2px 0 0 var(--j-rowek);
-  font: 600 11px/16px var(--j-font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--j-tekst); }
-.j-apl-wejscie-i, .j-dok-apl-i { display: grid; place-items: center; width: 28px; height: 28px; font-size: 16px; line-height: 1;
+/* rozmówca z aplikacją (66-aplikacje.js) w doku na telefonie: znak aplikacji w kolorze akcentu z manifestu (--apl) */
+.j-dok-apl-i { display: grid; place-items: center; width: 28px; height: 28px; font-size: 16px; line-height: 1;
   background: color-mix(in srgb, var(--apl) 20%, transparent); box-shadow: inset 0 0 0 1px var(--apl); }
-@container app (max-width: 639px) { .j-apl-wejscie-t { display: none; } }
 .j-baner-rozm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 auto 8px; max-width: 776px; padding: 8px 12px 8px 14px; font-size: 12.5px; color: var(--j-tresc);
   background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-link); }
 .j-baner-rozm b { display: inline-flex; gap: 8px; font-weight: 400; }
@@ -3509,3 +3505,135 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-apl-bohater.is-zwiniety .j-apl-seria-n b { font-size: 24px; }
   .j-apl-bohater.is-zwiniety .j-apl-seria-n span { font-size: 9.5px; letter-spacing: .08em; }
 }
+/* aplikacja w rozmowie (#/o/<rozmówca> agenta z aplikacją): pasek stanu stałej wysokości (bez zwijania w trakcie
+   gestu), jedna przewijana oś rozmowy z panelem gry na początku (telefon) albo panel gry obok (komputer), szybkie
+   wpisy w jednym rzędzie nad polem wiadomości; cele dotyku 44 px, przewijanie bez przenoszenia na tło */
+.j-aplr { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.j-aplr-t { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); gap: 8px; }
+.j-aplr-t > .j-watek { min-height: 0; }
+.j-aplr-bok { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.j-aplr-gra { display: grid; gap: 8px; }
+.j-aplr-gra .j-apl-sek { animation: none; }
+.j-aplr .j-watek-s { overscroll-behavior-y: contain; }
+.j-aplr .j-watek-s > .j-aplr-gra { margin: 0 0 16px; }
+.j-aplr-stan.j-apl-bohater { flex: none; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; padding: 8px 16px; min-height: 60px; animation: none;
+  overflow: visible; z-index: 3; }
+.j-aplr-stan:has(> .j-aplr-stan-b) { grid-template-columns: minmax(0, 1fr); padding: 0; }
+.j-aplr-stan-b { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; width: 100%; min-height: inherit;
+  margin: 0; padding: 8px 16px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.j-aplr-stan-b:focus-visible { outline: 2px solid var(--apl); outline-offset: -2px; }
+.j-aplr-stan-b:active { background: var(--j-tlo-aktywne); }
+/* pasek stanu ma jeden rozmiar na każdej szerokości: selektory z .j-aplr wygrywają z regułami pasa bohatera zakładek */
+.j-aplr .j-aplr-stan .j-apl-xp { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; margin-top: 4px; font-size: 11px; line-height: 14px; gap: 0 .35em; }
+.j-aplr .j-aplr-stan .j-apl-xp em { display: none; }
+.j-aplr .j-aplr-stan .j-apl-xp b { font-size: 12.5px; }
+.j-apl-xp-dzis { flex: none; margin-left: 10px; padding: 0 6px; font: 700 10.5px/14px var(--j-font-mono); color: var(--apl-2);
+  background: color-mix(in srgb, var(--apl) 18%, transparent); font-variant-numeric: tabular-nums; }
+.j-aplr .j-aplr-stan .j-apl-boh-seria { padding: 0 0 0 14px; box-shadow: inset 2px 0 0 var(--j-rowek); }
+.j-aplr .j-aplr-stan .j-apl-poziom { gap: 12px; }
+.j-aplr .j-aplr-stan .j-apl-godlo { width: 44px; height: 44px; filter: none; }
+.j-aplr .j-aplr-stan .j-apl-godlo small, .j-aplr .j-aplr-stan .j-apl-ranga, .j-aplr .j-aplr-stan .j-apl-opis { display: none; }
+.j-aplr .j-aplr-stan .j-apl-godlo b { font-size: 20px; }
+.j-aplr .j-aplr-stan .j-apl-pasek.is-xp { height: 8px; }
+.j-aplr .j-aplr-stan .j-apl-seria-g { gap: 4px; }
+.j-aplr .j-aplr-stan .j-apl-plomien { width: 34px; height: 34px; }
+.j-aplr .j-aplr-stan .j-apl-plomien-o { font-size: 24px; }
+.j-aplr .j-aplr-stan .j-apl-seria-n b { font-size: 26px; }
+.j-aplr .j-aplr-stan .j-apl-seria-n span { font-size: 9.5px; letter-spacing: .08em; }
+.j-aplr .j-dodolu { width: 44px; height: 44px; }
+.j-aplr-szybkie { display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 0 0 8px; }
+.j-aplr-szybkie::-webkit-scrollbar { display: none; }
+.j-aplr-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; font: 600 13px/16px var(--j-font-ui);
+  color: var(--j-tekst); background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia-2); touch-action: manipulation;
+  transition: transform .12s var(--j-serwo), box-shadow .12s var(--j-ease); }
+.j-aplr-chip-i { font-size: 18px; line-height: 1; }
+.j-aplr-chip:hover { box-shadow: inset 0 0 0 1px var(--apl); }
+.j-aplr-chip:active { transform: scale(.95); box-shadow: inset 0 0 0 2px var(--apl); }
+.j-aplr-chip:disabled { opacity: .7; }
+@container app (max-width: 1023px) {
+  .j-aplr-t { grid-template-columns: minmax(0, 1fr); }
+  .j-aplr-bok { display: none; }
+}
+@container app (max-width: 639px) {
+  .j-aplr { gap: 0; }
+  .j-aplr-stan.j-apl-bohater { padding: 6px 12px; min-height: 56px; }
+  .j-aplr-stan.j-apl-bohater:has(> .j-aplr-stan-b) { padding: 0; }
+  .j-aplr-stan-b { padding: 6px 12px; gap: 12px; }
+  .j-aplr .j-watek-s > .j-aplr-gra { gap: 0; }
+  .j-aplr-szybkie { padding: 0 0 6px; }
+  .j-aplr .j-aplr-stan .j-apl-xp-do { display: none; }
+}
+/* szczegóły odznaki rozwinięte w miejscu (pod kliknięta odznaką, cały rząd siatki), bez okna na ekranie */
+.j-apl-odz-roz { grid-column: 1 / -1; display: grid; gap: 14px; padding: 12px 16px 16px; background: var(--j-tlo-2); box-shadow: inset 2px 0 0 var(--apl);
+  animation: j-modul .22s var(--j-serwo) backwards; --j-dy: -6px; }
+.j-apl-odz-roz-g { display: flex; align-items: center; justify-content: space-between; gap: 12px; font: 700 15px/20px var(--j-font-naglowek); color: var(--j-tekst); }
+.j-apl-odz.is-otwarta { box-shadow: inset 0 0 0 2px var(--apl); }
+/* święto na cały ekran aplikacji (korzeń .jarvo-app ma zawieranie układu, więc fixed = cała aplikacja), nad paskami
+   i dokiem, z przyciemnieniem i rozmyciem tła; bezpieczne marginesy wycięcia ekranu */
+.j-apl-swieto { position: fixed; z-index: 200;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--apl) 34%, transparent), transparent 62%),
+    color-mix(in srgb, var(--j-tlo) 86%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); }
+.j-apl-swieto-k { width: min(420px, 100%); padding: 44px 24px 28px; }
+/* „+15 XP” po wpisie: pigułka pod paskiem stanu (nie na jego liczbach), wjeżdża i gaśnie; w zakładkach u dołu pasa */
+.j-apl-przyrost { top: calc(100% + 10px); right: auto; left: 50%; translate: -50% 0; display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 14px; font: 800 16px/1 var(--j-font-naglowek); font-stretch: 112%; white-space: nowrap; color: #0B0B0D; text-shadow: none;
+  background: linear-gradient(135deg, var(--apl-2), var(--apl));
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--apl) 45%, transparent), var(--j-cien-2); animation: j-apl-plus 2.4s var(--j-serwo) forwards; }
+.j-apl-przyrost > span { font-size: 18px; }
+.j-apl-bohater:not(.j-aplr-stan) .j-apl-przyrost { top: auto; bottom: 12px; }
+@keyframes j-apl-plus { 0% { opacity: 0; transform: translateY(-10px) scale(.8); } 10% { opacity: 1; transform: translateY(0) scale(1.06); }
+  18% { transform: scale(1); } 82% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-6px); } }
+
+/* odpowiedź agenta jako karta wyniku (manifest "odpowiedzi"): nagłówek z XP dnia, wiersze, nowości, poziom i seria */
+.j-apl-odp { display: grid; gap: 10px; }
+.j-apl-wynik { display: grid; max-width: 520px; background: var(--j-tlo-karta); overflow: hidden;
+  box-shadow: var(--j-cien-1), inset 0 0 0 1px var(--j-linia-2), inset 0 3px 0 var(--apl); }
+.j-apl-wynik > * { margin: 0; padding: 12px 16px; }
+.j-apl-wynik > * + * { box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-apl-wynik > .j-apl-uwaga { padding-top: 0; box-shadow: none; }
+.j-apl-wynik-g { display: flex; align-items: baseline; gap: 10px; padding-top: 14px;
+  background: radial-gradient(120% 220% at 0 0, color-mix(in srgb, var(--apl) 22%, transparent), transparent 60%); }
+.j-apl-wynik-d { font: 700 11px/16px var(--j-font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--j-tresc); }
+.j-apl-wynik-xp { margin-left: auto; order: 2; font: 800 28px/1 var(--j-font-naglowek); font-stretch: 112%; color: var(--apl-2); font-variant-numeric: tabular-nums; }
+.j-apl-wynik-xp small { font-size: 13px; color: var(--j-tresc); }
+.j-apl-wynik-poz, .j-apl-wynik-nowe, .j-apl-wynik-atr, .j-apl-wynik-misje ul { list-style: none; margin: 0; }
+.j-apl-wynik-poz { display: grid; gap: 8px; }
+.j-apl-wynik-poz li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; font-size: 14px; line-height: 20px; color: var(--j-tekst); }
+.j-apl-wynik-o small { display: block; font-size: 11.5px; line-height: 16px; color: var(--j-tresc); }
+.j-apl-wynik-poz b { font: 700 14px/20px var(--j-font-mono); font-variant-numeric: tabular-nums; }
+.j-apl-wynik-nowe { display: grid; gap: 8px; }
+.j-apl-wynik-nowe li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px 10px;
+  background: color-mix(in srgb, var(--apl-2) 9%, var(--j-tlo-2)); box-shadow: inset 2px 0 0 var(--apl-2); }
+.j-apl-wynik-nowe .j-apl-emo { font-size: 22px; line-height: 1; }
+.j-apl-wynik-nowe small { display: block; font: 700 10px/14px var(--j-font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--apl-2); }
+.j-apl-wynik-nowe b { font-weight: 600; color: var(--j-tekst); }
+.j-apl-wynik-stan { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+.j-apl-wynik-lvl { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: center; }
+.j-apl-wynik-godlo { width: 40px; height: 40px; display: grid; place-items: center; font: 800 18px/1 var(--j-font-naglowek); color: #0B0B0D;
+  background: linear-gradient(135deg, var(--apl-2), var(--apl)); clip-path: polygon(16% 0, 84% 0, 100% 16%, 100% 84%, 84% 100%, 16% 100%, 0 84%, 0 16%); }
+.j-apl-wynik-lvl p { margin: 0 0 6px; font-size: 13px; line-height: 18px; color: var(--j-tekst); }
+.j-apl-wynik-lvl .j-apl-pasek.is-xp { height: 8px; }
+.j-apl-wynik-lvl small { display: block; margin-top: 6px; font: 500 11px/14px var(--j-font-mono); color: var(--j-tresc); }
+.j-apl-wynik-seria { display: grid; grid-template-columns: auto auto; column-gap: 4px; align-items: baseline; padding-left: 14px; box-shadow: inset 2px 0 0 var(--j-rowek); }
+.j-apl-wynik-seria > span { font-size: 20px; }
+.j-apl-wynik-seria b { font: 800 26px/1 var(--j-font-naglowek); font-stretch: 112%; color: var(--j-tekst); }
+.j-apl-wynik-seria small { grid-column: 2; font: 700 9.5px/12px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tresc); }
+.j-apl-wynik-seria em { grid-column: 1 / -1; margin-top: 4px; font: 600 11px/14px var(--j-font-ui); font-style: normal; color: var(--j-uwaga); }
+.j-apl-wynik-atr { display: flex; flex-wrap: wrap; gap: 6px; }
+.j-apl-wynik-atr li { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; font-size: 12px; line-height: 16px; color: var(--j-tresc); background: var(--j-tlo-2); }
+.j-apl-wynik-atr li b { color: var(--j-tekst); }
+.j-apl-wynik-atr li small { font: 700 11px/16px var(--j-font-mono); color: var(--apl-2); }
+.j-apl-wynik-atr li.is-plus { color: var(--j-tekst); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--apl) 45%, transparent); }
+.j-apl-wynik-misje .j-et { margin: 0 0 8px; }
+.j-apl-wynik-misje ul { display: grid; gap: 8px; }
+.j-apl-wynik-misje li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; line-height: 18px; color: var(--j-tekst); }
+.j-apl-wynik-ok { width: 18px; height: 18px; display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #0B0B0D; box-shadow: inset 0 0 0 1.5px var(--j-linia-2); }
+.j-apl-wynik-misje li.is-zrobione { color: var(--j-tresc); }
+.j-apl-wynik-misje li.is-zrobione .j-apl-wynik-ok { background: var(--apl); box-shadow: none; }
+.j-apl-wynik-misje small { font: 600 11px/16px var(--j-font-mono); color: var(--j-tresc); font-variant-numeric: tabular-nums; }
+.j-apl-wynik-stopka { display: grid; gap: 4px; font-size: 12.5px; line-height: 18px; color: var(--j-tresc); }
+.j-apl-wynik-stopka p { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .j-apl-przyrost { animation-duration: .01s; animation-delay: 2s; } }

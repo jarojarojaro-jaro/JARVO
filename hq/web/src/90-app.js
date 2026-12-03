@@ -303,10 +303,16 @@ function AppJarvo() {
 // nowa całego wątku, nagłówek i pasek czytają stan same
 function WidokRozmowcy({ klucz }) {
   const watekId = useSklep((s) => { const r = s.rozmowcy.find((x) => x.klucz === klucz); return r ? r.watek_id || "" : null; });
+  // agent z aplikacją (app/app.json): jego rozmowa JEST aplikacją (66-aplikacje.js, pakiet „aplikacje”)
+  const apl = useSklep((s) => { const r = s.rozmowcy.find((x) => x.klucz === klucz); return r && s.aplikacje.some((a) => a.agent === r.cel) ? r.cel : null; });
   const wczytane = useSklep((s) => s.gotowosc !== null || s.wersja !== null);
   if (watekId === null) {
     return wczytane ? html`<${Pusto} ikona="alert" tytul=${T("rozm.brak")}><a class="j-link" href="#/">${T("watek.do_startu")}</a></${Pusto}>`
       : html`<p class="j-pasek-pusto"><${Spinner}/></p>`;
+  }
+  if (apl) {
+    return html`<${Leniwy} pakiet="aplikacje" nazwa="AplikacjaAgenta" key=${klucz} agent=${apl} watekId=${watekId} rozmowca=${klucz}
+      zastepczy=${html`<${Watek} key=${watekId} id=${watekId || undefined} rozmowca=${klucz}/>`}/>`;
   }
   return html`<${ZReaktorem} watekId=${watekId} rozmowca=${klucz} zawsze=${klucz === "s:gpu"}/>`;
 }
@@ -346,6 +352,9 @@ function AplikacjaJarvo() {
   usePowiadomieniaRozmowcow();
   const telefon = useTelefon();
   const saRozmowcy = useSklep((s) => s.rozmowcy.length > 0);
+  // #/app/<agent> agenta ze stałą rozmową = ta rozmowa (aplikacja w rozmowie, jeden ekran)
+  const rozmowcaApl = useSklep((s) => (trasa.widok === "app" ? (s.rozmowcy.find((r) => r.cel === trasa.agent) || {}).klucz || null : null));
+  useEffect(() => { if (rozmowcaApl) Trasa.idz({ widok: "rozmowca", rozmowca: rozmowcaApl }, { zastap: true }); }, [rozmowcaApl]);
 
   React.useLayoutEffect(() => {
     const d = document.documentElement;
