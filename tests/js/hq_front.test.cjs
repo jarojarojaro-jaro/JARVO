@@ -961,6 +961,9 @@ test("ukladRaportu: sekcje z etykiet linii, decyzje z pogrubionym pytaniem i rek
   const czysty = (t) => t.replace(/\*+|^#### /gm, "").replace(/\s+/g, " ").trim();
   assert.strictEqual(czysty(u), czysty(brief));
   assert.strictEqual(ukladRaportu(""), "");
+  // pogrubiona etykieta z dwukropkiem za pogrubieniem (raport Hackera): dwukropek nie przechodzi do treści
+  assert.strictEqual(ukladRaportu("**Jesteśmy zapisani (44)**: nowy w tej turze:\n- x"), "**Jesteśmy zapisani (44):** nowy w tej turze:\n\n- x");
+  assert.strictEqual(ukladRaportu("**Pilne (72 h)**:\n- x"), "#### Pilne (72 h):\n\n- x");
 });
 test("Aktualizacje: grupy rutyn dnia (decyzja i problem na górze, najnowszy na wierzchu), liczniki, liczby w punktach", () => {
   const r = (id, rodzaj, ts, stan, decyzje = 0) => ({ id, rodzaj, ts, stan, decyzje });

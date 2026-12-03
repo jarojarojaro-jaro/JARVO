@@ -447,7 +447,10 @@ class Aplikacje:
             nier = [str(x) for x in w.get("nierozpoznane") or [] if str(x).strip()]
         else:
             zapisane, nier = [t], []
-        return {"stan": stan, "zapisane": [x for x in zapisane if x], "nierozpoznane": nier}
+        wynik = {"stan": stan, "zapisane": [x for x in zapisane if x], "nierozpoznane": nier}
+        if isinstance(w, dict) and str(w.get("uwaga") or "").strip():   # polecenie nic nie zapisało i mówi dlaczego
+            wynik["uwaga"] = str(w["uwaga"]).strip()[:300]
+        return wynik
 
     async def most_cofnij(self, agent: str, utajnij: Callable[[str], str] = str) -> dict:
         _, stan = await self._most_akcja(agent, "cofnij", None, utajnij)

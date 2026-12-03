@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Aktualizacje na szerokim ekranie to gęsta lista raportów po lewej i pełna treść wybranego po prawej, a polecenie mostu aplikacji może odmówić zapisu polem `uwaga`.
 - Aktualizacje pokazują każdy raport rutyny jako sedno z kilkoma kluczowymi punktami (decyzje i problemy na górze dnia, z licznikami i całością pod przyciskiem), a rutyny zaczynają raport linią `SEDNO:` z najwyżej pięcioma punktami.
 - Agent może mieć w panelu własną aplikację z `app/app.json` profilu, złożoną z gotowych komponentów i poleceń z manifestu; agent ze stałą rozmową ma ją w tej rozmowie (`#/app/<agent>` prowadzi do niej, na telefonie wejście w doku z ikoną aplikacji).
 - Agent może mieć w panelu własny pełnoekranowy ekran aplikacji (`strona` w `app/app.json`): strona z profilu działa w odciętej ramce bez dostępu do sesji panelu i rozmawia z panelem tylko przez most (stan, wpis, cofnięcie, wiadomość i zdjęcie do rozmowy, przejście do rozmowy).

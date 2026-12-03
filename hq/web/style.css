@@ -2670,6 +2670,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-rap-calosc-i { color: var(--j-tekst-2); transition: transform .24s var(--j-ease); }
 .j-rap-calosc[aria-expanded="true"] .j-rap-calosc-i { transform: rotate(180deg); }
 .j-rap-kopiuj { margin-left: auto; min-width: 44px; }
+.j-rap-kopiuj .j-tip { left: auto; right: 0; transform: none; }   /* przy prawej krawędzi: podpowiedź nie wystaje poza widok */
 /* wcześniejsze raporty tej rutyny z dnia */
 .j-rap-starsze { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0 -16px 0 -20px; padding: 0 8px 10px 10px; box-shadow: inset 0 1px 0 var(--j-linia); }
 .j-rap-starsze-b { justify-self: start; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--j-tekst-2); font: 600 14px/20px var(--j-font-ui); cursor: pointer; }
@@ -2685,6 +2686,52 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-rap-pelny { position: sticky; top: 0; max-height: 100cqh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; gap: 14px; padding: 20px 24px 0 28px; }
 .j-rap-pelny > .j-rap-r-s { margin: 0 -24px 0 -28px; padding-left: 18px; }
 .j-rap-pelny > .j-rap-r-t { padding-bottom: 24px; }
+/* szeroko = gęsto: lista to wiersze skrzynki (nazwa, godzina, stan, sedno w 2 liniach), punkty, pytania i przyciski
+   stoją tylko w prawej kolumnie; tekst 13–14 px, kolumna czytania do 760 px */
+.j-rap-dzien.is-szeroki { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 12px; }
+.j-rap-dzien.is-szeroki .j-rap-lista { gap: 4px; }
+.j-rap-dzien.is-szeroki .j-rap-lista .j-rap-r { gap: 3px; padding: 8px 12px 9px 14px; }
+.j-rap-dzien.is-szeroki .j-rap-lista .j-rap-r > .j-rap-punkty, .j-rap-dzien.is-szeroki .j-rap-lista .j-rap-r > .j-rap-pytania,
+.j-rap-dzien.is-szeroki .j-rap-lista .j-rap-r > .j-rap-r-s { display: none; }
+.j-rap-dzien.is-szeroki .j-rap-lista .j-rap-r-g { min-height: 18px; }
+.j-rap-dzien.is-szeroki .j-rap-lista .j-rap-r-g h3, .j-rap-dzien.is-szeroki .j-rap-lista .j-rap-r-g time { font-size: 11.5px; line-height: 16px; }
+.j-rap-dzien.is-szeroki .j-rap-lista .j-rap-stan { padding: 0 6px; font-size: 11px; line-height: 16px; }
+.j-rap-dzien.is-szeroki .j-rap-lista .j-rap-sedno { font: 500 13.5px/18px var(--j-font-ui); }
+.j-rap-dzien.is-szeroki .j-rap-starsze { margin: 4px -12px -9px -14px; padding: 0 6px 6px 8px; gap: 4px; }
+.j-rap-dzien.is-szeroki .j-rap-starsze-b { min-height: 28px; font-size: 12px; }
+.j-rap-pelny { gap: 10px; padding: 14px 20px 0 22px; max-width: 900px; }
+.j-rap-pelny > .j-rap-r-s { margin: 0 -20px 0 -22px; padding-left: 12px; min-height: 40px; }
+.j-rap-pelny > .j-rap-r-s .j-btn, .j-rap-pelny .j-rap-calosc { min-height: 32px; }
+.j-rap-pelny .j-rap-sedno { font-size: 16px; line-height: 22px; }
+.j-rap-pelny .j-rap-punkty > div { grid-template-columns: 150px minmax(0, 1fr); padding: 4px 0; }
+.j-rap-pelny .j-rap-punkty dt { font-size: 12px; line-height: 18px; }
+.j-rap-pelny .j-rap-punkty dd { font-size: 13.5px; line-height: 18px; }
+.j-rap-pelny .j-rap-punkty dd b { font-size: 13.5px; }
+.j-rap-pelny .j-rap-r-t .j-msg-t { font-size: 13.5px; line-height: 1.5; }
+.j-rap-pelny .j-rap-r-t .j-md > ol > li { padding: 6px 12px 7px 42px; font-size: 13.5px; line-height: 1.4; }
+.j-rap-pelny .j-rap-r-t { --j-rap-nr: 30px; }
+.j-rap-pelny .j-rap-r-t .j-md > ol > li::before { font-size: 13px; }
+.j-rap-pelny .j-rap-r-t .j-md > p:has(> strong:first-child) { min-height: 28px; padding-top: 6px; padding-bottom: 6px; }
+/* prawa kolumna: etykieta sekcji w jednej linii przy typowych etykietach briefu („Gotowe od wczoraj:”, „Agenci biznesowi:”) */
+.j-rap-pelny .j-rap-r-t .j-md > p:not(.is-pogrubiony):not(:has(+ ol)):has(> strong:first-child) { padding-left: 178px; }
+.j-rap-pelny .j-rap-r-t .j-md > p > strong:first-child, .j-rap-pelny .j-rap-r-t .j-md > .j-md-h4 { font-size: 10.5px; letter-spacing: .05em; }
+.j-rap-pelny .j-rap-r-t .j-md > p:not(.is-pogrubiony):not(:has(+ ol)) > strong:first-child { width: 150px; margin-left: -164px; }
+.j-rap-pelny .j-rap-r-t .j-md > .j-md-h4:has(+ ul) { padding-right: calc(100% - 172px); }
+.j-rap-pelny .j-rap-r-t .j-md > .j-md-h4 + ul { margin-left: 178px; }
+@container app (min-width: 1024px) {
+  .j-rap-gora { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-bottom: 8px; }
+  .j-rap-kal { flex: 0 0 100%; order: -2; max-width: none; }   /* własny wiersz nad licznikami (bazowe max-width 380 px ściskało go w rzędzie) */
+  .j-rap-kal > .j-kal { max-width: 380px; }
+  .j-rap-rodzaje, .j-rap-rodzaje ul { display: contents; }
+  .j-rap-rodzaje li { list-style: none; }
+  .j-rap-liczniki { order: -1; margin-right: 8px; }
+  .j-rap-f { height: 32px; padding: 0 10px; font-size: 13px; }
+  .j-rap-f small { font-size: 12px; }
+  .j-rap-liczniki { display: flex; gap: 6px; }
+  .j-rap-licznik { display: flex; align-items: baseline; gap: 6px; min-height: 32px; padding: 4px 10px; }
+  .j-rap-licznik b { font-size: 16px; line-height: 22px; }
+  .j-rap-licznik span { font-size: 12.5px; white-space: nowrap; }
+}
 /* pełna treść: akapity 15 px; sekcje briefu (ukladRaportu): etykieta mono w kolumnie 130 px i treść obok */
 .j-rap-r-t { --j-rap-nr: 36px; padding: 0 0 12px; min-width: 0; }
 .j-rap-r-t .j-msg-t { max-width: none; font-size: 15px; line-height: 1.55; color: var(--j-tekst); }

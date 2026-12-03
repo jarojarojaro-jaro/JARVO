@@ -2175,7 +2175,8 @@ widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądani
   `parent.postMessage({jarvoApp: 1, id, typ, ...}, "*")`, panel (66-aplikacje.js `aplMost`) odpowiada
   `{jarvoApp: 1, id, ok: true, dane}` albo `{jarvoApp: 1, id, ok: false, blad}`: `gotowa` → `{stan, jezyk}`, `stan` →
   `{stan}` (`GET …/most/stan`), `wpis {tekst}` → `{stan, zapisane: [opis], nierozpoznane}` (`POST …/most/wpis`: akcja
-  `most.wpis` i nowy stan w jednej odpowiedzi; wynik `{wpisy: [{opis}], nierozpoznane, stan?}`), `cofnij` → `{stan}`
+  `most.wpis` i nowy stan w jednej odpowiedzi; wynik `{wpisy: [{opis}], nierozpoznane, stan?, uwaga?}`; `uwaga` =
+  polecenie nic nie zapisało i mówi dlaczego, panel podaje ją dalej), `cofnij` → `{stan}`
   (`POST …/most/cofnij`), `rozmowa {tekst}` (do 2000 znaków, najwyżej co 1,5 s) → `{}` po wysłaniu wiadomości właściciela
   tą samą drogą co pole „Wiadomość”, `zdjecie` → wybór pliku albo aparatu w panelu i wiadomość z tekstem `most.zdjecie`
   → `{wyslane}`, `otworz-rozmowe` → `{}` i przejście do rozmowy; inny `typ` = `ok: false`. Wpisy i cofnięcia jednego

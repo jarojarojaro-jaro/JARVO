@@ -149,7 +149,9 @@ function ukladRaportu(tekst) {
   const wyj = [];
   for (const linia of String(tekst || "").split("\n")) {
     if (/^\s*(```|~~~)/.test(linia)) kod = !kod;
-    const e = !kod && ETYKIETA_RAPORTU.exec(linia);
+    // „**Etykieta (44)**: treść”: pogrubiona etykieta z dwukropkiem za pogrubieniem; dwukropek nie trafia do treści
+    const b = !kod && /^\*\*([^*\n:]{1,60}?)\*\*:(?:\s+(.*))?$/.exec(linia);
+    const e = b ? [linia, b[1], b[2]] : !kod && ETYKIETA_RAPORTU.exec(linia);
     const p = !kod && !e && PUNKT_DECYZJI.exec(linia);
     if (e && e[1].trim().split(/\s+/).length <= 5) {
       wyj.push("", e[2] ? `**${e[1].trim()}:** ${e[2]}` : `#### ${e[1].trim()}:`, "");
