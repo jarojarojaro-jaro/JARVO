@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Rozmowa z agentem Hermesa w panelu pokazuje tekst modelu raz: kopia tego tekstu z bramy nie staje już obok jako krok „myślę”.
 - Instalacja przy chwilowym zerwaniu połączenia z rejestrem npm (front panelu, narzędzia npm floty) próbuje `npm ci` do 3 razy, więc jeden timeout sieci nie przerywa instalacji.
 - Nowe wersje: uv 0.13.12 i HyperFrames 0.10.10, a playwright-core zostaje przy Chromium obrazu Hermesa i rutyna „Nowe wersje” nie zgłasza go osobno.
 - Kompilacja skarbca nie zabiera szkicowi próby, gdy model odmówił z powodu limitu konta (429), więc szkic czeka do odnowy limitu, a opis blokady „hasło: sejf niedostępny” nie jest już brany za hasło.

@@ -1418,11 +1418,8 @@ class Rejestr:
                 p = self._do_pracy(p)
                 self._nadaj(p, "przebieg.komentarz", {"tekst": str(ev.get("text") or ""), "typ": "interim"})
             dz.komentarz = str(ev.get("text") or "").strip() or dz.komentarz
-        elif typ == "reasoning.available":            # Hermes: myśl po wywołaniu modelu (brama nie daje jej delt)
-            p = self._do_pracy(p)
-            tekst = str(ev.get("text") or "").strip()
-            if tekst:
-                self._krok_mysli(p, dz, float(ev.get("timestamp") or self.zegar()), tekst, trwa=False)
+        elif typ == "reasoning.available":            # Hermes: kopia widocznego tekstu modelu (już w delcie albo komentarzu)
+            p = self._do_pracy(p)                     # bez kroku „myślę”: brama /v1/runs nie daje prawdziwych myśli
         elif typ == "tool.started":
             p = self._do_pracy(p)
             self._zamknij_mysl(p, dz)                 # myśl bez linii końca (stara skrzynka) nie pisze się dalej

@@ -412,11 +412,11 @@ def test_granica_tekstu_przed_narzedziem(swiat):
 
 
 
-def test_mysl_na_zywo_jednym_krokiem_i_mysl_hermesa(swiat):
+def test_mysl_na_zywo_jednym_krokiem_bez_kopii_tekstu_hermesa(swiat):
     """28.11 „realtime jak w terminalu omp”: delty myśli z pliku tury (`mysl_d`) to jeden krok „myślę” (`kid`,
     `trwa`), który rośnie ramkami `przebieg.krokd`; cała myśl (`mysl` z tym samym `od`) kończy go ramką `zmiana`
     z tekstem po redakcji, a start narzędzia zamyka myśl bez linii końca. Migawka ma krok z tekstem do tej chwili.
-    Myśl Hermesa (`reasoning.available`) to taki sam krok, od razu skończony."""
+    `reasoning.available` Hermesa to kopia widocznego tekstu modelu: nie robi kroku „myślę” (3.12 podwójny tekst)."""
     out = swiat.nowy("@teste2ea [wolno:3] mysl")
     pid = out["przebiegi"][0]["id"]
     swiat.do_stanu(pid, "pracuje")
@@ -439,11 +439,11 @@ def test_mysl_na_zywo_jednym_krokiem_i_mysl_hermesa(swiat):
     ramki = [(t, d) for t, d in swiat.ramki() if d.get("id") == pid and t in ("przebieg.krokd", "przebieg.narzedzie")]
     mysli = [(t, d.get("faza"), (d.get("krok") or {}).get("kid") or d.get("kid"), (d.get("krok") or {}).get("komentarz", d.get("tekst")))
              for t, d in ramki if t == "przebieg.krokd" or d["krok"].get("mysl")]
-    kid1, kid2, kid3 = m1["kid"], *sorted({k for _, _, k, _ in mysli} - {m1["kid"]})
+    kid1, kid2 = m1["kid"], *sorted({k for _, _, k, _ in mysli} - {m1["kid"]})
     assert mysli == [("przebieg.narzedzie", "start", kid1, ""), ("przebieg.krokd", None, kid1, "Sprawdzam "),
                      ("przebieg.krokd", None, kid1, "logi."), ("przebieg.narzedzie", "zmiana", kid1, "Sprawdzam logi."),
                      ("przebieg.narzedzie", "start", kid2, ""), ("przebieg.krokd", None, kid2, "Teraz "),
-                     ("przebieg.narzedzie", "zmiana", kid2, "Teraz "), ("przebieg.narzedzie", "start", kid3, "Myśl Hermesa")]
+                     ("przebieg.narzedzie", "zmiana", kid2, "Teraz ")]
     assert not any(d["krok"].get("trwa") for t, d in ramki if t == "przebieg.narzedzie" and d["faza"] == "zmiana")
     swiat.do_stanu(pid, "gotowe")
 
