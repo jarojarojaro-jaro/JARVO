@@ -23,8 +23,12 @@ sesji Kernel, a `szkice_do_zgody` ({agent: numery szkiców}) budzi brief nawet w
 nic nie czeka i właściciel nic nie pisał, skrypt nie budzi modelu. Po wysłaniu briefu skrypt `briefy.py` zapisuje go
 w skarbcu (`@@KNOWLEDGE_DIR@@/briefy/<numer>.md`, z tabelą decyzji), więc numeracja pozycji musi być czysta: 1., 2., 3.
 
-## Format (maks. ~12 linii)
+## Format (maks. ~12 linii pod blokiem SEDNO)
 ```
+SEDNO: <jedno zdanie: najważniejsza sprawa dnia, z liczbą decyzji, gdy czekają>
+• czeka na Ciebie: <N decyzji>
+• gotowe: <najważniejszy wynik krótko>
+• w toku: <krótko>
 ☀️ Brief <numer> · Dzień dobry. Stan floty:
 Gotowe od wczoraj: <1 linia na wynik, z efektem, nie z nazwą karty>
 W toku: <misje: co, kto, kiedy wynik>

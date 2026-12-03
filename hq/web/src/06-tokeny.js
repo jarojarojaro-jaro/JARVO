@@ -36,17 +36,22 @@ function useWidokTelefonu() {
     const vv = window.visualViewport, el = document.documentElement;
     if (!vv) return undefined;
     const dotyk = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-    let ramka = 0, klawiatura = false;
+    let ramka = 0, klawiatura = false, maks = { w: 0, h: 0 };
     const polePisania = () => { const a = document.activeElement; return !!(a && a.matches && a.matches(POLE_PISANIA) && !a.readOnly && !a.disabled); };
+    // pole w ramce aplikacji agenta (66-aplikacje.js AplStrona) jest poza tym dokumentem: fokus ma ramka, a Chrome na
+    // Androidzie zmniejsza też innerHeight, więc klawiaturę widać tylko po spadku wysokości względem największej
+    const wRamce = () => { const a = document.activeElement; return !!(a && a.tagName === "IFRAME"); };
     // iPhone z klawiaturą przesuwa widoczny obszar (offsetTop > 0) nad przypiętą aplikacją: bez `--j-vtop` jej góra
     // zostawała nad ekranem, a widać było dół i pustkę (23.11 właściciel: „klikam pole i pokazuje blank ekran”)
     const licz = () => {
       cancelAnimationFrame(ramka);
       ramka = requestAnimationFrame(() => {
+        if (maks.w !== innerWidth) maks = { w: innerWidth, h: 0 };
+        maks.h = Math.max(maks.h, vv.height);
         el.style.setProperty("--j-vh", `${Math.round(vv.height)}px`);
         el.style.setProperty("--j-vtop", `${Math.max(0, Math.round(vv.offsetTop))}px`);
         // klawiatura wysunięta: bez paska rozmówców i bez bezpiecznego obszaru pod polem (martwy pas nad klawiaturą)
-        klawiatura = (dotyk && polePisania()) || window.innerHeight - vv.height > 120;
+        klawiatura = (dotyk && (polePisania() || (wRamce() && vv.height < maks.h - 120))) || window.innerHeight - vv.height > 120;
         el.toggleAttribute("data-klawiatura", klawiatura);
       });
     };

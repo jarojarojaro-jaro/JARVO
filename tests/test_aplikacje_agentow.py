@@ -33,7 +33,13 @@ if cmd == "dane":
     print(json.dumps({"cwd": os.getcwd(), "env": sorted(os.environ), "postac": {"xp": float(open("xp").read()) if os.path.exists("xp") else 10.0}}))
 elif cmd == "zapisz":
     open("xp", "w").write("35")
-    print(json.dumps({"argv": sys.argv[2:], "wpisy": [{"rodzaj": "sauna"}], "nierozpoznane": []}))
+    print(json.dumps({"argv": sys.argv[2:], "wpisy": [{"rodzaj": "sauna", "opis": "sauna 15 min"}], "nierozpoznane": ["lody"]}))
+elif cmd == "zapisz_stan":
+    open("xp", "w").write("40")
+    print(json.dumps({"wpisy": [{"opis": "sauna 20 min"}], "nierozpoznane": [], "stan": {"postac": {"xp": 40.0}, "jeden": True}}))
+elif cmd == "cofnij":
+    os.path.exists("xp") and os.remove("xp")
+    print("cofnięto sauna #1")
 elif cmd == "spij":
     time.sleep(10)
 elif cmd == "blad":
@@ -138,9 +144,11 @@ def test_tekst_pola_jedno_zdanie():
 # ----------------------------------------------------------------------------------------------- trasy
 def test_trasy_i_lista(swiat):
     assert set(swiat.sciezki) == {"GET /aplikacje", "GET /aplikacje/{agent}", "GET /aplikacje/{agent}/dane/{zrodlo}",
-                                  "POST /aplikacje/{agent}/akcje/{akcja}"}
+                                  "POST /aplikacje/{agent}/akcje/{akcja}", "GET /aplikacje/{agent}/strona",
+                                  "GET /aplikacje/{agent}/most/stan", "POST /aplikacje/{agent}/most/wpis",
+                                  "POST /aplikacje/{agent}/most/cofnij"}
     assert swiat.k.get(f"{P}/aplikacje").json() == {"aplikacje": [
-        {"agent": AGENT, "nazwa": "Gra", "nazwa_en": "Gra", "ikona": "🔥", "akcent": "#FF6A2B"}]}
+        {"agent": AGENT, "nazwa": "Gra", "nazwa_en": "Gra", "ikona": "🔥", "akcent": "#FF6A2B", "strona": False}]}
     m = swiat.k.get(f"{P}/aplikacje/{AGENT}").json()["manifest"]
     assert m["zrodla"] == {"gra": {"odswiez_s": 60}, "wolne": {"odswiez_s": 0}, "zle": {"odswiez_s": 0}}
     assert "scripts/" not in json.dumps(m) and "polecenie" not in m["akcje"]["szybko"] and m["akcje"]["szybko"]["zapas"] == "rozmowa"
@@ -234,3 +242,104 @@ def test_akcja_rozmowa_nie_idzie_przez_panel_i_zapis_tylko_z_panelu(swiat):
     obcy = TestClient(swiat.k.app)                  # bez X-Jarvo-Request: formularz z innej strony
     assert obcy.post(f"{P}/aplikacje/{AGENT}/akcje/szybko", json={"tekst": "sauna 15 min"}).status_code == 403
     assert swiat.wywolania == []
+
+
+# ----------------------------------------------------------------------------------------------- własna strona i most
+STRONA = "<!DOCTYPE html><html lang=pl><head><title>Gra</title></head><body><script>parent.postMessage({})</script></body></html>"
+MOST = {"stan": "gra", "wpis": "szybko", "cofnij": "cofnij", "zdjecie": "Zdjęcie ekranu: odczytaj i zapisz."}
+COFNIJ = {"etykieta": "Cofnij", "rodzaj": "polecenie", "polecenie": ["scripts/gra.py", "cofnij"], "odswiez": ["gra"]}
+
+
+def ze_strona(swiat, **zmiany):
+    (swiat.profil / "app" / "index.html").write_text(STRONA, encoding="utf-8")
+    m = manifest(**{"strona": "index.html", "most": MOST, "akcje": {**manifest()["akcje"], "cofnij": COFNIJ}, **zmiany})
+    m.pop("widoki")                               # własna strona: zakładki z komponentów niepotrzebne
+    (swiat.profil / "app" / "app.json").write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
+    return m
+
+
+def test_manifest_strona_i_most(swiat):
+    m = ze_strona(swiat)
+    assert AA.sprawdz(m, swiat.profil) == []
+
+    def bledy(**z):
+        return " | ".join(AA.sprawdz({**m, **z}, swiat.profil))
+    assert "strona i most idą razem" in bledy(most=None)
+    assert "nazwa pliku" in bledy(strona="../scripts/gra.py")
+    assert "nazwa pliku" in bledy(strona="sub/index.html")
+    assert "nie ma app/inna.html" in bledy(strona="inna.html")
+    (swiat.profil / "app" / "obca.html").symlink_to(swiat.profil / "scripts" / "gra.py")
+    assert "nie ma app/obca.html" in bledy(strona="obca.html")              # dowiązanie poza app/
+    assert "most.stan: źródło" in bledy(most={**MOST, "stan": "obce"})
+    assert "most.wpis: akcja „polecenie”" in bledy(most={**MOST, "wpis": "posilek"})
+    assert "most.wpis: akcja z polem" in bledy(most={**MOST, "wpis": "cofnij"})
+    assert "most.cofnij: akcja bez pola" in bledy(most={**MOST, "cofnij": "szybko"})
+    assert "obejmuje źródło most.stan" in bledy(most={**MOST, "stan": "zle"})
+    assert "nieznany klucz „fetch”" in bledy(most={**MOST, "fetch": "https://x"})
+    assert "most.zdjecie: tekst" in bledy(most={**MOST, "zdjecie": "a\nb"})
+    # bez strony zakładki zostają wymagane (dotychczasowy tryb)
+    assert "widoki: 1–12" in " | ".join(AA.sprawdz({k: v for k, v in m.items() if k not in ("strona", "most")}, swiat.profil))
+
+
+def test_z_csp_przed_trescia_strony():
+    """CSP jako pierwszy element dokumentu, po <!doctype> (bez niego strona weszłaby w tryb quirks)."""
+    assert AA.z_csp(STRONA).startswith('<!DOCTYPE html><meta http-equiv="Content-Security-Policy"')
+    assert AA.z_csp("\ufeff  <!doctype html>\n<p>x").startswith('  <!doctype html><meta http-equiv="Content-Security-Policy"')
+    assert AA.z_csp("<p>bez doctype</p>").startswith('<!doctype html><meta http-equiv="Content-Security-Policy"')
+    assert AA.STRONA_CSP in AA.z_csp("<p>x</p>") and "default-src 'none'" in AA.STRONA_CSP
+
+
+def test_strona_do_ramki_i_lista(swiat):
+    ze_strona(swiat)
+    assert swiat.k.get(f"{P}/aplikacje").json()["aplikacje"][0]["strona"] is True
+    r = swiat.k.get(f"{P}/aplikacje/{AGENT}/strona")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["csp"] == AA.STRONA_CSP and "connect-src" not in d["csp"] and "default-src 'none'" in d["csp"]
+    assert d["html"].startswith("<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\"") and "parent.postMessage" in d["html"]
+    m = swiat.k.get(f"{P}/aplikacje/{AGENT}").json()["manifest"]
+    assert m["strona"] == "index.html" and m["most"] == MOST and "scripts/" not in json.dumps(m)
+    # odczyt z obcej strony, strona podmieniona na dowiązanie poza app/ po wczytaniu manifestu
+    assert swiat.k.get(f"{P}/aplikacje/{AGENT}/strona", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    (swiat.profil / "app" / "index.html").unlink()
+    (swiat.profil / "app" / "index.html").symlink_to(swiat.profil / "scripts" / "gra.py")
+    r = swiat.k.get(f"{P}/aplikacje/{AGENT}/strona")
+    assert r.status_code == 500 and r.json()["blad"]["kod"] == "zla_strona" and "import json" not in r.text
+
+
+def test_most_stan_wpis_cofnij(swiat):
+    ze_strona(swiat)
+    assert swiat.k.get(f"{P}/aplikacje/{AGENT}/most/stan").json()["stan"]["postac"]["xp"] == 10.0
+    tekst = "sauna 15 min, lody; $(id)"
+    r = swiat.k.post(f"{P}/aplikacje/{AGENT}/most/wpis", json={"tekst": tekst})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d == {"stan": d["stan"], "zapisane": ["sauna 15 min"], "nierozpoznane": ["lody"]}
+    assert d["stan"]["postac"]["xp"] == 35.0                            # nowy stan w tej samej odpowiedzi
+    assert [w["argv"][5:] for w in swiat.wywolania if "zapisz" in w["argv"]] == [["zapisz", tekst, "--json"]]
+    r = swiat.k.post(f"{P}/aplikacje/{AGENT}/most/cofnij", json={})
+    assert r.status_code == 200 and r.json() == {"stan": r.json()["stan"]} and r.json()["stan"]["postac"]["xp"] == 10.0
+    # zły tekst bez uruchamiania, zapis tylko z panelu, aplikacja bez strony nie ma mostu
+    n = len(swiat.wywolania)
+    assert swiat.k.post(f"{P}/aplikacje/{AGENT}/most/wpis", json={"tekst": "--baza=/x"}).status_code == 422
+    assert TestClient(swiat.k.app).post(f"{P}/aplikacje/{AGENT}/most/wpis", json={"tekst": "sauna 15 min"}).status_code == 403
+    assert len(swiat.wywolania) == n
+    (swiat.profil / "app" / "app.json").write_text(json.dumps(manifest(), ensure_ascii=False), encoding="utf-8")
+    assert swiat.k.get(f"{P}/aplikacje/{AGENT}/most/stan").json()["blad"]["kod"] == "brak_strony"
+    assert swiat.k.get(f"{P}/aplikacje/{AGENT}/strona").status_code == 404
+
+
+def test_most_wpis_ze_stanem_w_wyniku_jednym_uruchomieniem(swiat):
+    """Polecenie wpisu, które samo zwraca nowy stan (`{wpisy, nierozpoznane, stan}`, np. gra.py wpis) z `odswiez: []`:
+    jedno uruchomienie skryptu na wpis zamiast zapisu i drugiego polecenia źródła."""
+    akcja = {"etykieta": "Wpis", "rodzaj": "polecenie", "pole": True, "odswiez": [],
+             "polecenie": ["scripts/gra.py", "zapisz_stan", "{tekst}"]}
+    m = ze_strona(swiat, akcje={**manifest()["akcje"], "cofnij": COFNIJ, "szybko": akcja})
+    assert AA.sprawdz(m, swiat.profil) == []
+    n = len(swiat.wywolania)
+    d = swiat.k.post(f"{P}/aplikacje/{AGENT}/most/wpis", json={"tekst": "sauna 20 min"}).json()
+    assert d == {"stan": {"postac": {"xp": 40.0}, "jeden": True}, "zapisane": ["sauna 20 min"], "nierozpoznane": []}
+    assert len(swiat.wywolania) == n + 1
+    # odswiez bez źródła stanu (i niepuste) to zły most
+    zle = {**akcja, "odswiez": ["zle"]}
+    assert "obejmuje źródło most.stan" in " | ".join(AA.sprawdz({**m, "akcje": {**m["akcje"], "szybko": zle}}, swiat.profil))

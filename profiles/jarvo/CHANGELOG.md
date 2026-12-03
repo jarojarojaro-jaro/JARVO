@@ -1,7 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Aktualizacje pokazują każdy raport rutyny jako sedno z kilkoma kluczowymi punktami (decyzje i problemy na górze dnia, z licznikami i całością pod przyciskiem), a rutyny zaczynają raport linią `SEDNO:` z najwyżej pięcioma punktami.
 - Agent może mieć w panelu własną aplikację z `app/app.json` profilu, złożoną z gotowych komponentów i poleceń z manifestu; agent ze stałą rozmową ma ją w tej rozmowie (`#/app/<agent>` prowadzi do niej, na telefonie wejście w doku z ikoną aplikacji).
+- Agent może mieć w panelu własny pełnoekranowy ekran aplikacji (`strona` w `app/app.json`): strona z profilu działa w odciętej ramce bez dostępu do sesji panelu i rozmawia z panelem tylko przez most (stan, wpis, cofnięcie, wiadomość i zdjęcie do rozmowy, przejście do rozmowy).
 - Aplikacja agenta i rozmowa z nim to jeden ekran z jednym przewijaniem: szybki wpis zmienia wynik od razu (przy błędzie zapisu cofa zmianę), awans i odznaka zajmują cały ekran, a karta wyniku agenta pokazuje się jako karta.
 - Nowe wersje: FFmpeg 9.1 (BtbN z końca listopada, Riedl na macOS), Lighthouse 13.7.0 (bez Sentry), html-validate 11.25.0 i dembrandt 0.44.0.
 - Sesja omp (Operator, Kernel) dostaje polecenie zabezpieczenia pracy przy 90% okna 5 h albo 98% tygodnia, raz na okno, z nazwą okna i datą odnowienia.

@@ -215,9 +215,11 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         "/reactor",
         # oś floty (os_floty.py lista, wpis): os-floty.db tylko do odczytu (mode=ro); bazę pisze zbieracz silnika
         "/flota/os", "/flota/os/{id:path}",
-        # aplikacje agentów (aplikacje_agentow.py): manifest app/app.json profilu i źródło danych = polecenie odczytu
-        # z manifestu (np. gra.py aplikacja); zapis tylko akcją POST
-        "/aplikacje", "/aplikacje/{agent}", "/aplikacje/{agent}/dane/{zrodlo}"}
+        # aplikacje agentów (aplikacje_agentow.py): manifest app/app.json profilu, źródło danych = polecenie odczytu
+        # z manifestu (np. gra.py aplikacja), własna strona aplikacji (app/<strona>.html do ramki) i stan mostu (to
+        # samo źródło); zapis tylko akcją POST
+        "/aplikacje", "/aplikacje/{agent}", "/aplikacje/{agent}/dane/{zrodlo}", "/aplikacje/{agent}/strona",
+        "/aplikacje/{agent}/most/stan"}
     zapis = {t.path for t in _trasy(api.router) if "POST" in t.methods}
     assert "/anim/info" in zapis
 

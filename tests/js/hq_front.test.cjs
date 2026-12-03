@@ -15,12 +15,12 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
   "66-aplikacje.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY });";
+const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
 const M = vm.runInContext(kod, kontekst, { filename: "hq-front.js" });
-const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, rTempa,
+const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, rTempa,
   osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez } = M;
 
 let ile = 0;
@@ -962,6 +962,19 @@ test("ukladRaportu: sekcje z etykiet linii, decyzje z pogrubionym pytaniem i rek
   assert.strictEqual(czysty(u), czysty(brief));
   assert.strictEqual(ukladRaportu(""), "");
 });
+test("Aktualizacje: grupy rutyn dnia (decyzja i problem na górze, najnowszy na wierzchu), liczniki, liczby w punktach", () => {
+  const r = (id, rodzaj, ts, stan, decyzje = 0) => ({ id, rodzaj, ts, stan, decyzje });
+  const raporty = [r("p2", "jarvo-patrol", 50, "ok"), r("b1", "jarvo-daily-brief", 10, "info"), r("h1", "hacker-terminy", 30, "decyzja", 3),
+    r("p1", "jarvo-patrol", 40, "problem"), r("w1", "workout-dzien", 60, "info"), { id: "s1", rodzaj: "swiezosc", ts: 5, blad: true }];
+  const g = grupyDnia(raporty);
+  eq(g.map((x) => [x.r.id, x.starsze.map((s) => s.id)]), [["h1", []], ["s1", []], ["b1", []], ["w1", []], ["p2", ["p1"]]]);
+  eq(licznikiDnia(g), { decyzje: 3, problemy: 1, raporty: 6 });   // problem patrolu minął: najnowszy patrol jest ok
+  eq(licznikiDnia(grupyDnia([r("x", "a", 1, "decyzja")])), { decyzje: 1, problemy: 0, raporty: 1 });
+  eq(czesciLiczb("1 Nowicjusz, 36 XP").filter((c) => c.liczba).map((c) => c.t), ["1", "36"]);
+  eq(czesciLiczb("+35,5 XP dziś, 4/5 misji, 45%").filter((c) => c.liczba).map((c) => c.t), ["+35,5", "4/5", "45%"]);
+  eq(czesciLiczb("bez liczb"), [{ t: "bez liczb", liczba: false }]);
+  eq(czesciLiczb(""), []);
+});
 
 // ------------------------------------------------------------------------------------------------ oś floty
 test("Oś floty: trasa #/os[/<dzień>]", () => {
@@ -1889,5 +1902,104 @@ test("aplikacje: każdy typ sekcji z serwera ma komponent (typ akcje rysuje AplA
   eq(typy.filter((t) => t !== "akcje" && !M.APL_KOMPONENTY[t]), []);
   eq(Object.keys(M.APL_KOMPONENTY).filter((t) => !typy.includes(t)), []);
 });
+test("aplikacje: rozmówca z aplikacją z własną stroną otwiera aplikację, bez `strona` zostaje rozmowa (dotychczasowy tryb)", () => {
+  const r = { klucz: "f:jarvo-workout", cel: "jarvo-workout" };
+  eq(M.trasaRozmowcy(r, [{ agent: "jarvo-workout", strona: true }]), { widok: "app", agent: "jarvo-workout" });
+  eq(M.trasaRozmowcy(r, [{ agent: "jarvo-workout", strona: false }]), { widok: "rozmowca", rozmowca: "f:jarvo-workout" });
+  eq(M.trasaRozmowcy(r, []), { widok: "rozmowca", rozmowca: "f:jarvo-workout" });
+  eq(M.trasaRozmowcy(r, [{ agent: "jarvo-inny", strona: true }]), { widok: "rozmowca", rozmowca: "f:jarvo-workout" });
+});
+{
+  // most strony aplikacji: atrapy ramki (okno z postMessage), tras i rozmowy; wiadomości jak z postMessage ramki
+  const swiat = (zmiany = {}) => {
+    const ramka = { wyslane: [], postMessage(msg, cel) { this.wyslane.push([JSON.parse(JSON.stringify(msg)), cel]); } };
+    const s = { ramka, rozmowy: [], przejscia: 0, zapisy: [], czas: 0, stanNr: 0 };
+    const api = {
+      stan: async () => ({ stan: { nr: ++s.stanNr } }),
+      wpis: async (agent, tekst) => { s.zapisy.push(["wpis", agent, tekst]); await new Promise((r) => setTimeout(r, 5)); return { stan: { po: tekst }, zapisane: [tekst], nierozpoznane: [] }; },
+      cofnij: async (agent) => { s.zapisy.push(["cofnij", agent]); return { stan: { cofniete: true } }; },
+    };
+    s.most = M.aplMost({ okno: () => ramka, agent: "jarvo-workout", m: { most: { stan: "gra", zdjecie: "Odczytaj ekran i zapisz." } }, api,
+      jezyk: () => "pl", teraz: () => s.czas,
+      doRozmowy: async (tekst, obrazy) => { s.rozmowy.push([tekst, obrazy.length]); return true; },
+      zdjecie: async () => (s.anuluj ? null : { nazwa: "ekran.jpg", dane: "data:image/jpeg;base64,AA" }),
+      otworzRozmowe: () => { s.przejscia++; }, ...zmiany });
+    s.wyslij = (data, source = ramka) => s.most.obsluz({ source, data: { jarvoApp: 1, ...data } });
+    s.odp = (id) => s.ramka.wyslane.map(([m]) => m).find((m) => m.id === id);
+    return s;
+  };
+  test("aplikacje: most odpowiada na każde polecenie kontraktu i odrzuca nieznany typ", () => {
+    const s = swiat();
+    ASYNC.push((async () => {
+      await s.wyslij({ id: 1, typ: "gotowa" });
+      eq(s.odp(1), { jarvoApp: 1, id: 1, ok: true, dane: { stan: { nr: 1 }, jezyk: "pl" } });
+      assert.strictEqual(s.ramka.wyslane[0][1], "*");                   // ramka sandbox ma źródło „null”
+      await s.wyslij({ id: 2, typ: "stan" });
+      eq(s.odp(2).dane, { stan: { nr: 2 } });
+      await s.wyslij({ id: 3, typ: "wpis", tekst: " sauna 10 min " });
+      eq(s.odp(3).dane, { stan: { po: "sauna 10 min" }, zapisane: ["sauna 10 min"], nierozpoznane: [] });
+      await s.wyslij({ id: 4, typ: "cofnij" });
+      eq(s.odp(4).dane, { stan: { cofniete: true } });
+      await s.wyslij({ id: 5, typ: "rozmowa", tekst: "co dziś zjeść?" });
+      eq(s.odp(5), { jarvoApp: 1, id: 5, ok: true, dane: {} });
+      eq(s.rozmowy, [["co dziś zjeść?", 0]]);
+      s.czas = 5000;
+      await s.wyslij({ id: 6, typ: "zdjecie" });
+      eq(s.odp(6).dane, { wyslane: true });
+      eq(s.rozmowy[1], ["Odczytaj ekran i zapisz.", 1]);
+      s.anuluj = true;
+      await s.wyslij({ id: 7, typ: "zdjecie" });
+      eq(s.odp(7).dane, { wyslane: false });
+      await s.wyslij({ id: 8, typ: "otworz-rozmowe" });
+      eq(s.odp(8).dane, {});
+      await new Promise((r) => setTimeout(r, 1));
+      assert.strictEqual(s.przejscia, 1);
+      await s.wyslij({ id: 9, typ: "fetch", url: "https://x" });
+      eq(s.odp(9), { jarvoApp: 1, id: 9, ok: false, blad: "Nieznane polecenie mostu: fetch." });
+      await s.wyslij({ id: 10, typ: "__proto__" });
+      assert.strictEqual(s.odp(10).ok, false);
+      // zły tekst wpisu i rozmowy: błąd bez zapisu; rozmowa częściej niż co 1,5 s: odmowa
+      await s.wyslij({ id: 11, typ: "wpis", tekst: "   " });
+      await s.wyslij({ id: 12, typ: "rozmowa", tekst: "x".repeat(2001) });
+      s.czas = 1000;
+      await s.wyslij({ id: 13, typ: "rozmowa", tekst: "jeszcze raz" });
+      eq([s.odp(11).ok, s.odp(12).ok, s.odp(13).ok], [false, false, false]);
+      assert.strictEqual(s.zapisy.length, 2);
+      // wypchnięcie stanu po końcu tury agenta: {jarvoApp, typ: "stan", dane: {stan}}, bez id
+      await s.most.wypchnij();
+      eq(s.ramka.wyslane[s.ramka.wyslane.length - 1][0], { jarvoApp: 1, typ: "stan", dane: { stan: { nr: 3 } } });
+    })());
+  });
+  test("aplikacje: most ignoruje obce okno i nie-most, stan wypycha dopiero po „gotowa”, po zamknięciu milknie", () => {
+    const s = swiat();
+    ASYNC.push((async () => {
+      assert.strictEqual(await s.wyslij({ id: 1, typ: "cofnij" }, { postMessage() {} }), false);   // inna ramka, inna karta
+      assert.strictEqual(await s.most.obsluz({ source: s.ramka, data: { id: 2, typ: "cofnij" } }), false);   // bez jarvoApp
+      assert.strictEqual(await s.wyslij({ typ: "cofnij" }), false);                                  // bez id
+      assert.strictEqual(await s.wyslij({ id: "3", typ: "cofnij" }), false);
+      eq([s.ramka.wyslane.length, s.zapisy.length], [0, 0]);
+      await s.most.wypchnij();
+      assert.strictEqual(s.ramka.wyslane.length, 0);
+      await s.wyslij({ id: 4, typ: "gotowa" });
+      s.most.zamknij();
+      await s.most.wypchnij();
+      assert.strictEqual(await s.wyslij({ id: 5, typ: "stan" }), false);
+      assert.strictEqual(s.ramka.wyslane.length, 1);
+    })());
+  });
+  test("aplikacje: zapisy jednego agenta po kolei w kolejce (odpowiedzi w kolejności wysłania)", () => {
+    const s = swiat();
+    ASYNC.push((async () => {
+      await Promise.all([s.wyslij({ id: 1, typ: "wpis", tekst: "sauna 10 min" }), s.wyslij({ id: 2, typ: "cofnij" }),
+        s.wyslij({ id: 3, typ: "wpis", tekst: "10000 kroków" })]);
+      eq(s.zapisy, [["wpis", "jarvo-workout", "sauna 10 min"], ["cofnij", "jarvo-workout"], ["wpis", "jarvo-workout", "10000 kroków"]]);
+      eq(s.ramka.wyslane.map(([m]) => m.id), [1, 2, 3]);
+      const kolejnosc = [];
+      await Promise.all([M.aplWKolejce("a", async () => { await new Promise((r) => setTimeout(r, 10)); kolejnosc.push(1); throw new Error("x"); }).catch(() => {}),
+        M.aplWKolejce("a", async () => { kolejnosc.push(2); })]);
+      eq(kolejnosc, [1, 2]);
+    })());
+  });
+}
 
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

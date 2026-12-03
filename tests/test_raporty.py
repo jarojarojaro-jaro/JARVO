@@ -180,3 +180,143 @@ def test_trasy(arch):
     assert c.get("/raporty/kalendarz", params={"od": 0, "do": 86_400}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
     d = c.get("/raporty", params={"od": 450, "przed": 600}).json()
     assert [r["nazwa"] for r in d["raporty"]] == ["Poranny brief"] and d["poprzedni"] == 400.0 and d["nastepny"] is None
+
+
+# ------------------------------------------------------------------------------------------- streszczenie
+# prawdziwe raporty z archiwum (kopia raporty.db z 3.12, skrócone): sedno, punkty, stan i decyzje bez bloku SEDNO
+BRIEF = """☀️ Brief B-2026-12-03 · Dzień dobry. Stan floty:
+Gotowe od wczoraj: 60 zadań zamkniętych, żadne zadanie nie stoi zablokowana; misje AssemblyAI, InstaBox i lanmao domknięte 27.11.
+W toku: pomiar kosztu kontekstu zadań u mnie, porównanie wyników z 30.11.
+Czeka na Ciebie (4 decyzje):
+1. Zasada „długie zadanie zapisuje postęp i wznawia, nie rusza od zera”. Rekomenduję tak. (z B-2026-12-02/1)
+2. Pomijać identyczne polecenie, gdy jego zadanie trwa, i odpowiadać „już robię”. Rekomenduję tak. (z B-2026-12-02/2)
+3. Sprawdzać link do podglądu testem 200 z zewnątrz, zanim wyślę go klientowi. Rekomenduję tak. (z B-2026-12-02/3)
+4. 🛠 Zbudować katalog darmowego compute dla Sherlocka: 1.12 dwa razy prosiłeś o research maszyn. Rekomenduję tak.
+Agenci biznesowi: Jarodev i Translator nie mają założonego lejka, obie rutyny dzienne wstrzymane.
+Dziś w planie: 08:30 raport hackathonów, 08:35 finansowania, 08:45 ofert pracy.
+Odpowiedz np. „1 ok, 2 nie”."""
+HACKER = """**Raport 3.12 08:55 (czas polski). Rejestracji do zrobienia: 0. Zapisani: 44.**
+
+**Pilne (72 h)**
+- **Kiroween 2026**: [kiroween.devpost.com](https://kiroween.devpost.com/) · 100 000 USD · **submisja 4.12 23:00 (38 h)**
+- **Agent Stack 48 (LabLab)**: [lablab.build](https://lablab.build/x) · krok 5.12: kod z maila nie wchodzi.
+
+**Jesteśmy zapisani (44)**: nowy w tej turze:
+- **MetaMorph x TapNow Winter Activation**, [metamorph-award.com](https://metamorph-award.com/tapnow-activation)
+
+**Do zapisu (0)**: wszystkie 5 pozycji z listy rozstrzygnięte w tej turze:
+- Cascade Greenlight: blokada: obowiązkowy profil LinkedIn, którego flota nie ma.
+
+**Decyzje dla JARO**
+1. Kiroween: potwierdzasz odpuszczenie submisji, czy mam zamówić Kiro CLI i bić MVP na ~30 h?
+2. Halo: czy masz dostęp do skrzynki jaro@jarvo.pl, żeby potwierdzić maila Luma?"""
+STEVEJOBS = """**Zaaplikowane (0, dziś 0)**: nie udało się wysłać żadnej aplikacji w tej turze; wszystkie wysyłki zatrzymały się na formularzach.
+
+**Odpowiedzi i rozmowy (0)**: skrzynka sprawdzona na telefonie first: brak maili od rekruterów.
+
+**Do aplikacji (437)**: najlepsze trzy:
+- `aef34fc231` [10/10] Spotter Labs: Remote Backend Django Engineer https://himalayas.app/x
+
+**Blokady (603: region ze źródła 597, inne 6)**, z tej tury:
+- `2679725e0f` Vecten: formularz Workable wypełniony w całości, Cloudflare challenge.
+
+**Zbieranie:** 19 źródeł, 0 błędów; nowe 234 (95 z blokadą regionu), znane 624, wygasłych 0.
+
+**Do decyzji (1 pytanie):** hasło aplikacji Gmail nie działa (IMAP: AUTHENTICATIONFAILED). Czy odnowić to hasło?"""
+BIGSHORT = """Finansowanie do wzięcia teraz: enigma-labz
+1. [Nebius AI Builder Program](https://dev.nebius.com/x) · kredyty · ? · equity 0% · nabór ciągły · ocena 9: inference.
+Finansowanie do wzięcia teraz: jarvo
+1. [Solo Founders Program](https://solofounders.com/program) · akcelerator · 100 000 USD · ocena 9: solo founder.
+Nasze aplikacje:
+- [NeurIPS 2026 Repro Hackathon](https://huggingface.co/x) · enigma-labz · **przygotowanie**
+- [Cloudflare for Startups](https://cloudflare.com/x) · jarvo · **przygotowanie**
+Kalendarz: /home/jaro/.local/share/jarvo/dane/jarvo/workspaces/jarvo-bigshort/out/KALENDARZ.md (telefon: finansowanie.ics)
+Trackery finansowania: 305 kandydatów spoza bazy, pierwszy raz dziś 0; w bazie z innym terminem 1."""
+PATROL = "Zadanie katalogów zamknięta zgodnie z poleceniem: Web nic nie zgłasza. Nie robiłem nic więcej przy katalogach."
+WORKOUT = """🎮 **Dzień 2026-12-03: +35,5 XP**
+⭐ Poziom 1 Nowicjusz ▰▱▱▱▱▱▱▱▱▱ 36 XP · do poziomu 2 brakuje 204 XP
+🔥 Seria 1 dzień · rekord 1 · ❄️ zamrożenia 0
+🏅 Nowa odznaka: Sauna 🥉 brąz
+📋 Misje: ⬜ cardio 15 min (10,1/15) · ⬜ siła 6 serii (0/6) · ⬜ sen 7,5 h (0/7,5)
+👉 Na jutro: ustaw profil, żeby cele kcal i białka liczyły się same."""
+
+
+def test_streszczenie_z_heurystyki_na_prawdziwych_raportach():
+    s = R.streszczenie(BRIEF)
+    assert s["sedno"] == "Gotowe od wczoraj: 60 zadań zamkniętych, żadne zadanie nie stoi zablokowana."
+    assert (s["stan"], s["decyzje"], len(s["pytania"]), s["od"]) == ("decyzja", 4, 4, 0)
+    assert s["pytania"][3].startswith("🛠 Zbudować katalog") and s["pomin"] == [3, 4, 5, 6, 7]
+    assert s["pytania"][0] == "Zasada „długie zadanie zapisuje postęp i wznawia, nie rusza od zera”. Rekomenduję tak."
+    assert s["punkty"] == [{"etykieta": "W toku", "wartosc": "pomiar kosztu kontekstu zadań u mnie"},
+                           {"etykieta": "Agenci biznesowi", "wartosc": "Jarodev i Translator nie mają założonego lejka"},
+                           {"etykieta": "Dziś w planie", "wartosc": "08:30 raport hackathonów"}]
+    s = R.streszczenie(HACKER)
+    assert s["sedno"] == "Rejestracji do zrobienia: 0 · Zapisani: 44"          # tytuł „Raport 3.12 08:55” pominięty
+    assert [(p["etykieta"], p["wartosc"]) for p in s["punkty"]] == [
+        ("Pilne (72 h)", "2"), ("Jesteśmy zapisani", "44"), ("Do zapisu", "0")]
+    assert (s["stan"], s["decyzje"]) == ("decyzja", 2) and s["pytania"][1].startswith("Halo: czy masz dostęp")
+    s = R.streszczenie(STEVEJOBS)
+    assert s["sedno"] == "Zaaplikowane (0, dziś 0): nie udało się wysłać żadnej aplikacji w tej turze."
+    assert [(p["etykieta"], p["wartosc"]) for p in s["punkty"]] == [
+        ("Odpowiedzi i rozmowy", "0"), ("Do aplikacji", "437"), ("Blokady", "603"), ("Zbieranie", "19 źródeł")]
+    assert (s["stan"], s["decyzje"]) == ("decyzja", 1) and s["pytania"] == [
+        "hasło aplikacji Gmail nie działa (IMAP: AUTHENTICATIONFAILED). Czy odnowić to hasło?"]
+    s = R.streszczenie(BIGSHORT)
+    assert s["sedno"] == "Finansowanie do wzięcia teraz: enigma-labz" and s["stan"] == "info"
+    assert [(p["etykieta"], p["wartosc"]) for p in s["punkty"]] == [           # ścieżka pliku to nie wartość
+        ("Finansowanie do wzięcia teraz", "jarvo"), ("Nasze aplikacje", "2"), ("Trackery finansowania", "305 kandydatów spoza bazy")]
+    s = R.streszczenie(PATROL)
+    assert s["sedno"] == "Zadanie katalogów zamknięta zgodnie z poleceniem: Web nic nie zgłasza." and s["stan"] == "ok"
+    assert R.streszczenie("Patrol: naprawione.\nDo decyzji: zgoda na nowe konto Bing, bez niej stoję.")["decyzje"] == 1
+    s = R.streszczenie(WORKOUT)
+    assert s["sedno"] == "Dzień 2026-12-03: +35,5 XP" and s["stan"] == "info"      # emoji i markdown poza sednem
+    assert s["punkty"][:2] == [{"etykieta": "Nowa odznaka", "wartosc": "Sauna brąz"},
+                               {"etykieta": "Misje", "wartosc": "cardio 15 min (10,1/15)"}]
+    s = R.streszczenie("Traceback (most recent call last):\n  File \"swiezosc.py\", line 3\nKeyError: 'reviewed'", blad=True)
+    assert (s["sedno"], s["stan"], s["punkty"]) == ("KeyError: 'reviewed'", "problem", [])
+    assert R.streszczenie("") == {"sedno": "", "punkty": [], "stan": "info", "decyzje": 0, "pytania": [], "od": 0, "pomin": []}
+
+
+def test_streszczenie_z_bloku_konwencji():
+    """Blok rutyny (kontrakt floty p. 18): „SEDNO:” i do pięciu „• etykieta: wartość”; szczegóły od pierwszej linii za
+    blokiem, decyzje dalej liczone ze szczegółów."""
+    tekst = ("**SEDNO:** +35,5 XP dziś, seria 1 dzień.\n• poziom: 1 Nowicjusz, 36 XP\n• misje: 0 z 3\n"
+             "• rada: dokończ „cardio co najmniej 15 min”\n\n🏅 Nowa odznaka: Sauna brąz\nDo decyzji: ustawić profil?")
+    s = R.streszczenie(tekst)
+    assert s["sedno"] == "+35,5 XP dziś, seria 1 dzień." and s["od"] == 5 and (s["stan"], s["decyzje"]) == ("decyzja", 1)
+    assert s["punkty"] == [{"etykieta": "poziom", "wartosc": "1 Nowicjusz, 36 XP"}, {"etykieta": "misje", "wartosc": "0 z 3"},
+                           {"etykieta": "rada", "wartosc": "dokończ „cardio co najmniej 15 min”"}]
+    szesc = "SEDNO: x\n" + "".join(f"• p{i}: {i}\n" for i in range(6)) + "reszta"
+    s = R.streszczenie(szesc)
+    assert len(s["punkty"]) == 5 and "\n".join(szesc.splitlines()[s["od"]:]) == "• p5: 5\nreszta"
+    assert R.streszczenie("SEDNO:\nNic nowego.")["sedno"] == "Nic nowego."    # pusty SEDNO = bez bloku, heurystyka
+
+
+def test_streszczenie_w_archiwum_przy_zapisie_i_leniwie(arch):
+    a, dane, _ = arch
+    _zapisz(dane, "jarvo-daily-brief", "b1", _agent("Poranny brief", "jarvo-daily-brief", BRIEF), 1_000)
+    _zapisz(dane, "workout-dzien", "w1", _agent("Workout", "workout-dzien", "SEDNO: +10 XP dziś.\n• misje: 1 z 3\n\nSzczegóły"),
+            2_000, profil="jarvo-workout")
+    a.zbierz()
+    lista = a.lista()["raporty"]
+    assert [(r["stan"], r["decyzje"], r["sedno"]) for r in lista] == [
+        ("info", 0, "+10 XP dziś."), ("decyzja", 4, R.streszczenie(BRIEF)["sedno"])]
+    assert lista[0]["szczegoly"] == "Szczegóły" and "streszczenie" not in lista[0]
+    # treść bez sekcji decyzji (pytania widok pokazuje nad nią), reszta bez zmian
+    assert lista[1]["szczegoly"] == "\n".join(l for i, l in enumerate(BRIEF.splitlines()) if not 3 <= i <= 7)
+    assert lista[0]["tekst"].startswith("SEDNO:")                              # cały tekst do kopiowania i rozmowy
+    # archiwum sprzed streszczeń: kolumna dochodzi przy otwarciu, stary wiersz liczy się przy odczycie i zostaje zapisany
+    import sqlite3
+    stary = a.plik.with_name("stary.db")
+    db = sqlite3.connect(stary)
+    db.executescript("CREATE TABLE raporty (id TEXT PRIMARY KEY, profil TEXT NOT NULL, rodzaj TEXT NOT NULL, nazwa TEXT NOT NULL,"
+                     " ts REAL NOT NULL, tekst TEXT NOT NULL, blad INTEGER NOT NULL DEFAULT 0);")
+    db.execute("INSERT INTO raporty VALUES ('jarvo/jarvo-patrol/p1', 'jarvo', 'jarvo-patrol', 'Patrol floty', 5, ?, 0)", (PATROL,))
+    db.execute("INSERT INTO raporty VALUES ('jarvo/x/e1', 'jarvo', 'x', 'X', 4, 'KeyError: x', 1)")
+    db.commit()
+    db.close()
+    b = R.Archiwum(dane, stary)
+    assert [(r["stan"], r["sedno"]) for r in b.lista()["raporty"]] == [
+        ("ok", "Zadanie katalogów zamknięta zgodnie z poleceniem: Web nic nie zgłasza."), ("problem", "KeyError: x")]
+    zapis = json.loads(sqlite3.connect(stary).execute("SELECT streszczenie FROM raporty WHERE rodzaj = 'jarvo-patrol'").fetchone()[0])
+    assert zapis["w"] == R.WERSJA_STRESZCZENIA and zapis["stan"] == "ok"

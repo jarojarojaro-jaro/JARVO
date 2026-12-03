@@ -138,3 +138,18 @@ def test_odpowiedz_tylko_na_brief(tmp_path):
     assert briefy.odpowiedz_z_wiadomosci("B-2026-11-20/2 tak", "", k)[1] == {"B-2026-11-20/2": "2 tak"}
     assert briefy.odpowiedz_z_wiadomosci("1 ok, 5 nie", "☀️ Brief B-2026-11-20 · Dzień dobry", k)[1] == {
         "B-2026-11-20/1": "1 ok", "B-2026-11-20/5": "5 nie"}
+
+
+def test_blok_sedno_nie_jest_naglowkiem_decyzji(tmp_path):
+    """Brief z blokiem konwencji rutyn (kontrakt p. 18): „SEDNO” i punkty wspominają decyzje, ale sekcją decyzji zostaje
+    „Czeka na Ciebie”; po wycięciu ustalonych liczba w bloku idzie za listą."""
+    k, out = tmp_path / "knowledge", tmp_path / "output"
+    k.mkdir()
+    wyjscie(out, "jarvo-daily-brief", dt.datetime(2026, 11, 20, 7, 51), BRIEF_20)
+    briefy.synchronizuj(k, out)
+    briefy.odpowiedz_z_wiadomosci("1 tak\n4 tak\n5 tak", "☀️ Brief B-2026-11-20 · Dzień dobry", k, dt.datetime(2026, 11, 20, 14, 21))
+    blok = "SEDNO: 4 decyzje czekają, flota stoi.\n• czeka na Ciebie: 4 decyzje\n• w toku: nic\n\n"
+    assert [n for n, _ in briefy.decyzje(blok + BRIEF_23)] == [1, 2, 3, 4]
+    tekst, wyciete = briefy.filtruj_brief(blok + BRIEF_23, k, dt.date(2026, 11, 23))
+    assert len(wyciete) == 3 and tekst.startswith("SEDNO: 1 decyzja czekają, flota stoi.\n• czeka na Ciebie: 1 decyzja\n")
+    assert "Czeka na Ciebie (1 decyzja):\n1. Szukać zamiennika wyszukiwarki" in tekst

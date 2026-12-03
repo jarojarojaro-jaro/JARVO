@@ -6,12 +6,16 @@ Manifest (`wersja: 1`) mówi, skąd są dane i co robią przyciski; kodu nie ma 
 - `akcje`: `{id: {etykieta, ikona, rodzaj: "rozmowa" | "polecenie", szablon, pole, zdjecie, polecenie, odswiez, zapas}}`;
   `rozmowa` = tekst (i zdjęcie) idzie jako wiadomość właściciela do rozmowy z agentem tą samą trasą co pole
   „Wiadomość” (robi to przeglądarka), `polecenie` = zadeklarowany zapis uruchamia panel (`{tekst}` = pole akcji),
-- `widoki`: zakładki z sekcjami `{typ, dane: "<źródło>.<ścieżka>"}` z listy TYPY, `naglowek`, `swieta`, `przyrost`.
+- `widoki`: zakładki z sekcjami `{typ, dane: "<źródło>.<ścieżka>"}` z listy TYPY, `naglowek`, `swieta`, `przyrost`,
+- albo `strona` (`app/<plik>.html`) i `most` `{stan, wpis, cofnij, zdjecie}`: własny ekran agenta w ramce
+  `sandbox="allow-scripts"` (srcdoc z CSP bez sieci), który rozmawia z panelem tylko poleceniami mostu
+  (66-aplikacje.js `aplMost`); `stan` = źródło, `wpis`/`cofnij` = akcje „polecenie” z manifestu.
 
 Granice: sieć wybiera tylko identyfikatory (agent z floty, źródło, akcja z manifestu); jedyna wartość z sieci to
 tekst pola akcji, sprawdzony (`tekst_pola`) i podany jako jeden argument w miejsce `{tekst}`. Skrypt tylko z
 `scripts/` profilu (po rozwiązaniu ścieżki), Python w trybie izolowanym (`-I`), bez powłoki, z katalogiem roboczym
-agenta, ze zmiennymi środowiska z białej listy (bez kluczy panelu), z limitem czasu i wyjścia. Testy:
+agenta, ze zmiennymi środowiska z białej listy (bez kluczy panelu), z limitem czasu i wyjścia. Strona tylko z `app/`
+profilu (po rozwiązaniu dowiązań), do 2 MB, z CSP wstawionym przed jej treścią. Testy:
 tests/test_aplikacje_agentow.py.
 """
 
@@ -40,6 +44,13 @@ SKRYPT = re.compile(r"^scripts/[A-Za-z0-9_-]{1,64}\.py$")
 ARGUMENT = re.compile(r"^[\w.,:=/+-](?:[\w .,:=/+-]{0,62}[\w.,:=/+-])?$")
 SCIEZKA = re.compile(r"^[a-z][a-z0-9_]{0,31}(?:\.[A-Za-z0-9_]{1,40}){0,8}$")
 KOLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+STRONA = re.compile(r"^[A-Za-z0-9_-]{1,64}\.html$")
+STRONA_MAKS = 2_000_000
+# strona agenta w ramce srcdoc (bez nagłówków HTTP): CSP jako pierwszy element dokumentu; ramka nie ma sieci (fetch,
+# obrazki i czcionki z adresów, formularze, <base>), `sandbox` (bez allow-same-origin) daje atrybut ramki w panelu
+STRONA_CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; "
+              "font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'")
+KLUCZE_MOSTU = {"stan", "wpis", "cofnij", "zdjecie", "zdjecie_en"}
 POLE = "{tekst}"
 # komponenty panelu (66-aplikacje.js KOMPONENTY): każdy ma opisany kształt danych w docs/HQ.md
 TYPY = ("poziom", "liczby", "atrybuty", "rozbicie", "misje", "bilans", "seria", "odznaki", "rekordy", "wyzwanie",
@@ -50,7 +61,7 @@ LIMIT_S, LIMIT_MAKS_S = 20, 60
 WYJSCIE_MAKS = 4_000_000
 TEKST_MAKS = 300
 KLUCZE = {"wersja", "nazwa", "nazwa_en", "opis", "opis_en", "ikona", "akcent", "akcent_2", "zrodla", "akcje", "widoki",
-          "naglowek", "swieta", "przyrost", "uklad", "szybkie", "podglad", "odpowiedzi"}
+          "naglowek", "swieta", "przyrost", "uklad", "szybkie", "podglad", "odpowiedzi", "strona", "most"}
 KLUCZE_ZRODLA = {"polecenie", "limit_s", "odswiez_s"}
 KLUCZE_AKCJI = {"etykieta", "etykieta_en", "ikona", "rodzaj", "szablon", "pole", "podpowiedz", "podpowiedz_en", "zdjecie",
                 "polecenie", "limit_s", "odswiez", "zapas", "opis", "opis_en"}
@@ -193,8 +204,10 @@ def sprawdz(m: Any, profil: Path | None = None) -> list[str]:
             bledy.append(f"{g}.odswiez: lista źródeł z manifestu")
         if "zapas" in a and (a["zapas"] != "rozmowa" or rodzaj != "polecenie"):
             bledy.append(f"{g}.zapas: tylko „rozmowa” przy akcji „polecenie”")
-    widoki = m.get("widoki")
-    if not isinstance(widoki, list) or not 1 <= len(widoki) <= 12:
+    # własna strona (`strona` + `most`): zakładki z komponentów niepotrzebne, panel pokazuje ramkę na całym ekranie
+    strona = m.get("strona")
+    widoki = m.get("widoki", [] if strona else None)
+    if not isinstance(widoki, list) or not (0 if strona else 1) <= len(widoki) <= 12:
         bledy.append("widoki: 1–12 widoków")
         widoki = []
     ids = set()
@@ -249,7 +262,57 @@ def sprawdz(m: Any, profil: Path | None = None) -> list[str]:
             _sciezka(p.get("dane"), "przyrost.dane", zrodla, bledy)
             if "jednostka" in p and not (isinstance(p["jednostka"], str) and 0 < len(p["jednostka"]) <= 8):
                 bledy.append("przyrost.jednostka: 1–8 znaków")
+    _strona_i_most(m, zrodla, akcje, profil, bledy)
     return bledy
+
+
+def _strona_i_most(m: dict, zrodla: dict, akcje: dict, profil: Path | None, bledy: list[str]) -> None:
+    strona, most = m.get("strona"), m.get("most")
+    if strona is None and most is None:
+        return
+    if strona is None or most is None:
+        bledy.append("strona i most idą razem")
+    if strona is not None:
+        if not isinstance(strona, str) or not STRONA.fullmatch(strona):
+            bledy.append("strona: nazwa pliku <nazwa>.html w app/ profilu")
+        elif profil is not None:
+            plik = (profil / "app" / strona).resolve()
+            if (profil / "app").resolve() not in plik.parents or not plik.is_file():
+                bledy.append(f"strona: nie ma app/{strona} w profilu")
+            elif plik.stat().st_size > STRONA_MAKS:
+                bledy.append(f"strona: app/{strona} ponad {STRONA_MAKS // 1_000_000} MB")
+    if most is None:
+        return
+    if not isinstance(most, dict):
+        bledy.append("most: obiekt {stan, wpis, cofnij, zdjecie}")
+        return
+    for k in sorted(set(most) - KLUCZE_MOSTU):
+        bledy.append(f"most: nieznany klucz „{k}”")
+    if most.get("stan") not in zrodla:
+        bledy.append("most.stan: źródło z manifestu")
+    for k, z_polem in (("wpis", True), ("cofnij", False)):
+        if k not in most:
+            continue
+        a = akcje.get(most[k]) if isinstance(most[k], str) else None
+        if not isinstance(a, dict) or a.get("rodzaj") != "polecenie" or not isinstance(a.get("polecenie"), list):
+            bledy.append(f"most.{k}: akcja „polecenie” z manifestu")
+        elif (POLE in a["polecenie"]) != z_polem:
+            bledy.append(f"most.{k}: akcja {'z polem {tekst}' if z_polem else 'bez pola {tekst}'}")
+        elif "odswiez" in a and a["odswiez"] and most.get("stan") not in a["odswiez"]:
+            bledy.append(f"most.{k}: odswiez akcji obejmuje źródło most.stan albo jest puste (polecenie zwraca stan)")
+    for k in ("zdjecie", "zdjecie_en"):
+        v = most.get(k)
+        if k in most and not (isinstance(v, str) and v.strip() and len(v) <= TEKST_MAKS and not any(ord(c) < 32 for c in v)):
+            bledy.append(f"most.{k}: tekst 1–{TEKST_MAKS} znaków bez znaków sterujących")
+
+
+def z_csp(html: str) -> str:
+    """Treść strony do `srcdoc` z CSP na samym początku (po `<!doctype>`, żeby nie przejść w tryb quirks)."""
+    meta = (f'<meta http-equiv="Content-Security-Policy" content="{STRONA_CSP}">'
+            '<meta name="referrer" content="no-referrer">')
+    html = html.lstrip("\ufeff")
+    d = re.match(r"\s*<!doctype[^>]*>", html, re.I)
+    return html[:d.end()] + meta + html[d.end():] if d else "<!doctype html>" + meta + html
 
 
 def publiczny(m: dict) -> dict:
@@ -323,7 +386,7 @@ class Aplikacje:
             m = self.manifest(a)
             if m:
                 out.append({"agent": a, "nazwa": m["nazwa"], "nazwa_en": m.get("nazwa_en") or m["nazwa"],
-                            "ikona": m["ikona"], "akcent": m.get("akcent") or ""})
+                            "ikona": m["ikona"], "akcent": m.get("akcent") or "", "strona": bool(m.get("strona"))})
         return out
 
     def _wymagaj(self, agent: str) -> dict:
@@ -331,6 +394,64 @@ class Aplikacje:
         if m is None:
             raise BladAplikacji(404, "brak_aplikacji", "Ten agent nie ma aplikacji.", "This agent has no app.")
         return m
+
+    def _most(self, agent: str) -> dict:
+        m = self._wymagaj(agent)
+        if not m.get("most"):
+            raise BladAplikacji(404, "brak_strony", "Ta aplikacja nie ma własnej strony.", "This app has no own page.")
+        return m
+
+    def strona(self, agent: str) -> str:
+        """Treść `app/<strona>` z CSP na początku (srcdoc ramki); plik sprawdzany po rozwiązaniu dowiązań przy każdym
+        odczycie (dowiązanie podmienione po wczytaniu manifestu też nie wyjdzie poza `app/`)."""
+        m = self._most(agent)
+        katalog = (self.profil(agent) / "app").resolve()
+        plik = (katalog / m["strona"]).resolve()
+        try:
+            if katalog not in plik.parents or not plik.is_file() or plik.stat().st_size > STRONA_MAKS:
+                raise OSError("poza app/ albo za duża")
+            return z_csp(plik.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError) as exc:
+            self.log(f"jarvo-hq: aplikacja {agent}: strona nieczytelna ({type(exc).__name__})")
+            raise BladAplikacji(500, "zla_strona", "Nie udało się wczytać strony aplikacji.",
+                                "Could not load the app page.") from None
+
+    async def most_stan(self, agent: str, utajnij: Callable[[str], str] = str) -> dict:
+        m = self._most(agent)
+        return {"stan": await self.dane(agent, m["most"]["stan"], utajnij)}
+
+    async def _most_akcja(self, agent: str, klucz: str, tekst: Any, utajnij: Callable[[str], str]) -> tuple[dict, Any]:
+        m = self._most(agent)
+        most = m["most"]
+        if klucz not in most:
+            raise BladAplikacji(404, "brak_akcji", "Aplikacja nie ma takiego polecenia.", "The app has no such command.")
+        r = await self.akcja(agent, most[klucz], tekst, utajnij)       # zapisy agenta po kolei (zamek w akcja)
+        # polecenie, które samo zwraca nowy stan (`{…, stan}`, np. gra.py wpis), oszczędza drugie uruchomienie
+        w = r["wynik"]
+        if isinstance(w, dict) and "stan" in w:
+            stan = w["stan"]
+        elif most["stan"] in r["dane"]:
+            stan = r["dane"][most["stan"]]
+        else:
+            stan = await self.dane(agent, most["stan"], utajnij)
+        return r, stan
+
+    async def most_wpis(self, agent: str, tekst: Any, utajnij: Callable[[str], str] = str) -> dict:
+        """Wpis jednym zdaniem: zapis polecenia `most.wpis` i nowy stan w jednej odpowiedzi. Wynik polecenia w
+        konwencji `{wpisy: [{opis}…], nierozpoznane: [...]}`; inny kształt = jeden zapis o treści wpisu."""
+        t = tekst_pola(tekst)
+        r, stan = await self._most_akcja(agent, "wpis", t, utajnij)
+        w = r["wynik"]
+        if isinstance(w, dict) and isinstance(w.get("wpisy"), list):
+            zapisane = [str(x.get("opis") or x.get("rodzaj") or "") if isinstance(x, dict) else str(x) for x in w["wpisy"]]
+            nier = [str(x) for x in w.get("nierozpoznane") or [] if str(x).strip()]
+        else:
+            zapisane, nier = [t], []
+        return {"stan": stan, "zapisane": [x for x in zapisane if x], "nierozpoznane": nier}
+
+    async def most_cofnij(self, agent: str, utajnij: Callable[[str], str] = str) -> dict:
+        _, stan = await self._most_akcja(agent, "cofnij", None, utajnij)
+        return {"stan": stan}
 
     def _env(self) -> dict:
         env = {k: os.environ[k] for k in ENV_PRZEPUSC if os.environ.get(k)}
@@ -402,7 +523,8 @@ class Aplikacje:
         except ValueError:
             wynik, napis = None, utajnij(tresc.strip())[:2000]
         self.log(f"jarvo-hq: aplikacja {agent}: akcja {akcja}")
-        odswiez = list(a.get("odswiez") or list(m["zrodla"]))
+        # `odswiez: []` = nic do odświeżenia (polecenie zwraca stan samo); bez klucza wszystkie źródła
+        odswiez = list(a["odswiez"] if "odswiez" in a else m["zrodla"])
         # nowy stan od razu w odpowiedzi (bez drugiego zapytania przeglądarki); źródło z błędem przeglądarka dociąga sama
         dane = {}
         for z in odswiez:
@@ -416,8 +538,10 @@ class Aplikacje:
 # ----------------------------------------------------------------------------------------------- trasy
 def dolacz(router, *, trasy, ochrona, aplikacje: Aplikacje, log: Callable[[str], None] | None = None) -> list[str]:
     """Trasy pod /api/plugins/jarvo-hq/: `GET /aplikacje`, `GET /aplikacje/{agent}` (manifest bez poleceń),
-    `GET /aplikacje/{agent}/dane/{zrodlo}`, `POST /aplikacje/{agent}/akcje/{akcja}` `{tekst?}` (ochrona zapisu z
-    routera wtyczki, `ochrona.Trasa`). Odczyty tylko z karty panelu (`Sec-Fetch-Site`)."""
+    `GET /aplikacje/{agent}/dane/{zrodlo}`, `POST /aplikacje/{agent}/akcje/{akcja}` `{tekst?}`, a dla aplikacji z
+    własną stroną `GET /aplikacje/{agent}/strona` (`{html, csp}` do srcdoc ramki), `GET …/most/stan`,
+    `POST …/most/wpis` `{tekst}` i `POST …/most/cofnij` (ochrona zapisu z routera wtyczki, `ochrona.Trasa`). Odczyty
+    tylko z karty panelu (`Sec-Fetch-Site`)."""
     log = log or (lambda _m: None)
     sciezki: list[str] = []
 
@@ -473,5 +597,29 @@ def dolacz(router, *, trasy, ochrona, aplikacje: Aplikacje, log: Callable[[str],
     async def akcja(agent: str, akcja: str, request: Request):
         body = await trasy.czytaj_cialo(request, AkcjaBody, maks=4096)
         return await aplikacje.akcja(agent, akcja, body.tekst, ochrona.utajnij)
+
+    @trasa("GET", "/aplikacje/{agent}/strona")
+    @obsluga
+    async def strona(agent: str, request: Request):
+        tylko_ta_strona(request)
+        return {"agent": agent, "html": await asyncio.to_thread(aplikacje.strona, agent), "csp": STRONA_CSP}
+
+    @trasa("GET", "/aplikacje/{agent}/most/stan")
+    @obsluga
+    async def most_stan(agent: str, request: Request):
+        tylko_ta_strona(request)
+        return await aplikacje.most_stan(agent, ochrona.utajnij)
+
+    @trasa("POST", "/aplikacje/{agent}/most/wpis")
+    @obsluga
+    async def most_wpis(agent: str, request: Request):
+        body = await trasy.czytaj_cialo(request, AkcjaBody, maks=4096)
+        return await aplikacje.most_wpis(agent, body.tekst, ochrona.utajnij)
+
+    @trasa("POST", "/aplikacje/{agent}/most/cofnij")
+    @obsluga
+    async def most_cofnij(agent: str, request: Request):
+        await trasy.czytaj_cialo(request, AkcjaBody, maks=4096)
+        return await aplikacje.most_cofnij(agent, ochrona.utajnij)
 
     return sciezki

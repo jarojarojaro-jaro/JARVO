@@ -2093,7 +2093,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-glowna { gap: 0; }
   /* górny bezpieczny obszar (iPhone z wycięciem, viewport-fit=cover): belka i nagłówek paska schodzą pod zegar */
   .j-gora { height: calc(52px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 0 0 4px; gap: 6px; }
-  .j-gora .j-wspolna { display: none; }
+  .j-gora .j-wspolna, .j-gora-apl-t { display: none; }
   /* pasek na telefonie: nowa rozmowa jako ikona w belce, Aktualizacje, Mózg i Ustawienia w lewym dolnym rogu */
   .j-pasek { width: min(320px, 86%); padding: 0 10px; }
   .j-pasek-g { height: calc(60px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 4px 0 8px; }
@@ -2189,7 +2189,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   cursor: pointer; transition: background .24s var(--j-ease), margin .32s var(--j-serwo); }
 .j-rozm:hover { background: var(--j-tlo-hover); }
 .j-rozm.is-aktywny { margin-right: -8px; padding-right: 16px; background: var(--j-tlo-3); box-shadow: inset 0 1px 0 var(--j-hi), inset -2px 0 0 var(--j-akcent); }
-.j-rozm:focus-visible, .j-nawig a:focus-visible, .j-dok-rozm a:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
+.j-rozm:focus-visible, .j-nawig a:focus-visible, .j-dok-rozm :is(a, button):focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
 .j-rozm-av { grid-row: span 2; position: relative; display: grid; place-items: center; }
 .j-rozm-n { font-size: 14px; font-weight: 500; color: var(--j-tresc); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .j-rozm.is-aktywny .j-rozm-n, .j-rozm:hover .j-rozm-n { color: var(--j-tekst); }
@@ -2237,7 +2237,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-pasek-rozm > .j-inne small { margin-left: auto; font: 400 10.5px var(--j-font-mono); color: var(--j-tekst-3); }
 /* tło paska, nie rowka: dolny bezpieczny obszar iPhone'a (padding) był czarną plamą pod paskiem (karta t_50114e55 p. 2) */
 .j-dok-rozm { display: flex; justify-content: space-around; gap: 0; background: var(--j-tlo-pasek); padding: 0 0 env(safe-area-inset-bottom); }
-.j-dok-rozm a { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 56px; min-height: 52px;
+.j-dok-rozm a, .j-dok-menu { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 56px; min-height: 52px;
   font: 500 10px var(--j-font-mono); letter-spacing: .04em; color: var(--j-tekst-2); text-decoration: none; background: var(--j-tlo-pasek); }
 .j-dok-rozm a span:not(.j-rozm-av) { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .j-dok-rozm a[aria-current="page"] { color: var(--j-tekst); background: var(--j-tlo-3); box-shadow: inset 0 2px 0 var(--j-akcent); }
@@ -2245,6 +2245,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* rozmówca z aplikacją (66-aplikacje.js) w doku na telefonie: znak aplikacji w kolorze akcentu z manifestu (--apl) */
 .j-dok-apl-i { display: grid; place-items: center; width: 28px; height: 28px; font-size: 16px; line-height: 1;
   background: color-mix(in srgb, var(--apl) 20%, transparent); box-shadow: inset 0 0 0 1px var(--apl); }
+/* własna strona aplikacji (AplStrona) bez belki: menu (lista rozmów) w doku; z rozmowy powrót do niej w nagłówku */
+.j-dok-menu { border: 0; padding: 0; }
+.j-gora-apl { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; flex: none; text-decoration: none;
+  font: 600 11px var(--j-font-mono); text-transform: uppercase; color: var(--j-tekst); box-shadow: inset 0 0 0 1px var(--apl); }
 .j-baner-rozm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 auto 8px; max-width: 776px; padding: 8px 12px 8px 14px; font-size: 12.5px; color: var(--j-tresc);
   background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-link); }
 .j-baner-rozm b { display: inline-flex; gap: 8px; font-weight: 400; }
@@ -2552,62 +2556,156 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* Aktualizacje w rdzeniu: znacznik rutyny przy raporcie w rozmowie (licznik pozycji pod rozmówcami: .j-rozm-licz) */
 .j-tag.is-rutyna { color: var(--j-tekst-2); }
 /* @@pakiet raporty */
-/* Aktualizacje (#/aktualizacje, hq/web/src/64-raporty.js), TARS: nagłówek (moduł 02) z datą i ‹ › w segmentach, raporty
-   dnia jako moduły 03 z sekcjami (etykieta mono w lewej kolumnie, treść w prawej; „Czeka na Ciebie” w bursztynie,
-   decyzje jako wiersze z numerem, pytaniem pogrubionym i rekomendacją w bursztynie), z prawej kalendarz (04) i rodzaje;
-   kolor rodzaju: --j-rap-kolor z --j-barwa-N; telefon: kalendarz pod przyciskiem z datą, rodzaje w rzędzie */
+/* Aktualizacje (#/aktualizacje, hq/web/src/64-raporty.js), najpierw telefon: nagłówek (moduł 02) z datą i ‹ ›, pod nim
+   góra dnia (kalendarz pod przyciskiem z datą, rodzaje w jednym rzędzie przewijanym w bok, trzy liczniki), potem raporty
+   jako zwinięte streszczenia: pasek w kolorze rutyny (--j-rap-kolor z --j-barwa-N), nazwa, godzina, znaczek stanu, sedno
+   17 px, punkty „etykieta: wartość” (liczby pogrubione), przy decyzji pytania; „Całość” rozwija treść w miejscu (sekcje:
+   etykieta mono w lewej kolumnie, „Czeka na Ciebie” w bursztynie, decyzje jako wiersze z numerem). Szeroko (≥ 1024 px):
+   lista po lewej, pełna treść wybranego po prawej. Kontrast tekstu i etykiet na tle raportu ≥ 4,5:1 (docs/HQ.md).
+   Oś floty (65-os-floty.js) bierze stąd nawigację dnia, układ z bokiem i kalendarz. */
 .j-rap { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }
-.j-rap-tresc { flex: 1; min-height: 0; overflow: auto; container-type: size; }
+.j-rap-tresc { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; container-type: size; }
 .j-rap-nawig { align-self: stretch; display: flex; align-items: stretch; box-shadow: inset 2px 0 0 var(--j-rowek); }
-.j-rap-nawig > .j-btn { height: auto; width: 40px; }
-/* „Najnowsze” (dzień inny niż ostatni): osobny segment z rowkiem, nie 40 px jak strzałki (22.11: wystawał poza moduł) */
+.j-rap-nawig > .j-btn { height: auto; width: 44px; }
+/* „Najnowsze” (dzień inny niż ostatni): osobny segment z rowkiem, nie 44 px jak strzałki (22.11: wystawał poza moduł) */
 .j-rap-nawig > .j-btn.j-rap-najnowsze { width: auto; padding: 0 16px; white-space: nowrap; box-shadow: inset -2px 0 0 var(--j-rowek);
   font: 500 11px/16px var(--j-font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--j-tekst-2); }
 .j-rap-nawig > .j-btn.j-rap-najnowsze:hover { color: var(--j-tekst); }
-/* stała szerokość daty: ‹ › nie skaczą pod kursorem, gdy „Dziś” zmienia się w „Wczoraj, środa, 18 listopada” */
-.j-rap-data { display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; align-items: center; column-gap: 6px; width: 200px; min-width: 0;
-  padding: 4px 10px; border: 0; background: none; color: var(--j-tekst); text-align: center; font: inherit; cursor: default; }
+/* stała szerokość daty: ‹ › nie skaczą pod kursorem, gdy „Dziś” zmienia się w „Wczoraj, środa, 18 listopada”; data
+   otwiera kalendarz miesiąca */
+.j-rap-data { display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; align-items: center; column-gap: 6px; width: 220px; min-width: 0;
+  padding: 4px 10px; border: 0; background: none; color: var(--j-tekst); text-align: center; font: inherit; cursor: pointer; }
+.j-rap-data:hover { background: var(--j-tlo-hover); }
+.j-rap-data:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
 .j-rap-data b { font: 600 13px/20px var(--j-font-naglowek); font-stretch: 125%; }
 .j-rap-data small { grid-column: 1; color: var(--j-tekst-2); font: 400 11px/16px var(--j-font-mono); }
-.j-rap-data-i { display: none; grid-row: 1 / span 2; grid-column: 2; color: var(--j-tekst-3); }
+.j-rap-data-i { grid-row: 1 / span 2; grid-column: 2; color: var(--j-tekst-2); transition: transform .24s var(--j-ease); }
+.j-rap-data[aria-expanded="true"] .j-rap-data-i { transform: rotate(180deg); }
+/* Oś floty: dzień z bokiem (kalendarz) po prawej */
 .j-rap-uklad { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 8px; align-items: start; }
-.j-rap-lista { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }   /* kolumna auto rosła do nagłówka raportu: telefon przesuwał się w bok */
-/* bok (kalendarz i rodzaje) stoi przy przewijaniu raportów; wyższy niż okno przewija się sam, więc żaden rodzaj nie ginie;
-   kolumna minmax(0, 1fr): długa nazwa rodzaju (nowrap) rozpychała bok poza okno przy 768 px (audyt 1.12) */
+/* bok wyższy niż okno przewija się sam; kolumna minmax(0, 1fr): długa nazwa (nowrap) nie rozpycha boku (audyt 1.12) */
 .j-rap-bok { position: sticky; top: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-height: 100cqh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-/* raport: moduł z nagłówkiem, treścią w sekcjach i stopką za rowkiem */
-.j-rap-r { position: relative; padding: 0 24px; background: var(--j-stal), var(--j-tlo-pasek); box-shadow: var(--j-cien-1); }
-.j-rap-r.is-nowy { box-shadow: var(--j-cien-1), inset 2px 0 0 var(--j-akcent); }
-.j-rap-r.is-blad { box-shadow: var(--j-cien-1), inset 2px 0 0 var(--j-uwaga); }
-.j-rap-r-g { display: flex; align-items: center; gap: 12px; min-height: 52px; }
-.j-rap-r-g h3 { margin: 0; font: 600 16px/20px var(--j-font-naglowek); font-stretch: 125%; color: var(--j-tekst); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.j-rap-r-g time { color: var(--j-tekst-2); font: 400 12px var(--j-font-mono); font-variant-numeric: tabular-nums; }
-.j-rap-kropka { flex: none; width: 6px; height: 6px; background: var(--j-rap-kolor, var(--j-tekst-3)); }
-.j-rap-kropka.is-wszystkie { background: conic-gradient(var(--j-tekst) 0 0) 0 0 / 2px 2px no-repeat, conic-gradient(var(--j-tekst) 0 0) 4px 0 / 2px 2px no-repeat,
-  conic-gradient(var(--j-tekst) 0 0) 0 4px / 2px 2px no-repeat, conic-gradient(var(--j-tekst) 0 0) 4px 4px / 2px 2px no-repeat; }
-.j-rap-nowy { font: 600 10px/16px var(--j-font-mono); text-transform: uppercase; letter-spacing: .09em; color: var(--j-akcent-na); background: var(--j-akcent); padding: 0 6px; }
-.j-rap-r-t { padding: 4px 0 16px; }
-.j-rap-r-t .j-msg-t { max-width: none; font-size: 13.5px; }
-.j-rap-r.is-zwiniety .j-rap-r-t { max-height: 26em; overflow: hidden; mask-image: linear-gradient(#000 75%, transparent); }
-/* sekcje briefu: akapit z etykietą (ukladRaportu w 64-raporty.js) = etykieta mono w kolumnie 130 px i treść obok */
+.j-osf .j-rap-data-i { display: none; }
+.j-osf .j-rap-data { cursor: default; }
+.j-osf .j-rap-data:hover { background: none; }
+/* góra dnia */
+.j-rap-gora { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 0 12px; }
+.j-rap-kal { max-width: 380px; }
+.j-rap-rodzaje { min-width: 0; }
+.j-rap-rodzaje ul { display: flex; gap: 8px; margin: 0; padding: 0 0 2px; list-style: none; overflow-x: auto; overscroll-behavior-x: contain;
+  scrollbar-width: none; scroll-snap-type: x proximity; }
+.j-rap-rodzaje ul::-webkit-scrollbar { display: none; }
+.j-rap-rodzaje li { flex: none; scroll-snap-align: start; }
+.j-rap-f { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; color: var(--j-tekst); text-decoration: none; white-space: nowrap;
+  font: 500 14px/20px var(--j-font-ui); background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia-2);
+  transition: background .24s var(--j-ease), color .24s var(--j-ease); }
+.j-rap-f small { color: var(--j-tekst-2); font: 500 13px/20px var(--j-font-mono); font-variant-numeric: tabular-nums; }
+.j-rap-f:hover { background: var(--j-tlo-3); }
+.j-rap-f.is-aktywny { background: var(--j-akcent); color: var(--j-akcent-na); font-weight: 600; box-shadow: none; }
+.j-rap-f.is-aktywny small { color: var(--j-akcent-na); }
+.j-rap-f:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: 2px; }
+.j-rap-kropka { flex: none; width: 8px; height: 8px; background: var(--j-rap-kolor, var(--j-tekst-2)); }
+.j-rap-f.is-aktywny .j-rap-kropka { box-shadow: 0 0 0 1px var(--j-akcent-na); }
+.j-rap-kropka.is-wszystkie { background: conic-gradient(currentColor 0 0) 0 0 / 3px 3px no-repeat, conic-gradient(currentColor 0 0) 5px 0 / 3px 3px no-repeat,
+  conic-gradient(currentColor 0 0) 0 5px / 3px 3px no-repeat, conic-gradient(currentColor 0 0) 5px 5px / 3px 3px no-repeat; }
+.j-rap-f.is-aktywny .j-rap-kropka.is-wszystkie { box-shadow: none; }
+/* liczniki dnia: duża liczba, podpis; bursztyn = czeka na Ciebie, czerwień = problem; wciśnięty = filtr dnia */
+.j-rap-liczniki { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.j-rap-licznik { display: grid; align-content: center; justify-items: start; gap: 2px; min-height: 68px; padding: 10px 12px; border: 0; text-align: left;
+  background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); color: var(--j-tekst-2); font: inherit; cursor: pointer;
+  transition: background .24s var(--j-ease), box-shadow .24s var(--j-ease); }
+.j-rap-licznik b { font: 700 26px/30px var(--j-font-naglowek); font-variant-numeric: tabular-nums; color: var(--j-tekst); }
+.j-rap-licznik span { font: 500 13px/16px var(--j-font-ui); overflow-wrap: anywhere; }
+.j-rap-licznik.is-decyzja.is-ma { box-shadow: inset 0 0 0 1px var(--j-uwaga-linia), inset 0 3px 0 var(--j-uwaga); }
+.j-rap-licznik.is-decyzja.is-ma b { color: var(--j-uwaga); }
+.j-rap-licznik.is-problem.is-ma { box-shadow: inset 0 0 0 1px var(--j-blad), inset 0 3px 0 var(--j-blad); }
+.j-rap-licznik.is-problem.is-ma b { color: var(--j-blad); }
+.j-rap-licznik:hover:not(:disabled) { background: var(--j-tlo-3); }
+.j-rap-licznik[aria-pressed="true"] { background: var(--j-tlo-3); box-shadow: inset 0 0 0 2px var(--j-tekst); }
+.j-rap-licznik.is-decyzja[aria-pressed="true"] { background: var(--j-uwaga-tlo); box-shadow: inset 0 0 0 2px var(--j-uwaga); }
+.j-rap-licznik.is-problem[aria-pressed="true"] { background: var(--j-blad-tlo); box-shadow: inset 0 0 0 2px var(--j-blad); }
+.j-rap-licznik:disabled { cursor: default; }
+.j-rap-licznik:disabled b { color: var(--j-tekst-2); }
+.j-rap-licznik:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: 2px; }
+/* raporty dnia */
+.j-rap-dzien { min-width: 0; }
+.j-rap-lista { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; padding: 0 0 24px; }
+.j-rap-r, .j-rap-pelny { position: relative; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px 16px 0 20px;
+  background: var(--j-tlo-karta); box-shadow: inset 4px 0 0 var(--j-rap-kolor, var(--j-tekst-2)), inset 0 0 0 1px var(--j-linia); }
+.j-rap-r-g { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
+.j-rap-r-g h3 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/18px var(--j-font-ui); letter-spacing: .02em; color: var(--j-tekst-2); }
+.j-rap-r-g time { flex: none; color: var(--j-tekst-2); font: 500 13px/18px var(--j-font-mono); font-variant-numeric: tabular-nums; }
+.j-rap-nowy { flex: none; font: 600 10px/16px var(--j-font-mono); text-transform: uppercase; letter-spacing: .09em; color: var(--j-akcent-na); background: var(--j-akcent); padding: 0 6px; }
+.j-rap-stan { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; font: 700 12px/20px var(--j-font-ui); white-space: nowrap; }
+.j-rap-stan.is-decyzja { background: var(--j-uwaga); color: var(--j-tlo-karta); }
+.j-rap-stan.is-problem { background: var(--j-blad); color: var(--j-tlo-karta); }
+.j-rap-stan.is-ok { padding: 1px 0; color: var(--j-wolny); }
+.j-rap-r.is-problem, .j-rap-pelny.is-problem { box-shadow: inset 4px 0 0 var(--j-rap-kolor, var(--j-tekst-2)), inset 0 0 0 1px var(--j-blad); }
+.j-rap-r.is-decyzja, .j-rap-pelny.is-decyzja { box-shadow: inset 4px 0 0 var(--j-rap-kolor, var(--j-tekst-2)), inset 0 0 0 1px var(--j-uwaga-linia); }
+/* sedno: duży, mocny tekst, zwinięty raport najwyżej 2 linie */
+.j-rap-sedno { margin: 0; font: 600 17px/24px var(--j-font-ui); color: var(--j-tekst); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.j-rap-r.is-caly .j-rap-sedno, .j-rap-pelny .j-rap-sedno { display: block; -webkit-line-clamp: none; line-clamp: none; }
+.j-rap-pelny .j-rap-sedno { font-size: 20px; line-height: 28px; }
+/* punkty: etykieta małymi literami, wartość mocno, liczby pogrubione */
+.j-rap-punkty { margin: 0; display: grid; }
+.j-rap-punkty > div { display: grid; grid-template-columns: minmax(84px, 36%) minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 7px 0; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-rap-punkty dt { font: 500 13px/20px var(--j-font-ui); text-transform: lowercase; color: var(--j-tekst-2); overflow-wrap: anywhere; }
+.j-rap-punkty dd { margin: 0; font: 500 15px/20px var(--j-font-ui); color: var(--j-tekst); overflow-wrap: anywhere; }
+.j-rap-punkty dd b { font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; }
+/* pytania do decyzji widoczne w zwiniętym raporcie */
+.j-rap-r-t.j-rap-pytania { padding: 0; }
+.j-rap-r-t.j-rap-pytania .j-md > ol { margin: 0; }
+/* zwinięty raport: pytanie najwyżej 2 linie, całe w „Całość” i w prawej kolumnie */
+/* (odstęp w przezroczystej ramce, nie w paddingu: overflow tnie na krawędzi paddingu, więc 3. linia nie wystaje) */
+.j-rap-r:not(.is-caly) .j-rap-pytania .j-md > ol > li { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  padding-top: 0; padding-bottom: 0; border-block: 8px solid transparent; font-size: 14px; line-height: 20px;
+  background: linear-gradient(90deg, var(--j-wneka) var(--j-rap-nr), var(--j-tlo-2) 0); }
+/* stopka: „Całość”, „Odpowiedz”, kopiuj; cele dotykowe 44 px */
+.j-rap-r-s { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 52px; margin: 0 -16px 0 -20px; padding: 4px 8px 4px 10px; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-rap-r-s .j-btn { min-height: 44px; }
+.j-rap-calosc { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--j-tekst); font: 600 14px/20px var(--j-font-ui); cursor: pointer; }
+.j-rap-calosc:hover { background: var(--j-tlo-hover); }
+.j-rap-calosc:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
+.j-rap-calosc-i { color: var(--j-tekst-2); transition: transform .24s var(--j-ease); }
+.j-rap-calosc[aria-expanded="true"] .j-rap-calosc-i { transform: rotate(180deg); }
+.j-rap-kopiuj { margin-left: auto; min-width: 44px; }
+/* wcześniejsze raporty tej rutyny z dnia */
+.j-rap-starsze { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0 -16px 0 -20px; padding: 0 8px 10px 10px; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-rap-starsze-b { justify-self: start; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--j-tekst-2); font: 600 14px/20px var(--j-font-ui); cursor: pointer; }
+.j-rap-starsze-b:hover { color: var(--j-tekst); background: var(--j-tlo-hover); }
+.j-rap-starsze-b:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
+.j-rap-starsze .j-rap-r { background: var(--j-tlo-pasek); }
+/* szeroko: lista zwiniętych raportów po lewej, pełna treść wybranego po prawej */
+.j-rap-dzien.is-szeroki { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.j-rap-dzien.is-szeroki .j-rap-r { cursor: pointer; }
+.j-rap-dzien.is-szeroki .j-rap-r:hover { background: var(--j-tlo-3); }
+.j-rap-dzien.is-szeroki .j-rap-r.is-wybrany { background: var(--j-tlo-3); box-shadow: inset 4px 0 0 var(--j-rap-kolor, var(--j-tekst-2)), inset 0 0 0 2px var(--j-tekst); }
+.j-rap-dzien.is-szeroki .j-rap-starsze .j-rap-r.is-wybrany { background: var(--j-tlo-3); }
+.j-rap-pelny { position: sticky; top: 0; max-height: 100cqh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; gap: 14px; padding: 20px 24px 0 28px; }
+.j-rap-pelny > .j-rap-r-s { margin: 0 -24px 0 -28px; padding-left: 18px; }
+.j-rap-pelny > .j-rap-r-t { padding-bottom: 24px; }
+/* pełna treść: akapity 15 px; sekcje briefu (ukladRaportu): etykieta mono w kolumnie 130 px i treść obok */
+.j-rap-r-t { --j-rap-nr: 36px; padding: 0 0 12px; min-width: 0; }
+.j-rap-r-t .j-msg-t { max-width: none; font-size: 15px; line-height: 1.55; color: var(--j-tekst); }
 .j-rap-r-t .j-md > p { position: relative; }
 /* etykieta płynie (float) w lewej kolumnie akapitu (flow-root): długa etykieta wydłuża akapit zamiast wchodzić na
    następny (29.11 raport rutyny: absolutna etykieta na cztery linie nachodziła na „Do wzięcia”) */
 .j-rap-r-t .j-md > p:has(> strong:first-child) { display: flow-root; min-height: 34px; padding: 9px 0 9px 146px; margin: 0; box-shadow: inset 0 1px 0 var(--j-linia); }
-.j-rap-r-t .j-md > p > strong:first-child { position: relative; float: left; margin: 2px 0 0 -132px; width: 120px; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .1em;
+.j-rap-r-t .j-md > p > strong:first-child { position: relative; float: left; margin: 3px 0 0 -132px; width: 120px; font: 500 11px/16px var(--j-font-mono); letter-spacing: .1em;
   text-transform: uppercase; color: var(--j-tekst-2); }
 /* akapit z samym pogrubieniem = tytuł raportu na całą szerokość, nie etykieta */
 .j-rap-r-t .j-md > p.is-pogrubiony:has(> strong:first-child) { padding-left: 14px; }
-.j-rap-r-t .j-md > p.is-pogrubiony > strong:first-child { float: none; display: block; width: auto; margin: 0; font: 600 13.5px/20px var(--j-font-ui);
+.j-rap-r-t .j-md > p.is-pogrubiony > strong:first-child { float: none; display: block; width: auto; margin: 0; font: 600 15px/22px var(--j-font-ui);
   letter-spacing: 0; text-transform: none; color: var(--j-tekst); }
 .j-rap-r-t .j-md > p.is-pogrubiony > strong:first-child::before { display: none; }
 /* sama etykieta (mały nagłówek): sekcja z listą pod spodem; lista punktów w kolumnie treści, decyzje na całą szerokość */
-.j-rap-r-t .j-md > .j-md-h4 { position: relative; margin: 0; padding: 11px 0 8px 14px; box-shadow: inset 0 1px 0 var(--j-linia); font: 500 10.5px/16px var(--j-font-mono);
+.j-rap-r-t .j-md > .j-md-h4 { position: relative; margin: 0; padding: 11px 0 8px 14px; box-shadow: inset 0 1px 0 var(--j-linia); font: 500 11px/16px var(--j-font-mono);
   letter-spacing: .1em; text-transform: uppercase; color: var(--j-tekst-2); }
 .j-rap-r-t .j-md > .j-md-h4:has(+ ul) { padding-right: calc(100% - 140px); }
 .j-rap-r-t .j-md > .j-md-h4 + ul { margin: -24px 0 10px 146px; }
 .j-rap-r-t .j-md > p > strong:first-child::before, .j-rap-r-t .j-md > .j-md-h4::before { content: ""; position: absolute; left: -14px; top: 5px; width: 6px; height: 6px;
-  box-shadow: inset 0 0 0 1px var(--j-tekst-3); }
+  box-shadow: inset 0 0 0 1px var(--j-tekst-2); }
 .j-rap-r-t .j-md > .j-md-h4::before { left: 0; top: 16px; }
 /* „Czeka na Ciebie”: etykieta tuż przed listą numerowaną = decyzje, bursztyn */
 .j-rap-r-t .j-md > .j-md-h4:has(+ ol) { color: var(--j-uwaga); }
@@ -2615,23 +2713,21 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-rap-r-t .j-md > p:has(+ ol) > strong:first-child { position: relative; float: none; margin: 0; display: block; width: auto; color: var(--j-uwaga); }
 .j-rap-r-t .j-md > p:has(> strong:first-child):has(+ ol) { padding-left: 14px; }
 .j-rap-r-t .j-md > ol { list-style: none; counter-reset: dec; display: grid; gap: 1px; padding: 0; margin: 0 0 12px; background: var(--j-rowek); }
-.j-rap-r-t .j-md > ol > li { counter-increment: dec; position: relative; margin: 0; padding: 7px 16px 8px 54px; background: var(--j-tlo-karta); box-shadow: inset 0 1px 0 var(--j-hi);
-  font-size: 13px; color: var(--j-tekst-2); transition: background .24s var(--j-ease), transform .28s var(--j-serwo); }
-.j-rap-r-t .j-md > ol > li::before { content: counter(dec); position: absolute; left: 0; top: 0; bottom: 0; width: 38px; display: grid; place-items: center;
-  font: 600 14px var(--j-font-mono); color: var(--j-uwaga); background: var(--j-wneka); }
-.j-rap-r-t .j-md > ol > li:hover { background: var(--j-tlo-3); transform: translateX(4px); }
+.j-rap-r-t .j-md > ol > li { counter-increment: dec; position: relative; margin: 0; padding: 9px 14px 10px 50px; background: var(--j-tlo-2); box-shadow: inset 0 1px 0 var(--j-hi);
+  font-size: 15px; line-height: 1.45; color: var(--j-tekst); transition: background .24s var(--j-ease); }
+.j-rap-r-t .j-md > ol > li::before { content: counter(dec); position: absolute; left: 0; top: 0; bottom: 0; width: var(--j-rap-nr); display: grid; place-items: center;
+  font: 700 15px var(--j-font-mono); color: var(--j-uwaga); background: var(--j-wneka); }
+.j-rap-r-t .j-md > ol > li:hover { background: var(--j-tlo-3); }
 .j-rap-r-t .j-md > ol > li strong { color: var(--j-tekst); font-weight: 600; }
-.j-rap-r-t .j-md > ol > li em { font-style: normal; font-weight: 500; color: var(--j-uwaga); }
-.j-rap-r-s { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; min-height: 52px; margin: 0 -24px; padding: 0 16px 0 24px; box-shadow: inset 0 2px 0 var(--j-rowek), inset 0 3px 0 var(--j-linia); }
-.j-rap-kopiuj { margin-left: auto; }
+.j-rap-r-t .j-md > ol > li em { font-style: normal; font-weight: 600; color: var(--j-uwaga); }
 /* kalendarz: dzień z raportem jasny, bez raportu szary, poza miesiącem przygaszony, wybrany = biały blok */
 .j-kal { position: relative; padding: 0 8px 8px; background: var(--j-stal), var(--j-tlo-pasek); box-shadow: var(--j-cien-1); }
 .j-kal-g { display: flex; align-items: center; min-height: 48px; padding: 0 8px; }
 .j-kal-t { font: 600 13px/20px var(--j-font-naglowek); font-stretch: 125%; color: var(--j-tekst); }
 .j-kal-siatka { display: grid; grid-template-columns: repeat(7, 1fr); }
-.j-kal-dt { padding: 0 0 8px; text-align: center; color: var(--j-tekst-3); font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .06em; }
-.j-kal-d { position: relative; display: grid; justify-items: center; align-content: start; gap: 4px; height: 36px; padding: 6px 0 0; border: 0; background: none; color: var(--j-tekst-2);
-  font: 400 12px/16px var(--j-font-mono); font-variant-numeric: tabular-nums; cursor: pointer; transition: background .24s var(--j-ease); }
+.j-kal-dt { padding: 0 0 8px; text-align: center; color: var(--j-tekst-2); font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .06em; }
+.j-kal-d { position: relative; display: grid; justify-items: center; align-content: start; gap: 4px; height: 44px; padding: 8px 0 0; border: 0; background: none; color: var(--j-tekst-2);
+  font: 400 13px/16px var(--j-font-mono); font-variant-numeric: tabular-nums; cursor: pointer; transition: background .24s var(--j-ease); }
 .j-kal-d:hover:not(:disabled) { background: var(--j-tlo-hover); color: var(--j-tekst); }
 .j-kal-d:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
 .j-kal-d:disabled { cursor: default; opacity: .4; }
@@ -2644,17 +2740,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-kal-kropki b { width: 5px; height: 5px; }
 .j-kal-d.is-wybrany .j-kal-kropki b { background: var(--j-akcent-na) !important; }
 .j-kal-d.is-blad::after { content: ""; position: absolute; top: 3px; right: 4px; width: 5px; height: 5px; background: var(--j-uwaga); }
-/* rodzaje (filtr): wybrany segment z białą krawędzią */
-.j-rap-rodzaje { padding: 8px; background: var(--j-stal), var(--j-tlo-pasek); box-shadow: var(--j-cien-1); }
-.j-rap-rodzaje ul { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
-.j-rap-f { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px 0 14px; color: var(--j-tekst-2); text-decoration: none; font-size: 13px; white-space: nowrap;
-  transition: background .24s var(--j-ease), color .24s var(--j-ease); }
-.j-rap-f span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.j-rap-f small { color: var(--j-tekst-3); font: 500 12px var(--j-font-mono); font-variant-numeric: tabular-nums; }
-.j-rap-f:hover { background: var(--j-tlo-hover); color: var(--j-tekst); }
-.j-rap-f.is-aktywny { background: var(--j-tlo-3); color: var(--j-tekst); font-weight: 600; box-shadow: inset 0 1px 0 var(--j-hi), inset 2px 0 0 var(--j-akcent); }
-.j-rap-f.is-aktywny small { color: var(--j-tekst); }
-.j-rap-f:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
 @container app (max-width: 1023px) {
   .j-rap-uklad { grid-template-columns: minmax(0, 1fr) 248px; }
 }
@@ -2662,25 +2747,24 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-rap { gap: 0; }
   .j-rap .j-gora-ikona, .j-rap .j-gora-rozm, .j-rap .j-rozpych { display: none; }
   .j-rap-nawig { flex: 1; min-width: 0; box-shadow: none; }
-  .j-rap-data { flex: 1; width: auto; justify-content: center; text-align: center; cursor: pointer; }
+  .j-rap-data { flex: 1; width: auto; justify-content: center; text-align: center; }
   .j-rap-data small { grid-column: 1; }
-  .j-rap-data-i { display: block; }
-  .j-rap-data[aria-expanded="true"] .j-rap-data-i { transform: rotate(180deg); }
+  .j-osf .j-rap-data { cursor: pointer; }
+  .j-osf .j-rap-data-i { display: block; }
   .j-rap-uklad { display: flex; flex-direction: column-reverse; gap: 8px; padding: 0 0 24px; }
   .j-rap-bok { position: static; gap: 0; max-height: none; overflow: visible; }
   .j-rap-bok .j-kal { display: none; }
   .j-rap-bok.is-otwarty .j-kal { display: block; }
-  /* telefon: rodzaje jako zwarte etykiety w kilku rzędach, wszystkie widoczne bez przewijania w bok */
-  .j-rap-rodzaje { padding: 8px; }
-  .j-rap-rodzaje ul { display: flex; flex-wrap: wrap; gap: 6px; }
-  .j-rap-f { height: 32px; gap: 8px; padding: 0 10px; font-size: 12.5px; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); }
-  .j-rap-f.is-aktywny { box-shadow: inset 0 0 0 1px var(--j-linia-mocna), inset 2px 0 0 var(--j-akcent); }
-  .j-rap-r { padding: 0 14px; }
-  .j-rap-r-s { margin: 0 -14px; padding: 0 8px 0 14px; }
+  .j-rap-gora { padding: 8px 8px 12px; }
+  .j-rap-kal { max-width: none; }
+  .j-rap-rodzaje ul { margin: 0 -8px; padding: 0 8px 2px; scroll-padding-inline: 8px; }
+  .j-rap-lista { padding: 0 8px 24px; }
+  .j-rap-r { padding: 14px 14px 0 18px; }
+  .j-rap-r-s, .j-rap-starsze { margin: 0 -14px 0 -18px; }
   .j-rap-r-t .j-md > p:has(> strong:first-child) { padding-left: 0; }
-  .j-rap-r-t .j-md > p > strong:first-child { position: relative; left: auto; top: auto; display: block; width: auto; margin: 0 0 2px 14px; }
+  .j-rap-r-t .j-md > p > strong:first-child { position: relative; left: auto; top: auto; display: block; float: none; width: auto; margin: 0 0 2px 14px; }
   .j-rap-r-t .j-md > ol > li { padding-left: 46px; }
-  .j-rap-r-t .j-md > ol > li::before { width: 32px; }
+  .j-rap-r-t { --j-rap-nr: 32px; }
   .j-rap-r-t .j-md > .j-md-h4:has(+ ul) { padding-right: 0; }
   .j-rap-r-t .j-md > .j-md-h4 + ul { margin: 0 0 10px 14px; }
 }
@@ -3133,6 +3217,17 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-apl-do-rozmowy { align-self: stretch; display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; flex: none; box-shadow: inset 2px 0 0 var(--j-rowek);
   font: 600 11px/16px var(--j-font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--j-tekst-2); text-decoration: none; }
 .j-apl-do-rozmowy:hover { color: var(--j-tekst); background: var(--j-tlo-hover); }
+/* własna strona aplikacji (AplStrona): ramka na całą wysokość nad dolnym paskiem, przewija się tylko jej dokument;
+   na telefonie bez belki panelu, a górny i boczne bezpieczne obszary odsuwa kontener (w ramce env() daje 0) */
+.j-apls { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.j-apls-r { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.j-apls-f { display: block; flex: 1; width: 100%; min-height: 0; border: 0; background: var(--j-tlo); }
+/* ramka zabiera dotyk: wąski pas nad jej lewą krawędzią zostaje panelowi, więc gest paska rozmów (90-app.js
+   useGestPaska) działa jak w rozmowach */
+.j-apls-krawedz { position: absolute; top: 0; bottom: 0; left: 0; width: 24px; z-index: 1; touch-action: none; }
+@container app (max-width: 639px) {
+  .j-apls { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
+}
 .j-apl-emo { line-height: 1; font-style: normal; }
 .j-apl-emo.is-duza { font-size: 40px; }
 .j-apl-pusto { margin: 0; font-size: 13px; color: var(--j-tekst-3); display: flex; align-items: center; gap: 8px; }

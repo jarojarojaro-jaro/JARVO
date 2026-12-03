@@ -71,14 +71,19 @@ def main(argv: list[str] | None = None) -> int:
     a.skarbiec = a.skarbiec or _sciezki.skarbiec()
     dzis = dt.date.fromisoformat(a.dzis) if a.dzis else dt.date.today()
     lista = stare(a.build, dzis)
-    if lista:                                   # brak przestarzałych = puste wyjście = cisza
+    stare_notatki = notatki(a.skarbiec, dzis) if a.skarbiec.is_dir() else []
+    if lista or stare_notatki:                  # brak przestarzałych = puste wyjście = cisza
+        # blok raportu (shared/protocol/kontrakt-zlecenia.md p. 18): sedno i punkty dla widoku Aktualizacje
+        print(f"SEDNO: do przejrzenia {len(lista)} skilli i {len(stare_notatki)} notatek skarbca.")
+        print(f"• skille: {len(lista)}" + (f", najstarszy {lista[0][0]} ({lista[0][2]} dni)" if lista else ""))
+        print(f"• notatki skarbca: {len(stare_notatki)}\n")
+    if lista:
         print(f"🗓 Świeżość wiedzy: {len(lista)} skilli do przejrzenia (sprawdzone ponad {SWIEZOSC_DNI} dni temu)")
         for nazwa, data, wiek in lista[:15]:
             print(f"- {nazwa}: {data} ({wiek} dni)")
         if len(lista) > 15:
             print(f"- … i {len(lista) - 15} więcej")
         print("Propozycja: sprawdź źródła tych skilli (wersje narzędzi, ceny, zasady platform) i zaktualizuj `reviewed`.")
-    stare_notatki = notatki(a.skarbiec, dzis) if a.skarbiec.is_dir() else []
     if stare_notatki:
         print(f"📚 Skarbiec: {len(stare_notatki)} notatek do przejrzenia (zakładka Wiedza → Lint)")
         for n in stare_notatki[:10]:

@@ -243,6 +243,8 @@ function BanerRozmowcy({ klucz }) {
 // i słowo, czerwień = pracuje) i „wspólna rozmowa” z kanałami jednej historii, gdy poza panelem jest Telegram albo terminal
 function NaglowekRozmowcy({ klucz }) {
   const r = useSklep((s) => s.rozmowcy.find((x) => x.klucz === klucz));
+  // agent z aplikacją z własną stroną (manifest `strona`): z rozmowy wraca się do niej przyciskiem w nagłówku
+  const apl = useSklep((s) => (r ? s.aplikacje.find((a) => a.agent === r.cel && a.strona) || null : null));
   if (!r) return null;
   const opis = (!isPL() && r.opis_en) || r.opis, st = stanRozmowcy(r);
   const kanaly = ["panel", r.temat && "telegram", r.zaplecze === "omp" && "terminal"].filter(Boolean);
@@ -251,6 +253,8 @@ function NaglowekRozmowcy({ klucz }) {
       ${opis && html`<p class="j-gora-opis">${opis}</p>`}</div>
     <span class=${`j-sygn is-${st}`}><i aria-hidden="true"></i>${slowoStanu(r)}</span>
     ${kanaly.length > 1 && html`<span class="j-wspolna" title=${T("rozm.wspolna_opis")}><span class="j-wspolna-t">${T("rozm.wspolna")}</span><small>${kanaly.join(" · ")}</small></span>`}
+    ${apl && html`<a class="j-gora-apl" href=${Trasa.zbuduj({ widok: "app", agent: r.cel })} aria-label=${T("rozm.do_aplikacji")}
+      style=${{ "--apl": apl.akcent || "var(--j-uwaga)" }}><span aria-hidden="true">${apl.ikona}</span><span class="j-gora-apl-t">${T("rozm.do_aplikacji")}</span></a>`}
     ${r.watek_id && html`<${MenuRozmowcy} watekId=${r.watek_id}/>`}`;
 }
 

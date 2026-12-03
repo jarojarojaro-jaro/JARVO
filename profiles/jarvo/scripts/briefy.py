@@ -46,6 +46,8 @@ SEGMENT = re.compile(r"(?:^|(?<=[\n,;])|(?<=\.\s))[ \t]*(\d{1,2})(?:[ \t]*[-–.
 CYTAT = re.compile(r"^\s*(?:(?:>[^\n]*\n)+|\[Replying to.*?\"\]\s*\n)\s*", re.S)
 NAGLOWEK_DECYZJI = re.compile(r"(czeka na ciebie|potrzebuj\w* \d+ decyzj|do decyzji|decyzje)", re.I)
 POZYCJA = re.compile(r"^\s*(\d{1,2})[.)]\s+(.+)$")
+# blok na początku raportu rutyny („SEDNO: …”, „• etykieta: wartość”, kontrakt p. 18): nie jest nagłówkiem decyzji
+BLOK_RAPORTU = re.compile(r"^(?:SEDNO\s*:|•)", re.I)
 POWTORKA = re.compile(r"\(z ((?:B|T)-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+)\)")
 WIERSZ = re.compile(r"^\| ((?:B|T)-[\dW-]+/\d+) \| (.*) \| (.*) \| (.*) \| (.*) \|$")
 NAZWA_WYJSCIA = re.compile(r"(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})\.md$")
@@ -73,7 +75,7 @@ def decyzje(tresc: str) -> list[tuple[int, str]]:
     for linia in tresc.splitlines():
         czysta = linia.strip().strip("*").strip()
         if not w_sekcji:
-            w_sekcji = bool(NAGLOWEK_DECYZJI.search(czysta)) and not POZYCJA.match(linia)
+            w_sekcji = bool(NAGLOWEK_DECYZJI.search(czysta)) and not POZYCJA.match(linia) and not BLOK_RAPORTU.match(czysta)
             continue
         m = POZYCJA.match(linia)
         if m:
@@ -212,7 +214,7 @@ def filtruj_brief(tresc: str, skarbiec: Path | None = None, dzis: dt.date | None
     for i, linia in enumerate(linie):
         czysta = linia.strip().strip("*").strip()
         if not w_sekcji:
-            if NAGLOWEK_DECYZJI.search(czysta) and not POZYCJA.match(linia):
+            if NAGLOWEK_DECYZJI.search(czysta) and not POZYCJA.match(linia) and not BLOK_RAPORTU.match(czysta):
                 naglowek, w_sekcji = i, True
             continue
         m = POZYCJA.match(linia)
@@ -232,9 +234,11 @@ def filtruj_brief(tresc: str, skarbiec: Path | None = None, dzis: dt.date | None
     wyciete = {i for n, a, b in pozycje for i in range(a, b + 1) if (a, b) not in zostaje}
     for nowy, (a, _b) in enumerate(zostaje, 1):
         linie[a] = POZYCJA.sub(lambda m: m[0].replace(m[1], str(nowy), 1), linie[a], count=1)
+    ile = len(zostaje)
+    slowo = "decyzja" if ile == 1 else "decyzje" if ile % 10 in (2, 3, 4) and ile % 100 not in (12, 13, 14) else "decyzji"
+    for i in [i for i in range(naglowek) if BLOK_RAPORTU.match(linie[i].strip().strip("*").strip())]:
+        linie[i] = re.sub(r"\d+\s+decyzj\w*", f"{ile} {slowo}", linie[i])      # liczba w bloku SEDNO idzie za listą
     if zostaje:
-        ile = len(zostaje)
-        slowo = "decyzja" if ile == 1 else "decyzje" if ile % 10 in (2, 3, 4) and ile % 100 not in (12, 13, 14) else "decyzji"
         linie[naglowek] = re.sub(r"\d+\s+decyzj\w*", f"{ile} {slowo}", linie[naglowek], count=1)
     else:   # nic do decyzji: bez nagłówka sekcji i bez „Odpowiedz np. …”
         wyciete.add(naglowek)

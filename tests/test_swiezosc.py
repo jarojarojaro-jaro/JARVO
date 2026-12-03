@@ -26,6 +26,8 @@ def test_stare_skille_i_cisza(tmp_path, capsys):
     (sk / "pojecia" / "ok.md").write_text("---\nstatus: aktualna\nwazne_do: 2027-01-01\n---\n# Ok\n", encoding="utf-8")
     assert sw.main(["--build", str(tmp_path), "--skarbiec", str(sk), "--dzis", "2026-10-02"]) == 0
     out = capsys.readouterr().out
+    assert out.startswith("SEDNO: do przejrzenia 1 skilli i 2 notatek skarbca.\n• skille: 1, najstarszy jarvo-web/audyt "
+                          "(265 dni)\n• notatki skarbca: 2\n\n")                    # blok raportu (kontrakt p. 18)
     assert "2 notatek do przejrzenia" in out and "pojecia/cennik (ważna do 2026-09-30)" in out
     assert "pojecia/rynek (do sprawdzenia)" in out and "pojecia/ok" not in out
     assert "1 skilli do przejrzenia" in out and "jarvo-web/audyt: 2026-01-10 (265 dni)" in out and "obcy" not in out

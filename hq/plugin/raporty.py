@@ -12,9 +12,13 @@ W kodzie „raporty”, bo „aktualizacja” to już aktualizacja Jarva (odznak
 - **Przeczytane**: jeden znacznik `przeczytane_do` (czas najnowszego obejrzanego raportu); nieprzeczytane = raporty
   nowsze. Nowe raporty idą zdarzeniem `raporty.nowe` strumienia, zmiana znacznika `raporty.licznik` (licznik
   w lewej kolumnie bez odpytywania, we wszystkich kartach).
+- **Streszczenie** (`streszczenie`, przy zapisie i leniwie dla starych wierszy): `sedno`, `punkty` (≤ 5), `stan`
+  (decyzja, problem, ok, info), `decyzje`, `pytania`; z bloku `SEDNO:` / `• etykieta: wartość` na początku raportu
+  (konwencja rutyn), bez niego z heurystyki na treści.
 - **Trasy** (router wtyczki, GET tylko z karty panelu: `Sec-Fetch-Site` same-origin/none; POST z ochroną zapisu
   routera `ochrona.Trasa`):
-  `GET /raporty?rodzaj=<zadanie>&od=<ts>&przed=<ts>&limit=<1..100>` → {raporty (od najnowszego, `nowy` = nieprzeczytany),
+  `GET /raporty?rodzaj=<zadanie>&od=<ts>&przed=<ts>&limit=<1..100>` → {raporty (od najnowszego, `nowy` = nieprzeczytany,
+  pola streszczenia, `szczegoly` = treść za blokiem SEDNO, gdy raport go ma),
   rodzaje [{rodzaj, nazwa, liczba, ostatni}], nieprzeczytane, przeczytane_do, dalej (ts następnej strony albo null);
   z `od` (okno dnia) też poprzedni / nastepny: czas najbliższego raportu przed i po oknie, w obrębie rodzaju};
   `GET /raporty/kalendarz?od=<ts>&do=<ts>` (okno ≤ 62 dni) → {wpisy [{ts, rodzaj, nowy, blad}] bez treści, rodzaje,
@@ -83,6 +87,252 @@ def raport(tresc: str) -> dict | None:
     return None
 
 
+# ------------------------------------------------------------------------------------------- streszczenie
+# Streszczenie raportu dla widoku: `sedno` (jedno zdanie), `punkty` (najwyżej 5 {etykieta, wartosc}), `stan` (decyzja:
+# raport czeka na odpowiedź właściciela, problem: błąd albo awaria, ok, info), `decyzje` (ile pytań czeka) i `pytania`
+# (ich treść). Źródło: blok konwencji rutyn na początku raportu (linia „SEDNO: …” i do pięciu linii „• etykieta:
+# wartość”, shared/protocol/kontrakt-zlecenia.md p. 18; `od` = pierwsza linia szczegółów za blokiem), a bez bloku
+# heurystyka na treści. Liczone przy zapisie do archiwum i leniwie dla starszych wierszy (kolumna `streszczenie`, JSON
+# z wersją: zmiana WERSJA_STRESZCZENIA liczy stare wiersze od nowa przy następnym odczycie).
+WERSJA_STRESZCZENIA = 1
+PUNKTY_MAKS = 5
+SEDNO_MAKS = 160
+WARTOSC_MAKS = 48
+PYTANIA_MAKS = 10
+BLOK_SEDNO = re.compile(r"^SEDNO\s*:\s*(.+)$", re.I)
+BLOK_PUNKT = re.compile(r"^•\s*([^:]{1,60}?)\s*:\s*(.+)$")
+LISTA = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+(.*)$")
+LINK = re.compile(r"\[([^\]]+)\]\((?:[^()\s]|\([^()\s]*\))+\)")
+URL = re.compile(r"<?https?://[^\s>)]+>?")
+IDENTYFIKATOR = re.compile(r"`[0-9a-f]{6,}`|\b(?:[BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2})(?:/\d+)?|t_[0-9a-f]{6,})\b")
+EMOJI = re.compile("[\u2300-\u23ff\u2460-\u27bf\u2900-\u2bff\U0001F000-\U0001FAFF\ufe0f\u200d\u20e3]")
+ETYKIETA = re.compile(r"^(?P<e>[^\W\d_][^:()]{0,40}?)\s*(?:\((?P<n>[^()]*)\)[^:()]{0,24})?:(?:\s+(?P<w>.*))?$")
+JEDNOSTKA_CZASU = re.compile(r"^\d+\s*(?:h|godz|min|dni|dzie|tydz)", re.I)
+DECYZJE = re.compile(r"^(?:czeka na ciebie\b.*|decyzj[ae](?:\s+dla\s+.+)?|do decyzji|pytani[ae](?:\s+do\s+.+)?)$", re.I)
+TYTUL = re.compile(r"^(?:raport|brief|przegląd|podsumowanie|tydzień floty|dzień dobry|cześć|hej)\b", re.I)
+SUKCES = re.compile(r"✅|\b(?:gotowe|zrobione|domknięt\w*|zamknięt\w*|bez (?:zmian|problemów|błędów)|wszystko działa)", re.I)
+PROBLEM = re.compile(r"^(?:awaria|błąd|problem|nie działa)", re.I)
+ODNOSNIK = re.compile(r"\s*\(z [BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+\)")
+ZDANIA = re.compile(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ0-9„\"])")
+
+
+def _bez_md(s: str) -> str:
+    return re.sub(r"\*\*|__", "", s).strip()
+
+
+def _czysc(s: str) -> str:
+    """Linia bez markdownu, linków, emoji i identyfikatorów (numer briefu, id zadania, hash oferty)."""
+    s = IDENTYFIKATOR.sub("", URL.sub("", LINK.sub(r"\1", s)))
+    s = re.sub(r"^\s*(?:#+|>)\s*", "", EMOJI.sub("", s))
+    s = re.sub(r"\(\s*(?:z\s*)?\)", "", re.sub(r"\*\*|__|`", "", s))
+    s = re.sub(r"\s+([.,;:!?)])", r"\1", re.sub(r"(?:\s*·\s*){2,}", " · ", re.sub(r"\s+", " ", s)))
+    return s.strip().lstrip("·:;,-!? ").rstrip("·;, ")
+
+
+def _przytnij(z: str, maks: int = SEDNO_MAKS) -> str:
+    z = z.strip()
+    if len(z) > 110 and 30 <= z.find("; ") < maks:
+        z = z[:z.find("; ")] + "."
+    if len(z) > maks:
+        z = z[:maks - 1].rsplit(" ", 1)[0].rstrip(".:;,") + "…"
+    return z
+
+
+def _krotko(w: str) -> str:
+    w = w.strip().rstrip(".:;,")
+    if len(w) > 32:
+        w = re.split(r";\s|,\s|\s·\s|:\s", w, maxsplit=1)[0].rstrip(".:;,")
+        if w.count("(") > w.count(")"):
+            w = w[:w.rfind("(")].rstrip(" .:;,")
+    return _przytnij(w, WARTOSC_MAKS)
+
+
+def _pomin(surowa: str) -> bool:
+    """Linia bez zdania: pusta, wiersz tabeli, płot bloku kodu, linia pozioma."""
+    s = surowa.strip()
+    return not s or s.startswith(("|", "```", "~~~")) or bool(re.fullmatch(r"[-*_=\s]{3,}", s))
+
+
+def _naglowek(surowa: str, czysta: str) -> bool:
+    """Sam nagłówek sekcji: kończy się dwukropkiem albo cały jest pogrubiony i nie ma w nim kilku zdań."""
+    return czysta.endswith(":") or (bool(re.fullmatch(r"\s*\*\*[^*]+\*\*:?\s*", surowa))
+                                    and not ZDANIA.search(czysta))
+
+
+def _etykieta(z: str, naglowek: bool = False) -> tuple[str, str, str] | None:
+    """„Etykieta (n): wartość” → (etykieta, n, wartość); etykieta najwyżej 5 słów."""
+    m = ETYKIETA.match(z if not naglowek or z.endswith(":") else z + ":")
+    if not m or len(m["e"].split()) > 5:
+        return None
+    return m["e"].strip(), (m["n"] or "").strip(), (m["w"] or "").strip().rstrip(":").strip()
+
+
+def _liczba_w_nawiasie(n: str) -> bool:
+    return n[:1].isdigit() and not JEDNOSTKA_CZASU.match(n)
+
+
+def _w_liscie(linie: list[str], i: int) -> list[tuple[int, str]]:
+    """Punkty listy tuż pod linią i (pusta linia między nagłówkiem a listą dozwolona): [(numer linii, treść)]."""
+    out, j = [], i + 1
+    while j < len(linie) and not linie[j].strip():
+        j += 1
+    while j < len(linie) and (m := LISTA.match(linie[j])):
+        out.append((j, m.group(1).strip()))
+        j += 1
+    return out
+
+
+def _decyzje(linie: list[str]) -> tuple[int, list[str], set[int]]:
+    """Sekcje „Czeka na Ciebie”, „Decyzje dla …”, „Do decyzji”: liczba pytań, ich treść (bez odnośnika „(z B-…/n)”)
+    i linie sekcji (nagłówek z punktami: widok pokazuje pytania nad treścią, więc w szczegółach ich nie powtarza)."""
+    ile, pytania, linie_sekcji = 0, [], set()
+    for i, surowa in enumerate(linie):
+        if LISTA.match(surowa):
+            continue
+        czysta = _czysc(surowa)
+        et = _etykieta(czysta, _naglowek(surowa, czysta))
+        if not et or not DECYZJE.match(et[0]):
+            continue
+        _, n, w = et
+        punkty = _w_liscie(linie, i)
+        wprost = re.sub(r"^[*_\s]+", "", surowa.split(":", 1)[1]).strip() if w and ":" in surowa else ""
+        nowe = [t for _, t in punkty] or ([wprost] if wprost else [])
+        ile += int(re.match(r"\d+", n).group()) if _liczba_w_nawiasie(n) else len(nowe)
+        pytania += [ODNOSNIK.sub("", t) for t in nowe]
+        linie_sekcji |= {i, *(j for j, _ in punkty)}
+    return ile, pytania[:PYTANIA_MAKS], linie_sekcji
+
+
+def _krotka(et: tuple[str, str, str]) -> bool:
+    _, n, w = et
+    return bool(w and (len(w.split()) <= 3 or len(w) <= 24)) or (not w and _liczba_w_nawiasie(n))
+
+
+def _sedno(linie: list[str]) -> tuple[str, set[int]]:
+    """Pierwsze zdanie, które coś mówi (bez tytułu „Raport …”, powitania i samego nagłówka); pierwsza linia z samych
+    krótkich „Etykieta: wartość” daje sedno z nich; raport z samych sekcji: pierwszy punkt pierwszej listy."""
+    krotkie, uzyte = [], set()
+    for i, surowa in enumerate(linie):
+        if _pomin(surowa):
+            continue
+        if li := LISTA.match(surowa):
+            if krotkie:
+                break
+            if z := _czysc(li.group(1)):
+                return _przytnij(z), uzyte
+            continue
+        czysta = _czysc(surowa)
+        if not czysta or _naglowek(surowa, czysta):
+            continue
+        for z in ZDANIA.split(czysta):
+            z = z.strip()
+            if z.endswith(":") or (TYTUL.match(z) and len(z.split()) <= 8):
+                continue
+            et = _etykieta(z)
+            if et and _krotka(et):
+                krotkie.append(z.rstrip("."))
+                uzyte.add(i)
+                continue
+            if len(re.findall(r"[^\W\d_]{2,}", z)) < 2:                     # „1.”, „!”: nie zdanie
+                continue
+            if krotkie:
+                break
+            uzyte.add(i)
+            return _przytnij(z), uzyte
+        if krotkie:
+            break
+    if krotkie:
+        return _przytnij(" · ".join(krotkie)), uzyte
+    return _przytnij(next((c for c in map(_czysc, linie) if c), "")), uzyte
+
+
+def _punkty(linie: list[str], pomin: set[int]) -> list[dict]:
+    """Linie „Etykieta: wartość” i nagłówki sekcji: krótka wartość, liczba z nawiasu, pierwsza fraza albo liczba
+    punktów listy pod nagłówkiem."""
+    out, widziane = [], set()
+    for i, surowa in enumerate(linie):
+        if i in pomin or _pomin(surowa) or LISTA.match(surowa):
+            continue
+        czysta = _czysc(surowa)
+        naglowek = _naglowek(surowa, czysta)
+        for z in [czysta] if naglowek else ZDANIA.split(czysta):
+            et = _etykieta(z.strip(), naglowek)
+            if not et or DECYZJE.match(et[0]) or len(et[0].split()) > 4 or "," in et[0]:
+                continue
+            e, n, w = et
+            z_nawiasu = _liczba_w_nawiasie(n)
+            wartosc = (_krotko(n.split(":")[0]) if z_nawiasu else _krotko(w) if w
+                       else str(len(_w_liscie(linie, i)) or ""))
+            etykieta = e + (f" ({n})" if n and not z_nawiasu and len(n) <= 16 else "")
+            if not wartosc or wartosc.startswith(("/", "~/")) or etykieta.lower() in widziane:
+                continue
+            widziane.add(etykieta.lower())
+            out.append({"etykieta": etykieta, "wartosc": wartosc})
+            if len(out) >= PUNKTY_MAKS:
+                return out
+    return out
+
+
+def _blok(linie: list[str]) -> tuple[str, list[dict], int] | None:
+    """Blok konwencji na początku raportu: (sedno, punkty, numer pierwszej linii szczegółów) albo None."""
+    i = 0
+    while i < len(linie) and not linie[i].strip():
+        i += 1
+    m = BLOK_SEDNO.match(_bez_md(linie[i])) if i < len(linie) else None
+    if not m or not _bez_md(m.group(1)):
+        return None
+    sedno, punkty, i = _bez_md(m.group(1)), [], i + 1
+    while i < len(linie) and len(punkty) < PUNKTY_MAKS:
+        s = _bez_md(linie[i])
+        if p := BLOK_PUNKT.match(s):
+            punkty.append({"etykieta": p.group(1).strip(), "wartosc": p.group(2).strip()})
+        elif s:
+            break
+        i += 1
+    while i < len(linie) and not linie[i].strip():
+        i += 1
+    return sedno, punkty, i
+
+
+def streszczenie(tekst: str, blad: bool = False) -> dict:
+    """{sedno, punkty, stan, decyzje, pytania, od, pomin} raportu (od: numer linii, od której idą szczegóły, 0 bez
+    bloku; pomin: linie sekcji decyzji, które widok pokazuje jako pytania)."""
+    linie = str(tekst or "").strip().splitlines()
+    blok = _blok(linie)
+    od = blok[2] if blok else 0
+    decyzje, pytania, sekcje = _decyzje(linie[od:])
+    if blad:
+        bledy = [c for c in (_czysc(x).strip("`").strip() for x in reversed(linie)) if c and not c.startswith("Traceback")]
+        sedno, punkty = _przytnij(bledy[0] if bledy else _czysc(linie[0]) if linie else ""), []
+    elif blok:
+        sedno, punkty = blok[0], blok[1]
+    else:
+        sedno, uzyte = _sedno(linie)
+        punkty = _punkty(linie, uzyte | sekcje)
+    stan = ("problem" if blad or PROBLEM.match(sedno) else "decyzja" if decyzje
+            else "ok" if SUKCES.search(sedno) else "info")
+    return {"sedno": sedno, "punkty": punkty, "stan": stan, "decyzje": decyzje, "pytania": pytania, "od": od,
+            "pomin": sorted(i + od for i in sekcje) if pytania else []}
+
+
+def _zapis_streszczenia(tekst: str, blad: bool) -> str:
+    return json.dumps({"w": WERSJA_STRESZCZENIA, **streszczenie(tekst, blad)}, ensure_ascii=False)
+
+
+def _do_widoku(w: dict, granica: float) -> dict:
+    """Wiersz archiwum dla GET /raporty: pola streszczenia obok treści; `szczegoly` = treść bez bloku SEDNO i bez sekcji
+    decyzji (widok pokazuje pytania osobno), tylko gdy różni się od `tekst`; `tekst` zostaje cały do kopiowania."""
+    s = w["streszczenie"]
+    out = {k: v for k, v in w.items() if k != "streszczenie"}
+    out.update(blad=bool(w["blad"]), nowy=w["ts"] > granica,
+               **{k: s[k] for k in ("sedno", "punkty", "stan", "decyzje", "pytania")})
+    if s.get("od") or s.get("pomin"):
+        pomin, linie = set(s.get("pomin") or ()), str(w["tekst"]).strip().splitlines()
+        tresc = "\n".join(x for i, x in enumerate(linie) if i >= s["od"] and i not in pomin)
+        out["szczegoly"] = re.sub(r"\n{3,}", "\n\n", tresc).strip()
+    return out
+
+
 class Archiwum:
     def __init__(self, dane: Path | str, plik: Path | str, *, utajnij: Callable[[str], str] | None = None,
                  zegar: Callable[[], float] = time.time):
@@ -101,8 +351,24 @@ class Archiwum:
             db = sqlite3.connect(self.plik, timeout=5, check_same_thread=False)
             db.row_factory = sqlite3.Row
             db.executescript(SCHEMAT)
+            # kolumna streszczenia (3.12) dochodzi przy otwarciu, także do archiwum sprzed niej
+            if "streszczenie" not in {k[1] for k in db.execute("PRAGMA table_info(raporty)")}:
+                db.execute("ALTER TABLE raporty ADD COLUMN streszczenie TEXT")
+                db.commit()
             self._db = db
         return self._db
+
+    def _streszczenie(self, db, w: dict) -> dict:
+        """Streszczenie wiersza z kolumny; stary wiersz (bez niej albo z inną wersją) liczy i zapisuje teraz."""
+        try:
+            s = json.loads(w.get("streszczenie") or "{}")
+        except ValueError:
+            s = {}
+        if s.get("w") != WERSJA_STRESZCZENIA:
+            zapis = _zapis_streszczenia(w["tekst"], bool(w["blad"]))
+            db.execute("UPDATE raporty SET streszczenie = ? WHERE id = ?", (zapis, w["id"]))
+            s = json.loads(zapis)
+        return s
 
     def _przeczytane_do(self, db) -> float:
         r = db.execute("SELECT wartosc FROM stan WHERE klucz = 'przeczytane_do'").fetchone()
@@ -152,10 +418,11 @@ class Archiwum:
                     db.execute("INSERT OR IGNORE INTO widziane (id) VALUES (?)", (rid,))
                     if r is None:
                         continue
+                    tekst = self.utajnij(r["tekst"])[:TEKST_MAKS]
                     wpis = {"id": rid, "profil": profil, "rodzaj": kat.name, "nazwa": r["nazwa"] or kat.name, "ts": ts,
-                            "tekst": self.utajnij(r["tekst"])[:TEKST_MAKS], "blad": r["blad"]}
-                    db.execute("INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad) "
-                               "VALUES (:id, :profil, :rodzaj, :nazwa, :ts, :tekst, :blad)", wpis)
+                            "tekst": tekst, "blad": r["blad"], "streszczenie": _zapis_streszczenia(tekst, r["blad"])}
+                    db.execute("INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie) "
+                               "VALUES (:id, :profil, :rodzaj, :nazwa, :ts, :tekst, :blad, :streszczenie)", wpis)
                     nowe.append(wpis)
                 db.commit()
                 self._katalogi[str(kat)] = znak
@@ -204,6 +471,8 @@ class Archiwum:
             sql = "SELECT * FROM raporty" + (f" WHERE {' AND '.join(gdzie)}" if gdzie else "") + \
                 " ORDER BY ts DESC, id DESC LIMIT ?"
             wiersze = [dict(r) for r in db.execute(sql, [*arg, limit + 1])]
+            wiersze = [{**w, "streszczenie": self._streszczenie(db, w)} for w in wiersze]
+            db.commit()
             granica = self._przeczytane_do(db)
             rodzaje = [{"rodzaj": r["rodzaj"], "nazwa": r["nazwa"], "liczba": r["liczba"], "ostatni": r["ostatni"]}
                        for r in db.execute("SELECT rodzaj, nazwa, COUNT(*) AS liczba, MAX(ts) AS ostatni FROM raporty "
@@ -221,7 +490,7 @@ class Archiwum:
                     sasiedzi["nastepny"] = db.execute(f"SELECT MIN(ts) FROM raporty WHERE ts >= ?{warunek}",
                                                       [float(przed), *tyl]).fetchone()[0]
         dalej = wiersze[limit - 1]["ts"] if len(wiersze) > limit else None
-        raporty = [{**w, "blad": bool(w["blad"]), "nowy": w["ts"] > granica} for w in wiersze[:limit]]
+        raporty = [_do_widoku(w, granica) for w in wiersze[:limit]]
         return {"raporty": raporty, "rodzaje": rodzaje, "nieprzeczytane": nieprzeczytane, "przeczytane_do": granica,
                 "dalej": dalej, **sasiedzi}
 

@@ -1,19 +1,23 @@
-// Aktualizacje (#/aktualizacje[/<dzień>][/<rodzaj>], docs/HQ.md „Aktualizacje”): raporty rutyn floty (brief, patrol,
-// przegląd tygodnia, świeżość wiedzy, nowe wersje, rutyny agentów) dzień po dniu. Szeroko: raporty wybranego dnia,
-// obok mały kalendarz miesiąca (kropki w kolorach rodzajów, pogrubione dni z nowymi raportami) i lista rodzajów
-// jako filtr; telefon: data z ‹ › u góry, kalendarz pod przyciskiem, rodzaje w jednym przewijanym rzędzie. Bez dnia
-// w adresie widok otwiera ostatni dzień z raportami; ‹ › i strzałki ←/→ skaczą po dniach z raportami (serwer podaje
-// sąsiednie). „Odpowiedz” otwiera rozmowę z rozmówcą profilu rutyny (Jarvo: temat JARVO) z cytatem raportu w polu
-// wiadomości. Dzień obejrzany bez filtra oznacza raporty jako przeczytane (licznik przy „Aktualizacje” w pasku).
-// Nowy raport (zdarzenie `raporty.nowe`) odświeża kalendarz i dzień. Dane: GET /raporty, GET /raporty/kalendarz.
-// Pakiet `raporty` (ten plik) ładuje się dopiero po wejściu w widok; style w bloku „@@pakiet raporty” style.css.
+// Aktualizacje (#/aktualizacje[/<dzień>][/<rodzaj>], docs/HQ.md „Aktualizacje”): raporty rutyn floty dzień po dniu,
+// najpierw pod telefon. Góra dnia: rodzaje rutyn w jednym rzędzie przewijanym w bok (filtr) i trzy liczniki („Czeka na
+// Ciebie”, „Problemy”, „Raporty”; dotknięcie filtruje dzień po stanie). Raport pokazuje streszczenie z zaplecza
+// (raporty.py: sedno, punkty, stan, decyzje, pytania): zwinięty to kolor i nazwa rutyny, godzina, znaczek stanu, sedno
+// dużym tekstem, punkty „etykieta: wartość”, a przy stanie „decyzja” pytania do odpowiedzi; „Całość” rozwija pełną treść
+// w miejscu. Kilka raportów tej samej rutyny w dniu: widać najnowszy, reszta pod „+N wcześniejszych”; raporty z decyzją
+// i problemem idą na górę dnia. Szeroko (≥ 1024 px): lista zwiniętych raportów po lewej, pełna treść wybranego po prawej.
+// Kalendarz miesiąca pod przyciskiem z datą; ‹ › i strzałki ←/→ skaczą po dniach z raportami (serwer podaje sąsiednie),
+// bez dnia w adresie widok otwiera ostatni dzień z raportami. „Odpowiedz” otwiera rozmowę z rozmówcą profilu rutyny
+// (Jarvo: temat JARVO) z cytatem raportu w polu wiadomości. Dzień obejrzany bez filtra oznacza raporty jako przeczytane
+// (licznik przy „Aktualizacje” w pasku). Nowy raport (zdarzenie `raporty.nowe`) odświeża kalendarz i dzień.
+// Dane: GET /raporty, GET /raporty/kalendarz. Pakiet `raporty` (ten plik) ładuje się dopiero po wejściu w widok; style
+// w bloku „@@pakiet raporty” style.css.
 
 // Teksty widoku w obu językach idą z pakietem (28.11: poza rdzeniem, budżet gzip); w rdzeniu (04-i18n.js) zostaje nazwa
 // w pasku („rap.tytul”), licznik nowych („rap.nowe”) i znacznik rutyny na osi rozmowy („rap.rutyna”)
 Object.assign(SLOWNIK.pl, {
   "rap.filtr": "Rodzaj raportu", "rap.wszystkie": "Wszystkie", "rap.nowy": "nowy", "rap.blad": "rutyna się nie udała",
   "rap.odpowiedz": "Odpowiedz", "rap.odpowiedz_tip": "Otwiera rozmowę z: {kto}, z cytatem tego raportu w polu wiadomości",
-  "rap.calosc": "Pokaż całość", "rap.zwin": "Zwiń",
+  "rap.calosc": "Całość", "rap.zwin": "Zwiń",
   "rap.pusto": "Jeszcze nie ma raportów. Pierwszy przyjdzie z najbliższą rutyną.",
   "rap.dzien_pusto": "Tego dnia nie było raportów.", "rap.dzien_pusto_rodzaj": "Tego dnia nie było raportów tego rodzaju.",
   "rap.najnowsze": "Najnowsze", "rap.najnowsze_tip": "Ostatni dzień z raportami",
@@ -21,11 +25,16 @@ Object.assign(SLOWNIK.pl, {
   "rap.kalendarz": "Kalendarz",
   "rap.w_dniu": { one: "{n} raport", few: "{n} raporty", many: "{n} raportów", other: "{n} raportu" },
   "rap.cytat": "Odpowiadam na",
+  "rap.liczniki": "Stan dnia", "rap.czeka": "Czeka na Ciebie", "rap.problemy": "Problemy", "rap.raporty": "Raporty",
+  "rap.stan_problem": "Problem", "rap.stan_ok": "OK", "rap.pytania": "Pytania do odpowiedzi",
+  "rap.decyzje": { one: "{n} decyzja", few: "{n} decyzje", many: "{n} decyzji", other: "{n} decyzji" },
+  "rap.wczesniejsze": { one: "+{n} wcześniejszy", few: "+{n} wcześniejsze", many: "+{n} wcześniejszych", other: "+{n} wcześniejszego" },
+  "rap.wczesniejsze_zwin": "Zwiń wcześniejsze", "rap.filtr_pusto": "Tego dnia nic w tym stanie.",
 });
 Object.assign(SLOWNIK.en, {
   "rap.filtr": "Report type", "rap.wszystkie": "All", "rap.nowy": "new", "rap.blad": "routine failed",
   "rap.odpowiedz": "Reply", "rap.odpowiedz_tip": "Opens the conversation with {kto}, with this report quoted in the message box",
-  "rap.calosc": "Show all", "rap.zwin": "Collapse",
+  "rap.calosc": "Full report", "rap.zwin": "Collapse",
   "rap.pusto": "No reports yet. The first one arrives with the next routine.",
   "rap.dzien_pusto": "No reports on this day.", "rap.dzien_pusto_rodzaj": "No reports of this type on this day.",
   "rap.najnowsze": "Latest", "rap.najnowsze_tip": "Last day with reports",
@@ -33,11 +42,15 @@ Object.assign(SLOWNIK.en, {
   "rap.kalendarz": "Calendar",
   "rap.w_dniu": { one: "{n} report", other: "{n} reports" },
   "rap.cytat": "Replying to",
+  "rap.liczniki": "Day status", "rap.czeka": "Waiting for you", "rap.problemy": "Problems", "rap.raporty": "Reports",
+  "rap.stan_problem": "Problem", "rap.stan_ok": "OK", "rap.pytania": "Questions to answer",
+  "rap.decyzje": { one: "{n} decision", other: "{n} decisions" },
+  "rap.wczesniejsze": { one: "+{n} earlier", other: "+{n} earlier" },
+  "rap.wczesniejsze_zwin": "Hide earlier", "rap.filtr_pusto": "Nothing in this state on this day.",
 });
 
-const RAPORT_ZWINIETY = 1600;           // dłuższy raport pokazuje się zwinięty (fragment i „Pokaż całość”)
 const DZIEN_MAKS = 100;                 // raportów jednego dnia na jedną odpowiedź (rutyny dają kilka dziennie)
-// poranny brief to główny raport dnia: pierwszy na liście dnia i w filtrach, reszta od najnowszej
+// poranny brief to główny raport dnia: pierwszy na liście dnia (po decyzjach i problemach) i w filtrach
 const RODZAJ_GLOWNY = "jarvo-daily-brief";
 const briefNajpierw = (lista, klucz) => lista.slice().sort((a, b) => (klucz(b) === RODZAJ_GLOWNY) - (klucz(a) === RODZAJ_GLOWNY));
 
@@ -164,36 +177,144 @@ function odpowiedzNaRaport(r, rozmowca) {
   Trasa.idz({ widok: "rozmowca", rozmowca: rozmowca.klucz });
 }
 
+// ------------------------------------------------------------------------------------------------- dzień (czyste)
+// stan raportu ze streszczenia zaplecza (raporty.py): decyzja, problem, ok, info; bez streszczenia z flagi błędu
+const stanRaportu = (r) => r.stan || (r.blad ? "problem" : "info");
+const WAGA_STANU = { decyzja: 0, problem: 1 };
+// raporty dnia → grupy rutyn [{rodzaj, r: najnowszy, starsze: [...]}]: raport z decyzją i problemem na górze dnia,
+// potem poranny brief, potem od najnowszej rutyny; stan grupy to stan jej najnowszego raportu
+function grupyDnia(raporty) {
+  const mapa = new Map();
+  for (const r of (raporty || []).slice().sort((a, b) => b.ts - a.ts)) {
+    const g = mapa.get(r.rodzaj);
+    if (g) g.starsze.push(r);
+    else mapa.set(r.rodzaj, { rodzaj: r.rodzaj, r, starsze: [] });
+  }
+  const waga = (g) => WAGA_STANU[stanRaportu(g.r)] ?? 2;
+  return [...mapa.values()].sort((a, b) => waga(a) - waga(b)
+    || (b.rodzaj === RODZAJ_GLOWNY) - (a.rodzaj === RODZAJ_GLOWNY) || b.r.ts - a.r.ts);
+}
+// liczniki góry dnia: decyzje czekające w najnowszych raportach rutyn, rutyny z problemem, wszystkie raporty dnia
+function licznikiDnia(grupy) {
+  let decyzje = 0, problemy = 0, raporty = 0;
+  for (const g of grupy) {
+    const s = stanRaportu(g.r);
+    if (s === "decyzja") decyzje += Math.max(1, g.r.decyzje || 0);
+    if (s === "problem") problemy += 1;
+    raporty += 1 + g.starsze.length;
+  }
+  return { decyzje, problemy, raporty };
+}
+// wartość punktu z wyróżnionymi liczbami: [{t, liczba}]
+function czesciLiczb(tekst) {
+  const s = String(tekst ?? ""), out = [];
+  let i = 0;
+  for (const m of s.matchAll(/[+-]?\d+(?:[.,:/]\d+)*%?/g)) {
+    if (m.index > i) out.push({ t: s.slice(i, m.index), liczba: false });
+    out.push({ t: m[0], liczba: true });
+    i = m.index + m[0].length;
+  }
+  if (i < s.length) out.push({ t: s.slice(i), liczba: false });
+  return out;
+}
+
 // ------------------------------------------------------------------------------------------------- raport
-// React.memo: przełączenie kalendarza, „Całość” w innym raporcie czy odświeżenie dnia nie składa od nowa każdego raportu
-// (testy node mają React bez memo)
-const Raport = (React.memo || ((f) => f))(function RaportW({ r, rozmowca, kolor }) {
-  const dlugi = (r.tekst || "").length > RAPORT_ZWINIETY;
-  const [caly, setCaly] = useState(!dlugi);
+function ZnakStanuRaportu({ r }) {
+  const s = stanRaportu(r);
+  if (s === "decyzja") return html`<span class="j-rap-stan is-decyzja">${T("rap.decyzje", { n: Math.max(1, r.decyzje || 0) })}</span>`;
+  if (s === "problem") return html`<span class="j-rap-stan is-problem" title=${T("rap.blad")}><${Ikona} n="alert" r=${14}/>${T("rap.stan_problem")}</span>`;
+  if (s === "ok") return html`<span class="j-rap-stan is-ok"><${Ikona} n="check" r=${14}/>${T("rap.stan_ok")}</span>`;
+  return null;
+}
+
+const NaglowekRaportu = ({ r, id }) => html`<header class="j-rap-r-g">
+  <h3 id=${id}>${r.nazwa}</h3>
+  <time datetime=${new Date(r.ts * 1000).toISOString()} title=${`${Czas.data(r.ts)}, ${Czas.godzina(r.ts)}`}>${Czas.godzina(r.ts)}</time>
+  ${r.nowy && html`<span class="j-rap-nowy">${T("rap.nowy")}</span>`}
+  <${ZnakStanuRaportu} r=${r}/>
+</header>`;
+
+// punkty streszczenia: etykieta małym tekstem, wartość mocno, liczby wyróżnione
+function Punkty({ punkty }) {
+  if (!punkty || !punkty.length) return null;
+  return html`<dl class="j-rap-punkty">${punkty.map((p, i) => html`<div key=${i}><dt>${p.etykieta}</dt>
+    <dd>${czesciLiczb(p.wartosc).map((c, j) => (c.liczba ? html`<b key=${j}>${c.t}</b>` : c.t))}</dd></div>`)}</dl>`;
+}
+
+// pytania raportu, który czeka na decyzję: widoczne bez rozwijania (styl decyzji z pełnej treści)
+const Pytania = ({ r }) => (stanRaportu(r) === "decyzja" && (r.pytania || []).length
+  ? html`<section class="j-rap-r-t j-rap-pytania" aria-label=${T("rap.pytania")}>
+      <${TrescMd} klasa="j-msg-t" tekst=${ukladRaportu(r.pytania.map((p, i) => `${i + 1}. ${p}`).join("\n"))}/></section>`
+  : null);
+
+const TrescRaportu = ({ r }) => html`<div class="j-rap-r-t"><${TrescMd} tekst=${ukladRaportu(r.szczegoly ?? r.tekst)} klasa="j-msg-t"/></div>`;
+
+function useKopiuj(tekst) {
   const [ok, setOk] = useState(false);
   const kopiuj = async () => {
-    try { await copyText(r.tekst); setOk(true); setTimeout(() => setOk(false), 1500); } catch (e) { Komunikaty.pokaz(e.message || String(e), { rodzaj: "blad" }); }
+    try { await copyText(tekst); setOk(true); setTimeout(() => setOk(false), 1500); } catch (e) { Komunikaty.pokaz(e.message || String(e), { rodzaj: "blad" }); }
   };
-  const kto = rozmowca ? nazwaRozmowcy(rozmowca) : "";
-  return html`<article class=${cx("j-rap-r", r.nowy && "is-nowy", r.blad && "is-blad", !caly && "is-zwiniety")} data-raport=${r.id}
-      style=${{ "--j-rap-kolor": kolor }} aria-labelledby=${`j-rap-r-${r.id}`}>
-    <header class="j-rap-r-g">
-      <i class="j-rap-kropka" aria-hidden="true"></i>
-      <h3 id=${`j-rap-r-${r.id}`}>${r.nazwa}</h3>
-      <time datetime=${new Date(r.ts * 1000).toISOString()} title=${`${Czas.data(r.ts)}, ${Czas.godzina(r.ts)}`}>${Czas.godzina(r.ts)}</time>
-      ${r.nowy && html`<span class="j-rap-nowy">${T("rap.nowy")}</span>`}
-      ${r.blad && html`<span class="j-tag is-blad"><${Ikona} n="alert" r=${12}/>${T("rap.blad")}</span>`}
-    </header>
-    <div class="j-rap-r-t"><${TrescMd} tekst=${ukladRaportu(r.tekst)} klasa="j-msg-t"/></div>
+  return html`<${Przycisk} rodzaj="cichy" ikona=${ok ? "check" : "copy"} etykieta=${T(ok ? "md.skopiowano" : "msg.kopiuj")} klasa="j-rap-kopiuj" onClick=${kopiuj}/>`;
+}
+
+const PrzyciskOdpowiedz = ({ r, rozmowca }) => rozmowca && html`<${Przycisk} rodzaj="glowny" ikona="turn" data-odpowiedz=""
+  etykieta=${T("rap.odpowiedz_tip", { kto: nazwaRozmowcy(rozmowca) })} onClick=${() => odpowiedzNaRaport(r, rozmowca)}>${T("rap.odpowiedz")}</${Przycisk}>`;
+
+// Raport zwinięty (sedno, punkty, pytania przy decyzji); „Całość” rozwija treść w miejscu, a szeroko wybiera raport do
+// prawej kolumny. Starsze raporty tej rutyny z dnia pod „+N wcześniejszych”. React.memo: przełączenie kalendarza czy
+// odświeżenie dnia nie składa od nowa każdego raportu (testy node mają React bez memo).
+const Raport = (React.memo || ((f) => f))(function RaportW({ r, rozmowca, kolor, szeroki, wybranyId, onWybierz, starsze }) {
+  const [caly, setCaly] = useState(false);
+  const [wczesniejsze, setWczesniejsze] = useState(false);
+  const kopiuj = useKopiuj(r.tekst);
+  const id = `j-rap-r-${r.id}`, wybrany = szeroki && wybranyId === r.id, rozwiniety = caly && !szeroki;
+  const wybierz = (e) => { if (szeroki && !e.target.closest("button, a")) onWybierz(r.id); };
+  return html`<article class=${cx("j-rap-r", `is-${stanRaportu(r)}`, r.nowy && "is-nowy", rozwiniety && "is-caly", wybrany && "is-wybrany")}
+      data-raport=${r.id} style=${{ "--j-rap-kolor": kolor }} aria-labelledby=${id} onClick=${wybierz}>
+    <${NaglowekRaportu} r=${r} id=${id}/>
+    <p class="j-rap-sedno">${r.sedno || r.nazwa}</p>
+    <${Punkty} punkty=${r.punkty}/>
+    ${!szeroki && html`<${Pytania} r=${r}/>`}
+    ${rozwiniety && html`<${TrescRaportu} r=${r}/>`}
     <footer class="j-rap-r-s">
-      ${rozmowca && html`<${Przycisk} rodzaj="glowny" maly ikona="turn" data-odpowiedz=""
-        etykieta=${T("rap.odpowiedz_tip", { kto })} onClick=${() => odpowiedzNaRaport(r, rozmowca)}>${T("rap.odpowiedz")}</${Przycisk}>`}
-      ${dlugi && html`<button type="button" class="j-link" aria-expanded=${String(caly)} onClick=${() => setCaly(!caly)}>
-        ${T(caly ? "rap.zwin" : "rap.calosc")}</button>`}
-      <${Przycisk} rodzaj="cichy" maly ikona=${ok ? "check" : "copy"} etykieta=${T(ok ? "md.skopiowano" : "msg.kopiuj")} klasa="j-rap-kopiuj" onClick=${kopiuj}/>
+      <button type="button" class="j-rap-calosc" aria-expanded=${szeroki ? undefined : String(caly)} aria-pressed=${szeroki ? String(wybrany) : undefined}
+        onClick=${() => (szeroki ? onWybierz(r.id) : setCaly(!caly))}>${T(rozwiniety ? "rap.zwin" : "rap.calosc")}
+        <${Ikona} n=${szeroki ? "right" : "down"} r=${16} klasa="j-rap-calosc-i"/></button>
+      ${!szeroki && html`<${PrzyciskOdpowiedz} r=${r} rozmowca=${rozmowca}/>`}
+      ${!szeroki && kopiuj}
     </footer>
+    ${starsze && starsze.length > 0 && html`<div class="j-rap-starsze">
+      <button type="button" class="j-rap-starsze-b" aria-expanded=${String(wczesniejsze)} onClick=${() => setWczesniejsze(!wczesniejsze)}>
+        ${wczesniejsze ? T("rap.wczesniejsze_zwin") : T("rap.wczesniejsze", { n: starsze.length })}</button>
+      ${wczesniejsze && starsze.map((s) => html`<${Raport} key=${s.id} r=${s} rozmowca=${rozmowca} kolor=${kolor} szeroki=${szeroki}
+        wybranyId=${wybranyId} onWybierz=${onWybierz}/>`)}
+    </div>`}
   </article>`;
 });
+
+// szeroko: pełna treść wybranego raportu w prawej kolumnie
+function RaportPelny({ r, rozmowca, kolor }) {
+  const kopiuj = useKopiuj(r.tekst);
+  return html`<article class=${cx("j-rap-pelny", `is-${stanRaportu(r)}`)} style=${{ "--j-rap-kolor": kolor }} aria-labelledby="rap-pelny-tytul" aria-live="polite">
+    <${NaglowekRaportu} r=${r} id="rap-pelny-tytul"/>
+    <p class="j-rap-sedno">${r.sedno || r.nazwa}</p>
+    <${Punkty} punkty=${r.punkty}/>
+    <${Pytania} r=${r}/>
+    <footer class="j-rap-r-s"><${PrzyciskOdpowiedz} r=${r} rozmowca=${rozmowca}/>${kopiuj}</footer>
+    <${TrescRaportu} r=${r}/>
+  </article>`;
+}
+
+// trzy liczniki góry dnia; dotknięcie filtruje dzień po stanie („Raporty” zdejmuje filtr)
+function Liczniki({ liczniki, filtr, ustaw }) {
+  const pozycje = [["decyzja", "rap.czeka", liczniki.decyzje], ["problem", "rap.problemy", liczniki.problemy], [null, "rap.raporty", liczniki.raporty]];
+  return html`<div class="j-rap-liczniki" role="group" aria-label=${T("rap.liczniki")}>
+    ${pozycje.map(([stan, klucz, n]) => html`<button type="button" key=${klucz} class=${cx("j-rap-licznik", stan && `is-${stan}`, n > 0 && "is-ma")}
+      aria-pressed=${String(filtr === stan)} disabled=${!!stan && !n && filtr !== stan} onClick=${() => ustaw(filtr === stan ? null : stan)}>
+      <b>${n}</b><span>${T(klucz)}</span></button>`)}
+  </div>`;
+}
+
 
 // „Listopad 2026”: nagłówek kalendarza miesiąca (Aktualizacje i Oś floty)
 const tytulMiesiaca = (rok, miesiac) => formatDnia(isPL() ? "pl-PL" : "en-GB", { month: "long", year: "numeric" })
@@ -228,8 +349,14 @@ function Kalendarz({ miesiac, wybrany, dni, rodzaj, idzDo, dzis, kolory }) {
   </div>`;
 }
 
-// filtr rodzaju: zostaje na wybranym dniu, gdy ten dzień ma raport tego rodzaju; inaczej idzie na ostatni dzień rodzaju
+// filtr rodzaju (jeden rząd przewijany w bok): zostaje na wybranym dniu, gdy ten dzień ma raport tego rodzaju; inaczej
+// idzie na ostatni dzień rodzaju. Wybrany rodzaj wjeżdża w widok rzędu.
 function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
+  const ul = useRef(null);
+  useEffect(() => {
+    const el = ul.current && ul.current.querySelector("[aria-current]");
+    if (el && el.parentElement.offsetLeft) ul.current.scrollLeft = Math.max(0, el.parentElement.offsetLeft - 16);
+  }, [rodzaj]);
   const razem = rodzaje.reduce((n, x) => n + x.liczba, 0);
   const pozycja = (wartosc, nazwa, liczba) => {
     const tu = (rodzaj || null) === wartosc;
@@ -237,7 +364,7 @@ function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
       class=${cx("j-rap-f", tu && "is-aktywny")} style=${wartosc ? { "--j-rap-kolor": kolory[wartosc] } : undefined}>
       <i class=${cx("j-rap-kropka", !wartosc && "is-wszystkie")} aria-hidden="true"></i><span>${nazwa}</span><small>${liczba}</small></a></li>`;
   };
-  return html`<nav class="j-rap-rodzaje" aria-label=${T("rap.filtr")}><ul>
+  return html`<nav class="j-rap-rodzaje" aria-label=${T("rap.filtr")}><ul ref=${ul}>
     ${pozycja(null, T("rap.wszystkie"), razem)}${rodzaje.map((x) => pozycja(x.rodzaj, x.nazwa, x.liczba))}</ul></nav>`;
 }
 
@@ -265,7 +392,10 @@ function Aktualizacje({ trasa }) {
     const d0 = trasa.dzien || (kal.wczytany ? ostatniDzienRaportow(kal.rodzaje, rodzaj) || dzis : null);
     return (d0 && RAP_PAMIEC.dzien.get(`${d0}|${rodzaj || ""}`)) || { raporty: [], poprzedni: null, nastepny: null, laduje: true, blad: null, dzien: null };
   });
-  const [kalOtwarty, setKalOtwarty] = useState(false);       // telefon: kalendarz pod przyciskiem z datą
+  const [kalOtwarty, setKalOtwarty] = useState(false);       // kalendarz pod przyciskiem z datą
+  const [filtr, setFiltr] = useState(null);                  // licznik góry dnia: decyzja | problem | null
+  const [wybranyId, setWybranyId] = useState(null);          // szeroko: raport w prawej kolumnie
+  const szeroki = useMedia("(min-width: 1024px)");
   const zywy = useRef(true);
   const lista = useRef(null);
   useEffect(() => () => { zywy.current = false; }, []);
@@ -312,7 +442,7 @@ function Aktualizacje({ trasa }) {
     }
   };
   useEffect(() => { wczytajDzien(); }, [dzien, rodzaj, wersja]);
-  useEffect(() => { if (lista.current) lista.current.scrollTop = 0; }, [dzien, rodzaj]);
+  useEffect(() => { setFiltr(null); if (lista.current) lista.current.scrollTop = 0; }, [dzien, rodzaj]);
 
   const idzDo = (k, zastap = false) => { setKalOtwarty(false); Trasa.idz({ widok: "aktualizacje", dzien: k, rodzaj: rodzaj || undefined }, { zastap }); };
   const poprzedni = st.dzien === dzien && st.poprzedni ? kluczDnia(st.poprzedni) : null;
@@ -335,7 +465,11 @@ function Aktualizacje({ trasa }) {
   const dni = useMemo(() => dniKalendarza(kal.wpisy), [kal.wpisy]);
   const kolory = useMemo(() => koloryRodzajow(kal.rodzaje.map((x) => x.rodzaj).concat(st.raporty.map((r) => r.rodzaj))), [kal.rodzaje, st.raporty]);
   const rodzaje = useMemo(() => briefNajpierw(kal.rodzaje.slice().sort((a, b) => b.liczba - a.liczba || a.nazwa.localeCompare(b.nazwa)), (x) => x.rodzaj), [kal.rodzaje]);
-  const raportyDnia = useMemo(() => briefNajpierw(st.raporty, (r) => r.rodzaj), [st.raporty]);
+  const grupy = useMemo(() => grupyDnia(st.raporty), [st.raporty]);
+  const liczniki = useMemo(() => licznikiDnia(grupy), [grupy]);
+  const widoczne = filtr ? grupy.filter((g) => stanRaportu(g.r) === filtr) : grupy;
+  // szeroko: wybrany raport (także wcześniejszy z grupy) albo pierwszy widoczny
+  const wybrany = (szeroki && (widoczne.flatMap((g) => [g.r, ...g.starsze]).find((r) => r.id === wybranyId) || (widoczne[0] || {}).r)) || null;
   const rozmowcaRaportu = (r) => rozmowcy.find((x) => x.zaplecze === "hermes" && x.cel === r.profil) || null;
   const nd = dzien ? nazwaDnia(dzien) : null;
   const nowe = st.raporty.filter((r) => r.nowy).length;
@@ -349,28 +483,35 @@ function Aktualizacje({ trasa }) {
         ${trasa.dzien && trasa.dzien !== ostatni && html`<${Przycisk} rodzaj="cichy" maly klasa="j-rap-najnowsze" podpowiedz=${T("rap.najnowsze_tip")}
           onClick=${() => Trasa.idz({ widok: "aktualizacje", rodzaj: rodzaj || undefined })}>${T("rap.najnowsze")}</${Przycisk}>`}
         <${Przycisk} rodzaj="cichy" ikona="back" etykieta=${T("rap.poprzedni")} disabled=${!poprzedni} onClick=${() => idzDo(poprzedni)}/>
-        <button type="button" class="j-rap-data" aria-expanded=${String(kalOtwarty)} aria-controls="j-rap-bok" onClick=${() => setKalOtwarty(!kalOtwarty)}>
+        <button type="button" class="j-rap-data" aria-expanded=${String(kalOtwarty)} aria-controls="j-rap-kal" onClick=${() => setKalOtwarty(!kalOtwarty)}>
           <b>${nd.glowna}</b>${nd.pod && html`<small>${nd.pod}</small>`}<${Ikona} n="down" r=${14} klasa="j-rap-data-i"/></button>
         <${Przycisk} rodzaj="cichy" ikona="right" etykieta=${T("rap.nastepny")} disabled=${!nastepny} onClick=${() => idzDo(nastepny)}/>
       </div>`}
     </${NaglowekWidoku}>
-    <div class="j-rap-tresc" ref=${lista}><div class="j-rap-uklad">
-      <div class="j-rap-lista">
-        ${raportyDnia.map((r) => html`<${Raport} key=${r.id} r=${r} rozmowca=${rozmowcaRaportu(r)} kolor=${kolory[r.rodzaj]}/>`)}
-        ${st.blad && html`<p class="j-pasek-pusto" role="alert">${st.blad}
-          <button type="button" class="j-link" onClick=${() => wczytajDzien()}>${T("ui.ponow")}</button></p>`}
-        ${!st.blad && !st.laduje && !st.raporty.length && (pusto
-          ? html`<${Pusto} ikona="repeat" tytul=${T("rap.pusto")}/>`
-          : html`<${Pusto} ikona="repeat" tytul=${T(rodzaj ? "rap.dzien_pusto_rodzaj" : "rap.dzien_pusto")}>
-              ${ostatni && ostatni !== dzien && html`<button type="button" class="j-link" onClick=${() => Trasa.idz({ widok: "aktualizacje", rodzaj: rodzaj || undefined })}>${T("rap.najnowsze_tip")} →</button>`}
-            </${Pusto}>`)}
-        ${st.laduje && !st.raporty.length && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
-      </div>
-      <aside class=${cx("j-rap-bok", kalOtwarty && "is-otwarty")} id="j-rap-bok">
-        <${Kalendarz} miesiac=${miesiac} wybrany=${dzien} dni=${dni} rodzaj=${rodzaj} idzDo=${idzDo} dzis=${dzis} kolory=${kolory}/>
+    <div class="j-rap-tresc" ref=${lista}>
+      <div class="j-rap-gora">
+        ${kalOtwarty && html`<div class="j-rap-kal" id="j-rap-kal">
+          <${Kalendarz} miesiac=${miesiac} wybrany=${dzien} dni=${dni} rodzaj=${rodzaj} idzDo=${idzDo} dzis=${dzis} kolory=${kolory}/></div>`}
         ${rodzaje.length > 0 && html`<${Rodzaje} rodzaje=${rodzaje} rodzaj=${rodzaj} dzien=${trasa.dzien} rodzajeDnia=${(dni[dzien] || {}).rodzaje || []} kolory=${kolory}/>`}
-      </aside>
-    </div></div>
+        ${st.raporty.length > 0 && html`<${Liczniki} liczniki=${liczniki} filtr=${filtr} ustaw=${setFiltr}/>`}
+      </div>
+      <div class=${cx("j-rap-dzien", szeroki && "is-szeroki")}>
+        <div class="j-rap-lista">
+          ${widoczne.map((g) => html`<${Raport} key=${g.r.id} r=${g.r} starsze=${g.starsze} rozmowca=${rozmowcaRaportu(g.r)} kolor=${kolory[g.rodzaj]}
+            szeroki=${szeroki} wybranyId=${wybrany && wybrany.id} onWybierz=${setWybranyId}/>`)}
+          ${filtr && !widoczne.length && html`<p class="j-pasek-pusto">${T("rap.filtr_pusto")}</p>`}
+          ${st.blad && html`<p class="j-pasek-pusto" role="alert">${st.blad}
+            <button type="button" class="j-link" onClick=${() => wczytajDzien()}>${T("ui.ponow")}</button></p>`}
+          ${!st.blad && !st.laduje && !st.raporty.length && (pusto
+            ? html`<${Pusto} ikona="repeat" tytul=${T("rap.pusto")}/>`
+            : html`<${Pusto} ikona="repeat" tytul=${T(rodzaj ? "rap.dzien_pusto_rodzaj" : "rap.dzien_pusto")}>
+                ${ostatni && ostatni !== dzien && html`<button type="button" class="j-link" onClick=${() => Trasa.idz({ widok: "aktualizacje", rodzaj: rodzaj || undefined })}>${T("rap.najnowsze_tip")} →</button>`}
+              </${Pusto}>`)}
+          ${st.laduje && !st.raporty.length && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
+        </div>
+        ${wybrany && html`<${RaportPelny} key=${wybrany.id} r=${wybrany} rozmowca=${rozmowcaRaportu(wybrany)} kolor=${kolory[wybrany.rodzaj]}/>`}
+      </div>
+    </div>
   </section>`;
 }
 

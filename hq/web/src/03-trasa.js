@@ -157,3 +157,9 @@ function rozmowcaNaStart(got, telefon, widok, lista, ostatni) {
   if (telefon || widok !== "start" || poznanieOtwarte(got) || !lista.length) return null;
   return (lista.find((x) => x.klucz === ostatni) || lista[0]).klucz;
 }
+
+// dokąd prowadzi rozmówca (lista rozmówców, dok na telefonie, ⌘1–⌘4): agent z aplikacją z własną stroną (manifest
+// `strona`, 66-aplikacje.js AplStrona) otwiera się na niej (#/app/<agent>), jego rozmowa jest pod „Rozmowa” w aplikacji;
+// reszta (też aplikacja w rozmowie, bez `strona`) do swojej rozmowy
+const trasaRozmowcy = (r, aplikacje) => ((aplikacje || []).some((a) => a.agent === r.cel && a.strona)
+  ? { widok: "app", agent: r.cel } : { widok: "rozmowca", rozmowca: r.klucz });

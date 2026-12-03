@@ -143,16 +143,18 @@ function AwatarRozmowcy({ r, rozmiar = 34 }) {
     <i class=${`j-rk is-${stanRozmowcy(r)}`} aria-hidden="true"></i></span>`;
 }
 
+// rozmówca z aplikacją z własną stroną otwiera ją, reszta swoją rozmowę (trasaRozmowcy, 03-trasa.js)
 const otworzRozmowce = (r, fokus = true) => {
-  if (fokus) Fokus.odloz("kompozytor");
-  Trasa.idz({ widok: "rozmowca", rozmowca: r.klucz });
+  const t = trasaRozmowcy(r, sklep.stan().aplikacje);
+  if (fokus && t.widok === "rozmowca") Fokus.odloz("kompozytor");
+  Trasa.idz(t);
 };
 
 function ListaRozmowcow({ trasa }) {
   const rozmowcy = useSklep((s) => s.rozmowcy);
   const ref = useRef(null);
   if (!rozmowcy.length) return null;
-  const aktywny = rozmowcy.findIndex((r) => r.klucz === trasa.rozmowca);
+  const aktywny = rozmowcy.findIndex((r) => r.klucz === trasa.rozmowca || (trasa.widok === "app" && r.cel === trasa.agent));
   const wTabie = aktywny < 0 ? 0 : aktywny;
   const klawisz = (e) => {
     const el = [...ref.current.querySelectorAll('[role="option"]')];
@@ -230,12 +232,19 @@ function DokRozmowcow({ trasa }) {
   if (!rozmowcy.length) return null;
   const apl = (r) => aplikacje.find((a) => a.agent === r.cel);
   const zApl = rozmowcy.filter(apl).slice(0, 2);
-  const dok = rozmowcy.filter((r) => !zApl.includes(r)).slice(0, 5 - zApl.length).concat(zApl);
-  return html`<nav class="j-dok-rozm" aria-label=${T("rozm.sekcja")}>${dok.map((r) => {
+  // aplikacja z własną stroną nie ma belki panelu: pierwsze miejsce doku to menu (lista rozmów, Ustawienia)
+  const menu = trasa.widok === "app";
+  const dok = rozmowcy.filter((r) => !zApl.includes(r)).slice(0, 5 - zApl.length - (menu ? 1 : 0)).concat(zApl);
+  return html`<nav class="j-dok-rozm" aria-label=${T("rozm.sekcja")}>
+    ${menu && html`<button type="button" class="j-dok-menu" aria-label=${T("pasek.pokaz")} aria-controls="jarvo-pasek"
+      onClick=${() => sklep.zmien("pasek", (p) => ({ ...p, otwarty: true, zwiniety: false }))}><${Ikona} n="menu" r=${20}/><span>${T("dok.menu")}</span></button>`}
+    ${dok.map((r) => {
     const a = apl(r), nazwa = a ? (!isPL() && a.nazwa_en) || a.nazwa : nazwaRozmowcy(r);
-    return html`<a key=${r.klucz} href=${Trasa.zbuduj({ widok: "rozmowca", rozmowca: r.klucz })}
-      aria-current=${trasa.rozmowca === r.klucz ? "page" : undefined} aria-label=${`${nazwa}, ${slowoStanu(r)}`}
-      class=${cx(trasa.rozmowca === r.klucz && "is-aktywny")} style=${a ? { "--apl": a.akcent || "var(--j-uwaga)" } : undefined}>
+    const t = trasaRozmowcy(r, aplikacje);
+    const tu = t.widok === "app" ? trasa.widok === "app" && trasa.agent === r.cel : trasa.rozmowca === r.klucz;
+    return html`<a key=${r.klucz} href=${Trasa.zbuduj(t)}
+      aria-current=${tu ? "page" : undefined} aria-label=${`${nazwa}, ${slowoStanu(r)}`}
+      class=${cx(tu && "is-aktywny")} style=${a ? { "--apl": a.akcent || "var(--j-uwaga)" } : undefined}>
     ${a ? html`<span class="j-dok-apl-i" aria-hidden="true">${a.ikona}</span>` : html`<${AwatarRozmowcy} r=${r} rozmiar=${28}/>`}
     <span>${nazwa}</span><${LicznikPodagentow} klucz=${r.klucz}/>
     ${r.nieprzeczytane > 0 && html`<b class="j-rozm-licz" aria-hidden="true">${r.nieprzeczytane}</b>`}</a>`;

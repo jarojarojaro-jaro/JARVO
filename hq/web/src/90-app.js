@@ -208,7 +208,7 @@ function useSkrotyAplikacji() {
       // rozmówcy w stałej kolejności (centrum D7) i Mózg; działają też przy pisaniu
       ...[1, 2, 3, 4].map((n) => Skroty.dodaj({ komb: `Mod+${n}`, opis: `skroty.rozmowca_${n}`, wPolu: true, akcja: () => {
         const r = sklep.stan().rozmowcy[n - 1];
-        if (r) { Fokus.odloz("kompozytor"); Trasa.idz({ widok: "rozmowca", rozmowca: r.klucz }); }
+        if (r) otworzRozmowce(r);
       } })),
       Skroty.dodaj({ komb: "Mod+M", opis: "skroty.mozg", akcja: () => Trasa.idz({ widok: "mozg" }) }),
       Skroty.dodaj({ komb: "Alt+ArrowUp", opis: "skroty.poprzedni", akcja: () => doWatku(-1) }),
@@ -303,8 +303,9 @@ function AppJarvo() {
 // nowa całego wątku, nagłówek i pasek czytają stan same
 function WidokRozmowcy({ klucz }) {
   const watekId = useSklep((s) => { const r = s.rozmowcy.find((x) => x.klucz === klucz); return r ? r.watek_id || "" : null; });
-  // agent z aplikacją (app/app.json): jego rozmowa JEST aplikacją (66-aplikacje.js, pakiet „aplikacje”)
-  const apl = useSklep((s) => { const r = s.rozmowcy.find((x) => x.klucz === klucz); return r && s.aplikacje.some((a) => a.agent === r.cel) ? r.cel : null; });
+  // agent z aplikacją w rozmowie (app/app.json bez własnej strony): jego rozmowa JEST aplikacją (66-aplikacje.js, pakiet
+  // „aplikacje”); aplikacja z własną stroną ma osobny ekran #/app/<agent>, a rozmowa zostaje zwykłą rozmową
+  const apl = useSklep((s) => { const r = s.rozmowcy.find((x) => x.klucz === klucz); return r && s.aplikacje.some((a) => a.agent === r.cel && !a.strona) ? r.cel : null; });
   const wczytane = useSklep((s) => s.gotowosc !== null || s.wersja !== null);
   if (watekId === null) {
     return wczytane ? html`<${Pusto} ikona="alert" tytul=${T("rozm.brak")}><a class="j-link" href="#/">${T("watek.do_startu")}</a></${Pusto}>`
@@ -352,8 +353,10 @@ function AplikacjaJarvo() {
   usePowiadomieniaRozmowcow();
   const telefon = useTelefon();
   const saRozmowcy = useSklep((s) => s.rozmowcy.length > 0);
-  // #/app/<agent> agenta ze stałą rozmową = ta rozmowa (aplikacja w rozmowie, jeden ekran)
-  const rozmowcaApl = useSklep((s) => (trasa.widok === "app" ? (s.rozmowcy.find((r) => r.cel === trasa.agent) || {}).klucz || null : null));
+  // #/app/<agent> agenta ze stałą rozmową = ta rozmowa (aplikacja w rozmowie, jeden ekran); aplikacja z własną stroną
+  // (manifest `strona`) zostaje na #/app/<agent> na cały ekran
+  const rozmowcaApl = useSklep((s) => (trasa.widok === "app" && s.aplikacje.some((a) => a.agent === trasa.agent && !a.strona)
+    ? (s.rozmowcy.find((r) => r.cel === trasa.agent) || {}).klucz || null : null));
   useEffect(() => { if (rozmowcaApl) Trasa.idz({ widok: "rozmowca", rozmowca: rozmowcaApl }, { zastap: true }); }, [rozmowcaApl]);
 
   React.useLayoutEffect(() => {

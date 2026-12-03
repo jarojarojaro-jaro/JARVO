@@ -1770,24 +1770,46 @@ otwiera ostatni dzień z raportami (tego rodzaju przy filtrze).
   tytuł 15 px, szara linia opisu, ikona widoku z `IKONY_WIDOKOW` jak w pasku): „Aktualizacje”, pod nim liczba raportów
   dnia; z prawej nawigacja dnia. Tak samo zaczynają się Mózg (okruszki w tytule, liczba notatek i połączeń w opisie)
   i Ustawienia (w opisie bieżąca sekcja); te trzy widoki nie dostają pustej belki `Gora` z `90-app.js`.
-- **Szeroko:** w nagłówku data dnia (Dziś / Wczoraj / dzień tygodnia, stała szerokość 190 px, żeby ‹ › nie uciekały
-  spod kursora) z ‹ › skaczącymi po dniach z raportami (←/→ z całego widoku, poza polami tekstowymi, menu i oknami)
-  oraz „Najnowsze”; raporty dnia od najnowszego jako karty z kropką i paskiem w kolorze rodzaju, godziną,
-  znacznikiem „nowy”; obok mały kalendarz miesiąca wybranego dnia, bez własnych strzałek (jedyne strzałki widoku to
-  dzienne; kropki rodzajów, pogrubione dni z nowymi, czerwony punkt przy
-  rutynie, która się nie udała, dni przyszłe wyłączone) i lista rodzajów jako filtr (Wszystkie + rodzaje z liczbą;
-  filtr zostaje na dniu, gdy ten ma raport rodzaju, inaczej idzie na ostatni dzień rodzaju). Kolor rodzaju: stała
-  kolejność wyraźnych barw `--j-barwa-N` po id rodzaju. Długi raport (> 1600 znaków) zwinięty z „Pokaż całość”.
-- **Telefon (≤ 760 px kontenera):** data z ‹ › na górze, kalendarz pod klikniętą datą, rodzaje w jednym rzędzie.
+- **Góra dnia (3.12 właściciel: „block of text, nikomu nie chce się czytać, trzeba key pointy, kontrast, user
+  experience”):** w nagłówku data dnia (Dziś / Wczoraj / dzień tygodnia, stała szerokość, żeby ‹ › nie uciekały spod
+  kursora; klik otwiera kalendarz miesiąca pod nagłówkiem: kropki rodzajów, pogrubione dni z nowymi, punkt przy
+  rutynie, która się nie udała, dni przyszłe wyłączone) z ‹ › skaczącymi po dniach z raportami (←/→ z całego widoku,
+  poza polami tekstowymi, menu i oknami) oraz „Najnowsze”. Pod nim rodzaje rutyn jako filtr w jednym rzędzie
+  przewijanym w bok (Wszystkie + rodzaje z liczbą, przyciski 44 px; filtr zostaje na dniu, gdy ten ma raport rodzaju,
+  inaczej idzie na ostatni dzień rodzaju) i trzy liczniki: „Czeka na Ciebie” (decyzje w najnowszych raportach rutyn),
+  „Problemy” (rutyny, których najnowszy raport to błąd), „Raporty” (wszystkie z dnia); dotknięcie licznika filtruje dzień.
+- **Raport zwinięty** (streszczenie z zaplecza, niżej): pasek w kolorze rodzaju (stała kolejność barw `--j-barwa-N`
+  po id rodzaju), nazwa rutyny, godzina, „nowy”, znaczek stanu („N decyzji” w bursztynie, „Problem” w czerwieni, „OK”),
+  sedno 17 px (najwyżej 2 linie), punkty „etykieta małymi literami: wartość mocno” z pogrubionymi liczbami, a przy
+  stanie „decyzja” pytania do odpowiedzi (każde do 2 linii). „Całość” rozwija pełną treść w miejscu (akapity 15 px,
+  sekcje z etykietą w lewej kolumnie, bez powtórzonej sekcji decyzji). Raporty z decyzją, potem z problemem idą na
+  górę dnia, dalej poranny brief i reszta od najnowszej; kilka raportów tej samej rutyny w dniu: widać najnowszy,
+  reszta pod „+N wcześniejszych”. Cele dotykowe ≥ 44 px, tekst i etykiety ≥ 4,5:1 na tle raportu w obu motywach.
+- **Szeroko (≥ 1024 px):** lista zwiniętych raportów po lewej (klik wybiera), pełna treść wybranego po prawej
+  (stoi przy przewijaniu listy).
 - **Odpowiedz** (przycisk przy raporcie): otwiera rozmowę z rozmówcą profilu rutyny (Jarvo: temat JARVO) z cytatem
   raportu w polu wiadomości („> Odpowiadam na „<rodzaj>” <numer briefu> (<czas>)”, bez treści raportu), kursor na końcu;
   drugi klik nie dubluje cytatu. Dzień obejrzany bez filtra oznacza raporty do jego najnowszego jako przeczytane.
+- **Konwencja rutyn** (`shared/protocol/kontrakt-zlecenia.md` p. 18, w SOUL każdego agenta, też z nakładki): raport
+  rutyny zaczyna się linią `SEDNO: <jedno zdanie>` i najwyżej pięcioma liniami `• etykieta: wartość`, pod nimi
+  szczegóły. Rutyny bez modelu składają blok w kodzie (świeżość wiedzy, Bigshort `okazje.py raport`), a skrypty danych
+  rutyn z modelem dają jego szkic z liczb (Hacker i steveJOBS `raport_rano.py`, Workout `podsumowanie.py`: sedno = XP
+  dnia i seria, punkty = poziom, misje, rada); poranny brief ma blok w formacie skilla `daily-brief`. `briefy.py` nie
+  bierze linii bloku za nagłówek decyzji.
 
 - **Archiwum** (`hq/plugin/raporty.py`, w kodzie „raporty”, bo „aktualizacja” to aktualizacja Jarva): pętla silnika co
   30 s czyta nowe zapisy `<dane>/profiles/<profil>/cron/output/<zadanie>/*.md` (Hermes trzyma 50 na zadanie) i przepisuje
   raporty do `<jarvo>/state/raporty.db`. Raport = odpowiedź po `## Response`, wyjście skryptu `no_agent` albo błąd;
   cisza (`[SILENT]`, `**Status:** silent`, `wakeAgent=false`) nie jest raportem. Treść przez `utajnij`.
-- **Trasy**: `GET /raporty?rodzaj=&od=&przed=&limit=` (z `od`: także `poprzedni`/`nastepny` = czas najbliższego
+- **Streszczenie** (`raporty.streszczenie`, kolumna `streszczenie` z wersją; liczone przy zapisie i leniwie dla
+  starszych wierszy): `sedno`, `punkty` (≤ 5 `{etykieta, wartosc}`), `stan` (`decyzja`: raport czeka na odpowiedź,
+  `problem`: błąd rutyny, `ok`, `info`), `decyzje` i `pytania` (sekcje „Czeka na Ciebie”, „Decyzje dla …”, „Do
+  decyzji”). Z bloku `SEDNO:` na początku raportu, a bez niego z heurystyki: pierwsze zdanie bez emoji, linków
+  i identyfikatorów (tytuł „Raport …”, powitanie i sam nagłówek pominięte; pierwsza linia z krótkich „Etykieta:
+  wartość” daje sedno z nich), punkty z linii „Etykieta: wartość” i nagłówków sekcji (liczba z nawiasu, krótka wartość
+  albo pierwsza fraza, liczba punktów listy); błąd: ostatnia linia komunikatu.
+- **Trasy**: `GET /raporty?rodzaj=&od=&przed=&limit=` (raport z polami streszczenia i `szczegoly`: treść bez bloku
+  SEDNO i bez sekcji decyzji, gdy różni się od `tekst`; z `od`: także `poprzedni`/`nastepny` = czas najbliższego
   raportu przed i po oknie dnia, w obrębie rodzaju), `GET /raporty/kalendarz?od=&do=` (okno ≤ 62 dni: wpisy
   `{ts, rodzaj, nowy, blad}` bez treści, rodzaje, najnowszy), `POST /raporty/przeczytane {do}` (znacznik tylko
   rośnie); GET tylko z karty panelu. `GET /app` ma `raporty: {nieprzeczytane, przeczytane_do}`; strumień:
@@ -2134,11 +2156,42 @@ widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądani
   stdin zamknięty, limit czasu (504 `za_dlugo`) i wyjścia 4 MB, najwyżej 2 polecenia naraz, zapisy jednego agenta po
   kolei. Przeglądarka nie widzi poleceń (`GET /aplikacje/<agent>` zwraca manifest bez nich). GET tylko z karty panelu,
   POST z ochroną zapisu. Źródło danych z założenia tylko czyta (zapis idzie akcją POST).
-- **Własny moduł JS aplikacji z profilu: świadomie nie.** Kod z profilu w pakiecie panelu działałby w sesji
-  dashboardu (te same ciasteczka i token, wszystkie trasy zapisu, rozmowy i pliki floty), więc profil agenta albo
-  nakładka mogłyby przejąć panel. Bezpiecznie dałoby się to zrobić tylko w ramce z `CSP: sandbox` bez
-  `allow-same-origin` z osobnego portu (jak strony agentów na :9120) i z danymi przez `postMessage`; to osobna
-  decyzja. Do tego czasu nowe potrzeby = nowy komponent w `66-aplikacje.js` (lista `TYPY` w `aplikacje_agentow.py`).
+- **Własna strona aplikacji (`strona` + `most`).** Manifest może zamiast komponentów dać cały ekran:
+  `"strona": "index.html"` (plik tylko z `app/` profilu, po rozwiązaniu dowiązań, do 2 MB; `widoki` wtedy niepotrzebne)
+  i `"most": {stan: <źródło>, wpis: <akcja „polecenie” z {tekst}>, cofnij: <akcja „polecenie” bez pola>, zdjecie,
+  zdjecie_en}` (akcje z `odswiez` obejmującym źródło `stan`, albo `odswiez: []`, gdy polecenie samo wypisuje
+  `{…, stan}`: zapis i nowy stan jednym uruchomieniem, u Workouta `gra.py wpis` i `gra.py cofnij`). Agent z `strona` ma `#/app/<agent>` na cały ekran;
+  lista rozmówców, dok na telefonie i ⌘1–⌘4 prowadzą do aplikacji (`trasaRozmowcy`, 03-trasa.js), rozmowa z agentem
+  jest pod „Rozmowa” (komputer: belka; telefon: polecenie `otworz-rozmowe`), a z niej wraca przycisk **Aplikacja**
+  w nagłówku. Telefon: bez belki panelu, ramka od góry (górny i boczne bezpieczne obszary odsuwa kontener, w ramce
+  `env()` daje 0) do doku, w doku pierwsze miejsce to **Menu** (lista rozmów), a gest paska rozmów działa z pasa 24 px
+  nad lewą krawędzią ramki (ramka zabiera dotyk); przewija się tylko dokument ramki, a z klawiaturą panel zmniejsza
+  całą aplikację do `visualViewport` i chowa dok (fokus w ramce + spadek wysokości, 06-tokeny.js), więc pole ramki
+  zostaje nad klawiaturą. Agent bez `strona` zostaje przy dotychczasowym trybie (aplikacja w rozmowie albo zakładki).
+- **Serwowanie i most.** `GET /aplikacje/<agent>/strona` zwraca `{html, csp}`: treść pliku z
+  `<meta http-equiv="Content-Security-Policy">` wstawionym zaraz po `<!doctype>` (`default-src 'none'; style-src
+  'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:;
+  form-action 'none'; base-uri 'none'`); panel daje ją do `<iframe sandbox="allow-scripts" srcdoc>`. Ramka wysyła
+  `parent.postMessage({jarvoApp: 1, id, typ, ...}, "*")`, panel (66-aplikacje.js `aplMost`) odpowiada
+  `{jarvoApp: 1, id, ok: true, dane}` albo `{jarvoApp: 1, id, ok: false, blad}`: `gotowa` → `{stan, jezyk}`, `stan` →
+  `{stan}` (`GET …/most/stan`), `wpis {tekst}` → `{stan, zapisane: [opis], nierozpoznane}` (`POST …/most/wpis`: akcja
+  `most.wpis` i nowy stan w jednej odpowiedzi; wynik `{wpisy: [{opis}], nierozpoznane, stan?}`), `cofnij` → `{stan}`
+  (`POST …/most/cofnij`), `rozmowa {tekst}` (do 2000 znaków, najwyżej co 1,5 s) → `{}` po wysłaniu wiadomości właściciela
+  tą samą drogą co pole „Wiadomość”, `zdjecie` → wybór pliku albo aparatu w panelu i wiadomość z tekstem `most.zdjecie`
+  → `{wyslane}`, `otworz-rozmowe` → `{}` i przejście do rozmowy; inny `typ` = `ok: false`. Wpisy i cofnięcia jednego
+  agenta idą po kolei (kolejka w przeglądarce i zamek na serwerze). Panel sam wypycha `{jarvoApp: 1, typ: "stan",
+  dane: {stan}}` po końcu tury agenta (`rozmowca.stan` wolny w SSE), po powrocie na kartę i co `odswiez_s` źródła.
+- **Granice ramki.** Bez `allow-same-origin` ramka ma nieprzezroczyste źródło: nie czyta ciasteczek, `localStorage`
+  ani DOM panelu, a CSP odcina jej sieć (fetch, obrazki i czcionki z adresów, formularze), więc zapytanie do tras
+  panelu w ogóle nie wychodzi. Panel przyjmuje wiadomości tylko z `contentWindow` tej ramki (`event.source`), tylko
+  polecenia z listy; zapis to wyłącznie polecenia z manifestu z tym samym sprawdzeniem tekstu co akcje, a wiadomość
+  do rozmowy idzie jako wiadomość właściciela (strona może więc pisać w imieniu właściciela do agenta, którego jest
+  aplikacją, i nic więcej). Bez `allow-top-navigation`, `allow-popups`, `allow-forms` i `allow-modals` ramka nie
+  przejmie karty ani nie otworzy okna. Przejścia samej ramki pod inny adres CSP nie zatrzyma (np.
+  `location = "https://…"` wynosi dane, które strona już ma), dlatego drugie zdarzenie `load` ramki wyłącza most
+  i usuwa ramkę z komunikatem. Strona jest kodem z profilu agenta (nakładka): zaufanie jak do jego skryptów.
+  Ograniczenia dla autora strony: bez `<form>` (Enter przez `keydown`), bez `localStorage` i `alert`, zasoby tylko
+  wbudowane (`data:`, `blob:`).
 
 ## 3. Bezpieczeństwo
 
