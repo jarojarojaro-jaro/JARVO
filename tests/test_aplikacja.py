@@ -562,7 +562,8 @@ def test_aktualizacja_po_pracy_czeka_na_cisze(swiat, monkeypatch):
     assert swiat.k.post(f"{P}/przebiegi/{pid}/zgoda", json={"wybor": "deny", "request_id": z["request_id"]}).status_code == 200
     swiat.do_stanu(pid, "gotowe")
     T.czekaj(prosba.exists, 10, "update-request po ciszy")
-    assert prosba.read_text() == "update" and swiat.sil.db.meta("aktualizacja_po_pracy") is None
+    T.czekaj(lambda: swiat.sil.db.meta("aktualizacja_po_pracy") is None, 10, "znacznik po prośbie wyczyszczony")
+    assert prosba.read_text() == "update"
     assert any(t == "aktualizacja" for t, _d in swiat.ramki("aktualizacja"))
 
 
