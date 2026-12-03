@@ -553,8 +553,8 @@ natywny ma mniej funkcji.
 | agent-browser | 0.45.0 | plik z wydania | x64 w emulacji | plik | plik | instalacja | te same bajty co w paczce npm platformy z atestacją |
 | Camoufox | 159.0-beta.43 | zip | x64 w emulacji | zip | zip, bez grup fontów macOS i Windows | przy użyciu | paczki Windows i macOS mają fonty wszystkich systemów (decyzja właściciela); 1,30–1,33 GB |
 | Chrome for Testing (Komputer Jarva) | 158.0.8127.36 | zip | x64 w emulacji | zip | zip | przy użyciu | `jarvo komputer on`; CDP po potoku, ruch przez proxy filtrujące; 134/134 sprawdzeń Komputera na Windows 11 (na 157) |
-| FFmpeg (BtbN, gpl) | 9.0.2 | zip | x64 w emulacji (winarm64 bez libvpx) | brak: build Riedla | tar.xz | instalacja | filtry i kodery floty na Windows 11; libass na Windows potrzebuje `fontsdir` |
-| FFmpeg i ffprobe (Martin Riedl) | 9.0.2 | brak: BtbN | brak: BtbN | dwa zipy, Developer ID | brak: BtbN | instalacja | bez vidstab i librsvg |
+| FFmpeg (BtbN, gpl) | 9.1 | zip | x64 w emulacji (winarm64 bez libvpx) | brak: build Riedla | tar.xz | instalacja | filtry i kodery floty na Windows 11; libass na Windows potrzebuje `fontsdir` |
+| FFmpeg i ffprobe (Martin Riedl) | 9.1 | brak: BtbN | brak: BtbN | dwa zipy, Developer ID | brak: BtbN | instalacja | bez vidstab i librsvg |
 | Fonty Inter i DejaVu | 4.1, 2.37 | zip | ten sam zip | ten sam zip | ten sam zip | instalacja | `JARVO_FONTY_INTER`, `JARVO_FONTY_DEJAVU` |
 | pandoc | 3.14 | zip | x64 w emulacji | zip (od macOS 15) | tar.gz | instalacja | Authenticode SignPath; natywnie z `--data-dir` |
 | qpdf | 12.4.2 | zip | zip arm64 | zip (od macOS 15) | zip (glibc 2.34+) | instalacja | lista sum z podpisem PGP; dowiązania `lib/libqpdf.*` |
