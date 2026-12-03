@@ -11,10 +11,11 @@ const assert = require("assert");
 
 const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
-  "13-markdown.js", "14-czas.js", "15-os.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "42-reaktor.js", "64-raporty.js", "65-os-floty.js"];
+  "13-markdown.js", "14-czas.js", "15-os.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "42-reaktor.js", "64-raporty.js", "65-os-floty.js",
+  "66-aplikacje.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez });";
+const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, APL_KOMPONENTY });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -217,7 +218,7 @@ test("plytko", () => {
   assert.ok(!plytko(null, {}));
 });
 test("stanPoczatkowy: kształt sklepu", () => {
-  eq(Object.keys(stanPoczatkowy()).sort(), ["adresaci", "agenci", "aktualizacja", "blad_aplikacji", "decyzje", "dostep", "funkcje", "gotowe",
+  eq(Object.keys(stanPoczatkowy()).sort(), ["adresaci", "agenci", "aktualizacja", "aplikacje", "blad_aplikacji", "decyzje", "dostep", "funkcje", "gotowe",
     "gotowosc", "inne_otwarte", "karty", "kolejnosc", "lista", "okno_aktualizacji", "os", "pasek", "podglad", "podpowiedzi", "podzial", "poznanie", "przebiegi", "pytanie", "raporty", "rozmowcy", "silnik",
     "stara_baza", "strumien", "szkice", "toasty", "ustawienia", "watki", "wersja", "wysylane"]);
   eq(stanPoczatkowy().lista.filtr, "rozmowy");
@@ -1790,4 +1791,65 @@ test("Md.granice: przyrostowo jak całość, kawałki stałego początku na pust
   });
 }
 
-console.log(`ok ${ile}`);
+// ------------------------------------------------------------------------------------------------ aplikacje agentów
+const ASYNC = [];
+test("Trasa: #/app/<agent>[/<widok>] w obie strony, zły agent = start", () => {
+  eq(Trasa.parsuj("#/app/jarvo-workout"), { widok: "app", agent: "jarvo-workout" });
+  eq(Trasa.parsuj("#/app/jarvo-workout/odznaki"), { widok: "app", agent: "jarvo-workout", zakladka: "odznaki" });
+  assert.strictEqual(Trasa.zbuduj({ widok: "app", agent: "jarvo-workout", zakladka: "seria" }), "#/app/jarvo-workout/seria");
+  assert.strictEqual(Trasa.zbuduj(Trasa.parsuj("#/app/jarvo-workout")), "#/app/jarvo-workout");
+  assert.strictEqual(Trasa.parsuj("#/app/..%2Fetc").widok, "start");
+  assert.strictEqual(Trasa.parsuj("#/app/Zly_Agent").widok, "start");
+});
+test("aplikacje: dane spod ścieżki manifestu, bez prototypu i bez wyjścia poza obiekt", () => {
+  const d = { gra: { postac: { xp: 5360.5, ranga: "Bywalec" }, lista: [{ a: 1 }] } };
+  assert.strictEqual(M.aplWez(d, "gra.postac.xp"), 5360.5);
+  eq(M.aplWez(d, "gra.lista.0"), { a: 1 });
+  assert.strictEqual(M.aplWez(d, "gra.brak.xp"), undefined);
+  assert.strictEqual(M.aplWez(d, "gra.postac.constructor"), undefined);
+  assert.strictEqual(M.aplWez(d, "gra.__proto__"), undefined);
+  assert.strictEqual(M.aplWez({}, "gra"), undefined);
+});
+test("aplikacje: święta tylko niewidziane (najwyżej 5), przyrost XP, tygodnie kalendarza, procent", () => {
+  const z = [{ klucz: "poziom:10" }, { klucz: "odznaka:sauna:2" }, null, { opis: "bez klucza" }];
+  eq(M.aplNoweSwieta(z, ["poziom:10"]).map((x) => x.klucz), ["odznaka:sauna:2"]);
+  assert.strictEqual(M.aplNoweSwieta(Array.from({ length: 9 }, (_, i) => ({ klucz: `r:${i}` })), []).length, 5);
+  eq(M.aplNoweSwieta(undefined, []), []);
+  assert.strictEqual(M.aplPrzyrost(100, 125.04), 25);
+  assert.strictEqual(M.aplPrzyrost(125, 100), 0);
+  assert.strictEqual(M.aplPrzyrost(undefined, 100), 0);
+  const dni = Array.from({ length: 14 }, (_, i) => ({ data: `2026-11-${String(i + 1).padStart(2, "0")}` }));
+  eq(M.aplTygodnie(dni).map((t) => t.length), [7, 7]);
+  assert.strictEqual(M.aplProcent(50, 200), 25);
+  assert.strictEqual(M.aplProcent(300, 200), 100);
+  assert.strictEqual(M.aplProcent(5, 0), 0);
+});
+test("aplikacje: wynik zapisu (wpisy, nierozpoznane) i treść wpisu do rozmowy z szablonu", () => {
+  eq(M.aplWynik({ wpisy: [{ rodzaj: "sauna" }], nierozpoznane: [] }), { n: 1, nierozpoznane: [], nic: false });
+  eq(M.aplWynik({ wpisy: [], nierozpoznane: ["lody"] }), { n: 0, nierozpoznane: ["lody"], nic: true });
+  eq(M.aplWynik({ ok: true }), { n: 1, nierozpoznane: [], nic: false });
+  assert.strictEqual(M.aplWiadomosc({ szablon: "Zdjęcie ekranu urządzenia." }, "  "), "Zdjęcie ekranu urządzenia.");
+  assert.strictEqual(M.aplWiadomosc({ szablon: "Posiłek: " }, "Posiłek: owsianka 80 g "), "Posiłek: owsianka 80 g");
+});
+test("aplikacje: wpis „rozmowa” idzie wiadomością do stałej rozmowy agenta (bez niej: nowa rozmowa z nim jako adresatem)", () => {
+  const rozmowcy = [{ klucz: "f:jarvo", cel: "jarvo", watek_id: "w_" + "1".repeat(21) },
+    { klucz: "f:jarvo-workout", cel: "jarvo-workout", watek_id: "w_" + "2".repeat(21) }];
+  eq(M.aplCelWpisu(rozmowcy, "jarvo-workout"), { watek: "w_" + "2".repeat(21), klucz: "f:jarvo-workout", adresaci: null });
+  eq(M.aplCelWpisu(rozmowcy, "jarvo-studio"), { watek: null, klucz: null, adresaci: ["jarvo-studio"] });
+  const wyslane = [];
+  const obraz = { nazwa: "bieznia.jpg", dane: "data:image/jpeg;base64,AAAA" };
+  ASYNC.push(M.aplDoRozmowy({ rozmowcy, agent: "jarvo-workout", tekst: "Zdjęcie ekranu urządzenia", obrazy: [obraz],
+    wyslij: async (o) => { wyslane.push(o); return o.watek; } }).then((cel) => {
+    assert.strictEqual(cel.klucz, "f:jarvo-workout");
+    eq(wyslane, [{ watek: "w_" + "2".repeat(21), tekst: "Zdjęcie ekranu urządzenia", obrazy: [obraz], adresaci: null, koordynator: "jarvo-workout" }]);
+  }));
+  ASYNC.push(M.aplDoRozmowy({ rozmowcy, agent: "jarvo-workout", tekst: "x", wyslij: async () => null }).then((cel) => assert.strictEqual(cel, null)));
+});
+test("aplikacje: każdy typ sekcji z serwera ma komponent (typ akcje rysuje AplAkcje)", () => {
+  const py = fs.readFileSync(path.join(__dirname, "..", "..", "hq", "plugin", "aplikacje_agentow.py"), "utf8");
+  const typy = /TYPY = \(([^)]*)\)/.exec(py)[1].match(/"([a-z_]+)"/g).map((x) => x.slice(1, -1));
+  eq(typy.filter((t) => t !== "akcje" && !M.APL_KOMPONENTY[t]), []);
+  eq(Object.keys(M.APL_KOMPONENTY).filter((t) => !typy.includes(t)), []);
+});
+
+Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

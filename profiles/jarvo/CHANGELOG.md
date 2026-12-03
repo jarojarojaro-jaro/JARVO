@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Agent może mieć w panelu własną aplikację z `app/app.json` profilu (widok `#/app/<agent>`, przycisk „Aplikacja” w rozmowie i na telefonie), złożoną z gotowych komponentów i poleceń z manifestu.
 - Nowe wersje: FFmpeg 9.1 (BtbN z końca listopada, Riedl na macOS), Lighthouse 13.7.0 (bez Sentry), html-validate 11.25.0 i dembrandt 0.44.0.
 - Sesja omp (Operator, Kernel) dostaje polecenie zabezpieczenia pracy przy 90% okna 5 h albo 98% tygodnia, raz na okno, z nazwą okna i datą odnowienia.
 - Rozmowa z agentem Hermesa w panelu pokazuje tekst modelu raz: kopia tego tekstu z bramy nie staje już obok jako krok „myślę”.

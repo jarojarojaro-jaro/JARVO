@@ -3,7 +3,8 @@
 - `GET /app`: start aplikacji jednym zapytaniem: wersja paczki, stan silnika, agenci (jak `GET /agenci`), właściciel
   z USER.md, gotowość (model, brama, profil właściciela; same nazwy i wartości logiczne, aplikacja.py), limity
   wysyłki, funkcje instalacji, liczba pytań zespołu (decyzje Starej Bazy), stan aktualizacji (jak `GET /update`),
-  licznik kanału Aktualizacje `raporty` {nieprzeczytane, przeczytane_do} (raporty.py)
+  licznik kanału Aktualizacje `raporty` {nieprzeczytane, przeczytane_do} (raporty.py), aplikacje agentów `aplikacje`
+  [{agent, nazwa, nazwa_en, ikona, akcent}] (aplikacje_agentow.py)
   i korzeń danych `katalog_danych` (ścieżki floty w tekście: /opt/data albo korzeń instalacji natywnej).
 - `GET /podpowiedzi?miejsce=start`: „Czeka na Ciebie” (zgody, pytania zespołu jednym wierszem, nieudana praca) i startery „Na początek”
   (nawyki.db, podpowiedzi.py) w budżecie 4 rzeczy; instalacja z historią pracy (`gotowosc.historia`) bez starterów.
@@ -53,6 +54,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
            hello: Callable[[], dict], decyzje: Callable[[], list] | None = None, glos=None,
            mozg: dict | None = None, dostep: Callable[[], dict] | None = None,
            raporty: Callable[[], dict] | None = None, rutyny=None, agenci_wlasni=None,
+           aplikacje: Callable[[], list] | None = None,
            log: Callable[[str], None] | None = None) -> list[str]:
     """Rejestruje trasy startu. `trasy`: moduł trasy_rozmow (BladTrasy, blad, czytaj_cialo, _Model, ODCZYT_ZRODLA).
     `decyzje`: pytania zespołu ze Starej Bazy (hq_core.build_state → decisions). Języka nie podajemy: wybiera go
@@ -61,7 +63,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
     rozdaj, status} dla tras mózgu; None = 503 `brak_mozgu`. `dostep`: panel w sieci (siec.dostep, Ustawienia ›
     Dostęp, tylko odczyt); None = brak trybu sieci. `raporty`: licznik kanału Aktualizacje (raporty.Archiwum.licznik);
     None = bez licznika. `rutyny`: aplikacja.Rutyny (rutyny Jarva po podłączeniu mózgu); None = trasy mózgu ich nie
-    ruszają."""
+    ruszają. `aplikacje`: agenci z aplikacją (aplikacje_agentow.Aplikacje.lista); None = pusta lista."""
     log = log or (lambda _m: None)
     decyzje = decyzje or (lambda: [])
     sciezki: list[str] = []
@@ -74,6 +76,15 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         except Exception as exc:                     # archiwum zajęte albo uszkodzone nie psuje startu aplikacji
             log(f"jarvo-hq: GET /app raporty: {type(exc).__name__}")
             return None
+
+    def _aplikacje() -> list:
+        if aplikacje is None:
+            return []
+        try:
+            return aplikacje()
+        except Exception as exc:                     # zły profil agenta nie psuje startu aplikacji
+            log(f"jarvo-hq: GET /app aplikacje: {type(exc).__name__}")
+            return []
 
     def _dostep() -> dict | None:
         if dostep is None:
@@ -199,6 +210,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
             "dostep": _dostep(), "raporty": await asyncio.to_thread(_raporty),
             # korzeń danych z „/”: przeglądarka rozpoznaje po nim ścieżki floty w tekście (hq/web/src/07-sciezki.js)
             "katalog_danych": m.hq_core.sciezki.jako_tekst(m.hq_core.HOME),
+            "aplikacje": await asyncio.to_thread(_aplikacje),
         }
 
     @trasa("GET", "/podpowiedzi")

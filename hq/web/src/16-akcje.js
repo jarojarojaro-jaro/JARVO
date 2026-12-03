@@ -83,7 +83,7 @@ const akcje = {
       akcje.ustawAgentow(a.agenci);
       sklep.ustaw((s) => ({ ...s, gotowosc: a.gotowosc || null,
         aktualizacja: a.aktualizacja || null, decyzje: { liczba: a.decyzje || 0 }, funkcje: a.funkcje || {},
-        wersja: a.wersja || null, blad_aplikacji: false, dostep: a.dostep || null,
+        wersja: a.wersja || null, blad_aplikacji: false, dostep: a.dostep || null, aplikacje: a.aplikacje || [],
         raporty: { ...s.raporty, nieprzeczytane: (a.raporty && a.raporty.nieprzeczytane) || 0 } }));
     } catch (e) {
       if (e.status === 401) return;

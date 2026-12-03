@@ -78,11 +78,13 @@ def _zbierz(proc: subprocess.Popen, na_linie: Callable[[bytes], None] | None) ->
 
 async def uruchom(argv: Sequence, *, timeout: float | None = None, stdin=None, stdout=PIPE, stderr=PIPE,
                   na_linie: Callable[[bytes], None] | None = None,
-                  przy_starcie: Callable[[subprocess.Popen], None] | None = None) -> tuple[int, bytes, bytes]:
+                  przy_starcie: Callable[[subprocess.Popen], None] | None = None,
+                  cwd: str | None = None, env: dict | None = None) -> tuple[int, bytes, bytes]:
     """Program w wątku → (kod, stdout, stderr) w bajtach (bez PIPE: puste). `na_linie(bajty)`: stdout czytany linia
     po linii (postęp ffmpeg `-progress pipe:1`), w wyniku pusty. `przy_starcie(proc)`: uchwyt programu, np. do
-    przerwania z innej trasy (`zabij`). Brak programu = OSError od razu, jak przy asyncio."""
-    proc = popen(argv, stdin=stdin, stdout=stdout, stderr=stderr)
+    przerwania z innej trasy (`zabij`). `cwd`, `env`: jak w subprocess.Popen (env = całe środowisko programu).
+    Brak programu = OSError od razu, jak przy asyncio."""
+    proc = popen(argv, stdin=stdin, stdout=stdout, stderr=stderr, cwd=cwd, env=env)
     try:
         if przy_starcie is not None:
             przy_starcie(proc)

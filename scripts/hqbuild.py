@@ -45,6 +45,8 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 # komendy po „/” w kompozytorze (docs/HQ.md „Komendy”): /model, /new, /stop, /usage, /status, /help
                 "komendy.py",
                 "aplikacja.py", "podpowiedzi.py", "glos.py", "mozg.py", "trasy_aplikacji.py",
+                # aplikacje agentów (docs/HQ.md „Aplikacje agentów”): manifest app/app.json profilu, polecenia z manifestu
+                "aplikacje_agentow.py",
                 # panel w sieci Tailscale: drugi nasłuch z logowaniem kluczem jednorazowym (docs/HQ.md „Panel w sieci”)
                 "siec.py",
                 # sesje omp jako rozmówcy (centrum 1d): skrzynka, stan, ogon tury; oś z pliku sesji bez wyników narzędzi;
@@ -117,6 +119,8 @@ PAKIETY = {
     "podagenci": {"pliki": ("37-podagenci-pasek.js",), "zalezy": ()},
     # REACTOR (42-reaktor.js): kolumna z liczbami serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI
     "reaktor": {"pliki": ("42-reaktor.js",), "zalezy": ()},
+    # aplikacje agentów (#/app/<agent>, 66-aplikacje.js): komponenty z manifestu profilu, dopiero po wejściu w widok
+    "aplikacje": {"pliki": ("66-aplikacje.js",), "zalezy": ()},
 }
 # budżet gzip (bajty) z projektu etapu 1 §7: przekroczenie zatrzymuje build. Mózg 20 KB (20.11, było 14 KB, przedtem
 # 6 KB): części, grupy, szukanie w treści, [[linki]] i skupiska w grafie, a od 20.11 tożsamość Jarva, edytor pamięci
@@ -131,7 +135,9 @@ PAKIETY = {
 # delty w klatce animacji i szybkie wznowienie strumienia (latencja wiadomości, ok. 100,4 KB gzip).
 # 28.11 noc: teksty Ustawień i Aktualizacji (PL i EN) poszły z rdzenia do ich pakietów (−2,2 KB gzip), żeby rdzeń
 # z dymkiem pisanym na żywo i licznikiem podagentów zmieścił się w 101 KB bez podnoszenia budżetu.
-BUDZET_GZIP = {"app-rdzen.js": 101 * 1024, "app-rdzen.css": 18 * 1024, "mozg.js": 26 * 1024}
+# Rdzeń 102 KB od 3.12: wejście do aplikacji agentów (trasa #/app, przycisk w nagłówku rozmowy, segment doku na
+# telefonie, wpis pakietu „aplikacje” w mapie; ok. 101,4 KB gzip); widok aplikacji idzie z pakietem na żądanie.
+BUDZET_GZIP = {"app-rdzen.js": 102 * 1024, "app-rdzen.css": 18 * 1024, "mozg.js": 26 * 1024}
 ZNACZNIK_PAKIETOW = '"@@PAKIETY@@"'
 ZNACZNIK_CSS = re.compile(r"^/\* @@pakiet (\w+) \*/$", re.M)
 DEKLARACJA = re.compile(r"^(?:async\s+)?(?:function\*?\s+([A-Za-z_$][\w$]*)|class\s+([A-Za-z_$][\w$]*)"

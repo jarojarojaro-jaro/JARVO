@@ -99,6 +99,8 @@ przeglądarka (Tailscale) ── :9119 dashboard Hermesa (logowanie hasłem)
         ├─ GET/POST /api/plugins/jarvo-hq/update  stan i prośba o sprawdzenie/aktualizację (pomocnik hosta scripts/updater.py;
         │                                          gdy: wolne = po końcu pracy agentów, sekcja 2f)
         ├─ GET  /api/plugins/jarvo-hq/app         start aplikacji: agenci, właściciel, gotowość, funkcje, aktualizacja
+        ├─ GET  /api/plugins/jarvo-hq/aplikacje[/<agent>[/dane/<źródło>]]  aplikacje agentów z app/app.json profilu
+        ├─ POST /api/plugins/jarvo-hq/aplikacje/<agent>/akcje/<akcja>  zadeklarowany zapis (sekcja 2h)
         ├─ GET/POST /api/plugins/jarvo-hq/podpowiedzi…  „Czeka na Ciebie”, startery N0 i reakcje na nie (sekcja 2f)
         ├─ POST /api/plugins/jarvo-hq/csrf-proba   tylko z JARVO_E2E=1: trasa bez skutków dla testu ochrony zapisu
         ├─ POST /api/plugins/jarvo-hq/e2e/limit    tylko z JARVO_E2E=1: limit przebiegów silnika na czas testu (sekcja 2e)
@@ -132,6 +134,7 @@ Pliki w repo:
 | `hq/plugin/rozmowy.py`, `czytnik.py`, `wzmianki.py`, `kontekst.py`, `agenci.py` | silnik rozmów nowej aplikacji, etap 2a: magazyn `rozmowy.db`, czytnik sesji Hermesa, parser `@uchwyt` (bliźniak przeglądarki `hq/web/src/12-wzmianki.js`), blok kontekstu i raport nadzoru, lista agentów (sekcja 2d; testy: `tests/test_rozmowy_db.py`, `test_czytnik.py`, `test_wzmianki.py`, `test_kontekst.py`, `test_agenci.py`) |
 | `hq/plugin/silnik.py`, `przebiegi.py`, `brama.py`, `strumien.py`, `scalanie.py`, `budzenia.py`, `prace.py`, `obserwator.py`, `trasy_rozmow.py` | silnik rozmów, etap 2b: wątek silnika, maszyna stanów przebiegów, klient `/v1/runs` bramy, strumień SSE aplikacji, oś czasu wątku, wiersze budzenia kanbana, `praca.json`, obserwator plików, trasy `/rozmowy`, `/przebiegi`, `/strumien` (sekcja 2e; testy: `tests/test_silnik_rozmow.py` z atrapą bramy `tests/atrapa_bramy.py`, `test_brama.py`, `test_strumien.py`, `test_scalanie.py`, `test_budzenia.py`) |
 | `hq/plugin/aplikacja.py`, `podpowiedzi.py`, `trasy_aplikacji.py` | start aplikacji, etap 3c: właściciel z `USER.md` i gotowość (model, brama, profil właściciela; same nazwy i wartości logiczne), podpowiedzi startu N0 z rankingiem w `nawyki.db`, trasy `GET /app`, `/podpowiedzi` (sekcja 2f; testy: `tests/test_aplikacja.py`) |
+| `hq/plugin/aplikacje_agentow.py`, `hq/web/src/66-aplikacje.js` | aplikacje agentów (sekcja 2h): sprawdzian manifestu `app/app.json` (ten sam w `scripts/validate.py`), uruchamianie poleceń z manifestu, trasy `/aplikacje…`; widok `#/app/<agent>` z komponentów (pakiet `app-aplikacje`; testy: `tests/test_aplikacje_agentow.py`, `tests/js/hq_front.test.cjs`) |
 | `hq/plugin/animacja.py` | animacja HTML: schemat i zapis `parametry.json`, stan pomiaru, mostek podglądu (testy: `tests/test_animacja.py`); build dokłada do pluginu `pomiar.py` Wideografa (odcisk i aktualność raportu) |
 | `shared/skills/konwersja-plikow/scripts/konwertuj.py` (kopiowany do pluginu) | konwerter plików karty Konwerter w Centrali, ten sam co skill floty (testy: `tests/test_konwertuj.py`, `tests/test_hq_core.py`) |
 | `shared/skills/izometria/` (kopiowany do pluginu jako `izometria/`, bez przykładów, z krojem OFL) | figura floty w Centrali: `iso.py flota` z `fleet.json` pluginu, ten sam co skill floty (testy: `tests/test_iso.py`, `tests/test_hq_core.py`) |
@@ -1575,7 +1578,9 @@ innych kanałów etap 6.
   więc pierwsze wejście w te widoki nie czeka na pobranie i wykonanie pakietu. Teksty widoków na żądanie (PL i EN)
   idą z ich pakietami jako `Object.assign(SLOWNIK.…)`: Oś floty, Ustawienia (`62-ustawienia.js`) i Aktualizacje
   (`64-raporty.js`; w rdzeniu zostają `rap.tytul`, `rap.nowe`, `rap.rutyna` z paska i osi rozmowy); 28.11 to zdjęło
-  z rdzenia ok. 2,2 KB gzip (bloki `Object.assign` w `04-i18n.js` szły z rdzeniem w obu językach).
+  z rdzenia ok. 2,2 KB gzip (bloki `Object.assign` w `04-i18n.js` szły z rdzeniem w obu językach). 3.12: budżet rdzenia
+  JS 101 → 102 KB (ok. 101,4 KB gzip: wejście do aplikacji agentów, trasa `#/app`, segment doku i wpis pakietu
+  `app-aplikacje` w mapie; sam widok aplikacji z komponentami to pakiet na żądanie, ok. 10 KB gzip).
 
 ### Limity planów (stopka kompozytora)
 
@@ -2082,6 +2087,46 @@ jarvo panel siec https on  # tailscale serve: panel pod https://<nazwa MagicDNS>
   Jarva dostaje odmowę). Komputer Jarva nie dosięgnie panelu w sieci: jego filtr odrzuca 100.64.0.0/10.
 - Testy: `tests/test_panel_siec.py` (bramka, klucz, sesje, kompresja, polecenia, doctor; z `JARVO_TEST_HERMES_SRC`
   także próba na prawdziwej aplikacji Hermesa: loopback bez hasła, sieć z kluczem).
+
+## 2h. Aplikacje agentów (`#/app/<agent>`)
+
+Profil agenta może mieć `app/app.json`: panel pokazuje wtedy jego aplikację (widok `#/app/<agent>[/<widok>]`, przycisk
+**Aplikacja** w nagłówku rozmowy z agentem, ostatni segment doku rozmówców na telefonie). Manifest opisuje dane
+i układ, kodu nie ma w nim wcale; widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądanie).
+
+- **Manifest** (`wersja: 1`): `nazwa`, `ikona` (emoji), `akcent`/`akcent_2` (`#RRGGBB`), `opis`, pola `_en`;
+  `zrodla` `{id: {polecenie: ["scripts/<skrypt>.py", …argumenty], limit_s ≤ 60, odswiez_s}}` (polecenie wypisuje JSON);
+  `akcje` `{id: {etykieta, ikona, rodzaj: "rozmowa"|"polecenie", szablon, pole, zdjecie, polecenie, odswiez, zapas}}`;
+  `widoki` `[{id, tytul, ikona, sekcje: [{typ, dane: "<źródło>.<klucz>…", tytul, szeroka}]}]`; `naglowek` (sekcje
+  bohatera nad zakładkami), `swieta` (lista `{klucz, rodzaj: awans|odznaka|rekord, ikona, tytul, opis}` pokazywana
+  raz na urządzeniu na pełnym ekranie), `przyrost` (`{dane, jednostka}`: „+N XP” po zapisie). Sprawdza go
+  `aplikacje_agentow.sprawdz` w panelu i w `scripts/validate.py`; zły manifest panel pomija z wpisem w dzienniku.
+- **Komponenty i kształt danych:** `poziom` {poziom, ranga, xp, xp_od, xp_do, procent, do_nastepnego, nastepna_ranga};
+  `liczby` [{ikona, etykieta, wartosc, ton}]; `atrybuty` [{id, ikona, nazwa, poziom, procent, dzis}]; `rozbicie`
+  {suma, jednostka, pozycje: [{ikona, opis, wartosc, uwaga}], uwagi}; `misje` [{ikona, opis, postep, cel, zrobione,
+  nagroda}]; `bilans` [{etykieta, wartosc, cel, jednostka}]; `seria` {dlugosc, rekord, zamrozenia, zamrozenia_maks,
+  zagrozona, aktywny_dzis, aktywne_w_tygodniu, tydzien_w_celu, dni: [{data, stan, xp}]} (kalendarz pełnych tygodni,
+  klik w dzień = szczegóły); `odznaki` [{id, nazwa, ikona, opis, jednostka, tier 0–3, tier_nazwa, wartosc,
+  nastepny_prog, procent, tiery: [{nazwa, ikona, prog, data}]}] (klik = okno ze szczegółami progów); `rekordy` [{ikona,
+  nazwa, wartosc, data}]; `wyzwanie` {opis, postep, cel, wykonane, nagroda}; `wykres` {jednostka, slupki: [{etykieta,
+  wartosc, wyroznij}]}; `akcje` (lista akcji z manifestu: pole jednego zdania i przyciski szybkich wpisów).
+- **Akcje:** `rozmowa` wysyła tekst (i zdjęcie) jako wiadomość właściciela do stałej rozmowy z agentem tą samą drogą
+  co pole „Wiadomość” (`akcje.wyslij`, `POST /rozmowy/<wątek>/wiadomosci`), więc agent odpowiada w rozmowie, a widok
+  odświeża się, gdy agent skończy turę; `polecenie` = `POST /aplikacje/<agent>/akcje/<id>` `{tekst}` uruchamia
+  zadeklarowany zapis (`{tekst}` w poleceniu) i odświeża źródła z `odswiez`. Wynik `{wpisy, nierozpoznane}` z pustym
+  albo częściowym rozpoznaniem daje przy `zapas: "rozmowa"` przycisk **Wyślij do rozmowy**.
+- **Granice:** sieć wybiera tylko identyfikatory (agent z floty, źródło, akcja); jedyna wartość z sieci to tekst pola:
+  jedno zdanie do 300 znaków, bez znaków sterujących i bez „-” na początku, podany jako jeden argument (bez powłoki).
+  Skrypt tylko z `scripts/` profilu, sprawdzany po rozwiązaniu ścieżki (symlink na zewnątrz = manifest odrzucony),
+  Python `-I`, katalog roboczy `<dane>/jarvo/workspaces/<agent>`, środowisko z białej listy (bez kluczy panelu),
+  stdin zamknięty, limit czasu (504 `za_dlugo`) i wyjścia 4 MB, najwyżej 2 polecenia naraz, zapisy jednego agenta po
+  kolei. Przeglądarka nie widzi poleceń (`GET /aplikacje/<agent>` zwraca manifest bez nich). GET tylko z karty panelu,
+  POST z ochroną zapisu. Źródło danych z założenia tylko czyta (zapis idzie akcją POST).
+- **Własny moduł JS aplikacji z profilu: świadomie nie.** Kod z profilu w pakiecie panelu działałby w sesji
+  dashboardu (te same ciasteczka i token, wszystkie trasy zapisu, rozmowy i pliki floty), więc profil agenta albo
+  nakładka mogłyby przejąć panel. Bezpiecznie dałoby się to zrobić tylko w ramce z `CSP: sandbox` bez
+  `allow-same-origin` z osobnego portu (jak strony agentów na :9120) i z danymi przez `postMessage`; to osobna
+  decyzja. Do tego czasu nowe potrzeby = nowy komponent w `66-aplikacje.js` (lista `TYPY` w `aplikacje_agentow.py`).
 
 ## 3. Bezpieczeństwo
 

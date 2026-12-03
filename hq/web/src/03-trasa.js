@@ -10,6 +10,7 @@
 //   #/os[/<dzień RRRR-MM-DD>][?q=<fraza>]  Oś floty: zadania floty z dnia (domyślnie dziś), z q szukanie we wszystkich
 //                          dniach; pakiet „osfloty”
 //   #/ustawienia[/<sekcja>[/<pod>]]   strona Ustawień      …?n=<narzędzie>&p=<ścieżka>   narzędzie na pełny ekran
+//   #/app/<agent>[/<widok>] aplikacja agenta z manifestu profilu (pakiet „aplikacje”, 66-aplikacje.js)
 // parsuj/zbuduj są czyste (testy node); reszta dotyka location i sessionStorage.
 
 const Trasa = (() => {
@@ -50,6 +51,9 @@ const Trasa = (() => {
     } else if (a === "ustawienia") {
       t = { widok: "ustawienia" };
       if (SEKCJA.test(b || "")) { t.sekcja = b; if (SEKCJA.test(c || "")) t.pod = c; }
+    } else if (a === "app" && PROFIL.test(b || "")) {
+      t = { widok: "app", agent: b };
+      if (SEKCJA.test(c || "")) t.zakladka = c;
     }
     const n = q.get("n");
     if (NARZEDZIA.includes(n)) { t.n = n; if (q.get("p")) t.p = q.get("p"); }
@@ -68,6 +72,7 @@ const Trasa = (() => {
     else if (t.widok === "os") s += "os" + (t.dzien ? `/${e(t.dzien)}` : "");
     else if (t.widok === "aktualizacje") s += "aktualizacje" + (t.dzien ? `/${e(t.dzien)}` : "") + (t.rodzaj ? `/${e(t.rodzaj)}` : "");
     else if (t.widok === "ustawienia") s += "ustawienia" + (t.sekcja ? `/${e(t.sekcja)}${t.pod ? "/" + e(t.pod) : ""}` : "");
+    else if (t.widok === "app" && t.agent) s += `app/${e(t.agent)}` + (t.zakladka ? `/${e(t.zakladka)}` : "");
     const q = t.widok === "os" && t.q ? [`q=${e(t.q)}`] : [];
     if (t.n) { q.push(`n=${e(t.n)}`); if (t.p) q.push(`p=${e(t.p)}`); }
     return q.length ? `${s}?${q.join("&")}` : s;

@@ -222,15 +222,25 @@ function NowaRozmowa({ fokus = false }) {
     <kbd class="j-nowa-skrot" aria-hidden="true">${Skroty.opis("Mod+Shift+O")}</kbd></a>`;
 }
 
-// pasek 4 rozmówców na dole rozmowy (telefon): figurka z kropką stanu i nazwa
+// pasek rozmówców na dole rozmowy (telefon): figurka z kropką stanu i nazwa; aplikacje agentów (#/app/<agent>) mają
+// własne segmenty z ikoną i nazwą aplikacji (najwyżej 2, najpierw agent otwartej rozmowy albo aplikacji)
 function DokRozmowcow({ trasa }) {
   const rozmowcy = useSklep((s) => s.rozmowcy);
+  const aplikacje = useSklep((s) => s.aplikacje);
   if (!rozmowcy.length) return null;
-  return html`<nav class="j-dok-rozm" aria-label=${T("rozm.sekcja")}>${rozmowcy.slice(0, 5).map((r) => html`<a key=${r.klucz}
+  const agent = trasa.widok === "app" ? trasa.agent : (rozmowcy.find((r) => r.klucz === trasa.rozmowca) || {}).cel;
+  const apl = [...aplikacje].sort((a, b) => (b.agent === agent) - (a.agent === agent)).slice(0, 2);
+  return html`<nav class="j-dok-rozm" aria-label=${T("rozm.sekcja")}>${rozmowcy.slice(0, 5 - apl.length).map((r) => html`<a key=${r.klucz}
       href=${Trasa.zbuduj({ widok: "rozmowca", rozmowca: r.klucz })} aria-current=${trasa.rozmowca === r.klucz ? "page" : undefined}
       aria-label=${`${nazwaRozmowcy(r)}, ${slowoStanu(r)}`} class=${cx(trasa.rozmowca === r.klucz && "is-aktywny")}>
     <${AwatarRozmowcy} r=${r} rozmiar=${28}/><span>${nazwaRozmowcy(r)}</span><${LicznikPodagentow} klucz=${r.klucz}/>
-    ${r.nieprzeczytane > 0 && html`<b class="j-rozm-licz" aria-hidden="true">${r.nieprzeczytane}</b>`}</a>`)}</nav>`;
+    ${r.nieprzeczytane > 0 && html`<b class="j-rozm-licz" aria-hidden="true">${r.nieprzeczytane}</b>`}</a>`)}
+    ${apl.map((a) => {
+      const tu = trasa.widok === "app" && trasa.agent === a.agent, nazwa = (!isPL() && a.nazwa_en) || a.nazwa;
+      return html`<a key=${`apl:${a.agent}`} href=${Trasa.zbuduj({ widok: "app", agent: a.agent })} aria-current=${tu ? "page" : undefined}
+        class=${cx(tu && "is-aktywny")} style=${{ "--apl": a.akcent || "var(--j-uwaga)" }} aria-label=${T("apl.otworz_opis", { nazwa })}>
+        <span class="j-dok-apl-i" aria-hidden="true">${a.ikona}</span><span>${nazwa}</span></a>`;
+    })}</nav>`;
 }
 
 // Powiadomienia przeglądarki (centrum D9): „czeka na Ciebie” od razu, kolejka po 2 min (serwer: `powiadom`) i koniec

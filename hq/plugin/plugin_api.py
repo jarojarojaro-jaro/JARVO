@@ -2351,10 +2351,15 @@ MOZG = {"home": HOME, "flota": lambda: json.loads(FLEET_FILE.read_text(encoding=
         "stan": core.JARVO_DIR / "state" / "dostawca-modeli.json",
         "build_json": Path(os.environ.get("JARVO_BUILD_DIR") or "/opt/jarvo/build") / "BUILD.json",
         "rozdaj": _rozdaj_klucze, "status": roz.aplikacja.status_hermesa}
+# aplikacje agentów (aplikacje_agentow.py, docs/HQ.md „Aplikacje agentów”): profil z app/app.json dostaje widok
+# #/app/<agent>; panel uruchamia tylko polecenia z manifestu, w katalogu roboczym agenta, z limitem czasu
+aplikacje_agentow = _load("jarvo_hq_aplikacje_agentow", "aplikacje_agentow.py")
+APLIKACJE = aplikacje_agentow.Aplikacje(HOME, core.JARVO_DIR, AGENCI.nazwy, uruchom=przenosne.uruchom, log=_log_hq)
+aplikacje_agentow.dolacz(router, trasy=trasy_rozmow, ochrona=ochrona, aplikacje=APLIKACJE, log=_log_hq)
 trasy_aplikacji.dolacz(router, m=roz, trasy=trasy_rozmow, silnik=_silnik, agenci=AGENCI, gotowosc=GOTOWOSC,
                        nawyki=NAWYKI, stan_aktualizacji=_update_state, hello=_hello, decyzje=_decyzje, glos=GLOS,
                        mozg=MOZG, dostep=lambda: siec.dostep(siec.Sciezki(core.JARVO_DIR)), raporty=RAPORTY.licznik,
-                       rutyny=RUTYNY, agenci_wlasni=roz.aplikacja.AgenciWlasni(), log=_log_hq)
+                       rutyny=RUTYNY, agenci_wlasni=roz.aplikacja.AgenciWlasni(), aplikacje=APLIKACJE.lista, log=_log_hq)
 # Mózg aplikacji (#/mozg): skarbiec Jarva i grafy z konfig/mozg.json instalacji (mozg_zrodla.py)
 _load("jarvo_hq_mozg_zrodla", "mozg_zrodla.py").dolacz(router, konfig=core.JARVO_DIR / "konfig" / "mozg.json", log=_log_hq)
 # Aktualizacje (#/aktualizacje): GET /raporty, POST /raporty/przeczytane

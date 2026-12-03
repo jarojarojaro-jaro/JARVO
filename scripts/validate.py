@@ -250,6 +250,26 @@ def check_mapa(fleet: fl.Fleet, a: fl.Agent, soul: str, r: Report) -> None:
             r.err(f"{a.name}: {fl.MAPA_FILE} ma sekcję {nazwa!r} spoza wiedza/mapa.py SEKCJE")
 
 
+def check_aplikacja(a: fl.Agent, r: Report) -> None:
+    """Aplikacja agenta w panelu (`app/app.json`, docs/HQ.md „Aplikacje agentów”): ten sam sprawdzian co w panelu
+    (hq/plugin/aplikacje_agentow.py), ze skryptami poleceń w `scripts/` profilu; zły manifest = panel go pomija."""
+    plik = a.dir / "app" / "app.json"
+    if not plik.exists():
+        return
+    import importlib.util
+    import json
+    spec = importlib.util.spec_from_file_location("_aplikacje_walidacja", fl.REPO_ROOT / "hq" / "plugin" / "aplikacje_agentow.py")
+    apl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(apl)
+    try:
+        dane = json.loads(plik.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        r.err(f"{a.name}: app/app.json nie jest poprawnym JSON: {exc}")
+        return
+    for b in apl.sprawdz(dane, a.dir):
+        r.err(f"{a.name}: app/app.json: {b}")
+
+
 def check_profile(fleet: fl.Fleet, a: fl.Agent, protocol: str, r: Report) -> set[str]:
     d = a.dir
     for rel in REQUIRED_FILES:
@@ -299,6 +319,7 @@ def check_profile(fleet: fl.Fleet, a: fl.Agent, protocol: str, r: Report) -> set
     if PRZYKLAD_RE.search(soul):
         r.err(f"{a.name}: SOUL.md albo {fl.ZASADY_FILE} z przykładem (<example>, „Przykład:”); w prompcie stoją ogólne zasady")
     check_mapa(fleet, a, soul, r)
+    check_aplikacja(a, r)
 
     cfg_text = (d / "config.yaml").read_text(encoding="utf-8") if (d / "config.yaml").exists() else ""
     try:

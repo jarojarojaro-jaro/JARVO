@@ -243,7 +243,19 @@ function NaglowekRozmowcy({ klucz }) {
       ${opis && html`<p class="j-gora-opis">${opis}</p>`}</div>
     <span class=${`j-sygn is-${st}`}><i aria-hidden="true"></i>${slowoStanu(r)}</span>
     ${kanaly.length > 1 && html`<span class="j-wspolna" title=${T("rozm.wspolna_opis")}><span class="j-wspolna-t">${T("rozm.wspolna")}</span><small>${kanaly.join(" · ")}</small></span>`}
+    ${r.cel && html`<${WejscieAplikacji} agent=${r.cel}/>`}
     ${r.watek_id && html`<${MenuRozmowcy} watekId=${r.watek_id}/>`}`;
+}
+
+// wejście do aplikacji agenta (#/app/<agent>, pakiet „aplikacje”) z nagłówka rozmowy, gdy jego profil ma
+// app/app.json (GET /app `aplikacje`); kolor akcentu z manifestu tylko na znaku
+function WejscieAplikacji({ agent }) {
+  const a = useSklep((s) => s.aplikacje.find((x) => x.agent === agent));
+  if (!a) return null;
+  const nazwa = (!isPL() && a.nazwa_en) || a.nazwa;
+  return html`<a class="j-apl-wejscie" href=${Trasa.zbuduj({ widok: "app", agent })} title=${T("apl.otworz_opis", { nazwa })}
+      aria-label=${T("apl.otworz_opis", { nazwa })} style=${{ "--apl": a.akcent || "var(--j-uwaga)" }}>
+    <span class="j-apl-wejscie-i" aria-hidden="true">${a.ikona}</span><span class="j-apl-wejscie-t">${T("apl.otworz")}</span></a>`;
 }
 
 // ------------------------------------------------------------------------------------------------- nagłówek wątku

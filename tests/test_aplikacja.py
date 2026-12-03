@@ -429,6 +429,7 @@ def test_get_app_start_jednym_zapytaniem(swiat):
     assert set(a["funkcje"]) == {"obrazy_wprost", "komputer", "telefon", "agenci_wlasni", "e2e"}
     assert a["funkcje"]["agenci_wlasni"] is True        # instalacja natywna: Nowy agent w Ustawieniach
     assert a["aktualizacja"]["state"] == "unknown"
+    assert a["aplikacje"] == []                         # aplikacje agentów (aplikacje_agentow.py): bez nich pusta lista
     assert "jezyk" not in a                             # język wybiera przełącznik w przeglądarce, nie serwer
     # odczyt z obcej strony (port agenta na localhost)
     r = swiat.ka.get(f"{P}/app", headers={"Sec-Fetch-Site": "same-site"})
