@@ -28,7 +28,7 @@ PLATFORMY = ("windows-x64", "windows-arm64", "macos-arm64", "linux-x64", "linux-
 FORMATY = {"zip", "tar.gz", "tar.xz", "tar.bz2", "plik"}
 KIEDY = {"instalacja", "przy-uzyciu", "dodatek"}
 POLA_PLIKU = {"url", "sha256", "rozmiar", "format", "usun_poziom", "bin", "env", "nazwa_pliku", "usun",
-              "zmien_nazwe", "brak", "zamiast"}
+              "zmien_nazwe", "brak", "zamiast", "rozpakowane"}
 POLA_MODELU = {"zrodlo", "rewizja", "licencja", "rola", "kiedy", "katalog", "pliki"}
 POLA_VENVU = {"python", "lock", "kiedy", "rola", "bez", "pobranie_mb", "venv_mb", "torch_backend"}
 SEKCJE_LEKKIEJ = ("narzedzia", "venvy", "modele", "kroki", "zrodla_skilli")   # części rdzenia i dodatków
@@ -135,6 +135,9 @@ def bledy(dane: dict, zrodla: dict | None = None, repo: Path | None = None) -> l
                 wynik.append(f"{gp}: sha256 musi mieć 64 znaki hex")
             if not isinstance(p.get("rozmiar"), int) or p["rozmiar"] <= 0:
                 wynik.append(f"{gp}: rozmiar w bajtach (liczba)")
+            if "rozpakowane" in p and (not isinstance(p["rozpakowane"], int)
+                                       or p["rozpakowane"] < (p["rozmiar"] if isinstance(p.get("rozmiar"), int) else 1)):
+                wynik.append(f"{gp}: rozpakowane w bajtach (liczba nie mniejsza niż rozmiar)")
             if p.get("format") not in FORMATY:
                 wynik.append(f"{gp}: format spoza {sorted(FORMATY)}")
             if not isinstance(p.get("usun_poziom", 0), int) or p.get("usun_poziom", 0) < 0:

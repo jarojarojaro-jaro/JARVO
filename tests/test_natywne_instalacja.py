@@ -923,11 +923,12 @@ def test_potrzebne_miejsce_z_manifestu_tylko_brakujace_czesci(tmp_path):
     cache, srod, zostaje = tesseract.miejsce(app, "linux-x64")
     assert _mb(p, "cache pixi") == (round(cache / MB, 3), 0) and _mb(p, "Tesseract") == (round(srod / MB, 3),
                                                                                          round(zostaje / MB, 3))
-    # Hermes i flota ze stałych w kodzie: prawdziwy manifest nie ma pól miejsca (gdy dojdą, potrzebne_miejsce ma je
-    # czytać, a ten warunek trzeba zmienić razem z nim)
+    # Hermes i flota ze stałych w kodzie: prawdziwy manifest nie ma pól miejsca Hermesa (gdy dojdą, potrzebne_miejsce ma
+    # je czytać, a ten warunek trzeba zmienić razem z nim); plik narzędzia może mieć zmierzone `rozpakowane` (FFmpeg 9.1)
     h, f = instalator.HERMES_MB, instalator.FLOTA_MB
-    assert not [k for k in LOCK["hermes"] if "miejsce" in k] and not [
-        k for w in LOCK["narzedzia"].values() for pl in (w.get("pliki") or {}).values() for k in pl if "rozpak" in k]
+    assert not [k for k in LOCK["hermes"] if "miejsce" in k]
+    assert instalator.rozpakowane({"rozmiar": 64 * MB, "format": "tar.xz", "rozpakowane": 570 * MB}) == 570 * MB
+    assert instalator.rozpakowane({"rozmiar": 64 * MB, "format": "tar.xz"}) == int(64 * MB * 4.5)
     assert _mb(p, "Hermes") == (h["checkout"],) * 2 and _mb(p, "cache uv Hermesa") == (h["cache_uv"], 0)
     assert _mb(p, "node_modules frontu") == (h["node_modules"], 0) and _mb(p, "front panelu") == (h["front"],) * 2
     assert _mb(p, "źródła skilli") == (f["zrodla"],) * 2 and _mb(p, "build floty") == (f["build"],) * 2

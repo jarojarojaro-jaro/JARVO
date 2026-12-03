@@ -506,6 +506,8 @@ narzedzia:
   # svt-av1. Windows arm64: build x64 w emulacji (I27), bo winarm64 BtbN nie ma libvpx (VP9 w html_wideo i podglądzie
   # edytora) ani aom. macOS arm64: Martin Riedl 9.1 (bez vidstab i librsvg: montaz.py przechodzi na deshake,
   # SVG → PNG przez Chromium, E09); Riedl wydaje ffmpeg i ffprobe w osobnych zipach, stąd ffmpeg-macos i ffprobe-macos.
+  # `rozpakowane`: bajty po rozpakowaniu zmierzone 2026-12-03 (suma plików archiwum: linux64 559 MB, linuxarm64 431 MB,
+  # win64 531 MB, z zapasem), bo archiwa 9.1 ściskają się ok. 9×, a szacunek instalatora liczy tar.xz × 4,5.
   ffmpeg:
     zrodlo: ffmpeg-btbn
     wersja: "9.1"
@@ -516,6 +518,7 @@ narzedzia:
         url: https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip
         sha256: 9eed0a1d7afe36f2ecb44c03104a545c62ef87cc017f7d862ea18bffe0204a14
         rozmiar: 204967991
+        rozpakowane: 540000000
         format: zip
         usun_poziom: 1
         bin: ["bin"]
@@ -527,6 +530,7 @@ narzedzia:
         url: https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz
         sha256: 1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173
         rozmiar: 64532092
+        rozpakowane: 570000000
         format: tar.xz
         usun_poziom: 1
         bin: ["bin"]
@@ -534,6 +538,7 @@ narzedzia:
         url: https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz
         sha256: 4d1269102e02fc809d6564c8c914b955e8210c7cda4a0ae6abaa8601a6388c0f
         rozmiar: 54513760
+        rozpakowane: 440000000
         format: tar.xz
         usun_poziom: 1
         bin: ["bin"]

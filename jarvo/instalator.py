@@ -1447,7 +1447,10 @@ def _do_instalacji(wpis: Any) -> bool:
 
 
 def rozpakowane(wpis: dict) -> int:
-    """Bajty narzędzia po rozpakowaniu: rozmiar pliku z wpisu platformy × ROZPAKOWANIE formatu."""
+    """Bajty narzędzia po rozpakowaniu: `rozpakowane` z wpisu platformy (zmierzone, gdy archiwum ściska się inaczej niż
+    zwykle, np. FFmpeg 9.1 z BtbN: tar.xz 64 MB → 559 MB), inaczej rozmiar pliku × ROZPAKOWANIE formatu."""
+    if isinstance(wpis.get("rozpakowane"), int) and wpis["rozpakowane"] > 0:
+        return wpis["rozpakowane"]
     return int(int(wpis.get("rozmiar") or 0) * ROZPAKOWANIE.get(str(wpis.get("format") or "zip"), 3.0))
 
 
