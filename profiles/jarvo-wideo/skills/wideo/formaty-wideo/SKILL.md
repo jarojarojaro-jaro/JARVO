@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [video, formats, platforms, safe-zones, specs]
-    related_skills: [krotki-film, kontrola-wideo, napisy, montaz-nagran]
+    related_skills: [krotki-film, kontrola-wideo, napisy, nagranie]
   jarvo:
     agent: jarvo-wideo
     autonomy: A1

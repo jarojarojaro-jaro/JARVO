@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [video, vision, footage, selection, quality]
-    related_skills: [material-stock, krotki-film, montaz-nagran, kontrola-wideo]
+    related_skills: [material-stock, krotki-film, nagranie, kontrola-wideo]
   jarvo:
     agent: jarvo-wideo
     autonomy: A1

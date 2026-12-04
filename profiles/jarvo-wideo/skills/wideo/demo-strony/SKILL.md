@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [video, demo, walkthrough, screen-recording, playwright, tutorial]
-    related_skills: [montaz-nagran, napisy, lektor-i-dzwiek, kontrola-wideo, formaty-wideo]
+    related_skills: [nagranie, napisy, lektor-i-dzwiek, kontrola-wideo, formaty-wideo]
   jarvo:
     agent: jarvo-wideo
     autonomy: A1
@@ -27,7 +27,7 @@ do landingu albo onboardingu. Strona to nasz podgląd (`jarvo-web`, `localhost`)
 
 ## Kiedy NIE używać
 - Cudza strona bez zgody właściciela albo logowanie w cudze konto → blokada (kontrakt pkt 16).
-- Film z animacją, a nie z prawdziwą stroną → `film-z-kodu`; nagranie ekranu od człowieka → `montaz-nagran`.
+- Film z animacją, a nie z prawdziwą stroną → `film-z-kodu`; nagranie ekranu od człowieka → `nagranie`.
 
 ## Kroki
 ```bash

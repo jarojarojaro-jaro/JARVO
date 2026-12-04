@@ -12,10 +12,10 @@ const assert = require("assert");
 const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
   "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "42-reaktor.js",
-  "64-raporty.js", "65-os-floty.js", "66-aplikacje.js"];
+  "64-raporty.js", "65-os-floty.js", "66-aplikacje.js", "47-ciecie.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz });";
+const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -2146,6 +2146,52 @@ test("aplikacje: wczytanie z wyprzedzeniem raz na wersję strony, strona tylko g
     eq(zapytania, [["manifest", "wyprzedz"], ["stan", "wyprzedz"]]);
     eq(M.sklep.stan().apl_ramki, { wyprzedz: "s2" });     // nowa wersja: gniazdo podmieni ramkę w ukryciu
   })());
+});
+
+// ------------------------------------------------------------------------------------------------ edytor: cięcie tekstem
+test("cięcie tekstem: zaznaczenie dwoma dotknięciami, wycięcie słów i ciszy z krawędzi mowa.json, przywrócenie", () => {
+  const lay = (cs) => { let t = 0; return cs.map((c) => { const s = t; t += (c.out - c.in) / (c.speed || 1); return { c, start: s, end: t }; }); };
+  const dl = (cs) => +cs.reduce((a, c) => a + (c.out - c.in) / (c.speed || 1), 0).toFixed(3);
+  // słowa: „raz dwa | trzy cztery” z pauzą 2 s po „dwa”; krawędzie jak edytor.py speech_data ([przed, po, ciasno])
+  const mowa = { duration: 10, words: [[1, 1.4, "Raz"], [1.4, 1.8, "dwa."], [3.8, 4.2, "trzy"], [4.2, 4.6, "cztery"], [4.8, 5.2, "pięć."]],
+    krawedzie: [[0.8, 1.4, 2], [1.4, 2.0, 3], [3.6, 4.2, 2], [4.2, 4.7, 1], [4.7, 5.4, 0]] };
+  let z = M.zaznaczSlowo(null, "a", 2);
+  eq(z, { src: "a", a: 2, b: 2 });
+  z = M.zaznaczSlowo(z, "a", 0);
+  eq(z, { src: "a", a: 0, b: 2 });                            // drugie dotknięcie: zakres w obie strony
+  eq(M.zaznaczSlowo(z, "a", 4), { src: "a", a: 4, b: 4 });    // przy zakresie: nowe zaznaczenie
+  assert.strictEqual(M.zaznaczSlowo({ src: "a", a: 3, b: 3 }, "a", 3), null);
+  const d = M.decyzjaSlow(mowa, "a", 2, 3);
+  eq([d.od, d.do, d.sek, d.tekst, d.rodzaj, d.src, !!d.uwaga], [2.0, 4.7, 2.7, "trzy cztery", "reczne", "a", true]);
+  const cisza = { rodzaj: "cisza", po_slowie: 1, od: 2.0, do: 3.6, sek: 1.6, src: "a", id: 9 };
+  const clips = [{ id: "c1", src: "a", in: 0, out: 10, speed: 1, transition: { type: "fade" } }];
+  let ids = 0;
+  const r1 = M.wytnijDecyzje(clips, [], [cisza], () => `n${++ids}`);
+  eq(r1.clips.map((c) => [c.id, c.in, c.out, !!c.transition]), [["c1", 0, 2, false], ["n1", 3.6, 10, true]]);
+  eq(r1.lista.map((x) => [x.id, x.aktywna]), [[1, true]]);
+  eq(M.wytnijDecyzje(r1.clips, r1.lista, [cisza], () => "x").lista.length, 1);   // ta sama decyzja z planu drugi raz nie dochodzi
+  const r2 = M.wytnijDecyzje(r1.clips, r1.lista, [d], () => `n${++ids}`);       // słowa 2–3 zachodzą na wyciętą ciszę
+  eq(r2.clips.map((c) => [c.in, c.out]), [[0, 2], [4.7, 10]]);
+  eq(dl(r2.clips), 7.3);
+  const t = M.slowaTekstu(lay(r2.clips), { a: mowa }, r2.lista);
+  eq(t.map((x) => (x.cisza != null ? `⟨${x.cisza}⟩` : `${x.text}:${x.t == null ? `-${x.dec}` : x.t}`)),
+    ["Raz:1", "dwa.:1.4", "⟨1⟩", "trzy:-2", "cztery:-2", "pięć.:2.1"]);
+  // przywrócenie słów: wraca tylko część, której nie zabiera wycięta cisza; potem cisza i cała oś jak na początku
+  const r3 = M.przywrocDecyzje(r2.clips, r2.lista, 2, () => `n${++ids}`);
+  eq(r3.clips.map((c) => [c.in, c.out]), [[0, 2], [3.6, 10]]);
+  eq(r3.lista.map((x) => x.aktywna), [true, false]);
+  const r4 = M.przywrocDecyzje(r3.clips, r3.lista, 1, () => `n${++ids}`);
+  eq([dl(r4.clips), r4.clips.map((c) => [c.in, c.out])], [10, [[0, 3.6], [3.6, 10]]]);
+  assert.strictEqual(M.przywrocDecyzje(r4.clips, r4.lista, 1, () => "x"), null);   // nieaktywnej nie ma co przywracać
+  assert.strictEqual(M.wstawZrodlo([{ src: "b", in: 0, out: 1 }], "a", 1, 2, () => "x"), null);
+  // zakres słów przez dwie wycięte cisze: po przywróceniu wracają trzy kawałki, cisze zostają wycięte
+  const cz2 = { ...cisza, od: 4.7, do: 4.75, po_slowie: 3 };
+  const s1 = M.wytnijDecyzje(clips, [], [cisza, cz2], () => `m${++ids}`);
+  const s2 = M.wytnijDecyzje(s1.clips, s1.lista, [{ ...M.decyzjaSlow(mowa, "a", 1, 4), od: 1.4, do: 5.4 }], () => `m${++ids}`);
+  eq(s2.clips.map((c) => [c.in, c.out]), [[0, 1.4], [5.4, 10]]);
+  const s3 = M.przywrocDecyzje(s2.clips, s2.lista, 3, () => `m${++ids}`);
+  eq(s3.clips.map((c) => [c.in, c.out]), [[0, 2], [3.6, 4.7], [4.75, 10]]);
+  eq(dl(s3.clips), dl(s1.clips));
 });
 
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

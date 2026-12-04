@@ -28,7 +28,7 @@ i wypisuje przepis każdego ruchu. Biblioteka to cinetic (MIT, Leonxlnx), przepi
 - Pojedynczy brak w gotowym planie (potrzebne przejście, otwarcie, finał): `--kategoria … --ile 1..3`.
 
 ## Nie do
-- Montaż nagrań i klipy z długiego materiału (`montaz-nagran`, `clipmaker`), reels ze stocku (`krotki-film`):
+- Montaż nagrań i klipy z długiego materiału (`nagranie`, `clipmaker`), reels ze stocku (`krotki-film`):
   tam ruch daje materiał.
 - Styl z gotowym silnikiem i własną gramatyką ruchu (`style-malarskie`, lemo-opuscar, `gramatyki-explainera`):
   losujesz najwyżej przejścia albo finał, nie cały plan.

@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [video, explainer, motion-graphics, 3d, product, typography, data, logo, story]
-    related_skills: [krotki-film, film-z-kodu, losowanie-ruchow, style-motion, gramatyki-explainera, style-malarskie, film-rysowany, pracownia-malarza, voxel-ascii, montaz-nagran, clipmaker, scenariusz, formaty-wideo, kontrola-wideo]
+    related_skills: [krotki-film, film-z-kodu, losowanie-ruchow, style-motion, gramatyki-explainera, style-malarskie, film-rysowany, pracownia-malarza, voxel-ascii, nagranie, clipmaker, scenariusz, formaty-wideo, kontrola-wideo]
   jarvo:
     agent: jarvo-wideo
     autonomy: A1
@@ -33,7 +33,7 @@ Pozostałych nie otwieraj: to półka, nie lektura.
 | Historia | krótka animowana historia, bohater, bajka, reklama fabularna, „w stylu Pixara” | `references/fabula.md` |
 | Rysunek, obraz, ASCII | „narysuj na tablicy”, whiteboard, „namaluj”, „jak powstaje obraz”, „w stylu Van Gogha”, „ASCII” | skill `film-rysowany` (ręka rysuje i pisze pod lektora), `pracownia-malarza` (OBRAZ MALOWANY kreska po kresce i film, jak powstaje), `style-malarskie` (RUCH: scena w stylu epoki, nikt jej nie maluje), `voxel-ascii` (diorama z klocków w ASCII); wybór z przykładami: tabela w `film-z-kodu` |
 | Reels z tematu | „zrób reelsa o…”, faceless, stock + lektor, lista faktów | skill `krotki-film` |
-| Nagranie użytkownika | „zmontuj”, „wytnij”, gadająca głowa, długi materiał na klipy | skill `montaz-nagran`, `clipmaker` |
+| Nagranie użytkownika | „zmontuj”, „wytnij”, gadająca głowa, długi materiał na klipy | skill `nagranie`, `clipmaker` |
 
 Niejasne? Rozstrzyga cel z karty: wyjaśnić → explainer, sprzedać → promo, zachwycić → motion graphics,
 opowiedzieć → historia. Nadal niejasne: jedno pytanie („ma wyjaśnić, sprzedać czy zachwycić?”).

@@ -181,6 +181,7 @@ klatka w ruchu, skok elementu w 1–2 klatkach, drgania powolnego ruchu schodkam
 Krytyk szuka w katalogu tanich chwytów (`kontrola-wideo/references/tanie-chwyty.md`, 12 grup z ID i poprawką, za cinetic,
 bez zakazów kolorów i krojów: te wybiera marka) i zaczyna każdy problem od ID chwytu, z priorytetem P0–P2.
 Syntetyczne SFX, biblioteka inspiracji (prompty twórców i katalog 157 kart ujęć video-shotcraft: `inspiracje.py ujecia`), produkcja etapami, formaty platform z jednego timeline.
+Nagranie mowy → film (skill `nagranie`, `ciecie.py`): słowa Parakeeta z granicami dociągniętymi do ciszy, lista decyzji `edl.json` (cisza, duble, wtrącenia, krawędź między słowami z zapasem 30…200 ms), złożenie z wyciszeniem 30 ms, kontrola każdego cięcia; ta sama logika w zakładce „Mowa” edytora HQ, gdzie usunięcie słów w tekście tnie oś, a przekreślone słowo wraca dotknięciem.
 Silniki: claude-animation (MIT), HyperFrames check przed renderem, Manim na ManimGX (dodatek `manim`: `inspect` przed renderem, polski tekst krojem Noto Sans, `montaz.py napraw --fps 30` przed sklejaniem scen o zmiennym klatkażu). Demo strony (`demo_strony.py`, metoda ECC
 `ui-demo`): rozpoznanie → próba → nagranie z kursorem i napisami kroków, tylko nasz podgląd albo strona użytkownika.
 Film z kodu z lektorem zaczyna się od pliku narracji (`film.py narracja`): zdanie w linii, akapit = ujęcie, pauzy

@@ -1,7 +1,7 @@
 # Promo produktu
 
 Sprzedaje produkt cyfrowy albo fizyczny: premiera, reklama aplikacji, strony, funkcji; keynote, demo UI.
-Nie to: jak działa zjawisko → `explainer.md`; samo logo → `logo-intro.md`; nagranie ekranu użytkownika → `montaz-nagran`.
+Nie to: jak działa zjawisko → `explainer.md`; samo logo → `logo-intro.md`; nagranie ekranu użytkownika → `nagranie`.
 
 ## Wynik
 - 15–30 s social (9:16, 1:1, 4:5 naraz), 30–60 s strona i YouTube (16:9); muzyka ~120 BPM, cięcia na bitach.

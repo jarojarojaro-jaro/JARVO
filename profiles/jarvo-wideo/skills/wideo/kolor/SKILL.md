@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [video, color, grading, lut, scopes, skin-tones]
-    related_skills: [kontrola-wideo, montaz-nagran]
+    related_skills: [kontrola-wideo, nagranie]
   jarvo:
     agent: jarvo-wideo
     autonomy: A1

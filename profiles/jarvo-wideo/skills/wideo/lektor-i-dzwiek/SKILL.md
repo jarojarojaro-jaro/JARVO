@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [video, voiceover, tts, music, loudness, audio]
-    related_skills: [krotki-film, montaz-nagran, warianty-ab, kontrola-wideo, film-rysowany]
+    related_skills: [krotki-film, nagranie, warianty-ab, kontrola-wideo, film-rysowany]
   jarvo:
     agent: jarvo-wideo
     autonomy: A1

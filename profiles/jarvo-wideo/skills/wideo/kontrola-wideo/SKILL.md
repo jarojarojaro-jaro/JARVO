@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [video, qa, quality-gate, rubric, loudness, safe-zones]
-    related_skills: [krotki-film, montaz-nagran, clipmaker, napisy, formaty-wideo, dobor-ujec, film-rysowany]
+    related_skills: [krotki-film, nagranie, clipmaker, napisy, formaty-wideo, dobor-ujec, film-rysowany]
   jarvo:
     agent: jarvo-wideo
     autonomy: A1

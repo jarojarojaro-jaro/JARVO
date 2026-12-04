@@ -1045,17 +1045,17 @@ async def _proc(*args: str, timeout: float = 3600) -> tuple[int, str]:
 
 
 async def _run_speech(job: dict, src: Path) -> None:
-    """Pauzy (ffmpeg silencedetect, dokładne) + słowa (jarvo-stt, jeśli jest) → <źródło>.mowa.json obok pliku."""
+    """Cisze (ffmpeg silencedetect, dokładne) + słowa (jarvo-stt, jeśli jest) → <źródło>.mowa.json obok pliku:
+    granice słów dociągnięte do ciszy, plan cięcia i krawędzie słów (edytor.speech_data, to samo co ciecie.py)."""
     t = ed.tools()
     tmp = core.JARVO_DIR / "state" / "edytor" / f"mowa-{job['id']}.json"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     try:
         info = await asyncio.to_thread(ed.probe, src)
-        code, log = await _proc(t["ffmpeg"], "-nostdin", "-hide_banner", "-i", str(src), "-vn",
-                                "-af", f"silencedetect=noise={ed.SILENCE_DB}dB:d={ed.SILENCE_MIN}", "-f", "null", "-", timeout=900)
+        code, log = await _proc(*ed.cisze_cmd(src, t["ffmpeg"]), timeout=900)
         if code != 0:
             raise RuntimeError((log.strip().splitlines() or ["ffmpeg: błąd"])[-1][:300])
-        silences = ed.parse_silences(log, info.get("duration"))
+        cisze = ed.parse_silences(log, info.get("duration"))
         job["progress"] = 0.2
         words = []
         if t["stt"]:
@@ -1063,7 +1063,7 @@ async def _run_speech(job: dict, src: Path) -> None:
             if code != 0 or not tmp.is_file():
                 raise RuntimeError((err.strip().splitlines() or [f"jarvo-stt: kod {code}"])[-1][:300])
             words = json.loads(tmp.read_text(encoding="utf-8")).get("words") or []
-        data = ed.speech_data(words, silences, info.get("duration"))
+        data = ed.speech_data(words, [], info.get("duration"), cisze)
         ed.speech_path(src).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         if data["lines"]:   # napisy także jako .srt: widzi je agent i inne narzędzia
             ed.auto_srt_path(src).write_text(ed.to_srt(data["lines"]), encoding="utf-8", newline="\n")
@@ -1083,14 +1083,28 @@ def _read_speech(src: Path) -> dict | None:
         return None
 
 
+async def _speech_v2(src: Path, data: dict) -> dict:
+    """Analiza z granicami słów prosto z ASR (v1: starszy panel, clipmaker) → v2 z samego pomiaru ciszy (bez
+    ponownej transkrypcji), zapisana na miejscu; bez ffmpeg zostaje v1."""
+    ff = ed.tools()["ffmpeg"]
+    if int(data.get("v") or 1) >= 2 or not ff or not data.get("words"):
+        return data
+    code, log = await _proc(*ed.cisze_cmd(src, ff), timeout=900)
+    if code != 0:
+        return data
+    data = ed.mowa_v2(data, ed.parse_silences(log, data.get("duration")))
+    ed.speech_path(src).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return data
+
+
 @router.get("/edit/speech")
 async def edit_speech_get(src: str):
-    """Zapisana wcześniej analiza mowy źródła (albo 404, gdy jeszcze jej nie było)."""
+    """Zapisana wcześniej analiza mowy źródła (albo 404, gdy jeszcze jej nie było); v1 przechodzi na v2."""
     p = _media_path(src)
     data = _read_speech(p) if p else None
     if data is None:
         raise HTTPException(404, "Brak analizy mowy dla tego pliku")
-    return data
+    return await _speech_v2(p, data)
 
 
 @router.post("/edit/speech")
@@ -1104,6 +1118,8 @@ async def edit_speech(request: Request):
         raise HTTPException(404, "Źródło poza katalogami floty albo bez dźwięku")
     jid = uuid.uuid4().hex[:12]
     cached = None if body.get("force") else _read_speech(src)
+    if cached is not None:
+        cached = await _speech_v2(src, cached)
     if cached is not None:
         job = {"id": jid, "kind": "speech", "state": "done", "progress": 1.0, "speech": cached, "ended": time.time()}
     else:

@@ -512,7 +512,7 @@ Shorts i YouTube. Wydzielony ze Studia, bo wideo to osobny warsztat (rytm, dźwi
 + `kontrola-wideo` (ocena 0–100 w 10 osiach, PASS od 85, najwyżej 2 rundy poprawek). Każde ujęcie oglądane (vision),
 źródła i licencje w `film.json`.
 
-**Skille:** [T] `rodzaje-filmu`, `krotki-film`, `scenariusz`, `material-stock`, `dobor-ujec`, `warianty-ab`, `montaz-nagran`,
+**Skille:** [T] `rodzaje-filmu`, `krotki-film`, `scenariusz`, `material-stock`, `dobor-ujec`, `warianty-ab`, `nagranie`,
 `clipmaker`, `demo-strony`, `napisy`, `typografia-edit`, `lektor-i-dzwiek`, `film-z-kodu`, `style-motion`, `gramatyki-explainera`, `style-malarskie`, `zywy-schemat`, `wideo-ai`, `formaty-wideo`,
 `kontrola-wideo`;
 [H] `manim-video` (silnik ManimGX, dodatek `manim`), `ai-presenter-video`; [Z] `hyperframes` (4 skille rodziny: `hyperframes`, `hyperframes-cli`, `media-use`, `slideshow`), marketingskills `video`, GSAP (8),

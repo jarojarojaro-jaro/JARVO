@@ -26,7 +26,7 @@ na FFmpeg i darmowym lektorze (domyślnie lokalny Matcha, głos syntetyczny; Edg
 - Seria filmów z jednego szablonu (ten sam plan, inne teksty).
 
 ## Kiedy NIE używać
-- Jest surowe nagranie do obróbki → `montaz-nagran`; długi materiał do pocięcia na rolki → `clipmaker`.
+- Jest surowe nagranie do obróbki → `nagranie`; długi materiał do pocięcia na rolki → `clipmaker`.
 - Animacja interfejsu, typografia w ruchu, wykresy, 3D, explainer z animacją → rodzaj z `rodzaje-filmu`
   (plik rodzaju wskazuje silnik z `film-z-kodu`).
 

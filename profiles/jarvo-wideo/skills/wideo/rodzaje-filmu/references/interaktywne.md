@@ -12,7 +12,7 @@ Jeśli karta chce obu: `jarvo-web` buduje grę, Wideograf dostaje link albo plik
 | Materiał | Silnik |
 |---|---|
 | gra w HTML (nasza albo od `jarvo-web`) | kontrakt HTML w trybie demo (`kontrakt-html.md`) + `html_wideo.py --preset jarvo` |
-| gra bez kontraktu (cudza strona, nagranie od użytkownika) | nagranie użytkownika → `montaz-nagran` (cięcia, kadr 9:16, napisy) |
+| gra bez kontraktu (cudza strona, nagranie od użytkownika) | nagranie użytkownika → `nagranie` (cięcia, kadr 9:16, napisy) |
 | plansze, tytuł, CTA trailera | `typografia.md` (HyperFrames, własny HTML) i `film.py` do składania |
 
 ## Struktura (trailer 30 s)

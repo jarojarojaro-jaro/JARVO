@@ -823,9 +823,11 @@ function VideoEditor({ path, onClose }) {
   // mowa: analiza per źródło (czas źródła), pauzy i wtrącenia jako znaczniki na osi
   const [speech, setSpeech] = useState({});
   const [speechJob, setSpeechJob] = useState(null);
-  const [minPause, setMinPause] = useState(0.6);
+  const [minPause, setMinPause] = useState(0.5);                    // = edytor.CISZA (ciecie.py plan --cisza)
   const [cutNote, setCutNote] = useState("");
   const [ignored, setIgnored] = useState(() => new Set());
+  const [zazn, setZazn] = useState(null);                           // zaznaczone słowa w widoku tekstu {src, a, b}
+  const dragSlowa = useRef(null);
   const speechTried = useRef(new Set());
   useEffect(() => {
     let alive = true;
@@ -1337,7 +1339,7 @@ function VideoEditor({ path, onClose }) {
     if (!sel || !p) return;
     if (sel.type === "mark") {
       const m = speechMarks().find((x) => x.key === sel.id);
-      if (m) cutTimeline([[m.t0, m.t1]]);
+      if (m) { if (m.dec) cutDecs([m.dec]); else cutTimeline([[m.t0, m.t1]]); }
       setSel(null);
       if (mobileRef.current) setTool("speech");
       return;
@@ -1803,6 +1805,16 @@ function VideoEditor({ path, onClose }) {
       const d = speech[s.c.src];
       if (!d) continue;
       const toT = (x) => s.start + (x - s.c.in) / s.c.speed;
+      if (d.plan && (d.words || []).length) {   // plan z mowa.json (te same krawędzie co ciecie.py): pauzy i „yyy” jako decyzje
+        for (const x of d.plan) {
+          if (x.rodzaj === "cisza" ? !(x.przerwa > minPause) : x.rodzaj !== "wypelniacz") continue;
+          const a2 = Math.max(x.od, s.c.in), b2 = Math.min(x.do, s.c.out);
+          if (b2 - a2 < 0.05) continue;
+          const key = `${x.rodzaj}:${s.c.src}:${x.od}:${s.c.id}`;
+          if (!ignored.has(key)) out.push({ key, kind: x.rodzaj === "cisza" ? "pause" : "filler", t0: toT(a2), t1: toT(b2), label: x.tekst, dec: { ...x, src: s.c.src } });
+        }
+        continue;
+      }
       for (const [a, b] of d.silences || []) {
         if (b - a < minPause) continue;
         const a2 = Math.max(a <= s.c.in + 0.01 ? s.c.in : a + PAD, s.c.in), b2 = Math.min(b >= s.c.out - 0.01 ? s.c.out : b - PAD, s.c.out);
@@ -1858,6 +1870,56 @@ function VideoEditor({ path, onClose }) {
       notes: (P.notes || []).map((n) => ({ ...n, t: shift(n.t) })),
       ...(P.typo ? { typo: typoPrzesun(P.typo, (b) => typoNaOsi(b, shift)) } : {}) }));
     return rs.reduce((a, [x, y]) => a + y - x, 0);
+  }
+  // cięcie przez tekst: decyzje w czasie źródła (plan z mowa.json albo zakres słów, krawędzie z edytor.py) → klipy osi
+  // i projekt.ciecia_tekstu (47-ciecie.js); oś magnetyczna (remapTimes) przesuwa napisy, audio i uwagi, ↶ cofa
+  function cutDecs(ds) {
+    const P0 = projRef.current;
+    if (!P0 || !ds.length) return 0;
+    const r = wytnijDecyzje(P0.clips, P0.ciecia_tekstu, ds, () => edId("c"));
+    if (r.clips === P0.clips) return 0;
+    H.apply((B) => {
+      const x = wytnijDecyzje(B.clips, B.ciecia_tekstu, ds, () => edId("c"));
+      return x.clips === B.clips ? B : { ...remapTimes(B, { ...B, clips: x.clips }), ciecia_tekstu: x.lista };
+    });
+    return projTotal(P0) - projTotal({ clips: r.clips });
+  }
+  function restoreDec(id) {
+    const P0 = projRef.current;
+    const r = P0 && przywrocDecyzje(P0.clips, P0.ciecia_tekstu, id, () => edId("c"));
+    if (!r) {
+      setCutNote(L("Tego wycięcia nie da się przywrócić z tekstu: materiał obok został przestawiony albo usunięty. Użyj ↶.",
+        "This cut cannot be restored from the text: the material next to it was moved or deleted. Use undo."));
+      return;
+    }
+    H.apply((B) => {
+      const x = przywrocDecyzje(B.clips, B.ciecia_tekstu, id, () => edId("c"));
+      return x ? { ...remapTimes(B, { ...B, clips: x.clips }), ciecia_tekstu: x.lista } : B;
+    });
+    const d = projTotal({ clips: r.clips }) - projTotal(P0);
+    setCutNote(L(`Przywrócono ${fmtSek(d)}. Ctrl+Z / ↶ cofa.`, `Restored ${fmtSek(d)}. Undo reverts.`));
+  }
+  function removeWords(z) {
+    const m = speech[z.src];
+    if (!m || !m.krawedzie) return;
+    const d = cutDecs([decyzjaSlow(m, z.src, z.a, z.b)]);
+    setZazn(null);
+    setCutNote(d ? L(`Wycięto ${fmtSek(d)}. Ctrl+Z / ↶ cofa.`, `Cut ${fmtSek(d)}. Undo brings it back.`)
+      : L("Tych słów nie ma już na osi.", "These words are no longer on the timeline."));
+  }
+  // plan jednego rodzaju (cisza od suwaka, dubel, wypelniacz) ze wszystkich źródeł osi, tylko to, co jest jeszcze na osi
+  function planDecs(rodzaj) {
+    const P0 = projRef.current, out = [];
+    if (!P0) return out;
+    for (const src of new Set(P0.clips.map((c) => c.src))) {
+      const m = speech[src];
+      if (!m || !m.plan) continue;
+      for (const x of m.plan) {
+        if (x.rodzaj !== rodzaj || (rodzaj === "cisza" && !(x.przerwa > minPause))) continue;
+        if (P0.clips.some((c) => c.src === src && Math.min(c.out, x.do) - Math.max(c.in, x.od) > 0.04)) out.push({ ...x, src });
+      }
+    }
+    return out;
   }
   const loadSpeech = (src, data) => setSpeech((sp) => ({ ...sp, [src]: data }));
   useEffect(() => {
@@ -2343,18 +2405,39 @@ function VideoEditor({ path, onClose }) {
   const speechTools = () => {
     const pauses = marks.filter((m) => m.kind === "pause"), fillers = marks.filter((m) => m.kind === "filler");
     const sum = (xs) => xs.reduce((a, m) => a + m.t1 - m.t0, 0);
-    const cutAll = (xs) => { const d = cutTimeline(xs.map((m) => [m.t0, m.t1])); setSel(null); setCutNote(d ? L(`Wycięto ${d.toFixed(1)} s. Ctrl+Z / ↶ cofa.`, `Cut ${d.toFixed(1)} s. Undo brings it back.`) : ""); };
-    return html`<div class="thq-ed-form">
-      ${!hasSpeech ? html`<p class="thq-ed-note">${L("Wykryję, co i kiedy jest mówione, gdzie są pauzy i wtrącenia („yyy”, „eee”), i zaznaczę to na osi czasu. Każdy fragment wytniesz jednym dotknięciem albo wszystkie naraz.",
+    const note = (d) => setCutNote(d ? L(`Wycięto ${fmtSek(d)}. Ctrl+Z / ↶ cofa.`, `Cut ${fmtSek(d)}. Undo brings it back.`) : "");
+    const cutAll = (xs) => { const d = cutTimeline(xs.map((m) => [m.t0, m.t1])); setSel(null); note(d); };
+    const cutPlan = (ds) => { const d = cutDecs(ds); setSel(null); setZazn(null); note(d); };
+    const tekstowa = p.clips.some((c) => speech[c.src] && speech[c.src].plan && (speech[c.src].words || []).length);
+    const suwak = html`<label>${L("Pauza dłuższa niż", "Pause longer than")} · ${fmtSek(minPause)}<input type="range" min="0.3" max="2" step="0.1" value=${minPause} onInput=${(e) => setMinPause(+e.target.value)}/></label>`;
+    const ponownie = html`<button type="button" class="thq-ed-btn is-wide" disabled=${speechBusy} onClick=${() => analyzeSpeech(true)}>${speechBusy ? L("Analizuję…", "Analysing…") : L("Wykryj ponownie", "Detect again")}</button>`;
+    let body;
+    if (!hasSpeech) {
+      body = html`<p class="thq-ed-note">${L("Wykryję, co i kiedy jest mówione, gdzie są pauzy i wtrącenia („yyy”, „eee”), i zaznaczę to na osi czasu. Każdy fragment wytniesz jednym dotknięciem albo wszystkie naraz.",
           "I will detect what is said and when, where the pauses and fillers are, and mark them on the timeline. Cut one with a tap or all at once.")}</p>
         <button type="button" class="thq-ed-btn is-main is-wide" disabled=${speechBusy} onClick=${() => analyzeSpeech(false)}>${ED_ICON.speech} ${speechBusy ? L("Analizuję mowę…", "Analysing speech…") : L("Wykryj mowę i pauzy", "Detect speech and pauses")}</button>
-        ${!info.stt && html`<p class="thq-ed-note">${L("Bez rozpoznawania mowy w tej instalacji wykryję same pauzy (cisza w dźwięku).", "Without speech recognition here I can detect pauses only (silence).")}</p>`}`
-      : html`
+        ${!info.stt && html`<p class="thq-ed-note">${L("Bez rozpoznawania mowy w tej instalacji wykryję same pauzy (cisza w dźwięku).", "Without speech recognition here I can detect pauses only (silence).")}</p>`}`;
+    } else if (tekstowa) {
+      const cisze = planDecs("cisza"), duble = planDecs("dubel"), yyy = planDecs("wypelniacz");
+      body = html`
+        <div class="thq-ed-acts">
+          ${act("split", L(`Wytnij ciszę (${cisze.length})`, `Cut silence (${cisze.length})`), () => cutPlan(cisze), { disabled: !cisze.length })}
+          ${act("copy", L(`Wytnij duble (${duble.length})`, `Cut retakes (${duble.length})`), () => cutPlan(duble), { disabled: !duble.length })}
+          ${act("trash", L(`Wytnij „yyy” (${yyy.length})`, `Cut fillers (${yyy.length})`), () => cutPlan(yyy), { disabled: !yyy.length })}
+        </div>
+        ${suwak}
+        ${cutNote && html`<p class="thq-ed-ok">✓ ${cutNote}</p>`}
+        <p class="thq-ed-note">${L("Dotknij słowa, potem drugiego: zaznaczysz wszystko między nimi (myszą możesz przeciągnąć). Przekreślone słowo albo wyciętą ciszę przywraca dotknięcie.",
+          "Tap a word, then another: everything between them is selected (drag with a mouse). Tap a struck word or a cut silence to bring it back.")}</p>
+        ${slowaWidok()}
+        ${ponownie}`;
+    } else {
+      body = html`
         <div class="thq-ed-stats">
           <span><i class="is-pause"></i>${L("Pauzy", "Pauses")} <b>${pauses.length}</b> · ${sum(pauses).toFixed(1)} s</span>
           <span><i class="is-filler"></i>${L("Wtrącenia", "Fillers")} <b>${fillers.length}</b></span>
         </div>
-        <label>${L("Pauza dłuższa niż", "Pause longer than")} · ${minPause.toFixed(1)} s<input type="range" min="0.3" max="2" step="0.1" value=${minPause} onInput=${(e) => setMinPause(+e.target.value)}/></label>
+        ${suwak}
         <div class="thq-ed-acts">
           ${act("split", L(`Wytnij pauzy (${pauses.length})`, `Cut pauses (${pauses.length})`), () => cutAll(pauses), { disabled: !pauses.length })}
           ${act("trash", L(`Wytnij „yyy” (${fillers.length})`, `Cut fillers (${fillers.length})`), () => cutAll(fillers), { disabled: !fillers.length })}
@@ -2363,9 +2446,49 @@ function VideoEditor({ path, onClose }) {
         ${cutNote && html`<p class="thq-ed-ok">✓ ${cutNote}</p>`}
         <p class="thq-ed-note">${L("Na osi: czerwone = pauzy, pomarańczowe = wtrącenia, szare paski = wypowiedzi. Dotknij znacznika, żeby go wyciąć albo zostawić.",
           "On the timeline: red = pauses, orange = fillers, grey bars = speech. Tap a mark to cut or keep it.")}</p>
-        <button type="button" class="thq-ed-btn is-wide" disabled=${speechBusy} onClick=${() => analyzeSpeech(true)}>${speechBusy ? L("Analizuję…", "Analysing…") : L("Wykryj ponownie", "Detect again")}</button>`}
+        ${ponownie}`;
+    }
+    return html`<div class=${cx("thq-ed-form", tekstowa && "is-tekst")}>
+      ${body}
       ${speechJob && speechJob.state === "error" && html`<p class="thq-ed-bad">${speechJob.error}</p>`}
     </div>`;
+  };
+  // widok tekstu: słowa źródeł z osi (47-ciecie.js slowaTekstu), zaznaczanie zakresu, „Usuń” tnie oś, przekreślone wracają
+  const slowaWidok = () => {
+    const items = slowaTekstu(layoutClips(p.clips), speech, p.ciecia_tekstu);
+    if (!items.length) return null;
+    const inSel = (x) => zazn && x.src === zazn.src && x.i >= zazn.a && x.i <= zazn.b;
+    const tap = (x) => {
+      if (x.cisza != null) { restoreDec(x.cisza); return; }
+      if (x.t == null) { if (x.dec != null) restoreDec(x.dec); return; }
+      setZazn((z) => zaznaczSlowo(z, x.src, x.i));
+      player.seek(x.t);
+    };
+    const down = (e, x) => { dragSlowa.current = e.pointerType === "mouse" && x.t != null ? x : null; };
+    const over = (x) => {
+      const a = dragSlowa.current;
+      if (a && a.src === x.src && x.i !== a.i) setZazn({ src: x.src, a: Math.min(a.i, x.i), b: Math.max(a.i, x.i) });
+    };
+    const m = zazn && speech[zazn.src];
+    const wyb = m && m.krawedzie ? decyzjaSlow(m, zazn.src, zazn.a, zazn.b) : null;
+    const sluchaj = () => {
+      const w = items.find((x) => x.src === zazn.src && x.i === zazn.a && x.t != null);
+      if (w) { player.seek(Math.max(0, w.t - 1)); setTimeout(() => player.play(), 50); }
+    };
+    return html`<div class="thq-ed-tekst" onPointerUp=${() => { dragSlowa.current = null; }} onPointerLeave=${() => { dragSlowa.current = null; }}>
+        ${items.map((x) => (x.cisza != null
+          ? html`<button type="button" key=${`c${x.src}${x.cisza}`} class="thq-ed-tw is-cisza" onClick=${() => tap(x)}
+              title=${L("Wycięta cisza: dotknij, żeby przywrócić", "Cut silence: tap to restore")}>⟨${fmtSek(x.sek)}⟩</button>`
+          : html`<button type="button" key=${`w${x.src}${x.i}`} class=${cx("thq-ed-tw", x.t == null && "is-cut", inSel(x) && "is-sel")}
+              onPointerDown=${(e) => down(e, x)} onPointerEnter=${() => over(x)} onClick=${() => tap(x)}
+              title=${x.t == null ? L("Wycięte: dotknij, żeby przywrócić", "Cut: tap to restore") : fmtT(x.t, true)}>${x.text}</button>`))}
+      </div>
+      ${zazn && html`<div class="thq-ed-tekst-pasek">
+        <span>${L(`${zazn.b - zazn.a + 1} sł.`, `${zazn.b - zazn.a + 1} w.`)}${wyb ? ` · ${fmtSek(wyb.sek)}` : ""}</span>
+        <button type="button" class="thq-ed-btn is-main" onClick=${() => removeWords(zazn)}>${ED_ICON.trash} ${L("Usuń", "Delete")}</button>
+        <button type="button" class="thq-ed-btn" onClick=${sluchaj}>${ED_ICON.speech} ${L("Odsłuchaj", "Listen")}</button>
+        <button type="button" class="thq-ed-btn is-ghost" onClick=${() => setZazn(null)}>${L("Anuluj", "Cancel")}</button>
+      </div>`}`;
   };
   const markTools = (m) => html`<div class="thq-ed-form">
     <p class="thq-ed-sub">${m.kind === "pause" ? L("Pauza", "Pause") : L(`Wtrącenie „${m.label}”`, `Filler “${m.label}”`)} · ${fmtT(m.t0, true)} – ${fmtT(m.t1, true)} (${(m.t1 - m.t0).toFixed(2)} s)</p>

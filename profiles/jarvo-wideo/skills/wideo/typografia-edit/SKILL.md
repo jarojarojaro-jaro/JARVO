@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [video, typography, kinetic-typography, captions, edit, talking-head]
-    related_skills: [napisy, montaz-nagran, clipmaker, formaty-wideo, kontrola-wideo]
+    related_skills: [napisy, nagranie, clipmaker, formaty-wideo, kontrola-wideo]
   jarvo:
     agent: jarvo-wideo
     autonomy: A1

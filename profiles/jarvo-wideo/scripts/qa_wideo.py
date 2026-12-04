@@ -2,7 +2,7 @@
 """Kontrola techniczna filmu przed oddaniem: jedno przejście FFmpeg, wynik w JSON i arkusz klatek do oceny okiem.
 
     python3 qa_wideo.py film.mp4 [--platforma tiktok] [--format 9:16] [--lektor] [--z-kodu] [--petla] [--ciecia 3.2,7.5-7.8]
-                             [--arkusz out/wideo/qa.jpg] [--json]
+                             [--nagranie] [--arkusz out/wideo/qa.jpg] [--json]
 
 Sprawdza: kontener i kodeki (H.264 + AAC, yuv420p, faststart, bez HDR), rozdzielczość i proporcje, fps, długość wobec
 platformy, głośność (LUFS zintegrowane, true peak i rozpiętość LRA), czarne klatki, zamrożony obraz, cisze w dźwięku.
@@ -17,6 +17,7 @@ Kontrola klatek (wzorce za cinetic forensics, MIT; numpy z /opt/jarvo/venv, skry
 Kontrola koloru (kolor.py, progi kolor.PROGI): przepalenia > 2% kadru, zalane czernie > 5% (poza nocą), skóra poza
 105…138° wektoroskopu, skok jasności > 0,12 albo barwy > 6 (Lab) między sąsiednimi ujęciami                ostrzeżenie
 --ciecia 3.2,7.5-7.8: zamierzone cięcia i błyski (sekundy); skok i duch w nich nie są zgłaszane.
+--nagranie: film z kamery (tor `nagranie`); klatka przejścia między ujęciami materiału to ostrzeżenie, nie duch.
 Bez numpy zostaje stara kontrola „mrugnięć” (cała klatka inna niż obie sąsiednie) i ostrzeżenie.
 --arkusz: klatki z początku (hook), środka i końca z zaznaczonymi strefami interfejsu platformy (9:16, bez --platforma TikTok):
 na nich widać, czy napisy, tekst i logo nie wchodzą pod przyciski i opis.
@@ -442,8 +443,9 @@ def _czasy(klatki: list[int], fps: float) -> str:
 
 
 def kontrola_klatek(path: Path, w: int, h: int, fps: float, dur: float, z_kodu: bool = False, petla: bool = False,
-                    ciecia: list[tuple[float, float]] = ()) -> tuple[list[str], list[str], dict]:
-    """Skoki, zamrożenia, duchy, drgania, pasy i szew pętli (--petla). Zwraca (błędy, ostrzeżenia, metryki)."""
+                    ciecia: list[tuple[float, float]] = (), nagranie: bool = False) -> tuple[list[str], list[str], dict]:
+    """Skoki, zamrożenia, duchy, drgania, pasy i szew pętli (--petla). Zwraca (błędy, ostrzeżenia, metryki).
+    `nagranie`: film z kamery, w którym klatka przejścia między ujęciami materiału wygląda jak duch (ostrzeżenie)."""
     errors, warns = [], []
     aw, ah = _rozmiar(w, h)
     z = zmiany(_klatki(path, aw, ah))
@@ -456,7 +458,10 @@ def kontrola_klatek(path: Path, w: int, h: int, fps: float, dur: float, z_kodu: 
     sk, ciete = skoki(z["d"], z["dr"], z["p"], deklarowane, pomin)
     stoj = zamrozenia(z["d"])
     ps = pasy(path, w, h, dur)
-    if z["duchy"]:
+    if z["duchy"] and nagranie:
+        warns.append(f"pojedyncza klatka inna niż sąsiednie ({len(z['duchy'])}×, s: {_czasy(z['duchy'], fps)}): w nagraniu to "
+                     "zwykle klatka przejścia między ujęciami materiału; obejrzyj te chwile (`krytyka.py ciecia --czasy`)")
+    elif z["duchy"]:
         errors.append(f"duch: pojedyncza klatka z plamą, której nie ma w sąsiednich ({len(z['duchy'])}×, s: "
                       f"{_czasy(z['duchy'], fps)}): zgubiony stan, zła klatka renderu albo słowo napisów na 1 klatkę; obejrzyj "
                       "`html_wideo.py klatki --czasy` wokół tych chwil")
@@ -600,7 +605,7 @@ def projekt_z_kodu(path: Path, dur: float, wymagany: bool) -> tuple[list[str], l
 
 
 def check(path: Path, platform: str | None, fmt: str | None, voiced: bool, arkusz: Path | None,
-          z_kodu: bool = False, petla: bool = False, ciecia: list[tuple[float, float]] = ()) -> dict:
+          z_kodu: bool = False, petla: bool = False, ciecia: list[tuple[float, float]] = (), nagranie: bool = False) -> dict:
     errors, warns = [], []
     info = wl.probe(path)
     v, a = info["video"], info["audio"]
@@ -655,7 +660,7 @@ def check(path: Path, platform: str | None, fmt: str | None, voiced: bool, arkus
         warns.append(f"zamrożony obraz od {s:.1f} s{f' do {e:.1f} s' if e else ''} (statyczna scena > 2 s nuży)")
     klatki, kolory = {}, {}
     if numpy_jest():
-        e_, w_, klatki = kontrola_klatek(path, v["width"], v["height"], v["fps"] or 30, dur, z_kodu, petla, ciecia)
+        e_, w_, klatki = kontrola_klatek(path, v["width"], v["height"], v["fps"] or 30, dur, z_kodu, petla, ciecia, nagranie)
         errors += e_
         warns += w_
         e_, w_, kolory = kontrola_koloru(path, dur, ciecia)
@@ -699,6 +704,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--z-kodu", action="store_true", help="film z kodu: bez projektu edytora (projekt.py z-kodu) to błąd")
     ap.add_argument("--petla", action="store_true", help="film to pętla: ostatnia klatka ma przechodzić w pierwszą bez skoku")
     ap.add_argument("--ciecia", help="zamierzone cięcia i błyski w sekundach: 3.2,7.5-7.8 (skok w nich to nie błąd)")
+    ap.add_argument("--nagranie", action="store_true", help="film z kamery: klatka przejścia w materiale to ostrzeżenie, nie duch")
     ap.add_argument("--arkusz", help="JPG z klatkami i strefami UI (przy wielu plikach: katalog)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
@@ -712,7 +718,7 @@ def main(argv: list[str] | None = None) -> int:
             if len(args.plik) > 1:
                 ark = ark / f"qa-{Path(f).stem}.jpg"
         results.append(check(Path(f), args.platforma, args.format, args.lektor, ark, args.z_kodu, args.petla,
-                             ciecia_z_argumentu(args.ciecia)))
+                             ciecia_z_argumentu(args.ciecia), args.nagranie))
     if args.json:
         print(json.dumps(results if len(results) > 1 else results[0], ensure_ascii=False, indent=1))
     else:

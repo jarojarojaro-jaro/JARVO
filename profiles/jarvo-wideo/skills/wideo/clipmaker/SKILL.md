@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [video, repurpose, clips, podcast, webinar, shorts, reels, tiktok]
-    related_skills: [hooki, napisy, montaz-nagran, kontrola-wideo, formaty-wideo, scenariusz]
+    related_skills: [hooki, napisy, nagranie, kontrola-wideo, formaty-wideo, scenariusz]
   jarvo:
     agent: jarvo-wideo
     autonomy: A1
@@ -25,7 +25,7 @@ człowiek otwiera rolkę w HQ („✎ Edytuj”) i poprawia cięcia, kadr, napis
 „Zrób rolki/shorty/klipy z tego nagrania”, „wytnij najlepsze momenty z podcastu”, „reelsy z webinaru”.
 
 ## Kiedy NIE używać
-- Nagranie krótsze niż ~3 min albo „zmontuj to nagranie w całości” → `montaz-nagran`.
+- Nagranie krótsze niż ~3 min albo „zmontuj to nagranie w całości” → `nagranie`.
 - Materiał z cudzego kanału bez praw użytkownika → blokada z powodem (nie tniemy cudzych treści do publikacji).
 
 ## Kroki

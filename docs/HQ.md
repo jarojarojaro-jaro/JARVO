@@ -462,12 +462,22 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   z katalogu filmu. Styl, położenie, kolor i rozmiar zmieniają się dla wszystkich napisów naraz; pojedynczy napis
   poprawiasz na osi czasu.
 - **Mowa, pauzy i wtrącenia:** zakładka „Mowa” (na telefonie w dolnym pasku). **Wykryj mowę i pauzy** robi dwie rzeczy
-  na serwerze: `silencedetect` w ffmpeg wyznacza dokładnie ciszę, a `jarvo-stt --json` podaje czas każdego słowa.
-  Na osi pojawia się ścieżka mowy: szare paski z wypowiedziami, **czerwone** znaczniki pauz (dłuższych niż suwak,
-  domyślnie 0,6 s) i **pomarańczowe** „yyy”/„eee”. Znacznik klikasz: Wytnij, Zostaw albo Odsłuchaj; albo wycinasz
-  wszystkie naraz. Cięcia to zwykłe cięcia klipów (zostaje 0,12 s oddechu), napisy i muzyka przesuwają się razem
-  z nimi, całość cofa się jednym Ctrl+Z. Wynik analizy leży obok źródła jako `<nazwa>.mowa.json` (i `.auto.srt`):
-  następnym razem wczytuje się sam, widzi go też Wideograf. Bez `jarvo-stt` działa samo wykrywanie pauz.
+  na serwerze: `silencedetect` w ffmpeg wyznacza dokładnie ciszę (od 0,08 s), a `jarvo-stt --json` podaje czas
+  każdego słowa. Granice słów dociągają się do ciszy (Parakeet daje słowa stykające się, w krokach ok. 80 ms), a
+  `edytor.speech_data` dopisuje plan cięcia (`plan`: cisza z całą przerwą, duble, „yyy”, w formacie `edl.json`) i
+  krawędzie każdego słowa (`krawedzie`: krawędź przed i po słowie z zapasem 30…200 ms, znacznik „ciasno”). Ta sama
+  logika liczy `ciecie.py` Wideografa, więc panel i agent tną identycznie; starszy `mowa.json` bez planu przechodzi na
+  nowy przy wczytaniu (sam pomiar ciszy, bez ponownej transkrypcji).
+  Widok tekstu: słowa klipów osi w kolejności, dotknięcie słowa zaznacza je (i przewija podgląd), drugie dotknięcie
+  zaznacza zakres (myszą także przeciągnięciem), **Usuń** w pasku przy dole wycina zakres z osi od krawędzi za
+  poprzednim słowem do krawędzi przed następnym. Wycięte słowa zostają w tekście przekreślone, wycięta cisza jako
+  ⟨1,4 s⟩; dotknięcie przywraca je na osi. Przyciski **Wytnij ciszę** (pauzy dłuższe niż suwak, domyślnie 0,5 s),
+  **Wytnij duble** i **Wytnij „yyy”** stosują plan. Każde wycięcie to decyzja zapisana w projekcie w `ciecia_tekstu`
+  (pola jak w `edl.json` i `src`); `ciecie.py projekt` zapisuje tam decyzje Wideografa, więc jego wycięcia też da się
+  cofnąć dotknięciem. Na osi czerwone znaczniki pauz i pomarańczowe „yyy” to te same decyzje (Wytnij, Zostaw,
+  Odsłuchaj). Cięcia to zwykłe cięcia klipów, napisy i muzyka przesuwają się razem z nimi, całość cofa się Ctrl+Z.
+  Wynik analizy leży obok źródła jako `<nazwa>.mowa.json` (i `.auto.srt`): następnym razem wczytuje się sam, widzi go
+  też Wideograf. Bez `jarvo-stt` działa samo wykrywanie pauz (zostaje 0,12 s oddechu).
 - **Napisy zgrane ze słowami:** linie układane są ze słów już po cięciach (nowa linia po pauzie, końcu zdania albo
   32 znakach), bez wtrąceń.
 - **Karaoke:** napisy ze słów (automatyczne, nie z pliku `.srt`) pamiętają czas każdego słowa (`words`, liczony od

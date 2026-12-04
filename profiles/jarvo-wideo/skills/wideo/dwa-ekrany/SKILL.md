@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [video, split-screen, comparison, before-after, ffmpeg]
-    related_skills: [montaz-nagran, napisy, kontrola-wideo, formaty-wideo, warianty-ab]
+    related_skills: [nagranie, napisy, kontrola-wideo, formaty-wideo, warianty-ab]
   jarvo:
     agent: jarvo-wideo
     autonomy: A1
@@ -24,7 +24,7 @@ bez cudzych zdjęć i bez sieci). Zasada: dwa okna, jedna oś czasu, w każdej c
 - „Pokaż obok siebie”, „przed i po”, „porównaj A i B”, „split screen”, „reakcja na nagranie”, „dwa telefony”.
 
 ## Kiedy NIE używać
-- Jedno nagranie w innym formacie → `montaz-nagran` (`kadr`).
+- Jedno nagranie w innym formacie → `nagranie` (`montaz.py kadr`).
 - Więcej niż dwa okna albo animowana plansza porównania → `film-z-kodu`.
 
 ## Układy

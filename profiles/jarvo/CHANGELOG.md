@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Edytor HQ tnie przez tekst w zakładce Mowa: zaznaczone słowa „Usuń” wycina z osi, przekreślone wracają dotknięciem, „Wytnij ciszę” i „Wytnij duble” z planu wspólnego z `ciecie.py` (słowa dociągnięte do ciszy, zapas 30…200 ms), decyzje w `ciecia_tekstu`.
+- Nowe wersje: pixi 0.86.0 (poprawka bezpieczeństwa konfiguracji systemowej na Windows) i HyperFrames 0.10.12 (`check` nie czeka na zawieszoną stronę pomocniczą, polecenia i flagi Jarva bez zmian).
 - Strona koloru dekoduje klatkę filmu raz na plik i chwilę, a miniatury looków, podgląd i scopes liczy z niej.
 - Aplikacja agenta z własną stroną (np. Workout) pokazuje się od razu: panel trzyma ramkę wczytaną z wyprzedzeniem w ukryciu (strona `strona_wersja`, stan z pamięci), a świeży stan dochodzi w tle jako cichy `stan`.
 - Edytor HQ ma stronę koloru na telefonie i komputerze: podgląd przed i po, looki z miniaturami z kadru, korekta, koła, krzywe, wykończenie, pomiar skóry i przepaleń, Auto, dopasowanie ujęć i nauka looku z filmu; eksport idzie przez tablicę 3D 16 bit z ok. 10 Mb/s.

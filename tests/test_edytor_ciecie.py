@@ -92,3 +92,32 @@ def test_js_te_same_reguly_co_projekt(pr):
     py = pr.stan["p"]["clips"][:3]
     assert [(x["id"], x["in"], x["out"], x.get("transition")) for x in js["trzy"]] == [(x["id"], x["in"], x["out"], x.get("transition")) for x in py]
     assert (js["lewo"]["in"], js["lewo"]["out"], js["prawo"]["in"], js["prawo"]["out"], js["poza"]) == (2.0, 4, 0, 2.0, None)
+
+
+@pytest.mark.skipif(not HAS_NODE, reason="brak node")
+def test_ciecie_tekstem_te_same_krawedzie_i_klipy_co_ciecie_py(pr):
+    """Zakładka „Mowa” (47-ciecie.js na planie i krawędziach z mowa.json) daje te same decyzje i te same klipy co
+    ciecie.py (edytor.plan_decyzji, segmenty_ciec): cisza ponad próg suwaka i duble, potem zakres słów usunięty
+    w tekście; po przywróceniu wszystkiego oś wraca do całego nagrania."""
+    ed = pr.ed
+    surowe = [[0.5, 0.88, "Cześć,"], [0.88, 1.08, "tu"], [1.08, 1.48, "Jarvo."], [3.4, 3.88, "Dzisiaj"], [3.88, 4.28, "pokażę"],
+              [4.28, 4.48, "wam"], [5.2, 5.6, "Dzisiaj"], [5.6, 6.0, "pokażę"], [6.0, 6.2, "wam,"], [6.2, 6.4, "jak"],
+              [6.4, 7.08, "montować."], [7.7, 8.0, "Potem"], [8.0, 8.4, "cięcie"], [8.4, 8.5, "na"], [8.5, 9.08, "granicy."]]
+    mowa = ed.speech_data(surowe, [], 10.0, [[0.0, 0.5], [1.4, 3.4], [4.4, 5.2], [7.0, 7.7], [9.0, 10.0]])
+    plan = [d for d in mowa["plan"] if d["rodzaj"] == "dubel" or d["rodzaj"] == "cisza" and d["przerwa"] > 0.5]
+    reczna = ed.decyzja(mowa["words"], 10.0, "reczne", 12, 13, "usunięte w tekście")
+    segs = ed.segmenty_ciec(10.0, mowa["words"], plan + [reczna])
+    js = node(f"""const m = {json.dumps(mowa)}; let k = 0; const id = () => 'n' + (k++);
+      const plan = m.plan.filter((d) => d.rodzaj === 'dubel' || d.rodzaj === 'cisza' && d.przerwa > 0.5).map((d) => ({{ ...d, src: 'a' }}));
+      const r1 = wytnijDecyzje([{{ id: 'c', src: 'a', in: 0, out: 10, speed: 1 }}], [], plan, id);
+      const d = decyzjaSlow(m, 'a', 12, 13);
+      const r2 = wytnijDecyzje(r1.clips, r1.lista, [d], id);
+      let r = r2;
+      for (const x of r2.lista) r = przywrocDecyzje(r.clips, r.lista, x.id, id) || r;
+      console.log(JSON.stringify({{ d, klipy: r2.clips.map((c) => [c.in, c.out]), po: r.clips.map((c) => [c.in, c.out]),
+        aktywne: r.lista.filter((x) => x.aktywna).length }}));""")
+    assert {k: js["d"][k] for k in ("od", "do", "sek", "tekst", "slowa", "uwaga")} == \
+        {k: reczna[k] for k in ("od", "do", "sek", "tekst", "slowa", "uwaga")}
+    assert js["klipy"] == segs and len(segs) == 4
+    assert js["aktywne"] == 0 and js["po"][0][0] == 0 and js["po"][-1][1] == 10 and \
+        all(abs(a[1] - b[0]) < 1e-9 for a, b in zip(js["po"], js["po"][1:]))

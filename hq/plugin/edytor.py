@@ -2457,10 +2457,241 @@ def speech_path(src: Path) -> Path:
     return src.with_name(f"{src.stem}.mowa.json")
 
 
-def speech_data(words: list, silences: list, duration: float | None) -> dict:
-    return {"v": 1, "duration": duration, "words": words, "silences": silences,
+def cisze_cmd(src: Path, ffmpeg: str = "ffmpeg") -> list[str]:
+    """silencedetect dla analizy mowy: cisze od CISZA_SLOWA, do których dociągamy granice słów (pauzy na osi to
+    te z nich, które trwają co najmniej SILENCE_MIN)."""
+    return [ffmpeg, "-nostdin", "-hide_banner", "-threads", "2", "-i", str(src), "-vn",
+            "-af", f"silencedetect=noise={SILENCE_DB}dB:d={CISZA_SLOWA}", "-f", "null", "-"]
+
+
+def speech_data(words: list, silences: list, duration: float | None, cisze: list | None = None) -> dict:
+    """<źródło>.mowa.json: słowa, pauzy, wtrącenia, napisy oraz plan cięcia po słowach (`plan`: decyzje jak w
+    edl.json, cisza od PLAN_CISZA s z polem `przerwa`, duble, wtrącenia) i krawędzie każdego słowa (`krawedzie`:
+    [przed, po, ciasno], ciasno: 1 = przed, 2 = po). Z `cisze` (wszystkie cisze od CISZA_SLOWA) granice słów są
+    najpierw dociągnięte do ciszy w dźwięku (v 2), a pauzy to cisze od SILENCE_MIN."""
+    if cisze is not None:
+        words = dociagnij(words, cisze)
+        silences = [s for s in cisze if s[1] - s[0] >= SILENCE_MIN]
+    dur = float(duration or (words[-1][1] if words else 0.0))
+    kraw = []
+    for k in range(len(words)):
+        (p, cp), (q, cq) = krawedz_przed(words, k, dur), krawedz_po(words, k, dur)
+        kraw.append([p, q, int(cp) | 2 * int(cq)])
+    return {"v": 2 if cisze is not None else 1, "duration": duration, "words": words, "silences": silences,
             "fillers": [i for i, w in enumerate(words) if is_filler(str(w[2]))],
-            "lines": lines_from_words(words)}
+            "lines": lines_from_words(words),
+            "plan": plan_decyzji(words, dur, PLAN_CISZA, True, True), "krawedzie": kraw}
+
+
+# ----------------------------------------------------------------------------- mowa: cięcie po słowach
+# Wspólne z ciecie.py Wideografa (edl.json) i z zakładką „Mowa” edytora (plan i krawędzie z <źródło>.mowa.json):
+# krawędź cięcia zawsze między słowami, z zapasem od zostającego słowa.
+CISZA = 0.5             # cisza dłuższa niż tyle sekund jest wycinana (próg domyślny)
+PLAN_CISZA = 0.3        # plan w mowa.json ma cisze od tylu sekund (edytor filtruje je suwakiem)
+CISZA_SLOWA = 0.08      # najkrótsza cisza, do której dociągamy granice słów
+DOCIAGNIJ = 0.15        # granica słowa przesuwa się do ciszy oddalonej najwyżej o tyle
+ZAPAS_MIN, ZAPAS_MAX = 0.03, 0.2   # zapas od zostającego słowa do krawędzi cięcia
+FRAZA = 0.25            # przerwa, która kończy frazę (dubel to powtórzony początek frazy)
+DUBEL_SLOWA = 20        # wcześniejsze podejście ma najwyżej tyle słów
+DUBEL_ODSTEP = 6.0      # i kończy się najwyżej tyle sekund przed następnym
+MIN_KAWALEK = 0.1       # kawałek bez słowa krótszy niż tyle wypada razem z sąsiednimi wycięciami
+W_SLOWIE = 0.01         # krawędź dalej niż tyle od brzegów słowa w jego środku = cięcie w słowie
+_KONIEC_ZDANIA = re.compile(r"[.!?…]$")
+
+
+def _slowo_norm(t: str) -> str:
+    return re.sub(r"[^\w]", "", str(t).lower())
+
+
+def dociagnij(words: list, cisze: list) -> list[list]:
+    """Granice słów z ASR (Parakeet: krok ok. 80 ms, słowa w zdaniu stykają się) → granice mowy w dźwięku:
+    koniec słowa na początku ciszy, początek na jej końcu, gdy cisza zaczyna się albo kończy najwyżej DOCIAGNIJ
+    od granicy i nie zjada słowa. Cisza w środku słowa i słowo całe w ciszy zostają bez zmian."""
+    import bisect
+    cisze = sorted([float(a), float(b)] for a, b in cisze)
+    konce = [b for _a, b in cisze]
+    out: list[list] = []
+    for i, w in enumerate(words):
+        s, e, t = float(w[0]), float(w[1]), w[2]
+        prev_e = out[-1][1] if out else 0.0
+        next_s = float(words[i + 1][0]) if i + 1 < len(words) else float("inf")
+        k = bisect.bisect_right(konce, s - DOCIAGNIJ)          # cisze są posortowane i rozłączne
+        while k < len(cisze) and cisze[k][0] < e + DOCIAGNIJ:
+            a, b = cisze[k]
+            k += 1
+            if a <= s + 0.02 and b >= e - 0.02:
+                continue                                   # słowo całe w ciszy: zostaje
+            if s < a < e + DOCIAGNIJ and b >= e - 0.02 and a < next_s and a - s >= 0.04:
+                e = a                                      # cisza zaczyna się przy końcu słowa
+            if s - DOCIAGNIJ < b < e and a <= s + 0.02 and b > prev_e and e - b >= 0.04:
+                s = b                                      # cisza kończy się przy początku słowa
+        out.append([round(s, 3), round(e, 3), t])
+    return out
+
+
+def przerwa(words: list, k: int, dur: float) -> float:
+    """Przerwa po słowie k (k = -1: przed pierwszym słowem)."""
+    a = float(words[k][1]) if k >= 0 else 0.0
+    b = float(words[k + 1][0]) if k + 1 < len(words) else dur
+    return max(0.0, b - a)
+
+
+def krawedz_po(words: list, k: int, dur: float) -> tuple[float, bool]:
+    """Krawędź cięcia za zostającym słowem k: zapas min(200 ms, połowa przerwy), co najmniej 30 ms; (czas, ciasno)."""
+    g = przerwa(words, k, dur)
+    if g < 2 * ZAPAS_MIN:
+        return round(float(words[k][1]) + g / 2, 3), True
+    return round(float(words[k][1]) + min(ZAPAS_MAX, g / 2), 3), False
+
+
+def krawedz_przed(words: list, k: int, dur: float) -> tuple[float, bool]:
+    """Krawędź cięcia przed zostającym słowem k (zapas jak w krawedz_po)."""
+    g = przerwa(words, k - 1, dur)
+    if g < 2 * ZAPAS_MIN:
+        return round(float(words[k][0]) - g / 2, 3), True
+    return round(float(words[k][0]) - min(ZAPAS_MAX, g / 2), 3), False
+
+
+def zakres_slow(words: list, i: int, j: int, dur: float) -> tuple[float, float, bool]:
+    """Wycięcie słów i..j (włącznie): od krawędzi za słowem i−1 do krawędzi przed słowem j+1."""
+    od, c1 = krawedz_po(words, i - 1, dur) if i > 0 else (0.0, False)
+    do, c2 = krawedz_przed(words, j + 1, dur) if j + 1 < len(words) else (round(dur, 3), False)
+    return od, do, c1 or c2
+
+
+def zakres_ciszy(words: list, k: int, dur: float) -> tuple[float, float]:
+    """Wycięcie przerwy po słowie k: zostaje zapas min(200 ms, ćwierć przerwy), co najmniej 30 ms, z każdej strony."""
+    g = przerwa(words, k, dur)
+    zap = min(ZAPAS_MAX, max(ZAPAS_MIN, g / 4))
+    od = float(words[k][1]) + zap if k >= 0 else 0.0
+    do = float(words[k + 1][0]) - zap if k + 1 < len(words) else dur
+    return round(od, 3), round(do, 3)
+
+
+def frazy(words: list) -> list[list[int]]:
+    """Indeksy słów fraz: nowa fraza po przerwie ≥ FRAZA albo po końcu zdania."""
+    out: list[list[int]] = []
+    for i, w in enumerate(words):
+        if out and (float(w[0]) - float(words[out[-1][-1]][1]) < FRAZA
+                    and not _KONIEC_ZDANIA.search(str(words[out[-1][-1]][2]))):
+            out[-1].append(i)
+        else:
+            out.append([i])
+    return out
+
+
+def duble(words: list) -> list[tuple[int, int, int, str]]:
+    """Wcześniejsze podejścia: (pierwsze, ostatnie słowo do wycięcia, pierwsze słowo podejścia, które zostaje, tekst).
+    Fraza jest dublem, gdy następna fraza (wtrącenia pomijane) zaczyna się tak samo: ≥ 2 wspólne słowa obejmujące
+    połowę frazy albo ≥ 3, albo jedno słowo z ≥ 4 literami, gdy fraza ma tylko je. W środku frazy dubel to
+    powtórzone od razu 2…6 słów."""
+    def tresc(f: list[int]) -> list[int]:
+        return [i for i in f if not is_filler(str(words[i][2]))]
+    fr = [f for f in frazy(words) if tresc(f)]
+    out = []
+    for k, f in enumerate(fr):
+        idx = tresc(f)
+        tok = [_slowo_norm(words[i][2]) for i in idx]
+        if k + 1 < len(fr) and len(tok) <= DUBEL_SLOWA and \
+                float(words[fr[k + 1][0]][0]) - float(words[f[-1]][1]) <= DUBEL_ODSTEP:
+            nast = [_slowo_norm(words[i][2]) for i in tresc(fr[k + 1])]
+            m = 0
+            while m < min(len(tok), len(nast)) and tok[m] == nast[m]:
+                m += 1
+            if (m >= 2 and (2 * m >= len(tok) or m >= 3)) or (m == len(tok) == 1 and len(tok[0]) >= 4):
+                out.append((f[0], f[-1], fr[k + 1][0], " ".join(str(words[i][2]) for i in f)))
+                continue
+        p = 0                                       # powtórzenie od razu w środku frazy: „pokażę wam, pokażę wam jak”
+        while p < len(idx):
+            for n in range(min(6, (len(idx) - p) // 2), 1, -1):
+                if tok[p:p + n] == tok[p + n:p + 2 * n]:
+                    out.append((idx[p], idx[p + n - 1], idx[p + n], " ".join(str(words[i][2]) for i in idx[p:p + n])))
+                    p += n
+                    break
+            else:
+                p += 1
+    return out
+
+
+def decyzja(words: list, dur: float, rodzaj: str, i: int, j: int, powod: str) -> dict:
+    """Decyzja edl.json: wycięcie słów i..j z krawędziami z zakres_slow."""
+    od, do, ciasno = zakres_slow(words, i, j, dur)
+    d = {"rodzaj": rodzaj, "slowa": [i, j], "od": od, "do": do, "sek": round(do - od, 3),
+         "tekst": " ".join(str(w[2]) for w in words[i:j + 1]), "powod": powod, "aktywna": True}
+    if ciasno:
+        d["uwaga"] = "ciasno: słowa stykają się, krawędź na środku przerwy krótszej niż 60 ms"
+    return d
+
+
+def plan_decyzji(words: list, dur: float, cisza: float = CISZA, dubel: bool = True,
+                 wypelniacze: bool = False) -> list[dict]:
+    """Plan cięcia: cisza dłuższa niż `cisza` (pole `przerwa` = cała przerwa), duble, wtrącenia; id od 1 w kolejności."""
+    out = []
+    for k in range(-1, len(words)):
+        g = przerwa(words, k, dur)
+        if g > cisza and words:
+            od, do = zakres_ciszy(words, k, dur)
+            if do - od > 0.05:
+                gdzie = ("przed pierwszym słowem" if k < 0 else "po ostatnim słowie" if k + 1 >= len(words)
+                         else f"między „{words[k][2]}” a „{words[k + 1][2]}”")
+                out.append({"rodzaj": "cisza", "po_slowie": k, "od": od, "do": do, "sek": round(do - od, 3),
+                            "przerwa": round(g, 3), "tekst": f"cisza {g:.2f} s {gdzie}",
+                            "powod": f"cisza {g:.2f} s, zostaje oddech {g - (do - od):.2f} s", "aktywna": True})
+    if dubel:
+        for i, j, z, _txt in duble(words):
+            out.append(decyzja(words, dur, "dubel", i, j,
+                               f"dubel: to samo zaczyna się od słowa {z} („{words[z][2]}”), zostaje ostatnie podejście"))
+    if wypelniacze:
+        i = 0
+        while i < len(words):
+            if is_filler(str(words[i][2])):
+                j = i
+                while j + 1 < len(words) and is_filler(str(words[j + 1][2])):
+                    j += 1
+                out.append(decyzja(words, dur, "wypelniacz", i, j, "wtrącenie bez treści"))
+                i = j + 1
+            else:
+                i += 1
+    out.sort(key=lambda d: (d["od"], d["do"]))
+    for n, d in enumerate(out, 1):
+        d["id"] = n
+    return out
+
+
+def segmenty_ciec(dur: float, words: list, decyzje: list) -> list[list[float]]:
+    """Kawałki źródła, które zostają: [0, dur] bez aktywnych decyzji; kawałek bez słowa krótszy niż MIN_KAWALEK
+    wypada."""
+    wyc = sorted([float(d["od"]), float(d["do"])] for d in decyzje if d.get("aktywna", True))
+    scal: list[list[float]] = []
+    for a, b in wyc:
+        if scal and a <= scal[-1][1]:
+            scal[-1][1] = max(scal[-1][1], b)
+        else:
+            scal.append([a, b])
+    out, t = [], 0.0
+    for a, b in scal + [[dur, dur]]:
+        if a > t:
+            out.append([round(t, 3), round(a, 3)])
+        t = max(t, b)
+    return [s for s in out if s[1] - s[0] >= MIN_KAWALEK
+            or any(s[0] <= (float(w[0]) + float(w[1])) / 2 < s[1] for w in words)]
+
+
+def w_slowie(words: list, segs: list, dur: float) -> list[dict]:
+    """Krawędzie kawałków, które leżą w słowie (czas źródła)."""
+    out = []
+    for a, b in segs:
+        for e, strona in ((a, "początek kawałka"), (b, "koniec kawałka")):
+            if 0.0 < e < dur:
+                for s, k, t in words:
+                    if float(s) + W_SLOWIE < e < float(k) - W_SLOWIE:
+                        out.append({"krawedz": e, "strona": strona, "slowo": t, "zrodlo": [s, k]})
+    return out
+
+
+def mowa_v2(data: dict, cisze: list) -> dict:
+    """Analiza mowy v1 (granice słów prosto z ASR) → v2: te same słowa dociągnięte do ciszy, plan i krawędzie."""
+    return speech_data(data.get("words") or [], data.get("silences") or [], data.get("duration"), cisze)
 
 
 def proxy_key(src: Path, sdr: str = "") -> str:

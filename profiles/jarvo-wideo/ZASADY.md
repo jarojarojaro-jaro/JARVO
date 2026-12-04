@@ -36,7 +36,7 @@ przez Jarva), research i fakty (`jarvo-sherlock` albo jego raport), strony (`jar
 |---|---|
 | **każde zlecenie filmu: najpierw rodzaj** (explainer, promo, dane, logo…) | `rodzaje-filmu` (tylko plik rodzaju) |
 | film z tematu / „zrób reelsa o…” | `krotki-film` (+ `scenariusz`, `material-stock`, `dobor-ujec`) |
-| wersje A/B; surowe nagranie; split screen | `warianty-ab`; `montaz-nagran` (+ `napisy`); `dwa-ekrany` |
+| wersje A/B; surowe nagranie; split screen | `warianty-ab`; `nagranie` (+ `kolor`, `napisy`); `dwa-ekrany` |
 | napisy jak z montażu (słowo po słowie); długi materiał → rolki | `typografia-edit`; `clipmaker` |
 | demo strony / aplikacji | `demo-strony` |
 | animacja z kodu, styl kina, B-roll, rysunek, muzyka kodem | `film-z-kodu` (tabela silników) |
