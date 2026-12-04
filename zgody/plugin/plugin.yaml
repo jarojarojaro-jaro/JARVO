@@ -1,6 +1,6 @@
 name: jarvo-zgody
 version: 0.1.0
-description: "Tryby zgód jak w Claude Code dla natywnego Jarva: pytaj, projekt (domyślny) i pełny (/yolo na sesję). Hak pre_tool_call, polecenie /tryb i obraz z narzędzi MCP (np. shot telefonu) jako obraz dla modelu głównego."
+description: "Tryby zgód jak w Claude Code dla natywnego Jarva: pytaj, projekt (domyślny) i pełny (/yolo na sesję). Hak pre_tool_call ze strażnikiem kluczy, maskowanie kluczy w wynikach narzędzi, polecenie /tryb i obraz z narzędzi MCP (np. shot telefonu) jako obraz dla modelu głównego."
 kind: standalone
-provides_hooks: [pre_tool_call]
+provides_hooks: [pre_tool_call, transform_tool_result, transform_terminal_output]
 provides_middleware: [tool_execution]

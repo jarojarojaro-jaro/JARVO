@@ -80,8 +80,64 @@ potem plik profilu `<HERMES_HOME>/plugin-data/jarvo-zgody/stan.json` (zapisuje g
 na końcu „auto”. Trybu nie trzymamy w `approvals.mode`, bo wdrożenie nadpisuje `approvals`. Odpowiedź „zawsze”
 zapisuje w `command_allowlist` wąski klucz `plugin_rule:jarvo-zgody:<narzędzie>:<odcisk folderu>:<skrót treści>`.
 
-Testy: `tests/test_zgody.py` (atrapa kontekstu wtyczki, bez Hermesa). Budowa i instalacja wtyczki we flocie
+Testy: `tests/test_zgody.py` i `tests/test_zgody_klucze.py` (atrapa kontekstu wtyczki, bez Hermesa). Budowa i instalacja wtyczki we flocie
 (`scripts/build.py`, instalator, `jarvo chat --tryb`) to etap E4.
+
+## Strażnik kluczy
+
+4.12 (właściciel: „ma być top tier security… jak ktoś weźmie telefon, to ma nie rozjebać serwera”). Wynik każdego
+narzędzia idzie do dostawcy modelu, więc agent klucze UŻYWA, ale ich nie CZYTA. Strażnik działa przed wszystkim innym,
+w każdym trybie i profilu, z człowiekiem, bez niego i pod YOLO, i zwraca `block` z radą jednym zdaniem: użyj klucza
+bez wypisywania (`set -a; . plik.env; set +a; program` w tym samym poleceniu albo narzędzie, które samo bierze swój
+klucz: ssh, git, gh, adb, `wgraj.py`), a właścicielowi podaj nazwę zmiennej, nie wartość; przy odczycie hurtowym
+rada to wykluczenie (`--exclude=.env`, `--exclude-dir`, `file_glob`, rg pomija pliki ukryte). Log:
+`jarvo-zgody: zablokowany odczyt klucza (narzędzie, program, rodzaj miejsca)`, bez argumentów.
+
+Jedna lista miejsc poufnych: `zgody/plugin/klucze.py` (`KATALOGI_DOMU`, `NAZWY`, `SEJF`); nazwy dla panelu kopiuje
+`_PLIK_POSWIADCZEN` w `hq/plugin/ochrona.py`, a `tests/test_zgody_klucze.py` sprawdza, że panel rozpoznaje każdy
+przykład poufny. Poufne: `~/.ssh` (poza `config`, `known_hosts*`, `*.pub`), `~/.config/gh`, `~/.secrets`, `~/deploy3`,
+`~/.vnc`, `~/.agy-konta`, `~/.local/share/keyrings`, `~/.gnupg`, sejf `<dane>/jarvo/konfig` (poza plikami ustawień
+`*.json`, `*.yaml`, `*.md` bez słowa klucza w nazwie), w każdym miejscu `.env`, `.env.*` (poza `.env.example` i innymi
+szablonami), `*.env`, `.envrc`, `auth.json`, `*.token`, `*-token`, `body_token`, `adbkey*`, `*.pem`, `*.key`, `*.jks`,
+`*.keystore`, `*.p12`, `*.pfx`, `*.sekret`, `*.klucz`, `credentials*`, `.netrc`, `.git-credentials`, `.pypirc`,
+`id_rsa`/`id_ed25519`…, `state.db` sesji, `Cookies`, `Login Data`, `Web Data` i `Local State` profilu przeglądarki.
+Ścieżki po realpath (dowiązania, `..`, `~`, `$HOME`, względne od cwd).
+
+| Zablokowane | Wolno |
+|---|---|
+| `read_file`, `patch` (poza V4A `*** Add File`), `search_files` z treścią w miejscu poufnym albo w drzewie z plikiem poufnym, który widzi rg; `send_message` z `MEDIA:` i `file://` w narzędziach przeglądarki | `search_files` po nazwach (`target=files`, `files_only`, `count`) i z `file_glob`, który pliki poufne wyklucza |
+| wypisanie: `cat`, `head`, `tail`, `less`, `nl`, `tac`, `strings`, `xxd`, `od`, `base64`, `grep`/`rg`/`ag`, `sed`, `awk`, `cut`, `sort`, `diff`, `jq`, `sqlite3`, `openssl`, `dd if=`, `< plik`, `$(cat plik)` w argumencie | `grep -c`/`-q`/`-l`/`-L` (liczba albo nazwa pliku, nie wartość), `cut -d= -f1 plik.env` (same nazwy zmiennych), `test -f`, `ls`, `stat`, `chmod`, `wc` |
+| kopia i wysyłka: `cp`/`mv`/`install` poza sejf, `scp`, `rsync`, `tar`, `zip`, `gzip`, `curl -d @`/`--data-binary @`/`-F pole=@`/`-T`, `wget --post-file`, `socat FILE:`, `nc < plik`, `git add`/`show`/`diff`/`log` pliku (także `HEAD:.env`), `git credential fill`, `gh auth token`, `secret-tool lookup` | zapis do sejfu (`write_file`, `>`, `>>`, heredoc, `cp nowy.env <dane>/jarvo/konfig/`), lokalna kopia drzewa projektu z `.env` (`cp -r`, `rsync` na tym komputerze), `gh auth login --with-token < plik` i podobne logowanie z wejścia |
+| kod: `open()`, `read_text()`, `shutil.copy`, `dotenv_values` w `python -c`, heredocu i `execute_code`, `readFileSync` i podobne w `node -e`/`perl -e`/`ruby -e`, kod w linii poleceń z plikiem poufnym w argumentach | `load_dotenv`, `source plik.env`, `. plik.env`, `set -a`, `--env-file`, `export $(grep -v '^#' .env \| xargs)`, `X=$(cat token) program`, `source <(…)`, `ssh -i`, `ssh-add`, skrypty, które same czytają klucze |
+| owijki i hurt: `sudo`, `env`, `nice`, `timeout`, `xargs` z jawnym plikiem, `bash -c`, `eval`, `$(…)`; glob (`~/.ssh/*`, `konfig/*.env`), `grep -r`, `find … -exec cat`, `cp -r`, `rsync`, `tar` po drzewie z miejscem poufnym bez `--exclude` | `~/.ssh/config`, `~/.ssh/*.pub`, `known_hosts`, `.env.example` |
+
+**Maskowanie wyników** (`klucze.py`; haki `transform_tool_result`, `transform_terminal_output` i middleware
+`tool_execution`, który maskuje, zanim inne wtyczki dopiszą coś do wyniku): proces Hermesa wczytuje wartości z sejfu,
+plików `.env` i `auth.json` danych Jarva i profili, tokenów w domu (`~/.phoneuse`, `~/.secrets`, `~/deploy3`,
+`~/.config/gh`, `.git-credentials`, `.netrc`) i zmiennych z kluczami w swoim otoczeniu (co najmniej 12 znaków, bez
+`true`, ścieżek, adresów bez hasła i nazw modeli), odświeża je po zmianie mtime albo rozmiaru i zamienia każde
+wystąpienie, także w base64 (trzy przesunięcia), URL-encoded i z ucieczkami JSON, na `[klucz ukryty: NAZWA]`. Potem
+wzorce: `redact_sensitive_text` Hermesa (teksty do 64 KB; dłuższe terminal i pliki Hermes redaguje sam), kopia
+`SEKRETY` z `infra/komputer/zasady.py`, `Bearer`/`Basic` z tokenem, hasło w adresie, klucz PEM. Tekst JSON zostaje
+poprawnym JSON-em, obrazy (`data:…;base64`, części `image_url`) i bajty bez zmian, a błąd maskowania zostawia same
+wzorce i wpis w logu. Pomiar 4.12 na serwerze floty: 200 KB i 150 wartości ok. 12 ms (tekst) i 14 ms (JSON
+terminala); test pilnuje progu 40 ms.
+
+**Pomiar fałszywych blokad** (4.12, na sucho, dzienniki kart `kanban/logs` i `process-results`, bez `state.db`):
+ostatnie 7 dni 809 poleceń (707 z kart, w dziennikach kart tylko pierwszy człon polecenia, 102 procesy w tle),
+zablokowane 0. Cała historia: 10 924 polecenia, zablokowane 2 (obie blokady słuszne: `grep -rn` nazwy zmiennej po
+katalogu profilu z `.env`, po nowemu `grep -c NAZWA plik.env`; `grep -rn` po całych danych Jarva razem z profilem
+przeglądarki, po nowemu `--exclude-dir=komputer` albo rg). Wcześniejsze blokady `TOKEN=$(gh auth token …)` i lokalnego
+`rsync -a` projektu z `.env` zniknęły po poprawce reguł (token do zmiennej i lokalna kopia drzewa to użycie).
+
+**Czego ten strażnik nie zamyka** (wejście do następnego etapu, klatki Landlock): program albo skrypt, który sam
+czyta plik i go wypisuje (`python3 skrypt.py`, `make`, skrypt zapisany chwilę wcześniej), ratuje tylko maskowanie po
+wartości, a klucza SSH, ciasteczek i plików binarnych maskowanie po wartości nie zna; ścieżki, których nie widać
+w poleceniu (zmienna z nieznaną wartością, `ls ~/.ssh | xargs cat`, `find | xargs`, ścieżka składana w kodzie
+dynamicznie, dowiązanie twarde `ln .env x` i odczyt `x` w następnym poleceniu); wartości po `source` w powłoce
+(`echo $KLUCZ`, `env`) spoza źródeł sejfu; kodowania inne niż base64, URL i JSON (hex, odwrócenie, podział na kawałki);
+wyrocznia `grep -q`/`grep -c` zgadująca wartość znak po znaku; `git add -A` z nieignorowanym `.env`; narzędzia MCP
+spoza listy, które czytają pliki. Pełną granicę daje dopiero izolacja procesu terminala (Landlock).
 
 ## Strażnik kasowania
 

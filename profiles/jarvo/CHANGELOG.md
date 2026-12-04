@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Strażnik kluczy: agent używa kluczy (`set -a; . plik.env; set +a; program`, ssh, git, gh), ale ich nie czyta, nie kopiuje i nie wysyła, a wartości w wynikach narzędzi wychodzą jako `[klucz ukryty: NAZWA]`.
 - Zadanie Wideografa w rozmowie ma „Podgląd na żywo”: edytor tylko do oglądania pokazuje etapy montażu, najnowszy film, cięcia z planu w tekście „Mowa” i ostatni krok agenta, a po końcu „Edytuj” otwiera zwykły edytor.
 - Edytor HQ tnie przez tekst w zakładce Mowa: zaznaczone słowa „Usuń” wycina z osi, przekreślone wracają dotknięciem, „Wytnij ciszę” i „Wytnij duble” z planu wspólnego z `ciecie.py` (słowa dociągnięte do ciszy, zapas 30…200 ms), decyzje w `ciecia_tekstu`.
 - Nowe wersje: pixi 0.86.0 (poprawka bezpieczeństwa konfiguracji systemowej na Windows) i HyperFrames 0.10.12 (`check` nie czeka na zawieszoną stronę pomocniczą, polecenia i flagi Jarva bez zmian).

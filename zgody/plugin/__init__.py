@@ -2,7 +2,8 @@
 
 Bez kontenera terminal agenta działa z prawami właściciela, więc zgody są główną ochroną (NATYWNIE.md, zasada 9:
 „kontrola, nie izolacja”). Hak `pre_tool_call` ocenia zapisy plików, terminal, execute_code, procesy w tle i rutyny;
-polecenie `/tryb` zmienia tryb w sesji.
+haki `transform_tool_result` i `transform_terminal_output` oraz middleware `tool_execution` maskują klucze w wynikach
+narzędzi (strażnik kluczy niżej); polecenie `/tryb` zmienia tryb w sesji.
 
 Tryby (wybór: `/tryb` w sesji > JARVO_TRYB_ZGOD z `jarvo chat --tryb` > plik stanu profilu > „auto”):
   pytaj    approve dla write_file i patch (także V4A z nagłówkami *** Update/Add/Delete/Move File), execute_code,
@@ -42,7 +43,35 @@ tryb przepuszcza bez pytania w folderze projektu (projekt i pełny), idą dalej;
 (approvals.cron_mode, single_query_mode: deny), bo terminal i tak uruchomi dowolny skrypt; wyjątek to kasowanie
 rekurencyjne albo wymuszone (strażnik kasowania niżej).
 Błąd w haku = block (nie przepuszczamy przy błędzie, odwrotnie niż strażnik jarvo-wiedza).
-Strażnik kasowania (przed wszystkim innym, w każdym trybie, z człowiekiem, bez niego i pod YOLO, bez pytania i bez
+Strażnik kluczy (4.12, właściciel: „top tier security”; przed wszystkim innym, w każdym trybie i profilu, z człowiekiem,
+bez niego i pod YOLO, bez pytania): wynik narzędzia idzie do dostawcy modelu, więc odczyt, kopia poza sejf i wysyłka
+miejsca poufnego = block z radą jednym zdaniem (użyj klucza bez wypisywania: `set -a; . plik.env; set +a; program`
+w tym samym poleceniu albo narzędzie, które samo bierze swój klucz; właścicielowi nazwa zmiennej, nie wartość), w logu
+narzędzie, program i rodzaj miejsca, bez argumentów. Miejsca poufne (jedna lista: klucze.py, kopia nazw dla panelu
+w hq/plugin/ochrona.py): ~/.ssh (poza config, known_hosts* i *.pub), ~/.config/gh, ~/.secrets, ~/deploy3, ~/.vnc,
+~/.agy-konta, ~/.local/share/keyrings, ~/.gnupg, sejf <dane>/jarvo/konfig (poza plikami ustawień *.json/*.yaml bez
+słowa klucza w nazwie) i pliki .env, .env.* (poza szablonami .env.example), *.env, .envrc, auth.json, *.token,
+*-token, body_token, adbkey*, *.pem, *.key, *.jks, *.keystore, *.p12, *.pfx, *.sekret, *.klucz, credentials*, .netrc,
+.git-credentials, .pypirc, id_rsa/id_ed25519…, state.db sesji, Cookies, Login Data, Web Data i Local State profilu
+przeglądarki, wszystko po realpath (dowiązania, `..`, `~`, $HOME, ścieżki względne od cwd). Łapie: read_file,
+search_files (treść; drzewo z plikiem poufnym, który rg widzi, bez file_glob, który go wyklucza), patch (poza V4A
+`*** Add File`), send_message z MEDIA:, file:// w narzędziach przeglądarki; w terminalu, execute_code i wejściu procesu
+w tle programy wypisujące (cat, head, tail, less, nl, strings, xxd, od, base64, grep/rg/ag, sed, awk, cut, sort, diff,
+jq, sqlite3, openssl…), kopiujące i wysyłające (cp/mv poza sejf, scp, rsync, tar, zip, gzip, curl -d @/-F/-T,
+wget --post-file, socat FILE:), `< plik` (poza logowaniem z wejścia: gh, docker…), git add/show/diff/log pliku
+(także `rewizja:ścieżka`), git credential fill, gh auth token, secret-tool lookup, open()/read_text/shutil.copy/
+dotenv_values w Pythonie (python -c, heredoc, execute_code, kod w subprocess), readFileSync i podobne w node/perl/ruby,
+$(cat plik) w argumencie, spod owijek (sudo, env, nice, timeout, xargs, bash -c, eval, $(…)) i odczyt hurtowy
+(glob, grep -r, find -exec cat, cp -r, rsync, tar po drzewie z miejscem poufnym bez wykluczenia; rada: --exclude).
+Wolno: source/. pliku env, set -a, --env-file, $(cat plik) do zmiennej (przypisanie, export, env, eval, source <(…)),
+ssh -i, ssh-add, git, gh, adb i skrypty, które same czytają klucze, test -f, ls, stat, chmod, wc, zapis do sejfu
+(write_file, `>`/`>>`, heredoc, cp do sejfu), grep -c/-q/-l/-L (liczba albo nazwa pliku, nie wartość), cut -d= -f1
+pliku env (same nazwy zmiennych), lokalna kopia drzewa z plikiem .env (cp -r, rsync na tym komputerze: kopia zostaje
+pod tą samą strażą), ~/.ssh/config i *.pub. Maskowanie (klucze.py, każdy profil i narzędzie): wartości (≥ 12 znaków)
+z sejfu, plików .env i auth.json danych i profili, tokenów w domu i zmiennych z kluczami procesu Hermesa, odświeżane po
+zmianie mtime, także base64, URL-encoded i z ucieczkami JSON, → `[klucz ukryty: NAZWA]`, potem wzorce; JSON zostaje
+JSON-em, obrazy i bajty bez zmian, błąd = same wzorce i wpis w logu.
+Strażnik kasowania (przed resztą oceny, w każdym trybie, z człowiekiem, bez niego i pod YOLO, bez pytania i bez
 omijania przez command_allowlist): block dla masowego kasowania i niszczenia danych. Chronione w całości (samo miejsce
 i wszystko nad nim): katalog domowy, ~/dev, ~/strony, ~/jarvo-testy, każde repozytorium git (poza katalogami
 tymczasowymi i kart), skarbiec, misje i katalogi robocze kart; w całości i w środku: ~/.ssh, ~/.config, ~/.phoneuse;
@@ -120,6 +149,13 @@ Jak to działa w Hermesie f97608f (sprawdzone w kodzie, plik:linia):
     lokalnego CLI) i agent/runtime_cwd.py:62-73 (scope_terminal_cwd przy multipleksie).
   - Maskowanie sekretów w komunikatach: agent/redact.py:871 (redact_sensitive_text); prośba w CLI pokazuje opis bez
     maskowania (tools/approval.py:745-758, redact_cli=False), więc maskujemy sami.
+  - Maskowanie wyników: model_tools.py:848-865 (transform_tool_result: wygrywa pierwszy napis z haków, a wtyczki Hermes
+    wczytuje alfabetycznie, hermes_cli/plugins_discovery.py:120, więc jarvo-przegladarka i jarvo-wiedza są przed
+    jarvo-zgody); dlatego wynik maskuje najpierw middleware tool_execution (model_tools.py:843-844, przed hakami),
+    a nasz hak transform_tool_result zwraca napis tylko wtedy, gdy coś zmienił. transform_terminal_output:
+    tools/terminal_tool_result.py:136-147 (przed obcięciem i redakcją Hermesa) i procesy w tle
+    tools/process_registry.py:2502-2510. Wywołania narzędzi z execute_code idą przez handle_function_call
+    (tools/code_execution_rpc.py:29-30), więc pre_tool_call widzi też je.
 Instalacja (build.py, install_fleet.py, `jarvo chat --tryb`) to etap E4: zgody/README.md.
 """
 # bez `from __future__ import annotations`: dataclass z adnotacjami-napisami wymaga modułu w sys.modules, a wtyczkę
@@ -129,6 +165,8 @@ import collections
 import contextvars
 import glob as _glob
 import hashlib
+import importlib
+import importlib.util
 import itertools
 import json
 import logging
@@ -143,7 +181,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 _HERE = Path(__file__).resolve().parent
@@ -3938,6 +3976,712 @@ def _straznik_rutyn(args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     return None
 
 
+# ------------------------------------------------------------------------------------------------ strażnik kluczy
+# 4.12 (właściciel: „ma być top tier security… jak ktoś weźmie telefon, to ma nie rozjebać serwera”): wynik narzędzia
+# idzie do dostawcy modelu, więc treść plików z poświadczeniami nie może do niego trafić. Agent dalej UŻYWA kluczy
+# (source w tym samym poleceniu, --env-file, ssh -i, git, gh, adb, skrypty, które same czytają swoje klucze), ale ich
+# nie czyta, nie kopiuje poza sejf i nie wysyła. Lista miejsc poufnych i maskowanie wyników: klucze.py.
+
+def _wczytaj_obok(nazwa: str) -> Any:
+    """Moduł z katalogu wtyczki: jako część pakietu (Hermes) albo z pliku (testy wczytują __init__.py po ścieżce)."""
+    if __package__:
+        try:
+            return importlib.import_module(f"{__package__}.{nazwa}")
+        except ImportError:
+            pass
+    pelna = f"jarvo_zgody_{nazwa}"
+    if pelna in sys.modules:
+        return sys.modules[pelna]
+    spec = importlib.util.spec_from_file_location(pelna, _HERE / f"{nazwa}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[pelna] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_K: Any = None
+try:
+    _K = _wczytaj_obok("klucze")
+except Exception as _e:  # noqa: BLE001 - bez modułu zostaje reszta zgód; błąd idzie do logu
+    logger.error("jarvo-zgody: strażnik kluczy niedostępny (%s)", type(_e).__name__)
+
+RADA_KLUCZA = ("użyj klucza bez wypisywania go (w tym samym poleceniu `set -a; . plik.env; set +a; program` albo "
+               "narzędzie, które samo bierze swój klucz, jak ssh, git, gh czy adb), a właścicielowi podaj nazwę "
+               "zmiennej, nie jej wartość")
+DRZEWO = "w czytanym drzewie"          # dopisek do miejsca znalezionego w katalogu czytanym w głąb (grep -r, cp -r, tar)
+# programy, które wypisują treść pliku (blokowane), i te, które ją kopiują albo wysyłają (blokowane też wtedy, gdy wynik
+# idzie do zmiennej powłoki, np. X=$(curl -d @plik …))
+_KL_WYPISUJACE = frozenset({
+    "cat", "tac", "nl", "head", "tail", "less", "more", "most", "view", "strings", "xxd", "od", "hexdump", "hd",
+    "base64", "base32", "basenc", "uuencode", "grep", "egrep", "fgrep", "zgrep", "rgrep", "rg", "ag", "ack", "sed",
+    "awk", "gawk", "mawk", "nawk", "cut", "sort", "uniq", "diff", "diff3", "sdiff", "comm", "paste", "join", "fold",
+    "fmt", "pr", "column", "rev", "expand", "unexpand", "iconv", "jq", "yq", "bat", "batcat", "vim", "vi", "nvim",
+    "nano", "emacs", "ed", "ex", "sqlite3", "openssl", "dd", "look", "zcat", "zless", "zmore", "tr", "split",
+    "csplit", "xclip", "xsel", "wl-copy", "pbcopy", "clip",
+})
+_KL_KOPIUJACE = frozenset({"cp", "mv", "install", "scp", "rsync", "rclone", "tar", "bsdtar", "zip", "7z", "7za",
+                           "gzip", "bzip2", "xz", "zstd", "lz4", "pigz"})
+_KL_GREPY = frozenset({"grep", "egrep", "fgrep", "zgrep", "rgrep", "rg", "ag", "ack"})
+# `program < plik` z miejsca poufnego wolno tylko programom, które biorą tak swój klucz (logowanie z wejścia)
+_KL_WEJSCIE_DOZWOLONE = frozenset({"gh", "docker", "podman", "ssh-add", "npm", "pnpm", "yarn", "vault", "op",
+                                   "kubectl", "helm", "gcloud", "aws", "az", "heroku", "vercel", "netlify",
+                                   "wrangler", "flyctl", "doctl", "source", "."})
+# opcje z wartością w osobnym słowie (krótkie litery, długie nazwy) programów wypisujących
+_KL_OPCJE = {
+    "grep": ("efmABCDd", {"--regexp", "--file", "--max-count", "--after-context", "--before-context", "--context",
+                          "--include", "--exclude", "--exclude-dir", "--exclude-from", "--label", "--binary-files",
+                          "--devices", "--directories"}),
+    "rg": ("efgmtTABCjMrE", {"--regexp", "--file", "--glob", "--iglob", "--type", "--type-not", "--max-count",
+                            "--after-context", "--before-context", "--context", "--threads", "--max-columns",
+                            "--replace", "--max-depth", "--ignore-file", "--pre", "--sort", "--sortr", "--encoding",
+                            "--engine", "--type-add", "--max-filesize", "--path-separator", "--colors"}),
+    "ag": ("GgABCm", {"--ignore", "--ignore-dir", "--file-search-regex", "--after", "--before", "--context",
+                      "--max-count", "--depth"}),
+    "sed": ("efl", {"--expression", "--file", "--line-length"}),
+    "awk": ("fvF", {"--file", "--assign", "--field-separator"}),
+    "head": ("nc", {"--lines", "--bytes"}), "tail": ("ncs", {"--lines", "--bytes", "--pid", "--sleep-interval"}),
+    "cut": ("bcdf", {"--bytes", "--characters", "--delimiter", "--fields", "--output-delimiter"}),
+    "sort": ("kotST", {"--key", "--output", "--field-separator", "--temporary-directory", "--buffer-size"}),
+    "jq": ("fL", {"--from-file", "--indent", "--arg", "--argjson"}),
+    "xxd": ("cglso", {"--cols", "--groupsize", "--len", "--seek"}), "od": ("AjNtw", set()),
+    "base64": ("w", {"--wrap"}), "strings": ("nt", {"--bytes", "--radix", "--encoding"}),
+    "diff": ("CUDLIFx", {"--label", "--exclude", "--exclude-from", "--ignore-matching-lines"}),
+    "sqlite3": ("", {"-cmd", "-separator", "-newline", "-nullvalue"}),
+}
+_KL_OPCJE.update({"egrep": _KL_OPCJE["grep"], "fgrep": _KL_OPCJE["grep"], "zgrep": _KL_OPCJE["grep"],
+                  "rgrep": _KL_OPCJE["grep"], "ack": _KL_OPCJE["ag"], "gawk": _KL_OPCJE["awk"],
+                  "mawk": _KL_OPCJE["awk"], "nawk": _KL_OPCJE["awk"], "zcat": ("", set())})
+_KL_PY_CZYTA = frozenset({"read_text", "read_bytes"})
+_KL_PY_KOPIUJE = frozenset({"copy", "copy2", "copyfile", "copytree", "move"})
+_KL_PY_CZYTA_PLIK = frozenset({"dotenv_values", "loadtxt", "genfromtxt", "read_csv", "read_json", "load_workbook",
+                               "connect", "fromfile"})
+_KL_OBCY_CZYTA = re.compile(r"readFileSync|readFile\b|createReadStream|Bun\.file|Deno\.read(?:Text)?File|File\.read|"
+                            r"IO\.read|file_get_contents|fopen|slurp|copyFile|cpSync|\bopen\s*\(|File\.open|<\$?\w*>")
+_KL_LITERAL = re.compile(r"""(['"`])([^'"`\n]{1,300}?)\1""")
+
+
+@dataclass
+class _Odczyt:
+    program: str          # program albo narzędzie, które czyta
+    miejsce: str          # opis z klucze.Miejsca.poufna (np. „~/.ssh”, „plik .env”, „sejf konfig/”)
+    pokaz: str            # ścieżka do komunikatu
+
+
+_MIEJSCA_KLUCZY: Dict[Tuple[Any, ...], Any] = {}
+
+
+def _miejsca_kluczy() -> Any:
+    """klucze.Miejsca dla domów (właściciel i HOME terminala) i sejfu tej instalacji (pamięć skanów drzew)."""
+    domy = tuple(dict.fromkeys(_domy() + _K.domy()))
+    sejfy = tuple(_K.sejfy(str(_korzen_danych(_hermes_home()))))
+    with _ZAMEK:
+        m = _MIEJSCA_KLUCZY.get((domy, sejfy))
+        if m is None:
+            if len(_MIEJSCA_KLUCZY) > 16:
+                _MIEJSCA_KLUCZY.clear()
+            m = _MIEJSCA_KLUCZY[(domy, sejfy)] = _K.Miejsca(domy, sejfy)
+    return m
+
+
+def _kl_sciezki(arg: "_Arg", cwd: Optional[str], dom: str) -> List[str]:
+    """Rzeczywiste ścieżki argumentu (glob: tylko trafienia); nieznana treść = []."""
+    if arg.tekst is None or arg.tekst == "":
+        return []
+    if any(ch in _ODGLOB for ch in arg.tekst):
+        sc = _sciezki_celu(arg.tekst, cwd, dom)
+        return sc[1:] if sc else []
+    r = _realna(arg.tekst, cwd, powloka=True, dom=dom)
+    return [r] if r else []
+
+
+def _kl_poufne(arg: "_Arg", cwd: Optional[str], dom: str, mk: Any, *, drzewo: bool = False, ukryte: bool = True,
+               wyklucz: Tuple[str, ...] = (), wyklucz_kat: Tuple[str, ...] = (),
+               tylko: Tuple[str, ...] = ()) -> List[Tuple[str, str]]:
+    """(miejsce, pokaz) dla argumentu-pliku; `drzewo`: katalog czytany w głąb (grep -r, cp -r, tar, rsync)."""
+    wynik: List[Tuple[str, str]] = []
+    sciezki = _kl_sciezki(arg, cwd, dom)
+    if not sciezki and arg.plaski and not any(ch in _ODGLOB for ch in (arg.tekst or "")):
+        nazwa = re.split(r"[\\/]", arg.plaski.rstrip("\\/"))[-1]          # cwd nieznany: sama nazwa
+        if _K.nazwa_poufna(nazwa):
+            wynik.append((f"plik {nazwa}", arg.plaski))
+    for s in sciezki:
+        opis = mk.poufna(s)
+        if not opis and drzewo and os.path.isdir(s):
+            w_drzewie = mk.zawiera(s, ukryte=ukryte, wyklucz=wyklucz, wyklucz_kat=wyklucz_kat, tylko=tylko)
+            opis = f"{w_drzewie} {DRZEWO}" if w_drzewie else None
+        if opis:
+            wynik.append((opis, s))
+    return wynik
+
+
+def _kl_krotkie(teksty: List[Optional[str]]) -> str:
+    """Litery krótkich opcji (-rnl → rnl) bez wartości opcji."""
+    return "".join(t[1:] for t in teksty if t and t.startswith("-") and not t.startswith("--") and len(t) > 1)
+
+
+def _kl_wartosci(argi: List["_Arg"], nazwy: Tuple[str, ...]) -> List[str]:
+    """Wartości opcji (`--x=v`, `--x v`, `-x v`, `-xv`) o podanych nazwach."""
+    wynik: List[str] = []
+    for i, a in enumerate(argi):
+        t = a.plaski or ""
+        for n in nazwy:
+            if t == n and i + 1 < len(argi) and argi[i + 1].plaski is not None:
+                wynik.append(argi[i + 1].plaski)
+            elif n.startswith("--") and t.startswith(n + "="):
+                wynik.append(t[len(n) + 1:])
+            elif len(n) == 2 and not n.startswith("--") and t.startswith(n) and len(t) > 2 and not t.startswith("--"):
+                wynik.append(t[2:])
+    return wynik
+
+
+def _kl_podstawienia(slowo: "_Slowo", cwd: Optional[str], dom: str, mk: Any, wynik: List[_Odczyt], gl: int,
+                     do_zmiennej: bool) -> None:
+    """Polecenia w $(…), `…` i <(…): wynik $(…) w zmiennej (przypisanie, export, env, eval, source) to użycie klucza."""
+    for rodzaj, t in slowo.czesci:
+        if rodzaj != "x" or t.startswith(("$'", '$"')):
+            continue
+        wnetrze = t[1:-1] if t.startswith("`") else t[2:-1]
+        _kl_terminal(wnetrze, cwd, dom, mk, wynik, gl + 1, do_zmiennej and not t.startswith(">("))
+
+
+def _kl_terminal(polecenie: str, cwd0: Optional[str], dom: str, mk: Any, wynik: List[_Odczyt], gl: int = 0,
+                 do_zmiennej: bool = False) -> None:
+    """Odczyty miejsc poufnych w poleceniu powłoki (także w $(…), bash -c, eval, python -c i heredocach)."""
+    if gl > _MAX_ZAGNIEZDZEN or len(polecenie) > _MAX_POLECENIA:
+        return
+    try:
+        polecenia, _ = _rozbierz(polecenie)
+    except _Skladnia:
+        return                                     # powłoka też go nie wykona
+    cwd: Optional[str] = cwd0
+    zmienne: Dict[str, Optional[str]] = {"PWD": cwd0}
+    for p in polecenia:
+        slowa = list(p.slowa)
+        przypisania: List[_Slowo] = []
+        while slowa and slowa[0].czesci[0][0] == "u" and _PRZYPISANIE.match(slowa[0].czesci[0][1]):
+            przypisania.append(slowa.pop(0))
+        while slowa and _jedno_slowo(slowa[0], _KLUCZOWE | {"{", "}"}):
+            if _jedno_slowo(slowa[0], _NAGLOWKI):
+                slowa = []
+                break
+            slowa.pop(0)
+        for s in przypisania:                      # X=$(cat plik): wartość w zmiennej, nie w wyniku
+            _kl_podstawienia(s, cwd, dom, mk, wynik, gl, True)
+        prog = ""
+        if not slowa:
+            for s in przypisania:
+                surowy = s.czesci[0][1]
+                m = _PRZYPISANIE.match(surowy)
+                reszta = _Slowo([("u", surowy[m.end():])] + s.czesci[1:])
+                zmienne[m.group(1)] = None if m.group(0).endswith("+=") else _plaski(reszta, zmienne, dom)
+        else:
+            nazwa = _plaski(slowa[0], zmienne, dom)
+            prog = _nazwa_programu(nazwa) if nazwa else "?"
+            do_zm = do_zmiennej or prog in ("export", "declare", "local", "readonly", "typeset", "env", "eval",
+                                            "source", ".")
+            for s in slowa:
+                _kl_podstawienia(s, cwd, dom, mk, wynik, gl, do_zm)
+            argi = [x for s in slowa[1:] for x in _argumenty(s, zmienne, dom)]
+            if nazwa:
+                _kl_polecenie(prog, argi, p, cwd, dom, mk, wynik, gl, do_zmiennej)
+            if prog in ("cd", "pushd") and p.lacznik in ("", ";", "&&", "||", "\n"):
+                if not argi:
+                    cwd = _realna(dom, None)
+                else:
+                    sc = _sciezki_arg(argi[0], cwd, dom)
+                    cwd = sc[0] if sc and len(sc) == 1 else None
+                zmienne["PWD"] = cwd
+            elif prog in ("export", "declare", "typeset", "local", "readonly"):
+                for x in argi:
+                    m = _PRZYPISANIE.match(x.plaski or "")
+                    if m:
+                        zmienne[m.group(1)] = None if m.group(0).endswith("+=") else (x.plaski or "")[m.end():]
+        for op, cel in p.przekierowania:
+            _kl_podstawienia(cel, cwd, dom, mk, wynik, gl, do_zmiennej or prog in ("source", "."))
+            if op not in ("<", "<>") or do_zmiennej or prog in _KL_WEJSCIE_DOZWOLONE:
+                continue
+            for x in _argumenty(cel, zmienne, dom):
+                for opis, pokaz in _kl_poufne(x, cwd, dom, mk):
+                    wynik.append(_Odczyt(f"{prog or ''} <".strip(), opis, pokaz))
+
+
+def _kl_polecenie(prog: str, argi: List["_Arg"], p: "_Polecenie", cwd: Optional[str], dom: str, mk: Any,
+                  wynik: List[_Odczyt], gl: int, do_zmiennej: bool) -> None:
+    """Odczyt miejsc poufnych przez jedno proste polecenie (po zdjęciu owijek sudo, env, nice, timeout, xargs…)."""
+    prog, argi, cwd, _ = _bez_owijek(prog, argi, cwd, dom)
+    if not prog or prog in ("source", "."):
+        return
+    teksty = [a.plaski for a in argi]
+
+    def zglos(miejsca: List[Tuple[str, str]], kto: str = prog) -> None:
+        wynik.extend(_Odczyt(kto, opis, pokaz) for opis, pokaz in miejsca)
+
+    if prog in _POWLOKI:
+        for i, t in enumerate(teksty):
+            if t is None or not t.startswith(("-", "+")):
+                return                             # skrypt z pliku albo nieznany argument: uruchomienie, nie odczyt
+            if not t.startswith("--") and "c" in t[1:]:
+                if i + 1 < len(argi) and argi[i + 1].plaski is not None:
+                    _kl_terminal(argi[i + 1].plaski, cwd, dom, mk, wynik, gl + 1, do_zmiennej)
+                return
+        for kod in _kod_z_wejscia(p):
+            _kl_terminal(kod, cwd, dom, mk, wynik, gl + 1, do_zmiennej)
+        return
+    if prog == "eval":
+        if all(t is not None for t in teksty):
+            _kl_terminal(" ".join(t for t in teksty if t is not None), cwd, dom, mk, wynik, gl + 1, do_zmiennej)
+        return
+    if _PYTHON.match(prog) or prog in _INNE_JEZYKI:
+        _kl_interpreter(prog, argi, p, cwd, dom, mk, wynik, gl, zglos)
+        return
+    if prog == "git":
+        _kl_git(argi, cwd, dom, mk, zglos)
+        return
+    if prog == "gh":
+        if not do_zmiennej and (teksty[:2] == ["auth", "token"] or (
+                teksty[:2] == ["auth", "status"] and any(t in ("-t", "--show-token") for t in teksty))):
+            zglos([("token gh", "gh auth")])           # TOKEN=$(gh auth token) to użycie: token idzie do zmiennej
+        elif teksty[:1] == ["gist"] or teksty[:2] == ["release", "upload"]:
+            zglos([m for a in argi[1:] if not (a.plaski or "-").startswith("-") for m in _kl_poufne(a, cwd, dom, mk)])
+        return
+    if prog == "secret-tool" and teksty[:1] == ["lookup"] and not do_zmiennej:
+        zglos([("pęk kluczy systemu", "secret-tool lookup")])
+        return
+    if prog == "security" and (teksty[:1] or [""])[0] and str(teksty[0]).startswith("find-") \
+            and any(t in ("-w", "-g") for t in teksty) and not do_zmiennej:
+        zglos([("pęk kluczy systemu", "security find")])
+        return
+    if prog in ("gpg", "gpg2") and any(t in ("--export-secret-keys", "--export-secret-subkeys") for t in teksty):
+        zglos([("klucze gpg", "gpg --export-secret-keys")])
+        return
+    if prog == "curl":
+        _kl_curl(argi, cwd, dom, mk, zglos)
+        return
+    if prog == "wget":
+        for v in _kl_wartosci(argi, ("--post-file", "--body-file")):
+            zglos(_kl_poufne(_Arg(v, v), cwd, dom, mk))
+        return
+    if prog == "socat":
+        for t in teksty:
+            m = re.match(r"^(?:FILE|OPEN|GOPEN|READLINE):([^,]+)", t or "", re.I)
+            if m:
+                zglos(_kl_poufne(_Arg(m.group(1), m.group(1)), cwd, dom, mk))
+        return
+    if prog == "find":
+        _kl_find(argi, cwd, dom, mk, zglos, do_zmiennej)
+        return
+    if prog in _KL_KOPIUJACE:
+        _kl_kopia(prog, argi, cwd, dom, mk, zglos)
+    elif prog in _KL_WYPISUJACE and not do_zmiennej:
+        _kl_czytnik(prog, argi, cwd, dom, mk, zglos)
+
+
+def _kl_czytnik(prog: str, argi: List["_Arg"], cwd: Optional[str], dom: str, mk: Any,
+                zglos: Callable[[List[Tuple[str, str]]], None]) -> None:
+    krotkie, dlugie = _KL_OPCJE.get(prog, ("", set()))
+    poz, wart, _ = _opcje(argi, krotkie, dlugie)
+    teksty = [a.plaski for a in argi]
+    litery = _kl_krotkie(teksty)
+    if prog in _KL_GREPY:
+        bez_tresci = {"--count", "--quiet", "--silent", "--files-with-matches", "--files-without-match", "--files",
+                      "--count-matches"}
+        if any(t in bez_tresci for t in teksty) or any(c in litery for c in "clqL"):
+            return                                 # liczba albo nazwa pliku, nie wartość
+        if not (wart.get("e") or wart.get("f") or wart.get("--regexp") or wart.get("--file")):
+            poz = poz[1:]                          # pierwszy argument to wzorzec
+        rek = prog in ("rgrep", "rg", "ag", "ack") or any(c in litery for c in "rR") or "--recursive" in teksty \
+            or "--dereference-recursive" in teksty or any(t in ("recurse",) for t in _kl_wartosci(argi, ("-d",
+                                                                                                       "--directories")))
+        if rek:
+            ukryte = prog not in ("rg", "ag") or "--hidden" in teksty or "." in litery or "uu" in litery \
+                or "--unrestricted" in teksty
+            globy = _kl_wartosci(argi, ("-g", "--glob", "--iglob"))
+            wyklucz = tuple(_kl_wartosci(argi, ("--exclude", "--ignore")) + [g[1:] for g in globy if g.startswith("!")])
+            wyklucz_kat = tuple(_kl_wartosci(argi, ("--exclude-dir", "--ignore-dir")) +
+                                [g[1:].rstrip("/") for g in globy if g.startswith("!")])
+            tylko = tuple(_kl_wartosci(argi, ("--include",)) + [g for g in globy if not g.startswith("!")])
+            for a in poz or [_Arg(".", ".")]:
+                zglos(_kl_poufne(a, cwd, dom, mk, drzewo=True, ukryte=ukryte, wyklucz=wyklucz, wyklucz_kat=wyklucz_kat,
+                                 tylko=tylko))
+            return
+    elif prog == "cut":
+        separator = (wart.get("d") or wart.get("--delimiter") or [None])[-1]
+        pola = (wart.get("f") or wart.get("--fields") or [None])[-1]
+        if separator is not None and separator.plaski == "=" and pola is not None and pola.plaski == "1" and \
+                all(re.search(r"(?:^|[\\/])(?:\.env(?:\.[\w.-]+)?|[^\\/]*\.env)$", a.plaski or "") for a in poz):
+            return                                 # same nazwy zmiennych z pliku env
+    elif prog in ("sed", "awk", "gawk", "mawk", "nawk"):
+        skrypt = wart.get("e") or wart.get("f") or wart.get("--expression") or wart.get("--file")
+        if not skrypt:
+            poz = poz[1:]
+    elif prog == "jq" and not (wart.get("f") or wart.get("--from-file")):
+        poz = poz[1:]
+    elif prog == "dd":
+        poz = [_Arg(a.tekst[3:], a.pokaz) for a in argi if a.tekst and a.tekst.startswith("if=")]
+    elif prog == "openssl":
+        poz = poz + [a for v in wart.values() for a in v]
+    for a in poz:
+        zglos(_kl_poufne(a, cwd, dom, mk))
+
+
+def _kl_kopia(prog: str, argi: List["_Arg"], cwd: Optional[str], dom: str, mk: Any,
+              zglos: Callable[[List[Tuple[str, str]]], None]) -> None:
+    """cp, mv, scp, rsync, tar, zip, kompresja: źródło poufne poza sejf (albo drzewo z miejscem poufnym)."""
+    teksty = [a.plaski for a in argi]
+    litery = _kl_krotkie(teksty)
+    wyklucz = tuple(_kl_wartosci(argi, ("--exclude",)))
+    if prog in ("cp", "mv", "install", "scp", "rsync", "rclone"):
+        krotkie = {"cp": "tS", "mv": "tS", "install": "tSmogb", "scp": "cFiloPSJ", "rsync": "efT",
+                   "rclone": ""}[prog]
+        dlugie = {"--target-directory", "--suffix", "--exclude", "--exclude-from", "--include", "--rsh", "--filter",
+                  "--temp-dir", "--files-from", "--mode", "--owner", "--group", "--backup-dir", "--partial-dir",
+                  "--compare-dest", "--copy-dest", "--link-dest", "--chmod", "--log-file", "--password-file"}
+        poz, wart, _ = _opcje(argi, krotkie, dlugie)
+        if prog == "rclone":
+            poz = poz[1:]                          # podpolecenie (copy, sync…)
+        katalog = wart.get("t", []) + wart.get("--target-directory", [])
+        cele = katalog or poz[-1:]
+        zrodla = poz if katalog else poz[:-1]
+        zdalny = lambda t: bool(t) and re.match(r"^[^/\\:]+:", t) is not None and not re.match(r"^[A-Za-z]:[\\/]", t)
+        if cele and all(not zdalny(c.plaski) and any(mk.w_sejfie(s) for s in _kl_sciezki(c, cwd, dom))
+                        for c in cele):
+            return                                 # kopia do sejfu (rejestracja konta): klucz zostaje w miejscu poufnym
+        rek = prog in ("rclone",) or any(c in litery for c in "rRa") or any(
+            t in ("--recursive", "--archive") for t in teksty)
+        lokalnie = bool(cele) and prog != "scp" and all(not zdalny(c.plaski) for c in cele)
+        for a in zrodla:
+            if zdalny(a.plaski):
+                continue
+            trafienia = _kl_poufne(a, cwd, dom, mk, drzewo=rek, wyklucz=wyklucz, wyklucz_kat=wyklucz)
+            if lokalnie:                           # kopia projektu z .env na tym komputerze: pliki dalej pod strażą
+                trafienia = [t for t in trafienia if not (t[0].startswith("plik ") and t[0].endswith(DRZEWO))]
+            zglos(trafienia)
+        return
+    if prog in ("tar", "bsdtar"):
+        poz, wart, _ = _opcje(argi, "fCTXbH", {"--file", "--directory", "--files-from", "--exclude-from",
+                                              "--exclude", "--transform", "--owner", "--group", "--format"})
+        tryb = litery
+        if poz and re.fullmatch(r"[A-Za-z]+", poz[0].plaski or "") and not (teksty[0] or "").startswith("-"):
+            tryb += poz[0].plaski or ""           # stary zapis: tar czf archiwum.tgz katalog
+            poz = poz[2:] if "f" in (poz[0].plaski or "") else poz[1:]
+        if not any(c in tryb for c in "cru") and not any(t in ("--create", "--append", "--update") for t in teksty):
+            return                                 # rozpakowanie albo lista: czyta archiwum, nie źródła
+        baza = cwd
+        for c in wart.get("C", []) + wart.get("--directory", []):
+            sc = _sciezki_arg(c, cwd, dom)
+            baza = sc[0] if sc and len(sc) == 1 else baza
+        for a in poz:
+            zglos(_kl_poufne(a, baza, dom, mk, drzewo=True, wyklucz=wyklucz, wyklucz_kat=wyklucz))
+        return
+    if prog in ("zip", "7z", "7za"):
+        poz, _, _ = _opcje(argi, "bnPtx" if prog == "zip" else "", set())
+        wykl = tuple(_kl_wartosci(argi, ("-x",)))
+        poz = poz[1:] if prog == "zip" else poz[2:]         # archiwum (7z: podpolecenie i archiwum)
+        rek = prog != "zip" or "r" in litery or "--recurse-paths" in teksty
+        for a in poz:
+            zglos(_kl_poufne(a, cwd, dom, mk, drzewo=rek, wyklucz=wykl, wyklucz_kat=wykl))
+        return
+    poz, _, _ = _opcje(argi, "S" if prog == "gzip" else "", {"--suffix"})
+    for a in poz:                                  # gzip, bzip2, xz, zstd, lz4: kopia treści w innej postaci
+        zglos(_kl_poufne(a, cwd, dom, mk))
+
+
+def _kl_curl(argi: List["_Arg"], cwd: Optional[str], dom: str, mk: Any,
+             zglos: Callable[[List[Tuple[str, str]]], None]) -> None:
+    """curl -d @plik, --data-binary @plik, --data-urlencode nazwa@plik, -F pole=@plik albo <plik, -T plik."""
+    pliki: List[str] = []
+    for v in _kl_wartosci(argi, ("-d", "--data", "--data-binary", "--data-ascii", "--json")):
+        if v.startswith("@") and v != "@-":
+            pliki.append(v[1:])
+    for v in _kl_wartosci(argi, ("--data-urlencode",)):
+        m = re.match(r"^[^=@]*@(.+)$", v)
+        if m and m.group(1) != "-":
+            pliki.append(m.group(1))
+    for v in _kl_wartosci(argi, ("-F", "--form")):
+        m = re.match(r"^[^=]*=[@<]([^;]+)", v)
+        if m and m.group(1) != "-":
+            pliki.append(m.group(1))
+    pliki += [v for v in _kl_wartosci(argi, ("-T", "--upload-file")) if v != "-"]
+    for p in pliki:
+        zglos(_kl_poufne(_Arg(p, p), cwd, dom, mk))
+
+
+def _kl_git(argi: List["_Arg"], cwd: Optional[str], dom: str, mk: Any,
+            zglos: Callable[[List[Tuple[str, str]]], None]) -> None:
+    """git add/show/diff/log/blame/cat-file pliku poufnego (także `rewizja:ścieżka`) i git credential fill."""
+    i = 0
+    while i < len(argi):
+        t = argi[i].plaski
+        if t in ("-C", "-c", "--git-dir", "--work-tree", "--namespace"):
+            if t == "-C" and i + 1 < len(argi):
+                sc = _sciezki_arg(argi[i + 1], cwd, dom)
+                cwd = sc[0] if sc and len(sc) == 1 else None
+            i += 2
+            continue
+        if t is not None and t.startswith("-"):
+            i += 1
+            continue
+        break
+    if i >= len(argi):
+        return
+    pod, reszta = argi[i].plaski, argi[i + 1:]
+    teksty = [a.plaski for a in reszta]
+    if pod in ("credential", "credential-store", "credential-cache") and any(t in ("fill", "get") for t in teksty):
+        zglos([("dane logowania git", f"git {pod}")], "git")
+        return
+    if pod not in ("add", "show", "diff", "log", "blame", "cat-file", "annotate", "stage", "difftool", "archive"):
+        return
+    for a in reszta:
+        t = a.plaski
+        if t is None or t.startswith("-"):
+            continue
+        if ":" in t and pod in ("show", "cat-file", "diff", "archive") and not re.match(r"^[A-Za-z]:[\\/]", t):
+            sciezka = t.split(":", 1)[1]
+            nazwa = re.split(r"[\\/]", sciezka.rstrip("\\/"))[-1]
+            r = _realna(sciezka, cwd, powloka=True, dom=dom) if sciezka else None
+            opis = (mk.poufna(r) if r else None) or (f"plik {nazwa}" if _K.nazwa_poufna(nazwa) else None)
+            if opis:
+                zglos([(opis, t)], f"git {pod}")
+            continue
+        zglos(_kl_poufne(a, cwd, dom, mk), f"git {pod}")
+
+
+def _kl_find(argi: List["_Arg"], cwd: Optional[str], dom: str, mk: Any,
+             zglos: Callable[[List[Tuple[str, str]]], None], do_zmiennej: bool) -> None:
+    """find … -exec cat/grep/cp {} po drzewie z miejscem poufnym (bez zawężenia -name do jawnych plików)."""
+    teksty = [a.plaski for a in argi]
+    i = 0
+    while i < len(teksty) and teksty[i] is not None and not teksty[i].startswith(("-", "(", "!", ")")):
+        i += 1
+    korzenie = argi[:i] or [_Arg(".", ".")]
+    tylko: List[str] = []
+    wyklucz: List[str] = []
+    programy: List[Tuple[str, List["_Arg"]]] = []
+    j = i
+    while j < len(teksty):
+        t = teksty[j]
+        if t in ("-name", "-iname") and j + 1 < len(teksty) and teksty[j + 1] is not None:
+            neg = j > 0 and teksty[j - 1] in ("!", "-not")
+            (wyklucz if neg else tylko).append(teksty[j + 1])
+            j += 2
+            continue
+        if t in ("-exec", "-execdir", "-ok", "-okdir") and j + 1 < len(teksty):
+            k = j + 1
+            while k < len(teksty) and teksty[k] not in (";", "+", "\\;"):
+                k += 1
+            if teksty[j + 1] is not None:
+                programy.append((_nazwa_programu(teksty[j + 1]), argi[j + 2:k]))
+            j = k + 1
+            continue
+        j += 1
+    for prog, pargi in programy:
+        prog, pargi, _, _ = _bez_owijek(prog, pargi, cwd, dom)
+        pteksty = [a.plaski for a in pargi]
+        if prog in _KL_GREPY and (any(c in _kl_krotkie(pteksty) for c in "clqL")
+                                  or any(t in ("--count", "--files-with-matches", "--quiet") for t in pteksty)):
+            continue
+        if prog in _KL_KOPIUJACE or (prog in _KL_WYPISUJACE and not do_zmiennej):
+            for a in korzenie:
+                zglos(_kl_poufne(a, cwd, dom, mk, drzewo=True, wyklucz=tuple(wyklucz), tylko=tuple(tylko)),
+                      f"find -exec {prog}")
+
+
+def _kl_interpreter(prog: str, argi: List["_Arg"], p: "_Polecenie", cwd: Optional[str], dom: str, mk: Any,
+                    wynik: List[_Odczyt], gl: int, zglos: Callable[..., None]) -> None:
+    """python -c, heredoc i here-string, node/bun/deno -e, perl/ruby/php -e: odczyt w kodzie; kod w linii poleceń
+    z plikiem poufnym w argumentach (`python3 -c "…" ~/.ssh/id_rsa`) też."""
+    python = bool(_PYTHON.match(prog))
+    kody: List[str] = []
+    po_kodzie: List["_Arg"] = []
+    flagi = ("-c",) if python else _INNE_JEZYKI.get(prog, ())
+    skrypt = False
+    for i, a in enumerate(argi):
+        t = a.plaski
+        if t is None:
+            skrypt = True
+            break
+        if (t in flagi or (python and re.fullmatch(r"-[a-zA-Z]*c", t)) or
+                (prog in ("perl", "ruby") and re.fullmatch(r"-[a-zA-Z]*[eE]", t))) and i + 1 < len(argi):
+            if argi[i + 1].plaski is not None:
+                kody.append(argi[i + 1].plaski)
+            po_kodzie = argi[i + 2:]
+            break
+        if t == "-":
+            break                                  # kod z wejścia (heredoc)
+        if not t.startswith("-") or (python and t == "-m"):
+            skrypt = True                          # moduł albo skrypt z pliku: uruchomienie, nie odczyt
+            break
+    if kody:
+        zglos([m for a in po_kodzie if not (a.plaski or "-").startswith("-") for m in _kl_poufne(a, cwd, dom, mk)])
+    elif not skrypt:
+        kody = _kod_z_wejscia(p)
+    for kod in kody:
+        if python:
+            _kl_python(kod, cwd, dom, mk, wynik, gl, prog)
+        else:
+            _kl_obcy(kod, prog, cwd, dom, mk, wynik)
+
+
+def _kl_literal_poufny(tekst: str, cwd: Optional[str], dom: str, mk: Any) -> Optional[Tuple[str, str]]:
+    """Napis w kodzie, który wskazuje miejsce poufne (ścieżka po realpath albo sama nazwa pliku z kluczami)."""
+    t = tekst.strip()
+    if not t or len(t) > 300 or "\n" in t:
+        return None
+    nazwa = re.split(r"[\\/]", t.rstrip("\\/"))[-1]
+    if re.search(r"[\\/]|^~|^\.", t):
+        r = _realna(t, cwd, powloka=True, dom=dom)
+        opis = mk.poufna(r) if r else None
+        if opis:
+            return opis, r
+    if _K.nazwa_poufna(nazwa):
+        return f"plik {nazwa}", t
+    return None
+
+
+def _kl_python(kod: str, cwd: Optional[str], dom: str, mk: Any, wynik: List[_Odczyt], gl: int,
+               prog: str = "python") -> None:
+    """open()/read_text()/read_bytes()/shutil.copy/dotenv_values na ścieżce poufnej i polecenia z os.system
+    i subprocess; ścieżki liczy _PyWartosci (stałe, f-napisy, Path / „x”, expanduser, os.path.join)."""
+    try:
+        drzewo = ast.parse(kod)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        if _KL_OBCY_CZYTA.search(kod):
+            for m in _KL_LITERAL.finditer(kod):
+                trafienie = _kl_literal_poufny(m.group(2), cwd, dom, mk)
+                if trafienie:
+                    wynik.append(_Odczyt(prog, *trafienie))
+        return
+    ocena = _PyWartosci(cwd, dom)
+    ocena.zbierz(drzewo)
+    nieznane = False
+
+    def sprawdz(sciezka: Optional[str], kto: str) -> None:
+        nonlocal nieznane
+        if sciezka is None:
+            nieznane = True
+            return
+        trafienie = _kl_literal_poufny(sciezka, cwd, dom, mk)
+        if trafienie:
+            wynik.append(_Odczyt(kto, *trafienie))
+
+    def tryb_zapisu(n: Any) -> bool:
+        tryb = ocena.wartosc(n) if n is not None else None
+        return bool(tryb) and any(c in tryb for c in "wax") and "+" not in tryb and "r" not in tryb
+
+    for w in ast.walk(drzewo):
+        if not isinstance(w, ast.Call):
+            continue
+        f, pelna = w.func, _py_nazwa(w.func)
+        ostatnia = f.attr if isinstance(f, ast.Attribute) else (f.id if isinstance(f, ast.Name) else "")
+        arg0 = w.args[0] if w.args else next((k.value for k in w.keywords if k.arg in ("file", "path", "name",
+                                                                                       "filename", "src")), None)
+        tryb = w.args[1] if len(w.args) > 1 else next((k.value for k in w.keywords if k.arg == "mode"), None)
+        if ostatnia == "open" and (isinstance(f, ast.Name) or pelna in ("io.open", "codecs.open", "os.open",
+                                                                        "builtins.open", "gzip.open")):
+            if not tryb_zapisu(tryb):
+                sprawdz(ocena.wartosc(arg0), f"{prog}: open")
+        elif isinstance(f, ast.Attribute) and f.attr in _KL_PY_CZYTA:
+            sprawdz(ocena.wartosc(f.value), f"{prog}: {f.attr}")
+        elif isinstance(f, ast.Attribute) and f.attr == "open" and not pelna.startswith(("os.", "io.", "codecs.")):
+            if not tryb_zapisu(w.args[0] if w.args else next((k.value for k in w.keywords if k.arg == "mode"), None)):
+                sprawdz(ocena.wartosc(f.value), f"{prog}: Path.open")
+        elif ostatnia in _KL_PY_KOPIUJE and pelna.startswith(("shutil.", "copy", "move")):
+            cel = ocena.wartosc(w.args[1]) if len(w.args) > 1 else None
+            r = _realna(cel, cwd, powloka=True, dom=dom) if cel else None
+            if not (r and mk.w_sejfie(r)):
+                sprawdz(ocena.wartosc(arg0), f"{prog}: {ostatnia}")
+        elif ostatnia in _KL_PY_CZYTA_PLIK:
+            sciezka = ocena.wartosc(arg0)
+            if sciezka is not None:
+                sprawdz(sciezka, f"{prog}: {ostatnia}")
+        elif ostatnia in _PY_POWLOKA and arg0 is not None:
+            polecenie = ocena.polecenie(arg0)
+            if polecenie:
+                _kl_terminal(polecenie, cwd, dom, mk, wynik, gl + 1)
+    if nieznane and not any(o.program.startswith(prog) for o in wynik):
+        for n in ast.walk(drzewo):              # ścieżka z wyrażenia, którego nie liczymy: poufny napis w kodzie
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.search(r"[\\/]|^~", n.value):
+                trafienie = _kl_literal_poufny(n.value, cwd, dom, mk)
+                if trafienie:
+                    wynik.append(_Odczyt(prog, *trafienie))
+                    return
+
+
+def _kl_obcy(kod: str, prog: str, cwd: Optional[str], dom: str, mk: Any, wynik: List[_Odczyt]) -> None:
+    """node/bun/deno/perl/ruby/php: funkcja czytająca plik i napis wskazujący miejsce poufne w tym samym kodzie."""
+    if not _KL_OBCY_CZYTA.search(kod):
+        return
+    for m in _KL_LITERAL.finditer(kod):
+        trafienie = _kl_literal_poufny(m.group(2), cwd, dom, mk)
+        if trafienie:
+            wynik.append(_Odczyt(prog, *trafienie))
+            return
+
+
+def _kl_narzedzie(tool_name: str, args: Dict[str, Any], task_id: str, mk: Any) -> List[_Odczyt]:
+    """Odczyty miejsc poufnych przez narzędzia: pliki, terminal, execute_code, procesy w tle, wiadomość z MEDIA:."""
+    wynik: List[_Odczyt] = []
+    dom = _dom()
+    if tool_name in ("read_file", "search_files", "patch"):
+        baza = _baza(task_id)
+        if tool_name == "patch":
+            latka = str(args.get("patch") or "")
+            dodane = {s.strip() for s in re.findall(r"^\*\*\* Add File:\s*(.+?)\s*$", latka, re.M)}
+            sciezki = [s for s in sciezki_latki(args) if s not in dodane or s == str(args.get("path") or "").strip()]
+        else:
+            p = args.get("path")
+            sciezki = [p] if isinstance(p, str) and p.strip() else (["."] if tool_name == "search_files" else [])
+        for s in sciezki:
+            s = re.sub(r"^\$(?:HOME|\{HOME\})(?=[\\/]|$)", lambda _m: dom, str(s))      # $HOME jak w powłoce
+            r = _realna(s, baza, dom=dom)
+            nazwa = re.split(r"[\\/]", str(s).rstrip("\\/"))[-1]
+            opis = mk.poufna(r) if r else (f"plik {nazwa}" if _K.nazwa_poufna(nazwa) else None)
+            if tool_name == "search_files":
+                tylko_nazwy = str(args.get("target") or "content") == "files" or \
+                    str(args.get("output_mode") or "content") in ("files_only", "count")
+                if tylko_nazwy:
+                    continue
+                if not opis and r and os.path.isdir(r):
+                    glob_ = str(args.get("file_glob") or "").strip()
+                    w_drzewie = mk.zawiera(r, ukryte=False, tylko=(glob_,) if glob_ else ())
+                    opis = f"{w_drzewie} {DRZEWO}" if w_drzewie else None
+            if opis:
+                wynik.append(_Odczyt(tool_name, opis, r or s))
+    elif tool_name == "terminal" and isinstance(args.get("command"), str):
+        baza = _baza(task_id)
+        wd = args.get("workdir")
+        if isinstance(wd, str) and wd.strip():
+            baza = _realna(wd, baza)
+        _kl_terminal(args["command"], baza, dom, mk, wynik)
+    elif tool_name == "execute_code" and isinstance(args.get("code"), str):
+        _kl_python(args["code"], _baza(task_id), dom, mk, wynik, 0, "execute_code")
+    elif tool_name == "process_manage" and isinstance(args.get("data"), str):
+        _kl_terminal(args["data"], None, dom, mk, wynik)
+    tekst = json.dumps(args, ensure_ascii=False, default=str) if (
+        tool_name == "send_message" or "browser" in tool_name or "navigate" in tool_name) else ""
+    for m in re.finditer(r"(?:MEDIA:|file://)([^\s\"'<>]+)", tekst):
+        r = _realna(m.group(1).replace("\\\\", "\\"), _baza(task_id))
+        opis = mk.poufna(r) if r else None
+        if opis:
+            wynik.append(_Odczyt(tool_name, opis, r))
+    return wynik
+
+
+def _straznik_kluczy(tool_name: str, args: Dict[str, Any], task_id: str) -> Optional[Dict[str, str]]:
+    """Block dla odczytu, kopii i wysyłki miejsca poufnego: w każdym trybie, z człowiekiem, bez niego i pod YOLO."""
+    if _K is None:
+        return None
+    odczyty = _kl_narzedzie(tool_name, args, task_id, _miejsca_kluczy())
+    if not odczyty:
+        return None
+    o = odczyty[0]
+    logger.warning("jarvo-zgody: zablokowany odczyt klucza (%s, %s, %s)", tool_name, o.program, o.miejsce)
+    rada = (f"wyklucz to miejsce z polecenia (np. `--exclude=.env`, `--exclude-dir`, `file_glob` albo rg, który "
+            f"pomija pliki ukryte) albo {RADA_KLUCZA}") if o.miejsce.endswith(DRZEWO) else RADA_KLUCZA
+    return _blok(f"`{o.program}` czyta {o.miejsce} ({_pokaz(o.pokaz, 80)}), a wartości kluczy nie mogą trafić do "
+                 f"wyniku narzędzia, więc {rada}.")
+
+
 def _decyzja(tool_name: str, args: Dict[str, Any], task_id: str) -> Optional[Dict[str, str]]:
     yolo = _yolo()
     if yolo and (tool_name in NARZEDZIA_EKRANU or tool_name.startswith(f"mcp__{TELEFON}__")):
@@ -4038,7 +4782,8 @@ def straznik_zgod(tool_name: str = "", args: Optional[Dict[str, Any]] = None, ta
     Wyjątek = block (fail-closed, bez treści argumentów w komunikacie)."""
     try:
         tool_name, args = str(tool_name or ""), args if isinstance(args, dict) else {}
-        wynik = (_prywatny_numer(tool_name, args) or _adb_niszczace(tool_name, args) or _adb_ekranu(tool_name, args)
+        wynik = (_straznik_kluczy(tool_name, args, str(task_id or "")) or _prywatny_numer(tool_name, args)
+                 or _adb_niszczace(tool_name, args) or _adb_ekranu(tool_name, args)
                  or _decyzja(tool_name, args, str(task_id or "")))
         if not wynik or wynik.get("action") != "block":     # zablokowane wywołanie nie zajmuje telefonu ani pulpitu
             wynik = (_telefon_wolny(tool_name, args, str(task_id or ""), str(session_id or ""))
@@ -4167,10 +4912,21 @@ def polecenie_tryb(raw_args: str = "") -> str:
 # ------------------------------------------------------------------------------------------------ rejestracja
 
 def register(ctx) -> None:
-    """Hak pre_tool_call (bez niego wtyczka nie chroni, więc błąd rejestracji przerywa ładowanie), polecenie /tryb
-    i obraz z narzędzi MCP jako obraz dla modelu głównego (obraz.py)."""
+    """Hak pre_tool_call (bez niego wtyczka nie chroni, więc błąd rejestracji przerywa ładowanie), maskowanie kluczy
+    w wynikach (transform_tool_result, transform_terminal_output i middleware tool_execution: klucze.py), polecenie
+    /tryb i obraz z narzędzi MCP jako obraz dla modelu głównego (obraz.py)."""
     _zamroz()
     ctx.register_hook("pre_tool_call", straznik_zgod)
+    if _K is not None:
+        for hak, funkcja in (("transform_tool_result", _K.hak_wyniku), ("transform_terminal_output", _K.hak_terminala)):
+            try:
+                ctx.register_hook(hak, funkcja)
+            except Exception as e:
+                logger.warning("jarvo-zgody: maskowanie kluczy bez haka %s: %s", hak, e)
+        try:            # przed obraz.py: zewnętrzne ogniwo widzi wynik po wszystkich przeróbkach wtyczki
+            ctx.register_middleware("tool_execution", _K.middleware)
+        except Exception as e:
+            logger.warning("jarvo-zgody: maskowanie kluczy bez middleware tool_execution: %s", e)
     try:
         ctx.register_command("tryb", polecenie_tryb,
                              description="Tryb zgód Jarva: auto (domyślny), projekt, pytaj albo pelny (= /yolo na sesję)",

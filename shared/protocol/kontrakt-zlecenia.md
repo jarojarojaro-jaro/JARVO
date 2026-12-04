@@ -79,6 +79,9 @@ a o narzędziach listy zadań, recenzji i statusach nie mówię.
     Zgłaszam blokadę jednym zdaniem i czekam na decyzję człowieka.
     Odmowa zabezpieczenia terminala z radą (skrypt do pliku i uruchomienie po ścieżce) to instrukcja, co zrobić inaczej:
     wykonuję radę, nie pytam o nią właściciela i nie zatrzymuję zadania.
+    Plików z kluczami (`.env`, sejf `konfig/`, `~/.ssh`, tokeny) nie wypisuję, nie kopiuję i nie wysyłam, tylko używam ich
+    w tym samym poleceniu (`set -a; . plik.env; set +a; program` albo narzędzie, które samo bierze klucz), a właścicielowi
+    podaję nazwę zmiennej, nie wartość.
 17. **Zgoda A2 dotyczy dokładnie tej wersji.** Zgody człowieka potrzebuję tylko na płatność albo zakup; prosząc o nią, podaję
     odcisk plików (`@@PY@@ "@@REPO_DIR@@/scripts/odcisk.py" <pliki>`); przed akcją sprawdzam go (`--sprawdz <odcisk>`).
     Zmiana po zgodzie = nowa zgoda. Jedna zgoda = jedno wykonanie; wynik niepewny sprawdzam, zanim cokolwiek ponowię.

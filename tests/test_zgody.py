@@ -135,9 +135,11 @@ def test_rejestracja_haka_i_polecenia_oraz_manifest():
     ctx = AtrapaKontekstu()
     z.register(ctx)
     assert ctx.haki["pre_tool_call"] == [z.straznik_zgod]
+    assert ctx.haki["transform_tool_result"] == [z._K.hak_wyniku]          # maskowanie kluczy: test_zgody_klucze.py
+    assert ctx.haki["transform_terminal_output"] == [z._K.hak_terminala]
     assert "tryb" in ctx.polecenia and "pytaj" in ctx.polecenia["tryb"]["args_hint"]
     manifest = yaml.safe_load((REPO / "zgody" / "plugin" / "plugin.yaml").read_text(encoding="utf-8"))
-    assert manifest["name"] == "jarvo-zgody" and manifest["provides_hooks"] == ["pre_tool_call"]
+    assert manifest["name"] == "jarvo-zgody" and set(ctx.haki) == set(manifest["provides_hooks"])
     assert manifest["kind"] == "standalone"
 
 

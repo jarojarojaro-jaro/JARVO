@@ -189,11 +189,16 @@ _PRZYPISANIE = re.compile(
     r"[A-Za-z0-9_.-]*[\"']?\s*[:=]\s*[\"']?)(?=[^\s\"',;}]*[A-Za-z])[^\s\"',;}]{4,}")
 _HASLO_W_ADRESIE = re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)[^@/\s]+(@)")
 # pliki z poświadczeniami (zasady floty: nigdy nie pokazujemy ich treści): .env, *.env, auth.json, *.token,
-# body_token, adbkey, state.db, keystore, klucze w ~/.ssh (poza config i *.pub), ~/.secrets, ~/.config/gh, ~/deploy3, ~/.vnc
+# body_token, adbkey, state.db, keystore, klucze w ~/.ssh (poza config i *.pub), ~/.secrets, ~/.config/gh, ~/deploy3, ~/.vnc;
+# lista wzorcowa to zgody/plugin/klucze.py (tests/test_zgody_klucze.py: panel rozpoznaje każdy jej przykład poufny)
 _PLIK_POSWIADCZEN = re.compile(
     r"(?:^|[\s/\"'=:(<])(?:[\w.-]*\.env|\.env(?:\.[\w-]+)?|\.envrc|auth\.json|[\w.-]+\.token|body_token|adbkey"
-    r"|state\.db(?:-wal|-shm)?|[\w.-]+\.(?:keystore|jks|p12|pfx)|id_(?:rsa|ed25519|ecdsa|dsa))(?=$|[\s\"';|)&>,])"
-    r"|\.ssh/(?!config\b|[\w.-]+\.pub\b)|\.secrets/|\.config/gh/|deploy3/|\.vnc/")
+    r"|state\.db(?:-wal|-shm)?|[\w.-]+\.(?:keystore|jks|p12|pfx|sekret|klucz)|[\w.-]+-token"
+    r"|id_(?:rsa|ed25519|ecdsa|dsa))(?=$|[\s\"';|)&>,])"
+    r"|/(?:[\w.-]+\.(?:pem|key)|(?:[\w.-]*[._-])?credentials(?:\.\w+)?|\.netrc|\.git-credentials|\.pypirc|Cookies"
+    r"|Login Data(?: For Account)?|Web Data|Local State)(?=$|[\s\"';|)&>,])"
+    r"|\.ssh/(?!config\b|[\w.-]+\.pub\b)|\.secrets/|\.config/gh/|deploy3/|\.vnc/|\.agy-konta/|\.local/share/keyrings/"
+    r"|\.gnupg/|/proc/[^/\s]+/environ\b")
 
 
 def utajnij_krok(tekst: str) -> str:
