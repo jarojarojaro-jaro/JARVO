@@ -39,6 +39,46 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import wideo_lib as wl  # noqa: E402
 
 OSIE = ["hook", "telefon", "ruch", "roznorodnosc", "kompozycja", "marka", "dzwiek"]
+# Rubryka filmu 0–100 (skills/wideo/kontrola-wideo/references/rubryka.md): start 100, różnica w osiach 1–5 to −8,
+# w osiach 6–10 to −5, pozycja blokująca −15. Klucz = początek nazwy osi bez polskich znaków, w kolejności rubryki.
+RUBRYKA = [("hook", 8), ("przesl", 8), ("dopasow", 8), ("rytm", 8), ("napis", 8),
+           ("dzwiek", 5), ("jakosc", 5), ("marka", 5), ("kadr", 5), ("cta", 5)]
+RUBRYKA_INNE = {"obraz": 2, "ujeci": 2, "tempo": 3, "audio": 5, "glos": 5, "muzyk": 5, "ostrosc": 6, "kolor": 6,
+                "artefakt": 6, "brand": 7, "logo": 7, "format": 8, "stref": 8, "zakoncz": 9}
+
+
+def _os_rubryki(os_) -> int | None:
+    """Numer osi rubryki (0–9) z pola `os` różnicy: liczba 1–10 albo nazwa osi; None, gdy nie pasuje do rubryki."""
+    if isinstance(os_, (int, float)) or str(os_).strip().isdigit():
+        n = int(os_)
+        return n - 1 if 1 <= n <= 10 else None
+    t = str(os_).lower().translate(str.maketrans("ąćęłńóśźż", "acelnoszz"))
+    for i, (klucz, _kara) in enumerate(RUBRYKA):
+        if klucz in t:
+            return i
+    return next((i for klucz, i in RUBRYKA_INNE.items() if klucz in t), None)
+
+
+def wynik_rubryki(k: dict) -> dict:
+    """Wynik 0–100 policzony z `roznice` według rubryki i porównany z polem `wynik` z kontrola.json."""
+    roznice = k.get("roznice") or []
+    wynik, nieznane, blok = 100, [], 0
+    for r in roznice:
+        r = r if isinstance(r, dict) else {"os": r}
+        if r.get("blokujaca") or "blok" in str(r.get("os", "")).lower():
+            wynik -= 15; blok += 1
+            continue
+        i = _os_rubryki(r.get("os", ""))
+        if i is None:
+            nieznane.append(str(r.get("os", ""))[:40])
+            continue
+        wynik -= RUBRYKA[i][1]
+    wynik = max(0, wynik)
+    podany = k.get("wynik")
+    werdykt = "BLOCK" if blok else "PASS" if wynik >= 85 and k.get("technika_ok", True) else "REVISE"
+    zgodny = not nieznane and (podany is None or int(podany) == wynik) and k.get("werdykt") in (None, werdykt)
+    return {"wynik_z_rubryki": wynik, "wynik_podany": podany, "werdykt_z_rubryki": werdykt, "roznic": len(roznice),
+            "blokujace": blok, "osie_spoza_rubryki": nieznane, "zgodny": zgodny}
 
 
 def ff(args: list[str]) -> subprocess.CompletedProcess:
@@ -548,9 +588,17 @@ def ocena(plik: Path) -> dict:
     problemy = k.get("problemy") or []
     bez_czasu = [p for p in problemy if not isinstance(p, dict) or "t" not in p]
     ok = not brak and not slabe and not bez_czasu
-    return {"runda": k.get("runda"), "ok": ok, "brak_osi": brak, "ponizej_8": slabe,
-            "problemy_bez_czasu": len(bez_czasu),
-            "dalej": "PASS pętli: wszystkie osie ≥ 8" if ok else "popraw 3 najgorsze problemy, render tylko tych sekund, nowa runda"}
+    r = {"runda": k.get("runda"), "ok": ok, "brak_osi": brak, "ponizej_8": slabe,
+         "problemy_bez_czasu": len(bez_czasu),
+         "dalej": "PASS pętli: wszystkie osie ≥ 8" if ok else "popraw 3 najgorsze problemy, render tylko tych sekund, nowa runda"}
+    if "roznice" in k or "wynik" in k:              # werdykt z rubryki: wynik liczy skrypt, nie autor oceny
+        rub = wynik_rubryki(k)
+        r.update(rub)
+        if not rub["zgodny"]:
+            r["ok"] = False
+            r["dalej"] = (f"wpisz w kontrola.json wynik {rub['wynik_z_rubryki']} i werdykt {rub['werdykt_z_rubryki']} z rubryki"
+                          + (f", a osie {', '.join(rub['osie_spoza_rubryki'])} nazwij jak w rubryce" if rub["osie_spoza_rubryki"] else ""))
+    return r
 
 
 def main(argv: list[str] | None = None) -> int:

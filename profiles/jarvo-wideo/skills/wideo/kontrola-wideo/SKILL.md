@@ -84,6 +84,7 @@ Dwie części: technika mierzona skryptem (musi być czysta) i ocena redakcyjna 
     "problemy": [{"t": 4.2, "problem": "tytuł na gradiencie", "poprawka": "scena 2: kadr asymetryczny, tło płaskie z kitu"}]}
    ```
    `werdykt`: PASS (≥ 85 i technika czysta), REVISE (< 85), BLOCK (błąd blokujący z rubryki: prawa, twarz, publikacja).
+   Wynik i werdykt liczy `krytyka.py ocena out/wideo/<film>/kontrola.json` z listy `roznice` (pole `os` to nazwa albo numer osi z rubryki, pozycja blokująca ma `"blokujaca": true`), a niezgodność z wpisanym `wynik` albo `werdykt` zgłasza jako błąd.
 4a. **Krytyka reżyserska** (filmy z kodu, motion graphics, reelsy z animacją; film ze stocku: tylko punkty 2–4):
    bądź surowym motion directorem, nie dumnym autorem. Narzędzia (`"$HERMES_HOME/scripts/krytyka.py"`):
    - `telefon <film>`: 1 klatka/s w 360 px szerokości (czy każdy tekst da się przeczytać na telefonie?),

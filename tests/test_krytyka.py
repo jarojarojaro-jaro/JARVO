@@ -210,3 +210,27 @@ def test_tempo_na_filmie_i_srt_obok(tmp_path):
     r = krytyka.tempo(still)                                        # SRT obok filmu bierze sam
     assert r["mowa"].endswith("s.srt") and not r["przestoje"]
     assert not r["ok"] and r["luki_obrazu"][0]["poziom"] == "błąd"  # lektor mówi, ale 7 s nic nowego
+
+
+def test_wynik_liczy_rubryka_nie_autor(tmp_path):
+    """Trzy różnice w osiach 6–10 dają 85, a wpisane 90 albo 93 to niezgodność; oś spoza rubryki też."""
+    osie = {o: 9 for o in krytyka.OSIE}
+    roznice = [{"os": "Dźwięk", "roznica": "x", "poprawka": "y"}, {"os": "Kadr i format", "roznica": "x", "poprawka": "y"},
+               {"os": 10, "roznica": "x", "poprawka": "y"}]
+    k = tmp_path / "kontrola.json"
+    k.write_text(json.dumps({"runda": 1, "technika_ok": True, "wynik": 90, "werdykt": "PASS", "osie": osie, "roznice": roznice, "problemy": []}), encoding="utf-8")
+    r = krytyka.ocena(k)
+    assert not r["ok"] and r["wynik_z_rubryki"] == 85 and r["wynik_podany"] == 90 and "85" in r["dalej"]
+    k.write_text(json.dumps({"runda": 1, "technika_ok": True, "wynik": 85, "werdykt": "PASS", "osie": osie, "roznice": roznice, "problemy": []}), encoding="utf-8")
+    assert krytyka.ocena(k)["ok"]
+    k.write_text(json.dumps({"runda": 1, "wynik": 76, "werdykt": "REVISE", "osie": osie, "problemy": [],
+                             "roznice": roznice[:2] + [{"os": "rytm"}, {"os": "napisy"}]}), encoding="utf-8")
+    r = krytyka.ocena(k)                                # 100 − 5 − 5 − 8 − 8 = 74
+    assert r["wynik_z_rubryki"] == 74 and not r["zgodny"]
+    k.write_text(json.dumps({"runda": 1, "wynik": 95, "osie": osie, "problemy": [], "roznice": [{"os": "klimat"}]}), encoding="utf-8")
+    r = krytyka.ocena(k)
+    assert r["osie_spoza_rubryki"] == ["klimat"] and not r["ok"]
+    k.write_text(json.dumps({"runda": 1, "wynik": 85, "werdykt": "BLOCK", "osie": osie, "problemy": [],
+                             "roznice": [{"os": "muzyka bez licencji", "blokujaca": True}]}), encoding="utf-8")
+    r = krytyka.ocena(k)
+    assert r["werdykt_z_rubryki"] == "BLOCK" and r["wynik_z_rubryki"] == 85 and r["ok"]

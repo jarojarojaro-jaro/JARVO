@@ -994,6 +994,7 @@ def strefy_ui(w: int, h: int, platforma: str | None = None) -> list[tuple[str, t
 
 
 NAPIS_ODSTEP = 0.01     # dolna krawędź napisu tyle wysokości kadru nad strefą interfejsu
+NAPIS_ZAPAS_BOK = 0.02  # tyle szerokości kadru między najszerszym napisem a bocznym pasem interfejsu (22 px na 1080)
 
 
 def napisy_w_pionie(w: int, h: int, platforma: str | None = None, kroj: float = 58) -> dict:
@@ -1009,7 +1010,7 @@ def napisy_w_pionie(w: int, h: int, platforma: str | None = None, kroj: float = 
     dol = int(granica - h * NAPIS_ODSTEP)
     pol = 1.28 * kroj * min(w, h) / 1080        # pół wysokości dwóch wierszy z obrysem (wiersz 1,18 kroju, 44-napisy.js)
     return {"granica": round(granica), "dol": dol, "y": int((dol - pol) / h * 100) / 100,
-            "maxw": round(1 - 2 * max(max(z[2], z[3]) for z in zestaw), 2)}
+            "maxw": round(1 - 2 * (max(max(z[2], z[3]) for z in zestaw) + NAPIS_ZAPAS_BOK), 2)}
 
 def safe_margins(w: int, h: int) -> dict:
     """Marginesy napisów poza strefami interfejsu platform (9:16: nad opisem TikToka, szerszy margines przycisków)."""

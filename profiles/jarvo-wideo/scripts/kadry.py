@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Klatki do oceny okiem (vision_analyze) i cięcia ujęć: arkusz klatek z wielu klipów, lista zmian scen.
 
-    python3 kadry.py arkusz klip1.mp4 [klip2.mp4 …] [--klatek 4] [-o out/wideo/kandydaci.jpg]
+    python3 kadry.py arkusz klip1.mp4 [klip2.mp4 …] [--klatek 4] [-o arkusz.jpg]   (bez -o: <klip1>.arkusz.jpg w bieżącym katalogu)
     python3 kadry.py sceny nagranie.mp4 [--prog 0.35] [--json]
     python3 kadry.py wzor film-wzor.mp4 [--fps 2] [-o out/wideo/wzor] [--prog 5] [--przerwa 12] [--bez-ruchu]
 
@@ -401,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("arkusz")
     a.add_argument("pliki", nargs="+")
     a.add_argument("--klatek", type=int, default=4)
-    a.add_argument("-o", default="out/wideo/kandydaci.jpg")
+    a.add_argument("-o", help="plik arkusza (domyślnie <pierwszy klip>.arkusz.jpg w bieżącym katalogu, nigdy obok oryginału właściciela)")
     s = sub.add_parser("sceny")
     s.add_argument("plik")
     s.add_argument("--prog", type=float, default=0.35, help="czułość cięć 0–1 (niżej = więcej cięć)")
@@ -422,7 +422,8 @@ def main(argv: list[str] | None = None) -> int:
             missing = [str(p) for p in vids if not p.exists()]
             if missing:
                 raise SystemExit(f"Brak plików: {', '.join(missing)}")
-            out = contact_rows(vids, max(1, min(args.klatek, 8)), Path(args.o))
+            out = contact_rows(vids, max(1, min(args.klatek, 8)),
+                               Path(args.o) if args.o else Path(vids[0].stem + ".arkusz.jpg"))
             print(f"Arkusz: {out}  (rząd N = klip N: " + ", ".join(f"{i}={p.name}" for i, p in enumerate(vids, 1)) + ")")
             return 0
         if args.cmd == "wzor":

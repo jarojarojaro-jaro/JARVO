@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- `krytyka.py ocena` liczy wynik 0–100 i werdykt z listy `roznice` według rubryki (osie 1–5 po 8, osie 6–10 po 5, blokująca 15) i zgłasza niezgodność z wpisanym `wynik` albo `werdykt`.
+- Napisy w pionie mają 2% szerokości kadru zapasu od bocznego pasa przycisków (dla TikToka `maxw` 0,70).
+- `kadry.py arkusz` bez `-o` zapisuje arkusz jako `<pierwszy klip>.arkusz.jpg` w bieżącym katalogu.
 - `ciecie.py zloz` kładzie granice każdego kawałka na siatce klatek, więc obraz, dźwięk i `*.slowa.json` nie rozjeżdżają się po wielu cięciach, a `ciecie.py sprawdz` mierzy dryf dźwięku każdego kawałka i zgłasza błąd powyżej pół klatki.
 - `projekt.py render`, `html_wideo.py` i `demo_strony.py` uruchamiają Chrome z krótkim katalogiem tymczasowym w `$XDG_RUNTIME_DIR` albo `/tmp`, więc render działa także w długim katalogu zadania kanbana.
 - `ciecie.py plan --wypelniacze` nie wycina krótkiego wtrącenia bez pauzy wśród pojedynczych liter albo liczebników (literowana nazwa jak ZV-E10), tylko zostawia je w planie jako decyzję wyłączoną z powodem widocznym w `ciecie.py tekst`.
