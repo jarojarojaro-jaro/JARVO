@@ -353,6 +353,9 @@ def test_trasy_strony_koloru(tmp_path, monkeypatch):
     assert len(px) == 160 * 120 * 3 and max(max(px[i:i + 3]) - min(px[i:i + 3]) for i in range(0, len(px), 3)) <= 8
     assert max(max(p[i:i + 3]) - min(p[i:i + 3]) for p in [_rgb(przed, tmp_path)] for i in range(0, len(p), 3)) > 100
     assert asyncio.run(api.edit_kolor_klatka(_Req({**body, "grade": {"saturation": -100}}))).body is szary    # z pamięci
+    # klatka filmu zdekodowana raz: dwie klatki z gradem i scopes niżej biorą ten sam surowy plik
+    (zr, zw, zh), = api._kolor_zrodla.values()
+    assert zr.stat().st_size == zw * zh * 6 and (zw, zh) == (320, 240)
     sc = asyncio.run(api.edit_kolor_scopes(_Req({"src": str(f), "t": 1.0, "grade": {"look": {"nazwa": "teal-pomarancz", "sila": 0.5}}}))).body
     assert sc[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", sc[16:24]) == (1280, 720)
 

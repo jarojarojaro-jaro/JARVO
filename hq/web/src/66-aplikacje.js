@@ -3,7 +3,8 @@
 // pole danych źródła każdy dostaje; dane to JSON zadeklarowanego polecenia profilu (GET /aplikacje/<agent>/dane/<źródło>).
 // Akcja „rozmowa” wysyła tekst (i zdjęcie) jako wiadomość właściciela do rozmowy z agentem tą samą drogą co pole
 // „Wiadomość” (akcje.wyslij), akcja „polecenie” prosi panel o zadeklarowany zapis (POST …/akcje/<id>) i odświeża dane.
-// Wszystko rysuje React z danych (bez wstawiania HTML, bez kodu z profilu). Pakiet „aplikacje” wczytuje się po wejściu.
+// Wszystko rysuje React z danych (bez wstawiania HTML, bez kodu z profilu). Pakiet „aplikacje” wczytuje się po wejściu
+// albo wcześniej, z wyprzedzeniem dla aplikacji z własną stroną (aplWyprzedz, 17-aplikacje-pamiec.js).
 
 Object.assign(SLOWNIK.pl, {
   "apl.rozmowa": "Rozmowa", "apl.odswiez": "Odśwież", "apl.blad": "Nie udało się wczytać aplikacji.", "apl.laduje": "Wczytuję aplikację…",
@@ -83,18 +84,6 @@ Object.assign(SLOWNIK.en, {
 // ------------------------------------------------------------------------------------------------ czyste pomocniki
 // (testy node: tests/js/hq_front.test.cjs)
 
-// klient tras aplikacji (aplikacje_agentow.py): manifest bez poleceń, dane źródła, akcja „polecenie”; własna strona
-// (treść do srcdoc ramki z CSP) i most: stan, wpis jednym zdaniem, cofnięcie ostatniego wpisu
-const aplApi = {
-  manifest: (agent) => zadanie("GET", `/aplikacje/${kodujUrl(agent)}`),
-  dane: (agent, zrodlo) => zadanie("GET", `/aplikacje/${kodujUrl(agent)}/dane/${kodujUrl(zrodlo)}`),
-  akcja: (agent, akcja, tekst) => zadanie("POST", `/aplikacje/${kodujUrl(agent)}/akcje/${kodujUrl(akcja)}`, tekst == null ? {} : { tekst }),
-  strona: (agent) => zadanie("GET", `/aplikacje/${kodujUrl(agent)}/strona`),
-  stan: (agent) => zadanie("GET", `/aplikacje/${kodujUrl(agent)}/most/stan`),
-  wpis: (agent, tekst) => zadanie("POST", `/aplikacje/${kodujUrl(agent)}/most/wpis`, { tekst }),
-  cofnij: (agent) => zadanie("POST", `/aplikacje/${kodujUrl(agent)}/most/cofnij`, {}),
-};
-
 // wartość spod ścieżki „<źródło>.<klucz>.<klucz>” z danych {źródło: JSON}
 function aplWez(dane, sciezka) {
   let x = dane;
@@ -165,7 +154,9 @@ async function aplDoRozmowy({ rozmowcy, agent, tekst, obrazy, wyslij }) {
 // Własna strona aplikacji (manifest `strona` + `most`, docs/HQ.md 2h) w ramce sandbox="allow-scripts" (nieprzezroczyste
 // źródło: bez ciasteczek, sesji i tras panelu, CSP bez sieci). Ramka wysyła parent.postMessage({jarvoApp: 1, id, typ,
 // ...}, "*"), panel przyjmuje tylko wiadomości z contentWindow tej ramki i odpowiada do niej {jarvoApp: 1, id, ok: true,
-// dane} albo {jarvoApp: 1, id, ok: false, blad}; stan wypycha sam: {jarvoApp: 1, typ: "stan", dane: {stan}}.
+// dane} albo {jarvoApp: 1, id, ok: false, blad}; stan wypycha sam: {jarvoApp: 1, typ: "stan", dane: {stan}}. Ze stanem
+// w pamięci (AplPamiec) „gotowa” odpowiada nim od razu, a świeży stan z serwera idzie potem jako {stan, cichy: true},
+// tylko gdy różni się od podanego (strona podmienia liczby bez animacji i świętowania).
 const APL_ROZMOWA_MAKS = 2000;
 const APL_KOLEJKI = new Map();
 // zapisy jednego agenta po kolei (kolejne czeka na koniec poprzedniego, także nieudanego); serwer ma do tego zamek
@@ -178,22 +169,53 @@ function aplWKolejce(agent, fn) {
 }
 
 // `okno()`: contentWindow ramki; `api`: aplApi; `doRozmowy(tekst, obrazy)` → true/false (akcje.wyslij); `zdjecie()` →
-// obraz {nazwa, dane} albo null (wybór anulowany); `otworzRozmowe()`; `jezyk()`; `teraz()`: zegar (testy)
-function aplMost({ okno, agent, m, api, doRozmowy, zdjecie, otworzRozmowe, jezyk, teraz = () => Date.now() }) {
+// obraz {nazwa, dane} albo null (wybór anulowany); `otworzRozmowe()`; `jezyk()`; `pamiec`: AplPamiec (stan z pamięci
+// i zapis każdego stanu, który przechodzi przez most); `widoczna()`: ramka na ekranie (ukryta w gnieździe nic nie
+// robi w tle: stan po turze agenta idzie tylko do pamięci, do ramki przy `pokaz`); `teraz()`: zegar (testy)
+function aplMost({ okno, agent, m, api, doRozmowy, zdjecie, otworzRozmowe, jezyk, pamiec = null, widoczna = () => true,
+  teraz = () => Date.now() }) {
   const most = (m && m.most) || {};
-  let gotowa = false, zamkniety = false, ostatniaRozmowa = -Infinity;
+  let gotowa = false, zamkniety = false, ostatniaRozmowa = -Infinity, zapisy = 0, trwa = 0, poGotowej = false, wRamce = null;
   const wyslij = (msg) => { const w = okno(); if (w && !zamkniety) w.postMessage({ jarvoApp: 1, ...msg }, "*"); };
+  const dla = (s) => { wRamce = JSON.stringify(s); return s; };          // stan podany ramce (do porównań)
   const tekst = (d, maks) => {
     const t = typeof d.tekst === "string" ? d.tekst.trim() : "";
     if (!t || t.length > maks) throw new Error(T("apl.most_tekst", { n: maks }));
     return t;
   };
-  const stan = async () => (await api.stan(agent)).stan;
+  const zapamietaj = (r) => { if (pamiec && r && typeof r === "object") pamiec.dajStan(agent, r.stan); return r; };
+  const stan = async () => zapamietaj(await api.stan(agent)).stan;
+  // w bezczynności: strona rysuje liczby bez wyścigu o CPU z zapytaniem i jego odpowiedzią
+  const pozniej = (f) => (typeof requestIdleCallback === "function" ? requestIdleCallback(() => f(), { timeout: 1000 }) : setTimeout(f, 0));
+  const cichy = (s) => { if (JSON.stringify(s) !== wRamce) wyslij({ typ: "stan", dane: { stan: dla(s), cichy: true } }); };
+  // świeży stan z serwera po stanie z pamięci: do ramki (i do pamięci) tylko inny i tylko wtedy, gdy w tym czasie
+  // żaden zapis nie szedł (stan sprzed wpisu nie nadpisze wpisu)
+  const cicho = async () => {
+    const nr = zapisy;
+    try {
+      const r = await api.stan(agent);
+      if (zamkniety || trwa || nr !== zapisy) return;
+      zapamietaj(r);
+      cichy(r.stan);
+    } catch (_) { /* zostaje stan z pamięci, następna okazja: wypchnięcie */ }
+  };
+  const zapis = (fn) => {
+    zapisy += 1; trwa += 1;
+    return aplWKolejce(agent, async () => {
+      const r = zapamietaj(await fn());
+      if (r && typeof r === "object" && r.stan !== undefined) dla(r.stan);
+      return r;
+    }).finally(() => { trwa -= 1; zapisy += 1; });
+  };
   const polecenia = {
-    gotowa: async () => { const s = await stan(); gotowa = true; return { stan: s, jezyk: jezyk() }; },
-    stan: async () => ({ stan: await stan() }),
-    wpis: (d) => { const t = tekst(d, 300); return aplWKolejce(agent, () => api.wpis(agent, t)); },
-    cofnij: () => aplWKolejce(agent, async () => ({ stan: (await api.cofnij(agent)).stan })),
+    gotowa: async () => {
+      const p = pamiec ? pamiec.stan(agent) : undefined;
+      if (p !== undefined) { gotowa = true; poGotowej = widoczna(); return { stan: dla(p), jezyk: jezyk() }; }
+      const s = await stan(); gotowa = true; return { stan: dla(s), jezyk: jezyk() };
+    },
+    stan: async () => ({ stan: dla(await stan()) }),
+    wpis: (d) => { const t = tekst(d, 300); return zapis(() => api.wpis(agent, t)); },
+    cofnij: () => zapis(async () => ({ stan: (await api.cofnij(agent)).stan })),
     rozmowa: async (d) => {
       const t = tekst(d, APL_ROZMOWA_MAKS);
       if (teraz() - ostatniaRozmowa < 1500) throw new Error(T("apl.most_za_szybko"));   // pętla strony nie zaleje rozmowy
@@ -208,7 +230,7 @@ function aplMost({ okno, agent, m, api, doRozmowy, zdjecie, otworzRozmowe, jezyk
       if (!(await doRozmowy(t, [obraz]))) throw new Error(T("apl.blad_wysylki"));
       return { wyslane: true };
     },
-    // odpowiedź idzie do ramki przed przejściem (przejście odmontowuje ramkę)
+    // odpowiedź idzie do ramki przed przejściem (przejście chowa albo odmontowuje ramkę)
     "otworz-rozmowe": async () => { setTimeout(otworzRozmowe, 0); return {}; },
   };
   // true = wiadomość mostu tej ramki (obsłużona albo odrzucona z odpowiedzią); false = cudza, bez odpowiedzi
@@ -222,14 +244,29 @@ function aplMost({ okno, agent, m, api, doRozmowy, zdjecie, otworzRozmowe, jezyk
     } catch (err) {
       wyslij({ id: d.id, ok: false, blad: err && err.tekst ? err.tekst() : (err && err.message) || T("blad.ogolny") });
     }
+    // świeży stan dopiero po odpowiedzi na „gotowa” z pamięci (ukryta ramka dostaje go przy pokazaniu)
+    if (d.typ === "gotowa" && poGotowej) { poGotowej = false; pozniej(cicho); }
     return true;
   };
-  // świeży stan do ramki (koniec tury agenta, powrót na kartę, odświeżanie źródła), dopiero po „gotowa”
+  // świeży stan (koniec tury agenta, powrót na kartę, odświeżanie źródła), dopiero po „gotowa”: widocznej ramce
+  // zwykłym „stan”, ukrytej tylko do pamięci
   const wypchnij = async () => {
     if (!gotowa || zamkniety) return;
-    try { const s = await stan(); wyslij({ typ: "stan", dane: { stan: s } }); } catch (_) { /* następna okazja */ }
+    try {
+      const s = await stan();
+      if (widoczna()) wyslij({ typ: "stan", dane: { stan: dla(s) } });
+    } catch (_) { /* następna okazja */ }
   };
-  return { obsluz, wypchnij, zamknij: () => { zamkniety = true; } };
+  // odświeżanie co `odswiez_s` i po powrocie na kartę: tylko widoczna ramka
+  const tik = () => (widoczna() ? wypchnij() : undefined);
+  // pokazanie ukrytej ramki: stan z pamięci od razu (gdy inny niż w ramce), świeży z serwera w bezczynności, oba cicho
+  const pokaz = () => {
+    if (!gotowa || zamkniety) return;
+    const p = pamiec ? pamiec.stan(agent) : undefined;
+    if (p !== undefined) cichy(p);
+    pozniej(cicho);
+  };
+  return { obsluz, wypchnij, tik, pokaz, zamknij: () => { zamkniety = true; } };
 }
 
 // wynik zapisu z polecenia (konwencja: {wpisy: [...], nierozpoznane: [...]}); inny kształt = jeden zapis bez uwag
@@ -709,26 +746,55 @@ function AplSzybkie({ ids, ctx, watekId }) {
   </div>`;
 }
 
+// wersja strony agenta z listy aplikacji (GET /app); null = brak (stary serwer albo zła strona)
+const aplWersja = (agent) => (sklep.stan().aplikacje.find((a) => a.agent === agent) || {}).strona_wersja || null;
+
 // Własna strona aplikacji na cały ekran (#/app/<agent> agenta z `strona` w manifeście): ramka srcdoc z treścią
 // app/<strona> i CSP z serwera, sandbox="allow-scripts" bez allow-same-origin, most aplMost. Telefon: bez belki panelu
 // (wyjście przez dok z przyciskiem menu albo gest paska z pasa nad lewą krawędzią ramki), przewija się tylko ramka;
 // i przejściem do rozmowy. Drugie załadowanie ramki = strona przeszła pod inny adres: most milknie, ramka znika.
-function AplStrona({ agent, m }) {
+// W gnieździe (AplGniazdo) ramka żyje stale: `widoczna` = trasa #/app/<agent>, ukryta leży pod spodem w pełnym
+// rozmiarze bez odświeżania; `wersja` = wersja strony z listy, nowa podmienia ramkę dopiero w ukryciu.
+function AplStrona({ agent, m, widoczna = true, wersja = null }) {
   const telefon = useTelefon();
-  const [kod, setKod] = useState(null);             // treść strony do srcdoc (z CSP z serwera)
+  // treść strony do srcdoc (z CSP z serwera): z pamięci od razu, gdy ma wersję z listy aplikacji
+  const wersjaKodu = useRef(wersja || aplWersja(agent));
+  const [kod, setKod] = useState(() => AplPamiec.strona(agent, wersjaKodu.current));
   const [blad, setBlad] = useState(null);
   const [wyszla, setWyszla] = useState(false);
   const [proba, setProba] = useState(0);
+  const [nr, setNr] = useState(0);                   // podmiana strony na nową wersję (nowa ramka)
   const ramka = useRef(null), wybor = useRef(null), naObraz = useRef(null), most = useRef(null), ladowania = useRef(0);
+  const widocznaRef = useRef(widoczna), bylaWidoczna = useRef(widoczna);
+  widocznaRef.current = widoczna;
   const klucz = useSklep((s) => (s.rozmowcy.find((r) => r.cel === agent) || {}).klucz || null);
 
   useEffect(() => {
+    if (proba === 0 && kod) return undefined;
     let zyje = true;
-    setKod(null); setBlad(null); setWyszla(false);
-    ladowania.current = 0;
-    aplApi.strona(agent).then((r) => zyje && setKod(r.html), (e) => zyje && setBlad(e));
+    setKod(null);
+    aplApi.strona(agent).then((r) => {
+      AplPamiec.dajStrone(agent, r.html, r.wersja);
+      if (!zyje) return;
+      wersjaKodu.current = r.wersja || null;
+      setKod(r.html);
+    }, (e) => zyje && setBlad(e));
     return () => { zyje = false; };
   }, [agent, proba]);
+  // nowa wersja strony: podmiana tylko ukrytej ramki (otwarta zostaje do wyjścia)
+  useEffect(() => {
+    if (widoczna || !wersja || wersja === wersjaKodu.current) return;
+    const z = AplPamiec.strona(agent, wersja);
+    if (!z) return;
+    wersjaKodu.current = wersja;
+    ladowania.current = 0;
+    setBlad(null); setWyszla(false); setKod(z); setNr((n) => n + 1);
+  }, [widoczna, wersja]);
+  // pokazanie ukrytej ramki: stan, który przyszedł w ukryciu, i świeży z serwera (cicho, tylko inny)
+  useEffect(() => {
+    if (widoczna && !bylaWidoczna.current && most.current) most.current.pokaz();
+    bylaWidoczna.current = widoczna;
+  }, [widoczna]);
 
   // wybór zdjęcia dla polecenia „zdjecie”: obraz albo null (anulowany wybór, zły plik)
   const oddaj = (v) => { const f = naObraz.current; naObraz.current = null; if (f) f(v); };
@@ -746,7 +812,8 @@ function AplStrona({ agent, m }) {
   useEffect(() => {
     if (!kod) return undefined;
     const b = aplMost({
-      okno: () => ramka.current && ramka.current.contentWindow, agent, m, api: aplApi, jezyk: () => (isPL() ? "pl" : "en"),
+      okno: () => ramka.current && ramka.current.contentWindow, agent, m, api: aplApi, pamiec: AplPamiec, jezyk: () => (isPL() ? "pl" : "en"),
+      widoczna: () => widocznaRef.current,
       doRozmowy: async (tekst, obrazy) => !!(await aplDoRozmowy({ rozmowcy: sklep.stan().rozmowcy, agent, tekst, obrazy, wyslij: akcje.wyslij })),
       zdjecie: () => new Promise((ok) => {
         oddaj(null);
@@ -760,20 +827,20 @@ function AplStrona({ agent, m }) {
     });
     most.current = b;
     const sluchaj = (e) => { b.obsluz(e); };
-    const widoczna = () => { if (document.visibilityState === "visible") b.wypchnij(); };
+    const naKarte = () => { if (document.visibilityState === "visible") b.tik(); };
     window.addEventListener("message", sluchaj);
-    document.addEventListener("visibilitychange", widoczna);
+    document.addEventListener("visibilitychange", naKarte);
     const zr = m.zrodla[m.most.stan];
-    const co = zr && zr.odswiez_s > 0 ? setInterval(() => { if (document.visibilityState !== "hidden") b.wypchnij(); }, zr.odswiez_s * 1000) : 0;
+    const co = zr && zr.odswiez_s > 0 ? setInterval(() => { if (document.visibilityState !== "hidden") b.tik(); }, zr.odswiez_s * 1000) : 0;
     return () => {
       b.zamknij();
       most.current = null;
       window.removeEventListener("message", sluchaj);
-      document.removeEventListener("visibilitychange", widoczna);
+      document.removeEventListener("visibilitychange", naKarte);
       clearInterval(co);
     };
   }, [kod, agent]);
-  // koniec tury agenta (np. wpisał posiłek albo trening ze zdjęcia): świeży stan do ramki
+  // koniec tury agenta (np. wpisał posiłek albo trening ze zdjęcia): świeży stan do ramki (ukrytej: do pamięci)
   useEffect(() => {
     if (!klucz) return undefined;
     return Strumien.naZdarzenie("rozmowca.stan", (d) => { if (d.klucz === klucz && d.stan === "wolny" && most.current) most.current.wypchnij(); });
@@ -786,16 +853,17 @@ function AplStrona({ agent, m }) {
   const nazwa = aplTekst(m, "nazwa");
   const styl = { "--apl": m.akcent || "var(--j-uwaga)", "--apl-2": m.akcent_2 || m.akcent || "var(--j-uwaga)" };
   const doRozmowcy = klucz ? Trasa.zbuduj({ widok: "rozmowca", rozmowca: klucz }) : Trasa.zbuduj({ widok: "nowa", agent });
-  const ponow = html`<button type="button" class="j-link" onClick=${() => setProba((p) => p + 1)}>${T("apl.wczytaj_ponownie")}</button>`;
+  const ponow = html`<button type="button" class="j-link" onClick=${() => { ladowania.current = 0; setBlad(null); setWyszla(false); setProba((p) => p + 1); }}>
+    ${T("apl.wczytaj_ponownie")}</button>`;
   let tresc;
   if (blad) tresc = html`<${Pusto} ikona="alert" tytul=${blad.status === 404 ? blad.tekst() : T("apl.blad")}>${blad.status !== 404 && ponow}</${Pusto}>`;
   else if (wyszla) tresc = html`<${Pusto} ikona="alert" tytul=${T("apl.ramka_wyszla")}>${ponow}</${Pusto}>`;
   else if (!kod) tresc = html`<p class="j-pasek-pusto" role="status"><${Spinner}/> ${T("apl.laduje")}</p>`;
   else {
-    tresc = html`<iframe key=${proba} ref=${ramka} class="j-apls-f" title=${T("apl.ramka", { nazwa })} sandbox="allow-scripts"
+    tresc = html`<iframe key=${`${proba}.${nr}`} ref=${ramka} class="j-apls-f" title=${T("apl.ramka", { nazwa })} sandbox="allow-scripts"
       referrerPolicy="no-referrer" srcDoc=${kod} onLoad=${zaladowana}></iframe>`;
   }
-  return html`<div class="j-apls" style=${styl}>
+  return html`<div class=${cx("j-apls", !widoczna && "is-ukryta")} style=${styl} aria-hidden=${widoczna ? undefined : "true"}>
     ${!telefon && html`<${NaglowekWidoku} tytul=${html`<span class="j-apl-tytul"><span class="j-apl-tytul-i" aria-hidden="true">${m.ikona}</span>${nazwa}</span>`}
         opis=${aplTekst(m, "opis")}>
       <a class="j-apl-do-rozmowy" href=${doRozmowcy}><${Ikona} n="msg" r=${16}/><span>${T("apl.rozmowa")}</span></a>
@@ -806,6 +874,17 @@ function AplStrona({ agent, m }) {
   </div>`;
 }
 
+// Stałe gniazdo ramek w <main> panelu (90-app.js), poza widokiem trasy: aplikacje ze stroną wczytane z wyprzedzeniem
+// (sklep `apl_ramki` {agent: wersja strony}, aplWyprzedz) mają ramkę zamontowaną raz; wejście na #/app/<agent>
+// tylko ją pokazuje (`widoczna` = agent z trasy), wyjście chowa, bez ponownego parsowania strony.
+function AplGniazdo({ widoczna }) {
+  const ramki = useSklep((s) => s.apl_ramki, plytko);
+  return Object.entries(ramki).map(([agent, wersja]) => {
+    const m = AplPamiec.manifest(agent);
+    return m && m.strona ? html`<${AplStrona} key=${agent} agent=${agent} m=${m} wersja=${wersja} widoczna=${widoczna === agent}/>` : null;
+  });
+}
+
 const APL_WIDZIANE = (agent) => `jarvo.apl.swieta.${agent}`;
 
 // `watekId` (i `rozmowca`): aplikacja w rozmowie z agentem (#/o/<rozmówca>, domyślnie dla agenta z aplikacją): jedna
@@ -813,7 +892,8 @@ const APL_WIDZIANE = (agent) => `jarvo.apl.swieta.${agent}`;
 // nad polem wiadomości. Bez `watekId`: sama aplikacja z zakładkami (#/app/<agent> agenta bez stałej rozmowy).
 function AplikacjaAgenta({ agent, zakladka, watekId, rozmowca: kluczRozmowcy }) {
   const telefon = useWaskiEkran();                  // < 1024 px: panel gry w osi rozmowy, szerzej obok niej
-  const [m, setM] = useState(null);
+  // manifest aplikacji z własną stroną z pamięci (wczytany z wyprzedzeniem): ramka bez czekania na zapytanie
+  const [m, setM] = useState(() => AplPamiec.manifest(agent));
   const [blad, setBlad] = useState(null);
   const [proba, setProba] = useState(0);
   const [dane, setDane] = useState({});
@@ -823,7 +903,7 @@ function AplikacjaAgenta({ agent, zakladka, watekId, rozmowca: kluczRozmowcy }) 
   const [swieta, setSwieta] = useState([]);
   const [szybki, setSzybki] = useState(false);      // szybki wpis pod kciukiem (przycisk „+” z każdego widoku)
   const [przewiniete, setPrzewiniete] = useState(false);   // telefon: pas bohatera zwinięty po przewinięciu
-  const mRef = useRef(null), daneRef = useRef({}), oczekuje = useRef(0), korzen = useRef(null);
+  const mRef = useRef(m), daneRef = useRef({}), oczekuje = useRef(0), korzen = useRef(null);
   const rozmowca = useSklep((s) => s.rozmowcy.find((r) => r.cel === agent) || null);
   const klucz = rozmowca && rozmowca.klucz;
 
@@ -879,10 +959,16 @@ function AplikacjaAgenta({ agent, zakladka, watekId, rozmowca: kluczRozmowcy }) 
 
   useEffect(() => {
     let zyje = true;
-    aplApi.manifest(agent).then((r) => {
+    const wezManifest = () => aplApi.manifest(agent).then((r) => { if (r.manifest.strona) AplPamiec.dajManifest(agent, r.manifest); return r.manifest; });
+    // manifest z pamięci już rysuje ramkę: nowy tylko do pamięci (na następne otwarcie), z dala od ścieżki wejścia
+    if (proba === 0 && mRef.current) {
+      const t = setTimeout(() => wezManifest().catch(() => {}), 5000);
+      return () => clearTimeout(t);
+    }
+    wezManifest().then((mm) => {
       if (!zyje) return;
-      mRef.current = r.manifest;
-      setM(r.manifest);
+      mRef.current = mm;
+      setM(mm);
       wczytaj();
     }, (e) => zyje && setBlad(e));
     return () => { zyje = false; };
@@ -1008,4 +1094,4 @@ function AplikacjaAgenta({ agent, zakladka, watekId, rozmowca: kluczRozmowcy }) 
     ${swieta.length > 0 && html`<${AplSwieto} lista=${swieta} onDalej=${zakonczSwieto} styl=${styl}/>`}`;
 }
 
-Zasoby.daj({ AplikacjaAgenta });
+Zasoby.daj({ AplikacjaAgenta, AplGniazdo });

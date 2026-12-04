@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Strona koloru dekoduje klatkę filmu raz na plik i chwilę, a miniatury looków, podgląd i scopes liczy z niej.
+- Aplikacja agenta z własną stroną (np. Workout) pokazuje się od razu: panel trzyma ramkę wczytaną z wyprzedzeniem w ukryciu (strona `strona_wersja`, stan z pamięci), a świeży stan dochodzi w tle jako cichy `stan`.
 - Edytor HQ ma stronę koloru na telefonie i komputerze: podgląd przed i po, looki z miniaturami z kadru, korekta, koła, krzywe, wykończenie, pomiar skóry i przepaleń, Auto, dopasowanie ujęć i nauka looku z filmu; eksport idzie przez tablicę 3D 16 bit z ok. 10 Mb/s.
 - Aktualizacje na szerokim ekranie to gęsta lista raportów po lewej i pełna treść wybranego po prawej, a polecenie mostu aplikacji może odmówić zapisu polem `uwaga`.
 - Aktualizacje pokazują każdy raport rutyny jako sedno z kilkoma kluczowymi punktami (decyzje i problemy na górze dnia, z licznikami i całością pod przyciskiem), a rutyny zaczynają raport linią `SEDNO:` z najwyżej pięcioma punktami.

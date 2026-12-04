@@ -433,7 +433,9 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   (krzywa każdego kanału z osi szarości i nasycenie, trasa `/edit/kolor-przyblizenie`); dokładny obraz daje strona
   koloru. Trasy (`plugin_api.py`, pliki przez `_media_path`): `/edit/kolor-looki` (przepisy `looki/*.json`
   Wideografa i looki użytkownika z `<dane>/cache/wideo/looki`), `/edit/kolor-klatka` (JPEG, pamięć podręczna po
-  kluczu grade'u, pliku i chwili), `/edit/kolor-scopes` (PNG z `edytor.kolor_scopes_vf`), `/edit/kolor-pomiar`,
+  kluczu grade'u, pliku i chwili; klatka filmu dekodowana raz na plik i chwilę do surowego `gbrp16le` w katalogu
+  tymczasowym, `_kolor_zrodlo`, z niej liczone miniatury, podgląd i scopes), `/edit/kolor-scopes` (PNG z
+  `edytor.kolor_scopes_vf`), `/edit/kolor-pomiar`,
   `/edit/kolor-auto`, `/edit/kolor-dopasuj`, `/edit/kolor-naucz`. Pomiar, Auto, dopasowanie i nauka to `kolor.py`
   Wideografa (`<HERMES_HOME>/profiles/jarvo-wideo/scripts`) Pythonem narzędzi z numpy (`JARVO_TOOLS_PYTHON`, w obrazie
   `/opt/jarvo/venv/bin/python`); bez niego Auto idzie starą drogą (`signalstats`, suwaki jasności, kontrastu
@@ -1601,7 +1603,8 @@ innych kanałów etap 6.
   (`64-raporty.js`; w rdzeniu zostają `rap.tytul`, `rap.nowe`, `rap.rutyna` z paska i osi rozmowy); 28.11 to zdjęło
   z rdzenia ok. 2,2 KB gzip (bloki `Object.assign` w `04-i18n.js` szły z rdzeniem w obu językach). 3.12: budżet rdzenia
   JS 101 → 102 KB (ok. 101,4 KB gzip: wejście do aplikacji agentów, trasa `#/app`, segment doku i wpis pakietu
-  `app-aplikacje` w mapie; sam widok aplikacji z komponentami to pakiet na żądanie, ok. 10 KB gzip).
+  `app-aplikacje` w mapie; sam widok aplikacji z komponentami to pakiet na żądanie, ok. 10 KB gzip). 4.12: 102 → 104
+  KB (pamięć aplikacji ze stroną, wczytanie z wyprzedzeniem i gniazdo ramek, `17-aplikacje-pamiec.js`, rdzeń ok. 103 KB).
 
 ### Limity planów (stopka kompozytora)
 
@@ -2189,7 +2192,7 @@ widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądani
   nad lewą krawędzią ramki (ramka zabiera dotyk); przewija się tylko dokument ramki, a z klawiaturą panel zmniejsza
   całą aplikację do `visualViewport` i chowa dok (fokus w ramce + spadek wysokości, 06-tokeny.js), więc pole ramki
   zostaje nad klawiaturą. Agent bez `strona` zostaje przy dotychczasowym trybie (aplikacja w rozmowie albo zakładki).
-- **Serwowanie i most.** `GET /aplikacje/<agent>/strona` zwraca `{html, csp}`: treść pliku z
+- **Serwowanie i most.** `GET /aplikacje/<agent>/strona` zwraca `{html, wersja, csp}`: treść pliku z
   `<meta http-equiv="Content-Security-Policy">` wstawionym zaraz po `<!doctype>` (`default-src 'none'; style-src
   'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:;
   form-action 'none'; base-uri 'none'`); panel daje ją do `<iframe sandbox="allow-scripts" srcdoc>`. Ramka wysyła
@@ -2203,6 +2206,24 @@ widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądani
   → `{wyslane}`, `otworz-rozmowe` → `{}` i przejście do rozmowy; inny `typ` = `ok: false`. Wpisy i cofnięcia jednego
   agenta idą po kolei (kolejka w przeglądarce i zamek na serwerze). Panel sam wypycha `{jarvoApp: 1, typ: "stan",
   dane: {stan}}` po końcu tury agenta (`rozmowca.stan` wolny w SSE), po powrocie na kartę i co `odswiez_s` źródła.
+- **Pamięć aplikacji i wczytanie z wyprzedzeniem.** Lista aplikacji (`GET /app`, `GET /aplikacje`) daje aplikacji ze
+  stroną `strona_wersja` (12 znaków skrótu SHA-256 treści z CSP, liczony raz i pamiętany po mtime i rozmiarze pliku;
+  ta sama wartość co `wersja` strony). Rdzeń panelu (`17-aplikacje-pamiec.js`, `AplPamiec`) trzyma na agenta manifest,
+  html strony z wersją i ostatni stan, html i stan także w `localStorage` (`jarvo.apl.strona.<agent>`,
+  `jarvo.apl.stan.<agent>`; brak miejsca = sama pamięć karty). Po starcie, w bezczynności (`requestIdleCallback`,
+  zapas `setTimeout`), `aplWyprzedz` wczytuje pakiet „aplikacje”, manifest, stronę (gdy brak w pamięci albo inna
+  wersja) i stan, raz na agenta i wersję strony, a w kolejnej wolnej chwili dopisuje agenta do `apl_ramki` w sklepie
+  (nie w trakcie wizyty w tej aplikacji). Ramki z `apl_ramki` żyją w stałym gnieździe w `<main>` panelu poza widokiem
+  trasy (`AplGniazdo`, 66-aplikacje.js), montowane raz: ukryta leży pod widokiem w pełnym rozmiarze (`.is-ukryta`:
+  `visibility: hidden`), a wejście w `#/app/<agent>` tylko ją pokazuje, wyjście chowa, bez ponownego parsowania
+  strony; układ po pokazaniu jest ten sam co ramki z trasy. `gotowa` dostaje stan z pamięci; widoczna ramka dostaje
+  potem (w bezczynności) świeży stan jako `{jarvoApp: 1, typ: "stan", dane: {stan, cichy: true}}`, tylko gdy różni
+  się od podanego i żaden wpis nie szedł w tym czasie (strona podmienia liczby bez animacji i świętowania). Ukryta
+  ramka nic nie robi w tle: bez odświeżania co `odswiez_s` i po powrocie na kartę, stan po turze agenta idzie tylko
+  do pamięci; pokazanie wysyła cicho stan z pamięci i świeży z serwera (każdy tylko inny niż w ramce). Każdy stan
+  przez most (`stan`, `wpis`, `cofnij`, wypchnięcia) odświeża pamięć. Nowa wersja strony podmienia ramkę dopiero w
+  ukryciu. Bez pamięci (wejście przed końcem wczytania) ramka montuje się w widoku trasy jak wcześniej (manifest,
+  strona i stan z serwera) i przechodzi do gniazda po wyjściu.
 - **Granice ramki.** Bez `allow-same-origin` ramka ma nieprzezroczyste źródło: nie czyta ciasteczek, `localStorage`
   ani DOM panelu, a CSP odcina jej sieć (fetch, obrazki i czcionki z adresów, formularze), więc zapytanie do tras
   panelu w ogóle nie wychodzi. Panel przyjmuje wiadomości tylko z `contentWindow` tej ramki (`event.source`), tylko

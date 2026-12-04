@@ -358,6 +358,9 @@ function AplikacjaJarvo() {
   const rozmowcaApl = useSklep((s) => (trasa.widok === "app" && s.aplikacje.some((a) => a.agent === trasa.agent && !a.strona)
     ? (s.rozmowcy.find((r) => r.cel === trasa.agent) || {}).klucz || null : null));
   useEffect(() => { if (rozmowcaApl) Trasa.idz({ widok: "rozmowca", rozmowca: rozmowcaApl }, { zastap: true }); }, [rozmowcaApl]);
+  // aplikacja z ramką w stałym gnieździe (AplGniazdo): trasa #/app/<agent> tylko pokazuje tę ramkę
+  const ramki = useSklep((s) => s.apl_ramki);
+  const ramkaApl = trasa.widok === "app" && ramki[trasa.agent] ? trasa.agent : null;
 
   React.useLayoutEffect(() => {
     const d = document.documentElement;
@@ -482,9 +485,11 @@ function AplikacjaJarvo() {
   else if (trasa.widok === "aktualizacje") widok = html`<${Leniwy} pakiet="raporty" nazwa="Aktualizacje" trasa=${trasa} zastepczy=${zastepczy}/>`;
   else if (trasa.widok === "os") widok = html`<${Leniwy} pakiet="osfloty" nazwa="OsFloty" trasa=${trasa} zastepczy=${zastepczy}/>`;
   else if (trasa.widok === "ustawienia") widok = html`<${Leniwy} pakiet="ustawienia" nazwa="Ustawienia" trasa=${trasa} zastepczy=${zastepczy}/>`;
-  // aplikacja agenta z manifestu jego profilu (aplikacje_agentow.py): pakiet „aplikacje” dopiero po wejściu
-  else if (trasa.widok === "app") widok = html`<${Leniwy} pakiet="aplikacje" nazwa="AplikacjaAgenta" key=${trasa.agent} agent=${trasa.agent}
-    zakladka=${trasa.zakladka || null} zastepczy=${zastepczy}/>`;
+  // aplikacja agenta z manifestu jego profilu (aplikacje_agentow.py): pakiet „aplikacje” po wejściu; aplikacja z własną
+  // stroną wczytaną z wyprzedzeniem (aplWyprzedz, 17-aplikacje-pamiec.js) ma ramkę w stałym gnieździe niżej, a trasa
+  // tylko ją pokazuje
+  else if (trasa.widok === "app") widok = ramkaApl ? null : html`<${Leniwy} pakiet="aplikacje" nazwa="AplikacjaAgenta" key=${trasa.agent}
+    agent=${trasa.agent} zakladka=${trasa.zakladka || null} zastepczy=${zastepczy}/>`;
   else widok = html`<${EkranStartu} key=${trasa.agent || "start"} agent=${trasa.widok === "nowa" ? trasa.agent : null}/>`;
   return html`<div class="jarvo-app" data-jarvo-korzen="" data-motyw=${motyw} data-paleta=${paleta} lang=${isPL() ? "pl" : "en"} ref=${korzen}>
     <div class=${cx("j-uklad", pasek.zwiniety && "is-zwiniety", pasek.otwarty && "is-wysuniety")} ref=${uklad}>
@@ -493,6 +498,7 @@ function AplikacjaJarvo() {
       <main class=${cx("j-glowna", `is-${trasa.widok}`)} data-region="glowna" tabIndex="-1" aria-label=${T("glowna.etykieta")}>
         ${!WLASNY_NAGLOWEK.has(trasa.widok) && html`<${Gora} trasa=${trasa}/>`}
         <${OslonaWidoku} klucz=${Trasa.zbuduj(trasa)}>${widok}</${OslonaWidoku}>
+        ${Object.keys(ramki).length > 0 && html`<${OslonaWidoku} klucz="apl-gniazdo"><${Leniwy} pakiet="aplikacje" nazwa="AplGniazdo" widoczna=${ramkaApl}/></${OslonaWidoku}>`}
         ${telefon && (trasa.widok === "rozmowca" || trasa.widok === "app") && html`<${DokRozmowcow} trasa=${trasa}/>`}
       </main>
     </div>

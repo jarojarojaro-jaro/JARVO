@@ -22,6 +22,7 @@ tests/test_aplikacje_agentow.py.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -347,6 +348,7 @@ class Aplikacje:
         self.python = python
         self.log = log or (lambda _m: None)
         self._pamiec: dict[str, tuple[tuple, dict | None]] = {}
+        self._strony: dict[str, tuple[tuple, str, str]] = {}     # agent → (plik, mtime, rozmiar), html z CSP, wersja
         self._zamki: dict[str, asyncio.Lock] = {}
         self._naraz = asyncio.Semaphore(2)
 
@@ -380,13 +382,20 @@ class Aplikacje:
         return m
 
     def lista(self) -> list[dict]:
-        """Agenci z aplikacją: krótki opis do paska, nagłówka rozmowy i doku na telefonie."""
+        """Agenci z aplikacją: krótki opis do paska, nagłówka rozmowy i doku na telefonie; aplikacja z własną stroną
+        ma `strona_wersja` (skrót treści strony: panel trzyma stronę w pamięci przeglądarki, dopóki wersja się zgadza)."""
         out = []
         for a in self.nazwy():
             m = self.manifest(a)
             if m:
-                out.append({"agent": a, "nazwa": m["nazwa"], "nazwa_en": m.get("nazwa_en") or m["nazwa"],
-                            "ikona": m["ikona"], "akcent": m.get("akcent") or "", "strona": bool(m.get("strona"))})
+                p = {"agent": a, "nazwa": m["nazwa"], "nazwa_en": m.get("nazwa_en") or m["nazwa"],
+                     "ikona": m["ikona"], "akcent": m.get("akcent") or "", "strona": bool(m.get("strona"))}
+                if m.get("strona"):
+                    try:
+                        p["strona_wersja"] = self._strona(a, m)[1]
+                    except (OSError, UnicodeDecodeError):
+                        pass                                 # zła strona: błąd w dzienniku przy jej otwarciu
+                out.append(p)
         return out
 
     def _wymagaj(self, agent: str) -> dict:
@@ -401,16 +410,31 @@ class Aplikacje:
             raise BladAplikacji(404, "brak_strony", "Ta aplikacja nie ma własnej strony.", "This app has no own page.")
         return m
 
-    def strona(self, agent: str) -> str:
-        """Treść `app/<strona>` z CSP na początku (srcdoc ramki); plik sprawdzany po rozwiązaniu dowiązań przy każdym
-        odczycie (dowiązanie podmienione po wczytaniu manifestu też nie wyjdzie poza `app/`)."""
-        m = self._most(agent)
+    def _strona(self, agent: str, m: dict) -> tuple[str, str]:
+        """(treść z CSP, wersja) strony z manifestu `m`; plik sprawdzany po rozwiązaniu dowiązań przy każdym odczycie
+        (dowiązanie podmienione po wczytaniu manifestu też nie wyjdzie poza `app/`), treść i skrót liczone raz i
+        pamiętane po ścieżce, mtime i rozmiarze pliku."""
         katalog = (self.profil(agent) / "app").resolve()
         plik = (katalog / m["strona"]).resolve()
+        if katalog not in plik.parents or not plik.is_file():
+            raise OSError("poza app/")
+        st = plik.stat()
+        if st.st_size > STRONA_MAKS:
+            raise OSError("za duża")
+        klucz = (str(plik), st.st_mtime_ns, st.st_size)
+        p = self._strony.get(agent)
+        if p and p[0] == klucz:
+            return p[1], p[2]
+        tresc = z_csp(plik.read_text(encoding="utf-8"))
+        wersja = hashlib.sha256(tresc.encode("utf-8")).hexdigest()[:12]
+        self._strony[agent] = (klucz, tresc, wersja)
+        return tresc, wersja
+
+    def strona(self, agent: str) -> tuple[str, str]:
+        """(treść `app/<strona>` z CSP na początku do srcdoc ramki, wersja = skrót treści jak `strona_wersja` listy)."""
+        m = self._most(agent)
         try:
-            if katalog not in plik.parents or not plik.is_file() or plik.stat().st_size > STRONA_MAKS:
-                raise OSError("poza app/ albo za duża")
-            return z_csp(plik.read_text(encoding="utf-8"))
+            return self._strona(agent, m)
         except (OSError, UnicodeDecodeError) as exc:
             self.log(f"jarvo-hq: aplikacja {agent}: strona nieczytelna ({type(exc).__name__})")
             raise BladAplikacji(500, "zla_strona", "Nie udało się wczytać strony aplikacji.",
@@ -542,7 +566,7 @@ class Aplikacje:
 def dolacz(router, *, trasy, ochrona, aplikacje: Aplikacje, log: Callable[[str], None] | None = None) -> list[str]:
     """Trasy pod /api/plugins/jarvo-hq/: `GET /aplikacje`, `GET /aplikacje/{agent}` (manifest bez poleceń),
     `GET /aplikacje/{agent}/dane/{zrodlo}`, `POST /aplikacje/{agent}/akcje/{akcja}` `{tekst?}`, a dla aplikacji z
-    własną stroną `GET /aplikacje/{agent}/strona` (`{html, csp}` do srcdoc ramki), `GET …/most/stan`,
+    własną stroną `GET /aplikacje/{agent}/strona` (`{html, wersja, csp}` do srcdoc ramki), `GET …/most/stan`,
     `POST …/most/wpis` `{tekst}` i `POST …/most/cofnij` (ochrona zapisu z routera wtyczki, `ochrona.Trasa`). Odczyty
     tylko z karty panelu (`Sec-Fetch-Site`)."""
     log = log or (lambda _m: None)
@@ -605,7 +629,8 @@ def dolacz(router, *, trasy, ochrona, aplikacje: Aplikacje, log: Callable[[str],
     @obsluga
     async def strona(agent: str, request: Request):
         tylko_ta_strona(request)
-        return {"agent": agent, "html": await asyncio.to_thread(aplikacje.strona, agent), "csp": STRONA_CSP}
+        tresc, wersja = await asyncio.to_thread(aplikacje.strona, agent)
+        return {"agent": agent, "html": tresc, "wersja": wersja, "csp": STRONA_CSP}
 
     @trasa("GET", "/aplikacje/{agent}/most/stan")
     @obsluga

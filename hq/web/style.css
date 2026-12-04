@@ -3415,6 +3415,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* ramka zabiera dotyk: wąski pas nad jej lewą krawędzią zostaje panelowi, więc gest paska rozmów (90-app.js
    useGestPaska) działa jak w rozmowach */
 .j-apls-krawedz { position: absolute; top: 0; bottom: 0; left: 0; width: 24px; z-index: 1; touch-action: none; }
+/* ramka w stałym gnieździe (AplGniazdo) poza trasą aplikacji: leży pod widokiem w pełnym rozmiarze, niewidoczna i bez
+   dotyku (przeglądarka nie rysuje jej w tle), pokazanie to sama zmiana klasy, bez ponownego parsowania strony */
+.j-apls.is-ukryta { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
 @container app (max-width: 639px) {
   .j-apls { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
 }

@@ -85,6 +85,7 @@ const akcje = {
         aktualizacja: a.aktualizacja || null, decyzje: { liczba: a.decyzje || 0 }, funkcje: a.funkcje || {},
         wersja: a.wersja || null, blad_aplikacji: false, dostep: a.dostep || null, aplikacje: a.aplikacje || [],
         raporty: { ...s.raporty, nieprzeczytane: (a.raporty && a.raporty.nieprzeczytane) || 0 } }));
+      aplWyprzedz(a.aplikacje);              // strony aplikacji agentów do pamięci w bezczynności (17-aplikacje-pamiec.js)
     } catch (e) {
       if (e.status === 401) return;
       if (e.status !== 404) {

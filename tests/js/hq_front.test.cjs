@@ -11,11 +11,11 @@ const assert = require("assert");
 
 const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
-  "13-markdown.js", "14-czas.js", "15-os.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "42-reaktor.js", "64-raporty.js", "65-os-floty.js",
-  "66-aplikacje.js"];
+  "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "42-reaktor.js",
+  "64-raporty.js", "65-os-floty.js", "66-aplikacje.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
-let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy });";
+let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
+const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -218,7 +218,7 @@ test("plytko", () => {
   assert.ok(!plytko(null, {}));
 });
 test("stanPoczatkowy: kształt sklepu", () => {
-  eq(Object.keys(stanPoczatkowy()).sort(), ["adresaci", "agenci", "aktualizacja", "aplikacje", "blad_aplikacji", "decyzje", "dostep", "funkcje", "gotowe",
+  eq(Object.keys(stanPoczatkowy()).sort(), ["adresaci", "agenci", "aktualizacja", "apl_ramki", "aplikacje", "blad_aplikacji", "decyzje", "dostep", "funkcje", "gotowe",
     "gotowosc", "inne_otwarte", "karty", "kolejnosc", "lista", "okno_aktualizacji", "os", "pasek", "podglad", "podpowiedzi", "podzial", "poznanie", "przebiegi", "pytanie", "raporty", "rozmowcy", "silnik",
     "stara_baza", "strumien", "szkice", "toasty", "ustawienia", "watki", "wersja", "wysylane"]);
   eq(stanPoczatkowy().lista.filtr, "rozmowy");
@@ -2003,6 +2003,149 @@ test("aplikacje: rozmówca z aplikacją z własną stroną otwiera aplikację, b
       eq(kolejnosc, [1, 2]);
     })());
   });
+  // pamięć stanu dla mostu (jak AplPamiec): stan undefined = brak
+  const pamiecStanu = (stan) => {
+    const p = { s: stan, zapisy: [] };
+    return Object.assign(p, { stan: () => p.s, dajStan: (agent, s) => { p.s = s; p.zapisy.push([agent, s]); } });
+  };
+  test("aplikacje: most ze stanem w pamięci odpowiada na „gotowa” od razu, świeży stan idzie cicho tylko przy różnicy", () => {
+    ASYNC.push((async () => {
+      const p = pamiecStanu({ nr: 0 });
+      const s = swiat({ pamiec: p });
+      await s.wyslij({ id: 1, typ: "gotowa" });
+      // odpowiedź ze stanem z pamięci wyszła, zanim zapytanie o świeży stan wróciło
+      eq(s.ramka.wyslane[0][0], { jarvoApp: 1, id: 1, ok: true, dane: { stan: { nr: 0 }, jezyk: "pl" } });
+      await new Promise((r) => setTimeout(r, 5));
+      eq(s.ramka.wyslane[1][0], { jarvoApp: 1, typ: "stan", dane: { stan: { nr: 1 }, cichy: true } });
+      eq(p.s, { nr: 1 });                                       // świeży stan zapisany na następne otwarcie
+      // ten sam stan z serwera: nic do ramki
+      const p2 = pamiecStanu({ nr: 1 });
+      const s2 = swiat({ pamiec: p2 });
+      await s2.wyslij({ id: 1, typ: "gotowa" });
+      await new Promise((r) => setTimeout(r, 5));
+      eq(s2.ramka.wyslane.map(([m]) => m.id), [1]);
+      // bez stanu w pamięci: jak dawniej, odpowiedź po zapytaniu, bez cichego stanu
+      const p3 = pamiecStanu(undefined);
+      const s3 = swiat({ pamiec: p3 });
+      await s3.wyslij({ id: 1, typ: "gotowa" });
+      await new Promise((r) => setTimeout(r, 5));
+      eq(s3.ramka.wyslane.map(([m]) => m), [{ jarvoApp: 1, id: 1, ok: true, dane: { stan: { nr: 1 }, jezyk: "pl" } }]);
+      eq(p3.s, { nr: 1 });
+    })());
+  });
+  test("aplikacje: zapis w trakcie cichego odświeżenia wygrywa (stary stan z serwera nie nadpisze wpisu w ramce)", () => {
+    ASYNC.push((async () => {
+      const p = pamiecStanu({ nr: 0 });
+      const s = swiat({ pamiec: p });
+      await Promise.all([s.wyslij({ id: 1, typ: "gotowa" }), s.wyslij({ id: 2, typ: "wpis", tekst: "sauna 10 min" })]);
+      await new Promise((r) => setTimeout(r, 10));
+      eq(s.ramka.wyslane.filter(([m]) => m.typ === "stan").length, 0);
+      eq(p.s, { po: "sauna 10 min" });
+    })());
+  });
+  test("aplikacje: każdy stan przez most odświeża pamięć (stan, wpis, cofnij, wypchnięcie)", () => {
+    ASYNC.push((async () => {
+      const p = pamiecStanu(undefined);
+      const s = swiat({ pamiec: p });
+      await s.wyslij({ id: 1, typ: "gotowa" });
+      await s.wyslij({ id: 2, typ: "stan" });
+      await s.wyslij({ id: 3, typ: "wpis", tekst: "sauna 10 min" });
+      await s.wyslij({ id: 4, typ: "cofnij" });
+      await s.most.wypchnij();
+      eq(p.zapisy, [["jarvo-workout", { nr: 1 }], ["jarvo-workout", { nr: 2 }], ["jarvo-workout", { po: "sauna 10 min" }],
+        ["jarvo-workout", { cofniete: true }], ["jarvo-workout", { nr: 3 }]]);
+      // wypchnięcie po turze agenta zostaje bez `cichy`
+      eq(s.ramka.wyslane[s.ramka.wyslane.length - 1][0], { jarvoApp: 1, typ: "stan", dane: { stan: { nr: 3 } } });
+    })());
+  });
+  test("aplikacje: ukryta ramka nic nie robi w tle, przy pokazaniu dostaje stan z ukrycia i świeży, cicho i tylko inny", () => {
+    ASYNC.push((async () => {
+      const p = pamiecStanu({ nr: 0 });
+      let widoczna = false;
+      const s = swiat({ pamiec: p, widoczna: () => widoczna });
+      await s.wyslij({ id: 1, typ: "gotowa" });                // ramka montowana w gnieździe, w ukryciu
+      await new Promise((r) => setTimeout(r, 5));
+      eq([s.ramka.wyslane.length, s.stanNr], [1, 0]);            // odpowiedź z pamięci, bez zapytania o świeży stan
+      await s.most.tik();                                       // odświeżanie co `odswiez_s` w ukryciu: nic
+      eq([s.ramka.wyslane.length, s.stanNr], [1, 0]);
+      await s.most.wypchnij();                                  // koniec tury agenta w ukryciu: tylko do pamięci
+      eq([s.ramka.wyslane.length, s.stanNr, p.s], [1, 1, { nr: 1 }]);
+      widoczna = true;
+      s.most.pokaz();                                           // pokazanie: stan z ukrycia od razu, cicho
+      eq(s.ramka.wyslane[1][0], { jarvoApp: 1, typ: "stan", dane: { stan: { nr: 1 }, cichy: true } });
+      await new Promise((r) => setTimeout(r, 5));               // świeży z serwera ({nr: 2}) inny: też cicho
+      eq(s.ramka.wyslane.slice(2).map(([m]) => m), [{ jarvoApp: 1, typ: "stan", dane: { stan: { nr: 2 }, cichy: true } }]);
+      // pokazanie bez zmian: zapytanie idzie, ale ramka nie dostaje nic (ten sam stan)
+      const p2 = pamiecStanu({ nr: 1 });
+      let w2 = false;
+      const s2 = swiat({ pamiec: p2, widoczna: () => w2 });
+      await s2.wyslij({ id: 1, typ: "gotowa" });
+      w2 = true;
+      s2.most.pokaz();
+      await new Promise((r) => setTimeout(r, 5));
+      eq(s2.ramka.wyslane.length, 1);
+      // widoczna ramka: odświeżanie co `odswiez_s` idzie zwykłym „stan”
+      await s2.most.tik();
+      eq(s2.ramka.wyslane[1][0], { jarvoApp: 1, typ: "stan", dane: { stan: { nr: 2 } } });
+    })());
+  });
 }
+
+test("aplikacje: pamięć strony tylko w wersji z listy, html i stan w localStorage, pełny localStorage = sama pamięć karty", () => {
+  const P = M.AplPamiec;
+  const dane = new Map([["jarvo.apl.strona.zapisana", JSON.stringify({ html: "<p>stara</p>", wersja: "v1" })],
+    ["jarvo.apl.stan.zapisana", JSON.stringify({ stan: { xp: 5 } })]]);
+  let pelny = false;
+  kontekst.localStorage = { getItem: (k) => (dane.has(k) ? dane.get(k) : null), removeItem: (k) => dane.delete(k),
+    setItem: (k, v) => { if (pelny && v.length > 100) throw new Error("QuotaExceededError"); dane.set(k, String(v)); } };
+  try {
+    // po przeładowaniu karty: html i stan z localStorage, html tylko w wersji z listy
+    assert.strictEqual(P.strona("zapisana", "v1"), "<p>stara</p>");
+    assert.strictEqual(P.strona("zapisana", "v2"), null);
+    assert.strictEqual(P.strona("zapisana", null), null);
+    eq(P.stan("zapisana"), { xp: 5 });
+    assert.strictEqual(P.stan("nowa"), undefined);
+    P.dajStrone("nowa", "<p>nowa</p>", "w1");
+    P.dajStan("nowa", { xp: 1 });
+    eq(JSON.parse(dane.get("jarvo.apl.strona.nowa")), { html: "<p>nowa</p>", wersja: "w1" });
+    eq(JSON.parse(dane.get("jarvo.apl.stan.nowa")), { stan: { xp: 1 } });
+    // brak miejsca: nowa wersja zostaje w pamięci karty, a stara treść znika z localStorage
+    pelny = true;
+    P.dajStrone("nowa", "x".repeat(200), "w2");
+    assert.strictEqual(P.strona("nowa", "w2"), "x".repeat(200));
+    assert.strictEqual(dane.has("jarvo.apl.strona.nowa"), false);
+  } finally {
+    delete kontekst.localStorage;
+  }
+});
+test("aplikacje: wczytanie z wyprzedzeniem raz na wersję strony, strona tylko gdy brak w pamięci albo inna wersja", () => {
+  const zapytania = [], pamiec = M.AplPamiec;
+  let psuj = true;
+  const api = {
+    manifest: async (a) => { zapytania.push(["manifest", a]); return { manifest: { strona: "index.html", most: { stan: "gra" } } }; },
+    strona: async (a) => { zapytania.push(["strona", a]); if (psuj) throw new Error("sieć"); return { html: `<p>${a}</p>`, wersja: "s1" }; },
+    stan: async (a) => { zapytania.push(["stan", a]); return { stan: { xp: 7 } }; },
+  };
+  const opcje = { api, bezczynnie: (f) => f(), naTrasie: () => false };
+  const lista = [{ agent: "wyprzedz", strona: true, strona_wersja: "s1" }, { agent: "bez-strony", strona: false }];
+  ASYNC.push((async () => {
+    await M.aplWyprzedz(lista, opcje);
+    eq(zapytania, [["manifest", "wyprzedz"], ["strona", "wyprzedz"], ["stan", "wyprzedz"]]);
+    eq(M.sklep.stan().apl_ramki, {});                     // bez strony w pamięci ramka nie idzie do gniazda
+    psuj = false;
+    await M.aplWyprzedz(lista, opcje);                    // nieudana strona: następne odświeżenie listy próbuje znowu
+    assert.strictEqual(pamiec.strona("wyprzedz", "s1"), "<p>wyprzedz</p>");
+    eq(pamiec.stan("wyprzedz"), { xp: 7 });
+    eq(pamiec.manifest("wyprzedz").most, { stan: "gra" });
+    eq(M.sklep.stan().apl_ramki, { wyprzedz: "s1" });     // manifest, strona i stan w pamięci: ramka do gniazda
+    zapytania.length = 0;
+    await M.aplWyprzedz(lista, opcje);                    // ta sama wersja: bez powtórki
+    eq(zapytania, []);
+    pamiec.dajStrone("wyprzedz", "<p>s2</p>", "s2");      // strona w nowej wersji już w pamięci: tylko manifest i stan
+    await M.aplWyprzedz([{ agent: "wyprzedz", strona: true, strona_wersja: "s2" }], opcje);
+    eq(zapytania, [["manifest", "wyprzedz"], ["stan", "wyprzedz"]]);
+    eq(M.sklep.stan().apl_ramki, { wyprzedz: "s2" });     // nowa wersja: gniazdo podmieni ramkę w ukryciu
+  })());
+});
 
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

@@ -446,6 +446,11 @@ _kolor_pomiary: dict[str, dict] = {}
 _kolor_numpy: dict[str, bool] = {}
 _kolor_lekkie = asyncio.Semaphore(1)      # jeden ffmpeg klatek i scopes naraz; razem z ciężkim najwyżej dwa (4 rdzenie)
 _kolor_ciezkie = asyncio.Semaphore(1)     # kolor.py (pomiar z twarzami, auto, dopasowanie, nauka): jeden naraz
+# Klatka filmu zdekodowana raz na (plik, chwila): miniatury looków, podgląd i scopes liczą się z niej (surowe gbrp16le
+# w katalogu tymczasowym), więc ruch suwaka i 9 miniatur nie dekodują filmu od nowa. Film HDR idzie z pliku źródła.
+KOLOR_ZRODLO_BOK = 1280                    # dłuższy bok zdekodowanej klatki
+KOLOR_ZRODEL = 6                           # tyle klatek źródła naraz (6 × ok. 5,5 MB)
+_kolor_zrodla: dict[str, tuple[Path, int, int]] = {}   # klucz → (plik surowy, szerokość, wysokość), najstarsze pierwsze
 
 
 def _kolor_looki_wideografa() -> None:
@@ -598,6 +603,41 @@ def _kolor_pamiec(klucz: str, dane: bytes | None = None) -> bytes | None:
     return dane
 
 
+async def _kolor_zrodlo(glowa: list[str], src: Path, st, chwila: float, w: int, h: int) -> tuple[Path, int, int] | None:
+    """Klatka filmu w chwili `chwila` zdekodowana raz i trzymana jako surowe gbrp16le (dłuższy bok najwyżej
+    KOLOR_ZRODLO_BOK): (plik, szerokość, wysokość) albo None, gdy dekodowanie się nie udało (klatka idzie wtedy z filmu).
+    Wołać pod _kolor_lekkie: dwie prośby o tę samą klatkę nie dekodują jej dwa razy."""
+    import tempfile
+    import uuid
+    klucz = json.dumps([str(src), st.st_mtime_ns, st.st_size, round(chwila, 3)])
+    hit = _kolor_zrodla.pop(klucz, None)
+    if hit is not None and hit[0].is_file():
+        _kolor_zrodla[klucz] = hit
+        return hit
+    bok = min(max(w, h), KOLOR_ZRODLO_BOK)
+    zw, zh = ed._even(w * bok / max(w, h)), ed._even(h * bok / max(w, h))
+    if not _kolor_zrodla:                      # pierwsza klatka procesu: klatki po zabitym panelu (starsze niż 6 h) znikają
+        for stary in Path(tempfile.gettempdir()).glob("jarvo-kolor-*.raw"):
+            try:
+                if time.time() - stary.stat().st_mtime > 6 * 3600:
+                    stary.unlink()
+            except OSError:
+                pass
+    plik = Path(tempfile.gettempdir()) / f"jarvo-kolor-{os.getpid()}-{uuid.uuid4().hex[:12]}.raw"
+    try:
+        code, _, _ = await _uruchom(*glowa, "-ss", f"{chwila:.3f}", "-i", str(src), "-frames:v", "1", "-an", "-vf",
+                                    f"scale={zw}:{zh}:flags=area,format=gbrp16le", "-f", "rawvideo", "-y", str(plik), timeout=120)
+        if code != 0 or plik.stat().st_size != zw * zh * 6:
+            raise OSError("niepełna klatka")
+    except (OSError, RuntimeError):
+        plik.unlink(missing_ok=True)
+        return None
+    _kolor_zrodla[klucz] = (plik, zw, zh)
+    while len(_kolor_zrodla) > KOLOR_ZRODEL:
+        _kolor_zrodla.pop(next(iter(_kolor_zrodla)))[0].unlink(missing_ok=True)
+    return plik, zw, zh
+
+
 async def _kolor_obraz(body: dict, scopes: bool) -> bytes:
     """Klatka klipu w chwili `t` (s źródła) po grade jako JPEG (dłuższy bok `bok`) albo scopes jako PNG 1280×720;
     ten sam łańcuch co eksport i kolor.py (skalowanie, wejście HDR, tablica 3D, wykończenie)."""
@@ -628,11 +668,18 @@ async def _kolor_obraz(body: dict, scopes: bool) -> bytes:
         lanc = await asyncio.to_thread(ed.kolor_lancuch, grade, sdr, min(sw, sh))
         vf = ",".join(x for x in (f"scale={sw}:{sh}:flags=area", lanc, "format=yuvj444p") if x)
         wyj = ["-vf", vf, "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-"]
-    cmd = [t["ffmpeg"], "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "2", "-filter_threads", "2",
-           *(["-ss", f"{chwila:.3f}"] if ed.media_kind(src) == "video" else []), "-i", str(src), "-frames:v", "1", "-an", *wyj]
+    glowa = [t["ffmpeg"], "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "2", "-filter_threads", "2"]
+    wideo = ed.media_kind(src) == "video"
     async with _kolor_lekkie:
         try:
-            code, out, err = await _uruchom(*cmd, timeout=120)
+            zr = None
+            if wideo and max(sw, sh) <= KOLOR_ZRODLO_BOK and not ed.kolor_wejscie(grade, sdr):
+                zr = await _kolor_zrodlo(glowa, src, st, chwila, w, h)
+            if zr:
+                wej = ["-f", "rawvideo", "-pixel_format", "gbrp16le", "-video_size", f"{zr[1]}x{zr[2]}", "-i", str(zr[0])]
+            else:
+                wej = [*(["-ss", f"{chwila:.3f}"] if wideo else []), "-i", str(src)]
+            code, out, err = await _uruchom(*glowa, *wej, "-frames:v", "1", "-an", *wyj, timeout=120)
         except RuntimeError as exc:
             raise HTTPException(504, f"Klatka: {exc}")
     if code != 0 or not out:

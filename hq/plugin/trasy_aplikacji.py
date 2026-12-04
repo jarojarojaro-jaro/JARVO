@@ -4,7 +4,7 @@
   z USER.md, gotowość (model, brama, profil właściciela; same nazwy i wartości logiczne, aplikacja.py), limity
   wysyłki, funkcje instalacji, liczba pytań zespołu (decyzje Starej Bazy), stan aktualizacji (jak `GET /update`),
   licznik kanału Aktualizacje `raporty` {nieprzeczytane, przeczytane_do} (raporty.py), aplikacje agentów `aplikacje`
-  [{agent, nazwa, nazwa_en, ikona, akcent}] (aplikacje_agentow.py)
+  [{agent, nazwa, nazwa_en, ikona, akcent, strona, strona_wersja?}] (aplikacje_agentow.py)
   i korzeń danych `katalog_danych` (ścieżki floty w tekście: /opt/data albo korzeń instalacji natywnej).
 - `GET /podpowiedzi?miejsce=start`: „Czeka na Ciebie” (zgody, pytania zespołu jednym wierszem, nieudana praca) i startery „Na początek”
   (nawyki.db, podpowiedzi.py) w budżecie 4 rzeczy; instalacja z historią pracy (`gotowosc.historia`) bez starterów.

@@ -53,6 +53,7 @@ function stanPoczatkowy() {
     agenci: {}, kolejnosc: [], gotowosc: null,
     rozmowcy: [],      // rozmówcy lewej kolumny (GET /app, rozmowcy.lista, rozmowca.stan) w stałej kolejności
     aplikacje: [],     // agenci z własną aplikacją (GET /app `aplikacje`, 66-aplikacje.js): [{agent, nazwa, ikona, akcent}]
+    apl_ramki: {},     // ramki aplikacji ze stroną w stałym gnieździe (aplWyprzedz, AplGniazdo): {agent: wersja strony}
     inne_otwarte: !!Pamiec.wez("jarvo.inne_rozmowy", false),   // „Inne rozmowy” rozwinięte (przy rozmówcach)
     dostep: null,      // panel w sieci (GET /app, Ustawienia › Dostęp)
     // lista wątków (docelowo jednolita lista §10.8): klucz „w:<id>” → {typ: "watek", watek}

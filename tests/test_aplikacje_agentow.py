@@ -5,6 +5,7 @@ agent bez aplikacji = 404, akcja „rozmowa” nie idzie przez panel (409), teks
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -291,20 +292,28 @@ def test_z_csp_przed_trescia_strony():
 
 def test_strona_do_ramki_i_lista(swiat):
     ze_strona(swiat)
-    assert swiat.k.get(f"{P}/aplikacje").json()["aplikacje"][0]["strona"] is True
+    poz = swiat.k.get(f"{P}/aplikacje").json()["aplikacje"][0]
+    assert poz["strona"] is True and re.fullmatch(r"[0-9a-f]{12}", poz["strona_wersja"])
     r = swiat.k.get(f"{P}/aplikacje/{AGENT}/strona")
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["csp"] == AA.STRONA_CSP and "connect-src" not in d["csp"] and "default-src 'none'" in d["csp"]
     assert d["html"].startswith("<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\"") and "parent.postMessage" in d["html"]
+    assert d["wersja"] == poz["strona_wersja"]                             # ta sama wersja w liście i w stronie
     m = swiat.k.get(f"{P}/aplikacje/{AGENT}").json()["manifest"]
     assert m["strona"] == "index.html" and m["most"] == MOST and "scripts/" not in json.dumps(m)
-    # odczyt z obcej strony, strona podmieniona na dowiązanie poza app/ po wczytaniu manifestu
+    # zmiana pliku strony = nowa wersja w liście i w stronie (panel nie weźmie starej treści z pamięci)
+    (swiat.profil / "app" / "index.html").write_text(STRONA.replace("Gra", "Gra 2"), encoding="utf-8")
+    nowa = swiat.k.get(f"{P}/aplikacje").json()["aplikacje"][0]["strona_wersja"]
+    d2 = swiat.k.get(f"{P}/aplikacje/{AGENT}/strona").json()
+    assert nowa != poz["strona_wersja"] and d2["wersja"] == nowa and "Gra 2" in d2["html"]
+    # odczyt z obcej strony, strona podmieniona na dowiązanie poza app/ po wczytaniu manifestu (lista bez wersji)
     assert swiat.k.get(f"{P}/aplikacje/{AGENT}/strona", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
     (swiat.profil / "app" / "index.html").unlink()
     (swiat.profil / "app" / "index.html").symlink_to(swiat.profil / "scripts" / "gra.py")
     r = swiat.k.get(f"{P}/aplikacje/{AGENT}/strona")
     assert r.status_code == 500 and r.json()["blad"]["kod"] == "zla_strona" and "import json" not in r.text
+    assert "strona_wersja" not in swiat.k.get(f"{P}/aplikacje").json()["aplikacje"][0]
 
 
 def test_most_stan_wpis_cofnij(swiat):
