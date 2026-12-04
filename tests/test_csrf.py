@@ -174,6 +174,7 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
     assert get == {
         "/state", "/fleet", "/agent/{name}", "/task/{task_id}", "/file", "/edit/info", "/edit/maska", "/edit/media",
         "/edit/dzwieki", "/edit/dzwiek-plik", "/edit/muzyka", "/edit/stamp", "/edit/srt", "/edit/speech",
+        "/edit/kolor-looki",
         "/edit/proxy-file", "/edit/job/{jid}", "/anim/check", "/host", "/chat/{name}/history",
         "/konwerter/cele", "/konwerter/job/{jid}", "/flota", "/health", "/update", "/zasoby/{nazwa:path}",
         # rozmowy (trasy_rozmow.py): odczyt rozmowy.db i state.db profili tylko do odczytu; strumień trzyma

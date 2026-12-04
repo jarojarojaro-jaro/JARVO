@@ -1,0 +1,12 @@
+{
+ "do_czego": "Każde nagranie, gdy ma zostać prawdziwe: głębsza czerń, czystsze barwy, nic nie jest przebarwione.",
+ "sila": 0.7,
+ "wykonczenie": {"poswiata": 0.1, "winieta": 0.2},
+ "grade": {
+  "krzywe": {"master": [[0, 0.01], [0.12, 0.1], [0.25, 0.225], [0.5, 0.5], [0.75, 0.785], [0.9, 0.925], [1, 0.985]]},
+  "odcienie": {"zielen": -15, "zolc": -8},
+  "gestosc": 12,
+  "vibrance": 18,
+  "skora": 0.7
+ }
+}

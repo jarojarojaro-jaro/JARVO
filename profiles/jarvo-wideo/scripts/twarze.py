@@ -52,7 +52,14 @@ WERSJA = 2                # pamięć <nagranie>.twarze.json: 2 = twarze z ostro�
 
 
 def katalog_modeli() -> Path:
-    return Path(os.environ.get("JARVO_MODELS_DIR", "/opt/data/jarvo/models")) / "yunet"
+    """JARVO_MODELS_DIR, w obrazie /opt/data/jarvo/models, poza nim ~/.cache/jarvo-wideo/models (jak wl.cache_dir)."""
+    if os.environ.get("JARVO_MODELS_DIR"):
+        baza = Path(os.environ["JARVO_MODELS_DIR"])
+    elif Path("/opt/data/jarvo").is_dir():
+        baza = Path("/opt/data/jarvo/models")
+    else:
+        baza = Path.home() / ".cache" / "jarvo-wideo" / "models"
+    return baza / "yunet"
 
 
 def _sha(p: Path) -> str:

@@ -22,8 +22,9 @@ w edytorze. Użytkownik po otwarciu edytora widzi Twoje zmiany osobno i może je
                                            [--y 0.78] [--rozmiar 72] [--kolor #FFFFFF] [--tlo #000000]
     projekt.py dodaj-klip <film> <plik> [--od S] [--do S] [--tempo 1] [--pozycja N] [--rozmyte|--dopasuj|--wypelnij --fx X --fy Y --zoom Z]
     projekt.py kadr <film> <id> [--rozmyte|--dopasuj|--wypelnij] [--fx 0.4] [--fy 0.35] [--zoom 1.15]   # kadr klipu
-    projekt.py kolor <film> <id>|--wszystkie [--styl cieply] [--jasnosc N] [--kontrast N] [--nasycenie N]
-                     [--temperatura N] [--auto] [--usun] [--podglad]   # korekcja koloru klipu (suwaki −100…100)
+    projekt.py kolor <film> <id>|--wszystkie [--grade g.json] [--auto] [--look cieply-film [--sila 0.6]] [--styl cieply]
+                     [--jasnosc N] [--kontrast N] [--nasycenie N] [--temperatura N] [--usun] [--podglad]
+                     # kolor klipu: grade z pliku (kolor.py), auto z pomiaru, look z biblioteki, suwaki −100…100
     projekt.py glos <film> <id>|--wszystkie [--poziom auto|lekki|sredni|mocny|brak] [--probka]   # czysty głos klipu albo audio
     projekt.py napisy <film> [--srt plik.srt] [--karaoke [#FFE14D]] [--kroj Kanit]   # napisy ze słów (<źródło>.mowa.json) albo SRT
     projekt.py przejscie <film> <id>|--wszystkie [--typ fade] [--dlugosc 0.5] [--usun]   # przejście na cięciu po klipie
@@ -176,21 +177,38 @@ def opis_koloru(k: dict | None) -> str:
     if not k:
         return ""
     nazwy = {v: n for n, v in KOLOR_ARGI.items()}
+    lk = k.get("look")
     suw = ", ".join(f"{nazwy[x]} {k[x]:+d}" for x in ed.KOLOR_SUWAKI if x in k)
-    return f" · kolor {k.get('look') or 'własny'}" + (f" ({suw})" if suw else "")
+    czesci = [(f"{Path(lk['nazwa']).stem} {lk['sila']:g}" if isinstance(lk, dict) else lk or "własny") + (f" ({suw})" if suw else "")]
+    if "ekspozycja" in k:
+        czesci.append(f"ekspozycja {k['ekspozycja']:+g} EV")
+    inne = sorted(x for x in k if x not in ("look", "ekspozycja", "wykonczenie", *ed.KOLOR_SUWAKI))
+    if inne:
+        czesci.append("grade: " + ", ".join(inne))
+    if k.get("wykonczenie"):
+        czesci.append("wykończenie: " + ", ".join(f"{n} {v:g}" for n, v in k["wykonczenie"].items()))
+    return " · kolor " + "; ".join(czesci)
 
 
-def kolor_auto(c: dict) -> dict:
-    """Pomiar klatek klipu jak „Auto” w edytorze HQ (edytor.kolor_pomiar_cmd → kolor_z_pomiaru)."""
-    r = subprocess.run(ed.kolor_pomiar_cmd(Path(c["src"]), float(c.get("in", 0)), float(c.get("out", 0)), ed.tools()["ffmpeg"] or "ffmpeg",
-                                           sdr=ed.probe(Path(c["src"])).get("sdr", "")), capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
+def kolor_auto(c: dict, baza: dict | None = None) -> dict:
+    """Auto koloru klipu: kroki `kolor.auto` na klatkach klipu (każdy zostaje tylko z lepszą liczbą), z `baza` jako
+    grade wyjściowy; w Pythonie bez numpy pomiar jak „Auto” w edytorze HQ (edytor.kolor_z_pomiaru)."""
+    import kolor  # noqa: PLC0415
+    src, a, b = Path(c["src"]), float(c.get("in", 0)), float(c.get("out", 0))
+    if kolor.np is not None:
+        _, fr, tw = kolor._pomiar_pliku(src, a, b or None, kolor.KLATEK)
+        w = kolor.auto(fr, tw, {k: v for k, v in (baza or {}).items() if k not in ("look", "wykonczenie")})
+        for k in w["kroki"]:
+            print(f"  auto [{c.get('id')}] {k['krok']}: {k['przed']:g} → {k['po']:g}, {k['decyzja']}")
+        return {**w["grade"], **{k: v for k, v in (baza or {}).items() if k in ("look", "wykonczenie")}}
+    r = subprocess.run(ed.kolor_pomiar_cmd(src, a, b, ed.tools()["ffmpeg"] or "ffmpeg", sdr=ed.probe(src).get("sdr", "")),
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     wynik = ed.kolor_z_pomiaru(r.stderr) if r.returncode == 0 else None
     if not wynik:
         raise SystemExit(f"nie udało się zmierzyć klatek klipu {c.get('id')}: {(r.stderr.strip().splitlines() or [''])[-1][:200]}")
     print(f"  pomiar [{c.get('id')}]: jasność {wynik['pomiar']['jasnosc']}, rozpiętość {wynik['pomiar']['rozpietosc']}, "
           f"nasycenie {wynik['pomiar']['nasycenie']}")
-    return wynik["color"] or {}
+    return {**{k: v for k, v in (baza or {}).items() if k not in ed.KOLOR_SUWAKI}, **(wynik["color"] or {})}
 
 
 def tlo_nagrania(src: Path, a: float, b: float) -> float | None:
@@ -250,7 +268,7 @@ def kolor_podglad(film: Path, c: dict) -> Path:
     """Klatka ze środka klipu: lewa połowa przed korektą, prawa po niej (ten sam filtr co eksport; film HDR po
     przeliczeniu na zwykły obraz, jak w eksporcie)."""
     out = film.with_name(f"{film.stem}-kolor-{c.get('id')}.jpg")
-    kol = ed.kolor_filter(c.get("color")) or "null"
+    kol = ed.kolor_filter(c.get("color"), "k", 540) or "null"
     sdr = ed.probe(Path(c["src"])).get("sdr", "")
     t = (float(c.get("in", 0)) + float(c.get("out", 0))) / 2
     wej = [] if ed.media_kind(Path(c["src"])) == "image" else ["-ss", f"{t:.3f}"]
@@ -276,16 +294,25 @@ def cmd_kolor(film: Path, a) -> int:
             raise SystemExit(f"nie ma klipu o id {a.id} (lista: projekt.py pokaz)")
         cele = [c]
     zmiany = {v: getattr(a, n) for n, v in KOLOR_ARGI.items() if getattr(a, n) is not None}
+    if a.styl and a.look:
+        raise SystemExit("podaj --styl albo --look: klip ma jeden look")
+    if a.look and ed.kolor_look_plik(a.look) is None:
+        raise SystemExit(f"nie ma looku {a.look!r} (lista: kolor.py look lista)")
+    grade = None
+    if a.grade:
+        import kolor  # noqa: PLC0415
+        grade = kolor.wczytaj_grade(a.grade)
     for c in cele:
         if a.usun:
             c.pop("color", None)
             continue
-        kol = dict(c.get("color") or {})
+        kol = dict(grade) if grade is not None else dict(c.get("color") or {})
         if a.styl:
             kol = {} if a.styl == "brak" else {"look": a.styl, **ed.kolor_domyslne(a.styl)}
         if a.auto:
-            kol = {**{k: v for k, v in kol.items() if k not in ed.KOLOR_SUWAKI}, **kolor_auto(c)}
-        kol = ed.kolor_norm({**kol, **zmiany})
+            kol = kolor_auto(c, kol)
+        kol = {**kol, **zmiany}
+        kol = ed.kolor_z_lookiem(kol, a.look, a.sila) if a.look else ed.kolor_norm(kol)
         if kol:
             c["color"] = kol
         else:
@@ -1917,13 +1944,16 @@ def main(argv: list[str] | None = None) -> int:
     sp = film_cmd("kadr", cmd_kadr, "kadr klipu: wypełnij/dopasuj, punkt skupienia, przybliżenie")
     sp.add_argument("id")
     kadr_args(sp)
-    sp = film_cmd("kolor", cmd_kolor, "korekcja koloru klipu (styl, suwaki −100…100, Auto z pomiaru klatek)")
+    sp = film_cmd("kolor", cmd_kolor, "kolor klipu: grade z pliku, auto z pomiaru, look z biblioteki, styl i suwaki −100…100")
     sp.add_argument("id", nargs="?", help="klip (z `pokaz`)")
     sp.add_argument("--wszystkie", action="store_true", help="każdy klip (jeden kolor na film)")
-    sp.add_argument("--styl", choices=[*ed.KOLOR_STYLE, "brak"], help="styl; ustawia jego suwaki (potem można je zmienić)")
+    sp.add_argument("--grade", help="grade z pliku JSON (kolor.py auto, dopasuj, look): zastępuje kolor klipu")
+    sp.add_argument("--look", help="look z biblioteki (kolor.py look lista) albo ścieżka .json/.cube; siła i wykończenie z przepisu")
+    sp.add_argument("--sila", type=float, help="siła looku 0…1 (domyślnie z przepisu)")
+    sp.add_argument("--styl", choices=[*ed.KOLOR_STYLE, "brak"], help="styl edytora; ustawia jego suwaki (potem można je zmienić)")
     for n in KOLOR_ARGI:
         sp.add_argument(f"--{n}", type=int, help="−100…100 (0 = bez zmiany)")
-    sp.add_argument("--auto", action="store_true", help="delikatna korekta z pomiaru klatek (ciemne jaśniej, płaskie z kontrastem)")
+    sp.add_argument("--auto", action="store_true", help="korekcja z pomiaru klatek klipu: krok zostaje tylko z lepszą liczbą")
     sp.add_argument("--usun", action="store_true", help="bez korekty koloru")
     sp.add_argument("--podglad", action="store_true", help="klatka przed | po obok filmu (do vision_analyze)")
     sp = film_cmd("glos", cmd_glos, "czysty głos klipu albo audio: lekki, sredni, mocny albo auto z tła nagrania")

@@ -408,17 +408,38 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   Podgląd ma dwie warstwy (klip i następny) stylowane przez `przejscieStyl` tymi samymi wzorami co `xfade`
   (krycie, przesunięcie, maska, rozmycie, piksele na kanwie), a test porównuje kolory podglądu z klatkami z ffmpeg
   (`tests/test_edytor_przejscia.py`). Wideograf: `projekt.py przejscie <film> <id>|--wszystkie [--typ] [--dlugosc] [--usun]`.
-- **Kolor** (jak „Filtry” i „Dopasuj” w CapCut): w ustawieniach klipu (na telefonie ikona „Kolor” na pasku klipu)
-  styl koloru z próbką (Naturalny, Ciepły, Chłodny, Kinowy, Żywy, Czarno-biały, Wyblakły) i cztery suwaki −100…100:
-  **Jasność**, **Kontrast**, **Nasycenie**, **Temperatura**. Styl ustawia suwaki, potem można je przesuwać. **Auto**
-  mierzy klatki klipu na serwerze (`signalstats`) i delikatnie poprawia ciemny, płaski albo wyblakły obraz (najwyżej
-  ±30, bez przesuwania barwy; za `auto_grade` z browser-use/video-use); styl zostaje, Auto ustawia suwaki i mówi, co zmienił. **Na wszystkie klipy** daje jeden kolor całemu
-  filmowi. Przepis jest jeden: krzywa każdego kanału w pięciu punktach i macierz nasycenia. Podgląd rysuje go filtrem
-  SVG na warstwie klipu (`hq/web/src/49-kolor.js`, obejmuje rozmyte tło, osobę nad napisem i kadr dla Wideografa),
-  eksport tymi samymi liczbami w `lutrgb` i `colorchannelmixer` (`edytor.kolor_filter`), a test porównuje oba
-  i sprawdza piksele z ffmpeg (`tests/test_edytor_kolor.py`). Zapis: `color: {look, brightness, contrast, saturation,
-  temperature}` w klipie. Wideograf: `projekt.py kolor <film> <id>|--wszystkie [--styl] [--jasnosc] [--kontrast]
-  [--nasycenie] [--temperatura] [--auto] [--usun] [--podglad]` (podgląd = klatka przed i po obok siebie).
+- **Kolor** (strona koloru, jak „Dopasuj” i „Filtry” w CapCut): na telefonie ikona „Kolor” na pasku klipu, na
+  komputerze „Otwórz kolor” w ustawieniach klipu. Strona przykrywa edytor (`KolorStrona` w `hq/web/src/49-kolor.js`):
+  podgląd **PRZED | PO** na jednym kadrze z przeciąganą linią podziału (obie połowy to klatki z serwera w chwili
+  wskaźnika, po zmianie grade'u z opóźnieniem 250 ms; „Przed / po” wyłącza podział), pasek ujęć z kropką „ma kolor /
+  bez koloru” i **Dopasuj ujęcia** (ekspozycja, balans, kontrast i gęstość pozostałych ujęć do zaznaczonego). Na
+  telefonie zakładki, na komputerze te same sekcje jedna pod drugą w panelu po lewej i kolumna scopes po prawej:
+  **Look** (miniatury looków z kadru tego klipu, siła startuje z siły przepisu, wykończenie przepisu wchodzi, gdy
+  klip nie ma własnego; **Chroń skórę** = `skora` 0,6 albo 0; **Na wszystkie ujęcia**; **Naucz look z filmu** z
+  pliku z katalogu filmu do biblioteki looków użytkownika), **Korekta** (ekspozycja w EV, temperatura, odcień,
+  kontrast, gęstość, vibrance; po **Auto** dopisek „z pomiaru”), **Koła** (cienie, środek, światła ASC CDL: punkt
+  w kole to barwa, suwak pod kołem jasność; palcem i myszą), **Krzywe** (główna i R, G, B, od 2 do 16 punktów:
+  stuknięcie dodaje punkt, przeciągnięcie poza pole go usuwa), **Wykończenie** (poświata, winieta, ostrość, deband,
+  ziarno). Pasek pomiaru (twarz, skóra w stopniach z „✓” w zakresie, przepalenia, czernie, na komputerze też skok
+  między ujęciami) liczy `kolor.py` na klatkach klipu przed i po grade, z progami `kolor.PROGI`; waveform leży na
+  podglądzie (telefon), a na komputerze jest waveform i wektoroskop z linią skóry. **Kopiuj kolor** i **Wklej kolor**
+  przenoszą grade między ujęciami, **Wyzeruj** go zdejmuje. Stary projekt (styl jako napis i cztery suwaki) wygląda
+  jak dotąd: styl stoi w zakładce Look jako zaznaczona pozycja, Brak albo inny look go zdejmuje, a jasność
+  i nasycenie widać w Korekcie, dopóki nie są zerem. Zapis: `color` w klipie, jeden słownik grade'u normalizowany tak
+  samo w przeglądarce (`kolorNorm`) i w Pythonie (`edytor.kolor_norm`; test zgodności w `tests/test_edytor_kolor.py`).
+  Eksport, klatki strony koloru i `kolor.py` liczą go jednym torem (`edytor.kolor_lancuch`: tablica 3D `lut3d` w 16
+  bitach i wykończenie). Podgląd przy odtwarzaniu w edytorze to filtr SVG na warstwie klipu (obejmuje rozmyte tło,
+  osobę nad napisem i kamerę typografii): styl i suwaki liczone dokładnie, każdy inny grade przybliżony z jego tablicy
+  (krzywa każdego kanału z osi szarości i nasycenie, trasa `/edit/kolor-przyblizenie`); dokładny obraz daje strona
+  koloru. Trasy (`plugin_api.py`, pliki przez `_media_path`): `/edit/kolor-looki` (przepisy `looki/*.json`
+  Wideografa i looki użytkownika z `<dane>/cache/wideo/looki`), `/edit/kolor-klatka` (JPEG, pamięć podręczna po
+  kluczu grade'u, pliku i chwili), `/edit/kolor-scopes` (PNG z `edytor.kolor_scopes_vf`), `/edit/kolor-pomiar`,
+  `/edit/kolor-auto`, `/edit/kolor-dopasuj`, `/edit/kolor-naucz`. Pomiar, Auto, dopasowanie i nauka to `kolor.py`
+  Wideografa (`<HERMES_HOME>/profiles/jarvo-wideo/scripts`) Pythonem narzędzi z numpy (`JARVO_TOOLS_PYTHON`, w obrazie
+  `/opt/jarvo/venv/bin/python`); bez niego Auto idzie starą drogą (`signalstats`, suwaki jasności, kontrastu
+  i nasycenia, `edytor.kolor_z_pomiaru`), a pomiar, dopasowanie i nauka są wyłączone z powodem na stronie. Wideograf:
+  `projekt.py kolor <film> <id>|--wszystkie [--grade g.json] [--look nazwa --sila] [--styl] [--auto] [--usun]
+  [--podglad]` i `kolor.py` (skill `kolor`).
 - **Czysty głos** (jak „Redukcja szumów” i „Wzmocnienie głosu” w CapCut): w ustawieniach dźwięku klipu i każdego
   audio **Brak / Lekko / Średnio / Mocno** (`voice` w projekcie, `edytor.glos_filter`). Lekko: dudnienie poniżej 80 Hz
   i łagodne wyrównanie, dobre nagranie. Średnio: też syczenie, odszumianie (`afftdn`) z progiem z tła nagrania

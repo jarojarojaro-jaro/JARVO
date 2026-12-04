@@ -1,0 +1,12 @@
+{
+ "do_czego": "Reportaż, wywiad, surowa prawda: mocny kontrast, zgaszone barwy, głęboka czerń.",
+ "sila": 0.7,
+ "wykonczenie": {"winieta": 0.35},
+ "grade": {
+  "krzywe": {"master": [[0, 0.0], [0.1, 0.06], [0.25, 0.185], [0.5, 0.49], [0.75, 0.815], [0.9, 0.935], [1, 0.985]]},
+  "odcienie": {"zielen": -35, "niebieski": -25, "zolc": -25, "turkus": -20, "magenta": -25},
+  "gestosc": 14,
+  "vibrance": -22,
+  "skora": 0.7
+ }
+}

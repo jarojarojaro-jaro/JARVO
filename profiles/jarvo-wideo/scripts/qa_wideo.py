@@ -14,6 +14,8 @@ Kontrola klatek (wzorce za cinetic forensics, MIT; numpy z /opt/jarvo/venv, skry
   drgania     powolny ruch schodkami całych pikseli (korelacja fazowa łatek 256 px w pełnej rozdzielczości)     ostrzeżenie
   pasy        gładkie przejście kolorów narysowane płaskimi stopniami (kafle 64 px, próbki co sekundę)          ostrzeżenie
   szew pętli  (--petla) ostatnia → pierwsza klatka zmienia więcej niż max(0,4, 1,5 × krok na końcach)           błąd
+Kontrola koloru (kolor.py, progi kolor.PROGI): przepalenia > 2% kadru, zalane czernie > 5% (poza nocą), skóra poza
+105…138° wektoroskopu, skok jasności > 0,12 albo barwy > 6 (Lab) między sąsiednimi ujęciami                ostrzeżenie
 --ciecia 3.2,7.5-7.8: zamierzone cięcia i błyski (sekundy); skok i duch w nich nie są zgłaszane.
 Bez numpy zostaje stara kontrola „mrugnięć” (cała klatka inna niż obie sąsiednie) i ostrzeżenie.
 --arkusz: klatki z początku (hook), środka i końca z zaznaczonymi strefami interfejsu platformy (9:16, bez --platforma TikTok):
@@ -28,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import subprocess
@@ -488,6 +491,65 @@ def kontrola_klatek(path: Path, w: int, h: int, fps: float, dur: float, z_kodu: 
     return errors, warns, metryki
 
 
+KOLOR_PROBKI = 24          # klatek kontroli koloru (co najmniej co sekundę, na całym filmie)
+KOLOR_CIECIE = 0.12        # średnia różnica miniatur 32×18 między próbkami, od której zaczyna się nowe ujęcie
+
+
+def kontrola_koloru(path: Path, dur: float, ciecia: list[tuple[float, float]] = ()) -> tuple[list[str], list[str], dict]:
+    """Kolor (kolor.py, progi kolor.PROGI): przepalenia i zalane czernie w % kadru, odcień skóry na wektoroskopie
+    (gdy jest twarz i model YuNet leży lokalnie), skok jasności i barwy między sąsiednimi ujęciami (ujęcia z --ciecia
+    albo z różnicy próbek). Każda kontrola to liczba z progiem; przekroczenie = ostrzeżenie."""
+    import numpy as np  # noqa: PLC0415
+    import kolor  # noqa: PLC0415
+    warns: list[str] = []
+    n = max(2, min(KOLOR_PROBKI, int(dur) + 1))
+    ts = [round(dur * (i + 0.5) / n, 3) for i in range(n)]
+    try:
+        fr = kolor.klatki(path, ts, bok=320)
+    except SystemExit as exc:          # klatki się nie dekodują: reszta kontroli idzie dalej
+        return [], [f"kontrola koloru pominięta: {exc}"], {}
+    tw, uwaga = kolor.twarze_z_uwaga(fr, pobierz=False)
+    if uwaga:                          # bez modelu skóra nie jest sprawdzona: bramka mówi to wprost
+        warns.append(f"kolor: skóra niezmierzona, {uwaga}")
+    calosc = kolor.pomiar(fr, tw)
+    P = kolor.PROGI
+    if calosc["przepalenia"] > P["przepalenia"]:
+        warns.append(f"kolor: przepalenia {calosc['przepalenia']:.1f}% kadru (próg {P['przepalenia']:g}%): światła bez "
+                     "rysunku; ekspozycja w dół albo miękkie światła (kolor.py auto)")
+    if calosc["czernie"] > P["czernie"] and not calosc["noc"]:
+        warns.append(f"kolor: zalane czernie {calosc['czernie']:.1f}% kadru (próg {P['czernie']:g}%): cienie bez rysunku; "
+                     "unieś czerń krzywą albo ekspozycją")
+    sk = calosc.get("skora")
+    if sk and not P["skora_odcien"][0] <= sk["odcien"] <= P["skora_odcien"][1]:
+        warns.append(f"kolor: skóra {sk['odcien']:.0f}° na wektoroskopie (zakres {P['skora_odcien'][0]:g}…"
+                     f"{P['skora_odcien'][1]:g}°, linia skóry 123°): balans albo look przesuwa skórę")
+    granice = [t for t, _ in ciecia]
+    if not granice:
+        mini = [np.asarray(f[::max(1, f.shape[0] // 18), ::max(1, f.shape[1] // 32)]).mean(2) for f in fr]
+        granice = [(ts[i] + ts[i + 1]) / 2 for i in range(len(fr) - 1)
+                   if float(np.abs(mini[i + 1] - mini[i]).mean()) > KOLOR_CIECIE]
+    grupy: list[list[int]] = [[]]
+    for i, t in enumerate(ts):
+        if i and any(ts[i - 1] < g <= t for g in granice):
+            grupy.append([])
+        grupy[-1].append(i)
+    ujecia = [kolor.pomiar([fr[i] for i in g], [tw[i] for i in g] if tw else None) for g in grupy if g]
+    skoki = []
+    for a, b, g in zip(ujecia, ujecia[1:], grupy[1:]):
+        dj, db = abs(b["jasnosc"] - a["jasnosc"]), math.hypot(b["a"] - a["a"], b["b"] - a["b"])
+        if dj > P["skok_jasnosci"] or db > P["skok_barwy"]:
+            skoki.append(f"{ts[g[0]]:.1f} s (jasność {dj:.2f}, barwa {db:.1f})")
+    if skoki:
+        warns.append(f"kolor: skok między sąsiednimi ujęciami ({len(skoki)}×: {', '.join(skoki[:5])}; progi jasność "
+                     f"{P['skok_jasnosci']:g}, barwa {P['skok_barwy']:g}): dopasuj ujęcia do ujęcia bohatera "
+                     "(kolor.py dopasuj), chyba że zmiana sceny jest zamierzona")
+    metryki = {k: calosc[k] for k in ("jasnosc", "przepalenia", "czernie", "dominanta", "nasycenie")}
+    metryki.update(skora=sk and sk["odcien"], skora_zmierzona=uwaga is None, ujecia=len(ujecia), skoki=len(skoki))
+    if uwaga is None:
+        metryki["twarz"] = bool(tw)
+    return [], warns, metryki
+
+
 def ciecia_z_argumentu(s: str | None) -> list[tuple[float, float]]:
     """„3.2,7.5-7.8” → [(3.2, 3.2), (7.5, 7.8)] (sekundy)."""
     out = []
@@ -591,9 +653,12 @@ def check(path: Path, platform: str | None, fmt: str | None, voiced: bool, arkus
             warns.append(f"czarne klatki {s:.1f}–{e:.1f} s")
     for s, e in an["zamrozone"]:
         warns.append(f"zamrożony obraz od {s:.1f} s{f' do {e:.1f} s' if e else ''} (statyczna scena > 2 s nuży)")
-    klatki = {}
+    klatki, kolory = {}, {}
     if numpy_jest():
         e_, w_, klatki = kontrola_klatek(path, v["width"], v["height"], v["fps"] or 30, dur, z_kodu, petla, ciecia)
+        errors += e_
+        warns += w_
+        e_, w_, kolory = kontrola_koloru(path, dur, ciecia)
         errors += e_
         warns += w_
     else:
@@ -618,6 +683,8 @@ def check(path: Path, platform: str | None, fmt: str | None, voiced: bool, arkus
                        "lufs": an["lufs"], "true_peak": an["true_peak"], "lra": an.get("lra")}}
     if klatki:
         res["metryki"]["klatki"] = klatki
+    if kolory:
+        res["metryki"]["kolor"] = kolory
     if arkusz:
         res["arkusz"] = str(sheet(path, dur, v["width"], v["height"], arkusz, marks=True, platform=platform))
     return res

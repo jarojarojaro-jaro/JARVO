@@ -1,0 +1,14 @@
+{
+ "do_czego": "Wspomnienia, vlog, klimat: wyblakła czerń, kremowe światła, przygaszone barwy jak ze starej taśmy.",
+ "sila": 0.7,
+ "wykonczenie": {"poswiata": 0.3, "winieta": 0.4},
+ "grade": {
+  "cienie": [0.0, 0.012, 0.018],
+  "swiatla": [1.04, 1.0, 0.92],
+  "krzywe": {"master": [[0, 0.055], [0.15, 0.14], [0.3, 0.265], [0.5, 0.5], [0.75, 0.78], [1, 0.94]]},
+  "odcienie": {"zielen": -40, "niebieski": -30, "zolc": -15, "magenta": -20},
+  "gestosc": 8,
+  "vibrance": -12,
+  "skora": 0.6
+ }
+}

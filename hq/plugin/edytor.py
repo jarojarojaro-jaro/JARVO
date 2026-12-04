@@ -7,7 +7,7 @@ Projekt montażu to mały JSON (zapisywany obok filmu jako `<nazwa>.edycja.json`
                 "volume": 1.0, "muted": false, "fit": "contain",     # pasy; "blur" = rozmyte tło; "cover" + fx, fy, zoom
                 "fadeIn": 0.0, "fadeOut": 0.0,                      # narastanie i wyciszanie dźwięku (s, opcjonalne)
                 "voice": "sredni",                                  # czysty głos: lekki | sredni | mocny (opcjonalny)
-                "color": {"look": "cieply", "contrast": 10},          # korekcja koloru (opcjonalna, KOLOR_STYLE)
+                "color": {"look": "cieply", "contrast": 10},          # grade koloru (opcjonalny, KOLOR_* i kolor_norm)
                 "transition": {"type": "fade", "dur": 0.5}}],      # przejście do następnego klipu (opcjonalne)
      "texts": [{"start": 0.5, "end": 3.0, ...}],          # wygląd rysuje przeglądarka (PNG na klatkę)
      "audio": [{"src": ".../muzyka.mp3", "start": 0.0, "in": 0.0, "out": 30.0, "volume": 0.4, "fadeOut": 2.0}]}   # + "voice"
@@ -23,12 +23,14 @@ Napisy rasteryzuje przeglądarka tą samą funkcją, którą rysuje podgląd, wi
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import math
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -90,11 +92,14 @@ PRZEJSCIA = ("fade", "fadeblack", "fadewhite", "blur", "zoomin", "pixelize", "sl
              "slidedown", "coverleft", "coverright", "wipeleft", "wiperight", "smoothleft", "circleopen")
 PRZEJSCIE_D = 0.5        # domyślna długość przejścia (s)
 ROZMYCIE_PRZEJSCIA = 40  # rozmycie przy cięciu: σ = krótszy bok kadru / 40 (27 px przy 1080)
-# Korekcja koloru klipu („Kolor” w edytorze HQ, projekt.py kolor): styl i cztery suwaki −100…100. Przepis jest jeden:
-# krzywa na kanał z pięciu punktów (0, ¼, ½, ¾, 1) i macierz nasycenia. Podgląd rysuje go filtrem SVG
-# (feComponentTransfer „table” + feColorMatrix, hq/web/src/49-kolor.js), eksport tymi samymi liczbami w lutrgb
-# i colorchannelmixer, więc kolor w podglądzie i w pliku jest ten sam. Style za browser-use/video-use (grade.py:
-# neutral_punch, warm_cinematic) i filtrami CapCut; krzywa S (`krzywa`) i uniesiona czerń (`lift`) siedzą w stylu.
+# Korekcja koloru klipu („grade”: edytor HQ, projekt.py kolor, kolor.py Wideografa) to jeden słownik. Jego część
+# punktowa (wejście log, ekspozycja i balans w świetle liniowym, style i cztery suwaki, koła ASC CDL, krzywe, odcienie,
+# gęstość, vibrance, look z siłą, ochrona skóry) jest wypiekana przez kolor_lut do jednej tablicy 3D (.cube, 33 punkty):
+# eksport nakłada ją filtrem lut3d (tetrahedralnie, 16 bit na kanał), podgląd jako teksturę (kolor_lut_png).
+# Wykończenie (poświata, deband, winieta, ostrość, ziarno) to osobne filtry po tablicy (kolor_filter).
+# Style i suwaki to przepis z 49-kolor.js (krzywa na kanał z pięciu punktów 0, ¼, ½, ¾, 1 i macierz nasycenia), więc
+# stare projekty wyglądają jak dotąd. Style za browser-use/video-use (grade.py: neutral_punch, warm_cinematic)
+# i filtrami CapCut; krzywa S (`krzywa`) i uniesiona czerń (`lift`) siedzą w stylu.
 KOLOR_STYLE = {
     "naturalny": {"contrast": 8, "saturation": 6, "krzywa": 0.5},
     "cieply": {"contrast": 10, "saturation": -6, "temperature": 30, "krzywa": 0.6},
@@ -107,6 +112,32 @@ KOLOR_STYLE = {
 KOLOR_SUWAKI = ("brightness", "contrast", "saturation", "temperature")
 KOLOR_X = (0.0, 0.25, 0.5, 0.75, 1.0)
 KOLOR_S = (0.0, -0.04, 0.0, 0.04, 0.0)      # krzywa S: cienie w dół, światła w górę
+KOLOR_WEJSCIA = ("rec709", "hlg", "pq", "log")   # brak klucza = rozpoznanie z probe (HDR → sdr_filter); log = Apple Log
+KOLOR_LICZBY = {                     # klucz: (najmniej, najwięcej, neutralnie)
+    "ekspozycja": (-3.0, 3.0, 0.0),  # EV w świetle liniowym
+    "odcien": (-100.0, 100.0, 0.0),  # + magenta, − zieleń
+    "pivot": (0.2, 0.8, 0.5),        # punkt obrotu kontrastu suwaka; 0,5 ≈ szarość 18% po gammie 2,4 (0,49)
+    "gestosc": (-100.0, 100.0, 0.0),  # zysk nasycenia w HSV przy stałej jasności V: +10 = 1,10 (kolor gęstszy, nie jaśniejszy)
+    "vibrance": (-100.0, 100.0, 0.0),  # nasycenie barw słabo nasyconych, skóra dostaje połowę
+    "skora": (0.0, 1.0, 0.6),        # ochrona odcienia skóry przed kołami, krzywymi, odcieniami i lookiem (część, nie całość)
+}
+KOLOR_TROJKI = {"balans": (0.5, 2.0, 1.0),   # zysk R, G, B w świetle liniowym (balans bieli: wzmocnienie, nie przesunięcie)
+                "cienie": (-0.2, 0.2, 0.0),  # ASC CDL offset
+                "srodek": (0.5, 2.0, 1.0),   # ASC CDL power
+                "swiatla": (0.5, 2.0, 1.0)}  # ASC CDL slope
+KOLOR_KRZYWE = ("master", "r", "g", "b")    # punkty [x, y] 0…1, krzywa monotoniczna przez punkty
+KOLOR_KRZYWA_MAX = 16
+KOLOR_ODCIENIE = {"czerwien": 0, "pomarancz": 30, "zolc": 60, "zielen": 120, "turkus": 180, "niebieski": 225,
+                  "fiolet": 270, "magenta": 315}            # środek pasma odcienia HSV (°), wartość −100…100 = nasycenie
+KOLOR_ODCIEN_SZER = 45.0                    # połowa szerokości pasma (°), spadek kosinusem: bez wąskiego kluczowania
+KOLOR_WYKONCZENIE = {"poswiata": (0.0, 1.0), "deband": (0.0, 1.0), "winieta": (0.0, 1.0), "ostrosc": (-1.0, 1.0),
+                     "ziarno": (0.0, 1.0)}
+KOLOR_LOOK_SILA = 0.35                      # siła looku, gdy grade jej nie podaje (zawodowo 0,15…0,5, nigdy 1)
+KOLOR_LUT_N = 33                            # punktów tablicy na oś (33³ = 35 937)
+SKORA_ODCIEN = (18.0, 35.0)                 # pasmo skóry w HSV: środek i połowa szerokości (°), od różowej do oliwkowej
+SKORA_CHROMA = 0.12                         # ochrona skóry: chroma (Cb, Cr) po krokach twórczych najwyżej +12% wejścia
+SKORA_JASNOSC = 0.02                        # ochrona skóry: jasność po krokach twórczych najwyżej 0,02 niżej
+KOLOR_WERSJA = 3                            # zmiana przepisu = nowe pliki .cube w pamięci podręcznej
 MAX_AUDIO = 64           # muzyka, lektor, efekty i kawałki dźwięku przypiętego do obrazu (na osi w pasach jeden pod drugim)
 ZANIK_MAX = 10.0         # najdłuższe narastanie albo wyciszanie (s), najwyżej połowa elementu (ZANIK_MAX w 43-dzwiek.js)
 MAX_WORDS = 40           # słów w jednym napisie karaoke (linia napisu ma ich 2–8)
@@ -865,15 +896,60 @@ def _r4(v: float) -> float:
 
 
 def kolor_norm(raw: Any) -> dict | None:
-    """Korekcja koloru klipu: styl z KOLOR_STYLE i suwaki całkowite −100…100 (zera odpadają); None = bez korekty."""
+    """Grade klipu: styl z KOLOR_STYLE i suwaki całkowite −100…100 (jak dotąd) oraz pola grade'u w zakresach
+    KOLOR_*; wartości neutralne odpadają, None = bez korekty."""
     if not isinstance(raw, dict):
         return None
-    out: dict = {"look": raw["look"]} if raw.get("look") in KOLOR_STYLE else {}
+    out: dict = {"look": raw["look"]} if isinstance(raw.get("look"), str) and raw["look"] in KOLOR_STYLE else {}
     for k in KOLOR_SUWAKI:
         v = int(math.floor(_num(raw.get(k), -100, 100, 0) + 0.5))
         if v:
             out[k] = v
+    if raw.get("wejscie") in KOLOR_WEJSCIA:
+        out["wejscie"] = raw["wejscie"]
+    for k, (lo, hi, n) in KOLOR_LICZBY.items():
+        v = round(_num(raw.get(k), lo, hi, n), 4)
+        if v != n:
+            out[k] = v
+    for k, (lo, hi, n) in KOLOR_TROJKI.items():
+        t = raw.get(k)
+        if isinstance(t, (list, tuple)) and len(t) == 3:
+            v = [round(_num(x, lo, hi, n), 4) for x in t]
+            if any(x != n for x in v):
+                out[k] = v
+    kr = raw.get("krzywe") if isinstance(raw.get("krzywe"), dict) else {}
+    krzywe = {k: p for k in KOLOR_KRZYWE if (p := _krzywa_norm(kr.get(k)))}
+    if krzywe:
+        out["krzywe"] = krzywe
+    od = raw.get("odcienie") if isinstance(raw.get("odcienie"), dict) else {}
+    odc = {k: v for k in KOLOR_ODCIENIE if (v := int(math.floor(_num(od.get(k), -100, 100, 0) + 0.5)))}
+    if odc:
+        out["odcienie"] = odc
+    lk = raw.get("look")
+    if isinstance(lk, dict) and isinstance(lk.get("nazwa"), str) and lk["nazwa"].strip():
+        s = round(_num(lk.get("sila"), 0, 1, KOLOR_LOOK_SILA), 3)
+        if s > 0:
+            out["look"] = {"nazwa": lk["nazwa"].strip(), "sila": s}
+    wk = raw.get("wykonczenie") if isinstance(raw.get("wykonczenie"), dict) else {}
+    wyk = {k: v for k, (lo, hi) in KOLOR_WYKONCZENIE.items() if (v := round(_num(wk.get(k), lo, hi, 0), 3))}
+    if wyk:
+        out["wykonczenie"] = wyk
     return out or None
+
+
+def _krzywa_norm(raw: Any) -> list[list[float]] | None:
+    """Punkty krzywej [[x, y], …] (2…16, 0…1, rosnące x); prosta y = x albo zły zapis = None."""
+    if not isinstance(raw, (list, tuple)):
+        return None
+    pts: dict[float, float] = {}
+    for p in raw[:KOLOR_KRZYWA_MAX]:
+        if isinstance(p, (list, tuple)) and len(p) == 2:
+            pts[round(_num(p[0], 0, 1, -1), 4)] = round(_num(p[1], 0, 1, 0), 4)
+    pts.pop(-1, None)
+    out = [[x, pts[x]] for x in sorted(pts)]
+    if len(out) < 2 or all(abs(x - y) < 1e-4 for x, y in out) and out[0][0] == 0 and out[-1][0] == 1:
+        return None
+    return out
 
 
 def kolor_domyslne(look: str) -> dict:
@@ -882,14 +958,16 @@ def kolor_domyslne(look: str) -> dict:
 
 
 def kolor_tabele(raw: Any) -> tuple[dict, float] | None:
-    """Przepis koloru: krzywa każdego kanału w pięciu punktach (0…1) i nasycenie (1 = bez zmiany).
-    Kolejność: krzywa S i lift stylu → kontrast wokół ½ → jasność → temperatura (zysk R/G/B) → obcięcie do 0…1."""
+    """Przepis stylu i suwaków: krzywa każdego kanału w pięciu punktach (0…1) i nasycenie (1 = bez zmiany); None,
+    gdy grade nie ma stylu ani suwaków. Kolejność: krzywa S i lift stylu → kontrast wokół `pivot` (domyślnie ½) →
+    jasność → temperatura (zysk R/G/B) → obcięcie do 0…1."""
     k = kolor_norm(raw)
-    if not k:
+    if not k or not (isinstance(k.get("look"), str) or any(s in k for s in KOLOR_SUWAKI)):
         return None
-    st = KOLOR_STYLE.get(k.get("look") or "", {})
+    st = KOLOR_STYLE.get(k["look"] if isinstance(k.get("look"), str) else "", {})
     a, lift = st.get("krzywa", 0.0), st.get("lift", 0.0)
     kon = 1 + k.get("contrast", 0) / 100 * 0.35
+    piv = k.get("pivot", 0.5)
     jas = k.get("brightness", 0) / 100 * 0.2
     t = k.get("temperature", 0) / 100
     zysk = {"r": 1 + 0.10 * t, "g": 1 + 0.02 * t, "b": 1 - 0.12 * t}
@@ -899,7 +977,7 @@ def kolor_tabele(raw: Any) -> tuple[dict, float] | None:
         ys = []
         for x, sx in zip(KOLOR_X, KOLOR_S):
             y = lift + (1 - lift) * (x + a * sx)
-            y = (y - 0.5) * kon + 0.5 + jas
+            y = (y - piv) * kon + piv + jas
             ys.append(_r4(min(1.0, max(0.0, y * zysk[ch]))))
         tab[ch] = ys
     return tab, _r4(1 + sn if sn < 0 else 1 + 0.8 * sn)
@@ -912,26 +990,474 @@ def kolor_macierz(s: float) -> list[list[float]]:
             [0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s]]
 
 
-def _lut_expr(ys: list[float]) -> str:
-    """Krzywa z pięciu punktów jak feFuncX type=table: odcinki liniowe co 63,75 wartości (0…255)."""
-    seg = [f"{ys[i] * 255:.4f}{(ys[i + 1] - ys[i]) * 4:+.6f}*(val-{i * 63.75:g})" for i in range(4)]
-    return f"if(lt(val,63.75),{seg[0]},if(lt(val,127.5),{seg[1]},if(lt(val,191.25),{seg[2]},{seg[3]})))"
+def _krzywa_tab(pts: list[list[float]], n: int = 1024) -> list[float]:
+    """Krzywa monotoniczna (Fritsch–Carlson, bez przestrzałów) przez punkty jako n + 1 wartości na 0…1; poza
+    skrajnymi punktami stała."""
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    m = len(xs)
+    d = [(ys[i + 1] - ys[i]) / max(xs[i + 1] - xs[i], 1e-6) for i in range(m - 1)]
+    t = [d[0]] + [0.0 if d[i - 1] * d[i] <= 0 else (d[i - 1] + d[i]) / 2 for i in range(1, m - 1)] + [d[-1]]
+    for i in range(m - 1):
+        if d[i] == 0:
+            t[i] = t[i + 1] = 0.0
+            continue
+        a, b = t[i] / d[i], t[i + 1] / d[i]
+        if a * a + b * b > 9:
+            s = 3 / math.sqrt(a * a + b * b)
+            t[i], t[i + 1] = s * a * d[i], s * b * d[i]
+    out, j = [], 0
+    for q in range(n + 1):
+        x = q / n
+        if x <= xs[0] or x >= xs[-1]:
+            out.append(ys[0] if x <= xs[0] else ys[-1])
+            continue
+        while x > xs[j + 1]:
+            j += 1
+        h = xs[j + 1] - xs[j]
+        u = (x - xs[j]) / h
+        y = ((1 + 2 * u) * (1 - u) ** 2 * ys[j] + u * (1 - u) ** 2 * h * t[j] + u * u * (3 - 2 * u) * ys[j + 1]
+             + u * u * (u - 1) * h * t[j + 1])
+        out.append(min(1.0, max(0.0, y)))
+    return out
 
 
-def kolor_filter(raw: Any) -> str:
-    """Filtry FFmpeg korekcji koloru klipu (RGB, ten sam przepis co filtr SVG podglądu); "" = bez korekty."""
-    t = kolor_tabele(raw)
-    if not t:
-        return ""
-    tab, s = t
+def _z_tabeli(tab: list[float], v: float) -> float:
+    n = len(tab) - 1
+    x = min(1.0, max(0.0, v)) * n
+    i = int(x)
+    return tab[n] if i >= n else tab[i] + (tab[i + 1] - tab[i]) * (x - i)
+
+
+def _odcinki(ys: list[float], v: float) -> float:
+    """Krzywa z pięciu punktów stylu (odcinki co ¼, jak feFuncX type=table)."""
+    x = min(1.0, max(0.0, v)) * 4
+    i = min(3, int(x))
+    return ys[i] + (ys[i + 1] - ys[i]) * (x - i)
+
+
+def _hsv(r: float, g: float, b: float) -> tuple[float, float, float]:
+    mx, mn = max(r, g, b), min(r, g, b)
+    c = mx - mn
+    if c <= 1e-9 or mx <= 0:
+        return 0.0, 0.0, mx
+    h = ((g - b) / c) % 6 if mx == r else (b - r) / c + 2 if mx == g else (r - g) / c + 4
+    return h * 60, c / mx, mx
+
+
+def skora_waga(r: float, g: float, b: float) -> float:
+    """0…1: na ile barwa (RGB 0…1) leży w paśmie skóry (odcień HSV 18 ± 35°, nasycenie 0,08…0,85, nie w czerni);
+    miękkie brzegi, bez twardej maski."""
+    h, s, v = _hsv(r, g, b)
+    d = abs((h - SKORA_ODCIEN[0] + 180) % 360 - 180)
+    if d >= SKORA_ODCIEN[1] or not 0.08 < s < 0.85 or v <= 0.1:
+        return 0.0
+    return (0.5 * (1 + math.cos(math.pi * d / SKORA_ODCIEN[1])) * min(1.0, (s - 0.08) / 0.1)
+            * min(1.0, (0.85 - s) / 0.15) * min(1.0, (v - 0.1) / 0.1))
+
+
+def _apple_log(r: float, g: float, b: float) -> tuple[float, float, float]:
+    """Apple Log (iPhone 15 Pro i nowsze, gama BT.2020) → Rec.709 po gammie 2,4: krzywa z białej księgi Apple,
+    macierz BT.2020 → BT.709 i miękkie światła (Reinhard z bielą 16, szarość 18% → 0,46)."""
+    def lin(p: float) -> float:
+        if p >= 0.20856:
+            return 2 ** ((p - 0.69336945) / 0.08550479) - 0.00964052
+        return math.sqrt(max(p, 0.0) / 47.28711236) - 0.05641088
+    a, c, e = lin(r), lin(g), lin(b)
+    out = (1.6605 * a - 0.5876 * c - 0.0728 * e, -0.1246 * a + 1.1329 * c - 0.0083 * e,
+           -0.0182 * a - 0.1006 * c + 1.1187 * e)
+    return tuple(max(0.0, x * (1 + x / 256) / (1 + x)) ** (1 / 2.4) if x > 0 else 0.0 for x in out)
+
+
+def kolor_looki_katalogi() -> list[Path]:
+    """Gdzie szukamy looków po nazwie: JARVO_LOOKI (katalogi rozdzielone os.pathsep), obok edytora (dystrybucja
+    Wideografa) i biblioteka w repo (profiles/jarvo-wideo/scripts/looki)."""
+    here = Path(__file__).resolve().parent
+    out = [Path(p) for p in os.environ.get("JARVO_LOOKI", "").split(os.pathsep) if p]
+    out.append(here / "looki")
+    if len(here.parents) > 1:
+        out.append(here.parents[1] / "profiles" / "jarvo-wideo" / "scripts" / "looki")
+    return [p for p in out if p.is_dir()]
+
+
+def kolor_look_plik(nazwa: str) -> Path | None:
+    """Look po nazwie z biblioteki (`<nazwa>.json` przepis albo `<nazwa>.cube` tablica) albo pełna ścieżka do .json/.cube."""
+    p = Path(nazwa)
+    if p.suffix.lower() in (".json", ".cube") and p.is_absolute():
+        return p if p.is_file() else None
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", nazwa):
+        return None
+    for d in kolor_looki_katalogi():
+        for ext in (".json", ".cube"):
+            if (d / f"{nazwa}{ext}").is_file():
+                return d / f"{nazwa}{ext}"
+    return None
+
+
+def kolor_look_domyslne(nazwa: str) -> dict:
+    """Siła i wykończenie, na które look jest zaprojektowany (pola `sila` i `wykonczenie` przepisu .json obok `grade`);
+    przepis bez tych pól i tablica .cube: siła KOLOR_LOOK_SILA, bez wykończenia."""
+    p = kolor_look_plik(nazwa)
+    rec: dict = {}
+    if p is not None and p.suffix.lower() == ".json":
+        try:
+            rec = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            rec = {}
+    wyk = (kolor_norm({"wykonczenie": rec.get("wykonczenie")}) or {}).get("wykonczenie") or {}
+    return {"sila": round(_num(rec.get("sila"), 0, 1, KOLOR_LOOK_SILA), 3), "wykonczenie": wyk}
+
+
+def kolor_z_lookiem(grade: dict | None, nazwa: str, sila: float | None = None) -> dict:
+    """Grade z lookiem: siła podana albo z przepisu; wykończenie z przepisu wchodzi, gdy grade nie ma własnego."""
+    dom = kolor_look_domyslne(nazwa)
+    g = {**(grade or {}), "look": {"nazwa": nazwa, "sila": dom["sila"] if sila is None else sila}}
+    if dom["wykonczenie"] and not g.get("wykonczenie"):
+        g["wykonczenie"] = dom["wykonczenie"]
+    return kolor_norm(g) or {}
+
+
+def kolor_cube_tekst(lut: list[tuple[float, float, float]], n: int, tytul: str = "Jarvo") -> str:
+    """Tablica 3D w formacie .cube (Resolve/Adobe): czerwień zmienia się najszybciej."""
+    return (f'TITLE "{tytul}"\nLUT_3D_SIZE {n}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n'
+            + "".join(f"{r:.6f} {g:.6f} {b:.6f}\n" for r, g, b in lut))
+
+
+def kolor_cube_wczytaj(path: Path) -> tuple[int, list[tuple[float, float, float]]]:
+    n, lut = 0, []
+    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        s = line.strip()
+        if s.startswith("LUT_3D_SIZE"):
+            n = int(s.split()[1])
+        elif s and (s[0].isdigit() or s[0] in "-."):
+            r, g, b = (float(x) for x in s.split()[:3])
+            lut.append((r, g, b))
+    if n < 2 or len(lut) != n ** 3:
+        raise ValueError(f"{path}: zły plik .cube ({len(lut)} wierszy, rozmiar {n})")
+    return n, lut
+
+
+def kolor_cube_probka(n: int, lut: list[tuple[float, float, float]]):
+    """Funkcja (r, g, b) → (r, g, b) z tablicy 3D, interpolacja tetrahedralna (jak lut3d interp=tetrahedral)."""
+    nn, m = n * n, n - 1
+
+    def f(r: float, g: float, b: float) -> tuple[float, float, float]:
+        x, y, z = (min(1.0, max(0.0, v)) * m for v in (r, g, b))
+        i, j, k = min(int(x), m - 1), min(int(y), m - 1), min(int(z), m - 1)
+        fx, fy, fz = x - i, y - j, z - k
+        o = i + n * j + nn * k
+        c0, c7 = lut[o], lut[o + 1 + n + nn]
+        if fx >= fy:
+            if fy >= fz:
+                a, b_, wa, wb, w0, w7 = lut[o + 1], lut[o + 1 + n], fx - fy, fy - fz, 1 - fx, fz
+            elif fx >= fz:
+                a, b_, wa, wb, w0, w7 = lut[o + 1], lut[o + 1 + nn], fx - fz, fz - fy, 1 - fx, fy
+            else:
+                a, b_, wa, wb, w0, w7 = lut[o + nn], lut[o + 1 + nn], fz - fx, fx - fy, 1 - fz, fy
+        elif fz >= fy:
+            a, b_, wa, wb, w0, w7 = lut[o + nn], lut[o + n + nn], fz - fy, fy - fx, 1 - fz, fx
+        elif fz >= fx:
+            a, b_, wa, wb, w0, w7 = lut[o + n], lut[o + n + nn], fy - fz, fz - fx, 1 - fy, fx
+        else:
+            a, b_, wa, wb, w0, w7 = lut[o + n], lut[o + 1 + n], fy - fx, fx - fz, 1 - fy, fz
+        return tuple(w0 * c0[q] + wa * a[q] + wb * b_[q] + w7 * c7[q] for q in range(3))
+    return f
+
+
+def _look_fn(nazwa: str):
+    """Funkcja punktowa looku (przepis .json: grade bez looku; .cube: tablica) albo None, gdy looku nie ma."""
+    p = kolor_look_plik(nazwa)
+    if p is None:
+        return None
+    st = p.stat()
+    return _look_fn_plik(str(p), st.st_mtime_ns, st.st_size)
+
+
+@functools.lru_cache(maxsize=32)
+def _look_fn_plik(path: str, _mtime: int, _size: int):
+    p = Path(path)
+    if p.suffix.lower() == ".cube":
+        return kolor_cube_probka(*kolor_cube_wczytaj(p))
+    rec = json.loads(p.read_text(encoding="utf-8"))
+    k = kolor_norm({x: v for x, v in (rec.get("grade") or {}).items() if x not in ("look", "wykonczenie")})
+    return _kolor_punkt(k) or (lambda r, g, b: (r, g, b))
+
+
+def _kolor_punkt(k: dict | None):
+    """Część punktowa grade'u jako funkcja (r, g, b) → (r, g, b) na wartościach 0…1 po gammie Rec.709; None, gdy
+    grade niczego nie zmienia. Kolejność jak u kolorystów: wejście → ekspozycja i balans (światło liniowe, miękkie
+    światła) → styl i suwaki → koła CDL → krzywe → odcienie, gęstość, vibrance → look z siłą → ochrona skóry."""
+    if not k:
+        return None
+    log = k.get("wejscie") == "log"
+    t = k.get("odcien", 0) / 100
+    bal = k.get("balans", (1.0, 1.0, 1.0))
+    ev = 2 ** k.get("ekspozycja", 0)
+    # gamma 2,4: zysk w świetle liniowym = zysk^(1/2,4) po gammie; ponad bielą miękkie światła od kolana 0,8
+    zysk = [(ev * bal[0] * (1 + 0.075 * t)) ** (1 / 2.4), (ev * bal[1] * (1 - 0.15 * t)) ** (1 / 2.4),
+            (ev * bal[2] * (1 + 0.075 * t)) ** (1 / 2.4)]
+    lin = any(abs(z - 1) > 1e-9 for z in zysk)
+    KOL = 0.8
+    ramie = [(z - KOL) / (1 - KOL) for z in zysk]
+    stare = kolor_tabele(k)
+    mac = kolor_macierz(stare[1]) if stare and abs(stare[1] - 1) > 1e-6 else None
+    sl, of, pw = k.get("swiatla", (1, 1, 1)), k.get("cienie", (0, 0, 0)), k.get("srodek", (1, 1, 1))
+    cdl = any(x in k for x in ("swiatla", "cienie", "srodek"))
+    kr = {c: _krzywa_tab(p) for c, p in (k.get("krzywe") or {}).items()}
+    master, krr, krg, krb = kr.get("master"), kr.get("r"), kr.get("g"), kr.get("b")
+    odc = [(KOLOR_ODCIENIE[x], v / 100) for x, v in (k.get("odcienie") or {}).items()]
+    gest = 1 + k.get("gestosc", 0) / 100
+    vib = k.get("vibrance", 0) / 100
+    lk = k.get("look") if isinstance(k.get("look"), dict) else None
+    look = _look_fn(lk["nazwa"]) if lk else None
+    sila = lk["sila"] if lk else 0.0
+    skora = k.get("skora", KOLOR_LICZBY["skora"][2])
+    tworcze = cdl or kr or odc or gest != 1 or vib or look
+    if not (log or lin or stare or tworcze):
+        return None
+
+    def f(r: float, g: float, b: float) -> tuple[float, float, float]:
+        if log:
+            r, g, b = _apple_log(r, g, b)
+        if lin:
+            c = [r * zysk[0], g * zysk[1], b * zysk[2]]
+            for q in range(3):
+                if zysk[q] > 1 and c[q] > KOL:
+                    u = (c[q] - KOL) / (zysk[q] - KOL)
+                    c[q] = KOL + (1 - KOL) * u * ramie[q] / (1 + (ramie[q] - 1) * u)
+            r, g, b = (min(1.0, max(0.0, x)) for x in c)
+        if stare:
+            tab = stare[0]
+            r, g, b = _odcinki(tab["r"], r), _odcinki(tab["g"], g), _odcinki(tab["b"], b)
+            if mac:
+                r, g, b = (min(1.0, max(0.0, w[0] * r + w[1] * g + w[2] * b)) for w in mac)
+        if not tworcze:
+            return r, g, b
+        if cdl:                # koła CDL to korekcja (auto: kontrast, środek): skóra po nich jest punktem odniesienia
+            r, g, b = (max(0.0, v * sl[q] + of[q]) ** pw[q] for q, v in enumerate((r, g, b)))
+        r0, g0, b0 = r, g, b
+        if master:
+            r, g, b = _z_tabeli(master, r), _z_tabeli(master, g), _z_tabeli(master, b)
+        if krr:
+            r = _z_tabeli(krr, r)
+        if krg:
+            g = _z_tabeli(krg, g)
+        if krb:
+            b = _z_tabeli(krb, b)
+        if odc:
+            h, s, _ = _hsv(r, g, b)
+            m = 1.0
+            for srodek, v in odc:
+                d = abs((h - srodek + 180) % 360 - 180)
+                if d < KOLOR_ODCIEN_SZER:
+                    m += v * 0.5 * (1 + math.cos(math.pi * d / KOLOR_ODCIEN_SZER))
+            y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            m = max(0.0, m)
+            r, g, b = y + (r - y) * m, y + (g - y) * m, y + (b - y) * m
+        if gest != 1:
+            v = max(r, g, b)
+            r, g, b = (max(0.0, v - (v - x) * gest) for x in (r, g, b))
+        if vib:
+            _, s, _ = _hsv(r, g, b)
+            m = 1 + vib * (1 - min(1.0, s)) ** 2 * (1 - 0.5 * skora_waga(r, g, b))
+            y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            r, g, b = y + (r - y) * m, y + (g - y) * m, y + (b - y) * m
+        if look:
+            lr, lg, lb = look(min(1.0, max(0.0, r)), min(1.0, max(0.0, g)), min(1.0, max(0.0, b)))
+            r, g, b = r + sila * (lr - r), g + sila * (lg - g), b + sila * (lb - b)
+        if skora:
+            sw = skora_waga(r0, g0, b0)
+            if sw > 0:
+                # skóra po krokach twórczych: odcień wraca w stronę wejścia (o `skora`), chroma rośnie najwyżej
+                # o SKORA_CHROMA, jasność spada najwyżej o SKORA_JASNOSC; limity w pełni od skora 0,6, miękko po wadze
+                w = skora * sw
+                v = min(1.0, skora / 0.6) * min(1.0, 3 * sw)
+                y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                cb, cr = b - y, r - y
+                y0 = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0
+                cb0, cr0 = b0 - y0, r0 - y0
+                d = math.atan2(cr, cb) - math.atan2(cr0, cb0)
+                d = (d + math.pi) % (2 * math.pi) - math.pi
+                cs, sn = math.cos(-d * w), math.sin(-d * w)
+                cb, cr = cb * cs - cr * sn, cb * sn + cr * cs
+                c, cmax = math.hypot(cb, cr), math.hypot(cb0, cr0) * (1 + SKORA_CHROMA)
+                if c > cmax:
+                    k = 1 - v * (1 - cmax / c)
+                    cb, cr = cb * k, cr * k
+                if y < y0 - SKORA_JASNOSC:
+                    y += v * (y0 - SKORA_JASNOSC - y)
+                r, b = y + cr, y + cb
+                g = (y - 0.2126 * r - 0.0722 * b) / 0.7152
+        return min(1.0, max(0.0, r)), min(1.0, max(0.0, g)), min(1.0, max(0.0, b))
+    return f
+
+
+def kolor_lut(raw: Any, n: int = KOLOR_LUT_N) -> list[tuple[float, float, float]] | None:
+    """Część punktowa grade'u wypieczona do tablicy 3D n³ (kolejność .cube: czerwień najszybciej); None = grade
+    niczego nie zmienia w kolorze punktu. Jedna funkcja dla eksportu edytora, podglądu i kolor.py."""
+    f = _kolor_punkt(kolor_norm(raw))
+    if f is None:
+        return None
+    s = [i / (n - 1) for i in range(n)]
+    return [f(r, g, b) for b in s for g in s for r in s]
+
+
+def kolor_klucz(raw: Any) -> str | None:
+    """Odcisk części punktowej grade'u (z plikiem looku) albo None: nazwa tablicy w pamięci podręcznej."""
+    k = kolor_norm(raw)
+    if not k:
+        return None
+    k = {x: v for x, v in k.items() if x != "wykonczenie"}
+    lk = k.get("look") if isinstance(k.get("look"), dict) else None
+    p = kolor_look_plik(lk["nazwa"]) if lk else None
+    znacznik = [str(p), p.stat().st_mtime_ns, p.stat().st_size] if p else None
+    silnik = Path(__file__).stat().st_mtime_ns          # zmiana przepisu w kodzie = nowa tablica, bez ręcznej wersji
+    return hashlib.sha256(json.dumps([KOLOR_WERSJA, silnik, k, znacznik], sort_keys=True).encode()).hexdigest()[:20]
+
+
+def kolor_lut_plik(raw: Any, katalog: Path | None = None) -> Path | None:
+    """Tablica .cube grade'u w pamięci podręcznej (JARVO_KOLOR_CACHE albo <tmp>/jarvo-kolor), wypiekana raz na grade."""
+    klucz = kolor_klucz(raw)
+    if klucz is None:
+        return None
+    d = Path(katalog or os.environ.get("JARVO_KOLOR_CACHE") or Path(tempfile.gettempdir()) / "jarvo-kolor")
+    p = d / f"{klucz}.cube"
+    if p.is_file():
+        return p
+    lut = kolor_lut(raw)
+    if lut is None:
+        return None
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f"{p.stem}.{os.getpid()}.tmp")
+    tmp.write_text(kolor_cube_tekst(lut, KOLOR_LUT_N, klucz), encoding="utf-8")
+    tmp.replace(p)
+    return p
+
+
+def kolor_lut_png(raw: Any, n: int = KOLOR_LUT_N) -> bytes:
+    """Tablica grade'u jako PNG do podglądu w przeglądarce (tekstura WebGL): pasek n² × n, piksel (r + b·n, g) =
+    wynik dla wejścia (r, g, b)/(n − 1), RGB 8 bit. Grade bez zmian = tablica tożsamości."""
+    import struct
+    import zlib
+    lut = kolor_lut(raw, n)
+    s = [i / (n - 1) for i in range(n)]
+    lut = lut or [(r, g, b) for b in s for g in s for r in s]
+    rows = []
+    for g in range(n):
+        row = bytearray(b"\x00")
+        for b in range(n):
+            for r in range(n):
+                row += bytes(int(v * 255 + 0.5) for v in lut[r + n * g + n * n * b])
+        rows.append(bytes(row))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n * n, n, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
+
+
+def _sciezka_filtra(p: Path) -> str:
+    """Ścieżka jako wartość opcji filtra (jak wideo_lib.sciezka_filtra): „/”, apostrofy, „C\\:” na Windows."""
+    s = Path(p).as_posix() if os.name == "nt" else str(p)
+    if "'" in s:
+        raise ValueError(f"apostrof w ścieżce: {s}")
+    return "'" + s.replace(":", "\\:") + "'"
+
+
+WINIETA_ROG = 0.555        # spadek jasności w dolnym rogu = 0,555 × siła (siła 0,45 → 25%)
+WINIETA_Y0 = 0.42          # środek winiety wyżej niż połowa kadru: niebo u góry ciemnieje najmniej
+WINIETA_MASKA = 128        # maska liczona na 128×128 i rozciągana dwuliniowo do kadru (gładka przy każdym rozmiarze)
+POSWIATA_SKALA = 4         # poświata liczona na kopii 4× mniejszej (rozmycie o dużym promieniu, wynik ±2/255)
+
+
+def kolor_wykonczenie(wyk: dict | None, etykieta: str = "k", bok: int = 1080) -> str:
+    """Wykończenie po tablicy (filtry przestrzenne, liczone w RGB 16 bit; `bok` = krótszy bok kadru):
+    ostrość (cas albo zmiękczenie), winieta (maska eliptyczna w proporcjach kadru, środek wyżej, więc niebo ciemnieje
+    najmniej; róg przy sile 0,45 traci 25%), poświata najjaśniejszych partii (duży promień, Screen, biała, liczona na
+    kopii 4× mniejszej), deband mieszany z oryginałem, ziarno na jasności po lekkim rozmyciu. `etykieta` rozróżnia
+    etykiety rozgałęzień, gdy w grafie jest kilka klipów."""
+    w = wyk or {}
+    e = etykieta
     out = []
-    if any(list(tab[ch]) != list(KOLOR_X) for ch in tab):
-        out.append(f"lutrgb=r='{_lut_expr(tab['r'])}':g='{_lut_expr(tab['g'])}':b='{_lut_expr(tab['b'])}'")
-    if abs(s - 1) > 1e-6:
-        m = kolor_macierz(s)
-        out.append("colorchannelmixer=" + ":".join(f"{a}{b}={m[i][j]:.6f}" for i, a in enumerate("rgb")
-                                                    for j, b in enumerate("rgb")))
+    if w.get("ostrosc", 0) > 0:
+        out.append(f"cas=strength={_f(0.6 * w['ostrosc'])}")
+    elif w.get("ostrosc", 0) < 0:
+        out.append(f"gblur=sigma={_f(-w['ostrosc'] * bok / 540)}")
+    if w.get("winieta"):
+        # filtr vignette liczy odległość względem środka kadru, więc przy przesuniętym środku dolne rogi wypadają poza
+        # jego zakres i robią się czarne kliny; maska liczona wprost nie ma tego problemu
+        k = WINIETA_ROG * w["winieta"]
+        d = f"hypot(2*(X+0.5)/W-1,((Y+0.5)/H-{WINIETA_Y0})/{1 - WINIETA_Y0})/sqrt(2)"
+        m = f"65535*(1-{_f(k)}*pow(min(1,{d}),2.5))"
+        n = WINIETA_MASKA
+        # maska liczona raz, z pierwszej klatki (128×128 i rozciągnięta do kadru); blend powtarza ją na każdej klatce
+        out.append(f"split[{e}w0][{e}w1];[{e}w1]trim=end_frame=1,split[{e}w7][{e}w8];[{e}w7]scale={n}:{n}:flags=neighbor,"
+                   f"format=gbrp16le,geq=r='{m}':g='{m}':b='{m}'[{e}w2];[{e}w2][{e}w8]scale2ref=flags=bilinear[{e}w3][{e}w4];"
+                   f"[{e}w4]nullsink;[{e}w3]format=gbrp16le[{e}w5];[{e}w0]format=gbrp16le[{e}w6];"
+                   f"[{e}w6][{e}w5]blend=all_mode=multiply")
+    if w.get("poswiata"):
+        # blend w 16 bitach przelewa się przy all_opacity < 1 (A + (B − A)·op na liczbach całkowitych), więc siłę
+        # wnosi przyciemniona poświata: screen(a, op·g) = a + op·g·(1 − a), to samo co screen z kryciem op
+        s, op = POSWIATA_SKALA, w["poswiata"]
+        out.append(f"split[{e}p0][{e}p1];[{e}p1]colorlevels=rimin=0.75:gimin=0.75:bimin=0.75,scale=iw/{s}:ih/{s}:flags=area,"
+                   f"format=gbrp16le,gblur=sigma={_f(bok / 16 / s)},colorchannelmixer=rr={_f(op)}:gg={_f(op)}:bb={_f(op)}"
+                   f"[{e}p2];[{e}p2][{e}p0]scale2ref=flags=bilinear[{e}p3][{e}p4];"
+                   f"[{e}p3]format=gbrp16le[{e}p5];[{e}p4]format=gbrp16le[{e}p6];[{e}p6][{e}p5]blend=all_mode=screen")
+    if w.get("deband"):
+        op = w["deband"]
+        out.append(f"split[{e}d0][{e}d1];[{e}d1]deband=1thr=0.015:2thr=0.015:3thr=0.015:range=16:blur=1,format=gbrp16le[{e}d2];"
+                   f"[{e}d0]format=gbrp16le[{e}d3];[{e}d3][{e}d2]mix=inputs=2:weights='{_f(1 - op)} {_f(op)}'")
+    if w.get("ziarno"):
+        out.append(f"gblur=sigma=0.4,format=yuv444p16le,noise=c0s={max(1, round(w['ziarno'] * 14))}:c0f=t")
     return ",".join(out)
+
+
+def kolor_filter(raw: Any, etykieta: str = "k", bok: int = 1080) -> str:
+    """Filtry FFmpeg grade'u klipu: RGB 16 bit, tablica 3D (lut3d, tetrahedralnie) i wykończenie; "" = bez korekty.
+    Ten sam łańcuch dla eksportu edytora, projekt.py i kolor.py (jeden tor koloru)."""
+    k = kolor_norm(raw)
+    if not k:
+        return ""
+    lut = kolor_lut_plik(k)
+    wyk = kolor_wykonczenie(k.get("wykonczenie"), etykieta, bok)
+    if not lut and not wyk:
+        return ""
+    return ",".join(x for x in ("format=gbrp16le", lut and f"lut3d=file={_sciezka_filtra(lut)}:interp=tetrahedral",
+                                 wyk) if x)
+
+
+def kolor_wejscie(raw: Any, sdr: str) -> str:
+    """Łańcuch wejścia klipu: probe (`sdr`, HDR → zwykły obraz) poprawiony polem `wejscie` grade'u: rec709 i log
+    bez przeliczenia, hlg i pq z przeliczeniem także bez znaczników w pliku."""
+    w = (kolor_norm(raw) or {}).get("wejscie")
+    if w in ("rec709", "log"):
+        return ""
+    if w in ("hlg", "pq") and not sdr:
+        return sdr_filter({"rodzaj": w, "tonemap": True, "trc": "arib-std-b67" if w == "hlg" else "smpte2084",
+                           "prim": "bt2020", "mat": "bt2020nc", "range": "tv", "uwaga": None})
+    return sdr
+
+
+def kolor_lancuch(raw: Any, sdr: str, bok: int = 1080, etykieta: str = "k") -> str:
+    """Wejście klipu (HDR → zwykły obraz, kolor_wejscie) i grade (kolor_filter) jako jeden łańcuch, dla eksportu,
+    kolor.py i scopes; z gradem przeliczenie HDR kończy się na 16 bitach, nie na 8."""
+    hd = kolor_wejscie(raw, sdr)
+    kol = kolor_filter(raw, etykieta, bok)
+    if kol and hd:
+        hd = sdr_16bit(hd)
+    return ",".join(x for x in (hd, kol) if x)
+
+
+def kolor_scopes_vf(raw: Any, sdr: str = "") -> str:
+    """Graf filtrów jednej klatki → PNG 1280×720: klatka 640×360 po grade, waveform jasności, parade RGB
+    i wektoroskop (oś Cb w prawo, Cr w górę; linia skóry 123°) w siatce 2×2."""
+    g = kolor_lancuch(raw, sdr, 360)
+    return (f"scale=-2:360:flags=area{',' + g if g else ''},format=gbrp,split=4[o][a][b][c];"
+            "[o]scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2[o2];"
+            "[a]format=yuv444p,waveform=components=1:graticule=green:flags=numbers+dots:intensity=0.2,scale=640:360[w];"
+            "[b]waveform=display=parade:components=7:graticule=green:flags=numbers:intensity=0.2:bgopacity=0,"
+            "scale=640:360[p];"
+            "[c]format=yuv444p,vectorscope=mode=color3:graticule=color:flags=name,scale=360:360,"
+            "pad=640:360:140:0[v];[o2][w][p][v]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0")
 
 
 def kolor_pomiar_cmd(src: Path, a: float, b: float, ffmpeg: str = "ffmpeg", sdr: str = "") -> list[str]:
@@ -1197,6 +1723,16 @@ VAAPI_KONIEC = "format=nv12,hwupload"    # klatki 4:2:0 (NV12 = yuv420p w innym 
 # medium: najwyższy qp z VMAF nie niższym niż x264 (±0,1) na obu; veryfast (sceny przed montażem, eksport edytora)
 # qp o 1 niżej od takiego progu; szkic (ultrafast) qp = crf, bo jakość szkicu może być niższa.
 VAAPI_QP_PLUS = {"medium": 2, "veryfast": 4, "ultrafast": 0}
+# Przepływność dla platform (film znanego wymiaru, koder_wideo(…, wymiar=)): stały qp karty dawał 1,3…3,6 Mb/s dla
+# 1080×1920 (gadająca głowa, morze), a platformy przyjmują 8…12 Mb/s i i tak kodują od nowa, więc karta dostaje cel
+# 10 Mb/s dla 1080p (VBR, szczyt 12), mniejsze kadry mniej (pole^0,75: 720p 5,4), x264 zostaje przy crf ze szczytem.
+PRZEPLYWNOSC_1080 = (10.0, 12.0)          # Mb/s: cel i szczyt dla 1920×1080 (i 1080×1920)
+
+
+def przeplywnosc(w: int, h: int) -> tuple[float, float]:
+    """(cel, szczyt) w Mb/s dla kadru w×h: 1080p 10 i 12, skala pole^0,75, najmniej 2, najwięcej 40."""
+    k = (max(1, w * h) / (1920 * 1080)) ** 0.75
+    return tuple(round(min(40.0, max(2.0, v * k)), 1) for v in PRZEPLYWNOSC_1080)
 
 
 class Koder(NamedTuple):
@@ -1217,9 +1753,13 @@ def vaapi_qp(crf: int, preset: str) -> int:
     return crf + VAAPI_QP_PLUS[preset]
 
 
-def _vaapi_wyjscie(crf: int, preset: str, limity: bool) -> list[str]:
-    return ["-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", str(vaapi_qp(crf, preset)),
-            *(["-filter_threads", "2"] if limity else [])]
+def _vaapi_wyjscie(crf: int, preset: str, limity: bool, wymiar: tuple[int, int] | None = None) -> list[str]:
+    if wymiar and preset != "ultrafast":
+        cel, szczyt = przeplywnosc(*wymiar)
+        rc = ["-rc_mode", "VBR", "-b:v", f"{cel:g}M", "-maxrate", f"{szczyt:g}M", "-bufsize", f"{2 * szczyt:g}M"]
+    else:
+        rc = ["-rc_mode", "CQP", "-qp", str(vaapi_qp(crf, preset))]
+    return ["-c:v", "h264_vaapi", *rc, *(["-filter_threads", "2"] if limity else [])]
 
 
 def karty_vaapi() -> list[str]:
@@ -1236,7 +1776,7 @@ def karta_vaapi() -> str | None:
         try:
             r = subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-vaapi_device", karta,
                                 "-f", "lavfi", "-i", "color=c=black:s=64x64:r=30:d=0.1", "-vf", VAAPI_KONIEC,
-                                *_vaapi_wyjscie(18, "medium", True), "-f", "null", "-"],
+                                *_vaapi_wyjscie(18, "medium", True, (1080, 1920)), "-f", "null", "-"],
                                capture_output=True, timeout=30)
         except (OSError, subprocess.SubprocessError):
             continue
@@ -1245,17 +1785,21 @@ def karta_vaapi() -> str | None:
     return None
 
 
-def koder_wideo(crf: int, preset: str = "medium", limity: bool = True) -> Koder:
+def koder_wideo(crf: int, preset: str = "medium", limity: bool = True, wymiar: tuple[int, int] | None = None) -> Koder:
     """H.264 o jakości x264 `-preset preset -crf crf`: h264_vaapi na karcie graficznej albo libx264 z tymi
-    ustawieniami (dotychczasowe kodowanie). `limity`: wątki x264 i lookahead z ENC_LIMITS. Wybór: JARVO_WIDEO_KODER."""
+    ustawieniami (dotychczasowe kodowanie). `limity`: wątki x264 i lookahead z ENC_LIMITS. Wybór: JARVO_WIDEO_KODER.
+    `wymiar` (w, h) = film dla platform: karta koduje z przepływnością przeplywnosc(w, h) (VBR), x264 dostaje jej
+    szczyt jako limit (crf bez zmian); szkic (ultrafast) i wymiar None zostają przy stałym qp."""
     tryb = (os.environ.get(KODER_ENV) or "auto").strip().lower()
     if tryb not in KODERY:
         raise SystemExit(f"{KODER_ENV}={tryb!r}: dozwolone {' | '.join(KODERY)}")
     karta = (karta_vaapi() if tryb == "auto" else
              (karty_vaapi() or [KARTA_DOMYSLNA])[0] if tryb == "vaapi" else None)
     if karta:
-        return Koder("vaapi", ["-vaapi_device", karta], _vaapi_wyjscie(crf, preset, limity), VAAPI_KONIEC)
+        return Koder("vaapi", ["-vaapi_device", karta], _vaapi_wyjscie(crf, preset, limity, wymiar), VAAPI_KONIEC)
+    szczyt = przeplywnosc(*wymiar)[1] if wymiar and preset != "ultrafast" else 0
     return Koder("cpu", [], ["-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p",
+                             *(["-maxrate", f"{szczyt:g}M", "-bufsize", f"{2 * szczyt:g}M"] if szczyt else []),
                              *(ENC_LIMITS if limity else [])])
 
 
@@ -1269,7 +1813,7 @@ def build_command(p: dict, has_audio: dict, text_pngs: list[Path], out: Path,
     `maska` = lista concat sylwetek (maska_concat): osoba z filmu wraca nad warstwę „tyl”, więc napis jest za nią.
     Wirtualna kamera typografii (`p["typo"]["kamera"]`, kamera_filter) przesuwa film i sylwetkę tym samym ruchem."""
     W, H, F = p["canvas"]["w"], p["canvas"]["h"], p["canvas"]["fps"]
-    kod = koder_wideo(20, "veryfast", limity=False)
+    kod = koder_wideo(20, "veryfast", limity=False, wymiar=(W, H))
     args = [ffmpeg, "-nostdin", "-hide_banner", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
             *kod.wejscie]
     graph: list[str] = []
@@ -1299,9 +1843,10 @@ def build_command(p: dict, has_audio: dict, text_pngs: list[Path], out: Path,
                else f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=black")
         glowa = tr[i - 1]["d"] if i and tr[i - 1] and tr[i - 1]["type"] == "blur" else 0.0
         ogon = tr[i]["d"] if tr[i] and tr[i]["type"] == "blur" else 0.0
-        kol = kolor_filter(c.get("color"))      # korekcja koloru po kadrze: obejmuje też rozmyte tło, jak w podglądzie
-        hd = (sdr or {}).get(str(c["src"])) if c["kind"] == "video" else ""
-        graph.append(f"[{vi}:v]setpts=(PTS-STARTPTS)/{_f(sp)},fps={F},{fit}{',' + hd if hd else ''}"
+        # grade po kadrze (obejmuje też rozmyte tło, jak w podglądzie); HDR przeliczony do 16 bit, nie do 8
+        kol = kolor_lancuch(c.get("color"), (sdr or {}).get(str(c["src"])) or "" if c["kind"] == "video" else "",
+                            min(W, H), f"k{i}")
+        graph.append(f"[{vi}:v]setpts=(PTS-STARTPTS)/{_f(sp)},fps={F},{fit}"
                      f"{',' + kol if kol else ''},setsar=1,format=yuv420p,"
                      + (f"tpad=start_mode=clone:start_duration={_f(brak)}," if brak > 1e-4 else "")
                      + f"tpad=stop_mode=clone:stop_duration={_f(post + 1)},trim=duration={_f(L)},setpts=PTS-STARTPTS"
@@ -1470,6 +2015,9 @@ def hdr(v: dict) -> dict | None:
     return None
 
 
+SDR_KONIEC = "format=yuv420p"
+
+
 def sdr_filter(h: dict | None) -> str:
     """Łańcuch filtrów HDR → SDR BT.709 yuv420p ("" dla zwykłego obrazu). Liczy w float RGB, więc stawiamy go PO
     skalowaniu do kadru (4K: 8× wolniej przed skalowaniem, po nim ok. 2× czasu samego kadrowania); korekcja koloru
@@ -1479,7 +2027,13 @@ def sdr_filter(h: dict | None) -> str:
     wej = (f"zscale=tin={h['trc']}:pin={h['prim']}:min={h['mat']}:rin={h['range']}:t=linear:npl=100,"
            "format=gbrpf32le,zscale=p=bt709")
     mapa = f",tonemap=tonemap={TONEMAP}" if h["tonemap"] else ""
-    return f"{wej}{mapa},zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+    return f"{wej}{mapa},zscale=t=bt709:m=bt709:r=tv,{SDR_KONIEC}"
+
+
+def sdr_16bit(sdr: str) -> str:
+    """Ten sam łańcuch HDR → SDR, ale kończący się na 16 bitach (yuv444p16le): grade za nim nie dostaje obrazu
+    ściętego do 8 bitów."""
+    return sdr[: -len(SDR_KONIEC)] + "format=yuv444p16le" if sdr.endswith(SDR_KONIEC) else sdr
 
 
 def probe(path: Path, ffprobe: str = "ffprobe") -> dict:

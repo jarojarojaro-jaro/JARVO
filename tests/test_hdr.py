@@ -77,7 +77,8 @@ def test_eksport_przelicza_po_kadrze_przed_kolorem(tmp_path):
     cmd = ed.build_command(p, {a: True, b: True}, [], tmp_path / "o.mp4", sdr={a: sdr, b: ""})
     g = cmd[cmd.index("-filter_complex") + 1]
     v0, v1 = g.split("[v0]")[0], g.split("[v0]")[1].split("[v1]")[0]
-    assert v0.index("crop=") < v0.index("zscale=tin=arib-std-b67") < v0.index("tonemap=") < v0.index("lutrgb") < v0.index("setsar")
+    assert v0.index("crop=") < v0.index("zscale=tin=arib-std-b67") < v0.index("tonemap=") < v0.index("lut3d") < v0.index("setsar")
+    assert "format=yuv444p16le,format=gbrp16le,lut3d" in v0                     # grade dostaje 16 bit, nie obraz ścięty do 8
     assert "zscale" not in v1                                                    # zwykły klip bez zmian
     p, a, b = _projekt(tmp_path, fit="blur")
     g = ed.build_command(p, {a: True, b: True}, [], tmp_path / "o.mp4", sdr={a: sdr})[4:]
@@ -85,6 +86,25 @@ def test_eksport_przelicza_po_kadrze_przed_kolorem(tmp_path):
     assert g.index("overlay=") < g.index("zscale=")                             # rozmyte tło: po złożeniu kadru
     bez = ed.build_command(p, {a: True, b: True}, [], tmp_path / "o.mp4")       # stare wywołania bez `sdr` działają
     assert "zscale" not in " ".join(bez)
+
+
+def test_wejscie_z_grade(tmp_path):
+    """Pole `wejscie` grade'u poprawia rozpoznanie: rec709 wyłącza przeliczenie, hlg i pq wymuszają je bez znaczników,
+    log (Apple Log) idzie przez tablicę; bez grade'u przeliczenie zostaje 8 bit, jak dotąd."""
+    sdr = ed.sdr_filter(ed.hdr(HLG))
+    assert ed.kolor_wejscie({"wejscie": "rec709"}, sdr) == "" and ed.kolor_wejscie({"wejscie": "log"}, sdr) == ""
+    assert ed.kolor_wejscie(None, sdr) == sdr and ed.kolor_wejscie({"contrast": 5}, "") == ""
+    assert "tin=arib-std-b67" in ed.kolor_wejscie({"wejscie": "hlg"}, "")
+    assert "tin=smpte2084" in ed.kolor_wejscie({"wejscie": "pq"}, "") and ed.sdr_16bit(sdr).endswith("format=yuv444p16le")
+    assert ed.sdr_16bit("") == "" and ed.sdr_filter(ed.hdr(HLG)).endswith(",format=yuv420p")
+    p, a, b = _projekt(tmp_path, kolor={"wejscie": "rec709", "contrast": 10})
+    g = ed.build_command(p, {a: True, b: True}, [], tmp_path / "o.mp4", sdr={a: sdr})
+    assert "zscale" not in g[g.index("-filter_complex") + 1]
+    p, a, b = _projekt(tmp_path)
+    g = ed.build_command(p, {a: True, b: True}, [], tmp_path / "o.mp4", sdr={a: sdr})
+    assert sdr in g[g.index("-filter_complex") + 1]                            # bez grade'u łańcuch bez zmian
+    lut = ed.kolor_lut({"wejscie": "log"}, 5)
+    assert lut[0] == (0.0, 0.0, 0.0) and 0.4 < lut[62][1] < 0.6               # szarość logu (0,5) → środek obrazu
 
 
 def test_podglad_i_auto_kolor_po_przeliczeniu(tmp_path):

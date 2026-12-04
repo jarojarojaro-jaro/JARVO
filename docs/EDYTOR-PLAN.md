@@ -24,7 +24,7 @@ Jarvo zostaje nadrzędny: z cudzych projektów bierzemy tylko wzorce i pliki na 
 | Zanik audio | ✅ | Narastanie i wyciszanie na początku i końcu każdego audio i klipu (suwaki, trójkąt na osi, `afade` liniowo jak podgląd); `projekt.py dzwiek` i `dodaj-audio --narastanie/--wyciszanie`; ciche cięcia: 25 ms wyciszenia na każdym twardym cięciu w eksporcie |
 | Kilka ścieżek audio | ✅ | Muzyka, lektor i efekty grające naraz na osobnych pasach osi (pierwszy wolny pas), do 64 elementów audio |
 | Paski ikon na telefonie | ✅ | Pasek główny, pasek klipu, audio i tekstu jak w CapCut, z „<” powrotu; ikona otwiera jedną sekcję ustawień |
-| Kolor klipu | ✅ | 7 stylów z próbką i suwaki jasność, kontrast, nasycenie, temperatura; Auto z pomiaru klatek; na wszystkie klipy; podgląd filtrem SVG = eksport `lutrgb` + `colorchannelmixer` (jeden przepis, test pikseli); `projekt.py kolor` (z `--auto` i `--podglad`) |
+| Kolor klipu | ✅ | Strona koloru (telefon i komputer według makiet): przed \| po z klatek serwera z linią podziału; Look z miniaturami z kadru klipu i siłą z przepisu, Korekta, Koła CDL, Krzywe, Wykończenie; Chroń skórę, Na wszystkie ujęcia, Naucz look z filmu, Kopiuj i Wyzeruj; pomiar (twarz, skóra, przepalenia, czernie), waveform i wektoroskop; Auto i Dopasuj ujęcia przez `kolor.py`; grade normalizowany tak samo w JS i Pythonie (test), eksport tablicą 3D `lut3d`, przy odtwarzaniu przybliżenie filtrem SVG; stare style i 4 suwaki bez zmian; `projekt.py kolor` (`--grade`, `--look`, `--auto`, `--podglad`) |
 
 ## Krok 2. Audio
 

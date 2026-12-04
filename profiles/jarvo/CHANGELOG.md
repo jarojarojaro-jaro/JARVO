@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Edytor HQ ma stronę koloru na telefonie i komputerze: podgląd przed i po, looki z miniaturami z kadru, korekta, koła, krzywe, wykończenie, pomiar skóry i przepaleń, Auto, dopasowanie ujęć i nauka looku z filmu; eksport idzie przez tablicę 3D 16 bit z ok. 10 Mb/s.
 - Aktualizacje na szerokim ekranie to gęsta lista raportów po lewej i pełna treść wybranego po prawej, a polecenie mostu aplikacji może odmówić zapisu polem `uwaga`.
 - Aktualizacje pokazują każdy raport rutyny jako sedno z kilkoma kluczowymi punktami (decyzje i problemy na górze dnia, z licznikami i całością pod przyciskiem), a rutyny zaczynają raport linią `SEDNO:` z najwyżej pięcioma punktami.
 - Agent może mieć w panelu własną aplikację z `app/app.json` profilu, złożoną z gotowych komponentów i poleceń z manifestu; agent ze stałą rozmową ma ją w tej rozmowie (`#/app/<agent>` prowadzi do niej, na telefonie wejście w doku z ikoną aplikacji).

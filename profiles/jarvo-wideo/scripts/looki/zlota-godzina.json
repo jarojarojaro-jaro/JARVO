@@ -1,0 +1,15 @@
+{
+ "do_czego": "Tylko gdy słońce jest nisko (zachód, wschód, ludzie w ciepłym świetle): złote światła i miękkie, ciepłe cienie.",
+ "sila": 0.6,
+ "wykonczenie": {"poswiata": 0.3, "winieta": 0.35},
+ "grade": {
+  "cienie": [0.012, 0.004, -0.008],
+  "srodek": [0.96, 0.99, 1.04],
+  "swiatla": [1.1, 1.02, 0.84],
+  "krzywe": {"master": [[0, 0.035], [0.25, 0.225], [0.5, 0.515], [0.75, 0.8], [1, 0.97]]},
+  "odcienie": {"niebieski": -22, "turkus": -15, "zielen": -30, "pomarancz": 12},
+  "gestosc": 18,
+  "vibrance": 12,
+  "skora": 0.6
+ }
+}

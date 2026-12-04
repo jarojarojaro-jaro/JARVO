@@ -431,24 +431,379 @@ async def edit_wyodrebnij(request: Request):
     return await asyncio.to_thread(_media_entry, dest)
 
 
-@router.post("/edit/kolor-auto")
-async def edit_kolor_auto(request: Request):
-    """„Auto” koloru klipu (za video-use auto_grade): signalstats na ~12 klatkach klipu → delikatne suwaki
-    jasności, kontrastu i nasycenia (edytor.kolor_z_pomiaru, to samo co projekt.py kolor --auto)."""
-    body = await request.json()
+# ------------------------------------------------------------------ edytor: strona koloru
+# Tor koloru jest jeden (edytor.kolor_*): klatkę po grade, scopes i przybliżenie podglądu liczy panel tym samym
+# łańcuchem co eksport (kolor_lancuch, kolor_scopes_vf, kolor_lut). Pomiar, Auto, dopasowanie ujęć i nauka looku to
+# kolor.py Wideografa wołany Pythonem narzędzi z numpy (natywnie JARVO_TOOLS_PYTHON, w obrazie /opt/jarvo/venv);
+# bez niego Auto idzie starą drogą (kolor_z_pomiaru), a pomiar, dopasowanie i nauka są wyłączone z powodem.
+KOLOR_PY_OBRAZ = Path("/opt/jarvo/venv/bin/python")
+KOLOR_AUTO_POLA = ("ekspozycja", "balans", "srodek", "swiatla", "cienie", "gestosc")   # Auto liczy je od nowa
+KOLOR_BOK = (64, 1920)                     # dłuższy bok klatki z serwera: miniatura looku … pełny podgląd
+KOLOR_PAMIEC = 48 * 2**20                  # bajtów klatek i scopes w pamięci podręcznej (po kluczu grade'u, pliku i chwili)
+KOLOR_UJEC_MAX = 24                        # ujęć w jednym „Dopasuj ujęcia”
+_kolor_klatki: dict[str, bytes] = {}       # klucz → JPEG/PNG, kolejność wstawienia = najstarsze pierwsze
+_kolor_pomiary: dict[str, dict] = {}
+_kolor_numpy: dict[str, bool] = {}
+_kolor_lekkie = asyncio.Semaphore(1)      # jeden ffmpeg klatek i scopes naraz; razem z ciężkim najwyżej dwa (4 rdzenie)
+_kolor_ciezkie = asyncio.Semaphore(1)     # kolor.py (pomiar z twarzami, auto, dopasowanie, nauka): jeden naraz
+
+
+def _kolor_looki_wideografa() -> None:
+    """Edytor panelu (eksport, klatki strony koloru) szuka looków po nazwie w JARVO_LOOKI, obok siebie i w układzie
+    repo; w instalacji wtyczka leży poza repo, więc dopisujemy bibliotekę Wideografa (looki obok kolor.py profilu)."""
+    skrypt = _wideo_skrypt("kolor.py")
+    obecne = [p for p in os.environ.get("JARVO_LOOKI", "").split(os.pathsep) if p]
+    if skrypt is not None and (skrypt.parent / "looki").is_dir():
+        os.environ["JARVO_LOOKI"] = os.pathsep.join(dict.fromkeys([*obecne, str(skrypt.parent / "looki")]))
+
+
+_kolor_looki_wideografa()
+
+# Zadanie kolor.py w Pythonie narzędzi: pomiar przed i po grade na tych samych klatkach (i sąsiednie ujęcie po jego
+# grade) albo dopasowanie ujęć z zakresem każdego klipu (polecenie `kolor.py dopasuj` mierzy ujęcia w całości).
+_KOLOR_ZADANIE = r'''
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import kolor as k
+zad = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+
+def zmierz(u):
+    _, fr, tw, uw = k._klatki_i_twarze(Path(u["src"]), u.get("od"), u.get("do"), k.KLATEK)
+    return fr, tw, uw
+
+def po(fr, tw, g):
+    return k.pomiar(k._po(fr, k.ed.kolor_norm(g)), tw)
+
+wynik = {"progi": k.PROGI}
+if zad["rodzaj"] == "pomiar":
+    fr, tw, uw = zmierz(zad["klip"])
+    wynik.update(przed=k.pomiar(fr, tw), po=po(fr, tw, zad["klip"].get("grade")), skora_uwaga=uw)
+    if zad.get("sasiad"):
+        fs, tws, _ = zmierz(zad["sasiad"])
+        wynik["sasiad"] = po(fs, tws, zad["sasiad"].get("grade"))
+else:
+    fr, tw, _ = zmierz(zad["wzor"])
+    wynik["wzor"] = wzor = po(fr, tw, zad["wzor"].get("grade"))
+    wynik["ujecia"] = []
+    for u in zad["ujecia"]:
+        fu, tu, _ = zmierz(u)
+        wynik["ujecia"].append({"id": u["id"], **k.dopasuj(wzor, fu, tu, k.ed.kolor_norm(u.get("grade")), zad["sila"])})
+Path(sys.argv[3]).write_text(json.dumps(wynik, ensure_ascii=False), encoding="utf-8")
+'''
+
+
+def _kolor_looki_wlasne() -> Path:
+    """Biblioteka looków użytkownika: ta sama, do której `kolor.py naucz` Wideografa zapisuje bez -o (wideo_lib.cache_dir)."""
+    return Path(os.environ.get("JARVO_WIDEO_CACHE") or core.JARVO_DIR / "cache" / "wideo") / "looki"
+
+
+def _kolor_grade(raw) -> dict | None:
+    """Grade z przeglądarki (edytor.kolor_norm); look podany pełną ścieżką liczy się tylko z bibliotek looków."""
+    g = ed.kolor_norm(raw)
+    lk = (g or {}).get("look")
+    if isinstance(lk, dict) and Path(lk["nazwa"]).is_absolute():
+        p = ed.kolor_look_plik(lk["nazwa"])
+        dozwolone = {d.resolve() for d in (*ed.kolor_looki_katalogi(), _kolor_looki_wlasne()) if d.is_dir()}
+        if p is None or p.resolve().parent not in dozwolone:
+            g = {k: v for k, v in g.items() if k != "look"} or None
+    return g
+
+
+def _kolor_looki() -> list[dict]:
+    """Przepisy looków (bez numpy, z plików .json): biblioteka Wideografa i looki użytkownika. `nazwa` to wartość
+    pola look grade'u: nazwa z biblioteki albo pełna ścieżka, gdy look leży tylko w bibliotece użytkownika."""
+    out, byly = [], set()
+    wlasne = _kolor_looki_wlasne()
+    for d in (*ed.kolor_looki_katalogi(), wlasne):
+        for p in sorted(d.glob("*.json")) if d.is_dir() else ():
+            if p.resolve() in byly:
+                continue
+            byly.add(p.resolve())
+            try:
+                rec = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(rec, dict) or not isinstance(rec.get("grade"), dict):
+                continue
+            nazwa = p.stem if ed.kolor_look_plik(p.stem) == p else p.as_posix()
+            out.append({"nazwa": nazwa, "etykieta": p.stem, "do_czego": str(rec.get("do_czego") or ""),
+                        **ed.kolor_look_domyslne(nazwa), "wlasny": d == wlasne})
+    return out
+
+
+async def _kolor_narzedzia() -> tuple[str, Path] | str:
+    """(Python narzędzi z numpy, kolor.py) albo krótki powód, czemu pomiar koloru jest wyłączony."""
+    skrypt = _wideo_skrypt("kolor.py")
+    if skrypt is None:
+        return "brak kolor.py (profil Wideografa nie jest zainstalowany)"
+    py = os.environ.get("JARVO_TOOLS_PYTHON") or (str(KOLOR_PY_OBRAZ) if KOLOR_PY_OBRAZ.is_file() else sys.executable)
+    if py not in _kolor_numpy:
+        try:
+            code, _ = await _proc(py, "-c", "import numpy", timeout=60)
+        except (OSError, RuntimeError):
+            code = 1
+        _kolor_numpy[py] = code == 0
+    return (py, skrypt) if _kolor_numpy[py] else "Python narzędzi bez numpy"
+
+
+def _kolor_klip(raw, z_gradem: bool = True) -> dict:
+    """Klip z przeglądarki ({src, in, out, grade}) → zadanie kolor.py; plik tylko z katalogów floty."""
+    src = _media_path(str((raw or {}).get("src") or ""))
+    if src is None or ed.media_kind(src) not in ("video", "image"):
+        raise HTTPException(404, "Klip poza katalogami floty albo to nie obraz")
+    a = ed._num(raw.get("in"), 0, ed.MAX_DURATION, 0)
+    out = {"src": str(src), "od": a, "do": ed._num(raw.get("out"), a, ed.MAX_DURATION, a + 3)}
+    if z_gradem:
+        out["grade"] = _kolor_grade(raw.get("grade"))
+    return out
+
+
+async def _kolor_zadanie(zad: dict, timeout: float) -> dict:
+    """Zadanie _KOLOR_ZADANIE w Pythonie narzędzi; 503 z powodem, gdy go nie ma."""
+    import uuid
+
+    narz = await _kolor_narzedzia()
+    if isinstance(narz, str):
+        raise HTTPException(503, f"Pomiar koloru niedostępny: {narz}")
+    py, skrypt = narz
+    d = core.JARVO_DIR / "state" / "edytor"
+    d.mkdir(parents=True, exist_ok=True)
+    wej, wyj = d / f"kolor-{uuid.uuid4().hex[:12]}.json", d / f"kolor-{uuid.uuid4().hex[:12]}.wynik.json"
+    try:
+        wej.write_text(json.dumps(zad, ensure_ascii=False), encoding="utf-8")
+        async with _kolor_ciezkie:
+            try:
+                code, err = await _proc(py, "-c", _KOLOR_ZADANIE, str(skrypt.parent), str(wej), str(wyj), timeout=timeout)
+            except RuntimeError as exc:
+                raise HTTPException(504, f"Kolor: {exc}")
+        if code != 0 or not wyj.is_file():
+            raise HTTPException(502, (err.strip().splitlines() or ["kolor.py: błąd"])[-1][:300])
+        return json.loads(wyj.read_text(encoding="utf-8"))
+    finally:
+        wej.unlink(missing_ok=True)
+        wyj.unlink(missing_ok=True)
+
+
+def _kolor_pamiec(klucz: str, dane: bytes | None = None) -> bytes | None:
+    """Pamięć podręczna klatek i scopes (najdawniej użyte wypadają po KOLOR_PAMIEC bajtów)."""
+    if dane is None:
+        hit = _kolor_klatki.pop(klucz, None)
+        if hit is not None:
+            _kolor_klatki[klucz] = hit
+        return hit
+    _kolor_klatki[klucz] = dane
+    while sum(len(x) for x in _kolor_klatki.values()) > KOLOR_PAMIEC and len(_kolor_klatki) > 1:
+        _kolor_klatki.pop(next(iter(_kolor_klatki)))
+    return dane
+
+
+async def _kolor_obraz(body: dict, scopes: bool) -> bytes:
+    """Klatka klipu w chwili `t` (s źródła) po grade jako JPEG (dłuższy bok `bok`) albo scopes jako PNG 1280×720;
+    ten sam łańcuch co eksport i kolor.py (skalowanie, wejście HDR, tablica 3D, wykończenie)."""
     src = _media_path(str(body.get("src") or ""))
     if src is None or ed.media_kind(src) not in ("video", "image"):
         raise HTTPException(404, "Klip poza katalogami floty albo to nie obraz")
     t = ed.tools()
     if not t["ffmpeg"]:
         raise HTTPException(503, "Brak ffmpeg w kontenerze")
-    a = ed._num(body.get("in"), 0, ed.MAX_DURATION, 0)
-    b = ed._num(body.get("out"), a, ed.MAX_DURATION, a + 3)
-    code, log = await _proc(*ed.kolor_pomiar_cmd(src, a, b, t["ffmpeg"], sdr=_probe(src).get("sdr", "")), timeout=180)
-    wynik = ed.kolor_z_pomiaru(log) if code == 0 else None
-    if not wynik:
-        raise HTTPException(500, "Nie udało się zmierzyć klatek klipu")
-    return wynik
+    info = await asyncio.to_thread(_probe, src)
+    chwila = ed._num(body.get("t"), 0, max(0.0, (info.get("duration") or 0) - 0.05), 0)
+    grade = _kolor_grade(body.get("grade"))
+    w, h = int(info.get("w") or 0), int(info.get("h") or 0)
+    if not w or not h:
+        raise HTTPException(400, "Plik bez obrazu")
+    bok = min(int(ed._num(body.get("bok"), *KOLOR_BOK, 720)), max(w, h))
+    sw, sh = ed._even(w * bok / max(w, h)), ed._even(h * bok / max(w, h))
+    st = src.stat()
+    klucz = json.dumps([scopes, str(src), st.st_mtime_ns, st.st_size, round(chwila, 3), sw, grade,
+                        await asyncio.to_thread(ed.kolor_klucz, grade)], sort_keys=True)
+    if (hit := _kolor_pamiec(klucz)) is not None:
+        return hit
+    sdr = info.get("sdr") or ""
+    if scopes:
+        vf = await asyncio.to_thread(ed.kolor_scopes_vf, grade, sdr)
+        wyj = ["-filter_complex", vf, "-f", "image2pipe", "-vcodec", "png", "-"]
+    else:
+        lanc = await asyncio.to_thread(ed.kolor_lancuch, grade, sdr, min(sw, sh))
+        vf = ",".join(x for x in (f"scale={sw}:{sh}:flags=area", lanc, "format=yuvj444p") if x)
+        wyj = ["-vf", vf, "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-"]
+    cmd = [t["ffmpeg"], "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "2", "-filter_threads", "2",
+           *(["-ss", f"{chwila:.3f}"] if ed.media_kind(src) == "video" else []), "-i", str(src), "-frames:v", "1", "-an", *wyj]
+    async with _kolor_lekkie:
+        try:
+            code, out, err = await _uruchom(*cmd, timeout=120)
+        except RuntimeError as exc:
+            raise HTTPException(504, f"Klatka: {exc}")
+    if code != 0 or not out:
+        raise HTTPException(500, "Nie udało się policzyć klatki: " + (err.strip().splitlines() or ["ffmpeg"])[-1][:200])
+    return _kolor_pamiec(klucz, out)
+
+
+def kolor_przyblizenie(raw) -> dict | None:
+    """Przybliżenie grade'u dla filtra SVG podglądu przy odtwarzaniu (tablicy 3D nie da się oddać filtrem): krzywa
+    każdego kanału z osi szarości tablicy (9 punktów, jak feFuncX type=table) i nasycenie s macierzy feColorMatrix
+    (saturate) dopasowane najmniejszymi kwadratami do całej tablicy 9³; None = grade nie zmienia koloru punktu."""
+    n = 9
+    lut = ed.kolor_lut(raw, n)
+    if lut is None:
+        return None
+    os_ = [lut[i + n * i + n * n * i] for i in range(n)]
+    kr = [[round(p[q], 4) for p in os_] for q in range(3)]
+
+    def krzywa(tab, v):
+        x = v * (n - 1)
+        i = min(n - 2, int(x))
+        return tab[i] + (tab[i + 1] - tab[i]) * (x - i)
+    licz = mian = 0.0
+    for b in range(n):
+        for g in range(n):
+            for r in range(n):
+                c = [krzywa(kr[q], v / (n - 1)) for q, v in enumerate((r, g, b))]
+                y = 0.213 * c[0] + 0.715 * c[1] + 0.072 * c[2]
+                cel = lut[r + n * g + n * n * b]
+                licz += sum((cel[q] - y) * (c[q] - y) for q in range(3))
+                mian += sum((c[q] - y) ** 2 for q in range(3))
+    s = min(2.5, max(0.0, licz / mian)) if mian > 1e-9 else 1.0
+    return {"r": kr[0], "g": kr[1], "b": kr[2], "s": round(s, 4)}
+
+
+@router.get("/edit/kolor-looki")
+async def edit_kolor_looki():
+    """Looki do strony koloru (nazwa, do czego, siła i wykończenie z przepisu) i czy działa pomiar (kolor.py z numpy)."""
+    looki = await asyncio.to_thread(_kolor_looki)
+    narz = await _kolor_narzedzia()
+    return {"looki": looki, "pomiar": not isinstance(narz, str), "powod": narz if isinstance(narz, str) else None}
+
+
+@router.post("/edit/kolor-klatka")
+async def edit_kolor_klatka(request: Request):
+    """{src, t, grade, bok}: klatka klipu po grade (JPEG) do „przed i po” i miniatur looków."""
+    return Response(content=await _kolor_obraz(await request.json(), False), media_type="image/jpeg",
+                    headers={"Cache-Control": "no-store"})
+
+
+@router.post("/edit/kolor-scopes")
+async def edit_kolor_scopes(request: Request):
+    """{src, t, grade}: PNG 1280×720 (klatka, waveform, parade RGB, wektoroskop) z edytor.kolor_scopes_vf."""
+    return Response(content=await _kolor_obraz(await request.json(), True), media_type="image/png",
+                    headers={"Cache-Control": "no-store"})
+
+
+@router.post("/edit/kolor-przyblizenie")
+async def edit_kolor_przyblizenie(request: Request):
+    """{grade}: krzywe kanałów i nasycenie dla filtra SVG podglądu przy odtwarzaniu (kolor_przyblizenie)."""
+    body = await request.json()
+    return {"przyblizenie": await asyncio.to_thread(kolor_przyblizenie, _kolor_grade(body.get("grade")))}
+
+
+@router.post("/edit/kolor-pomiar")
+async def edit_kolor_pomiar(request: Request):
+    """{src, in, out, grade, sasiad?}: liczby klatek klipu przed i po grade (kolor.pomiar: twarz, skóra, przepalenia,
+    czernie) z progami kolor.PROGI; `sasiad` = poprzednie ujęcie po jego grade (skok między ujęciami)."""
+    body = await request.json()
+    zad = {"rodzaj": "pomiar", "klip": _kolor_klip(body)}
+    if isinstance(body.get("sasiad"), dict):
+        zad["sasiad"] = _kolor_klip(body["sasiad"])
+    klucz = json.dumps([zad, *(Path(u["src"]).stat().st_mtime_ns for u in (zad["klip"], zad.get("sasiad")) if u)], sort_keys=True)
+    if klucz not in _kolor_pomiary:
+        if len(_kolor_pomiary) > 128:
+            _kolor_pomiary.clear()
+        _kolor_pomiary[klucz] = await _kolor_zadanie(zad, timeout=300)
+    return _kolor_pomiary[klucz]
+
+
+@router.post("/edit/kolor-auto")
+async def edit_kolor_auto(request: Request):
+    """„Auto” koloru klipu: `kolor.py auto` (ekspozycja, balans, kontrast, gęstość; krok zostaje tylko z lepszą liczbą)
+    na grade klipu bez pól, które Auto liczy od nowa; look, krzywe i wykończenie zostają. Bez Pythona z numpy stara
+    droga: signalstats na ~12 klatkach → suwaki jasności, kontrastu i nasycenia (edytor.kolor_z_pomiaru)."""
+    import uuid
+
+    body = await request.json()
+    klip = _kolor_klip(body)
+    t = ed.tools()
+    if not t["ffmpeg"]:
+        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+    narz = await _kolor_narzedzia()
+    if isinstance(narz, str):
+        src = Path(klip["src"])
+        code, log = await _proc(*ed.kolor_pomiar_cmd(src, klip["od"], klip["do"], t["ffmpeg"], sdr=_probe(src).get("sdr", "")),
+                                timeout=180)
+        wynik = ed.kolor_z_pomiaru(log) if code == 0 else None
+        if not wynik:
+            raise HTTPException(500, "Nie udało się zmierzyć klatek klipu")
+        baza = {k: v for k, v in (klip["grade"] or {}).items() if k not in ed.KOLOR_SUWAKI or k == "temperature"}
+        return {**wynik, "color": ed.kolor_norm({**baza, **(wynik["color"] or {})}), "droga": "signalstats", "powod": narz}
+    py, skrypt = narz
+    baza = {k: v for k, v in (klip["grade"] or {}).items() if k not in KOLOR_AUTO_POLA}
+    wyj = core.JARVO_DIR / "state" / "edytor" / f"kolor-auto-{uuid.uuid4().hex[:12]}.json"
+    wyj.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        async with _kolor_ciezkie:
+            try:
+                code, err = await _proc(py, str(skrypt), "auto", klip["src"], "--od", f"{klip['od']:.3f}", "--do", f"{klip['do']:.3f}",
+                                        "--grade", json.dumps(baza, ensure_ascii=False), "-o", str(wyj), timeout=300)
+            except RuntimeError as exc:
+                raise HTTPException(504, f"Auto: {exc}")
+        if code != 0 or not wyj.is_file():
+            raise HTTPException(502, (err.strip().splitlines() or ["kolor.py auto: błąd"])[-1][:300])
+        wynik = json.loads(wyj.read_text(encoding="utf-8"))
+    finally:
+        wyj.unlink(missing_ok=True)
+    return {"color": ed.kolor_norm(wynik.get("grade")), "przed": wynik.get("przed"), "po": wynik.get("po"),
+            "kroki": wynik.get("kroki") or [], "skora_uwaga": wynik.get("skora_uwaga"), "droga": "kolor.py"}
+
+
+@router.post("/edit/kolor-dopasuj")
+async def edit_kolor_dopasuj(request: Request):
+    """{wzor: klip, ujecia: [{id, src, in, out, grade}], sila}: ujęcia do zaznaczonego (kolor.dopasuj: ekspozycja,
+    balans, kontrast, gęstość, każda zmiana zostaje tylko, gdy zbliża liczbę do wzorca); grade ujęcia jest bazą."""
+    body = await request.json()
+    uj = body.get("ujecia") if isinstance(body.get("ujecia"), list) else []
+    if not uj or len(uj) > KOLOR_UJEC_MAX:
+        raise HTTPException(400, f"Od 1 do {KOLOR_UJEC_MAX} ujęć do dopasowania")
+    zad = {"rodzaj": "dopasuj", "wzor": _kolor_klip(body.get("wzor")), "sila": ed._num(body.get("sila"), 0.1, 1, 0.7),
+           "ujecia": [{"id": str(u.get("id") or ""), **_kolor_klip(u)} for u in uj if isinstance(u, dict)]}
+    wynik = await _kolor_zadanie(zad, timeout=120 + 60 * len(zad["ujecia"]))
+    return {"wzor": wynik.get("wzor"), "progi": wynik.get("progi"),
+            "ujecia": [{"id": u["id"], "grade": ed.kolor_norm(u.get("grade")), "kroki": u.get("kroki") or [],
+                        "przed": u.get("przed"), "po": u.get("po")} for u in wynik.get("ujecia") or []]}
+
+
+@router.post("/edit/kolor-naucz")
+async def edit_kolor_naucz(request: Request):
+    """{path, src, in, out, nazwa}: look nauczony z filmu z katalogu edytowanego filmu (`kolor.py naucz`: statystyki
+    jasności i barwy cieni, środka i świateł) → biblioteka looków użytkownika; wynik to wpis looku i nowa lista."""
+    body = await request.json()
+    film = _film(str(body.get("path") or ""))
+    klip = _kolor_klip(body, z_gradem=False)
+    if Path(klip["src"]).parent != film.parent:
+        raise HTTPException(400, "Wzorzec musi leżeć w katalogu filmu")
+    import unicodedata
+    surowa = str(body.get("nazwa") or Path(klip["src"]).stem).lower().replace("ł", "l")
+    surowa = unicodedata.normalize("NFKD", surowa).encode("ascii", "ignore").decode()
+    nazwa = re.sub(r"[^a-z0-9]+", "-", surowa).strip("-")[:40].strip("-")
+    if not nazwa:
+        raise HTTPException(400, "Podaj nazwę looku (litery i cyfry)")
+    narz = await _kolor_narzedzia()
+    if isinstance(narz, str):
+        raise HTTPException(503, f"Nauka looku niedostępna: {narz}")
+    py, skrypt = narz
+    kat = _kolor_looki_wlasne()
+    kat.mkdir(parents=True, exist_ok=True)
+    async with _kolor_ciezkie:
+        try:
+            code, err = await _proc(py, str(skrypt), "naucz", klip["src"], "--nazwa", nazwa, "--od", f"{klip['od']:.3f}",
+                                    "--do", f"{klip['do']:.3f}", "-o", str(kat), timeout=300)
+        except RuntimeError as exc:
+            raise HTTPException(504, f"Nauka looku: {exc}")
+    if code != 0 or not (kat / f"{nazwa}.json").is_file():
+        raise HTTPException(502, (err.strip().splitlines() or ["kolor.py naucz: błąd"])[-1][:300])
+    looki = await asyncio.to_thread(_kolor_looki)
+    plik = (kat / f"{nazwa}.json").resolve()
+    look = next((x for x in looki if (p := ed.kolor_look_plik(x["nazwa"])) is not None and p.resolve() == plik), None)
+    return {"look": look, "looki": looki}
 
 
 def _glos_body(body: dict) -> tuple[Path, float, float]:
@@ -613,18 +968,18 @@ async def edit_srt(path: str):
     return {"captions": ed.parse_srt(p.read_text(encoding="utf-8", errors="replace"))}
 
 
-async def _proc(*args: str, timeout: float = 3600) -> tuple[int, str]:
-    """Program (ffmpeg, jarvo-stt, film.py) w wątku (przenosne.uruchom: także na Windows) → (kod, stderr). Na Windows
-    program dostaje zaraz po starcie własny Job Object (edytor.przypnij_drzewo): limit czasu i przerwana trasa kończą
-    całe drzewo (lektor: launcher venvu → python film.py → jarvo-tts i jarvo-stt z Pythonem), a padnięty albo
-    zrestartowany panel zamyka uchwyt zadania razem z programami. Poza Windows bez zmian (kill programu)."""
+async def _uruchom(*args: str, timeout: float = 3600) -> tuple[int, bytes, str]:
+    """Program (ffmpeg, jarvo-stt, film.py, kolor.py) w wątku (przenosne.uruchom: także na Windows) → (kod, stdout,
+    stderr). Na Windows program dostaje zaraz po starcie własny Job Object (edytor.przypnij_drzewo): limit czasu
+    i przerwana trasa kończą całe drzewo (lektor: launcher venvu → python film.py → jarvo-tts i jarvo-stt z Pythonem),
+    a padnięty albo zrestartowany panel zamyka uchwyt zadania razem z programami. Poza Windows bez zmian (kill programu)."""
     uruchomione = []
 
     def start(proc) -> None:
         uruchomione.append(proc)
         ed.przypnij_drzewo(proc)
     try:
-        code, _out, err = await przenosne.uruchom(args, timeout=timeout, przy_starcie=start)
+        code, out, err = await przenosne.uruchom(args, timeout=timeout, przy_starcie=start)
     except asyncio.TimeoutError:
         for proc in uruchomione:                 # przenosne zabił sam program: wnuki (jarvo-tts, Python) też
             ed.zabij_drzewo(proc)
@@ -633,7 +988,13 @@ async def _proc(*args: str, timeout: float = 3600) -> tuple[int, str]:
         for proc in uruchomione:
             ed.zabij_drzewo(proc)
         raise
-    return code, err.decode("utf-8", "replace")
+    return code, out or b"", err.decode("utf-8", "replace")
+
+
+async def _proc(*args: str, timeout: float = 3600) -> tuple[int, str]:
+    """_uruchom bez wyjścia programu: (kod, stderr)."""
+    code, _out, err = await _uruchom(*args, timeout=timeout)
+    return code, err
 
 
 async def _run_speech(job: dict, src: Path) -> None:

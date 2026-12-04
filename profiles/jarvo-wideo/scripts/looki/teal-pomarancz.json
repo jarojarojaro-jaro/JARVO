@@ -1,0 +1,15 @@
+{
+ "do_czego": "Sport, miasto, wieczór: turkusowe cienie i bursztynowe światła, mocny kontrast, skóra zostaje skórą.",
+ "sila": 0.6,
+ "wykonczenie": {"poswiata": 0.25, "winieta": 0.45},
+ "grade": {
+  "cienie": [-0.03, 0.008, 0.03],
+  "srodek": [0.98, 1.0, 1.02],
+  "swiatla": [1.11, 1.0, 0.85],
+  "krzywe": {"master": [[0, 0.025], [0.1, 0.068], [0.25, 0.19], [0.5, 0.485], [0.75, 0.81], [0.9, 0.935], [1, 0.98]]},
+  "odcienie": {"zielen": -40, "zolc": -18, "turkus": 20, "czerwien": -12},
+  "gestosc": 26,
+  "vibrance": 10,
+  "skora": 0.7
+ }
+}

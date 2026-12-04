@@ -131,8 +131,35 @@ const liveApi = {
     const res = await rawFetch(`${API_ROOT}/edit/wyodrebnij`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, src }) });
     return res.json();
   },
-  async editKolorAuto(src, inn, out) {
-    const res = await rawFetch(`${API_ROOT}/edit/kolor-auto`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src, in: inn, out }) });
+  // strona koloru (hq/plugin/plugin_api.py „edytor: strona koloru”): klatki i scopes po grade, przybliżenie podglądu,
+  // pomiar, Auto, dopasowanie ujęć i nauka looku (kolor.py Wideografa)
+  editKolorLooki: () => jsonFetch(`${API_ROOT}/edit/kolor-looki`),
+  async editKolorKlatka(body) {
+    const res = await rawFetch(`${API_ROOT}/edit/kolor-klatka`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return res.blob();
+  },
+  async editKolorScopes(body) {
+    const res = await rawFetch(`${API_ROOT}/edit/kolor-scopes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return res.blob();
+  },
+  async editKolorPrzyblizenie(grade) {
+    const res = await rawFetch(`${API_ROOT}/edit/kolor-przyblizenie`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ grade }) });
+    return res.json();
+  },
+  async editKolorPomiar(body) {
+    const res = await rawFetch(`${API_ROOT}/edit/kolor-pomiar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return res.json();
+  },
+  async editKolorAuto(body) {
+    const res = await rawFetch(`${API_ROOT}/edit/kolor-auto`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return res.json();
+  },
+  async editKolorDopasuj(body) {
+    const res = await rawFetch(`${API_ROOT}/edit/kolor-dopasuj`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return res.json();
+  },
+  async editKolorNaucz(body) {
+    const res = await rawFetch(`${API_ROOT}/edit/kolor-naucz`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     return res.json();
   },
   // czysty głos klipu albo audio: tło nagrania i poziom „Auto”, odsłuch 8 s po czyszczeniu (edytor.glos_filter)

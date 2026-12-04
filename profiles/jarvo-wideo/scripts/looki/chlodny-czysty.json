@@ -1,0 +1,14 @@
+{
+ "do_czego": "Technologia, produkt, biuro: neutralna biel, chłodne cienie, czysty kontrast bez ocieplenia.",
+ "sila": 0.6,
+ "wykonczenie": {"winieta": 0.2},
+ "grade": {
+  "cienie": [-0.012, 0.0, 0.016],
+  "swiatla": [0.975, 1.0, 1.035],
+  "krzywe": {"master": [[0, 0.012], [0.25, 0.215], [0.5, 0.5], [0.75, 0.795], [1, 0.985]]},
+  "odcienie": {"zolc": -22, "pomarancz": -8, "zielen": -25},
+  "gestosc": 10,
+  "vibrance": 12,
+  "skora": 0.75
+ }
+}

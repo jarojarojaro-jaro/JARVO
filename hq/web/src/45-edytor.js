@@ -762,7 +762,7 @@ function VideoEditor({ path, onClose }) {
   const openFile = React.useContext(FileCtx);
   const [info, setInfo] = useState(null);
   const [err, setErr] = useState(null);
-  const [kolorBusy, setKolorBusy] = useState(false);   // „Auto” koloru klipu: pomiar klatek na serwerze
+  const [kolorId, setKolorId] = useState(null);         // strona koloru: id klipu (KolorStrona w 49-kolor.js)
   const [glosBusy, setGlosBusy] = useState("");         // czysty głos: "auto" (pomiar tła) albo "gra" (odsłuch)
   const glosAudio = useRef(null);
   const [meta, setMeta] = useState({});
@@ -926,6 +926,10 @@ function VideoEditor({ path, onClose }) {
   const ppsRef = useRef(pps);
   ppsRef.current = pps;
   const player = usePlayer(p || { clips: [], texts: [], audio: [] }, meta, onTick);
+  // przybliżenie koloru z serwera (kolorFiltr w 49-kolor.js) przyszło: warstwy i kanwy rysują się na nowo
+  const kolorOdswiez = useRef(null);
+  kolorOdswiez.current = () => { player.render(tRef.current); drawBlur(); drawOverlay(); };
+  useEffect(() => kolorSluchaj(() => kolorOdswiez.current()), []);
   // element (wideo albo obraz) z klatką odcinka seg: jego warstwa, a gdy jeszcze się nie wczytał, bieżąca
   const elSeg = (seg) => {
     const S = player.st.current, k = [0, 1].find((j) => S.seg[j] && S.seg[j].c.id === seg.c.id);
@@ -1987,40 +1991,17 @@ function VideoEditor({ path, onClose }) {
   </div>`;
   };
 
-  // Kolor klipu (jak „Dopasuj” i „Filtry” w CapCut): styl, cztery suwaki, Auto z pomiaru klatek, ten sam kolor na
-  // wszystkie klipy. Przepis w 49-kolor.js; eksport liczy go tak samo (edytor.kolor_filter), Wideograf: projekt.py kolor.
-  async function kolorAuto(c) {
-    setKolorBusy(true);
-    try {
-      const r = await api.editKolorAuto(c.src, c.in, c.out);
-      if (!r || r.detail || r.error) throw new Error((r && (r.detail || r.error)) || "Auto");
-      // jak projekt.py kolor --auto: styl zostaje, suwaki z pomiaru
-      const auto = kolorNorm(r.color || {}) || {};
-      upd("clip", c.id, (x) => ({ color: kolorNorm({ look: (x.color || {}).look, ...auto }) || undefined }));
-      const zm = ED_KOLOR_SUWAKI.filter(([k]) => auto[k]).map(([k, pl, en]) => `${L(pl, en).toLowerCase()} ${auto[k] > 0 ? "+" : ""}${auto[k]}`);
-      setToast(zm.length ? `Auto: ${zm.join(", ")}` : L("Auto: obraz jest dobrze naświetlony, suwaki bez korekty.", "Auto: the image is well exposed, sliders left at zero."));
-      setTimeout(() => setToast(""), 6000);
-    } catch (e) { alert(e.message || String(e)); }
-    finally { setKolorBusy(false); }
-  }
+  // Kolor klipu: strona koloru (49-kolor.js KolorStrona) z lookami, korektą, kołami, krzywymi i wykończeniem; eksport
+  // liczy grade tym samym torem (edytor.kolor_filter), Wideograf: projekt.py kolor i kolor.py.
+  const kolorOtworz = (c) => { player.stop(); setSel({ type: "clip", id: c.id }); setKolorId(c.id); };
   const kolorTools = (c) => {
-    const k = kolorNorm(c.color) || {};
-    const setK = (patch, lv) => upd("clip", c.id, (x) => ({ color: kolorNorm({ ...(x.color || {}), ...patch }) || undefined }), lv);
-    const styl = (look) => upd("clip", c.id, { color: look ? kolorNorm({ look, ...kolorDomyslne(look) }) : undefined });
-    const doWszystkich = () => H.apply((P) => ({ ...P, clips: P.clips.map((x) => ({ ...x, color: c.color ? { ...c.color } : undefined })) }));
-    return html`<div class="thq-ed-field"><span>${L("Styl koloru", "Color look")}</span><div class="thq-ed-trgrid thq-ed-kolory">
-        <button type="button" class=${cx(!k.look && "is-on")} onClick=${() => styl(null)}><span class="thq-ed-kolprob"></span><small>${L("Brak", "None")}</small></button>
-        ${ED_KOLOR_NAZWY.map(([key, pl, en]) => html`<button type="button" key=${key} class=${cx(k.look === key && "is-on")} onClick=${() => styl(key)}>
-          <span class="thq-ed-kolprob" style=${{ filter: kolorFiltr({ color: { look: key, ...kolorDomyslne(key) } }) }}></span><small>${L(pl, en)}</small></button>`)}
-      </div></div>
-      ${ED_KOLOR_SUWAKI.map(([key, pl, en]) => html`<label key=${key}>${L(pl, en)} · ${(k[key] || 0) > 0 ? "+" : ""}${k[key] || 0}
-        <input type="range" min="-100" max="100" step="1" value=${k[key] || 0} onInput=${(e) => setK({ [key]: +e.target.value }, true)} onChange=${H.commit}/></label>`)}
-      <div class="thq-ed-acts">
-        ${act("spark", kolorBusy ? L("Mierzę…", "Measuring…") : L("Auto", "Auto"), () => kolorAuto(c), { disabled: kolorBusy,
-          title: L("Delikatna korekta z pomiaru klatek: ciemny obraz jaśniej, płaski z kontrastem, wyblakły z kolorem", "A gentle fix measured from the frames: dark gets brighter, flat gets contrast, washed-out gets color") })}
-        ${act("copy", L("Na wszystkie klipy", "Apply to all clips"), doWszystkich, { disabled: p.clips.length < 2 })}
-        ${c.color && act("reset", L("Bez korekty", "Reset"), () => upd("clip", c.id, { color: undefined }))}
-      </div>`;
+    const k = kolorNorm(c.color);
+    const opis = !k ? L("bez koloru", "no color") : [kolorObj(k.look) ? `look ${k.look.nazwa.split("/").pop().replace(/\.json$/, "")} ${Math.round(k.look.sila * 100)}%`
+      : k.look ? `${L("styl", "style")} ${k.look}` : "", Object.keys(k).filter((x) => x !== "look").length ? L("korekta", "correction") : ""].filter(Boolean).join(" · ");
+    return html`<div class="thq-ed-field"><span>${L("Kolor", "Color")} · ${opis}</span>
+      <div class="thq-ed-acts">${act("kolor", L("Otwórz kolor", "Open color"), () => kolorOtworz(c), { on: !!k,
+        title: L("Looki, korekta, koła, krzywe, wykończenie, przed i po", "Looks, correction, wheels, curves, finish, before and after") })}
+        ${c.color && act("reset", L("Bez korekty", "Reset"), () => upd("clip", c.id, { color: undefined }))}</div></div>`;
   };
 
   // Czysty głos klipu albo audio (edytor.glos_filter): lekko = dudnienie i wyrównanie, średnio = też odszumianie
@@ -2553,6 +2534,19 @@ function VideoEditor({ path, onClose }) {
     }}/>`;
   const exportBtn = html`<button type="button" class="thq-ed-btn is-main" disabled=${running || !info.ffmpeg} onClick=${doExport}
     title=${info.ffmpeg ? L("Zapisz nową wersję filmu (oryginał zostaje)", "Save a new version (the original stays)") : L("Brak ffmpeg w kontenerze", "ffmpeg is missing in the container")}>${L("Eksportuj", "Export")}</button>`;
+  // strona koloru nad edytorem (edytor pod spodem żyje dalej): prośba do agenta i eksport pokazują się na niej
+  const kolorKlip = kolorId && p.clips.find((x) => x.id === kolorId);
+  const kolorStrona = kolorKlip && html`<${KolorStrona} P=${p} c=${kolorKlip} path=${path} mobile=${mobile} tOs=${t} media=${media} meta=${meta}
+    strips=${strips} saved=${saved} eksport=${exportBtn} agentOn=${!!ask} onAgent=${() => setAsk(ask ? null : { text: "", reply: "", busy: false })}
+    onClose=${() => setKolorId(null)}
+    onWybierz=${(id) => {
+      setSel({ type: "clip", id }); setKolorId(id);
+      const s = segs.find((x) => x.c.id === id), m = s && s.start + (s.end - s.start) / 2;
+      if (s) { setT(m); player.seek(m); }        // klatki strony koloru od razu ze środka ujęcia, podgląd dociąga w tle
+    }}
+    ustaw=${(id, fn, lv) => upd("clip", id, (x) => ({ color: kolorNorm(fn(x.color)) || undefined }), lv)}
+    ustawWiele=${(fn, lv) => (lv ? H.live : H.apply)((P) => ({ ...P, clips: P.clips.map((x) => ({ ...x, color: kolorNorm(fn(x)) || undefined })) }))}
+    commit=${H.commit} onTnij=${split} onNapis=${() => { setKolorId(null); addText(); }} dodatki=${html`${askBox}${exportBox}`}/>`;
 
   // ---- telefon: układ jak w CapCut
   if (mobile) {
@@ -2581,7 +2575,7 @@ function VideoEditor({ path, onClose }) {
         c.kind !== "image" && [c.muted ? "mute" : "volume", L("Głośność", "Volume"), "clip:glos"],
         c.kind !== "image" && ["extract", L("Wyodrębnij", "Extract"), () => wyodrebnijKlip(c), !mozeWyodrebnic(c)],
         ["crop", L("Kadr", "Framing"), "clip:kadr"],
-        ["kolor", L("Kolor", "Color"), "clip:kolor"],
+        ["kolor", L("Kolor", "Color"), () => kolorOtworz(c)],
         ujZakres(p, c) && ["sliders", L("Ujęcie", "Shot"), () => { player.stop(); setUjecie(c.id); }, Math.abs((c.speed || 1) - 1) > 1e-6],
         p.clips[p.clips.length - 1].id !== c.id && ["trans", L("Przejście", "Transition"), () => { setSel({ type: "tr", id: c.id }); setTool("tr"); }],
         ["copy", L("Duplikuj", "Duplicate"), duplicate],
@@ -2616,7 +2610,7 @@ function VideoEditor({ path, onClose }) {
         <button type="button" class=${cx("thq-ed-pill", ask && "is-on")} onClick=${() => setAsk(ask ? null : { text: "", reply: "", busy: false })} aria-label=${L("Poproś agenta", "Ask the agent")}>${ED_ICON.spark}<span>${L("Agent", "Agent")}</span></button>
         ${exportBtn}
       </header>
-      ${askBox}${banner}
+      ${!kolorStrona && askBox}${banner}
       <section class="thq-ed-stage-wrap">${stage}</section>
       <div class="thq-ed-transport">
         <span class="thq-ed-time"><span ref=${timeRef}>${edTC(t)}</span><span class="thq-ed-dur"> / ${edTC(total)}</span></span>
@@ -2637,7 +2631,7 @@ function VideoEditor({ path, onClose }) {
           class=${cx(typeof fn === "string" && tool === fn && "is-on", bad && "is-bad")}
           onClick=${() => (typeof fn === "string" ? setTool(tool === fn ? null : fn) : fn())}>${ED_ICON[ic]}<span>${label}</span></button>`)}</div>
       </nav>` : html`<nav class="thq-ed-nav">${TOOLS.map(([k2, label]) => html`<button type="button" key=${k2} class=${cx(tool === k2 && "is-on")} onClick=${() => openTool(k2)}>${ED_ICON[k2]}<span>${label}</span></button>`)}</nav>`}
-      ${exportBox}${ujecieBox}
+      ${!kolorStrona && exportBox}${ujecieBox}${kolorStrona}
     </div>`;
   }
 
@@ -2669,7 +2663,7 @@ function VideoEditor({ path, onClose }) {
       <button type="button" class=${cx("thq-ed-pill", ask && "is-on")} onClick=${() => setAsk(ask ? null : { text: "", reply: "", busy: false })}>${ED_ICON.spark}<span>${L("Poproś agenta", "Ask the agent")}</span></button>
       ${exportBtn}
     </header>
-    ${askBox}${banner}
+    ${!kolorStrona && askBox}${banner}
     <div class="thq-ed-body">
       <aside class="thq-ed-side">
         <div class="thq-ed-tabs">
@@ -2707,7 +2701,7 @@ function VideoEditor({ path, onClose }) {
       <button type="button" class="thq-ed-ico is-sm" onClick=${() => setPps((x) => clamp(x * 1.4, 4, 400))} aria-label=${L("Przybliż", "Zoom in")} title=${L("Przybliż", "Zoom in")}>${ED_ICON.plus}</button>
     </div>
     ${timeline}
-    ${exportBox}${ujecieBox}
+    ${!kolorStrona && exportBox}${ujecieBox}${kolorStrona}
   </div>`;
 }
 
