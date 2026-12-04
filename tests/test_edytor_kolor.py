@@ -36,7 +36,7 @@ def test_przepis_ten_sam_w_podgladzie():
     prog = (f"const K = {json.dumps(KOLORY)}; console.log(JSON.stringify({{n: K.map(kolorNorm), t: K.map(kolorTabele), "
             f"d: {json.dumps(list(ed.KOLOR_STYLE))}.map(kolorDomyslne), style: ED_KOLOR_STYLE, "
             f"suwaki: ED_KOLOR_SUWAKI.map(([k]) => k), m: kolorMacierz(0.7)}}));")
-    r = subprocess.run(["node", "-e", JS + "\n" + prog], capture_output=True, text=True)
+    r = subprocess.run(["node", "-"], input=JS + "\n" + prog, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     js = json.loads(r.stdout)
     assert js["style"] == ed.KOLOR_STYLE and js["suwaki"] == list(ed.KOLOR_SUWAKI)
@@ -77,7 +77,7 @@ def test_grade_ten_sam_w_js_i_pythonie():
             "t: K.map(kolorTabele), w: ED_KOLOR_WEJSCIA, l: ED_KOLOR_LICZBY, tr: ED_KOLOR_TROJKI, kr: ED_KOLOR_KRZYWE, "
             "km: ED_KOLOR_KRZYWA_MAX, o: ED_KOLOR_ODCIENIE, wy: ED_KOLOR_WYKONCZENIE, s: ED_KOLOR_LOOK_SILA, "
             "r: [[0.03125, 4], [0.0625, 3], [0.125, 2], [2.5, 0], [-0.03125, 4], [1.00005, 4], [0.1875, 3], [0.15, 1]].map(([x, d]) => kolorRound(x, d))}));")
-    r = subprocess.run(["node", "-e", JS + "\n" + prog], capture_output=True, text=True)
+    r = subprocess.run(["node", "-"], input=JS + "\n" + prog, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     js = json.loads(r.stdout)
     py = [ed.kolor_norm(k) for k in GRADES]
@@ -101,7 +101,7 @@ def test_kola_i_krzywa_strony_koloru():
             "const out = {}; for (const pole of ['cienie', 'srodek', 'swiatla']) out[pole] = P.map(([x, y, j]) => {"
             "const v = kolorKoloNa(pole, x, y, j); return [v, kolorKoloZ(pole, v)]; });"
             f"out.k = kolorKrzywaTab({json.dumps(pts)}, 64); console.log(JSON.stringify(out));")
-    r = subprocess.run(["node", "-e", JS + "\n" + prog], capture_output=True, text=True)
+    r = subprocess.run(["node", "-"], input=JS + "\n" + prog, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     js = json.loads(r.stdout)
     wej = [[0.5, 0.2, 0.3], [-0.4, -0.3, -0.4], [0, 0.5, 0.4], [0, 0, 0], [0.45, -0.1, -0.5]]
