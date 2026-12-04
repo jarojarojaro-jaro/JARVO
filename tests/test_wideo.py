@@ -2361,3 +2361,70 @@ def test_glos_lokalny_w_edytorze_hq():
     js = (REPO / "hq" / "web" / "src" / "44-audio.js").read_text(encoding="utf-8")
     lista = re.search(r"const AUDIO_GLOSY = \[(.*?)\];", js, re.S).group(1)
     assert sorted(re.findall(r'\["([\w-]+)",', lista)) == sorted(ed.GLOSY)
+
+
+# ------------------------------------------------------------------ tor nagrań: przeglądarka renderu, napisy w strefach
+
+@pytest.mark.skipif(os.name != "posix", reason="gniazdo unix Chrome tylko na POSIX")
+def test_katalog_przegladarki_krotki_przy_dlugim_tmpdir(tmp_path, monkeypatch):
+    dlugi = tmp_path / ("katalog-zadania-" * 6) / "workspaces" / "t_d9f814cb" / "tmp"
+    dlugi.mkdir(parents=True)
+    assert len(f"{dlugi}/com.google.Chrome.XXXXXX/SingletonSocket") > wl.GNIAZDO_MAX     # tak padał projekt.py render
+    for xdg in (os.environ.get("XDG_RUNTIME_DIR", ""), str(dlugi)):                       # za długi XDG: /tmp
+        monkeypatch.setattr(wl, "_KATALOG_PRZEGLADARKI", [])
+        env = wl.env_przegladarki({"TMPDIR": str(dlugi), "XDG_RUNTIME_DIR": xdg, "PATH": "/usr/bin"})
+        kat = env["TMPDIR"]
+        try:
+            assert Path(kat).is_dir() and not kat.startswith(str(dlugi)) and env["PATH"] == "/usr/bin"
+            assert len(f"{kat}/com.google.Chrome.XXXXXX/SingletonSocket") <= wl.GNIAZDO_MAX
+            assert wl.katalog_przegladarki() == kat                                       # jeden na proces
+        finally:
+            shutil.rmtree(kat, ignore_errors=True)
+
+
+@needs_ffmpeg
+def test_qa_napis_w_strefie_interfejsu_to_blad(tmp_path):
+    pytest.importorskip("numpy")
+    wl.dopisz_kontrole(tmp_path / "kontrola.json", "ciecie", {"ok": True})
+    for y, w_strefie in ((800, True), (480, False)):          # 540×960: dolna strefa TikToka od y 718
+        f = tmp_path / f"napis{y}.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x506070:s=540x960:r=24:d=2",
+                        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", "2", "-vf",
+                        f"drawtext=text='NAPISY W STREFIE':fontsize=34:fontcolor=white:borderw=3:bordercolor=black"
+                        f"{wl.drawtext_kroj()}:x=(w-text_w)/2:y={y}", "-threads", "2", "-c:v", "libx264",
+                        "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(f)], check=True)
+        r = qa.check(f, "tiktok", None, False, None)
+        bledy = [e for e in r["bledy"] if e.startswith("napis w strefie")]
+        y0, y1 = r["metryki"]["napisy"]["y"]
+        assert y - 6 <= y0 <= y + 6 and y1 <= y + 40                 # pas tekstu w px filmu
+        if w_strefie:
+            assert len(bledy) == 1 and "dół" in bledy[0] and "granica strefy y 718 px" in bledy[0]
+            bez = qa.check(f, None, None, False, None)                 # bez --platforma: ostrzeżenie
+            assert not [e for e in bez["bledy"] if e.startswith("napis w strefie")]
+            assert [x for x in bez["ostrzezenia"] if x.startswith("napis w strefie interfejsu tiktok")]
+        else:
+            assert bledy == []
+    qa.main([str(f), "--kontrola", str(tmp_path / "kontrola.json")])
+    k = json.loads((tmp_path / "kontrola.json").read_text(encoding="utf-8"))
+    assert k["ciecie"] == {"ok": True} and k["qa"]["plik"] == f.as_posix()
+
+
+def test_montaz_zmniejsz_pod_limit_karta_albo_x264(monkeypatch):
+    assert montaz.kbps_zmniejsz(32.0, mb=8) == round(8 * 8000 * 0.95 / 32 - 128)       # 8 MB na 32 s: 1772 kb/s obrazu
+    assert montaz.kbps_zmniejsz(32.0, mbps=7) == 7000 and montaz.kbps_zmniejsz(32.0, mb=8, audio=False) == 1900
+    with pytest.raises(SystemExit):
+        montaz.kbps_zmniejsz(600.0, mb=5)                                               # za mało na obraz
+    ed = montaz.wl.ed
+    monkeypatch.setattr(ed, "koder_wideo", lambda *a, **k: ed.Koder("vaapi", ["-vaapi_device", "/dev/dri/renderD128"],
+                                                                      [], ed.VAAPI_KONIEC))
+    cmd = montaz.polecenie_zmniejsz(Path("film.mp4"), Path("maly.mp4"), 1772, True)
+    assert cmd[:4] == ["ffmpeg", "-y", "-vaapi_device", "/dev/dri/renderD128"] and "libx264" not in cmd
+    assert cmd[cmd.index("-c:v") + 1] == "h264_vaapi" and cmd[cmd.index("-rc_mode") + 1] == "VBR"
+    assert cmd[cmd.index("-b:v") + 1] == cmd[cmd.index("-maxrate") + 1] == "1772k" and "hwupload" in cmd[cmd.index("-vf") + 1]
+    assert cmd[cmd.index("-b:a") + 1] == "128k" and cmd[-1] == "maly.mp4"
+    monkeypatch.setattr(ed, "koder_wideo", lambda *a, **k: ed.Koder("cpu", [], []))   # bez karty: x264 jako zapas
+    cmd = montaz.polecenie_zmniejsz(Path("film.mp4"), Path("maly.mp4"), 7000, False)
+    assert cmd[cmd.index("-c:v") + 1] == "libx264" and cmd[cmd.index("-threads") + 1] == ed.THREADS
+    assert cmd[cmd.index("-bufsize") + 1] == "14000k" and "-c:a" not in cmd and "hwupload" not in cmd[cmd.index("-vf") + 1]
+    with pytest.raises(SystemExit):
+        montaz.main(["zmniejsz", "film.mp4", "-o", "maly.mp4"])                          # cel: --mb albo --mbps

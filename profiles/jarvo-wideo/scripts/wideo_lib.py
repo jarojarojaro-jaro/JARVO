@@ -11,6 +11,7 @@ a gdy go brak, doinstalowujemy go tym samym mechanizmem, którego używa narzęd
 from __future__ import annotations
 
 import asyncio
+import atexit
 import contextlib
 import getpass
 import hashlib
@@ -490,6 +491,42 @@ def env_krojow(env: dict | None = None) -> dict:
     return env
 
 
+GNIAZDO_MAX = 107       # ścieżka gniazda unix w Linuksie: 108 bajtów sun_path z zerem na końcu
+_GNIAZDO_CHROME = "/com.google.Chrome.XXXXXX/SingletonSocket"
+_KATALOG_PRZEGLADARKI: list[str] = []
+
+
+def katalog_przegladarki(env: dict | None = None) -> str | None:
+    """Krótki katalog tymczasowy Chrome (jego TMPDIR), jeden na proces, usuwany przy wyjściu: Chrome kładzie gniazdo
+    SingletonSocket w TMPDIR/com.google.Chrome.XXXXXX/, a ścieżka gniazda ma w Linuksie najwyżej 107 znaków, więc
+    TMPDIR katalogu zadania kanbana jej nie mieści. Najpierw $XDG_RUNTIME_DIR, potem /tmp; TMPDIR się nie liczy.
+    Poza POSIX None (bez zmian)."""
+    if os.name != "posix":
+        return None
+    if _KATALOG_PRZEGLADARKI:
+        return _KATALOG_PRZEGLADARKI[0]
+    env = os.environ if env is None else env
+    for baza in (env.get("XDG_RUNTIME_DIR"), "/tmp"):
+        if not baza or not os.path.isdir(baza) or not os.access(baza, os.W_OK):
+            continue
+        if len(os.path.join(baza, "jarvo-chrome-XXXXXXXX")) + len(_GNIAZDO_CHROME) > GNIAZDO_MAX:
+            continue
+        kat = tempfile.mkdtemp(prefix="jarvo-chrome-", dir=baza)
+        atexit.register(shutil.rmtree, kat, True)
+        _KATALOG_PRZEGLADARKI.append(kat)
+        return kat
+    return None
+
+
+def env_przegladarki(env: dict | None = None) -> dict:
+    """Kopia środowiska (domyślnie os.environ) dla Chrome z Playwrighta z TMPDIR na katalog_przegladarki."""
+    env = dict(os.environ if env is None else env)
+    kat = katalog_przegladarki(env)
+    if kat:
+        env["TMPDIR"] = kat
+    return env
+
+
 def pliki_krojow(gruby: bool = False) -> list[Path]:
     """Kroje z polskimi znakami do podpisów (Pillow, drawtext), po kolei, bez pobierania: DejaVu z instalacji Jarva
     (JARVO_FONTY_DEJAVU, każdy system), potem DejaVu z obrazu (Linux), Arial Unicode i Arial z katalogu systemu
@@ -956,6 +993,24 @@ def strefy_ui(w: int, h: int, platforma: str | None = None) -> list[tuple[str, t
             ("lewy margines", (0, y0, w * l, y1)), ("prawy pasek przycisków", (w * (1 - r), y0, w, y1))]
 
 
+NAPIS_ODSTEP = 0.01     # dolna krawędź napisu tyle wysokości kadru nad strefą interfejsu
+
+
+def napisy_w_pionie(w: int, h: int, platforma: str | None = None, kroj: float = 58) -> dict:
+    """Napisy lektora w kadrze pionowym 9:16 nad strefą interfejsu, jedno źródło dla `ciecie.py projekt` i
+    `napisy.py --wypal`: bez platformy najciaśniejsza strefa z STREFY_UI (dół Reels 35%, boki: pasek przycisków
+    TikToka), z platformą jej strefa. Zwraca granicę dolnej strefy (px), najniższy piksel napisu (`dol`, px), środek
+    dwóch wierszy napisu edytora o kroju `kroj` px na 1080 (`y`, 0–1) i szerokość (`maxw`); w innym kadrze {}."""
+    if not strefy_ui(w, h):
+        return {}
+    zestaw = ([STREFY_UI.get(STREFY_PLATFORMY.get(platforma, platforma), STREFY_UI["tiktok"])] if platforma
+              else list(STREFY_UI.values()))
+    granica = h * (1 - max(z[1] for z in zestaw))
+    dol = int(granica - h * NAPIS_ODSTEP)
+    pol = 1.28 * kroj * min(w, h) / 1080        # pół wysokości dwóch wierszy z obrysem (wiersz 1,18 kroju, 44-napisy.js)
+    return {"granica": round(granica), "dol": dol, "y": int((dol - pol) / h * 100) / 100,
+            "maxw": round(1 - 2 * max(max(z[2], z[3]) for z in zestaw), 2)}
+
 def safe_margins(w: int, h: int) -> dict:
     """Marginesy napisów poza strefami interfejsu platform (9:16: nad opisem TikToka, szerszy margines przycisków)."""
     if h > w:   # prawy margines szerszy: pasek przycisków (serce, komentarze, udostępnij)
@@ -981,12 +1036,16 @@ def margines_napisow(w: int, h: int) -> int:
     return int(-(-(h - pas_napisow(w, h)[1] - 1e-6) // 1))
 
 
-def build_ass(w: int, h: int, words: list[Word], style: SubStyle, titles: list[tuple[float, float, str]] | None = None) -> str:
-    """Plik ASS: napisy z czasu słów (karaoke = aktywne słowo w kolorze akcentu) + teksty ekranowe scen."""
+def build_ass(w: int, h: int, words: list[Word], style: SubStyle, titles: list[tuple[float, float, str]] | None = None,
+              dol_px: float | None = None) -> str:
+    """Plik ASS: napisy z czasu słów (karaoke = aktywne słowo w kolorze akcentu) + teksty ekranowe scen. `dol_px`:
+    najniższy piksel napisu na dole z obrysem i cieniem (napisy_w_pionie), zamiast marginesu z safe_margins."""
     portrait = h > w
     size = even(min(w, h) * (0.074 if portrait else 0.058) * style.rozmiar)
     outline = max(2, round(size * 0.075))
     m = safe_margins(w, h)
+    if dol_px is not None:
+        m["dol"] = int(-(-(h - dol_px) // 1)) + outline + max(1, outline // 2)
     align = {"dol": 2, "srodek": 5, "gora": 8}.get(style.pozycja, 2)
     margin_v = m.get(style.pozycja, m["dol"])
     prim, acc, out = hex_to_ass(style.kolor), hex_to_ass(style.akcent), hex_to_ass(style.obrys)
@@ -1097,6 +1156,14 @@ def transcribe_words(media: Path) -> list[Word]:
 def write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+
+
+def dopisz_kontrole(plik: Path, klucz: str, wynik) -> None:
+    """kontrola.json obok filmu: wynik jednego narzędzia pod jego kluczem (`ciecie`, `qa`), reszta pliku zostaje."""
+    plik = Path(plik)
+    d = json.loads(plik.read_text(encoding="utf-8")) if plik.is_file() else {}
+    d[klucz] = wynik
+    write_json(plik, d)
 
 
 def tylko_dla_wlasciciela(plik: Path) -> None:

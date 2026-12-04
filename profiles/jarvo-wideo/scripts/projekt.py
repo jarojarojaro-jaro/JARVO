@@ -1244,7 +1244,8 @@ def strona(plany: list[dict] | None = None):
         nz = None
     exe = nz.wymagaj_przegladarki() if nz else None
     with sync_playwright() as p:
-        browser = p.chromium.launch(**({"executable_path": exe} if exe else {}))
+        import wideo_lib as wl
+        browser = p.chromium.launch(**({"executable_path": exe} if exe else {}), env=wl.env_przegladarki())
         page = browser.new_page()
         page.set_content("<!doctype html><meta charset=utf-8><body></body>")
         page.add_script_tag(content=NAPISY_JS.read_text(encoding="utf-8"))

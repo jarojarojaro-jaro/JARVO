@@ -202,7 +202,7 @@ def ensure_playwright() -> None:
 
 
 def przegladarka(p):
-    return p.chromium.launch(executable_path=nz.wymagaj_przegladarki())
+    return p.chromium.launch(executable_path=nz.wymagaj_przegladarki(), env=wl.env_przegladarki())
 
 
 def widoczne(page) -> list[dict]:

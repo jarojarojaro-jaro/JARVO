@@ -52,6 +52,8 @@ dźwięk). Pliki od użytkownika leżą w `@@INBOX_DIR@@/`, pośrednie w `out/wi
    - Wycinana jest cisza dłuższa niż 0,5 s (`--cisza`), zostaje oddech 250…400 ms.
    - Dubel to fraza, której początek powtarza następna fraza; zostaje ostatnie podejście.
    - „Yyy”, „eee”, „mmm” wycina `--wypelniacze`; bez tej flagi zostają.
+   - Krótkie wtrącenie bez pauzy wśród pojedynczych liter albo liczebników (literowana nazwa jak „Z V E ten” = ZV-E10)
+     zostaje w planie jako decyzja wyłączona z powodem, którą `tekst` pokazuje jako `⟨#id wypelniacz wstrzymany: …⟩`.
    - Każda krawędź leży między słowami, 30…200 ms od zostającego słowa; słowa stykające się dostają krawędź na środku
      przerwy i uwagę „ciasno”.
 5. **Przegląd tekstu:** `ciecie.py tekst out/wideo/<film>/edl.json` → każde słowo jako `N:słowo`, wycięte w
@@ -61,10 +63,11 @@ dźwięk). Pliki od użytkownika leżą w `@@INBOX_DIR@@/`, pośrednie w `out/wi
    - Złe wycięcie: `ciecie.py przywroc edl.json --decyzja 3` albo `--slowa 120-125`.
    - Decyzja z uwagą „ciasno” tnie w ciągłej mowie: odsłuchasz ją w kroku 7.
 6. **Złożenie:** `ciecie.py zloz out/wideo/<film>/edl.json -o out/wideo/<film>/ciecie.mp4`.
-   - Dźwięk jest cięty co do próbki z wyciszeniem 30 ms na każdej krawędzi, obraz co do klatki bez rozjazdu z dźwiękiem.
+   - Granice każdego kawałka leżą na siatce klatek, więc obraz, dźwięk i `ciecie.slowa.json` idą razem bez dryfu, a dźwięk ma wyciszenie 30 ms na każdej krawędzi.
    - Wynik ma `ciecia` (chwile cięć w gotowym pliku), obok leżą `ciecie.slowa.json` (słowa w czasie filmu, do napisów)
      i `ciecie.mowa.json`.
-7. **Kontrola cięć:** `ciecie.py sprawdz out/wideo/<film>/edl.json` (kod 1 = cięcie w słowie albo pyk).
+7. **Kontrola cięć:** `ciecie.py sprawdz out/wideo/<film>/edl.json --kontrola out/wideo/<film>/kontrola.json`
+   (kod 1 = cięcie w słowie, pyk albo dryf dźwięku ponad pół klatki; wynik ląduje w `kontrola.json` pod `ciecie`).
    - `w_slowie` i `pykniecia` muszą być 0; naprawiasz w `edl.json` i składasz od nowa.
    - Jump cut (ten sam kadr po obu stronach) przykrywasz zbliżeniem albo przebitką (`dobor-ujec`).
    - Obraz każdego cięcia: polecenie z pola `obejrzyj` (`krytyka.py ciecia … --czasy …`) i każdy obraz przez
@@ -72,20 +75,27 @@ dźwięk). Pliki od użytkownika leżą w `@@INBOX_DIR@@/`, pośrednie w `out/wi
 8. **Kolor:** skill `kolor` na `ciecie.mp4` (`kolor.py auto`, `kolor.py look`, arkusz przed i po, `kolor.py naloz`
    → `kolor.mp4`). Kolor idzie po cięciu i przed napisami.
 9. **Kadr pod format:** `montaz.py kadr kolor.mp4 -o out/wideo/<film>/pion.mp4 --format 9:16 --x 0.45`
-   (x = środek osoby z przeglądu). Nagranie ekranu, slajdy, dwie osoby w kadrze: `--tryb rozmyte`.
+   (x = środek osoby z przeglądu).
+   - `--tryb rozmyte` bierzesz tylko dla nagrania ekranu i dwóch osób, a przy jednej osobie kadr przycięty z `--x` ze środka twarzy.
 10. **Czysty głos i głośność:** szum, dudnienie albo syczenie → `montaz.py glos <plik> -o <wynik>` (poziom z tła).
     - Muzyka leży 12…15 dB pod mową (`lektor-i-dzwiek`).
     - Na końcu `montaz.py glosnosc <plik> -o <wynik> --lufs -14` (true peak ≤ −1 dBTP).
 11. **Napisy na końcu łańcucha:** popraw pisownię w polu `text` w `ciecie.slowa.json` (nazwy własne, liczby),
     czasy zostają; potem `@@PY@@ "$HERMES_HOME/scripts/napisy.py" <plik> --slowa out/wideo/<film>/ciecie.slowa.json
     --wypal` (skill `napisy`). Kolor, kadr i dźwięk nie zmieniają czasu, więc słowa z `zloz` pasują do filmu.
+    - W pionie napisy same stają nad najciaśniejszą strefą interfejsu (dół Reels), a `--platforma tiktok` daje strefę jednej platformy.
 12. **Kontrola:** `kontrola-wideo` na gotowym pliku: pierwsze i ostatnie 2 s, obie strony każdego cięcia,
-    najmniejszy tekst, `qa_wideo.py <plik> --nagranie --ciecia <lista „ciecia” z zloz>`.
-13. **Projekt edytora:** `ciecie.py projekt out/wideo/<film>/edl.json` → `ciecie.edycja.json` obok `ciecie.mp4`,
-    każdy zostający kawałek nagrania jako klip na osi, decyzje z `edl.json` w polu `ciecia_tekstu`.
-    W zakładce „Mowa” edytora właściciel widzi te wycięcia w tekście: przekreślone słowo wraca dotknięciem, a zaznaczone słowa „Usuń” wycina z osi.
-    Potem `projekt.py kolor ciecie.mp4 --wszystkie --grade <grade.json>` i `projekt.py napisy ciecie.mp4 --karaoke`,
-    żeby właściciel ciął dalej w HQ z tym samym kolorem i napisami.
+    najmniejszy tekst, `qa_wideo.py <plik> --nagranie --platforma <platforma> --ciecia <lista „ciecia” z zloz>
+    --kontrola out/wideo/<film>/kontrola.json`.
+    - Wynik `qa_wideo.py` ląduje w `kontrola.json` pod `qa`, obok wyniku `ciecie.py sprawdz` z kroku 7.
+    - Napis w strefie interfejsu platformy to błąd z liczbami y w px.
+    - Lżejszą wersję do wysyłki robisz `montaz.py zmniejsz <plik> -o <plik>-maly.mp4 --mb <limit>` (albo `--mbps`), które koduje na karcie z obniżonym priorytetem, nigdy surowym `ffmpeg`.
+13. **Projekt edytora:** `ciecie.py projekt out/wideo/<film>/edl.json --format 9:16 --x 0.45 --napisy` (ten sam kadr
+    co film) → `ciecie.edycja.json` obok `ciecie.mp4`, każdy zostający kawałek nagrania jako klip na osi, napisy
+    karaoke z poprawionego `ciecie.slowa.json` nad strefą interfejsu, decyzje z `edl.json` w polu `ciecia_tekstu`.
+    - Gotowy film to wynik toru, a projekt edytora idzie obok bez renderu, bo do jego odbioru wystarcza `projekt.py sprawdz ciecie.mp4`.
+    - W zakładce „Mowa” edytora właściciel widzi te wycięcia w tekście: przekreślone słowo wraca dotknięciem, a zaznaczone słowa „Usuń” wycina z osi.
+    - Potem `projekt.py kolor ciecie.mp4 --wszystkie --grade <grade.json>`, żeby właściciel ciął dalej w HQ z tym samym kolorem.
 
 ## Wypalone napisy w nagraniu
 Nagranie z wypalonymi napisami (także własny film z `film.py`) po zmianie kadru ma ucięte stare napisy, a nowe na
@@ -97,21 +107,22 @@ napisy albo zapytaj o wersję bez nich.
 |---|---|
 | `zrodlo`, `dlugosc`, `fps` | nagranie, z którego tniesz |
 | `slowa` | `[start, koniec, tekst]` w czasie nagrania, granice dociągnięte do ciszy; numer słowa = miejsce na liście |
-| `decyzje` | `id`, `rodzaj` (`cisza`, `dubel`, `wypelniacz`, `reczne`), `slowa` [od, do] albo `po_slowie`, `od`, `do`, `tekst`, `powod`, `aktywna`, `uwaga` |
+| `decyzje` | `id`, `rodzaj` (`cisza`, `dubel`, `wypelniacz`, `reczne`), `slowa` [od, do] albo `po_slowie`, `od`, `do`, `tekst`, `powod`, `aktywna`, `uwaga`, `wstrzymana` (powód, dla którego plan nie wyciął wtrącenia) |
 | `segmenty` | zostające kawałki `[od, do]`, liczone z aktywnych decyzji po każdej zmianie |
 | `wynik` | `przed_s`, `po_s`, `wyciete_s`, `ciec`, `krawedzie_w_slowie`, `ciasno` |
-| `wyjscie` | po `zloz`: plik, `segmenty` i `ciecia` gotowego filmu |
+| `wyjscie` | po `zloz`: plik, `fps`, `segmenty` (granice na siatce klatek) i `ciecia` gotowego filmu |
 
 Pola `edl.json` zmieniasz tylko poleceniami `usun` i `przywroc`.
 
 ## Wyjścia
-- `out/wideo/<film>-<format>.mp4` z napisami, `edl.json`, `ciecie.edycja.json` i lista cięć w RAPORT.md.
+- `out/wideo/<film>-<format>.mp4` z napisami, `edl.json`, `ciecie.edycja.json`, `kontrola.json` i lista cięć w RAPORT.md.
 
 ## Definition of Done
 - [ ] nagranie z ręki ustabilizowane przed cięciem, gdy drżało (drżenie po niższe, brzegi i twarz obejrzane),
 - [ ] tekst po cięciu przeczytany w całości, każdy dubel sprawdzony,
-- [ ] `ciecie.py sprawdz`: 0 cięć w słowie, 0 pyknięć, jump cuty przykryte, każde cięcie obejrzane,
+- [ ] `ciecie.py sprawdz`: 0 cięć w słowie, 0 pyknięć, dryf poniżej pół klatki, jump cuty przykryte, każde cięcie obejrzane,
 - [ ] kolor ze skilla `kolor` z arkuszem przed i po,
 - [ ] osoba w kadrze po zmianie formatu, format i długość zgodne z platformą,
-- [ ] −14 LUFS ±2, muzyka 12…15 dB pod mową, napisy z poprawioną pisownią, `qa_wideo.py` bez błędów,
-- [ ] projekt edytora obok filmu, oryginał nietknięty.
+- [ ] −14 LUFS ±2, muzyka 12…15 dB pod mową, napisy z poprawioną pisownią nad strefą interfejsu, `qa_wideo.py` bez błędów,
+- [ ] `kontrola.json` obok filmu z wynikiem `ciecie.py sprawdz` (`ciecie`) i `qa_wideo.py` (`qa`),
+- [ ] projekt edytora obok filmu bez drugiego renderu (`projekt.py sprawdz`), oryginał nietknięty.

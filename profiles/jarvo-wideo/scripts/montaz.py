@@ -12,6 +12,7 @@ stabilizacja nagrań z ręki, transkrypcja.
     python3 montaz.py transkrypcja nagranie.mp4 [-o out/wideo/transkrypcja] [--co 20]
     python3 montaz.py napraw film.mp4 -o film-ok.mp4       # yuv420p/zakres TV/faststart po silnikach zewnętrznych
     python3 montaz.py napraw scena.mp4 -o scena-ok.mp4 --fps 30   # + stały klatkaż (ManimGX: przed sklejaniem)
+    python3 montaz.py zmniejsz film.mp4 -o film-maly.mp4 (--mb 50 | --mbps 6)   # lżejsza kopia pod limit platformy
 
 Czas: sekundy (75.5) albo m:ss(.x) / h:mm:ss. Każde cięcie jest przekodowane (dokładne co do klatki).
 kadr --x: środek kadru w poziomie (0 = lewa krawędź, 0.5 = środek, 1 = prawa); rozmyte = całe ujęcie
@@ -33,6 +34,7 @@ import functools
 import itertools
 import json
 import math
+import os
 import re
 import statistics
 import subprocess
@@ -204,6 +206,54 @@ def fix(src: Path, out: Path, fps: int | None = None) -> Path:
     wl.run(["ffmpeg", "-y", *kod.wejscie, "-i", str(src), "-vf", kod.obraz(vf), *kod.wyjscie, *audio, *czas,
             "-movflags", "+faststart", str(out)])
     return out
+
+
+# zmniejsz: plik pod limit platformy (wysyłka, wgranie); MB = 10^6 bajtów, zapas na kontener i wahania przepływności
+ZM_AUDIO_KBPS = 128
+ZM_ZAPAS = 0.95
+ZM_MIN_KBPS = 300
+
+
+def kbps_zmniejsz(dur: float, mb: float | None = None, mbps: float | None = None, audio: bool = True) -> int:
+    """Przepływność obrazu (kb/s): z --mbps wprost, z --mb tak, by obraz i dźwięk zmieściły się w mb·10^6 bajtów."""
+    if mbps:
+        return max(ZM_MIN_KBPS, round(mbps * 1000))
+    kbps = mb * 8000 * ZM_ZAPAS / max(dur, 0.1) - (ZM_AUDIO_KBPS if audio else 0)
+    if kbps < ZM_MIN_KBPS:
+        raise SystemExit(f"{mb} MB na {dur:.1f} s to za mało na obraz (najmniej {ZM_MIN_KBPS} kb/s), więc skróć film "
+                         "albo podnieś limit.")
+    return round(kbps)
+
+
+def polecenie_zmniejsz(src: Path, out: Path, kbps: int, audio: bool, sdr: str = "") -> list[str]:
+    """ffmpeg zmniejszenia: karta (h264_vaapi, VBR) jak reszta skryptów (ed.koder_wideo, JARVO_WIDEO_KODER), bez
+    niej x264 z limitem wątków; przepływność obrazu `kbps` z szczytem równym celowi, dźwięk AAC 128 kb/s."""
+    kod = wl.ed.koder_wideo(23)
+    rc = ["-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k"]
+    if kod.rodzaj == "vaapi":
+        wyj = ["-c:v", "h264_vaapi", "-rc_mode", "VBR", *rc, "-filter_threads", "2"]
+    else:
+        wyj = ["-c:v", "libx264", "-preset", "medium", "-pix_fmt", "yuv420p", *rc, *wl.ed.ENC_LIMITS]
+    dzwiek = ["-c:a", "aac", "-b:a", f"{ZM_AUDIO_KBPS}k", "-ar", "48000"] if audio else []
+    return ["ffmpeg", "-y", *kod.wejscie, "-i", str(src), "-vf", kod.obraz(wl.z_sdr(sdr, wl.TV_RANGE)), *wyj, *dzwiek,
+            "-movflags", "+faststart", str(out)]
+
+
+def zmniejsz(src: Path, out: Path, mb: float | None, mbps: float | None) -> tuple[Path, dict]:
+    """Lżejsza kopia pod limit: obniżony priorytet procesu (nice 10), jedno kodowanie, a gdy plik wyszedł ponad --mb,
+    drugie z przepływnością zmniejszoną o nadmiar."""
+    if hasattr(os, "nice"):
+        os.nice(10)
+    dur, audio = wl.duration(src), has_audio(src)
+    kbps = kbps_zmniejsz(dur, mb, mbps, audio)
+    sdr = wl.sdr(src)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    wl.run(polecenie_zmniejsz(src, out, kbps, audio, sdr))
+    if mb and out.stat().st_size > mb * 1e6:
+        kbps = round(kbps * mb * 1e6 * ZM_ZAPAS / out.stat().st_size)
+        wl.run(polecenie_zmniejsz(src, out, kbps, audio, sdr))
+    return out, {"mb": round(out.stat().st_size / 1e6, 2), "kbps_obrazu": kbps, "sek": round(dur, 2),
+                 "koder": wl.ed.koder_wideo(23).rodzaj, **({"limit_mb": mb} if mb else {})}
 
 
 # Stabilizacja nagrań z ręki: za kajisho5/ffmpeg-skill (MIT, stabilize.py: dwa przejścia vidstab), z naszym pomiarem
@@ -383,6 +433,12 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("--zoom", type=float, default=0.0, help="dodatkowe powiększenie w %% (ponad samo ukrycie brzegów)")
     st.add_argument("--tylko-pomiar", action="store_true", help="tylko drżenie kamery, bez stabilizacji")
     st.add_argument("--bez-pomiaru", action="store_true", help="bez pomiaru drżenia przed i po (szybciej)")
+    zm = sub.add_parser("zmniejsz", help="lżejsza kopia pod limit platformy: karta (VA-API), bez niej x264, nice 10")
+    zm.add_argument("plik")
+    zm.add_argument("-o", required=True)
+    cel = zm.add_mutually_exclusive_group(required=True)
+    cel.add_argument("--mb", type=float, help="cały plik najwyżej tyle MB (10^6 bajtów)")
+    cel.add_argument("--mbps", type=float, help="przepływność obrazu w Mb/s")
     t = sub.add_parser("transkrypcja")
     t.add_argument("plik")
     t.add_argument("-o", default=None, help="baza nazwy wyników (domyślnie obok nagrania)")
@@ -420,6 +476,9 @@ def main(argv: list[str] | None = None) -> int:
             if not args.o:
                 raise SystemExit("Podaj -o <wynik> (albo --tylko-pomiar).")
             out, stats = stabilize(src, Path(args.o), args.sila, args.statyw, max(0.0, args.zoom), not args.bez_pomiaru)
+            print(json.dumps({"plik": out.as_posix(), **stats}, ensure_ascii=False))
+        elif args.cmd == "zmniejsz":
+            out, stats = zmniejsz(src, Path(args.o), args.mb, args.mbps)
             print(json.dumps({"plik": out.as_posix(), **stats}, ensure_ascii=False))
         elif args.cmd == "napraw":
             out = fix(src, Path(args.o), args.fps)

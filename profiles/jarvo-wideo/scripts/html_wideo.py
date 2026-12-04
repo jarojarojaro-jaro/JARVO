@@ -235,13 +235,11 @@ def ensure_playwright() -> None:
 
 def launch(p):
     """Chrome headless (--headless=new): natywnie Google Chrome z systemu (nz.wymagaj_przegladarki: CHROME_PATH),
-    w obrazie rewizja Hermesa, bez pobierania. Natywnie z fonts.conf Jarva (wl.env_krojow: Inter, DejaVu, Noto i emoji
-    dla fontconfig na Linuksie); w obrazie środowisko bez zmian."""
-    kwargs = {"args": BROWSER_ARGS, "executable_path": nz.wymagaj_przegladarki()}
-    env = wl.env_krojow()
-    if env.get("FONTCONFIG_FILE") and env.get("FONTCONFIG_FILE") != os.environ.get("FONTCONFIG_FILE"):
-        kwargs["env"] = env
-    return p.chromium.launch(**kwargs)
+    w obrazie rewizja Hermesa, bez pobierania. Środowisko z wl.env_przegladarki: natywnie fonts.conf Jarva (Inter,
+    DejaVu, Noto i emoji dla fontconfig na Linuksie) i TMPDIR Chrome w krótkim katalogu (gniazdo SingletonSocket
+    mieści się w limicie ścieżki także z katalogu zadania)."""
+    return p.chromium.launch(args=BROWSER_ARGS, executable_path=nz.wymagaj_przegladarki(),
+                             env=wl.env_przegladarki(wl.env_krojow()))
 
 
 def _page(browser, size: tuple[int, int], scale: float, errors: list[str]):

@@ -7,7 +7,9 @@
 
 Kolejność pracy: 1) transkrypcja → SRT, 2) korekta SRT (nazwy własne, liczby, interpunkcja), 3) --srt … --wypal.
 Karaoke z SRT rozkłada czas linii na słowa proporcjonalnie (bez ponownej transkrypcji); z --slowa (czasy słów
-z lektora albo z montaz.py transkrypcja) podświetlenie trafia co do słowa. Styl zgodny z film.py (strefy UI 9:16).
+z lektora albo z montaz.py transkrypcja) podświetlenie trafia co do słowa. Styl zgodny z film.py. W kadrze pionowym
+9:16 dół napisów leży nad strefą interfejsu (wideo_lib.napisy_w_pionie, to samo co `ciecie.py projekt --napisy`):
+bez --platforma nad najciaśniejszą strefą z wideo_lib.STREFY_UI, z --platforma nad strefą tej platformy.
 Wynik: <nagranie>.srt, <nagranie>.ass i przy --wypal: <nagranie>.napisy.mp4.
 """
 
@@ -37,6 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--font", default="Inter")
     ap.add_argument("--font-plik", help="plik fontu marki (TTF/OTF)")
     ap.add_argument("--pozycja", choices=["dol", "srodek", "gora"], default="dol")
+    ap.add_argument("--platforma", choices=sorted([*wl.STREFY_UI, *wl.STREFY_PLATFORMY]),
+                    help="pion: napisy nad strefą tej platformy (domyślnie nad najciaśniejszą)")
     ap.add_argument("--male", action="store_true", help="bez WIELKICH LITER")
     ap.add_argument("--rozmiar", type=float, default=1.0)
     args = ap.parse_args(argv)
@@ -61,7 +65,8 @@ def main(argv: list[str] | None = None) -> int:
     style = wl.SubStyle(styl=args.styl, font=args.font, kolor=args.kolor, akcent=args.akcent, pozycja=args.pozycja,
                         wielkie=not args.male, rozmiar=args.rozmiar)
     ass = video.with_suffix(".ass")
-    ass.write_text(wl.build_ass(w, h, words, style), encoding="utf-8")
+    pion = wl.napisy_w_pionie(w, h, args.platforma)
+    ass.write_text(wl.build_ass(w, h, words, style, dol_px=pion.get("dol")), encoding="utf-8")
     result = {"srt": Path(srt_out).as_posix(), "ass": Path(ass).as_posix(), "slowa": len(words)}
     if args.wypal:
         out = video.with_name(video.stem + ".napisy.mp4")

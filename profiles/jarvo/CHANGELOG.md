@@ -1,6 +1,12 @@
 # Changelog: jarvo
 
 ## Niewydane
+- `ciecie.py zloz` kładzie granice każdego kawałka na siatce klatek, więc obraz, dźwięk i `*.slowa.json` nie rozjeżdżają się po wielu cięciach, a `ciecie.py sprawdz` mierzy dryf dźwięku każdego kawałka i zgłasza błąd powyżej pół klatki.
+- `projekt.py render`, `html_wideo.py` i `demo_strony.py` uruchamiają Chrome z krótkim katalogiem tymczasowym w `$XDG_RUNTIME_DIR` albo `/tmp`, więc render działa także w długim katalogu zadania kanbana.
+- `ciecie.py plan --wypelniacze` nie wycina krótkiego wtrącenia bez pauzy wśród pojedynczych liter albo liczebników (literowana nazwa jak ZV-E10), tylko zostawia je w planie jako decyzję wyłączoną z powodem widocznym w `ciecie.py tekst`.
+- `ciecie.py projekt --format 9:16 --napisy` i `napisy.py --wypal` stawiają napisy w pionie nad najciaśniejszą strefą interfejsu platform albo nad strefą z `--platforma`, a `qa_wideo.py --platforma` zgłasza wypalony napis w strefie jako błąd z liczbami y w px.
+- `ciecie.py sprawdz --kontrola` i `qa_wideo.py --kontrola` zapisują swój wynik do `kontrola.json` obok filmu, a skill `nagranie` oddaje gotowy film z toru i projekt edytora bez drugiego renderu.
+- `montaz.py zmniejsz <film> -o <wynik> --mb <limit>` (albo `--mbps`) robi lżejszą kopię pod limit platformy na karcie graficznej (x264 tylko bez karty) z obniżonym priorytetem, a skill `nagranie` robi nim wersję do wysyłki.
 - Strażnik kluczy: agent używa kluczy (`set -a; . plik.env; set +a; program`, ssh, git, gh), ale ich nie czyta, nie kopiuje i nie wysyła, a wartości w wynikach narzędzi wychodzą jako `[klucz ukryty: NAZWA]`.
 - Zadanie Wideografa w rozmowie ma „Podgląd na żywo”: edytor tylko do oglądania pokazuje etapy montażu, najnowszy film, cięcia z planu w tekście „Mowa” i ostatni krok agenta, a po końcu „Edytuj” otwiera zwykły edytor.
 - Edytor HQ tnie przez tekst w zakładce Mowa: zaznaczone słowa „Usuń” wycina z osi, przekreślone wracają dotknięciem, „Wytnij ciszę” i „Wytnij duble” z planu wspólnego z `ciecie.py` (słowa dociągnięte do ciszy, zapas 30…200 ms), decyzje w `ciecia_tekstu`.

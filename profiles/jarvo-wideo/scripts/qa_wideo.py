@@ -21,6 +21,9 @@ Kontrola koloru (kolor.py, progi kolor.PROGI): przepalenia > 2% kadru, zalane cz
 Bez numpy zostaje stara kontrola „mrugnięć” (cała klatka inna niż obie sąsiednie) i ostrzeżenie.
 --arkusz: klatki z początku (hook), środka i końca z zaznaczonymi strefami interfejsu platformy (9:16, bez --platforma TikTok):
 na nich widać, czy napisy, tekst i logo nie wchodzą pod przyciski i opis.
+Napisy w strefie (9:16): wypalony tekst z obrysem albo cieniem w strefie interfejsu w ≥ 10% próbek (2 na sekundę),
+z liczbami y w px; z --platforma błąd, bez niej ostrzeżenie (strefy TikToka); pas tekstu w metryce `napisy`.
+--kontrola kontrola.json: wynik dopisany pod kluczem `qa` (obok `ciecie` z `ciecie.py sprawdz --kontrola`).
 Film z kodu (`--z-kodu`, i zawsze, gdy obok leży projekt z `projekt.py z-kodu`): projekt edytora `<film>.edycja.json`
 istnieje, jego pliki są na miejscu, a film to jego render (ta sama długość, film nie starszy niż projekt), więc
 właściciel otworzy w edytorze HQ dokładnie to, co dostał.
@@ -604,6 +607,81 @@ def projekt_z_kodu(path: Path, dur: float, wymagany: bool) -> tuple[list[str], l
     return errors, warns
 
 
+# napisy w strefach interfejsu 9:16: wypalony tekst z obrysem albo cieniem (jasne litery przy ciemnym brzegu)
+NAPIS_BOK, NAPIS_HZ = 960, 2.0          # klatki 960 px dłuższego boku, 2 na sekundę
+NAPIS_JASNY, NAPIS_CIEMNY = 190, 60      # litera i jej obrys (szarość 0–255)
+NAPIS_ODCINKI, NAPIS_SZER = 6, 0.04      # wiersz tekstu: ≥ 6 osobnych styków litera/obrys na ≥ 4% szerokości
+NAPIS_UDZIAL = 0.1                       # napis w strefie w ≥ 10% próbek (i ≥ 2) = zgłoszenie
+
+
+def pasy_tekstu(k) -> list[tuple[int, int, int, int]]:
+    """Pasy wypalonego tekstu w klatce (szarość, numpy h×w) jako (x0, y0, x1, y1) w px klatki: wiersze, w których
+    jasne piksele stykają się z ciemnymi (litera z obrysem albo cieniem) w wielu osobnych miejscach, pas ≥ 0,8%
+    wysokości i ≥ 12% szerokości klatki. Jedna krawędź jasnego przedmiotu daje 1–2 styki na wiersz, wiersz liter kilkanaście."""
+    import numpy as np
+    h, w = k.shape
+    ciemny = k <= NAPIS_CIEMNY
+    obok = ciemny.copy()
+    for d in (1, 2):
+        obok[:, d:] |= ciemny[:, :-d]
+        obok[:, :-d] |= ciemny[:, d:]
+        obok[d:, :] |= ciemny[:-d, :]
+        obok[:-d, :] |= ciemny[d:, :]
+    zn = (k >= NAPIS_JASNY) & obok
+    odcinki = (np.diff(zn.astype(np.int8), axis=1) == 1).sum(1)
+    wiersze = np.flatnonzero((zn.sum(1) >= max(4, NAPIS_SZER * w)) & (odcinki >= NAPIS_ODCINKI))
+    out: list[tuple[int, int, int, int]] = []
+    if not len(wiersze):
+        return out
+    grupy = np.split(wiersze, np.flatnonzero(np.diff(wiersze) > 3) + 1)
+    for g in grupy:
+        y0, y1 = int(g[0]), int(g[-1]) + 1
+        if y1 - y0 < max(3, 0.008 * h):
+            continue
+        xs = np.flatnonzero(zn[y0:y1].any(0))
+        x0, x1 = int(np.percentile(xs, 2)), int(np.percentile(xs, 98)) + 1
+        if x1 - x0 >= 0.12 * w:
+            out.append((x0, y0, x1, y1))
+    return out
+
+
+def _pokrycie(a, b) -> float:
+    """Jaka część prostokąta a (x0, y0, x1, y1) leży w prostokącie b."""
+    ix, iy = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    pole = (a[2] - a[0]) * (a[3] - a[1])
+    return ix * iy / pole if ix > 0 and iy > 0 and pole > 0 else 0.0
+
+
+def napisy_w_strefach(path: Path, w: int, h: int, platform: str | None) -> tuple[list[str], dict]:
+    """Wypalone napisy pod interfejsem platformy (9:16, strefy wideo_lib.strefy_ui, bez platformy TikTok): opisy
+    zgłoszeń z liczbami y w px filmu i metryka `napisy` (pas tekstu: mediana y0, y1 i liczba próbek)."""
+    strefy = wl.strefy_ui(w, h, platform)
+    if not strefy:
+        return [], {}
+    fw, fh = _rozmiar(w, h, NAPIS_BOK)
+    sx, sy = w / fw, h / fh
+    pasy, n = [], 0
+    for i, k in enumerate(_klatki(path, fw, fh, vf=f"fps={NAPIS_HZ},")):
+        n += 1
+        pasy += [(i / NAPIS_HZ, x0 * sx, y0 * sy, x1 * sx, y1 * sy) for x0, y0, x1, y1 in pasy_tekstu(k)]
+    met = {"probek": n, "z_tekstem": len({p[0] for p in pasy})}
+    if pasy:
+        met["y"] = [round(_mediana([p[2] for p in pasy])), round(_mediana([p[4] for p in pasy]))]
+    zgl = []
+    for nr, (nazwa, (zx0, zy0, zx1, zy1)) in enumerate(strefy):
+        trafione = [p for p in pasy if _pokrycie(p[1:], (zx0, zy0, zx1, zy1)) >= 0.1]
+        chwile = sorted({p[0] for p in trafione})
+        if len(chwile) < max(2, NAPIS_UDZIAL * n):
+            continue
+        y0, y1 = round(_mediana([p[2] for p in trafione])), round(_mediana([p[4] for p in trafione]))
+        granica = (f"y {round(zy1)}", f"y {round(zy0)}", f"x {round(zx1)}", f"x {round(zx0)}")[nr]   # kolejność strefy_ui
+        zgl.append(f"napis w strefie interfejsu {platform or 'tiktok'} ({nazwa}): tekst na y {y0}–{y1} px, granica "
+                   f"strefy {granica} px, w {len(chwile)} z {n} próbek (s: {', '.join(f'{t:.1f}' for t in chwile[:6])}"
+                   f"{' …' if len(chwile) > 6 else ''}); napisy nad strefą dają `ciecie.py projekt --napisy` i "
+                   "`napisy.py --wypal`")
+    return zgl, met
+
+
 def check(path: Path, platform: str | None, fmt: str | None, voiced: bool, arkusz: Path | None,
           z_kodu: bool = False, petla: bool = False, ciecia: list[tuple[float, float]] = (), nagranie: bool = False) -> dict:
     errors, warns = [], []
@@ -658,7 +736,7 @@ def check(path: Path, platform: str | None, fmt: str | None, voiced: bool, arkus
             warns.append(f"czarne klatki {s:.1f}–{e:.1f} s")
     for s, e in an["zamrozone"]:
         warns.append(f"zamrożony obraz od {s:.1f} s{f' do {e:.1f} s' if e else ''} (statyczna scena > 2 s nuży)")
-    klatki, kolory = {}, {}
+    klatki, kolory, napisy = {}, {}, {}
     if numpy_jest():
         e_, w_, klatki = kontrola_klatek(path, v["width"], v["height"], v["fps"] or 30, dur, z_kodu, petla, ciecia, nagranie)
         errors += e_
@@ -666,6 +744,8 @@ def check(path: Path, platform: str | None, fmt: str | None, voiced: bool, arkus
         e_, w_, kolory = kontrola_koloru(path, dur, ciecia)
         errors += e_
         warns += w_
+        zgl, napisy = napisy_w_strefach(path, v["width"], v["height"], platform)
+        (errors if platform else warns).extend(zgl)
     else:
         frames, fps = gray_frames(path)
         pops = single_frame_pops(frames, fps=fps)
@@ -690,6 +770,8 @@ def check(path: Path, platform: str | None, fmt: str | None, voiced: bool, arkus
         res["metryki"]["klatki"] = klatki
     if kolory:
         res["metryki"]["kolor"] = kolory
+    if napisy:
+        res["metryki"]["napisy"] = napisy
     if arkusz:
         res["arkusz"] = str(sheet(path, dur, v["width"], v["height"], arkusz, marks=True, platform=platform))
     return res
@@ -707,6 +789,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--nagranie", action="store_true", help="film z kamery: klatka przejścia w materiale to ostrzeżenie, nie duch")
     ap.add_argument("--arkusz", help="JPG z klatkami i strefami UI (przy wielu plikach: katalog)")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--kontrola", help="dopisz wynik do pliku kontroli (kontrola.json obok filmu) pod kluczem `qa`")
     args = ap.parse_args(argv)
     wl.need("ffmpeg")
     wymagaj_numpy(__file__)
@@ -719,6 +802,8 @@ def main(argv: list[str] | None = None) -> int:
                 ark = ark / f"qa-{Path(f).stem}.jpg"
         results.append(check(Path(f), args.platforma, args.format, args.lektor, ark, args.z_kodu, args.petla,
                              ciecia_z_argumentu(args.ciecia), args.nagranie))
+    if args.kontrola:
+        wl.dopisz_kontrole(Path(args.kontrola), "qa", results if len(results) > 1 else results[0])
     if args.json:
         print(json.dumps(results if len(results) > 1 else results[0], ensure_ascii=False, indent=1))
     else:

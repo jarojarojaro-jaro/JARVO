@@ -6,8 +6,8 @@
     ciecie.py usun edl.json --slowa 120-134[,140-141] [--powod "..."]
     ciecie.py przywroc edl.json (--slowa 120-125 | --decyzja 2,5)
     ciecie.py zloz edl.json -o film.mp4                     # film + film.slowa.json + film.mowa.json (czasy osi)
-    ciecie.py projekt edl.json [--film film.mp4] [--nadpisz] # projekt edytora HQ film.edycja.json
-    ciecie.py sprawdz edl.json [--film film.mp4]             # każde cięcie: słowo, pyk, skok obrazu i głośności
+    ciecie.py projekt edl.json [--film film.mp4] [--format 9:16 [--x 0.45 | --rozmyte]] [--napisy] [--platforma reels]
+    ciecie.py sprawdz edl.json [--film film.mp4] [--kontrola kontrola.json]   # cięcia: słowo, pyk, obraz, dryf
 
 plan: słowa z czasem z <nagranie>.mowa.json, tego samego pliku co zakładka „Mowa” edytora HQ (Parakeet przez
 klipy.analiza_mowy albo --slowa), z granicami dociągniętymi do ciszy w dźwięku; plan i krawędzie liczy edytor.py
@@ -15,15 +15,20 @@ klipy.analiza_mowy albo --slowa), z granicami dociągniętymi do ciszy w dźwię
 podejście), wtrącenia „yyy” z --wypelniacze. Każda krawędź leży między słowami z zapasem 30…200 ms od zostającego
 słowa, dobranym z przerwy do sąsiada; przerwa krótsza niż 60 ms daje krawędź na jej środku i uwagę „ciasno”. Każda
 decyzja ma id, rodzaj, słowa, czasy, tekst i powód.
-projekt: klipy z segmentów i decyzje w `ciecia_tekstu`, więc w edytorze HQ widać te same wycięcia w tekście.
-zloz: wyciszenie 30 ms na każdej krawędzi dźwięku, dźwięk cięty co do próbki, obraz co do klatki bez narastania
-rozjazdu; wypisuje `ciecia` (chwile cięć w gotowym pliku) i zapisuje słowa w czasie gotowego filmu (napisy).
-sprawdz: kod 1, gdy jest cięcie w słowie albo pyk; jump cut (ten sam kadr po obu stronach) to uwaga do przykrycia.
+projekt: klipy z segmentów i decyzje w `ciecia_tekstu`, więc w edytorze HQ widać te same wycięcia w tekście;
+--format 9:16 daje kadr 1080×1920 (klipy przycięte z punktem --x albo --rozmyte), --napisy dodaje napisy karaoke ze
+słów `zloz` (<film>.slowa.json z poprawioną pisownią), w pionie nad strefą interfejsu (wideo_lib.napisy_w_pionie).
+zloz: granice każdego kawałka na siatce klatek nagrania, więc obraz i dźwięk kawałka mają tę samą długość i nic się
+nie rozjeżdża; wyciszenie 30 ms na każdej krawędzi dźwięku; wypisuje `ciecia` (chwile cięć w gotowym pliku) i
+zapisuje słowa w czasie gotowego filmu (napisy) liczone z tych samych granic.
+sprawdz: kod 1, gdy jest cięcie w słowie, pyk albo dryf dźwięku ponad pół klatki (korelacja dźwięku każdego kawałka
+filmu ze źródłem); jump cut (ten sam kadr po obu stronach) to uwaga do przykrycia.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -33,6 +38,9 @@ import wideo_lib as wl  # noqa: E402
 
 ed = wl.ed
 FADE = 0.03             # wyciszenie na każdej krawędzi dźwięku
+DRYF_SR = 8000          # dźwięk do pomiaru dryfu: mono 8 kHz (krok 0,125 ms)
+DRYF_OKNO = 1.0         # okno korelacji w kawałku (s)
+DRYF_ZAKRES = 0.2       # szukane przesunięcie dźwięku ± (s)
 
 
 def mmss(t: float) -> str:
@@ -93,6 +101,21 @@ def pozycje_ciec(segs: list[list[float]]) -> list[float]:
     for a, b in segs[:-1]:
         t += b - a
         out.append(round(t, 3))
+    return out
+
+
+def segmenty_klatek(segs: list[list[float]], fps: float, dur: float) -> list[list[float]]:
+    """Kawałki źródła z granicami na siatce klatek (k / fps), tak jak je składa `zloz` i liczy `sprawdz`.
+    Dlaczego siatka klatek dla obu strumieni, a nie wyrównywanie resztek: concat w FFmpeg dopełnia ciszą dźwięk
+    kawałka krótszy od obrazu, więc każda różnica długości (do klatki) przesuwała cały dalszy dźwięk i napisy
+    (+83 ms po 5 cięciach w teście t_d9f814cb). Na siatce klatek obraz i dźwięk kawałka mają tę samą długość co do
+    próbki, a krawędź przesuwa się najwyżej o pół klatki (21 ms przy 24 fps), mniej niż zapas 30 ms od słowa."""
+    ost = int(dur * fps + 1e-6)                    # ostatnia pełna klatka nagrania
+    out = []
+    for a, b in segs:
+        f0, f1 = round(a * fps), min(round(b * fps), ost)
+        if f1 > f0:
+            out.append([f0 / fps, f1 / fps])
     return out
 
 
@@ -179,11 +202,14 @@ def przywroc_decyzje(edl: dict, ids: list[int]) -> list[int]:
 
 
 def tekst(edl: dict) -> str:
-    """Transkrypt: linia na frazę z czasem źródła, słowa „N:słowo”, wycięte w [-#id … -], cisza ⟨#id cisza X s⟩."""
+    """Transkrypt: linia na frazę z czasem źródła, słowa „N:słowo”, wycięte w [-#id … -], cisza ⟨#id cisza X s⟩,
+    wtrącenie wstrzymane przez plan (literowana nazwa) ⟨#id wypelniacz wstrzymany: powód⟩ za słowem."""
     words = edl["slowa"]
     wyc = usuniete(edl)
     akt = [d for d in edl["decyzje"] if d.get("aktywna", True)]
     po_ciszy = {d["po_slowie"]: d for d in akt if d["rodzaj"] == "cisza"}
+    wstrzymane = {d["slowa"][1]: d for d in edl["decyzje"]
+                  if not d.get("aktywna", True) and d.get("wstrzymana") and "slowa" in d}
     def id_slowa(i: int) -> str:
         d = next((d for d in akt if "slowa" in d and d["slowa"][0] <= i <= d["slowa"][1]), None)
         return f"#{d['id']} {d['rodzaj']} " if d else ""
@@ -212,6 +238,9 @@ def tekst(edl: dict) -> str:
             if i in po_ciszy:
                 zamknij()
                 parts.append(f"⟨#{po_ciszy[i]['id']} cisza {po_ciszy[i]['sek']:.2f} s⟩")
+            if i in wstrzymane and i not in wyc:
+                zamknij()
+                parts.append(f"⟨#{wstrzymane[i]['id']} {wstrzymane[i]['rodzaj']} wstrzymany: {wstrzymane[i]['wstrzymana']}⟩")
         zamknij()
         rows.append(f"[{mmss(words[f[0]][0])}] " + " ".join(parts))
     w = edl["wynik"]
@@ -235,21 +264,20 @@ def wczytaj(path: Path) -> dict:
 def zloz(edl: dict, out: Path) -> dict:
     src = Path(edl["zrodlo"])
     info = wl.probe(src)
-    segs = edl["segmenty"]
-    if not segs:
+    if not edl["segmenty"]:
         raise SystemExit("Nic nie zostaje: wszystkie fragmenty wycięte.")
     dur, fps = float(edl["dlugosc"]), float((info.get("video") or {}).get("fps") or edl.get("fps") or 30)
+    segs = segmenty_klatek(edl["segmenty"], fps, dur)
     video, audio = bool(info.get("video")), bool(info.get("audio"))
     fc, labels, T = [], [], 0.0
     for i, (a, b) in enumerate(segs):
-        if video:   # klatki liczone z osi dźwięku: obraz nie odjeżdża od dźwięku przy wielu cięciach
-            f0, n = round(a * fps), round((T + b - a) * fps) - round(T * fps)
-            fc.append(f"[0:v]trim=start_frame={f0}:end_frame={f0 + n},setpts=PTS-STARTPTS[v{i}]")
+        if video:   # te same granice co dźwięk (segmenty_klatek): kawałek obrazu i dźwięku ma tę samą długość
+            fc.append(f"[0:v]trim=start_frame={round(a * fps)}:end_frame={round(b * fps)},setpts=PTS-STARTPTS[v{i}]")
             labels.append(f"[v{i}]")
         if audio:
             fade = ([f"afade=t=in:d={FADE}"] if a > 0.001 else []) + \
-                   ([f"afade=t=out:st={max(0.0, b - a - FADE):.4f}:d={FADE}"] if b < dur - 0.001 else [])
-            fc.append(",".join([f"[0:a]atrim=start={a:.4f}:end={b:.4f}", "asetpts=PTS-STARTPTS", *fade]) + f"[a{i}]")
+                   ([f"afade=t=out:st={max(0.0, b - a - FADE):.6f}:d={FADE}"] if b < dur - 0.001 else [])
+            fc.append(",".join([f"[0:a]atrim=start={a:.6f}:end={b:.6f}", "asetpts=PTS-STARTPTS", *fade]) + f"[a{i}]")
             labels.append(f"[a{i}]")
         T += b - a
     fc.append("".join(labels) + f"concat=n={len(segs)}:v={int(video)}:a={int(audio)}"
@@ -271,25 +299,76 @@ def zloz(edl: dict, out: Path) -> dict:
     przerwy = [[slowa[i][1], slowa[i + 1][0]] for i in range(len(slowa) - 1)
                if slowa[i + 1][0] - slowa[i][1] > ed.SILENCE_MIN]
     ed.speech_path(out).write_text(json.dumps(ed.speech_data(slowa, przerwy, dl), ensure_ascii=False), encoding="utf-8")
-    edl["wyjscie"] = {"plik": out.resolve().as_posix(), "sek": dl, "segmenty": segs, "ciecia": ciecia}
+    edl["wyjscie"] = {"plik": out.resolve().as_posix(), "sek": dl, "fps": fps,
+                      "segmenty": [[round(a, 6), round(b, 6)] for a, b in segs], "ciecia": ciecia}
     return {"plik": out.as_posix(), "sek": round(wl.duration(out), 2), "ciecia": ciecia,
             "slowa_json": out.with_name(f"{out.stem}.slowa.json").as_posix(), "mowa_json": ed.speech_path(out).as_posix(),
             **{k: edl["wynik"][k] for k in ("przed_s", "po_s", "wyciete_s", "ciec")}}
 
 
-def projekt_z_edl(edl: dict, info: dict) -> dict:
-    """Projekt edytora HQ: każdy kawałek źródła jako klip na osi (jak rolki w klipy.py), bez napisów i audio, oraz
-    decyzje z edl.json w `ciecia_tekstu` (z polem `src`): zakładka „Mowa” edytora pokazuje te wycięcia w tekście
-    i cofa je dotknięciem."""
+def projekt_z_edl(edl: dict, info: dict, pion: bool = False, x: float | None = None, rozmyte: bool = False,
+                  slowa: list[list] | None = None, platforma: str | None = None) -> dict:
+    """Projekt edytora HQ: każdy kawałek źródła (granice na siatce klatek jak w `zloz`) jako klip na osi, jak rolki
+    w klipy.py, oraz decyzje z edl.json w `ciecia_tekstu` (z polem `src`): zakładka „Mowa” edytora pokazuje te
+    wycięcia w tekście i cofa je dotknięciem. `pion`: kadr 1080×1920, klipy przycięte z punktem `x` albo na
+    rozmytym tle (`rozmyte`). `slowa` (czas filmu): napisy karaoke, w pionie nad strefą interfejsu
+    (wl.napisy_w_pionie)."""
     import projekt as pr
-    w, h = ed.kadr_eksportu(pr.even(info.get("w") or 1920), pr.even(info.get("h") or 1080))
+    w, h = (1080, 1920) if pion else ed.kadr_eksportu(pr.even(info.get("w") or 1920), pr.even(info.get("h") or 1080))
     fps = info.get("fps") or edl.get("fps") or 30
     src = str(edl["zrodlo"])
+    fit = ("blur" if rozmyte else "cover") if pion else "contain"
+    kadr = {"fx": x} if pion and not rozmyte and x is not None else {}
+    segs = segmenty_klatek(edl["segmenty"], float(fps), float(edl["dlugosc"]))
     clips = [{"id": pr.new_id("c"), "src": src, "kind": "video", "in": a, "out": b, "speed": 1,
-              "volume": 1, "muted": False, "fit": "contain"} for a, b in edl["segmenty"]]
-    return {"version": 1, "format": "orig", "canvas": {"w": w, "h": h, "fps": min(pr.FPS, key=lambda f: abs(f - fps))},
-            "clips": clips, "texts": [], "audio": [], "ciecie": {"edl": edl.get("plik", "")},
+              "volume": 1, "muted": False, "fit": fit, **kadr} for a, b in segs]
+    texts = []
+    if slowa:
+        look = {**pr.CAP_DEFAULT, "hl": pr.KARAOKE_HL}
+        poz = wl.napisy_w_pionie(w, h, platforma, look["size"])
+        if poz:
+            look.update(y=poz["y"], maxw=poz["maxw"])
+        texts = [{**look, "id": pr.new_id("t"), "cap": True, "start": k["start"], "end": k["end"], "text": k["text"],
+                  **({"words": k["words"]} if k.get("words") else {})} for k in ed.lines_from_words(slowa)]
+    return {"version": 1, "format": "9:16" if pion else "orig",
+            "canvas": {"w": w, "h": h, "fps": min(pr.FPS, key=lambda f: abs(f - fps))},
+            "clips": clips, "texts": texts, "audio": [], "ciecie": {"edl": edl.get("plik", "")},
             "ciecia_tekstu": [{**d, "src": src} for d in edl["decyzje"]]}
+
+
+def _dzwiek_pomiaru(plik: Path):
+    """Dźwięk do pomiaru dryfu: mono DRYF_SR Hz, float32 (numpy)."""
+    import numpy as np
+    r = subprocess.run([wl.need("ffmpeg"), "-nostdin", "-v", "error", "-threads", "2", "-i", str(plik), "-vn",
+                        "-ac", "1", "-ar", str(DRYF_SR), "-f", "f32le", "-"], capture_output=True)
+    return np.frombuffer(r.stdout[:len(r.stdout) // 4 * 4], np.float32)
+
+
+def dryf(src: Path, film: Path, segs: list[list[float]]) -> list[float | None]:
+    """Przesunięcie dźwięku każdego kawałka filmu wobec jego miejsca na osi (ms, + = dźwięk później niż oś, czyli
+    później niż obraz i napisy z *.slowa.json): okno do 1 s ze środka kawałka (bez wyciszeń na krawędziach)
+    skorelowane z tym samym miejscem źródła ±DRYF_ZAKRES. None: kawałek za krótki albo cichy."""
+    import numpy as np
+    zr, fm = _dzwiek_pomiaru(src), _dzwiek_pomiaru(film)
+    sr, z = DRYF_SR, int(DRYF_ZAKRES * DRYF_SR)
+    out, T = [], 0.0
+    for a, b in segs:
+        L = b - a
+        m = min(0.1, L / 4)
+        okno = min(DRYF_OKNO, L - 2 * m)
+        o0, s0, n = int(round((T + m) * sr)), int(round((a + m) * sr)), int(okno * sr)
+        T += L
+        y = fm[o0:o0 + n]
+        x = zr[max(0, s0 - z):s0 + n + z]
+        if n < 0.2 * sr or len(y) < n or len(x) < n or float(np.sqrt(np.mean(y.astype(np.float64) ** 2))) < 1e-3:
+            out.append(None)
+            continue
+        kor = np.correlate(x.astype(np.float64), y.astype(np.float64), "valid")
+        en = np.cumsum(np.concatenate([[0.0], x.astype(np.float64) ** 2]))
+        kor = kor / np.sqrt(np.maximum(en[n:n + len(kor)] - en[:len(kor)], 1e-12))
+        k = int(np.argmax(kor))
+        out.append(round(-((max(0, s0 - z) + k) - s0) / sr * 1000, 1))   # źródło wcześniej niż oś = dźwięk później
+    return out
 
 
 def sprawdz(edl: dict, film: Path) -> dict:
@@ -324,13 +403,22 @@ def sprawdz(edl: dict, film: Path) -> dict:
                                   "zbliżeniem (projekt.py kadr <id> --wypelnij --zoom 1.15) albo przebitką")
         wyniki.append(c)
     podejrzane = [c for c in wyniki if c["problemy"] or c["uwagi"]]
+    zr = Path(edl["zrodlo"])
+    dr: dict = {"prog_ms": round(500 / fps, 1)}
+    if len(a) and zr.is_file() and wl.probe(zr).get("audio"):
+        dr["ms"] = dryf(zr, film, segs)
+        zmierzone = [(abs(x), i) for i, x in enumerate(dr["ms"]) if x is not None]
+        dr["max_ms"], kaw = max(zmierzone) if zmierzone else (0.0, 0)
+        if dr["max_ms"] > dr["prog_ms"]:
+            dr["problem"] = (f"dźwięk kawałka {kaw + 1} odjeżdża od obrazu i napisów o {dr['ms'][kaw]} ms (próg pół "
+                             f"klatki {dr['prog_ms']} ms): złóż film od nowa przez `ciecie.py zloz`")
     return {"film": film.as_posix(), "ciec": len(ciecia),
             "w_slowie": sum(1 for c in wyniki for p in c["problemy"] if p.startswith("cięcie w słowie")),
             "pykniecia": sum(1 for c in wyniki for p in c["problemy"] if p.startswith("pyk")),
             "jump_cut": sum(1 for c in wyniki for u in c["uwagi"] if u.startswith("jump cut")),
             "najwiekszy_skok_fali": max([c.get("dzwiek", {}).get("krotnosc", 0.0) for c in wyniki] or [0.0]),
-            "podejrzane": podejrzane, "ciecia": wyniki,
-            "ok": not any(c["problemy"] for c in wyniki),
+            "dryf": dr, "podejrzane": podejrzane, "ciecia": wyniki,
+            "ok": not any(c["problemy"] for c in wyniki) and "problem" not in dr,
             "obejrzyj": f"krytyka.py ciecia {film.as_posix()} --czasy {','.join(str(x) for x in ciecia)}"}
 
 
@@ -366,9 +454,18 @@ def main(argv: list[str] | None = None) -> int:
     j.add_argument("edl")
     j.add_argument("--film", default=None, help="film, obok którego leży projekt (domyślnie wynik `zloz`)")
     j.add_argument("--nadpisz", action="store_true", help="nadpisz projekt, który nie powstał z edl")
+    j.add_argument("--format", choices=["orig", "9:16"], default="orig", help="kadr projektu (9:16: 1080×1920)")
+    k = j.add_mutually_exclusive_group()
+    k.add_argument("--x", type=float, help="9:16: środek twarzy 0–1 (klipy przycięte, jak montaz.py kadr --x)")
+    k.add_argument("--rozmyte", action="store_true", help="9:16: całe ujęcie na rozmytym tle (ekran, dwie osoby)")
+    j.add_argument("--napisy", nargs="?", const="", default=None,
+                   help="napisy karaoke ze słów filmu (domyślnie <wynik zloz>.slowa.json z poprawioną pisownią)")
+    j.add_argument("--platforma", choices=sorted([*wl.STREFY_UI, *wl.STREFY_PLATFORMY]),
+                   help="napisy nad strefą tej platformy (domyślnie nad najciaśniejszą)")
     s = sub.add_parser("sprawdz")
     s.add_argument("edl")
     s.add_argument("--film", default=None)
+    s.add_argument("--kontrola", help="dopisz wynik do pliku kontroli (kontrola.json obok filmu) pod kluczem `ciecie`")
     a = ap.parse_args(argv)
     t0 = time.monotonic()
 
@@ -431,14 +528,25 @@ def main(argv: list[str] | None = None) -> int:
             if pp.is_file() and not a.nadpisz and "ciecie" not in json.loads(pp.read_text(encoding="utf-8")):
                 raise SystemExit(f"{pp} nie powstał z edl (zmiany w edytorze): --nadpisz, jeśli na pewno")
             import projekt as pr
-            proj = projekt_z_edl(przelicz(edl), ed.probe(Path(edl["zrodlo"])))
+            slowa = None
+            if a.napisy is not None:
+                wyj = (edl.get("wyjscie") or {}).get("plik")
+                sp = Path(a.napisy) if a.napisy else (Path(wyj).with_name(f"{Path(wyj).stem}.slowa.json") if wyj else None)
+                if not sp or not sp.is_file():
+                    raise SystemExit("--napisy: brak słów filmu (najpierw `zloz` albo podaj plik *.slowa.json)")
+                slowa = wczytaj_slowa(sp)
+            proj = projekt_z_edl(przelicz(edl), ed.probe(Path(edl["zrodlo"])), a.format == "9:16", a.x, a.rozmyte,
+                                 slowa, a.platforma)
             pr.save(film, proj)
-            wypisz({"projekt": pp.as_posix(), "klipy": len(proj["clips"]), "sek": round(pr.total(proj), 2)})
+            wypisz({"projekt": pp.as_posix(), "klipy": len(proj["clips"]), "napisy": len(proj["texts"]),
+                    "kadr": f"{proj['canvas']['w']}×{proj['canvas']['h']}", "sek": round(pr.total(proj), 2)})
         else:
             film = Path(a.film or (edl.get("wyjscie") or {}).get("plik") or "")
             if not film.is_file():
                 raise SystemExit("Podaj --film albo najpierw `zloz`.")
             wynik = sprawdz(edl, film)
+            if a.kontrola:
+                wl.dopisz_kontrole(Path(a.kontrola), "ciecie", wynik)
             wypisz(wynik)
             return 0 if wynik["ok"] else 1
         return 0

@@ -2503,6 +2503,36 @@ def _slowo_norm(t: str) -> str:
     return re.sub(r"[^\w]", "", str(t).lower())
 
 
+_LICZEBNIKI = frozenset(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand jeden jedna dwa dwie trzy "
+    "cztery pięć sześć siedem osiem dziewięć dziesięć jedenaście dwanaście dwadzieścia trzydzieści sto tysiąc".split())
+
+
+def _znak_nazwy(t: str) -> bool:
+    """Pojedyncza wielka litera, liczba albo liczebnik: kawałek literowanej nazwy, modelu albo skrótu."""
+    s = re.sub(r"[^\w]", "", str(t))
+    return bool(s) and (any(c.isdigit() for c in s) or (len(s) == 1 and s.isalpha() and s.isupper())
+                        or s.lower() in _LICZEBNIKI)
+
+
+def wtracenie_w_nazwie(words: list, i: int, j: int) -> str | None:
+    """Powód, by nie wycinać automatem wtrącenia i..j: najwyżej dwie litery w ciągu bez pauzy (przerwy krótsze niż
+    FRAZA) z co najmniej dwoma pojedynczymi literami albo liczebnikami obok, jak „E” w „Z V E ten” (ZV-E10)."""
+    if any(len(_slowo_norm(words[k][2])) > 2 for k in range(i, j + 1)):
+        return None
+    n, k = 0, i - 1
+    while k >= 0 and _znak_nazwy(words[k][2]) and float(words[k + 1][0]) - float(words[k][1]) < FRAZA:
+        n, k = n + 1, k - 1
+    k = j + 1
+    while k < len(words) and _znak_nazwy(words[k][2]) and float(words[k][0]) - float(words[k - 1][1]) < FRAZA:
+        n, k = n + 1, k + 1
+    if n < 2:
+        return None
+    return ("nie wycięte automatem, bo stoi bez pauzy wśród pojedynczych liter i liczebników (literowana nazwa, model "
+            "albo skrót), a wycinasz je ręcznie tylko wtedy, gdy w nagraniu to naprawdę wtrącenie")
+
+
 def dociagnij(words: list, cisze: list) -> list[list]:
     """Granice słów z ASR (Parakeet: krok ok. 80 ms, słowa w zdaniu stykają się) → granice mowy w dźwięku:
     koniec słowa na początku ciszy, początek na jej końcu, gdy cisza zaczyna się albo kończy najwyżej DOCIAGNIJ
@@ -2648,7 +2678,11 @@ def plan_decyzji(words: list, dur: float, cisza: float = CISZA, dubel: bool = Tr
                 j = i
                 while j + 1 < len(words) and is_filler(str(words[j + 1][2])):
                     j += 1
-                out.append(decyzja(words, dur, "wypelniacz", i, j, "wtrącenie bez treści"))
+                d = decyzja(words, dur, "wypelniacz", i, j, "wtrącenie bez treści")
+                wstrzymana = wtracenie_w_nazwie(words, i, j)
+                if wstrzymana:          # zostaje w planie wyłączona, z powodem widocznym w ciecie.py tekst
+                    d.update(aktywna=False, wstrzymana=wstrzymana)
+                out.append(d)
                 i = j + 1
             else:
                 i += 1
