@@ -175,6 +175,8 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         "/state", "/fleet", "/agent/{name}", "/task/{task_id}", "/file", "/edit/info", "/edit/maska", "/edit/media",
         "/edit/dzwieki", "/edit/dzwiek-plik", "/edit/muzyka", "/edit/stamp", "/edit/srt", "/edit/speech",
         "/edit/kolor-looki",
+        # podgląd pracy agenta na żywo (edytor.py): stat i listdir katalogu zadania, kanban.db mode=ro, pamięć w procesie
+        "/edit/nazywo",
         "/edit/proxy-file", "/edit/job/{jid}", "/anim/check", "/host", "/chat/{name}/history",
         "/konwerter/cele", "/konwerter/job/{jid}", "/flota", "/health", "/update", "/zasoby/{nazwa:path}",
         # rozmowy (trasy_rozmow.py): odczyt rozmowy.db i state.db profili tylko do odczytu; strumień trzyma

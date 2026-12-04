@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Zadanie Wideografa w rozmowie ma „Podgląd na żywo”: edytor tylko do oglądania pokazuje etapy montażu, najnowszy film, cięcia z planu w tekście „Mowa” i ostatni krok agenta, a po końcu „Edytuj” otwiera zwykły edytor.
 - Edytor HQ tnie przez tekst w zakładce Mowa: zaznaczone słowa „Usuń” wycina z osi, przekreślone wracają dotknięciem, „Wytnij ciszę” i „Wytnij duble” z planu wspólnego z `ciecie.py` (słowa dociągnięte do ciszy, zapas 30…200 ms), decyzje w `ciecia_tekstu`.
 - Nowe wersje: pixi 0.86.0 (poprawka bezpieczeństwa konfiguracji systemowej na Windows) i HyperFrames 0.10.12 (`check` nie czeka na zawieszoną stronę pomocniczą, polecenia i flagi Jarva bez zmian).
 - Strona koloru dekoduje klatkę filmu raz na plik i chwilę, a miniatury looków, podgląd i scopes liczy z niej.

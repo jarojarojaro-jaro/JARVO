@@ -1226,6 +1226,60 @@ button.thq-out-name:hover { text-decoration: underline; }
 .thq-konw-meta p { margin: 4px 0; overflow-wrap: anywhere; } .thq-konw-meta p > span { display: block; }
 .thq-konw-meta em { display: block; font-style: normal; color: var(--thq-muted); } .thq-konw-meta > .thq-muted { display: block; }
 .thq-konw-meta.is-ok { border-left-color: var(--thq-work); background: color-mix(in srgb, var(--thq-work) 8%, transparent); }
+/* podgląd pracy Wideografa na żywo (45-nazywo.js): wygląd edytora tylko do oglądania; kropka „na żywo” i bieżący
+   etap oddychają samą przezroczystością i skalą (kompozytor), przy ograniczonym ruchu stoją (reguła .thq-ed wyżej) */
+.thq-nz { --k-akcent: var(--ed-accent); }
+.thq-nz-stan { display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; padding: 0 10px; height: 28px; border-radius: 14px;
+  background: var(--ed-panel-2); color: var(--ed-ink-2); font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.thq-nz-stan.is-zywo { color: var(--ed-ink); }
+.thq-nz-stan svg { width: 15px; height: 15px; color: var(--ed-good); }
+.thq-nz-kropka { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ed-bad); }
+@keyframes thq-nz-puls { 50% { opacity: .35; transform: scale(.7); } }
+@media (prefers-reduced-motion: no-preference) {
+  .thq-root .thq-ed .thq-nz-kropka, .thq-root .thq-ed .thq-nz-etapy li.is-teraz::before { animation: thq-nz-puls 1.6s ease-in-out infinite !important; }
+}
+.thq-nz-etapy { flex: none; display: flex; gap: 4px; margin: 0; padding: 10px 12px; list-style: none; overflow-x: auto; scrollbar-width: none;
+  background: var(--ed-bg); border-bottom: 1px solid var(--ed-line); }
+.thq-nz-etapy li { position: relative; flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 88px; height: 34px;
+  padding: 0 12px; border-radius: 8px; background: var(--ed-panel); color: var(--ed-muted); font-size: 12.5px; white-space: nowrap; }
+.thq-nz-etapy li svg { width: 14px; height: 14px; color: var(--ed-good); }
+.thq-nz-etapy li.is-za { color: var(--ed-ink-2); }
+.thq-nz-etapy li.is-pusty { opacity: .5; }
+.thq-nz-etapy li.is-teraz { background: var(--ed-panel-3); color: var(--ed-ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--ed-accent); }
+.thq-nz-etapy li.is-teraz::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ed-accent); }
+.thq-nz-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 312px minmax(0, 1fr); }
+.thq-nz-scena { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 16px; overflow: auto; }
+.thq-nz-wideo { position: relative; flex: 1; min-height: 240px; display: grid; place-items: center; background: #000; border-radius: 6px; box-shadow: 0 0 0 1px var(--ed-line); }
+.thq-nz-wideo video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.thq-nz-nowszy { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 1; height: 44px; box-shadow: 0 8px 24px -8px #000; }
+.thq-nz-film { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--ed-ink); }
+.thq-nz-film svg { width: 16px; height: 16px; color: var(--ed-muted); }
+.thq-nz-film small { color: var(--ed-muted); font-size: 12px; }
+.thq-nz-plan p { margin: 6px 0 0; color: var(--ed-ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.thq-nz-os { position: relative; height: 22px; border-radius: 5px; background: var(--ed-panel); overflow: hidden; }
+.thq-nz-os i { position: absolute; top: 3px; bottom: 3px; background: var(--ed-clip); box-shadow: inset 0 0 0 1px var(--ed-line-2); border-radius: 3px; }
+.thq-nz-os b { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--ed-bad) 70%, transparent); }
+.thq-nz-os b.is-wypelniacz, .thq-nz-os b.is-dubel { background: color-mix(in srgb, var(--ed-warn) 75%, transparent); }
+.thq-nz .j-karta-teraz { margin: 0; color: var(--ed-ink-2); }
+.thq-nz-bok { min-height: 0; }
+.thq-nz-bok .thq-ed-tabs { grid-template-columns: repeat(2, 1fr); }
+.thq-nz-bok .thq-ed-form { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; }
+.thq-nz .thq-ed-tw:disabled { cursor: default; }
+.thq-nz .thq-ed-tw:disabled:not(.is-cut) { color: var(--ed-ink); }
+.thq-nz-pliki { margin: 0; padding: 0; list-style: none; }
+.thq-nz-pliki li { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border-radius: 8px; font-size: 13px; }
+.thq-nz-pliki li.is-on { background: var(--ed-panel-2); }
+.thq-nz-pliki svg { width: 16px; height: 16px; color: var(--ed-muted); }
+.thq-nz-pliki span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thq-nz-pliki small { color: var(--ed-muted); font-variant-numeric: tabular-nums; }
+.thq-nz.is-mobile .thq-nz-body { display: block; overflow: auto; }
+.thq-nz.is-mobile .thq-nz-scena { overflow: visible; padding: 10px 12px; }
+.thq-nz.is-mobile .thq-nz-wideo { flex: none; height: min(52vh, 520px); }
+.thq-nz.is-mobile .thq-nz-bok { border-right: 0; border-top: 1px solid var(--ed-line); }
+.thq-nz.is-mobile .thq-nz-bok .thq-ed-form { overflow: visible; }
+.thq-nz.is-mobile .thq-nz-etapy li { min-width: 0; min-height: 44px; }
+.thq-nz.is-mobile .thq-ed-top .thq-ed-btn { height: 44px; }
+.thq-nz.is-mobile .thq-ed-title { display: none; }
 
 /* @@pakiet rdzen */
 /* ===================================================================================================================

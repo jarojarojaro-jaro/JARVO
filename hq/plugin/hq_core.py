@@ -64,9 +64,10 @@ OUTPUT_LIMIT = 60
 
 # Pliki, które GUI może pokazać (podgląd wyników agentów). Wszystko inne jest poza zasięgiem.
 PREVIEW_ROOTS = ("workspaces", "missions", "knowledge", "inbox")   # inbox: pliki wysłane w czacie HQ
-# załączniki kart kanbana (<dane>/kanban/attachments, obok katalogu Jarva): wyniki agentów, które Jarvo wysyła w czacie
-# (24.11: plik paczki z karty pokazywał „Nie udało się wczytać pliku”)
-PREVIEW_KANBAN = ("kanban", "attachments")
+# katalogi kart kanbana obok katalogu Jarva: załączniki (<dane>/kanban/attachments: wyniki agentów, które Jarvo wysyła
+# w czacie; 24.11 plik paczki z karty pokazywał „Nie udało się wczytać pliku”) i katalogi robocze zadań
+# (<dane>/kanban/workspaces/<id>: film Wideografa w podglądzie na żywo i edytorze, 4.12)
+PREVIEW_KANBAN = (("kanban", "attachments"), ("kanban", "workspaces"))
 
 KIND_BY_EXT = {
     **{e: "image" for e in (".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif", ".svg")},
@@ -543,12 +544,13 @@ class Roots:
     korzen: Path = HOME           # korzeń danych: stare ścieżki /opt/data/… wskazują pod niego (sciezki.na_dysk)
 
     def allowed(self) -> list[Path]:
-        return [(self.jarvo_dir / r).resolve() for r in PREVIEW_ROOTS] + [self.jarvo_dir.parent.joinpath(*PREVIEW_KANBAN).resolve()]
+        return [(self.jarvo_dir / r).resolve() for r in PREVIEW_ROOTS] + [self.jarvo_dir.parent.joinpath(*k).resolve() for k in PREVIEW_KANBAN]
 
 
 def safe_path(raw: str, roots: Roots) -> Path | None:
     """Ścieżka pliku do podglądu, tylko wewnątrz dozwolonych katalogów (bez ../ i symlinków na zewnątrz). Przyjmuje
-    też alias /opt/data/… starych rozmów i zapis Git Bash /c/… (sciezki.na_dysk); sprawdzana jest ścieżka po zamianie."""
+    też alias /opt/data/… starych rozmów i zapis Git Bash /c/… (sciezki.na_dysk); sprawdzana jest ścieżka po zamianie.
+    Plik z poświadczeniami (.env, auth.json, *.token, klucze: ochrona.poufny_krok) nie wychodzi z żadnego korzenia."""
     if not raw or "\x00" in raw:
         return None
     try:
@@ -560,7 +562,7 @@ def safe_path(raw: str, roots: Roots) -> Path | None:
             p.relative_to(root)
         except ValueError:
             continue
-        return p if p.is_file() else None
+        return p if p.is_file() and not _modul("ochrona").poufny_krok(p.as_posix()) else None
     return None
 
 

@@ -187,6 +187,8 @@ const liveApi = {
     return res.json();
   },
   editStamp: (path) => jsonFetch(`${API_ROOT}/edit/stamp?path=${encodeURIComponent(path)}`),
+  // podgląd pracy Wideografa na żywo (45-nazywo.js, przycisk w zadaniu): stan katalogu zadania, `znak` = bez zmian
+  editNaZywo: (id, znak) => jsonFetch(`${API_ROOT}/edit/nazywo?zadanie=${encodeURIComponent(id)}${znak ? `&znak=${znak}` : ""}`),
   async editExport(path, project, texts, karaoke, typo) {
     const res = await rawFetch(`${API_ROOT}/edit/export`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, project, texts, karaoke: karaoke || {}, typo: typo || {} }) });
     return res.json();

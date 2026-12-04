@@ -186,6 +186,18 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   Nowy plik ujęcia trafia do `<film>-sciezki/`, edytor wczytuje projekt jako krok, więc ↶ wraca do starego pliku;
   film składa **Eksportuj**. Lista „Z katalogu filmu” pomija pliki robocze kontroli (`edytor.plik_roboczy`: `qa-*`,
   arkusze, klatki, `*-telefon`). Testy: `tests/test_edytor_ujecie.py`.
+- **Podgląd pracy na żywo (`45-nazywo.js`):** zadanie w toku w rozmowie, w którego katalogu (`kanban/workspaces/<id>/out/`)
+  jest film, ma obok „Zobacz, jak pracuje …” przycisk **Podgląd na żywo** (`?n=edytor&z=<id>`; pytanie o film co 5 s,
+  tylko gdy zadanie widać na ekranie, a karta przeglądarki nie jest schowana). Podgląd ma wygląd edytora tylko do
+  oglądania: pasek etapów toru `nagranie` (stabilizacja, cięcie, kolor, kadr, głośność, napisy, kontrola, nieznane filmy
+  po nazwie) z bieżącym i skończonymi, „Na żywo: Wideograf pracuje”, najnowszy skończony film (plik bez zmian od 4 s;
+  nowszy czeka na pauzę albo „Pokaż nowszy”), plan cięcia i tekst „Mowa” z wyciętymi słowami prosto z `edl.json`
+  (projekt `*.edycja.json` powstaje dopiero na końcu toru) oraz ostatni krok agenta. Stan daje `GET /edit/nazywo?zadanie=<id>`
+  (`edytor.NaZywo`: same scandir i stat, edl.json czytany po zmianie, wiersz zadania z `kanban.db` po mtime bazy; ten
+  sam `znak` = `bez_zmian`), co 3 s, dopóki agent pracuje. Zapis edytora w katalogu pracującego zadania serwer odrzuca
+  (423); po końcu pasek mówi „Gotowe”, a **Edytuj** otwiera zwykły edytor filmu z projektem albo najnowszego filmu.
+  Katalogi zadań kanbana są w korzeniach podglądu plików; pliki z poświadczeniami (`ochrona.poufny_krok`) nie wychodzą
+  z żadnego korzenia. Testy: `tests/test_edytor_nazywo.py`.
 - **Podgląd** gra w przeglądarce z plików pobranych raz (blob), bez serwera w pętli. Dwa elementy `<video>` na zmianę:
   następny klip czeka przewinięty na swój początek, więc przejścia są płynne. Miniatury osi czasu robi przeglądarka
   (jedna kanwa na źródło), a muzyka na osi ma falę dźwięku w skali dB (szczyty liczone raz na plik, dekodowanie

@@ -106,6 +106,32 @@ function PrzebiegKarty({ id, trwa }) {
           <time>${Czas.godzina(s.ts)}</time></li>`)}</ol></section>`)}</div>`;
 }
 
+// „Podgląd na żywo” pracy nad filmem (pakiet edytora, 45-nazywo.js): GET /edit/nazywo tylko dla zadania w toku, które
+// widać na ekranie, najczęściej co NAZYWO_CO_MS i nigdy przy schowanej karcie przeglądarki; film raz znaleziony zostaje
+const NAZYWO_CO_MS = 5000;
+function useFilmZadania(id, trwa, el) {
+  const [jest, setJest] = useState(false);
+  useEffect(() => {
+    if (!id || !trwa || jest || !el.current || typeof IntersectionObserver === "undefined") return undefined;
+    let widac = false, zywy = true, czas = 0, w = false, ostatnio = 0;
+    const pytaj = async () => {
+      clearTimeout(czas);
+      if (!zywy || !widac || w || document.visibilityState !== "visible") return;
+      const za = ostatnio + NAZYWO_CO_MS - Date.now();
+      if (za > 0) { czas = setTimeout(pytaj, za); return; }
+      w = true; ostatnio = Date.now();
+      try { const d = await api.editNaZywo(id); if (zywy && d.wideo && d.wideo.length) { setJest(true); return; } } catch (_) { /* zadanie bez katalogu */ }
+      finally { w = false; }
+      if (zywy) czas = setTimeout(pytaj, NAZYWO_CO_MS);
+    };
+    const obs = new IntersectionObserver(([e]) => { widac = e.isIntersecting; pytaj(); });
+    obs.observe(el.current);
+    document.addEventListener("visibilitychange", pytaj);
+    return () => { zywy = false; clearTimeout(czas); obs.disconnect(); document.removeEventListener("visibilitychange", pytaj); };
+  }, [id, trwa, jest]);
+  return jest;
+}
+
 function KartaPracy({ x, ctx }) {
   const p = x.karta || {};
   const id = p.task_id;
@@ -115,7 +141,10 @@ function KartaPracy({ x, ctx }) {
   const karta = k || { etap: "czeka", agent: p.agent, tytul: p.tytul || x.tekst };
   const a = useAgent(karta.agent);
   const trwa = !KARTY_KONCOWE.has(karta.etap);
-  return html`<article class=${cx("j-karta", `is-${karta.etap}`)} data-karta=${id || undefined} data-etap=${karta.etap}
+  const el = useRef(null);
+  const film = useFilmZadania(id, trwa && karta.etap !== "czeka", el);
+  const telefon = useTelefon();
+  return html`<article ref=${el} class=${cx("j-karta", `is-${karta.etap}`)} data-karta=${id || undefined} data-etap=${karta.etap}
       aria-label=${`${nazwaAgenta(karta.agent)}: ${tytulKarty(karta.tytul)}`}>
     <header class="j-karta-g">
       <${Awatar} agent=${a} r=${36} stan=${karta.etap === "pracuje" || karta.etap === "poprawki" || karta.etap === "ocena" ? "pracuje" : null}/>
@@ -134,6 +163,9 @@ function KartaPracy({ x, ctx }) {
         onClick=${() => setOtwarta(!otwarta)}>
       <${Ikona} n=${otwarta ? "down" : "right"} r=${14}/><span>${T(otwarta ? "karta.zwin" : "karta.jak_pracuje", { agent: nazwaAgenta(karta.agent) })}</span>
       ${karta.proby > 1 && html`<span class="j-karta-proby">${T("karta.proby", { n: karta.proby })}</span>`}</button>`}
+    ${film && html`<button type="button" class="j-na-zywo" onClick=${() => Trasa.idz({ n: "edytor", p: null, z: id }, { scal: true })}
+      style=${telefon ? { display: "flex", width: "100%", minHeight: 44, justifyContent: "center", marginTop: 8 } : { margin: "8px 0 0 8px" }}>
+      <span class="j-na-zywo-k" aria-hidden="true"></span><span>${T("podglad.na_zywo")}</span></button>`}
     <div id=${domId} hidden=${!otwarta}>${otwarta && id && html`<${PrzebiegKarty} id=${id} trwa=${trwa}/>`}</div>
   </article>`;
 }

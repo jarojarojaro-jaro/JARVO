@@ -2709,3 +2709,175 @@ def proxy_command(src: Path, out: Path, ffmpeg: str = "ffmpeg", sdr: str = "") -
             "-c:v", "libvpx-vp9", "-deadline", "realtime",
             "-cpu-used", "8", "-row-mt", "1", "-b:v", "1200k", "-g", "15", "-c:a", "libopus", "-b:a", "96k", "-ac", "2",
             "-f", "webm", str(out)]
+
+
+# ------------------------------------------------------------------ podgląd pracy Wideografa na żywo
+# Tryb na żywo edytora (hq/web/src/45-nazywo.js, docs/HQ.md „Edytor filmów”) pyta co kilka sekund o katalog zadania
+# kanbana. Odpowiedź składa się z samych scandir/stat (bez ffmpeg, ffprobe i podprocesów): katalog filmu w out/
+# (najświeższy podkatalog z plikami wideo), etapy toru nagrań (skill `nagranie`) z plikami i czasem, filmy po kolei,
+# najnowszy skończony film i plan cięcia z edl.json (czytany tylko po zmianie pliku).
+NAZYWO_ID = re.compile(r"^t_[0-9a-f]{4,32}$")
+NAZYWO_SPOCZYNEK = 4.0       # plik wideo bez zmian od tylu sekund jest skończony (ffmpeg już do niego nie pisze)
+NAZYWO_GLEBIA = 3            # out/wideo/<film>/ to głębokość 2; głębiej tor niczego nie kładzie
+NAZYWO_POMIN = re.compile(r"^(qa|dzwieki|lektor|node_modules)$|\.maska$|-sciezki$", re.I)
+# etapy w kolejności toru; plik należy do pierwszego pasującego etapu, szukając od końca toru (pion-dzwiek.mp4 to
+# głośność, nie kadr; stabilne.mowa.json to transkrypcja pod cięcie, nie stabilizacja)
+NAZYWO_ETAPY = ("stabilizacja", "ciecie", "kolor", "kadr", "glosnosc", "napisy", "kontrola")
+NAZYWO_WZORY = (
+    ("kontrola", re.compile(r"^qa\b|kontrol|sprawdz", re.I)),
+    ("napisy", re.compile(r"napis|(?<!\.auto)\.srt$", re.I)),
+    ("glosnosc", re.compile(r"glos|dzwiek|lufs|loud", re.I)),
+    ("kadr", re.compile(r"pion|kadr|przytnij|rozmyte|poziom|kwadrat|9x16|16x9|4x5|1x1", re.I)),
+    ("kolor", re.compile(r"kolor|grade|look", re.I)),
+    ("ciecie", re.compile(r"ciec|^edl\b|\.mowa\.json$|\.slowa\.json$|\.auto\.srt$", re.I)),
+    ("stabilizacja", re.compile(r"stabil|drzen|ruch", re.I)),
+)
+
+
+def nazywo_etap(nazwa: str) -> str | None:
+    """Etap toru, do którego należy plik albo katalog roboczy o tej nazwie; None = nieznany."""
+    for etap, wzor in NAZYWO_WZORY:
+        if wzor.search(nazwa):
+            return etap
+    return None
+
+
+def nazywo_katalog(ws: Path | str, korzenie: list[Path]) -> Path | None:
+    """Katalog zadania po rozwinięciu ścieżki, tylko wewnątrz dozwolonych korzeni panelu (hq_core.Roots.allowed)."""
+    try:
+        p = Path(ws).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    if not p.is_dir():
+        return None
+    for r in korzenie:
+        try:
+            p.relative_to(r)
+        except ValueError:
+            continue
+        return p
+    return None
+
+
+def _nazywo_wpisy(d: Path) -> list[os.DirEntry]:
+    try:
+        with os.scandir(d) as it:
+            return [e for e in it if not e.name.startswith(".") and not e.is_symlink()]
+    except OSError:
+        return []
+
+
+def _nazywo_film(out: Path) -> tuple[Path | None, list[tuple[str, bool, int, int]]]:
+    """Katalog filmu w out/: ten, którego plik wideo zmienił się ostatnio (gotowy `<film>-<format>.mp4` piętro wyżej
+    liczy się do katalogu <film>/), i jego wpisy [(nazwa, katalog?, mtime_ns, rozmiar)] (pliki z piętra wyżej też)."""
+    najlepszy, czas = None, -1
+    wpisy_wg: dict[Path, list[tuple[str, bool, int, int]]] = {}
+    kolejka = [(out, 0)]
+    while kolejka:
+        d, gl = kolejka.pop()
+        wpisy = []
+        for e in _nazywo_wpisy(d):
+            try:
+                st = e.stat(follow_symlinks=False)
+                katalog = e.is_dir(follow_symlinks=False)
+            except OSError:
+                continue
+            wpisy.append((e.name, katalog, st.st_mtime_ns, st.st_size))
+            if katalog and gl < NAZYWO_GLEBIA and not NAZYWO_POMIN.search(e.name) and not e.name.endswith("-ciecia"):
+                kolejka.append((Path(e.path), gl + 1))
+        wpisy_wg[d] = wpisy
+    for d, wpisy in wpisy_wg.items():
+        podkatalogi = {n for n, k, _, _ in wpisy if k and wpisy_wg.get(d / n)}
+        for n, k, m, _ in wpisy:
+            if k or n.lower().rsplit(".", 1)[-1] not in {x[1:] for x in VIDEO_EXT}:
+                continue
+            cel = next((d / s for s in podkatalogi if n.startswith(s + "-") or n.startswith(s + ".")), d)
+            if m > czas:
+                najlepszy, czas = cel, m
+    if najlepszy is None:
+        return None, []
+    gora = [(n, k, m, s) for n, k, m, s in wpisy_wg.get(najlepszy.parent, []) if not k and najlepszy != out
+            and (n.startswith(najlepszy.name + "-") or n.startswith(najlepszy.name + "."))
+            and media_kind(n) == "video"]
+    return najlepszy, wpisy_wg.get(najlepszy, []) + gora
+
+
+def _nazywo_plan(edl: dict) -> dict:
+    w = edl.get("wynik") or {}
+    return {k: w.get(k) for k in ("ciec", "wyciete_s", "przed_s", "po_s")}
+
+
+class NaZywo:
+    """Stan katalogu zadania dla trybu na żywo; skan i plan cięcia pamiętane po mtime (bez zmiany plików kolejne
+    pytanie to scandir i porównanie krotek, edl.json czytany tylko po zmianie)."""
+
+    def __init__(self) -> None:
+        self._skan: dict[str, tuple[tuple, dict]] = {}
+        self._edl: dict[str, tuple[tuple, dict | None]] = {}
+
+    def _wczytaj_edl(self, p: Path, klucz: tuple) -> dict | None:
+        hit = self._edl.get(str(p))
+        if hit and hit[0] == klucz:
+            return hit[1]
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            plan = _nazywo_plan(d) if isinstance(d, dict) else None
+        except (OSError, ValueError):
+            plan = None
+        if len(self._edl) > 64:
+            self._edl.clear()
+        self._edl[str(p)] = (klucz, plan)
+        return plan
+
+    def stan(self, ws: Path, teraz: float) -> dict:
+        out = ws / "out"
+        katalog, wpisy = _nazywo_film(out if out.is_dir() else ws)
+        if katalog is None:
+            return {"katalog": None, "etapy": [], "wideo": [], "film": None, "plan": None, "edl": None, "mowa": None,
+                    "projekt": None}
+        podpis = tuple(sorted(wpisy))
+        hit = self._skan.get(str(katalog))
+        if hit and hit[0] == podpis:
+            baza = hit[1]
+        else:
+            baza = self._zbuduj(katalog, wpisy)
+            if len(self._skan) > 64:
+                self._skan.clear()
+            self._skan[str(katalog)] = (podpis, baza)
+        # skończony = bez zmian od NAZYWO_SPOCZYNEK s; liczone przy każdym pytaniu (zależy od zegara, nie od plików)
+        wideo = [{**v, "gotowy": teraz - v["mtime"] >= NAZYWO_SPOCZYNEK} for v in baza["wideo"]]
+        film = next((v for v in reversed(wideo) if v["gotowy"]), None)
+        return {**baza, "wideo": wideo, "film": film}
+
+    def _zbuduj(self, katalog: Path, wpisy: list[tuple[str, bool, int, int]]) -> dict:
+        etapy = {e: {"id": e, "pliki": [], "czas": 0.0} for e in NAZYWO_ETAPY}
+        inne, wideo, edl, mowa = [], [], None, None
+        for n, k, m, s in sorted(wpisy, key=lambda x: x[2]):
+            sek = m / 1e9
+            sciezka = (katalog / n) if not k else None
+            if sciezka is not None and not (katalog / n).is_file():      # plik z piętra wyżej (gotowy film)
+                sciezka = katalog.parent / n
+            # nazwa katalogu filmu („rolka-vlog-9x16”) nie wybiera etapu: gotowy `<film>.mp4` to osobny film, nie kadr
+            etap = nazywo_etap(n[len(katalog.name):] if n.startswith(katalog.name) else n)
+            jest_wideo = not k and media_kind(n) == "video"
+            if etap is None and not jest_wideo:
+                continue
+            if etap is None:
+                etap = f"plik:{n}"
+                inne.append({"id": etap, "nazwa": n, "pliki": [n], "czas": sek})
+            else:
+                etapy[etap]["pliki"].append(n)
+                etapy[etap]["czas"] = max(etapy[etap]["czas"], sek)
+            if jest_wideo:
+                wideo.append({"path": sciezka.as_posix(), "nazwa": n, "etap": etap, "mtime": sek, "rozmiar": s})
+            elif n == "edl.json":
+                edl = {"path": sciezka.as_posix(), "mtime": sek, "klucz": (m, s)}
+            elif n.endswith(".mowa.json") and (mowa is None or sek >= mowa["mtime"]):
+                mowa = {"path": sciezka.as_posix(), "mtime": sek}
+        plan = self._wczytaj_edl(Path(edl["path"]), edl.pop("klucz")) if edl else None
+        # film z projektem edytora (`ciecie.py projekt` na końcu toru: ciecie.edycja.json obok ciecie.mp4): „Edytuj” po
+        # końcu zadania otwiera go z cięciami, kolorem i napisami agenta; bez projektu najnowszy film
+        nazwy = {n for n, *_ in wpisy}
+        projekt = next((v for v in reversed(wideo) if f"{Path(v['nazwa']).stem}.edycja.json" in nazwy), None)
+        return {"katalog": katalog.as_posix(), "etapy": [*etapy.values(), *inne], "wideo": wideo,
+                "plan": plan, "edl": edl, "mowa": mowa, "projekt": projekt and {"path": projekt["path"], "nazwa": projekt["nazwa"]}}

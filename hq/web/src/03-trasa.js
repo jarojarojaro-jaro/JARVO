@@ -10,6 +10,7 @@
 //   #/os[/<dzień RRRR-MM-DD>][?q=<fraza>]  Oś floty: zadania floty z dnia (domyślnie dziś), z q szukanie we wszystkich
 //                          dniach; pakiet „osfloty”
 //   #/ustawienia[/<sekcja>[/<pod>]]   strona Ustawień      …?n=<narzędzie>&p=<ścieżka>   narzędzie na pełny ekran
+//                          (edytor z `z=<id zadania>`: podgląd pracy Wideografa na żywo, 45-nazywo.js)
 //   #/app/<agent>[/<widok>] aplikacja agenta z manifestu profilu (pakiet „aplikacje”, 66-aplikacje.js)
 // parsuj/zbuduj są czyste (testy node); reszta dotyka location i sessionStorage.
 
@@ -56,7 +57,11 @@ const Trasa = (() => {
       if (SEKCJA.test(c || "")) t.zakladka = c;
     }
     const n = q.get("n");
-    if (NARZEDZIA.includes(n)) { t.n = n; if (q.get("p")) t.p = q.get("p"); }
+    if (NARZEDZIA.includes(n)) {
+      t.n = n;
+      if (q.get("p")) t.p = q.get("p");
+      if (/^t_[0-9a-f]{4,32}$/.test(q.get("z") || "")) t.z = q.get("z");
+    }
     return t;
   }
 
@@ -74,7 +79,7 @@ const Trasa = (() => {
     else if (t.widok === "ustawienia") s += "ustawienia" + (t.sekcja ? `/${e(t.sekcja)}${t.pod ? "/" + e(t.pod) : ""}` : "");
     else if (t.widok === "app" && t.agent) s += `app/${e(t.agent)}` + (t.zakladka ? `/${e(t.zakladka)}` : "");
     const q = t.widok === "os" && t.q ? [`q=${e(t.q)}`] : [];
-    if (t.n) { q.push(`n=${e(t.n)}`); if (t.p) q.push(`p=${e(t.p)}`); }
+    if (t.n) { q.push(`n=${e(t.n)}`); if (t.p) q.push(`p=${e(t.p)}`); if (t.z) q.push(`z=${e(t.z)}`); }
     return q.length ? `${s}?${q.join("&")}` : s;
   }
 

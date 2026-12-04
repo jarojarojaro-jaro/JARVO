@@ -346,7 +346,7 @@ def _film(raw: str) -> Path:
     p = _media_path(raw)
     if p is None or ed.media_kind(p) != "video":
         raise HTTPException(404, "Film poza katalogami floty")
-    return p
+    return _do_zapisu(p)
 
 
 def _wideo_skrypt(name: str) -> Path | None:
@@ -965,6 +965,7 @@ async def edit_save(request: Request):
     p = _media_path(str(body.get("path") or ""))
     if p is None or ed.media_kind(p) != "video":
         raise HTTPException(404, "Film poza katalogami floty")
+    _do_zapisu(p)
     proj = body.get("project")
     raw = json.dumps(proj, ensure_ascii=False, indent=1)
     if not isinstance(proj, dict) or len(raw) > 2_000_000:
@@ -1004,6 +1005,75 @@ async def edit_stamp(path: str):
         _stamp_cache.clear()
     _stamp_cache[str(pp)] = (mtime, who)
     return {"mtime": mtime, "kto": who}
+
+
+# ------------------------------------------------------------------ edytor: podgląd pracy Wideografa na żywo
+# Tryb na żywo edytora (45-nazywo.js) pyta o katalog zadania co 3 s, przycisk w zadaniu rozmowy co 5 s: odpowiedź
+# to same stat/scandir (edytor.NaZywo) i odczyt wiersza zadania z kanban.db pamiętany po mtime bazy i jej WAL.
+# W katalogu zadania, nad którym agent jeszcze pracuje, edytor niczego nie zapisuje (_do_zapisu: 423).
+_NAZYWO = ed.NaZywo()
+_zadania_kanbana: dict[str, tuple[tuple, dict | None]] = {}
+ZADANIE_KONIEC = {"done", "archived"}
+
+
+def _zadanie_kanbana(tid: str) -> dict | None:
+    """{status, agent, katalog} zadania z kanban.db (tylko odczyt), pamiętane po mtime bazy i jej WAL; None = brak."""
+    db = HOME / "kanban.db"
+    klucz = tuple(x.stat().st_mtime_ns if x.is_file() else 0 for x in (db, db.with_name("kanban.db-wal")))
+    hit = _zadania_kanbana.get(tid)
+    if hit and hit[0] == klucz:
+        return hit[1]
+    t = None
+    conn = core._connect_ro(db)
+    if conn is not None:
+        try:
+            r = conn.execute("SELECT status, assignee, workspace_path FROM tasks WHERE id = ?", (tid,)).fetchone()
+            t = {"status": r["status"], "agent": r["assignee"],
+                 "katalog": r["workspace_path"] or str(HOME / "kanban" / "workspaces" / tid)} if r else None
+        except Exception:   # sqlite3.Error: baza w trakcie zapisu albo bez tabeli
+            t = None
+        finally:
+            conn.close()
+    if len(_zadania_kanbana) > 256:
+        _zadania_kanbana.clear()
+    _zadania_kanbana[tid] = (klucz, t)
+    return t
+
+
+def _do_zapisu(p: Path) -> Path:
+    """Plik edytora w katalogu zadania kanbana zapisujemy dopiero po zakończeniu zadania (agent jeszcze pracuje)."""
+    try:
+        tid = p.resolve().relative_to((HOME / "kanban" / "workspaces").resolve()).parts[0]
+    except (ValueError, IndexError, OSError):
+        return p
+    t = _zadanie_kanbana(tid) if ed.NAZYWO_ID.match(tid) else None
+    if t is not None and t["status"] not in ZADANIE_KONIEC:
+        raise HTTPException(423, "Agent jeszcze pracuje nad tym filmem: edycja po zakończeniu zadania")
+    return p
+
+
+@router.get("/edit/nazywo")
+async def edit_nazywo(zadanie: str, znak: str = ""):
+    """Stan pracy nad filmem w katalogu zadania: {pracuje, status, agent, katalog, etapy [{id, pliki, czas}], wideo
+    [{path, nazwa, etap, mtime, rozmiar, gotowy}], film (najnowszy skończony), plan (z edl.json), edl, mowa, znak}.
+    Ten sam `znak` co w pytaniu = {znak, bez_zmian: true}."""
+    if not ed.NAZYWO_ID.match(zadanie):
+        raise HTTPException(404, "Nie ma takiego zadania")
+
+    def zbierz():
+        t = _zadanie_kanbana(zadanie)
+        ws = t and ed.nazywo_katalog(t["katalog"], ROOTS.allowed())
+        if not ws:
+            return None
+        return {"pracuje": t["status"] in core.OPEN and t["status"] != "blocked", "status": t["status"], "agent": t["agent"],
+                **_NAZYWO.stan(ws, time.time())}
+
+    wynik = await asyncio.to_thread(zbierz)
+    if wynik is None:
+        raise HTTPException(404, "Zadanie bez katalogu w katalogach floty")
+    import hashlib
+    z = hashlib.sha1(json.dumps(wynik, sort_keys=True).encode()).hexdigest()[:16]
+    return {"znak": z, "bez_zmian": True} if znak == z else {**wynik, "znak": z}
 
 
 @router.get("/edit/srt")
@@ -1116,6 +1186,7 @@ async def edit_speech(request: Request):
     src = _media_path(str(body.get("src") or ""))
     if src is None or ed.media_kind(src) not in ("video", "audio"):
         raise HTTPException(404, "Źródło poza katalogami floty albo bez dźwięku")
+    _do_zapisu(src)
     jid = uuid.uuid4().hex[:12]
     cached = None if body.get("force") else _read_speech(src)
     if cached is not None:
@@ -1309,6 +1380,7 @@ async def edit_export(request: Request):
     p = _media_path(str(body.get("path") or ""))
     if p is None or ed.media_kind(p) != "video":
         raise HTTPException(404, "Film poza katalogami floty")
+    _do_zapisu(p)
     t = ed.tools()
     if not (t["ffmpeg"] and t["ffprobe"]):
         raise HTTPException(503, "Brak ffmpeg w kontenerze")

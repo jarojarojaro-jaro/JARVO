@@ -129,10 +129,11 @@ function OknoStarejBazy() {
 }
 
 // ---- edytor filmów (`?n=edytor&p=<film>`, „Edytuj film” przy pliku): pakiet „edytor” na cały ekran nad widokiem;
-// zamknięcie zdejmuje parametry z adresu, skróty aplikacji milkną (edytor ma własne)
-function OknoEdytora({ sciezka }) {
+// zamknięcie zdejmuje parametry z adresu, skróty aplikacji milkną (edytor ma własne). Z `z=<id zadania>` ten sam pakiet
+// pokazuje pracę Wideografa na żywo (EdytorNaZywo, 45-nazywo.js), a jego „Edytuj” podmienia `z` na `p`.
+function OknoEdytora({ sciezka, zadanie }) {
   const pakiet = usePakiet("edytor");
-  const Edytor = pakiet === "ok" ? Zasoby.wez("VideoEditor") : null;
+  const Edytor = pakiet === "ok" ? Zasoby.wez(zadanie ? "EdytorNaZywo" : "VideoEditor") : null;
   const zamknij = useCallback(() => Trasa.idz({ n: null, p: null }, { scal: true }), []);
   useEffect(() => {
     Skroty.wstrzymaj(true);
@@ -145,7 +146,7 @@ function OknoEdytora({ sciezka }) {
     </div>`;
   }
   return html`<div class="thq-root j-edytor"><${FileCtx.Provider} value=${akcje.podglad}>
-    <${Edytor} key=${sciezka} path=${sciezka} onClose=${zamknij}/></${FileCtx.Provider}></div>`;
+    <${Edytor} key=${zadanie || sciezka} path=${sciezka} zadanie=${zadanie} onClose=${zamknij}/></${FileCtx.Provider}></div>`;
 }
 
 // widoki z własną belką `NaglowekWidoku` (ta sama wysokość i krój co belka rozmowy): pusta belka nad nimi spychała
@@ -503,7 +504,7 @@ function AplikacjaJarvo() {
       </main>
     </div>
     ${staraBaza && html`<${OknoStarejBazy}/>`}
-    ${trasa.n === "edytor" && trasa.p && html`<${OknoEdytora} sciezka=${trasa.p}/>`}
+    ${trasa.n === "edytor" && (trasa.p || trasa.z) && html`<${OknoEdytora} sciezka=${trasa.p} zadanie=${trasa.z}/>`}
     <${PodgladPliku}/>
     <${NaZywoOkno}/>
     <${OknoPytania}/>
