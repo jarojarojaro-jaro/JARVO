@@ -6,3 +6,4 @@ PyYAML>=6,<7
 shellcheck-py>=0.10,<0.12   # lint skryptów bash (install.sh, bin/jarvo, scripts/*.sh) w tests/test_installer.py
 fastapi>=0.110        # testy tras panelu (HQ, panel w sieci); CI instaluje to samo (ci.yml)
 httpx>=0.27          # TestClient FastAPI
+opentelemetry-api<1.46   # 1.46.0 (4.12.2026) zmienił get_logger, FastAPI 0.165.1 woła go po staremu (ci.yml to samo)

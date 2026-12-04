@@ -24,7 +24,8 @@ jobs:
         with:
           node-version: "22"
       - name: Zależności testów
-        run: pip install pyyaml pytest fastapi httpx
+        # opentelemetry-api 1.46.0 (4.12.2026) zmienił get_logger, a FastAPI 0.165.1 woła go po staremu: każda trasa pada
+        run: pip install pyyaml pytest fastapi httpx "opentelemetry-api<1.46"
       - name: Walidacja repo
         run: python scripts/validate.py
       - name: Testy
@@ -56,6 +57,6 @@ jobs:
         with:
           node-version: "22"
       - name: Zależności testów
-        run: pip install pyyaml pytest fastapi httpx tzdata
+        run: pip install pyyaml pytest fastapi httpx tzdata "opentelemetry-api<1.46"
       - name: Testy
         run: python -m pytest -q -rfE -p no:cacheprovider --continue-on-collection-errors tests
