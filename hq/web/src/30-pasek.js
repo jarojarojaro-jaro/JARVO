@@ -134,13 +134,13 @@ function LiniaStanu({ r, podglad = true }) {
   if (st === "terminal" && r.czeka > 0) cz.push(T("rozm.czeka_n", { n: r.czeka }));
   if ((st === "offline" || st === "w_tle") && r.powod) cz.push(r.powod);
   else if (podglad && r.podglad) cz.push(r.podglad);
-  return html`<em class=${`j-st is-${st}`}>${slowoStanu(r)}</em>${cz.length > 0 && html`<span>${cz.join(" · ")}</span>`}`;
+  return html`<em class=${`j-st is-${st === "w_tle" ? "kolejka" : st}`}>${slowoStanu(r)}</em>${cz.length > 0 && html`<span>${cz.join(" · ")}</span>`}`;
 }
 
 function AwatarRozmowcy({ r, rozmiar = 34 }) {
   const a = useSklep((s) => s.agenci[agentRozmowcy(r)]);
   return html`<span class="j-rozm-av"><${Awatar} agent=${{ nazwa: r.nazwa, ...(a || { name: agentRozmowcy(r) }) }} r=${rozmiar}/>
-    <i class=${`j-rk is-${stanRozmowcy(r)}`} aria-hidden="true"></i></span>`;
+    <i class=${`j-rk is-${stanRozmowcy(r) === "w_tle" ? "kolejka" : stanRozmowcy(r)}`} aria-hidden="true"></i></span>`;
 }
 
 // rozmówca z aplikacją z własną stroną otwiera ją, reszta swoją rozmowę (trasaRozmowcy, 03-trasa.js)

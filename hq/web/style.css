@@ -2417,7 +2417,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 @keyframes j-pytanie { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .j-st.is-wolny { color: var(--j-wolny); }
 .j-st.is-odpowiedz { color: var(--j-odpowiedz); }
-.j-st.is-terminal, .j-st.is-kolejka, .j-st.is-w_tle { color: var(--j-terminal); }
+.j-st.is-terminal, .j-st.is-kolejka { color: var(--j-terminal); }
 /* LIMIT DO 15:40 (29.11): limit konta modelu, wiadomości czekają, skrzynka wznawia sama po odnowieniu */
 .j-st.is-limit { color: var(--j-uwaga); }
 .j-rozm-licz { min-width: 22px; height: 20px; padding: 0 6px; border-radius: 10px; background: #e5281e; color: #fff; font: 700 13px/20px var(--j-font-mono);
@@ -2430,7 +2430,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-rk.is-czeka { background: var(--j-pytanie); box-shadow: 0 0 0 2px var(--j-tlo-pasek); animation: j-pytanie 1.4s ease-in-out infinite; }
 .j-rk.is-wolny { background: var(--j-wolny); box-shadow: 0 0 0 2px var(--j-tlo-pasek); }
 .j-rk.is-odpowiedz { background: var(--j-odpowiedz); box-shadow: 0 0 0 2px var(--j-tlo-pasek); }
-.j-rk.is-terminal, .j-rk.is-kolejka, .j-rk.is-w_tle { background: var(--j-terminal); box-shadow: 0 0 0 2px var(--j-tlo-pasek); }
+.j-rk.is-terminal, .j-rk.is-kolejka { background: var(--j-terminal); box-shadow: 0 0 0 2px var(--j-tlo-pasek); }
 .j-rk.is-limit { background: var(--j-uwaga); box-shadow: 0 0 0 2px var(--j-tlo-pasek); }
 .j-rk.is-offline { background: transparent; box-shadow: inset 0 0 0 1px var(--j-linia-mocna), 0 0 0 2px var(--j-tlo-pasek); }
 .j-nawig, .j-inne { list-style: none; margin: 8px -8px 0; padding: 8px 8px 0; box-shadow: inset 0 2px 0 var(--j-rowek), inset 0 3px 0 var(--j-linia); }
