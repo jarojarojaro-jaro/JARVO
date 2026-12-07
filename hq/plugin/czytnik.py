@@ -191,11 +191,11 @@ def sprawdz_schemat(state_db: Path | str) -> list[str]:
 
 def tekst_tresci(content: Any) -> str:
     """Treść jako tekst: lista części → teksty i `[screenshot]` za każdy obraz, połączone `\\n` (tak Hermes
-    utrwala treść z obrazami, session_persistence._durable_content), bez dopisanego kontekstu tury (KONTEKST_TURY)."""
+    utrwala treść z obrazami, session_persistence._durable_content)."""
     if content is None:
         return ""
     if isinstance(content, str):
-        return content.split(KONTEKST_TURY, 1)[0]
+        return content
     if isinstance(content, list):
         out = []
         for p in content:
@@ -206,7 +206,7 @@ def tekst_tresci(content: Any) -> str:
                     out.append("[screenshot]")
                 elif isinstance(p.get("text"), str):
                     out.append(p["text"])
-        return "\n".join(out).split(KONTEKST_TURY, 1)[0]
+        return "\n".join(out)
     return str(content)
 
 
@@ -262,6 +262,8 @@ def normalizuj(m: dict, sesja_id: str) -> dict:
         tresc = tekst_tresci(m.get("content"))
     ts = float(m.get("timestamp") or 0)
     rola = m.get("role") or ""
+    if rola == "user":
+        tresc = bez_kontekstu_tury(tresc)
     return {
         "id": int(m.get("id") or 0),
         "sesja_id": sesja_id,
@@ -597,10 +599,17 @@ def dzierzawy_profilu(state_db: Path | str, teraz: float) -> list[dict]:
              "do": float(r["expires_at"])} for r in rows]
 
 
-def _tresc_wiersza(raw: Any) -> str:
+def bez_kontekstu_tury(tekst: str) -> str:
+    """Tekst wiersza użytkownika bez kontekstu tury, który Hermes utrwala w wiadomości z obrazem (KONTEKST_TURY);
+    tylko wiersze użytkownika: odpowiedź asystenta może zawierać ten znacznik jako zwykły tekst."""
+    return tekst.split(KONTEKST_TURY, 1)[0]
+
+
+def _tresc_wiersza(raw: Any, uzytkownik: bool = False) -> str:
     if isinstance(raw, str) and raw.startswith(PREFIKS_JSON):
         raw = _json(raw[len(PREFIKS_JSON):], raw)
-    return tekst_tresci(raw)
+    tekst = tekst_tresci(raw)
+    return bez_kontekstu_tury(tekst) if uzytkownik else tekst
 
 
 def nasz_wiersz(state_db: Path | str, sesje: list[str], sha: str, od_ts: float) -> int | None:
@@ -612,7 +621,7 @@ def nasz_wiersz(state_db: Path | str, sesje: list[str], sha: str, od_ts: float) 
         rows = conn.execute(f"SELECT id, content FROM messages WHERE session_id IN ({_w(sesje)}) AND role = 'user' "
                             f"AND timestamp >= ? ORDER BY id", (*sesje, od_ts)).fetchall()
     for r in rows:
-        if hashlib.sha256(_tresc_wiersza(r["content"]).encode("utf-8", "surrogatepass")).hexdigest() == sha:
+        if hashlib.sha256(_tresc_wiersza(r["content"], True).encode("utf-8", "surrogatepass")).hexdigest() == sha:
             return int(r["id"])
     return None
 
@@ -645,7 +654,7 @@ def wiadomosci_po(state_db: Path | str, sesje: list[str], po_id: int) -> list[tu
                 continue
             if (r["role"] == "user" and rodzaj) or (_meta(r["display_metadata"]) or {}).get("model_only"):
                 continue
-            tekst = _tresc_wiersza(r["content"]).strip()
+            tekst = _tresc_wiersza(r["content"], r["role"] == "user").strip()
             if not tekst:
                 continue
             if r["display_order"] is not None:
@@ -727,7 +736,7 @@ def ostatni_uzytkownika(state_db: Path | str, sesje: list[str]) -> tuple[str, st
     with _odczyt(state_db) as conn:
         r = conn.execute(f"SELECT content, display_kind FROM messages WHERE session_id IN ({_w(sesje)}) "
                          f"AND role = 'user' ORDER BY id DESC LIMIT 1", sesje).fetchone()
-    return (_tresc_wiersza(r["content"]), str(r["display_kind"] or "")) if r else ("", "")
+    return (_tresc_wiersza(r["content"], True), str(r["display_kind"] or "")) if r else ("", "")
 
 
 STEER_OTWARCIE = "[OUT-OF-BAND USER MESSAGE"          # agent/prompt_builder.py STEER_MARKER_OPEN (początek)
@@ -744,7 +753,7 @@ def steery_po(state_db: Path | str, sesje: list[str], od_ts: float) -> list[str]
                             f"AND role = 'user' AND timestamp >= ? ORDER BY id", (*sesje, od_ts)).fetchall()
     out = []
     for r in rows:
-        tresc = _tresc_wiersza(r["content"])
+        tresc = _tresc_wiersza(r["content"], True)
         if str(r["display_kind"] or "") == "steer" or tresc.strip().startswith(STEER_OTWARCIE):
             out.append(tresc)
     return out

@@ -226,5 +226,8 @@ def test_kontekst_tury_dopisany_do_wiersza_z_obrazem_nie_jest_tekstem_wlasciciel
     utrwalona = "Sluchaj, dodaj to\n[screenshot]\n" + kontekst
     lista = [{"type": "text", "text": "Sluchaj, dodaj to"}, {"type": "image_url", "image_url": {"url": "data:"}},
              {"type": "text", "text": kontekst}]
-    assert cz.tekst_tresci(utrwalona) == cz.tekst_tresci(lista) == "Sluchaj, dodaj to\n[screenshot]"
-    assert cz.tekst_tresci("zwykła wiadomość") == "zwykła wiadomość"
+    for tresc in (utrwalona, lista):
+        assert cz.normalizuj({"role": "user", "content": tresc}, "s")["tresc"] == "Sluchaj, dodaj to\n[screenshot]"
+    # odpowiedź asystenta (np. atrapa powtarzająca prośbę) zostaje cała: linie po znaczniku to jej treść
+    odp = "Atrapa: x\n<memory-context>\n...\n</memory-context>\nPlik: /tmp/a.html"
+    assert cz.normalizuj({"role": "assistant", "content": odp}, "s")["tresc"] == odp
