@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Po dłuższej przerwie w połączeniu (zablokowany telefon) panel odświeża stan rozmówców, więc nie zostaje „pracuje” po skończonej turze.
 - Operator i Kernel z pracą w tle (czujka testów, wgranie) mają w panelu stan „czeka w tle” z opisem zamiast „wolny”.
 - „Pytanie od zespołu” na ekranie startu otwiera odpowiedź Jarvowi w nowej rozmowie, a nie Starą Bazę.
 - Mózg floty podłączysz kluczem dowolnego dostawcy Hermesa albo programem z subskrypcją (agy, omp), także w Ustawieniach › Model, a „Dodaj model” u Operatora i Kernela loguje omp subskrypcją z telefonu.

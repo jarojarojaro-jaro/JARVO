@@ -372,7 +372,9 @@ function AplikacjaJarvo() {
     akcje.wczytajAplikacje();
     akcje.wczytajListe();
     const haki = [
-      Strumien.naZdarzenie("reset", () => akcje.wczytajListe()),
+      // reset (przerwa dłuższa niż pierścień serwera, np. zablokowany telefon): lista i stan rozmówców od nowa, bo
+      // `rozmowca.stan` przychodzi tylko przy zmianie (7.12: Kernel i Jarvo „pracuje” po końcu tury w czasie przerwy)
+      Strumien.naZdarzenie("reset", () => { akcje.wczytajListe(); akcje.wczytajAplikacje(); }),
       Strumien.naZdarzenie("agenci.zmiana", () => akcje.wczytajAplikacje()),
     ];
     return () => {
