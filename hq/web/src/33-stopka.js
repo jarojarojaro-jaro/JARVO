@@ -109,7 +109,9 @@ const bezRodziny = (n) => String(n || "").replace(/^Claude\s+/, "");
 // każdym porównaniu (sortowanie 105 modeli Command Code to ok. 700 porównań)
 const PO_NAZWIE = new Intl.Collator(undefined, { numeric: true });
 
-function ModelWybor({ o, onWybierz, dodatek = null }) {
+// „Dodaj model”: w rozmowie z sesją omp (`onDodaj`) formularz klucza tej sesji (pakiet „kluczomp”, 33-klucz-omp.js),
+// inaczej sekcja Model w Ustawieniach (klucze floty Hermesa)
+function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null }) {
   const [q, setQ] = useState("");
   const telefon = useTelefon();
   const biezacy = o.modele.find((m) => m.biezacy);
@@ -159,7 +161,7 @@ function ModelWybor({ o, onWybierz, dodatek = null }) {
       })}
       ${!sekcje.length && html`<p class="j-wm-pusto">${L("Nie ma takiego modelu.", "No such model.")}</p>`}
     </div>
-    <button type="button" class="j-wm-dodaj" onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: "model" })}>
+    <button type="button" class="j-wm-dodaj" onClick=${() => (onDodaj ? onDodaj() : Trasa.idz({ widok: "ustawienia", sekcja: "model" }))}>
       <${Ikona} n="plus" r=${14}/><span>${L("Dodaj model", "Add model")}</span></button></div>`;
 }
 
@@ -470,10 +472,15 @@ function Stopka({ watek }) {
       <${LimitWybor} konto=${konto}/></${Wysuwka}>`}
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
       ${o ? html`<${ModelWybor} o=${o} onWybierz=${(m) => (m.biezacy ? zamknij() : kom(Komendy.komendaModelu(m)))}
+          onDodaj=${o.sesja ? () => setMenu((m) => m && { ...m, co: "klucz" }) : null}
           dodatek=${telefon && html`<button type="button" class="j-wm-wys" onClick=${() => setMenu((m) => m && { ...m, co: "wysilek" })}>
             <${Slupki} poziom=${d.wysilek}/><span>${L("Wysiłek myślenia", "Thinking effort")}</span><span class="j-rozpych"></span>
             <b>${nazwaWysilku(d.wysilek)}</b><${Ikona} n="right" r=${12}/></button>`}/>`
         : wczytuje(L("Model", "Model"), krotkiModel(d.model))}</${Wysuwka}>`}
+    ${menu && menu.co === "klucz" && o && o.sesja && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Klucz API sesji", "Session API key")} klasa="is-model is-klucz">
+      <${Leniwy} pakiet="kluczomp" nazwa="KluczOmp" sesja=${o.sesja} zastepczy=${wczytuje(L("Klucz API", "API key"), o.sesja.nazwa)}
+        onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
+        onZapisano=${() => { OPCJE.set(watek, { ...(OPCJE.get(watek) || {}), t: 0 }); opcjeWatku(watek).then((x) => setMenu((m) => (m ? { ...m, o: x } : m)), () => {}); }}/></${Wysuwka}>`}
     ${menu && menu.co === "wysilek" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wysiłek myślenia", "Thinking effort")} klasa="is-wysilek">
       ${o ? html`<${WysilekWybor} poziomy=${o.poziomy} biezacy=${o.wysilek} onWybierz=${(p) => kom(`/effort ${p}`)}/>`
         : wczytuje(L("Wysiłek myślenia", "Thinking effort"), d.wysilek || "auto")}</${Wysuwka}>`}

@@ -2740,7 +2740,7 @@ roz = SimpleNamespace(hq_core=core, ochrona=ochrona)
 for _nazwa in ("agenci", "rozmowy", "czytnik", "kontekst", "wzmianki", "budzenia", "scalanie", "brama", "strumien",
                "przebiegi", "prace", "karty", "obserwator", "aplikacja", "podpowiedzi", "glos", "mozg", "tematy",
                "lustro", "omp_sesje", "czytnik_omp", "podagenci_omp", "rozmowcy", "raporty", "os_floty", "silnik",
-               "komendy"):
+               "komendy", "klucze_omp"):
     setattr(roz, _nazwa, _load(f"jarvo_hq_{_nazwa}", f"{_nazwa}.py"))
 trasy_rozmow = _load("jarvo_hq_trasy_rozmow", "trasy_rozmow.py")
 trasy_aplikacji = _load("jarvo_hq_trasy_aplikacji", "trasy_aplikacji.py")
@@ -2811,7 +2811,14 @@ def _start_silnika():
 HUB = _start_silnika()
 trasy_rozmow.dolacz(router, m=roz, silnik=_silnik, hub=HUB, agenci=AGENCI, inbox=core.JARVO_DIR / "inbox", log=_log_hq)
 # komendy po „/” w kompozytorze (komendy.py, docs/HQ.md „Komendy”): brama ich nie wykonuje, robi to panel
-roz.komendy.dolacz(router, m=roz, trasy=trasy_rozmow, silnik=_silnik, agenci=AGENCI, hub=HUB, log=_log_hq)
+WYKONAWCA = roz.komendy.Wykonawca(m=roz)
+roz.komendy.dolacz(router, m=roz, trasy=trasy_rozmow, silnik=_silnik, agenci=AGENCI, hub=HUB, log=_log_hq,
+                   wykonawca=WYKONAWCA)
+# „Dodaj model” w rozmowie z sesją omp (klucze_omp.py, docs/HQ.md „Klucz API dla sesji omp”): klucz tej sesji do
+# sejfu konfig/omp-klucze, `panel.sekrety` w sesje.json i (Anthropic, zgodny z OpenAI) models.yml omp
+roz.klucze_omp.dolacz(router, trasy=trasy_rozmow, omp=roz.omp_sesje, dane=HOME, utajnij=ochrona.utajnij, log=_log_hq,
+                      okna=lambda i: int(WYKONAWCA.model_omp(f"anthropic/{i}").get("okno") or 0),
+                      po_zapisie=WYKONAWCA.zapomnij_katalog)
 # panel w sieci Tailscale (siec.py, docs/HQ.md „Panel w sieci”): drugi nasłuch tego dashboardu z logowaniem kluczem
 # jednorazowym, gdy <dane>/jarvo/konfig/panel-siec.json ma wlaczony (jarvo panel siec on); 127.0.0.1 bez zmian
 siec = _load("jarvo_hq_siec", "siec.py")

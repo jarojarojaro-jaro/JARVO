@@ -1365,7 +1365,7 @@ innych kanałów etap 6.
   rodziny Opus, Sonnet, Fable, Mythos, Haiku, potem reszta alfabetycznie, od najnowszych, przy modelu okno kontekstu;
   datowane dublety typu `claude-haiku-4-5-20251001` ukryte; tylko dostawcy podłączeni logowaniem albo kluczem, bez
   wirtualnego „Mixture of Agents” i bloku modeli bez adresu, `komendy.dostawcy_bramy`; na dole „Dodaj model” do
-  Ustawień › Model), **wysiłek** (zegar: łuk 220° z podziałką poziomów od stali
+  Ustawień › Model, a w rozmowie z sesją omp formularz klucza tej sesji, „Klucz API dla sesji omp”), **wysiłek** (zegar: łuk 220° z podziałką poziomów od stali
   do bursztynu przy `max`, sprężysta wskazówka jedzie za kursorem, klik w zegar ustawia; pod nim nazwa poziomu, suwak
   ze strzałkami i Enterem, wskaźniki szybkości i głębi, opis, „Jak ustawienie agenta”), **kontekst** (duży pierścień, tokeny w oknie, ostatnia
   kompresja „611k → 44k”, wejście, wyjście, cache, koszt dziś i sesji jako równoważnik cen API, omp: pole „na czym się
@@ -1600,7 +1600,7 @@ innych kanałów etap 6.
   rdzeń `app-rdzen-<h>.js` (powłoka, pasek, wątek, kompozytor, Markdown, strumień, API, i18n PL, znaki agentów, okna
   plików) i na żądanie `app-baza` (Stara Baza), `app-edytor` (edytor filmów, animacja, konwerter; ładowane razem
   z Bazą), `app-poznajmy` (pierwsze spotkanie z lektorem), `app-ustawienia`, `app-stopka` (stopka bloczka
-  wpisywania), `app-en` (angielski słownik, tylko przy
+  wpisywania), `app-kluczomp` (formularz klucza API sesji omp z „Dodaj model”), `app-en` (angielski słownik, tylko przy
   angielskim dashboardzie) i `mozg-<h>.js`. CSS dzielą znaczniki `/* @@pakiet <nazwa> */` w `style.css`; Google
   Fonts i biblioteka krojów edytora (`@import`) idą z pakietem Bazy i edytora, nie z pierwszym wejściem. Rdzeń zna
   pakiety z mapy, którą build wstawia w miejsce `"@@PAKIETY@@"` (`00-base.js` `Zasoby.wczytaj`, `usePakiet`,
@@ -1668,6 +1668,40 @@ zgubioną literą) najwyżej 25 s, aż ma procent z odnowieniem, potem zawsze: C
 grupy, `wait` i zamknięcie terminala. Bieg trwa ok. 4 s, nie zużywa tokenów i idzie w osobnym wątku, na który nic
 nie czeka (pierwsza odpowiedź jest bez liczb, następne z pamięci). Wynik żyje 10 min; `?swieze=1` wymusza bieg
 najwyżej raz na 60 s; nigdy dwa naraz; nieudany bieg zostawia ostatni dobry wynik.
+
+### Klucz API dla sesji omp („Dodaj model” w rozmowie z Operatorem albo Kernelem)
+
+W rozmowie z rozmówcą na omp „Dodaj model” na dole wysuwki modelu otwiera formularz klucza tej sesji (pakiet
+`app-kluczomp`, `33-klucz-omp.js`; `GET /rozmowy/{id}/opcje` niesie `sesja: {klucz, nazwa, zmienne}`), a nie sekcję
+Model w Ustawieniach: ta dodaje klucze flocie Hermesa, a Operator i Kernel chodzą na omp. W rozmowie z agentem Hermesa
+(`sesja: null`) przycisk prowadzi do Ustawień › Model jak wcześniej. Formularz: dostawca (Anthropic, OpenAI, Google
+Gemini, OpenRouter, zgodny z OpenAI z adresem API i nazwą, np. Numes), klucz w polu hasła (czyszczony po zapisie),
+„Sprawdź i zapisz” = `POST /omp/klucze` `{sesja, dostawca, klucz, url?, nazwa?}` (`hq/plugin/klucze_omp.py`):
+
+1. jedno tanie zapytanie do dostawcy, bez generowania: `GET /v1/models` (Anthropic, OpenAI), `GET /v1beta/models`
+   (Gemini, klucz w nagłówku `x-goog-api-key`), `GET /api/v1/key` (OpenRouter, bo jego lista modeli jest publiczna),
+   `GET <adres>/models` (zgodny); 401 i 403 = „odrzucił ten klucz”, nic się nie zapisuje;
+2. sejf `<dane>/jarvo/konfig/omp-klucze/<sesja>-<dostawca omp>.env` (`ZMIENNA=wartość`, plik 600, katalog 700);
+3. `panel.sekrety` wpisu sesji w `konfig/sesje.json`: `ZMIENNA → plik` (flock `.sesje.json.lock`, zapis atomowy, tryb
+   pliku zostaje; wartości w sesje.json nie ma);
+4. Anthropic i zgodny: dostawca w `models.yml` omp (`PI_CODING_AGENT_DIR`, domyślnie `~/.omp/agent`) z `apiKey` =
+   nazwa zmiennej (`anthropic-klucz` z modelami z odpowiedzi `/v1/models` i oknem z katalogu omp; zgodny:
+   `<nazwa>-api`, `openai-completions`, `discovery: openai-models-list` z `injectV1: false`). Wstawka idzie zaraz pod
+   `providers:`, komentarze i reszta pliku zostają; ta sama nazwa z innym adresem albo zmienną = 409, nic nie nadpisane.
+
+Zmienne: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, zgodny `<NAZWA>_API_KEY`.
+Kolejność poświadczeń w omp (omp://providers.md „Credentials and precedence”): klucz z `models.yml` > zapisane
+logowanie OAuth > klucz z `/login` > zmienna środowiska. Dlatego klucz Anthropic dostaje osobnego dostawcę
+`anthropic-klucz` (jego modele idą zawsze na klucz, płatne za tokeny), a modele `anthropic/…` zostają na subskrypcji,
+dopóki logowanie jest zapisane (bez niego też pójdą na `ANTHROPIC_API_KEY`); formularz mówi to wprost.
+
+Kiedy działa: skrzynka (`jarvo/sesje_omp.py`) przed każdą turą czyta `panel.sekrety` na nowo (`omp_sesje.odswiez_sekrety`)
+i przy innym odcisku plików (`odcisk_sekretow`: ścieżka, czas zmiany, rozmiar, bez czytania wartości) zamyka proces omp
+i startuje nowy z nowym środowiskiem, więc klucz działa od następnej wiadomości, a rozmowa zostaje. Terminal sesji
+dostaje go przy następnym starcie. Wybierak modeli: sesja z `panel.sekrety` ma własny katalog `omp models --json`
+z tymi zmiennymi w środowisku (omp listuje tylko dostawców z kluczem), odświeżany po zapisie; dostawcy z `models.yml`,
+których zmiennej sesja nie ma, nie pokazują modeli (omp wysłałby samą nazwę zmiennej jako klucz). Wartość klucza nie
+wraca w odpowiedzi, w dzienniku (`jarvo-hq: klucz omp dla sesji …`) ani w błędzie (`ochrona.utajnij`).
 
 ### Ustawienia › Zespół › Nowy agent
 

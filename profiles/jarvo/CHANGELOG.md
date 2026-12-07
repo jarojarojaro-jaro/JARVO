@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- „Dodaj model” w rozmowie z Operatorem albo Kernelem otwiera formularz klucza API tej sesji omp: panel sprawdza klucz u dostawcy, zapisuje go w sejfie sesji i omp bierze go od następnej wiadomości.
 - `krytyka.py ocena` liczy wynik 0–100 i werdykt z listy `roznice` według rubryki (osie 1–5 po 8, osie 6–10 po 5, blokująca 15) i zgłasza niezgodność z wpisanym `wynik` albo `werdykt`.
 - Napisy w pionie mają 2% szerokości kadru zapasu od bocznego pasa przycisków (dla TikToka `maxw` 0,70).
 - `kadry.py arkusz` bez `-o` zapisuje arkusz jako `<pierwszy klip>.arkusz.jpg` w bieżącym katalogu.

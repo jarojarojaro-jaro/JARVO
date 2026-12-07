@@ -83,6 +83,7 @@ LICZNIK_ZERO = {"model": "", "kontekst": 0, "okno": 0, "procent": 0.0, "wejscie"
 # rodzaj po końcówce `-api`
 DOSTAWCY_OPIS = {
     "anthropic": ("Claude", "subskrypcja"), "anthropic-api": ("Anthropic API", "klucz"),
+    "anthropic-klucz": ("Anthropic API (klucz z panelu)", "klucz"), "google": ("Gemini API", "klucz"),
     "commandcode": ("Command Code", "subskrypcja"), "openai-codex": ("ChatGPT", "subskrypcja"),
     "google-antigravity": ("Antigravity", "subskrypcja"), "google-gemini-cli": ("Gemini CLI", "subskrypcja"),
     "openrouter": ("OpenRouter", "klucz"), "openai": ("OpenAI API", "klucz"), "deepseek": ("DeepSeek API", "klucz"),
@@ -312,11 +313,12 @@ def znajdz_model(dostawcy: list[dict], cel: str, dostawca: str = "") -> tuple[di
     return None, [wybor(d, m) for d, m in fragment[:KANDYDACI_MAKS]]
 
 
-def modele_omp(program: str | None) -> list[dict]:
+def modele_omp(program: str | None, env: Mapping[str, str] | None = None) -> list[dict]:
     """`omp models --json`: [{model: selektor dostawca/id, provider, nazwa, okno (contextWindow), myslenie (poziomy
-    thinking)}] (czat; bez sieci poza katalogiem omp)."""
+    thinking)}] (czat; bez sieci poza katalogiem omp). `env`: klucze sesji (`panel.sekrety`), bo omp listuje tylko
+    modele dostawców z kluczem."""
     r = subprocess.run([program or "omp", "models", "--json"], capture_output=True, text=True, timeout=60,
-                       encoding="utf-8", errors="replace")
+                       encoding="utf-8", errors="replace", env={**os.environ, **env} if env else None)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout or "omp models").strip()[:200])
     d = json.loads(r.stdout or "{}")
@@ -389,35 +391,63 @@ class Wykonawca:
                  maks_s: float = KOMENDA_MAKS_S, odstep_s: float = 0.5):
         self.m = m
         self.zapis_globalny = zapis_globalny or zapisz_model_profilu
-        self.lista_omp = lista_omp or (lambda: modele_omp(m.omp_sesje.program_omp()))
+        self.lista_omp = lista_omp or (lambda env=None: modele_omp(m.omp_sesje.program_omp(), env))
         self.rejestr = rejestr or rejestr_hermesa
         self.okno = okno or okno_modelu
         self.czekaj_s, self.maks_s, self.odstep_s = czekaj_s, maks_s, odstep_s
         self._okna: dict[tuple, tuple[float, dict]] = {}
-        self._omp_katalog: dict[str, dict] = {}      # selektor modelu omp → {okno, myslenie, nazwa, provider}
-        self._omp_katalog_at, self._omp_katalog_trwa = 0.0, False
+        # katalog modeli omp (okno, myślenie, nazwa, dostawca) w pamięci: "" = katalog panelu, klucz sesji = katalog
+        # z kluczami jej `panel.sekrety` (omp listuje tylko dostawców z kluczem): {kat, at, trwa}
+        self._omp_katalogi: dict[str, dict] = {}
         self._omp_trwa: set[tuple] = set()          # (sesja omp, komenda) w toku: druga taka sama nie idzie do skrzynki
 
-    def katalog_omp(self) -> dict[str, dict]:
-        """Katalog modeli omp z pamięci (okno kontekstu, poziomy myślenia, lista do wyboru); `omp models --json`
-        odpowiada ok. 2 s, więc czyta go wątek w tle (pierwsze pytanie po starcie dostaje pusty katalog), co 6 h."""
-        teraz = time.monotonic()
-        if not self._omp_katalog_trwa and (not self._omp_katalog_at or teraz - self._omp_katalog_at > KATALOG_OMP_S):
-            self._omp_katalog_trwa = True
-            threading.Thread(target=self._czytaj_katalog_omp, name="omp-katalog", daemon=True).start()
-        return self._omp_katalog
+    def _env_sesji(self, w) -> dict[str, str]:
+        return self.m.omp_sesje.env_sekretow(w) if w is not None and getattr(w, "sekrety", None) else {}
 
-    def _czytaj_katalog_omp(self) -> None:
+    def _stan_katalogu(self, w) -> dict:
+        kl = w.klucz if w is not None and getattr(w, "sekrety", None) else ""
+        return self._omp_katalogi.setdefault(kl, {"kat": {}, "at": 0.0, "trwa": False})
+
+    def katalog_omp(self, w=None) -> dict[str, dict]:
+        """Katalog modeli omp z pamięci (okno kontekstu, poziomy myślenia, lista do wyboru); `omp models --json`
+        odpowiada ok. 2 s, więc czyta go wątek w tle (pierwsze pytanie po starcie dostaje pusty katalog), co 6 h.
+        Sesja z kluczami w `panel.sekrety` ma własny katalog (jej klucze w środowisku omp)."""
+        s = self._stan_katalogu(w)
+        if not s["trwa"] and (not s["at"] or time.monotonic() - s["at"] > KATALOG_OMP_S):
+            s["trwa"] = True
+            threading.Thread(target=self._czytaj_katalog_omp, args=(w,), name="omp-katalog", daemon=True).start()
+        return s["kat"]
+
+    def _czytaj_katalog_omp(self, w=None) -> None:
+        s = self._stan_katalogu(w)
         try:
-            self._omp_katalog = {x["model"]: x for x in self.lista_omp() if x.get("model")} or self._omp_katalog
+            env = self._env_sesji(w)
+            lista = self.lista_omp(env) if env else self.lista_omp()
+            s["kat"] = {x["model"]: x for x in lista if x.get("model")} or s["kat"]
         except Exception:
             pass
         finally:
-            self._omp_katalog_at, self._omp_katalog_trwa = time.monotonic(), False
+            s["at"], s["trwa"] = time.monotonic(), False
 
-    def model_omp(self, model: str) -> dict:
+    def zapomnij_katalog(self, sesja: str) -> None:
+        """Klucz dopisany sesji (klucze_omp.py): jej katalog i katalog panelu czytane od nowa przy następnym pytaniu."""
+        for kl in (sesja, ""):
+            if kl in self._omp_katalogi:
+                self._omp_katalogi[kl]["at"] = 0.0
+
+    def bez_klucza(self, w) -> set[str]:
+        """Dostawcy z models.yml, których `apiKey` to zmienna, której sesja nie ma (ani w `panel.sekrety`, ani
+        w środowisku panelu): ich modeli rozmowa nie pokazuje (omp wysłałby samą nazwę zmiennej jako klucz)."""
+        ko = getattr(self.m, "klucze_omp", None)
+        if ko is None:
+            return set()
+        mam = set(getattr(w, "sekrety", None) or {})
+        return {d for d, z in ko.zmienne_dostawcow(ko.katalog_omp() / "models.yml").items()
+                if z not in mam and not os.environ.get(z)}
+
+    def model_omp(self, model: str, w=None) -> dict:
         """Wpis katalogu dla `dostawca/id` (albo samego id); {} = nie wiadomo."""
-        kat = self.katalog_omp()
+        kat = self.katalog_omp(w)
         if model in kat:
             return kat[model]
         id_ = model.split("/", 1)[-1]
@@ -541,7 +571,7 @@ class Wykonawca:
                 if wybor and wybor != out["model"]:
                     out.update(model=wybor, okno=0)
             if not out["okno"] and out["model"]:     # bez skrzynki RPC okno zna tylko katalog modeli omp
-                out["okno"] = int(self.model_omp(str(out["model"])).get("okno") or 0)
+                out["okno"] = int(self.model_omp(str(out["model"]), k.wpis_omp).get("okno") or 0)
                 out["procent"] = round(100.0 * int(out["kontekst"]) / out["okno"], 1) if out["okno"] else 0.0
             return {**out, "wysilek": str(d.get("myslenie") or ""),
                     "fast": d.get("fast") if isinstance(d.get("fast"), bool) else None,
@@ -600,7 +630,7 @@ class Wykonawca:
     def _poziomy(self, k: Kontekst, model: str) -> list[str]:
         """Poziomy wysiłku: omp z katalogu modelu (`thinking`, plus `off`), Hermes `model_options.reasoning_effort`."""
         if k.zaplecze == "omp":
-            m = [x for x in self.model_omp(model).get("myslenie") or [] if x in self.m.omp_sesje.MYSLENIE]
+            m = [x for x in self.model_omp(model, k.wpis_omp).get("myslenie") or [] if x in self.m.omp_sesje.MYSLENIE]
             return ["off"] + [x for x in m if x != "off"] if m else list(self.m.omp_sesje.MYSLENIE)
         return list(self.m.przebiegi.WYSILKI_HERMESA)
 
@@ -680,18 +710,22 @@ class Wykonawca:
         modele: list[dict] = []
         nazwy: dict[str, str] = {}
         if k.zaplecze == "omp":
-            if not self.katalog_omp():
-                await asyncio.to_thread(self._czytaj_katalog_omp)
-            kat = self.katalog_omp()
+            w = k.wpis_omp
+            if not self.katalog_omp(w):
+                await asyncio.to_thread(self._czytaj_katalog_omp, w)
+            kat = self.katalog_omp(w)
+            ukryte = await asyncio.to_thread(self.bez_klucza, w)
             for x in kat.values():
                 id_ = x["model"].split("/", 1)[-1]
                 if _DATOWANY.search(id_) and f"{x['provider']}/{_DATOWANY.sub('', id_)}" in kat:
                     continue                          # „claude-haiku-4-5-20251001” obok „claude-haiku-4-5”: dubel
+                if x.get("provider") in ukryte and x["model"] != d["model"]:
+                    continue                          # dostawca z kluczem innej sesji (models.yml jest wspólny)
                 modele.append({"model": x["model"], "provider": "", "grupa": x.get("provider") or "",
                                "nazwa": x.get("nazwa") or x["model"], "okno": int(x.get("okno") or 0),
                                "myslenie": bool(x.get("myslenie")), "biezacy": x["model"] == d["model"]})
             if d["model"] and not any(x["biezacy"] for x in modele):
-                m = self.model_omp(d["model"])
+                m = self.model_omp(d["model"], w)
                 modele.insert(0, {"model": d["model"], "provider": "", "grupa": d["model"].split("/", 1)[0],
                                   "nazwa": m.get("nazwa") or d["model"], "okno": int(m.get("okno") or 0),
                                   "myslenie": bool(m.get("myslenie")), "biezacy": True})
@@ -710,8 +744,11 @@ class Wykonawca:
             if not rodzaj:
                 rodzaj = "klucz" if slug.lower().endswith("-api") else "subskrypcja"
             grupy.append({"slug": slug, "nazwa": nazwa, "rodzaj": rodzaj})
+        sesja = {"klucz": k.wpis_omp.klucz, "nazwa": k.nazwa, "zmienne": sorted(k.wpis_omp.sekrety or {})} \
+            if k.zaplecze == "omp" and k.wpis_omp is not None and not getattr(k.wpis_omp, "blad", "") else None
         return {"zaplecze": k.zaplecze, "model": d["model"], "modele": modele, "grupy": grupy, "wysilek": d["wysilek"],
-                "poziomy": self._poziomy(k, d["model"]), "fast": d["fast"], "fast_dostepny": d["fast_dostepny"]}
+                "poziomy": self._poziomy(k, d["model"]), "fast": d["fast"], "fast_dostepny": d["fast_dostepny"],
+                "sesja": sesja}
 
     # ------------------------------------------------------------------- /help
     async def _help(self, k: Kontekst, args: str) -> Wynik:
@@ -832,7 +869,8 @@ class Wykonawca:
         ostatni = f"{sesja['dostawca']}/{sesja['model']}" if sesja["model"] else ""
         biezacy = wybrany or _model_z_argumentow(w.omp_arg) or ostatni
         try:
-            modele = await asyncio.to_thread(self.lista_omp)
+            env = await asyncio.to_thread(self._env_sesji, w)
+            modele = await asyncio.to_thread(self.lista_omp, env) if env else await asyncio.to_thread(self.lista_omp)
         except Exception as exc:
             return blad(f"omp nie podał listy modeli ({str(exc)[:120] or type(exc).__name__}).",
                         f"omp did not return the model list ({str(exc)[:120] or type(exc).__name__}).")

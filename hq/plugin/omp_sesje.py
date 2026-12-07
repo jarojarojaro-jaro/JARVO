@@ -148,6 +148,7 @@ class Wpis:
     wiedza: dict = field(default_factory=dict)
     tozsamosc: dict = field(default_factory=dict)
     sekrety: dict[str, Path] = field(default_factory=dict)   # zmienna → plik KEY=wartość (konfig/…) dla procesu omp
+    konfig: Path | None = None                    # sesje.json, z którego jest wpis (odswiez_sekrety czyta go na nowo)
     blad: str = ""
 
     def __getattr__(self, nazwa):                 # katalogi skrzynki: w.nowe, w.zrobione, w.bledy, w.tura, w.komendy
@@ -238,9 +239,7 @@ def wpis_z(klucz: str, surowy: dict, dom: Path | None = None) -> Wpis | None:
         and str(n).lower() not in {a for _o, al in KOMENDY.values() for a in al}}
     w.wiedza = panel["wiedza"] if isinstance(panel.get("wiedza"), dict) else {}
     w.tozsamosc = panel["tozsamosc"] if isinstance(panel.get("tozsamosc"), dict) else {}
-    w.sekrety = {k: p for k, a in (panel.get("sekrety") or {}).items()
-                 if isinstance(a, str) and _NAZWA_ZMIENNEJ.fullmatch(str(k)) and (p := bezpieczna(a, dom))} \
-        if isinstance(panel.get("sekrety"), dict) else {}
+    w.sekrety = _sekrety_z(panel, dom)
     w.sesja = str(panel.get("sesja") or "")
     if not KLUCZ_RE.fullmatch(klucz):
         w.blad = w.blad or "zły klucz"
@@ -256,6 +255,43 @@ def wpis_z(klucz: str, surowy: dict, dom: Path | None = None) -> Wpis | None:
 
 _NAZWA_ZMIENNEJ = re.compile(r"[A-Z_][A-Z0-9_]*")
 _NAZWA_KOMENDY = re.compile(r"[a-z][a-z0-9-]{1,30}")
+
+
+def _sekrety_z(panel: dict, dom: Path | None = None) -> dict[str, Path]:
+    s = panel.get("sekrety")
+    return {k: p for k, a in s.items() if isinstance(a, str) and _NAZWA_ZMIENNEJ.fullmatch(str(k))
+            and (p := bezpieczna(a, dom))} if isinstance(s, dict) else {}
+
+
+def odswiez_sekrety(w: Wpis, dom: Path | None = None) -> None:
+    """`panel.sekrety` wpisu jeszcze raz z sesje.json (panel dopisał klucz, hq/plugin/klucze_omp.py): skrzynka woła to
+    przed turą; zły albo brakujący plik zostawia to, co było."""
+    konfig = getattr(w, "konfig", None)
+    if konfig is None:
+        return
+    try:
+        surowe = json.loads(konfig.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    wpis = next((v for k, v in surowe.items() if str(k).strip().lower() == w.klucz), None) \
+        if isinstance(surowe, dict) else None
+    if isinstance(wpis, dict) and isinstance(wpis.get("panel"), dict):
+        w.sekrety = _sekrety_z(wpis["panel"], dom)
+
+
+def odcisk_sekretow(w: Wpis) -> tuple:
+    """Zmienne z plikami sekretów, czas zmiany i rozmiar plików (bez czytania wartości): inny odcisk = proces omp
+    musi wstać na nowo, żeby dostać nowy klucz w środowisku."""
+    wynik = []
+    for nazwa, plik in sorted((getattr(w, "sekrety", None) or {}).items()):
+        try:
+            st = plik.stat()
+            wynik.append((nazwa, str(plik), st.st_mtime_ns, st.st_size))
+        except OSError:
+            wynik.append((nazwa, str(plik), 0, -1))
+    return tuple(wynik)
+
+
 _ZMIENNA_RE = re.compile(r"^\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$")
 
 
@@ -281,14 +317,16 @@ def env_sekretow(w: Wpis) -> dict[str, str]:
 
 
 def wpisy(dane: Path, dom: Path | None = None) -> dict[str, Wpis]:
+    plik = Path(dane) / "jarvo" / "konfig" / PLIK_KONFIGURACJI
     try:
-        surowe = json.loads((Path(dane) / "jarvo" / "konfig" / PLIK_KONFIGURACJI).read_text(encoding="utf-8"))
+        surowe = json.loads(plik.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     wynik = {}
     for k, v in (surowe if isinstance(surowe, dict) else {}).items():
         w = wpis_z(str(k).strip().lower(), v, dom)
         if w is not None:
+            w.konfig = plik
             wynik[w.klucz] = w
     return wynik
 

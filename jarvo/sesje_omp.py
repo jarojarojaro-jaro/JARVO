@@ -27,8 +27,9 @@ taki proces przy wyjściu przestawił go na starszy punkt rozmowy.
              sprawa w trakcie tury) idzie do Telegrama od razu i nie wraca w odpowiedzi końcowej, wiadomości do
              `zrobione/` (z całością) albo `bledy/`. Bez pracy przez `panel.zamykaj_bezczynna_min`
              (domyślnie 5 min) proces omp się kończy i sesja jest wolna. Przed każdą turą hak `panel.przed_tura`
-             (Kernel: `kernel.py system` składa system.md z arsenałem); zmieniony plik z `omp_arg` albo model
-             z panelu = nowy proces omp między turami. Blok startowy (`panel.na_start`): wyjście polecenia wpisu
+             (Kernel: `kernel.py system` składa system.md z arsenałem); zmieniony plik z `omp_arg`, model
+             z panelu albo klucz dopisany w panelu do `panel.sekrety` (hq/plugin/klucze_omp.py; skrzynka czyta je
+             przed turą na nowo) = nowy proces omp między turami. Blok startowy (`panel.na_start`): wyjście polecenia wpisu
              w `<stan-na-start>` przed wiadomościami pierwszej tury, tury po kompresji kontekstu i co 12 h, a przy
              kompresji w trakcie tury jako steer. Mózg sesji (`panel.wiedza`, `panel.tozsamosc`,
              jarvo/mozg_sesji.py): stała część promptu złożona przed turą i terminalem (zapis tylko przy zmianie),
@@ -622,6 +623,7 @@ class Rpc:
         self.w = w
         self.argumenty = rdzen.argumenty_tury(w)
         self.odcisk = odcisk(self.argumenty)
+        self.sekrety = rdzen.odcisk_sekretow(w)    # klucze z `panel.sekrety`, z którymi proces wstał (bez wartości)
         self.myslenie, self.fast = "", None        # opcje panelu już wysłane do tego procesu (zastosuj_opcje)
         cmd = ["nice", "-n", "10", *polecenie(w, "--mode", "rpc", "--no-ui", tura=True)]
         if os.name == "nt" or not _jest("nice"):
@@ -1088,13 +1090,19 @@ class Sesja:
     # ---- proces
     def proces(self, tura: bool = False) -> Rpc:
         """Proces omp na turę albo komendę. Przed turą (i przed startem procesu) hak `przed_tura` wpisu; zmieniony
-        model z panelu albo plik z argumentów (np. system.md po haku) = nowy proces, bo omp czyta je przy starcie."""
+        model z panelu, plik z argumentów (np. system.md po haku) albo klucz w `panel.sekrety` (panel dopisał go
+        w sesje.json) = nowy proces, bo omp czyta je przy starcie, a klucze dostaje w środowisku."""
         if tura or self.rpc is None:
             przed_tura(self.w)
+        if tura:
+            rdzen.odswiez_sekrety(self.w)
         if self.rpc is not None and (self.rpc.argumenty, self.rpc.odcisk) != (rdzen.argumenty_tury(self.w),
                                                                             odcisk(rdzen.argumenty_tury(self.w))):
             log(self.w, "model z panelu albo pliki z argumentów omp (np. system) zmienione: nowy proces omp")
             self.zamknij_proces(dlaczego="model z panelu albo pliki z argumentów omp zmienione: nowy proces")
+        elif self.rpc is not None and self.rpc.sekrety != rdzen.odcisk_sekretow(self.w):
+            log(self.w, "klucze z panel.sekrety zmienione: nowy proces omp z nowym środowiskiem")
+            self.zamknij_proces(dlaczego="klucze z panel.sekrety zmienione: nowy proces")
         if self.rpc is None:
             self.rpc = Rpc(self.w)
             rdzen.zapisz_stan(self.w, rpc={"pid": self.rpc.pid, "skrzynka": os.getpid(), "od": self.rpc.od})
