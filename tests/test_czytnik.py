@@ -217,3 +217,14 @@ def test_cli(baza, capsys):
     assert cz.main(["--schemat", str(baza)]) == 0
     assert cz.main(["--zapasowo", str(baza), "s-pusta"]) == 0
     assert "[]" in capsys.readouterr().out
+
+
+def test_kontekst_tury_dopisany_do_wiersza_z_obrazem_nie_jest_tekstem_wlasciciela():
+    """Hermes utrwala kontekst tury (pamięć) w wierszu z obrazem: bez jego zdjęcia skrót nie pasował do `payload_sha`,
+    więc panel pokazywał naszą wiadomość drugi raz, z odznaką „z Telegrama” i surowym blokiem <memory-context>."""
+    kontekst = "<memory-context>\n[System note: recalled memory]\n## Nowe orzeczenia\n- x\n</memory-context>"
+    utrwalona = "Sluchaj, dodaj to\n[screenshot]\n" + kontekst
+    lista = [{"type": "text", "text": "Sluchaj, dodaj to"}, {"type": "image_url", "image_url": {"url": "data:"}},
+             {"type": "text", "text": kontekst}]
+    assert cz.tekst_tresci(utrwalona) == cz.tekst_tresci(lista) == "Sluchaj, dodaj to\n[screenshot]"
+    assert cz.tekst_tresci("zwykła wiadomość") == "zwykła wiadomość"

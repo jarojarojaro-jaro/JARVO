@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Wiadomość właściciela ze zrzutem ekranu nie pokazuje się już w rozmowie drugi raz z odznaką „z Telegrama” i surowym blokiem pamięci agenta.
 - Instalacja na Windows ponawia zmianę nazwy katalogu narzędzia, gdy antywirus chwilowo trzyma świeżo rozpakowane pliki (WinError 5).
 - Nowe wersje: uv 0.13.13, Lightpanda 1.0.7, Camoufox 159.0-beta.44, qpdf 12.4.3 (poprawki dwóch luk bezpieczeństwa), HyperFrames 0.10.18, dembrandt 0.45.1 i html-validate 11.27.0 (nowe reguły ARIA), a polecenia i flagi, których używa Jarvo, działają bez zmian.
 - „Dodaj model” w rozmowie z Operatorem albo Kernelem otwiera formularz klucza API tej sesji omp: panel sprawdza klucz u dostawcy, zapisuje go w sejfie sesji i omp bierze go od następnej wiadomości.

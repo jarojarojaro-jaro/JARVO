@@ -36,6 +36,9 @@ from typing import Any, Callable, Iterable, Iterator
 PREFIKS_JSON = "\x00json:"                    # hermes_state.SessionDB._CONTENT_JSON_PREFIX (treść listowa)
 PRZEDROSTKI_STRESZCZENIA = ("[CONTEXT COMPACTION — ", "[CONTEXT SUMMARY]:")
 GRANICA_SCALENIA = "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]"
+# Kontekst tury (pamięć i `pre_llm_call`) Hermes dopisuje wiadomości z obrazami jako ostatnią część tekstu i utrwala
+# go w treści wiersza (turn_context._append_multimodal_context); to nie jest tekst właściciela.
+KONTEKST_TURY = "\n<memory-context>"
 NAGLOWEK_SCALENIA = "[PRIOR CONTEXT — for reference only; not a new message]"
 KONIEC_STRESZCZENIA = "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---"
 NIEUDANA_TURA = (                             # agent/turn_failure_copy.py: dokładny tekst, wtedy `failed_turn`
@@ -188,11 +191,11 @@ def sprawdz_schemat(state_db: Path | str) -> list[str]:
 
 def tekst_tresci(content: Any) -> str:
     """Treść jako tekst: lista części → teksty i `[screenshot]` za każdy obraz, połączone `\\n` (tak Hermes
-    utrwala treść z obrazami, session_persistence._durable_content)."""
+    utrwala treść z obrazami, session_persistence._durable_content), bez dopisanego kontekstu tury (KONTEKST_TURY)."""
     if content is None:
         return ""
     if isinstance(content, str):
-        return content
+        return content.split(KONTEKST_TURY, 1)[0]
     if isinstance(content, list):
         out = []
         for p in content:
@@ -203,7 +206,7 @@ def tekst_tresci(content: Any) -> str:
                     out.append("[screenshot]")
                 elif isinstance(p.get("text"), str):
                     out.append(p["text"])
-        return "\n".join(out)
+        return "\n".join(out).split(KONTEKST_TURY, 1)[0]
     return str(content)
 
 
