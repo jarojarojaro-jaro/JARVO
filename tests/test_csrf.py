@@ -191,6 +191,12 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         "/karty", "/karty/{tid}",
         # start aplikacji (trasy_aplikacji.py): USER.md, config i .env profilu Jarva tylko po nazwach, nawyki.db mode=ro
         "/app", "/app/agenci", "/podpowiedzi",
+        # programy z subskrypcją (trasy_aplikacji.py): `which` i sesja próbna ACP bez generowania, wynik w pamięci procesu
+        "/app/mozg/narzedzia",
+        # dostawcy klucza API (trasy_aplikacji.py): rejestr Hermesa i fleet.yaml tylko do odczytu
+        "/app/klucz",
+        # logowanie omp subskrypcją (klucze_omp.py): lista dostawców omp i stan trwającego logowania z pamięci procesu
+        "/omp/logowania", "/omp/logowania/{lid}",
         # Mózg (mozg_zrodla.py): konfig/mozg.json, pliki grafów i notatki z katalogu źródła tylko do odczytu (wynik
         # grafu w pamięci procesu)
         "/mozg/zrodla", "/mozg/{klucz}", "/mozg/{klucz}/notatka",
