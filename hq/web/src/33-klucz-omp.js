@@ -23,12 +23,24 @@ const DOSTAWCY_KLUCZA = [
 ];
 
 // Logowanie subskrypcją do omp z telefonu (`/omp/logowania`, hq/plugin/klucze_omp.py: `omp --mode rpc` i `login`):
-// lista logowań, które da się skończyć z panelu, z „zalogowany”; po wyborze link do otwarcia i kod urządzenia albo pole
-// na kod z przeglądarki (Claude). Stan odpytywany co 3 s; wyjście z widoku przerywa logowanie.
+// wszystkie logowania omp z szukaniem; te, które panel skończy (`panel`), mają „Zaloguj”, reszta zdanie, jak to zrobić
+// w terminalu. Po wyborze link do otwarcia i kod urządzenia albo pole na kod z przeglądarki (Claude). Stan odpytywany
+// co 3 s; wyjście z widoku przerywa logowanie.
+function WierszLogowania({ d, trwa, onZaloguj }) {
+  return html`<li class="j-ko-sub" data-logowanie=${d.id}>
+    <span class="j-ko-sub-t"><span class="j-ko-sub-n"><b>${d.nazwa}</b>
+        ${d.zalogowany && html`<span class="j-ko-zn"><span class="j-kropka"></span>${L("zalogowany", "signed in")}</span>`}</span>
+      <small>${d.panel ? d.opis : L(`${d.opis}. W terminalu: omp, potem /login.`, `Terminal only: run omp, then /login.`)}</small></span>
+    ${d.panel && html`<${Przycisk} maly rodzaj=${d.zalogowany ? "zwykly" : "glowny"} disabled=${trwa} onClick=${() => onZaloguj(d)}>
+      ${d.zalogowany ? L("Inne konto", "Another account") : L("Zaloguj", "Sign in")}</${Przycisk}>`}
+  </li>`;
+}
+
 function LogowanieOmp({ onZalogowano }) {
   const [lista, setLista] = useState(null);           // null = wczytuje | {dostawcy} | {blad}
   const [lg, setLg] = useState(null);                 // stan logowania z serwera
   const [kod, setKod] = useState("");
+  const [q, setQ] = useState("");
   const [trwa, setTrwa] = useState(false);
   const id = useRef("");
   const wczytaj = () => zadanie("GET", "/omp/logowania").then((r) => setLista(r),
@@ -48,7 +60,7 @@ function LogowanieOmp({ onZalogowano }) {
     try {
       const r = await zadanie("POST", "/omp/logowania", { dostawca: d.id });
       id.current = r.id;
-      setLg(r);
+      setLg({ ...r, nazwa: d.nazwa });
       if (r.url) { try { window.open(r.url, "_blank", "noopener"); } catch (_) { /* blokada okien: zostaje link */ } }
     } catch (er) {
       setLg({ etap: "blad", komunikat: er && er.tekst ? er.tekst() : L("Nie zacząłem logowania.", "Sign-in did not start.") });
@@ -59,7 +71,7 @@ function LogowanieOmp({ onZalogowano }) {
     e.preventDefault();
     if (!kod.trim() || trwa) return;
     setTrwa(true);
-    try { setLg(await zadanie("POST", `/omp/logowania/${lg.id}/kod`, { kod: kod.trim() })); setKod(""); } catch (er) {
+    try { setLg({ ...(await zadanie("POST", `/omp/logowania/${lg.id}/kod`, { kod: kod.trim() })), nazwa: lg.nazwa }); setKod(""); } catch (er) {
       setLg((x) => ({ ...x, komunikat: er && er.tekst ? er.tekst() : "" }));
     }
     setTrwa(false);
@@ -68,7 +80,9 @@ function LogowanieOmp({ onZalogowano }) {
     "The omp sign-in is shared by every omp session on this computer (Operator and Kernel).")}</p>`;
   if (lg && lg.etap !== "gotowe" && lg.etap !== "blad") {
     return html`<div class="j-ko-zal">
-      ${lg.url && html`<a class="j-btn" href=${lg.url} target="_blank" rel="noopener noreferrer">${L("Otwórz stronę logowania", "Open the sign-in page")}<${Ikona} n="ext" r=${14}/></a>`}
+      <p class="j-ko-o"><b class="j-ko-nazwa">${lg.nazwa}</b></p>
+      ${lg.url && html`<a class="j-btn j-btn-glowny j-ko-btn" href=${lg.url} target="_blank" rel="noopener noreferrer">
+        ${L("Otwórz stronę logowania", "Open the sign-in page")}<${Ikona} n="ext" r=${14}/></a>`}
       ${lg.kod && html`<p class="j-ko-o">${L("Wpisz tam ten kod:", "Enter this code there:")}</p><p class="j-ko-kod" data-kod="">${lg.kod}</p>`}
       ${lg.etap === "wklej" && html`<form onSubmit=${wklej} autocomplete="off" class="j-ko-zal">
         <label class="j-ko-p"><span>${L("Kod albo adres strony po zalogowaniu", "Code or the page address after signing in")}</span>
@@ -79,16 +93,27 @@ function LogowanieOmp({ onZalogowano }) {
           "After you sign in the page shows a code or fails to load: copy the code or the whole address bar and paste it here.")
         : L("Czekam, aż zalogujesz się na stronie…", "Waiting for you to sign in on the page…")}</p>
       ${lg.komunikat && html`<p class="j-ko-w is-blad" role="alert">${lg.komunikat}</p>`}
+      <button type="button" class="j-wk-btn is-cichy" onClick=${() => { zadanie("DELETE", `/omp/logowania/${lg.id}`).catch(() => {}); id.current = ""; setLg(null); }}>
+        ${L("Przerwij", "Cancel")}</button>
       ${wspolne}</div>`;
   }
+  const f = q.trim().toLowerCase();
+  const wszyscy = (lista && lista.dostawcy) || [];
+  const widac = f ? wszyscy.filter((d) => `${d.nazwa} ${d.id}`.toLowerCase().includes(f)) : wszyscy;
+  const panel = widac.filter((d) => d.panel), reszta = widac.filter((d) => !d.panel);
+  const wiersz = (d) => html`<${WierszLogowania} key=${d.id} d=${d} trwa=${trwa} onZaloguj=${zacznij}/>`;
   return html`<div class="j-ko-zal">
     ${lg && lg.etap === "gotowe" && html`<p class="j-ko-w" role="status">${L("Zalogowano. Modele tej subskrypcji pojawią się za chwilę w liście modeli.",
       "Signed in. This plan's models show up in the model list shortly.")}</p>`}
     ${lg && lg.etap === "blad" && html`<p class="j-ko-w is-blad" role="alert">${lg.komunikat || L("Logowanie się nie udało.", "Sign-in failed.")}</p>`}
     ${!lista ? html`<p class="j-ko-o"><${Spinner}/> ${L("Pytam omp o logowania…", "Asking omp for sign-ins…")}</p>`
       : lista.blad ? html`<p class="j-ko-w is-blad" role="alert">${lista.blad}</p>`
-      : lista.dostawcy.map((d) => html`<button key=${d.id} type="button" class="j-wk-btn" data-logowanie=${d.id} disabled=${trwa} onClick=${() => zacznij(d)}>
-          <span>${d.nazwa}</span><small>${d.zalogowany ? L("zalogowany", "signed in") : L("zaloguj", "sign in")}</small></button>`)}
+      : html`<label class="j-wm-szukaj"><${Ikona} n="search" r=${14}/>
+          <input type="search" value=${q} placeholder=${L(`Szukaj wśród ${wszyscy.length} logowań`, `Search ${wszyscy.length} sign-ins`)}
+            onInput=${(e) => setQ(e.currentTarget.value)}/></label>
+        ${panel.length > 0 && html`<p class="j-ko-sek">${L("Z telefonu", "From the phone")}</p><ul class="j-ko-lista">${panel.map(wiersz)}</ul>`}
+        ${reszta.length > 0 && html`<p class="j-ko-sek">${L("Tylko w terminalu", "Terminal only")}</p><ul class="j-ko-lista">${reszta.map(wiersz)}</ul>`}
+        ${!widac.length && html`<p class="j-wm-pusto">${L("Nie ma takiego logowania.", "No such sign-in.")}</p>`}`}
     ${wspolne}</div>`;
 }
 
@@ -120,9 +145,9 @@ function KluczOmp({ sesja, onZapisano, onWroc }) {
   const naglowek = html`<div class="j-wys-g"><button type="button" class="j-ko-wroc" onClick=${onWroc} aria-label=${L("Wróć do modeli", "Back to models")}>
       <${Ikona} n="back" r=${14}/></button><span class="j-wys-t">${tryb === "sub" ? L("Subskrypcja", "Subscription") : L("Klucz API", "API key")}</span>
       <span class="j-wys-teraz">${sesja.nazwa}</span></div>
-    <div class="j-ko-tryby" role="group">
-      <button type="button" aria-pressed=${tryb === "klucz"} onClick=${() => setTryb("klucz")}>${L("Klucz API", "API key")}</button>
-      <button type="button" aria-pressed=${tryb === "sub"} onClick=${() => setTryb("sub")}>${L("Zaloguj subskrypcją", "Sign in with a plan")}</button></div>`;
+    <div class="j-ko-tryby" role="group" aria-label=${L("Sposób", "Method")}>
+      <${Chip} wybrany=${tryb === "klucz"} ikona="plug" onClick=${() => setTryb("klucz")}>${L("Klucz API", "API key")}</${Chip}>
+      <${Chip} wybrany=${tryb === "sub"} ikona="user" onClick=${() => setTryb("sub")}>${L("Subskrypcja", "Subscription")}</${Chip}></div>`;
   if (tryb === "sub") return html`<div class="j-ko">${naglowek}<${LogowanieOmp} onZalogowano=${onZapisano}/></div>`;
   return html`<form class="j-ko" onSubmit=${wyslij} autocomplete="off">
     ${naglowek}

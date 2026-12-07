@@ -1718,9 +1718,10 @@ których zmiennej sesja nie ma, nie pokazują modeli (omp wysłałby samą nazw�
 wraca w odpowiedzi, w dzienniku (`jarvo-hq: klucz omp dla sesji …`) ani w błędzie (`ochrona.utajnij`).
 
 **Logowanie subskrypcją** (przełącznik „Zaloguj subskrypcją” w tym samym formularzu): `GET /omp/logowania` pyta omp
-(`omp --mode rpc --no-session`, `get_login_providers`) i pokazuje logowania, które da się skończyć z telefonu
-(`klucze_omp.SUBSKRYPCJE`: Claude Pro/Max, ChatGPT Plus/Pro kodem urządzenia, Grok, Kimi Code, Cursor) ze stanem
-„zalogowany”. `POST /omp/logowania {dostawca}` startuje `login` w osobnym procesie omp i oddaje link do otwarcia
+(`omp --mode rpc --no-session`, `get_login_providers`) i pokazuje wszystkie jego logowania z szukaniem: najpierw
+„Z telefonu” (`klucze_omp.SUBSKRYPCJE`: Claude Pro/Max, ChatGPT Plus/Pro kodem urządzenia, Grok, Kimi Code, Cursor)
+z przyciskiem **Zaloguj**, potem „Tylko w terminalu” z powodem (`POWODY`) i wskazówką „omp, potem /login”; zalogowane
+mają znacznik z kropką. Przełącznik „Klucz API / Subskrypcja” to dwa `Chip`. `POST /omp/logowania {dostawca}` startuje `login` w osobnym procesie omp i oddaje link do otwarcia
 (`open_url`, bez adresu pętli zwrotnej serwera) i kod urządzenia z instrukcji; gdy omp prosi o kod (Claude), pole
 `POST /omp/logowania/{id}/kod` przekazuje wklejony kod albo adres strony do omp (wartość nie trafia do stanu, odpowiedzi
 ani dziennika). `GET /omp/logowania/{id}` co 3 s, `DELETE` przerywa; po sukcesie katalog modeli każdej sesji omp

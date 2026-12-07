@@ -273,8 +273,12 @@ def test_logowanie_subskrypcja_kodem_i_kodem_urzadzenia(panel, tmp_path, monkeyp
     monkeypatch.setenv("JARVO_OMP", str(atrapy.program(tmp_path / "bin", "omp", OMP_LOGOWANIE)))
     monkeypatch.setenv("ATRAPA_LOGOWANIA", str(k))
     lista = panel.k.get(f"{P}/omp/logowania").json()
-    # tylko logowania, które da się skończyć z panelu (Copilot pyta o domenę przed linkiem: RPC go nie przepuszcza)
-    assert [(d["id"], d["zalogowany"]) for d in lista["dostawcy"]] == [("anthropic", False), ("openai-codex-device", True)]
+    # wszystkie logowania omp: najpierw te, które panel skończy z telefonu, potem reszta z powodem (Copilot pyta
+    # o adres GitHuba przed linkiem, a RPC tego nie przepuszcza)
+    assert [(d["id"], d["panel"], d["zalogowany"]) for d in lista["dostawcy"]] == [
+        ("anthropic", True, False), ("openai-codex-device", True, True), ("github-copilot", False, False)]
+    assert lista["dostawcy"][0]["opis"] == "abonament Claude Pro albo Max"
+    assert "adres GitHuba" in lista["dostawcy"][2]["opis"] and lista["dostawcy"][2]["nazwa"] == "GitHub Copilot"
     assert lista["trwa"] is None
     assert json.loads((k / "argv.json").read_text())[:4] == ["--mode", "rpc", "--no-ui", "--no-session"]
     assert panel.k.post(f"{P}/omp/logowania", json={"dostawca": "github-copilot"}).status_code == 422

@@ -318,11 +318,23 @@ def zapisz(*, dane: Path, sesja: str, p: dict[str, str], klucz: str, odpowiedz: 
 # (ChatGPT, xAI, Kimi), Cursor czeka na stronie. GitHub Copilot pyta o domenę przed linkiem, a RPC tego nie
 # przepuszcza („requires interactive prompts”); Google ma w omp tylko klucz API i przejęcie logowania agy.
 SUBSKRYPCJE: dict[str, dict[str, str]] = {
-    "anthropic": {"nazwa": "Claude (Pro, Max)", "sposob": "wklej"},
-    "openai-codex-device": {"nazwa": "ChatGPT (Plus, Pro)", "sposob": "kod"},
-    "xai-oauth": {"nazwa": "Grok (SuperGrok, X Premium+)", "sposob": "kod"},
-    "kimi-code-global": {"nazwa": "Kimi Code", "sposob": "kod"},
-    "cursor": {"nazwa": "Cursor", "sposob": "strona"},
+    "anthropic": {"nazwa": "Claude", "opis": "abonament Claude Pro albo Max", "sposob": "wklej"},
+    "openai-codex-device": {"nazwa": "ChatGPT", "opis": "abonament ChatGPT Plus albo Pro, kod urządzenia", "sposob": "kod"},
+    "xai-oauth": {"nazwa": "Grok", "opis": "abonament SuperGrok albo X Premium+", "sposob": "kod"},
+    "kimi-code-global": {"nazwa": "Kimi Code", "opis": "abonament Kimi Code", "sposob": "kod"},
+    "cursor": {"nazwa": "Cursor", "opis": "konto Cursor", "sposob": "strona"},
+}
+# logowania omp, których panel nie skończy: powód zamiast ogólnego „w terminalu” (reszta: klucz API albo inny
+# formularz omp, który RPC odrzuca)
+POWODY: dict[str, str] = {
+    "github-copilot": "omp pyta najpierw o adres GitHuba, a z panelu tego nie przekażę",
+    "openai-codex": "logowanie z przeglądarką na tym komputerze; z telefonu wybierz ChatGPT wyżej",
+    "anthropic-long-lived": "token na rok tworzy się w terminalu",
+    "google": "to klucz API Gemini: wklej go w zakładce Klucz API",
+    "antigravity-cli": "omp prosi o potwierdzenie ryzyka, a z panelu tego nie przekażę",
+    "kiro": "omp pyta o rodzaj konta przed linkiem",
+    "perplexity": "omp szuka aplikacji Perplexity na tym komputerze",
+    "zai-coding-plan": "logowanie przejmuje adres zcode:// na tym komputerze",
 }
 LOGOWANIE_S = 660.0                                  # omp czeka na wklejony kod do 10 min
 KOD_RE = re.compile(r"\b([A-Z0-9]{4,}(?:-[A-Z0-9]{3,})+)\b")
@@ -443,7 +455,8 @@ class Logowanie:
 
 
 def dostawcy_logowania(program: str, czas_s: float = 30.0) -> list[dict]:
-    """Logowania subskrypcją z SUBSKRYPCJE, które ten omp zna (`get_login_providers`), ze stanem `zalogowany`."""
+    """Wszystkie logowania, które ten omp zna (`get_login_providers`): [{id, nazwa, opis, panel, zalogowany}]. `panel`
+    = da się skończyć z telefonu (SUBSKRYPCJE, pierwsze na liście); przy reszcie `opis` mówi, czemu tylko terminal."""
     import subprocess
     import threading
 
@@ -464,9 +477,15 @@ def dostawcy_logowania(program: str, czas_s: float = 30.0) -> list[dict]:
                 continue
             if isinstance(r, dict) and r.get("type") == "response" and r.get("command") == "get_login_providers":
                 znane = {x.get("id"): x for x in (r.get("data") or {}).get("providers") or [] if isinstance(x, dict)}
-                return [{"id": i, "nazwa": s["nazwa"], "sposob": s["sposob"],
-                         "zalogowany": bool(znane[i].get("authenticated"))}
-                        for i, s in SUBSKRYPCJE.items() if i in znane and znane[i].get("available", True)]
+                dostepne = [x for x in znane.values() if x.get("available", True) and isinstance(x.get("id"), str)]
+                panel = [{"id": i, "nazwa": s["nazwa"], "opis": s["opis"], "panel": True,
+                          "zalogowany": bool(znane[i].get("authenticated"))}
+                         for i, s in SUBSKRYPCJE.items() if i in znane and znane[i].get("available", True)]
+                reszta = [{"id": x["id"], "nazwa": str(x.get("name") or x["id"])[:80],
+                           "opis": POWODY.get(x["id"], "tylko w terminalu"), "panel": False,
+                           "zalogowany": bool(x.get("authenticated"))}
+                          for x in dostepne if x["id"] not in SUBSKRYPCJE]
+                return panel + reszta
         return []
     finally:
         straz.cancel()

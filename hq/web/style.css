@@ -3286,14 +3286,29 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-ko-w { margin: 0 16px; padding: 8px 10px; font-size: 12.5px; line-height: 1.45; color: var(--j-tekst); box-shadow: inset 2px 0 0 var(--j-tekst-2); }
 .j-ko-w.is-blad { color: var(--j-blad); background: var(--j-blad-tlo); box-shadow: inset 2px 0 0 var(--j-blad); }
 .j-wys.is-arkusz .j-ko-p input, .j-wys.is-arkusz .j-ko-p select, .j-wys.is-arkusz .j-ko-btn { height: 44px; font-size: 16px; }
-/* „Dodaj model” sesji omp: klucz API albo logowanie subskrypcją (wspólne dla wszystkich sesji omp) */
+/* „Dodaj model” sesji omp: klucz API albo logowanie subskrypcją (wspólne dla wszystkich sesji omp); przełącznik to
+   dwa Chip, lista logowań jak lista modeli (szukanie .j-wm-szukaj, sekcje, wiersz: nazwa i opis, znacznik, przycisk) */
 .j-ko-tryby { display: flex; gap: 6px; margin: 0 16px; }
-.j-ko-tryby button { flex: 1; height: 32px; border: 0; background: var(--j-wneka); color: var(--j-tekst-2); font: 500 12px var(--j-font-ui); cursor: pointer;
-  box-shadow: inset 0 0 0 1px var(--j-linia); }
-.j-ko-tryby button[aria-pressed="true"] { color: var(--j-tekst); box-shadow: inset 0 0 0 1px var(--j-linia-mocna), inset 0 -2px 0 var(--j-tekst); }
-.j-ko-kod { margin: 0 16px; font: 700 24px var(--j-font-mono); letter-spacing: .1em; user-select: all; }
-.j-ko-zal { margin: 0 16px; display: flex; flex-direction: column; gap: 6px; }
-.j-ko-zal button { justify-content: space-between; }
+.j-ko-tryby .j-chip { flex: 1; justify-content: center; min-width: 0; cursor: pointer; }
+.j-ko-zal { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.j-ko-zal .j-wm-szukaj { margin: 0 16px; }
+.j-ko-zal .j-ko-btn { align-self: stretch; text-decoration: none; }
+.j-ko-zal .j-wk-btn.is-cichy { margin: 0 16px; }
+.j-ko-nazwa { color: var(--j-tekst); font: 600 14px var(--j-font-ui); }
+.j-ko-kod { margin: 0 16px; font: 700 24px var(--j-font-mono); letter-spacing: .1em; color: var(--j-tekst); user-select: all; }
+.j-ko-sek { margin: 6px 16px 0; font: 500 10.5px var(--j-font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--j-tekst-3); }
+.j-ko-lista { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--j-linia); }
+.j-ko-sub { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 16px; border-bottom: 1px solid var(--j-linia); }
+.j-ko-sub-t { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.j-ko-sub-n { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.j-ko-sub-t b { min-width: 0; overflow: hidden; font: 600 13.5px var(--j-font-ui); color: var(--j-tekst); text-overflow: ellipsis; white-space: nowrap; }
+.j-ko-sub-t small { font-size: 12px; line-height: 1.4; color: var(--j-tekst-3); }
+.j-ko-sub .j-btn { flex: none; }
+.j-ko-zn { display: inline-flex; flex: none; align-items: center; gap: 6px; font: 500 10.5px var(--j-font-mono); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--j-tekst-2); }
+.j-ko-zn .j-kropka { background: var(--j-ok); }
+.j-wys.is-arkusz .j-ko-sub { min-height: 60px; }
+.j-wys.is-arkusz .j-ko-sub .j-btn { height: 36px; }
 /* @@pakiet rdzen */
 /* przycisk „Na żywo” (41-na-zywo.js): stały w pasku pracy i przy pasku podagentów; ikona urządzenia, napis, nazwa
    telefonu, kropka; wciśnięty = okno otwarte; wąsko sama ikona z kropką */
