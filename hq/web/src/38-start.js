@@ -61,26 +61,30 @@ function LiniaGotowosci({ got }) {
       onClick=${() => { Pamiec.daj(PIERWSZA_ODRZUCONA, true); odswiez((n) => n + 1); }}><${Ikona} n="x" r=${14}/></button>`}</p>`;
 }
 
-// ---- „Czeka na Ciebie”: zgody, pytania zespołu i nieudana praca (najwyżej 4). Zgoda i błąd otwierają wątek,
-// pytania zespołu (zablokowane karty) decyzje w Starej Bazie, do czasu aż przejdą do rozmów (etap 4)
+// ---- „Czeka na Ciebie”: zgody, pytania zespołu i nieudana praca (najwyżej 4). Zgoda i błąd otwierają wątek;
+// pytanie zespołu (zablokowana karta) wkłada do kompozytora nowej rozmowy z Jarvem odpowiedź z numerem karty
 function tytulCzeka(w) {
   if (w.rodzaj === "zgoda") return T("czeka.zgoda", { agent: nazwaAgenta(w.agent) });
   if (w.rodzaj === "decyzja") return (w.liczba || 1) > 1 ? T("czeka.decyzje", { n: w.liczba }) : T("czeka.decyzja", { agent: nazwaAgenta(w.agent || "jarvo") });
   return T("czeka.blad", { agent: nazwaAgenta(w.agent) });
 }
-function otworzCzeka(w) {
-  if (w.rodzaj === "decyzja") sklep.ustaw({ stara_baza: "decyzje" });
-  else Trasa.idz({ widok: "watek", watek: w.watek });
+function otworzCzeka(w, koordynator) {
+  if (w.rodzaj !== "decyzja") return Trasa.idz({ widok: "watek", watek: w.watek });
+  const karta = String(w.przebieg || "").replace(/^d:/, "");
+  const tekst = (w.liczba || 1) > 1 ? T("czeka.decyzje_prosba")
+    : T("czeka.decyzja_prosba", { agent: nazwaAgenta(w.agent || "jarvo"), tytul: w.tytul || "", karta });
+  sklep.zmien("adresaci", { "0:nowa": koordynator });
+  akcje.doKompozytora("nowa", { tekst, fokus: true });
 }
 
-function CzekaNaCiebie({ wiersze }) {
+function CzekaNaCiebie({ wiersze, koordynator }) {
   const agenci = useSklep((s) => s.agenci);
   const id = useIdJarvo();
   if (!wiersze || !wiersze.length) return null;
   return html`<section class="j-czeka" aria-labelledby=${`${id}-c`}>
     <h2 class="j-lbl" id=${`${id}-c`}>${T("czeka.tytul")}</h2>
     <div class="j-czeka-l">${wiersze.map((w) => html`<button type="button" class="j-czeka-w" key=${`${w.rodzaj}:${w.przebieg}`}
-        data-rodzaj=${w.rodzaj} onClick=${() => otworzCzeka(w)}>
+        data-rodzaj=${w.rodzaj} onClick=${() => otworzCzeka(w, koordynator)}>
       <${Awatar} agent=${agentWg(agenci, w.agent || "jarvo")} r=${30}/>
       <b>${tytulCzeka(w)}</b>
       <small>${w.rodzaj === "decyzja" ? w.tytul || T("czeka.decyzje_opis") : w.tytul || T("watek.bez_tytulu")}</small>
@@ -184,7 +188,7 @@ function EkranStartu({ agent }) {
       ${pozycje.length > 0 && html`<div class="j-start-os">${pozycje.map((x) => html`<${WiadomoscWlasciciela} key=${x.id} x=${x} k="nowa"/>`)}</div>`}
       <${Kompozytor} key=${agent || "nowa"} start=${true} koordynator=${koordynator}/>
       ${(czeka.length > 0 || startery.length > 0) && html`<div class="j-start-pod">
-        <${CzekaNaCiebie} wiersze=${czeka}/>
+        <${CzekaNaCiebie} wiersze=${czeka} koordynator=${koordynator}/>
         <${NaPoczatek} lista=${startery} koordynator=${koordynator}/>
       </div>`}
     </div>

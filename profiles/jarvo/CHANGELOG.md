@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- „Pytanie od zespołu” na ekranie startu otwiera odpowiedź Jarvowi w nowej rozmowie, a nie Starą Bazę.
 - Mózg floty podłączysz kluczem dowolnego dostawcy Hermesa albo programem z subskrypcją (agy, omp), także w Ustawieniach › Model, a „Dodaj model” u Operatora i Kernela loguje omp subskrypcją z telefonu.
 - Wiadomość właściciela ze zrzutem ekranu nie pokazuje się już w rozmowie drugi raz z odznaką „z Telegrama” i surowym blokiem pamięci agenta.
 - Instalacja na Windows ponawia zmianę nazwy katalogu narzędzia, gdy antywirus chwilowo trzyma świeżo rozpakowane pliki (WinError 5).

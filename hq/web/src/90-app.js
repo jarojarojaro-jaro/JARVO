@@ -99,7 +99,6 @@ function useStanAktualizacji() {
 // ---- Stara Baza na cały ekran (Ustawienia › Stara Baza); skróty aplikacji milkną, edytor ma własne
 function OknoStarejBazy() {
   const ref = useRef(null);
-  const naStart = useSklep((s) => (s.stara_baza === "decyzje" ? "decyzje" : null));
   const pakiet = usePakiet("baza");
   const StaraBaza = pakiet === "ok" ? Zasoby.wez("StaraBaza") : null;
   // wyjście: fokus do kompozytora (przycisk, który ją otworzył, był w zamkniętej już szufladzie)
@@ -123,7 +122,7 @@ function OknoStarejBazy() {
     <div class="j-stara-g"><${Przycisk} maly ikona="back" onClick=${zamknij}>${T("stara.wroc")}</${Przycisk}>
       <span>${T("szuflada.stara-baza")}</span></div>
     <div class="j-stara-t">${StaraBaza
-      ? html`<${StaraBaza} wlasnyNaglowek=${true} naStart=${naStart}/>`
+      ? html`<${StaraBaza} wlasnyNaglowek=${true}/>`
       : html`<p class="j-stara-laduje" role="status">${pakiet === "blad" ? T("blad.ogolny") : T("stara.laduje")}</p>`}</div>
   </div>`;
 }

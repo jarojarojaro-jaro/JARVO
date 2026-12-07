@@ -2,8 +2,7 @@
 // aplikacja otwiera ją z szuflady (Ustawienia › Stara Baza) na cały ekran, demo (hq/web/demo) pokazuje tylko ją.
 // Usuwana w etapie 7 razem z 20-art.js, 30-building.js i 60-hud.js (docs/HQ.md „Aplikacja”).
 
-// naStart="decyzje": otwarta z „Czeka na Ciebie” w aplikacji, od razu na decyzjach w Centrali
-function StaraBaza({ wlasnyNaglowek = false, naStart = null }) {
+function StaraBaza({ wlasnyNaglowek = false }) {
   // język dashboardu: zmiana w przełączniku przerysowuje całe HQ
   const i18n = useHostI18n();
   ustawJezyk((i18n && i18n.locale) || null);
@@ -35,7 +34,6 @@ function StaraBaza({ wlasnyNaglowek = false, naStart = null }) {
   const header = wlasnyNaglowek ? null : naglowekHermesa;
   const openDecisions = () => { setSelected(null); setFocus("decisions"); setTimeout(() => setFocus(null), 600); };
   const nDecisions = ((state && state.decisions) || []).length;
-  useEffect(() => { if (naStart === "decyzje" && state) openDecisions(); }, [naStart, !!state]);
 
   // tytuł, liczniki i przycisk decyzji w górnym pasku dashboardu (zamiast osobnego nagłówka HQ)
   useEffect(() => {

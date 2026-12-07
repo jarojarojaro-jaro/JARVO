@@ -286,7 +286,7 @@ class Nawyki:
 def czeka_wiersze(rows: Iterable[dict], teraz: float, decyzje: Iterable[dict] = ()) -> list[dict]:
     """Wiersze „Czeka na Ciebie” (najwyżej CZEKA_MAKS): zgoda → „Zobacz”, błąd → „Napraw”, z linkiem do wątku.
     Pytania zespołu (zablokowane karty kanbana, `decisions` z hq_core.build_state) to jeden wiersz `decyzja` za
-    zgodami: jedno pytanie z tytułem karty albo „N pytań”; otwiera decyzje w Starej Bazie (do etapu 4)."""
+    zgodami: jedno pytanie z tytułem karty albo „N pytań”; panel wkłada odpowiedź z numerem karty do rozmowy z Jarvem."""
     rows = list(rows)
     out = [_wiersz_czeka(r) for r in rows if r["rodzaj"] == "zgoda"]
     pytania = [d for d in decyzje or () if isinstance(d, dict) and d.get("task_id")]

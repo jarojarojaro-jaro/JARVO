@@ -1127,7 +1127,7 @@ innych kanałów etap 6.
   i imieniem z `USER.md` („Dzień dobry, {imie}”, pod spodem „{firma} · w czym mogę pomóc?”); bez imienia „Cześć,
   jestem Jarvo” i „Prowadzę zespół N agentów”. Kompozytor nowej rozmowy, a pod nim najwyżej 4 rzeczy: **Czeka na
   Ciebie** (zgody w toku i nieudana praca z `rozmowy.db`, klik otwiera wątek; pytania zespołu z kanbana: jedno
-  „Pytanie od zespołu · <agent>”, kilka jednym wierszem „N pytania od zespołu”, klik otwiera decyzje w Starej Bazie) i **Na początek** (startery N0:
+  „Pytanie od zespołu · <agent>”, kilka jednym wierszem „N pytania od zespołu”, klik wpisuje do pola nowej rozmowy z Jarvem odpowiedź z tytułem i numerem karty, bez wysyłki) i **Na początek** (startery N0:
   klik wpisuje prośbę do pola, bez wysyłki; × ukrywa, potem „Nie pokazuj tego więcej”; „pokazana” raz dziennie na
   starter). Lista odświeża się po `watek.zmiana`, `watek.usuniety` i `reset` (zebrane po 1,5 s). **Linia
   gotowości** (spec §13.10, `p.j-gotowosc[data-gotowosc]`) to jedno zdanie pod powitaniem z najwyżej jednym
