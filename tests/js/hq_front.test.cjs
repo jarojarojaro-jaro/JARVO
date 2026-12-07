@@ -15,13 +15,14 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
   "64-raporty.js", "65-os-floty.js", "66-aplikacje.js", "47-ciecie.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo });";
+const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaSekcji, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
 const M = vm.runInContext(kod, kontekst, { filename: "hq-front.js" });
 const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, rTempa,
   osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez } = M;
+const { kolejkaPrzegladu, kluczOznaczenia, otwarteKarty } = M;
 
 let ile = 0;
 function test(nazwa, f) {
@@ -916,15 +917,20 @@ test("Poznanie.dostawca: przedrostki z serwera (mozg.PRZEDROSTKI), od najdłużs
   eq(Poznanie.dostawca("", P), null);
 });
 
-test("Aktualizacje: trasa z dniem i rodzajem, dni kalendarza, kolory rodzajów, cytat do odpowiedzi", () => {
+test("Aktualizacje: trasa Przeglądu dnia i Historii z dniem i rodzajem, dni kalendarza, kolory rodzajów, cytat do odpowiedzi", () => {
   eq(Trasa.parsuj("#/aktualizacje"), { widok: "aktualizacje" });
-  eq(Trasa.parsuj("#/aktualizacje/jarvo-patrol"), { widok: "aktualizacje", rodzaj: "jarvo-patrol" });
-  eq(Trasa.parsuj("#/aktualizacje/2026-11-18"), { widok: "aktualizacje", dzien: "2026-11-18" });
-  eq(Trasa.parsuj("#/aktualizacje/2026-11-18/jarvo-patrol"), { widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol" });
-  eq(Trasa.parsuj("#/aktualizacje/2026-13-40"), { widok: "aktualizacje", rodzaj: "2026-13-40" });
+  eq(Trasa.parsuj("#/aktualizacje/historia"), { widok: "aktualizacje", historia: true });
+  eq(Trasa.parsuj("#/aktualizacje/historia/2026-11-18/jarvo-patrol"), { widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol", historia: true });
+  // stare adresy z dniem albo rodzajem prowadzą do Historii
+  eq(Trasa.parsuj("#/aktualizacje/jarvo-patrol"), { widok: "aktualizacje", rodzaj: "jarvo-patrol", historia: true });
+  eq(Trasa.parsuj("#/aktualizacje/2026-11-18"), { widok: "aktualizacje", dzien: "2026-11-18", historia: true });
+  eq(Trasa.parsuj("#/aktualizacje/2026-11-18/jarvo-patrol"), { widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol", historia: true });
+  eq(Trasa.parsuj("#/aktualizacje/2026-13-40"), { widok: "aktualizacje", rodzaj: "2026-13-40", historia: true });
   eq(Trasa.parsuj("#/aktualizacje/..%2Fx"), { widok: "aktualizacje" });
-  assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", rodzaj: "jarvo-daily-brief" }), "#/aktualizacje/jarvo-daily-brief");
-  assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol" }), "#/aktualizacje/2026-11-18/jarvo-patrol");
+  assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje" }), "#/aktualizacje");
+  assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", historia: true }), "#/aktualizacje/historia");
+  assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", rodzaj: "jarvo-daily-brief" }), "#/aktualizacje/historia/jarvo-daily-brief");
+  assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol" }), "#/aktualizacje/historia/2026-11-18/jarvo-patrol");
   // dzień w strefie przeglądarki, także w dniu zmiany czasu (25 h): północ do północy
   assert.strictEqual(kluczDnia(ts("2026-11-18T23:59")), "2026-11-18");
   const zmiana = granicyDnia("2026-10-25");
@@ -953,6 +959,8 @@ test("Aktualizacje: trasa z dniem i rodzajem, dni kalendarza, kolory rodzajów, 
   s = Os.zastosujZdarzenie(s, "raporty.nowe", { nieprzeczytane: 3 });
   eq(s.raporty, { nieprzeczytane: 3, wersja: 1 });
   eq(Os.zastosujZdarzenie(s, "raporty.licznik", { nieprzeczytane: 0 }).raporty, { nieprzeczytane: 0, wersja: 1 });
+  // oznaczenie karty Przeglądu dnia (z innego urządzenia): licznik i nowa wersja, otwarty widok wczytuje kolejkę
+  eq(Os.zastosujZdarzenie(s, "raporty.licznik", { nieprzeczytane: 2, przeglad: true }).raporty, { nieprzeczytane: 2, wersja: 2 });
 });
 test("ukladRaportu: sekcje z etykiet linii, decyzje z pogrubionym pytaniem i rekomendacją, treść bez zmian", () => {
   const brief = "☀️ Brief B-2026-11-21 · Dzień dobry. Stan floty:\nGotowe od wczoraj: 48 kart domkniętych.\nW toku: AssemblyAI (3 konta).\n"
@@ -982,6 +990,32 @@ test("Aktualizacje: grupy rutyn dnia (decyzja i problem na górze, najnowszy na 
   eq(czesciLiczb("+35,5 XP dziś, 4/5 misji, 45%").filter((c) => c.liczba).map((c) => c.t), ["+35,5", "4/5", "45%"]);
   eq(czesciLiczb("bez liczb"), [{ t: "bez liczb", liczba: false }]);
   eq(czesciLiczb(""), []);
+});
+test("Przegląd dnia: kolejka kart z postępem, oznaczone od razu znikają, karta pokazuje nieprzejrzane, tytuły", () => {
+  const r = (id, profil, rodzaj, nazwa, przeglad = null) => ({ id, profil, rodzaj, nazwa, przeglad, ts: 1 });
+  const brief = { klucz: "jarvo", profil: "jarvo", rodzaj: "brief", zostalo: true,
+    raporty: [r("b", "jarvo", "jarvo-daily-brief", "Poranny brief"), r("w", "jarvo", "jarvo-weekly-review", "Przegląd tygodnia")] };
+  const workout = { klucz: "jarvo-workout", profil: "jarvo-workout", rodzaj: "raport", zostalo: true,
+    raporty: [r("t", "jarvo-workout", "workout-tydzien", "Workout: podsumowanie tygodnia"), r("d", "jarvo-workout", "workout-dzien", "Workout: podsumowanie dnia", "gotowe")] };
+  const hacker = { klucz: "jarvo-hacker", profil: "jarvo-hacker", rodzaj: "decyzja", zostalo: false,
+    raporty: [r("h", "jarvo-hacker", "hacker-terminy", "Hacker: raport hackathonów", "pominiete")] };
+  const karty = [brief, hacker, workout];
+  let k = kolejkaPrzegladu(karty);
+  eq([k.kolejka.map((x) => x.klucz), k.razem, k.zrobione, k.pozycja], [["jarvo", "jarvo-workout"], 3, 1, 2]);
+  // „Gotowe” na briefie: karta znika z kolejki przed odpowiedzią serwera, postęp idzie dalej
+  k = kolejkaPrzegladu(karty, { [kluczOznaczenia(brief)]: "gotowe" });
+  eq([k.kolejka.map((x) => x.klucz), k.pozycja], [["jarvo-workout"], 3]);
+  k = kolejkaPrzegladu(karty, { [kluczOznaczenia(brief)]: "gotowe", [kluczOznaczenia(workout)]: "pominiete" });
+  eq([k.kolejka, k.zrobione, k.pozycja], [[], 3, 3]);
+  eq(kolejkaPrzegladu([]), { kolejka: [], razem: 0, zrobione: 0, pozycja: 0 });
+  // karta, która wróciła z nowym raportem: tylko nowy; oznaczenie z innym zestawem raportów jej nie ukrywa
+  eq(otwarteKarty(workout).map((x) => x.id), ["t"]);
+  eq(otwarteKarty(hacker).map((x) => x.id), ["h"]);
+  assert.notStrictEqual(kluczOznaczenia(workout), kluczOznaczenia({ ...workout, raporty: workout.raporty.map((x) => ({ ...x, przeglad: null })) }));
+  // tytuł: brief, agent z przedrostka nazwy rutyny, sama nazwa; sekcja bez przedrostka agenta
+  eq([M.tytulKartyDnia(brief, null), M.tytulKartyDnia(workout, null), M.tytulKartyDnia({ profil: "p", raporty: [r("x", "p", "x", "Raport")] }, null)],
+    ["Poranny brief", "Workout", "Raport"]);
+  eq([M.nazwaSekcji("Workout: podsumowanie dnia"), M.nazwaSekcji("Poranny brief")], ["Podsumowanie dnia", "Poranny brief"]);
 });
 
 // ------------------------------------------------------------------------------------------------ oś floty

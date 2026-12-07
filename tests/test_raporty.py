@@ -1,6 +1,8 @@
 """Kanał Aktualizacje (hq/plugin/raporty.py, docs/HQ.md „Aktualizacje”): raport z zapisu przebiegu crona Hermesa
 (odpowiedź, wyjście skryptu, błąd; cisza pominięta), trwałe archiwum ponad retencję Hermesa, filtr po rodzaju, strony,
-nieprzeczytane, trasy GET /raporty i POST /raporty/przeczytane, zdarzenia strumienia."""
+znacznik przeczytanych, Przegląd dnia (karty per agent, kolejność, rutyny wewnętrzne w „Stan systemu”, oznaczenia
+gotowe / pominięte i licznik kart), trasy GET /raporty, /raporty/przeglad, POST /raporty/przeczytane i
+/raporty/przeglad, zdarzenia strumienia."""
 from __future__ import annotations
 
 import json
@@ -79,7 +81,7 @@ def test_archiwum_zbiera_raz_i_trzyma_ponad_retencje(arch):
     assert all(r["nowy"] and r["profil"] == "jarvo" and r["blad"] is False for r in lista["raporty"])
     assert lista["rodzaje"] == [{"rodzaj": "jarvo-daily-brief", "nazwa": "Poranny brief", "liczba": 2, "ostatni": 3000.0},
                                 {"rodzaj": "jarvo-patrol", "nazwa": "Patrol floty", "liczba": 1, "ostatni": 2500.0}]
-    assert lista["nieprzeczytane"] == 3
+    assert lista["nieprzeczytane"] == 1                  # dzisiejsza karta Jarva (dwa briefy); patrol bez uwag nie jest kartą
 
 
 def test_filtr_strony_i_przeczytane(arch):
@@ -96,10 +98,11 @@ def test_filtr_strony_i_przeczytane(arch):
     assert [r["tekst"] for r in s2["raporty"]] == ["patrol 2", "patrol 1"]
     assert a.lista(rodzaj="jarvo-patrol", przed=101.0, limit=2)["dalej"] is None
     assert a.lista()["raporty"][1]["profil"] == "jarvo-kernel"
+    # licznik = karty dnia do przejrzenia (karta Jarva z przeglądem tygodnia), znacznik przeczytanych go nie zmienia
     assert a.przeczytane(150.0) == {"nieprzeczytane": 1, "przeczytane_do": 150.0}
     assert a.przeczytane(10.0)["przeczytane_do"] == 150.0           # stara karta nie cofa znacznika
     assert a.przeczytane(9e9)["przeczytane_do"] == 200.0            # nie dalej niż najnowszy raport
-    assert a.licznik() == {"nieprzeczytane": 0, "przeczytane_do": 200.0}
+    assert a.licznik() == {"nieprzeczytane": 1, "przeczytane_do": 200.0}
     assert [r["nowy"] for r in a.lista()["raporty"]] == [False] * 7
 
 
@@ -139,7 +142,7 @@ def test_runda_co_30_s_z_nowymi(arch):
     zegar[0] = 2010.0
     assert a.runda() is None                         # przed upływem 30 s nic nie czyta
     zegar[0] = 2031.0
-    assert a.runda()["nieprzeczytane"] == 2
+    assert a.runda()["nieprzeczytane"] == 1          # drugi brief dnia: ta sama karta Jarva
     zegar[0] = 2070.0
     assert a.runda() is None                         # nic nowego: brak zdarzenia
 
@@ -165,13 +168,13 @@ def test_trasy(arch):
     app.include_router(router)
     c = TestClient(app)
     d = c.get("/raporty").json()
-    assert [r["nazwa"] for r in d["raporty"]] == ["Poranny brief", "Patrol floty"] and d["nieprzeczytane"] == 2
+    assert [r["nazwa"] for r in d["raporty"]] == ["Poranny brief", "Patrol floty"] and d["nieprzeczytane"] == 1
     assert [r["nazwa"] for r in c.get("/raporty", params={"rodzaj": "jarvo-patrol"}).json()["raporty"]] == ["Patrol floty"]
     assert c.get("/raporty", params={"rodzaj": "../x"}).json()["blad"]["kod"] == "zle_dane"
     assert c.get("/raporty", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
     r = c.post("/raporty/przeczytane", content=json.dumps({"do": 500}))
-    assert r.json() == {"nieprzeczytane": 0, "przeczytane_do": 500.0}
-    assert hub.zdarzenia == [("raporty.licznik", {"nieprzeczytane": 0, "przeczytane_do": 500.0})]
+    assert r.json() == {"nieprzeczytane": 1, "przeczytane_do": 500.0}
+    assert hub.zdarzenia == [("raporty.licznik", {"nieprzeczytane": 1, "przeczytane_do": 500.0})]
     assert c.post("/raporty/przeczytane", content="[]").status_code == 422
     assert c.post("/raporty/przeczytane", content=json.dumps({"do": "jutro"})).status_code == 422
     k = c.get("/raporty/kalendarz", params={"od": 0, "do": 86_400}).json()
@@ -181,6 +184,105 @@ def test_trasy(arch):
     d = c.get("/raporty", params={"od": 450, "przed": 600}).json()
     assert [r["nazwa"] for r in d["raporty"]] == ["Poranny brief"] and d["poprzedni"] == 400.0 and d["nastepny"] is None
 
+    # Przegląd dnia: karta Jarva (patrol bez uwag w „Stan systemu”), oznaczenie z licznikiem do wszystkich kart
+    p = c.get("/raporty/przeglad", params={"od": 0, "przed": 86_400}).json()
+    assert [k["klucz"] for k in p["karty"]] == ["jarvo"] and [s["nazwa"] for s in p["system"]] == ["Patrol floty"]
+    assert (p["razem"], p["zostalo"]) == (1, 1)
+    ids = [r["id"] for r in p["karty"][0]["raporty"]]
+    assert c.post("/raporty/przeglad", content=json.dumps({"ids": ids, "stan": "gotowe"})).json() == {
+        "nieprzeczytane": 0, "oznaczone": 1}
+    assert hub.zdarzenia[-1] == ("raporty.licznik", {"nieprzeczytane": 0, "przeglad": True})
+    for zle in ({"ids": ids, "stan": "zrobione"}, {"ids": [], "stan": "gotowe"}, {"ids": "x", "stan": "gotowe"},
+                {"ids": [1], "stan": "gotowe"}, {"ids": ["x"] * 101, "stan": "gotowe"}, {"stan": "gotowe"}, []):
+        assert c.post("/raporty/przeglad", content=json.dumps(zle)).status_code == 422, zle
+    assert c.get("/raporty/przeglad", params={"od": 0, "przed": 3 * 86_400}).json()["blad"]["kod"] == "zle_dane"
+    assert c.get("/raporty/przeglad", params={"od": 0, "przed": 86_400}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+
+
+# ------------------------------------------------------------------------------------------- przegląd dnia
+def _w(rid, profil, rodzaj, ts, stan="info", przeglad=None):
+    return {"id": rid, "profil": profil, "rodzaj": rodzaj, "nazwa": rodzaj, "ts": ts, "stan": stan, "przeglad": przeglad}
+
+
+def test_karty_dnia_kolejnosc_scalanie_i_stan_systemu():
+    """7.12 właściciel: „czemu są dwa Workouty, co to świeżość wiedzy, ma być po kolei”. Dzień z prawdziwymi rutynami:
+    karta na agenta, kolejność brief → decyzje → problemy → raporty, kontrole systemu bez uwag poza kartami."""
+    raporty = [
+        _w("wd", "jarvo-workout", "workout-dzien", 21.5),
+        _w("wt", "jarvo-workout", "workout-tydzien", 20.0),
+        _w("bs", "jarvo-bigshort", "bigshort-terminy", 8.6),
+        _w("bp", "jarvo-bigshort", "b56a7a0ecfd5", 9.0),
+        _w("hr", "jarvo-hacker", "hacker-terminy", 8.9, "decyzja"),
+        _w("sj", "jarvo-stevejobs", "stevejobs-raport", 9.1, "decyzja"),
+        _w("br", "jarvo", "jarvo-daily-brief", 7.8, "decyzja"),
+        _w("pt1", "jarvo", "jarvo-patrol", 12.0, "ok"),
+        _w("pt2", "jarvo", "jarvo-patrol", 18.0, "decyzja"),        # patrol z pytaniem: dołącza do karty Jarva
+        _w("sw", "jarvo", "jarvo-knowledge-freshness", 9.3),
+        _w("nw", "jarvo", "jarvo-new-versions", 7.2, "problem"),     # kontrola z problemem: też na karcie Jarva
+        _w("lw", "jarvo-lowca", "lowca-raport", 10.0, "problem"),
+    ]
+    d = R.karty_dnia(raporty)
+    assert [(k["klucz"], k["rodzaj"]) for k in d["karty"]] == [
+        ("jarvo", "brief"), ("jarvo-stevejobs", "decyzja"), ("jarvo-hacker", "decyzja"), ("jarvo-lowca", "problem"),
+        ("jarvo-workout", "raport"), ("jarvo-bigshort", "raport")]
+    karty = {k["klucz"]: [r["id"] for r in k["raporty"]] for k in d["karty"]}
+    assert karty["jarvo"] == ["br", "pt2", "nw"]                    # brief na wierzchu, reszta od najnowszego
+    assert karty["jarvo-workout"] == ["wd", "wt"] and karty["jarvo-bigshort"] == ["bp", "bs"]
+    assert [r["id"] for r in d["system"]] == ["pt1", "sw"]          # od najnowszego
+    assert all(k["zostalo"] for k in d["karty"])
+    # karta z decyzją przejrzaną, która wróciła z nowym raportem: rodzaj z nieprzejrzanych, nadal do przejrzenia
+    wrocila = R.karty_dnia([_w("h1", "jarvo-hacker", "hacker-terminy", 8.0, "decyzja", "gotowe"),
+                            _w("h2", "jarvo-hacker", "hacker-terminy", 15.0)])["karty"][0]
+    assert (wrocila["rodzaj"], wrocila["zostalo"]) == ("raport", True)
+    przejrzana = R.karty_dnia([_w("h1", "jarvo-hacker", "hacker-terminy", 8.0, "decyzja", "pominiete")])["karty"][0]
+    assert (przejrzana["rodzaj"], przejrzana["zostalo"]) == ("decyzja", False)
+    assert R.karty_dnia([]) == {"karty": [], "system": []}
+
+
+def test_przeglad_oznaczenia_i_licznik_kart(arch, monkeypatch):
+    """Gotowe i pominięte zapisane na serwerze per raport (telefon i komputer widzą tę samą kolejkę), „Cofnij”,
+    nowy raport agenta po „Gotowe” wraca jako karta; licznik = dzisiejsze karty do przejrzenia."""
+    monkeypatch.setattr(R.time, "localtime", lambda t=None: R.time.gmtime(t))   # dzień liczony w UTC: test bez strefy
+    monkeypatch.setattr(R.time, "mktime", lambda t: __import__("calendar").timegm(t))
+    a, dane, zegar = arch
+    dzien = 20 * 86_400                                                       # północ dnia testu (UTC)
+    h = lambda godz: dzien + godz * 3600
+    zegar[0] = h(23)
+    _zapisz(dane, "jarvo-daily-brief", "b1", _agent("Poranny brief", "jarvo-daily-brief", BRIEF), h(7.8))
+    _zapisz(dane, "workout-dzien", "wd", _agent("Workout: podsumowanie dnia", "workout-dzien", WORKOUT), h(21.5), profil="jarvo-workout")
+    _zapisz(dane, "workout-tydzien", "wt", _agent("Workout: podsumowanie tygodnia", "workout-tydzien", "SEDNO: +35,5 XP w tygodniu."),
+            h(20), profil="jarvo-workout")
+    _zapisz(dane, "jarvo-knowledge-freshness", "sw", _skrypt("Świeżość wiedzy", "x", "\n---\n\nSkarbiec: 6 notatek do przejrzenia\n"), h(9.3))
+    _zapisz(dane, "jarvo-daily-brief", "b0", _agent("Poranny brief", "jarvo-daily-brief", BRIEF), h(7.8) - 86_400)   # wczoraj
+    a.zbierz()
+    assert a.licznik()["nieprzeczytane"] == 2
+    p = a.przeglad(dzien, dzien + 86_400)
+    assert [(k["klucz"], len(k["raporty"])) for k in p["karty"]] == [("jarvo", 1), ("jarvo-workout", 2)]
+    assert [s["nazwa"] for s in p["system"]] == ["Świeżość wiedzy"] and (p["razem"], p["zostalo"]) == (2, 2)
+    brief, workout = p["karty"]
+    assert a.oznacz([r["id"] for r in brief["raporty"]], "gotowe") == {"nieprzeczytane": 1, "oznaczone": 1}
+    assert a.oznacz([r["id"] for r in workout["raporty"]], "pominiete")["nieprzeczytane"] == 0
+    p = a.przeglad(dzien, dzien + 86_400)
+    assert [k["zostalo"] for k in p["karty"]] == [False, False] and p["zostalo"] == 0
+    assert {r["przeglad"] for r in p["karty"][1]["raporty"]} == {"pominiete"}
+    # w Historii: stan przeglądu przy raporcie, przejrzany nie jest „nowy”
+    dzis = a.lista(od=dzien, przed=dzien + 86_400)["raporty"]
+    assert {(r["rodzaj"], r["przeglad"], r["nowy"]) for r in dzis} >= {("jarvo-daily-brief", "gotowe", False),
+                                                                      ("jarvo-knowledge-freshness", None, True)}
+    # „Cofnij” zdejmuje oznaczenie: karta wraca do kolejki
+    assert a.oznacz([r["id"] for r in workout["raporty"]], None)["nieprzeczytane"] == 1
+    a.oznacz([r["id"] for r in workout["raporty"]], "gotowe")
+    # nowy raport agenta po „Gotowe”: karta wraca z samym nowym raportem do przejrzenia
+    _zapisz(dane, "workout-dzien", "wd2", _agent("Workout: podsumowanie dnia", "workout-dzien", "SEDNO: wpis z wieczora."),
+            h(22.5), profil="jarvo-workout")
+    a.zbierz()
+    assert a.licznik()["nieprzeczytane"] == 1
+    karta = a.przeglad(dzien, dzien + 86_400)["karty"][1]
+    assert karta["zostalo"] and [r["id"] for r in karta["raporty"] if not r["przeglad"]] == ["jarvo-workout/workout-dzien/wd2"]
+    # następny dzień: wczorajsze karty nie liczą się do licznika
+    zegar[0] = h(30)
+    assert a.licznik()["nieprzeczytane"] == 0
+    assert a.oznacz(["nie-ma-takiego"], "gotowe")["oznaczone"] == 0
 
 # ------------------------------------------------------------------------------------------- streszczenie
 # prawdziwe raporty z archiwum (kopia raporty.db z 3.12, skrócone): sedno, punkty, stan i decyzje bez bloku SEDNO

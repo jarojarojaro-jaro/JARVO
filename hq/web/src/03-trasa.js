@@ -5,8 +5,10 @@
 //   #/r/<watek>            wątek          #/r/<watek>/m/<pozycja>    wątek przewinięty do pozycji
 //   #/s/<profil>/<sesja>   obca sesja (tylko odczyt)
 //   #/mozg                 Mózg Jarva (pakiet „mozg” na żądanie)
-//   #/aktualizacje[/<dzień RRRR-MM-DD>][/<rodzaj>]   Aktualizacje: raporty z dnia (domyślnie najnowszy dzień z raportami),
-//                          filtr rodzaju = id zadania crona (pakiet „raporty”)
+//   #/aktualizacje         Aktualizacje: Przegląd dnia (karty dnia po kolei, pakiet „raporty”)
+//   #/aktualizacje/historia[/<dzień RRRR-MM-DD>][/<rodzaj>]   Historia: raporty z dnia (domyślnie najnowszy dzień
+//                          z raportami), filtr rodzaju = id zadania crona; stare adresy bez „historia” z dniem albo
+//                          rodzajem też prowadzą do Historii
 //   #/os[/<dzień RRRR-MM-DD>][?q=<fraza>]  Oś floty: zadania floty z dnia (domyślnie dziś), z q szukanie we wszystkich
 //                          dniach; pakiet „osfloty”
 //   #/ustawienia[/<sekcja>[/<pod>]]   strona Ustawień      …?n=<narzędzie>&p=<ścieżka>   narzędzie na pełny ekran
@@ -46,9 +48,11 @@ const Trasa = (() => {
       if ((q.get("q") || "").trim()) t.q = q.get("q").slice(0, 200);
     } else if (a === "aktualizacje") {
       t = { widok: "aktualizacje" };
-      const [dz, rodz] = DZIEN.test(b || "") ? [b, c] : [null, b];
+      const [x, y] = b === "historia" ? [c, d] : [b, c];
+      const [dz, rodz] = DZIEN.test(x || "") ? [x, y] : [null, x];
       if (dz) t.dzien = dz;
       if (RODZAJ.test(rodz || "") && !DZIEN.test(rodz)) t.rodzaj = rodz;
+      if (b === "historia" || t.dzien || t.rodzaj) t.historia = true;
     } else if (a === "ustawienia") {
       t = { widok: "ustawienia" };
       if (SEKCJA.test(b || "")) { t.sekcja = b; if (SEKCJA.test(c || "")) t.pod = c; }
@@ -75,7 +79,8 @@ const Trasa = (() => {
     else if (t.widok === "sesja" && t.profil && t.sesja) s += `s/${e(t.profil)}/${e(t.sesja)}`;
     else if (t.widok === "mozg") return s + "mozg" + (t.mq ? "?" + t.mq : "");
     else if (t.widok === "os") s += "os" + (t.dzien ? `/${e(t.dzien)}` : "");
-    else if (t.widok === "aktualizacje") s += "aktualizacje" + (t.dzien ? `/${e(t.dzien)}` : "") + (t.rodzaj ? `/${e(t.rodzaj)}` : "");
+    else if (t.widok === "aktualizacje") s += "aktualizacje" + (t.historia || t.dzien || t.rodzaj ? "/historia" : "")
+      + (t.dzien ? `/${e(t.dzien)}` : "") + (t.rodzaj ? `/${e(t.rodzaj)}` : "");
     else if (t.widok === "ustawienia") s += "ustawienia" + (t.sekcja ? `/${e(t.sekcja)}${t.pod ? "/" + e(t.pod) : ""}` : "");
     else if (t.widok === "app" && t.agent) s += `app/${e(t.agent)}` + (t.zakladka ? `/${e(t.zakladka)}` : "");
     const q = t.widok === "os" && t.q ? [`q=${e(t.q)}`] : [];

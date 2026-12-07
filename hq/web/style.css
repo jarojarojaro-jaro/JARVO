@@ -3027,6 +3027,71 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-rap-r-t .j-md > .j-md-h4:has(+ ul) { padding-right: 0; }
   .j-rap-r-t .j-md > .j-md-h4 + ul { margin: 0 0 10px 14px; }
 }
+/* Przegląd dnia (7.12, 64-raporty.js PrzegladDnia): jedna karta naraz w kolumnie czytania (telefon: cała szerokość,
+   szeroko: środek do 720 px), nad nią pasek postępu (odcinek na kartę: przejrzane szare, bieżąca w akcencie), w karcie
+   agent i jego raporty dnia jako sekcje, akcje 44 px; pod kartą pole odpowiedzi, na dole zwinięty „Stan systemu” */
+.j-rap-przeglad { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; width: 100%; max-width: 720px;
+  margin: 0 auto; padding: 8px 0 32px; box-sizing: border-box; }
+.j-rap-postep { display: flex; align-items: center; gap: 12px; min-height: 24px; }
+.j-rap-postep ol { flex: 1; display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.j-rap-postep li { flex: 1; height: 4px; background: var(--j-linia-2); }
+.j-rap-postep li.is-zrobiona { background: var(--j-tekst-2); }
+.j-rap-postep li.is-biezaca { background: var(--j-akcent); }
+.j-rap-postep b { flex: none; font: 600 13px/20px var(--j-font-mono); font-variant-numeric: tabular-nums; color: var(--j-tekst); }
+.j-rap-karta-w { display: grid; grid-template-columns: minmax(0, 1fr); }
+.j-rap-r.j-rap-karta { gap: 0; padding: 0 16px 0 20px; }
+.j-rap-karta-g { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 16px 0 4px; }
+.j-rap-karta-g h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font: 600 19px/26px var(--j-font-naglowek); font-stretch: 112%; color: var(--j-tekst); }
+.j-rap-karta-g small { flex: none; color: var(--j-tekst-2); font: 500 12px/16px var(--j-font-mono); }
+.j-rap-sekcja { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; padding: 14px 0 2px; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-rap-karta-g + .j-rap-sekcja { padding-top: 8px; box-shadow: none; }
+.j-rap-sekcja h4 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/18px var(--j-font-ui);
+  letter-spacing: .02em; color: var(--j-tekst-2); }
+.j-rap-sekcja .j-rap-r-g time { flex: none; color: var(--j-tekst-2); font: 500 13px/18px var(--j-font-mono); font-variant-numeric: tabular-nums; }
+.j-rap-karta .j-rap-sedno { display: block; -webkit-line-clamp: none; line-clamp: none; }
+.j-rap-karta.j-rap-r .j-rap-pytania .j-md > ol > li { display: block; -webkit-line-clamp: none; line-clamp: none; overflow: visible; }
+.j-rap-sekcja > .j-rap-calosc { justify-self: start; margin-left: -12px; }
+.j-rap-karta .j-rap-punkty > div { grid-template-columns: minmax(96px, min(36%, 200px)) minmax(0, 1fr); }
+.j-rap-akcje { margin-top: 10px; }
+.j-rap-akcje .j-btn { min-height: 44px; padding: 0 16px; font-size: 14px; }
+.j-rap-akcje .j-rozpych { flex: 1; }
+/* pole odpowiedzi tuż pod kartą: wnęka z akcentem po lewej */
+.j-rap-odp { display: grid; gap: 8px; padding: 12px 16px 12px 20px; background: var(--j-tlo-2); box-shadow: inset 4px 0 0 var(--j-akcent), inset 0 0 0 1px var(--j-linia); }
+.j-rap-odp-t { font: 500 13px/18px var(--j-font-ui); color: var(--j-tekst-2); }
+.j-rap-odp textarea { width: 100%; min-height: 96px; box-sizing: border-box; resize: vertical; padding: 10px 12px; border: 0; background: var(--j-wneka) !important;
+  box-shadow: inset 0 0 0 1px var(--j-linia-2); color: var(--j-tekst); font: 400 15px/1.45 var(--j-font-ui); }
+.j-rap-odp textarea:focus { outline: none; box-shadow: inset 0 0 0 1px var(--j-linia-mocna); }
+.j-rap-odp-s { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.j-rap-odp-s small { margin-right: auto; color: var(--j-tekst-2); font: 400 12px/16px var(--j-font-mono); }
+.j-rap-odp-s .j-btn { min-height: 44px; }
+/* „Stan systemu”: zwinięta lista kontroli bez uwag */
+.j-rap-system { margin-top: 12px; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); }
+.j-rap-system summary { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 14px; list-style: none; cursor: pointer; color: var(--j-tekst-2); }
+.j-rap-system summary::-webkit-details-marker { display: none; }
+.j-rap-system summary:hover { background: var(--j-tlo-hover); }
+.j-rap-system summary:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
+.j-rap-system summary b { font: 500 11px/16px var(--j-font-mono); letter-spacing: .1em; text-transform: uppercase; }
+.j-rap-system summary small { margin-left: auto; font: 400 13px/18px var(--j-font-ui); }
+.j-rap-system-i { flex: none; transition: transform .24s var(--j-ease); }
+.j-rap-system[open] .j-rap-system-i { transform: rotate(90deg); }
+.j-rap-system ul { margin: 0; padding: 0 14px 8px; list-style: none; }
+.j-rap-system li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; padding: 9px 0; box-shadow: inset 0 1px 0 var(--j-linia);
+  font: 400 14px/20px var(--j-font-ui); color: var(--j-tekst); overflow-wrap: anywhere; }
+.j-rap-system time { color: var(--j-tekst-2); font: 500 13px/20px var(--j-font-mono); font-variant-numeric: tabular-nums; }
+.j-rap-system li b { display: block; font: 600 12px/18px var(--j-font-ui); color: var(--j-tekst-2); }
+.j-rap-przeglad > .j-pusto p { margin: 4px 0 0; }
+/* Historia: powrót do Przeglądu dnia na początku góry dnia */
+.j-rap-wroc { justify-self: start; order: -3; }
+@container app (max-width: 760px) {
+  .j-rap.is-przeglad .j-gora-rozm { display: block; }
+  .j-rap.is-przeglad .j-rap-nawig { flex: none; margin-left: auto; }
+  .j-rap-przeglad { padding: 8px 8px 32px; }
+  .j-rap-r.j-rap-karta { padding: 0 14px 0 18px; }
+  .j-rap-karta .j-rap-r-s { margin: 10px -14px 0 -18px; }
+  .j-rap-odp { padding: 12px 14px 12px 18px; }
+  .j-rap-odp-s small { display: none; }
+  .j-rap-gora .j-rap-wroc { margin-bottom: 2px; }
+}
 /* @@pakiet osfloty */
 /* Oś floty (#/os, hq/web/src/65-os-floty.js), TARS: nagłówek z datą, układ i kalendarz z Aktualizacji (pakiet raporty
    idzie razem), lista to jeden moduł z gęstymi liniami w kolumnach: godzina, kto → komu (mono), tytuł, stan (.j-st jak

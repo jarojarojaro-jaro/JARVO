@@ -373,11 +373,13 @@ Object.assign(liveApi, {
   limity: (swieze) => zadanie("GET", swieze ? "/limity?swieze=1" : "/limity"),
   // REACTOR serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI (plugin_api.py GET /reactor; {ok: false}, gdy serwer nie działa)
   reaktor: () => zadanie("GET", "/reactor"),
-  // Aktualizacje (raporty.py): archiwum raportów rutyn i znacznik przeczytanych
+  // Aktualizacje (raporty.py): archiwum raportów rutyn, znacznik przeczytanych Historii i karty Przeglądu dnia
   raporty: {
     lista: (p) => zadanie("GET", `/raporty${zapytanieUrl(p)}`),                // {rodzaj, od, przed, limit}
     kalendarz: (p) => zadanie("GET", `/raporty/kalendarz${zapytanieUrl(p)}`),  // {od, do}: miesiąc widoku
     przeczytane: (ts) => zadanie("POST", "/raporty/przeczytane", { do: ts }),
+    przeglad: (p) => zadanie("GET", `/raporty/przeglad${zapytanieUrl(p)}`),   // {od, przed}: dzień przeglądu
+    oznacz: (ids, stan) => zadanie("POST", "/raporty/przeglad", { ids, stan }), // stan: gotowe | pominiete
   },
   aplikacja: () => zadanie("GET", "/app"),
   agenci: () => zadanie("GET", "/agenci"),

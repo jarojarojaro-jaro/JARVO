@@ -186,7 +186,7 @@ function ListaRozmowcow({ trasa }) {
   </ul>`;
 }
 
-// Aktualizacje (raporty rutyn z licznikiem nieprzeczytanych) na górze, pod „+ Nowa rozmowa” (19.11 właściciel:
+// Aktualizacje (raporty rutyn z licznikiem kart Przeglądu dnia do przejrzenia) na górze, pod „+ Nowa rozmowa” (19.11 właściciel:
 // „Aktualizacje ma być na górze”); Mózg i Ustawienia pod rozmówcami (⌘M, ⌘,). Telefon (23.11 właściciel: „miały być
 // wciśnięte w lewy dolny róg”): Aktualizacje razem z Mózgiem i Ustawieniami na dole paska, góra ich nie pokazuje
 function PozycjaAktualizacji({ trasa, klasa }) {
@@ -194,7 +194,7 @@ function PozycjaAktualizacji({ trasa, klasa }) {
   const tu = trasa.widok === "aktualizacje";
   return html`<li class=${klasa}><a href=${Trasa.zbuduj({ widok: "aktualizacje" })} aria-current=${tu ? "page" : undefined}
       class=${cx(tu && "is-aktywny")} data-nawig="aktualizacje"
-      aria-label=${n > 0 ? `${T("rap.tytul")}, ${T("rap.nowe", { n })}` : undefined}>
+      aria-label=${n > 0 ? `${T("rap.tytul")}, ${T("rap.do_przejrzenia", { n })}` : undefined}>
     <${Ikona} n=${IKONY_WIDOKOW.aktualizacje} r=${16} klasa="j-nawig-i"/><span class="j-nawig-t">${T("rap.tytul")}</span>
     ${n > 0 && html`<span class="j-rozm-licz" aria-hidden="true">${n > 99 ? "99+" : n}</span>`}</a></li>`;
 }

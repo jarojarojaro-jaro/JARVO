@@ -1,19 +1,28 @@
-// Aktualizacje (#/aktualizacje[/<dzień>][/<rodzaj>], docs/HQ.md „Aktualizacje”): raporty rutyn floty dzień po dniu,
-// najpierw pod telefon. Góra dnia: rodzaje rutyn w jednym rzędzie przewijanym w bok (filtr) i trzy liczniki („Czeka na
-// Ciebie”, „Problemy”, „Raporty”; dotknięcie filtruje dzień po stanie). Raport pokazuje streszczenie z zaplecza
-// (raporty.py: sedno, punkty, stan, decyzje, pytania): zwinięty to kolor i nazwa rutyny, godzina, znaczek stanu, sedno
-// dużym tekstem, punkty „etykieta: wartość”, a przy stanie „decyzja” pytania do odpowiedzi; „Całość” rozwija pełną treść
-// w miejscu. Kilka raportów tej samej rutyny w dniu: widać najnowszy, reszta pod „+N wcześniejszych”; raporty z decyzją
-// i problemem idą na górę dnia. Szeroko (≥ 1024 px): lista zwiniętych raportów po lewej, pełna treść wybranego po prawej.
-// Kalendarz miesiąca pod przyciskiem z datą; ‹ › i strzałki ←/→ skaczą po dniach z raportami (serwer podaje sąsiednie),
-// bez dnia w adresie widok otwiera ostatni dzień z raportami. „Odpowiedz” otwiera rozmowę z rozmówcą profilu rutyny
-// (Jarvo: temat JARVO) z cytatem raportu w polu wiadomości. Dzień obejrzany bez filtra oznacza raporty jako przeczytane
-// (licznik przy „Aktualizacje” w pasku). Nowy raport (zdarzenie `raporty.nowe`) odświeża kalendarz i dzień.
-// Dane: GET /raporty, GET /raporty/kalendarz. Pakiet `raporty` (ten plik) ładuje się dopiero po wejściu w widok; style
-// w bloku „@@pakiet raporty” style.css.
+// Aktualizacje (docs/HQ.md „Aktualizacje”), najpierw pod telefon. Dwa poziomy:
+// - Przegląd dnia (#/aktualizacje, domyślny; 7.12 właściciel: „nie wiadomo na co wpierw zwrócić uwagę, ma być po
+//   kolei”): karty dzisiejszego dnia jedna naraz, z paskiem postępu „2 z 6”. Karta = agent (raporty jego rutyn z dnia
+//   scalone, poranny brief na wierzchu swojej karty, reszta od najnowszego); kolejność kart z zaplecza (raporty.py
+//   karty_dnia): poranny brief, decyzje i pytania agentów, problemy, raporty. „Odpowiedz” otwiera pole odpowiedzi pod
+//   kartą (wysyłka do rozmowy z rozmówcą profilu z cytatem raportu, karta idzie jako gotowa), „Pomiń” i „Gotowe”
+//   oznaczają raporty karty na serwerze (POST /raporty/przeglad, telefon i komputer widzą to samo; toast „Cofnij”).
+//   Po ostatniej: „Na dziś wszystko”. Rutyny kontrolne bez problemu i pytania (patrol, świeżość wiedzy, nowe wersje)
+//   stoją w zwiniętym „Stan systemu” na dole. Licznik przy „Aktualizacje” w pasku = karty do przejrzenia.
+// - Historia (#/aktualizacje/historia[/<dzień>][/<rodzaj>]): raporty rutyn dzień po dniu. Góra dnia: rodzaje rutyn
+//   w jednym rzędzie przewijanym w bok (filtr) i trzy liczniki („Czeka na Ciebie”, „Problemy”, „Raporty”; dotknięcie
+//   filtruje dzień po stanie). Raport pokazuje streszczenie z zaplecza (sedno, punkty, stan, decyzje, pytania):
+//   zwinięty to kolor i nazwa rutyny, godzina, znaczek stanu, sedno dużym tekstem, punkty „etykieta: wartość”, a przy
+//   stanie „decyzja” pytania do odpowiedzi; „Całość” rozwija pełną treść w miejscu. Kilka raportów tej samej rutyny
+//   w dniu: widać najnowszy, reszta pod „+N wcześniejszych”; raporty z decyzją i problemem idą na górę dnia. Szeroko
+//   (≥ 1024 px): lista zwiniętych raportów po lewej, pełna treść wybranego po prawej. Kalendarz miesiąca pod
+//   przyciskiem z datą; ‹ › i strzałki ←/→ skaczą po dniach z raportami (serwer podaje sąsiednie), bez dnia w adresie
+//   widok otwiera ostatni dzień z raportami. „Odpowiedz” otwiera rozmowę z rozmówcą profilu rutyny (Jarvo: temat
+//   JARVO) z cytatem raportu w polu wiadomości. Dzień obejrzany bez filtra przesuwa znacznik przeczytanych (flaga
+//   „nowy”). Nowy raport (zdarzenie `raporty.nowe`) i oznaczenie karty (`raporty.licznik` z `przeglad`) odświeżają widok.
+// Dane: GET /raporty, /raporty/kalendarz, /raporty/przeglad. Pakiet `raporty` (ten plik) ładuje się dopiero po wejściu
+// w widok; style w bloku „@@pakiet raporty” style.css.
 
 // Teksty widoku w obu językach idą z pakietem (28.11: poza rdzeniem, budżet gzip); w rdzeniu (04-i18n.js) zostaje nazwa
-// w pasku („rap.tytul”), licznik nowych („rap.nowe”) i znacznik rutyny na osi rozmowy („rap.rutyna”)
+// w pasku („rap.tytul”), licznik kart („rap.do_przejrzenia”) i znacznik rutyny na osi rozmowy („rap.rutyna”)
 Object.assign(SLOWNIK.pl, {
   "rap.filtr": "Rodzaj raportu", "rap.wszystkie": "Wszystkie", "rap.nowy": "nowy", "rap.blad": "rutyna się nie udała",
   "rap.odpowiedz": "Odpowiedz", "rap.odpowiedz_tip": "Otwiera rozmowę z: {kto}, z cytatem tego raportu w polu wiadomości",
@@ -30,6 +39,19 @@ Object.assign(SLOWNIK.pl, {
   "rap.decyzje": { one: "{n} decyzja", few: "{n} decyzje", many: "{n} decyzji", other: "{n} decyzji" },
   "rap.wczesniejsze": { one: "+{n} wcześniejszy", few: "+{n} wcześniejsze", many: "+{n} wcześniejszych", other: "+{n} wcześniejszego" },
   "rap.wczesniejsze_zwin": "Zwiń wcześniejsze", "rap.filtr_pusto": "Tego dnia nic w tym stanie.",
+  "rap.nowe": { one: "{n} nowy raport", few: "{n} nowe raporty", many: "{n} nowych raportów", other: "{n} nowego raportu" },
+  "rap.przeglad": "Przegląd dnia", "rap.historia": "Historia", "rap.historia_tip": "Raporty dzień po dniu, z kalendarzem",
+  "rap.postep": "{i} z {n}", "rap.postep_tip": "Karta {i} z {n} na dziś",
+  "rap.pomin": "Pomiń", "rap.gotowe": "Gotowe", "rap.cofnij": "Cofnij",
+  "rap.pominieta": "Pominięte, karta jest w Historii.", "rap.zrobiona": "Gotowe.",
+  "rap.odp_pole": "Twoja odpowiedź do: {kto}", "rap.odp_wyslij": "Wyślij", "rap.odp_anuluj": "Anuluj",
+  "rap.odp_skrot": "Ctrl+Enter wysyła", "rap.wyslano": "Wysłano do: {kto}", "rap.otworz": "Otwórz rozmowę",
+  "rap.odp_blad": "Nie udało się wysłać odpowiedzi. Tekst został w polu.",
+  "rap.koniec": "Na dziś wszystko", "rap.koniec_opis": { one: "Przejrzana {n} karta.", few: "Przejrzane {n} karty.", many: "Przejrzanych {n} kart.", other: "Przejrzane {n} karty." },
+  "rap.dzis_pusto": "Dziś jeszcze nie ma raportów. Pierwszy przyjdzie z najbliższą rutyną.",
+  "rap.do_historii": "Zobacz Historię",
+  "rap.system": "Stan systemu", "rap.system_opis": { one: "{n} kontrola bez uwag", few: "{n} kontrole bez uwag", many: "{n} kontroli bez uwag", other: "{n} kontroli bez uwag" },
+  "rap.w_karcie": { one: "{n} raport", few: "{n} raporty", many: "{n} raportów", other: "{n} raportu" },
 });
 Object.assign(SLOWNIK.en, {
   "rap.filtr": "Report type", "rap.wszystkie": "All", "rap.nowy": "new", "rap.blad": "routine failed",
@@ -47,6 +69,19 @@ Object.assign(SLOWNIK.en, {
   "rap.decyzje": { one: "{n} decision", other: "{n} decisions" },
   "rap.wczesniejsze": { one: "+{n} earlier", other: "+{n} earlier" },
   "rap.wczesniejsze_zwin": "Hide earlier", "rap.filtr_pusto": "Nothing in this state on this day.",
+  "rap.nowe": { one: "{n} new report", other: "{n} new reports" },
+  "rap.przeglad": "Daily review", "rap.historia": "History", "rap.historia_tip": "Reports day by day, with a calendar",
+  "rap.postep": "{i} of {n}", "rap.postep_tip": "Card {i} of {n} today",
+  "rap.pomin": "Skip", "rap.gotowe": "Done", "rap.cofnij": "Undo",
+  "rap.pominieta": "Skipped, the card is in History.", "rap.zrobiona": "Done.",
+  "rap.odp_pole": "Your reply to {kto}", "rap.odp_wyslij": "Send", "rap.odp_anuluj": "Cancel",
+  "rap.odp_skrot": "Ctrl+Enter sends", "rap.wyslano": "Sent to {kto}", "rap.otworz": "Open conversation",
+  "rap.odp_blad": "The reply was not sent. The text stays in the box.",
+  "rap.koniec": "All done for today", "rap.koniec_opis": { one: "{n} card reviewed.", other: "{n} cards reviewed." },
+  "rap.dzis_pusto": "No reports today yet. The first one arrives with the next routine.",
+  "rap.do_historii": "Open History",
+  "rap.system": "System status", "rap.system_opis": { one: "{n} check, nothing to do", other: "{n} checks, nothing to do" },
+  "rap.w_karcie": { one: "{n} report", other: "{n} reports" },
 });
 
 const DZIEN_MAKS = 100;                 // raportów jednego dnia na jedną odpowiedź (rutyny dają kilka dziennie)
@@ -165,15 +200,17 @@ function ukladRaportu(tekst) {
 }
 
 // ------------------------------------------------------------------------------------------------- odpowiedź
-// „Odpowiedz”: cytat raportu na początek szkicu rozmowy (bez dubla przy drugim kliknięciu), potem rozmowa z kursorem
-function odpowiedzNaRaport(r, rozmowca) {
+// „Odpowiedz”: cytat raportu na początek szkicu rozmowy (bez dubla przy drugim kliknięciu), potem rozmowa z kursorem;
+// `dopisek` (tekst z pola Przeglądu dnia, gdy rozmówca nie ma jeszcze rozmowy) idzie za cytatem
+function odpowiedzNaRaport(r, rozmowca, dopisek = "") {
   const k = rozmowca.watek_id || "nowa";
   const cytat = cytatRaportu(r);
   sklep.ustaw((s) => {
     const byl = s.szkice[k] || {};
     const tekst = String(byl.tekst || "");
-    if (tekst.startsWith(cytat)) return s;
-    return { ...s, szkice: { ...s.szkice, [k]: { tekst: cytat + tekst, pliki: byl.pliki || [], ts: Date.now() / 1000 } } };
+    if (tekst.startsWith(cytat) && !dopisek) return s;
+    const reszta = tekst.startsWith(cytat) ? tekst.slice(cytat.length) : tekst;
+    return { ...s, szkice: { ...s.szkice, [k]: { tekst: cytat + dopisek + reszta, pliki: byl.pliki || [], ts: Date.now() / 1000 } } };
   });
   Fokus.odloz("kompozytor");
   Trasa.idz({ widok: "rozmowca", rozmowca: rozmowca.klucz });
@@ -362,12 +399,209 @@ function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
   const razem = rodzaje.reduce((n, x) => n + x.liczba, 0);
   const pozycja = (wartosc, nazwa, liczba) => {
     const tu = (rodzaj || null) === wartosc;
-    return html`<li key=${wartosc || "*"}><a href=${Trasa.zbuduj({ widok: "aktualizacje", dzien: !wartosc || rodzajeDnia.includes(wartosc) ? dzien : undefined, rodzaj: wartosc })} aria-current=${tu ? "true" : undefined}
+    return html`<li key=${wartosc || "*"}><a href=${Trasa.zbuduj({ widok: "aktualizacje", historia: true, dzien: !wartosc || rodzajeDnia.includes(wartosc) ? dzien : undefined, rodzaj: wartosc })} aria-current=${tu ? "true" : undefined}
       class=${cx("j-rap-f", tu && "is-aktywny")} style=${wartosc ? { "--j-rap-kolor": kolory[wartosc] } : undefined}>
       <i class=${cx("j-rap-kropka", !wartosc && "is-wszystkie")} aria-hidden="true"></i><span>${nazwa}</span><small>${liczba}</small></a></li>`;
   };
   return html`<nav class="j-rap-rodzaje" aria-label=${T("rap.filtr")}><ul ref=${ul}>
     ${pozycja(null, T("rap.wszystkie"), razem)}${rodzaje.map((x) => pozycja(x.rodzaj, x.nazwa, x.liczba))}</ul></nav>`;
+}
+
+// ------------------------------------------------------------------------------------------------- przegląd dnia (czyste)
+// raporty karty do pokazania: jeszcze nieprzejrzane (karta, która wróciła z nowym raportem agenta, pokazuje tylko nowe),
+// a gdy wszystkie przejrzane, całość
+const otwarteKarty = (k) => { const o = k.raporty.filter((r) => !r.przeglad); return o.length ? o : k.raporty; };
+// klucz oznaczenia w tej karcie przeglądarki: karta z tymi samymi nieprzejrzanymi raportami
+const kluczOznaczenia = (k) => `${k.klucz}|${k.raporty.filter((r) => !r.przeglad).map((r) => r.id).join(",")}`;
+// kolejka dnia z kart zaplecza (raporty.py karty_dnia, już w kolejności): karty z raportem do przejrzenia, bez
+// oznaczonych tu przed odpowiedzią serwera; postęp „pozycja z razem” (razem = wszystkie karty dnia)
+function kolejkaPrzegladu(karty, oznaczone = {}) {
+  const lista = karty || [];
+  const kolejka = lista.filter((k) => k.zostalo && !oznaczone[kluczOznaczenia(k)]);
+  return { kolejka, razem: lista.length, zrobione: lista.length - kolejka.length,
+    pozycja: Math.min(lista.length, lista.length - kolejka.length + 1) };
+}
+// tytuł karty: nazwa porannego briefu na jego karcie, inaczej agent (rozmówca profilu, bez niego przedrostek „Agent:”
+// z nazwy rutyny albo sama nazwa)
+function tytulKartyDnia(k, rozmowca) {
+  const brief = k.raporty.find((r) => r.rodzaj === RODZAJ_GLOWNY);
+  if (brief) return brief.nazwa;
+  if (rozmowca) return nazwaRozmowcy(rozmowca);
+  const n = String((k.raporty[0] || {}).nazwa || "");
+  return (n.match(/^([^:]{1,40}):\s/) || [])[1] || n || k.profil;
+}
+// nazwa rutyny w karcie bez przedrostka agenta: „Workout: podsumowanie dnia” → „Podsumowanie dnia”
+function nazwaSekcji(nazwa) {
+  const s = String(nazwa || "").replace(/^[^:]{1,40}:\s+/, "");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+// ------------------------------------------------------------------------------------------------- przegląd dnia
+// jeden raport w karcie: nazwa rutyny (tylko dla czytnika, gdy to tytuł karty), godzina i stan, sedno, punkty, pytania;
+// „Całość” rozwija treść w miejscu
+function SekcjaKarty({ r, tytul }) {
+  const [caly, setCaly] = useState(false);
+  const id = `j-rap-s-${r.id}`, nazwa = nazwaSekcji(r.nazwa);
+  return html`<section class=${cx("j-rap-sekcja", `is-${stanRaportu(r)}`, caly && "is-caly")} aria-labelledby=${id}>
+    <header class="j-rap-r-g"><h4 id=${id} class=${cx(nazwa === tytul && "j-sr")}>${nazwa}</h4>
+      <time datetime=${new Date(r.ts * 1000).toISOString()}>${Czas.godzina(r.ts)}</time><${ZnakStanuRaportu} r=${r}/></header>
+    <p class="j-rap-sedno">${r.sedno || r.nazwa}</p>
+    <${Punkty} punkty=${r.punkty}/>
+    <${Pytania} r=${r}/>
+    ${caly && html`<${TrescRaportu} r=${r}/>`}
+    <button type="button" class="j-rap-calosc" aria-expanded=${String(caly)} onClick=${() => setCaly(!caly)}>${T(caly ? "rap.zwin" : "rap.calosc")}
+      <${Ikona} n="down" r=${16} klasa="j-rap-calosc-i"/></button>
+  </section>`;
+}
+
+// pole odpowiedzi pod kartą: wysyłka do stałej rozmowy rozmówcy (akcje.wyslij, cytat raportu na początku); rozmówca
+// bez rozmowy dostaje tekst w szkicu i widok rozmowy (odpowiedzNaRaport)
+function OdpowiedzKarty({ r, rozmowca, onWyslano, onZamknij }) {
+  const [tekst, setTekst] = useState("");
+  const [wysyla, setWysyla] = useState(false);
+  const pole = useRef(null);
+  useEffect(() => { if (pole.current) pole.current.focus(); }, []);
+  const kto = nazwaRozmowcy(rozmowca);
+  const wyslij = async () => {
+    const t = tekst.trim();
+    if (!t || wysyla) return;
+    if (!rozmowca.watek_id) { odpowiedzNaRaport(r, rozmowca, t); return; }
+    setWysyla(true);
+    const id = await akcje.wyslij({ watek: rozmowca.watek_id, tekst: cytatRaportu(r) + t, koordynator: rozmowca.cel || "jarvo" });
+    setWysyla(false);
+    if (!id) { Komunikaty.pokaz(T("rap.odp_blad"), { rodzaj: "blad" }); return; }
+    setTekst("");
+    onWyslano(kto);
+  };
+  return html`<form class="j-rap-odp" onSubmit=${(e) => { e.preventDefault(); wyslij(); }}>
+    <label class="j-rap-odp-t" for="rap-odp-pole">${T("rap.odp_pole", { kto })}</label>
+    <textarea id="rap-odp-pole" ref=${pole} rows="3" value=${tekst} onInput=${(e) => setTekst(e.target.value)}
+      onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); wyslij(); } if (e.key === "Escape") { e.stopPropagation(); onZamknij(); } }}></textarea>
+    <div class="j-rap-odp-s">
+      <small>${T("rap.odp_skrot")}</small>
+      <${Przycisk} rodzaj="cichy" onClick=${onZamknij}>${T("rap.odp_anuluj")}</${Przycisk}>
+      <${Przycisk} rodzaj="glowny" ikona="turn" type="submit" disabled=${!tekst.trim() || wysyla}>${T("rap.odp_wyslij")}</${Przycisk}>
+    </div>
+  </form>`;
+}
+
+// karta dnia: agent z raportami dnia (scalone sekcje), akcje Odpowiedz / Pomiń / Gotowe, pole odpowiedzi pod kartą
+function KartaDnia({ karta, rozmowca, kolor, onOznacz }) {
+  const [odp, setOdp] = useState(false);
+  const raporty = otwarteKarty(karta);
+  const glowny = raporty.find((r) => stanRaportu(r) === "decyzja") || raporty[0];
+  // karta z pytaniami: główna akcja to odpowiedź, bez pytań „Gotowe”
+  const pyta = stanRaportu(glowny) === "decyzja";
+  const id = `j-rap-k-${karta.klucz}`, tytul = tytulKartyDnia(karta, rozmowca);
+  const wyslano = (kto) => {
+    setOdp(false);
+    onOznacz(karta, "gotowe", { tekst: T("rap.wyslano", { kto }), akcja: () => Trasa.idz({ widok: "rozmowca", rozmowca: rozmowca.klucz }), etykieta: T("rap.otworz") });
+  };
+  return html`<div class="j-rap-karta-w">
+    <article class=${cx("j-rap-r", "j-rap-karta", `is-${karta.rodzaj}`)} style=${{ "--j-rap-kolor": kolor }} aria-labelledby=${id} data-karta=${karta.klucz}>
+      <header class="j-rap-karta-g">
+        <h3 id=${id}>${tytul}</h3>
+        ${raporty.length > 1 && html`<small>${T("rap.w_karcie", { n: raporty.length })}</small>`}
+      </header>
+      ${raporty.map((r) => html`<${SekcjaKarty} key=${r.id} r=${r} tytul=${tytul}/>`)}
+      <footer class="j-rap-r-s j-rap-akcje">
+        ${rozmowca && html`<${Przycisk} rodzaj=${pyta && !odp ? "glowny" : "zwykly"} ikona="turn" data-odpowiedz="" aria-expanded=${String(odp)}
+          aria-controls="rap-odp-pole" onClick=${() => setOdp(!odp)}>${T("rap.odpowiedz")}</${Przycisk}>`}
+        <span class="j-rozpych"></span>
+        <${Przycisk} rodzaj="cichy" data-pomin="" onClick=${() => onOznacz(karta, "pominiete")}>${T("rap.pomin")}</${Przycisk}>
+        <${Przycisk} rodzaj=${pyta ? "zwykly" : "glowny"} ikona="check" data-gotowe="" onClick=${() => onOznacz(karta, "gotowe")}>${T("rap.gotowe")}</${Przycisk}>
+      </footer>
+    </article>
+    ${odp && rozmowca && html`<${OdpowiedzKarty} r=${glowny} rozmowca=${rozmowca} onWyslano=${wyslano} onZamknij=${() => setOdp(false)}/>`}
+  </div>`;
+}
+
+// pasek postępu: odcinek na kartę dnia (przejrzane pełne, bieżąca w akcencie) i „2 z 6”
+function PostepDnia({ razem, zrobione, pozycja }) {
+  const koniec = zrobione >= razem;
+  return html`<div class="j-rap-postep" role="progressbar" aria-valuemin="0" aria-valuemax=${razem} aria-valuenow=${zrobione}
+      aria-label=${T("rap.przeglad")} aria-valuetext=${T("rap.postep_tip", { i: pozycja, n: razem })}>
+    <ol aria-hidden="true">${Array.from({ length: razem }, (_, i) => html`<li key=${i} class=${cx(i < zrobione && "is-zrobiona", !koniec && i === zrobione && "is-biezaca")}></li>`)}</ol>
+    <b>${koniec ? T("rap.koniec") : T("rap.postep", { i: pozycja, n: razem })}</b>
+  </div>`;
+}
+
+// „Stan systemu”: rutyny kontrolne bez problemu i pytania, zwinięte na dole przeglądu
+function StanSystemu({ raporty }) {
+  if (!raporty.length) return null;
+  return html`<details class="j-rap-system">
+    <summary><${Ikona} n="right" r=${14} klasa="j-rap-system-i"/><b>${T("rap.system")}</b><small>${T("rap.system_opis", { n: raporty.length })}</small></summary>
+    <ul>${raporty.map((r) => html`<li key=${r.id}><time>${Czas.godzina(r.ts)}</time><span><b>${r.nazwa}</b>${r.sedno || ""}</span></li>`)}</ul>
+  </details>`;
+}
+
+const RAP_PRZEGLAD = new Map();          // dzień → ostatnia odpowiedź (ponowne wejście rysuje się od razu)
+
+function PrzegladDnia() {
+  const wersja = useSklep((s) => s.raporty.wersja);
+  const rozmowcy = useSklep((s) => s.rozmowcy);
+  const dzis = kluczDnia(Date.now() / 1000);
+  const [st, setSt] = useState(() => RAP_PRZEGLAD.get(dzis) || { karty: [], system: [], laduje: true, blad: null });
+  const [oznaczone, setOznaczone] = useState({});
+  const zywy = useRef(true), tresc = useRef(null);
+  useEffect(() => () => { zywy.current = false; }, []);
+  const wczytaj = async () => {
+    setSt((s) => ({ ...s, laduje: true, blad: null }));
+    try {
+      const d = await api.raporty.przeglad(granicyDnia(dzis));
+      const nowy = { karty: d.karty || [], system: d.system || [], laduje: false, blad: null };
+      RAP_PRZEGLAD.set(dzis, nowy);
+      if (zywy.current) setSt(nowy);
+    } catch (e) {
+      if (zywy.current) setSt((s) => ({ ...s, laduje: false, blad: e.message || String(e) }));
+    }
+  };
+  useEffect(() => { wczytaj(); }, [dzis, wersja]);
+  const { kolejka, razem, zrobione, pozycja } = useMemo(() => kolejkaPrzegladu(st.karty, oznaczone), [st.karty, oznaczone]);
+  const kolory = useMemo(() => koloryRodzajow(st.karty.map((k) => k.profil)), [st.karty]);
+  const rozmowcaProfilu = (profil) => rozmowcy.find((x) => x.zaplecze === "hermes" && x.cel === profil) || null;
+  const zapisz = async (ids, stan) => {
+    const r = await api.raporty.oznacz(ids, stan);
+    sklep.zmien("raporty", { nieprzeczytane: (r && r.nieprzeczytane) || 0 });
+  };
+  // oznaczenie od razu w widoku (następna karta), serwer w tle; błąd przywraca kartę, „Cofnij” zdejmuje oznaczenie
+  const oznacz = async (k, stan, toast) => {
+    const klucz = kluczOznaczenia(k), ids = k.raporty.filter((r) => !r.przeglad).map((r) => r.id);
+    const przywroc = () => setOznaczone((o) => { const n = { ...o }; delete n[klucz]; return n; });
+    setOznaczone((o) => ({ ...o, [klucz]: stan }));
+    if (tresc.current) tresc.current.scrollTop = 0;
+    try {
+      await zapisz(ids, stan);
+      Komunikaty.pokaz(toast ? toast.tekst : T(stan === "pominiete" ? "rap.pominieta" : "rap.zrobiona"), toast
+        ? { akcja: toast.akcja, etykieta: toast.etykieta }
+        : { akcja: () => zapisz(ids, null).then(przywroc, (e) => Komunikaty.pokaz(e.tekst ? e.tekst() : String(e), { rodzaj: "blad" })), etykieta: T("rap.cofnij") });
+    } catch (e) {
+      przywroc();
+      Komunikaty.pokaz(e.tekst ? e.tekst() : String(e), { rodzaj: "blad" });
+    }
+  };
+  const karta = kolejka[0] || null;
+  const nd = nazwaDnia(dzis);
+  return html`<section class="j-rap is-przeglad" aria-label=${T("rap.tytul")}>
+    <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.aktualizacje} tytul=${T("rap.tytul")} opis=${`${T("rap.przeglad")} · ${nd.pod || nd.glowna}`}>
+      <div class="j-rap-nawig"><${Przycisk} rodzaj="cichy" klasa="j-rap-najnowsze" podpowiedz=${T("rap.historia_tip")} data-historia=""
+        onClick=${() => Trasa.idz({ widok: "aktualizacje", historia: true })}>${T("rap.historia")}</${Przycisk}></div>
+    </${NaglowekWidoku}>
+    <div class="j-rap-tresc" ref=${tresc}>
+      <div class="j-rap-przeglad">
+        ${karta && html`<${PostepDnia} razem=${razem} zrobione=${zrobione} pozycja=${pozycja}/>`}
+        ${karta && html`<${KartaDnia} key=${kluczOznaczenia(karta)} karta=${karta} rozmowca=${rozmowcaProfilu(karta.profil)} kolor=${kolory[karta.profil]} onOznacz=${oznacz}/>`}
+        ${st.blad && html`<p class="j-pasek-pusto" role="alert">${st.blad}
+          <button type="button" class="j-link" onClick=${() => wczytaj()}>${T("ui.ponow")}</button></p>`}
+        ${!karta && !st.blad && !st.laduje && html`<${Pusto} ikona=${razem ? "check" : "repeat"} tytul=${T(razem ? "rap.koniec" : "rap.dzis_pusto")}>
+          ${razem > 0 && html`<p>${T("rap.koniec_opis", { n: razem })}</p>`}
+          <p><a class="j-link" href=${Trasa.zbuduj({ widok: "aktualizacje", historia: true, dzien: razem ? dzis : undefined })} data-do-historii="">${T("rap.do_historii")} →</a></p>
+        </${Pusto}>`}
+        ${!karta && st.laduje && !st.karty.length && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
+        <${StanSystemu} raporty=${st.system}/>
+      </div>
+    </div>
+  </section>`;
 }
 
 // ------------------------------------------------------------------------------------------------- widok
@@ -382,7 +616,7 @@ function ostatniDzienRaportow(rodzaje, rodzaj) {
 const RAP_PAMIEC = { kal: new Map(), dzien: new Map() };
 const RAP_KAL_PUSTY = { wpisy: [], rodzaje: [], najnowszy: null, wczytany: false };
 
-function Aktualizacje({ trasa }) {
+function Historia({ trasa }) {
   const rodzaj = trasa.rodzaj || null;
   const wersja = useSklep((s) => s.raporty.wersja);
   const rozmowcy = useSklep((s) => s.rozmowcy);
@@ -483,7 +717,7 @@ function Aktualizacje({ trasa }) {
     <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.aktualizacje} tytul=${T("rap.tytul")} opis=${podsumowanie}>
       ${nd && html`<div class="j-rap-nawig">
         ${trasa.dzien && trasa.dzien !== ostatni && html`<${Przycisk} rodzaj="cichy" maly klasa="j-rap-najnowsze" podpowiedz=${T("rap.najnowsze_tip")}
-          onClick=${() => Trasa.idz({ widok: "aktualizacje", rodzaj: rodzaj || undefined })}>${T("rap.najnowsze")}</${Przycisk}>`}
+          onClick=${() => Trasa.idz({ widok: "aktualizacje", historia: true, rodzaj: rodzaj || undefined })}>${T("rap.najnowsze")}</${Przycisk}>`}
         <${Przycisk} rodzaj="cichy" ikona="back" etykieta=${T("rap.poprzedni")} disabled=${!poprzedni} onClick=${() => idzDo(poprzedni)}/>
         <button type="button" class="j-rap-data" aria-expanded=${String(kalOtwarty)} aria-controls="j-rap-kal" onClick=${() => setKalOtwarty(!kalOtwarty)}>
           <b>${nd.glowna}</b>${nd.pod && html`<small>${nd.pod}</small>`}<${Ikona} n="down" r=${14} klasa="j-rap-data-i"/></button>
@@ -492,6 +726,7 @@ function Aktualizacje({ trasa }) {
     </${NaglowekWidoku}>
     <div class="j-rap-tresc" ref=${lista}>
       <div class="j-rap-gora">
+        <${Chip} ikona="back" klasa="j-rap-wroc" data-przeglad="" onClick=${() => Trasa.idz({ widok: "aktualizacje" })}>${T("rap.przeglad")}</${Chip}>
         ${kalOtwarty && html`<div class="j-rap-kal" id="j-rap-kal">
           <${Kalendarz} miesiac=${miesiac} wybrany=${dzien} dni=${dni} rodzaj=${rodzaj} idzDo=${idzDo} dzis=${dzis} kolory=${kolory}/></div>`}
         ${rodzaje.length > 0 && html`<${Rodzaje} rodzaje=${rodzaje} rodzaj=${rodzaj} dzien=${trasa.dzien} rodzajeDnia=${(dni[dzien] || {}).rodzaje || []} kolory=${kolory}/>`}
@@ -507,7 +742,7 @@ function Aktualizacje({ trasa }) {
           ${!st.blad && !st.laduje && !st.raporty.length && (pusto
             ? html`<${Pusto} ikona="repeat" tytul=${T("rap.pusto")}/>`
             : html`<${Pusto} ikona="repeat" tytul=${T(rodzaj ? "rap.dzien_pusto_rodzaj" : "rap.dzien_pusto")}>
-                ${ostatni && ostatni !== dzien && html`<button type="button" class="j-link" onClick=${() => Trasa.idz({ widok: "aktualizacje", rodzaj: rodzaj || undefined })}>${T("rap.najnowsze_tip")} →</button>`}
+                ${ostatni && ostatni !== dzien && html`<button type="button" class="j-link" onClick=${() => Trasa.idz({ widok: "aktualizacje", historia: true, rodzaj: rodzaj || undefined })}>${T("rap.najnowsze_tip")} →</button>`}
               </${Pusto}>`)}
           ${st.laduje && !st.raporty.length && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
         </div>
@@ -516,6 +751,9 @@ function Aktualizacje({ trasa }) {
     </div>
   </section>`;
 }
+
+// Aktualizacje: Przegląd dnia (domyślnie) albo Historia (adres z „historia”, dniem albo rodzajem)
+const Aktualizacje = ({ trasa }) => (trasa.historia ? html`<${Historia} trasa=${trasa}/>` : html`<${PrzegladDnia}/>`);
 
 // rdzeń montuje widok przez Zasoby.wez("Aktualizacje") po wczytaniu pakietu (docs/HQ.md „Pakiety”)
 if (typeof Zasoby !== "undefined" && Zasoby.daj) Zasoby.daj({ Aktualizacje, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, cytatRaportu });

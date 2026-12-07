@@ -9,9 +9,14 @@ W kodzie „raporty”, bo „aktualizacja” to już aktualizacja Jarva (odznak
   odpowiedź albo pierwsza/ostatnia linia, też SILENT, NO_REPLY, NO REPLY, jak Hermes `is_autonomous_silence_response`),
   `**Status:** silent…`, `no_change`, `wakeAgent=false`. Rodzaj raportu = id zadania (`jarvo-daily-brief`), nazwa
   z nagłówka `# Cron Job: <nazwa>`. Czas = chwila zapisu pliku. Treść przez `utajnij`, najwyżej 20 000 znaków.
-- **Przeczytane**: jeden znacznik `przeczytane_do` (czas najnowszego obejrzanego raportu); nieprzeczytane = raporty
-  nowsze. Nowe raporty idą zdarzeniem `raporty.nowe` strumienia, zmiana znacznika `raporty.licznik` (licznik
-  w lewej kolumnie bez odpytywania, we wszystkich kartach).
+- **Przegląd dnia** (domyślny widok): raporty dnia jako karty, jedna karta na agenta (profil); rutyny wewnętrzne
+  (WEWNETRZNE: patrol, świeżość wiedzy, nowe wersje) idą do „Stan systemu”, kartą są tylko z problemem albo pytaniem.
+  Kolejność: karta z porannym briefem, karty z decyzjami, z problemem, reszta (`karty_dnia`). Właściciel oznacza raporty
+  karty jako `gotowe` albo `pominiete` (kolumna `przeglad`), więc telefon i komputer widzą tę samą kolejkę.
+- **Licznik** (`nieprzeczytane`) = karty dzisiejszego dnia (czas lokalny serwera) z raportem bez oznaczenia. Znacznik
+  `przeczytane_do` (czas najnowszego raportu obejrzanego w Historii) zostaje dla flagi `nowy` (raport nowszy od
+  znacznika i nieprzejrzany). Nowe raporty idą zdarzeniem `raporty.nowe` strumienia, zmiana licznika `raporty.licznik`
+  (po oznaczeniu z `przeglad: true`: otwarte widoki wczytują kolejkę na nowo), we wszystkich kartach.
 - **Streszczenie** (`streszczenie`, przy zapisie i leniwie dla starych wierszy): `sedno`, `punkty` (≤ 5), `stan`
   (decyzja, problem, ok, info), `decyzje`, `pytania`; z bloku `SEDNO:` / `• etykieta: wartość` na początku raportu
   (konwencja rutyn), bez niego z heurystyki na treści.
@@ -22,7 +27,10 @@ W kodzie „raporty”, bo „aktualizacja” to już aktualizacja Jarva (odznak
   rodzaje [{rodzaj, nazwa, liczba, ostatni}], nieprzeczytane, przeczytane_do, dalej (ts następnej strony albo null);
   z `od` (okno dnia) też poprzedni / nastepny: czas najbliższego raportu przed i po oknie, w obrębie rodzaju};
   `GET /raporty/kalendarz?od=<ts>&do=<ts>` (okno ≤ 62 dni) → {wpisy [{ts, rodzaj, nowy, blad}] bez treści, rodzaje,
-  najnowszy}; `POST /raporty/przeczytane` {do: ts} → {nieprzeczytane, przeczytane_do} (znacznik tylko rośnie).
+  najnowszy}; `POST /raporty/przeczytane` {do: ts} → {nieprzeczytane, przeczytane_do} (znacznik tylko rośnie);
+  `GET /raporty/przeglad?od=<ts>&przed=<ts>` (okno ≤ 2 dni) → {karty, system, razem, zostalo};
+  `POST /raporty/przeglad` {ids: [id raportu ≤ 100], stan: gotowe|pominiete|null} → {nieprzeczytane, oznaczone}
+  (null = „Cofnij”: raporty wracają do kolejki).
 Rozmowa o raporcie zostaje w rozmowie z agentem: rutyna z `attach_to_session` wpisuje go też do sesji tematu agenta
 (lustro Hermesa), a gdy temat nie ma jeszcze sesji bramy, silnik wpisuje go do wątku rozmówcy (`rozmowcy.raporty`).
 Testy: tests/test_raporty.py.
@@ -44,6 +52,13 @@ LIMIT_MAKS = 100
 KALENDARZ_OKNO_S = 62 * 86400          # kalendarz pyta o miesiąc widoku (z zapasem na strefy i zmianę czasu)
 KALENDARZ_MAKS = 5000
 ODCZYT_ZRODLA = ("same-origin", "none")
+PRZEGLAD_OKNO_S = 2 * 86400            # dzień przeglądu z zapasem na zmianę czasu
+PRZEGLAD_STANY = ("gotowe", "pominiete", None)          # None: „Cofnij” zdejmuje oznaczenie
+PRZEGLAD_IDS_MAKS = 100
+# rutyny kontrolne systemu bez pytań do właściciela (profiles/jarvo/cron/jobs.yaml): w Przeglądzie dnia idą do
+# zwiniętego „Stan systemu”, kartą są tylko z problemem albo pytaniem
+WEWNETRZNE = frozenset({"jarvo-patrol", "jarvo-knowledge-freshness", "jarvo-new-versions"})
+RODZAJ_GLOWNY = "jarvo-daily-brief"
 CISZA = {"[silent]", "silent", "no_reply", "no reply"}
 ZADANIE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 NAGLOWEK = re.compile(r"^# Cron Job: (.+)$", re.M)
@@ -321,16 +336,55 @@ def _zapis_streszczenia(tekst: str, blad: bool) -> str:
 
 def _do_widoku(w: dict, granica: float) -> dict:
     """Wiersz archiwum dla GET /raporty: pola streszczenia obok treści; `szczegoly` = treść bez bloku SEDNO i bez sekcji
-    decyzji (widok pokazuje pytania osobno), tylko gdy różni się od `tekst`; `tekst` zostaje cały do kopiowania."""
+    decyzji (widok pokazuje pytania osobno), tylko gdy różni się od `tekst`; `tekst` zostaje cały do kopiowania;
+    `przeglad` = gotowe | pominiete | None, `nowy` = nowszy od znacznika przeczytanych i nieprzejrzany."""
     s = w["streszczenie"]
     out = {k: v for k, v in w.items() if k != "streszczenie"}
-    out.update(blad=bool(w["blad"]), nowy=w["ts"] > granica,
+    out.update(blad=bool(w["blad"]), nowy=w["ts"] > granica and not w.get("przeglad"), przeglad=w.get("przeglad"),
                **{k: s[k] for k in ("sedno", "punkty", "stan", "decyzje", "pytania")})
     if s.get("od") or s.get("pomin"):
         pomin, linie = set(s.get("pomin") or ()), str(w["tekst"]).strip().splitlines()
         tresc = "\n".join(x for i, x in enumerate(linie) if i >= s["od"] and i not in pomin)
         out["szczegoly"] = re.sub(r"\n{3,}", "\n\n", tresc).strip()
     return out
+
+
+# ------------------------------------------------------------------------------------------- przegląd dnia
+WAGA_KARTY = {"brief": 0, "decyzja": 1, "problem": 2, "raport": 3}
+
+
+def karty_dnia(raporty: list[dict]) -> dict:
+    """Raporty jednego dnia (pola widoku: id, profil, rodzaj, ts, stan, przeglad) → {karty, system}.
+    Karta = agent (profil): {klucz, profil, rodzaj, ts, raporty, zostalo}; raporty karty od najnowszego, z porannym
+    briefem na wierzchu jego karty. `rodzaj` karty: brief (ma poranny brief), decyzja, problem albo raport, liczony
+    z raportów jeszcze nieprzejrzanych (karta, która wróciła z nowym raportem, ma rodzaj nowego). `zostalo` = karta ma
+    raport bez oznaczenia. Kolejność: brief, decyzje, problemy, raporty, w każdej grupie od najnowszej. Rutyny
+    WEWNETRZNE bez problemu i pytania idą do `system` (od najnowszego), z nimi dołączają do karty swojego agenta."""
+    karty: dict[str, list[dict]] = {}
+    system: list[dict] = []
+    for r in sorted(raporty, key=lambda r: (-r["ts"], r["id"])):
+        if r["rodzaj"] in WEWNETRZNE and r.get("stan") not in ("problem", "decyzja"):
+            system.append(r)
+        else:
+            karty.setdefault(r["profil"], []).append(r)
+    out = []
+    for profil, lista in karty.items():
+        lista.sort(key=lambda r: r["rodzaj"] != RODZAJ_GLOWNY)          # stabilnie: brief na wierzch, reszta po czasie
+        otwarte = [r for r in lista if not r.get("przeglad")]
+        stany = {r.get("stan") for r in otwarte or lista}
+        rodzaj = ("brief" if any(r["rodzaj"] == RODZAJ_GLOWNY for r in lista) else "decyzja" if "decyzja" in stany
+                  else "problem" if "problem" in stany else "raport")
+        out.append({"klucz": profil, "profil": profil, "rodzaj": rodzaj, "ts": max(r["ts"] for r in lista),
+                    "raporty": lista, "zostalo": bool(otwarte)})
+    out.sort(key=lambda k: (WAGA_KARTY[k["rodzaj"]], -k["ts"]))
+    return {"karty": out, "system": system}
+
+
+def _granice_dnia(ts: float) -> tuple[float, float]:
+    """Północ dnia `ts` i następna północ w czasie lokalnym serwera (zmiana czasu: mktime liczy sam)."""
+    t = time.localtime(ts)
+    od = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
+    return od, time.mktime((t.tm_year, t.tm_mon, t.tm_mday + 1, 0, 0, 0, 0, 0, -1))
 
 
 class Archiwum:
@@ -351,10 +405,12 @@ class Archiwum:
             db = sqlite3.connect(self.plik, timeout=5, check_same_thread=False)
             db.row_factory = sqlite3.Row
             db.executescript(SCHEMAT)
-            # kolumna streszczenia (3.12) dochodzi przy otwarciu, także do archiwum sprzed niej
-            if "streszczenie" not in {k[1] for k in db.execute("PRAGMA table_info(raporty)")}:
-                db.execute("ALTER TABLE raporty ADD COLUMN streszczenie TEXT")
-                db.commit()
+            # kolumny streszczenia (3.12) i przeglądu dnia (7.12) dochodzą przy otwarciu, także do starszego archiwum
+            kolumny = {k[1] for k in db.execute("PRAGMA table_info(raporty)")}
+            for kolumna in ("streszczenie", "przeglad"):
+                if kolumna not in kolumny:
+                    db.execute(f"ALTER TABLE raporty ADD COLUMN {kolumna} TEXT")
+            db.commit()
             self._db = db
         return self._db
 
@@ -377,8 +433,22 @@ class Archiwum:
         except ValueError:
             return 0.0
 
+    def _wiersze(self, db, sql: str, arg) -> list[dict]:
+        """Wiersze archiwum ze streszczeniem (stare liczone i zapisane teraz)."""
+        wiersze = [dict(r) for r in db.execute(sql, arg)]
+        wiersze = [{**w, "streszczenie": self._streszczenie(db, w)} for w in wiersze]
+        db.commit()
+        return wiersze
+
+    def _przeglad(self, db, od: float, przed: float) -> dict:
+        granica = self._przeczytane_do(db)
+        wiersze = self._wiersze(db, "SELECT * FROM raporty WHERE ts >= ? AND ts < ? ORDER BY ts DESC LIMIT ?",
+                                (float(od), float(przed), LIMIT_MAKS))
+        return karty_dnia([_do_widoku(w, granica) for w in wiersze])
+
     def _nieprzeczytane(self, db) -> int:
-        return db.execute("SELECT COUNT(*) FROM raporty WHERE ts > ?", (self._przeczytane_do(db),)).fetchone()[0]
+        """Licznik przy „Aktualizacje”: karty dzisiejszego przeglądu do przejrzenia."""
+        return sum(k["zostalo"] for k in self._przeglad(db, *_granice_dnia(self.zegar()))["karty"])
 
     # ------------------------------------------------------------------------------------------- zbieranie
     def _katalogi_zadan(self) -> list[tuple[str, Path]]:
@@ -470,9 +540,7 @@ class Archiwum:
                 arg.append(float(od))
             sql = "SELECT * FROM raporty" + (f" WHERE {' AND '.join(gdzie)}" if gdzie else "") + \
                 " ORDER BY ts DESC, id DESC LIMIT ?"
-            wiersze = [dict(r) for r in db.execute(sql, [*arg, limit + 1])]
-            wiersze = [{**w, "streszczenie": self._streszczenie(db, w)} for w in wiersze]
-            db.commit()
+            wiersze = self._wiersze(db, sql, [*arg, limit + 1])
             granica = self._przeczytane_do(db)
             rodzaje = [{"rodzaj": r["rodzaj"], "nazwa": r["nazwa"], "liczba": r["liczba"], "ostatni": r["ostatni"]}
                        for r in db.execute("SELECT rodzaj, nazwa, COUNT(*) AS liczba, MAX(ts) AS ostatni FROM raporty "
@@ -502,9 +570,9 @@ class Archiwum:
                 return {"wpisy": [], "rodzaje": [], "najnowszy": None}
             db = self._baza()
             granica = self._przeczytane_do(db)
-            wpisy = [{"ts": r["ts"], "rodzaj": r["rodzaj"], "nowy": r["ts"] > granica, "blad": bool(r["blad"])}
-                     for r in db.execute("SELECT ts, rodzaj, blad FROM raporty WHERE ts >= ? AND ts < ? ORDER BY ts LIMIT ?",
-                                         (float(od), float(do), KALENDARZ_MAKS))]
+            wpisy = [{"ts": r["ts"], "rodzaj": r["rodzaj"], "nowy": r["ts"] > granica and not r["przeglad"], "blad": bool(r["blad"])}
+                     for r in db.execute("SELECT ts, rodzaj, blad, przeglad FROM raporty WHERE ts >= ? AND ts < ? "
+                                         "ORDER BY ts LIMIT ?", (float(od), float(do), KALENDARZ_MAKS))]
             rodzaje = [{"rodzaj": r["rodzaj"], "nazwa": r["nazwa"], "liczba": r["liczba"], "ostatni": r["ostatni"]}
                        for r in db.execute("SELECT rodzaj, nazwa, COUNT(*) AS liczba, MAX(ts) AS ostatni FROM raporty "
                                            "GROUP BY rodzaj ORDER BY ostatni DESC")]
@@ -520,6 +588,24 @@ class Archiwum:
                        "ON CONFLICT(klucz) DO UPDATE SET wartosc = excluded.wartosc", (repr(nowy),))
             db.commit()
             return {"nieprzeczytane": self._nieprzeczytane(db), "przeczytane_do": nowy}
+
+    def przeglad(self, od: float, przed: float) -> dict:
+        """Przegląd dnia [od, przed): {karty, system, razem: kart, zostalo: kart do przejrzenia} (karty_dnia)."""
+        with self._lock:
+            if self._db is None and not self.plik.exists():
+                return {"karty": [], "system": [], "razem": 0, "zostalo": 0}
+            p = self._przeglad(self._baza(), od, przed)
+        return {**p, "razem": len(p["karty"]), "zostalo": sum(k["zostalo"] for k in p["karty"])}
+
+    def oznacz(self, ids: list[str], stan: str | None) -> dict:
+        """Raporty karty przejrzane (gotowe albo pominiete; None zdejmuje oznaczenie); ponowne oznaczenie podmienia
+        stan. Zwraca nowy licznik i liczbę oznaczonych raportów."""
+        with self._lock:
+            db = self._baza()
+            n = db.execute(f"UPDATE raporty SET przeglad = ? WHERE id IN ({','.join('?' * len(ids))})",
+                           [stan, *ids]).rowcount if ids else 0
+            db.commit()
+            return {"nieprzeczytane": self._nieprzeczytane(db), "oznaczone": n}
 
 
 def dolacz(router, *, archiwum: Archiwum, hub=None, log: Callable[[str], None] | None = None) -> None:
@@ -581,4 +667,36 @@ def dolacz(router, *, archiwum: Archiwum, hub=None, log: Callable[[str], None] |
             return blad(503, "archiwum", "Archiwum raportów jest niedostępne.", "The report archive is unavailable.")
         if hub is not None:
             hub.nadaj("raporty.licznik", wynik)
+        return wynik
+
+    @router.get("/raporty/przeglad")
+    async def przeglad(request: Request, od: float, przed: float):
+        if obca(request):
+            return blad(403, "csrf", "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.",
+                        "Read refused: the request did not come from the Jarvo dashboard.")
+        if not 0 < przed - od <= PRZEGLAD_OKNO_S:
+            return blad(422, "zle_dane", "Niepoprawny zakres dnia (od, przed).", "Invalid day range (od, przed).")
+        try:
+            return await asyncio.to_thread(archiwum.przeglad, od, przed)
+        except sqlite3.Error as e:
+            log(f"jarvo-hq: raporty: {type(e).__name__}")
+            return blad(503, "archiwum", "Archiwum raportów jest niedostępne.", "The report archive is unavailable.")
+
+    @router.post("/raporty/przeglad")
+    async def oznacz(request: Request):
+        try:
+            cialo = json.loads(await request.body() or b"{}")
+            ids, stan = cialo["ids"], cialo["stan"]
+            if (stan not in PRZEGLAD_STANY or not isinstance(ids, list) or not 0 < len(ids) <= PRZEGLAD_IDS_MAKS
+                    or not all(isinstance(i, str) and 0 < len(i) <= 400 for i in ids)):
+                raise ValueError
+        except (ValueError, TypeError, KeyError):
+            return blad(422, "zle_dane", "Niepoprawne dane (ids, stan).", "Invalid data (ids, stan).")
+        try:
+            wynik = await asyncio.to_thread(archiwum.oznacz, ids, stan)
+        except sqlite3.Error as e:
+            log(f"jarvo-hq: raporty: {type(e).__name__}")
+            return blad(503, "archiwum", "Archiwum raportów jest niedostępne.", "The report archive is unavailable.")
+        if hub is not None:
+            hub.nadaj("raporty.licznik", {"nieprzeczytane": wynik["nieprzeczytane"], "przeglad": True})
         return wynik

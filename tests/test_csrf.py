@@ -156,6 +156,8 @@ def test_kazda_trasa_zapisu_hq(monkeypatch):
     zapis = _sprawdz_router(api, "jarvo-hq")
     sciezki = {t.path for t in zapis}
     assert {"/chat/{name}/send", "/upload", "/konwerter", "/edit/save", "/update"} <= sciezki
+    # Aktualizacje (raporty.py): znacznik przeczytanych Historii i oznaczenie kart Przeglądu dnia (gotowe, pominięte)
+    assert {"/raporty/przeczytane", "/raporty/przeglad"} <= sciezki
     assert "/csrf-proba" not in sciezki            # trasa testowa tylko z JARVO_E2E=1
 
 
@@ -211,9 +213,9 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         "/rozmowy/{wid}/opcje",
         # wybór modelu na starcie (komendy.py, ta sama lista bez rozmowy): katalog modeli z bramy, bez zapisu
         "/opcje",
-        # Aktualizacje (raporty.py lista, kalendarz): odczyt archiwum raportów; brak pliku = pusta lista (archiwum
-        # zakłada silnik)
-        "/raporty", "/raporty/kalendarz",
+        # Aktualizacje (raporty.py lista, kalendarz, przegląd dnia): odczyt archiwum raportów; brak pliku = pusta lista
+        # (archiwum zakłada silnik); przegląd dnia tylko czyta oznaczenia kart (zapis to POST /raporty/przeglad)
+        "/raporty", "/raporty/kalendarz", "/raporty/przeglad",
         # limity planów (limity.py): `omp usage --json`, `grok models`, `agy-konta stan`, wynik w pamięci procesu,
         # bez zapisu panelu
         "/limity",

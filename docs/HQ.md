@@ -1867,16 +1867,33 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
 
 ### Aktualizacje (`#/aktualizacje`)
 
-Kanał na górze paska, pod „+ Nowa rozmowa” (pozycja „↻ Aktualizacje” z licznikiem nieprzeczytanych; na telefonie na
-ekranie rozmówców pod „Nowa rozmowa”): raporty rutyn floty (poranny brief, patrol, przegląd tygodnia, świeżość wiedzy,
-nowe wersje, rutyny agentów) dzień po dniu. Adres `#/aktualizacje[/<RRRR-MM-DD>][/<id zadania>]`; bez dnia widok
-otwiera ostatni dzień z raportami (tego rodzaju przy filtrze).
+Kanał na górze paska, pod „+ Nowa rozmowa” (pozycja „↻ Aktualizacje” z licznikiem kart Przeglądu dnia do przejrzenia;
+na telefonie na ekranie rozmówców pod „Nowa rozmowa”): raporty rutyn floty (poranny brief, patrol, przegląd tygodnia,
+świeżość wiedzy, nowe wersje, rutyny agentów). Dwa poziomy: **Przegląd dnia** (`#/aktualizacje`, domyślny) i **Historia**
+(`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`; stare adresy z dniem albo rodzajem bez `historia` też do niej
+prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju przy filtrze).
+
+- **Przegląd dnia (7.12 właściciel: „nie wiadomo na co wpierw zwrócić uwagę, czemu są dwa Workouty, ma być po kolei”):**
+  karty dzisiejszego dnia jedna naraz, nad kartą pasek postępu (odcinek na kartę, „2 z 6”), w nagłówku „Historia”.
+  Karta = agent (profil): raporty jego rutyn z dnia scalone w sekcje (Workout dzień + tydzień, Bigshort raport +
+  przypomnienie o skrzynkach), od najnowszego, poranny brief na wierzchu swojej karty; sekcja: nazwa rutyny bez
+  przedrostka agenta, godzina, stan, sedno, punkty, pytania w całości, „Całość”. Kolejność kart z zaplecza
+  (`raporty.karty_dnia`): karta z porannym briefem, karty z decyzjami, z problemem, reszta, w grupie od najnowszej.
+  Rutyny kontrolne (`WEWNETRZNE`: patrol, świeżość wiedzy, nowe wersje) bez problemu i pytania nie są kartami, tylko
+  wierszami zwiniętego „Stan systemu” na dole; z problemem albo pytaniem dołączają do karty swojego agenta. Akcje:
+  „Odpowiedz” (główna przy pytaniach) otwiera pole odpowiedzi pod kartą; Wyślij (Ctrl+Enter) idzie do stałej rozmowy
+  rozmówcy profilu z cytatem raportu na początku, a karta przechodzi jako gotowa (toast „Otwórz rozmowę”; rozmówca bez
+  rozmowy dostaje tekst w szkicu i widok rozmowy). „Pomiń” i „Gotowe” oznaczają raporty karty na serwerze (kolumna
+  `przeglad`), widok od razu pokazuje następną kartę, toast „Cofnij” zdejmuje oznaczenie; zdarzenie `raporty.licznik`
+  z `przeglad` odświeża otwarte widoki na innych urządzeniach. Pominięte znikają z kolejki dnia i są w Historii; nowy
+  raport agenta po „Gotowe” wraca kartą z samym nowym raportem. Po ostatniej: „Na dziś wszystko” z linkiem do Historii.
+  Szeroko karta stoi w środku (do 720 px).
 
 - **Nagłówek** jak u rozmówcy (`NaglowekWidoku` w `20-ui.js`, ta sama belka `j-gora` 56 px na wysokości logo Jarvo,
-  tytuł 15 px, szara linia opisu, ikona widoku z `IKONY_WIDOKOW` jak w pasku): „Aktualizacje”, pod nim liczba raportów
-  dnia; z prawej nawigacja dnia. Tak samo zaczynają się Mózg (okruszki w tytule, liczba notatek i połączeń w opisie)
+  tytuł 15 px, szara linia opisu, ikona widoku z `IKONY_WIDOKOW` jak w pasku): „Aktualizacje”, pod nim „Przegląd dnia”
+  z datą albo (Historia) liczba raportów dnia; z prawej „Historia” albo nawigacja dnia. Tak samo zaczynają się Mózg (okruszki w tytule, liczba notatek i połączeń w opisie)
   i Ustawienia (w opisie bieżąca sekcja); te trzy widoki nie dostają pustej belki `Gora` z `90-app.js`.
-- **Góra dnia (3.12 właściciel: „block of text, nikomu nie chce się czytać, trzeba key pointy, kontrast, user
+- **Historia, góra dnia (3.12 właściciel: „block of text, nikomu nie chce się czytać, trzeba key pointy, kontrast, user
   experience”):** w nagłówku data dnia (Dziś / Wczoraj / dzień tygodnia, stała szerokość, żeby ‹ › nie uciekały spod
   kursora; klik otwiera kalendarz miesiąca pod nagłówkiem: kropki rodzajów, pogrubione dni z nowymi, punkt przy
   rutynie, która się nie udała, dni przyszłe wyłączone) z ‹ › skaczącymi po dniach z raportami (←/→ z całego widoku,
@@ -1893,9 +1910,10 @@ otwiera ostatni dzień z raportami (tego rodzaju przy filtrze).
   reszta pod „+N wcześniejszych”. Cele dotykowe ≥ 44 px, tekst i etykiety ≥ 4,5:1 na tle raportu w obu motywach.
 - **Szeroko (≥ 1024 px):** lista zwiniętych raportów po lewej (klik wybiera), pełna treść wybranego po prawej
   (stoi przy przewijaniu listy).
-- **Odpowiedz** (przycisk przy raporcie): otwiera rozmowę z rozmówcą profilu rutyny (Jarvo: temat JARVO) z cytatem
-  raportu w polu wiadomości („> Odpowiadam na „<rodzaj>” <numer briefu> (<czas>)”, bez treści raportu), kursor na końcu;
-  drugi klik nie dubluje cytatu. Dzień obejrzany bez filtra oznacza raporty do jego najnowszego jako przeczytane.
+- **Odpowiedz** w Historii (przycisk przy raporcie): otwiera rozmowę z rozmówcą profilu rutyny (Jarvo: temat JARVO)
+  z cytatem raportu w polu wiadomości („> Odpowiadam na „<rodzaj>” <numer briefu> (<czas>)”, bez treści raportu),
+  kursor na końcu; drugi klik nie dubluje cytatu. Dzień Historii obejrzany bez filtra przesuwa znacznik przeczytanych
+  (flaga „nowy”: raport nowszy od znacznika i nieprzejrzany w Przeglądzie dnia). Nad górą dnia „‹ Przegląd dnia”.
 - **Konwencja rutyn** (`shared/protocol/kontrakt-zlecenia.md` p. 18, w SOUL każdego agenta, też z nakładki): raport
   rutyny zaczyna się linią `SEDNO: <jedno zdanie>` i najwyżej pięcioma liniami `• etykieta: wartość`, pod nimi
   szczegóły. Rutyny bez modelu składają blok w kodzie (świeżość wiedzy, Bigshort `okazje.py raport`), a skrypty danych
@@ -1918,8 +1936,12 @@ otwiera ostatni dzień z raportami (tego rodzaju przy filtrze).
   SEDNO i bez sekcji decyzji, gdy różni się od `tekst`; z `od`: także `poprzedni`/`nastepny` = czas najbliższego
   raportu przed i po oknie dnia, w obrębie rodzaju), `GET /raporty/kalendarz?od=&do=` (okno ≤ 62 dni: wpisy
   `{ts, rodzaj, nowy, blad}` bez treści, rodzaje, najnowszy), `POST /raporty/przeczytane {do}` (znacznik tylko
-  rośnie); GET tylko z karty panelu. `GET /app` ma `raporty: {nieprzeczytane, przeczytane_do}`; strumień:
-  `raporty.nowe` (nowy raport, otwarty widok wczytuje się na nowo) i `raporty.licznik`.
+  rośnie), `GET /raporty/przeglad?od=&przed=` (okno ≤ 2 dni: `{karty, system, razem, zostalo}`, karta `{klucz, profil,
+  rodzaj, ts, raporty, zostalo}`), `POST /raporty/przeglad {ids, stan}` (gotowe, pominiete albo null = cofnij; ≤ 100
+  raportów); GET tylko z karty panelu. Licznik `nieprzeczytane` = dzisiejsze karty Przeglądu dnia z raportem bez
+  oznaczenia (dzień w czasie serwera). `GET /app` ma `raporty: {nieprzeczytane, przeczytane_do}`; strumień:
+  `raporty.nowe` (nowy raport, otwarty widok wczytuje się na nowo) i `raporty.licznik` (z `przeglad: true` po
+  oznaczeniu karty: otwarte widoki wczytują się na nowo).
 - **Pakiet** `raporty` (`hq/web/src/64-raporty.js`, style w bloku „@@pakiet raporty”) ładuje się po wejściu w widok
   (albo w tle po starcie razem z osią floty). Ostatnie odpowiedzi kalendarza (miesiąc) i dni (dzień z rodzajem) są
   w pamięci karty: ponowne wejście i powrót do dnia rysują się od razu, świeże dane podmieniają je w tle; raport to
