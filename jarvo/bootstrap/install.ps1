@@ -40,18 +40,18 @@
 
   $JarvoRepo = 'jarojarojaro-jaro/JARVO'
   $JarvoNaSucho = $env:JARVO_DRY_RUN -eq '1'
-  # vendor/natywne.lock.json: uv 0.13.12 i python313 3.13.17+20261021. Windows ARM64: uv natywny, Python x64
+  # vendor/natywne.lock.json: uv 0.13.13 i python313 3.13.17+20261021. Windows ARM64: uv natywny, Python x64
   # w emulacji (decyzja I27: cryptography 50 nie ma kola win_arm64).
   $JarvoPliki = @(
-    @{ platforma = 'windows-x64'; nazwa = 'uv'; katalog = '0.13.12'; format = 'zip'; poziom = 0; rozmiar = 15723714
-       url = 'https://github.com/astral-sh/uv/releases/download/0.13.12/uv-x86_64-pc-windows-msvc.zip'
-       sha256 = '12c4aa5774d2924cbc8b9b7a6b351951f9dfc5d7f11995742ed558434114bd1d' }
+    @{ platforma = 'windows-x64'; nazwa = 'uv'; katalog = '0.13.13'; format = 'zip'; poziom = 0; rozmiar = 15732878
+       url = 'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip'
+       sha256 = 'b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a' }
     @{ platforma = 'windows-x64'; nazwa = 'python313'; katalog = '3.13.17'; format = 'tar.gz'; poziom = 1; rozmiar = 21986637
        url = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.13.17%2B20261021-x86_64-pc-windows-msvc-install_only_stripped.tar.gz'
        sha256 = '56cde3b1a1dcc36576753cb408ee0c3568d211baafa0eee40423adc147c480f2' }
-    @{ platforma = 'windows-arm64'; nazwa = 'uv'; katalog = '0.13.12'; format = 'zip'; poziom = 0; rozmiar = 16003579
-       url = 'https://github.com/astral-sh/uv/releases/download/0.13.12/uv-aarch64-pc-windows-msvc.zip'
-       sha256 = '7c824762c7e6b38f30b3284876b58aa891373e67b759f9b70e0dfc2b4d2e2765' }
+    @{ platforma = 'windows-arm64'; nazwa = 'uv'; katalog = '0.13.13'; format = 'zip'; poziom = 0; rozmiar = 15906291
+       url = 'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-pc-windows-msvc.zip'
+       sha256 = 'c01879cbb34ff21add63abe9a3ff44ce164eebf630b559b9a0fc3776604a86b9' }
     @{ platforma = 'windows-arm64'; nazwa = 'python313'; katalog = '3.13.17'; format = 'tar.gz'; poziom = 1; rozmiar = 21986637
        url = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.13.17%2B20261021-x86_64-pc-windows-msvc-install_only_stripped.tar.gz'
        sha256 = '56cde3b1a1dcc36576753cb408ee0c3568d211baafa0eee40423adc147c480f2' }

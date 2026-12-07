@@ -16,7 +16,7 @@
 ARG HERMES_IMAGE=nousresearch/hermes-agent:v2026.9.24@sha256:fca358f12efd65bfaaca05884166f15c0e2788375ca30d77061ac1ebc96452b7
 # Lightpanda (AGPL-3.0, niezmodyfikowana binarka): przeglądarka headless dla narzędzi browser_* agentów.
 # Wersja przypięta digestem i przejrzana przed dodaniem (docs/SOURCES.md, „Przegląd przed dodaniem”).
-ARG LIGHTPANDA_IMAGE=lightpanda/browser:1.0.6@sha256:5155055fcc17f274052b39b434eb34857fb6874bc5883ddce229168becbb0910
+ARG LIGHTPANDA_IMAGE=lightpanda/browser:1.0.7@sha256:7572ed0f6b9e40082bccdc9b7a5d70958f2fb4ab84741419271e1d45919fbc28
 
 FROM ${LIGHTPANDA_IMAGE} AS lightpanda
 
@@ -118,7 +118,7 @@ RUN set -e; cd /opt/jarvo/node && \
 ENV HYPERFRAMES_BROWSER_PATH=/usr/local/bin/chromium \
     HYPERFRAMES_NO_TELEMETRY=1 \
     HYPERFRAMES_NO_UPDATE_CHECK=1
-# Jedna kopia HyperFrames: ta z locka w /opt/jarvo/node (wyżej; wersja przejrzana, 0.10.12, z poleceniami skilli z
+# Jedna kopia HyperFrames: ta z locka w /opt/jarvo/node (wyżej; wersja przejrzana, 0.10.18, z poleceniami skilli z
 # vendor/skills.lock.yaml, tag v0.9.52). Skille HyperFrames wołają `npx hyperframes`, a npx szuka programu
 # w node_modules/.bin katalogu projektu i w globalnym bin npm, nie w PATH: bez wpisu tam ściągałby najnowszą wersję
 # przy pierwszym użyciu (a bez sieci healthcheck padał). Dlatego globalny bin dostaje dowiązania do tej kopii zamiast
@@ -259,9 +259,9 @@ ENV INDRA_OCR_MODEL_DIR=/opt/jarvo/models/indra-ocr
 #     Noto, DejaVu, Liberation, Ubuntu, URW, Arimo, Tinos, Cousine, STIX Two Math (OFL, Apache-2.0, GPL z wyjątkiem
 #     fontów, Ubuntu Font Licence), Twemoji Mozilla (CC-BY-4.0). Asercja pilnuje, że wycięte wzorce pasują do paczki.
 #     Na końcu start bez sieci: strona z data: i navigator.webdriver = false.
-ARG CAMOUFOX_VERSION=159.0-beta.43
-ARG CAMOUFOX_SHA256_AMD64=9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2
-ARG CAMOUFOX_SHA256_ARM64=4b57cba5ae88388c2440200daf2257be240cf1eac2c2b3adff1e2ecda1900c16
+ARG CAMOUFOX_VERSION=159.0-beta.44
+ARG CAMOUFOX_SHA256_AMD64=2fb6566b9a4b6ad649d5e0dd800b83b658180ba36ff5e2bef86a28783763a727
+ARG CAMOUFOX_SHA256_ARM64=4e011e49359427fa9f462a60560730f562a2f87043f927bae3154310e98999ea
 RUN set -e; case "$(uname -m)" in x86_64) a=x86_64; s="$CAMOUFOX_SHA256_AMD64";; aarch64) a=arm64; s="$CAMOUFOX_SHA256_ARM64";; \
       *) echo "Camoufox: brak wydania dla $(uname -m)" >&2; exit 1;; esac; \
     d=/opt/jarvo/camoufox; t="$(mktemp -d)"; \

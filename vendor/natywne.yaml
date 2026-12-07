@@ -8,7 +8,7 @@
 #
 # platformy: windows-x64, windows-arm64, macos-arm64, linux-x64, linux-arm64 (macOS Intel nie jest wspierany, I06).
 #   Windows arm64 bierze pliki x64 w emulacji (tylko Windows 11, I27), gdy nie ma natywnych albo brakuje im funkcji.
-#   macOS: minimum 15. pandoc 3.12.1 i qpdf 12.4.2 mają w LC_BUILD_VERSION minos 15.0, Lightpanda 1.0.6 minos 15.8.2
+#   macOS: minimum 15. pandoc 3.12.1 i qpdf 12.4.3 mają w LC_BUILD_VERSION minos 15.0, Lightpanda 1.0.7 minos 15.8.2
 #   (pandoc 3.14 i Lightpanda: uruchomienie na macOS 15 sprawdza natywnie.yml).
 # pliki.<platforma>: url (https), sha256, rozmiar (B), format (zip | tar.gz | tar.xz | tar.bz2 | plik),
 #   usun_poziom (ile katalogów zdjąć z początku ścieżek w archiwum), bin (katalogi do PATH procesów Jarva,
@@ -47,40 +47,40 @@ hermes:
 narzedzia:
   uv:
     zrodlo: uv
-    wersja: "0.13.12"
+    wersja: "0.13.13"
     licencja: Apache-2.0 OR MIT
     rola: "instalator Pythona i paczek (uv sync --locked Hermesa, venvy Jarva z --require-hashes)"
     pliki:
       windows-x64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.12/uv-x86_64-pc-windows-msvc.zip
-        sha256: 12c4aa5774d2924cbc8b9b7a6b351951f9dfc5d7f11995742ed558434114bd1d
-        rozmiar: 15723714
+        url: https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip
+        sha256: b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a
+        rozmiar: 15732878
         format: zip
         bin: ["."]
       windows-arm64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.12/uv-aarch64-pc-windows-msvc.zip
-        sha256: 7c824762c7e6b38f30b3284876b58aa891373e67b759f9b70e0dfc2b4d2e2765
-        rozmiar: 16003579
+        url: https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-pc-windows-msvc.zip
+        sha256: c01879cbb34ff21add63abe9a3ff44ce164eebf630b559b9a0fc3776604a86b9
+        rozmiar: 15906291
         format: zip
         bin: ["."]
       macos-arm64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.12/uv-aarch64-apple-darwin.tar.gz
-        sha256: d905e1a64548255c3ed1235fc933e5f7d0d5b7351d2b458c715d47577fe1412c
-        rozmiar: 14648604
+        url: https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-apple-darwin.tar.gz
+        sha256: 9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5
+        rozmiar: 14775736
         format: tar.gz
         usun_poziom: 1
         bin: ["."]
       linux-x64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.12/uv-x86_64-unknown-linux-gnu.tar.gz
-        sha256: 0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
-        rozmiar: 17324785
+        url: https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz
+        sha256: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
+        rozmiar: 17316400
         format: tar.gz
         usun_poziom: 1
         bin: ["."]
       linux-arm64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.12/uv-aarch64-unknown-linux-gnu.tar.gz
-        sha256: 33566e9a9736a658745e843cae59e9d749c46b370ec1a96394a1bbae4cfc64bc
-        rozmiar: 16358414
+        url: https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz
+        sha256: 0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e
+        rozmiar: 16264870
         format: tar.gz
         usun_poziom: 1
         bin: ["."]
@@ -368,25 +368,25 @@ narzedzia:
         rozmiar: 1717234
         format: zip
 
-  # Lightpanda 1.0.6: pliki z wydania (Linux = bajt w bajt binarka /usr/bin/lightpanda z obrazu
-  # lightpanda/browser:1.0.6, który przypina infra/Dockerfile; tu bez strip). Telemetria i raporty awarii domyślnie
+  # Lightpanda 1.0.7: pliki z wydania (Linux = bajt w bajt binarka /usr/bin/lightpanda z obrazu
+  # lightpanda/browser:1.0.7, który przypina infra/Dockerfile; tu bez strip). Telemetria i raporty awarii domyślnie
   # włączone: wyłączają je zmienne niżej. Windows: żadne wydanie nie ma plików, silnik chrome (C06). Binarka ląduje
   # jako `lightpanda` (nazwa_pliku), bo agent-browser szuka jej w PATH. macOS: LC_BUILD_VERSION minos 15.8.2
   # (minimum Jarva: macOS 15; start na macOS 15 sprawdza natywnie.yml). Linux: glibc 2.35 (x64) i 2.38 (arm64).
   lightpanda:
     zrodlo: browser
-    wersja: "1.0.6"
+    wersja: "1.0.7"
     licencja: AGPL-3.0
     rola: "przeglądarka headless dla browser_* (agent-browser --engine lightpanda) i lightpanda fetch"
     pliki:
       windows-x64: &lp-brak
-        brak: "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.6)"
+        brak: "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.7)"
         zamiast: "Google Chrome z systemu (silnik chrome agent-browsera, jarvo/chrome.py)"
       windows-arm64: *lp-brak
       macos-arm64:
-        url: https://github.com/lightpanda-io/browser/releases/download/1.0.6/lightpanda-aarch64-macos
-        sha256: 1a27a8692bc0e3821fbcbd5108608ef5233d2d64097ff0cf7837d1be9fe3f03b
-        rozmiar: 91018840
+        url: https://github.com/lightpanda-io/browser/releases/download/1.0.7/lightpanda-aarch64-macos
+        sha256: 5dd68481f143d373bde21e1d7c567b39e36d962ed8acddf95f6992cfceafbbbc
+        rozmiar: 91824616
         format: plik
         nazwa_pliku: lightpanda
         bin: ["."]
@@ -394,17 +394,17 @@ narzedzia:
           LIGHTPANDA_DISABLE_TELEMETRY: "1"
           LIGHTPANDA_DISABLE_CORE_DUMP: "1"
       linux-x64:
-        url: https://github.com/lightpanda-io/browser/releases/download/1.0.6/lightpanda-x86_64-linux
-        sha256: a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467
-        rozmiar: 76649800
+        url: https://github.com/lightpanda-io/browser/releases/download/1.0.7/lightpanda-x86_64-linux
+        sha256: 955491863b0eec8c92a2093697205d331a8944174965ba3f772c67492e3a4d16
+        rozmiar: 77473096
         format: plik
         nazwa_pliku: lightpanda
         bin: ["."]
         env: *lp-env
       linux-arm64:
-        url: https://github.com/lightpanda-io/browser/releases/download/1.0.6/lightpanda-aarch64-linux
-        sha256: 26e0042a52f493d8cc1b04faef42aea9b46bef9ccfcc86170098bd330c19a890
-        rozmiar: 74092616
+        url: https://github.com/lightpanda-io/browser/releases/download/1.0.7/lightpanda-aarch64-linux
+        sha256: ab128c4ee3e4892781be117f0c1efe7ba00b71922fd12e507568ab4f48610511
+        rozmiar: 74813512
         format: plik
         nazwa_pliku: lightpanda
         bin: ["."]
@@ -451,7 +451,7 @@ narzedzia:
         env:
           JARVO_AGENT_BROWSER_BIN: "{katalog}/agent-browser-linux-arm64"
 
-  # Camoufox 159.0-beta.43 (sumy lin.* = infra/Dockerfile = digesty GitHuba): zapasowa przeglądarka ostrozna.py,
+  # Camoufox 159.0-beta.44 (sumy lin.* = infra/Dockerfile = digesty GitHuba): zapasowa przeglądarka ostrozna.py,
   # pobierana przy pierwszym użyciu (1,30–1,33 GB). JARVO_CAMOUFOX czyta ostrozna.py (executable_path biblioteki).
   # Od 158 każda paczka ma fonty wszystkich systemów raz, w grupach fonts/{L,LM,LMW,LW,M,MW,W} (litery = systemy,
   # które je czytają; fonts/groups.json, readBy): ok. 2,2 GB z 2,6 GB po rozpakowaniu. Linux czyta L, LM, LMW, LW,
@@ -461,38 +461,38 @@ narzedzia:
   # systemów; w obrazie pomijane): czy pomijać je natywnie, decyduje właściciel.
   camoufox:
     zrodlo: camoufox
-    wersja: "159.0-beta.43"
+    wersja: "159.0-beta.44"
     kiedy: przy-uzyciu
     licencja: MPL-2.0 (Camoufox, Firefox) + fonty z paczki (OFL-1.1, Apache-2.0, CC-BY-4.0, GPL z wyjątkiem fontów, Adobe, Apple, Microsoft) + DLL Microsoftu
     rola: "zapasowa przeglądarka Łowcy i Sherlocka po odmowie strony (ostrozna.py, skill ostrozna-przegladarka)"
     pliki:
       windows-x64: &cf-win64
-        url: https://github.com/daijro/camoufox/releases/download/v159.0-beta.43/camoufox-159.0-beta.43-win.x86_64.zip
-        sha256: e9bba4a1057dec1ecb84c40d860529b67ecd18a70a3ad47ad4055522f3b092b4
-        rozmiar: 1327924520
+        url: https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-win.x86_64.zip
+        sha256: 2a552b3c3d9947b848b3ef84d915f9a391c24b769bf417d2962c9f551b3b5c1f
+        rozmiar: 1327989478
         format: zip
         env:
           JARVO_CAMOUFOX: "{katalog}/camoufox.exe"
       windows-arm64: *cf-win64
       macos-arm64:
-        url: https://github.com/daijro/camoufox/releases/download/v159.0-beta.43/camoufox-159.0-beta.43-mac.arm64.zip
-        sha256: 7a9e73d261912566ba29170fdaf9d8d98be6b15e228727b3f72ad7a69ef89bdc
-        rozmiar: 1303552990
+        url: https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-mac.arm64.zip
+        sha256: c4a14d86df43703913247d82fe48878a1bc64e36580cdcf5f977c2badc3a4ff4
+        rozmiar: 1303553143
         format: zip
         env:
           JARVO_CAMOUFOX: "{katalog}/Camoufox.app/Contents/MacOS/camoufox"
       linux-x64:
-        url: https://github.com/daijro/camoufox/releases/download/v159.0-beta.43/camoufox-159.0-beta.43-lin.x86_64.zip
-        sha256: 9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2
-        rozmiar: 1313063487
+        url: https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-lin.x86_64.zip
+        sha256: 2fb6566b9a4b6ad649d5e0dd800b83b658180ba36ff5e2bef86a28783763a727
+        rozmiar: 1313067530
         format: zip
         usun: &cf-usun-linux [fonts/M, fonts/MW, fonts/W]
         env:
           JARVO_CAMOUFOX: "{katalog}/camoufox-bin"
       linux-arm64:
-        url: https://github.com/daijro/camoufox/releases/download/v159.0-beta.43/camoufox-159.0-beta.43-lin.arm64.zip
-        sha256: 4b57cba5ae88388c2440200daf2257be240cf1eac2c2b3adff1e2ecda1900c16
-        rozmiar: 1305557894
+        url: https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-lin.arm64.zip
+        sha256: 4e011e49359427fa9f462a60560730f562a2f87043f927bae3154310e98999ea
+        rozmiar: 1305562384
         format: zip
         usun: *cf-usun-linux
         env:
@@ -666,40 +666,40 @@ narzedzia:
   # macOS 15. Linux: glibc >= 2.34, libstdc++ z GLIBCXX_3.4.29, libz i libgmp z systemu.
   qpdf:
     zrodlo: qpdf
-    wersja: "12.4.2"
+    wersja: "12.4.3"
     licencja: Apache-2.0 (Windows statycznie zlib, libjpeg-turbo, OpenSSL; Linux z bibliotekami gnutls, nettle, libidn2, libunistring, libtasn1 na LGPL i p11-kit, libffi)
     rola: "PDF: łączenie, liczba stron, przepisanie pliku po usunięciu metadanych (konwertuj.py)"
     pliki:
       windows-x64:
-        url: https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2-msvc64.zip
-        sha256: db87077e683630c1217e0e8f9a20a9749d952ab676e881c3689187763a5de25d
-        rozmiar: 28183147
+        url: https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-msvc64.zip
+        sha256: ca71e0cf021ba87613d791ac4c5ce735c10b6e21aee3ed1dae40a87f48cb7e30
+        rozmiar: 28114690
         format: zip
         usun_poziom: 1
         bin: ["bin"]
       windows-arm64:
-        url: https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2-msvc-arm64.zip
-        sha256: 2b5d7740a2513d8a841116692dc2cf7efe83f35262386ebab18bed35fbf15ab1
-        rozmiar: 29306496
+        url: https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-msvc-arm64.zip
+        sha256: b3dbb3a1e478b3cecdb9d0b35fefc5477e06eb3aeeede91443998c6885dc39b6
+        rozmiar: 29308453
         format: zip
         usun_poziom: 1
         bin: ["bin"]
       macos-arm64:
-        url: https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2-bin-macos-arm64.zip
-        sha256: 62e46987a30ea167cbc530ccb22690aec3d8c812ed09979a941bcee92e504b79
-        rozmiar: 3269125
+        url: https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-macos-arm64.zip
+        sha256: 037bd95c5ebce1fea87ee4da7e4c03a0fa1dd3aba048965e0fd666280154f7bb
+        rozmiar: 3230004
         format: zip
         bin: ["bin"]
       linux-x64:
-        url: https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2-bin-linux-x86_64.zip
-        sha256: db367d897829f22c4198ce1094143c9d467bd6ee7dfabc44ba6f02056b24f8b1
-        rozmiar: 4040257
+        url: https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-linux-x86_64.zip
+        sha256: 03de273657212297dd27d1c7d827e30b181a96dac7f0ce8466f20b38455c1781
+        rozmiar: 4045728
         format: zip
         bin: ["bin"]
       linux-arm64:
-        url: https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2-bin-linux-aarch64.zip
-        sha256: 8fd9d009eb0838398180a603f2cf76531e5c68a4ecc8847598e0a1ccb1d3b600
-        rozmiar: 3872113
+        url: https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-linux-aarch64.zip
+        sha256: 6141a6ab3e94f48de878748981c3a14601f56d504fca972fea642dc17595d67d
+        rozmiar: 3875582
         format: zip
         bin: ["bin"]
 

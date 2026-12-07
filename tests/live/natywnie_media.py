@@ -28,7 +28,7 @@ Punkty:
   4. animacja HTML → wideo: html_wideo.py wideo (2 s, 30 kl./s, 2 przeglądarki naraz, zegar strony przez --seek) na
      Google Chrome z systemu (CHROME_PATH procesów Jarva): 60 klatek w MP4
   5. HyperFrames z node_modules/.bin narzędzi npm floty (wpis node-floty w narzedzia.json z kroku instalatora
-     „Narzędzia npm floty”, lock z infra/node; brak wpisu to błąd): wersja 0.10.12, ta sama przez `npx --yes=false
+     „Narzędzia npm floty”, lock z infra/node; brak wpisu to błąd): wersja 0.10.18, ta sama przez `npx --yes=false
      hyperframes` (globalny prefix npm procesów Jarva, bez pobierania najnowszej), przeglądarka Jarva, pamięć
      podręczna i ustawienia skierowane do katalogów Jarva (HYPERFRAMES_CACHE_DIR w `<cache>`, HYPERFRAMES_CONFIG_DIR
      w `<stan>`, nie katalog domowy), render krótkiej kompozycji CSS (bez sieci)
@@ -80,7 +80,7 @@ POLSKI = "Próba Żółć"
 GLOSY = {"pl-PL-Matcha-Meski": ("Dzień dobry, tu Jarvo bez Dockera.", 22050),
          "pl-PL-Matcha-Damski": ("Napisy i lektor działają po polsku.", 22050),
          "en-US-Paradee": ("Jarvo works without Docker.", 24000)}
-HYPERFRAMES = "0.10.12"
+HYPERFRAMES = "0.10.18"
 TOKEN = re.compile(r'window\.__HERMES_SESSION_TOKEN__="([^"]+)"')
 API = "/api/plugins/jarvo-hq"
 STANY_KONCOWE = {"done", "error", "cancelled"}
