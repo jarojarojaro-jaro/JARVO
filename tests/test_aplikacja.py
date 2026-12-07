@@ -767,15 +767,38 @@ def test_klucz_dowolnego_dostawcy_z_listy_i_wlasne_narzedzie(swiat):
     assert swiat.zapytania[-1] == ("https://api.deepseek.com/v1/models",
                                    {"Authorization": f"Bearer {klucz}", "User-Agent": "jarvo-mozg/1.0"})
     assert f"DEEPSEEK_API_KEY={klucz}" in (swiat.home / ".env").read_text(encoding="utf-8")
-    # własne narzędzie z subskrypcją: zainstalowane agy i omp, ale tylko agy przeszło sesję próbną
-    swiat.m.mozg.narzedzia = lambda: [{"id": "agy-acp", "nazwa": "Antigravity (agy)", "opis": "", "polecenie": "agyr"},
+    # własne narzędzie z subskrypcją: próby idą w tle, trasa odpowiada od ręki ostatnim wynikiem (start panelu poza
+    # Hermesem: pusta lista); zainstalowane agy i omp, ale tylko agy przechodzi sesję próbną, omp się zawiesza
+    import threading
+    import time
+    puszczone = threading.Event()
+
+    def proba(pid, log=None):
+        if pid == "agy-acp":
+            return ["agy-acp"]
+        puszczone.wait(10)                                 # omp „nie odpowiada”: trasa i tak nie czeka
+        if log:
+            log(f"jarvo-hq: mózg: sesja próbna {pid}: TimeoutError")
+        return None
+    swiat.m.mozg.narzedzia = lambda: [{"id": "agy-acp", "nazwa": "Antigravity (agy)", "opis": "", "polecenie": "agy"},
                                       {"id": "omp-acp", "nazwa": "omp", "opis": "", "polecenie": "omp"}]
-    swiat.m.mozg.sprawdz_cli = lambda pid: ["agy-acp"] if pid == "agy-acp" else None
-    assert [n["id"] for n in swiat.ka.get(f"{P}/app/mozg/narzedzia").json()["narzedzia"]] == ["agy-acp"]
+    swiat.m.mozg.sprawdz_cli = proba
+    r = swiat.ka.post(f"{P}/app/mozg/cli", json={"dostawca": "agy-acp"})     # podłączenie budzi próby w tle
+    assert r.status_code == 200 and r.json()["dostawca"] == "agy-acp"
+    assert "provider: agy-acp" in (swiat.home / "profiles" / "jarvo" / "config.yaml").read_text(encoding="utf-8")
+    t0 = time.monotonic()
+    w = swiat.ka.get(f"{P}/app/mozg/narzedzia").json()
+    assert time.monotonic() - t0 < 2 and w["narzedzia"] == []      # zawieszona próba nie blokuje trasy
+    puszczone.set()
+    while time.monotonic() - t0 < 10 and not w["narzedzia"]:
+        time.sleep(0.05)
+        w = swiat.ka.get(f"{P}/app/mozg/narzedzia").json()
+    assert [n["id"] for n in w["narzedzia"]] == ["agy-acp"] and w["sprawdzam"] is False
+    assert "jarvo-hq: mózg: sesja próbna omp-acp: TimeoutError" in swiat.logi
+    puszczone.clear()
+    swiat.m.mozg.sprawdz_cli = lambda pid, log=None: None
     r = swiat.ka.post(f"{P}/app/mozg/cli", json={"dostawca": "omp-acp"})
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "cli_nie_dziala"
-    r = swiat.ka.post(f"{P}/app/mozg/cli", json={"dostawca": "agy-acp"})
-    assert r.status_code == 200 and r.json()["dostawca"] == "agy-acp"
     assert "provider: agy-acp" in (swiat.home / "profiles" / "jarvo" / "config.yaml").read_text(encoding="utf-8")
     assert TestClient(swiat.ka.app).get(f"{P}/app/klucz", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
 

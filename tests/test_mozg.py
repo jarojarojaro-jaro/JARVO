@@ -276,3 +276,16 @@ def test_fleet_json_ma_katalog_modeli():
     assert all("delegation_tier" in a for a in d["agents"])
     for d in MZ.ZAPAS:
         assert d["id"] in z      # każdy dostawca z zapasu (bez Hermesa) ma zestaw we flocie
+
+
+def test_sprawdz_cli_loguje_typ_bledu_zamiast_cichego_none(monkeypatch):
+    """Sesja próbna, która pada (np. program trzyma odpowiedzi ACP w buforze i `initialize` nie dochodzi), zostawia
+    w dzienniku typ wyjątku; treść (wyjście programu) nie idzie do dziennika."""
+    import types
+    pp = types.SimpleNamespace(sprawdz=lambda _t: (_ for _ in ()).throw(TimeoutError("wyjście programu SEKRET")))
+    monkeypatch.setitem(sys.modules, "providers", types.SimpleNamespace(get_provider_profile=lambda _p: pp))
+    logi = []
+    assert MZ.sprawdz_cli("agy-acp", log=logi.append) is None
+    assert logi == ["jarvo-hq: mózg: sesja próbna agy-acp: TimeoutError"]
+    pp.sprawdz = lambda _t: ["gemini-4-neon"]
+    assert MZ.sprawdz_cli("agy-acp", log=logi.append) == ["gemini-4-neon"] and len(logi) == 1

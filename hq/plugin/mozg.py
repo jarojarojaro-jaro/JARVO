@@ -405,14 +405,21 @@ def narzedzia() -> list[dict]:
     return sorted(wynik, key=lambda d: d["nazwa"].lower())
 
 
-def sprawdz_cli(pid: str) -> list[str] | None:
-    """Krótka sesja ACP programu (`session/new`, bez generowania, fetch_models profilu Hermesa): modele albo None, gdy
-    program nie wstaje albo nie jest zalogowany. Program sam pilnuje swoich poświadczeń; nie czytamy ich."""
+def sprawdz_cli(pid: str, log: Callable[[str], None] | None = None) -> list[str] | None:
+    """Krótka sesja ACP programu (`session/new`, bez generowania; `sprawdz` profilu z wtyczki jarvo-dostawcy, inaczej
+    fetch_models Hermesa): modele albo None, gdy program nie wstaje albo nie jest zalogowany. Powód porażki idzie do
+    `log` (sam typ wyjątku: treść mogłaby nieść wyjście programu). Poświadczeń programu nie czytamy."""
     try:
         from providers import get_provider_profile  # noqa: PLC0415
         pp = get_provider_profile(pid)
-        return pp.fetch_models(timeout=30.0) if pp is not None else None
-    except Exception:
+        if pp is None:
+            return None
+        if hasattr(pp, "sprawdz"):
+            return pp.sprawdz(30.0)
+        return pp.fetch_models(timeout=30.0)
+    except Exception as e:
+        if log is not None:
+            log(f"jarvo-hq: mózg: sesja próbna {pid}: {type(e).__name__}")
         return None
 
 

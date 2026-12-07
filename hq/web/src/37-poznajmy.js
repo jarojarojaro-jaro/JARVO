@@ -327,9 +327,16 @@ function KartaMozgu({ gotowe, pozniej, wejscie }) {
   useEffect(() => {
     let stop = false;
     api.kluczDostawcy().then((r) => { if (!stop) setLista(r); }, () => { if (!stop) setLista({ dostawcy: [], przedrostki: [] }); });
-    // programy z subskrypcją osobno: próba startuje każdy program (do kilkunastu sekund), lista kluczy nie czeka
-    api.mozgNarzedzia().then((r) => { if (!stop) setNarzedzia(r.narzedzia || []); }, () => {});
-    return () => { stop = true; };
+    // programy z subskrypcją: panel sprawdza je w tle; dopóki pierwszej próby nie ma (`sprawdzam`), pytamy co 3 s,
+    // a kupon pokazuje się, gdy wynik dojdzie
+    let t = 0;
+    const narz = () => api.mozgNarzedzia().then((r) => {
+      if (stop) return;
+      setNarzedzia(r.narzedzia || []);
+      if (r.sprawdzam) t = setTimeout(narz, 3000);
+    }, () => {});
+    narz();
+    return () => { stop = true; clearTimeout(t); };
   }, []);
   const opcja = (t, tytul, opis) => html`<button type="button" class=${cx("j-poz-kupon", tryb === t && "is-wybrany")}
       aria-pressed=${tryb === t} ref=${t === "chatgpt" && !tryb ? wejscie : undefined} onClick=${() => setTryb(t)}>

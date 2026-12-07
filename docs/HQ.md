@@ -1235,8 +1235,10 @@ innych kanałów etap 6.
     strony po wysłaniu.
   - **Własne narzędzie z subskrypcją** (kupon tylko, gdy coś działa): program zalogowany na tym komputerze, którego
     Hermes używa jako modelu przez ACP (dostawca `auth_type: external_process`: wbudowany `copilot-acp` i `agy-acp`
-    (`agyr acp`), `omp-acp` (`omp acp`) z wtyczki modeli `jarvo-dostawcy`, `dostawcy/plugin`). `GET /app/mozg/narzedzia`
-    pokazuje zainstalowane po udanej sesji próbnej (`session/new`, bez generowania, pamięć 5 min), `POST /app/mozg/cli`
+    (`agy acp`, konto główne: `agyr` trzyma wyjście agy w buforze do końca procesu, więc ACP przez niego nie działa),
+    `omp-acp` (`omp acp`) z wtyczki modeli `jarvo-dostawcy`, `dostawcy/plugin`). `GET /app/mozg/narzedzia` od ręki
+    oddaje wynik ostatniej sesji próbnej (`session/new`, bez generowania) robionej w tle przy starcie panelu, co 5 min
+    i po podłączeniu (`sprawdzam: true`, dopóki pierwszej nie ma; karta pyta wtedy co 3 s), `POST /app/mozg/cli`
     sprawdza jeszcze raz i przełącza flotę na model domyślny programu. Poświadczeń programu nikt nie czyta.
   - Ta sama karta stoi w **Ustawieniach › Model** („Mózg floty”, pakiet `poznajmy`, bez „Zrobię to później”).
   - W chwili podłączenia (którąkolwiek drogą, też w innej karcie: gotowość co 5 s) Jarvo mówi „Mam mózg. Zaczynam

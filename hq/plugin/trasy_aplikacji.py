@@ -17,8 +17,9 @@
 - `POST /app/glos/przygotuj` `{teksty, glos, tempo, jezyk}` → 202 `{w_kolejce}`: stałe kwestie rozmowy w tle.
 - `GET /app/klucz`: dostawcy do karty „Mózg” `{dostawcy: [{id, nazwa, rejestracja}], przedrostki: [[przedrostek, id]]}`
   z rejestru Hermesa (mozg.katalog, tylko dostawcy z modelem dla floty); `GET /app/mozg/narzedzia`: `{narzedzia: [{id,
-  nazwa, opis, polecenie}]}`, programy z subskrypcją, których Hermes używa jako modelu (mozg.narzedzia po udanej sesji
-  próbnej, pamięć 5 min).
+  nazwa, opis, polecenie}], sprawdzam}`, programy z subskrypcją, których Hermes używa jako modelu (mozg.narzedzia po
+  udanej sesji próbnej). Próby idą w tle przy starcie panelu, co 5 min i po `POST /app/mozg/cli`; trasa oddaje ostatni
+  wynik od ręki, `sprawdzam: true` = pierwszej próby jeszcze nie ma.
 - `POST /app/klucz` `{klucz, dostawca?}`: mózg z karty „Mózg” pierwszego spotkania (mozg.py): dostawca wybrany z listy
   albo zgadnięty po przedrostku, sprawdzenie u dostawcy, zapis do głównego `.env`, rozdanie agentom, przełączenie floty
   na zestaw dostawcy; odpowiedź `{dostawca, nazwa, gotowosc}`. Błędy: 422 `nieznany_klucz` / `nieznany_dostawca` /
@@ -46,7 +47,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-import time
+import threading
 from typing import Any, Callable, Literal
 
 from fastapi import Request
@@ -54,6 +55,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import Field
 
 PODPOWIEDZ_WZOR = re.compile(r"^pd_[0-9a-f]{21}$")
+NARZEDZIA_S = 300.0                                  # próby programów z subskrypcją w tle co 5 min
 UPLOAD_MAX = 52_428_800
 
 
@@ -340,21 +342,30 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         _w, got = await asyncio.to_thread(gotowosc.calosc)
         return {"dostawca": wynik["dostawca"], "nazwa": wynik["nazwa"], "gotowosc": got}
 
-    narzedzia_pamiec: dict = {}
+    # programy z subskrypcją: próby w tle (start panelu, potem co NARZEDZIA_S i po każdym POST /app/mozg/cli), bo każda
+    # startuje program; trasa oddaje ostatni wynik od ręki, `sprawdzam` = pierwszej próby jeszcze nie ma
+    narzedzia_stan: dict = {"lista": [], "gotowe": False}
+    budzik = threading.Event()
 
-    def _narzedzia() -> list[dict]:
-        """Programy z subskrypcją, których Hermes naprawdę używa jako modelu: zainstalowane i po udanej sesji próbnej
-        (m.mozg.sprawdz_cli); wynik żyje 5 min, bo próba to start programu."""
-        teraz = time.monotonic()
-        if narzedzia_pamiec.get("do", 0) > teraz:
-            return narzedzia_pamiec["lista"]
+    def _sprawdz_narzedzia() -> None:
         from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
         kandydaci = m.mozg.narzedzia()
         with ThreadPoolExecutor(max_workers=max(1, len(kandydaci))) as pula:   # próby razem: każdy program startuje
-            wyniki = list(pula.map(lambda n: m.mozg.sprawdz_cli(n["id"]), kandydaci))
-        lista = [n for n, w in zip(kandydaci, wyniki) if w is not None]
-        narzedzia_pamiec.update(lista=lista, do=teraz + 300)
-        return lista
+            wyniki = list(pula.map(lambda n: m.mozg.sprawdz_cli(n["id"], log=log), kandydaci))
+        narzedzia_stan.update(lista=[n for n, w in zip(kandydaci, wyniki) if w is not None], gotowe=True)
+
+    def _proby_w_tle() -> None:
+        while True:
+            budzik.clear()
+            try:
+                _sprawdz_narzedzia()
+            except Exception as e:                    # zły rejestr nie zatrzymuje pętli
+                log(f"jarvo-hq: mózg: próby narzędzi: {type(e).__name__}")
+                narzedzia_stan["gotowe"] = True
+            budzik.wait(NARZEDZIA_S)
+
+    if mozg is not None:
+        threading.Thread(target=_proby_w_tle, name="jarvo-mozg-narzedzia", daemon=True).start()
 
     @trasa("GET", "/app/klucz")
     @obsluga
@@ -373,10 +384,10 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
     @trasa("GET", "/app/mozg/narzedzia")
     @obsluga
     async def mozg_narzedzia(request: Request):
-        """Programy z subskrypcją, których Hermes naprawdę używa jako modelu (po udanej sesji próbnej)."""
+        """Programy z subskrypcją, których Hermes naprawdę używa jako modelu (ostatnia próba w tle, od ręki)."""
         tylko_ta_strona(request)
         _mozg()
-        return {"narzedzia": await asyncio.to_thread(_narzedzia)}
+        return {"narzedzia": list(narzedzia_stan["lista"]), "sprawdzam": not narzedzia_stan["gotowe"]}
 
     @trasa("POST", "/app/klucz")
     @obsluga
@@ -402,14 +413,17 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         body = await trasy.czytaj_cialo(request, CliBody, maks=256)
         _mozg()
         nazwa = next((n["nazwa"] for n in await asyncio.to_thread(m.mozg.narzedzia) if n["id"] == body.dostawca), "")
-        async with zamek_mozgu:
-            try:
-                wynik = await asyncio.to_thread(_wywolaj_mozg, m.mozg.podlacz_cli, pid=body.dostawca,
-                                                lista=m.mozg.narzedzia, sprawdz=m.mozg.sprawdz_cli)
-            except m.mozg.BladMozgu as e:
-                log(f"jarvo-hq: mózg: cli {body.dostawca[:40]}: {e.kod}")
-                raise _blad_mozgu(e.kod, nazwa) from None
-        narzedzia_pamiec.clear()
+        try:
+            async with zamek_mozgu:
+                try:
+                    wynik = await asyncio.to_thread(_wywolaj_mozg, m.mozg.podlacz_cli, pid=body.dostawca,
+                                                    lista=m.mozg.narzedzia,
+                                                    sprawdz=lambda pid: m.mozg.sprawdz_cli(pid, log=log))
+                except m.mozg.BladMozgu as e:
+                    log(f"jarvo-hq: mózg: cli {body.dostawca[:40]}: {e.kod}")
+                    raise _blad_mozgu(e.kod, nazwa) from None
+        finally:
+            budzik.set()                              # stan programu mógł się zmienić: lista na nowo w tle
         return await _po_podlaczeniu(wynik)
 
     @trasa("POST", "/app/mozg/chatgpt")
