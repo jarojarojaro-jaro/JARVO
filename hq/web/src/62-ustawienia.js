@@ -11,6 +11,8 @@ Object.assign(SLOWNIK.pl, {
   "zespol.agenci": "Agenci", "zespol.napisz": "Napisz", "zespol.napisz_do": "Napisz do: {agent}",
   "ust.rozmowcy": "Rozmówcy", "ust.rozmowcy_opis": "Stałe rozmowy z lewej kolumny.",
   "ust.model": "Model", "ust.model_opis": "Klucze dostawców i modele, na których pracują agenci.",
+  "ust.mozg": "Mózg floty", "ust.mozg_opis": "Konto ChatGPT, klucz API dowolnego dostawcy albo własne narzędzie z subskrypcją. Cała flota przejdzie na wybrany model.",
+  "ust.mozg_gotowy": "Gotowe: flota pracuje teraz na {nazwa}.",
   "ust.telegram": "Telegram", "ust.telegram_opis": "Tematy rozmówców w grupie Jarvo. Odpowiedź w temacie trafia do tej samej rozmowy co w panelu.",
   "ust.powiadomienia": "Powiadomienia", "ust.powiadomienia_opis": "Gdy rozmówca czeka na Ciebie albo kończy długą pracę.",
   "ust.dostep": "Dostęp", "ust.dostep_opis": "Panel w sieci prywatnej (Tailscale): adres i stan nasłuchu.",
@@ -60,6 +62,8 @@ Object.assign(SLOWNIK.en, {
   "zespol.agenci": "Agents", "zespol.napisz": "Write", "zespol.napisz_do": "Write to: {agent}",
   "ust.rozmowcy": "Partners", "ust.rozmowcy_opis": "Standing conversations from the left column.",
   "ust.model": "Model", "ust.model_opis": "Provider keys and the models the agents work on.",
+  "ust.mozg": "Fleet brain", "ust.mozg_opis": "A ChatGPT account, an API key of any provider or your own tool with a subscription. The whole fleet moves to the chosen model.",
+  "ust.mozg_gotowy": "Done: the fleet now works on {nazwa}.",
   "ust.telegram": "Telegram", "ust.telegram_opis": "Partner topics in the Jarvo group. A reply in a topic lands in the same conversation as in the panel.",
   "ust.powiadomienia": "Notifications", "ust.powiadomienia_opis": "When a partner is waiting for you or finishes long work.",
   "ust.dostep": "Access", "ust.dostep_opis": "Panel on your private network (Tailscale): address and listener state.",
@@ -326,8 +330,11 @@ function SekcjaRozmowcy() {
     ${tg && html`<p class="j-sz-uwaga">${T("ust.lustro_opis")}</p>`}`;
 }
 
-// Model: Klucze i Modele (osadzone strony Hermesa); klasaBledu (15-os.js) prowadzi tu z błędu klucza albo modelu
+// Model: Klucze i Modele (osadzone strony Hermesa) i karta „Mózg floty” (ta sama co w pierwszym spotkaniu, pakiet
+// „poznajmy”: ChatGPT, klucz API dowolnego dostawcy Hermesa, własne narzędzie z subskrypcją); klasaBledu (15-os.js)
+// prowadzi tu z błędu klucza albo modelu
 function SekcjaModel({ pod, idz, zamknij }) {
+  const [mozg, setMozg] = useState(null);
   if (OSADZONE[pod]) {
     return html`<div class="j-sz-osadzona">
       <div class="j-sz-pasek"><button type="button" class="j-link" onClick=${() => idz("model")}>
@@ -339,6 +346,11 @@ function SekcjaModel({ pod, idz, zamknij }) {
     <div class="j-karta">
       ${["klucze", "modele"].map((p) => html`<${Wiersz} key=${p} ikona=${p === "klucze" ? "plug" : "cpu"} tytul=${T(`szuflada.${p}`)} opis=${T(`szuflada.${p}_opis`)}>
         <${Przycisk} maly data-pod=${p} onClick=${() => idz("model", p)}>${T("ui.otworz")}</${Przycisk}></${Wiersz}>`)}
+    </div>
+    <div class="j-karta" data-mozg-floty="">
+      <${Wiersz} ikona="cpu" tytul=${T("ust.mozg")} opis=${T("ust.mozg_opis")}/>
+      ${mozg ? html`<p class="j-sz-uwaga" role="status">${T("ust.mozg_gotowy", { nazwa: mozg.nazwa })}</p>`
+        : html`<${Leniwy} pakiet="poznajmy" nazwa="KartaMozgu" gotowe=${setMozg} zastepczy=${html`<${Spinner}/>`}/>`}
     </div>`;
 }
 

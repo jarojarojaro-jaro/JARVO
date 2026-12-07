@@ -908,6 +908,7 @@ PRYWATNY_NUMER_PLIK = "prywatny-numer.json"   # obok wtyczki zgód: agenci z `pr
 SESJE_PLUGIN = "jarvo-sesje"           # skrzynki sesji zewnętrznych (sesje/plugin): host i każdy profil, tylko natywnie
 PULPIT_PLUGIN = "jarvo-pulpit"         # narzędzie `pulpit` (pulpit/plugin) dla agentów z `pulpit: true`, tylko natywnie
 PRZEGLADARKA_PLUGIN = "jarvo-przegladarka"   # wyniki browser_* i browser_vault_new_login (komputer/przegladarka_plugin): każdy profil
+DOSTAWCY_PLUGIN = "jarvo-dostawcy"     # dostawcy modeli agy-acp, omp-acp (dostawcy/plugin): host i każdy profil
 TOOLSET_PULPIT = "pulpit"
 # czas zadania jarvo_wiedza (s): kompilacja jednego szkicu na deepseek-v4.1-flash trwa ok. 20–25 s, wyciąg z długiej
 # rozmowy dłużej; domyślne 30 s Hermesa po przekroczeniu wyłącza dostawcę na 10 min (pomiar 2026-11-07)
@@ -1658,6 +1659,13 @@ def main(argv: list[str] | None = None) -> int:
         remove_tree(pr)
     shutil.copytree(fl.REPO_ROOT / "komputer" / "przegladarka_plugin", pr, ignore=COPY_IGNORE)
     print(f"✓ plugins/{KOMPUTER_PLUGIN}: agenci z Komputerem: {', '.join(a.name for a in fleet.active() if a.komputer) or 'brak'}")
+    # własne narzędzia z subskrypcją (dostawcy/plugin: agy-acp, omp-acp jako dostawcy Hermesa typu CLI przez ACP); to
+    # wtyczka rodzaju `model-provider`, więc Hermes czyta ją sam z <HERMES_HOME>/plugins (bez plugins.enabled)
+    dp = out / "plugins" / DOSTAWCY_PLUGIN
+    if dp.exists():
+        remove_tree(dp)
+    shutil.copytree(fl.REPO_ROOT / "dostawcy" / "plugin", dp, ignore=COPY_IGNORE)
+    print(f"✓ plugins/{DOSTAWCY_PLUGIN}: dostawcy agy-acp i omp-acp (program z subskrypcją przez ACP)")
     # tryby zgód (zgody/README.md, docs/NATYWNIE.md (d)): tylko natywnie; w kontenerze zgody jak dziś (approvals.mode)
     zp = out / "plugins" / ZGODY_PLUGIN
     sp = out / "plugins" / SESJE_PLUGIN

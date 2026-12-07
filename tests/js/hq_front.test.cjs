@@ -889,26 +889,31 @@ test("kwestiePoznania mózg: zapis, brak mózgu, start pierwszej sesji; teksty k
     T.wymus = jezyk;
     for (const k of ["mam_mozg", "otwieram", "etykieta", "mozg_wybor", "ponow", "chatgpt_zaloguj", "chatgpt_jak", "chatgpt_krok1",
       "chatgpt_otworz", "chatgpt_krok2", "chatgpt_kopiuj", "chatgpt_skopiowane", "chatgpt_czekam", "chatgpt_laczy", "chatgpt_wygasl",
-      "chatgpt_blad", "klucz_etykieta", "klucz_przyklad", "klucz_podlacz", "klucz_nieznany", "klucz_brak"])
+      "chatgpt_blad", "klucz_etykieta", "klucz_przyklad", "klucz_podlacz", "klucz_nieznany", "klucz_brak", "klucz_dostawca",
+      "klucz_wybierz", "kupon_cli", "kupon_cli_o", "cli_jak", "cli_dziala"])
       assert.ok(!/^poz\./.test(T(`poz.${k}`)), `${jezyk} poz.${k}`);
     assert.ok(!/\{/.test(T("poz.klucz_sprawdzam", { nazwa: "OpenAI" })), jezyk);
+    assert.ok(!/\{/.test(T("poz.cli_podlacz", { nazwa: "agy" }) + T("poz.cli_sprawdzam", { nazwa: "agy" })), jezyk);
     assert.ok(/ jarvo rutyny off\.$/.test(T("poz.rutyny")) && !/[—–]/.test(T("poz.rutyny")), `${jezyk} poz.rutyny`);   // jedno zdanie o rutynach
     for (const k of ["model_sesja", "pierwsza", "pierwsza_zacznij", "pierwsza_nie"]) assert.ok(!/^gotowosc\./.test(T(`gotowosc.${k}`)), `${jezyk} gotowosc.${k}`);
   }
   T.wymus = "pl";
 });
 
-test("Poznanie.dostawca: jak mozg.rozpoznaj na serwerze (przedrostek, kształt)", () => {
+test("Poznanie.dostawca: przedrostki z serwera (mozg.PRZEDROSTKI), od najdłuższego, kształt jak mozg.KLUCZ_RE", () => {
   const x = (n) => "x".repeat(n);
-  eq(Poznanie.dostawca(`sk-or-v1-${x(40)}`), "OpenRouter");
-  eq(Poznanie.dostawca(`sk-ant-api03-${x(40)}`), "Anthropic");
-  eq(Poznanie.dostawca(`sk-proj-${x(40)}`), "OpenAI");
-  eq(Poznanie.dostawca(`  sk-${x(30)}\n`), "OpenAI");
-  eq(Poznanie.dostawca("sk-krotki"), null);
-  eq(Poznanie.dostawca(`AIza${x(35)}`), null);
-  eq(Poznanie.dostawca(`sk-${x(20)} ${x(20)}`), null);
-  eq(Poznanie.dostawca(`sk-${x(400)}`), null);
-  eq(Poznanie.dostawca(""), null);
+  const P = [["sk-or-", "openrouter"], ["sk-ant-", "anthropic"], ["AIza", "gemini"], ["sk-", "openai-api"]];
+  eq(Poznanie.dostawca(`sk-or-v1-${x(40)}`, P), "openrouter");
+  eq(Poznanie.dostawca(`sk-ant-api03-${x(40)}`, P), "anthropic");
+  eq(Poznanie.dostawca(`sk-proj-${x(40)}`, P), "openai-api");
+  eq(Poznanie.dostawca(`  sk-${x(30)}\n`, P), "openai-api");
+  eq(Poznanie.dostawca(`AIza${x(35)}`, P), "gemini");
+  eq(Poznanie.dostawca(`AIza${x(35)}`), null);                 // bez listy z serwera nic nie zgadujemy
+  eq(Poznanie.dostawca(`ds${x(30)}`, P), null);                // bez przedrostka: właściciel wybiera z listy
+  eq(Poznanie.dostawca("sk-krotki", P), null);
+  eq(Poznanie.dostawca(`sk-${x(20)} ${x(20)}`, P), null);
+  eq(Poznanie.dostawca(`sk-${x(400)}`, P), null);
+  eq(Poznanie.dostawca("", P), null);
 });
 
 test("Aktualizacje: trasa z dniem i rodzajem, dni kalendarza, kolory rodzajów, cytat do odpowiedzi", () => {

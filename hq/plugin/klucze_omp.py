@@ -1,5 +1,6 @@
 """Klucz API dla jednej sesji omp z panelu (docs/HQ.md „Klucz API dla sesji omp”): „Dodaj model” w rozmowie z rozmówcą
-na omp (Operator, Kernel) dodaje klucz tej sesji, nie flocie Hermesa.
+na omp (Operator, Kernel) dodaje klucz tej sesji, nie flocie Hermesa, albo loguje omp subskrypcją (`/omp/logowania`,
+Logowanie i SUBSKRYPCJE niżej; logowanie omp jest wspólne dla wszystkich jego sesji).
 
 `POST /omp/klucze` `{sesja, dostawca, klucz, url?, nazwa?}` (tylko panel, ochrona zapisu `ochrona.Trasa`):
 
@@ -310,13 +311,181 @@ def zapisz(*, dane: Path, sesja: str, p: dict[str, str], klucz: str, odpowiedz: 
     return {"dostawca": p["dostawca"], "dostawca_omp": p["omp"], "zmienna": p["zmienna"], "models_yml": yml is not None}
 
 
+# ---------------------------------------------------------------------------------------------- logowanie subskrypcją
+
+# Logowania omp, które da się skończyć z telefonu przez `omp --mode rpc` (omp://rpc.md „Login”: `open_url`, potem
+# zwykłe pole `input`), sprawdzone 7.12 na omp 19.4.8: link i kod do wklejenia (Anthropic) albo kod urządzenia
+# (ChatGPT, xAI, Kimi), Cursor czeka na stronie. GitHub Copilot pyta o domenę przed linkiem, a RPC tego nie
+# przepuszcza („requires interactive prompts”); Google ma w omp tylko klucz API i przejęcie logowania agy.
+SUBSKRYPCJE: dict[str, dict[str, str]] = {
+    "anthropic": {"nazwa": "Claude (Pro, Max)", "sposob": "wklej"},
+    "openai-codex-device": {"nazwa": "ChatGPT (Plus, Pro)", "sposob": "kod"},
+    "xai-oauth": {"nazwa": "Grok (SuperGrok, X Premium+)", "sposob": "kod"},
+    "kimi-code-global": {"nazwa": "Kimi Code", "sposob": "kod"},
+    "cursor": {"nazwa": "Cursor", "sposob": "strona"},
+}
+LOGOWANIE_S = 660.0                                  # omp czeka na wklejony kod do 10 min
+KOD_RE = re.compile(r"\b([A-Z0-9]{4,}(?:-[A-Z0-9]{3,})+)\b")
+
+
+def argumenty_rpc(program: str) -> list[str]:
+    """omp w trybie RPC bez sesji i bez narzędzi: tylko lista logowań i samo logowanie (zapis w magazynie omp)."""
+    return [program, "--mode", "rpc", "--no-ui", "--no-session", "--no-tools", "--no-extensions", "--no-skills",
+            "--no-lsp"]
+
+
+class Logowanie:
+    """Jeden przebieg `login` w osobnym procesie `omp --mode rpc`. Stan: etap laczy | link | wklej | gotowe | blad,
+    `url` (strona logowania), `kod` (kod urządzenia z instrukcji), `instrukcje`, `postep`, `komunikat`. Wklejona
+    wartość idzie tylko do stdin omp; nie trafia do stanu, odpowiedzi ani dziennika."""
+
+    def __init__(self, program: str, dostawca: str, *, utajnij: Callable[[str], str], cwd: str | None = None,
+                 po_sukcesie: Callable[[], None] | None = None):
+        import subprocess
+        import threading
+        import uuid
+
+        self.id, self.dostawca, self.utajnij, self.po_sukcesie = uuid.uuid4().hex[:16], dostawca, utajnij, po_sukcesie
+        self.stan: dict[str, Any] = {"etap": "laczy", "url": "", "kod": "", "instrukcje": "", "postep": "",
+                                     "komunikat": "", "prosba": ""}
+        self._zamek, self._pytanie = threading.Lock(), None
+        self.proc = subprocess.Popen(argumenty_rpc(program), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                                     bufsize=1, cwd=cwd or tempfile.gettempdir(), start_new_session=True)
+        self._wyslij({"id": "login", "type": "login", "providerId": dostawca})
+        self._zegar = threading.Timer(LOGOWANIE_S, lambda: self.przerwij("Minął czas na zalogowanie."))
+        self._zegar.daemon = True
+        self._zegar.start()
+        threading.Thread(target=self._czytaj, name=f"omp-login-{dostawca}", daemon=True).start()
+
+    def _wyslij(self, ramka: dict) -> None:
+        try:
+            self.proc.stdin.write(json.dumps(ramka) + "\n")
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            pass
+
+    def _ustaw(self, **z) -> None:
+        with self._zamek:
+            self.stan.update(z)
+
+    def widok(self) -> dict:
+        with self._zamek:
+            return {"id": self.id, "dostawca": self.dostawca, **self.stan}
+
+    def koniec(self) -> bool:
+        return self.stan["etap"] in ("gotowe", "blad")
+
+    def _czytaj(self) -> None:
+        for linia in self.proc.stdout:
+            try:
+                r = json.loads(linia)
+            except ValueError:
+                continue
+            if not isinstance(r, dict):
+                continue
+            if r.get("type") == "extension_ui_request":
+                metoda = r.get("method")
+                if metoda == "open_url":
+                    instr = str(r.get("instructions") or "")[:400]
+                    kod = KOD_RE.search(instr)
+                    self._ustaw(etap="link", url=str(r.get("url") or "")[:4000], instrukcje=instr,
+                                kod=kod.group(1) if kod else "")
+                elif metoda == "notify":
+                    self._ustaw(postep=str(r.get("message") or "")[:300])
+                elif metoda == "input":
+                    with self._zamek:
+                        self._pytanie = str(r.get("id") or "")
+                        self.stan.update(etap="wklej", prosba=str(r.get("title") or "")[:200])
+            elif r.get("type") == "response" and r.get("command") == "login":
+                if r.get("success"):
+                    self._ustaw(etap="gotowe", komunikat="")
+                    if self.po_sukcesie is not None:
+                        try:
+                            self.po_sukcesie()
+                        except Exception:
+                            pass
+                else:
+                    self._ustaw(etap="blad", komunikat=self.utajnij(str(r.get("error") or "")[:300]))
+                self._zakoncz()
+                return
+        if not self.koniec():
+            self._ustaw(etap="blad", komunikat="omp zakończył się przed końcem logowania.")
+        self._zakoncz()
+
+    def wklej(self, wartosc: str) -> bool:
+        """Odpowiedź na prośbę omp (kod albo adres strony po zalogowaniu); False = omp o nic nie prosi."""
+        with self._zamek:
+            pytanie, self._pytanie = self._pytanie, None
+            if not pytanie:
+                return False
+            self.stan.update(etap="link", prosba="")
+        self._wyslij({"type": "extension_ui_response", "id": pytanie, "value": wartosc})
+        return True
+
+    def przerwij(self, komunikat: str = "Logowanie przerwane.") -> None:
+        if not self.koniec():
+            self._ustaw(etap="blad", komunikat=komunikat)
+        self._zakoncz()
+
+    def _zakoncz(self) -> None:
+        self._zegar.cancel()
+        try:
+            self.proc.stdin.close()
+        except (OSError, ValueError):
+            pass
+        if self.proc.poll() is None:
+            try:
+                self.proc.terminate()
+                self.proc.wait(timeout=5)
+            except Exception:
+                self.proc.kill()
+
+
+def dostawcy_logowania(program: str, czas_s: float = 30.0) -> list[dict]:
+    """Logowania subskrypcją z SUBSKRYPCJE, które ten omp zna (`get_login_providers`), ze stanem `zalogowany`."""
+    import subprocess
+    import threading
+
+    wejscie = json.dumps({"id": "lista", "type": "get_login_providers"}) + "\n"
+    p = subprocess.Popen(argumenty_rpc(program), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                         cwd=tempfile.gettempdir(), start_new_session=True)
+    straz = threading.Timer(czas_s, p.kill)              # omp, który nic nie odpowie, nie trzyma trasy
+    straz.daemon = True
+    straz.start()
+    try:
+        p.stdin.write(wejscie)
+        p.stdin.flush()
+        for linia in p.stdout:
+            try:
+                r = json.loads(linia)
+            except ValueError:
+                continue
+            if isinstance(r, dict) and r.get("type") == "response" and r.get("command") == "get_login_providers":
+                znane = {x.get("id"): x for x in (r.get("data") or {}).get("providers") or [] if isinstance(x, dict)}
+                return [{"id": i, "nazwa": s["nazwa"], "sposob": s["sposob"],
+                         "zalogowany": bool(znane[i].get("authenticated"))}
+                        for i, s in SUBSKRYPCJE.items() if i in znane and znane[i].get("available", True)]
+        return []
+    finally:
+        straz.cancel()
+        try:
+            p.stdin.close()
+        except OSError:
+            pass
+        p.kill()
+        p.wait(timeout=5)
+
+
 # ---------------------------------------------------------------------------------------------- trasa
 
 def dolacz(router, *, trasy, omp, dane: Path, utajnij: Callable[[str], str], log: Callable[[str], None] | None = None,
            models_yml: Path | None = None, otworz: Callable[..., Any] | None = None, dom: Path | None = None,
            okna: Callable[[str], int] | None = None, po_zapisie: Callable[[str], None] | None = None) -> list[str]:
-    """`POST /omp/klucze` na routerze wtyczki (`trasy`: trasy_rozmow, `omp`: omp_sesje). `otworz`: urlopen (testy:
-    atrapa), `okna`: id modelu Anthropic → okno z katalogu omp, `po_zapisie(sesja)`: odśwież katalog modeli sesji."""
+    """`POST /omp/klucze` i logowanie subskrypcją `/omp/logowania` na routerze wtyczki (`trasy`: trasy_rozmow, `omp`:
+    omp_sesje, program przez `omp.program_omp()`). `otworz`: urlopen (testy: atrapa), `okna`: id modelu Anthropic →
+    okno z katalogu omp, `po_zapisie(sesja)`: odśwież katalog modeli sesji (po logowaniu: każdej sesji omp)."""
     log = log or (lambda _m: None)
     Blad = trasy.BladTrasy
 
@@ -358,4 +527,118 @@ def dolacz(router, *, trasy, omp, dane: Path, utajnij: Callable[[str], str], log
             po_zapisie(wynik["sesja"])
         return {"wynik": wynik}
 
-    return ["POST /omp/klucze"]
+    # ------------------------------------------------------------------------------------ logowanie subskrypcją
+    # GET /omp/logowania: {dostawcy: [{id, nazwa, sposob, zalogowany}], trwa: stan bieżącego logowania albo null};
+    # POST /omp/logowania {dostawca}: start (odpowiedź po linku albo błędzie, najwyżej ~20 s); GET /omp/logowania/{id}:
+    # stan; POST /omp/logowania/{id}/kod {kod}: wklejony kod albo adres strony; DELETE /omp/logowania/{id}: przerwij.
+    # Logowanie omp jest jedno dla wszystkich jego sesji (Operator, Kernel): zapis w magazynie omp na tym komputerze.
+    stan: dict[str, Any] = {"biezace": None, "lista": None, "do": 0.0}
+
+    class LogowanieBody(trasy._Model):
+        dostawca: str = Field(..., pattern=r"^[a-z0-9][a-z0-9.-]{0,40}$")
+
+    class KodBody(trasy._Model):
+        kod: str = Field(..., min_length=1, max_length=4000)
+
+    def _tylko_panel(request: Request):
+        skad = (request.headers.get("sec-fetch-site") or "").strip().lower()
+        if skad and skad not in trasy.ODCZYT_ZRODLA:
+            return trasy.blad(403, "csrf", "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.",
+                              "Read refused: the request did not come from the Jarvo dashboard.")
+        return None
+
+    def _program() -> str:
+        p = omp.program_omp()
+        if not p:
+            raise BladKlucza(503, "brak_omp", "Na tym komputerze nie ma programu omp.", "omp is not installed here.")
+        return p
+
+    def _po_logowaniu() -> None:
+        stan["do"] = 0.0
+        if po_zapisie is not None:
+            for w in omp.wpisy(dane, dom).values():
+                if not w.blad:
+                    po_zapisie(w.klucz)
+
+    def _lista() -> list[dict]:
+        import time
+        if stan["lista"] is None or stan["do"] < time.monotonic():
+            stan["lista"], stan["do"] = dostawcy_logowania(_program()), time.monotonic() + 60
+        return stan["lista"]
+
+    def _biezace(lid: str) -> Logowanie:
+        b = stan["biezace"]
+        if b is None or b.id != lid:
+            raise BladKlucza(404, "brak_logowania", "To logowanie już się skończyło. Zacznij od nowa.",
+                             "This sign-in has ended. Start again.")
+        return b
+
+    def _odp(fn):
+        async def owiniete(*a, **kw):
+            try:
+                return await fn(*a, **kw)
+            except Blad as e:
+                return trasy.blad(e.status, e.kod, e.komunikat, e.komunikat_en)
+            except BladKlucza as e:
+                return trasy.blad(e.status, e.kod, utajnij(e.pl), utajnij(e.en))
+        import functools
+        return functools.wraps(fn)(owiniete)
+
+    @router.api_route("/omp/logowania", methods=["GET"])
+    @_odp
+    async def logowania(request: Request):
+        if (odmowa := _tylko_panel(request)) is not None:
+            return odmowa
+        b = stan["biezace"]
+        return {"dostawcy": await asyncio.to_thread(_lista), "trwa": b.widok() if b and not b.koniec() else None}
+
+    @router.api_route("/omp/logowania", methods=["POST"])
+    @_odp
+    async def logowanie_start(request: Request):
+        b = await trasy.czytaj_cialo(request, LogowanieBody, maks=256)
+        if b.dostawca not in SUBSKRYPCJE:
+            raise BladKlucza(422, "zly_dostawca", "Tego logowania nie da się zrobić z panelu.",
+                             "This sign-in cannot be done from the dashboard.")
+        stare = stan["biezace"]
+        if stare is not None and not stare.koniec():
+            stare.przerwij("Zaczęto inne logowanie.")
+        nowe = stan["biezace"] = await asyncio.to_thread(Logowanie, _program(), b.dostawca, utajnij=utajnij,
+                                                         po_sukcesie=_po_logowaniu)
+        log(f"jarvo-hq: logowanie omp {b.dostawca}: start")
+        for _ in range(80):                           # link albo kod urządzenia przychodzi zwykle w 1–5 s
+            if nowe.stan["etap"] != "laczy":
+                break
+            await asyncio.sleep(0.25)
+        return nowe.widok()
+
+    @router.api_route("/omp/logowania/{lid}", methods=["GET"])
+    @_odp
+    async def logowanie_stan(request: Request, lid: str):
+        if (odmowa := _tylko_panel(request)) is not None:
+            return odmowa
+        w = _biezace(lid).widok()
+        if w["etap"] in ("gotowe", "blad"):
+            log(f"jarvo-hq: logowanie omp {w['dostawca']}: {w['etap']}")
+        return w
+
+    @router.api_route("/omp/logowania/{lid}/kod", methods=["POST"])
+    @_odp
+    async def logowanie_kod(request: Request, lid: str):
+        b = await trasy.czytaj_cialo(request, KodBody, maks=8192)
+        lg = _biezace(lid)
+        if not lg.wklej(b.kod.strip()):
+            raise BladKlucza(409, "bez_prosby", "omp teraz nie czeka na kod.", "omp is not waiting for a code now.")
+        for _ in range(40):                           # omp sprawdza kod u dostawcy: wynik zwykle po 1–3 s
+            if lg.stan["etap"] != "link":
+                break
+            await asyncio.sleep(0.25)
+        return lg.widok()
+
+    @router.api_route("/omp/logowania/{lid}", methods=["DELETE"])
+    @_odp
+    async def logowanie_przerwij(request: Request, lid: str):
+        await asyncio.to_thread(_biezace(lid).przerwij)
+        return {"ok": True}
+
+    return ["POST /omp/klucze", "GET /omp/logowania", "POST /omp/logowania", "GET /omp/logowania/{id}",
+            "POST /omp/logowania/{id}/kod", "DELETE /omp/logowania/{id}"]

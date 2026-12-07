@@ -1711,9 +1711,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 }
 .j-poz-pole { display: flex; flex-direction: column; gap: 6px; }
 .j-poz-e { font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--j-tekst-3); }
-.j-poz-pole :is(input, textarea) { width: 100%; padding: 10px 12px; border: 0; background: var(--j-wneka) !important; box-shadow: inset 0 0 0 1px var(--j-linia-2);
+.j-poz-pole :is(input, textarea, select) { width: 100%; padding: 10px 12px; border: 0; background: var(--j-wneka) !important; box-shadow: inset 0 0 0 1px var(--j-linia-2);
   color: inherit; font: 400 18px/1.4 var(--j-font-ui); resize: none; }
-.j-poz-pole :is(input, textarea):focus { box-shadow: inset 0 0 0 1px var(--j-linia-mocna); }
+.j-poz-pole :is(input, textarea, select):focus { box-shadow: inset 0 0 0 1px var(--j-linia-mocna); }
 .j-poz-rozpoznane { display: flex; flex-wrap: wrap; gap: 6px; }
 .j-poz-znacznik { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; box-shadow: inset 0 0 0 1px var(--j-link);
   color: var(--j-link); font: 400 11.5px var(--j-font-mono); }
@@ -3286,6 +3286,14 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-ko-w { margin: 0 16px; padding: 8px 10px; font-size: 12.5px; line-height: 1.45; color: var(--j-tekst); box-shadow: inset 2px 0 0 var(--j-tekst-2); }
 .j-ko-w.is-blad { color: var(--j-blad); background: var(--j-blad-tlo); box-shadow: inset 2px 0 0 var(--j-blad); }
 .j-wys.is-arkusz .j-ko-p input, .j-wys.is-arkusz .j-ko-p select, .j-wys.is-arkusz .j-ko-btn { height: 44px; font-size: 16px; }
+/* „Dodaj model” sesji omp: klucz API albo logowanie subskrypcją (wspólne dla wszystkich sesji omp) */
+.j-ko-tryby { display: flex; gap: 6px; margin: 0 16px; }
+.j-ko-tryby button { flex: 1; height: 32px; border: 0; background: var(--j-wneka); color: var(--j-tekst-2); font: 500 12px var(--j-font-ui); cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--j-linia); }
+.j-ko-tryby button[aria-pressed="true"] { color: var(--j-tekst); box-shadow: inset 0 0 0 1px var(--j-linia-mocna), inset 0 -2px 0 var(--j-tekst); }
+.j-ko-kod { margin: 0 16px; font: 700 24px var(--j-font-mono); letter-spacing: .1em; user-select: all; }
+.j-ko-zal { margin: 0 16px; display: flex; flex-direction: column; gap: 6px; }
+.j-ko-zal button { justify-content: space-between; }
 /* @@pakiet rdzen */
 /* przycisk „Na żywo” (41-na-zywo.js): stały w pasku pracy i przy pasku podagentów; ikona urządzenia, napis, nazwa
    telefonu, kropka; wciśnięty = okno otwarte; wąsko sama ikona z kropką */

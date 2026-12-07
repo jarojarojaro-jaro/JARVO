@@ -142,7 +142,8 @@ def zbuduj(build: Path) -> None:
     w = build / "plugins"
     _pisz(w / "jarvo-hq" / "dashboard" / "manifest.json", '{"name": "jarvo-hq"}\n')
     _pisz(w / "jarvo-hq" / "dashboard" / "plugin_api.py", "# panel\n")
-    for nazwa in ("jarvo-wiedza", "jarvo-komputer", "jarvo-przegladarka", "jarvo-zgody", "jarvo-sesje", "jarvo-pulpit"):
+    for nazwa in ("jarvo-wiedza", "jarvo-komputer", "jarvo-przegladarka", "jarvo-zgody", "jarvo-sesje", "jarvo-pulpit",
+                  "jarvo-dostawcy"):
         _pisz(w / nazwa / "plugin.yaml", f"name: {nazwa}\nversion: 0.1.0\n")
         _pisz(w / nazwa / "__init__.py", "def register(ctx):\n    pass\n")
     _pisz(build / "wiedza" / "fleet.json", json.dumps(
@@ -213,8 +214,8 @@ def test_pierwszy_przebieg_instaluje_flote(dwa_przebiegi):
     assert w["agenci"] == list(AGENCI)
     assert w["wtyczki"] == {n: "nowa" for n in install_fleet.WTYCZKI}
     rodzaj = "junction" if WINDOWS else "symlink"
-    assert w["dowiazania"] == {"jarvo": {"jarvo-wiedza": rodzaj, "jarvo-sesje": rodzaj},
-                               "jarvo-web": {"jarvo-wiedza": rodzaj, "jarvo-zgody": rodzaj}}
+    assert w["dowiazania"] == {"jarvo": {"jarvo-wiedza": rodzaj, "jarvo-sesje": rodzaj, "jarvo-dostawcy": rodzaj},
+                               "jarvo-web": {"jarvo-wiedza": rodzaj, "jarvo-zgody": rodzaj, "jarvo-dostawcy": rodzaj}}
     assert w["restart_bramy"] and w["restart_panelu"] and w["restart"]
     assert re.fullmatch(r"[0-9a-f]{16}", w["odcisk_panelu"]) and s["zapisany"]
     assert w["klucze_nowe"] == ["host", "jarvo"]

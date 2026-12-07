@@ -1,0 +1,5 @@
+name: jarvo-dostawcy
+kind: model-provider
+version: 1.0.0
+description: "Jarvo: własne narzędzia z subskrypcją (agy, omp) jako dostawcy modeli Hermesa przez ACP"
+author: Jarvo

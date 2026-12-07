@@ -15,10 +15,16 @@
 - `POST /app/glos` `{tekst, glos, tempo, jezyk}` → `audio/wav` z lokalnego lektora (glos.py); 503 `brak_glosu`, gdy
   w instalacji nie ma `jarvo-tts`, 502 `glos_blad`, gdy lektor nie zrobił pliku.
 - `POST /app/glos/przygotuj` `{teksty, glos, tempo, jezyk}` → 202 `{w_kolejce}`: stałe kwestie rozmowy w tle.
-- `POST /app/klucz` `{klucz}`: mózg z karty „Mózg” pierwszego spotkania (mozg.py): rozpoznanie dostawcy po
-  przedrostku, sprawdzenie u dostawcy, zapis do głównego `.env`, rozdanie agentom, przełączenie floty na zestaw
-  dostawcy; odpowiedź `{dostawca, nazwa, gotowosc}`. Błędy: 422 `nieznany_klucz` / `klucz_odrzucony`, 503
-  `brak_polaczenia`, 409 `brak_zestawu`, 500 `zapis`. Klucz nie wraca w odpowiedzi ani w dzienniku.
+- `GET /app/klucz`: dostawcy do karty „Mózg” `{dostawcy: [{id, nazwa, rejestracja}], przedrostki: [[przedrostek, id]]}`
+  z rejestru Hermesa (mozg.katalog, tylko dostawcy z modelem dla floty); `GET /app/mozg/narzedzia`: `{narzedzia: [{id,
+  nazwa, opis, polecenie}]}`, programy z subskrypcją, których Hermes używa jako modelu (mozg.narzedzia po udanej sesji
+  próbnej, pamięć 5 min).
+- `POST /app/klucz` `{klucz, dostawca?}`: mózg z karty „Mózg” pierwszego spotkania (mozg.py): dostawca wybrany z listy
+  albo zgadnięty po przedrostku, sprawdzenie u dostawcy, zapis do głównego `.env`, rozdanie agentom, przełączenie floty
+  na zestaw dostawcy; odpowiedź `{dostawca, nazwa, gotowosc}`. Błędy: 422 `nieznany_klucz` / `nieznany_dostawca` /
+  `klucz_odrzucony`, 503 `brak_polaczenia`, 409 `brak_zestawu`, 500 `zapis`. Klucz nie wraca w odpowiedzi ani w dzienniku.
+- `POST /app/mozg/cli` `{dostawca}`: własne narzędzie z subskrypcją (agy, omp, Copilot CLI: dostawca Hermesa typu CLI
+  przez ACP, mozg.podlacz_cli) jako mózg floty; program nie odpowiada albo nie jest zalogowany = 409 `cli_nie_dziala`.
 - `POST /app/mozg/chatgpt`: po zalogowaniu ChatGPT w karcie (Hermes: `/api/providers/oauth/openai-codex/start` i
   `/poll`, kod urządzenia) flota przechodzi na `openai-codex`; bez zalogowania 409 `brak_logowania`.
   Obie trasy mózgu po udanym podłączeniu włączają rutyny Jarva, które na mózg czekały (`rutyny.po_mozgu`,
@@ -40,6 +46,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import time
 from typing import Any, Callable, Literal
 
 from fastapi import Request
@@ -118,6 +125,10 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
 
     class KluczBody(trasy._Model):
         klucz: str = Field(..., min_length=1, max_length=400)
+        dostawca: str = Field("", max_length=64)
+
+    class CliBody(trasy._Model):
+        dostawca: str = Field(..., min_length=1, max_length=64)
 
     class PierwszaBody(trasy._Model):
         jezyk: Literal["pl", "en"] = "pl"
@@ -290,10 +301,13 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
 
     # ------------------------------------------------------------------------------------------- mózg
     BLEDY_MOZGU = {
-        "nieznany_klucz": (422, "Nie rozpoznaję tego klucza. Wklej klucz OpenRouter (sk-or-…), Anthropic (sk-ant-…) "
-                                "albo OpenAI (sk-…).",
-                           "I don't recognise this key. Paste an OpenRouter (sk-or-…), Anthropic (sk-ant-…) or OpenAI "
-                           "(sk-…) key."),
+        "nieznany_klucz": (422, "Nie rozpoznaję tego klucza po początku. Wybierz dostawcę z listy i spróbuj jeszcze raz.",
+                           "I don't recognise this key by its prefix. Pick the provider from the list and try again."),
+        "nieznany_dostawca": (422, "Nie znam takiego dostawcy. Wybierz go z listy.",
+                              "Unknown provider. Pick one from the list."),
+        "cli_nie_dziala": (409, "{nazwa} nie odpowiada albo nie jest zalogowany. Zaloguj się w nim w terminalu "
+                                "i spróbuj jeszcze raz.",
+                           "{nazwa} does not answer or is not signed in. Sign in to it in a terminal and try again."),
         "klucz_odrzucony": (422, "{nazwa} nie przyjął tego klucza. Sprawdź, czy wkleiłeś go w całości i czy jest aktywny.",
                             "{nazwa} did not accept this key. Check that you pasted all of it and that it is active."),
         "brak_polaczenia": (503, "Nie mogę teraz sprawdzić klucza u {nazwa}. Sprawdź internet i spróbuj za chwilę.",
@@ -318,26 +332,85 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         k = _mozg()
         return fn(home=k["home"], flota=k["flota"](), stan=k["stan"], build_json=k.get("build_json"), **kw)
 
-    @trasa("POST", "/app/klucz")
-    @obsluga
-    async def klucz(request: Request):
-        body = await trasy.czytaj_cialo(request, KluczBody, maks=2048)
-        k = _mozg()
-        dostawca = m.mozg.rozpoznaj(body.klucz)
-        nazwa = m.mozg.DOSTAWCY[dostawca]["nazwa"] if dostawca else ""
-        async with zamek_mozgu:
-            try:
-                wynik = await asyncio.to_thread(_wywolaj_mozg, m.mozg.podlacz_klucz, klucz=body.klucz,
-                                                rozdaj=k.get("rozdaj"))
-            except m.mozg.BladMozgu as e:
-                log(f"jarvo-hq: mózg: klucz {dostawca or 'nieznany'}: {e.kod}")
-                raise _blad_mozgu(e.kod, nazwa) from None
+    async def _po_podlaczeniu(wynik: dict) -> dict:
         log(f"jarvo-hq: mózg: {wynik['dostawca']} podłączony ({len(wynik['profile'])} profili)")
         if rutyny is not None:
             await asyncio.to_thread(rutyny.po_mozgu)
         gotowosc.odswiez()
         _w, got = await asyncio.to_thread(gotowosc.calosc)
         return {"dostawca": wynik["dostawca"], "nazwa": wynik["nazwa"], "gotowosc": got}
+
+    narzedzia_pamiec: dict = {}
+
+    def _narzedzia() -> list[dict]:
+        """Programy z subskrypcją, których Hermes naprawdę używa jako modelu: zainstalowane i po udanej sesji próbnej
+        (m.mozg.sprawdz_cli); wynik żyje 5 min, bo próba to start programu."""
+        teraz = time.monotonic()
+        if narzedzia_pamiec.get("do", 0) > teraz:
+            return narzedzia_pamiec["lista"]
+        from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+        kandydaci = m.mozg.narzedzia()
+        with ThreadPoolExecutor(max_workers=max(1, len(kandydaci))) as pula:   # próby razem: każdy program startuje
+            wyniki = list(pula.map(lambda n: m.mozg.sprawdz_cli(n["id"]), kandydaci))
+        lista = [n for n, w in zip(kandydaci, wyniki) if w is not None]
+        narzedzia_pamiec.update(lista=lista, do=teraz + 300)
+        return lista
+
+    @trasa("GET", "/app/klucz")
+    @obsluga
+    async def klucz_dostawcy(request: Request):
+        """Lista dostawców do wyboru (rejestr Hermesa, tylko ci, dla których flota ma model) i przedrostki do
+        zgadywania."""
+        tylko_ta_strona(request)
+        k = _mozg()
+        flota = await asyncio.to_thread(k["flota"])
+        kat = await asyncio.to_thread(m.mozg.katalog)
+        dostawcy = [{"id": d["id"], "nazwa": d["nazwa"], "rejestracja": d.get("rejestracja") or ""}
+                    for d in kat if m.mozg.zestaw_dla(flota, d) is not None]
+        znane = {d["id"] for d in dostawcy}
+        return {"dostawcy": dostawcy, "przedrostki": [[p, i] for p, i in m.mozg.PRZEDROSTKI if i in znane]}
+
+    @trasa("GET", "/app/mozg/narzedzia")
+    @obsluga
+    async def mozg_narzedzia(request: Request):
+        """Programy z subskrypcją, których Hermes naprawdę używa jako modelu (po udanej sesji próbnej)."""
+        tylko_ta_strona(request)
+        _mozg()
+        return {"narzedzia": await asyncio.to_thread(_narzedzia)}
+
+    @trasa("POST", "/app/klucz")
+    @obsluga
+    async def klucz(request: Request):
+        body = await trasy.czytaj_cialo(request, KluczBody, maks=2048)
+        k = _mozg()
+        kat = await asyncio.to_thread(m.mozg.katalog)
+        d = m.mozg.znajdz(body.dostawca.strip() or m.mozg.rozpoznaj(body.klucz, kat), kat)
+        nazwa = d["nazwa"] if d else ""
+        async with zamek_mozgu:
+            try:
+                wynik = await asyncio.to_thread(_wywolaj_mozg, m.mozg.podlacz_klucz, klucz=body.klucz,
+                                                dostawca=body.dostawca.strip() or None, kat=kat, rozdaj=k.get("rozdaj"))
+            except m.mozg.BladMozgu as e:
+                log(f"jarvo-hq: mózg: klucz {d['id'] if d else 'nieznany'}: {e.kod}")
+                raise _blad_mozgu(e.kod, nazwa) from None
+        return await _po_podlaczeniu(wynik)
+
+    @trasa("POST", "/app/mozg/cli")
+    @obsluga
+    async def mozg_cli(request: Request):
+        """Własne narzędzie z subskrypcją (dostawca Hermesa typu CLI przez ACP) jako mózg floty."""
+        body = await trasy.czytaj_cialo(request, CliBody, maks=256)
+        _mozg()
+        nazwa = next((n["nazwa"] for n in await asyncio.to_thread(m.mozg.narzedzia) if n["id"] == body.dostawca), "")
+        async with zamek_mozgu:
+            try:
+                wynik = await asyncio.to_thread(_wywolaj_mozg, m.mozg.podlacz_cli, pid=body.dostawca,
+                                                lista=m.mozg.narzedzia, sprawdz=m.mozg.sprawdz_cli)
+            except m.mozg.BladMozgu as e:
+                log(f"jarvo-hq: mózg: cli {body.dostawca[:40]}: {e.kod}")
+                raise _blad_mozgu(e.kod, nazwa) from None
+        narzedzia_pamiec.clear()
+        return await _po_podlaczeniu(wynik)
 
     @trasa("POST", "/app/mozg/chatgpt")
     @obsluga
@@ -354,12 +427,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
             except m.mozg.BladMozgu as e:
                 log(f"jarvo-hq: mózg: chatgpt: {e.kod}")
                 raise _blad_mozgu(e.kod, "ChatGPT") from None
-        log(f"jarvo-hq: mózg: chatgpt podłączony ({len(wynik['profile'])} profili)")
-        if rutyny is not None:
-            await asyncio.to_thread(rutyny.po_mozgu)
-        gotowosc.odswiez()
-        _w, got = await asyncio.to_thread(gotowosc.calosc)
-        return {"dostawca": wynik["dostawca"], "nazwa": wynik["nazwa"], "gotowosc": got}
+        return await _po_podlaczeniu(wynik)
 
     # ------------------------------------------------------------------------------------------- pierwsza sesja
     def _istniejacy(sil, wid: str) -> str:

@@ -32,7 +32,12 @@ Object.assign(SLOWNIK.pl, {
   "poz.chatgpt_wygasl": "Kod wygasł. Spróbuj jeszcze raz.", "poz.chatgpt_blad": "Logowanie się nie udało. Spróbuj jeszcze raz.",
   "poz.klucz_etykieta": "Klucz API", "poz.klucz_przyklad": "sk-…", "poz.klucz_podlacz": "Podłącz",
   "poz.klucz_sprawdzam": "Sprawdzam klucz u {nazwa}…",
-  "poz.klucz_nieznany": "Nie poznaję tego klucza. Działają klucze OpenRouter (sk-or-…), OpenAI (sk-…) i Anthropic (sk-ant-…).",
+  "poz.klucz_nieznany": "Nie poznaję tego klucza po początku. Wybierz dostawcę z listy poniżej.",
+  "poz.klucz_dostawca": "Dostawca", "poz.klucz_wybierz": "Wybierz dostawcę",
+  "poz.kupon_cli": "Własne narzędzie z subskrypcją", "poz.kupon_cli_o": "Program z Twoim abonamentem, np. agy albo omp.",
+  "poz.cli_jak": "Hermes będzie pytał ten program o każdą odpowiedź. Program musi być zalogowany na tym komputerze.",
+  "poz.cli_podlacz": "Podłącz {nazwa}", "poz.cli_sprawdzam": "Sprawdzam {nazwa}…",
+  "poz.cli_dziala": "Działa i jest zalogowany.",
   "poz.klucz_brak": "Nie masz klucza? Najprościej założyć go na", "poz.kupon_chatgpt": "Zaloguj się kontem ChatGPT",
   "poz.kupon_chatgpt_o": "Najprościej. Korzystasz z abonamentu, który już masz.", "poz.kupon_klucz": "Wklej klucz API",
   "poz.kupon_klucz_o": "OpenRouter, OpenAI, Anthropic i inni. Płacisz za użycie.", "poz.pozniej": "Zrobię to później", "poz.do_pracy": "Do pracy",
@@ -66,7 +71,12 @@ Object.assign(SLOWNIK.en, {
   "poz.chatgpt_laczy": "Signed in. Connecting the team…", "poz.chatgpt_wygasl": "The code expired. Try again.",
   "poz.chatgpt_blad": "Sign-in failed. Try again.", "poz.klucz_etykieta": "API key", "poz.klucz_przyklad": "sk-…", "poz.klucz_podlacz": "Connect",
   "poz.klucz_sprawdzam": "Checking the key with {nazwa}…",
-  "poz.klucz_nieznany": "I don't recognise this key. Keys from OpenRouter (sk-or-…), OpenAI (sk-…) and Anthropic (sk-ant-…) work.",
+  "poz.klucz_nieznany": "I don't recognise this key by its prefix. Pick the provider from the list below.",
+  "poz.klucz_dostawca": "Provider", "poz.klucz_wybierz": "Pick a provider",
+  "poz.kupon_cli": "Your own tool with a subscription", "poz.kupon_cli_o": "A program on your plan, e.g. agy or omp.",
+  "poz.cli_jak": "Hermes will ask this program for every answer. The program must be signed in on this computer.",
+  "poz.cli_podlacz": "Connect {nazwa}", "poz.cli_sprawdzam": "Checking {nazwa}…",
+  "poz.cli_dziala": "Works and is signed in.",
   "poz.klucz_brak": "No key? The easiest place to get one is", "poz.kupon_chatgpt": "Sign in with ChatGPT",
   "poz.kupon_chatgpt_o": "The easiest way. Uses the plan you already have.", "poz.kupon_klucz": "Paste an API key",
   "poz.kupon_klucz_o": "OpenRouter, OpenAI, Anthropic and others. Pay per use.", "poz.pozniej": "I'll do it later", "poz.do_pracy": "Get to work",
@@ -115,14 +125,13 @@ const Poznanie = {
     }
     return out;
   },
-  // dostawca klucza API po przedrostku (jak hq/plugin/mozg.py rozpoznaj): nazwa do pokazania albo null
-  dostawca(klucz) {
+  // dostawca klucza API zgadnięty po przedrostku (lista [[przedrostek, id]] z GET /app/klucz, ta sama co
+  // mozg.PRZEDROSTKI na serwerze): id dostawcy albo null (zły kształt, nieznany przedrostek)
+  dostawca(klucz, przedrostki = []) {
     const k = String(klucz || "").trim();
-    if (!/^[A-Za-z0-9_.-]{20,300}$/.test(k)) return null;
-    if (k.startsWith("sk-or-")) return "OpenRouter";
-    if (k.startsWith("sk-ant-")) return "Anthropic";
-    if (k.startsWith("sk-")) return "OpenAI";
-    return null;
+    if (!/^[A-Za-z0-9_.-]{16,300}$/.test(k)) return null;
+    const p = przedrostki.find(([pr]) => k.startsWith(pr));
+    return p ? p[1] : null;
   },
   // jedna linia: bez znaków sterujących, spacje złączone, przycięta
   pole(s, maks = 80) { return String(s || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, maks).trim(); },
@@ -172,7 +181,8 @@ function kwestiePoznania(krok, d, n) {
   return [];
 }
 
-// ---- karta „Mózg”: konto ChatGPT (kod urządzenia: otwórz stronę, wpisz kod, czekamy na zalogowanie) albo klucz API.
+// ---- karta „Mózg”: konto ChatGPT (kod urządzenia: otwórz stronę, wpisz kod, czekamy na zalogowanie), klucz API
+// dowolnego dostawcy z rejestru Hermesa albo własne narzędzie z subskrypcją (agy, omp: dostawca Hermesa przez ACP).
 // Klucz idzie tylko do POST /app/klucz (pole hasła, bez podpowiedzi przeglądarki) i nie zostaje w stanie po wysłaniu.
 function MozgChatgpt({ gotowe, wejscie }) {
   const [st, setSt] = useState({ etap: "start", kod: "", url: "", sid: "", co: 5, blad: null });
@@ -241,41 +251,86 @@ function MozgChatgpt({ gotowe, wejscie }) {
   </div>`;
 }
 
-function MozgKlucz({ gotowe, wejscie }) {
+function MozgKlucz({ gotowe, wejscie, lista }) {
   const [klucz, setKlucz] = useState("");
+  const [wybrany, setWybrany] = useState("");           // "" = zgadnięty po przedrostku
   const [st, setSt] = useState({ trwa: false, blad: null });
-  const nazwa = Poznanie.dostawca(klucz);
+  const dostawcy = (lista && lista.dostawcy) || [];
+  const zgadniety = Poznanie.dostawca(klucz, (lista && lista.przedrostki) || []);
+  const id = wybrany || zgadniety || "";
+  const nazwa = (dostawcy.find((d) => d.id === id) || {}).nazwa || "";
+  const ksztalt = /^[A-Za-z0-9_.-]{16,300}$/.test(klucz.trim());
   // bez własnego <form>: karta siedzi w formularzu rozmowy, a zagnieżdżony formularz nie wysyła się w React;
   // Enter w polu robi to samo co „Podłącz” i nie wysyła formularza rozmowy
   const wyslij = async (e) => {
     if (e) e.preventDefault();
-    if (!nazwa || st.trwa) return;
+    if (!id || !ksztalt || st.trwa) return;
     setSt({ trwa: true, blad: null });
     try {
-      const r = await api.klucz(klucz.trim());
+      const r = await api.klucz(klucz.trim(), id);
       setKlucz("");
       gotowe(r);
     } catch (err) {
       setSt({ trwa: false, blad: err.status ? err.tekst() : T("blad.siec") });
     }
   };
+  const rejestracja = (dostawcy.find((d) => d.id === id) || {}).rejestracja;
   return html`<div class="j-mozg-tresc">
     <label class="j-poz-pole"><span class="j-poz-e">${T("poz.klucz_etykieta")}</span>
       <input ref=${wejscie} type="password" value=${klucz} maxLength="400" autoComplete="off" spellCheck="false"
         autoCapitalize="off" placeholder=${T("poz.klucz_przyklad")} data-klucz="" disabled=${st.trwa}
         onInput=${(e) => { setKlucz(e.target.value); setSt({ trwa: false, blad: null }); }}
         onKeyDown=${(e) => { if (e.key === "Enter") wyslij(e); }}/></label>
+    <label class="j-poz-pole"><span class="j-poz-e">${T("poz.klucz_dostawca")}</span>
+      <select value=${id} disabled=${st.trwa || !dostawcy.length} data-dostawca=""
+        onChange=${(e) => { setWybrany(e.currentTarget.value); setSt({ trwa: false, blad: null }); }}>
+        <option value="">${T("poz.klucz_wybierz")}</option>
+        ${dostawcy.map((d) => html`<option key=${d.id} value=${d.id}>${d.nazwa}</option>`)}</select></label>
     <p class="j-mozg-o" aria-live="polite">${klucz.trim()
       ? (nazwa ? html`<span class="j-poz-znacznik"><${Ikona} n="check" r=${13}/>${nazwa}</span>` : T("poz.klucz_nieznany"))
-      : html`${T("poz.klucz_brak")} <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">openrouter.ai/keys</a>`}</p>
+      : (rejestracja
+        ? html`${T("poz.klucz_brak")} <a href=${rejestracja} target="_blank" rel="noopener noreferrer">${rejestracja.replace(/^https?:\/\//, "").replace(/\/$/, "")}</a>`
+        : html`${T("poz.klucz_brak")} <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">openrouter.ai/keys</a>`)}</p>
     ${st.blad && html`<p class="j-poz-blad" role="alert">${st.blad}</p>`}
-    <div class="j-poz-akcje"><button type="button" class="j-btn j-btn-glowny" disabled=${!nazwa || st.trwa} onClick=${wyslij}>
+    <div class="j-poz-akcje"><button type="button" class="j-btn j-btn-glowny" disabled=${!id || !ksztalt || st.trwa} onClick=${wyslij}>
       ${st.trwa ? html`<${Spinner}/>${T("poz.klucz_sprawdzam", { nazwa })}` : T("poz.klucz_podlacz")}${st.trwa ? null : html`<${Ikona} n="right" r=${16}/>`}</button></div>
   </div>`;
 }
 
+// własne narzędzie z subskrypcją: tylko programy, z którymi Hermes już zrobił sesję próbną (GET /app/klucz `narzedzia`)
+function MozgNarzedzie({ gotowe, narzedzia }) {
+  const [st, setSt] = useState({ trwa: "", blad: null });
+  const podlacz = async (n) => {
+    if (st.trwa) return;
+    setSt({ trwa: n.id, blad: null });
+    try {
+      gotowe(await api.mozgCli(n.id));
+    } catch (err) {
+      setSt({ trwa: "", blad: err.status ? err.tekst() : T("blad.siec") });
+    }
+  };
+  return html`<div class="j-mozg-tresc">
+    <p class="j-mozg-o">${T("poz.cli_jak")}</p>
+    ${narzedzia.map((n) => html`<div key=${n.id} class="j-poz-akcje" data-narzedzie=${n.id}>
+      <button type="button" class="j-btn j-btn-glowny" disabled=${!!st.trwa} onClick=${() => podlacz(n)}>
+        ${st.trwa === n.id ? html`<${Spinner}/>${T("poz.cli_sprawdzam", { nazwa: n.nazwa })}` : T("poz.cli_podlacz", { nazwa: n.nazwa })}</button>
+      <small class="j-mozg-o"><code>${n.polecenie}</code> · ${T("poz.cli_dziala")}</small></div>`)}
+    ${st.blad && html`<p class="j-poz-blad" role="alert">${st.blad}</p>`}
+  </div>`;
+}
+
+// `pozniej` tylko w pierwszym spotkaniu; w Ustawieniach › Model karta stoi bez „Zrobię to później”
 function KartaMozgu({ gotowe, pozniej, wejscie }) {
   const [tryb, setTryb] = useState(null);
+  const [lista, setLista] = useState(null);
+  const [narzedzia, setNarzedzia] = useState([]);
+  useEffect(() => {
+    let stop = false;
+    api.kluczDostawcy().then((r) => { if (!stop) setLista(r); }, () => { if (!stop) setLista({ dostawcy: [], przedrostki: [] }); });
+    // programy z subskrypcją osobno: próba startuje każdy program (do kilkunastu sekund), lista kluczy nie czeka
+    api.mozgNarzedzia().then((r) => { if (!stop) setNarzedzia(r.narzedzia || []); }, () => {});
+    return () => { stop = true; };
+  }, []);
   const opcja = (t, tytul, opis) => html`<button type="button" class=${cx("j-poz-kupon", tryb === t && "is-wybrany")}
       aria-pressed=${tryb === t} ref=${t === "chatgpt" && !tryb ? wejscie : undefined} onClick=${() => setTryb(t)}>
     <b>${tytul}</b><small>${opis}</small></button>`;
@@ -283,10 +338,12 @@ function KartaMozgu({ gotowe, pozniej, wejscie }) {
     <div class="j-poz-kupony" role="group" aria-label=${T("poz.mozg_wybor")}>
       ${opcja("chatgpt", T("poz.kupon_chatgpt"), T("poz.kupon_chatgpt_o"))}
       ${opcja("klucz", T("poz.kupon_klucz"), T("poz.kupon_klucz_o"))}
+      ${narzedzia.length > 0 && opcja("cli", T("poz.kupon_cli"), T("poz.kupon_cli_o"))}
     </div>
     ${tryb === "chatgpt" && html`<${MozgChatgpt} gotowe=${gotowe} wejscie=${wejscie}/>`}
-    ${tryb === "klucz" && html`<${MozgKlucz} gotowe=${gotowe} wejscie=${wejscie}/>`}
-    <button type="button" class="j-link j-poz-pozniej" onClick=${pozniej}>${T("poz.pozniej")}</button>
+    ${tryb === "klucz" && html`<${MozgKlucz} gotowe=${gotowe} wejscie=${wejscie} lista=${lista}/>`}
+    ${tryb === "cli" && html`<${MozgNarzedzie} gotowe=${gotowe} narzedzia=${narzedzia}/>`}
+    ${pozniej && html`<button type="button" class="j-link j-poz-pozniej" onClick=${pozniej}>${T("poz.pozniej")}</button>`}
   </div>`;
 }
 
@@ -500,4 +557,4 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   </div>`;
 }
 
-Zasoby.daj({ Poznajmy });
+Zasoby.daj({ Poznajmy, KartaMozgu });

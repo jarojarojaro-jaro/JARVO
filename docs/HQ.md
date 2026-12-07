@@ -1223,10 +1223,22 @@ innych kanałów etap 6.
     odpytanie `…/poll/{sid}` co `poll_interval`, najmniej 3 s; wyjście z karty = `DELETE …/sessions/{sid}`). Karta
     otwiera stronę OpenAI w nowej karcie i pokazuje duży kod z **Kopiuj**; po zalogowaniu `POST /app/mozg/chatgpt`
     przełącza flotę na `openai-codex`. Kod wygasł albo błąd = komunikat i **Spróbuj jeszcze raz**.
-  - **Wklej klucz API**: pole hasła (bez podpowiedzi przeglądarki), dostawca rozpoznany od razu po przedrostku
-    (`sk-or-` OpenRouter, `sk-ant-` Anthropic, inne `sk-` OpenAI; ten sam wzór co `mozg.rozpoznaj`), **Podłącz** =
-    `POST /app/klucz` („Sprawdzam klucz u OpenRouter…”); odrzucony klucz, brak sieci albo nieznany przedrostek =
-    komunikat pod polem. Klucz nie zostaje w stanie strony po wysłaniu.
+  - **Wklej klucz API**: pole hasła (bez podpowiedzi przeglądarki) i lista dostawców z rejestru Hermesa (`GET /app/klucz`:
+    `mozg.katalog`, czyli `PROVIDER_REGISTRY` i profile `providers.list_providers()` z kluczem API i publicznym adresem,
+    tylko ci, dla których flota ma model: zestaw z `fleet.yaml` albo domyślny model Hermesa). Dostawca zgadnięty po
+    przedrostku (`mozg.PRZEDROSTKI`: `sk-or-` OpenRouter, `sk-ant-` Anthropic, `AIza` Google AI Studio, `sk-kimi-` Kimi,
+    inne `sk-` OpenAI…) jest wybrany na liście, inny wybiera się ręcznie; **Podłącz** = `POST /app/klucz {klucz,
+    dostawca}` („Sprawdzam klucz u DeepSeek…”): jedno zapytanie bez generowania (lista modeli albo konto, gdy lista
+    jest publiczna: OpenRouter `/api/v1/key`, Command Code `/alpha/billing/credits`), zapis pod pierwszą zmienną klucza
+    dostawcy, dostawca bez zestawu dostaje domyślny model na wszystkich poziomach, a wybór niesie ten zestaw do
+    następnego buildu. Odrzucony klucz, brak sieci albo brak dostawcy = komunikat pod polem. Klucz nie zostaje w stanie
+    strony po wysłaniu.
+  - **Własne narzędzie z subskrypcją** (kupon tylko, gdy coś działa): program zalogowany na tym komputerze, którego
+    Hermes używa jako modelu przez ACP (dostawca `auth_type: external_process`: wbudowany `copilot-acp` i `agy-acp`
+    (`agyr acp`), `omp-acp` (`omp acp`) z wtyczki modeli `jarvo-dostawcy`, `dostawcy/plugin`). `GET /app/mozg/narzedzia`
+    pokazuje zainstalowane po udanej sesji próbnej (`session/new`, bez generowania, pamięć 5 min), `POST /app/mozg/cli`
+    sprawdza jeszcze raz i przełącza flotę na model domyślny programu. Poświadczeń programu nikt nie czyta.
+  - Ta sama karta stoi w **Ustawieniach › Model** („Mózg floty”, pakiet `poznajmy`, bez „Zrobię to później”).
   - W chwili podłączenia (którąkolwiek drogą, też w innej karcie: gotowość co 5 s) Jarvo mówi „Mam mózg. Zaczynam
     pierwszą sesję.”, po 1,6 s `POST /app/pierwsza-sesja` i aplikacja przechodzi do wątku **Pierwsza sesja** (po lewej
     w pasku rozmów). Mózg podłączony już wcześniej: to samo od razu po zapisie profilu. Bez profilu (spotkanie
@@ -1702,6 +1714,17 @@ dostaje go przy następnym starcie. Wybierak modeli: sesja z `panel.sekrety` ma 
 z tymi zmiennymi w środowisku (omp listuje tylko dostawców z kluczem), odświeżany po zapisie; dostawcy z `models.yml`,
 których zmiennej sesja nie ma, nie pokazują modeli (omp wysłałby samą nazwę zmiennej jako klucz). Wartość klucza nie
 wraca w odpowiedzi, w dzienniku (`jarvo-hq: klucz omp dla sesji …`) ani w błędzie (`ochrona.utajnij`).
+
+**Logowanie subskrypcją** (przełącznik „Zaloguj subskrypcją” w tym samym formularzu): `GET /omp/logowania` pyta omp
+(`omp --mode rpc --no-session`, `get_login_providers`) i pokazuje logowania, które da się skończyć z telefonu
+(`klucze_omp.SUBSKRYPCJE`: Claude Pro/Max, ChatGPT Plus/Pro kodem urządzenia, Grok, Kimi Code, Cursor) ze stanem
+„zalogowany”. `POST /omp/logowania {dostawca}` startuje `login` w osobnym procesie omp i oddaje link do otwarcia
+(`open_url`, bez adresu pętli zwrotnej serwera) i kod urządzenia z instrukcji; gdy omp prosi o kod (Claude), pole
+`POST /omp/logowania/{id}/kod` przekazuje wklejony kod albo adres strony do omp (wartość nie trafia do stanu, odpowiedzi
+ani dziennika). `GET /omp/logowania/{id}` co 3 s, `DELETE` przerywa; po sukcesie katalog modeli każdej sesji omp
+czyta się na nowo. Logowanie omp jest wspólne dla wszystkich sesji omp na tym komputerze i formularz mówi to jednym
+zdaniem. Niedostępne z panelu (omp 19.4.8): GitHub Copilot pyta o domenę przed linkiem, czego RPC nie przepuszcza;
+Google ma w omp tylko klucz API.
 
 ### Ustawienia › Zespół › Nowy agent
 

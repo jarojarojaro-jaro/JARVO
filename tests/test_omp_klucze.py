@@ -216,3 +216,93 @@ def test_rozmowa_z_hermesem_bez_sesji_omp(swiat):  # noqa: F811
     wid, _ = _watek_po_turze(swiat)
     o = swiat.k.get(f"{P}/rozmowy/{wid}/opcje").json()["opcje"]
     assert o["zaplecze"] == "hermes" and o["sesja"] is None
+
+
+# ----------------------------------------------------------------------------------------- logowanie subskrypcją
+# atrapa `omp --mode rpc` z logowaniem jak omp 19.4.8 (omp://rpc.md „Login”): Anthropic daje link, potem pole na kod
+# (zły kod = błąd logowania), ChatGPT kod urządzenia w instrukcji i sukces po chwili; wklejona wartość ląduje w pliku
+OMP_LOGOWANIE = r'''
+import json, os, sys, time
+from pathlib import Path
+k = Path(os.environ["ATRAPA_LOGOWANIA"])
+(k / "argv.json").write_text(json.dumps(sys.argv[1:]))
+def e(**z): print(json.dumps(z), flush=True)
+e(type="ready", protocolVersion=1)
+for linia in sys.stdin:
+    r = json.loads(linia)
+    if r.get("type") == "get_login_providers":
+        e(id=r["id"], type="response", command="get_login_providers", success=True, data={"providers": [
+            {"id": "anthropic", "name": "Anthropic (Claude Pro/Max)", "available": True, "authenticated": False},
+            {"id": "openai-codex-device", "name": "ChatGPT", "available": True, "authenticated": True},
+            {"id": "github-copilot", "name": "GitHub Copilot", "available": True, "authenticated": False}]})
+    elif r.get("type") == "login" and r["providerId"] == "anthropic":
+        e(type="extension_ui_request", id="u1", method="open_url", url="https://claude.ai/oauth/authorize?x=1",
+          launchUrl="http://localhost:54545/launch", instructions="Complete login in your browser.")
+        e(type="extension_ui_request", id="u2", method="notify", message="Waiting for you to finish in the browser…")
+        e(type="extension_ui_request", id="u3", method="input", title="Paste the authorization code (or full redirect URL):")
+        odp = json.loads(sys.stdin.readline())
+        (k / "wklejone").write_text(odp.get("value", ""))
+        if odp.get("id") == "u3" and odp.get("value") == "dobry#kod":
+            e(id=r["id"], type="response", command="login", success=True, data={"providerId": "anthropic"})
+        else:
+            e(id=r["id"], type="response", command="login", success=False, error="Invalid authorization code")
+    elif r.get("type") == "login":
+        e(type="extension_ui_request", id="u1", method="open_url", url="https://auth.openai.com/codex/device",
+          instructions="Enter code: AB12-CD345")
+        time.sleep(0.5)
+        e(id=r["id"], type="response", command="login", success=True, data={"providerId": r["providerId"]})
+'''
+
+
+def _czekaj_na(panel, lid, etapy, czas=10.0):
+    import time
+    koniec = time.monotonic() + czas
+    while time.monotonic() < koniec:
+        w = panel.k.get(f"{P}/omp/logowania/{lid}").json()
+        if w["etap"] in etapy:
+            return w
+        time.sleep(0.1)
+    raise AssertionError(f"logowanie nie doszło do {etapy}: {w}")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="sesje omp tylko na POSIX")
+def test_logowanie_subskrypcja_kodem_i_kodem_urzadzenia(panel, tmp_path, monkeypatch):
+    import atrapy
+    k = tmp_path / "atrapa-logowania"
+    k.mkdir()
+    monkeypatch.setenv("JARVO_OMP", str(atrapy.program(tmp_path / "bin", "omp", OMP_LOGOWANIE)))
+    monkeypatch.setenv("ATRAPA_LOGOWANIA", str(k))
+    lista = panel.k.get(f"{P}/omp/logowania").json()
+    # tylko logowania, które da się skończyć z panelu (Copilot pyta o domenę przed linkiem: RPC go nie przepuszcza)
+    assert [(d["id"], d["zalogowany"]) for d in lista["dostawcy"]] == [("anthropic", False), ("openai-codex-device", True)]
+    assert lista["trwa"] is None
+    assert json.loads((k / "argv.json").read_text())[:4] == ["--mode", "rpc", "--no-ui", "--no-session"]
+    assert panel.k.post(f"{P}/omp/logowania", json={"dostawca": "github-copilot"}).status_code == 422
+    # Claude: link (nie adres pętli zwrotnej serwera, którego telefon nie otworzy), potem pole na kod
+    w = panel.k.post(f"{P}/omp/logowania", json={"dostawca": "anthropic"}).json()
+    assert w["url"] == "https://claude.ai/oauth/authorize?x=1"
+    w = _czekaj_na(panel, w["id"], {"wklej"})
+    assert w["prosba"].startswith("Paste the authorization code")
+    r = panel.k.post(f"{P}/omp/logowania/{w['id']}/kod", json={"kod": "  dobry#kod "})
+    assert r.status_code == 200 and "dobry#kod" not in r.text
+    w = _czekaj_na(panel, w["id"], {"gotowe", "blad"})
+    assert w["etap"] == "gotowe" and (k / "wklejone").read_text() == "dobry#kod"
+    assert panel.odswiezone == ["op"]                     # katalog modeli każdej sesji omp na nowo
+    assert not any("dobry#kod" in x for x in panel.logi)
+    assert panel.k.post(f"{P}/omp/logowania/{w['id']}/kod", json={"kod": "x"}).status_code == 409
+    # zły kod: błąd z omp, nic po stronie panelu
+    w = panel.k.post(f"{P}/omp/logowania", json={"dostawca": "anthropic"}).json()
+    _czekaj_na(panel, w["id"], {"wklej"})
+    panel.k.post(f"{P}/omp/logowania/{w['id']}/kod", json={"kod": "zly"})
+    w = _czekaj_na(panel, w["id"], {"gotowe", "blad"})
+    assert w["etap"] == "blad" and "Invalid authorization code" in w["komunikat"]
+    # ChatGPT kodem urządzenia: link i kod do wpisania, potem sam sukces
+    w = panel.k.post(f"{P}/omp/logowania", json={"dostawca": "openai-codex-device"}).json()
+    assert w["url"] == "https://auth.openai.com/codex/device" and w["kod"] == "AB12-CD345"
+    assert _czekaj_na(panel, w["id"], {"gotowe", "blad"})["etap"] == "gotowe"
+    # przerwanie i nieznane logowanie
+    w = panel.k.post(f"{P}/omp/logowania", json={"dostawca": "anthropic"}).json()
+    assert panel.k.delete(f"{P}/omp/logowania/{w['id']}").status_code == 200
+    assert panel.k.get(f"{P}/omp/logowania/{w['id']}").json()["etap"] == "blad"
+    assert panel.k.get(f"{P}/omp/logowania/nie-ma").status_code == 404
+    assert TestClient(panel.k.app).get(f"{P}/omp/logowania", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403

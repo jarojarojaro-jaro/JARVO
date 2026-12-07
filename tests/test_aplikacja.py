@@ -384,6 +384,7 @@ class SwiatApl(T.Swiat):
         mz = SimpleNamespace(**{k: getattr(MZ, k) for k in dir(MZ) if not k.startswith("__")})
         mz.podlacz_klucz = lambda klucz, **kw: MZ.podlacz_klucz(klucz, get=get, **kw)
         m.mozg = mz
+        self.m = m
         self.rozdane: list[Path] = []
         self.mozg = {"home": self.home, "flota": lambda: self.flota, "stan": self.jarvo / "state" / "dostawca-modeli.json",
                      "build_json": None, "rozdaj": self.rozdane.append,
@@ -416,7 +417,8 @@ def swiat(tmp_path):
 
 def test_get_app_start_jednym_zapytaniem(swiat):
     assert set(swiat.sciezki) == {"GET /app", "GET /podpowiedzi", "POST /podpowiedzi/{pid}/reakcja", "POST /app/poznanie",
-                                  "POST /app/glos", "POST /app/glos/przygotuj", "POST /app/klucz",
+                                  "POST /app/glos", "POST /app/glos/przygotuj", "GET /app/klucz", "POST /app/klucz",
+                                  "GET /app/mozg/narzedzia", "POST /app/mozg/cli",
                                   "POST /app/mozg/chatgpt", "POST /app/pierwsza-sesja", "GET /app/agenci",
                                   "POST /app/agenci"}
     a = swiat.ka.get(f"{P}/app").json()
@@ -743,6 +745,39 @@ def test_klucz_api_bledy(swiat):
     assert not (swiat.home / ".env").exists()
     assert not any(KLUCZ_OR in l for l in swiat.logi)
     assert TestClient(swiat.ka.app).post(f"{P}/app/klucz", json={"klucz": KLUCZ_OR}).status_code == 403
+
+
+def test_klucz_dowolnego_dostawcy_z_listy_i_wlasne_narzedzie(swiat):
+    """Lista z rejestru (tu atrapa katalogu): klucz bez przedrostka idzie do wybranego dostawcy, sprawdzenie jednym
+    zapytaniem bez generowania, wartość nie wraca; program z subskrypcją pokazuje się tylko po udanej sesji próbnej."""
+    swiat.m.mozg.katalog = lambda: MZ.ZAPAS + ({"id": "deepseek", "nazwa": "DeepSeek", "zmienna": "DEEPSEEK_API_KEY",
+                                                 "url": "https://api.deepseek.com/v1", "domyslny": "deepseek-flash",
+                                                 "modele_url": "https://api.deepseek.com/v1/models", "rejestracja": ""},)
+    r = swiat.ka.get(f"{P}/app/klucz")
+    assert r.status_code == 200
+    ids = [d["id"] for d in r.json()["dostawcy"]]
+    assert "deepseek" in ids and "openrouter" in ids and "anthropic" not in ids   # anthropic: flota bez zestawu i modelu
+    assert ["sk-or-", "openrouter"] in r.json()["przedrostki"]
+    klucz = "ds" + "a1b2c3d4" * 5
+    r = swiat.ka.post(f"{P}/app/klucz", json={"klucz": klucz})
+    assert r.status_code == 422 and r.json()["blad"]["kod"] == "nieznany_klucz"
+    r = swiat.ka.post(f"{P}/app/klucz", json={"klucz": klucz, "dostawca": "deepseek"})
+    assert r.status_code == 200, r.text
+    assert r.json()["dostawca"] == "deepseek" and klucz not in r.text and not any(klucz in x for x in swiat.logi)
+    assert swiat.zapytania[-1] == ("https://api.deepseek.com/v1/models",
+                                   {"Authorization": f"Bearer {klucz}", "User-Agent": "jarvo-mozg/1.0"})
+    assert f"DEEPSEEK_API_KEY={klucz}" in (swiat.home / ".env").read_text(encoding="utf-8")
+    # własne narzędzie z subskrypcją: zainstalowane agy i omp, ale tylko agy przeszło sesję próbną
+    swiat.m.mozg.narzedzia = lambda: [{"id": "agy-acp", "nazwa": "Antigravity (agy)", "opis": "", "polecenie": "agyr"},
+                                      {"id": "omp-acp", "nazwa": "omp", "opis": "", "polecenie": "omp"}]
+    swiat.m.mozg.sprawdz_cli = lambda pid: ["agy-acp"] if pid == "agy-acp" else None
+    assert [n["id"] for n in swiat.ka.get(f"{P}/app/mozg/narzedzia").json()["narzedzia"]] == ["agy-acp"]
+    r = swiat.ka.post(f"{P}/app/mozg/cli", json={"dostawca": "omp-acp"})
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "cli_nie_dziala"
+    r = swiat.ka.post(f"{P}/app/mozg/cli", json={"dostawca": "agy-acp"})
+    assert r.status_code == 200 and r.json()["dostawca"] == "agy-acp"
+    assert "provider: agy-acp" in (swiat.home / "profiles" / "jarvo" / "config.yaml").read_text(encoding="utf-8")
+    assert TestClient(swiat.ka.app).get(f"{P}/app/klucz", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
 
 
 def test_chatgpt_tylko_po_zalogowaniu(swiat):

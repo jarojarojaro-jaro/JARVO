@@ -22,6 +22,76 @@ const DOSTAWCY_KLUCZA = [
     en: "A provider with an OpenAI compatible API (e.g. Numes): API address and name. Models from its /models list, paid to that provider." },
 ];
 
+// Logowanie subskrypcją do omp z telefonu (`/omp/logowania`, hq/plugin/klucze_omp.py: `omp --mode rpc` i `login`):
+// lista logowań, które da się skończyć z panelu, z „zalogowany”; po wyborze link do otwarcia i kod urządzenia albo pole
+// na kod z przeglądarki (Claude). Stan odpytywany co 3 s; wyjście z widoku przerywa logowanie.
+function LogowanieOmp({ onZalogowano }) {
+  const [lista, setLista] = useState(null);           // null = wczytuje | {dostawcy} | {blad}
+  const [lg, setLg] = useState(null);                 // stan logowania z serwera
+  const [kod, setKod] = useState("");
+  const [trwa, setTrwa] = useState(false);
+  const id = useRef("");
+  const wczytaj = () => zadanie("GET", "/omp/logowania").then((r) => setLista(r),
+    (er) => setLista({ blad: er && er.tekst ? er.tekst() : L("Nie mam listy logowań.", "No sign-in list.") }));
+  useEffect(() => { wczytaj(); return () => { if (id.current) zadanie("DELETE", `/omp/logowania/${id.current}`).catch(() => {}); }; }, []);
+  useEffect(() => {
+    if (!lg || lg.etap === "gotowe" || lg.etap === "blad") return undefined;
+    const t = setTimeout(() => zadanie("GET", `/omp/logowania/${lg.id}`).then(setLg, () => {}), 3000);
+    return () => clearTimeout(t);
+  }, [lg]);
+  useEffect(() => {
+    if (lg && (lg.etap === "gotowe" || lg.etap === "blad")) id.current = "";
+    if (lg && lg.etap === "gotowe") { wczytaj(); if (onZalogowano) onZalogowano(lg); }
+  }, [lg && lg.etap]);
+  const zacznij = async (d) => {
+    setTrwa(true);
+    try {
+      const r = await zadanie("POST", "/omp/logowania", { dostawca: d.id });
+      id.current = r.id;
+      setLg(r);
+      if (r.url) { try { window.open(r.url, "_blank", "noopener"); } catch (_) { /* blokada okien: zostaje link */ } }
+    } catch (er) {
+      setLg({ etap: "blad", komunikat: er && er.tekst ? er.tekst() : L("Nie zacząłem logowania.", "Sign-in did not start.") });
+    }
+    setTrwa(false);
+  };
+  const wklej = async (e) => {
+    e.preventDefault();
+    if (!kod.trim() || trwa) return;
+    setTrwa(true);
+    try { setLg(await zadanie("POST", `/omp/logowania/${lg.id}/kod`, { kod: kod.trim() })); setKod(""); } catch (er) {
+      setLg((x) => ({ ...x, komunikat: er && er.tekst ? er.tekst() : "" }));
+    }
+    setTrwa(false);
+  };
+  const wspolne = html`<p class="j-ko-o is-maly">${L("Logowanie omp jest wspólne dla wszystkich sesji omp na tym komputerze (Operator i Kernel).",
+    "The omp sign-in is shared by every omp session on this computer (Operator and Kernel).")}</p>`;
+  if (lg && lg.etap !== "gotowe" && lg.etap !== "blad") {
+    return html`<div class="j-ko-zal">
+      ${lg.url && html`<a class="j-btn" href=${lg.url} target="_blank" rel="noopener noreferrer">${L("Otwórz stronę logowania", "Open the sign-in page")}<${Ikona} n="ext" r=${14}/></a>`}
+      ${lg.kod && html`<p class="j-ko-o">${L("Wpisz tam ten kod:", "Enter this code there:")}</p><p class="j-ko-kod" data-kod="">${lg.kod}</p>`}
+      ${lg.etap === "wklej" && html`<form onSubmit=${wklej} autocomplete="off" class="j-ko-zal">
+        <label class="j-ko-p"><span>${L("Kod albo adres strony po zalogowaniu", "Code or the page address after signing in")}</span>
+          <input type="text" value=${kod} spellcheck="false" autocapitalize="off" onInput=${(e) => setKod(e.currentTarget.value)}/></label>
+        <button type="submit" class="j-wk-btn j-ko-btn" disabled=${!kod.trim() || trwa}>${trwa ? L("Sprawdzam…", "Checking…") : L("Zaloguj", "Sign in")}</button></form>`}
+      <p class="j-ko-w" role="status">${lg.etap === "laczy" ? L("Łączę z omp…", "Connecting to omp…")
+        : lg.etap === "wklej" ? L("Po zalogowaniu strona pokaże kod albo nie otworzy się: skopiuj kod albo cały adres z paska i wklej go tutaj.",
+          "After you sign in the page shows a code or fails to load: copy the code or the whole address bar and paste it here.")
+        : L("Czekam, aż zalogujesz się na stronie…", "Waiting for you to sign in on the page…")}</p>
+      ${lg.komunikat && html`<p class="j-ko-w is-blad" role="alert">${lg.komunikat}</p>`}
+      ${wspolne}</div>`;
+  }
+  return html`<div class="j-ko-zal">
+    ${lg && lg.etap === "gotowe" && html`<p class="j-ko-w" role="status">${L("Zalogowano. Modele tej subskrypcji pojawią się za chwilę w liście modeli.",
+      "Signed in. This plan's models show up in the model list shortly.")}</p>`}
+    ${lg && lg.etap === "blad" && html`<p class="j-ko-w is-blad" role="alert">${lg.komunikat || L("Logowanie się nie udało.", "Sign-in failed.")}</p>`}
+    ${!lista ? html`<p class="j-ko-o"><${Spinner}/> ${L("Pytam omp o logowania…", "Asking omp for sign-ins…")}</p>`
+      : lista.blad ? html`<p class="j-ko-w is-blad" role="alert">${lista.blad}</p>`
+      : lista.dostawcy.map((d) => html`<button key=${d.id} type="button" class="j-wk-btn" data-logowanie=${d.id} disabled=${trwa} onClick=${() => zacznij(d)}>
+          <span>${d.nazwa}</span><small>${d.zalogowany ? L("zalogowany", "signed in") : L("zaloguj", "sign in")}</small></button>`)}
+    ${wspolne}</div>`;
+}
+
 function KluczOmp({ sesja, onZapisano, onWroc }) {
   const [dost, setDost] = useState("anthropic");
   const [klucz, setKlucz] = useState("");
@@ -45,11 +115,17 @@ function KluczOmp({ sesja, onZapisano, onWroc }) {
       setStan({ blad: er && er.tekst ? er.tekst() : L("Nie zapisałem klucza.", "The key was not saved.") });
     }
   };
+  const [tryb, setTryb] = useState("klucz");          // klucz | sub (logowanie subskrypcją, wspólne dla sesji omp)
   const ok = stan && stan.ok;
-  return html`<form class="j-ko" onSubmit=${wyslij} autocomplete="off">
-    <div class="j-wys-g"><button type="button" class="j-ko-wroc" onClick=${onWroc} aria-label=${L("Wróć do modeli", "Back to models")}>
-      <${Ikona} n="back" r=${14}/></button><span class="j-wys-t">${L("Klucz API", "API key")}</span>
+  const naglowek = html`<div class="j-wys-g"><button type="button" class="j-ko-wroc" onClick=${onWroc} aria-label=${L("Wróć do modeli", "Back to models")}>
+      <${Ikona} n="back" r=${14}/></button><span class="j-wys-t">${tryb === "sub" ? L("Subskrypcja", "Subscription") : L("Klucz API", "API key")}</span>
       <span class="j-wys-teraz">${sesja.nazwa}</span></div>
+    <div class="j-ko-tryby" role="group">
+      <button type="button" aria-pressed=${tryb === "klucz"} onClick=${() => setTryb("klucz")}>${L("Klucz API", "API key")}</button>
+      <button type="button" aria-pressed=${tryb === "sub"} onClick=${() => setTryb("sub")}>${L("Zaloguj subskrypcją", "Sign in with a plan")}</button></div>`;
+  if (tryb === "sub") return html`<div class="j-ko">${naglowek}<${LogowanieOmp} onZalogowano=${onZapisano}/></div>`;
+  return html`<form class="j-ko" onSubmit=${wyslij} autocomplete="off">
+    ${naglowek}
     <p class="j-ko-o">${L(`Dodajesz klucz dla sesji omp „${sesja.nazwa}”. Flota Hermesa i inne sesje go nie dostaną.`,
       `You are adding a key for the omp session “${sesja.nazwa}”. The Hermes fleet and other sessions do not get it.`)}</p>
     <label class="j-ko-p"><span>${L("Dostawca", "Provider")}</span>

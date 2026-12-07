@@ -389,9 +389,13 @@ Object.assign(liveApi, {
   reakcja: (id, rodzaj, klucz) => zadanie("POST", `/podpowiedzi/${kodujUrl(id)}/reakcja`, klucz ? { rodzaj, klucz } : { rodzaj }),
   // pierwsze spotkanie (37-poznajmy.js): {imie, firma, zajecie, linki: [{rodzaj, wartosc}], cele} → USER.md
   poznanie: (cialo) => zadanie("POST", "/app/poznanie", cialo),
-  // mózg z karty pierwszego spotkania (hq/plugin/mozg.py): klucz API (nigdy w dzienniku ani w odpowiedzi) albo ChatGPT
-  // kodem urządzenia przez trasy Hermesa; po zalogowaniu /app/mozg/chatgpt przełącza flotę na openai-codex
-  klucz: (klucz) => zadanie("POST", "/app/klucz", { klucz }),
+  // mózg z karty pierwszego spotkania i Ustawień › Model (hq/plugin/mozg.py): klucz API dowolnego dostawcy z rejestru
+  // Hermesa (nigdy w dzienniku ani w odpowiedzi), program z subskrypcją przez ACP albo ChatGPT kodem urządzenia przez
+  // trasy Hermesa; po zalogowaniu /app/mozg/chatgpt przełącza flotę na openai-codex
+  kluczDostawcy: () => zadanie("GET", "/app/klucz"),
+  klucz: (klucz, dostawca) => zadanie("POST", "/app/klucz", dostawca ? { klucz, dostawca } : { klucz }),
+  mozgNarzedzia: () => zadanie("GET", "/app/mozg/narzedzia"),
+  mozgCli: (dostawca) => zadanie("POST", "/app/mozg/cli", { dostawca }),
   mozgChatgpt: () => zadanie("POST", "/app/mozg/chatgpt", {}),
   chatgpt: {
     start: () => zadanie("POST", "/api/providers/oauth/openai-codex/start", undefined, { korzen: "" }),

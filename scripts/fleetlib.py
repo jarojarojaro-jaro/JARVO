@@ -373,16 +373,25 @@ class Fleet:
     def apply_app_choice(self, env: dict[str, str], choice: dict | None) -> bool:
         """Dostawca wybrany w aplikacji (klucz API albo ChatGPT w pierwszym spotkaniu, hq/plugin/mozg.py) trafia do
         `env` jako JARVO_MODEL_PROVIDER, jeśli JARVO_MODEL_PROVIDER w jarvo.env jest taki sam jak przy wyborze (`nad`);
-        zmiana w jarvo.env po wyborze (local-up.sh) wygrywa. Nieznany zestaw albo zły plik = bez zmian. True = użyty."""
+        zmiana w jarvo.env po wyborze (local-up.sh) wygrywa. Dostawca spoza `models.presets` (inny z rejestru Hermesa)
+        przychodzi z własnym `zestaw` (te same poziomy co `models.tiers`) i trafia do presets. Nieznany zestaw albo zły
+        plik = bez zmian. True = użyty."""
         if not isinstance(choice, dict):
             return False
         chosen = str(choice.get("dostawca") or "").strip()
         models = self.raw["models"]
-        if not chosen or (chosen != models["provider"] and chosen not in (models.get("presets") or {})):
+        presets = models.get("presets") or {}
+        zestaw = choice.get("zestaw")
+        wlasny = (chosen and chosen != models["provider"] and chosen not in presets and isinstance(zestaw, dict)
+                  and re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", chosen) and set(zestaw) == set(models["tiers"])
+                  and all(isinstance(v, str) and re.fullmatch(r"[\w./:@-]{1,120}", v) for v in zestaw.values()))
+        if not wlasny and (not chosen or (chosen != models["provider"] and chosen not in presets)):
             return False
         nad = choice.get("nad")
         if nad is not None and str(nad).strip() != (env.get("JARVO_MODEL_PROVIDER") or "").strip():
             return False
+        if wlasny:
+            models["presets"] = {**presets, chosen: dict(zestaw)}
         env["JARVO_MODEL_PROVIDER"] = chosen
         return True
 
