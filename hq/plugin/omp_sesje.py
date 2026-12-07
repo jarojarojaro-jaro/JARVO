@@ -104,7 +104,7 @@ except ImportError:                              # Windows: sesje omp w etapie 1
     fcntl = None
 
 PLIK_KONFIGURACJI = "sesje.json"
-STANY = ("pracuje", "terminal", "kolejka", "wolny", "offline")
+STANY = ("pracuje", "terminal", "kolejka", "wolny", "w_tle", "offline")
 KLUCZ_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 SESJA_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z-]{5,63}")
 TURA_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
@@ -886,6 +886,8 @@ def stan(w: Wpis) -> dict:
     wynik["stan"] = _bez_tury(nowe, wynik)
     if wynik["stan"] == "pracuje":
         wynik["powod"] = "start"
+    elif wynik["stan"] == "wolny" and (tlo := w_tle(w)):
+        wynik.update(stan="w_tle", powod=" · ".join(t["opis"] for t in tlo))
     return wynik
 
 
@@ -895,6 +897,25 @@ def _bez_tury(nowe: list, wynik: dict) -> str:
     if not nowe:
         return "wolny"
     return "pracuje" if wynik.get("najstarsza_s", 0) < START_S else "kolejka"
+
+
+def w_tle(w: Wpis) -> list[dict]:
+    """Praca sesji w tle bez tury (czujka testów i wgrania, długi skrypt): `<skrzynka>/w-tle/<pid>.json`
+    `{"pid", "opis", "od"}` zapisuje polecenie `w-tle`; wolna sesja z żywym wpisem to `w_tle`, a nie `wolny`
+    (7.12 właściciel: „nie jesteś wolny, tylko czekasz”). Wpis martwego procesu znika przy odczycie."""
+    if w.skrzynka is None or not (k := w.skrzynka / "w-tle").is_dir():
+        return []
+    out = []
+    for p in sorted(k.glob("*.json")):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict) and zyje(d.get("pid")):
+            out.append({"opis": str(d.get("opis") or "praca w tle")[:120], "od": d.get("od")})
+        else:
+            p.unlink(missing_ok=True)
+    return out
 
 
 # ---------------------------------------------------------------- skrzynka: wysyłka, przebieg, ogon

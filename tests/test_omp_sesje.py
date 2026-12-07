@@ -206,3 +206,17 @@ def test_wlasna_komenda_wpisu_dziala_od_razu_takze_w_trakcie_tury(tmp_path, monk
     with pytest.raises(ValueError):
         om.komenda(om.wpis_z("gpu", konfig(tmp_path), tmp_path), "kolejka", "", "k2")
 
+
+
+def test_praca_w_tle_to_nie_wolny(w):
+    """Czujka testów albo wgrania sesji (`<skrzynka>/w-tle/<pid>.json`) daje stan „czeka w tle” z opisem; martwy
+    proces znika i sesja wraca do „wolny” (7.12 właściciel: „nie jesteś wolny, tylko czekasz”)."""
+    k = w.skrzynka / "w-tle"
+    k.mkdir()
+    (k / f"{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(), "opis": "wgranie 177 po testach", "od": 1}))
+    s = om.stan(w)
+    assert s["stan"] == "w_tle" and s["powod"] == "wgranie 177 po testach"
+    p = subprocess.Popen([sys.executable, "-c", "pass"])
+    p.wait()
+    (k / f"{os.getpid()}.json").write_text(json.dumps({"pid": p.pid, "opis": "x"}))
+    assert om.stan(w)["stan"] == "wolny" and not list(k.iterdir())

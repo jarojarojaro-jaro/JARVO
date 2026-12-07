@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-STANY = ("pracuje", "czeka", "wolny", "terminal", "kolejka", "offline", "limit")
+STANY = ("pracuje", "czeka", "wolny", "w_tle", "terminal", "kolejka", "offline", "limit")
 AKTYWNE = ("wysylanie", "przyjety", "pracuje", "czeka_na_ture", "zatrzymywanie")
 POWIADOM_PO_S = 120.0
 SYNCHRONIZUJ_S = 60.0

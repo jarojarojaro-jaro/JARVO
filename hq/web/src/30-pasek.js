@@ -113,7 +113,7 @@ function OdznakaAktualizacji({ otworz }) {
 // Sekcja ROZMÓWCY (centrum §1, §2.1): stała kolejność z konfiguracji, wiersz = znak agenta z kwadratem stanu, nazwa,
 // skrót ⌘1–⌘4 albo licznik nieprzeczytanych i linia „ETYKIETA STANU podgląd” (kwadrat i słowo: czytnik ekranu,
 // daltonizm). Lista to role=listbox: strzałki, Home/End, Enter; jeden wiersz w kolejności Tab (aktywny albo pierwszy).
-const STANY_ROZMOWCY = new Set(["pracuje", "czeka", "wolny", "terminal", "kolejka", "offline", "limit"]);
+const STANY_ROZMOWCY = new Set(["pracuje", "czeka", "wolny", "w_tle", "terminal", "kolejka", "offline", "limit"]);
 const nazwaRozmowcy = (r) => (r ? (!isPL() && r.nazwa_en) || r.nazwa || r.klucz : "");
 const agentRozmowcy = (r) => (r.zaplecze === "omp" ? r.klucz : r.cel);
 // wolny rozmówca z nieprzeczytaną odpowiedzią = „odpowiedź” (26.11 właściciel: ma być widać, że odpowiedź czeka)
@@ -132,7 +132,7 @@ function LiniaStanu({ r, podglad = true }) {
   const st = stanRozmowcy(r);
   const cz = [];
   if (st === "terminal" && r.czeka > 0) cz.push(T("rozm.czeka_n", { n: r.czeka }));
-  if (st === "offline" && r.powod) cz.push(r.powod);
+  if ((st === "offline" || st === "w_tle") && r.powod) cz.push(r.powod);
   else if (podglad && r.podglad) cz.push(r.podglad);
   return html`<em class=${`j-st is-${st}`}>${slowoStanu(r)}</em>${cz.length > 0 && html`<span>${cz.join(" · ")}</span>`}`;
 }
