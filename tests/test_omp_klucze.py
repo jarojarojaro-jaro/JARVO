@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 import stat
 import urllib.error
 from pathlib import Path
@@ -105,7 +106,8 @@ def test_klucz_w_sejfie_600_i_w_sekretach_sesji_bez_wartosci(panel):
     sekrety = json.loads((panel.konfig / "sesje.json").read_text(encoding="utf-8"))["op"]["panel"]["sekrety"]
     plik = Path(sekrety["OPENAI_API_KEY"])
     assert plik.parent == panel.konfig / "omp-klucze" and plik.read_text(encoding="utf-8") == f"OPENAI_API_KEY={KLUCZ}\n"
-    assert stat.S_IMODE(plik.stat().st_mode) == 0o600 and stat.S_IMODE(plik.parent.stat().st_mode) == 0o700
+    if os.name != "nt":                         # Windows nie ma bitów praw POSIX (st_mode daje 0o666 / 0o777)
+        assert stat.S_IMODE(plik.stat().st_mode) == 0o600 and stat.S_IMODE(plik.parent.stat().st_mode) == 0o700
     assert panel.yml.read_text(encoding="utf-8") == MODELS_YML               # dostawca wbudowany: models.yml bez zmian
     # klucz tylko w nagłówku zapytania sprawdzającego (lista modeli), nigdy w adresie
     z = panel.dostawca.zapytania[0]
