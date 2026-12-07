@@ -334,6 +334,19 @@ def katalog_wersji(wersja: str) -> str:
     return wersja.split("+", 1)[0]
 
 
+def _zamien(z: Path, na: Path, prob: int = 12) -> None:
+    """os.replace z ponowieniem: na Windows antywirus (Defender) przez kilka sekund trzyma świeżo rozpakowane pliki,
+    a zmiana nazwy katalogu daje wtedy WinError 5 (7.12: instalacja u brata JARO padała na Python 3.12 i git)."""
+    for i in range(prob):
+        try:
+            os.replace(z, na)
+            return
+        except PermissionError:
+            if os.name != "nt" or i == prob - 1:
+                raise
+            time.sleep(min(0.25 * 2 ** i, 4.0))
+
+
 def zainstaluj(nazwa: str, wersja: str, plik: dict, katalog_narzedzi: Path, pobrane: Path, *,
                pasek: bool = True, wyjscie=None, usun_archiwum: bool = False) -> Path:
     """Narzędzie z jednego wpisu manifestu (url, sha256, rozmiar, format, usun_poziom, nazwa_pliku, usun,
@@ -363,12 +376,12 @@ def zainstaluj(nazwa: str, wersja: str, plik: dict, katalog_narzedzi: Path, pobr
     (nowy / ".jarvo-suma").write_text(plik["sha256"] + "\n", encoding="utf-8")
     if docelowy.exists():
         stary = docelowy.with_name(docelowy.name + f".stary-{int(time.time())}")
-        os.replace(docelowy, stary)
+        _zamien(docelowy, stary)
         try:
             _usun_drzewo(stary)
         except OSError:
             pass                                     # zajęty plik (Windows): zostaje do następnego sprzątania
-    os.replace(nowy, docelowy)
+    _zamien(nowy, docelowy)
     if usun_archiwum:
         try:
             archiwum.unlink()
