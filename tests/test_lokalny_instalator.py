@@ -125,9 +125,9 @@ def test_polecenie_serwera_systemd_i_nadzorca(tmp_path):
     param = LI.parametry_modelu(mid, rtx)
     binarka = u.program / "narzedzia" / "llama-cpp" / "llama-server"
     gguf = u.dane / "modele" / "qwen4-35b-a3b" / "Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-    cmd = LI.polecenie_serwera(binarka, gguf, param)
+    cmd = LI.polecenie_serwera(binarka, gguf, param, alias=mid)
     assert cmd[0] == str(binarka)
-    assert cmd[1:7] == ["--host", "127.0.0.1", "--port", "8080", "-m", str(gguf)]
+    assert cmd[1:9] == ["--host", "127.0.0.1", "--port", "8080", "-m", str(gguf), "--alias", "qwen4-35b-a3b"]
     assert "--n-cpu-moe" in cmd and cmd[cmd.index("--n-cpu-moe") + 1] == "20"
     assert "-c" in cmd and cmd[cmd.index("-c") + 1] == "262144"
     assert "--jinja" in cmd and "--cache-ram" in cmd
@@ -262,3 +262,18 @@ def test_lokalne_instalacja_w_tle_z_postepem(tmp_path):
         time.sleep(0.02)
     st = lok.stan_instalacji()
     assert st["etap"] == "gotowe" and st["procent"] == 100 and len(po_wywolane) == 1
+
+
+def test_aktualizacja_nie_sprzata_llama_cpp_modelu_lokalnego(tmp_path):
+    """llama.cpp z instalacji jednym kliknięciem nie ma wpisu w narzedzia.json; sprzątanie po `jarvo update` zostawia
+    wersję, na którą wskazuje usługa modelu lokalnego, a starą wersję obok usuwa."""
+    from jarvo import aktualizacja
+    u = _uklad(tmp_path)
+    biezaca = u.program / "narzedzia" / "llama-cpp" / "b13077"
+    stara = u.program / "narzedzia" / "llama-cpp" / "b13000"
+    for k in (biezaca, stara):
+        k.mkdir(parents=True)
+    (biezaca / "llama-server").write_text("x")
+    LI.zapisz_stan_uslugi(u, {"binarka": str(biezaca / "llama-server"), "katalog": str(biezaca)})
+    do_usuniecia = aktualizacja.do_sprzatniecia(u)
+    assert stara in do_usuniecia and biezaca not in do_usuniecia

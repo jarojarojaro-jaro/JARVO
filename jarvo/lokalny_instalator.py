@@ -375,7 +375,7 @@ def plan_instalacji(app: Path, sprzet: Sprzet | None = None, *, model_id: str = 
     zainstalowany = False
     if u is not None:
         kat_mod = modele.katalog(u.jarvo_dane / "models", m_wpis)
-        zainstalowany = modele.gotowy(kat_mod, m_wpis) and _znajdz_binarke_w(u.narzedzia / nazwy_narz[0]) is not None
+        zainstalowany = modele.gotowy(kat_mod, m_wpis) and _znajdz_binarke_w(u.program / "narzedzia" / nazwy_narz[0]) is not None
 
     return {
         "mozliwy": True,
@@ -416,9 +416,11 @@ def _znajdz_binarke_w(katalog: Path) -> Path | None:
 
 
 def polecenie_serwera(binarka: Path | str, sciezka_modelu: Path | str, parametry: list[str],
-                      *, host: str = HOST, port: int = PORT) -> list[str]:
-    """Pełne polecenie uruchomienia `llama-server` zawsze z jawnym `--host 127.0.0.1 --port 8080`."""
-    return [str(binarka), "--host", host, "--port", str(port), "-m", str(sciezka_modelu), *parametry]
+                      *, host: str = HOST, port: int = PORT, alias: str = "") -> list[str]:
+    """Pełne polecenie uruchomienia `llama-server` zawsze z jawnym `--host 127.0.0.1 --port 8080`; `--alias` daje
+    w `/v1/models` krótką nazwę modelu zamiast pełnej ścieżki pliku."""
+    return [str(binarka), "--host", host, "--port", str(port), "-m", str(sciezka_modelu),
+            *(["--alias", alias] if alias else []), *parametry]
 
 
 def blad_inteligentnej_kontroli(kod: int | None = None, tekst: str = "", exc: BaseException | None = None) -> bool:
@@ -450,7 +452,7 @@ def zapisz_stan_uslugi(u: Uklad, dane: dict) -> Path:
 
 
 def _nazwa_jednostki_systemd(u: Uklad) -> str:
-    domyslny = sciezki.domyslny_korzen("linux")
+    domyslny = sciezki._korzen({k: v for k, v in os.environ.items() if k != "JARVO_ROOT"})
     try:
         ten_sam = u.root.resolve() == domyslny.resolve()
     except OSError:
@@ -604,7 +606,7 @@ def zainstaluj(
     baza_b = 0
 
     zglos("pobieranie", "Pobieram llama.cpp…", "Downloading llama.cpp…", 0, razem_b)
-    pobrane_kat = u.stan / "pobrane"
+    pobrane_kat = u.cache / "pobrane"
     katalogi_narz: list[Path] = []
     for pak in plan["pakiety"]:
         nazwa_p = pak["nazwa"]
@@ -613,7 +615,7 @@ def zainstaluj(
         rozm_p = int(pak["rozmiar"])
         cb = (lambda mam, r, nm, b=baza_b: zglos("pobieranie", f"Pobieram {nm}…", f"Downloading {nm}…",
                                                  b + mam, razem_b))
-        kat = pobieracz.zainstaluj(nazwa_p, wersja_p, plik_p, u.narzedzia, pobrane_kat,
+        kat = pobieracz.zainstaluj(nazwa_p, wersja_p, plik_p, u.program / "narzedzia", pobrane_kat,
                                    pasek=pasek, usun_archiwum=True, postep=cb)
         katalogi_narz.append(kat)
         baza_b += rozm_p
@@ -638,7 +640,7 @@ def zainstaluj(
         raise BladInstalacjiLokalnej("brak_pliku_modelu", f"Brak pliku modelu {sciezka_modelu.name}.",
                                      f"Missing model file {sciezka_modelu.name}.")
 
-    argv = polecenie_serwera(binarka, sciezka_modelu, plan["parametry"])
+    argv = polecenie_serwera(binarka, sciezka_modelu, plan["parametry"], alias=mid)
     stan_u = {
         "wlaczony": True, "wersja": WERSJA_LLAMA, "backend": plan["backend"],
         "binarka": str(binarka), "katalog": str(binarka.parent), "argv": argv,
@@ -668,7 +670,7 @@ def zainstaluj(
 
     zglos("podpinanie", "Podpinam model do Jarva…", "Connecting the model to Jarvo…", razem_b, razem_b)
     if not lista:
-        lista = {plan["model"]["glowny_plik"]: {"context_length": plan["model"]["kontekst"]}}
+        lista = {mid: {"context_length": plan["model"]["kontekst"]}}
     wynik_wlacz = local_ai.wlacz(u, ADRES, nazwa=plan["model"]["nazwa"], lista=lista, domyslny=domyslny)
     zglos("gotowe", f"Gotowe: {plan['model']['nazwa']} działa.", f"Ready: {plan['model']['nazwa']} is running.",
           razem_b, razem_b)

@@ -552,12 +552,14 @@ def _sciezki_w(dane) -> set[str]:
 def do_sprzatniecia(u: Uklad) -> list[Path]:
     """Katalogi wersji, których nie używa bieżąca instalacja: kod, checkout Hermesa i front panelu spoza current.json
     (każda ścieżka z niego: app, hermes, web_dist), venvy i wersje narzędzi spoza narzedzia.json (katalog, bin,
-    python, program), narzędzia npm floty poza bieżącym i poprzednim lockiem (stare_node_floty) oraz resztki
-    (`.new`, `.stary-*`, `.usun-*`)."""
+    python, program) i spoza usługi modelu lokalnego (`<stan>/llama-server.json`, jarvo/lokalny_instalator.py),
+    narzędzia npm floty poza bieżącym i poprzednim lockiem (stare_node_floty) oraz resztki (`.new`, `.stary-*`,
+    `.usun-*`)."""
     zostaja = _sciezki_w(srodowisko.biezace(u))
     for wpis in srodowisko.narzedzia(u).values():
         if isinstance(wpis, dict):
             zostaja |= _sciezki_w(wpis)
+    zostaja |= _sciezki_w(srodowisko.wczytaj_json(u.stan / "llama-server.json") or {})
     kandydaci: list[Path] = []
     poziomy = [u.program / "app", u.program / "hermes", u.program / "venvs", u.program / "web-dist"]
     poziomy += _katalogi_w(u.program / "narzedzia")             # <program>/narzedzia/<nazwa>/<wersja>
