@@ -835,6 +835,17 @@ def test_terminal_prosi_skrzynke_o_sesje(w, at, monkeypatch):
     assert not (w.skrzynka / om.PLIK_ZWOLNIJ).exists() and wywolania(at)[-1][:2] == ["--session-dir", str(w.sesje)]
 
 
+def test_skrzynka_nie_kasuje_prosby_terminalu_w_trakcie_zapisu(w, at):
+    """8.12 (CI macOS, flota-01 2.12): terminal otwierał plik `zwolnij` (O_TRUNC) i dopiero potem pisał pid; skrzynka,
+    która przeczytała go w tej chwili pustego, kasowała go, pid szedł do skasowanego pliku, a terminal czekał na blokadę
+    do bezczynności procesu omp (test wyżej: 60 s zamiast sekund)."""
+    s = so.Sesja(w)
+    with (w.skrzynka / om.PLIK_ZWOLNIJ).open("w", encoding="utf-8") as f:    # terminal między open a write
+        assert s.zwolnij() is False
+        f.write(str(os.getpid()))
+    assert s.zwolnij() is True
+
+
 def test_proces_padl(w, at):
     (at / "tryb").write_text("padnij")
     om.wyslij(w, "x", "k1")

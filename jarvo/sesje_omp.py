@@ -1477,12 +1477,17 @@ class Sesja:
 
     # ---- pętla
     def zwolnij(self) -> bool:
-        """Terminal właściciela czeka na sesję (`jarvo sesja <klucz> terminal`): plik z jego pid."""
+        """Terminal właściciela czeka na sesję (`jarvo sesja <klucz> terminal`): plik z jego pid. Pusty plik to zapis
+        w toku (open z O_TRUNC przed write): zostaje. 8.12: skrzynka kasowała go w tej chwili, terminal dopisywał pid
+        do skasowanego pliku i czekał na blokadę do bezczynności procesu (60 s w teście, 5 min u właściciela)."""
         p = self.w.skrzynka / rdzen.PLIK_ZWOLNIJ
         try:
-            pid = int(p.read_text(encoding="utf-8").strip() or 0)
-        except (OSError, ValueError):
+            tekst = p.read_text(encoding="utf-8").strip()
+        except OSError:
             return False
+        if not tekst:
+            return False
+        pid = int(tekst) if tekst.isdigit() else 0
         if pid and rdzen.zyje(pid):
             return True
         p.unlink(missing_ok=True)
@@ -1767,7 +1772,9 @@ def terminal(w, reszta: list[str], po_wyjsciu=uruchom_skrzynke_w_tle, korzen: Pa
         if not wez_blokade(blok):
             print(f"{w.nazwa}: skrzynka kończy pracę i oddaje sesję, czekam na swoją kolej…", flush=True)
             zwolnij = w.skrzynka / rdzen.PLIK_ZWOLNIJ
-            zwolnij.write_text(str(os.getpid()), encoding="utf-8")
+            tmp = zwolnij.with_name(f".{zwolnij.name}.{os.getpid()}.tmp")    # skrzynka widzi plik od razu z pid
+            tmp.write_text(str(os.getpid()), encoding="utf-8")
+            tmp.replace(zwolnij)
             try:
                 fcntl.flock(blok, fcntl.LOCK_EX)
             finally:
