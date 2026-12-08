@@ -90,7 +90,7 @@ KATALOG_MODELI: dict[str, dict[str, Any]] = {
         "kontekst": 262144,
         "min_vram_gb": 11.0,
         "min_ram_gb": 30.0,
-        "min_apple_ram_gb": 32.0,
+        "min_apple_ram_gb": 46.0,
     },
     "qwen3-8b": {
         "nazwa": "Qwen3 8B",
@@ -318,7 +318,8 @@ def dobierz_model(sprzet: Sprzet, wymuszony: str = "") -> str | None:
                                          f"Nie znam modelu lokalnego {wymuszony}. Dostępne: {', '.join(KATALOG_MODELI)}.")
         return wymuszony
     if sprzet.gpu_typ == "apple":
-        if sprzet.ram_gb >= 30.0:
+        # pliki Qwen4 35B mają 28 GB, a Metal daje karcie ok. 3/4 pamięci wspólnej: mieści się dopiero od 48 GB
+        if sprzet.ram_gb >= 46.0:
             return "qwen4-35b-a3b"
         if sprzet.ram_gb >= 15.0:
             return "qwen3-8b"

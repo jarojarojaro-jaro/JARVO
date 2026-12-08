@@ -70,10 +70,12 @@ def test_dobor_modelu_rtx_5070_12gb_i_inne_konfiguracje():
     assert LI.wybierz_pakiety_llama(amd, narzedzia) == ("vulkan", ["llama-cpp-vulkan"])
     assert LI.dobierz_model(amd) == "qwen4-35b-a3b"
 
-    # Apple Silicon 32 GB -> Metal + Qwen4 35B
-    mac = LI.Sprzet("macos", "arm64", "macos-arm64", 32.0, "apple", "Apple Silicon", 24.0)
+    # Apple Silicon 48 GB -> Metal + Qwen4 35B (28 GB plików); 32 GB -> Qwen3 8B, bo 28 GB nie mieści się w 3/4 pamięci
+    mac = LI.Sprzet("macos", "arm64", "macos-arm64", 48.0, "apple", "Apple Silicon", 36.0)
     assert LI.wybierz_pakiety_llama(mac, narzedzia) == ("metal", ["llama-cpp"])
     assert LI.dobierz_model(mac) == "qwen4-35b-a3b"
+    mac32 = LI.Sprzet("macos", "arm64", "macos-arm64", 32.0, "apple", "Apple Silicon", 24.0)
+    assert LI.dobierz_model(mac32) == "qwen3-8b"
 
     # Sam CPU 16 GB RAM -> Qwen3 4B z -ngl 0
     cpu16 = LI.Sprzet("linux", "x64", "linux-x64", 16.0, "brak")
