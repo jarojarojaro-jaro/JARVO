@@ -180,7 +180,9 @@ SCHEMAT: Dict[str, Any] = {
                 "wpisywany tekst), {\"press_key\": {\"key\": \"Return\"}}, {\"scroll\": {\"direction\": \"down\", "
                 "\"amount\": 5}}, {\"set_value\": {\"element_index\": 7, \"value\": \"PL\"}}, {\"navigate\": "
                 "{\"url\": \"https://…\"}}, {\"wait_for\": {\"text\": \"Wyniki\", \"timeout_ms\": 10000}} "
-                "(także \"gone\": true albo \"url\"). Numery: z ostatniego patrz albo obserwacji.")},
+                "(także \"gone\": true albo \"url\"), {\"fill_card\": {\"card\": \"solcard\"}} (karta płatnicza "
+                "z sejfu po nazwie wpisu wpisana w pola karty, także w ramce Stripe; numeru nie widzisz i nie "
+                "wpisujesz sam; tylko ze zgodą platnosc w karcie). Numery: z ostatniego patrz albo obserwacji.")},
             "obserwuj": {"type": "boolean", "description": (
                 "Dla akcja=kroki: po ostatnim kroku migawka strony (jak patrz, z * przy nowych elementach). Ustaw, "
                 "gdy po krokach chcesz czytać stronę albo działać dalej numerami.")},

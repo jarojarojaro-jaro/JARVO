@@ -560,6 +560,26 @@ class KontekstSesji:
         return False
 
     @staticmethod
+    def jedyny_taki(stare: dict, nowe: dict, indeks: int) -> int | None:
+        """Numer w świeżej migawce jedynego elementu, który jest tym samym co element `indeks` migawki agenta mimo
+        przesuniętych numerów: ta sama rola i niepusty napis, a przodkowie mają te same role i napisy (bez numerów,
+        tak daleko, jak sięga migawka agenta). Brak takiego albo kilka takich: None (wtedy odmowa)."""
+        def lancuch(m: dict, i) -> list[tuple]:
+            wynik, e = [], m.get(i)
+            while e is not None and len(wynik) < MAKS_PRZODKOWIE:
+                wynik.append((e.get("role"), e.get("label") or ""))
+                p = e.get("parent_index")
+                e = m.get(p) if p is not None else None
+            return wynik
+        a = stare.get(indeks)
+        if not a or not str(a.get("label") or "").strip():
+            return None
+        wzor = lancuch(stare, indeks)
+        tacy = [i for i, e in nowe.items() if (e.get("role"), e.get("label") or "") == wzor[0]
+                and lancuch(nowe, i)[:len(wzor)] == wzor]
+        return tacy[0] if len(tacy) == 1 else None
+
+    @staticmethod
     def opis_zmiany(stare: dict, nowe: dict, indeks: int) -> str:
         """Zdanie dla agenta, czym element pod numerem `indeks` świeżej migawki różni się od tego z jego migawki
         (rola i napis, a gdy te są takie same, miejsce na stronie: rodzic albo głębokość) i gdzie jest teraz element
@@ -870,7 +890,7 @@ class Sesja:
                 return
             w = self._ocen(nazwa, args)
             if w.wolno and nazwa in zasady.DZIALANIA:
-                w, swieze = self._swiezy_element(args, w)
+                w, swieze = self._swiezy_element(nazwa, args, w)
                 if swieze is not args:
                     args, msg = swieze, {**msg, "params": {**params, "arguments": swieze}}
             self._zapisz(nazwa, args, w)
@@ -884,12 +904,16 @@ class Sesja:
             self._wywolania[ident] = (metoda, {})
         self.do_sterownika(msg)
 
-    def _ocen(self, nazwa: str, args) -> zasady.Werdykt:
+    def _ocen_zasad(self, nazwa: str, args) -> zasady.Werdykt:
+        """Same twarde zasady (bez ekranu sesji i limitu działań); błąd zasady to odmowa, nigdy przepuszczenie."""
         try:
-            w = zasady.ocen(nazwa, args, self.ctx)
+            return zasady.ocen(nazwa, args, self.ctx)
         except Exception as e:  # noqa: BLE001 - błąd zasady to odmowa, nigdy przepuszczenie
             log(f"sesja {self.nr}: błąd zasady dla {nazwa}: {e!r}")
             return zasady.Werdykt(zasady.ODMOWA, "blad_zasady", "wewnętrzny błąd zasad; działanie wstrzymane")
+
+    def _ocen(self, nazwa: str, args) -> zasady.Werdykt:
+        w = self._ocen_zasad(nazwa, args)
         if w.wolno and nazwa in zasady.EKRAN_SESJI:
             odmowa = self._ekran_sesji(nazwa)
             if odmowa is not None:
@@ -928,12 +952,15 @@ class Sesja:
                               dane={"przez": z["przez"], "kolejka": z["kolejka"],
                                     **({"za_s": za} if za is not None else {})})
 
-    def _swiezy_element(self, args: dict, w: zasady.Werdykt) -> tuple[zasady.Werdykt, dict]:
+    def _swiezy_element(self, nazwa: str, args: dict, w: zasady.Werdykt) -> tuple[zasady.Werdykt, dict]:
         """Sterownik szuka elementu po numerze w drzewie z chwili działania, a strona zmieniona od migawki agenta
         (element dodany albo usunięty wcześniej w drzewie) przesuwa numery: działanie trafiłoby w inny element niż
         sprawdzony. Wejście robi więc świeżą migawkę tego okna (bez zrzutu), porównuje element pod tym numerem
-        i jego przodków, a sterownik dostaje token świeżej migawki (nowa migawka okna unieważnia starszą). Inny
-        element albo brak odpowiedzi: odmowa `element_zmieniony`."""
+        i jego przodków, a sterownik dostaje token świeżej migawki (nowa migawka okna unieważnia starszą). Gdy pod
+        numerem jest coś innego, ale ten sam element (rola, napis i przodkowie) jest w świeżej migawce dokładnie raz
+        pod innym numerem, działanie idzie w niego po ponownej ocenie twardych zasad (8.12: Stripe Checkout
+        i strony z animacją przesuwały numery między widokiem a klikiem, a każda odmowa kosztowała agenta obrót).
+        Inny element bez jednoznacznego odpowiednika albo brak odpowiedzi: odmowa `element_zmieniony`."""
         cel = self.ctx.element_celu(args)
         if cel is None:
             if not any(isinstance(d, dict) and (d.get("element_token") or d.get("element_index") is not None)
@@ -955,12 +982,16 @@ class Sesja:
                                   "sterownik nie odpowiedział); zrób get_window_state jeszcze raz",
                                   cel=w.cel), args
         nowe = {e.get("element_index"): e for e in sc["elements"] if isinstance(e, dict)}
+        przeniesiony = None
         if not KontekstSesji.ten_sam(m["elementy"], nowe, indeks):
-            return zasady.Werdykt(zasady.ODMOWA, "element_zmieniony",
-                                  f"strona zmieniła się od Twojego widoku, więc nic nie kliknąłem: "
-                                  f"{KontekstSesji.opis_zmiany(m['elementy'], nowe, indeks)}. Odśwież widok "
-                                  "(get_window_state, w narzędziu `komputer`: patrz) i działaj numerem z nowego "
-                                  "widoku", cel=w.cel), args
+            przeniesiony = KontekstSesji.jedyny_taki(m["elementy"], nowe, indeks)
+            if przeniesiony is None:
+                return zasady.Werdykt(zasady.ODMOWA, "element_zmieniony",
+                                      f"strona zmieniła się od Twojego widoku, więc nic nie kliknąłem: "
+                                      f"{KontekstSesji.opis_zmiany(m['elementy'], nowe, indeks)}. Odśwież widok "
+                                      "(get_window_state, w narzędziu `komputer`: patrz) i działaj numerem z nowego "
+                                      "widoku", cel=w.cel), args
+            indeks = przeniesiony
         token = (nowe[indeks].get("element_token") if isinstance(nowe[indeks].get("element_token"), str)
                  else f"{sid}:{indeks}")
         swieze = dict(args)
@@ -972,6 +1003,12 @@ class Sesja:
                     d["element_token"] = token
                 if d.get("snapshot_id"):
                     d["snapshot_id"] = sid
+                    if przeniesiony is not None and d.get("element_index") is not None:
+                        d["element_index"] = przeniesiony
+        if przeniesiony is not None:
+            # zasady oceniały element z migawki agenta: ten sam element pod nowym numerem oceniają jeszcze raz
+            self.ctx.zapamietaj("get_window_state", zapytanie, sc)
+            w = self._ocen_zasad(nazwa, swieze)
         return w, swieze
 
     def _zapytaj_sterownik(self, nazwa: str, args: dict) -> dict | None:

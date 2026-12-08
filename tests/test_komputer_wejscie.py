@@ -241,12 +241,18 @@ def test_element_sprawdzany_w_swiezej_migawce(komputer, monkeypatch):
     # numer w target i snapshot_id z numerem też dostają świeżą migawkę
     k.narzedzie("click", {"pid": 7, "target": {"snapshot_id": "s1", "element_index": 2}})
     assert komputer.do_sterownika()[-1]["params"]["arguments"]["target"] == {"snapshot_id": "s9", "element_index": 2}
-    # strona dodała przycisk wyżej w drzewie: pod numerem 2 jest teraz pole E-mail, nie „Dodaj do koszyka”
+    # strona dodała przycisk wyżej w drzewie: pod numerem 2 jest teraz pole E-mail, a „Dodaj do koszyka” (ta sama rola,
+    # napis i przodkowie, jeden taki) pod numerem 3: klik idzie w niego po ponownej ocenie zasad (8.12: Stripe
+    # Checkout przesuwał numery, a każda odmowa kosztowała agenta obrót)
     open(os.path.join(komputer.sciezka, "wywolania.jsonl.zmiana"), "w", encoding="utf-8").close()
     w = k.narzedzie("click", {"pid": 7, "window_id": 3, "element_token": "s1:2"})
+    assert kod(w) == "ok"
+    assert komputer.do_sterownika()[-1]["params"]["arguments"]["element_token"] == "s9:3"
+    # element bez napisu (formularz) nie ma pewnego odpowiednika: pod numerem 4 jest teraz „Zapłać 129 zł”
+    w = k.narzedzie("click", {"pid": 7, "window_id": 3, "element_token": "s1:4"})
     assert zasada(w) == "element_zmieniony"
     tekst = w["content"][0]["text"]
-    assert "pod numerem 2 jest teraz entry „E-mail”, a był push button „Dodaj do koszyka”" in tekst
+    assert "pod numerem 4 jest teraz push button „Zapłać 129 zł”, a był form „”" in tekst
     assert "nic nie kliknąłem" in tekst and "Odśwież widok" in tekst
     assert komputer.do_sterownika()[-1]["params"]["name"] == "get_window_state"   # klik nie doszedł
     # sterownik nie odpowiada na świeżą migawkę: odmowa po czasie, nie przepuszczenie
@@ -261,8 +267,8 @@ def test_element_sprawdzany_w_swiezej_migawce(komputer, monkeypatch):
     s.ctx = wejscie.KontekstSesji(None)
     tak = wejscie.zasady.Werdykt(wejscie.zasady.TAK)
     for args in ({"element_token": "s7:2"}, {"target": {"snapshot_id": "s7", "element_index": 0}}):
-        assert s._swiezy_element(args, tak)[0].kod == "nieznany_cel"
-    assert s._swiezy_element({"pid": 7, "direction": "down"}, tak) == (tak, {"pid": 7, "direction": "down"})
+        assert s._swiezy_element("click", args, tak)[0].kod == "nieznany_cel"
+    assert s._swiezy_element("scroll", {"pid": 7, "direction": "down"}, tak) == (tak, {"pid": 7, "direction": "down"})
     # id zapytań wejścia są agentowi zastrzeżone (odpowiedź sterownika na nie nie trafia do agenta)
     k.wyslij({"jsonrpc": "2.0", "id": wejscie.WEWNETRZNE + "1", "method": "ping"})
     assert k.czytaj()["error"]["code"] == -32600
@@ -295,6 +301,24 @@ def test_ten_sam_element():
     assert not wejscie.KontekstSesji.ten_sam(stare, {**nowe, 1: {**stare[1], "role": "section"}}, 2)
     assert not wejscie.KontekstSesji.ten_sam(stare, {**nowe, 2: {**stare[2], "parent_index": 0}}, 2)
     assert not wejscie.KontekstSesji.ten_sam(stare, {1: stare[1]}, 2)
+
+
+def test_jedyny_taki_tylko_gdy_ten_sam_element_jest_raz():
+    """Przesunięty element dostaje nowy numer tylko wtedy, gdy rola, napis i przodkowie (bez numerów) pasują do
+    dokładnie jednego elementu świeżej migawki; dwa takie, inny przodek albo pusty napis: brak odpowiednika."""
+    stare = {0: {"role": "document web", "label": "Checkout"},
+             1: {"role": "form", "label": "Płatność", "parent_index": 0},
+             2: {"role": "entry", "label": "Card number", "parent_index": 1},
+             3: {"role": "form", "label": "", "parent_index": 0}}
+    nowe = {0: stare[0], 1: {"role": "paragraph", "label": "Card information", "parent_index": 0},
+            2: {"role": "form", "label": "Płatność", "parent_index": 0},
+            3: {"role": "entry", "label": "Card number", "parent_index": 2}}
+    assert wejscie.KontekstSesji.jedyny_taki(stare, nowe, 2) == 3
+    drugi = {**nowe, 4: {"role": "entry", "label": "Card number", "parent_index": 2}}
+    assert wejscie.KontekstSesji.jedyny_taki(stare, drugi, 2) is None
+    inny_przodek = {**nowe, 2: {"role": "form", "label": "Logowanie", "parent_index": 0}}
+    assert wejscie.KontekstSesji.jedyny_taki(stare, inny_przodek, 2) is None
+    assert wejscie.KontekstSesji.jedyny_taki(stare, {**nowe, 5: {"role": "form", "label": ""}}, 3) is None
 
 
 @pytest.mark.posix_only

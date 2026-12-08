@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Komputer Jarva płaci kartą z sejfu jednym przejściem (także w ramce Stripe, tylko ze zgodą), nie gubi się na ruchomych stronach i mówi „to już było” przy powtarzanych krokach, a drugą płatność w ciągu doby oddaje właścicielowi.
 - Płatność zleconą w rozmowie Jarvo od razu robi kartą dla siebie z linią zgody właściciela, a odmowa Komputera mówi, jak to zrobić.
 - Brief pyta właściciela tylko o płatności, zakupy, jego gust i cele; zasady pracy i poprawki floty Jarvo robi sam i wpisuje jako zrobione.
 - Aktualizacje otwierają się Historią z paskiem „N nowych do przejrzenia · Przejrzyj” tylko przy nowych raportach, pokazują wyłącznie krótkie nazwy agentów wersalikami (u Jarva „PORANNY BRIEF”) oraz sedno jednym zdaniem z najwyżej 3 punktami, a rutyny i skille raportują w tym skróconym formacie.

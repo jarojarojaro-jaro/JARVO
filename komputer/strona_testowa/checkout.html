@@ -1,0 +1,15 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Checkout testowy Jarvo</title>
+<style>body{font:16px sans-serif;margin:24px}iframe{border:1px solid #888;display:block;margin:8px 0}</style></head><body>
+<h1>Zamówienie: plan Lite, 14,76 USD</h1>
+<div id="nad"></div>
+<form id="platnosc" onsubmit="return false">
+<label>E-mail <input name="email" type="email" autocomplete="email" value="agent@example.com"></label>
+<iframe title="Bezpieczne pole karty" src="https://jarvo-platnosci.test/karta_ramka.html" width="460" height="230"></iframe>
+<button type="submit" id="zaplac" onclick="document.getElementById('wynik').textContent='Płatność wysłana'">Zapłać 14,76 USD</button>
+</form>
+<p id="wynik"></p>
+<script>
+// jak Stripe Checkout: po chwili dochodzą przyciski portfeli nad formularzem (numery elementów się przesuwają)
+setTimeout(() => { document.getElementById('nad').innerHTML =
+  '<button type="button">Apple Pay</button> <button type="button">Google Pay</button>'; }, 600);
+</script></body></html>

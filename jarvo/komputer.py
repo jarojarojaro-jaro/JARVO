@@ -13,6 +13,9 @@
   dziennik [N]          ostatnie N decyzji twardych zasad (bez wpisywanych treści)
   wyczysc [--tak]       po potwierdzeniu kasuje profil przeglądarki (zalogowania, ciasteczka, historia), pobrane
                         pliki i pliki do wysłania
+  karta NAZWA [--usun]  karta płatnicza w sejfie konfiguracji (`<dane>/jarvo/konfig/karty/NAZWA.json`, 0600): numer,
+                        ważność i CVC wpisane bez echa; Komputer wpisuje ją w pola karty narzędziem fill_card (tylko ze
+                        zgodą `platnosc` w karcie kanbana), a agent zna samą nazwę wpisu
 Ekran w HQ (J10) rozmawia z usługą przez ten sam kanał `ster` z tokenem właściciela (klatka podglądu, przejmij,
 wejście właściciela, wznow), opis w komputer/wejscie_natywne.py.
 
@@ -489,6 +492,37 @@ def polecenie_wyczysc(u: Uklad, a, _ot) -> int:
     return 0
 
 
+def polecenie_karta(u: Uklad, a, _ot) -> int:
+    """Wpis karty w sejfie: wartości z ukrytego wejścia (getpass), sprawdzone tak jak w sterowniku przed wpisaniem."""
+    import getpass
+    import re
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", a.nazwa):
+        print("BŁĄD: nazwa wpisu: małe litery, cyfry, - i _ (np. solcard)", file=sys.stderr)
+        return 2
+    sejf = u.jarvo_dane / "konfig" / "karty"
+    plik = sejf / f"{a.nazwa}.json"
+    if a.usun:
+        plik.unlink(missing_ok=True)
+        print(f"Karta „{a.nazwa}” usunięta z sejfu.")
+        return 0
+    numer = re.sub(r"[ -]", "", getpass.getpass("Numer karty: "))
+    waznosc = getpass.getpass("Ważność (MM/RR): ").strip()
+    cvc = getpass.getpass("CVC: ").strip()
+    imie = input("Imię i nazwisko na karcie (Enter: bez): ").strip()
+    m = re.fullmatch(r"(\d{1,2}) ?/ ?(\d{2}|\d{4})", waznosc)
+    if not re.fullmatch(r"\d{12,19}", numer) or not m or not 1 <= int(m[1]) <= 12 or not re.fullmatch(r"\d{3,4}", cvc):
+        print("BŁĄD: numer to 12 do 19 cyfr, ważność MM/RR, CVC 3 albo 4 cyfry; nic nie zapisano", file=sys.stderr)
+        return 1
+    sejf.mkdir(parents=True, exist_ok=True)
+    przenosne.chron(sejf, katalog=True)
+    przenosne.zapisz_atomowo(plik, json.dumps({"numer": numer, "waznosc": f"{int(m[1]):02d}/{m[2][-2:]}", "cvc": cvc,
+                                               "imie": imie}, ensure_ascii=False) + "\n", tryb=0o600)
+    przenosne.chron(plik, katalog=False)
+    print(f"Karta „{a.nazwa}” (końcówka {numer[-4:]}) zapisana w sejfie. Jarvo wpisze ją narzędziem `komputer`: "
+          f'kroki [{{"fill_card": {{"card": "{a.nazwa}"}}}}], tylko ze zgodą platnosc w karcie kanbana.')
+    return 0
+
+
 def przenies_z_kontenera(u: Uklad, dom_pulpitu: Path) -> dict:
     """Migracja Komputera z kontenera (J16, wołana przez `jarvo migruj`, etap E12): z kopii katalogu domowego
     pulpitu (wolumen `jarvo-komputer-dom`, /home/pulpit) bierze pobrane pliki (`Pobrane/`, bez programów), dziennik
@@ -566,6 +600,10 @@ def _parser() -> argparse.ArgumentParser:
     s = sub.add_parser("wyczysc", help="skasuj profil przeglądarki, pobrane pliki i pliki do wysłania")
     s.add_argument("--tak", action="store_true", help="bez pytania")
     s.set_defaults(funkcja=polecenie_wyczysc)
+    s = sub.add_parser("karta", help="karta płatnicza w sejfie konfiguracji (Komputer wpisuje ją sam, agent nie widzi)")
+    s.add_argument("nazwa", metavar="NAZWA")
+    s.add_argument("--usun", action="store_true", help="usuń wpis z sejfu")
+    s.set_defaults(funkcja=polecenie_karta)
     return p
 
 

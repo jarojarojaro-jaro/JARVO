@@ -67,6 +67,55 @@ KARTA = "notifications/jarvo/karta"
 CZAS_ZGODY = 5.0                  # s: zgoda karty czytana z kanban.db najwyżej raz na tyle sekund
 POWOD_PRZEJECIA = "przejął ekran w HQ"
 BEZ_WPISU = ("mysz", "kolko")     # działania właściciela bez wpisu w dzienniku (ruch myszy, przewijanie)
+# „To już było” (8.12: pracownik 3 razy z rzędu navigate higgsfield.ai → klik „Account menu” → navigate…, a Komputer
+# znał tylko limit 120 działań na minutę): ten sam ciąg działań z przejściem pod adres, powtórzony pod rząd,
+# dostaje ostrzeżenie w wyniku, a dalsze powtórzenie odmowę `petla`. Klucz działania: narzędzie i cel z dziennika
+# (dla navigate serwer, dla kliknięcia rola i napis), liczony na klucz ekranu (karta, rozmowa), więc także po
+# ponownym połączeniu tego samego zadania.
+PETLA_OSTRZEZENIE = 3
+PETLA_ODMOWA = 5
+MAKS_CYKL = 6                     # działań w jednym powtarzanym ciągu
+# Płatność idempotentna: klik przycisku płatności w karcie, w której wpisano dane karty (pole karty albo fill_card),
+# Komputer zapisuje w `<dane>/jarvo/komputer/platnosci.json` (strona i tytuł, bez kwot i danych karty). Druga
+# płatność na tej samej stronie w ciągu PLATNOSC_ODSTEP s robi właściciel: wcześniejsza mogła przejść (8.12 zakup
+# Higgsfield przeszedł o 16:17, a kolejne karty kanbana od 16:30 próbowały kupić go znowu).
+PLATNOSC_ODSTEP = 24 * 3600.0
+OKNO_PLATNOSCI = 3600.0           # s: tyle karta przeglądarki z wpisanymi danymi karty liczy się jako płatność w toku
+WYPELNIJ_KARTE = "fill_card"
+
+
+class Powtorki:
+    """Ostatnie działania każdego zadania (klucz ekranu) i liczba powtórzeń ciągu na końcu historii."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._historia: dict = {}
+
+    @staticmethod
+    def ile(historia: list) -> int:
+        """Ile razy pod rząd na końcu `historia` powtarza się ciąg (1 do MAKS_CYKL działań) z przejściem pod adres."""
+        najwiecej = 1
+        for d in range(1, MAKS_CYKL + 1):
+            cykl = historia[-d:]
+            if len(cykl) < d or not any(z[0] == "navigate" for z in cykl):
+                continue
+            n = 1
+            while len(historia) >= (n + 1) * d and historia[-(n + 1) * d:-n * d] == cykl:
+                n += 1
+            najwiecej = max(najwiecej, n)
+        return najwiecej
+
+    def gdyby(self, klucz, znak: tuple) -> int:
+        with self._lock:
+            return self.ile(list(self._historia.get(klucz, ())) + [znak])
+
+    def dodaj(self, klucz, znak: tuple) -> int:
+        with self._lock:
+            if klucz not in self._historia and len(self._historia) >= 256:
+                self._historia.pop(next(iter(self._historia)))
+            h = self._historia.setdefault(klucz, deque(maxlen=MAKS_CYKL * (PETLA_ODMOWA + 1)))
+            h.append(znak)
+            return self.ile(list(h))
 
 
 def log(*a: object) -> None:
@@ -274,7 +323,7 @@ class SesjaNatywna(wejscie.Sesja):
     Paczki JSON-RPC (lista wiadomości) rdzeń dalej odrzuca. Każde wywołanie idzie do sterownika z kluczem zadania
     (`klucz_ekranu`), więc działa tylko na kartach tego zadania (sterownik_cdp: okno zadania agenta)."""
 
-    DOSTEPNE = zasady.DOSTEPNE | {"run_steps"}
+    DOSTEPNE = zasady.DOSTEPNE | {"run_steps", WYPELNIJ_KARTE}
 
     def __init__(self, strumien, wej: "WejscieNatywne") -> None:
         super().__init__(strumien, wej)
@@ -288,6 +337,8 @@ class SesjaNatywna(wejscie.Sesja):
         self._bezczynny = threading.Condition()
         self.ostatnio = time.monotonic()              # ostatnia wiadomość od agenta (postój: WejscieNatywne.w_uzyciu)
         self._pierwsza = True                         # karta (KARTA) tylko jako pierwsza wiadomość sesji
+        self._uwagi: list[str] = []                   # „to już było” i płatność: dopisek do wyniku działania
+        self._platnosc: tuple[str, str] | None = None # klik płatności oceniony teraz (strona, tytuł karty)
 
     def _od_agenta(self, linia: bytes) -> None:
         self.ostatnio = time.monotonic()
@@ -373,6 +424,7 @@ class SesjaNatywna(wejscie.Sesja):
 
     def _ocen(self, nazwa: str, args) -> zasady.Werdykt:
         self.ctx.proba_weryfikacji = None
+        self._platnosc = None
         odmowa = self._cudze_okno(nazwa, args)
         if odmowa is not None:
             return odmowa
@@ -380,25 +432,121 @@ class SesjaNatywna(wejscie.Sesja):
             return self._ocen_paczke(args)
         # zasady patrzą na stronę po poprzednim działaniu, a nie przed nim (np. klik w pole hasła jeszcze w kolejce);
         # krok paczki ocenia się w wątku sterownika, kiedy poprzedni krok już się skończył
-        if nazwa in zasady.DZIALANIA and not self._w_pracowniku() and not self._czekaj_na_sterownik():
+        if nazwa in zasady.DZIALANIA | {WYPELNIJ_KARTE} and not self._w_pracowniku() \
+                and not self._czekaj_na_sterownik():
             return zasady.Werdykt(zasady.ODMOWA, "zajete", "poprzednie działanie jeszcze trwa; poczekaj na jego "
                                   "wynik i spróbuj znowu")
+        if nazwa == WYPELNIJ_KARTE:
+            w = self._ocen_karty(args)
+            if w.wolno and self.wejscie.ekran.limit():
+                return zasady.Werdykt(zasady.ODMOWA, "limit", f"ponad {wejscie.LIMIT_DZIALAN} działań na minutę; "
+                                                              "zwolnij")
+        else:
+            w = super()._ocen(nazwa, args)
+        if not w.wolno or nazwa not in zasady.DZIALANIA | {WYPELNIJ_KARTE}:
+            return w
+        if self.wejscie.powtorki.gdyby(self.klucz_ekranu, (nazwa, w.cel or "")) >= PETLA_ODMOWA:
+            return zasady.Werdykt(zasady.ODMOWA, "petla", f"to już było: ten ciąg działań (ostatnie: {nazwa} "
+                                  f"{w.cel or ''}) powtarzasz pod rząd {PETLA_ODMOWA}. raz, a strona prowadzi w to "
+                                  "samo miejsce. Nie powtarzaj go: sprawdź stan sprawy inną drogą (np. czy usługa "
+                                  "nie jest już opłacona: konto w serwisie, historia karty płatniczej), zmień sposób "
+                                  "albo zakończ z opisem tego, co widzisz", cel=w.cel)
+        return self._druga_platnosc(nazwa, args) or w
+
+    def _ocen_zasad(self, nazwa: str, args) -> zasady.Werdykt:
+        """Zasady natywne przed zasadami rdzenia (także przy ponownej ocenie elementu pod nowym numerem)."""
         try:
             w = zasady_natywne.ocen(nazwa, args, self.ctx)
         except Exception as e:  # noqa: BLE001 - błąd zasady to odmowa, nigdy przepuszczenie
             log(f"sesja {self.nr}: błąd zasady natywnej dla {nazwa}: {e!r}")
             return zasady.Werdykt(zasady.ODMOWA, "blad_zasady", "wewnętrzny błąd zasad; działanie wstrzymane")
-        if w is not None:
-            return w
-        return super()._ocen(nazwa, args)
+        return w if w is not None else super()._ocen_zasad(nazwa, args)
+
+    def _ocen_karty(self, args: dict) -> zasady.Werdykt:
+        """fill_card: karta z sejfu tylko przy zgodzie `platnosc` w karcie kanbana tej sesji i bez pauzy."""
+        if self.ctx.wstrzymane:
+            powod = self.ctx.powod_pauzy or "właściciel zatrzymał Komputer"
+            return zasady.Werdykt(zasady.WSTRZYMANE, "wstrzymane", f"{powod}; patrzeć wolno, działać nie")
+        nazwa = args.get("card")
+        if not isinstance(nazwa, str) or not sterownik_cdp.NAZWA_KARTY.match(nazwa):
+            return zasady.Werdykt(zasady.ODMOWA, "karta", "card: nazwa wpisu karty w sejfie (małe litery, cyfry, "
+                                                          "- i _)")
+        cel = f"karta z sejfu „{nazwa}”"
+        if not zasady.Zgody(self.ctx).ma("platnosc"):
+            return zasady.Werdykt(zasady.CZLOWIEK, "pole_wrazliwe", f"wpisanie karty płatniczej "
+                                  f"({zasady._bez_zgody('platnosc')})", cel, {"kategoria": "platnosc"})
+        return zasady.Werdykt(zasady.TAK, cel=cel)
+
+    def _okno_dzialania(self, args: dict):
+        cel = self.ctx.element_celu(args)
+        return cel[0]["okno"][1] if cel else self.ctx._nr_okna(args)
+
+    def _druga_platnosc(self, nazwa: str, args: dict) -> zasady.Werdykt | None:
+        """Klik przycisku płatności w karcie z wpisanymi danymi karty: druga płatność na tej stronie w ciągu
+        PLATNOSC_ODSTEP s to krok właściciela; pierwsza zostaje zapamiętana w `_zapisz`."""
+        s = self.wejscie.sterownik
+        if nazwa not in ("click", "double_click") or s is None or not zasady._celowane(args):
+            return None
+        nr = self._okno_dzialania(args)
+        if not self.wejscie.platnosc_w_toku(nr):
+            return None
+        przycisk = zasady.przycisk_wrazliwy(self.ctx.cel("click", args))
+        okno = s.okno(nr)
+        if not przycisk or przycisk[1] != "platnosc" or okno is None:
+            return None
+        strona = zasady_natywne.strona(okno.url)
+        byla = self.wejscie.poprzednia_platnosc(strona, okno.tytul)
+        if byla is not None:
+            kiedy = datetime.fromtimestamp(byla["t"]).strftime("%d.%m %H:%M")
+            return zasady.Werdykt(zasady.CZLOWIEK, "platnosc_byla", f"na tej stronie płatności ({strona} "
+                                  f"„{okno.tytul[:60]}”) Komputer już kliknął płatność {kiedy}; mogła przejść. "
+                                  "Sprawdź historię karty płatniczej i konto w serwisie; drugą płatność w ciągu doby "
+                                  "robi właściciel", f"„{przycisk[0][:60]}”", {"kategoria": "platnosc"})
+        self._platnosc = (strona, okno.tytul)
+        return None
 
     def _zapisz(self, nazwa: str, args, w: zasady.Werdykt) -> None:
         """Wpis w dzienniku z ostatecznym werdyktem (po świeżym elemencie); dozwolona próba okienka „jestem
-        człowiekiem” liczy się dopiero tu, więc odmowa `element_zmieniony` albo `zajete` nie zjada jedynej próby."""
+        człowiekiem” liczy się dopiero tu, więc odmowa `element_zmieniony` albo `zajete` nie zjada jedynej próby.
+        Działanie, które pójdzie do sterownika, liczy się w powtórkach zadania i w płatnościach."""
         adres, self.ctx.proba_weryfikacji = self.ctx.proba_weryfikacji, None
         if adres is not None and w.wolno:
             self.wejscie.zapisz_weryfikacje(self.ctx.klucz_weryfikacji, adres)
+        platnosc, self._platnosc = self._platnosc, None
         super()._zapisz(nazwa, args, w)
+        if not w.wolno or nazwa not in zasady.DZIALANIA | {WYPELNIJ_KARTE} or not isinstance(args, dict):
+            return
+        n = self.wejscie.powtorki.dodaj(self.klucz_ekranu, (nazwa, w.cel or ""))
+        if n >= PETLA_OSTRZEZENIE:
+            self._uwagi.append(f"To już było: ten sam ciąg działań z przejściem pod adres powtarzasz pod rząd {n}. "
+                               f"raz, a strona prowadzi w to samo miejsce. Zatrzymaj się i sprawdź stan sprawy inną "
+                               f"drogą (np. czy usługa nie jest już opłacona: konto w serwisie, historia karty), zmień "
+                               f"sposób albo zakończ z opisem tego, co widzisz; {PETLA_ODMOWA}. powtórzenie Komputer "
+                               "odrzuci.")
+        if nazwa == WYPELNIJ_KARTE:
+            self.wejscie.oznacz_platnosc(self._okno_dzialania(args))
+        elif nazwa in ("type_text", "set_value", "press_key"):
+            pole = self.ctx.cel(nazwa, args) if zasady._celowane(args) else self.ctx.fokus(args)
+            if zasady.pole_platnosci(pole) and not (pole or {}).get("nieznany"):
+                self.wejscie.oznacz_platnosc(self._okno_dzialania(args))
+        if platnosc is not None:
+            self.wejscie.zapisz_platnosc(*platnosc, karta=self.ctx.karta[0] if self.ctx.karta else "")
+            self._uwagi.append("Płatność wysłana i zapisana w Komputerze. Zanim napiszesz, że przeszła albo nie "
+                               "przeszła, sprawdź historię karty płatniczej i konto w serwisie; nie płać drugi raz "
+                               "bez tego sprawdzenia.")
+
+    def _po_wyniku(self, nazwa: str | None, args: dict, wynik: dict) -> dict:
+        wynik = super()._po_wyniku(nazwa, args, wynik)
+        uwagi, self._uwagi = self._uwagi, []
+        if uwagi and isinstance(wynik, dict):
+            tekst = " ".join(uwagi)
+            wynik.setdefault("content", []).append({"type": "text", "text": tekst})
+            sc = wynik.get("structuredContent")
+            if isinstance(sc, dict):
+                sc["warning"] = tekst
+                if isinstance(sc.get("message"), str):
+                    sc["message"] += f" {tekst}"
+        return wynik
 
     def _ekran_sesji(self, nazwa: str) -> zasady.Werdykt | None:
         """Natywnie każde zadanie agenta ma własne okno przeglądarki (sterownik_cdp.okno_dla), więc sesje różnych
@@ -427,12 +575,12 @@ class SesjaNatywna(wejscie.Sesja):
         """Jeden krok paczki (także migawka do celu napisem i obserwacja), wołany przez sterownik w jego wątku przed
         każdym krokiem: ocena zasad (okno zadania, pauza, limit działań), świeży element, dziennik, sterownik,
         migawka w kontekście sesji i sekrety ukryte. Odmowa: wynik odmowy, sterownik kroku nie dostaje."""
-        if nazwa not in zasady.DOSTEPNE:                    # paczka w paczce i narzędzia spoza listy
+        if nazwa not in self.DOSTEPNE or nazwa == "run_steps":   # paczka w paczce i narzędzia spoza listy
             w = zasady.Werdykt(zasady.ODMOWA, "narzedzie", f"{nazwa} nie może być krokiem paczki")
         else:
             w = self._ocen(nazwa, args)
             if w.wolno and nazwa in zasady.DZIALANIA:
-                w, args = self._swiezy_element(args, w)
+                w, args = self._swiezy_element(nazwa, args, w)
         self._zapisz(nazwa, args, w)
         if not w.wolno:
             return zasady.wynik_odmowy(w)
@@ -475,6 +623,49 @@ class WejscieNatywne:
         self.kanban = Path(kanban) if kanban is not None else None   # `<dane>` z kanban.db (None: bez zgód z kart)
         self._zgody: dict[tuple[str, str], tuple[float, frozenset]] = {}
         self._weryfikacje: dict[tuple, dict[str, int]] = {}   # karta albo sesja -> strona -> próby „jestem człowiekiem”
+        self.powtorki = Powtorki()                 # „to już było”: ostatnie działania każdego zadania
+        self._plik_platnosci = Path(katalog_danych) / "platnosci.json"
+        self._okna_platnosci: dict = {}            # karta przeglądarki -> chwila wpisania danych karty (monotonic)
+
+    def oznacz_platnosc(self, nr) -> None:
+        """W karcie przeglądarki `nr` wpisano dane karty płatniczej: następny klik płatności w niej to płatność."""
+        if nr is not None:
+            with self._lock:
+                self._okna_platnosci[nr] = time.monotonic()
+
+    def platnosc_w_toku(self, nr) -> bool:
+        with self._lock:
+            t = self._okna_platnosci.get(nr)
+        return t is not None and time.monotonic() - t < OKNO_PLATNOSCI
+
+    def _platnosci(self) -> list[dict]:
+        try:
+            wpisy = json.loads(self._plik_platnosci.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        teraz = time.time()
+        return [w for w in wpisy if isinstance(w, dict) and isinstance(w.get("t"), (int, float))
+                and teraz - w["t"] < PLATNOSC_ODSTEP] if isinstance(wpisy, list) else []
+
+    def poprzednia_platnosc(self, strona: str, tytul: str) -> dict | None:
+        """Ostatnia płatność kliknięta przez Komputer na tej stronie (domena i tytuł karty) w ciągu doby."""
+        with self._lock:
+            return next((w for w in reversed(self._platnosci())
+                         if w.get("strona") == strona and w.get("tytul") == tytul[:120]), None)
+
+    def zapisz_platnosc(self, strona: str, tytul: str, karta: str = "") -> None:
+        """Płatność kliknięta przez agenta (bez kwoty i danych karty) w `<dane>/jarvo/komputer/platnosci.json`:
+        przeżywa restart usługi, bo właśnie po restartach kolejne zadania próbowały zapłacić drugi raz."""
+        with self._lock:
+            wpisy = self._platnosci()[-99:] + [{"t": time.time(), "strona": strona, "tytul": tytul[:120],
+                                                "karta": karta}]
+            try:
+                tymczasowy = self._plik_platnosci.with_suffix(".tmp")
+                tymczasowy.write_text(json.dumps(wpisy, ensure_ascii=False), encoding="utf-8")
+                os.replace(tymczasowy, self._plik_platnosci)
+            except OSError as e:
+                log("płatności:", e)
+        self.dziennik.zapisz({"narzedzie": "platnosc", "decyzja": "zapisana", "cel": f"{strona} „{tytul[:60]}”"})
 
     def proby_weryfikacji(self, klucz: tuple, strona: str) -> int:
         with self._lock:

@@ -1,0 +1,13 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Konto testowe Jarvo</title></head><body>
+<nav><button type="button" id="konto">Menu konta</button></nav>
+<main id="tresc"><h1>Nie ma takiej strony</h1></main>
+<script>
+// przejście w skrypcie strony jak w aplikacji SPA: adres od razu, treść po odpowiedzi z sieci
+document.getElementById('konto').onclick = async () => {
+  history.pushState({}, '', '/profil');
+  document.getElementById('tresc').setAttribute('aria-busy', 'true');
+  const dane = await (await fetch('/dane.json')).json();
+  document.getElementById('tresc').innerHTML = '<h1>' + dane.tytul + '</h1><p>' + dane.plan + '</p>';
+  document.getElementById('tresc').removeAttribute('aria-busy');
+};
+</script></body></html>

@@ -89,6 +89,22 @@ MAKS_PRZEJSCIE = 5000              # elementów w przejściu drzewa (numery i ko
 CISZA = 0.2                        # s bez zmian w DOM: strona uspokojona po działaniu (jak PHONEUSE)
 CZEKANIE_MAKS = 2.5                # s: najdłużej czekamy na uspokojenie strony po działaniu
 CZEKANIE_BEZ_ZMIAN = 0.5           # s: tyle czekamy na pierwszą zmianę (odpowiedź z sieci, timer strony)
+# Strona z przejściami w skrypcie (SPA: history.pushState, potem fetch nowej treści): adres zmienia się od razu, a DOM
+# stoi do odpowiedzi z sieci. 8.12 paragon kliknięcia „Account menu” na higgsfield.ai pokazał nowy adres ze starą
+# treścią (404 poprzedniej strony), a agent krążył navigate → klik → navigate. Po działaniu czekamy więc też na
+# żądania fetch/XHR/dokumentu, które zaczęły się po nim (Network.*), a gdy działanie zmieniło adres, dłużej:
+CZEKANIE_SIECI_MAKS = 8.0          # s: najdłużej po działaniu, które zmieniło adres, gdy jego żądania jeszcze trwają
+TYPY_SIECI = frozenset({"Fetch", "XHR", "Document"})   # żądania, na które czekamy (bez obrazów, skryptów, strumieni)
+NAZWA_KARTY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # wpis karty w sejfie: <sejf_kart>/<nazwa>.json
+# Pola karty w formularzu płatności (fill_card): rodzaj → wzorzec atrybutu autocomplete i wzorzec napisu pola (etykieta,
+# name, placeholder); autocomplete wygrywa (Stripe: cc-number, cc-exp, cc-csc, cc-name, także w ramce js.stripe.com)
+POLA_KARTY = (
+    ("numer", re.compile(r"^cc-number$"), re.compile(r"card.?number|cardnumber|numer.?karty|kartennummer", re.I)),
+    ("waznosc", re.compile(r"^cc-exp$"), re.compile(r"expir|exp.?date|cardexpiry|wa[żz]no|mm ?/ ?(yy|rr)", re.I)),
+    ("cvc", re.compile(r"^cc-csc$"), re.compile(r"\bcvc|\bcvv|\bcsc\b|security.?code|kod.?(bezpiecze|cvc|cvv)",
+                                                re.I)),
+    ("imie", re.compile(r"^cc-name$"), re.compile(r"card.?holder|name.?on.?card|billing.?name|w[łl]a[śs]ciciel", re.I)),
+)
 STAN_WAZNY = 2.0                   # s: tyle drzewo okna służy za stan sprzed działania (dalej nowe przed działaniem)
 PARAGON_WIERSZE = 10               # nowych elementów w paragonie
 STANY_PARAGONU = ("checked", "expanded", "selected", "disabled")   # stany, których zmiana to efekt działania
@@ -104,7 +120,7 @@ CZAS_NAWIGACJI = 15.0              # s na wczytanie strony po navigate
 OBSERWACJA_MAKS = 250              # elementów w obserwacji na końcu paczki (jak observe cua-driver 0.38)
 KANDYDACI = 5                      # elementów w odmowie niejednoznacznego celu napisem
 KROKI_PACZKI = frozenset({"click", "double_click", "right_click", "type_text", "press_key", "hotkey", "set_value",
-                          "scroll", "drag", "navigate"})
+                          "scroll", "drag", "navigate", "fill_card"})
 ALIASY_KROKOW = {"type": "type_text", "key": "press_key", "press": "press_key", "keypress": "press_key",
                  "set": "set_value", "goto": "navigate"}
 POLA_KROKU = frozenset({"tool", "args", "wait_for", "timeout_ms"})
@@ -207,7 +223,7 @@ KLAWISZE = {
 }
 AKTYWUJACE = frozenset({"return", "enter", "kp_enter", "iso_enter", "space", "kp_space", " "})   # jak zasady.py
 DZIALANIA_AGENTA = frozenset({"click", "double_click", "right_click", "drag", "scroll", "type_text", "press_key",
-                              "hotkey", "set_value", "navigate"})
+                              "hotkey", "set_value", "navigate", "fill_card"})
 # narzędzia na jednej karcie (window_id): z kluczem zadania tylko na jego kartach, bez window_id na jego aktywnej
 OKNOWE = DZIALANIA_AGENTA | frozenset({"get_window_state", "wait_for", "run_steps", "get_desktop_state",
                                        "bring_to_front", "get_screen_size"})
@@ -414,6 +430,7 @@ class Okno:
         self.zwolniona = 0.0                        # chwila zwolnienia (zamykamy najstarsze wolne)
         self.okno_przegl: int | None = None         # okno przeglądarki z tą kartą (Browser.getWindowForTarget)
         self.mysz: tuple[float, float] | None = None  # ostatnie położenie kursora w karcie (droga_myszy)
+        self.siec: dict[str, float] = {}            # żądania fetch/XHR/dokumentu w toku (requestId -> chwila startu)
 
 
 class Sterownik:
@@ -421,12 +438,15 @@ class Sterownik:
 
     def __init__(self, przegl: cdp.Przegladarka, *, pobrane: Path, w_tle: bool = True,
                  strona_testowa: Path | None = None, log: Callable[[str], None] | None = None,
-                 wysylane: Path | None = None, marka: str | None = None):
+                 wysylane: Path | None = None, marka: str | None = None, sejf_kart: Path | None = None):
         self.b = przegl
         self.pobrane = Path(pobrane)
         self.w_toku = self.pobrane / ".w-toku"
         # pliki, które właściciel wybiera dla strony (HQ zapisuje je tutaj): tylko z tego katalogu, nie z całego dysku
         self.wysylane = Path(wysylane) if wysylane else self.pobrane.parent / "wysylane"
+        # karty płatnicze w sejfie konfiguracji (`<dane>/jarvo/konfig/karty/<nazwa>.json`): wpisuje je fill_card,
+        # a wartości nie wychodzą ze sterownika (ani do agenta, ani do dziennika)
+        self.sejf_kart = Path(sejf_kart) if sejf_kart else None
         self.w_tle = w_tle
         self.marka = marka                          # „Google Chrome” (Chrome stable) w markach nadpisania w tle
         self.strona_testowa = Path(strona_testowa) if strona_testowa else None
@@ -512,7 +532,7 @@ class Sterownik:
         typ = info.get("type")
         polecenia = [("Fetch.enable", {"patterns": self._wzorce_fetch()}), ("Page.enable", {}),
                      ("Page.setInterceptFileChooserDialog", {"enabled": self.w_tle}),
-                     ("Accessibility.enable", {}),
+                     ("Accessibility.enable", {}), ("Network.enable", {}),
                      ("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True})]
         # w tle: user-agent z flagi startu (przegladarka.user_agent) nie ma już „HeadlessChrome”, ale bez nadpisania
         # karta nie ma pełnej wersji w podpowiedziach klienta (fullVersionList pusta, rebrowser: „Cannot detect”);
@@ -603,6 +623,20 @@ class Sterownik:
                     okno.swiaty.pop(klucz, None)
         elif metoda == "Fetch.requestPaused":
             threading.Thread(target=self._zadanie_fetch, args=(p, sesja), daemon=True).start()
+        elif metoda == "Network.requestWillBeSent":
+            if p.get("type") in TYPY_SIECI:
+                okno = self._okno_sesji(sesja)
+                if okno is not None:
+                    if len(okno.siec) > 500:               # zgubione końce żądań: najstarsze precz
+                        for k in sorted(okno.siec, key=okno.siec.get)[:250]:
+                            okno.siec.pop(k, None)
+                    # requestId bez sesji: dokument ramki z innego procesu zaczyna się w sesji karty, a kończy w sesji
+                    # ramki (inaczej czekalibyśmy na niego do limitu po każdym przejściu ze Stripe w ramce)
+                    okno.siec[str(p.get("requestId"))] = time.monotonic()
+        elif metoda in ("Network.loadingFinished", "Network.loadingFailed"):
+            okno = self._okno_sesji(sesja)
+            if okno is not None:
+                okno.siec.pop(str(p.get("requestId")), None)
         elif metoda == "Browser.downloadWillBegin":
             self._pobranie_start(p)
         elif metoda == "Browser.downloadProgress":
@@ -1656,7 +1690,7 @@ class Sterownik:
     def _przed(self, okno: Okno) -> None:
         """Tuż przed wejściem: obserwator zmian DOM, liczniki okien i pobrań oraz stan strony do paragonu (świeży
         stan z ostatnich STAN_WAZNY s, np. migawka wejścia sprzed kliknięcia elementem, zostaje)."""
-        okno.przed = {"okna": len(self.okna()), "pobrania": self._pobrania_start}
+        okno.przed = {"okna": len(self.okna()), "pobrania": self._pobrania_start, "czas": time.monotonic()}
         if okno.dialog:
             return
         self._cisza(okno, zeruj=True)
@@ -1675,19 +1709,26 @@ class Sterownik:
                 pass
 
     def _uspokoj(self, okno: Okno) -> None:
-        """Czekanie po działaniu, aż strona się uspokoi: główna ramka nie ładuje się, od ostatniej zmiany DOM minęło
-        CISZA s, a gdy działanie nie ruszyło DOM, co najmniej CZEKANIE_BEZ_ZMIAN s; najwyżej CZEKANIE_MAKS s.
-        Okno JavaScript i wybór pliku kończą czekanie od razu."""
+        """Czekanie po działaniu, aż strona się uspokoi: główna ramka nie ładuje się, żądania fetch, XHR i dokumentu
+        zaczęte od działania się skończyły, od ostatniej zmiany DOM minęło CISZA s, a gdy działanie nie ruszyło DOM,
+        co najmniej CZEKANIE_BEZ_ZMIAN s; najwyżej CZEKANIE_MAKS s, a gdy działanie zmieniło adres (przejście
+        w skrypcie strony) i jego żądania trwają, najwyżej CZEKANIE_SIECI_MAKS s. Okno JavaScript i wybór pliku
+        kończą czekanie od razu."""
         start = time.monotonic()
+        od = min(start, okno.przed.get("czas", start))
+        stary_adres = (okno.stan or {}).get("url")
         while not okno.dialog and not okno.wybor_pliku:
             teraz = time.monotonic()
-            if teraz - start >= CZEKANIE_MAKS:
+            siec = any(t >= od for t in list(okno.siec.values()))
+            limit = CZEKANIE_SIECI_MAKS if siec and stary_adres is not None and okno.url != stary_adres \
+                else CZEKANIE_MAKS
+            if teraz - start >= limit:
                 return
             if okno.laduje and teraz - okno.laduje < 10:
                 time.sleep(0.05)
                 continue
             c = self._cisza(okno)
-            if c and c.get("stan") != "loading" and c.get("cisza", 0) >= CISZA * 1000 and (
+            if not siec and c and c.get("stan") != "loading" and c.get("cisza", 0) >= CISZA * 1000 and (
                     c.get("n") or c.get("nowy") or teraz - start >= CZEKANIE_BEZ_ZMIAN):
                 return
             time.sleep(0.05)
@@ -2044,6 +2085,23 @@ class Sterownik:
                     okno.mysz = (x, y)
                 return
 
+    def _dojedz(self, okno: Okno, cel: tuple | None, x: float, y: float) -> tuple[float, float]:
+        """Kursor nad element `cel` (sesja, backendNodeId, ramka) przed wciśnięciem: strona, która w czasie drogi
+        kursora przesunęła element (przyciski portfeli i Link w Stripe Checkout, baner), dostaje drugi dojazd w nowy
+        środek, zamiast kliknięcia w to, co weszło na stare miejsce. Element w ruchu po trzech dojazdach: odmowa."""
+        if cel is None or cel[0] in ("dialog", "pasek") or cel[1] is None:
+            return x, y
+        for _ in range(3):
+            self._najedz(okno, x, y)
+            if okno.dialog:
+                return x, y
+            nx, ny = self._srodek(okno, *cel)
+            if abs(nx - x) < 2 and abs(ny - y) < 2:
+                return x, y
+            x, y = nx, ny
+        raise BladSterownika("element_ruchomy", "element przesuwa się na stronie (animacja); poczekaj chwilę "
+                                                "(wait_for) i spróbuj znowu")
+
     def _mysz(self, okno: Okno, x: float, y: float, przycisk: str = "left", klikniecia: int = 1, mody: int = 0) -> None:
         """Kliknięcie jak ręką: dojazd kursora (_najedz), chwila nad celem, wciśnięcie przytrzymane 50 do 110 ms."""
         przyciski = {"left": 1, "right": 2, "middle": 4}
@@ -2324,7 +2382,9 @@ class Sterownik:
         except (TypeError, ValueError):
             ile = 1
         okno.pasek = None                              # klik w stronę: fokus wraca do strony
-        self._mysz(okno, x, y, przycisk, ile, self._mody(args.get("modifier") or args.get("modifiers")))
+        mody = self._mody(args.get("modifier") or args.get("modifiers"))
+        x, y = self._dojedz(okno, el, x, y)
+        self._mysz(okno, x, y, przycisk, ile, mody)
         return self._po_dzialaniu(okno, f"{nazwa} ({przycisk}) w {round(x)},{round(y)}", delivery)
 
     def drag(self, args: dict) -> dict:
@@ -2399,6 +2459,7 @@ class Sterownik:
                 okno.pasek = ""                        # klik w pasek zaznacza adres, tekst go zastępuje
                 return self._pisz_w_pasek(okno, tekst, delivery)
             okno.pasek = None
+            x, y = self._dojedz(okno, el, x, y)
             self._mysz(okno, x, y)
             if tekst:
                 self._sprawdz_fokus_w(okno, el if el is not None else self._trafienie(okno, x, y))
@@ -2490,6 +2551,90 @@ class Sterownik:
         if not wynik.get("ok"):
             return _blad("set_value", f"set_value: {wynik.get('powod') or 'nie udało się'}")
         return _wynik(f"wartość ustawiona: {wynik.get('wartosc')}", effect="confirmed", path="cdp")
+
+    def _karta_z_sejfu(self, nazwa) -> dict:
+        """Wpis karty `<sejf_kart>/<nazwa>.json` ({"numer", "waznosc": "MM/RR", "cvc", "imie"?}) sprawdzony;
+        błędy bez wartości (komunikat idzie do agenta)."""
+        if not isinstance(nazwa, str) or not NAZWA_KARTY.match(nazwa):
+            raise BladSterownika("karta", "card: nazwa wpisu karty w sejfie (małe litery, cyfry, - i _)")
+        if self.sejf_kart is None:
+            raise BladSterownika("sejf_kart", "Komputer nie ma sejfu kart; kartę wpisuje właściciel")
+        try:
+            dane = json.loads((self.sejf_kart / f"{nazwa}.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise BladSterownika("karta", f"w sejfie nie ma karty „{nazwa}”: wpis zapisuje właściciel w sejfie "
+                                          "konfig/karty (jarvo komputer karta)") from None
+        except (OSError, ValueError):
+            raise BladSterownika("karta", f"wpis karty „{nazwa}” w sejfie jest nieczytelny") from None
+        dane = dane if isinstance(dane, dict) else {}
+        numer = re.sub(r"[ -]", "", str(dane.get("numer") or ""))
+        m = re.fullmatch(r"(\d{1,2}) ?/ ?(\d{2}|\d{4})", str(dane.get("waznosc") or "").strip())
+        cvc = str(dane.get("cvc") or "").strip()
+        if not re.fullmatch(r"\d{12,19}", numer) or not m or not 1 <= int(m[1]) <= 12 \
+                or not re.fullmatch(r"\d{3,4}", cvc):
+            raise BladSterownika("karta", f"wpis karty „{nazwa}” nie ma poprawnego numeru, ważności MM/RR i CVC")
+        return {"numer": numer, "waznosc": f"{int(m[1]):02d}/{m[2][-2:]}", "cvc": cvc,
+                "imie": " ".join(str(dane.get("imie") or "").split())[:80]}
+
+    def _pola_karty(self, okno: Okno) -> dict[str, tuple]:
+        """Pola karty na stronie i w jej ramkach (także z innego procesu): rodzaj → (sesja, backendNodeId, ramka).
+        Najpierw atrybut autocomplete, potem napis pola (etykieta, name, placeholder); jedno pole na jeden rodzaj."""
+        wszystkie, pelna, _ = self._elementy(okno, zasloniete=False)
+        kandydaci = []
+        for el in wszystkie:
+            cel = pelna.get(el["element_index"])
+            if el.get("role") not in EDYTOWALNE or not cel or cel[0] in ("dialog", "pasek") or cel[1] is None:
+                continue
+            atr = (self.opis_wezla(okno, *cel) or {}).get("atrybuty") or {}
+            auto = (str(atr.get("autocomplete") or "").lower().split() or [""])[-1]
+            napis = " ".join(str(x or "") for x in (el.get("label"), atr.get("html-input-name"),
+                                                     atr.get("placeholder-text")))
+            kandydaci.append((cel, auto, napis))
+        pola: dict[str, tuple] = {}
+        for rodzaj, auto, wzor in POLA_KARTY:
+            wolne = [k for k in kandydaci if k[0] not in pola.values()]
+            cel = next((c for c, a, _ in wolne if auto.match(a)), None) or next(
+                (c for c, a, n in wolne if not a.startswith("cc-") and wzor.search(n)), None)
+            if cel is not None:
+                pola[rodzaj] = cel
+        return pola
+
+    def fill_card(self, args: dict) -> dict:
+        """Karta z sejfu w polach karty strony: klik w pole jak ręką, fokus sprawdzony, stara treść zaznaczona
+        i zastąpiona, znak po znaku (Stripe formatuje numer na każde zdarzenie input). Wartości nie ma w wyniku
+        ani w dzienniku; wynik mówi, które pola wpisano, i końcówkę numeru. Zgodę `platnosc` sprawdza wejście."""
+        okno = self._okno_z(args)
+        if okno.dialog:
+            return _blad("cel", "strona czeka na okno JavaScript: najpierw OK albo Anuluj (zrób get_window_state)")
+        nazwa = args.get("card")
+        karta = self._karta_z_sejfu(nazwa)
+        pola = self._pola_karty(okno)
+        if "numer" not in pola:
+            return _blad("pola_karty", "na stronie nie ma pola numeru karty (może jest w okienku albo pod przyciskiem "
+                                       "„Karta”); otwórz formularz karty i spróbuj znowu")
+        okno.pasek = None
+        self._przed(okno)
+        opisy = {"numer": "numer", "waznosc": "ważność", "cvc": "CVC", "imie": "imię i nazwisko"}
+        wpisane = []
+        for rodzaj in ("numer", "waznosc", "cvc", "imie"):
+            cel, wartosc = pola.get(rodzaj), karta.get(rodzaj)
+            if cel is None or not wartosc:
+                continue
+            x, y = self._dojedz(okno, cel, *self._srodek(okno, *cel))
+            self._mysz(okno, x, y)
+            self._sprawdz_fokus_w(okno, cel)
+            try:
+                self._js(cel[0], self._obiekt(okno, *cel), "function(){ if (this.select) this.select(); }")
+            except (cdp.BladCDP, BladSterownika):
+                pass
+            for znak in wartosc:
+                self._wejscie(okno, "Input.insertText", {"text": znak})
+                time.sleep(_LOS.uniform(0.02, 0.06))
+            wpisane.append(opisy[rodzaj])
+        brak = [opisy[r] for r in ("waznosc", "cvc") if r not in pola]
+        tekst = (f"karta „{nazwa}” (końcówka {karta['numer'][-4:]}) wpisana z sejfu: {', '.join(wpisane)}"
+                 + (f"; na stronie nie znalazłem pola: {', '.join(brak)}" if brak else ""))
+        return self._po_dzialaniu(okno, tekst, str(args.get("delivery_mode") or "background"))
 
     def launch_app(self, args: dict, wl=None) -> dict:
         """Adresy w nowych kartach. Karta powstaje pusta, a adres dostaje (Page.navigate) dopiero po przygotowaniu
@@ -3489,6 +3634,8 @@ class Sterownik:
                 return self.press_key(args, hotkey=True)
             if nazwa == "set_value":
                 return self.set_value(args)
+            if nazwa == "fill_card":
+                return self.fill_card(args)
             if nazwa == "launch_app":
                 return self.launch_app(args, wl)
             if nazwa == "kill_app":
@@ -3593,6 +3740,11 @@ NARZEDZIA = [
      "capabilities": ["input.scroll.coordinates", "input.delivery_mode"]},
     {"name": "type_text", "description": "Pisanie w pole z fokusem albo we wskazany element.", "inputSchema": _schemat(
         **_CEL, text=_STR), "capabilities": ["input.delivery_mode"]},
+    {"name": "fill_card", "description": "Karta płatnicza z sejfu konfiguracji (`card`: nazwa wpisu) wpisana w pola "
+                                         "karty strony, także w ramce płatności; numer, ważność i CVC nie wracają "
+                                         "w wyniku. Tylko ze zgodą właściciela `platnosc` w karcie kanbana.",
+     "inputSchema": _schemat(pid=_INT, window_id=_INT, card=_STR, session=_STR, delivery_mode=_TRYB),
+     "capabilities": ["input.delivery_mode"]},
     {"name": "press_key", "description": "Klawisz z modyfikatorami.", "inputSchema": _schemat(
         **_CEL, key=_STR, modifiers=_MOD), "capabilities": ["input.delivery_mode"]},
     {"name": "hotkey", "description": "Skrót klawiszowy.", "inputSchema": _schemat(

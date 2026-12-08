@@ -306,8 +306,10 @@ def test_rozmowa_mcp_przez_brame_z_twardymi_zasadami(usluga):
         assert not k.narzedzie("type_text", {**pisz, "text": "Proszę o fakturę"}).get("isError")
 
         usluga.sterownik.zmiana = True                                # strona zmieniła się od migawki agenta
+        # „Dodaj do koszyka” przesunął się o jeden numer (baner nad nim): klik idzie w ten sam przycisk pod nowym numerem
         w = k.narzedzie("click", {"pid": PID, "window_id": 3, "element_token": el["Dodaj do koszyka"]["element_token"]})
-        assert w["structuredContent"]["rule"] == "element_zmieniony"
+        assert not w.get("isError"), w
+        assert usluga.sterownik.wywolania[-1][1]["element_token"].endswith(":4")
     finally:
         k.zamknij()
     dziennik = json.dumps(list(usluga.wejscie.dziennik.ostatnie), ensure_ascii=False)

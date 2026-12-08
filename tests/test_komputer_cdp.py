@@ -1035,3 +1035,85 @@ def test_klik_reka_i_odcisk_przegladarki_w_tle_jak_u_czlowieka(przegl):
                                          ".then(h => h.fullVersionList)", "awaitPromise": True, "returnByValue": True},
                     ramka, czas=30)
     assert w["result"]["value"] == odcisk[4], w                 # Turnstile w ramce mówi to samo co karta
+
+
+# ---------------------------------------------------------------------- płatność jednym przejściem (8.12, Higgsfield)
+
+def test_paragon_przejscia_w_skrypcie_czeka_na_nowa_tresc(przegl, monkeypatch):
+    """8.12 klik „Account menu” na higgsfield.ai zmienił adres od razu (history.pushState), a treść przyszła z sieci
+    później: paragon pokazał nowy adres ze starą stroną 404 i agent krążył navigate → klik → navigate. Paragon
+    czeka na żądania zaczęte przez działanie, więc ma już nową treść."""
+    st, _, _ = przegl
+    zwykly = st._plik_testowy
+
+    def wolny(url):
+        if url.endswith("/dane.json"):
+            time.sleep(1.5)                          # odpowiedź serwera aplikacji po chwili
+        return zwykly(url)
+    monkeypatch.setattr(st, "_plik_testowy", wolny)
+    nr = otworz(st, "https://sklep.jarvo.test/spa.html")
+    _, el = migawka(st, nr)
+    w = st.wywolaj("click", {"pid": st.pid, "window_id": nr, "element_token": el["Menu konta"]["element_token"]}, {})
+    tekst = w["structuredContent"]["message"]
+    assert "adres: sklep.jarvo.test/profil" in tekst and "Profil Jarvo Agent" in tekst, tekst
+    assert "zniknęło: heading „Nie ma takiej strony”" in tekst, tekst
+
+
+def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(przegl, wejscie, monkeypatch, tmp_path):
+    """fill_card: karta z sejfu po nazwie wpisu w polach karty w ramce z innej witryny (jak Stripe), bez numeru
+    w wyniku; bez zgody `platnosc` krok właściciela i pola puste. Klik płatności po wpisaniu karty zostaje zapisany,
+    a drugi na tej samej stronie robi właściciel (8.12: kolejne karty kanbana kupowały plan już opłacony)."""
+    st, _, _ = przegl
+    (tmp_path / "testowa.json").write_text(json.dumps({"numer": "4242 4242 4242 4242", "waznosc": "12/2031",
+                                                        "cvc": "123", "imie": "Jarvo Agent"}), encoding="utf-8")
+    monkeypatch.setattr(st, "sejf_kart", tmp_path)
+    nr = otworz(st, "https://sklep.jarvo.test/checkout.html")
+    k = Mcp(wejscie)
+    try:
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "testowa"}}]})
+        assert w["structuredContent"]["decision"] == "czlowiek", w
+        _, el = migawka(st, nr)
+        assert not el["Card number"].get("value"), "bez zgody nic nie wpisane"
+        monkeypatch.setattr(wejscie, "zgody_karty", lambda karta: frozenset({"platnosc"}))
+        k.sesja.ctx.karta = ("t_test", "default")
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "testowa"}}]})
+        calosc = json.dumps(w, ensure_ascii=False)
+        assert not w["isError"], json.dumps(w["structuredContent"]["steps"], ensure_ascii=False)
+        assert "końcówka 4242" in calosc and "numer, ważność, CVC, imię i nazwisko" in calosc, calosc
+        assert "4242 4242 4242 4242" not in calosc and "4242424242424242" not in calosc
+        _, el = migawka(st, nr)
+        assert el["Card number"]["value"] == "4242 4242 4242 4242" and el["Expiration"]["value"] == "12/31"
+        assert el["CVC"]["value"] == "123" and el["Cardholder name"]["value"] == "Jarvo Agent"
+        wpisy = json.dumps(list(wejscie.dziennik.ostatnie), ensure_ascii=False)
+        assert "4242" not in wpisy and "karta z sejfu „testowa”" in wpisy
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
+        assert not w["isError"] and "Płatność wysłana i zapisana" in json.dumps(w, ensure_ascii=False), w
+        assert js(st, nr, "document.getElementById('wynik').textContent") == "Płatność wysłana"
+        js(st, nr, "document.getElementById('wynik').textContent = ''")
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
+        sc = w["structuredContent"]
+        assert (sc["decision"], sc["rule"]) == ("czlowiek", "platnosc_byla"), sc
+        assert "historię karty" in sc["steps"][0]["message"]
+        assert js(st, nr, "document.getElementById('wynik').textContent") == ""
+    finally:
+        k.zamknij()
+
+
+def test_ten_sam_ciag_z_przejsciem_to_juz_bylo_a_potem_odmowa(przegl, wejscie):
+    """8.12 pracownik 3 razy z rzędu: navigate higgsfield.ai → klik „Account menu” → navigate…, bez sygnału od
+    Komputera. Trzecie powtórzenie ciągu z przejściem pod adres dostaje „to już było”, piąte odmowę `petla`."""
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/sklep.html")
+    k = Mcp(wejscie)
+    wyniki = []
+    try:
+        for _ in range(5):
+            wyniki.append(k.narzedzie("run_steps", {"window_id": nr, "steps": [
+                {"navigate": {"url": "https://sklep.jarvo.test/sklep.html"}}, {"click": {"text": "Pokaż baner"}}]}))
+    finally:
+        k.zamknij()
+    teksty = [json.dumps(w, ensure_ascii=False) for w in wyniki]
+    assert "To już było" not in teksty[1] and "To już było" in teksty[2], teksty[2]
+    sc = wyniki[4]["structuredContent"]
+    assert (sc["rule"], sc["failed_step"]) == ("petla", 1), sc
+    assert any(x.get("zasada") == "petla" for x in wejscie.dziennik.ostatnie)

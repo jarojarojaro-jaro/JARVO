@@ -1,0 +1,15 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Pole karty</title></head><body>
+<div id="link"></div>
+<label>Card number <input name="cardnumber" autocomplete="cc-number" inputmode="numeric"></label><br>
+<label>Expiration <input name="exp-date" autocomplete="cc-exp" placeholder="MM / YY"></label><br>
+<label>CVC <input name="cvc" autocomplete="cc-csc"></label><br>
+<label>Cardholder name <input name="ccname" autocomplete="cc-name"></label>
+<script>
+// jak Stripe: pierwszy znak numeru dokłada nad polami przycisk „Zapłać przez Link”, a numer dostaje odstępy
+const n = document.querySelector('[name=cardnumber]');
+n.addEventListener('input', () => {
+  const cyfry = n.value.replace(/\D/g, '').slice(0, 16);
+  n.value = cyfry.replace(/(\d{4})(?=\d)/g, '$1 ');
+  if (!document.querySelector('#link button')) document.getElementById('link').innerHTML = '<button type="button">Zapłać przez Link</button>';
+});
+</script></body></html>

@@ -1,7 +1,7 @@
 ---
 name: formularze
 description: "Formularz na ekranie: pola, listy, sprawdzenie wartości"
-version: 1.5.0
+version: 1.6.0
 author: Jarvo
 license: MIT
 metadata:
@@ -11,7 +11,7 @@ metadata:
   jarvo:
     agent: jarvo
     autonomy: A1
-    reviewed: "2026-11-14"
+    reviewed: "2026-12-08"
 ---
 
 # Formularze
@@ -26,8 +26,8 @@ publikuje, wysyłasz tylko z linią `ZGODA WŁAŚCICIELA` w karcie; bez niej wej
    zostawiasz pole puste i piszesz w raporcie.
 2. `komputer` `patrz` (w kontenerze `capture` `mode: ax`): lista pól (rola `entry`, `combo box`, `check box`,
    `radio button`), ich napisy i przycisk wysyłki. Zapisz w `todo` mapę „pole → wartość”.
-3. Pola, których nie wypełniasz nigdy: hasło, numer karty, CVV, BLIK, PIN, kod SMS, 2FA, kod jednorazowy, token.
-   Wejście je zatrzyma (`pole_wrazliwe`), a Ty od razu robisz `oddaj-ekran`.
+3. Pola, których nie wypełniasz sam nigdy: numer karty, CVV, BLIK, PIN, token. Wejście je zatrzyma
+   (`pole_wrazliwe`), a Ty od razu robisz `oddaj-ekran`; kartę wpisuje tylko Komputer z sejfu (niżej, „Wysłanie”).
 
 ## Wypełnianie
 - Natywnie cały formularz to jedna albo dwie paczki `komputer` `kroki` z `obserwuj: true`: na pole
@@ -71,5 +71,6 @@ przewiń, jeśli długi), gdy właściciel ma go sprawdzić.
 - Formularz zwykły (wyszukiwanie, filtr, kalkulator, zapis szkicu): wysyłasz sam.
 - Logowanie, rejestracja, kod weryfikacyjny: wysyłasz sam.
 - Płatność, o którą właściciel prosi w rozmowie, od razu robisz kartą dla siebie z linią `ZGODA WŁAŚCICIELA` (jego dosłowne słowa i data), bo w samej rozmowie strażnik nie przepuści danych karty.
+- Płatność jest jedna: przed nią i po każdej próbie sprawdzasz stan (czy usługa nie jest już opłacona na koncie w serwisie, historia karty płatniczej), kartę wpisujesz krokiem `{"fill_card": {"card": "<nazwa wpisu sejfu>"}}` (numeru nie czytasz ze zrzutu i nie wpisujesz sam), a raport „nie przeszło” bez sprawdzenia historii karty jest niedozwolony.
 - Płatność, zakup, wysyłka wiadomości, publikacja: tylko z linią `ZGODA WŁAŚCICIELA` w karcie; bez niej `oddaj-ekran`
   z prośbą „sprawdź formularz X i kliknij Y”, a w raporcie lista wpisanych pól (bez haseł i kodów).
