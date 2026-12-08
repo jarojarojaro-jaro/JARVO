@@ -383,7 +383,8 @@ def _czlowiek(kod: str, powod: str, cel: str = "", kategoria: str = "") -> Werdy
 
 
 def _bez_zgody(kategoria: str) -> str:
-    return f"{OPIS_KATEGORII[kategoria]}: tylko ze zgodą właściciela `{kategoria}` w karcie"
+    return (f"{OPIS_KATEGORII[kategoria]}: tylko ze zgodą właściciela `{kategoria}` w karcie; z rozmowy załóż kartę "
+            f"dla siebie z linią „ZGODA WŁAŚCICIELA: {kategoria} — „<jego słowa>” (RRRR-MM-DD)” i zrób to w niej")
 
 
 def _odmowa(kod: str, powod: str, cel: str = "") -> Werdykt:
