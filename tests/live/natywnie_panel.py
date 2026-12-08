@@ -17,7 +17,7 @@ Punkty:
      401; strumień aplikacji idzie przez fetch z nagłówkiem tokenu (EventSource by go nie wysłał, I11, W11);
      klasyczny panel (/sessions) ma w menu „Jarvo” i „Restart gatewaya”, a nie ma „Aktualizuj Hermesa” (H16)
   2. pierwsze spotkanie od pustego USER.md: imię, firma, linki, cel → pola w USER.md skarbca, ekran „mózg”
-  3. karta mózgu: dwa kupony; ChatGPT kodem urządzenia do ekranu z kodem (atrapa serwera OAuth: Playwright podstawia
+  3. karta mózgu: kupony model na tym komputerze (pierwszy), ChatGPT i klucz API; ChatGPT kodem urządzenia do ekranu z kodem (atrapa serwera OAuth: Playwright podstawia
      odpowiedzi tras Hermesa /api/providers/oauth/openai-codex/…; z --prawdziwy-chatgpt zapytanie idzie naprawdę do
      OpenAI, bez logowania i bez konta); klucz API z rozpoznaniem dostawcy (sk-or-, sk-ant-, sk-, nieznany) i klucz
      odrzucony (atrapa trasy /app/klucz: 422 klucz_odrzucony z komunikatem pod polem)
@@ -398,7 +398,9 @@ def punkt_poznanie(strona, base: str, token: str, stan: Stan, wyniki: Path, zrzu
 
 
 def punkt_mozg(ctx, strona, wyniki: Path, zrzuty: list, prawdziwy: bool) -> dict:
-    musi(strona.locator(".j-poz-kupon").count() == 2, "karta mózgu bez dwóch kuponów (ChatGPT, klucz API)")
+    kupony = strona.locator(".j-poz-kupon")
+    musi([kupony.nth(i).get_attribute("data-kupon") for i in range(min(kupony.count(), 3))] ==
+         ["lokalny", "chatgpt", "klucz"], "karta mózgu bez kuponów: model na tym komputerze, ChatGPT, klucz API")
     zrzuty.append(zrzut(strona, wyniki, "mozg-karta"))
     out = {}
     # ChatGPT kodem urządzenia: do ekranu z kodem; atrapa tras Hermesa albo (--prawdziwy-chatgpt) prawdziwe OpenAI
@@ -409,7 +411,7 @@ def punkt_mozg(ctx, strona, wyniki: Path, zrzuty: list, prawdziwy: bool) -> dict
             status=200, content_type="application/json", body=json.dumps({"status": "pending"})))
         ctx.route("**/api/providers/oauth/sessions/**", lambda r: r.fulfill(
             status=200, content_type="application/json", body=json.dumps({"ok": True})))
-    strona.locator(".j-poz-kupon").nth(0).click()
+    strona.locator('.j-poz-kupon[data-kupon="chatgpt"]').click()
     strona.click(".j-mozg-tresc .j-btn-glowny")
     strona.wait_for_selector(".j-mozg-kod", timeout=30000)
     kod = strona.inner_text(".j-mozg-kod").strip()
@@ -421,7 +423,7 @@ def punkt_mozg(ctx, strona, wyniki: Path, zrzuty: list, prawdziwy: bool) -> dict
     zrzuty.append(zrzut(strona, wyniki, "mozg-chatgpt"))
     out["chatgpt"] = "kod urządzenia na ekranie" + (" (prawdziwe OpenAI)" if prawdziwy else " (atrapa OAuth)")
     # klucz API: dostawca po przedrostku od razu pod polem, nieznany kształt, odrzucony klucz z komunikatem
-    strona.locator(".j-poz-kupon").nth(1).click()
+    strona.locator('.j-poz-kupon[data-kupon="klucz"]').click()
     pole = strona.locator("[data-klucz]")
     pole.wait_for(timeout=10000)
     rozpoznane = {}
