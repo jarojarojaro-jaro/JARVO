@@ -316,32 +316,44 @@ def karty_w_toku(u: Uklad) -> list[dict]:
     return [k for b in bazy for k in prace.karty_w_toku(b)]
 
 
-def restart_gdy_wolno(u: Uklad, co: str) -> int:
-    """Restart bramy jak w `jarvo komputer rece` (nadzorca), ale tylko bez kart w toku: inaczej zmiana czeka."""
+def restart_bramy_gdy_wolno(u: Uklad) -> tuple[str, str]:
+    """Restart bramy jak w `jarvo komputer rece` (nadzorca), ale tylko bez kart w toku i bez pracy agentów: (wynik,
+    szczegół). Wynik: zrestartowana | nie_dziala | bez_nadzorcy | karty | praca | nie_sprawdze | blad."""
     try:
         karty = karty_w_toku(u)
     except (OSError, BladTelefonu, ImportError) as e:
-        print(f"Nie sprawdzę kart kanbana w toku ({e}), więc nie restartuję bramy. {co} zadziała po następnym "
-              "restarcie bramy albo po jarvo update; restart teraz: jarvo serwis --restart brama.")
-        return 0
+        return "nie_sprawdze", str(e)
     if karty:
         opis = ", ".join(f"„{k['tytul']}” ({k['wykonawca'] or '?'})" for k in karty[:3])
-        print(f"Brama Jarva bez restartu: w toku {len(karty)} kart(y) kanbana ({opis}), restart przerwałby ich "
-              f"pracę. {co} zadziała po następnym restarcie bramy albo po jarvo update. Gdy karty się skończą: "
-              "jarvo serwis --restart brama.")
-        return 0
+        return "karty", f"{len(karty)} kart(y) kanbana ({opis})"
     # rozmowy i tury agentów (praca.json panelu, świeży): 29.11 `jarvo local-ai on` zrestartowało bramę w środku tury
     # Jarva, bo sprawdzało tylko karty kanbana
     praca = srodowisko.wczytaj_json(u.dane / "jarvo" / "state" / "praca.json") or {}
     # sesje omp (Operator, Kernel: „s:<klucz>”) nie chodzą przez bramę, więc restart ich nie dotyczy
     trwa = [x for x in praca.get("opis") or [] if not str(x).startswith("s:")] if isinstance(praca, dict) else []
     if trwa and time.time() - float(praca.get("at") or 0) < 120:
-        print(f"Brama Jarva bez restartu: trwa praca ({', '.join(trwa)[:200]}), restart by ją "
+        return "praca", ", ".join(trwa)[:200]
+    wynik = zrestartuj_brame(u)
+    if wynik in ("zrestartowana", "nie_dziala", "bez_nadzorcy"):
+        return wynik, ""
+    return "blad", wynik[5:].strip()
+
+
+def restart_gdy_wolno(u: Uklad, co: str) -> int:
+    """`restart_bramy_gdy_wolno` z komunikatem w terminalu; 1 tylko wtedy, gdy restart się nie udał."""
+    wynik, opis = restart_bramy_gdy_wolno(u)
+    if wynik == "nie_sprawdze":
+        print(f"Nie sprawdzę kart kanbana w toku ({opis}), więc nie restartuję bramy. {co} zadziała po następnym "
+              "restarcie bramy albo po jarvo update; restart teraz: jarvo serwis --restart brama.")
+    elif wynik == "karty":
+        print(f"Brama Jarva bez restartu: w toku {opis}, restart przerwałby ich "
+              f"pracę. {co} zadziała po następnym restarcie bramy albo po jarvo update. Gdy karty się skończą: "
+              "jarvo serwis --restart brama.")
+    elif wynik == "praca":
+        print(f"Brama Jarva bez restartu: trwa praca ({opis}), restart by ją "
               f"przerwał. {co} zadziała po następnym restarcie bramy albo po jarvo update; gdy agenci skończą: "
               "jarvo serwis --restart brama.")
-        return 0
-    wynik = zrestartuj_brame(u)
-    if wynik == "zrestartowana":
+    elif wynik == "zrestartowana":
         print(f"Brama Jarva zrestartowana przez nadzorcę: {co} działa.")
     elif wynik == "nie_dziala":
         print(f"Brama Jarva nie działa: {co} zadziała przy jej starcie (jarvo up).")
@@ -349,7 +361,7 @@ def restart_gdy_wolno(u: Uklad, co: str) -> int:
         print(f"Brama Jarva działa bez nadzorcy: {co} zadziała po jej restarcie (jarvo serwis --restart brama albo "
               "zatrzymaj i uruchom ją od nowa).")
     else:
-        print(f"Bramy Jarva nie udało się zrestartować ({wynik[5:].strip()}): zrób to sam, jarvo serwis --restart "
+        print(f"Bramy Jarva nie udało się zrestartować ({opis}): zrób to sam, jarvo serwis --restart "
               "brama.", file=sys.stderr)
         return 1
     return 0

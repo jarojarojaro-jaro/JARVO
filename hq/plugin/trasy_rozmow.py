@@ -617,6 +617,9 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         except m.brama.BladBramy:
             return {"model": wybor.model, "provider": wybor.provider}
         cel, _ = m.komendy.znajdz_model(m.komendy.dostawcy_bramy(opcje), wybor.model, wybor.provider)
+        if cel is None and (wybor.provider or "").strip().lower() == "local-ai":
+            # lokalny serwer podpięty przed chwilą, gdy brama jeszcze nie wstała na nowo
+            return {"model": wybor.model, "provider": "local-ai"}
         if cel is None:
             raise BladTrasy(422, "nieznany_model", "Nie ma takiego modelu u dostawców agenta.",
                             "No such model among the agent's providers.")

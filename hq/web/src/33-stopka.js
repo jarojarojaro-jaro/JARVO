@@ -111,11 +111,14 @@ const PO_NAZWIE = new Intl.Collator(undefined, { numeric: true });
 
 // „Dodaj model”: w rozmowie z sesją omp (`onDodaj`) formularz klucza tej sesji (pakiet „kluczomp”, 33-klucz-omp.js),
 // inaczej sekcja Model w Ustawieniach (klucze floty Hermesa)
-function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null }) {
+function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null, onLokalny = null }) {
   const [q, setQ] = useState("");
   const telefon = useTelefon();
   const biezacy = o.modele.find((m) => m.biezacy);
-  const [otwarte, setOtwarte] = useState(() => new Set(biezacy ? [biezacy.grupa] : []));
+  const [otwarte, setOtwarte] = useState(() => new Set([
+    biezacy && biezacy.grupa,
+    ...o.grupy.filter((g) => g.rodzaj === "lokalny").map((g) => g.slug),
+  ].filter(Boolean)));
   const ref = useRef(null);
   const fraza = q.trim().toLowerCase();
   const sekcje = useMemo(() => {
@@ -146,8 +149,9 @@ function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null }) {
         return html`<section key=${g.slug} class=${cx("j-wm-sek", rozw && "is-rozw")}>
           <button type="button" class="j-wm-g" aria-expanded=${String(rozw)} onClick=${() => przelacz(g.slug)}>
             <${Ikona} n="right" r=${12}/><span class="j-wm-gn">${g.nazwa}</span>
-            <span class=${cx("j-wm-rodzaj", g.rodzaj === "klucz" && "is-klucz")}>${g.rodzaj === "klucz"
-              ? L("klucz API · za tokeny", "API key · per token") : L("subskrypcja", "subscription")}</span>
+            <span class=${cx("j-wm-rodzaj", g.rodzaj === "klucz" && "is-klucz", g.rodzaj === "lokalny" && "is-lokalny")}>${g.rodzaj === "klucz"
+              ? L("klucz API · za tokeny", "API key · per token") : g.rodzaj === "lokalny" ? L("bez opłat", "free")
+              : L("subskrypcja", "subscription")}</span>
             <span class="j-rozpych"></span><span class="j-wm-ile">${lista.length}</span></button>
           ${rozw && rodziny.map(([r, ms]) => html`<div key=${r} class="j-wm-rod">
             <div class="j-wm-rn">${r}</div>
@@ -159,8 +163,14 @@ function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null }) {
           </div>`)}
         </section>`;
       })}
-      ${!sekcje.length && html`<p class="j-wm-pusto">${L("Nie ma takiego modelu.", "No such model.")}</p>`}
+      ${!sekcje.length && html`<p class="j-wm-pusto">${fraza
+        ? L("Nie ma takiego modelu.", "No such model.")
+        : L("Brak modeli do wyboru. Podłącz dostawcę albo zainstaluj model lokalny.", "No models available. Connect a provider or install a local model.")}</p>`}
+      ${o.niepelne && html`<p class="j-wm-pusto is-uwaga" role="status">${L("Brama Hermesa teraz nie odpowiada, więc lista jest niepełna. Otwórz okno za chwilę.",
+        "The Hermes gateway does not answer right now, so the list is incomplete. Open the window again shortly.")}</p>`}
     </div>
+    ${onLokalny && html`<button type="button" class="j-wm-dodaj" data-lokalny="" onClick=${onLokalny}>
+      <${Ikona} n="cpu" r=${14}/><span>${L("Zainstaluj model lokalny", "Install local model")}</span></button>`}
     <button type="button" class="j-wm-dodaj" onClick=${() => (onDodaj ? onDodaj() : Trasa.idz({ widok: "ustawienia", sekcja: "model" }))}>
       <${Ikona} n="plus" r=${14}/><span>${L("Dodaj model", "Add model")}</span></button></div>`;
 }
@@ -348,12 +358,18 @@ function opcjeWatku(watek) {
   if (x.w) return x.w;
   if (x.o && Date.now() - x.t < OPCJE_MS) return Promise.resolve(x.o);
   const w = api.rozmowy.opcje(watek).then(
-    (r) => { OPCJE.set(watek, { t: Date.now(), o: r.opcje }); return r.opcje; },
+    // lista niepełna albo pusta: następne otwarcie pyta na nowo, nie po 5 min
+    (r) => { OPCJE.set(watek, { t: (r.opcje.niepelne || !(r.opcje.modele && r.opcje.modele.length)) ? 0 : Date.now(), o: r.opcje }); return r.opcje; },
     (e) => { OPCJE.set(watek, { ...x, w: null }); throw e; });
   OPCJE.set(watek, { ...x, w });
   return w;
 }
 const opcjeZPamieci = (watek) => (OPCJE.get(watek) || {}).o || null;
+// serwer modeli na tym komputerze do profili (lokalne.py); po nim opcje wszystkich rozmów pytane na nowo
+const podlaczLokalny = (adres) => zadanie("POST", "/app/lokalne", { adres }).then((r) => {
+  for (const [w, x] of OPCJE) OPCJE.set(w, { ...x, t: 0 });
+  return r;
+});
 // stan z licznika (zmiana z terminala albo przed chwilą z panelu) wygrywa z zapamiętanymi opcjami
 function zLicznikiem(o, d) {
   if (!o || (o.model === d.model && o.wysilek === d.wysilek && o.fast === d.fast)) return o;
@@ -450,6 +466,19 @@ function Stopka({ watek }) {
     onPointerDown=${co === "model" || co === "wysilek" ? () => opcjeWatku(watek).catch(() => {}) : undefined}
     onClick=${(e) => otworz(co, e)}>${tresc}</button>`;
   const zamknij = () => setMenu(null);
+  // model z serwera na tym komputerze, którego profile jeszcze nie znają (`podlacz`): najpierw podpięcie
+  // (POST /app/lokalne, jarvo/local_ai.py), potem zwykłe /model
+  const wybierz = async (m) => {
+    if (m.biezacy) { zamknij(); return; }
+    if (m.podlacz) {
+      zamknij();
+      try {
+        const r = await podlaczLokalny(m.podlacz);
+        Komunikaty.pokaz(isPL() ? r.uwaga : r.uwaga_en || r.uwaga);
+      } catch (e) { akcje._blad(e); return; }
+    }
+    kom(Komendy.komendaModelu(m));
+  };
   const o = menu && zLicznikiem(menu.o, d);
   const wczytuje = (tytul, teraz) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span><span class="j-wys-teraz">${teraz}</span></div>
     <p class="j-wm-pusto" role="status">${L("Wczytuję…", "Loading…")}</p>`;
@@ -471,14 +500,19 @@ function Stopka({ watek }) {
     ${menu && menu.co === "limit" && konto && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${T("limity.etykieta")} klasa="is-limit">
       <${LimitWybor} konto=${konto}/></${Wysuwka}>`}
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
-      ${o ? html`<${ModelWybor} o=${o} onWybierz=${(m) => (m.biezacy ? zamknij() : kom(Komendy.komendaModelu(m)))}
+      ${o ? html`<${ModelWybor} o=${o} onWybierz=${wybierz}
           onDodaj=${o.sesja ? () => setMenu((m) => m && { ...m, co: "klucz" }) : null}
+          onLokalny=${o.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}
           dodatek=${telefon && html`<button type="button" class="j-wm-wys" onClick=${() => setMenu((m) => m && { ...m, co: "wysilek" })}>
             <${Slupki} poziom=${d.wysilek}/><span>${L("Wysiłek myślenia", "Thinking effort")}</span><span class="j-rozpych"></span>
             <b>${nazwaWysilku(d.wysilek)}</b><${Ikona} n="right" r=${12}/></button>`}/>`
         : wczytuje(L("Model", "Model"), krotkiModel(d.model))}</${Wysuwka}>`}
     ${menu && menu.co === "klucz" && o && o.sesja && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Klucz API sesji", "Session API key")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="KluczOmp" sesja=${o.sesja} zastepczy=${wczytuje(L("Klucz API", "API key"), o.sesja.nazwa)}
+        onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
+        onZapisano=${() => { OPCJE.set(watek, { ...(OPCJE.get(watek) || {}), t: 0 }); opcjeWatku(watek).then((x) => setMenu((m) => (m ? { ...m, o: x } : m)), () => {}); }}/></${Wysuwka}>`}
+    ${menu && menu.co === "lokalny" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Model na tym komputerze", "Model on this computer")} klasa="is-model is-klucz">
+      <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${wczytuje(L("Na tym komputerze", "On this computer"), "")}
         onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
         onZapisano=${() => { OPCJE.set(watek, { ...(OPCJE.get(watek) || {}), t: 0 }); opcjeWatku(watek).then((x) => setMenu((m) => (m ? { ...m, o: x } : m)), () => {}); }}/></${Wysuwka}>`}
     ${menu && menu.co === "wysilek" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wysiłek myślenia", "Thinking effort")} klasa="is-wysilek">
@@ -500,8 +534,9 @@ const listaStartu = (o, wybor) => (wybor ? { ...o, modele: o.modele.map((m) => (
 
 function ModelStartu({ agent }) {
   const [o, setO] = useState(null);
-  const [kotwica, setKotwica] = useState(null);
+  const [menu, setMenu] = useState(null);              // {kotwica, co: "model"|"lokalny"}
   const wybor = useSklep((s) => s.model_startu || null);
+  const wczytaj = () => zadanie("GET", `/opcje?agent=${encodeURIComponent(agent || "")}`).then((r) => setO(r.opcje), () => {});
   useEffect(() => {
     let zywy = true;
     zadanie("GET", `/opcje?agent=${encodeURIComponent(agent || "")}`).then((r) => { if (zywy) setO(r.opcje); }, () => {});
@@ -509,12 +544,25 @@ function ModelStartu({ agent }) {
   }, [agent]);
   if (!o || !o.model) return html`<span class="j-rozpych"></span>`;
   const model = wybor ? wybor.model : o.model;
-  const wybierz = (m) => { setKotwica(null); sklep.ustaw({ model_startu: wyborStartu(o, m) }); };
-  return html`<span class="j-pig-w"><button type="button" class=${cx("j-pig", kotwica && "is-otw")} aria-haspopup="dialog"
-      aria-expanded=${String(!!kotwica)} title=${`${model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`}
-      onClick=${(e) => setKotwica(kotwica ? null : e.currentTarget)}>${krotkiModel(model)}</button></span><span class="j-rozpych"></span>
-    ${kotwica && html`<${Wysuwka} kotwica=${kotwica} onZamknij=${() => setKotwica(null)} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
-      <${ModelWybor} o=${listaStartu(o, wybor)} onWybierz=${wybierz}/></${Wysuwka}>`}`;
+  const zamknij = () => setMenu(null);
+  const wybierz = async (m) => {
+    setMenu(null);
+    if (m.podlacz) {
+      try { const r = await podlaczLokalny(m.podlacz); Komunikaty.pokaz(isPL() ? r.uwaga : r.uwaga_en || r.uwaga); } catch (e) { akcje._blad(e); return; }
+    }
+    sklep.ustaw({ model_startu: wyborStartu(o, m) });
+  };
+  const wczytuje = (tytul) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span></div>
+    <p class="j-wm-pusto" role="status">${L("Wczytuję…", "Loading…")}</p>`;
+  return html`<span class="j-pig-w"><button type="button" class=${cx("j-pig", menu && "is-otw")} aria-haspopup="dialog"
+      aria-expanded=${String(!!menu)} title=${`${model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`}
+      onClick=${(e) => setMenu(menu ? null : { kotwica: e.currentTarget, co: "model" })}>${krotkiModel(model)}</button></span><span class="j-rozpych"></span>
+    ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
+      <${ModelWybor} o=${listaStartu(o, wybor)} onWybierz=${wybierz}
+        onLokalny=${o.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}/></${Wysuwka}>`}
+    ${menu && menu.co === "lokalny" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Model na tym komputerze", "Model on this computer")} klasa="is-model is-klucz">
+      <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${wczytuje(L("Na tym komputerze", "On this computer"))}
+        onWroc=${() => setMenu((m) => m && { ...m, co: "model" })} onZapisano=${wczytaj}/></${Wysuwka}>`}`;
 }
 
 Zasoby.daj({ Stopka, ModelStartu });

@@ -1735,7 +1735,13 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-poz .j-mozg { display: flex; flex-direction: column; gap: 14px; }
 .j-poz .j-mozg .j-poz-pozniej { align-self: flex-start; }
 .j-poz-kupon.is-wybrany { background: var(--j-tlo-3); box-shadow: inset 2px 0 0 var(--j-akcent), inset 0 0 0 1px var(--j-linia-2); }
+.j-poz-kupon.is-pierwszy { grid-column: 1 / -1; }
 .j-mozg-tresc { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 4px; animation: j-poz-wpis .3s var(--j-serwo) both; }
+.j-mozg-lok { align-self: stretch; }
+.j-mozg-zdanie { color: var(--j-tekst); font-weight: 500; }
+.j-mozg-lok .j-mozg-czeka b { margin-left: auto; font: 600 12px var(--j-font-mono); color: var(--j-tekst); }
+.j-mozg-tor { width: 100%; height: 6px; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); overflow: hidden; }
+.j-mozg-wyp { height: 100%; background: var(--j-akcent); transition: width .3s var(--j-ease); }
 .j-mozg-tresc .j-poz-pole { align-self: stretch; }
 .j-mozg-o { font-size: 13px; line-height: 1.45; color: var(--j-tresc); }
 .j-mozg-o a { color: var(--j-link); text-decoration: underline; text-underline-offset: 3px; }
@@ -2442,7 +2448,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-nawig a.is-aktywny .j-nawig-i { color: var(--j-tekst); }
 .j-nawig small, .j-nawig kbd { color: var(--j-tekst-3); font: 400 10.5px var(--j-font-mono); }
 .j-nawig.is-gora { margin: 0; padding: 0; box-shadow: none; }
-.j-nawig.is-gora a.is-aktywny, .j-nawig a.is-aktywny { margin-right: -8px; padding-right: 16px; background: var(--j-tlo-3); color: var(--j-tekst); font-weight: 600;
+.j-nawig.is-gora a.is-aktywny, .j-nawig a.is-aktywny { width: auto; margin-right: -8px; padding-right: 16px; background: var(--j-tlo-3); color: var(--j-tekst); font-weight: 600;
   box-shadow: inset 0 1px 0 var(--j-hi), inset -2px 0 0 var(--j-akcent); }
 /* „Inne rozmowy ▾” pod rozmówcami */
 .j-pasek-rozm > .j-inne { display: flex; align-items: center; gap: 8px; width: calc(100% + 16px); height: 40px; font-size: 13px; font-weight: 600; color: var(--j-tekst); }
@@ -3228,9 +3234,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-wm-g .j-i { color: var(--j-tekst-3); transition: transform .2s var(--j-ease); }
 .j-wm-sek.is-rozw > .j-wm-g .j-i { transform: rotate(90deg); }
 .j-wm-gn { font: 600 13.5px var(--j-font-ui); }
-.j-wm-rodzaj { padding: 2px 6px; font: 500 10px var(--j-font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--j-tekst-2);
+.j-wm-rodzaj { padding: 2px 6px; font: 500 10px var(--j-font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--j-tekst-2); white-space: nowrap; flex-shrink: 0;
   box-shadow: inset 0 0 0 1px var(--j-linia-2); }
 .j-wm-rodzaj.is-klucz { color: var(--j-uwaga); box-shadow: inset 0 0 0 1px var(--j-uwaga-linia); }
+.j-wm-rodzaj.is-lokalny { color: var(--j-tekst); box-shadow: inset 0 0 0 1px var(--j-linia-mocna); }
 .j-wm-ile { font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-wm-rod { padding: 2px 0 6px; }
 .j-wm-rn { padding: 6px 16px 3px 36px; font: 500 10.5px var(--j-font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--j-tekst-3); }
@@ -3242,6 +3249,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-wm-okno { min-width: 34px; text-align: right; font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-wm-ok { display: inline-flex; width: 14px; color: var(--j-tekst); }
 .j-wm-pusto { padding: 18px 16px; color: var(--j-tekst-3); font-size: 13px; }
+.j-wm-pusto.is-uwaga { padding-top: 8px; color: var(--j-uwaga); }
+.j-wm-dodaj + .j-wm-dodaj { border-top-color: transparent; }
 /* „Dodaj model” pod listą (1.12): lista ma tylko podłączonych dostawców, logowanie i klucze są w Ustawieniach › Model */
 .j-wm-dodaj { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 16px; border: 0; border-top: 1px solid var(--j-linia);
   background: none; color: var(--j-tekst-2); font: 500 13px var(--j-font-ui); text-align: left; cursor: pointer; flex: none; }
@@ -3372,6 +3381,21 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-ko-zn .j-kropka { background: var(--j-ok); }
 .j-wys.is-arkusz .j-ko-sub { min-height: 60px; }
 .j-wys.is-arkusz .j-ko-sub .j-btn { height: 36px; }
+/* „Model na tym komputerze” (33-model-lokalny.js): instalacja jednym kliknięciem, wykryte serwery, podpowiedzi adresu */
+.j-ml .j-ko-sub small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-ml .j-ko-sub .j-btn { gap: 6px; }
+.j-ml-podp { flex-wrap: wrap; }
+.j-ml-podp .j-chip { flex: 1 1 auto; }
+.j-ml-inst { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--j-linia); }
+.j-ml-zdanie { margin: 0 16px; font: 500 13px/1.45 var(--j-font-ui); color: var(--j-tekst); }
+.j-ml-postep { display: flex; flex-direction: column; gap: 6px; margin: 2px 16px 0; }
+.j-ml-postep-g { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--j-tresc); }
+.j-ml-postep-o { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.j-ml-postep-o span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-ml-postep-p { flex: none; font: 600 11.5px var(--j-font-mono); color: var(--j-tekst); }
+.j-ml-tor { width: 100%; height: 6px; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); overflow: hidden; }
+.j-ml-wyp { height: 100%; background: var(--j-akcent); transition: width .3s var(--j-ease); }
+.j-ml-postep-b { font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); }
 /* @@pakiet rdzen */
 /* przycisk „Na żywo” (41-na-zywo.js): stały w pasku pracy i przy pasku podagentów; ikona urządzenia, napis, nazwa
    telefonu, kropka; wciśnięty = okno otwarte; wąsko sama ikona z kropką */

@@ -350,7 +350,10 @@ function SekcjaModel({ pod, idz, zamknij }) {
     <div class="j-karta" data-mozg-floty="">
       <${Wiersz} ikona="cpu" tytul=${T("ust.mozg")} opis=${T("ust.mozg_opis")}/>
       ${mozg ? html`<p class="j-sz-uwaga" role="status">${T("ust.mozg_gotowy", { nazwa: mozg.nazwa })}</p>`
-        : html`<${Leniwy} pakiet="poznajmy" nazwa="KartaMozgu" gotowe=${setMozg} zastepczy=${html`<${Spinner}/>`}/>`}
+        : html`<${Leniwy} pakiet="poznajmy" nazwa="KartaMozgu" bezLokalnego=${true} gotowe=${setMozg} zastepczy=${html`<${Spinner}/>`}/>`}
+    </div>
+    <div class="j-karta" data-model-lokalny-karta="">
+      <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${html`<${Spinner}/>`}/>
     </div>`;
 }
 

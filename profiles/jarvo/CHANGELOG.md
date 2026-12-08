@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Okno MODEL pokazuje modele podłączonych dostawców i serwery na tym komputerze, a „Zainstaluj model lokalny” (także w Pierwszym spotkaniu i `jarvo local-ai zainstaluj`) dobiera llama.cpp i GGUF do sprzętu, pobiera z postępem i uruchamia usługę na 127.0.0.1:8080.
 - Instalacja na Windows z Inteligentną kontrolą aplikacji idzie dalej bez OCR (Tesseract), zamiast stawać na błędzie.
 - Terminal otwierający sesję omp, którą trzyma skrzynka, dostaje ją w ciągu sekund, a nie dopiero po kilku minutach bezczynności skrzynki.
 - Komputer Jarva płaci kartą z sejfu jednym przejściem (także w ramce Stripe, tylko ze zgodą), nie gubi się na ruchomych stronach i mówi „to już było” przy powtarzanych krokach, a drugą płatność w ciągu doby oddaje właścicielowi.

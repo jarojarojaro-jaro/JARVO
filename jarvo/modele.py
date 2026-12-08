@@ -71,16 +71,19 @@ def wpis_spisu(nazwa: str, model: dict, kat: Path) -> dict:
 
 
 def zainstaluj(nazwa: str, model: dict, katalog_modeli: Path, *, log: Callable[[str], None] = print,
-               pasek: bool = True) -> tuple[dict, bool]:
+               pasek: bool = True, postep=None) -> tuple[dict, bool]:
     """Model `nazwa` do `<katalog_modeli>/<katalog>`; zwraca (wpis narzedzia.json, czy coś pobrano/zapisano)."""
     kat = katalog(katalog_modeli, model)
     if gotowy(kat, model):
+        if postep is not None:
+            razem = sum(int(p.get("rozmiar") or 0) for p in model.get("pliki") or [])
+            postep(razem, razem, nazwa)
         return wpis_spisu(nazwa, model, kat), False
     mb = sum(int(p.get("rozmiar") or 0) for p in model.get("pliki") or []) / 1e6
     log(f"model {nazwa}: {len(model.get('pliki') or [])} plików, {mb:.0f} MB (rewizja "
         f"{str(model.get('rewizja'))[:12]})")
     try:
-        pobieracz.zainstaluj_model(nazwa, model, katalog_modeli, pasek=pasek)
+        pobieracz.zainstaluj_model(nazwa, model, katalog_modeli, pasek=pasek, postep=postep)
     except pobieracz.BladPobierania as e:
         raise BladModelu(str(e)) from None
     przenosne.zapisz_atomowo(kat / ZRODLO, _opis(nazwa, model))

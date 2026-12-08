@@ -684,3 +684,24 @@ zrodla:
     status: do-wdrozenia
     przejrzane: 301277072263fb3830eb66eec7e47adadf76f1dc
     notatka: "tokenizers 0.23.3 (tag v0.23.3, obiekt tagu 9ab7691f → ten commit; PyPI 2026-10-09), Apache-2.0 (LICENSE w repo; koło bez pliku licencji, ma SBOM CycloneDX w dist-info/sboms), Hugging Face (Nicolas Patry, Anthony Moi). Przegląd 2026-11-08: koła cp310-abi3 win_amd64, macosx_11_0_arm64, manylinux_2_17 x86_64 i aarch64 (Rust, bez Authenticode na Windows); sumy 4 kół liczone strumieniowo zgodne z lockiem i JSON API PyPI. Jedyna zależność huggingface-hub (już w venvie narzędzi z onnx-asr[hub]); sieci używa tylko Tokenizer.from_pretrained, a usługa wektorów czyta tokenizer.json z dysku (Tokenizer.from_file). W venvie narzędzi (infra/python/natywne/narzedzia.lock) dla wiedza/wektory.py"
+  # — model lokalny jednym kliknięciem (llama.cpp + GGUF, dodatek na życzenie) —
+  llama-cpp:
+    repo: https://github.com/ggml-org/llama.cpp
+    status: uzywane
+    przejrzane: 9b2d8001a3c9a1451e5de7cc480833801b8f4b82
+    notatka: "llama.cpp b13077 (tag b13077 = ten commit), MIT: llama-server do lokalnych modeli GGUF (CUDA 13.5, CUDA 12.4/12.8 + cudart, Vulkan, Metal, CPU); sumy i rozmiary z digestów wydania GitHuba; pobierane tylko jako dodatek (jarvo local-ai zainstaluj albo z panelu)"
+  qwen4-35b-a3b-gguf:
+    repo: https://huggingface.co/Abiray/Qwen4-35B-A3B-GSQ-RCO-Uncensored-abliterated-GGUF
+    status: uzywane
+    przejrzane: b2c89d159ad8c9b0a93b8b33866d821332442d23
+    notatka: "Apache-2.0: Qwen4-35B-A3B MoE (IQ3_XXS + ngram IQ4_NL, 2 pliki GGUF) dla kart 12 GB+ VRAM i 32 GB+ RAM; sumy oid LFS z API Hugging Face; same wagi bez kodu; dodatek na życzenie"
+  qwen3-8b-gguf:
+    repo: https://huggingface.co/Qwen/Qwen3-8B-GGUF
+    status: uzywane
+    przejrzane: 7c41481f57cb95916b40956ab2f0b139b296d974
+    notatka: "Apache-2.0: oficjalne Qwen3-8B-Q4_K_M.gguf (5,0 GB) dla kart 6-11 GB VRAM albo Apple Silicon 16 GB; suma oid LFS z API Hugging Face; dodatek na życzenie"
+  qwen3-4b-gguf:
+    repo: https://huggingface.co/Qwen/Qwen3-4B-GGUF
+    status: uzywane
+    przejrzane: bc640142c66e1fdd12af0bd68f40445458f3869b
+    notatka: "Apache-2.0: oficjalne Qwen3-4B-Q4_K_M.gguf (2,5 GB) dla mniejszych kart 4 GB VRAM albo samego CPU (8 GB+ RAM); suma oid LFS z API Hugging Face; dodatek na życzenie"

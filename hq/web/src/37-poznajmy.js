@@ -22,7 +22,7 @@ Object.assign(SLOWNIK.pl, {
   "poz.cele": "Na czym Ci najbardziej zależy?", "poz.cel.klienci": "Więcej klientów", "poz.cel.rolki": "Rolki i filmy",
   "poz.cel.strona": "Nowa strona", "poz.cel.reklamy": "Reklamy w sieci", "poz.cel.papiery": "Mniej papierologii", "poz.cel_inny": "Coś innego",
   "poz.cel_inny_przyklad": "np. pełna sala w tygodniu", "poz.zapisane": "Zapisałem. Teraz wiem, dla kogo pracuję.",
-  "poz.mozg": "Brakuje mi tylko mózgu. Podłącz konto ChatGPT albo wklej klucz API, a od razu pokażę Ci, co umiemy.",
+  "poz.mozg": "Brakuje mi tylko mózgu. Możesz pobrać model na ten komputer za darmo, zalogować się kontem ChatGPT albo wkleić klucz API.",
   "poz.gotowe": "Mam już mózg. Możemy zaczynać.", "poz.mam_mozg": "Mam mózg. Zaczynam pierwszą sesję.", "poz.otwieram": "Otwieram pierwszą sesję…",
   "poz.rutyny": "Od teraz codziennie rano piszę Ci brief i sam pilnuję pracy, a wyłączysz to poleceniem jarvo rutyny off.",
   "poz.mozg_wybor": "Jak podłączyć mózg", "poz.ponow": "Spróbuj jeszcze raz", "poz.chatgpt_zaloguj": "Zaloguj się",
@@ -39,8 +39,14 @@ Object.assign(SLOWNIK.pl, {
   "poz.cli_podlacz": "Podłącz {nazwa}", "poz.cli_sprawdzam": "Sprawdzam {nazwa}…",
   "poz.cli_dziala": "Działa i jest zalogowany.",
   "poz.klucz_brak": "Nie masz klucza? Najprościej założyć go na", "poz.kupon_chatgpt": "Zaloguj się kontem ChatGPT",
-  "poz.kupon_chatgpt_o": "Najprościej. Korzystasz z abonamentu, który już masz.", "poz.kupon_klucz": "Wklej klucz API",
-  "poz.kupon_klucz_o": "OpenRouter, OpenAI, Anthropic i inni. Płacisz za użycie.", "poz.pozniej": "Zrobię to później", "poz.do_pracy": "Do pracy",
+  "poz.kupon_chatgpt_o": "Korzystasz z abonamentu, który już masz.", "poz.kupon_klucz": "Wklej klucz API",
+  "poz.kupon_klucz_o": "OpenRouter, OpenAI, Anthropic i inni. Płacisz za użycie.",
+  "poz.kupon_lokalny": "Model na tym komputerze (za darmo)",
+  "poz.kupon_lokalny_o": "Działa prywatnie u Ciebie, bez abonamentu i opłat za tokeny.",
+  "poz.lokalny_pobierz": "Pobierz", "poz.lokalny_uruchom": "Uruchom model lokalny",
+  "poz.lokalny_podlacz": "Podłącz działający model", "poz.lokalny_sprawdzam": "Sprawdzam sprzęt…",
+  "poz.lokalny_slaby_krotko": "Sprzęt za słaby na model lokalny. Wybierz opcję w chmurze.",
+  "poz.pozniej": "Zrobię to później", "poz.do_pracy": "Do pracy",
   "poz.dalej": "Dalej", "poz.zapisz": "Zapisz", "poz.pomin": "Pomiń", "poz.pomin_pytanie": "Pomiń to pytanie",
   "poz.blad_zapisu": "Nie udało się zapisać. Spróbuj jeszcze raz.", "poz.postep": "Krok {n} z {z}", "poz.notka.imie": "imię",
   "poz.notka.firma": "firma", "poz.notka.zajecie": "czym się zajmuję", "poz.notka.strona": "strona", "poz.notka.instagram": "Instagram",
@@ -61,7 +67,7 @@ Object.assign(SLOWNIK.en, {
   "poz.linki_przyklad": "e.g. kometapizza.pl @kometa.pizza", "poz.cele": "What matters most to you?", "poz.cel.klienci": "More customers",
   "poz.cel.rolki": "Reels and videos", "poz.cel.strona": "A new website", "poz.cel.reklamy": "Online ads", "poz.cel.papiery": "Less paperwork",
   "poz.cel_inny": "Something else", "poz.cel_inny_przyklad": "e.g. a full house on weekdays", "poz.zapisane": "Saved. Now I know who I work for.",
-  "poz.mozg": "All I need now is a brain. Sign in with ChatGPT or paste an API key, and I'll show you what we can do right away.",
+  "poz.mozg": "All I need now is a brain. Download a free model on this computer, sign in with ChatGPT, or paste an API key.",
   "poz.gotowe": "I have a brain now. Let's get started.", "poz.mam_mozg": "I have a brain. Starting the first session.",
   "poz.rutyny": "From now on I write you a brief every morning and keep an eye on the work myself, and you can turn this off with the command jarvo rutyny off.",
   "poz.otwieram": "Opening the first session…", "poz.mozg_wybor": "How to connect a brain", "poz.ponow": "Try again",
@@ -78,8 +84,14 @@ Object.assign(SLOWNIK.en, {
   "poz.cli_podlacz": "Connect {nazwa}", "poz.cli_sprawdzam": "Checking {nazwa}…",
   "poz.cli_dziala": "Works and is signed in.",
   "poz.klucz_brak": "No key? The easiest place to get one is", "poz.kupon_chatgpt": "Sign in with ChatGPT",
-  "poz.kupon_chatgpt_o": "The easiest way. Uses the plan you already have.", "poz.kupon_klucz": "Paste an API key",
-  "poz.kupon_klucz_o": "OpenRouter, OpenAI, Anthropic and others. Pay per use.", "poz.pozniej": "I'll do it later", "poz.do_pracy": "Get to work",
+  "poz.kupon_chatgpt_o": "Uses the plan you already have.", "poz.kupon_klucz": "Paste an API key",
+  "poz.kupon_klucz_o": "OpenRouter, OpenAI, Anthropic and others. Pay per use.",
+  "poz.kupon_lokalny": "Model on this computer (free)",
+  "poz.kupon_lokalny_o": "Runs privately on your machine, with no subscription or token fees.",
+  "poz.lokalny_pobierz": "Download", "poz.lokalny_uruchom": "Start local model",
+  "poz.lokalny_podlacz": "Connect running model", "poz.lokalny_sprawdzam": "Checking hardware…",
+  "poz.lokalny_slaby_krotko": "Hardware is too weak for a local model. Pick a cloud option.",
+  "poz.pozniej": "I'll do it later", "poz.do_pracy": "Get to work",
   "poz.dalej": "Next", "poz.zapisz": "Save", "poz.pomin": "Skip", "poz.pomin_pytanie": "Skip this question",
   "poz.blad_zapisu": "Could not save. Try again.", "poz.postep": "Step {n} of {z}", "poz.notka.imie": "name", "poz.notka.firma": "business",
   "poz.notka.zajecie": "what I do", "poz.notka.strona": "website", "poz.notka.instagram": "Instagram", "poz.notka.facebook": "Facebook",
@@ -319,14 +331,102 @@ function MozgNarzedzie({ gotowe, narzedzia }) {
   </div>`;
 }
 
-// `pozniej` tylko w pierwszym spotkaniu; w Ustawieniach › Model karta stoi bez „Zrobię to później”
-function KartaMozgu({ gotowe, pozniej, wejscie }) {
-  const [tryb, setTryb] = useState(null);
+function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
+  const [blad, setBlad] = useState("");
+  const [laczy, setLaczy] = useState(false);
+  const bylo = useRef(false);
+  const inst = (plan && plan.instalacja) || {};
+  const trwa = !!inst.trwa;
+
+  useEffect(() => {
+    if (!trwa) return undefined;
+    const t = setInterval(() => { odswiez().catch(() => {}); }, 1000);
+    return () => clearInterval(t);
+  }, [trwa]);
+
+  useEffect(() => {
+    if (inst.etap === "gotowe" && !bylo.current) {
+      bylo.current = true;
+      gotowe({ dostawca: "local-ai", nazwa: (inst.wynik && inst.wynik.model) || "Local AI", gotowosc: { rutyny: false } });
+    }
+  }, [inst.etap]);
+
+  const pobierz = async () => {
+    if (trwa) return;
+    setBlad("");
+    bylo.current = false;
+    try {
+      await zadanie("POST", "/app/lokalne/zainstaluj", { domyslny });
+      odswiez().catch(() => {});
+    } catch (er) {
+      setBlad(er && er.tekst ? er.tekst() : T("blad.siec"));
+    }
+  };
+
+  const podlaczDzialajacy = async (adres) => {
+    if (laczy) return;
+    setLaczy(true); setBlad("");
+    try {
+      const r = await zadanie("POST", "/app/lokalne", { adres, domyslny });
+      gotowe({ dostawca: "local-ai", nazwa: r.adres, gotowosc: { rutyny: false } });
+    } catch (er) {
+      setBlad(er && er.tekst ? er.tekst() : T("blad.siec"));
+      setLaczy(false);
+    }
+  };
+
+  if (plan === null) return html`<div class="j-mozg-tresc"><p class="j-mozg-czeka" role="status"><${Spinner}/>${T("poz.lokalny_sprawdzam")}</p></div>`;
+  const proc = Math.max(0, Math.min(100, Number(inst.procent || 0)));
+  const fmt = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(b >= 1e10 ? 1 : 2).replace(".", isPL() ? "," : ".")} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : "");
+  const tekstBledu = blad || (inst.etap === "blad" ? (isPL() ? inst.blad : (inst.blad_en || inst.blad)) : "");
+  const serwery = plan.serwery || [];
+
+  if (trwa) {
+    const opis = isPL() ? (inst.opis || "Instaluję…") : (inst.opis_en || inst.opis || "Installing…");
+    const pob = fmt(Number(inst.pobrano || 0)), raz = fmt(Number(inst.razem || 0));
+    return html`<div class="j-mozg-tresc j-mozg-lok" data-instalacja-trwa="">
+      <p class="j-mozg-czeka" role="status"><${Spinner}/><span>${opis}</span><b>${proc}%</b></p>
+      <div class="j-mozg-tor" role="progressbar" aria-valuenow=${proc} aria-valuemin="0" aria-valuemax="100">
+        <div class="j-mozg-wyp" style=${{ width: `${Math.max(2, proc)}%` }}></div></div>
+      ${raz && html`<small class="j-mozg-o">${pob ? `${pob} / ${raz}` : raz}</small>`}
+    </div>`;
+  }
+
+  if (!plan.mozliwy && !serwery.length) {
+    return html`<div class="j-mozg-tresc j-mozg-lok" data-lokalny-slaby="">
+      <p class="j-mozg-o">${isPL() ? (plan.powod || plan.zdanie) : (plan.powod_en || plan.zdanie_en || plan.powod)}</p>
+      <div class="j-poz-akcje">
+        <button type="button" class="j-btn j-btn-glowny" onClick=${() => naChmure("chatgpt")}>${T("poz.kupon_chatgpt")}</button>
+        <button type="button" class="j-btn" onClick=${() => naChmure("klucz")}>${T("poz.kupon_klucz")}</button>
+      </div>
+    </div>`;
+  }
+
+  return html`<div class="j-mozg-tresc j-mozg-lok" data-lokalny-gotowy="">
+    ${plan.mozliwy && html`<p class="j-mozg-o j-mozg-zdanie">${isPL() ? plan.zdanie : (plan.zdanie_en || plan.zdanie)}</p>`}
+    <div class="j-poz-akcje">
+      ${plan.mozliwy && html`<button type="button" class="j-btn j-btn-glowny" ref=${wejscie} data-pobierz-lokalny="" onClick=${pobierz}>
+        ${plan.zainstalowany ? T("poz.lokalny_uruchom") : T("poz.lokalny_pobierz")}<${Ikona} n="right" r=${16}/></button>`}
+      ${serwery.length > 0 && html`<button type="button" class="j-btn" disabled=${laczy} onClick=${() => podlaczDzialajacy(serwery[0].adres)}>
+        ${laczy ? html`<${Spinner}/>` : null}${T("poz.lokalny_podlacz")} (${serwery[0].nazwa})</button>`}
+    </div>
+    ${tekstBledu && html`<p class="j-poz-blad" role="alert">${tekstBledu}</p>`}
+  </div>`;
+}
+
+// `pozniej` tylko w pierwszym spotkaniu; w Ustawieniach › Model karta stoi bez „Zrobię to później” i bez kuponu
+// lokalnego (bo pod spodem jest pełna karta ModelLokalny z instalatorem i wykrytymi serwerami).
+function KartaMozgu({ gotowe, pozniej, wejscie, bezLokalnego = false }) {
+  const [tryb, setTryb] = useState(pozniej && !bezLokalnego ? "lokalny" : null);
   const [lista, setLista] = useState(null);
   const [narzedzia, setNarzedzia] = useState([]);
+  const [plan, setPlan] = useState(null);
+  const odswiezPlan = () => zadanie("GET", "/app/lokalne/plan").then((r) => { setPlan(r); return r; },
+    () => { setPlan({ mozliwy: false, serwery: [], instalacja: {}, powod: T("poz.lokalny_slaby_krotko") }); });
   useEffect(() => {
     let stop = false;
     api.kluczDostawcy().then((r) => { if (!stop) setLista(r); }, () => { if (!stop) setLista({ dostawcy: [], przedrostki: [] }); });
+    if (!bezLokalnego) odswiezPlan().catch(() => {});
     // programy z subskrypcją: panel sprawdza je w tle; dopóki pierwszej próby nie ma (`sprawdzam`), pytamy co 3 s,
     // a kupon pokazuje się, gdy wynik dojdzie
     let t = 0;
@@ -338,15 +438,21 @@ function KartaMozgu({ gotowe, pozniej, wejscie }) {
     narz();
     return () => { stop = true; clearTimeout(t); };
   }, []);
-  const opcja = (t, tytul, opis) => html`<button type="button" class=${cx("j-poz-kupon", tryb === t && "is-wybrany")}
-      aria-pressed=${tryb === t} ref=${t === "chatgpt" && !tryb ? wejscie : undefined} onClick=${() => setTryb(t)}>
+  const opisLokalny = plan !== null && !plan.mozliwy && !(plan.serwery || []).length
+    ? T("poz.lokalny_slaby_krotko")
+    : T("poz.kupon_lokalny_o");
+  const opcja = (t, tytul, opis, klasa) => html`<button type="button" class=${cx("j-poz-kupon", klasa, tryb === t && "is-wybrany")}
+      aria-pressed=${tryb === t} data-kupon=${t} ref=${t === "lokalny" && !tryb ? wejscie : undefined} onClick=${() => setTryb(t)}>
     <b>${tytul}</b><small>${opis}</small></button>`;
   return html`<div class="j-mozg" data-tryb=${tryb || ""}>
     <div class="j-poz-kupony" role="group" aria-label=${T("poz.mozg_wybor")}>
+      ${!bezLokalnego && opcja("lokalny", T("poz.kupon_lokalny"), opisLokalny, "is-pierwszy")}
       ${opcja("chatgpt", T("poz.kupon_chatgpt"), T("poz.kupon_chatgpt_o"))}
       ${opcja("klucz", T("poz.kupon_klucz"), T("poz.kupon_klucz_o"))}
       ${narzedzia.length > 0 && opcja("cli", T("poz.kupon_cli"), T("poz.kupon_cli_o"))}
     </div>
+    ${tryb === "lokalny" && html`<${MozgLokalny} gotowe=${gotowe} wejscie=${wejscie} plan=${plan} odswiez=${odswiezPlan}
+      domyslny=${!!pozniej} naChmure=${setTryb}/>`}
     ${tryb === "chatgpt" && html`<${MozgChatgpt} gotowe=${gotowe} wejscie=${wejscie}/>`}
     ${tryb === "klucz" && html`<${MozgKlucz} gotowe=${gotowe} wejscie=${wejscie} lista=${lista}/>`}
     ${tryb === "cli" && html`<${MozgNarzedzie} gotowe=${gotowe} narzedzia=${narzedzia}/>`}

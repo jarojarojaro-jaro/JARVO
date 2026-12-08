@@ -2740,7 +2740,7 @@ roz = SimpleNamespace(hq_core=core, ochrona=ochrona)
 for _nazwa in ("agenci", "rozmowy", "czytnik", "kontekst", "wzmianki", "budzenia", "scalanie", "brama", "strumien",
                "przebiegi", "prace", "karty", "obserwator", "aplikacja", "podpowiedzi", "glos", "mozg", "tematy",
                "lustro", "omp_sesje", "czytnik_omp", "podagenci_omp", "rozmowcy", "raporty", "os_floty", "silnik",
-               "komendy", "klucze_omp"):
+               "komendy", "klucze_omp", "lokalne"):
     setattr(roz, _nazwa, _load(f"jarvo_hq_{_nazwa}", f"{_nazwa}.py"))
 trasy_rozmow = _load("jarvo_hq_trasy_rozmow", "trasy_rozmow.py")
 trasy_aplikacji = _load("jarvo_hq_trasy_aplikacji", "trasy_aplikacji.py")
@@ -2811,7 +2811,12 @@ def _start_silnika():
 HUB = _start_silnika()
 trasy_rozmow.dolacz(router, m=roz, silnik=_silnik, hub=HUB, agenci=AGENCI, inbox=core.JARVO_DIR / "inbox", log=_log_hq)
 # komendy po „/” w kompozytorze (komendy.py, docs/HQ.md „Komendy”): brama ich nie wykonuje, robi to panel
-WYKONAWCA = roz.komendy.Wykonawca(m=roz)
+# model na tym komputerze (lokalne.py, docs/HQ.md „Model na tym komputerze”): serwery na standardowych portach
+# 127.0.0.1 w oknie MODEL, podpięcie kodem `jarvo local-ai on`; pierwsze skanowanie w tle przy starcie panelu
+LOKALNE = roz.lokalne.Lokalne(zapisz_klucz=lambda k: (roz.mozg.ustaw_zmienna(HOME / ".env", roz.lokalne.KLUCZ_ENV, k),
+                                                      _rozdaj_klucze(HOME)))
+threading.Thread(target=LOKALNE.serwery, name="jarvo-lokalne", daemon=True).start()
+WYKONAWCA = roz.komendy.Wykonawca(m=roz, lokalne=LOKALNE)
 roz.komendy.dolacz(router, m=roz, trasy=trasy_rozmow, silnik=_silnik, agenci=AGENCI, hub=HUB, log=_log_hq,
                    wykonawca=WYKONAWCA)
 # „Dodaj model” w rozmowie z sesją omp (klucze_omp.py, docs/HQ.md „Klucz API dla sesji omp”): klucz tej sesji do
@@ -2862,7 +2867,8 @@ aplikacje_agentow.dolacz(router, trasy=trasy_rozmow, ochrona=ochrona, aplikacje=
 trasy_aplikacji.dolacz(router, m=roz, trasy=trasy_rozmow, silnik=_silnik, agenci=AGENCI, gotowosc=GOTOWOSC,
                        nawyki=NAWYKI, stan_aktualizacji=_update_state, hello=_hello, decyzje=_decyzje, glos=GLOS,
                        mozg=MOZG, dostep=lambda: siec.dostep(siec.Sciezki(core.JARVO_DIR)), raporty=RAPORTY.licznik,
-                       rutyny=RUTYNY, agenci_wlasni=roz.aplikacja.AgenciWlasni(), aplikacje=APLIKACJE.lista, log=_log_hq)
+                       rutyny=RUTYNY, agenci_wlasni=roz.aplikacja.AgenciWlasni(), aplikacje=APLIKACJE.lista,
+                       lokalne=LOKALNE, log=_log_hq)
 # Mózg aplikacji (#/mozg): skarbiec Jarva i grafy z konfig/mozg.json instalacji (mozg_zrodla.py)
 _load("jarvo_hq_mozg_zrodla", "mozg_zrodla.py").dolacz(router, konfig=core.JARVO_DIR / "konfig" / "mozg.json", log=_log_hq)
 # Aktualizacje (#/aktualizacje): GET /raporty, POST /raporty/przeczytane

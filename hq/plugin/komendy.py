@@ -67,7 +67,7 @@ from pydantic import Field
 
 KOMENDA_RE = re.compile(r"/([A-Za-z][A-Za-z0-9_-]{0,31})(?:@[\w.-]+)?(?:\s+(.*))?", re.S)
 TEKST_MAKS = 2000
-MODELE_NA_DOSTAWCE = 8
+MODELE_NA_DOSTAWCE = 16
 DOSTAWCY_MAKS = 8
 KANDYDACI_MAKS = 12
 DO_ZATRZYMANIA = ("wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie")
@@ -89,7 +89,36 @@ DOSTAWCY_OPIS = {
     "openrouter": ("OpenRouter", "klucz"), "openai": ("OpenAI API", "klucz"), "deepseek": ("DeepSeek API", "klucz"),
     "xai": ("xAI API", "klucz"), "gemini": ("Gemini API", "klucz"),
 }
+LOKALNY = "local-ai"             # dostawca Local AI w providers: profili (jarvo/local_ai.KLUCZ, lokalne.DOSTAWCA)
 _DATOWANY = re.compile(r"-\d{8}$")
+# zapasowa lista modeli dla dostawców ze statycznym katalogiem w Hermesie, gdy brama i import Hermesa są niedostępne
+_KATALOG_DOMYSLNY: dict[str, tuple[str, ...]] = {
+    "openai-codex": ("gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+                     "gpt-5.5", "gpt-5.4-mini", "gpt-5.4"),
+}
+
+
+def katalog_dostawcy_hermesa(slug: str) -> list[str]:
+    """Kuratorowana lista modeli dostawcy z rejestru Hermesa (np. openai-codex: DEFAULT_CODEX_MODELS); bez Hermesa
+    w procesie zapas z `_KATALOG_DOMYSLNY`."""
+    s = (slug or "").strip().lower()
+    if not s:
+        return []
+    try:
+        from hermes_cli.models_catalog_static import _PROVIDER_MODELS  # noqa: PLC0415
+        lista = _PROVIDER_MODELS.get(s)
+        if lista:
+            return [str(m) for m in lista if isinstance(m, str) and m]
+    except Exception:
+        pass
+    if s == "openai-codex":
+        try:
+            from hermes_cli.codex_models import DEFAULT_CODEX_MODELS  # noqa: PLC0415
+            if DEFAULT_CODEX_MODELS:
+                return [str(m) for m in DEFAULT_CODEX_MODELS if isinstance(m, str) and m]
+        except Exception:
+            pass
+    return list(_KATALOG_DOMYSLNY.get(s) or ())
 
 
 def parsuj(tekst: str) -> tuple[str, str] | None:
@@ -382,18 +411,31 @@ def okno_modelu(profil: str, wybrany: Mapping | None = None) -> dict:
     return {"model": model, "provider": provider, "okno": okno, "fast_dostepny": fast}
 
 
+def opcje_modeli_hermesa(profil: str) -> dict:
+    """`/api/model/options` profilu bez bramy: ten sam rdzeń Hermesa w procesie panelu (dashboard: GET
+    /api/model/options?profile=, `build_model_options_payload` w zakresie profilu, config.yaml i poświadczenia
+    czytane z dysku). Zapas, gdy brama nie odpowiada; bez Hermesa w procesie wyjątek."""
+    from hermes_cli.inventory import build_model_options_payload, load_picker_context  # noqa: PLC0415
+    from hermes_cli.web_server_profiles import _config_profile_scope  # noqa: PLC0415
+    with _config_profile_scope(profil):
+        return build_model_options_payload(load_picker_context(), include_unconfigured=True)
+
+
 class Wykonawca:
     """Wykonanie komend na pętli silnika (`sil.wykonaj`); blokujące rzeczy (omp, pliki, config.yaml) w wątkach."""
 
     def __init__(self, *, m, zapis_globalny: Callable[[Path, str, str], None] | None = None,
                  lista_omp: Callable[[], list[dict]] | None = None, rejestr: Callable[[], list[dict]] | None = None,
                  okno: Callable[[str, Mapping | None], dict] | None = None, czekaj_s: float = KOMENDA_CZEKAJ_S,
-                 maks_s: float = KOMENDA_MAKS_S, odstep_s: float = 0.5):
+                 maks_s: float = KOMENDA_MAKS_S, odstep_s: float = 0.5,
+                 opcje_profilu: Callable[[str], dict] | None = None, lokalne=None):
         self.m = m
         self.zapis_globalny = zapis_globalny or zapisz_model_profilu
         self.lista_omp = lista_omp or (lambda env=None: modele_omp(m.omp_sesje.program_omp(), env))
         self.rejestr = rejestr or rejestr_hermesa
         self.okno = okno or okno_modelu
+        self.opcje_profilu = opcje_profilu or opcje_modeli_hermesa
+        self.lokalne = lokalne                       # lokalne.Lokalne: serwery na tym komputerze; None = bez sekcji
         self.czekaj_s, self.maks_s, self.odstep_s = czekaj_s, maks_s, odstep_s
         self._okna: dict[tuple, tuple[float, dict]] = {}
         # katalog modeli omp (okno, myślenie, nazwa, dostawca) w pamięci: "" = katalog panelu, klucz sesji = katalog
@@ -729,26 +771,99 @@ class Wykonawca:
                 modele.insert(0, {"model": d["model"], "provider": "", "grupa": d["model"].split("/", 1)[0],
                                   "nazwa": m.get("nazwa") or d["model"], "okno": int(m.get("okno") or 0),
                                   "myslenie": bool(m.get("myslenie")), "biezacy": True})
-        else:
-            try:
-                for dost in dostawcy_bramy(await k.sil.brama.opcje_modeli(k.agent))[:DOSTAWCY_MAKS]:
-                    nazwy[dost["slug"]] = dost["nazwa"]
-                    modele += [{"model": mm, "provider": dost["slug"], "grupa": dost["slug"], "nazwa": mm,
-                                "okno": 0, "myslenie": False, "biezacy": mm == d["model"]}
-                               for mm in dost["modele"][:MODELE_NA_DOSTAWCE]]
-            except self.m.brama.BladBramy:
-                pass
+        opisy: dict[str, tuple[str, str]] = {}
+        niepelne = False
+        if k.zaplecze != "omp":
+            aktywny_slug = str(d.get("dostawca") or "").strip().lower()
+            opcje = await self._opcje_hermesa(k, dostawca=aktywny_slug)
+            niepelne = opcje is None
+            dostawcy = dostawcy_bramy(opcje or {})
+            for dost in dostawcy[:DOSTAWCY_MAKS]:
+                nazwy[dost["slug"]] = dost["nazwa"]
+                wycinek = list(dost["modele"][:MODELE_NA_DOSTAWCE])
+                if d["model"] and d["model"] in dost["modele"] and d["model"] not in wycinek:
+                    wycinek.insert(0, d["model"])
+                ten_dost = not aktywny_slug or dost["slug"].lower() == aktywny_slug
+                modele += [{"model": mm, "provider": dost["slug"], "grupa": dost["slug"], "nazwa": mm,
+                            "okno": 0, "myslenie": False, "biezacy": mm == d["model"] and ten_dost}
+                           for mm in wycinek]
+            # 8.12 (kolega z ChatGPT, „Nie ma takiego modelu.”): gdy brama nie zwróciła listy albo nie ma w niej
+            # bieżącego dostawcy (np. po logowaniu ChatGPT przed restartem bramy), pokazujemy bieżący model i resztę
+            # modeli tego dostawcy z rejestru Hermesa
+            if d["model"] and not any(x["biezacy"] for x in modele):
+                slug = str(d.get("dostawca") or "")
+                jest_w_liscie = next((x for x in modele if x["model"] == d["model"]), None)
+                if jest_w_liscie is not None and not slug:
+                    jest_w_liscie["biezacy"] = True
+                else:
+                    znane = {x["model"] for x in modele if x["grupa"] == (slug or "?")}
+                    katalog_d = [m for m in katalog_dostawcy_hermesa(slug) if m not in znane]
+                    kand = list(dict.fromkeys([d["model"], *katalog_d]))[:MODELE_NA_DOSTAWCE]
+                    dodane = [{"model": mm, "provider": slug, "grupa": slug or "?", "nazwa": mm,
+                               "okno": int(d.get("okno") or 0) if mm == d["model"] else 0,
+                               "myslenie": False, "biezacy": mm == d["model"]}
+                              for mm in kand if mm not in znane]
+                    modele = dodane + modele
+            if self.lokalne is not None:
+                modele += await asyncio.to_thread(self._modele_lokalne, modele, opisy)
         grupy = []
         for slug in dict.fromkeys(x["grupa"] for x in modele):
-            nazwa, rodzaj = DOSTAWCY_OPIS.get(slug.lower(), (nazwy.get(slug) or slug, ""))
+            nazwa, rodzaj = opisy.get(slug) or DOSTAWCY_OPIS.get(slug.lower(), (nazwy.get(slug) or slug, ""))
             if not rodzaj:
-                rodzaj = "klucz" if slug.lower().endswith("-api") else "subskrypcja"
+                rodzaj = "lokalny" if slug == LOKALNY else "klucz" if slug.lower().endswith("-api") else "subskrypcja"
             grupy.append({"slug": slug, "nazwa": nazwa, "rodzaj": rodzaj})
         sesja = {"klucz": k.wpis_omp.klucz, "nazwa": k.nazwa, "zmienne": sorted(k.wpis_omp.sekrety or {})} \
             if k.zaplecze == "omp" and k.wpis_omp is not None and not getattr(k.wpis_omp, "blad", "") else None
         return {"zaplecze": k.zaplecze, "model": d["model"], "modele": modele, "grupy": grupy, "wysilek": d["wysilek"],
                 "poziomy": self._poziomy(k, d["model"]), "fast": d["fast"], "fast_dostepny": d["fast_dostepny"],
-                "sesja": sesja}
+                "sesja": sesja, "niepelne": niepelne}
+
+    async def _opcje_hermesa(self, k: Kontekst, *, odswiez: bool = False, dostawca: str = "") -> dict | None:
+        """`/api/model/options` profilu z bramy; gdy brama nie odpowiada albo jej odpowiedź nie zawiera bieżącego
+        dostawcy (np. tuż po zalogowaniu ChatGPT albo po podpięciu lokalnego modelu bez restartu bramy), pyta
+        Hermesa w procesie panelu (`opcje_modeli_hermesa`, świeży odczyt config.yaml i auth.json z dysku)."""
+        z_bramy: dict | None = None
+        try:
+            z_bramy = await k.sil.brama.opcje_modeli(k.agent, odswiez=odswiez)
+        except self.m.brama.BladBramy:
+            z_bramy = None
+        wiersze_b = dostawcy_bramy(z_bramy or {}) if z_bramy is not None else []
+        ma_dost = bool(wiersze_b) and (not dostawca or any(d["slug"].lower() == dostawca.lower() for d in wiersze_b))
+        if z_bramy is not None and ma_dost:
+            return z_bramy
+        try:
+            z_dysku = await asyncio.to_thread(self.opcje_profilu, k.agent)
+        except Exception:
+            z_dysku = None
+        if z_dysku is not None:
+            wiersze_d = dostawcy_bramy(z_dysku)
+            if wiersze_d and (not wiersze_b or (dostawca and any(d["slug"].lower() == dostawca.lower() for d in wiersze_d))):
+                return z_dysku
+        return z_bramy if z_bramy is not None else z_dysku
+
+    def _modele_lokalne(self, modele: list[dict], opisy: dict[str, tuple[str, str]]) -> list[dict]:
+        """Sekcja „Na tym komputerze” (lokalne.py): serwery wykryte na standardowych portach 127.0.0.1. Serwer już
+        podpięty jako Local AI (ten sam adres, modele w wierszu Hermesa `local-ai`) nadaje nazwę tamtej sekcji;
+        niepodpięty dostaje własną z adresem `podlacz` (panel podpina go przed `/model`, POST /app/lokalne)."""
+        try:
+            serwery = self.lokalne.serwery()
+            ust = self.lokalne.ustawienie()
+        except Exception:
+            return []
+        podpiety = str(ust.get("adres") or "").rstrip("/") if ust.get("wlaczony") else ""
+        ma_wiersz = any(x["grupa"] == LOKALNY for x in modele)
+        out: list[dict] = []
+        for s in serwery:
+            nazwa = (f"Na tym komputerze · {s['nazwa']}", "lokalny")
+            if ma_wiersz and s["adres"].rstrip("/") == podpiety:
+                opisy[LOKALNY] = nazwa
+                continue
+            grupa = f"{LOKALNY}@{s['port']}"
+            opisy[grupa] = nazwa
+            out += [{"model": mm, "provider": LOKALNY, "grupa": grupa, "nazwa": mm,
+                     "okno": int((s.get("okna") or {}).get(mm) or 0), "myslenie": False, "biezacy": False,
+                     "podlacz": s["adres"]} for mm in s["modele"][:MODELE_NA_DOSTAWCE]]
+        return out
 
     # ------------------------------------------------------------------- /help
     async def _help(self, k: Kontekst, args: str) -> Wynik:
@@ -779,13 +894,34 @@ class Wykonawca:
                         f"{_kod('/model [model] [--provider name] [--global]')}.")
         if k.zaplecze == "omp":
             return await self._model_omp(k, a)
-        brama, bm = k.sil.brama, self.m.brama
-        try:
-            opcje = await brama.opcje_modeli(k.agent, odswiez=a.odswiez)
-        except bm.BladBramy as e:
-            return blad(f"Brama Hermesa nie podała listy modeli ({e.kod}). Spróbuj za chwilę.",
-                        f"The Hermes gateway did not return the model list ({e.kod}). Try again shortly.")
-        dostawcy = dostawcy_bramy(opcje)
+        opcje = await self._opcje_hermesa(k, odswiez=a.odswiez, dostawca=a.dostawca)
+        dostawcy = dostawcy_bramy(opcje or {}) if opcje is not None else []
+        # gdy właśnie podpięto lokalny serwer, a brama nie wstała jeszcze na nowo, `/model <id> --provider local-ai`
+        # zna modele z wykrytych serwerów lokalne.py
+        if self.lokalne is not None and not any(d["slug"] == LOKALNY for d in dostawcy):
+            try:
+                serwery = await asyncio.to_thread(self.lokalne.serwery)
+            except Exception:
+                serwery = []
+            lok_modele = list(dict.fromkeys(m for s in serwery for m in s.get("modele") or []))
+            if lok_modele:
+                dostawcy.append({"slug": LOKALNY, "nazwa": "Local AI", "modele": lok_modele,
+                                 "razem": len(lok_modele), "biezacy": False})
+        # zapas dla bieżącego dostawcy (np. openai-codex po logowaniu przed restartem bramy)
+        if opcje is None and not dostawcy:
+            d_licz = await self.licznik(k)
+            slug_ak = str(a.dostawca or d_licz.get("dostawca") or "").strip()
+            kat = katalog_dostawcy_hermesa(slug_ak)
+            if d_licz.get("model") and d_licz["model"] not in kat and slug_ak == str(d_licz.get("dostawca") or ""):
+                kat = [d_licz["model"], *kat]
+            if slug_ak and kat:
+                nazwa_d = (DOSTAWCY_OPIS.get(slug_ak.lower()) or (slug_ak, ""))[0]
+                dostawcy = [{"slug": slug_ak, "nazwa": nazwa_d, "modele": kat, "razem": len(kat), "biezacy": True}]
+                opcje = {"model": d_licz.get("model") or "", "provider": slug_ak, "providers": []}
+        if opcje is None:
+            return blad("Brama Hermesa nie podała listy modeli, a Hermes w panelu też jej nie zna. Spróbuj za chwilę.",
+                        "The Hermes gateway did not return the model list and the panel's Hermes has none either. "
+                        "Try again shortly.")
         domyslny = {"model": str(opcje.get("model") or ""), "provider": str(opcje.get("provider") or "")}
         wid = k.watek["id"] if k.watek else None
         wybrany = k.sil.db.model_czlonka(wid, k.agent) if wid else None
@@ -1023,11 +1159,8 @@ class Wykonawca:
             if wybrany:
                 model = f"{wybrany['model']} ({wybrany['provider']}) · panel"
             else:
-                try:
-                    o = await k.sil.brama.opcje_modeli(k.agent)
-                    model = f"{o.get('model') or '?'} ({o.get('provider') or '?'})"
-                except self.m.brama.BladBramy as e:
-                    model = f"? (brama: {e.kod})"
+                o = await self._opcje_hermesa(k)
+                model = f"{o.get('model') or '?'} ({o.get('provider') or '?'})" if o else "? (brama: niedostepna)"
             w.linia(f"- Model: {_kod(model)}", f"- Model: {_kod(model)}")
             if k.watek:
                 u = await asyncio.to_thread(self._uzycie_hermes, k)

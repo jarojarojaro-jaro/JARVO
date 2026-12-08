@@ -107,6 +107,16 @@ def test_model_custom_i_brak_dostawcy(tmp_path):
     prof = _profil(tmp_path, "model:\n  provider: custom\n  base_url: http://127.0.0.1:9197/v1\n")
     assert A.stan_modelu(prof, status=lambda *_: pytest.fail("custom bez Hermesa")) == \
         {"dostawca": "custom", "polaczony": True, "sposob": "klucz"}
+    prof_lok = _profil(tmp_path / "lok",
+                       "model:\n  provider: local-ai\nproviders:\n  local-ai:\n    enabled: true\n"
+                       "    base_url: http://127.0.0.1:8080/v1\n")
+    assert A.stan_modelu(prof_lok, status=lambda *_: pytest.fail("local-ai bez Hermesa")) == \
+        {"dostawca": "local-ai", "polaczony": True, "sposob": "lokalny"}
+    prof_lok_wyl = _profil(tmp_path / "lok_wyl",
+                           "model:\n  provider: local-ai\nproviders:\n  local-ai:\n    enabled: false\n"
+                           "    base_url: http://127.0.0.1:8080/v1\n")
+    assert A.stan_modelu(prof_lok_wyl, status=lambda *_: None) == \
+        {"dostawca": "local-ai", "polaczony": False, "sposob": "lokalny"}
     prof2 = _profil(tmp_path / "b", "model: gpt\n")
     assert A.stan_modelu(prof2) == {"dostawca": "", "polaczony": False, "sposob": "brak"}
 
@@ -420,7 +430,8 @@ def test_get_app_start_jednym_zapytaniem(swiat):
                                   "POST /app/glos", "POST /app/glos/przygotuj", "GET /app/klucz", "POST /app/klucz",
                                   "GET /app/mozg/narzedzia", "POST /app/mozg/cli",
                                   "POST /app/mozg/chatgpt", "POST /app/pierwsza-sesja", "GET /app/agenci",
-                                  "POST /app/agenci"}
+                                  "POST /app/agenci", "GET /app/lokalne", "POST /app/lokalne",
+                                  "GET /app/lokalne/plan", "POST /app/lokalne/zainstaluj"}
     a = swiat.ka.get(f"{P}/app").json()
     assert a["wersja"] == "abc123" and a["silnik"] == "ok" and a["decyzje"] == 0
     assert a["wlasciciel"] == {"imie": "Miki", "firma": "Złoty Kłos"}

@@ -30,6 +30,13 @@
   `/poll`, kod urządzenia) flota przechodzi na `openai-codex`; bez zalogowania 409 `brak_logowania`.
   Obie trasy mózgu po udanym podłączeniu włączają rutyny Jarva, które na mózg czekały (`rutyny.po_mozgu`,
   aplikacja.Rutyny), a `gotowosc.rutyny` w odpowiedzi mówi, czy działają.
+- `GET /app/lokalne`: serwery modeli na tym komputerze `{serwery: [{adres, nazwa, port, modele, okna}], dostepne,
+  podlaczony}` (lokalne.py: krótkie `GET /v1/models` standardowych portów 127.0.0.1, wynik w pamięci 45 s).
+  `POST /app/lokalne` `{adres, klucz?}`: „Model na tym komputerze” i pierwszy wybór wykrytego serwera w oknie MODEL:
+  sprawdzenie jednym `GET <adres>/models` i dostawca Local AI w profilach (jarvo/local_ai.wlacz, restart bramy tylko
+  bez pracy w toku); odpowiedź `{adres, modele, restart, uwaga, uwaga_en}`. Błędy 422: `zly_adres`,
+  `adres_zewnetrzny` (http poza tym komputerem i siecią prywatną), `brak_serwera`, `klucz`, `nie_openai`,
+  `brak_modeli`; 503 `brak_instalacji`. Klucz (opcjonalny) idzie do .env jako LOCAL_AI_API_KEY i nie wraca.
 - `POST /app/pierwsza-sesja` `{jezyk}`: raz na instalację wątek „Pierwsza sesja” z wpisem systemowym i przebiegiem
   Jarva (skill `pierwsza-sesja`, treść `aplikacja.PIERWSZA_PROSBA`, bez wiadomości właściciela); odpowiedź
   `{watek_id, nowa}`. Druga próba zwraca ten sam wątek (`nowa: false`; pusty `watek_id`, gdy wątek usunięto).
@@ -63,7 +70,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
            hello: Callable[[], dict], decyzje: Callable[[], list] | None = None, glos=None,
            mozg: dict | None = None, dostep: Callable[[], dict] | None = None,
            raporty: Callable[[], dict] | None = None, rutyny=None, agenci_wlasni=None,
-           aplikacje: Callable[[], list] | None = None,
+           aplikacje: Callable[[], list] | None = None, lokalne=None,
            log: Callable[[str], None] | None = None) -> list[str]:
     """Rejestruje trasy startu. `trasy`: moduł trasy_rozmow (BladTrasy, blad, czytaj_cialo, _Model, ODCZYT_ZRODLA).
     `decyzje`: pytania zespołu ze Starej Bazy (hq_core.build_state → decisions). Języka nie podajemy: wybiera go
@@ -72,7 +79,8 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
     rozdaj, status} dla tras mózgu; None = 503 `brak_mozgu`. `dostep`: panel w sieci (siec.dostep, Ustawienia ›
     Dostęp, tylko odczyt); None = brak trybu sieci. `raporty`: licznik kanału Aktualizacje (raporty.Archiwum.licznik);
     None = bez licznika. `rutyny`: aplikacja.Rutyny (rutyny Jarva po podłączeniu mózgu); None = trasy mózgu ich nie
-    ruszają. `aplikacje`: agenci z aplikacją (aplikacje_agentow.Aplikacje.lista); None = pusta lista."""
+    ruszają. `aplikacje`: agenci z aplikacją (aplikacje_agentow.Aplikacje.lista); None = pusta lista. `lokalne`:
+    lokalne.Lokalne (model na tym komputerze); None = trasy /app/lokalne odpowiadają 503 `brak_instalacji`."""
     log = log or (lambda _m: None)
     decyzje = decyzje or (lambda: [])
     sciezki: list[str] = []
@@ -145,6 +153,15 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         nazwa: str = Field(..., min_length=1, max_length=80)
         rola: str = Field(..., min_length=1, max_length=400)
         instrukcja: str = Field("", max_length=120_000)
+
+    class LokalnyBody(trasy._Model):
+        adres: str = Field(..., min_length=1, max_length=300)
+        klucz: str = Field("", max_length=400)
+        domyslny: bool = False
+
+    class LokalnyInstalujBody(trasy._Model):
+        domyslny: bool = False
+        model: str = Field("", max_length=80)
 
     def trasa(metoda: str, sciezka: str, **kw):
         sciezki.append(f"{metoda} {sciezka}")
@@ -442,6 +459,74 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
                 log(f"jarvo-hq: mózg: chatgpt: {e.kod}")
                 raise _blad_mozgu(e.kod, "ChatGPT") from None
         return await _po_podlaczeniu(wynik)
+
+    # ------------------------------------------------------------------------------------------- model na tym komputerze
+    zamek_lokalnego = asyncio.Lock()
+
+    def _lokalne():
+        if lokalne is None:
+            raise trasy.BladTrasy(503, "brak_instalacji", "Model na tym komputerze jest tu niedostępny.",
+                                  "A model on this computer is unavailable here.")
+        return lokalne
+
+    @trasa("GET", "/app/lokalne")
+    @obsluga
+    async def lokalne_stan(request: Request):
+        """Serwery modeli wykryte na tym komputerze (krótkie GET /v1/models standardowych portów, wynik w pamięci)."""
+        tylko_ta_strona(request)
+        return await asyncio.to_thread(_lokalne().stan)
+
+    @trasa("POST", "/app/lokalne")
+    @obsluga
+    async def lokalne_podlacz(request: Request):
+        """„Model na tym komputerze” albo pierwszy wybór wykrytego serwera w oknie MODEL: jedno GET <adres>/models
+        i dostawca Local AI w profilach (jarvo/local_ai.wlacz, restart bramy tylko bez pracy w toku). Klucz nie wraca
+        w odpowiedzi ani w dzienniku."""
+        body = await trasy.czytaj_cialo(request, LokalnyBody, maks=2048)
+        lok = _lokalne()
+        async with zamek_lokalnego:
+            try:
+                wynik = await asyncio.to_thread(lok.podlacz, body.adres, body.klucz, domyslny=body.domyslny)
+            except lok.Blad as e:
+                log(f"jarvo-hq: model na tym komputerze: {e.kod}")
+                raise trasy.BladTrasy(503 if e.kod == "brak_instalacji" else 422, e.kod, e.komunikat,
+                                      e.komunikat_en) from None
+        if body.domyslny:
+            gotowosc.zapomnij_model()
+            if rutyny is not None:
+                await asyncio.to_thread(rutyny.po_mozgu)
+        log(f"jarvo-hq: model na tym komputerze: {len(wynik['modele'])} modeli, brama: {wynik['restart']}")
+        return wynik
+
+    @trasa("GET", "/app/lokalne/plan")
+    @obsluga
+    async def lokalne_plan(request: Request):
+        """Dobór modelu lokalnego do sprzętu, rozmiar pobrania i bieżący postęp instalacji."""
+        tylko_ta_strona(request)
+        odswiez = request.query_params.get("odswiez") in ("1", "true", "tak")
+        return await asyncio.to_thread(_lokalne().plan, odswiez=odswiez)
+
+    @trasa("POST", "/app/lokalne/zainstaluj")
+    @obsluga
+    async def lokalne_zainstaluj(request: Request):
+        """Instalacja lokalnego modelu jednym kliknięciem w tle (llama.cpp + GGUF + usługa + local_ai)."""
+        body = await trasy.czytaj_cialo(request, LokalnyInstalujBody, maks=1024)
+        lok = _lokalne()
+
+        def _po_domyslnym(_wynik: dict) -> None:
+            if body.domyslny:
+                gotowosc.zapomnij_model()
+                if rutyny is not None:
+                    rutyny.po_mozgu()
+
+        try:
+            stan = await asyncio.to_thread(lok.zacznij_instalacje, domyslny=body.domyslny,
+                                           model_id=body.model.strip(), po_sukcesie=_po_domyslnym)
+        except lok.Blad as e:
+            raise trasy.BladTrasy(503 if e.kod == "brak_instalacji" else 422, e.kod, e.komunikat,
+                                  e.komunikat_en) from None
+        log(f"jarvo-hq: instalacja lokalnego modelu rozpoczęta (domyslny={body.domyslny})")
+        return {"instalacja": stan}
 
     # ------------------------------------------------------------------------------------------- pierwsza sesja
     def _istniejacy(sil, wid: str) -> str:

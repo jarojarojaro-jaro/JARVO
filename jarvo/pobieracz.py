@@ -80,7 +80,8 @@ def sha256_pliku(p: Path) -> str:
 
 
 def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, nazwa: str | None = None,
-            naglowki: dict | None = None, proby: int = 7, pasek: bool = True, wyjscie=None) -> Path:
+            naglowki: dict | None = None, proby: int = 7, pasek: bool = True, wyjscie=None,
+            postep=None) -> Path:
     """Pobiera `url` do `cel` i sprawdza sumę. Plik już obecny z dobrą sumą = bez pobierania. Zwraca `cel`."""
     cel = Path(cel)
     sha256 = sha256.lower().strip()
@@ -89,6 +90,9 @@ def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, naz
     if not url.startswith(("https://", "http://127.0.0.1:", "http://localhost:")):   # pętla zwrotna: tylko testy
         raise BladPobierania(f"{nazwa or cel.name}: tylko adresy https (dostałem {url[:40]}…)")
     if cel.is_file() and sha256_pliku(cel) == sha256:
+        if postep is not None:
+            rozm = int(rozmiar or cel.stat().st_size)
+            postep(rozm, rozm, nazwa or cel.name)
         return cel
     cel.parent.mkdir(parents=True, exist_ok=True)
     czesc = cel.with_name(cel.name + ".czesc")
@@ -107,13 +111,25 @@ def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, naz
                     mam = 0
                 razem = rozmiar or (int(odp.headers.get("Content-Length") or 0) + mam) or None
                 p = _Pasek(nazwa or cel.name, razem, mam, wyjscie) if pasek else None
+                bylo = mam
+                ostatni_cb = 0.0
+                if postep is not None:
+                    postep(bylo, int(razem or 0), nazwa or cel.name)
                 with open(czesc, "ab" if mam else "wb") as f:
                     for kawalek in iter(lambda: odp.read(PORCJA), b""):
                         f.write(kawalek)
+                        bylo += len(kawalek)
                         if p:
                             p.dodaj(len(kawalek))
+                        if postep is not None:
+                            teraz = time.monotonic()
+                            if teraz - ostatni_cb >= 0.25:
+                                ostatni_cb = teraz
+                                postep(bylo, int(razem or 0), nazwa or cel.name)
                 if p:
                     p.koniec()
+                if postep is not None:
+                    postep(bylo, int(razem or bylo), nazwa or cel.name)
             break
         except urllib.error.HTTPError as e:
             if e.code == 416 and czesc.exists():       # całość już jest
@@ -348,7 +364,7 @@ def _zamien(z: Path, na: Path, prob: int = 12) -> None:
 
 
 def zainstaluj(nazwa: str, wersja: str, plik: dict, katalog_narzedzi: Path, pobrane: Path, *,
-               pasek: bool = True, wyjscie=None, usun_archiwum: bool = False) -> Path:
+               pasek: bool = True, wyjscie=None, usun_archiwum: bool = False, postep=None) -> Path:
     """Narzędzie z jednego wpisu manifestu (url, sha256, rozmiar, format, usun_poziom, nazwa_pliku, usun,
     zmien_nazwe) do `katalog_narzedzi/nazwa/<wersja bez dopisku budowy>`. Format `plik` ląduje pod `nazwa_pliku`
     (domyślnie końcówka adresu), a nie pod nazwą z pamięci podręcznej. Gotowa instalacja z tą samą sumą = bez zmian.
@@ -357,10 +373,13 @@ def zainstaluj(nazwa: str, wersja: str, plik: dict, katalog_narzedzi: Path, pobr
     docelowy = Path(katalog_narzedzi) / nazwa / katalog_wersji(wersja)
     znacznik = docelowy / ".jarvo-suma"
     if znacznik.is_file() and znacznik.read_text(encoding="utf-8").strip() == plik["sha256"]:
+        if postep is not None:
+            rozm = int(plik.get("rozmiar") or 0)
+            postep(rozm, rozm, f"{nazwa} {wersja}")
         return docelowy
     nazwa_pliku = plik.get("nazwa_pliku") or nazwa_z_adresu(plik["url"])
     archiwum = pobierz(plik["url"], Path(pobrane) / f"{plik['sha256'][:16]}-{nazwa_pliku}", plik["sha256"],
-                       plik.get("rozmiar"), nazwa=f"{nazwa} {wersja}", pasek=pasek, wyjscie=wyjscie)
+                       plik.get("rozmiar"), nazwa=f"{nazwa} {wersja}", pasek=pasek, wyjscie=wyjscie, postep=postep)
     nowy = docelowy.with_name(docelowy.name + ".new")
     if nowy.exists():
         _usun_drzewo(nowy)
@@ -390,14 +409,20 @@ def zainstaluj(nazwa: str, wersja: str, plik: dict, katalog_narzedzi: Path, pobr
     return docelowy
 
 
-def zainstaluj_model(nazwa: str, model: dict, katalog_modeli: Path, *, pasek: bool = True, wyjscie=None) -> Path:
+def zainstaluj_model(nazwa: str, model: dict, katalog_modeli: Path, *, pasek: bool = True, wyjscie=None,
+                     postep=None) -> Path:
     """Wszystkie pliki modelu z manifestu do `katalog_modeli/<katalog>/<cel>`, każdy ze sprawdzoną sumą. Plik już
     obecny z dobrą sumą zostaje (bez sieci). Zwraca katalog modelu."""
     katalog = Path(katalog_modeli) / model["katalog"]
     katalog.mkdir(parents=True, exist_ok=True)
     baza = katalog.resolve()
+    razem_wszystkie = sum(int(p.get("rozmiar") or 0) for p in model["pliki"])
+    przed = 0
     for p in model["pliki"]:
         cel = _w_srodku(baza, p["cel"])          # cel z manifestu nie wyjdzie poza katalog modelu
+        rozm = int(p.get("rozmiar") or 0)
+        cb = (lambda mam, r, nm, b=przed: postep(b + mam, razem_wszystkie or (b + r), nm)) if postep is not None else None
         pobierz(p["url"], cel, p["sha256"], p.get("rozmiar"), nazwa=f"{nazwa}: {p['cel']}", pasek=pasek,
-                wyjscie=wyjscie)
+                wyjscie=wyjscie, postep=cb)
+        przed += rozm or (cel.stat().st_size if cel.is_file() else 0)
     return katalog

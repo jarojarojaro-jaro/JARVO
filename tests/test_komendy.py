@@ -100,6 +100,7 @@ def swiat(tmp_path):
                       zapis_globalny=lambda profil, dostawca, model: s.zapisy.append((profil, dostawca, model)),
                       okno=lambda profil, wybrany: {"model": (wybrany or {}).get("model") or "gpt-5.4",
                                                     "provider": "openai-codex", "okno": 100_000})
+    s.wyk = wyk
     K.dolacz(router, m=M, trasy=T.trasy, silnik=lambda: s.sil, agenci=s.agenci, hub=s.hub, log=s.logi.append, wykonawca=wyk)
     s.k.app.include_router(router, prefix=P)
     yield s
@@ -402,3 +403,111 @@ def test_opcje_startu_przed_rozmowa(swiat):
     assert {m["grupa"] for m in o["modele"]} >= {"openai-codex", "anthropic"}
     assert swiat.k.get(f"{P}/opcje").json()["opcje"]["model"] == "gpt-5.4"          # bez agenta: koordynator
     assert swiat.k.get(f"{P}/opcje", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+
+
+def test_okno_model_openai_codex_gdy_brama_nie_daje_listy(tmp_path):
+    """Zadanie A: okno MODEL przy logowaniu ChatGPT (openai-codex, gpt-6-luna) nigdy nie zostaje puste, gdy brama
+    nie odpowiada (BladBramy) albo zwróci nieaktualną listę bez zalogowanego dostawcy; pokazuje bieżący gpt-6-luna,
+    inne modele openai-codex z rejestru Hermesa i innych podłączonych dostawców."""
+    class _BramaPada:
+        async def opcje_modeli(self, _agent, odswiez=False):
+            raise M.brama.BladBramy("brama niedostępna")
+
+    class _BramaPusta:
+        async def opcje_modeli(self, _agent, odswiez=False):
+            return {"providers": [], "current_provider": "", "current_model": ""}
+
+    class _BramaStara:
+        async def opcje_modeli(self, _agent, odswiez=False):
+            return {"providers": [{"slug": "openrouter", "name": "OpenRouter", "authenticated": True,
+                                   "models": ["anthropic/claude-sonnet-4"]}],
+                    "current_provider": "openrouter", "current_model": "anthropic/claude-sonnet-4"}
+
+    opcje_profilu_dane = {
+        "providers": [
+            {"slug": "openai-codex", "name": "ChatGPT", "authenticated": True, "is_current": True,
+             "models": ["gpt-6-luna", "gpt-5.4", "gpt-5.3-codex"]},
+            {"slug": "anthropic", "name": "Anthropic", "authenticated": True,
+             "models": ["claude-sonnet-4-5"]},
+        ],
+        "current_provider": "openai-codex",
+        "current_model": "gpt-6-luna",
+    }
+
+    class _Sil:
+        def __init__(self, brama):
+            self.brama = brama
+
+    okno_codex = lambda _p, _w: {"model": "gpt-6-luna", "provider": "openai-codex", "okno": 200_000}
+
+    for brama in (_BramaPada(), _BramaPusta(), _BramaStara()):
+        wyk = K.Wykonawca(
+            m=M,
+            okno=okno_codex,
+            opcje_profilu=lambda _a: opcje_profilu_dane,
+            rejestr=lambda: [],
+        )
+        k = K.Kontekst(sil=_Sil(brama), watek=None, agent="jarvo", nazwa="Jarvo", zaplecze="hermes")
+        o = asyncio.run(wyk.opcje(k))
+        modele = [x["model"] for x in o["modele"]]
+        assert "gpt-6-luna" in modele, f"brak gpt-6-luna dla {type(brama).__name__}"
+        assert "gpt-5.4" in modele and "claude-sonnet-4-5" in modele
+        assert [x["model"] for x in o["modele"] if x["biezacy"]] == ["gpt-6-luna"]
+        assert not o.get("niepelne")
+
+    # Nawet bez opcje_profilu (brak Hermesa w PATH): bieżący gpt-6-luna + katalog openai-codex zamiast pustej listy
+    def _bez_hermesa(_a):
+        raise RuntimeError("brak hermesa")
+
+    wyk_bez = K.Wykonawca(
+        m=M,
+        okno=okno_codex,
+        opcje_profilu=_bez_hermesa,
+        rejestr=lambda: [],
+    )
+    k_bez = K.Kontekst(sil=_Sil(_BramaPada()), watek=None, agent="jarvo", nazwa="Jarvo", zaplecze="hermes")
+    o_bez = asyncio.run(wyk_bez.opcje(k_bez))
+    modele_bez = [x["model"] for x in o_bez["modele"]]
+    assert "gpt-6-luna" in modele_bez and len(modele_bez) >= 2
+    assert [x["model"] for x in o_bez["modele"] if x["biezacy"]] == ["gpt-6-luna"]
+    assert o_bez["grupy"][0]["slug"] == "openai-codex"
+
+
+def test_okno_model_wykryty_lokalny_i_powrot_na_chatgpt(swiat):
+    """Zadanie B: działający lokalny serwer pojawia się w oknie MODEL w sekcji „Na tym komputerze”; wybór przełącza
+    rozmowę na lokalny model i jednym kliknięciem wraca na ChatGPT (openai-codex)."""
+    wid, _ = _watek_po_turze(swiat)
+
+    class _AtrapaLokalne:
+        def serwery(self):
+            return [{"adres": "http://127.0.0.1:8080/v1", "nazwa": "llama-server", "port": 8080,
+                     "modele": ["Qwen4-35B-A3B-IQ3_XXS"], "okna": {"Qwen4-35B-A3B-IQ3_XXS": 262144}}]
+
+        def ustawienie(self):
+            return {}
+
+    stare = swiat.wyk.lokalne
+    swiat.wyk.lokalne = _AtrapaLokalne()
+    try:
+        o = swiat.k.get(f"{P}/rozmowy/{wid}/opcje").json()["opcje"]
+        assert any(g["slug"].startswith("local-ai") and g["rodzaj"] == "lokalny" and "Na tym komputerze" in g["nazwa"]
+                   for g in o["grupy"])
+        lok = [m for m in o["modele"] if m["provider"] == "local-ai"]
+        assert len(lok) == 1 and lok[0]["model"] == "Qwen4-35B-A3B-IQ3_XXS"
+        assert lok[0]["podlacz"] == "http://127.0.0.1:8080/v1"
+        assert lok[0]["okno"] == 262144
+
+        # przełączenie rozmowy na lokalny model działa od razu (nawet bez restartu bramy)
+        w1 = _komenda(swiat, "/model Qwen4-35B-A3B-IQ3_XXS --provider local-ai", wid)["wynik"]
+        assert w1["ok"] and "Qwen4-35B-A3B-IQ3_XXS" in w1["wynik"]
+        cz = swiat.sil.db.model_czlonka(wid, "jarvo")
+        assert cz["model"] == "Qwen4-35B-A3B-IQ3_XXS" and cz["provider"] == "local-ai"
+
+        # powrót jednym kliknięciem na ChatGPT (openai-codex): czyści nadpisanie (wraca do domyślnego gpt-5.4)
+        w2 = _komenda(swiat, "/model gpt-5.4 --provider openai-codex", wid)["wynik"]
+        assert w2["ok"] and "gpt-5.4" in w2["wynik"]
+        cz2 = swiat.sil.db.model_czlonka(wid, "jarvo")
+        assert cz2 is None or (cz2["model"] == "gpt-5.4" and cz2["provider"] == "openai-codex")
+        assert swiat.k.get(f"{P}/rozmowy/{wid}/licznik").json()["licznik"]["model"] == "gpt-5.4"
+    finally:
+        swiat.wyk.lokalne = stare

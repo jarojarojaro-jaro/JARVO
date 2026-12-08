@@ -331,6 +331,11 @@ def stan_modelu(profil: Path | str, *, status: Callable[[Path, str], dict | None
         return {"dostawca": "", "polaczony": False, "sposob": "brak"}
     if d == "custom":
         return {"dostawca": d, "polaczony": bool(base_url), "sposob": "klucz"}
+    if d in ("local-ai", "custom:local-ai"):
+        cfg = _config(profil)
+        lok = (cfg.get("providers") or {}).get("local-ai") if isinstance(cfg.get("providers"), dict) else None
+        ok = bool(base_url) or (isinstance(lok, dict) and bool(lok.get("enabled", True)) and bool(lok.get("base_url")))
+        return {"dostawca": "local-ai", "polaczony": ok, "sposob": "lokalny"}
     h = status(profil, d)
     zmienne = list(KLUCZE_DOSTAWCOW.get(d, ())) + list((h or {}).get("zmienne") or [])
     if h is not None and h["sposob"] == "oauth":

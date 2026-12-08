@@ -25,6 +25,7 @@ KLUCZ = "local-ai"                       # identyfikator dostawcy (część id m
 NAZWA = "Local AI"
 ADRES = "http://127.0.0.1:18080/v1"     # tunel xtx-tunel.service do llama-swap na jaroserverai
 CZAS_S = 3.0
+KLUCZ_ENV = "LOCAL_AI_API_KEY"         # opcjonalny klucz serwera (panel): w .env, rozdany profilom jak inne klucze API
 
 
 def ustawienie(u: Uklad) -> dict:
@@ -32,12 +33,16 @@ def ustawienie(u: Uklad) -> dict:
     return d if isinstance(d, dict) else {}
 
 
-def modele(adres: str, czas: float = CZAS_S) -> dict[str, dict]:
-    """{id: {"context_length": n}} z `<adres>/models`; serwer niedostępny = {}."""
+def modele(adres: str, czas: float = CZAS_S, klucz: str = "") -> dict[str, dict]:
+    """{id: {"context_length": n}} z `<adres>/models` (z kluczem: nagłówek Bearer); serwer niedostępny = {}."""
+    prosba = urllib.request.Request(adres.rstrip("/") + "/models",
+                                    headers={"Authorization": f"Bearer {klucz}"} if klucz else {})
     try:
-        with urllib.request.urlopen(adres.rstrip("/") + "/models", timeout=czas) as r:
+        with urllib.request.urlopen(prosba, timeout=czas) as r:
             dane = json.loads(r.read().decode("utf-8"))
     except (OSError, ValueError):
+        return {}
+    if not isinstance(dane, dict):
         return {}
     out: dict[str, dict] = {}
     for m in dane.get("data") or []:
@@ -49,11 +54,14 @@ def modele(adres: str, czas: float = CZAS_S) -> dict[str, dict]:
 
 
 def wpis(d: dict, lista: dict[str, dict] | None = None) -> dict:
-    """Wpis `providers.local-ai` configu Hermesa z ustawienia `d`."""
+    """Wpis `providers.local-ai` configu Hermesa z ustawienia `d`; serwer z kluczem (`z_kluczem`) dostaje `key_env`
+    (klucz w .env profili, rozdany jak inne klucze API)."""
     adres = str(d.get("adres") or ADRES)
     lista = modele(adres) if lista is None else lista
     w = {"name": str(d.get("nazwa") or NAZWA), "base_url": adres, "api_mode": "chat_completions",
          "discover_models": True, "enabled": bool(d.get("wlaczony"))}
+    if d.get("z_kluczem"):
+        w["key_env"] = KLUCZ_ENV
     if lista:
         w["models"] = lista
     return w
@@ -77,14 +85,43 @@ def polecenie_status(u: Uklad, a, _reszta, _ot) -> int:
     return 0
 
 
-def _zapisz_i_ustaw(u: Uklad, d: dict, co: str) -> int:
+def _zapisz(u: Uklad, d: dict, lista: dict[str, dict] | None = None, *, domyslny: bool = False) -> dict:
+    """Ustawienie do `<stan>/local-ai.json` i wpis do config.yaml zainstalowanych profili: {profile (zmienione),
+    agenci (wszystkie)}. Gdy `domyslny=True` (pierwsze spotkanie bez innego modelu), ustawia także
+    `model.provider=local-ai` i `model.default=<pierwszy model>`."""
     from . import przenosne, telefon
     u.stan.mkdir(parents=True, exist_ok=True)
     przenosne.zapisz_atomowo(u.stan / PLIK, json.dumps(d, ensure_ascii=False, indent=2) + "\n")
     agenci = sorted(p.parent.name for p in (u.dane / "profiles").glob("*/config.yaml"))
-    zmienione = telefon.ustaw_w_profilach(u, {a: {f"providers.{KLUCZ}": wpis(d)} for a in agenci})
-    print(f"{co}: zmienione profile {len(zmienione)} z {len(agenci)}.")
-    return telefon.restart_gdy_wolno(u, co) if zmienione else 0
+    w = wpis(d, lista)
+    zmiany_agenta: dict[str, object] = {f"providers.{KLUCZ}": w}
+    if domyslny and lista:
+        pierwszy = next(iter(lista))
+        zmiany_agenta["model.provider"] = KLUCZ
+        zmiany_agenta["model.default"] = pierwszy
+    return {"profile": telefon.ustaw_w_profilach(u, {a: dict(zmiany_agenta) for a in agenci}), "agenci": agenci}
+
+
+def wlacz(u: Uklad, adres: str, *, nazwa: str = "", lista: dict[str, dict] | None = None,
+          z_kluczem: bool = False, domyslny: bool = False) -> dict:
+    """Local AI pod `adres` we wszystkich profilach i restart bramy, gdy wolno (panel: „Model na tym komputerze” i
+    pierwszy wybór wykrytego serwera w oknie MODEL). `lista`: modele już sprawdzone przez wołającego (serwer z kluczem:
+    bez niej wpis szukałby modeli bez klucza). {lista, profile, agenci, restart: (wynik, szczegół) z
+    telefon.restart_bramy_gdy_wolno albo None, gdy żaden profil się nie zmienił}."""
+    from . import telefon
+    d = {"wlaczony": True, "nazwa": nazwa or NAZWA, "adres": adres}
+    if z_kluczem:
+        d["z_kluczem"] = True
+    lista = modele(adres) if lista is None else lista
+    w = _zapisz(u, d, lista, domyslny=domyslny)
+    return {"lista": lista, **w, "restart": telefon.restart_bramy_gdy_wolno(u) if w["profile"] else None}
+
+
+def _zapisz_i_ustaw(u: Uklad, d: dict, co: str, lista: dict[str, dict] | None = None) -> int:
+    from . import telefon
+    w = _zapisz(u, d, lista)
+    print(f"{co}: zmienione profile {len(w['profile'])} z {len(w['agenci'])}.")
+    return telefon.restart_gdy_wolno(u, co) if w["profile"] else 0
 
 
 def polecenie_on(u: Uklad, a, _reszta, _ot) -> int:
@@ -92,7 +129,7 @@ def polecenie_on(u: Uklad, a, _reszta, _ot) -> int:
     lista = modele(d["adres"])
     print(f"Local AI: {len(lista)} modeli pod {d['adres']}" + ("" if lista else " (serwer teraz nie odpowiada: "
                                                                                   "modele pojawią się, gdy wstanie)"))
-    return _zapisz_i_ustaw(u, d, "Local AI w wyborze modelu")
+    return _zapisz_i_ustaw(u, d, "Local AI w wyborze modelu", lista)
 
 
 def polecenie_off(u: Uklad, _a, _reszta, _ot) -> int:
@@ -100,8 +137,38 @@ def polecenie_off(u: Uklad, _a, _reszta, _ot) -> int:
     return _zapisz_i_ustaw(u, d, "Local AI wyłączone")
 
 
+def polecenie_zainstaluj(u: Uklad, a, _reszta, _ot) -> int:
+    """`jarvo local-ai zainstaluj`: wykrywa sprzęt, dobiera model, pobiera llama.cpp + GGUF, uruchamia i podpina."""
+    from pathlib import Path
+    from . import lokalny_instalator
+    app = Path(__file__).resolve().parent.parent
+    try:
+        plan = lokalny_instalator.plan_instalacji(app, model_id=a.model or "", u=u)
+    except lokalny_instalator.BladInstalacjiLokalnej as e:
+        print(e.komunikat)
+        return 1
+    if not plan["mozliwy"]:
+        print(plan["powod"])
+        return 1
+    print(plan["zdanie"])
+    if a.plan:
+        print(f"  backend: {plan['backend']}, port: {plan['port']}")
+        for p in plan["pakiety"]:
+            print(f"  pakiet: {p['nazwa']} {p['wersja']} ({p['rozmiar'] / 1e6:.0f} MB)")
+        for f in plan["pliki_modelu"]:
+            print(f"  model:  {f['cel']} ({f['rozmiar'] / 1e9:.2f} GB)")
+        return 0
+    try:
+        w = lokalny_instalator.zainstaluj(u, app, model_id=a.model or "", domyslny=bool(a.domyslny), pasek=True)
+    except lokalny_instalator.BladInstalacjiLokalnej as e:
+        print(e.komunikat)
+        return 1
+    print(f"Gotowe: {w['model']} działa pod {w['adres']} (usługa: {w['usluga']}).")
+    return 0
+
+
 def dodaj_polecenia(sub) -> None:
-    s = sub.add_parser("local-ai", help="własne modele (serwer zgodny z OpenAI) w wyborze modelu: status, on, off")
+    s = sub.add_parser("local-ai", help="lokalne modele (wykrywanie, instalacja jednym kliknięciem): status, on, off, zainstaluj")
     s.set_defaults(funkcja=polecenie_status)
     t = s.add_subparsers(dest="local_ai_polecenie", metavar="polecenie", title="polecenia")
     t.add_parser("status", help="ustawienie i modele z serwera").set_defaults(funkcja=polecenie_status)
@@ -110,3 +177,8 @@ def dodaj_polecenia(sub) -> None:
     k.add_argument("--nazwa", help=f"nazwa w wyborze modelu (domyślnie {NAZWA})")
     k.set_defaults(funkcja=polecenie_on)
     t.add_parser("off", help="wyłącz (enabled: false), restart bramy bez kart w toku").set_defaults(funkcja=polecenie_off)
+    z = t.add_parser("zainstaluj", help="wykryj sprzęt, pobierz llama.cpp i model GGUF, uruchom usługę i podepnij")
+    z.add_argument("--model", default="", help="wymuś model z manifestu (qwen4-35b-a3b, qwen3-8b, qwen3-4b)")
+    z.add_argument("--plan", action="store_true", help="pokaż dobrany model i listę plików bez pobierania")
+    z.add_argument("--domyslny", action="store_true", help="ustaw jako domyślny mózg wszystkich agentów")
+    z.set_defaults(funkcja=polecenie_zainstaluj)

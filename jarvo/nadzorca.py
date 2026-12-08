@@ -144,6 +144,8 @@ MODEL_WEKTOROW = "e5-small"    # modele.e5-small z vendor/natywne.yaml (wpis mod
 LIMIT_STOPU_WEKTOROW = 10.0    # s: usługa wektorów kończy się od razu na Ctrl+Break i SIGTERM (bez stanu poza plikiem portu)
 KOMPUTER = "komputer"          # usługa Komputera Jarva (komputer/usluga.py): log <logi>/komputer.log
 LIMIT_STOPU_KOMPUTERA = 30.0   # s: usługa zamyka kanały i sesje, przeglądarkę (do 10 s) i proxy
+LLAMA = "llama"                # usługa lokalnego modelu (llama-server na 127.0.0.1:8080, jarvo/lokalny_instalator.py)
+LIMIT_STOPU_LLAMA = 20.0       # s: llama-server zwalnia pamięć GPU przy zatrzymaniu
 WATKI_WEKTOROW = "2"           # wątki onnxruntime usługi wektorów: procesor najwyżej 80% z 4 rdzeni (zasada właściciela)
 # Najdłuższe zatrzymanie nadzorcy z usługami Jarva: limit bramy, bezpiecznik 10 s, dobicie i zamknięcie kanału.
 # Autostart (TimeoutStopSec, ExitTimeOut) i `jarvo down` mają czekać co najmniej tyle.
@@ -1307,6 +1309,26 @@ def usluga_komputera(u: Uklad, env: dict[str, str], app: str | Path | None) -> U
                   limit_stopu=LIMIT_STOPU_KOMPUTERA, wlaczona=partial(komputer.do_startu, u, env))
 
 
+def usluga_llama(u: Uklad, env: dict[str, str]) -> Usluga | None:
+    """Usługa `llama` (`llama-server` na 127.0.0.1:8080 z `<stan>/llama-server.json`): na Windows i macOS (oraz
+    Linuksie bez systemd --user) nadzorca podnosi ją po zalogowaniu i restartuje po awarii."""
+    from . import lokalny_instalator
+    dane = lokalny_instalator.wczytaj_stan_uslugi(u)
+    argv = dane.get("argv")
+    binarka = Path(str(dane.get("binarka") or ""))
+    if not dane.get("wlaczony") or not isinstance(argv, list) or not argv or not binarka.is_file():
+        return None
+    katalog = Path(str(dane.get("katalog") or binarka.parent))
+    env_l = dict(env)
+    if LINUX:
+        env_l["LD_LIBRARY_PATH"] = str(katalog) + (":" + env_l["LD_LIBRARY_PATH"] if env_l.get("LD_LIBRARY_PATH") else "")
+    adres = str(dane.get("adres") or lokalny_instalator.ADRES)
+    return Usluga(LLAMA, [str(x) for x in argv], cwd=katalog, env=env_l,
+                  gotowa=partial(lokalny_instalator.usluga_nadzorcy_gotowa, adres),
+                  kolejnosc=3, limit_stopu=LIMIT_STOPU_LLAMA,
+                  wlaczona=lambda: bool(lokalny_instalator.wczytaj_stan_uslugi(u).get("wlaczony")))
+
+
 def uslugi_jarva(u: Uklad, env: dict[str, str]) -> list[Usluga]:
     """Brama i panel Hermesa z bieżącej wersji (`<program>/current.json`), Komputer Jarva z jej kodu
     (usluga_komputera: startuje tylko włączony), pomocnik aktualizacji (usluga_pomocnika) i usługa wektorów skarbca
@@ -1340,7 +1362,8 @@ def uslugi_jarva(u: Uklad, env: dict[str, str]) -> list[Usluga]:
     komputer = usluga_komputera(u, env, biez.get("app"))
     pomocnik = usluga_pomocnika(u, env, biez.get("app"))
     wektory = usluga_wektorow(u, env, biez.get("app"))
-    return [brama, panel] + [x for x in (komputer, pomocnik, wektory) if x]
+    llama = usluga_llama(u, env)
+    return [brama, panel] + [x for x in (komputer, pomocnik, wektory, llama) if x]
 
 
 # --- nadzorca -----------------------------------------------------------------------------------------------------

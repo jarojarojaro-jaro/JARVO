@@ -54,6 +54,8 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 "omp_sesje.py", "czytnik_omp.py", "podagenci_omp.py",
                 # klucz API dla jednej sesji omp z „Dodaj model” (docs/HQ.md „Klucz API dla sesji omp”)
                 "klucze_omp.py",
+                # model na tym komputerze w oknie MODEL (docs/HQ.md „Model na tym komputerze”): wykrywanie i podpięcie
+                "lokalne.py",
                 # rozmówcy panelu (centrum 1b): sesja tematu Telegrama, lustro panel → temat, stałe wątki i stan
                 "tematy.py", "lustro.py", "rozmowcy.py",
                 # źródła Mózgu (docs/HQ.md „Mózg”): skarbiec Jarva i grafy z konfig/mozg.json
@@ -114,8 +116,9 @@ PAKIETY = {
     # stopka kompozytora (model, myślenie, tryb szybki, pierścień kontekstu z dymkiem): przy pierwszej otwartej
     # rozmowie, do tej pory rząd bloczka ma tylko „Do:”, spinacz i wysyłanie (ta sama wysokość)
     "stopka": {"pliki": ("33-stopka.js",), "zalezy": ()},
-    # formularz klucza API sesji omp (33-klucz-omp.js): dopiero po „Dodaj model” w rozmowie z rozmówcą na omp
-    "kluczomp": {"pliki": ("33-klucz-omp.js",), "zalezy": ()},
+    # formularz klucza API sesji omp (33-klucz-omp.js) i „Model na tym komputerze” (33-model-lokalny.js): dopiero po
+    # „Dodaj model” w rozmowie (albo w Ustawieniach › Model)
+    "kluczomp": {"pliki": ("33-klucz-omp.js", "33-model-lokalny.js"), "zalezy": ()},
     # okno podglądu na żywo (dekoder H.264 WebCodecs, JPEG Komputera, stany, zakładki): po kliknięciu „Podgląd na
     # żywo”; w rdzeniu zostaje tylko wykrywanie urządzenia z kroku i przycisk (41-na-zywo.js)
     "podglad": {"pliki": ("42-podglad.js",), "zalezy": ()},
