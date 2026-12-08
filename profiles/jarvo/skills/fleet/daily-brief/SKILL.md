@@ -32,6 +32,7 @@ Raport kończ w formacie: `SEDNO:` jednym zdaniem (z numerem briefu `B-RRRR-MM-D
   Nowa pozycja tylko o sprawie, która nas dotyczy, sprawdzonej w konfigu, kodzie albo skarbcu (skill `decision-queue`).
   Pozycja z wcześniejszego briefu dostaje na końcu jego numer w nawiasie, dokładnie „(z B-RRRR-MM-DD/n)”: skrypt
   zamyka wtedy starą pozycję, a odpowiedź trafi do nowej. Pozycja otwarta ≥ 3 dni: zapytaj, czy jest jeszcze aktualna.
+- W „Czeka na Ciebie” tylko sprawy, które może rozstrzygnąć wyłącznie właściciel (płatność, zakup, jego gust albo cel biznesu); własne zasady pracy, poprawki floty i narzędzi oraz pomysły z rekomendacją „tak” robisz sam od razu i wpisujesz jako zrobione w punkt „gotowe”.
 - **Agenci biznesowi** (`agenci_biznesowi`, `szkice_do_zgody`): jedno-dwa zdania. Najpierw szkice czekające na zgodę
   z numerami lejka („Sklep: 3 szkice do zgody, L-0002, L-0004, L-0007”); każdy szkic to pozycja w „Czeka na Ciebie”.
   Potem czego brakuje do startu: telefon („brak przydziału”), brand kit, wstrzymana rutyna, lejek nie założony, z jednym
