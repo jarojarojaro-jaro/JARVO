@@ -1873,53 +1873,41 @@ na telefonie na ekranie rozmówców pod „Nowa rozmowa”): raporty rutyn floty
 (`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`; stare adresy z dniem albo rodzajem bez `historia` też do niej
 prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju przy filtrze).
 
-- **Przegląd dnia (7.12 właściciel: „nie wiadomo na co wpierw zwrócić uwagę, czemu są dwa Workouty, ma być po kolei”):**
-  karty dzisiejszego dnia jedna naraz, nad kartą pasek postępu (odcinek na kartę, „2 z 6”), w nagłówku „Historia”.
-  Karta = agent (profil): raporty jego rutyn z dnia scalone w sekcje (Workout dzień + tydzień, Bigshort raport +
-  przypomnienie o skrzynkach), od najnowszego, poranny brief na wierzchu swojej karty; sekcja: nazwa rutyny bez
-  przedrostka agenta, godzina, stan, sedno, punkty, pytania w całości, „Całość”. Kolejność kart z zaplecza
-  (`raporty.karty_dnia`): karta z porannym briefem, karty z decyzjami, z problemem, reszta, w grupie od najnowszej.
-  Rutyny kontrolne (`WEWNETRZNE`: patrol, świeżość wiedzy, nowe wersje) bez problemu i pytania nie są kartami, tylko
-  wierszami zwiniętego „Stan systemu” na dole; z problemem albo pytaniem dołączają do karty swojego agenta. Akcje:
-  „Odpowiedz” (główna przy pytaniach) otwiera pole odpowiedzi pod kartą; Wyślij (Ctrl+Enter) idzie do stałej rozmowy
-  rozmówcy profilu z cytatem raportu na początku, a karta przechodzi jako gotowa (toast „Otwórz rozmowę”; rozmówca bez
-  rozmowy dostaje tekst w szkicu i widok rozmowy). „Pomiń” i „Gotowe” oznaczają raporty karty na serwerze (kolumna
-  `przeglad`), widok od razu pokazuje następną kartę, toast „Cofnij” zdejmuje oznaczenie; zdarzenie `raporty.licznik`
-  z `przeglad` odświeża otwarte widoki na innych urządzeniach. Pominięte znikają z kolejki dnia i są w Historii; nowy
-  raport agenta po „Gotowe” wraca kartą z samym nowym raportem. Po ostatniej: „Na dziś wszystko” z linkiem do Historii.
-  Szeroko karta stoi w środku (do 720 px).
+- **Historia (domyślny widok `#/aktualizacje`) i Przegląd (`#/aktualizacje/przeglad`, tylko gdy są nowe raporty):**
+  wejście w Aktualizacje pokazuje normalnie Historię (dzień z raportami i kalendarz). Tylko gdy są nowe, nieprzejrzane
+  karty (`nieprzeczytane > 0`), u góry Historii pojawia się wyraźny pasek „N nowych do przejrzenia · Przejrzyj”, który
+  otwiera przegląd po kolei; bez nowych raportów nie ma żadnego przeglądu, a po przejrzeniu ostatniej karty wraca
+  Historia. Nazwy kart, filtrów i rutyn to wyłącznie nazwy agentów wersalikami (`HACKER`, `STEVEJOBS`, `WORKOUT`,
+  `BIGSHORT`, `SCIENTIST`…), a u Jarva `PORANNY BRIEF` dla porannego briefu i `JARVO` dla pozostałych rutyn.
+  W Przeglądzie jedna karta = agent (profil) z paskiem postępu, akcjami „Odpowiedz” (pole pod kartą, wysyłka z cytatem
+  do rozmowy agenta), „Pomiń” i „Gotowe” (zapisane na serwerze: kolumna `przeglad`, toast „Cofnij”, odświeżenie innych
+  urządzeń zdarzeniem `raporty.licznik` z `przeglad: true`); rutyny kontrolne (`WEWNETRZNE`) bez problemu i pytania
+  stoją w zwiniętym „Stan systemu” na dole.
 
 - **Nagłówek** jak u rozmówcy (`NaglowekWidoku` w `20-ui.js`, ta sama belka `j-gora` 56 px na wysokości logo Jarvo,
-  tytuł 15 px, szara linia opisu, ikona widoku z `IKONY_WIDOKOW` jak w pasku): „Aktualizacje”, pod nim „Przegląd dnia”
-  z datą albo (Historia) liczba raportów dnia; z prawej „Historia” albo nawigacja dnia. Tak samo zaczynają się Mózg (okruszki w tytule, liczba notatek i połączeń w opisie)
+  tytuł 15 px, szara linia opisu, ikona widoku z `IKONY_WIDOKOW` jak w pasku): „Aktualizacje”, pod nim liczba raportów
+  dnia (albo „Przegląd” z datą); z prawej nawigacja dnia (albo „Historia”). Tak samo zaczynają się Mózg (okruszki w tytule, liczba notatek i połączeń w opisie)
   i Ustawienia (w opisie bieżąca sekcja); te trzy widoki nie dostają pustej belki `Gora` z `90-app.js`.
-- **Historia, góra dnia (3.12 właściciel: „block of text, nikomu nie chce się czytać, trzeba key pointy, kontrast, user
-  experience”):** w nagłówku data dnia (Dziś / Wczoraj / dzień tygodnia, stała szerokość, żeby ‹ › nie uciekały spod
-  kursora; klik otwiera kalendarz miesiąca pod nagłówkiem: kropki rodzajów, pogrubione dni z nowymi, punkt przy
-  rutynie, która się nie udała, dni przyszłe wyłączone) z ‹ › skaczącymi po dniach z raportami (←/→ z całego widoku,
-  poza polami tekstowymi, menu i oknami) oraz „Najnowsze”. Pod nim rodzaje rutyn jako filtr w jednym rzędzie
-  przewijanym w bok (Wszystkie + rodzaje z liczbą, przyciski 44 px; filtr zostaje na dniu, gdy ten ma raport rodzaju,
-  inaczej idzie na ostatni dzień rodzaju) i trzy liczniki: „Czeka na Ciebie” (decyzje w najnowszych raportach rutyn),
-  „Problemy” (rutyny, których najnowszy raport to błąd), „Raporty” (wszystkie z dnia); dotknięcie licznika filtruje dzień.
-- **Raport zwinięty** (streszczenie z zaplecza, niżej): pasek w kolorze rodzaju (stała kolejność barw `--j-barwa-N`
-  po id rodzaju), nazwa rutyny, godzina, „nowy”, znaczek stanu („N decyzji” w bursztynie, „Problem” w czerwieni, „OK”),
-  sedno 17 px (najwyżej 2 linie), punkty „etykieta małymi literami: wartość mocno” z pogrubionymi liczbami, a przy
-  stanie „decyzja” pytania do odpowiedzi (każde do 2 linii). „Całość” rozwija pełną treść w miejscu (akapity 15 px,
-  sekcje z etykietą w lewej kolumnie, bez powtórzonej sekcji decyzji). Raporty z decyzją, potem z problemem idą na
-  górę dnia, dalej poranny brief i reszta od najnowszej; kilka raportów tej samej rutyny w dniu: widać najnowszy,
-  reszta pod „+N wcześniejszych”. Cele dotykowe ≥ 44 px, tekst i etykiety ≥ 4,5:1 na tle raportu w obu motywach.
+- **Historia, góra dnia:** opcjonalny pasek nowych do przejrzenia, w nagłówku data dnia (Dziś / Wczoraj / dzień
+  tygodnia, stała szerokość, żeby ‹ › nie uciekały spod kursora; klik otwiera kalendarz miesiąca pod nagłówkiem: kropki
+  agentów, pogrubione dni z nowymi, punkt przy błędzie, dni przyszłe wyłączone) z ‹ › skaczącymi po dniach z raportami
+  (←/→ z całego widoku, poza polami tekstowymi, menu i oknami) oraz „Najnowsze”. Pod nim filtr agentów (`Chip` w jednym
+  rzędzie przewijanym w bok: Wszystkie + agenci z liczbą) i trzy liczniki: „Czeka na Ciebie”, „Problemy”, „Raporty”;
+  dotknięcie licznika filtruje dzień.
+- **Raport zwinięty** (streszczenie z zaplecza, niżej): pasek w kolorze agenta (`--j-barwa-N`), krótka nazwa wersalikami,
+  godzina, „nowy”, znaczek stanu („N decyzji” w bursztynie, „Problem” w czerwieni, „OK”), sedno (1 zdanie, 17 px),
+  najwyżej 3 krótkie punkty „etykieta: wartość” z pogrubionymi liczbami, a przy stanie „decyzja” pytania do odpowiedzi.
+  „Całość” (gdy jest treść pod podsumowaniem) rozwija pełną treść w miejscu. Raporty z decyzją i problemem idą na górę
+  dnia, potem poranny brief i reszta od najnowszego; kilka raportów tego samego agenta w dniu: widać najnowszy, reszta
+  pod „+N wcześniejszych”. Czytelny układ pod telefon 390 px, cele dotykowe ≥ 44 px, kontrast ≥ 4,5:1 w obu motywach.
 - **Szeroko (≥ 1024 px):** lista zwiniętych raportów po lewej (klik wybiera), pełna treść wybranego po prawej
   (stoi przy przewijaniu listy).
-- **Odpowiedz** w Historii (przycisk przy raporcie): otwiera rozmowę z rozmówcą profilu rutyny (Jarvo: temat JARVO)
-  z cytatem raportu w polu wiadomości („> Odpowiadam na „<rodzaj>” <numer briefu> (<czas>)”, bez treści raportu),
-  kursor na końcu; drugi klik nie dubluje cytatu. Dzień Historii obejrzany bez filtra przesuwa znacznik przeczytanych
-  (flaga „nowy”: raport nowszy od znacznika i nieprzejrzany w Przeglądzie dnia). Nad górą dnia „‹ Przegląd dnia”.
+- **Odpowiedz** w Historii (przycisk przy raporcie): otwiera rozmowę z rozmówcą profilu (Jarvo: temat JARVO) z cytatem
+  raportu w polu wiadomości („> Odpowiadam na „<AGENT>” <numer briefu> (<czas>)”, bez treści raportu), kursor na końcu;
+  drugi klik nie dubluje cytatu. Dzień Historii obejrzany bez filtra przesuwa znacznik przeczytanych (flaga „nowy”).
 - **Konwencja rutyn** (`shared/protocol/kontrakt-zlecenia.md` p. 18, w SOUL każdego agenta, też z nakładki): raport
-  rutyny zaczyna się linią `SEDNO: <jedno zdanie>` i najwyżej pięcioma liniami `• etykieta: wartość`, pod nimi
-  szczegóły. Rutyny bez modelu składają blok w kodzie (świeżość wiedzy, Bigshort `okazje.py raport`), a skrypty danych
-  rutyn z modelem dają jego szkic z liczb (Hacker i steveJOBS `raport_rano.py`, Workout `podsumowanie.py`: sedno = XP
-  dnia i seria, punkty = poziom, misje, rada); poranny brief ma blok w formacie skilla `daily-brief`. `briefy.py` nie
-  bierze linii bloku za nagłówek decyzji.
+  rutyny kończy się w formacie `SEDNO:` jednym zdaniem, potem najwyżej 3 punkty `• etykieta: wartość`, potem pytania do
+  właściciela, jeśli są. `briefy.py` nie bierze linii bloku za nagłówek decyzji.
 
 - **Archiwum** (`hq/plugin/raporty.py`, w kodzie „raporty”, bo „aktualizacja” to aktualizacja Jarva): pętla silnika co
   30 s czyta nowe zapisy `<dane>/profiles/<profil>/cron/output/<zadanie>/*.md` (Hermes trzyma 50 na zadanie) i przepisuje

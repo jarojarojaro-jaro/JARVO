@@ -23,23 +23,8 @@ sesji Kernel, a `szkice_do_zgody` ({agent: numery szkiców}) budzi brief nawet w
 nic nie czeka i właściciel nic nie pisał, skrypt nie budzi modelu. Po wysłaniu briefu skrypt `briefy.py` zapisuje go
 w skarbcu (`@@KNOWLEDGE_DIR@@/briefy/<numer>.md`, z tabelą decyzji), więc numeracja pozycji musi być czysta: 1., 2., 3.
 
-## Format (maks. ~12 linii pod blokiem SEDNO)
-```
-SEDNO: <jedno zdanie: najważniejsza sprawa dnia, z liczbą decyzji, gdy czekają>
-• czeka na Ciebie: <N decyzji>
-• gotowe: <najważniejszy wynik krótko>
-• w toku: <krótko>
-☀️ Brief <numer> · Dzień dobry. Stan floty:
-Gotowe od wczoraj: <1 linia na wynik, z efektem, nie z nazwą karty>
-W toku: <misje: co, kto, kiedy wynik>
-Czeka na Ciebie (<N> decyzji):
-1. <decyzja z rekomendacją>
-2. <decyzja z wcześniejszego briefu z rekomendacją> (z B-2026-11-12/3)
-3. 🛠 Zbudować <co> dla <agent>: <dowód>. Rekomenduję tak.
-Agenci biznesowi: <1–2 zdania: szkice do zgody z numerami, czego brakuje do startu>
-Dziś w planie: <rutyny / terminy z misji, jeśli są>
-Odpowiedz np. „1 ok, 2 nie”.
-```
+## Format
+Raport kończ w formacie: `SEDNO:` jednym zdaniem (z numerem briefu `B-RRRR-MM-DD`), potem najwyżej 3 punkty `• etykieta: wartość`, a na końcu ponumerowane pytania do właściciela pod `Czeka na Ciebie:`, jeśli są.
 
 ## Zasady
 - Najpierw `otwarte_decyzje` (najstarsze na górze), potem nowe z kolejki (skill `decision-queue`), na końcu najwyżej

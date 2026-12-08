@@ -9,15 +9,17 @@ W kodzie „raporty”, bo „aktualizacja” to już aktualizacja Jarva (odznak
   odpowiedź albo pierwsza/ostatnia linia, też SILENT, NO_REPLY, NO REPLY, jak Hermes `is_autonomous_silence_response`),
   `**Status:** silent…`, `no_change`, `wakeAgent=false`. Rodzaj raportu = id zadania (`jarvo-daily-brief`), nazwa
   z nagłówka `# Cron Job: <nazwa>`. Czas = chwila zapisu pliku. Treść przez `utajnij`, najwyżej 20 000 znaków.
-- **Przegląd dnia** (domyślny widok): raporty dnia jako karty, jedna karta na agenta (profil); rutyny wewnętrzne
-  (WEWNETRZNE: patrol, świeżość wiedzy, nowe wersje) idą do „Stan systemu”, kartą są tylko z problemem albo pytaniem.
+- **Historia** (domyślny widok) i **Przegląd** (tylko gdy są nowe, nieprzejrzane karty): raporty dnia pogrupowane po
+  agencie (profil); nazwy kart i rutyn to nazwa agenta wersalikami (`HACKER`, `STEVEJOBS`, `WORKOUT`, `BIGSHORT`…),
+  u Jarva `PORANNY BRIEF` dla porannego briefu i `JARVO` dla pozostałych rutyn. Rutyny wewnętrzne (`WEWNETRZNE`: patrol,
+  świeżość wiedzy, nowe wersje) w Przeglądzie idą do „Stan systemu”, kartą są tylko z problemem albo pytaniem.
   Kolejność: karta z porannym briefem, karty z decyzjami, z problemem, reszta (`karty_dnia`). Właściciel oznacza raporty
   karty jako `gotowe` albo `pominiete` (kolumna `przeglad`), więc telefon i komputer widzą tę samą kolejkę.
 - **Licznik** (`nieprzeczytane`) = karty dzisiejszego dnia (czas lokalny serwera) z raportem bez oznaczenia. Znacznik
   `przeczytane_do` (czas najnowszego raportu obejrzanego w Historii) zostaje dla flagi `nowy` (raport nowszy od
   znacznika i nieprzejrzany). Nowe raporty idą zdarzeniem `raporty.nowe` strumienia, zmiana licznika `raporty.licznik`
   (po oznaczeniu z `przeglad: true`: otwarte widoki wczytują kolejkę na nowo), we wszystkich kartach.
-- **Streszczenie** (`streszczenie`, przy zapisie i leniwie dla starych wierszy): `sedno`, `punkty` (≤ 5), `stan`
+- **Streszczenie** (`streszczenie`, przy zapisie i leniwie dla starych wierszy): `sedno` (1 zdanie), `punkty` (≤ 3), `stan`
   (decyzja, problem, ok, info), `decyzje`, `pytania`; z bloku `SEDNO:` / `• etykieta: wartość` na początku raportu
   (konwencja rutyn), bez niego z heurystyki na treści.
 - **Trasy** (router wtyczki, GET tylko z karty panelu: `Sec-Fetch-Site` same-origin/none; POST z ochroną zapisu
@@ -74,6 +76,22 @@ CREATE TABLE IF NOT EXISTS stan (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL);
 """
 
 
+def nazwa_raportu(profil: str, rodzaj: str) -> str:
+    """Krótka nazwa do Aktualizacji: nazwa agenta wersalikami (HACKER, STEVEJOBS, WORKOUT…), u Jarva „PORANNY BRIEF”
+    dla porannego briefu i „JARVO” dla pozostałych rutyn."""
+    if rodzaj == RODZAJ_GLOWNY:
+        return "PORANNY BRIEF"
+    p = str(profil or "").strip()
+    if p.startswith("jarvo-"):
+        p = p[6:]
+    return (p or str(rodzaj or "JARVO")).upper()
+
+
+def grupa_raportu(profil: str, rodzaj: str) -> str:
+    """Klucz grupy filtra i kalendarza: poranny brief osobno, reszta po profilu agenta (bez dubli tej samej nazwy)."""
+    return RODZAJ_GLOWNY if rodzaj == RODZAJ_GLOWNY else (str(profil or "").strip() or str(rodzaj or ""))
+
+
 def cisza(tekst: str) -> bool:
     """Odpowiedź, której Hermes nie dostarcza: sam znacznik ciszy albo znacznik w pierwszej lub ostatniej linii."""
     linie = [x.strip().strip("`").strip().rstrip(".!").lower() for x in str(tekst or "").strip().splitlines() if x.strip()]
@@ -103,19 +121,19 @@ def raport(tresc: str) -> dict | None:
 
 
 # ------------------------------------------------------------------------------------------- streszczenie
-# Streszczenie raportu dla widoku: `sedno` (jedno zdanie), `punkty` (najwyżej 5 {etykieta, wartosc}), `stan` (decyzja:
+# Streszczenie raportu dla widoku: `sedno` (jedno zdanie), `punkty` (najwyżej 3 {etykieta, wartosc}), `stan` (decyzja:
 # raport czeka na odpowiedź właściciela, problem: błąd albo awaria, ok, info), `decyzje` (ile pytań czeka) i `pytania`
-# (ich treść). Źródło: blok konwencji rutyn na początku raportu (linia „SEDNO: …” i do pięciu linii „• etykieta:
+# (ich treść). Źródło: blok konwencji rutyn na początku raportu (linia „SEDNO: …” i do trzech linii „• etykieta:
 # wartość”, shared/protocol/kontrakt-zlecenia.md p. 18; `od` = pierwsza linia szczegółów za blokiem), a bez bloku
 # heurystyka na treści. Liczone przy zapisie do archiwum i leniwie dla starszych wierszy (kolumna `streszczenie`, JSON
 # z wersją: zmiana WERSJA_STRESZCZENIA liczy stare wiersze od nowa przy następnym odczycie).
-WERSJA_STRESZCZENIA = 1
-PUNKTY_MAKS = 5
+WERSJA_STRESZCZENIA = 2
+PUNKTY_MAKS = 3
 SEDNO_MAKS = 160
 WARTOSC_MAKS = 48
 PYTANIA_MAKS = 10
 BLOK_SEDNO = re.compile(r"^SEDNO\s*:\s*(.+)$", re.I)
-BLOK_PUNKT = re.compile(r"^•\s*([^:]{1,60}?)\s*:\s*(.+)$")
+BLOK_PUNKT = re.compile(r"^[•-]\s*([^:]{1,60}?)\s*:\s*(.+)$")
 LISTA = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+(.*)$")
 LINK = re.compile(r"\[([^\]]+)\]\((?:[^()\s]|\([^()\s]*\))+\)")
 URL = re.compile(r"<?https?://[^\s>)]+>?")
@@ -296,11 +314,12 @@ def _blok(linie: list[str]) -> tuple[str, list[dict], int] | None:
     m = BLOK_SEDNO.match(_bez_md(linie[i])) if i < len(linie) else None
     if not m or not _bez_md(m.group(1)):
         return None
-    sedno, punkty, i = _bez_md(m.group(1)), [], i + 1
+    surowe = _bez_md(m.group(1))
+    sedno, punkty, i = _przytnij(ZDANIA.split(surowe, maxsplit=1)[0]), [], i + 1
     while i < len(linie) and len(punkty) < PUNKTY_MAKS:
         s = _bez_md(linie[i])
         if p := BLOK_PUNKT.match(s):
-            punkty.append({"etykieta": p.group(1).strip(), "wartosc": p.group(2).strip()})
+            punkty.append({"etykieta": p.group(1).strip(), "wartosc": _przytnij(p.group(2).strip(), WARTOSC_MAKS)})
         elif s:
             break
         i += 1
@@ -340,7 +359,8 @@ def _do_widoku(w: dict, granica: float) -> dict:
     `przeglad` = gotowe | pominiete | None, `nowy` = nowszy od znacznika przeczytanych i nieprzejrzany."""
     s = w["streszczenie"]
     out = {k: v for k, v in w.items() if k != "streszczenie"}
-    out.update(blad=bool(w["blad"]), nowy=w["ts"] > granica and not w.get("przeglad"), przeglad=w.get("przeglad"),
+    out.update(nazwa=nazwa_raportu(w["profil"], w["rodzaj"]),
+               blad=bool(w["blad"]), nowy=w["ts"] > granica and not w.get("przeglad"), przeglad=w.get("przeglad"),
                **{k: s[k] for k in ("sedno", "punkty", "stan", "decyzje", "pytania")})
     if s.get("od") or s.get("pomin"):
         pomin, linie = set(s.get("pomin") or ()), str(w["tekst"]).strip().splitlines()
@@ -446,6 +466,26 @@ class Archiwum:
                                 (float(od), float(przed), LIMIT_MAKS))
         return karty_dnia([_do_widoku(w, granica) for w in wiersze])
 
+    def _rodzaje(self, db) -> list[dict]:
+        """Grupy filtra i legendy: jedna pozycja na agenta (PORANNY BRIEF osobno), bez dubli nazw."""
+        grupy: dict[str, dict] = {}
+        for r in db.execute("SELECT profil, rodzaj, COUNT(*) AS liczba, MAX(ts) AS ostatni FROM raporty "
+                            "GROUP BY profil, rodzaj"):
+            g = grupa_raportu(r["profil"], r["rodzaj"])
+            wpis = grupy.get(g)
+            if wpis is None:
+                grupy[g] = {"rodzaj": g, "nazwa": nazwa_raportu(r["profil"], r["rodzaj"]),
+                            "liczba": r["liczba"], "ostatni": r["ostatni"]}
+            else:
+                wpis["liczba"] += r["liczba"]
+                wpis["ostatni"] = max(wpis["ostatni"], r["ostatni"])
+        return sorted(grupy.values(), key=lambda x: -x["ostatni"])
+
+    def _filtr_rodzaju(self, rodzaj: str) -> tuple[str, list]:
+        if rodzaj == RODZAJ_GLOWNY:
+            return "rodzaj = ?", [rodzaj]
+        return "(rodzaj = ? OR (profil = ? AND rodzaj != ?))", [rodzaj, rodzaj, RODZAJ_GLOWNY]
+
     def _nieprzeczytane(self, db) -> int:
         """Licznik przy „Aktualizacje”: karty dzisiejszego przeglądu do przejrzenia."""
         return sum(k["zostalo"] for k in self._przeglad(db, *_granice_dnia(self.zegar()))["karty"])
@@ -511,7 +551,8 @@ class Archiwum:
         if po_nowych is not None:
             po_nowych(nowe)
         return {"nieprzeczytane": self.licznik()["nieprzeczytane"],
-                "nowe": [{k: r[k] for k in ("id", "rodzaj", "nazwa", "ts")} for r in nowe]}
+                "nowe": [{"id": r["id"], "rodzaj": r["rodzaj"], "nazwa": nazwa_raportu(r["profil"], r["rodzaj"]),
+                          "ts": r["ts"]} for r in nowe]}
 
     # ------------------------------------------------------------------------------------------- odczyt
     def licznik(self) -> dict:
@@ -530,8 +571,9 @@ class Archiwum:
             db = self._baza()
             gdzie, arg = [], []
             if rodzaj:
-                gdzie.append("rodzaj = ?")
-                arg.append(rodzaj)
+                war, w_arg = self._filtr_rodzaju(rodzaj)
+                gdzie.append(war)
+                arg.extend(w_arg)
             if przed is not None:
                 gdzie.append("ts < ?")
                 arg.append(float(przed))
@@ -542,16 +584,13 @@ class Archiwum:
                 " ORDER BY ts DESC, id DESC LIMIT ?"
             wiersze = self._wiersze(db, sql, [*arg, limit + 1])
             granica = self._przeczytane_do(db)
-            rodzaje = [{"rodzaj": r["rodzaj"], "nazwa": r["nazwa"], "liczba": r["liczba"], "ostatni": r["ostatni"]}
-                       for r in db.execute("SELECT rodzaj, nazwa, COUNT(*) AS liczba, MAX(ts) AS ostatni FROM raporty "
-                                           "GROUP BY rodzaj ORDER BY ostatni DESC")]
+            rodzaje = self._rodzaje(db)
             nieprzeczytane = self._nieprzeczytane(db)
             # okno dnia (od i przed): czas najbliższego raportu przed oknem i po nim (tego samego rodzaju), żeby ‹ ›
             # skakały po dniach z raportami bez pobierania kalendarza
             sasiedzi = {}
             if od is not None:
-                tyl = [rodzaj] if rodzaj else []
-                warunek = " AND rodzaj = ?" if rodzaj else ""
+                warunek, tyl = (" AND " + self._filtr_rodzaju(rodzaj)[0], self._filtr_rodzaju(rodzaj)[1]) if rodzaj else ("", [])
                 sasiedzi["poprzedni"] = db.execute(f"SELECT MAX(ts) FROM raporty WHERE ts < ?{warunek}",
                                                    [float(od), *tyl]).fetchone()[0]
                 if przed is not None:
@@ -570,12 +609,11 @@ class Archiwum:
                 return {"wpisy": [], "rodzaje": [], "najnowszy": None}
             db = self._baza()
             granica = self._przeczytane_do(db)
-            wpisy = [{"ts": r["ts"], "rodzaj": r["rodzaj"], "nowy": r["ts"] > granica and not r["przeglad"], "blad": bool(r["blad"])}
-                     for r in db.execute("SELECT ts, rodzaj, blad, przeglad FROM raporty WHERE ts >= ? AND ts < ? "
+            wpisy = [{"ts": r["ts"], "rodzaj": grupa_raportu(r["profil"], r["rodzaj"]),
+                      "nowy": r["ts"] > granica and not r["przeglad"], "blad": bool(r["blad"])}
+                     for r in db.execute("SELECT profil, ts, rodzaj, blad, przeglad FROM raporty WHERE ts >= ? AND ts < ? "
                                          "ORDER BY ts LIMIT ?", (float(od), float(do), KALENDARZ_MAKS))]
-            rodzaje = [{"rodzaj": r["rodzaj"], "nazwa": r["nazwa"], "liczba": r["liczba"], "ostatni": r["ostatni"]}
-                       for r in db.execute("SELECT rodzaj, nazwa, COUNT(*) AS liczba, MAX(ts) AS ostatni FROM raporty "
-                                           "GROUP BY rodzaj ORDER BY ostatni DESC")]
+            rodzaje = self._rodzaje(db)
         return {"wpisy": wpisy, "rodzaje": rodzaje, "najnowszy": rodzaje[0]["ostatni"] if rodzaje else None}
 
     def przeczytane(self, do: float) -> dict:

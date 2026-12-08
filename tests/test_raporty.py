@@ -79,8 +79,9 @@ def test_archiwum_zbiera_raz_i_trzyma_ponad_retencje(arch):
     lista = a.lista()
     assert [r["tekst"] for r in lista["raporty"]] == ["Brief 18 [ukryte]", "✅ Misja zamknięta", "Brief 17"]
     assert all(r["nowy"] and r["profil"] == "jarvo" and r["blad"] is False for r in lista["raporty"])
-    assert lista["rodzaje"] == [{"rodzaj": "jarvo-daily-brief", "nazwa": "Poranny brief", "liczba": 2, "ostatni": 3000.0},
-                                {"rodzaj": "jarvo-patrol", "nazwa": "Patrol floty", "liczba": 1, "ostatni": 2500.0}]
+    assert lista["rodzaje"] == [{"rodzaj": "jarvo-daily-brief", "nazwa": "PORANNY BRIEF", "liczba": 2, "ostatni": 3000.0},
+                                {"rodzaj": "jarvo", "nazwa": "JARVO", "liczba": 1, "ostatni": 2500.0}]
+    assert [r["nazwa"] for r in lista["raporty"]] == ["PORANNY BRIEF", "JARVO", "PORANNY BRIEF"]
     assert lista["nieprzeczytane"] == 1                  # dzisiejsza karta Jarva (dwa briefy); patrol bez uwag nie jest kartą
 
 
@@ -126,9 +127,9 @@ def test_dzien_sasiedzi_i_kalendarz(arch):
     a.przeczytane(5_000)
     k = a.kalendarz(0, 9_500)                                        # koniec okna wyłączny
     assert k["wpisy"] == [{"ts": 1_000.0, "rodzaj": "jarvo-daily-brief", "nowy": False, "blad": False},
-                          {"ts": 5_000.0, "rodzaj": "jarvo-patrol", "nowy": False, "blad": False},
+                          {"ts": 5_000.0, "rodzaj": "jarvo", "nowy": False, "blad": False},
                           {"ts": 9_000.0, "rodzaj": "jarvo-daily-brief", "nowy": True, "blad": False}]
-    assert k["najnowszy"] == 9_500.0 and {x["rodzaj"] for x in k["rodzaje"]} == {"jarvo-daily-brief", "jarvo-patrol"}
+    assert k["najnowszy"] == 9_500.0 and {x["rodzaj"] for x in k["rodzaje"]} == {"jarvo-daily-brief", "jarvo"}
     assert a.kalendarz(9_400, 9_600)["wpisy"][0]["blad"] is True
 
 
@@ -137,7 +138,7 @@ def test_runda_co_30_s_z_nowymi(arch):
     _zapisz(dane, "jarvo-daily-brief", "b1", _agent("Poranny brief", "jarvo-daily-brief", "Brief"), 500)
     zegar[0] = 2000.0
     r = a.runda()
-    assert r["nieprzeczytane"] == 1 and r["nowe"][0]["nazwa"] == "Poranny brief" and "tekst" not in r["nowe"][0]
+    assert r["nieprzeczytane"] == 1 and r["nowe"][0]["nazwa"] == "PORANNY BRIEF" and "tekst" not in r["nowe"][0]
     _zapisz(dane, "jarvo-daily-brief", "b2", _agent("Poranny brief", "jarvo-daily-brief", "Brief 2"), 600)
     zegar[0] = 2010.0
     assert a.runda() is None                         # przed upływem 30 s nic nie czyta
@@ -168,8 +169,9 @@ def test_trasy(arch):
     app.include_router(router)
     c = TestClient(app)
     d = c.get("/raporty").json()
-    assert [r["nazwa"] for r in d["raporty"]] == ["Poranny brief", "Patrol floty"] and d["nieprzeczytane"] == 1
-    assert [r["nazwa"] for r in c.get("/raporty", params={"rodzaj": "jarvo-patrol"}).json()["raporty"]] == ["Patrol floty"]
+    assert [r["nazwa"] for r in d["raporty"]] == ["PORANNY BRIEF", "JARVO"] and d["nieprzeczytane"] == 1
+    assert [r["nazwa"] for r in c.get("/raporty", params={"rodzaj": "jarvo-patrol"}).json()["raporty"]] == ["JARVO"]
+    assert [r["nazwa"] for r in c.get("/raporty", params={"rodzaj": "jarvo"}).json()["raporty"]] == ["JARVO"]
     assert c.get("/raporty", params={"rodzaj": "../x"}).json()["blad"]["kod"] == "zle_dane"
     assert c.get("/raporty", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
     r = c.post("/raporty/przeczytane", content=json.dumps({"do": 500}))
@@ -178,15 +180,15 @@ def test_trasy(arch):
     assert c.post("/raporty/przeczytane", content="[]").status_code == 422
     assert c.post("/raporty/przeczytane", content=json.dumps({"do": "jutro"})).status_code == 422
     k = c.get("/raporty/kalendarz", params={"od": 0, "do": 86_400}).json()
-    assert [w["rodzaj"] for w in k["wpisy"]] == ["jarvo-patrol", "jarvo-daily-brief"]
+    assert [w["rodzaj"] for w in k["wpisy"]] == ["jarvo", "jarvo-daily-brief"]
     assert c.get("/raporty/kalendarz", params={"od": 0, "do": 90 * 86_400}).json()["blad"]["kod"] == "zle_dane"
     assert c.get("/raporty/kalendarz", params={"od": 0, "do": 86_400}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
     d = c.get("/raporty", params={"od": 450, "przed": 600}).json()
-    assert [r["nazwa"] for r in d["raporty"]] == ["Poranny brief"] and d["poprzedni"] == 400.0 and d["nastepny"] is None
+    assert [r["nazwa"] for r in d["raporty"]] == ["PORANNY BRIEF"] and d["poprzedni"] == 400.0 and d["nastepny"] is None
 
-    # Przegląd dnia: karta Jarva (patrol bez uwag w „Stan systemu”), oznaczenie z licznikiem do wszystkich kart
+    # Przegląd: karta Jarva (patrol bez uwag w „Stan systemu”), oznaczenie z licznikiem do wszystkich kart
     p = c.get("/raporty/przeglad", params={"od": 0, "przed": 86_400}).json()
-    assert [k["klucz"] for k in p["karty"]] == ["jarvo"] and [s["nazwa"] for s in p["system"]] == ["Patrol floty"]
+    assert [k["klucz"] for k in p["karty"]] == ["jarvo"] and [s["nazwa"] for s in p["system"]] == ["JARVO"]
     assert (p["razem"], p["zostalo"]) == (1, 1)
     ids = [r["id"] for r in p["karty"][0]["raporty"]]
     assert c.post("/raporty/przeglad", content=json.dumps({"ids": ids, "stan": "gotowe"})).json() == {
@@ -258,7 +260,13 @@ def test_przeglad_oznaczenia_i_licznik_kart(arch, monkeypatch):
     assert a.licznik()["nieprzeczytane"] == 2
     p = a.przeglad(dzien, dzien + 86_400)
     assert [(k["klucz"], len(k["raporty"])) for k in p["karty"]] == [("jarvo", 1), ("jarvo-workout", 2)]
-    assert [s["nazwa"] for s in p["system"]] == ["Świeżość wiedzy"] and (p["razem"], p["zostalo"]) == (2, 2)
+    assert [s["nazwa"] for s in p["system"]] == ["JARVO"] and (p["razem"], p["zostalo"]) == (2, 2)
+    assert [r["nazwa"] for r in p["karty"][1]["raporty"]] == ["WORKOUT", "WORKOUT"]
+    assert R.nazwa_raportu("jarvo-hacker", "hacker-terminy") == "HACKER"
+    assert R.nazwa_raportu("jarvo-stevejobs", "stevejobs-raport") == "STEVEJOBS"
+    assert R.nazwa_raportu("jarvo-bigshort", "b56a7a0ecfd5") == "BIGSHORT"
+    assert R.nazwa_raportu("jarvo-scientist", "scientist-raport") == "SCIENTIST"
+    assert R.nazwa_raportu("jarvo", "jarvo-daily-brief") == "PORANNY BRIEF"
     brief, workout = p["karty"]
     assert a.oznacz([r["id"] for r in brief["raporty"]], "gotowe") == {"nieprzeczytane": 1, "oznaczone": 1}
     assert a.oznacz([r["id"] for r in workout["raporty"]], "pominiete")["nieprzeczytane"] == 0
@@ -360,7 +368,7 @@ def test_streszczenie_z_heurystyki_na_prawdziwych_raportach():
     s = R.streszczenie(STEVEJOBS)
     assert s["sedno"] == "Zaaplikowane (0, dziś 0): nie udało się wysłać żadnej aplikacji w tej turze."
     assert [(p["etykieta"], p["wartosc"]) for p in s["punkty"]] == [
-        ("Odpowiedzi i rozmowy", "0"), ("Do aplikacji", "437"), ("Blokady", "603"), ("Zbieranie", "19 źródeł")]
+        ("Odpowiedzi i rozmowy", "0"), ("Do aplikacji", "437"), ("Blokady", "603")]
     assert (s["stan"], s["decyzje"]) == ("decyzja", 1) and s["pytania"] == [
         "hasło aplikacji Gmail nie działa (IMAP: AUTHENTICATIONFAILED). Czy odnowić to hasło?"]
     s = R.streszczenie(BIGSHORT)
@@ -380,9 +388,9 @@ def test_streszczenie_z_heurystyki_na_prawdziwych_raportach():
 
 
 def test_streszczenie_z_bloku_konwencji():
-    """Blok rutyny (kontrakt floty p. 18): „SEDNO:” i do pięciu „• etykieta: wartość”; szczegóły od pierwszej linii za
-    blokiem, decyzje dalej liczone ze szczegółów."""
-    tekst = ("**SEDNO:** +35,5 XP dziś, seria 1 dzień.\n• poziom: 1 Nowicjusz, 36 XP\n• misje: 0 z 3\n"
+    """Blok rutyny (kontrakt floty p. 18): „SEDNO:” (1 zdanie) i do trzech „• etykieta: wartość”; szczegóły od pierwszej
+    linii za blokiem, decyzje dalej liczone ze szczegółów."""
+    tekst = ("**SEDNO:** +35,5 XP dziś, seria 1 dzień. Drugie zdanie nie trafia do sedna.\n• poziom: 1 Nowicjusz, 36 XP\n• misje: 0 z 3\n"
              "• rada: dokończ „cardio co najmniej 15 min”\n\n🏅 Nowa odznaka: Sauna brąz\nDo decyzji: ustawić profil?")
     s = R.streszczenie(tekst)
     assert s["sedno"] == "+35,5 XP dziś, seria 1 dzień." and s["od"] == 5 and (s["stan"], s["decyzje"]) == ("decyzja", 1)
@@ -390,7 +398,7 @@ def test_streszczenie_z_bloku_konwencji():
                            {"etykieta": "rada", "wartosc": "dokończ „cardio co najmniej 15 min”"}]
     szesc = "SEDNO: x\n" + "".join(f"• p{i}: {i}\n" for i in range(6)) + "reszta"
     s = R.streszczenie(szesc)
-    assert len(s["punkty"]) == 5 and "\n".join(szesc.splitlines()[s["od"]:]) == "• p5: 5\nreszta"
+    assert len(s["punkty"]) == 3 and "\n".join(szesc.splitlines()[s["od"]:]) == "• p3: 3\n• p4: 4\n• p5: 5\nreszta"
     assert R.streszczenie("SEDNO:\nNic nowego.")["sedno"] == "Nic nowego."    # pusty SEDNO = bez bloku, heurystyka
 
 

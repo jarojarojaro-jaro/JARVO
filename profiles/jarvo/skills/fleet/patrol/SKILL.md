@@ -40,12 +40,9 @@ tylko wtedy, gdy są nowe sygnały; ich lista jest w kontekście tej tury (sekcj
 Próg `check_loop` to „trzy rundy i stop” z kontraktu karty (`dispatch-playbook`, linia `STOP`).
 
 ## Wynik tury
-Odpowiedź idzie do kanału „Aktualizacje” panelu. Do rozmowy z właścicielem trafia z niej tylko linia `Do decyzji:`.
+Odpowiedź idzie do kanału „Aktualizacje” panelu, a do rozmowy z właścicielem trafia z niej tylko linia `Do decyzji:`.
 - Nic się nie zmieniło i niczego nie naprawiłeś: odpowiedz dokładnie `[SILENT]`.
-- Coś naprawiłeś albo zauważyłeś: krótki raport w stylu efektów (co się stało, co zrobiłeś).
-- Coś **na nowo** czeka na decyzję albo ruch właściciela (nie pytałeś o to wcześniej; też „flota stoi”): na końcu jedna linia
-  `Do decyzji: …`, jedno albo dwa zdania prostym językiem: czego potrzebujesz i po co. Bez identyfikatorów zadań,
-  nazw narzędzi i słów technicznych (np. „protokół”, „blocked”). O zadania, o które już pytałeś, nie pytasz znowu.
-- Nie opisuj mechaniki patrolu.
+- W przeciwnym razie napisz raport w formacie: `SEDNO:` jednym zdaniem, potem najwyżej 3 punkty `• etykieta: wartość`, a na końcu `Do decyzji:` z pytaniami do właściciela prostym językiem, jeśli na nowo coś czeka na ruch właściciela.
+- Nie opisuj mechaniki patrolu i nie pytaj ponownie o zadania, o które już pytałeś.
 
 Patrol nie zastępuje reakcji na zdarzenia. Łapie to, co umknęło: restart, zgubione powiadomienie, utknięty proces.

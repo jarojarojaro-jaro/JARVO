@@ -342,7 +342,7 @@ def odpowiedz_z_wiadomosci(wiadomosc: str, poprzednia: str = "", skarbiec: Path 
     numer = None
     if (m := NUMER_BRIEFU.search(glowa)) and re.search(r"brief|przegląd", glowa, re.I):
         numer = m[1]
-    elif cytat and re.search(r"Poranny brief|Przegląd tygodnia", glowa):
+    elif cytat and re.search(r"Poranny brief|Przegląd tygodnia", glowa, re.I):
         briefy = sorted(p.stem for p in (skarbiec / FOLDER).glob("B-*.md"))
         numer = briefy[-1] if briefy else None
     elif SEGMENT.match(tresc.lstrip()) and (m := NUMER_BRIEFU.search(str(poprzednia or "")[:400])):

@@ -13,7 +13,7 @@
 
 jobs:
   - id: jarvo-patrol
-    name: "Patrol floty"
+    name: "JARVO"
     schedule: "every 30m"
     script: patrol.py
     reasoning_effort: low
@@ -22,15 +22,11 @@ jobs:
     deliver: "@@ROUTINE_DELIVER@@"
     attach_to_session: true
     prompt: >-
-      Patrol floty. Powyżej masz sygnały z tablicy i dziennika misji. Postępuj według skilla `patrol`.
-      Napraw to, co możesz, sam. Jeśli nic się nie zmieniło i niczego nie naprawiłeś, odpowiedz dokładnie [SILENT].
-      W przeciwnym razie krótki raport po polsku do „Aktualizacji”: co zauważyłeś i co zrobiłeś.
-      Tylko gdy na nowo coś czeka na decyzję właściciela, dodaj na końcu jedną linię „Do decyzji: …”: jedno albo dwa
-      zdania prostym językiem, czego potrzebujesz i po co, bez identyfikatorów, nazw narzędzi i słów technicznych.
-      Tylko ta linia trafia do rozmowy z właścicielem.
+      Patrol floty według skilla `patrol`: napraw co możesz sam, bez zmian odpowiedz dokładnie [SILENT].
+      Raport po polsku: SEDNO jednym zdaniem, potem najwyżej 3 punkty „• etykieta: wartość”, potem pytania do właściciela pod „Do decyzji:”, jeśli są.
 
   - id: jarvo-daily-brief
-    name: "Poranny brief"
+    name: "PORANNY BRIEF"
     schedule: "50 7 * * *"          # codziennie: właściciel pracuje też w weekendy (decyzja 2026-11-14)
     script: brief_daily.py
     reasoning_effort: low
@@ -39,11 +35,11 @@ jobs:
     deliver: "@@ROUTINE_DELIVER@@"
     attach_to_session: true
     prompt: >-
-      Przygotuj poranny brief według skilla `daily-brief` na podstawie danych powyżej
-      oraz @@MISSIONS_DIR@@/INDEX.md. Po polsku, maksymalnie 12 linii.
+      Poranny brief według skilla `daily-brief` na podstawie danych powyżej oraz @@MISSIONS_DIR@@/INDEX.md.
+      Raport po polsku: SEDNO jednym zdaniem, potem najwyżej 3 punkty „• etykieta: wartość”, potem pytania do właściciela pod „Czeka na Ciebie:”, jeśli są.
 
   - id: jarvo-weekly-review
-    name: "Przegląd tygodnia"
+    name: "JARVO"
     schedule: "50 18 * * 0"
     script: review_weekly.py
     skills: [weekly-review, fleet-improvement, prosty-polski]
@@ -51,11 +47,11 @@ jobs:
     deliver: "@@ROUTINE_DELIVER@@"
     attach_to_session: true
     prompt: >-
-      Przygotuj przegląd tygodnia według skilla `weekly-review` na podstawie danych powyżej.
-      Propozycje ulepszeń tylko z dowodami. Brak aktywności → [SILENT].
+      Przegląd tygodnia według skilla `weekly-review` na podstawie danych powyżej; propozycje tylko z dowodami, brak aktywności → [SILENT].
+      Raport po polsku: SEDNO jednym zdaniem, potem najwyżej 3 punkty „• etykieta: wartość”, potem pytania do właściciela, jeśli są.
 
   - id: jarvo-knowledge-freshness
-    name: "Świeżość wiedzy"
+    name: "JARVO"
     schedule: "20 9 1 * *"
     # daty `reviewed:` skilli liczy skrypt (0 tokenów); puste wyjście = cisza
     script: swiezosc.py
@@ -64,7 +60,7 @@ jobs:
     attach_to_session: true
 
   - id: jarvo-new-versions
-    name: "Nowe wersje"
+    name: "JARVO"
     schedule: "15 7 * * *"
     # nowsze wydania przypiętych programów → jedno zlecenie w pliku zleceń inżyniera floty (0 tokenów); instalacja bez
     # tego pliku: skrypt nic nie robi, nowe wersje przynosi `jarvo update`; wyjście puste = cisza

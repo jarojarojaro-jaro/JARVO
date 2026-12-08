@@ -15,7 +15,7 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
   "64-raporty.js", "65-os-floty.js", "66-aplikacje.js", "47-ciecie.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaSekcji, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo });";
+const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -917,20 +917,20 @@ test("Poznanie.dostawca: przedrostki z serwera (mozg.PRZEDROSTKI), od najdłużs
   eq(Poznanie.dostawca("", P), null);
 });
 
-test("Aktualizacje: trasa Przeglądu dnia i Historii z dniem i rodzajem, dni kalendarza, kolory rodzajów, cytat do odpowiedzi", () => {
+test("Aktualizacje: trasa Historii (domyślna) i Przeglądu, dni kalendarza, kolory rodzajów, cytat do odpowiedzi", () => {
   eq(Trasa.parsuj("#/aktualizacje"), { widok: "aktualizacje" });
-  eq(Trasa.parsuj("#/aktualizacje/historia"), { widok: "aktualizacje", historia: true });
-  eq(Trasa.parsuj("#/aktualizacje/historia/2026-11-18/jarvo-patrol"), { widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol", historia: true });
-  // stare adresy z dniem albo rodzajem prowadzą do Historii
-  eq(Trasa.parsuj("#/aktualizacje/jarvo-patrol"), { widok: "aktualizacje", rodzaj: "jarvo-patrol", historia: true });
-  eq(Trasa.parsuj("#/aktualizacje/2026-11-18"), { widok: "aktualizacje", dzien: "2026-11-18", historia: true });
-  eq(Trasa.parsuj("#/aktualizacje/2026-11-18/jarvo-patrol"), { widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol", historia: true });
-  eq(Trasa.parsuj("#/aktualizacje/2026-13-40"), { widok: "aktualizacje", rodzaj: "2026-13-40", historia: true });
+  eq(Trasa.parsuj("#/aktualizacje/przeglad"), { widok: "aktualizacje", przeglad: true });
+  eq(Trasa.parsuj("#/aktualizacje/historia"), { widok: "aktualizacje" });
+  eq(Trasa.parsuj("#/aktualizacje/historia/2026-11-18/jarvo-patrol"), { widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol" });
+  eq(Trasa.parsuj("#/aktualizacje/jarvo-patrol"), { widok: "aktualizacje", rodzaj: "jarvo-patrol" });
+  eq(Trasa.parsuj("#/aktualizacje/2026-11-18"), { widok: "aktualizacje", dzien: "2026-11-18" });
+  eq(Trasa.parsuj("#/aktualizacje/2026-11-18/jarvo-patrol"), { widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol" });
+  eq(Trasa.parsuj("#/aktualizacje/2026-13-40"), { widok: "aktualizacje", rodzaj: "2026-13-40" });
   eq(Trasa.parsuj("#/aktualizacje/..%2Fx"), { widok: "aktualizacje" });
   assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje" }), "#/aktualizacje");
-  assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", historia: true }), "#/aktualizacje/historia");
-  assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", rodzaj: "jarvo-daily-brief" }), "#/aktualizacje/historia/jarvo-daily-brief");
-  assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol" }), "#/aktualizacje/historia/2026-11-18/jarvo-patrol");
+  assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", przeglad: true }), "#/aktualizacje/przeglad");
+  assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", rodzaj: "jarvo-daily-brief" }), "#/aktualizacje/jarvo-daily-brief");
+  assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol" }), "#/aktualizacje/2026-11-18/jarvo-patrol");
   // dzień w strefie przeglądarki, także w dniu zmiany czasu (25 h): północ do północy
   assert.strictEqual(kluczDnia(ts("2026-11-18T23:59")), "2026-11-18");
   const zmiana = granicyDnia("2026-10-25");
@@ -948,12 +948,12 @@ test("Aktualizacje: trasa Przeglądu dnia i Historii z dniem i rodzajem, dni kal
   eq(Object.keys(k).sort(), ["jarvo-daily-brief", "jarvo-patrol", "jarvo-weekly-review"]);
   assert.strictEqual(new Set(Object.values(k)).size, 3);
   assert.strictEqual(koloryRodzajow(["jarvo-patrol", "jarvo-daily-brief"])["jarvo-patrol"], k["jarvo-patrol"]);
-  // cytat: rodzaj, numer briefu i czas, bez treści raportu; dziś sama godzina
-  const r = { nazwa: "Patrol floty", ts: ts("2026-11-18T14:47"), tekst: "\n## ✅ **Monid** — oceniony\n\nreszta" };
+  // cytat: krótka nazwa wersalikami, numer briefu i czas, bez treści raportu; dziś sama godzina
+  const r = { profil: "jarvo-hacker", rodzaj: "hacker-terminy", nazwa: "HACKER", ts: ts("2026-11-18T14:47"), tekst: "\n## ✅ **Monid** — oceniony\n\nreszta" };
   T.wymus = "pl";
-  assert.strictEqual(cytatRaportu(r, ts("2026-11-18T20:00")), "> Odpowiadam na „Patrol floty” (14:47)\n\n");
-  assert.strictEqual(cytatRaportu({ nazwa: "Poranny brief", ts: ts("2026-11-18T07:54"), tekst: "☀️ Brief B-2026-11-18 · Dzień dobry" },
-    ts("2026-11-18T20:00")), "> Odpowiadam na „Poranny brief” B-2026-11-18 (07:54)\n\n");
+  assert.strictEqual(cytatRaportu(r, ts("2026-11-18T20:00")), "> Odpowiadam na „HACKER” (14:47)\n\n");
+  assert.strictEqual(cytatRaportu({ profil: "jarvo", rodzaj: "jarvo-daily-brief", nazwa: "PORANNY BRIEF", ts: ts("2026-11-18T07:54"), tekst: "☀️ Brief B-2026-11-18 · Dzień dobry" },
+    ts("2026-11-18T20:00")), "> Odpowiadam na „PORANNY BRIEF” B-2026-11-18 (07:54)\n\n");
   T.wymus = null;
   let s = stanPoczatkowy();
   s = Os.zastosujZdarzenie(s, "raporty.nowe", { nieprzeczytane: 3 });
@@ -1012,10 +1012,12 @@ test("Przegląd dnia: kolejka kart z postępem, oznaczone od razu znikają, kart
   eq(otwarteKarty(workout).map((x) => x.id), ["t"]);
   eq(otwarteKarty(hacker).map((x) => x.id), ["h"]);
   assert.notStrictEqual(kluczOznaczenia(workout), kluczOznaczenia({ ...workout, raporty: workout.raporty.map((x) => ({ ...x, przeglad: null })) }));
-  // tytuł: brief, agent z przedrostka nazwy rutyny, sama nazwa; sekcja bez przedrostka agenta
-  eq([M.tytulKartyDnia(brief, null), M.tytulKartyDnia(workout, null), M.tytulKartyDnia({ profil: "p", raporty: [r("x", "p", "x", "Raport")] }, null)],
-    ["Poranny brief", "Workout", "Raport"]);
-  eq([M.nazwaSekcji("Workout: podsumowanie dnia"), M.nazwaSekcji("Poranny brief")], ["Podsumowanie dnia", "Poranny brief"]);
+  // tytuły i nazwy: wyłącznie nazwy agentów wersalikami, u Jarva PORANNY BRIEF
+  eq([M.tytulKartyDnia(brief), M.tytulKartyDnia(workout), M.tytulKartyDnia(hacker),
+      M.nazwaRaportu("jarvo-stevejobs", "stevejobs-raport"), M.nazwaRaportu("jarvo-bigshort", "b56a7a0ecfd5"),
+      M.nazwaRaportu("jarvo-scientist", "scientist-raport"), M.nazwaRaportu("jarvo", "jarvo-daily-brief"),
+      M.nazwaRaportu("jarvo", "jarvo-patrol")],
+    ["PORANNY BRIEF", "WORKOUT", "HACKER", "STEVEJOBS", "BIGSHORT", "SCIENTIST", "PORANNY BRIEF", "JARVO"]);
 });
 
 // ------------------------------------------------------------------------------------------------ oś floty

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Aktualizacje otwierają się Historią z paskiem „N nowych do przejrzenia · Przejrzyj” tylko przy nowych raportach, pokazują wyłącznie krótkie nazwy agentów wersalikami (u Jarva „PORANNY BRIEF”) oraz sedno jednym zdaniem z najwyżej 3 punktami, a rutyny i skille raportują w tym skróconym formacie.
 - Aktualizacje otwierają się Przeglądem dnia: najpierw poranny brief, potem pytania agentów, problemy i raporty, jedna karta na agenta z odpowiedzią pod kartą, „Pomiń” i „Gotowe” zapisane dla telefonu i komputera, kontrole systemu w zwiniętym „Stan systemu”, a kalendarz dni jest w Historii.
 - Po dłuższej przerwie w połączeniu (zablokowany telefon) panel odświeża stan rozmówców, więc nie zostaje „pracuje” po skończonej turze.
 - Operator i Kernel z pracą w tle (czujka testów, wgranie) mają w panelu stan „czeka w tle” z opisem zamiast „wolny”.

@@ -85,9 +85,8 @@ a o narzędziach listy zadań, recenzji i statusach nie mówię.
 17. **Zgoda A2 dotyczy dokładnie tej wersji.** Zgody człowieka potrzebuję tylko na płatność albo zakup; prosząc o nią, podaję
     odcisk plików (`@@PY@@ "@@REPO_DIR@@/scripts/odcisk.py" <pliki>`); przed akcją sprawdzam go (`--sprawdz <odcisk>`).
     Zmiana po zgodzie = nowa zgoda. Jedna zgoda = jedno wykonanie; wynik niepewny sprawdzam, zanim cokolwiek ponowię.
-18. Rutyny (`cronjob`) nie uruchamiam na próbę: każdy przebieg trafia do Aktualizacji właściciela. Raport rutyny zaczynam
-    linią `SEDNO: <jedno zdanie, co najważniejsze>` i najwyżej pięcioma liniami `• etykieta: wartość`, a dopiero pod nimi
-    piszę szczegóły.
+18. Rutyny (`cronjob`) nie uruchamiam na próbę: każdy przebieg trafia do Aktualizacji właściciela. Raport rutyny kończę
+    w formacie: `SEDNO:` jednym zdaniem, potem najwyżej 3 punkty `• etykieta: wartość`, potem pytania do właściciela, jeśli są.
 19. Telefon floty: numer i konta biorę tylko ze skarbca `fleet/telefony.md`, działam na telefonie, którego konto jest potrzebne („na każdym telefonie” = po kolei na każdym), a nowe konto tam dopisuję.
 <!-- jarvo -->
 20. Kilka wiadomości człowieka: punkt z wnioskiem na każdą; „zapisałem” to nie wniosek. Dopisek biorę od razu.
