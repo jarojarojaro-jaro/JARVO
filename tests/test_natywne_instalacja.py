@@ -1693,3 +1693,24 @@ def test_programy_floty_maja_manimgx_z_kodu_tej_wersji(tmp_path, stanowisko):
     inst.narz = {"python313": {"katalog": str(Path(sys.base_prefix))}}
     inst.app = tmp_path / "bez-manimgx"
     assert inst._manimgx() == []
+
+
+@pytest.mark.parametrize("windows", [True, False])
+def test_tesseract_zablokowany_przez_kontrole_aplikacji(tmp_path, monkeypatch, windows):
+    """8.12 Windows 11 u kumpla JARO: Inteligentna kontrola aplikacji (WinError 4551) blokuje tesseract.exe; OCR to
+    dodatek, więc instalacja idzie dalej z uwagą. Inny błąd Tesseracta i inny system dalej przerywają instalację."""
+    from types import SimpleNamespace
+    monkeypatch.setattr(instalator, "WINDOWS", windows)
+    spis = {"program": str(tmp_path / "tesseract.exe"), "env": {"TESSDATA_PREFIX": str(tmp_path)}, "wersja": "5.5.3"}
+    modul = SimpleNamespace(zainstaluj=lambda *a, **k: (spis, True),
+                            sprawdz=lambda *a: (False, "[WinError 4551] Zasady kontroli aplikacji zablokowały ten plik"))
+    log: list[str] = []
+    ja = SimpleNamespace(ot=SimpleNamespace(modul=lambda n: modul), narz={"pixi": {"katalog": str(tmp_path)}},
+                         u=SimpleNamespace(jarvo_dane=tmp_path), app=tmp_path, platforma="windows-x64",
+                         podlog=log.append, uwagi=[], zmiany=[])
+    if windows:
+        instalator._Instalacja.tesseract(ja)
+        assert "tesseract" not in ja.narz and "Inteligentną kontrolę aplikacji" in ja.uwagi[0]
+    else:
+        with pytest.raises(instalator.BladInstalacji):
+            instalator._Instalacja.tesseract(ja)

@@ -2332,6 +2332,13 @@ class _Instalacja:
                                     modele=self.u.jarvo_dane / "models", log=self.podlog)
         ok, opis = t.sprawdz(Path(spis["program"]), Path(spis["env"]["TESSDATA_PREFIX"]))
         if not ok:
+            if WINDOWS and ("4551" in opis or "kontroli aplikacji" in opis.lower() or "application control" in opis.lower()):
+                # 8.12 u kumpla JARO: Inteligentna kontrola aplikacji Windows 11 blokuje niepodpisany tesseract.exe;
+                # OCR to dodatek, więc instalacja idzie dalej bez niego, z uwagą dla właściciela
+                self.uwagi.append("Tesseract (OCR) zablokowany przez Inteligentną kontrolę aplikacji Windows: Jarvo "
+                                  "działa bez rozpoznawania tekstu ze zdjęć i skanów")
+                self.podlog(f"Tesseract {spis.get('wersja')}: zablokowany przez kontrolę aplikacji Windows, pomijam OCR")
+                return
             raise BladInstalacji(f"Tesseract {spis.get('wersja')} nie działa ({opis}). Zobacz <logi>/instalacja.log "
                                  "i uruchom instalację jeszcze raz.")
         self.narz["tesseract"] = spis
