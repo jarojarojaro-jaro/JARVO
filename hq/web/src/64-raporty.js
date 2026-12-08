@@ -541,15 +541,22 @@ function PrzegladDnia() {
   const wersja = useSklep((s) => s.raporty.wersja);
   const rozmowcy = useSklep((s) => s.rozmowcy);
   const dzis = kluczDnia(Date.now() / 1000);
-  const [st, setSt] = useState(() => RAP_PRZEGLAD.get(dzis) || { karty: [], system: [], laduje: true, blad: null });
+  // dzień bez raportów (np. po północy) pokazuje wczorajszą kolejkę, dopóki dziś nic nie przyszło (8.12 właściciel o 1:38
+  // dostał „Dziś jeszcze nie ma raportów”, choć wczorajsze karty czekały)
+  const wczoraj = kluczDnia(Date.now() / 1000 - 86400);
+  const [st, setSt] = useState(() => RAP_PRZEGLAD.get(dzis) || { karty: [], system: [], dzien: dzis, laduje: true, blad: null });
   const [oznaczone, setOznaczone] = useState({});
   const zywy = useRef(true), tresc = useRef(null);
   useEffect(() => () => { zywy.current = false; }, []);
   const wczytaj = async () => {
     setSt((s) => ({ ...s, laduje: true, blad: null }));
     try {
-      const d = await api.raporty.przeglad(granicyDnia(dzis));
-      const nowy = { karty: d.karty || [], system: d.system || [], laduje: false, blad: null };
+      let dzien = dzis, d = await api.raporty.przeglad(granicyDnia(dzis));
+      if (!(d.karty || []).length) {
+        const w = await api.raporty.przeglad(granicyDnia(wczoraj));
+        if ((w.karty || []).some((k) => k.raporty.some((r) => !r.przeglad))) { d = w; dzien = wczoraj; }
+      }
+      const nowy = { karty: d.karty || [], system: d.system || [], dzien, laduje: false, blad: null };
       RAP_PRZEGLAD.set(dzis, nowy);
       if (zywy.current) setSt(nowy);
     } catch (e) {
@@ -581,7 +588,7 @@ function PrzegladDnia() {
     }
   };
   const karta = kolejka[0] || null;
-  const nd = nazwaDnia(dzis);
+  const nd = nazwaDnia(st.dzien || dzis);
   return html`<section class="j-rap is-przeglad" aria-label=${T("rap.tytul")}>
     <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.aktualizacje} tytul=${T("rap.tytul")} opis=${`${T("rap.przeglad")} · ${nd.pod || nd.glowna}`}>
       <div class="j-rap-nawig"><${Przycisk} rodzaj="cichy" klasa="j-rap-najnowsze" podpowiedz=${T("rap.historia_tip")} data-historia=""
@@ -595,7 +602,7 @@ function PrzegladDnia() {
           <button type="button" class="j-link" onClick=${() => wczytaj()}>${T("ui.ponow")}</button></p>`}
         ${!karta && !st.blad && !st.laduje && html`<${Pusto} ikona=${razem ? "check" : "repeat"} tytul=${T(razem ? "rap.koniec" : "rap.dzis_pusto")}>
           ${razem > 0 && html`<p>${T("rap.koniec_opis", { n: razem })}</p>`}
-          <p><a class="j-link" href=${Trasa.zbuduj({ widok: "aktualizacje", historia: true, dzien: razem ? dzis : undefined })} data-do-historii="">${T("rap.do_historii")} →</a></p>
+          <p><a class="j-link" href=${Trasa.zbuduj({ widok: "aktualizacje", historia: true, dzien: razem ? st.dzien || dzis : undefined })} data-do-historii="">${T("rap.do_historii")} →</a></p>
         </${Pusto}>`}
         ${!karta && st.laduje && !st.karty.length && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
         <${StanSystemu} raporty=${st.system}/>
