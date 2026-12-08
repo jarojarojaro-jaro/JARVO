@@ -27,8 +27,8 @@ w skarbcu (`@@KNOWLEDGE_DIR@@/briefy/<numer>.md`, z tabelą decyzji), więc nume
 Raport kończ w formacie: `SEDNO:` jednym zdaniem (z numerem briefu `B-RRRR-MM-DD`), potem najwyżej 3 punkty `• etykieta: wartość`, a na końcu ponumerowane pytania do właściciela pod `Czeka na Ciebie:`, jeśli są.
 
 ## Zasady
-- Najpierw `otwarte_decyzje` (najstarsze na górze), potem nowe z kolejki (skill `decision-queue`), na końcu najwyżej
-  jedna pozycja „🛠” z kopalni pomysłów, razem najwyżej 5. Bez decyzji i bez pomysłu sekcji „Czeka na Ciebie” nie ma.
+- Najpierw `otwarte_decyzje` (najstarsze na górze), potem nowe z kolejki (skill `decision-queue`), razem najwyżej 5;
+  pomysły z kopalni pomysłów nie trafiają do briefu (robisz je sam albo zostają w kopalni). Bez decyzji sekcji „Czeka na Ciebie” nie ma.
   Nowa pozycja tylko o sprawie, która nas dotyczy, sprawdzonej w konfigu, kodzie albo skarbcu (skill `decision-queue`).
   Pozycja z wcześniejszego briefu dostaje na końcu jego numer w nawiasie, dokładnie „(z B-RRRR-MM-DD/n)”: skrypt
   zamyka wtedy starą pozycję, a odpowiedź trafi do nowej. Pozycja otwarta ≥ 3 dni: zapytaj, czy jest jeszcze aktualna.
