@@ -109,6 +109,30 @@ def test_odpowiedz_na_dopisek_w_trakcie_tury_to_osobna_wiadomosc(tmp_path):
     assert cz.os_sesji(p)["wpisy"] == cz.os_sesji(p)["wpisy"]                # drugi odczyt z pamięci czytnika: to samo
 
 
+def test_wiadomosc_poleceniem_jarvo_oddaj_jest_na_osi(tmp_path):
+    """9.12: tekst do właściciela pisany przed narzędziem lądował w pliku sesji jako blok `thinking` i nie było go
+    w rozmowie. Wywołanie `jarvo oddaj <<'EOF'` daje na osi osobną wiadomość z treścią polecenia; zwykłe polecenia
+    bash i samo rozumowanie nie."""
+    p = tmp_path / "2026_01a13b15.jsonl"
+    oddaj = "jarvo oddaj <<'EOF'\n**Panel:** otwórz `100.102.239.120:9119/jarvo`.\n\n1. Wpisz klucz.\nEOF"
+    zapisz(p, [{"type": "session", "version": 3, "id": "01a13b15", "timestamp": "t", "cwd": "/tmp"},
+               msg("u1", None, "user", [{"type": "text", "text": "jak otworzyć panel?"}]),
+               msg("a1", "u1", "assistant", [{"type": "thinking", "thinking": "Na minion otwórz panel pod adresem…"},
+                                             {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": oddaj}}]),
+               msg("r1", "a1", "toolResult", [{"type": "text", "text": "oddane właścicielowi (52 znaków)"}], toolCallId="c1"),
+               msg("a2", "r1", "assistant", [{"type": "thinking", "thinking": "Sprawdzam status."},
+                                             {"type": "toolCall", "id": "c2", "name": "bash", "arguments": {"command": "jarvo status"}}]),
+               msg("r2", "a2", "toolResult", [{"type": "text", "text": "x"}], toolCallId="c2"),
+               msg("a3", "r2", "assistant", [{"type": "text", "text": "Koniec."}])])
+    wpisy = cz.os_sesji(p)["wpisy"]
+    a1 = next(w for w in wpisy if w["id"] == "a1")
+    assert a1["typ"] == "asystent" and a1["oddane"] is True
+    assert a1["tekst"] == "**Panel:** otwórz `100.102.239.120:9119/jarvo`.\n\n1. Wpisz klucz."
+    assert [w["typ"] for w in wpisy] == ["uzytkownik", "asystent", "kroki", "asystent"]      # `jarvo status`: zwykły krok
+    assert cz.tekst_oddania("bash", {"command": "echo x && jarvo oddaj y"}) is None             # tylko samo polecenie
+    assert cz.tekst_oddania("bash", {"command": 'jarvo oddaj "Jedno zdanie."'}) == "Jedno zdanie."
+
+
 def test_przyrostowo_i_kompresja_bez_mutacji(tmp_path):
     p = sesja(tmp_path)
     cz.os_sesji(p)

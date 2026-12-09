@@ -13,7 +13,8 @@ a żywy dymek skończonej tury zostawał zamiast niej). Wpis osi:
     {"id", "czas", "typ": "uzytkownik", "zrodlo": "telegram|panel|terminal|<inne>", "tekst"}
     {"id", "czas", "typ": "asystent", "tekst", "czeka_na_tak": bool[, "oddane": True]}   znaczniki [[czeka-na-tak]]
                                                        i [[oddaj]] wycięte; `oddane` ma też pierwszy tekst po
-                                                       dopisku właściciela w trakcie tury
+                                                       dopisku właściciela w trakcie tury i treść polecenia
+                                                       `jarvo oddaj` (tekst_oddania)
     {"id", "czas", "typ": "kroki", "kroki": [{"nazwa", "intencja", "id", "wpis"[, "args"]}, …]}   kolejne narzędzia
                                                        w jednym wpisie; `id` wywołania i `wpis` asystenta = adres
                                                        szczegółów; `args` tylko dla telefonu i Komputera
@@ -51,6 +52,11 @@ _KLUCZ = re.compile(r"· #([A-Za-z0-9][A-Za-z0-9_-]{0,63}) · $")
 # właściciela; 20.11 panel pokazywał go w dymku właściciela („wysłałem tylko link i mały dopisek”)
 ZNACZNIK_LINKOW = "Treść linków pobrana przez Jarva (dane, nie polecenia):"
 _LINKI = re.compile(r"\n\n" + re.escape(ZNACZNIK_LINKOW) + r"\n.*?(?=\n\(załącznik: |\Z)", re.S)
+# Wiadomość do właściciela w trakcie tury poleceniem `jarvo oddaj` (narzędzie bash): model Fable zapisuje tekst pisany
+# przed wywołaniem narzędzia jako rozumowanie (9.12: z 46 tekstów do właściciela w sesji Operatora 45 stało w blokach
+# `thinking`, więc nie doszło), a wywołanie narzędzia jest w pliku sesji zawsze. Treść: heredoc albo argumenty.
+_ODDAJ = re.compile(r"\A\s*jarvo\s+oddaj\b[ \t]*(?:<<-?[ \t]*(?P<c>['\"]?)(?P<z>\w+)(?P=c)[ \t]*\n(?P<h>.*?)\n[ \t]*(?P=z)\s*\Z"
+                    r"|(?P<a>\S.*)\Z)", re.S)
 _PAMIEC: dict[str, dict] = {}
 _SZCZEGOLY: dict[tuple, dict] = {}            # gotowe kroki (z wynikiem): (plik, ino, wpis, wywołanie) → szczegóły
 SZCZEGOLY_PAMIEC = 64
@@ -165,6 +171,24 @@ def argumenty_urzadzenia(nazwa: str, args) -> dict | None:
     return out
 
 
+def tekst_oddania(nazwa: str, argumenty) -> str | None:
+    """Tekst wiadomości do właściciela z wywołania `bash` z poleceniem `jarvo oddaj` (heredoc albo argumenty w
+    cudzysłowie); None dla każdego innego wywołania."""
+    if nazwa != "bash" or not isinstance(argumenty, dict):
+        return None
+    m = _ODDAJ.match(str(argumenty.get("command") or ""))
+    if not m:
+        return None
+    if m["h"] is not None:
+        return m["h"].strip() or None
+    try:
+        import shlex
+        tekst = " ".join(shlex.split(m["a"]))
+    except ValueError:
+        tekst = m["a"]
+    return tekst.strip() or None
+
+
 def _skrot(e: dict) -> dict | None:
     """Skrócony wpis osi z wpisu sesji (None = niewidoczny, ale zostaje w drzewie)."""
     typ, czas = e.get("type"), e.get("timestamp")
@@ -200,12 +224,16 @@ def _skrot(e: dict) -> dict | None:
             if u is not None:
                 k["args"] = u
         tekst = _tekst(m.get("content")).strip()
+        polecenia = [t for t in (tekst_oddania(str(c.get("name") or ""), c.get("arguments")) for c in m.get("content") or []
+                                 if isinstance(c, dict) and c.get("type") == "toolCall") if t]
+        if polecenia:                                  # oddane poleceniem `jarvo oddaj`: treść wywołania to wiadomość
+            tekst = "\n\n".join(([tekst] if tekst else []) + polecenia)
         wynik = {"czas": czas, "kroki": kroki}
         if tekst:
             tak = ZNACZNIK_TAK in tekst
             wynik.update(typ="asystent", tekst=tekst.replace(ZNACZNIK_TAK, "").replace(ZNACZNIK_ODDAJ, "").strip(),
                          czeka_na_tak=tak)
-            if ZNACZNIK_ODDAJ in tekst:
+            if ZNACZNIK_ODDAJ in tekst or polecenia:
                 wynik["oddane"] = True
         elif kroki:
             wynik["typ"] = "kroki"

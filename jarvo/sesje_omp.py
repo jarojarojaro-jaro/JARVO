@@ -23,8 +23,9 @@ taki proces przy wyjściu przestawił go na starszy punkt rozmowy.
              (compact); licznik zużycia (`get_session_stats`) do `licznik.json` po każdej odpowiedzi modelu.
              Strumień tury do `tura/<tura>.jsonl` (tekst, myśli, krok z jednolinijkowym opisem, ostatnie 1500 znaków
              wyjścia kroku, wszystko po redakcji sekretów; panel pokazuje pracę na żywo jak terminal), odpowiedź =
-             teksty po ostatnim narzędziu, do Telegrama (`jarvo telegram wyslij`); tekst z `[[oddaj]]` (skończona
-             sprawa w trakcie tury) idzie do Telegrama od razu i nie wraca w odpowiedzi końcowej, wiadomości do
+             teksty po ostatnim narzędziu, do Telegrama (`jarvo telegram wyslij`); wiadomość oddana w trakcie tury
+             poleceniem `jarvo oddaj` (wywołanie bash; także tekst z `[[oddaj]]`) idzie do właściciela od razu
+             i nie wraca w odpowiedzi końcowej, wiadomości do
              `zrobione/` (z całością) albo `bledy/`. Bez pracy przez `panel.zamykaj_bezczynna_min`
              (domyślnie 5 min) proces omp się kończy i sesja jest wolna. Przed każdą turą hak `panel.przed_tura`
              (Kernel: `kernel.py system` składa system.md z arsenałem); zmieniony plik z `omp_arg`, model
@@ -95,8 +96,8 @@ POTWIERDZENIA = ("Zasada potwierdzeń: wdrożenie (jarvo update, restart bramy),
 # 23.11 Kernel brał dopiski dopiero między krokami testu i odpisał „zapisałem 9 linków”, bez wniosków; 24.11 dopisek
 # doszedł w 6 s, ale właściciel czekał 50 min na koniec tury, zanim zobaczył, że agent go przyjął
 WSTEP_DOPISKU = ("Dopisek od właściciela w trakcie Twojej pracy: zanim zrobisz następny krok, napisz mu jedno zdanie, "
-                 "co z nim robisz (widzi to od razu w panelu), potem zmień plan według dopisku, a w odpowiedzi daj "
-                 "punkt z wnioskiem.")
+                 "co z nim robisz, poleceniem `jarvo oddaj <<'EOF'` (widzi je od razu w panelu), potem zmień plan "
+                 "według dopisku, a odpowiedź na dopisek też oddaj tym poleceniem.")
 # Limit konta modelu (29.11 właściciel: „jak się zbliża limit albo hituje, wszystko się stopuje i zapisuje”): tura, która
 # padła na 429, nie idzie do bledy/; wiadomości czekają w nowe/, skrzynka czeka do odnowienia i sama wznawia pracę,
 # a w trakcie tury przy LIMIT_OSTRZEZ zużycia okna sesja dostaje polecenie zabezpieczenia pracy
@@ -121,8 +122,11 @@ WZNOWIENIE_LIMITU = (
 # 29.11 właściciel dał kilka zadań naraz i dostał wszystko w jednej odpowiedzi po godzinie: skończona sprawa idzie
 # od razu (Telegram w tej chwili, panel jako osobna wiadomość), odpowiedź końcowa jej nie powtarza
 ZNACZNIK_ODDAJ = "[[oddaj]]"
-ODDAWANIE = ("Każdą skończoną sprawę oddaj od razu: osobny tekst zaczęty od [[oddaj]] idzie do właściciela w tej "
-             "chwili, a Ty pracujesz dalej.")
+# 9.12: tekst pisany przed wywołaniem narzędzia model Fable oddaje jako rozumowanie (45 z 46 tekstów do właściciela
+# nie doszło, także te z [[oddaj]]), więc wiadomość w trakcie tury idzie poleceniem `jarvo oddaj` (wywołanie narzędzia)
+ODDAWANIE = ("Każdą skończoną sprawę i każdą odpowiedź właścicielowi w trakcie pracy oddaj od razu poleceniem "
+             "`jarvo oddaj <<'EOF'` z tekstem dla niego i linią `EOF` na końcu: wiadomość idzie do właściciela w tej "
+             "chwili, a Ty pracujesz dalej; sam tekst między narzędziami do niego nie dochodzi.")
 # 30.11 Operator po 26 kompresjach w jednej sesji pracował na samym streszczeniu: kontrole i otwarte polecenia
 # właściciela wracają do modelu po każdej kompresji
 NA_START_CO_S = 12 * 3600.0  # blok startowy także bez kompresji, gdy sesja pracuje tyle od ostatniego
@@ -837,6 +841,11 @@ class Tura:
         elif typ == "tool_execution_start":
             self._mysl()
             nazwa = str(e.get("toolName") or "")
+            oddany = czytnik.tekst_oddania(nazwa, e.get("args"))
+            if oddany:                                 # `jarvo oddaj`: wiadomość do właściciela od razu, jak [[oddaj]]
+                self._zapisz({"typ": "delta", "tekst": f"\n\n{ZNACZNIK_ODDAJ} {oddany}\n\n"})
+                self.oddane.append(oddany)
+                self.s.oddaj(self, oddany)
             z = {"typ": "narzedzie", "nazwa": nazwa, "id": str(e.get("toolCallId") or ""),
                  "intencja": ochrona.utajnij_krok(czytnik.opis_kroku(nazwa, e.get("args"), str(e.get("intent") or "")))}
             u = czytnik.argumenty_urzadzenia(nazwa, e.get("args"))   # telefon i Komputer: podgląd na żywo w panelu
@@ -1926,7 +1935,24 @@ def polecenie_przed_restartem(u: Uklad, _a, _reszta, _ot) -> int:
     return przed_restartem(u)
 
 
+def polecenie_oddaj(_u: Uklad, a, reszta, _ot) -> int:
+    """`jarvo oddaj`: wiadomość agenta sesji omp do właściciela w trakcie tury. Treść niesie samo wywołanie (skrzynka
+    i panel czytają ją z polecenia narzędzia), a polecenie tylko potwierdza, że tekst nie jest pusty."""
+    tekst = " ".join([*(a.tekst or []), *reszta]).strip() or ("" if sys.stdin.isatty() else sys.stdin.read().strip())
+    if not tekst:
+        print("jarvo oddaj: brak tekstu (podaj go po poleceniu albo przez <<'EOF')", file=sys.stderr)
+        return 2
+    print(f"oddane właścicielowi ({len(tekst)} znaków)")
+    return 0
+
+
 def dodaj_polecenia(sub) -> None:
+    o = sub.add_parser("oddaj", help="wiadomość agenta sesji omp do właściciela w trakcie tury (tekst z <<'EOF')",
+                       description="Agent sesji omp (Operator, Kernel) oddaje właścicielowi skończoną sprawę albo "
+                                   "odpowiedź w trakcie tury: `jarvo oddaj <<'EOF'`, tekst, `EOF`. Skrzynka sesji "
+                                   "pokazuje ją w panelu od razu jako osobną wiadomość.")
+    o.add_argument("tekst", nargs="*", help="tekst wiadomości (albo na wejściu)")
+    o.set_defaults(funkcja=polecenie_oddaj)
     r = sub.add_parser("przed-restartem", help="przed restartem serwera: czeka na apt i zadania agentów, zamyka "
                        "sesje omp, naprawia ich koniec i podaje sudo reboot",
                        description="Czeka, aż skończą się apt/dpkg i zadania agentów, zamyka każdy proces omp "

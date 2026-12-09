@@ -124,6 +124,14 @@ def tura(id_, prompt):
         e(type="message_end", message={"role": "assistant", "content": [
             {"type": "text", "text": "[[oddaj]] Pierwsza sprawa gotowa."},
             {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "cat SEKRET"}}]})
+    if t == "oddaj_poleceniem":                   # 9.12: wiadomość w trakcie tury poleceniem `jarvo oddaj`, bez tekstu asystenta
+        polecenie = "jarvo oddaj <<'EOF'\nPierwsza sprawa gotowa.\nEOF"
+        e(type="message_end", message={"role": "assistant", "content": [
+            {"type": "thinking", "thinking": "Pierwsza sprawa gotowa."},
+            {"type": "toolCall", "id": "c0", "name": "bash", "arguments": {"command": polecenie}}]})
+        e(type="tool_execution_start", toolCallId="c0", toolName="bash", intent="", args={"command": polecenie})
+        e(type="tool_execution_end", toolCallId="c0", toolName="bash", isError=False,
+          result={"content": [{"type": "text", "text": "oddane właścicielowi (23 znaków)"}]})
     e(type="tool_execution_start", toolCallId="c1", toolName="bash", intent="Sprawdzam GPU", args={"command": "cat SEKRET"})
     e(type="tool_execution_end", toolCallId="c1", toolName="bash", isError=False, result={"content": [{"type": "text", "text": "SEKRET"}]})
     if t == "spi":

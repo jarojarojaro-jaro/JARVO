@@ -300,7 +300,21 @@ def test_oddaj_skonczona_sprawa_idzie_od_razu(w, at):
     so.skrzynka(w, tg)
     assert [t for t, *_ in tg.wyslane] == ["🖥 zrób dwie rzeczy", "Kernel\n\nPierwsza sprawa gotowa.",
                                           "Kernel\n\nGotowe, zrobione."]
-    assert "[[oddaj]]" in tury(at)[0]["message"]
+    assert "jarvo oddaj <<'EOF'" in tury(at)[0]["message"]                   # instrukcja tury: wiadomość idzie poleceniem
+    p = om.przebieg(w, "k1")
+    assert p["stan"] == "gotowe" and p["odpowiedz"] == "Pierwsza sprawa gotowa.\n\nGotowe, zrobione."
+
+
+def test_oddaj_poleceniem_dochodzi_gdy_tekst_trafia_do_rozumowania(w, at):
+    """9.12: model zapisywał tekst sprzed narzędzia jako rozumowanie, więc 45 z 46 wiadomości Operatora do właściciela
+    (także z [[oddaj]]) nie doszło. Wywołanie `jarvo oddaj` jest wiadomością samo w sobie: idzie do właściciela w
+    trakcie tury, a przebieg ma całość (oddane + końcowa)."""
+    (at / "tryb").write_text("oddaj_poleceniem")
+    om.wyslij(w, "zrób dwie rzeczy", "k1")
+    tg = Telegram()
+    so.skrzynka(w, tg)
+    assert [t for t, *_ in tg.wyslane] == ["🖥 zrób dwie rzeczy", "Kernel\n\nPierwsza sprawa gotowa.",
+                                          "Kernel\n\nGotowe, zrobione."]
     p = om.przebieg(w, "k1")
     assert p["stan"] == "gotowe" and p["odpowiedz"] == "Pierwsza sprawa gotowa.\n\nGotowe, zrobione."
 
