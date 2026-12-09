@@ -383,10 +383,6 @@ def _czlowiek(kod: str, powod: str, cel: str = "", kategoria: str = "") -> Werdy
 
 
 def _bez_zgody(kategoria: str) -> str:
-    if kategoria == "platnosc":
-        return (f"{OPIS_KATEGORII[kategoria]}: tylko po zgodzie, którą właściciel klika w panelu; poproś go w rozmowie "
-                "wiadomością ze znacznikiem [[zgoda-platnosc: <numer zadania> | <kwota z walutą> | <domena sklepu>]] "
-                "i zapłać w tym zadaniu po jego kliknięciu")
     return (f"{OPIS_KATEGORII[kategoria]}: tylko ze zgodą właściciela `{kategoria}` w karcie; z rozmowy załóż kartę "
             f"dla siebie z linią „ZGODA WŁAŚCICIELA: {kategoria} — „<jego słowa>” (RRRR-MM-DD)” i zrób to w niej")
 

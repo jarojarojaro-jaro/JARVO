@@ -16,7 +16,7 @@ Współrzędne: jedna przestrzeń, obraz całego ekranu pomniejszony do SZER_OBR
 x,y z obrazu albo z listy elementów i tak samo je podaje, silnik przelicza na piksele ekranu.
 
 Twarde zasady (infra/komputer/zasady.py, te same co Komputer Jarva): kliknięcie przycisku płatności i pisanie w pole
-karty albo numeru karty tylko po zgodzie na płatność klikniętej przez właściciela w panelu (komputer/zgoda_karty.py),
+karty albo numeru karty tylko z linią ZGODA WŁAŚCICIELA (platnosc) w zadaniu agenta (komputer/zgoda_karty.py),
 sekret w tekście zawsze odmowa; bez terminali, okna uruchamiania poleceń, menedżera zadań i okna Komputera Jarva
 (tam działa narzędzie `komputer`), bez skrótów, które wylogowują, blokują ekran albo otwierają terminal.
 """
@@ -117,10 +117,10 @@ ZGODA = _modul("jarvo_pulpit_zgoda", TU / "zgoda_karty.py", TU.parent.parent / "
 
 
 def zgoda_platnosci() -> bool:
-    """Ważna zgoda właściciela na płatność, kliknięta w panelu, w zadaniu agenta (HERMES_KANBAN_TASK procesu
-    Hermesa; komputer/zgoda_karty.py)."""
+    """Linia ZGODA WŁAŚCICIELA z kategorią platnosc w zadaniu agenta (HERMES_KANBAN_TASK procesu Hermesa)."""
+    karta = os.environ.get("HERMES_KANBAN_TASK", "").strip()
     try:
-        return ZGODA.zgoda_platnosci_zadania() is not None
+        return bool(karta) and "platnosc" in ZGODA.zgoda_z_tresci(ZGODA.tresc_karty(karta))
     except Exception:  # noqa: BLE001 - nieczytelna zgoda to brak zgody
         return False
 
@@ -129,7 +129,7 @@ def sprawdz_klik(el: Optional[dict], zgoda=zgoda_platnosci) -> None:
     """Przycisk albo link płatności (cel i przodkowie z rolą działania) tylko ze zgodą `platnosc`."""
     w = ZASADY.przycisk_wrazliwy(el)
     if w and not zgoda():
-        raise Odmowa(f"płatność („{w[0][:60]}”): tylko po zgodzie na płatność, którą właściciel klika w panelu; "
+        raise Odmowa(f"płatność („{w[0][:60]}”): tylko z linią ZGODA WŁAŚCICIELA: platnosc w zadaniu agenta; "
                      "przygotuj wszystko do tego kroku i poproś JARO o zgodę albo o kliknięcie (VNC)")
 
 
@@ -138,8 +138,8 @@ def sprawdz_pisanie(tekst: str, pole: Optional[dict], zgoda=zgoda_platnosci) -> 
         raise Odmowa("w tekście jest klucz albo token: sekretów nie wpisujesz na ekranie")
     powod = ZASADY.pole_platnosci(pole) if pole else None
     if (powod or ZASADY.numery_kart(tekst)) and not zgoda():
-        raise Odmowa(f"dane karty ({powod or 'numer karty w tekście'}): tylko po zgodzie na płatność, którą "
-                     "właściciel klika w panelu")
+        raise Odmowa(f"dane karty ({powod or 'numer karty w tekście'}): tylko z linią ZGODA WŁAŚCICIELA: platnosc "
+                     "w zadaniu agenta")
 
 
 def skrot(kombinacja: str) -> Tuple[List[str], List[str]]:
