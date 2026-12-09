@@ -397,7 +397,7 @@ def polecenie_wiedza_status(u: Uklad, a, _reszta, _ot) -> int:
         return 0
     komp, lint, blok = r.get("kompilacja") or {}, r.get("lint") or {}, r.get("blokada")
     print(f"Skarbiec: {r['skarbiec']} · notatek: {sum(r['wg_folderu'].values())} · linków: {r['linki']} · szkiców: "
-          f"{r['szkice']} · git: {'tak' if r['git'] else 'nie'}")
+          f"{r['szkice']} · odrzuconych: {r.get('odrzucone', 0)} · git: {'tak' if r['git'] else 'nie'}")
     raport = komp.get("raport") or {}
     print(f"Ostatnia kompilacja: {_kiedy(komp.get('ostatnia') or 0)}"
           + (f" (nowe: {raport.get('nowe', 0)}, aktualizacje: {raport.get('aktualizacje', 0)}, błędy: "

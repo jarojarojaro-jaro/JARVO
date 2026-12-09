@@ -378,35 +378,43 @@ def test_lustro_pamieci_i_wyciag(srodowisko, monkeypatch):
     assert p4.on_pre_compress(dluga) == ""
 
 
-def test_sesja_z_ekranem_albo_telefonem_bez_wyciagu(srodowisko, monkeypatch):
-    """Rozmowa z narzędziem ekranu albo telefonu (computer_use, komputer, mcp__phone__*; docs/KOMPUTER.md §7): wyniki
-    narzędzi to treść ekranu, więc z tej sesji żadnego wyciągu. Inne sesje tego samego agenta idą do wyciągu."""
+def test_tura_z_ekranem_albo_telefonem_daje_do_wyciagu_tylko_slowa_wlasciciela(srodowisko, monkeypatch):
+    """Tura z narzędziem ekranu albo telefonu (computer_use, komputer, mcp__phone__*; docs/KOMPUTER.md §7): wyniki
+    narzędzi to treść ekranu, więc do wyciągu idzie z niej tylko wiadomość właściciela. 9.12: jedno użycie ekranu
+    wyłączało wyciąg z całej sesji, więc ustalenia z głównej rozmowy Jarva z właścicielem nie trafiały do skarbca."""
     root, home, sk, p = srodowisko
     wywolania = []
-    monkeypatch.setattr(pl.SkarbiecProvider, "_model", staticmethod(lambda s, u, max_tokens=1200: wywolania.append(u) or "## Fakty\n- x"))
-    zwykla = [m for i in range(6) for m in ({"role": "user", "content": f"wypełnij formularz {i} w sklepie Acme"},
-                                            {"role": "assistant", "content": "Zrobione, formularz wypełniony."})]
-    ekran = [m for i in range(6) for m in (
-        {"role": "user", "content": f"wypełnij formularz {i} w sklepie Acme"},
-        {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "komputer", "arguments": "{}"}}]},
-        {"role": "tool", "content": "Jan Kowalski, ul. Polna 1, tel. 600 100 200"})]
+    monkeypatch.setattr(pl.SkarbiecProvider, "_model", staticmethod(lambda s, u, max_tokens=1200: wywolania.append(u) or "## Fakty\n- x " * 8))
+    monkeypatch.setattr(pl, "CISZA_S", 0)
+    ekran = [m for i in range(3) for m in (
+        {"role": "user", "content": f"wypełnij formularz {i} w sklepie Acme, a faktury zawsze bierz na firmę"},
+        {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "komputer", "arguments": '{"pole": "Polna 1"}'}}]},
+        {"role": "tool", "name": "komputer", "content": "Jan Kowalski, ul. Polna 1, tel. 600 100 200"},
+        {"role": "assistant", "content": "Wpisałem dane Jana Kowalskiego z ekranu."})]
+    zwykla = [m for i in range(3) for m in ({"role": "user", "content": f"ustalenie {i}: raport tygodnia wysyłamy w piątek rano"},
+                                            {"role": "assistant", "content": f"Zapisane, piątek rano (potwierdzenie {i})."})]
     op = pl.SkarbiecProvider()
     op.initialize("sesja-ekranu", hermes_home=str(home), platform="cli", agent_context="primary")
-    assert op.on_pre_compress(ekran) == ""
-    op.on_session_end(zwykla)                                  # ta sama sesja: oznaczona, mimo zapisu bez narzędzi
-    assert wywolania == [] and not list((sk.root / "zrodla/rozmowy").glob("*.md"))
-    assert op.prefetch("lightpanda three.js") != ""            # skarbiec czyta dalej, tylko nic nie wyciąga
-    # telefon: sesję oznacza strażnik (pre_tool_call), zanim tura trafi do bufora
-    assert pl.straznik("mcp__phone__screen", {"phone": "first"}, session_id="sesja-telefonu") is None
+    assert op.on_pre_compress(ekran + zwykla) != ""
+    zapis = wywolania[-1]
+    assert "Kowalski" not in zapis and "Polna" not in zapis and "600 100 200" not in zapis        # nic z ekranu
+    assert zapis.count(pl.POMINIETY_EKRAN) == 3 and "faktury zawsze bierz na firmę" in zapis      # słowa właściciela są
+    assert "raport tygodnia wysyłamy w piątek rano" in zapis and "potwierdzenie 2" in zapis       # zwykłe tury w całości
+    # telefon: turę oznacza strażnik (pre_tool_call); po ciszy do wyciągu idzie wiadomość właściciela bez odpowiedzi agenta
     tel = pl.SkarbiecProvider()
     tel.initialize("sesja-telefonu", hermes_home=str(home), platform="telegram", agent_context="primary")
-    tel.on_session_end(zwykla)
-    assert wywolania == []
-    # rozmowa bez ekranu i telefonu: wyciąg jak zawsze
-    czysta = pl.SkarbiecProvider()
-    czysta.initialize("sesja-bez-ekranu", hermes_home=str(home), platform="telegram", agent_context="primary")
-    czysta.on_session_end(zwykla)
-    assert len(wywolania) == 1
+    for i in range(3):
+        assert pl.straznik("mcp__phone__screen", {"phone": "first"}, session_id="sesja-telefonu") is None
+        tel.sync_turn(f"sprawdź w telefonie zamówienie {i}, a paczki zawsze do paczkomatu przy biurze i z powiadomieniem SMS",
+                      "Na ekranie: Anna Nowak, kod odbioru 123456.", session_id="sesja-telefonu")
+    tel.sync_turn("od dziś raport tygodnia wysyłamy w piątek rano, a nie w poniedziałek, zapamiętaj to na stałe proszę",
+                  "Dobrze, raport w piątek rano.", session_id="sesja-telefonu")
+    ile = len(wywolania)
+    tel._obieg_ciszy(teraz=time.time() + 10)
+    assert len(wywolania) == ile + 1
+    zapis = wywolania[-1]
+    assert "Anna Nowak" not in zapis and "123456" not in zapis and "paczki zawsze do paczkomatu" in zapis
+    assert "Dobrze, raport w piątek rano." in zapis and zapis.count(pl.POMINIETY_EKRAN) == 3
 
 
 def _rozmowy_z_czatem(stan: Path, sesja: str, agent: str):

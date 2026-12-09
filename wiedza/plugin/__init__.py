@@ -62,8 +62,8 @@ PROBY_CISZY = 2                       # tyle prób wyciągu po ciszy z tej samej
 MAX_ZNAKOW_ROZMOWY = 24_000
 MAX_PRZYPOMNIENIA = 1_500             # notatki przed turą: zostają w historii rozmowy przy każdej wiadomości
 MAX_STRESZCZENIA = 140                # streszczenie jednej notatki w przypomnieniu
-MAX_ORZECZEN = 20                     # z pliku agenta i z `wszyscy` (każdy osobno, ostatnie linie)
-MAX_ORZECZEN_MARKI = 10               # z każdego pliku orzeczenia/marki/<marka>
+MAX_ORZECZEN = 60                     # z pliku agenta i z `wszyscy` (każdy osobno; to samo co wiedza.MAX_ORZECZEN)
+MAX_ORZECZEN_MARKI = 30               # z każdego pliku orzeczenia/marki/<marka>
 MAX_ZNAKOW_ORZECZENIA = 600           # jedna linia orzeczenia (bez dopisku „(źródło: …)”); 400 ucinało orzeczenie z 13.11
 ODCISKI_PROMPTU = "wiedza-orzeczenia-promptu.json"   # w state/: które orzeczenia stoją w prompcie której sesji
 ODCISKI_MAX_SESJI = 400
@@ -374,12 +374,15 @@ def _dosc_tresci(teksty: List[str]) -> bool:
     return len(teksty) >= MIN_TUR or any(len(t.strip()) >= MIN_ZNAKOW_TURY for t in teksty)
 
 
-# Rozmowa z narzędziem ekranu albo telefonu (Komputer Jarva, PHONEUSE): wyniki to treść ekranu, czyli cudze dane
-# (maile, konta, adresy), więc z takiej sesji nie ma wyciągu (docs/KOMPUTER.md §7, docs/WIEDZA.md). Sesje bez tych
-# narzędzi idą do wyciągu jak zawsze. Sesję oznacza strażnik (pre_tool_call) albo zapis tur z wywołaniem narzędzia.
+# Tura z narzędziem ekranu albo telefonu (Komputer Jarva, PHONEUSE): wyniki to treść ekranu, czyli cudze dane (maile,
+# konta, adresy), więc z takiej tury do wyciągu idzie tylko wiadomość właściciela; wywołania, wyniki i odpowiedź agenta
+# są pomijane (docs/KOMPUTER.md §7, docs/WIEDZA.md). Pozostałe tury tej samej rozmowy idą do wyciągu jak zawsze (9.12:
+# jedno użycie ekranu wyłączało wyciąg z całej sesji, a główna rozmowa Jarva z właścicielem dała od 30.11 jeden wyciąg).
+# Turę oznacza strażnik (pre_tool_call) albo wywołanie narzędzia w jej wiadomościach.
 NARZEDZIA_EKRANU = frozenset({"computer_use", "komputer"})
 NARZEDZIA_TELEFONU = "mcp__phone__"
-_SESJE_EKRANU: set = set()
+POMINIETY_EKRAN = "[praca na ekranie albo telefonie: treść pominięta]"
+_SESJE_EKRANU: set = set()             # sesje, w których bieżąca tura użyła ekranu albo telefonu (zdejmuje sync_turn)
 _SESJE_EKRANU_LOCK = threading.Lock()
 
 
@@ -393,18 +396,26 @@ def _oznacz_ekran(sid: str) -> None:
             _SESJE_EKRANU.add(sid)
 
 
-def _sesja_ekranu(sid: str, messages: Optional[List[Dict[str, Any]]] = None) -> bool:
-    """Czy w sesji padło narzędzie ekranu albo telefonu (oznaczenie strażnika albo wywołanie w wiadomościach)."""
-    for m in messages or []:
-        if not isinstance(m, dict):
-            continue
-        if m.get("role") == "tool" and _narzedzie_ekranu(m.get("name") or m.get("tool_name")):
-            _oznacz_ekran(sid)
-        for tc in m.get("tool_calls") or []:
-            if isinstance(tc, dict) and _narzedzie_ekranu((tc.get("function") or {}).get("name") or tc.get("name")):
-                _oznacz_ekran(sid)
+def _wiadomosc_ekranu(m: Any) -> bool:
+    """Wiadomość z wywołaniem albo wynikiem narzędzia ekranu lub telefonu (albo oznaczona `ekran` przez bufor tur)."""
+    if not isinstance(m, dict):
+        return False
+    if m.get("ekran") or (m.get("role") == "tool" and _narzedzie_ekranu(m.get("name") or m.get("tool_name"))):
+        return True
+    return any(isinstance(tc, dict) and _narzedzie_ekranu((tc.get("function") or {}).get("name") or tc.get("name"))
+               for tc in m.get("tool_calls") or [])
+
+
+def _tura_ekranu(sid: str, messages: Optional[List[Dict[str, Any]]] = None) -> bool:
+    """Czy tura, która właśnie się skończyła, użyła ekranu albo telefonu: oznaczenie strażnika (zdejmowane tutaj) albo
+    wywołanie w wiadomościach po ostatniej wiadomości użytkownika."""
     with _SESJE_EKRANU_LOCK:
-        return bool(sid) and sid in _SESJE_EKRANU
+        oznaczona = bool(sid) and sid in _SESJE_EKRANU
+        _SESJE_EKRANU.discard(sid)
+    ostatnia: List[Any] = []
+    for m in messages or []:
+        ostatnia = [] if isinstance(m, dict) and m.get("role") == "user" else ostatnia + [m]
+    return oznaczona or any(_wiadomosc_ekranu(m) for m in ostatnia)
 
 
 # Zwykła rozmowa panelu (docs/HQ.md „Zwykła rozmowa”, 1.12 właściciel: „szukałem wacików, a tydzień później nikt mi nie
@@ -497,10 +508,22 @@ def _bez_zwyklych_rozmow(result: str, session_id: str) -> Optional[str]:
 
 def _zapis_rozmowy(messages: List[Dict[str, Any]], od_tury: int = 0) -> tuple[str, int, List[str]]:
     """Czytelny zapis (UŻYTKOWNIK / AGENT / NARZĘDZIE) od `od_tury`-tej wypowiedzi użytkownika; (tekst, liczba tur
-    użytkownika, nowe wiadomości użytkownika)."""
-    linie, tury, nowe = [], 0, []
-    for m in messages or []:
+    użytkownika, nowe wiadomości użytkownika). Z tury, w której agent użył ekranu albo telefonu, zostaje wiadomość
+    użytkownika i znacznik POMINIETY_EKRAN: wywołania, wyniki i odpowiedź agenta to treść ekranu (cudze dane)."""
+    messages = [m for m in messages or [] if isinstance(m, dict)]
+    ekranowe, nr = set(), 0                   # numery tur (liczone wiadomościami użytkownika) z ekranem albo telefonem
+    for m in messages:
+        nr += m.get("role") == "user"
+        if _wiadomosc_ekranu(m):
+            ekranowe.add(nr)
+    linie, tury, nowe, zaznaczone = [], 0, [], set()
+    for m in messages:
         rola, tresc = m.get("role"), m.get("content")
+        if rola != "user" and tury in ekranowe:
+            if tury > od_tury and tury not in zaznaczone:
+                zaznaczone.add(tury)
+                linie.append(f"AGENT: {POMINIETY_EKRAN}")
+            continue
         if isinstance(tresc, list):   # bloki multimodalne
             tresc = " ".join(str(b.get("text", "")) for b in tresc if isinstance(b, dict))
         tresc = (tresc or "").strip() if isinstance(tresc, str) else ""
@@ -534,21 +557,10 @@ def _tytul_z_wyciagu(wyciag: str, domyslny: str) -> tuple[str, str]:
 
 
 def _orzeczenia_z_pliku(sk, rel: str) -> List[str]:
-    try:
-        p = sk.plik(rel)
-    except ValueError:
-        return []
-    if not p.is_file():
-        return []
-    return [l.rstrip() for l in p.read_text(encoding="utf-8", errors="replace").splitlines() if l.startswith("- ") and " · [" in l]
+    return _lib().linie_orzeczen(sk, rel)
 
 
 _ZRODLO_ORZECZENIA_RE = re.compile(r"\s*\(źródło: .*\)\s*$")
-_LINIA_ORZECZENIA_RE = re.compile(r"^- (\d{4}-\d{2}-\d{2}) · \[[^\]]*\] (.*)$")
-# Uchylenie to zwykła linia orzeczenia, która mówi „uchyl…” i wskazuje starą linię datą i cytowanym początkiem jej
-# treści, np. „Orzeczenie z 2026-11-14 „W wynikach Enigmy nie raportuj…” jest uchylone” (orzeczenia/marki/enigmalabz).
-_UCHYLENIE_RE = re.compile(r"\buchyl", re.I)
-_CEL_UCHYLENIA_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[^„\"]{0,40}[„\"]([^”\"]{6,})[”\"]")
 
 
 def _bez_zrodla(linia: str) -> str:
@@ -562,39 +574,28 @@ def _rdzen(tekst: str) -> str:
 
 
 def _uchylenia(linie: List[str]) -> Dict[str, List[str]]:
-    """Linia uchylająca → linie, które uchyla (ta sama data, treść zawiera cytowany początek). Uchylenie, które nie
-    trafia w żadną linię (literówka w cytacie), nie jest tu liczone i zostaje w prompcie jak zwykłe orzeczenie."""
-    rozbite = []
-    for l in linie:
-        m = _LINIA_ORZECZENIA_RE.match(_bez_zrodla(l))
-        rozbite.append((l, m.group(1), m.group(2)) if m else (l, "", ""))
-    wynik: Dict[str, List[str]] = {}
-    for l, _data, tresc in rozbite:
-        if not _UCHYLENIE_RE.search(tresc):
-            continue
-        cele = []
-        for data_celu, cytat in _CEL_UCHYLENIA_RE.findall(tresc):
-            rdzen = _rdzen(cytat)
-            cele += [k for k, d, t in rozbite if k != l and k not in cele and d == data_celu and rdzen and rdzen in _rdzen(t)]
-        if cele:
-            wynik[l] = cele
-    return wynik
+    return _lib().uchylenia_orzeczen(linie)
+
+
+_ZGLOSZONE_LIMITY: set = set()           # (plik, ile ponad limit): ostrzeżenie w logu raz na proces, nie co turę
 
 
 def orzeczenia_obowiazujace(sk, pliki: List[tuple]) -> tuple[List[str], Dict[str, List[str]]]:
     """(obowiązujące linie do promptu, uchylenia: linia uchylająca → uchylone linie; obie w postaci promptu) z plików
-    `[(rel, limit), …]`. Uchylone linie i ich uchylenia odpadają przed limitem (cel i uchylenie mogą leżeć w różnych
-    plikach), więc limit liczy tylko obowiązujące; ta sama linia w dwóch plikach idzie raz."""
-    z_plikow = [(_orzeczenia_z_pliku(sk, rel), limit) for rel, limit in pliki]
-    uchylenia = _uchylenia([l for linie, _ in z_plikow for l in linie])
-    odpada = set(uchylenia) | {c for cele in uchylenia.values() for c in cele}
+    `[(rel, limit), …]` według `wiedza.orzeczenia_w_mocy` (to samo dostaje kompilacja); ta sama linia w dwóch plikach
+    idzie raz. Linie ponad limit pliku idą do logu jako ostrzeżenie."""
+    w_mocy, uchylenia, pominiete = _lib().orzeczenia_w_mocy(sk, pliki)
+    for rel, ile in pominiete.items():
+        if (rel, ile) in _ZGLOSZONE_LIMITY:
+            continue
+        _ZGLOSZONE_LIMITY.add((rel, ile))
+        logger.warning("orzeczenia: %s ma o %d obowiązujących linii więcej niż limit, najstarsze nie idą do promptu", rel, ile)
     wynik, bylo = [], set()
-    for linie, limit in z_plikow:
-        for l in [l for l in linie if l not in odpada][-limit:]:
-            linia = _bez_zrodla(l)
-            if linia not in bylo:
-                bylo.add(linia)
-                wynik.append(linia)
+    for l in w_mocy:
+        linia = _bez_zrodla(l)
+        if linia not in bylo:
+            bylo.add(linia)
+            wynik.append(linia)
     return wynik, {_bez_zrodla(u): [_bez_zrodla(c) for c in cele] for u, cele in uchylenia.items()}
 
 
@@ -1243,10 +1244,10 @@ class SkarbiecProvider(MemoryProvider):
         sid = session_id or self._session_id
         if _czat_sesji(sid, self._stan)[0]:
             return                                        # zwykła rozmowa: bez bufora, więc bez wyciągu po ciszy
-        _sesja_ekranu(sid, messages)                      # oznacza sesję, gdy tura miała narzędzie ekranu albo telefonu
+        ekran = _tura_ekranu(sid, messages)               # tura z ekranem albo telefonem: do wyciągu tylko słowa właściciela
         with self._lock:
             b = self._bufor.setdefault(sid, {"tury": [], "ts": 0.0, "wyciagnieto": 0})
-            b["tury"].append((str(user_content or "")[:4000], str(assistant_content or "")[:4000]))
+            b["tury"].append((str(user_content or "")[:4000], "" if ekran else str(assistant_content or "")[:4000], ekran))
             b["ts"] = time.time()
 
     def on_session_end(self, messages: List[Dict[str, Any]]) -> None:
@@ -1282,13 +1283,13 @@ class SkarbiecProvider(MemoryProvider):
                 logger.warning("jarvo-wiedza: pętla ciszy: %s", e)
 
     def _obieg_ciszy(self, teraz: Optional[float] = None) -> None:
-        """Jeden obieg pętli ciszy. Nieudany wyciąg (błąd modelu, za krótki, z sekretem, sesja z ekranem) liczy próbę dla
+        """Jeden obieg pętli ciszy. Nieudany wyciąg (błąd modelu, za krótki, z sekretem) liczy próbę dla
         tej samej części rozmowy; po PROBY_CISZY próbach sesja czeka na nową turę, kompresję albo koniec sesji (audyt
         5.12: nieudany wyciąg wracał co minutę z kolejnym wywołaniem modelu aż do restartu bramy)."""
         for sid, b in self._sesje_po_ciszy(teraz):
             msgs = []
-            for u, a in b["tury"]:
-                msgs += [{"role": "user", "content": u}, {"role": "assistant", "content": a}]
+            for u, a, ekran in b["tury"]:
+                msgs += [{"role": "user", "content": u}, {"role": "assistant", "content": a, "ekran": ekran}]
             n = self._wyciag(msgs, sid, od_tury=b["wyciagnieto"], powod="cisza")
             with self._lock:
                 biezacy = self._bufor.get(sid)
@@ -1309,12 +1310,10 @@ class SkarbiecProvider(MemoryProvider):
         teraz = time.time() if teraz is None else teraz
         with self._lock:
             return [(sid, dict(b)) for sid, b in self._bufor.items()
-                    if b["tury"] and teraz - b["ts"] >= CISZA_S and _dosc_tresci([u for u, _a in b["tury"][b["wyciagnieto"]:]])
+                    if b["tury"] and teraz - b["ts"] >= CISZA_S and _dosc_tresci([t[0] for t in b["tury"][b["wyciagnieto"]:]])
                     and (b.get("proby") or (0, 0)) < (len(b["tury"]), PROBY_CISZY)]
 
     def _wyciag(self, messages: List[Dict[str, Any]], sid: str, *, od_tury: int, powod: str) -> Optional[Dict[str, Any]]:
-        if _sesja_ekranu(sid, messages):
-            return None                     # sesja z ekranem albo telefonem: wyniki narzędzi to treść ekranu (cudze dane)
         if _czat_sesji(sid, self._stan)[0]:
             return None                     # zwykła rozmowa właściciela: nic z niej nie idzie do skarbca
         sk = self._sk()
@@ -1859,7 +1858,7 @@ def straznik(tool_name: str = "", args: Optional[Dict[str, Any]] = None, task_id
     oddania) albo None (narzędzie idzie dalej)."""
     args = args if isinstance(args, dict) else {}
     if _narzedzie_ekranu(tool_name):
-        _oznacz_ekran(session_id)            # z tej sesji nie będzie wyciągu do skarbca (_sesja_ekranu)
+        _oznacz_ekran(session_id)            # z tej tury do wyciągu pójdą tylko słowa właściciela (_tura_ekranu)
     try:
         if tool_name in ZAPISY_CZATU and _czat_sesji(session_id)[1]:
             return {"action": "block", "message": ODMOWA_CZATU}   # zwykła rozmowa: odczyt tak, zapis nie

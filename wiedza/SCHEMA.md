@@ -40,7 +40,7 @@ i człowiek. Pełny projekt: `docs/WIEDZA.md` w repo (kopia w `zrodla/jarvo-repo
 | Folder | Co | Hub |
 |---|---|---|
 | `zrodla/` | surowe: `rozmowy/` (wyciągi z sesji), `karty/` (raporty z kart), `pliki/` (od człowieka), `jarvo-repo/` (kopia repo przy wdrożeniu: docs, pliki profili, materiały skilli, spis źródeł; w grafie) | brak (poza wyszukiwaniem) |
-| `skrzynka/` | szkice do kompilacji; `zrobione/` po kompilacji | brak |
+| `skrzynka/` | szkice do kompilacji; `zrobione/` po kompilacji, `odrzucone/` nieprzyjęte | brak |
 | `jarvo/` | tożsamość Jarva, generowana przez zasiew (typ `tozsamosc`): „Jarvo od A do Z” (mapa, każda sekcja osobno w indeksie), kim jest (SOUL), zasady pracy, zasady krytyczne, pamięć Jarva (lustro `memories/MEMORY.md`); nie edytuj: zmiana przez repo albo w Mózgu („Edytuj” na stronie notatki); kompilacja tu nie pisze | `jarvo/_hub-jarvo` |
 | `agenci/<agent>/` | hub aktywnego agenta (z `fleet.yaml`) i notatki TYLKO o jego pracy (jego narzędzia, skille, ograniczenia); fakty o właścicielu idą do `user/`, o firmach i usługach do `podmioty/`, lekcje ogólne do `pojecia/`; agent wycofany z floty trafia do `archiwum/agenci/` | `agenci/_hub-agenci`, `agenci/<agent>/_hub-<krótka nazwa>` |
 | `projekty/` | jedna notatka na misję/projekt: stan, decyzje, wyniki (linki), marka, agenci | `projekty/_hub-projekty` |

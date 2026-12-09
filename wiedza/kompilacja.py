@@ -12,9 +12,11 @@ Kandydaci wektorami z usługi `wektory` (wiedza.KlientWektorow), bez niej słowa
 Całość pod blokadą (wiedza.Blokada: blokada systemu na `state/wiedza.zamek` i znacznik `state/wiedza.lock`, ten sam,
 który stawia zasiew przy wdrożeniu). Przed przebiegiem i po nim lint (docs/WIEDZA.md §6, NATYWNIE K02): LINT.md
 i state/wiedza-lint.json pokazują stan po kompilacji, a raport przebiegu ma liczby z obu. Limity na przebieg: 40 szkiców,
-60 dotkniętych notatek. Błąd samego wywołania modelu (czas, dostawca, sieć) przerywa przebieg: ten szkic dostaje próbę,
-dalsze czekają bez zmiany licznika (Hermes po przekroczeniu czasu wyłącza dostawcę na 10 min, więc reszta partii padłaby
-od razu i po trzech takich przebiegach wypadła do `zrobione/`); zła odpowiedź na jeden szkic (bez JSON) liczy się tylko jemu.
+60 dotkniętych notatek. Błąd samego wywołania modelu (czas, dostawca, sieć) przerywa przebieg i nie zabiera nikomu próby
+(Hermes po przekroczeniu czasu wyłącza dostawcę na 10 min, więc reszta partii padłaby od razu): szkic, przy którym padło,
+dostaje licznik `awarie` i idzie na koniec kolejki, a po 10 awariach do `skrzynka/odrzucone/`. Zła odpowiedź na jeden szkic
+(bez JSON) liczy się tylko jemu: po 3 próbach `skrzynka/odrzucone/`. Odrzucone szkice zostają na dysku. Model aktualizuje
+tylko notatki z białej listy (`cel_kompilacji`); nieczytelny szkic nie zatrzymuje kolejki.
 Szkic agenta biznesowego (pole `marka` szkicu albo jego agenta w wiedza-agenci.json, docs/WIEDZA.md §4a): kandydaci
 i linki tylko z zakresu marki, notatki tylko w `brands/<marka>/` albo `agenci/<agent>/`. Pliki własnego formatu w
 `brands/` i `inspiracje/` (brand kit bez `typ`) nie są nadpisywane ani scalane.
@@ -59,14 +61,15 @@ def _lib():
 DECYZJE = ("nowa", "aktualizacja", "sprzecznosc", "odrzuc")
 LIMIT_SZKICOW = 40
 LIMIT_NOTATEK = 60
-LIMIT_PROB = 3                      # nieudane wywołania modelu na szkic, potem szkic ląduje w zrobione/ z wpisem w LOG
+LIMIT_PROB = 3                      # złe odpowiedzi modelu na szkic, potem szkic idzie do skrzynka/odrzucone/ z wpisem w LOG
+LIMIT_AWARII = 10                   # nieudane wywołania modelu (czas, sieć, dostawca) przy tym szkicu, potem odrzucone/
+ODRZUCONE = "odrzucone"             # skrzynka/odrzucone/: szkice, których kompilacja nie przyjęła; zostają do ręcznego wglądu
 LIMIT_KONTA = re.compile(r"RateLimit|\b429\b|usage limit", re.I)   # awaria = limit konta modelu: próba się nie liczy
 ZROBIONE_DNI = 30                  # szkice po kompilacji zostają tyle dni (źródła są w zrodla/, decyzje w LOG.md)
 KANDYDATOW = 6
 ROWNOLEGLE = 3                     # wywołań modelu naraz (szkice jednej fali); zapis i tak po kolei, pod jedną blokadą
 KANDYDATOW_LUSTRA = 10              # szkic z lustra pamięci: po 2 na wpis, najwyżej tyle
 PELNA_TRESC_KANDYDATOW = 2
-MAX_ORZECZEN = 20                   # ostatnie orzeczenia z pliku (wszyscy, agent) w prompcie kompilacji
 PODOBNY_TYTUL = 0.75                # Jaccard rdzeni słów tytułu: od tyle „nowa” obok istniejącej notatki to ta sama notatka
 MAX_LINKOW = 8
 KANDYDATOW_FOLDERU = 2             # dodatkowo najbliższe z podmioty/ i user/: fakt o podmiocie aktualizuje jego notatkę
@@ -143,6 +146,14 @@ def bez_ramy(t: str) -> str:
     t = re.sub(r"^\s*\*\*[^\n]*\*\*\s*\n", "", t, count=1)
     return re.split(r"^## Powiązane\s*$", t, maxsplit=1, flags=re.M)[0].strip()
 
+
+
+def _liczba(x) -> int:
+    """Licznik z frontmatteru szkicu; zły zapis (np. `proby: x`) to zero, nie wyjątek zatrzymujący kolejkę."""
+    try:
+        return max(0, int(x or 0))
+    except (TypeError, ValueError):
+        return 0
 
 class Kompilacja:
     def __init__(self, sk, model: Optional[Callable[[str, str], str]], *, limit_szkicow: int = LIMIT_SZKICOW,
@@ -263,16 +274,10 @@ class Kompilacja:
             pliki.append((self._agenci.get(agent) or {}).get("orzeczenia") or f"orzeczenia/{agent}")
         marki = [self.marka(szkic)] if self.marka(szkic) else self.lib.marki_z_orzeczeniami(self.sk)
         pliki += [f"orzeczenia/marki/{m}" for m in marki]
-        linie: List[str] = []
-        for rel in pliki:
-            try:
-                p = self.sk.plik(rel)
-            except ValueError:
-                continue
-            if p.is_file():
-                linie += [l.rstrip() for l in p.read_text(encoding="utf-8", errors="replace").splitlines()
-                          if l.startswith("- ") and " · [" in l][-MAX_ORZECZEN:]
-        return linie
+        # te same linie co w przypomnieniu agenta: bez uchylonych i ich uchyleń, z tym samym limitem
+        lib = self.lib
+        return lib.orzeczenia_w_mocy(self.sk, [(rel, lib.MAX_ORZECZEN_MARKI if rel.startswith("orzeczenia/marki/")
+                                                 else lib.MAX_ORZECZEN) for rel in pliki])[0]
 
     def prompt(self, szkic: dict, kandydaci: List[dict]) -> str:
         marka = self.marka(szkic)
@@ -457,11 +462,21 @@ class Kompilacja:
         """Rdzenie słów (5 pierwszych liter bez ogonków, bez stopsłów): „strona”, „strony”, „stronie” to jedno."""
         return {w[:5] for w in re.findall(r"\w+", self.lib.bez_ogonkow(s).lower()) if len(w) >= 2 and w not in self.lib.STOPSLOWA}
 
+    def cel_kompilacji(self, rel: str) -> bool:
+        """Biała lista notatek, które kompilacja wolno zaktualizować: foldery kompilatora (`FOLDERY_NOTATEK`),
+        `agenci/<agent>/…` i `brands/<marka>/…`. Reszta skarbca (orzeczenia właściciela, `fleet/` z arsenałem i księgą
+        lekcji, tożsamość, briefy, źródła, pliki w korzeniu) nie jest celem, choćby model podał taką ścieżkę: 9.12
+        zakaz był tylko zdaniem w prompcie, a wrogi szkic mógł podmienić plik orzeczeń."""
+        czesci = rel.split("/")
+        if len(czesci) >= 2 and czesci[0] in self.lib.FOLDERY_NOTATEK:
+            return True
+        return len(czesci) >= 3 and czesci[0] in ("agenci", "brands")
+
     def wlasny_format(self, rel: str) -> bool:
         """Plik własnego formatu skilla w `brands/` albo `inspiracje/` (brand kit `BRAND.md`, karta strony): bez `typ`
         we frontmatterze. Pisze go skill skryptem (SCHEMA, zasada 9), więc kompilacja go nie nadpisuje ani nie scala.
         Tak samo tożsamość agenta w `agenci/<agent>/` (`typ: tozsamosc`: kim jest, zasady, mapa, pamięć; pisze zasiew)."""
-        if not rel.startswith(("brands/", "inspiracje/", "agenci/")):
+        if not rel.startswith(("brands/", "inspiracje/", "agenci/", "user/")):   # user/USER.md: dane właściciela z wywiadu
             return False
         try:
             typ = self.sk.wczytaj(rel).fm.get("typ")
@@ -502,7 +517,7 @@ class Kompilacja:
         for p in szkice:                         # od najstarszego: na końcu w `ostatni` zostaje najnowszy
             try:
                 s = self._wczytaj_szkic(p)
-            except OSError:
+            except Exception:           # nieczytelny szkic: przebieg przeniesie go do odrzucone/
                 continue
             if not s.get("agent") or self.lustro_pamieci(s):
                 continue
@@ -601,7 +616,7 @@ class Kompilacja:
         cel = cel[:-3] if cel.endswith(".md") else cel
         # źródła, szkice, archiwum (POZA_WYSZUKIWANIEM) i tożsamość (jarvo/, user/pamięć jarva o tobie: generuje zasiew
         # z repo i pamięci Hermesa; tożsamość innych agentów chroni wlasny_format) to nie cele kompilacji
-        cel_istnieje = bool(cel) and self.sk.istnieje(cel) and not cel.startswith((*lib.POZA_WYSZUKIWANIEM, lib.TOZSAMOSC + "/")) \
+        cel_istnieje = bool(cel) and self.sk.istnieje(cel) and self.cel_kompilacji(cel) \
             and cel not in lib.KOLEJNOSC_TOZSAMOSCI
         # hubów, archiwum briefów (`briefy/`, pisze skrypt briefy.py i Jarvo w tabeli decyzji) i plików własnego formatu
         # (brand kit) nie nadpisujemy; szkic agenta marki zmienia tylko notatki w swoich folderach (foldery_marki)
@@ -712,7 +727,8 @@ class Kompilacja:
                 "utworzono": str(fm.get("utworzono") or ""), "marka": str(fm.get("marka") or ""),
                 "pamiec": str(fm.get("pamiec") or ""),
                 "sygnatury": self.lib.sygnatury(fm),
-                "tagi": list(fm.get("tagi") or []) if isinstance(fm.get("tagi"), list) else [], "proby": int(fm.get("proby") or 0), "fm": fm, "body": body}
+                "tagi": list(fm.get("tagi") or []) if isinstance(fm.get("tagi"), list) else [],
+                "proby": _liczba(fm.get("proby")), "awarie": _liczba(fm.get("awarie")), "fm": fm, "body": body}
 
     def _zrobione(self, p: Path) -> None:
         cel = p.parent / "zrobione" / p.name
@@ -734,9 +750,18 @@ class Kompilacja:
                     pass
         return n
 
-    def _oznacz_probe(self, p: Path, szkic: dict) -> None:
+    def _odrzuc(self, p: Path) -> None:
+        """Szkic, którego kompilacja nie przyjęła, do `skrzynka/odrzucone/`: zostaje na dysku (sprzątanie rusza tylko
+        `zrobione/`), bo 9.12 awaria dostawcy modelu odrzucała szkice do `zrobione/`, skąd znikały po 30 dniach."""
+        cel = p.parent / ODRZUCONE / p.name
+        cel.parent.mkdir(parents=True, exist_ok=True)
+        self.lib.zamien_plik(p, cel)
+
+    def _oznacz_probe(self, p: Path, szkic: dict, pole: str = "proby") -> None:
+        """Licznik `proby` (zła odpowiedź modelu) albo `awarie` (wywołanie padło) w szkicu; zapis daje nowy mtime,
+        więc szkic idzie na koniec kolejki."""
         fm = dict(szkic["fm"])
-        fm["proby"] = szkic["proby"] + 1
+        fm[pole] = szkic[pole] + 1
         p.write_text(self.lib.sklej(fm, szkic["body"]), encoding="utf-8", newline="\n")
 
     # ---- przebieg
@@ -768,7 +793,14 @@ class Kompilacja:
                     if self._dotkniete >= self.limit_notatek:
                         self.raport["pominiete"] += 1
                         continue
-                    szkic = self._wczytaj_szkic(p)
+                    try:
+                        szkic = self._wczytaj_szkic(p)
+                    except Exception as e:          # zepsuty plik szkicu nie zatrzymuje kolejki
+                        if not self.na_sucho:
+                            self._odrzuc(p)
+                        wpisy.append(f"{p.name}: nieczytelny szkic ({type(e).__name__}), przeniesiony do skrzynka/{ODRZUCONE}/")
+                        self.raport["odrzucone"] += 1
+                        continue
                     if p in zastapione:
                         if not self.na_sucho:
                             self._zrobione(p)
@@ -813,9 +845,21 @@ class Kompilacja:
                         if LIMIT_KONTA.search(self._awaria or ""):   # limit konta (429): nie wina szkicu, próba się nie
                             # liczy (2.12: dwa przebiegi w limicie Command Code odrzuciły szkic Hackera o portfelu)
                             wpisy.append(f"{p.name}: limit konta modelu, szkic czeka bez zmiany licznika prób")
+                        elif self._awaria:           # wywołanie padło (czas, sieć, dostawca): nie zła odpowiedź na
+                            # szkic, więc licznik prób stoi; osobny licznik awarii chroni kolejkę przed szkicem, przy
+                            # którym model pada za każdym razem
+                            if szkic["awarie"] + 1 >= LIMIT_AWARII:
+                                self._odrzuc(p)
+                                wpisy.append(f"{p.name}: odłożony po {LIMIT_AWARII} nieudanych wywołaniach modelu "
+                                             f"(zostaje w skrzynka/{ODRZUCONE}/)")
+                            else:
+                                self._oznacz_probe(p, szkic, "awarie")
+                                wpisy.append(f"{p.name}: wywołanie modelu padło ({szkic['awarie'] + 1}. raz), szkic czeka "
+                                             "bez zmiany licznika prób")
                         elif szkic["proby"] + 1 >= LIMIT_PROB:
-                            self._zrobione(p)
-                            wpisy.append(f"{p.name}: odrzucony po {LIMIT_PROB} nieudanych próbach modelu")
+                            self._odrzuc(p)
+                            wpisy.append(f"{p.name}: odrzucony po {LIMIT_PROB} nieudanych próbach modelu "
+                                         f"(zostaje w skrzynka/{ODRZUCONE}/)")
                         else:
                             self._oznacz_probe(p, szkic)
                             wpisy.append(f"{p.name}: błąd modelu (próba {szkic['proby'] + 1}), szkic czeka")

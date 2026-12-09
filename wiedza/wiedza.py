@@ -49,6 +49,7 @@ import json
 import math
 import operator
 import os
+import threading
 import re
 import shutil
 import sqlite3
@@ -989,7 +990,8 @@ class Skarbiec:
     def zapisz_plik(self, rel: str, text: str) -> Path:
         p = self.plik(rel)
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + ".tmp")
+        # własny plik tymczasowy na proces i wątek: dwa zapisy tej samej notatki naraz nie zderzają się na `.tmp`
+        tmp = p.with_name(f"{p.name}.{os.getpid()}-{threading.get_ident()}.tmp")
         tmp.write_text(text, encoding="utf-8", newline="\n")      # LF także na Windows (Obsidian, git, sumy)
         zamien_plik(tmp, p)
         return p
@@ -3198,6 +3200,89 @@ def zapisz_szkic(sk: Skarbiec, typ: str, tytul: str, tresc: str, zrodlo: str, ag
     return rel
 
 
+MAX_ORZECZEN = 60                     # obowiązujące linie z pliku agenta i z `wszyscy` (każdy osobno, ostatnie linie)
+MAX_ORZECZEN_MARKI = 30               # z każdego pliku orzeczenia/marki/<marka>
+ZAMEK_ORZECZEN = "wiedza-orzeczenia.zamek"
+ZRODLO_ORZECZENIA_RE = re.compile(r"\s*\(źródło: .*\)\s*$")
+LINIA_ORZECZENIA_RE = re.compile(r"^- (\d{4}-\d{2}-\d{2}) · \[[^\]]*\] (.*)$")
+# Uchylenie to zwykła linia orzeczenia, która mówi „uchyl…” i wskazuje starą linię datą i cytowanym początkiem jej
+# treści, np. „Orzeczenie z 2026-11-14 „W wynikach Enigmy nie raportuj…” jest uchylone” (orzeczenia/marki/enigmalabz).
+UCHYLENIE_RE = re.compile(r"\buchyl", re.I)
+CEL_UCHYLENIA_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[^„\"]{0,40}[„\"]([^”\"]{6,})[”\"]")
+
+
+def linie_orzeczen(sk: "Skarbiec", rel: str) -> list[str]:
+    """Datowane linie orzeczeń z pliku `rel` (bez `.md`), w kolejności zapisu; brak pliku = pusta lista."""
+    try:
+        p = sk.plik(rel)
+    except ValueError:
+        return []
+    if not p.is_file():
+        return []
+    return [l.rstrip() for l in p.read_text(encoding="utf-8", errors="replace").splitlines() if l.startswith("- ") and " · [" in l]
+
+
+def uchylenia_orzeczen(linie: list[str]) -> dict[str, list[str]]:
+    """Linia uchylająca → linie, które uchyla (ta sama data, treść zawiera cytowany początek). Uchylenie, które nie
+    trafia w żadną linię (literówka w cytacie), nie jest tu liczone i zostaje w prompcie jak zwykłe orzeczenie."""
+    rdzen = lambda t: " ".join(re.findall(r"\w+", bez_ogonkow(t)))        # noqa: E731
+    rozbite = []
+    for l in linie:
+        m = LINIA_ORZECZENIA_RE.match(ZRODLO_ORZECZENIA_RE.sub("", l))
+        rozbite.append((l, m.group(1), m.group(2)) if m else (l, "", ""))
+    wynik: dict[str, list[str]] = {}
+    for l, _data, tresc in rozbite:
+        if not UCHYLENIE_RE.search(tresc):
+            continue
+        cele: list[str] = []
+        for data_celu, cytat in CEL_UCHYLENIA_RE.findall(tresc):
+            r = rdzen(cytat)
+            cele += [k for k, d, t in rozbite if k != l and k not in cele and d == data_celu and r and r in rdzen(t)]
+        if cele:
+            wynik[l] = cele
+    return wynik
+
+
+def orzeczenia_w_mocy(sk: "Skarbiec", pliki: list[tuple]) -> tuple[list[str], dict[str, list[str]], dict[str, int]]:
+    """Jedno źródło dla przypomnienia przed turą i dla kompilacji: (obowiązujące linie, uchylenia: linia uchylająca →
+    uchylone linie, pominięte: plik → ile obowiązujących linii nie zmieściło się w limicie) z plików `[(rel, limit), …]`.
+    Uchylone linie i ich uchylenia odpadają przed limitem (cel i uchylenie mogą leżeć w różnych plikach), więc limit
+    liczy tylko obowiązujące. Linia ponad limit to korekta właściciela, która przestała działać: `pominięte` idzie do
+    logu i do kontroli stanu, żeby nie ginęła po cichu (9.12: przy limicie 20 trzy orzeczenia Jarva nie dochodziły)."""
+    z_plikow = [(rel, linie_orzeczen(sk, rel), limit) for rel, limit in pliki]
+    uchylenia = uchylenia_orzeczen([l for _rel, linie, _ in z_plikow for l in linie])
+    odpada = set(uchylenia) | {c for cele in uchylenia.values() for c in cele}
+    wynik: list[str] = []
+    pominiete: dict[str, int] = {}
+    for rel, linie, limit in z_plikow:
+        w_mocy = [l for l in linie if l not in odpada]
+        if len(w_mocy) > limit:
+            pominiete[rel] = len(w_mocy) - limit
+        wynik += w_mocy[-limit:]
+    return wynik, uchylenia, pominiete
+
+
+def adresat_orzeczenia(sk: "Skarbiec", kogo: str) -> tuple[str, str]:
+    """(plik orzeczeń, etykieta linii) dla adresata: `wszyscy`, agent (pełna nazwa profilu, krótka nazwa albo nazwa jego
+    pliku orzeczeń) albo `marki/<marka>`. Inny adresat to błąd: plik `orzeczenia/flota` nikt by nie czytał, a agent
+    potwierdzałby zapis. Skarbiec bez zasiewu floty (brak `wiedza-agenci.json`) przyjmuje każdą nazwę."""
+    kogo = kogo.strip().lower()
+    if kogo.startswith("marki/"):
+        return "orzeczenia/marki/" + nazwa_pliku(kogo[6:]).replace(" ", "-"), kogo[6:]
+    try:
+        meta = json.loads((sk.stan / "wiedza-agenci.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = {}
+    wpis = meta.get(kogo) or next((m for m in meta.values() if isinstance(m, dict) and kogo in (
+        str(m.get("short") or "").lower(), str(m.get("orzeczenia") or "").rsplit("/", 1)[-1])), None)
+    if wpis and wpis.get("orzeczenia"):        # pełna nazwa profilu (jarvo-web) → plik po krótkiej nazwie
+        return wpis["orzeczenia"], str(wpis.get("short") or kogo).lower()
+    if kogo == "wszyscy" or not meta:
+        return "orzeczenia/" + nazwa_pliku(kogo).replace(" ", "-"), kogo
+    znani = sorted({str(m.get("short") or "").lower() for m in meta.values() if isinstance(m, dict)} - {""})
+    raise ValueError(f"nieznany adresat orzeczenia „{kogo}”; wybierz: wszyscy, {', '.join(znani)} albo marki/<marka>")
+
+
 def dodaj_orzeczenie(sk: Skarbiec, kogo: str, tresc: str, zrodlo: str) -> str:
     tresc = " ".join(tresc.split())
     if not tresc or len(tresc) > 400:
@@ -3205,30 +3290,20 @@ def dodaj_orzeczenie(sk: Skarbiec, kogo: str, tresc: str, zrodlo: str) -> str:
     sekret = zawiera_sekret(tresc)
     if sekret:
         raise ValueError(f"orzeczenie zawiera sekret ({sekret})")
-    kogo = kogo.strip().lower()
-    if kogo.startswith("marki/"):
-        rel, etykieta = "orzeczenia/marki/" + nazwa_pliku(kogo[6:]).replace(" ", "-"), kogo[6:]
-    else:
-        meta = {}
-        try:
-            meta = json.loads((sk.stan / "wiedza-agenci.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            pass
-        if kogo in meta:                       # pełna nazwa profilu (jarvo-web) → plik po krótkiej nazwie
-            rel, etykieta = meta[kogo]["orzeczenia"], meta[kogo]["short"].lower()
-        else:
-            rel, etykieta = "orzeczenia/" + nazwa_pliku(kogo).replace(" ", "-"), kogo
-    if not sk.istnieje(rel):
-        sk.zapisz_plik(rel, sklej(_hub_frontmatter("orzeczenia", "człowiek"),
-                                  f"# Orzeczenia: {etykieta}\n\n**Korekty od użytkownika, jedna datowana linia każda.**\n\n"
-                                  f"## Powiązane\n- hub: [[orzeczenia/_hub-orzeczenia|Orzeczenia]]\n\n## Linie\n"))
+    rel, etykieta = adresat_orzeczenia(sk, kogo)
     linia = f"- {dzis()} · [{etykieta}] {tresc.rstrip('.')}. (źródło: {' '.join(zrodlo.split()) or 'człowiek'})"
-    p = sk.plik(rel)
-    text = p.read_text(encoding="utf-8")
-    fm, body = podziel(text)
-    fm["zmieniono"] = dzis()
-    sk.zapisz_plik(rel, sklej(fm, body.rstrip("\n") + "\n" + linia + "\n"))
-    sk.dopisz_log("orzeczenie", f"{rel}: {tresc[:80]}")
+    # odczyt, dopisanie i zapis pod jednym zamkiem: panel i agent (albo dwie sesje) naraz nie gubią sobie linii
+    with zamek_pliku(sk.stan / ZAMEK_ORZECZEN, 10.0) as wzieta:
+        if not wzieta:
+            raise ValueError("plik orzeczeń zajęty przez inny zapis, orzeczenie niezapisane: ponów")
+        if not sk.istnieje(rel):
+            sk.zapisz_plik(rel, sklej(_hub_frontmatter("orzeczenia", "człowiek"),
+                                      f"# Orzeczenia: {etykieta}\n\n**Korekty od użytkownika, jedna datowana linia każda.**\n\n"
+                                      f"## Powiązane\n- hub: [[orzeczenia/_hub-orzeczenia|Orzeczenia]]\n\n## Linie\n"))
+        fm, body = podziel(sk.plik(rel).read_text(encoding="utf-8"))
+        fm["zmieniono"] = dzis()
+        sk.zapisz_plik(rel, sklej(fm, body.rstrip("\n") + "\n" + linia + "\n"))
+        sk.dopisz_log("orzeczenie", f"{rel}: {tresc[:80]}")
     sk.punkt_zapisu(f"orzeczenie: {etykieta}")
     return linia
 
@@ -3405,6 +3480,7 @@ def status(sk: Skarbiec, ix: Indeks) -> dict:
     for r in ix.notatki():
         wg_folderu[r["folder"] or "/"] = wg_folderu.get(r["folder"] or "/", 0) + 1
     szkice = len(list((sk.root / "skrzynka").glob("*.md"))) if (sk.root / "skrzynka").is_dir() else 0
+    odrzucone = len(list((sk.root / "skrzynka" / "odrzucone").glob("*.md")))      # kompilacja ich nie przyjęła (LOG.md)
     log = sk.root / "LOG.md"
     ostatni = ""
     if log.exists():
@@ -3418,6 +3494,7 @@ def status(sk: Skarbiec, ix: Indeks) -> dict:
             return {}
     komp = z_json("wiedza-kompilacja.json")
     return {"skarbiec": sk.root.as_posix(), "indeks": (sk.stan / "wiedza.db").as_posix(), "wg_folderu": wg_folderu, "szkice": szkice,
+            "odrzucone": odrzucone,
             "linki": ix.db.execute("SELECT COUNT(*) FROM linki WHERE rozwiazany = 1").fetchone()[0],
             "git": (sk.root / ".git").exists(), "ostatni_wpis": ostatni,
             "kompilacja": {"ostatnia": komp.get("ostatnia") or 0, "data": komp.get("data") or "",
@@ -3637,7 +3714,7 @@ def main(argv: list[str] | None = None) -> int:
             if a.json:
                 print(json.dumps(r, ensure_ascii=False, indent=1))
             else:
-                print(f"skarbiec: {r['skarbiec']} · notatek: {sum(r['wg_folderu'].values())} · linków: {r['linki']} · szkiców: {r['szkice']} · git: {'tak' if r['git'] else 'nie'} · ostatni wpis: {r['ostatni_wpis'] or '-'}")
+                print(f"skarbiec: {r['skarbiec']} · notatek: {sum(r['wg_folderu'].values())} · linków: {r['linki']} · szkiców: {r['szkice']} · odrzuconych: {r['odrzucone']} · git: {'tak' if r['git'] else 'nie'} · ostatni wpis: {r['ostatni_wpis'] or '-'}")
                 for f, n in sorted(r["wg_folderu"].items()):
                     print(f"  {f:12} {n}")
                 wek = r["wektory"]

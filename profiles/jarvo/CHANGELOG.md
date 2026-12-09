@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Rozmowa, w której użyłeś ekranu albo telefonu, też daje wyciąg do skarbca: z tury z ekranem idą tylko słowa właściciela, pozostałe tury w całości.
+- Orzeczenia właściciela dochodzą wszystkie (limit 60 obowiązujących linii na plik, przekroczenie widać w logu i w kontroli stanu), kompilacja pomija uchylone, a `wiedza_orzeczenie` przyjmuje tylko znanego adresata.
+- Kompilacja pamięci aktualizuje tylko notatki w folderach kompilatora, u agentów i w markach (orzeczenia, arsenał, księga lekcji i `user/USER.md` są chronione kodem); awaria dostawcy modelu nie zabiera szkicowi próby, a szkice nieprzyjęte zostają w `skrzynka/odrzucone/`.
 - Gdy historia rozmowy nie mieści się w oknie wybranego modelu, panel pisze „Streszcza historię rozmowy”, a błąd takiej tury mówi po polsku, ile tokenów ma rozmowa, ile okno modelu i co zrobić.
 - Wiadomość `jarvo oddaj` dochodzi do właściciela z każdego miejsca wywołania terminala (także po innym poleceniu i przed następnym), sama treść bez reszty poleceń.
 - Przeglądarka Komputera Jarva działa na Linuksie we własnej jednostce systemd z limitem CPU: strony najwyżej 1,5 rdzenia, proces główny pół rdzenia, zwykłe pierwszeństwo.

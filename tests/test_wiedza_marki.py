@@ -343,3 +343,55 @@ def test_kompilacja_marka_z_agenta_gdy_szkic_jej_nie_ma(skarbiec, monkeypatch):
     r = k.Kompilacja(sk, model).uruchom()
     assert r["notatki"] == ["brands/sklep/grupy fb rano"]
     assert not (sk.root / "pojecia/grupy fb rano.md").exists()
+
+
+def test_orzeczenie_ponad_limit_nie_ginie_po_cichu_a_uchylone_nie_ida_do_kompilacji(skarbiec, caplog):
+    """9.12: plik orzeczeń Jarva miał 23 obowiązujące linie przy limicie 20 i trzy korekty właściciela (m.in. „konto
+    dla JARO zakładasz od razu”) nie dochodziły do agenta bez żadnego śladu. Limit 60 mieści wszystko, co dziś jest,
+    a linia ponad limit jest zgłaszana (`pominiete`, ostrzeżenie w logu). Kompilacja dostaje te same linie co agent:
+    bez uchylonych i bez ich uchyleń."""
+    _root, sk = skarbiec
+    for i in range(23):
+        w.dodaj_orzeczenie(sk, "wszyscy", f"Zasada numer {i} dla całej floty", "rozmowa")
+    w.dodaj_orzeczenie(sk, "wszyscy", "Orzeczenie z 2026-11-14 „Zasada numer 3 dla całej floty” jest uchylone", "rozmowa")
+    linie, uchylenia, pominiete = w.orzeczenia_w_mocy(sk, [("orzeczenia/wszyscy", w.MAX_ORZECZEN)])
+    assert len(linie) == 22 + _zasiane(sk) and not pominiete and len(uchylenia) == 1
+    assert any("Zasada numer 0 " in l for l in linie) and not any("numer 3 " in l for l in linie)
+    _, _, pominiete = w.orzeczenia_w_mocy(sk, [("orzeczenia/wszyscy", 20)])
+    assert pominiete == {"orzeczenia/wszyscy": 2 + _zasiane(sk)}
+    import logging
+    with caplog.at_level(logging.WARNING):
+        pl.orzeczenia_obowiazujace(sk, [("orzeczenia/wszyscy", 20)])
+    assert "najstarsze nie idą do promptu" in caplog.text
+    do_kompilacji = k.Kompilacja(sk, lambda s, u: "{}").orzeczenia({"agent": ""})
+    assert any("Zasada numer 0 " in l for l in do_kompilacji) and not any("numer 3 " in l for l in do_kompilacji)
+    assert not any("jest uchylone" in l for l in do_kompilacji)
+
+
+def _zasiane(sk) -> int:
+    """Linie, które zasiew sam wpisuje do `orzeczenia/wszyscy` (zwykle zero)."""
+    return sum(1 for l in w.linie_orzeczen(sk, "orzeczenia/wszyscy") if "Zasada numer" not in l and "uchylone" not in l)
+
+
+def test_orzeczenie_tylko_do_znanego_adresata_i_bez_gubienia_linii(skarbiec):
+    """9.12 (audyt): adresat spoza floty (np. „flota”) tworzył plik, którego nikt nie czyta, a agent potwierdzał zapis;
+    dwa zapisy naraz gubiły linię (odczyt, dopisanie i zapis bez zamka, wspólny plik `.tmp`)."""
+    _root, sk = skarbiec
+    with pytest.raises(ValueError, match="nieznany adresat"):
+        w.dodaj_orzeczenie(sk, "flota", "Zawsze pisz po polsku", "rozmowa")
+    assert not (sk.root / "orzeczenia/flota.md").exists()
+    assert w.adresat_orzeczenia(sk, "jarvo-sklep")[0] == w.adresat_orzeczenia(sk, "Sklep")[0]      # pełna i krótka nazwa
+    import threading
+    bledy = []
+
+    def pisz(n):
+        try:
+            w.dodaj_orzeczenie(sk, "wszyscy", f"Równoległa zasada {n} dla floty", "rozmowa")
+        except Exception as e:                   # noqa: BLE001
+            bledy.append(e)
+    watki = [threading.Thread(target=pisz, args=(n,)) for n in range(8)]
+    [t.start() for t in watki]
+    [t.join() for t in watki]
+    linie = w.linie_orzeczen(sk, "orzeczenia/wszyscy")
+    assert not bledy and all(any(f"Równoległa zasada {n} " in l for l in linie) for n in range(8)), (bledy, linie)
+    assert not list((sk.root / "orzeczenia").glob("*.tmp"))

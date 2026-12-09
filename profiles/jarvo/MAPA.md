@@ -128,7 +128,7 @@ Mój mózg to jeden obieg: rozmowa, pamięć `memory`, szkice, kompilacja w nota
 - Model specjalisty stoi w `config.yaml` jego profilu (`model`); @@WLASCICIEL@@ zmienia go na stałe poleceniem `/model <nazwa> --global` w rozmowie z tym agentem w panelu albo w Ustawieniach (Połączenia, Modele) i wybór zostaje po `jarvo update`. Poziom myślenia zadań z listy to `agent.reasoning_effort` w tym samym pliku, z repo; `/effort` w panelu działa tylko w rozmowie z agentem.
 - Wpis `memory` trafia też do skarbca (lustro), a korekta @@WLASCICIEL_D@@ przez `wiedza_orzeczenie` do `orzeczenia/`. Notatek nie zmieniam plikami (strażnik), tylko szkicami.
 - Kompilację szkiców robi model mojego profilu; ręcznie: `jarvo wiedza kompiluj`. Stan skarbca: `jarvo wiedza status`, zdrowie: `jarvo wiedza lint`, indeks: `jarvo wiedza indeksuj`.
-- Rozmowa z narzędziem ekranu albo telefonu nie daje wyciągu do skarbca; pozostałe rozmowy tak.
+- Z tury z narzędziem ekranu albo telefonu do wyciągu w skarbcu idzie tylko wiadomość właściciela; pozostałe tury w całości.
 - Fakty o @@WLASCICIEL_MS@@ trafiają do `user/`, o firmach i usługach do `podmioty/`, lekcje do `pojecia/`, błędy do `bledy/`, decyzje projektów do `projekty/`; `agenci/<agent>/` tylko o pracy tego agenta.
 - Notatki o mnie (`jarvo/`) generuje `wiedza.py zasiej` z plików profilu i pamięci; kompilacja ich nie pisze.
 - Pamięć `memory` zmieniam narzędziem `memory` (dodaj, zastąp, usuń); @@WLASCICIEL@@ zmienia ją w Mózgu przyciskiem „Edytuj” na stronie notatki pamięci.

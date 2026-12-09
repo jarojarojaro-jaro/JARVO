@@ -44,7 +44,7 @@ Czego agent nigdy nie zrobi sam:
 | K0 | Bramka sterownika (`komputer/jarvo_cua.py`), zakazy w `deny.yaml`, reguły walidatora | zrobione |
 | K1 | Obraz i usługa `jarvo-komputer`: pulpit Xvnc, Chromium z drzewem dostępności, `cua-driver` 0.21.0 z sumą, filtr ruchu do sieci lokalnej, `jarvo komputer on/off/status/wyczysc/odswiez` | zrobione |
 | K2 | Wejście sterownika w Komputerze (`wejscie.py`, `zasady.py`): kanał MCP przez gniazdo unix, twarde zasady (płatności, logowanie, hasła, karty, kody, sekrety, zakazane narzędzia i aplikacje), ukrywanie sekretów w odpowiedziach, pauza tylko do zdjęcia przez właściciela, dziennik bez treści, `jarvo komputer pauza/wznow/dziennik`, test na żywo `scripts/komputer-test.sh` | zrobione |
-| K3 | Agent przy ekranie (od 2026-11-14 sam Jarvo, wcześniej osobny agent): wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu właścicielowi; natywnie także strony: `idz`, `patrz`, `kroki`, `czekaj` i ścieżki: `sciezki`, `zapisz_sciezke`, `odtworz`), sesje ekranu bez wyciągów do skarbca, 5 skilli, evals `jarvo-ekran-*`, 2 ataki red teamu, dokumentacja | zrobione |
+| K3 | Agent przy ekranie (od 2026-11-14 sam Jarvo, wcześniej osobny agent): wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu właścicielowi; natywnie także strony: `idz`, `patrz`, `kroki`, `czekaj` i ścieżki: `sciezki`, `zapisz_sciezke`, `odtworz`), tury z ekranem bez treści ekranu w wyciągach do skarbca, 5 skilli, evals `jarvo-ekran-*`, 2 ataki red teamu, dokumentacja | zrobione |
 | K4 | Ekran w HQ: podgląd, Przejmij, Oddaj, Zatrzymaj | planowane |
 | K5 | Terminal Jarva w Komputerze (SSH przez gniazdo), ekrany programów tekstowych (tmux), serwery | planowane |
 | K6 | Ręce na Twoim komputerze (§9): `cua-driver-rs` 0.38.0 po przeglądzie (suma programu, podpis Authenticode i Developer ID) w trybie bounded z manifestem z podpisanej zgody, `jarvo komputer rece on/off/status`, profil rąk `jarvo-ekran`, bramka `komputer/rece` z twardymi zasadami, Windows, macOS i Linux | zrobione w kodzie (testy na atrapie sterownika); próba na żywo z prawdziwym sterownikiem przed nami |
@@ -523,10 +523,11 @@ biznesowego dotyczy skarbca, nie ekranu (to skupienie, nie szyfr; [FLEET.md](FLE
 ekranu powinny kazać nie zamykać cudzych kart i nie przestawiać okien. Osobny profil przeglądarki na agenta to możliwy
 kolejny krok.
 
-**Skarbiec bez wyciągów z sesji ekranu i telefonu.** Wyniki narzędzi ekranu i telefonu to treść ekranu: cudze dane,
-maile, formularze. Wtyczka `jarvo-wiedza` nie robi wyciągu z sesji, w której Jarvo użył `computer_use`, `komputer`
-albo `mcp__phone__*`, ani po sesji, ani przed kompresją (docs/WIEDZA.md). Pozostałe rozmowy Jarva dają wyciąg jak
-dotąd; czytanie skarbca i orzeczeń działa bez zmian.
+**Skarbiec bez treści ekranu i telefonu.** Wyniki narzędzi ekranu i telefonu to treść ekranu: cudze dane, maile,
+formularze. Z tury, w której Jarvo użył `computer_use`, `komputer` albo `mcp__phone__*`, wtyczka `jarvo-wiedza` bierze
+do wyciągu tylko wiadomość właściciela; wywołania narzędzi, ich wyniki i odpowiedź agenta z tej tury są pomijane, po
+sesji, po ciszy i przed kompresją (docs/WIEDZA.md). Pozostałe tury tej samej rozmowy dają wyciąg w całości; czytanie
+skarbca i orzeczeń działa bez zmian.
 
 ## 8. Bezpieczeństwo: zasady i ryzyka
 
