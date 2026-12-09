@@ -248,8 +248,8 @@ function ReaktorBok({ model = "", watek = "" }) {
   if (!d) {
     return html`<aside class="j-reaktor" aria-label="REACTOR">${gora}
       <section class="j-r-sek j-r-llm"><h3>${znak}<small title=${model}>${model}</small></h3>
-        <p class="j-r-uwaga">${L("Serwer GPU nie odpowiada (wyłączony albo brak tunelu). Sprawdzam co 15 s.",
-          "The GPU server does not answer (off or no tunnel). Checking every 15 s.")}</p></section></aside>`;
+        <p class="j-r-uwaga">${L("REACTOR nie ma pomiarów: serwer pomiarów Enigma nie odpowiada (wyłączony albo brak tunelu). Rozmowa z modelem na tym komputerze działa bez niego. Sprawdzam co 15 s.",
+          "REACTOR has no measurements: the Enigma metrics server does not answer (off or no tunnel). Chatting with a model on this computer works without it. Checking every 15 s.")}</p></section></aside>`;
   }
   const vram = g.vram_total ? g.vram_used / g.vram_total : 0, ram = c.mem_total ? c.mem_used / c.mem_total : 0;
   const moc = g.cap ? (g.power || 0) / g.cap : 0;

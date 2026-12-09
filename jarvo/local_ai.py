@@ -67,10 +67,33 @@ def wpis(d: dict, lista: dict[str, dict] | None = None) -> dict:
     return w
 
 
+def model_zapasowy(u: Uklad, d: dict, lista: dict[str, dict] | None = None) -> str:
+    """Model Local AI do listy zapasowych Hermesa: pierwszy z `lista`, zapamiętany w ustawieniu (`model`) albo nazwa
+    z polecenia zainstalowanego serwera (`--alias` w `<stan>/llama-server.json`); pusty, gdy nie wiadomo."""
+    if lista:
+        return next(iter(lista))
+    if d.get("model"):
+        return str(d["model"])
+    argv = (srodowisko.wczytaj_json(u.stan / "llama-server.json") or {}).get("argv")
+    if isinstance(argv, list) and "--alias" in argv[:-1]:
+        return str(argv[argv.index("--alias") + 1])
+    return ""
+
+
+def zapasowy(u: Uklad, d: dict, lista: dict[str, dict] | None = None) -> dict:
+    """Klucz listy `fallback_providers` profili: włączony Local AI z modelem stoi na końcu listy zapasowych, więc gdy
+    główny dostawca nie jest zalogowany, Hermes odpowiada modelem na tym komputerze i przyjmuje rozmowę, w której
+    właściciel wybrał model lokalny (9.12 na Macu właściciela: główny ChatGPT bez logowania, wybrany MiniCPM5,
+    a każda tura kończyła się „No Codex credentials stored”, bo Hermes sprawdza głównego dostawcę przed każdą turą).
+    Wyłączony albo bez modelu: wpis znika."""
+    model = model_zapasowy(u, d, lista) if d.get("wlaczony") else ""
+    return {"fallback_providers+": [{"provider": KLUCZ, "model": model}]} if model else {"fallback_providers-": [KLUCZ]}
+
+
 def klucze(u: Uklad) -> dict:
     """Klucze wszystkich profili dla flota.ustawienia_profili: {} bez ustawienia (instalacja bez Local AI)."""
     d = ustawienie(u)
-    return {f"providers.{KLUCZ}": wpis(d)} if d else {}
+    return {f"providers.{KLUCZ}": wpis(d), **zapasowy(u, d)} if d else {}
 
 
 def polecenie_status(u: Uklad, a, _reszta, _ot) -> int:
@@ -91,10 +114,13 @@ def _zapisz(u: Uklad, d: dict, lista: dict[str, dict] | None = None, *, domyslny
     `model.provider=local-ai` i `model.default=<pierwszy model>`."""
     from . import przenosne, telefon
     u.stan.mkdir(parents=True, exist_ok=True)
+    model = model_zapasowy(u, d, lista)
+    if model:
+        d = {**d, "model": model}                 # do listy zapasowych także wtedy, gdy serwer akurat nie odpowiada
     przenosne.zapisz_atomowo(u.stan / PLIK, json.dumps(d, ensure_ascii=False, indent=2) + "\n")
     agenci = sorted(p.parent.name for p in (u.dane / "profiles").glob("*/config.yaml"))
     w = wpis(d, lista)
-    zmiany_agenta: dict[str, object] = {f"providers.{KLUCZ}": w}
+    zmiany_agenta: dict[str, object] = {f"providers.{KLUCZ}": w, **zapasowy(u, d, lista)}
     if domyslny and lista:
         pierwszy = next(iter(lista))
         zmiany_agenta["model.provider"] = KLUCZ

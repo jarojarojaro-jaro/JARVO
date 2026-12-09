@@ -374,7 +374,7 @@ def blad_serwera_lokalnego(surowy: str = "", dostawca: str = "local-ai", *, mode
     return out
 
 
-def blad_braku_logowania(dostawca: str = "", sposob: str = "oauth", *, szczegoly: str = "") -> dict:
+def blad_braku_logowania(dostawca: str = "", sposob: str = "oauth", *, szczegoly: str = "", glowny: bool = False) -> dict:
     """Błąd `brak_logowania` w jednym zdaniu po polsku i angielsku (bez wiszenia w `czeka_na_ture`). Dostawca na
     tym komputerze nie ma logowania: dla niego błąd serwera lokalnego (blad_serwera_lokalnego)."""
     if czy_lokalny(dostawca):
@@ -390,6 +390,11 @@ def blad_braku_logowania(dostawca: str = "", sposob: str = "oauth", *, szczegoly
     else:
         pl = f"{nazwa} nie jest zalogowany: zaloguj się w Ustawienia › Model albo wybierz inny model."
         en = f"{nazwa_en} is not signed in: sign in under Settings › Model or pick another model."
+    if glowny:
+        pl = (f"Główny model Jarva ({nazwa}) nie jest zalogowany, a Hermes sprawdza go przed każdą rozmową, także "
+              "z modelem na tym komputerze: zaloguj się w Ustawienia › Model albo ustaw tam model lokalny jako główny.")
+        en = (f"Jarvo's main model ({nazwa_en}) is not signed in, and Hermes checks it before every conversation, even "
+              "with a model on this computer: sign in under Settings › Model or make the local model the main one there.")
     out: dict[str, Any] = {"kod": "brak_logowania", "komunikat": pl, "komunikat_en": en}
     if dostawca:
         out["dostawca"] = str(dostawca).strip().lower()
@@ -407,6 +412,13 @@ def blad_uwierzytelnienia(surowy: str, powod: str | None = None, dostawca: str =
     tekst = str(surowy or "")
     p = str(powod or "").strip().lower()
     if czy_lokalny(dostawca):
+        # 9.12: Hermes sprawdza głównego dostawcę profilu przed każdą turą, także z modelem lokalnym; jego błąd
+        # logowania („No Codex credentials stored”) to nie błąd serwera na tym komputerze
+        glowny = next((kand for kand, wzor in _DOSTAWCA_W_BLEDZIE if wzor.search(tekst)), "") \
+            if _BLAD_LOGOWANIA_RE.search(tekst) else ""
+        if glowny and not czy_lokalny(glowny):
+            return blad_braku_logowania(glowny, "oauth" if glowny in _OAUTH_DOSTAWCY else "klucz", szczegoly=tekst,
+                                        glowny=True)
         if (p in ("auth_error", "credentials", "provider_error", "model_error", "timeout") or not tekst.strip()
                 or any(w.search(tekst) for w in (_BLAD_LOGOWANIA_RE, _LOK_OKNO_RE, _LOK_WCZYTUJE_RE,
                                                  _LOK_BRAK_MODELU_RE, _LOK_POLACZENIE_RE))):

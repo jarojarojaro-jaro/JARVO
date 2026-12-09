@@ -963,3 +963,18 @@ def test_nowa_rozmowa_odrzuca_wylogowanego_dostawce_i_brama_flushes_sse(swiat, m
             return [ev async for ev in kb.zdarzenia("jarvo", "run_1")]
     evy = asyncio.run(_czytaj())
     assert evy == [{"event": "run.failed", "error": "no Codex OAuth token found"}]
+
+
+def test_blad_logowania_glownego_dostawcy_przy_modelu_lokalnym_to_nie_blad_serwera():
+    """9.12, Mac właściciela: tura z modelem lokalnym wróciła z bramy z „Provider authentication failed: No Codex
+    credentials stored” (Hermes sprawdza głównego dostawcę przed każdą turą), a panel napisał „Serwer modelu na tym
+    komputerze zwrócił błąd”. To błąd logowania głównego modelu: mówimy, który i co zrobić; prawdziwe błędy serwera
+    lokalnego zostają błędami serwera."""
+    surowy = ("⚠️ Provider authentication failed: No Codex credentials stored. Run `hermes -p jarvo auth add openai-codex "
+              "--type oauth` to authenticate. Run `hermes -p jarvo model` to re-authenticate.")
+    b = M.przebiegi.blad_uwierzytelnienia(surowy, "auth_error", "local-ai", model="MiniCPM5")
+    assert b["kod"] == "brak_logowania" and "Główny model Jarva (" in b["komunikat"] and "main model" in b["komunikat_en"]
+    assert "Serwer modelu na tym komputerze" not in b["komunikat"]
+    lokalny = M.przebiegi.blad_uwierzytelnienia("APIConnectionError: Connection error. [Errno 61] Connection refused",
+                                                "provider_error", "local-ai", model="MiniCPM5")
+    assert lokalny["kod"].startswith("lokalny_")

@@ -419,6 +419,35 @@ def _bez_sterujacych(x: object, n: int = 120) -> str:
 
 # ---------------------------------------------------------------- instalacja
 
+
+def ustaw_klucze(cfg, klucze: dict) -> bool:
+    """Wpisuje `klucze` (ścieżki z kropkami) do wczytanego config.yaml; True, gdy coś się zmieniło. Klucz listy z `+`
+    na końcu dopisuje wpisy na koniec listy (wpis o tym samym `provider` zastępuje stary), z `-` usuwa wpisy
+    o podanych `provider`."""
+    zmiana = False
+    for klucz, wartosc in sorted(klucze.items()):
+        *sciezka, ostatni = str(klucz).split(".")
+        wezel = cfg
+        for czesc in sciezka:
+            if not isinstance(wezel.get(czesc), dict):
+                wezel[czesc] = {}
+            wezel = wezel[czesc]
+        if ostatni.endswith(("+", "-")):
+            usun = ostatni.endswith("-")
+            ostatni = ostatni[:-1]
+            stara = list(wezel.get(ostatni) or [])
+            kogo = set(wartosc) if usun else {w.get("provider") for w in wartosc if isinstance(w, dict)}
+            wartosc = [e for e in stara if not (isinstance(e, dict) and e.get("provider") in kogo)] \
+                + ([] if usun else list(wartosc))
+            if not wartosc and not stara:
+                continue
+        obecna = wezel.get(ostatni)
+        if json.dumps(obecna, sort_keys=True, default=str) != json.dumps(wartosc, sort_keys=True):
+            wezel[ostatni] = wartosc
+            zmiana = True
+    return zmiana
+
+
 class Flota:
     def __init__(self, a: argparse.Namespace, wypisz: Callable[[str], None] | None = None):
         # bezwzględne: dowiązania i junction wtyczek wskazują cel pełną ścieżką
@@ -872,7 +901,9 @@ class Flota:
 
     def ustaw_klucze_profilu(self, agent: str, config: Path) -> None:
         """Klucze z --ustawienia-profili w config.yaml profilu (po `profile update --force-config`); zapis tylko
-        przy innej wartości, z LF (ruamel zachowuje resztę pliku)."""
+        przy innej wartości, z LF (ruamel zachowuje resztę pliku). Klucz listy z `+` na końcu dopisuje wpisy na koniec
+        listy (wpis o tym samym `provider` zastępuje stary), z `-` usuwa wpisy o podanych `provider`: lista
+        `fallback_providers` zestawu modeli zostaje, a instalacja dokłada do niej swoje (jarvo/local_ai.py)."""
         u = self.ustawienia_profili()
         klucze = {**(u.get("wszystkie") or {}), **((u.get("profile") or {}).get(agent) or {})}
         if not klucze or not config.is_file():
@@ -882,18 +913,7 @@ class Flota:
         cfg = load(config)
         if cfg is None:
             cfg = {}
-        zmiana = False
-        for klucz, wartosc in sorted(klucze.items()):
-            *sciezka, ostatni = str(klucz).split(".")
-            wezel = cfg
-            for czesc in sciezka:
-                if not isinstance(wezel.get(czesc), dict):
-                    wezel[czesc] = {}
-                wezel = wezel[czesc]
-            obecna = wezel.get(ostatni)
-            if json.dumps(obecna, sort_keys=True, default=str) != json.dumps(wartosc, sort_keys=True):
-                wezel[ostatni] = wartosc
-                zmiana = True
+        zmiana = ustaw_klucze(cfg, klucze)
         if zmiana:
             _zapis_yaml_lf(dump)(cfg, config)
             self.log(f"  ustawienia instalacji w profilu {agent}: {', '.join(sorted(klucze))}")
