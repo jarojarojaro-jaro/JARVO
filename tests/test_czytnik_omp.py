@@ -135,8 +135,29 @@ def test_wiadomosc_poleceniem_jarvo_oddaj_jest_na_osi(tmp_path):
     zapisz(p, [msg("a4", "a3", "assistant", [{"type": "toolCall", "id": "c4", "name": "bash", "arguments": {"command": "ls"}}])])
     dalej = {w["id"]: w for w in cz.os_sesji(p)["wpisy"]}
     assert dalej["a3"]["oddane"] is True and dalej["a3"]["tekst"] == "Koniec."
-    assert cz.tekst_oddania("bash", {"command": "echo x && jarvo oddaj y"}) is None             # tylko samo polecenie
     assert cz.tekst_oddania("bash", {"command": 'jarvo oddaj "Jedno zdanie."'}) == "Jedno zdanie."
+
+
+def test_jarvo_oddaj_w_srodku_wywolania_dochodzi_bez_reszty_polecen():
+    """9.12: cztery wiadomości Operatora i jedna Kernela nie doszły do właściciela, bo `jarvo oddaj` stało po innym
+    poleceniu w tym samym wywołaniu (a samo odpowiadało „oddane właścicielowi”); wiadomości z poleceniami PO heredocu
+    dochodziły z „<<EOF” i resztą wywołania. Liczy się każde `jarvo oddaj` na pozycji polecenia, sama treść."""
+    o = lambda polecenie: cz.teksty_oddania("bash", {"command": polecenie})  # noqa: E731
+    assert o("sed -i 's/a/b/' plik; jarvo oddaj <<'EOF'\n**Wgranie 193 na żywo.**\n\n- punkt\nEOF\ncd ~/dev && grep x y") == [
+        "**Wgranie 193 na żywo.**\n\n- punkt"]
+    assert o("jarvo oddaj <<'EOF'\nKontrola zgłosiła czerwone testy.\nEOF\ncd ~/dev/JARVO && gh run view 1") == [
+        "Kontrola zgłosiła czerwone testy."]
+    assert o("ssh host 'ls' && jarvo oddaj \"Pobrane 118 z 232, zostało ok. 20 minut.\"; sleep 5") == [
+        "Pobrane 118 z 232, zostało ok. 20 minut."]
+    assert o("kolejka zamknij 1 \"x\" | tail -1\njarvo oddaj <<EOF\npierwsza\nEOF\nls\njarvo oddaj <<'K'\ndruga\nK") == [
+        "pierwsza", "druga"]
+    assert o("echo x || jarvo oddaj 'dwie\nlinie w cudzysłowie' && ls") == ["dwie\nlinie w cudzysłowie"]
+    # nie na pozycji polecenia: szukanie w plikach, tekst w cudzysłowie, inne narzędzie
+    for nie in ("grep -n 'jarvo oddaj' plik.py", "echo \"napisz: jarvo oddaj tekst\"", "man jarvo oddaj", "jarvo oddaj",
+                "jarvo oddajemy cos"):
+        assert o(nie) == [], nie
+    assert cz.teksty_oddania("eval", {"command": "jarvo oddaj x"}) == [] and cz.tekst_oddania("bash", {"command": "ls"}) is None
+    assert cz.tekst_oddania("bash", {"command": "jarvo oddaj a; jarvo oddaj b"}) == "a\n\nb"
 
 
 def test_przyrostowo_i_kompresja_bez_mutacji(tmp_path):

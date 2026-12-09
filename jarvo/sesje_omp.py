@@ -1937,7 +1937,8 @@ def polecenie_przed_restartem(u: Uklad, _a, _reszta, _ot) -> int:
 
 def polecenie_oddaj(_u: Uklad, a, reszta, _ot) -> int:
     """`jarvo oddaj`: wiadomość agenta sesji omp do właściciela w trakcie tury. Treść niesie samo wywołanie (skrzynka
-    i panel czytają ją z polecenia narzędzia), a polecenie tylko potwierdza, że tekst nie jest pusty."""
+    i panel czytają ją z polecenia narzędzia `bash`, czytnik_omp.teksty_oddania: każde `jarvo oddaj` na pozycji
+    polecenia), a polecenie tylko potwierdza, że tekst nie jest pusty."""
     tekst = " ".join([*(a.tekst or []), *reszta]).strip() or ("" if sys.stdin.isatty() else sys.stdin.read().strip())
     if not tekst:
         print("jarvo oddaj: brak tekstu (podaj go po poleceniu albo przez <<'EOF')", file=sys.stderr)

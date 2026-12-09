@@ -56,8 +56,11 @@ _LINKI = re.compile(r"\n\n" + re.escape(ZNACZNIK_LINKOW) + r"\n.*?(?=\n\(załąc
 # Wiadomość do właściciela w trakcie tury poleceniem `jarvo oddaj` (narzędzie bash): model Fable zapisuje tekst pisany
 # przed wywołaniem narzędzia jako rozumowanie (9.12: z 46 tekstów do właściciela w sesji Operatora 45 stało w blokach
 # `thinking`, więc nie doszło), a wywołanie narzędzia jest w pliku sesji zawsze. Treść: heredoc albo argumenty.
-_ODDAJ = re.compile(r"\A\s*jarvo\s+oddaj\b[ \t]*(?:<<-?[ \t]*(?P<c>['\"]?)(?P<z>\w+)(?P=c)[ \t]*\n(?P<h>.*?)\n[ \t]*(?P=z)\s*\Z"
-                    r"|(?P<a>\S.*)\Z)", re.S)
+# `jarvo oddaj` na pozycji polecenia: początek wywołania, nowa linia albo po `;`, `&&`, `||` (9.12: wiadomość po innym
+# poleceniu w tym samym wywołaniu przepadała, a z poleceniami po niej dochodziła z „<<EOF” i resztą wywołania)
+_ODDAJ_START = r"(?:\A|(?<=\n)|(?<=;)|(?<=&&)|(?<=\|\|))[ \t]*jarvo[ \t]+oddaj\b[ \t]*"
+_ODDAJ = re.compile(_ODDAJ_START + r"(?:<<-?[ \t]*(?P<c>['\"]?)(?P<z>\w+)(?P=c)[ \t]*\n(?P<h>.*?)\n[ \t]*(?P=z)[ \t]*(?=\n|\Z)"
+                    r"|(?P<a>[^\s<].*))", re.S)
 _PAMIEC: dict[str, dict] = {}
 _SZCZEGOLY: dict[tuple, dict] = {}            # gotowe kroki (z wynikiem): (plik, ino, wpis, wywołanie) → szczegóły
 SZCZEGOLY_PAMIEC = 64
@@ -172,22 +175,56 @@ def argumenty_urzadzenia(nazwa: str, args) -> dict | None:
     return out
 
 
-def tekst_oddania(nazwa: str, argumenty) -> str | None:
-    """Tekst wiadomości do właściciela z wywołania `bash` z poleceniem `jarvo oddaj` (heredoc albo argumenty w
-    cudzysłowie); None dla każdego innego wywołania."""
-    if nazwa != "bash" or not isinstance(argumenty, dict):
-        return None
-    m = _ODDAJ.match(str(argumenty.get("command") or ""))
-    if not m:
-        return None
-    if m["h"] is not None:
-        return m["h"].strip() or None
+def _argument_polecenia(reszta: str) -> tuple[str, int]:
+    """(tekst argumentów jednego polecenia, ile znaków `reszta` zajęły): do pierwszej nowej linii, `;`, `&` albo `|`
+    poza cudzysłowem."""
+    cudzyslow, i = "", 0
+    while i < len(reszta):
+        z = reszta[i]
+        if cudzyslow:
+            if z == "\\" and cudzyslow == '"':
+                i += 1
+            elif z == cudzyslow:
+                cudzyslow = ""
+        elif z in "'\"":
+            cudzyslow = z
+        elif z == "\\":
+            i += 1
+        elif z in "\n;&|":
+            break
+        i += 1
+    surowy = reszta[:i]
     try:
         import shlex
-        tekst = " ".join(shlex.split(m["a"]))
+        return " ".join(shlex.split(surowy)), i
     except ValueError:
-        tekst = m["a"]
-    return tekst.strip() or None
+        return surowy, i
+
+
+def teksty_oddania(nazwa: str, argumenty) -> list[str]:
+    """Wiadomości do właściciela z wywołania `bash`: każde `jarvo oddaj` na pozycji polecenia (początek, nowa linia,
+    po `;`, `&&`, `||`), z treścią w heredocu albo w argumentach; polecenia przed nim i po nim do wiadomości nie
+    wchodzą. Pusta lista dla każdego innego wywołania."""
+    if nazwa != "bash" or not isinstance(argumenty, dict):
+        return []
+    polecenie, teksty, od = str(argumenty.get("command") or ""), [], 0
+    while True:
+        m = _ODDAJ.search(polecenie, od)
+        if not m:
+            return teksty
+        if m["h"] is not None:
+            tekst, od = m["h"].strip(), m.end()
+        else:
+            tekst, ile = _argument_polecenia(polecenie[m.start("a"):])
+            tekst, od = tekst.strip(), m.start("a") + max(ile, 1)
+        if tekst:
+            teksty.append(tekst)
+
+
+def tekst_oddania(nazwa: str, argumenty) -> str | None:
+    """Wiadomość do właściciela z wywołania `bash` (teksty_oddania; kilka w jednym wywołaniu to kolejne akapity);
+    None dla każdego innego wywołania."""
+    return "\n\n".join(teksty_oddania(nazwa, argumenty)) or None
 
 
 def _skrot(e: dict) -> dict | None:
