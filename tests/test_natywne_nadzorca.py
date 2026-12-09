@@ -907,7 +907,8 @@ def test_uslugi_jarva_argv_srodowisko_i_limity_hermesa(tmp_path):
     py.write_bytes(b"")
     u.dane.mkdir(parents=True)
     env = srodowisko.srodowisko(u, {"PATH": os.environ.get("PATH", ""), "JARVO_PANEL_PORT": "19123"})
-    brama, panel = nadzorca.uslugi_jarva(u, env)
+    brama, panel, llama = nadzorca.uslugi_jarva(u, env)
+    assert llama.nazwa == nadzorca.LLAMA and llama.wlaczona() is False       # bez modelu lokalnego stoi za bramką
     assert (brama.nazwa, panel.nazwa) == ("brama", "panel") and brama.kolejnosc < panel.kolejnosc
     assert Path(brama.argv[0]) == py and Path(panel.argv[0]) == py
     m = brama.argv.index("-m")
@@ -953,10 +954,10 @@ def test_uslugi_jarva_z_pomocnikiem_aktualizacji(tmp_path):
     przenosne.zapisz_atomowo(u.program / "current.json", json.dumps({"hermes": str(checkout), "app": str(app)}))
     env = srodowisko.srodowisko(u, {"PATH": os.environ.get("PATH", ""), "JARVO_PANEL_PORT": "19123",
                                     "JARVO_REF": "z-okna", "JARVO_TOKEN": "x" * 20})
-    assert [x.nazwa for x in nadzorca.uslugi_jarva(u, env)] == ["brama", "panel"]       # app bez start.py
+    assert [x.nazwa for x in nadzorca.uslugi_jarva(u, env)] == ["brama", "panel", "llama"]       # app bez start.py
     (app / "jarvo").mkdir(parents=True)
     (app / "jarvo" / "start.py").write_text("# atrapa\n", encoding="utf-8")
-    brama, panel, pomocnik = nadzorca.uslugi_jarva(u, env)
+    brama, panel, pomocnik, _llama = nadzorca.uslugi_jarva(u, env)
     assert pomocnik.nazwa == nadzorca.POMOCNIK == "aktualizacje" and pomocnik.kolejnosc > panel.kolejnosc
     assert pomocnik.argv[1:5] == ["-I", "-X", "utf8", str(app / "jarvo" / "start.py")]
     assert pomocnik.argv[5:] == ["--korzen", str(u.root), "update", "--pomocnik"]
@@ -991,8 +992,8 @@ def test_uslugi_jarva_z_usluga_wektorow(tmp_path):
     assert nadzorca.WEKTORY not in [x.nazwa for x in nadzorca.uslugi_jarva(u, env)]       # katalog modelu jeszcze pusty
     model.mkdir(parents=True)
     uslugi = nadzorca.uslugi_jarva(u, env)
-    wek = uslugi[-1]
-    assert wek.nazwa == nadzorca.WEKTORY == "wektory" and wek.kolejnosc > max(x.kolejnosc for x in uslugi[:-1])
+    wek = next(x for x in uslugi if x.nazwa == nadzorca.WEKTORY)
+    assert nadzorca.WEKTORY == "wektory" and wek.kolejnosc > max(x.kolejnosc for x in uslugi if x.nazwa in ("brama", "panel"))
     stan = u.jarvo_dane / "state"
     assert wek.argv == [str(venv_py), "-I", "-X", "utf8", str(app / "wiedza" / "wektory.py"), "serwuj", "--model",
                         str(model), "--stan", str(stan), "--skarbiec", str(u.jarvo_dane / "knowledge"), "--watki", "2"]

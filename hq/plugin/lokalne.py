@@ -194,8 +194,9 @@ class Lokalne:
         self._plan_t = 0.0
         self._inst_zamek = threading.Lock()
         self._instalacja: dict[str, Any] = {"trwa": False, "etap": "", "opis": "", "opis_en": "",
-                                            "procent": 0, "pobrano": 0, "razem": 0, "blad": "",
-                                            "blad_en": "", "kod_bledu": "", "wynik": None}
+                                            "procent": 0, "pobrano": 0, "razem": 0,
+                                            "predkosc_bps": 0, "eta_s": None,
+                                            "blad": "", "blad_en": "", "kod_bledu": "", "wynik": None}
 
     @property
     def dostepne(self) -> bool:
@@ -374,18 +375,44 @@ class Lokalne:
                 "trwa": True, "etap": "start",
                 "opis": "Przygotowuję instalację…", "opis_en": "Preparing installation…",
                 "procent": 0, "pobrano": 0, "razem": 0,
+                "predkosc_bps": 0, "eta_s": None,
                 "blad": "", "blad_en": "", "kod_bledu": "", "wynik": None,
             }
             stan_pocz = dict(self._instalacja)
 
+        tempo = {"t": time.monotonic(), "b": 0, "v": 0.0}
+
         def _postep(dane: dict[str, Any]) -> None:
+            etap = str(dane.get("etap") or "")
+            pob = int(dane.get("pobrano") or 0)
+            raz = int(dane.get("razem") or 0)
+            teraz = time.monotonic()
+            if "predkosc_bps" in dane and dane["predkosc_bps"] is not None:
+                predkosc = max(0, int(dane["predkosc_bps"]))
+            elif etap in ("uruchamianie", "podpinanie", "gotowe"):
+                predkosc = 0
+                tempo["v"] = 0.0
+            else:
+                dt = teraz - tempo["t"]
+                if pob > tempo["b"] and dt >= 0.4:
+                    chwilowa = (pob - tempo["b"]) / dt
+                    tempo["v"] = chwilowa if tempo["v"] <= 0 else (0.35 * chwilowa + 0.65 * tempo["v"])
+                    tempo["t"] = teraz
+                    tempo["b"] = pob
+                predkosc = int(round(tempo["v"])) if tempo["v"] > 0 else 0
+            if "eta_s" in dane:
+                eta_s = dane["eta_s"]
+            elif predkosc > 1000 and raz > pob and etap not in ("uruchamianie", "podpinanie", "gotowe"):
+                eta_s = max(1, int(round((raz - pob) / predkosc)))
+            else:
+                eta_s = None
             with self._inst_zamek:
                 self._instalacja.update({
-                    "trwa": True, "etap": dane.get("etap", ""),
+                    "trwa": True, "etap": etap,
                     "opis": dane.get("opis", ""), "opis_en": dane.get("opis_en", ""),
                     "procent": int(dane.get("procent") or 0),
-                    "pobrano": int(dane.get("pobrano") or 0),
-                    "razem": int(dane.get("razem") or 0),
+                    "pobrano": pob, "razem": raz,
+                    "predkosc_bps": predkosc, "eta_s": eta_s,
                 })
 
         def _praca() -> None:
@@ -398,26 +425,28 @@ class Lokalne:
                                            pasek=False, postep=_postep)
                 with self._zamek:
                     self._wynik = None
-                with self._inst_zamek:
-                    self._plan_cache = None
-                    self._instalacja.update({
-                        "trwa": False, "etap": "gotowe", "procent": 100,
-                        "opis": f"Gotowe: {wynik.get('model', 'model lokalny')} działa.",
-                        "opis_en": f"Ready: {wynik.get('model', 'local model')} is running.",
-                        "blad": "", "blad_en": "", "kod_bledu": "", "wynik": wynik,
-                    })
                 if po_sukcesie is not None:
                     try:
                         po_sukcesie(wynik)
                     except Exception:
                         pass
+                with self._inst_zamek:
+                    self._plan_cache = None
+                    self._instalacja.update({
+                        "trwa": False, "etap": "gotowe", "procent": 100,
+                        "predkosc_bps": 0, "eta_s": None,
+                        "opis": f"Gotowe: {wynik.get('model', 'model lokalny')} działa.",
+                        "opis_en": f"Ready: {wynik.get('model', 'local model')} is running.",
+                        "blad": "", "blad_en": "", "kod_bledu": "", "wynik": wynik,
+                    })
             except Exception as e:
                 kod = getattr(e, "kod", "blad_instalacji")
                 pl = getattr(e, "komunikat", str(e))
                 en = getattr(e, "komunikat_en", pl)
                 with self._inst_zamek:
                     self._instalacja.update({
-                        "trwa": False, "etap": "blad", "blad": pl, "blad_en": en, "kod_bledu": kod,
+                        "trwa": False, "etap": "blad", "predkosc_bps": 0, "eta_s": None,
+                        "blad": pl, "blad_en": en, "kod_bledu": kod,
                     })
 
         threading.Thread(target=_praca, name="jarvo-lokalny-instalator", daemon=True).start()

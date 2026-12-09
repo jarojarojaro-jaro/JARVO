@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import http.server
 import json
+import os
 import pathlib
 import socketserver
+import struct
+import sys
 import threading
 import time
 
@@ -141,11 +144,136 @@ def test_polecenie_serwera_systemd_i_nadzorca(tmp_path):
     binarka.write_text("#!/bin/sh\n", encoding="utf-8")
     gguf.parent.mkdir(parents=True)
     gguf.write_text("gguf", encoding="utf-8")
-    assert nadzorca.usluga_llama(u, {}) is None
-    LI.zapisz_stan_uslugi(u, {"wlaczony": True, "argv": cmd, "katalog": str(binarka.parent),
+    usl = nadzorca.usluga_llama(u, {})                       # usługa jest zawsze, a bez modelu stoi za bramką
+    assert usl is not None and usl.nazwa == nadzorca.LLAMA and usl.wlaczona() is False
+    LI.zapisz_stan_uslugi(u, {"wlaczony": True, "argv": cmd, "katalog": str(binarka.parent), "nadzor": "nadzorca",
                               "binarka": str(binarka), "model_plik": str(gguf)})
-    usl = nadzorca.usluga_llama(u, {})
-    assert usl is not None and usl.nazwa == nadzorca.LLAMA and usl.argv == cmd and usl.wlaczona() is True
+    assert usl.wlaczona() is True                            # instalacja w trakcie pracy nadzorcy otwiera bramkę
+    assert usl.przygotuj() == {"argv": cmd, "cwd": str(binarka.parent), "env": {"LD_LIBRARY_PATH": str(binarka.parent)}
+                               if sys.platform == "linux" else {}}
+    LI.zapisz_stan_uslugi(u, {**LI.wczytaj_stan_uslugi(u), "nadzor": "systemd"})
+    assert usl.wlaczona() is False                           # serwer pod systemd: nadzorca nie startuje drugiego
+
+
+# ----------------------------------------------------------------------------------------------- okno co najmniej 64 tys.
+def _gguf(sciezka, pola: dict, *, arch: str = "lfm2") -> None:
+    """Prawdziwy nagłówek GGUF v3: napis architektury, słownik tokenów (tablica napisów) przed liczbami architektury."""
+    def napis(t: str) -> bytes:
+        b_ = t.encode("utf-8")
+        return struct.pack("<Q", len(b_)) + b_
+    kv = [napis("general.architecture") + struct.pack("<I", 8) + napis(arch),
+          napis("general.parameter_count") + struct.pack("<IQ", 10, 1_700_000_000),
+          napis("tokenizer.ggml.tokens") + struct.pack("<IIQ", 9, 8, 3) + napis("<s>") + napis("ala") + napis("kot"),
+          napis("tokenizer.ggml.scores") + struct.pack("<IIQ", 9, 6, 3) + struct.pack("<3f", 0.0, 1.0, 2.0)]
+    kv += [napis(f"{arch}.{k}") + struct.pack("<II", 4, v) for k, v in pola.items()]
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_bytes(b"GGUF" + struct.pack("<IQQ", 3, 0, len(kv)) + b"".join(kv) + b"\0" * 64)
+
+
+LFM = {"block_count": 16, "embedding_length": 2048, "attention.head_count": 32, "attention.head_count_kv": 8,
+       "context_length": 128000}
+
+
+def test_okno_dobrane_do_pamieci_nigdy_ponizej_minimum_jarva(tmp_path):
+    """9.12, znajomy z GTX 1650 4 GB i modelem 2 GB: instalator ustawił okno 16 384, a Jarvo odrzuca model z oknem
+    poniżej 64 000 („Praca się nie udała”). Okno jest największe, jakie mieści się w pamięci obok modelu, nie większe
+    niż okno treningu i nigdy mniejsze niż KONTEKST_MIN."""
+    plik = tmp_path / "m" / "LFM3-1.7B-Q8_0.gguf"
+    _gguf(plik, LFM)
+    meta = LI.metadane_gguf(plik)
+    assert meta == {"architektura": "lfm2", "warstwy": 16, "wymiar": 2048, "glowy": 32, "glowy_kv": 8, "okno_treningu": 128000}
+    assert LI.metadane_gguf(tmp_path / "brak.gguf") == {}
+    (tmp_path / "smiec.gguf").write_bytes(b"GGUF" + b"\xff" * 40)
+    assert LI.metadane_gguf(tmp_path / "smiec.gguf") == {}                  # uszkodzony nagłówek: szacunek z rozmiaru
+
+    gtx = LI.Sprzet("windows", "x64", "windows-x64", 16.0, "nvidia", "GTX 1650", 4.0, "572.83")
+    k = LI.kandydaci_okna(meta, 2 * 1024 ** 3, gtx)
+    assert (k[0]["kontekst"], k[0]["kv"], k[0]["miesci_sie"]) == (128000, "q4_0", True)   # całe okno treningu na karcie
+    assert k[0]["flagi"] == ["-c", "128000", "-ctk", "q4_0", "-ctv", "q4_0"]
+    assert [x["kontekst"] for x in k] == sorted((x["kontekst"] for x in k), reverse=True) or k[-1]["flagi"][-1] == "-nkvo"
+    assert all(x["kontekst"] >= LI.KONTEKST_MIN for x in k) and k[-1]["flagi"][-1] == "-nkvo"   # ostatnia deska: KV w RAM
+
+    # mały model trenowany na 40 tys.: okno i tak 65 536, bo mniejszego Jarvo nie przyjmie
+    cpu8 = LI.Sprzet("linux", "x64", "linux-x64", 8.0, "brak")
+    k = LI.kandydaci_okna({**meta, "okno_treningu": 40960}, int(0.4 * 1024 ** 3), cpu8)
+    assert {x["kontekst"] for x in k} == {LI.KONTEKST_MIN}
+    assert [x["kv"] for x in k] == ["f16"] and "-ctk" not in k[0]["flagi"]   # na CPU skwantowana pamięć KV jest za wolna
+    assert k[0]["flagi"][-2:] == ["--override-kv", "lfm2.context_length=int:65536"]    # serwer nie przytnie okna do 40 960
+    assert "--override-kv" not in LI.kandydaci_okna(meta, 2 * 1024 ** 3, gtx)[0]["flagi"]
+    # za mało pamięci nawet na najmniejsze okno: jedno ustawienie oznaczone jako niemieszczące się
+    cpu4 = LI.Sprzet("linux", "x64", "linux-x64", 4.0, "brak")
+    k = LI.kandydaci_okna({"warstwy": 36, "wymiar": 4096, "glowy": 32, "glowy_kv": 8}, 5 * 1024 ** 3, cpu4)
+    assert len(k) == 1 and k[0]["kontekst"] == LI.KONTEKST_MIN and k[0]["miesci_sie"] is False
+    # modele z katalogu i z linku nie niosą już sztywnego okna
+    for mid in ("qwen3-8b", "qwen3-4b"):
+        assert "-c" not in LI.parametry_modelu(mid, gtx) and LI.KATALOG_MODELI[mid]["kontekst"] == LI.KONTEKST_MIN
+    flagi, okno = LI.parametry_ogolne(2 * 1024 ** 3, gtx)
+    assert "-c" not in flagi and okno == LI.KONTEKST_MIN
+    stare = ["x", "--port", "8080", "-m", "m.gguf", "-ngl", "99", "-c", "16384", "-ctk", "q8_0", "-ctv", "q8_0",
+             "--override-kv", "a.context_length=int:1", "-nkvo", "--jinja"]
+    assert LI.okno_z_argv(stare) == 16384 and LI.bez_flag_okna(stare) == ["x", "--port", "8080", "-m", "m.gguf", "-ngl", "99", "--jinja"]
+
+
+def test_stara_instalacja_z_malym_oknem_dostaje_okno_przed_startem(tmp_path, monkeypatch):
+    """Instalacja sprzed doboru okna (`-c 16384` w `<stan>/llama-server.json`) przy starcie usługi przez nadzorcę
+    dostaje okno dobrane do pamięci, zapisane w stanie, bez ponownej instalacji."""
+    u = _uklad(tmp_path)
+    binarka = u.program / "narzedzia" / "llama-cpp" / "llama-server"
+    binarka.parent.mkdir(parents=True)
+    binarka.write_text("#!/bin/sh\n", encoding="utf-8")
+    plik = u.dane / "modele" / "lfm" / "LFM3-1.7B-Q8_0.gguf"
+    _gguf(plik, LFM)
+    stare = LI.polecenie_serwera(binarka, plik, ["-ngl", "99", "-c", "16384", "-fa", "on", "-np", "1", "--jinja"], alias="LFM3")
+    LI.zapisz_stan_uslugi(u, {"wlaczony": True, "argv": stare, "katalog": str(binarka.parent), "binarka": str(binarka),
+                              "kontekst": 16384})
+    monkeypatch.setattr(LI, "wykryj_sprzet", lambda **_k: LI.Sprzet("linux", "x64", "linux-x64", 16.0, "brak"))
+    monkeypatch.setattr(LI, "_port_wolny", lambda *a, **k: True)          # port usługi wolny: nic do zatrzymania
+    monkeypatch.setattr(LI.shutil, "which", lambda _n: None)              # bez systemctl na maszynie testów
+    przed_startem = nadzorca.usluga_llama(u, {}).przygotuj()
+    okno = LI.okno_z_argv(przed_startem["argv"])
+    assert okno == 128000 and "16384" not in przed_startem["argv"] and przed_startem["argv"][:7] == stare[:7]
+    zapisany = LI.wczytaj_stan_uslugi(u)
+    assert zapisany["wlaczony"] is True and zapisany["kontekst"] == 128000 and zapisany["argv"] == przed_startem["argv"]
+    assert nadzorca.usluga_llama(u, {}).przygotuj()["argv"] == przed_startem["argv"]     # drugi start: bez zmian
+
+
+@pytest.mark.skipif(os.name == "nt", reason="atrapa serwera to skrypt z #!")
+def test_serwer_ktory_pada_na_duzym_oknie_dostaje_mniejsze(tmp_path):
+    """Prawdziwe procesy: „llama-server”, który kończy się przy oknie ponad 70 tys. (jak przy braku pamięci), wstaje
+    z następnym, mniejszym ustawieniem; gdy pada na każdym, błąd mówi o pamięci, a nie o logowaniu."""
+    if not LI._port_wolny():
+        pytest.skip("port 8080 zajęty na maszynie testów")
+    u = _uklad(tmp_path)
+    serwer = tmp_path / "bin" / "llama-server"
+    serwer.parent.mkdir()
+    serwer.write_text(f"""#!{sys.executable}
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+a = sys.argv
+if int(a[a.index("-c") + 1]) > int(a[a.index("--limit") + 1]):
+    sys.exit(1)
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        b = json.dumps({{"data": [{{"id": a[a.index("--alias") + 1]}}]}}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *x): pass
+HTTPServer((a[a.index("--host") + 1], int(a[a.index("--port") + 1])), H).serve_forever()
+""", encoding="utf-8")
+    serwer.chmod(0o755)
+    model = tmp_path / "m.gguf"
+    model.write_bytes(b"x")
+    kandydaci = [{"kontekst": o, "kv": "q8_0", "flagi": ["-c", str(o)]} for o in (262144, 131072, 65536)]
+    proc, argv, ustawienie, lista = LI.uruchom_z_doborem_okna(u, serwer, model, ["--limit", "70000"], kandydaci,
+                                                              alias="maly", limit_s=20)
+    try:
+        assert ustawienie["kontekst"] == 65536 and LI.okno_z_argv(argv) == 65536 and list(lista) == ["maly"]
+        assert proc.poll() is None and not LI._port_wolny()
+    finally:
+        LI._zakoncz_proces(proc, 5)
+    assert LI._port_wolny()
+    with pytest.raises(LI.BladInstalacjiLokalnej) as e:
+        LI.uruchom_z_doborem_okna(u, serwer, model, ["--limit", "1000"], kandydaci, alias="maly", limit_s=20)
+    assert e.value.kod == "za_malo_pamieci" and "65536" in e.value.komunikat and LI._port_wolny()
 
 
 def test_wykrywanie_inteligentnej_kontroli_aplikacji_windows():
@@ -538,3 +666,43 @@ def test_hq_lokalne_sprawdz_hf_i_zainstaluj(tmp_path):
             break
         time.sleep(0.02)
     assert st["etap"] == "gotowe" and wywolania == [{"hf": "Qwen/Qwen3-8B-GGUF", "kwantyzacja": "Q4_K_M", "domyslny": True}]
+
+
+def test_hq_lokalne_kroki_predkosc_i_kolejnosc_po_sukcesie(tmp_path):
+    """Postęp instalacji przenosi etapy (silnik/model/uruchamianie/podpinanie), prędkość i ETA,
+    a callback `po_sukcesie` wykonuje się ZANIM stan przejdzie w `gotowe`."""
+    from hq.plugin import lokalne as LOK
+
+    u = _uklad(tmp_path)
+    zapisane_stany = []
+
+    class _FakeInstKroki:
+        @staticmethod
+        def zainstaluj(_u, _app, *, model_id="", hf="", kwantyzacja="", domyslny=False, pasek=False, postep=None):
+            if postep:
+                postep({"etap": "model", "procent": 40, "opis": "Pobieram model…", "opis_en": "Downloading model…",
+                        "pobrano": 2_400_000_000, "razem": 5_900_000_000, "predkosc_bps": 40_000_000, "eta_s": 88})
+                zapisane_stany.append(lok.stan_instalacji())
+            return {
+                "ok": True, "adres": "http://127.0.0.1:8080/v1", "model": "MiniCPM5",
+                "model_id": "MiniCPM5", "rozmiar": 5_900_000_000, "rozmiar_tekst": "5,9 GB",
+                "rozmiar_tekst_en": "5.9 GB", "domyslny": domyslny,
+            }
+
+    lok = LOK.Lokalne(porty=(), instalator=lambda: (_FakeInstKroki, u, REPO))
+
+    def _po(wynik):
+        # w trakcie po_sukcesie etap jeszcze NIE jest „gotowe”, więc klient nie może wyprzedzić odświeżenia gotowości
+        assert lok.stan_instalacji()["etap"] != "gotowe"
+        wynik["gotowosc"] = {"model": {"dostawca": "local-ai", "polaczony": True}, "rutyny": True}
+
+    lok.zacznij_instalacje(domyslny=True, po_sukcesie=_po)
+    for _ in range(50):
+        st = lok.stan_instalacji()
+        if not st["trwa"]:
+            break
+        time.sleep(0.02)
+    assert zapisane_stany and zapisane_stany[0]["etap"] == "model"
+    assert zapisane_stany[0]["predkosc_bps"] == 40_000_000 and zapisane_stany[0]["eta_s"] == 88
+    assert st["etap"] == "gotowe" and st["wynik"]["gotowosc"]["rutyny"] is True
+    assert st["wynik"]["rozmiar_tekst"] == "5,9 GB"

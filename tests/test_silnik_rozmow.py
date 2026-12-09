@@ -895,6 +895,48 @@ def test_blad_braku_logowania_od_razu_bez_czeka_na_ture(swiat, monkeypatch):
     assert p3["stan"] == "blad" and p3["blad"]["kod"] == "brak_logowania" and p3["blad"]["komunikat"] == cel_kom
 
 
+OKNO_ZA_MALE = ("Model LFM3-1.7B-Uncensored-GGUF has a context window of 16,384 tokens, which is below the minimum 64,000 "
+                "required by Hermes Agent.  Your local server is serving a 16,384-token window.  Start it with at least 64K "
+                "context (llama.cpp: -c 64000; vLLM: --max-model-len; Ollama: OLLAMA_CONTEXT_LENGTH=64000")
+
+
+def test_blad_modelu_na_tym_komputerze_mowi_prawdziwy_powod(swiat, monkeypatch):
+    """9.12: tura przez model pobrany jednym kliknięciem kończyła się „Local AI nie jest zalogowany” (MacBook) albo
+    „Praca się nie udała” z angielskim tekstem w szczegółach (Windows, okno 16 384). Serwer na tym komputerze nie ma
+    logowania: błąd mówi po polsku, co naprawdę się stało (okno za małe, serwer nie odpowiada), i nigdy nie każe się
+    logować."""
+    rej = swiat.sil.rejestr
+    monkeypatch.setattr(rej, "dostawca_profilu", lambda _a: "local-ai")
+    monkeypatch.setattr(rej, "adres_lokalny", lambda: "http://127.0.0.1:8080/v1")
+    w = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Model lokalny"}).json()["watek"]["id"]
+    na_petli = lambda coro: asyncio.run_coroutine_threadsafe(coro, swiat.sil.loop).result(5)  # noqa: E731
+
+    def po_bledzie_bramy(tekst: str, lancuch: str) -> dict:
+        async def _f():
+            p = rej.zlec(watek_id=w, wpis_id=None, agent="jarvo", prosba="yo", lancuch_id=lancuch)
+            p = rej._przejdz(p, "wysylanie")
+            p = rej._przejdz(p, "przyjety", run_id="run_" + lancuch, przyjety_at=rej.zegar())
+            rej._zdarzenie(p["id"], {"event": "run.failed", "run_id": "run_" + lancuch, "error": tekst})
+            return rej.db.przebieg(p["id"])
+        return na_petli(_f())["blad"]
+
+    okno = po_bledzie_bramy(OKNO_ZA_MALE, "l_lok_1")                     # dosłowny tekst z ekranu znajomego, 9.12 15:03
+    assert okno["kod"] == "lokalny_okno" and "16,384" in okno["komunikat"] and "64,000" in okno["komunikat"]
+    assert "Zainstaluj model jeszcze raz" in okno["komunikat"] and okno["szczegoly"].startswith("Model LFM3")
+    martwy = po_bledzie_bramy("Connection error.", "l_lok_2")
+    assert martwy["kod"] == "lokalny_serwer" and "nie odpowiada pod http://127.0.0.1:8080/v1" in martwy["komunikat"]
+    auth = po_bledzie_bramy("Provider authentication failed: no credentials for local-ai", "l_lok_3")
+    for b in (okno, martwy, auth):
+        assert b["kod"].startswith("lokalny_") and "zalogowany" not in b["komunikat"] and "zaloguj" not in b["komunikat"].lower()
+        assert "—" not in b["komunikat"] and "–" not in b["komunikat"] and b["komunikat_en"]
+
+    # sprawdzenie przed wysłaniem: serwer naprawdę nie odpowiada -> błąd od razu, bez zdania o logowaniu
+    monkeypatch.setattr(rej, "sprawdz_dostawce", lambda _a, _slug: {"dziala": False, "sposob": "lokalny", "zewnetrzny": False})
+    pid = swiat.nowy("jesteś?")["przebiegi"][0]["id"]
+    przed = swiat.do_stanu(pid, "blad")["blad"]
+    assert przed["kod"] == "lokalny_serwer" and "zalogowany" not in przed["komunikat"]
+
+
 def test_nowa_rozmowa_odrzuca_wylogowanego_dostawce_i_brama_flushes_sse(swiat, monkeypatch):
     """8.12 B: POST /rozmowy z wylogowanym dostawcą modelu zwraca 409 `brak_logowania`; brama.zdarzenia nie gubi
     końcowej ramki `data:` bez pustej linii na końcu strumienia, a `_blad_z` czyta też `detail`."""

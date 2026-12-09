@@ -190,6 +190,8 @@ class Usluga:
     `limit_stopu`: sekundy na łagodne zatrzymanie, potem zabicie (None: limit nadzorcy). `port`: port, na którym
     usługa słucha; przy kodzie 75 nadzorca sprawdza, kto go trzyma. `wlaczona()` -> bool: bramka usługi opcjonalnej
     (None: działa zawsze); wyłączona nie startuje i ma stan `wylaczona`, a działająca jest zatrzymywana.
+    `przygotuj()` -> {argv, cwd?, env?}: polecenie ustalane tuż przed każdym startem (usługa, której polecenie zmienia
+    instalator w trakcie pracy nadzorcy); wyjątek = nieudany start.
     """
     nazwa: str
     argv: list[str]
@@ -203,6 +205,7 @@ class Usluga:
     limit_stopu: float | None = None
     port: int | None = None
     wlaczona: Callable[[], bool] | None = None
+    przygotuj: Callable[[], dict] | None = None
 
 
 # --- procesy na Windows: ctypes, sama biblioteka standardowa ------------------------------------------------------
@@ -1310,23 +1313,23 @@ def usluga_komputera(u: Uklad, env: dict[str, str], app: str | Path | None) -> U
 
 
 def usluga_llama(u: Uklad, env: dict[str, str]) -> Usluga | None:
-    """Usługa `llama` (`llama-server` na 127.0.0.1:8080 z `<stan>/llama-server.json`): na Windows i macOS (oraz
-    Linuksie bez systemd --user) nadzorca podnosi ją po zalogowaniu i restartuje po awarii."""
+    """Usługa `llama` (`llama-server` na 127.0.0.1:8080 z `<stan>/llama-server.json`): nadzorca podnosi ją po
+    zalogowaniu i restartuje po awarii, gdy model jest włączony i nie pilnuje go systemd --user (bramka). Polecenie
+    czyta przed każdym startem, więc instalacja albo zmiana modelu w trakcie pracy nadzorcy startuje nowy serwer."""
     from . import lokalny_instalator
-    dane = lokalny_instalator.wczytaj_stan_uslugi(u)
-    argv = dane.get("argv")
-    binarka = Path(str(dane.get("binarka") or ""))
-    if not dane.get("wlaczony") or not isinstance(argv, list) or not argv or not binarka.is_file():
-        return None
-    katalog = Path(str(dane.get("katalog") or binarka.parent))
-    env_l = dict(env)
-    if LINUX:
-        env_l["LD_LIBRARY_PATH"] = str(katalog) + (":" + env_l["LD_LIBRARY_PATH"] if env_l.get("LD_LIBRARY_PATH") else "")
-    adres = str(dane.get("adres") or lokalny_instalator.ADRES)
-    return Usluga(LLAMA, [str(x) for x in argv], cwd=katalog, env=env_l,
-                  gotowa=partial(lokalny_instalator.usluga_nadzorcy_gotowa, adres),
+
+    def przygotuj() -> dict:
+        d = lokalny_instalator.przygotuj_usluge(u)
+        env_l = dict(env)
+        if LINUX:
+            env_l["LD_LIBRARY_PATH"] = d["katalog"] + (":" + env_l["LD_LIBRARY_PATH"] if env_l.get("LD_LIBRARY_PATH") else "")
+        return {"argv": d["argv"], "cwd": d["katalog"], "env": env_l}
+
+    return Usluga(LLAMA, [], env=dict(env),
+                  gotowa=lambda: lokalny_instalator.usluga_nadzorcy_gotowa(
+                      str(lokalny_instalator.wczytaj_stan_uslugi(u).get("adres") or lokalny_instalator.ADRES)),
                   kolejnosc=3, limit_stopu=LIMIT_STOPU_LLAMA,
-                  wlaczona=lambda: bool(lokalny_instalator.wczytaj_stan_uslugi(u).get("wlaczony")))
+                  wlaczona=partial(lokalny_instalator.pod_nadzorca, u), przygotuj=przygotuj)
 
 
 def uslugi_jarva(u: Uklad, env: dict[str, str]) -> list[Usluga]:
@@ -1801,6 +1804,14 @@ class Nadzorca:
         if not self._wlaczona(s):
             self._wylacz(s)
             return
+        if s.u.przygotuj is not None:
+            try:
+                nowe = s.u.przygotuj() or {}
+                s.u.argv = [str(x) for x in nowe["argv"]]
+                s.u.cwd, s.u.env = nowe.get("cwd", s.u.cwd), nowe.get("env", s.u.env)
+            except Exception as e:
+                self._nieudany_start(s, f"nie przygotowałem polecenia {s.u.nazwa}: {getattr(e, 'komunikat', None) or e}")
+                return
         env = dict(self.env if s.u.env is None else s.u.env)
         s.generacja += 1
         if s.generacja > 1:

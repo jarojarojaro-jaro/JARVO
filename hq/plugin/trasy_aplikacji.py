@@ -494,9 +494,11 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
                 raise trasy.BladTrasy(503 if e.kod == "brak_instalacji" else 422, e.kod, e.komunikat,
                                       e.komunikat_en) from None
         if body.domyslny:
-            gotowosc.zapomnij_model()
             if rutyny is not None:
                 await asyncio.to_thread(rutyny.po_mozgu)
+            gotowosc.odswiez()
+            _w, got = await asyncio.to_thread(gotowosc.calosc)
+            wynik = {**wynik, "domyslny": True, "gotowosc": got}
         log(f"jarvo-hq: model na tym komputerze: {len(wynik['modele'])} modeli, brama: {wynik['restart']}")
         return wynik
 
@@ -542,11 +544,14 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         body = await trasy.czytaj_cialo(request, LokalnyInstalujBody, maks=1024)
         lok = _lokalne()
 
-        def _po_domyslnym(_wynik: dict) -> None:
+        def _po_domyslnym(wynik: dict) -> None:
             if body.domyslny:
-                gotowosc.zapomnij_model()
                 if rutyny is not None:
                     rutyny.po_mozgu()
+                gotowosc.odswiez()
+                _w, got = gotowosc.calosc()
+                if isinstance(wynik, dict):
+                    wynik["gotowosc"] = got
 
         try:
             stan = await asyncio.to_thread(lok.zacznij_instalacje, domyslny=body.domyslny,

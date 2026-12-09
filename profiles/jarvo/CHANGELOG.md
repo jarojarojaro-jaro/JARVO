@@ -1,6 +1,11 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Model lokalny startuje z największym oknem, jakie mieści się w pamięci obok modelu (co najmniej 65 536 tokenów, z którymi pracuje Jarvo), a instalacja z mniejszym oknem dostaje je przy najbliższym starcie Jarva albo po ponownym „Pobierz”.
+- Błąd rozmowy przez model na tym komputerze mówi po polsku prawdziwy powód (za małe okno, serwer nie odpowiada, model się wczytuje) i ma przyciski „Otwórz Ustawienia › Model” oraz „Ponów”.
+- Nieudany zapis rozmowy do pamięci po ciszy ma dwie próby i czeka na nową wiadomość.
+- Każdy agent ma w stałej instrukcji, kim jest właściciel, kim jest sam i czym jest Jarvo (z `user/USER.md`), dane do formularzy czyta z sekcji „Dane do formularzy i kont” tego pliku, a powitanie mówi „Jestem tutaj, <imię>”.
+- Po pobraniu modelu lokalnego okno pokazuje ekran gotowości z „Rozmawiaj z tym modelem” i „Ustaw jako domyślny mózg Jarva”, pobieranie ma kroki z prędkością i czasem, podpięty serwer ma „Rozmawiaj”, a pierwsze spotkanie przechodzi samo dalej.
 - Okno MODEL klikalnie pokazuje tylko działających dostawców (niezalogowani stoją wyszarzeni z linkiem do Ustawienia › Model), błąd braku logowania pojawia się od razu w rozmowie, a zewnętrzny agent (ACP) ostrzega o braku narzędzi floty i prosi o potwierdzenie.
 - W oknie Model lokalny, w kroku mózgu pierwszego spotkania i przez `jarvo local-ai zainstaluj --hf <link>` możesz wkleić link lub skrót Hugging Face, wybrać kwantyzację do pamięci i uruchomić model GGUF (także dzielony i z wizją `mmproj`).
 - Stara Baza zniknęła z panelu.

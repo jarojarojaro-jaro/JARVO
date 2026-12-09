@@ -650,6 +650,7 @@ const Os = (() => {
     if (kod === "brak_logowania") return { rodzaj: "brak_logowania", sekcja: "model", pod: null, ponow: true };
     if (kod === "klucz") return { rodzaj: "klucz", sekcja: "model", pod: "klucze", ponow: false };
     if (kod === "model") return { rodzaj: "model", sekcja: "model", pod: "modele", ponow: true };
+    if (kod.startsWith("lokalny_")) return { rodzaj: "lokalny", sekcja: "model", pod: null, ponow: true };
     if (kod === "brama_niedostepna" || kod === "limit_bramy") return { rodzaj: "brama", ponow: true };
     return { rodzaj: "inny", ponow: true };
   }

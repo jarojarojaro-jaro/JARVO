@@ -247,7 +247,7 @@ class Silnik:
             blad_bramy=m.brama.BladBramy, utajnij=m.ochrona.utajnij, etykieta=m.hq_core.tool_label, limit=self.limit,
             log=self.log, czas_zgody=self._czas_zgody, aktualizacja=self._aktualizacja, brama_mloda=self._brama_mloda,
             obrazy_wprost=self._obrazy_wprost, plik=self.plik, sprawdz_dostawce=sprawdz_dost,
-            dostawca_profilu=dost_prof, **kw)
+            dostawca_profilu=dost_prof, adres_lokalny=self._adres_lokalny if self.lokalne is not None else None, **kw)
         # centrum (krok 1b/1d): rozmówcy (stałe wątki, sesja tematu, stan), lustro do Telegrama, zaplecze omp
         omp = getattr(m, "omp_sesje", None)
         self.rejestr.omp, self.rejestr.omp_dane = omp, self.home
@@ -436,6 +436,11 @@ class Silnik:
         return self.wykonaj(_f())
 
     # ------------------------------------------------------------------------------------------- ustawienia
+    def _adres_lokalny(self) -> str:
+        """Adres podpiętego serwera modelu na tym komputerze (`<stan>/local-ai.json`) do błędu tury; pusto bez niego."""
+        d = self.lokalne.ustawienie() if self.lokalne is not None else {}
+        return str(d.get("adres") or "") if d.get("wlaczony") else ""
+
     def _czas_zgody(self, agent: str) -> float:
         cfg = (self.home / "config.yaml") if agent in ("", "default") else (self.home / "profiles" / agent / "config.yaml")
         return self.m.przebiegi.czas_zgody_z_configu(cfg)

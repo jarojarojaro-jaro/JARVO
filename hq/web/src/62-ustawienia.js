@@ -349,7 +349,13 @@ function SekcjaModel({ pod, idz, zamknij }) {
         : html`<${Leniwy} pakiet="poznajmy" nazwa="KartaMozgu" bezLokalnego=${true} gotowe=${setMozg} zastepczy=${html`<${Spinner}/>`}/>`}
     </div>
     <div class="j-karta" data-model-lokalny-karta="">
-      <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${html`<${Spinner}/>`}/>
+      <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${html`<${Spinner}/>`}
+        onRozmawiaj=${(m) => {
+          if (m && m.model) sklep.ustaw({ model_startu: { model: m.model, provider: m.provider || "local-ai" } });
+          Fokus.odloz("kompozytor");
+          Trasa.idz({ widok: "nowa" });
+          Komunikaty.pokaz(L(`Wybrano model ${m.nazwa || m.model} na nową rozmowę.`, `Selected ${m.nazwa || m.model} for a new conversation.`));
+        }}/>
     </div>`;
 }
 

@@ -475,12 +475,15 @@ function Stopka({ watek }) {
     if (nazwa === "effort" && arg) setD((s) => s && { ...s, wysilek: arg });
     if (nazwa === "fast" && arg) setD((s) => s && { ...s, fast: arg === "on" });
     if (nazwa === "model") OPCJE.set(watek, { ...(OPCJE.get(watek) || {}), t: 0 });
+    let udane = false;
     try {
       const odp = await Komendy.wykonaj({ watek, tekst: t, cicho });
       const w = odp && odp.wynik;
       if (cicho && w && w.ok === false) Komunikaty.pokaz(String((isPL() ? w.wynik : w.wynik_en || w.wynik) || "").replace(/[`*]/g, ""), { rodzaj: "blad" });
+      else udane = true;
     } catch (e) { akcje._blad(e); }
     setNr((n) => n + 1);
+    return udane;
   };
   const otworz = (co, e) => {
     const kotwica = e.currentTarget;
@@ -549,6 +552,10 @@ function Stopka({ watek }) {
     ${menu && menu.co === "lokalny" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Model na tym komputerze", "Model on this computer")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${wczytuje(L("Na tym komputerze", "On this computer"), "")}
         onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
+        onRozmawiaj=${async (m) => {
+          const udane = await kom(Komendy.komendaModelu({ model: m.model, provider: m.provider || "local-ai" }));
+          if (udane) Komunikaty.pokaz(L(`Rozmawiasz teraz z modelem ${m.nazwa || m.model}.`, `Now chatting with ${m.nazwa || m.model}.`));
+        }}
         onZapisano=${() => { OPCJE.set(watek, { ...(OPCJE.get(watek) || {}), t: 0 }); opcjeWatku(watek).then((x) => setMenu((m) => (m ? { ...m, o: x } : m)), () => {}); }}/></${Wysuwka}>`}
     ${menu && menu.co === "wysilek" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wysiłek myślenia", "Thinking effort")} klasa="is-wysilek">
       ${o ? html`<${WysilekWybor} poziomy=${o.poziomy} biezacy=${o.wysilek} onWybierz=${(p) => kom(`/effort ${p}`)}/>`
@@ -597,7 +604,14 @@ function ModelStartu({ agent }) {
         onLokalny=${o.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}/></${Wysuwka}>`}
     ${menu && menu.co === "lokalny" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Model na tym komputerze", "Model on this computer")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${wczytuje(L("Na tym komputerze", "On this computer"))}
-        onWroc=${() => setMenu((m) => m && { ...m, co: "model" })} onZapisano=${wczytaj}/></${Wysuwka}>`}`;
+        onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
+        onRozmawiaj=${(m) => {
+          zamknij();
+          sklep.ustaw({ model_startu: { model: m.model, provider: m.provider || "local-ai" } });
+          wczytaj();
+          Komunikaty.pokaz(L(`Wybrano model ${m.nazwa || m.model} na pierwszą wiadomość.`, `Selected ${m.nazwa || m.model} for your next message.`));
+        }}
+        onZapisano=${wczytaj}/></${Wysuwka}>`}`;
 }
 
 Zasoby.daj({ Stopka, ModelStartu });

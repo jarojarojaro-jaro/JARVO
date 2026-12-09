@@ -318,8 +318,67 @@ def _nazwa_dostawcy(slug: str) -> str:
     return str(slug or "Dostawca modelu")
 
 
+# Dostawcy na tym komputerze (serwer zgodny z OpenAI bez logowania): ich błąd nigdy nie jest „brakiem logowania",
+# tylko powodem z serwera (nie odpowiada, wczytuje model, nie ma modelu, za małe okno). Ta sama lista co
+# komendy.LOKALNI_DOSTAWCY; „local-ai@8080" to serwer wykryty, jeszcze niepodpięty.
+_LOKALNI = frozenset({"local-ai", "ollama", "lmstudio", "llamacpp", "vllm"})
+_LOK_OKNO_RE = re.compile(r"context window of ([\d,.]+) tokens.{0,80}?minimum ([\d,.]+)", re.I | re.S)
+_LOK_WCZYTUJE_RE = re.compile(r"loading model|model is loading|\b503\b|service unavailable", re.I)
+_LOK_BRAK_MODELU_RE = re.compile(r"model[^.\n]{0,80}(?:not found|does not exist|not loaded)|unknown model|no such model|"
+                                 r"\b404\b", re.I)
+_LOK_POLACZENIE_RE = re.compile(r"connection (?:error|refused|reset|aborted)|connecterror|apiconnectionerror|"
+                                r"failed to establish|max retries|errno 111|errno 61|10061|timed? ?out|timeout|"
+                                r"server disconnected|remoteprotocolerror|cannot connect|nie odpowiada", re.I)
+
+
+def czy_lokalny(dostawca: str) -> bool:
+    s = str(dostawca or "").strip().lower()
+    return s in _LOKALNI or s.startswith("local-ai@")
+
+
+def blad_serwera_lokalnego(surowy: str = "", dostawca: str = "local-ai", *, model: str = "", adres: str = "") -> dict:
+    """Błąd tury przez model na tym komputerze: prawdziwy powód po polsku i angielsku (kod `lokalny_*`), z działaniem
+    w dymku (uruchom ponownie serwer, Ustawienia › Model). Pusty `surowy` = serwer nie odpowiada."""
+    tekst = str(surowy or "")
+    gdzie, gdzie_en = (f" pod {adres}", f" at {adres}") if adres else ("", "")
+    m_okno = _LOK_OKNO_RE.search(tekst)
+    if m_okno:
+        n, mn = m_okno.group(1), m_okno.group(2)
+        kod = "lokalny_okno"
+        pl = (f"Model na tym komputerze ma okno {n} tokenów, a Jarvo potrzebuje co najmniej {mn}. Zainstaluj model "
+              "jeszcze raz w Ustawienia › Model, instalator ustawi większe okno.")
+        en = (f"The local model has a {n}-token window and Jarvo needs at least {mn}. Install the model again in "
+              "Settings › Model, the installer sets a larger window.")
+    elif _LOK_WCZYTUJE_RE.search(tekst):
+        kod = "lokalny_wczytuje"
+        pl = "Model na tym komputerze jeszcze się wczytuje do pamięci. Poczekaj chwilę i kliknij Ponów."
+        en = "The local model is still loading into memory. Wait a moment and click Retry."
+    elif _LOK_BRAK_MODELU_RE.search(tekst):
+        kod = "lokalny_model"
+        jaki, jaki_en = (f"modelu {model}", f"the model {model}") if model else ("tego modelu", "this model")
+        pl = f"Serwer modelu{gdzie} nie ma {jaki}. Wybierz model z listy w Ustawienia › Model."
+        en = f"The model server{gdzie_en} does not have {jaki_en}. Pick a model from the list in Settings › Model."
+    elif not tekst.strip() or _LOK_POLACZENIE_RE.search(tekst):
+        kod = "lokalny_serwer"
+        pl = f"Serwer modelu na tym komputerze nie odpowiada{gdzie}. Uruchom go ponownie albo otwórz Ustawienia › Model."
+        en = f"The model server on this computer is not responding{gdzie_en}. Restart it or open Settings › Model."
+    else:
+        kod = "lokalny_blad"
+        krotko = " ".join(tekst.split())[:160]
+        pl = f"Serwer modelu na tym komputerze zwrócił błąd: {krotko}"
+        en = f"The model server on this computer returned an error: {krotko}"
+    out: dict[str, Any] = {"kod": kod, "komunikat": pl, "komunikat_en": en,
+                           "dostawca": str(dostawca or "local-ai").strip().lower()}
+    if tekst:
+        out["szczegoly"] = tekst
+    return out
+
+
 def blad_braku_logowania(dostawca: str = "", sposob: str = "oauth", *, szczegoly: str = "") -> dict:
-    """Błąd `brak_logowania` w jednym zdaniu po polsku i angielsku (bez wiszenia w `czeka_na_ture`)."""
+    """Błąd `brak_logowania` w jednym zdaniu po polsku i angielsku (bez wiszenia w `czeka_na_ture`). Dostawca na
+    tym komputerze nie ma logowania: dla niego błąd serwera lokalnego (blad_serwera_lokalnego)."""
+    if czy_lokalny(dostawca):
+        return blad_serwera_lokalnego(szczegoly, dostawca)
     nazwa = _nazwa_dostawcy(dostawca) if dostawca else "Dostawca modelu"
     nazwa_en = _nazwa_dostawcy(dostawca) if dostawca else "The model provider"
     if sposob == "lokalny":
@@ -339,11 +398,20 @@ def blad_braku_logowania(dostawca: str = "", sposob: str = "oauth", *, szczegoly
     return out
 
 
-def blad_uwierzytelnienia(surowy: str, powod: str | None = None, dostawca: str = "") -> dict | None:
+def blad_uwierzytelnienia(surowy: str, powod: str | None = None, dostawca: str = "", *, model: str = "",
+                          adres: str = "") -> dict | None:
     """Rozpoznaje błąd braku logowania albo klucza API z odpowiedzi bramy Hermesa (`_ProviderAuthResolutionError`,
-    `no Codex OAuth token found`, `auth_error`, `credentials`), zamiast gubić go pod ogólnym „Praca się nie udała”."""
+    `no Codex OAuth token found`, `auth_error`, `credentials`), zamiast gubić go pod ogólnym „Praca się nie udała”.
+    Dostawca na tym komputerze nie ma logowania: błąd połączenia, wczytywania, modelu, okna albo „logowania” to dla
+    niego błąd serwera lokalnego (blad_serwera_lokalnego); inne powody tury (limit kroków itd.) zostają wołającemu."""
     tekst = str(surowy or "")
     p = str(powod or "").strip().lower()
+    if czy_lokalny(dostawca):
+        if (p in ("auth_error", "credentials", "provider_error", "model_error", "timeout") or not tekst.strip()
+                or any(w.search(tekst) for w in (_BLAD_LOGOWANIA_RE, _LOK_OKNO_RE, _LOK_WCZYTUJE_RE,
+                                                 _LOK_BRAK_MODELU_RE, _LOK_POLACZENIE_RE))):
+            return blad_serwera_lokalnego(tekst, dostawca, model=model, adres=adres)
+        return None
     if p not in ("auth_error", "credentials") and not _BLAD_LOGOWANIA_RE.search(tekst):
         return None
     slug = str(dostawca or "").strip().lower()
@@ -356,6 +424,8 @@ def blad_uwierzytelnienia(surowy: str, powod: str | None = None, dostawca: str =
     if slug not in _OAUTH_DOSTAWCY and re.search(r"api[_ ]key|klucz", tekst, re.I):
         sposob = "klucz"
     return blad_braku_logowania(slug, sposob, szczegoly=tekst)
+
+
 RYZYKA = (         # pattern_key / opis polecenia → zdanie o ryzyku (karta zgody); reszta: zdanie ogólne
     # natywnie (docs/NATYWNIE.md W17) także polecenia Windows (Remove-Item, del, rd /s, icacls, takeown, reg delete,
     # Set-ExecutionPolicy, Stop-Process, taskkill) i macOS (diskutil, launchctl), a na końcu zapis pliku z wtyczki
@@ -529,7 +599,8 @@ class Rejestr:
                  obrazy_wprost: Callable[[], bool] = lambda: True, plik: Callable | None = None,
                  odstep_odpytania: float = ODPYTANIE_S,
                  sprawdz_dostawce: Callable[[str, str], dict | None] | None = None,
-                 dostawca_profilu: Callable[[str], str] | None = None):
+                 dostawca_profilu: Callable[[str], str] | None = None,
+                 adres_lokalny: Callable[[], str] | None = None):
         self.db, self.brama, self.hub = db, brama, hub
         self.czytnik, self.agenci, self.kontekst, self.scalanie, self.budzenia = czytnik, agenci, kontekst, scalanie, budzenia
         self.cialo, self.cialo_sha, self.BladBramy = cialo, cialo_sha, blad_bramy
@@ -542,6 +613,7 @@ class Rejestr:
         self.odstep_odpytania = odstep_odpytania
         self.sprawdz_dostawce = sprawdz_dostawce
         self.dostawca_profilu = dostawca_profilu
+        self.adres_lokalny = adres_lokalny          # adres podpiętego serwera na tym komputerze (local-ai.json)
         self._sonda_stanu: dict[str, float] = {}
         self._dzienniki: dict[str, Dziennik] = {}
         self._zadania: set[asyncio.Task] = set()
@@ -1324,7 +1396,9 @@ class Rejestr:
                 if dost:
                     st_d = await self._w_tle(self.sprawdz_dostawce, p["agent"], dost)
                     if isinstance(st_d, Mapping) and st_d.get("dziala") is False:
-                        self._koniec(p, "blad", blad=blad_braku_logowania(dost, str(st_d.get("sposob") or "oauth")))
+                        self._koniec(p, "blad", blad=(
+                            blad_serwera_lokalnego("", dost, **self._lokalny_kontekst(p)) if czy_lokalny(dost)
+                            else blad_braku_logowania(dost, str(st_d.get("sposob") or "oauth"))))
                         return
             c = self.cialo(sesja, wejscie, p.get("autor"), model, **({"instrukcje": CZAT} if payload.get("czat") else {}))
             sha = self.cialo_sha(c)
@@ -1439,7 +1513,8 @@ class Rejestr:
             self.log(f"jarvo-hq: BŁĄD przebieg {pid}: idempotency_key_conflict (ciało różne od pierwszego); czekam na wiersz")
             self._konflikty.setdefault(pid, teraz)
             return
-        b_auth = blad_uwierzytelnienia(self.utajnij(e.komunikat or "")[:300], e.typ, self._dostawca_przebiegu(p))
+        b_auth = blad_uwierzytelnienia(self.utajnij(e.komunikat or "")[:300], e.typ, self._dostawca_przebiegu(p),
+                                       **self._lokalny_kontekst(p))
         if b_auth is not None:
             self._koniec(p, "blad", blad=b_auth)
             return
@@ -2098,6 +2173,17 @@ class Rejestr:
         else:
             self._przejdz(q, "kolejka", powod="wstrzymane")
 
+    def _lokalny_kontekst(self, p: Mapping | None) -> dict:
+        """Model i adres serwera do błędu serwera lokalnego: {model, adres} (puste, gdy nieznane)."""
+        model = str((((p or {}).get("payload") or {}).get("model") or {}).get("model") or "") if isinstance(p, Mapping) else ""
+        adres = ""
+        if self.adres_lokalny is not None:
+            try:
+                adres = str(self.adres_lokalny() or "")
+            except Exception:
+                adres = ""
+        return {"model": model, "adres": adres}
+
     def _dostawca_przebiegu(self, p: Mapping | None) -> str:
         if not isinstance(p, Mapping):
             return ""
@@ -2125,7 +2211,7 @@ class Rejestr:
             powod = st.get("turn_exit_reason")
             # właściciel czyta krótkie zdanie po polsku; surowy błąd Hermesa (bez sekretów) idzie do „Szczegóły”
             surowy = self.utajnij(str(st.get("error") or ""))[:300]
-            b_auth = blad_uwierzytelnienia(surowy, powod, self._dostawca_przebiegu(p))
+            b_auth = blad_uwierzytelnienia(surowy, powod, self._dostawca_przebiegu(p), **self._lokalny_kontekst(p))
             if b_auth is not None:
                 blad = b_auth
             elif powod and str(powod) in PRZYCZYNY:

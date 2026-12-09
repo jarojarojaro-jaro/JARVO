@@ -130,11 +130,15 @@ def nazwa_dostawcy(slug: str, zapas: str = "") -> str:
 
 
 def komunikat_braku_logowania(slug: str, sposob: str = "oauth") -> tuple[str, str]:
-    """Jedno zdanie PL/EN, gdy tura albo wybór modelu trafia na dostawcę bez logowania/klucza/serwera."""
+    """Jedno zdanie PL/EN, gdy tura albo wybór modelu trafia na dostawcę bez logowania/klucza/serwera. Serwer na tym
+    komputerze nie ma logowania, więc dla lokalnych dostawców zawsze zdanie o serwerze, który nie odpowiada."""
     nazwa = nazwa_dostawcy(slug)
-    if sposob == "lokalny":
-        return (f"{nazwa} nie odpowiada: uruchom serwer w Ustawienia › Model albo wybierz inny model.",
-                f"{nazwa} is not responding: start the server in Settings › Model or pick another model.")
+    s = str(slug or "").strip().lower()
+    if sposob == "lokalny" or s in LOKALNI_DOSTAWCY or s.startswith(f"{LOKALNY}@"):
+        return (f"Serwer modelu {nazwa} na tym komputerze nie odpowiada: uruchom go ponownie w Ustawienia › Model "
+                "albo wybierz inny model.",
+                f"The {nazwa} model server on this computer is not responding: restart it in Settings › Model or "
+                "pick another model.")
     if sposob == "klucz":
         return (f"{nazwa} nie ma klucza API: dodaj klucz w Ustawienia › Model albo wybierz inny model.",
                 f"{nazwa} has no API key: add a key in Settings › Model or pick another model.")
@@ -527,16 +531,13 @@ def sprawdz_dostawce_hermesa(profil: str, slug: str, wiersz: Mapping | None = No
             return {"dziala": True, "sposob": "lokalny", "zewnetrzny": False}
         if not cel:
             return {"dziala": bool(zywe), "sposob": "lokalny", "zewnetrzny": False}
-        # inny port/adres lokalny niż standardowe skanowane w lokalne.PORTY: szybka próba /models
+        # adresu nie ma wśród wykrytych (inny port, inny zapis adresu, serwer wstał po ostatnim skanie): próba /models
         try:
             import sys as _sys  # noqa: PLC0415
-            lok_mod = _sys.modules.get("jarvo_hq_lokalne")
-            if lok_mod is not None and hasattr(lok_mod, "sprawdz"):
-                lok_mod.sprawdz(cel, czas=1.0)
-                return {"dziala": True, "sposob": "lokalny", "zewnetrzny": False}
+            _sys.modules[type(lokalne).__module__].sprawdz(cel, czas=1.5)
+            return {"dziala": True, "sposob": "lokalny", "zewnetrzny": False}
         except Exception:
             return {"dziala": False, "sposob": "lokalny", "zewnetrzny": False}
-        return {"dziala": False, "sposob": "lokalny", "zewnetrzny": False}
     try:
         from hermes_cli import auth as hermes_auth  # noqa: PLC0415
         from hermes_cli.web_server_profiles import _config_profile_scope  # noqa: PLC0415

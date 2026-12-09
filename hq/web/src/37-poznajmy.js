@@ -48,6 +48,12 @@ Object.assign(SLOWNIK.pl, {
   "poz.lokalny_pobierz": "Pobierz", "poz.lokalny_uruchom": "Uruchom model lokalny",
   "poz.lokalny_podlacz": "Podłącz działający model", "poz.lokalny_sprawdzam": "Sprawdzam sprzęt…",
   "poz.lokalny_slaby_krotko": "Sprzęt za słaby na model lokalny. Wybierz opcję w chmurze.",
+  "poz.lokalny_krok_silnik": "Pobieram silnik", "poz.lokalny_krok_model": "Pobieram model",
+  "poz.lokalny_krok_uruchamianie": "Uruchamiam", "poz.lokalny_krok_podpinanie": "Podpinam",
+  "poz.lokalny_z": "{pob} z {raz}",
+  "poz.lokalny_eta_s": "zostało ok. {s} s", "poz.lokalny_eta_m": "zostało ok. {m} min",
+  "poz.lokalny_eta_ms": "zostało ok. {m} min {s} s", "poz.lokalny_eta_h": "zostało ok. {h} godz.",
+  "poz.lokalny_eta_hm": "zostało ok. {h} godz. {m} min",
   "poz.hf_etykieta": "Link do modelu (Hugging Face)",
   "poz.hf_przyklad": "np. Qwen/Qwen3-8B-GGUF albo link z huggingface.co",
   "poz.hf_podpowiedz": "Adres repo, link do pliku .gguf albo autor/repo:Q4_K_M.",
@@ -102,6 +108,12 @@ Object.assign(SLOWNIK.en, {
   "poz.lokalny_pobierz": "Download", "poz.lokalny_uruchom": "Start local model",
   "poz.lokalny_podlacz": "Connect running model", "poz.lokalny_sprawdzam": "Checking hardware…",
   "poz.lokalny_slaby_krotko": "Hardware is too weak for a local model. Pick a cloud option.",
+  "poz.lokalny_krok_silnik": "Downloading engine", "poz.lokalny_krok_model": "Downloading model",
+  "poz.lokalny_krok_uruchamianie": "Starting", "poz.lokalny_krok_podpinanie": "Connecting",
+  "poz.lokalny_z": "{pob} of {raz}",
+  "poz.lokalny_eta_s": "about {s} s left", "poz.lokalny_eta_m": "about {m} min left",
+  "poz.lokalny_eta_ms": "about {m} min {s} s left", "poz.lokalny_eta_h": "about {h} h left",
+  "poz.lokalny_eta_hm": "about {h} h {m} min left",
   "poz.hf_etykieta": "Model link (Hugging Face)",
   "poz.hf_przyklad": "e.g. Qwen/Qwen3-8B-GGUF or huggingface.co link",
   "poz.hf_podpowiedz": "Repo URL, .gguf file link, or owner/repo:Q4_K_M.",
@@ -361,7 +373,55 @@ function MozgNarzedzie({ gotowe, narzedzia }) {
   </div>`;
 }
 
-function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
+const MOZG_LOKALNY_KROKI = ["silnik", "model", "uruchamianie", "podpinanie"];
+
+function mozgLokalnyEtapIndeks(inst) {
+  const etap = String((inst && inst.etap) || "").toLowerCase();
+  if (etap === "gotowe") return MOZG_LOKALNY_KROKI.length;
+  if (etap === "podpinanie") return 3;
+  if (etap === "uruchamianie") return 2;
+  if (etap === "model") return 1;
+  if (etap === "silnik" || etap === "start") return 0;
+  if (etap === "pobieranie") {
+    const op = String((inst && (inst.opis || inst.opis_en)) || "").toLowerCase();
+    return /(llama|silnik|engine|cudart)/.test(op) ? 0 : 1;
+  }
+  return 0;
+}
+
+function mozgLokalnyGotowy(inst, startowany = false) {
+  return !!(inst && inst.etap === "gotowe" && (startowany || !inst.wynik || inst.wynik.domyslny !== false));
+}
+
+function mozgLokalnyJednoZdanie(tekst) {
+  const cz = String(tekst || "").replace(/\s*[\u2014\u2013]\s*/g, ": ").replace(/\s+/g, " ").trim();
+  if (!cz) return "";
+  const m = /^(.+?[.!?])(?:\s|$)/.exec(cz);
+  const zd = m ? m[1] : cz;
+  return zd.length > 180 ? `${zd.slice(0, 177).trimEnd()}…` : zd;
+}
+
+function mozgLokalnyPredkosc(bps) {
+  const n = Number(bps || 0);
+  if (!Number.isFinite(n) || n < 1000) return "";
+  if (n >= 1e9) return `${(n / 1e9).toFixed(2).replace(".", isPL() ? "," : ".")} GB/s`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e8 ? 0 : 1).replace(".", isPL() ? "," : ".")} MB/s`;
+  return `${Math.round(n / 1e3)} KB/s`;
+}
+
+function mozgLokalnyEta(sek) {
+  const s = Math.round(Number(sek || 0));
+  if (!Number.isFinite(s) || s <= 0) return "";
+  if (s < 60) return T("poz.lokalny_eta_s", { s });
+  if (s < 3600) {
+    const m = Math.floor(s / 60), r = s % 60;
+    return r > 0 && m < 10 ? T("poz.lokalny_eta_ms", { m, s: r }) : T("poz.lokalny_eta_m", { m });
+  }
+  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+  return m > 0 ? T("poz.lokalny_eta_hm", { h, m }) : T("poz.lokalny_eta_h", { h });
+}
+
+function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny = true, naChmure }) {
   const [blad, setBlad] = useState("");
   const [laczy, setLaczy] = useState(false);
   const [hfLink, setHfLink] = useState("");
@@ -370,8 +430,12 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
   const [hfWybrana, setHfWybrana] = useState("");
   const [hfBlad, setHfBlad] = useState("");
   const bylo = useRef(false);
+  const startowany = useRef(false);
+  const ostatnieCialo = useRef({ domyslny: true });
+  const pomiar = useRef({ t: 0, b: 0, v: 0 });
   const inst = (plan && plan.instalacja) || {};
   const trwa = !!inst.trwa;
+  const gotowy = mozgLokalnyGotowy(inst, startowany.current);
 
   useEffect(() => {
     if (!trwa) return undefined;
@@ -380,18 +444,24 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
   }, [trwa]);
 
   useEffect(() => {
-    if (inst.etap === "gotowe" && !bylo.current) {
+    if (gotowy && !bylo.current) {
       bylo.current = true;
-      gotowe({ dostawca: "local-ai", nazwa: (inst.wynik && inst.wynik.model) || "Local AI", gotowosc: { rutyny: false } });
+      const w = inst.wynik || {};
+      gotowe({ dostawca: "local-ai", nazwa: w.model || "Local AI", gotowosc: w.gotowosc || { rutyny: false } });
     }
-  }, [inst.etap]);
+  }, [gotowy, inst.etap, inst.wynik]);
 
-  const pobierz = async (cialo = { domyslny }) => {
+  const pobierz = async (cialo = {}) => {
     if (trwa) return;
+    const payload = { ...cialo, domyslny: !!domyslny };
+    ostatnieCialo.current = payload;
     setBlad("");
+    startowany.current = true;
     bylo.current = false;
+    pomiar.current = { t: 0, b: 0, v: 0 };
     try {
-      await zadanie("POST", "/app/lokalne/zainstaluj", cialo);
+      const r = await zadanie("POST", "/app/lokalne/zainstaluj", payload);
+      if (ustawInstalacje && r && r.instalacja) ustawInstalacje(r.instalacja);
       odswiez().catch(() => {});
     } catch (er) {
       setBlad(er && er.tekst ? er.tekst() : T("blad.siec"));
@@ -422,15 +492,15 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
   const pobierzHf = () => {
     const q = hfLink.trim();
     if (!q || trwa) return;
-    pobierz({ domyslny, hf: q, kwantyzacja: wybKwant ? wybKwant.id : "" });
+    pobierz({ hf: q, kwantyzacja: wybKwant ? wybKwant.id : "" });
   };
 
   const podlaczDzialajacy = async (adres) => {
     if (laczy) return;
     setLaczy(true); setBlad("");
     try {
-      const r = await zadanie("POST", "/app/lokalne", { adres, domyslny });
-      gotowe({ dostawca: "local-ai", nazwa: r.adres, gotowosc: { rutyny: false } });
+      const r = await zadanie("POST", "/app/lokalne", { adres, domyslny: !!domyslny });
+      gotowe({ dostawca: "local-ai", nazwa: r.adres, gotowosc: r.gotowosc || { rutyny: false } });
     } catch (er) {
       setBlad(er && er.tekst ? er.tekst() : T("blad.siec"));
       setLaczy(false);
@@ -438,23 +508,63 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
   };
 
   if (plan === null) return html`<div class="j-mozg-tresc"><p class="j-mozg-czeka" role="status"><${Spinner}/>${T("poz.lokalny_sprawdzam")}</p></div>`;
+  if (gotowy) return html`<div class="j-mozg-tresc j-mozg-lok" data-lokalny-gotowe=""><p class="j-mozg-czeka" role="status"><${Spinner}/>${T("poz.otwieram")}</p></div>`;
+
   const proc = Math.max(0, Math.min(100, Number(inst.procent || 0)));
-  const fmt = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(b >= 1e10 ? 1 : 2).replace(".", isPL() ? "," : ".")} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : "");
-  const tekstBledu = blad || (inst.etap === "blad" ? (isPL() ? inst.blad : (inst.blad_en || inst.blad)) : "");
+  const fmt = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1).replace(".", isPL() ? "," : ".")} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : "");
+  const tekstBledu = mozgLokalnyJednoZdanie(blad || (inst.etap === "blad" ? (isPL() ? inst.blad : (inst.blad_en || inst.blad)) : ""));
   const serwery = plan.serwery || [];
   const plikiTxt = (n) => (isPL() ? `${n} ${n === 1 ? "plik" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "pliki" : "plików"}`
     : `${n} file${n === 1 ? "" : "s"}`);
 
   if (trwa) {
-    const opis = isPL() ? (inst.opis || "Instaluję…") : (inst.opis_en || inst.opis || "Installing…");
-    const pob = fmt(Number(inst.pobrano || 0)), raz = fmt(Number(inst.razem || 0));
+    const aktywny = mozgLokalnyEtapIndeks(inst);
+    const krokId = MOZG_LOKALNY_KROKI[Math.min(aktywny, MOZG_LOKALNY_KROKI.length - 1)];
+    const pobNum = Number(inst.pobrano || 0), razNum = Number(inst.razem || 0);
+    const pob = fmt(pobNum), raz = fmt(razNum);
+    let bps = Number(inst.predkosc_bps || 0);
+    if (bps <= 0 && pobNum > 0 && aktywny <= 1) {
+      const teraz = Date.now() / 1000;
+      const p = pomiar.current;
+      if (p.t > 0 && pobNum > p.b && teraz - p.t >= 0.4) {
+        const ch = (pobNum - p.b) / (teraz - p.t);
+        p.v = p.v > 0 ? (0.35 * ch + 0.65 * p.v) : ch;
+        p.t = teraz; p.b = pobNum;
+      } else if (p.t === 0 || pobNum < p.b) {
+        p.t = teraz; p.b = pobNum; p.v = 0;
+      }
+      bps = p.v;
+    }
+    const eta = inst.eta_s != null ? Number(inst.eta_s) : (bps > 1000 && razNum > pobNum && aktywny <= 1 ? (razNum - pobNum) / bps : 0);
+    const meta = [];
+    if (raz) meta.push(pob ? T("poz.lokalny_z", { pob, raz }) : raz);
+    const predkoscTxt = mozgLokalnyPredkosc(bps);
+    if (predkoscTxt && aktywny <= 1) meta.push(predkoscTxt);
+    const etaTxt = mozgLokalnyEta(eta);
+    if (etaTxt && aktywny <= 1) meta.push(etaTxt);
+
     return html`<div class="j-mozg-tresc j-mozg-lok" data-instalacja-trwa="">
-      <p class="j-mozg-czeka" role="status"><${Spinner}/><span>${opis}</span><b>${proc}%</b></p>
+      <p class="j-mozg-czeka" role="status"><${Spinner}/><span>${T(`poz.lokalny_krok_${krokId}`)}</span><b>${proc}%</b></p>
       <div class="j-mozg-tor" role="progressbar" aria-valuenow=${proc} aria-valuemin="0" aria-valuemax="100">
         <div class="j-mozg-wyp" style=${{ width: `${Math.max(2, proc)}%` }}></div></div>
-      ${raz && html`<small class="j-mozg-o">${pob ? `${pob} / ${raz}` : raz}</small>`}
+      ${meta.length > 0 && html`<small class="j-mozg-o j-mozg-meta" data-mozg-meta="">${meta.join(" · ")}</small>`}
+      <ol class="j-mozg-kroki-inst" data-mozg-kroki="">
+        ${MOZG_LOKALNY_KROKI.map((k, i) => {
+          const st = i < aktywny ? "gotowy" : i === aktywny ? "trwa" : "czeka";
+          return html`<li key=${k} class=${cx("j-mozg-krok-i", `is-${st}`)} data-krok=${k} data-stan=${st}>
+            <span class="j-mozg-krok-zn" aria-hidden="true">${st === "gotowy" ? html`<${Ikona} n="check" r=${13}/>`
+              : st === "trwa" ? html`<${Spinner} r=${11}/>` : html`<span class="j-mozg-krok-kropka"></span>`}</span>
+            <span>${T(`poz.lokalny_krok_${k}`)}</span>
+          </li>`;
+        })}
+      </ol>
     </div>`;
   }
+
+  const blokBledu = tekstBledu ? html`<div class="j-mozg-blad-blok" role="alert" data-lokalny-blad="">
+    <p class="j-poz-blad">${tekstBledu}</p>
+    <button type="button" class="j-btn" data-lokalny-ponow="" onClick=${() => pobierz(ostatnieCialo.current)}>${T("poz.ponow")}</button>
+  </div>` : null;
 
   const blokHf = html`<div class="j-mozg-hf" data-hf-sekcja="">
     <label class="j-poz-pole"><span class="j-poz-e">${T("poz.hf_etykieta")}</span>
@@ -467,7 +577,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
           ${hfLaduje ? html`<${Spinner}/>` : null}${T("poz.hf_sprawdz")}</button>
       </div></label>
     ${!hfDane && !hfBlad && html`<p class="j-mozg-o">${T("poz.hf_podpowiedz")}</p>`}
-    ${hfBlad && html`<p class="j-poz-blad" role="alert" data-hf-blad="">${hfBlad}</p>`}
+    ${hfBlad && html`<p class="j-poz-blad" role="alert" data-hf-blad="">${mozgLokalnyJednoZdanie(hfBlad)}</p>`}
     ${hfDane && html`<div class="j-mozg-hf-wynik" data-hf-wynik="">
       <div class="j-mozg-hf-nagl"><b>${hfDane.repo_id}</b>${hfDane.ma_wizje && html`<span class="j-mozg-hf-tag">${T("poz.hf_wizja")}</span>`}</div>
       <ul class="j-mozg-hf-lista" role="radiogroup" aria-label=${T("poz.hf_lista")} data-hf-lista="">
@@ -497,7 +607,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
         <button type="button" class="j-btn" onClick=${() => naChmure("klucz")}>${T("poz.kupon_klucz")}</button>
       </div>
       ${blokHf}
-      ${tekstBledu && html`<p class="j-poz-blad" role="alert">${tekstBledu}</p>`}
+      ${blokBledu}
     </div>`;
   }
 
@@ -510,7 +620,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
         ${laczy ? html`<${Spinner}/>` : null}${T("poz.lokalny_podlacz")} (${serwery[0].nazwa})</button>`}
     </div>
     ${blokHf}
-    ${tekstBledu && html`<p class="j-poz-blad" role="alert">${tekstBledu}</p>`}
+    ${blokBledu}
   </div>`;
 }
 
@@ -552,7 +662,8 @@ function KartaMozgu({ gotowe, pozniej, wejscie, bezLokalnego = false }) {
       ${narzedzia.length > 0 && opcja("cli", T("poz.kupon_cli"), T("poz.kupon_cli_o"))}
     </div>
     ${tryb === "lokalny" && html`<${MozgLokalny} gotowe=${gotowe} wejscie=${wejscie} plan=${plan} odswiez=${odswiezPlan}
-      domyslny=${!!pozniej} naChmure=${setTryb}/>`}
+      ustawInstalacje=${(inst) => setPlan((p) => (p ? { ...p, instalacja: inst } : { mozliwy: true, serwery: [], instalacja: inst }))}
+      domyslny=${true} naChmure=${setTryb}/>`}
     ${tryb === "chatgpt" && html`<${MozgChatgpt} gotowe=${gotowe} wejscie=${wejscie}/>`}
     ${tryb === "klucz" && html`<${MozgKlucz} gotowe=${gotowe} wejscie=${wejscie} lista=${lista}/>`}
     ${tryb === "cli" && html`<${MozgNarzedzie} gotowe=${gotowe} narzedzia=${narzedzia}/>`}
@@ -671,7 +782,15 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     if (!bylaSesja && !sesja.blad) zacznijSesje();
   }, [krok, model, profil]);
   useEffect(() => { if (sesja.start) Glos.powiedz([T("poz.mam_mozg")]); }, [sesja.start]);
-  const podlaczony = (r) => { akcje.wczytajAplikacje(); zacznijSesje(!!(r && r.gotowosc && r.gotowosc.rutyny)); };
+  const podlaczony = (r) => {
+    if (r && r.gotowosc && r.gotowosc.model) {
+      sklep.ustaw((s) => ({ ...s, gotowosc: r.gotowosc }));
+    } else if (r && r.dostawca) {
+      sklep.ustaw((s) => (s.gotowosc ? { ...s, gotowosc: { ...s.gotowosc, model: { dostawca: r.dostawca, polaczony: true, sposob: r.dostawca === "local-ai" ? "lokalny" : "klucz" } } } : s));
+    }
+    akcje.wczytajAplikacje();
+    zacznijSesje(!!(r && r.gotowosc && r.gotowosc.rutyny));
+  };
 
   const dalej = (nastepny, zmiana) => {
     Glos.odblokuj();

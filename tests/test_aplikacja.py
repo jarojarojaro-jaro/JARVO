@@ -865,3 +865,60 @@ def test_pierwsza_sesja_bez_modelu(swiat):
     r = swiat.ka.post(f"{P}/app/pierwsza-sesja", json={})
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "brak_modelu"
     assert A.pierwsza_sesja(swiat.got.pierwsza) is None
+
+
+def test_lokalne_domyslny_odswieza_gotowosc_i_wlacza_rutyny(swiat):
+    """POST /app/lokalne i POST /app/lokalne/zainstaluj z domyslny=True odświeżają Gotowosc (odswiez, nie
+    nieistniejące zapomnij_model), włączają rutyny i zwracają gotowosc w wyniku."""
+    from fastapi import APIRouter, FastAPI
+
+    profil_cfg = swiat.home / "profiles" / "jarvo" / "config.yaml"
+    profil_cfg.write_text("model:\n  provider: custom\n", encoding="utf-8")
+    swiat.got.odswiez()
+    assert swiat.got.model()["polaczony"] is False
+
+    class _FakeLokalne:
+        Blad = RuntimeError
+
+        def podlacz(self, adres, klucz="", *, domyslny=False):
+            if domyslny:
+                profil_cfg.write_text(
+                    "model:\n  provider: local-ai\nproviders:\n  local-ai:\n    enabled: true\n"
+                    f"    base_url: {adres}\n",
+                    encoding="utf-8",
+                )
+            return {"adres": adres, "modele": ["MiniCPM5"], "restart": "bez_zmian", "uwaga": "OK", "uwaga_en": "OK"}
+
+        def zacznij_instalacje(self, *, domyslny=False, model_id="", hf="", kwantyzacja="", po_sukcesie=None):
+            wynik = {"ok": True, "adres": "http://127.0.0.1:8080/v1", "model": "MiniCPM5", "domyslny": domyslny}
+            if domyslny:
+                profil_cfg.write_text(
+                    "model:\n  provider: local-ai\nproviders:\n  local-ai:\n    enabled: true\n"
+                    "    base_url: http://127.0.0.1:8080/v1\n",
+                    encoding="utf-8",
+                )
+            if po_sukcesie is not None:
+                po_sukcesie(wynik)
+            return {"trwa": False, "etap": "gotowe", "wynik": wynik}
+
+    router = APIRouter(route_class=T.M.ochrona.Trasa)
+    TA.dolacz(router, m=swiat.m, trasy=T.trasy, silnik=lambda: swiat.sil, agenci=swiat.agenci,
+              gotowosc=swiat.got, nawyki=swiat.nawyki, stan_aktualizacji=lambda: {}, hello=lambda: {},
+              rutyny=SimpleNamespace(po_mozgu=swiat._po_mozgu), lokalne=_FakeLokalne(), log=swiat.logi.append)
+    app = FastAPI()
+    app.include_router(router, prefix=P)
+    klient = TestClient(app, headers={"X-Jarvo-Request": "1"})
+
+    r1 = klient.post(f"{P}/app/lokalne", json={"adres": "http://127.0.0.1:8080/v1", "domyslny": True})
+    assert r1.status_code == 200, r1.text
+    d1 = r1.json()
+    assert d1["domyslny"] is True and d1["gotowosc"]["model"]["polaczony"] is True and d1["gotowosc"]["rutyny"] is True
+    assert swiat.po_mozgu == 1
+
+    profil_cfg.write_text("model:\n  provider: custom\n", encoding="utf-8")
+    swiat.got.odswiez()
+    r2 = klient.post(f"{P}/app/lokalne/zainstaluj", json={"domyslny": True, "hf": "AtomicChat/MiniCPM5"})
+    assert r2.status_code == 200, r2.text
+    w2 = r2.json()["instalacja"]["wynik"]
+    assert w2["gotowosc"]["model"]["polaczony"] is True and w2["gotowosc"]["rutyny"] is True
+    assert swiat.po_mozgu == 2
