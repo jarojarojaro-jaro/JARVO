@@ -228,8 +228,9 @@ def test_loader_w_node(hqbuild, tmp_path):
     assert ok["nazwa"] == "jarvo-hq" and ok["pierwszy"] == "jarvo-splash"
     assert sorted(ok["zadania"]) == sorted([zas + css, zas + js])
     assert ok["po"] == "Oslona" and ok["dziecko"] == "App"
-    # timery: 7 s na pakiet, 3 s na arkusz; zasłonę i powłokę Hermesa zdejmuje sama aplikacja, nie loader
-    assert ok["timery"] == [7000, 3000] and ok["atr"] == [] and ok["po7s"] == "Oslona"
+    # timery: 7 s na pakiet, 3 s na arkusz; zasłonę i powłokę Hermesa zdejmuje sama aplikacja, nie loader (atrapa
+    # aplikacji jej nie zdejmuje, więc zasłona stoi do sprzątania)
+    assert ok["timery"] == [7000, 3000] and ok["atr"] == ["data-jarvo-wstepnie"] and ok["po7s"] == "Oslona"
     assert ok["poWyjsciu"] == [] and ok["timerZdjety"] is True
     # osłona: błąd renderu = ekran błędu, chowanie powłoki zdjęte
     assert ok["stanBledu"] == {"blad": True} and ok["appPoBledzie"] is False and ok["poBledzie"] == "Blad"

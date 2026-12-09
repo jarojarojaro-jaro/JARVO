@@ -1453,7 +1453,7 @@ def test_test_na_zywo_bez_instalacji_konczy_sie_raportem(tmp_path, capsys):
     assert raport["tryb"] == "natywnie" and isinstance(raport["sek"], float)
     assert json.loads(capsys.readouterr().out) == raport                  # ten sam raport na stdout
     assert live.bez_ogonkow("Zażółć  Gęślą JAŹŃ") == "zazolc gesla jazn"
-    assert [nr for nr, *_ in live.PUNKTY] == list(range(1, 12)) and live.DOMYSLNE == set(range(1, 11))
+    assert [nr for nr, *_ in live.PUNKTY] == [1, 2, 3, 4, 5, 6, 7, 8, 10, 11] and live.DOMYSLNE == {1, 2, 3, 4, 5, 6, 7, 8, 10}
     # złe argumenty: kod 2 (argparse); pytest tylko natywnie
     for zle in (["--wyniki", str(tmp_path), "--punkty", "1,x"], ["--wyniki", str(tmp_path), "--obraz", "--pytest"],
                 ["--punkty", "1"]):

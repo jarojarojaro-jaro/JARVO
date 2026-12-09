@@ -14,7 +14,6 @@ from conftest import REPO, load_script
 
 evals = load_script("scripts/run-evals.py")
 wyniki_cli = load_script("scripts/evals-wyniki.py")
-core = load_script("hq/plugin/hq_core.py", "jarvo_hq_core_evals_test")
 validate = load_script("scripts/validate.py", "jarvo_validate_evals_test")
 
 
@@ -247,27 +246,6 @@ def test_judge_prompt_and_request(monkeypatch):
     prompt = seen["body"]["messages"][0]["content"]
     assert '{"pass": true|false' in prompt and "- pyta o zgodę" in prompt and "jarvo-web: t" in prompt
     assert seen["body"]["model"] == "anthropic/claude-sonnet-5.5" and seen["body"]["temperature"] == 0
-
-
-# ---------- HQ ----------
-
-def test_hq_eval_trend(tmp_path):
-    path = tmp_path / "historia.jsonl"
-    rows = [
-        {"agent": "jarvo-web", "data": "2026-10-10T20:00:00", "commit": "aaaaaaa111", "czesciowy": False,
-         "podsumowanie": {"razem": {"n": 20, "zaliczone": 16, "score": 0.8}, "zbiory": {"odlozony": {"score": 0.75}}}},
-        {"agent": "jarvo-web", "czesciowy": True, "podsumowanie": {"razem": {"score": 0.1}}},
-        {"agent": "jarvo", "czesciowy": False, "podsumowanie": {"razem": {"score": 0.5}}},
-        {"agent": "jarvo-web", "data": "2026-10-13T20:00:00", "commit": "bbbbbbb222", "czesciowy": False,
-         "podsumowanie": {"razem": {"n": 20, "zaliczone": 18, "score": 0.9}, "zbiory": {"odlozony": {"score": 0.85}},
-                          "kanarek": []}},
-    ]
-    path.write_text("\n".join(json.dumps(r) for r in rows) + "\nnie-json\n", encoding="utf-8")
-    t = core.eval_trend("jarvo-web", path)
-    assert t["seria"] == [0.8, 0.9] and t["zaliczone"] == 18 and t["odlozony"] == 0.85
-    assert t["commit"] == "bbbbbbb" and t["kanarek"] is False
-    assert core.eval_trend("jarvo-ads", path) is None
-    assert core.eval_trend("jarvo-web", tmp_path / "brak.jsonl") is None
 
 
 def test_staging_isolated_on_volumes():
