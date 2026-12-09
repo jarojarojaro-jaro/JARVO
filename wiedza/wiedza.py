@@ -207,7 +207,9 @@ STRESZCZENIE_RE = re.compile(r"<!-- Jarvo:STRESZCZENIE -->\n?(.*?)\n?<!-- /Jarvo
 GEN_RE = re.compile(r"<!-- Jarvo:GEN (\w+) -->.*?<!-- /Jarvo:GEN \1 -->", re.S)
 LISTA_RE = re.compile(r"<!-- Jarvo:GEN lista -->.*?<!-- /Jarvo:GEN lista -->", re.S)   # same linki: poza indeksem
 # limit długości (lint) liczy tylko treść pisaną: bloki GEN (lista notatek, rejestr floty) robi zasiew, nie autor
-LINK_RE = re.compile(r"\[\[([^\]\|#]+)(#[^\]\|]*)?(?:\|([^\]]*))?\]\]")
+# cel linku bez dwukropka: nazwa notatki go nie ma (SCHEMA), a znaczniki panelu, np. [[zgoda-platnosc: 5 zł | a.pl]],
+# to nie linki
+LINK_RE = re.compile(r"\[\[([^\]\|#:]+)(#[^\]\|]*)?(?:\|([^\]]*))?\]\]")
 ZAKAZANE_W_NAZWIE = set('*"\\/<>:|?#^[]')            # Obsidian i Windows nie przyjmą takiej nazwy
 DATA_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 STOPSLOWA = {"i", "a", "w", "z", "na", "do", "to", "że", "ze", "się", "sie", "nie", "jak", "co", "czy", "dla", "od", "po",

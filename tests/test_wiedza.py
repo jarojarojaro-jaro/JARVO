@@ -244,7 +244,9 @@ def test_lint_czysty_i_bledy(skarbiec):
     assert r["bledy"] == [] and r["ostrzezenia"] == []
     notatka(sk, "pojecia/dobra notatka", "Dobra notatka", "Ma źródło, hub, sąsiada i link do innego folderu.", typ="pojecie",
             linki=["pojecia/_hub-pojecia", "pojecia/druga notatka", "agenci/jarvo-web/_hub-web"])
-    notatka(sk, "pojecia/druga notatka", "Druga notatka", "Też dobra.", typ="pojecie", linki=["pojecia/_hub-pojecia", "pojecia/dobra notatka", "user/_hub-ty"])
+    notatka(sk, "pojecia/druga notatka", "Druga notatka", "Też dobra. Znacznik panelu `[[zgoda-platnosc: 5 zł | sklep.pl]]` "
+            "to nie link (9.12 kontrola liczyła go jako martwy).", typ="pojecie",
+            linki=["pojecia/_hub-pojecia", "pojecia/dobra notatka", "user/_hub-ty"])
     r = w.lint(sk, ix)
     assert r["bledy"] == [] and r["ostrzezenia"] == []
     notatka(sk, "pojecia/martwy link", "Martwy link", "Linkuje do niczego.", typ="pojecie", linki=["pojecia/nie ma"])

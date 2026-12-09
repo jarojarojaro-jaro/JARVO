@@ -1798,6 +1798,12 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
 - **`jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] [--json]`**
   (`jarvo/os_floty_cli.py`): ten sam odczyt w terminalu; linia kończy się `#<id>` do `--pelne` (prompt i pełny
   wynik); `--szukaj` daje trafienia wszystkich dni z datą przed linią i fragmentem pod nią.
+- **`jarvo flota stop <numer zadania> <powód>`** (`jarvo/os_floty_cli.py`, `jarvo/sprzatanie_kart.py`): zadanie odwołane
+  przez właściciela. Zapis w `<dane>/jarvo/state/odwolane-zadania.json`, komentarz i archiwum na liście zadań (Hermes
+  kończy przebieg), potem koniec wszystkich procesów zadania: scope'y `hermes-worker-kanban-<zadanie>-run-*` dostają
+  SIGTERM, po 4 s SIGKILL; kod 0 tylko, gdy żaden nie żyje. Nadzorca zatrzymuje też każdy późniejszy przebieg
+  odwołanego zadania. Automat Hermesa, który przepisuje i wznawia zadania „do rozpisania”, jest wyłączony
+  (`kanban.auto_decompose: false` w `profiles/_host/config.yaml`).
 - **Hak „Teraz we flocie”** (`pre_llm_call` wtyczki jarvo-wiedza, którą ma każdy profil Hermesa jako dostawcę
   pamięci; `wiedza/plugin/flota_teraz.py`): przed turą ≤ 12 linii `<agent> · <tytuł> · od HH:MM · <zasoby>` z wpisów
   w toku i z pytaniem z ostatniej doby poza bieżącym zadaniem (`klucz` = `sesja:<session_id>` haka albo

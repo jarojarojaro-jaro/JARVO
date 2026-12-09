@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -102,9 +103,50 @@ def tekst_wpisu(z: dict) -> str:
     return "\n".join(w)
 
 
+def _srodowisko(u: Uklad, ot) -> dict:
+    from . import srodowisko
+    return srodowisko.srodowisko(u, getattr(ot, "env", None))
+
+
+def polecenie_stop(u: Uklad, a, ot, *, uruchom=subprocess.run) -> int:
+    """`jarvo flota stop <zadanie> <powód>`: zadanie odwołane przez właściciela. Zapis odwołania, komentarz i archiwum
+    na liście zadań (Hermes kończy przebieg i pracownika), potem zatrzymanie wszystkich procesów zadania; kod 0 tylko
+    wtedy, gdy żaden proces zadania nie żyje."""
+    from . import hermes, sprzatanie_kart, srodowisko
+    karta, powod = a.zadanie.strip(), " ".join(a.powod).strip()
+    if not sprzatanie_kart.KARTA.fullmatch(karta) or not powod:
+        print("Użycie: jarvo flota stop <numer zadania t_…> <powód słowami właściciela>", file=sys.stderr)
+        return 2
+    t0 = time.monotonic()
+    sprzatanie_kart.zapisz_odwolanie(u.dane, karta, powod)
+    checkout = srodowisko.biezace(u).get("hermes")
+    lista = "brak Hermesa"
+    if checkout:
+        env = _srodowisko(u, ot)
+        kody = []
+        for argumenty in (["kanban", "comment", "--author", "wlasciciel", karta,
+                           f"Odwołane przez właściciela ({time.strftime('%d.%m %H:%M')}): {powod}. Zadania nie wznawiamy "
+                           "ani nie zakładamy od nowa bez jego nowego polecenia."],
+                          ["kanban", "archive", karta]):
+            try:
+                r = uruchom(hermes.argv_hermesa(Path(checkout), *argumenty), capture_output=True, text=True, timeout=60,
+                            env=env, cwd=str(checkout))
+                kody.append(r.returncode)
+            except (OSError, subprocess.TimeoutExpired):
+                kody.append(-1)
+        lista = "zarchiwizowane na liście zadań" if kody[-1] == 0 else f"lista zadań: kod {kody[-1]} (sprawdź numer zadania)"
+    zatrzymane, zywe = sprzatanie_kart.zatrzymaj_karte(karta, uruchom=uruchom)
+    print(f"Zadanie {karta} odwołane przez właściciela: {lista}; zatrzymane przebiegi: {len(zatrzymane)}, "
+          f"żywe procesy zadania: {'brak' if not zywe else ', '.join(zywe)} ({time.monotonic() - t0:.1f} s).")
+    return 1 if zywe or (checkout and kody[-1] != 0) else 0
+
+
 def polecenie_flota(u: Uklad, a, _reszta, _ot) -> int:
+    if getattr(a, "flota_polecenie", None) == "stop":
+        return polecenie_stop(u, a, _ot)
     if getattr(a, "flota_polecenie", None) != "os":
-        print("Użycie: jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] [--json]")
+        print("Użycie: jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] [--json]\n"
+              "        jarvo flota stop <numer zadania> <powód>")
         return 2
     m = _os_floty()
     plik = plik_bazy(u)
@@ -131,7 +173,7 @@ def polecenie_flota(u: Uklad, a, _reszta, _ot) -> int:
 
 
 def dodaj_polecenia(sub) -> None:
-    s = sub.add_parser("flota", help="flota: oś zadań (flota os), tylko odczyt",
+    s = sub.add_parser("flota", help="flota: oś zadań (flota os) i odwołanie zadania (flota stop)",
                        description="`jarvo flota os`: co zlecono flocie danego dnia, kto pracuje teraz i które "
                        "urządzenia są zajęte (baza zbierana przez panel).")
     fs = s.add_subparsers(dest="flota_polecenie", metavar="os")
@@ -145,4 +187,9 @@ def dodaj_polecenia(sub) -> None:
                    "znaków, każde słowo musi wystąpić, ≤ 100 najnowszych)")
     o.add_argument("--pelne", metavar="ID", help="pełny wpis: prompt i wynik")
     o.add_argument("--json", action="store_true", help="wynik w JSON")
+    st = fs.add_parser("stop", help="odwołanie zadania przez właściciela: archiwum i koniec wszystkich jego procesów",
+                       description="Zadanie odwołane przez właściciela: zapis odwołania, komentarz i archiwum na liście "
+                       "zadań, potem zatrzymanie wszystkich procesów zadania (także trwającego przebiegu).")
+    st.add_argument("zadanie", metavar="ZADANIE", help="numer zadania, np. t_5b554892")
+    st.add_argument("powod", nargs="+", metavar="POWÓD", help="powód słowami właściciela")
     s.set_defaults(funkcja=polecenie_flota)

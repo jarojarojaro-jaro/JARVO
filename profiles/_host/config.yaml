@@ -20,6 +20,9 @@ kanban:
   notify_in_gateway: true
   auto_subscribe_on_create: true
   failure_limit: 2
+  # zadanie w „do rozpisania” (triage) czeka na Jarva albo właściciela: automat Hermesa nie przepisuje treści zadania
+  # i nie puszcza go od nowa (8.12 odwołany zakup wrócił tak do pracy po 2 minutach)
+  auto_decompose: false
   # VPS 8 GB: każdy pracownik to osobny proces Hermesa (~300–400 MB) + ewentualnie przeglądarka.
   # Bez tych kluczy Hermes liczy limit z RAM hosta (8 GB → 8 pracowników), za dużo na ten budżet.
   max_in_progress: 3

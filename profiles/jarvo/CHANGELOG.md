@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Zadanie odwołane przez właściciela zamyka `jarvo flota stop <numer> "<powód>"`: archiwum na liście zadań i koniec wszystkich procesów zadania w kilka sekund; zadanie „do rozpisania” czeka na Jarva albo właściciela.
 - Zgodą na płatność jest kliknięcie właściciela w panelu pod prośbą agenta z kwotą i sklepem (`[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`): ważna 30 minut, na jeden sklep i jedną płatność, w rozmowie i w zadaniu.
 - Agent sesji (Operator, Kernel) wysyła właścicielowi wiadomość w trakcie pracy poleceniem `jarvo oddaj`, a panel pokazuje ją od razu jako osobną wiadomość.
 - W rozmowie z sesją (Operator, Kernel) wiadomość oddana w trakcie długiej pracy ma godzinę, o której powstała, a pierwsza odpowiedź na dopisek właściciela w trakcie pracy stoi od razu jako osobna wiadomość.

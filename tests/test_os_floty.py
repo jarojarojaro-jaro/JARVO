@@ -391,6 +391,39 @@ def test_cli_flota_os(swiat, capsys):
     assert a.funkcja(u, a, [], None) == 2
 
 
+def test_cli_flota_stop_odwoluje_zadanie_i_konczy_jego_procesy(tmp_path, capsys, monkeypatch):
+    """`jarvo flota stop`: zapis odwołania, komentarz i archiwum na liście zadań, koniec wszystkich procesów zadania;
+    kod 0 tylko, gdy żaden nie żyje (8.12 „zatrzymane” zadanie pracowało dalej)."""
+    import subprocess
+    from jarvo import cli, os_floty_cli, sprzatanie_kart
+    u = types.SimpleNamespace(dane=tmp_path / "dane", program=tmp_path / "program", stan=tmp_path / "stan",
+                              jarvo_dane=tmp_path / "dane" / "jarvo")
+    u.program.mkdir()
+    (u.program / "current.json").write_text(json.dumps({"hermes": str(tmp_path / "hermes")}), encoding="utf-8")
+    monkeypatch.setattr(sprzatanie_kart, "_systemctl", lambda: "/usr/bin/systemctl")
+    monkeypatch.setattr(os_floty_cli, "_srodowisko", lambda u, ot: {})
+    zywe, wywolania = ["hermes-worker-kanban-t_5b554892-run-271.scope"], []
+
+    def uruchom(argv, **kw):
+        wywolania.append([str(x) for x in argv])
+        if "list-units" in argv:
+            return subprocess.CompletedProcess(argv, 0, "".join(f"{s} loaded active running x\n" for s in zywe), "")
+        if "stop" in argv:
+            zywe.clear()
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    a = cli._parser().parse_args(["flota", "stop", "t_5b554892", "Nie", "ponawiaj", "zakupu"])
+    assert os_floty_cli.polecenie_stop(u, a, None, uruchom=uruchom) == 0
+    out = capsys.readouterr().out
+    assert "odwołane przez właściciela" in out and "żywe procesy zadania: brak" in out
+    assert sprzatanie_kart.odwolane(u.dane)["t_5b554892"]["powod"] == "Nie ponawiaj zakupu"
+    hermes = [w for w in wywolania if "hermes_cli.main" in w]
+    assert [w[w.index("kanban") + 1] for w in hermes] == ["comment", "archive"] and hermes[1][-1] == "t_5b554892"
+    assert any("Nie ponawiaj zakupu" in x for x in hermes[0])
+    a = cli._parser().parse_args(["flota", "stop", "nie-numer", "powód"])
+    assert os_floty_cli.polecenie_stop(u, a, None, uruchom=uruchom) == 2
+
+
 def test_blok_teraz_we_flocie(swiat):
     s = swiat
     s.z.zbierz()

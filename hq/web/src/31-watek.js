@@ -101,7 +101,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     let pyta = null;
     for (const x of pozycje) {
       if (x.rodzaj === "agent" || x.rodzaj === "zywy") pyta = czekaNaTak(x) && x.rodzaj === "agent" ? x.id : null;
-      else if (x.rodzaj === "wlasciciel" && pyta) { m[pyta] = String(x.tekst || "").slice(0, 40); pyta = null; }
+      else if (x.rodzaj === "wlasciciel" && pyta) { m[pyta] = String(x.tekst || "").slice(0, 90); pyta = null; }
     }
     if (pyta) m[pyta] = "czeka";
     return m;
