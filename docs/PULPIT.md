@@ -70,8 +70,8 @@ i adresy).
 Silnik sprawdza je przed działaniem; odmowa nic nie robi.
 - Płatność: kliknięcie przycisku albo linku płatności (cel i przodkowie, wzorce z
   [`infra/komputer/zasady.py`](../infra/komputer/zasady.py), `KATEGORIE = ("platnosc",)`), Enter w takim polu,
-  pisanie w pole karty, CVV, BLIK albo numeru karty (Luhn) tylko z linią `ZGODA WŁAŚCICIELA: platnosc` w zadaniu
-  agenta (`komputer/zgoda_karty.py`). Klucz albo token w tekście: zawsze odmowa.
+  pisanie w pole karty, CVV, BLIK albo numeru karty (Luhn) tylko po zgodzie na płatność klikniętej przez
+  właściciela w panelu (`komputer/zgoda_karty.py`). Klucz albo token w tekście: zawsze odmowa.
 - Bez terminali, okna uruchamiania poleceń (xfrun4, appfinder) i menedżera zadań: polecenia idą przez `terminal`
   z jego zgodami.
 - Bez okna Komputera Jarva (Chrome z profilem Komputera): tam działa `komputer` ze swoimi zasadami.

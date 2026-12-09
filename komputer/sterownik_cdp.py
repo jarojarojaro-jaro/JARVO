@@ -3742,7 +3742,7 @@ NARZEDZIA = [
         **_CEL, text=_STR), "capabilities": ["input.delivery_mode"]},
     {"name": "fill_card", "description": "Karta płatnicza z sejfu konfiguracji (`card`: nazwa wpisu) wpisana w pola "
                                          "karty strony, także w ramce płatności; numer, ważność i CVC nie wracają "
-                                         "w wyniku. Tylko ze zgodą właściciela `platnosc` w karcie kanbana.",
+                                         "w wyniku. Tylko po zgodzie na płatność klikniętej przez właściciela w panelu dla tego sklepu.",
      "inputSchema": _schemat(pid=_INT, window_id=_INT, card=_STR, session=_STR, delivery_mode=_TRYB),
      "capabilities": ["input.delivery_mode"]},
     {"name": "press_key", "description": "Klawisz z modyfikatorami.", "inputSchema": _schemat(

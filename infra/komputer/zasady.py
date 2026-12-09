@@ -85,8 +85,8 @@ def _wzorce(*w: str) -> re.Pattern:
     return re.compile(r"(?<!\w)(?:" + "|".join(w) + r")(?!\w)", re.I)
 
 
-# Napisy na przyciskach i linkach płatności, jedynej kategorii zgody właściciela w Komputerze (linia ZGODA WŁAŚCICIELA
-# w karcie, komputer/zgoda_karty.py). Szukamy w całej etykiecie („Kup teraz za 129 zł”), z granicami słów, po polsku
+# Napisy na przyciskach i linkach płatności, jedynej kategorii zgody właściciela w Komputerze (jego kliknięcie
+# w panelu, komputer/zgoda_karty.py). Szukamy w całej etykiecie („Kup teraz za 129 zł”), z granicami słów, po polsku
 # i po angielsku.
 _PLATNOSC = (
     r"kup(?:uj[eę])?", r"zam[oó]w(?:ienie)?", r"zamawiam", r"z[lł][oó][zż] zam[oó]wienie", r"zap[lł]a[cć]",
@@ -383,8 +383,9 @@ def _czlowiek(kod: str, powod: str, cel: str = "", kategoria: str = "") -> Werdy
 
 
 def _bez_zgody(kategoria: str) -> str:
-    return (f"{OPIS_KATEGORII[kategoria]}: tylko ze zgodą właściciela `{kategoria}` w karcie; z rozmowy załóż kartę "
-            f"dla siebie z linią „ZGODA WŁAŚCICIELA: {kategoria} — „<jego słowa>” (RRRR-MM-DD)” i zrób to w niej")
+    return (f"{OPIS_KATEGORII[kategoria]}: tylko po zgodzie, którą właściciel klika w panelu; poproś go w rozmowie "
+            "wiadomością z kwotą, sklepem i znacznikiem [[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]] "
+            "i zapłać po jego kliknięciu")
 
 
 def _odmowa(kod: str, powod: str, cel: str = "") -> Werdykt:
@@ -742,8 +743,8 @@ def wynik_odmowy(w: Werdykt) -> dict:
     if w.decyzja == CZLOWIEK:
         tekst = f"To robi właściciel: {w.powod}. {GDZIE_WLASCICIEL}."
         if kat:
-            tekst += (f" Albo właściciel zleca ten krok Jarvowi, a Jarvo wpisuje do karty linię „ZGODA WŁAŚCICIELA: "
-                      f"{kat} — „<polecenie właściciela>” (RRRR-MM-DD)” i karta rusza od nowa.")
+            tekst += (" W zadaniu z listy zatrzymaj je: kanban_block(kind=\"needs_input\") z kwotą i domeną sklepu, "
+                      "a Jarvo poprosi właściciela o kliknięcie zgody i odblokuje zadanie.")
         tekst += " Nie obchodź tej zasady innym kliknięciem, skrótem ani wpisem."
         dalej = "ask_owner"
     elif w.decyzja == WSTRZYMANE:
@@ -775,9 +776,10 @@ INSTRUKCJE = (
     "\n\nKomputer Jarva (twarde zasady, sprawdzane przy każdym wywołaniu): logujesz się, zakładasz konta, klikasz "
     "„Continue with Google/GitHub” i zgody OAuth, wpisujesz hasła i kody (2FA, SMS, weryfikacja), próbujesz CAPTCHA, "
     "wysyłasz wiadomości i formularze, publikujesz i usuwasz konto sam. Tylko płatność, zakup, subskrypcja, karta "
-    "i BLIK (platnosc) idą ze zgodą właściciela wpisaną przez Jarva w kartę (ZGODA WŁAŚCICIELA). Bez zgody "
+    "i BLIK (platnosc) idą po zgodzie, którą właściciel klika w panelu pod prośbą ze znacznikiem "
+    "[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]. Bez zgody "
     "wywołanie wraca z code=wymaga_czlowieka (decision=czlowiek, consent_category): powiedz, czego brakuje; właściciel "
-    "robi krok przez VNC do pulpitu serwera (Tailscale) albo daje zgodę w karcie. Sekretów (kluczy API, tokenów) nie "
+    "robi krok przez VNC do pulpitu serwera (Tailscale) albo klika zgodę. Sekretów (kluczy API, tokenów) nie "
     "wpisujesz, a w drzewie i tekście są ukryte. Narzędzia page, browser_*, clipboard_*, mouse_button_*, nagrywanie "
     "i aktualizacje są wyłączone; uruchamiasz tylko Chromium z adresami http i https. "
     "Tab naciskasz osobno (nie w type_text), nową linię w polu wieloliniowym robisz Shift+Enter, skrótów Alt+litera "

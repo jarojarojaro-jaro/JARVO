@@ -17,9 +17,10 @@ metadata:
 # Formularze
 
 Wypełniasz formularz pole po polu i każde sprawdzasz. Logowanie i rejestrację wysyłasz sam (hasło i kod wpisujesz,
-hasło zapisujesz w menedżerze haseł przeglądarki). Formularz, który płaci, zamawia, wysyła wiadomość do ludzi albo
-publikuje, wysyłasz tylko z linią `ZGODA WŁAŚCICIELA` w karcie; bez niej wejście zatrzyma przycisk
-(`przycisk_wrazliwy`) i Enter (`formularz_wrazliwy`).
+hasło zapisujesz w menedżerze haseł przeglądarki). Formularz, który wysyła wiadomość do ludzi albo
+publikuje, wysyłasz tylko z linią `ZGODA WŁAŚCICIELA` w karcie, a formularz, który płaci albo zamawia, tylko po
+kliknięciu zgody na płatność przez właściciela; bez tego wejście zatrzyma przycisk (`przycisk_wrazliwy`) i Enter
+(`formularz_wrazliwy`).
 
 ## Przed wypełnieniem
 1. Dane tylko z karty albo od właściciela. Czego brakuje, nie zmyślasz: pytasz właściciela w rozmowie albo
@@ -70,7 +71,9 @@ przewiń, jeśli długi), gdy właściciel ma go sprawdzić.
 ## Wysłanie
 - Formularz zwykły (wyszukiwanie, filtr, kalkulator, zapis szkicu): wysyłasz sam.
 - Logowanie, rejestracja, kod weryfikacyjny: wysyłasz sam.
-- Płatność, o którą właściciel prosi w rozmowie, od razu robisz kartą dla siebie z linią `ZGODA WŁAŚCICIELA` (jego dosłowne słowa i data), bo w samej rozmowie strażnik nie przepuści danych karty.
+- Płatność, o którą właściciel prosi w rozmowie: dochodzisz do strony płatności, czytasz z niej kwotę i prosisz go jedną wiadomością z kwotą, sklepem i znacznikiem `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`; płacisz od razu po jego kliknięciu pod tą wiadomością, w tej samej rozmowie albo w zadaniu (zgoda jest na ten sklep i jedną płatność, ważna 30 minut).
+- Płatność w zadaniu z listy: zatrzymujesz je `kanban_block(kind="needs_input")` z kwotą i domeną sklepu, w rozmowie prosisz właściciela tym samym znacznikiem, a po jego kliknięciu odblokowujesz zadanie.
 - Płatność jest jedna: przed nią i po każdej próbie sprawdzasz stan (czy usługa nie jest już opłacona na koncie w serwisie, historia karty płatniczej), kartę wpisujesz krokiem `{"fill_card": {"card": "<nazwa wpisu sejfu>"}}` (numeru nie czytasz ze zrzutu i nie wpisujesz sam), a raport „nie przeszło” bez sprawdzenia historii karty jest niedozwolony.
-- Płatność, zakup, wysyłka wiadomości, publikacja: tylko z linią `ZGODA WŁAŚCICIELA` w karcie; bez niej `oddaj-ekran`
-  z prośbą „sprawdź formularz X i kliknij Y”, a w raporcie lista wpisanych pól (bez haseł i kodów).
+- Wysyłka wiadomości i publikacja: tylko z linią `ZGODA WŁAŚCICIELA` w karcie, płatność i zakup: tylko po kliknięciu
+  zgody na płatność; bez tego `oddaj-ekran` z prośbą „sprawdź formularz X i kliknij Y”, a w raporcie lista wpisanych
+  pól (bez haseł i kodów).

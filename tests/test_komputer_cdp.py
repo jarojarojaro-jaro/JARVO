@@ -23,7 +23,7 @@ from conftest import REPO
 
 sys.path.insert(0, str(REPO))
 from jarvo import chrome  # noqa: E402
-from komputer import cdp, filtr, kanal, przegladarka, sterownik_cdp, wejscie_natywne, zasady_natywne  # noqa: E402
+from komputer import cdp, filtr, kanal, przegladarka, sterownik_cdp, wejscie_natywne, zasady_natywne, zgoda_karty  # noqa: E402
 
 zasady = zasady_natywne.zasady
 PROGRAM = os.environ.get("JARVO_KOMPUTER_CHROME_PROBA") or ""
@@ -1074,8 +1074,17 @@ def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(p
         assert w["structuredContent"]["decision"] == "czlowiek", w
         _, el = migawka(st, nr)
         assert not el["Card number"].get("value"), "bez zgody nic nie wpisane"
-        monkeypatch.setattr(wejscie, "zgody_karty", lambda karta: frozenset({"platnosc"}))
+        # zgoda kliknięta przez właściciela w panelu, ale na inny sklep: karta dalej zostaje w sejfie
+        wejscie.kanban = tmp_path / "dane"
+        inna = zgoda_karty.zapisz_zgode_platnosci(wejscie.kanban, "14,76 USD", "inny-sklep.example", zrodlo="w_1:m_1")
         k.sesja.ctx.karta = ("t_test", "default")
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "testowa"}}]})
+        assert w["structuredContent"]["decision"] == "czlowiek", w
+        assert "płatność w inny-sklep.example, a ta strona to jarvo.test" in json.dumps(w, ensure_ascii=False), w
+        _, el = migawka(st, nr)
+        assert not el["Card number"].get("value"), "zgoda na inny sklep: nic nie wpisane"
+        zgoda_karty.zuzyj_zgode_platnosci(wejscie.kanban, inna["id"], teraz=1.0)              # tamta wygasła
+        zgoda = zgoda_karty.zapisz_zgode_platnosci(wejscie.kanban, "14,76 USD", "jarvo.test", zrodlo="w_1:m_2")
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "testowa"}}]})
         calosc = json.dumps(w, ensure_ascii=False)
         assert not w["isError"], json.dumps(w["structuredContent"]["steps"], ensure_ascii=False)
@@ -1089,6 +1098,9 @@ def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(p
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         assert not w["isError"] and "Płatność wysłana i zapisana" in json.dumps(w, ensure_ascii=False), w
         assert js(st, nr, "document.getElementById('wynik').textContent") == "Płatność wysłana"
+        uzyta = zgoda_karty.zgoda_ze_zrodla(wejscie.kanban, "w_1:m_2")
+        assert uzyta["id"] == zgoda["id"] and uzyta["uzyta_przez"] == "t_test"               # jedna płatność na zgodę
+        assert uzyta["wazna_do"] <= uzyta["uzyta_at"] + zgoda_karty.DOKONCZENIE_PLATNOSCI_S
         js(st, nr, "document.getElementById('wynik').textContent = ''")
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         sc = w["structuredContent"]

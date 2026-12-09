@@ -29,7 +29,7 @@ Legenda przy skillach:
 
 | Profil | Rola | Typ | Maks. autonomia bez zgody |
 |---|---|---|---|
-| `jarvo` | Jarvo, szef floty: przyjmuje zlecenia, rozdziela, ocenia, raportuje; sam pracuje na ekranie Komputera Jarva i na telefonie właściciela | orkiestrator | A2 poza płatnością (tworzy karty, ocenia, klika w tle i pisze w aktywnym oknie, wgrywa strony na hosting, wysyła, publikuje i usuwa konto; płatność tylko z `ZGODA WŁAŚCICIELA` w karcie; okno na wierzch = człowiek) |
+| `jarvo` | Jarvo, szef floty: przyjmuje zlecenia, rozdziela, ocenia, raportuje; sam pracuje na ekranie Komputera Jarva i na telefonie właściciela | orkiestrator | A2 poza płatnością (tworzy karty, ocenia, klika w tle i pisze w aktywnym oknie, wgrywa strony na hosting, wysyła, publikuje i usuwa konto; płatność tylko po zgodzie klikniętej przez właściciela w panelu; okno na wierzch = człowiek) |
 | `jarvo-web` | Web Senior Dev: strony od faviconu po SEO | snajper | A2 poza płatnością (buduje i wdraża na produkcję; płatne usługi = zgoda) |
 | `jarvo-sherlock` | Researcher-detektyw: znajduje i weryfikuje | snajper | A1 (czyta, pisze raporty) |
 | `jarvo-studio` | Marketing i kreacja: grafiki, copy, kampanie, social media | snajper | A2 poza płatnością (tworzy i publikuje; reklamy płatne = zgoda) |
@@ -287,7 +287,7 @@ tego samo); okna na wierzch nie wyciąga bez zgody człowieka przy tym działani
 
 Wejście Komputera ma twarde zasady, których agent nie wyłączy. Hasło zostaje w menedżerze haseł przeglądarki, nie
 w czacie ani w karcie; CAPTCHA: jedna próba, potem właściciel przez VNC. Wysyła, publikuje i usuwa konto sam, a płaci
-tylko z linią `ZGODA WŁAŚCICIELA: platnosc` w karcie; inaczej przygotowuje ekran i oddaje go właścicielowi (`komputer` akcja `oddaj`:
+tylko po zgodzie na płatność klikniętej przez właściciela w panelu (kwota i sklep z prośby agenta); inaczej przygotowuje ekran i oddaje go właścicielowi (`komputer` akcja `oddaj`:
 pauza z jednym zdaniem prośby, karta w `kanban_block`), a wznawia Komputer tylko właściciel. Haseł ani numerów kart
 z czatu nie przyjmuje. Stałe zgody Hermesa (`command_allowlist`) ma na działania w tle i na działania wejścia na
 wierzchu, nigdy na okno na wierzch (walidator odrzuca `bring_to_front`). Limit: 60 działań na kartę, po 3 nieudanych
@@ -299,8 +299,8 @@ ekranie, nie trafia do wiedzy floty sam. Pod YOLO (tryb pełny) narzędzia ekran
 
 Po `jarvo telefon on` (instalacja natywna, [MOBILE.md](MOBILE.md)) Jarvo obsługuje też telefon właściciela przez
 PHONEUSE (`mcp__phone__*`, wszystkie narzędzia): najpierw `ping`, przed działaniem `screen`, `confirm=true` bez
-pytania, poza płatnością (wtyczka `jarvo-zgody` pyta wtedy o „tak” właściciela albo linię `ZGODA WŁAŚCICIELA`
-w karcie; pod YOLO blokuje).
+pytania, poza płatnością (wtyczka `jarvo-zgody` pyta wtedy o „tak” właściciela, a w zadaniu z listy wymaga zgody na
+płatność klikniętej przez niego w panelu; pod YOLO blokuje).
 
 ---
 

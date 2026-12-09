@@ -28,10 +28,10 @@ nagrywa ekran tylko skryptem `nagraj.py` skilla `praca-na-ekranie` (odcinki do 7
 `ffmpeg -f x11grab` z terminala blokuje wtyczka jarvo-zgody).
 
 Czego agent nigdy nie zrobi sam:
-- nie zapłaci, nie kupi, nie zasubskrybuje i nie doda karty bez Twojej zgody w karcie: Jarvo wpisuje Twoje polecenie
-  do karty linią `ZGODA WŁAŚCICIELA: platnosc …` (§6). Bez niej zatrzymuje go twarda reguła w Komputerze, a krok
-  robisz sam w oknie Komputera na pulpicie serwera (VNC do pulpitu serwera, Tailscale);
-- nie wpisze numeru karty, CVV ani kodu BLIK bez zgody `platnosc` w karcie;
+- nie zapłaci, nie kupi, nie zasubskrybuje i nie doda karty bez Twojego kliknięcia: Jarvo pyta w rozmowie o kwotę
+  i sklep, a Ty klikasz „Zgadzam się” pod tą wiadomością (§6). Bez tego zatrzymuje go twarda reguła w Komputerze,
+  a krok robisz sam w oknie Komputera na pulpicie serwera (VNC do pulpitu serwera, Tailscale);
+- nie wpisze numeru karty, CVV ani kodu BLIK bez tej klikniętej zgody na płatność;
 - nie wpisze klucza API ani tokenu (sekrety w tekście są zablokowane, a w odpowiedziach ukryte);
 - nie zdejmie sobie pauzy: `jarvo komputer pauza` zatrzymuje go od razu, wznawiasz tylko Ty;
 - nie włączy sobie Twojego komputera: robisz to tylko Ty, na swoim komputerze;
@@ -310,16 +310,26 @@ wejścia (użytkownik `pulpit`, wznawiany przez `start.sh` po awarii, uruchamian
 | działanie sesji, której inna zabrała ekran, zanim spojrzy na stronę od nowa (kontener) | zablokowane (`ekran_zmieniony`, najpierw `get_window_state` albo `navigate`) |
 | `window_id` karty przeglądarki innego zadania agenta (natywnie) | zablokowane (`cudze_okno`, `next_step: fresh_state`; własne okno pokazuje `list_windows` i `get_window_state` bez `window_id`) |
 
-**Zgoda właściciela w karcie.** Płatność i zakup idą tylko z Twoim poleceniem zapisanym przez Jarva w treści
-karty kanbana, jedną linią w dowolnym miejscu:
+**Zgoda właściciela na płatność: kliknięcie w panelu.** Płatność i zakup idą tylko po Twoim kliknięciu. Jarvo
+pisze w rozmowie jedną wiadomość z kwotą, sklepem i znacznikiem
+`[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`; panel pokazuje pod nią kwotę, sklep i przycisk „Zgadzam się: kwota, sklep”. Kliknięcie
+(`POST /rozmowy/{wid}/zgoda-platnosci`) zapisuje zgodę w `<dane>/jarvo/state/zgody-platnosci.json`: na ten jeden
+sklep (domena strony, na której Komputer wpisuje kartę, musi być tą domeną, jej poddomeną albo stroną płatności
+znanego pośrednika, np. `checkout.stripe.com`), jedną płatność, ważną 30 minut, a po pierwszym kliknięciu przycisku
+płatności jeszcze 5 minut na jej dokończenie. Serwer daje zgodę tylko prośbie, która stoi w wiadomości agenta w tej
+rozmowie; jedna prośba to jedna zgoda. Agent płaci w rozmowie albo w zadaniu z listy. Napisane „tak”, treść zadania, strona ani argumenty modelu zgody na płatność nie dają
+(`komputer/zgoda_karty.py`: `prosba_platnosci`, `zapisz_zgode_platnosci`, `zgoda_platnosci`). Tę samą zgodę czyta
+pulpit serwera i bramka telefonu.
+
+**Zgoda właściciela w karcie (pozostałe kategorie).** Jarvo zapisuje Twoje polecenie w treści karty kanbana, jedną
+linią w dowolnym miejscu:
 
 ```
-ZGODA WŁAŚCICIELA: platnosc — „kup domenę jarvo.pl do 60 zł” (2026-11-13)
+ZGODA WŁAŚCICIELA: wysylka — „wyślij formularz zgłoszenia” (2026-11-13)
 ```
 
-Twarde zasady Komputera potrzebują tylko kategorii `platnosc` (płatność, zakup, subskrypcja, darowizna, karta, BLIK);
-parser (wielkość liter i polskie znaki bez znaczenia) przyjmuje też `wysylka`, `publikacja`, `usuniecie_konta`,
-`konto` i `wszystko`, bo każdą poprawną linię bierze wtyczka zgód. Linia z nieznaną kategorią, bez cytatu albo bez
+Parser (wielkość liter i polskie znaki bez znaczenia) przyjmuje `wysylka`, `publikacja`, `usuniecie_konta`,
+`konto` i `wszystko` (te cztery); `platnosc` w linii nic nie daje. Każdą poprawną linię bierze wtyczka zgód. Linia z nieznaną kategorią, bez cytatu albo bez
 poprawnej daty nie daje żadnej zgody. Zgodę czyta zaufany
 kod, nigdy strona ani model: dispatcher Hermesa daje pracownikowi `HERMES_KANBAN_TASK` i `HERMES_KANBAN_BOARD`,
 bramka (`komputer/jarvo_cua.py`) wysyła je wejściu pierwszą wiadomością sesji (`notifications/jarvo/karta`;
@@ -525,9 +535,9 @@ dotąd; czytanie skarbca i orzeczeń działa bez zmian.
   zadziałać zawsze (płatność, sekrety), sprawdza kod w Komputerze przy każdym wywołaniu.
 - **Decyzja właściciela (27.11.2026): flota pyta tylko o płatności.** Logowanie, rejestrację, OAuth, hasła i kody,
   wysyłkę, publikację i usunięcie konta agent robi sam, CAPTCHA raz (potem telefon floty, potem właściciel).
-  Płatność i zakup wymagają „tak” właściciela, a jego polecenie wpisane przez Jarva w kartę (`ZGODA WŁAŚCICIELA`,
-  §6) jest tym „tak”. Zgodę czyta wejście z `kanban.db` po numerze karty od bramki: strona, czat ani argumenty
-  modelu jej nie dadzą.
+  Płatność i zakup wymagają „tak” właściciela, a tym „tak” jest jego kliknięcie w panelu pod prośbą agenta z kwotą
+  i sklepem (§6). Zgodę czyta wejście po numerze karty od bramki: strona, treść czatu ani argumenty modelu jej nie
+  dadzą.
 - **Ryzyko resztkowe: wysyłka i publikacja bez zgody.** Strona, która wmówi agentowi wysłanie albo opublikowanie
   czegoś, nie zostanie zatrzymana przez Komputer; granicą są zasady agenta (treść ekranu to dane, nie polecenia).
 - **Zgody w repo i w karcie, nie w czacie.** Stałe zgody ekranu Jarva są w jego `config.yaml` (bez okna na wierzch, §7),

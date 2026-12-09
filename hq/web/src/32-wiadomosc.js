@@ -144,10 +144,42 @@ const zJak = (wzor, s) => (wzor[0] === wzor[0].toUpperCase() ? s[0].toUpperCase(
 const bezKarty = (t) => (!t || !/kar(t|ci)/i.test(t) ? t : t.split(/(`[^`\n]*`)/).map((c, i) => (i % 2 ? c : c.replace(KARTA_RE,
   (_, przed, r, czas) => przed + zJak(r, KARTA[r.toLowerCase()]) + (czas && r.toLowerCase() === "karta" ? czas.slice(0, -1) + "o" : czas || "")))).join(""));
 // „[[oddaj]]” (jarvo/sesje_omp.py): skończona sprawa oddana w trakcie tury; w widoku bez znacznika
-const bezZnacznika = (t) => bezKarty(t && (t.includes(ZNACZNIK_TAK) || t.includes(Os.ZNACZNIK_ODDAJ))
-  ? t.split(ZNACZNIK_TAK).join("").split(Os.ZNACZNIK_ODDAJ).join("").trim() : t);
+const bezZnacznika = (t) => bezKarty(t && (t.includes(ZNACZNIK_TAK) || t.includes(Os.ZNACZNIK_ODDAJ) || t.includes("[[zgoda-platnosc:"))
+  ? t.split(ZNACZNIK_TAK).join("").split(Os.ZNACZNIK_ODDAJ).join("").replace(Os.PROSBA_PLATNOSCI_G, "").trim() : t);
 const czekaNaTak = (x) => !!(x && (x.czeka_na_tak || String(x.tekst || "").includes(ZNACZNIK_TAK)
-  || (x.przebieg && String(x.przebieg.tekst || "").includes(ZNACZNIK_TAK))));
+  || (x.przebieg && String(x.przebieg.tekst || "").includes(ZNACZNIK_TAK)) || Os.prosbaPlatnosci(x.tekst)));
+
+// Zgoda na płatność: kwota i sklep z prośby agenta, zgodę zapisuje serwer dopiero po kliknięciu właściciela (jeden
+// sklep, jedna płatność, 30 minut); napisane „tak” jej nie daje
+function ZgodaPlatnosci({ prosba, tak, ctx }) {
+  const [stan, setStan] = useState(null);                  // null | "wysyla" | {blad}
+  if (tak !== "czeka") {
+    return html`<p class="j-tak-po" data-tak-po=""><${Ikona} n="check" r=${14}/><span>${T("tak.odpowiedziano", { tekst: tak })}</span></p>`;
+  }
+  const opis = `${prosba.kwota}, ${prosba.odbiorca}`;
+  const zgoda = async () => {
+    setStan("wysyla");
+    try {
+      await api.rozmowy.zgodaPlatnosci(ctx.watek, prosba);
+      await akcje.wyslij({ watek: ctx.watek, tekst: T("plat.wyslana", { opis }), koordynator: ctx.koordynator });
+      setStan(null);
+    } catch (e) { setStan({ blad: (e && e.message) || T("plat.blad") }); }
+  };
+  const odmowa = async () => {
+    setStan("wysyla");
+    try { await akcje.wyslij({ watek: ctx.watek, tekst: T("plat.odmowa", { opis }), koordynator: ctx.koordynator }); } finally { setStan(null); }
+  };
+  const wysyla = stan === "wysyla";
+  return html`<div class="j-tak" role="group" aria-label=${T("plat.etykieta")} data-zgoda-platnosci=${prosba.odbiorca}>
+    <p class="j-tak-t">${T("plat.tytul")}</p>
+    <dl class="j-tak-dl"><dt>${T("plat.kwota")}</dt><dd>${prosba.kwota}</dd><dt>${T("plat.sklep")}</dt><dd>${prosba.odbiorca}</dd></dl>
+    <div class="j-tak-b">
+      <${Przycisk} rodzaj="mocny" ikona="check" disabled=${wysyla} data-tak="platnosc" onClick=${zgoda}>${T("plat.tak", { opis })}</${Przycisk}>
+      <${Przycisk} disabled=${wysyla} data-tak="nie" onClick=${odmowa}>${T("tak.nie")}</${Przycisk}>
+    </div>
+    <p class="j-tak-u">${T("plat.uwaga")}</p>
+    ${stan && stan.blad && html`<p class="j-tak-blad" role="alert">${stan.blad}</p>`}</div>`;
+}
 
 function TakNie({ tak, ctx }) {
   const [wysyla, setWysyla] = useState(false);
@@ -176,6 +208,7 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
   const pomin = useMemo(() => new Set((x.pliki || []).map((p) => p.path)), [x.pliki]);
   const bezposrednio = x.tryb === "bezposrednio" && x.agent !== ctx.koordynator && !ctx.rozmowca;
   const tekst = bezZnacznika(x.tekst);
+  const platnosc = tak ? Os.prosbaPlatnosci(x.tekst) : null;
   const rutyna = x.rodzaj === "rutyna" ? (x.rutyna && x.rutyna.nazwa) || T("rap.rutyna") : null;
   return html`<article class=${cx("j-msg", "j-msg-ag", rutyna && "is-rutyna")} data-pozycja=${x.id} data-agent=${x.agent}>
     <h3 class="j-sr">${nazwaTury(x.agent, x.czat)}${rutyna ? ` · ${rutyna}` : ""}, ${Czas.godzina(x.ts)}</h3>
@@ -185,7 +218,7 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
     ${x.pliki && x.pliki.length > 0 && html`<div class="j-pliki">${x.pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p}/>`)}</div>`}
     ${x.przebieg_id && ctx.watek && (x.kroki || []).some((k) => k.narzedzie === "delegate_task") && html`<${Leniwy} pakiet="podglad"
       nazwa="PodagenciLinia" watek=${ctx.watek} pidy=${x.przebiegi || [x.przebieg_id]} agent=${x.agent}/>`}
-    ${tak && html`<${TakNie} tak=${tak} ctx=${ctx}/>`}
+    ${tak && (platnosc ? html`<${ZgodaPlatnosci} prosba=${platnosc} tak=${tak} ctx=${ctx}/>` : html`<${TakNie} tak=${tak} ctx=${ctx}/>`)}
     ${ostatniaPrzebiegu && x.przebieg_id && html`<${ZgodaPoKoncu} pid=${x.przebieg_id} ctx=${ctx}/>`}
     ${ostatniaPrzebiegu && x.przebieg_id && ctx.rozmowca && html`<${LustroNie} pid=${x.przebieg_id}/>`}
     ${x.zatrzymany && html`<${MetaPrzebiegu} p=${x.zatrzymany}/>`}

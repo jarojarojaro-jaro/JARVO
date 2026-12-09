@@ -525,6 +525,16 @@ const Os = (() => {
     return { tekst: t.slice(poz), kroki: razem.map((x) => x[0]), oddane };
   }
   const ZNACZNIK_ODDAJ = "[[oddaj]]";
+  // prośba agenta o zgodę na płatność (komputer/zgoda_karty.py PROSBA_PLATNOSCI): [[zgoda-platnosc: kwota | domena]]
+  const PROSBA_PLATNOSCI = /\[\[zgoda-platnosc:\s*([^|\]\n]{1,40}?)\s*\|\s*([^|\]\s]{4,253})\s*\]\]/;
+  const DOMENA = /^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+  function prosbaPlatnosci(tekst) {
+    const m = PROSBA_PLATNOSCI.exec(String(tekst || ""));
+    if (!m) return null;
+    const odbiorca = m[2].trim().toLowerCase().replace(/^www\./, ""), kwota = m[1].split(/\s+/).filter(Boolean).join(" ");
+    return DOMENA.test(odbiorca) && /\d/.test(kwota) ? { kwota, odbiorca } : null;
+  }
+  const PROSBA_PLATNOSCI_G = new RegExp(PROSBA_PLATNOSCI.source, "g");
 
   // karty kanbana przekazane w wątku (pozycje `przekazanie` z task_id), w kolejności osi
   function kartyWatku(pozycje) {
@@ -667,7 +677,8 @@ const Os = (() => {
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, agenciRozmowcow, rozmowcaWatku, ciecie,
-    podzialDymka, ostatniaGranica, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ };
+    podzialDymka, ostatniaGranica, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
+    prosbaPlatnosci, PROSBA_PLATNOSCI_G };
 })();
 
 // ------------------------------------------------------------------------------------------------- kompozytor

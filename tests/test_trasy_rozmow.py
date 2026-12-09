@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import sqlite3
+import sys
 
 import pytest
 
@@ -833,3 +834,29 @@ def test_agenci_z_uchwytami_i_testowymi(swiat):
     a = {x["name"]: x for x in r.json()["agenci"]}
     assert a["jarvo"]["handle"] == "jarvo" and a["test-e2e-a"]["handle"] == "teste2ea" and a["test-e2e-a"]["test"] is True
     assert swiat.k.get(f"{P}/agenci", headers={"sec-fetch-site": "cross-site"}).status_code == 403
+
+
+def test_zgoda_na_platnosc_tylko_dla_prosby_agenta_z_tej_rozmowy(swiat):
+    """8.12: zgodę na zakup wpisywał do zadania sam model. Zgodę na płatność zapisuje tylko kliknięcie właściciela pod
+    prośbą agenta: prośba musi stać w wiadomości agenta w tej rozmowie (kwota i sklep z niej, nie z żądania), a jedna
+    prośba daje jedną zgodę."""
+    dom = swiat.home
+    out = swiat.nowy("@teste2ea kupuję plan [[zgoda-platnosc: 14,76 USD | higgsfield.ai]]")
+    wid = out["watek"]["id"]
+    swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+    inna = swiat.nowy("@teste2ea co słychać")["watek"]["id"]
+    adres = f"{P}/rozmowy/{wid}/zgoda-platnosci"
+    prosba = {"kwota": "14,76 USD", "odbiorca": "higgsfield.ai"}
+    for zla in ({**prosba, "kwota": "1476 USD"}, {**prosba, "odbiorca": "zly.example"}):
+        assert swiat.k.post(adres, json=zla).status_code == 404, zla       # takiej prośby agent nie napisał
+    assert swiat.k.post(f"{P}/rozmowy/{inna}/zgoda-platnosci", json=prosba).status_code == 404   # nie w tej rozmowie
+    assert not (dom / "jarvo" / "state" / "zgody-platnosci.json").exists()
+    r = swiat.k.post(adres, json=prosba)
+    assert r.status_code == 200, r.text
+    zgoda = r.json()["zgoda"]
+    assert zgoda["kwota"] == "14,76 USD" and zgoda["odbiorca"] == "higgsfield.ai"
+    zk = sys.modules["jarvo_zgoda_karty"]
+    assert zk.zgoda_platnosci(dom, "https://higgsfield.ai/pricing")["id"] == zgoda["id"]
+    assert swiat.k.post(adres, json=prosba).json()["zgoda"]["id"] == zgoda["id"]      # drugie kliknięcie: ta sama zgoda
+    assert swiat.k.post(adres, json=prosba, headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert len(json.loads((dom / "jarvo" / "state" / "zgody-platnosci.json").read_text(encoding="utf-8"))["zgody"]) == 1

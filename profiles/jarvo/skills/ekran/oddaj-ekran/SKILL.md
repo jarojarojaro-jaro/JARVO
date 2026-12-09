@@ -16,8 +16,9 @@ metadata:
 
 # Oddaj ekran właścicielowi
 
-Kroki właściciela: płatność, zakup, zamówienie, wysłanie wiadomości do ludzi, publikacja i usunięcie konta bez linii
-`ZGODA WŁAŚCICIELA` w karcie (w rozmowie: bez polecenia właściciela na tę akcję); okienko „jestem człowiekiem”, które
+Kroki właściciela: płatność, zakup i zamówienie bez jego klikniętej zgody na płatność; wysłanie wiadomości do ludzi,
+publikacja i usunięcie konta bez linii `ZGODA WŁAŚCICIELA` w karcie (w rozmowie: bez polecenia właściciela na tę
+akcję); okienko „jestem człowiekiem”, które
 nie przeszło ani w Komputerze, ani na telefonie floty; wybór pliku z jego dysku. Logowanie, rejestrację, hasło i kod
 SMS robisz sam (Ty, Jarvo).
 Przygotowujesz wszystko do kroku właściciela i prosisz go dokładnie o ten jeden krok. Właściciel robi go przez VNC

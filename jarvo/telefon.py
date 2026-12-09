@@ -38,7 +38,8 @@ HOME=<dane>/home (karta t_15a3d38c 14.11: „No such file or directory: <dane>/h
 `trust: full`, bo narzędzia PHONEUSE nie mają readOnlyHint: przy `untrusted` każde wywołanie czekałoby na zgodę,
 a na karcie kanbana (bez człowieka) zawsze by odpadło.
 Zgoda: `confirm=true` w act albo batch (bramka needs_confirm telefonu) przechodzi tylko przez prośbę o zgodę
-wtyczki jarvo-zgody albo z linią `ZGODA WŁAŚCICIELA` w karcie, a bez człowieka jest zablokowane. Pod YOLO wtyczka
+wtyczki jarvo-zgody albo z linią `ZGODA WŁAŚCICIELA` w karcie (płatność: po zgodzie klikniętej przez właściciela
+w panelu), a bez człowieka jest zablokowane. Pod YOLO wtyczka
 blokuje telefon w każdym profilu, tak jak computer_use.
 
 `on`, `off`, `przydziel` i `zabierz` robi tylko właściciel w swoim terminalu: wywołane przez proces Jarva (agent,

@@ -590,6 +590,8 @@ def build_plugin(out: Path, fleet: fl.Fleet | None = None) -> Path:
     shutil.copytree(HQ / "web" / "dzwieki", dash / "dzwieki")
     # wspólne klucze floty: plugin pilnuje ich na bieżąco (skrypt jest też uruchamiany przy wdrożeniu)
     shutil.copy2(fl.REPO_ROOT / "scripts" / "share_keys.py", dash / "share_keys.py")
+    # zgoda właściciela na płatność (trasa /rozmowy/{wid}/zgoda-platnosci): ten sam moduł co wejście Komputera
+    shutil.copy2(fl.REPO_ROOT / "komputer" / "zgoda_karty.py", dash / "zgoda_karty.py")
     # pomiar animacji Wideografa: HQ pokazuje raport i sprawdza jego aktualność tym samym kodem
     shutil.copy2(fl.REPO_ROOT / "profiles" / "jarvo-wideo" / "scripts" / "pomiar.py", dash / "pomiar.py")
     fl.write_json(dash / "fleet.json", fleet_json(fleet))

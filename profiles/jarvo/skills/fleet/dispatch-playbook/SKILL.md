@@ -48,15 +48,16 @@ DoD:
 WYJŚCIA: <pliki w out/ (nazwy, formaty)>
 GRANICE: autonomia A1 (bez publikacji/wdrożeń); budżet <czas>; nie ruszać <…>
 STOP: KONTROLA <nazwa>: NIE — <błąd> w notatce postępu; ta sama kontrola 3× z rzędu → kanban_block z dowodem, bez 4. próby
-ZGODA WŁAŚCICIELA: <konto|platnosc|wysylka|publikacja|usuniecie_konta|wszystko> — „<cytat polecenia>” (<RRRR-MM-DD>)
+ZGODA WŁAŚCICIELA: <konto|wysylka|publikacja|usuniecie_konta|wszystko> — „<cytat polecenia>” (<RRRR-MM-DD>)
 ```
 Karta to kontrakt, nie streszczenie rozmowy: historia rozmowy i warianty, które rozważałeś, idą do `MISSION.md`
 (wykonawca czyta kartę w każdej turze, więc każde zbędne zdanie płaci wielokrotnie; próba M-261116-koszt-kontekstu-kart,
 paper „Agency”: czytanie kontekstu do 73% kosztu). Znane braki wykonawcy wpisujesz, żeby nie powtórzył ich w rundzie 1
 (2/11 kart za 1. razem w tygodniu do 16.11); bierzesz je z `@@PY@@ "$HERMES_HOME/scripts/liczby.py" --json` (klucz `braki`).
-Linia `ZGODA WŁAŚCICIELA`, gdy właściciel kazał założyć konto (`konto`), zapłacić, wysłać, opublikować albo usunąć
+Linia `ZGODA WŁAŚCICIELA`, gdy właściciel kazał założyć konto (`konto`), wysłać, opublikować albo usunąć
 konto: cytujesz jego słowa. Czyta ją kod (Komputer Jarva, bramka telefonu), nie model; bez niej taki klik na karcie
-oddajesz właścicielowi (`oddaj-ekran`). W Komputerze logowanie i rejestracja przechodzą i bez niej, na telefonie zgoda na regulamin
+oddajesz właścicielowi (`oddaj-ekran`). Płatności linia nie daje: o zgodę na nią prosisz właściciela w rozmowie
+znacznikiem `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`, a zgodą jest jego kliknięcie pod tą wiadomością. W Komputerze logowanie i rejestracja przechodzą i bez niej, na telefonie zgoda na regulamin
 potrzebuje `konto`.
 Linia `STOP` to próg „trzy rundy i stop”: kontrola, która po trzech rundach dalej nie przechodzi, zatrzymuje pracę
 i woła człowieka. Wykonawca każdą

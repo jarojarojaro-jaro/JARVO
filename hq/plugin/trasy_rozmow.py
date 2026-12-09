@@ -88,6 +88,23 @@ ODCZYT_ZRODLA = ("same-origin", "none")
 KLUCZ_WZOR = r"^[A-Za-z0-9_-]{1,64}$"
 
 
+def zgoda_karty():
+    """Moduł `komputer/zgoda_karty.py` (zgoda właściciela na płatność): w instalacji leży obok wtyczki, w repo
+    w katalogu `komputer/`."""
+    import importlib.util
+    import sys
+    nazwa = "jarvo_zgoda_karty"
+    zk = sys.modules.get(nazwa)
+    if zk is None:
+        tu = Path(__file__).resolve().parent
+        plik = next(p for p in (tu / "zgoda_karty.py", tu.parent.parent / "komputer" / "zgoda_karty.py") if p.is_file())
+        spec = importlib.util.spec_from_file_location(nazwa, plik)
+        zk = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(zk)
+        sys.modules[nazwa] = zk
+    return zk
+
+
 # ----------------------------------------------------------------------------------------------- modele treści
 
 class _Model(BaseModel):
@@ -144,6 +161,11 @@ class PrzeczytaneBody(_Model):
 class ZgodaBody(_Model):
     wybor: str = Field(..., min_length=1, max_length=40)
     request_id: str = Field(..., min_length=1, max_length=200)
+
+
+class ZgodaPlatnosciBody(_Model):
+    kwota: str = Field(..., min_length=1, max_length=40)
+    odbiorca: str = Field(..., min_length=4, max_length=253)
 
 
 class DopiszBody(_Model):
@@ -956,6 +978,37 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 omp_os=lambda r: omp_os(sil, r))
         except ValueError:
             raise BladTrasy(422, "zly_kursor", "Zły kursor osi czasu.", "Bad timeline cursor.") from None
+
+    @trasa("POST", "/rozmowy/{wid}/zgoda-platnosci")
+    @obsluga
+    async def zgoda_platnosci(wid: str, request: Request):
+        """Kliknięcie właściciela pod prośbą agenta `[[zgoda-platnosc: kwota | domena]]`: jedyna droga zgody na
+        płatność (komputer/zgoda_karty.py). Zgodę dostaje tylko prośba, która naprawdę stoi w wiadomości agenta
+        w tej rozmowie; jedna prośba to najwyżej jedna zgoda."""
+        sil = s()
+        await watek_lub_404(sil, wid)
+        body = await czytaj_cialo(request, ZgodaPlatnosciBody)
+        zk = zgoda_karty()
+        chce = {"kwota": " ".join(body.kwota.split()), "odbiorca": body.odbiorca.strip().lower()}
+
+        def zapisz() -> dict | None:
+            os_ = m.scalanie.os_watku(sil.db, sil.czytnik, wid, limit=m.scalanie.LIMIT_MAKS, budzenia=m.budzenia,
+                                      etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik,
+                                      omp_os=lambda r: omp_os(sil, r))
+            poz = next((x for x in reversed(os_["pozycje"]) if x.get("rodzaj") == "agent"
+                        and zk.prosba_platnosci(x.get("tekst")) == chce), None)
+            if poz is None:
+                return None
+            zrodlo = f"{wid}:{poz.get('id')}"
+            byla = zk.zgoda_ze_zrodla(sil.home, zrodlo)
+            return byla or zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=zrodlo)
+
+        zgoda = await asyncio.to_thread(zapisz)
+        if zgoda is None:
+            raise BladTrasy(404, "brak_prosby", "W tej rozmowie nie ma takiej prośby agenta o zgodę na płatność.",
+                            "There is no such payment request from the agent in this conversation.")
+        log(f"jarvo-hq: zgoda na płatność {zgoda['id']} ({zgoda['odbiorca']})")
+        return {"zgoda": {k: zgoda.get(k) for k in ("id", "kwota", "odbiorca", "wazna_do", "uzyta_at")}}
 
     @trasa("GET", "/rozmowy/{wid}/krok")
     @obsluga

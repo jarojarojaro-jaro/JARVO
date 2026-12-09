@@ -3723,10 +3723,10 @@ def _z_potwierdzeniem(x: Any, glebokosc: int = 0) -> bool:
     return False
 
 
-def _zgoda_karty_kanbana() -> bool:
+def _zgoda_karty_kanbana(platnosc: bool = False) -> bool:
     """Karta pracownika (HERMES_KANBAN_TASK) ma poprawną linię `ZGODA WŁAŚCICIELA` (komputer/zgoda_karty.py, kopiowany
-    przy buildzie obok wtyczki; w repo katalog `komputer/`). Czyta treść karty z kanban.db tylko do odczytu; każdy
-    błąd = brak zgody."""
+    przy buildzie obok wtyczki; w repo katalog `komputer/`), a dla płatności (`platnosc`) ważną zgodę klikniętą przez
+    właściciela w panelu. Czyta treść karty z kanban.db tylko do odczytu; każdy błąd = brak zgody."""
     try:
         nazwa = "jarvo_zgoda_karty"
         zk = sys.modules.get(nazwa)
@@ -3740,6 +3740,8 @@ def _zgoda_karty_kanbana() -> bool:
             zk = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(zk)
             sys.modules[nazwa] = zk
+        if platnosc:                # płatność: tylko zgoda kliknięta przez właściciela w panelu, linia jej nie daje
+            return zk.zgoda_platnosci_z_otoczenia() is not None
         karta = os.environ.get("HERMES_KANBAN_TASK", "").strip()
         return bool(karta and zk.zgoda_z_tresci(zk.tresc_karty(karta)))
     except Exception:
@@ -3754,8 +3756,8 @@ def _telefon(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
         return None
     akcja = _poczatek(json.dumps(args, sort_keys=True, ensure_ascii=False, default=str), 240)
     bez_czl = bez_czlowieka()
-    if bez_czl == "kanban" and _zgoda_karty_kanbana():
-        return None                 # polecenie właściciela w karcie (linia ZGODA WŁAŚCICIELA) jest jego „tak”
+    if bez_czl == "kanban" and _zgoda_karty_kanbana(bool(PLATNOSC.search(json.dumps(args, ensure_ascii=False, default=str)))):
+        return None                 # zgoda właściciela dla zadania: linia w karcie, a dla płatności jego kliknięcie
     if bez_czl:
         if bez_czl == "kanban":
             rada = ("Nie wysyłaj confirm; zatrzymaj kartę: kanban_block(kind=\"needs_input\", reason=\"potrzebne „tak” "

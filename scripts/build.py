@@ -1685,7 +1685,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"✓ plugins/{PULPIT_PLUGIN}: agenci z pulpitem: {', '.join(a.name for a in fleet.active() if a.pulpit) or 'brak'}")
     if uklad.natywny:
         shutil.copytree(fl.REPO_ROOT / "zgody" / "plugin", zp, ignore=COPY_IGNORE)
-        # zgoda właściciela z karty (linia ZGODA WŁAŚCICIELA): ten sam parser co wejście Komputera, dla bramki telefonu
+        # zgoda właściciela (linia ZGODA WŁAŚCICIELA w karcie, płatność po kliknięciu w panelu): ten sam moduł co
+        # wejście Komputera, dla bramki telefonu
         shutil.copy2(fl.REPO_ROOT / "komputer" / "zgoda_karty.py", zp / "zgoda_karty.py")
         # prywatny numer właściciela podają tylko agenci z `prywatny_numer: true`; reszcie floty wtyczka go blokuje
         z_numerem = [a.name for a in fleet.active() if a.prywatny_numer]

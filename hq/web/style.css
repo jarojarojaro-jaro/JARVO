@@ -2070,6 +2070,11 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-tak { margin: 10px 0 0; padding: 10px 14px 12px 16px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-uwaga); max-width: 600px; }
 .j-tak-t { margin: 0 0 8px; font-weight: 600; color: var(--j-tekst); }
 .j-tak-b { display: flex; gap: 8px; flex-wrap: wrap; }
+.j-tak-dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0 0 10px; }
+.j-tak-dl dt { color: var(--j-tekst-2); }
+.j-tak-dl dd { margin: 0; font-weight: 600; color: var(--j-tekst); overflow-wrap: anywhere; }
+.j-tak-u { margin: 8px 0 0; font-size: 12px; color: var(--j-tekst-2); }
+.j-tak-blad { margin: 6px 0 0; font-size: 12px; color: var(--j-blad); }
 .j-tak-po { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 12px; color: var(--j-tekst-2); }
 .j-zrodlo { display: block; margin-bottom: 3px; font: 500 10px/16px var(--j-font-mono); letter-spacing: .09em; text-transform: uppercase; color: var(--j-tekst-2); }
 .j-zrodlo[data-zrodlo="terminal"] { color: var(--j-link); }

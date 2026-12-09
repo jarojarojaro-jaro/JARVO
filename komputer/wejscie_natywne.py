@@ -14,9 +14,10 @@ zasady (`infra/komputer/zasady.py`) z zasadami natywnymi przed nimi (`zasady_nat
     i polecenia usługi (stop, okno, wyczyść) wymagają tokenu właściciela z `<stan>/komputer/wlasciciel.klucz`
     (`jarvo komputer wznow`, HQ po zalogowaniu). Token przeczyta każdy proces właściciela, także agent z pełnym
     terminalem: to granica wobec agenta i stron, nie wobec właściciela.
-  - zgoda właściciela: bramka podaje pierwszą wiadomością sesji kartę agenta (`notifications/jarvo/karta`:
-    HERMES_KANBAN_TASK i HERMES_KANBAN_BOARD pracownika Hermesa), a kontekst czyta linię ZGODA WŁAŚCICIELA z treści
-    tej karty w `<dane>/kanban.db` (zgoda_karty.py, tylko do odczytu); strona i argumenty modelu zgody nie dają.
+  - zgoda właściciela na płatność: jego kliknięcie w panelu pod prośbą agenta, zapisane w
+    `<dane>/jarvo/state/zgody-platnosci.json` (zgoda_karty.py); strona, treść zadania i argumenty modelu zgody nie
+    dają. Bramka podaje pierwszą wiadomością sesji kartę agenta (`notifications/jarvo/karta`: HERMES_KANBAN_TASK
+    i HERMES_KANBAN_BOARD pracownika Hermesa): po niej Komputer rozpoznaje zadanie (okno, próby, płatności).
 Działanie agenta zasady oceniają dopiero, gdy sterownik skończył poprzednie wywołanie tej sesji (wiadomości wysłane
 jedna za drugą bez czekania na wynik nie ocenią fokusu sprzed kliknięcia, które jeszcze czeka w kolejce).
 Paczka `run_steps` (do 20 kroków) nie omija zasad: sterownik woła przed każdym krokiem `SesjaNatywna._krok`, czyli
@@ -64,7 +65,6 @@ TYLKO_WLASCICIEL = ("wznow", "stop", "okno", "wyczysc", "restart", "klatka", "pr
 # HERMES_KANBAN_BOARD z otoczenia pracownika Hermesa): zgodę właściciela z tej karty wejście czyta samo z kanban.db.
 # Pierwsze powiadomienie sesji wygrywa; model go nie wyśle (rozmawia przez narzędzia, nie wiadomościami MCP).
 KARTA = "notifications/jarvo/karta"
-CZAS_ZGODY = 5.0                  # s: zgoda karty czytana z kanban.db najwyżej raz na tyle sekund
 POWOD_PRZEJECIA = "przejął ekran w HQ"
 BEZ_WPISU = ("mysz", "kolko")     # działania właściciela bez wpisu w dzienniku (ruch myszy, przewijanie)
 # „To już było” (8.12: pracownik 3 razy z rzędu navigate higgsfield.ai → klik „Account menu” → navigate…, a Komputer
@@ -249,8 +249,8 @@ class KontekstCDP(wejscie.KontekstSesji):
         return adres, self._wej.proby_weryfikacji(self.klucz_weryfikacji, adres), nieudana
 
     def zgody(self) -> frozenset:
-        """Zgoda właściciela z karty tej sesji (zasady.Kontekst.zgody); bez karty: brak zgód."""
-        return self._wej.zgody_karty(self.karta) if self.karta else frozenset()
+        """Zgody właściciela (zasady.Kontekst.zgody): `platnosc` po jego kliknięciu w panelu, w zadaniu i w rozmowie."""
+        return frozenset({"platnosc"}) if self._wej.zgoda_platnosci() else frozenset()
 
     @property
     def sterownik(self):
@@ -463,7 +463,8 @@ class SesjaNatywna(wejscie.Sesja):
         return w if w is not None else super()._ocen_zasad(nazwa, args)
 
     def _ocen_karty(self, args: dict) -> zasady.Werdykt:
-        """fill_card: karta z sejfu tylko przy zgodzie `platnosc` w karcie kanbana tej sesji i bez pauzy."""
+        """fill_card: karta z sejfu tylko przy ważnej zgodzie właściciela na płatność (kliknięcie w panelu), która
+        obejmuje domenę tej strony, i bez pauzy."""
         if self.ctx.wstrzymane:
             powod = self.ctx.powod_pauzy or "właściciel zatrzymał Komputer"
             return zasady.Werdykt(zasady.WSTRZYMANE, "wstrzymane", f"{powod}; patrzeć wolno, działać nie")
@@ -472,9 +473,15 @@ class SesjaNatywna(wejscie.Sesja):
             return zasady.Werdykt(zasady.ODMOWA, "karta", "card: nazwa wpisu karty w sejfie (małe litery, cyfry, "
                                                           "- i _)")
         cel = f"karta z sejfu „{nazwa}”"
-        if not zasady.Zgody(self.ctx).ma("platnosc"):
-            return zasady.Werdykt(zasady.CZLOWIEK, "pole_wrazliwe", f"wpisanie karty płatniczej "
-                                  f"({zasady._bez_zgody('platnosc')})", cel, {"kategoria": "platnosc"})
+        s = self.wejscie.sterownik
+        okno = s.okno(self._okno_dzialania(args)) if s is not None else None
+        if self.wejscie.zgoda_platnosci(okno.url if okno is not None else "brak-strony.invalid") is None:
+            inna = self.wejscie.zgoda_platnosci()
+            powod = (f"zgoda właściciela jest na płatność w {inna['odbiorca']}, a ta strona to "
+                     f"{zasady_natywne.strona(okno.url) if okno is not None else '?'}" if inna
+                     else zasady._bez_zgody("platnosc"))
+            return zasady.Werdykt(zasady.CZLOWIEK, "pole_wrazliwe", f"wpisanie karty płatniczej ({powod})", cel,
+                                  {"kategoria": "platnosc"})
         return zasady.Werdykt(zasady.TAK, cel=cel)
 
     def _okno_dzialania(self, args: dict):
@@ -529,6 +536,9 @@ class SesjaNatywna(wejscie.Sesja):
             pole = self.ctx.cel(nazwa, args) if zasady._celowane(args) else self.ctx.fokus(args)
             if zasady.pole_platnosci(pole) and not (pole or {}).get("nieznany"):
                 self.wejscie.oznacz_platnosc(self._okno_dzialania(args))
+        if nazwa in ("click", "double_click") and "platnosc" in str((w.dane or {}).get("zgoda") or "").split(","):
+            # klik płatności za zgodą: zgoda zaczyna gasnąć
+            self.wejscie.zuzyj_zgode_platnosci(self.ctx.karta[0] if self.ctx.karta else f"sesja {self.nr}")
         if platnosc is not None:
             self.wejscie.zapisz_platnosc(*platnosc, karta=self.ctx.karta[0] if self.ctx.karta else "")
             self._uwagi.append("Płatność wysłana i zapisana w Komputerze. Zanim napiszesz, że przeszła albo nie "
@@ -620,8 +630,7 @@ class WejscieNatywne:
         self.srodowisko: dict = {}
         self._token = token
         self.polecenie_uslugi = polecenie_uslugi or (lambda _co, _p: {"ok": False, "blad": "brak usługi"})
-        self.kanban = Path(kanban) if kanban is not None else None   # `<dane>` z kanban.db (None: bez zgód z kart)
-        self._zgody: dict[tuple[str, str], tuple[float, frozenset]] = {}
+        self.kanban = Path(kanban) if kanban is not None else None   # `<dane>` Hermesa (None: bez zgód na płatność)
         self._weryfikacje: dict[tuple, dict[str, int]] = {}   # karta albo sesja -> strona -> próby „jestem człowiekiem”
         self.powtorki = Powtorki()                 # „to już było”: ostatnie działania każdego zadania
         self._plik_platnosci = Path(katalog_danych) / "platnosci.json"
@@ -680,23 +689,20 @@ class WejscieNatywne:
             strony = self._weryfikacje.setdefault(klucz, {})
             strony[strona] = strony.get(strona, 0) + 1
 
-    def zgody_karty(self, karta: tuple[str, str]) -> frozenset:
-        """Kategorie zgody właściciela z treści karty (numer, tablica) w `<kanban>`, czytane z kanban.db tylko do
-        odczytu najwyżej raz na CZAS_ZGODY s; nieczytelna baza albo brak karty: brak zgód."""
-        if self.kanban is None:
-            return frozenset()
-        teraz = time.monotonic()
-        with self._lock:
-            zapis = self._zgody.get(karta)
-            if zapis and teraz - zapis[0] < CZAS_ZGODY:
-                return zapis[1]
-        baza = zgoda_karty.sciezka_kanbana(self.kanban, karta[1])
-        zgody = zgoda_karty.zgoda_z_tresci(zgoda_karty.tresc_karty(karta[0], baza)) if baza else frozenset()
-        with self._lock:
-            if len(self._zgody) > 64:
-                self._zgody.clear()
-            self._zgody[karta] = (teraz, zgody)
-        return zgody
+    def zgoda_platnosci(self, strona: str | None = None) -> dict | None:
+        """Ważna zgoda właściciela na płatność (kliknięcie w panelu, zgoda_karty.zgoda_platnosci), czytana za każdym
+        razem; `strona`: adres karty przeglądarki, na której ma pójść płatność (zgoda musi ją obejmować)."""
+        return zgoda_karty.zgoda_platnosci(self.kanban, strona) if self.kanban is not None else None
+
+    def zuzyj_zgode_platnosci(self, kto: str) -> None:
+        """Klik płatności poszedł: bieżąca zgoda gaśnie po czasie na dokończenie. Błąd zapisu nie przerywa odpowiedzi
+        (klik już się stał), a zgoda i tak wygasa sama."""
+        try:
+            zgoda = self.zgoda_platnosci()
+            if zgoda is not None:
+                zgoda_karty.zuzyj_zgode_platnosci(self.kanban, zgoda["id"], kto=kto)
+        except OSError as e:
+            log(f"zgoda na płatność: nie zapisano użycia ({e!r})")
 
     def koniec_sesji(self, sesja) -> None:
         with self._lock:

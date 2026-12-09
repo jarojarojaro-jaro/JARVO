@@ -10,7 +10,7 @@ sterowana przez CDP po potoku, z twardymi zasadami wejścia i filtrem ruchu w ap
                        jako element 0), podgląd dla HQ (Page.startScreencast) i wejście właściciela („Przejmij”)
   zasady_natywne.py    słownik ról CDP dla zasad i zasady z J05 (schowek, okna potwierdzeń, wybór pliku,
                        znak po znaku w polu karty)
-  zgoda_karty.py       zgoda właściciela z karty kanbana (linia ZGODA WŁAŚCICIELA, kanban.db tylko do odczytu)
+  zgoda_karty.py       zgoda właściciela: płatność po kliknięciu w panelu, reszta z linii ZGODA WŁAŚCICIELA w karcie
   wejscie_natywne.py   wejście z twardymi zasadami: rdzeń z infra/komputer/wejscie.py i zasady.py, kontekst CDP,
                        zgoda z karty agenta (numer karty od bramki); kanał `ster` z poleceniami właściciela (wznow,
                        klatka, przejmij, wejscie, stop, okno, wyczysc)

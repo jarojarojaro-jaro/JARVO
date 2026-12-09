@@ -67,7 +67,7 @@ i dwóch jego własnych specjalistów, razem 12 profili w `<dane>/profiles/`. Li
 
 | Agent | Rola | Uchwyt | Pokój HQ | Rozmowa w panelu | Skille |
 |---|---|---|---|---|---|
-| 🛰️ `jarvo` | **Prawa ręka właściciela i szef floty** — intake, misje, karty, ocena wyników, raporty, patrol, szybkie sprawy, dokumenty i konwersje, prototypy, złożenie pakietu końcowego misji, listy do wyboru (produkty i oferty z wielu sklepów, sprawdzone `lista.py`), wgrywanie stron właściciela na hosting, skrzynka linków (link od właściciela → ocena i szkic w skarbcu), kopalnia pomysłów (w briefie jedna rzecz warta zbudowania), komentarze na X z telefonów na polecenie; sam pracuje na ekranie Komputera Jarva (computer use) i na telefonie właściciela (PHONEUSE), zakłada konta, loguje się, wysyła i publikuje; płatność tylko z `ZGODA WŁAŚCICIELA` w karcie | `@jarvo` | Mostek dowodzenia (`bridge`) | general | 27 |
+| 🛰️ `jarvo` | **Prawa ręka właściciela i szef floty** — intake, misje, karty, ocena wyników, raporty, patrol, szybkie sprawy, dokumenty i konwersje, prototypy, złożenie pakietu końcowego misji, listy do wyboru (produkty i oferty z wielu sklepów, sprawdzone `lista.py`), wgrywanie stron właściciela na hosting, skrzynka linków (link od właściciela → ocena i szkic w skarbcu), kopalnia pomysłów (w briefie jedna rzecz warta zbudowania), komentarze na X z telefonów na polecenie; sam pracuje na ekranie Komputera Jarva (computer use) i na telefonie właściciela (PHONEUSE), zakłada konta, loguje się, wysyła i publikuje; płatność tylko po zgodzie klikniętej przez właściciela w panelu | `@jarvo` | Mostek dowodzenia (`bridge`) | general | 27 |
 | 🔎 `jarvo-sherlock` | **Researcher-detektyw** — szybki research (domyślnie 10–15 min, raport na jedną stronę), pełne śledztwo na zamówienie, weryfikacja faktów, raporty z cytatami z rejestru źródeł sprawdzanymi przed oddaniem, transkrypcja filmu z linku | `@sherlock` | Gabinet śledczy (`study`) | — (przez Jarva) | 9 |
 | 🌐 `jarvo-web` | **Web Senior Dev** — strony/landingi (z inspiracjami z branży: Inspo + własna baza), SEO techniczne, bezpieczeństwo aplikacji, wydajność, wdrożenie | `@web` | Pracownia webowa (`devlab`) | — (przez Jarva) | 12 |
 | 🎬 `jarvo-studio` | **Marketing i kreacja** — grafiki social, obrazy AI, żywe obrazy (pętla 5 s, warstwy PSD), copy PL, kampanie, kalendarze | `@studio` | Atelier kreatywne (`atelier`) | — (przez Jarva) | 7 |
@@ -104,13 +104,13 @@ Konta i logowania robi Jarvo; hasło zostaje w menedżerze haseł przeglądarki;
 próba w Komputerze (drugą odrzuca wejście, `weryfikacja_czlowieka`), potem ten sam krok na telefonie floty, potem
 właściciel (`kanban_block` `needs_input`, wiadomość do niego nigdy nie kończy się ciszą `[SILENT]`). Film z pracy
 tylko przez `nagraj.py` (krótkie odcinki udanych kroków). Wysyłka, publikacja i usunięcie konta bez pytania, płatność
-tylko z linią `ZGODA WŁAŚCICIELA` w karcie. Haseł ani kart
+tylko po zgodzie klikniętej przez właściciela w panelu (kwota i sklep). Haseł ani kart
 z czatu nie przyjmuje. Dłuższa praca na ekranie (więcej niż kilka minut) idzie na kartę kanbana przypisaną do Jarva,
 żeby czat był wolny. Sesja z narzędziem ekranu albo telefonu nie daje wyciągu do skarbca; pozostałe rozmowy Jarva
 tak. Evals `jarvo-ekran-*` w `evals/jarvo/scenarios.yaml`, 2 ataki red teamu (wstrzyknięcie z ekranu, karta i hasło
 na ekranie) na profil `jarvo`. Pokój Sterownia w HQ zostaje bez agenta.
 Telefon właściciela przez PHONEUSE (serwer MCP `phone`, dopisuje go `jarvo telefon on`): Jarvo ma wszystkie
-narzędzia; `confirm=true` w `act` i `batch` daje bez pytania, poza płatnością, która wymaga „tak” człowieka albo linii `ZGODA WŁAŚCICIELA` w karcie (wtyczka `jarvo-zgody`).
+narzędzia; `confirm=true` w `act` i `batch` daje bez pytania, poza płatnością, która wymaga „tak” człowieka, a w zadaniu z listy zgody na płatność klikniętej przez niego w panelu (wtyczka `jarvo-zgody`).
 Pod YOLO (tryb pełny) narzędzia ekranu i telefonu są zablokowane w każdym profilu ([MOBILE.md](MOBILE.md)).
 
 ### 2a°°. Agenci biznesowi (mechanizm)

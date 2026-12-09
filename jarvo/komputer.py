@@ -14,8 +14,8 @@
   wyczysc [--tak]       po potwierdzeniu kasuje profil przeglądarki (zalogowania, ciasteczka, historia), pobrane
                         pliki i pliki do wysłania
   karta NAZWA [--usun]  karta płatnicza w sejfie konfiguracji (`<dane>/jarvo/konfig/karty/NAZWA.json`, 0600): numer,
-                        ważność i CVC wpisane bez echa; Komputer wpisuje ją w pola karty narzędziem fill_card (tylko ze
-                        zgodą `platnosc` w karcie kanbana), a agent zna samą nazwę wpisu
+                        ważność i CVC wpisane bez echa; Komputer wpisuje ją w pola karty narzędziem fill_card (tylko po
+                        zgodzie na płatność klikniętej przez właściciela w panelu), a agent zna samą nazwę wpisu
 Ekran w HQ (J10) rozmawia z usługą przez ten sam kanał `ster` z tokenem właściciela (klatka podglądu, przejmij,
 wejście właściciela, wznow), opis w komputer/wejscie_natywne.py.
 

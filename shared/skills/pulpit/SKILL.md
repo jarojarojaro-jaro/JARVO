@@ -37,7 +37,7 @@ Narzędzie `pulpit` steruje ekranem `:0` serwera myszą i klawiaturą jak człow
 - Tekst po `pisz` sprawdzasz w paragonie (fokus pokazuje treść pola), zanim zatwierdzisz Enterem.
 - Pliki zapisujesz w katalogu roboczym zadania agenta pełną ścieżką wpisaną w okno zapisu.
 - Pulpit ma naraz jedno zadanie agenta; przy odmowie „pulpit zajęty” robisz inną część zadania i próbujesz po podanym czasie.
-- Płatność i dane karty przechodzą tylko z linią ZGODA WŁAŚCICIELA: platnosc w zadaniu agenta.
+- Płatność i dane karty przechodzą tylko po zgodzie na płatność, którą właściciel kliknął w panelu.
 - Na koniec zamykasz okna, które otworzyłeś (`zamknij` albo ctrl+q), i odpowiadasz na pytanie o zapis.
 - Programy: gimp, calc, writer, impress, draw, libreoffice, mousepad, thunar, ristretto, parole, firefox, kdenlive, inkscape; Kdenlive i Inkscape pobierają się przy pierwszym `uruchom` (minuta albo dwie).
 - Skille programów: `gimp`, `libreoffice`, `kdenlive`, `edytor-hq`.

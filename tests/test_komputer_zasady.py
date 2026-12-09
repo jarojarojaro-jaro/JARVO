@@ -610,7 +610,8 @@ def test_wynik_odmowy_mowi_co_dalej():
     sc, tekst = r["structuredContent"], r["content"][0]["text"]
     assert r["isError"] is True and sc["code"] == "wymaga_czlowieka" and sc["consent_category"] == "platnosc"
     assert sc["next_step"] == "ask_owner" and "VNC do pulpitu serwera (Tailscale)" in tekst
-    assert "ZGODA WŁAŚCICIELA: platnosc" in tekst and "Ekranie HQ" not in tekst
+    assert "[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]" in tekst and "needs_input" in tekst
+    assert "ZGODA WŁAŚCICIELA" not in tekst and "Ekranie HQ" not in tekst     # 8.12: strażnik nie podaje przepisu na linię
     # krok właściciela bez kategorii zgody (plik z dysku) nie podsuwa linii zgody
     r = zasady.wynik_odmowy(zasady.Werdykt(zasady.CZLOWIEK, "wybor_pliku", "plik wybiera właściciel"))
     assert "consent_category" not in r["structuredContent"] and "ZGODA" not in r["content"][0]["text"]

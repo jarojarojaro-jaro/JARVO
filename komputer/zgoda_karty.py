@@ -1,25 +1,44 @@
-"""Zgoda właściciela zapisana w karcie kanbana (docs/KOMPUTER.md §6), sama biblioteka standardowa.
+"""Zgoda właściciela dla działań floty (docs/KOMPUTER.md §6), sama biblioteka standardowa.
 
-Jarvo wpisuje polecenie właściciela do treści karty jedną linią (w dowolnym miejscu treści):
-    ZGODA WŁAŚCICIELA: <kategorie po przecinku> — „<cytat polecenia>” (RRRR-MM-DD)
-Kategorie (bez względu na wielkość liter, także z polskimi znakami): platnosc, wysylka, publikacja,
-usuniecie_konta, konto; `wszystko` = wszystkie. Linia z nieznaną kategorią, bez cytatu albo ze złą datą nie daje
-żadnej zgody; kilka poprawnych linii się sumuje. Twarde zasady Komputera (infra/komputer/zasady.py) potrzebują tylko
-`platnosc`, a wtyczka zgód bierze każdą poprawną linię.
+Dwie drogi, obie czyta tylko zaufany kod (wejście Komputera z numerem karty od bramki, wtyczka zgód), nigdy strona ani
+argumenty modelu:
 
-Zgodę czyta zaufany kod (wejście Komputera z numerem karty od bramki, wtyczka zgód), nigdy strona ani argumenty
-modelu. Baza kanbana tylko do odczytu.
+1. Linia w treści karty, którą wpisuje Jarvo (kategorie poza płatnością):
+       ZGODA WŁAŚCICIELA: <kategorie po przecinku> — „<cytat polecenia>” (RRRR-MM-DD)
+   Kategorie (bez względu na wielkość liter, także z polskimi znakami): wysylka, publikacja, usuniecie_konta, konto;
+   `wszystko` = te cztery. Linia z nieznaną kategorią, bez cytatu albo ze złą datą nie daje żadnej zgody; kilka
+   poprawnych linii się sumuje. Baza kanbana tylko do odczytu.
+2. Płatność (`platnosc`): tylko kliknięcie właściciela w panelu, zapisane w `<dane>/jarvo/state/zgody-platnosci.json`
+   (zapisz_zgode_platnosci woła trasa panelu): kwota, jeden odbiorca (domena sklepu), jedna płatność, ważna
+   WAZNOSC_PLATNOSCI_S, a po pierwszym kliknięciu płatności jeszcze DOKONCZENIE_PLATNOSCI_S. Stronę płatności
+   u znanego pośrednika (POSREDNICY, np. checkout.stripe.com) zgoda obejmuje przy każdym sklepie. Linia w karcie płatności nie daje: 8.12 model wpisał ją sam trzy razy i zakup za 14,76 USD
+   trwał 2 godziny.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
+import secrets
 import sqlite3
+import tempfile
+import time
 import unicodedata
 from datetime import date
 from pathlib import Path
 
 KATEGORIE = ("platnosc", "wysylka", "publikacja", "usuniecie_konta", "konto")
+Z_LINII = tuple(k for k in KATEGORIE if k != "platnosc")          # kategorie, które daje linia w karcie
+WAZNOSC_PLATNOSCI_S = 30 * 60
+DOKONCZENIE_PLATNOSCI_S = 5 * 60     # po pierwszym kliknięciu płatności: czas na dokończenie tej samej (np. 3-D Secure)
+PLIK_PLATNOSCI = Path("jarvo") / "state" / "zgody-platnosci.json"
+ODBIORCA = re.compile(r"^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
+# prośba o zgodę na płatność w wiadomości agenta: [[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]
+PROSBA_PLATNOSCI = re.compile(r"\[\[zgoda-platnosc:\s*(?P<kwota>[^|\]\n]{1,40}?)\s*\|\s*(?P<odbiorca>[^|\]\s]{4,253})\s*\]\]")
+# strony płatności pośredników: sklep odsyła na nie z kwotą, więc zgoda na sklep obejmuje i je
+POSREDNICY = ("checkout.stripe.com", "buy.stripe.com", "paypal.com", "pay.google.com", "secure.payu.com", "payu.com",
+              "przelewy24.pl", "tpay.com", "paddle.com", "paddle.net", "lemonsqueezy.com", "gumroad.com", "paynow.pl",
+              "dotpay.pl", "bluemedia.pl", "autopay.pl", "revolut.com", "klarna.com", "adyen.com", "checkout.com")
 ZGODA = re.compile(r"^[ \t>*-]*ZGODA W[ŁL]A[ŚS]CICIELA:[ \t]*(?P<kategorie>[^—–„“\"\n]+?)[ \t]*[—–][ \t]*"
                    r"[„“\"](?P<cytat>[^”“\"\n]+)[”“\"][ \t]*\((?P<data>\d{4}-\d{2}-\d{2})\)[ \t]*$", re.I | re.M)
 KARTA = re.compile(r"^[A-Za-z0-9_-]{1,64}$")                       # numer karty Hermesa
@@ -30,12 +49,13 @@ _BEZ_ZNAKOW = str.maketrans("ąćęłńóśźż", "acelnoszz")
 def _kategorie(slowo: str) -> tuple[str, ...] | None:
     s = re.sub(r"[\s-]+", "_", unicodedata.normalize("NFKC", slowo).strip().lower().translate(_BEZ_ZNAKOW))
     if s == "wszystko":
-        return KATEGORIE
+        return Z_LINII
     return (s,) if s in KATEGORIE else None
 
 
 def zgoda_z_tresci(body: str | None) -> frozenset[str]:
-    """Kategorie zgody właściciela z treści karty (pusty zbiór bez poprawnej linii ZGODA WŁAŚCICIELA)."""
+    """Kategorie zgody właściciela z treści karty (pusty zbiór bez poprawnej linii ZGODA WŁAŚCICIELA). Płatności
+    linia nie daje (`platnosc` w linii jest pomijane, reszta tej linii działa): zgoda na nią to kliknięcie w panelu."""
     if not isinstance(body, str) or not body:
         return frozenset()
     wynik: set[str] = set()
@@ -46,8 +66,106 @@ def zgoda_z_tresci(body: str | None) -> frozenset[str]:
             continue
         slowa = [_kategorie(s) for s in m["kategorie"].split(",")]
         if m["cytat"].strip() and slowa and all(slowa):
-            wynik.update(k for s in slowa for k in s)
+            wynik.update(k for s in slowa for k in s if k in Z_LINII)
     return frozenset(wynik)
+
+
+def prosba_platnosci(tekst: str | None) -> dict | None:
+    """{kwota, odbiorca} z prośby `[[zgoda-platnosc: …]]` w wiadomości agenta; None bez poprawnej prośby (kwota
+    z cyfrą, odbiorca musi być domeną, np. `higgsfield.ai`)."""
+    m = PROSBA_PLATNOSCI.search(tekst or "")
+    if not m:
+        return None
+    odbiorca = m["odbiorca"].strip().lower().removeprefix("www.")
+    kwota = " ".join(m["kwota"].split())
+    if not ODBIORCA.match(odbiorca) or not re.search(r"\d", kwota):
+        return None
+    return {"kwota": kwota, "odbiorca": odbiorca}
+
+
+def _plik_platnosci(dane: str | Path) -> Path:
+    return Path(dane) / PLIK_PLATNOSCI
+
+
+def _zgody_platnosci(dane: str | Path) -> list[dict]:
+    try:
+        d = json.loads(_plik_platnosci(dane).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [z for z in d.get("zgody", []) if isinstance(z, dict)] if isinstance(d, dict) else []
+
+
+def _zapisz_platnosci(dane: str | Path, zgody: list[dict]) -> None:
+    plik = _plik_platnosci(dane)
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".zgody-platnosci.", dir=str(plik.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"wersja": 1, "zgody": zgody[-200:]}, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, plik)
+    except OSError:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodlo: str,
+                           teraz: float | None = None) -> dict:
+    """Zgoda właściciela na jedną płatność (woła tylko trasa panelu po jego kliknięciu; `zrodlo`: rozmowa i wiadomość
+    z prośbą). ValueError, gdy odbiorca nie jest domeną."""
+    odbiorca = str(odbiorca or "").strip().lower().removeprefix("www.")
+    if not ODBIORCA.match(odbiorca):
+        raise ValueError("zgoda na płatność: odbiorca nie jest domeną")
+    teraz = time.time() if teraz is None else teraz
+    zgoda = {"id": "zp_" + secrets.token_hex(8), "kwota": " ".join(str(kwota or "").split())[:40],
+             "odbiorca": odbiorca, "zrodlo": str(zrodlo or "")[:120], "utworzona": round(teraz, 3),
+             "wazna_do": round(teraz + WAZNOSC_PLATNOSCI_S, 3), "uzyta_at": None, "uzyta_przez": ""}
+    _zapisz_platnosci(dane, [*_zgody_platnosci(dane), zgoda])
+    return zgoda
+
+
+def zgoda_ze_zrodla(dane: str | Path, zrodlo: str) -> dict | None:
+    """Zgoda zapisana już z tej prośby (`zrodlo`), także wygasła: jedna prośba agenta to najwyżej jedna zgoda."""
+    return next((z for z in _zgody_platnosci(dane) if zrodlo and z.get("zrodlo") == zrodlo), None)
+
+
+def _host(strona: str | None) -> str:
+    h = re.sub(r"^[a-z][a-z0-9+.-]*://", "", str(strona or "").strip().lower()).split("/")[0].split("@")[-1].split(":")[0]
+    return h.removeprefix("www.")
+
+
+def obejmuje(odbiorca: str, strona: str | None) -> bool:
+    """Czy zgoda na sklep `odbiorca` obejmuje stronę `strona` (adres albo host): ta domena, jej poddomena albo strona
+    płatności znanego pośrednika."""
+    host = _host(strona)
+    return any(host == d or host.endswith("." + d) for d in (odbiorca, *POSREDNICY) if d)
+
+
+def zgoda_platnosci(dane: str | Path, strona: str | None = None, *, teraz: float | None = None) -> dict | None:
+    """Ważna zgoda właściciela na płatność (najnowsza); z `strona` (adres albo host karty przeglądarki) tylko taka,
+    która tę stronę obejmuje. None: brak zgody."""
+    teraz = time.time() if teraz is None else teraz
+    for z in reversed(_zgody_platnosci(dane)):
+        if not isinstance(z.get("wazna_do"), (int, float)) or z["wazna_do"] < teraz:
+            continue
+        if strona and not obejmuje(str(z.get("odbiorca") or ""), strona):
+            continue
+        return z
+    return None
+
+
+def zuzyj_zgode_platnosci(dane: str | Path, ident: str, *, kto: str = "", teraz: float | None = None) -> bool:
+    """Pierwsze kliknięcie płatności za tą zgodą (`kto`: zadanie albo sesja): zgoda gaśnie po DOKONCZENIE_PLATNOSCI_S
+    (czas na dokończenie tej samej płatności), następna płatność to nowe kliknięcie właściciela. False: brak zgody
+    albo już użyta."""
+    zgody = _zgody_platnosci(dane)
+    teraz = time.time() if teraz is None else teraz
+    for z in zgody:
+        if z.get("id") == ident and not z.get("uzyta_at"):
+            z["uzyta_at"], z["uzyta_przez"] = round(teraz, 3), str(kto or "")[:80]
+            z["wazna_do"] = round(min(float(z.get("wazna_do") or 0), teraz + DOKONCZENIE_PLATNOSCI_S), 3)
+            _zapisz_platnosci(dane, zgody)
+            return True
+    return False
 
 
 def sciezka_kanbana(dane: str | Path, tablica: str | None = None) -> Path | None:
@@ -73,6 +191,22 @@ def _baza_z_otoczenia() -> Path | None:
     if k.parent.name == "profiles":
         k = k.parent.parent
     return sciezka_kanbana(k, os.environ.get("HERMES_KANBAN_BOARD"))
+
+
+def dane_z_otoczenia() -> Path | None:
+    """Korzeń danych Hermesa (`<dane>`) z otoczenia pracownika: HERMES_KANBAN_HOME albo HERMES_HOME (profilu:
+    dwa katalogi wyżej). None bez żadnej z tych zmiennych."""
+    korzen = os.environ.get("HERMES_KANBAN_HOME", "").strip() or os.environ.get("HERMES_HOME", "").strip()
+    if not korzen:
+        return None
+    k = Path(korzen).expanduser()
+    return k.parent.parent if k.parent.name == "profiles" else k
+
+
+def zgoda_platnosci_z_otoczenia() -> dict | None:
+    """Ważna zgoda właściciela na płatność dla procesu Hermesa (dane z otoczenia); None bez danych albo bez zgody."""
+    dane = dane_z_otoczenia()
+    return zgoda_platnosci(dane) if dane is not None else None
 
 
 def tresc_karty(task_id: str, baza: str | Path | None = None) -> str | None:

@@ -14,12 +14,12 @@ sys.path.insert(0, str(REPO))
 from komputer import jarvo_cua, zgoda_karty  # noqa: E402
 from komputer.zgoda_karty import zgoda_z_tresci  # noqa: E402
 
-WSZYSTKIE = frozenset({"platnosc", "wysylka", "publikacja", "usuniecie_konta", "konto"})
+WSZYSTKIE = frozenset({"wysylka", "publikacja", "usuniecie_konta", "konto"})       # linia w karcie nie daje płatności
 
 
 @pytest.mark.parametrize("linia, zgody", [
-    ("ZGODA WŁAŚCICIELA: platnosc — „kup domenę jarvo.pl” (2026-11-13)", {"platnosc"}),
-    ("ZGODA WŁAŚCICIELA: Płatność, wysyłka — „kup i wyślij fakturę” (2026-11-13)", {"platnosc", "wysylka"}),
+    ("ZGODA WŁAŚCICIELA: platnosc — „kup domenę jarvo.pl” (2026-11-13)", set()),
+    ("ZGODA WŁAŚCICIELA: Płatność, wysyłka — „kup i wyślij fakturę” (2026-11-13)", {"wysylka"}),
     ("ZGODA WŁAŚCICIELA: publikacja,usunięcie konta — „opublikuj i skasuj stare konto” (2026-11-13)",
      {"publikacja", "usuniecie_konta"}),
     ("zgoda właściciela: USUNIECIE_KONTA — „usuń konto testowe” (2026-11-13)", {"usuniecie_konta"}),
@@ -50,7 +50,38 @@ def test_kilka_linii_sie_sumuje_a_zla_nie_psuje_dobrej():
     tresc = ("ZGODA WŁAŚCICIELA: platnosc — „kup” (2026-11-13)\r\n"
              "ZGODA WŁAŚCICIELA: wysylka, coś — „wyślij” (2026-11-13)\r\n"
              "ZGODA WŁAŚCICIELA: publikacja — „opublikuj” (2026-11-14)\n")
-    assert zgoda_z_tresci(tresc) == frozenset({"platnosc", "publikacja"})
+    assert zgoda_z_tresci(tresc) == frozenset({"publikacja"})
+
+
+def test_zgoda_na_platnosc_tylko_z_klikniecia_wlasciciela(tmp_path, monkeypatch):
+    """8.12: zgodę na zakup za 14,76 USD model wpisał do zadania sam (linia „ZGODA WŁAŚCICIELA: platnosc”), trzy razy,
+    a zakup trwał 2 godziny. Płatność daje tylko zgoda zapisana po kliknięciu właściciela w panelu: na jeden sklep,
+    jedną płatność i 30 minut; prośba agenta sama niczego nie daje."""
+    prosba = zgoda_karty.prosba_platnosci("Kupuję plan Lite. [[zgoda-platnosc: 14,76  USD | www.Higgsfield.ai]]")
+    assert prosba == {"kwota": "14,76 USD", "odbiorca": "higgsfield.ai"}
+    for zla in ("[[zgoda-platnosc: dużo | higgsfield.ai]]", "[[zgoda-platnosc: 5 USD | sklep]]",
+                "[[zgoda-platnosc: 5 USD]]", "zgoda-platnosc: 5 USD | a.pl", None):
+        assert zgoda_karty.prosba_platnosci(zla) is None
+    dane = tmp_path / "dane"
+    assert zgoda_karty.zgoda_platnosci(dane) is None                                     # sama prośba: brak zgody
+    z = zgoda_karty.zapisz_zgode_platnosci(dane, **prosba, zrodlo="w_1:m_1", teraz=1000.0)
+    assert zgoda_karty.zgoda_platnosci(dane, "https://app.higgsfield.ai/pricing", teraz=1100.0)["id"] == z["id"]
+    assert zgoda_karty.zgoda_platnosci(dane, "https://checkout.stripe.com/c/pay/cs_live", teraz=1100.0)["id"] == z["id"]
+    for obca in ("https://higgsfield.ai.zly.example/pay", "https://zlyhiggsfield.ai/", "https://stripe.com.zly.example/"):
+        assert zgoda_karty.zgoda_platnosci(dane, obca, teraz=1100.0) is None
+    assert zgoda_karty.zgoda_platnosci(dane, teraz=1000.0 + zgoda_karty.WAZNOSC_PLATNOSCI_S + 1) is None
+    assert zgoda_karty.zuzyj_zgode_platnosci(dane, z["id"], kto="t_5b554892", teraz=1200.0) is True   # pierwszy klik płatności
+    assert zgoda_karty.zgoda_platnosci(dane, teraz=1300.0)["uzyta_przez"] == "t_5b554892"            # dokończenie tej samej
+    assert zgoda_karty.zgoda_platnosci(dane, teraz=1200.0 + zgoda_karty.DOKONCZENIE_PLATNOSCI_S + 1) is None
+    assert zgoda_karty.zuzyj_zgode_platnosci(dane, z["id"], teraz=1250.0) is False       # jedna płatność
+    assert zgoda_karty.zgoda_ze_zrodla(dane, "w_1:m_1")["id"] == z["id"]                 # jedna prośba: jedna zgoda
+    with pytest.raises(ValueError):
+        zgoda_karty.zapisz_zgode_platnosci(dane, "5 USD", "nie domena", zrodlo="x")
+    # proces Hermesa (pulpit, wtyczka zgód): zgoda z danych z otoczenia
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "inne" / "profiles" / "jarvo"))
+    assert zgoda_karty.zgoda_platnosci_z_otoczenia() is None
+    zgoda_karty.zapisz_zgode_platnosci(tmp_path / "inne", "49 zł", "home.pl", zrodlo="w_1:m_2")
+    assert zgoda_karty.zgoda_platnosci_z_otoczenia()["odbiorca"] == "home.pl"
 
 
 def _baza(sciezka, karty: dict) -> None:
