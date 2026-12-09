@@ -832,3 +832,92 @@ def test_karty_pracy_z_tablicy(swiat):
     assert swiat.k.get(f"{P}/karty/t_ffffffff").status_code == 404
     assert swiat.k.get(f"{P}/karty/zle-id").status_code == 404
     assert swiat.k.get(f"{P}/karty", headers={"Sec-Fetch-Site": "same-site"}).status_code == 403
+
+
+def test_blad_braku_logowania_od_razu_bez_czeka_na_ture(swiat, monkeypatch):
+    """8.12 B: tura na dostawcę bez logowania/klucza kończy się OD RAZU jednym zdaniem
+    („ChatGPT nie jest zalogowany: zaloguj się w Ustawienia › Model albo wybierz inny model.”), bez wiszenia
+    w `czeka_na_ture`. Testuje trzy ścieżki, które na starym kodzie gubiły błąd albo wieszały turę:
+    1) błąd bramy `run.failed` z `_ProviderAuthResolutionError` / `no Codex OAuth token found` (bez `turn_exit_reason`),
+    2) sprawdzenie przed wysłaniem w `Rejestr._wyslij` (np. config.yaml ręcznie zmieniony na wylogowanego dostawcę),
+    3) cichy przebieg w `przyjety` z aktywną dzierżawą, gdy brama ma już `status: failed` (`kontrola` nie wiesza w `czeka_na_ture`)."""
+    rej = swiat.sil.rejestr
+    cel_kom = "ChatGPT nie jest zalogowany: zaloguj się w Ustawienia › Model albo wybierz inny model."
+
+    # 1) Brama zwraca run.failed z tekstem _ProviderAuthResolutionError (bez turn_exit_reason) -> na starym kodzie
+    #    _koniec_ze_statusu gubiło to jako ogólne „Praca się nie udała” (kod: model)
+    w1 = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Auth SSE"}).json()["watek"]["id"]
+    na_petli = lambda coro: asyncio.run_coroutine_threadsafe(coro, swiat.sil.loop).result(5)  # noqa: E731
+
+    async def _zlec_i_fail():
+        p = rej.zlec(watek_id=w1, wpis_id=None, agent="jarvo", prosba="hej", lancuch_id="l_auth_1")
+        p = rej._przejdz(p, "wysylanie")
+        p = rej._przejdz(p, "przyjety", run_id="run_codex_fail", przyjety_at=rej.zegar())
+        rej._zdarzenie(p["id"], {
+            "event": "run.failed",
+            "run_id": "run_codex_fail",
+            "error": "⚠️ Provider authentication failed: resolve_provider_client: openai-codex requested but no Codex OAuth token found (run: hermes model)",
+        })
+        return rej.db.przebieg(p["id"])
+    p1 = na_petli(_zlec_i_fail())
+    assert p1["stan"] == "blad"
+    assert p1["blad"]["kod"] == "brak_logowania"
+    assert p1["blad"]["komunikat"] == cel_kom
+    assert "—" not in p1["blad"]["komunikat"] and "–" not in p1["blad"]["komunikat"]
+
+    # 2) Pre-flight w _wyslij: profil skonfigurowany ręcznie na wylogowanego ChatGPT -> błąd OD RAZU, zero POST /v1/runs
+    przed = len(swiat.brama.runs("jarvo"))
+    monkeypatch.setattr(rej, "dostawca_profilu", lambda _a: "openai-codex")
+    monkeypatch.setattr(rej, "sprawdz_dostawce", lambda _a, slug: {"dziala": False, "sposob": "oauth", "zewnetrzny": False}
+                        if slug == "openai-codex" else {"dziala": True, "sposob": "klucz", "zewnetrzny": False})
+    out2 = swiat.nowy("sprawdź serwer")
+    pid2 = out2["przebiegi"][0]["id"]
+    p2 = swiat.do_stanu(pid2, "blad")
+    assert p2["blad"]["kod"] == "brak_logowania" and p2["blad"]["komunikat"] == cel_kom
+    assert len(swiat.brama.runs("jarvo")) == przed
+    assert "czeka_na_ture" not in swiat.stany(pid2)
+
+    # 3) Kontrola nie przerzuca w czeka_na_ture przebiegu, który w bramie już padł (stary kod nie pytał brama.stan przed 90 s)
+    monkeypatch.setattr(rej, "sprawdz_dostawce", None)
+    monkeypatch.setattr(swiat.sil.czytnik, "dzierzawa", lambda *_a, **_k: {"sesja_id": "s_x", "platforma": "api_server"})
+    oryg_stan = swiat.sil.brama.stan
+    async def _stan_failed(_agent, _run_id):
+        return {"status": "failed", "error": "No Codex credentials stored. Run `hermes auth add openai-codex --type oauth`."}
+    monkeypatch.setattr(swiat.sil.brama, "stan", _stan_failed)
+    async def _kontrola_fail():
+        p = rej.zlec(watek_id=w1, wpis_id=None, agent="jarvo", prosba="czeka", lancuch_id="l_auth_2")
+        p = rej._przejdz(p, "wysylanie", sesja_id="s_x", wyslany_at=rej.zegar() - 10, payload_sha="abc")
+        p = rej._przejdz(p, "przyjety", run_id="run_silent_fail", przyjety_at=rej.zegar() - 10)
+        await rej.kontrola()
+        return rej.db.przebieg(p["id"])
+    p3 = na_petli(_kontrola_fail())
+    monkeypatch.setattr(swiat.sil.brama, "stan", oryg_stan)
+    assert p3["stan"] == "blad" and p3["blad"]["kod"] == "brak_logowania" and p3["blad"]["komunikat"] == cel_kom
+
+
+def test_nowa_rozmowa_odrzuca_wylogowanego_dostawce_i_brama_flushes_sse(swiat, monkeypatch):
+    """8.12 B: POST /rozmowy z wylogowanym dostawcą modelu zwraca 409 `brak_logowania`; brama.zdarzenia nie gubi
+    końcowej ramki `data:` bez pustej linii na końcu strumienia, a `_blad_z` czyta też `detail`."""
+    monkeypatch.setattr(swiat.sil.rejestr, "sprawdz_dostawce",
+                        lambda _a, slug: {"dziala": False, "sposob": "oauth", "zewnetrzny": False}
+                        if slug == "openai-codex" else None)
+    r = swiat.k.post(f"{P}/rozmowy", json={
+        "wiadomosc": {"tekst": "hej", "klucz": secrets.token_hex(6)},
+        "model": {"model": "gpt-5.4", "provider": "openai-codex"},
+    })
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "brak_logowania"
+    assert r.json()["blad"]["komunikat"] == "ChatGPT nie jest zalogowany: zaloguj się w Ustawienia › Model albo wybierz inny model."
+
+    # brama._blad_z czyta {"detail": ...} i brama.zdarzenia nie gubi końcowej ramki bez pustej linii
+    import httpx
+    resp = httpx.Response(500, json={"detail": "Provider authentication failed"})
+    assert M.brama._blad_z(resp) == ("Provider authentication failed", "")
+    class _Transport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            return httpx.Response(200, content=b'data: {"event":"run.failed","error":"no Codex OAuth token found"}')
+    async def _czytaj():
+        async with httpx.AsyncClient(transport=_Transport()) as http:
+            kb = M.brama.KlientBramy("http://brama", lambda _a: "k", http=http)
+            return [ev async for ev in kb.zdarzenia("jarvo", "run_1")]
+    evy = asyncio.run(_czytaj())
+    assert evy == [{"event": "run.failed", "error": "no Codex OAuth token found"}]

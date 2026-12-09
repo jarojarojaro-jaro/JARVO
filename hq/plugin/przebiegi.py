@@ -279,6 +279,83 @@ PRZYCZYNY = {      # turn_exit_reason → krótka przyczyna po polsku (nieznana:
     "auth_error": "Brak klucza albo zły klucz modelu", "credentials": "Brak klucza albo zły klucz modelu",
     "rate_limited": "Dostawca modelu ogranicza zapytania", "interrupted": "Tura przerwana",
 }
+_DOSTAWCY_NAZWY = {
+    "openai-codex": "ChatGPT", "anthropic": "Claude", "anthropic-api": "Anthropic API",
+    "openrouter": "OpenRouter", "openai": "OpenAI API", "openai-api": "OpenAI API",
+    "commandcode": "Command Code", "deepseek": "DeepSeek API", "gemini": "Gemini API",
+    "google": "Gemini API", "xai": "xAI API", "xai-oauth": "xAI Grok", "nous": "Nous Portal",
+    "qwen-oauth": "Qwen", "minimax-oauth": "MiniMax", "local-ai": "Local AI",
+    "agy-acp": "Antigravity (agy)", "omp-acp": "omp", "copilot-acp": "GitHub Copilot",
+}
+_OAUTH_DOSTAWCY = frozenset({"openai-codex", "nous", "xai-oauth", "qwen-oauth", "minimax-oauth", "google-gemini-cli"})
+_BLAD_LOGOWANIA_RE = re.compile(
+    r"no codex oauth token|no codex credentials|codex_auth_missing|codex auth is missing|"
+    r"provider authentication failed|oauth credentials not found|not authenticated|not logged in|"
+    r"missing[_ ]provider[_ ]credentials|no api key|missing api key|invalid[_ ]api[_ ]key|"
+    r"credentials not found|authentication failed|no xai oauth credentials|"
+    r"nous portal not configured|qwen cli credentials not found|"
+    r"run[:` ]+hermes (?:model|auth)",
+    re.I,
+)
+_DOSTAWCA_W_BLEDZIE = (
+    ("openai-codex", re.compile(r"\b(?:openai-codex|codex|chatgpt)\b", re.I)),
+    ("anthropic", re.compile(r"\b(?:anthropic|claude)\b", re.I)),
+    ("openrouter", re.compile(r"\bopenrouter\b", re.I)),
+    ("commandcode", re.compile(r"\bcommand ?code\b", re.I)),
+    ("nous", re.compile(r"\bnous\b", re.I)),
+    ("xai-oauth", re.compile(r"\bxai[- ]oauth\b", re.I)),
+    ("qwen-oauth", re.compile(r"\bqwen[- ]oauth|qwen cli\b", re.I)),
+    ("deepseek", re.compile(r"\bdeepseek\b", re.I)),
+    ("gemini", re.compile(r"\bgemini\b", re.I)),
+    ("openai", re.compile(r"\bopenai\b", re.I)),
+)
+
+
+def _nazwa_dostawcy(slug: str) -> str:
+    s = str(slug or "").strip().lower()
+    if s in _DOSTAWCY_NAZWY:
+        return _DOSTAWCY_NAZWY[s]
+    return str(slug or "Dostawca modelu")
+
+
+def blad_braku_logowania(dostawca: str = "", sposob: str = "oauth", *, szczegoly: str = "") -> dict:
+    """Błąd `brak_logowania` w jednym zdaniu po polsku i angielsku (bez wiszenia w `czeka_na_ture`)."""
+    nazwa = _nazwa_dostawcy(dostawca) if dostawca else "Dostawca modelu"
+    nazwa_en = _nazwa_dostawcy(dostawca) if dostawca else "The model provider"
+    if sposob == "lokalny":
+        pl = f"{nazwa} nie odpowiada: uruchom serwer w Ustawienia › Model albo wybierz inny model."
+        en = f"{nazwa_en} is not responding: start the server in Settings › Model or pick another model."
+    elif sposob == "klucz":
+        pl = f"{nazwa} nie ma klucza API: dodaj klucz w Ustawienia › Model albo wybierz inny model."
+        en = f"{nazwa_en} has no API key: add a key in Settings › Model or pick another model."
+    else:
+        pl = f"{nazwa} nie jest zalogowany: zaloguj się w Ustawienia › Model albo wybierz inny model."
+        en = f"{nazwa_en} is not signed in: sign in under Settings › Model or pick another model."
+    out: dict[str, Any] = {"kod": "brak_logowania", "komunikat": pl, "komunikat_en": en}
+    if dostawca:
+        out["dostawca"] = str(dostawca).strip().lower()
+    if szczegoly:
+        out["szczegoly"] = szczegoly
+    return out
+
+
+def blad_uwierzytelnienia(surowy: str, powod: str | None = None, dostawca: str = "") -> dict | None:
+    """Rozpoznaje błąd braku logowania albo klucza API z odpowiedzi bramy Hermesa (`_ProviderAuthResolutionError`,
+    `no Codex OAuth token found`, `auth_error`, `credentials`), zamiast gubić go pod ogólnym „Praca się nie udała”."""
+    tekst = str(surowy or "")
+    p = str(powod or "").strip().lower()
+    if p not in ("auth_error", "credentials") and not _BLAD_LOGOWANIA_RE.search(tekst):
+        return None
+    slug = str(dostawca or "").strip().lower()
+    if not slug:
+        for kand, wzor in _DOSTAWCA_W_BLEDZIE:
+            if wzor.search(tekst):
+                slug = kand
+                break
+    sposob = "oauth"
+    if slug not in _OAUTH_DOSTAWCY and re.search(r"api[_ ]key|klucz", tekst, re.I):
+        sposob = "klucz"
+    return blad_braku_logowania(slug, sposob, szczegoly=tekst)
 RYZYKA = (         # pattern_key / opis polecenia → zdanie o ryzyku (karta zgody); reszta: zdanie ogólne
     # natywnie (docs/NATYWNIE.md W17) także polecenia Windows (Remove-Item, del, rd /s, icacls, takeown, reg delete,
     # Set-ExecutionPolicy, Stop-Process, taskkill) i macOS (diskutil, launchctl), a na końcu zapis pliku z wtyczki
@@ -450,7 +527,9 @@ class Rejestr:
                  log: Callable[[str], None] | None = None, czas_zgody: Callable[[str], float] = lambda _a: ZGODA_DOMYSLNIE_S,
                  aktualizacja: Callable[[], bool] = lambda: False, brama_mloda: Callable[[], bool] = lambda: False,
                  obrazy_wprost: Callable[[], bool] = lambda: True, plik: Callable | None = None,
-                 odstep_odpytania: float = ODPYTANIE_S):
+                 odstep_odpytania: float = ODPYTANIE_S,
+                 sprawdz_dostawce: Callable[[str, str], dict | None] | None = None,
+                 dostawca_profilu: Callable[[str], str] | None = None):
         self.db, self.brama, self.hub = db, brama, hub
         self.czytnik, self.agenci, self.kontekst, self.scalanie, self.budzenia = czytnik, agenci, kontekst, scalanie, budzenia
         self.cialo, self.cialo_sha, self.BladBramy = cialo, cialo_sha, blad_bramy
@@ -461,6 +540,9 @@ class Rejestr:
         self.czas_zgody, self.aktualizacja, self.brama_mloda, self.obrazy_wprost = czas_zgody, aktualizacja, brama_mloda, obrazy_wprost
         self.plik = plik
         self.odstep_odpytania = odstep_odpytania
+        self.sprawdz_dostawce = sprawdz_dostawce
+        self.dostawca_profilu = dostawca_profilu
+        self._sonda_stanu: dict[str, float] = {}
         self._dzienniki: dict[str, Dziennik] = {}
         self._zadania: set[asyncio.Task] = set()
         self._sluchacze: dict[str, asyncio.Task] = {}
@@ -1233,6 +1315,17 @@ class Rejestr:
                 model = wybor_czlonka(self.db, p["watek_id"], p["agent"])
                 if (p.get("payload") or {}).get("model") != model:
                     p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model})
+            # 8.12: gdy tura trafia na dostawcę bez logowania/klucza/serwera (np. konfiguracja zmieniona ręcznie),
+            # kończymy ją od razu jednym zdaniem zamiast wysyłać POST /v1/runs i wieszać w czeka_na_ture
+            if self.sprawdz_dostawce is not None and not p.get("cialo_sha"):
+                dost = str((model or {}).get("provider") or "").strip().lower()
+                if not dost and self.dostawca_profilu is not None:
+                    dost = str(await self._w_tle(self.dostawca_profilu, p["agent"]) or "").strip().lower()
+                if dost:
+                    st_d = await self._w_tle(self.sprawdz_dostawce, p["agent"], dost)
+                    if isinstance(st_d, Mapping) and st_d.get("dziala") is False:
+                        self._koniec(p, "blad", blad=blad_braku_logowania(dost, str(st_d.get("sposob") or "oauth")))
+                        return
             c = self.cialo(sesja, wejscie, p.get("autor"), model, **({"instrukcje": CZAT} if payload.get("czat") else {}))
             sha = self.cialo_sha(c)
             if p.get("cialo_sha") and p["cialo_sha"] != sha:
@@ -1345,6 +1438,10 @@ class Rejestr:
         if e.kod == "konflikt" and e.typ == "idempotency_key_conflict":
             self.log(f"jarvo-hq: BŁĄD przebieg {pid}: idempotency_key_conflict (ciało różne od pierwszego); czekam na wiersz")
             self._konflikty.setdefault(pid, teraz)
+            return
+        b_auth = blad_uwierzytelnienia(self.utajnij(e.komunikat or "")[:300], e.typ, self._dostawca_przebiegu(p))
+        if b_auth is not None:
+            self._koniec(p, "blad", blad=b_auth)
             return
         self._koniec(p, "blad", blad={"kod": "odrzucone",
                                       "komunikat": self.utajnij(e.komunikat or "Brama odrzuciła wiadomość.")[:300]})
@@ -1485,6 +1582,9 @@ class Rejestr:
                 self._przejdz(p, "pracuje", zgoda=None)
         elif typ == "run.steered":
             self._nadaj(p, "przebieg.komentarz", {"tekst": "", "typ": "dopisano", "przyjete": bool(ev.get("accepted", True))})
+        elif typ == "error":
+            self._koniec_ze_statusu(p, {"status": "failed", "error": ev.get("message") or ev.get("error") or ""})
+            return True
         elif typ in ZDARZENIA_KONCOWE:
             self._koniec_ze_statusu(p, {**ev, "status": typ.split(".", 1)[1]})
             return True
@@ -1998,6 +2098,17 @@ class Rejestr:
         else:
             self._przejdz(q, "kolejka", powod="wstrzymane")
 
+    def _dostawca_przebiegu(self, p: Mapping | None) -> str:
+        if not isinstance(p, Mapping):
+            return ""
+        dost = str(((p.get("payload") or {}).get("model") or {}).get("provider") or "").strip().lower()
+        if not dost and self.dostawca_profilu is not None and p.get("agent"):
+            try:
+                dost = str(self.dostawca_profilu(str(p["agent"])) or "").strip().lower()
+            except Exception:
+                dost = ""
+        return dost
+
     # =========================================================================================== koniec
     def _koniec_ze_statusu(self, p: Mapping | None, st: Mapping) -> None:
         if p is None:
@@ -2014,7 +2125,10 @@ class Rejestr:
             powod = st.get("turn_exit_reason")
             # właściciel czyta krótkie zdanie po polsku; surowy błąd Hermesa (bez sekretów) idzie do „Szczegóły”
             surowy = self.utajnij(str(st.get("error") or ""))[:300]
-            if powod and str(powod) in PRZYCZYNY:
+            b_auth = blad_uwierzytelnienia(surowy, powod, self._dostawca_przebiegu(p))
+            if b_auth is not None:
+                blad = b_auth
+            elif powod and str(powod) in PRZYCZYNY:
                 blad = {"kod": "model", "komunikat": przyczyna(powod), "szczegoly": surowy}
             else:
                 blad = {"kod": "model", "komunikat": "Praca się nie udała", "komunikat_en": "The work failed",
@@ -2067,7 +2181,8 @@ class Rejestr:
         for t in (self._odpytywane.pop(pid, None),):
             if t is not None and t is not asyncio.current_task():
                 t.cancel()
-        for slownik in (self._konflikty, self._brak_404, self._pierwszy_blad, self._pierwszy_429, self._stop_proby):
+        for slownik in (self._konflikty, self._brak_404, self._pierwszy_blad, self._pierwszy_429, self._stop_proby,
+                        self._sonda_stanu):
             slownik.pop(pid, None)
         self._stop_ponowiony.discard(pid)
         self._auto_proby.pop(pid, None)
@@ -2291,12 +2406,23 @@ class Rejestr:
                     self._koniec(p, "blad", blad={"kod": "konflikt", "komunikat": "Wewnętrzny błąd aplikacji przy wysyłce."})
                     continue
                 dz = self._dzienniki.get(pid)
-                if (p["stan"] == "przyjety" and p.get("przyjety_at") and teraz - float(p["przyjety_at"]) >= CZEKA_NA_TURE_S
+                if (p["stan"] in ("przyjety", "czeka_na_ture") and p.get("przyjety_at")
+                        and teraz - float(p["przyjety_at"]) >= CZEKA_NA_TURE_S
                         and (dz is None or dz.ostatnie_at is None)):
-                    d = await self._w_tle(self.czytnik.dzierzawa, p["agent"], rodowod, teraz)
-                    p = self.db.przebieg(pid)
-                    if d and p and p["stan"] == "przyjety":
-                        self._przejdz(p, "czeka_na_ture")
+                    if p.get("run_id") and teraz - self._sonda_stanu.get(pid, 0.0) >= CZEKA_NA_TURE_S:
+                        self._sonda_stanu[pid] = teraz
+                        try:
+                            st = await self.brama.stan(p["agent"], p["run_id"])
+                        except self.BladBramy:
+                            st = None
+                        if isinstance(st, Mapping) and str(st.get("status") or "") in BRAMA_KONCOWE:
+                            self._koniec_ze_statusu(self.db.przebieg(pid) or p, st)
+                            continue
+                    if p["stan"] == "przyjety":
+                        d = await self._w_tle(self.czytnik.dzierzawa, p["agent"], rodowod, teraz)
+                        p = self.db.przebieg(pid)
+                        if d and p and p["stan"] == "przyjety":
+                            self._przejdz(p, "czeka_na_ture")
             elif p["stan"] in ("pracuje", "zatrzymywanie") and not p.get("run_id") and p.get("user_msg_id"):
                 # tura „tylko z osi czasu” (po konflikcie klucza, też po Stopie, którego brama nie dostanie): koniec,
                 # gdy dzierżawa wolna i jest odpowiedź; tura bez odpowiedzi kończy strażnik (`zgubione`)

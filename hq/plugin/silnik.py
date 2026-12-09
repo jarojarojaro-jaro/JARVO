@@ -145,7 +145,7 @@ class Silnik:
                  agenci, hub, log: Callable[[str], None] | None = None, limit: int | None = None,
                  sciezka_db: Path | str | None = None, stan_aktualizacji: Callable[[], dict] | None = None,
                  obserwator: bool = True, http=None, odstep_odpytania: float | None = None,
-                 plik: Callable[[str], dict | None] | None = None, raporty=None, os_floty=None):
+                 plik: Callable[[str], dict | None] | None = None, raporty=None, os_floty=None, lokalne=None):
         self.m = moduly
         self.home = Path(home)
         self.jarvo_dir = Path(jarvo_dir)
@@ -163,6 +163,7 @@ class Silnik:
         self.odstep_odpytania = odstep_odpytania
         self.plik = plik
         self.raporty = raporty            # archiwum raportów rutyn (raporty.Archiwum, kanał Aktualizacje)
+        self.lokalne = lokalne            # lokalne.Lokalne: sprawdzanie serwerów na tym komputerze przed turą
         self._raporty_po_starcie = False
         self.stan = "start"
         self.blad: str | None = None
@@ -234,12 +235,19 @@ class Silnik:
         kw = {}
         if self.odstep_odpytania is not None:
             kw["odstep_odpytania"] = self.odstep_odpytania
+        komendy_mod = getattr(m, "komendy", None)
+        aplikacja_mod = getattr(m, "aplikacja", None)
+        sprawdz_dost = (lambda agent, slug: komendy_mod.sprawdz_dostawce_hermesa(agent, slug, lokalne=self.lokalne)) \
+            if komendy_mod is not None and hasattr(komendy_mod, "sprawdz_dostawce_hermesa") else None
+        dost_prof = (lambda agent: aplikacja_mod.dostawca(self.home / "profiles" / agent)[0]) \
+            if aplikacja_mod is not None and hasattr(aplikacja_mod, "dostawca") else None
         self.rejestr = m.przebiegi.Rejestr(
             self.db, self.brama, self.hub, czytnik=self.czytnik, agenci=self.agenci, kontekst=m.kontekst,
             scalanie=m.scalanie, budzenia=m.budzenia, cialo=m.brama.cialo, cialo_sha=m.brama.cialo_sha,
             blad_bramy=m.brama.BladBramy, utajnij=m.ochrona.utajnij, etykieta=m.hq_core.tool_label, limit=self.limit,
             log=self.log, czas_zgody=self._czas_zgody, aktualizacja=self._aktualizacja, brama_mloda=self._brama_mloda,
-            obrazy_wprost=self._obrazy_wprost, plik=self.plik, **kw)
+            obrazy_wprost=self._obrazy_wprost, plik=self.plik, sprawdz_dostawce=sprawdz_dost,
+            dostawca_profilu=dost_prof, **kw)
         # centrum (krok 1b/1d): rozmówcy (stałe wątki, sesja tematu, stan), lustro do Telegrama, zaplecze omp
         omp = getattr(m, "omp_sesje", None)
         self.rejestr.omp, self.rejestr.omp_dane = omp, self.home

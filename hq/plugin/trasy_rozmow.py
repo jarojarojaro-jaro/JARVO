@@ -610,12 +610,28 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
 
     async def model_startu(sil, agent: str, wybor: ModelStartuBody) -> dict | None:
         """Model wybrany na ekranie startu: ten sam wybór co `/model` w rozmowie (komendy.py, model rozmowy członka,
-        nie profilu). {model, provider} albo None, gdy to domyślny model agenta. Lista dostawców z bramy jak `/model`;
-        brama chwilowo bez listy = wybór jak podany (panel wziął go z tej samej listy, przebieg i tak go wyśle)."""
+        nie profilu). {model, provider} albo None, gdy to domyślny model agenta. Wylogowany dostawca = 409
+        `brak_logowania` od razu; brama chwilowo bez listy = wybór jak podany (gdy sprawdzanie go nie odrzuca)."""
+        sprawdz_fn = getattr(getattr(sil, "rejestr", None), "sprawdz_dostawce", None) or (
+            getattr(m.komendy, "sprawdz_dostawce_hermesa", None) if hasattr(m, "komendy") else None)
+        if wybor.provider and callable(sprawdz_fn):
+            st_w = await asyncio.to_thread(sprawdz_fn, agent, wybor.provider)
+            if isinstance(st_w, dict) and st_w.get("dziala") is False:
+                pl, en = m.komendy.komunikat_braku_logowania(wybor.provider, st_w.get("sposob") or "oauth")
+                raise BladTrasy(409, "brak_logowania", pl, en, dostawca=wybor.provider)
         try:
             opcje = await sil.brama.opcje_modeli(agent)
         except m.brama.BladBramy:
             return {"model": wybor.model, "provider": wybor.provider}
+        if wybor.provider:
+            sl_w = wybor.provider.strip().lower()
+            wiersz_w = next((w for w in (opcje.get("providers") or [])
+                             if isinstance(w, dict) and str(w.get("slug") or "").lower() == sl_w), None)
+            if isinstance(wiersz_w, dict) and (wiersz_w.get("authenticated") is False
+                                              or (not wiersz_w.get("models") and wiersz_w.get("source") == "canonical")):
+                sposob = "klucz" if str(wiersz_w.get("auth_type") or "").lower() == "api_key" else "oauth"
+                pl, en = m.komendy.komunikat_braku_logowania(wybor.provider, sposob)
+                raise BladTrasy(409, "brak_logowania", pl, en, dostawca=wybor.provider)
         cel, _ = m.komendy.znajdz_model(m.komendy.dostawcy_bramy(opcje), wybor.model, wybor.provider)
         if cel is None and (wybor.provider or "").strip().lower() == "local-ai":
             # lokalny serwer podpięty przed chwilą, gdy brama jeszcze nie wstała na nowo
@@ -623,6 +639,11 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         if cel is None:
             raise BladTrasy(422, "nieznany_model", "Nie ma takiego modelu u dostawców agenta.",
                             "No such model among the agent's providers.")
+        if callable(sprawdz_fn):
+            st_c = await asyncio.to_thread(sprawdz_fn, agent, cel["provider"])
+            if isinstance(st_c, dict) and st_c.get("dziala") is False:
+                pl, en = m.komendy.komunikat_braku_logowania(cel["provider"], st_c.get("sposob") or "oauth")
+                raise BladTrasy(409, "brak_logowania", pl, en, dostawca=cel["provider"])
         if cel["model"] == str(opcje.get("model") or "") and cel["provider"] == str(opcje.get("provider") or ""):
             return None
         return {"model": cel["model"], "provider": cel["provider"]}

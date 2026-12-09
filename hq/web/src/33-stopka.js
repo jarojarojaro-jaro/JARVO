@@ -109,20 +109,27 @@ const bezRodziny = (n) => String(n || "").replace(/^Claude\s+/, "");
 // każdym porównaniu (sortowanie 105 modeli Command Code to ok. 700 porównań)
 const PO_NAZWIE = new Intl.Collator(undefined, { numeric: true });
 
+const czyZewnetrzny = (g) => !!(g && (g.zewnetrzny || g.rodzaj === "zewnetrzny" || /-acp$/i.test(String(g.slug || ""))));
+const ZEWNETRZNY_OPIS = () => L(
+  "Zewnętrzny agent: pracuje własnymi narzędziami, bez narzędzi floty (terminal Jarva, telefony, Komputer, lista zadań)",
+  "External agent: works with its own tools, without fleet tools (Jarvo terminal, phones, Computer, task list)"
+);
+
 // „Dodaj model”: w rozmowie z sesją omp (`onDodaj`) formularz klucza tej sesji (pakiet „kluczomp”, 33-klucz-omp.js),
 // inaczej sekcja Model w Ustawieniach (klucze floty Hermesa)
-function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null, onLokalny = null }) {
+function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null, onLokalny = null, onZamknij = null }) {
   const [q, setQ] = useState("");
+  const [potw, setPotw] = useState(null);
   const telefon = useTelefon();
   const biezacy = o.modele.find((m) => m.biezacy);
   const [otwarte, setOtwarte] = useState(() => new Set([
     biezacy && biezacy.grupa,
-    ...o.grupy.filter((g) => g.rodzaj === "lokalny").map((g) => g.slug),
+    ...o.grupy.filter((g) => g.zalogowany !== false && g.rodzaj === "lokalny").map((g) => g.slug),
   ].filter(Boolean)));
   const ref = useRef(null);
   const fraza = q.trim().toLowerCase();
   const sekcje = useMemo(() => {
-    const grupy = [...o.grupy].sort((a, b) => (biezacy && b.slug === biezacy.grupa) - (biezacy && a.slug === biezacy.grupa)
+    const grupy = o.grupy.filter((g) => g.zalogowany !== false).sort((a, b) => (biezacy && b.slug === biezacy.grupa) - (biezacy && a.slug === biezacy.grupa)
       || (a.rodzaj === "klucz") - (b.rodzaj === "klucz"));
     return grupy.map((g) => {
       const lista = o.modele.filter((m) => m.grupa === g.slug && (!fraza || `${m.nazwa} ${m.model}`.toLowerCase().includes(fraza)));
@@ -134,36 +141,64 @@ function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null, onLokalny = 
       return { g, lista, rodziny: posortowane };
     }).filter((s) => s.lista.length);
   }, [o, fraza]);
+  const niezalogowane = useMemo(() => o.grupy.filter((g) => g.zalogowany === false
+    && (!fraza || `${g.nazwa} ${g.slug}`.toLowerCase().includes(fraza))), [o, fraza]);
   const przelacz = (slug) => setOtwarte((s) => { const n = new Set(s); n.has(slug) ? n.delete(slug) : n.add(slug); return n; });
-  return html`<div class="j-wm" ref=${ref} onKeyDown=${(e) => strzalki(e, ref.current, ".j-wm-m, .j-wm-g")}>
+  const idzDoModelu = () => { if (onZamknij) onZamknij(); Trasa.idz({ widok: "ustawienia", sekcja: "model" }); };
+  const agentFloty = o.agent_floty !== false && o.zaplecze !== "omp";
+  const klikModel = (m, g) => {
+    if (!m.biezacy && agentFloty && czyZewnetrzny(g)) { setPotw({ m, g }); return; }
+    setPotw(null);
+    onWybierz(m);
+  };
+  return html`<div class="j-wm" ref=${ref} onKeyDown=${(e) => strzalki(e, ref.current, ".j-wm-m, .j-wm-g:not(.is-niezal)")}>
     <div class="j-wys-g"><span class="j-wys-t">${L("Model", "Model")}</span>
       ${biezacy && html`<span class="j-wys-teraz">${bezRodziny(biezacy.nazwa)}</span>`}</div>
     ${dodatek}
     <label class="j-wm-szukaj"><${Ikona} n="search" r=${14}/>
       <input type="search" data-fokus=${telefon ? undefined : ""} value=${q} placeholder=${L("Szukaj modelu…", "Search models…")}
         aria-label=${L("Szukaj modelu", "Search models")} onInput=${(e) => setQ(e.currentTarget.value)}
-        onKeyDown=${(e) => { if (e.key === "Enter") { const m = sekcje[0] && sekcje[0].lista[0]; if (m) onWybierz(m); } }}/></label>
+        onKeyDown=${(e) => { if (e.key === "Enter") { const s0 = sekcje[0], m = s0 && s0.lista[0]; if (m) klikModel(m, s0.g); } }}/></label>
+    ${potw && html`<div class="j-wm-potw" role="alertdialog" aria-label=${L("Potwierdzenie zewnętrznego agenta", "External agent confirmation")}>
+      <p class="j-wm-potw-t">${L(`Przełączyć ${o.agent_nazwa || "agenta"} na ${bezRodziny(potw.m.nazwa)}?`, `Switch ${o.agent_nazwa || "agent"} to ${bezRodziny(potw.m.nazwa)}?`)}</p>
+      <p class="j-wm-potw-o">${ZEWNETRZNY_OPIS()}</p>
+      <div class="j-wm-potw-b">
+        <button type="button" class="j-wm-potw-tak" data-potwierdz-zewn="" onClick=${() => { const x = potw.m; setPotw(null); onWybierz(x); }}>${L("Tak, przełącz", "Yes, switch")}</button>
+        <button type="button" class="j-wm-potw-nie" onClick=${() => setPotw(null)}>${L("Anuluj", "Cancel")}</button>
+      </div>
+    </div>`}
     <div class="j-wm-lista">
       ${sekcje.map(({ g, lista, rodziny }) => {
         const rozw = !!fraza || otwarte.has(g.slug) || sekcje.length === 1;
-        return html`<section key=${g.slug} class=${cx("j-wm-sek", rozw && "is-rozw")}>
+        const zewn = czyZewnetrzny(g);
+        return html`<section key=${g.slug} class=${cx("j-wm-sek", rozw && "is-rozw", zewn && "is-zewn")}>
           <button type="button" class="j-wm-g" aria-expanded=${String(rozw)} onClick=${() => przelacz(g.slug)}>
             <${Ikona} n="right" r=${12}/><span class="j-wm-gn">${g.nazwa}</span>
-            <span class=${cx("j-wm-rodzaj", g.rodzaj === "klucz" && "is-klucz", g.rodzaj === "lokalny" && "is-lokalny")}>${g.rodzaj === "klucz"
+            <span class=${cx("j-wm-rodzaj", g.rodzaj === "klucz" && "is-klucz", g.rodzaj === "lokalny" && "is-lokalny", zewn && "is-zewn")}>${zewn
+              ? L("zewnętrzny agent", "external agent") : g.rodzaj === "klucz"
               ? L("klucz API · za tokeny", "API key · per token") : g.rodzaj === "lokalny" ? L("bez opłat", "free")
               : L("subskrypcja", "subscription")}</span>
             <span class="j-rozpych"></span><span class="j-wm-ile">${lista.length}</span></button>
+          ${rozw && zewn && html`<p class="j-wm-uwaga" role="note">${ZEWNETRZNY_OPIS()}</p>`}
           ${rozw && rodziny.map(([r, ms]) => html`<div key=${r} class="j-wm-rod">
             <div class="j-wm-rn">${r}</div>
             ${ms.map((m) => html`<button key=${m.model} type="button" class=${cx("j-wm-m", m.biezacy && "is-biez")}
-              aria-current=${m.biezacy ? "true" : undefined} title=${m.model} onClick=${() => onWybierz(m)}>
+              aria-current=${m.biezacy ? "true" : undefined} title=${m.model} onClick=${() => klikModel(m, g)}>
               <span class="j-wm-mn">${bezRodziny(m.nazwa)}</span><span class="j-rozpych"></span>
               ${m.okno > 0 && html`<span class="j-wm-okno">${krotko(m.okno)}</span>`}
               <span class="j-wm-ok">${m.biezacy ? html`<${Ikona} n="check" r=${14}/>` : null}</span></button>`)}
           </div>`)}
         </section>`;
       })}
-      ${!sekcje.length && html`<p class="j-wm-pusto">${fraza
+      ${niezalogowane.map((g) => html`<div key=${g.slug} class="j-wm-sek is-niezal" data-niezalogowany=${g.slug}>
+        <div class="j-wm-g is-niezal" aria-disabled="true">
+          <span class="j-wm-gn">${g.nazwa}</span>
+          <span class="j-wm-rodzaj is-niezal">${g.powod === "serwer" ? L("serwer nie odpowiada", "server offline") : L("zaloguj się", "sign in")}</span>
+          <span class="j-rozpych"></span>
+          <button type="button" class="j-wm-zaloguj" onClick=${idzDoModelu}>${L("Zaloguj", "Sign in")}</button>
+        </div>
+      </div>`)}
+      ${!sekcje.length && !niezalogowane.length && html`<p class="j-wm-pusto">${fraza
         ? L("Nie ma takiego modelu.", "No such model.")
         : L("Brak modeli do wyboru. Podłącz dostawcę albo zainstaluj model lokalny.", "No models available. Connect a provider or install a local model.")}</p>`}
       ${o.niepelne && html`<p class="j-wm-pusto is-uwaga" role="status">${L("Brama Hermesa teraz nie odpowiada, więc lista jest niepełna. Otwórz okno za chwilę.",
@@ -171,7 +206,7 @@ function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null, onLokalny = 
     </div>
     ${onLokalny && html`<button type="button" class="j-wm-dodaj" data-lokalny="" onClick=${onLokalny}>
       <${Ikona} n="cpu" r=${14}/><span>${L("Zainstaluj model lokalny", "Install local model")}</span></button>`}
-    <button type="button" class="j-wm-dodaj" onClick=${() => (onDodaj ? onDodaj() : Trasa.idz({ widok: "ustawienia", sekcja: "model" }))}>
+    <button type="button" class="j-wm-dodaj" onClick=${() => (onDodaj ? onDodaj() : idzDoModelu())}>
       <${Ikona} n="plus" r=${14}/><span>${L("Dodaj model", "Add model")}</span></button></div>`;
 }
 
@@ -500,7 +535,7 @@ function Stopka({ watek }) {
     ${menu && menu.co === "limit" && konto && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${T("limity.etykieta")} klasa="is-limit">
       <${LimitWybor} konto=${konto}/></${Wysuwka}>`}
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
-      ${o ? html`<${ModelWybor} o=${o} onWybierz=${wybierz}
+      ${o ? html`<${ModelWybor} o=${o} onWybierz=${wybierz} onZamknij=${zamknij}
           onDodaj=${o.sesja ? () => setMenu((m) => m && { ...m, co: "klucz" }) : null}
           onLokalny=${o.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}
           dodatek=${telefon && html`<button type="button" class="j-wm-wys" onClick=${() => setMenu((m) => m && { ...m, co: "wysilek" })}>
@@ -558,7 +593,7 @@ function ModelStartu({ agent }) {
       aria-expanded=${String(!!menu)} title=${`${model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`}
       onClick=${(e) => setMenu(menu ? null : { kotwica: e.currentTarget, co: "model" })}>${krotkiModel(model)}</button></span><span class="j-rozpych"></span>
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
-      <${ModelWybor} o=${listaStartu(o, wybor)} onWybierz=${wybierz}
+      <${ModelWybor} o=${listaStartu(o, wybor)} onWybierz=${wybierz} onZamknij=${zamknij}
         onLokalny=${o.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}/></${Wysuwka}>`}
     ${menu && menu.co === "lokalny" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Model na tym komputerze", "Model on this computer")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${wczytuje(L("Na tym komputerze", "On this computer"))}

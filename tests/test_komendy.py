@@ -542,3 +542,70 @@ def test_okno_model_cala_lista_dostawcy_i_odswiezenie_katalogu_w_tle():
     o = asyncio.run(dwa_otwarcia())
     assert "deepseek/deepseek-v4.1-flash" in [x["model"] for x in o["modele"]]
     assert wolania.count(True) == 1
+
+
+def test_okno_model_niezalogowany_dostawca_wyszarzony_i_zewnetrzny_acp():
+    """8.12 A i C: dostawca bez ważnego tokenu OAuth (nawet gdy Hermes zwrócił authenticated=True ze starego wpisu
+    albo jest bieżący w config.yaml) NIE pojawia się jako klikalny model, tylko stoi wyszarzony z `zalogowany: False`
+    i `powod: zaloguj`; wyłączony serwer lokalny stoi jako `powod: serwer`; dostawcy ACP mają `zewnetrzny: True`,
+    a `/model` na wylogowanego dostawcę odmawia jednym zdaniem."""
+    class _Brama:
+        async def opcje_modeli(self, _agent, odswiez=False):
+            return {"providers": [
+                {"slug": "openai-codex", "name": "ChatGPT", "authenticated": True, "is_current": True,
+                 "models": ["gpt-5.4", "gpt-5.4-mini"]},
+                {"slug": "commandcode", "name": "Command Code", "authenticated": True,
+                 "models": ["claude-opus-5", "deepseek/deepseek-v4.1-flash"]},
+                {"slug": "agy-acp", "name": "Antigravity (agy)", "authenticated": True,
+                 "auth_type": "external_process", "models": ["agy-acp", "gemini-4-neon"]},
+                {"slug": "openrouter", "name": "OpenRouter", "authenticated": False, "auth_type": "api_key",
+                 "source": "canonical", "models": []},
+                {"slug": "local-ai", "name": "Local AI", "authenticated": True, "source": "user-config",
+                 "api_url": "http://127.0.0.1:18080/v1", "models": ["qwen3"]},
+            ], "model": "gpt-5.4", "provider": "openai-codex"}
+
+    class _LokalneWyl:
+        def serwery(self):
+            return []
+
+        def ustawienie(self):
+            return {"wlaczony": True, "adres": "http://127.0.0.1:18080/v1"}
+
+    def sprawdz(_profil, slug, _wiersz=None):
+        s = slug.lower()
+        if s == "openai-codex":
+            return {"dziala": False, "sposob": "oauth", "zewnetrzny": False}
+        if s == "local-ai":
+            return {"dziala": False, "sposob": "lokalny", "zewnetrzny": False}
+        if s == "agy-acp":
+            return {"dziala": True, "sposob": "zewnetrzny", "zewnetrzny": True}
+        return {"dziala": True, "sposob": "klucz", "zewnetrzny": False}
+
+    class _Sil:
+        brama = _Brama()
+
+    wyk = K.Wykonawca(
+        m=M,
+        okno=lambda _p, _w: {"model": "gpt-5.4", "provider": "openai-codex", "okno": 200_000},
+        opcje_profilu=lambda _a: None,
+        rejestr=lambda: [],
+        lokalne=_LokalneWyl(),
+        sprawdz_dostawce=sprawdz,
+    )
+    k = K.Kontekst(sil=_Sil(), watek=None, agent="jarvo-hacker", nazwa="Hacker", zaplecze="hermes")
+    o = asyncio.run(wyk.opcje(k))
+    klikane_dost = {m["provider"] for m in o["modele"]}
+    assert "openai-codex" not in klikane_dost and "local-ai" not in klikane_dost and "openrouter" not in klikane_dost
+    assert klikane_dost == {"commandcode", "agy-acp"}
+    assert o["agent_floty"] is True and o["agent_nazwa"] == "Hacker"
+    grupy = {g["slug"]: g for g in o["grupy"]}
+    assert grupy["openai-codex"]["zalogowany"] is False and grupy["openai-codex"]["powod"] == "zaloguj"
+    assert grupy["openrouter"]["zalogowany"] is False and grupy["openrouter"]["powod"] == "zaloguj"
+    assert grupy["local-ai"]["zalogowany"] is False and grupy["local-ai"]["powod"] == "serwer"
+    assert grupy["agy-acp"].get("zewnetrzny") is True and grupy["agy-acp"].get("zalogowany", True) is True
+
+    # /model na wylogowanego ChatGPT odmawia jednym zdaniem zamiast przepuszczać
+    wyn = asyncio.run(wyk.wykonaj(k, "model", "gpt-5.4 --provider openai-codex")).dane()
+    assert not wyn["ok"]
+    assert wyn["wynik"] == "ChatGPT nie jest zalogowany: zaloguj się w Ustawienia › Model albo wybierz inny model."
+    assert "—" not in wyn["wynik"] and "–" not in wyn["wynik"]

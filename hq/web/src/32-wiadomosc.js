@@ -441,8 +441,8 @@ function BladPrzebiegu({ p }) {
     <p class="j-blad-t"><${Ikona} n="alert" r=${16}/><span>${tekst}</span></p>
     <${SzczegolyBledu} tekst=${b.szczegoly}/>
     ${(kl.sekcja || !p.tlo) && html`<div class="j-blad-b">
-      ${kl.sekcja && html`<${Przycisk} maly onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: kl.sekcja, pod: kl.pod })}>
-        ${T(kl.pod === "klucze" ? "blad.otworz_klucze" : "blad.otworz_modele")}</${Przycisk}>`}
+      ${kl.sekcja && html`<${Przycisk} maly onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: kl.sekcja, ...(kl.pod ? { pod: kl.pod } : {}) })}>
+        ${T(kl.pod === "klucze" ? "blad.otworz_klucze" : kl.pod === "modele" ? "blad.otworz_modele" : "blad.otworz_model")}</${Przycisk}>`}
       ${!p.tlo && html`<${Przycisk} maly rodzaj="mocny" ikona="repeat" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</${Przycisk}>`}
     </div>`}</div>`;
 }

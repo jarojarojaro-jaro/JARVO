@@ -34,8 +34,10 @@ Object.assign(SLOWNIK.pl, {
   "poz.klucz_sprawdzam": "Sprawdzam klucz u {nazwa}…",
   "poz.klucz_nieznany": "Nie poznaję tego klucza po początku. Wybierz dostawcę z listy poniżej.",
   "poz.klucz_dostawca": "Dostawca", "poz.klucz_wybierz": "Wybierz dostawcę",
-  "poz.kupon_cli": "Własne narzędzie z subskrypcją", "poz.kupon_cli_o": "Program z Twoim abonamentem, np. agy albo omp.",
+  "poz.kupon_cli": "Własne narzędzie z subskrypcją", "poz.kupon_cli_o": "Zewnętrzny agent: pracuje własnymi narzędziami, bez narzędzi floty (terminal Jarva, telefony, Komputer, lista zadań)",
   "poz.cli_jak": "Hermes będzie pytał ten program o każdą odpowiedź. Program musi być zalogowany na tym komputerze.",
+  "poz.cli_uwaga": "Zewnętrzny agent: pracuje własnymi narzędziami, bez narzędzi floty (terminal Jarva, telefony, Komputer, lista zadań)",
+  "poz.cli_potw": "Przełączyć flotę na {nazwa}?", "poz.cli_potw_tak": "Tak, przełącz", "poz.cli_potw_nie": "Anuluj",
   "poz.cli_podlacz": "Podłącz {nazwa}", "poz.cli_sprawdzam": "Sprawdzam {nazwa}…",
   "poz.cli_dziala": "Działa i jest zalogowany.",
   "poz.klucz_brak": "Nie masz klucza? Najprościej założyć go na", "poz.kupon_chatgpt": "Zaloguj się kontem ChatGPT",
@@ -79,8 +81,10 @@ Object.assign(SLOWNIK.en, {
   "poz.klucz_sprawdzam": "Checking the key with {nazwa}…",
   "poz.klucz_nieznany": "I don't recognise this key by its prefix. Pick the provider from the list below.",
   "poz.klucz_dostawca": "Provider", "poz.klucz_wybierz": "Pick a provider",
-  "poz.kupon_cli": "Your own tool with a subscription", "poz.kupon_cli_o": "A program on your plan, e.g. agy or omp.",
+  "poz.kupon_cli": "Your own tool with a subscription", "poz.kupon_cli_o": "External agent: works with its own tools, without fleet tools (Jarvo terminal, phones, Computer, task list)",
   "poz.cli_jak": "Hermes will ask this program for every answer. The program must be signed in on this computer.",
+  "poz.cli_uwaga": "External agent: works with its own tools, without fleet tools (Jarvo terminal, phones, Computer, task list)",
+  "poz.cli_potw": "Switch the fleet to {nazwa}?", "poz.cli_potw_tak": "Yes, switch", "poz.cli_potw_nie": "Cancel",
   "poz.cli_podlacz": "Connect {nazwa}", "poz.cli_sprawdzam": "Checking {nazwa}…",
   "poz.cli_dziala": "Works and is signed in.",
   "poz.klucz_brak": "No key? The easiest place to get one is", "poz.kupon_chatgpt": "Sign in with ChatGPT",
@@ -312,8 +316,10 @@ function MozgKlucz({ gotowe, wejscie, lista }) {
 // własne narzędzie z subskrypcją: tylko programy, z którymi Hermes już zrobił sesję próbną (GET /app/klucz `narzedzia`)
 function MozgNarzedzie({ gotowe, narzedzia }) {
   const [st, setSt] = useState({ trwa: "", blad: null });
+  const [potw, setPotw] = useState(null);
   const podlacz = async (n) => {
     if (st.trwa) return;
+    setPotw(null);
     setSt({ trwa: n.id, blad: null });
     try {
       gotowe(await api.mozgCli(n.id));
@@ -322,11 +328,21 @@ function MozgNarzedzie({ gotowe, narzedzia }) {
     }
   };
   return html`<div class="j-mozg-tresc">
+    <p class="j-mozg-cli-uwaga" role="note">${T("poz.cli_uwaga")}</p>
     <p class="j-mozg-o">${T("poz.cli_jak")}</p>
     ${narzedzia.map((n) => html`<div key=${n.id} class="j-poz-akcje" data-narzedzie=${n.id}>
-      <button type="button" class="j-btn j-btn-glowny" disabled=${!!st.trwa} onClick=${() => podlacz(n)}>
-        ${st.trwa === n.id ? html`<${Spinner}/>${T("poz.cli_sprawdzam", { nazwa: n.nazwa })}` : T("poz.cli_podlacz", { nazwa: n.nazwa })}</button>
-      <small class="j-mozg-o"><code>${n.polecenie}</code> · ${T("poz.cli_dziala")}</small></div>`)}
+      ${potw && potw.id === n.id
+        ? html`<div class="j-mozg-potw" role="alertdialog" aria-label=${T("poz.cli_potw", { nazwa: n.nazwa })}>
+            <p class="j-mozg-potw-t">${T("poz.cli_potw", { nazwa: n.nazwa })}</p>
+            <div class="j-mozg-potw-b">
+              <button type="button" class="j-btn j-btn-glowny" data-potwierdz-cli=${n.id} disabled=${!!st.trwa} onClick=${() => podlacz(n)}>${T("poz.cli_potw_tak")}</button>
+              <button type="button" class="j-btn" onClick=${() => setPotw(null)}>${T("poz.cli_potw_nie")}</button>
+            </div>
+          </div>`
+        : html`<button type="button" class="j-btn j-btn-glowny" disabled=${!!st.trwa} onClick=${() => setPotw(n)}>
+            ${st.trwa === n.id ? html`<${Spinner}/>${T("poz.cli_sprawdzam", { nazwa: n.nazwa })}` : T("poz.cli_podlacz", { nazwa: n.nazwa })}</button>
+          <small class="j-mozg-o"><code>${n.polecenie}</code> · ${T("poz.cli_dziala")}</small>`}
+    </div>`)}
     ${st.blad && html`<p class="j-poz-blad" role="alert">${st.blad}</p>`}
   </div>`;
 }

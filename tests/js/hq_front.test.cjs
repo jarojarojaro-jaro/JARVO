@@ -572,6 +572,7 @@ test("Os.widok: żywy dymek za wpisem, schowane pozycje w toku, koniec po odpowi
 });
 test("Os.klasaBledu", () => {
   eq(Os.klasaBledu({ kod: "klucz" }), { rodzaj: "klucz", sekcja: "model", pod: "klucze", ponow: false });
+  eq(Os.klasaBledu({ kod: "brak_logowania" }), { rodzaj: "brak_logowania", sekcja: "model", pod: null, ponow: true });
   eq(Os.klasaBledu({ kod: "model" }).pod, "modele");
   eq(Os.klasaBledu({ kod: "limit_bramy" }).rodzaj, "brama");
   eq(Os.klasaBledu(null), { rodzaj: "inny", ponow: true });
@@ -1470,6 +1471,58 @@ test("Wybór modelu: na dole „Dodaj model” prowadzi do Ustawień › Model",
   assert.ok(dodaj && dodaj.v.includes("Dodaj model/Add model"));
   dodaj.v[dodaj.s.slice(0, dodaj.s.indexOf("j-wm-dodaj")).split("|").length - 1]();     // onClick: pierwsza wartość po klasie
   eq(trasy, [{ widok: "ustawienia", sekcja: "model" }]);
+});
+
+test("Wybór modelu: niezalogowany dostawca wyszarzony z Zaloguj, zewnętrzny ACP z ostrzeżeniem i potwierdzeniem", () => {
+  const trasy = [], wybrane = [];
+  const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
+  let stany = [], idx = 0;
+  const ctx = vm.createContext({ React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
+    L: (pl) => pl, useState: (v) => { const k = idx++; if (!(k in stany)) stany[k] = typeof v === "function" ? v() : v; return [stany[k], (nv) => { stany[k] = typeof nv === "function" ? nv(stany[k]) : nv; }]; },
+    useMemo: (f) => f(), useRef: (v) => ({ current: v }), useTelefon: () => false, Ikona: () => null, Zasoby: { daj() {} },
+    Trasa: { idz: (t) => trasy.push(t) }, Intl, Date, Math, JSON, Map, Set, Object, Array, Number, String, RegExp });
+  vm.runInContext(fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8") + "\n;globalThis.M = { ModelWybor };", ctx);
+  const o = {
+    agent: "jarvo-hacker", agent_nazwa: "Hacker", agent_floty: true, zaplecze: "hermes",
+    modele: [
+      { model: "claude-opus-5", provider: "commandcode", nazwa: "claude-opus-5", grupa: "commandcode", biezacy: true },
+      { model: "gemini-4-neon", provider: "agy-acp", nazwa: "gemini-4-neon", grupa: "agy-acp", biezacy: false },
+    ],
+    grupy: [
+      { slug: "commandcode", nazwa: "Command Code", rodzaj: "subskrypcja" },
+      { slug: "agy-acp", nazwa: "Antigravity (agy)", rodzaj: "zewnetrzny", zewnetrzny: true },
+      { slug: "openai-codex", nazwa: "ChatGPT", rodzaj: "subskrypcja", zalogowany: false, powod: "zaloguj" },
+    ],
+  };
+  const rysuj = () => { idx = 0; return drzewo(ctx.M.ModelWybor({ o, onWybierz: (m) => wybrane.push(m) })); };
+  let w = rysuj();
+  // ChatGPT stoi wyszarzony z „zaloguj się” i przyciskiem do Ustawienia › Model, bez klikalnego modelu
+  const niezal = w.find((x) => x.s.includes("data-niezalogowany"));
+  assert.ok(niezal && niezal.v.includes("openai-codex") && niezal.v.includes("zaloguj się"));
+  const przyciskZal = w.find((x) => x.s.includes("j-wm-zaloguj"));
+  assert.ok(przyciskZal);
+  przyciskZal.v.find((f) => typeof f === "function")();
+  eq(trasy, [{ widok: "ustawienia", sekcja: "model" }]);
+  assert.ok(!w.some((x) => x.s.includes("j-wm-m") && x.v.includes("gpt-5.4")));
+
+  // Rozwijamy agy-acp: widoczne ostrzeżenie o zewnętrznym agencie bez narzędzi floty
+  const hdrAgy = w.find((x) => x.s.includes("j-wm-g") && x.v.includes("Antigravity (agy)"));
+  hdrAgy.v.find((f) => typeof f === "function")();
+  w = rysuj();
+  const zdanie = "Zewnętrzny agent: pracuje własnymi narzędziami, bez narzędzi floty (terminal Jarva, telefony, Komputer, lista zadań)";
+  assert.ok(w.some((x) => x.s.includes("j-wm-uwaga") && x.v.includes(zdanie)));
+  assert.ok(!zdanie.includes("—") && !zdanie.includes("–"));
+
+  // Kliknięcie modelu agy-acp dla agenta floty (Hacker) nie przełącza od razu, tylko pokazuje potwierdzenie
+  const btnAgy = w.find((x) => x.s.includes("j-wm-m") && x.v.includes("gemini-4-neon"));
+  btnAgy.v.find((f) => typeof f === "function")();
+  eq(wybrane, []);
+  w = rysuj();
+  const potw = w.find((x) => x.s.includes("j-wm-potw"));
+  assert.ok(potw && potw.v.some((v) => String(v).includes("Hacker")) && potw.v.includes(zdanie));
+  const tak = w.find((x) => x.s.includes("data-potwierdz-zewn"));
+  tak.v.find((f) => typeof f === "function")();
+  eq(wybrane.map((m) => m.model), ["gemini-4-neon"]);
 });
 
 // ------------------------------------------------------------------------------------------------ podgląd na żywo

@@ -161,14 +161,19 @@ def cialo_sha(c: dict) -> str:
 
 
 def _blad_z(r: httpx.Response) -> tuple[str, str]:
-    """(komunikat, kod) z koperty błędu bramy `{"error": {"message", "type", "code"}}`."""
+    """(komunikat, kod) z koperty błędu bramy `{"error": {"message", "type", "code"}}` albo `{"detail": …}`."""
     try:
-        e = r.json().get("error", {})
+        d = r.json()
     except ValueError:
         return r.text[:200], ""
+    if not isinstance(d, dict):
+        return str(d)[:300], ""
+    e = d.get("error")
+    if e is None and "detail" in d:
+        e = d.get("detail")
     if isinstance(e, dict):
-        return str(e.get("message") or "")[:300], str(e.get("code") or e.get("type") or "")
-    return str(e)[:300], ""
+        return str(e.get("message") or e.get("detail") or "")[:300], str(e.get("code") or e.get("type") or "")
+    return str(e or "")[:300], ""
 
 
 def _ponow_za(r: httpx.Response) -> float:
@@ -331,5 +336,12 @@ class KlientBramy:
                     pole, _, wartosc = linia.partition(":")
                     if pole == "data":
                         dane.append(wartosc[1:] if wartosc.startswith(" ") else wartosc)
+                if dane:
+                    try:
+                        ev = json.loads("\n".join(dane))
+                    except ValueError:
+                        ev = None
+                    if isinstance(ev, dict):
+                        yield ev
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             raise BladBramy("niedostepna", type(exc).__name__, dotarlo=not isinstance(exc, NIE_DOTARLO)) from None

@@ -2791,6 +2791,11 @@ def _hello() -> dict:
     return {"wersja": _WERSJA_E2E[-1] if _WERSJA_E2E else WERSJA, "silnik": stan}
 
 
+LOKALNE = roz.lokalne.Lokalne(zapisz_klucz=lambda k: (roz.mozg.ustaw_zmienna(HOME / ".env", roz.lokalne.KLUCZ_ENV, k),
+                                                      _rozdaj_klucze(HOME)))
+threading.Thread(target=LOKALNE.serwery, name="jarvo-lokalne", daemon=True).start()
+
+
 def _start_silnika():
     stary = roz.silnik.instancja()
     if stary is not None:                     # drugi import wtyczki w tym samym procesie: ten sam silnik i hub
@@ -2800,7 +2805,8 @@ def _start_silnika():
         return hub
     try:
         s = roz.silnik.Silnik(moduly=roz, home=HOME, jarvo_dir=core.JARVO_DIR, api_base=API_BASE, agenci=AGENCI,
-                              hub=hub, log=_log_hq, stan_aktualizacji=_update_state, raporty=RAPORTY, os_floty=OS_FLOTY)
+                              hub=hub, log=_log_hq, stan_aktualizacji=_update_state, raporty=RAPORTY, os_floty=OS_FLOTY,
+                              lokalne=LOKALNE)
         roz.silnik.zarejestruj(s).start(czekaj=2.0)
         roz.silnik.zahacz_uvicorn(hub.zamknij_wszystkie)
     except Exception as exc:  # wtyczka działa dalej (stare trasy), /health i hello mówią „awaria”
@@ -2813,9 +2819,6 @@ trasy_rozmow.dolacz(router, m=roz, silnik=_silnik, hub=HUB, agenci=AGENCI, inbox
 # komendy po „/” w kompozytorze (komendy.py, docs/HQ.md „Komendy”): brama ich nie wykonuje, robi to panel
 # model na tym komputerze (lokalne.py, docs/HQ.md „Model na tym komputerze”): serwery na standardowych portach
 # 127.0.0.1 w oknie MODEL, podpięcie kodem `jarvo local-ai on`; pierwsze skanowanie w tle przy starcie panelu
-LOKALNE = roz.lokalne.Lokalne(zapisz_klucz=lambda k: (roz.mozg.ustaw_zmienna(HOME / ".env", roz.lokalne.KLUCZ_ENV, k),
-                                                      _rozdaj_klucze(HOME)))
-threading.Thread(target=LOKALNE.serwery, name="jarvo-lokalne", daemon=True).start()
 WYKONAWCA = roz.komendy.Wykonawca(m=roz, lokalne=LOKALNE)
 roz.komendy.dolacz(router, m=roz, trasy=trasy_rozmow, silnik=_silnik, agenci=AGENCI, hub=HUB, log=_log_hq,
                    wykonawca=WYKONAWCA)
