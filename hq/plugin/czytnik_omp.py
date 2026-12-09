@@ -13,8 +13,9 @@ a żywy dymek skończonej tury zostawał zamiast niej). Wpis osi:
     {"id", "czas", "typ": "uzytkownik", "zrodlo": "telegram|panel|terminal|<inne>", "tekst"}
     {"id", "czas", "typ": "asystent", "tekst", "czeka_na_tak": bool[, "oddane": True]}   znaczniki [[czeka-na-tak]]
                                                        i [[oddaj]] wycięte; `oddane` ma też pierwszy tekst po
-                                                       dopisku właściciela w trakcie tury i treść polecenia
-                                                       `jarvo oddaj` (tekst_oddania)
+                                                       dopisku właściciela w trakcie tury, treść polecenia
+                                                       `jarvo oddaj` (tekst_oddania) i odpowiedź kończąca turę,
+                                                       po której sesja pracuje dalej
     {"id", "czas", "typ": "kroki", "kroki": [{"nazwa", "intencja", "id", "wpis"[, "args"]}, …]}   kolejne narzędzia
                                                        w jednym wpisie; `id` wywołania i `wpis` asystenta = adres
                                                        szczegółów; `args` tylko dla telefonu i Komputera
@@ -461,12 +462,17 @@ def os_sesji(plik: Path | str | None, ostatnie: int = 200) -> dict:
     galaz.reverse()
     wpisy: list[dict] = []
     po_dopisku = False
-    for w in galaz:                               # kompresja: narzędzia pod rząd → jeden wpis „kroki”
+    for nr, w in enumerate(galaz):                # kompresja: narzędzia pod rząd → jeden wpis „kroki”
         kroki = list(w.pop("kroki", []))         # kopia: lista w pamięci czytnika zostaje nietknięta
         if w["typ"] == "uzytkownik":
             po_dopisku = bool(w.pop("dopisek", False))
         elif w["typ"] == "asystent" and po_dopisku:
             w["oddane"], po_dopisku = True, False     # odpowiedź na dopisek: osobna wiadomość jak [[oddaj]]
+        elif w["typ"] == "asystent" and not kroki and nr < len(galaz) - 1:
+            # odpowiedź kończąca turę, po której sesja pracuje dalej (kolejna tura bez ciszy, praca po wyniku zadania
+            # w tle): skończona wiadomość, panel pokazuje ją od razu, a nie dopiero po końcu całej pracy (9.12:
+            # odpowiedź z 17:12 nie była widoczna, bo sesja od 16:56 „pracowała sama”)
+            w["oddane"] = True
         if w["typ"] == "asystent":
             wpisy.append(w)
             if kroki:

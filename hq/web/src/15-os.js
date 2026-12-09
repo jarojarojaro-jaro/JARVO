@@ -330,8 +330,11 @@ const Os = (() => {
     const out = [];
     for (const x of pozycje) {
       if (x.rodzaj === "kompresja" && kompresjeKomend.some(([od, doo]) => (x.ts || 0) >= od && (x.ts || 0) <= doo)) continue;
-      // karta pracy z trwającej tury stoi od razu pod żywym dymkiem; reszta tury jest w dymku
-      if (wDymku(x) && !(x.rodzaj === "przekazanie" && x.karta && x.karta.task_id)) continue;
+      // karta pracy z trwającej tury stoi od razu pod żywym dymkiem; reszta tury jest w dymku. Wiadomość oddana
+      // w trakcie pracy (`oddane`: `jarvo oddaj`, odpowiedź na dopisek, odpowiedź kończąca turę sesji, która pracuje
+      // dalej) stoi na osi od razu, ze swoją godziną (9.12: sesja „pracowała sama” od 16:56 i odpowiedzi z 17:12 nie
+      // było widać)
+      if (wDymku(x) && !(x.rodzaj === "agent" && x.oddane) && !(x.rodzaj === "przekazanie" && x.karta && x.karta.task_id)) continue;
       if (x.rodzaj === "budzenie" && x.budzenie && karty.has(x.budzenie.task_id)) {
         if (ostatniKoniec.get(x.budzenie.task_id) === x.id) out.push({ ...x, rodzaj: "koniec" });
         continue;

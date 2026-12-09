@@ -129,6 +129,12 @@ def test_wiadomosc_poleceniem_jarvo_oddaj_jest_na_osi(tmp_path):
     assert a1["typ"] == "asystent" and a1["oddane"] is True
     assert a1["tekst"] == "**Panel:** otwórz `100.102.239.120:9119/jarvo`.\n\n1. Wpisz klucz."
     assert [w["typ"] for w in wpisy] == ["uzytkownik", "asystent", "kroki", "asystent"]      # `jarvo status`: zwykły krok
+    assert "oddane" not in wpisy[-1]                                         # ostatnia odpowiedź: zwykła, tura się kończy
+    # sesja pracuje dalej po tej odpowiedzi (wynik zadania w tle budzi ją bez nowej wiadomości): odpowiedź jest
+    # skończoną wiadomością i panel pokazuje ją od razu
+    zapisz(p, [msg("a4", "a3", "assistant", [{"type": "toolCall", "id": "c4", "name": "bash", "arguments": {"command": "ls"}}])])
+    dalej = {w["id"]: w for w in cz.os_sesji(p)["wpisy"]}
+    assert dalej["a3"]["oddane"] is True and dalej["a3"]["tekst"] == "Koniec."
     assert cz.tekst_oddania("bash", {"command": "echo x && jarvo oddaj y"}) is None             # tylko samo polecenie
     assert cz.tekst_oddania("bash", {"command": 'jarvo oddaj "Jedno zdanie."'}) == "Jedno zdanie."
 

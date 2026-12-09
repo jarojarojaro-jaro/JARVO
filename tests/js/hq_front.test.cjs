@@ -1723,6 +1723,15 @@ test("Os.podzialDymka: dymek w trakcie tury układa się jak odpowiedź na osi p
     { id: "a2", rodzaj: "agent", ts: 7000, agent: "op", przebieg_id: "p1", tekst: "Skończona sprawa.", oddane: true },
     { id: "a3", rodzaj: "agent", ts: 7300, agent: "op", przebieg_id: "p1", tekst: "Odpowiedź końcowa." }], []);
   eq(osDopisek.map((x) => [x.id, x.ts]), [["w1", 0], ["a2", 7000], ["a3", 7300]]);
+  // 9.12: sesja „pracowała sama” od 16:56 (zadania w tle budziły ją bez przerwy), więc odpowiedź z 17:12 i wiadomość
+  // z `jarvo oddaj` stały schowane w dymku trwającej pracy. Wiadomość `oddane` z trwającego przebiegu stoi na osi
+  // od razu, nad dymkiem; kroki i komentarze tej pracy zostają w dymku
+  const wTrakcie = Os.widok([{ id: "w1", rodzaj: "wlasciciel", ts: 0 },
+    { id: "k1", rodzaj: "kroki", ts: 10, agent: "op", przebieg_id: "p9", kroki: [{ ts: 10, narzedzie: "bash" }] },
+    { id: "a1", rodzaj: "agent", ts: 20, agent: "op", przebieg_id: "p9", tekst: "Skończona sprawa.", oddane: true },
+    { id: "a2", rodzaj: "agent", ts: 30, agent: "op", przebieg_id: "p9", tekst: "komentarz w trakcie" }],
+    [{ id: "p9", agent: "op", stan: "pracuje", tlo: true, przyjety_at: 5, tekst: "", kroki: [] }]);
+  eq(wTrakcie.map((x) => [x.id, x.ts || null]), [["w1", null], ["a1", 20], ["z:p9", null]]);
   // reduktor: granica ze startu narzędzia trafia do przebiegu
   let s = { przebiegi: { p1: { id: "p1", tekst: "Sprawdzam.", kroki: [], komentarze: [] } } };
   s = Os.zastosujZdarzenie(s, "przebieg.narzedzie", { id: "p1", faza: "start", krok: { ts: 5, narzedzie: "bash" }, granica: [10, 5] }, "e.2");
