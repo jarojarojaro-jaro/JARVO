@@ -45,6 +45,8 @@
 - Przed commitem: `python -m pytest -q` i `python scripts/validate.py` bez błędów (na Windows i macOS z
   `PYTHONUTF8=1`; na Windows `python`, nie `python3`). Na czystej maszynie najpierw `make dev-deps` (pytest, pyyaml,
   shellcheck z `requirements-dev.txt`) — nie doinstalowujemy narzędzi ręcznie, wszystko jest przypięte w repo.
+- Push pilnuje hak `scripts/hooks/pre-push` (włączenie w klonie: `git config core.hooksPath scripts/hooks`): przed
+  każdym pushem idzie `scripts/validate.py`, w tym `scripts/wolania.py` (wołania funkcji i metod, których nie ma).
 - **Po każdym dodaniu test na działającej instalacji natywnej**, nie tylko pytest: instalacja próbna w osobnym
   katalogu (`JARVO_ROOT=<katalog>` i bootstrap z `JARVO_REF=<commit>` albo `jarvo --korzen <katalog> instaluj` z kodu
   repo; przy starej instalacji z Dockerem na tym komputerze `JARVO_MIGRACJA=nie`), potem `jarvo doctor`,
