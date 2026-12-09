@@ -145,6 +145,23 @@ def test_aliasy_rozszerzaja_pytanie_takze_w_odmianie(sk):
         ix.zamknij()
 
 
+def test_alias_ogolny_nie_rozszerza_pytania(sk):
+    """9.12: osiem notatek o właścicielu miało alias „JARO”, więc każde pytanie ze słowem JARO dostawało pięć ich
+    tytułów, a te notatki zajmowały pierwszą piątkę przypomnień niezależnie od pytania. Alias wpisany w więcej niż
+    dwie notatki to słowo ogólne: nie rozszerza pytania; alias jednej notatki działa dalej."""
+    ix = w.Indeks(sk)
+    try:
+        for i, tytul in enumerate(("Właściciel woli e-mail", "Właściciel nie znosi powtórek", "Właściciel pisze krótko")):
+            notatka(sk, f"user/preferencja {i}", tytul, f"{tytul}: ustalenie z rozmowy numer {i}.", aliasy="Wojtek, właściciel")
+        notatka(sk, "projekty/sklep z klockami", "Sklep z klockami", "Wojtek prowadzi sklep z klockami na Shopify.", typ="projekt")
+        ix.odswiez()
+        assert ix.rozszerz("jaki sklep prowadzi Wojtek?") == "jaki sklep prowadzi Wojtek?"
+        assert ix.szukaj("jaki sklep prowadzi Wojtek?")[0]["sciezka"] == "projekty/sklep z klockami"
+        assert ix.rozszerz("co lubi szefowa?") == "co lubi szefowa? Ola Wrona"          # alias jednej notatki działa
+    finally:
+        ix.zamknij()
+
+
 def test_dlugie_pytanie_idzie_zdaniami(sk):
     krotkie = "jak chronić formularze przed spamem"
     assert w.zdania_zapytania(krotkie) == [krotkie]

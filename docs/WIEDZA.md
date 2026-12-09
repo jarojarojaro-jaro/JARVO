@@ -527,7 +527,8 @@ normalizacja L2, 2 wątki (procesor najwyżej 80% z 4 rdzeni; nadrabianie po sta
 paczkami). Wektory (ścieżka, hash tekstu, id modelu, float32) leżą w tabeli `wektory` w `state/wiedza.db`,
 liczone przyrostowo przy `indeksuj`, kompilacji, zasiewie i po starcie usługi; inny model = pełne przeliczenie.
 Iloczyn skalarny liczy czysty Python (setki notatek: kilka ms). **Aliasy** z frontmattera `aliasy: [...]` (SCHEMA)
-dopisują do pytania tytuł notatki, także w odmianie. **Długie pytanie** (> 25 słów: karta, prompt rutyny) idzie
+dopisują do pytania tytuł notatki, także w odmianie; alias wpisany w więcej niż dwie notatki (słowo ogólne, np. imię
+właściciela) pytania nie rozszerza. **Długie pytanie** (> 25 słów: karta, prompt rutyny) idzie
 zdaniami (do 8), wynik notatki = najlepsze zdanie. Brak modelu, usługi albo odpowiedzi w 0,3 s = przypomnienie
 słowami jak wcześniej, bez błędu w turze; dziennik przypomnień ma pole `silnik` (wektory | hybryda | slowa) i `ms`.
 **Wybór silnika pomiarem** (`wiedza.py ocena --silnik`, zestaw syntetyczny `tests/data/wiedza-ocena.json`, 33 pytania,

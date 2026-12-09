@@ -237,6 +237,7 @@ SILNIKI = ("wektory", "hybryda", "slowa")
 SILNIK = "wektory"
 MAX_ALIASOW = 8                   # aliasów jednej notatki (frontmatter `aliasy:`)
 MAX_DOPISKOW_ALIASOW = 5          # tytułów dopisanych do jednego zapytania
+MAX_NOTATEK_ALIASU = 2            # alias wpisany w więcej notatek to słowo ogólne („JARO”, „właściciel”), nie nazwa notatki
 WERSJA_INDEKSU = "4"              # 3: sekcje i streszczenia hubów, 4: sekcja z samą tabelą; inna wersja = jedno pełne odświeżenie
 HUB_AGENTA_RE = re.compile(r"^agenci/[^/]+/_hub-[^/]+$")
 SEKRETY = [
@@ -1207,13 +1208,21 @@ class Indeks:
         """Zapytanie z tytułami notatek, których alias (frontmatter `aliasy:`) pada w pytaniu: „co lubi szefowa” →
         „co lubi szefowa Ola Wrona”. Ogonki i wielkość liter bez znaczenia, słowa aliasu pasują też w odmianie
         (_ma_fraze). Tytuł, który już jest w pytaniu, nie wraca. Z `zakres` (agent biznesowy) tylko aliasy notatek
-        z zakresu."""
+        z zakresu. Alias wpisany w więcej niż MAX_NOTATEK_ALIASU notatek nie rozszerza pytania: 9.12 osiem notatek
+        o właścicielu miało alias „JARO”, więc każde pytanie ze słowem JARO dostawało pięć ich tytułów i te same notatki
+        zajmowały pierwszą piątkę przypomnień (trafność 19 z 30 zamiast 29 z 30)."""
         slowa = _slowa_lista(q)
         if not slowa:
             return q
         w_pytaniu = " ".join(slowa)
         dopiski: list[str] = []
-        for alias, tytul, sciezka in self.db.execute("SELECT alias, tytul, sciezka FROM aliasy ORDER BY sciezka, alias"):
+        wiersze = self.db.execute("SELECT alias, tytul, sciezka FROM aliasy ORDER BY sciezka, alias").fetchall()
+        ile: dict[str, set] = {}
+        for alias, _tytul, sciezka in wiersze:
+            ile.setdefault(" ".join(_slowa_lista(alias)), set()).add(sciezka)
+        for alias, tytul, sciezka in wiersze:
+            if len(ile[" ".join(_slowa_lista(alias))]) > MAX_NOTATEK_ALIASU:
+                continue
             if (tytul in dopiski or " ".join(_slowa_lista(tytul)) in w_pytaniu or not _ma_fraze(slowa, alias.split())
                     or not w_zakresie(sciezka, zakres)):
                 continue

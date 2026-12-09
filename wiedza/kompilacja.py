@@ -106,8 +106,9 @@ O CZYM JEST NOTATKA → FOLDER (zawsze według tematu, nie według agenta, któr
 - agenci/<agent>/ TYLKO o pracy tego agenta (jego narzędzia, jego skille, jego ograniczenia) i wtedy "o_agencie": true; fakt
   o firmie, właścicielu albo ogólna lekcja nie idą do agenci/, nawet gdy szkic pisał agent. Przy wątpliwości nie agenci/.
 - jarvo/ (tożsamość), archiwum/, fleet/, orzeczenia/, briefy/ nie są dla kompilatora: tam nie piszesz.
-Podmiot albo notatka w user/: pole "aliasy" = inne nazwy, jak ludzie o nim mówią (np. „szef”, skrót firmy), najwyżej 8;
-przy aktualizacji tylko nowe aliasy; inne typy bez aliasów.
+Podmiot albo notatka w user/: pole "aliasy" = inne nazwy tej jednej rzeczy, jak ludzie o niej mówią (np. skrót firmy),
+najwyżej 8; imię, „właściciel” i „szef” to nie aliasy notatki o jego preferencji albo decyzji; przy aktualizacji tylko
+nowe aliasy; inne typy bez aliasów.
 Szkic typu "blad" (błąd narzędzia albo pracy agenta) → typ "blad" w folderze bledy/: jedna notatka na rodzaj błędu; "tresc" w
 trzech akapitach zaczynających się od „Objaw:” (co pokazało narzędzie), „Przyczyna:” i „Jak poprawnie:” (konkretny następny
 krok, który agent zrobi przy tym komunikacie); ten sam błąd co kandydat z bledy/ (ta sama sygnatura albo przyczyna) =
