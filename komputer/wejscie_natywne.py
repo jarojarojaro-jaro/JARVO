@@ -249,8 +249,12 @@ class KontekstCDP(wejscie.KontekstSesji):
         return adres, self._wej.proby_weryfikacji(self.klucz_weryfikacji, adres), nieudana
 
     def zgody(self) -> frozenset:
-        """Zgoda właściciela z karty tej sesji (zasady.Kontekst.zgody); bez karty: brak zgód."""
-        return self._wej.zgody_karty(self.karta) if self.karta else frozenset()
+        """Zgody właściciela dla zadania tej sesji (zasady.Kontekst.zgody): kategorie z linii w karcie i `platnosc`
+        po jego kliknięciu w panelu; bez karty: brak zgód."""
+        if not self.karta:
+            return frozenset()
+        z = self._wej.zgody_karty(self.karta)
+        return z | {"platnosc"} if self._wej.zgoda_platnosci(self.karta) else z
 
     @property
     def sterownik(self):
@@ -463,7 +467,8 @@ class SesjaNatywna(wejscie.Sesja):
         return w if w is not None else super()._ocen_zasad(nazwa, args)
 
     def _ocen_karty(self, args: dict) -> zasady.Werdykt:
-        """fill_card: karta z sejfu tylko przy zgodzie `platnosc` w karcie kanbana tej sesji i bez pauzy."""
+        """fill_card: karta z sejfu tylko przy ważnej zgodzie właściciela na płatność w zadaniu tej sesji (kliknięcie
+        w panelu) dla domeny tej strony i bez pauzy."""
         if self.ctx.wstrzymane:
             powod = self.ctx.powod_pauzy or "właściciel zatrzymał Komputer"
             return zasady.Werdykt(zasady.WSTRZYMANE, "wstrzymane", f"{powod}; patrzeć wolno, działać nie")
@@ -472,9 +477,15 @@ class SesjaNatywna(wejscie.Sesja):
             return zasady.Werdykt(zasady.ODMOWA, "karta", "card: nazwa wpisu karty w sejfie (małe litery, cyfry, "
                                                           "- i _)")
         cel = f"karta z sejfu „{nazwa}”"
-        if not zasady.Zgody(self.ctx).ma("platnosc"):
-            return zasady.Werdykt(zasady.CZLOWIEK, "pole_wrazliwe", f"wpisanie karty płatniczej "
-                                  f"({zasady._bez_zgody('platnosc')})", cel, {"kategoria": "platnosc"})
+        s = self.wejscie.sterownik
+        okno = s.okno(self._okno_dzialania(args)) if s is not None else None
+        if self.wejscie.zgoda_platnosci(self.ctx.karta, okno.url if okno is not None else "brak-strony.invalid") is None:
+            inna = self.wejscie.zgoda_platnosci(self.ctx.karta)
+            powod = (f"zgoda właściciela jest na płatność w {inna['odbiorca']}, a ta strona to "
+                     f"{zasady_natywne.strona(okno.url) if okno is not None else '?'}" if inna
+                     else zasady._bez_zgody("platnosc"))
+            return zasady.Werdykt(zasady.CZLOWIEK, "pole_wrazliwe", f"wpisanie karty płatniczej ({powod})", cel,
+                                  {"kategoria": "platnosc"})
         return zasady.Werdykt(zasady.TAK, cel=cel)
 
     def _okno_dzialania(self, args: dict):
@@ -531,6 +542,9 @@ class SesjaNatywna(wejscie.Sesja):
                 self.wejscie.oznacz_platnosc(self._okno_dzialania(args))
         if platnosc is not None:
             self.wejscie.zapisz_platnosc(*platnosc, karta=self.ctx.karta[0] if self.ctx.karta else "")
+            zgoda = self.wejscie.zgoda_platnosci(self.ctx.karta)
+            if zgoda is not None:                      # płatność wysłana: zgoda zużyta, następna to nowe kliknięcie
+                zgoda_karty.zuzyj_zgode_platnosci(self.wejscie.kanban, zgoda["id"])
             self._uwagi.append("Płatność wysłana i zapisana w Komputerze. Zanim napiszesz, że przeszła albo nie "
                                "przeszła, sprawdź historię karty płatniczej i konto w serwisie; nie płać drugi raz "
                                "bez tego sprawdzenia.")
@@ -697,6 +711,14 @@ class WejscieNatywne:
                 self._zgody.clear()
             self._zgody[karta] = (teraz, zgody)
         return zgody
+
+    def zgoda_platnosci(self, karta: tuple[str, str] | None, strona: str | None = None) -> dict | None:
+        """Ważna, nieużyta zgoda właściciela na płatność w zadaniu tej sesji (kliknięcie w panelu,
+        zgoda_karty.zgoda_platnosci), czytana za każdym razem; `strona`: adres karty przeglądarki, na której ma
+        pójść płatność (odbiorca zgody musi być jej domeną)."""
+        if self.kanban is None or not karta:
+            return None
+        return zgoda_karty.zgoda_platnosci(self.kanban, karta[0], strona)
 
     def koniec_sesji(self, sesja) -> None:
         with self._lock:

@@ -247,8 +247,8 @@ def test_serwer_ktory_pada_na_duzym_oknie_dostaje_mniejsze(tmp_path):
     serwer = tmp_path / "bin" / "llama-server"
     serwer.parent.mkdir()
     serwer.write_text(f"""#!{sys.executable}
-import json, sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import json, socketserver, sys
+from http.server import BaseHTTPRequestHandler
 a = sys.argv
 if int(a[a.index("-c") + 1]) > int(a[a.index("--limit") + 1]):
     sys.exit(1)
@@ -257,14 +257,16 @@ class H(BaseHTTPRequestHandler):
         b = json.dumps({{"data": [{{"id": a[a.index("--alias") + 1]}}]}}).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
     def log_message(self, *x): pass
-HTTPServer((a[a.index("--host") + 1], int(a[a.index("--port") + 1])), H).serve_forever()
+# TCPServer, nie HTTPServer: ten drugi przy starcie pyta o nazwę hosta (getfqdn), co na macOS trwa dziesiątki sekund
+socketserver.TCPServer.allow_reuse_address = True
+socketserver.TCPServer((a[a.index("--host") + 1], int(a[a.index("--port") + 1])), H).serve_forever()
 """, encoding="utf-8")
     serwer.chmod(0o755)
     model = tmp_path / "m.gguf"
     model.write_bytes(b"x")
     kandydaci = [{"kontekst": o, "kv": "q8_0", "flagi": ["-c", str(o)]} for o in (262144, 131072, 65536)]
     proc, argv, ustawienie, lista = LI.uruchom_z_doborem_okna(u, serwer, model, ["--limit", "70000"], kandydaci,
-                                                              alias="maly", limit_s=20)
+                                                              alias="maly", limit_s=60)
     try:
         assert ustawienie["kontekst"] == 65536 and LI.okno_z_argv(argv) == 65536 and list(lista) == ["maly"]
         assert proc.poll() is None and not LI._port_wolny()
@@ -272,7 +274,7 @@ HTTPServer((a[a.index("--host") + 1], int(a[a.index("--port") + 1])), H).serve_f
         LI._zakoncz_proces(proc, 5)
     assert LI._port_wolny()
     with pytest.raises(LI.BladInstalacjiLokalnej) as e:
-        LI.uruchom_z_doborem_okna(u, serwer, model, ["--limit", "1000"], kandydaci, alias="maly", limit_s=20)
+        LI.uruchom_z_doborem_okna(u, serwer, model, ["--limit", "1000"], kandydaci, alias="maly", limit_s=60)
     assert e.value.kod == "za_malo_pamieci" and "65536" in e.value.komunikat and LI._port_wolny()
 
 
