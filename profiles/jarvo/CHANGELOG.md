@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Gdy historia rozmowy nie mieści się w oknie wybranego modelu, panel pisze „Streszcza historię rozmowy”, a błąd takiej tury mówi po polsku, ile tokenów ma rozmowa, ile okno modelu i co zrobić.
 - Wiadomość `jarvo oddaj` dochodzi do właściciela z każdego miejsca wywołania terminala (także po innym poleceniu i przed następnym), sama treść bez reszty poleceń.
 - Przeglądarka Komputera Jarva działa na Linuksie we własnej jednostce systemd z limitem CPU: strony najwyżej 1,5 rdzenia, proces główny pół rdzenia, zwykłe pierwszeństwo.
 - Model na tym komputerze odpowiada także wtedy, gdy główny dostawca nie jest zalogowany: włączony Local AI stoi na końcu listy modeli zapasowych każdego agenta, a błąd logowania głównego modelu panel nazywa po imieniu.

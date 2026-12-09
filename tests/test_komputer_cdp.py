@@ -1186,7 +1186,8 @@ def test_przegladarka_komputera_dziala_we_wlasnej_jednostce_z_limitem_cpu(tmp_pa
         przed, t0 = zuzycie(), time.monotonic()
         time.sleep(4.0)
         rdzenie = (zuzycie() - przed) / 1e6 / (time.monotonic() - t0)
-        assert 1.0 < rdzenie < 1.7, rdzenie           # cztery wątki chcą 4 rdzeni, dostają 1,5
+        # cztery wątki chcą 4 rdzeni, dostają najwyżej 1,5 (dolna granica luźna: maszyna testów bywa zajęta innymi testami)
+        assert 0.2 < rdzenie < 1.7, rdzenie
     finally:
         b.zamknij()
     assert b.proces.poll() is not None

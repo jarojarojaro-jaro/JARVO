@@ -508,7 +508,7 @@ function ZaPraca({ p }) {
 function LiniaKolejki({ p }) {
   const kolejka = p.stan === "kolejka";
   const tekst = kolejka ? T(`kolejka.${POWODY_KOLEJKI.has(p.powod) ? p.powod : "inne"}`)
-    : p.stan === "czeka_na_ture" ? T("przebieg.czeka_na_ture") : T(p.powod === "terminal" ? "zywo.terminal" : "zywo.kolejka");
+    : p.stan === "czeka_na_ture" ? T(p.powod === "streszczanie" ? "przebieg.streszczanie" : "przebieg.czeka_na_ture") : T(p.powod === "terminal" ? "zywo.terminal" : "zywo.kolejka");
   return html`<p class="j-msg-stan is-kolejka" data-stan=${p.stan}><span class="j-kropka"></span><span>${tekst}</span>
     <${ZaPraca} p=${p}/>
     ${kolejka && html`<${PrzyciskiKolejki} p=${p}/>`}</p>`;

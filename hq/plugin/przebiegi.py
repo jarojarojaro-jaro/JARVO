@@ -279,6 +279,37 @@ PRZYCZYNY = {      # turn_exit_reason → krótka przyczyna po polsku (nieznana:
     "auth_error": "Brak klucza albo zły klucz modelu", "credentials": "Brak klucza albo zły klucz modelu",
     "rate_limited": "Dostawca modelu ogranicza zapytania", "interrupted": "Tura przerwana",
 }
+# 9.12 19:25, Hacker po przełączeniu na model z oknem 272 tys.: historia 476 tys. tokenów, Hermes streszczał ją 2 minuty,
+# panel pisał „Kończy poprzednie zadanie”, właściciel nacisnął Stop i dostał „Praca się nie udała” po angielsku
+_ZA_DUZA_RE = re.compile(r"context_compression_timeout|too large to compress|could not bring this session under", re.I)
+_ZA_DUZA_LICZBY_RE = re.compile(r"~?([\d][\d,. ]*)\s*tokens\s*vs\.?\s*([\d][\d,. ]*)")
+PROG_STRESZCZANIA = 0.8          # część okna modelu, od której Hermes streszcza historię przed turą
+
+
+def _tys(liczba: str | int) -> str:
+    try:
+        return f"{round(int(re.sub(r'[^0-9]', '', str(liczba))) / 1000)} tys."
+    except ValueError:
+        return "?"
+
+
+def blad_za_duzej_rozmowy(surowy: str, powod: str | None = None) -> dict | None:
+    """Tura przerwana przy streszczaniu historii (`context_compression_timeout`): jedno zdanie po polsku z liczbami
+    i tym, co zrobić; None dla innych błędów."""
+    tekst = f"{powod or ''} {surowy or ''}"
+    if not _ZA_DUZA_RE.search(tekst):
+        return None
+    m = _ZA_DUZA_LICZBY_RE.search(tekst)
+    ile = f" (ok. {_tys(m[1])} tokenów, okno modelu {_tys(m[2])})" if m else ""
+    ile_en = f" (about {_tys(m[1]).replace(' tys.', 'k')} tokens, model window {_tys(m[2]).replace(' tys.', 'k')})" if m else ""
+    return {"kod": "rozmowa_za_duza",
+            "komunikat": f"Rozmowa jest za duża dla tego modelu{ile}, a streszczanie historii nie doszło do końca. "
+                         "Wybierz model z większym oknem albo zacznij nową rozmowę.",
+            "komunikat_en": f"The conversation is too large for this model{ile_en} and summarizing the history did not "
+                            "finish. Pick a model with a larger window or start a new conversation.",
+            "szczegoly": str(surowy or "")}
+
+
 _DOSTAWCY_NAZWY = {
     "openai-codex": "ChatGPT", "anthropic": "Claude", "anthropic-api": "Anthropic API",
     "openrouter": "OpenRouter", "openai": "OpenAI API", "openai-api": "OpenAI API",
@@ -612,7 +643,8 @@ class Rejestr:
                  odstep_odpytania: float = ODPYTANIE_S,
                  sprawdz_dostawce: Callable[[str, str], dict | None] | None = None,
                  dostawca_profilu: Callable[[str], str] | None = None,
-                 adres_lokalny: Callable[[], str] | None = None):
+                 adres_lokalny: Callable[[], str] | None = None,
+                 rozmiar_rozmowy: Callable[[str, list, Mapping | None], dict | None] | None = None):
         self.db, self.brama, self.hub = db, brama, hub
         self.czytnik, self.agenci, self.kontekst, self.scalanie, self.budzenia = czytnik, agenci, kontekst, scalanie, budzenia
         self.cialo, self.cialo_sha, self.BladBramy = cialo, cialo_sha, blad_bramy
@@ -626,6 +658,7 @@ class Rejestr:
         self.sprawdz_dostawce = sprawdz_dostawce
         self.dostawca_profilu = dostawca_profilu
         self.adres_lokalny = adres_lokalny          # adres podpiętego serwera na tym komputerze (local-ai.json)
+        self.rozmiar_rozmowy = rozmiar_rozmowy      # (agent, rodowód sesji, wybór modelu) → {kontekst, okno} w tokenach
         self._sonda_stanu: dict[str, float] = {}
         self._dzienniki: dict[str, Dziennik] = {}
         self._zadania: set[asyncio.Task] = set()
@@ -2223,7 +2256,8 @@ class Rejestr:
             powod = st.get("turn_exit_reason")
             # właściciel czyta krótkie zdanie po polsku; surowy błąd Hermesa (bez sekretów) idzie do „Szczegóły”
             surowy = self.utajnij(str(st.get("error") or ""))[:300]
-            b_auth = blad_uwierzytelnienia(surowy, powod, self._dostawca_przebiegu(p), **self._lokalny_kontekst(p))
+            b_auth = blad_za_duzej_rozmowy(surowy, powod) \
+                or blad_uwierzytelnienia(surowy, powod, self._dostawca_przebiegu(p), **self._lokalny_kontekst(p))
             if b_auth is not None:
                 blad = b_auth
             elif powod and str(powod) in PRZYCZYNY:
@@ -2519,9 +2553,21 @@ class Rejestr:
                             continue
                     if p["stan"] == "przyjety":
                         d = await self._w_tle(self.czytnik.dzierzawa, p["agent"], rodowod, teraz)
+                        # historia większa niż okno modelu: Hermes najpierw ją streszcza (minuty bez zdarzeń), więc
+                        # panel mówi to zamiast „Kończy poprzednie zadanie”
+                        duza = None
+                        if d and self.rozmiar_rozmowy is not None:
+                            try:
+                                duza = await self._w_tle(self.rozmiar_rozmowy, p["agent"], rodowod,
+                                                         (p.get("payload") or {}).get("model"))
+                            except Exception:
+                                duza = None
                         p = self.db.przebieg(pid)
                         if d and p and p["stan"] == "przyjety":
-                            self._przejdz(p, "czeka_na_ture")
+                            if duza and duza.get("okno") and duza.get("kontekst", 0) >= PROG_STRESZCZANIA * duza["okno"]:
+                                self._przejdz(p, "czeka_na_ture", powod="streszczanie")
+                            else:
+                                self._przejdz(p, "czeka_na_ture")
             elif p["stan"] in ("pracuje", "zatrzymywanie") and not p.get("run_id") and p.get("user_msg_id"):
                 # tura „tylko z osi czasu” (po konflikcie klucza, też po Stopie, którego brama nie dostanie): koniec,
                 # gdy dzierżawa wolna i jest odpowiedź; tura bez odpowiedzi kończy strażnik (`zgubione`)

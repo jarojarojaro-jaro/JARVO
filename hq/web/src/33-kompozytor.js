@@ -136,7 +136,8 @@ function PasekNaZywo({ przebiegi, watek }) {
 // wiadomość do sesji omp czeka w skrzynce (przyjęta, powód terminal albo kolejka): „w terminalu” zamiast „Przyjęte”;
 // tura sesji bez wiadomości z panelu (`tlo`): zdanie, czemu agent pracuje
 const stanPracy = (p) => (p.tlo && p.stan === "pracuje" ? opisTla(p) : p.stan === "przyjety" && (p.powod === "terminal" || p.powod === "kolejka")
-  ? T(p.powod === "terminal" ? "zywo.terminal" : "zywo.kolejka") : T(`przebieg.${p.stan}`));
+  ? T(p.powod === "terminal" ? "zywo.terminal" : "zywo.kolejka")
+  : T(p.stan === "czeka_na_ture" && p.powod === "streszczanie" ? "przebieg.streszczanie" : `przebieg.${p.stan}`));
 
 // ------------------------------------------------------------------------------------------------- kompozytor
 // memo: wątek rysuje się przy każdej delcie strumienia, a pole z paskiem pracy nie ma po co (jego dane to props i sklep)

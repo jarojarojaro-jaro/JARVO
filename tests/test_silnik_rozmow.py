@@ -978,3 +978,47 @@ def test_blad_logowania_glownego_dostawcy_przy_modelu_lokalnym_to_nie_blad_serwe
     lokalny = M.przebiegi.blad_uwierzytelnienia("APIConnectionError: Connection error. [Errno 61] Connection refused",
                                                 "provider_error", "local-ai", model="MiniCPM5")
     assert lokalny["kod"].startswith("lokalny_")
+
+
+def test_za_duza_rozmowa_dla_modelu_mowi_to_po_polsku_z_liczbami():
+    """9.12 19:25: Hacker przełączony na model z oknem 272 tys. przy historii 476 tys. tokenów; Hermes streszczał ją
+    2 minuty, tura skończyła się „Praca się nie udała” z angielskim tekstem w szczegółach. Błąd mówi, ile ma rozmowa,
+    ile okno i co zrobić."""
+    surowy = ("Context compression could not bring this session under the model's context window (~476,140 tokens vs "
+              "272,000). The provider call was not sent. Start a new session with /new; this session is too large to "
+              "compress further.")
+    b = M.przebiegi.blad_za_duzej_rozmowy(surowy, "context_compression_timeout")
+    assert b["kod"] == "rozmowa_za_duza" and "476 tys." in b["komunikat"] and "272 tys." in b["komunikat"]
+    assert "większym oknem" in b["komunikat"] and "476k" in b["komunikat_en"] and b["szczegoly"] == surowy
+    assert M.przebiegi.blad_za_duzej_rozmowy("", "context_compression_timeout")["kod"] == "rozmowa_za_duza"
+    assert M.przebiegi.blad_za_duzej_rozmowy("HTTP 429 rate limited", "provider_error") is None
+
+
+def test_tura_ktora_streszcza_historie_mowi_to_zamiast_konczy_poprzednie_zadanie(swiat, monkeypatch):
+    """Ta sama sprawa: przez 2 minuty streszczania panel pisał „Kończy poprzednie zadanie” i właściciel nacisnął Stop.
+    Gdy historia przekracza 0,8 okna modelu tury, przebieg czekający na turę ma powód `streszczanie`; mniejsza
+    rozmowa czeka jak dotąd."""
+    rej = swiat.sil.rejestr
+    w = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Długa rozmowa"}).json()["watek"]["id"]
+    na_petli = lambda coro: asyncio.run_coroutine_threadsafe(coro, swiat.sil.loop).result(5)  # noqa: E731
+    monkeypatch.setattr(swiat.sil.czytnik, "dzierzawa", lambda *_a, **_k: {"sesja_id": "s_x", "platforma": "api_server"})
+
+    async def _zywa(_agent, _run_id):
+        return {"status": "running"}
+    monkeypatch.setattr(swiat.sil.brama, "stan", _zywa)
+    pytane = []
+    for n, (rozmiar, powod) in enumerate((({"kontekst": 476_140, "okno": 272_000}, "streszczanie"),
+                                          ({"kontekst": 40_000, "okno": 272_000}, ""), (None, ""))):
+        monkeypatch.setattr(rej, "rozmiar_rozmowy", lambda agent, rodowod, wybrany, r=rozmiar: pytane.append(wybrany) or r)
+
+        async def _kontrola(n=n):
+            p = rej.zlec(watek_id=w, wpis_id=None, agent="jarvo", prosba="hej", lancuch_id=f"l_str_{n}")
+            p = rej._przejdz(p, "wysylanie", sesja_id="s_x", wyslany_at=rej.zegar() - 10, payload_sha="abc")
+            p = rej._przejdz(p, "przyjety", run_id=f"run_str_{n}", przyjety_at=rej.zegar() - 10)
+            await rej.kontrola()
+            p = rej.db.przebieg(p["id"])
+            rej._koniec(p, "zatrzymane")
+            return p
+        p = na_petli(_kontrola())
+        assert p["stan"] == "czeka_na_ture" and (p.get("powod") or "") == powod, (rozmiar, p["stan"], p.get("powod"))
+    assert len(pytane) == 3

@@ -241,13 +241,23 @@ class Silnik:
             if komendy_mod is not None and hasattr(komendy_mod, "sprawdz_dostawce_hermesa") else None
         dost_prof = (lambda agent: aplikacja_mod.dostawca(self.home / "profiles" / agent)[0]) \
             if aplikacja_mod is not None and hasattr(aplikacja_mod, "dostawca") else None
+        okno_mod = getattr(komendy_mod, "okno_modelu", None)
+
+        def rozmiar_rozmowy(agent: str, rodowod: list, wybrany) -> dict | None:
+            """Rozmiar historii rozmowy i okno modelu tej tury (jak licznik pod rozmową)."""
+            if okno_mod is None:
+                return None
+            znaki = int(self.czytnik.zuzycie(agent, rodowod).get("znaki") or 0)
+            return {"kontekst": (znaki + 3) // 4, "okno": int(okno_mod(agent, wybrany).get("okno") or 0)}
+
         self.rejestr = m.przebiegi.Rejestr(
             self.db, self.brama, self.hub, czytnik=self.czytnik, agenci=self.agenci, kontekst=m.kontekst,
             scalanie=m.scalanie, budzenia=m.budzenia, cialo=m.brama.cialo, cialo_sha=m.brama.cialo_sha,
             blad_bramy=m.brama.BladBramy, utajnij=m.ochrona.utajnij, etykieta=m.hq_core.tool_label, limit=self.limit,
             log=self.log, czas_zgody=self._czas_zgody, aktualizacja=self._aktualizacja, brama_mloda=self._brama_mloda,
             obrazy_wprost=self._obrazy_wprost, plik=self.plik, sprawdz_dostawce=sprawdz_dost,
-            dostawca_profilu=dost_prof, adres_lokalny=self._adres_lokalny if self.lokalne is not None else None, **kw)
+            dostawca_profilu=dost_prof, adres_lokalny=self._adres_lokalny if self.lokalne is not None else None,
+            rozmiar_rozmowy=rozmiar_rozmowy, **kw)
         # centrum (krok 1b/1d): rozmówcy (stałe wątki, sesja tematu, stan), lustro do Telegrama, zaplecze omp
         omp = getattr(m, "omp_sesje", None)
         self.rejestr.omp, self.rejestr.omp_dane = omp, self.home
