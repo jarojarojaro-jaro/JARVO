@@ -1115,3 +1115,20 @@ def test_koniec_mysli_tuz_po_delcie_ma_ten_sam_od(w, monkeypatch):
     linie = [json.loads(x) for x in t.f.getvalue().splitlines()]
     assert [z["typ"] for z in linie] == ["mysl_d", "mysl"]
     assert linie[0]["od"] is not None and linie[0]["od"] == linie[1]["od"]
+
+
+def test_skrzynka_wie_ze_wgrano_nowy_kod(tmp_path):
+    """9.12: skrzynka Operatora chodziła od 19:47 na kodzie sprzed ośmiu wgrań, bo kończy pracę dopiero po 5 minutach
+    bez wiadomości; poprawki kanału `jarvo oddaj` do niej nie doszły. Proces z katalogu starej wersji widzi, że
+    `program/app/current` wskazuje inną, i ustępuje między turami."""
+    from jarvo import sesje_omp
+    if os.name == "nt":
+        pytest.skip("dowiązanie current: instalacja natywna na Linuksie i macOS")
+    app = tmp_path / "program" / "app"
+    for wersja in ("aaa111", "bbb222"):
+        (app / wersja / "jarvo").mkdir(parents=True)
+        (app / wersja / "jarvo" / "sesje_omp.py").write_text("", encoding="utf-8")
+    (app / "current").symlink_to(app / "aaa111")
+    assert not sesje_omp.kod_nieaktualny(app / "aaa111" / "jarvo" / "sesje_omp.py")
+    assert sesje_omp.kod_nieaktualny(app / "bbb222" / "jarvo" / "sesje_omp.py")
+    assert not sesje_omp.kod_nieaktualny()                       # repo i testy: nie ma dowiązania current

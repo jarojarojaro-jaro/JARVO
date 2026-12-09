@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Skrzynka sesji omp (Operator, Kernel) po wgraniu nowej wersji kończy pracę między turami, więc następna tura idzie już na nowym kodzie.
 - Przypomnienia przed turą łączą wektory ze słowami (słowa trafiają także w polskiej odmianie), a stare poranne briefy nie zajmują w nich miejsca.
 - Przypomnienia przed turą: alias wpisany w więcej niż dwie notatki (np. „JARO”, „właściciel”) nie rozszerza pytania, więc notatki o właścicielu nie zajmują pierwszych miejsc przy każdym pytaniu.
 - Ustalenia z rozmowy czekające na wyciąg do skarbca przeżywają restart bramy (bufor tur leży w `state/wiedza-bufor/`), a wyciąg po ciszy działa także po kompresji rozmowy.

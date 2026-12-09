@@ -122,6 +122,17 @@ WZNOWIENIE_LIMITU = (
 # 29.11 właściciel dał kilka zadań naraz i dostał wszystko w jednej odpowiedzi po godzinie: skończona sprawa idzie
 # od razu (Telegram w tej chwili, panel jako osobna wiadomość), odpowiedź końcowa jej nie powtarza
 ZNACZNIK_ODDAJ = "[[oddaj]]"
+
+
+def kod_nieaktualny(plik: str | Path = __file__) -> bool:
+    """Czy ten proces działa na kodzie innym niż wgrany: katalog wersji `program/app/<wersja>/` tego pliku różni się od
+    celu dowiązania `program/app/current`. Poza instalacją natywną (repo, testy) zawsze False."""
+    try:
+        moj = Path(plik).resolve().parents[1]
+        biezacy = moj.parent / "current"
+        return moj.parent.name == "app" and biezacy.exists() and biezacy.resolve() != moj
+    except (OSError, IndexError):
+        return False
 # 9.12: tekst pisany przed wywołaniem narzędzia model Fable oddaje jako rozumowanie (45 z 46 tekstów do właściciela
 # nie doszło, także te z [[oddaj]]), więc wiadomość w trakcie tury idzie poleceniem `jarvo oddaj` (wywołanie narzędzia)
 ODDAWANIE = ("Każdą skończoną sprawę i każdą odpowiedź właścicielowi w trakcie pracy oddaj od razu poleceniem "
@@ -1529,6 +1540,11 @@ class Sesja:
                     self.tura_z(wszystkie)
                     continue
                 if self.rpc is None:
+                    return 0
+                if kod_nieaktualny():
+                    # 9.12: skrzynka Operatora chodziła od 19:47 na kodzie sprzed ośmiu wgrań (ani razu 5 minut bez
+                    # wiadomości), więc poprawki kanału `jarvo oddaj` do niej nie doszły; między turami ustępuje
+                    log(self.w, "wgrano nową wersję: skrzynka kończy, następna tura ruszy na nowym kodzie")
                     return 0
                 bez_pracy = time.time() - self.ruch
                 if bez_pracy >= self.bezczynna_s and (self.statystyki is None or bez_pracy >= self.bezczynna_s + 10):
