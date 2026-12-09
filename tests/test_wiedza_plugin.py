@@ -275,7 +275,7 @@ def test_przypomnienie_wektorami_z_uslugi_i_slowami_bez_niej(srodowisko):
         r = p.prefetch("zrzut z animacją webgl daje pusty kadr")
         assert "`agenci/jarvo-web/lightpanda nie renderuje three.js`" in r
         wpis = _dziennik(root)
-        assert wpis["silnik"] == "wektory" and wpis["ms"] >= 0
+        assert wpis["silnik"] == w.SILNIK == "hybryda" and wpis["ms"] >= 0
         wyn = json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": "pusty kadr przy webgl"}))["wyniki"]
         assert wyn and wyn[0]["sciezka"] == "agenci/jarvo-web/lightpanda nie renderuje three.js"
     r = p.prefetch("zrzut strony z three.js jest pusty")

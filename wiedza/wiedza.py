@@ -232,9 +232,10 @@ MIN_SLOW_ZDANIA = 3               # krótszy kawałek długiego pytania (nagłó
 WEKTOROW_W_RANKINGU = 30
 RRF_K = 60                        # miejsce na liście → punkty 1 / (k + pozycja) (Reciprocal Rank Fusion)
 SILNIKI = ("wektory", "hybryda", "slowa")
-# wybór pomiarem `wiedza.py ocena` na zestawie syntetycznym tests/data/wiedza-ocena.json (2026-11-08, 33 pytania):
-# wektory hit@5 32/33, MRR 0,83; hybryda RRF 28/33, 0,77; słowa 25/33, 0,66 (docs/WIEDZA.md §7)
-SILNIK = "wektory"
+# wybór pomiarem `wiedza.py ocena`: na żywym skarbcu 10.12.2026 (909 notatek, 56 pytań z trzech zestawów właściciela)
+# hybryda trafia 38, wektory 34; na zestawie syntetycznym tests/data/wiedza-ocena.json (33 pytania) hybryda 32/33,
+# MRR 0,82, wektory 31/33, 0,82, słowa 28/33, 0,75 (słowa z rdzeniami od 10.12; docs/WIEDZA.md §7)
+SILNIK = "hybryda"
 MAX_ALIASOW = 8                   # aliasów jednej notatki (frontmatter `aliasy:`)
 MAX_DOPISKOW_ALIASOW = 5          # tytułów dopisanych do jednego zapytania
 MAX_NOTATEK_ALIASU = 2            # alias wpisany w więcej notatek to słowo ogólne („JARO”, „właściciel”), nie nazwa notatki
@@ -1186,8 +1187,11 @@ class Indeks:
 
     @staticmethod
     def zapytanie(q: str | list[str]) -> str:
+        """Zapytanie FTS5: każde słowo jako prefiks, a słowo od 5 liter także jako rdzeń (bez 3 ostatnich liter, co
+        najmniej 4), żeby polska odmiana trafiała („audytu” znajduje „audyt”, „klockami” znajduje „klocki”). Notatka
+        z dokładną formą słowa pasuje do obu członów, więc stoi wyżej niż trafiona samym rdzeniem."""
         slowa = q if isinstance(q, list) else Indeks.slowa(q)[:MAX_SLOW_ZAPYTANIA]
-        return " OR ".join(f'"{w}"*' for w in slowa)
+        return " OR ".join(f'"{w}"*' + (f' OR "{w[:max(4, len(w) - 3)]}"*' if len(w) >= 5 else "") for w in slowa)
 
     def slowa_informacyjne(self, q: str, n: int = MAX_SLOW_ZAPYTANIA) -> list[str]:
         """Do `n` słów zapytania. Dłuższe pytanie (zlecenie karty, prompt rutyny) zostawia słowa najrzadsze w skarbcu
@@ -1660,6 +1664,8 @@ def notatki_przypomnienia(ix: Indeks, q: str, limit: int = 5, wektory=None, siln
     out = []
     for t in ix.szukaj(q, limit=limit + 16, wektory=wektory, silnik=silnik, zakres=zakres):
         if t["typ"] == "orzeczenia" or (agent and t["typ"] == "tozsamosc" and tozsamosc_w_prompcie(t["sciezka"], agent)):
+            continue
+        if t["sciezka"].startswith("briefy/"):          # archiwum porannych briefów: dziennik dnia, nie wiedza do tury
             continue
         if agent and tozsamosc_obca(t["sciezka"], agent, slowa):
             continue
@@ -3571,7 +3577,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--folder")
     s.add_argument("--agent")
     s.add_argument("--zrodla", action="store_true", help="także zrodla/ i skrzynka/")
-    s.add_argument("--silnik", choices=SILNIKI, default=SILNIK, help="wektory (domyślnie), hybryda (RRF z BM25) albo slowa")
+    s.add_argument("--silnik", choices=SILNIKI, default=SILNIK, help="hybryda (domyślnie: RRF słów i wektorów), wektory albo slowa")
     s.add_argument("--json", action="store_true")
     c = sub.add_parser("czytaj", help="cała notatka")
     c.add_argument("sciezka")
@@ -3602,7 +3608,7 @@ def main(argv: list[str] | None = None) -> int:
     oc.add_argument("plik", help='JSON: [{"pytanie": "...", "wzor": ["ścieżka notatki", ...]}]')
     oc.add_argument("--limit", type=int, default=5, help="ile notatek przypomnienia (k w hit@k)")
     oc.add_argument("--silnik", choices=SILNIKI, default=SILNIK,
-                    help="wektory (domyślnie), hybryda (RRF słów i wektorów), slowa (BM25); bez usługi wektorów zawsze slowa")
+                    help="hybryda (domyślnie: RRF słów i wektorów), wektory, slowa (BM25); bez usługi wektorów zawsze slowa")
     oc.add_argument("--pomin-tozsamosc", action="store_true",
                     help="jak przypomnienie Jarva: bez notatek tożsamości (ma je w prompcie)")
     oc.add_argument("--agent", default="",

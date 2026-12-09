@@ -93,7 +93,8 @@ def test_szukanie_wektorami_i_powrot_do_slow(sk):
         ix.odswiez_wektory(a)
         assert ix.szukaj("jak odstraszyć automaty?") == [] and ix.silnik == "slowa"      # słowa nic nie znajdą
         wyn = ix.szukaj("jak odstraszyć automaty?", wektory=a)
-        assert wyn[0]["sciezka"] == "agenci/jarvo-web/formularz bez spamu" and ix.silnik == "wektory"
+        assert wyn[0]["sciezka"] == "agenci/jarvo-web/formularz bez spamu" and ix.silnik == w.SILNIK == "hybryda"
+        assert ix.szukaj("jak odstraszyć automaty?", wektory=a, silnik="wektory")[0]["sciezka"] == wyn[0]["sciezka"] and ix.silnik == "wektory"
         assert all(not r["sciezka"].startswith(("zrodla/", "fleet/")) for r in wyn)      # poza szukaniem i skille
         assert ix.szukaj("skill audytu", wektory=a, folder="fleet")[0]["sciezka"] == "fleet/skille/audyt"
         assert ix.szukaj("jak odstraszyć automaty?", wektory=a, silnik="slowa") == [] and ix.silnik == "slowa"
@@ -107,7 +108,7 @@ def test_szukanie_wektorami_i_powrot_do_slow(sk):
         ix.odswiez()
         assert "pojecia/kalendarz publikacji" in [r["sciezka"] for r in ix.szukaj("kalendarz publikacji", wektory=a)]
         przyp = w.notatki_przypomnienia(ix, "jak odstraszyć automaty?", wektory=a)
-        assert przyp[0]["sciezka"] == "agenci/jarvo-web/formularz bez spamu" and ix.silnik == "wektory"
+        assert przyp[0]["sciezka"] == "agenci/jarvo-web/formularz bez spamu" and ix.silnik == "hybryda"
     finally:
         ix.zamknij()
 
@@ -243,7 +244,7 @@ def test_cli_indeksuj_szukaj_ocena_status_z_usluga_i_bez(sk, tmp_path, capsys):
         assert json.loads(capsys.readouterr().out)[0]["sciezka"] == "agenci/jarvo-web/formularz bez spamu"
         assert w.main(argv + ["ocena", str(zestaw), "--json"]) == 0
         r = json.loads(capsys.readouterr().out)
-        assert r["trafione"] == 1 and r["silniki"] == {"wektory": 1} and r["pytania"][0]["silnik"] == "wektory"
+        assert r["trafione"] == 1 and r["silniki"] == {"hybryda": 1} and r["pytania"][0]["silnik"] == "hybryda"
         assert w.main(argv + ["ocena", str(zestaw), "--silnik", "slowa"]) == 0
         out = capsys.readouterr().out
         assert "hit@5: 0/1" in out and "silnik: slowa 1" in out

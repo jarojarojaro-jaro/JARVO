@@ -533,8 +533,11 @@ zdaniami (do 8), wynik notatki = najlepsze zdanie. Brak modelu, usługi albo odp
 słowami jak wcześniej, bez błędu w turze; dziennik przypomnień ma pole `silnik` (wektory | hybryda | slowa) i `ms`.
 **Wybór silnika pomiarem** (`wiedza.py ocena --silnik`, zestaw syntetyczny `tests/data/wiedza-ocena.json`, 33 pytania,
 2026-11-08): wektory hit@5 32/33, MRR 0,83; hybryda RRF (k=60) z BM25 28/33, 0,77; słowa 25/33, 0,66; mediana ok.
-10 ms na pytanie. Domyślnie więc wektory, a notatka jeszcze bez wektora wchodzi z miejscem z listy słów; hybryda
-zostaje do porównania na prywatnych zestawach właściciela. Pomiar operatora (7–8.11): wektory 29/30, słowa 23/30.
+10 ms na pytanie. Pomiar operatora (7–8.11): wektory 29/30, słowa 23/30. **Od 10.12.2026 domyślnie hybryda**: na żywym
+skarbcu (909 notatek, 56 pytań z trzech zestawów właściciela) wektory trafiały 34, hybryda z rdzeniami słów 38; zapytanie
+FTS5 bierze słowo od 5 liter bez 3 ostatnich (co najmniej 4), więc słowa trafiają w polskiej odmianie, a na zestawie
+syntetycznym hybryda ma 32/33 (MRR 0,82), wektory 31/33, słowa 28/33. Stare poranne briefy (`briefy/`) nie wchodzą do
+przypomnień przed turą (zostają w `wiedza_szukaj`).
 VPS (obraz Dockera) nie ma jeszcze usługi: tam przypomnienia idą słowami. `jarvo doctor` pokazuje model, usługę
 i liczbę wektorów. `qmd` odpada (3 modele GGUF ~2 GB), zewnętrzni dostawcy z chmurą odpadają (dane wychodzą z komputera).
 

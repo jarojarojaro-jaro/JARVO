@@ -169,7 +169,8 @@ def test_mapa_jarva_notatka_rdzen_i_sekcje(dane):
     ix = w.Indeks(sk)
     ix.odswiez()
     wyniki = [r["sciezka"] for r in w.notatki_przypomnienia(ix, "gdzie jest kopia skarbca na githubie", pomin_tozsamosc=True)]
-    assert "jarvo/jak działa jarvo#Gdzie co jest" in wyniki and "jarvo/jak działa jarvo" not in wyniki
+    # kopia skarbca stoi w dwóch sekcjach mapy (ścieżki i harmonogram z timerem kopii); z notatki wraca jedna, najlepsza
+    assert {"jarvo/jak działa jarvo#Gdzie co jest", "jarvo/jak działa jarvo#Kiedy"} & set(wyniki) and "jarvo/jak działa jarvo" not in wyniki
     assert "jarvo/kim jest jarvo" not in [r["sciezka"] for r in w.notatki_przypomnienia(ix, "kim jest jarvo charakter", pomin_tozsamosc=True)]
     ix.zamknij()
     sekcja = sk.wczytaj("jarvo/jak działa jarvo#gdzie co jest")

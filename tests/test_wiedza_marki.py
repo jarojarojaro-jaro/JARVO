@@ -148,7 +148,7 @@ def test_szukaj_wektorami_tylko_w_zakresie(skarbiec):
         ix.odswiez()
         ix.odswiez_wektory(AtrapaWektorow())
         wyn = ix.szukaj("strona internetowa enigmalabz kernel", limit=5, wektory=AtrapaWektorow(), zakres=ZAKRES)
-        assert ix.silnik == "wektory" and wyn and all(w.w_zakresie(r["sciezka"], ZAKRES) for r in wyn)
+        assert ix.silnik == "hybryda" and wyn and all(w.w_zakresie(r["sciezka"], ZAKRES) for r in wyn)
         wszystkie = ix.szukaj("strona internetowa enigmalabz kernel", limit=5, wektory=AtrapaWektorow())
         assert any(r["sciezka"].startswith("brands/enigmalabz/") for r in wszystkie)     # bez zakresu: cały skarbiec
     finally:

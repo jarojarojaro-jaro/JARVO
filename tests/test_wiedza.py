@@ -377,7 +377,8 @@ def test_nazwy_i_frontmatter():
     assert w.zawiera_sekret("hasło: qwerty12") == "hasło w tekście" and w.zawiera_sekret("zwykły tekst o hasłach") is None
     assert w.zawiera_sekret("password=Tr0ub4dor&3") == "hasło w tekście"
     assert w.zawiera_sekret("blokada: hasło: sejf niedostępny w sesji panelu") is None   # opis blokady, nie hasło
-    assert w.Indeks.zapytanie("Jak jest z wydajnością strony?") == '"jak"*' if False else '"wydajnością"* OR "strony"*' in w.Indeks.zapytanie("Jak jest z wydajnością strony?")
+    # słowo i jego rdzeń: odmiana też trafia, dokładna forma stoi wyżej
+    assert w.Indeks.zapytanie("Jak jest z wydajnością strony?").endswith('"wydajnością"* OR "wydajnoś"* OR "strony"* OR "stro"*')
 
 
 def test_frontmatter_zawsze_poprawny_yaml_i_lint_lapie_reczny(skarbiec):
