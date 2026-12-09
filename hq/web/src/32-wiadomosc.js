@@ -528,7 +528,9 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   const krokiP = useMemo(() => (odcinek && !ostatni ? odcinek.kroki
     : odTs != null ? krokiCale.filter((k) => (k.ts || 0) >= odTs) : krokiCale), [odcinek, ostatni, odTs, krokiCale]);
   const g = Os.ostatniaGranica(p.granice, od, tekstP.length), przed = tekstP.slice(0, g);
-  const podzial = useMemo(() => (g ? Os.podzialDymka(przed, krokiP, p.granice, od) : { kroki: krokiP, oddane: [] }), [g, przed, krokiP, p.granice, od]);
+  const poDopisku = !!(odcinek && odcinek.odTs != null);      // odcinek zaczęty dopiskiem właściciela: pierwszy tekst to odpowiedź na niego
+  const podzial = useMemo(() => (g ? Os.podzialDymka(przed, krokiP, p.granice, od, poDopisku) : { kroki: krokiP, oddane: [] }),
+    [g, przed, krokiP, p.granice, od, poDopisku]);
   const kroki = podzial.kroki;
   const tekst = tekstP.slice(g);
   const z = p.zgoda;
@@ -536,16 +538,19 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   const wygasla = ostatni && !zgoda && (p.zgoda_wygasla || (z && z.wygasla ? z : null));
   const blad = ostatni && (p.stan === "blad" || p.stan === "przerwane" || p.stan === "zgubione");
   const start = p.przyjety_at || p.utworzony_at;
+  // godzina w nagłówku: oddanej wiadomości jej własna, odcinka po dopisku godzina dopisku, inaczej start tury
+  const godzina = podzial.oddane.length ? podzial.oddane[0].ts : (odcinek && odcinek.odTs) || start;
   const bezposrednio = p.agent !== ctx.koordynator && (p.zrodlo || "wlasciciel") === "wlasciciel";
   const tresc = bezZnacznika(tekst.trim() ? tekst : "");
   const trescRef = useRef(tresc);
   trescRef.current = tresc;
   const kopia = useCallback(() => trescRef.current, []);
   return html`<article class=${cx("j-msg j-msg-ag", trwa && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>
-    <h3 class="j-sr">${nazwaTury(p.agent, p.czat)}, ${Czas.godzina(start)}</h3>
-    <${NaglowekAgenta} agent=${p.agent} ts=${start} bezposrednio=${bezposrednio} czat=${p.czat}/>
+    <h3 class="j-sr">${nazwaTury(p.agent, p.czat)}, ${Czas.godzina(godzina)}</h3>
+    <${NaglowekAgenta} agent=${p.agent} ts=${godzina} bezposrednio=${bezposrednio} czat=${p.czat}/>
     ${ostatni && p.tlo && html`<${LiniaTla} p=${p} trwa=${trwa}/>`}
-    ${podzial.oddane.map((t, i) => html`<${TrescMd} key=${`o${i}`} tekst=${bezZnacznika(t)} klasa="j-msg-t j-msg-oddane"/>`)}
+    ${podzial.oddane.map((o, i) => html`${i > 0 && html`<${NaglowekAgenta} key=${`g${i}`} agent=${p.agent} ts=${o.ts} czat=${p.czat}/>`}
+      <${TrescMd} key=${`o${i}`} tekst=${bezZnacznika(o.tekst)} klasa="j-msg-t j-msg-oddane"/>`)}
     ${kroki.length > 0 && html`<${Kroki} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
     ${tresc ? html`<${TrescMd} tekst=${tresc} zywy=${trwa} klasa="j-msg-t"/>`
       : trwa && !zgoda && p.stan !== "kolejka" ? html`<${Pisze}/>` : null}

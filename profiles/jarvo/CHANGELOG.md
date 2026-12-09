@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- W rozmowie z sesją (Operator, Kernel) wiadomość oddana w trakcie długiej pracy ma godzinę, o której powstała, a pierwsza odpowiedź na dopisek właściciela w trakcie pracy stoi od razu jako osobna wiadomość.
 - Model lokalny startuje z największym oknem, jakie mieści się w pamięci obok modelu (co najmniej 65 536 tokenów, z którymi pracuje Jarvo), a instalacja z mniejszym oknem dostaje je przy najbliższym starcie Jarva albo po ponownym „Pobierz”.
 - Błąd rozmowy przez model na tym komputerze mówi po polsku prawdziwy powód (za małe okno, serwer nie odpowiada, model się wczytuje) i ma przyciski „Otwórz Ustawienia › Model” oraz „Ponów”.
 - Nieudany zapis rozmowy do pamięci po ciszy ma dwie próby i czeka na nową wiadomość.

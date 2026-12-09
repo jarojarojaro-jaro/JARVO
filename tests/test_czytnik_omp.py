@@ -81,6 +81,34 @@ def test_oddane_w_trakcie_tury_osobna_wiadomosc(tmp_path):
     assert a2["tekst"] == "Druga gotowa." and "oddane" not in a2
 
 
+def test_odpowiedz_na_dopisek_w_trakcie_tury_to_osobna_wiadomosc(tmp_path):
+    """9.12: właściciel trzy razy pytał w trakcie dwugodzinnej tury, jak otworzyć panel, bo odpowiedzi na dopiski
+    (tekst przed kolejnym narzędziem) panel chował w zwiniętych krokach. Pierwszy tekst agenta po dopisku jest na osi
+    jako `oddane` (osobna wiadomość), kolejne komentarze tej tury zostają zwykłe, a zwykły początek tury się nie zmienia."""
+    dopisek = ("<system-notice>\nUser interjection during work\n</system-notice>\n"
+               "Dopisek od właściciela w trakcie Twojej pracy: zanim zrobisz następny krok, napisz mu jedno zdanie.\n\n"
+               "[Panel · op · 2026-12-09 16:30:48 · #p_001a25b6dbeb · wiadomość 1/1]\nJak odpalić panel na minion?")
+    p = tmp_path / "2026_01a13b14.jsonl"
+    zapisz(p, [{"type": "session", "version": 3, "id": "01a13b14", "timestamp": "t", "cwd": "/tmp"},
+               msg("u1", None, "user", [{"type": "text", "text": "napraw instalator"}]),
+               msg("a1", "u1", "assistant", [{"type": "text", "text": "Czytam instalator."},
+                                             {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}]),
+               msg("r1", "a1", "toolResult", [{"type": "text", "text": "x"}], toolCallId="c1"),
+               msg("u2", "r1", "user", [{"type": "text", "text": dopisek}]),
+               msg("a2", "u2", "assistant", [{"type": "text", "text": "Otwórz link z kluczem, podaję go niżej."},
+                                             {"type": "toolCall", "id": "c2", "name": "bash", "arguments": {"command": "jarvo panel klucz"}}]),
+               msg("r2", "a2", "toolResult", [{"type": "text", "text": "x"}], toolCallId="c2"),
+               msg("a3", "r2", "assistant", [{"type": "text", "text": "Wracam do instalatora."},
+                                             {"type": "toolCall", "id": "c3", "name": "bash", "arguments": {"command": "ls"}}]),
+               msg("r3", "a3", "toolResult", [{"type": "text", "text": "x"}], toolCallId="c3"),
+               msg("a4", "r3", "assistant", [{"type": "text", "text": "Gotowe."}])])
+    wpisy = {w["id"]: w for w in cz.os_sesji(p)["wpisy"]}
+    assert wpisy["u2"]["tekst"] == "Jak odpalić panel na minion?" and "dopisek" not in wpisy["u2"]
+    assert wpisy["a2"]["oddane"] is True and wpisy["a2"]["tekst"] == "Otwórz link z kluczem, podaję go niżej."
+    assert all("oddane" not in wpisy[i] for i in ("a1", "a3", "a4"))
+    assert cz.os_sesji(p)["wpisy"] == cz.os_sesji(p)["wpisy"]                # drugi odczyt z pamięci czytnika: to samo
+
+
 def test_przyrostowo_i_kompresja_bez_mutacji(tmp_path):
     p = sesja(tmp_path)
     cz.os_sesji(p)

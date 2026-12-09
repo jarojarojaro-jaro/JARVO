@@ -12,7 +12,8 @@ a żywy dymek skończonej tury zostawał zamiast niej). Wpis osi:
 
     {"id", "czas", "typ": "uzytkownik", "zrodlo": "telegram|panel|terminal|<inne>", "tekst"}
     {"id", "czas", "typ": "asystent", "tekst", "czeka_na_tak": bool[, "oddane": True]}   znaczniki [[czeka-na-tak]]
-                                                       i [[oddaj]] wycięte
+                                                       i [[oddaj]] wycięte; `oddane` ma też pierwszy tekst po
+                                                       dopisku właściciela w trakcie tury
     {"id", "czas", "typ": "kroki", "kroki": [{"nazwa", "intencja", "id", "wpis"[, "args"]}, …]}   kolejne narzędzia
                                                        w jednym wpisie; `id` wywołania i `wpis` asystenta = adres
                                                        szczegółów; `args` tylko dla telefonu i Komputera
@@ -40,6 +41,10 @@ WERSJE = (3,)
 SCHEMAT_WYMAGANY = {"session": ("type", "version", "id"), "wpis": ("type", "id")}
 ZNACZNIK_TAK = "[[czeka-na-tak]]"
 ZNACZNIK_ODDAJ = "[[oddaj]]"     # skończona sprawa oddana w trakcie tury (jarvo/sesje_omp.py): osobna wiadomość w panelu
+# początek dopisku właściciela wysłanego w trakcie tury (jarvo/sesje_omp.py WSTEP_DOPISKU): pierwszy tekst agenta po
+# nim to odpowiedź właścicielowi, więc stoi w rozmowie jako osobna wiadomość, a nie komentarz w zwiniętych krokach
+# (9.12 właściciel trzy razy pytał o to samo, bo odpowiedzi na dopiski były schowane w krokach dwugodzinnej tury)
+WSTEP_DOPISKU = "Dopisek od właściciela w trakcie Twojej pracy:"
 _NAGLOWEK = re.compile(r"^\[(Telegram|Panel|[A-ZŁŚŻŹĆŃÓĘĄ][\w ]{0,20}) · ([^\]\n]*)wiadomość \d+/\d+\]\n", re.M)
 _KLUCZ = re.compile(r"· #([A-Za-z0-9][A-Za-z0-9_-]{0,63}) · $")
 # dopisek skrzynki (jarvo/sesje_omp.py `prompt`) z treścią pobraną spod linków: to kontekst dla modelu, nie słowa
@@ -171,11 +176,14 @@ def _skrot(e: dict) -> dict | None:
     m = e.get("message") or {}
     rola = m.get("role")
     if rola == "user":
-        bloki = bloki_obwiedni(_tekst(m.get("content")))
+        surowy = _tekst(m.get("content"))
+        bloki = bloki_obwiedni(surowy)
         if not any(b["tekst"] for b in bloki):
             return None
         wynik = {"typ": "uzytkownik", "czas": czas, "zrodlo": bloki[0]["zrodlo"],
                  "tekst": "\n\n".join(b["tekst"] for b in bloki)}
+        if WSTEP_DOPISKU in surowy:
+            wynik["dopisek"] = True
         klucze = [b["klucz"] for b in bloki if b["klucz"]]
         if klucze:                                     # wiadomości panelu: odpowiedź należy do ich przebiegów
             wynik["klucze"] = klucze
@@ -424,8 +432,13 @@ def os_sesji(plik: Path | str | None, ostatnie: int = 200) -> dict:
         i = rodzic
     galaz.reverse()
     wpisy: list[dict] = []
+    po_dopisku = False
     for w in galaz:                               # kompresja: narzędzia pod rząd → jeden wpis „kroki”
         kroki = list(w.pop("kroki", []))         # kopia: lista w pamięci czytnika zostaje nietknięta
+        if w["typ"] == "uzytkownik":
+            po_dopisku = bool(w.pop("dopisek", False))
+        elif w["typ"] == "asystent" and po_dopisku:
+            w["oddane"], po_dopisku = True, False     # odpowiedź na dopisek: osobna wiadomość jak [[oddaj]]
         if w["typ"] == "asystent":
             wpisy.append(w)
             if kroki:

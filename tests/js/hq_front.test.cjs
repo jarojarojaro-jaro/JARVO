@@ -489,7 +489,7 @@ test("Os.widok: tura z Telegrama to jedna wiadomość, komentarze między narzę
   const v = Os.widok(poz, []);
   eq(v.map((x) => x.id), ["w1", "a3", "w2", "a4"]);
   eq(v[1].tekst, "Wynik: 82/100");
-  eq(v[1].ts, 10);                                                                    // nagłówek: początek tury
+  eq(v[1].ts, 30);                                                                    // nagłówek: godzina odpowiedzi (9.12)
   eq(v[1].kroki.map((x) => x.komentarz || x.narzedzie), ["Sprawdzam.", "n1", "Działa.", "n2"]);
   eq(v[1].pliki, [{ path: "/r.md" }]);
   eq(Os.krokiPodsumowanie(v[1].kroki).n, 2);                                         // komentarze nie są krokami
@@ -1698,7 +1698,7 @@ test("Os.podzialDymka: dymek w trakcie tury układa się jak odpowiedź na osi p
   // na osi to osobna wiadomość, a następne teksty i kroki tej tury idą do kolejnej
   const zOddanym = "[[oddaj]] Plan dyktowania gotowy.\n\nSprawdzam Pi.\n\nPi: arm64.";
   const dz = Os.podzialDymka(zOddanym, [{ ts: 10, narzedzie: "task" }, { ts: 20, narzedzie: "bash" }], [[33, 10], [48, 20]]);
-  eq(dz.oddane, ["Plan dyktowania gotowy."]);
+  eq(dz.oddane, [{ tekst: "Plan dyktowania gotowy.", ts: 10 }]);                      // z godziną oddania, nie startu tury
   eq(dz.kroki.map((x) => x.komentarz || x.narzedzie), ["task", "Sprawdzam Pi.", "bash"]);
   eq(dz.tekst.trim(), "Pi: arm64.");
   const osOddane = Os.widok([{ id: "w1", rodzaj: "wlasciciel", ts: 0 },
@@ -1709,6 +1709,20 @@ test("Os.podzialDymka: dymek w trakcie tury układa się jak odpowiedź na osi p
   eq(osOddane.map((x) => x.id), ["w1", "a1", "a3"]);
   eq(osOddane[1].tekst, "Plan dyktowania gotowy.");
   eq(osOddane[2].kroki.map((x) => x.komentarz || x.narzedzie), ["task", "Sprawdzam Pi."]);
+  // 9.12: w dwugodzinnej turze właściciel trzy razy dopytywał o to samo, bo odpowiedzi na dopiski stały w zwiniętych
+  // krokach. Pierwszy tekst odcinka po dopisku to wiadomość z własną godziną, następne teksty zostają komentarzami;
+  // na osi wiadomość `oddane` (serwer znaczy tak także odpowiedź na dopisek) ma godzinę swojego tekstu
+  const poDopisku = Os.podzialDymka("Biorę to: sprawdzam okno.\n\nCzytam instalator.\n\nGotowe.", [{ ts: 100, narzedzie: "bash" }, { ts: 200, narzedzie: "read" }],
+    [[25, 100], [45, 200]], 0, true);
+  eq(poDopisku.oddane, [{ tekst: "Biorę to: sprawdzam okno.", ts: 100 }]);
+  eq(poDopisku.kroki.map((x) => x.komentarz || x.narzedzie), ["bash", "Czytam instalator.", "read"]);
+  eq(Os.podzialDymka("Sprawdzam.\n\nDalej.", [{ ts: 100, narzedzie: "bash" }], [[10, 100]], 0, false).oddane, []);
+  const osDopisek = Os.widok([{ id: "w1", rodzaj: "wlasciciel", ts: 0 },
+    { id: "a1", rodzaj: "agent", ts: 10, agent: "op", przebieg_id: "p1", tekst: "Zaczynam." },
+    { id: "k1", rodzaj: "kroki", ts: 20, agent: "op", przebieg_id: "p1", kroki: [{ ts: 20, narzedzie: "bash" }] },
+    { id: "a2", rodzaj: "agent", ts: 7000, agent: "op", przebieg_id: "p1", tekst: "Skończona sprawa.", oddane: true },
+    { id: "a3", rodzaj: "agent", ts: 7300, agent: "op", przebieg_id: "p1", tekst: "Odpowiedź końcowa." }], []);
+  eq(osDopisek.map((x) => [x.id, x.ts]), [["w1", 0], ["a2", 7000], ["a3", 7300]]);
   // reduktor: granica ze startu narzędzia trafia do przebiegu
   let s = { przebiegi: { p1: { id: "p1", tekst: "Sprawdzam.", kroki: [], komentarze: [] } } };
   s = Os.zastosujZdarzenie(s, "przebieg.narzedzie", { id: "p1", faza: "start", krok: { ts: 5, narzedzie: "bash" }, granica: [10, 5] }, "e.2");

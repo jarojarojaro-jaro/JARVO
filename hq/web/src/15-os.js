@@ -500,16 +500,21 @@ const Os = (() => {
   // Dymek trwającej tury jak wiadomość na osi po jej końcu (28.11 „po chwili przeskok”): tekst sprzed kolejnych narzędzi
   // (granice z serwera: [indeks w tekście przebiegu, ts narzędzia]) to komentarze w krokach, w treści zostaje tylko tekst
   // po ostatnim narzędziu. `od`: początek odcinka (cięcia dopisków) w tekście przebiegu.
-  function podzialDymka(tekst, kroki, granice, od = 0) {
+  function podzialDymka(tekst, kroki, granice, od = 0, poDopisku = false) {
     const t = String(tekst || ""), k = kroki || [];
     const g = (granice || []).filter((x) => x[0] - od > 0 && x[0] - od <= t.length);
     if (!g.length) return { tekst: t, kroki: k, oddane: [] };
     const kom = [], oddane = [];
-    let poz = 0;
+    let poz = 0, odpowiedz = poDopisku;
     for (const [i, ts] of g) {
       const c = t.slice(poz, i - od).trim();
-      // tekst z [[oddaj]] to skończona sprawa, nie komentarz: stoi w dymku od razu, nie w zwiniętych krokach
-      if (c) (c.includes(ZNACZNIK_ODDAJ) ? oddane.push(c.split(ZNACZNIK_ODDAJ).join("").trim()) : kom.push({ ts, komentarz: c }));
+      // tekst z [[oddaj]] (skończona sprawa) i pierwszy tekst po dopisku właściciela (`poDopisku`: odpowiedź na niego)
+      // to wiadomości, nie komentarze: stoją w dymku od razu, ze swoją godziną (`ts`), nie w zwiniętych krokach
+      if (c) {
+        if (c.includes(ZNACZNIK_ODDAJ) || odpowiedz) oddane.push({ tekst: c.split(ZNACZNIK_ODDAJ).join("").trim(), ts });
+        else kom.push({ ts, komentarz: c });
+        odpowiedz = false;
+      }
       poz = i - od;
     }
     const razem = k.concat(kom).map((x, n) => [x, n]);
@@ -583,7 +588,8 @@ const Os = (() => {
   // Hermes zapisuje każdy komentarz między narzędziami („Sprawdzam…”, „Działa. Testuję…”) jako osobną wiadomość
   // asystenta; kolejne wiadomości tego samego agenta i przebiegu (z krokami i kartami między nimi, bez niczego od
   // właściciela czy systemu) składają się w jedną: kroki z komentarzami po kolei (`{ts, komentarz}`), tekst = ostatnia
-  // odpowiedź, czas nagłówka = początek tury, pliki ze wszystkich; karty przekazane w turze stoją pod nią. Kroki po
+  // odpowiedź, czas nagłówka = godzina tej odpowiedzi (9.12: wiadomość napisana o 16:00 w turze od 14:49 stała pod
+  // godziną 14:49), pliki ze wszystkich; karty przekazane w turze stoją pod nią. Kroki po
   // ostatnim tekście (tura w toku) też idą do niej. Raport rutyny i Szczegóły zostają osobno. Zmienia `out` w miejscu.
   function zlozTury(out) {
     const tura = (a, x) => a.agent === x.agent && (a.przebieg_id || null) === (x.przebieg_id || null);
@@ -601,7 +607,7 @@ const Os = (() => {
         if (x.rodzaj === "przekazanie" && x.agent === a.agent && !x.w_toku) { karty.push(x); j++; continue; }
         if (x.rodzaj === "kroki" && tura(a, x)) { m = { ...m, kroki: (m.kroki || []).concat(x.kroki || []) }; j++; continue; }
         if (x.rodzaj === "agent" && tura(a, x) && !x.czeka_na_tak) {
-          m = { ...x, ts: m.ts, kroki: (m.kroki || []).concat(komentarz(m, tsTekstu), x.kroki || []),
+          m = { ...x, kroki: (m.kroki || []).concat(komentarz(m, tsTekstu), x.kroki || []),
             pliki: (m.pliki || []).concat((x.pliki || []).filter((p) => !(m.pliki || []).some((q) => q.path === p.path))) };
           tsTekstu = x.ts;
           j++; continue;
