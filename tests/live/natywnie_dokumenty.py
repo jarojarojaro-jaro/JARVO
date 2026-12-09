@@ -2,7 +2,7 @@
 """Dokumenty i OCR na żywo (docs/NATYWNIE.md etap E8: E01–E07, E09, E10, F05): instalacja natywna albo obraz Jarva.
 
     python -X utf8 -B tests/live/natywnie_dokumenty.py --wyniki <katalog> [--korzen <JARVO_ROOT>] [--zostaw]
-        [--punkty 1,2,7] [--bez-panelu] [--pytest] [--obraz]
+        [--punkty 1,2,7] [--pytest] [--obraz]
 
 Natywnie (domyślnie) sprawdza skrypty floty tak, jak wołają je agenci na zainstalowanym korzeniu (--korzen, JARVO_ROOT
 albo domyślny katalog systemu, jak polecenie jarvo): kopie z profilu jarvo w `<dane>/profiles/jarvo` (skille
@@ -36,9 +36,6 @@ Punkty:
      fakturę; PDF z punktu 2: Indra z warstwy tekstu, Tesseract ze strony wyrenderowanej przez pypdfium2; ten sam PDF
      z „\\r\\n\\r\\n” przed nagłówkiem (jak z poczty) czytają oba silniki
   8. pack.py: pakiet misji z polskimi nazwami, MANIFEST.json ze ścieżkami z „/”, pakiet.zip z nazwami UTF-8
-  9. Centrala → Konwerter w panelu (zamiana w procesie panelu: Pillow w Pythonie Hermesa, PDFium przez venv OCR,
-     mniejszy PDF przez pikepdf w Pythonie venvu narzędzi): PNG → JPG, PDF → PNG i mniejszy PDF przez trasy wtyczki HQ
-     z tokenem sesji; pominięty, gdy panel nie odpowiada (--bez-panelu: wcale)
  10. SVG → PNG (E09): `konwertuj.py logo.svg --na png` w wymiarach SVG i z `--rozmiar 50%` (FFmpeg z librsvg albo
      Chromium, gdzie librsvg brak, np. macOS), a do tego silnik Chromium wprost: PNG z przezroczystym tłem
  11. tylko z --pytest (albo --punkty 11): tests/test_konwertuj.py i tests/test_ocr.py tym Pythonem (potrzebuje pytest
@@ -64,9 +61,6 @@ import tempfile
 import time
 import traceback
 import unicodedata
-import urllib.error
-import urllib.parse
-import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -83,7 +77,6 @@ POLSKI = "Zażółć gęślą jaźń"
 POLSKIE_LITERY = set("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ")
 KATALOG = "Michał Żółć"
 FAKTURA = "faktura_październik.png"
-TOKEN = re.compile(r'window\.__HERMES_SESSION_TOKEN__="([^"]+)"')
 PNG = b"\x89PNG\r\n\x1a\n"
 SILNIKI_NATYWNIE = ("pillow", "ffmpeg", "pdfium", "pikepdf", "qpdf", "pandoc", "chromium")
 SILNIKI_OBRAZU = ("pillow", "ffmpeg", "pdfium", "ghostscript", "qpdf", "pandoc", "chromium")
@@ -128,7 +121,6 @@ def _argumenty(argv=None) -> argparse.Namespace:
     ap.add_argument("--korzen", help="korzeń instalacji (jak JARVO_ROOT)")
     ap.add_argument("--zostaw", action="store_true", help="bez sprzątania plików próby")
     ap.add_argument("--punkty", default="", help="np. 1,7: tylko te punkty")
-    ap.add_argument("--bez-panelu", action="store_true", help="bez punktu 9 (Konwerter w panelu)")
     ap.add_argument("--pytest", action="store_true", help="też punkt 11: test_konwertuj i test_ocr w środowisku Jarva")
     ap.add_argument("--obraz", action="store_true", help="w kontenerze z obrazu Jarva (skrypty z tego repo)")
     a = ap.parse_args(argv)
@@ -539,62 +531,6 @@ def p8_pack(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     return {"manifest": sciezki_, "zip": len(nazwy)}
 
 
-def _panel(i: Srodowisko, metoda: str, sciezka: str, token: str, cialo=None, czas: float = 30):
-    dane = None if cialo is None else json.dumps(cialo).encode("utf-8")
-    req = urllib.request.Request(f"http://127.0.0.1:{i.port}/api/plugins/jarvo-hq{sciezka}", data=dane, method=metoda,
-                                 headers={"X-Hermes-Session-Token": token, "X-Jarvo-Request": "1",
-                                          "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=czas) as r:      # noqa: S310 (127.0.0.1)
-            return r.status, json.loads(r.read() or b"null")
-    except urllib.error.HTTPError as e:
-        return e.code, e.read()[:300].decode("utf-8", "replace")
-
-
-def p9_panel(i: Srodowisko, kat: Path, ctx: dict) -> dict:
-    if i.obraz:
-        return {"pominiety": "w obrazie bez panelu (sam kontener z obrazu, bez Hermesa)"}
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{i.port}/", timeout=10) as r:   # noqa: S310 (127.0.0.1)
-            html = r.read().decode("utf-8", "replace")
-    except OSError as e:
-        return {"pominiety": f"panel na 127.0.0.1:{i.port} nie odpowiada ({e})"}
-    m = TOKEN.search(html)
-    musi(m, "index.html panelu bez tokenu sesji (tryb bez logowania na 127.0.0.1)")
-    token = m.group(1)
-    skrzynka = i.skrzynka / kat.parent.name / KATALOG
-    skrzynka.mkdir(parents=True, exist_ok=True)
-    ctx.setdefault("sprzatanie", []).append(skrzynka.parent)
-    png = _obraz_ffmpeg(i, skrzynka / "obraz_ż.png", kat)
-    pdf = skrzynka / "faktura_ż.pdf"
-    shutil.copyfile(_pdf_proby(i, kat, ctx), pdf)
-    skan = skrzynka / "skan_ż.pdf"
-    shutil.copyfile(_pdf_ze_zdjeciem(i, kat, ctx), skan)
-    wynik = {}
-    for nazwa, src, cialo in (("png→jpg", png, {"na": "jpg", "rozmiar": "200"}), ("pdf→png", pdf, {"na": "png"}),
-                              ("pdf→pdf", skan, {"na": "pdf", "jakosc": 40})):
-        kod, cele = _panel(i, "GET", "/konwerter/cele?path=" + urllib.parse.quote(src.as_posix()), token)
-        musi(kod == 200 and isinstance(cele, dict), f"/konwerter/cele {src.name}: {kod} {cele}")
-        kod, job = _panel(i, "POST", "/konwerter", token, {"paths": [src.as_posix()], **cialo})
-        musi(kod == 200 and isinstance(job, dict) and job.get("id"), f"/konwerter {nazwa}: {kod} {job}")
-        koniec = time.monotonic() + 300
-        while job.get("state") not in ("done", "error") and time.monotonic() < koniec:
-            time.sleep(0.5)
-            kod, job = _panel(i, "GET", f"/konwerter/job/{job['id']}", token)
-        musi(job.get("state") == "done", f"Konwerter w panelu {nazwa}: {job.get('state')} {job.get('error')}")
-        pliki = [Path(f["path"]) for f in job.get("files") or []]
-        musi(pliki and all(p.is_file() for p in pliki), f"Konwerter w panelu {nazwa}: brak plików {job}")
-        ctx["sprzatanie"].extend(pliki + ([Path(job["zip"]["path"])] if job.get("zip") else []))
-        wynik[nazwa] = {"trasa": job.get("route"), "pliki": [p.name for p in pliki],
-                        "przed_po": [job.get("before"), job.get("after")]}
-    musi(wynik["png→jpg"]["trasa"] == ["png→jpg (pillow)"], f"panel: PNG → JPG nie przez Pillow: {wynik}")
-    musi(wynik["pdf→png"]["trasa"] == ["pdf→png (pdfium)"], f"panel: PDF → PNG nie przez PDFium: {wynik}")
-    # panel działa w Pythonie Hermesa (bez pikepdf): mniejszy PDF robi pikepdf w Pythonie venvu narzędzi
-    musi(wynik["pdf→pdf"]["trasa"] == ["pdf→pdf (pikepdf)"], f"panel: mniejszy PDF nie przez pikepdf: {wynik}")
-    musi(wynik["pdf→pdf"]["przed_po"][1] < wynik["pdf→pdf"]["przed_po"][0], f"panel: PDF nie mniejszy: {wynik}")
-    return wynik
-
-
 SVG = ('<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" '
        'viewBox="0 0 400 200"><rect x="20" y="20" width="360" height="160" rx="24" fill="#d4213d"/>'
        '<text x="200" y="118" font-size="40" text-anchor="middle" fill="#fff" font-family="DejaVu Sans,Arial">'
@@ -660,9 +596,9 @@ PUNKTY = [(1, "programy z instalacji i silniki", p1_programy), (2, "md → pdf z
           (3, "docx → pdf (pandoc + Chromium albo LibreOffice)", p3_docx_pdf), (4, "to_pdf.py jarvo", p4_to_pdf),
           (5, "metadane zdjęcia (exiftool) i Pillow", p5_metadane), (6, "qpdf, PDFium i mniejszy PDF", p6_pdf),
           (7, "OCR: zrzut, faktura_październik.png, PDF", p7_ocr), (8, "pack.py jarvo", p8_pack),
-          (9, "Konwerter w panelu", p9_panel), (10, "SVG → PNG (FFmpeg albo Chromium)", p10_svg),
+          (10, "SVG → PNG (FFmpeg albo Chromium)", p10_svg),
           (11, "pytest test_konwertuj i test_ocr w środowisku Jarva", p11_pytest)]
-DOMYSLNE = set(range(1, 11))       # punkt 11 tylko na życzenie (--pytest albo --punkty 11)
+DOMYSLNE = {1, 2, 3, 4, 5, 6, 7, 8, 10}       # punkt 11 tylko na życzenie (--pytest albo --punkty 11)
 
 
 def _sprzatnij(sciezki_: list[Path], skrzynka: Path | None = None) -> list[str]:
@@ -699,8 +635,6 @@ def main(argv=None) -> int:
     wyniki = Path(a.wyniki)
     wyniki.mkdir(parents=True, exist_ok=True)
     wybrane = a.wybrane or DOMYSLNE | ({11} if a.pytest else set())
-    if a.bez_panelu:
-        wybrane.discard(9)
     raport: dict = {"test": "natywnie_dokumenty", "tryb": "obraz" if a.obraz else "natywnie", "system": sys.platform,
                     "start": time.strftime("%Y-%m-%d %H:%M:%S"), "punkty": []}
     try:

@@ -211,7 +211,7 @@ def test_samotest_wykrywa_dziurawy_filtr(monkeypatch):
     ("GET", "/assets/../api/env", False), ("GET", "/assets/%2e%2e/api/env", False),
     ("GET", "/api/plugins/jarvo-hq/edit/..%2f..%2fapi%2fenv", False), ("GET", "//api/env", False),
     ("GET", "/jarvox", False), ("GET", "/api/plugins/jarvo-hq/editor", False),
-    ("POST", "/api/plugins/jarvo-hq/anim/info", True), ("POST", "/api/plugins/jarvo-hq/anim/params", True),
+    ("POST", "/api/plugins/jarvo-hq/anim/info", True),
 ])
 def test_edytor_panelu_tylko_sciezki_edytora(metoda, sciezka, wolno):
     assert filtr.edytor_panelu(metoda, sciezka) is wolno

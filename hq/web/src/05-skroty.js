@@ -1,6 +1,6 @@
 // Skróty klawiszowe aplikacji (docs/HQ.md „Aplikacja”; ⌘ zamiast Ctrl na macOS). Jeden nasłuch keydown dla całej
 // aplikacji. Skrót bez modyfikatora („/”, F6) nie działa w polu tekstowym. Ctrl/⌘+1…8 i Alt+1…8 nie są używane:
-// przeglądarki zostawiają je sobie. Pauza (narzędzie na pełny ekran, Stara Baza): skróty milkną, Esc obsługują warstwy.
+// przeglądarki zostawiają je sobie. Pauza (narzędzie na pełny ekran): skróty milkną, Esc obsługują warstwy.
 
 const Skroty = (() => {
   const nav = typeof navigator === "undefined" ? {} : navigator;

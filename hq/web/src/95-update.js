@@ -6,7 +6,7 @@
 // Panel zamyka ×, Esc i wejście na /jarvo (tam wszystko poza aplikacją dostaje inert, więc × by nie działał).
 
 (function updateWidget() {
-  if (typeof document === "undefined" || window.JARVO_HQ_MOCK) return;
+  if (typeof document === "undefined") return;
   const pageLoaded = Date.now() / 1000;
   let st = null, open = false, busy = false, err = "";
 

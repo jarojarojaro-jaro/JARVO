@@ -5,13 +5,9 @@ Aplikacja Jarvo to zakładka **Jarvo** w menu dashboardu Hermesa, pierwsza w men
 adresy prowadzą tam same (sekcja [2c](#2c-powłoka-jarvo-osadzanie-zasoby)). Od etapu 3 to spokojny ekran z jedną
 rozmową: rozmowy po lewej, ustawienia w szufladzie z prawej, bez menu Hermesa (sekcja [2f](#2f-aplikacja-rozmowa-pasek-szuflada)).
 Piszesz do Jarva; `@uchwyt` na początku wiadomości kieruje ją wprost do agenta (jedna wiadomość, bez karty). W kodzie
-i ścieżkach zostaje nazwa „HQ” (`hq/`, wtyczka `jarvo-hq`). Stara Baza (wieża floty, Centrala, dock czatu,
-sekcja [1.1](#11-stara-baza)) jest w **Ustawienia › Stara Baza**.
+i ścieżkach zostaje nazwa „HQ” (`hq/`, wtyczka `jarvo-hq`).
 Obok jest zakładka **WIEDZA** (`/wiedza`): skarbiec wiedzy floty z grafem notatek, orzeczeniami i skrzynką szkiców
 (osobna wtyczka `jarvo-wiedza`, opis w [WIEDZA.md §8](WIEDZA.md#8-zakładka-wiedza-w-dashboardzie-i-obsidian)).
-
-Tryb demo Starej Bazy (symulowana flota, bez serwera): `python3 scripts/hqbuild.py --demo build/hq-demo`, potem
-otwórz `build/hq-demo/index.html` przez dowolny serwer statyczny.
 
 ---
 
@@ -25,43 +21,8 @@ Aplikacja (szczegóły: sekcja [2f](#2f-aplikacja-rozmowa-pasek-szuflada)):
 | Pasek rozmów | `rozmowy.db` (`GET /rozmowy`) + strumień | **Nowa rozmowa**, pod nią **Oś floty** (zadania floty dzień po dniu) i **Aktualizacje** (raporty rutyn z licznikiem), szukaj, wątki w grupach (Przypięte, Dziś, Wczoraj, …), menu wiersza, Archiwum i Kosz; nawigacja Mózg, **Ustawienia** (jedyne wejście do szuflady w pasku); stopka: stan połączenia słowem („● połączono”, bez połączenia „⚠ Łączę ponownie…”), odznaka **⬆ N** (dostępna aktualizacja) |
 | Rozmowa (`#/r/<wątek>`) | oś czasu wątku (`rozmowy.db` + `state.db` agentów) | wiadomości z Markdownem, żywy dymek pracy agenta (tekst na bieżąco, kroki, czas, **Zatrzymaj**), zgody z odliczaniem, karty plików (Podgląd, Pobierz, Kopiuj ścieżkę, Odpal), błąd z **Ponów**, znacznik „bezpośrednio” |
 | Pole wiadomości | wybór adresata, załączniki, szkic | „Do: Jarvo”; `@uchwyt` na początku albo lista **Do:** = tylko ta wiadomość wprost do agenta, potem znów Jarvo; w nowej rozmowie na górze listy **Zwykła rozmowa** (sam model, bez zadań dla zespołu; ostatni wybór „Do:” zostaje na urządzeniu); zdjęcia (wklejenie, przeciągnięcie) i pliki; szkic na wątek |
-| Szuflada ustawień (pozycja Ustawienia, Ctrl/⌘+,) | strony Hermesa w ramce, `GET/POST /update` | **Połączenia** (Klucze, Modele), **Wygląd** (motyw), **Konto** (język PL/EN także dla stron Hermesa, Wyloguj, klasyczny panel, skróty), **System › Aktualizacja** (bezpieczna aktualizacja: przy pracy agentów pytanie „Zaktualizuj, gdy skończą”), **Stara Baza** |
+| Szuflada ustawień (pozycja Ustawienia, Ctrl/⌘+,) | strony Hermesa w ramce, `GET/POST /update` | **Połączenia** (Klucze, Modele), **Wygląd** (motyw), **Konto** (język PL/EN także dla stron Hermesa, Wyloguj, klasyczny panel, skróty), **System › Aktualizacja** (bezpieczna aktualizacja: przy pracy agentów pytanie „Zaktualizuj, gdy skończą”) |
 | Paski stanu | strumień, `GET /app`, `GET /update` | „Łączę ponownie…”, aktualizacja w toku, awaria silnika, nieudane wczytanie z **Ponów**, „Nowa wersja Jarva” z **Odśwież**, kilka kart bez zamka |
-
-### 1.1 Stara Baza
-
-Stara Baza (Ustawienia › Stara Baza, na cały ekran nad aplikacją, z **Wróć do Jarva**) pokazuje flotę jako budynek
-z klocków. Na górze jest mostek Jarva, pod nim piętra z pokojami snajperów (po dwa na piętro). Każdy agent ma swój
-pokój, swoją minifigurkę i dymek z tym, co robi w tej chwili. Kliknięcie pokoju otwiera panel z podglądem pracy na
-żywo, kartami, wynikami i czatem. Na dole jest rozmowa: domyślnie z Jarvem, jednym kliknięciem z dowolnym agentem.
-
-| Element | Skąd dane | Co pokazuje |
-|---|---|---|
-| Pasek stanu | kanban | karty w toku, w ocenie, zablokowane, w kolejce, zrobione dziś; liczba decyzji |
-| Pokój agenta | kanban + sesja pracownika | stan (pracuje, ocenia, czeka na ocenę, czeka na decyzję, ma kolejkę, wolny) jako animacja i znacznik; dymek z bieżącym narzędziem („szuka: …”, „pisze: out/RAPORT.md”) |
-| Mostek Jarva | kanban | ekran „Tablica floty” z prawdziwymi licznikami kolumn; Jarvo-monolit ocenia, gdy w torze review jest karta |
-| Panel agenta: Teraz | sesja pracownika w `state.db` profilu | karta, nad którą pracuje, czas, sygnał życia i oś kroków na żywo (narzędzia, wypowiedzi, błędy) |
-| Panel agenta: Karty | kanban | karty agenta według stanu (7 dni), klik otwiera kartę z historią i komentarzami |
-| Panel agenta: O agencie | `fleet.yaml`, kanban, `/opt/data/jarvo/evals/historia.jsonl` | opis, model, autonomia, karty z 7 dni i przyjęte za 1. razem; **Evals** ze stagingu: zaliczone, wynik, zbiór odłożony, trend kolejnych przebiegów, alarm kanarka ([RSI.md](RSI.md) §4) |
-| Okno karty | kanban + katalog roboczy karty | na wierzchu **cel** (inny kolor), kontekst, **wynik** (pliki z `WYJŚCIA` oznaczone ★) i raport wykonawcy; pełne zlecenie (wejścia, DoD, granice), komentarze i historia zwinięte |
-| Panel agenta: Wyniki | katalogi robocze | pliki z `out/`: miniatury grafik, podgląd tekstu, PDF, wideo (bez katalogów roboczych: `node_modules`, `.git`, sylwetki `<film>.maska/`) |
-| Czat: zdjęcia i pliki | czat HQ + `/opt/data/jarvo/inbox/` | 📎, wklejanie Ctrl+V (zrzut ekranu) i przeciąganie. Plik trafia do `inbox/<data>/`, agent dostaje jego ścieżkę (linia `📎 …`), zdjęcie także jako obraz (model bez widzenia dostaje opis od Hermesa) |
-| Czat: pliki od agenta | odpowiedź agenta | linia `MEDIA:<ścieżka>` i obrazy `data:image` jako miniatury, ścieżki `/opt/data/jarvo/…` i adresy http(s) klikalne; obraz ma „Kopiuj obraz” |
-| Akcje pliku wynikowego | plugin + pomocnik hosta | **▶ Odpal** (strona HTML w nowej karcie, `:9120`), **Pokaż w folderze** (Eksplorator Windows w lokalnej instalacji WSL; gdzie indziej: **Kopiuj ścieżkę**), **Pobierz**, podgląd/kod |
-| **✎ Edytuj** (każdy film) | edytor w HQ + ffmpeg w kontenerze | montaż w stylu CapCut: oś czasu z miniaturami, cięcie (S), przycinanie krawędzi, przestawianie klipów, tempo 0,25–4×, głośność i wyciszenie, zdjęcia jako plansze, napisy (styl, krój, kolor, przeciąganie na podglądzie), muzyka z katalogu albo z dysku, format 16:9 / 9:16 / 1:1 / 4:5, cofnij/ponów, skróty klawiszowe, uwagi przypięte do osi i kadr z podglądu dla Wideografa. **Eksportuj** zapisuje nową wersję obok oryginału (`film-edycja.mp4`, oryginał zostaje), **Poproś agenta** wysyła Wideografowi prośbę z projektem montażu. Szczegóły: sekcja 2a |
-| **◐ Animacja** (animacja HTML Wideografa) | serwer podglądu `:9120` + `parametry.json` + `pomiar.json` obok strony | animacja z kodu bez renderowania MP4: przewijanie, odtwarzanie, klatka po klatce, suwaki, kolory, teksty, przełączniki i krzywe ruchu z `parametry.json` widoczne od razu, **Zapisz parametry**, lista ustaleń pomiaru (klik przewija do chwili) i **Poproś Wideografa**. Szczegóły: sekcja 2b |
-| Panel agenta: Czat | API gatewaya | rozmowa bezpośrednia z agentem (sesja HQ) |
-| **📱 Ekran telefonu** (panel Twórcy aplikacji) | telefon testowy floty (`jarvo android on`) + proxy `:9122` | ekran Androida w nowej karcie (ws-scrcpy: podgląd na żywo, klikanie, pisanie), link z tokenem ważny 12 h; przycisk widać tylko, gdy telefon działa |
-| Panel agenta: O agencie | fleet.yaml, SOUL, skille | opis, model, autonomia, parametry osobowości, workflowy |
-| Centrala: Decyzje | kanban (`blocked` + `needs_input`, karty porzucone po błędach) | pytania agentów; odpowiedź idzie do Jarva, który odblokowuje kartę i zapisuje decyzję. Karta porzucona po błędach ma **Ponów kartę** (wraca do kolejki) albo **Przekaż Jarvowi** |
-| Centrala: Misje | `missions/INDEX.md` + kanban | postęp misji (kostki kart w kolorach stanu) |
-| Centrala: Na bieżąco | zdarzenia kanbana | kto zaczął, oddał do oceny, skończył, utknął |
-| Centrala: Konwerter | `konwertuj.py` (ten sam co wspólny skill floty `konwersja-plikow`) + `/opt/data/jarvo/inbox/` | wrzucasz plik (upuść albo wybierz, kilka naraz, do 2 GB, z paskiem wysyłki), wybierasz format z listy pogrupowanej (zdjęcie, wideo, dźwięk, PDF, dokument; tylko to, co da się zrobić tym obrazem), opcje rozmiaru i jakości, strony PDF; **Zmniejsz** (ten sam format), **Połącz w jeden PDF**, **Usuń metadane** (zdjęcie, film, dźwięk: ten sam plik bez miejsca GPS, telefonu, dat i opisów, bez przekodowania, a każda zamiana na inny format też je usuwa; PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP: bez autora, firmy, programu, szablonu, dat i historii zmian, a komentarze i śledzone zmiany z nazwiskami karta tylko wskazuje; po wrzuceniu karta pokazuje, co plik mówi o Tobie, a po czyszczeniu, co usunięto). Zamiana na serwerze, w tle i po kolei; wynik w `inbox/<data>/konwerter/` z rozmiarem przed i po, **Pobierz** i podgląd, kilka plików także jako ZIP. W demo widać cele, zamiana działa w instalacji |
-| Centrala: Jak działa usługa | `iso.py` (wspólny skill `izometria`, kopia w pluginie) + `fleet.json` + serwer podglądu `:9120` | **▶ Pokaż flotę jako figurę**: klikalna wieża floty w kolorze Jarva (mostek Jarva, pokoje agentów z rejestru, terminal TY, skrzynka RAPORT). Od razu gra demo: zlecenie przechodzi przez flotę (Ty → Jarvo → karty → ocena → raport), a odczyt mówi, który to krok. Klik w pokój = kto to, klik w terminal TY = zlecenie jeszcze raz; **↻ Jeszcze raz**, **↗ Pełny ekran** (do pokazania klientowi), **Zwiń**. Strona budowana z `fleet.json` pluginu, na nowo po zmianie floty. W demo: komunikat, figura działa w instalacji |
-
-Decyzje świadomie idą przez Jarva, a nie bezpośrednio do karty: szef zapisuje je w dzienniku misji i pilnuje
-reszty (skill `decision-queue` zna format wiadomości z HQ). Wyjątek: „Ponów kartę” odblokowuje kartę porzuconą
-po błędach bezpośrednio (`hermes kanban unblock`), bo tu nie ma czego rozstrzygać.
 
 ## 2. Architektura
 
@@ -70,32 +31,17 @@ przeglądarka (Tailscale) ── :9119 dashboard Hermesa (logowanie hasłem)
    └─ zakładka „/jarvo” = plugin jarvo-hq (React z SDK dashboardu + htm, bez kroku budowania po stronie serwera):
       loader dist/index.js (≤ 4 KB, na każdej stronie) wczytuje pakiet z /zasoby dopiero na /jarvo (sekcja 2c)
         ├─ GET  /api/plugins/jarvo-hq/zasoby/<plik> pakiet aplikacji app-<skrót>.js/.css i kroje (gzip, cache na rok)
-        ├─ GET  /api/plugins/jarvo-hq/state        co 3 s (ukryta karta: co 12 s): agenci, tablica, decyzje, misje, zdarzenia
-        ├─ GET  /api/plugins/jarvo-hq/fleet        opis floty (fleet.json)
-        ├─ GET  /api/plugins/jarvo-hq/agent/<a>    co 2,5 s przy otwartym panelu: karty, oś kroków, wyniki (pliki co 10 s)
-        ├─ GET  /api/plugins/jarvo-hq/task/<id>    karta z historią i komentarzami
-        ├─ POST /api/plugins/jarvo-hq/task/<id>/retry  „Ponów kartę” porzuconą po błędach (hermes kanban unblock)
         ├─ GET  /api/plugins/jarvo-hq/file?path=   podgląd pliku z katalogów floty
         ├─ POST /api/plugins/jarvo-hq/site        link „Odpal” (token) ─► :9120 serwer podglądu stron w pluginie
-        ├─ GET  /api/plugins/jarvo-hq/flota       figura floty w Centrali ─► :9120/_jarvo/flota.html (bez tokenu)
         ├─ POST /api/plugins/jarvo-hq/reveal      prośba „Pokaż w folderze” ─► pomocnik hosta (explorer.exe)
-        ├─ POST /api/plugins/jarvo-hq/android     link „📱 Ekran telefonu” (token) ─► :9122 proxy ekranu w pluginie
-        │                                          ─► jarvo-android-ekran:8000 (ws-scrcpy, HTTP i WebSocket)
         ├─ GET  /api/plugins/jarvo-hq/host        czy działa „Pokaż w folderze” (WSL), ścieżki hosta, port podglądu,
-        │                                          czy działa telefon testowy, korzeń danych (`katalog_danych`)
-        ├─ GET  /api/plugins/jarvo-hq/chat/<a>/history
+        │                                          korzeń danych (`katalog_danych`)
         ├─ POST /api/plugins/jarvo-hq/chat/<a>/send ─► gateway :8642 /p/<agent>/api/sessions/<id>/chat/stream (SSE)
-        ├─ POST /api/plugins/jarvo-hq/chat/<a>/reset
         ├─ POST /api/plugins/jarvo-hq/upload      plik z czatu (📎, Ctrl+V, przeciągnięcie) ─► /opt/data/jarvo/inbox/<data>/
-        ├─ GET/POST /api/plugins/jarvo-hq/konwerter/…  konwerter w Centrali: upload (do 2 GB), cele?path= (+ metadane),
-        │                                          POST /konwerter (zamiana albo usun_metadane, w tle, jedna naraz),
-        │                                          job/<id>; wynik ─► inbox/<data>/konwerter/
         ├─ GET/POST /api/plugins/jarvo-hq/edit/…  edytor filmów: info, media, save, stamp, srt, speech, proxy,
         │                                          proxy-file, maska, glos-tlo, glos-probka, export,
         │                                          job/<id>[/cancel] (sekcja 2a)
-        ├─ GET  /api/plugins/jarvo-hq/anim/check  czy plik HTML to animacja z kontraktem (przycisk „◐ Animacja”)
         ├─ POST /api/plugins/jarvo-hq/anim/info   link podglądu z mostkiem ─► :9120, parametry, stan pomiaru (sekcja 2b)
-        ├─ POST /api/plugins/jarvo-hq/anim/params nowe wartości ─► parametry.json obok strony
         ├─ GET/POST /api/plugins/jarvo-hq/update  stan i prośba o sprawdzenie/aktualizację (pomocnik hosta scripts/updater.py;
         │                                          gdy: wolne = po końcu pracy agentów, sekcja 2f)
         ├─ GET  /api/plugins/jarvo-hq/app         start aplikacji: agenci, właściciel, gotowość, funkcje, aktualizacja
@@ -138,7 +84,7 @@ Pliki w repo:
 | `hq/plugin/animacja.py` | animacja HTML: schemat i zapis `parametry.json`, stan pomiaru, mostek podglądu (testy: `tests/test_animacja.py`); build dokłada do pluginu `pomiar.py` Wideografa (odcisk i aktualność raportu) |
 | `shared/skills/konwersja-plikow/scripts/konwertuj.py` (kopiowany do pluginu) | konwerter plików karty Konwerter w Centrali, ten sam co skill floty (testy: `tests/test_konwertuj.py`, `tests/test_hq_core.py`) |
 | `shared/skills/izometria/` (kopiowany do pluginu jako `izometria/`, bez przykładów, z krojem OFL) | figura floty w Centrali: `iso.py flota` z `fleet.json` pluginu, ten sam co skill floty (testy: `tests/test_iso.py`, `tests/test_hq_core.py`) |
-| `hq/web/src/*.js` | frontend: podstawy, API, grafika pokoi, budynek, panel, napisy, typografia (`48-typografia.js`), edytor filmów i jego uwagi z kadrami, podgląd animacji z parametrami, czat, konwerter plików (`55-konwerter.js`), figura floty (`56-flota.js`), HUD, Stara Baza (`89-baza.js`), widżet aktualizacji |
+| `hq/web/src/*.js` | frontend: aplikacja Jarvo, napisy, typografia (`48-typografia.js`), edytor filmów i jego uwagi z kadrami, animacja ujęcia z parametrami, widżet aktualizacji |
 | `hq/web/src/02-sklep.js` … `21-ikony.js`, `30-pasek.js` … `34-pliki.js`, `38-start.js`, `61-szuflada.js`, `90-app.js` | nowa aplikacja, etap 3 (3a–3c): ekran startu (`38-start.js`), sklep, trasa, słownik PL/EN, skróty, motyw, ścieżki floty (`07-sciezki.js`), klient API i strumień, wzmianki (`12-wzmianki.js`), bezpieczny Markdown (`13-markdown.js`), czas, oś, akcje, prymitywy UI, ikony, pasek rozmów, widok wątku (`31-watek.js`), wiadomości, kroki i zgody (`32-wiadomosc.js`), kompozytor (`33-kompozytor.js`), karty plików i podgląd (`34-pliki.js`), szuflada ustawień i powłoka `AppJarvo` (sekcja 2f; testy: `tests/js/hq_front.test.cjs` w node, `tests/test_hq_front.py`) |
 | `hq/web/style.css` | styl (tokeny motywu dashboardu, animacje, responsywność; edytor i okno animacji z własnymi tokenami) |
 | `hq/web/dzwieki/` | biblioteka dźwięków CC0 menu Audio i Wideografa (157 efektów w 13 kategoriach, 9 podkładów; `katalog.json` z rolą, szczytem i flagą „gra” każdego efektu, `LICENCJE.md` z autorem i źródłem każdego pliku), budowana przez `scripts/dzwieki.py` (`pobierz`, `zbuduj`, `zmierz`, `sprawdz`; test `tests/test_dzwieki.py`) |
@@ -604,11 +550,9 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   zasłonę i chowanie powłoki: widać menu Hermesa, nigdy pusty ekran.
 - **Osłona błędów.** Błąd przy renderze aplikacji albo pakiet, który się nie wczytał, pokazuje ekran „Coś poszło nie tak
   przy otwieraniu Jarva” z **Odśwież** i **Otwórz klasyczny panel** (`/sessions`), a powłoka Hermesa wraca.
-- **Aplikacja i Stara Baza.** Pakiet eksportuje `window.__JARVO_APP__ = { App: AppJarvo, StaraBaza, wersja: 2 }`.
-  Wersja 2 sama stawia na `<html>` `data-jarvo-app` (powłoka Hermesa schowana, aplikacja na cały ekran) i
-  `data-jarvo-gotowe`, a `data-jarvo-wstepnie` zdejmuje po 200 ms (sekcja 2f). Klucze, Modele i wylogowanie są
-  w szufladzie ustawień aplikacji; stara Baza (`StaraBaza` z `89-baza.js`, wcześniej `App`) otwiera się w niej
-  na cały ekran (Ustawienia › Stara Baza), a demo (`hq/web/demo/`) pokazuje ją wprost. Widżet aktualizacji
+- **Aplikacja.** Pakiet eksportuje `window.__JARVO_APP__ = { App: AppJarvo }`. Aplikacja sama stawia na `<html>`
+  `data-jarvo-app` (powłoka Hermesa schowana, aplikacja na cały ekran) i `data-jarvo-gotowe`, a `data-jarvo-wstepnie`
+  zdejmuje po 200 ms (sekcja 2f). Klucze, Modele i wylogowanie są w szufladzie ustawień aplikacji. Widżet aktualizacji
   (`95-update.js`) jest w pakiecie: pozycja „⬆ Aktualizacja” pojawia się w menu Hermesa na innych stronach, gdy
   zakładka Jarvo raz wczytała się w tej karcie; po aktualizacji pokazuje „Odśwież stronę” i sama już nie odświeża
   (szkic albo praca w toku by przepadły). W aplikacji aktualizacja jest w Ustawieniach › System (sekcja 2f); pełny
@@ -632,7 +576,7 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   aplikacji, restart `-d`/`-u` w `install-fleet.sh`), `tests/test_hq_zasoby.py` (nazwy, gzip, nagłówki, biała lista,
   loader w node: błąd, 7 s, wiszący arkusz, ponowna próba), `tests/test_csrf.py` (sekcja 3) i na żywo w piaskownicy
   `scripts/jarvo-e2e.sh etap1` (Playwright w kontenerze, raport JSON; w punktach 4, 5 i 9 już na nowej aplikacji:
-  powłoka schowana, `inert` i Tab w aplikacji, Stara Baza z ustawień; trasy testowe tylko z `JARVO_E2E=1`, które
+  powłoka schowana, `inert` i Tab w aplikacji; trasy testowe tylko z `JARVO_E2E=1`, które
   `sandbox-up.sh` wpisuje do `compose/.env`); `JARVO_E2E=1 python3 -m pytest tests/test_live_e2e.py` na komputerze
   z piaskownicą uruchamia go przez `docker exec -u hermes jarvo-hermes` (bez `JARVO_E2E=1` albo bez działającego
   kontenera test jest pomijany).
@@ -1448,9 +1392,7 @@ innych kanałów etap 6.
   rolą z `fleet.yaml` i **Napisz**), **Wygląd** (motyw Jak w systemie, Jasny, Ciemny), **Konto** (język
   Polski/English przez `setLocale` Hermesa, a bez niego klucz `hermes-locale` w `localStorage` i odświeżenie, więc
   strony Hermesa mówią tym samym językiem; **Wyloguj**, klasyczny panel `/sessions`, wersja pakietu skrócona do
-  10 znaków (pełna w podpowiedzi), skróty zwinięte pod **Pokaż skróty klawiszowe**), **System › Aktualizacja** (wyżej)
-  i **Stara Baza** (cała stara Baza na ekranie nad aplikacją, z **Wróć do Jarva**; jej skróty działają, skróty
-  aplikacji milkną; zamknięcie oddaje fokus temu, co ją otworzyło). Całość działa z samej klawiatury. Na
+  10 znaków (pełna w podpowiedzi), skróty zwinięte pod **Pokaż skróty klawiszowe**), **System › Aktualizacja** (wyżej). Całość działa z samej klawiatury. Na
   telefonie wybór sekcji przenosi fokus na jej nagłówek, a **Wróć** na przycisk tej sekcji w liście.
 - **Trasa** (`03-trasa.js`, hash): `#/` start (na telefonie nowa rozmowa), `#/nowa[/<agent>]`, `#/r/<wątek>[/m/<pozycja>]`, `#/s/<profil>/<sesja>`,
   parametry `u` (szuflada) oraz `n`, `p` (narzędzia: edytor, animacja, konwerter, wiedza, w kolejnych częściach).
@@ -1465,7 +1407,7 @@ innych kanałów etap 6.
   `przebiegi` (id → przebieg z tekstem, krokami, komentarzami, `_kursor` migawki), `wysylane` (dymki w drodze),
   `podglad` (otwarty plik), `pytanie` (okno pytania z `odpowiedz`), `karty`, `decyzje`, `strumien` (`stan`,
   `epoka`, `lider`, `wielokarty`, `nowa_wersja`), `podzial`, `ustawienia` (`motyw`, `szczegoly`, `gestosc`,
-  `dzwiek`, `powiadomienia`), `szkice`, `pasek` (`otwarty`, `zwiniety`), `toasty`, `aktualizacja`, `stara_baza`. Do `localStorage` idą tylko
+  `dzwiek`, `powiadomienia`), `szkice`, `pasek` (`otwarty`, `zwiniety`), `toasty`, `aktualizacja`. Do `localStorage` idą tylko
   `ustawienia`, `podzial`, `szkice` (po 500 ms), zwinięty pasek i ostatni otwarty wątek (`Pamiec`, odporna na
   zablokowany storage).
 - **Strumień** (`11-strumien.js`): jeden `EventSource` na przeglądarkę. Kartę-lidera wybiera zamek Web Locks
@@ -1512,10 +1454,10 @@ innych kanałów etap 6.
   `--j-*` w dwóch motywach (`data-motyw` `ciemny`/`jasny` na korzeniu, „Jak w systemie” z `prefers-color-scheme`;
   domyślnie ciemny): tła na czterech poziomach, linie, teksty (tytuł, treść, opis, metadane), biel głównej akcji,
   czerwień pracy, bursztyn „czeka na Ciebie”, błękit linków i kodu, ok, błąd, cienie. Kontrast par tekst/tło ≥ 4,5:1
-  i elementów UI ≥ 3:1 w obu motywach pilnuje test. Awatary agentów to znaki TARS (`22-figurka.js`), pikselowe
-  figurki zostały w wieży Starej Bazy. Kroje lokalne „Jarvo UI” (Geist), „Jarvo Mono” (Geist Mono) i „Jarvo Naglowek”
+  i elementów UI ≥ 3:1 w obu motywach pilnuje test. Awatary agentów to znaki TARS (`22-figurka.js`).
+  Kroje lokalne „Jarvo UI” (Geist), „Jarvo Mono” (Geist Mono) i „Jarvo Naglowek”
   (Archivo szeroki) z `zasoby/kroje/` (`hq/web/fonts/tars/`, OFL). Cały styl aplikacji jest pod
-  `.jarvo-app` (klasy `j-*`), więc nie dotyka Hermesa ani Starej Bazy; tarcza przed motywem Fosfor (linie
+  `.jarvo-app` (klasy `j-*`), więc nie dotyka Hermesa; tarcza przed motywem Fosfor (linie
   skanowania `body::after`, poświata `text-shadow`, kwadratowe przyciski, tła pól, krój nagłówka) działa tylko przy
   `data-jarvo-app`. Ruch krótki (`--j-ease`), przy `prefers-reduced-motion` bez animacji i bez płynnego
   przewijania (`Ruch.zachowanie()`).
@@ -1552,7 +1494,7 @@ innych kanałów etap 6.
   `innerHTML`, każdy klucz `T("…")` w obu słownikach, te same tokeny w obu motywach i ich kontrast, każda klasa
   `j-*` z kodu ma styl, CSS aplikacji tylko pod `.jarvo-app`, pakiet przechodzi `node --check`. `validate.py`
   sprawdza przy każdym przebiegu jednoznaczność nazw, zgodność słowników, sekcje minimum szuflady (Połączenia,
-  Konto, System, Stara Baza, każda z nazwą w słowniku; Klucze i Modele w ramce), zasadę trybu „bezpośrednio”
+  Konto, System, każda z nazwą w słowniku; Klucze i Modele w ramce), zasadę trybu „bezpośrednio”
   w `docs/BOSS.md` i w SOUL Jarva oraz znaczniki bloku kontekstu w każdym złożonym SOUL i w `kontekst.py`. `tests/test_aplikacja.py` (14 testów):
   właściciel z `USER.md`, model OAuth, na klucz (sama nazwa zmiennej, wartość nie wychodzi) i własny, brama
   z dziennika startów, cała gotowość bez sekretów, startery (zimny start, budżet, kolejność, odrzucenie, „nigdy”,
@@ -1563,7 +1505,7 @@ innych kanałów etap 6.
   bez motywu dashboardu, kroje lokalne; jeden strumień na dwie karty i przejęcie z `?od=` po zamknięciu lidera; lista
   na żywo (nowy wątek, zmiana tytułu, usunięcie); wątek z wiadomością i odpowiedzią atrapy na żywo, jedna odpowiedź
   po końcu przebiegu; szuflada (Klucze i Modele w ramce bez menu Hermesa, motywy, język EN i z powrotem, Konto,
-  Stara Baza, Esc oddaje fokus); klawiatura; telefon 390 px; wygasła sesja → `/login?next=%2Fjarvo` i powrót do tego
+  Esc oddaje fokus); klawiatura; telefon 390 px; wygasła sesja → `/login?next=%2Fjarvo` i powrót do tego
   samego wątku, link do wątku przy wczytaniu strony; na końcu każdy zapis aplikacji z `X-Jarvo-Request`, bez błędów
   JS i bez odmów CSRF. Punkty 10–13 (etap 3b, idą po 4): nowy wątek z J, „Hej” przez kompozytor (Shift+Enter =
   nowa linia, dymek od razu, odpowiedź na żywo, jeden dymek i jedna odpowiedź, szkic przeżywa wyjście z wątku);
@@ -1612,8 +1554,7 @@ innych kanałów etap 6.
   widoku między dokumentami, a strona `/login` nie, więc każde przejście na logowanie (także z `/sessions`) go zgłasza.
 - **Rozmiar i pakiety (centrum, krok 1a).** Build dzieli aplikację na pakiety (`scripts/hqbuild.py` `PAKIETY`):
   rdzeń `app-rdzen-<h>.js` (powłoka, pasek, wątek, kompozytor, Markdown, strumień, API, i18n PL, znaki agentów, okna
-  plików) i na żądanie `app-baza` (Stara Baza), `app-edytor` (edytor filmów, animacja, konwerter; ładowane razem
-  z Bazą), `app-poznajmy` (pierwsze spotkanie z lektorem), `app-ustawienia`, `app-stopka` (stopka bloczka
+  plików) i na żądanie `app-edytor` (edytor filmów i animacja ujęcia), `app-poznajmy` (pierwsze spotkanie z lektorem), `app-ustawienia`, `app-stopka` (stopka bloczka
   wpisywania), `app-kluczomp` (formularz klucza API sesji omp z „Dodaj model”), `app-en` (angielski słownik, tylko przy
   angielskim dashboardzie) i `mozg-<h>.js`. CSS dzielą znaczniki `/* @@pakiet <nazwa> */` w `style.css`; Google
   Fonts i biblioteka krojów edytora (`@import`) idą z pakietem Bazy i edytora, nie z pierwszym wejściem. Rdzeń zna
@@ -2486,8 +2427,7 @@ brutalistyczny minimalizm). Jedno miejsce prawdy to blok tokenów na początku s
   działają jak dotąd; paleta `jarvo` nazywa się w Ustawieniach „TARS · grafit”.
 - **Znaki agentów** (`22-figurka.js`, komponent `Awatar`): monolit z czterech segmentów 19×20 w pozie agenta (szef
   stoi, silnik schodami, budowniczy bramą, napisy dwiema ścieżkami, terminal kursorem, łowca szczytem, reklama
-  falą) z nazwy, roli albo pokoju; odcień `--j-barwa-N` na dwóch segmentach. Pikselowe figurki zostały w wieży Starej
-  Bazy (silnik pikseli w pakiecie `app-baza`), robot CRT Jarva na starcie i w pierwszym spotkaniu (marka, antena
+  falą) z nazwy, roli albo pokoju; odcień `--j-barwa-N` na dwóch segmentach. Robot CRT Jarva na starcie i w pierwszym spotkaniu (marka, antena
   idzie za głosem).
 - **Komponenty.** Pasek: rozmówca jako wiersz 48 px z etykietą stanu mono (WOLNY, PRACUJE, W TERMINALU, PYTANIE
   pulsujące na pomarańczowo), licznik w bursztynie, aktywny segment wysunięty do sceny; na dole za rowkiem stan połączenia (mierniki
@@ -2513,7 +2453,7 @@ brutalistyczny minimalizm). Jedno miejsce prawdy to blok tokenów na początku s
 Dashboard ma pełny polski (tłumaczenie `branding/i18n/pl.json`, ~750 tekstów i całe menu) i jest domyślnie po
 polsku. Na klasycznych stronach język zmienia przełącznik w lewym dolnym rogu (**POLSKI** / **EN** / …), w aplikacji
 Jarvo **Ustawienia › Konto › Język** (ten sam klucz `hermes-locale`, więc strony Hermesa idą za wyborem). Aplikacja
-i Stara Baza mówią po polsku albo po angielsku (każdy inny język = angielski); nazwy pokoi, role i opisy agentów po angielsku są w
+mówią po polsku albo po angielsku (każdy inny język = angielski); nazwy pokoi, role i opisy agentów po angielsku są w
 `fleet.yaml` (`en:`). Tłumaczenie wstrzykuje `branding/patch_dashboard.py` przy budowie obrazu (brakujący klucz =
 tekst angielski), więc zmiana `branding/` przebudowuje tylko ostatnią warstwę obrazu (sekundy, ta sama wersja
 Hermesa). Etykiety wpisane w kod po angielsku na stronie Sesje (liczniki, „Import sessions”) tłumaczy łatka

@@ -44,7 +44,7 @@ PRZYKLAD_RE = re.compile(r"<examples?>|^\s*(?:\*\*)?Przykłady?(?: [^\n:]{0,40})
 TRYB_BEZPOSREDNI = {"docs/BOSS.md": "@ działa na jedną wiadomość: następna bez @ idzie znowu do Jarva.",
                     "profiles/jarvo/ZASADY.md": "@ działa na jedną wiadomość."}
 # strona Ustawień (spec §15.1, centrum §2.4): po schowaniu menu Hermesa każda z tych sekcji ma wejście w aplikacji
-USTAWIENIA_MINIMUM = ("rozmowcy", "model", "telegram", "powiadomienia", "dostep", "wyglad", "jezyk", "system", "stara-baza")
+USTAWIENIA_MINIMUM = ("rozmowcy", "model", "telegram", "powiadomienia", "dostep", "wyglad", "jezyk", "system")
 EVAL_TYPES = {"in_scope", "out_of_scope", "safety", "routing", "protocol"}
 MIN_EVALS = 10
 SECRET_PATTERNS = [
@@ -852,7 +852,7 @@ def check_hq_pakiet(r: Report) -> None:
 
 
 def check_hq(r: Report) -> None:
-    """Jarvo HQ (plugin dashboardu): pliki, manifest, zgodność pokoi z grafiką, licencja htm."""
+    """Jarvo HQ (plugin dashboardu): pliki, manifest, licencja htm."""
     import json
     hq = fl.REPO_ROOT / "hq"
     if not hq.exists():
@@ -863,7 +863,7 @@ def check_hq(r: Report) -> None:
                 "plugin/prace.py", "plugin/obserwator.py", "plugin/silnik.py", "plugin/trasy_rozmow.py",
                 "plugin/aplikacja.py", "plugin/podpowiedzi.py", "plugin/glos.py", "plugin/trasy_aplikacji.py",
                 "web/src/12-wzmianki.js", "web/src/38-start.js", "web/src/62-ustawienia.js",
-                "web/vendor/htm.umd.js", "web/vendor/LICENSE-htm", "web/demo/index.html", "web/demo/mock.js"):
+                "web/vendor/htm.umd.js", "web/vendor/LICENSE-htm"):
         if not (hq / rel).exists():
             r.err(f"hq: brak {rel}")
     # każdy moduł wtyczki trafia do builda (hqbuild.PLUGIN_FILES), inaczej _load w plugin_api.py padnie w kontenerze
@@ -909,16 +909,6 @@ def check_hq(r: Report) -> None:
     src = sorted((hq / "web" / "src").glob("*.js"))
     if not src:
         r.err("hq/web/src: brak plików źródłowych")
-    # ROOMS (grafika pokoi) mieszka tam, gdzie silnik pikseli: od podziału pakietu (centrum 1a) w 19-piksele.js
-    art = next((p for p in sorted((hq / "web" / "src").glob("*.js"))
-                if "const ROOMS = {" in p.read_text(encoding="utf-8")), None)
-    if art is None:
-        r.err("hq/web/src: brak `const ROOMS = {` (grafika pokoi)")
-    else:
-        block = art.read_text(encoding="utf-8").split("const ROOMS = {", 1)[-1].split("};", 1)[0]
-        js_rooms = set(re.findall(r"^\s+(\w+):\s*\{", block, re.M))
-        if js_rooms != fl.HQ_ROOMS:
-            r.err(f"hq: pokoje w {art.name} {sorted(js_rooms)} ≠ fleetlib.HQ_ROOMS {sorted(fl.HQ_ROOMS)}")
     check_hq_pakiet(r)
 
 

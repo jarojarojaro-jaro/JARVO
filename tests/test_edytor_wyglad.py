@@ -16,20 +16,18 @@ SRC = ROOT / "hq" / "web" / "src"
 EDYTOR = ("45-edytor.js", "46-uwagi.js", "47-animacja.js")
 
 
-def test_kroj_edytora_w_pluginie_i_demo(tmp_path):
+def test_kroj_edytora_w_pluginie(tmp_path):
     """Inter (OFL) jedzie z licencją, a każdy url() z @font-face edytora wskazuje plik, który build kopiuje."""
     sys.path.insert(0, str(ROOT / "scripts"))
     import hqbuild
 
     dist = hqbuild.build_plugin(tmp_path / "jarvo-hq") / "dist"
-    demo = hqbuild.build_demo(tmp_path / "demo")
     css = (ROOT / "hq" / "web" / "style.css").read_text(encoding="utf-8")
     urls = re.findall(r'font-family: "Inter Jarvo";[^}]*?src: url\(([^)]+)\)', css)
     assert sorted(urls) == ["fonts/Inter-latin-ext.woff2", "fonts/Inter-latin.woff2"]
-    for base in (dist, demo):
-        for u in urls:
-            assert (base / u).stat().st_size > 40_000, (base, u)
-        assert "SIL Open Font License" in (base / "fonts" / "LICENSE-Inter.txt").read_text(encoding="utf-8")
+    for u in urls:
+        assert (dist / u).stat().st_size > 40_000, u
+    assert "SIL Open Font License" in (dist / "fonts" / "LICENSE-Inter.txt").read_text(encoding="utf-8")
     assert (dist / "fonts" / "fosfor.css").is_file()                       # kroje motywu Fosfor zostają obok
     # w pluginie style leżą pod /api/plugins/jarvo-hq/zasoby/ (loader): każdy względny url() ma wskazać plik z builda
     from posixpath import normpath

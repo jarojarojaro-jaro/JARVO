@@ -342,7 +342,7 @@ console.log(JSON.stringify(wynik));
 
 
 def test_inert_poza_korzeniem_aplikacji(tmp_path):
-    """Z data-jarvo-app wszystko poza korzeniem aplikacji (baner, nagłówek, stara Baza, nowe okna) dostaje inert, więc
+    """Z data-jarvo-app wszystko poza korzeniem aplikacji (baner, nagłówek, nowe okna) dostaje inert, więc
     Tab i czytnik ekranu zostają w aplikacji; bez data-jarvo-app atrybuty znikają, a cudzego inert skrypt nie rusza."""
     if not NODE:
         pytest.skip("brak node")

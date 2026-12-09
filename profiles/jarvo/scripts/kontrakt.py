@@ -24,7 +24,7 @@ from pathlib import Path
 
 SEKCJE = {"cel": "CEL", "kontekst": "KONTEKST", "wejścia": "WEJŚCIA", "wejscia": "WEJŚCIA", "dod": "DoD",
           "wyjścia": "WYJŚCIA", "wyjscia": "WYJŚCIA", "granice": "GRANICE"}
-# nagłówek sekcji jak w hq_core.parse_brief: „CEL:”, „**DoD:**”, „## WYJŚCIA:”, „- GRANICE:”
+# nagłówek sekcji: „CEL:”, „**DoD:**”, „## WYJŚCIA:”, „- GRANICE:”
 SEKCJA_RE = re.compile(r"^\s*(?:[-*#>]+\s*)?\**\s*(" + "|".join(SEKCJE) + r")\s*\**\s*:\**\s*(.*)$", re.I)
 PUNKT_RE = re.compile(r"^\s*(?:\d+[.)]|[-*•]|\[[ x]\])\s+\S")
 STANY = ("niespełniony", "niesprawdzony", "spełniony")

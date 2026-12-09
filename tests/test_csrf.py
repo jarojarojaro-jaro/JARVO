@@ -155,7 +155,7 @@ def test_kazda_trasa_zapisu_hq(monkeypatch):
     api = _api_hq(monkeypatch, e2e=False)
     zapis = _sprawdz_router(api, "jarvo-hq")
     sciezki = {t.path for t in zapis}
-    assert {"/chat/{name}/send", "/upload", "/konwerter", "/edit/save", "/update"} <= sciezki
+    assert {"/chat/{name}/send", "/upload", "/edit/save", "/update"} <= sciezki
     # Aktualizacje (raporty.py): znacznik przeczytanych Historii i oznaczenie kart Przeglądu dnia (gotowe, pominięte)
     assert {"/raporty/przeczytane", "/raporty/przeglad"} <= sciezki
     assert "/csrf-proba" not in sciezki            # trasa testowa tylko z JARVO_E2E=1
@@ -174,13 +174,13 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
     api = _api_hq(monkeypatch, e2e=False)
     get = {t.path for t in _trasy(api.router) if "GET" in t.methods}
     assert get == {
-        "/state", "/fleet", "/agent/{name}", "/task/{task_id}", "/file", "/edit/info", "/edit/maska", "/edit/media",
+        "/file", "/edit/info", "/edit/maska", "/edit/media",
         "/edit/dzwieki", "/edit/dzwiek-plik", "/edit/muzyka", "/edit/stamp", "/edit/srt", "/edit/speech",
         "/edit/kolor-looki",
         # podgląd pracy agenta na żywo (edytor.py): stat i listdir katalogu zadania, kanban.db mode=ro, pamięć w procesie
         "/edit/nazywo",
-        "/edit/proxy-file", "/edit/job/{jid}", "/anim/check", "/host", "/chat/{name}/history",
-        "/konwerter/cele", "/konwerter/job/{jid}", "/flota", "/health", "/update", "/zasoby/{nazwa:path}",
+        "/edit/proxy-file", "/edit/job/{jid}", "/host",
+        "/health", "/update", "/zasoby/{nazwa:path}",
         # rozmowy (trasy_rozmow.py): odczyt rozmowy.db i state.db profili tylko do odczytu; strumień trzyma
         # w pamięci procesu połączenie i jego subskrypcje
         "/rozmowy", "/rozmowy/{wid}", "/rozmowy/{wid}/os", "/rozmowy/{wid}/eksport", "/przebiegi/{pid}", "/strumien",
@@ -329,10 +329,9 @@ def test_wiedza_put_pamieci_403_bez_naglowka(tmp_path, monkeypatch):
 
 
 def test_front_wysyla_naglowek():
-    """Panel HQ (fetch i XHR wysyłki pliku) i zakładka Wiedza wysyłają X-Jarvo-Request: 1."""
+    """Panel HQ i zakładka Wiedza wysyłają X-Jarvo-Request: 1."""
     api_js = (REPO / "hq" / "web" / "src" / "10-api.js").read_text(encoding="utf-8")
     assert '"X-Jarvo-Request": "1"' in api_js
     assert api_js.count("SDK.fetchJSON(") == 1           # tylko w jsonFetch: każde zapytanie JSON z nagłówkiem
-    assert "authHeaders(" in api_js.split("new XMLHttpRequest", 1)[1].split("xhr.send", 1)[0]   # wysyłka pliku (XHR)
     wiedza_js = (REPO / "wiedza" / "web" / "src" / "00-base.js").read_text(encoding="utf-8")
     assert '"X-Jarvo-Request": "1"' in wiedza_js

@@ -86,9 +86,9 @@ def sub_exact(files, wzor: str, zamiana: str, ile: int, nazwa: str, gotowe: str 
 
 # Krytyczny CSS powłoki (<style id="jarvo-powloka"> w index.html). Selektory chowanych elementów pochodzą
 # z powloka.json („css”), reszta jest stała. Trzy atrybuty <html>: data-jarvo-wstepnie (zasłona startowa,
-# skrypt powłoki), data-jarvo-app (powłoka Hermesa ukryta, aplikacja w wersji ≥ 2), data-jarvo-gotowe (zasłona znika).
+# skrypt powłoki), data-jarvo-app (powłoka Hermesa ukryta przez aplikację), data-jarvo-gotowe (zasłona znika).
 # Zasłona ma tło aktywnego motywu dashboardu (--background-base z bootstrapu motywu Hermesa w <head>), nie motywu
-# systemu: stara Baza i menu Hermesa rysują się w motywie dashboardu, więc start nie błyska innym kolorem.
+# systemu: menu Hermesa rysuje się w motywie dashboardu, więc start nie błyska innym kolorem.
 POWLOKA_CSS = """@@APP@@ { display: none !important; }
 html[data-jarvo-app], html[data-jarvo-app] body { overflow: hidden; background: #111113; }
 @media (prefers-color-scheme: light) { html[data-jarvo-app], html[data-jarvo-app] body { background: #FBFBFA; } }

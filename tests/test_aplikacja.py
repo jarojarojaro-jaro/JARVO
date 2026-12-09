@@ -362,7 +362,7 @@ class SwiatApl(T.Swiat):
                               api_base="http://x", zdrowie=lambda _u: True, rutyny=lambda: self.rutyny_dzialaja,
                               watki_z_odpowiedzia=lambda **kw: self.sil.db.watki_z_odpowiedzia(**kw))
         self.nawyki = PD.Nawyki(self.jarvo / "state" / "nawyki.db")
-        self.pytania: list = []                            # decyzje Starej Bazy (hq_core.build_state → decisions)
+        self.pytania: list = []                            # decyzje z tablicy (hq_core.decisions)
         m = SimpleNamespace(**vars(T.M), aplikacja=A, podpowiedzi=PD, glos=G, mozg=MZ)
         self.wywolania: list[list[str]] = []
         self.lektor_dziala = True

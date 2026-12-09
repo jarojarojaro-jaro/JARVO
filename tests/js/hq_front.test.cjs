@@ -146,7 +146,7 @@ test("Trasa.zbuduj: w obie strony", () => {
   for (const t of [{ widok: "start" }, { widok: "watek", watek: W }, { widok: "watek", watek: W, pozycja: "x_1" },
     { widok: "nowa", agent: "jarvo-web" }, { widok: "sesja", profil: "jarvo", sesja: "s1" },
     { widok: "ustawienia", sekcja: "model", pod: "modele" }, { widok: "rozmowca", rozmowca: "s:omp-1" }, { widok: "mozg" },
-    { widok: "watek", watek: W, n: "konwerter", p: "a b.png" }]) {
+    { widok: "watek", watek: W, n: "edytor", p: "a b.mp4" }]) {
     eq(Trasa.parsuj(Trasa.zbuduj(t)), t);
   }
   assert.strictEqual(Trasa.zbuduj({ widok: "start" }), "#/");
@@ -225,7 +225,7 @@ test("plytko", () => {
 test("stanPoczatkowy: kształt sklepu", () => {
   eq(Object.keys(stanPoczatkowy()).sort(), ["adresaci", "agenci", "aktualizacja", "apl_ramki", "aplikacje", "blad_aplikacji", "decyzje", "dostep", "funkcje", "gotowe",
     "gotowosc", "inne_otwarte", "karty", "kolejnosc", "lista", "okno_aktualizacji", "os", "pasek", "podglad", "podpowiedzi", "podzial", "poznanie", "przebiegi", "pytanie", "raporty", "rozmowcy", "silnik",
-    "stara_baza", "strumien", "szkice", "toasty", "ustawienia", "watki", "wersja", "wysylane"]);
+    "strumien", "szkice", "toasty", "ustawienia", "watki", "wersja", "wysylane"]);
   eq(stanPoczatkowy().lista.filtr, "rozmowy");
   eq(stanPoczatkowy().ustawienia.motyw, "ciemny");          // motyw TARS: ciemny domyślnie
   eq(Motyw.WYBORY, ["ciemny", "jasny", "system"]);
@@ -1258,17 +1258,14 @@ test("Bezwladnosc: otwarte okno nigdy nie usypia samego siebie (20.11: X i Anulu
   Bezwladnosc.okno(wWidoku, false);
   assert.ok(spi(glowna));
   Bezwladnosc.pasek(false);
-  Bezwladnosc.warstwa(true);
-  assert.ok(spi(uklad));
-  Bezwladnosc.warstwa(false);
   assert.ok(!spi(uklad) && !spi(glowna));
 });
 test("WERSJA_PAKIETU: skrót rdzenia app-rdzen-<12 hex>.js (20.11: „Wersja Jarva” = „—”)", () => {
   const blok = /const WERSJA_PAKIETU = \(\(\) => \{[\s\S]*?\}\)\(\);/.exec(fs.readFileSync(path.join(SRC, "11-strumien.js"), "utf8"))[0];
   const wersja = (src) => vm.runInContext(`${blok}\nWERSJA_PAKIETU`, vm.createContext({ document: { currentScript: { src } } }));
   assert.strictEqual(wersja("http://127.0.0.1:9119/dashboard-plugins/jarvo-hq/dist/zasoby/app-rdzen-3e6309e88d82.js"), "3e6309e88d82");
-  assert.strictEqual(wersja("/api/plugins/jarvo-hq/zasoby/app-0123456789ab.js"), "0123456789ab");   // pełny pakiet (demo)
-  assert.strictEqual(wersja("/api/plugins/jarvo-hq/zasoby/app-baza-6c89e67a1ab9.js"), null);
+  assert.strictEqual(wersja("/api/plugins/jarvo-hq/zasoby/app-0123456789ab.js"), "0123456789ab");   // pełny pakiet
+  assert.strictEqual(wersja("/api/plugins/jarvo-hq/zasoby/app-edytor-6c89e67a1ab9.js"), null);
 });
 
 // ------------------------------------------------------------------------------------------------ Mózg (63-mozg.js)

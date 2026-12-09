@@ -38,12 +38,12 @@
     p = b + "/jarvo";
   }
   if (!emb && naJarvo(p)) {
-    d.setAttribute("data-jarvo-wstepnie", "");       // tylko zasłona; powłokę chowa dopiero aplikacja (wersja ≥ 2)
+    d.setAttribute("data-jarvo-wstepnie", "");       // tylko zasłona; powłokę chowa dopiero aplikacja
     setTimeout(function () {                          // bezpiecznik: bez gotowego widoku po 8 s wraca powłoka Hermesa
       if (!d.hasAttribute("data-jarvo-gotowe")) { d.removeAttribute("data-jarvo-wstepnie"); d.removeAttribute("data-jarvo-app"); }
     }, 8000);
   }
-  // Aplikacja (wersja ≥ 2) ustawia data-jarvo-app i ma korzeń z atrybutem data-jarvo-korzen. Wszystko poza korzeniem
+  // Aplikacja ustawia data-jarvo-app i ma korzeń z atrybutem data-jarvo-korzen. Wszystko poza korzeniem
   // (powłoka i banery Hermesa pod warstwą aplikacji, okna dokładane obok) dostaje wtedy inert: Tab i czytnik ekranu
   // zostają w aplikacji. Bez data-jarvo-app atrybuty znikają; cudzego inert nie ruszamy.
   var uspione = [], straz = window.MutationObserver ? new MutationObserver(uspij) : null;

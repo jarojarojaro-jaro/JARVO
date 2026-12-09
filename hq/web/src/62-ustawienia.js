@@ -2,8 +2,8 @@
 // Ctrl/⌘+, i pozycją pod rozmówcami. Sekcje: Rozmówcy (kafle; z Telegramem także lustro), Model (Klucze i Modele jako
 // osadzone strony Hermesa), Użycie (konta modeli i ich limity), Telegram (tematy, tylko odczyt; sekcja tylko przy
 // włączonym Telegramie), Powiadomienia, Dostęp (panel w sieci, tylko odczyt), Wygląd (motyw i palety Fosforu), Język,
-// Zespół, Eksport (rozmowy do pobrania), System (aktualizacja, wylogowanie, klasyczny panel, wersja, skróty) i Stara
-// Baza. Szeroko: nawigacja z lewej i treść; na telefonie (390 px) lista sekcji, potem sekcja z „Wróć”.
+// Zespół, Eksport (rozmowy do pobrania) i System (aktualizacja, wylogowanie, klasyczny panel, wersja, skróty).
+// Szeroko: nawigacja z lewej i treść; na telefonie (390 px) lista sekcji, potem sekcja z „Wróć”.
 
 /* === Teksty Ustawień w obu językach z pakietem „ustawienia” (28.11: poza rdzeniem, budżet gzip) === */
 Object.assign(SLOWNIK.pl, {
@@ -20,7 +20,6 @@ Object.assign(SLOWNIK.pl, {
   "ust.jezyk": "Język", "ust.jezyk_opis": "Język panelu i klasycznych stron.",
   "ust.zespol": "Zespół", "ust.zespol_opis": "Kto co robi i jak pisać do agenta wprost.",
   "ust.system": "System", "ust.system_opis": "Aktualizacja, konto, klasyczny panel, wersja i skróty.",
-  "ust.stara-baza": "Stara Baza", "ust.stara-baza_opis": "Dawny widok bazy z pokojami agentów, na cały ekran.",
   "ust.zaplecze_omp": "terminal (omp)", "ust.zaplecze_hermes": "Hermes",
   "ust.temat_jest": "temat w Telegramie ✓", "ust.temat_brak": "bez tematu w Telegramie",
   "ust.lustro": "Lustro", "ust.lustro_dla": "Lustro do Telegrama: {nazwa}",
@@ -71,7 +70,6 @@ Object.assign(SLOWNIK.en, {
   "ust.jezyk": "Language", "ust.jezyk_opis": "Language of the panel and the classic pages.",
   "ust.zespol": "Team", "ust.zespol_opis": "Who does what and how to write to an agent directly.",
   "ust.system": "System", "ust.system_opis": "Update, account, classic panel, version and shortcuts.",
-  "ust.stara-baza": "Old Base", "ust.stara-baza_opis": "The former base view with agent rooms, full screen.",
   "ust.zaplecze_omp": "terminal (omp)", "ust.zaplecze_hermes": "Hermes",
   "ust.temat_jest": "Telegram topic ✓", "ust.temat_brak": "no Telegram topic",
   "ust.lustro": "Mirror", "ust.lustro_dla": "Mirror to Telegram: {nazwa}",
@@ -122,8 +120,6 @@ const SEKCJE_USTAWIEN = [
   { id: "zespol", ikona: "users" },
   { id: "eksport", ikona: "dl" },
   { id: "system", ikona: "wrench" },
-  { oddzielnik: true },
-  { id: "stara-baza", ikona: "monitor" },
 ];
 // palety Fosforu z branding/fosfor/palettes.yaml (test pilnuje zgodności); kolory dają zmienne --j-* w style.css
 const PALETY = [
@@ -538,11 +534,6 @@ function SekcjaEksport() {
     <p class="j-sz-uwaga" role="status">${T(pusto ? "eks.nic" : "eks.wynik")}</p>`;
 }
 
-function SekcjaStaraBaza() {
-  return html`<${Naglowek} id="stara-baza"/>
-    <div class="j-sz-akcje"><${Przycisk} rodzaj="mocny" onClick=${() => sklep.ustaw({ stara_baza: true })}>${T("szuflada.stara_baza_otworz")}</${Przycisk}></div>`;
-}
-
 function Ustawienia({ trasa }) {
   const tg = useSklep(maTelegram);
   const sekcje = SEKCJE_USTAWIEN.filter((s) => s.id !== "telegram" || tg);
@@ -578,7 +569,6 @@ function Ustawienia({ trasa }) {
     zespol: html`<${SekcjaZespol}/>`,
     eksport: html`<${SekcjaEksport}/>`,
     system: html`<${SekcjaSystem}/>`,
-    "stara-baza": html`<${SekcjaStaraBaza}/>`,
   }[aktywna];
   const tytul = T("szuflada.tytul");
   return html`<section class=${cx("j-ust", osadzona && "is-szeroka")} data-widok=${sekcja ? "sekcja" : "lista"} data-region="ustawienia" aria-label=${tytul} onKeyDown=${esc}>
@@ -586,9 +576,9 @@ function Ustawienia({ trasa }) {
       <${Przycisk} rodzaj="cichy" ikona="x" etykieta=${T("ui.zamknij")} klasa="j-na-telefonie" onClick=${wyjdz}/>
     </${NaglowekWidoku}>
     <nav class="j-sz-nav" aria-label=${tytul} onKeyDown=${klawisz}>
-      ${sekcje.map((s, i) => (s.oddzielnik ? html`<div key=${i} class="j-sz-sep"></div>` : html`<button type="button"
+      ${sekcje.map((s) => html`<button type="button"
         key=${s.id} class="j-sz-p" data-sekcja=${s.id} aria-current=${s.id === aktywna ? "true" : undefined} data-fokus=${s.id === aktywna ? "" : undefined}
-        onClick=${() => wejdz(s.id)}><${Ikona} n=${s.ikona}/><span>${T(`ust.${s.id}`)}</span><${Ikona} n="right" r=${16} klasa="j-sz-dalej"/></button>`))}
+        onClick=${() => wejdz(s.id)}><${Ikona} n=${s.ikona}/><span>${T(`ust.${s.id}`)}</span><${Ikona} n="right" r=${16} klasa="j-sz-dalej"/></button>`)}
     </nav>
     <div class="j-sz-glowna">
       <div class="j-sz-mgora j-na-telefonie"><button type="button" class="j-sz-wroc" onClick=${wroc}>

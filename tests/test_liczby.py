@@ -11,7 +11,6 @@ import pytest
 from conftest import load_script
 
 liczby = load_script("profiles/jarvo/scripts/liczby.py", "jarvo_liczby_test")
-core = load_script("hq/plugin/hq_core.py", "jarvo_hq_core_liczby_test")
 
 NOW = 1_800_000_000.0
 D = 86400
@@ -95,17 +94,6 @@ def test_eskalacje_awarie_cisza_tokeny(tmp_path):
     # znane braki (16.11): powód odesłania przypisany wykonawcy z recenzji, spacje sklejone; dla karty bez recenzji nic
     assert w["braki"] == {"jarvo-web": ["Runda 1: brak zrzutu 375 px"]}
     assert any("znane braki jarvo-web" in ln and "brak zrzutu 375 px" in ln for ln in liczby.opis(w))
-
-
-def test_hq_liczy_tak_samo_jak_przeglad_tygodnia(tmp_path):
-    """HQ widzi poprawkę sprzed 7 dni (wcześniej liczył tylko zdarzenia z okna i kartę bez recenzji jako przyjętą)."""
-    board = core.read_board(dane(tmp_path) / "kanban.db", NOW)
-    assert core.agent_stats("jarvo-web", board, NOW) == {"done_7d": 1, "first_pass_7d": 0, "changes_7d": 1}
-    assert core.agent_stats("jarvo-lowca", board, NOW) == {"done_7d": 1, "first_pass_7d": 0, "changes_7d": 0}
-    w = liczby.policz(tmp_path, NOW, 7)
-    for a in ("jarvo-web", "jarvo-sherlock", "jarvo-lowca"):
-        s = core.agent_stats(a, board, NOW)
-        assert (s["done_7d"], s["first_pass_7d"]) == (w["jakosc"][a]["done"], w["jakosc"][a]["first_pass"])
 
 
 def test_brak_tablicy_i_cli(tmp_path, capsys):

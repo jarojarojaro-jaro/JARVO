@@ -2,7 +2,7 @@
 
 - `GET /app`: start aplikacji jednym zapytaniem: wersja paczki, stan silnika, agenci (jak `GET /agenci`), właściciel
   z USER.md, gotowość (model, brama, profil właściciela; same nazwy i wartości logiczne, aplikacja.py), limity
-  wysyłki, funkcje instalacji, liczba pytań zespołu (decyzje Starej Bazy), stan aktualizacji (jak `GET /update`),
+  wysyłki, funkcje instalacji, liczba pytań zespołu (decyzje z tablicy), stan aktualizacji (jak `GET /update`),
   licznik kanału Aktualizacje `raporty` {nieprzeczytane, przeczytane_do} (raporty.py), aplikacje agentów `aplikacje`
   [{agent, nazwa, nazwa_en, ikona, akcent, strona, strona_wersja?}] (aplikacje_agentow.py)
   i korzeń danych `katalog_danych` (ścieżki floty w tekście: /opt/data albo korzeń instalacji natywnej).
@@ -73,7 +73,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
            aplikacje: Callable[[], list] | None = None, lokalne=None,
            log: Callable[[str], None] | None = None) -> list[str]:
     """Rejestruje trasy startu. `trasy`: moduł trasy_rozmow (BladTrasy, blad, czytaj_cialo, _Model, ODCZYT_ZRODLA).
-    `decyzje`: pytania zespołu ze Starej Bazy (hq_core.build_state → decisions). Języka nie podajemy: wybiera go
+    `decyzje`: pytania zespołu (hq_core.decisions). Języka nie podajemy: wybiera go
     przełącznik dashboardu w przeglądarce (localStorage), serwer go nie zna. `glos`: lektor aplikacji (glos.Glos);
     None = trasy głosu odpowiadają 503 `brak_glosu`. `mozg`: {home, flota (wywołanie → fleet.json), stan, build_json,
     rozdaj, status} dla tras mózgu; None = 503 `brak_mozgu`. `dostep`: panel w sieci (siec.dostep, Ustawienia ›

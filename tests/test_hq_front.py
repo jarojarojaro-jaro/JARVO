@@ -17,7 +17,7 @@ CSS = (REPO / "hq" / "web" / "style.css").read_text(encoding="utf-8")
 NODE = shutil.which("node")
 validate = load_script("scripts/validate.py", "jarvo_test_validate_front")
 
-# pliki aplikacji (wersja 2); stara Baza i edytor zostają w 00–89
+# pliki aplikacji; edytor i pakiety na żądanie zostają w 00–89
 APLIKACJA = ("02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "11-strumien.js", "12-wzmianki.js",
              "13-markdown.js", "14-czas.js", "15-os.js", "16-akcje.js", "17-aplikacje-pamiec.js", "20-ui.js", "21-ikony.js", "30-pasek.js", "31-watek.js",
              "32-wiadomosc.js", "33-komendy.js", "33-kompozytor.js", "34-pliki.js", "38-start.js", "62-ustawienia.js", "90-app.js", "22-figurka.js",
@@ -44,13 +44,13 @@ def test_nazwy_globalne_jednoznaczne():
         for n in validate.nazwy_globalne_js(f.read_text(encoding="utf-8")):
             assert n not in gdzie, f"{n}: {f.name} i {gdzie[n]}"
             gdzie[n] = f.name
-    for n in ("AppJarvo", "StaraBaza", "sklep", "Trasa", "T", "Skroty", "Motyw", "Strumien", "Czas", "Os", "akcje",
+    for n in ("AppJarvo", "sklep", "Trasa", "T", "Skroty", "Motyw", "Strumien", "Czas", "Os", "akcje",
               "Ikona", "Pasek", "Ustawienia", "BladApi"):
         assert n in gdzie, n
 
 
 def test_bez_innerhtml():
-    for f in APLIKACJA + ("10-api.js", "89-baza.js"):
+    for f in APLIKACJA + ("10-api.js",):
         t = _tekst(f)
         assert "innerHTML" not in t and "dangerouslySetInnerHTML" not in t and "outerHTML" not in t, f
 
@@ -174,7 +174,7 @@ def test_kontrast_tokenow(motyw):
 def test_klasy_aplikacji_maja_style():
     zdefiniowane = set(re.findall(r"\.(j-[a-z0-9-]+)", CSS))
     uzyte = set()
-    for f in APLIKACJA + ("89-baza.js",):
+    for f in APLIKACJA:
         for napis in re.findall(r"\"([^\"\n]*)\"|`([^`]*)`", _tekst(f)):
             for s in napis:
                 uzyte |= {k for k in re.findall(r"(?<![\w-])(j-[a-z0-9]+(?:-[a-z0-9]+)*)(?![\w$-])", s)}
@@ -228,7 +228,7 @@ def test_pakiet_sklejony_ma_poprawna_skladnie(tmp_path):
     plik.write_text(hqbuild.bundle_js(), encoding="utf-8")
     r = subprocess.run([NODE, "--check", str(plik)], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
-    assert 'window.__JARVO_APP__ = { App: AppJarvo, get StaraBaza() { return Zasoby.wez("StaraBaza"); }, wersja: 2 };' in plik.read_text(encoding="utf-8")
+    assert 'window.__JARVO_APP__ = { App: AppJarvo };' in plik.read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------- panel bez logowania (docs/NATYWNIE.md W11, I11)

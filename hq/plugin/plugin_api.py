@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -91,118 +92,6 @@ def _agent(name: str) -> dict:
     if not a:
         raise HTTPException(404, f"Nie ma agenta {name!r} we flocie")
     return a
-
-
-def _state_db(profile: str) -> Path:
-    return HOME / "profiles" / profile / "state.db"
-
-
-def _board(now: float) -> dict:
-    # karty misji z INDEX.md czytamy zawsze, także zakończone dawno (postęp misji); TTL krótszy niż odpytywanie
-    # Centrali (3 s), ale wspólny z panelem agenta (2,5 s), więc oba widoki naraz czytają tablicę raz
-    def read():
-        mission_ids = [c for m in core.parse_missions(_index_md()) for c in m["cards"]]
-        return core.read_board(HOME / "kanban.db", now, extra_ids=mission_ids)
-    return _cached("board", 2.5, read)
-
-
-def _index_md() -> str:
-    def read():
-        try:
-            return core.MISSIONS_INDEX.read_text(encoding="utf-8")
-        except OSError:
-            return ""
-    return _cached("index", 2.0, read)
-
-
-def _current_tool(task: dict) -> dict | None:
-    """Ostatnie wywołanie narzędzia pracownika karty (z jego sesji w state.db profilu)."""
-    worker = task.get("worker") or task.get("assignee")
-    if not worker:
-        return None
-    sid, since = core.worker_session(task)
-    _, msgs = core.read_session_messages(_state_db(worker), sid, since, limit=12)
-    items = [i for i in core.activity_from_messages(msgs) if i["kind"] == "tool"]
-    return items[-1] if items else None
-
-
-# --------------------------------------------------------------------------- stan
-
-@router.get("/state")
-async def state():
-    now = time.time()
-    board = await asyncio.to_thread(_board, now)
-    running = [t for t in board["tasks"] if t.get("status") == "running"
-               or (t.get("status") == "review" and t.get("worker") and t["worker"] != t.get("assignee"))]
-    activity = {}
-    for t in running[:12]:
-        activity[t["id"]] = await asyncio.to_thread(
-            _cached, f"tool:{t['id']}", 2.0, lambda t=t: _current_tool(t))
-    st = core.build_state(_fleet(), board, _index_md(), now, activity)
-    # wyniki misji: pliki z katalogu misji (najpierw out/), żeby efekt pracy był widać od razu w Centrali
-    missions_dir = core.MISSIONS_INDEX.parent
-    for m in st.get("missions", []):
-        if m.get("done"):
-            m["outputs"] = await asyncio.to_thread(
-                _cached, f"mout:{m['id']}", 10.0,
-                lambda m=m: core.list_outputs([missions_dir / m["id"]], core.Roots(), limit=8))
-    return st
-
-
-@router.get("/fleet")
-async def fleet():
-    return {"agents": _fleet()}
-
-
-@router.get("/agent/{name}")
-async def agent(name: str):
-    a = _agent(name)
-    now = time.time()
-    board = await asyncio.to_thread(_board, now)
-    tasks = board["tasks"]
-    orchestrator = next((x["name"] for x in _fleet() if x.get("kind") == "orchestrator"), "jarvo")
-    cards = core.agent_cards(name, tasks, orchestrator)
-    status = core.derive_status(name, cards, now)
-
-    activity, session_id = [], None
-    live = cards["running"][:1]
-    if live:
-        t = live[0]
-        sid, since = core.worker_session(t)
-        session_id, msgs = await asyncio.to_thread(core.read_session_messages, _state_db(name), sid, since, 160)
-        activity = core.activity_from_messages(msgs)
-
-    dirs = []
-    for t in cards["running"] + cards["review"] + cards["blocked"] + cards["done"][:8]:
-        if t.get("workspace_path"):
-            dirs.append(Path(t["workspace_path"]))
-    dirs.append(core.JARVO_DIR / "workspaces" / name)
-    # panel odpytuje co 2,5 s, a przejście katalogów roboczych to ~0,1 s: wyniki agenta odświeżane co 10 s (jak misji)
-    outputs = await asyncio.to_thread(_cached, f"aout:{name}", 10.0, lambda: core.list_outputs(dirs, ROOTS))
-
-    def brief(lst, n=20):
-        return [core.card_brief(t) for t in lst[:n]]
-
-    return {
-        "agent": {**a, **status},
-        "cards": {k: brief(v) for k, v in cards.items()},
-        "activity": activity, "session_id": session_id,
-        "outputs": outputs,
-        "stats": core.agent_stats(name, board, now),
-        "evals": await asyncio.to_thread(_cached, f"evals:{name}", 30.0, lambda: core.eval_trend(name)),
-        "ts": now,
-    }
-
-
-@router.get("/task/{task_id}")
-async def task(task_id: str):
-    t = await asyncio.to_thread(core.read_task_detail, HOME / "kanban.db", task_id)
-    if not t:
-        raise HTTPException(404, "Nie ma takiej karty")
-    t["brief"] = core.parse_brief(t.get("body"))
-    t["expected"] = core.expected_outputs(t["brief"].get("wyjscia"))
-    t["outputs"] = await asyncio.to_thread(core.task_outputs, t, ROOTS)
-    return t
 
 
 @router.get("/file")
@@ -1661,11 +1550,6 @@ def _preview_handler():
             # mostek podglądu animacji (HQ ↔ strona przez postMessage) i wspólne biblioteki animacji (three, gsap)
             if path == "/_jarvo/most.js":
                 return self._static(anim.MOST_JS.encode(), "text/javascript; charset=utf-8", body)
-            if path == "/_jarvo/flota.html":                # Centrala → Jak działa usługa (figura floty)
-                try:
-                    return self._static(flota_strona(), "text/html; charset=utf-8", body, csp=PREVIEW_CSP)
-                except Exception as exc:  # brak iso.py albo zły fleet.json: opis zamiast zerwanego połączenia
-                    return self._fail(503, f"Figura floty niedostępna: {exc}")
             if path.startswith("/_lib/"):
                 lib = core.lib_file(path[len("/_lib/"):])
                 if lib is None:
@@ -1756,11 +1640,6 @@ async def site(request: Request):
 
 
 # ------------------------------------------- animacja HTML: podgląd na żywo i parametry (animacja.py)
-@router.get("/anim/check")
-async def anim_check(path: str):
-    """Czy plik HTML to animacja z kontraktem (przycisk „◐ Animacja” przy plikach z linków w czacie)."""
-    p = core.safe_path(path, ROOTS)
-    return {"anim": bool(p) and await asyncio.to_thread(anim.to_animacja, p)}
 
 
 @router.post("/anim/info")
@@ -1781,23 +1660,9 @@ async def anim_info(request: Request):
             "parametry": await asyncio.to_thread(anim.wczytaj, p), "pomiar": await asyncio.to_thread(anim.pomiar, p)}
 
 
-@router.post("/anim/params")
-async def anim_params(request: Request):
-    """Nowe wartości parametrów → parametry.json obok strony (tylko pola ze schematu, typy sprawdzone)."""
-    body = await request.json()
-    p = core.safe_path(str(body.get("path") or ""), ROOTS)
-    if p is None or not (p.parent / anim.PARAMETRY).is_file():
-        raise HTTPException(404, "Brak parametry.json obok animacji")
-    try:
-        pola = await asyncio.to_thread(anim.zapisz, p, body.get("wartosci"))
-    except anim.ParamError as e:
-        raise HTTPException(400, str(e))
-    return {"ok": True, "pola": pola, "pomiar": await asyncio.to_thread(anim.pomiar, p)}
-
-
 # ------------------------------------------- ekran telefonu testowego (Redroid + ws-scrcpy) na :9122
 # ws-scrcpy nie ma logowania, więc siedzi tylko w sieci floty; tu jest jedyne wejście do niego. Link z tokenem
-# (wspólny plik linków, ważny 12 h) wydaje zalogowany dashboard albo agent (scripts/jarvo_link.py --android).
+# (wspólny plik linków, ważny 12 h) wydaje agent (scripts/jarvo_link.py --android).
 # Wejście na /<token>/ zamienia token na ciasteczko HttpOnly i przekierowuje na /, bo ws-scrcpy ładuje pliki
 # i otwiera WebSockety od korzenia. Każde żądanie bez ważnego ciasteczka dostaje 403. Zwykłe żądania idą
 # z `Connection: close`, więc każde kolejne przechodzi kontrolę od nowa; WebSocket po kontroli to czysty strumień.
@@ -1952,27 +1817,6 @@ except Exception as _exc:
     _screen.error = str(_exc)
 
 
-def _screen_online() -> bool:
-    import socket
-
-    try:
-        socket.create_connection(_screen_upstream(), timeout=1.5).close()
-        return True
-    except OSError:
-        return False
-
-
-@router.post("/android")
-async def android_screen():
-    """Link do ekranu telefonu testowego: {port, path}; przeglądarka składa host jak przy „Odpal”."""
-    if not getattr(_screen, "server", None):
-        raise HTTPException(503, f"Proxy ekranu telefonu nie działa: {_screen.error or 'serwer nie wystartował'}")
-    if not await asyncio.to_thread(_screen_online):
-        raise HTTPException(503, "Telefon testowy jest wyłączony. Włącz go na serwerze: jarvo android on.")
-    token = await asyncio.to_thread(core.link_for, core.LINKS_FILE, SCREEN_ROOT, time.time(), core.SCREEN_TTL)
-    return {"port": getattr(_screen, "port", None) or SCREEN_PORT, "path": f"/{token}/"}
-
-
 # ------------------------------------------------------ „Pokaż w folderze”
 # Natywnie (W13) folder otwiera sam dashboard: Eksplorator z zaznaczonym plikiem (Windows), Finder (`open -R`, macOS),
 # menedżer plików z katalogiem (`xdg-open`, Linux z pulpitem); ścieżka po safe_path, program bez powłoki.
@@ -2023,15 +1867,14 @@ async def reveal(request: Request):
 @router.get("/host")
 async def host_info():
     """Co umie host: otwieranie folderów (natywnie sam dashboard, w kontenerze pomocnik w WSL), ścieżka danych po
-    stronie Windows, port podglądu, telefon testowy (włączony profil android i działające proxy ekranu), korzeń
-    danych (`katalog_danych`, z „/”: przeglądarka rozpoznaje po nim ścieżki floty w tekście, 07-sciezki.js)."""
+    stronie Windows, port podglądu, korzeń danych (`katalog_danych`, z „/”: przeglądarka rozpoznaje po nim ścieżki
+    floty w tekście, 07-sciezki.js)."""
     st = _update_state()
     h = st.get("host") or {}
-    android = bool(getattr(_screen, "server", None)) and await asyncio.to_thread(_screen_online)
     folder = core.polecenie_folderu(HOME) is not None if NATYWNIE else bool(st.get("online") and h.get("explorer"))
     return {"explorer": folder, "data_win": h.get("data_win"),
             "data_host": h.get("data_host"), "preview": bool(getattr(_preview, "server", None)),
-            "preview_port": _port_podgladu(), "android": android, "katalog_danych": sciezki.jako_tekst(HOME)}
+            "preview_port": _port_podgladu(), "katalog_danych": sciezki.jako_tekst(HOME)}
 
 
 # --------------------------------------------------------------------------- REACTOR (Kernel i model Local AI)
@@ -2130,58 +1973,6 @@ def _api_error(r: httpx.Response, name: str) -> str:
     except ValueError:
         detail = r.text[:200]
     return f"Gateway ({r.status_code}): {detail}"
-
-
-@router.get("/chat/{name}/history")
-async def chat_history(name: str, limit: int = 60):
-    _agent(name)
-    sid = _sessions().get(name)
-    if not sid:
-        return {"session_id": None, "messages": []}
-    base, key = _api_target(name)
-    async with httpx.AsyncClient(timeout=15) as client:
-        try:
-            # 500 = maksimum gatewaya: jedna tura z narzędziami to kilkadziesiąt wpisów, a w dymkach
-            # pokazujemy tylko wypowiedzi (ostatnie `limit`), więc bierzemy z zapasem
-            r = await client.get(f"{base}/api/sessions/{sid}/messages",
-                                 params={"limit": 500, "order": "latest"},
-                                 headers={"Authorization": f"Bearer {key}"})
-        except httpx.HTTPError as exc:
-            return JSONResponse({"session_id": sid, "messages": [], "error": f"Gateway niedostępny: {exc}"}, 503)
-    if r.status_code == 404:
-        return {"session_id": None, "messages": []}
-    if r.status_code >= 300:
-        return JSONResponse({"session_id": sid, "messages": [], "error": _api_error(r, name)}, 502)
-    return {"session_id": sid, "messages": chat_messages(r.json().get("data", []))[-max(1, min(limit, 200)):]}
-
-
-def chat_messages(raw: list[dict]) -> list[dict]:
-    """Historia do dymków czatu: wypowiedzi użytkownika i agenta + skrót użytych narzędzi."""
-    out: list[dict] = []
-    for m in raw:
-        role, content = m.get("role"), m.get("content")
-        if m.get("display_kind") == "hidden":
-            continue
-        if role == "user":
-            text = core.user_text(content)
-            if text:
-                out.append({"role": "user", "text": text, "ts": m.get("timestamp")})
-        elif role == "assistant":
-            calls = m.get("tool_calls")
-            if isinstance(calls, str):
-                try:
-                    calls = json.loads(calls)
-                except ValueError:
-                    calls = []
-            tools = [core.tool_label((c.get("function") or {}).get("name"), (c.get("function") or {}).get("arguments"))
-                     for c in calls or []]
-            text = content if isinstance(content, str) else ""
-            if out and out[-1]["role"] == "assistant" and not out[-1]["text"]:
-                out[-1]["tools"] += tools
-                out[-1]["text"] = text
-            elif text or tools:
-                out.append({"role": "assistant", "text": text, "tools": tools, "ts": m.get("timestamp")})
-    return out
 
 
 _chat_runs: set = set()
@@ -2312,234 +2103,6 @@ async def _przyjmij(request: Request, limit: int) -> dict:
 async def upload(request: Request):
     """Plik z czatu HQ (wklejony, przeciągnięty, z 📎) → inbox; limit jak dla załącznika rozmowy."""
     return await _przyjmij(request, core.UPLOAD_MAX)
-
-
-# ------------------------------------------------------------------ konwerter plików (Centrala)
-# Ten sam konwertuj.py co wspólny skill floty `konwersja-plikow` (hqbuild kopiuje go obok; w repo czytany
-# z shared/skills). Plik z HQ → inbox (do 2 GB), wynik w inbox/<data>/konwerter/, pobranie przez /file?download.
-# Zamiana w wątku, jedna naraz (film potrafi zająć cały procesor); następne czekają w kolejce.
-import dataclasses  # noqa: E402
-import threading  # noqa: E402
-
-_KONW_PLIK = next((p for p in (_HERE / "konwertuj.py",
-                               _HERE.parents[1] / "shared" / "skills" / "konwersja-plikow" / "scripts" / "konwertuj.py")
-                   if p.is_file()), None)
-konw = _load("jarvo_hq_konwertuj", str(_KONW_PLIK)) if _KONW_PLIK else None   # ścieżka absolutna: _HERE / abs = abs
-_konw = sys.modules.setdefault("jarvo_hq_konw_state", type(sys)("jarvo_hq_konw_state"))
-if not hasattr(_konw, "jobs"):
-    _konw.jobs = {}
-    _konw.lock = threading.Lock()
-
-
-def _konwerter():
-    if konw is None:
-        raise HTTPException(503, "Konwerter niedostępny: brak konwertuj.py w pluginie (przebuduj HQ).")
-    return konw
-
-
-def _konw_zrodlo(raw: str) -> Path:
-    p = core.safe_path(str(raw or ""), ROOTS)
-    if p is None:
-        raise HTTPException(404, f"Nie ma pliku w katalogach floty: {Path(str(raw or '')).name}")
-    return p
-
-
-@router.post("/konwerter/upload")
-async def konwerter_upload(request: Request):
-    return await _przyjmij(request, core.KONWERTER_MAX)
-
-
-def _konw_meta(k, p: Path, fmt: str) -> dict | None:
-    """Co plik mówi o właścicielu (miejsce GPS, telefon, data, autor, firma…) i co z nazwiskami jest w treści
-    dokumentu: {wrazliwe, uwagi}; None = tego pliku tu nie wyczyścimy."""
-    if fmt not in k.FOTO_META | k.WIDEO | k.AUDIO | k.DOKUMENTY_META:
-        return None
-    if fmt not in k.PAKIETY and not shutil.which("exiftool") or fmt == "pdf" and not shutil.which("qpdf"):
-        return None
-    try:
-        m = k.metadane(p)
-    except k.Blad:
-        return None
-    return {"wrazliwe": m["wrazliwe"], "uwagi": m.get("uwagi", [])}
-
-
-@router.get("/konwerter/cele")
-async def konwerter_cele(path: str):
-    """Na co da się zamienić plik: cele pogrupowane (obraz, wideo, audio, pdf…) według silników w obrazie,
-    oraz metadane o człowieku w zdjęciu, filmie, dźwięku, PDF i dokumencie (ostrzeżenie i przycisk „Usuń metadane”)."""
-    k = _konwerter()
-    p = _konw_zrodlo(path)
-    try:
-        fmt = k.format_pliku(p)
-        cele = await asyncio.to_thread(k.cele, fmt)
-    except k.Blad as exc:
-        raise HTTPException(400, core.konwerter_blad(str(exc)))
-    meta = await asyncio.to_thread(_konw_meta, k, p, fmt)
-    return {"path": p.as_posix(), "name": p.name, "size": p.stat().st_size, "format": fmt, "nazwa": k.FORMATY[fmt][1],
-            "grupa": k.FORMATY[fmt][0], "cele": cele, "metadane": meta and meta["wrazliwe"],
-            "uwagi": meta["uwagi"] if meta else [], "czysc": meta is not None}
-
-
-def _konwertuj_wszystko(job: dict, k, srcs: list[Path], na: str, opt, polacz: bool, out_dir: Path,
-                        czysc: bool = False) -> dict:
-    with _konw.lock:
-        job["state"], job["started"] = "running", time.time()
-        inbox = core.JARVO_DIR / "inbox"
-        wyniki, bledy = [], []
-        if polacz:
-            wyniki.append(k.polacz(srcs, k.wolna_sciezka(out_dir / f"{srcs[0].stem}-razem.pdf"), opt))
-        else:
-            for s in srcs:
-                try:
-                    wyniki.append(k.usun_metadane(s, katalog=out_dir) if czysc else
-                                  k.konwertuj(s, na, katalog=out_dir, opt=dataclasses.replace(opt, zasoby=None)))
-                except k.Blad as exc:
-                    if len(srcs) == 1:
-                        raise
-                    bledy.append({"name": s.name, "error": core.konwerter_blad(str(exc))})
-        pliki = [Path(p) for w in wyniki for p in w["pliki"]]
-        if not pliki:
-            raise k.Blad(bledy[0]["error"] if bledy else "Nic nie powstało.")
-        paczka = None
-        if len(pliki) > 1:
-            nazwa = f"{srcs[0].stem}-{'bez-metadanych' if czysc else 'pdf' if polacz else na}.zip"
-            paczka = core.file_entry(core.spakuj(pliki, out_dir / nazwa), inbox)
-        return {"files": [core.file_entry(p, inbox) for p in pliki], "zip": paczka, "errors": bledy,
-                "route": wyniki[0]["trasa"], "before": sum(w["rozmiar_przed"] for w in wyniki),
-                "after": sum(w["rozmiar_po"] for w in wyniki),
-                "note": None if czysc else next((w["uwaga"] for w in wyniki if w.get("uwaga")), None),
-                "removed": [{"name": Path(w["wejscie"]).name, "metadane": w["usuniete"], "count": w["wpisow_usunietych"],
-                             "uwagi": w.get("uwagi", [])}
-                            for w in wyniki] if czysc else None}
-
-
-async def _run_konwersja(job: dict, *args) -> None:
-    try:
-        job.update(await asyncio.to_thread(_konwertuj_wszystko, job, *args))
-        job["state"] = "done"
-    except Exception as exc:   # Blad konwertera = opis po polsku; inny błąd też pokazujemy zamiast wisieć
-        job["state"], job["error"] = "error", core.konwerter_blad(str(exc)) or exc.__class__.__name__
-    finally:
-        job["ended"] = time.time()
-
-
-@router.post("/konwerter")
-async def konwerter_start(request: Request):
-    """{paths: [...], na: "pdf", jakosc?, rozmiar?, strony?, dpi?, polacz?} albo {paths, usun_metadane: true}
-    → zadanie w tle (stan: /konwerter/job/<id>)."""
-    k = _konwerter()
-    body = await request.json()
-    paths = body.get("paths")
-    if not isinstance(paths, list) or not 1 <= len(paths) <= core.KONWERTER_PLIKOW:
-        raise HTTPException(400, f"Podaj od 1 do {core.KONWERTER_PLIKOW} plików")
-    srcs = [_konw_zrodlo(x) for x in paths]
-    czysc = bool(body.get("usun_metadane"))
-    polacz = bool(body.get("polacz")) and not czysc
-    na = "pdf" if polacz else "" if czysc else k.norm(str(body.get("na") or ""))
-    try:
-        opt = k.Opcje(**core.konwerter_opcje(body))
-        if not czysc and na not in k.FORMATY:
-            raise k.Blad(f"Nie znam formatu „{na}”")
-        if polacz and len(srcs) < 2:
-            raise k.Blad("Do łączenia potrzeba co najmniej dwóch plików.")
-        k.parse_rozmiar(opt.rozmiar)
-        k.strony_lista(opt.strony, None)
-    except (ValueError, k.Blad) as exc:
-        raise HTTPException(400, core.konwerter_blad(str(exc)))
-    for jid in [x for x, j in _konw.jobs.items() if j.get("ended") and time.time() - j["ended"] > 3600]:
-        _konw.jobs.pop(jid, None)
-    import uuid
-
-    jid = uuid.uuid4().hex[:12]
-    job = {"id": jid, "state": "queued", "created": time.time(), "na": na, "mode": "metadane" if czysc else "zamiana",
-           "names": [p.name for p in srcs]}
-    _konw.jobs[jid] = job
-    out_dir = core.konwerter_katalog(core.JARVO_DIR / "inbox", time.time())
-    job["task"] = asyncio.create_task(_run_konwersja(job, k, srcs, na, opt, polacz, out_dir, czysc))
-    return _job_view(job)
-
-
-@router.get("/konwerter/job/{jid}")
-async def konwerter_job(jid: str):
-    job = _konw.jobs.get(jid)
-    if not job:
-        raise HTTPException(404, "Nie ma takiej zamiany")
-    return _job_view(job)
-
-
-# ------------------------------------------------------------------ figura floty (Centrala → Jak działa usługa)
-# Ten sam iso.py co wspólny skill `izometria` (hqbuild kopiuje skill obok; w repo czytany z shared/skills):
-# klikalna wieża floty z fleet.json, demo = droga zlecenia. Strona budowana w pamięci (na nowo po zmianie floty)
-# i podawana przez serwer podglądu (osobny port, sandbox), bo ma własne skrypty.
-_ISO_PLIK = next((p for p in (_HERE / "izometria" / "scripts" / "iso.py",
-                              _HERE.parents[1] / "shared" / "skills" / "izometria" / "scripts" / "iso.py")
-                  if p.is_file()), None)
-iso = _load("jarvo_hq_iso", str(_ISO_PLIK)) if _ISO_PLIK else None
-FLOTA_PATH = "/_jarvo/flota.html"
-JARVO_AKCENT = "#D4213D"           # akcent HQ (--thq-accent): figura świeci kolorem Jarva
-_flota = sys.modules.setdefault("jarvo_hq_flota_state", type(sys)("jarvo_hq_flota_state"))
-
-
-def flota_strona(fleet_file: Path | None = None) -> bytes:
-    """Strona figury floty (HTML) z fleet.json pluginu; pamiętana, póki plik floty się nie zmieni."""
-    if iso is None:
-        raise RuntimeError("brak iso.py w pluginie (przebuduj HQ)")
-    plik = fleet_file or FLEET_FILE
-    klucz = (str(plik), plik.stat().st_mtime_ns)
-    if getattr(_flota, "klucz", None) != klucz:
-        dane = iso.dane_floty(iso.wczytaj_flote(plik))
-        strona, _ = iso.zbuduj([("flota.js", iso.figura_floty(dane))], tytul="Flota Jarvo",
-                               paleta=[iso.akcent_marki(f"Jarvo={JARVO_AKCENT}")], motyw="auto")
-        _flota.klucz, _flota.strona = klucz, strona.encode("utf-8")
-    return _flota.strona
-
-
-@router.get("/flota")
-async def flota():
-    """Gdzie przeglądarka znajdzie figurę floty: {port, path} serwera podglądu (host składa przeglądarka)."""
-    if iso is None:
-        raise HTTPException(503, "Figura floty niedostępna: brak iso.py w pluginie (przebuduj HQ).")
-    if not getattr(_preview, "server", None):
-        raise HTTPException(503, f"Podgląd stron nie działa: {_preview.error or 'serwer nie wystartował'}")
-    return {"port": _port_podgladu(), "path": FLOTA_PATH}
-
-
-@router.post("/chat/{name}/reset")
-async def chat_reset(name: str):
-    _agent(name)
-    data = _sessions()
-    data.pop(name, None)
-    _save_sessions(data)
-    return {"ok": True}
-
-
-# ------------------------------------------------------------------------ diagnoza
-
-HERMES_OBRAZU = "/opt/hermes/.venv/bin/hermes"
-
-
-def _hermes() -> list[str]:
-    """Polecenie Hermesa: JARVO_HERMES_BIN, potem Hermes z obrazu, `hermes` z PATH, a natywnie (bez `hermes` w PATH)
-    Python dashboardu z `-m hermes_cli.main` (docs/NATYWNIE.md W16)."""
-    jawny = os.environ.get("JARVO_HERMES_BIN")
-    if jawny:
-        return [jawny]
-    if Path(HERMES_OBRAZU).exists():
-        return [HERMES_OBRAZU]
-    w_path = shutil.which("hermes")
-    return [w_path] if w_path else [sys.executable, "-m", "hermes_cli.main"]
-
-
-@router.post("/task/{task_id}/retry")
-async def task_retry(task_id: str):
-    """Ponowienie karty porzuconej po błędach (hermes kanban unblock → dispatcher uruchomi ją znowu)."""
-    if not task_id.replace("_", "").isalnum():
-        raise HTTPException(400, "Zły identyfikator karty")
-    code, out, _ = await przenosne.uruchom([*_hermes(), "kanban", "unblock", task_id], timeout=60,
-                                           stderr=przenosne.STDOUT)
-    if code != 0:
-        raise HTTPException(500, f"Nie udało się ponowić karty: {out.decode(errors='replace')[-300:]}")
-    return {"ok": True}
 
 
 @router.get("/health")
@@ -2841,11 +2404,8 @@ GOTOWOSC = roz.aplikacja.Gotowosc(home=HOME, profil=HOME / "profiles" / "jarvo",
 NAWYKI = roz.podpowiedzi.Nawyki(core.JARVO_DIR / "state" / "nawyki.db")
 GLOS = roz.glos.Glos(core.JARVO_DIR / "state" / "glos")   # głos Jarva w aplikacji (lokalny jarvo-tts, pamięć WAV)
 def _decyzje() -> list[dict]:
-    """Pytania zespołu (zablokowane karty kanbana, jak Centrala Starej Bazy) dla „Czeka na Ciebie” w aplikacji."""
-    now = time.time()
-    return _cached("decyzje", 5.0, lambda: core.build_state(_fleet(), _board(now), _index_md(), now, {}).get("decisions") or [])
-
-
+    """Pytania zespołu (zablokowane karty kanbana) dla „Czeka na Ciebie” w aplikacji."""
+    return _cached("decyzje", 5.0, lambda: core.decisions(core.read_board(HOME / "kanban.db", time.time())))
 
 
 def _rozdaj_klucze(home: Path) -> None:

@@ -74,7 +74,7 @@ function stanPoczatkowy() {
     ustawienia: ustawieniaZPamieci(),
     szkice: Pamiec.wez("jarvo.szkice.v1", null) || {},
     pasek: { otwarty: false, zwiniety: !!Pamiec.wez("jarvo.pasek_zwiniety", false) },
-    toasty: [], aktualizacja: null, stara_baza: false,
+    toasty: [], aktualizacja: null,
     okno_aktualizacji: false,   // okno „Agenci pracują” (62-ustawienia.js) w korzeniu aplikacji, obok OknoPytania
     funkcje: {}, blad_aplikacji: false,
     podpowiedzi: null,  // ekran startu: {tryb, podpowiedzi, czeka, wersja} z GET /podpowiedzi

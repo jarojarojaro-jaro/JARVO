@@ -513,32 +513,6 @@ async function etap1(browser) {
     return { proby: statusy, z_panelu: zPanelu, curl, bez_sesji: bezSesji.status };
   });
 
-  await krok("9", "Stara Baza z ustawień działa: panel agenta, cele konwertera, podgląd pliku", async () => {
-    await page.goto(BASE + "/jarvo#/ustawienia/stara-baza");
-    await page.click("[data-region=ustawienia] .j-btn-mocny", { timeout: 20000 });
-    await page.waitForSelector(".j-stara .thq-room", { timeout: 20000 });
-    const pokoj = page.locator(".thq-room").first();
-    await pokoj.click();
-    const panel = await page.waitForSelector("aside.thq-panel", { state: "visible", timeout: 10000 });
-    const agent = await panel.getAttribute("aria-label");
-    await pokoj.click();                                       // drugi klik zamyka panel: wraca Centrala
-    await page.waitForSelector(".thq-konw", { timeout: 10000 });
-    const png = path.join(DIR, `${ZNACZNIK}.png`);
-    fs.writeFileSync(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGO4omgLRAwQCgAj4gTJ7mOUbAAAAABJRU5ErkJggg==", "base64"));
-    await page.setInputFiles(".thq-konw input[type=file]", png);
-    await page.waitForSelector(".thq-konw-grupa .thq-act-btn", { timeout: 30000 });
-    const celeKonw = await page.$$eval(".thq-konw-grupa .thq-act-btn", (b) => b.map((x) => x.textContent.trim()));
-    musi(celeKonw.length > 0, "konwerter bez celów dla PNG");
-    const jpg = page.locator(".thq-konw-grupa .thq-act-btn", { hasText: /^JPE?G$/i }).first();
-    await ((await jpg.count()) ? jpg : page.locator(".thq-konw-grupa .thq-act-btn").first()).click();
-    await page.waitForSelector(".thq-konw-wynik .thq-link", { timeout: 60000 });
-    await page.click(".thq-konw-wynik .thq-link");
-    await page.waitForSelector(".thq-preview-img", { state: "visible", timeout: 15000 });
-    await page.keyboard.press("Escape");
-    await page.click(".j-stara-g .j-btn");                      // „Wróć do Jarva”
-    await page.waitForSelector(".j-stara", { state: "detached", timeout: 5000 });
-    return { panel: agent, cele_konwertera: celeKonw.slice(0, 8), podglad: "obraz" };
-  });
   return ctx;
 }
 
@@ -2161,7 +2135,7 @@ async function etap3(browser) {
     return stan;
   });
 
-  await krok("5", "szuflada: Połączenia (Klucze, Modele w ramce bez menu Hermesa), Wygląd, Konto (język PL/EN także dla stron Hermesa, wylogowanie, klasyczny panel), System › Aktualizacja, Stara Baza na cały ekran; Esc oddaje fokus", async () => {
+  await krok("5", "szuflada: Połączenia (Klucze, Modele w ramce bez menu Hermesa), Wygląd, Konto (język PL/EN także dla stron Hermesa, wylogowanie, klasyczny panel), System › Aktualizacja; Esc oddaje fokus", async () => {
     const zebatka = '.j-pasek .j-nawig a[href="#/ustawienia"]';
     const szuflada = "[data-region=ustawienia]";
     const sekcja = async (id) => {
@@ -2227,25 +2201,16 @@ async function etap3(browser) {
     await page.waitForSelector(`${szuflada} .j-akt[data-stan] .j-akt-stan`, { timeout: 5000 });
     const aktualizacja = await korzen(() => ({ stan: document.querySelector("[data-region=ustawienia] .j-akt").dataset.stan,
       tekst: document.querySelector("[data-region=ustawienia] .j-akt-stan").textContent.trim().slice(0, 80) }));
-    // Stara Baza: cała, na cały ekran nad aplikacją, z powrotem do Jarva
-    await sekcja("stara-baza");
-    await page.click(`${szuflada} .j-btn-mocny`);
-    await page.waitForSelector(".j-stara .thq-root", { state: "visible", timeout: 15000 });
-    const stara = await korzen(() => { const r = document.querySelector(".j-stara").getBoundingClientRect();
-      return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, vh: innerHeight }; });
-    await page.click(".j-stara-g .j-btn");
-    await page.waitForSelector(".j-stara", { state: "detached", timeout: 5000 });
-    musi(stara.x === 0 && stara.y === 0 && stara.w === stara.vw && stara.h === stara.vh, `Stara Baza nie na cały ekran: ${JSON.stringify(stara)}`);
     // Esc zamyka szufladę i oddaje fokus kołu zębatemu
     await page.click(zebatka);
     await page.waitForSelector(szuflada, { timeout: 5000 });
     await page.keyboard.press("Escape");
     await page.waitForSelector(szuflada, { state: "detached", timeout: 5000 });
     const fokus = await korzen(() => document.activeElement && document.activeElement.closest(".j-nawig") && document.activeElement.textContent.trim());
-    musi(JSON.stringify(sekcje) === JSON.stringify(["rozmowcy", "model", "telegram", "powiadomienia", "dostep", "wyglad", "jezyk", "zespol", "system", "stara-baza"]), `sekcje: ${sekcje}`);
+    musi(JSON.stringify(sekcje) === JSON.stringify(["rozmowcy", "model", "telegram", "powiadomienia", "dostep", "wyglad", "jezyk", "zespol", "system"]), `sekcje: ${sekcje}`);
     musi(!!fokus, `fokus po Esc: ${fokus}`);
     return { sekcje, ramki, motywy: [jasny, ciemny, system], jezyk: { aplikacja: poAngielsku, hermes: hermesEn.locale }, konto,
-             aktualizacja, stara_baza: `${stara.w}×${stara.h}`, fokus_po_esc: fokus };
+             aktualizacja, fokus_po_esc: fokus };
   });
 
   await krok("6", "klawiatura: Ctrl+, i Esc, Ctrl+Shift+S zwija pasek, / do pola wiadomości, F6 między regionami, Ctrl+Shift+O start", async () => {

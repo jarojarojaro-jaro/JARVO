@@ -96,37 +96,6 @@ function useStanAktualizacji() {
   }, [poPracy]);
 }
 
-// ---- Stara Baza na cały ekran (Ustawienia › Stara Baza); skróty aplikacji milkną, edytor ma własne
-function OknoStarejBazy() {
-  const ref = useRef(null);
-  const pakiet = usePakiet("baza");
-  const StaraBaza = pakiet === "ok" ? Zasoby.wez("StaraBaza") : null;
-  // wyjście: fokus do kompozytora (przycisk, który ją otworzył, był w zamkniętej już szufladzie)
-  const zamknij = () => { Fokus.odloz("kompozytor"); sklep.ustaw({ stara_baza: false }); };
-  useEffect(() => {
-    Skroty.wstrzymaj(true);
-    if (ref.current) ref.current.focus();
-    // Esc wraca do Jarva, chyba że pisze się w polu albo otwarte jest okno samej Starej Bazy
-    const esc = (e) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const a = document.activeElement;
-      if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
-      if (ref.current && ref.current.querySelector('[role="dialog"], .thq-modal')) return;
-      e.preventDefault();
-      zamknij();
-    };
-    document.addEventListener("keydown", esc);
-    return () => { Skroty.wstrzymaj(false); document.removeEventListener("keydown", esc); };
-  }, []);
-  return html`<div class="j-stara" role="dialog" aria-modal="true" aria-label=${T("szuflada.stara-baza")} ref=${ref} tabIndex="-1">
-    <div class="j-stara-g"><${Przycisk} maly ikona="back" onClick=${zamknij}>${T("stara.wroc")}</${Przycisk}>
-      <span>${T("szuflada.stara-baza")}</span></div>
-    <div class="j-stara-t">${StaraBaza
-      ? html`<${StaraBaza} wlasnyNaglowek=${true}/>`
-      : html`<p class="j-stara-laduje" role="status">${pakiet === "blad" ? T("blad.ogolny") : T("stara.laduje")}</p>`}</div>
-  </div>`;
-}
-
 // ---- edytor filmów (`?n=edytor&p=<film>`, „Edytuj film” przy pliku): pakiet „edytor” na cały ekran nad widokiem;
 // zamknięcie zdejmuje parametry z adresu, skróty aplikacji milkną (edytor ma własne). Z `z=<id zadania>` ten sam pakiet
 // pokazuje pracę Wideografa na żywo (EdytorNaZywo, 45-nazywo.js), a jego „Edytuj” podmienia `z` na `p`.
@@ -139,9 +108,9 @@ function OknoEdytora({ sciezka, zadanie }) {
     return () => Skroty.wstrzymaj(false);
   }, []);
   if (!Edytor) {
-    return html`<div class="j-stara" role="dialog" aria-modal="true" aria-label=${T("plik.edytuj")}>
-      <div class="j-stara-g"><${Przycisk} maly ikona="back" onClick=${zamknij}>${T("stara.wroc")}</${Przycisk}><span>${T("plik.edytuj")}</span></div>
-      <div class="j-stara-t">${pakiet === "blad" ? html`<p role="status">${T("blad.ogolny")}</p>` : html`<${Spinner}/>`}</div>
+    return html`<div class="j-narzedzie" role="dialog" aria-modal="true" aria-label=${T("plik.edytuj")}>
+      <div class="j-narzedzie-g"><${Przycisk} maly ikona="back" onClick=${zamknij}>${T("narzedzie.wroc")}</${Przycisk}><span>${T("plik.edytuj")}</span></div>
+      <div class="j-narzedzie-t">${pakiet === "blad" ? html`<p role="status">${T("blad.ogolny")}</p>` : html`<${Spinner}/>`}</div>
     </div>`;
   }
   return html`<div class="thq-root j-edytor"><${FileCtx.Provider} value=${akcje.podglad}>
@@ -341,7 +310,6 @@ function AplikacjaJarvo() {
   const motyw = useMotyw(useSklep((s) => s.ustawienia.motyw));
   const paleta = useSklep((s) => s.ustawienia.paleta) || "jarvo";
   const pasek = useSklep((s) => s.pasek, plytko);
-  const staraBaza = useSklep((s) => s.stara_baza);
   const oknoAkt = useSklep((s) => s.okno_aktualizacji);
   const got = useSklep((s) => s.gotowosc);
   const poznanie = useSklep((s) => s.poznanie);
@@ -443,10 +411,6 @@ function AplikacjaJarvo() {
     return () => clearInterval(t);
   }, [brama]);
 
-  // pod warstwą (Stara Baza) układ jest nieaktywny: Tab i czytnik zostają w warstwie. Efekt układu, bo zamykana
-  // warstwa oddaje fokus w swoim sprzątaniu (efekt zwykły), a do elementu z inert fokus nie wróci.
-  const warstwa = staraBaza;
-  React.useLayoutEffect(() => { Bezwladnosc.warstwa(warstwa); }, [warstwa]);
   // wysunięty pasek na telefonie jest warstwą: treść obok nieaktywna, Esc zamyka, fokus wraca do przycisku menu
   const waski = useWaskiEkran();
   const pasekWarstwa = waski && pasek.otwarty;
@@ -504,7 +468,6 @@ function AplikacjaJarvo() {
         ${telefon && (trasa.widok === "rozmowca" || trasa.widok === "app") && html`<${DokRozmowcow} trasa=${trasa}/>`}
       </main>
     </div>
-    ${staraBaza && html`<${OknoStarejBazy}/>`}
     ${trasa.n === "edytor" && (trasa.p || trasa.z) && html`<${OknoEdytora} sciezka=${trasa.p} zadanie=${trasa.z}/>`}
     <${PodgladPliku}/>
     <${NaZywoOkno}/>
@@ -516,5 +479,5 @@ function AplikacjaJarvo() {
 }
 
 // Zakładkę /jarvo rejestruje loader (dist/index.js ze scripts/hqbuild.py): wczytuje ten pakiet dopiero na /jarvo
-// i owija App w osłonę błędów. Wersja 2: aplikacja sama chowa powłokę Hermesa i zdejmuje zasłonę startową.
-window.__JARVO_APP__ = { App: AppJarvo, get StaraBaza() { return Zasoby.wez("StaraBaza"); }, wersja: 2 };
+// i owija App w osłonę błędów. Aplikacja sama chowa powłokę Hermesa i zdejmuje zasłonę startową.
+window.__JARVO_APP__ = { App: AppJarvo };

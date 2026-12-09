@@ -1,4 +1,4 @@
-// Klient API pluginu. W trybie demo (window.JARVO_HQ_MOCK) te same wywołania obsługuje symulator.
+// Klient API pluginu.
 
 const API_ROOT = `/api/plugins/${PLUGIN}`;
 
@@ -62,54 +62,14 @@ async function* readSSE(res) {
   }
 }
 
-const liveApi = {
-  state: () => jsonFetch(`${API_ROOT}/state`),
-  fleet: () => jsonFetch(`${API_ROOT}/fleet`),
-  agent: (name) => jsonFetch(`${API_ROOT}/agent/${encodeURIComponent(name)}`),
-  task: (id) => jsonFetch(`${API_ROOT}/task/${encodeURIComponent(id)}`),
-  history: (name) => jsonFetch(`${API_ROOT}/chat/${encodeURIComponent(name)}/history`),
-  reset: (name) => jsonFetch(`${API_ROOT}/chat/${encodeURIComponent(name)}/reset`, { method: "POST" }),
-  retry: (id) => jsonFetch(`${API_ROOT}/task/${encodeURIComponent(id)}/retry`, { method: "POST" }),
+const api = {
   async upload(file) {
     const res = await rawFetch(`${API_ROOT}/upload`, {
       method: "POST", headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || "plik") }, body: file,
     });
     return res.json();
   },
-  // konwerter w Centrali: wysyłka z postępem (XHR; fetch nie mówi, ile już poszło), cele, zadanie w tle
-  konwUpload(file, onProgress) {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", `${basePath()}${API_ROOT}/konwerter/upload`);
-      xhr.withCredentials = true;
-      const h = authHeaders({ "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || "plik") });
-      Object.entries(h).forEach(([k, v]) => xhr.setRequestHeader(k, v));
-      xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
-      xhr.onload = () => {
-        let body = null;
-        try { body = JSON.parse(xhr.responseText); } catch (_) { /* nie-JSON */ }
-        if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body);
-        else reject(new Error((body && (body.detail || body.error)) || `HTTP ${xhr.status}`));
-      };
-      xhr.onerror = () => reject(new Error(L("Wysyłka przerwana", "Upload interrupted")));
-      xhr.send(file);
-    });
-  },
-  async konwCele(path) {
-    const res = await rawFetch(`${API_ROOT}/konwerter/cele?path=${encodeURIComponent(path)}`);
-    return res.json();
-  },
-  async konwStart(body) {
-    const res = await rawFetch(`${API_ROOT}/konwerter`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    return res.json();
-  },
-  async konwJob(id) {
-    const res = await rawFetch(`${API_ROOT}/konwerter/job/${encodeURIComponent(id)}`);
-    return res.json();
-  },
   site: (path) => jsonFetch(`${API_ROOT}/site`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) }),
-  android: () => jsonFetch(`${API_ROOT}/android`, { method: "POST" }),
-  flota: () => jsonFetch(`${API_ROOT}/flota`),       // figura floty w Centrali: {port, path} serwera podglądu
   reveal: (path) => jsonFetch(`${API_ROOT}/reveal`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) }),
   host: () => jsonFetch(`${API_ROOT}/host`),
   async fileBlob(path) {
@@ -209,13 +169,6 @@ const liveApi = {
   },
   // POST: wydaje link podglądu z tokenem (zapis w state/preview-links.json), więc idzie przez ochronę zapisu
   animInfo: (path) => jsonFetch(`${API_ROOT}/anim/info`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) }),
-  animCheck: (path) => jsonFetch(`${API_ROOT}/anim/check?path=${encodeURIComponent(path)}`),
-  async animParams(path, wartosci) {
-    const res = await fetch(`${basePath()}${API_ROOT}/anim/params`, { method: "POST", credentials: "include",
-      headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ path, wartosci }) });
-    if (!res.ok) { let m = `HTTP ${res.status}`; try { m = (await res.json()).detail || m; } catch (_) { /* nie-JSON */ } throw new Error(m); }
-    return res.json();
-  },
   editCancel: (id) => jsonFetch(`${API_ROOT}/edit/job/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   async *send(name, message, extra) {
     const res = await rawFetch(`${API_ROOT}/chat/${encodeURIComponent(name)}/send`, {
@@ -318,7 +271,7 @@ async function plikApi(sciezka, zapas) {
   return { blob: await r.blob(), nazwa: m ? m[1] : zapas };
 }
 
-Object.assign(liveApi, {
+Object.assign(api, {
   rozmowy: {
     lista: (p) => zadanie("GET", `/rozmowy${zapytanieUrl(p)}`),                 // {filtr, q, limit, przed}
     utworz: (cialo) => zadanie("POST", "/rozmowy", cialo, { ponawiaj: !!cialo.wiadomosc }),   // {tytul, koordynator, czat?, wiadomosc?}
@@ -429,8 +382,6 @@ Object.assign(liveApi, {
   },
 });
 
-const api = window.JARVO_HQ_MOCK || liveApi;
-
 // Obiekt URL dla podglądu pliku (pobierany z autoryzacją, więc działa w każdym trybie logowania).
 // adres bloba pliku floty: null = wczytuję, false = nie da się wczytać (np. plik spoza katalogów floty: 19.11 klatka
 // z `cache/scratch` wisiała w czacie jako pusta karta bez słowa, dlaczego)
@@ -471,11 +422,6 @@ function useHost() {
 // (blokada wyskakujących okien), odcinamy jej dostęp do dashboardu (opener) i dopiero potem ładujemy adres.
 async function openSite(path) {
   return openTokenLink(() => api.site(path));
-}
-
-// Ekran telefonu testowego (Redroid przez ws-scrcpy): to samo, link z proxy na osobnym porcie.
-function openAndroidScreen() {
-  return openTokenLink(() => api.android());
 }
 
 async function openTokenLink(get) {

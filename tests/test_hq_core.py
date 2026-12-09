@@ -108,16 +108,6 @@ def home(tmp_path):
     return tmp_path
 
 
-INDEX = """# Misje
-## Aktywne
-| ID | Tytuł | Status | Karty |
-|---|---|---|---|
-| M-260926-ziarno | Otwarcie Ziarno | w toku | t_a1, t_a2, t_a3, t_a6, t_dead |
-## Zamknięte
-| M-1 | x | zamknięta | t_a7 |
-"""
-
-
 def test_read_board_window_and_workers(home):
     board = core.read_board(home / "kanban.db", NOW)
     ids = {t["id"] for t in board["tasks"]}
@@ -132,55 +122,10 @@ def test_missing_board_is_safe(tmp_path):
     assert core.read_board(tmp_path / "brak.db", NOW) == {"tasks": [], "events": [], "ok": False}
 
 
-def test_build_state_statuses(home):
-    board = core.read_board(home / "kanban.db", NOW)
-    tool = {"tool": "web_search", "icon": "search", "verb": "szuka", "detail": "kawiarnie"}
-    st = core.build_state(FLEET, board, INDEX, NOW, {"t_a1": tool})
-    by = {a["name"]: a for a in st["agents"]}
-    assert by["jarvo-sherlock"]["status"] == "working" and by["jarvo-sherlock"]["tool"] == tool
-    assert by["jarvo"]["status"] == "working"                     # Jarvo właśnie ocenia t_a2 (run profilu jarvo)
-    assert by["jarvo-web"]["status"] == "blocked"                # blokada ma pierwszeństwo przed oceną
-    assert by["jarvo-studio"]["status"] == "blocked" and "12 czy 19" in by["jarvo-studio"]["reason"]
-    assert by["jarvo-wideo"]["status"] == "queued" and by["jarvo-wideo"]["counts"]["done_today"] == 1
-    assert st["board"]["blocked"] == 2 and st["board"]["ready"] == 2 and st["board"]["running"] == 1
-
-
 def test_decisions_only_needs_input(home):
-    st = core.build_state(FLEET, core.read_board(home / "kanban.db", NOW), INDEX, NOW)
-    assert [d["task_id"] for d in st["decisions"]] == ["t_a3"]    # capability (t_a8) to nie decyzja właściciela
-    assert st["decisions"][0]["reason"].startswith("Która data")
-
-
-def test_missions_progress(home):
-    st = core.build_state(FLEET, core.read_board(home / "kanban.db", NOW), INDEX, NOW)
-    m = st["missions"][0]
-    assert m["id"] == "M-260926-ziarno" and m["total"] == 5 and m["done"] == 1
-    assert m["missing"] == ["t_dead"]
-    assert len(st["missions"]) == 1                              # sekcja „Zamknięte” pominięta
-
-
-def test_feed_is_recent_first_and_translated(home):
-    st = core.build_state(FLEET, core.read_board(home / "kanban.db", NOW), INDEX, NOW)
-    kinds = [f["kind"] for f in st["feed"]]
-    assert "commented" not in kinds                              # szum pomijamy
-    assert st["feed"][0]["ts"] >= st["feed"][-1]["ts"]
-    blocked = next(f for f in st["feed"] if f["task_id"] == "t_a3")
-    assert blocked["text"] == "zablokowana" and blocked["tone"] == "bad"
-
-
-def test_judge_sees_review_queue(home):
-    board = core.read_board(home / "kanban.db", NOW)
-    cards = core.agent_cards("jarvo", board["tasks"], "jarvo")
-    assert [c["id"] for c in cards["judging"]] == ["t_a2"]
-    assert [c["id"] for c in cards["running"]] == ["t_a2"]
-    web = core.agent_cards("jarvo-web", board["tasks"], "jarvo")
-    assert [c["id"] for c in web["review"]] == ["t_a2"] and web["running"] == []
-
-
-def test_heartbeat_quiet_flag(home):
-    board = core.read_board(home / "kanban.db", NOW + 3600)
-    cards = core.agent_cards("jarvo-sherlock", board["tasks"], "jarvo")
-    assert core.derive_status("jarvo-sherlock", cards, NOW + 3600)["quiet"] is True
+    decyzje = core.decisions(core.read_board(home / "kanban.db", NOW))
+    assert [d["task_id"] for d in decyzje] == ["t_a3"]            # capability (t_a8) to nie decyzja właściciela
+    assert decyzje[0]["reason"].startswith("Która data")
 
 
 def test_session_activity(home):
@@ -224,23 +169,6 @@ def _wyniki_i_sekret(tmp_path):
     return jarvo, out, secret
 
 
-def test_safe_path_and_outputs(tmp_path):
-    jarvo, out, _secret = _wyniki_i_sekret(tmp_path)
-    roots = core.Roots(jarvo_dir=jarvo)
-
-    assert core.safe_path(str(out / "hero.png"), roots) == (out / "hero.png").resolve()
-    assert core.safe_path(str(out / ".." / ".." / ".." / ".." / "profiles" / ".env"), roots) is None
-    assert core.safe_path(str(jarvo / "workspaces"), roots) is None   # katalog to nie plik
-    assert core.safe_path("", roots) is None
-
-    files = core.list_outputs([jarvo / "workspaces" / "jarvo-web", tmp_path / "profiles"], roots)
-    names = {f["name"] for f in files}
-    assert {"hero.png", "RAPORT.md"} <= names and "x.js" not in names and ".env" not in names
-    hero = next(f for f in files if f["name"] == "hero.png")
-    assert hero["kind"] == "image" and hero["rel"] == "out/hero.png"          # dla przeglądarki zawsze z „/”
-    assert hero["path"] == (out / "hero.png").resolve().as_posix() and "\\" not in hero["path"]
-
-
 def test_safe_path_zalacznik_karty(tmp_path):
     """24.11: plik wyniku karty (<dane>/kanban/attachments/<karta>/…) Jarvo wysłał w czacie, a panel go nie wczytał.
     Załącznik karty jest do podglądu, reszta katalogu kanbana (baza tablicy) nie."""
@@ -281,20 +209,6 @@ def test_safe_path_alias_opt_data_i_git_bash(tmp_path):
         assert core.safe_path(msys, core.Roots(jarvo_dir=jarvo, korzen=tmp_path)) == hero
 
 
-def test_agent_stats(home):
-    board = core.read_board(home / "kanban.db", NOW)
-    s = core.agent_stats("jarvo-wideo", board, NOW)
-    assert s == {"done_7d": 1, "first_pass_7d": 0, "changes_7d": 1}
-
-
-def test_task_detail(home):
-    t = core.read_task_detail(home / "kanban.db", "t_a1")
-    assert t["title"] == "Research konkurencji" and t["comments"][0]["body"] == "Skup się na Kazimierzu"
-    assert [e["kind"] for e in t["events"]][:2] == ["created", "spawned"]
-    assert core.read_task_detail(home / "kanban.db", "t_nope") is None
-    assert core.read_task_detail(home / "kanban.db", "t_a4")["parents"] == ["t_a3"]
-
-
 def test_load_fleet(tmp_path):
     p = tmp_path / "fleet.json"
     p.write_text(json.dumps({"agents": [{"name": "jarvo"}, {"title": "bez nazwy"}]}), encoding="utf-8")
@@ -310,16 +224,11 @@ def test_hq_plugin_build(tmp_path):
     import hqbuild
 
     dash = hqbuild.build_plugin(tmp_path / "jarvo-hq")
-    for rel in ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "animacja.py", "pomiar.py", "konwertuj.py", "fleet.json",
+    for rel in ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "animacja.py", "pomiar.py", "fleet.json",
                 "logowanie.html", "dist/index.js", "dist/LICENSE-htm", "dist/fonts/fosfor.css"):
         assert (dash / rel).exists(), rel
     assert not (dash / "dist" / "style.css").exists()        # style tylko na /jarvo, przez loader (zasoby/app-<h>.css)
-    # figura floty: iso.py ze szablonem, licencją iso-glow i krojem OFL (bez przykładów)
-    iso = dash / "izometria"
-    for rel in ("scripts/iso.py", "scripts/iso_flota.js", "scripts/iso_jarvo.js", "assets/iso-glow/LICENSE",
-                "assets/iso-glow/assets/gallery.html", *(f"scripts/kroje/{k}" for k in fl.ISO_KROJE)):
-        assert (iso / rel).exists(), rel
-    assert not (iso / "assets" / "przyklady").exists() and not list(iso.rglob("__pycache__"))
+    assert not (dash / "izometria").exists() and not (dash / "konwertuj.py").exists()
     manifest = json.loads((dash / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["name"] == "jarvo-hq" and manifest["api"] == "plugin_api.py" and manifest["tab"]["path"] == "/jarvo" and manifest["tab"]["position"] == "before:chat"
     assert manifest["label"] == "Jarvo" and "css" not in manifest
@@ -338,7 +247,7 @@ def test_hq_plugin_build(tmp_path):
     for src in sorted((Path(hqbuild.HQ) / "web" / "src").glob("*.js")):
         nazwy = hqbuild.nazwy_globalne(src.read_text(encoding="utf-8"))
         assert not nazwy or re.search(rf"\b(function|const|let|class) {re.escape(nazwy[0])}\b", calosc), src.name
-    assert 'window.__JARVO_APP__ = { App: AppJarvo, get StaraBaza() { return Zasoby.wez("StaraBaza"); }, wersja: 2 }' in js
+    assert 'window.__JARVO_APP__ = { App: AppJarvo }' in js
     assert "__HERMES_PLUGINS__.register(" not in js and "@@PAKIETY@@" not in js
     if shutil.which("node"):
         for f in (dash / "dist" / "index.js", *pakiety):
@@ -350,15 +259,6 @@ def test_hq_plugin_build(tmp_path):
     # 19.11 SOUL Jarva to postać bez „parametrów” w procentach (klisza): panel nie pokazuje mu pokręteł
     assert jarvo["room"] == "bridge" and jarvo["short"] == "Jarvo" and jarvo["personality"] == []
     assert all(a["model"] for a in fleet["agents"])
-
-
-def test_hq_demo_build(tmp_path):
-    import hqbuild
-    out = hqbuild.build_demo(tmp_path / "demo")
-    html = (out / "index.html").read_text(encoding="utf-8")
-    assert html.startswith('<meta charset="utf-8">') and "<title>Jarvo HQ</title>" in html[:400]
-    assert "<html" not in html and "<body" not in html            # szkielet dodaje platforma artefaktów
-    assert (out / "fleet.js").read_text(encoding="utf-8").startswith("window.JARVO_HQ_FLEET = ")
 
 
 def test_personality_parsing():
@@ -378,15 +278,6 @@ def test_plugin_api_helpers(tmp_path, monkeypatch):
     api = load_script("hq/plugin/plugin_api.py", "jarvo_hq_plugin_api_test")
     assert api.session_id_from({"object": "hermes.session", "session": {"id": "api_1_x"}}) == "api_1_x"
     assert api.session_id_from({"id": "s2"}) == "s2" and api.session_id_from({}) is None
-    msgs = api.chat_messages([
-        {"role": "user", "content": "Zrób landing"},
-        {"role": "assistant", "content": "", "tool_calls": json.dumps([{"function": {"name": "kanban_create", "arguments": "{\"title\": \"Landing\"}"}}])},
-        {"role": "tool", "content": "ok"},
-        {"role": "assistant", "content": "Założyłem kartę."},
-        {"role": "user", "content": "ukryte", "display_kind": "hidden"},
-    ])
-    assert [m["role"] for m in msgs] == ["user", "assistant"]
-    assert msgs[1]["text"] == "Założyłem kartę." and msgs[1]["tools"][0]["verb"] == "zakłada kartę"
     env = tmp_path / "profiles" / "jarvo" / ".env"
     env.parent.mkdir(parents=True)
     env.write_text('# c\nAPI_SERVER_KEY="abc123abc123abc123"\nexport X=1\n', encoding="utf-8")
@@ -394,35 +285,7 @@ def test_plugin_api_helpers(tmp_path, monkeypatch):
     assert base.endswith("/p/jarvo") and key == "abc123abc123abc123"
 
 
-
-def test_plugin_flota_strona(tmp_path, monkeypatch):
-    """Centrala → Jak działa usługa: strona figury floty z fleet.json pluginu, przebudowana po zmianie floty."""
-    pytest.importorskip("fastapi")
-    pytest.importorskip("httpx")
-    import hqbuild
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    api = load_script("hq/plugin/plugin_api.py", "jarvo_hq_plugin_api_flota")
-    plik = tmp_path / "fleet.json"
-    fl.write_json(plik, hqbuild.fleet_json())
-    strona = api.flota_strona(plik).decode("utf-8")
-    assert "<title>Flota Jarvo</title>" in strona and '"nazwa": "Sherlock"' in strona and "fonts.googleapis" not in strona
-    assert '"Jarvo"' in strona and api.flota_strona(plik) is api.flota_strona(plik)      # pamiętana
-    dane = json.loads(plik.read_text(encoding="utf-8"))
-    dane["agents"] = dane["agents"][:3]
-    fl.write_json(plik, dane)
-    import os
-    os.utime(plik, ns=(1, 2))                                   # inna data pliku = inna flota
-    assert '"nazwa": "Studio"' not in api.flota_strona(plik).decode("utf-8")
-
-
 # ------------------------------------------------------------ regresje z przeglądu
-
-def test_judge_reads_own_session_not_implementers(home):
-    board = core.read_board(home / "kanban.db", NOW)
-    t = next(x for x in board["tasks"] if x["id"] == "t_a2")      # jarvo-web, ocenia jarvo
-    assert core.worker_session(t) == (None, NOW - 60)              # szukamy sesji Jarva od startu jego runu
-    sher = next(x for x in board["tasks"] if x["id"] == "t_a1")
-    assert core.worker_session(sher)[0] == "sess-sher"
 
 
 def test_fallback_skips_chat_sessions(home):
@@ -434,62 +297,11 @@ def test_fallback_skips_chat_sessions(home):
     assert sid == "sess-sher"
 
 
-def test_old_block_reason_and_old_mission_cards(home):
+def test_old_block_reason(home):
     conn = sqlite3.connect(home / "kanban.db")
     conn.execute("UPDATE task_events SET created_at = ? WHERE task_id = 't_a3'", (int(NOW) - 30 * 86400,))
     conn.commit(); conn.close()
-    board = core.read_board(home / "kanban.db", NOW, extra_ids=["t_a7"])
-    st = core.build_state(FLEET, board, INDEX.replace("t_a6, t_dead", "t_a6, t_a7"), NOW)
-    assert st["decisions"][0]["reason"].startswith("Która data")
-    m = st["missions"][0]
-    assert m["missing"] == [] and m["done"] == 2                  # t_a7 zakończona 29 dni temu liczy się
-
-
-def test_outputs_prune_heavy_dirs(tmp_path):
-    jarvo = tmp_path / "jarvo"
-    ws = jarvo / "workspaces" / "jarvo-web"
-    (ws / "out").mkdir(parents=True)
-    (ws / "out" / "a.png").write_bytes(b"x")
-    nm = ws / "node_modules" / "pkg"
-    nm.mkdir(parents=True)
-    for i in range(50):
-        (nm / f"f{i}.js").write_text("", encoding="utf-8")
-    files = core.list_outputs([ws], core.Roots(jarvo_dir=jarvo))
-    assert [f["name"] for f in files] == ["a.png"]
-
-
-def test_outputs_skip_mask_frames_next_to_film(tmp_path):
-    """Sylwetki osoby (`<film>.maska/`, setki PNG) to dane edytora, nie wyniki: nie wypychają filmów z listy."""
-    jarvo = tmp_path / "jarvo"
-    out = jarvo / "workspaces" / "jarvo-wideo" / "out" / "typo"
-    (out / "film.maska").mkdir(parents=True)
-    (out / "film.mp4").write_bytes(b"x")
-    for i in range(30):
-        (out / "film.maska" / f"k{i:06d}.png").write_bytes(b"x")
-    (out / "film.maska" / "indeks.json").write_text("{}", encoding="utf-8")
-    files = core.list_outputs([jarvo / "workspaces" / "jarvo-wideo"], core.Roots(jarvo_dir=jarvo), limit=5)
-    assert [f["name"] for f in files] == ["film.mp4"]
-
-
-def test_outputs_scan_limit_stops_whole_walk(tmp_path, monkeypatch):
-    """Po SCAN_MAX plików przejście kończy się całe: kolejne katalogi nie są już listowane."""
-    jarvo = tmp_path / "jarvo"
-    dirs = []
-    for k in range(3):
-        d = jarvo / "workspaces" / f"a{k}"
-        for j in range(4):
-            (d / f"s{j}").mkdir(parents=True, exist_ok=True)
-            (d / f"s{j}" / "x.txt").write_text("x", encoding="utf-8")
-        dirs.append(d)
-    monkeypatch.setattr(core, "SCAN_MAX", 3)
-    listed = []
-    real_walk = os.walk
-    # atrapa przyjmuje argumenty os.walk: na Windows sprzątanie tmp_path (shutil.rmtree) woła os.walk(…, topdown=False)
-    # jeszcze przed zdjęciem atrapy
-    monkeypatch.setattr(core.os, "walk", lambda d, *a, **kw: ((listed.append(r), (r, s, n))[1]
-                                                               for r, s, n in real_walk(d, *a, **kw)))
-    files = core.list_outputs(dirs, core.Roots(jarvo_dir=jarvo))
-    assert len(files) == 3 and len(listed) <= 5
+    assert core.decisions(core.read_board(home / "kanban.db", NOW))[0]["reason"].startswith("Która data")
 
 
 def test_gave_up_card_is_a_failed_decision(home):
@@ -499,8 +311,7 @@ def test_gave_up_card_is_a_failed_decision(home):
     conn.execute("INSERT INTO task_events (task_id, kind, payload, created_at) VALUES (?,?,?,?)",
                  ("t_a2", "gave_up", json.dumps({"failures": 2, "error": "Traceback…\nError: Unknown skill(s): x"}), NOW - 5))
     conn.commit(); conn.close()
-    st = core.build_state(FLEET, core.read_board(home / "kanban.db", NOW), INDEX, NOW)
-    failed = [d for d in st["decisions"] if d.get("kind") == "failed"]
+    failed = [d for d in core.decisions(core.read_board(home / "kanban.db", NOW)) if d.get("kind") == "failed"]
     assert [d["task_id"] for d in failed] == ["t_a2"]
     assert failed[0]["reason"] == "Error: Unknown skill(s): x" and failed[0]["failures"] == 2
 
@@ -516,44 +327,6 @@ DoD:
 - responsywny (poprawnie wygląda na mobile),
 WYJŚCIA: out/index.html
 GRANICE: autonomia A1 (bez publikacji/wdrożenia); budżet ~45 min; nie ruszać innych plików."""
-
-
-def test_parse_brief_sections():
-    b = core.parse_brief(ZIARNO_BRIEF)
-    assert b["cel"] == "Jednostronicowy landing HTML dla kawiarni „Ziarno”."
-    assert b["kontekst"].endswith("pojedynczy plik.") and "\n" in b["kontekst"]
-    assert b["dod"].startswith("- pojedynczy plik index.html")
-    assert b["wyjscia"] == "out/index.html" and b["granice"].startswith("autonomia A1")
-    assert "intro" not in b
-    # warianty z markdownem i bez polskich znaków
-    b = core.parse_brief("Karta dla Studia.\n\n**CEL:** grafika 4:5\n**Wyjscia:** out/post.png, out/post-9x16.png")
-    assert b == {"intro": "Karta dla Studia.", "cel": "grafika 4:5", "wyjscia": "out/post.png, out/post-9x16.png"}
-    # zlecenie bez sekcji: GUI pokazuje je w całości
-    assert core.parse_brief("Zrób research konkurencji.") == {}
-    assert core.parse_brief(None) == {}
-
-
-def test_expected_outputs_from_wyjscia():
-    assert core.expected_outputs("out/index.html") == ["out/index.html"]
-    assert core.expected_outputs("pliki w out/: raport.md (raport), out/dane.csv; out/raport.md") == \
-        ["raport.md", "out/dane.csv", "out/raport.md"]
-    assert core.expected_outputs("patrz https://ziarno.pl/menu.html") == []
-    assert core.expected_outputs(None) == []
-
-
-def test_task_outputs_marks_expected_file(tmp_path):
-    jarvo = tmp_path / "jarvo"
-    ws = jarvo / "missions" / "M-1" / "web"
-    (ws / "out").mkdir(parents=True)
-    (ws / "README.md").write_text("cel", encoding="utf-8")
-    (ws / "out" / "index.html").write_text("<!doctype html>", encoding="utf-8")
-    (ws / "out" / "shot-375.png").write_bytes(b"png")
-    os.utime(ws / "out" / "index.html", (NOW - 600, NOW - 600))      # starszy niż zrzut, a i tak pierwszy
-    files = core.task_outputs({"workspace_path": str(ws), "body": ZIARNO_BRIEF}, core.Roots(jarvo_dir=jarvo))
-    assert files[0]["rel"] == "out/index.html" and files[0]["main"] and files[0]["kind"] == "html"
-    assert [f["name"] for f in files[1:]] == ["shot-375.png", "README.md"]
-    assert not any(f["main"] for f in files[1:])
-    assert core.task_outputs({"workspace_path": None, "body": ZIARNO_BRIEF}, core.Roots(jarvo_dir=jarvo)) == []
 
 
 def _strona(tmp_path):
@@ -618,77 +391,12 @@ def test_upload_target_wiszace_dowiazanie_zajmuje_nazwe(tmp_path):
     assert core.upload_target(tmp_path, "foto.png", NOW).name == "foto-3.png"
 
 
-def test_konwerter_katalog_zip_i_opcje(tmp_path):
-    import zipfile
-    kat = core.konwerter_katalog(tmp_path, NOW)
-    assert kat.parent.parent == tmp_path and kat.name == "konwerter"         # inbox/<data>/konwerter (katalog podglądu)
-    kat.mkdir(parents=True)
-    (kat / "a").mkdir()
-    pliki = [kat / "umowa-01.png", kat / "umowa-02.png", kat / "a" / "umowa-01.png", kat / "notatka.txt"]
-    for p in pliki:
-        p.write_bytes(b"x" * 100)
-    z = core.spakuj(pliki, kat / "umowa-png.zip")
-    with zipfile.ZipFile(z) as zz:
-        assert zz.namelist() == ["umowa-01.png", "umowa-02.png", "umowa-01-2.png", "notatka.txt"]   # bez katalogów, bez zderzeń
-        assert zz.getinfo("umowa-01.png").compress_type == zipfile.ZIP_STORED
-        assert zz.getinfo("notatka.txt").compress_type == zipfile.ZIP_DEFLATED
-    assert core.spakuj(pliki[:1], kat / "umowa-png.zip").name == "umowa-png-2.zip"        # istniejący ZIP zostaje
-    assert core.konwerter_opcje({"jakosc": "75", "rozmiar": " 720p ", "strony": "", "dpi": 9999}) == \
-        {"jakosc": 75, "rozmiar": "720p", "dpi": 600}
-    assert core.konwerter_opcje({}) == {}
-    for zle in ({"jakosc": 0}, {"jakosc": "dużo"}, {"rozmiar": "x" * 41}):
-        with pytest.raises(ValueError):
-            core.konwerter_opcje(zle)
-
-
-def test_konwerter_bledy_bez_flag_cli():
-    assert core.konwerter_blad("Złe --strony „abc”: np. 1-3,5 albo 4-") == "Złe strony „abc”: np. 1-3,5 albo 4-"
-    assert core.konwerter_blad("Nie znam formatu „xyz”. Formaty: python3 konwertuj.py --formaty") == "Nie znam formatu „xyz”."
-    assert core.konwerter_blad("Z PDF nie zrobisz Worda: sam tekst daje --na txt.") == "Z PDF nie zrobisz Worda: sam tekst daje format TXT."
-    assert core.konwerter_blad("Żeby go zmniejszyć, podaj --rozmiar albo --jakosc.") == "Żeby go zmniejszyć, podaj rozmiar albo jakość."
-
-
-def test_konwerter_w_hq():
-    """Karta Konwerter w Centrali: te same trasy w pluginie i w przeglądarce, ten sam konwertuj.py co skill floty."""
-    root = Path(__file__).resolve().parent.parent
-    api = (root / "hq" / "plugin" / "plugin_api.py").read_text(encoding="utf-8")
-    for route in ('"/konwerter/upload"', '"/konwerter/cele"', '"/konwerter"', '"/konwerter/job/{jid}"'):
-        assert f"@router.{'get' if 'cele' in route or 'job' in route else 'post'}({route})" in api, route
-    assert "core.KONWERTER_MAX" in api and "_konw.lock" in api and "core.safe_path" in api
-    web = (root / "hq" / "web" / "src" / "10-api.js").read_text(encoding="utf-8")
-    for call in ("/konwerter/upload", "/konwerter/cele?path=", "/konwerter`", "/konwerter/job/"):
-        assert call in web, call
-    assert "<${Konwerter} onOpenFile=${onOpenFile}/>" in (root / "hq" / "web" / "src" / "60-hud.js").read_text(encoding="utf-8")
-    mock = (root / "hq" / "web" / "demo" / "mock.js").read_text(encoding="utf-8")
-    assert all(f"{m}:" in mock for m in ("konwUpload", "konwCele", "konwStart", "konwJob"))
-    # metadane: ostrzeżenie po wrzuceniu, przycisk „Usuń metadane”, raport co usunięto
-    assert '"metadane": meta and meta["wrazliwe"]' in api and '"czysc": meta is not None' in api
-    assert "k.usun_metadane(s, katalog=out_dir) if czysc" in api and "k.DOKUMENTY_META" in api
-    assert '"removed": [' in api and '"uwagi": w.get("uwagi", [])' in api and "metadane, uwagi, czysc:" in mock
-    karta = (root / "hq" / "web" / "src" / "55-konwerter.js").read_text(encoding="utf-8")
-    assert "usun_metadane: true" in karta and "zadanie.removed" in karta and "f.czysc" in karta
-    assert "konwUwagi(f.uwagi)" in karta and "konwUwagi(r.uwagi)" in karta   # komentarze w treści dokumentu
-    import re
-    from conftest import load_script
-    blok = re.search(r"const KONW_META = bilingual\(\{(.*?)\}\);", karta, re.S)[1]
-    wrazliwe = [k for k, _, _ in load_script("shared/skills/konwersja-plikow/scripts/konwertuj.py").WRAZLIWE]
-    assert re.findall(r"(\w+): \[", blok) == wrazliwe          # te same kategorie w karcie i w konwerterze
-
-
-def test_compose_message_and_user_text():
+def test_compose_message():
     msg = core.compose_message("Co tu jest?", ["/opt/data/jarvo/inbox/2026-09-28/foto.png"])
     assert msg.startswith("Co tu jest?\n\nZałączniki")
     assert msg.endswith("📎 /opt/data/jarvo/inbox/2026-09-28/foto.png")
     assert core.compose_message("  ", ["/a.png"]).startswith("(bez komentarza)")
     assert core.compose_message("sam tekst", []) == "sam tekst"
-    # historia gatewaya: znaczniki obrazów znikają, gdy zdjęcia są w liniach 📎
-    assert core.user_text(msg + "\n[screenshot]\n[screenshot]") == msg
-    assert core.user_text("[screenshot]") == "[screenshot]"
-    # treść jako lista części (tekst + obraz) albo jej zapis JSON
-    parts = [{"type": "text", "text": "hej"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}]
-    assert core.message_text(parts) == "hej"
-    assert core.message_text(json.dumps(parts)) == "hej"
-    assert core.message_text("[nie json") == "[nie json"
 
 
 def test_preview_links_shared_file(tmp_path):

@@ -1,6 +1,6 @@
 // Znak agenta w aplikacji (motyw TARS, docs/HQ.md §5a): monolit z czterech pionowych segmentów, każdy agent w swojej
 // pozie i w swoim odcieniu (--j-barwa-N tylko na dwóch segmentach), jeden segment z „ekranem danych”. Zastępuje pikselowe
-// figurki pokoi w liście, wątku, kompozytorze, kartach i Ustawieniach; pikselowe figurki zostają w Starej Bazie (wieża).
+// figurki pokoi w liście, wątku, kompozytorze, kartach i Ustawieniach.
 // Poza i odcień z nazwy, roli albo pokoju agenta (`hq_room` z fleet.yaml), więc znak jest ten sam w każdym miejscu.
 
 // [góra, wysokość] czterech segmentów w polu 19×20

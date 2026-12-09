@@ -155,7 +155,7 @@ async function scenariusz(tryb) {
   wynik.pierwszy = w.p.className || tekst(w);
   wynik.zadania = dodane.map((e) => e.src || e.href);
   const skrypt = dodane.find((e) => e.tag === "script"), styl = dodane.find((e) => e.tag === "link");
-  const aplikacja = () => { okno.__JARVO_APP__ = {App: function App() { return "APP"; }, wersja: 1}; };
+  const aplikacja = () => { okno.__JARVO_APP__ = {App: function App() { return "APP"; }}; };
   if (tryb === "styl_wisi") {                       // arkusz nie odpowiada: aplikacja rusza po 3 s bez niego
     aplikacja(); skrypt.onload(); await czekaj();
     wynik.przed3s = opisz(rysuj(Jarvo)).po;
@@ -224,12 +224,12 @@ def test_loader_w_node(hqbuild, tmp_path):
     w = json.loads(r.stdout)
     ok, blad, en, embed = w["ok"], w["blad"], w["en"], w["embed"]
     zas = "/api/plugins/jarvo-hq/zasoby/"
-    # wczytanie: zasłona startowa, potem styl i pakiet z /zasoby, stara Baza w osłonie błędów
+    # wczytanie: zasłona startowa, potem styl i pakiet z /zasoby, aplikacja w osłonie błędów
     assert ok["nazwa"] == "jarvo-hq" and ok["pierwszy"] == "jarvo-splash"
     assert sorted(ok["zadania"]) == sorted([zas + css, zas + js])
     assert ok["po"] == "Oslona" and ok["dziecko"] == "App"
-    # timery: 7 s na pakiet, 3 s na arkusz, 0,2 s zejścia zasłony; wersja 1: gotowe, powłoka Hermesa zostaje
-    assert ok["timery"] == [7000, 3000, 200] and ok["atr"] == ["data-jarvo-gotowe"] and ok["po7s"] == "Oslona"
+    # timery: 7 s na pakiet, 3 s na arkusz; zasłonę i powłokę Hermesa zdejmuje sama aplikacja, nie loader
+    assert ok["timery"] == [7000, 3000] and ok["atr"] == [] and ok["po7s"] == "Oslona"
     assert ok["poWyjsciu"] == [] and ok["timerZdjety"] is True
     # osłona: błąd renderu = ekran błędu, chowanie powłoki zdjęte
     assert ok["stanBledu"] == {"blad": True} and ok["appPoBledzie"] is False and ok["poBledzie"] == "Blad"
@@ -266,7 +266,7 @@ def test_loader_bez_pustego_pola(hqbuild, tmp_path):
 
 def test_pakiet_rejestruje_aplikacje_nie_zakladke(hqbuild):
     js = hqbuild.bundle_js()
-    assert 'window.__JARVO_APP__ = { App: AppJarvo, get StaraBaza() { return Zasoby.wez("StaraBaza"); }, wersja: 2 };' in js
+    assert 'window.__JARVO_APP__ = { App: AppJarvo };' in js
     assert not re.search(r"__HERMES_PLUGINS__\.register\(", js)
     manifest = json.loads((REPO / "hq" / "plugin" / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["entry"] == "dist/index.js" and "css" not in manifest
@@ -285,12 +285,13 @@ def test_podzial_pakietow_i_budzet(hqbuild, tmp_path):
     for mozg in zasoby.glob("mozg-*.js"):
         assert hqbuild.gzip_rozmiar(mozg.read_bytes()) <= hqbuild.BUDZET_GZIP["mozg.js"]
     kod = rdzen_js.read_text(encoding="utf-8")
-    # rdzeń bez Starej Bazy, edytora, pierwszego spotkania i angielskiego słownika; ma mapę pakietów
-    for nazwa in ("function StaraBaza(", "function VideoEditor(", "function Poznajmy(", '"Back to Jarvo"'):
+    # rdzeń bez edytora, pierwszego spotkania i angielskiego słownika; ma mapę pakietów
+    for nazwa in ("function VideoEditor(", "function Poznajmy(", '"Back to Jarvo"'):
         assert nazwa not in kod
     mapa = json.loads(re.search(r'\(\(m\) => \(typeof m === "object" \? m : null\)\)\((\{.*?\}\})\)', kod).group(1))
-    assert set(mapa) >= {"baza", "edytor", "poznajmy", "ustawienia", "en"}
-    assert mapa["baza"]["zalezy"] == ["edytor"] and mapa["baza"]["css"].startswith("app-baza-")
+    assert set(mapa) >= {"edytor", "poznajmy", "ustawienia", "en"} and "baza" not in mapa
+    assert mapa["edytor"]["zalezy"] == [] and mapa["edytor"]["css"].startswith("app-edytor-")
+    assert mapa["osfloty"]["zalezy"] == ["raporty"]
     for wpis in mapa.values():
         for plik in (wpis.get("js"), wpis.get("css")):
             assert not plik or ((zasoby / plik).is_file() and hqbuild_wzor(plik)), plik
@@ -310,7 +311,7 @@ def test_budzet_zatrzymuje_build(hqbuild, tmp_path, monkeypatch):
 
 
 def test_pakiet_pliku(hqbuild):
-    assert hqbuild.pakiet_pliku("89-baza.js") == "baza" and hqbuild.pakiet_pliku("45-edytor.js") == "edytor"
+    assert hqbuild.pakiet_pliku("47-animacja.js") == "edytor" and hqbuild.pakiet_pliku("45-edytor.js") == "edytor"
     assert hqbuild.pakiet_pliku("37-poznajmy.js") == "poznajmy" and hqbuild.pakiet_pliku("30-pasek.js") == "rdzen"
     assert hqbuild.pakiet_pliku("95-update.js") == "rdzen"           # pozycja aktualizacji w menu dashboardu
     assert hqbuild.nazwy_globalne("const a = 1, b = 2;\nfunction c() {}\nconst { d, e: f } = x;\nclass G {}\n  const h = 1;\n") \
@@ -319,9 +320,9 @@ def test_pakiet_pliku(hqbuild):
 
 def test_trasa_przyjmuje_pakiety(trasa):
     api, *_ = trasa
-    for nazwa in ("app-baza-0123456789ab.js", "app-rdzen-0123456789ab.css", "mozg-0123456789ab.js"):
+    for nazwa in ("app-edytor-0123456789ab.js", "app-rdzen-0123456789ab.css", "mozg-0123456789ab.js"):
         assert api.ZASOB_WZOR.match(nazwa)
-    for nazwa in ("app-Baza-0123456789ab.js", "app--0123456789ab.js", "mozg-0123456789ab.map"):
+    for nazwa in ("app-Edytor-0123456789ab.js", "app--0123456789ab.js", "mozg-0123456789ab.map"):
         assert not api.ZASOB_WZOR.match(nazwa)
 
 

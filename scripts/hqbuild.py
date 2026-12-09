@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Build Jarvo HQ (pluginu dashboardu Hermesa) i jego wersji demo.
+"""Build Jarvo HQ (pluginu dashboardu Hermesa).
 
     python3 scripts/hqbuild.py --out build/plugins/jarvo-hq     # plugin (wołane też przez scripts/build.py)
-    python3 scripts/hqbuild.py --demo build/hq-demo            # samodzielne demo z symulacją floty
 
 Plugin: <out>/dashboard/{manifest.json, plugin_api.py, hq_core.py, przenosne.py, sciezki.py, ochrona.py, edytor.py,
 animacja.py, rozmowy.py, czytnik.py, wzmianki.py, kontekst.py, agenci.py, brama.py, strumien.py, przebiegi.py, scalanie.py,
 budzenia.py, prace.py, obserwator.py, silnik.py, trasy_rozmow.py, komendy.py, aplikacja.py, podpowiedzi.py, glos.py, mozg.py,
-trasy_aplikacji.py, pomiar.py, liczby.py, _sciezki.py, konwertuj.py, izometria/, fleet.json, logowanie.html, dzwieki/,
-dist/index.js, dist/zasoby/, dist/fonts/}. Pakiet, loader i pliki demo mają końce linii „\\n” także na Windows (te same
-bajty na każdym systemie).
+trasy_aplikacji.py, pomiar.py, fleet.json, logowanie.html, dzwieki/, dist/index.js, dist/zasoby/, dist/fonts/}. Pakiet
+i loader mają końce linii „\\n” także na Windows (te same bajty na każdym systemie).
 Pakiet aplikacji to sklejone hq/web/src/*.js (w kolejności nazw) w jednym IIFE, z htm (Apache-2.0) na początku; trafia do
 dist/zasoby/app-<sha256[:12]>.js (z bliźniakiem .gz), style do app-<h>.css, kroje aplikacji do zasoby/kroje/.
 dist/index.js to mały loader (≤ 4 KB, dashboard serwuje go na każdej stronie): rejestruje zakładkę /jarvo i dopiero
@@ -98,13 +96,9 @@ def bundle_js(src_dir: Path | None = None, naglowek: str = "Jarvo HQ: plugin das
 # Plugin dostaje rdzeń (app-rdzen-<h>.js: powłoka, rozmówcy, wątek, kompozytor, Markdown, strumień, API, i18n PL)
 # i pakiety na żądanie, które 00-base.js wczytuje przez Zasoby.wczytaj(nazwa). Pliki pakietów to wzorce nazw w
 # hq/web/src; `wspolne` to pliki spoza src dołączane na początek (dziś żaden pakiet ich nie ma). `zalezy`: pakiety
-# wczytywane razem (Stara Baza otwiera edytor, edytor używa okien Bazy). Demo i testy biorą pełny pakiet (bundle_js).
+# wczytywane razem (Oś floty bierze kalendarz z Aktualizacji). Demo i testy biorą pełny pakiet (bundle_js).
 PAKIETY = {
-    # 19-piksele.js (silnik pikseli: pokoje, figurki): tylko wieża Starej Bazy; aplikacja ma znaki TARS (22-figurka.js)
-    "baza": {"pliki": ("19-piksele.js", "20-art.js", "30-building.js", "40-panel.js", "50-chat.js", "56-flota.js", "60-hud.js",
-                       "89-baza.js"), "zalezy": ("edytor",)},
-    "edytor": {"pliki": ("43-*.js", "44-*.js", "45-*.js", "46-*.js", "47-*.js", "48-*.js", "49-*.js", "55-*.js"),
-               "zalezy": ("baza",)},
+    "edytor": {"pliki": ("43-*.js", "44-*.js", "45-*.js", "46-*.js", "47-*.js", "48-*.js", "49-*.js"), "zalezy": ()},
     # pierwsze spotkanie z lektorem (nowa instalacja) i Ustawienia: poza pierwszym wyświetleniem rozmowy
     "poznajmy": {"pliki": ("36-glos.js", "37-poznajmy.js"), "zalezy": ()},
     "ustawienia": {"pliki": ("62-ustawienia.js",), "zalezy": ()},
@@ -426,9 +420,9 @@ def fleet_json(fleet: fl.Fleet | None = None) -> dict:
 # (tylko 127.0.0.1, __HERMES_AUTH_REQUIRED__ false) wpuszcza /api/ wyłącznie z nagłówkiem tokenu, którego <script>
 # nie wyśle, więc tam loader bierze tę samą kopię ze statycznego /dashboard-plugins/jarvo-hq/dist/zasoby/.
 # Atrybuty <html>: data-jarvo-wstepnie (zasłona startowa, ustawia skrypt powłoki z branding/powloka.js),
-# data-jarvo-gotowe (zasłona znika), data-jarvo-app (ukryta powłoka Hermesa; tylko aplikacja w wersji ≥ 2),
+# data-jarvo-gotowe (zasłona znika), data-jarvo-app (ukryta powłoka Hermesa; ustawia je aplikacja),
 # data-jarvo-embed (strona w ramce szuflady: sam loader, bez aplikacji). Osłona błędów to klasa przez prototyp (bez
-# składni class), stara Baza (wersja < 2) nie chowa powłoki, tylko zdejmuje zasłonę (jej przejście trwa 0,15 s).
+# składni class); zasłonę po wczytaniu zdejmuje aplikacja, loader tylko przy ekranie błędu.
 # Komentarze są tu, nie w loaderze: każdy bajt loadera idzie z każdą stroną dashboardu.
 LOADER = """/* Jarvo: loader zakładki /jarvo. Plik generowany przez scripts/hqbuild.py. */
 (function () {
@@ -482,9 +476,6 @@ LOADER = """/* Jarvo: loader zakładki /jarvo. Plik generowany przez scripts/hqb
       if (!stan && !osadzony) laduj().then(function () { ustaw(1); }, function (e) { console.error("Jarvo:", e); ustaw(2); });
       return function () { clearTimeout(t); sprzatnij(); };
     }, []);
-    R.useEffect(function () {
-      if (stan === 1 && !(window.__JARVO_APP__.wersja >= 2)) gotowe();
-    }, [stan]);
     if (osadzony) return h("p", {style: {padding: "1.5rem"}}, T("Jarvo jest otwarty w głównym oknie.", "Jarvo is open in the main window."));
     if (stan === 1) return h(Oslona, null, h(window.__JARVO_APP__.App, props));
     if (stan === 2) return h(Blad);
@@ -601,17 +592,6 @@ def build_plugin(out: Path, fleet: fl.Fleet | None = None) -> Path:
     shutil.copy2(fl.REPO_ROOT / "scripts" / "share_keys.py", dash / "share_keys.py")
     # pomiar animacji Wideografa: HQ pokazuje raport i sprawdza jego aktualność tym samym kodem
     shutil.copy2(fl.REPO_ROOT / "profiles" / "jarvo-wideo" / "scripts" / "pomiar.py", dash / "pomiar.py")
-    # liczby floty: HQ liczy jakość agentów tą samą funkcją co przegląd tygodnia Jarva
-    shutil.copy2(fl.REPO_ROOT / "profiles" / "jarvo" / "scripts" / "liczby.py", dash / "liczby.py")
-    # liczby.py importuje _sciezki (katalogi danych w kontenerze i natywnie, E7): bez niego HQ nie policzy liczb
-    shutil.copy2(fl.REPO_ROOT / "profiles" / "jarvo" / "scripts" / "_sciezki.py", dash / "_sciezki.py")
-    # konwerter plików w Centrali: ten sam skrypt co wspólny skill floty `konwersja-plikow`
-    shutil.copy2(fl.REPO_ROOT / "shared" / "skills" / "konwersja-plikow" / "scripts" / "konwertuj.py", dash / "konwertuj.py")
-    # figura floty w Centrali („Jak działa usługa”): ten sam iso.py co wspólny skill `izometria`, z szablonem,
-    # licencją iso-glow (MIT) i krojem OFL; plugin buduje stronę z fleet.json
-    shutil.copytree(fl.REPO_ROOT / "shared" / "skills" / "izometria", dash / "izometria",
-                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "przyklady", "examples"))
-    fl.kopiuj_kroje_izometrii(dash / "izometria" / "scripts")
     fl.write_json(dash / "fleet.json", fleet_json(fleet))
     (dash / LOGOWANIE_SIECI).write_bytes(strona_logowania_sieci())
     for ikona in ("ikona-180.png", "ikona-512.png"):        # aplikacja na ekranie telefonu (siec.py IKONY)
@@ -619,31 +599,13 @@ def build_plugin(out: Path, fleet: fl.Fleet | None = None) -> Path:
     return dash
 
 
-def build_demo(out: Path) -> Path:
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
-    (out / "app.js").write_text(bundle_js(), encoding="utf-8", newline="\n")
-    shutil.copy2(HQ / "web" / "style.css", out / "style.css")
-    shutil.copytree(HQ / "web" / "fonts", out / "fonts")
-    shutil.copy2(HQ / "web" / "demo" / "mock.js", out / "mock.js")
-    shutil.copy2(HQ / "web" / "demo" / "index.html", out / "index.html")
-    (out / "fleet.js").write_text("window.JARVO_HQ_FLEET = " + json.dumps(fleet_json(), ensure_ascii=False, indent=1) + ";\n",
-                                  encoding="utf-8", newline="\n")
-    return out
-
-
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", help="katalog pluginu (np. build/plugins/jarvo-hq)")
-    ap.add_argument("--demo", help="katalog demo (np. build/hq-demo)")
     args = ap.parse_args(argv)
-    if not args.out and not args.demo:
-        ap.error("podaj --out albo --demo")
-    if args.out:
-        print(f"✓ plugin Jarvo HQ: {build_plugin(Path(args.out))}")
-    if args.demo:
-        print(f"✓ demo Jarvo HQ: {build_demo(Path(args.demo)) / 'index.html'}")
+    if not args.out:
+        ap.error("podaj --out")
+    print(f"✓ plugin Jarvo HQ: {build_plugin(Path(args.out))}")
     return 0
 
 

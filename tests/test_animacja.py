@@ -51,7 +51,6 @@ def test_rozpoznanie_animacji(tmp_path, anim):
     assert an.to_animacja(anim) and not an.to_animacja(strona) and not an.to_animacja(tmp_path / "brak.html")
     (anim.parent / "parametry.json").unlink()
     assert an.to_animacja(anim)                                   # sam __seek wystarcza
-    assert core.file_entry(anim, tmp_path)["anim"] is True and "anim" not in core.file_entry(strona, tmp_path)
 
 
 def test_schemat_i_wartosci(anim):
@@ -156,4 +155,4 @@ def test_plugin_ma_modul_animacji_i_pomiaru(tmp_path):
     app = sorted((dash / "dist" / "zasoby").glob("app-edytor-*.js"))   # pakiet edytora (na żądanie, dist/index.js to loader)
     assert len(app) == 1
     js = app[0].read_text(encoding="utf-8")
-    assert "function AnimStudio(" in js
+    assert "function AnField(" in js and "function AnimStudio(" not in js

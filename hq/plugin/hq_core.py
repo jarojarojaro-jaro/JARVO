@@ -1,10 +1,9 @@
-"""Jarvo HQ: logika stanu floty dla GUI (bez FastAPI i bez importów Hermesa, więc da się ją testować).
+"""Jarvo HQ: logika pluginu bez FastAPI i bez importów Hermesa (da się ją testować).
 
 Źródła danych (wszystko tylko do odczytu):
-  - tablica kanban: $HERMES_HOME/kanban.db (SQLite, tryb ro),
+  - tablica kanban: $HERMES_HOME/kanban.db (SQLite, tryb ro): pytania zespołu dla aplikacji,
   - transkrypcje pracowników: $HERMES_HOME/profiles/<agent>/state.db (SQLite, tryb ro),
-  - dziennik misji: /opt/data/jarvo/missions/INDEX.md,
-  - wyniki: katalogi robocze kart (tasks.workspace_path) i /opt/data/jarvo/workspaces/<agent>/.
+  - pliki floty w katalogach z PREVIEW_ROOTS (podgląd, „Odpal”, edytor).
 
 Zapisów tu nie ma. Rozmowy idą przez API gatewaya (plugin_api.py), decyzje przez Jarva.
 """
@@ -18,7 +17,6 @@ import re
 import sqlite3
 import sys
 import time
-import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
@@ -49,7 +47,6 @@ def _hermes_root(home: str) -> Path:
 
 HOME = _hermes_root(os.environ.get("HERMES_HOME", "/opt/data"))
 JARVO_DIR = Path(os.environ.get("JARVO_DATA_DIR", str(HOME / "jarvo")))
-MISSIONS_INDEX = Path(os.environ.get("JARVO_MISSIONS_DIR", str(JARVO_DIR / "missions"))) / "INDEX.md"
 
 
 def natywnie(env: dict | None = None) -> bool:
@@ -57,10 +54,7 @@ def natywnie(env: dict | None = None) -> bool:
     return bool(str((os.environ if env is None else env).get("JARVO_ROOT") or "").strip())
 
 OPEN = {"triage", "todo", "ready", "running", "blocked", "review", "scheduled"}
-HEARTBEAT_STALE_S = 180          # pracownik bez sygnału dłużej niż 3 min = „cisza”
-FEED_LIMIT = 40
 ACTIVITY_LIMIT = 40
-OUTPUT_LIMIT = 60
 
 # Pliki, które GUI może pokazać (podgląd wyników agentów). Wszystko inne jest poza zasięgiem.
 PREVIEW_ROOTS = ("workspaces", "missions", "knowledge", "inbox")   # inbox: pliki wysłane w czacie HQ
@@ -120,9 +114,9 @@ TASK_COLS = ("id", "title", "body", "assignee", "status", "priority", "created_a
              "session_id", "block_kind", "skills", "last_failure_error")
 
 
-def read_board(db_path: Path, now: float, window_s: int = 7 * 86400, extra_ids: Iterable[str] = ()) -> dict:
-    """Karty otwarte + zakończone w oknie czasu (+ extra_ids, np. karty misji), zdarzenia, profil
-    i start bieżącego runu, ostatnia blokada każdej zablokowanej karty (bez względu na wiek)."""
+def read_board(db_path: Path, now: float, window_s: int = 7 * 86400) -> dict:
+    """Karty otwarte + zakończone w oknie czasu, zdarzenia, profil i start bieżącego runu, ostatnia blokada
+    każdej zablokowanej karty (bez względu na wiek)."""
     conn = _connect_ro(db_path)
     if conn is None:
         return {"tasks": [], "events": [], "ok": False}
@@ -134,11 +128,6 @@ def read_board(db_path: Path, now: float, window_s: int = 7 * 86400, extra_ids: 
             f"SELECT {sel} FROM tasks WHERE status IN ({','.join('?' * len(OPEN))}) "
             f"OR COALESCE(completed_at, created_at) >= ?", (*OPEN, since)).fetchall()
         tasks = [dict(r) for r in rows]
-        have = {t["id"] for t in tasks}
-        extra = [i for i in dict.fromkeys(extra_ids) if i not in have]
-        if extra:
-            q = f"SELECT {sel} FROM tasks WHERE id IN ({','.join('?' * len(extra))})"
-            tasks += [dict(r) for r in conn.execute(q, extra)]
         runs: dict[int, dict] = {}
         run_ids = [t["current_run_id"] for t in tasks if t.get("current_run_id")]
         if run_ids and "task_runs" in _tables(conn):
@@ -170,35 +159,7 @@ def read_board(db_path: Path, now: float, window_s: int = 7 * 86400, extra_ids: 
                         events.append(row)
         for e in events:
             e["payload"] = _payload(e.get("payload"))
-        # jakość agentów (za 1. razem, poprawki): wszystkie recenzje kart zakończonych w oknie, także sprzed okna
-        done = [t["id"] for t in tasks if t.get("status") == "done" and (t.get("completed_at") or 0) >= since]
-        quality = _liczby().zdarzenia_jakosci(conn, done) if done else {}
-        return {"tasks": tasks, "events": events, "quality_events": quality, "ok": True}
-    finally:
-        conn.close()
-
-
-def read_task_detail(db_path: Path, task_id: str) -> dict | None:
-    conn = _connect_ro(db_path)
-    if conn is None:
-        return None
-    try:
-        cols = _columns(conn, "tasks")
-        sel = ", ".join(c for c in TASK_COLS if c in cols)
-        row = conn.execute(f"SELECT {sel} FROM tasks WHERE id = ?", (task_id,)).fetchone()
-        if not row:
-            return None
-        task = dict(row)
-        task["events"] = [{**dict(r), "payload": _payload(r["payload"])} for r in conn.execute(
-            "SELECT kind, payload, created_at FROM task_events WHERE task_id = ? ORDER BY created_at, id", (task_id,))]
-        if "task_comments" in _tables(conn):
-            task["comments"] = [dict(r) for r in conn.execute(
-                "SELECT author, body, created_at FROM task_comments WHERE task_id = ? ORDER BY created_at, id",
-                (task_id,))]
-        parents = conn.execute("SELECT parent_id FROM task_links WHERE child_id = ?", (task_id,)).fetchall() \
-            if "task_links" in _tables(conn) else []
-        task["parents"] = [r["parent_id"] for r in parents]
-        return task
+        return {"tasks": tasks, "events": events, "ok": True}
     finally:
         conn.close()
 
@@ -347,147 +308,16 @@ def read_session_messages(state_db: Path, session_id: str | None, since: float |
         conn.close()
 
 
-# -------------------------------------------------------------------------- missions
-
-_ROW = re.compile(r"^\|\s*(?P<id>[MZ]-[^|]+?)\s*\|(?P<rest>.*)\|\s*$")
-
-
-def parse_missions(index_md: str) -> list[dict]:
-    """Wiersze sekcji „## Aktywne” dziennika misji (ten sam format co patrol Jarva)."""
-    rows, section = [], None
-    for line in index_md.splitlines():
-        if line.startswith("## "):
-            section = line[3:].strip().lower()
-            continue
-        if section != "aktywne":
-            continue
-        m = _ROW.match(line.strip())
-        if not m:
-            continue
-        cells = [c.strip() for c in m.group("rest").split("|")]
-        rows.append({"id": m.group("id").strip(), "title": cells[0] if cells else "",
-                     "status": cells[1] if len(cells) > 1 else "",
-                     "cards": re.findall(r"t_[0-9a-f]+", cells[2]) if len(cells) > 2 else []})
-    return rows
-
-
-# ----------------------------------------------------------------------------- state
-
-EVENT_TEXT = {
-    "created": "nowa karta", "promoted": "gotowa do pracy", "promoted_manual": "gotowa do pracy",
-    "claimed": "bierze kartę", "spawned": "zaczyna pracę", "completed": "zakończył kartę",
-    "blocked": "zablokowana", "unblocked": "odblokowana", "review_requested": "oddaje do oceny",
-    "changes_requested": "odesłana do poprawki", "commented": "komentarz", "archived": "zarchiwizowana",
-    "timed_out": "przekroczony czas", "gave_up": "porzucona po błędach", "stale": "brak sygnału od pracownika",
-    "reclaimed": "przejęta ponownie", "edited": "edycja karty", "scheduled": "zaplanowana",
-}
-EVENT_TEXT_EN = {
-    "created": "new card", "promoted": "ready to work", "promoted_manual": "ready to work",
-    "claimed": "takes the card", "spawned": "starts working", "completed": "finished the card",
-    "blocked": "blocked", "unblocked": "unblocked", "review_requested": "sends for review",
-    "changes_requested": "sent back for changes", "commented": "comment", "archived": "archived",
-    "timed_out": "timed out", "gave_up": "gave up after errors", "stale": "no signal from worker",
-    "reclaimed": "taken again", "edited": "card edited", "scheduled": "scheduled",
-}
-FEED_KINDS = {"created", "promoted", "spawned", "completed", "blocked", "unblocked", "review_requested",
-              "changes_requested", "timed_out", "gave_up", "stale"}
-TONE = {"completed": "good", "blocked": "bad", "gave_up": "bad", "timed_out": "bad", "stale": "warn",
-        "changes_requested": "warn", "review_requested": "info"}
-
+# ------------------------------------------------------------------------ decyzje
 
 def _last_event(events: list[dict], task_id: str, kind: str) -> dict | None:
     return next((e for e in events if e["task_id"] == task_id and e["kind"] == kind), None)
 
 
-def agent_cards(name: str, tasks: list[dict], orchestrator: str) -> dict[str, list[dict]]:
-    """Karty agenta według stanu. Orkiestrator (sędzia) ma dodatkowo kolejkę „do oceny”."""
-    out: dict[str, list[dict]] = {k: [] for k in ("running", "ready", "review", "blocked", "triage", "done", "judging")}
-    for t in tasks:
-        st = t.get("status")
-        mine = t.get("assignee") == name
-        if st == "running" and (t.get("worker") or t.get("assignee")) == name:
-            out["running"].append(t)
-        elif st in ("running", "review") and t.get("worker") == name and not mine:
-            # cudza karta, którą ten profil właśnie wykonuje (np. Jarvo jako sędzia w torze review)
-            out["running"].append(t)
-        elif st == "running" and mine and t.get("worker") and t["worker"] != name:
-            # karta agenta, którą w tej chwili wykonuje inny profil (np. Jarvo ją ocenia)
-            out["review"].append(t)
-        elif mine and st in ("ready", "todo", "scheduled"):
-            out["ready"].append(t)
-        elif mine and st in ("review", "blocked", "triage", "done"):
-            out[st].append(t)
-        if name == orchestrator and st == "review":
-            out["judging"].append(t)
-    for k in out:
-        out[k].sort(key=lambda t: -(t.get("completed_at") or t.get("started_at") or t.get("created_at") or 0))
-    return out
-
-
-def derive_status(name: str, cards: dict[str, list[dict]], now: float) -> dict:
-    """Stan pokoju: working | judging | blocked | review | queued | idle (+ nagłówek po polsku)."""
-    if cards["running"]:
-        t = cards["running"][0]
-        hb = t.get("last_heartbeat_at") or t.get("started_at")
-        quiet = bool(hb and now - hb > HEARTBEAT_STALE_S)
-        return {"status": "working", "headline": t.get("title") or "", "task_id": t["id"],
-                "since": t.get("started_at"), "quiet": quiet}
-    if cards["blocked"]:
-        t = cards["blocked"][0]
-        return {"status": "blocked", "headline": t.get("title") or "", "task_id": t["id"],
-                "block_kind": t.get("block_kind"), "since": t.get("created_at")}
-    if cards["judging"]:
-        return {"status": "judging", "headline": f"Do oceny: {len(cards['judging'])}", "task_id": cards["judging"][0]["id"]}
-    if cards["review"]:
-        t = cards["review"][0]
-        return {"status": "review", "headline": t.get("title") or "", "task_id": t["id"]}
-    if cards["ready"]:
-        return {"status": "queued", "headline": f"W kolejce: {len(cards['ready'])}", "task_id": cards["ready"][0]["id"]}
-    return {"status": "idle", "headline": "", "task_id": None}
-
-
-def worker_session(t: dict) -> tuple[str | None, float | None]:
-    """(session_id, od kiedy) sesji tego, kto teraz pracuje nad kartą. session_id karty należy do
-    wykonawcy; gdy kartę trzyma inny profil (np. Jarvo-sędzia), szukamy jego sesji po starcie runu."""
-    if t.get("worker") and t["worker"] != t.get("assignee"):
-        return None, t.get("run_started_at") or t.get("started_at")
-    return t.get("session_id"), t.get("run_started_at") or t.get("started_at")
-
-
-def card_brief(t: dict) -> dict:
-    return {k: t.get(k) for k in ("id", "title", "status", "assignee", "worker", "created_at", "started_at",
-                                  "completed_at", "block_kind", "priority")}
-
-
-def build_state(fleet: list[dict], board: dict, index_md: str, now: float,
-                activity_by_task: dict[str, dict] | None = None) -> dict:
+def decisions(board: dict) -> list[dict]:
+    """Pytania zespołu z tablicy (read_board): zablokowane karty czekające na właściciela i karty porzucone po
+    błędach (`kind: failed`), od najstarszej. Aplikacja pokazuje je w „Czeka na Ciebie”."""
     tasks, events = board.get("tasks", []), board.get("events", [])
-    orchestrator = next((a["name"] for a in fleet if a.get("kind") == "orchestrator"), "jarvo")
-    by_id = {t["id"]: t for t in tasks}
-    day_ago = now - 86400
-    agents = []
-    for a in fleet:
-        cards = agent_cards(a["name"], tasks, orchestrator)
-        st = derive_status(a["name"], cards, now)
-        cur = (activity_by_task or {}).get(st.get("task_id") or "")
-        if cur and st["status"] == "working":
-            st["tool"] = cur
-        if st["status"] == "blocked":
-            ev = _last_event(events, st["task_id"], "blocked")
-            st["reason"] = (ev or {}).get("payload", {}).get("reason")
-        agents.append({
-            **{k: a.get(k) for k in ("name", "title", "emoji", "kind", "room", "label", "short", "model_tier", "autonomy_max", "en")},
-            **st,
-            "counts": {"running": len(cards["running"]), "ready": len(cards["ready"]), "review": len(cards["review"]),
-                       "blocked": len(cards["blocked"]), "judging": len(cards["judging"]),
-                       "done_today": sum(1 for t in cards["done"] if (t.get("completed_at") or 0) >= day_ago)},
-        })
-
-    board_counts = {s: sum(1 for t in tasks if t.get("status") == s)
-                    for s in ("triage", "ready", "running", "review", "blocked")}
-    board_counts["ready"] += sum(1 for t in tasks if t.get("status") in ("todo", "scheduled"))
-    board_counts["done_today"] = sum(1 for t in tasks if t.get("status") == "done" and (t.get("completed_at") or 0) >= day_ago)
-
     decisions = []
     for t in tasks:
         if t.get("status") != "blocked":
@@ -511,29 +341,7 @@ def build_state(fleet: list[dict], board: dict, index_md: str, now: float,
             decisions.append({"task_id": t["id"], "title": t.get("title"), "assignee": t.get("assignee"),
                               "reason": p.get("reason") or "", "since": ev.get("created_at") or t.get("created_at")})
     decisions.sort(key=lambda d: d.get("since") or 0)
-
-    missions = []
-    for m in parse_missions(index_md):
-        cards = [by_id.get(c) for c in m["cards"]]
-        present = [card_brief(c) for c in cards if c]
-        done = sum(1 for c in present if c["status"] in ("done", "archived"))
-        missions.append({**m, "cards": present, "missing": [c for c in m["cards"] if c not in by_id],
-                         "done": done, "total": len(m["cards"])})
-
-    feed = []
-    for e in events:
-        if e["kind"] not in FEED_KINDS:
-            continue
-        t = by_id.get(e["task_id"], {})
-        who = t.get("worker") if e["kind"] == "spawned" and t.get("worker") else t.get("assignee")
-        feed.append({"ts": e["created_at"], "kind": e["kind"], "tone": TONE.get(e["kind"], "neutral"),
-                     "agent": who, "task_id": e["task_id"], "title": t.get("title") or e["task_id"],
-                     "text": EVENT_TEXT.get(e["kind"], e["kind"]), "text_en": EVENT_TEXT_EN.get(e["kind"], e["kind"])})
-        if len(feed) >= FEED_LIMIT:
-            break
-
-    return {"ts": now, "board_ok": board.get("ok", True), "agents": agents, "board": board_counts,
-            "decisions": decisions, "missions": missions, "feed": feed}
+    return decisions
 
 
 # --------------------------------------------------------------------------- outputs
@@ -564,51 +372,6 @@ def safe_path(raw: str, roots: Roots) -> Path | None:
             continue
         return p if p.is_file() and not _modul("ochrona").poufny_krok(p.as_posix()) else None
     return None
-
-
-SKIP_DIRS = {"node_modules", ".git", "__pycache__", ".cache", "archiwum", ".astro", "dist-cache"}
-SKIP_SUFFIXES = (".maska",)   # dane robocze edytora obok filmu: sylwetki osoby klatka po klatce (<film>.maska/)
-SCAN_MAX = 5000   # twardy limit plików na jedno zapytanie (duże projekty)
-
-
-def list_outputs(dirs: Iterable[Path], roots: Roots, limit: int = OUTPUT_LIMIT) -> list[dict]:
-    """Pliki wynikowe (najpierw katalogi out/), najnowsze pierwsze, bez plików roboczych.
-    Katalogi robocze (node_modules, .git…) są pomijane już przy przechodzeniu drzewa."""
-    seen, files = set(), []
-    allowed = roots.allowed()
-    scanned = 0
-    for d in dirs:
-        try:
-            d = d.resolve()
-        except OSError:
-            continue
-        if not d.is_dir() or not any(_within(d, r) for r in allowed):
-            continue
-        if scanned > SCAN_MAX:
-            break
-        for root, subdirs, names in os.walk(d):
-            if scanned > SCAN_MAX:                    # limit kończy całe przejście, nie tylko bieżący katalog
-                break
-            subdirs[:] = [s for s in subdirs if s not in SKIP_DIRS and not s.startswith(".") and not s.endswith(SKIP_SUFFIXES)]
-            for n in names:
-                scanned += 1
-                if scanned > SCAN_MAX:
-                    break
-                p = Path(root) / n
-                if n.startswith(".") or p in seen or p.is_symlink():
-                    continue
-                seen.add(p)
-                try:
-                    st = p.stat()
-                except OSError:
-                    continue
-                rel = p.relative_to(d)
-                # ścieżki dla przeglądarki zawsze z „/” (na Windows też): front dzieli je po „/”
-                files.append({"path": p.as_posix(), "name": n, "rel": rel.as_posix(), "size": st.st_size,
-                              "mtime": st.st_mtime, "kind": KIND_BY_EXT.get(p.suffix.lower(), "other"),
-                              "in_out": "out" in rel.parts})
-    files.sort(key=lambda f: (not f["in_out"], -f["mtime"]))
-    return files[:limit]
 
 
 def _within(p: Path, root: Path) -> bool:
@@ -661,86 +424,13 @@ def upload_target(inbox: Path, raw_name: str | None, now: float) -> Path:
     return p
 
 
-# ------------------------------------------------------------------------- konwerter plików (Centrala)
-KONWERTER_MAX = 2 * 2**30      # film z telefonu bywa duży; plik idzie strumieniem na dysk, nie do pamięci
-KONWERTER_PLIKOW = 50          # najwięcej plików w jednej zamianie (partia albo łączenie w PDF)
-ZIP_BEZ_KOMPRESJI = {".jpg", ".jpeg", ".png", ".webp", ".avif", ".heic", ".gif", ".mp4", ".mov", ".webm", ".mkv",
-                     ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".docx", ".odt", ".xlsx", ".pptx", ".epub", ".zip"}
-
-
-def konwerter_katalog(inbox: Path, now: float) -> Path:
-    """Wyniki konwertera HQ: inbox/<data>/konwerter/ (obok plików wrzuconych tego dnia, w katalogach podglądu)."""
-    return inbox / time.strftime("%Y-%m-%d", time.localtime(now)) / "konwerter"
-
-
-def spakuj(pliki: list[Path], dst: Path) -> Path:
-    """Kilka wyników (np. strony PDF jako obrazy) → jeden ZIP do pobrania; nazwy w archiwum bez katalogów,
-    pliki już skompresowane (zdjęcia, filmy, DOCX) bez ponownej kompresji. Istniejącego ZIP-a nie nadpisuje."""
-    n, cel = 2, dst
-    while cel.exists():
-        cel = dst.with_name(f"{dst.stem}-{n}{dst.suffix}")
-        n += 1
-    uzyte: set[str] = set()
-    with zipfile.ZipFile(cel, "w") as z:
-        for p in pliki:
-            nazwa, i = p.name, 2
-            while nazwa in uzyte:
-                nazwa = f"{p.stem}-{i}{p.suffix}"
-                i += 1
-            uzyte.add(nazwa)
-            z.write(p, nazwa, compress_type=zipfile.ZIP_STORED if p.suffix.lower() in ZIP_BEZ_KOMPRESJI else zipfile.ZIP_DEFLATED)
-    return cel
-
-
-def konwerter_opcje(body: dict) -> dict:
-    """Opcje zamiany z HQ → argumenty Opcje konwertuj.py (jakość 1–100, rozmiar, strony, dpi); błąd = ValueError."""
-    out: dict = {}
-    if body.get("jakosc") not in (None, ""):
-        q = int(body["jakosc"])
-        if not 1 <= q <= 100:
-            raise ValueError("Jakość od 1 do 100")
-        out["jakosc"] = q
-    for k in ("rozmiar", "strony"):
-        v = str(body.get(k) or "").strip()
-        if len(v) > 40:
-            raise ValueError(f"Za długie pole {k}")
-        if v:
-            out[k] = v
-    if body.get("dpi") not in (None, ""):
-        out["dpi"] = max(36, min(600, int(body["dpi"])))
-    return out
-
-
-KONWERTER_FLAGI = ((r"\s*Formaty: python3 konwertuj\.py --formaty", ""), (r"--na (\w+)", lambda m: f"format {m[1].upper()}"),
-                   (r"--strony", "strony"), (r"--rozmiar", "rozmiar"), (r"--jakosc", "jakość"), (r"\s*\(-o\)", ""))
-
-
-def konwerter_blad(msg: str) -> str:
-    """Komunikat konwertuj.py (pisany dla agenta, z flagami CLI) → tekst dla właściciela w HQ."""
-    for wzor, na in KONWERTER_FLAGI:
-        msg = re.sub(wzor, na, msg)
-    return msg
+# ------------------------------------------------------------------------- wpis pliku (załącznik, plik w rozmowie)
 
 
 def file_entry(p: Path, base: Path | None = None) -> dict:
     st = p.stat()
-    kind = KIND_BY_EXT.get(p.suffix.lower(), "other")
-    e = {"path": p.as_posix(), "name": p.name, "rel": p.relative_to(base).as_posix() if base else p.name, "size": st.st_size,
-         "mtime": st.st_mtime, "kind": kind, "in_out": False}
-    if kind == "html" and is_animation(p):
-        e["anim"] = True
-    return e
-
-
-def is_animation(p: Path) -> bool:
-    """Animacja z kontraktem HTML Wideografa: parametry.json obok albo `__seek` w kodzie (podgląd na żywo w HQ)."""
-    if (p.parent / "parametry.json").is_file():
-        return True
-    try:
-        with p.open("rb") as f:
-            return b"__seek" in f.read(512_000)
-    except OSError:
-        return False
+    return {"path": p.as_posix(), "name": p.name, "rel": p.relative_to(base).as_posix() if base else p.name,
+            "size": st.st_size, "mtime": st.st_mtime, "kind": KIND_BY_EXT.get(p.suffix.lower(), "other")}
 
 
 # wspólne biblioteki animacji (three, gsap) z katalogu narzędzi Wideografa: ten sam /_lib/ co w html_wideo.py
@@ -784,34 +474,6 @@ def lib_file(rel: str, root: Path | None = None, jarvo_root: Path | None = None,
     return p if p.is_file() and _within(p, base) else None
 
 
-def message_text(content: Any) -> str:
-    """Tekst wiadomości z historii gatewaya: zwykły napis albo lista części (tekst + obrazy)."""
-    if isinstance(content, str):
-        s = content.strip()
-        if not (s.startswith("[") and '"type"' in s):
-            return content
-        try:
-            content = json.loads(s)
-        except ValueError:
-            return content
-    if isinstance(content, list):
-        return "\n".join(p.get("text", "") for p in content
-                         if isinstance(p, dict) and p.get("type") in ("text", "input_text") and p.get("text"))
-    return ""
-
-
-_IMAGE_PLACEHOLDER = re.compile(r"^\[(?:screenshot|image|obraz)\]\s*$", re.M | re.I)
-
-
-def user_text(content: Any) -> str:
-    """Wiadomość użytkownika do dymka: bez znaczników obrazów, którymi gateway zastępuje wysłane zdjęcia
-    (te same zdjęcia GUI pokazuje z linii 📎)."""
-    text = message_text(content)
-    if ATTACH_MARK.strip() in text:
-        text = _IMAGE_PLACEHOLDER.sub("", text).rstrip()
-    return text
-
-
 def compose_message(text: str, attachments: list[str]) -> str:
     """Wiadomość do agenta: tekst + ścieżki załączników (agent czyta pliki swoimi narzędziami)."""
     text = (text or "").strip()
@@ -820,58 +482,6 @@ def compose_message(text: str, attachments: list[str]) -> str:
     lines = "\n".join(ATTACH_MARK + a for a in attachments)
     head = text or "(bez komentarza)"
     return f"{head}\n\nZałączniki (pliki na dysku floty):\n{lines}"
-
-
-# ------------------------------------------------------------------------- zlecenie karty
-# Format zlecenia z dispatch-playbook Jarva: CEL / KONTEKST / WEJŚCIA / DoD / WYJŚCIA / GRANICE.
-BRIEF_KEYS = {"cel": "cel", "kontekst": "kontekst", "wejścia": "wejscia", "wejscia": "wejscia",
-              "dod": "dod", "wyjścia": "wyjscia", "wyjscia": "wyjscia", "granice": "granice"}
-_BRIEF_LINE = re.compile(r"^\s*(?:[-*#>]+\s*)?\**\s*(" + "|".join(BRIEF_KEYS) + r")\s*\**\s*:\**\s*(.*)$", re.I)
-_OUT_PATH = re.compile(r"(?<![\w/])((?:[\w.-]+/)*[\w-][\w.-]*\.[A-Za-z0-9]{1,5})\b")
-
-
-def parse_brief(body: str | None) -> dict:
-    """Zlecenie karty → sekcje (cel, kontekst, wejscia, dod, wyjscia, granice). Tekst przed pierwszą
-    sekcją trafia do `intro`. Zlecenie bez sekcji: pusty słownik (GUI pokazuje je w całości)."""
-    sections: dict[str, list[str]] = {}
-    key = "intro"
-    for line in (body or "").splitlines():
-        m = _BRIEF_LINE.match(line)
-        if m:
-            key = BRIEF_KEYS[m.group(1).lower()]
-            sections.setdefault(key, [])
-            if m.group(2).strip():
-                sections[key].append(m.group(2).rstrip())
-            continue
-        sections.setdefault(key, []).append(line.rstrip())
-    out = {k: "\n".join(v).strip() for k, v in sections.items()}
-    out = {k: v for k, v in out.items() if v}
-    return out if set(out) - {"intro"} else {}
-
-
-def expected_outputs(wyjscia: str | None) -> list[str]:
-    """Nazwy plików z sekcji WYJŚCIA (np. „out/index.html”), w kolejności, bez powtórzeń."""
-    seen: list[str] = []
-    text = re.sub(r"\S+://\S+|www\.\S+", " ", wyjscia or "")     # adresy stron to nie pliki
-    for m in _OUT_PATH.finditer(text):
-        p = m.group(1).lstrip("./")
-        if p not in seen:
-            seen.append(p)
-    return seen
-
-
-def task_outputs(task: dict, roots: Roots, limit: int = 12) -> list[dict]:
-    """Pliki wynikowe karty z jej katalogu roboczego; pliki wymienione w WYJŚCIA mają `main`."""
-    ws = task.get("workspace_path")
-    if not ws:
-        return []
-    files = list_outputs([Path(ws)], roots, limit=200)
-    wanted = expected_outputs(parse_brief(task.get("body")).get("wyjscia"))
-    for f in files:
-        rel = f["rel"].replace(os.sep, "/")
-        f["main"] = any(rel == w or rel.endswith("/" + w) or f["name"] == w for w in wanted)
-    files.sort(key=lambda f: (not f["main"], not f["in_out"], -f["mtime"]))
-    return files[:limit]
 
 
 # ------------------------------------------------------------------------ „Odpal” (podgląd stron)
@@ -1004,29 +614,4 @@ def polecenie_folderu(plik: Path | str, *, system: str | None = None, env: dict 
     xdg = which("xdg-open")
     return [xdg, str(Path(s).parent)] if xdg else None
 
-
-def _liczby():
-    """profiles/jarvo/scripts/liczby.py: jedna definicja jakości dla HQ i przeglądu tygodnia (kopia w pluginie)."""
-    if "jarvo_hq_liczby" not in sys.modules:
-        here = Path(__file__).resolve().parent
-        cand = next(c for c in (here / "liczby.py", here.parents[1] / "profiles" / "jarvo" / "scripts" / "liczby.py")
-                    if c.is_file())
-        spec = importlib.util.spec_from_file_location("jarvo_hq_liczby", cand)
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules["jarvo_hq_liczby"] = mod
-        spec.loader.exec_module(mod)
-    return sys.modules["jarvo_hq_liczby"]
-
-
-def eval_trend(name: str, path: Path | None = None, n: int = 6) -> dict | None:
-    """Evals agenta ze stagingu (liczby.evals: ostatni pełny przebieg, zbiór odłożony, kanarek, seria wyników)."""
-    return _liczby().evals(path or JARVO_DIR / "evals" / "historia.jsonl", n).get(name)
-
-
-def agent_stats(name: str, board: dict, now: float) -> dict:
-    """Jakość z ostatnich 7 dni: karty zamknięte, przyjęte za pierwszym razem, z poprawkami (liczby.jakosc)."""
-    week = now - 7 * 86400
-    done = [t for t in board.get("tasks", []) if t.get("status") == "done" and (t.get("completed_at") or 0) >= week]
-    s = _liczby().jakosc(done, board.get("quality_events") or {}).get(name) or {}
-    return {"done_7d": s.get("done", 0), "first_pass_7d": s.get("first_pass", 0), "changes_7d": s.get("with_changes", 0)}
 

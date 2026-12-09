@@ -1193,8 +1193,8 @@ _ZALOGOWANI: set[str] = set()
 def migruj_hq_sessions(db: Rozmowy, plik: Path | str = HQ_SESJE, profile_root: Path | str = PROFILE, *,
                        agenci: Mapping[str, str] | None = None, fleet_json: Path | str | None = None,
                        log: Callable[[str], None] | None = None) -> dict:
-    """Stare rozmowy Bazy (`hq-sessions.json` = {agent: id sesji}) jako wątki `import`. Uruchamiane przy każdym
-    starcie silnika (stara Baza dalej pisze ten plik), idempotentne per sesja. Pomijane: puste i „None” (stary kod
+    """Stare rozmowy czatu HQ (`hq-sessions.json` = {agent: id sesji}) jako wątki `import`. Uruchamiane przy każdym
+    starcie silnika (trasa `/chat/<agent>/send` edytora dalej pisze ten plik), idempotentne per sesja. Pomijane: puste i „None” (stary kod
     tak zapisywał), agenci spoza floty (`agenci` = {profil: nazwa wyświetlana}, domyślnie z `fleet_json`; zapis
     w dzienniku raz na proces), sesje bez wiersza w state.db profilu albo bez żadnej wiadomości właściciela. Sesji
     w Hermesie nie przemianowujemy. Plik zostaje bez zmian."""

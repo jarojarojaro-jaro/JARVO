@@ -22,14 +22,12 @@ const isPL = () => {
   return !chosen || String(HQ_LANG || chosen).toLowerCase().startsWith("pl");
 };
 const L = (pl, en) => (isPL() ? pl : en);
-const txt = L;   // dla funkcji rysujących wieżę (tam `L` to warstwy sceny)
-// język dashboardu Hermesa (kontekst i18n); pakiet Starej Bazy ustawia go tą funkcją, bo nie widzi `let` rdzenia
+// język dashboardu Hermesa (kontekst i18n)
 const useHostI18n = (SDK && SDK.useI18n) || (() => null);
-function ustawJezyk(l) { HQ_LANG = l; }
 
 // Pakiety na żądanie (docs/HQ.md §2f): build (scripts/hqbuild.py) wstawia mapę {nazwa: {js, css, zalezy}} w miejsce
 // znacznika; w pełnym pakiecie (demo, testy) mapy nie ma i wszystko jest już wczytane. Pakiet rejestruje swoje nazwy
-// przez W.__pakiet; zależności (Stara Baza ↔ edytor) ładują się równolegle, a nazwy z drugiego pakietu dostają
+// przez W.__pakiet; zależności (np. Oś floty ↔ Aktualizacje) ładują się równolegle, a nazwy z drugiego pakietu dostają
 // wartość, gdy ten dojdzie. Wejście pakietu (komponent) bierze się przez Zasoby.wez po Zasoby.daj w pliku pakietu.
 const Zasoby = (() => {
   const P = ((m) => (typeof m === "object" ? m : null))("@@PAKIETY@@");
@@ -98,73 +96,11 @@ function Leniwy({ pakiet, nazwa, zastepczy = null, ...p }) {
   return C ? html`<${C} ...${p}/>` : zastepczy;
 }
 
-// Agent w bieżącym języku: po angielsku nazwa pokoju, rola, opis i cechy z fleet.yaml (pole `en`).
-const localAgent = (a) => (!a || isPL() || !a.en ? a : { ...a, ...a.en });
-
-// Słownik z tekstami w obu językach: obj.klucz zwraca tekst w bieżącym języku.
-const bilingual = (pairs) => Object.defineProperties({}, Object.fromEntries(
-  Object.entries(pairs).map(([k, [pl, en]]) => [k, { get: () => L(pl, en), enumerable: true }])));
-
-const STATUS_TEXT = bilingual({
-  working: ["Pracuje", "Working"], judging: ["Ocenia", "Reviewing"], blocked: ["Czeka na decyzję", "Needs a decision"],
-  review: ["Czeka na ocenę", "Awaiting review"], queued: ["Ma kolejkę", "Has a queue"], idle: ["Wolny", "Idle"],
-  offline: ["Poza siecią", "Offline"],
-});
-const STATUS_TONE = { working: "work", judging: "work", blocked: "bad", review: "warn", queued: "info", idle: "idle", offline: "idle" };
-const STATUS = Object.fromEntries(Object.keys(STATUS_TONE).map((k) => [k, { tone: STATUS_TONE[k], get label() { return STATUS_TEXT[k]; } }]));
-
-const CARD_STATUS = bilingual({
-  triage: ["do rozpisania", "triage"], todo: ["w planie", "planned"], ready: ["gotowa", "ready"], scheduled: ["zaplanowana", "scheduled"],
-  running: ["w toku", "in progress"], review: ["ocena", "review"], blocked: ["blokada", "blocked"], done: ["zrobione", "done"],
-  archived: ["archiwum", "archived"],
-});
-
-function ago(ts, now) {
-  if (!ts) return "";
-  const s = Math.max(0, Math.round((now || Date.now() / 1000) - ts));
-  if (s < 45) return L("teraz", "now");
-  if (s < 3600) return L(`${Math.round(s / 60)} min temu`, `${Math.round(s / 60)} min ago`);
-  if (s < 86400) return L(`${Math.round(s / 3600)} h temu`, `${Math.round(s / 3600)} h ago`);
-  return L(`${Math.round(s / 86400)} d temu`, `${Math.round(s / 86400)} d ago`);
-}
-
-function duration(ts, now) {
-  if (!ts) return "";
-  const s = Math.max(0, Math.round((now || Date.now() / 1000) - ts));
-  if (s < 60) return `${s} s`;
-  if (s < 3600) return `${Math.floor(s / 60)} min`;
-  return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
-}
-
-// godzina „14:05” tym samym zapamiętanym formatem co Czas.godzina (14-czas.js)
-const clock = (ts) => Czas.godzina(ts);
-
 function bytes(n) {
   if (n == null) return "";
   if (n < 1024) return `${n} B`;
   if (n < 1048576) return `${(n / 1024).toFixed(0)} KB`;
   return `${(n / 1048576).toFixed(1)} MB`;
-}
-
-function usePoll(fn, ms, deps) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  useEffect(() => {
-    let alive = true;
-    let timer = null;
-    const tick = async () => {
-      try {
-        const d = await fn();
-        if (alive) { setData(d); setError(null); usePoll.lastOk = Date.now() / 1000; }
-      } catch (e) {
-        if (alive) setError(e && e.message ? e.message : String(e));
-      }
-      if (alive) timer = setTimeout(tick, document.hidden ? ms * 4 : ms);
-    };
-    tick();
-    return () => { alive = false; clearTimeout(timer); };
-  }, deps);
-  return [data, error];
 }
 
 // Rodzaj pliku po rozszerzeniu (jak KIND_BY_EXT w hq_core.py).

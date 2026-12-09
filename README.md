@@ -36,10 +36,7 @@ wprost do agenta, bez karty (tryb „bezpośrednio”), a następna znów idzie 
 zgody na ryzykowne polecenia zatwierdzasz w rozmowie, pliki od agentów otwierasz w podglądzie, a rozmowę możesz
 wyeksportować do Markdown. W Ustawieniach: klucze i modele, motyw, język (także dla stron Hermesa), wylogowanie,
 klasyczny panel i **System › Aktualizacja** (gdy agenci pracują, Jarvo pyta, czy zaktualizować po ich pracy).
-Jest tam też **Stara Baza**: budynek z pokojami agentów, dymki z tym, co każdy robi teraz, podgląd pracy na żywo,
-wyniki, decyzje, czat z dowolnym agentem i konwerter plików (zdjęcie, film, dźwięk, PDF, Word → inny format na
-serwerze). Szczegóły: [docs/HQ.md](docs/HQ.md).
-Demo bez serwera: `python3 scripts/hqbuild.py --demo build/hq-demo`.
+Szczegóły: [docs/HQ.md](docs/HQ.md).
 
 ## Szybki start
 
@@ -127,7 +124,7 @@ sekrety, `scripts/deploy.sh --first-run`, test, rutyny, backupy). Cała flota mi
 | [PROFILE-SPEC.md](docs/PROFILE-SPEC.md) | anatomia agenta: 10 warstw, kontrakt zlecenia, Definition of Ready |
 | [TOOLBOX.md](docs/TOOLBOX.md) | narzędzia open-source per agent i stan instalacji w obrazie |
 | [VPS.md](docs/VPS.md) | infrastruktura: topologia, bezpieczeństwo, backupy, monitoring |
-| [HQ.md](docs/HQ.md) | aplikacja Jarvo na `/jarvo` (ekran startu z gotowością, rozmowa, pasek rozmów, szuflada ustawień z aktualizacją, strumień), Stara Baza (GUI floty), architektura, bezpieczeństwo, pokoje |
+| [HQ.md](docs/HQ.md) | aplikacja Jarvo na `/jarvo` (ekran startu z gotowością, rozmowa, pasek rozmów, szuflada ustawień z aktualizacją, strumień), architektura, bezpieczeństwo, pokoje |
 | [EDYTOR-PLAN.md](docs/EDYTOR-PLAN.md) | plan edytora filmów HQ jak CapCut: przejścia, szybkie cięcie, audio (efekty, lektor, nagranie), kolor, naklejki, animacje klipów; stan kroków |
 | [KLIPY.md](docs/KLIPY.md) | projekt clipmakera Wideografa: długie nagranie → edytowalne rolki 9:16 z napisami karaoke |
 | [ADS.md](docs/ADS.md) | projekt agenta reklam płatnych `jarvo-ads` i Skarbca (strażnik budżetu) |

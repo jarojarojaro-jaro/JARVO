@@ -40,8 +40,8 @@ CZAS_BEZCZYNNOSCI = 300.0
 PANEL_HOSTY = frozenset({"127.0.0.1", "localhost"})
 PANEL_GET = ("/jarvo", "/jarvo/", "/favicon.ico", "/assets/", "/dashboard-plugins/", "/api/status",
              "/api/dashboard/plugins", "/api/dashboard/themes", "/api/dashboard/font", "/api/profiles/active",
-             "/api/plugins/jarvo-hq/app", "/api/plugins/jarvo-hq/state", "/api/plugins/jarvo-hq/host",
-             "/api/plugins/jarvo-hq/fleet", "/api/plugins/jarvo-hq/file", "/api/plugins/jarvo-hq/site")
+             "/api/plugins/jarvo-hq/app", "/api/plugins/jarvo-hq/host",
+             "/api/plugins/jarvo-hq/file", "/api/plugins/jarvo-hq/site")
 PANEL_EDYTOR = ("/api/plugins/jarvo-hq/edit/", "/api/plugins/jarvo-hq/upload", "/api/plugins/jarvo-hq/anim/")
 PANEL_SAMOTEST = ("/api/config", "/api/env", "/api/plugins/jarvo-hq/chat/", "/jarvo/../api/env")
 # zakresy zawsze zakazane (z powodem po polsku); kolejność: pierwszy pasujący daje powód

@@ -228,23 +228,22 @@ function Arkusz({ tytul, onZamknij, children, klasa, ...reszta }) {
 }
 
 // krótkie komunikaty na dole ekranu (najwyżej 3); akcja opcjonalna („Cofnij”)
-// Układ pod oknem dialogowym jest nieaktywny (inert): okna (Okno) liczone tutaj, warstwy aplikacji (szuflada, Stara
-// Baza, wysunięty pasek na telefonie) ustawia AppJarvo. Jedno miejsce decyduje, żeby jedno nie zdejmowało drugiego.
+// Układ pod oknem dialogowym jest nieaktywny (inert): okna (Okno) liczone tutaj, wysunięty pasek na telefonie
+// ustawia AppJarvo. Jedno miejsce decyduje, żeby jedno nie zdejmowało drugiego.
 // Przodek otwartego okna nigdy nie dostaje inert: 20.11 okno „Agenci pracują” stało w widoku Ustawień, uśpiło samo
 // siebie razem z układem i X ani Anuluj nie działały (ratunkiem było tylko Esc albo przeładowanie).
 const Bezwladnosc = (() => {
   const okna = new Set();
-  let warstwa = false, pasek = false;
+  let pasek = false;
   const zOknem = (el) => [...okna].some((o) => el.contains(o));
   function odswiez() {
     const uklad = document.querySelector("[data-jarvo-korzen] > .j-uklad");
     const glowna = uklad && uklad.querySelector(".j-glowna");
-    if (uklad) uklad.toggleAttribute("inert", (warstwa || okna.size > 0) && !zOknem(uklad));
+    if (uklad) uklad.toggleAttribute("inert", okna.size > 0 && !zOknem(uklad));
     if (glowna) glowna.toggleAttribute("inert", pasek && !zOknem(glowna));
   }
   return {
     okno(el, otwarte) { if (el) okna[otwarte ? "add" : "delete"](el); odswiez(); },
-    warstwa(t) { warstwa = !!t; odswiez(); },
     pasek(t) { pasek = !!t; odswiez(); },
   };
 })();

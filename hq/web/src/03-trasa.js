@@ -20,7 +20,7 @@ const Trasa = (() => {
   const WATEK = /^w_[0-9a-f]{21}$/, PROFIL = /^[a-z0-9-]{1,64}$/, SESJA = /^[A-Za-z0-9_.:-]{1,128}$/;
   const POZYCJA = /^[A-Za-z0-9_:.-]{1,200}$/, SEKCJA = /^[a-z0-9-]{1,32}$/, ROZMOWCA = /^[fs]:[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
   const RODZAJ = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/, DZIEN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-  const NARZEDZIA = ["edytor", "animacja", "konwerter", "wiedza"];
+  const NARZEDZIA = ["edytor", "wiedza"];
   const KLUCZ_PO_LOGOWANIU = "jarvo.po_logowaniu";
   const dekoduj = (s) => { try { return decodeURIComponent(s); } catch (_) { return ""; } };
 
