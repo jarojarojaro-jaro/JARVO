@@ -67,7 +67,9 @@ from pydantic import Field
 
 KOMENDA_RE = re.compile(r"/([A-Za-z][A-Za-z0-9_-]{0,31})(?:@[\w.-]+)?(?:\s+(.*))?", re.S)
 TEKST_MAKS = 2000
-MODELE_NA_DOSTAWCE = 16
+MODELE_NA_DOSTAWCE = 16         # lista `/model` w rozmowie (tekst)
+MODELE_W_OKNIE = 400             # okno MODEL: cała lista dostawcy (sekcje zwinięte, szukajka po wszystkich)
+KATALOG_ODSWIEZ_S = 6 * 3600.0  # katalogi dostawców profilu odświeżane w tle przy otwarciu okna MODEL
 DOSTAWCY_MAKS = 8
 KANDYDACI_MAKS = 12
 DO_ZATRZYMANIA = ("wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie")
@@ -442,9 +444,29 @@ class Wykonawca:
         # z kluczami jej `panel.sekrety` (omp listuje tylko dostawców z kluczem): {kat, at, trwa}
         self._omp_katalogi: dict[str, dict] = {}
         self._omp_trwa: set[tuple] = set()          # (sesja omp, komenda) w toku: druga taka sama nie idzie do skrzynki
+        # 9.12 (Hacker bez deepseek-v4.1-flash w oknie MODEL): zwykłe otwarcie okna czyta katalogi dostawców tylko z
+        # pamięci profilu, a pusta pamięć daje krótką listę zapasową dostawcy; raz na KATALOG_ODSWIEZ_S na profil brama
+        # odświeża katalogi w tle (`?refresh=1`), więc następne otwarcie ma pełną listę
+        self._odswiezone: dict[str, float] = {}
+        self._odswiezanie: set[asyncio.Task] = set()
 
     def _env_sesji(self, w) -> dict[str, str]:
         return self.m.omp_sesje.env_sekretow(w) if w is not None and getattr(w, "sekrety", None) else {}
+
+    def _odswiez_katalogi_w_tle(self, k) -> None:
+        teraz = time.monotonic()
+        if teraz - self._odswiezone.get(k.agent, -KATALOG_ODSWIEZ_S) < KATALOG_ODSWIEZ_S:
+            return
+        self._odswiezone[k.agent] = teraz
+
+        async def odswiez() -> None:
+            try:
+                await k.sil.brama.opcje_modeli(k.agent, odswiez=True)
+            except Exception:
+                self._odswiezone.pop(k.agent, None)
+        t = asyncio.create_task(odswiez())
+        self._odswiezanie.add(t)
+        t.add_done_callback(self._odswiezanie.discard)
 
     def _stan_katalogu(self, w) -> dict:
         kl = w.klucz if w is not None and getattr(w, "sekrety", None) else ""
@@ -780,7 +802,7 @@ class Wykonawca:
             dostawcy = dostawcy_bramy(opcje or {})
             for dost in dostawcy[:DOSTAWCY_MAKS]:
                 nazwy[dost["slug"]] = dost["nazwa"]
-                wycinek = list(dost["modele"][:MODELE_NA_DOSTAWCE])
+                wycinek = list(dost["modele"][:MODELE_W_OKNIE])
                 if d["model"] and d["model"] in dost["modele"] and d["model"] not in wycinek:
                     wycinek.insert(0, d["model"])
                 ten_dost = not aktywny_slug or dost["slug"].lower() == aktywny_slug
@@ -827,6 +849,8 @@ class Wykonawca:
             z_bramy = await k.sil.brama.opcje_modeli(k.agent, odswiez=odswiez)
         except self.m.brama.BladBramy:
             z_bramy = None
+        if not odswiez:
+            self._odswiez_katalogi_w_tle(k)
         wiersze_b = dostawcy_bramy(z_bramy or {}) if z_bramy is not None else []
         ma_dost = bool(wiersze_b) and (not dostawca or any(d["slug"].lower() == dostawca.lower() for d in wiersze_b))
         if z_bramy is not None and ma_dost:

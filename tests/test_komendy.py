@@ -511,3 +511,34 @@ def test_okno_model_wykryty_lokalny_i_powrot_na_chatgpt(swiat):
         assert swiat.k.get(f"{P}/rozmowy/{wid}/licznik").json()["licznik"]["model"] == "gpt-5.4"
     finally:
         swiat.wyk.lokalne = stare
+
+
+def test_okno_model_cala_lista_dostawcy_i_odswiezenie_katalogu_w_tle():
+    """9.12 Hacker: Command Code ma ponad 100 modeli, a okno MODEL pokazywało 8 z krótkiej listy zapasowej bez
+    deepseek-v4.1-flash. Okno dostaje całą listę dostawcy, a pierwsze otwarcie prosi bramę w tle o odświeżenie
+    katalogów (`odswiez=True`) raz na KATALOG_ODSWIEZ_S na profil."""
+    modele_cc = [f"vendor/model-{i}" for i in range(30)] + ["deepseek/deepseek-v4.1-flash"]
+    wolania: list[bool] = []
+
+    class _Brama:
+        async def opcje_modeli(self, _agent, odswiez=False):
+            wolania.append(odswiez)
+            return {"providers": [{"slug": "commandcode", "name": "Command Code", "authenticated": True,
+                                   "is_current": True, "models": modele_cc}],
+                    "current_provider": "commandcode", "current_model": "vendor/model-0"}
+
+    class _Sil:
+        brama = _Brama()
+
+    wyk = K.Wykonawca(m=M, okno=lambda _p, _w: {"model": "vendor/model-0", "provider": "commandcode", "okno": 0},
+                      opcje_profilu=lambda _a: None, rejestr=lambda: [])
+    k = K.Kontekst(sil=_Sil(), watek=None, agent="jarvo-hacker", nazwa="Hacker", zaplecze="hermes")
+
+    async def dwa_otwarcia():
+        o = await wyk.opcje(k)
+        await wyk.opcje(k)
+        await asyncio.sleep(0)
+        return o
+    o = asyncio.run(dwa_otwarcia())
+    assert "deepseek/deepseek-v4.1-flash" in [x["model"] for x in o["modele"]]
+    assert wolania.count(True) == 1
