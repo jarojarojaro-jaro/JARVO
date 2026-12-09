@@ -5,7 +5,9 @@
         1. sprawdzenie wydania: GitHub API `commits/<ref>` (Accept: application/vnd.github.sha) z refem instalacji:
            `--ref` (zapamiętany w `<stan>/aktualizacja.json` dla następnych aktualizacji), JARVO_REF, potem nowszy
            z dwóch: `.jarvo-ref` bieżącego kodu (zapisują go bootstrap i każda aktualizacja) albo zapamiętany --ref,
-           inaczej main; ponowna instalacja z innym JARVO_REF wygrywa więc ze starszym --ref. Publiczne
+           inaczej gałąź `stabilna` (wersja wgrana u autorów i zielona w testach trzech systemów; `main` to gałąź
+           pracy, wybiera ją `--ref main`); instalacja nowsza od stabilnej się nie cofa; ponowna instalacja z innym
+           JARVO_REF wygrywa więc ze starszym --ref. Publiczne
            repo bez niczego; prywatna kopia: JARVO_TOKEN ze zmiennej albo z magazynu systemu (Menedżer poświadczeń
            Windows, pęk kluczy macOS, libsecret na Linuksie, zapasowo plik 0600 `<dane>/jarvo/konfig/github-token`;
            wpis zapisze `jarvo klucz`, N15), tylko w nagłówku do api.github.com (add_unredirected_header: po
@@ -108,7 +110,10 @@ from .sciezki import LINUX, MACOS, WINDOWS, Uklad
 REPO_GH = "jarojarojaro-jaro/JARVO"           # jak $JarvoRepo w jarvo/bootstrap/install.ps1 i REPO_GH w install.sh
 API = "https://api.github.com"
 KOD = "https://codeload.github.com"
-REF_DOMYSLNY = "main"
+# Gałąź `stabilna`: ostatnia wersja wgrana u autorów i zielona w testach na Windows, macOS i Linuksie (przesuwa ją
+# automat po wyniku GitHub Actions). `main` to gałąź pracy: 9.12 trafił na nią na 2 minuty niedokończony commit.
+REF_DOMYSLNY = "stabilna"
+REF_PRACY = "main"
 PLIK_WERSJI = ".jarvo-wersja"                 # w katalogu kodu: pełny SHA (bootstrap i update)
 PLIK_REFU = ".jarvo-ref"                      # w katalogu kodu: ref, z którego kod pobrano
 STAN = "aktualizacja.json"                    # <stan>: ref, ostatnie sprawdzenie i wynik, bez sekretów
@@ -184,7 +189,8 @@ def _dobry_ref(ref: str) -> bool:
 def ustal_ref(u: Uklad, env: dict, jawny: str | None = None) -> str:
     """Ref aktualizacji: --ref, JARVO_REF, potem nowszy z dwóch zapisów: `.jarvo-ref` bieżącego kodu (bootstrap
     i każda aktualizacja; czas zapisu pliku) albo --ref zapamiętany przez zapamietaj_ref (`ref_jawny`, `ref_kiedy`
-    w `<stan>/aktualizacja.json`), inaczej main. Ref, który tylko przyszedł z kodu albo z domyślnego main, nie jest
+    w `<stan>/aktualizacja.json`), inaczej gałąź stabilna (`main` zapisany w kodzie przez bootstrap liczy się jak
+    brak wyboru; gałąź pracy wybiera `--ref main`). Ref, który tylko przyszedł z kodu albo z domyślnego, nie jest
     zapamiętywany, więc ponowna instalacja bootstrapem z innym JARVO_REF go zmienia. Zły zapis (spacje, „..”) to błąd
     tylko dla jawnego; zapisany pomijamy."""
     for kandydat, zrodlo in ((jawny, "--ref"), (env.get("JARVO_REF"), "JARVO_REF")):
@@ -195,6 +201,8 @@ def ustal_ref(u: Uklad, env: dict, jawny: str | None = None) -> str:
             return kandydat
     app = srodowisko.biezace(u).get("app")
     z_kodu = ref_kodu(app)
+    if z_kodu == REF_PRACY:              # `main` z bootstrapu sprzed gałęzi stabilnej: dawny domyślny, nie wybór
+        z_kodu = None
     s = stan(u)
     zapamietany = str(s.get("ref_jawny") or "").strip()
     if not _dobry_ref(zapamietany):
@@ -335,7 +343,8 @@ def _blad_http(e: Exception, co: str, klucz: str | None) -> BladAktualizacji:
 
 
 def zdalna_wersja(ref: str, klucz: str | None, env: dict) -> str:
-    """Pełny SHA refu: z JARVO_FAKE_KOD (próby), wprost (ref to pełny SHA) albo z API `commits/<ref>`."""
+    """Pełny SHA refu: z JARVO_FAKE_KOD (próby), wprost (ref to pełny SHA) albo z API `commits/<ref>`. Repo bez gałęzi
+    stabilnej (prywatna kopia): domyślny ref schodzi na gałąź pracy."""
     fake = env.get(FAKE)
     if fake:
         sha = wersja_kodu(Path(fake))
@@ -349,10 +358,25 @@ def zdalna_wersja(ref: str, klucz: str | None, env: dict) -> str:
         with _otworz(adres, klucz=klucz, accept="application/vnd.github.sha") as odp:
             sha = odp.read(200).decode("ascii", "replace").strip().lower()
     except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
+        if ref == REF_DOMYSLNY and isinstance(e, urllib.error.HTTPError) and e.code in (404, 422):
+            return zdalna_wersja(REF_PRACY, klucz, env)
         raise _blad_http(e, f"sprawdzenie wersji {ref}", klucz) from None
     if not _SHA.fullmatch(sha):
         raise BladAktualizacji(f"API GitHuba nie podało SHA dla {ref!r}.")
     return sha
+
+
+def wyprzedza(obecna: str | None, cel: str, klucz: str | None, env: dict) -> bool:
+    """Czy zainstalowana wersja `obecna` jest nowsza od `cel` i go zawiera (API `compare/<cel>...<obecna>`: status
+    `ahead`). Instalacja z gałęzi pracy nie cofa się wtedy do starszej wersji stabilnej. Błąd albo brak danych:
+    False (aktualizacja idzie jak dotąd)."""
+    if env.get(FAKE) or not obecna or obecna == cel:
+        return False
+    try:
+        with _otworz(f"{API}/repos/{REPO_GH}/compare/{cel}...{obecna}", klucz=klucz) as odp:
+            return json.loads(odp.read(8 << 20).decode("utf-8")).get("status") == "ahead"
+    except (urllib.error.URLError, OSError, ValueError, AttributeError, http.client.HTTPException):
+        return False
 
 
 def nowe_zmiany(baza: str | None, cel: str, klucz: str | None, env: dict) -> tuple[int, list[dict], bool]:
@@ -1057,6 +1081,8 @@ class _Aktualizacja:
             zapamietaj_ref(u, ref)
         self.wynik["zdalna"] = zdalna[:12]
         aktualne = zdalna == przed or (przed is None and str(self.biez.get("wersja") or "") == zdalna[:12])
+        nowsza = not aktualne and ref == REF_DOMYSLNY and wyprzedza(przed, zdalna, self.klucz, self.ot.env)
+        aktualne = aktualne or nowsza
         behind, zmiany, pelna = (0, [], True) if aktualne else nowe_zmiany(przed, zdalna, self.klucz, self.ot.env)
         self.wynik.update(behind=behind, zmiany=zmiany)
         zapisz_panel(u, branch=ref, current=self.wynik["wersja_przed"][:7], latest=zdalna[:7], behind=behind,
@@ -1066,9 +1092,13 @@ class _Aktualizacja:
             uzgodnij_wynik(u, self.wynik["wersja_przed"], ref)
         zrodlo = f"{FAKE} (próba)" if self.ot.env.get(FAKE) else "GitHub"
         if aktualne:
-            self.podlog(f"{zrodlo}: {ref} = {zdalna[:12]}, to ta sama wersja")
+            self.podlog(f"{zrodlo}: {ref} = {zdalna[:12]}, " + ("zainstalowana wersja jest nowsza" if nowsza
+                                                                 else "to ta sama wersja"))
             if not self.tylko_sprawdz:
                 self._sprzatanie()
+            if nowsza:
+                return self._koniec("aktualne", f"Jarvo ma wersję {self.wynik['wersja_przed']}, nowszą niż stabilna "
+                                    f"({zdalna[:12]}): nic do zrobienia.", kod=0)
             return self._koniec("aktualne", f"Jarvo jest aktualne ({zdalna[:12]}, ref {ref}): nic do zrobienia.",
                                 kod=0)
         opis_zmian = opis_liczby_zmian(behind, pelna) if przed else "inna wersja"
@@ -1405,6 +1435,7 @@ def sprawdz_dla_panelu(u: Uklad, ot: Otoczenie, magazyn: Callable[[Uklad], str |
                      updater_pid=os.getpid())
         return stan_panelu(u)
     aktualne = zdalna == przed or (przed is None and str(biez.get("wersja") or "") == zdalna[:12])
+    aktualne = aktualne or (ref == REF_DOMYSLNY and wyprzedza(przed, zdalna, klucz, ot.env))
     behind, zmiany, _ = (0, [], True) if aktualne else nowe_zmiany(przed, zdalna, klucz, ot.env)
     zapisz_panel(u, branch=ref, current=obecna[:7], latest=zdalna[:7], behind=behind, commits=zmiany,
                  checked_at=time.time(), error=None, state=_stan_po_sprawdzeniu(u, aktualne), updater_pid=os.getpid())

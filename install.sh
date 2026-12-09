@@ -46,7 +46,7 @@ PORT=9119
 DOCKER_SCRIPT="https://get.docker.com"
 DOCKER_RPM_REPO="https://download.docker.com/linux/centos/docker-ce.repo"
 DISTRO=""
-NATYWNIE="https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/${JARVO_REF:-main}/jarvo/bootstrap"
+NATYWNIE="https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/${JARVO_REF:-stabilna}/jarvo/bootstrap"
 # wersja wymagań hosta (programy poza obrazem floty: Docker, git, Python…). Zmiana tego, co ten skrypt
 # instaluje na komputerze = +1; deploy.sh porównuje ją z zapisaną przy instalacji i prosi o `jarvo update`.
 HOST_VERSION=5

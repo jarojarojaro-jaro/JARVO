@@ -13,7 +13,7 @@
 #   2. uv i Python do <root>/program/narzedzia/<nazwa>/<wersja>: curl -fL#, suma (sha256sum albo shasum -a 256)
 #      przed rozpakowaniem, tar; znacznik .jarvo-suma jak w jarvo/pobieracz.py, więc instalator w Pythonie
 #      niczego nie pobiera drugi raz,
-#   3. kod Jarva: ref ($JARVO_REF albo main) -> SHA przez API GitHuba, archiwum commitu do <root>/program/app/<sha12>,
+#   3. kod Jarva: ref ($JARVO_REF albo gałąź stabilna) -> SHA przez API GitHuba, archiwum commitu do <root>/program/app/<sha12>,
 #   4. python3 -I -X utf8 <app>/jarvo/start.py instaluj: dalej instalator w Pythonie (jarvo/instalator.py), już bez
 #      JARVO_TOKEN w otoczeniu (klucz był potrzebny tylko do pobrania kodu).
 #
@@ -161,7 +161,7 @@ naglowki() {   # konfiguracja curl na wejście (-K -): klucz nie trafia do argv 
 ukryty() { if [ -n "${JARVO_TOKEN:-}" ]; then printf ' (Authorization: Bearer <ukryty>)'; fi; }
 
 wersja() {   # ustawia SHA: pełny SHA z JARVO_REF albo z API (Accept: application/vnd.github.sha = sam SHA, bez JSON)
-  local ref="${JARVO_REF:-main}" adres
+  local ref="${JARVO_REF:-stabilna}" adres
   REF="$ref"                       # do .jarvo-ref: `jarvo update` sprawdza potem ten sam ref (jarvo/aktualizacja.py)
   if printf '%s' "$ref" | grep -Eq '^[0-9a-fA-F]{40}$'; then
     SHA="$(printf '%s' "$ref" | tr 'A-F' 'a-f')"
@@ -174,7 +174,7 @@ wersja() {   # ustawia SHA: pełny SHA z JARVO_REF albo z API (Accept: applicati
     return 0
   fi
   SHA="$(naglowki | curl -fsSL -K - -H 'Accept: application/vnd.github.sha' -H 'User-Agent: jarvo-instalator' "$adres")" \
-    || die "Nie znalazłem wersji '$ref' w $REPO_GH. Prywatna kopia repo: ustaw JARVO_TOKEN."
+    || die "Nie znalazłem wersji '$ref' w $REPO_GH. Prywatna kopia repo: ustaw JARVO_TOKEN; kopia bez gałęzi stabilna: JARVO_REF=main."
   printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || die "API GitHuba nie podało SHA dla '$ref'."
 }
 

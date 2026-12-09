@@ -279,6 +279,11 @@ class _GitHub(BaseHTTPRequestHandler):
                 return self._odpowiedz(404, b"{}")
             sha = s.refy.get(ref)
             return self._odpowiedz(200, sha.encode()) if sha else self._odpowiedz(404, b"{}")
+        if p.path.startswith(f"{api}/compare/"):
+            baza, _, glowa = p.path.split("/compare/", 1)[1].partition("...")
+            status = getattr(s, "porownania", {}).get((baza, glowa))
+            return (self._odpowiedz(200, json.dumps({"status": status}).encode(), {"Content-Type": "application/json"})
+                    if status else self._odpowiedz(404, b"{}"))
         if p.path == f"{api}/commits":
             return self._odpowiedz(200, json.dumps(s.lista).encode("utf-8"), {"Content-Type": "application/json"})
         if p.path.startswith(f"{api}/tarball/"):
@@ -342,8 +347,10 @@ def test_ref_z_opcji_zmiennej_nowszego_zapisu_albo_main(tmp_path):
     """--ref, JARVO_REF, potem nowszy z dwóch: `.jarvo-ref` kodu (bootstrap, aktualizacja) albo zapamiętany --ref.
     Ref z samego sprawdzenia (pole `ref`) niczego nie przestawia: ponowna instalacja z innym JARVO_REF wygrywa."""
     u, app = _instalacja(tmp_path)
-    assert aktualizacja.ustal_ref(u, {}) == "main"
+    assert aktualizacja.ustal_ref(u, {}) == "stabilna"                            # domyślnie gałąź stabilna
     plik = app / ".jarvo-ref"
+    plik.write_text("main\n", encoding="utf-8")                                  # `main` z dawnego bootstrapu: jak brak wyboru
+    assert aktualizacja.ustal_ref(u, {}) == "stabilna"
     plik.write_text("claude/epic-allen-qfjd0s\n", encoding="utf-8")
     assert aktualizacja.ustal_ref(u, {}) == "claude/epic-allen-qfjd0s"            # z bootstrapu
     aktualizacja.zapisz_stan(u, ref="main")                                      # zwykłe sprawdzenie: tylko opis
@@ -364,6 +371,8 @@ def test_ref_z_opcji_zmiennej_nowszego_zapisu_albo_main(tmp_path):
     plik.unlink()                                                                # kod z kopii repo: bez .jarvo-ref
     aktualizacja.zapamietaj_ref(u, "v3")
     assert aktualizacja.ustal_ref(u, {}) == "v3"
+    aktualizacja.zapamietaj_ref(u, "main")                                       # `jarvo update --ref main`: gałąź pracy
+    assert aktualizacja.ustal_ref(u, {}) == "main"
 
 
 def test_update_z_ref_zapamietuje_go_tez_przy_tej_samej_wersji(tmp_path):
@@ -431,6 +440,24 @@ def test_zdalna_wersja_z_api_z_kluczem_tylko_w_naglowku(github):
     n = len(github.zapytania)
     assert aktualizacja.zdalna_wersja(SHA_INNA.upper(), None, {}) == SHA_INNA      # pełny SHA: bez pytania API
     assert len(github.zapytania) == n
+
+
+def test_galaz_stabilna_domyslna_bez_cofania_i_z_zejsciem_na_main(github):
+    """Obce instalacje biorą gałąź `stabilna` (wgrana u autorów i zielona na trzech systemach), nie `main`: 9.12 na
+    `main` trafił na 2 minuty niedokończony commit. Repo bez tej gałęzi (prywatna kopia) schodzi na `main`, a
+    instalacja z nowszą wersją z `main` nie cofa się do starszej stabilnej."""
+    github.refy.update({"main": SHA_NOWA})
+    assert aktualizacja.zdalna_wersja("stabilna", None, {}) == SHA_NOWA            # brak gałęzi: gałąź pracy
+    github.refy.update({"stabilna": SHA_STARA})
+    assert aktualizacja.zdalna_wersja("stabilna", None, {}) == SHA_STARA
+    with pytest.raises(aktualizacja.BladAktualizacji):
+        aktualizacja.zdalna_wersja("inna-galaz", None, {})                         # jawny ref nie schodzi na main
+    github.porownania = {(SHA_STARA, SHA_NOWA): "ahead", (SHA_STARA, SHA_INNA): "diverged"}
+    assert aktualizacja.wyprzedza(SHA_NOWA, SHA_STARA, None, {}) is True           # zainstalowana nowsza od stabilnej
+    assert aktualizacja.wyprzedza(SHA_INNA, SHA_STARA, None, {}) is False
+    assert aktualizacja.wyprzedza(SHA_STARA, SHA_STARA, None, {}) is False
+    assert aktualizacja.wyprzedza(None, SHA_STARA, None, {}) is False
+    assert aktualizacja.wyprzedza(SHA_NOWA, SHA_INNA, None, {}) is False           # GitHub nie zna porównania: bez zmian
 
 
 def test_zdalna_wersja_bledy_po_polsku_bez_klucza(github):
@@ -592,7 +619,7 @@ def test_nowa_wersja_obok_starej_instalator_doctor_i_sprzatanie(tmp_path):
     panel = aktualizacja.stan_panelu(u)
     assert panel["state"] == "done" and panel["current"] == SHA_NOWA[:7] and panel["behind"] == 0
     assert isinstance(panel["finished_at"], float) and "Gotowe" in panel["log"]
-    assert aktualizacja.stan(u)["wynik"] == "zaktualizowano" and aktualizacja.stan(u)["ref"] == "main"
+    assert aktualizacja.stan(u)["wynik"] == "zaktualizowano" and aktualizacja.stan(u)["ref"] == "stabilna"
     assert (u.logi / "aktualizacja.log").read_text(encoding="utf-8").count("[Instalator wersji") == 1
     assert not (u.stan / "aktualizacja.lock").exists() or not aktualizacja.trwa(u)
 
@@ -1300,7 +1327,7 @@ def test_pomocnik_check_pisze_stan_dla_panelu(tmp_path):
     assert not prosba.exists()
     panel = json.loads(aktualizacja.plik_panelu(u).read_text(encoding="utf-8"))
     assert panel["behind"] == 1 and panel["current"] == SHA_STARA[:7] and panel["latest"] == SHA_NOWA[:7]
-    assert panel["branch"] == "main" and panel["state"] == "idle" and panel["error"] is None
+    assert panel["branch"] == "stabilna" and panel["state"] == "idle" and panel["error"] is None
     assert time.time() - panel["checked_at"] < 60                                # panel: pomocnik „online”
 
 

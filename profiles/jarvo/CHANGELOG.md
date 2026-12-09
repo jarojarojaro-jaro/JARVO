@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- `jarvo update` i instalator biorą gałąź `stabilna`: wersję wgraną u autorów i zieloną w testach na Windows, macOS i Linuksie; gałąź pracy wybiera `jarvo update --ref main`.
 - Ustawienia › Użycie pokazują także konto Gemini, które nie działa, z powodem („Konto nie działa: Google wymaga weryfikacji konta”).
 - Walidacja repo odrzuca wołanie funkcji albo metody, której nikt nie napisał (`scripts/wolania.py`).
 - Zadanie odwołane przez właściciela zamyka `jarvo flota stop <numer> "<powód>"`: archiwum na liście zadań i koniec wszystkich procesów zadania w kilka sekund; zadanie „do rozpisania” czeka na Jarva albo właściciela.

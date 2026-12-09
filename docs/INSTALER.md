@@ -24,7 +24,7 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
   z sumami wpisanymi w skrypt oraz kod Jarva z GitHuba, potem woła `jarvo instaluj` (kroki: [NATYWNIE.md](NATYWNIE.md)
   c3; lista składa się z manifestu dla danej platformy). macOS tylko na Apple Silicon, od macOS 15.
 - Zmienne (opcjonalne): `JARVO_ROOT` (katalog instalacji, np. inny dysk; względny i z `~` zamieniany na pełną ścieżkę),
-  `JARVO_REF` (gałąź, tag albo pełny SHA), `JARVO_TOKEN` (klucz do prywatnej kopii repo: tylko w nagłówku do
+  `JARVO_REF` (gałąź, tag albo pełny SHA; domyślnie gałąź `stabilna`), `JARVO_TOKEN` (klucz do prywatnej kopii repo: tylko w nagłówku do
   api.github.com, instalator w Pythonie go nie dostaje), `JARVO_YES=1` (zgoda na przeniesienie danych starej
   instalacji bez pytań), `JARVO_MIGRACJA=nie` (bez propozycji przeniesienia: próby obok starej floty),
   `JARVO_NO_AUTOSTART=1`, `JARVO_WEB_LOKALNIE=1` (front panelu od nowa), `JARVO_BEZ_PATH=1` (polecenie `jarvo` tylko

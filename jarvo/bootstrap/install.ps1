@@ -12,7 +12,7 @@
 #   2. uv i Python do <root>\program\narzedzia\<nazwa>\<wersja>: suma przed rozpakowaniem (SHA-256 z .NET), tar.exe
 #      dla tar.gz, ZipFile z .NET dla zip; znacznik .jarvo-suma jak w jarvo/pobieracz.py, wiec instalator
 #      w Pythonie niczego nie pobiera drugi raz,
-#   3. kod Jarva: ref ($env:JARVO_REF albo main) -> SHA przez API GitHuba, archiwum tego commitu do
+#   3. kod Jarva: ref ($env:JARVO_REF albo galaz stabilna) -> SHA przez API GitHuba, archiwum tego commitu do
 #      <root>\program\app\<sha12> (nowa wersja obok starej), rozpakowane Pythonem z kroku 2 (nazwy plikow w UTF-8;
 #      tar.exe czyta je w stronie kodowej systemu i psul polskie litery w nazwach notatek skarbca),
 #   4. python -I -X utf8 <app>\jarvo\start.py instaluj: dalej instalator w Pythonie (jarvo/instalator.py), juz bez
@@ -275,7 +275,7 @@
   }
 
   # Kod Jarva z commitu $Sha do $Cel (bez .git); .jarvo-wersja = pelny SHA dla instalatora i `jarvo --wersja`,
-  # .jarvo-ref = ref z JARVO_REF (albo main): `jarvo update` sprawdza potem ten sam ref (jarvo/aktualizacja.py)
+  # .jarvo-ref = ref z JARVO_REF (albo stabilna): `jarvo update` sprawdza potem ten sam ref (jarvo/aktualizacja.py)
   function JarvoKod([string]$Sha, [string]$Cel, [string]$Pobrane, [string]$Python, [string]$Ref) {
     $archiwum = Join-Path $Pobrane "jarvo-$Sha.tar.gz"
     $adres = JarvoAdresKodu $Sha
@@ -338,7 +338,7 @@
       if ($wpis.nazwa -eq 'python313') { $python = Join-Path $cel 'python.exe' }
     }
     $ref = $env:JARVO_REF
-    if (-not $ref) { $ref = 'main' }
+    if (-not $ref) { $ref = 'stabilna' }
     $sha = JarvoWersja $ref
     if (-not $sha) { $sha = 'SHA-z-' + ($ref -replace '[^\w.-]', '_') }     # tylko na sucho: SHA zna dopiero API
     $app = Join-Path $program ('app\' + $sha.Substring(0, [math]::Min(12, $sha.Length)))

@@ -1,5 +1,5 @@
 # Jarvo dla Windowsa: stary, krotszy adres instalacji. Instalacja jest natywna (bez WSL, Dockera i administratora):
-# ten plik pobiera jarvo/bootstrap/install.ps1 z tego samego refu (JARVO_REF, domyslnie main) i uruchamia go.
+# ten plik pobiera jarvo/bootstrap/install.ps1 z tego samego refu (JARVO_REF, domyslnie galaz stabilna) i uruchamia go.
 #
 #   irm https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/install.ps1 | iex   (albo jarvo.pl/install.ps1)
 #
@@ -15,7 +15,7 @@
     Write-Verbose "TLS 1.2: $_"
   }
   $ref = $env:JARVO_REF
-  if (-not $ref) { $ref = 'main' }
+  if (-not $ref) { $ref = 'stabilna' }
   $adres = "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$ref/jarvo/bootstrap/install.ps1"
   $naglowki = @{}
   if ($env:JARVO_TOKEN) { $naglowki['Authorization'] = "Bearer $($env:JARVO_TOKEN)" }   # prywatna kopia repo
