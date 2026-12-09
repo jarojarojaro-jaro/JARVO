@@ -126,7 +126,8 @@ ZNACZNIK_ODDAJ = "[[oddaj]]"
 # nie doszło, także te z [[oddaj]]), więc wiadomość w trakcie tury idzie poleceniem `jarvo oddaj` (wywołanie narzędzia)
 ODDAWANIE = ("Każdą skończoną sprawę i każdą odpowiedź właścicielowi w trakcie pracy oddaj od razu poleceniem "
              "`jarvo oddaj <<'EOF'` z tekstem dla niego i linią `EOF` na końcu: wiadomość idzie do właściciela w tej "
-             "chwili, a Ty pracujesz dalej; sam tekst między narzędziami do niego nie dochodzi.")
+             "chwili, a Ty pracujesz dalej; sam tekst między narzędziami do niego nie dochodzi. Tekst idzie do "
+             "niego dosłownie, więc liczby i nazwy wpisz w treść, bez zmiennych powłoki.")
 # 30.11 Operator po 26 kompresjach w jednej sesji pracował na samym streszczeniu: kontrole i otwarte polecenia
 # właściciela wracają do modelu po każdej kompresji
 NA_START_CO_S = 12 * 3600.0  # blok startowy także bez kompresji, gdy sesja pracuje tyle od ostatniego

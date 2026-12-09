@@ -56,11 +56,9 @@ _LINKI = re.compile(r"\n\n" + re.escape(ZNACZNIK_LINKOW) + r"\n.*?(?=\n\(załąc
 # Wiadomość do właściciela w trakcie tury poleceniem `jarvo oddaj` (narzędzie bash): model Fable zapisuje tekst pisany
 # przed wywołaniem narzędzia jako rozumowanie (9.12: z 46 tekstów do właściciela w sesji Operatora 45 stało w blokach
 # `thinking`, więc nie doszło), a wywołanie narzędzia jest w pliku sesji zawsze. Treść: heredoc albo argumenty.
-# `jarvo oddaj` na pozycji polecenia: początek wywołania, nowa linia albo po `;`, `&&`, `||` (9.12: wiadomość po innym
-# poleceniu w tym samym wywołaniu przepadała, a z poleceniami po niej dochodziła z „<<EOF” i resztą wywołania)
-_ODDAJ_START = r"(?:\A|(?<=\n)|(?<=;)|(?<=&&)|(?<=\|\|))[ \t]*jarvo[ \t]+oddaj\b[ \t]*"
-_ODDAJ = re.compile(_ODDAJ_START + r"(?:<<-?[ \t]*(?P<c>['\"]?)(?P<z>\w+)(?P=c)[ \t]*\n(?P<h>.*?)\n[ \t]*(?P=z)[ \t]*(?=\n|\Z)"
-                    r"|(?P<a>[^\s<].*))", re.S)
+# `jarvo oddaj` na pozycji polecenia (teksty_oddania) i otwarcie heredocu `<<EOF`, `<<-'EOF'`, `<< "EOF"`
+_ODDAJ = re.compile(r"jarvo[ \t]+oddaj(?![\w-])")
+_HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([\w.-]+)\2")
 _PAMIEC: dict[str, dict] = {}
 _SZCZEGOLY: dict[tuple, dict] = {}            # gotowe kroki (z wynikiem): (plik, ino, wpis, wywołanie) → szczegóły
 SZCZEGOLY_PAMIEC = 64
@@ -175,50 +173,95 @@ def argumenty_urzadzenia(nazwa: str, args) -> dict | None:
     return out
 
 
-def _argument_polecenia(reszta: str) -> tuple[str, int]:
-    """(tekst argumentów jednego polecenia, ile znaków `reszta` zajęły): do pierwszej nowej linii, `;`, `&` albo `|`
-    poza cudzysłowem."""
-    cudzyslow, i = "", 0
-    while i < len(reszta):
-        z = reszta[i]
-        if cudzyslow:
-            if z == "\\" and cudzyslow == '"':
-                i += 1
-            elif z == cudzyslow:
-                cudzyslow = ""
-        elif z in "'\"":
-            cudzyslow = z
-        elif z == "\\":
+def _za_cudzyslowem(s: str, i: int) -> int:
+    """Indeks tuż za napisem w cudzysłowie, który zaczyna się w `s[i]` (koniec tekstu, gdy niezamknięty)."""
+    znak, i = s[i], i + 1
+    while i < len(s):
+        if s[i] == "\\" and znak == '"':
             i += 1
-        elif z in "\n;&|":
-            break
+        elif s[i] == znak:
+            return i + 1
         i += 1
-    surowy = reszta[:i]
-    try:
-        import shlex
-        return " ".join(shlex.split(surowy)), i
-    except ValueError:
-        return surowy, i
+    return len(s)
 
 
 def teksty_oddania(nazwa: str, argumenty) -> list[str]:
     """Wiadomości do właściciela z wywołania `bash`: każde `jarvo oddaj` na pozycji polecenia (początek, nowa linia,
-    po `;`, `&&`, `||`), z treścią w heredocu albo w argumentach; polecenia przed nim i po nim do wiadomości nie
-    wchodzą. Pusta lista dla każdego innego wywołania."""
+    po `;`, `&&`, `||`, `&`, w nawiasie), z treścią w heredocu albo w argumentach. Polecenia przed nim i po nim do
+    wiadomości nie wchodzą, a tekst w cudzysłowie i w heredocu innego polecenia (skrypt, plik testu) nie jest
+    poleceniem. 9.12: wiadomość po innym poleceniu w tym samym wywołaniu przepadała (polecenie i tak odpowiadało
+    „oddane właścicielowi”), a z poleceniami po niej dochodziła z „<<EOF” i resztą wywołania. Pusta lista dla
+    każdego innego wywołania."""
     if nazwa != "bash" or not isinstance(argumenty, dict):
         return []
-    polecenie, teksty, od = str(argumenty.get("command") or ""), [], 0
-    while True:
-        m = _ODDAJ.search(polecenie, od)
-        if not m:
-            return teksty
-        if m["h"] is not None:
-            tekst, od = m["h"].strip(), m.end()
+    s = str(argumenty.get("command") or "")
+    n, i, start = len(s), 0, True
+    wpisy: list[tuple[list[str] | None, str]] = []           # (treść heredocu albo None, surowe argumenty)
+    czekaja: list[tuple[str, list[str] | None]] = []         # heredoki otwarte w tej linii: (znacznik końca, cel)
+    while i < n:
+        c = s[i]
+        if c == "\n":
+            i += 1
+            for koniec, cel in czekaja:                      # treści heredoców stoją za linią, w kolejności otwarcia
+                linie = []
+                while i < n:
+                    j = s.find("\n", i)
+                    linia, i = s[i:j if j != -1 else n], (j + 1 if j != -1 else n)
+                    if linia.strip() == koniec:
+                        break
+                    linie.append(linia)
+                if cel is not None:
+                    cel.append("\n".join(linie))
+            czekaja, start = [], True
+        elif c in " \t":
+            i += 1
+        elif start and (m := _ODDAJ.match(s, i)):
+            i, surowe, tresc = m.end(), [], None
+            while i < n and s[i] not in "\n;&|)":
+                h = _HEREDOC.match(s, i) if s.startswith("<<", i) and not s.startswith("<<<", i) else None
+                if h:
+                    tresc = []
+                    czekaja.append((h[3], tresc))
+                    i = h.end()
+                elif s[i] in "'\"":
+                    j = _za_cudzyslowem(s, i)
+                    surowe.append(s[i:j])
+                    i = j
+                else:
+                    surowe.append(s[i:i + 2] if s[i] == "\\" else s[i])
+                    i += 2 if s[i] == "\\" else 1
+            wpisy.append((tresc, "".join(surowe)))
+            start = False
+        elif c in "'\"":
+            i, start = _za_cudzyslowem(s, i), False
+        elif c == "\\":
+            i, start = i + 2, False
+        elif s.startswith("<<", i) and not s.startswith("<<<", i) and (h := _HEREDOC.match(s, i)):
+            czekaja.append((h[3], None))
+            i, start = h.end(), False
+        elif c in ";&({":
+            i, start = i + 1, True
+        elif c == "|":
+            start = s.startswith("||", i)                    # po `|` polecenie czyta wyjście poprzedniego, nie treść
+            i += 2 if start else 1
+        elif c == "#" and start:
+            j = s.find("\n", i)
+            i = j if j != -1 else n
         else:
-            tekst, ile = _argument_polecenia(polecenie[m.start("a"):])
-            tekst, od = tekst.strip(), m.start("a") + max(ile, 1)
-        if tekst:
-            teksty.append(tekst)
+            i, start = i + 1, False
+    teksty = []
+    for tresc, surowe in wpisy:
+        if tresc is not None:
+            tekst = tresc[0] if tresc else ""
+        else:
+            try:
+                import shlex
+                tekst = " ".join(shlex.split(surowe))
+            except ValueError:
+                tekst = surowe
+        if tekst.strip():
+            teksty.append(tekst.strip())
+    return teksty
 
 
 def tekst_oddania(nazwa: str, argumenty) -> str | None:

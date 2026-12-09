@@ -152,9 +152,13 @@ def test_jarvo_oddaj_w_srodku_wywolania_dochodzi_bez_reszty_polecen():
     assert o("kolejka zamknij 1 \"x\" | tail -1\njarvo oddaj <<EOF\npierwsza\nEOF\nls\njarvo oddaj <<'K'\ndruga\nK") == [
         "pierwsza", "druga"]
     assert o("echo x || jarvo oddaj 'dwie\nlinie w cudzysłowie' && ls") == ["dwie\nlinie w cudzysłowie"]
-    # nie na pozycji polecenia: szukanie w plikach, tekst w cudzysłowie, inne narzędzie
+    assert o("cat >> DZIENNIK.md <<'EOF'\n| wiersz dziennika |\nEOF\njarvo oddaj <<'EOF'\nStan fundamentu.\nEOF") == ["Stan fundamentu."]
+    assert o("(cd /tmp && jarvo oddaj 'z nawiasu')") == ["z nawiasu"]
+    # nie na pozycji polecenia: szukanie w plikach, tekst w cudzysłowie, treść heredocu innego polecenia (9.12 22:20:
+    # skrypt z testem `"echo x && jarvo oddaj y"` w heredocu poszedł do właściciela jako wiadomość), wyjście potoku
     for nie in ("grep -n 'jarvo oddaj' plik.py", "echo \"napisz: jarvo oddaj tekst\"", "man jarvo oddaj", "jarvo oddaj",
-                "jarvo oddajemy cos"):
+                "jarvo oddajemy cos", "python3 - <<'PY'\nx = 'a && jarvo oddaj y'\njarvo oddaj z pliku\nPY\nls",
+                "echo \"a; jarvo oddaj b\" && ls", "echo tekst | jarvo oddaj", "jarvo-oddaj x", "# jarvo oddaj komentarz"):
         assert o(nie) == [], nie
     assert cz.teksty_oddania("eval", {"command": "jarvo oddaj x"}) == [] and cz.tekst_oddania("bash", {"command": "ls"}) is None
     assert cz.tekst_oddania("bash", {"command": "jarvo oddaj a; jarvo oddaj b"}) == "a\n\nb"
