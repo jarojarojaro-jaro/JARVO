@@ -357,8 +357,9 @@ def test_lustro_pamieci_i_wyciag(srodowisko, monkeypatch):
     # koniec sesji: tylko nowe tury (5 już wyciągnięte), dwie nowe to za mało → bez drugiego wywołania
     p.on_session_end(dluga + [{"role": "user", "content": "jeszcze jedno"}, {"role": "assistant", "content": "ok"}])
     assert len(wywolania) == 1
-    # cztery nowe tury → drugi wyciąg od tury 6
-    p.sync_turn("a", "b", session_id="sesja-123")
+    # cztery nowe tury (każdą zapisuje sync_turn) → drugi wyciąg od tury 6
+    for i in range(4):
+        p.sync_turn(f"nowe {i}: dłuższe pytanie o wdrożenie landingu na Vercel i domenę", "b", session_id="sesja-123")
     p.on_session_end(dluga + [{"role": "user", "content": f"nowe {i}: dłuższe pytanie o wdrożenie landingu na Vercel i domenę"} for i in range(4)])
     assert len(wywolania) == 2 and "UŻYTKOWNIK: nowe 0" in wywolania[1] and "pytanie 0" not in wywolania[1]
     # sekret w wyciągu → nic nie zapisujemy
@@ -1217,3 +1218,48 @@ def test_teraz_we_flocie_hakiem(tmp_path, monkeypatch):
     assert "jarvo (twoja inna rozmowa) · Test OLX · od " in tekst      # ten sam profil, inna sesja
     assert "telefon:first · zajęty przez inne zadanie (sesja:obca)" in tekst
     assert "Własna rozmowa" not in tekst and "telefon:second" not in tekst
+
+
+def test_bufor_tur_przezywa_restart_bramy_i_kompresje(srodowisko, monkeypatch):
+    """9.12: bufor tur czekających na wyciąg żył tylko w pamięci procesu, więc każde wgranie (restart bramy) gubiło
+    ustalenia z ostatnich minut rozmowy; po kompresji licznik wyciągniętych tur brał liczbę z historii i wyciąg po
+    ciszy milkł, aż bufor ją dogonił. Bufor leży na dysku, a liczniki dotyczą tylko jego własnych tur."""
+    root, home, sk, _p = srodowisko
+    wywolania = []
+    monkeypatch.setattr(pl.SkarbiecProvider, "_model", staticmethod(lambda s, u, max_tokens=1200: wywolania.append(u) or "## Fakty\n- x " * 8))
+    przed = pl.SkarbiecProvider()
+    przed.initialize("sesja-restart", hermes_home=str(home), platform="api_server", agent_context="primary")
+    for i in range(3):
+        przed.sync_turn(f"ustalenie {i}: raport tygodnia wysyłamy w piątek rano, a faktury zawsze na firmę", f"Zapisane {i}.",
+                        session_id="sesja-restart")
+    przed.shutdown()                                     # restart bramy: nowy proces, nowy obiekt, ta sama sesja
+    po = pl.SkarbiecProvider()
+    po.initialize("sesja-restart", hermes_home=str(home), platform="api_server", agent_context="primary")
+    po._obieg_ciszy(teraz=time.time() + pl.CISZA_S + 60)
+    assert len(wywolania) == 1 and "ustalenie 0" in wywolania[0] and "ustalenie 2" in wywolania[0]
+    pliki = list((root / "jarvo" / "state" / "wiedza-bufor").glob("*.json"))
+    stan = json.loads(pliki[0].read_text(encoding="utf-8"))
+    assert len(pliki) == 1 and stan["wyciagnieto"] == 3 and all(t == ["", "", False] for t in stan["tury"])   # treść nie zalega
+    po._obieg_ciszy(teraz=time.time() + pl.CISZA_S + 60)
+    assert len(wywolania) == 1                           # to samo drugi raz nie idzie do modelu
+    # kompresja długiej historii bez nowych tur w buforze: nic nowego, model nie jest wołany
+    historia = [m for i in range(40) for m in ({"role": "user", "content": f"stara wiadomość {i} o stronie Acme i jej cenniku"},
+                                               {"role": "assistant", "content": f"Odpowiedź {i}."})]
+    assert po.on_pre_compress(historia) == "" and len(wywolania) == 1
+    # dwie nowe tury, potem kompresja: wyciąg bierze z historii tylko te dwie ostatnie wypowiedzi
+    nowe = []
+    for i in range(2):
+        po.sync_turn(f"nowe ustalenie {i}: cennik Acme podajemy brutto i zawsze z datą ważności oferty", f"Przyjąłem {i}.",
+                     session_id="sesja-restart")
+        nowe += [{"role": "user", "content": f"nowe ustalenie {i}: cennik Acme podajemy brutto i zawsze z datą ważności oferty"},
+                 {"role": "assistant", "content": f"Przyjąłem {i}."}]
+    assert po.on_pre_compress(historia + nowe) != ""
+    assert "nowe ustalenie 0" in wywolania[-1] and "nowe ustalenie 1" in wywolania[-1] and "stara wiadomość" not in wywolania[-1]
+    # po kompresji wyciąg po ciszy działa dalej dla kolejnych tur
+    for i in range(2):
+        po.sync_turn(f"późniejsze ustalenie {i}: hosting stron przenosimy w styczniu, po sezonie świątecznym", f"Dobrze {i}.",
+                     session_id="sesja-restart")
+    po._obieg_ciszy(teraz=time.time() + pl.CISZA_S + 60)
+    assert "późniejsze ustalenie 1" in wywolania[-1] and "nowe ustalenie" not in wywolania[-1] and len(wywolania) == 3
+    po.on_session_end(historia)                          # wszystko wyciągnięte: plik bufora znika
+    assert not list((root / "jarvo" / "state" / "wiedza-bufor").glob("*.json"))

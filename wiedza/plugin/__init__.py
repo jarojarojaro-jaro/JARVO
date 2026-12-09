@@ -58,6 +58,7 @@ ZADANIE_AUX = "jarvo_wiedza"          # auxiliary.jarvo_wiedza.model = poziom fr
 MIN_TUR = 2                           # wyciąg, gdy użytkownik napisał tyle razy (nowych wiadomości)…
 MIN_ZNAKOW_TURY = 300                 # …albo choć raz tyle znaków (jedno konkretne zlecenie, pytanie z danymi)
 CISZA_S = 10 * 60                     # wyciąg po tylu sekundach ciszy w sesji
+BUFOR_DNI = 7                         # bufor tur sesji na dysku starszy niż tyle dni jest porzucany
 PROBY_CISZY = 2                       # tyle prób wyciągu po ciszy z tej samej części rozmowy
 MAX_ZNAKOW_ROZMOWY = 24_000
 MAX_PRZYPOMNIENIA = 1_500             # notatki przed turą: zostają w historii rozmowy przy każdej wiadomości
@@ -372,6 +373,23 @@ def wywolaj_model(system: str, user: str, max_tokens: int = 1200) -> str:
 def _dosc_tresci(teksty: List[str]) -> bool:
     """Nowe wiadomości użytkownika warte wyciągu: co najmniej MIN_TUR albo jedna od MIN_ZNAKOW_TURY znaków."""
     return len(teksty) >= MIN_TUR or any(len(t.strip()) >= MIN_ZNAKOW_TURY for t in teksty)
+
+
+_BUFORY_SPRZATNIETE: set = set()
+
+
+def _sprzatnij_bufory(stan: Any) -> None:
+    """Raz na proces i katalog stanu: pliki bufora tur starsze niż BUFOR_DNI (sesje, które nie dały wyciągu) znikają."""
+    kat = Path(stan) / "wiedza-bufor" if stan else None
+    if kat is None or str(kat) in _BUFORY_SPRZATNIETE:
+        return
+    _BUFORY_SPRZATNIETE.add(str(kat))
+    try:
+        for f in kat.glob("*.json"):
+            if time.time() - f.stat().st_mtime > BUFOR_DNI * 86400:
+                f.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 # Tura z narzędziem ekranu albo telefonu (Komputer Jarva, PHONEUSE): wyniki to treść ekranu, czyli cudze dane (maile,
@@ -811,6 +829,10 @@ class SkarbiecProvider(MemoryProvider):
         self._skarbiec, self._stan = _sciezki(self._home)
         self._meta = _meta_agentow(self._stan)
         self._sprawdz_pamiec()                              # start sesji: plik pamięci mógł się zmienić poza narzędziem
+        if self._kontekst == "primary":
+            _sprzatnij_bufory(self._stan)
+            with self._lock:
+                self._bufor_sesji(self._session_id)         # tury sprzed restartu bramy czekają na wyciąg po ciszy
         if self._kontekst == "primary" and self._watek is None and CISZA_S > 0:
             try:
                 self._watek = spawn_context_thread(self._petla_ciszy, name="jarvo-wiedza-cisza")
@@ -1246,31 +1268,98 @@ class SkarbiecProvider(MemoryProvider):
             return                                        # zwykła rozmowa: bez bufora, więc bez wyciągu po ciszy
         ekran = _tura_ekranu(sid, messages)               # tura z ekranem albo telefonem: do wyciągu tylko słowa właściciela
         with self._lock:
-            b = self._bufor.setdefault(sid, {"tury": [], "ts": 0.0, "wyciagnieto": 0})
+            b = self._bufor_sesji(sid, zaloz=True)
             b["tury"].append((str(user_content or "")[:4000], "" if ekran else str(assistant_content or "")[:4000], ekran))
             b["ts"] = time.time()
+            self._zapisz_bufor(sid)
+
+    # ---- bufor tur na dysku
+    # Tury czekające na wyciąg leżą w `state/wiedza-bufor/<agent>-<skrót sesji>.json`, nie tylko w pamięci procesu:
+    # 9.12 każde wgranie restartowało bramę i ustalenia z ostatnich minut rozmowy nie doczekiwały 10 minut ciszy
+    # (13 wgrań w dobie; wyciągi miały zakres „tury 1–2”, bo bufor zaczynał od zera po każdym restarcie).
+    def _plik_bufora(self, sid: str) -> Optional[Path]:
+        if not sid or not self._stan:
+            return None
+        return Path(self._stan) / "wiedza-bufor" / f"{self._agent or 'agent'}-{hashlib.sha256(sid.encode('utf-8')).hexdigest()[:16]}.json"
+
+    def _bufor_sesji(self, sid: str, zaloz: bool = False) -> Optional[Dict[str, Any]]:
+        """Bufor sesji z pamięci albo z dysku (wołać pod `self._lock`); `zaloz` tworzy pusty, gdy nie ma żadnego."""
+        b = self._bufor.get(sid)
+        if b is None:
+            plik = self._plik_bufora(sid)
+            try:
+                d = json.loads(plik.read_text(encoding="utf-8")) if plik and plik.is_file() else None
+                if isinstance(d, dict) and d.get("sesja") == sid and time.time() - float(d.get("ts") or 0) < BUFOR_DNI * 86400:
+                    tury = [(str(t[0]), str(t[1]), bool(t[2])) for t in d.get("tury") or [] if isinstance(t, list) and len(t) == 3]
+                    b = {"tury": tury, "ts": float(d.get("ts") or 0.0), "wyciagnieto": min(len(tury), max(0, int(d.get("wyciagnieto") or 0)))}
+                    if isinstance(d.get("proby"), list) and len(d["proby"]) == 2:
+                        b["proby"] = (int(d["proby"][0]), int(d["proby"][1]))
+                    self._bufor[sid] = b
+            except (OSError, ValueError, TypeError, IndexError) as e:
+                logger.warning("jarvo-wiedza: bufor tur sesji %s nieczytelny: %s", sid, e)
+        if b is None and zaloz:
+            b = self._bufor[sid] = {"tury": [], "ts": 0.0, "wyciagnieto": 0}
+        return b
+
+    def _zapisz_bufor(self, sid: str) -> None:
+        """Stan bufora sesji na dysk (wołać pod `self._lock`); sesja bez bufora = plik znika. Tury już wyciągnięte
+        zostają puste (liczy się tylko ich liczba), więc plik i pamięć nie rosną z długością rozmowy."""
+        plik = self._plik_bufora(sid)
+        if plik is None:
+            return
+        b = self._bufor.get(sid)
+        try:
+            if b is None:
+                plik.unlink(missing_ok=True)
+                return
+            w = b["wyciagnieto"] = min(len(b["tury"]), b["wyciagnieto"])
+            b["tury"][:w] = [("", "", False)] * w
+            plik.parent.mkdir(parents=True, exist_ok=True)
+            tmp = plik.with_name(f"{plik.name}.{os.getpid()}-{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps({"sesja": sid, "agent": self._agent, "ts": b["ts"], "wyciagnieto": w,
+                                       "proby": list(b["proby"]) if b.get("proby") else None,
+                                       "tury": [list(t) for t in b["tury"]]}, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, plik)
+        except OSError as e:
+            logger.warning("jarvo-wiedza: bufor tur sesji %s niezapisany: %s", sid, e)
+
+    def _od_tury(self, sid: str, messages: List[Dict[str, Any]]) -> Optional[int]:
+        """Od której wypowiedzi użytkownika w historii brać wyciąg przy kompresji albo na koniec sesji: tyle ostatnich,
+        ile bufor ma niewyciągniętych tur. Sesja bez bufora (stara, sprzed tej wersji) = cała historia; None = wszystko
+        już wyciągnięte po ciszy."""
+        with self._lock:
+            b = self._bufor_sesji(sid)
+            if b is None:
+                return 0
+            nowe = len(b["tury"]) - b["wyciagnieto"]
+        if nowe <= 0:
+            return None
+        return max(0, sum(1 for m in messages or [] if isinstance(m, dict) and m.get("role") == "user") - nowe)
 
     def on_session_end(self, messages: List[Dict[str, Any]]) -> None:
         if self._kontekst != "primary":
             return
         sid = self._session_id
-        wyciagnieto = self._bufor.get(sid, {}).get("wyciagnieto", 0)
-        n = self._wyciag(messages, sid, od_tury=wyciagnieto, powod="koniec sesji")
-        if n:
+        od = self._od_tury(sid, messages)
+        n = self._wyciag(messages, sid, od_tury=od, powod="koniec sesji") if od is not None else None
+        if n or od is None:
             with self._lock:
                 self._bufor.pop(sid, None)
+                self._zapisz_bufor(sid)
 
     def on_pre_compress(self, messages: List[Dict[str, Any]]) -> str:
         if self._kontekst != "primary":
             return ""
         sid = self._session_id
-        wyciagnieto = self._bufor.get(sid, {}).get("wyciagnieto", 0)
-        n = self._wyciag(messages, sid, od_tury=wyciagnieto, powod="kompresja")
+        od = self._od_tury(sid, messages)
+        n = self._wyciag(messages, sid, od_tury=od, powod="kompresja") if od is not None else None
         if not n:
             return ""
         with self._lock:
-            b = self._bufor.setdefault(sid, {"tury": [], "ts": time.time(), "wyciagnieto": 0})
-            b["wyciagnieto"] = n["tury"]
+            b = self._bufor_sesji(sid, zaloz=True)
+            b["wyciagnieto"] = len(b["tury"])
+            b.pop("proby", None)
+            self._zapisz_bufor(sid)
         return f"Ustalenia z tej części rozmowy zapisano w skarbcu wiedzy: {n['zrodlo']}\n{n['wyciag'][:1500]}"
 
     def _petla_ciszy(self) -> None:
@@ -1298,9 +1387,11 @@ class SkarbiecProvider(MemoryProvider):
                 if n:
                     biezacy["wyciagnieto"] = len(b["tury"])
                     biezacy.pop("proby", None)
+                    self._zapisz_bufor(sid)
                     continue
                 tur, ile = biezacy.get("proby") or (len(b["tury"]), 0)
                 biezacy["proby"] = (len(b["tury"]), (ile if tur == len(b["tury"]) else 0) + 1)
+                self._zapisz_bufor(sid)
                 if biezacy["proby"][1] == PROBY_CISZY:
                     logger.warning("jarvo-wiedza: wyciąg po ciszy z sesji %s nieudany %d razy, czeka na nową turę", sid, PROBY_CISZY)
 

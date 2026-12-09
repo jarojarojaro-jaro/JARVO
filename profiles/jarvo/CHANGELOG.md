@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Ustalenia z rozmowy czekające na wyciąg do skarbca przeżywają restart bramy (bufor tur leży w `state/wiedza-bufor/`), a wyciąg po ciszy działa także po kompresji rozmowy.
 - Rozmowa, w której użyłeś ekranu albo telefonu, też daje wyciąg do skarbca: z tury z ekranem idą tylko słowa właściciela, pozostałe tury w całości.
 - Orzeczenia właściciela dochodzą wszystkie (limit 60 obowiązujących linii na plik, przekroczenie widać w logu i w kontroli stanu), kompilacja pomija uchylone, a `wiedza_orzeczenie` przyjmuje tylko znanego adresata.
 - Kompilacja pamięci aktualizuje tylko notatki w folderach kompilatora, u agentów i w markach (orzeczenia, arsenał, księga lekcji i `user/USER.md` są chronione kodem); awaria dostawcy modelu nie zabiera szkicowi próby, a szkice nieprzyjęte zostają w `skrzynka/odrzucone/`.

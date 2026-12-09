@@ -659,7 +659,7 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
    agenta, wszystkich i marki, ≤ 2 200 znaków, pomijane dla powitań i komend), 4 narzędzia (`wiedza_szukaj`, `wiedza_czytaj`,
    `wiedza_zapisz`, `wiedza_orzeczenie` ze strażnikiem: cytat musi pasować do bieżącej wiadomości użytkownika), lustro wpisów
    `memory` do `skrzynka/pamiec-<agent>.md`, wyciąg z rozmowy głównym modelem (zadanie pomocnicze `auxiliary.jarvo_wiedza`,
-   model poziomu `frontier`) na koniec sesji, przed kompresją i po 10 min ciszy, od 2 nowych wiadomości użytkownika albo jednej od 300 znaków, tylko nowe tury;
+   model poziomu `frontier`) na koniec sesji, przed kompresją i po 10 min ciszy, od 2 nowych wiadomości użytkownika albo jednej od 300 znaków, tylko nowe tury (bufor tur czekających na wyciąg leży w `state/wiedza-bufor/<agent>-<skrót sesji>.json`, więc restart bramy go nie gubi; tury już wyciągnięte zostają w nim puste);
    hak `kanban_task_completed` (raporty `out/*.md` zamkniętej karty do `zrodla/karty/`, szkic karty). Subagent: tylko odczyt;
    rutyny (cron): szkice tak, wyciągi i orzeczenia nie. `build.py` kopiuje wtyczkę do `build/plugins/jarvo-wiedza/`, `install-fleet.sh` do `<dane>/plugins/` z dowiązaniem
    w `<profil>/plugins/` (tam Hermes szuka dostawców). Testy: `tests/test_wiedza_plugin.py` (stub interfejsu Hermesa).
