@@ -311,7 +311,7 @@ def test_bootstrap_ps1_klucz_nie_wycieka_i_stara_instalacja(tmp_path):
     r = _ps_na_sucho(tmp_path, JARVO_FAKE_ARCH="AMD64", JARVO_TOKEN="tajny-klucz-0123456789")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "tajny-klucz" not in r.stdout + r.stderr and "<ukryty>" in r.stdout
-    assert "api.github.com/repos/jarojarojaro-jaro/JARVO/commits/main" in r.stdout
+    assert "api.github.com/repos/jarojarojaro-jaro/JARVO/commits/stabilna" in r.stdout
     assert "api.github.com/repos/jarojarojaro-jaro/JARVO/tarball/" in r.stdout      # prywatna kopia: przez API
     # stara instalacja z WSL w domyślnym katalogu: wersja natywna obok (Jarvo-natywnie), stary katalog nietknięty
     stary = tmp_path / "lad" / "Jarvo"
