@@ -14,7 +14,9 @@ permissions:
 jobs:
   validate-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # pełny zestaw trwa tu 12 do 16 min: przy limicie 15 min GitHub przerywał krok „Testy” i cały bieg kończył się
+    # jako anulowany (9.12: 566df450 i ec2344ac), choć żaden test nie padł
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
