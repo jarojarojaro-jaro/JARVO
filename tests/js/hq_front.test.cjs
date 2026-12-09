@@ -78,6 +78,10 @@ test("T: brak klucza = klucz, brak parametru zostaje", () => {
 test("T: oba słowniki mają te same klucze i rodzaj wpisu", () => {
   eq(Object.keys(SLOWNIK.pl).sort(), Object.keys(SLOWNIK.en).sort());
   for (const k of Object.keys(SLOWNIK.pl)) assert.strictEqual(typeof SLOWNIK.pl[k], typeof SLOWNIK.en[k], k);
+  for (const k of Object.keys(SLOWNIK.pl).filter((x) => x.startsWith("poz.hf_"))) {
+    assert.ok(!/[—–]/.test(SLOWNIK.pl[k]), `myślnik w ${k}`);
+    assert.ok(!/[—–]/.test(SLOWNIK.en[k]), `myślnik w ${k} (en)`);
+  }
 });
 
 // ------------------------------------------------------------------------------------------------ czas

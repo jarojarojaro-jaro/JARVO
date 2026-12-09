@@ -1742,6 +1742,27 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-mozg-lok .j-mozg-czeka b { margin-left: auto; font: 600 12px var(--j-font-mono); color: var(--j-tekst); }
 .j-mozg-tor { width: 100%; height: 6px; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); overflow: hidden; }
 .j-mozg-wyp { height: 100%; background: var(--j-akcent); transition: width .3s var(--j-ease); }
+.j-mozg-hf { display: flex; flex-direction: column; gap: 8px; align-self: stretch; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--j-linia); }
+.j-mozg-hf-wiersz { display: flex; gap: 8px; align-items: stretch; }
+.j-mozg-hf-wiersz input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; font-size: 14px; }
+.j-mozg-hf-wiersz .j-btn { flex: none; gap: 6px; height: 40px; align-self: stretch; }
+.j-mozg-hf-wynik { display: flex; flex-direction: column; gap: 8px; }
+.j-mozg-hf-nagl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 600 13px/1.3 var(--j-font-mono); color: var(--j-tekst); }
+.j-mozg-hf-tag { padding: 2px 6px; font: 500 10.5px var(--j-font-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--j-tekst-2); background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); }
+.j-mozg-hf-lista { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; max-height: 210px; overflow-y: auto; }
+.j-mozg-hf-poz { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; text-align: left; color: inherit; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); cursor: pointer; }
+.j-mozg-hf-poz:hover { background: var(--j-tlo-3); }
+.j-mozg-hf-poz.is-wybrany { background: var(--j-tlo-3); box-shadow: inset 2px 0 0 var(--j-akcent), inset 0 0 0 1px var(--j-linia-2); }
+.j-mozg-hf-poz.is-za-duzy { opacity: .75; }
+.j-mozg-hf-k { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.j-mozg-hf-k b { font: 600 12.5px var(--j-font-mono); color: var(--j-tekst); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-mozg-hf-k small { flex: none; font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); }
+.j-mozg-hf-m { display: flex; align-items: center; gap: 8px; flex: none; white-space: nowrap; }
+.j-mozg-hf-r { font: 500 12px var(--j-font-mono); color: var(--j-tekst-2); }
+.j-mozg-hf-stan { padding: 2px 6px; font: 500 10.5px var(--j-font-mono); background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); color: var(--j-tekst-2); }
+.j-mozg-hf-stan.is-ok { color: var(--j-ok); }
+.j-mozg-hf-stan.is-uwaga { color: var(--j-uwaga); }
+.j-mozg-hf-stan.is-blad { color: var(--j-blad); }
 .j-mozg-tresc .j-poz-pole { align-self: stretch; }
 .j-mozg-cli-uwaga { margin: 0; align-self: stretch; padding: 10px 12px; font-size: 13px; line-height: 1.45; color: var(--j-uwaga); background: var(--j-tlo-3); box-shadow: inset 2px 0 0 var(--j-uwaga), inset 0 0 0 1px var(--j-uwaga-linia); }
 .j-mozg-potw { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 12px 14px; background: var(--j-tlo-3); box-shadow: inset 2px 0 0 var(--j-uwaga), inset 0 0 0 1px var(--j-linia-2); }
@@ -1771,6 +1792,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz-rozm { padding: 18px 16px 16px; }
   .j-poz-kupony { grid-template-columns: minmax(0, 1fr); }
   .j-poz-cel { height: 40px; }
+  .j-mozg-hf-wiersz input { height: 44px; font-size: 16px; }
+  .j-mozg-hf-wiersz .j-btn { height: 44px; }
   .j-glos-p { right: auto; left: 0; width: min(280px, calc(100vw - 32px)); }
   .j-poz-pomin, .j-glos-b { min-height: 44px; }
 }
@@ -3416,6 +3439,29 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-ml-tor { width: 100%; height: 6px; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); overflow: hidden; }
 .j-ml-wyp { height: 100%; background: var(--j-akcent); transition: width .3s var(--j-ease); }
 .j-ml-postep-b { font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); }
+.j-ml-hf { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--j-linia); }
+.j-ml-hf-wiersz { display: flex; gap: 6px; align-items: stretch; }
+.j-ml-hf-wiersz input { flex: 1; min-width: 0; }
+.j-ml-hf-wiersz .j-btn { flex: none; gap: 6px; height: 36px; }
+.j-wys.is-arkusz .j-ml-hf-wiersz .j-btn { height: 44px; }
+.j-ml-hf-wynik { display: flex; flex-direction: column; gap: 8px; }
+.j-ml-hf-nagl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 16px; font: 600 12.5px/1.3 var(--j-font-mono); color: var(--j-tekst); }
+.j-ml-hf-tag { padding: 2px 6px; font: 500 10px var(--j-font-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--j-tekst-2); background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); }
+.j-ml-hf-lista { display: flex; flex-direction: column; gap: 4px; margin: 0 16px; padding: 0; list-style: none; max-height: 210px; overflow-y: auto; }
+.j-ml-hf-poz { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 38px; padding: 6px 10px; border: 0; text-align: left; color: inherit; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); cursor: pointer; }
+.j-wys.is-arkusz .j-ml-hf-poz { min-height: 44px; }
+.j-ml-hf-poz:hover { background: var(--j-tlo-3); }
+.j-ml-hf-poz.is-wybrany { background: var(--j-tlo-3); box-shadow: inset 2px 0 0 var(--j-akcent), inset 0 0 0 1px var(--j-linia-2); }
+.j-ml-hf-poz.is-za-duzy { opacity: .75; }
+.j-ml-hf-k { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.j-ml-hf-k b { font: 600 12px var(--j-font-mono); color: var(--j-tekst); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-ml-hf-k small { flex: none; font: 400 10.5px var(--j-font-mono); color: var(--j-tekst-3); }
+.j-ml-hf-m { display: flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
+.j-ml-hf-r { font: 500 11.5px var(--j-font-mono); color: var(--j-tekst-2); }
+.j-ml-hf-stan { padding: 2px 6px; font: 500 10px var(--j-font-mono); background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); color: var(--j-tekst-2); }
+.j-ml-hf-stan.is-ok { color: var(--j-ok); }
+.j-ml-hf-stan.is-uwaga { color: var(--j-uwaga); }
+.j-ml-hf-stan.is-blad { color: var(--j-blad); }
 /* @@pakiet rdzen */
 /* przycisk „Na żywo” (41-na-zywo.js): stały w pasku pracy i przy pasku podagentów; ikona urządzenia, napis, nazwa
    telefonu, kropka; wciśnięty = okno otwarte; wąsko sama ikona z kropką */

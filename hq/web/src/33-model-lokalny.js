@@ -12,6 +12,8 @@ const PODPOWIEDZI_LOKALNE = [
 const bezSchematu = (a) => String(a || "").replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "");
 const ileModeli = (n) => (isPL() ? `${n} ${n === 1 ? "model" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "modele" : "modeli"}`
   : `${n} model${n === 1 ? "" : "s"}`);
+const ilePlikow = (n) => (isPL() ? `${n} ${n === 1 ? "plik" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "pliki" : "plików"}`
+  : `${n} file${n === 1 ? "" : "s"}`);
 const formatRozm = (b) => {
   const n = Number(b || 0);
   if (n >= 1e9) return `${(n / 1e9).toFixed(n >= 1e10 ? 1 : 2).replace(".", isPL() ? "," : ".")} GB`;
@@ -39,6 +41,11 @@ function ModelLokalny({ onWroc = null, onZapisano = null }) {
   const [stan, setStan] = useState(null);             // null | {trwa} | {ok: wynik} | {blad: tekst}
   const [plan, setPlan] = useState(null);             // null = ładuję | GET /app/lokalne/plan
   const [startBlad, setStartBlad] = useState("");
+  const [hfLink, setHfLink] = useState("");
+  const [hfLaduje, setHfLaduje] = useState(false);
+  const [hfDane, setHfDane] = useState(null);         // wynik GET /app/lokalne/hf
+  const [hfWybrana, setHfWybrana] = useState("");
+  const [hfBlad, setHfBlad] = useState("");
   const byloGotowe = useRef(false);
 
   const wczytajPlan = (odswiez = false) => zadanie("GET", odswiez ? "/app/lokalne/plan?odswiez=1" : "/app/lokalne/plan")
@@ -66,16 +73,43 @@ function ModelLokalny({ onWroc = null, onZapisano = null }) {
     return () => clearInterval(t);
   }, [instTrwa]);
 
-  const zainstaluj = async () => {
+  const zainstaluj = async (cialo = { domyslny: false }) => {
     if (instTrwa) return;
     setStartBlad("");
     byloGotowe.current = false;
     try {
-      const r = await zadanie("POST", "/app/lokalne/zainstaluj", { domyslny: false });
+      const r = await zadanie("POST", "/app/lokalne/zainstaluj", cialo);
       setPlan((p) => (p ? { ...p, instalacja: r.instalacja } : { mozliwy: true, serwery: [], instalacja: r.instalacja }));
     } catch (er) {
       setStartBlad(er && er.tekst ? er.tekst() : L("Nie uruchomiłem instalacji.", "Could not start installation."));
     }
+  };
+
+  const sprawdzHf = async () => {
+    const q = hfLink.trim();
+    if (!q || hfLaduje || instTrwa) return;
+    setHfLaduje(true);
+    setHfBlad("");
+    setHfDane(null);
+    try {
+      const r = await zadanie("GET", `/app/lokalne/hf?link=${encodeURIComponent(q)}`);
+      setHfDane(r);
+      setHfWybrana(r.wybrana || r.domyslna || (r.kwantyzacje && r.kwantyzacje[0] && r.kwantyzacje[0].id) || "");
+    } catch (er) {
+      setHfBlad(er && er.tekst ? er.tekst() : L("Nie udało się sprawdzić linku Hugging Face.", "Could not check the Hugging Face link."));
+    } finally {
+      setHfLaduje(false);
+    }
+  };
+
+  const wybKwant = hfDane && hfDane.kwantyzacje
+    ? (hfDane.kwantyzacje.find((k) => k.id === hfWybrana) || hfDane.kwantyzacje[0] || null)
+    : null;
+
+  const zainstalujHf = () => {
+    const q = hfLink.trim();
+    if (!q || instTrwa) return;
+    zainstaluj({ domyslny: false, hf: q, kwantyzacja: wybKwant ? wybKwant.id : "" });
   };
 
   const podlacz = async (a, k) => {
@@ -111,8 +145,44 @@ function ModelLokalny({ onWroc = null, onZapisano = null }) {
         : instTrwa
           ? html`<${PasekPostepu} inst=${inst}/>`
           : html`<p class="j-ml-zdanie" data-plan-zdanie="">${zdanie || L("Sprawdź dostępny sprzęt poniżej.", "Check available hardware below.")}</p>
-            ${plan.mozliwy && html`<button type="button" class="j-wk-btn j-ko-btn" data-pobierz-lokalny="" onClick=${zainstaluj}>
+            ${plan.mozliwy && html`<button type="button" class="j-wk-btn j-ko-btn" data-pobierz-lokalny="" onClick=${() => zainstaluj()}>
               ${plan.zainstalowany ? L("Uruchom model lokalny", "Start local model") : L("Pobierz", "Download")}</button>`}
+            <div class="j-ml-hf" data-hf-sekcja="">
+              <label class="j-ko-p"><span>${L("Link do modelu (Hugging Face)", "Model link (Hugging Face)")}</span>
+                <div class="j-ml-hf-wiersz">
+                  <input type="text" inputmode="url" value=${hfLink} spellcheck="false" autocapitalize="off" data-hf-link=""
+                    placeholder=${L("np. Qwen/Qwen3-8B-GGUF albo link z huggingface.co", "e.g. Qwen/Qwen3-8B-GGUF or huggingface.co link")}
+                    onInput=${(e) => { setHfLink(e.currentTarget.value); setHfBlad(""); }}
+                    onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); sprawdzHf(); } }}/>
+                  <button type="button" class="j-btn" data-hf-sprawdz="" disabled=${!hfLink.trim() || hfLaduje} onClick=${sprawdzHf}>
+                    ${hfLaduje ? html`<${Spinner}/>` : null}${L("Sprawdź", "Check")}</button>
+                </div></label>
+              ${!hfDane && !hfBlad && html`<p class="j-ko-o is-maly">${L("Adres repo, link do pliku .gguf albo autor/repo:Q4_K_M.",
+                "Repo URL, .gguf file link, or owner/repo:Q4_K_M.")}</p>`}
+              ${hfBlad && html`<p class="j-ko-w is-blad" role="alert" data-hf-blad="">${hfBlad}</p>`}
+              ${hfDane && html`<div class="j-ml-hf-wynik" data-hf-wynik="">
+                <div class="j-ml-hf-nagl"><b>${hfDane.repo_id}</b>${hfDane.ma_wizje && html`<span class="j-ml-hf-tag">${L("z wizją", "vision")}</span>`}</div>
+                <ul class="j-ml-hf-lista" role="radiogroup" aria-label=${L("Kwantyzacje modelu", "Model quantizations")} data-hf-lista="">
+                  ${(hfDane.kwantyzacje || []).map((k) => {
+                    const wybr = wybKwant && wybKwant.id === k.id;
+                    const stanKlasa = k.tryb === "za_duzy" ? "is-blad" : k.z_zapasem ? "is-ok" : "is-uwaga";
+                    return html`<li key=${k.id}><button type="button" role="radio" aria-checked=${wybr} data-hf-kwant=${k.id}
+                      class=${cx("j-ml-hf-poz", wybr && "is-wybrany", !k.miesci_sie && "is-za-duzy")}
+                      onClick=${() => setHfWybrana(k.id)}>
+                      <span class="j-ml-hf-k"><b>${k.kwantyzacja}</b>${k.czesci > 1 && html`<small>${ilePlikow(k.czesci)}</small>`}</span>
+                      <span class="j-ml-hf-m"><span class="j-ml-hf-r">${isPL() ? k.rozmiar_tekst : k.rozmiar_tekst_en}</span>
+                        <span class=${cx("j-ml-hf-stan", stanKlasa)}>${isPL() ? k.pamiec_tekst : k.pamiec_tekst_en}</span></span>
+                    </button></li>`;
+                  })}
+                </ul>
+                ${wybKwant && !wybKwant.miesci_sie && html`<p class="j-ko-o is-maly" data-hf-uwaga="">${L(
+                  "Ten wariant może nie zmieścić się w pamięci tego komputera.",
+                  "This quantization may not fit in this computer's memory.")}</p>`}
+                ${wybKwant && html`<button type="button" class="j-wk-btn j-ko-btn" data-pobierz-hf="" onClick=${zainstalujHf}>
+                  ${L(`Pobierz ${wybKwant.kwantyzacja} (${wybKwant.rozmiar_tekst})`,
+                    `Download ${wybKwant.kwantyzacja} (${wybKwant.rozmiar_tekst_en})`)}</button>`}
+              </div>`}
+            </div>
             ${inst.etap === "gotowe" && html`<p class="j-ko-w" role="status">${isPL() ? inst.opis : (inst.opis_en || inst.opis)}</p>`}
             ${instBlad && html`<p class="j-ko-w is-blad" role="alert">${instBlad}</p>`}`}
     </div>

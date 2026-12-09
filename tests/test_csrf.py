@@ -231,9 +231,9 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         # samo źródło); zapis tylko akcją POST
         "/aplikacje", "/aplikacje/{agent}", "/aplikacje/{agent}/dane/{zrodlo}", "/aplikacje/{agent}/strona",
         "/aplikacje/{agent}/most/stan",
-        # model na tym komputerze (trasy_aplikacji.py / lokalne.py): wykrywanie serwerów na 127.0.0.1 i plan doboru
-        # modelu do sprzętu z bieżącym stanem instalacji w pamięci procesu, bez zapisu
-        "/app/lokalne", "/app/lokalne/plan"}
+        # model na tym komputerze (trasy_aplikacji.py / lokalne.py): wykrywanie serwerów na 127.0.0.1, plan doboru
+        # modelu do sprzętu z bieżącym stanem instalacji w pamięci procesu i odczyt listy plików repo HF, bez zapisu
+        "/app/lokalne", "/app/lokalne/plan", "/app/lokalne/hf"}
     zapis = {t.path for t in _trasy(api.router) if "POST" in t.methods}
     assert "/anim/info" in zapis
 

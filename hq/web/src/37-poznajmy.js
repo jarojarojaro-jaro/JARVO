@@ -48,6 +48,13 @@ Object.assign(SLOWNIK.pl, {
   "poz.lokalny_pobierz": "Pobierz", "poz.lokalny_uruchom": "Uruchom model lokalny",
   "poz.lokalny_podlacz": "Podłącz działający model", "poz.lokalny_sprawdzam": "Sprawdzam sprzęt…",
   "poz.lokalny_slaby_krotko": "Sprzęt za słaby na model lokalny. Wybierz opcję w chmurze.",
+  "poz.hf_etykieta": "Link do modelu (Hugging Face)",
+  "poz.hf_przyklad": "np. Qwen/Qwen3-8B-GGUF albo link z huggingface.co",
+  "poz.hf_podpowiedz": "Adres repo, link do pliku .gguf albo autor/repo:Q4_K_M.",
+  "poz.hf_sprawdz": "Sprawdź", "poz.hf_lista": "Kwantyzacje modelu", "poz.hf_wizja": "z wizją",
+  "poz.hf_pobierz": "Pobierz {kwant} ({rozmiar})",
+  "poz.hf_za_duzy": "Ten wariant może nie zmieścić się w pamięci tego komputera.",
+  "poz.hf_blad": "Nie udało się sprawdzić linku Hugging Face.",
   "poz.pozniej": "Zrobię to później", "poz.do_pracy": "Do pracy",
   "poz.dalej": "Dalej", "poz.zapisz": "Zapisz", "poz.pomin": "Pomiń", "poz.pomin_pytanie": "Pomiń to pytanie",
   "poz.blad_zapisu": "Nie udało się zapisać. Spróbuj jeszcze raz.", "poz.postep": "Krok {n} z {z}", "poz.notka.imie": "imię",
@@ -95,6 +102,13 @@ Object.assign(SLOWNIK.en, {
   "poz.lokalny_pobierz": "Download", "poz.lokalny_uruchom": "Start local model",
   "poz.lokalny_podlacz": "Connect running model", "poz.lokalny_sprawdzam": "Checking hardware…",
   "poz.lokalny_slaby_krotko": "Hardware is too weak for a local model. Pick a cloud option.",
+  "poz.hf_etykieta": "Model link (Hugging Face)",
+  "poz.hf_przyklad": "e.g. Qwen/Qwen3-8B-GGUF or huggingface.co link",
+  "poz.hf_podpowiedz": "Repo URL, .gguf file link, or owner/repo:Q4_K_M.",
+  "poz.hf_sprawdz": "Check", "poz.hf_lista": "Model quantizations", "poz.hf_wizja": "vision",
+  "poz.hf_pobierz": "Download {kwant} ({rozmiar})",
+  "poz.hf_za_duzy": "This quantization may not fit in this computer's memory.",
+  "poz.hf_blad": "Could not check the Hugging Face link.",
   "poz.pozniej": "I'll do it later", "poz.do_pracy": "Get to work",
   "poz.dalej": "Next", "poz.zapisz": "Save", "poz.pomin": "Skip", "poz.pomin_pytanie": "Skip this question",
   "poz.blad_zapisu": "Could not save. Try again.", "poz.postep": "Step {n} of {z}", "poz.notka.imie": "name", "poz.notka.firma": "business",
@@ -350,6 +364,11 @@ function MozgNarzedzie({ gotowe, narzedzia }) {
 function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
   const [blad, setBlad] = useState("");
   const [laczy, setLaczy] = useState(false);
+  const [hfLink, setHfLink] = useState("");
+  const [hfLaduje, setHfLaduje] = useState(false);
+  const [hfDane, setHfDane] = useState(null);
+  const [hfWybrana, setHfWybrana] = useState("");
+  const [hfBlad, setHfBlad] = useState("");
   const bylo = useRef(false);
   const inst = (plan && plan.instalacja) || {};
   const trwa = !!inst.trwa;
@@ -367,16 +386,43 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
     }
   }, [inst.etap]);
 
-  const pobierz = async () => {
+  const pobierz = async (cialo = { domyslny }) => {
     if (trwa) return;
     setBlad("");
     bylo.current = false;
     try {
-      await zadanie("POST", "/app/lokalne/zainstaluj", { domyslny });
+      await zadanie("POST", "/app/lokalne/zainstaluj", cialo);
       odswiez().catch(() => {});
     } catch (er) {
       setBlad(er && er.tekst ? er.tekst() : T("blad.siec"));
     }
+  };
+
+  const sprawdzHf = async () => {
+    const q = hfLink.trim();
+    if (!q || hfLaduje || trwa) return;
+    setHfLaduje(true);
+    setHfBlad("");
+    setHfDane(null);
+    try {
+      const r = await zadanie("GET", `/app/lokalne/hf?link=${encodeURIComponent(q)}`);
+      setHfDane(r);
+      setHfWybrana(r.wybrana || r.domyslna || (r.kwantyzacje && r.kwantyzacje[0] && r.kwantyzacje[0].id) || "");
+    } catch (er) {
+      setHfBlad(er && er.tekst ? er.tekst() : T("poz.hf_blad"));
+    } finally {
+      setHfLaduje(false);
+    }
+  };
+
+  const wybKwant = hfDane && hfDane.kwantyzacje
+    ? (hfDane.kwantyzacje.find((k) => k.id === hfWybrana) || hfDane.kwantyzacje[0] || null)
+    : null;
+
+  const pobierzHf = () => {
+    const q = hfLink.trim();
+    if (!q || trwa) return;
+    pobierz({ domyslny, hf: q, kwantyzacja: wybKwant ? wybKwant.id : "" });
   };
 
   const podlaczDzialajacy = async (adres) => {
@@ -396,6 +442,8 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
   const fmt = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(b >= 1e10 ? 1 : 2).replace(".", isPL() ? "," : ".")} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : "");
   const tekstBledu = blad || (inst.etap === "blad" ? (isPL() ? inst.blad : (inst.blad_en || inst.blad)) : "");
   const serwery = plan.serwery || [];
+  const plikiTxt = (n) => (isPL() ? `${n} ${n === 1 ? "plik" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "pliki" : "plików"}`
+    : `${n} file${n === 1 ? "" : "s"}`);
 
   if (trwa) {
     const opis = isPL() ? (inst.opis || "Instaluję…") : (inst.opis_en || inst.opis || "Installing…");
@@ -408,6 +456,39 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
     </div>`;
   }
 
+  const blokHf = html`<div class="j-mozg-hf" data-hf-sekcja="">
+    <label class="j-poz-pole"><span class="j-poz-e">${T("poz.hf_etykieta")}</span>
+      <div class="j-mozg-hf-wiersz">
+        <input type="text" inputmode="url" value=${hfLink} maxLength="300" autoComplete="off" spellCheck="false"
+          autoCapitalize="off" placeholder=${T("poz.hf_przyklad")} data-hf-link=""
+          onInput=${(e) => { setHfLink(e.currentTarget.value); setHfBlad(""); }}
+          onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); sprawdzHf(); } }}/>
+        <button type="button" class="j-btn" data-hf-sprawdz="" disabled=${!hfLink.trim() || hfLaduje} onClick=${sprawdzHf}>
+          ${hfLaduje ? html`<${Spinner}/>` : null}${T("poz.hf_sprawdz")}</button>
+      </div></label>
+    ${!hfDane && !hfBlad && html`<p class="j-mozg-o">${T("poz.hf_podpowiedz")}</p>`}
+    ${hfBlad && html`<p class="j-poz-blad" role="alert" data-hf-blad="">${hfBlad}</p>`}
+    ${hfDane && html`<div class="j-mozg-hf-wynik" data-hf-wynik="">
+      <div class="j-mozg-hf-nagl"><b>${hfDane.repo_id}</b>${hfDane.ma_wizje && html`<span class="j-mozg-hf-tag">${T("poz.hf_wizja")}</span>`}</div>
+      <ul class="j-mozg-hf-lista" role="radiogroup" aria-label=${T("poz.hf_lista")} data-hf-lista="">
+        ${(hfDane.kwantyzacje || []).map((k) => {
+          const wybr = wybKwant && wybKwant.id === k.id;
+          const stanKlasa = k.tryb === "za_duzy" ? "is-blad" : k.z_zapasem ? "is-ok" : "is-uwaga";
+          return html`<li key=${k.id}><button type="button" role="radio" aria-checked=${wybr} data-hf-kwant=${k.id}
+            class=${cx("j-mozg-hf-poz", wybr && "is-wybrany", !k.miesci_sie && "is-za-duzy")}
+            onClick=${() => setHfWybrana(k.id)}>
+            <span class="j-mozg-hf-k"><b>${k.kwantyzacja}</b>${k.czesci > 1 && html`<small>${plikiTxt(k.czesci)}</small>`}</span>
+            <span class="j-mozg-hf-m"><span class="j-mozg-hf-r">${isPL() ? k.rozmiar_tekst : k.rozmiar_tekst_en}</span>
+              <span class=${cx("j-mozg-hf-stan", stanKlasa)}>${isPL() ? k.pamiec_tekst : k.pamiec_tekst_en}</span></span>
+          </button></li>`;
+        })}
+      </ul>
+      ${wybKwant && !wybKwant.miesci_sie && html`<p class="j-mozg-o" data-hf-uwaga="">${T("poz.hf_za_duzy")}</p>`}
+      ${wybKwant && html`<div class="j-poz-akcje"><button type="button" class="j-btn j-btn-glowny" data-pobierz-hf="" onClick=${pobierzHf}>
+        ${T("poz.hf_pobierz", { kwant: wybKwant.kwantyzacja, rozmiar: isPL() ? wybKwant.rozmiar_tekst : wybKwant.rozmiar_tekst_en })}<${Ikona} n="right" r=${16}/></button></div>`}
+    </div>`}
+  </div>`;
+
   if (!plan.mozliwy && !serwery.length) {
     return html`<div class="j-mozg-tresc j-mozg-lok" data-lokalny-slaby="">
       <p class="j-mozg-o">${isPL() ? (plan.powod || plan.zdanie) : (plan.powod_en || plan.zdanie_en || plan.powod)}</p>
@@ -415,17 +496,20 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, domyslny, naChmure }) {
         <button type="button" class="j-btn j-btn-glowny" onClick=${() => naChmure("chatgpt")}>${T("poz.kupon_chatgpt")}</button>
         <button type="button" class="j-btn" onClick=${() => naChmure("klucz")}>${T("poz.kupon_klucz")}</button>
       </div>
+      ${blokHf}
+      ${tekstBledu && html`<p class="j-poz-blad" role="alert">${tekstBledu}</p>`}
     </div>`;
   }
 
   return html`<div class="j-mozg-tresc j-mozg-lok" data-lokalny-gotowy="">
     ${plan.mozliwy && html`<p class="j-mozg-o j-mozg-zdanie">${isPL() ? plan.zdanie : (plan.zdanie_en || plan.zdanie)}</p>`}
     <div class="j-poz-akcje">
-      ${plan.mozliwy && html`<button type="button" class="j-btn j-btn-glowny" ref=${wejscie} data-pobierz-lokalny="" onClick=${pobierz}>
+      ${plan.mozliwy && html`<button type="button" class="j-btn j-btn-glowny" ref=${wejscie} data-pobierz-lokalny="" onClick=${() => pobierz()}>
         ${plan.zainstalowany ? T("poz.lokalny_uruchom") : T("poz.lokalny_pobierz")}<${Ikona} n="right" r=${16}/></button>`}
       ${serwery.length > 0 && html`<button type="button" class="j-btn" disabled=${laczy} onClick=${() => podlaczDzialajacy(serwery[0].adres)}>
         ${laczy ? html`<${Spinner}/>` : null}${T("poz.lokalny_podlacz")} (${serwery[0].nazwa})</button>`}
     </div>
+    ${blokHf}
     ${tekstBledu && html`<p class="j-poz-blad" role="alert">${tekstBledu}</p>`}
   </div>`;
 }

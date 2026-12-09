@@ -162,6 +162,8 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
     class LokalnyInstalujBody(trasy._Model):
         domyslny: bool = False
         model: str = Field("", max_length=80)
+        hf: str = Field("", max_length=300)
+        kwantyzacja: str = Field("", max_length=120)
 
     def trasa(metoda: str, sciezka: str, **kw):
         sciezki.append(f"{metoda} {sciezka}")
@@ -506,10 +508,37 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         odswiez = request.query_params.get("odswiez") in ("1", "true", "tak")
         return await asyncio.to_thread(_lokalne().plan, odswiez=odswiez)
 
+    @trasa("GET", "/app/lokalne/hf")
+    @obsluga
+    async def lokalne_hf(request: Request, link: str = ""):
+        """Sprawdza repozytorium albo plik GGUF na Hugging Face jednym zapytaniem do API (tylko odczyt)."""
+        tylko_ta_strona(request)
+        link = (link or "").strip()
+        if not link or len(link) > 300:
+            raise trasy.BladTrasy(422, "zly_link_hf",
+                                  "Wklej link do modelu na Hugging Face (np. Qwen/Qwen3-8B-GGUF).",
+                                  "Paste a Hugging Face model link (e.g. Qwen/Qwen3-8B-GGUF).")
+        lok = _lokalne()
+        try:
+            return await asyncio.to_thread(lok.sprawdz_hf, link)
+        except lok.Blad as e:
+            raise trasy.BladTrasy(503 if e.kod == "brak_instalacji" else 422, e.kod, e.komunikat,
+                                  e.komunikat_en) from None
+        except Exception as e:
+            kod = getattr(e, "kod", "")
+            if kod:
+                status = 503 if kod == "hf_blad_polaczenia" else 422
+                raise trasy.BladTrasy(status, kod, getattr(e, "komunikat", str(e)),
+                                      getattr(e, "komunikat_en", str(e))) from None
+            log(f"jarvo-hq: lokalne hf: {type(e).__name__}")
+            raise trasy.BladTrasy(503, "hf_blad_polaczenia",
+                                  "Nie udało się sprawdzić linku Hugging Face.",
+                                  "Could not check the Hugging Face link.") from None
+
     @trasa("POST", "/app/lokalne/zainstaluj")
     @obsluga
     async def lokalne_zainstaluj(request: Request):
-        """Instalacja lokalnego modelu jednym kliknięciem w tle (llama.cpp + GGUF + usługa + local_ai)."""
+        """Instalacja lokalnego modelu jednym kliknięciem albo z linku Hugging Face w tle."""
         body = await trasy.czytaj_cialo(request, LokalnyInstalujBody, maks=1024)
         lok = _lokalne()
 
@@ -521,11 +550,19 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
 
         try:
             stan = await asyncio.to_thread(lok.zacznij_instalacje, domyslny=body.domyslny,
-                                           model_id=body.model.strip(), po_sukcesie=_po_domyslnym)
+                                           model_id=body.model.strip(), hf=body.hf.strip(),
+                                           kwantyzacja=body.kwantyzacja.strip(),
+                                           po_sukcesie=_po_domyslnym)
         except lok.Blad as e:
             raise trasy.BladTrasy(503 if e.kod == "brak_instalacji" else 422, e.kod, e.komunikat,
                                   e.komunikat_en) from None
-        log(f"jarvo-hq: instalacja lokalnego modelu rozpoczęta (domyslny={body.domyslny})")
+        except Exception as e:
+            kod = getattr(e, "kod", "")
+            if kod:
+                raise trasy.BladTrasy(422, kod, getattr(e, "komunikat", str(e)),
+                                      getattr(e, "komunikat_en", str(e))) from None
+            raise
+        log(f"jarvo-hq: instalacja lokalnego modelu rozpoczęta (domyslny={body.domyslny}, hf={bool(body.hf.strip())})")
         return {"instalacja": stan}
 
     # ------------------------------------------------------------------------------------------- pierwsza sesja

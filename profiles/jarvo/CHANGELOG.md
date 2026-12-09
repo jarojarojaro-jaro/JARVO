@@ -2,6 +2,7 @@
 
 ## Niewydane
 - Okno MODEL klikalnie pokazuje tylko działających dostawców (niezalogowani stoją wyszarzeni z linkiem do Ustawienia › Model), błąd braku logowania pojawia się od razu w rozmowie, a zewnętrzny agent (ACP) ostrzega o braku narzędzi floty i prosi o potwierdzenie.
+- W oknie Model lokalny, w kroku mózgu pierwszego spotkania i przez `jarvo local-ai zainstaluj --hf <link>` możesz wkleić link lub skrót Hugging Face, wybrać kwantyzację do pamięci i uruchomić model GGUF (także dzielony i z wizją `mmproj`).
 - Okno MODEL pokazuje wszystkie modele dostawcy (np. ponad 100 w Command Code, z DeepSeek 4.1 Flash), a katalogi odświeżają się same w tle.
 - HyperFrames 0.10.22 (polecenia i flagi bez zmian).
 - Okno MODEL pokazuje modele podłączonych dostawców i serwery na tym komputerze, a „Zainstaluj model lokalny” (także w Pierwszym spotkaniu i `jarvo local-ai zainstaluj`) dobiera llama.cpp i GGUF do sprzętu, pobiera z postępem i uruchamia usługę na 127.0.0.1:8080.

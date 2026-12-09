@@ -331,10 +331,42 @@ class Lokalne:
                 "podlaczony": str(ust.get("adres") or "") if ust.get("wlaczony") else "",
                 "instalacja": inst_stan}
 
+    def sprawdz_hf(self, link: str) -> dict[str, Any]:
+        """`GET /app/lokalne/hf`: sprawdza repo albo plik GGUF na Hugging Face (jedno zapytanie do API HF)
+        i ocenia kwantyzacje pod pamięć tego komputera."""
+        mod, _u, _app = self._modul_instalatora()
+        info = mod.sprawdz_hf(link)
+        kwanty = [
+            {
+                "id": k["id"], "kwantyzacja": k["kwantyzacja"],
+                "rozmiar": int(k["rozmiar"]), "rozmiar_tekst": k["rozmiar_tekst"],
+                "rozmiar_tekst_en": k["rozmiar_tekst_en"], "czesci": int(k["czesci"]),
+                "ma_wizje": bool(k["ma_wizje"]), "miesci_sie": bool(k["miesci_sie"]),
+                "z_zapasem": bool(k["z_zapasem"]), "tryb": k["tryb"],
+                "pamiec_tekst": k["pamiec_tekst"], "pamiec_tekst_en": k["pamiec_tekst_en"],
+                "polecana": bool(k["polecana"]), "glowny_plik": k["glowny_plik"],
+                "mmproj_plik": k.get("mmproj_plik", ""),
+            }
+            for k in info["kwantyzacje"]
+        ]
+        return {
+            "repo_id": info["repo_id"], "org": info["org"], "repo": info["repo"],
+            "rewizja": info["rewizja"], "ma_wizje": bool(info["ma_wizje"]),
+            "moe": bool(info["moe"]), "sprzet": info["sprzet"],
+            "sprzet_etykieta": info["sprzet_etykieta"],
+            "kwantyzacje": kwanty, "domyslna": info["domyslna"],
+            "wybrana": info["wybrana"], "wymuszona": bool(info["wymuszona"]),
+        }
+
     def zacznij_instalacje(self, *, domyslny: bool = False, model_id: str = "",
+                           hf: str = "", kwantyzacja: str = "",
                            po_sukcesie: Callable[[dict], None] | None = None) -> dict[str, Any]:
         """`POST /app/lokalne/zainstaluj`: uruchamia instalację w wątku w tle (jedna naraz) i zwraca jej stan."""
         mod, u, app = self._modul_instalatora()
+        hf_czysty = (hf or "").strip()
+        kwant_czysty = (kwantyzacja or "").strip()
+        if hf_czysty:
+            mod.parsuj_link_hf(hf_czysty)
         with self._inst_zamek:
             if self._instalacja.get("trwa"):
                 return dict(self._instalacja)
@@ -358,7 +390,12 @@ class Lokalne:
 
         def _praca() -> None:
             try:
-                wynik = mod.zainstaluj(u, app, model_id=model_id, domyslny=domyslny, pasek=False, postep=_postep)
+                if hf_czysty:
+                    wynik = mod.zainstaluj(u, app, hf=hf_czysty, kwantyzacja=kwant_czysty,
+                                           domyslny=domyslny, pasek=False, postep=_postep)
+                else:
+                    wynik = mod.zainstaluj(u, app, model_id=model_id, domyslny=domyslny,
+                                           pasek=False, postep=_postep)
                 with self._zamek:
                     self._wynik = None
                 with self._inst_zamek:

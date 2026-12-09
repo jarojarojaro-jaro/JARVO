@@ -138,12 +138,17 @@ def polecenie_off(u: Uklad, _a, _reszta, _ot) -> int:
 
 
 def polecenie_zainstaluj(u: Uklad, a, _reszta, _ot) -> int:
-    """`jarvo local-ai zainstaluj`: wykrywa sprzęt, dobiera model, pobiera llama.cpp + GGUF, uruchamia i podpina."""
+    """`jarvo local-ai zainstaluj`: wykrywa sprzęt, dobiera model (albo pobiera z `--hf <link>`), pobiera llama.cpp + GGUF,
+    uruchamia i podpina."""
     from pathlib import Path
     from . import lokalny_instalator
     app = Path(__file__).resolve().parent.parent
+    hf = (getattr(a, "hf", "") or "").strip()
     try:
-        plan = lokalny_instalator.plan_instalacji(app, model_id=a.model or "", u=u)
+        if hf:
+            plan = lokalny_instalator.plan_hf(app, hf, u=u)
+        else:
+            plan = lokalny_instalator.plan_instalacji(app, model_id=a.model or "", u=u)
     except lokalny_instalator.BladInstalacjiLokalnej as e:
         print(e.komunikat)
         return 1
@@ -151,15 +156,29 @@ def polecenie_zainstaluj(u: Uklad, a, _reszta, _ot) -> int:
         print(plan["powod"])
         return 1
     print(plan["zdanie"])
+    if plan.get("ostrzezenie"):
+        print(f"  uwaga: {plan['ostrzezenie']}")
     if a.plan:
-        print(f"  backend: {plan['backend']}, port: {plan['port']}")
+        print(f"  backend: {plan['backend']}, port: {plan['port']}, alias: {plan['model']['id']}, kontekst: {plan['model']['kontekst']}")
+        if hf:
+            print(f"  parametry: {' '.join(plan['parametry'])}")
+            if plan["model"].get("mmproj_plik"):
+                print(f"  wizja (--mmproj): {plan['model']['mmproj_plik']}")
         for p in plan["pakiety"]:
             print(f"  pakiet: {p['nazwa']} {p['wersja']} ({p['rozmiar'] / 1e6:.0f} MB)")
         for f in plan["pliki_modelu"]:
-            print(f"  model:  {f['cel']} ({f['rozmiar'] / 1e9:.2f} GB)")
+            r_pl, _ = lokalny_instalator._format_rozmiar(int(f["rozmiar"]))
+            print(f"  model:  {f['cel']} ({r_pl}, sha256 {f['sha256'][:12]}...)")
+        if hf and plan.get("hf"):
+            wyb_id = plan["wybrana_kwantyzacja"]["id"]
+            print("  kwantyzacje:")
+            for k in plan["hf"]["kwantyzacje"]:
+                zn = "*" if k["id"] == wyb_id else " "
+                cz = f", {k['czesci']} pliki" if k["czesci"] > 1 else ""
+                print(f"   {zn} {k['id']} ({k['rozmiar_tekst']}{cz}): {k['pamiec_tekst']}")
         return 0
     try:
-        w = lokalny_instalator.zainstaluj(u, app, model_id=a.model or "", domyslny=bool(a.domyslny), pasek=True)
+        w = lokalny_instalator.zainstaluj(u, app, model_id=a.model or "", hf=hf, domyslny=bool(a.domyslny), pasek=True)
     except lokalny_instalator.BladInstalacjiLokalnej as e:
         print(e.komunikat)
         return 1
@@ -179,6 +198,7 @@ def dodaj_polecenia(sub) -> None:
     t.add_parser("off", help="wyłącz (enabled: false), restart bramy bez kart w toku").set_defaults(funkcja=polecenie_off)
     z = t.add_parser("zainstaluj", help="wykryj sprzęt, pobierz llama.cpp i model GGUF, uruchom usługę i podepnij")
     z.add_argument("--model", default="", help="wymuś model z manifestu (qwen4-35b-a3b, qwen3-8b, qwen3-4b)")
+    z.add_argument("--hf", default="", help="link albo nazwa repo Hugging Face z modelami GGUF (np. Qwen/Qwen3-8B-GGUF lub autor/repo:Q4_K_M)")
     z.add_argument("--plan", action="store_true", help="pokaż dobrany model i listę plików bez pobierania")
     z.add_argument("--domyslny", action="store_true", help="ustaw jako domyślny mózg wszystkich agentów")
     z.set_defaults(funkcja=polecenie_zainstaluj)

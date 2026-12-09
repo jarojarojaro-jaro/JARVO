@@ -277,3 +277,264 @@ def test_aktualizacja_nie_sprzata_llama_cpp_modelu_lokalnego(tmp_path):
     LI.zapisz_stan_uslugi(u, {"binarka": str(biezaca / "llama-server"), "katalog": str(biezaca)})
     do_usuniecia = aktualizacja.do_sprzatniecia(u)
     assert stara in do_usuniecia and biezaca not in do_usuniecia
+
+
+# ----------------------------------------------------------------------------------------------- modele z Hugging Face (atrapa API)
+_SHA_A = "a" * 64
+_SHA_B = "b" * 64
+_SHA_C = "c" * 64
+_SHA_D = "d" * 64
+_SHA_E = "e" * 64
+_SHA_F = "f" * 64
+
+
+def _wpis_hf(sciezka: str, rozmiar: int, sha256: str = _SHA_A) -> dict:
+    w = {"type": "file", "path": sciezka, "size": rozmiar}
+    if sha256:
+        w["lfs"] = {"oid": sha256, "size": rozmiar, "pointerSize": 134}
+    return w
+
+
+def test_hf_parsowanie_linkow():
+    # adres repo
+    s1 = LI.parsuj_link_hf("https://huggingface.co/Qwen/Qwen3-8B-GGUF")
+    assert (s1.org, s1.repo, s1.rewizja, s1.plik, s1.kwantyzacja) == ("Qwen", "Qwen3-8B-GGUF", "main", "", "")
+
+    # adres repo z końcowym ukośnikiem i parametrami zapytania
+    s1b = LI.parsuj_link_hf("https://huggingface.co/Qwen/Qwen3-8B-GGUF/?tab=files")
+    assert s1b.repo_id == "Qwen/Qwen3-8B-GGUF"
+
+    # adres pliku resolve i blob
+    s2 = LI.parsuj_link_hf("https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf?download=true")
+    assert (s2.repo_id, s2.rewizja, s2.plik) == ("Qwen/Qwen3-8B-GGUF", "main", "Qwen3-8B-Q4_K_M.gguf")
+
+    s3 = LI.parsuj_link_hf("https://huggingface.co/unsloth/Qwen3-30B-A3B-GGUF/blob/abc1234/Q4_K_M/model-00001-of-00002.gguf")
+    assert (s3.repo_id, s3.rewizja, s3.plik) == ("unsloth/Qwen3-30B-A3B-GGUF", "abc1234", "Q4_K_M/model-00001-of-00002.gguf")
+
+    # skrót org/repo i org/repo:kwantyzacja
+    s4 = LI.parsuj_link_hf("Qwen/Qwen3-0.6B-GGUF")
+    assert (s4.org, s4.repo, s4.kwantyzacja) == ("Qwen", "Qwen3-0.6B-GGUF", "")
+
+    s5 = LI.parsuj_link_hf("unsloth/Qwen3-30B-A3B-GGUF:UD-Q4_K_XL")
+    assert (s5.org, s5.repo, s5.kwantyzacja) == ("unsloth", "Qwen3-30B-A3B-GGUF", "UD-Q4_K_XL")
+
+    # odrzucane: http (bez https), inne domeny, nie-gguf, datasets, path traversal
+    for zly in (
+        "http://huggingface.co/Qwen/Qwen3-8B-GGUF",
+        "https://example.com/Qwen/Qwen3-8B-GGUF",
+        "https://evil.huggingface.co/Qwen/Qwen3-8B-GGUF",
+        "https://huggingface.co/datasets/org/dane",
+        "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/README.md",
+        "Qwen/../tajne",
+        "Qwen/repo:",
+        "",
+    ):
+        with pytest.raises(LI.BladInstalacjiLokalnej) as exc:
+            LI.parsuj_link_hf(zly)
+        assert "—" not in exc.value.komunikat and "–" not in exc.value.komunikat
+
+
+def test_hf_wybor_kwantyzacji_do_pamieci():
+    drzewo = [
+        _wpis_hf("README.md", 1200, ""),
+        _wpis_hf("Qwen3-8B-Q4_K_M.gguf", 5_000_000_000, _SHA_A),
+        _wpis_hf("Qwen3-8B-Q6_K.gguf", 6_700_000_000, _SHA_B),
+        _wpis_hf("Qwen3-8B-Q8_0.gguf", 8_700_000_000, _SHA_C),
+        _wpis_hf("Qwen3-8B-F16.gguf", 16_400_000_000, _SHA_D),
+    ]
+    wywolania = []
+
+    def atrapa_api(url):
+        wywolania.append(url)
+        return drzewo
+
+    # Apple Silicon 16 GB (3/4 = 12 GB, z zapasem 9,6 GiB): największa z zapasem to Q8_0 (8,1 GiB), F16 za duży
+    mac16 = LI.Sprzet("macos", "arm64", "macos-arm64", 16.0, "apple", "Apple Silicon", 12.0)
+    info = LI.sprawdz_hf("https://huggingface.co/Qwen/Qwen3-8B-GGUF", sprzet=mac16, pobierz_json=atrapa_api)
+    assert len(wywolania) == 1 and wywolania[0] == "https://huggingface.co/api/models/Qwen/Qwen3-8B-GGUF/tree/main?recursive=1"
+    assert info["domyslna"] == "Q8_0" and info["wybrana"] == "Q8_0"
+    po_id = {k["id"]: k for k in info["kwantyzacje"]}
+    assert po_id["Q4_K_M"]["miesci_sie"] is True and po_id["Q4_K_M"]["z_zapasem"] is True
+    assert po_id["Q8_0"]["polecana"] is True
+    assert po_id["F16"]["miesci_sie"] is False and po_id["F16"]["tryb"] == "za_duzy"
+
+    # Apple Silicon 8 GB (3/4 = 6 GB, z zapasem 4,8 GiB): Q4_K_M (4,66 GiB) mieści się z zapasem, reszta za duża
+    mac8 = LI.Sprzet("macos", "arm64", "macos-arm64", 8.0, "apple", "Apple Silicon", 6.0)
+    info8 = LI.sprawdz_hf("Qwen/Qwen3-8B-GGUF", sprzet=mac8, pobierz_json=lambda _u: drzewo)
+    assert info8["domyslna"] == "Q4_K_M"
+    assert {k["id"]: k["miesci_sie"] for k in info8["kwantyzacje"]} == {
+        "Q4_K_M": True, "Q6_K": False, "Q8_0": False, "F16": False,
+    }
+
+    # Jawna kwantyzacja przez :Q4_K_M nadpisuje wybór domyślny
+    info_q4 = LI.sprawdz_hf("Qwen/Qwen3-8B-GGUF:Q4_K_M", sprzet=mac16, pobierz_json=lambda _u: drzewo)
+    assert info_q4["wybrana"] == "Q4_K_M" and info_q4["wymuszona"] is True
+
+
+def test_hf_pliki_dzielone_i_moe_n_cpu_moe():
+    drzewo = [
+        _wpis_hf("Q4_K_M/Qwen3-30B-A3B-Q4_K_M-00001-of-00003.gguf", 6_500_000_000, _SHA_A),
+        _wpis_hf("Q4_K_M/Qwen3-30B-A3B-Q4_K_M-00002-of-00003.gguf", 6_500_000_000, _SHA_B),
+        _wpis_hf("Q4_K_M/Qwen3-30B-A3B-Q4_K_M-00003-of-00003.gguf", 5_600_000_000, _SHA_C),
+        # niekompletny podział (brak części 2/2) musi zostać pominięty
+        _wpis_hf("Q8_0/Qwen3-30B-A3B-Q8_0-00001-of-00002.gguf", 16_000_000_000, _SHA_D),
+    ]
+    rtx = LI.Sprzet("linux", "x64", "linux-x64", 32.0, "nvidia", "RTX 5070", 12.0, "572.83")
+    plan = LI.plan_hf(
+        REPO,
+        "https://huggingface.co/Qwen/Qwen3-30B-A3B-GGUF/resolve/main/Q4_K_M/Qwen3-30B-A3B-Q4_K_M-00002-of-00003.gguf",
+        sprzet=rtx,
+        pobierz_json=lambda _u: drzewo,
+    )
+    assert len(plan["hf"]["kwantyzacje"]) == 1
+    assert plan["wybrana_kwantyzacja"]["czesci"] == 3
+    assert plan["model"]["glowny_plik"] == "Q4_K_M/Qwen3-30B-A3B-Q4_K_M-00001-of-00003.gguf"
+    assert len(plan["pliki_modelu"]) == 3
+    assert sum(p["rozmiar"] for p in plan["pliki_modelu"]) == 18_600_000_000
+    assert plan["model"]["moe"] is True
+    assert "-ngl" in plan["parametry"] and plan["parametry"][plan["parametry"].index("-ngl") + 1] == "99"
+    assert "--n-cpu-moe" in plan["parametry"]
+    assert plan["model"]["id"] == "Qwen3-30B-A3B-GGUF"
+    assert "—" not in plan["zdanie"] and "–" not in plan["zdanie"]
+
+
+def test_hf_mmproj_wizja_i_pomijanie():
+    drzewo = [
+        _wpis_hf("Qwen2.5-VL-7B-Q4_K_M.gguf", 4_600_000_000, _SHA_A),
+        _wpis_hf("Qwen2.5-VL-7B-Q8_0.gguf", 7_900_000_000, _SHA_B),
+        _wpis_hf("mmproj-BF16.gguf", 1_350_000_000, _SHA_C),
+        _wpis_hf("mmproj-F16.gguf", 1_300_000_000, _SHA_D),
+        _wpis_hf("imatrix.gguf", 5_000_000, _SHA_E),
+    ]
+    mac16 = LI.Sprzet("macos", "arm64", "macos-arm64", 16.0, "apple", "Apple Silicon", 12.0)
+    plan = LI.plan_hf(REPO, "Qwen/Qwen2.5-VL-7B-Instruct-GGUF", sprzet=mac16, pobierz_json=lambda _u: drzewo)
+    ids = [k["id"] for k in plan["hf"]["kwantyzacje"]]
+    assert ids == ["Q4_K_M", "Q8_0"]          # bez mmproj i bez imatrix jako osobnych modeli
+    assert plan["model"]["ma_wizje"] is True
+    assert plan["model"]["mmproj_plik"] == "mmproj-F16.gguf"
+    assert [p["cel"] for p in plan["pliki_modelu"]] == ["Qwen2.5-VL-7B-Q8_0.gguf", "mmproj-F16.gguf"]
+    assert plan["wybrana_kwantyzacja"]["rozmiar"] == 7_900_000_000 + 1_300_000_000
+    cmd = LI.polecenie_serwera("/bin/llama-server", "/m/Qwen2.5-VL-7B-Q8_0.gguf", plan["parametry"],
+                               alias=plan["model"]["id"], mmproj="/m/mmproj-F16.gguf")
+    assert "--mmproj" in cmd and cmd[cmd.index("--mmproj") + 1] == "/m/mmproj-F16.gguf"
+    assert "--alias" in cmd and cmd[cmd.index("--alias") + 1] == "Qwen2.5-VL-7B-Instruct-GGUF"
+
+    # Bezpośredni link do samego mmproj daje czytelny błąd
+    with pytest.raises(LI.BladInstalacjiLokalnej) as exc:
+        LI.sprawdz_hf("https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct-GGUF/resolve/main/mmproj-F16.gguf",
+                      sprzet=mac16, pobierz_json=lambda _u: drzewo)
+    assert exc.value.kod == "hf_tylko_mmproj"
+
+
+def test_hf_gated_i_404(monkeypatch):
+    import urllib.error
+
+    for kod_http, ocz_kod in ((401, "hf_wymaga_logowania"), (403, "hf_wymaga_logowania"), (404, "hf_nie_znaleziono")):
+        class _Otw:
+            def open(self, req, timeout=15.0):
+                raise urllib.error.HTTPError(req.full_url, kod_http, "err", {}, None)
+
+        monkeypatch.setattr(LI.urllib.request, "build_opener", lambda *_a, **_k: _Otw())
+        with pytest.raises(LI.BladInstalacjiLokalnej) as exc:
+            LI.pobierz_drzewo_hf(LI.SpecHF("meta-llama", "Llama-3-8B-GGUF"))
+        assert exc.value.kod == ocz_kod
+        assert "—" not in exc.value.komunikat and "–" not in exc.value.komunikat
+        if ocz_kod == "hf_wymaga_logowania":
+            assert "logowania" in exc.value.komunikat.lower() and "hugging face" in exc.value.komunikat.lower()
+
+
+def test_hf_zainstaluj_i_cli_plan_na_atrapie(tmp_path, monkeypatch, capsys):
+    from jarvo import local_ai, modele, pobieracz
+
+    u = _uklad(tmp_path)
+    drzewo = [
+        _wpis_hf("Qwen2.5-VL-3B-Q4_K_M.gguf", 2_100_000_000, _SHA_A),
+        _wpis_hf("mmproj-F16.gguf", 600_000_000, _SHA_B),
+    ]
+    mac16 = LI.Sprzet("macos", "arm64", "macos-arm64", 16.0, "apple", "Apple Silicon", 12.0)
+
+    def fake_pobierz_narz(nazwa, wersja, plik, kat_narz, pobrane, **_kw):
+        kat = kat_narz / nazwa / wersja
+        kat.mkdir(parents=True, exist_ok=True)
+        (kat / "llama-server").write_text("#!/bin/sh\n", encoding="utf-8")
+        return kat
+
+    pobrane_modele = []
+
+    def fake_modele_zainstaluj(nazwa, model, kat_mod, **_kw):
+        pobrane_modele.append((nazwa, model))
+        kat = modele.katalog(kat_mod, model)
+        kat.mkdir(parents=True, exist_ok=True)
+        for p in model["pliki"]:
+            cel = kat / p["cel"]
+            cel.parent.mkdir(parents=True, exist_ok=True)
+            cel.write_bytes(b"gguf")
+        return {}, True
+
+    wlaczone = []
+    monkeypatch.setattr(pobieracz, "zainstaluj", fake_pobierz_narz)
+    monkeypatch.setattr(modele, "zainstaluj", fake_modele_zainstaluj)
+    monkeypatch.setattr(local_ai, "wlacz", lambda u_, adres, **kw: wlaczone.append((adres, kw)) or {"restart": None})
+
+    wynik = LI.zainstaluj(
+        u, REPO, sprzet=mac16, hf="https://huggingface.co/Qwen/Qwen2.5-VL-3B-GGUF",
+        domyslny=True, pasek=False, uruchom_serwer=False, pobierz_json=lambda _u: drzewo,
+    )
+    assert wynik["ok"] is True and wynik["model_id"] == "Qwen2.5-VL-3B-GGUF"
+    assert "--alias" in wynik["argv"] and wynik["argv"][wynik["argv"].index("--alias") + 1] == "Qwen2.5-VL-3B-GGUF"
+    assert "--mmproj" in wynik["argv"] and wynik["argv"][wynik["argv"].index("--mmproj") + 1].endswith("mmproj-F16.gguf")
+    assert len(pobrane_modele) == 1 and pobrane_modele[0][1]["pliki"][0]["sha256"] == _SHA_A
+    assert len(wlaczone) == 1 and wlaczone[0][1]["domyslny"] is True
+
+    # CLI `jarvo local-ai zainstaluj --hf ... --plan`
+    monkeypatch.setattr(LI, "wykryj_sprzet", lambda: mac16)
+    monkeypatch.setattr(LI, "pobierz_drzewo_hf", lambda _spec, **_kw: drzewo)
+    import types
+    args = types.SimpleNamespace(model="", hf="Qwen/Qwen2.5-VL-3B-GGUF", plan=True, domyslny=False)
+    rc = local_ai.polecenie_zainstaluj(u, args, [], {})
+    out = capsys.readouterr().out
+    assert rc == 0 and "Qwen2.5-VL-3B-GGUF" in out and "mmproj-F16.gguf" in out and "Q4_K_M" in out
+
+
+def test_hq_lokalne_sprawdz_hf_i_zainstaluj(tmp_path):
+    from hq.plugin import lokalne as LOK
+
+    u = _uklad(tmp_path)
+    wywolania = []
+
+    class _FakeInstHF:
+        @staticmethod
+        def parsuj_link_hf(link):
+            return LI.parsuj_link_hf(link)
+
+        @staticmethod
+        def sprawdz_hf(link):
+            return LI.sprawdz_hf(
+                link,
+                sprzet=LI.Sprzet("macos", "arm64", "macos-arm64", 16.0, "apple", "Apple Silicon", 12.0),
+                pobierz_json=lambda _u: [
+                    _wpis_hf("Qwen3-8B-Q4_K_M.gguf", 5_000_000_000, _SHA_A),
+                    _wpis_hf("Qwen3-8B-Q8_0.gguf", 8_700_000_000, _SHA_B),
+                ],
+            )
+
+        @staticmethod
+        def zainstaluj(_u, _app, *, model_id="", hf="", kwantyzacja="", domyslny=False, pasek=False, postep=None):
+            wywolania.append({"hf": hf, "kwantyzacja": kwantyzacja, "domyslny": domyslny})
+            return {"ok": True, "adres": "http://127.0.0.1:8080/v1", "model": "Qwen3-8B-GGUF", "domyslny": domyslny}
+
+    lok = LOK.Lokalne(porty=(), instalator=lambda: (_FakeInstHF, u, REPO))
+    odp = lok.sprawdz_hf("Qwen/Qwen3-8B-GGUF")
+    assert odp["repo_id"] == "Qwen/Qwen3-8B-GGUF" and odp["domyslna"] == "Q8_0"
+    assert len(odp["kwantyzacje"]) == 2
+
+    with pytest.raises(LI.BladInstalacjiLokalnej):
+        lok.zacznij_instalacje(hf="http://evil.com/a/b")
+
+    lok.zacznij_instalacje(hf="Qwen/Qwen3-8B-GGUF", kwantyzacja="Q4_K_M", domyslny=True)
+    for _ in range(50):
+        st = lok.stan_instalacji()
+        if not st["trwa"]:
+            break
+        time.sleep(0.02)
+    assert st["etap"] == "gotowe" and wywolania == [{"hf": "Qwen/Qwen3-8B-GGUF", "kwantyzacja": "Q4_K_M", "domyslny": True}]
