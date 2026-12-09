@@ -47,3 +47,16 @@ def test_brief_z_20_11_bez_myslnikow():
 ])
 def test_bez_karty(przed, po):
     assert st.bez_karty(przed) == po
+
+
+@pytest.mark.parametrize("przed, po", [
+    ("Jestem, Jaro. Z czym potrzebujesz pomocy?", "Jestem tutaj, Jaro. Z czym potrzebujesz pomocy?"),   # panel 8.12 22:47
+    ("jestem, JARO!", "Jestem tutaj, JARO!"),
+    ("Jestem Jarvo, szef floty.", "Jestem Jarvo, szef floty."),
+    ("Hej Jaro, jestem.", "Hej Jaro, jestem."),
+    ("Jestem, Jarosław wspominał o tym wczoraj.", "Jestem, Jarosław wspominał o tym wczoraj."),
+])
+def test_powitanie_bez_imienia(przed, po):
+    assert st.powitanie_bez_imienia(przed, "Jaro") == po
+    assert st.powitanie_bez_imienia(przed, "") == przed                              # przed wywiadem: bez zmian
+

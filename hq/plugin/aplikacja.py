@@ -139,6 +139,13 @@ updated: <RRRR-MM-DD>
 - Firma / marki (nazwa → strona → brand kit):
 - Strefa czasowa: Europe/Warsaw
 
+## Dane do formularzy i kont
+- Imię i nazwisko w formularzach:
+- Telefon do rejestracji:
+- Kraj:
+- Data urodzenia:
+- E-mail do rejestracji:
+
 ## Cele (najbliższe 3 miesiące)
 -
 

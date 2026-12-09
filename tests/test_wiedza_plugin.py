@@ -180,6 +180,51 @@ def test_arsenal_w_bloku_promptu_kazdego_agenta(srodowisko):
     assert pl._zapis_w_skarbcu({"path": str(sk.plik("fleet/arsenal.md"))}) is None   # Jarvo dopisuje wprost
 
 
+USER_MD = """# Profil użytkownika (wspólny dla floty)
+
+## Kim jestem
+- Imię / jak się zwracać: KUBA
+- Czym się zajmuję: studio animacji dla marek
+- Firma / marki (nazwa → strona → brand kit): Studio Kometa → https://kometa.example → brand kit: brak
+- Strefa czasowa: Europe/Warsaw
+"""
+
+
+def test_wlasciciel_i_ja_w_bloku_promptu_kazdego_agenta(srodowisko, monkeypatch):
+    """6 do 9.12: Jarvo pytał właściciela, kim jest, opisał Jarvo jako agencję stron, a powitanie „Jestem, Jaro.”
+    czytało się jak przedstawienie się jego imieniem. Fakty z `user/USER.md` stoją w stałym bloku promptu każdego
+    agenta, a odpowiedź zaczęta od „Jestem, <imię właściciela>” wychodzi jako „Jestem tutaj, <imię>”."""
+    root, home, sk, p = srodowisko
+    blok = p.system_prompt_block()                                                   # przed wywiadem: bez imienia
+    assert "Ja jestem Web, agent floty Jarvo." in blok and "osobisty agent AI właściciela" in blok
+    assert "Właściciel ma na imię" not in blok and "Dane do formularzy" not in blok
+    sk.plik("user/USER.md").parent.mkdir(parents=True, exist_ok=True)
+    sk.plik("user/USER.md").write_text(USER_MD, encoding="utf-8")
+    blok = p.system_prompt_block()
+    assert "Właściciel ma na imię Kuba: tak się do niego zwracam, a jego imieniem nigdy się nie przedstawiam." in blok
+    assert "Czym zajmuje się właściciel: studio animacji dla marek" in blok and "Jego firmy i marki: Studio Kometa" in blok
+    assert "Dane do formularzy" not in blok                                          # sekcji nie ma: nie odsyłam do niej
+    sk.plik("user/USER.md").write_text(USER_MD + "\n## Dane do formularzy i kont\n- Imię i nazwisko w formularzach: Jakub Przykład\n",
+                                       encoding="utf-8")
+    blok = p.system_prompt_block()
+    assert "czytam z sekcji „Dane do formularzy i kont” w `user/USER`; pola, którego tam nie ma, nie wymyślam" in blok
+    assert "Jakub Przykład" not in blok                                              # same dane zostają w pliku, nie w prompcie
+    assert blok.index("## Właściciel i ja") < blok.index("## Orzeczenia właściciela")
+    # agent marki: sama tożsamość, bez notatek o właścicielu
+    meta = json.loads((root / "jarvo" / "state" / "wiedza-agenci.json").read_text(encoding="utf-8"))
+    meta["jarvo-web"]["marka"] = "acme"
+    (root / "jarvo" / "state" / "wiedza-agenci.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    m = pl.SkarbiecProvider()
+    m.initialize("sesja-marki", hermes_home=str(home), platform="api_server", agent_context="primary")
+    blok_marki = m.system_prompt_block()
+    assert "Właściciel ma na imię Kuba" in blok_marki and "studio animacji" not in blok_marki and "Dane do formularzy" not in blok_marki
+    # hak odpowiedzi: powitanie nie brzmi jak przedstawienie się imieniem właściciela
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    assert pl.blokada_bez_ciszy(response_text="Jestem, Kuba. Z czym potrzebujesz pomocy?", session_id="s", turn_id="t") \
+        == "Jestem tutaj, Kuba. Z czym potrzebujesz pomocy?"
+    assert pl.blokada_bez_ciszy(response_text="Jestem Web, robię strony.", session_id="s", turn_id="t") is None
+
+
 ARSENAL_DLUGI = """## Zasoby
 - **Zapas mocy: InstaBox × 3 — `flota-01`, `flota-02`, `flota-03`** (od 14.11 jedna, od 19.11 trzy, 0 zł) · każda Linux w chmurze, 4 vCPU, 8 GB, Debian 13, python, docker; razem 12 vCPU / 24 GB · kiedy: CPU serwera zajęte (limit 80%), kilka renderów, buildów albo testów naraz, testy kerneli na CPU, długi build · jak: `zapas-mocy uruchom --wyslij PLIK --odbierz WYNIK -- 'polecenie'` (pomoc: `zapas-mocy pomoc`), maszynę wybiera `ZAPAS_MOCY_MASZYNA=flota-02` · limity: 1 maszyna na konto, pauza po 30 min bezczynności, 600 s na polecenie (dłużej `--tlo`), ffmpeg doinstaluj raz; bez sekretów i danych klientów · """ + "dalsze uwagi o maszynach " * 30 + """
 - **Modern Web Guidance 1.0 (Chrome/Edge/Firefox/MDN)** · skille dla agentów kodujących: 250 nowoczesnych API (CSS, HTML, JS) + 203 przypadki użycia; `legacy-scan` na landingu: 3 s · kiedy: nowa strona albo przebudowa komponentu, żeby agent nie pisał starych wzorców (view transitions, popover, container queries, `scheduler.yield`) · jak: skill `modern-web-guidance` u Weba · """ + "dalsze uwagi o skanerze " * 30 + """
@@ -878,6 +923,34 @@ def test_progi_wyciagu(srodowisko, monkeypatch):
     assert [sid for sid, _b in p._sesje_po_ciszy(teraz + 5)] == ["s-krotka"]  # 2 wiadomości tak, jedno „hej” nie
     p._bufor["s-krotka"]["wyciagnieto"] = 2
     assert p._sesje_po_ciszy(teraz + 5) == []                                # już wyciągnięte
+
+
+def test_nieudany_wyciag_po_ciszy_nie_wraca_co_minute(srodowisko, monkeypatch):
+    """Audyt 5.12: po nieudanym wyciągu (błąd modelu, wyciąg za krótki albo z sekretem) sesja wracała w każdym obiegu
+    pętli ciszy i wołała model co minutę aż do restartu bramy. Ta sama część rozmowy dostaje najwyżej PROBY_CISZY prób;
+    nowa tura otwiera je od nowa, a udany wyciąg obejmuje wtedy całość od ostatniego udanego."""
+    root, home, sk, p = srodowisko
+    wywolania, odpowiedz = [], ["za krótko"]
+    monkeypatch.setattr(pl.SkarbiecProvider, "_model", staticmethod(
+        lambda s, u, max_tokens=1200: wywolania.append(u) or odpowiedz[0]))
+    teraz = time.time()
+    p.sync_turn("Ustalmy zasady strony: kod strony trzymamy w repo enigmalabz, a kopia katalogu public_html jest na gałęzi main.",
+                "Zapisane: kod w repo enigmalabz, main to wersja żywa.", session_id="s-zacieta")
+    p.sync_turn("A wgrywa tylko Jarvo, przez SSH z kluczem, jednym połączeniem, i nigdy przez FTP.",
+                "Tak: tylko Jarvo, SSH z kluczem, jedno połączenie, bez FTP.", session_id="s-zacieta")
+    p._bufor["s-zacieta"]["ts"] = teraz - pl.CISZA_S - 1
+    for _ in range(6):                                                       # sześć minut pętli
+        p._obieg_ciszy(teraz)
+    assert len(wywolania) == pl.PROBY_CISZY == 2 and p._bufor["s-zacieta"]["wyciagnieto"] == 0
+    assert p._sesje_po_ciszy(teraz) == []
+    p.sync_turn("I jeszcze jedno: publikacja zawsze za moją zgodą.", "Jasne.", session_id="s-zacieta")
+    p._bufor["s-zacieta"]["ts"] = teraz - pl.CISZA_S - 1
+    odpowiedz[0] = "## Fakty\n- kod strony leży w repo enigmalabz, wgrywa tylko Jarvo, publikacja za zgodą\nTytuł: Zasady strony"
+    p._obieg_ciszy(teraz)
+    assert len(wywolania) == 3 and "repo enigmalabz" in wywolania[-1] and "za moją zgodą" in wywolania[-1]   # nic nie przepadło
+    assert p._bufor["s-zacieta"]["wyciagnieto"] == 3 and "proby" not in p._bufor["s-zacieta"]
+    p._obieg_ciszy(teraz)
+    assert len(wywolania) == 3
 
 
 # ------------------------------------------------------------------------------------------------ tekst zapytania przed turą

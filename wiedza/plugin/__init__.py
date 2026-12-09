@@ -58,6 +58,7 @@ ZADANIE_AUX = "jarvo_wiedza"          # auxiliary.jarvo_wiedza.model = poziom fr
 MIN_TUR = 2                           # wyciąg, gdy użytkownik napisał tyle razy (nowych wiadomości)…
 MIN_ZNAKOW_TURY = 300                 # …albo choć raz tyle znaków (jedno konkretne zlecenie, pytanie z danymi)
 CISZA_S = 10 * 60                     # wyciąg po tylu sekundach ciszy w sesji
+PROBY_CISZY = 2                       # tyle prób wyciągu po ciszy z tej samej części rozmowy
 MAX_ZNAKOW_ROZMOWY = 24_000
 MAX_PRZYPOMNIENIA = 1_500             # notatki przed turą: zostają w historii rozmowy przy każdej wiadomości
 MAX_STRESZCZENIA = 140                # streszczenie jednej notatki w przypomnieniu
@@ -162,7 +163,8 @@ def teraz_we_flocie(session_id: str = "", **_kw: Any) -> Optional[Dict[str, Any]
 def blokada_bez_ciszy(**kwargs) -> Optional[str]:
     """Hak `transform_llm_output` (Hermes bierze pierwszy wynik tekstowy, więc wszystkie straże w jednym haku):
     blokada `needs_input` nigdy nie kończy się `[SILENT]` (cisza_tablicy.py), brief nie pyta o sprawy już ustalone
-    (briefy.py `filtruj_brief`), a tekst do właściciela idzie bez myślników (styl.py, właściciel 20.11)."""
+    (briefy.py `filtruj_brief`), a tekst do właściciela idzie bez myślników i bez powitania, które brzmi jak przedstawienie
+    się imieniem właściciela (styl.py, właściciel 20.11 i 9.12)."""
     tekst = kwargs.get("response_text")
     try:
         po_ciszy = _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").po_odpowiedzi(**kwargs)
@@ -182,6 +184,7 @@ def blokada_bez_ciszy(**kwargs) -> Optional[str]:
         if isinstance(wynik, str):
             styl = _modul("jarvo_styl", "styl.py")
             wynik = styl.bez_karty(styl.bez_myslnikow(wynik))
+            wynik = styl.powitanie_bez_imienia(wynik, _pola_wlasciciela(_sciezki(_hermes_home())[0])["imie"])
     except Exception as e:
         logger.warning("jarvo-wiedza: styl odpowiedzi niedostępny: %s", e)
     return wynik if isinstance(wynik, str) and wynik and wynik != tekst else None
@@ -688,6 +691,53 @@ def _arsenal(sk) -> str:
     return "\n\n" + _NAGLOWEK_ARSENALU + "\n".join(linie)
 
 
+PROFIL_WLASCICIELA = "user/USER.md"
+SEKCJA_FORMULARZY = "Dane do formularzy i kont"          # sekcja USER.md: imię i nazwisko, telefon, kraj, data urodzenia
+_POLE_WLASCICIELA = re.compile(r"^-\s*(Imię / jak się zwracać|Czym się zajmuję|Firma / marki)[^:\n]*:[ \t]*(.*)$", re.M)
+
+
+def _pola_wlasciciela(skarbiec: Optional[Path]) -> Dict[str, Any]:
+    """{imie, zajecie, marki, formularze} z `user/USER.md` (pola wywiadu `onboarding-interview`); puste bez pliku albo
+    pola. Niewypełniony znacznik szablonu (`<…>`) i „nie podane” liczą się jako brak; `formularze` mówi, czy plik ma
+    sekcję danych do formularzy."""
+    try:
+        tekst = (Path(skarbiec) / PROFIL_WLASCICIELA).read_text(encoding="utf-8", errors="replace")[:20_000]
+    except (OSError, TypeError):
+        tekst = ""
+    pola = {m.group(1): m.group(2).strip() for m in _POLE_WLASCICIELA.finditer(tekst)}
+    czyste = {k: ("" if (v.startswith("<") and v.endswith(">")) or v.lower().startswith("nie podan") else v)
+              for k, v in pola.items()}
+    imie = re.sub(r"[^\w \-]", "", re.split(r"[,(]", czyste.get("Imię / jak się zwracać", ""))[0]).strip()[:40]
+    if imie.isupper() and len(imie) > 1:                     # „JARO” z wywiadu: w zdaniu imię pisze się „Jaro”
+        imie = imie.capitalize()
+    return {"imie": imie, "zajecie": czyste.get("Czym się zajmuję", ""), "marki": czyste.get("Firma / marki", ""),
+            "formularze": bool(re.search(r"^## " + re.escape(SEKCJA_FORMULARZY) + r"\s*$", tekst, re.M))}
+
+
+def _wlasciciel_i_ja(skarbiec: Optional[Path], nazwa: str, marka: str) -> str:
+    """Stały blok promptu każdego agenta: kim jest właściciel, kim jestem ja i czym jest Jarvo. Właściciel 6 do 9.12:
+    Jarvo pytał „Czy Mikołaj Jaroszek to Ty”, opisał Jarvo jako agencję stron, a powitanie „Jestem, Jaro.” czytało się
+    jak przedstawienie się jego imieniem; fakty leżały w `user/USER.md`, którego nikt nie czytał przed turą.
+    Agent marki dostaje tylko tożsamość (notatek o właścicielu nie czyta)."""
+    pola = _pola_wlasciciela(skarbiec)
+    imie = pola["imie"]
+    linie = [(f"- Właściciel ma na imię {imie}: tak się do niego zwracam, a jego imieniem nigdy się nie przedstawiam. "
+              if imie else "- ") + (f"Ja jestem {nazwa}, agent floty Jarvo." if nazwa != "Jarvo"
+                                    else "Ja jestem Jarvo, szef tej floty."),
+             "- Jarvo to osobisty agent AI właściciela, jego cyfrowa prawa ręka: flota agentów, która prowadzi za niego "
+             "firmy i projekty."]
+    if not marka:
+        if pola["zajecie"]:
+            linie.append("- Czym zajmuje się właściciel: " + _przytnij(pola["zajecie"], 240))
+        if pola["marki"]:
+            linie.append("- Jego firmy i marki: " + _przytnij(pola["marki"], 300))
+        if pola["formularze"]:
+            linie.append("- Dane właściciela do formularzy i kont (imię i nazwisko, telefon, kraj, data urodzenia) czytam "
+                         f"z sekcji „{SEKCJA_FORMULARZY}” w `{PROFIL_WLASCICIELA.removesuffix('.md')}`; pola, którego tam "
+                         "nie ma, nie wymyślam: pytam o nie raz i zapisuję odpowiedź przez wiedza_zapisz.")
+    return "\n\n## Właściciel i ja (stałe fakty, o które nie pytam)\n" + "\n".join(linie)
+
+
 _KANBAN_RE = re.compile(r"^\s*work kanban task\b\s*(\S*)\s*$", re.I)       # prompt pracownika kanbana (Hermes)
 # regułka harmonogramu Hermesa (cron/scheduler_prompt.py, _CRON_HINT): kończy się „…another job.]” i pustą linią;
 # w środku są „[SILENT]” i „[CRON_FAILURE]”, więc koniec szukamy po „.]”
@@ -730,7 +780,7 @@ class SkarbiecProvider(MemoryProvider):
         self._skarbiec: Optional[Path] = None
         self._stan: Optional[Path] = None
         self._meta: Dict[str, Any] = {}
-        self._bufor: Dict[str, Dict[str, Any]] = {}        # sesja → {"tury": [(user, agent)], "ts": float, "wyciagnieto": int}
+        self._bufor: Dict[str, Dict[str, Any]] = {}        # sesja → {"tury": [(user, agent)], "ts": float, "wyciagnieto": int, "proby": (tur, ile)}
         self._biezaca: Dict[str, str] = {}                  # sesja → bieżąca wiadomość użytkownika (strażnik orzeczeń)
         self._ostatnia = ""
         self._cache: tuple = ("", 0.0, "")
@@ -887,6 +937,7 @@ class SkarbiecProvider(MemoryProvider):
             "krok „jak poprawnie”, zamiast ponawiać. Nowy błąd po rozwiązaniu zapisuję wiedza_zapisz typ=blad (sygnatury, "
             "objaw, przyczyna, jak poprawnie).\n"
             "- Nigdy nie zapisuję sekretów, haseł ani loginów."
+            + _wlasciciel_i_ja(self._skarbiec, (self._meta.get(self._agent) or {}).get("short") or self._agent, marka)
             + blok_orz
             + _arsenal(sk)
             + (f"\n\n{krytyczne}" if krytyczne else "")
@@ -1226,23 +1277,40 @@ class SkarbiecProvider(MemoryProvider):
         (człowiek nie musi pisać /new). Kompilację skrzynki odpala hak tiku dyspozytora (tik_kompilacji), nie ten wątek."""
         while not self._stop.wait(60):
             try:
-                for sid, b in self._sesje_po_ciszy():
-                    msgs = []
-                    for u, a in b["tury"]:
-                        msgs += [{"role": "user", "content": u}, {"role": "assistant", "content": a}]
-                    n = self._wyciag(msgs, sid, od_tury=b["wyciagnieto"], powod="cisza")
-                    with self._lock:
-                        if sid in self._bufor:
-                            self._bufor[sid]["wyciagnieto"] = len(b["tury"]) if n else self._bufor[sid]["wyciagnieto"]
+                self._obieg_ciszy()
             except Exception as e:
-                logger.debug("jarvo-wiedza: pętla ciszy: %s", e)
+                logger.warning("jarvo-wiedza: pętla ciszy: %s", e)
+
+    def _obieg_ciszy(self, teraz: Optional[float] = None) -> None:
+        """Jeden obieg pętli ciszy. Nieudany wyciąg (błąd modelu, za krótki, z sekretem, sesja z ekranem) liczy próbę dla
+        tej samej części rozmowy; po PROBY_CISZY próbach sesja czeka na nową turę, kompresję albo koniec sesji (audyt
+        5.12: nieudany wyciąg wracał co minutę z kolejnym wywołaniem modelu aż do restartu bramy)."""
+        for sid, b in self._sesje_po_ciszy(teraz):
+            msgs = []
+            for u, a in b["tury"]:
+                msgs += [{"role": "user", "content": u}, {"role": "assistant", "content": a}]
+            n = self._wyciag(msgs, sid, od_tury=b["wyciagnieto"], powod="cisza")
+            with self._lock:
+                biezacy = self._bufor.get(sid)
+                if biezacy is None:
+                    continue
+                if n:
+                    biezacy["wyciagnieto"] = len(b["tury"])
+                    biezacy.pop("proby", None)
+                    continue
+                tur, ile = biezacy.get("proby") or (len(b["tury"]), 0)
+                biezacy["proby"] = (len(b["tury"]), (ile if tur == len(b["tury"]) else 0) + 1)
+                if biezacy["proby"][1] == PROBY_CISZY:
+                    logger.warning("jarvo-wiedza: wyciąg po ciszy z sesji %s nieudany %d razy, czeka na nową turę", sid, PROBY_CISZY)
 
     def _sesje_po_ciszy(self, teraz: Optional[float] = None) -> List[tuple]:
-        """Sesje bez nowej tury od CISZA_S z niewyciągniętymi wiadomościami wartymi wyciągu: [(sesja, kopia bufora)]."""
+        """Sesje bez nowej tury od CISZA_S z niewyciągniętymi wiadomościami wartymi wyciągu i bez wyczerpanych prób dla
+        tej części rozmowy: [(sesja, kopia bufora)]."""
         teraz = time.time() if teraz is None else teraz
         with self._lock:
             return [(sid, dict(b)) for sid, b in self._bufor.items()
-                    if b["tury"] and teraz - b["ts"] >= CISZA_S and _dosc_tresci([u for u, _a in b["tury"][b["wyciagnieto"]:]])]
+                    if b["tury"] and teraz - b["ts"] >= CISZA_S and _dosc_tresci([u for u, _a in b["tury"][b["wyciagnieto"]:]])
+                    and (b.get("proby") or (0, 0)) < (len(b["tury"]), PROBY_CISZY)]
 
     def _wyciag(self, messages: List[Dict[str, Any]], sid: str, *, od_tury: int, powod: str) -> Optional[Dict[str, Any]]:
         if _sesja_ekranu(sid, messages):

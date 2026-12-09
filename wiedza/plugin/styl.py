@@ -106,3 +106,12 @@ def bez_karty(tekst: str) -> str:
         czesci = _KOD.split(w)
         wyjscie.append("".join(c if i % 2 else _SLOWO_KARTA.sub(_karta, c) for i, c in enumerate(czesci)))
     return "\n".join(wyjscie)
+
+
+def powitanie_bez_imienia(tekst: str, imie: str) -> str:
+    """Odpowiedź zaczęta od „Jestem, <imię właściciela>” brzmi jak przedstawienie się jego imieniem (właściciel 9.12:
+    „on mi tam pisze, że jest JARO”): zwrot zostaje, a początek mówi wprost „Jestem tutaj, <imię>”."""
+    if not tekst or not imie:
+        return tekst
+    return re.sub(r"\A(\s*)Jestem,\s+(" + re.escape(imie) + r")\b", r"\1Jestem tutaj, \2", tekst, count=1, flags=re.I)
+
