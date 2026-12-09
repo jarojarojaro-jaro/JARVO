@@ -2164,6 +2164,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-uz-n b, .j-eks-l b { font-size: 14px; font-weight: 600; color: var(--j-tekst); }
 .j-uz-n small, .j-uz-o small, .j-eks-l small { font-size: 12.5px; color: var(--j-tekst-2); overflow-wrap: anywhere; }
 .j-uz-bez { grid-column: 2 / -1; font-size: 13px; color: var(--j-tekst-2); }
+.j-uz-bez.is-blad { color: var(--j-blad); }
 .j-uz-stan { align-self: center; font-size: 12.5px; color: var(--j-tekst-2); }
 .j-uz-o { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 13px; color: var(--j-tekst-2); }
 .j-uz-o b { font: 600 13px var(--j-font-mono); color: var(--j-tekst); font-variant-numeric: tabular-nums; }

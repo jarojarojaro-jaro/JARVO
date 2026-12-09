@@ -291,17 +291,21 @@ konto4:
 
 def test_agy_gemini_procent_zuzycia_z_tego_co_zostalo():
     """`agy-konta stan` podaje, ile limitu zostało (65% = zużyte 35%); reset bez roku idzie do najbliższej daty;
-    konto, które nie odpowiada, i konto bez grupy Gemini odpadają; brak programu = brak wiersza."""
+    konto, które nie odpowiada, zostaje z powodem, konto bez grupy Gemini odpada; brak programu = brak wiersza."""
     teraz = time.mktime((2026, 11, 28, 22, 0, 0, 0, 0, -1))
     assert limity.z_agy_tekstu(AGY_STAN, teraz) == [{"id": "agy", "nazwa": "Gemini", "plan": None, "konto": "glowne", "okna": [
         {"id": "5h", "procent": 35.0, "reset": time.mktime((2026, 11, 29, 1, 5, 0, 0, 0, -1))},
-        {"id": "7d", "procent": 9.0, "reset": time.mktime((2026, 12, 3, 13, 49, 0, 0, 0, -1))}]}]
+        {"id": "7d", "procent": 9.0, "reset": time.mktime((2026, 12, 3, 13, 49, 0, 0, 0, -1))}]},
+        # 9.12 właściciel: „czemu jest tylko jedno konto Gemini”: konto z błędem Google znikało bez słowa; zostaje z powodem
+        {"id": "agy", "nazwa": "Gemini", "plan": None, "konto": "konto3", "okna": [], "blad": "niezalogowane?"}]
+    (zle,) = limity.z_agy_tekstu("konto3: nie odpowiada (Google wymaga weryfikacji konta)\n", teraz)
+    assert zle["blad"] == "Google wymaga weryfikacji konta" and zle["konto"] == "konto3" and zle["okna"] == []
     zima = time.mktime((2026, 12, 30, 22, 0, 0, 0, 0, -1))         # 02.01 bez roku = za trzy dni, w 2027
     (k,) = limity.z_agy_tekstu("glowne:\n  Gemini Models: 5h 0% (reset 02.01 03:00)\n", zima)
     assert k["okna"] == [{"id": "5h", "procent": 100.0, "reset": time.mktime((2027, 1, 2, 3, 0, 0, 0, 0, -1))}]
     assert limity.z_agy_tekstu("glowne:\n  Gemini Models: 5h 50% (reset 01.01 01:00)\n", teraz)[0]["okna"][0]["reset"] is None
     wyjscie, wolane = _wyjscia({"stan": AGY_STAN})
-    assert len(limity.z_agy(program=lambda: "/x/agy-konta", wyjscie=wyjscie, zegar=lambda: teraz)) == 1
+    assert len(limity.z_agy(program=lambda: "/x/agy-konta", wyjscie=wyjscie, zegar=lambda: teraz)) == 2
     assert wolane == [["stan"]]
     assert limity.z_agy(program=lambda: None, wyjscie=wyjscie) == []
     assert limity.z_agy(program=lambda: "/x/agy-konta", wyjscie=_wyjscia({})[0]) == []      # błąd programu

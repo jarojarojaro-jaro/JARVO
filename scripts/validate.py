@@ -1107,6 +1107,14 @@ CHANGELOG_DLUGIE = {"jarvo": 145, "jarvo-ads": 25, "jarvo-lowca": 28, "jarvo-mob
                     "jarvo-sherlock": 29, "jarvo-studio": 29, "jarvo-web": 48, "jarvo-wideo": 130}
 
 
+def check_wolania(r: Report) -> None:
+    """Wołania nazw, których nie ma w repo ani w bibliotekach (scripts/wolania.py): 8.12 commit z metodą, której nikt
+    nie napisał, przeszedł testy na atrapach."""
+    import wolania
+    for blad in wolania.sprawdz():
+        r.err(f"wołanie: {blad}")
+
+
 def check_changelog_zwiezly(r: Report) -> None:
     for plik in sorted((fl.REPO_ROOT / "profiles").glob("*/CHANGELOG.md")):
         tekst = plik.read_text(encoding="utf-8")
@@ -1155,6 +1163,7 @@ def run(nakladka: Path | None = None) -> Report:
     check_changelog_zwiezly(r)
     check_docs(publiczna, r)
     check_scripts(r)
+    check_wolania(r)
     check_secrets(r)
     if fleet.nakladka:
         check_scripts(r, fleet.nakladka)

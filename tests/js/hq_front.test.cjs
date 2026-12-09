@@ -1894,11 +1894,14 @@ test("Md.granice: przyrostowo jak całość, kawałki stałego początku na pust
       { id: "commandcode", nazwa: "Command Code", plan: "GOAT", okna: [{ id: "5h", procent: 37.4, reset }, { id: "7d", procent: 96, reset: null }] },
       { id: "anthropic", nazwa: "Claude", plan: "Max 5x", konto: "mi…@gmail.com", okna: [{ id: "7d", procent: 81, reset: null }] },
       { id: "grok", nazwa: "Grok", plan: null, okna: [], model: "grok-4.7" },
-      { id: "openrouter", nazwa: "OpenRouter", plan: null, okna: [] }] };
+      { id: "openrouter", nazwa: "OpenRouter", plan: null, okna: [] },
+      { id: "agy", nazwa: "Gemini", plan: null, konto: "konto3", okna: [], blad: "Google wymaga weryfikacji konta" }] };
     T.wymus = "pl";
     const w = U.wierszeUzycia(d);
     eq(w.map((k) => [k.nazwa, k.szczegol, k.bez]), [["Command Code", "GOAT", ""], ["Claude", "Max 5x · mi…@gmail.com", ""],
-      ["Grok", "", "Zalogowany, model grok-4.7. Dostawca nie podaje zużycia."], ["OpenRouter", "", "Podłączone, dostawca nie podaje zużycia."]]);
+      ["Grok", "", "Zalogowany, model grok-4.7. Dostawca nie podaje zużycia."], ["OpenRouter", "", "Podłączone, dostawca nie podaje zużycia."],
+      ["Gemini", "konto3", "Konto nie działa: Google wymaga weryfikacji konta."]]);          // konto z błędem nie znika z listy
+    eq(w.map((k) => k.blad), [false, false, false, false, true]);
     eq(w[0].okna.map((o) => [o.etykieta, o.p, o.poziom]), [["5 godzin", 37, ""], ["Tydzień", 96, "is-blad"]]);
     assert.strictEqual(w[0].okna[0].reset, `odnowi się ${Czas.data(reset)}, 18:49`);
     assert.strictEqual(w[0].okna[1].reset, "");
@@ -1907,7 +1910,7 @@ test("Md.granice: przyrostowo jak całość, kawałki stałego początku na pust
     eq(U.wierszeUzycia(null), []);
     T.wymus = "en";
     eq(U.wierszeUzycia(d).slice(2).map((k) => k.bez), ["Signed in, model grok-4.7. The provider does not report usage.",
-      "Connected, the provider does not report usage."]);
+      "Connected, the provider does not report usage.", "This account is not working: Google wymaga weryfikacji konta."]);
     assert.strictEqual(U.wierszeUzycia(d)[0].okna[0].etykieta, "5 hours");
     // teksty obu sekcji: nazwa i opis w obu językach, bez myślników i słów spoza słownika aplikacji
     for (const jezyk of ["pl", "en"]) {

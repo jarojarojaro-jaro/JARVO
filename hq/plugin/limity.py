@@ -563,13 +563,18 @@ AGY_OKNO = re.compile(r"\b(5h|tydzien)\s+(\d{1,3})%(?:\s*\(reset\s+(\d{1,2})\.(\
 
 
 def z_agy_tekstu(tekst: str, teraz: float) -> list[dict]:
-    """Wyjście `agy-konta stan` → konto Gemini na każde konto agy, które odpowiada (linia „<konto>:” bez dopisku),
-    z oknami grupy „Gemini Models”. Liczba agy to limit, który ZOSTAŁ: zużycie = 100 - liczba."""
+    """Wyjście `agy-konta stan` → konto Gemini na każde konto agy: odpowiadające (linia „<konto>:” bez dopisku)
+    z oknami grupy „Gemini Models”, a to z dopiskiem „nie odpowiada (powód)” bez okien i z polem `blad` (9.12 konto
+    z błędem Google znikało z panelu bez słowa). Liczba agy to limit, który ZOSTAŁ: zużycie = 100 - liczba."""
     konta, biezace = [], None
     for linia in (tekst or "").splitlines():
         if linia[:1] and not linia[:1].isspace():
             m = re.match(r"^([^\s:][^:]*):\s*$", linia)
             biezace = m.group(1).strip() if m else None
+            m = re.match(r"^([^\s:][^:]*):\s*nie odpowiada(?:\s*\((.*)\))?\s*$", linia)
+            if m:                    # konto jest na liście agy, ale nie działa: zostaje w panelu z powodem
+                konta.append({"id": "agy", "nazwa": "Gemini", "plan": None, "okna": [], "konto": bez_adresu(m.group(1).strip()),
+                              "blad": (m.group(2) or "").strip()[:120] or "konto nie odpowiada"})
             continue
         m = re.match(r"^\s+([^:]+):\s*(.*)$", linia)
         if biezace is None or not m or "gemini" not in m.group(1).lower():

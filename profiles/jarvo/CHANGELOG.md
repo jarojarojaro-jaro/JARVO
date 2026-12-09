@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Ustawienia › Użycie pokazują także konto Gemini, które nie działa, z powodem („Konto nie działa: Google wymaga weryfikacji konta”).
+- Walidacja repo odrzuca wołanie funkcji albo metody, której nikt nie napisał (`scripts/wolania.py`).
 - Zadanie odwołane przez właściciela zamyka `jarvo flota stop <numer> "<powód>"`: archiwum na liście zadań i koniec wszystkich procesów zadania w kilka sekund; zadanie „do rozpisania” czeka na Jarva albo właściciela.
 - Zgodą na płatność jest kliknięcie właściciela w panelu pod prośbą agenta z kwotą i sklepem (`[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`): ważna 30 minut, na jeden sklep i jedną płatność, w rozmowie i w zadaniu.
 - Agent sesji (Operator, Kernel) wysyła właścicielowi wiadomość w trakcie pracy poleceniem `jarvo oddaj`, a panel pokazuje ją od razu jako osobną wiadomość.

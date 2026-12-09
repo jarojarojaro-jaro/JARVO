@@ -36,7 +36,7 @@ Object.assign(SLOWNIK.pl, {
   "ust.dostep_klucz": "Klucz jednorazowy do logowania z telefonu wydasz poleceniem:",
   "ust.paleta": "Paleta", "ust.paleta_opis": "Fosfor to monochromatyczny terminal z 1982 roku: jeden kolor na ciemnym tle.",
   "ust.uzycie": "Użycie", "ust.uzycie_opis": "Podłączone konta modeli i ile limitu już zużyły.",
-  "uz.wczytuje": "Sprawdzam konta…", "uz.sprawdzone": "Stan z {godzina}", "uz.bez_liczb": "Podłączone, dostawca nie podaje zużycia.",
+  "uz.wczytuje": "Sprawdzam konta…", "uz.sprawdzone": "Stan z {godzina}", "uz.bez_liczb": "Podłączone, dostawca nie podaje zużycia.", "uz.nie_dziala": "Konto nie działa: {powod}.",
   "uz.zalogowany": "Zalogowany, model {model}. Dostawca nie podaje zużycia.", "uz.brak": "Nie widzę podłączonego konta modelu. Podłączysz je w sekcji Model.",
   "uz.blad": "Nie udało się sprawdzić kont. Spróbuj odświeżyć.", "uz.uwaga": "Pasek limitu pod rozmową pokazuje konto, na którym pracuje ten rozmówca.",
   "ust.eksport": "Eksport", "ust.eksport_opis": "Rozmowy do pobrania jako pliki Markdown.",
@@ -86,7 +86,7 @@ Object.assign(SLOWNIK.en, {
   "ust.dostep_klucz": "Issue a one-time key for signing in from a phone with:",
   "ust.paleta": "Palette", "ust.paleta_opis": "Phosphor is a monochrome 1982 terminal: one colour on a dark background.",
   "ust.uzycie": "Usage", "ust.uzycie_opis": "Connected model accounts and how much of their limit is used.",
-  "uz.wczytuje": "Checking accounts…", "uz.sprawdzone": "As of {godzina}", "uz.bez_liczb": "Connected, the provider does not report usage.",
+  "uz.wczytuje": "Checking accounts…", "uz.sprawdzone": "As of {godzina}", "uz.bez_liczb": "Connected, the provider does not report usage.", "uz.nie_dziala": "This account is not working: {powod}.",
   "uz.zalogowany": "Signed in, model {model}. The provider does not report usage.", "uz.brak": "No connected model account. Connect one in the Model section.",
   "uz.blad": "Could not check the accounts. Try refreshing.", "uz.uwaga": "The limit bar under a conversation shows the account that partner works on.",
   "ust.eksport": "Export", "ust.eksport_opis": "Conversations to download as Markdown files.",
@@ -465,7 +465,8 @@ const poziomUzycia = (p) => (p >= 95 ? "is-blad" : p >= 80 ? "is-duzo" : "");
 function wierszeUzycia(d) {
   return ((d && (d.konta || d.dostawcy)) || []).map((k) => ({
     nazwa: k.nazwa || k.id, szczegol: [k.plan, k.konto].filter(Boolean).join(" · "),
-    bez: (k.okna || []).length ? "" : T(k.model ? "uz.zalogowany" : "uz.bez_liczb", { model: k.model }),
+    bez: k.blad ? T("uz.nie_dziala", { powod: k.blad }) : (k.okna || []).length ? "" : T(k.model ? "uz.zalogowany" : "uz.bez_liczb", { model: k.model }),
+    blad: !!k.blad,
     okna: (k.okna || []).map((o) => ({ id: o.id, p: Math.round(o.procent), poziom: poziomUzycia(o.procent), etykieta: T(`limity.${o.id}_pelna`),
       reset: o.reset ? T("limity.reset", { kiedy: `${Czas.data(o.reset)}, ${Czas.godzina(o.reset)}` }) : "" })),
   }));
@@ -487,7 +488,7 @@ function SekcjaUzycie() {
     ${d && !wiersze.length ? html`<p class="j-sz-uwaga">${T(d.blad ? "uz.blad" : "uz.brak")}</p>`
       : html`<ul class="j-karta j-uz">${wiersze.map((k, i) => html`<li key=${i} class="j-uz-k">
         <span class="j-uz-n"><b>${k.nazwa}</b>${k.szczegol && html`<small>${k.szczegol}</small>`}</span>
-        ${k.bez ? html`<p class="j-uz-bez">${k.bez}</p>` : k.okna.map((o) => html`<div key=${o.id} class=${cx("j-uz-o", o.poziom)}>
+        ${k.bez ? html`<p class=${cx("j-uz-bez", k.blad && "is-blad")} role=${k.blad ? "alert" : null}>${k.bez}</p>` : k.okna.map((o) => html`<div key=${o.id} class=${cx("j-uz-o", o.poziom)}>
           <span>${o.etykieta}</span><b>${o.p}%</b>
           <span class="j-uz-pasek" role="meter" aria-label=${`${k.nazwa}: ${o.etykieta}`} aria-valuemin="0" aria-valuemax="100"
             aria-valuenow=${o.p}><i style=${{ width: `${Math.min(100, o.p)}%` }}></i></span>${o.reset && html`<small>${o.reset}</small>`}</div>`)}
