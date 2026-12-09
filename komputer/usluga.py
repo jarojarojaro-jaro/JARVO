@@ -120,6 +120,7 @@ class Usluga:
         self.wejscie: wejscie_natywne.WejscieNatywne | None = None
         self.serwery: list[kanal.Serwer] = []
         self.bez_piaskownicy = False
+        self.bez_limitu_cpu = False        # start w jednostce systemd z limitem CPU się nie udał: dalej bez niej
         self.samotest: dict = {}
         self.od = datetime.now(timezone.utc).isoformat(timespec="seconds")
         self.restarty = 0
@@ -176,22 +177,34 @@ class Usluga:
         przegladarka.przygotuj_profil(self.k["profil"], self.k["pobrane"])
         self._slad_raportow_awarii()
         self.k["log_przegladarki"].parent.mkdir(parents=True, exist_ok=True)
-        for proba in range(2):
-            b = cdp.Przegladarka(self.program, self._argumenty(), env=self._env_przegladarki(),
-                                 log=self.k["log_przegladarki"])
+        for proba in range(3):
+            env = self._env_przegladarki()
+            if os.environ.get("XDG_RUNTIME_DIR"):
+                env.setdefault("XDG_RUNTIME_DIR", os.environ["XDG_RUNTIME_DIR"])    # systemd-run --user go potrzebuje
+            limit = [] if self.bez_limitu_cpu else przegladarka.limit_cpu(env)
+            b = cdp.Przegladarka(self.program, self._argumenty(), env=env, log=self.k["log_przegladarki"],
+                                 opakowanie=limit)
             b.start()
             try:
                 b.wyslij("Browser.getVersion", czas=30)
             except cdp.BladCDP as e:
                 b.zamknij(5)
-                if sciezki.LINUX and not self.bez_piaskownicy and proba == 0 and przegladarka.brak_piaskownicy(
+                if sciezki.LINUX and not self.bez_piaskownicy and przegladarka.brak_piaskownicy(
                         self.k["log_przegladarki"]):
                     log("przeglądarka nie wstała z piaskownicą (brak przestrzeni nazw użytkownika): start z "
                         "--no-sandbox; zainstaluj profil AppArmor (docs/NATYWNIE.md I41)")
                     self.bez_piaskownicy = True
                     continue
+                if limit:                              # jednostka z limitem CPU nie wstała: start jak dotąd
+                    log(f"przeglądarka nie wstała w jednostce z limitem CPU ({e.tekst}): start bez limitu")
+                    self.bez_limitu_cpu = True
+                    continue
                 raise RuntimeError(f"przeglądarka Jarva nie wstała: {e.tekst}") from None
             break
+        glowny = przegladarka.ogranicz_cpu(b.pid)
+        log("limit CPU przeglądarki: " + (f"strony {przegladarka.LIMIT_CPU} (jednostka {limit[-2]})" if limit
+                                          else "brak systemd --user, strony bez limitu")
+            + (f", proces główny {przegladarka.LIMIT_CPU_GLOWNY} ({glowny})" if glowny else ""))
         self.k["wysylane"].mkdir(parents=True, exist_ok=True)
         st = sterownik_cdp.Sterownik(b, pobrane=self.k["pobrane"], w_tle=not self.okno,
                                      strona_testowa=self.strona_testowa, log=log, wysylane=self.k["wysylane"],

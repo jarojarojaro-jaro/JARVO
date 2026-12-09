@@ -162,6 +162,51 @@ def gpu_linux() -> bool:
         return False
 
 
+LIMIT_CPU = "150%"                # strony przeglądarki Komputera (renderery, GPU): najwyżej 1,5 rdzenia
+LIMIT_CPU_GLOWNY = "50%"          # proces główny Chrome w jego własnej jednostce: pół rdzenia
+WAGA_CPU = "100"                  # zwykłe pierwszeństwo (panel i brama mają 1000)
+WZOR_JEDNOSTKI = "jarvo-komputer-przegladarka-"
+
+
+def limit_cpu(otoczenie: dict | None = None, *, znajdz=None) -> list[str]:
+    """Polecenie przed programem przeglądarki, które zamyka ją we własnej jednostce systemd z limitem CPU; pusta lista
+    poza Linuksem, bez `systemd-run` albo bez menedżera użytkownika (przeglądarka startuje wtedy jak dotąd).
+    8.12 jedna przeglądarka Komputera brała 77 do 80% procesora serwera: procesy stron (renderery, GPU) działały
+    w jednostce Jarva z jej całym limitem (3 rdzenie) i pierwszeństwem panelu."""
+    import shutil
+    otoczenie = os.environ if otoczenie is None else otoczenie
+    if not LINUX:
+        return []
+    program = (znajdz or (lambda n: shutil.which(n, path="/usr/bin:/bin")))("systemd-run")
+    katalog = str(otoczenie.get("XDG_RUNTIME_DIR") or "")
+    if not program or not katalog or not (Path(katalog) / "systemd" / "private").exists():
+        return []
+    nazwa = f"{WZOR_JEDNOSTKI}{os.getpid()}-{int(time.time() * 1000) % 100000000}"
+    return [program, "--user", "--scope", "--quiet", "--collect", "-p", f"CPUQuota={LIMIT_CPU}", "-p",
+            f"CPUWeight={WAGA_CPU}", "--unit", nazwa, "--"]
+
+
+def ogranicz_cpu(pid: int | None, *, uruchom=subprocess.run) -> str:
+    """Limit CPU dla procesu głównego przeglądarki: Chrome z paczki sam przenosi go do `app-com.google.Chrome-<pid>
+    .scope` (procesy stron zostają w jednostce z `limit_cpu`), więc ta druga jednostka dostaje własny, mniejszy limit.
+    Zwraca nazwę jednostki, której ustawiono limit, albo "" (nie Linux, proces dalej w jednostce z `limit_cpu` albo
+    poza jednostką .scope, błąd systemctl)."""
+    if not LINUX or not pid:
+        return ""
+    try:
+        jednostka = Path(f"/proc/{pid}/cgroup").read_text(encoding="utf-8").strip().rsplit("/", 1)[-1]
+    except OSError:
+        return ""
+    if not jednostka.endswith(".scope") or jednostka.startswith(WZOR_JEDNOSTKI):
+        return ""
+    try:
+        r = uruchom(["/usr/bin/systemctl", "--user", "set-property", "--runtime", jednostka,
+                     f"CPUQuota={LIMIT_CPU_GLOWNY}", f"CPUWeight={WAGA_CPU}"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return jednostka if r.returncode == 0 else ""
+
+
 def brak_piaskownicy(log: Path) -> bool:
     """Linux: przeglądarka nie wstała, bo jądro nie daje przestrzeni nazw użytkownika (AppArmor, I41); poznać to
     po końcu jej dziennika. Wtedy start z `bez_piaskownicy` (usługa i testy sterownika robią to tak samo)."""

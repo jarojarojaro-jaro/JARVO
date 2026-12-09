@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Przeglądarka Komputera Jarva działa na Linuksie we własnej jednostce systemd z limitem CPU: strony najwyżej 1,5 rdzenia, proces główny pół rdzenia, zwykłe pierwszeństwo.
 - Model na tym komputerze odpowiada także wtedy, gdy główny dostawca nie jest zalogowany: włączony Local AI stoi na końcu listy modeli zapasowych każdego agenta, a błąd logowania głównego modelu panel nazywa po imieniu.
 - `jarvo update` i instalator biorą gałąź `stabilna`: wersję wgraną u autorów i zieloną w testach na Windows, macOS i Linuksie; gałąź pracy wybiera `jarvo update --ref main`.
 - Ustawienia › Użycie pokazują także konto Gemini, które nie działa, z powodem („Konto nie działa: Google wymaga weryfikacji konta”).

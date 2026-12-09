@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -1129,3 +1130,63 @@ def test_ten_sam_ciag_z_przejsciem_to_juz_bylo_a_potem_odmowa(przegl, wejscie):
     sc = wyniki[4]["structuredContent"]
     assert (sc["rule"], sc["failed_step"]) == ("petla", 1), sc
     assert any(x.get("zasada") == "petla" for x in wejscie.dziennik.ostatnie)
+
+
+def test_przegladarka_komputera_dziala_we_wlasnej_jednostce_z_limitem_cpu(tmp_path):
+    """8.12 jedna przeglądarka Komputera brała 77 do 80% procesora serwera: działała w jednostce Jarva z jej całym
+    limitem i pierwszeństwem panelu. Przeglądarka startuje w osobnej jednostce systemd z limitem 1,5 rdzenia, a CDP
+    przez potoki działa jak bez niej; bez systemd --user startuje po staremu."""
+    opakowanie = przegladarka.limit_cpu()
+    assert przegladarka.limit_cpu({"XDG_RUNTIME_DIR": str(tmp_path)}) == []          # bez menedżera użytkownika
+    assert przegladarka.limit_cpu(znajdz=lambda _n: None) == []                      # bez systemd-run
+    if not opakowanie:
+        pytest.skip("brak systemd --user na maszynie testów")
+    profil, pobrane = tmp_path / "profil", tmp_path / "pobrane"
+    przegladarka.przygotuj_profil(profil, pobrane)
+    b = None
+    for bez_piaskownicy in (False, True):
+        opakowanie_startu = przegladarka.limit_cpu()
+        b = cdp.Przegladarka(PROGRAM, przegladarka.flagi(profil=profil, port_proxy=wolny_port(), okno=False,
+                                                         bez_piaskownicy=bez_piaskownicy, program=PROGRAM),
+                             log=tmp_path / "p.log", opakowanie=opakowanie_startu)
+        b.start()
+        try:
+            wersja = b.wyslij("Browser.getVersion", czas=30)
+            break
+        except cdp.BladCDP:
+            b.zamknij(5)
+            if bez_piaskownicy:
+                raise
+    try:
+        assert "product" in wersja
+        assert Path(f"/proc/{b.pid}/comm").read_text().strip() != "systemd-run"      # ten sam PID to przeglądarka
+        nasza = opakowanie_startu[-2] + ".scope"
+
+        def wlasciwosci(jednostka: str) -> str:
+            return subprocess.run(["systemctl", "--user", "show", jednostka, "-p", "CPUQuotaPerSecUSec", "-p", "CPUWeight"],
+                                  capture_output=True, text=True, timeout=10).stdout
+
+        assert "CPUQuotaPerSecUSec=1.5" in wlasciwosci(nasza) and "CPUWeight=100" in wlasciwosci(nasza)
+        # Chrome z paczki sam przenosi proces główny do `app-com.google.Chrome-<pid>.scope`: ta jednostka ma własny limit
+        glowna = przegladarka.ogranicz_cpu(b.pid)
+        if glowna:
+            assert "CPUQuotaPerSecUSec=500ms" in wlasciwosci(glowna), wlasciwosci(glowna)
+        # pomiar: strona z czterema wątkami liczącymi bez przerwy nie bierze więcej niż limit stron
+        cel = b.wyslij("Target.createTarget", {"url": "about:blank"}, czas=20)["targetId"]
+        sesja = b.wyslij("Target.attachToTarget", {"targetId": cel, "flatten": True}, czas=20)["sessionId"]
+        wynik = b.wyslij("Runtime.evaluate", {"expression": "for (let i = 0; i < 4; i++) new Worker(URL.createObjectURL("
+                                                            "new Blob(['for(;;){}'], {type: 'text/javascript'}))); 'ok'"},
+                         sesja=sesja, czas=20)
+        assert (wynik.get("result") or {}).get("value") == "ok", wynik
+        sciezka = subprocess.run(["systemctl", "--user", "show", nasza, "-p", "ControlGroup", "--value"],
+                                 capture_output=True, text=True, timeout=10).stdout.strip()
+        stat = Path("/sys/fs/cgroup") / sciezka.lstrip("/") / "cpu.stat"
+        zuzycie = lambda: int(next(l.split()[1] for l in stat.read_text().splitlines() if l.startswith("usage_usec")))  # noqa: E731
+        time.sleep(1.0)
+        przed, t0 = zuzycie(), time.monotonic()
+        time.sleep(4.0)
+        rdzenie = (zuzycie() - przed) / 1e6 / (time.monotonic() - t0)
+        assert 1.0 < rdzenie < 1.7, rdzenie           # cztery wątki chcą 4 rdzeni, dostają 1,5
+    finally:
+        b.zamknij()
+    assert b.proces.poll() is not None

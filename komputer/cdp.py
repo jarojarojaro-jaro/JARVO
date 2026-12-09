@@ -200,9 +200,12 @@ class Przegladarka:
     (metoda, params, sesja). Sesje celów (flatten) podaje się w `sesja`."""
 
     def __init__(self, program: str, argumenty: list[str], *, env: dict | None = None, log=None,
-                 czas_polecenia: float = CZAS_POLECENIA):
+                 czas_polecenia: float = CZAS_POLECENIA, opakowanie: list[str] | None = None):
         self.program = str(program)
         self.argumenty = ["--remote-debugging-pipe", *argumenty]
+        # polecenie przed programem przeglądarki (Linux: `systemd-run --user --scope … --` z limitem CPU,
+        # przegladarka.limit_cpu); samo robi exec, więc PID i potoki 3/4 zostają te same
+        self.opakowanie = list(opakowanie or [])
         self.env = dict(os.environ if env is None else env)
         self.log = log
         self.czas_polecenia = czas_polecenia
@@ -224,6 +227,9 @@ class Przegladarka:
         argv = [self.program, *self.argumenty]
         if WINDOWS:
             self.proces, self._czyt, self._pisz = _uruchom_windows(self.program, argv, self.env, self.log)
+        elif self.opakowanie:
+            self.proces, self._czyt, self._pisz = _uruchom_posix(self.opakowanie[0], [*self.opakowanie, *argv],
+                                                                 self.env, self.log)
         else:
             self.proces, self._czyt, self._pisz = _uruchom_posix(self.program, argv, self.env, self.log)
         threading.Thread(target=self._czytaj, name="cdp-czytnik", daemon=True).start()
