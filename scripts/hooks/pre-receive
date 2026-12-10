@@ -1,0 +1,4 @@
+#!/bin/sh
+# Repo robocze Operatora nie przyjmuje wysyłek (plan naprawy 1.4): zmiany z katalogu Gemini Operator pobiera sam (git fetch).
+echo "To repo nie przyjmuje git push: zmiany pobiera Operator przez git fetch." >&2
+exit 1
