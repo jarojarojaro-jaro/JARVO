@@ -1247,6 +1247,10 @@ test("REACTOR: decode średni i prefill z odczytów monitora (rTempa)", () => {
 test("REACTOR: rModel dla bezpośredniego llama-server bez llama-swap i postęp czytania promptu (PL/EN)", () => {
   // bezpośredni llama-server bez listy swap nigdy nie pokazuje fałszywego „SWAP”; błąd backendu = faza error
   eq(rModel({ model: "Qwen3 4B", swap: [] }, "qwen3-4b"), { faza: null, nazwa: "Qwen3 4B" });
+  // 11.12 Mac: model MLX wybrany ścieżką katalogu, serwer podaje nazwę: to ten sam model, nie „SWAP”
+  const mlx = { swap: [{ id: "Nanbeige4.3-3B-Uncensored-MLX-4bit", name: "Nanbeige4.3-3B-Uncensored-MLX-4bit", state: "ready" }] };
+  eq(rModel(mlx, "/Users/jaro/.jarvo/dane/jarvo/models/hf/barozp--Nanbeige4.3-3B-Uncensored-MLX-4bit").faza, null);
+  eq(rModel(mlx, "local-ai/inny-model").faza, "inny");
   eq(rModel({ model: "Qwen3 4B", phase: "loading", swap: [] }, "qwen3-4b"), { faza: "laduje", nazwa: "Qwen3 4B" });
   eq(rModel({ model: "MiniCPM5", phase: "error", swap: [] }, "MiniCPM5"), { faza: "error", nazwa: "MiniCPM5" });
   eq(rModel({ swap: [{ id: "qwen3-4b", name: "Qwen3 4B", state: "ready" }] }, "local-ai/qwen3-4b"), { faza: null, nazwa: "Qwen3 4B" });

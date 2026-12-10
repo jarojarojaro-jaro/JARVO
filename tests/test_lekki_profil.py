@@ -591,6 +591,10 @@ def test_pomiar_promptu_lekkiego_ponizej_2000_tokenow(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(kat))
     monkeypatch.chdir(kat)
 
+    # inny test w tym samym procesie mógł zająć nazwę `agent` modułem, który nie jest pakietem Hermesa (dogrywka `testy`)
+    ag = sys.modules.get("agent")
+    if ag is not None and not hasattr(ag, "__path__"):
+        pytest.skip("moduł `agent` w tym procesie nie jest pakietem Hermesa")
     from hermes_cli.tools_config import _get_platform_tools
     from model_tools import get_tool_definitions
     from agent.system_prompt import build_system_prompt_parts

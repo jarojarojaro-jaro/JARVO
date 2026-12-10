@@ -1332,6 +1332,7 @@ def test_mlx_sprawdz_odpowiedz_reasoning_i_samonaprawa(tmp_path, monkeypatch):
     assert przyg["env"]["HF_HUB_OFFLINE"] == "1" and przyg["env"]["PYTHONUNBUFFERED"] == "1"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="MLX działa tylko na macOS; atrapa serwera to skrypt powłoki")
 def test_mlx_pelna_instalacja_pobranie_usluga_i_podpiecie(tmp_path, monkeypatch):
     """Punkty 2-4 (Zadanie B): pełna instalacja MLX z lokalnego serwera plików (sha256 dla LFS, git-oid dla config.json)
     do `<dane>/jarvo/models/hf/<org>--<repo>`, wspólny venv `mlx-lm`, zapis `<stan>/llama-server.json` z `silnik: mlx`,

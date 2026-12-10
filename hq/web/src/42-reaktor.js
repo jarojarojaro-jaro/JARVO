@@ -203,8 +203,11 @@ function rModel(llm, wybrany) {
   if (!wybrany) return { faza: zal && zal.state !== "ready" ? "laduje" : null, nazwa };
   const czysty = String(wybrany).replace(/^local-ai\//, "");
   if (!swap.length) return { faza: null, nazwa: nazwa || czysty };
+  // model lokalny bywa wskazany ścieżką katalogu (MLX: …/models/hf/<org>--<repo>), a serwer podaje samą nazwę
+  const rdzen = (x) => String(x || "").split(/[\\/]/).pop().split("--").pop().toLowerCase();
   const ten = swap.find((m) => m.id === wybrany || m.id === czysty
-    || (m.name && (m.name === wybrany || m.name === czysty)));
+    || (m.name && (m.name === wybrany || m.name === czysty))
+    || (rdzen(czysty) && (rdzen(m.id) === rdzen(czysty) || rdzen(m.name) === rdzen(czysty))));
   if (ten) return { faza: ten.state === "ready" ? null : "laduje", nazwa: rNazwa(ten) };
   return { faza: "inny", nazwa: czysty, wybrany: czysty, zaladowany: rNazwa(zal) };
 }
