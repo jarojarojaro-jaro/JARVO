@@ -64,6 +64,7 @@ models:
       key_env: NUMES_API_KEY
       plik_klucza: numes-konta/third.env
       transport: chat_completions
+      zapasowy: "deepseek/deepseek-v4.1-flash:free"   # ostatni na liście fallback_providers: inny dostawca niż główny
       models:
         "deepseek/deepseek-v4.1-flash:free": {context_length: 1048576, supports_vision: false}
   media:

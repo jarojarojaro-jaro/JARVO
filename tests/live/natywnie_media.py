@@ -28,7 +28,7 @@ Punkty:
   4. animacja HTML → wideo: html_wideo.py wideo (2 s, 30 kl./s, 2 przeglądarki naraz, zegar strony przez --seek) na
      Google Chrome z systemu (CHROME_PATH procesów Jarva): 60 klatek w MP4
   5. HyperFrames z node_modules/.bin narzędzi npm floty (wpis node-floty w narzedzia.json z kroku instalatora
-     „Narzędzia npm floty”, lock z infra/node; brak wpisu to błąd): wersja 0.10.25, ta sama przez `npx --yes=false
+     „Narzędzia npm floty”, lock z infra/node; brak wpisu to błąd): wersja 0.10.29, ta sama przez `npx --yes=false
      hyperframes` (globalny prefix npm procesów Jarva, bez pobierania najnowszej), przeglądarka Jarva, pamięć
      podręczna i ustawienia skierowane do katalogów Jarva (HYPERFRAMES_CACHE_DIR w `<cache>`, HYPERFRAMES_CONFIG_DIR
      w `<stan>`, nie katalog domowy), render krótkiej kompozycji CSS (bez sieci)
@@ -39,7 +39,7 @@ Punkty:
   8. głos bramy (V11) kodem Hermesa z instalacji: głosówka „Próba Żółć/brama/głosówka_październik.wav” przez
      HERMES_LOCAL_STT_COMMAND (shlex jak tools/transcription_local.py) → transkrypcja z „dzień”; odpowiedź głosem
      przez tts.providers.matcha z config.yaml (render_command_template i run_command_provider Hermesa) → WAV
-  9. pozostałe narzędzia npm floty z NODE_PATH wpisu node-floty: `lighthouse --version` (13.7.0), grafika HTML Studia
+  9. pozostałe narzędzia npm floty z NODE_PATH wpisu node-floty: `lighthouse --version` (13.8.0), grafika HTML Studia
      (render_html.cjs: playwright-core z NODE_PATH, Google Chrome z systemu, PNG w dokładnych wymiarach)
      i podgląd 3D warsztatu (cad.py `stan` = podgląd przez Node, `podglad` sześcianu GLB: Three.js z node-floty, bez
      silnika CAD i bez pobierania)
@@ -80,7 +80,7 @@ POLSKI = "Próba Żółć"
 GLOSY = {"pl-PL-Matcha-Meski": ("Dzień dobry, tu Jarvo bez Dockera.", 22050),
          "pl-PL-Matcha-Damski": ("Napisy i lektor działają po polsku.", 22050),
          "en-US-Paradee": ("Jarvo works without Docker.", 24000)}
-HYPERFRAMES = "0.10.25"
+HYPERFRAMES = "0.10.29"
 TOKEN = re.compile(r'window\.__HERMES_SESSION_TOKEN__="([^"]+)"')
 API = "/api/plugins/jarvo-hq"
 STANY_KONCOWE = {"done", "error", "cancelled"}
@@ -418,7 +418,7 @@ def punkt_npm_floty(p: Proba) -> dict:
         musi((nm / paczka / "package.json").is_file(), f"brak paczki {paczka} w {nm}")
     wynik: dict = {"node_modules": nm.as_posix()}
     lighthouse = p.uruchom([program_npm(wpis, "lighthouse"), "--version"], timeout=120).stdout.strip()
-    musi(lighthouse.splitlines()[-1:] == ["13.7.0"], f"lighthouse --version: {lighthouse[-120:]!r}")
+    musi(lighthouse.splitlines()[-1:] == ["13.8.0"], f"lighthouse --version: {lighthouse[-120:]!r}")
     wynik["lighthouse"] = lighthouse.splitlines()[-1]
     node = shutil.which("node", path=p.env.get("PATH"))
     musi(node, "brak node w PATH procesów Jarva (Node.js z manifestu)")

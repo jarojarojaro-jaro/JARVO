@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Gdy główny dostawca modelu i jego model zapasowy nie odpowiadają, tura przechodzi na model zapasowy u innego dostawcy (Numes, gdy instalacja ma jego klucz).
+- Node.js 26.15.0, HyperFrames 0.10.29, Lighthouse 13.8.0, html-validate 11.28.0, dembrandt 0.47.0 (polecenia i flagi bez zmian).
 - HyperFrames 0.10.25 (polecenia i flagi renderu bez zmian).
 - Prosty suwak weryfikacji i pole „nie jestem robotem” przechodzisz sam, za każdym razem, gdy wrócą; właściciel dostaje tylko to, czego nie przejdziesz na Komputerze ani na telefonie.
 - Skrzynka sesji omp (Operator, Kernel) po wgraniu nowej wersji kończy pracę między turami, więc następna tura idzie już na nowym kodzie.

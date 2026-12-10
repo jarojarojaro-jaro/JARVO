@@ -1048,6 +1048,11 @@ def test_numes_z_kluczem_model_agenta_z_zapasem_floty_i_providers_w_kazdym_profi
     assert web["fallback_providers"][0] == poziom and (fleet.fallback is None or fleet.fallback in web["fallback_providers"])
     assert web["delegation"]["provider"] == "numes" and web["delegation"]["model"] == NUMES
     assert web["delegation"]["fallback_providers"] == web["fallback_providers"]
+    # plan naprawy 1.5: agent na zestawie floty ma na końcu listy zapasowego u INNEGO dostawcy (awaria albo limit
+    # dostawcy floty kładł główny i zapasowy naraz); agent z własnym modelem u tego dostawcy go nie dubluje
+    assert sherlock["fallback_providers"][-1] == {"provider": "numes", "model": NUMES}
+    assert {"provider": "numes", "model": NUMES} not in web["fallback_providers"]
+    assert "zapasowy" not in json.dumps(sherlock.get("providers") or {})
     # skarbiec zostaje u dostawcy floty, a obraz (Numes bez obrazu) opisuje model poziomu agenta u dostawcy floty
     assert web["auxiliary"]["jarvo_wiedza"]["provider"] == fleet.provider
     assert {k: web["auxiliary"]["vision"][k] for k in ("provider", "model")} == {"provider": fleet.provider,

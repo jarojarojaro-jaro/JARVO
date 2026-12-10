@@ -442,6 +442,14 @@ class Fleet:
             if self.wlasny_aktywny(agent) else []
         if self.fallback and self.fallback not in out:
             out.append(self.fallback)
+        # zapasowy u INNEGO dostawcy (plan naprawy 1.5): model zapasowy zestawu stoi zwykle u tego samego dostawcy co
+        # główny, więc awaria albo limit konta dostawcy kładł oba naraz; dostawca z `models.dostawcy` z polem
+        # `zapasowy` i plikiem klucza na tej instalacji idzie na koniec listy
+        for nazwa, d in self.dostawcy.items():
+            wpis = {"provider": nazwa, "model": str(d.get("zapasowy") or "")}
+            if wpis["model"] and nazwa in self.dostepni and nazwa != self.provider and wpis not in out \
+                    and (agent.model_wlasny or {}).get("provider") != nazwa:
+                out.append(wpis)
         return out
 
 

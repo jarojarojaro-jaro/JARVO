@@ -962,7 +962,7 @@ Każde przechodzi przegląd z docs/SOURCES.md i trafia do vendor/zrodla.yaml. Pl
 | Hermes Agent (pin natywny) | v2026.9.24 = 0.21.5 = f97608f (zrodla.yaml ma dziś przejrzany 7157422…) | MIT | Tier 1: Windows x64 i arm64, macOS arm64, Linux x64 i arm64; macOS Intel „Unsupported” | https://github.com/NousResearch/hermes-agent/releases/tag/v2026.9.24 |
 | uv | 0.13.13 (wcześniej 0.13.12) | MIT lub Apache-2.0 | 6 platform, .sha256 przy każdym pliku | https://github.com/astral-sh/uv/releases/tag/0.13.13 |
 | python-build-standalone | 20261021: CPython 3.13.17 i 3.12.15, SQLite 3.53.1 | PSF + MPL-2.0 (skrypty) + biblioteki w paczce | 6 platform, SHA256SUMS | https://github.com/astral-sh/python-build-standalone/releases/tag/20261021 |
-| Node.js | 26.14.0 | MIT | win x64 i arm64, darwin arm64 i x64, linux x64 i arm64; SHASUMS256 + GPG | https://nodejs.org/dist/v26.14.0/ |
+| Node.js | 26.15.0 | MIT | win x64 i arm64, darwin arm64 i x64, linux x64 i arm64; SHASUMS256 + GPG | https://nodejs.org/dist/v26.15.0/ |
 | Git for Windows (pełne tar.bz2) | 2.56.1.windows.2 | GPL-2.0-only + komponenty MSYS2 | Windows x64 (ucrt64) i arm64 (clangarm64); sumy = digesty GitHuba | https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2 |
 | ripgrep | 16.0.0 | MIT lub Unlicense | 6 platform, .sha256 | https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0 |
 | Chrome for Testing: headless shell (skrypty) | 158.0.8127.36 (pod rewizją Playwrighta 1243) | BSD-3 Chromium + warunki Google (chrome://terms; sprawdzone) | win64, mac-arm64, linux64, linux-arm64; bez sha256 u źródła | https://googlechromelabs.github.io/chrome-for-testing/ |
