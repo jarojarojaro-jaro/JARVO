@@ -46,8 +46,8 @@ def test_rodowod_po_kompresji(swiat):
     czekaj(lambda: (swiat.sil.db.czlonek(wid, "test-e2e-a") or {}).get("sesja_tip") == dziecko, 10, "sesja_tip")
     rodowod = [s["sesja_id"] for s in swiat.sil.db.sesje_watku(wid, agent="test-e2e-a")]
     assert rodowod == [sid, dziecko]
-    wpisy = swiat.sil.db.wpisy(wid)
-    assert any((w.get("dane") or {}).get("typ") == "kompresja" for w in wpisy)
+    # wpis o kompresji obserwator zapisuje osobno, tuż po zmianie sesji_tip (Windows 10.12: asercja była szybsza)
+    czekaj(lambda: any((w.get("dane") or {}).get("typ") == "kompresja" for w in swiat.sil.db.wpisy(wid)), 10, "wpis kompresji")
     # następna wiadomość idzie już do sesji potomnej
     q = swiat.wyslij(wid, "@teste2ea dalej").json()["przebiegi"][0]["id"]
     assert swiat.do_stanu(q, "gotowe")["sesja_id"] == dziecko
