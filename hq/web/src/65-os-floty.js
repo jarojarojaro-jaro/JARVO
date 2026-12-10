@@ -289,6 +289,12 @@ function OsfOdwolaj({ w }) {
   const setS = (n) => { if (n.etap === "gotowe" || n.etap === "blad" || n.etap === "trwa") OSF_ODWOLANE.set(w.id, n); setS0(n); };
   const zywy = useRef(true);
   useEffect(() => () => { zywy.current = false; }, []);
+  // wiersz zamontowany od nowa w trakcie odwołania: odpowiedź dostała poprzednia instancja, wynik bierzemy z pamięci
+  useEffect(() => {
+    if (s.etap !== "trwa") return undefined;
+    const t = setInterval(() => { const n = OSF_ODWOLANE.get(w.id); if (n && n.etap !== "trwa") setS0(n); }, 400);
+    return () => clearInterval(t);
+  }, [s.etap, w.id]);
   const klik = () => {
     if (s.etap === "trwa") return;
     if (s.etap !== "pytam") { setS({ etap: "pytam", od: Date.now() }); return; }
