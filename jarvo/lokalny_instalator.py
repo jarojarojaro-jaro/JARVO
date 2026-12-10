@@ -44,14 +44,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from . import local_ai, manifest, modele, pobieracz, przenosne, sciezki, srodowisko
+from . import local_ai, manifest, modele, pobieracz, przenosne, sciezki, srodowisko, venvy
 from .sciezki import Uklad
 
 PORT = 8080
+PORT_MLX = 8091
 HOST = "127.0.0.1"
 ADRES = f"http://{HOST}:{PORT}/v1"
 PLIK_USLUGI = "llama-server.json"
 WERSJA_LLAMA = "b13077"
+VENV_MLX = "mlx-lm"
+WERSJA_MLX_LM = "0.32.2"
 KOD_SMART_APP_CONTROL = (0xC0E90002, -1058439166, 4551)
 
 KOMUNIKAT_SMART_APP_CONTROL_PL = (
@@ -114,7 +117,8 @@ _FLAGI_OKNA = {"-c": 1, "-ctk": 1, "-ctv": 1, "-nkvo": 0, "--override-kv": 1}   
 # błędy braku pamięci / zepsutego backendu w logu `llama-server` (Metal/CUDA/Vulkan/CPU) i w odpowiedzi HTTP
 _BLAD_PAMIECI_LOG_RE = re.compile(
     r"insufficient memory|kiogpucommandbuffercallbackerroroutofmemory|command buffer[^\n]*failed|"
-    r"backend is in error state|compute error|failed to allocate|out of memory",
+    r"backend is in error state|compute error|failed to allocate|out of memory|"
+    r"mlx_lm\.server generation thread died|metal[^\n]*memory|memory limit",
     re.I,
 )
 _BEZ_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -562,6 +566,14 @@ _HF_MOE_RE = re.compile(
     re.I,
 )
 _HF_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_HF_GIT_OID_RE = re.compile(r"^[0-9a-f]{40}$")
+_MLX_KWANT_RE = re.compile(r"(?:^|[-_. /])(\d+bit|bf16|fp16|f16)(?:$|[-_. /])", re.I)
+_HF_MLX_PLIKI_ROZSZ = (".safetensors", ".json", ".txt", ".jinja", ".model", ".tiktoken", ".spm")
+_HF_MLX_POMIN_NAZWY = frozenset({
+    "readme.md", "license", "license.txt", "license.md", "notice", ".gitattributes", ".gitignore",
+})
+_TYPY_KV_MLX = (("f16", 1.0, ()), ("q8_0", 0.5, ("--kv-bits", "8")), ("q4_0", 0.25, ("--kv-bits", "4")))
+_FLAGI_OKNA_MLX = {"--kv-bits": 1, "--kv-group-size": 1, "--prefill-step-size": 1, "--prompt-cache-size": 1}
 
 
 @dataclass(frozen=True)
@@ -639,11 +651,12 @@ def parsuj_link_hf(tekst: str) -> SpecHF:
         elif czesci[2] in ("resolve", "blob") and len(czesci) >= 5:
             rewizja = czesci[3]
             plik = "/".join(czesci[4:])
-            if not plik.lower().endswith(".gguf"):
+            nazwa_p = plik.rsplit("/", 1)[-1].lower()
+            if not (nazwa_p.endswith((".gguf", ".safetensors")) or nazwa_p == "config.json"):
                 raise BladInstalacjiLokalnej(
                     "zly_link_hf",
-                    "Ten link wskazuje plik bez rozszerzenia .gguf.",
-                    "This link points to a file without the .gguf extension.",
+                    "Ten link wskazuje plik bez rozszerzenia .gguf ani .safetensors.",
+                    "This link points to a file without the .gguf or .safetensors extension.",
                 )
         elif czesci[2] == "tree" and len(czesci) >= 4:
             rewizja = czesci[3]
@@ -690,58 +703,63 @@ class _TylkoHFHttps(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _pobierz_json_hf(url: str, spec: SpecHF, *, timeout: float = 15.0,
+                     pobierz_json: Callable[[str], Any] | None = None) -> Any:
+    """Pobiera JSON z huggingface.co przez HTTPS (bez przekierowań poza huggingface.co)."""
+    if pobierz_json is not None:
+        return pobierz_json(url)
+    prosba = urllib.request.Request(url, headers={"User-Agent": pobieracz.AGENT, "Accept": "application/json"})
+    otwieracz = urllib.request.build_opener(_TylkoHFHttps)
+    try:
+        with otwieracz.open(prosba, timeout=timeout) as r:
+            surowe = r.read(HF_ODPOWIEDZ_MAKS + 1)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise BladInstalacjiLokalnej(
+                "hf_wymaga_logowania",
+                "To repozytorium wymaga logowania na Hugging Face (w tej wersji pobieram tylko publiczne modele).",
+                "This repository requires Hugging Face sign-in (this version downloads public models only).",
+            ) from None
+        if e.code == 404:
+            raise BladInstalacjiLokalnej(
+                "hf_nie_znaleziono",
+                f"Nie znalazłem repozytorium {spec.repo_id} na Hugging Face.",
+                f"Repository {spec.repo_id} was not found on Hugging Face.",
+            ) from None
+        raise BladInstalacjiLokalnej(
+            "hf_blad_polaczenia",
+            f"Hugging Face zwrócił błąd HTTP {e.code}. Spróbuj za chwilę.",
+            f"Hugging Face returned HTTP {e.code}. Try again in a moment.",
+        ) from None
+    except (urllib.error.URLError, OSError, TimeoutError) as e:
+        szcz = str(getattr(e, "reason", e))[:120]
+        raise BladInstalacjiLokalnej(
+            "hf_blad_polaczenia",
+            f"Nie udało się połączyć z Hugging Face ({szcz}).",
+            f"Could not connect to Hugging Face ({szcz}).",
+        ) from None
+    if len(surowe) > HF_ODPOWIEDZ_MAKS:
+        raise BladInstalacjiLokalnej(
+            "hf_blad_polaczenia",
+            "Odpowiedź z Hugging Face jest zbyt duża.",
+            "Response from Hugging Face is too large.",
+        )
+    try:
+        return json.loads(surowe.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise BladInstalacjiLokalnej(
+            "hf_blad_polaczenia",
+            "Hugging Face zwrócił nieczytelne dane.",
+            "Hugging Face returned unreadable data.",
+        ) from None
+
+
 def pobierz_drzewo_hf(spec: SpecHF, *, timeout: float = 15.0,
                       pobierz_json: Callable[[str], Any] | None = None) -> list[dict[str, Any]]:
     """Jedno zapytanie do API HF `tree/<rev>?recursive=1` po listę plików, rozmiarów i sum sha256 (lfs.oid)."""
     url = (f"https://{HF_HOST}/api/models/{urllib.parse.quote(spec.org, safe='')}/"
            f"{urllib.parse.quote(spec.repo, safe='')}/tree/{urllib.parse.quote(spec.rewizja, safe='')}?recursive=1")
-    if pobierz_json is not None:
-        dane = pobierz_json(url)
-    else:
-        prosba = urllib.request.Request(url, headers={"User-Agent": pobieracz.AGENT, "Accept": "application/json"})
-        otwieracz = urllib.request.build_opener(_TylkoHFHttps)
-        try:
-            with otwieracz.open(prosba, timeout=timeout) as r:
-                surowe = r.read(HF_ODPOWIEDZ_MAKS + 1)
-        except urllib.error.HTTPError as e:
-            if e.code in (401, 403):
-                raise BladInstalacjiLokalnej(
-                    "hf_wymaga_logowania",
-                    "To repozytorium wymaga logowania na Hugging Face (w tej wersji pobieram tylko publiczne modele).",
-                    "This repository requires Hugging Face sign-in (this version downloads public models only).",
-                ) from None
-            if e.code == 404:
-                raise BladInstalacjiLokalnej(
-                    "hf_nie_znaleziono",
-                    f"Nie znalazłem repozytorium {spec.repo_id} na Hugging Face.",
-                    f"Repository {spec.repo_id} was not found on Hugging Face.",
-                ) from None
-            raise BladInstalacjiLokalnej(
-                "hf_blad_polaczenia",
-                f"Hugging Face zwrócił błąd HTTP {e.code}. Spróbuj za chwilę.",
-                f"Hugging Face returned HTTP {e.code}. Try again in a moment.",
-            ) from None
-        except (urllib.error.URLError, OSError, TimeoutError) as e:
-            szcz = str(getattr(e, "reason", e))[:120]
-            raise BladInstalacjiLokalnej(
-                "hf_blad_polaczenia",
-                f"Nie udało się połączyć z Hugging Face ({szcz}).",
-                f"Could not connect to Hugging Face ({szcz}).",
-            ) from None
-        if len(surowe) > HF_ODPOWIEDZ_MAKS:
-            raise BladInstalacjiLokalnej(
-                "hf_blad_polaczenia",
-                "Odpowiedź z Hugging Face jest zbyt duża.",
-                "Response from Hugging Face is too large.",
-            )
-        try:
-            dane = json.loads(surowe.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            raise BladInstalacjiLokalnej(
-                "hf_blad_polaczenia",
-                "Hugging Face zwrócił nieczytelne dane.",
-                "Hugging Face returned unreadable data.",
-            ) from None
+    dane = _pobierz_json_hf(url, spec, timeout=timeout, pobierz_json=pobierz_json)
     if not isinstance(dane, list):
         raise BladInstalacjiLokalnej(
             "hf_blad_polaczenia",
@@ -749,6 +767,29 @@ def pobierz_drzewo_hf(spec: SpecHF, *, timeout: float = 15.0,
             "Unexpected Hugging Face API response.",
         )
     return [w for w in dane if isinstance(w, dict)]
+
+
+def pobierz_config_hf(spec: SpecHF, *, sciezka: str = "config.json", timeout: float = 15.0,
+                      pobierz_json: Callable[[str], Any] | None = None) -> dict[str, Any]:
+    """Pobiera `config.json` repozytorium HF (do rozpoznania MLX i policzenia pamięci KV). Pusty dict przy błędzie."""
+    url = _url_pliku_hf(spec, sciezka)
+    try:
+        dane = _pobierz_json_hf(url, spec, timeout=timeout, pobierz_json=pobierz_json)
+    except (BladInstalacjiLokalnej, Exception):
+        return {}
+    return dane if isinstance(dane, dict) else {}
+
+
+def pobierz_meta_repo_hf(spec: SpecHF, *, timeout: float = 15.0,
+                         pobierz_json: Callable[[str], Any] | None = None) -> dict[str, Any]:
+    """Pobiera metadane repo `/api/models/<org>/<repo>` (tagi `mlx`, `library_name`). Pusty dict przy błędzie."""
+    url = (f"https://{HF_HOST}/api/models/{urllib.parse.quote(spec.org, safe='')}/"
+           f"{urllib.parse.quote(spec.repo, safe='')}")
+    try:
+        dane = _pobierz_json_hf(url, spec, timeout=timeout, pobierz_json=pobierz_json)
+    except (BladInstalacjiLokalnej, Exception):
+        return {}
+    return dane if isinstance(dane, dict) else {}
 
 
 def czy_moe(nazwa_repo: str, nazwa_pliku: str = "") -> bool:
@@ -1210,12 +1251,381 @@ def _dopasuj_wariant_hf(kwantyzacje: list[dict[str, Any]], spec: SpecHF,
     return None
 
 
+def metadane_mlx(config: dict[str, Any]) -> dict[str, Any]:
+    """Architektura modelu MLX z `config.json`: `{architektura, warstwy, wymiar, glowy, glowy_kv,
+    wymiar_klucza, wymiar_wartosci, okno_treningu, ma_wizje, kwant_bits}`."""
+    if not isinstance(config, dict):
+        return {}
+    txt = config.get("text_config") if isinstance(config.get("text_config"), dict) else config
+    wynik: dict[str, Any] = {}
+    arch = str(txt.get("model_type") or config.get("model_type") or "").strip()
+    if arch and re.fullmatch(r"[\w.-]{1,40}", arch):
+        wynik["architektura"] = arch
+
+    def _int_pos(slownik: dict[str, Any], *klucze: str) -> int:
+        for k in klucze:
+            v = slownik.get(k)
+            if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+                return v
+        return 0
+
+    warstwy = _int_pos(txt, "num_hidden_layers", "n_layer", "num_layers")
+    wymiar = _int_pos(txt, "hidden_size", "n_embd", "d_model")
+    glowy = _int_pos(txt, "num_attention_heads", "n_head", "num_heads")
+    glowy_kv = _int_pos(txt, "num_key_value_heads", "num_kv_heads", "n_kv_head")
+    head_dim = _int_pos(txt, "head_dim", "qk_nope_head_dim")
+    okno = _int_pos(txt, "max_position_embeddings", "max_sequence_length", "n_positions") or _int_pos(
+        config, "max_position_embeddings", "max_sequence_length"
+    )
+    if warstwy:
+        wynik["warstwy"] = warstwy
+    if wymiar:
+        wynik["wymiar"] = wymiar
+    if glowy:
+        wynik["glowy"] = glowy
+    if glowy_kv:
+        wynik["glowy_kv"] = glowy_kv
+    elif glowy:
+        wynik["glowy_kv"] = glowy
+    if head_dim:
+        wynik["wymiar_klucza"] = head_dim
+        wynik["wymiar_wartosci"] = head_dim
+    elif wymiar and glowy:
+        wynik["wymiar_klucza"] = wymiar // glowy
+        wynik["wymiar_wartosci"] = wymiar // glowy
+    if okno:
+        wynik["okno_treningu"] = okno
+    if config.get("vision_config") or config.get("vision_tower"):
+        wynik["ma_wizje"] = True
+    q = config.get("quantization")
+    if not isinstance(q, dict):
+        qc = config.get("quantization_config")
+        if isinstance(qc, dict) and not qc.get("quant_method") and ("bits" in qc or "group_size" in qc):
+            q = qc
+    if isinstance(q, dict):
+        bits = q.get("bits")
+        if isinstance(bits, int) and not isinstance(bits, bool) and bits > 0:
+            wynik["kwant_bits"] = bits
+    return wynik
+
+
+def _config_jest_mlx(config: dict[str, Any]) -> bool:
+    if not isinstance(config, dict):
+        return False
+    q = config.get("quantization")
+    if isinstance(q, dict) and ("bits" in q or "group_size" in q):
+        return True
+    qc = config.get("quantization_config")
+    if isinstance(qc, dict) and not qc.get("quant_method") and ("bits" in qc and "group_size" in qc):
+        return True
+    return False
+
+
+def czy_repo_mlx(wpisy: list[dict[str, Any]], spec: SpecHF, *,
+                 config: dict[str, Any] | None = None,
+                 meta_repo: dict[str, Any] | None = None) -> bool:
+    """Czy repozytorium HF jest w formacie MLX (`config.json` + `*.safetensors` oraz sygnał MLX:
+    pole `quantization` w `config.json`, `mlx` w nazwie/organizacji albo tag/biblioteka `mlx`)."""
+    katalogi_cfg: set[str] = set()
+    katalogi_st: set[str] = set()
+    for w in wpisy:
+        if w.get("type") not in (None, "file"):
+            continue
+        sc = str(w.get("path") or "")
+        if not _bezpieczna_sciezka_hf(sc):
+            continue
+        kat = sc.rsplit("/", 1)[0] if "/" in sc else ""
+        nazwa = sc.rsplit("/", 1)[-1].lower()
+        if nazwa == "config.json":
+            katalogi_cfg.add(kat)
+        elif nazwa.endswith(".safetensors"):
+            katalogi_st.add(kat)
+    if not (katalogi_cfg & katalogi_st):
+        return False
+    if _config_jest_mlx(config or {}):
+        return True
+    if "mlx" in spec.org.lower() or "mlx" in spec.repo.lower():
+        return True
+    if isinstance(meta_repo, dict):
+        tagi = [str(t).lower() for t in (meta_repo.get("tags") or [])]
+        if "mlx" in tagi or str(meta_repo.get("library_name") or "").lower() == "mlx":
+            return True
+    return False
+
+
+def podpowiedz_gguf_dla_mlx(spec: SpecHF) -> str:
+    """Prosta podpowiedź nazwy odpowiednika GGUF dla repozytorium MLX (bez zgadywania adresu)."""
+    baza = re.sub(r"(?:[-_](?:mlx|\d+bit|bf16|fp16|f16|int\d+))+$", "", spec.repo, flags=re.I).strip("-_")
+    return f"{baza or spec.repo}-GGUF"
+
+
+def _kwant_mlx_etykieta(config: dict[str, Any], repo: str, podkatalog: str = "") -> str:
+    meta = metadane_mlx(config)
+    if meta.get("kwant_bits"):
+        return f"{meta['kwant_bits']}bit"
+    for zrodlo in (podkatalog, repo):
+        if zrodlo:
+            m = _MLX_KWANT_RE.search(zrodlo)
+            if m:
+                return m.group(1).lower()
+    dtype = str((config.get("text_config") or config).get("torch_dtype") or "").lower()
+    if dtype in ("bfloat16", "bf16"):
+        return "bf16"
+    if dtype in ("float16", "fp16", "f16"):
+        return "fp16"
+    return "MLX"
+
+
+def _rekord_pliku_hf(w: dict[str, Any], spec: SpecHF) -> dict[str, Any] | None:
+    sc = str(w.get("path") or "")
+    if not _bezpieczna_sciezka_hf(sc):
+        return None
+    lfs = w.get("lfs") if isinstance(w.get("lfs"), dict) else {}
+    sha = str(lfs.get("oid") or "").strip().lower()
+    if not _HF_SHA256_RE.fullmatch(sha):
+        sha = ""
+    git_oid = str(w.get("oid") or "").strip().lower()
+    if not _HF_GIT_OID_RE.fullmatch(git_oid):
+        git_oid = ""
+    rozm = int(lfs.get("size") or w.get("size") or 0)
+    if rozm <= 0:
+        return None
+    return {
+        "cel": sc,
+        "url": _url_pliku_hf(spec, sc),
+        "sha256": sha,
+        "git_oid": git_oid,
+        "rozmiar": rozm,
+        "waga": sc.lower().endswith(".safetensors"),
+    }
+
+
+def _czy_plik_wspierajacy_mlx(sciezka: str) -> bool:
+    nazwa = sciezka.rsplit("/", 1)[-1].lower()
+    if not nazwa or nazwa.startswith(".") or nazwa in _HF_MLX_POMIN_NAZWY:
+        return False
+    return nazwa.endswith(_HF_MLX_PLIKI_ROZSZ)
+
+
+def grupuj_pliki_mlx(wpisy: list[dict[str, Any]], spec: SpecHF, *,
+                     pobierz_json: Callable[[str], Any] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Grupuje pliki repo MLX według katalogów z `config.json` + `*.safetensors`.
+    Zwykle repo MLX ma jeden wariant (korzeń): wtedy zwraca jeden wariant bez zgadywania kolejnych."""
+    po_kat: dict[str, list[dict[str, Any]]] = {}
+    for w in wpisy:
+        if w.get("type") not in (None, "file"):
+            continue
+        sc = str(w.get("path") or "")
+        if not _bezpieczna_sciezka_hf(sc) or not _czy_plik_wspierajacy_mlx(sc):
+            continue
+        rek = _rekord_pliku_hf(w, spec)
+        if rek is None:
+            continue
+        kat = sc.rsplit("/", 1)[0] if "/" in sc else ""
+        po_kat.setdefault(kat, []).append(rek)
+
+    kandydaci_kat = sorted(
+        kat for kat, pliki in po_kat.items()
+        if any(p["cel"].rsplit("/", 1)[-1].lower() == "config.json" for p in pliki)
+        and any(p["waga"] for p in pliki)
+    )
+    if not kandydaci_kat:
+        return [], {}
+
+    # pliki tokenizera z korzenia dokładamy do podkatalogów, jeśli warianty siedzą w podkatalogach bez własnego tokenizera
+    wspolne_korzen = [p for p in po_kat.get("", []) if not p["waga"] and p["cel"].lower() != "config.json"]
+    warianty: list[dict[str, Any]] = []
+    pierwszy_cfg: dict[str, Any] = {}
+    for kat in kandydaci_kat:
+        pliki_kat = list(po_kat[kat])
+        wagi = sorted((p for p in pliki_kat if p["waga"]), key=lambda x: x["cel"])
+        cfg_rel = f"{kat}/config.json" if kat else "config.json"
+        cfg = pobierz_config_hf(spec, sciezka=cfg_rel, pobierz_json=pobierz_json)
+        if not pierwszy_cfg and cfg:
+            pierwszy_cfg = cfg
+        meta = metadane_mlx(cfg)
+        pliki_wsz = list(pliki_kat)
+        if kat:
+            nazwy_w_kat = {p["cel"].rsplit("/", 1)[-1].lower() for p in pliki_kat}
+            for wk in wspolne_korzen:
+                if wk["cel"].rsplit("/", 1)[-1].lower() not in nazwy_w_kat:
+                    pliki_wsz.append(wk)
+        pliki_wsz.sort(key=lambda x: (not x["waga"], x["cel"]))
+        rozm_wag = sum(p["rozmiar"] for p in wagi)
+        rozm_pobr = sum(p["rozmiar"] for p in pliki_wsz)
+        kwant = _kwant_mlx_etykieta(cfg, spec.repo, kat)
+        warianty.append({
+            "baza": kat or spec.repo,
+            "podkatalog": kat,
+            "kwantyzacja": kwant,
+            "pliki": pliki_wsz,
+            "glowny_plik": wagi[0]["cel"],
+            "mmproj_plik": "",
+            "czesci": len(wagi),
+            "ma_wizje": bool(meta.get("ma_wizje")),
+            "moe": czy_moe(spec.repo, kat),
+            "rozmiar_modelu": rozm_wag,
+            "rozmiar_mmproj": 0,
+            "rozmiar": rozm_wag,
+            "rozmiar_pobrania": rozm_pobr,
+            "meta": meta,
+            "config": cfg,
+            "format": "mlx",
+        })
+
+    warianty.sort(key=lambda w: (w["rozmiar"], w["kwantyzacja"], w["podkatalog"]))
+    licznik: dict[str, int] = {}
+    for w in warianty:
+        k = w["kwantyzacja"]
+        licznik[k] = licznik.get(k, 0) + 1
+    for w in warianty:
+        k = w["kwantyzacja"]
+        w["id"] = k if licznik[k] == 1 else (w["podkatalog"] or k)
+    return warianty, pierwszy_cfg
+
+
+def kandydaci_okna_mlx(meta: dict[str, Any], rozmiar_wag_bajty: int, sprzet: Sprzet) -> list[dict[str, Any]]:
+    """Ustawienia okna i kwantyzacji KV dla `mlx_lm server` na Apple Silicon (limit GPU Apple z A2:
+    `limit_gpu_apple` minus wagi minus bufory obliczeń `zapas_obliczen_apple` minus KV z `config.json`)."""
+    rozm_gib = rozmiar_wag_bajty / (1024 ** 3)
+    apple_limit = limit_gpu_apple(sprzet.ram_gb, sprzet.wired_limit_mb)
+    if apple_limit <= 0 and sprzet.vram_gb > 0:
+        apple_limit = sprzet.vram_gb
+    sufit = max(int(meta.get("okno_treningu") or 0), KONTEKST_MIN)
+    okna = sorted({min(o, sufit) for o in OKNA}, reverse=True)
+
+    def wpis(okno: int, kv: str, udzial: float, kv_flagi: tuple[str, ...], *, miesci: bool = True) -> dict[str, Any]:
+        kv_gib = pamiec_kv_gib(meta, okno, udzial, rozm_gib)
+        zapas = zapas_obliczen_apple(okno, ub=512)
+        lacznie = rozm_gib + kv_gib + zapas
+        zapas_ok = apple_limit > 0 and lacznie <= apple_limit * 0.90
+        return {
+            "kontekst": okno,
+            "kv": kv,
+            "pamiec_gib": round(kv_gib, 2),
+            "zapas_gib": round(zapas, 2),
+            "lacznie_gib": round(lacznie, 2),
+            "miesci_sie": miesci,
+            "z_zapasem": miesci and zapas_ok,
+            "flagi": ["--prompt-cache-size", "1", *kv_flagi],
+        }
+
+    lista: list[dict[str, Any]] = []
+    for okno in okna:
+        zapas = zapas_obliczen_apple(okno, ub=512)
+        budzet_kv = apple_limit - rozm_gib - zapas
+        for kv, udzial, kv_flagi in _TYPY_KV_MLX:
+            if apple_limit > 0 and round(pamiec_kv_gib(meta, okno, udzial, rozm_gib), 2) <= budzet_kv:
+                lista.append(wpis(okno, kv, udzial, kv_flagi, miesci=True))
+    if not lista:
+        kv_min, udz_min, fl_min = _TYPY_KV_MLX[-1]
+        lista = [wpis(okna[-1], kv_min, udz_min, fl_min, miesci=False)]
+    return lista
+
+
+def ocen_kwantyzacje_mlx(warianty: list[dict[str, Any]], sprzet: Sprzet) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Ocenia warianty MLX według limitu GPU Apple z A2 (na innych platformach oznacza jako tylko Apple Silicon)."""
+    jest_apple = sprzet.system == "macos" and sprzet.arch == "arm64"
+    ocenione: list[dict[str, Any]] = []
+    for w in warianty:
+        r_pl, r_en = _format_rozmiar(w["rozmiar"])
+        if not jest_apple:
+            miesci, zapas, tryb = False, False, "nieobslugiwany"
+            et_pl, et_en = "Tylko Mac Apple Silicon", "Apple Silicon Mac only"
+            kand = kandydaci_okna_mlx(w.get("meta") or {}, w["rozmiar_modelu"], sprzet)
+        else:
+            kand = kandydaci_okna_mlx(w.get("meta") or {}, w["rozmiar_modelu"], sprzet)
+            k0 = kand[0]
+            miesci = bool(k0["miesci_sie"])
+            zapas = bool(k0["z_zapasem"])
+            if miesci and zapas:
+                tryb, et_pl, et_en = "gpu", "Mieści się", "Fits"
+            elif miesci:
+                tryb, et_pl, et_en = "gpu", "Na styk", "Tight fit"
+            else:
+                tryb, et_pl, et_en = "za_duzy", "Za duży", "Too large"
+        ocenione.append({
+            **w,
+            "rozmiar_tekst": r_pl,
+            "rozmiar_tekst_en": r_en,
+            "miesci_sie": miesci,
+            "z_zapasem": zapas,
+            "tryb": tryb,
+            "pamiec_tekst": et_pl,
+            "pamiec_tekst_en": et_en,
+            "kontekst_plan": int(kand[0]["kontekst"]),
+            "kv_plan": str(kand[0]["kv"]),
+            "polecana": False,
+        })
+
+    grupy = (
+        [x for x in ocenione if x["miesci_sie"] and x["z_zapasem"]],
+        [x for x in ocenione if x["miesci_sie"]],
+    )
+    domyslna = next((max(g, key=lambda x: x["rozmiar"]) for g in grupy if g), ocenione[0])
+    domyslna["polecana"] = True
+    return ocenione, domyslna
+
+
 def sprawdz_hf(link: str, sprzet: Sprzet | None = None, *,
                pobierz_json: Callable[[str], Any] | None = None) -> dict[str, Any]:
-    """Sprawdza link Hugging Face jednym zapytaniem do API, zwraca listę kwantyzacji z rozmiarem i oceną pamięci."""
+    """Sprawdza link Hugging Face (GGUF albo MLX), zwraca listę wariantów z rozmiarem i oceną pamięci."""
     spec = parsuj_link_hf(link)
     sprzet = sprzet or wykryj_sprzet()
     wpisy = pobierz_drzewo_hf(spec, pobierz_json=pobierz_json)
+
+    ma_gguf = any(
+        w.get("type") in (None, "file")
+        and str(w.get("path") or "").lower().endswith(".gguf")
+        and "imatrix" not in str(w.get("path") or "").rsplit("/", 1)[-1].lower()
+        for w in wpisy
+    )
+    chce_mlx = bool(spec.plik and (spec.plik.lower().endswith(".safetensors")
+                                   or spec.plik.rsplit("/", 1)[-1].lower() == "config.json"))
+    if not ma_gguf or chce_mlx:
+        warianty_mlx, cfg_mlx = grupuj_pliki_mlx(wpisy, spec, pobierz_json=pobierz_json)
+        if warianty_mlx:
+            meta_repo = None
+            if not czy_repo_mlx(wpisy, spec, config=cfg_mlx):
+                meta_repo = pobierz_meta_repo_hf(spec, pobierz_json=pobierz_json)
+            if czy_repo_mlx(wpisy, spec, config=cfg_mlx, meta_repo=meta_repo):
+                ocenione, domyslna = ocen_kwantyzacje_mlx(warianty_mlx, sprzet)
+                wybrana = _dopasuj_wariant_hf(ocenione, spec) or domyslna
+                obslugiwany = sprzet.system == "macos" and sprzet.arch == "arm64"
+                gguf_podp = podpowiedz_gguf_dla_mlx(spec)
+                if obslugiwany:
+                    powod = powod_en = ""
+                else:
+                    powod = (
+                        f"Modele MLX działają tylko na Macu z Apple Silicon (M1-M4). "
+                        f"Na tym komputerze użyj wersji GGUF (szukaj np. {gguf_podp} na Hugging Face)."
+                    )
+                    powod_en = (
+                        f"MLX models only work on Apple Silicon Macs (M1-M4). "
+                        f"On this computer use a GGUF version (e.g. search for {gguf_podp} on Hugging Face)."
+                    )
+                return {
+                    "repo_id": spec.repo_id,
+                    "org": spec.org,
+                    "repo": spec.repo,
+                    "rewizja": spec.rewizja,
+                    "format": "mlx",
+                    "format_etykieta": "MLX (Apple Silicon)",
+                    "obslugiwany": obslugiwany,
+                    "powod": powod,
+                    "powod_en": powod_en,
+                    "podpowiedz_gguf": gguf_podp,
+                    "ma_wizje": bool(wybrana.get("ma_wizje")),
+                    "mmproj_plik": "",
+                    "moe": bool(wybrana["moe"]),
+                    "sprzet": sprzet.slownik(),
+                    "sprzet_etykieta": _krotka_nazwa_gpu(sprzet),
+                    "kwantyzacje": ocenione,
+                    "domyslna": domyslna["id"],
+                    "wybrana": wybrana["id"],
+                    "wymuszona": bool(spec.plik or spec.kwantyzacja),
+                }
+
     kwantyzacje, mmproj = grupuj_pliki_hf(wpisy, spec)
     ocenione, domyslna = ocen_kwantyzacje_hf(kwantyzacje, sprzet)
     wybrana = _dopasuj_wariant_hf(ocenione, spec) or domyslna
@@ -1224,6 +1634,12 @@ def sprawdz_hf(link: str, sprzet: Sprzet | None = None, *,
         "org": spec.org,
         "repo": spec.repo,
         "rewizja": spec.rewizja,
+        "format": "gguf",
+        "format_etykieta": "GGUF",
+        "obslugiwany": True,
+        "powod": "",
+        "powod_en": "",
+        "podpowiedz_gguf": "",
         "ma_wizje": bool(mmproj),
         "mmproj_plik": mmproj["cel"] if mmproj else "",
         "moe": bool(wybrana["moe"]),
@@ -1236,14 +1652,134 @@ def sprawdz_hf(link: str, sprzet: Sprzet | None = None, *,
     }
 
 
+def _plan_hf_mlx(app: Path, spec: SpecHF, info: dict[str, Any], wybrana: dict[str, Any],
+                 sprzet: Sprzet, *, u: Uklad | None = None) -> dict[str, Any]:
+    if not info.get("obslugiwany"):
+        return {
+            "mozliwy": False,
+            "zrodlo": "hf",
+            "format": "mlx",
+            "format_etykieta": "MLX (Apple Silicon)",
+            "silnik": "mlx",
+            "sprzet": sprzet.slownik(),
+            "backend": "mlx",
+            "powod": info["powod"],
+            "powod_en": info["powod_en"],
+            "zdanie": info["powod"],
+            "zdanie_en": info["powod_en"],
+            "podpowiedz_gguf": info.get("podpowiedz_gguf", ""),
+            "hf": info,
+            "wybrana_kwantyzacja": wybrana,
+            "model": None,
+            "pakiety": [],
+            "pliki_modelu": [],
+            "pobranie_bajty": 0,
+            "pobranie_tekst": "",
+            "pobranie_tekst_en": "",
+            "zainstalowany": False,
+        }
+
+    meta = dict(wybrana.get("meta") or {})
+    kand = kandydaci_okna_mlx(meta, int(wybrana["rozmiar_modelu"]), sprzet)
+    k0 = kand[0]
+    kontekst = int(k0["kontekst"])
+    okno_treningu = int(meta.get("okno_treningu") or 0)
+    pliki_mod = [
+        {
+            "cel": x["cel"], "url": x["url"], "sha256": x.get("sha256", ""),
+            "git_oid": x.get("git_oid", ""), "rozmiar": int(x["rozmiar"]), "waga": bool(x.get("waga")),
+        }
+        for x in wybrana["pliki"]
+    ]
+    katalog_rel = f"hf/{spec.org}--{spec.repo}"
+    m_wpis = {
+        "katalog": katalog_rel,
+        "podkatalog": wybrana.get("podkatalog") or "",
+        "zrodlo": f"https://{HF_HOST}/{spec.repo_id}",
+        "rewizja": spec.rewizja,
+        "licencja": "Hugging Face",
+        "rola": "model lokalny MLX (Hugging Face)",
+        "pliki": pliki_mod,
+    }
+    venvy_man = manifest.venvy(app)
+    venv_wpis = venvy_man.get(VENV_MLX) or {}
+    venv_pob_mb = int((venv_wpis.get("pobranie_mb") or {}).get(sprzet.platforma) or 120)
+    zainstalowany_venv = False
+    zainstalowany_mod = False
+    if u is not None:
+        zainstalowany_venv = _znajdz_gotowy_python_mlx(u, app) is not None
+        kat_mod = modele.katalog(u.jarvo_dane / "models", m_wpis)
+        zainstalowany_mod = _model_mlx_gotowy(kat_mod, m_wpis)
+    rozm_venv = 0 if zainstalowany_venv else venv_pob_mb * 1_000_000
+    rozm_mod_pob = sum(int(x["rozmiar"]) for x in pliki_mod)
+    razem_b = rozm_venv + rozm_mod_pob
+    gb_pl, gb_en = _format_rozmiar(razem_b)
+    sprzet_et = _krotka_nazwa_gpu(sprzet)
+    port = wybierz_wolny_port(PORT_MLX)
+    adres = f"http://{HOST}:{port}/v1"
+
+    ostrzezenie = ""
+    ostrzezenie_en = ""
+    if not wybrana["miesci_sie"]:
+        ostrzezenie = f"Ten wariant ({wybrana['rozmiar_tekst']}) może nie zmieścić się w pamięci tego Maca."
+        ostrzezenie_en = f"This quantization ({wybrana['rozmiar_tekst_en']}) may not fit in this Mac's memory."
+
+    return {
+        "mozliwy": True,
+        "zrodlo": "hf",
+        "format": "mlx",
+        "format_etykieta": "MLX (Apple Silicon)",
+        "silnik": "mlx",
+        "sprzet": sprzet.slownik(),
+        "backend": "mlx",
+        "model": {
+            "id": spec.repo,
+            "nazwa": spec.repo,
+            "nazwa_pelna": f"{spec.repo} ({wybrana['kwantyzacja']}, MLX)",
+            "repo_id": spec.repo_id,
+            "kwantyzacja": wybrana["kwantyzacja"],
+            "katalog": katalog_rel,
+            "podkatalog": wybrana.get("podkatalog") or "",
+            "glowny_plik": wybrana["glowny_plik"],
+            "mmproj_plik": "",
+            "ma_wizje": bool(wybrana["ma_wizje"]),
+            "moe": bool(wybrana["moe"]),
+            "kontekst": kontekst,
+            "okno_treningu": okno_treningu,
+            "meta": meta,
+            "pliki": len(pliki_mod),
+            "format": "mlx",
+        },
+        "hf": info,
+        "wybrana_kwantyzacja": wybrana,
+        "m_wpis": m_wpis,
+        "pakiety": [],
+        "venv": VENV_MLX,
+        "pliki_modelu": pliki_mod,
+        "pobranie_bajty": razem_b,
+        "pobranie_tekst": gb_pl,
+        "pobranie_tekst_en": gb_en,
+        "zdanie": f"{sprzet_et}: {spec.repo} ({wybrana['kwantyzacja']}, MLX), pobiorę {gb_pl}",
+        "zdanie_en": f"{sprzet_et}: {spec.repo} ({wybrana['kwantyzacja']}, MLX), I will download {gb_en}",
+        "ostrzezenie": ostrzezenie,
+        "ostrzezenie_en": ostrzezenie_en,
+        "parametry": list(k0["flagi"]),
+        "port": port,
+        "adres": adres,
+        "zainstalowany": zainstalowany_mod and zainstalowany_venv,
+    }
+
+
 def plan_hf(app: Path, link: str, sprzet: Sprzet | None = None, *, kwantyzacja: str = "",
             u: Uklad | None = None, pobierz_json: Callable[[str], Any] | None = None) -> dict[str, Any]:
-    """Pełny plan pobrania i uruchomienia modelu z Hugging Face: sprzęt, pliki z sha256, parametry llama-server."""
+    """Pełny plan pobrania i uruchomienia modelu z Hugging Face (GGUF albo MLX)."""
     sprzet = sprzet or wykryj_sprzet()
     info = sprawdz_hf(link, sprzet, pobierz_json=pobierz_json)
     spec = parsuj_link_hf(link)
     wybrana = (_dopasuj_wariant_hf(info["kwantyzacje"], spec, kwantyzacja) if kwantyzacja
                else next(w for w in info["kwantyzacje"] if w["id"] == info["wybrana"]))
+    if info.get("format") == "mlx":
+        return _plan_hf_mlx(app, spec, info, wybrana, sprzet, u=u)
 
     narz = manifest.wczytaj(app)
     backend, nazwy_narz = wybierz_pakiety_llama(sprzet, narz)
@@ -1283,6 +1819,9 @@ def plan_hf(app: Path, link: str, sprzet: Sprzet | None = None, *, kwantyzacja: 
     return {
         "mozliwy": True,
         "zrodlo": "hf",
+        "format": "gguf",
+        "format_etykieta": "GGUF",
+        "silnik": "llama",
         "sprzet": sprzet.slownik(),
         "backend": backend,
         "model": {
@@ -1298,6 +1837,7 @@ def plan_hf(app: Path, link: str, sprzet: Sprzet | None = None, *, kwantyzacja: 
             "moe": bool(wybrana["moe"]),
             "kontekst": kontekst,
             "pliki": len(pliki_mod),
+            "format": "gguf",
         },
         "hf": info,
         "wybrana_kwantyzacja": wybrana,
@@ -1335,9 +1875,225 @@ def _znajdz_binarke_w(katalog: Path) -> Path | None:
     return None
 
 
-def sciezka_logu_serwera(u: Uklad) -> Path:
-    """Stała ścieżka dziennika `llama-server` (dla diagnostyki i lokalnego REACTOR-a na każdym systemie)."""
-    return u.stan / "logs" / "llama-server.log"
+def sciezka_logu_serwera(u: Uklad, *, silnik: str = "llama") -> Path:
+    """Stała ścieżka dziennika serwera lokalnego (dla diagnostyki i lokalnego REACTOR-a na każdym systemie)."""
+    return u.stan / "logs" / ("mlx-server.log" if silnik == "mlx" else "llama-server.log")
+
+
+def polecenie_serwera_mlx(python_mlx: Path | str, katalog_modelu: Path | str, parametry: list[str] | None = None,
+                          *, host: str = HOST, port: int = PORT_MLX) -> list[str]:
+    """Pełne polecenie uruchomienia `python -u -m mlx_lm server --model <lokalny katalog> --host 127.0.0.1 --port <port>`.
+    Flaga `-u` wyłącza buforowanie stdout/stderr Pythona, więc linie `Prompt processing progress:` trafiają od razu do logu."""
+    return [str(python_mlx), "-u", "-m", "mlx_lm", "server", "--model", str(katalog_modelu),
+            "--host", host, "--port", str(port), *(parametry or [])]
+
+
+def wybierz_wolny_port(preferowany: int = PORT_MLX, host: str = HOST) -> int:
+    """Zwraca `preferowany` port, jeśli jest wolny, inaczej kolejny wolny z zakresu `preferowany+1..+19` albo z OS."""
+    for p in range(preferowany, preferowany + 20):
+        if _port_wolny(host, p):
+            return p
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as g:
+        g.bind((host, 0))
+        return int(g.getsockname()[1])
+
+
+def _znajdz_program_narzedzia(u: Uklad, nazwa: str, exe: str) -> Path | None:
+    narz = srodowisko.narzedzia(u)
+    wpis = narz.get(nazwa)
+    if isinstance(wpis, dict):
+        for k in list(wpis.get("bin") or []) or [wpis.get("katalog") or ""]:
+            p = Path(str(k)) / exe
+            if str(k) and p.is_file():
+                return p
+    kat = u.program / "narzedzia" / nazwa
+    if kat.is_dir():
+        for p in sorted(kat.rglob(exe), reverse=True):
+            if p.is_file():
+                return p
+    return None
+
+
+def _zapewnij_narzedzie_manifestu(u: Uklad, app: Path, nazwa: str, exe: str, sprzet: Sprzet, *,
+                                  pasek: bool = False) -> Path:
+    ist = _znajdz_program_narzedzia(u, nazwa, exe)
+    if ist is not None:
+        return ist
+    narz_man = manifest.wczytaj(app)
+    plik_p = manifest.plik(narz_man, nazwa, sprzet.platforma)
+    wersja_p = manifest.wersja(narz_man, nazwa)
+    try:
+        kat = pobieracz.zainstaluj(nazwa, wersja_p, plik_p, u.program / "narzedzia", u.cache / "pobrane",
+                                   pasek=pasek, usun_archiwum=True)
+    except pobieracz.BladPobierania as e:
+        raise BladInstalacjiLokalnej("blad_pobierania", str(e), str(e)) from None
+    for b in plik_p.get("bin") or [""]:
+        p = (kat / b / exe) if b else (kat / exe)
+        if p.is_file():
+            return p
+    for p in sorted(kat.rglob(exe)):
+        if p.is_file():
+            return p
+    raise BladInstalacjiLokalnej("brak_narzedzia", f"Nie znalazłem {exe} w zainstalowanym narzędziu {nazwa}.",
+                                 f"Could not find {exe} in installed tool {nazwa}.")
+
+
+def _znajdz_gotowy_python_mlx(u: Uklad, app: Path) -> Path | None:
+    """Zwraca Python z gotowego wspólnego venvu `mlx-lm`, jeśli już istnieje, albo None."""
+    wpis = manifest.venvy(app).get(VENV_MLX)
+    if not isinstance(wpis, dict):
+        return None
+    py_nazwa = str(wpis.get("python") or "python312")
+    py_baz = _znajdz_program_narzedzia(u, py_nazwa, "python.exe" if os.name == "nt" else "python3")
+    if py_baz is not None:
+        kat = venvy.katalog_dla(u, VENV_MLX, wpis, py_baz)
+        if venvy.gotowy(kat, wpis, py_baz):
+            return venvy.python_venvu(kat)
+    kat_baza = venvy.katalog(u, VENV_MLX, wpis)
+    if venvy.zainstalowany(kat_baza, wpis):
+        return venvy.python_venvu(kat_baza)
+    return None
+
+
+def _zapewnij_venv_mlx(u: Uklad, app: Path, sprzet: Sprzet, *, pasek: bool = False,
+                       log: Callable[[str], None] = lambda _s: None) -> Path:
+    """Buduje (albo zwraca gotowe) wspólne środowisko `mlx-lm` w `<program>/venvs/mlx-lm-<sha>`
+    przez `uv` i Python z instalacji Jarva według przypiętego locka z `vendor/natywne.yaml`."""
+    wpis = manifest.venvy(app).get(VENV_MLX)
+    if not isinstance(wpis, dict):
+        raise BladInstalacjiLokalnej(
+            "brak_manifestu_mlx",
+            "W manifeście tej wersji Jarva brak wpisu środowiska mlx-lm.",
+            "This Jarvo version's manifest is missing the mlx-lm environment entry.",
+        )
+    py_nazwa = str(wpis.get("python") or "python312")
+    uv = _zapewnij_narzedzie_manifestu(u, app, "uv", "uv.exe" if os.name == "nt" else "uv", sprzet, pasek=pasek)
+    py = _zapewnij_narzedzie_manifestu(u, app, py_nazwa, "python.exe" if os.name == "nt" else "python3", sprzet,
+                                       pasek=pasek)
+    try:
+        spis, _zmiana = venvy.zainstaluj(u, app, VENV_MLX, wpis, uv=uv, python=py, log=log)
+    except Exception as e:
+        raise BladInstalacjiLokalnej(
+            "blad_venvu_mlx",
+            f"Nie udało się przygotować środowiska MLX ({e}).",
+            f"Could not prepare the MLX environment ({e}).",
+        ) from None
+    try:
+        from . import przy_uzyciu
+        if przy_uzyciu.natywnie(u):
+            przy_uzyciu.zapisz_wpis(u, f"venv-{VENV_MLX}", spis)
+    except Exception:
+        pass
+    return Path(spis["python"])
+
+
+def _git_blob_sha1(sciezka: Path) -> str:
+    dane = sciezka.read_bytes()
+    h = hashlib.sha1()
+    h.update(f"blob {len(dane)}\0".encode("ascii"))
+    h.update(dane)
+    return h.hexdigest()
+
+
+def _znacznik_mlx(m_wpis: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "rewizja": m_wpis.get("rewizja"),
+        "format": "mlx",
+        "pliki": {
+            p["cel"]: [p.get("sha256") or p.get("git_oid") or "", p.get("rozmiar")]
+            for p in (m_wpis.get("pliki") or [])
+        },
+    }
+
+
+def _model_mlx_gotowy(kat: Path, m_wpis: dict[str, Any]) -> bool:
+    if srodowisko.wczytaj_json(Path(kat) / modele.ZNACZNIK) != json.loads(json.dumps(_znacznik_mlx(m_wpis))):
+        return False
+    for p in m_wpis.get("pliki") or []:
+        plik = Path(kat) / p["cel"]
+        try:
+            if not plik.is_file() or (p.get("rozmiar") and plik.stat().st_size != int(p["rozmiar"])):
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def _pobierz_git_blob_hf(url: str, cel: Path, git_oid: str, rozmiar: int, *, nazwa: str,
+                         postep: Callable[[int, int, str], None] | None = None) -> Path:
+    cel = Path(cel)
+    if not url.startswith(("https://", "http://127.0.0.1:", "http://localhost:")):
+        raise BladInstalacjiLokalnej("blad_pobierania", f"{nazwa}: tylko adresy https.", f"{nazwa}: https only.")
+    if cel.is_file():
+        if git_oid and _git_blob_sha1(cel) == git_oid:
+            if postep is not None:
+                r = int(rozmiar or cel.stat().st_size)
+                postep(r, r, nazwa)
+            return cel
+        if not git_oid and rozmiar > 0 and cel.stat().st_size == rozmiar:
+            if postep is not None:
+                postep(rozmiar, rozmiar, nazwa)
+            return cel
+    cel.parent.mkdir(parents=True, exist_ok=True)
+    prosba = urllib.request.Request(url, headers={"User-Agent": pobieracz.AGENT})
+    otwieracz = (urllib.request.build_opener(_TylkoHFHttps) if url.startswith("https://")
+                 else _BEZ_PROXY_OPENER)
+    try:
+        with otwieracz.open(prosba, timeout=60) as odp:
+            dane = odp.read(max(rozmiar + 1024 * 1024, 64 * 1024 * 1024))
+    except (urllib.error.URLError, OSError, TimeoutError) as e:
+        raise BladInstalacjiLokalnej("blad_pobierania", f"{nazwa}: nie udało się pobrać ({e}).",
+                                     f"{nazwa}: download failed ({e}).") from None
+    if git_oid:
+        h = hashlib.sha1()
+        h.update(f"blob {len(dane)}\0".encode("ascii"))
+        h.update(dane)
+        if h.hexdigest() != git_oid:
+            raise BladInstalacjiLokalnej(
+                "blad_pobierania",
+                f"{nazwa}: suma pliku z Hugging Face się nie zgadza.",
+                f"{nazwa}: Hugging Face file checksum mismatch.",
+            )
+    przenosne.zapisz_atomowo(cel, dane)
+    if postep is not None:
+        r = int(rozmiar or len(dane))
+        postep(r, r, nazwa)
+    return cel
+
+
+def pobierz_model_mlx(nazwa: str, m_wpis: dict[str, Any], katalog_modeli: Path, *,
+                      pasek: bool = True, postep: Callable[[int, int, str], None] | None = None) -> Path:
+    """Pobiera wszystkie pliki modelu MLX (wagi LFS z sha256 przez `pobieracz.pobierz` i pliki config/tokenizer
+    z weryfikacją git-oid) do `<katalog_modeli>/<katalog>`, raportując łączny postęp bajtów."""
+    kat = modele.katalog(katalog_modeli, m_wpis)
+    razem_wszystkie = sum(int(p.get("rozmiar") or 0) for p in m_wpis.get("pliki") or [])
+    if _model_mlx_gotowy(kat, m_wpis):
+        if postep is not None:
+            postep(razem_wszystkie, razem_wszystkie, nazwa)
+        return kat
+    kat.mkdir(parents=True, exist_ok=True)
+    baza = kat.resolve()
+    przed = 0
+    for p in m_wpis.get("pliki") or []:
+        cel = pobieracz._w_srodku(baza, p["cel"])
+        rozm = int(p.get("rozmiar") or 0)
+        cb = ((lambda mam, r, nm, b=przed: postep(b + mam, razem_wszystkie or (b + r), nm))
+              if postep is not None else None)
+        sha = str(p.get("sha256") or "").strip().lower()
+        if _HF_SHA256_RE.fullmatch(sha):
+            try:
+                pobieracz.pobierz(p["url"], cel, sha, rozm or None, nazwa=f"{nazwa}: {p['cel']}",
+                                  pasek=pasek, postep=cb)
+            except pobieracz.BladPobierania as e:
+                raise BladInstalacjiLokalnej("blad_pobierania", str(e), str(e)) from None
+        else:
+            _pobierz_git_blob_hf(p["url"], cel, str(p.get("git_oid") or ""), rozm,
+                                 nazwa=f"{nazwa}: {p['cel']}", postep=cb)
+        przed += rozm or (cel.stat().st_size if cel.is_file() else 0)
+    przenosne.zapisz_atomowo(kat / modele.ZRODLO, modele._opis(nazwa, m_wpis))
+    przenosne.zapisz_atomowo(kat / modele.ZNACZNIK,
+                             json.dumps(_znacznik_mlx(m_wpis), ensure_ascii=False, indent=2) + "\n")
+    return kat
 
 
 def polecenie_serwera(binarka: Path | str, sciezka_modelu: Path | str, parametry: list[str],
@@ -1444,18 +2200,29 @@ def _uruchom_systemd(u: Uklad, argv: list[str], katalog: Path, nazwa_modelu: str
     return kod3 == 0, f"systemd --user ({nazwa})"
 
 
-def _uruchom_proces_w_tle(u: Uklad, argv: list[str], katalog: Path) -> subprocess.Popen:
-    """Uruchamia `llama-server` w tle (Windows bez okna konsoli, POSIX w nowej sesji), dziennik w `<stan>/logs`."""
+def _uruchom_proces_w_tle(u: Uklad, argv: list[str], katalog: Path, *,
+                          silnik: str = "llama", log_plik: Path | None = None) -> subprocess.Popen:
+    """Uruchamia serwer lokalny (`llama-server` albo `mlx_lm server`) w tle, z dziennikiem w `<stan>/logs`."""
     logi = u.stan / "logs"
     logi.mkdir(parents=True, exist_ok=True)
-    # gdy polecenie samo ma `--log-file`, stdout/stderr kierujemy do osobnego pliku błędów startu, bez dublowania linii
-    nazwa_logu = "llama-server.err.log" if "--log-file" in argv else "llama-server.log"
-    log_plik = open(logi / nazwa_logu, "ab")
+    if log_plik is not None:
+        cel_logu = Path(log_plik)
+        cel_logu.parent.mkdir(parents=True, exist_ok=True)
+    elif silnik == "mlx":
+        cel_logu = sciezka_logu_serwera(u, silnik="mlx")
+    else:
+        # gdy polecenie samo ma `--log-file`, stdout/stderr kierujemy do osobnego pliku błędów startu, bez dublowania linii
+        cel_logu = logi / ("llama-server.err.log" if "--log-file" in argv else "llama-server.log")
+    uchwyt_logu = open(cel_logu, "ab")
     env = dict(os.environ)
-    if sys.platform.startswith("linux"):
+    if silnik == "mlx":
+        env["HF_HOME"] = str(u.cache / "hf")
+        env["HF_HUB_OFFLINE"] = "1"
+        env["PYTHONUNBUFFERED"] = "1"
+    elif sys.platform.startswith("linux"):
         env["LD_LIBRARY_PATH"] = str(katalog) + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
     kw: dict[str, Any] = {"cwd": str(katalog), "env": env, "stdin": subprocess.DEVNULL,
-                          "stdout": log_plik, "stderr": log_plik}
+                          "stdout": uchwyt_logu, "stderr": uchwyt_logu}
     if os.name == "nt":
         kw["creationflags"] = (getattr(subprocess, "CREATE_NO_WINDOW", 0)
                                | getattr(subprocess, "DETACHED_PROCESS", 0)
@@ -1465,12 +2232,13 @@ def _uruchom_proces_w_tle(u: Uklad, argv: list[str], katalog: Path) -> subproces
     try:
         return subprocess.Popen(argv, **kw)
     except OSError as e:
-        log_plik.close()
+        uchwyt_logu.close()
         if blad_inteligentnej_kontroli(exc=e):
             raise BladInstalacjiLokalnej("smart_app_control", KOMUNIKAT_SMART_APP_CONTROL_PL,
                                          KOMUNIKAT_SMART_APP_CONTROL_EN) from None
-        raise BladInstalacjiLokalnej("start_serwera", f"Nie udało się uruchomić llama-server: {e}",
-                                     f"Could not start llama-server: {e}") from None
+        nazwa_s = "mlx_lm" if silnik == "mlx" else "llama-server"
+        raise BladInstalacjiLokalnej("start_serwera", f"Nie udało się uruchomić {nazwa_s}: {e}",
+                                     f"Could not start {nazwa_s}: {e}") from None
 
 
 def _czekaj_na_serwer(adres: str, proc: subprocess.Popen | None = None, *, limit_s: float = 90.0,
@@ -1538,26 +2306,32 @@ def _procesy_na_porcie(port: int = PORT) -> list[tuple[int, str]]:
     return sorted(set(wynik))
 
 
-def zatrzymaj_poprzedni_serwer(u: Uklad, *, limit_s: float = 30.0) -> None:
+def zatrzymaj_poprzedni_serwer(u: Uklad, *, limit_s: float = 30.0, port: int | None = None) -> None:
     """Zwalnia port usługi przed startem nowego serwera: wyłącza zapisaną usługę (nadzorca zatrzymuje swoją w sekundę,
-    systemd na polecenie), a `llama-server`, który potem jeszcze trzyma port (uruchomiony przez wcześniejszą
-    instalację), kończy. Cudzego programu na porcie nie rusza."""
+    systemd na polecenie), a `llama-server` albo `mlx_lm`, który potem jeszcze trzyma port, kończy.
+    Cudzego programu na porcie nie rusza."""
     stan = wczytaj_stan_uslugi(u)
+    silnik_pop = str(stan.get("silnik") or "llama")
     if stan.get("wlaczony"):
         zapisz_stan_uslugi(u, {**stan, "wlaczony": False})
     if sys.platform == "linux" and shutil.which("systemctl"):
         _wykonaj_cicho(["systemctl", "--user", "stop", _nazwa_jednostki_systemd(u)], timeout=LIMIT_STOPU_SERWERA + 5)
+    port_cel = int(port if port is not None else (stan.get("port") or PORT))
     start = time.monotonic()
-    while not _port_wolny():
+    while not _port_wolny(HOST, port_cel):
         minelo = time.monotonic() - start
         if minelo >= 2.0:                                    # nadzorca miał czas zatrzymać swoją usługę
-            procesy = _procesy_na_porcie()
-            obce = [n for _pid, n in procesy if "llama" not in n.lower()]
+            procesy = _procesy_na_porcie(port_cel)
+            if silnik_pop == "mlx":
+                dozwolone = lambda n: any(w in n.lower() for w in ("python", "mlx", "llama"))
+            else:
+                dozwolone = lambda n: "llama" in n.lower()
+            obce = [n for _pid, n in procesy if not dozwolone(n)]
             if obce:
                 raise BladInstalacjiLokalnej(
-                    "port_zajety", f"Port {PORT} na tym komputerze zajmuje inny program ({obce[0]}). Zamknij go i "
+                    "port_zajety", f"Port {port_cel} na tym komputerze zajmuje inny program ({obce[0]}). Zamknij go i "
                     "zainstaluj model jeszcze raz.",
-                    f"Port {PORT} on this computer is used by another program ({obce[0]}). Close it and install the "
+                    f"Port {port_cel} on this computer is used by another program ({obce[0]}). Close it and install the "
                     "model again.")
             for pid, _n in procesy:
                 try:
@@ -1566,8 +2340,8 @@ def zatrzymaj_poprzedni_serwer(u: Uklad, *, limit_s: float = 30.0) -> None:
                     pass
         if minelo >= limit_s:
             raise BladInstalacjiLokalnej(
-                "port_zajety", f"Port {PORT} na tym komputerze jest zajęty i nie udało się go zwolnić.",
-                f"Port {PORT} on this computer is busy and could not be freed.")
+                "port_zajety", f"Port {port_cel} na tym komputerze jest zajęty i nie udało się go zwolnić.",
+                f"Port {port_cel} on this computer is busy and could not be freed.")
         time.sleep(0.5)
 
 
@@ -1625,8 +2399,14 @@ def _czytaj_log_od(sciezka: Path | None, offset: int = 0, maks_bajtow: int = 512
 
 
 def migawka_logow_serwera(u: Uklad, log_plik: Path | None = None) -> dict[Path, int]:
-    """Bieżące pozycje bajtowe plików dziennika `llama-server` (przed startem) do wykrycia błędów od tego startu."""
-    kandydaci = [log_plik, sciezka_logu_serwera(u), u.stan / "logs" / "llama-server.err.log", u.logi / "llama.log"]
+    """Bieżące pozycje bajtowe plików dziennika serwera (przed startem) do wykrycia błędów od tego startu."""
+    kandydaci = [
+        log_plik,
+        sciezka_logu_serwera(u, silnik="llama"),
+        sciezka_logu_serwera(u, silnik="mlx"),
+        u.stan / "logs" / "llama-server.err.log",
+        u.logi / "llama.log",
+    ]
     wynik: dict[Path, int] = {}
     for p in kandydaci:
         if p is not None and p not in wynik:
@@ -1661,15 +2441,17 @@ def sprawdz_odpowiedz_serwera(
     timeout: float = LIMIT_PROBY_ODPOWIEDZI_S,
     proc: subprocess.Popen | None = None,
     logi_od: dict[Path, int] | None = None,
+    max_tokens: int = 1,
 ) -> dict[str, Any]:
-    """Sprawdza, czy uruchomiony serwer naprawdę generuje odpowiedź (`POST /v1/chat/completions`, `max_tokens: 1`,
-    wiadomość „ok”) i czy w dzienniku od tego startu nie ma błędów pamięci ani uszkodzonego backendu GPU.
+    """Sprawdza, czy uruchomiony serwer naprawdę generuje odpowiedź (`POST /v1/chat/completions`, wiadomość „ok”)
+    i czy w dzienniku od tego startu nie ma błędów pamięci ani uszkodzonego backendu GPU. Akceptuje odpowiedź modelu
+    myślącego z `message.content: null` i niepustym `message.reasoning` / `reasoning_content`.
     Błąd pamięci albo `Compute error` podnosi `BladInstalacjiLokalnej("za_malo_pamieci", ...)`."""
     url = adres.rstrip("/") + "/chat/completions"
     cialo = json.dumps({
         "model": model or "local",
         "messages": [{"role": "user", "content": "ok"}],
-        "max_tokens": 1,
+        "max_tokens": max(1, int(max_tokens)),
         "stream": False,
     }).encode("utf-8")
     koniec = time.monotonic() + max(1.0, float(timeout))
@@ -1760,9 +2542,24 @@ def sprawdz_odpowiedz_serwera(
         if not isinstance(dane, dict) or not isinstance(dane.get("choices"), list) or not dane["choices"]:
             raise BladInstalacjiLokalnej(
                 "serwer_blad",
-                "llama-server nie zwrócił odpowiedzi na próbnej wiadomości.",
-                "llama-server returned no choices on the test message.",
+                "Serwer modelu nie zwrócił odpowiedzi na próbnej wiadomości.",
+                "The model server returned no choices on the test message.",
             )
+        wybor0 = dane["choices"][0]
+        if isinstance(wybor0, dict) and isinstance(wybor0.get("message"), dict):
+            wiad = wybor0["message"]
+            ma_tresc = bool(
+                wiad.get("content")
+                or wiad.get("reasoning")
+                or wiad.get("reasoning_content")
+                or wiad.get("tool_calls")
+            )
+            if not ma_tresc and not wybor0.get("text"):
+                raise BladInstalacjiLokalnej(
+                    "serwer_blad",
+                    "Serwer modelu zwrócił pustą odpowiedź na próbnej wiadomości.",
+                    "The model server returned an empty reply on the test message.",
+                )
         return dane
 
 
@@ -1806,6 +2603,180 @@ def uruchom_z_doborem_okna(u: Uklad, binarka: Path, sciezka_modelu: Path, baza: 
     raise BladInstalacjiLokalnej("start_serwera", "Brak ustawień okna do próby.", "No window settings to try.")
 
 
+def uruchom_z_doborem_okna_mlx(
+    u: Uklad,
+    python_mlx: Path,
+    katalog_modelu: Path,
+    kandydaci: list[dict[str, Any]],
+    *,
+    port: int = PORT_MLX,
+    limit_s: float = 90.0,
+    limit_proby_s: float = 120.0,
+) -> tuple[subprocess.Popen, list[str], dict[str, Any], dict[str, dict]]:
+    """Startuje `mlx_lm server` z kolejnymi ustawieniami KV (`f16` -> `--kv-bits 8` -> `--kv-bits 4`) i sprawdza
+    prawdziwą odpowiedzią (`POST /v1/chat/completions`, `max_tokens=16`, akceptując `content: null` z `reasoning`),
+    bo `mlx_lm` wczytuje wagi leniwie przy pierwszym żądaniu."""
+    log_plik = sciezka_logu_serwera(u, silnik="mlx")
+    log_plik.parent.mkdir(parents=True, exist_ok=True)
+    adres = f"http://{HOST}:{port}/v1"
+    for i, k in enumerate(kandydaci):
+        argv = polecenie_serwera_mlx(python_mlx, katalog_modelu, list(k.get("flagi") or []), host=HOST, port=port)
+        logi_od = migawka_logow_serwera(u, log_plik)
+        proc = _uruchom_proces_w_tle(u, argv, katalog_modelu, silnik="mlx", log_plik=log_plik)
+        try:
+            lista = _czekaj_na_serwer(adres, proc, limit_s=min(limit_s, 45.0))
+            pierwszy = next(iter(lista), str(katalog_modelu.resolve()))
+            sprawdz_odpowiedz_serwera(
+                adres, pierwszy, timeout=max(limit_proby_s, limit_s), proc=proc, logi_od=logi_od, max_tokens=16,
+            )
+            return proc, argv, k, lista
+        except BladInstalacjiLokalnej as e:
+            _zakoncz_proces(proc)
+            if e.kod not in ("serwer_padl", "za_malo_pamieci"):
+                raise
+            for _ in range(25):
+                if _port_wolny(HOST, port):
+                    break
+                time.sleep(0.2)
+            if i == len(kandydaci) - 1:
+                raise BladInstalacjiLokalnej(
+                    "za_malo_pamieci",
+                    f"Model MLX nie uruchomił się w pamięci tego Maca ({k['kontekst']} tokenów). "
+                    "Wybierz mniejszy model albo niższą kwantyzację. Szczegóły w dzienniku mlx-server.log.",
+                    f"The MLX model did not start in this Mac's memory ({k['kontekst']} tokens). "
+                    "Pick a smaller model or lower quantization. Details in mlx-server.log.",
+                ) from None
+    raise BladInstalacjiLokalnej("start_serwera", "Brak ustawień MLX do próby.", "No MLX settings to try.")
+
+
+def _zainstaluj_mlx(
+    u: Uklad,
+    app: Path,
+    plan: dict[str, Any],
+    sprzet: Sprzet,
+    *,
+    domyslny: bool,
+    pasek: bool,
+    zglos: Callable[..., None],
+    uruchom_serwer: bool,
+) -> dict[str, Any]:
+    if not plan.get("mozliwy"):
+        raise BladInstalacjiLokalnej("mlx_tylko_apple_silicon", plan["powod"], plan["powod_en"])
+
+    m_wpis = plan["m_wpis"]
+    mid = str(plan["model"]["id"])
+    nazwa_mod = str(plan["model"]["nazwa"])
+    razem_mod = sum(int(x["rozmiar"]) for x in plan["pliki_modelu"])
+    razem_b = int(plan["pobranie_bajty"]) or razem_mod
+    baza_b = max(0, razem_b - razem_mod)
+
+    zglos("silnik", "Przygotowuję środowisko MLX (mlx-lm)…", "Preparing MLX runtime (mlx-lm)…", 0, razem_b)
+    python_mlx = _zapewnij_venv_mlx(u, app, sprzet, pasek=pasek)
+    zglos("model", f"Pobieram model {nazwa_mod}…", f"Downloading model {nazwa_mod}…", baza_b, razem_b)
+
+    cb_mod = (lambda mam, r, nm, b=baza_b, rz=razem_b, mn=nazwa_mod:
+              zglos("model", f"Pobieram model {mn}…", f"Downloading model {mn}…", b + mam, rz))
+    kat_baza = pobierz_model_mlx(mid, m_wpis, u.jarvo_dane / "models", pasek=pasek, postep=cb_mod)
+    podkat = str(plan["model"].get("podkatalog") or "")
+    kat_modelu = (kat_baza / podkat) if podkat else kat_baza
+    if not (kat_modelu / "config.json").is_file():
+        raise BladInstalacjiLokalnej("brak_pliku_modelu", "Brak pliku config.json modelu MLX.",
+                                     "Missing MLX model config.json file.")
+
+    try:
+        cfg_dysk = json.loads((kat_modelu / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cfg_dysk = {}
+    meta_dysk = metadane_mlx(cfg_dysk) or dict(plan["model"].get("meta") or {})
+    rozm_wag = sum(f.stat().st_size for f in kat_modelu.glob("*.safetensors") if f.is_file())
+    if rozm_wag <= 0:
+        rozm_wag = int(plan["wybrana_kwantyzacja"]["rozmiar_modelu"])
+    kandydaci = kandydaci_okna_mlx(meta_dysk, rozm_wag, sprzet)
+    okno_treningu = int(meta_dysk.get("okno_treningu") or plan["model"].get("okno_treningu") or 0)
+
+    log_plik = sciezka_logu_serwera(u, silnik="mlx")
+    log_plik.parent.mkdir(parents=True, exist_ok=True)
+    port = int(plan.get("port") or PORT_MLX)
+    if uruchom_serwer:
+        zatrzymaj_poprzedni_serwer(u)
+        port = wybierz_wolny_port(PORT_MLX)
+    adres = f"http://{HOST}:{port}/v1"
+
+    stan_u: dict[str, Any] = {
+        "wlaczony": False,
+        "silnik": "mlx",
+        "wersja": WERSJA_MLX_LM,
+        "backend": "mlx",
+        "binarka": str(python_mlx),
+        "katalog": str(kat_modelu),
+        "log_plik": str(log_plik),
+        "argv": polecenie_serwera_mlx(python_mlx, kat_modelu, list(kandydaci[0]["flagi"]), host=HOST, port=port),
+        "host": HOST,
+        "port": port,
+        "adres": adres,
+        "model_id": mid,
+        "model_api_id": str(kat_modelu.resolve()),
+        "nazwa": nazwa_mod,
+        "kontekst": int(kandydaci[0]["kontekst"]),
+        "okno_treningu": okno_treningu,
+        "kv": str(kandydaci[0]["kv"]),
+        "hf": plan["model"].get("repo_id", ""),
+        "kwantyzacja": plan["model"].get("kwantyzacja", ""),
+    }
+
+    lista: dict[str, dict] = {}
+    usluga_opis = "zapisana"
+    if not uruchom_serwer:
+        zapisz_stan_uslugi(u, {**stan_u, "wlaczony": True, "nadzor": "nadzorca"})
+    else:
+        zglos("uruchamianie", f"Uruchamiam {nazwa_mod} (MLX) na porcie {port}…",
+              f"Starting {nazwa_mod} (MLX) on port {port}…", razem_b, razem_b)
+        limit = limit_startu_s(rozm_wag)
+        proc, argv, ustawienie, lista = uruchom_z_doborem_okna_mlx(
+            u, python_mlx, kat_modelu, kandydaci, port=port, limit_s=limit,
+            limit_proby_s=max(LIMIT_PROBY_ODPOWIEDZI_S, limit),
+        )
+        model_api = next(iter(lista), str(kat_modelu.resolve()))
+        stan_u.update({
+            "argv": argv,
+            "kontekst": int(ustawienie["kontekst"]),
+            "kv": str(ustawienie["kv"]),
+            "model_api_id": model_api,
+            "wlaczony": True,
+            "nadzor": "nadzorca",
+        })
+        usluga_opis = "nadzorca"
+        przejmie_nadzorca = _nadzorca_pilnuje_llamy(u)
+        if przejmie_nadzorca:
+            _zakoncz_proces(proc)
+            logi_od_przej = migawka_logow_serwera(u, log_plik)
+            zapisz_stan_uslugi(u, stan_u)
+            lista = _czekaj_na_serwer(adres, None, limit_s=min(limit, 45.0))
+            sprawdz_odpowiedz_serwera(
+                adres, next(iter(lista), model_api),
+                timeout=max(LIMIT_PROBY_ODPOWIEDZI_S, limit), logi_od=logi_od_przej, max_tokens=16,
+            )
+        else:
+            zapisz_stan_uslugi(u, stan_u)
+
+    zglos("podpinanie", "Podpinam model MLX do Jarva…", "Connecting the MLX model to Jarvo…", razem_b, razem_b)
+    domyslny_id = stan_u["model_api_id"]
+    lista = {m: {"context_length": int(stan_u["kontekst"])} for m in (lista or {domyslny_id: {}})}
+    wynik_wlacz = local_ai.wlacz(u, adres, nazwa=nazwa_mod, lista=lista, domyslny=domyslny)
+    zglos("gotowe", f"Gotowe: {nazwa_mod} działa.", f"Ready: {nazwa_mod} is running.", razem_b, razem_b)
+    rm_pl, rm_en = _format_rozmiar(rozm_wag or razem_mod)
+    return {
+        "ok": True, "silnik": "mlx", "format": "mlx", "adres": adres,
+        "model": nazwa_mod, "model_id": next(iter(lista), domyslny_id),
+        "nazwa_pelna": plan["model"].get("nazwa_pelna") or nazwa_mod,
+        "kwantyzacja": plan["model"].get("kwantyzacja", ""),
+        "rozmiar": rozm_wag or razem_mod, "rozmiar_tekst": rm_pl, "rozmiar_tekst_en": rm_en,
+        "kontekst": int(stan_u["kontekst"]), "okno_treningu": okno_treningu,
+        "modele": list(lista), "usluga": usluga_opis, "restart": wynik_wlacz.get("restart"),
+        "domyslny": domyslny, "argv": stan_u["argv"],
+    }
+
+
 def _scal_katalog(zrodlo: Path, cel: Path) -> None:
     """Kopiuje pliki bibliotek (np. `cudart`) obok binarki `llama-server`."""
     for p in zrodlo.rglob("*"):
@@ -1845,6 +2816,11 @@ def zainstaluj(
     sprzet_eff = sprzet or wykryj_sprzet()
     if hf:
         plan = plan_hf(app, hf, sprzet_eff, kwantyzacja=kwantyzacja, u=u, pobierz_json=pobierz_json)
+        if plan.get("silnik") == "mlx":
+            return _zainstaluj_mlx(
+                u, app, plan, sprzet_eff,
+                domyslny=domyslny, pasek=pasek, zglos=zglos, uruchom_serwer=uruchom_serwer,
+            )
         m_wpis = plan["m_wpis"]
     else:
         plan = plan_instalacji(app, sprzet_eff, model_id=model_id, u=u)
@@ -1927,7 +2903,7 @@ def zainstaluj(
 
     mid, sciezka_modelu, sciezka_mmproj, rozm_modelu, baza, kandydaci = przygotuj_model(plan, m_wpis, baza_b, razem_b)
     stan_u: dict[str, Any] = {
-        "wlaczony": False, "wersja": WERSJA_LLAMA, "backend": plan["backend"],
+        "wlaczony": False, "silnik": "llama", "wersja": WERSJA_LLAMA, "backend": plan["backend"],
         "binarka": str(binarka), "katalog": str(binarka.parent), "log_plik": str(log_plik),
         "argv": polecenie_serwera(binarka, sciezka_modelu, [*baza, *kandydaci[0]["flagi"]], alias=mid,
                                   mmproj=sciezka_mmproj, log_plik=log_plik),
@@ -2126,6 +3102,65 @@ def nastepny_lzejszy_kandydat(
     return None
 
 
+def kv_z_argv_mlx(argv: list[str]) -> str:
+    """Typ pamięci KV z polecenia `mlx_lm server` (`--kv-bits 4|8`); bez flagi domyślnie `f16`."""
+    try:
+        bits = int(argv[argv.index("--kv-bits") + 1])
+    except (ValueError, IndexError):
+        return "f16"
+    if bits <= 4:
+        return "q4_0"
+    if bits <= 8:
+        return "q8_0"
+    return "f16"
+
+
+def bez_flag_okna_mlx(parametry: list[str]) -> list[str]:
+    """Polecenie `mlx_lm server` bez flag kwantyzacji KV / kroku prefillu."""
+    wynik, i = [], 0
+    while i < len(parametry):
+        if parametry[i] in _FLAGI_OKNA_MLX:
+            i += 1 + _FLAGI_OKNA_MLX[parametry[i]]
+            continue
+        wynik.append(parametry[i])
+        i += 1
+    return wynik
+
+
+def _prefill_step_z_argv(argv: list[str], domyslny: int = 2048) -> int:
+    try:
+        v = int(argv[argv.index("--prefill-step-size") + 1])
+        return v if v > 0 else domyslny
+    except (ValueError, IndexError):
+        return domyslny
+
+
+def nastepny_lzejszy_kandydat_mlx(
+    argv: list[str],
+    stan: dict[str, Any] | None = None,
+    sprzet: Sprzet | None = None,
+) -> dict[str, Any] | None:
+    """Kolejne, lżejsze ustawienie KV / kroku prefillu / okna dla `mlx_lm server` (nigdy poniżej KONTEKST_MIN)."""
+    stan = stan or {}
+    akt_kv = kv_z_argv_mlx(argv)
+    akt_okno = max(int(stan.get("kontekst") or KONTEKST_MIN), KONTEKST_MIN)
+    akt_step = _prefill_step_z_argv(argv, 2048)
+
+    if akt_kv == "f16":
+        return {"kontekst": akt_okno, "kv": "q8_0", "flagi": ["--prompt-cache-size", "1", "--kv-bits", "8"]}
+    if akt_kv == "q8_0":
+        return {"kontekst": akt_okno, "kv": "q4_0", "flagi": ["--prompt-cache-size", "1", "--kv-bits", "4"]}
+    if akt_okno > KONTEKST_MIN:
+        mniejsze = [o for o in OKNA if o < akt_okno]
+        nowe_okno = mniejsze[0] if mniejsze else KONTEKST_MIN
+        return {"kontekst": nowe_okno, "kv": "q4_0", "flagi": ["--prompt-cache-size", "1", "--kv-bits", "4"]}
+    if akt_step > 512:
+        nowy_step = 1024 if akt_step > 1024 else 512
+        return {"kontekst": akt_okno, "kv": "q4_0",
+                "flagi": ["--prompt-cache-size", "1", "--kv-bits", "4", "--prefill-step-size", str(nowy_step)]}
+    return None
+
+
 def obniz_kandydata_w_stanie(
     u: Uklad,
     *,
@@ -2136,7 +3171,7 @@ def obniz_kandydata_w_stanie(
     cooldown_s: float = COOLDOWN_SAMONAPRAWY_S,
 ) -> dict[str, Any] | None:
     """Obniża ustawienie okna/KV w `<stan>/llama-server.json` do następnego, lżejszego kandydata (z blokadą pętli:
-    najwyżej raz na `cooldown_s`, domyślnie 10 min, chyba że `wymus=True`). Zwraca nowe dane albo None."""
+    najwyżej raz na `cooldown_s`, domyślnie 10 min, chyba że `wymus=True`). Obsługuje zarówno `llama`, jak i `mlx`."""
     d = wczytaj_stan_uslugi(u)
     argv = [str(x) for x in d.get("argv") or []]
     if not argv:
@@ -2145,18 +3180,27 @@ def obniz_kandydata_w_stanie(
     ost = float(d.get("ostatnia_samonaprawa_ts") or 0.0)
     if not wymus and ost > 0.0 and (now - ost) < cooldown_s:
         return None
-    k = nastepny_lzejszy_kandydat(argv, sprzet=sprzet)
-    if k is None:
-        return None
-    log_plik = Path(str(d.get("log_plik") or sciezka_logu_serwera(u)))
-    log_plik.parent.mkdir(parents=True, exist_ok=True)
-    nowe_argv = [*bez_flag_okna(argv), *k["flagi"]]
-    if "--metrics" not in nowe_argv:
-        nowe_argv.append("--metrics")
-    if "-fit" not in nowe_argv and "--fit" not in nowe_argv:
-        nowe_argv += ["-fit", "off"]
-    if "--log-file" not in nowe_argv:
-        nowe_argv += ["--log-file", str(log_plik)]
+    silnik = str(d.get("silnik") or "llama")
+    if silnik == "mlx":
+        k = nastepny_lzejszy_kandydat_mlx(argv, d, sprzet=sprzet)
+        if k is None:
+            return None
+        log_plik = Path(str(d.get("log_plik") or sciezka_logu_serwera(u, silnik="mlx")))
+        log_plik.parent.mkdir(parents=True, exist_ok=True)
+        nowe_argv = [*bez_flag_okna_mlx(argv), *k["flagi"]]
+    else:
+        k = nastepny_lzejszy_kandydat(argv, sprzet=sprzet)
+        if k is None:
+            return None
+        log_plik = Path(str(d.get("log_plik") or sciezka_logu_serwera(u)))
+        log_plik.parent.mkdir(parents=True, exist_ok=True)
+        nowe_argv = [*bez_flag_okna(argv), *k["flagi"]]
+        if "--metrics" not in nowe_argv:
+            nowe_argv.append("--metrics")
+        if "-fit" not in nowe_argv and "--fit" not in nowe_argv:
+            nowe_argv += ["-fit", "off"]
+        if "--log-file" not in nowe_argv:
+            nowe_argv += ["--log-file", str(log_plik)]
     nowy_stan = {
         **d,
         "argv": nowe_argv,
@@ -2167,11 +3211,12 @@ def obniz_kandydata_w_stanie(
         "ostatnia_samonaprawa_powod": str(powod or "")[:200],
     }
     zapisz_stan_uslugi(u, nowy_stan)
-    if d.get("model_id"):
+    klucz_modelu = str(d.get("model_api_id") or d.get("model_id") or "")
+    if klucz_modelu:
         ust = local_ai.ustawienie(u)
         if ust.get("wlaczony"):
             try:
-                local_ai._zapisz(u, ust, {str(d["model_id"]): {"context_length": int(k["kontekst"])}})
+                local_ai._zapisz(u, ust, {klucz_modelu: {"context_length": int(k["kontekst"])}})
             except Exception:
                 pass
     return {"argv": nowe_argv, "kontekst": int(k["kontekst"]), "kv": k["kv"], "kandydat": k, "stan": nowy_stan}
@@ -2192,10 +3237,11 @@ def samonapraw_serwer(
         return None
     stan = zmiana["stan"]
     argv = zmiana["argv"]
+    silnik = str(stan.get("silnik") or "llama")
     binarka = Path(str(stan.get("binarka") or (argv[0] if argv else "")))
     katalog = Path(str(stan.get("katalog") or binarka.parent))
     nazwa = str(stan.get("nazwa") or stan.get("model_id") or "model lokalny")
-    if stan.get("nadzor") == "systemd" and sys.platform == "linux" and shutil.which("systemctl"):
+    if silnik != "mlx" and stan.get("nadzor") == "systemd" and sys.platform == "linux" and shutil.which("systemctl"):
         ok_sd, _opis = _uruchom_systemd(u, argv, katalog, nazwa)
         if ok_sd:
             return {**zmiana, "usluga": "systemd"}
@@ -2209,18 +3255,27 @@ def samonapraw_serwer(
     try:
         zatrzymaj_poprzedni_serwer(u)
         zapisz_stan_uslugi(u, {**stan, "wlaczony": True})
-        _uruchom_proces_w_tle(u, argv, katalog)
+        log_p = Path(str(stan.get("log_plik"))) if stan.get("log_plik") else None
+        _uruchom_proces_w_tle(u, argv, katalog, silnik=silnik, log_plik=log_p)
     except Exception:
         pass
     return {**zmiana, "usluga": "proces"}
 
 
 def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
-    """Polecenie usługi `llama` tuż przed startem przez nadzorcę: {argv, katalog} z `<stan>/llama-server.json`.
-    Instalacja z oknem poniżej KONTEKST_MIN dostaje tu okno dobrane do pamięci (z nim Jarvo przyjmuje model), wpis
-    okna w konfiguracji dostawcy, a jej stary serwer zwalnia port."""
+    """Polecenie usługi `llama` tuż przed startem przez nadzorcę: `{argv, katalog, silnik, env}` z
+    `<stan>/llama-server.json`. Dla `silnik == "mlx"` ustawia `HF_HOME` na katalog cache Jarva, `HF_HUB_OFFLINE=1`
+    i `PYTHONUNBUFFERED=1`; dla `llama` pilnuje okna `>= KONTEKST_MIN`."""
     d = wczytaj_stan_uslugi(u)
     argv = [str(x) for x in d.get("argv") or []]
+    silnik = str(d.get("silnik") or "llama")
+    if silnik == "mlx":
+        return {
+            "argv": argv,
+            "katalog": str(d.get("katalog") or (Path(argv[0]).parent if argv else "")),
+            "silnik": "mlx",
+            "env": {"HF_HOME": str(u.cache / "hf"), "HF_HUB_OFFLINE": "1", "PYTHONUNBUFFERED": "1"},
+        }
     if 0 < okno_z_argv(argv) < KONTEKST_MIN and "-m" in argv:
         model, rozmiar = _rozmiar_modelu_z_argv(argv)
         meta = metadane_gguf(model) if model is not None else {}
@@ -2242,15 +3297,17 @@ def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
             ust = local_ai.ustawienie(u)
             if ust.get("wlaczony"):
                 local_ai._zapisz(u, ust, {str(d["model_id"]): {"context_length": int(k["kontekst"])}})
-    return {"argv": argv, "katalog": str(d.get("katalog") or (Path(argv[0]).parent if argv else ""))}
+    return {"argv": argv, "katalog": str(d.get("katalog") or (Path(argv[0]).parent if argv else "")),
+            "silnik": "llama", "env": {}}
 
 
 def uruchom_zainstalowany(u: Uklad, *, limit_s: float = 90.0,
                           limit_proby_s: float = LIMIT_PROBY_ODPOWIEDZI_S) -> dict[str, Any]:
-    """Uruchamia zapisany w `<stan>/llama-server.json` lokalny serwer modelu (albo restartuje z lżejszym oknem, gdy
-    działający serwer nie przechodzi próbnej odpowiedzi `POST /v1/chat/completions` / ma błąd pamięci w logu)."""
+    """Uruchamia zapisany w `<stan>/llama-server.json` lokalny serwer modelu (`llama` albo `mlx`), albo restartuje z
+    lżejszym oknem/KV, gdy działający serwer nie przechodzi próbnej odpowiedzi `POST /v1/chat/completions`."""
     d = wczytaj_stan_uslugi(u)
     argv = [str(x) for x in d.get("argv") or []]
+    silnik = str(d.get("silnik") or "llama")
     binarka = Path(str(d.get("binarka") or (argv[0] if argv else "")))
     if not argv or not binarka.is_file():
         raise BladInstalacjiLokalnej(
@@ -2260,15 +3317,16 @@ def uruchom_zainstalowany(u: Uklad, *, limit_s: float = 90.0,
         )
     adres = str(d.get("adres") or ADRES)
     nazwa = str(d.get("nazwa") or d.get("model_id") or "model lokalny")
-    log_plik = Path(str(d.get("log_plik") or sciezka_logu_serwera(u)))
+    log_plik = Path(str(d.get("log_plik") or sciezka_logu_serwera(u, silnik=silnik)))
     log_plik.parent.mkdir(parents=True, exist_ok=True)
+    max_tok = 16 if silnik == "mlx" else 1
 
     # jeśli serwer już odpowiada na /v1/models, sprawdź prawdziwą odpowiedzią, czy backend liczy
     juz = local_ai.modele(adres, czas=1.5)
     if juz:
         try:
-            sprawdz_odpowiedz_serwera(adres, next(iter(juz)), timeout=limit_proby_s)
-            return {"ok": True, "juz_dzialal": True, "adres": adres,
+            sprawdz_odpowiedz_serwera(adres, next(iter(juz)), timeout=limit_proby_s, max_tokens=max_tok)
+            return {"ok": True, "juz_dzialal": True, "adres": adres, "silnik": silnik,
                     "model": d.get("nazwa") or d.get("model_id") or next(iter(juz))}
         except BladInstalacjiLokalnej as e:
             if e.kod != "za_malo_pamieci":
@@ -2279,7 +3337,7 @@ def uruchom_zainstalowany(u: Uklad, *, limit_s: float = 90.0,
             argv = [str(x) for x in d.get("argv") or []]
 
     for _proba in range(10):
-        if "--log-file" not in argv:
+        if silnik != "mlx" and "--log-file" not in argv:
             argv = [*argv, "--log-file", str(log_plik)]
         katalog = Path(str(d.get("katalog") or binarka.parent))
         stan_u = {**d, "argv": argv, "log_plik": str(log_plik), "wlaczony": True}
@@ -2287,26 +3345,33 @@ def uruchom_zainstalowany(u: Uklad, *, limit_s: float = 90.0,
         proc: subprocess.Popen | None = None
         usluga_opis = "proces"
         try:
-            if d.get("nadzor") == "systemd" and sys.platform == "linux" and shutil.which("systemctl"):
+            if silnik != "mlx" and d.get("nadzor") == "systemd" and sys.platform == "linux" and shutil.which("systemctl"):
                 ok_sd, opis = _uruchom_systemd(u, argv, katalog, nazwa)
                 if ok_sd:
                     usluga_opis = opis
                     zapisz_stan_uslugi(u, stan_u)
                     lista = _czekaj_na_serwer(adres, None, limit_s=limit_s)
-                    sprawdz_odpowiedz_serwera(adres, next(iter(lista), nazwa), timeout=limit_proby_s, logi_od=logi_od)
-                    return {"ok": True, "juz_dzialal": False, "adres": adres, "model": nazwa, "usluga": usluga_opis}
+                    sprawdz_odpowiedz_serwera(adres, next(iter(lista), nazwa), timeout=limit_proby_s,
+                                              logi_od=logi_od, max_tokens=max_tok)
+                    return {"ok": True, "juz_dzialal": False, "adres": adres, "silnik": silnik,
+                            "model": nazwa, "usluga": usluga_opis}
             if _nadzorca_pilnuje_llamy(u):
                 usluga_opis = "nadzorca"
                 stan_u["nadzor"] = "nadzorca"
                 zapisz_stan_uslugi(u, stan_u)
                 lista = _czekaj_na_serwer(adres, None, limit_s=limit_s)
-                sprawdz_odpowiedz_serwera(adres, next(iter(lista), nazwa), timeout=limit_proby_s, logi_od=logi_od)
-                return {"ok": True, "juz_dzialal": False, "adres": adres, "model": nazwa, "usluga": usluga_opis}
+                sprawdz_odpowiedz_serwera(adres, next(iter(lista), nazwa), timeout=limit_proby_s,
+                                          logi_od=logi_od, max_tokens=max_tok)
+                return {"ok": True, "juz_dzialal": False, "adres": adres, "silnik": silnik,
+                        "model": nazwa, "usluga": usluga_opis}
             zapisz_stan_uslugi(u, stan_u)
-            proc = _uruchom_proces_w_tle(u, argv, katalog)
+            proc = _uruchom_proces_w_tle(u, argv, katalog, silnik=silnik,
+                                         log_plik=log_plik if silnik == "mlx" else None)
             lista = _czekaj_na_serwer(adres, proc, limit_s=limit_s)
-            sprawdz_odpowiedz_serwera(adres, next(iter(lista), nazwa), timeout=limit_proby_s, proc=proc, logi_od=logi_od)
-            return {"ok": True, "juz_dzialal": False, "adres": adres, "model": nazwa, "usluga": usluga_opis}
+            sprawdz_odpowiedz_serwera(adres, next(iter(lista), nazwa), timeout=limit_proby_s, proc=proc,
+                                      logi_od=logi_od, max_tokens=max_tok)
+            return {"ok": True, "juz_dzialal": False, "adres": adres, "silnik": silnik,
+                    "model": nazwa, "usluga": usluga_opis}
         except BladInstalacjiLokalnej as e:
             _zakoncz_proces(proc)
             if usluga_opis != "proces":
@@ -2336,10 +3401,11 @@ def usluga_nadzorcy_gotowa(
     logi_od: dict[Path, int] | None = None,
     sprawdz_odpowiedz: bool = True,
     timeout_proby: float = LIMIT_PROBY_ODPOWIEDZI_S,
+    silnik: str = "llama",
 ) -> tuple[bool, str]:
-    """Sprawdza gotowość usługi `llama` nadzorcy: `(gotowa, blad_pamieci)`.
-    Gdy `sprawdz_odpowiedz=True` (pierwsze sprawdzenie po starcie), wysyła `POST /v1/chat/completions` (`max_tokens: 1`,
-    „ok”) i czyta dzienniki od startu; potem wystarcza `/v1/models` i skan logów."""
+    """Sprawdza gotowość usługi `llama` nadzorcy (`llama-server` albo `mlx_lm`): `(gotowa, blad_pamieci)`.
+    Gdy `sprawdz_odpowiedz=True` (pierwsze sprawdzenie po starcie), wysyła `POST /v1/chat/completions`
+    i czyta dzienniki od startu; potem wystarcza `/v1/models` i skan logów."""
     blad_log = blad_pamieci_w_logach(logi_od)
     if blad_log:
         return False, blad_log
@@ -2349,7 +3415,10 @@ def usluga_nadzorcy_gotowa(
     if not sprawdz_odpowiedz:
         return True, ""
     try:
-        sprawdz_odpowiedz_serwera(adres, next(iter(lista)), timeout=timeout_proby, logi_od=logi_od)
+        sprawdz_odpowiedz_serwera(
+            adres, next(iter(lista)), timeout=timeout_proby, logi_od=logi_od,
+            max_tokens=16 if silnik == "mlx" else 1,
+        )
         return True, ""
     except BladInstalacjiLokalnej as e:
         if e.kod == "za_malo_pamieci":

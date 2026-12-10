@@ -30,8 +30,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
-PORTY = ((8080, "llama-server"), (9931, "llama-server"), (11434, "Ollama"), (1234, "LM Studio"), (8000, "vLLM"),
-         (18080, "llama-swap"))
+PORTY = ((8080, "llama-server"), (8091, "MLX"), (9931, "llama-server"), (11434, "Ollama"), (1234, "LM Studio"),
+         (8000, "vLLM"), (18080, "llama-swap"))
 DOSTAWCA = "local-ai"                    # = jarvo/local_ai.KLUCZ (dostawca Hermesa w providers: profili)
 CZAS_WYKRYCIA_S = 0.5
 PAMIEC_S = 45.0
@@ -132,6 +132,30 @@ def adres_serwera(tekst: str, *, rozwiaz: Callable = socket.getaddrinfo) -> str:
     return urllib.parse.urlunsplit((p.scheme, p.netloc, p.path.rstrip("/") or "/v1", "", ""))
 
 
+def _okno_z_katalogu_mlx(model_id: str) -> int:
+    """Jeśli `model_id` z `/v1/models` serwera MLX to ścieżka lokalnego katalogu z `config.json`, odczytuje
+    `max_position_embeddings` (albo 0, gdy to nie katalog modelu)."""
+    if not model_id or ("\n" in model_id) or ("\0" in model_id):
+        return 0
+    if not (model_id.startswith("/") or (len(model_id) > 2 and model_id[1] == ":")):
+        return 0
+    cfg_p = Path(model_id) / "config.json"
+    if not cfg_p.is_file():
+        return 0
+    try:
+        cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    if not isinstance(cfg, dict):
+        return 0
+    txt = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else cfg
+    for zrodlo in (txt, cfg):
+        n = zrodlo.get("max_position_embeddings") or zrodlo.get("max_sequence_length")
+        if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+            return n
+    return 0
+
+
 def sprawdz(adres: str, klucz: str = "", czas: float = CZAS_SPRAWDZENIA_S) -> dict[str, dict]:
     """Modele serwera z `GET <adres>/models` (kształt jarvo/local_ai.modele: {id: {"context_length": n}}) albo
     BladLokalnego `brak_serwera` / `klucz` / `nie_openai` / `brak_modeli`. Bez przekierowań (adres sprawdzony
@@ -159,6 +183,8 @@ def sprawdz(adres: str, klucz: str = "", czas: float = CZAS_SPRAWDZENIA_S) -> di
             continue
         meta = m.get("meta") if isinstance(m.get("meta"), dict) else {}
         n = m.get("context_length") or m.get("context_window") or meta.get("n_ctx") or meta.get("n_ctx_train")
+        if not (isinstance(n, int) and n > 0):
+            n = _okno_z_katalogu_mlx(m["id"])
         out[m["id"]] = {"context_length": int(n)} if isinstance(n, int) and n > 0 else {}
     if not out:
         raise BladLokalnego("brak_modeli", adres)
@@ -234,14 +260,37 @@ class Lokalne:
         return {"adres": adres, "nazwa": nazwa, "port": port, "modele": list(lista),
                 "okna": {k: v["context_length"] for k, v in lista.items() if v.get("context_length")}}
 
+    def _porty_skanowania(self) -> list[tuple[int, str]]:
+        lista = list(self.porty)
+        if not self.dostepne:
+            return lista
+        try:
+            mod, u, _app = self._modul_instalatora()
+            stan = mod.wczytaj_stan_uslugi(u)
+        except Exception:
+            return lista
+        port_s = int(stan.get("port") or 0)
+        if port_s <= 0:
+            return lista
+        et = "MLX" if stan.get("silnik") == "mlx" else "llama-server"
+        for i, (p, _n) in enumerate(lista):
+            if p == port_s:
+                if stan.get("silnik") == "mlx":
+                    lista[i] = (p, et)
+                return lista
+        lista.insert(0, (port_s, et))
+        return lista
+
     def serwery(self, *, odswiez: bool = False) -> list[dict]:
-        """Serwery odpowiadające teraz: [{adres, nazwa, port, modele, okna}], w kolejności PORTY. Jedno skanowanie
+        """Serwery odpowiadające teraz: [{adres, nazwa, port, modele, okna}], w kolejności PORTY (oraz port
+        zapisanej usługi z `<stan>/llama-server.json`, np. MLX na dynamicznym wolnym porcie). Jedno skanowanie
         naraz; kolejne pytania w ciągu PAMIEC_S dostają ten sam wynik."""
         with self._zamek:
             if not odswiez and self._wynik is not None and time.monotonic() - self._t < self.pamiec_s:
                 return self._wynik
-            with ThreadPoolExecutor(max_workers=max(1, len(self.porty)), thread_name_prefix="jarvo-lokalne") as ex:
-                self._wynik = [s for s in ex.map(self._port, self.porty) if s]
+            porty = self._porty_skanowania()
+            with ThreadPoolExecutor(max_workers=max(1, len(porty)), thread_name_prefix="jarvo-lokalne") as ex:
+                self._wynik = [s for s in ex.map(self._port, porty) if s]
             self._t = time.monotonic()
             return self._wynik
 
@@ -411,7 +460,14 @@ class Lokalne:
         ]
         return {
             "repo_id": info["repo_id"], "org": info["org"], "repo": info["repo"],
-            "rewizja": info["rewizja"], "ma_wizje": bool(info["ma_wizje"]),
+            "rewizja": info["rewizja"],
+            "format": str(info.get("format") or "gguf"),
+            "format_etykieta": str(info.get("format_etykieta") or "GGUF"),
+            "obslugiwany": bool(info.get("obslugiwany", True)),
+            "powod": str(info.get("powod") or ""),
+            "powod_en": str(info.get("powod_en") or ""),
+            "podpowiedz_gguf": str(info.get("podpowiedz_gguf") or ""),
+            "ma_wizje": bool(info["ma_wizje"]),
             "moe": bool(info["moe"]), "sprzet": info["sprzet"],
             "sprzet_etykieta": info["sprzet_etykieta"],
             "kwantyzacje": kwanty, "domyslna": info["domyslna"],

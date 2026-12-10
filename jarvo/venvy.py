@@ -59,7 +59,7 @@ ZAMKI_CACHE = (ZAMEK, "hermes.lock")
 ZMIENNE = {"narzedzia": "JARVO_TOOLS_PYTHON", "ocr": "JARVO_OCR_PYTHON", "claude-seo": "CLAUDE_SEO_PYTHON",
            "cad": "JARVO_CAD_PYTHON", "manimgx": "JARVO_MANIMGX_PYTHON", "rembg": "JARVO_REMBG_PYTHON",
            "mgaudio": "JARVO_MGAUDIO_PYTHON", "lemo-wake": "JARVO_LEMO_WAKE_PYTHON",
-           "docling": "JARVO_DOCLING_PYTHON"}
+           "docling": "JARVO_DOCLING_PYTHON", "mlx-lm": "JARVO_MLX_PYTHON"}
 W_PATH = ("narzedzia",)                  # programy tego venvu w PATH procesów floty (jak /opt/jarvo/venv/bin)
 CZAS_UV = 3600                           # s na jedno polecenie uv (pierwsza instalacja pobiera 150–400 MB kół)
 CZAS_SPRZATANIA = 120                    # s na `uv cache clean` (czeka, gdy cache trzyma inny proces uv)

@@ -2278,6 +2278,22 @@
    },
    "venv_mb": 353
   },
+  "mlx-lm": {
+   "python": "python312",
+   "lock": "infra/python/natywne/mlx-lm.lock",
+   "sha256": "3847f24ada4a92e5901cc916e9b86374c196530a2e5607c2889cc84d576dc0f3",
+   "paczek": 42,
+   "kiedy": "przy-uzyciu",
+   "bez": [],
+   "pobranie_mb": {
+    "windows-x64": 120,
+    "windows-arm64": 120,
+    "macos-arm64": 120,
+    "linux-x64": 120,
+    "linux-arm64": 120
+   },
+   "venv_mb": 341
+  },
   "narzedzia": {
    "python": "python312",
    "lock": "infra/python/natywne/narzedzia.lock",

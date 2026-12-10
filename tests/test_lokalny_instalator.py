@@ -1,10 +1,12 @@
 """Testy instalacji jednym kliknięciem modelu lokalnego, doboru sprzętu, usług i wykrywania serwerów (bez pobierania GB)."""
 from __future__ import annotations
 
+import hashlib
 import http.server
 import json
 import os
 import pathlib
+import shlex
 import socketserver
 import struct
 import sys
@@ -1120,3 +1122,337 @@ def test_a2_uruchom_zainstalowany_naprawia_serwer_z_compute_error_i_hf_spada_na_
     assert pobrane_kwanty == ["MiniCPM5-Q4_K_M.gguf", "MiniCPM5-IQ3_XXS.gguf"]
     assert proby_hf == ["MiniCPM5-Q4_K_M.gguf", "MiniCPM5-IQ3_XXS.gguf"]
     assert w2["ok"] is True and w2["kwantyzacja"] == "IQ3_XXS" and "gotowe" in etapy_postepu
+
+
+# ----------------------------------------------------------------------------------------------- Zadanie B: MLX (Apple Silicon)
+
+_QWEN3_8B_MLX_CONFIG = {
+    "architectures": ["Qwen3ForCausalLM"],
+    "head_dim": 128,
+    "hidden_size": 4096,
+    "max_position_embeddings": 40960,
+    "model_type": "qwen3",
+    "num_attention_heads": 32,
+    "num_hidden_layers": 36,
+    "num_key_value_heads": 8,
+    "quantization": {"group_size": 64, "bits": 4},
+    "torch_dtype": "bfloat16",
+}
+
+
+def _git_oid_bajtow(dane: bytes) -> str:
+    h = hashlib.sha1()
+    h.update(f"blob {len(dane)}\0".encode("ascii"))
+    h.update(dane)
+    return h.hexdigest()
+
+
+def _wpis_hf_git(sciezka: str, rozmiar: int, oid: str = "a" * 40) -> dict:
+    return {"type": "file", "path": sciezka, "size": rozmiar, "oid": oid}
+
+
+def test_mlx_rozpoznanie_rozmiar_i_limit_apple_z_a2():
+    """Punkt 1 (Zadanie B): rozpoznanie repo MLX (`config.json` + `*.safetensors`), rozmiar = suma wag,
+    KV z `config.json` (`head_dim` albo `hidden_size/num_attention_heads`) i limit GPU Apple z A2."""
+    # parsuj_link_hf akceptuje repo MLX oraz linki do config.json i .safetensors
+    s_repo = LI.parsuj_link_hf("https://huggingface.co/mlx-community/Qwen3-8B-4bit")
+    assert (s_repo.org, s_repo.repo) == ("mlx-community", "Qwen3-8B-4bit")
+    s_cfg = LI.parsuj_link_hf("https://huggingface.co/mlx-community/Qwen3-8B-4bit/blob/main/config.json")
+    assert s_cfg.plik == "config.json"
+    s_st = LI.parsuj_link_hf("https://huggingface.co/mlx-community/Qwen3-8B-4bit/resolve/main/model.safetensors")
+    assert s_st.plik == "model.safetensors"
+
+    drzewo = [
+        _wpis_hf_git("README.md", 857),
+        _wpis_hf_git(".gitattributes", 1570),
+        _wpis_hf_git("config.json", 939),
+        _wpis_hf_git("tokenizer_config.json", 9706),
+        _wpis_hf_git("model.safetensors.index.json", 64065),
+        _wpis_hf("tokenizer.json", 11_422_654, _SHA_B),
+        _wpis_hf("model.safetensors", 4_607_835_174, _SHA_A),
+    ]
+
+    def atrapa_hf(url: str):
+        if "/tree/" in url:
+            return drzewo
+        if url.endswith("/config.json"):
+            return _QWEN3_8B_MLX_CONFIG
+        return {}
+
+    mac16 = LI.Sprzet("macos", "arm64", "macos-arm64", 16.0, "apple", "Apple Silicon", 10.7)
+    info = LI.sprawdz_hf("https://huggingface.co/mlx-community/Qwen3-8B-4bit", sprzet=mac16, pobierz_json=atrapa_hf)
+    assert info["format"] == "mlx" and info["format_etykieta"] == "MLX (Apple Silicon)"
+    assert info["obslugiwany"] is True and info["powod"] == ""
+    assert len(info["kwantyzacje"]) == 1  # jedno repo MLX = jeden wariant, bez zgadywania
+    w0 = info["kwantyzacje"][0]
+    assert w0["kwantyzacja"] == "4bit"
+    assert w0["rozmiar"] == 4_607_835_174  # rozmiar = suma plików wag
+    assert w0["miesci_sie"] is True and w0["tryb"] == "gpu"
+
+    plan = LI.plan_hf(REPO, "https://huggingface.co/mlx-community/Qwen3-8B-4bit", sprzet=mac16, pobierz_json=atrapa_hf)
+    assert plan["mozliwy"] is True and plan["silnik"] == "mlx" and plan["format"] == "mlx"
+    assert plan["venv"] == "mlx-lm"
+    assert plan["model"]["kontekst"] == LI.KONTEKST_MIN and plan["model"]["okno_treningu"] == 40960
+    assert "--kv-bits" in plan["parametry"]
+
+    # bez `head_dim`: fallback do `hidden_size // num_attention_heads`
+    meta_bez_hd = LI.metadane_mlx({
+        "num_hidden_layers": 32, "hidden_size": 4096, "num_attention_heads": 32,
+        "num_key_value_heads": 8, "max_position_embeddings": 131072, "model_type": "llama",
+    })
+    assert meta_bez_hd["wymiar_klucza"] == 128 and meta_bez_hd["okno_treningu"] == 131072
+
+    # zbyt ciężkie wagi MLX (12 GB) nie mieszczą się w limicie 10,67 GiB na M1 16 GB
+    drzewo_duze = [_wpis_hf_git("config.json", 939), _wpis_hf("model.safetensors", 12_800_000_000, _SHA_A)]
+    info_duze = LI.sprawdz_hf(
+        "mlx-community/Qwen3-32B-4bit", sprzet=mac16,
+        pobierz_json=lambda u: drzewo_duze if "/tree/" in u else _QWEN3_8B_MLX_CONFIG,
+    )
+    assert info_duze["kwantyzacje"][0]["miesci_sie"] is False and info_duze["kwantyzacje"][0]["tryb"] == "za_duzy"
+
+    # zwykłe repo PyTorch (bez quantization, bez mlx w nazwie i bez tagu mlx) nie jest uznawane za MLX
+    cfg_pt = {k: v for k, v in _QWEN3_8B_MLX_CONFIG.items() if k != "quantization"}
+    with pytest.raises(LI.BladInstalacjiLokalnej) as exc_pt:
+        LI.sprawdz_hf(
+            "Qwen/Qwen3-8B", sprzet=mac16,
+            pobierz_json=lambda u: drzewo if "/tree/" in u else (cfg_pt if u.endswith("config.json") else {"tags": ["transformers"]}),
+        )
+    assert exc_pt.value.kod == "hf_brak_gguf"
+
+    # repo MLX z kilkoma podkatalogami kwantyzacji: pokazuje oba warianty
+    drzewo_multi = [
+        _wpis_hf_git("4bit/config.json", 900),
+        _wpis_hf("4bit/model.safetensors", 4_200_000_000, _SHA_A),
+        _wpis_hf_git("8bit/config.json", 900),
+        _wpis_hf("8bit/model.safetensors", 8_200_000_000, _SHA_B),
+    ]
+    info_multi = LI.sprawdz_hf(
+        "mlx-community/Test-Multi", sprzet=mac16,
+        pobierz_json=lambda u: drzewo_multi if "/tree/" in u else {
+            **_QWEN3_8B_MLX_CONFIG, "quantization": {"group_size": 64, "bits": 8 if "/8bit/" in u else 4},
+        },
+    )
+    assert [k["kwantyzacja"] for k in info_multi["kwantyzacje"]] == ["4bit", "8bit"]
+
+
+def test_mlx_na_nie_apple_silicon_mowi_wprost_i_podpowiada_gguf(tmp_path):
+    """Punkt 1 (Zadanie B): na Linux/Windows/Intel plan wprost mówi, że MLX działa tylko na Apple Silicon,
+    i podpowiada wersję GGUF; `zainstaluj` odmawia z jasnym kodem."""
+    drzewo = [_wpis_hf_git("config.json", 939), _wpis_hf("model.safetensors", 4_607_835_174, _SHA_A)]
+    atrapa = lambda u: drzewo if "/tree/" in u else _QWEN3_8B_MLX_CONFIG
+    for sprz in (
+        LI.Sprzet("linux", "x64", "linux-x64", 32.0, "nvidia", "RTX 4070", 12.0),
+        LI.Sprzet("windows", "x64", "windows-x64", 16.0, "brak"),
+        LI.Sprzet("macos", "x64", "macos-x64", 16.0, "brak"),
+    ):
+        info = LI.sprawdz_hf("https://huggingface.co/mlx-community/Qwen3-8B-4bit", sprzet=sprz, pobierz_json=atrapa)
+        assert info["format"] == "mlx" and info["obslugiwany"] is False
+        assert "Apple Silicon" in info["powod"] and "GGUF" in info["powod"] and "Qwen3-8B-GGUF" in info["powod"]
+        assert "—" not in info["powod"] and "–" not in info["powod"]
+
+        plan = LI.plan_hf(REPO, "https://huggingface.co/mlx-community/Qwen3-8B-4bit", sprzet=sprz, pobierz_json=atrapa)
+        assert plan["mozliwy"] is False and "Apple Silicon" in plan["powod"] and "GGUF" in plan["powod"]
+
+    u = _uklad(tmp_path / "lin")
+    with pytest.raises(LI.BladInstalacjiLokalnej) as exc:
+        LI.zainstaluj(
+            u, REPO, sprzet=LI.Sprzet("linux", "x64", "linux-x64", 32.0, "brak"),
+            hf="mlx-community/Qwen3-8B-4bit", pasek=False, pobierz_json=atrapa,
+        )
+    assert exc.value.kod == "mlx_tylko_apple_silicon"
+
+
+def test_mlx_sprawdz_odpowiedz_reasoning_i_samonaprawa(tmp_path, monkeypatch):
+    """Punkt 3 (Zadanie B): `sprawdz_odpowiedz_serwera` akceptuje `content: null` + `reasoning` modelu myślącego,
+    odrzuca całkiem pustą odpowiedź; samonaprawa MLX schodzi po `--kv-bits` i kroku prefillu bez flag llama.cpp."""
+    odpowiedzi = [
+        {"choices": [{"message": {"role": "assistant", "content": None, "reasoning": "Hm, ok."}}]},
+        {"choices": [{"message": {"role": "assistant", "content": None, "reasoning": None}}]},
+    ]
+    zadania = []
+
+    class _H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            ln = int(self.headers.get("Content-Length") or 0)
+            zadania.append(json.loads(self.rfile.read(ln).decode()))
+            odp = odpowiedzi.pop(0)
+            cialo = json.dumps(odp).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(cialo)))
+            self.end_headers()
+            self.wfile.write(cialo)
+
+        def log_message(self, *_a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _H)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        adres = f"http://127.0.0.1:{port}/v1"
+        res = LI.sprawdz_odpowiedz_serwera(adres, "mlx-model", timeout=5.0, max_tokens=16)
+        assert res["choices"][0]["message"]["reasoning"] == "Hm, ok."
+        assert zadania[0]["max_tokens"] == 16
+        with pytest.raises(LI.BladInstalacjiLokalnej) as exc_pusta:
+            LI.sprawdz_odpowiedz_serwera(adres, "mlx-model", timeout=5.0, max_tokens=16)
+        assert exc_pusta.value.kod == "serwer_blad"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # samonaprawa MLX w `<stan>/llama-server.json`: f16 -> --kv-bits 8 -> --kv-bits 4 -> prefill 1024 -> 512
+    u = _uklad(tmp_path / "mlx_fix")
+    py_mlx = tmp_path / "venv" / "bin" / "python"
+    py_mlx.parent.mkdir(parents=True)
+    py_mlx.write_text("#!/bin/sh\n", encoding="utf-8")
+    kat_m = u.jarvo_dane / "models" / "hf" / "mlx-community--Qwen3-8B-4bit"
+    kat_m.mkdir(parents=True)
+    argv0 = LI.polecenie_serwera_mlx(py_mlx, kat_m, ["--prompt-cache-size", "1"], port=8091)
+    LI.zapisz_stan_uslugi(u, {
+        "wlaczony": True, "silnik": "mlx", "backend": "mlx", "binarka": str(py_mlx), "katalog": str(kat_m),
+        "argv": argv0, "host": LI.HOST, "port": 8091, "adres": "http://127.0.0.1:8091/v1",
+        "model_id": "Qwen3-8B-4bit", "model_api_id": str(kat_m.resolve()), "kontekst": LI.KONTEKST_MIN, "kv": "f16",
+    })
+    z1 = LI.obniz_kandydata_w_stanie(u, powod="Insufficient Memory", wymus=True)
+    assert z1 is not None and z1["kv"] == "q8_0" and "--kv-bits" in z1["argv"] and "8" in z1["argv"]
+    assert "--metrics" not in z1["argv"] and "-fit" not in z1["argv"] and "--log-file" not in z1["argv"]
+    z2 = LI.obniz_kandydata_w_stanie(u, powod="Insufficient Memory", wymus=True)
+    assert z2 is not None and z2["kv"] == "q4_0" and "4" in z2["argv"]
+    z3 = LI.obniz_kandydata_w_stanie(u, powod="Insufficient Memory", wymus=True)
+    assert z3 is not None and "--prefill-step-size" in z3["argv"] and "1024" in z3["argv"]
+    z4 = LI.obniz_kandydata_w_stanie(u, powod="Insufficient Memory", wymus=True)
+    assert z4 is not None and "512" in z4["argv"]
+    assert LI.obniz_kandydata_w_stanie(u, powod="Insufficient Memory", wymus=True) is None
+
+    # przygotuj_usluge dla MLX daje HF_HOME Jarva i HF_HUB_OFFLINE=1
+    przyg = LI.przygotuj_usluge(u)
+    assert przyg["silnik"] == "mlx" and przyg["env"]["HF_HOME"] == str(u.cache / "hf")
+    assert przyg["env"]["HF_HUB_OFFLINE"] == "1" and przyg["env"]["PYTHONUNBUFFERED"] == "1"
+
+
+def test_mlx_pelna_instalacja_pobranie_usluga_i_podpiecie(tmp_path, monkeypatch):
+    """Punkty 2-4 (Zadanie B): pełna instalacja MLX z lokalnego serwera plików (sha256 dla LFS, git-oid dla config.json)
+    do `<dane>/jarvo/models/hf/<org>--<repo>`, wspólny venv `mlx-lm`, zapis `<stan>/llama-server.json` z `silnik: mlx`,
+    prawdziwy proces HTTP serwera i podpięcie dostawcy `local-ai`."""
+    waga_bytes = b"SAFETENSORS-MOCK-WEIGHTS" * 1024
+    waga_sha = hashlib.sha256(waga_bytes).hexdigest()
+    cfg_bytes = json.dumps(_QWEN3_8B_MLX_CONFIG).encode("utf-8")
+    cfg_oid = _git_oid_bajtow(cfg_bytes)
+    tok_bytes = json.dumps({"tokenizer_class": "Qwen2Tokenizer"}).encode("utf-8")
+    tok_oid = _git_oid_bajtow(tok_bytes)
+    pliki_serwer = {
+        "/model.safetensors": waga_bytes,
+        "/config.json": cfg_bytes,
+        "/tokenizer_config.json": tok_bytes,
+    }
+
+    class _PlikiH(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            dane = pliki_serwer.get(self.path)
+            if dane is None:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(dane)))
+            self.end_headers()
+            self.wfile.write(dane)
+
+        def log_message(self, *_a):
+            pass
+
+    fsrv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _PlikiH)
+    fport = fsrv.server_address[1]
+    threading.Thread(target=fsrv.serve_forever, daemon=True).start()
+
+    # prawdziwy lekki proces Pythona udający `python -u -m mlx_lm server --model ... --host ... --port ...`
+    fake_py = tmp_path / "mlx_venv" / "bin" / "python"
+    fake_py.parent.mkdir(parents=True)
+    skrypt_srv = tmp_path / "fake_mlx_server.py"
+    skrypt_srv.write_text(
+        "import http.server, json, pathlib, sys\n"
+        "args = sys.argv[1:]\n"
+        "model = pathlib.Path(args[args.index('--model') + 1]).resolve()\n"
+        "host = args[args.index('--host') + 1]\n"
+        "port = int(args[args.index('--port') + 1])\n"
+        "class H(http.server.BaseHTTPRequestHandler):\n"
+        "    def do_GET(self):\n"
+        "        if self.path == '/v1/models':\n"
+        "            b = json.dumps({'object': 'list', 'data': [{'id': str(model), 'object': 'model'}]}).encode()\n"
+        "            self.send_response(200); self.send_header('Content-Type', 'application/json')\n"
+        "            self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)\n"
+        "        else:\n"
+        "            self.send_response(404); self.end_headers()\n"
+        "    def do_POST(self):\n"
+        "        ln = int(self.headers.get('Content-Length') or 0); self.rfile.read(ln)\n"
+        "        print('INFO - Prompt processing progress: 24/25', file=sys.stderr, flush=True)\n"
+        "        b = json.dumps({'choices': [{'message': {'role': 'assistant', 'content': None, 'reasoning': 'ok'}}]}).encode()\n"
+        "        self.send_response(200); self.send_header('Content-Type', 'application/json')\n"
+        "        self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)\n"
+        "    def log_message(self, *_a): pass\n"
+        "print(f'INFO - Starting httpd at {host} on port {port}...', file=sys.stderr, flush=True)\n"
+        "http.server.ThreadingHTTPServer((host, port), H).serve_forever()\n",
+        encoding="utf-8",
+    )
+    fake_py.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(skrypt_srv))} \"$@\"\n", encoding="utf-8")
+    fake_py.chmod(0o755)
+
+    u = _uklad(tmp_path / "jarvo_mlx")
+    drzewo = [
+        _wpis_hf("model.safetensors", len(waga_bytes), waga_sha),
+        _wpis_hf_git("config.json", len(cfg_bytes), cfg_oid),
+        _wpis_hf_git("tokenizer_config.json", len(tok_bytes), tok_oid),
+    ]
+    monkeypatch.setattr(LI, "_url_pliku_hf", lambda _s, sc: f"http://127.0.0.1:{fport}/{sc}")
+    monkeypatch.setattr(LI, "_zapewnij_venv_mlx", lambda *_a, **_k: fake_py)
+    monkeypatch.setattr(LI, "_nadzorca_pilnuje_llamy", lambda _u: False)
+    podpiete = {}
+    monkeypatch.setattr(LI.local_ai, "wlacz", lambda _u, adres, **kw: (podpiete.update({"adres": adres, **kw}) or {"restart": ("bez_zmian", "")}))
+
+    postepy = []
+    mac16 = LI.Sprzet("macos", "arm64", "macos-arm64", 16.0, "apple", "Apple Silicon", 10.7)
+    try:
+        wynik = LI.zainstaluj(
+            u, REPO, sprzet=mac16, hf="https://huggingface.co/mlx-community/Qwen3-8B-4bit",
+            domyslny=True, pasek=False, uruchom_serwer=True,
+            pobierz_json=lambda url: drzewo if "/tree/" in url else _QWEN3_8B_MLX_CONFIG,
+            postep=lambda ev: postepy.append(ev),
+        )
+        assert wynik["ok"] is True and wynik["silnik"] == "mlx" and wynik["kontekst"] == LI.KONTEKST_MIN
+        kat_mod = u.jarvo_dane / "models" / "hf" / "mlx-community--Qwen3-8B-4bit"
+        assert (kat_mod / "model.safetensors").read_bytes() == waga_bytes
+        assert (kat_mod / "config.json").is_file() and (kat_mod / LI.modele.ZNACZNIK).is_file()
+        assert LI._model_mlx_gotowy(kat_mod, {"rewizja": "main", "pliki": [
+            {"cel": "model.safetensors", "sha256": waga_sha, "rozmiar": len(waga_bytes)},
+            {"cel": "config.json", "git_oid": cfg_oid, "rozmiar": len(cfg_bytes)},
+            {"cel": "tokenizer_config.json", "git_oid": tok_oid, "rozmiar": len(tok_bytes)},
+        ]}) is True
+
+        stan_u = LI.wczytaj_stan_uslugi(u)
+        assert stan_u["silnik"] == "mlx" and stan_u["wlaczony"] is True
+        assert "-m" in stan_u["argv"] and "mlx_lm" in stan_u["argv"] and "server" in stan_u["argv"]
+        assert str(kat_mod) in stan_u["argv"]
+        assert podpiete["adres"] == stan_u["adres"] and podpiete["domyslny"] is True
+        assert podpiete["lista"][str(kat_mod.resolve())]["context_length"] == LI.KONTEKST_MIN
+        assert any(ev["etap"] == "model" and ev["pobrano"] > 0 for ev in postepy)
+        assert postepy[-1]["etap"] == "gotowe"
+
+        # sprawdź też wykrywanie serwera MLX w `hq/plugin/lokalne.py` (port na liście, `/v1/models` bez pól llama.cpp)
+        from hq.plugin import lokalne as lok_mod
+        assert any(p == 8091 and n == "MLX" for p, n in lok_mod.PORTY)
+        odp_mod = lok_mod.sprawdz(stan_u["adres"])
+        assert str(kat_mod.resolve()) in odp_mod
+        assert odp_mod[str(kat_mod.resolve())]["context_length"] == 40960
+        lok = lok_mod.Lokalne(
+            porty=((stan_u["port"], "MLX"),),
+            instalator=lambda: (LI, u, REPO),
+        )
+        wyk = lok.serwery(odswiez=True)
+        assert len(wyk) == 1 and wyk[0]["nazwa"] == "MLX" and str(kat_mod.resolve()) in wyk[0]["modele"]
+    finally:
+        # posprzątaj proces pomocniczy z portu MLX i serwer plików
+        LI.zatrzymaj_poprzedni_serwer(u, limit_s=5.0)
+        fsrv.shutdown()
+        fsrv.server_close()

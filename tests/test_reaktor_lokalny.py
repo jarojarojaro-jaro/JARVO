@@ -219,3 +219,89 @@ def test_a2_reaktor_stara_instalacja_bez_log_file_i_stan_bledu_backendu(tmp_path
     odczyt2 = reaktor2.odczyt()
     assert odczyt2["ok"] is True and odczyt2["llm"]["phase"] == "error"
     assert "Insufficient Memory" in odczyt2["llm"]["error"] or "command buffer" in odczyt2["llm"]["error"]
+
+
+def test_reaktor_mlx_bez_slots_prefill_decode_i_statystyki(tmp_path):
+    """Punkt 5 (Zadanie B): REACTOR dla serwera MLX bez `/slots`, faza i postęp z `Prompt processing progress: a/b`,
+    przejście do generowania, statystyki z `/v1/chat/completions` oraz wykrywanie błędu Metal."""
+    stan = tmp_path / "stan"
+    logi = tmp_path / "logi"
+    stan.mkdir()
+    logi.mkdir()
+    log_mlx = stan / "logs" / "mlx-server.log"
+    log_mlx.parent.mkdir(parents=True)
+    log_mlx.write_text(
+        "2026-12-10 22:00:00,100 - INFO - Starting httpd at 127.0.0.1 on port 8091...\n",
+        encoding="utf-8",
+    )
+    py_fake = tmp_path / "python"
+    py_fake.write_text("#!/bin/sh\n", encoding="utf-8")
+    (stan / "llama-server.json").write_text(json.dumps({
+        "wlaczony": True,
+        "silnik": "mlx",
+        "backend": "mlx",
+        "binarka": str(py_fake),
+        "argv": [str(py_fake), "-u", "-m", "mlx_lm", "server", "--model", "/models/qwen", "--port", "8091"],
+        "host": "127.0.0.1",
+        "port": 8091,
+        "adres": "http://127.0.0.1:8091/v1",
+        "log_plik": str(log_mlx),
+        "model_id": "Qwen3-8B-4bit",
+        "nazwa": "Qwen3-8B-4bit",
+    }), encoding="utf-8")
+
+    sciezki_http = []
+
+    def fake_http(_host, _port, sciezka, _timeout):
+        sciezki_http.append(sciezka)
+        if sciezka == "/v1/models":
+            return 200, {"object": "list", "data": [{"id": "/models/qwen", "object": "model"}]}
+        return 404, None
+
+    t = [100.0]
+    r = RL.ReaktorLokalny(stan_dir=stan, logi_dir=logi, http_get=fake_http, zegar=lambda: t[0], min_odstep=0.0)
+    o0 = r.odczyt()
+    assert o0["ok"] is True and o0["llm"]["backend"] == "mlx-lm" and o0["llm"]["phase"] == "idle"
+    assert "/slots" not in sciezki_http and "/v1/models" in sciezki_http
+
+    # prefill z postępem (2048/24576 -> 4096/24576 w 2 s = 1024 tok/s)
+    t[0] = 101.0
+    with open(log_mlx, "a", encoding="utf-8") as f:
+        f.write("2026-12-10 22:00:05,000 - INFO - Prompt Cache: 0 sequences, 0.00 GB\n")
+        f.write("2026-12-10 22:00:07,000 - INFO - Prompt processing progress: 2048/24576\n")
+    o1 = r.odczyt()
+    assert o1["llm"]["phase"] == "prefill"
+    assert o1["llm"]["prefill_n"] == 2048 and o1["llm"]["prefill_total"] == 24576
+    assert o1["llm"]["pp"] == 1024.0 and o1["llm"]["eta"] == 22.0
+
+    t[0] = 103.0
+    with open(log_mlx, "a", encoding="utf-8") as f:
+        f.write("2026-12-10 22:00:09,000 - INFO - Prompt processing progress: 4096/24576\n")
+    o2 = r.odczyt()
+    assert o2["llm"]["phase"] == "prefill" and o2["llm"]["prefill_n"] == 4096 and o2["llm"]["pp"] == 1024.0
+
+    # linia 24/25 dokładnie jak z Maca właściciela (krótki prompt, bez daty)
+    t[0] = 104.0
+    with open(log_mlx, "a", encoding="utf-8") as f:
+        f.write("INFO - Prompt processing progress: 24/25\n")
+    o3 = r.odczyt()
+    assert o3["llm"]["phase"] == "prefill" and o3["llm"]["prefill_n"] == 24 and o3["llm"]["prefill_total"] == 25
+
+    # po 2 s bez kolejnych linii prefill (24/25 = ostatni token) przechodzi w decode
+    t[0] = 106.0
+    o4 = r.odczyt()
+    assert o4["llm"]["phase"] == "decode"
+
+    # statystyki z `/v1/chat/completions` uzupełniają last_eval i wracają do idle
+    t[0] = 109.0
+    r.zglos_odpowiedz(prompt_tokens=24576, completion_tokens=120, czas_s=3.0)
+    o5 = r.odczyt()
+    assert o5["llm"]["phase"] == "idle" and o5["llm"]["last_eval"] == 40.0 and o5["llm"]["n_gen"] == 120
+
+    # awaria wątku generowania MLX / brak pamięci Metal -> faza error
+    t[0] = 110.0
+    with open(log_mlx, "a", encoding="utf-8") as f:
+        f.write("2026-12-10 22:00:20,000 - ERROR - mlx_lm.server generation thread died: Insufficient Memory\n")
+    o6 = r.odczyt()
+    assert o6["llm"]["phase"] == "error" and "Insufficient Memory" in o6["llm"]["error"]
+    assert "/slots" not in sciezki_http

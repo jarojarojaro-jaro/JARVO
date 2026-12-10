@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Na Macu z Apple Silicon link Hugging Face obsługuje też modele MLX (`mlx-community/*`, `config.json` + `*.safetensors`): sprawdza pamięć z limitu GPU Apple, buduje wspólne środowisko `mlx-lm`, pobiera wagi z paskiem postępu i uruchamia serwer MLX z podpięciem do Jarva i REACTOR-em.
 - Start lokalnego `llama-server` weryfikuje prawdziwa odpowiedź (`POST /v1/chat/completions`, `max_tokens: 1`) i skan logu, więc błędy pamięci GPU (`Insufficient Memory`, `Compute error`) schodzą na lżejsze okno/KV, kwantyzację albo model.
 - Na Apple Silicon budżet liczy się z limitu GPU macOS (`iogpu.wired_limit_mb`, 2/3 RAM do 36 GB, 3/4 powyżej) i buforów obliczeń; serwer w błędzie backendu sam się naprawia raz na 10 min, a rozmowa i REACTOR pokazują błąd z przyciskiem „Uruchom model”.
 - Instalacja lokalnego modelu jednym kliknięciem dobiera model i kwantyzację pamięci KV (`f16`, `q8_0`, `q4_0` także na CPU z `-fa on` i `-fit off`) pod okno co najmniej 65 536 tokenów, a przy braku pamięci automatycznie przechodzi na mniejszy model katalogowy (`qwen3-1-7b`).

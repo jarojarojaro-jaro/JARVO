@@ -11,6 +11,7 @@ lock zmieniony bez `python scripts/natywne.py generuj` nie przejdzie `scripts/na
 | `claude-seo.lock` | `claude-seo` (Python 3.12) | `wejscia/claude-seo.in` (requirements.txt claude-seo `e77e783`), `wejscia/claude-seo.ograniczenia` |
 | `rembg.lock`, `mgaudio.lock`, `lemo-wake.lock` | dodatki (Python 3.12) | `wejscia/<venv>.in` |
 | `docling-cpu.lock` | dodatek `docling` (Python 3.12) | `wejscia/docling-cpu.in`, z `--torch-backend cpu` |
+| `mlx-lm.lock` | `mlx-lm` (Python 3.12, przy użyciu, Apple Silicon) | `wejscia/mlx-lm.in` (`mlx-lm==0.32.2`) |
 | `../requirements-ocr.txt`, `../requirements-cad.txt`, `../requirements-manimgx.txt` | `ocr`, `cad` (3.12), `manimgx` (3.13) | locki obrazu bez zmian; `wejscia/ocr.in`, `cad.in`, `manimgx.in` z `ocr.wyklucz` i `cad.wyklucz` odtwarzają je co do linii i sumy, gdy `-o` wskazuje istniejący lock (uv zostawia przypięte wersje) |
 
 `wejscia/py312/pyproject.toml` i `wejscia/py313/pyproject.toml` mają `required-environments` dla czterech platform

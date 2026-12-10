@@ -1663,6 +1663,13 @@ venvy:
     rola: "PDF/DOCX → Markdown: docling 2.126.0 z torch 2.14.1 CPU"
     torch_backend: cpu
     pobranie_mb: {windows-x64: 339, windows-arm64: 335, macos-arm64: 317, linux-x64: 430, linux-arm64: 367}
+  mlx-lm:
+    python: python312
+    lock: infra/python/natywne/mlx-lm.lock
+    kiedy: przy-uzyciu
+    rola: "serwer modeli MLX na Apple Silicon (macOS arm64): mlx-lm 0.32.2, mlx 0.32.5, mlx-metal 0.32.5"
+    pobranie_mb: {windows-x64: 120, windows-arm64: 120, macos-arm64: 120, linux-x64: 120, linux-arm64: 120}  # instalowany tylko na macos-arm64
+    venv_mb: 341
 
 # Lekka instalacja (JARVO_LEKKA=1, docs/INSTALER.md „Lekka instalacja”): na małym komputerze (np. Raspberry Pi z kartą
 # microSD) tylko rdzeń: Hermes z venvem (przypięcie wyżej), Python 3.13, uv, git, Node.js dla frontu panelu, ripgrep, jq,

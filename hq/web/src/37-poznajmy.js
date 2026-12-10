@@ -56,7 +56,7 @@ Object.assign(SLOWNIK.pl, {
   "poz.lokalny_eta_hm": "zostało ok. {h} godz. {m} min",
   "poz.hf_etykieta": "Link do modelu (Hugging Face)",
   "poz.hf_przyklad": "np. Qwen/Qwen3-8B-GGUF albo link z huggingface.co",
-  "poz.hf_podpowiedz": "Adres repo, link do pliku .gguf albo autor/repo:Q4_K_M.",
+  "poz.hf_podpowiedz": "Adres repo (GGUF albo MLX), link do pliku .gguf albo autor/repo:Q4_K_M.",
   "poz.hf_sprawdz": "Sprawdź", "poz.hf_lista": "Kwantyzacje modelu", "poz.hf_wizja": "z wizją",
   "poz.hf_pobierz": "Pobierz {kwant} ({rozmiar})",
   "poz.hf_za_duzy": "Ten wariant może nie zmieścić się w pamięci tego komputera.",
@@ -116,7 +116,7 @@ Object.assign(SLOWNIK.en, {
   "poz.lokalny_eta_hm": "about {h} h {m} min left",
   "poz.hf_etykieta": "Model link (Hugging Face)",
   "poz.hf_przyklad": "e.g. Qwen/Qwen3-8B-GGUF or huggingface.co link",
-  "poz.hf_podpowiedz": "Repo URL, .gguf file link, or owner/repo:Q4_K_M.",
+  "poz.hf_podpowiedz": "Repo URL (GGUF or MLX), .gguf file link, or owner/repo:Q4_K_M.",
   "poz.hf_sprawdz": "Check", "poz.hf_lista": "Model quantizations", "poz.hf_wizja": "vision",
   "poz.hf_pobierz": "Download {kwant} ({rozmiar})",
   "poz.hf_za_duzy": "This quantization may not fit in this computer's memory.",
@@ -579,11 +579,16 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
     ${!hfDane && !hfBlad && html`<p class="j-mozg-o">${T("poz.hf_podpowiedz")}</p>`}
     ${hfBlad && html`<p class="j-poz-blad" role="alert" data-hf-blad="">${mozgLokalnyJednoZdanie(hfBlad)}</p>`}
     ${hfDane && html`<div class="j-mozg-hf-wynik" data-hf-wynik="">
-      <div class="j-mozg-hf-nagl"><b>${hfDane.repo_id}</b>${hfDane.ma_wizje && html`<span class="j-mozg-hf-tag">${T("poz.hf_wizja")}</span>`}</div>
+      <div class="j-mozg-hf-nagl"><b>${hfDane.repo_id}</b>${(hfDane.format === "mlx" || hfDane.format_etykieta)
+        && html`<span class="j-mozg-hf-tag" data-hf-format=${hfDane.format || ""}>${hfDane.format === "mlx"
+          ? (hfDane.format_etykieta || "MLX (Apple Silicon)") : hfDane.format_etykieta}</span>`}${hfDane.ma_wizje
+        && html`<span class="j-mozg-hf-tag">${T("poz.hf_wizja")}</span>`}</div>
+      ${hfDane.obslugiwany === false && html`<p class="j-poz-blad" role="alert" data-hf-nieobslugiwany="">${
+        isPL() ? hfDane.powod : (hfDane.powod_en || hfDane.powod)}</p>`}
       <ul class="j-mozg-hf-lista" role="radiogroup" aria-label=${T("poz.hf_lista")} data-hf-lista="">
         ${(hfDane.kwantyzacje || []).map((k) => {
           const wybr = wybKwant && wybKwant.id === k.id;
-          const stanKlasa = k.tryb === "za_duzy" ? "is-blad" : k.z_zapasem ? "is-ok" : "is-uwaga";
+          const stanKlasa = (k.tryb === "za_duzy" || k.tryb === "nieobslugiwany") ? "is-blad" : k.z_zapasem ? "is-ok" : "is-uwaga";
           return html`<li key=${k.id}><button type="button" role="radio" aria-checked=${wybr} data-hf-kwant=${k.id}
             class=${cx("j-mozg-hf-poz", wybr && "is-wybrany", !k.miesci_sie && "is-za-duzy")}
             onClick=${() => setHfWybrana(k.id)}>
@@ -593,8 +598,8 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
           </button></li>`;
         })}
       </ul>
-      ${wybKwant && !wybKwant.miesci_sie && html`<p class="j-mozg-o" data-hf-uwaga="">${T("poz.hf_za_duzy")}</p>`}
-      ${wybKwant && html`<div class="j-poz-akcje"><button type="button" class="j-btn j-btn-glowny" data-pobierz-hf="" onClick=${pobierzHf}>
+      ${hfDane.obslugiwany !== false && wybKwant && !wybKwant.miesci_sie && html`<p class="j-mozg-o" data-hf-uwaga="">${T("poz.hf_za_duzy")}</p>`}
+      ${hfDane.obslugiwany !== false && wybKwant && html`<div class="j-poz-akcje"><button type="button" class="j-btn j-btn-glowny" data-pobierz-hf="" onClick=${pobierzHf}>
         ${T("poz.hf_pobierz", { kwant: wybKwant.kwantyzacja, rozmiar: isPL() ? wybKwant.rozmiar_tekst : wybKwant.rozmiar_tekst_en })}<${Ikona} n="right" r=${16}/></button></div>`}
     </div>`}
   </div>`;

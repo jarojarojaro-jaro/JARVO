@@ -69,14 +69,20 @@ def wpis(d: dict, lista: dict[str, dict] | None = None) -> dict:
 
 def model_zapasowy(u: Uklad, d: dict, lista: dict[str, dict] | None = None) -> str:
     """Model Local AI do listy zapasowych Hermesa: pierwszy z `lista`, zapamiętany w ustawieniu (`model`) albo nazwa
-    z polecenia zainstalowanego serwera (`--alias` w `<stan>/llama-server.json`); pusty, gdy nie wiadomo."""
+    z polecenia zainstalowanego serwera (`--alias`, `model_api_id` albo `--model` w `<stan>/llama-server.json`);
+    pusty, gdy nie wiadomo."""
     if lista:
         return next(iter(lista))
     if d.get("model"):
         return str(d["model"])
-    argv = (srodowisko.wczytaj_json(u.stan / "llama-server.json") or {}).get("argv")
+    stan_u = srodowisko.wczytaj_json(u.stan / "llama-server.json") or {}
+    argv = stan_u.get("argv")
     if isinstance(argv, list) and "--alias" in argv[:-1]:
         return str(argv[argv.index("--alias") + 1])
+    if stan_u.get("model_api_id"):
+        return str(stan_u["model_api_id"])
+    if isinstance(argv, list) and "--model" in argv[:-1]:
+        return str(argv[argv.index("--model") + 1])
     return ""
 
 
@@ -206,7 +212,9 @@ def polecenie_zainstaluj(u: Uklad, a, _reszta, _ot) -> int:
             print(f"  pakiet: {p['nazwa']} {p['wersja']} ({p['rozmiar'] / 1e6:.0f} MB)")
         for f in plan["pliki_modelu"]:
             r_pl, _ = lokalny_instalator._format_rozmiar(int(f["rozmiar"]))
-            print(f"  model:  {f['cel']} ({r_pl}, sha256 {f['sha256'][:12]}...)")
+            suma = (f.get("sha256") or f.get("git_oid") or "")[:12]
+            etyk = "sha256" if f.get("sha256") else "oid"
+            print(f"  model:  {f['cel']} ({r_pl}, {etyk} {suma}...)")
         if hf and plan.get("hf"):
             wyb_id = plan["wybrana_kwantyzacja"]["id"]
             print("  kwantyzacje:")

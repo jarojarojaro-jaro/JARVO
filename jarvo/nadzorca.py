@@ -1332,14 +1332,17 @@ def usluga_llama(u: Uklad, env: dict[str, str]) -> Usluga | None:
         stan_sondy["zweryfikowany"] = False
         stan_sondy["blad_pamieci"] = ""
         env_l = dict(env)
-        if LINUX:
+        env_l.update({str(k): str(v) for k, v in (d.get("env") or {}).items()})
+        if LINUX and d.get("silnik") != "mlx":
             env_l["LD_LIBRARY_PATH"] = d["katalog"] + (":" + env_l["LD_LIBRARY_PATH"] if env_l.get("LD_LIBRARY_PATH") else "")
         return {"argv": d["argv"], "cwd": d["katalog"], "env": env_l}
 
     def gotowa() -> bool:
-        adres = str(lokalny_instalator.wczytaj_stan_uslugi(u).get("adres") or lokalny_instalator.ADRES)
+        stan_u = lokalny_instalator.wczytaj_stan_uslugi(u)
+        adres = str(stan_u.get("adres") or lokalny_instalator.ADRES)
+        silnik = str(stan_u.get("silnik") or "llama")
         ok, blad = lokalny_instalator.usluga_nadzorcy_gotowa(
-            adres, logi_od=stan_sondy["logi_od"], sprawdz_odpowiedz=not stan_sondy["zweryfikowany"],
+            adres, logi_od=stan_sondy["logi_od"], sprawdz_odpowiedz=not stan_sondy["zweryfikowany"], silnik=silnik,
         )
         if ok:
             stan_sondy["zweryfikowany"] = True

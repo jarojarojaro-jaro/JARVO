@@ -60,7 +60,7 @@ function mlEtapIndeks(inst) {
   if (etap === "silnik" || etap === "start") return 0;
   if (etap === "pobieranie") {
     const op = String((inst && (inst.opis || inst.opis_en)) || "").toLowerCase();
-    return /(llama|silnik|engine|cudart)/.test(op) ? 0 : 1;
+    return /(llama|silnik|engine|cudart|mlx)/.test(op) ? 0 : 1;
   }
   return 0;
 }
@@ -314,8 +314,8 @@ function ModelLokalny({ onWroc = null, onZapisano = null, onRozmawiaj = null }) 
                 ${stan && stan.trwa === s.adres ? html`<${Spinner}/>` : null}${L("Dodaj", "Add")}</button>`}
         </li>`;
       })}</ul>`
-      : html`<p class="j-ko-o is-maly">${L("Na standardowych portach (8080, 9931, 11434, 1234, 8000) nic teraz nie odpowiada. Kliknij Pobierz wyżej albo wpisz adres serwera niżej.",
-        "Nothing answers on standard ports (8080, 9931, 11434, 1234, 8000) right now. Click Download above or enter a server address below.")}</p>`}
+      : html`<p class="j-ko-o is-maly">${L("Na standardowych portach (8080, 8091, 9931, 11434, 1234, 8000) nic teraz nie odpowiada. Kliknij Pobierz wyżej albo wpisz adres serwera niżej.",
+        "Nothing answers on standard ports (8080, 8091, 9931, 11434, 1234, 8000) right now. Click Download above or enter a server address below.")}</p>`}
   </div>`;
 
   return html`<form class="j-ko j-ml" onSubmit=${wyslij} autocomplete="off" data-model-lokalny="">
@@ -349,15 +349,20 @@ function ModelLokalny({ onWroc = null, onZapisano = null, onRozmawiaj = null }) 
                   <button type="button" class="j-btn" data-hf-sprawdz="" disabled=${!hfLink.trim() || hfLaduje} onClick=${sprawdzHf}>
                     ${hfLaduje ? html`<${Spinner}/>` : null}${L("Sprawdź", "Check")}</button>
                 </div></label>
-              ${!hfDane && !hfBlad && html`<p class="j-ko-o is-maly">${L("Adres repo, link do pliku .gguf albo autor/repo:Q4_K_M.",
-                "Repo URL, .gguf file link, or owner/repo:Q4_K_M.")}</p>`}
+              ${!hfDane && !hfBlad && html`<p class="j-ko-o is-maly">${L("Adres repo (GGUF albo MLX), link do pliku .gguf albo autor/repo:Q4_K_M.",
+                "Repo URL (GGUF or MLX), .gguf file link, or owner/repo:Q4_K_M.")}</p>`}
               ${hfBlad && html`<p class="j-ko-w is-blad" role="alert" data-hf-blad="">${mlJednoZdanie(hfBlad)}</p>`}
               ${hfDane && html`<div class="j-ml-hf-wynik" data-hf-wynik="">
-                <div class="j-ml-hf-nagl"><b>${hfDane.repo_id}</b>${hfDane.ma_wizje && html`<span class="j-ml-hf-tag">${L("z wizją", "vision")}</span>`}</div>
+                <div class="j-ml-hf-nagl"><b>${hfDane.repo_id}</b>${(hfDane.format === "mlx" || hfDane.format_etykieta)
+                  && html`<span class="j-ml-hf-tag" data-hf-format=${hfDane.format || ""}>${hfDane.format === "mlx"
+                    ? (hfDane.format_etykieta || "MLX (Apple Silicon)") : hfDane.format_etykieta}</span>`}${hfDane.ma_wizje
+                  && html`<span class="j-ml-hf-tag">${L("z wizją", "vision")}</span>`}</div>
+                ${hfDane.obslugiwany === false && html`<p class="j-ko-w is-blad" role="alert" data-hf-nieobslugiwany="">${
+                  isPL() ? hfDane.powod : (hfDane.powod_en || hfDane.powod)}</p>`}
                 <ul class="j-ml-hf-lista" role="radiogroup" aria-label=${L("Kwantyzacje modelu", "Model quantizations")} data-hf-lista="">
                   ${(hfDane.kwantyzacje || []).map((k) => {
                     const wybr = wybKwant && wybKwant.id === k.id;
-                    const stanKlasa = k.tryb === "za_duzy" ? "is-blad" : k.z_zapasem ? "is-ok" : "is-uwaga";
+                    const stanKlasa = (k.tryb === "za_duzy" || k.tryb === "nieobslugiwany") ? "is-blad" : k.z_zapasem ? "is-ok" : "is-uwaga";
                     return html`<li key=${k.id}><button type="button" role="radio" aria-checked=${wybr} data-hf-kwant=${k.id}
                       class=${cx("j-ml-hf-poz", wybr && "is-wybrany", !k.miesci_sie && "is-za-duzy")}
                       onClick=${() => setHfWybrana(k.id)}>
@@ -367,10 +372,10 @@ function ModelLokalny({ onWroc = null, onZapisano = null, onRozmawiaj = null }) 
                     </button></li>`;
                   })}
                 </ul>
-                ${wybKwant && !wybKwant.miesci_sie && html`<p class="j-ko-o is-maly" data-hf-uwaga="">${L(
+                ${hfDane.obslugiwany !== false && wybKwant && !wybKwant.miesci_sie && html`<p class="j-ko-o is-maly" data-hf-uwaga="">${L(
                   "Ten wariant może nie zmieścić się w pamięci tego komputera.",
                   "This quantization may not fit in this computer's memory.")}</p>`}
-                ${wybKwant && html`<button type="button" class="j-wk-btn j-ko-btn" data-pobierz-hf="" onClick=${zainstalujHf}>
+                ${hfDane.obslugiwany !== false && wybKwant && html`<button type="button" class="j-wk-btn j-ko-btn" data-pobierz-hf="" onClick=${zainstalujHf}>
                   ${L(`Pobierz ${wybKwant.kwantyzacja} (${wybKwant.rozmiar_tekst})`,
                     `Download ${wybKwant.kwantyzacja} (${wybKwant.rozmiar_tekst_en})`)}</button>`}
               </div>`}

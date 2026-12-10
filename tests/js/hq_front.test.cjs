@@ -2512,4 +2512,67 @@ test("Pierwsze spotkanie (37-poznajmy.js): MozgLokalny po gotowe wywołuje gotow
   eq(ctx.P.kwestiePoznania("mozg", { start: true, model: false }, 9), ["Mam mózg. Zaczynam pierwszą sesję."]);
 });
 
+test("Model lokalny (33-model-lokalny.js): link HF w formacie MLX (Apple Silicon) i blokada na innym systemie", () => {
+  const zrodlo = fs.readFileSync(path.join(SRC, "33-model-lokalny.js"), "utf8");
+  const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
+  const znajdzAtr = (lista, atr) => lista.find((x) => x.s.includes(atr));
+  const klikAtr = (lista, atr) => { const w = znajdzAtr(lista, atr); assert.ok(w, `brak ${atr}`); const fn = w.v.find((v) => typeof v === "function"); assert.ok(fn, `brak handlera ${atr}`); return fn(); };
+  let stany = [], refs = [], efekty = [], idx = 0, ridx = 0;
+  let hfOdp = {
+    repo_id: "mlx-community/Qwen3-8B-4bit",
+    format: "mlx", format_etykieta: "MLX (Apple Silicon)", obslugiwany: true, powod: "", powod_en: "",
+    ma_wizje: false, domyslna: "4bit", wybrana: "4bit",
+    kwantyzacje: [{ id: "4bit", kwantyzacja: "4bit", rozmiar: 4607835174, rozmiar_tekst: "4,6 GB", rozmiar_tekst_en: "4.6 GB", czesci: 1, miesci_sie: true, z_zapasem: true, tryb: "gpu", pamiec_tekst: "Mieści się", pamiec_tekst_en: "Fits" }],
+  };
+  const ctx = vm.createContext({
+    React: {}, Zasoby: { daj() {} }, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
+    isPL: () => true, L: (pl) => pl,
+    useState: (v) => { const k = idx++; if (!(k in stany)) stany[k] = typeof v === "function" ? v() : v; return [stany[k], (nv) => { stany[k] = typeof nv === "function" ? nv(stany[k]) : nv; }]; },
+    useRef: (v) => { const k = ridx++; if (!(k in refs)) refs[k] = { current: v }; return refs[k]; },
+    useEffect: (f, d) => { efekty.push([f, d]); },
+    Ikona: () => null, Spinner: () => null, Chip: () => null, akcje: {},
+    zadanie: (_m, u) => {
+      if (u.startsWith("/app/lokalne/plan")) return Promise.resolve({ mozliwy: true, serwery: [], instalacja: { trwa: false, etap: "" } });
+      if (u.startsWith("/app/lokalne/hf")) return Promise.resolve(hfOdp);
+      return Promise.resolve({ instalacja: { trwa: true, etap: "silnik", procent: 0 } });
+    },
+    Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
+  });
+  vm.runInContext(zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
+  const rysuj = () => { idx = 0; ridx = 0; efekty = []; return drzewo(ctx.ML.ModelLokalny({})); };
+  ASYNC.push((async () => {
+    rysuj();
+    await efekty[0][0]();
+    let w = rysuj();
+    // wpisz link MLX i kliknij Sprawdź (pole i przycisk są w tym samym szablonie html)
+    const pole = znajdzAtr(w, "data-hf-link=");
+    assert.ok(pole);
+    const fns = pole.v.filter((v) => typeof v === "function");
+    fns[0]({ currentTarget: { value: "https://huggingface.co/mlx-community/Qwen3-8B-4bit" } });
+    w = rysuj();
+    const fns2 = znajdzAtr(w, "data-hf-sprawdz=").v.filter((v) => typeof v === "function");
+    await fns2[fns2.length - 1]();
+    w = rysuj();
+    const fmt = znajdzAtr(w, "data-hf-format=");
+    assert.ok(fmt && fmt.v.includes("MLX (Apple Silicon)"), "pokazuje etykietę MLX (Apple Silicon)");
+    const poz = w.filter((x) => x.s.includes("data-hf-kwant="));
+    assert.strictEqual(poz.length, 1, "dla pojedynczego repo MLX pokazuje jeden wariant bez zgadywania");
+    assert.ok(znajdzAtr(w, "data-pobierz-hf="), "na Apple Silicon pokazuje przycisk Pobierz");
+    assert.ok(!znajdzAtr(w, "data-hf-nieobslugiwany="));
+
+    // inny komputer (Linux/Windows): pokazuje powód i chowa przycisk Pobierz
+    hfOdp = {
+      ...hfOdp, obslugiwany: false,
+      powod: "Modele MLX działają tylko na Macu z Apple Silicon (M1-M4). Na tym komputerze użyj wersji GGUF.",
+      kwantyzacje: [{ ...hfOdp.kwantyzacje[0], miesci_sie: false, z_zapasem: false, tryb: "nieobslugiwany", pamiec_tekst: "Tylko Mac Apple Silicon" }],
+    };
+    const fns3 = znajdzAtr(w, "data-hf-sprawdz=").v.filter((v) => typeof v === "function");
+    await fns3[fns3.length - 1]();
+    w = rysuj();
+    const nie = znajdzAtr(w, "data-hf-nieobslugiwany=");
+    assert.ok(nie && nie.v.some((v) => String(v).includes("Apple Silicon") && String(v).includes("GGUF")));
+    assert.ok(!znajdzAtr(w, "data-pobierz-hf="), "na innym systemie chowa przycisk Pobierz dla MLX");
+  })());
+});
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

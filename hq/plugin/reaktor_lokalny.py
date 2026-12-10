@@ -10,6 +10,7 @@ polami `lokalny: true` oraz `llm.prefill_total` (szacowana pełna długość pro
 """
 from __future__ import annotations
 
+import datetime
 import http.client
 import json
 import os
@@ -31,9 +32,29 @@ _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 HIST_MAKS = 120
 _BLAD_BACKENDU_RE = re.compile(
     rb"insufficient memory|kiogpucommandbuffercallbackerroroutofmemory|command buffer[^\r\n]*failed|"
-    rb"backend is in error state|compute error|failed to allocate|out of memory",
+    rb"backend is in error state|compute error|failed to allocate|out of memory|"
+    rb"mlx_lm\.server generation thread died|metal[^\r\n]*memory|memory limit",
     re.I,
 )
+_MLX_PP_RE = re.compile(rb"Prompt processing progress:\s*(\d+)\s*/\s*(\d+)")
+_MLX_TS_RE = re.compile(rb"^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:[,.](\d{1,6}))?")
+_MLX_GEN_RE = re.compile(rb"Generation:\s*(\d+)\s*tokens?,\s*([0-9]+(?:\.[0-9]+)?)\s*tokens[- ]per[- ]sec", re.I)
+_MLX_PROMPT_RE = re.compile(rb"Prompt:\s*(\d+)\s*tokens?,\s*([0-9]+(?:\.[0-9]+)?)\s*tokens[- ]per[- ]sec", re.I)
+
+
+def _czas_z_linii_mlx(ln: bytes) -> float | None:
+    m = _MLX_TS_RE.match(ln.lstrip())
+    if not m:
+        return None
+    try:
+        us = int((m.group(7) or b"0").ljust(6, b"0")[:6])
+        dt = datetime.datetime(
+            int(m.group(1)), int(m.group(2)), int(m.group(3)),
+            int(m.group(4)), int(m.group(5)), int(m.group(6)), us,
+        )
+        return dt.timestamp()
+    except (ValueError, OSError):
+        return None
 
 
 def _r1(v: float | int | None, n: int = 1) -> float | None:
@@ -124,6 +145,13 @@ class LlamaLog:
         self.sl_prefill_n: int | None = None
         self.sl_prefill_total: int | None = None
         self.sl_prefill_progress: float | None = None
+        # MLX (`mlx_lm server`, bez `/slots`)
+        self.mlx_mode = False
+        self._mlx_pp_first: tuple[int, float] | None = None
+        self._mlx_pp_prev: tuple[int, float] | None = None
+        self._mlx_total: int | None = None
+        self._mlx_decode_t0 = 0.0
+        self._mlx_last_ev_ts = 0.0
 
     def ustaw_sciezke(self, sciezka: Path | str | None) -> None:
         self.path = Path(sciezka) if sciezka else None
@@ -182,6 +210,57 @@ class LlamaLog:
             return
         if b"prompt processing" in ln and b"n_tokens =" in ln and b"progress =" in ln:
             self._prefill_line(ln, now)
+        elif b"Prompt processing progress:" in ln:
+            self._mlx_prefill_line(ln, now)
+        elif b"Prompt Cache:" in ln:
+            self.mlx_mode = True
+            self.active = True
+            self.stopped = False
+            self.backend_error = None
+            self.log_phase = "prefill"
+            self.launch_ts = _czas_z_linii_mlx(ln) or now
+            self.prefill_rate = self.prefill_n = self.prefill_total = self.prefill_progress = self.eta = None
+            self.prefill_peak = 0.0
+            self._mlx_pp_first = self._mlx_pp_prev = None
+            self._mlx_total = None
+            if fresh:
+                self.prefill_ts = now
+                self._mlx_last_ev_ts = now
+                self.events += 1
+        elif b"Starting httpd at " in ln:
+            self.mlx_mode = True
+            self.backend_error = None
+            self.stopped = False
+            self._to_idle(fresh)
+        elif b"Starting stream:" in ln or b"Starting completion:" in ln:
+            self.mlx_mode = True
+            self.backend_error = None
+            self.stopped = False
+            self._to_decode()
+            self._mlx_decode_t0 = _czas_z_linii_mlx(ln) or now
+            if fresh:
+                self._mlx_last_ev_ts = now
+                self.rate_t = now
+        elif _MLX_GEN_RE.search(ln):
+            m = _MLX_GEN_RE.search(ln)
+            if m:
+                self.mlx_mode = True
+                self.n_gen = int(m.group(1))
+                v = float(m.group(2))
+                self.rate = v
+                self.last_eval = v
+                self.backend_error = None
+                self._fresh(fresh)
+                if fresh:
+                    self._mlx_last_ev_ts = now
+                self._to_decode()
+        elif _MLX_PROMPT_RE.search(ln):
+            m = _MLX_PROMPT_RE.search(ln)
+            if m:
+                self.mlx_mode = True
+                self.last_prompt_n = int(m.group(1))
+                self.last_prompt = float(m.group(2))
+                self.last_prompt_est = False
         elif b"n_gen =" in ln and b"tg_3s =" in ln:
             try:
                 s = ln.decode("ascii", "replace")
@@ -236,6 +315,90 @@ class LlamaLog:
             self._to_idle(fresh)
             self.backend_error = None
             self.stopped = True
+
+    def _mlx_prefill_line(self, ln: bytes, now: float) -> None:
+        """`2026-12-10 22:00:05,100 - INFO - Prompt processing progress: 2048/24576` (albo bez daty)."""
+        m = _MLX_PP_RE.search(ln)
+        if not m:
+            return
+        a, b = int(m.group(1)), int(m.group(2))
+        if b <= 0:
+            return
+        self.mlx_mode = True
+        self.active = True
+        self.stopped = False
+        self.backend_error = None
+        t_ev = _czas_z_linii_mlx(ln) or now
+        nowy_prompt = (
+            self._mlx_total != b
+            or self._mlx_pp_first is None
+            or (self.prefill_n is not None and a < self.prefill_n)
+        )
+        if nowy_prompt:
+            self._mlx_total = b
+            self._mlx_pp_first = (a, t_ev)
+            self._mlx_pp_prev = (a, t_ev)
+            self.prefill_peak = 0.0
+            self.prefill_rate = None
+            if self.launch_ts and t_ev and t_ev > self.launch_ts and a > 0:
+                r = a / (t_ev - self.launch_ts)
+                if r > 0:
+                    self.prefill_rate = r
+                    self.prefill_peak = max(self.prefill_peak, r)
+        else:
+            a0, t0 = self._mlx_pp_first
+            if t_ev and t0 and t_ev > t0 and a > a0:
+                r = (a - a0) / (t_ev - t0)
+                if r > 0:
+                    self.prefill_rate = r
+                    self.prefill_peak = max(self.prefill_peak, r)
+            self._mlx_pp_prev = (a, t_ev)
+        self.prefill_n = a
+        self.prefill_total = b
+        self.prefill_progress = min(1.0, a / b)
+        if now:
+            self.prefill_ts = now
+            self._mlx_last_ev_ts = now
+            self.events += 1
+        if self.prefill_rate and self.prefill_rate > 0 and a < b:
+            self.eta = max(0.0, (b - a) / self.prefill_rate)
+        else:
+            self.eta = None
+        if a >= b:
+            self.last_prompt_n = a
+            if self.prefill_rate and self.prefill_rate > 0:
+                self.last_prompt = self.prefill_rate
+                self.last_prompt_est = True
+            self._to_decode()
+            self._mlx_decode_t0 = t_ev
+            if now:
+                self.rate_t = now
+        else:
+            self.log_phase = "prefill"
+
+    def z_statystyk(
+        self,
+        *,
+        prompt_tokens: int | None = None,
+        completion_tokens: int | None = None,
+        czas_s: float | None = None,
+    ) -> None:
+        """Zapisuje statystyki z odpowiedzi `/v1/chat/completions` (np. dla serwera MLX bez `/slots`)."""
+        now = self._zegar()
+        if prompt_tokens is not None and prompt_tokens > 0:
+            self.last_prompt_n = int(prompt_tokens)
+        if completion_tokens is not None and completion_tokens > 0:
+            self.n_gen = int(completion_tokens)
+            dt = float(czas_s) if (czas_s is not None and czas_s > 0) else 0.0
+            if dt <= 0 and self._mlx_decode_t0 > 0 and now > self._mlx_decode_t0:
+                dt = now - self._mlx_decode_t0
+            if dt > 0:
+                tps = completion_tokens / dt
+                self.last_eval = tps
+                self.rate = tps
+                self.rate_t = now
+        self._mlx_last_ev_ts = now
+        self._to_idle(False)
 
     def _prefill_line(self, ln: bytes, now: float) -> None:
         """`prompt processing, n_tokens = 8648, progress = 0.94, t = 8.59 s / 1006.28 tokens per second`."""
@@ -389,6 +552,13 @@ class LlamaLog:
             return "error"
         if self._slots_fresh() and self.sl_phase is not None:
             return self.sl_phase
+        if self.mlx_mode and self.log_phase in ("prefill", "decode") and self._mlx_last_ev_ts > 0.0:
+            wiek = self._zegar() - self._mlx_last_ev_ts
+            if wiek > self.OKNO_AKTYWNE:
+                return "idle"
+            if (self.log_phase == "prefill" and self.prefill_n is not None and self.prefill_total is not None
+                    and self.prefill_total > 1 and self.prefill_n >= self.prefill_total - 1 and wiek >= 1.5):
+                return "decode"
         return self.log_phase
 
     def live_rate(self) -> float:
@@ -493,6 +663,18 @@ class ReaktorLokalny:
         self._dec_last: float | None = None
         self._ost_t = -1.0
         self._ost_wynik: dict[str, Any] | None = None
+        self._bez_slots: set[tuple[str, int]] = set()
+
+    def zglos_odpowiedz(
+        self,
+        *,
+        prompt_tokens: int | None = None,
+        completion_tokens: int | None = None,
+        czas_s: float | None = None,
+    ) -> None:
+        """Przekazuje statystyki ukończonej odpowiedzi `/v1/chat/completions` (głównie dla serwera MLX bez `/slots`)."""
+        with self._zamek:
+            self.log.z_statystyk(prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, czas_s=czas_s)
 
     def _katalogi(self) -> tuple[Path | None, Path | None]:
         if self._stan_dir is not None:
@@ -534,6 +716,7 @@ class ReaktorLokalny:
 
         host = ""
         port = 0
+        silnik = str(stan_usl.get("silnik") or "llama")
         model_id = str(stan_usl.get("model_id") or ust.get("model") or "")
         nazwa = str(stan_usl.get("nazwa") or model_id or "")
         argv = stan_usl.get("argv") if isinstance(stan_usl.get("argv"), list) else []
@@ -557,10 +740,17 @@ class ReaktorLokalny:
         if not host or not port:
             return None
 
-        # plik dziennika llama-server: nowa instalacja ma `--log-file`, stara (pod nadzorcą) pisze w `<logi>/llama.log`
+        # plik dziennika serwera: llama z `--log-file` pisze do niego, stara instalacja i MLX pod nadzorcą do `<logi>/llama.log`
         log_kandydaci: list[Path] = []
         ma_log_file = "--log-file" in argv
-        if ma_log_file:
+        if silnik == "mlx":
+            if stan_usl.get("log_plik"):
+                log_kandydaci.append(Path(str(stan_usl["log_plik"])))
+            if logi_dir is not None:
+                log_kandydaci.append(logi_dir / "llama.log")
+            if stan_dir is not None:
+                log_kandydaci.append(stan_dir / "logs" / "mlx-server.log")
+        elif ma_log_file:
             idx = argv.index("--log-file")
             if idx + 1 < len(argv):
                 log_kandydaci.append(Path(str(argv[idx + 1])))
@@ -582,17 +772,23 @@ class ReaktorLokalny:
         for p in log_kandydaci:
             if p not in unikalne:
                 unikalne.append(p)
-        log_plik = next((p for p in unikalne if p.is_file()), unikalne[0] if unikalne else None)
+        istniejace = [p for p in unikalne if p.is_file()]
+        if silnik == "mlx" and len(istniejace) > 1:
+            log_plik = max(istniejace, key=lambda p: p.stat().st_mtime)
+        else:
+            log_plik = istniejace[0] if istniejace else (unikalne[0] if unikalne else None)
 
-        # dodatkowy log stderr (nadzorca `<logi>/llama.log` albo `llama-server.err.log`), gdy `--log-file` jest osobny
+        # dodatkowy log stderr (nadzorca `<logi>/llama.log`, `llama-server.err.log` albo `mlx-server.log`)
         dodatkowe: list[Path] = []
         if logi_dir is not None:
             dodatkowe.append(logi_dir / "llama.log")
         if stan_dir is not None:
             dodatkowe.append(stan_dir / "logs" / "llama-server.err.log")
+            if silnik == "mlx":
+                dodatkowe.append(stan_dir / "logs" / "mlx-server.log")
         dodatkowy_log = next((p for p in dodatkowe if p != log_plik and p.is_file()), None)
         return {
-            "host": host, "port": port, "log_plik": log_plik, "dodatkowy_log": dodatkowy_log,
+            "host": host, "port": port, "silnik": silnik, "log_plik": log_plik, "dodatkowy_log": dodatkowy_log,
             "model_id": model_id, "nazwa": nazwa, "moze_uruchomic": moze_uruchomic,
         }
 
@@ -635,17 +831,13 @@ class ReaktorLokalny:
                 self.err_log.backend_error = None
 
             host, port = konf["host"], konf["port"]
-            kod, dane = self._http_get(host, port, "/slots", 0.35)
+            silnik = str(konf.get("silnik") or "llama")
+            if silnik == "mlx":
+                self.log.mlx_mode = True
             dziala = False
             laduje = False
             model_id = konf["model_id"]
-            if kod == 200 and isinstance(dane, list):
-                dziala = True
-                self.log.from_slots((self._zegar(), _parsuj_slots(dane)))
-            elif kod == 503:
-                dziala = True
-                laduje = True
-            elif kod in (404, 405, 501):
+            if silnik == "mlx" or (host, port) in self._bez_slots:
                 kod_m, dane_m = self._http_get(host, port, "/v1/models", 0.35)
                 if kod_m == 200:
                     dziala = True
@@ -653,6 +845,26 @@ class ReaktorLokalny:
                         pierwszy = (dane_m.get("data") or [{}])[0]
                         if isinstance(pierwszy, dict) and pierwszy.get("id"):
                             model_id = str(pierwszy["id"])
+                elif kod_m == 503:
+                    dziala = True
+                    laduje = True
+            else:
+                kod, dane = self._http_get(host, port, "/slots", 0.35)
+                if kod == 200 and isinstance(dane, list):
+                    dziala = True
+                    self.log.from_slots((self._zegar(), _parsuj_slots(dane)))
+                elif kod == 503:
+                    dziala = True
+                    laduje = True
+                elif kod in (404, 405, 501):
+                    self._bez_slots.add((host, port))
+                    kod_m, dane_m = self._http_get(host, port, "/v1/models", 0.35)
+                    if kod_m == 200:
+                        dziala = True
+                        if not model_id and isinstance(dane_m, dict):
+                            pierwszy = (dane_m.get("data") or [{}])[0]
+                            if isinstance(pierwszy, dict) and pierwszy.get("id"):
+                                model_id = str(pierwszy["id"])
 
             if not dziala:
                 wynik = {
@@ -690,7 +902,7 @@ class ReaktorLokalny:
                 "io": {},
                 "llm": {
                     "swap": swap,
-                    "backend": "llama-server",
+                    "backend": "mlx-lm" if (silnik == "mlx" or self.log.mlx_mode) else "llama-server",
                     "server": True,
                     "model": nazwa or None,
                     "phase": faza,
