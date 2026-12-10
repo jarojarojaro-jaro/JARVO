@@ -81,7 +81,7 @@ jobs:
         run: |
           out="$(JARVO_DRY_RUN=1 JARVO_DIR="$RUNNER_TEMP/jarvo" /bin/bash install.sh 2>&1)"; echo "$out"
           grep -q "Jarvo na macOS działa natywnie" <<<"$out"
-          grep -qF "curl -fsSL https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap/install.sh | bash" <<<"$out"
+          grep -qF "curl -fsSL https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/stabilna/jarvo/bootstrap/install.sh | bash" <<<"$out"
           ! grep -q "apt-get\|get.docker.com\|colima\|brew install" <<<"$out"
       - name: Polecenie jarvo na macOS (LaunchAgent, pomoc, wersja)
         run: |
