@@ -32,6 +32,7 @@ import sys
 import threading
 import time
 import types
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Callable
 
@@ -43,6 +44,30 @@ DZIENNIK_KOPIE = 4
 RUNDA_PELNA_S = 2.0              # lustro, raporty, oś floty i runda stanów bez budzenia
 RUNDA_MIN_S = 0.15               # najwyżej jedna runda stanów rozmówców na tyle (budzenia w serii)
 CZUJNIK_OMP_S = 0.15             # `stat` plików skrzynek i sesji omp (zmiana = runda stanów od razu)
+
+
+LOG_OGON = 200_000               # bajty końca agent.log czytane przy pytaniu, czy Hermes właśnie streszcza historię
+
+
+def streszczanie_w_logu(sciezka: Path, sesje: Iterable[str]) -> bool:
+    """Hermes właśnie streszcza historię jednej z sesji: ostatni wpis agent.log o jej kompresji to start bez końca.
+    Okno modelu z subskrypcji (np. ChatGPT 272 tys.) zna tylko Hermes po zalogowaniu, więc panel czyta fakt z logu."""
+    sesje = [s for s in sesje if s]
+    try:
+        with open(sciezka, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - LOG_OGON))
+            wiersze = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return False
+    for w in reversed(wiersze):
+        if not any(f"session={s} " in w + " " or f'"session_id":"{s}"' in w for s in sesje):
+            continue
+        if "context compression started:" in w:
+            return True
+        if "context compression done:" in w or "compression_attempt" in w or "Turn ended:" in w:
+            return False
+    return False
 
 
 class SilnikNiedostepny(RuntimeError):
@@ -248,7 +273,8 @@ class Silnik:
             if okno_mod is None:
                 return None
             znaki = int(self.czytnik.zuzycie(agent, rodowod).get("znaki") or 0)
-            return {"kontekst": (znaki + 3) // 4, "okno": int(okno_mod(agent, wybrany).get("okno") or 0)}
+            return {"kontekst": (znaki + 3) // 4, "okno": int(okno_mod(agent, wybrany).get("okno") or 0),
+                    "streszcza": streszczanie_w_logu(self.home / "profiles" / agent / "logs" / "agent.log", rodowod)}
 
         self.rejestr = m.przebiegi.Rejestr(
             self.db, self.brama, self.hub, czytnik=self.czytnik, agenci=self.agenci, kontekst=m.kontekst,

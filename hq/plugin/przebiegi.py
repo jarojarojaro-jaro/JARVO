@@ -2564,7 +2564,8 @@ class Rejestr:
                                 duza = None
                         p = self.db.przebieg(pid)
                         if d and p and p["stan"] == "przyjety":
-                            if duza and duza.get("okno") and duza.get("kontekst", 0) >= PROG_STRESZCZANIA * duza["okno"]:
+                            if duza and (duza.get("streszcza") or (
+                                    duza.get("okno") and duza.get("kontekst", 0) >= PROG_STRESZCZANIA * duza["okno"])):
                                 self._przejdz(p, "czeka_na_ture", powod="streszczanie")
                             else:
                                 self._przejdz(p, "czeka_na_ture")

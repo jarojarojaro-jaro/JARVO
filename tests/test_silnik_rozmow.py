@@ -1008,7 +1008,8 @@ def test_tura_ktora_streszcza_historie_mowi_to_zamiast_konczy_poprzednie_zadanie
     monkeypatch.setattr(swiat.sil.brama, "stan", _zywa)
     pytane = []
     for n, (rozmiar, powod) in enumerate((({"kontekst": 476_140, "okno": 272_000}, "streszczanie"),
-                                          ({"kontekst": 40_000, "okno": 272_000}, ""), (None, ""))):
+                                          ({"kontekst": 40_000, "okno": 272_000}, ""), (None, ""),
+                                          ({"kontekst": 151_000, "okno": 1_050_000, "streszcza": True}, "streszczanie"))):
         monkeypatch.setattr(rej, "rozmiar_rozmowy", lambda agent, rodowod, wybrany, r=rozmiar: pytane.append(wybrany) or r)
 
         async def _kontrola(n=n):
@@ -1021,7 +1022,26 @@ def test_tura_ktora_streszcza_historie_mowi_to_zamiast_konczy_poprzednie_zadanie
             return p
         p = na_petli(_kontrola())
         assert p["stan"] == "czeka_na_ture" and (p.get("powod") or "") == powod, (rozmiar, p["stan"], p.get("powod"))
-    assert len(pytane) == 3
+    assert len(pytane) == 4
+
+
+def test_streszczanie_w_logu_start_bez_konca(tmp_path):
+    """10.12: Hacker na subskrypcji ChatGPT (okno 272 tys. zna tylko zalogowany Hermes, panel liczył 1,05 mln) streszczał
+    163 s, a panel pisał „czeka na turę”. Fakt streszczania panel bierze z agent.log: start kompresji sesji bez końca."""
+    from hq.plugin.silnik import streszczanie_w_logu
+    log = tmp_path / "agent.log"
+    start = "2026-12-10 16:36:51,685 INFO agent.conversation_compression: context compression started: session=s_a messages=1430"
+    koniec = "2026-12-10 16:39:34,676 INFO agent.conversation_compression: context compression done: session=s_a messages=1430->73"
+    przerwane = '2026-12-09 19:27:54,101 INFO x: context compression attempt telemetry: {"event":"compression_attempt","session_id":"s_a"}'
+    log.write_text(start + "\n")
+    assert streszczanie_w_logu(log, ["s_a"]) and not streszczanie_w_logu(log, ["s_ab"]) and not streszczanie_w_logu(log, [])
+    log.write_text(start + "\n" + koniec + "\n")
+    assert not streszczanie_w_logu(log, ["s_a"])
+    log.write_text(start + "\n" + przerwane + "\n")
+    assert not streszczanie_w_logu(log, ["s_a"])
+    log.write_text(koniec + "\n" + "x Turn ended: reason=stop session=s_a\n" + start.replace("s_a", "s_b") + "\n")
+    assert streszczanie_w_logu(log, ["s_a", "s_b"]) and not streszczanie_w_logu(log, ["s_a"])
+    assert not streszczanie_w_logu(tmp_path / "brak.log", ["s_a"])
 
 
 def test_przebiegi_osi_te_same_co_pelne_i_swieze_po_zmianie(tmp_path):
