@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Zmiana modelu rozmowy na model z mniejszym oknem albo z innej subskrypcji: historię streszcza model floty z dużym oknem, więc długa rozmowa przechodzi na nowy model.
 - Oś rozmowy w panelu przy pracującym agencie przelicza tylko dopisany koniec historii, gdy reszta się nie zmieniła.
 - Otwarcie i odświeżanie długiej rozmowy w panelu jest szybsze w spoczynku: gotowe pozycje osi zostają w pamięci, dopóki dane rozmowy się nie zmienią, a oś czyta przebiegi bez ich pełnych danych.
 - Oś floty: zadanie z listy w toku ma przycisk „Odwołaj zadanie” (z potwierdzeniem), który robi to samo co `jarvo flota stop`; `jarvo flota stop --json` oddaje wynik w JSON.

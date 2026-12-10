@@ -436,6 +436,10 @@ def test_wiedza_plugin_wiring(built, tmp_path):
         assert "jarvo-przegladarka" in cfg["plugins"]["enabled"], agent.name       # wyniki browser_* w każdym profilu
         assert cfg["auxiliary"]["jarvo_wiedza"]["model"] == fleet.model_for("frontier"), agent.name
         assert cfg["auxiliary"]["jarvo_wiedza"]["timeout"] > 30, agent.name     # 30 s Hermesa nie starcza na kompilację
+        # streszczanie i skarbiec przypięte do dostawcy floty: zmiana modelu rozmowy (`/model`) ich nie przenosi
+        assert cfg["auxiliary"]["compression"] == {"provider": fleet.provider,
+                                                   "model": fleet.model_for("frontier")}, agent.name
+        assert cfg["auxiliary"]["jarvo_wiedza"]["provider"] == fleet.provider, agent.name
         # głos floty: Matcha przez jarvo-tts z profiles/_host/config.yaml (nie Edge)
         assert cfg["tts"]["provider"] == "matcha", agent.name
         assert cfg["tts"]["providers"]["matcha"]["command"].startswith("/opt/jarvo/bin/jarvo-tts --plik {input_path}"), agent.name
@@ -1064,7 +1068,6 @@ def test_numes_z_kluczem_model_agenta_z_zapasem_floty_i_providers_w_kazdym_profi
                                                                          "supports_vision": False}
     # agent bez własnego modelu: zestaw floty jak dotąd, bez dostawcy Numes w modelu i bez vision pomocniczego
     assert sherlock["model"]["provider"] == fleet.provider and "vision" not in sherlock["auxiliary"]
-    assert "provider" not in sherlock["auxiliary"]["jarvo_wiedza"]
 
 
 def test_numes_bez_pliku_klucza_agent_zostaje_na_poziomie_floty(tmp_path):
@@ -1073,8 +1076,9 @@ def test_numes_bez_pliku_klucza_agent_zostaje_na_poziomie_floty(tmp_path):
     web = _config_agenta(fleet, "jarvo-web", tmp_path)
     assert web["model"] == {"provider": fleet.provider, "default": fleet.model_for("strong")}
     assert "providers" not in web and "fallback_providers" not in web["delegation"]
-    assert web["auxiliary"] == {"jarvo_wiedza": {"model": fleet.model_for("frontier"),
-                                                 "timeout": build.CZAS_ZADANIA_WIEDZY}}
+    assert web["auxiliary"] == {"jarvo_wiedza": {"model": fleet.model_for("frontier"), "provider": fleet.provider,
+                                                 "timeout": build.CZAS_ZADANIA_WIEDZY},
+                                "compression": {"provider": fleet.provider, "model": fleet.model_for("frontier")}}
 
 
 def test_main_szuka_klucza_numesa_w_konfig_danych_i_zapisuje_go_w_build_json(tmp_path):

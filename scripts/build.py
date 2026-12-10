@@ -1444,14 +1444,16 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
                 if plat != "cron" and isinstance(ts, list) and TOOLSET_PULPIT not in ts:
                     ts.append(TOOLSET_PULPIT)
         cfg.setdefault("auxiliary", {})["jarvo_wiedza"] = {"model": fleet.model_for("frontier"), "timeout": CZAS_ZADANIA_WIEDZY}
+        # streszczanie historii robi model frontier u dostawcy floty, także gdy rozmowa przeszła na model z mniejszym
+        # oknem albo innej subskrypcji (Hermes bez tego wpisu streszcza modelem rozmowy, który historii nie mieści)
+        cfg["auxiliary"]["compression"] = {"provider": fleet.provider, "model": fleet.model_for("frontier")}
+        cfg["auxiliary"]["jarvo_wiedza"]["provider"] = fleet.provider
         # dostawcy spoza rejestru Hermesa z kluczem w tej instalacji (fleet.yaml models.dostawcy): w każdym profilu,
         # klucz tylko jako nazwa zmiennej (key_env), wartość z .env profilu (share_keys.py)
         if fleet.providers_hermesa():
             cfg.setdefault("providers", {}).update(fleet.providers_hermesa())
         if fleet.wlasny_aktywny(agent):
             dostawca, model = fleet.model_agenta(agent)
-            # skarbiec zostaje na modelu frontier zestawu floty (decyzja właściciela), nie na modelu agenta
-            cfg["auxiliary"]["jarvo_wiedza"]["provider"] = fleet.provider
             # podagenci z dostawcą przypiętym w delegation potrzebują własnego łańcucha zapasowego (inaczej błąd)
             if isinstance(cfg.get("delegation"), dict) and cfg["delegation"].get("provider"):
                 cfg["delegation"]["fallback_providers"] = fleet.zapasowe(agent)
