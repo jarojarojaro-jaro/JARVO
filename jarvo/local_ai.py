@@ -128,7 +128,7 @@ def _zapisz(u: Uklad, d: dict, lista: dict[str, dict] | None = None, *, domyslny
     """Ustawienie do `<stan>/local-ai.json` i wpis do config.yaml zainstalowanych profili: {profile (zmienione),
     agenci (wszystkie)}. Gdy `domyslny=True` (pierwsze spotkanie bez innego modelu), ustawia także
     `model.provider=local-ai` i `model.default=<pierwszy model>`."""
-    from . import przenosne, telefon
+    from . import lekki_profil, przenosne, telefon
     u.stan.mkdir(parents=True, exist_ok=True)
     model = model_zapasowy(u, d, lista)
     if model:
@@ -136,14 +136,19 @@ def _zapisz(u: Uklad, d: dict, lista: dict[str, dict] | None = None, *, domyslny
     if domyslny:
         d = {**d, "domyslny": True}
     przenosne.zapisz_atomowo(u.stan / PLIK, json.dumps(d, ensure_ascii=False, indent=2) + "\n")
-    agenci = sorted(p.parent.name for p in (u.dane / "profiles").glob("*/config.yaml"))
+    agenci = sorted(p.parent.name for p in (u.dane / "profiles").glob("*/config.yaml")
+                    if p.parent.name != lekki_profil.PROFIL)
     w = wpis(d, lista)
     zmiany_agenta: dict[str, object] = {f"providers.{KLUCZ}": w, **zapasowy(u, d, lista)}
     pierwszy = (next(iter(lista)) if lista else "") or model
     if domyslny and pierwszy:
         zmiany_agenta["model.provider"] = KLUCZ
         zmiany_agenta["model.default"] = pierwszy
-    return {"profile": telefon.ustaw_w_profilach(u, {a: dict(zmiany_agenta) for a in agenci}), "agenci": agenci}
+    zmienione = telefon.ustaw_w_profilach(u, {a: dict(zmiany_agenta) for a in agenci})
+    lekki = lekki_profil.zapewnij(u, d_local_ai=d, lista=lista if lista is not None else {})
+    if lekki.get("zmieniony"):
+        zmienione = [*zmienione, lekki_profil.PROFIL]
+    return {"profile": zmienione, "agenci": agenci}
 
 
 def wlacz(u: Uklad, adres: str, *, nazwa: str = "", lista: dict[str, dict] | None = None,

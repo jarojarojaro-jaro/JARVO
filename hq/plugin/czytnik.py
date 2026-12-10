@@ -504,8 +504,12 @@ class Czytnik:
         return self._tryb
 
     def state_db(self, profil: str) -> Path:
-        """Ścieżka state.db profilu; nazwa sprawdzona wobec listy agentów, zanim powstanie ścieżka."""
-        if not PROFIL_RE.fullmatch(str(profil or "")) or profil not in set(self.agenci()):
+        """Ścieżka state.db profilu; nazwa sprawdzona wobec listy agentów, zanim powstanie ścieżka.
+        Profil pomocniczy `jarvo-lekki` jest dozwolony, gdy `jarvo` należy do floty."""
+        znani = set(self.agenci())
+        if "jarvo" in znani:
+            znani.add("jarvo-lekki")
+        if not PROFIL_RE.fullmatch(str(profil or "")) or profil not in znani:
             raise ValueError(f"nieznany profil {profil!r}")
         sciezka = (self.root / profil / "state.db").resolve()
         if self._root_r not in sciezka.parents:

@@ -811,6 +811,30 @@ def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = 
         out[klucz] = pozycje
         info[klucz] = inf
         g += inf["skompaktowane"]
+    sesje_l = [s["sesja_id"] for s in db.sesje_watku(wid, agent="jarvo-lekki", rola="rozmowa")]
+    if sesje_l:
+        try:
+            linia_l = czytnik.linia("jarvo-lekki", sesje_l)
+        except ValueError:
+            linia_l = None
+        except (RuntimeError, sqlite3.Error) as exc:
+            bledy.append({"agent": "jarvo-lekki", "blad": type(exc).__name__})
+            linia_l = None
+        if linia_l is not None:
+            zbior_l = set(sesje_l)
+            przeb_l = [{**p, "agent": "jarvo-lekki"} for p in przebiegi
+                       if p["agent"] == "jarvo" and (p.get("rola") or "rozmowa") == "rozmowa"
+                       and (p.get("sesja_id") in zbior_l or p.get("sesja_id") is None)]
+            pozycje_l, inf_l = _wydanie("jarvo-lekki", "rozmowa", linia_l, przeb_l, wpisy_id,
+                                        import_=watek.get("rodzaj") == "import", budzenia=budzenia,
+                                        etykieta=etykieta or _etykieta_domyslna, utajnij=utajnij, plik=plik,
+                                        czytnik=czytnik, zrodlo_obcej=None, wid=wid, wpisy=wpisy)
+            for poz in pozycje_l:
+                poz["agent"] = "jarvo"
+                poz["lekki"] = True
+            out["jarvo-lekki:rozmowa"] = pozycje_l
+            info["jarvo-lekki:rozmowa"] = inf_l
+            g += inf_l["skompaktowane"]
     return {"zrodla": out, "info": info, "g": g, "bledy": bledy}
 
 
@@ -890,7 +914,7 @@ def pozycje_kontekstu(db, czytnik, wid: str, **kw) -> list[dict]:
                         "pliki": [z.get("path") for z in w.get("zalaczniki") or [] if z.get("path")],
                         "obrazy": [o.get("path") for o in w.get("obrazy") or [] if o.get("path")], "wpis_id": w["id"]})
         elif r == "system" and p.get("wpis"):
-            if (p["wpis"].get("dane") or {}).get("typ") in ("dolaczyl", "kompresja", "komenda"):   # komenda: komendy.py
+            if (p["wpis"].get("dane") or {}).get("typ") in ("dolaczyl", "kompresja", "komenda", "tryb_zmiana", "tryb_flota"):
                 continue
             out.append({"ts": p["ts"], "rodzaj": "system", "tekst": p.get("tekst") or ""})
         elif r == "rutyna" and p.get("wpis"):     # raport spoza sesji agenta: agent go nie zna, więc linia systemu
@@ -899,7 +923,7 @@ def pozycje_kontekstu(db, czytnik, wid: str, **kw) -> list[dict]:
                         f"{p.get('tekst') or ''}", "pliki": [d["plik"]] if d.get("plik") else []})
         elif r == "agent":
             out.append({"ts": p["ts"], "rodzaj": "agent", "agent": p["agent"], "rola": p.get("rola") or "rozmowa",
-                        "tekst": p.get("tekst") or ""})
+                        "tekst": p.get("tekst") or "", "lekki": bool(p.get("lekki"))})
         elif r == "budzenie":
             b = p.get("budzenie") or {}
             out.append({"ts": p["ts"], "rodzaj": "budzenie",

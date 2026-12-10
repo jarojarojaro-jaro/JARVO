@@ -423,6 +423,32 @@ function zLokalnym(s, watek, d) {
   const m = modelLokalny(d.dostawca, d.model);
   return !watek || ((s.lokalne || {})[watek] || "") === m ? s : { ...s, lokalne: { ...s.lokalne, [watek]: m } };
 }
+// sklep `tryby` (wątek → tryb_info z licznika stopki): 31-watek.js BanerTrybu pokazuje plakietkę i ostrzeżenie
+function zTrybem(s, watek, tryb) {
+  if (!watek) return s;
+  const byl = (s.tryby || {})[watek] || null;
+  if (JSON.stringify(byl) === JSON.stringify(tryb || null)) return s;
+  return { ...s, tryby: { ...(s.tryby || {}), [watek]: tryb || null } };
+}
+
+function TrybWybor({ info, onWybierz }) {
+  const powod = (isPL() ? info.powod : info.powod_en || info.powod) || "";
+  const ostrz = (isPL() ? info.ostrzezenie : info.ostrzezenie_en || info.ostrzezenie) || "";
+  const wybor = info.wybor || "auto";
+  const opcje = [
+    ["auto", T("tryb.auto"), T("tryb.opis_auto")],
+    ["lekki", T("tryb.lekki"), T("tryb.opis_lekki")],
+    ["pelny", T("tryb.pelny"), T("tryb.opis_pelny")],
+  ];
+  return html`<div class="j-wys-g"><span class="j-wys-t">${T("tryb.tytul")}</span>
+      <span class="j-wys-teraz">${info.tryb === "lekki" ? T("tryb.lekki") : T("tryb.pelny")}</span></div>
+    ${powod && html`<p class="j-tryb-powod">${powod}</p>`}
+    ${ostrz && html`<p class="j-tryb-ostrz">${ostrz}</p>`}
+    <div class="j-tryb-lista">${opcje.map(([k, naz, opis]) => html`<button key=${k} type="button"
+      class=${cx("j-tryb-opcja", wybor === k && "is-akt")} onClick=${() => onWybierz(k)}>
+      <b>${naz}</b><span>${opis}</span></button>`)}</div>
+    <p class="j-tryb-nota">${T("tryb.ciaglosc")}</p>`;
+}
 
 function Stopka({ watek }) {
   const praca = useSklep((s) => Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)).length > 0);
@@ -447,7 +473,14 @@ function Stopka({ watek }) {
       if (x.watek_id !== watek || w) return;
       w = setTimeout(() => { w = 0; tik(); }, Math.max(150, 1000 - (Date.now() - ostatnio)));
     };
-    const haki = [Strumien.naZdarzenie("watek.os", zmiana), Strumien.naZdarzenie("przebieg.koniec", zmiana)];
+    const haki = [
+      Strumien.naZdarzenie("watek.os", zmiana),
+      Strumien.naZdarzenie("przebieg.koniec", zmiana),
+      Strumien.naZdarzenie("watek.wpis", (x) => {
+        const typ = x && x.wpis && x.wpis.dane && x.wpis.dane.typ;
+        if (typ === "komenda" || typ === "tryb_zmiana") zmiana(x);
+      }),
+    ];
     const widok = () => { if (!document.hidden) tik(); };
     document.addEventListener("visibilitychange", widok);
     tik();
@@ -459,9 +492,10 @@ function Stopka({ watek }) {
     const t = setTimeout(() => opcjeWatku(watek).catch(() => {}), 1500);
     return () => clearTimeout(t);
   }, [watek, jest]);
-  // model Local AI dla REACTORA obok rozmowy (90-app.js): po każdej zmianie modelu albo dostawcy, także chwilowej z wyboru
-  const dModel = d ? d.model : "", dDostawca = d ? d.dostawca : "";
+  // model Local AI dla REACTORA obok rozmowy (90-app.js) oraz tryb lekki/pełny dla paska w 31-watek.js
+  const dModel = d ? d.model : "", dDostawca = d ? d.dostawca : "", dTryb = d ? d.tryb : null;
   useEffect(() => { if (dModel) sklep.ustaw((s) => zLokalnym(s, watek, { model: dModel, dostawca: dDostawca })); }, [watek, dModel, dDostawca]);
+  useEffect(() => { sklep.ustaw((s) => zTrybem(s, watek, dTryb)); }, [watek, dTryb]);
   if (!jest) return html`<span class="j-rozpych"></span>`;
   // model, wysiłek i tryb szybki cicho (stan widać w stopce, bez wpisu w rozmowie); odmowa jako komunikat. Pigułka
   // pokazuje wybór od razu (licznik po komendzie potwierdza albo cofa), opcje po zmianie modelu trzeba pobrać na nowo
@@ -490,7 +524,7 @@ function Stopka({ watek }) {
     if (menu && menu.kotwica === kotwica) { setMenu(null); return; }
     if (co === "fast") { kom(`/fast ${d.fast ? "off" : "on"}`); return; }
     if (co === "limit") limityWczytaj(true);
-    if (co === "kontekst" || co === "limit") { setMenu({ co, kotwica }); return; }
+    if (co === "kontekst" || co === "limit" || co === "tryb") { setMenu({ co, kotwica }); return; }
     setMenu({ co, kotwica, o: opcjeZPamieci(watek) });
     opcjeWatku(watek).then((o) => setMenu((m) => (m && m.co === co && m.kotwica === kotwica && m.o !== o ? { ...m, o } : m)),
       (er) => { setMenu((m) => (m && m.co === co && !m.o ? null : m)); akcje._blad(er); });
@@ -520,8 +554,12 @@ function Stopka({ watek }) {
   const o = menu && zLicznikiem(menu.o, d);
   const wczytuje = (tytul, teraz) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span><span class="j-wys-teraz">${teraz}</span></div>
     <p class="j-wm-pusto" role="status">${L("Wczytuję…", "Loading…")}</p>`;
+  const trybPowod = dTryb ? ((isPL() ? dTryb.powod : dTryb.powod_en || dTryb.powod) || "") : "";
+  const trybKlasa = dTryb && (dTryb.tryb === "lekki" ? "is-lekki" : (dTryb.ostrzezenie || dTryb.nieznany_rozmiar) ? "is-uwaga" : "");
   return html`<span class="j-pig-w">
       ${pig("model", krotkiModel(d.model), `${d.model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`)}
+      ${dTryb && pig("tryb", dTryb.tryb === "lekki" ? T("tryb.lekki") : T("tryb.pelny"),
+        trybPowod || T("tryb.tytul"), cx("j-pig-tryb", trybKlasa))}
       ${pig("wysilek", html`<${Slupki} poziom=${d.wysilek}/><span>${d.wysilek || L("domyślne", "default")}</span>`,
         L("Wysiłek myślenia: kliknij, żeby zmienić", "Thinking effort: click to change"), "is-zb")}
       ${d.fast_dostepny && pig("fast", html`<${Ikona} n="bolt" r=${14}/><span class="j-sr">${L("Tryb szybki", "Fast mode")}</span>`,
@@ -557,6 +595,8 @@ function Stopka({ watek }) {
           if (udane) Komunikaty.pokaz(L(`Rozmawiasz teraz z modelem ${m.nazwa || m.model}.`, `Now chatting with ${m.nazwa || m.model}.`));
         }}
         onZapisano=${() => { OPCJE.set(watek, { ...(OPCJE.get(watek) || {}), t: 0 }); opcjeWatku(watek).then((x) => setMenu((m) => (m ? { ...m, o: x } : m)), () => {}); }}/></${Wysuwka}>`}
+    ${menu && menu.co === "tryb" && dTryb && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${T("tryb.tytul")} klasa="is-tryb">
+      <${TrybWybor} info=${dTryb} onWybierz=${(t) => kom(`/tryb ${t}`)}/></${Wysuwka}>`}
     ${menu && menu.co === "wysilek" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wysiłek myślenia", "Thinking effort")} klasa="is-wysilek">
       ${o ? html`<${WysilekWybor} poziomy=${o.poziomy} biezacy=${o.wysilek} onWybierz=${(p) => kom(`/effort ${p}`)}/>`
         : wczytuje(L("Wysiłek myślenia", "Thinking effort"), d.wysilek || "auto")}</${Wysuwka}>`}

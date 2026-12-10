@@ -2114,6 +2114,32 @@ tylko kolumnę, nie rozmowę, a płynne liczby piszą klatki animacji wprost w w
 10,5 ms; zero długich zadań (> 50 ms), 60 klatek/s, zero zmian w wątku rozmowy. Serwer próbkuje tylko 15 s po ostatnim
 pytaniu.
 
+### Tryb lekki (małe modele lokalne)
+
+Nowa rozmowa z pełnym Jarvem wysyła modelowi ok. 47 tys. tokenów instrukcji i schematów narzędzi, co na małych
+modelach lokalnych trwa kilka minut. Gdy tura rozmowy z koordynatorem Jarvo (`rola: rozmowa`) trafia na mały model
+lokalny, panel automatycznie kieruje ją na profil pomocniczy `jarvo-lekki` (osobny `SOUL.md`, zero zestawów narzędzi
+`platform_toolsets.api_server: []`, bez pamięci i skilli, limit odpowiedzi `max_tokens: 1024`, wyłączone myślenie
+`reasoning_effort: none`, `chat_template_kwargs.enable_thinking: false`, `reasoning_budget: 0`), serwowany przez tę
+samą multipleksowaną bramę Hermesa pod `/p/jarvo-lekki/…`. Specjaliści, karty kanbana, nadzór i rutyny zawsze działają
+w trybie pełnym.
+
+Reguła wyboru trybu (`hq/plugin/lokalne.py: tryb_dla`, decyzja zapisana w `payload["tryb"]` przed `cialo_sha`):
+- ręczny wybór wątku (`/tryb lekki` albo `/tryb pelny`) zawsze wygrywa (ręczny `pelny` na małym modelu lokalnym
+  wyświetla ostrzeżenie o długim czytaniu instrukcji);
+- dostawca inny niż `local-ai` -> `pelny`;
+- model lokalny poniżej 8 mld parametrów (dla MoE liczy się liczba aktywnych parametrów na token, np.
+  `MiniCPM5-15B-A2.5B` = 2,5 mld aktywnych) albo okno poniżej 64 000 tokenów -> `lekki`;
+- rozmiar nieznany (i okno co najmniej 64 000) -> `pelny` ze zdaniem w panelu i szybkim przyciskiem do trybu lekkiego.
+
+Ciągłość rozmowy w jednym wątku zapewniają dwie sesje Hermesa (pełna i `…-lekki-v1`) scalane razem na osi czasu
+(`scalanie.py`) oraz sekcja „Rozmowa do tej pory” (`kontekst.rozmowa_do_tej_pory`, do ok. 1 200 tokenów przy wejściu
+w tryb lekki i do ok. 6 000 tokenów pominiętych tur lekkich przy powrocie na pełnego Jarva; mały model widzi tylko
+tekst rozmowy, bez wyników narzędzi). Wzmianka innego agenta (`@web` itd.) w trybie lekkim nie uruchamia floty: panel
+odpowiada jednym zdaniem, że praca floty wymaga trybu pełnego (`/tryb pelny`) albo modelu w chmurze. Plakietka w stopce
+i pasek nad kompozytorem pokazują aktualny tryb, powód i pozwalają przełączyć go jednym kliknięciem albo komendą
+`/tryb [lekki|pelny|auto]`.
+
 ## 2g. Panel w sieci (Tailscale)
 
 Instalacja natywna: panel słucha na `127.0.0.1:<port>` (domyślnie 9119) bez hasła. Żeby właściciel używał go

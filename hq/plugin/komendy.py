@@ -220,6 +220,11 @@ PANEL: tuple[Def, ...] = (
         aliasy=("thinking", "reasoning")),
     Def("fast", "Tryb szybki modelu (wyższy priorytet u dostawcy)", "Model fast mode (higher priority at the provider)",
         "[on|off]"),
+    Def("tryb", "Tryb rozmowy z Jarvem: lekki, pelny albo auto",
+        "Jarvo conversation mode: lekki (light), pelny (full) or auto", "[lekki|pelny|auto]", aliasy=("mode",),
+        zaplecza=("hermes",),
+        powody={"omp": ("Tryb lekki dotyczy tylko rozmowy z Jarvem.",
+                        "Light mode applies only to conversations with Jarvo.")}),
     Def("silnik", "Silnik następnych tur sesji omp: omp, grok albo agy",
         "Engine of the omp session's next turns: omp, grok or agy", "[omp|grok|agy]", zaplecza=("omp",),
         powody={"hermes": ("Silnik tury wybiera się tylko w rozmowach sesji omp.",
@@ -829,12 +834,19 @@ class Wykonawca:
         okno = int(m.get("okno") or 0)
         # state.db liczy wszystko, co Hermes rozliczył w sesji (także w trakcie tury), `usage` przebiegów tylko
         # skończone tury panelu: większa z dwóch liczb, żeby licznik nie cofał się, gdy któreś źródło milczy
-        o = self.m.przebiegi.opcje_czlonka(k.sil.db, wid, k.agent) if wid else {"wysilek": "", "fast": None}
+        o = self.m.przebiegi.opcje_czlonka(k.sil.db, wid, k.agent) if wid else {"wysilek": "", "fast": None, "tryb": ""}
+        tryb_info = None
+        if wid and k.agent == "jarvo" and hasattr(k.sil, "tryb_watku"):
+            try:
+                tryb_info = await asyncio.to_thread(k.sil.tryb_watku, wid, k.agent)
+            except Exception:
+                tryb_info = None
         return {**LICZNIK_ZERO, "zaplecze": "hermes", "szacunek": True, "model": str(m.get("model") or ""),
                 "kontekst": kontekst, "okno": okno, "procent": round(100.0 * kontekst / okno, 1) if okno else 0.0,
                 **{x: max(int(z.get(x) or 0), int(u.get(x) or 0)) for x in ("wejscie", "wyjscie", "cache_odczyt", "cache_zapis")},
                 "koszt": float(z.get("koszt") or 0), "czas": time.time(), "wysilek": o["wysilek"], "fast": o["fast"],
-                "fast_dostepny": bool(m.get("fast_dostepny")), "dostawca": str(m.get("provider") or "")}
+                "fast_dostepny": bool(m.get("fast_dostepny")), "dostawca": str(m.get("provider") or ""),
+                "tryb": tryb_info}
 
     def _zuzycie_hermes(self, k: Kontekst) -> tuple[dict, dict]:
         rodowod = [s["sesja_id"] for s in k.sil.db.sesje_watku(k.watek["id"], agent=k.agent, rola="rozmowa")]
@@ -934,6 +946,54 @@ class Wykonawca:
         stan = "domyślny" if nowy is None else "włączony" if nowy else "wyłączony"
         return Wynik().linia(f"Tryb szybki: **{stan}**, działa {gdy}.",
                              f"Fast mode: **{'default' if nowy is None else 'on' if nowy else 'off'}**, applies from the next turn.")
+
+    async def _tryb(self, k: Kontekst, args: str) -> Wynik:
+        """`/tryb [lekki|pelny|auto]`: wybór trybu lekkiego lub pełnego dla rozmowy z Jarvem."""
+        if (b := self._bez_opcji(k)) is not None:
+            return b
+        if k.agent != "jarvo":
+            return blad("Tryb lekki dotyczy tylko rozmowy z Jarvem (specjaliści zawsze pracują w trybie pełnym).",
+                        "Light mode applies only to conversations with Jarvo (specialists always run in full mode).")
+        wid = k.watek["id"]
+        a = args.strip().lower()
+        pobierz = (lambda: k.sil.tryb_watku(wid, k.agent)) if hasattr(k.sil, "tryb_watku") else (lambda: {})
+        if a in ("", "status", "?"):
+            inf = await asyncio.to_thread(pobierz)
+            pl = str(inf.get("powod") or "Pełny Jarvo")
+            en = str(inf.get("powod_en") or "Full Jarvo")
+            w = Wynik().linia(f"{pl}. Zmień: {_kod('/tryb lekki')}, {_kod('/tryb pelny')} albo {_kod('/tryb auto')}.",
+                              f"{en}. Change: {_kod('/tryb lekki')}, {_kod('/tryb pelny')} or {_kod('/tryb auto')}.")
+            if inf.get("ostrzezenie"):
+                w.linia(str(inf["ostrzezenie"]), str(inf.get("ostrzezenie_en") or inf["ostrzezenie"]))
+            return w
+        if a in ("lekki", "light"):
+            nowy = "lekki"
+        elif a in ("pelny", "pełny", "full"):
+            nowy = "pelny"
+        elif a in ("auto", "domyslny", "domyślny", "default", "reset"):
+            nowy = ""
+        else:
+            return blad(f"Składnia: {_kod('/tryb [lekki|pelny|auto]')}.",
+                        f"Syntax: {_kod('/tryb [lekki|pelny|auto]')}.")
+        await asyncio.to_thread(self._ustaw_opcje, k, tryb=nowy)
+        inf = await asyncio.to_thread(pobierz)
+        if nowy == "lekki":
+            w = Wynik().linia(
+                "Tryb lekki włączony od następnej wiadomości: krótka instrukcja, bez narzędzi floty. "
+                "Mały model widzi tylko tekst rozmowy (bez wyników narzędzi z trybu pełnego).",
+                "Light mode enabled from the next message: short prompt, no fleet tools. "
+                "The local model only sees conversation text (without tool outputs from full mode).")
+            return w
+        if nowy == "pelny":
+            w = Wynik().linia("Pełny Jarvo włączony od następnej wiadomości.",
+                              "Full Jarvo enabled from the next message.")
+            if inf.get("ostrzezenie"):
+                w.linia(str(inf["ostrzezenie"]), str(inf.get("ostrzezenie_en") or inf["ostrzezenie"]))
+            return w
+        pl = str(inf.get("powod") or "Pełny Jarvo")
+        en = str(inf.get("powod_en") or "Full Jarvo")
+        return Wynik().linia(f"Tryb automatyczny: teraz **{pl}**.",
+                             f"Automatic mode: currently **{en}**.")
 
     def _sprawdz_dostawce(self, profil: str, slug: str, wiersz: Mapping | None = None) -> dict | None:
         if self._sprawdz_dostawce_fn is not None:

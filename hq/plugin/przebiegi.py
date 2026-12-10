@@ -136,6 +136,11 @@ POWODY_DOPISKU = {
 # `opcje:<wątek>:<agent>` (obok wyboru modelu); przebieg wysyła je w `model_options` ciała `/v1/runs` (brama.cialo)
 OPCJE_META = "opcje:"
 WYSILKI_HERMESA = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+TRYBY_WYBOR = ("lekki", "pelny")
+PROFIL_LEKKI = "jarvo-lekki"
+WERSJA_LEKKIEJ = "v1"
+LEKKI_WIDZIAL_META = "lekki_widzial:"
+TRYB_OSTATNI_META = "tryb_ostatni:"
 
 
 def _powod_omp(st: Mapping | None) -> str:
@@ -159,14 +164,15 @@ def tura_tla(p: Mapping | None) -> str:
 
 
 def opcje_czlonka(db, wid: str, agent: str) -> dict:
-    """{wysilek: poziom albo "", fast: bool albo None} wybrane w panelu dla członka rozmowy."""
+    """{wysilek: poziom albo "", fast: bool albo None, tryb: "lekki"|"pelny"|""} wybrane w panelu dla członka."""
     try:
         d = json.loads(db.meta(f"{OPCJE_META}{wid}:{agent}") or "null")
     except ValueError:
         d = None
     d = d if isinstance(d, dict) else {}
-    w, f = str(d.get("wysilek") or ""), d.get("fast")
-    return {"wysilek": w if w in WYSILKI_HERMESA else "", "fast": f if isinstance(f, bool) else None}
+    w, f, t = str(d.get("wysilek") or ""), d.get("fast"), str(d.get("tryb") or "")
+    return {"wysilek": w if w in WYSILKI_HERMESA else "", "fast": f if isinstance(f, bool) else None,
+            "tryb": t if t in TRYBY_WYBOR else ""}
 
 
 def ustaw_opcje_czlonka(db, wid: str, agent: str, **zmiany) -> dict:
@@ -179,10 +185,15 @@ def ustaw_opcje_czlonka(db, wid: str, agent: str, **zmiany) -> dict:
     return opcje_czlonka(db, wid, agent)
 
 
+def tryb_czlonka(db, wid: str, agent: str) -> str:
+    """Ręczny tryb członka w wątku (`lekki` | `pelny` | `""` = auto)."""
+    return str(opcje_czlonka(db, wid, agent).get("tryb") or "")
+
+
 def wybor_czlonka(db, wid: str, agent: str) -> dict | None:
     """Wybór panelu do ciała przebiegu: model (`/model`) i opcje (`/effort`, `/fast`); None = nic nie wybrano."""
     d = {**(db.model_czlonka(wid, agent) or {}), **{k: v for k, v in opcje_czlonka(db, wid, agent).items()
-                                                     if v not in (None, "")}}
+                                                     if k != "tryb" and v not in (None, "")}}
     return d or None
 
 
@@ -659,7 +670,9 @@ class Rejestr:
                  adres_lokalny: Callable[[], str] | None = None,
                  model_lokalny: Callable[[], Mapping | None] | None = None,
                  samonapraw_lokalny: Callable[[str], None] | None = None,
-                 rozmiar_rozmowy: Callable[[str, list, Mapping | None], dict | None] | None = None):
+                 rozmiar_rozmowy: Callable[[str, list, Mapping | None], dict | None] | None = None,
+                 wybierz_tryb: Callable[[str, str, Mapping | None], Mapping | None] | None = None,
+                 zapewnij_lekki: Callable[[], Any] | None = None):
         self.db, self.brama, self.hub = db, brama, hub
         self.czytnik, self.agenci, self.kontekst, self.scalanie, self.budzenia = czytnik, agenci, kontekst, scalanie, budzenia
         self.cialo, self.cialo_sha, self.BladBramy = cialo, cialo_sha, blad_bramy
@@ -676,6 +689,8 @@ class Rejestr:
         self.model_lokalny = model_lokalny          # aktywny lokalny model (gdy główny dostawca nie jest zalogowany)
         self.samonapraw_lokalny = samonapraw_lokalny  # restart z lżejszym oknem przy Compute error (limit 10 min)
         self.rozmiar_rozmowy = rozmiar_rozmowy      # (agent, rodowód sesji, wybór modelu) → {kontekst, okno} w tokenach
+        self.wybierz_tryb = wybierz_tryb            # (wid, agent, model) → {tryb: lekki|pelny, powod, powod_en, ...}
+        self.zapewnij_lekki = zapewnij_lekki        # tworzy/aktualizuje profil pomocniczy jarvo-lekki przed 1. turą
         self._sonda_stanu: dict[str, float] = {}
         self._dzienniki: dict[str, Dziennik] = {}
         self._zadania: set[asyncio.Task] = set()
@@ -741,8 +756,14 @@ class Rejestr:
             dz = self._dzienniki[pid] = Dziennik()
         return dz
 
+    @staticmethod
+    def _profil_bramy(p: Mapping) -> str:
+        """Profil Hermesa, pod którym biegnie ten przebieg (`jarvo-lekki` dla trybu lekkiego, inaczej `p['agent']`)."""
+        return PROFIL_LEKKI if (p.get("payload") or {}).get("tryb") == "lekki" else str(p["agent"])
+
     def _rodowod(self, p: Mapping) -> list[str]:
-        return [s["sesja_id"] for s in self.db.sesje_watku(p["watek_id"], agent=p["agent"], rola=p.get("rola") or "rozmowa")]
+        return [s["sesja_id"] for s in self.db.sesje_watku(p["watek_id"], agent=self._profil_bramy(p),
+                                                           rola=p.get("rola") or "rozmowa")]
 
     async def _w_tle(self, fn, *arg):
         return await asyncio.to_thread(fn, *arg)
@@ -760,6 +781,7 @@ class Rejestr:
                                if p.get("nadzor_zgoda") else None)
         out["dlugo"] = p["id"] in self._dlugo
         out["lustro_nie"] = '"nie_doszlo"' in str(p.get("lustro") or "")     # „nie doszło do Telegrama” (lustro.py)
+        out["tryb"] = str((p.get("payload") or {}).get("tryb") or "pelny")
         if tekst:
             # bez tekstu czekającego na wspólną deltę (≤ 30 ms): ten przyjdzie jako `przebieg.delta` z seq > `seq`
             out["tekst_dotad"] = (dz.tekst[:len(dz.tekst) - len(dz.oczekuje)] if dz.oczekuje else dz.tekst) if dz else ""
@@ -970,7 +992,7 @@ class Rejestr:
                 continue
             rodowod = self._rodowod(p)
             if rodowod:
-                d = await self._w_tle(self.czytnik.dzierzawa, p["agent"], rodowod, self.zegar())
+                d = await self._w_tle(self.czytnik.dzierzawa, self._profil_bramy(p), rodowod, self.zegar())
                 if d:
                     self._powod(self.db.przebieg(p["id"]) or p, "tura")
                     continue
@@ -1043,17 +1065,40 @@ class Rejestr:
         return p
 
     # =========================================================================================== wysyłka
+    def _lekki_widzial(self, wid: str) -> float:
+        try:
+            return float(self.db.meta(f"{LEKKI_WIDZIAL_META}{wid}") or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _ustaw_lekki_widzial(self, wid: str, ts: float) -> None:
+        if ts > self._lekki_widzial(wid):
+            self.db.ustaw_meta(f"{LEKKI_WIDZIAL_META}{wid}", str(ts))
+
     async def _przygotuj(self, p: dict) -> dict:
         """Pierwsza próba: blok kontekstu z wątku teraz, `payload.tekst`, `payload_sha`, `widzial_at`."""
         payload = dict(p.get("payload") or {})
         wid, agent, rola = p["watek_id"], p["agent"], p.get("rola") or "rozmowa"
+        lekki = payload.get("tryb") == "lekki"
         watek = self.db.watek(wid) or {}
         czl = self.db.zapewnij_czlonka(wid, agent, rola)
         teraz = self.zegar()
         nazwy = self._nazwy()
         blok = ""
         kod = self.kontekst.kod()
-        if not watek.get("rozmowca"):               # wątek rozmówcy: jeden agent, blok kontekstu nic nie dodaje
+        if lekki:
+            try:
+                pozycje = await self._w_tle(lambda: self.scalanie.pozycje_kontekstu(
+                    self.db, self.czytnik, wid, budzenia=self.budzenia, etykieta=self.etykieta))
+                od_ts = self._lekki_widzial(wid)
+                fn_ciaglosc = getattr(self.kontekst, "rozmowa_do_tej_pory", None)
+                if callable(fn_ciaglosc):
+                    blok = await self._w_tle(lambda: fn_ciaglosc(
+                        pozycje, kod_bloku=kod, tryb="lekki", od_ts=od_ts, wpis_id=p.get("wpis_id"),
+                        nazwy=nazwy, teraz=teraz, utajnij=self.utajnij))
+            except Exception as exc:
+                self.log(f"jarvo-hq: przebieg {p['id']}: ciągłość trybu lekkiego pominięta ({type(exc).__name__})")
+        elif not watek.get("rozmowca"):               # wątek rozmówcy: jeden agent, blok kontekstu nic nie dodaje
             try:
                 pozycje = await self._w_tle(lambda: self.scalanie.pozycje_kontekstu(
                     self.db, self.czytnik, wid, budzenia=self.budzenia, etykieta=self.etykieta))
@@ -1065,19 +1110,43 @@ class Rejestr:
                              "do_sprawdzenia": []}
                 # blok w wątku roboczym: wpisy są czyszczone (sekrety, podróbki znaczników) w całości, zanim zostaną
                 # przycięte, a długie odpowiedzi agentów nie mogą wstrzymać pętli silnika (strumienie, inne przebiegi)
+                widzial = float(czl.get("widzial_at") or 0)
                 blok = await self._w_tle(lambda: self.kontekst.blok(
                     pozycje, agent=agent, tytul=watek.get("tytul") or "", kod_bloku=kod, rola=rola,
-                    widzial_at=float(czl.get("widzial_at") or 0), wpis_id=p.get("wpis_id"), nazwy=nazwy, teraz=teraz,
+                    widzial_at=widzial, wpis_id=p.get("wpis_id"), nazwy=nazwy, teraz=teraz,
                     utajnij=self.utajnij, koordynator=koord))
+                # powrót na pełnego Jarva po turach w trybie lekkim: dołącz pominięte tury lekkie (do ~6 tys. tok)
+                fn_ciaglosc = getattr(self.kontekst, "rozmowa_do_tej_pory", None)
+                if callable(fn_ciaglosc) and agent == "jarvo" and rola == "rozmowa":
+                    blok_l = await self._w_tle(lambda: fn_ciaglosc(
+                        pozycje, kod_bloku=kod, tryb="pelny", od_ts=widzial, wpis_id=p.get("wpis_id"),
+                        nazwy=nazwy, teraz=teraz, utajnij=self.utajnij))
+                    if blok_l:
+                        blok = f"{blok}\n\n{blok_l}" if blok else blok_l
             except Exception as exc:  # oś czasu nieczytelna (schemat Hermesa): wysyłamy bez bloku, dziennik mówi czemu
                 self.log(f"jarvo-hq: przebieg {p['id']}: blok kontekstu pominięty ({type(exc).__name__})")
+        elif agent == "jarvo" and rola == "rozmowa":
+            try:
+                pozycje = await self._w_tle(lambda: self.scalanie.pozycje_kontekstu(
+                    self.db, self.czytnik, wid, budzenia=self.budzenia, etykieta=self.etykieta))
+                widzial = float(czl.get("widzial_at") or 0)
+                fn_ciaglosc = getattr(self.kontekst, "rozmowa_do_tej_pory", None)
+                if callable(fn_ciaglosc):
+                    blok = await self._w_tle(lambda: fn_ciaglosc(
+                        pozycje, kod_bloku=kod, tryb="pelny", od_ts=widzial, wpis_id=p.get("wpis_id"),
+                        nazwy=nazwy, teraz=teraz, utajnij=self.utajnij))
+            except Exception as exc:
+                self.log(f"jarvo-hq: przebieg {p['id']}: ciągłość po trybie lekkim pominięta ({type(exc).__name__})")
         tekst = self.kontekst.tekst_przebiegu(blok_kontekstu=blok, prosba=payload.get("prosba") or "", kod_bloku=kod,
                                               zlecenie=p.get("zrodlo") == "przekaz", utajnij=self.utajnij)
         wprost = bool(payload.get("obrazy")) and bool(self.obrazy_wprost())
         payload.update(tekst=tekst, wprost=wprost)
         p = self.db.zmien_przebieg(p["id"], payload=payload,
                                    payload_sha=self.kontekst.payload_sha(tekst, len(payload.get("obrazy") or []) if wprost else 0))
-        self.db.zmien_czlonka(wid, agent, rola, widzial_at=teraz)
+        if lekki:
+            self._ustaw_lekki_widzial(wid, teraz)
+        else:
+            self.db.zmien_czlonka(wid, agent, rola, widzial_at=teraz)
         return p
 
     def _wejscie(self, payload: Mapping) -> Any:
@@ -1094,17 +1163,29 @@ class Rejestr:
         return [{"role": "user", "content": czesci}]
 
     async def _sesja(self, p: dict) -> str:
-        """Sesja Hermesa członka (tworzona i przypinana przy pierwszym przebiegu); wysyłamy do najnowszej z rodowodu."""
+        """Sesja Hermesa członka (tworzona i przypinana przy pierwszym przebiegu); wysyłamy do najnowszej z rodowodu.
+        Tryb lekki używa osobnej sesji `…-lekki-v1` na profilu `jarvo-lekki`."""
         wid, agent, rola = p["watek_id"], p["agent"], p.get("rola") or "rozmowa"
+        profil = self._profil_bramy(p)
+        watek = self.db.watek(wid) or {}
+        nazwa = self._nazwy().get(agent, agent)
+        tytul = " ".join(str(watek.get("tytul") or "Rozmowa").split())[:60]
+        if profil == PROFIL_LEKKI:
+            istniejace = self.db.sesje_watku(wid, agent=PROFIL_LEKKI, rola=rola)
+            if istniejace:
+                return istniejace[-1]["sesja_id"]
+            baza = f"jarvo_r_{agent}" if watek.get("rozmowca") else f"jarvo_{wid}_{agent}"
+            sid = f"{baza}-lekki-{WERSJA_LEKKIEJ}"
+            await self.brama.utworz_sesje(PROFIL_LEKKI, sid, f"Jarvo · {tytul} · {nazwa} · lekki")
+            self.db.dodaj_sesje_profilu(wid, PROFIL_LEKKI, sid, rola=rola, powod="start")
+            await self.przypnij(PROFIL_LEKKI, sid)
+            return sid
         czl = self.db.czlonek(wid, agent, rola)
         if czl and czl.get("sesja_id"):
             return czl.get("sesja_tip") or czl["sesja_id"]
         sid = f"jarvo_{wid}_{'nadzor' if rola == 'nadzor' else agent}"
-        watek = self.db.watek(wid) or {}
         if watek.get("rozmowca") and rola == "rozmowa":
             sid = f"jarvo_r_{agent}"                 # temat bez sesji bramy: stała sesja panelu (centrum D5)
-        nazwa = self._nazwy().get(agent, agent)
-        tytul = " ".join(str(watek.get("tytul") or "Rozmowa").split())[:60]
         await self.brama.utworz_sesje(agent, sid, f"Jarvo · {tytul} · {nazwa}{' · nadzór' if rola == 'nadzor' else ''}")
         self.db.ustaw_sesje(wid, agent, sid, rola=rola, powod="start")
         await self.przypnij(agent, sid)
@@ -1113,16 +1194,26 @@ class Rejestr:
     async def nowa_sesja(self, wid: str, agent: str) -> str | None:
         """`/new` w panelu (komendy.py): nowa sesja Hermesa członka jako `rotacja` w rodowodzie (oś czyta dalej starą,
         następna tura idzie do nowej bez jej historii). None, gdy członek nie ma jeszcze żadnej sesji (i tak zacznie
-        od czystej)."""
+        od czystej). Dla `jarvo` rotuje też lekką sesję, jeśli wątek z niej korzystał."""
+        watek = self.db.watek(wid) or {}
+        nazwa = self._nazwy().get(agent, agent)
+        tytul = " ".join(str(watek.get("tytul") or "Rozmowa").split())[:60]
+        baza = f"jarvo_r_{agent}" if watek.get("rozmowca") else f"jarvo_{wid}_{agent}"
+        nowa_l = None
+        if agent == "jarvo":
+            ist_l = self.db.sesje_watku(wid, agent=PROFIL_LEKKI, rola="rozmowa")
+            if ist_l:
+                rodzic_l = ist_l[-1]["sesja_id"]
+                sid_l = f"{baza}-lekki-{WERSJA_LEKKIEJ}-n{os.urandom(3).hex()}"
+                await self.brama.utworz_sesje(PROFIL_LEKKI, sid_l, f"Jarvo · {tytul} · {nazwa} · lekki · nowa sesja")
+                self.db.dodaj_sesje_profilu(wid, PROFIL_LEKKI, sid_l, rola="rozmowa", powod="rotacja", rodzic=rodzic_l)
+                await self.przypnij(PROFIL_LEKKI, sid_l)
+                nowa_l = sid_l
         czl = self.db.czlonek(wid, agent)
         tip = czl and (czl.get("sesja_tip") or czl.get("sesja_id"))
         if not tip:
-            return None
-        watek = self.db.watek(wid) or {}
-        baza = f"jarvo_r_{agent}" if watek.get("rozmowca") else f"jarvo_{wid}_{agent}"
+            return nowa_l
         sid = f"{baza}_n{os.urandom(3).hex()}"
-        nazwa = self._nazwy().get(agent, agent)
-        tytul = " ".join(str(watek.get("tytul") or "Rozmowa").split())[:60]
         await self.brama.utworz_sesje(agent, sid, f"Jarvo · {tytul} · {nazwa} · nowa sesja")
         self.db.ustaw_sesje(wid, agent, sid, powod="rotacja", rodzic=tip)
         await self.przypnij(agent, sid)
@@ -1429,11 +1520,72 @@ class Rejestr:
         if not p or p["stan"] != "wysylanie":
             return
         try:
+            # model i tryb (lekki / pełny) ustalane raz przed przygotowaniem bloku, sesją i cialo_sha:
+            # ponowienie po restarcie wysyła to samo ciało, tym samym trybem i do tego samego profilu.
+            model = (p.get("payload") or {}).get("model")
+            if not p.get("cialo_sha"):
+                if (p.get("rola") or "rozmowa") == "rozmowa":
+                    model = wybor_czlonka(self.db, p["watek_id"], p["agent"])
+                    if (p.get("payload") or {}).get("model") != model:
+                        p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model})
+                # 8.12: gdy tura trafia na dostawcę bez logowania/klucza/serwera, a podpięty serwer lokalny działa
+                # i użytkownik nie wybrał innego dostawcy wprost, kierujemy turę na model lokalny.
+                if self.sprawdz_dostawce is not None:
+                    dost_wybrany = str((model or {}).get("provider") or "").strip().lower()
+                    dost = dost_wybrany
+                    if not dost and self.dostawca_profilu is not None:
+                        dost = str(await self._w_tle(self.dostawca_profilu, p["agent"]) or "").strip().lower()
+                    if dost:
+                        st_d = await self._w_tle(self.sprawdz_dostawce, p["agent"], dost)
+                        if isinstance(st_d, Mapping) and st_d.get("dziala") is False:
+                            zast = None
+                            if not dost_wybrany and not czy_lokalny(dost) and self.model_lokalny is not None:
+                                zast = await self._w_tle(self.model_lokalny)
+                            if isinstance(zast, Mapping) and zast.get("provider") and zast.get("model"):
+                                model = {**(model or {}), "provider": str(zast["provider"]), "model": str(zast["model"])}
+                                p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model})
+                            else:
+                                self._koniec(p, "blad", blad=(
+                                    blad_serwera_lokalnego("", dost, **self._lokalny_kontekst(p)) if czy_lokalny(dost)
+                                    else blad_braku_logowania(dost, str(st_d.get("sposob") or "oauth"))))
+                                return
+                # Decyzja trybu (lekki / pełny): tylko rozmowa z koordynatorem Jarvo (nie karty, specjaliści, nadzór)
+                watek = self.db.watek(p["watek_id"]) or {}
+                moze_lekki = (p["agent"] == "jarvo" and (p.get("rola") or "rozmowa") == "rozmowa"
+                              and p["agent"] == (watek.get("koordynator") or "jarvo")
+                              and p.get("zaplecze") != "omp" and p.get("zrodlo") not in ("nadzor", "budzenie"))
+                dec: Mapping = {}
+                tryb = "pelny"
+                if moze_lekki and self.wybierz_tryb is not None:
+                    dec = await self._w_tle(self.wybierz_tryb, p["watek_id"], p["agent"], model) or {}
+                    tryb = "lekki" if dec.get("tryb") == "lekki" else "pelny"
+                pay = dict(p.get("payload") or {})
+                if pay.get("tryb") != tryb:
+                    pay["tryb"] = tryb
+                    if tryb == "lekki" and dec.get("powod"):
+                        pay["tryb_powod"] = str(dec["powod"])
+                    p = self.db.zmien_przebieg(pid, payload=pay)
+                if moze_lekki:
+                    klucz_ost = f"{TRYB_OSTATNI_META}{p['watek_id']}"
+                    poprz = str(self.db.meta(klucz_ost) or "")
+                    if poprz and poprz != tryb:
+                        linia_pl = str(dec.get("powod") or ("Tryb lekki" if tryb == "lekki" else "Pełny Jarvo"))
+                        linia_en = str(dec.get("powod_en") or ("Light mode" if tryb == "lekki" else "Full Jarvo"))
+                        s_ = self.db.dodaj_wpis(
+                            p["watek_id"], rodzaj="system", tekst=linia_pl,
+                            dane={"typ": "tryb_zmiana", "tryb": tryb, "powod": linia_pl, "powod_en": linia_en})
+                        self.hub.nadaj("watek.wpis", {"watek_id": p["watek_id"], "wpis": s_}, watek_id=p["watek_id"])
+                    if poprz != tryb:
+                        self.db.ustaw_meta(klucz_ost, tryb)
+                if tryb == "lekki" and self.zapewnij_lekki is not None:
+                    await self._w_tle(self.zapewnij_lekki)
             if not (p.get("payload") or {}).get("tekst") and not p.get("cialo_sha"):
                 p = await self._przygotuj(p)
             payload = p.get("payload") or {}
             if not payload.get("tekst") and payload.get("prosba") is None:
                 raise Blad(409, "brak_tresci", "Treść tej wiadomości już nie jest przechowywana.")
+            tryb = str(payload.get("tryb") or "pelny")
+            profil = self._profil_bramy(p)
             sesja = p.get("sesja_id") or await self._sesja(p)
             wejscie = await self._w_tle(self._wejscie, payload)
             p = self.db.przebieg(pid)               # po sondach: Stop albo usunięcie wątku mogły przyjść w trakcie
@@ -1442,36 +1594,8 @@ class Rejestr:
             if p.get("stop_lokalny") and not p.get("wyslany_at") and pid not in self._stop_ponowiony:
                 self._koniec(p, "zatrzymane")       # nic jeszcze nie poszło do bramy: bez POST
                 return
-            # model z `/model` w panelu (komendy.py) ustalony raz, przed pierwszym POST, i zapisany w przebiegu:
-            # ponowienie po restarcie wysyła to samo ciało, nawet gdy właściciel zmienił model w międzyczasie
-            model = (p.get("payload") or {}).get("model")
-            if not p.get("cialo_sha") and (p.get("rola") or "rozmowa") == "rozmowa":
-                model = wybor_czlonka(self.db, p["watek_id"], p["agent"])
-                if (p.get("payload") or {}).get("model") != model:
-                    p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model})
-            # 8.12: gdy tura trafia na dostawcę bez logowania/klucza/serwera (np. konfiguracja zmieniona ręcznie),
-            # a podpięty serwer lokalny działa i użytkownik nie wybrał innego dostawcy wprost, kierujemy turę na
-            # model lokalny; bez działającego modelu lokalnego kończymy od razu jednym zdaniem z przyciskiem do Ustawień.
-            if self.sprawdz_dostawce is not None and not p.get("cialo_sha"):
-                dost_wybrany = str((model or {}).get("provider") or "").strip().lower()
-                dost = dost_wybrany
-                if not dost and self.dostawca_profilu is not None:
-                    dost = str(await self._w_tle(self.dostawca_profilu, p["agent"]) or "").strip().lower()
-                if dost:
-                    st_d = await self._w_tle(self.sprawdz_dostawce, p["agent"], dost)
-                    if isinstance(st_d, Mapping) and st_d.get("dziala") is False:
-                        zast = None
-                        if not dost_wybrany and not czy_lokalny(dost) and self.model_lokalny is not None:
-                            zast = await self._w_tle(self.model_lokalny)
-                        if isinstance(zast, Mapping) and zast.get("provider") and zast.get("model"):
-                            model = {**(model or {}), "provider": str(zast["provider"]), "model": str(zast["model"])}
-                            p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model})
-                        else:
-                            self._koniec(p, "blad", blad=(
-                                blad_serwera_lokalnego("", dost, **self._lokalny_kontekst(p)) if czy_lokalny(dost)
-                                else blad_braku_logowania(dost, str(st_d.get("sposob") or "oauth"))))
-                            return
-            c = self.cialo(sesja, wejscie, p.get("autor"), model, **({"instrukcje": CZAT} if payload.get("czat") else {}))
+            inst = {"instrukcje": CZAT} if (payload.get("czat") and tryb != "lekki") else {}
+            c = self.cialo(sesja, wejscie, p.get("autor"), model, **inst)
             sha = self.cialo_sha(c)
             if p.get("cialo_sha") and p["cialo_sha"] != sha:
                 self.log(f"jarvo-hq: BŁĄD przebieg {pid}: ciało ponowienia różni się od pierwszego, nie wysyłam")
@@ -1479,7 +1603,7 @@ class Rejestr:
                 return
             if not p.get("cialo_sha") or not p.get("sesja_id") or not p.get("wyslany_at"):
                 p = self.db.zmien_przebieg(pid, sesja_id=sesja, cialo_sha=sha, wyslany_at=p.get("wyslany_at") or self.zegar())
-            odp = await self.brama.start(p["agent"], cialo_=c, idem=p["idem"])
+            odp = await self.brama.start(profil, cialo_=c, idem=p["idem"])
         except self.BladBramy as e:
             self._blad_wysylki(pid, e)
             return
@@ -1504,7 +1628,7 @@ class Rejestr:
         self._ponowione_wewn.discard(pid)
         self._pierwszy_blad.pop(pid, None)
         self._pierwszy_429.pop(pid, None)
-        await self._przyjety(pid, odp, agent=p["agent"])
+        await self._przyjety(pid, odp, agent=profil)
 
     async def _ponow_wysylke(self, pid: str) -> None:
         await asyncio.sleep(PONOW_WEWN_S)
@@ -1525,7 +1649,7 @@ class Rejestr:
             self.log(f"jarvo-hq: przebieg {pid}: brama zwróciła istniejący przebieg ({status})")
         if status in BRAMA_KONCOWE:
             try:
-                st = await self.brama.stan(p["agent"], run_id)
+                st = await self.brama.stan(self._profil_bramy(p), run_id)
             except self.BladBramy:
                 st = {"status": status}
             self._koniec_ze_statusu(p, st)
@@ -1604,7 +1728,7 @@ class Rejestr:
         self.dziennik(pid)
         koniec = False
         try:
-            async for ev in self.brama.zdarzenia(p["agent"], p["run_id"]):
+            async for ev in self.brama.zdarzenia(self._profil_bramy(p), p["run_id"]):
                 koniec = self._zdarzenie(pid, ev)
                 if koniec:
                     break
@@ -1844,7 +1968,7 @@ class Rejestr:
                        "An answer to this request is already on its way.")
         self._odpowiadane.add(request_id)
         try:
-            await self.brama.zgoda(p["agent"], p["run_id"], wybor, request_id)
+            await self.brama.zgoda(self._profil_bramy(p), p["run_id"], wybor, request_id)
         except self.BladBramy as e:
             self._odpowiadane.discard(request_id)
             if e.status == 409 or e.typ in ("approval_not_pending", "approval_not_active"):
@@ -1904,7 +2028,7 @@ class Rejestr:
             return
         if p["stan"] != "zatrzymywanie":
             p = self._przejdz(p, "zatrzymywanie", stop_lokalny=True)
-        await self._stop_w_bramie(p["id"], p["agent"], p["run_id"])
+        await self._stop_w_bramie(p["id"], self._profil_bramy(p), p["run_id"])
 
     async def _stop_w_bramie(self, pid: str, agent: str, run_id: str, *, sierota: bool = False) -> None:
         """POST stopu. Chwilowy błąd = wpis w `_stop_proby` (z agentem i run_id): kontrola ponawia go w tle także
@@ -1974,7 +2098,7 @@ class Rejestr:
                                    dopisany_do=pid, payload={"prosba": tekst, "obrazy": []})
         self._w_locie.add(q["id"])
         try:
-            await self.brama.dopisz(p["agent"], p["run_id"], tekst)
+            await self.brama.dopisz(self._profil_bramy(p), p["run_id"], tekst)
         except BaseException as e:
             self._w_locie.discard(q["id"])
             self.db.usun_przebieg(q["id"])
@@ -2060,7 +2184,7 @@ class Rejestr:
                 tekst = payload.get("tekst") or tekst
                 wynik = await self._w_tle(lambda: self.omp.dopisz(w, tekst, pid, media, lustro=lustro))
             else:
-                await self.brama.dopisz(akt["agent"], akt["run_id"], tekst)
+                await self.brama.dopisz(self._profil_bramy(akt), akt["run_id"], tekst)
         except BaseException as e:
             self._w_locie.discard(pid)
             z_powrotem()
@@ -2233,7 +2357,7 @@ class Rejestr:
         twarde przerwanie). Wiersz `steer` z tym tekstem w rodowodzie członka (od zapisu dopisku) = agent go dostał
         (`wlaczony`); inaczej `kolejka(wstrzymane)`: właściciel zdecyduje, tekst nie ginie i nie idzie sam drugi raz."""
         tekst = str((q.get("payload") or {}).get("prosba") or "")
-        steery = await self._w_tle(self.czytnik.steery_po, q["agent"], self._rodowod(q),
+        steery = await self._w_tle(self.czytnik.steery_po, self._profil_bramy(q), self._rodowod(q),
                                    float(q.get("utworzony_at") or 0) - OKNO_SHA)
         q = self.db.przebieg(q["id"])
         if q is None or q["stan"] != "dopisany":
@@ -2309,7 +2433,7 @@ class Rejestr:
             jest_w_sesji = False
             if p.get("user_msg_id") and self.czytnik is not None:
                 try:
-                    jest_w_sesji = bool(self.czytnik.odpowiedz_po(p["agent"], self._rodowod(p), int(p["user_msg_id"])))
+                    jest_w_sesji = bool(self.czytnik.odpowiedz_po(self._profil_bramy(p), self._rodowod(p), int(p["user_msg_id"])))
                 except Exception:
                     jest_w_sesji = False
             if not jest_w_sesji:
@@ -2508,7 +2632,7 @@ class Rejestr:
             if not p or p["stan"] in STANY_KONCOWE or not p.get("run_id"):
                 break
             try:
-                st = await self.brama.stan(p["agent"], p["run_id"])
+                st = await self.brama.stan(self._profil_bramy(p), p["run_id"])
             except self.BladBramy as e:
                 if e.kod == "brak":
                     self._brak_404.setdefault(pid, self.zegar())
@@ -2581,7 +2705,8 @@ class Rejestr:
                 continue
             if not p.get("user_msg_id") and p.get("payload_sha") and p.get("wyslany_at"):
                 rodowod = self._rodowod(p)
-                mid = await self._w_tle(self.czytnik.nasz_wiersz, p["agent"], rodowod, p["payload_sha"],
+                profil = self._profil_bramy(p)
+                mid = await self._w_tle(self.czytnik.nasz_wiersz, profil, rodowod, p["payload_sha"],
                                         float(p["wyslany_at"]) - OKNO_SHA)
                 p = self.db.przebieg(pid)
                 if p is None or p["stan"] in STANY_KONCOWE:
@@ -2607,20 +2732,20 @@ class Rejestr:
                     if p.get("run_id") and teraz - self._sonda_stanu.get(pid, 0.0) >= CZEKA_NA_TURE_S:
                         self._sonda_stanu[pid] = teraz
                         try:
-                            st = await self.brama.stan(p["agent"], p["run_id"])
+                            st = await self.brama.stan(profil, p["run_id"])
                         except self.BladBramy:
                             st = None
                         if isinstance(st, Mapping) and str(st.get("status") or "") in BRAMA_KONCOWE:
                             self._koniec_ze_statusu(self.db.przebieg(pid) or p, st)
                             continue
                     if p["stan"] == "przyjety":
-                        d = await self._w_tle(self.czytnik.dzierzawa, p["agent"], rodowod, teraz)
+                        d = await self._w_tle(self.czytnik.dzierzawa, profil, rodowod, teraz)
                         # historia większa niż okno modelu: Hermes najpierw ją streszcza (minuty bez zdarzeń), więc
                         # panel mówi to zamiast „Kończy poprzednie zadanie”
                         duza = None
                         if d and self.rozmiar_rozmowy is not None:
                             try:
-                                duza = await self._w_tle(self.rozmiar_rozmowy, p["agent"], rodowod,
+                                duza = await self._w_tle(self.rozmiar_rozmowy, profil, rodowod,
                                                          (p.get("payload") or {}).get("model"))
                             except Exception:
                                 duza = None
@@ -2635,8 +2760,9 @@ class Rejestr:
                 # tura „tylko z osi czasu” (po konflikcie klucza, też po Stopie, którego brama nie dostanie): koniec,
                 # gdy dzierżawa wolna i jest odpowiedź; tura bez odpowiedzi kończy strażnik (`zgubione`)
                 rodowod = self._rodowod(p)
-                d = await self._w_tle(self.czytnik.dzierzawa, p["agent"], rodowod, teraz)
-                if not d and await self._w_tle(self.czytnik.odpowiedz_po, p["agent"], rodowod, int(p["user_msg_id"])):
+                profil = self._profil_bramy(p)
+                d = await self._w_tle(self.czytnik.dzierzawa, profil, rodowod, teraz)
+                if not d and await self._w_tle(self.czytnik.odpowiedz_po, profil, rodowod, int(p["user_msg_id"])):
                     self._koniec(self.db.przebieg(pid), "gotowe")
             dz = self._dzienniki.get(pid)
             if dz is not None:
@@ -2676,9 +2802,10 @@ class Rejestr:
             if teraz - float(ostatnie) <= CISZA_S:
                 continue
             brak, st = False, {}
+            profil = self._profil_bramy(p)
             try:
                 if not z_osi:
-                    st = await self.brama.stan(p["agent"], p["run_id"])
+                    st = await self.brama.stan(profil, p["run_id"])
             except self.BladBramy as e:
                 if e.kod != "brak":
                     continue
@@ -2691,9 +2818,9 @@ class Rejestr:
             if s in ("running", "queued", "stopping", "waiting_for_approval"):
                 continue
             rodowod = self._rodowod(p)
-            if await self._w_tle(self.czytnik.dzierzawa, p["agent"], rodowod, teraz):
+            if await self._w_tle(self.czytnik.dzierzawa, profil, rodowod, teraz):
                 continue
-            stan_s = await self._w_tle(self.czytnik.stan_sesji, p["agent"], rodowod)
+            stan_s = await self._w_tle(self.czytnik.stan_sesji, profil, rodowod)
             byl = self._wiersze.get(pid)
             if byl is None or byl[0] != stan_s["max_id"]:
                 self._wiersze[pid] = (stan_s["max_id"], teraz)
@@ -2736,8 +2863,8 @@ class Rejestr:
                        "This message's content is no longer stored.")
         jest = p.get("user_msg_id")
         if not jest and p.get("payload_sha") and p.get("wyslany_at"):
-            jest = await self._w_tle(self.czytnik.nasz_wiersz, p["agent"], self._rodowod(p), p["payload_sha"],
-                                     float(p["wyslany_at"]) - OKNO_SHA)
+            jest = await self._w_tle(self.czytnik.nasz_wiersz, self._profil_bramy(p), self._rodowod(p),
+                                     p["payload_sha"], float(p["wyslany_at"]) - OKNO_SHA)
             juz = self._ponowienie(p)               # równoległe Ponów w czasie sondy
             if juz is not None:
                 return juz

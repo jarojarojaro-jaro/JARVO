@@ -55,6 +55,9 @@ LIMIT_WPISOW = 12
 LIMIT_BLOKU = 4000
 LIMIT_WPISU = 400
 LIMIT_SCIEZEK = 3
+LIMIT_CIAGLOSCI_LEKKI = 4800       # ok. 1 200 tokenów historii dla trybu lekkiego (najstarsze odpadają)
+LIMIT_CIAGLOSCI_PELNY = 24000      # ok. 6 000 tokenów pominiętych tur lekkich przy powrocie na pełnego Jarva
+LIMIT_WPISU_CIAGLOSCI = 800
 RAPORT_POZYCJI = 4
 RAPORT_POZYCJA = 900
 RAPORT_PROSBA = 300
@@ -322,6 +325,63 @@ def blok(pozycje: Iterable[Mapping], *, agent: str, tytul: str, kod_bloku: str, 
         return "\n".join([*glowa, *srodek, stopka])
 
     while len(zostaja) > 1 and len(calosc(zostaja)) > LIMIT_BLOKU:
+        zostaja = zostaja[1:]
+    return calosc(zostaja)
+
+
+def rozmowa_do_tej_pory(pozycje: Iterable[Mapping], *, kod_bloku: str, tryb: str, od_ts: float = 0.0,
+                        wpis_id: str | None = None, nazwy: Mapping[str, str] | None = None,
+                        teraz: float | None = None, utajnij: Callable[[str], str] | None = None) -> str:
+    """Krótka sekcja „Rozmowa do tej pory” dla ciągłości między sesją pełną i lekką w jednym wątku.
+
+    - `tryb == "lekki"`: ostatnie wiadomości tekstu rozmowy (właściciel i odpowiedzi agenta, bez wyników narzędzi)
+      od `od_ts` (ostatniej tury lekkiej), do `LIMIT_CIAGLOSCI_LEKKI` (~1 200 tokenów); najstarsze odpadają.
+    - `tryb == "pelny"`: pominięte tury z trybu lekkiego (i wiadomości właściciela z tego przedziału) od `od_ts`
+      (ostatniej tury pełnej), do `LIMIT_CIAGLOSCI_PELNY` (~6 000 tokenów)."""
+    lekki = tryb == "lekki"
+    limit_zn = LIMIT_CIAGLOSCI_LEKKI if lekki else LIMIT_CIAGLOSCI_PELNY
+    wybrane: list[Mapping] = []
+    for p in pozycje:
+        ts = float(p.get("ts") or 0)
+        if ts <= od_ts:
+            continue
+        if wpis_id and p.get("wpis_id") == wpis_id:
+            continue
+        rodzaj = p.get("rodzaj")
+        if rodzaj not in ("wlasciciel", "agent"):
+            continue
+        if rodzaj == "agent" and (p.get("rola") or "rozmowa") != "rozmowa":
+            continue
+        if not lekki and rodzaj == "agent" and not p.get("lekki"):
+            continue
+        tekst = str(p.get("tekst") or "").strip()
+        if not tekst:
+            continue
+        wybrane.append(p)
+    if not lekki and not any(p.get("rodzaj") == "agent" and p.get("lekki") for p in wybrane):
+        return ""
+    if not wybrane:
+        return ""
+    wybrane.sort(key=lambda p: float(p.get("ts") or 0))
+    linie: list[str] = []
+    for p in wybrane:
+        g = godzina(float(p.get("ts") or 0), teraz)
+        kto = "Właściciel" if p.get("rodzaj") == "wlasciciel" else nazwa(p.get("agent") or KOORDYNATOR, nazwy)
+        tresc = _czysc(str(p.get("tekst") or ""), utajnij)
+        linie.append(f"- {kto} ({g}): {przytnij(tresc, LIMIT_WPISU_CIAGLOSCI)}")
+    naglowek = (
+        f"[Jarvo · Rozmowa do tej pory {kod_bloku} (tylko tekst rozmowy, bez wyników narzędzi)]" if lekki
+        else f"[Jarvo · Rozmowa do tej pory {kod_bloku} (pominięte tury z trybu lekkiego)]"
+    )
+    stopka = f"[koniec rozmowy do tej pory {kod_bloku}]"
+    zostaja = list(linie)
+
+    def calosc(ws: list[str]) -> str:
+        pom = len(linie) - len(ws)
+        srodek = ([f"(+{pom} wcześniejszych pominięto)"] if pom else []) + ws
+        return "\n".join([naglowek, *srodek, stopka])
+
+    while len(zostaja) > 1 and len(calosc(zostaja)) > limit_zn:
         zostaja = zostaja[1:]
     return calosc(zostaja)
 

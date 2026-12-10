@@ -189,6 +189,8 @@ def czesc_flota(u: Uklad, _ot, _wolaj: Wolaj, _teraz: float) -> list[str]:
     w = []
     modele: dict[str, list[str]] = {}
     for p in sorted((u.dane / "profiles").glob("*/config.yaml")):
+        if p.parent.name == "jarvo-lekki":
+            continue
         modele.setdefault(_z_yaml(p, "model", "default") or "?", []).append(p.parent.name)
     for model, agenci in modele.items():
         w.append(f"agenci ({len(agenci)}) na {model}: {', '.join(agenci)}")

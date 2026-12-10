@@ -1,0 +1,619 @@
+"""Testy regresji zadania C: lekki profil Jarva (`jarvo-lekki`), rozmiar modelu i reguła trybu,
+ciągłość rozmowy, routing w `przebiegi.py`, komenda `/tryb` i blokada `@agent` w trybie lekkim."""
+from __future__ import annotations
+
+import asyncio
+import http.server
+import importlib.util
+import json
+import sqlite3
+import struct
+import sys
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parent.parent
+PLUGIN = REPO / "hq" / "plugin"
+HERMES_DIR = Path("/home/jaro/.local/share/jarvo/program/hermes/f97608f178d1")
+
+
+def _zaladuj_plugin(nazwa: str):
+    klucz = f"jarvo_hq_{nazwa}"
+    if klucz in sys.modules:
+        return sys.modules[klucz]
+    spec = importlib.util.spec_from_file_location(klucz, PLUGIN / f"{nazwa}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[klucz] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _zapisz_gguf(sciezka: Path, pola: dict[str, object]) -> None:
+    """Tworzy minimalny binarny nagłówek GGUF v3 do testu `metadane_gguf`."""
+    buf = bytearray(b"GGUF")
+    buf += struct.pack("<IQQ", 3, 0, len(pola))
+    for k, v in pola.items():
+        kb = k.encode("utf-8")
+        buf += struct.pack("<Q", len(kb)) + kb
+        if isinstance(v, str):
+            vb = v.encode("utf-8")
+            buf += struct.pack("<IQ", 8, len(vb)) + vb
+        elif isinstance(v, int):
+            buf += struct.pack("<II", 4, v)
+        else:
+            raise TypeError(type(v))
+    sciezka.write_bytes(bytes(buf))
+
+
+def _uklad(tmp_path: Path):
+    from jarvo import sciezki
+    return sciezki.uklad({"JARVO_ROOT": str(tmp_path)})
+
+
+# ----------------------------------------------------------------------------------------------- 1. lekki_profil + GGUF
+
+def test_lekki_profil_zapewnij_i_idempotentnosc(tmp_path):
+    from jarvo import lekki_profil
+    u = _uklad(tmp_path)
+    u.dane.mkdir(parents=True, exist_ok=True)
+    u.stan.mkdir(parents=True, exist_ok=True)
+    (u.dane / ".env").write_text("LOCAL_AI_API_KEY=tajny-klucz-123456\n", encoding="utf-8")
+    d = {"wlaczony": True, "nazwa": "Local AI", "adres": "http://127.0.0.1:8080/v1", "z_kluczem": True}
+    lista = {"qwen3-1-7b": {"context_length": 65536}}
+
+    w1 = lekki_profil.zapewnij(u, d_local_ai=d, lista=lista)
+    assert w1["utworzony"] is True
+    assert w1["zmieniony"] is True
+    kat = u.dane / "profiles" / "jarvo-lekki"
+    cfg = yaml.safe_load((kat / "config.yaml").read_text(encoding="utf-8"))
+    assert cfg["model"] == {"provider": "local-ai", "default": "qwen3-1-7b"}
+    assert cfg["platform_toolsets"]["api_server"] == []
+    assert cfg["memory"] == {"memory_enabled": False, "user_profile_enabled": False}
+    assert "provider" not in cfg["memory"]
+    assert "plugins" not in cfg
+    assert cfg["agent"]["reasoning_effort"] == "none"
+    assert cfg["agent"]["environment_probe"] is False
+    assert cfg["agent"]["bot_mode_protocol"] is False
+    eb = cfg["providers"]["local-ai"]["extra_body"]
+    assert eb["max_tokens"] == lekki_profil.MAKS_TOKENOW_ODPOWIEDZI
+    assert eb["chat_template_kwargs"] == {"enable_thinking": False}
+    assert eb["reasoning_budget"] == 0
+    assert cfg["terminal"]["cwd"] == kat.as_posix()
+
+    env1 = (kat / ".env").read_text(encoding="utf-8")
+    assert "API_SERVER_KEY=" in env1
+    assert "LOCAL_AI_API_KEY=tajny-klucz-123456" in env1
+    klucz1 = [l for l in env1.splitlines() if l.startswith("API_SERVER_KEY=")][0]
+
+    # Drugie wywołanie jest idempotentne i nie zmienia API_SERVER_KEY
+    w2 = lekki_profil.zapewnij(u, d_local_ai=d, lista=lista)
+    assert w2["utworzony"] is False
+    assert w2["zmieniony"] is False
+    assert klucz1 in (kat / ".env").read_text(encoding="utf-8")
+
+
+def test_local_ai_zapisz_chroni_extra_body_lekkiego_i_stan_pomija_lekki(tmp_path, monkeypatch):
+    from jarvo import lekki_profil, local_ai, stan, telefon
+    u = _uklad(tmp_path)
+    (u.dane / "profiles" / "jarvo").mkdir(parents=True)
+    (u.dane / "profiles" / "jarvo" / "config.yaml").write_text("model:\n  provider: openai-codex\n  default: gpt-5\n",
+                                                               encoding="utf-8")
+    lekki_profil.zapewnij(u, d_local_ai={"wlaczony": True, "adres": "http://127.0.0.1:8080/v1"}, lista={})
+
+    wywolane = {}
+    def _atrapa_ustaw(_u, klucze):
+        wywolane.update(klucze)
+        return list(klucze)
+
+    monkeypatch.setattr(telefon, "ustaw_w_profilach", _atrapa_ustaw)
+    w = local_ai._zapisz(u, {"wlaczony": True, "nazwa": "Local AI", "adres": "http://127.0.0.1:8080/v1"},
+                         {"qwen3-1-7b": {"context_length": 65536}})
+    assert "jarvo" in wywolane
+    assert lekki_profil.PROFIL not in wywolane
+    assert lekki_profil.PROFIL not in w["agenci"]
+    cfg_l = yaml.safe_load((u.dane / "profiles" / lekki_profil.PROFIL / "config.yaml").read_text(encoding="utf-8"))
+    assert cfg_l["providers"]["local-ai"]["extra_body"]["max_tokens"] == 1024
+    assert cfg_l["model"]["default"] == "qwen3-1-7b"
+
+    # stan.czesc_flota nie wymienia jarvo-lekki jako agenta floty
+    linie = stan.czesc_flota(u, {}, lambda *_a, **_k: (0, ""), time.time())
+    assert not any("jarvo-lekki" in l for l in linie)
+
+
+def test_metadane_gguf_rozmiar_i_moe(tmp_path):
+    from jarvo import lokalny_instalator
+    p = tmp_path / "minicpm5.gguf"
+    _zapisz_gguf(p, {
+        "general.architecture": "minicpm5_moe",
+        "general.size_label": "15B-A2.5B",
+        "minicpm5_moe.block_count": 28,
+        "minicpm5_moe.embedding_length": 2048,
+        "minicpm5_moe.attention.head_count": 32,
+        "minicpm5_moe.attention.head_count_kv": 2,
+        "minicpm5_moe.attention.key_length": 128,
+        "minicpm5_moe.attention.value_length": 128,
+        "minicpm5_moe.context_length": 524288,
+        "minicpm5_moe.expert_count": 160,
+        "minicpm5_moe.expert_used_count": 16,
+        "minicpm5_moe.expert_feed_forward_length": 1024,
+    })
+    meta = lokalny_instalator.metadane_gguf(p)
+    assert meta["architektura"] == "minicpm5_moe"
+    assert meta["rozmiar_etykieta"] == "15B-A2.5B"
+    assert meta["eksperci"] == 160
+    assert meta["eksperci_aktywni"] == 16
+    assert meta["okno_treningu"] == 524288
+
+
+# ----------------------------------------------------------------------------------------------- 2. lokalne: rozmiary & tryb_dla
+
+@pytest.mark.parametrize("nazwa,cal,akt", [
+    ("qwen3-1-7b", 1.7, 1.7),
+    ("qwen3-4b", 4.0, 4.0),
+    ("qwen3-8b", 8.0, 8.0),
+    ("Qwen3-0.6B-4bit", 0.6, 0.6),
+    ("MiniCPM5-15B-A2.5B-Uncensored-IQ3_XXS", 15.0, 2.5),
+    ("qwen4-35b-a3b", 35.0, 3.0),
+    ("Qwen3-235B-A22B-Instruct", 235.0, 22.0),
+    ("Mixtral-8x7B-Instruct", 56.0, 14.0),
+    ("moj-tajny-model", None, None),
+])
+def test_parsuj_parametry_z_nazwy(nazwa, cal, akt):
+    lokalne = _zaladuj_plugin("lokalne")
+    assert lokalne.parsuj_parametry_z_nazwy(nazwa) == (cal, akt)
+
+
+def test_rozmiary_gguf_mlx_i_szacunek(tmp_path):
+    from jarvo import lokalny_instalator
+    lokalne = _zaladuj_plugin("lokalne")
+
+    gguf_p = tmp_path / "MiniCPM5-15B-A2.5B.gguf"
+    _zapisz_gguf(gguf_p, {
+        "general.architecture": "minicpm5_moe",
+        "general.size_label": "15B-A2.5B",
+        "minicpm5_moe.context_length": 524288,
+        "minicpm5_moe.expert_count": 160,
+        "minicpm5_moe.expert_used_count": 16,
+    })
+    mlx_dir = tmp_path / "qwen3-1.7b-mlx"
+    mlx_dir.mkdir()
+    (mlx_dir / "config.json").write_text(json.dumps({
+        "num_hidden_layers": 28, "hidden_size": 2048, "num_attention_heads": 16,
+        "num_key_value_heads": 8, "head_dim": 128, "intermediate_size": 6144,
+        "vocab_size": 151936, "tie_word_embeddings": True, "max_position_embeddings": 40960,
+    }), encoding="utf-8")
+
+    odpowiedz = {
+        "data": [
+            {"id": "minicpm5-alias", "context_length": 262144, "meta": {"n_ctx_train": 524288}},
+            {"id": str(mlx_dir)},
+            {"id": "custom-qwen-4b", "meta": {"n_ctx": 32768, "n_ctx_train": 131072}},
+            {"id": "tajemniczy-serwer", "context_length": 131072},
+        ]
+    }
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            raw = json.dumps(odpowiedz).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        def log_message(self, *_a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        port = srv.server_address[1]
+        stan = {"argv": ["llama-server", "-m", str(gguf_p), "--alias", "minicpm5-alias"], "kontekst": 262144}
+        wynik = lokalne.rozmiary(f"http://127.0.0.1:{port}/v1", stan_uslugi=stan,
+                                 metadane_gguf_fn=lokalny_instalator.metadane_gguf)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # 1. GGUF MoE
+    m1 = wynik["minicpm5-alias"]
+    assert m1["parametry_mld"] == 15.0
+    assert m1["aktywne_mld"] == 2.5
+    assert m1["zrodlo"] == "gguf"
+    assert m1["szacunek"] is False
+    assert m1["okno_uruchomione"] == 262144
+    assert m1["okno_treningowe"] == 524288
+
+    # 2. MLX config.json
+    m2 = wynik[str(mlx_dir)]
+    assert 1.5 <= m2["parametry_mld"] <= 2.0
+    assert m2["zrodlo"] == "mlx"
+    assert m2["szacunek"] is False
+    assert m2["okno_treningowe"] == 40960
+
+    # 3. Nazwa modelu (szacunek) + rozróżnienie n_ctx i n_ctx_train
+    m3 = wynik["custom-qwen-4b"]
+    assert m3["parametry_mld"] == 4.0
+    assert m3["zrodlo"] == "szacunek"
+    assert m3["szacunek"] is True
+    assert m3["okno_uruchomione"] == 32768
+    assert m3["okno_treningowe"] == 131072
+
+    # 4. Nieznany rozmiar
+    m4 = wynik["tajemniczy-serwer"]
+    assert m4["parametry_mld"] is None
+    assert m4["okno_uruchomione"] == 131072
+
+
+def test_regula_tryb_dla():
+    lokalne = _zaladuj_plugin("lokalne")
+    # Chmura -> pełny
+    assert lokalne.tryb_dla("gpt-5", "openai-codex")["tryb"] == "pelny"
+    # Mały model lokalny -> lekki
+    d_maly = lokalne.tryb_dla("qwen3-1-7b", "local-ai", "", {"parametry_mld": 1.7, "aktywne_mld": 1.7, "okno_uruchomione": 65536})
+    assert d_maly["tryb"] == "lekki"
+    assert "1,7 mld" in d_maly["powod"]
+    # MoE z 2.5B aktywnych (MiniCPM5-15B-A2.5B) -> lekki
+    d_moe = lokalne.tryb_dla("MiniCPM5-15B-A2.5B", "local-ai", "",
+                             {"parametry_mld": 15.0, "aktywne_mld": 2.5, "okno_uruchomione": 262144})
+    assert d_moe["tryb"] == "lekki"
+    assert "2,5 mld aktywnych" in d_moe["powod"]
+    # Duży MoE (22B aktywnych) -> pełny
+    d_moe_duzy = lokalne.tryb_dla("Qwen3-235B-A22B", "local-ai", "",
+                                  {"parametry_mld": 235.0, "aktywne_mld": 22.0, "okno_uruchomione": 131072})
+    assert d_moe_duzy["tryb"] == "pelny"
+    # Model 8B z oknem poniżej 64 000 -> lekki
+    d_okno = lokalne.tryb_dla("qwen3-8b", "local-ai", "",
+                              {"parametry_mld": 8.0, "aktywne_mld": 8.0, "okno_uruchomione": 32768})
+    assert d_okno["tryb"] == "lekki"
+    assert "32 768" in d_okno["powod"]
+    # Nieznany rozmiar -> pełny + zdanie w panelu
+    d_niezn = lokalne.tryb_dla("llama-swap-card", "local-ai", "", {"okno_uruchomione": 131072})
+    assert d_niezn["tryb"] == "pelny"
+    assert d_niezn["nieznany_rozmiar"] is True
+    assert "Nie znam rozmiaru" in d_niezn["powod"]
+    # Ręczny pełny na małym modelu -> wygrywa + ostrzeżenie
+    d_reczny_p = lokalne.tryb_dla("qwen3-1-7b", "local-ai", "pelny",
+                                  {"parametry_mld": 1.7, "aktywne_mld": 1.7, "okno_uruchomione": 65536})
+    assert d_reczny_p["tryb"] == "pelny"
+    assert d_reczny_p["zrodlo"] == "reczny"
+    assert "47 tys." in d_reczny_p["ostrzezenie"]
+    # Ręczny lekki nawet na chmurze -> wygrywa
+    d_reczny_l = lokalne.tryb_dla("gpt-5", "openai-codex", "lekki")
+    assert d_reczny_l["tryb"] == "lekki"
+    assert d_reczny_l["zrodlo"] == "reczny"
+
+
+# ----------------------------------------------------------------------------------------------- 3. ciągłość kontekstu
+
+def test_rozmowa_do_tej_pory_limity_i_tryby():
+    kontekst = _zaladuj_plugin("kontekst")
+    pozycje = [
+        {"ts": 100.0, "rodzaj": "wlasciciel", "tekst": "Pierwsze pytanie " + "A" * 500, "wpis_id": "w1"},
+        {"ts": 101.0, "rodzaj": "agent", "agent": "jarvo", "rola": "rozmowa", "tekst": "Pierwsza odpowiedź " + "B" * 500, "lekki": False},
+        {"ts": 200.0, "rodzaj": "wlasciciel", "tekst": "Drugie pytanie w lekkim", "wpis_id": "w2"},
+        {"ts": 201.0, "rodzaj": "agent", "agent": "jarvo", "rola": "rozmowa", "tekst": "Odpowiedź małego modelu", "lekki": True},
+        {"ts": 300.0, "rodzaj": "wlasciciel", "tekst": "Bieżąca wiadomość", "wpis_id": "w3"},
+    ]
+    # Tryb lekki widzi całą dotychczasową rozmowę (bez w3)
+    b_l = kontekst.rozmowa_do_tej_pory(pozycje, kod_bloku="abc123", tryb="lekki", od_ts=0.0, wpis_id="w3",
+                                       nazwy={"jarvo": "Jarvo"}, teraz=300.0)
+    assert "Rozmowa do tej pory" in b_l
+    assert "Pierwsze pytanie" in b_l
+    assert "Odpowiedź małego modelu" in b_l
+    assert "Bieżąca wiadomość" not in b_l
+    assert len(b_l) <= kontekst.LIMIT_CIAGLOSCI_LEKKI
+
+    # Powrót na pełny (od_ts=150): dostaje pominiętą turę z trybu lekkiego
+    b_p = kontekst.rozmowa_do_tej_pory(pozycje, kod_bloku="abc123", tryb="pelny", od_ts=150.0, wpis_id="w3",
+                                       nazwy={"jarvo": "Jarvo"}, teraz=300.0)
+    assert "pominięte tury z trybu lekkiego" in b_p
+    assert "Drugie pytanie w lekkim" in b_p
+    assert "Odpowiedź małego modelu" in b_p
+    assert "Pierwsza odpowiedź" not in b_p
+
+    # Przy bardzo długiej rozmowie w trybie lekkim najstarsze wiadomości odpadają pod limit ~1200 tok (4800 zn.)
+    duzo = [{"ts": float(i), "rodzaj": "wlasciciel", "tekst": f"Wiadomość nr {i}: " + ("x" * 600), "wpis_id": f"w{i}"}
+            for i in range(1, 30)]
+    b_obc = kontekst.rozmowa_do_tej_pory(duzo, kod_bloku="ffffff", tryb="lekki", od_ts=0.0, wpis_id="w99",
+                                         nazwy={"jarvo": "Jarvo"}, teraz=50.0)
+    assert len(b_obc) <= kontekst.LIMIT_CIAGLOSCI_LEKKI
+    assert "Wiadomość nr 29" in b_obc
+    assert "Wiadomość nr 1:" not in b_obc
+    assert "wcześniejszych pominięto" in b_obc
+
+
+# ----------------------------------------------------------------------------------------------- 4. przebiegi + scalanie + /tryb + @web
+
+def _utworz_state_db(sciezka: Path, sid: str, wiadomosci: list[tuple[str, str, float]]) -> None:
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(sciezka)
+    c.executescript("""
+        CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY, source TEXT, title TEXT, parent_session_id TEXT,
+            started_at REAL, last_activity_at REAL, end_reason TEXT,
+            input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0,
+            cache_read_tokens INTEGER DEFAULT 0, cache_write_tokens INTEGER DEFAULT 0,
+            estimated_cost_usd REAL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT,
+            tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, timestamp REAL,
+            active INTEGER DEFAULT 1, compacted INTEGER DEFAULT 0, _compressed_summary INTEGER DEFAULT 0,
+            display_kind TEXT, display_metadata TEXT, display_order INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS session_turn_leases (
+            conversation_id TEXT, holder TEXT, acquired_at REAL, expires_at REAL
+        );
+    """)
+    c.execute("INSERT OR IGNORE INTO sessions (id, source, title, started_at, last_activity_at) VALUES (?, 'api_server', 'T', 1, 2)", (sid,))
+    for i, (rola, tresc, ts) in enumerate(wiadomosci, 1):
+        c.execute("INSERT INTO messages (session_id, role, content, timestamp, active, display_order) VALUES (?, ?, ?, ?, 1, ?)",
+                  (sid, rola, tresc, ts, i))
+    c.commit()
+    c.close()
+
+
+def test_przebiegi_tryb_lekki_sesja_ponowienie_i_scalanie(tmp_path):
+    rozmowy = _zaladuj_plugin("rozmowy")
+    czytnik_mod = _zaladuj_plugin("czytnik")
+    kontekst = _zaladuj_plugin("kontekst")
+    scalanie = _zaladuj_plugin("scalanie")
+    budzenia = _zaladuj_plugin("budzenia")
+    brama_mod = _zaladuj_plugin("brama")
+    przebiegi = _zaladuj_plugin("przebiegi")
+
+    db = rozmowy.Rozmowy(tmp_path / "rozmowy.db")
+    db.migruj()
+    prof_dir = tmp_path / "profiles"
+    (prof_dir / "jarvo").mkdir(parents=True)
+    (prof_dir / "jarvo-lekki").mkdir(parents=True)
+    (prof_dir / "jarvo-web").mkdir(parents=True)
+
+    czytnik = czytnik_mod.Czytnik(prof_dir, lambda: ["jarvo", "jarvo-web"], tryb="zapasowy")
+    assert czytnik.state_db("jarvo-lekki").parent.name == "jarvo-lekki"
+
+    wyslane = []
+    utworzone_sesje = []
+
+    class AtrapaBramy:
+        async def utworz_sesje(self, agent, sid, tytul):
+            utworzone_sesje.append((agent, sid))
+            return sid
+        async def zmien_sesje(self, agent, sid, **pola):
+            return {"ok": True}
+        async def start(self, agent, *, cialo_, idem):
+            wyslane.append((agent, dict(cialo_), idem))
+            return {"run_id": f"run_{len(wyslane)}", "status": "completed"}
+        async def stan(self, agent, run_id):
+            return {"status": "completed", "output": "Szybka odpowiedź!"}
+        async def zdarzenia(self, agent, run_id):
+            if False:
+                yield {}
+
+    class AtrapaHub:
+        def __init__(self):
+            self.ev = []
+        def nadaj(self, typ, dane, **_k):
+            self.ev.append((typ, dane))
+        def kursor(self):
+            return len(self.ev)
+        def subskrybowane_watki(self):
+            return set()
+
+    class AtrapaAgentow:
+        def nazwy_wyswietlane(self):
+            return {"jarvo": "Jarvo", "jarvo-web": "Web"}
+
+    hub = AtrapaHub()
+    tryb_akt = {"tryb": "lekki", "powod": "Tryb lekki: krótka instrukcja (model 1,7 mld)", "powod_en": "Light mode"}
+    rej = przebiegi.Rejestr(
+        db, AtrapaBramy(), hub, czytnik=czytnik, agenci=AtrapaAgentow(), kontekst=kontekst,
+        scalanie=scalanie, budzenia=budzenia, cialo=brama_mod.cialo, cialo_sha=brama_mod.cialo_sha,
+        blad_bramy=brama_mod.BladBramy, utajnij=lambda s: s,
+        wybierz_tryb=lambda _wid, _ag, _m: dict(tryb_akt),
+    )
+
+    async def _run():
+        w = db.utworz_watek(tytul="Test lekki", koordynator="jarvo", czat=True)
+        # 1. Tura koordynatora Jarvo -> idzie na profil `jarvo-lekki` bez `instructions` CZAT
+        wp1 = db.dodaj_wpis(w["id"], rodzaj="wlasciciel", tekst="yo", tresc="yo", adresaci=["jarvo"])
+        p1 = rej.zlec(watek_id=w["id"], wpis_id=wp1["id"], agent="jarvo", prosba="yo", czat=True)
+        db.zmien_przebieg(p1["id"], stan="wysylanie")
+        await rej._wyslij(p1["id"])
+        assert wyslane[0][0] == "jarvo-lekki"
+        assert wyslane[0][1]["session_id"].endswith("-lekki-v1")
+        assert "instructions" not in wyslane[0][1]
+        p1_po = db.przebieg(p1["id"])
+        assert p1_po["payload"]["tryb"] == "lekki"
+        assert p1_po["cialo_sha"]
+        # Ponowienie z tym samym `cialo_sha` wysyła identyczne ciało do tego samego profilu
+        db.zmien_przebieg(p1["id"], stan="wysylanie")
+        await rej._wyslij(p1["id"])
+        assert wyslane[1][0] == "jarvo-lekki"
+        assert brama_mod.cialo_sha(wyslane[1][1]) == p1_po["cialo_sha"]
+
+        # 2. Specjalista `jarvo-web` ZAWSZE idzie pełnym profilem (nigdy jarvo-lekki)
+        wp2 = db.dodaj_wpis(w["id"], rodzaj="wlasciciel", tekst="@web szukaj", tresc="szukaj", adresaci=["jarvo-web"])
+        p2 = rej.zlec(watek_id=w["id"], wpis_id=wp2["id"], agent="jarvo-web", prosba="szukaj")
+        db.zmien_przebieg(p2["id"], stan="wysylanie")
+        await rej._wyslij(p2["id"])
+        assert wyslane[2][0] == "jarvo-web"
+        assert db.przebieg(p2["id"])["payload"]["tryb"] == "pelny"
+
+        # 3. Scalanie osi czasu łączy wiersze sesji `jarvo-lekki` jako odpowiedzi `agent="jarvo"` z `lekki=True`
+        sid_l = p1_po["sesja_id"]
+        _utworz_state_db(prof_dir / "jarvo-lekki" / "state.db", sid_l, [
+            ("user", "yo", 10.0),
+            ("assistant", "Cześć, jak mogę pomóc?", 11.0),
+        ])
+        os_ = scalanie.os_watku(db, czytnik, w["id"])
+        odp_l = [x for x in os_["pozycje"] if x["rodzaj"] == "agent"]
+        assert len(odp_l) == 1
+        assert odp_l[0]["agent"] == "jarvo"
+        assert odp_l[0]["lekki"] is True
+        assert "Cześć" in odp_l[0]["tekst"]
+        # Członkowie wątku nie zawierają `jarvo-lekki`
+        assert "jarvo-lekki" not in (db.watek(w["id"])["czlonkowie"])
+
+        # 4. Przełączenie na tryb pełny wysyła jedną linię systemową i przekazuje pominiętą turę lekką w kontekście
+        tryb_akt.update(tryb="pelny", powod="Pełny Jarvo", powod_en="Full Jarvo")
+        wp3 = db.dodaj_wpis(w["id"], rodzaj="wlasciciel", tekst="o czym rozmawialiśmy?", tresc="o czym rozmawialiśmy?",
+                            adresaci=["jarvo"])
+        p3 = rej.zlec(watek_id=w["id"], wpis_id=wp3["id"], agent="jarvo", prosba="o czym rozmawialiśmy?", czat=True)
+        db.zmien_przebieg(p3["id"], stan="wysylanie")
+        await rej._wyslij(p3["id"])
+        assert wyslane[3][0] == "jarvo"
+        assert "instructions" in wyslane[3][1]
+        assert "Cześć, jak mogę pomóc?" in wyslane[3][1]["input"]
+        sys_wpisy = [x for x in db.wpisy(w["id"]) if (x.get("dane") or {}).get("typ") == "tryb_zmiana"]
+        assert len(sys_wpisy) == 1
+
+    asyncio.run(_run())
+
+
+def test_komenda_tryb_i_blokada_wzmianki_w_lekkim(tmp_path):
+    rozmowy = _zaladuj_plugin("rozmowy")
+    przebiegi = _zaladuj_plugin("przebiegi")
+    komendy = _zaladuj_plugin("komendy")
+    lokalne = _zaladuj_plugin("lokalne")
+    trasy_rozmow = _zaladuj_plugin("trasy_rozmow")
+    hq_core = _zaladuj_plugin("hq_core")
+    ochrona = _zaladuj_plugin("ochrona")
+    wzmianki = _zaladuj_plugin("wzmianki")
+    kontekst = _zaladuj_plugin("kontekst")
+    brama_mod = _zaladuj_plugin("brama")
+
+    db = rozmowy.Rozmowy(tmp_path / "rozmowy.db")
+    db.migruj()
+    w = db.utworz_watek(tytul="Rozmowa", koordynator="jarvo")
+
+    class AtrapaSilnika:
+        def __init__(self):
+            self.db = db
+            self.m = SimpleNamespace(przebiegi=przebiegi, lokalne=lokalne, brama=brama_mod)
+            self.rejestr = SimpleNamespace(
+                zlec=lambda **_k: (_ for _ in ()).throw(AssertionError("Nie wolno zlecać specjalisty w trybie lekkim")),
+                widok=lambda p, **_k: p,
+            )
+            self.home = tmp_path
+            self._dziala = True
+        def dziala(self):
+            return self._dziala
+        async def wykonaj(self, coro):
+            return await coro
+        def tryb_watku(self, wid, agent="jarvo"):
+            wyb = przebiegi.tryb_czlonka(db, wid, agent)
+            return lokalne.tryb_dla("qwen3-1-7b", "local-ai", wyb,
+                                    {"parametry_mld": 1.7, "aktywne_mld": 1.7, "okno_uruchomione": 65536})
+
+    sil = AtrapaSilnika()
+    wyk = komendy.Wykonawca(m=SimpleNamespace(przebiegi=przebiegi, brama=brama_mod))
+    k = komendy.Kontekst(sil=sil, watek=w, agent="jarvo", nazwa="Jarvo", zaplecze="hermes")
+
+    async def _run():
+        # /tryb status (auto -> lekki na 1.7B)
+        r0 = await wyk.wykonaj(k, "tryb", "")
+        assert r0.ok is True
+        assert "Tryb lekki" in r0.dane()["wynik"]
+
+        # /tryb pelny na małym modelu -> zapis + ostrzeżenie o 47 tys. tokenów
+        r1 = await wyk.wykonaj(k, "tryb", "pelny")
+        assert r1.ok is True
+        assert przebiegi.tryb_czlonka(db, w["id"], "jarvo") == "pelny"
+        assert "47 tys." in r1.dane()["wynik"]
+
+        # /tryb auto -> wraca do automatycznego (lekki)
+        r2 = await wyk.wykonaj(k, "tryb", "auto")
+        assert r2.ok is True
+        assert przebiegi.tryb_czlonka(db, w["id"], "jarvo") == ""
+        assert "Tryb lekki" in r2.dane()["wynik"]
+
+        # /tryb zly -> błąd składni
+        r3 = await wyk.wykonaj(k, "tryb", "kosmos")
+        assert r3.ok is False
+
+    asyncio.run(_run())
+
+    # Wzmianka @web w trybie lekkim nie uruchamia specjalisty i odpowiada 1 zdaniem
+    from fastapi import APIRouter
+    from fastapi.testclient import TestClient
+    from fastapi import FastAPI
+
+    router = APIRouter()
+    class AgenciAtrapa:
+        def lista(self):
+            return [{"name": "jarvo", "title": "Jarvo", "handle": "jarvo"},
+                    {"name": "jarvo-web", "title": "Web", "handle": "web"}]
+        def nazwy_wyswietlane(self):
+            return {"jarvo": "Jarvo", "jarvo-web": "Web"}
+        def agent(self, n):
+            return next((a for a in self.lista() if a["name"] == n), None)
+        def moze_koordynowac(self, n):
+            return n == "jarvo"
+
+    hub = SimpleNamespace(nadaj=lambda *_a, **_k: None, kursor=lambda: 0)
+    moduly = SimpleNamespace(
+        hq_core=hq_core, ochrona=ochrona, rozmowy=rozmowy, przebiegi=przebiegi,
+        scalanie=_zaladuj_plugin("scalanie"), budzenia=_zaladuj_plugin("budzenia"),
+        kontekst=kontekst, wzmianki=wzmianki, komendy=komendy, brama=brama_mod,
+        silnik=SimpleNamespace(SilnikNiedostepny=RuntimeError),
+    )
+    trasy_rozmow.dolacz(router, m=moduly, silnik=lambda: sil, hub=hub, agenci=AgenciAtrapa(), inbox=tmp_path / "inbox")
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+    resp = client.post(f"/rozmowy/{w['id']}/wiadomosci",
+                       json={"tekst": "@web sprawdź ceny", "klucz": "k_web_1", "tryb_kolejki": "czekaj"})
+    assert resp.status_code == 202
+    dane = resp.json()
+    assert dane["przebiegi"] == []
+    wpisy = db.wpisy(w["id"])
+    assert any((x.get("dane") or {}).get("typ") == "tryb_flota" and "trybu pełnego" in x["tekst"] for x in wpisy)
+
+
+@pytest.mark.skipif(not HERMES_DIR.is_dir(), reason="brak lokalnego checkoutu Hermesa")
+def test_pomiar_promptu_lekkiego_ponizej_2000_tokenow(tmp_path, monkeypatch):
+    from jarvo import lekki_profil
+    u = _uklad(tmp_path)
+    lekki_profil.zapewnij(u, d_local_ai={"wlaczony": True, "adres": "http://127.0.0.1:8080/v1"},
+                          lista={"qwen3-1-7b": {"context_length": 65536}})
+    kat = lekki_profil.katalog(u)
+    cfg = yaml.safe_load((kat / "config.yaml").read_text(encoding="utf-8"))
+
+    if str(HERMES_DIR) not in sys.path:
+        sys.path.insert(0, str(HERMES_DIR))
+    monkeypatch.setenv("HERMES_HOME", str(kat))
+    monkeypatch.chdir(kat)
+
+    from hermes_cli.tools_config import _get_platform_tools
+    from model_tools import get_tool_definitions
+    from agent.system_prompt import build_system_prompt_parts
+
+    ts = sorted(_get_platform_tools(cfg, "api_server"))
+    assert ts == []
+    defs = get_tool_definitions(enabled_toolsets=ts, quiet_mode=True)
+    assert defs == []
+
+    agent = SimpleNamespace(
+        model="qwen3-1-7b", provider="local-ai", base_url="http://127.0.0.1:8080/v1",
+        platform="api_server", valid_tool_names=set(), tools=[], enabled_toolsets=[], disabled_toolsets=[],
+        load_soul_identity=True, skip_context_files=False, pass_session_id=False,
+        ephemeral_system_prompt=None, _memory_enabled=False, _user_profile_enabled=False,
+        _memory_store=None, _memory_manager=None, _environment_probe=False, _bot_mode_protocol=False,
+        _task_completion_guidance=False, _parallel_tool_call_guidance=False, _tool_use_enforcement=False,
+        _execution_guidance=False, _platform_hint_overrides=cfg["platform_hints"],
+        _session_title_hint=None, _session_started_at=None, session_id="t-lekki-v1", session_db=None,
+        context_compressor=SimpleNamespace(context_length=65536),
+        _plugin_system_prompt_sections_snapshot=(), _auto_load_skills=[], _agent_home_override=kat, _config=cfg,
+    )
+    parts = build_system_prompt_parts(agent)
+    calosc = "\n\n".join(v for v in parts.values() if v)
+    szac_tok = (len(calosc) + 3) // 4
+    assert szac_tok < 1000
+    assert "AGENTS.md" not in calosc

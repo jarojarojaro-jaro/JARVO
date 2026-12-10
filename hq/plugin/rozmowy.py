@@ -777,6 +777,17 @@ class Rozmowy:
                       "WHERE watek_id = ? AND agent = ? AND rola = ?", (sesja_id, sesja_id, powod, wid, agent, rola))
         return self.czlonek(wid, agent, rola)
 
+    def dodaj_sesje_profilu(self, wid: str, profil: str, sesja_id: str, *, rola: str = "rozmowa",
+                            powod: str = "start", rodzic: str | None = None, przypieta: bool = False) -> None:
+        """Zapis sesji pomocniczego profilu (np. `jarvo-lekki`) w tabeli `sesje` bez dopisywania go do `czlonkowie`."""
+        teraz = self.zegar()
+        with self._tx() as c:
+            obca = c.execute("SELECT watek_id FROM sesje WHERE agent = ? AND sesja_id = ?", (profil, sesja_id)).fetchone()
+            if obca is not None and obca["watek_id"] != wid:
+                raise ValueError(f"sesja {profil}/{sesja_id} należy już do innego wątku")
+            c.execute("INSERT OR IGNORE INTO sesje (agent, sesja_id, watek_id, rola, rodzic_id, powod, przypieta, dodana_at) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (profil, sesja_id, wid, rola, rodzic, powod, int(przypieta), teraz))
+
     def zmien_czlonka(self, wid: str, agent: str, rola: str = "rozmowa", *, widzial_at: float | None = None,
                       odczyt_id: int | None = None, tury_plus: int = 0) -> dict | None:
         """Znacznik „widział do” (blok kontekstu), znak wodny obserwatora (`odczyt_id`) i licznik tur nadzoru."""

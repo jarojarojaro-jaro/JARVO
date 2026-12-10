@@ -19,6 +19,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 import socket
 import sys
 import threading
@@ -28,7 +29,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 PORTY = ((8080, "llama-server"), (8091, "MLX"), (9931, "llama-server"), (11434, "Ollama"), (1234, "LM Studio"),
          (8000, "vLLM"), (18080, "llama-swap"))
@@ -38,6 +39,8 @@ PAMIEC_S = 45.0
 CZAS_SPRAWDZENIA_S = 5.0
 MODELE_MAKS = 200
 ODPOWIEDZ_MAKS = 2_000_000
+PROG_PARAMETROW_MLD = 8.0                # modele lokalne poniżej 8 mld (dla MoE: aktywnych) → tryb lekki
+PROG_OKNA_LEKKI = 64_000                 # okno poniżej 64 tys. tokenów (pełny prompt ~47 tys. się nie mieści) → lekki
 SIECI_PRYWATNE = tuple(ipaddress.ip_network(s) for s in ("100.64.0.0/10", "10.0.0.0/8", "192.168.0.0/16"))
 KLUCZ_ENV = "LOCAL_AI_API_KEY"           # = jarvo/local_ai.KLUCZ_ENV
 
@@ -191,6 +194,399 @@ def sprawdz(adres: str, klucz: str = "", czas: float = CZAS_SPRAWDZENIA_S) -> di
     return out
 
 
+_MOE_NAZWA_RE = re.compile(r"(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*b[-_ ]+a(\d+(?:[.,]\d+)?)\s*b(?![a-z0-9])", re.I)
+_MOE_AKTYWNE_RE = re.compile(r"(?<![a-z0-9])a(\d+(?:[.,]\d+)?)\s*b(?![a-z0-9])", re.I)
+_MOE_RAZY_RE = re.compile(r"(?<![a-z0-9])(\d+)\s*x\s*(\d+(?:[.,]\d+)?)\s*b(?![a-z0-9])", re.I)
+_MYSLNIK_B_RE = re.compile(r"(?<![a-z0-9])(\d+)-(\d+)\s*b(?![a-z0-9])", re.I)
+_ROZMIAR_B_RE = re.compile(r"(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*b(?![a-z0-9])", re.I)
+_ROZMIAR_M_RE = re.compile(r"(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*m(?![a-z0-9])", re.I)
+
+
+def _liczba_mld(tekst: str) -> float | None:
+    try:
+        v = float(str(tekst).replace(",", "."))
+    except ValueError:
+        return None
+    return v if 0.05 <= v <= 10000.0 else None
+
+
+def parsuj_parametry_z_nazwy(tekst: str) -> tuple[float | None, float | None]:
+    """(parametry_mld, aktywne_mld) z nazwy modelu albo `general.size_label` (np. `15B-A2.5B`, `qwen3-1-7b`, `8x7B`)."""
+    s = str(tekst or "").strip()
+    if not s:
+        return None, None
+    m = _MOE_NAZWA_RE.search(s)
+    if m:
+        c, a = _liczba_mld(m.group(1)), _liczba_mld(m.group(2))
+        if c is not None and a is not None and a <= c:
+            return c, a
+    m = _MOE_RAZY_RE.search(s)
+    if m:
+        ile, szt = int(m.group(1)), _liczba_mld(m.group(2))
+        if ile >= 2 and szt is not None:
+            cal = round(ile * szt, 2)
+            akt = round(min(cal, 2.0 * szt), 2)
+            return cal, akt
+    cal = None
+    m = _MYSLNIK_B_RE.search(s)
+    if m:
+        cal = _liczba_mld(f"{m.group(1)}.{m.group(2)}")
+    if cal is None:
+        m = _ROZMIAR_B_RE.search(s)
+        if m:
+            cal = _liczba_mld(m.group(1))
+    if cal is None:
+        m = _ROZMIAR_M_RE.search(s)
+        if m:
+            v = _liczba_mld(m.group(1))
+            if v is not None and v >= 50:
+                cal = round(v / 1000.0, 3)
+    if cal is None:
+        return None, None
+    ma = _MOE_AKTYWNE_RE.search(s)
+    if ma:
+        akt = _liczba_mld(ma.group(1))
+        if akt is not None and akt <= cal:
+            return cal, akt
+    return cal, cal
+
+
+def _parametry_z_architektury(warstwy: int, wymiar: int, glowy: int, glowy_kv: int,
+                              wymiar_glowy: int, ffn: int, *, vocab: int = 128_000,
+                              eksperci: int = 0, eksperci_aktywni: int = 0,
+                              ffn_eksperta: int = 0, ffn_wspolny: int = 0,
+                              tied: bool = False) -> tuple[float | None, float | None]:
+    """Szacunek (parametry_mld, aktywne_mld) ze struktury warstw transformera (GGUF / MLX config.json)."""
+    if warstwy <= 0 or wymiar <= 0:
+        return None, None
+    hd = wymiar_glowy if wymiar_glowy > 0 else (wymiar // glowy if glowy > 0 else 0)
+    nh = glowy if glowy > 0 else (wymiar // hd if hd > 0 else 1)
+    nkv = glowy_kv if glowy_kv > 0 else nh
+    attn = wymiar * (nh * hd + 2 * nkv * hd + nh * hd) if hd > 0 else 4 * wymiar * wymiar
+    if eksperci > 1 and eksperci_aktywni > 0:
+        ef = ffn_eksperta or ffn
+        if ef <= 0:
+            return None, None
+        mlp_all = eksperci * 3 * wymiar * ef + (3 * wymiar * ffn_wspolny if ffn_wspolny > 0 else 0)
+        mlp_act = min(eksperci, eksperci_aktywni) * 3 * wymiar * ef + (
+            3 * wymiar * ffn_wspolny if ffn_wspolny > 0 else 0)
+    else:
+        if ffn <= 0:
+            return None, None
+        mlp_all = mlp_act = 3 * wymiar * ffn
+    emb = (1 if tied else 2) * max(32_000, vocab) * wymiar
+    cal = (warstwy * (attn + mlp_all) + emb) / 1e9
+    akt = (warstwy * (attn + mlp_act) + emb) / 1e9
+    return round(cal, 2), round(akt, 2)
+
+
+def _parametry_z_configu_mlx(katalog: Path | str) -> dict[str, Any]:
+    """Rozmiar modelu i okno z `config.json` katalogu MLX: {parametry_mld, aktywne_mld, okno_treningowe, zrodlo}."""
+    cfg_p = Path(katalog) / "config.json"
+    if not cfg_p.is_file():
+        return {}
+    try:
+        cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(cfg, dict):
+        return {}
+    txt = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else cfg
+    out: dict[str, Any] = {}
+    for zrodlo in (txt, cfg):
+        n = zrodlo.get("max_position_embeddings") or zrodlo.get("max_sequence_length")
+        if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+            out["okno_treningowe"] = n
+            break
+    warstwy = int(txt.get("num_hidden_layers") or cfg.get("num_hidden_layers") or 0)
+    wymiar = int(txt.get("hidden_size") or cfg.get("hidden_size") or 0)
+    glowy = int(txt.get("num_attention_heads") or cfg.get("num_attention_heads") or 0)
+    glowy_kv = int(txt.get("num_key_value_heads") or cfg.get("num_key_value_heads") or glowy)
+    hd = int(txt.get("head_dim") or cfg.get("head_dim") or 0)
+    ffn = int(txt.get("intermediate_size") or cfg.get("intermediate_size") or 0)
+    eksperci = int(txt.get("num_experts") or txt.get("num_local_experts") or cfg.get("num_experts")
+                   or cfg.get("num_local_experts") or 0)
+    akt_e = int(txt.get("num_experts_per_tok") or cfg.get("num_experts_per_tok") or 0)
+    ffn_e = int(txt.get("moe_intermediate_size") or cfg.get("moe_intermediate_size") or 0)
+    ffn_w = int(txt.get("shared_expert_intermediate_size") or cfg.get("shared_expert_intermediate_size") or 0)
+    vocab = int(txt.get("vocab_size") or cfg.get("vocab_size") or 128_000)
+    tied = bool(txt.get("tie_word_embeddings", cfg.get("tie_word_embeddings", False)))
+    cal, akt = _parametry_z_architektury(warstwy, wymiar, glowy, glowy_kv, hd, ffn, vocab=vocab,
+                                         eksperci=eksperci, eksperci_aktywni=akt_e,
+                                         ffn_eksperta=ffn_e, ffn_wspolny=ffn_w, tied=tied)
+    if cal is not None:
+        out.update(parametry_mld=cal, aktywne_mld=akt, zrodlo="mlx", szacunek=False)
+    return out
+
+
+def _parametry_z_gguf(sciezka: Path | str, metadane_fn: Callable[[Path | str], dict] | None = None) -> dict[str, Any]:
+    """Rozmiar modelu i okno treningowe z nagłówka GGUF (`lokalny_instalator.metadane_gguf`)."""
+    p = Path(sciezka)
+    if not p.is_file():
+        return {}
+    if metadane_fn is None:
+        try:
+            from jarvo import lokalny_instalator
+            metadane_fn = lokalny_instalator.metadane_gguf
+        except Exception:
+            return {}
+    meta = metadane_fn(p) or {}
+    if not isinstance(meta, dict) or not meta:
+        return {}
+    out: dict[str, Any] = {}
+    if isinstance(meta.get("okno_treningu"), int) and meta["okno_treningu"] > 0:
+        out["okno_treningowe"] = int(meta["okno_treningu"])
+    eksperci = int(meta.get("eksperci") or 0)
+    akt_e = int(meta.get("eksperci_aktywni") or 0)
+    cal = akt = None
+    if meta.get("rozmiar_etykieta"):
+        cal, akt = parsuj_parametry_z_nazwy(str(meta["rozmiar_etykieta"]))
+    if cal is None:
+        cal, akt = _parametry_z_architektury(
+            int(meta.get("warstwy") or 0), int(meta.get("wymiar") or 0), int(meta.get("glowy") or 0),
+            int(meta.get("glowy_kv") or 0), int(meta.get("wymiar_klucza") or 0), int(meta.get("ffn") or 0),
+            eksperci=eksperci, eksperci_aktywni=akt_e,
+            ffn_eksperta=int(meta.get("ffn_eksperta") or 0), ffn_wspolny=int(meta.get("ffn_wspolny") or 0))
+    elif eksperci > 1 and akt_e > 0 and akt == cal:
+        udzial = min(1.0, 0.12 + 0.88 * (akt_e / eksperci))
+        akt = round(cal * udzial, 2)
+    if cal is not None:
+        out.update(parametry_mld=cal, aktywne_mld=akt, zrodlo="gguf", szacunek=False)
+    return out
+
+
+def _sciezka_modelu_ze_stanu(stan: Mapping | None) -> str:
+    if not isinstance(stan, Mapping):
+        return ""
+    if stan.get("model_plik"):
+        return str(stan["model_plik"])
+    argv = stan.get("argv")
+    if isinstance(argv, list):
+        for flaga in ("-m", "--model"):
+            if flaga in argv[:-1]:
+                return str(argv[argv.index(flaga) + 1])
+    return ""
+
+
+def _alias_ze_stanu(stan: Mapping | None) -> str:
+    if not isinstance(stan, Mapping):
+        return ""
+    argv = stan.get("argv")
+    if isinstance(argv, list) and "--alias" in argv[:-1]:
+        return str(argv[argv.index("--alias") + 1])
+    return str(stan.get("model_api_id") or stan.get("model_id") or "")
+
+
+def _int_dodatni(v: Any) -> int | None:
+    return int(v) if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
+
+
+def rozmiary(adres: str, klucz: str = "", *, czas: float = CZAS_SPRAWDZENIA_S,
+             stan_uslugi: Mapping[str, Any] | None = None,
+             metadane_gguf_fn: Callable[[Path | str], dict] | None = None) -> dict[str, dict[str, Any]]:
+    """Szczegóły rozmiarów modeli z `GET <adres>/models` z osobnym oknem uruchomionym i treningowym oraz liczbą
+    parametrów (kolejność: metadane serwera → nagłówek GGUF / `config.json` MLX → nazwa modelu z `szacunek: True`)."""
+    prosba = urllib.request.Request(adres.rstrip("/") + "/models",
+                                    headers={"Accept": "application/json",
+                                             **({"Authorization": f"Bearer {klucz}"} if klucz else {})})
+    otwieracz = urllib.request.build_opener(_BezPrzekierowan)
+    try:
+        with otwieracz.open(prosba, timeout=czas) as r:
+            surowe = r.read(ODPOWIEDZ_MAKS + 1)
+    except urllib.error.HTTPError as e:
+        raise BladLokalnego("klucz" if e.code in (401, 403) else "nie_openai", adres) from None
+    except (OSError, ValueError):
+        raise BladLokalnego("brak_serwera", adres) from None
+    try:
+        dane = json.loads(surowe[:ODPOWIEDZ_MAKS].decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise BladLokalnego("nie_openai", adres) from None
+    if not isinstance(dane, dict) or not isinstance(dane.get("data"), list):
+        raise BladLokalnego("nie_openai", adres)
+    sciezka_stanu = _sciezka_modelu_ze_stanu(stan_uslugi)
+    alias_stanu = _alias_ze_stanu(stan_uslugi)
+    okno_stanu = _int_dodatni((stan_uslugi or {}).get("kontekst"))
+    out: dict[str, dict[str, Any]] = {}
+    for m in dane["data"][:MODELE_MAKS]:
+        if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not m["id"].strip():
+            continue
+        mid = m["id"]
+        meta = m.get("meta") if isinstance(m.get("meta"), dict) else {}
+        okno_ur = _int_dodatni(m.get("context_length")) or _int_dodatni(m.get("context_window")) \
+            or _int_dodatni(meta.get("n_ctx"))
+        okno_tr = _int_dodatni(meta.get("n_ctx_train"))
+        pasuje_stan = bool(stan_uslugi) and (
+            mid in (alias_stanu, sciezka_stanu) or (len(dane["data"]) == 1 and bool(sciezka_stanu)))
+        if okno_ur is None and pasuje_stan and okno_stanu:
+            okno_ur = okno_stanu
+        param: float | None = None
+        akt: float | None = None
+        zrodlo = "nieznane"
+        szacunek = False
+        n_params = meta.get("n_params") or m.get("n_params") or m.get("parameters")
+        if isinstance(n_params, (int, float)) and not isinstance(n_params, bool) and n_params > 1e6:
+            param = round(float(n_params) / 1e9, 2)
+            akt = param
+            zrodlo = "serwer"
+        # 2. GGUF / MLX na dysku (ścieżka z id albo ze stanu lokalnego serwera)
+        kandydaci = [mid] + ([sciezka_stanu] if pasuje_stan and sciezka_stanu and sciezka_stanu != mid else [])
+        for k in kandydaci:
+            if not k or "\n" in k or "\0" in k:
+                continue
+            kp = Path(k)
+            if kp.is_file() and kp.suffix.lower() == ".gguf":
+                inf = _parametry_z_gguf(kp, metadane_gguf_fn)
+            elif kp.is_dir() and (kp / "config.json").is_file():
+                inf = _parametry_z_configu_mlx(kp)
+            else:
+                inf = {}
+            if not inf:
+                continue
+            if okno_tr is None and inf.get("okno_treningowe"):
+                okno_tr = int(inf["okno_treningowe"])
+            if inf.get("parametry_mld") is not None:
+                # GGUF/MLX wygrywa z gołym n_params, bo rozróżnia MoE (aktywne vs całkowite)
+                if param is None or (inf.get("aktywne_mld") != inf.get("parametry_mld")):
+                    param = float(inf["parametry_mld"])
+                    akt = float(inf["aktywne_mld"])
+                    zrodlo = str(inf["zrodlo"])
+                    szacunek = False
+            break
+        # 3. Nazwa modelu: ostatnia deska (szacunek) albo doprecyzowanie aktywnych parametrów MoE (np. -A2.5B)
+        naz_cal, naz_akt = parsuj_parametry_z_nazwy(mid)
+        if naz_cal is None and pasuje_stan and sciezka_stanu:
+            naz_cal, naz_akt = parsuj_parametry_z_nazwy(Path(sciezka_stanu).name)
+        if param is None and naz_cal is not None:
+            param, akt, zrodlo, szacunek = naz_cal, naz_akt, "szacunek", True
+        elif param is not None and akt == param and naz_akt is not None and naz_cal is not None and naz_akt < naz_cal:
+            akt = naz_akt
+        out[mid] = {
+            "okno_uruchomione": okno_ur,
+            "okno_treningowe": okno_tr,
+            "parametry_mld": param,
+            "aktywne_mld": akt if akt is not None else param,
+            "zrodlo": zrodlo,
+            "szacunek": szacunek,
+        }
+    return out
+
+
+def _fmt_mld(v: float, *, pl: bool = True) -> str:
+    s = f"{v:.1f}".rstrip("0").rstrip(".")
+    return f"{s.replace('.', ',')} mld" if pl else f"{s}B"
+
+
+def _fmt_okno(n: int, *, pl: bool = True) -> str:
+    return f"{int(n):,}".replace(",", " " if pl else ",")
+
+
+def _etykieta_rozmiaru(param: float | None, akt: float | None, szacunek: bool, *, pl: bool = True) -> str:
+    if param is None:
+        return ""
+    if akt is not None and akt < param - 0.05:
+        baza = (f"model {_fmt_mld(param, pl=True)}, {_fmt_mld(akt, pl=True)} aktywnych" if pl
+                else f"{_fmt_mld(param, pl=False)} model, {_fmt_mld(akt, pl=False)} active")
+    else:
+        baza = f"model {_fmt_mld(param, pl=True)}" if pl else f"{_fmt_mld(param, pl=False)} model"
+    if szacunek:
+        return f"{baza}, szacunek" if pl else f"{baza}, estimate"
+    return baza
+
+
+def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Decyzja trybu rozmowy z Jarvem (`lekki` albo `pelny`) z powodem PL/EN.
+
+    Reguła:
+    1. Ręczny wybór w wątku (`wybor` = `lekki` | `pelny`) wygrywa.
+    2. Dostawca inny niż `local-ai` -> `pelny`.
+    3. Model lokalny poniżej 8 mld parametrów (dla MoE: aktywnych) albo okno poniżej 64 000 tokenów -> `lekki`.
+    4. Rozmiar nieznany (i okno nie jest mniejsze niż 64 000) -> `pelny` z flagą `nieznany_rozmiar: True`."""
+    dost = str(dostawca or "").strip().lower()
+    wyb = str(wybor or "").strip().lower()
+    if wyb not in ("lekki", "pelny"):
+        wyb = ""
+    inf = dict(info) if isinstance(info, Mapping) else {}
+    param = inf.get("parametry_mld")
+    akt = inf.get("aktywne_mld")
+    if param is None and dost == DOSTAWCA and model:
+        c, a = parsuj_parametry_z_nazwy(model)
+        if c is not None:
+            param, akt, inf["szacunek"], inf["zrodlo"] = c, a, True, "szacunek"
+    szac = bool(inf.get("szacunek"))
+    okno_ur = _int_dodatni(inf.get("okno_uruchomione"))
+    okno_tr = _int_dodatni(inf.get("okno_treningowe"))
+    okno = okno_ur or okno_tr
+    efektywne = float(akt) if akt is not None else (float(param) if param is not None else None)
+    rozm_pl = _etykieta_rozmiaru(param, akt, szac, pl=True)
+    rozm_en = _etykieta_rozmiaru(param, akt, szac, pl=False)
+
+    # Najpierw ocena automatyczna (potrzebna też do ostrzeżenia przy ręcznym /tryb pelny na małym modelu)
+    nieznany = False
+    if dost != DOSTAWCA:
+        auto_tryb, auto_kod = "pelny", "chmura"
+        auto_pl, auto_en = "Pełny Jarvo", "Full Jarvo"
+    elif efektywne is not None and efektywne < PROG_PARAMETROW_MLD:
+        auto_tryb, auto_kod = "lekki", "maly_model"
+        auto_pl = f"Tryb lekki: krótka instrukcja, bez narzędzi floty ({rozm_pl})"
+        auto_en = f"Light mode: short prompt, no fleet tools ({rozm_en})"
+    elif okno_ur is not None and okno_ur < PROG_OKNA_LEKKI:
+        auto_tryb, auto_kod = "lekki", "male_okno"
+        auto_pl = f"Tryb lekki: okno serwera {_fmt_okno(okno_ur, pl=True)} tokenów (poniżej 64 000)"
+        auto_en = f"Light mode: server window {_fmt_okno(okno_ur, pl=False)} tokens (below 64,000)"
+    elif okno_ur is None and okno_tr is not None and okno_tr < PROG_OKNA_LEKKI:
+        auto_tryb, auto_kod = "lekki", "male_okno_treningu"
+        auto_pl = f"Tryb lekki: okno modelu {_fmt_okno(okno_tr, pl=True)} tokenów (poniżej 64 000)"
+        auto_en = f"Light mode: model window {_fmt_okno(okno_tr, pl=False)} tokens (below 64,000)"
+    elif efektywne is None:
+        auto_tryb, auto_kod, nieznany = "pelny", "nieznany_rozmiar", True
+        auto_pl = "Nie znam rozmiaru modelu lokalnego, więc używam trybu pełnego. Możesz przełączyć przez /tryb lekki."
+        auto_en = "Local model size is unknown, so full mode is used. You can switch with /tryb lekki."
+    else:
+        auto_tryb, auto_kod = "pelny", "duzy_model"
+        auto_pl = f"Pełny Jarvo ({rozm_pl})" if rozm_pl else "Pełny Jarvo"
+        auto_en = f"Full Jarvo ({rozm_en})" if rozm_en else "Full Jarvo"
+
+    ostrzezenie_pl = ostrzezenie_en = ""
+    if wyb == "lekki":
+        tryb, zrodlo, kod = "lekki", "reczny", "reczny_lekki"
+        pl = f"Tryb lekki (wybrany ręcznie{': ' + rozm_pl if rozm_pl else ''})"
+        en = f"Light mode (manual{': ' + rozm_en if rozm_en else ''})"
+        nieznany = False
+    elif wyb == "pelny":
+        tryb, zrodlo, kod = "pelny", "reczny", "reczny_pelny"
+        pl = f"Pełny Jarvo (wybrany ręcznie{': ' + rozm_pl if rozm_pl else ''})"
+        en = f"Full Jarvo (manual{': ' + rozm_en if rozm_en else ''})"
+        nieznany = False
+        if auto_tryb == "lekki":
+            ostrzezenie_pl = (
+                "Uwaga: pełny Jarvo wysyła modelowi ok. 47 tys. tokenów instrukcji i narzędzi. "
+                "Na małym modelu lokalnym czytanie może trwać kilka minut.")
+            ostrzezenie_en = (
+                "Warning: full Jarvo sends about 47k tokens of instructions and tools. "
+                "On a small local model reading the prompt may take several minutes.")
+    else:
+        tryb, zrodlo, kod, pl, en = auto_tryb, "auto", auto_kod, auto_pl, auto_en
+
+    return {
+        "tryb": tryb,
+        "wybor": wyb or "auto",
+        "zrodlo": zrodlo,
+        "powod_kod": kod,
+        "powod": pl,
+        "powod_en": en,
+        "ostrzezenie": ostrzezenie_pl,
+        "ostrzezenie_en": ostrzezenie_en,
+        "parametry_mld": param,
+        "aktywne_mld": akt if akt is not None else param,
+        "okno": okno,
+        "okno_uruchomione": okno_ur,
+        "okno_treningowe": okno_tr,
+        "szacunek": szac,
+        "nieznany_rozmiar": nieznany,
+        "zrodlo_rozmiaru": str(inf.get("zrodlo") or "nieznane"),
+    }
+
+
 class _BezPrzekierowan(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_a, **_k):
         return None
@@ -216,6 +612,8 @@ class Lokalne:
         self._zamek = threading.Lock()
         self._wynik: list[dict] | None = None
         self._t = 0.0
+        self._rozmiary_cache: dict[str, dict[str, Any]] | None = None
+        self._rozmiary_t = 0.0
         self._plan_cache: dict | None = None
         self._plan_t = 0.0
         self._inst_zamek = threading.Lock()
@@ -324,12 +722,62 @@ class Lokalne:
         except Exception:
             return {}
 
+    def _stan_uslugi(self) -> dict[str, Any]:
+        if not self.dostepne:
+            return {}
+        try:
+            mod, u, _app = self._modul_instalatora()
+            stan = mod.wczytaj_stan_uslugi(u)
+            return stan if isinstance(stan, dict) else {}
+        except Exception:
+            return {}
+
+    def rozmiary_podlaczonego(self, *, odswiez: bool = False) -> dict[str, dict[str, Any]]:
+        """Rozmiary modeli podpiętego serwera `local-ai` (pamięć `pamiec_s`, domyślnie 45 s)."""
+        with self._zamek:
+            if not odswiez and self._rozmiary_cache is not None and time.monotonic() - self._rozmiary_t < self.pamiec_s:
+                return dict(self._rozmiary_cache)
+        d = self.ustawienie()
+        adres = str(d.get("adres") or "").strip() if d.get("wlaczony") else ""
+        stan = self._stan_uslugi()
+        if not adres and stan.get("port"):
+            adres = f"http://{self.host}:{int(stan['port'])}/v1"
+        wynik: dict[str, dict[str, Any]] = {}
+        if adres:
+            try:
+                metadane_fn = None
+                if self.dostepne:
+                    try:
+                        mod, _u, _app = self._modul_instalatora()
+                        metadane_fn = getattr(mod, "metadane_gguf", None)
+                    except Exception:
+                        metadane_fn = None
+                wynik = rozmiary(adres, "", czas=1.5, stan_uslugi=stan, metadane_gguf_fn=metadane_fn)
+            except Exception:
+                wynik = {}
+        with self._zamek:
+            self._rozmiary_cache = wynik
+            self._rozmiary_t = time.monotonic()
+        return dict(wynik)
+
+    def tryb_dla(self, model: str, dostawca: str, wybor: str = "") -> dict[str, Any]:
+        """Decyzja trybu (lekki/pelny) z pamięci rozmiarów lokalnego serwera (bez blokowania dla modeli chmurowych)."""
+        dost = str(dostawca or "").strip().lower()
+        info: dict[str, Any] | None = None
+        if dost == DOSTAWCA:
+            mapa = self.rozmiary_podlaczonego()
+            info = mapa.get(model)
+            if info is None and len(mapa) == 1:
+                info = next(iter(mapa.values()))
+        return tryb_dla(model, dostawca, wybor, info)
+
     def uruchom(self) -> dict[str, Any]:
         """Uruchamia zainstalowany lokalny serwer `llama-server` zapisany w `<stan>/llama-server.json`."""
         mod, u, _app = self._modul_instalatora()
         wynik = mod.uruchom_zainstalowany(u)
         with self._zamek:
             self._wynik = None
+            self._rozmiary_cache = None
         with self._inst_zamek:
             self._plan_cache = None
         return wynik
@@ -383,7 +831,8 @@ class Lokalne:
         wynik, opis = w.get("restart") or ("bez_zmian", "")
         pl, en = RESTART.get(wynik, RESTART["blad"])
         with self._zamek:
-            self._wynik = None                         # następne okno MODEL pyta porty na nowo
+            self._wynik = None
+            self._rozmiary_cache = None                         # następne okno MODEL pyta porty na nowo
         return {"adres": adres, "modele": list(lista), "restart": wynik,
                 "uwaga": pl.format(opis=opis), "uwaga_en": en.format(opis=opis)}
 

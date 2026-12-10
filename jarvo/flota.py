@@ -408,6 +408,10 @@ def zainstaluj_flote(u: Uklad, env: dict, *, log: Callable[[str], None] = print,
     if kod or not wynik:
         raise BladFloty(f"instalacja floty nie przeszła (kod {kod}):\n" + "\n".join(f"    {x}" for x in ogon[-6:]))
     przygotuj_powloki(u, [str(a) for a in wynik.get("agenci") or agenci])
+    from . import lekki_profil
+    lekki = lekki_profil.zapewnij(u)
+    if lekki.get("zmieniony"):
+        log(f"  + profil lekki: {lekki['profil']}")
     wynik["build"] = {"katalog": u.build.as_posix(), "opcje": uzyte, "bez_opcji": brak, "czas_s": czas_buildu,
                       "tokeny": wartosci_tokenow(u, app, py_floty)}
     wynik["czas_instalacji_s"] = round(time.monotonic() - start, 1)

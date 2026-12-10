@@ -220,6 +220,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
         <${Ikona} n="down" r=${18}/></button>`}
       ${rozmowca && html`<${BanerRozmowcy} klucz=${rozmowca}/>`}
       ${rozmowca && html`<${PasekPodagentow} klucz=${rozmowca}/>`}
+      ${!wKoszu && html`<${BanerTrybu} watek=${id}/>`}
       ${!wKoszu && nadKompozytorem}
       ${wKoszu ? html`<div class="j-kosz-uwaga"><${Ikona} n="trash" r=${16}/><span>${T("watek.w_koszu_opis")}</span>
           <${Przycisk} maly onClick=${() => akcje.przywroc(id)}>${T("watek.przywroc")}</${Przycisk}></div>`
@@ -237,6 +238,26 @@ function BanerRozmowcy({ klucz }) {
     : T(r.stan === "terminal" ? "rozm.baner_terminal" : "rozm.baner_kolejka", { n: r.czeka || 0 });
   return html`<div class=${cx("j-baner-rozm", `is-${r.stan}`)} role="status">
     <b><${LiniaStanu} r=${r} podglad=${false}/></b><span>${tekst}</span></div>`;
+}
+
+// pasek nad kompozytorem, gdy rozmowa idzie w trybie lekkim, rozmiar modelu lokalnego jest nieznany
+// albo włączono ręczny tryb pełny na małym modelu lokalnym
+function BanerTrybu({ watek }) {
+  const info = useSklep((s) => (s.tryby || {})[watek] || null);
+  if (!info) return null;
+  const pokaz = info.tryb === "lekki" || info.nieznany_rozmiar || !!info.ostrzezenie;
+  if (!pokaz) return null;
+  const lekki = info.tryb === "lekki";
+  const tekst = info.ostrzezenie
+    ? (isPL() ? info.ostrzezenie : info.ostrzezenie_en || info.ostrzezenie)
+    : (isPL() ? info.powod : info.powod_en || info.powod);
+  const cel = lekki ? "pelny" : "lekki";
+  const etykieta = lekki ? T("tryb.przelacz_pelny") : T("tryb.przelacz_lekki");
+  const przelacz = () => Komendy.wykonaj({ watek, tekst: `/tryb ${cel}` }).catch((e) => akcje._blad(e));
+  return html`<div class=${cx("j-baner-rozm j-baner-tryb", lekki ? "is-lekki" : "is-uwaga")} role="status">
+    <span>${tekst}</span>
+    <span class="j-rozpych"></span>
+    <button type="button" class="j-link" onClick=${przelacz}>${etykieta}</button></div>`;
 }
 
 // nagłówek rozmowy z rozmówcą: znak agenta ze stanem, nazwa w kroju nagłówków, opis, z prawej sygnał stanu (kwadrat

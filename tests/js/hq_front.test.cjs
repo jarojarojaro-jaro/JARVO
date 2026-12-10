@@ -2575,4 +2575,29 @@ test("Model lokalny (33-model-lokalny.js): link HF w formacie MLX (Apple Silicon
   })());
 });
 
+test("tryb lekki: klucze i18n PL/EN oraz reduktor zTrybem i TrybWybor w stopce", () => {
+  for (const k of ["tryb.lekki", "tryb.pelny", "tryb.auto", "tryb.tytul", "tryb.ciaglosc", "tryb.przelacz_pelny", "tryb.przelacz_lekki"]) {
+    T.wymus = "pl";
+    assert.ok(T(k) && T(k) !== k, `brak PL ${k}`);
+    T.wymus = "en";
+    assert.ok(T(k) && T(k) !== k, `brak EN ${k}`);
+  }
+  T.wymus = null;
+  const zrodlo = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
+  const ctx = vm.createContext({
+    React: {}, Zasoby: { daj() {} }, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
+    isPL: () => true, L: (pl) => pl, T, Intl,
+    useState: (v) => [v, () => {}], useRef: (v) => ({ current: v }), useEffect: () => {}, useSklep: () => null,
+    useTelefon: () => false, useWarstwa: () => {}, Ikona: () => null, Leniwy: () => null,
+    Date, Math, JSON, Number, String, Object, Array, RegExp, Map, Set, setTimeout, clearTimeout,
+  });
+  vm.runInContext(zrodlo + "\n;globalThis.ST = { zTrybem, TrybWybor };", ctx, { filename: "33-stopka.js" });
+  const info = { tryb: "lekki", wybor: "auto", powod: "Tryb lekki: krótka instrukcja (model 1,7 mld)", ostrzezenie: "" };
+  const s1 = ctx.ST.zTrybem({}, "w1", info);
+  assert.deepStrictEqual(s1.tryby.w1, info);
+  assert.strictEqual(ctx.ST.zTrybem(s1, "w1", info), s1, "ta sama wartość nie zmienia referencji sklepu");
+  const w = ctx.ST.TrybWybor({ info, onWybierz: () => {} });
+  assert.ok(JSON.stringify(w).includes("1,7 mld"), "wysuwka pokazuje powód trybu lekkiego");
+});
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

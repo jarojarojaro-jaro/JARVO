@@ -256,7 +256,8 @@ class Silnik:
         asyncio.get_running_loop().set_exception_handler(self._wyjatek_petli)
         http = self._http or m.brama.klient_http(timeout=m.brama.CZAS,
                                                  limits=httpx.Limits(max_connections=40, max_keepalive_connections=20))
-        self.brama = m.brama.KlientBramy(self.api_base, m.brama.Klucze(self.home), http)
+        self._klucze = m.brama.Klucze(self.home)
+        self.brama = m.brama.KlientBramy(self.api_base, self._klucze, http)
         kw = {}
         if self.odstep_odpytania is not None:
             kw["odstep_odpytania"] = self.odstep_odpytania
@@ -285,7 +286,9 @@ class Silnik:
             dostawca_profilu=dost_prof, adres_lokalny=self._adres_lokalny if self.lokalne is not None else None,
             model_lokalny=self._model_lokalny if self.lokalne is not None else None,
             samonapraw_lokalny=self._samonapraw_lokalny if self.lokalne is not None else None,
-            rozmiar_rozmowy=rozmiar_rozmowy, **kw)
+            rozmiar_rozmowy=rozmiar_rozmowy,
+            wybierz_tryb=self._wybierz_tryb,
+            zapewnij_lekki=self._zapewnij_lekki, **kw)
         # centrum (krok 1b/1d): rozmówcy (stałe wątki, sesja tematu, stan), lustro do Telegrama, zaplecze omp
         omp = getattr(m, "omp_sesje", None)
         self.rejestr.omp, self.rejestr.omp_dane = omp, self.home
@@ -502,6 +505,75 @@ class Silnik:
                 self.lokalne.samonapraw_w_tle(powod)
             except Exception:
                 pass
+
+    def _model_z_profilu(self, agent: str) -> tuple[str, str]:
+        """(provider, default_model) z config.yaml profilu; ("", "") gdy brak."""
+        apl = getattr(self.m, "aplikacja", None)
+        if apl is not None and hasattr(apl, "_config"):
+            try:
+                m = apl._config(self.home / "profiles" / agent).get("model")
+                if isinstance(m, dict):
+                    return str(m.get("provider") or "").strip().lower(), str(m.get("default") or "").strip()
+            except Exception:
+                pass
+        return "", ""
+
+    def _zapewnij_lekki(self) -> None:
+        """Tworzy/aktualizuje `<dane>/profiles/jarvo-lekki` (gdy instalacja ma kod Jarva) i czyści pamięć klucza."""
+        if self.lokalne is None or not getattr(self.lokalne, "dostepne", False):
+            return
+        try:
+            _mod, u = self.lokalne._modul()
+            from jarvo import lekki_profil
+            wynik = lekki_profil.zapewnij(u)
+            if wynik.get("zmieniony") and getattr(self, "_klucze", None) is not None:
+                self._klucze.zapomnij(lekki_profil.PROFIL)
+        except Exception:
+            pass
+
+    def _wybierz_tryb(self, wid: str, agent: str, model: dict | None = None) -> dict:
+        """Decyzja trybu (lekki / pelny) dla tury koordynatora `jarvo` w wątku `wid`."""
+        wybor = self.m.przebiegi.tryb_czlonka(self.db, wid, agent) if self.db is not None else ""
+        dost = str((model or {}).get("provider") or "").strip().lower()
+        nazwa_m = str((model or {}).get("model") or "").strip()
+        if not dost or not nazwa_m:
+            p_dost, p_mod = self._model_z_profilu(agent)
+            dost = dost or p_dost
+            nazwa_m = nazwa_m or p_mod
+        # gdy główny dostawca profilu nie jest zalogowany i brak ręcznego wyboru dostawcy, uwzględnij zapasowy local-ai
+        if dost and dost != "local-ai" and not (model or {}).get("provider") and self.lokalne is not None:
+            komendy_mod = getattr(self.m, "komendy", None)
+            sp = getattr(komendy_mod, "sprawdz_dostawce_hermesa", None)
+            if callable(sp):
+                try:
+                    st_d = sp(agent, dost, lokalne=self.lokalne)
+                except Exception:
+                    st_d = None
+                if isinstance(st_d, dict) and st_d.get("dziala") is False:
+                    zast = self._model_lokalny()
+                    if isinstance(zast, dict) and zast.get("provider") == "local-ai":
+                        dost = "local-ai"
+                        nazwa_m = str(zast.get("model") or nazwa_m)
+        if self.lokalne is not None and hasattr(self.lokalne, "tryb_dla"):
+            return self.lokalne.tryb_dla(nazwa_m, dost, wybor)
+        lok_mod = getattr(self.m, "lokalne", None)
+        if lok_mod is not None and hasattr(lok_mod, "tryb_dla"):
+            return lok_mod.tryb_dla(nazwa_m, dost, wybor)
+        return {"tryb": wybor or "pelny", "wybor": wybor or "auto", "zrodlo": "reczny" if wybor else "auto",
+                "powod_kod": "brak", "powod": "Tryb lekki" if wybor == "lekki" else "Pełny Jarvo",
+                "powod_en": "Light mode" if wybor == "lekki" else "Full Jarvo",
+                "ostrzezenie": "", "ostrzezenie_en": "", "parametry_mld": None, "aktywne_mld": None,
+                "okno": None, "szacunek": False, "nieznany_rozmiar": False}
+
+    def tryb_watku(self, wid: str, agent: str = "jarvo") -> dict:
+        """Bieżący efektywny tryb (lekki / pelny) dla wątku (do tras, `/tryb`, blokady `@agent` i stopki)."""
+        if agent != "jarvo" or self.db is None:
+            return {"tryb": "pelny", "wybor": "auto", "zrodlo": "auto", "powod_kod": "nie_jarvo",
+                    "powod": "Pełny Jarvo", "powod_en": "Full Jarvo", "ostrzezenie": "", "ostrzezenie_en": "",
+                    "parametry_mld": None, "aktywne_mld": None, "okno": None, "szacunek": False,
+                    "nieznany_rozmiar": False}
+        model = self.m.przebiegi.wybor_czlonka(self.db, wid, agent)
+        return self._wybierz_tryb(wid, agent, model)
 
     def _czas_zgody(self, agent: str) -> float:
         cfg = (self.home / "config.yaml") if agent in ("", "default") else (self.home / "profiles" / agent / "config.yaml")

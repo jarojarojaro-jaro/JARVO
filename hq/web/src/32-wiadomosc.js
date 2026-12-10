@@ -653,6 +653,7 @@ const krotkoTokeny = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.rou
 
 function PozycjaSystemowa({ x }) {
   let tekst = x.tekst || T("os.zdarzenie"), ikona = null;
+  const dane = (x.wpis && x.wpis.dane) || {};
   if (x.rodzaj === "luka") { tekst = T("os.luka"); ikona = "alert"; }
   else if (x.rodzaj === "kompresja") {
     const t = x.tokeny || {};
@@ -669,8 +670,14 @@ function PozycjaSystemowa({ x }) {
     const b = x.budzenie || {};
     tekst = T("os.budzenie", { tytul: b.tytul || "", stan: (isPL() ? b.status_pl : b.status_en) || b.status || "" });
     ikona = "repeat";
+  } else if (dane.typ === "tryb_zmiana") {
+    tekst = (isPL() ? dane.powod : dane.powod_en || dane.powod) || tekst;
+    ikona = "bolt";
+  } else if (dane.typ === "tryb_flota") {
+    tekst = (isPL() ? dane.komunikat : dane.komunikat_en || dane.komunikat) || tekst;
+    ikona = "alert";
   }
-  return html`<p class=${cx("j-msg-sys", `is-${x.rodzaj}`)}>${ikona && html`<${Ikona} n=${ikona} r=${14}/>`}<span>${tekst}</span></p>`;
+  return html`<p class=${cx("j-msg-sys", `is-${x.rodzaj}`, dane.typ && `is-${dane.typ}`)}>${ikona && html`<${Ikona} n=${ikona} r=${14}/>`}<span>${tekst}</span></p>`;
 }
 
 // wiadomość z innego kanału albo spoza aplikacji (wiersz sesji agenta, którego nie wysłała aplikacja)

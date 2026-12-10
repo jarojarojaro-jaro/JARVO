@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Małe modele lokalne (poniżej 8 mld aktywnych parametrów lub okno poniżej 64 tys.) rozmawiają z Jarvem w trybie lekkim (`jarvo-lekki`: ok. 500 tokenów instrukcji, zero narzędzi, bez myślenia, `max_tokens: 1024`).
+- Panel ma plakietkę trybu, `/tryb [lekki|pelny|auto]`, ciągłość rozmowy przez „Rozmowa do tej pory” i 1-zdaniową odpowiedź przy wzmiance innego agenta (`@web` itd.) w trybie lekkim.
 - Na Macu z Apple Silicon link Hugging Face obsługuje też modele MLX (`mlx-community/*`, `config.json` + `*.safetensors`): sprawdza pamięć z limitu GPU Apple, buduje wspólne środowisko `mlx-lm`, pobiera wagi z paskiem postępu i uruchamia serwer MLX z podpięciem do Jarva i REACTOR-em.
 - Start lokalnego `llama-server` weryfikuje prawdziwa odpowiedź (`POST /v1/chat/completions`, `max_tokens: 1`) i skan logu, więc błędy pamięci GPU (`Insufficient Memory`, `Compute error`) schodzą na lżejsze okno/KV, kwantyzację albo model.
 - Na Apple Silicon budżet liczy się z limitu GPU macOS (`iogpu.wired_limit_mb`, 2/3 RAM do 36 GB, 3/4 powyżej) i buforów obliczeń; serwer w błędzie backendu sam się naprawia raz na 10 min, a rozmowa i REACTOR pokazują błąd z przyciskiem „Uruchom model”.

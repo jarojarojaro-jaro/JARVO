@@ -1046,12 +1046,18 @@ _GGUF_POLA = {
     "attention.key_length": "wymiar_klucza",
     "attention.value_length": "wymiar_wartosci",
     "context_length": "okno_treningu",
+    "feed_forward_length": "ffn",
+    "expert_count": "eksperci",
+    "expert_used_count": "eksperci_aktywni",
+    "expert_feed_forward_length": "ffn_eksperta",
+    "expert_shared_feed_forward_length": "ffn_wspolny",
 }
 
 
 def metadane_gguf(sciezka: Path | str) -> dict[str, Any]:
-    """Architektura z nagłówka pliku GGUF: {architektura, warstwy, wymiar, glowy, glowy_kv, okno_treningu} (tylko to,
-    co plik podaje). Pusty słownik, gdy to nie GGUF albo nagłówka nie da się przeczytać."""
+    """Architektura z nagłówka pliku GGUF: {architektura, warstwy, wymiar, glowy, glowy_kv, okno_treningu,
+    rozmiar_etykieta, eksperci, eksperci_aktywni, ffn, ...} (tylko to, co plik podaje). Pusty słownik, gdy to nie
+    GGUF albo nagłówka nie da się przeczytać."""
     wynik: dict[str, Any] = {}
 
     def napis(f) -> str:
@@ -1093,6 +1099,8 @@ def metadane_gguf(sciezka: Path | str) -> dict[str, Any]:
                 w = wartosc(f, typ)
                 if klucz == "general.architecture" and isinstance(w, str) and re.fullmatch(r"[\w.-]{1,40}", w):
                     wynik["architektura"] = w
+                elif klucz == "general.size_label" and isinstance(w, str) and 1 <= len(w.strip()) <= 40:
+                    wynik["rozmiar_etykieta"] = w.strip()
                 pole = next((v for k, v in _GGUF_POLA.items()
                              if klucz.endswith("." + k) and not klucz.startswith(("tokenizer.", "general."))), None)
                 if pole is None or pole in wynik:
@@ -1101,8 +1109,6 @@ def metadane_gguf(sciezka: Path | str) -> dict[str, Any]:
                     w = max((x for x in w if isinstance(x, int) and not isinstance(x, bool)), default=0)
                 if isinstance(w, int) and not isinstance(w, bool) and w > 0:
                     wynik[pole] = w
-                if len(wynik) == len(_GGUF_POLA) + 1:
-                    break
     except (OSError, ValueError, struct.error, UnicodeError, RecursionError):
         return {}
     return wynik
@@ -2216,7 +2222,7 @@ def _uruchom_proces_w_tle(u: Uklad, argv: list[str], katalog: Path, *,
     uchwyt_logu = open(cel_logu, "ab")
     env = dict(os.environ)
     if silnik == "mlx":
-        env["HF_HOME"] = str(u.cache / "hf")
+        env["HF_HOME"] = str(_katalog_hf_mlx(u))
         env["HF_HUB_OFFLINE"] = "1"
         env["PYTHONUNBUFFERED"] = "1"
     elif sys.platform.startswith("linux"):
@@ -3262,6 +3268,14 @@ def samonapraw_serwer(
     return {**zmiana, "usluga": "proces"}
 
 
+def _katalog_hf_mlx(u: Uklad) -> Path:
+    """`HF_HOME` serwera MLX z istniejącym `hub/`: `mlx_lm server` w `GET /v1/models` woła `scan_cache_dir()`, które bez
+    tego katalogu rzuca `CacheNotFound` (10.12 na Macu: 500 na /v1/models i start „nie odpowiedział w 45 s”)."""
+    k = u.cache / "hf"
+    (k / "hub").mkdir(parents=True, exist_ok=True)
+    return k
+
+
 def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
     """Polecenie usługi `llama` tuż przed startem przez nadzorcę: `{argv, katalog, silnik, env}` z
     `<stan>/llama-server.json`. Dla `silnik == "mlx"` ustawia `HF_HOME` na katalog cache Jarva, `HF_HUB_OFFLINE=1`
@@ -3274,7 +3288,7 @@ def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
             "argv": argv,
             "katalog": str(d.get("katalog") or (Path(argv[0]).parent if argv else "")),
             "silnik": "mlx",
-            "env": {"HF_HOME": str(u.cache / "hf"), "HF_HUB_OFFLINE": "1", "PYTHONUNBUFFERED": "1"},
+            "env": {"HF_HOME": str(_katalog_hf_mlx(u)), "HF_HUB_OFFLINE": "1", "PYTHONUNBUFFERED": "1"},
         }
     if 0 < okno_z_argv(argv) < KONTEKST_MIN and "-m" in argv:
         model, rozmiar = _rozmiar_modelu_z_argv(argv)

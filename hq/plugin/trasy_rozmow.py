@@ -606,7 +606,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             raise BladTrasy(409, "pusta_tresc", "Nie ma czego wysłać.", "There is nothing to send.")
         ostrzezenia = [o for o in ostrzezenia if o != "pusta_tresc"]
         return {"obrazy": obrazy, "zalaczniki": zalaczniki, "adresaci": adresaci, "tresc": tresc,
-                "ostrzezenia": ostrzezenia, "czat": czat and not adresat and not wskazani}
+                "ostrzezenia": ostrzezenia, "czat": czat and not adresat and not wskazani, "wskazani": bool(wskazani)}
 
     async def wyslij_na_silniku(sil, wid: str, body: WyslijBody, prz: dict) -> dict:
         """Zapis wpisu i przebiegów (na wątku silnika). Ten sam `klucz` = ta sama odpowiedź, bez drugiej wysyłki
@@ -679,6 +679,16 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             return jest
         koordynator = watek.get("koordynator") or "jarvo"
         adresaci, tresc, ostrzezenia = prz["adresaci"], prz["tresc"], list(prz["ostrzezenia"])
+        # W trybie lekkim wzmianka innego agenta (`@web` itd.) ani wywołanie floty (`@jarvo` w czacie)
+        # nie uruchamia pracy floty: panel odpowiada jednym zdaniem.
+        blokada_floty = False
+        if koordynator == "jarvo" and watek.get("zaplecze") != "omp" and hasattr(sil, "tryb_watku"):
+            ma_innych = any(a != koordynator for a in adresaci)
+            wzmianka_w_czacie = bool(watek.get("czat")) and bool(prz.get("wskazani"))
+            if ma_innych or wzmianka_w_czacie:
+                st_tryb = await asyncio.to_thread(sil.tryb_watku, wid, koordynator)
+                if isinstance(st_tryb, dict) and st_tryb.get("tryb") == "lekki":
+                    blokada_floty = True
         obrazy = await asyncio.to_thread(zapisz_obrazy, prz["obrazy"]) if prz["obrazy"] else []
         try:
             if obrazy:                      # zapis obrazów oddał pętlę: DELETE wątku mógł przyjść w tym czasie
@@ -690,7 +700,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             przed = {c["agent"] for c in db.czlonkowie(wid, rola="rozmowa")}
             dane: dict[str, Any] = {}
             dopisane: dict[str, dict] = {}          # adresat → przebieg dopisku do jego trwającej pracy
-            if body.tryb_kolejki == "dopisz":       # Enter w trakcie pracy: od razu do trwającej tury, jak w terminalu
+            if body.tryb_kolejki == "dopisz" and not blokada_floty:
                 for a in adresaci:
                     cel, powod = await rej.do_dopisania(wid, a)
                     if cel is None:
@@ -725,6 +735,17 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         if dane.get("dopisane_do"):
             rej.zaznacz_ciecie(dane["dopisane_do"], w)
         hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)
+        if blokada_floty:
+            msg_pl = "Praca floty wymaga trybu pełnego (/tryb pelny) albo modelu w chmurze."
+            msg_en = "Fleet work requires full mode (/tryb pelny) or a cloud model."
+            s_ = db.dodaj_wpis(wid, rodzaj="system", tekst=msg_pl,
+                               dane={"typ": "tryb_flota", "komunikat": msg_pl, "komunikat_en": msg_en})
+            hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": s_}, watek_id=wid)
+            nowy = db.aktywnosc(wid, at=s_["utworzony_at"], podglad=msg_pl)
+            db.przeczytane(wid, s_["utworzony_at"])
+            nowy = db.watek(wid) or nowy
+            hub.nadaj("watek.zmiana", {"watek": przebiegi.watek_krotki(nowy)})
+            return {"wpis": w, "przebiegi": [], "ostrzezenia": ostrzezenia, "_nowy": True}
         if przed:
             for a in adresaci:
                 if a not in przed:

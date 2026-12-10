@@ -1456,3 +1456,11 @@ def test_mlx_pelna_instalacja_pobranie_usluga_i_podpiecie(tmp_path, monkeypatch)
         LI.zatrzymaj_poprzedni_serwer(u, limit_s=5.0)
         fsrv.shutdown()
         fsrv.server_close()
+
+
+def test_katalog_hf_mlx_ma_hub(tmp_path):
+    """mlx_lm server pada na /v1/models (CacheNotFound), gdy w HF_HOME nie ma katalogu hub/ (Mac 10.12)."""
+    from types import SimpleNamespace
+    from jarvo import lokalny_instalator as li
+    k = li._katalog_hf_mlx(SimpleNamespace(cache=tmp_path / "cache"))
+    assert k == tmp_path / "cache" / "hf" and (k / "hub").is_dir()
