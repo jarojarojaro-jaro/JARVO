@@ -282,8 +282,11 @@ function osfWynikOdwolania(o) {
   if (zywe) return T("osf.odwolane_zywe", { n, zywe });
   return T(o && o.lista_ok === false ? "osf.odwolane_lista" : "osf.odwolane", { n });
 }
+const OSF_ODWOLANE = new Map();      // id zadania → stan odwołania (trwa, gotowe, blad) do końca sesji karty
 function OsfOdwolaj({ w }) {
-  const [s, setS] = useState({ etap: "start" });      // start → pytam → trwa → gotowe albo blad
+  // wynik zostaje w OSF_ODWOLANE: po odwołaniu wiersz przechodzi z sekcji TERAZ do reszty dnia i montuje się od nowa
+  const [s, setS0] = useState(() => OSF_ODWOLANE.get(w.id) || { etap: "start" });   // start → pytam → trwa → gotowe albo blad
+  const setS = (n) => { if (n.etap === "gotowe" || n.etap === "blad" || n.etap === "trwa") OSF_ODWOLANE.set(w.id, n); setS0(n); };
   const zywy = useRef(true);
   useEffect(() => () => { zywy.current = false; }, []);
   const klik = () => {
@@ -291,8 +294,9 @@ function OsfOdwolaj({ w }) {
     if (s.etap !== "pytam") { setS({ etap: "pytam", od: Date.now() }); return; }
     if (Date.now() - s.od < 500) return;
     setS({ etap: "trwa" });
-    osfApi.odwolaj(w.id).then((d) => { if (zywy.current) setS({ etap: "gotowe", o: (d && d.odwolanie) || {} }); },
-      (e) => { if (zywy.current) setS({ etap: "blad", blad: e.message || String(e) }); });
+    const koniec = (n) => { OSF_ODWOLANE.set(w.id, n); if (zywy.current) setS0(n); };
+    osfApi.odwolaj(w.id).then((d) => koniec({ etap: "gotowe", o: (d && d.odwolanie) || {} }),
+      (e) => koniec({ etap: "blad", blad: e.message || String(e) }));
   };
   const przycisk = osfDoOdwolania(w) && !(s.etap === "gotowe" && s.o.ok !== false);
   const komunikat = s.etap === "gotowe" ? osfWynikOdwolania(s.o) : s.etap === "blad" ? s.blad : "";
