@@ -41,7 +41,12 @@ def _grok():
     return Grok
 
 
-REJESTR = {"grok": _grok}        # nazwa → funkcja dająca klasę (import dopiero przy użyciu)
+def _agy():
+    from .agy import Agy
+    return Agy
+
+
+REJESTR = {"grok": _grok, "agy": _agy}        # nazwa → funkcja dająca klasę (import dopiero przy użyciu)
 
 
 def rdzen():

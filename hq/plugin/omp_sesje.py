@@ -437,7 +437,7 @@ def log(w: Wpis, tekst: str) -> None:
         f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {tekst}\n")
 
 
-def sygnal(w: Wpis, pid, sig: int, kto: str, dlaczego: str) -> bool:
+def sygnal(w: Wpis, pid, sig: int, kto: str, dlaczego: str, grupa: bool = False) -> bool:
     """Jedyna droga sygnału do procesu omp sesji wpisu: NAJPIERW linia w sesja.log (kto: funkcja i PID wołającego
     z poleceniem, do kogo, dlaczego), potem os.kill. 1.12 Kernel dwa razy dostał SIGTERM bez śladu, kto go wysłał.
     False = sygnał nie poszedł (procesu już nie ma)."""
@@ -445,7 +445,11 @@ def sygnal(w: Wpis, pid, sig: int, kto: str, dlaczego: str) -> bool:
     wolajacy = " ".join([os.path.basename(sys.executable), *sys.argv])[:160]
     log(w, f"sygnał {nazwa} dla omp {pid} od {kto} (pid {os.getpid()}: {wolajacy}): {dlaczego}")
     try:
-        os.kill(int(pid), sig)
+        # `grupa`: proces jednej tury obcego silnika jest liderem własnej grupy, sygnał idzie też do potomków
+        if grupa and hasattr(os, "killpg") and os.getpgid(int(pid)) == int(pid):
+            os.killpg(int(pid), sig)
+        else:
+            os.kill(int(pid), sig)
         return True
     except (OSError, ValueError, TypeError):
         return False
@@ -829,7 +833,19 @@ def _liczba(u: dict, k: str) -> int:
 # Silnik tury (projekt zamiany silnika, etap 1): `<skrzynka>/silnik.json` {silnik, sesja_obca, omp_wie_do}
 # i dziennik obcych tur `<skrzynka>/obce.jsonl` (wpisy w kształcie osi plus tura, silnik, model, kotwica)
 PLIK_SILNIKA, PLIK_OBCYCH = "silnik.json", "obce.jsonl"
-SILNIKI = ("omp", "grok")
+SILNIKI = ("omp", "grok", "agy")
+ZMIENNA_SKRZYNKI = "JARVO_SKRZYNKA_SILNIKA"    # środowisko procesu jednej tury: skrzynka, która go uruchomiła
+
+
+def _znak_skrzynki(pid) -> str:
+    """Wartość ZMIENNA_SKRZYNKI procesu (Linux: /proc/<pid>/environ); bez /proc pusty tekst."""
+    try:
+        for z in Path(f"/proc/{int(pid)}/environ").read_bytes().split(b"\0"):
+            if z.startswith(ZMIENNA_SKRZYNKI.encode() + b"="):
+                return z.split(b"=", 1)[1].decode(errors="replace")
+    except (OSError, ValueError, TypeError):
+        pass
+    return ""
 
 
 def silnik_skrzynki(w: Wpis) -> dict:
@@ -1115,7 +1131,9 @@ def proces_tury(w: Wpis, pid, silnik: str = "") -> bool:
         return False
     tekst = " ".join(argv)
     if silnik and silnik != "omp":                 # proces jednej tury obcego silnika: plik promptu w skrzynce wpisu
-        return silnik in tekst and any(a.startswith(str(w.skrzynka) + os.sep) for a in argv)
+        # agy dostaje prompt argumentem: znakiem jest zmienna środowiska od skrzynki (jedna_tura._start)
+        return _znak_skrzynki(pid) == str(w.skrzynka) or (
+            silnik in tekst and any(a.startswith(str(w.skrzynka) + os.sep) for a in argv))
     return "omp" in tekst and str(w.sesje) in argv and "--session-dir" in argv
 
 

@@ -1649,14 +1649,15 @@ def _sprzatnij_po_poprzedniej(w) -> None:
     pid = r.get("pid")
     if pid and rdzen.zyje(pid) and rdzen.proces_tury(w, pid, str(r.get("silnik") or "")):
         powod = "omp po poprzedniej skrzynce (padła albo restart), blokada jest już nasza: sierota"
-        rdzen.sygnal(w, pid, signal.SIGTERM, "sesje_omp._sprzatnij_po_poprzedniej", powod)
+        obcy = str(r.get("silnik") or "omp") != "omp"      # proces jednej tury: sygnał dla całej grupy
+        rdzen.sygnal(w, pid, signal.SIGTERM, "sesje_omp._sprzatnij_po_poprzedniej", powod, grupa=obcy)
         for _ in range(60):
             if not rdzen.zyje(pid):
                 break
             time.sleep(0.25)
         else:
             rdzen.sygnal(w, pid, signal.SIGKILL, "sesje_omp._sprzatnij_po_poprzedniej",
-                         powod + "; żyje 15 s po SIGTERM")
+                         powod + "; żyje 15 s po SIGTERM", grupa=obcy)
     t = s.get("tura") if isinstance(s.get("tura"), dict) else {}
     if rdzen.TURA_RE.fullmatch(str(t.get("id") or "")):
         plik = w.tura / f"{t['id']}.jsonl"
@@ -1983,7 +1984,7 @@ def polecenie_wiedzy(w, reszta: list[str]) -> int:
 
 
 def polecenie_silnika(w, reszta: list[str]) -> int:
-    """`jarvo sesja <klucz> silnik [omp|grok]`: bez nazwy wypisuje silnik.json, z nazwą ustawia silnik tur."""
+    """`jarvo sesja <klucz> silnik [omp|grok|agy]`: bez nazwy wypisuje silnik.json, z nazwą ustawia silnik tur."""
     if not reszta:
         print(json.dumps(rdzen.silnik_skrzynki(w), ensure_ascii=False))
         return 0

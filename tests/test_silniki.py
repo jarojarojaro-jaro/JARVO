@@ -2,11 +2,13 @@
 powrotny dla omp, oś scalona z obce.jsonl i tury omp → grok → omp w skrzynce."""
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import signal
 import sys
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -17,7 +19,7 @@ pytestmark = pytest.mark.skipif(os.name == "nt", reason="sesje omp z blokadą: L
 fcntl = pytest.importorskip("fcntl")
 
 from jarvo import paczka, sesje_omp as so  # noqa: E402
-from jarvo.silniki import grok, wybierz  # noqa: E402
+from jarvo.silniki import agy, grok, wybierz  # noqa: E402
 
 om, czytnik = so.rdzen, so.czytnik
 SID = "01a260aa-dff3-78e2-8412-7e6e38b31f44"
@@ -334,9 +336,9 @@ def test_ustaw_silnik(w):
     assert om.ustaw_silnik(w, "grok")["sesja_obca"] == SID    # bez zmiany silnika seria trwa
     assert om.ustaw_silnik(w, "OMP") == {"silnik": "omp", "sesja_obca": "", "omp_wie_do": 0}
     with pytest.raises(ValueError):
-        om.ustaw_silnik(w, "agy")
+        om.ustaw_silnik(w, "claude")
     assert so.polecenie_silnika(w, ["grok"]) == 0 and om.silnik_skrzynki(w)["silnik"] == "grok"
-    assert so.polecenie_silnika(w, ["agy"]) == 2
+    assert so.polecenie_silnika(w, ["claude"]) == 2
 
 
 class Telegram:
@@ -377,3 +379,238 @@ def test_omp_grok_omp_w_skrzynce(w):
     assert "<tury-innego-silnika>" in p["message"] and "Wynik: wtorek." in p["message"]
     assert om.przebieg(w, "k3")["stan"] == "gotowe"
     assert om.silnik_skrzynki(w) == {"silnik": "omp", "sesja_obca": "", "omp_wie_do": len(om.obce_tury(w))}
+
+
+# ---- agy (etap 2): próbki z 10.12 i atrapa nakładki agyr
+CID = "81eb9ed4-18ec-4961-bc73-1d5e789c9ca5"
+CID_ATRAPY = "81eb9ed4-0000-4000-8000-000000000001"
+
+# atrapa agyr: plik `tryb` = spi: potomek `sleep 60` ignoruje SIGINT, lider po SIGINT daje result interrupted i kod 1
+ATRAPA_AGY = r'''
+import json, os, re, signal, subprocess, sys, time
+a = sys.argv[1:]
+k = os.path.dirname(os.path.abspath(__file__))
+zapis = {"argv": a}
+m = re.search(r"w pliku (.+?)\. Przeczytaj", a[a.index("-p") + 1])
+if m and os.path.exists(m.group(1)):
+    zapis.update(plik=open(m.group(1), encoding="utf-8").read(), prawa=oct(os.stat(m.group(1)).st_mode & 0o777))
+with open(os.path.join(k, "argv.jsonl"), "a", encoding="utf-8") as f:
+    f.write(json.dumps(zapis) + "\n")
+print("agy-konta: konto proba", file=sys.stderr, flush=True)
+cid = a[a.index("--conversation") + 1] if "--conversation" in a else "81eb9ed4-0000-4000-8000-000000000001"
+tryb = open(os.path.join(k, "tryb")).read().strip() if os.path.exists(os.path.join(k, "tryb")) else "ok"
+
+
+def e(**z):
+    print(json.dumps(z), flush=True)
+
+
+def krok(i, stan, typ, **pola):
+    e(event="step_update",
+      step_update={"conversation_id": cid, "step_index": i, "state": stan, "step_type": typ, **pola})
+
+
+e(event="init", conversation_id=cid, init={"model": a[a.index("--model") + 1]})
+if tryb == "spi":
+    p = subprocess.Popen(["sleep", "60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_IGN))
+
+    def stop(*_):
+        e(event="result", result={"conversation_id": cid, "status": "ERROR", "response": "", "error": "interrupted"})
+        os._exit(1)
+
+    signal.signal(signal.SIGINT, stop)
+    krok(2, "ACTIVE", "tool", tool_name="run_command",
+         tool_info={"name": "run_command", "parameters": {"CommandLine": "sleep 60"}})
+    with open(os.path.join(k, "spi.tmp"), "w") as f:
+        f.write(f"{os.getpid()} {p.pid}")
+    os.replace(os.path.join(k, "spi.tmp"), os.path.join(k, "spi"))
+    time.sleep(60)
+    sys.exit(0)
+krok(1, "ACTIVE", "agent_response", text_delta="Gotowe.")
+krok(1, "DONE", "agent_response", text_delta="\n")
+e(event="result", result={"conversation_id": cid, "status": "SUCCESS", "response": "Gotowe.\n",
+                          "usage": {"input_tokens": 10, "output_tokens": 2}})
+'''
+
+
+def krok_agy(i, stan, typ="agent_response", **pola):
+    return {"event": "step_update", "step_update": {"conversation_id": CID, "step_index": i, "state": stan,
+                                                    "step_type": typ, **pola}}
+
+
+def narzedzie_agy(i, parametry, wyjscie=None, nazwa="run_command"):
+    info = {"name": nazwa, "parameters": parametry, **({} if wyjscie is None else {"output": wyjscie})}
+    return krok_agy(i, "ACTIVE" if wyjscie is None else "DONE", "tool", tool_name=nazwa, tool_info=info)
+
+
+def polecenie_agy(i, cmd, wyjscie=None):
+    return narzedzie_agy(i, {"CommandLine": cmd}, wyjscie)
+
+
+def wynik_agy(status="SUCCESS", **pola):
+    return {"event": "result", "result": {"conversation_id": CID, "status": status, "response": "", **pola}}
+
+
+PROBA_AGY = [
+    {"event": "init", "conversation_id": CID, "init": {"model": "gemini-4-neon-medium", "cwd": "/tmp"}},
+    krok_agy(0, "DONE", "user_input"), krok_agy(1, "DONE"),
+    polecenie_agy(2, "false"),
+    polecenie_agy(2, "false", "Command exited with code 1.\n\nNo output from the command."),
+    krok_agy(3, "DONE"),
+    polecenie_agy(4, HEREDOC),
+    polecenie_agy(4, HEREDOC, "Command exited with code 0.\n\nCommand output:\nlinia pierwsza\r\nlinia druga\r\n"),
+    krok_agy(5, "DONE"),
+    narzedzie_agy(6, {"CommandId": "c1"}, nazwa="command_status"),     # parametry zmyślone: liczy się przepisanie
+    narzedzie_agy(6, {"CommandId": "c1"}, "treść", nazwa="command_status"),
+    krok_agy(7, "ACTIVE", text_delta="zrobione"), krok_agy(7, "DONE", text_delta="\n"),
+    wynik_agy(response="zrobione\n", usage={"input_tokens": 16252, "output_tokens": 568, "cache_read_tokens": 22090}),
+]
+
+
+def test_agy_tlumacz_proby():
+    tl = agy.Tlumacz()
+    z = [x for e in PROBA_AGY for x in tl.zdarzenie(e)]
+    assert (tl.sesja, tl.model, tl.usage["inputTokens"]) == (CID, "gemini-4-neon-medium", 16252)
+    zmiany = [x["assistantMessageEvent"] for x in z if x["type"] == "message_update"]
+    assert "".join(a["delta"] for a in zmiany) == "zrobione\n"
+    starty = [x for x in z if x["type"] == "tool_execution_start"]
+    assert [s["toolName"] for s in starty] == ["bash", "bash", "command_status"]
+    assert starty[0]["args"] == {"command": "false"} and starty[1]["args"] == {"command": HEREDOC}   # heredoc dosłownie
+    assert starty[2]["args"] == {"CommandId": "c1"}
+    konce = [x for x in z if x["type"] == "tool_execution_end"]
+    assert [k["toolCallId"] for k in konce] == [s["toolCallId"] for s in starty]
+    assert konce[0]["isError"] is True and konce[0]["result"] == "kod wyjścia 1"
+    assert konce[1]["isError"] is False and konce[1]["result"] == "linia pierwsza\nlinia druga\n"
+    assert konce[2]["isError"] is False and konce[2]["result"] == "treść"
+    wiadomosci = [x["message"]["content"] for x in z if x["type"] == "message_end"]
+    assert wiadomosci[0][0]["type"] == "toolCall" and wiadomosci[0][0]["name"] == "bash"
+    assert wiadomosci[-1] == [{"type": "text", "text": "zrobione"}]
+    assert z[-1] == {"type": "prompt_result", "status": "completed", "sessionSettled": True}
+
+
+def test_agy_tlumacz_przerwanie_i_blad():
+    tl = agy.Tlumacz()
+    proba = [krok_agy(1, "ACTIVE", text_delta="Czekam."), krok_agy(1, "DONE"), polecenie_agy(2, "sleep 100"),
+             wynik_agy("ERROR", error="interrupted", finished_reason="interrupted")]
+    z = [x for e in proba for x in tl.zdarzenie(e)]
+    (tresc,) = [x["message"]["content"] for x in z if x["type"] == "message_end"]
+    assert tresc[0] == {"type": "text", "text": "Czekam."} and tresc[1]["name"] == "bash"
+    assert not [x for x in z if x["type"] == "tool_execution_end"]
+    assert z[-1] == {"type": "prompt_result", "status": "aborted", "sessionSettled": True}
+    (b,) = agy.Tlumacz().zdarzenie(wynik_agy("ERROR", error="quota exceeded"))
+    assert b["status"] == "error" and "quota exceeded" in b["error"]["message"]
+
+
+@pytest.fixture
+def wa(w, tmp_path, monkeypatch):
+    at = tmp_path / "atrapa-agy"
+    at.mkdir()
+    skrypt, prog = at / "agy.py", at / "agyr"
+    skrypt.write_text(ATRAPA_AGY, encoding="utf-8")
+    prog.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{skrypt}" "$@"\n', encoding="utf-8")
+    prog.chmod(0o755)
+    monkeypatch.delenv("JARVO_AGY", raising=False)
+    monkeypatch.setattr(agy, "BLOKADA", tmp_path / "silniki" / "agy.lock")     # nigdy ~/.jarvo właściciela
+    w.silniki["agy"] = {"program": str(prog)}
+    w.atrapa_agy = at
+    return w
+
+
+def wywolania_agy(w):
+    return [json.loads(x) for x in (w.atrapa_agy / "argv.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def martwy(pid):
+    """Proces nie żyje albo jest zombie (osierocony potomek czeka na init)."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+    except (OSError, IndexError):
+        return not om.zyje(pid)
+
+
+def test_agy_tura_wznowienie_i_duzy_prompt(wa):
+    rpc = wybierz(wa, "agy")(wa)
+    assert (rpc.nazwa, rpc.model, rpc.dopiski) == ("agy", "gemini-4-neon-medium", False)
+    id_ = rpc.wyslij("prompt", message="uruchom date")
+    z = zdarzenia(rpc)
+    assert [e for e in z if e["type"] == "prompt_result"] == [
+        {"type": "prompt_result", "status": "completed", "sessionSettled": True, "id": id_}]
+    assert rpc.kod() == 0 and rpc.sesja_obca == CID_ATRAPY and "agy-konta: konto proba" in rpc.bledy()
+    (a,) = wywolania_agy(wa)
+    assert a["argv"] == ["--model", "gemini-4-neon-medium", "--disable-slash-commands",
+                         "--dangerously-skip-permissions", "--output-format", "stream-json", "-p", "uruchom date"]
+    assert "plik" not in a and not rpc.plik.exists()          # mały prompt idzie argumentem, bez pliku
+    drugi = wybierz(wa, "agy")(wa, wznow=rpc.sesja_obca)
+    duzy = "ż" * 50001                                        # 100002 bajty UTF-8: ponad próg
+    drugi.wyslij("prompt", message=duzy)
+    zdarzenia(drugi)
+    b = wywolania_agy(wa)[1]
+    assert b["argv"][b["argv"].index("--conversation") + 1] == CID_ATRAPY
+    assert b["argv"][-2] == "-p" and str(drugi.plik) in b["argv"][-1] and len(b["argv"][-1]) < 1000
+    assert b["plik"] == duzy and b["prawa"] == "0o600" and not drugi.plik.exists()
+
+
+def test_agy_stop_zabija_grupe_procesow(wa):
+    (wa.atrapa_agy / "tryb").write_text("spi")
+    rpc = wybierz(wa, "agy")(wa)
+    id_ = rpc.wyslij("prompt", message="sleep 60")
+    czekaj(lambda: (wa.atrapa_agy / "spi").exists())
+    lider, potomek = map(int, (wa.atrapa_agy / "spi").read_text().split())
+    assert lider == rpc.pid and os.getpgid(potomek) == rpc.pid     # proces tury jest liderem własnej grupy
+    assert om.proces_tury(wa, rpc.pid, "agy") or not Path("/proc").is_dir()
+    rpc.wyslij("abort_and_restore_queue")
+    z = zdarzenia(rpc)
+    assert [e for e in z if e["type"] == "prompt_result"] == [
+        {"type": "prompt_result", "status": "aborted", "sessionSettled": True, "id": id_}]
+    assert rpc.kod() == 1
+    czekaj(lambda: martwy(potomek))                           # potomek ignoruje SIGINT: dobity po końcu lidera
+    assert "SIGINT" in (om.nadawca_sygnalu(wa, rpc.pid, rpc.od) or "")
+    rpc.zamknij()
+
+
+def test_agy_blokada_konta(wa, monkeypatch):
+    monkeypatch.setattr(agy, "CZEKAJ_BLOKADY_S", 0.3)
+    agy.BLOKADA.parent.mkdir(parents=True)
+    with agy.BLOKADA.open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        rpc = wybierz(wa, "agy")(wa)
+        id_ = rpc.wyslij("prompt", message="x")
+        z = zdarzenia(rpc)
+        assert z[0] == {"id": id_, "type": "response", "command": "prompt", "success": False,
+                        "error": "agy zajęte przez inną rozmowę"}
+        assert rpc.pid is None and not (wa.atrapa_agy / "argv.jsonl").exists()
+    wolny = wybierz(wa, "agy")(wa)
+    wolny.wyslij("prompt", message="x")
+    assert any(e["type"] == "prompt_result" for e in zdarzenia(wolny))
+
+
+def test_agy_w_skrzynce(wa):
+    tg = Telegram()
+    om.zapisz_silnik(wa, silnik="agy")
+    om.wyslij(wa, "zrób coś", "k1")
+    assert so.skrzynka(wa, tg) == 0
+    d = json.loads((wa.zrobione / "panel-k1.json").read_text(encoding="utf-8"))
+    assert d["odpowiedz"] == "Gotowe." and om.silnik_skrzynki(wa)["sesja_obca"] == CID_ATRAPY
+    (a,) = wywolania_agy(wa)
+    assert "Przejmujesz rozmowę" in a["argv"][-1] and "[Silnik tej tury: Antigravity" in a["argv"][-1]
+    assert [o["silnik"] for o in om.obce_tury(wa)] == ["agy", "agy"]
+
+
+def test_komenda_silnik(w):
+    pytest.importorskip("fastapi")
+    komendy = so._modul_hq("jarvo_komendy_silniki", "komendy.py")
+    wyk = komendy.Wykonawca(m=types.SimpleNamespace(omp_sesje=om))
+    k = komendy.Kontekst(None, None, "gpu", "Kernel", "omp", w)
+
+    def rob(args):
+        return asyncio.run(wyk.wykonaj(k, "silnik", args)).dane()
+
+    d = rob("")
+    assert d["ok"] and "**omp**" in d["wynik"] and "`agy`" in d["wynik"] and "**omp**" in d["wynik_en"]
+    d = rob("AGY")
+    assert d["ok"] and "**agy**" in d["wynik"] and om.silnik_skrzynki(w)["silnik"] == "agy"
+    assert "**agy**" in rob("")["wynik"]
+    assert not rob("claude")["ok"] and om.silnik_skrzynki(w)["silnik"] == "agy"
+    k.zaplecze = "hermes"
+    assert not rob("grok")["ok"] and om.silnik_skrzynki(w)["silnik"] == "agy"

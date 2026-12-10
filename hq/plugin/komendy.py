@@ -220,6 +220,10 @@ PANEL: tuple[Def, ...] = (
         aliasy=("thinking", "reasoning")),
     Def("fast", "Tryb szybki modelu (wyższy priorytet u dostawcy)", "Model fast mode (higher priority at the provider)",
         "[on|off]"),
+    Def("silnik", "Silnik następnych tur sesji omp: omp, grok albo agy",
+        "Engine of the omp session's next turns: omp, grok or agy", "[omp|grok|agy]", zaplecza=("omp",),
+        powody={"hermes": ("Silnik tury wybiera się tylko w rozmowach sesji omp.",
+                           "The turn engine is chosen only in omp session conversations.")}),
     Def("help", "Komendy dostępne w tej rozmowie", "Commands available in this conversation", aliasy=("commands",)),
 )
 _PANEL = {n: d for d in PANEL for n in (d.nazwa, *d.aliasy)}
@@ -1123,6 +1127,24 @@ class Wykonawca:
         return out
 
     # ------------------------------------------------------------------- /help
+    async def _silnik(self, k: Kontekst, args: str) -> Wynik:
+        """Silnik następnych tur skrzynki (omp_sesje.ustaw_silnik): po stronie panelu, bez procesu omp."""
+        omp, w = self.m.omp_sesje, k.wpis_omp
+        if w is None or getattr(w, "blad", ""):
+            return blad("Sesja omp tej rozmowy jest niedostępna.", "This conversation's omp session is unavailable.")
+        znane = ", ".join(_kod(s) for s in omp.SILNIKI)
+        a = args.strip().lower()
+        if not a:
+            s = await asyncio.to_thread(omp.silnik_skrzynki, w)
+            return Wynik().linia(f"Następna tura pójdzie na silniku **{s['silnik']}**. Dostępne: {znane}.",
+                                 f"The next turn will run on the **{s['silnik']}** engine. Available: {znane}.")
+        try:
+            await asyncio.to_thread(omp.ustaw_silnik, w, a)
+        except ValueError:
+            return blad(f"Nie ma silnika {_kod(a)}. Dostępne: {znane}.", f"No engine {_kod(a)}. Available: {znane}.")
+        return Wynik().linia(f"Silnik: **{a}**, działa od następnej tury skrzynki.",
+                             f"Engine: **{a}**, applies from the mailbox's next turn.")
+
     async def _help(self, k: Kontekst, args: str) -> Wynik:
         w = Wynik()
         zap = "omp" if k.zaplecze == "omp" else "Hermes"

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Silnik tury rozmowy na skrzynce omp wybiera komenda `/silnik [omp|grok|agy]` w panelu; Antigravity CLI (agy) jest trzecim silnikiem, z jedną turą naraz na konto.
 - Rozmowa na skrzynce omp może wykonać turę silnikiem Grok Build (`jarvo sesja <klucz> silnik grok`) i wrócić na omp: nowy silnik dostaje paczkę przejęcia, omp blok o turach zrobionych gdzie indziej, a oś rozmowy pokazuje wszystkie tury po kolei.
 - Panel pisze, że agent streszcza rozmowę, przy każdym modelu, także z subskrypcji z mniejszym oknem.
 - Zmiana modelu rozmowy na model z mniejszym oknem albo z innej subskrypcji: historię streszcza model floty z dużym oknem, więc długa rozmowa przechodzi na nowy model.
