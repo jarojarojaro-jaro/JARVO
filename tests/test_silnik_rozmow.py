@@ -1022,3 +1022,24 @@ def test_tura_ktora_streszcza_historie_mowi_to_zamiast_konczy_poprzednie_zadanie
         p = na_petli(_kontrola())
         assert p["stan"] == "czeka_na_ture" and (p.get("powod") or "") == powod, (rozmiar, p["stan"], p.get("powod"))
     assert len(pytane) == 3
+
+
+def test_przebiegi_osi_te_same_co_pelne_i_swieze_po_zmianie(tmp_path):
+    """10.12: oś rozmowy dekodowała przy każdym zapytaniu JSON `kroki` wszystkich przebiegów wątku (3,3 MB, ok. 140 ms
+    w głównej rozmowie Jarva). `przebiegi_osi` oddaje to samo co `przebiegi_watku` (payload tylko w dopiskach), z pamięci
+    dopóki surowe wiersze są te same, i od razu widzi zmianę stanu oraz nowy krok."""
+    from conftest import load_script
+    db = load_script("hq/plugin/rozmowy.py", "jarvo_test_przebiegi_osi").Rozmowy(tmp_path / "rozmowy.db")
+    db.migruj()
+    w = db.utworz_watek(tytul="t", koordynator="jarvo")
+    wpis = db.dodaj_wpis(w["id"], rodzaj="wlasciciel", tekst="hej")
+    p = db.dodaj_przebieg(watek_id=w["id"], wpis_id=wpis["id"], agent="jarvo", lancuch_id=w["id"], payload={"prosba": "hej"})
+    bez_payload = lambda lista: [{k: v for k, v in x.items() if k != "payload"} for x in lista]      # noqa: E731
+    a = db.przebiegi_osi(w["id"])
+    assert bez_payload(a) == bez_payload(db.przebiegi_watku(w["id"])) and a[0]["payload"] == {}
+    a[0]["aktywny"] = True                                  # dopisek wołającego nie wraca w następnym odczycie
+    assert "aktywny" not in db.przebiegi_osi(w["id"])[0]
+    db.zmien_przebieg(p["id"], stan="pracuje", kroki=[{"n": 1, "narzedzie": "terminal"}])
+    b = db.przebiegi_osi(w["id"])
+    assert b[0]["stan"] == "pracuje" and b[0]["kroki"] == [{"n": 1, "narzedzie": "terminal"}]
+    assert bez_payload(b) == bez_payload(db.przebiegi_watku(w["id"]))

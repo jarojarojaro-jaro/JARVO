@@ -955,14 +955,32 @@ class Rozmowy:
         pola = ", ".join(waski if k == "payload" else f'"{k}"' for k in kolumny)
         return f"SELECT {pola} FROM przebiegi WHERE watek_id = ? ORDER BY utworzony_at, id"
 
+    _pamiec_osi: dict = {}                       # (plik bazy, wid) → (surowe wiersze, zdekodowane przebiegi)
+    _pamiec_osi_blokada = threading.Lock()
+
     def przebiegi_osi(self, wid: str) -> list[dict]:
         """Przebiegi wątku jak `przebiegi_watku(wid)`, ale bez dekodowania `payload` poza dopiskami (oś czasu: ok. 4 MB
         JSON przy każdym zapytaniu). Tylko dla scalania; pozostali wołający czytają pełne przebiegi jak dotąd."""
         with self._odczyt() as c:
             sql = self._sql_przebiegow_osi(r[1] for r in c.execute("PRAGMA table_info(przebiegi)"))
-            if sql is not None:
-                return [_wiersz("przebiegi", r) for r in c.execute(sql, (wid,))]
-        return self.przebiegi_watku(wid)
+            if sql is None:
+                return self.przebiegi_watku(wid)
+            wiersze = c.execute(sql, (wid,)).fetchall()
+        # Dekodowanie JSON kolumny `kroki` to większość czasu (10.12: 3,3 MB w głównej rozmowie Jarva, ok. 140 ms na
+        # zapytanie): surowe wiersze te same co ostatnio (porównanie wartości, znak w znak) = wynik z pamięci, w płytkich
+        # kopiach, żeby wołający mógł dopisywać pola (`aktywny`); zagnieżdżonych list nikt nie zmienia w miejscu
+        surowe = tuple(tuple(r) for r in wiersze)
+        klucz = (str(self.sciezka), wid)
+        with self._pamiec_osi_blokada:
+            jest = self._pamiec_osi.get(klucz)
+        if jest is None or jest[0] != surowe:
+            jest = (surowe, [_wiersz("przebiegi", r) for r in wiersze])
+            with self._pamiec_osi_blokada:
+                self._pamiec_osi.pop(klucz, None)
+                self._pamiec_osi[klucz] = jest
+                while len(self._pamiec_osi) > 8:
+                    self._pamiec_osi.pop(next(iter(self._pamiec_osi)))
+        return [dict(p) for p in jest[1]]
 
     def przebiegi_do_ponowienia(self, wid: str, *, limit: int = 5) -> list[dict]:
         """Nieudane, przerwane, zgubione i zatrzymane przebiegi rozmowy wątku, po których ten agent nie pracował już
