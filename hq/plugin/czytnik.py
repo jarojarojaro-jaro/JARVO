@@ -402,54 +402,6 @@ def czytaj_hermes(state_db: Path | str, sesja_id: str, home: Path | str | None =
 
 # ----------------------------------------------------------------------------------------------- czytnik profili
 
-def _sklej(stary: dict | None, naglowek: Any, slady: list[str], pozycja: Callable[[int], dict]) -> tuple[dict, str]:
-    # stare ślady są początkiem nowych: te same obiekty pozycji i liczony tylko dopisek; inaczej wszystko od nowa
-    n = len(stary["slady"]) if stary is not None and stary["naglowek"] == naglowek else -1
-    if 0 <= n <= len(slady) and stary["slady"] == slady[:n]:
-        if n == len(slady):
-            return stary, "bez_zmian"
-        if n:
-            pozycje = [*stary["pozycje"], *(pozycja(k) for k in range(n, len(slady)))]
-            return {"naglowek": naglowek, "slady": slady, "pozycje": pozycje}, "przyrost"
-    return {"naglowek": naglowek, "slady": slady, "pozycje": [pozycja(k) for k in range(len(slady))]}, "pelny"
-
-
-def czytaj_przyrostowo(state_db: Path | str, sesja_id: str, stary: dict | None = None, *, hermes: bool = False,
-                       home: Path | str | None = None) -> tuple[list[dict] | None, dict | None, str]:
-    """(pozycje, stan, rodzaj): odczyt bazy zawsze cały, `normalizuj` tylko dla dopisku; None = sesji nie ma."""
-    if hermes:
-        SessionDB, projekcja = _hermes()
-        if not _sesja_istnieje(state_db, sesja_id):
-            return None, None, "brak"
-        db = SessionDB(Path(state_db), read_only=True)
-        try:
-            wiersze = db.get_messages(sesja_id, include_compacted=True)
-        finally:
-            db.close()
-        surowe = list(projekcja(wiersze, home=home))
-        naglowek: Any = "hermes"
-        slady = [repr(m) for m in surowe]          # repr rozróżnia typy (1, 1.0, True) i kolejność kluczy
-
-        def pozycja(n: int) -> dict:
-            return normalizuj(surowe[n], sesja_id)
-    else:
-        with _odczyt(state_db) as conn:
-            if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (sesja_id,)).fetchone() is None:
-                return None, None, "brak"
-            conn.execute("BEGIN")          # jeden spójny odczyt (WAL: migawka)
-            try:
-                surowe = _wiersze_widoku(conn, sesja_id)
-            finally:
-                conn.execute("ROLLBACK")
-        naglowek = ("zapasowy", tuple(surowe[0].keys()) if surowe else ())
-        slady = [repr(tuple(r)) for r in surowe]   # wszystkie kolumny wiersza, z typami wartości
-
-        def pozycja(n: int) -> dict:
-            return normalizuj(projektuj(_jak_hermes(surowe[n])), sesja_id)
-    stan, rodzaj = _sklej(stary, naglowek, slady, pozycja)
-    return stan["pozycje"], stan, rodzaj
-
-
 class Czytnik:
     """Czyta sesje członków wątku. `profile_root` = /opt/data/profiles, `agenci()` = nazwy profili, które wolno
     czytać (flota + agenci testowi/własni). `tryb`: "auto" (Hermes, gdy się da), "hermes" albo "zapasowy"."""
@@ -457,9 +409,6 @@ class Czytnik:
     # Umowa dla pamięci pozycji osi (scalanie._wydanie): lista wierszy sesji z `sesja` i `linia` nie jest zmieniana
     # w miejscu, a nowa treść to zawsze nowy obiekt listy (`_z_pamieci`); ten sam obiekt = te same wiersze.
     linie_niezmienne = True
-    # Umowa dla wznowienia pozycji (scalanie._ogon): słownik wiersza nie jest zmieniany po wydaniu, a po dopisku
-    # stare wiersze sesji to te same obiekty na początku nowej listy (`czytaj_przyrostowo`).
-    wiersze_niezmienne = True
 
     def __init__(self, profile_root: Path | str, agenci: Callable[[], Iterable[str]], *, tryb: str = "auto",
                  log: Callable[[str], None] | None = None):
@@ -475,8 +424,6 @@ class Czytnik:
         self._wersje = _Wersje()
         self._pamiec: OrderedDict[tuple, tuple] = OrderedDict()
         self._pamiec_blokada = threading.Lock()
-        self._przyrosty: OrderedDict[tuple, dict] = OrderedDict()     # stan odczytu przyrostowego sesji (_sklej)
-        self.odczyty: dict[str, int] = {}                             # ile odczytów: bez_zmian, przyrost, pelny, brak
         self._root_r = self.root.resolve()
 
     def _z_pamieci(self, sciezka: Path, klucz: tuple, fn: Callable[[], Any]) -> Any:
@@ -532,29 +479,13 @@ class Czytnik:
                                lambda: self._czytaj_sesje(sciezka, sesja_id))
 
     def _czytaj_sesje(self, sciezka: Path, sesja_id: str) -> list[dict] | None:
-        klucz = (str(sciezka), sesja_id)
-        with self._pamiec_blokada:
-            stary = self._przyrosty.get(klucz)
-        wynik = None
         if self._tryb == "hermes":
             try:
-                wynik = czytaj_przyrostowo(sciezka, sesja_id, stary, hermes=True, home=sciezka.parent)
+                return czytaj_hermes(sciezka, sesja_id, home=sciezka.parent)
             except Exception as exc:  # odczyt Hermesa się wyłożył: od teraz droga zapasowa (zgłasza /health)
                 self.log(f"jarvo-hq: czytnik Hermesa zawiódł ({type(exc).__name__}), przechodzę na zapasowy")
                 self._tryb = "zapasowy"
-        if wynik is None:
-            wynik = czytaj_przyrostowo(sciezka, sesja_id, stary)
-        pozycje, stan, rodzaj = wynik
-        with self._pamiec_blokada:
-            self.odczyty[rodzaj] = self.odczyty.get(rodzaj, 0) + 1
-            if stan is None:
-                self._przyrosty.pop(klucz, None)
-            else:
-                self._przyrosty[klucz] = stan
-                self._przyrosty.move_to_end(klucz)
-                while len(self._przyrosty) > PAMIEC_ODCZYTOW:
-                    self._przyrosty.popitem(last=False)
-        return pozycje
+        return czytaj_zapasowo(sciezka, sesja_id)
 
     def linia(self, profil: str, sesje: Iterable[str]) -> list[dict]:
         """Każda sesja rodowodu członka: `{sesja_id, stan: ok|brak_sesji, wiersze}` (oś czasu pokaże lukę)."""
