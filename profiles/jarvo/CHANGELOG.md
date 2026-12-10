@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Otwarcie i odświeżanie długiej rozmowy w panelu jest szybsze w spoczynku: gotowe pozycje osi zostają w pamięci, dopóki dane rozmowy się nie zmienią, a oś czyta przebiegi bez ich pełnych danych.
 - Oś floty: zadanie z listy w toku ma przycisk „Odwołaj zadanie” (z potwierdzeniem), który robi to samo co `jarvo flota stop`; `jarvo flota stop --json` oddaje wynik w JSON.
 - Gdy główny dostawca modelu i jego model zapasowy nie odpowiadają, tura przechodzi na model zapasowy u innego dostawcy (Numes, gdy instalacja ma jego klucz).
 - Node.js 26.15.0, HyperFrames 0.10.29, Lighthouse 13.8.0, html-validate 11.28.0, dembrandt 0.47.0 (polecenia i flagi bez zmian).

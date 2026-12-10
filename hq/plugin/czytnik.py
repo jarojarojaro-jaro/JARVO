@@ -406,6 +406,10 @@ class Czytnik:
     """Czyta sesje członków wątku. `profile_root` = /opt/data/profiles, `agenci()` = nazwy profili, które wolno
     czytać (flota + agenci testowi/własni). `tryb`: "auto" (Hermes, gdy się da), "hermes" albo "zapasowy"."""
 
+    # Umowa dla pamięci pozycji osi (scalanie._wydanie): lista wierszy sesji z `sesja` i `linia` nie jest zmieniana
+    # w miejscu, a nowa treść to zawsze nowy obiekt listy (`_z_pamieci`); ten sam obiekt = te same wiersze.
+    linie_niezmienne = True
+
     def __init__(self, profile_root: Path | str, agenci: Callable[[], Iterable[str]], *, tryb: str = "auto",
                  log: Callable[[str], None] | None = None):
         self.root = Path(profile_root)

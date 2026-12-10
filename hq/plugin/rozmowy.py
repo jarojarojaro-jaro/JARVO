@@ -943,6 +943,27 @@ class Rozmowy:
             return self._przebiegi(f"watek_id = ? AND stan IN ({', '.join('?' * len(STANY_AKTYWNE))})", (wid, *STANY_AKTYWNE))
         return self._przebiegi("watek_id = ?", (wid,))
 
+    @staticmethod
+    def _sql_przebiegow_osi(kolumny: Iterable[str]) -> str | None:
+        """SELECT przebiegów wątku dla osi czasu: wszystkie kolumny w kolejności tabeli, ale `payload` tylko w dopiskach
+        (`dopisany_do`), bo scalanie czyta z niego samo `prosba` dopisku; w pozostałych wierszach pusty obiekt JSON.
+        None = tabela nie ma potrzebnych kolumn (wtedy pełny odczyt)."""
+        kolumny = list(kolumny)
+        if not {"id", "watek_id", "utworzony_at", "dopisany_do", "payload"} <= set(kolumny):
+            return None
+        waski = "CASE WHEN dopisany_do IS NOT NULL THEN payload ELSE '{}' END AS payload"
+        pola = ", ".join(waski if k == "payload" else f'"{k}"' for k in kolumny)
+        return f"SELECT {pola} FROM przebiegi WHERE watek_id = ? ORDER BY utworzony_at, id"
+
+    def przebiegi_osi(self, wid: str) -> list[dict]:
+        """Przebiegi wątku jak `przebiegi_watku(wid)`, ale bez dekodowania `payload` poza dopiskami (oś czasu: ok. 4 MB
+        JSON przy każdym zapytaniu). Tylko dla scalania; pozostali wołający czytają pełne przebiegi jak dotąd."""
+        with self._odczyt() as c:
+            sql = self._sql_przebiegow_osi(r[1] for r in c.execute("PRAGMA table_info(przebiegi)"))
+            if sql is not None:
+                return [_wiersz("przebiegi", r) for r in c.execute(sql, (wid,))]
+        return self.przebiegi_watku(wid)
+
     def przebiegi_do_ponowienia(self, wid: str, *, limit: int = 5) -> list[dict]:
         """Nieudane, przerwane, zgubione i zatrzymane przebiegi rozmowy wątku, po których ten agent nie pracował już
         w tym wątku (ta sama zasada co „Czeka na Ciebie”): migawka wątku niesie je, żeby karta z „Ponów” przetrwała

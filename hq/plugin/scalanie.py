@@ -40,6 +40,8 @@ import json
 import re
 import sqlite3
 import sys
+import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
@@ -371,9 +373,39 @@ def _czytnik_omp():
 SCIEZKA_RE = _sciezki().wzorzec(r"[^\s,;\"'<>()\[\]{}`]+", _sciezki().korzen_danych())
 
 
+_ODLOZONE = object()        # `plik` dla pamięci pozycji członka: _pliki oddaje same ścieżki, pliki sprawdza _kopie
+
+
+def _kandydaci(tekst: str) -> tuple[str, ...]:
+    """Ścieżki z tekstu w kolejności i bez powtórzeń, dokładnie te, o które `_pliki` pyta `plik`."""
+    out, widziane = [], set()
+    for s in SCIEZKA_RE.findall(tekst or ""):
+        s = s.rstrip(".,:;!?…*_)")
+        if s not in widziane:
+            widziane.add(s)
+            out.append(s)
+    return tuple(out)
+
+
+def _z_kandydatow(sciezki: Iterable[str], plik: Callable[[str], dict | None] | None) -> list[dict]:
+    """Karty plików ze ścieżek `_kandydaci`: ta sama kolejność pytań i ten sam limit 8 co w `_pliki`."""
+    if plik is None:
+        return []
+    out = []
+    for s in sciezki:
+        e = plik(s)
+        if e:
+            out.append(e)
+        if len(out) >= 8:
+            break
+    return out
+
+
 def _pliki(tekst: str, plik: Callable[[str], dict | None] | None) -> list[dict]:
     if plik is None:
         return []
+    if plik is _ODLOZONE:           # pamięć pozycji członka: krotka ścieżek zamiast listy kart (patrz _kopie)
+        return _kandydaci(tekst)
     out, byly = [], set()
     for s in SCIEZKA_RE.findall(tekst or ""):
         s = s.rstrip(".,:;!?…*_)")
@@ -568,13 +600,82 @@ def widok_kroku(surowy: Mapping, *, utajnij: Callable[[str], str], poufny: Calla
             "poufny": tajny, "przyciete": przyciete, "wiecej": bool(wiecej)}
 
 
+# ----------------------------------------------------------------------------------------------- pamięć członka
+# Gotowe pozycje członka (wynik _czlonek razem z inf) w procesie panelu: oś głównej rozmowy liczyła je od nowa przy
+# każdym zapytaniu (ok. 180 ms na 17 tys. wierszy), choć nic się nie zmieniło. Wpis pamięci trzyma dane wejściowe,
+# z których powstał, i jest ważny tylko dla tych samych danych:
+# - linia czytnika: te same obiekty list wierszy (umowa `Czytnik.linie_niezmienne`: lista nie jest zmieniana
+#   w miejscu, nowa treść to nowy obiekt), ten sam `sesja_id` i `stan`; puste listy równe co do wartości,
+# - przebiegi (z `aktywny`) i wpisy wątku: równe co do wartości (porównanie słowników, bez skrótów),
+# - budzenia, etykieta i czytnik: te same obiekty; `import_` i `zrodlo_obcej`: te same wartości.
+# `utajnij` nie wchodzi do odcisku, bo _czlonek go nie czyta. `plik` też nie: jego wynik zależy od stanu dysku,
+# więc pamięć trzyma same ścieżki (_ODLOZONE), a pliki sprawdza każde wydanie (_kopie).
+PAMIEC_CZLONKOW = 8
+_czlonkowie: OrderedDict[tuple, dict] = OrderedDict()
+_czlonkowie_blokada = threading.Lock()
+
+
+def _ta_sama_linia(stara: list[tuple], linia: list[dict]) -> bool:
+    if len(stara) != len(linia):
+        return False
+    for (sid, stan, wiersze), s in zip(stara, linia):
+        nowe = s.get("wiersze") or ()
+        if sid != s.get("sesja_id") or stan != s.get("stan") or not (wiersze is nowe or not (wiersze or nowe)):
+            return False
+    return True
+
+
+def _kopie(pozycje: list[dict], plik: Callable[[str], dict | None] | None) -> list[dict]:
+    """Pozycje z pamięci do wydania wołającemu. Kopiowane jest wszystko, co wołający zmieniają albo mogliby zmienić
+    płytko: słownik pozycji, lista i słowniki kroków (_podglady_strony zdejmuje z kroku `_wynik` i wpisuje `podglad`),
+    lista plików (krotka ścieżek z pamięci staje się tu listą kart, liczoną na nowo). Zagnieżdżone `args` kroku,
+    `budzenie`, `rutyna`, `karta` i `dostawa` są wspólne z pamięcią: os_watku, _podglady_strony, _czyste,
+    pozycje_eksportu i pozycje_kontekstu tylko je czytają."""
+    out = []
+    for p in pozycje:
+        p = dict(p)
+        p["kroki"] = [dict(k) for k in p["kroki"]]
+        p["pliki"] = _z_kandydatow(p["pliki"], plik) if isinstance(p["pliki"], tuple) else list(p["pliki"])
+        out.append(p)
+    return out
+
+
+def _wydanie(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wpisy_id: Mapping[str, dict], *,
+             wid: str, wpisy: list[dict], czytnik, plik: Callable[[str], dict | None] | None,
+             **kw) -> tuple[list[dict], dict]:
+    """Wynik `_czlonek`; dla czytnika z umową `linie_niezmienne` z pamięci procesu, gdy dane wejściowe są te same."""
+    if getattr(czytnik, "linie_niezmienne", False) is not True:      # atrapy i obce czytniki: bez pamięci
+        return _czlonek(agent, rola, linia, przebiegi, wpisy_id, czytnik=czytnik, plik=plik, **kw)
+    slot = (wid, agent, rola)
+    obiekty = (czytnik, kw.get("budzenia"), kw.get("etykieta"))
+    wartosci = (kw.get("import_"), kw.get("zrodlo_obcej"))
+    with _czlonkowie_blokada:
+        jest = _czlonkowie.get(slot)
+        if jest is not None:
+            _czlonkowie.move_to_end(slot)
+    if not (jest is not None and all(a is b for a, b in zip(jest["obiekty"], obiekty))
+            and jest["wartosci"] == wartosci and _ta_sama_linia(jest["linia"], linia)
+            and jest["przebiegi"] == przebiegi and jest["wpisy"] == wpisy):
+        pozycje, inf = _czlonek(agent, rola, linia, przebiegi, wpisy_id, czytnik=czytnik, plik=_ODLOZONE, **kw)
+        jest = {"obiekty": obiekty, "wartosci": wartosci, "przebiegi": przebiegi, "wpisy": wpisy,
+                "linia": [(s.get("sesja_id"), s.get("stan"), s.get("wiersze") or ()) for s in linia],
+                "pozycje": pozycje, "inf": inf}
+        with _czlonkowie_blokada:              # trasy liczą oś w kilku wątkach naraz; wpis po zapisie jest stały
+            _czlonkowie[slot] = jest
+            _czlonkowie.move_to_end(slot)
+            while len(_czlonkowie) > PAMIEC_CZLONKOW:
+                _czlonkowie.popitem(last=False)
+    return _kopie(jest["pozycje"], plik), dict(jest["inf"])
+
+
 def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = None,
            utajnij: Callable[[str], str] | None = None, plik: Callable[[str], dict | None] | None = None,
            omp_os: Callable[[Mapping], Mapping] | None = None) -> dict:
     """{"zrodla": {klucz: [pozycje]}, "info": {klucz: {...}}, "g": pokolenie}. Klucze: `w` i `<agent>:<rola>`."""
     watek = db.watek(wid) or {}
     wpisy = db.wpisy(wid, limit=10_000)
-    przebiegi = db.przebiegi_watku(wid)
+    # wąski odczyt (rozmowy.przebiegi_osi): payload tylko w dopiskach, bo _czlonek czyta z niego samo `prosba` dopisku
+    przebiegi = (getattr(db, "przebiegi_osi", None) or db.przebiegi_watku)(wid)
     aktywne = {"kolejka", "wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie",
                "dopisany"}
     for p in przebiegi:
@@ -613,10 +714,10 @@ def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = 
             bledy.append({"agent": c["agent"], "blad": type(exc).__name__})
             continue
         klucz = f"{c['agent']}:{c['rola']}"
-        pozycje, inf = _czlonek(c["agent"], c["rola"], linia, przebiegi, wpisy_id,
+        pozycje, inf = _wydanie(c["agent"], c["rola"], linia, przebiegi, wpisy_id,
                                 import_=watek.get("rodzaj") == "import", budzenia=budzenia,
                                 etykieta=etykieta or _etykieta_domyslna, utajnij=utajnij, plik=plik, czytnik=czytnik,
-                                zrodlo_obcej="telegram" if watek.get("rozmowca") else None)
+                                zrodlo_obcej="telegram" if watek.get("rozmowca") else None, wid=wid, wpisy=wpisy)
         out[klucz] = pozycje
         info[klucz] = inf
         g += inf["skompaktowane"]
