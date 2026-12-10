@@ -522,7 +522,8 @@ def szczegoly(plik: Path | str, wpis: str, wywolanie: str) -> dict | None:
     return out
 
 
-def os_sesji(plik: Path | str | None, ostatnie: int = 200) -> dict:
+def os_sesji(plik: Path | str | None, ostatnie: int = 200, obce=()) -> dict:
+    # `obce`: lista wpisów z obce.jsonl (omp_sesje.obce_tury); wtedy n = 1000 × nr, wpis obcy 1000 × kotwica + 2 + k
     wynik = {"wpisy": [], "pelny": False, "sesja": None, "blad": None}
     if not plik:
         return {**wynik, "blad": "brak pliku sesji"}
@@ -537,7 +538,7 @@ def os_sesji(plik: Path | str | None, ostatnie: int = 200) -> dict:
         widziane.add(i)
         rodzic, skrot = p["wpisy"].get(i, (None, None))
         if skrot:
-            galaz.append({"id": i, **skrot, "n": 2 * p["nr"].get(i, 0)})
+            galaz.append({"id": i, **skrot, "n": (1000 if obce else 2) * p["nr"].get(i, 0)})
         i = rodzic
     galaz.reverse()
     wpisy: list[dict] = []
@@ -563,8 +564,28 @@ def os_sesji(plik: Path | str | None, ostatnie: int = 200) -> dict:
             wpisy.append({**w, "kroki": kroki})
         else:
             wpisy.append(w)
+    if obce:                                      # tury obcych silników widać zawsze: ich skutki są na dysku
+        ile: dict[int, int] = {}
+        for o in obce:
+            if not isinstance(o, dict) or o.get("typ") not in ("uzytkownik", "asystent", "kroki"):
+                continue
+            k = int(o.get("kotwica") or 0)
+            ile[k] = ile.get(k, 0) + 1
+            wpisy.append({**o, "n": 1000 * k + 1 + ile[k]})
+        wpisy.sort(key=lambda x: x["n"])
     n = p["naglowek"] or {}
     return {**wynik, "wpisy": wpisy[-ostatnie:], "pelny": bool(n.get("parentSession")), "sesja": n.get("id")}
+
+
+def nr_liscia(plik: Path | str | None) -> int:
+    """Numer ostatniego wpisu pliku sesji (kotwica obcej tury na osi); -1 = brak pliku albo wpisów."""
+    if not plik:
+        return -1
+    try:
+        p = _czytaj(Path(plik))
+    except OSError:
+        return -1
+    return p["nr"].get(p["lisc"], -1) if p["lisc"] else -1
 
 
 def zapomnij(plik: Path | str | None = None) -> None:

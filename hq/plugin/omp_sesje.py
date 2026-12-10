@@ -147,6 +147,7 @@ class Wpis:
     komendy_wpisu: dict[str, dict] = field(default_factory=dict)   # własne komendy: nazwa → {opis, polecenie}
     wiedza: dict = field(default_factory=dict)
     tozsamosc: dict = field(default_factory=dict)
+    silniki: dict = field(default_factory=dict)   # panel.silniki: nazwa → {program, dom, model, okno, sekrety}
     sekrety: dict[str, Path] = field(default_factory=dict)   # zmienna → plik KEY=wartość (konfig/…) dla procesu omp
     konfig: Path | None = None                    # sesje.json, z którego jest wpis (odswiez_sekrety czyta go na nowo)
     blad: str = ""
@@ -239,6 +240,7 @@ def wpis_z(klucz: str, surowy: dict, dom: Path | None = None) -> Wpis | None:
         and str(n).lower() not in {a for _o, al in KOMENDY.values() for a in al}}
     w.wiedza = panel["wiedza"] if isinstance(panel.get("wiedza"), dict) else {}
     w.tozsamosc = panel["tozsamosc"] if isinstance(panel.get("tozsamosc"), dict) else {}
+    w.silniki = panel["silniki"] if isinstance(panel.get("silniki"), dict) else {}
     w.sekrety = _sekrety_z(panel, dom)
     w.sesja = str(panel.get("sesja") or "")
     if not KLUCZ_RE.fullmatch(klucz):
@@ -824,6 +826,71 @@ def _liczba(u: dict, k: str) -> int:
     return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
 
 
+# Silnik tury (projekt zamiany silnika, etap 1): `<skrzynka>/silnik.json` {silnik, sesja_obca, omp_wie_do}
+# i dziennik obcych tur `<skrzynka>/obce.jsonl` (wpisy w kształcie osi plus tura, silnik, model, kotwica)
+PLIK_SILNIKA, PLIK_OBCYCH = "silnik.json", "obce.jsonl"
+SILNIKI = ("omp", "grok")
+
+
+def silnik_skrzynki(w: Wpis) -> dict:
+    """{silnik, sesja_obca (sesja natywna do wznowienia), omp_wie_do (ile wpisów obce.jsonl zna omp)}."""
+    wynik = {"silnik": "omp", "sesja_obca": "", "omp_wie_do": 0}
+    if w.skrzynka is None:
+        return wynik
+    try:
+        d = json.loads((w.skrzynka / PLIK_SILNIKA).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return wynik
+    if isinstance(d, dict):
+        if d.get("silnik") in SILNIKI:
+            wynik["silnik"] = d["silnik"]
+        wynik["sesja_obca"] = str(d.get("sesja_obca") or "")
+        if isinstance(d.get("omp_wie_do"), int) and not isinstance(d.get("omp_wie_do"), bool):
+            wynik["omp_wie_do"] = max(0, d["omp_wie_do"])
+    return wynik
+
+
+def zapisz_silnik(w: Wpis, **zmiany) -> dict:
+    s = {**silnik_skrzynki(w), **zmiany}
+    zapisz_atomowo(w.skrzynka / PLIK_SILNIKA, s)
+    return s
+
+
+def ustaw_silnik(w: Wpis, nazwa: str) -> dict:
+    """Silnik następnych tur skrzynki; zmiana kończy serię obcą (następna tura obca dostaje paczkę przejęcia)."""
+    n = str(nazwa or "").strip().lower()
+    if n not in SILNIKI:
+        raise ValueError(f"nieznany silnik: {n or '?'} (znane: {', '.join(SILNIKI)})")
+    if w.blad or w.skrzynka is None:
+        raise ValueError(w.blad or "wpis bez skrzynki")
+    s = silnik_skrzynki(w)
+    return s if s["silnik"] == n else zapisz_silnik(w, silnik=n, sesja_obca="")
+
+
+def obce_tury(w: Wpis) -> list[dict]:
+    """Wpisy z obce.jsonl w kolejności zapisu (dla czytnik_omp.os_sesji(…, obce=…)); brak pliku = []."""
+    if w.skrzynka is None:
+        return []
+    try:
+        linie = (w.skrzynka / PLIK_OBCYCH).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    wynik = []
+    for linia in linie:
+        try:
+            d = json.loads(linia)
+        except ValueError:
+            continue
+        if isinstance(d, dict):
+            wynik.append(d)
+    return wynik
+
+
+def konfig_silnika(w: Wpis, nazwa: str) -> dict:
+    d = (getattr(w, "silniki", None) or {}).get(nazwa)
+    return d if isinstance(d, dict) else {}
+
+
 def proces_skrzynki(w: Wpis, s: dict | None = None) -> dict | None:
     """`rpc` ze stanu, gdy żyją i skrzynka, i jej proces `omp --mode rpc` (sesję trzyma skrzynka, nie terminal)."""
     r = (czytaj_stan(w) if s is None else s).get("rpc")
@@ -855,7 +922,8 @@ def stan(w: Wpis) -> dict:
     s = czytaj_stan(w)
     tura = s.get("tura") if isinstance(s.get("tura"), dict) else None
     if tura and zyje(tura.get("pid")):
-        wynik.update(stan="pracuje", tura={k: tura.get(k) for k in ("id", "pid", "start", "klucze", "sama")})
+        wynik.update(stan="pracuje", tura={k: tura.get(k) for k in ("id", "pid", "start", "klucze", "sama", "silnik")
+                                           if k != "silnik" or tura.get(k)})
         return wynik
     lim = s.get("limit") if isinstance(s.get("limit"), dict) else None
     if lim and float(lim.get("do") or 0) > time.time():   # limit konta modelu: skrzynka czeka do odnowienia
@@ -956,6 +1024,8 @@ def _tura_trwa(w: Wpis) -> bool:
     nie przyjmuje steera: wiadomość wejdzie dopiero po niej."""
     s = czytaj_stan(w)
     t = s.get("tura")
+    if isinstance(t, dict) and t.get("silnik"):     # obcy silnik jednej tury nie ma steera: wiadomość czeka
+        return False
     return isinstance(t, dict) and zyje(t.get("pid")) and proces_skrzynki(w, s) is not None
 
 
@@ -1031,7 +1101,7 @@ def rozmiar_tury(w: Wpis, tura: str) -> int:
         return -1
 
 
-def proces_tury(w: Wpis, pid) -> bool:
+def proces_tury(w: Wpis, pid, silnik: str = "") -> bool:
     """Czy `pid` to omp z `--session-dir` tego wpisu (Linux: /proc; inaczej `ps`)."""
     try:
         pid = int(pid)
@@ -1044,6 +1114,8 @@ def proces_tury(w: Wpis, pid) -> bool:
     except (ValueError, TypeError, OSError, subprocess.TimeoutExpired):
         return False
     tekst = " ".join(argv)
+    if silnik and silnik != "omp":                 # proces jednej tury obcego silnika: plik promptu w skrzynce wpisu
+        return silnik in tekst and any(a.startswith(str(w.skrzynka) + os.sep) for a in argv)
     return "omp" in tekst and str(w.sesje) in argv and "--session-dir" in argv
 
 
@@ -1053,7 +1125,7 @@ def zatrzymaj(w: Wpis) -> bool:
     s = czytaj_stan(w)
     tura = s.get("tura") or {}
     pid = tura.get("pid") if isinstance(tura, dict) else None
-    if not pid or not zyje(pid) or not proces_tury(w, pid):
+    if not pid or not zyje(pid) or not proces_tury(w, pid, str(tura.get("silnik") or "")):
         return False
     if proces_skrzynki(w, s) is not None:
         (w.skrzynka / PLIK_ZATRZYMAJ).write_text(str(tura.get("id") or ""), encoding="utf-8")

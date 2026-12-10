@@ -1173,7 +1173,12 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         if czyt is None:
             return {"blad": "brak czytnika"}
         plik_, blad_ = plik_omp(sil, r)
-        return czyt.os_sesji(plik_) if plik_ else {"blad": blad_}
+        if not plik_:
+            return {"blad": blad_}
+        omp = getattr(m, "omp_sesje", None)       # tury innego silnika (obce.jsonl) wplecione w oś sesji omp
+        w = omp.wpisy(sil.home).get(r["cel"]) if omp is not None and hasattr(omp, "obce_tury") else None
+        obce = omp.obce_tury(w) if w is not None else []
+        return czyt.os_sesji(plik_, obce=obce) if obce else czyt.os_sesji(plik_)
 
     def adresat_rozmowcy(sil, w: dict) -> str | None:
         if not w.get("rozmowca"):

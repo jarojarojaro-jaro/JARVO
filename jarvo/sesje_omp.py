@@ -66,7 +66,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import straz_omp
+from . import paczka, silniki, straz_omp
 from .sciezki import Uklad
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -459,7 +459,7 @@ def pamiec_tury(w, wiadomosci: list[dict], linki: list[str], rejestruj: bool = T
 
 
 def prompt(w, partia: list[tuple[Path, dict]], model: str = "", myslenie: str = "",
-           fast: bool | None = None) -> tuple[str, list[str]]:
+           fast: bool | None = None, linia_silnika: str | None = None) -> tuple[str, list[str]]:
     """Prompt tury: linia modelu i limitu (linia_modelu; `model`, `myslenie`, `fast` = stan procesu na zapas), wstęp,
     blok startowy, przypomnienie i wiadomości w obwiedniach."""
     bloki, obrazy, linki = [], [], []
@@ -468,7 +468,7 @@ def prompt(w, partia: list[tuple[Path, dict]], model: str = "", myslenie: str = 
         bloki.append(b)
         obrazy += o
     zrodla = {str(m.get("zrodlo") or "telegram") for _, m in partia}
-    linia = linia_modelu(w, model, myslenie, fast)
+    linia = linia_modelu(w, model, myslenie, fast) if linia_silnika is None else linia_silnika
     wstep = (linia + "\n" if linia else "") + (
         f"Wiadomości od właściciela ({', '.join(sorted(zrodla))}). Zrób je według zasad sesji. " + ODDAWANIE
         + (" Na końcu krótki punkt dla każdej wiadomości, bez powtarzania oddanych." if len(partia) > 1 else ""))
@@ -478,9 +478,12 @@ def prompt(w, partia: list[tuple[Path, dict]], model: str = "", myslenie: str = 
         wstep += "\n" + PONOWIENIE
     # przypomnienie przed pierwszym nagłówkiem: model je widzi, panel (czytnik_omp) pokazuje tylko wiadomości
     pamiec = pamiec_tury(w, [m for _, m in partia], linki)
-    start = na_start_tekst(w) if na_start_potrzebny(w) else ""
+    start = na_start_tekst(w) if linia_silnika is None and na_start_potrzebny(w) else ""
     if start:
         na_start_zapisz(w)
+    powrot = paczka.powrot(w) if linia_silnika is None else ""
+    if powrot:                                     # przed pierwszym nagłówkiem: panel go nie pokazuje
+        start = "\n\n".join(x for x in (start, powrot) if x)
     return wstep + "\n\n" + "".join(x + "\n\n" for x in (start, pamiec) if x) + "\n\n---\n\n".join(bloki), obrazy
 
 
@@ -635,6 +638,8 @@ class Rpc:
     """Proces `omp --mode rpc --no-ui` w sesji wpisu (omp://rpc.md): komendy JSONL na stdin; stdout czyta wątek do
     kolejki (pełny bufor nigdy nie wstrzymuje omp), stderr do ogona dla powodu błędu."""
 
+    nazwa, dopiski, straz_limitu = "omp", True, True   # powierzchnia silnika tury (jarvo/silniki)
+
     def __init__(self, w):
         self.w = w
         self.argumenty = rdzen.argumenty_tury(w)
@@ -737,6 +742,9 @@ class Tura:
 
     def __init__(self, s: Sesja, partia: list[tuple[Path, dict]], gdzie: tuple[str, str] | None):
         self.s, self.w = s, s.w
+        self.rpc_tury = getattr(s, "rpc", None)    # proces tej tury (po turze obcej: model i sesja natywna)
+        self.silnik = getattr(self.rpc_tury, "nazwa", "omp")
+        self.obce_do = 0                           # ile wpisów obce.jsonl zna omp po tej turze (blok powrotny)
         self.id = rdzen.nowa_tura()
         self.plik = self.w.tura / f"{self.id}.jsonl"
         self.partia, self.gdzie = list(partia), gdzie
@@ -770,6 +778,9 @@ class Tura:
         self.wyjscie_at: dict[str, float] = {}     # id wywołania → ostatni zapis wyjścia na żywo (najwyżej co WYJSCIE_S)
         self.wyjscie_tekst: dict[str, str] = {}    # id wywołania → ostatnie zapisane wyjście (bez powtórek)
         self.wyjscie_czeka: dict[str, dict] = {}   # id wywołania → wyjście czekające na odstęp WYJSCIE_S
+
+    def znak_silnika(self) -> dict:
+        return {} if self.silnik == "omp" else {"silnik": self.silnik}
 
     def klucze(self) -> list[str]:
         return [str(m.get("klucz")) for _, m in self.partia if m.get("klucz")]
@@ -951,7 +962,7 @@ class Tura:
     def padl(self, kod: int, bledy: str, przerwanie: str | None = None) -> None:
         """Proces omp skończył się w trakcie tury; `przerwanie` = opis sygnału, którym się skończył (od kogo albo
         „sygnał z zewnątrz”). Po Stopie właściciela to zatrzymanie, nie przerwanie."""
-        powod = f"proces omp skończył się w trakcie tury (kod {kod})"
+        powod = f"proces {self.silnik} skończył się w trakcie tury (kod {kod})"
         if self.zatrzymana:
             powod += "; zatrzymana przez właściciela (Stop w panelu)"
         elif przerwanie:
@@ -983,7 +994,7 @@ class Tura:
             self.s.rpc.sygnal(signal.SIGTERM, "sesje_omp.Tura.pilnuj",
                               f"Stop tury {self.id} z panelu: omp nie kończy jej {ZATRZYMAJ_S:.0f} s po abort")
         otwarta = self.wynik is None or self.sama
-        if otwarta and self.zatrzymana is None:
+        if otwarta and self.zatrzymana is None and getattr(self.s.rpc, "dopiski", True):
             self._zbierz_dopiski()
         while True:
             try:
@@ -1059,7 +1070,7 @@ class Tura:
                 self.blad = self.blad_modelu or "tura bez odpowiedzi"
             self.kod = 1 if self.blad else 0
         ok = not self.blad
-        if not ok and not self.zatrzymana:
+        if not ok and not self.zatrzymana and self.silnik == "omp":   # obcy silnik: bez samoczynnej pauzy
             self.limit_do = koniec_limitu(self.blad + " " + self.blad_modelu, time.time())
         z = {"typ": "koniec", "ok": ok, "kod": self.kod, "odpowiedz": self.pelna if ok else ""}
         if not ok:
@@ -1113,6 +1124,8 @@ class Sesja:
         """Proces omp na turę albo komendę. Przed turą (i przed startem procesu) hak `przed_tura` wpisu; zmieniony
         model z panelu, plik z argumentów (np. system.md po haku) albo klucz w `panel.sekrety` (panel dopisał go
         w sesje.json) = nowy proces, bo omp czyta je przy starcie, a klucze dostaje w środowisku."""
+        if self.rpc is not None and getattr(self.rpc, "nazwa", "omp") != "omp":
+            self.zamknij_proces(dlaczego="proces obcego silnika po turze: tura i komenda omp biorą proces omp")
         if tura or self.rpc is None:
             przed_tura(self.w)
         if tura:
@@ -1156,7 +1169,7 @@ class Sesja:
             rdzen.zapisz_stan(self.w, rpc=None)
 
     def licz(self) -> None:
-        if self.rpc is not None and self.statystyki is None:
+        if self.rpc is not None and self.statystyki is None and getattr(self.rpc, "nazwa", "omp") == "omp":
             self.statystyki = self.rpc.wyslij("get_session_stats")
 
     def krok(self, czas: float) -> None:
@@ -1291,13 +1304,70 @@ class Sesja:
     def tura_z(self, wszystkie: list[tuple[Path, dict]]) -> None:
         gdzie = cel(self.w, wszystkie[0][1])
         partia = [x for x in wszystkie if cel(self.w, x[1]) == gdzie][:NA_RAZ]
+        nazwa = self.silnik_tury()
+        if nazwa != "omp":
+            return self.tura_obca(nazwa, partia, gdzie)
+        obce_do = len(rdzen.obce_tury(self.w))
         tresc, obrazy = prompt(self.w, partia, self.model, self.myslenie, self.fast)
         rpc = self.proces(tura=True)
         t = Tura(self, partia, gdzie)
+        t.obce_do = obce_do
         log(self.w, f"tura {t.id}: {len(partia)} wiadomości")
         img = obrazy_rpc(obrazy)
         t.prompt_id = rpc.wyslij("prompt", message=tresc, **({"images": img} if img else {}))
         self.tura = t
+
+    def silnik_tury(self) -> str:
+        """Silnik następnej tury (silnik.json); zmiana na obcy czeka, póki żywy omp ma pracujących podagentów."""
+        nazwa = rdzen.silnik_skrzynki(self.w)["silnik"]
+        if nazwa == "omp" or nazwa not in silniki.REJESTR:
+            return "omp"
+        if self.rpc is not None and getattr(self.rpc, "nazwa", "omp") == "omp" and podagenci_pracuja(self.w):
+            log(self.w, f"silnik {nazwa} czeka: podagenci omp pracują, ta tura idzie jeszcze na omp")
+            return "omp"
+        return nazwa
+
+    def tura_obca(self, nazwa: str, partia: list[tuple[Path, dict]], gdzie: tuple[str, str]) -> None:
+        """Tura na obcym silniku (proces jednej tury): pierwsza po omp dostaje paczkę przejęcia, kolejne wznawiają
+        sesję natywną z silnik.json."""
+        w = self.w
+        if self.rpc is not None:
+            self.zamknij_proces(dlaczego=f"tura na silniku {nazwa}: skrzynka trzyma jeden proces")
+        przed_tura(w)
+        rdzen.odswiez_sekrety(w)
+        wznow = rdzen.silnik_skrzynki(w)["sesja_obca"]
+        rpc = silniki.wybierz(w, nazwa)(w, wznow=wznow)
+        tresc, _obrazy = prompt(w, list(partia), linia_silnika=rpc.linia_modelu())   # obrazy: ścieżki w tekście
+        if not wznow:
+            try:
+                tresc = paczka.przejecie(w) + "\n\n" + tresc
+            except Exception as e:                   # noqa: BLE001 (bez paczki tura i tak rusza)
+                log(w, f"paczka przejęcia: {type(e).__name__}: {str(e)[:300]}")
+        self.rpc = rpc
+        t = Tura(self, list(partia), gdzie)
+        log(w, f"tura {t.id} ({nazwa}{', wznowienie ' + wznow if wznow else ', paczka przejęcia'}): "
+               f"{len(partia)} wiadomości")
+        t.prompt_id = rpc.wyslij("prompt", message=tresc)
+        rdzen.zapisz_stan(w, rpc={"pid": rpc.pid, "skrzynka": os.getpid(), "od": rpc.od, "silnik": nazwa})
+        self.tura = t
+
+    def po_turze_silnika(self, t: Tura, ok: bool, wszystkie: list[tuple[Path, dict]]) -> None:
+        """Tura obca: wpisy do obce.jsonl i sesja natywna do wznowienia (po nieudanej następna bierze nową z paczką).
+        Udana tura omp: omp zna obce tury z bloku powrotnego, seria obca się kończy."""
+        w = self.w
+        try:
+            if t.silnik == "omp":
+                st = rdzen.silnik_skrzynki(w)
+                if ok and (t.obce_do > st["omp_wie_do"] or st["sesja_obca"]):
+                    rdzen.zapisz_silnik(w, omp_wie_do=max(t.obce_do, st["omp_wie_do"]), sesja_obca="")
+                return
+            n = paczka.zapisz_ture(w.skrzynka / rdzen.PLIK_OBCYCH, t.id, t.silnik, getattr(t.rpc_tury, "model", ""),
+                                   [m for _, m in wszystkie], t.plik, t.oddane, t.odpowiedz,
+                                   czytnik.nr_liscia(rdzen.plik_sesji(w)))
+            rdzen.zapisz_silnik(w, sesja_obca=getattr(t.rpc_tury, "sesja_obca", "") if ok else "")
+            log(w, f"tura {t.id} ({t.silnik}): {n} wpisów w obce.jsonl")
+        except Exception as e:                       # noqa: BLE001 (dziennik obcych tur nie może zatrzymać skrzynki)
+            log(w, f"silnik {t.silnik} po turze: {type(e).__name__}: {str(e)[:300]}")
 
     def prowadz(self, t: Tura) -> None:
         start = time.time()
@@ -1308,7 +1378,8 @@ class Sesja:
                     # stan dostaje turę dopiero pod tą obsługą: SIGTERM tuż po zapisie też kończy plik tury linią
                     # `koniec` (inaczej panel czekał na turę, której nikt już nie prowadził)
                     rdzen.zapisz_stan(self.w, tura={"id": t.id, "pid": self.rpc.pid if self.rpc else None,
-                                                    "start": start, "klucze": t.klucze(), "sama": t.sama})
+                                                    "start": start, "klucze": t.klucze(), "sama": t.sama,
+                                                    **t.znak_silnika()})
                     while not t.koniec:
                         if self.rpc is None:
                             t.padl(0, "")
@@ -1337,7 +1408,8 @@ class Sesja:
         skrzynki, odświeżane w tle. Czas odnowienia z `omp usage` drga o sekundy (3.12: „00:59” i „01:00” tego samego
         okna), więc to samo okno to odnowienie w promieniu godziny."""
         teraz = time.time()
-        if teraz - self._limit_spr < SPRAWDZ_LIMIT_S or t.wynik is not None or t.zatrzymana or self.rpc is None:
+        if teraz - self._limit_spr < SPRAWDZ_LIMIT_S or t.wynik is not None or t.zatrzymana or self.rpc is None \
+                or not getattr(self.rpc, "straz_limitu", True):
             return
         self._limit_spr = teraz
         model = model_tury(self.w)
@@ -1434,6 +1506,7 @@ class Sesja:
         odzyskaj_polkniete(w, t.pominiete | {n for n, d in t.dopiski.items() if d["stan"] not in ("wlaczony", "wyslany")})
         wlaczone = [(d["p"], d["m"]) for d in t.dopiski.values() if d["stan"] == "wlaczony"]
         wszystkie = t.partia + wlaczone
+        self.po_turze_silnika(t, ok, wszystkie)
         if t.zatrzymana:                           # Stop właściciela: niedostarczone dopiski nie ruszają same
             for d in t.dopiski.values():
                 if d["stan"] != "wlaczony" and d["p"].exists():
@@ -1574,7 +1647,7 @@ def _sprzatnij_po_poprzedniej(w) -> None:
     s = rdzen.czytaj_stan(w)
     r = s.get("rpc") if isinstance(s.get("rpc"), dict) else {}
     pid = r.get("pid")
-    if pid and rdzen.zyje(pid) and rdzen.proces_tury(w, pid):
+    if pid and rdzen.zyje(pid) and rdzen.proces_tury(w, pid, str(r.get("silnik") or "")):
         powod = "omp po poprzedniej skrzynce (padła albo restart), blokada jest już nasza: sierota"
         rdzen.sygnal(w, pid, signal.SIGTERM, "sesje_omp._sprzatnij_po_poprzedniej", powod)
         for _ in range(60):
@@ -1909,6 +1982,20 @@ def polecenie_wiedzy(w, reszta: list[str]) -> int:
     return 0
 
 
+def polecenie_silnika(w, reszta: list[str]) -> int:
+    """`jarvo sesja <klucz> silnik [omp|grok]`: bez nazwy wypisuje silnik.json, z nazwą ustawia silnik tur."""
+    if not reszta:
+        print(json.dumps(rdzen.silnik_skrzynki(w), ensure_ascii=False))
+        return 0
+    try:
+        rdzen.ustaw_silnik(w, reszta[0])
+    except ValueError as e:
+        print(f"silnik: {e}", file=sys.stderr)
+        return 2
+    print(f"{w.nazwa}: silnik {reszta[0].strip().lower()} od następnej tury")
+    return 0
+
+
 def polecenie_sesja(u: Uklad, a, reszta, _ot) -> int:
     akcja = a.akcja or "stan"
     if akcja in ("straz", "napraw") and a.klucz.strip().lower() == "wszystkie":
@@ -1936,6 +2023,8 @@ def polecenie_sesja(u: Uklad, a, reszta, _ot) -> int:
         return 0
     if akcja == "wiedza":
         return polecenie_wiedzy(w, reszta)
+    if akcja == "silnik":
+        return polecenie_silnika(w, reszta)
     if os.name == "nt":
         print("Sesje omp z blokadą działają na Linuksie i macOS.", file=sys.stderr)
         return 1
@@ -1988,6 +2077,6 @@ def dodaj_polecenia(sub) -> None:
                                    "`napraw`: procesy omp na sesji i koniec pliku sesji, klucz `wszystkie` = "
                                    "każdy wpis.")
     s.add_argument("klucz", help="klucz wpisu w sesje.json (np. gpu)")
-    s.add_argument("akcja", nargs="?", choices=("stan", "terminal", "skrzynka", "wiedza", "straz", "napraw"),
+    s.add_argument("akcja", nargs="?", choices=("stan", "terminal", "skrzynka", "wiedza", "straz", "napraw", "silnik"),
                    help="domyślnie stan")
     s.set_defaults(funkcja=polecenie_sesja)
