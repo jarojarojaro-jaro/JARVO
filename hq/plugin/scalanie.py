@@ -161,9 +161,14 @@ def _wpisy(wpisy: list[dict], plik: Callable[[str], dict | None] | None) -> list
     return out
 
 
+class _BezWznowienia(Exception):
+    """Ogon dotyka kroku albo karty sprzed granicy wznowienia: trzeba policzyć całość."""
+
+
 def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wpisy_id: Mapping[str, dict], *,
              import_: bool, budzenia, etykieta: Callable, utajnij: Callable[[str], str] | None,
-             plik: Callable[[str], dict | None] | None, czytnik, zrodlo_obcej: str | None = None) -> tuple[list[dict], dict]:
+             plik: Callable[[str], dict | None] | None, czytnik, zrodlo_obcej: str | None = None,
+             wznow: dict | None = None, slad: dict | None = None) -> tuple[list[dict], dict]:
     """Pozycje jednego członka (cały rodowód) i informacje do kursora: `koniec` (liczba wierszy), `od_ponownie`
     (indeks pierwszego wiersza, który trzeba wysłać jeszcze raz: tura w toku albo otwarta grupa kroków),
     `skompaktowane` (pokolenie kompresji)."""
@@ -184,6 +189,16 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
     skompaktowane = 0
     ostatni_ts = 0.0
     przekazania: dict[str, dict] = {}
+    punkt: tuple | None = None       # stan przed ostatnim wierszem, przed którym nie było otwartej grupy kroków
+    dziennik: list[str] = []         # klucze licznik_krokow w kolejności zliczania
+    znane: list[str] = []            # identyfikatory wywołań w kolejności kroków
+    stare_id: frozenset = frozenset()
+    if wznow is not None:            # liczony sam ogon: `out` to pozycje od granicy, reszta jest w pamięci (_ogon)
+        i, od_ponownie, skompaktowane, ostatni_ts = wznow["i"], wznow["od_ponownie"], wznow["skompaktowane"], wznow["ts"]
+        biezacy = next((p for p in nasze if p["id"] == wznow["biezacy"]), None)
+        if wznow["biezacy"] is not None and biezacy is None:
+            raise _BezWznowienia
+        licznik_krokow, stare_id = dict(wznow["licznik"]), wznow["wywolania"]
 
     def tryb_biezacego() -> str | None:
         if not biezacy:
@@ -205,13 +220,20 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
             d["czat"] = True
         return d
 
-    for s in linia:
+    for si, s in enumerate(linia):
+        if wznow is not None and si < wznow["si"]:
+            continue
         if s.get("stan") == "brak_sesji":
             out.append(_pozycja(id=f"l:{agent}:{s['sesja_id']}", rodzaj="luka", ts=ostatni_ts, agent=agent, _i=i,
                                 tekst="Starsza część rozmowy została usunięta przez Hermesa"))
             i += 1
             continue
-        for m in s.get("wiersze") or []:
+        wiersze = s.get("wiersze") or []
+        for j in range(wznow["j"] if wznow is not None and si == wznow["si"] else 0, len(wiersze)):
+            m = wiersze[j]
+            if grupa is None:
+                punkt = (si, j, i, len(out), (biezacy or {}).get("id"), od_ponownie, skompaktowane, ostatni_ts,
+                         len(dziennik), len(znane))
             idx = i
             i += 1
             ostatni_ts = float(m.get("ts") or ostatni_ts)
@@ -224,6 +246,8 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
             if rodzaj == "hidden":
                 continue
             if rola_m == "tool":
+                if (m.get("tool_call_id") or "") in stare_id:      # krok albo karta sprzed granicy: obiekt z pamięci
+                    raise _BezWznowienia
                 k = kroki_wywolan.get(m.get("tool_call_id") or "")
                 if k is not None:
                     k["blad"] = bool(BLAD_NARZEDZIA.match(tresc))
@@ -310,6 +334,7 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
                     e = etykieta(nazwa, args)
                     n = licznik_krokow.get((biezacy or {}).get("id") or "", 0)
                     licznik_krokow[(biezacy or {}).get("id") or ""] = n + 1
+                    dziennik.append((biezacy or {}).get("id") or "")
                     czas = None
                     if n < len(zapisane) and isinstance(zapisane[n], dict) and zapisane[n].get("narzedzie") == nazwa:
                         czas = zapisane[n].get("czas_ms")
@@ -322,6 +347,7 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
                     grupa["kroki"].append(krok)
                     if tc.get("id"):
                         kroki_wywolan[str(tc["id"])] = krok
+                        znane.append(str(tc["id"]))
                     if nazwa == "kanban_create":
                         p = _pozycja(id=f"{klucz}:p{len(grupa['kroki'])}", rodzaj="przekazanie", **wspolne(m, idx),
                                      tekst=str(args.get("title") or ""),
@@ -344,6 +370,18 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
                                     pliki=_pliki(tresc, plik)))
     if grupa is not None and grupa.get("_otwarta"):
         od_ponownie = grupa["_i"] if od_ponownie is None else min(od_ponownie, grupa["_i"])
+    if grupa is None:                # koniec danych bez otwartej grupy: granica za ostatnim wierszem (nie za luką)
+        punkt = None
+        if linia and linia[-1].get("stan") != "brak_sesji":
+            punkt = (len(linia) - 1, len(linia[-1].get("wiersze") or []), i, len(out), (biezacy or {}).get("id"),
+                     od_ponownie, skompaktowane, ostatni_ts, len(dziennik), len(znane))
+    if slad is not None and punkt is not None:
+        licznik = dict(wznow["licznik"]) if wznow is not None else {}
+        for kl in dziennik[:punkt[8]]:
+            licznik[kl] = licznik.get(kl, 0) + 1
+        slad.update(si=punkt[0], j=punkt[1], i=punkt[2], out=punkt[3] + (wznow["out"] if wznow is not None else 0),
+                    biezacy=punkt[4], od_ponownie=punkt[5], skompaktowane=punkt[6], ts=punkt[7], licznik=licznik,
+                    wywolania=stare_id | frozenset(znane[:punkt[9]]))
     for p in out:
         p.pop("_otwarta", None)
     return out, {"koniec": i, "od_ponownie": od_ponownie, "skompaktowane": skompaktowane}
@@ -625,6 +663,36 @@ def _ta_sama_linia(stara: list[tuple], linia: list[dict]) -> bool:
     return True
 
 
+def _tylko_dopisek(stara: list[tuple], linia: list[dict]) -> bool:
+    # te same sesje, a ostatnia (stan ok) ma stare wiersze (te same obiekty) na początku i nowe na końcu
+    if not linia or len(stara) != len(linia) or not _ta_sama_linia(stara[:-1], linia[:-1]):
+        return False
+    (sid, stan, wiersze), s = stara[-1], linia[-1]
+    nowe = s.get("wiersze") or ()
+    return (sid == s.get("sesja_id") and stan == s.get("stan") == "ok" and len(nowe) > len(wiersze)
+            and all(a is b for a, b in zip(wiersze, nowe)))
+
+
+def _ogon(jest: dict | None, agent: str, rola: str, linia: list[dict], przebiegi: list[dict],
+          wpisy_id: Mapping[str, dict], *, wpisy: list[dict], obiekty: tuple, wartosci: tuple, czytnik,
+          **kw) -> tuple[list[dict], dict, dict]:
+    """(pozycje, inf, ślad wznowienia): sam ogon, gdy linia różni się od zapamiętanej tylko dopiskiem; inaczej całość."""
+    w = jest.get("wznow") if jest is not None else None
+    if (w and getattr(czytnik, "wiersze_niezmienne", False) is True
+            and all(a is b for a, b in zip(jest["obiekty"], obiekty)) and jest["wartosci"] == wartosci
+            and jest["przebiegi"] == przebiegi and jest["wpisy"] == wpisy and _tylko_dopisek(jest["linia"], linia)):
+        slad: dict = {}
+        try:
+            ogon, inf = _czlonek(agent, rola, linia, przebiegi, wpisy_id, czytnik=czytnik, plik=_ODLOZONE, wznow=w,
+                                 slad=slad, **kw)
+            return [*jest["pozycje"][:w["out"]], *ogon], inf, slad
+        except _BezWznowienia:
+            pass
+    slad = {}
+    pozycje, inf = _czlonek(agent, rola, linia, przebiegi, wpisy_id, czytnik=czytnik, plik=_ODLOZONE, slad=slad, **kw)
+    return pozycje, inf, slad
+
+
 def _kopie(pozycje: list[dict], plik: Callable[[str], dict | None] | None) -> list[dict]:
     """Pozycje z pamięci do wydania wołającemu. Kopiowane jest wszystko, co wołający zmieniają albo mogliby zmienić
     płytko: słownik pozycji, lista i słowniki kroków (_podglady_strony zdejmuje z kroku `_wynik` i wpisuje `podglad`),
@@ -656,10 +724,11 @@ def _wydanie(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
     if not (jest is not None and all(a is b for a, b in zip(jest["obiekty"], obiekty))
             and jest["wartosci"] == wartosci and _ta_sama_linia(jest["linia"], linia)
             and jest["przebiegi"] == przebiegi and jest["wpisy"] == wpisy):
-        pozycje, inf = _czlonek(agent, rola, linia, przebiegi, wpisy_id, czytnik=czytnik, plik=_ODLOZONE, **kw)
+        pozycje, inf, slad = _ogon(jest, agent, rola, linia, przebiegi, wpisy_id, wpisy=wpisy, obiekty=obiekty,
+                                   wartosci=wartosci, czytnik=czytnik, **kw)
         jest = {"obiekty": obiekty, "wartosci": wartosci, "przebiegi": przebiegi, "wpisy": wpisy,
                 "linia": [(s.get("sesja_id"), s.get("stan"), s.get("wiersze") or ()) for s in linia],
-                "pozycje": pozycje, "inf": inf}
+                "pozycje": pozycje, "inf": inf, "wznow": slad or None}
         with _czlonkowie_blokada:              # trasy liczą oś w kilku wątkach naraz; wpis po zapisie jest stały
             _czlonkowie[slot] = jest
             _czlonkowie.move_to_end(slot)
