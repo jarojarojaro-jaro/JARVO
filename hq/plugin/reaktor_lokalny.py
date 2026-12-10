@@ -493,7 +493,7 @@ class LlamaLog:
     def from_slots(self, snap: tuple[float, list[tuple]]) -> None:
         """Scala wynik `/slots`: (monotonic, [(id, task, busy, n_decoded, n_pp, n_prompt_total)])."""
         t, rows = snap
-        if t <= self.sl_t:
+        if t < self.sl_t:          # równy czas = nowszy odczyt (Windows: zegar co ok. 15,6 ms, dwa odczyty w jednym takcie)
             return
         self.sl_t = t
         busy = [r for r in rows if r[2]]
