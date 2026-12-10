@@ -315,7 +315,15 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
                 continue
             if rodzaj == "failed_turn":
                 grupa = None
-                out.append(_pozycja(id=klucz, rodzaj="blad_tury", **wspolne(m, idx), tekst=tresc))
+                poz = _pozycja(id=klucz, rodzaj="blad_tury", **wspolne(m, idx), tekst=tresc)
+                try:
+                    pr = _przebiegi()
+                    b = pr.blad_za_duzej_rozmowy(tresc) or pr.blad_uwierzytelnienia(tresc)
+                    if b is not None:
+                        poz["blad"] = b
+                except Exception:
+                    pass
+                out.append(poz)
                 continue
             if rodzaj:
                 out.append(_pozycja(id=klucz, rodzaj="system", **wspolne(m, idx),
@@ -400,6 +408,17 @@ def _obok(nazwa: str):
 
 def _sciezki():
     return _obok("sciezki")
+
+
+def _przebiegi():
+    """przebiegi.py wtyczki do rozpoznawania błędów logowania/okna w zapisanych wierszach `failed_turn`."""
+    mod = sys.modules.get("jarvo_hq_przebiegi")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("jarvo_hq_przebiegi", Path(__file__).with_name("przebiegi.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["jarvo_hq_przebiegi"] = mod
+        spec.loader.exec_module(mod)
+    return mod
 
 
 def _czytnik_omp():

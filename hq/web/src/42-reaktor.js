@@ -49,9 +49,8 @@ function rTempa(a, x) {
   return { faza: f, dec, pre };
 }
 
-// undefined = jeszcze bez odpowiedzi, null = serwer nie odpowiada, obiekt = świeży odczyt z `tempa` (rTempa).
-// `tura`: rozmowa obok ma trwającą turę; wtedy odczyt od razu i co 0,25 s jeszcze przed prefillem, żeby początek
-// prefillu był widać z dokładnością jednego odczytu (w spoczynku co 1 s)
+// undefined = jeszcze bez odpowiedzi, {ok: false, ...} / null = serwer nie odpowiada, obiekt z ok:true = świeży odczyt
+// z `tempa` (rTempa). `tura`: rozmowa obok ma trwającą turę; wtedy odczyt od razu i co 0,25 s jeszcze przed prefillem.
 function useReaktor(tura) {
   const [d, setD] = useState(undefined);
   const ost = useRef(0), praca = useRef(false), tempa = useRef(null), t0 = useRef(0), naTure = useRef(null), trwa = useRef(false);
@@ -60,7 +59,14 @@ function useReaktor(tura) {
   useEffect(() => {
     let zyje = true, t = null, wLocie = false;
     const ukryty = window.matchMedia ? window.matchMedia(ReaktorDane.UKRYTY) : { matches: false };
-    const zgas = () => { if (Date.now() - ost.current > ReaktorDane.SWIEZE_MS) { ost.current = 0; tempa.current = null; setD(null); } };
+    const zgas = (off) => {
+      if (Date.now() - ost.current > ReaktorDane.SWIEZE_MS) {
+        ost.current = 0; tempa.current = null;
+        const stan = off && typeof off === "object" ? { ok: false, ...off } : null;
+        setD(stan);
+        if (typeof sklep !== "undefined") sklep.ustaw({ reaktor: { ts: Date.now(), ok: false, llm: null } });
+      }
+    };
     const krok = async () => {
       if (wLocie) return;                                   // jedno pytanie w locie, nigdy zaległe naraz
       clearTimeout(t);
@@ -76,15 +82,16 @@ function useReaktor(tura) {
             ost.current = Date.now();
             const s = x.llm && x.llm.swap;
             praca.current = !!(x.llm && x.llm.phase && x.llm.phase !== "idle") || (x.gpu && x.gpu.busy > 20) || !!(s && s.some((m) => m.state !== "ready"));
+            if (typeof sklep !== "undefined") sklep.ustaw({ reaktor: { ts: ost.current, ok: true, llm: x.llm || null } });
             if (x.t !== t0.current) {                       // ten sam odczyt serwera nie rysuje kolumny na nowo
               t0.current = x.t;
               tempa.current = rTempa(tempa.current, x);
               x.tempa = tempa.current;
               setD(x);
             }
-          } else zgas();
+          } else zgas(x);
         } catch (_) {
-          if (zyje) zgas();
+          if (zyje) zgas(null);
         } finally { wLocie = false; }
         // rytm od początku pytania (nie od odpowiedzi): co 0,25 s w pracy, co 1 s w spoczynku
         if (ost.current) nast = Math.max(0, (praca.current || trwa.current ? ReaktorDane.CO_PRACA_MS : ReaktorDane.CO_MS) - (performance.now() - start));
@@ -103,7 +110,7 @@ function useReaktor(tura) {
       if (ukryty.removeEventListener) ukryty.removeEventListener("change", teraz);
     };
   }, []);
-  return d;
+  return [d, () => naTure.current && naTure.current()];
 }
 
 const rLiczba = (v, n = 0) => (v == null || !isFinite(v) ? "–" : Number(v).toFixed(n));
@@ -182,19 +189,24 @@ function RSekcja({ tytul, prawa, children }) {
 
 const R_SPOKOJNY = "rgb(94,196,214)", R_UWAGA = "rgb(236,196,98)", R_ALARM = "rgb(255,128,96)";
 const rProg = (x, uwaga, alarm) => (x >= alarm ? R_ALARM : x >= uwaga ? R_UWAGA : R_SPOKOJNY);
-const R_FAZY = { decode: "DECODE", prefill: "PREFILL", idle: "IDLE", laduje: "LOADING", inny: "SWAP", off: "OFF" };
+const R_FAZY = { decode: "DECODE", prefill: "PREFILL", idle: "IDLE", laduje: "LOADING", inny: "SWAP", off: "OFF", error: "ERROR" };
 
-// Model w llama-swap wobec wybranego w rozmowie: {faza: laduje|inny|null, nazwa, wybrany, zaladowany}. llama-swap
-// wczytuje model przy pierwszym pytaniu o niego, więc tuż po wyborze na serwerze bywa jeszcze poprzedni (SWAP),
-// a w trakcie przełączania jego stan to „starting” (LOADING)
+// Model w llama-swap albo w lokalnym llama-server wobec wybranego w rozmowie:
+// {faza: laduje|inny|error|null, nazwa, wybrany, zaladowany}. Bez listy `swap` (bezpośredni llama-server) nigdy nie
+// pokazuje fałszywego „SWAP”.
 function rModel(llm, wybrany) {
-  const swap = llm.swap || [];
+  const swap = (llm && llm.swap) || [];
   const zal = swap.find((m) => m.state === "ready") || swap[0] || null;
-  const nazwa = rNazwa(zal) || String(llm.model || "");
+  const nazwa = rNazwa(zal) || String((llm && llm.model) || "");
+  if (llm && llm.phase === "error") return { faza: "error", nazwa: nazwa || String(wybrany || "") };
+  if (llm && llm.phase === "loading") return { faza: "laduje", nazwa: nazwa || String(wybrany || "") };
   if (!wybrany) return { faza: zal && zal.state !== "ready" ? "laduje" : null, nazwa };
-  const ten = swap.find((m) => m.id === wybrany);
+  const czysty = String(wybrany).replace(/^local-ai\//, "");
+  if (!swap.length) return { faza: null, nazwa: nazwa || czysty };
+  const ten = swap.find((m) => m.id === wybrany || m.id === czysty
+    || (m.name && (m.name === wybrany || m.name === czysty)));
   if (ten) return { faza: ten.state === "ready" ? null : "laduje", nazwa: rNazwa(ten) };
-  return { faza: "inny", nazwa: wybrany, wybrany, zaladowany: rNazwa(zal) };
+  return { faza: "inny", nazwa: czysty, wybrany: czysty, zaladowany: rNazwa(zal) };
 }
 
 // decode średni i prefill (rTempa) obok bieżącej prędkości: dwie stałe komórki, puste pola = „–”
@@ -217,39 +229,64 @@ function RTempa({ tp, kolor }) {
 function ReaktorBok({ model = "", watek = "" }) {
   // trwająca tura rozmowy obok (jak stopka): REACTOR pyta szybko już od wysłania wiadomości
   const tura = useSklep((s) => !!watek && Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)).length > 0);
-  const d = useReaktor(tura);
+  const [d, odswiez] = useReaktor(tura);
   const [zwiniety, setZw] = useState(() => { try { return localStorage.getItem(ReaktorDane.ZWINIETY) === "1"; } catch (_) { return false; } });
+  const [uruchamia, setUruchamia] = useState(false);
+  const [bladStartu, setBladStartu] = useState("");
   const zmien = () => setZw((z) => { try { localStorage.setItem(ReaktorDane.ZWINIETY, z ? "0" : "1"); } catch (_) { /* tryb prywatny */ } return !z; });
-  // u Kernela bez serwera kolumny nie ma; przy wybranym modelu lokalnym widać, że serwer nie odpowiada
-  if (d === undefined || (!d && !model)) return null;
-  const g = (d && d.gpu) || {}, c = (d && d.cpu) || {}, io = (d && d.io) || {}, llm = (d && d.llm) || {}, h = (d && d.h) || {};
-  const m = d ? rModel(llm, model) : { faza: "off", nazwa: model };
+  const ok = !!(d && d.ok);
+  // u Kernela bez serwera kolumny nie ma; przy wybranym modelu lokalnym widać, że serwer nie działa
+  if (d === undefined || (!ok && !model)) return null;
+  const g = (ok && d.gpu) || {}, c = (ok && d.cpu) || {}, io = (ok && d.io) || {}, llm = (ok && d.llm) || {}, h = (ok && d.h) || {};
+  const maGpu = !!(g && (g.ok || g.busy != null || g.vram_total || g.power != null || g.t_junc != null));
+  const maCpu = !!(c && (c.total != null || c.mem_total || (c.threads && c.threads.length)));
+  const maIo = !!(io && (io.rd != null || io.wr != null || io.rx != null || io.tx != null));
+  const m = ok ? rModel(llm, model) : { faza: "off", nazwa: (d && d.model) || model };
   // znak fazy mówi też o modelu (LOADING, SWAP, OFF); liczby idą za tym, co serwer robi naprawdę
   const fl = llm.phase || "idle", faza = m.faza || fl, pracuje = fl !== "idle" || faza === "laduje";
-  const tp = d && d.tempa, pre = tp && tp.pre, dec = tp && tp.dec;
+  const tp = ok && d.tempa, pre = tp && tp.pre, dec = tp && tp.dec;
   // zwinięty pasek: bieżąca prędkość, w prefillu bez t/s z serwera jego czas
   const [tps, tpsJ, tpsN] = fl === "decode" ? [llm.tok, "t/s", 0] : fl === "prefill" && !(llm.pp > 0) ? [pre ? pre.s : null, "s", 1]
     : [fl === "prefill" ? llm.pp : 0, "t/s", 0];
-  const kolLlm = fl === "prefill" ? rKolor(Math.min(1, (llm.pp || 0) / 1500)) : faza === "laduje" ? R_UWAGA
+  const kolLlm = faza === "error" ? R_ALARM : fl === "prefill" ? rKolor(Math.min(1, (llm.pp || 0) / 1500)) : faza === "laduje" ? R_UWAGA
     : rPredkosc(fl === "decode" ? llm.tok : llm.tok_peak);
+  const mozeUruchomic = !!(d && d.moze_uruchomic);
+  const uruchom = async () => {
+    if (uruchamia) return;
+    setUruchamia(true); setBladStartu("");
+    try {
+      await zadanie("POST", "/app/lokalne/uruchom", {});
+      odswiez();
+    } catch (e) {
+      setBladStartu(e && e.tekst ? e.tekst() : String(e));
+    } finally {
+      setUruchamia(false);
+    }
+  };
   const znak = html`<span class=${cx("j-r-faza", `is-${faza}`)}><i aria-hidden="true"></i>${R_FAZY[faza] || faza.toUpperCase()}</span>`;
   if (zwiniety) {
     return html`<aside class=${cx("j-reaktor is-zwiniety", pracuje && "is-praca")} aria-label="REACTOR" style=${{ "--j-r-akcent": kolLlm }}>
       <button type="button" class="j-r-rozwin" onClick=${zmien} aria-label=${L("Rozwiń REACTOR", "Expand REACTOR")}
         title=${`${L("Rozwiń REACTOR", "Expand REACTOR")}${m.nazwa ? ` · ${m.nazwa}` : ""}`}>
         <span class="j-r-pion">REACTOR</span>${znak}
-        ${d ? html`<b class="j-r-tps" style=${fl !== "idle" ? { color: kolLlm } : null}><${RPlynna} key=${fl} v=${tps} n=${tpsN}/></b><small>${tpsJ}</small>
+        ${ok ? html`<b class="j-r-tps" style=${fl !== "idle" ? { color: kolLlm } : null}><${RPlynna} key=${fl} v=${tps} n=${tpsN}/></b><small>${tpsJ}</small>
           <b class="j-r-tps" style=${dec && dec.zywy ? { color: kolLlm } : null}>${dec && dec.sr != null ? html`<${RPlynna} v=${dec.sr}/>` : "–"}</b>
           <small>${L("śr.", "avg")}</small>
-          <b style=${{ color: rTemp(g.t_junc) }}>${rLiczba(g.t_junc)}°</b><b>${rLiczba(g.busy)}%</b>` : null}</button></aside>`;
+          ${maGpu ? html`<b style=${{ color: rTemp(g.t_junc) }}>${rLiczba(g.t_junc)}°</b><b>${rLiczba(g.busy)}%</b>` : null}` : null}</button></aside>`;
   }
-  const gora = html`<header class="j-r-gora"><b>REACTOR</b><span class="j-r-host">${d ? `${d.host} · up ${rCzas(c.uptime || 0)}` : ""}</span>
+  const gora = html`<header class="j-r-gora"><b>REACTOR</b><span class="j-r-host">${ok ? `${d.host || ""}${c.uptime ? ` · up ${rCzas(c.uptime)}` : ""}` : ""}</span>
       <button type="button" class="j-r-zwin" onClick=${zmien} title=${L("Zwiń", "Collapse")} aria-label=${L("Zwiń", "Collapse")}>›</button></header>`;
-  if (!d) {
+  if (!ok) {
     return html`<aside class="j-reaktor" aria-label="REACTOR">${gora}
-      <section class="j-r-sek j-r-llm"><h3>${znak}<small title=${model}>${model}</small></h3>
-        <p class="j-r-uwaga">${L("REACTOR nie ma pomiarów: serwer pomiarów Enigma nie odpowiada (wyłączony albo brak tunelu). Rozmowa z modelem na tym komputerze działa bez niego. Sprawdzam co 15 s.",
-          "REACTOR has no measurements: the Enigma metrics server does not answer (off or no tunnel). Chatting with a model on this computer works without it. Checking every 15 s.")}</p></section></aside>`;
+      <section class="j-r-sek j-r-llm"><h3>${znak}<small title=${m.nazwa}>${m.nazwa}</small></h3>
+        <p class="j-r-uwaga">${L("Model na tym komputerze nie działa. Uruchom serwer albo sprawdź ustawienia modelu.",
+          "The model on this computer is not running. Start the server or check model settings.")}</p>
+        ${bladStartu && html`<p class="j-r-uwaga">${bladStartu}</p>`}
+        <div class="j-blad-b">
+          ${mozeUruchomic && html`<${Przycisk} maly rodzaj="mocny" disabled=${uruchamia} onClick=${uruchom}>
+            ${uruchamia ? L("Uruchamiam…", "Starting…") : L("Uruchom model", "Start model")}</${Przycisk}>`}
+          <${Przycisk} maly onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: "model" })}>${T("blad.otworz_model")}</${Przycisk}>
+        </div></section></aside>`;
   }
   const vram = g.vram_total ? g.vram_used / g.vram_total : 0, ram = c.mem_total ? c.mem_used / c.mem_total : 0;
   const moc = g.cap ? (g.power || 0) / g.cap : 0;
@@ -257,11 +294,24 @@ function ReaktorBok({ model = "", watek = "" }) {
   const [duza, jednostka, dzies] = fl === "decode" ? [llm.tok || 0, "t/s", 0]
     : fl === "prefill" ? (llm.pp > 0 ? [llm.pp, "t/s prefill", 0] : [pre ? pre.s : null, L("s prefill", "s prefill"), 1])
     : [llm.tok_peak || 0, L("t/s szczyt (1 min)", "t/s peak (1 min)"), 0];
+  const cpuPrawa = [c.temp != null && `${rLiczba(c.temp)}°C`, c.freq != null && `${rLiczba(c.freq)} MHz`].filter(Boolean).join(" · ");
   return html`<aside class=${cx("j-reaktor", pracuje && "is-praca")} aria-label="REACTOR" style=${{ "--j-r-akcent": kolLlm }}>
     ${gora}
     <section class="j-r-sek j-r-llm">
       <h3>${znak}<small title=${m.nazwa}>${m.nazwa || L("brak modelu", "no model")}</small></h3>
-      ${m.faza === "laduje" && html`<p class="j-r-uwaga">${L("llama-swap wczytuje model do VRAM…", "llama-swap is loading the model into VRAM…")}</p>`}
+      ${faza === "error" && html`<p class="j-r-uwaga">${L(
+        "Model na tym komputerze przestał liczyć (za mało pamięci karty). Uruchamiam go ponownie z mniejszym oknem.",
+        "The model on this computer stopped computing (not enough GPU memory). Restarting it with a smaller context window.",
+      )}</p>
+        ${bladStartu && html`<p class="j-r-uwaga">${bladStartu}</p>`}
+        <div class="j-blad-b">
+          ${(mozeUruchomic || d.lokalny) && html`<${Przycisk} maly rodzaj="mocny" disabled=${uruchamia} onClick=${uruchom}>
+            ${uruchamia ? L("Uruchamiam…", "Starting…") : L("Uruchom model", "Start model")}</${Przycisk}>`}
+          <${Przycisk} maly onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: "model" })}>${T("blad.otworz_model")}</${Przycisk}>
+        </div>`}
+      ${m.faza === "laduje" && html`<p class="j-r-uwaga">${d.lokalny
+        ? L("Serwer modelu wczytuje wagi do pamięci…", "The model server is loading weights into memory…")
+        : L("llama-swap wczytuje model do VRAM…", "llama-swap is loading the model into VRAM…")}</p>`}
       ${m.faza === "inny" && html`<p class="j-r-uwaga">${m.zaladowany ? L(`Teraz w VRAM: ${m.zaladowany}. `, `In VRAM now: ${m.zaladowany}. `) : ""}${
         L("llama-swap przełączy na wybrany model przy następnej wiadomości.", "llama-swap switches to the chosen model with the next message.")}</p>`}
       <div class="j-r-duza"><b><${RPlynna} key=${fl} v=${duza} n=${dzies}/></b><span>${jednostka}</span>
@@ -272,7 +322,7 @@ function ReaktorBok({ model = "", watek = "" }) {
         x=${pre.postep} kolor=${kolLlm}/>`}
       <${RWykres} v=${h.tok} kolor=${rPredkosc(llm.tok_peak)} wys=${28}/>
     </section>
-    <${RSekcja} tytul=${g.name || "GPU"} prawa=${[g.gfx, g.link].filter(Boolean).join(" · ")}>
+    ${maGpu && html`<${RSekcja} tytul=${g.name || "GPU"} prawa=${[g.gfx, g.link].filter(Boolean).join(" · ")}>
       <div class="j-r-trzy">
         <span><b style=${{ color: g.busy > 5 ? rKolor(g.busy / 100) : null }}><${RPlynna} v=${g.busy}/><small>%</small></b><em>GPU</em></span>
         <span><b style=${{ color: rTemp(g.t_junc) }}><${RPlynna} v=${g.t_junc}/><small>°C</small></b><em>junction</em></span>
@@ -288,17 +338,17 @@ function ReaktorBok({ model = "", watek = "" }) {
         <span>sclk <b>${rLiczba(g.sclk)}</b></span><span>mclk <b>${rLiczba(g.mclk)}</b></span>
         <span>${(d.gpu_procs || [])[0] ? html`${d.gpu_procs[0][2]} <b>${rGib(d.gpu_procs[0][0])}G</b>` : ""}</span>
       </div>
-    </${RSekcja}>
-    <${RSekcja} tytul="CPU" prawa=${`${rLiczba(c.temp)}°C · ${rLiczba(c.freq)} MHz`}>
-      <div class="j-r-watki" aria-hidden="true">${(c.threads || []).map((x, i) => html`<i key=${i}
-        style=${{ height: `${Math.max(3, x || 0)}%`, background: (x || 0) > 3 ? rKolor((x || 0) / 100) : null }}></i>`)}</div>
-      <${RWiersz} k="CPU" v=${`${rLiczba(c.total)}% · load ${rLiczba((c.load || [])[0], 2)}`} x=${(c.total || 0) / 100} vu=${true}/>
-      <${RWiersz} k="RAM" v=${`${rGib(c.mem_used)} / ${rGib(c.mem_total)} GiB`} x=${ram} kolor=${rProg(ram, 0.9, 0.97)}/>
-    </${RSekcja}>
-    <${RSekcja} tytul="I/O">
+    </${RSekcja}>`}
+    ${maCpu && html`<${RSekcja} tytul="CPU" prawa=${cpuPrawa}>
+      ${(c.threads || []).length > 0 && html`<div class="j-r-watki" aria-hidden="true">${(c.threads || []).map((x, i) => html`<i key=${i}
+        style=${{ height: `${Math.max(3, x || 0)}%`, background: (x || 0) > 3 ? rKolor((x || 0) / 100) : null }}></i>`)}</div>`}
+      ${c.total != null && html`<${RWiersz} k="CPU" v=${`${rLiczba(c.total)}%${(c.load || [])[0] != null ? ` · load ${rLiczba(c.load[0], 2)}` : ""}`} x=${(c.total || 0) / 100} vu=${true}/>`}
+      ${c.mem_total > 0 && html`<${RWiersz} k="RAM" v=${`${rGib(c.mem_used)} / ${rGib(c.mem_total)} GiB`} x=${ram} kolor=${rProg(ram, 0.9, 0.97)}/>`}
+    </${RSekcja}>`}
+    ${maIo && html`<${RSekcja} tytul="I/O">
       <div class="j-r-male j-r-io"><span>disk ↓ <b>${rTempo(io.rd)}</b></span><span>disk ↑ <b>${rTempo(io.wr)}</b></span>
         <span>net ↓ <b>${rTempo(io.rx)}</b></span><span>net ↑ <b>${rTempo(io.tx)}</b></span></div>
-    </${RSekcja}>
+    </${RSekcja}>`}
   </aside>`;
 }
 

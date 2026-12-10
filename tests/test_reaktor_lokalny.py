@@ -1,0 +1,221 @@
+"""Testy lokalnego REACTOR-a (`hq/plugin/reaktor_lokalny.py`): parser dziennika llama-server, /slots i praca bez /proc."""
+from __future__ import annotations
+
+import http.server
+import json
+import pathlib
+import socketserver
+import threading
+
+from conftest import load_script
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+RL = load_script("hq/plugin/reaktor_lokalny.py", "jarvo_test_reaktor_lokalny")
+
+
+def test_reaktor_lokalny_nie_uzywa_proc():
+    """Moduł lokalnego REACTOR-a musi działać przenośnie na Linuksie, macOS i Windows bez czytania `/proc`."""
+    zrodlo = (REPO / "hq" / "plugin" / "reaktor_lokalny.py").read_text(encoding="utf-8")
+    assert '"/proc' not in zrodlo and "'/proc" not in zrodlo
+
+
+def test_llama_log_parsuje_prefill_decode_i_rotacje(tmp_path):
+    """Parser dziennika `llama-server` b13077 wyciąga fazę, tokeny promptu, szacowaną pełną długość promptu,
+    postęp, ETA oraz prędkość generowania i obsługuje rotację pliku."""
+    zegar_t = [100.0]
+    log_plik = tmp_path / "llama-server.log"
+    ll = RL.LlamaLog(log_plik, zegar=lambda: zegar_t[0])
+
+    log_plik.write_text(
+        "srv  load_model: loading model '/models/Qwen3-4B-Q4_K_M.gguf'\n"
+        "slot launch_slot_: id  0 | task 7 | processing task\n",
+        encoding="utf-8",
+    )
+    ll.poll()
+    assert ll.model == "Qwen3-4B-Q4_K_M"
+    assert ll.phase == "prefill"
+
+    # pierwsza linia postępu prefillu (jak w llama-server b13077)
+    zegar_t[0] = 115.0
+    with open(log_plik, "a", encoding="utf-8") as f:
+        f.write("slot update_slots: id  0 | task 7 | prompt processing, n_tokens =  12400, progress = 0.27, t =  15.20 s / 815.79 tokens per second\n")
+    ll.poll()
+    n, tot, prog = ll.prefill_stan()
+    assert ll.phase == "prefill"
+    assert n == 12400 and prog == 0.27 and tot is not None and 45000 <= tot <= 47000
+    assert ll.live_prefill() == 815.79
+    assert ll.eta_left() is not None and ll.eta_left() > 0
+
+    # druga linia postępu: szacunek całkowitej liczby tokenów i ETA ze zbocza
+    zegar_t[0] = 130.0
+    with open(log_plik, "a", encoding="utf-8") as f:
+        f.write("slot update_slots: id  0 | task 7 | prompt processing, n_tokens =  24800, progress = 0.54, t =  30.40 s / 815.79 tokens per second\n")
+    ll.poll()
+    n2, tot2, prog2 = ll.prefill_stan()
+    assert n2 == 24800 and prog2 == 0.54 and tot2 is not None and 45000 <= tot2 <= 47000
+
+    # przejście w generowanie (decode) i zamknięcie slotu
+    zegar_t[0] = 140.0
+    with open(log_plik, "a", encoding="utf-8") as f:
+        f.write("slot print_timing: id  0 | task 7 | n_gen =     42, tg =  12.50 t/s, tg_3s =  13.20 t/s\n")
+    ll.poll()
+    assert ll.phase == "decode" and ll.n_generated() == 42 and ll.live_rate() == 13.20
+
+    zegar_t[0] = 145.0
+    with open(log_plik, "a", encoding="utf-8") as f:
+        f.write("slot print_timing: id  0 | task 7 | prompt eval time =  40000.00 ms / 46000 tokens ( 0.87 ms per token, 1150.00 tokens per second)\n")
+        f.write("slot print_timing: id  0 | task 7 | eval time =  3200.00 ms / 42 tokens ( 76.19 ms per token, 13.12 tokens per second)\n")
+        f.write("slot      release: id  0 | task 7 | stop processing\n")
+    ll.poll()
+    assert ll.phase == "idle" and ll.last_prompt == 1150.0 and ll.last_prompt_n == 46000 and ll.last_eval == 13.12
+
+    # rotacja/ucięcie pliku: odczyt od początku bez błędu
+    log_plik.write_text("srv  load_model: loading model '/models/Qwen3-1.7B-Q4_K_M.gguf'\n", encoding="utf-8")
+    ll.poll()
+    assert ll.model == "Qwen3-1.7B-Q4_K_M"
+
+
+def test_reaktor_lokalny_z_prawdziwym_serwerem_slots_i_po_zatrzymaniu(tmp_path):
+    """Zadanie A3/A4: `ReaktorLokalny.odczyt()` rozmawia z prawdziwym serwerem HTTP `/slots` na 127.0.0.1 i czyta
+    `<stan>/logs/llama-server.log`; gdy serwer stanie, zwraca `ok: False, lokalny: True, moze_uruchomic: True`."""
+    stan_dir = tmp_path / "stan"
+    log_dir = stan_dir / "logs"
+    log_dir.mkdir(parents=True)
+    log_plik = log_dir / "llama-server.log"
+    binarka = tmp_path / "llama-server"
+    binarka.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    odpowiedz = {"slots": [{"id": 0, "id_task": 3, "is_processing": True, "next_token": [{"n_decoded": 0}]}]}
+
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/slots":
+                b = json.dumps(odpowiedz["slots"]).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *_a):
+            pass
+
+    class _Srv(socketserver.ThreadingTCPServer):
+        allow_reuse_address = True
+
+    srv = _Srv(("127.0.0.1", 0), _Handler)
+    port = srv.server_address[1]
+    watek = threading.Thread(target=srv.serve_forever, daemon=True)
+    watek.start()
+    try:
+        (stan_dir / "llama-server.json").write_text(json.dumps({
+            "wlaczony": True, "host": "127.0.0.1", "port": port, "binarka": str(binarka),
+            "argv": [str(binarka), "--port", str(port), "--log-file", str(log_plik)],
+            "log_plik": str(log_plik), "model_id": "qwen3-4b", "nazwa": "Qwen3 4B",
+        }), encoding="utf-8")
+        log_plik.write_text(
+            "slot launch_slot_: id  0 | task 3 | processing task\n"
+            "slot update_slots: id  0 | task 3 | prompt processing, n_tokens =  12400, progress = 0.27, t =  15.20 s / 815.79 tokens per second\n",
+            encoding="utf-8",
+        )
+        reaktor = RL.ReaktorLokalny(stan_dir=stan_dir, min_odstep=0.0)
+        d1 = reaktor.odczyt()
+        assert d1["ok"] is True and d1["lokalny"] is True
+        assert d1["gpu"] == {} and d1["io"] == {}
+        assert d1["llm"]["phase"] == "prefill"
+        assert d1["llm"]["prefill_n"] == 12400
+        assert d1["llm"]["prefill_total"] is not None and d1["llm"]["prefill_total"] > 40000
+        assert d1["llm"]["swap"] == [{"id": "qwen3-4b", "name": "Qwen3 4B", "state": "ready"}]
+
+        # przejście w decode na /slots
+        odpowiedz["slots"] = [{"id": 0, "id_task": 3, "is_processing": True, "next_token": [{"n_decoded": 15}]}]
+        d2 = reaktor.odczyt()
+        assert d2["ok"] is True and d2["llm"]["phase"] == "decode" and d2["llm"]["n_gen"] == 15
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # serwer zatrzymany: czytelny stan OFF z informacją o możliwości uruchomienia
+    d_off = reaktor.odczyt()
+    assert d_off["ok"] is False and d_off["lokalny"] is True
+    assert d_off["moze_uruchomic"] is True and d_off["model"] == "Qwen3 4B"
+
+
+_MAC_LOG_OOM_START = (
+    "E ggml_metal_synchronize: error: command buffer 0 failed with status 5\n"
+    "E error: Insufficient Memory (00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)\n"
+    "load_model: initializing, n_slots = 1, n_ctx_slot = 262144\n"
+    "main: model loaded\n"
+)
+_MAC_LOG_BACKEND_ERROR = (
+    "E ggml_metal_graph_compute: backend is in error state from a previous command buffer failure - "
+    "recreate the backend to recover\n"
+    "decode: Compute error\n"
+)
+
+
+def test_a2_reaktor_stara_instalacja_bez_log_file_i_stan_bledu_backendu(tmp_path):
+    """Zadanie A2 pkt 5: stara instalacja bez `--log-file` (log w `<logi>/llama.log`) i nowa (`--log-file`) obie dają
+    odczyt, a `backend is in error state` / `Insufficient Memory` pokazuje fazę `error`, nigdy fałszywe `idle`."""
+    stan_dir = tmp_path / "stan"
+    logi_dir = tmp_path / "logi"
+    stan_dir.mkdir()
+    logi_dir.mkdir()
+    binarka = tmp_path / "llama-server"
+    binarka.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    # 1) stara instalacja z Maca: brak `--log-file` w argv, dziennik w `<logi>/llama.log`, /slots odpowiada idle
+    (stan_dir / "llama-server.json").write_text(json.dumps({
+        "wlaczony": True, "host": "127.0.0.1", "port": 8080, "binarka": str(binarka),
+        "argv": [str(binarka), "--host", "127.0.0.1", "--port", "8080", "-m", "MiniCPM5-IQ3_XXS.gguf",
+                 "-ngl", "99", "-fa", "on", "-np", "1", "--jinja", "-c", "262144", "--metrics"],
+        "model_id": "MiniCPM5-15B-A2.5B-Uncensored-GGUF", "nazwa": "MiniCPM5-15B-A2.5B-Uncensored-GGUF",
+    }), encoding="utf-8")
+    llama_log = logi_dir / "llama.log"
+    llama_log.write_text(
+        "=== 2026-12-10 21:00:00 nadzorca: start llama ===\n"
+        + _MAC_LOG_OOM_START
+        + _MAC_LOG_BACKEND_ERROR,
+        encoding="utf-8",
+    )
+
+    slots_idle = [{"id": 0, "id_task": 0, "is_processing": False, "next_token": [{"n_decoded": 0}]}]
+    reaktor = RL.ReaktorLokalny(
+        stan_dir=stan_dir, logi_dir=logi_dir, min_odstep=0.0,
+        http_get=lambda _h, _p, sc, _t: (200, slots_idle) if sc == "/slots" else (404, None),
+    )
+    odczyt = reaktor.odczyt()
+    assert odczyt["ok"] is True and odczyt["lokalny"] is True and odczyt["moze_uruchomic"] is True
+    assert odczyt["llm"]["phase"] == "error"
+    assert "backend is in error state" in odczyt["llm"]["error"] or "Compute error" in odczyt["llm"]["error"]
+    assert odczyt["llm"]["swap"][0]["state"] == "error"
+
+    # po restarcie nadzorcy i udanym dekodowaniu faza wraca z error do decode/idle
+    with open(llama_log, "a", encoding="utf-8") as f:
+        f.write(
+            "=== 2026-12-10 21:05:00 nadzorca: start llama ===\n"
+            "slot print_timing: id  0 | task 1 | n_gen =     12, tg =  18.50 t/s, tg_3s =  19.00 t/s\n"
+        )
+    odczyt_ok = reaktor.odczyt()
+    assert odczyt_ok["ok"] is True and odczyt_ok["llm"]["phase"] != "error"
+    assert "error" not in odczyt_ok["llm"]
+
+    # 2) nowa instalacja z `--log-file`: błąd zapisany do `<stan>/logs/llama-server.log` albo stderr `<logi>/llama.log`
+    nowy_log = stan_dir / "logs" / "llama-server.log"
+    nowy_log.parent.mkdir(parents=True, exist_ok=True)
+    nowy_log.write_text(_MAC_LOG_OOM_START, encoding="utf-8")
+    (stan_dir / "llama-server.json").write_text(json.dumps({
+        "wlaczony": True, "host": "127.0.0.1", "port": 8080, "binarka": str(binarka),
+        "argv": [str(binarka), "--host", "127.0.0.1", "--port", "8080", "-m", "MiniCPM5-IQ3_XXS.gguf",
+                 "--log-file", str(nowy_log), "-c", "131072", "-ctk", "q4_0", "-ctv", "q4_0"],
+        "log_plik": str(nowy_log), "model_id": "MiniCPM5", "nazwa": "MiniCPM5",
+    }), encoding="utf-8")
+    reaktor2 = RL.ReaktorLokalny(
+        stan_dir=stan_dir, logi_dir=logi_dir, min_odstep=0.0,
+        http_get=lambda _h, _p, sc, _t: (200, slots_idle) if sc == "/slots" else (404, None),
+    )
+    odczyt2 = reaktor2.odczyt()
+    assert odczyt2["ok"] is True and odczyt2["llm"]["phase"] == "error"
+    assert "Insufficient Memory" in odczyt2["llm"]["error"] or "command buffer" in odczyt2["llm"]["error"]

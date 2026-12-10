@@ -360,3 +360,36 @@ def test_utajnij_krok(tekst, sekret):
 ])
 def test_poufny_krok(tekst, poufny):
     assert och.poufny_krok(tekst) is poufny
+
+
+def test_failed_turn_z_bledem_logowania_niesie_czytelny_blad():
+    """Zadanie A2: zapisany w `state.db` wiersz `failed_turn` z błędem logowania dostawcy dostaje sparsowane `blad`
+    (`kod: brak_logowania`), dzięki czemu oś rozmowy pokazuje czytelne zdanie i przycisk do Ustawienia › Model."""
+    linia = [{"sesja_id": "s1", "brak": False, "wiersze": [
+        wiersz(1, "user", "yo"),
+        wiersz(2, "assistant", "Provider authentication failed: No Codex credentials stored.", rodzaj="failed_turn"),
+    ]}]
+    db = Baza([], [], {"jarvo": ["s1"]})
+    wynik = sc.os_watku(db, Czytnik({"jarvo": linia}), WID, budzenia=bz)
+    bledy = [p for p in wynik["pozycje"] if p["rodzaj"] == "blad_tury"]
+    assert len(bledy) == 1
+    assert bledy[0]["blad"]["kod"] == "brak_logowania"
+    assert "ChatGPT" in bledy[0]["blad"]["komunikat"]
+
+
+def test_a2_failed_turn_z_compute_error_daje_czytelny_komunikat_pamieci_gpu():
+    """Zadanie A2 pkt 4: zapisany wiersz `failed_turn` z `Compute error.` od modelu lokalnego dostaje kod
+    `lokalny_pamiec` z komunikatem PL/EN i akcją uruchomienia modelu."""
+    linia = [{"sesja_id": "s1", "brak": False, "wiersze": [
+        wiersz(1, "user", "hej"),
+        wiersz(2, "assistant", "Error code: 500 - {'error': {'message': 'Compute error.'}}", rodzaj="failed_turn"),
+    ]}]
+    db = Baza([], [], {"jarvo": ["s1"]})
+    wynik = sc.os_watku(db, Czytnik({"jarvo": linia}), WID, budzenia=bz)
+    bledy = [p for p in wynik["pozycje"] if p["rodzaj"] == "blad_tury"]
+    assert len(bledy) == 1
+    assert bledy[0]["blad"]["kod"] == "lokalny_pamiec"
+    assert bledy[0]["blad"]["komunikat"] == (
+        "Model na tym komputerze przestał liczyć (za mało pamięci karty). Uruchamiam go ponownie z mniejszym oknem."
+    )
+    assert "GPU memory" in bledy[0]["blad"]["komunikat_en"]

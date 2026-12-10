@@ -1063,3 +1063,104 @@ def test_przebiegi_osi_te_same_co_pelne_i_swieze_po_zmianie(tmp_path):
     b = db.przebiegi_osi(w["id"])
     assert b[0]["stan"] == "pracuje" and b[0]["kroki"] == [{"n": 1, "narzedzie": "terminal"}]
     assert bez_payload(b) == bez_payload(db.przebiegi_watku(w["id"]))
+
+
+def test_pusta_odpowiedz_completed_zawsze_konczy_sie_bledem_na_osi(swiat, monkeypatch):
+    """Zadanie A2: gdy Hermes kończy turę statusem `completed` bez żadnej odpowiedzi, kroków ani wpisu w `state.db`
+    (np. świeża instalacja bez zalogowanego dostawcy), przebieg nigdy nie znika jako `gotowe`, tylko kończy się
+    błędem z komunikatem i przyciskiem do Ustawienia › Model."""
+    rej = swiat.sil.rejestr
+    w = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Pusta odpowiedź"}).json()["watek"]["id"]
+    na_petli = lambda coro: asyncio.run_coroutine_threadsafe(coro, swiat.sil.loop).result(5)  # noqa: E731
+
+    # 1) dostawca nie jest zalogowany -> kod brak_logowania
+    monkeypatch.setattr(rej, "dostawca_profilu", lambda _a: "openai-codex")
+    monkeypatch.setattr(rej, "sprawdz_dostawce", lambda _a, _d: {"dziala": False, "sposob": "oauth"})
+
+    async def _pusta_auth():
+        p = rej.zlec(watek_id=w, wpis_id=None, agent="jarvo", prosba="yo", lancuch_id="l_pusta_1")
+        p = rej._przejdz(p, "wysylanie", sesja_id="s_p1", wyslany_at=rej.zegar(), payload_sha="s1")
+        p = rej._przejdz(p, "pracuje", run_id="run_p1")
+        rej._koniec_ze_statusu(p, {"status": "completed", "output": ""})
+        return rej.db.przebieg(p["id"])
+
+    p1 = na_petli(_pusta_auth())
+    assert p1["stan"] == "blad" and p1["blad"]["kod"] == "brak_logowania"
+
+    # 2) dostawca wygląda na OK, ale odpowiedź jest zupełnie pusta -> kod pusta_odpowiedz
+    monkeypatch.setattr(rej, "sprawdz_dostawce", lambda _a, _d: {"dziala": True, "sposob": "oauth"})
+
+    async def _pusta_ogolna():
+        p = rej.zlec(watek_id=w, wpis_id=None, agent="jarvo", prosba="yo", lancuch_id="l_pusta_2")
+        p = rej._przejdz(p, "wysylanie", sesja_id="s_p2", wyslany_at=rej.zegar(), payload_sha="s2")
+        p = rej._przejdz(p, "pracuje", run_id="run_p2")
+        rej._koniec_ze_statusu(p, {"status": "completed", "output": ""})
+        return rej.db.przebieg(p["id"])
+
+    p2 = na_petli(_pusta_ogolna())
+    assert p2["stan"] == "blad" and p2["blad"]["kod"] == "pusta_odpowiedz"
+    assert "Ustawienia › Model" in p2["blad"]["komunikat"]
+
+
+def test_wysylka_kieruje_na_podlaczony_model_lokalny_gdy_glowny_nie_zalogowany(swiat, monkeypatch):
+    """Zadanie A2: gdy główny dostawca profilu (`openai-codex`) nie jest zalogowany, a podpięty lokalny model działa
+    i użytkownik nie wybrał innego dostawcy wprost, `_wyslij` kieruje turę na `local-ai` zamiast zrywać ją błędem."""
+    rej = swiat.sil.rejestr
+    w = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Zapas lokalny"}).json()["watek"]["id"]
+    na_petli = lambda coro: asyncio.run_coroutine_threadsafe(coro, swiat.sil.loop).result(5)  # noqa: E731
+
+    wyslane = []
+    monkeypatch.setattr(rej, "dostawca_profilu", lambda _a: "openai-codex")
+    monkeypatch.setattr(rej, "sprawdz_dostawce", lambda _a, d: {"dziala": d == "local-ai", "sposob": "oauth"})
+    monkeypatch.setattr(rej, "model_lokalny", lambda: {"provider": "local-ai", "model": "qwen3-4b"})
+
+    async def fake_start(agent, *, cialo_, idem):
+        wyslane.append({"agent": agent, "cialo": cialo_})
+        return {"run_id": "run_lok_1", "status": "running"}
+
+    monkeypatch.setattr(swiat.sil.brama, "start", fake_start)
+
+    async def _wyslij_zapas():
+        p = rej.zlec(watek_id=w, wpis_id=None, agent="jarvo", prosba="yo", lancuch_id="l_lok_1")
+        p = rej._przejdz(p, "wysylanie", sesja_id="s_lok_1")
+        await rej._wyslij(p["id"])
+        p_po = rej.db.przebieg(p["id"])
+        rej._koniec(p_po, "zatrzymane")
+        return p_po
+
+    p_po = na_petli(_wyslij_zapas())
+    assert wyslane and wyslane[0]["cialo"]["provider"] == "local-ai" and wyslane[0]["cialo"]["model"] == "qwen3-4b"
+    assert (p_po.get("payload") or {}).get("model", {}).get("provider") == "local-ai"
+
+
+def test_a2_blad_compute_error_local_ai_daje_komunikat_i_uruchamia_samonaprawe(swiat, monkeypatch):
+    """Zadanie A2 pkt 4: błąd tury `Compute error.` od dostawcy `local-ai` kończy się kodem `lokalny_pamiec`,
+    komunikatem PL/EN bez myślnika i wyzwala `samonapraw_lokalny`."""
+    rej = swiat.sil.rejestr
+    w = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Metal OOM"}).json()["watek"]["id"]
+    na_petli = lambda coro: asyncio.run_coroutine_threadsafe(coro, swiat.sil.loop).result(5)  # noqa: E731
+
+    naprawy = []
+    monkeypatch.setattr(rej, "dostawca_profilu", lambda _a: "local-ai")
+    monkeypatch.setattr(rej, "samonapraw_lokalny", lambda powod: naprawy.append(powod))
+
+    async def _fail_compute():
+        p = rej.zlec(watek_id=w, wpis_id=None, agent="jarvo", prosba="cześć", lancuch_id="l_compute_1")
+        p = rej._przejdz(p, "wysylanie", sesja_id="s_comp", wyslany_at=rej.zegar(), payload_sha="sc1")
+        p = rej._przejdz(p, "pracuje", run_id="run_comp")
+        rej._koniec_ze_statusu(p, {
+            "status": "failed",
+            "turn_exit_reason": "provider_error",
+            "error": "Error code: 500 - {'error': {'message': 'Compute error.', 'type': 'server_error'}}",
+        })
+        return rej.db.przebieg(p["id"])
+
+    p_po = na_petli(_fail_compute())
+    assert p_po["stan"] == "blad"
+    assert p_po["blad"]["kod"] == "lokalny_pamiec"
+    assert p_po["blad"]["komunikat"] == (
+        "Model na tym komputerze przestał liczyć (za mało pamięci karty). Uruchamiam go ponownie z mniejszym oknem."
+    )
+    assert "GPU memory" in p_po["blad"]["komunikat_en"]
+    assert "—" not in p_po["blad"]["komunikat"] and "—" not in p_po["blad"]["komunikat_en"]
+    assert len(naprawy) == 1 and "Compute error" in naprawy[0]

@@ -193,6 +193,7 @@ betavariate
 bincount
 bisect_left
 bisect_right
+boot_time
 bounding_box
 browser_vault_fill
 bus_get_sync
@@ -229,6 +230,7 @@ copy_context
 copyfileobj
 correlate
 cpu_count
+cpu_percent
 crc32
 create_default_context
 create_function

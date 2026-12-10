@@ -570,6 +570,27 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         log(f"jarvo-hq: instalacja lokalnego modelu rozpoczęta (domyslny={body.domyslny}, hf={bool(body.hf.strip())})")
         return {"instalacja": stan}
 
+    @trasa("POST", "/app/lokalne/uruchom")
+    @obsluga
+    async def lokalne_uruchom(request: Request):
+        """Uruchamia już zainstalowany lokalny serwer `llama-server` (np. z przycisku w REACTOR OFF)."""
+        await trasy.czytaj_cialo(request, trasy._Model, maks=256)
+        lok = _lokalne()
+        async with zamek_lokalnego:
+            try:
+                wynik = await asyncio.to_thread(lok.uruchom)
+            except lok.Blad as e:
+                raise trasy.BladTrasy(503 if e.kod == "brak_instalacji" else 422, e.kod, e.komunikat,
+                                      e.komunikat_en) from None
+            except Exception as e:
+                kod = getattr(e, "kod", "")
+                if kod:
+                    raise trasy.BladTrasy(422, kod, getattr(e, "komunikat", str(e)),
+                                          getattr(e, "komunikat_en", str(e))) from None
+                raise
+        log(f"jarvo-hq: lokalny serwer uruchomiony ({wynik.get('model', '')})")
+        return wynik
+
     # ------------------------------------------------------------------------------------------- pierwsza sesja
     def _istniejacy(sil, wid: str) -> str:
         w = sil.db.watek(wid)

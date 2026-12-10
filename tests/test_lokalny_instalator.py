@@ -197,7 +197,7 @@ def test_okno_dobrane_do_pamieci_nigdy_ponizej_minimum_jarva(tmp_path):
     cpu8 = LI.Sprzet("linux", "x64", "linux-x64", 8.0, "brak")
     k = LI.kandydaci_okna({**meta, "okno_treningu": 40960}, int(0.4 * 1024 ** 3), cpu8)
     assert {x["kontekst"] for x in k} == {LI.KONTEKST_MIN}
-    assert [x["kv"] for x in k] == ["f16"] and "-ctk" not in k[0]["flagi"]   # na CPU skwantowana pamięć KV jest za wolna
+    assert k[0]["kv"] == "f16" and [x["kv"] for x in k] == ["f16", "q8_0", "q4_0"] and "-ctk" not in k[0]["flagi"]
     assert k[0]["flagi"][-2:] == ["--override-kv", "lfm2.context_length=int:65536"]    # serwer nie przytnie okna do 40 960
     assert "--override-kv" not in LI.kandydaci_okna(meta, 2 * 1024 ** 3, gtx)[0]["flagi"]
     # za mało pamięci nawet na najmniejsze okno: jedno ustawienie oznaczone jako niemieszczące się
@@ -255,6 +255,11 @@ if int(a[a.index("-c") + 1]) > int(a[a.index("--limit") + 1]):
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         b = json.dumps({{"data": [{{"id": a[a.index("--alias") + 1]}}]}}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 0: self.rfile.read(n)
+        b = json.dumps({{"choices": [{{"message": {{"role": "assistant", "content": "ok"}}}}]}}).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
     def log_message(self, *x): pass
 # TCPServer, nie HTTPServer: ten drugi przy starcie pyta o nazwę hosta (getfqdn), co na macOS trwa dziesiątki sekund
@@ -708,3 +713,410 @@ def test_hq_lokalne_kroki_predkosc_i_kolejnosc_po_sukcesie(tmp_path):
     assert zapisane_stany[0]["predkosc_bps"] == 40_000_000 and zapisane_stany[0]["eta_s"] == 88
     assert st["etap"] == "gotowe" and st["wynik"]["gotowosc"]["rutyny"] is True
     assert st["wynik"]["rozmiar_tekst"] == "5,9 GB"
+
+
+def test_qwen3_4b_i_1_7b_na_cpu_7_8gb_i_nizszym_ram(tmp_path):
+    """Zadanie A1: Qwen3 4B ma `attention.key_length = 128` (nie `2560 // 32 = 80`), z KV q4_0 mieści się w 7,8 GB RAM
+    bez GPU; przy niższym RAM dobór schodzi do katalogowego `qwen3-1-7b`, a polecenie zawiera `-fit off` i `--log-file`."""
+    q4_pola = {
+        "block_count": 36, "embedding_length": 2560, "attention.head_count": 32, "attention.head_count_kv": 8,
+        "attention.key_length": 128, "attention.value_length": 128, "context_length": 40960,
+    }
+    plik = tmp_path / "Qwen3-4B-Q4_K_M.gguf"
+    _gguf(plik, q4_pola, arch="qwen3")
+    meta = LI.metadane_gguf(plik)
+    assert meta["wymiar_klucza"] == 128 and meta["wymiar_wartosci"] == 128
+
+    rozm_4b = LI.KATALOG_MODELI["qwen3-4b"]["rozmiar"]
+    assert round(LI.pamiec_kv_gib(meta, LI.KONTEKST_MIN, 1.0, rozm_4b / 1024 ** 3), 2) == 9.00
+    assert round(LI.pamiec_kv_gib(meta, LI.KONTEKST_MIN, 8.5 / 16, rozm_4b / 1024 ** 3), 2) == 4.78
+    assert round(LI.pamiec_kv_gib(meta, LI.KONTEKST_MIN, 4.5 / 16, rozm_4b / 1024 ** 3), 2) == 2.53
+
+    cpu78 = LI.Sprzet("linux", "x64", "linux-x64", 7.8, "brak")
+    assert LI.dobierz_model(cpu78) == "qwen3-4b"
+    plan78 = LI.plan_instalacji(REPO, sprzet=cpu78)
+    assert plan78["mozliwy"] is True and plan78["model"]["id"] == "qwen3-4b"
+    k78 = LI.kandydaci_okna(meta, rozm_4b, cpu78)
+    assert k78[0]["miesci_sie"] is True and k78[0]["kontekst"] == LI.KONTEKST_MIN and k78[0]["kv"] == "q4_0"
+
+    # 7.0 GB RAM bez GPU: Qwen3 4B nie mieści się z oknem 65 536 nawet w q4_0 -> dobór wybiera Qwen3 1.7B
+    cpu70 = LI.Sprzet("linux", "x64", "linux-x64", 7.0, "brak")
+    assert LI.dobierz_model(cpu70) == "qwen3-1-7b"
+    plan70 = LI.plan_instalacji(REPO, sprzet=cpu70)
+    assert plan70["mozliwy"] is True and plan70["model"]["id"] == "qwen3-1-7b"
+    assert len(plan70["pliki_modelu"][0]["sha256"]) == 64
+    k70 = LI.kandydaci_okna(LI.KATALOG_MODELI["qwen3-1-7b"]["meta"], LI.KATALOG_MODELI["qwen3-1-7b"]["rozmiar"], cpu70)
+    assert k70[0]["miesci_sie"] is True and k70[0]["kontekst"] == LI.KONTEKST_MIN
+
+    # polecenie serwera jawnie wyłącza `-fit` i kieruje dziennik do `--log-file`
+    cmd = LI.polecenie_serwera("/bin/llama-server", plik, ["-ngl", "0", "-fa", "on"], alias="qwen3-4b",
+                               log_plik=tmp_path / "llama-server.log")
+    assert "-fit" in cmd and cmd[cmd.index("-fit") + 1] == "off"
+    assert "--log-file" in cmd and cmd[cmd.index("--log-file") + 1] == str(tmp_path / "llama-server.log")
+
+
+def test_zainstaluj_spada_na_mniejszy_model_przy_za_malo_pamieci(tmp_path, monkeypatch):
+    """Zadanie A1: gdy start wybranego modelu mimo lżejszej pamięci KV kończy się `za_malo_pamieci`, instalator
+    automatycznie pobiera i uruchamia kolejny mniejszy model z katalogu (`qwen3-4b` -> `qwen3-1-7b`)."""
+    u = _uklad(tmp_path)
+    bin_kat = u.program / "narzedzia" / "llama-cpp"
+    bin_kat.mkdir(parents=True)
+    binarka = bin_kat / "llama-server"
+    binarka.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    monkeypatch.setattr(LI.pobieracz, "zainstaluj", lambda *_a, **_k: bin_kat)
+
+    pobrane_modele: list[str] = []
+
+    def fake_modele_zainstaluj(mid, m_wpis, baza, **_k):
+        pobrane_modele.append(mid)
+        kat = LI.modele.katalog(baza, m_wpis)
+        kat.mkdir(parents=True, exist_ok=True)
+        for p in m_wpis["pliki"]:
+            cel = kat / p["cel"]
+            meta = LI.KATALOG_MODELI[mid]["meta"]
+            _gguf(cel, {"block_count": meta["warstwy"], "embedding_length": meta["wymiar"],
+                        "attention.head_count": meta["glowy"], "attention.head_count_kv": meta["glowy_kv"],
+                        "attention.key_length": meta["wymiar_klucza"], "attention.value_length": meta["wymiar_wartosci"],
+                        "context_length": meta["okno_treningu"]}, arch="qwen3")
+
+    monkeypatch.setattr(LI.modele, "zainstaluj", fake_modele_zainstaluj)
+    monkeypatch.setattr(LI, "zatrzymaj_poprzedni_serwer", lambda *_a, **_k: None)
+    monkeypatch.setattr(LI.shutil, "which", lambda _n: None)
+    monkeypatch.setattr(LI, "_nadzorca_pilnuje_llamy", lambda _u: False)
+    monkeypatch.setattr(LI.local_ai, "wlacz", lambda _u, _a, **kw: {"restart": ("bez_zmian", ""), "lista": kw.get("lista")})
+
+    proby_startu: list[str] = []
+
+    class _FakeProc:
+        def poll(self):
+            return None
+
+    def fake_uruchom(u_, binarka_, sciezka_, baza_, kandydaci_, *, alias="", mmproj=None, limit_s=90.0):
+        proby_startu.append(alias)
+        if alias == "qwen3-4b":
+            raise LI.BladInstalacjiLokalnej("za_malo_pamieci", "Brak pamięci")
+        argv = LI.polecenie_serwera(binarka_, sciezka_, [*baza_, *kandydaci_[0]["flagi"]], alias=alias,
+                                    log_plik=LI.sciezka_logu_serwera(u_))
+        return _FakeProc(), argv, kandydaci_[0], {alias: {"context_length": kandydaci_[0]["kontekst"]}}
+
+    monkeypatch.setattr(LI, "uruchom_z_doborem_okna", fake_uruchom)
+    cpu78 = LI.Sprzet("linux", "x64", "linux-x64", 7.8, "brak")
+    w = LI.zainstaluj(u, REPO, sprzet=cpu78, domyslny=True, pasek=False, uruchom_serwer=True)
+    assert pobrane_modele == ["qwen3-4b", "qwen3-1-7b"]
+    assert proby_startu == ["qwen3-4b", "qwen3-1-7b"]
+    assert w["ok"] is True and w["model_id"] == "qwen3-1-7b" and w["kontekst"] >= LI.KONTEKST_MIN
+    assert "-fit" in w["argv"] and "--log-file" in w["argv"]
+    stan = LI.wczytaj_stan_uslugi(u)
+    assert stan["model_id"] == "qwen3-1-7b" and stan["log_plik"] == str(LI.sciezka_logu_serwera(u))
+
+
+# ----------------------------------------------------------------------------------------------- Zadanie A2 (Mac Metal)
+_MAC_LOG_OOM_START = (
+    "E ggml_metal_synchronize: error: command buffer 0 failed with status 5\n"
+    "E error: Insufficient Memory (00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)\n"
+    "load_model: initializing, n_slots = 1, n_ctx_slot = 262144\n"
+    "main: model loaded\n"
+)
+_MAC_LOG_BACKEND_ERROR = (
+    "E ggml_metal_graph_compute: backend is in error state from a previous command buffer failure - "
+    "recreate the backend to recover\n"
+    "decode: Compute error\n"
+)
+_MINICPM5_META = {
+    "architektura": "minicpm5_moe", "warstwy": 28, "wymiar": 2048, "glowy": 32,
+    "glowy_kv": 2, "wymiar_klucza": 128, "wymiar_wartosci": 128, "okno_treningu": 524288,
+}
+_MINICPM5_ROZMIAR = 5_872_810_240  # AtomicChat/MiniCPM5-15B-A2.5B-Uncensored-IQ3_XXS.gguf (5,47 GiB)
+
+
+def test_a2_budzet_apple_silicon_minicpm5_i_qwen3_8b(monkeypatch):
+    """Zadanie A2 pkt 2: limit GPU Apple Silicon to 2/3 RAM do 36 GB, 3/4 powyżej albo `iogpu.wired_limit_mb`;
+    zapas obliczeń rośnie z oknem i `-ub`. Dla MiniCPM5 IQ3_XXS i Qwen3 8B na M1 16 GB nie wybiera f16 na 262k."""
+    monkeypatch.setattr(LI, "_ram_gb", lambda _s: 16.0)
+    m1_dom = LI.wykryj_sprzet(system="macos", arch="arm64", wykonaj=lambda _cmd: (0, "0"))
+    assert m1_dom.gpu_typ == "apple" and m1_dom.vram_gb == 10.7 and m1_dom.wired_limit_mb == 0
+    assert abs(LI.limit_gpu_apple(16.0, 0) - (16.0 * 2.0 / 3.0)) < 1e-6
+    assert abs(LI.limit_gpu_apple(48.0, 0) - 36.0) < 1e-6
+
+    m1_wired = LI.wykryj_sprzet(system="macos", arch="arm64", wykonaj=lambda _cmd: (0, "12288"))
+    assert m1_wired.wired_limit_mb == 12288 and m1_wired.vram_gb == 12.0
+    assert LI.limit_gpu_apple(16.0, 12288) == 12.0
+
+    # zapas rośnie z oknem oraz z -ub
+    assert LI.zapas_obliczen_apple(65536, 512) < LI.zapas_obliczen_apple(131072, 512) < LI.zapas_obliczen_apple(262144, 512)
+    assert LI.zapas_obliczen_apple(262144, 512) < LI.zapas_obliczen_apple(262144, 1024)
+
+    # MiniCPM5-15B-A2.5B IQ3_XXS na M1 16 GB (10,67 GiB limit GPU, 5,47 GiB wag):
+    # przy -ub 512 odrzuca 262k f16 (7,00 GiB KV) i q8_0 (3,72 GiB KV), wybiera 262 144 z q4_0 (1,97 GiB KV)
+    k_mini = LI.kandydaci_okna(_MINICPM5_META, _MINICPM5_ROZMIAR, m1_dom, ub=512)
+    assert k_mini[0]["miesci_sie"] is True
+    assert (k_mini[0]["kontekst"], k_mini[0]["kv"]) == (262144, "q4_0")
+    assert all(not (x["kontekst"] == 262144 and x["kv"] in ("f16", "q8_0")) for x in k_mini)
+    assert "-ctk" in k_mini[0]["flagi"] and "q4_0" in k_mini[0]["flagi"]
+
+    # przy większym -ub 1024 bufor obliczeń rośnie i plan schodzi z 262k na 131 072 q8_0
+    k_mini_ub = LI.kandydaci_okna(_MINICPM5_META, _MINICPM5_ROZMIAR, m1_dom, ub=1024)
+    assert (k_mini_ub[0]["kontekst"], k_mini_ub[0]["kv"]) == (131072, "q8_0")
+
+    # Qwen3 8B Q4_K_M na M1 16 GB (4,68 GiB wag): odrzuca f16 (9,00 GiB) i q8_0 (4,78 GiB), wybiera 65 536 q4_0
+    q8 = LI.KATALOG_MODELI["qwen3-8b"]
+    k_q8 = LI.kandydaci_okna(q8["meta"], q8["rozmiar"], m1_dom, ub=512)
+    assert k_q8[0]["miesci_sie"] is True
+    assert (k_q8[0]["kontekst"], k_q8[0]["kv"]) == (LI.KONTEKST_MIN, "q4_0")
+    assert "--override-kv" in k_q8[0]["flagi"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="atrapa serwera to skrypt z #!")
+def test_a2_start_sprawdzony_prawdziwa_odpowiedzia_i_logiem_metal_oom(tmp_path):
+    """Zadanie A2 pkt 1: serwer, który odpowiada 200 na /health i /v1/models, ale loguje Metal Insufficient Memory
+    i zwraca `Compute error.` na POST /v1/chat/completions, zostaje zabity z kodem `za_malo_pamieci` i zastąpiony
+    lżejszym kandydatem; sukces dopiero po prawdziwej odpowiedzi."""
+    if not LI._port_wolny():
+        pytest.skip("port 8080 zajęty na maszynie testów")
+    u = _uklad(tmp_path)
+    proby_plik = tmp_path / "proby.jsonl"
+    serwer = tmp_path / "bin" / "llama-server"
+    serwer.parent.mkdir()
+    serwer.write_text(f"""#!{sys.executable}
+import json, pathlib, socketserver, sys
+from http.server import BaseHTTPRequestHandler
+a = sys.argv
+okno = int(a[a.index("-c") + 1])
+kv = a[a.index("-ctk") + 1] if "-ctk" in a else "f16"
+log_p = pathlib.Path(a[a.index("--log-file") + 1]) if "--log-file" in a else None
+zly = (okno >= 262144 and kv == "f16")
+if log_p is not None and zly:
+    with open(log_p, "a", encoding="utf-8") as f:
+        f.write({repr(_MAC_LOG_OOM_START)})
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        b = json.dumps({{"data": [{{"id": "MiniCPM5"}}]}}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(n).decode("utf-8")) if n > 0 else {{}}
+        with open({repr(str(proby_plik))}, "a", encoding="utf-8") as f:
+            f.write(json.dumps({{"okno": okno, "kv": kv, "body": body}}) + "\\n")
+        if zly:
+            if log_p is not None:
+                with open(log_p, "a", encoding="utf-8") as f:
+                    f.write({repr(_MAC_LOG_BACKEND_ERROR)})
+            b = json.dumps({{"error": {{"message": "Compute error.", "type": "server_error"}}}}).encode()
+            self.send_response(500); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+            return
+        b = json.dumps({{"choices": [{{"message": {{"role": "assistant", "content": "ok"}}}}]}}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *x): pass
+socketserver.TCPServer.allow_reuse_address = True
+socketserver.TCPServer((a[a.index("--host") + 1], int(a[a.index("--port") + 1])), H).serve_forever()
+""", encoding="utf-8")
+    serwer.chmod(0o755)
+    model = tmp_path / "MiniCPM5.gguf"
+    model.write_bytes(b"x")
+    kandydaci = [
+        {"kontekst": 262144, "kv": "f16", "flagi": ["-c", "262144"]},
+        {"kontekst": 262144, "kv": "q4_0", "flagi": ["-c", "262144", "-ctk", "q4_0", "-ctv", "q4_0"]},
+    ]
+    proc, argv, ustawienie, lista = LI.uruchom_z_doborem_okna(
+        u, serwer, model, ["-ngl", "99", "-fa", "on"], kandydaci, alias="MiniCPM5", limit_s=30, limit_proby_s=15,
+    )
+    try:
+        assert ustawienie["kv"] == "q4_0" and "-ctk" in argv and "q4_0" in argv and "MiniCPM5" in lista
+        proby = [json.loads(l) for l in proby_plik.read_text(encoding="utf-8").splitlines()]
+        assert len(proby) == 2
+        assert proby[0]["kv"] == "f16" and proby[1]["kv"] == "q4_0"
+        assert proby[0]["body"]["max_tokens"] == 1 and proby[0]["body"]["messages"][0]["content"] == "ok"
+    finally:
+        LI._zakoncz_proces(proc, 5)
+
+
+def test_a2_sprawdz_odpowiedz_wykrywa_oom_w_logu_mimo_http_200(tmp_path):
+    """Nawet gdyby POST /v1/chat/completions oddał 200, wpis Insufficient Memory z tego startu w logu = za_malo_pamieci."""
+    log_p = tmp_path / "llama.log"
+    log_p.write_text("stara linia\n", encoding="utf-8")
+    offset = log_p.stat().st_size
+
+    class _Ok200(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 0:
+                self.rfile.read(n)
+            with open(log_p, "a", encoding="utf-8") as f:
+                f.write(_MAC_LOG_OOM_START)
+            b = json.dumps({"choices": [{"message": {"role": "assistant", "content": "ok"}}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b)
+
+        def log_message(self, *_a):
+            pass
+
+    with socketserver.TCPServer(("127.0.0.1", 0), _Ok200) as srv:
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            with pytest.raises(LI.BladInstalacjiLokalnej) as exc:
+                LI.sprawdz_odpowiedz_serwera(f"http://127.0.0.1:{port}/v1", "MiniCPM5", timeout=5.0,
+                                             logi_od={log_p: offset})
+            assert exc.value.kod == "za_malo_pamieci"
+            assert "Insufficient Memory" in exc.value.komunikat or "command buffer" in exc.value.komunikat
+        finally:
+            srv.shutdown()
+
+
+def test_a2_samonaprawa_obniza_kandydata_z_limitem_10_min_i_nadzorca_llama(tmp_path, monkeypatch):
+    """Zadanie A2 pkt 3: samonaprawa obniża okno/KV w `<stan>/llama-server.json` (z prawdziwej konfiguracji Maca bez
+    kwantyzacji KV), pilnuje limitu raz na 10 min, a `nadzorca.usluga_llama` wykrywa błąd backendu z `<logi>/llama.log`."""
+    u = _uklad(tmp_path)
+    binarka = u.program / "narzedzia" / "llama-cpp" / "llama-server"
+    binarka.parent.mkdir(parents=True)
+    binarka.write_text("#!/bin/sh\n", encoding="utf-8")
+    gguf = u.dane / "models" / "hf" / "MiniCPM5-15B-A2.5B-Uncensored-IQ3_XXS.gguf"
+    _gguf(gguf, {
+        "block_count": 28, "embedding_length": 2048, "attention.head_count": 32, "attention.head_count_kv": 2,
+        "attention.key_length": 128, "attention.value_length": 128, "context_length": 524288,
+    }, arch="minicpm5_moe")
+    m1_16 = LI.Sprzet("macos", "arm64", "macos-arm64", 16.0, "apple", "Apple Silicon", 10.7)
+    monkeypatch.setattr(LI, "wykryj_sprzet", lambda **_k: m1_16)
+    monkeypatch.setattr(LI, "_rozmiar_modelu_z_argv", lambda _a: (gguf, _MINICPM5_ROZMIAR))
+
+    stare_argv = [
+        str(binarka), "--host", "127.0.0.1", "--port", "8080", "-m", str(gguf),
+        "--alias", "MiniCPM5-15B-A2.5B-Uncensored-GGUF", "-ngl", "99", "-fa", "on", "-np", "1",
+        "--jinja", "-c", "262144", "--metrics",
+    ]
+    LI.zapisz_stan_uslugi(u, {
+        "wlaczony": True, "argv": stare_argv, "binarka": str(binarka), "katalog": str(binarka.parent),
+        "nadzor": "nadzorca", "model_id": "MiniCPM5-15B-A2.5B-Uncensored-GGUF",
+        "nazwa": "MiniCPM5-15B-A2.5B-Uncensored-GGUF", "kontekst": 262144,
+    })
+
+    # 1. obniżenie z 262144 f16 -> 262144 q4_0 + dopisane -fit off i --log-file
+    z1 = LI.obniz_kandydata_w_stanie(u, powod="backend is in error state", sprzet=m1_16, teraz=1000.0)
+    assert z1 is not None and (z1["kontekst"], z1["kv"]) == (262144, "q4_0")
+    assert "-ctk" in z1["argv"] and "q4_0" in z1["argv"] and "--log-file" in z1["argv"]
+
+    # 2. ponowna próba przed upływem 10 min jest blokowana (brak pętli)
+    assert LI.obniz_kandydata_w_stanie(u, powod="Compute error", sprzet=m1_16, teraz=1300.0) is None
+
+    # 3. po 10 min kolejne obniżenie z 262144 q4_0 -> 131072 q8_0
+    z2 = LI.obniz_kandydata_w_stanie(u, powod="Compute error", sprzet=m1_16, teraz=1601.0)
+    assert z2 is not None and (z2["kontekst"], z2["kv"]) == (131072, "q8_0")
+
+    # 4. usługa `llama` nadzorcy: przygotuj + wpis `backend is in error state` w `<logi>/llama.log` -> samonaprawa
+    stan_przed = LI.wczytaj_stan_uslugi(u)
+    LI.zapisz_stan_uslugi(u, {**stan_przed, "ostatnia_samonaprawa_ts": 0.0})
+    usl = nadzorca.usluga_llama(u, {})
+    assert usl is not None and usl.samonaprawa is not None
+    usl.przygotuj()
+    u.logi.mkdir(parents=True, exist_ok=True)
+    with open(u.logi / "llama.log", "a", encoding="utf-8") as f:
+        f.write(_MAC_LOG_BACKEND_ERROR)
+    assert usl.gotowa() is False
+    powod = usl.samonaprawa()
+    assert powod is not None and "okno" in powod
+    stan_po = LI.wczytaj_stan_uslugi(u)
+    assert (stan_po["kontekst"], stan_po["kv"]) == (131072, "q4_0")
+    # druga samonaprawa od razu po pierwszej nie przechodzi
+    with open(u.logi / "llama.log", "a", encoding="utf-8") as f:
+        f.write(_MAC_LOG_BACKEND_ERROR)
+    assert usl.gotowa() is False
+    assert usl.samonaprawa() is None
+
+
+def test_a2_uruchom_zainstalowany_naprawia_serwer_z_compute_error_i_hf_spada_na_mniejsza_kwantyzacje(tmp_path, monkeypatch):
+    """Zadanie A2 pkt 1 i 3: `uruchom_zainstalowany` nie uznaje serwera z `Compute error.` za działający, tylko
+    obniża kandydata i weryfikuje start prawdziwą odpowiedzią; `zainstaluj --hf` przy `za_malo_pamieci` schodzi na
+    mniejszą kwantyzację z repozytorium i nigdy nie ogłasza sukcesu bez prawdziwej odpowiedzi."""
+    u = _uklad(tmp_path)
+    binarka = u.program / "narzedzia" / "llama-cpp" / "llama-server"
+    binarka.parent.mkdir(parents=True)
+    binarka.write_text("#!/bin/sh\n", encoding="utf-8")
+    gguf = u.dane / "models" / "hf" / "MiniCPM5-IQ3_XXS.gguf"
+    _gguf(gguf, {
+        "block_count": 28, "embedding_length": 2048, "attention.head_count": 32, "attention.head_count_kv": 2,
+        "attention.key_length": 128, "attention.value_length": 128, "context_length": 524288,
+    }, arch="minicpm5_moe")
+    m1_16 = LI.Sprzet("macos", "arm64", "macos-arm64", 16.0, "apple", "Apple Silicon", 10.7)
+    monkeypatch.setattr(LI, "wykryj_sprzet", lambda **_k: m1_16)
+    monkeypatch.setattr(LI, "_rozmiar_modelu_z_argv", lambda _a: (gguf, _MINICPM5_ROZMIAR))
+    monkeypatch.setattr(LI, "zatrzymaj_poprzedni_serwer", lambda *_a, **_k: None)
+    monkeypatch.setattr(LI, "_nadzorca_pilnuje_llamy", lambda _u: False)
+    monkeypatch.setattr(LI.shutil, "which", lambda _n: None)
+
+    LI.zapisz_stan_uslugi(u, {
+        "wlaczony": True, "binarka": str(binarka), "katalog": str(binarka.parent),
+        "argv": [str(binarka), "--host", "127.0.0.1", "--port", "8080", "-m", str(gguf), "-c", "262144"],
+        "model_id": "MiniCPM5", "nazwa": "MiniCPM5", "kontekst": 262144,
+    })
+
+    class _FakeProc:
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+        def wait(self, _t=None):
+            return 0
+
+    etapy_proby = []
+    monkeypatch.setattr(LI.local_ai, "modele", lambda _a, czas=1.5: {"MiniCPM5": {}})
+    monkeypatch.setattr(LI, "_uruchom_proces_w_tle", lambda *_a, **_k: _FakeProc())
+    monkeypatch.setattr(LI, "_czekaj_na_serwer", lambda *_a, **_k: {"MiniCPM5": {}})
+
+    def fake_probe(_adres, _model="", **_kw):
+        etapy_proby.append(LI.kv_z_argv(LI.wczytaj_stan_uslugi(u)["argv"]))
+        if len(etapy_proby) == 1:
+            raise LI.BladInstalacjiLokalnej("za_malo_pamieci", "Compute error.")
+        return {"choices": [{"message": {"role": "assistant", "content": "ok"}}]}
+
+    monkeypatch.setattr(LI, "sprawdz_odpowiedz_serwera", fake_probe)
+    w = LI.uruchom_zainstalowany(u, limit_s=5.0, limit_proby_s=5.0)
+    assert w["ok"] is True and w["juz_dzialal"] is False
+    assert etapy_proby == ["f16", "q4_0"]
+
+    # instalacja --hf bez wymuszonej kwantyzacji: spadek z większej kwantyzacji (Q6_K) na mniejszą (IQ3_XXS)
+    u2 = _uklad(tmp_path / "hf")
+    drzewo = [
+        _wpis_hf("MiniCPM5-IQ3_XXS.gguf", _MINICPM5_ROZMIAR, _SHA_A),
+        _wpis_hf("MiniCPM5-Q4_K_M.gguf", 9_301_334_272, _SHA_B),
+    ]
+    pobrane_kwanty = []
+
+    def fake_mod_inst(mid, m_wpis, baza, **_k):
+        pobrane_kwanty.append(m_wpis["pliki"][0]["cel"])
+        kat = LI.modele.katalog(baza, m_wpis)
+        kat.mkdir(parents=True, exist_ok=True)
+        for p in m_wpis["pliki"]:
+            _gguf(kat / p["cel"], {"block_count": 28, "embedding_length": 2048, "attention.head_count": 32,
+                                   "attention.head_count_kv": 2, "attention.key_length": 128,
+                                   "attention.value_length": 128, "context_length": 524288}, arch="minicpm5_moe")
+
+    monkeypatch.setattr(LI.pobieracz, "zainstaluj", lambda *_a, **_k: binarka.parent)
+    monkeypatch.setattr(LI.modele, "zainstaluj", fake_mod_inst)
+    monkeypatch.setattr(LI.local_ai, "wlacz", lambda _u, _a, **kw: {"restart": ("bez_zmian", ""), "lista": kw.get("lista")})
+    proby_hf = []
+
+    def fake_uruchom_hf(u_, bin_, sc_, baza_, kand_, *, alias="", mmproj=None, limit_s=90.0):
+        proby_hf.append(sc_.name)
+        if "Q4_K_M" in sc_.name:
+            raise LI.BladInstalacjiLokalnej("za_malo_pamieci", "Compute error.")
+        argv_ = LI.polecenie_serwera(bin_, sc_, [*baza_, *kand_[0]["flagi"]], alias=alias,
+                                     log_plik=LI.sciezka_logu_serwera(u_))
+        return _FakeProc(), argv_, kand_[0], {alias: {"context_length": kand_[0]["kontekst"]}}
+
+    monkeypatch.setattr(LI, "uruchom_z_doborem_okna", fake_uruchom_hf)
+    mac_duzy = LI.Sprzet("macos", "arm64", "macos-arm64", 16.0, "apple", "Apple Silicon", 12.0)
+    etapy_postepu = []
+    w2 = LI.zainstaluj(
+        u2, REPO, sprzet=mac_duzy, hf="AtomicChat/MiniCPM5-15B-A2.5B-Uncensored-GGUF",
+        pasek=False, uruchom_serwer=True, pobierz_json=lambda _u: drzewo,
+        postep=lambda ev: etapy_postepu.append(ev["etap"]),
+    )
+    assert pobrane_kwanty == ["MiniCPM5-Q4_K_M.gguf", "MiniCPM5-IQ3_XXS.gguf"]
+    assert proby_hf == ["MiniCPM5-Q4_K_M.gguf", "MiniCPM5-IQ3_XXS.gguf"]
+    assert w2["ok"] is True and w2["kwantyzacja"] == "IQ3_XXS" and "gotowe" in etapy_postepu

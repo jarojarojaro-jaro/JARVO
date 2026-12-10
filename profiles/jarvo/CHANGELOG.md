@@ -1,6 +1,12 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Start lokalnego `llama-server` weryfikuje prawdziwa odpowiedź (`POST /v1/chat/completions`, `max_tokens: 1`) i skan logu, więc błędy pamięci GPU (`Insufficient Memory`, `Compute error`) schodzą na lżejsze okno/KV, kwantyzację albo model.
+- Na Apple Silicon budżet liczy się z limitu GPU macOS (`iogpu.wired_limit_mb`, 2/3 RAM do 36 GB, 3/4 powyżej) i buforów obliczeń; serwer w błędzie backendu sam się naprawia raz na 10 min, a rozmowa i REACTOR pokazują błąd z przyciskiem „Uruchom model”.
+- Instalacja lokalnego modelu jednym kliknięciem dobiera model i kwantyzację pamięci KV (`f16`, `q8_0`, `q4_0` także na CPU z `-fa on` i `-fit off`) pod okno co najmniej 65 536 tokenów, a przy braku pamięci automatycznie przechodzi na mniejszy model katalogowy (`qwen3-1-7b`).
+- Każda tura rozmowy bez odpowiedzi pokazuje w wątku czytelny błąd z przyciskiem do Ustawienia › Model, a przy działającym modelu lokalnym i niezalogowanym głównym dostawcy rozmowa trafia automatycznie na model lokalny i zachowuje wybór domyślnego modelu lokalnego przy aktualizacjach.
+- Kolumna REACTOR działa także dla lokalnego serwera `llama-server` na Windows, macOS i Linuksie (z dziennika `--log-file` i `GET /slots`), pokazuje prawdziwy stan po zatrzymaniu serwera z przyciskiem jego uruchomienia i ukrywa nieobecne sekcje sprzętowe.
+- Podczas wczytywania długiego promptu przez model lokalny dymek pracy i pasek nad kompozytorem pokazują postęp czytania tokenów z `/reactor` (np. „Model czyta instrukcję: 12 400 z 46 700 tokenów”), także na wąskim oknie z ukrytą kolumną REACTOR.
 - Odpowiedź napisana innym silnikiem niż omp ma w nagłówku jego nazwę i model; blok powrotny dla omp mówi, które tury zatrzymano, i podaje czas lokalny; paczka przejęcia niesie też zasady z `~/.omp/agent/AGENTS.md`.
 - Silnik tury rozmowy na skrzynce omp wybiera komenda `/silnik [omp|grok|agy]` w panelu; Antigravity CLI (agy) jest trzecim silnikiem, z jedną turą naraz na konto.
 - Rozmowa na skrzynce omp może wykonać turę silnikiem Grok Build (`jarvo sesja <klucz> silnik grok`) i wrócić na omp: nowy silnik dostaje paczkę przejęcia, omp blok o turach zrobionych gdzie indziej, a oś rozmowy pokazuje wszystkie tury po kolei.

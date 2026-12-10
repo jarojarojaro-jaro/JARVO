@@ -705,3 +705,8 @@ zrodla:
     status: uzywane
     przejrzane: bc640142c66e1fdd12af0bd68f40445458f3869b
     notatka: "Apache-2.0: oficjalne Qwen3-4B-Q4_K_M.gguf (2,5 GB) dla mniejszych kart 4 GB VRAM albo samego CPU (8 GB+ RAM); suma oid LFS z API Hugging Face; dodatek na życzenie"
+  qwen3-1-7b-gguf:
+    repo: https://huggingface.co/unsloth/Qwen3-1.7B-GGUF
+    status: uzywane
+    przejrzane: d7f544eead698dbd1f15126ef60b45a1e1933222
+    notatka: "Apache-2.0: Qwen3-1.7B-Q4_K_M.gguf (1,1 GB) z repo unsloth dla komputerów z 6-7,5 GB RAM bez GPU i jako automatyczny zapas, gdy większy model nie zmieści się w pamięci; suma oid LFS z API Hugging Face; same wagi bez kodu; dodatek na życzenie"

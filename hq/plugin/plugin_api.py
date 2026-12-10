@@ -1879,9 +1879,10 @@ async def host_info():
 
 # --------------------------------------------------------------------------- REACTOR (Kernel i model Local AI)
 # Liczby monitora `reactor` z serwera GPU: reactor_api.py tam (KERNEL/monitor), tunel SSH Kernela tutaj
-# (reactor-tunel.service → 127.0.0.1:18797). Panel pyta w rozmowie Kernela i w rozmowie z modelem Local AI.
-# Brak tunelu albo serwer wyłączony = {"ok": false}.
+# (reactor-tunel.service → 127.0.0.1:18797). Gdy zdalny tunel nie odpowiada, odczyt daje lokalny `llama-server`
+# (reaktor_lokalny.py: dziennik `--log-file` + `GET /slots`, bez /proc). Brak obu = {"ok": false}.
 REACTOR_URL = os.environ.get("JARVO_REACTOR_URL", "http://127.0.0.1:18797/json")
+REAKTOR_LOKALNY = None
 
 
 @router.get("/reactor")
@@ -1893,6 +1894,9 @@ async def reactor():
             return Response(r.content, media_type="application/json", headers={"Cache-Control": "no-store"})
     except httpx.HTTPError:
         pass
+    if REAKTOR_LOKALNY is not None:
+        dane = await asyncio.to_thread(REAKTOR_LOKALNY.odczyt)
+        return JSONResponse(dane, headers={"Cache-Control": "no-store"})
     return {"ok": False}
 
 
@@ -2303,7 +2307,7 @@ roz = SimpleNamespace(hq_core=core, ochrona=ochrona)
 for _nazwa in ("agenci", "rozmowy", "czytnik", "kontekst", "wzmianki", "budzenia", "scalanie", "brama", "strumien",
                "przebiegi", "prace", "karty", "obserwator", "aplikacja", "podpowiedzi", "glos", "mozg", "tematy",
                "lustro", "omp_sesje", "czytnik_omp", "podagenci_omp", "rozmowcy", "raporty", "os_floty", "silnik",
-               "komendy", "klucze_omp", "lokalne"):
+               "komendy", "klucze_omp", "lokalne", "reaktor_lokalny"):
     setattr(roz, _nazwa, _load(f"jarvo_hq_{_nazwa}", f"{_nazwa}.py"))
 trasy_rozmow = _load("jarvo_hq_trasy_rozmow", "trasy_rozmow.py")
 trasy_aplikacji = _load("jarvo_hq_trasy_aplikacji", "trasy_aplikacji.py")
@@ -2356,6 +2360,10 @@ def _hello() -> dict:
 
 LOKALNE = roz.lokalne.Lokalne(zapisz_klucz=lambda k: (roz.mozg.ustaw_zmienna(HOME / ".env", roz.lokalne.KLUCZ_ENV, k),
                                                       _rozdaj_klucze(HOME)))
+_KORZEN_STANU = Path(os.environ["JARVO_ROOT"]) if os.environ.get("JARVO_ROOT") else HOME.parent
+REAKTOR_LOKALNY = roz.reaktor_lokalny.ReaktorLokalny(
+    stan_dir=_KORZEN_STANU / "stan", logi_dir=_KORZEN_STANU / "logi", lokalne=LOKALNE,
+)
 threading.Thread(target=LOKALNE.serwery, name="jarvo-lokalne", daemon=True).start()
 
 

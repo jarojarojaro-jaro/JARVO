@@ -360,6 +360,12 @@ _LOK_BRAK_MODELU_RE = re.compile(r"model[^.\n]{0,80}(?:not found|does not exist|
 _LOK_POLACZENIE_RE = re.compile(r"connection (?:error|refused|reset|aborted)|connecterror|apiconnectionerror|"
                                 r"failed to establish|max retries|errno 111|errno 61|10061|timed? ?out|timeout|"
                                 r"server disconnected|remoteprotocolerror|cannot connect|nie odpowiada", re.I)
+_LOK_PAMIEC_RE = re.compile(
+    r"compute error|backend is in error state|insufficient memory|"
+    r"kiogpucommandbuffercallbackerroroutofmemory|command buffer[^\n]*failed|"
+    r"failed to allocate|out of memory",
+    re.I,
+)
 
 
 def czy_lokalny(dostawca: str) -> bool:
@@ -389,6 +395,11 @@ def blad_serwera_lokalnego(surowy: str = "", dostawca: str = "local-ai", *, mode
         jaki, jaki_en = (f"modelu {model}", f"the model {model}") if model else ("tego modelu", "this model")
         pl = f"Serwer modelu{gdzie} nie ma {jaki}. Wybierz model z listy w Ustawienia › Model."
         en = f"The model server{gdzie_en} does not have {jaki_en}. Pick a model from the list in Settings › Model."
+    elif _LOK_PAMIEC_RE.search(tekst):
+        kod = "lokalny_pamiec"
+        pl = "Model na tym komputerze przestał liczyć (za mało pamięci karty). Uruchamiam go ponownie z mniejszym oknem."
+        en = ("The model on this computer stopped computing (not enough GPU memory). "
+              "Restarting it with a smaller context window.")
     elif not tekst.strip() or _LOK_POLACZENIE_RE.search(tekst):
         kod = "lokalny_serwer"
         pl = f"Serwer modelu na tym komputerze nie odpowiada{gdzie}. Uruchom go ponownie albo otwórz Ustawienia › Model."
@@ -452,9 +463,11 @@ def blad_uwierzytelnienia(surowy: str, powod: str | None = None, dostawca: str =
                                         glowny=True)
         if (p in ("auth_error", "credentials", "provider_error", "model_error", "timeout") or not tekst.strip()
                 or any(w.search(tekst) for w in (_BLAD_LOGOWANIA_RE, _LOK_OKNO_RE, _LOK_WCZYTUJE_RE,
-                                                 _LOK_BRAK_MODELU_RE, _LOK_POLACZENIE_RE))):
+                                                 _LOK_BRAK_MODELU_RE, _LOK_POLACZENIE_RE, _LOK_PAMIEC_RE))):
             return blad_serwera_lokalnego(tekst, dostawca, model=model, adres=adres)
         return None
+    if not str(dostawca or "").strip() and _LOK_PAMIEC_RE.search(tekst):
+        return blad_serwera_lokalnego(tekst, "local-ai", model=model, adres=adres)
     if p not in ("auth_error", "credentials") and not _BLAD_LOGOWANIA_RE.search(tekst):
         return None
     slug = str(dostawca or "").strip().lower()
@@ -644,6 +657,8 @@ class Rejestr:
                  sprawdz_dostawce: Callable[[str, str], dict | None] | None = None,
                  dostawca_profilu: Callable[[str], str] | None = None,
                  adres_lokalny: Callable[[], str] | None = None,
+                 model_lokalny: Callable[[], Mapping | None] | None = None,
+                 samonapraw_lokalny: Callable[[str], None] | None = None,
                  rozmiar_rozmowy: Callable[[str, list, Mapping | None], dict | None] | None = None):
         self.db, self.brama, self.hub = db, brama, hub
         self.czytnik, self.agenci, self.kontekst, self.scalanie, self.budzenia = czytnik, agenci, kontekst, scalanie, budzenia
@@ -658,6 +673,8 @@ class Rejestr:
         self.sprawdz_dostawce = sprawdz_dostawce
         self.dostawca_profilu = dostawca_profilu
         self.adres_lokalny = adres_lokalny          # adres podpiętego serwera na tym komputerze (local-ai.json)
+        self.model_lokalny = model_lokalny          # aktywny lokalny model (gdy główny dostawca nie jest zalogowany)
+        self.samonapraw_lokalny = samonapraw_lokalny  # restart z lżejszym oknem przy Compute error (limit 10 min)
         self.rozmiar_rozmowy = rozmiar_rozmowy      # (agent, rodowód sesji, wybór modelu) → {kontekst, okno} w tokenach
         self._sonda_stanu: dict[str, float] = {}
         self._dzienniki: dict[str, Dziennik] = {}
@@ -1433,18 +1450,27 @@ class Rejestr:
                 if (p.get("payload") or {}).get("model") != model:
                     p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model})
             # 8.12: gdy tura trafia na dostawcę bez logowania/klucza/serwera (np. konfiguracja zmieniona ręcznie),
-            # kończymy ją od razu jednym zdaniem zamiast wysyłać POST /v1/runs i wieszać w czeka_na_ture
+            # a podpięty serwer lokalny działa i użytkownik nie wybrał innego dostawcy wprost, kierujemy turę na
+            # model lokalny; bez działającego modelu lokalnego kończymy od razu jednym zdaniem z przyciskiem do Ustawień.
             if self.sprawdz_dostawce is not None and not p.get("cialo_sha"):
-                dost = str((model or {}).get("provider") or "").strip().lower()
+                dost_wybrany = str((model or {}).get("provider") or "").strip().lower()
+                dost = dost_wybrany
                 if not dost and self.dostawca_profilu is not None:
                     dost = str(await self._w_tle(self.dostawca_profilu, p["agent"]) or "").strip().lower()
                 if dost:
                     st_d = await self._w_tle(self.sprawdz_dostawce, p["agent"], dost)
                     if isinstance(st_d, Mapping) and st_d.get("dziala") is False:
-                        self._koniec(p, "blad", blad=(
-                            blad_serwera_lokalnego("", dost, **self._lokalny_kontekst(p)) if czy_lokalny(dost)
-                            else blad_braku_logowania(dost, str(st_d.get("sposob") or "oauth"))))
-                        return
+                        zast = None
+                        if not dost_wybrany and not czy_lokalny(dost) and self.model_lokalny is not None:
+                            zast = await self._w_tle(self.model_lokalny)
+                        if isinstance(zast, Mapping) and zast.get("provider") and zast.get("model"):
+                            model = {**(model or {}), "provider": str(zast["provider"]), "model": str(zast["model"])}
+                            p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model})
+                        else:
+                            self._koniec(p, "blad", blad=(
+                                blad_serwera_lokalnego("", dost, **self._lokalny_kontekst(p)) if czy_lokalny(dost)
+                                else blad_braku_logowania(dost, str(st_d.get("sposob") or "oauth"))))
+                            return
             c = self.cialo(sesja, wejscie, p.get("autor"), model, **({"instrukcje": CZAT} if payload.get("czat") else {}))
             sha = self.cialo_sha(c)
             if p.get("cialo_sha") and p["cialo_sha"] != sha:
@@ -2277,6 +2303,37 @@ class Rejestr:
         if isinstance(wynik, str) and wynik and (p.get("odlaczony") or not dz.tekst):
             dz.tekst = wynik[:TEKST_MAKS]
             dz.oczekuje = ""
+        # 10.12: tura zakończona `completed` bez żadnej odpowiedzi, kroków ani wpisu w state.db nie może zniknąć po cichu
+        # (świeża instalacja bez logowania albo pusty wynik dostawcy): pokazujemy błąd z przyciskiem do Ustawienia › Model.
+        if stan == "gotowe" and not dz.tekst.strip() and not dz.kroki and p.get("zrodlo") not in ("nadzor", "budzenie"):
+            jest_w_sesji = False
+            if p.get("user_msg_id") and self.czytnik is not None:
+                try:
+                    jest_w_sesji = bool(self.czytnik.odpowiedz_po(p["agent"], self._rodowod(p), int(p["user_msg_id"])))
+                except Exception:
+                    jest_w_sesji = False
+            if not jest_w_sesji:
+                surowy = self.utajnij(str(st.get("error") or ""))[:300]
+                powod = st.get("turn_exit_reason")
+                dost = self._dostawca_przebiegu(p)
+                b_auth = (blad_za_duzej_rozmowy(surowy, powod)
+                          or blad_uwierzytelnienia(surowy, powod, dost, **self._lokalny_kontekst(p)))
+                if b_auth is None and dost and self.sprawdz_dostawce is not None:
+                    try:
+                        st_d = self.sprawdz_dostawce(p["agent"], dost)
+                    except Exception:
+                        st_d = None
+                    if isinstance(st_d, Mapping) and st_d.get("dziala") is False:
+                        b_auth = (blad_serwera_lokalnego(surowy, dost, **self._lokalny_kontekst(p))
+                                  if czy_lokalny(dost)
+                                  else blad_braku_logowania(dost, str(st_d.get("sposob") or "oauth"), szczegoly=surowy))
+                stan = "blad"
+                blad = b_auth or {
+                    "kod": "pusta_odpowiedz",
+                    "komunikat": "Model nie zwrócił żadnej odpowiedzi. Sprawdź połączenie albo wybierz inny model w Ustawienia › Model.",
+                    "komunikat_en": "The model returned no reply. Check the connection or pick another model in Settings › Model.",
+                    **({"szczegoly": surowy} if surowy else {}),
+                }
         # Hermes dokłada `pending_steer` tylko, gdy coś zostało: brak pola przy statusie bramy = nic nie wróciło
         self._koniec(p, stan, blad=blad, pending=st.get("pending_steer") or "", uzycie=st.get("usage"))
 
@@ -2303,6 +2360,11 @@ class Rejestr:
         p = self._przejdz(p, stan, **pola)
         if p["stan"] != stan:
             return
+        if blad and blad.get("kod") == "lokalny_pamiec" and self.samonapraw_lokalny is not None:
+            try:
+                self.samonapraw_lokalny(str(blad.get("szczegoly") or "Compute error"))
+            except Exception:
+                pass
         if self.po_koncu is not None:
             try:
                 self.po_koncu(p, stan, dz.tekst if dz is not None else "")

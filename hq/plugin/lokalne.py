@@ -193,6 +193,7 @@ class Lokalne:
         self._plan_cache: dict | None = None
         self._plan_t = 0.0
         self._inst_zamek = threading.Lock()
+        self._naprawa_trwa = False
         self._instalacja: dict[str, Any] = {"trwa": False, "etap": "", "opis": "", "opis_en": "",
                                             "procent": 0, "pobrano": 0, "razem": 0,
                                             "predkosc_bps": 0, "eta_s": None,
@@ -260,6 +261,64 @@ class Lokalne:
         d = self.ustawienie()
         return {"serwery": self.serwery(), "dostepne": self.dostepne,
                 "podlaczony": str(d.get("adres") or "") if d.get("wlaczony") else ""}
+
+    def sprawdz_podlaczony(self) -> dict[str, dict]:
+        """Modele odpowiadającego podpiętego serwera `local-ai` (`<stan>/local-ai.json`), albo {} gdy wyłączony/nie odpowiada."""
+        d = self.ustawienie()
+        if not d.get("wlaczony"):
+            return {}
+        adres = str(d.get("adres") or "").strip()
+        if not adres:
+            return {}
+        try:
+            return sprawdz(adres, czas=1.5)
+        except Exception:
+            return {}
+
+    def uruchom(self) -> dict[str, Any]:
+        """Uruchamia zainstalowany lokalny serwer `llama-server` zapisany w `<stan>/llama-server.json`."""
+        mod, u, _app = self._modul_instalatora()
+        wynik = mod.uruchom_zainstalowany(u)
+        with self._zamek:
+            self._wynik = None
+        with self._inst_zamek:
+            self._plan_cache = None
+        return wynik
+
+    def samonapraw(self, powod: str = "") -> dict[str, Any] | None:
+        """Jednorazowa samonaprawa lokalnego serwera (obniża kandydata w `<stan>/llama-server.json` i restartuje;
+        limit raz na 10 min w `lokalny_instalator.samonapraw_serwer`)."""
+        if not self.dostepne:
+            return None
+        mod, u, _app = self._modul_instalatora()
+        wynik = mod.samonapraw_serwer(u, powod=powod)
+        if wynik is not None:
+            with self._zamek:
+                self._wynik = None
+            with self._inst_zamek:
+                self._plan_cache = None
+        return wynik
+
+    def samonapraw_w_tle(self, powod: str = "") -> bool:
+        """Uruchamia `samonapraw` w tle bez blokowania pętli silnika (najwyżej jedno zadanie naraz)."""
+        if not self.dostepne:
+            return False
+        with self._inst_zamek:
+            if self._naprawa_trwa:
+                return False
+            self._naprawa_trwa = True
+
+        def praca() -> None:
+            try:
+                self.samonapraw(powod)
+            except Exception:
+                pass
+            finally:
+                with self._inst_zamek:
+                    self._naprawa_trwa = False
+
+        threading.Thread(target=praca, name="jarvo-lokalne-naprawa", daemon=True).start()
+        return True
 
     # ------------------------------------------------------------------------------------------- podpięcie
     def podlacz(self, adres: str, klucz: str = "", *, domyslny: bool = False) -> dict:

@@ -84,28 +84,43 @@ class Sprzet:
     gpu_nazwa: str = ""
     vram_gb: float = 0.0
     sterownik: str = ""          # wersja sterownika NVIDIA (np. "572.60")
+    wired_limit_mb: int = 0      # macOS: sysctl iogpu.wired_limit_mb (0 = domyślny limit systemu)
 
     def slownik(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "system": self.system, "arch": self.arch, "platforma": self.platforma,
             "ram_gb": round(self.ram_gb, 1), "gpu_typ": self.gpu_typ,
             "gpu_nazwa": self.gpu_nazwa, "vram_gb": round(self.vram_gb, 1),
             "sterownik": self.sterownik,
         }
+        if self.wired_limit_mb > 0:
+            out["wired_limit_mb"] = int(self.wired_limit_mb)
+        return out
 
 
 # Jarvo (Hermes) odrzuca model z oknem poniżej 64 000 tokenów (agent/agent_init.py MINIMUM_CONTEXT_LENGTH), więc
 # każdy model startuje z oknem co najmniej KONTEKST_MIN, a gdy pamięć pozwala, z większym (kandydaci_okna).
 KONTEKST_MIN = 65536
 LIMIT_STOPU_SERWERA = 20.0     # s: llama-server zwalnia pamięć przy zatrzymaniu
+LIMIT_PROBY_ODPOWIEDZI_S = 60.0  # s: próbne `POST /v1/chat/completions` (max_tokens=1, „ok”), bezpieczne dla CPU
+COOLDOWN_SAMONAPRAWY_S = 600.0   # s: samonaprawa serwera najwyżej raz na 10 min
 OKNA = (262144, 131072, KONTEKST_MIN)
-# typ pamięci KV → udział rozmiaru f16, od najlepszego. Skwantowana pamięć KV tylko dla modelu w całości na karcie
-# (albo Apple Silicon): na CPU jest wielokrotnie wolniejsza (9.12, 4 vCPU, Qwen3 0.6B: f16 138 t/s wczytywania
-# promptu 15,5 tys. tokenów, q4_0 27 t/s przy 3,9 tys., q8_0 bez odpowiedzi w 240 s).
+# typ pamięci KV → udział rozmiaru f16, od najlepszego. Z `-fa on` llama.cpp obsługuje kwantyzację KV także na CPU:
+# gdy f16 mieści się w pamięci, wygrywa; gdy RAM jest ciasny (np. 8 GB bez GPU), q8_0/q4_0 pozwala zmieścić okno 65 536.
 _TYPY_KV = (("f16", 1.0), ("q8_0", 8.5 / 16), ("q4_0", 4.5 / 16))
+_RANGA_KV = {"f16": 2, "q8_0": 1, "q4_0": 0}
+_UDZIAL_KV = dict(_TYPY_KV)
 _FLAGI_OKNA = {"-c": 1, "-ctk": 1, "-ctv": 1, "-nkvo": 0, "--override-kv": 1}     # flaga → ile wartości po niej
+# błędy braku pamięci / zepsutego backendu w logu `llama-server` (Metal/CUDA/Vulkan/CPU) i w odpowiedzi HTTP
+_BLAD_PAMIECI_LOG_RE = re.compile(
+    r"insufficient memory|kiogpucommandbuffercallbackerroroutofmemory|command buffer[^\n]*failed|"
+    r"backend is in error state|compute error|failed to allocate|out of memory",
+    re.I,
+)
+_BEZ_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-# Parametry modeli lokalnych (klucz = nazwa w `vendor/natywne.yaml` sekcji `modele`)
+# Parametry modeli lokalnych (klucz = nazwa w `vendor/natywne.yaml` sekcji `modele`), od największego do najmniejszego
+_KOLEJNOSC_MODELI = ("qwen4-35b-a3b", "qwen3-8b", "qwen3-4b", "qwen3-1-7b")
 KATALOG_MODELI: dict[str, dict[str, Any]] = {
     "qwen4-35b-a3b": {
         "nazwa": "Qwen4 35B",
@@ -124,6 +139,9 @@ KATALOG_MODELI: dict[str, dict[str, Any]] = {
         "min_vram_gb": 6.0,
         "min_ram_gb": 12.0,
         "min_apple_ram_gb": 16.0,
+        "rozmiar": 5027783488,
+        "meta": {"architektura": "qwen3", "warstwy": 36, "wymiar": 4096, "glowy": 32, "glowy_kv": 8,
+                 "wymiar_klucza": 128, "wymiar_wartosci": 128, "okno_treningu": 40960},
     },
     "qwen3-4b": {
         "nazwa": "Qwen3 4B",
@@ -131,8 +149,23 @@ KATALOG_MODELI: dict[str, dict[str, Any]] = {
         "glowny_plik": "Qwen3-4B-Q4_K_M.gguf",
         "kontekst": KONTEKST_MIN,
         "min_vram_gb": 4.0,
-        "min_ram_gb": 8.0,
+        "min_ram_gb": 7.8,
         "min_apple_ram_gb": 8.0,
+        "rozmiar": 2497280256,
+        "meta": {"architektura": "qwen3", "warstwy": 36, "wymiar": 2560, "glowy": 32, "glowy_kv": 8,
+                 "wymiar_klucza": 128, "wymiar_wartosci": 128, "okno_treningu": 40960},
+    },
+    "qwen3-1-7b": {
+        "nazwa": "Qwen3 1.7B",
+        "nazwa_pelna": "Qwen3 1.7B (Q4_K_M)",
+        "glowny_plik": "Qwen3-1.7B-Q4_K_M.gguf",
+        "kontekst": KONTEKST_MIN,
+        "min_vram_gb": 2.5,
+        "min_ram_gb": 5.5,
+        "min_apple_ram_gb": 6.0,
+        "rozmiar": 1107409472,
+        "meta": {"architektura": "qwen3", "warstwy": 28, "wymiar": 2048, "glowy": 16, "glowy_kv": 8,
+                 "wymiar_klucza": 128, "wymiar_wartosci": 128, "okno_treningu": 40960},
     },
 }
 
@@ -240,6 +273,49 @@ def _wykryj_inne_gpu(system: str, wykonaj: Callable[[list[str]], tuple[int, str]
     return None
 
 
+def _apple_wired_limit_mb(wykonaj: Callable[[list[str]], tuple[int, str]]) -> int:
+    """macOS: `sysctl -n iogpu.wired_limit_mb` w MiB (0 = domyślny limit systemu)."""
+    kod, wyj = wykonaj(["sysctl", "-n", "iogpu.wired_limit_mb"])
+    if kod == 0 and wyj.strip().isdigit():
+        val = int(wyj.strip())
+        if val > 0:
+            return val
+    return 0
+
+
+def limit_gpu_apple(ram_gb: float, wired_limit_mb: int = 0) -> float:
+    """Limit pamięci GPU Metal na Apple Silicon (GiB): `iogpu.wired_limit_mb`, gdy ustawione (> 0), inaczej
+    domyślny limit `recommendedMaxWorkingSetSize` systemu macOS (2/3 RAM dla maszyn do 36 GB, 3/4 powyżej)."""
+    if wired_limit_mb > 0:
+        return wired_limit_mb / 1024.0
+    if ram_gb <= 0:
+        return 0.0
+    return ram_gb * (2.0 / 3.0 if ram_gb <= 36.0 else 0.75)
+
+
+def zapas_obliczen_apple(okno: int, ub: int = 512) -> float:
+    """Zapas na bufory obliczeń Metal i narzut systemu macOS (GiB), rosnący z oknem kontekstu i `-ub`:
+    1,0 GiB (runtime Metal, FFN/MoE, logity, zapas na kompozytor macOS) + 0,5 * (ub / 512) GiB (bufory aktywacji
+    wsadu fizycznego `-ub`) + okno * ub * 5 B / 2^30 (maska KQ f16 2 B + bufory robocze FlashAttention i wyrównanie)."""
+    ub_eff = max(64, int(ub or 512))
+    return 1.0 + 0.5 * (ub_eff / 512.0) + (max(0, int(okno)) * ub_eff * 5.0) / (1024 ** 3)
+
+
+def ub_z_argv(parametry: list[str], domyslne: int = 512) -> int:
+    """Rozmiar wsadu fizycznego `-ub` / `--ubatch-size` z flag `llama-server` (domyślnie 512)."""
+    for flaga in ("-ub", "--ubatch-size"):
+        if flaga in parametry:
+            idx = parametry.index(flaga)
+            if idx + 1 < len(parametry):
+                try:
+                    val = int(parametry[idx + 1])
+                    if val > 0:
+                        return val
+                except ValueError:
+                    pass
+    return domyslne
+
+
 def wykryj_sprzet(*, system: str | None = None, arch: str | None = None,
                   wykonaj: Callable[[list[str]], tuple[int, str]] | None = None) -> Sprzet:
     """Wykrywa system, architekturę, RAM i kartę graficzną."""
@@ -251,7 +327,10 @@ def wykryj_sprzet(*, system: str | None = None, arch: str | None = None,
     fn = wykonaj or _wykonaj_cicho
 
     if sys_s == "macos" and arch_s == "arm64":
-        return Sprzet(sys_s, arch_s, plat, ram, "apple", "Apple Silicon", round(ram * 0.75, 1))
+        wired_mb = _apple_wired_limit_mb(fn)
+        limit_gb = limit_gpu_apple(ram, wired_mb)
+        return Sprzet(sys_s, arch_s, plat, ram, "apple", "Apple Silicon", round(limit_gb, 1),
+                      wired_limit_mb=wired_mb)
 
     nv = _wykryj_nvidia(fn)
     if nv is not None:
@@ -339,14 +418,39 @@ def parametry_modelu(model_id: str, sprzet: Sprzet) -> list[str]:
     if model_id == "qwen3-8b":
         return ["-ngl", "99", "-fa", "on", "-np", "1", "--jinja",
                 "--temp", "0.6", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0"]
-    # qwen3-4b (mała karta 4 GB albo CPU)
-    ngl = "99" if (sprzet.gpu_typ != "brak" and sprzet.vram_gb >= 3.5) else "0"
+    # qwen3-4b i qwen3-1-7b (mała karta albo CPU)
+    prog_vram = 2.0 if model_id == "qwen3-1-7b" else 3.5
+    ngl = "99" if (sprzet.gpu_typ != "brak" and sprzet.vram_gb >= prog_vram) else "0"
     return ["-ngl", ngl, "-fa", "on", "-np", "1", "--jinja",
             "--temp", "0.6", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0"]
 
 
+def _model_miesci_sie(model_id: str, sprzet: Sprzet) -> bool:
+    """Czy model z katalogu mieści się na wykrytym sprzęcie z oknem co najmniej KONTEKST_MIN według `kandydaci_okna`."""
+    m = KATALOG_MODELI.get(model_id)
+    if not m:
+        return False
+    if model_id == "qwen4-35b-a3b":
+        if sprzet.gpu_typ == "apple":
+            return sprzet.ram_gb >= 46.0
+        return sprzet.gpu_typ != "brak" and sprzet.vram_gb >= 11.0 and sprzet.ram_gb >= 30.0
+    meta = m.get("meta")
+    rozmiar = int(m.get("rozmiar") or 0)
+    if meta and rozmiar > 0:
+        return bool(kandydaci_okna(meta, rozmiar, sprzet)[0]["miesci_sie"])
+    return sprzet.ram_gb >= float(m.get("min_ram_gb") or 8.0)
+
+
+def _mniejsze_modele(model_id: str) -> list[str]:
+    """Mniejsze modele katalogowe po `model_id` (w kolejności od największego do najmniejszego)."""
+    if model_id not in _KOLEJNOSC_MODELI:
+        return []
+    return list(_KOLEJNOSC_MODELI[_KOLEJNOSC_MODELI.index(model_id) + 1:])
+
+
 def dobierz_model(sprzet: Sprzet, wymuszony: str = "") -> str | None:
-    """Identyfikator modelu z `KATALOG_MODELI` albo None, gdy sprzęt jest za słaby."""
+    """Identyfikator modelu z `KATALOG_MODELI` albo None, gdy sprzęt jest za słaby. Wybrany model ma gwarantowane
+    dopasowanie okna `KONTEKST_MIN` według tego samego szacunku pamięci, którego używa `kandydaci_okna`."""
     if wymuszony:
         if wymuszony not in KATALOG_MODELI:
             raise BladInstalacjiLokalnej("nieznany_model",
@@ -356,20 +460,20 @@ def dobierz_model(sprzet: Sprzet, wymuszony: str = "") -> str | None:
         # pliki Qwen4 35B mają 28 GB, a Metal daje karcie ok. 3/4 pamięci wspólnej: mieści się dopiero od 48 GB
         if sprzet.ram_gb >= 46.0:
             return "qwen4-35b-a3b"
-        if sprzet.ram_gb >= 15.0:
-            return "qwen3-8b"
-        if sprzet.ram_gb >= 7.5:
-            return "qwen3-4b"
-        return None
-    if sprzet.gpu_typ != "brak":
+        kolejnosc = ("qwen3-8b", "qwen3-4b", "qwen3-1-7b") if sprzet.ram_gb >= 15.0 else ("qwen3-4b", "qwen3-1-7b")
+    elif sprzet.gpu_typ != "brak":
         if sprzet.vram_gb >= 11.0 and sprzet.ram_gb >= 30.0:
             return "qwen4-35b-a3b"
         if sprzet.vram_gb >= 5.5 and sprzet.ram_gb >= 11.0:
-            return "qwen3-8b"
-        if sprzet.vram_gb >= 3.5 and sprzet.ram_gb >= 7.5:
-            return "qwen3-4b"
-    if sprzet.ram_gb >= 7.5:
-        return "qwen3-4b"
+            kolejnosc = ("qwen3-8b", "qwen3-4b", "qwen3-1-7b")
+        else:
+            kolejnosc = ("qwen3-4b", "qwen3-1-7b")
+    else:
+        kolejnosc = ("qwen3-4b", "qwen3-1-7b")
+
+    for mid in kolejnosc:
+        if _model_miesci_sie(mid, sprzet):
+            return mid
     return None
 
 
@@ -893,8 +997,15 @@ def parametry_ogolne(rozmiar_bajty: int, sprzet: Sprzet, *, moe: bool = False) -
 
 
 _GGUF_SKALARY = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
-_GGUF_POLA = {"block_count": "warstwy", "embedding_length": "wymiar", "attention.head_count": "glowy",
-              "attention.head_count_kv": "glowy_kv", "context_length": "okno_treningu"}
+_GGUF_POLA = {
+    "block_count": "warstwy",
+    "embedding_length": "wymiar",
+    "attention.head_count": "glowy",
+    "attention.head_count_kv": "glowy_kv",
+    "attention.key_length": "wymiar_klucza",
+    "attention.value_length": "wymiar_wartosci",
+    "context_length": "okno_treningu",
+}
 
 
 def metadane_gguf(sciezka: Path | str) -> dict[str, Any]:
@@ -958,36 +1069,56 @@ def metadane_gguf(sciezka: Path | str) -> dict[str, Any]:
 
 def pamiec_kv_gib(meta: dict[str, Any], kontekst: int, udzial: float, rozm_gib: float) -> float:
     """Pamięć KV (klucze i wartości wszystkich warstw) dla okna `kontekst`, w GiB; `udzial` to rozmiar typu KV względem
-    f16. Bez liczb z nagłówka szacunek z rozmiaru pliku."""
+    f16. Korzysta z `attention.key_length` i `attention.value_length` z GGUF (w Qwen3 4B wymiar głowy to 128, nie
+    `embedding_length // head_count = 80`); bez tych pól spada do `wymiar // glowy`, a bez nagłówka do szacunku."""
     w, d, g = meta.get("warstwy"), meta.get("wymiar"), meta.get("glowy")
-    if w and d and g:
-        na_token = 2 * w * (d // g) * (meta.get("glowy_kv") or g) * 2
+    wk, wv = meta.get("wymiar_klucza"), meta.get("wymiar_wartosci")
+    if w and (wk or wv or (d and g)):
+        domyslny = (d // g) if (d and g) else (wk or wv)
+        dk = wk or domyslny
+        dv = wv or dk
+        glowy_kv = meta.get("glowy_kv") or g or 1
+        na_token = w * (dk + dv) * glowy_kv * 2
     else:
         na_token = (50 + 20 * rozm_gib) * 1024
     return na_token * kontekst * udzial / 1024 ** 3
 
 
-def kandydaci_okna(meta: dict[str, Any], rozmiar_bajty: int, sprzet: Sprzet) -> list[dict[str, Any]]:
+def kandydaci_okna(meta: dict[str, Any], rozmiar_bajty: int, sprzet: Sprzet, *, ub: int = 512) -> list[dict[str, Any]]:
     """Ustawienia okna do prób, od najlepszego: [{kontekst, kv, flagi, pamiec_gib, miesci_sie}]. Pierwsze to największe
     okno, które według szacunku mieści się w pamięci obok modelu (okno nie większe niż to, na którym model trenowano,
-    i nie mniejsze niż KONTEKST_MIN), z najlepszą pamięcią KV, jaka się przy nim mieści (f16, potem q8_0 i q4_0; poza
-    kartą tylko f16); kolejne są lżejsze, na wypadek gdy serwer nie wstanie. Na karcie z modelem w całości w VRAM
-    ostatnia deska to pamięć KV w RAM (`-nkvo`). Model trenowany na oknie poniżej
-    KONTEKST_MIN dostaje `--override-kv <architektura>.context_length`, bo serwer przycina okno do liczby z pliku."""
+    i nie mniejsze niż KONTEKST_MIN), z najlepszą pamięcią KV, jaka się przy nim mieści (f16, potem q8_0 i q4_0,
+    z `-fa on` także na CPU); kolejne są lżejsze, na wypadek gdy serwer nie wstanie. Na Apple Silicon budżet liczy się
+    z limitu GPU Metal (`iogpu.wired_limit_mb`, albo 2/3 RAM do 36 GB i 3/4 powyżej) minus wagi minus bufory obliczeń
+    rosnące z oknem i `-ub`. Na karcie z modelem w całości w VRAM ostatnia deska to pamięć KV w RAM (`-nkvo`). Model
+    trenowany na oknie poniżej KONTEKST_MIN dostaje `--override-kv <architektura>.context_length`."""
     rozm_gib = rozmiar_bajty / (1024 ** 3)
     w_ram = 0.0                                              # budżet na KV w RAM, gdy model siedzi cały na karcie
-    typy = _TYPY_KV[:1]                                      # poza kartą tylko f16
+    typy = _TYPY_KV
+    apple_limit = 0.0
     if sprzet.gpu_typ == "apple":
-        budzet = (sprzet.vram_gb if sprzet.vram_gb > 0 else sprzet.ram_gb * 0.75) - rozm_gib - 1.0
-        typy = _TYPY_KV
+        apple_limit = limit_gpu_apple(sprzet.ram_gb, sprzet.wired_limit_mb)
+        if apple_limit <= 0 and sprzet.vram_gb > 0:
+            apple_limit = sprzet.vram_gb
+        staly_zapas = 0.0
+        staly_budzet = 0.0
     elif sprzet.gpu_typ != "brak" and sprzet.vram_gb >= 1.0 and rozm_gib <= sprzet.vram_gb * 0.90:
-        budzet = sprzet.vram_gb - rozm_gib - 0.6
+        staly_zapas = 0.6
+        staly_budzet = sprzet.vram_gb - rozm_gib - staly_zapas
         w_ram = sprzet.ram_gb * 0.60 - 1.0
-        typy = _TYPY_KV
     elif sprzet.gpu_typ != "brak" and sprzet.vram_gb >= 1.0:
-        budzet = sprzet.vram_gb + sprzet.ram_gb * 0.65 - rozm_gib - 1.0
+        staly_zapas = 1.0
+        staly_budzet = sprzet.vram_gb + sprzet.ram_gb * 0.65 - rozm_gib - staly_zapas
     else:
-        budzet = sprzet.ram_gb * 0.70 - rozm_gib - 0.5
+        staly_zapas = 0.5
+        staly_budzet = sprzet.ram_gb * 0.70 - rozm_gib - staly_zapas
+
+    def budzet_dla(okno: int) -> tuple[float, float]:
+        if sprzet.gpu_typ == "apple":
+            zapas = zapas_obliczen_apple(okno, ub)
+            return apple_limit - rozm_gib - zapas, zapas
+        return staly_budzet, staly_zapas
+
     sufit = max(meta.get("okno_treningu") or KONTEKST_MIN, KONTEKST_MIN)
     okna = sorted({min(o, sufit) for o in OKNA}, reverse=True)
 
@@ -995,18 +1126,27 @@ def kandydaci_okna(meta: dict[str, Any], rozmiar_bajty: int, sprzet: Sprzet) -> 
         # model trenowany na mniejszym oknie: serwer przycina okno do liczby z pliku, więc dostaje ją nadpisaną
         szersze = (["--override-kv", f"{meta['architektura']}.context_length=int:{okno}"]
                    if meta.get("architektura") and 0 < (meta.get("okno_treningu") or 0) < okno else [])
+        _b, zapas = budzet_dla(okno)
         return {"kontekst": okno, "kv": kv, "pamiec_gib": round(pamiec_kv_gib(meta, okno, udzial, rozm_gib), 2),
-                "miesci_sie": miesci,
+                "zapas_gib": round(zapas, 2), "miesci_sie": miesci,
                 "flagi": ["-c", str(okno), *(["-ctk", kv, "-ctv", kv] if kv != "f16" else []), *szersze,
                           *(["-nkvo"] if nkvo else [])]}
 
     # największe okno najpierw, w nim najlepsza pamięć KV; próbujemy tylko ustawień mieszczących się w pamięci
-    lista = [w for w in (wpis(okno, kv, udzial) for okno in okna for kv, udzial in typy) if w["pamiec_gib"] <= budzet]
+    lista = [
+        wpis(okno, kv, udzial)
+        for okno in okna
+        for kv, udzial in typy
+        if round(pamiec_kv_gib(meta, okno, udzial, rozm_gib), 2) <= budzet_dla(okno)[0]
+    ]
     najmniejsze = wpis(okna[-1], *typy[-1])
-    if not lista and w_ram > 0 and najmniejsze["pamiec_gib"] <= budzet + 0.3:     # na styk: próba na karcie
+    budzet_min, _ = budzet_dla(okna[-1])
+    if not lista and w_ram > 0 and najmniejsze["pamiec_gib"] <= budzet_min + 0.3:     # na styk: próba na karcie
         lista = [najmniejsze]
-    if w_ram > 0 and pamiec_kv_gib(meta, okna[-1], 1.0, rozm_gib) <= w_ram:
-        lista.append(wpis(okna[-1], "f16", 1.0, nkvo=True))
+    if w_ram > 0:
+        for kv, udzial in _TYPY_KV:
+            if round(pamiec_kv_gib(meta, okna[-1], udzial, rozm_gib), 2) <= w_ram:
+                lista.append(wpis(okna[-1], kv, udzial, nkvo=True))
     if not lista:
         lista = [{**najmniejsze, "miesci_sie": False}]
     return lista
@@ -1018,6 +1158,14 @@ def okno_z_argv(argv: list[str]) -> int:
         return int(argv[argv.index("-c") + 1])
     except (ValueError, IndexError):
         return 0
+
+
+def kv_z_argv(argv: list[str]) -> str:
+    """Typ pamięci KV z polecenia `llama-server` (`-ctk <typ>`); bez flagi domyślnie `f16`."""
+    try:
+        return str(argv[argv.index("-ctk") + 1]).strip().lower()
+    except (ValueError, IndexError):
+        return "f16"
 
 
 def bez_flag_okna(parametry: list[str]) -> list[str]:
@@ -1187,15 +1335,28 @@ def _znajdz_binarke_w(katalog: Path) -> Path | None:
     return None
 
 
+def sciezka_logu_serwera(u: Uklad) -> Path:
+    """Stała ścieżka dziennika `llama-server` (dla diagnostyki i lokalnego REACTOR-a na każdym systemie)."""
+    return u.stan / "logs" / "llama-server.log"
+
+
 def polecenie_serwera(binarka: Path | str, sciezka_modelu: Path | str, parametry: list[str],
                       *, host: str = HOST, port: int = PORT, alias: str = "",
-                      mmproj: Path | str | None = None) -> list[str]:
+                      mmproj: Path | str | None = None,
+                      log_plik: Path | str | None = None) -> list[str]:
     """Pełne polecenie uruchomienia `llama-server` zawsze z jawnym `--host 127.0.0.1 --port 8080`; `--alias` daje
-    w `/v1/models` krótką nazwę modelu zamiast pełnej ścieżki pliku, `--mmproj` podpina projektor wizji, a `--metrics`
-    włącza liczniki prędkości serwera."""
+    w `/v1/models` krótką nazwę modelu zamiast pełnej ścieżki pliku, `--mmproj` podpina projektor wizji, `--metrics`
+    włącza liczniki prędkości serwera, `-fit off` wyłącza autokorektę okna w llama.cpp (sama dobieramy okno i KV
+    i nie pozwalamy serwerowi przyciąć `-c` poniżej KONTEKST_MIN), a `--log-file` kieruje dziennik postępu
+    wczytywania promptu do jednego pliku niezależnie od tego, czy usługę uruchamia systemd, nadzorca czy instalator."""
+    dodatki: list[str] = []
+    if "-fit" not in parametry and "--fit" not in parametry:
+        dodatki += ["-fit", "off"]
+    if log_plik and "--log-file" not in parametry:
+        dodatki += ["--log-file", str(log_plik)]
     return [str(binarka), "--host", host, "--port", str(port), "-m", str(sciezka_modelu),
             *(["--mmproj", str(mmproj)] if mmproj else []),
-            *(["--alias", alias] if alias else []), "--metrics", *parametry]
+            *(["--alias", alias] if alias else []), "--metrics", *dodatki, *parametry]
 
 
 def blad_inteligentnej_kontroli(kod: int | None = None, tekst: str = "", exc: BaseException | None = None) -> bool:
@@ -1287,7 +1448,9 @@ def _uruchom_proces_w_tle(u: Uklad, argv: list[str], katalog: Path) -> subproces
     """Uruchamia `llama-server` w tle (Windows bez okna konsoli, POSIX w nowej sesji), dziennik w `<stan>/logs`."""
     logi = u.stan / "logs"
     logi.mkdir(parents=True, exist_ok=True)
-    log_plik = open(logi / "llama-server.log", "ab")
+    # gdy polecenie samo ma `--log-file`, stdout/stderr kierujemy do osobnego pliku błędów startu, bez dublowania linii
+    nazwa_logu = "llama-server.err.log" if "--log-file" in argv else "llama-server.log"
+    log_plik = open(logi / nazwa_logu, "ab")
     env = dict(os.environ)
     if sys.platform.startswith("linux"):
         env["LD_LIBRARY_PATH"] = str(katalog) + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
@@ -1424,21 +1587,213 @@ def limit_startu_s(rozmiar_bajty: int) -> float:
     return 90.0 + 15.0 * rozmiar_bajty / (1024 ** 3)
 
 
+def wykryj_blad_pamieci_w_tekscie(tekst: str) -> str:
+    """Pierwsza linia błędu pamięci albo uszkodzonego backendu GPU w tekście/logu `llama-server`, albo pusty napis."""
+    for linia in str(tekst or "").splitlines():
+        if _BLAD_PAMIECI_LOG_RE.search(linia):
+            return " ".join(linia.split())[:200]
+    return ""
+
+
+def _rozmiar_pliku(sciezka: Path | None) -> int:
+    if sciezka is None:
+        return 0
+    try:
+        return sciezka.stat().st_size
+    except OSError:
+        return 0
+
+
+def _czytaj_log_od(sciezka: Path | None, offset: int = 0, maks_bajtow: int = 512 * 1024) -> str:
+    if sciezka is None:
+        return ""
+    try:
+        st = sciezka.stat()
+    except OSError:
+        return ""
+    start = offset if 0 <= offset <= st.st_size else max(0, st.st_size - maks_bajtow)
+    if st.st_size - start > maks_bajtow:
+        start = st.st_size - maks_bajtow
+    if st.st_size <= start:
+        return ""
+    try:
+        with open(sciezka, "rb") as f:
+            f.seek(start)
+            return f.read(maks_bajtow).decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def migawka_logow_serwera(u: Uklad, log_plik: Path | None = None) -> dict[Path, int]:
+    """Bieżące pozycje bajtowe plików dziennika `llama-server` (przed startem) do wykrycia błędów od tego startu."""
+    kandydaci = [log_plik, sciezka_logu_serwera(u), u.stan / "logs" / "llama-server.err.log", u.logi / "llama.log"]
+    wynik: dict[Path, int] = {}
+    for p in kandydaci:
+        if p is not None and p not in wynik:
+            wynik[p] = _rozmiar_pliku(p)
+    return wynik
+
+
+def blad_pamieci_w_logach(logi_od: dict[Path, int] | None) -> str:
+    """Sprawdza wszystkie dzienniki serwera od zapisanej pozycji startu; zwraca linię błędu albo pusty napis."""
+    if not logi_od:
+        return ""
+    for sciezka, offset in logi_od.items():
+        znal = wykryj_blad_pamieci_w_tekscie(_czytaj_log_od(sciezka, offset))
+        if znal:
+            return znal
+    return ""
+
+
+def _blad_za_malo_pamieci(szczegol: str = "") -> BladInstalacjiLokalnej:
+    dop = f" ({szczegol})" if szczegol else ""
+    return BladInstalacjiLokalnej(
+        "za_malo_pamieci",
+        f"Serwer modelu zgłosił brak pamięci karty albo błąd obliczeń podczas próby odpowiedzi{dop}.",
+        f"The model server reported out of memory or a compute error during the response check{dop}.",
+    )
+
+
+def sprawdz_odpowiedz_serwera(
+    adres: str,
+    model: str = "",
+    *,
+    timeout: float = LIMIT_PROBY_ODPOWIEDZI_S,
+    proc: subprocess.Popen | None = None,
+    logi_od: dict[Path, int] | None = None,
+) -> dict[str, Any]:
+    """Sprawdza, czy uruchomiony serwer naprawdę generuje odpowiedź (`POST /v1/chat/completions`, `max_tokens: 1`,
+    wiadomość „ok”) i czy w dzienniku od tego startu nie ma błędów pamięci ani uszkodzonego backendu GPU.
+    Błąd pamięci albo `Compute error` podnosi `BladInstalacjiLokalnej("za_malo_pamieci", ...)`."""
+    url = adres.rstrip("/") + "/chat/completions"
+    cialo = json.dumps({
+        "model": model or "local",
+        "messages": [{"role": "user", "content": "ok"}],
+        "max_tokens": 1,
+        "stream": False,
+    }).encode("utf-8")
+    koniec = time.monotonic() + max(1.0, float(timeout))
+    while True:
+        zostalo = max(1.0, koniec - time.monotonic())
+        prosba = urllib.request.Request(
+            url, data=cialo, method="POST",
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+        )
+        try:
+            with _BEZ_PROXY_OPENER.open(prosba, timeout=zostalo) as r:
+                surowe = r.read(256 * 1024).decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            tresc_bl = ""
+            try:
+                tresc_bl = e.read(65536).decode("utf-8", "replace")
+            except Exception:
+                pass
+            blad_log = blad_pamieci_w_logach(logi_od)
+            if blad_log:
+                raise _blad_za_malo_pamieci(blad_log) from None
+            blad_odp = wykryj_blad_pamieci_w_tekscie(tresc_bl)
+            if blad_odp:
+                raise _blad_za_malo_pamieci(blad_odp) from None
+            if e.code == 503 and time.monotonic() < koniec:
+                time.sleep(0.5)
+                continue
+            if proc is not None:
+                kod_p = proc.poll()
+                if kod_p is not None:
+                    if blad_inteligentnej_kontroli(kod=kod_p):
+                        raise BladInstalacjiLokalnej("smart_app_control", KOMUNIKAT_SMART_APP_CONTROL_PL,
+                                                     KOMUNIKAT_SMART_APP_CONTROL_EN) from None
+                    raise BladInstalacjiLokalnej(
+                        "serwer_padl",
+                        f"llama-server zamknął się podczas próby odpowiedzi (kod {kod_p}).",
+                        f"llama-server exited during response check (code {kod_p}).",
+                    ) from None
+            raise BladInstalacjiLokalnej(
+                "serwer_blad",
+                f"llama-server zwrócił błąd HTTP {e.code} na próbnej wiadomości ({tresc_bl[:140]}).",
+                f"llama-server returned HTTP {e.code} on the test message ({tresc_bl[:140]}).",
+            ) from None
+        except (urllib.error.URLError, OSError, TimeoutError) as e:
+            blad_log = blad_pamieci_w_logach(logi_od)
+            if blad_log:
+                raise _blad_za_malo_pamieci(blad_log) from None
+            if proc is not None:
+                kod_p = proc.poll()
+                if kod_p is not None:
+                    if blad_inteligentnej_kontroli(kod=kod_p):
+                        raise BladInstalacjiLokalnej("smart_app_control", KOMUNIKAT_SMART_APP_CONTROL_PL,
+                                                     KOMUNIKAT_SMART_APP_CONTROL_EN) from None
+                    raise BladInstalacjiLokalnej(
+                        "serwer_padl",
+                        f"llama-server zamknął się podczas próby odpowiedzi (kod {kod_p}).",
+                        f"llama-server exited during response check (code {kod_p}).",
+                    ) from None
+            raise BladInstalacjiLokalnej(
+                "serwer_timeout",
+                f"llama-server nie wygenerował próbnej odpowiedzi w {int(timeout)} s ({e}).",
+                f"llama-server did not generate a test reply within {int(timeout)} s ({e}).",
+            ) from None
+
+        blad_log = blad_pamieci_w_logach(logi_od)
+        if blad_log:
+            raise _blad_za_malo_pamieci(blad_log)
+        blad_odp = wykryj_blad_pamieci_w_tekscie(surowe)
+        if blad_odp:
+            raise _blad_za_malo_pamieci(blad_odp)
+        try:
+            dane = json.loads(surowe)
+        except ValueError:
+            raise BladInstalacjiLokalnej(
+                "serwer_blad",
+                "llama-server zwrócił nieczytelny wynik na próbnej wiadomości.",
+                "llama-server returned unreadable output on the test message.",
+            ) from None
+        if isinstance(dane, dict) and dane.get("error"):
+            err_txt = str(dane["error"])
+            if wykryj_blad_pamieci_w_tekscie(err_txt):
+                raise _blad_za_malo_pamieci(err_txt[:160])
+            raise BladInstalacjiLokalnej(
+                "serwer_blad",
+                f"llama-server zgłosił błąd na próbnej wiadomości: {err_txt[:140]}",
+                f"llama-server reported an error on the test message: {err_txt[:140]}",
+            )
+        if not isinstance(dane, dict) or not isinstance(dane.get("choices"), list) or not dane["choices"]:
+            raise BladInstalacjiLokalnej(
+                "serwer_blad",
+                "llama-server nie zwrócił odpowiedzi na próbnej wiadomości.",
+                "llama-server returned no choices on the test message.",
+            )
+        return dane
+
+
 def uruchom_z_doborem_okna(u: Uklad, binarka: Path, sciezka_modelu: Path, baza: list[str],
                            kandydaci: list[dict[str, Any]], *, alias: str = "", mmproj: Path | None = None,
-                           limit_s: float = 90.0) -> tuple[subprocess.Popen, list[str], dict[str, Any], dict[str, dict]]:
-    """Startuje `llama-server` z kolejnymi ustawieniami okna, aż wstanie: (proces, polecenie, ustawienie, modele).
-    Serwer, który zamknął się przy starcie (za mało pamięci na to okno), dostaje następne, mniejsze ustawienie; inne
-    błędy (blokada systemu, brak odpowiedzi w czasie) przerywają od razu."""
+                           limit_s: float = 90.0,
+                           limit_proby_s: float = LIMIT_PROBY_ODPOWIEDZI_S) -> tuple[subprocess.Popen, list[str], dict[str, Any], dict[str, dict]]:
+    """Startuje `llama-server` z kolejnymi ustawieniami okna i sprawdza prawdziwą odpowiedzią (`POST /v1/chat/completions`
+    oraz skanem dziennika od startu). Gdy serwer zamknie się przy starcie albo zgłosi brak pamięci / `Compute error`,
+    zabija go i próbuje następnego, lżejszego ustawienia; inne błędy przerywają od razu."""
+    log_plik = sciezka_logu_serwera(u)
+    log_plik.parent.mkdir(parents=True, exist_ok=True)
     for i, k in enumerate(kandydaci):
-        argv = polecenie_serwera(binarka, sciezka_modelu, [*baza, *k["flagi"]], alias=alias, mmproj=mmproj)
+        argv = polecenie_serwera(binarka, sciezka_modelu, [*baza, *k["flagi"]], alias=alias, mmproj=mmproj,
+                                 log_plik=log_plik)
+        logi_od = migawka_logow_serwera(u, log_plik)
         proc = _uruchom_proces_w_tle(u, argv, binarka.parent)
         try:
-            return proc, argv, k, _czekaj_na_serwer(ADRES, proc, limit_s=limit_s)
+            lista = _czekaj_na_serwer(ADRES, proc, limit_s=limit_s)
+            pierwszy = next(iter(lista), alias or "local")
+            sprawdz_odpowiedz_serwera(ADRES, pierwszy, timeout=limit_proby_s, proc=proc, logi_od=logi_od)
+            return proc, argv, k, lista
         except BladInstalacjiLokalnej as e:
             _zakoncz_proces(proc)
-            if e.kod != "serwer_padl":
+            if e.kod not in ("serwer_padl", "za_malo_pamieci"):
                 raise
+            # chwila na zwolnienie portu zanim wystartuje kolejny kandydat
+            for _ in range(25):
+                if _port_wolny():
+                    break
+                time.sleep(0.2)
             if i == len(kandydaci) - 1:
                 raise BladInstalacjiLokalnej(
                     "za_malo_pamieci",
@@ -1487,16 +1842,18 @@ def zainstaluj(
             postep({"etap": etap, "opis": opis, "opis_en": opis_en, "pobrano": pobrano, "razem": razem,
                     "procent": proc, **extra})
 
+    sprzet_eff = sprzet or wykryj_sprzet()
     if hf:
-        plan = plan_hf(app, hf, sprzet, kwantyzacja=kwantyzacja, u=u, pobierz_json=pobierz_json)
+        plan = plan_hf(app, hf, sprzet_eff, kwantyzacja=kwantyzacja, u=u, pobierz_json=pobierz_json)
         m_wpis = plan["m_wpis"]
     else:
-        plan = plan_instalacji(app, sprzet, model_id=model_id, u=u)
+        plan = plan_instalacji(app, sprzet_eff, model_id=model_id, u=u)
         if not plan["mozliwy"]:
             raise BladInstalacjiLokalnej("za_slaby_sprzet", plan["powod"], plan["powod_en"])
         m_wpis = manifest.modele(app)[plan["model"]["id"]]
 
     narz_man = manifest.wczytaj(app)
+    mod_man = manifest.modele(app)
     razem_b = int(plan["pobranie_bajty"])
     baza_b = 0
 
@@ -1526,38 +1883,54 @@ def zainstaluj(
     for dodatkowy in katalogi_narz[1:]:
         _scal_katalog(dodatkowy, binarka.parent)
 
-    mid = plan["model"]["id"]
-    zglos("model", f"Pobieram model {plan['model']['nazwa']}…",
-          f"Downloading model {plan['model']['nazwa']}…", baza_b, razem_b)
-    cb_mod = (lambda mam, r, nm, b=baza_b: zglos("model", f"Pobieram model {plan['model']['nazwa']}…",
-                                                 f"Downloading model {plan['model']['nazwa']}…",
-                                                 b + mam, razem_b))
-    try:
-        modele.zainstaluj(mid, m_wpis, u.jarvo_dane / "models", log=lambda _s: None, pasek=pasek, postep=cb_mod)
-    except modele.BladModelu as e:
-        raise BladInstalacjiLokalnej("blad_pobierania", str(e), str(e)) from None
-    kat_modelu = modele.katalog(u.jarvo_dane / "models", m_wpis)
-    sciezka_modelu = kat_modelu / plan["model"]["glowny_plik"]
-    if not sciezka_modelu.is_file():
-        raise BladInstalacjiLokalnej("brak_pliku_modelu", f"Brak pliku modelu {sciezka_modelu.name}.",
-                                     f"Missing model file {sciezka_modelu.name}.")
-    mmproj_rel = plan["model"].get("mmproj_plik") or ""
-    sciezka_mmproj = (kat_modelu / mmproj_rel) if mmproj_rel else None
-    if sciezka_mmproj is not None and not sciezka_mmproj.is_file():
-        raise BladInstalacjiLokalnej("brak_pliku_modelu", f"Brak pliku wizji {sciezka_mmproj.name}.",
-                                     f"Missing vision file {sciezka_mmproj.name}.")
+    log_plik = sciezka_logu_serwera(u)
+    log_plik.parent.mkdir(parents=True, exist_ok=True)
+    # w trybie automatycznym (bez --model i bez --hf) mamy w zapasie mniejsze modele z katalogu na wypadek OOM przy starcie;
+    # przy --hf bez wymuszonej kwantyzacji mamy w zapasie mniejsze kwantyzacje z tego samego repozytorium
+    kolejka_zapas = _mniejsze_modele(plan["model"]["id"]) if (uruchom_serwer and not hf and not model_id) else []
+    kolejka_kwant_hf: list[str] = []
+    if uruchom_serwer and hf and not kwantyzacja and not plan["hf"].get("wymuszona"):
+        rozm_wyb = int(plan["wybrana_kwantyzacja"]["rozmiar"])
+        mniejsze_k = [w for w in plan["hf"]["kwantyzacje"] if int(w["rozmiar"]) < rozm_wyb]
+        mniejsze_k.sort(key=lambda w: int(w["rozmiar"]), reverse=True)
+        kolejka_kwant_hf = [str(w["id"]) for w in mniejsze_k]
 
-    rozm_modelu = sum(int(x["rozmiar"]) for x in plan["pliki_modelu"]) or sciezka_modelu.stat().st_size
-    baza = bez_flag_okna(list(plan["parametry"]))
-    if okno_z_argv(plan["parametry"]) >= KONTEKST_MIN:      # okno strojone ręcznie (Qwen4): jedno ustawienie
-        kandydaci = [{"kontekst": okno_z_argv(plan["parametry"]), "kv": "", "miesci_sie": True, "flagi": []}]
-        baza = list(plan["parametry"])
-    else:
-        kandydaci = kandydaci_okna(metadane_gguf(sciezka_modelu), rozm_modelu, sprzet or wykryj_sprzet())
-    stan_u = {
+    def przygotuj_model(b_plan: dict[str, Any], b_wpis: dict[str, Any], b_baza: int, b_razem: int):
+        b_mid = b_plan["model"]["id"]
+        zglos("model", f"Pobieram model {b_plan['model']['nazwa']}…",
+              f"Downloading model {b_plan['model']['nazwa']}…", b_baza, b_razem)
+        cb_mod = (lambda mam, r, nm, b=b_baza, rz=b_razem, mn=b_plan["model"]["nazwa"]:
+                  zglos("model", f"Pobieram model {mn}…", f"Downloading model {mn}…", b + mam, rz))
+        try:
+            modele.zainstaluj(b_mid, b_wpis, u.jarvo_dane / "models", log=lambda _s: None, pasek=pasek, postep=cb_mod)
+        except modele.BladModelu as e:
+            raise BladInstalacjiLokalnej("blad_pobierania", str(e), str(e)) from None
+        kat_modelu = modele.katalog(u.jarvo_dane / "models", b_wpis)
+        sciezka_modelu = kat_modelu / b_plan["model"]["glowny_plik"]
+        if not sciezka_modelu.is_file():
+            raise BladInstalacjiLokalnej("brak_pliku_modelu", f"Brak pliku modelu {sciezka_modelu.name}.",
+                                         f"Missing model file {sciezka_modelu.name}.")
+        mmproj_rel = b_plan["model"].get("mmproj_plik") or ""
+        sciezka_mmproj = (kat_modelu / mmproj_rel) if mmproj_rel else None
+        if sciezka_mmproj is not None and not sciezka_mmproj.is_file():
+            raise BladInstalacjiLokalnej("brak_pliku_modelu", f"Brak pliku wizji {sciezka_mmproj.name}.",
+                                         f"Missing vision file {sciezka_mmproj.name}.")
+        rozm_modelu = sum(int(x["rozmiar"]) for x in b_plan["pliki_modelu"]) or sciezka_modelu.stat().st_size
+        baza = bez_flag_okna(list(b_plan["parametry"]))
+        if okno_z_argv(b_plan["parametry"]) >= KONTEKST_MIN:  # okno strojone ręcznie (Qwen4): jedno ustawienie
+            kandydaci = [{"kontekst": okno_z_argv(b_plan["parametry"]), "kv": "", "miesci_sie": True, "flagi": []}]
+            baza = list(b_plan["parametry"])
+        else:
+            meta_gguf = metadane_gguf(sciezka_modelu) or dict((KATALOG_MODELI.get(b_mid) or {}).get("meta") or {})
+            kandydaci = kandydaci_okna(meta_gguf, rozm_modelu, sprzet_eff, ub=ub_z_argv(baza))
+        return b_mid, sciezka_modelu, sciezka_mmproj, rozm_modelu, baza, kandydaci
+
+    mid, sciezka_modelu, sciezka_mmproj, rozm_modelu, baza, kandydaci = przygotuj_model(plan, m_wpis, baza_b, razem_b)
+    stan_u: dict[str, Any] = {
         "wlaczony": False, "wersja": WERSJA_LLAMA, "backend": plan["backend"],
-        "binarka": str(binarka), "katalog": str(binarka.parent),
-        "argv": polecenie_serwera(binarka, sciezka_modelu, [*baza, *kandydaci[0]["flagi"]], alias=mid, mmproj=sciezka_mmproj),
+        "binarka": str(binarka), "katalog": str(binarka.parent), "log_plik": str(log_plik),
+        "argv": polecenie_serwera(binarka, sciezka_modelu, [*baza, *kandydaci[0]["flagi"]], alias=mid,
+                                  mmproj=sciezka_mmproj, log_plik=log_plik),
         "host": HOST, "port": PORT, "adres": ADRES,
         "model_id": mid, "nazwa": plan["model"]["nazwa"], "kontekst": kandydaci[0]["kontekst"],
     }
@@ -1570,12 +1943,44 @@ def zainstaluj(
     if not uruchom_serwer:
         zapisz_stan_uslugi(u, {**stan_u, "wlaczony": True, "nadzor": "nadzorca"})
     else:
-        zglos("uruchamianie", f"Uruchamiam {plan['model']['nazwa']} na porcie {PORT}…",
-              f"Starting {plan['model']['nazwa']} on port {PORT}…", razem_b, razem_b)
         zatrzymaj_poprzedni_serwer(u)
-        limit = limit_startu_s(rozm_modelu)
-        proc, argv, ustawienie, lista = uruchom_z_doborem_okna(u, binarka, sciezka_modelu, baza, kandydaci, alias=mid,
-                                                               mmproj=sciezka_mmproj, limit_s=limit)
+        while True:
+            zglos("uruchamianie", f"Uruchamiam {plan['model']['nazwa']} na porcie {PORT}…",
+                  f"Starting {plan['model']['nazwa']} on port {PORT}…", razem_b, razem_b)
+            limit = limit_startu_s(rozm_modelu)
+            try:
+                proc, argv, ustawienie, lista = uruchom_z_doborem_okna(
+                    u, binarka, sciezka_modelu, baza, kandydaci, alias=mid, mmproj=sciezka_mmproj, limit_s=limit,
+                )
+                break
+            except BladInstalacjiLokalnej as e:
+                if e.kod != "za_malo_pamieci":
+                    raise
+                if kolejka_kwant_hf:
+                    lzejsza_k = kolejka_kwant_hf.pop(0)
+                    plan = plan_hf(app, hf, sprzet_eff, kwantyzacja=lzejsza_k, u=u, pobierz_json=pobierz_json)
+                    m_wpis = plan["m_wpis"]
+                    razem_m = sum(int(x["rozmiar"]) for x in plan["pliki_modelu"])
+                    razem_b = baza_b + razem_m
+                    mid, sciezka_modelu, sciezka_mmproj, rozm_modelu, baza, kandydaci = przygotuj_model(
+                        plan, m_wpis, baza_b, razem_b,
+                    )
+                    stan_u.update({"model_id": mid, "nazwa": plan["model"]["nazwa"],
+                                   "kwantyzacja": plan["model"].get("kwantyzacja", "")})
+                    continue
+                if not kolejka_zapas:
+                    raise
+                mniejszy = kolejka_zapas.pop(0)
+                if mniejszy not in mod_man:
+                    raise
+                plan = plan_instalacji(app, sprzet_eff, model_id=mniejszy, u=u)
+                m_wpis = mod_man[mniejszy]
+                razem_m = sum(int(x["rozmiar"]) for x in plan["pliki_modelu"])
+                razem_b = baza_b + razem_m
+                mid, sciezka_modelu, sciezka_mmproj, rozm_modelu, baza, kandydaci = przygotuj_model(
+                    plan, m_wpis, baza_b, razem_b,
+                )
+                stan_u.update({"model_id": mid, "nazwa": plan["model"]["nazwa"]})
         stan_u.update({"argv": argv, "kontekst": ustawienie["kontekst"], "wlaczony": True, "nadzor": "nadzorca"})
         usluga_opis = "nadzorca"
         # serwer z próby zostaje, gdy nikt nie przejmie nadzoru; systemd i działający nadzorca startują własny
@@ -1583,19 +1988,23 @@ def zainstaluj(
         przejmie_nadzorca = not przejmie_systemd and _nadzorca_pilnuje_llamy(u)
         if przejmie_systemd or przejmie_nadzorca:
             _zakoncz_proces(proc)
+            logi_od_przej = migawka_logow_serwera(u, log_plik)
             if przejmie_systemd:
                 ok_sd, opis_sd = _uruchom_systemd(u, argv, binarka.parent, plan["model"]["nazwa"])
                 if ok_sd:
                     stan_u["nadzor"], usluga_opis = "systemd", opis_sd
                     zapisz_stan_uslugi(u, stan_u)
                     lista = _czekaj_na_serwer(ADRES, None, limit_s=limit)
+                    sprawdz_odpowiedz_serwera(ADRES, next(iter(lista), mid), logi_od=logi_od_przej)
                 else:                                        # bez szyny użytkownika: serwer w tle, nadzorca po restarcie
                     zapisz_stan_uslugi(u, stan_u)
                     proc = _uruchom_proces_w_tle(u, argv, binarka.parent)
                     lista = _czekaj_na_serwer(ADRES, proc, limit_s=limit)
+                    sprawdz_odpowiedz_serwera(ADRES, next(iter(lista), mid), proc=proc, logi_od=logi_od_przej)
             else:
                 zapisz_stan_uslugi(u, stan_u)               # bramka usługi `llama`: nadzorca startuje ją w sekundę
                 lista = _czekaj_na_serwer(ADRES, None, limit_s=limit)
+                sprawdz_odpowiedz_serwera(ADRES, next(iter(lista), mid), logi_od=logi_od_przej)
         else:
             zapisz_stan_uslugi(u, stan_u)
     argv = stan_u["argv"]
@@ -1638,6 +2047,174 @@ def pod_nadzorca(u: Uklad) -> bool:
     return not (sys.platform == "linux" and (jednostka / _nazwa_jednostki_systemd(u)).is_file())
 
 
+def _rozmiar_modelu_z_argv(argv: list[str]) -> tuple[Path | None, int]:
+    if "-m" not in argv:
+        return None, 0
+    idx = argv.index("-m")
+    if idx + 1 >= len(argv):
+        return None, 0
+    model = Path(argv[idx + 1])
+    try:
+        rozmiar = sum(f.stat().st_size for f in model.parent.glob("*.gguf") if "mmproj" not in f.name.lower())
+        if rozmiar <= 0 and model.is_file():
+            rozmiar = model.stat().st_size
+    except OSError:
+        rozmiar = 0
+    return model, rozmiar
+
+
+def nastepny_lzejszy_kandydat(
+    argv: list[str],
+    sprzet: Sprzet | None = None,
+    *,
+    meta: dict[str, Any] | None = None,
+    rozmiar_bajty: int | None = None,
+) -> dict[str, Any] | None:
+    """Kolejne, lżejsze ustawienie okna/KV dla podanego `argv` (nigdy poniżej KONTEKST_MIN); None, gdy nie ma już
+    lżejszego kandydata."""
+    sprzet_eff = sprzet or wykryj_sprzet()
+    model, rozm_z_dysku = _rozmiar_modelu_z_argv(argv)
+    rozmiar = int(rozmiar_bajty) if rozmiar_bajty is not None else rozm_z_dysku
+    meta_eff = dict(meta) if meta is not None else (metadane_gguf(model) if model is not None else {})
+    ub = ub_z_argv(argv)
+    kandydaci = kandydaci_okna(meta_eff, rozmiar, sprzet_eff, ub=ub)
+
+    akt_okno = okno_z_argv(argv) or KONTEKST_MIN
+    akt_kv = kv_z_argv(argv)
+    akt_nkvo = "-nkvo" in argv
+    akt_ranga = _RANGA_KV.get(akt_kv, 2)
+    rozm_gib = rozmiar / (1024 ** 3)
+    akt_zapas = zapas_obliczen_apple(akt_okno, ub) if sprzet_eff.gpu_typ == "apple" else 0.0
+    akt_pam = (0.0 if akt_nkvo else pamiec_kv_gib(meta_eff, akt_okno, _UDZIAL_KV.get(akt_kv, 1.0), rozm_gib)) + akt_zapas
+
+    def _lzejszy(k: dict[str, Any]) -> bool:
+        k_nkvo = "-nkvo" in k["flagi"]
+        k_okno = int(k["kontekst"])
+        k_kv = str(k.get("kv") or "f16")
+        if (k_okno, k_kv, k_nkvo) == (akt_okno, akt_kv, akt_nkvo):
+            return False
+        if not akt_nkvo and k_nkvo:
+            return True
+        if akt_nkvo and not k_nkvo:
+            return False
+        k_zapas = zapas_obliczen_apple(k_okno, ub) if sprzet_eff.gpu_typ == "apple" else 0.0
+        k_pam = (0.0 if k_nkvo else pamiec_kv_gib(meta_eff, k_okno, _UDZIAL_KV.get(k_kv, 1.0), rozm_gib)) + k_zapas
+        if k_pam < akt_pam - 0.01:
+            return True
+        return k_okno <= akt_okno and _RANGA_KV.get(k_kv, 2) < akt_ranga
+
+    # najpierw kandydaci mieszczący się w budżecie, a gdyby bieżące ustawienie było już ponad budżetem: pełna siatka
+    for k in kandydaci:
+        if _lzejszy(k):
+            return k
+
+    sufit = max(meta_eff.get("okno_treningu") or KONTEKST_MIN, akt_okno, KONTEKST_MIN)
+    okna = sorted({min(o, sufit) for o in OKNA if min(o, sufit) <= akt_okno}, reverse=True)
+    for okno in okna:
+        for kv, udzial in _TYPY_KV:
+            szersze = (["--override-kv", f"{meta_eff['architektura']}.context_length=int:{okno}"]
+                       if meta_eff.get("architektura") and 0 < (meta_eff.get("okno_treningu") or 0) < okno else [])
+            k = {
+                "kontekst": okno, "kv": kv,
+                "pamiec_gib": round(pamiec_kv_gib(meta_eff, okno, udzial, rozm_gib), 2),
+                "zapas_gib": round(zapas_obliczen_apple(okno, ub), 2) if sprzet_eff.gpu_typ == "apple" else 0.0,
+                "miesci_sie": False,
+                "flagi": ["-c", str(okno), *(["-ctk", kv, "-ctv", kv] if kv != "f16" else []), *szersze],
+            }
+            if _lzejszy(k):
+                return k
+    return None
+
+
+def obniz_kandydata_w_stanie(
+    u: Uklad,
+    *,
+    powod: str = "",
+    wymus: bool = False,
+    sprzet: Sprzet | None = None,
+    teraz: float | None = None,
+    cooldown_s: float = COOLDOWN_SAMONAPRAWY_S,
+) -> dict[str, Any] | None:
+    """Obniża ustawienie okna/KV w `<stan>/llama-server.json` do następnego, lżejszego kandydata (z blokadą pętli:
+    najwyżej raz na `cooldown_s`, domyślnie 10 min, chyba że `wymus=True`). Zwraca nowe dane albo None."""
+    d = wczytaj_stan_uslugi(u)
+    argv = [str(x) for x in d.get("argv") or []]
+    if not argv:
+        return None
+    now = float(time.time() if teraz is None else teraz)
+    ost = float(d.get("ostatnia_samonaprawa_ts") or 0.0)
+    if not wymus and ost > 0.0 and (now - ost) < cooldown_s:
+        return None
+    k = nastepny_lzejszy_kandydat(argv, sprzet=sprzet)
+    if k is None:
+        return None
+    log_plik = Path(str(d.get("log_plik") or sciezka_logu_serwera(u)))
+    log_plik.parent.mkdir(parents=True, exist_ok=True)
+    nowe_argv = [*bez_flag_okna(argv), *k["flagi"]]
+    if "--metrics" not in nowe_argv:
+        nowe_argv.append("--metrics")
+    if "-fit" not in nowe_argv and "--fit" not in nowe_argv:
+        nowe_argv += ["-fit", "off"]
+    if "--log-file" not in nowe_argv:
+        nowe_argv += ["--log-file", str(log_plik)]
+    nowy_stan = {
+        **d,
+        "argv": nowe_argv,
+        "kontekst": int(k["kontekst"]),
+        "kv": k["kv"],
+        "log_plik": str(log_plik),
+        "ostatnia_samonaprawa_ts": now,
+        "ostatnia_samonaprawa_powod": str(powod or "")[:200],
+    }
+    zapisz_stan_uslugi(u, nowy_stan)
+    if d.get("model_id"):
+        ust = local_ai.ustawienie(u)
+        if ust.get("wlaczony"):
+            try:
+                local_ai._zapisz(u, ust, {str(d["model_id"]): {"context_length": int(k["kontekst"])}})
+            except Exception:
+                pass
+    return {"argv": nowe_argv, "kontekst": int(k["kontekst"]), "kv": k["kv"], "kandydat": k, "stan": nowy_stan}
+
+
+def samonapraw_serwer(
+    u: Uklad,
+    *,
+    powod: str = "",
+    sprzet: Sprzet | None = None,
+    teraz: float | None = None,
+    cooldown_s: float = COOLDOWN_SAMONAPRAWY_S,
+) -> dict[str, Any] | None:
+    """Samonaprawa działającego serwera po `Compute error` / `backend is in error state`: obniża kandydata w
+    `<stan>/llama-server.json` (najwyżej raz na 10 min) i zleca jeden restart przez systemd, nadzorcę albo proces."""
+    zmiana = obniz_kandydata_w_stanie(u, powod=powod, sprzet=sprzet, teraz=teraz, cooldown_s=cooldown_s)
+    if zmiana is None:
+        return None
+    stan = zmiana["stan"]
+    argv = zmiana["argv"]
+    binarka = Path(str(stan.get("binarka") or (argv[0] if argv else "")))
+    katalog = Path(str(stan.get("katalog") or binarka.parent))
+    nazwa = str(stan.get("nazwa") or stan.get("model_id") or "model lokalny")
+    if stan.get("nadzor") == "systemd" and sys.platform == "linux" and shutil.which("systemctl"):
+        ok_sd, _opis = _uruchom_systemd(u, argv, katalog, nazwa)
+        if ok_sd:
+            return {**zmiana, "usluga": "systemd"}
+    if _nadzorca_pilnuje_llamy(u):
+        try:
+            from . import nadzorca
+            nadzorca.polacz(u).restart(nadzorca.LLAMA)
+            return {**zmiana, "usluga": "nadzorca"}
+        except Exception:
+            pass
+    try:
+        zatrzymaj_poprzedni_serwer(u)
+        zapisz_stan_uslugi(u, {**stan, "wlaczony": True})
+        _uruchom_proces_w_tle(u, argv, katalog)
+    except Exception:
+        pass
+    return {**zmiana, "usluga": "proces"}
+
+
 def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
     """Polecenie usługi `llama` tuż przed startem przez nadzorcę: {argv, katalog} z `<stan>/llama-server.json`.
     Instalacja z oknem poniżej KONTEKST_MIN dostaje tu okno dobrane do pamięci (z nim Jarvo przyjmuje model), wpis
@@ -1645,16 +2222,19 @@ def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
     d = wczytaj_stan_uslugi(u)
     argv = [str(x) for x in d.get("argv") or []]
     if 0 < okno_z_argv(argv) < KONTEKST_MIN and "-m" in argv:
-        model = Path(argv[argv.index("-m") + 1])
-        try:
-            rozmiar = sum(f.stat().st_size for f in model.parent.glob("*.gguf") if "mmproj" not in f.name.lower())
-        except OSError:
-            rozmiar = 0
-        k = kandydaci_okna(metadane_gguf(model), rozmiar, wykryj_sprzet())[0]
+        model, rozmiar = _rozmiar_modelu_z_argv(argv)
+        meta = metadane_gguf(model) if model is not None else {}
+        k = kandydaci_okna(meta, rozmiar, wykryj_sprzet(), ub=ub_z_argv(argv))[0]
         argv = [*bez_flag_okna(argv), *k["flagi"]]
         if "--metrics" not in argv:
             argv.append("--metrics")
-        d = {**d, "argv": argv, "kontekst": k["kontekst"], "nadzor": "nadzorca"}
+        if "-fit" not in argv and "--fit" not in argv:
+            argv += ["-fit", "off"]
+        log_plik = sciezka_logu_serwera(u)
+        log_plik.parent.mkdir(parents=True, exist_ok=True)
+        if "--log-file" not in argv:
+            argv += ["--log-file", str(log_plik)]
+        d = {**d, "argv": argv, "kontekst": k["kontekst"], "log_plik": str(log_plik), "nadzor": "nadzorca"}
         zapisz_stan_uslugi(u, {**d, "wlaczony": False})
         zatrzymaj_poprzedni_serwer(u)
         zapisz_stan_uslugi(u, d)
@@ -1665,5 +2245,113 @@ def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
     return {"argv": argv, "katalog": str(d.get("katalog") or (Path(argv[0]).parent if argv else ""))}
 
 
-def usluga_nadzorcy_gotowa(adres: str = ADRES) -> bool:
-    return bool(local_ai.modele(adres, czas=1.5))
+def uruchom_zainstalowany(u: Uklad, *, limit_s: float = 90.0,
+                          limit_proby_s: float = LIMIT_PROBY_ODPOWIEDZI_S) -> dict[str, Any]:
+    """Uruchamia zapisany w `<stan>/llama-server.json` lokalny serwer modelu (albo restartuje z lżejszym oknem, gdy
+    działający serwer nie przechodzi próbnej odpowiedzi `POST /v1/chat/completions` / ma błąd pamięci w logu)."""
+    d = wczytaj_stan_uslugi(u)
+    argv = [str(x) for x in d.get("argv") or []]
+    binarka = Path(str(d.get("binarka") or (argv[0] if argv else "")))
+    if not argv or not binarka.is_file():
+        raise BladInstalacjiLokalnej(
+            "brak_instalacji",
+            "Na tym komputerze nie ma jeszcze zainstalowanego modelu lokalnego.",
+            "No local model is installed on this computer yet.",
+        )
+    adres = str(d.get("adres") or ADRES)
+    nazwa = str(d.get("nazwa") or d.get("model_id") or "model lokalny")
+    log_plik = Path(str(d.get("log_plik") or sciezka_logu_serwera(u)))
+    log_plik.parent.mkdir(parents=True, exist_ok=True)
+
+    # jeśli serwer już odpowiada na /v1/models, sprawdź prawdziwą odpowiedzią, czy backend liczy
+    juz = local_ai.modele(adres, czas=1.5)
+    if juz:
+        try:
+            sprawdz_odpowiedz_serwera(adres, next(iter(juz)), timeout=limit_proby_s)
+            return {"ok": True, "juz_dzialal": True, "adres": adres,
+                    "model": d.get("nazwa") or d.get("model_id") or next(iter(juz))}
+        except BladInstalacjiLokalnej as e:
+            if e.kod != "za_malo_pamieci":
+                raise
+            zatrzymaj_poprzedni_serwer(u)
+            obniz_kandydata_w_stanie(u, powod=e.komunikat, wymus=True)
+            d = wczytaj_stan_uslugi(u)
+            argv = [str(x) for x in d.get("argv") or []]
+
+    for _proba in range(10):
+        if "--log-file" not in argv:
+            argv = [*argv, "--log-file", str(log_plik)]
+        katalog = Path(str(d.get("katalog") or binarka.parent))
+        stan_u = {**d, "argv": argv, "log_plik": str(log_plik), "wlaczony": True}
+        logi_od = migawka_logow_serwera(u, log_plik)
+        proc: subprocess.Popen | None = None
+        usluga_opis = "proces"
+        try:
+            if d.get("nadzor") == "systemd" and sys.platform == "linux" and shutil.which("systemctl"):
+                ok_sd, opis = _uruchom_systemd(u, argv, katalog, nazwa)
+                if ok_sd:
+                    usluga_opis = opis
+                    zapisz_stan_uslugi(u, stan_u)
+                    lista = _czekaj_na_serwer(adres, None, limit_s=limit_s)
+                    sprawdz_odpowiedz_serwera(adres, next(iter(lista), nazwa), timeout=limit_proby_s, logi_od=logi_od)
+                    return {"ok": True, "juz_dzialal": False, "adres": adres, "model": nazwa, "usluga": usluga_opis}
+            if _nadzorca_pilnuje_llamy(u):
+                usluga_opis = "nadzorca"
+                stan_u["nadzor"] = "nadzorca"
+                zapisz_stan_uslugi(u, stan_u)
+                lista = _czekaj_na_serwer(adres, None, limit_s=limit_s)
+                sprawdz_odpowiedz_serwera(adres, next(iter(lista), nazwa), timeout=limit_proby_s, logi_od=logi_od)
+                return {"ok": True, "juz_dzialal": False, "adres": adres, "model": nazwa, "usluga": usluga_opis}
+            zapisz_stan_uslugi(u, stan_u)
+            proc = _uruchom_proces_w_tle(u, argv, katalog)
+            lista = _czekaj_na_serwer(adres, proc, limit_s=limit_s)
+            sprawdz_odpowiedz_serwera(adres, next(iter(lista), nazwa), timeout=limit_proby_s, proc=proc, logi_od=logi_od)
+            return {"ok": True, "juz_dzialal": False, "adres": adres, "model": nazwa, "usluga": usluga_opis}
+        except BladInstalacjiLokalnej as e:
+            _zakoncz_proces(proc)
+            if usluga_opis != "proces":
+                try:
+                    zatrzymaj_poprzedni_serwer(u)
+                except BladInstalacjiLokalnej:
+                    pass
+            if e.kod not in ("za_malo_pamieci", "serwer_padl"):
+                raise
+            lzejszy = obniz_kandydata_w_stanie(u, powod=e.komunikat, wymus=True)
+            if lzejszy is None:
+                raise BladInstalacjiLokalnej(
+                    "za_malo_pamieci",
+                    "Model nie przeszedł próby odpowiedzi nawet z najmniejszym oknem. Wybierz mniejszy model albo "
+                    "mniejszą kwantyzację w Ustawienia › Model.",
+                    "The model failed the response check even with the smallest context window. Pick a smaller model "
+                    "or quantization in Settings › Model.",
+                ) from None
+            d = lzejszy["stan"]
+            argv = lzejszy["argv"]
+    raise _blad_za_malo_pamieci()
+
+
+def usluga_nadzorcy_gotowa(
+    adres: str = ADRES,
+    *,
+    logi_od: dict[Path, int] | None = None,
+    sprawdz_odpowiedz: bool = True,
+    timeout_proby: float = LIMIT_PROBY_ODPOWIEDZI_S,
+) -> tuple[bool, str]:
+    """Sprawdza gotowość usługi `llama` nadzorcy: `(gotowa, blad_pamieci)`.
+    Gdy `sprawdz_odpowiedz=True` (pierwsze sprawdzenie po starcie), wysyła `POST /v1/chat/completions` (`max_tokens: 1`,
+    „ok”) i czyta dzienniki od startu; potem wystarcza `/v1/models` i skan logów."""
+    blad_log = blad_pamieci_w_logach(logi_od)
+    if blad_log:
+        return False, blad_log
+    lista = local_ai.modele(adres, czas=1.5)
+    if not lista:
+        return False, ""
+    if not sprawdz_odpowiedz:
+        return True, ""
+    try:
+        sprawdz_odpowiedz_serwera(adres, next(iter(lista)), timeout=timeout_proby, logi_od=logi_od)
+        return True, ""
+    except BladInstalacjiLokalnej as e:
+        if e.kod == "za_malo_pamieci":
+            return False, e.komunikat
+        return False, ""

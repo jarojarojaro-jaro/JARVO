@@ -467,6 +467,25 @@ function ZgodaWygasla({ p, z, ctx }) {
 const SzczegolyBledu = ({ tekst }) => (tekst ? html`<details class="j-blad-sz"><summary>${T("blad.szczegoly")}</summary>
   <p>${String(tekst).slice(0, 600)}</p></details>` : null);
 
+function PrzyciskUruchomModel() {
+  const [stan, setStan] = useState("");
+  const [blad, setBlad] = useState("");
+  const start = async () => {
+    if (stan === "trwa") return;
+    setStan("trwa"); setBlad("");
+    try {
+      await zadanie("POST", "/app/lokalne/uruchom", {});
+      setStan("ok");
+    } catch (e) {
+      setBlad(e && e.tekst ? e.tekst() : String(e));
+      setStan("blad");
+    }
+  };
+  return html`<${Przycisk} maly rodzaj="mocny" disabled=${stan === "trwa"} onClick=${start}>
+    ${stan === "trwa" ? T("blad.uruchamiam_model") : stan === "ok" ? T("blad.model_uruchomiony") : T("blad.uruchom_model")}</${Przycisk}>
+    ${blad && html`<span class="j-blad-sz-n">${blad}</span>`}`;
+}
+
 function BladPrzebiegu({ p }) {
   const b = p.blad || {};
   const kl = Os.klasaBledu(b);
@@ -474,10 +493,11 @@ function BladPrzebiegu({ p }) {
   return html`<div class="j-blad-p" role="group" aria-label=${T("przebieg.blad")}>
     <p class="j-blad-t"><${Ikona} n="alert" r=${16}/><span>${tekst}</span></p>
     <${SzczegolyBledu} tekst=${b.szczegoly}/>
-    ${(kl.sekcja || !p.tlo) && html`<div class="j-blad-b">
+    ${(kl.sekcja || kl.uruchomModel || !p.tlo) && html`<div class="j-blad-b">
+      ${kl.uruchomModel && html`<${PrzyciskUruchomModel}/>`}
       ${kl.sekcja && html`<${Przycisk} maly onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: kl.sekcja, ...(kl.pod ? { pod: kl.pod } : {}) })}>
         ${T(kl.pod === "klucze" ? "blad.otworz_klucze" : kl.pod === "modele" ? "blad.otworz_modele" : "blad.otworz_model")}</${Przycisk}>`}
-      ${!p.tlo && html`<${Przycisk} maly rodzaj="mocny" ikona="repeat" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</${Przycisk}>`}
+      ${!p.tlo && html`<${Przycisk} maly rodzaj=${kl.uruchomModel ? "zwykly" : "mocny"} ikona="repeat" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</${Przycisk}>`}
     </div>`}</div>`;
 }
 
@@ -543,6 +563,32 @@ function MetaPrzebiegu({ p }) {
 
 const Pisze = () => html`<p class="j-pisze" aria-hidden="true"><i></i><i></i><i></i></p>`;
 
+// Postęp czytania promptu lokalnego modelu (z tego samego GET /reactor co REACTOR): gdy kolumna REACTOR jest widoczna,
+// korzysta z jej świeżego odczytu ze sklepu bez drugiego pytania; na węższym oknie (<= 1100 px) albo gdy REACTOR jest
+// schowany, odpytuje /reactor co 0,8 s tylko dopóki tura czeka na pierwsze słowo.
+function usePostepLokalny(aktywny) {
+  const reaktor = useSklep((s) => s.reaktor);
+  useEffect(() => {
+    if (!aktywny || !api.reaktor) return undefined;
+    let zyje = true, wLocie = false;
+    const odpytaj = async () => {
+      if (!zyje || wLocie || document.visibilityState !== "visible") return;
+      const r = sklep.stan().reaktor;
+      if (r && Date.now() - r.ts < 1400) return;
+      wLocie = true;
+      try {
+        const x = await api.reaktor();
+        if (zyje) sklep.ustaw({ reaktor: { ts: Date.now(), ok: !!(x && x.ok), llm: (x && x.ok && x.llm) || null } });
+      } catch (_) { /* cicho: zwykłe kropki pisania zostają */ } finally { wLocie = false; }
+    };
+    odpytaj();
+    const id = setInterval(odpytaj, 800);
+    return () => { zyje = false; clearInterval(id); };
+  }, [aktywny]);
+  if (!aktywny || !reaktor || !reaktor.ok || Date.now() - reaktor.ts > 5000) return null;
+  return Os.postepCzytania(reaktor.llm);
+}
+
 // żywy dymek przebiegu: tekst z delt (po przeładowaniu z tekst_dotad migawki), kroki, zgoda, błąd, stan. Układ jak
 // wiadomość na osi po końcu tury (Os.podzialDymka: tekst sprzed narzędzi to komentarze w krokach, w treści tekst po
 // ostatnim narzędziu; akcje od początku), więc zamiana dymka na odpowiedź z osi niczego nie przesuwa. Odcinek
@@ -580,13 +626,19 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   const trescRef = useRef(tresc);
   trescRef.current = tresc;
   const kopia = useCallback(() => trescRef.current, []);
+  const lokalny = useSklep((s) => Boolean(
+    (ctx.watek && s.lokalne && s.lokalne[ctx.watek])
+    || (s.gotowosc && s.gotowosc.model && s.gotowosc.model.dostawca === "local-ai")
+  ));
+  const czekaNaSlowo = trwa && !tresc && !zgoda && p.stan !== "kolejka";
+  const postepCzytania = usePostepLokalny(czekaNaSlowo && lokalny);
   return html`<article class=${cx("j-msg j-msg-ag", trwa && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>
     <h3 class="j-sr">${nazwaTury(p.agent, p.czat)}, ${Czas.godzina(godzina)}</h3>
     <${NaglowekAgenta} agent=${p.agent} ts=${godzina} bezposrednio=${bezposrednio} czat=${p.czat}/>
     ${ostatni && p.tlo && html`<${LiniaTla} p=${p} trwa=${trwa}/>`}
     ${kroki.length > 0 && html`<${Kroki} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
     ${tresc ? html`<${TrescMd} tekst=${tresc} zywy=${trwa} klasa="j-msg-t"/>`
-      : trwa && !zgoda && p.stan !== "kolejka" ? html`<${Pisze}/>` : null}
+      : czekaNaSlowo ? html`<div class="j-pisze-wrap"><${Pisze}/>${postepCzytania && html`<p class="j-msg-meta j-czyta">${postepCzytania}</p>`}</div>` : null}
     ${zgoda && html`<${Zgoda} key=${z.request_id} p=${p}/>`}
     ${wygasla && html`<${ZgodaWygasla} p=${p} z=${wygasla} ctx=${ctx}/>`}
     ${ostatni && !zgoda && !wygasla && p.zgoda_odp && html`<${ZgodaOdpowiedz} odp=${p.zgoda_odp} pid=${p.id}/>`}
@@ -630,9 +682,18 @@ function WiadomoscObca({ x }) {
 }
 
 function BladTury({ x }) {
+  const b = x.blad || null;
+  const kl = b ? Os.klasaBledu(b) : { sekcja: "model", pod: null };
+  const tekst = (b && (isPL() ? b.komunikat : b.komunikat_en || b.komunikat)) || T("os.blad_tury", { agent: nazwaAgenta(x.agent) });
+  const szczegoly = (b && b.szczegoly) || x.tekst;
   return html`<div class="j-msg j-blad-tury" role="note"><p class="j-blad-t"><${Ikona} n="alert" r=${14}/>
-    <span>${T("os.blad_tury", { agent: nazwaAgenta(x.agent) })}</span></p>
-    <${SzczegolyBledu} tekst=${x.tekst}/></div>`;
+    <span>${tekst}</span></p>
+    <${SzczegolyBledu} tekst=${szczegoly}/>
+    ${(kl.sekcja || kl.uruchomModel) && html`<div class="j-blad-b">
+      ${kl.uruchomModel && html`<${PrzyciskUruchomModel}/>`}
+      ${kl.sekcja && html`<${Przycisk} maly onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: kl.sekcja, ...(kl.pod ? { pod: kl.pod } : {}) })}>
+        ${T(kl.pod === "klucze" ? "blad.otworz_klucze" : kl.pod === "modele" ? "blad.otworz_modele" : "blad.otworz_model")}</${Przycisk}>`}
+    </div>`}</div>`;
 }
 
 // jedna pozycja osi (widok z Os.widok): rodzaj → komponent. React.memo: długa rozmowa nie renderuje się cała przy

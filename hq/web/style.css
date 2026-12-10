@@ -1563,10 +1563,12 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-os .j-karta, .j-koniec { animation: none; }
   .j-karta-pasek li.is-teraz::before, .j-karta-puls { animation: none; }
 }
+.j-pisze-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .j-pisze { display: flex; gap: 4px; height: 24px; align-items: center; }
 .j-pisze i { width: 5px; height: 5px; background: var(--j-praca); animation: j-oddech 1.2s steps(2, jump-none) infinite; }
 .j-pisze i:nth-child(2) { animation-delay: .2s; }
 .j-pisze i:nth-child(3) { animation-delay: .4s; }
+.j-czyta { margin: 0; font-variant-numeric: tabular-nums; }
 @keyframes j-oddech { 50% { opacity: .25; } }
 
 /* kroki pracy (wnęka w osi, mono, cicho): zwinięta linia „6 kroków · 1:45” (Prosty) i lista (Szczegóły) */
@@ -1662,6 +1664,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-blad-sz summary { cursor: pointer; width: max-content; padding: 2px 4px; margin-left: -4px; }
 .j-blad-sz summary:hover { color: var(--j-tekst); }
 .j-blad-sz p { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--j-font-mono); }
+.j-blad-sz-n { display: block; margin-top: 6px; font-size: 12.5px; color: var(--j-blad, #e5484d); overflow-wrap: anywhere; }
 
 /* ---- Markdown (13-markdown.js): tylko elementy React, bez surowego HTML */
 .j-md { white-space: normal; }
@@ -3223,6 +3226,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* wybrany model jeszcze nie w VRAM (SWAP) albo serwer milczy (OFF): bursztyn bez migania */
 .j-r-faza.is-inny, .j-r-faza.is-off { color: rgb(236, 196, 98); }
 .j-r-faza.is-inny i, .j-r-faza.is-off i { box-shadow: inset 0 0 0 1px currentColor; }
+.j-r-faza.is-error { color: rgb(255, 128, 96); }
+.j-r-faza.is-error i { background: rgb(255, 128, 96); box-shadow: 0 0 6px rgb(255, 128, 96); }
 .j-r-uwaga { margin: 0; color: var(--j-tekst-2); font-size: 11px; line-height: 15px; }
 /* w trakcie generowania: cienka linia akcentu pod nagłówkiem i delikatna poświata sekcji LLM w kolorze prędkości */
 .j-r-gora { transition: box-shadow .5s; }

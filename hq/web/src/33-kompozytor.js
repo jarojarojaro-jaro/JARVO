@@ -114,6 +114,11 @@ function PasekNaZywo({ przebiegi, watek }) {
   const [stop, setStop] = useState(false);
   const p = Os.wiodacy(przebiegi);
   const krok = useSklep((s) => { const q = p && s.przebiegi[p.id]; return q && q.stan === "pracuje" ? Os.krokiPodsumowanie(q.kroki || []).ostatni : null; });
+  const postepCzytania = useSklep((s) => {
+    if (!p || p.stan !== "pracuje" || !s.reaktor || !s.reaktor.ok || Date.now() - s.reaktor.ts > 5000) return null;
+    const lok = Boolean((watek && s.lokalne && s.lokalne[watek]) || (s.gotowosc && s.gotowosc.model && s.gotowosc.model.dostawca === "local-ai"));
+    return lok ? Os.postepCzytania(s.reaktor.llm) : null;
+  });
   // sama prośba o zgodę: karta w wątku mówi wszystko, pasek by ją powtarzał (Esc Esc dalej zatrzymuje)
   if (!przebiegi.length || przebiegi.every((x) => x.stan === "czeka_na_zgode")) return null;
   const od = p.przyjety_at || p.utworzony_at;
@@ -125,8 +130,8 @@ function PasekNaZywo({ przebiegi, watek }) {
   return html`<div class="j-zywo" role="group" aria-label=${T("zywo.etykieta")}>
     <span class="j-zywo-z"><${ZnakDo} n=${p.czat ? DO_CZAT : p.agent} r=${22}/></span>
     <b class="j-zywo-n">${nazwaTury(p.agent, p.czat)}</b>
-    <span class="j-zywo-t" title=${krok && krok.detail ? `${czasownik(krok)} ${krok.detail}` : undefined}>${krok
-      ? html`<b>${czasownik(krok)}</b>${krok.detail ? ` ${krok.detail}` : "…"}` : stanPracy(p)}${przebiegi.length > 1 ? ` · ${T("zywo.i_inni", { n: przebiegi.length - 1 })}` : ""}</span>
+    <span class="j-zywo-t" title=${krok && krok.detail ? `${czasownik(krok)} ${krok.detail}` : (postepCzytania || undefined)}>${krok
+      ? html`<b>${czasownik(krok)}</b>${krok.detail ? ` ${krok.detail}` : "…"}` : (postepCzytania || stanPracy(p))}${przebiegi.length > 1 ? ` · ${T("zywo.i_inni", { n: przebiegi.length - 1 })}` : ""}</span>
     ${od ? html`<span class="j-zywo-c" aria-hidden="true">${Czas.trwanie(teraz - od)}</span>` : null}
     <${PrzyciskNaZywo} urz=${urzadzenie}/>
     <${Przycisk} maly rodzaj="cichy" ikona="stop" disabled=${zatrzymuje} onClick=${zatrzymaj} podpowiedz=${T("zywo.esc")}>

@@ -206,6 +206,7 @@ class Usluga:
     port: int | None = None
     wlaczona: Callable[[], bool] | None = None
     przygotuj: Callable[[], dict] | None = None
+    samonaprawa: Callable[[], str | None] | None = None
 
 
 # --- procesy na Windows: ctypes, sama biblioteka standardowa ------------------------------------------------------
@@ -1315,21 +1316,51 @@ def usluga_komputera(u: Uklad, env: dict[str, str], app: str | Path | None) -> U
 def usluga_llama(u: Uklad, env: dict[str, str]) -> Usluga | None:
     """Usługa `llama` (`llama-server` na 127.0.0.1:8080 z `<stan>/llama-server.json`): nadzorca podnosi ją po
     zalogowaniu i restartuje po awarii, gdy model jest włączony i nie pilnuje go systemd --user (bramka). Polecenie
-    czyta przed każdym startem, więc instalacja albo zmiana modelu w trakcie pracy nadzorcy startuje nowy serwer."""
+    czyta przed każdym startem, więc instalacja albo zmiana modelu w trakcie pracy nadzorcy startuje nowy serwer.
+    Po starcie weryfikuje serwer prawdziwą odpowiedzią (`POST /v1/chat/completions`) i skanem logu; gdy serwer zgłosi
+    brak pamięci albo `backend is in error state`, obniża kandydata w `<stan>/llama-server.json` i restartuje raz
+    (najwyżej raz na 10 min)."""
     from . import lokalny_instalator
+
+    stan_sondy: dict = {"logi_od": {}, "zweryfikowany": False, "blad_pamieci": ""}
 
     def przygotuj() -> dict:
         d = lokalny_instalator.przygotuj_usluge(u)
+        stan_u = lokalny_instalator.wczytaj_stan_uslugi(u)
+        log_p = Path(str(stan_u["log_plik"])) if stan_u.get("log_plik") else None
+        stan_sondy["logi_od"] = lokalny_instalator.migawka_logow_serwera(u, log_p)
+        stan_sondy["zweryfikowany"] = False
+        stan_sondy["blad_pamieci"] = ""
         env_l = dict(env)
         if LINUX:
             env_l["LD_LIBRARY_PATH"] = d["katalog"] + (":" + env_l["LD_LIBRARY_PATH"] if env_l.get("LD_LIBRARY_PATH") else "")
         return {"argv": d["argv"], "cwd": d["katalog"], "env": env_l}
 
-    return Usluga(LLAMA, [], env=dict(env),
-                  gotowa=lambda: lokalny_instalator.usluga_nadzorcy_gotowa(
-                      str(lokalny_instalator.wczytaj_stan_uslugi(u).get("adres") or lokalny_instalator.ADRES)),
-                  kolejnosc=3, limit_stopu=LIMIT_STOPU_LLAMA,
-                  wlaczona=partial(lokalny_instalator.pod_nadzorca, u), przygotuj=przygotuj)
+    def gotowa() -> bool:
+        adres = str(lokalny_instalator.wczytaj_stan_uslugi(u).get("adres") or lokalny_instalator.ADRES)
+        ok, blad = lokalny_instalator.usluga_nadzorcy_gotowa(
+            adres, logi_od=stan_sondy["logi_od"], sprawdz_odpowiedz=not stan_sondy["zweryfikowany"],
+        )
+        if ok:
+            stan_sondy["zweryfikowany"] = True
+            stan_sondy["blad_pamieci"] = ""
+            return True
+        if blad:
+            stan_sondy["blad_pamieci"] = blad
+        return False
+
+    def samonaprawa() -> str | None:
+        powod = stan_sondy["blad_pamieci"]
+        if not powod:
+            return None
+        zmiana = lokalny_instalator.obniz_kandydata_w_stanie(u, powod=powod)
+        if zmiana is None:
+            return None
+        stan_sondy["blad_pamieci"] = ""
+        return f"{powod}; okno {zmiana['kontekst']}, KV {zmiana['kv']}"
+
+    return Usluga(LLAMA, [], env=dict(env), gotowa=gotowa, kolejnosc=3, limit_stopu=LIMIT_STOPU_LLAMA,
+                  wlaczona=partial(lokalny_instalator.pod_nadzorca, u), przygotuj=przygotuj, samonaprawa=samonaprawa)
 
 
 def uslugi_jarva(u: Uklad, env: dict[str, str]) -> list[Usluga]:
@@ -2019,10 +2050,21 @@ class Nadzorca:
                     s.gotowa, s.gotowa_od = True, time.time()
                     self._log(f"{s.u.nazwa}: gotowa po {teraz - s.start_mono:.1f} s")
                     self._brudny = True
-                elif not wynik[1] and s.gotowa:
-                    s.gotowa, s.gotowa_od = False, None
-                    self._log(f"{s.u.nazwa}: przestała odpowiadać")
-                    self._brudny = True
+                elif not wynik[1]:
+                    if s.gotowa:
+                        s.gotowa, s.gotowa_od = False, None
+                        self._log(f"{s.u.nazwa}: przestała odpowiadać")
+                        self._brudny = True
+                    if s.u.samonaprawa is not None:
+                        try:
+                            powod_naprawy = s.u.samonaprawa()
+                        except Exception as e:
+                            powod_naprawy = None
+                            self._log(f"{s.u.nazwa}: błąd samonaprawy ({type(e).__name__})")
+                        if powod_naprawy:
+                            self._log(f"{s.u.nazwa}: samonaprawa ({powod_naprawy}), restartuję z lżejszym ustawieniem")
+                            self._zatrzymaj_usluge(s, "restart")
+                            return
         if teraz - s.ostatnia_sonda < (self.co_ile_zycie if s.gotowa else self.co_ile_gotowosc):
             return
         s.ostatnia_sonda = teraz

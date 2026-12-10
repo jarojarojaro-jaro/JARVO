@@ -15,12 +15,12 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
   "64-raporty.js", "65-os-floty.js", "66-aplikacje.js", "47-ciecie.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo });";
+const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
 const M = vm.runInContext(kod, kontekst, { filename: "hq-front.js" });
-const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, rTempa,
+const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, rTempa, rModel,
   osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania } = M;
 const { kolejkaPrzegladu, kluczOznaczenia, otwarteKarty } = M;
 
@@ -1243,6 +1243,41 @@ test("REACTOR: decode średni i prefill z odczytów monitora (rTempa)", () => {
   eq([a.dec.sr, a.dec.n], [null, null]);
   eq(rTempa(null, {}), { faza: "idle", dec: null, pre: null });
   eq(rTempa(undefined, null), { faza: "idle", dec: null, pre: null });
+});
+test("REACTOR: rModel dla bezpośredniego llama-server bez llama-swap i postęp czytania promptu (PL/EN)", () => {
+  // bezpośredni llama-server bez listy swap nigdy nie pokazuje fałszywego „SWAP”; błąd backendu = faza error
+  eq(rModel({ model: "Qwen3 4B", swap: [] }, "qwen3-4b"), { faza: null, nazwa: "Qwen3 4B" });
+  eq(rModel({ model: "Qwen3 4B", phase: "loading", swap: [] }, "qwen3-4b"), { faza: "laduje", nazwa: "Qwen3 4B" });
+  eq(rModel({ model: "MiniCPM5", phase: "error", swap: [] }, "MiniCPM5"), { faza: "error", nazwa: "MiniCPM5" });
+  eq(rModel({ swap: [{ id: "qwen3-4b", name: "Qwen3 4B", state: "ready" }] }, "local-ai/qwen3-4b"), { faza: null, nazwa: "Qwen3 4B" });
+
+  // Os.dodajPrzebiegi nie nadpisuje końcowego błędu ze świeżej migawki starym stanem „kolejka”
+  const stary = { p1: { id: "p1", stan: "kolejka", blad: null, tekst: "" } };
+  const po = Os.dodajPrzebiegi(stary, [{ id: "p1", stan: "blad", blad: { kod: "brak_logowania", komunikat: "Brak logowania" } }]);
+  eq(po.p1.stan, "blad");
+  eq(po.p1.blad.kod, "brak_logowania");
+  eq(Os.klasaBledu({ kod: "pusta_odpowiedz" }).sekcja, "model");
+  eq(Os.klasaBledu({ kod: "rozmowa_za_duza" }).sekcja, "model");
+  eq(Os.klasaBledu({ kod: "lokalny_pamiec" }), { rodzaj: "lokalny", sekcja: "model", pod: null, ponow: true, uruchomModel: true });
+  eq(Os.klasaBledu({ kod: "lokalny_serwer" }).uruchomModel, true);
+  eq(SLOWNIK.pl["blad.uruchom_model"], "Uruchom model");
+  eq(SLOWNIK.en["blad.uruchom_model"], "Start model");
+
+  // postęp czytania promptu w rozmowie (PL i EN)
+  T.wymus = "pl";
+  eq(Os.postepCzytania({ phase: "prefill", prefill_n: 12400, prefill_total: 46700 }),
+    "Model czyta instrukcję: 12 400 z 46 700 tokenów");
+  eq(Os.postepCzytania({ phase: "prefill", prefill_n: 10000, prefill_progress: 0.25 }),
+    "Model czyta instrukcję: 10 000 z 40 000 tokenów");
+  eq(Os.postepCzytania({ phase: "prefill" }), "Model czyta instrukcję…");
+  assert.strictEqual(Os.postepCzytania({ phase: "decode", tok: 20 }), null);
+  assert.strictEqual(Os.postepCzytania({ phase: "idle" }), null);
+
+  T.wymus = "en";
+  eq(Os.postepCzytania({ phase: "prefill", prefill_n: 12400, prefill_total: 46700 }),
+    "Model is reading instructions: 12,400 of 46,700 tokens");
+  eq(Os.postepCzytania({ phase: "prefill" }), "Model is reading instructions…");
+  T.wymus = null;
 });
 
 // ------------------------------------------------------------------------------------------------ okna i wersja

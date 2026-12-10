@@ -431,7 +431,8 @@ def test_get_app_start_jednym_zapytaniem(swiat):
                                   "GET /app/mozg/narzedzia", "POST /app/mozg/cli",
                                   "POST /app/mozg/chatgpt", "POST /app/pierwsza-sesja", "GET /app/agenci",
                                   "POST /app/agenci", "GET /app/lokalne", "POST /app/lokalne",
-                                  "GET /app/lokalne/plan", "GET /app/lokalne/hf", "POST /app/lokalne/zainstaluj"}
+                                  "GET /app/lokalne/plan", "GET /app/lokalne/hf", "POST /app/lokalne/zainstaluj",
+                                  "POST /app/lokalne/uruchom"}
     a = swiat.ka.get(f"{P}/app").json()
     assert a["wersja"] == "abc123" and a["silnik"] == "ok" and a["decyzje"] == 0
     assert a["wlasciciel"] == {"imie": "Miki", "firma": "Złoty Kłos"}

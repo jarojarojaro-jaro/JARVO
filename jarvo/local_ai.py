@@ -91,9 +91,19 @@ def zapasowy(u: Uklad, d: dict, lista: dict[str, dict] | None = None) -> dict:
 
 
 def klucze(u: Uklad) -> dict:
-    """Klucze wszystkich profili dla flota.ustawienia_profili: {} bez ustawienia (instalacja bez Local AI)."""
+    """Klucze wszystkich profili dla flota.ustawienia_profili: {} bez ustawienia (instalacja bez Local AI).
+    Gdy właściciel ustawił model lokalny jako domyślny (`domyslny: true`), `jarvo update` zachowuje też
+    `model.provider` i `model.default`, zamiast wracać do domyślnego dostawcy chmurowego."""
     d = ustawienie(u)
-    return {f"providers.{KLUCZ}": wpis(d), **zapasowy(u, d)} if d else {}
+    if not d:
+        return {}
+    out: dict[str, object] = {f"providers.{KLUCZ}": wpis(d), **zapasowy(u, d)}
+    if d.get("wlaczony") and d.get("domyslny"):
+        model = model_zapasowy(u, d)
+        if model:
+            out["model.provider"] = KLUCZ
+            out["model.default"] = model
+    return out
 
 
 def polecenie_status(u: Uklad, a, _reszta, _ot) -> int:
@@ -117,12 +127,14 @@ def _zapisz(u: Uklad, d: dict, lista: dict[str, dict] | None = None, *, domyslny
     model = model_zapasowy(u, d, lista)
     if model:
         d = {**d, "model": model}                 # do listy zapasowych także wtedy, gdy serwer akurat nie odpowiada
+    if domyslny:
+        d = {**d, "domyslny": True}
     przenosne.zapisz_atomowo(u.stan / PLIK, json.dumps(d, ensure_ascii=False, indent=2) + "\n")
     agenci = sorted(p.parent.name for p in (u.dane / "profiles").glob("*/config.yaml"))
     w = wpis(d, lista)
     zmiany_agenta: dict[str, object] = {f"providers.{KLUCZ}": w, **zapasowy(u, d, lista)}
-    if domyslny and lista:
-        pierwszy = next(iter(lista))
+    pierwszy = (next(iter(lista)) if lista else "") or model
+    if domyslny and pierwszy:
         zmiany_agenta["model.provider"] = KLUCZ
         zmiany_agenta["model.default"] = pierwszy
     return {"profile": telefon.ustaw_w_profilach(u, {a: dict(zmiany_agenta) for a in agenci}), "agenci": agenci}
@@ -159,7 +171,7 @@ def polecenie_on(u: Uklad, a, _reszta, _ot) -> int:
 
 
 def polecenie_off(u: Uklad, _a, _reszta, _ot) -> int:
-    d = {**ustawienie(u), "wlaczony": False}
+    d = {**ustawienie(u), "wlaczony": False, "domyslny": False}
     return _zapisz_i_ustaw(u, d, "Local AI wyłączone")
 
 
@@ -223,7 +235,7 @@ def dodaj_polecenia(sub) -> None:
     k.set_defaults(funkcja=polecenie_on)
     t.add_parser("off", help="wyłącz (enabled: false), restart bramy bez kart w toku").set_defaults(funkcja=polecenie_off)
     z = t.add_parser("zainstaluj", help="wykryj sprzęt, pobierz llama.cpp i model GGUF, uruchom usługę i podepnij")
-    z.add_argument("--model", default="", help="wymuś model z manifestu (qwen4-35b-a3b, qwen3-8b, qwen3-4b)")
+    z.add_argument("--model", default="", help="wymuś model z manifestu (qwen4-35b-a3b, qwen3-8b, qwen3-4b, qwen3-1-7b)")
     z.add_argument("--hf", default="", help="link albo nazwa repo Hugging Face z modelami GGUF (np. Qwen/Qwen3-8B-GGUF lub autor/repo:Q4_K_M)")
     z.add_argument("--plan", action="store_true", help="pokaż dobrany model i listę plików bez pobierania")
     z.add_argument("--domyslny", action="store_true", help="ustaw jako domyślny mózg wszystkich agentów")

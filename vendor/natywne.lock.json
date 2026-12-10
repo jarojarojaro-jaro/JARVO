@@ -2016,6 +2016,21 @@
     }
    ]
   },
+  "qwen3-1-7b": {
+   "rewizja": "d7f544eead698dbd1f15126ef60b45a1e1933222",
+   "kiedy": "dodatek",
+   "licencja": "Apache-2.0",
+   "zrodlo": "qwen3-1-7b-gguf",
+   "katalog": "qwen3-1-7b",
+   "pliki": [
+    {
+     "cel": "Qwen3-1.7B-Q4_K_M.gguf",
+     "url": "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf",
+     "sha256": "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
+     "rozmiar": 1107409472
+    }
+   ]
+  },
   "qwen3-4b": {
    "rewizja": "bc640142c66e1fdd12af0bd68f40445458f3869b",
    "kiedy": "dodatek",

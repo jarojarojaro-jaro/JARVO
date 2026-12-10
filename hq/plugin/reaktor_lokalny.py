@@ -1,0 +1,716 @@
+"""Lokalny REACTOR: odczyt postępu i prędkości lokalnego `llama-server` na Windows, macOS i Linuksie.
+
+Działa bez `/proc` i bez linuksowych czujników GPU (sysfs/amdgpu): czyta wyłącznie:
+- dziennik `llama-server` (`--log-file <stan>/logs/llama-server.log`, przyrostowo od ostatniej pozycji),
+- `GET http://127.0.0.1:<port>/slots` (krótki timeout, cicho przy błędzie),
+- opcjonalnie CPU/RAM z `psutil`, wyłącznie gdy paczka jest już w środowisku (bez niej sekcja `cpu` jest pusta).
+
+Format odpowiedzi JSON jest zgodny z `hq/web/src/42-reaktor.js` i raportem zdalnego `reactor_api.py`, z dodatkowymi
+polami `lokalny: true` oraz `llm.prefill_total` (szacowana pełna długość promptu do paska postępu w rozmowie).
+"""
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import re
+import socket
+import threading
+import time
+import urllib.parse
+from collections import deque
+from pathlib import Path
+from typing import Any, Callable
+
+try:
+    import psutil  # type: ignore
+except ImportError:
+    psutil = None
+
+_LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
+HIST_MAKS = 120
+_BLAD_BACKENDU_RE = re.compile(
+    rb"insufficient memory|kiogpucommandbuffercallbackerroroutofmemory|command buffer[^\r\n]*failed|"
+    rb"backend is in error state|compute error|failed to allocate|out of memory",
+    re.I,
+)
+
+
+def _r1(v: float | int | None, n: int = 1) -> float | None:
+    return None if v is None else round(float(v), n)
+
+
+def _po(tekst: str, pocz: str, kon: str) -> str:
+    return tekst.split(pocz, 1)[1].split(kon, 1)[0]
+
+
+def _zadanie(ln: bytes) -> int | None:
+    try:
+        return int(ln.split(b"task ", 1)[1].split(b"|", 1)[0])
+    except (IndexError, ValueError):
+        return None
+
+
+def _tps(ln: bytes) -> float | None:
+    try:
+        return float(ln.split(b"(", 1)[1].split(b",", 1)[1].split(b"tokens per second", 1)[0])
+    except (IndexError, ValueError):
+        return None
+
+
+def _nazwa_modelu(sciezka: str) -> str:
+    nazwa = Path(sciezka.replace("\\", "/")).name
+    if nazwa.lower().endswith(".gguf"):
+        nazwa = nazwa[:-5]
+    return nazwa
+
+
+def _czytaj_poczatek(sciezka: Path, bajty: int = 16384) -> bytes:
+    try:
+        with open(sciezka, "rb") as f:
+            return f.read(bajty)
+    except OSError:
+        return b""
+
+
+class LlamaLog:
+    """Przyrostowy parser dziennika `llama-server` i zrzutów `GET /slots` (przeniesiony z KERNEL/monitor/sensors.py,
+    przenośny między Linuksem, macOS i Windows)."""
+
+    SLOTS_SWIEZE = 2.0
+    OKNO_AKTYWNE = 10.0
+
+    def __init__(self, sciezka: Path | str | None = None, *, zegar: Callable[[], float] = time.monotonic):
+        self.path: Path | None = Path(sciezka) if sciezka else None
+        self._zegar = zegar
+        self.real: str | None = None
+        self.pos = 0
+        self.part = b""
+        self.mtime = 0.0
+        self.model: str | None = None
+        self.active = False
+        self.stopped = False
+        self.backend_error: str | None = None
+        self.log_phase = "idle"
+        self.task: int | None = None
+        self.launch_ts = 0.0
+        self.events = 0
+        # decode
+        self.n_gen: int | None = None
+        self.rate: float | None = None
+        self.rate_t = 0.0
+        self.last_prompt: float | None = None
+        self.last_prompt_n: int | None = None
+        self.last_prompt_est = False
+        self.last_eval: float | None = None
+        # prefill
+        self.prefill_rate: float | None = None
+        self.prefill_n: int | None = None
+        self.prefill_total: int | None = None
+        self.prefill_progress: float | None = None
+        self.prefill_ts = 0.0
+        self.prefill_t = 0.0
+        self.prefill_peak = 0.0
+        self.prefill_task: int | None = None
+        self._pp_first: tuple[int, float, float] | None = None
+        self.eta: float | None = None
+        # /slots
+        self.sl_t = 0.0
+        self.sl_phase: str | None = None
+        self.sl_rate: float | None = None
+        self._sl_task: int | None = None
+        self._sl_hist: deque[tuple[float, int]] = deque()
+        self.sl_n: int | None = None
+        self.sl_prefill_n: int | None = None
+        self.sl_prefill_total: int | None = None
+        self.sl_prefill_progress: float | None = None
+
+    def ustaw_sciezke(self, sciezka: Path | str | None) -> None:
+        self.path = Path(sciezka) if sciezka else None
+
+    # ------------------------------------------------------------ czytanie dziennika
+    def poll(self) -> None:
+        if self.path is None:
+            self.real = None
+            return
+        try:
+            real = os.path.realpath(str(self.path))
+            st = os.stat(real)
+        except OSError:
+            self.real = None
+            return
+        fresh = True
+        if real != self.real or st.st_size < self.pos:
+            self.real = real
+            self.pos = max(0, st.st_size - 256 * 1024)
+            self.part = b""
+            self.backend_error = None
+            fresh = False
+            for ln in _czytaj_poczatek(Path(real), 16384).split(b"\n"):
+                if b"loading model" in ln:
+                    self._line(ln, False)
+        self.mtime = st.st_mtime
+        if st.st_size <= self.pos:
+            return
+        if st.st_size - self.pos > 4 * 1024 * 1024:
+            self.pos = st.st_size - 256 * 1024
+            self.part = b""
+        try:
+            with open(real, "rb") as f:
+                f.seek(self.pos)
+                data = f.read(st.st_size - self.pos)
+        except OSError:
+            return
+        self.pos += len(data)
+        data = self.part + data
+        lines = data.split(b"\n")
+        self.part = lines.pop()
+        for ln in lines:
+            self._line(ln, fresh)
+
+    def _line(self, ln: bytes, fresh: bool) -> None:
+        now = self._zegar() if fresh else 0.0
+        if b"nadzorca: start llama" in ln:
+            self.backend_error = None
+            self.stopped = False
+            return
+        if _BLAD_BACKENDU_RE.search(ln):
+            self.backend_error = " ".join(ln.decode("utf-8", "replace").split())[:200]
+            self.active = False
+            self.stopped = False
+            self.log_phase = "error"
+            return
+        if b"prompt processing" in ln and b"n_tokens =" in ln and b"progress =" in ln:
+            self._prefill_line(ln, now)
+        elif b"n_gen =" in ln and b"tg_3s =" in ln:
+            try:
+                s = ln.decode("ascii", "replace")
+                self.n_gen = int(_po(s, "n_gen =", ","))
+                self.rate = float(_po(s, "tg_3s =", "t/s"))
+            except (IndexError, ValueError):
+                return
+            self.backend_error = None
+            self._fresh(fresh)
+            self._to_decode()
+        elif b"prompt eval time" in ln:
+            v = _tps(ln)
+            if v is not None:
+                self.last_prompt = v
+                self.last_prompt_est = False
+                try:
+                    self.last_prompt_n = int(ln.split(b"/", 1)[1].split(b"tokens", 1)[0])
+                except (IndexError, ValueError):
+                    pass
+        elif b"eval time" in ln and b"tokens per second" in ln:
+            v = _tps(ln)
+            if v is not None:
+                self.last_eval = v
+                self.rate = v
+                self.backend_error = None
+                self._fresh(fresh)
+                try:
+                    self.n_gen = int(ln.split(b"/", 1)[1].split(b"tokens", 1)[0])
+                except (IndexError, ValueError):
+                    pass
+        elif b"launch_slot_" in ln:
+            self.active = True
+            self.stopped = False
+            self.log_phase = "prefill"
+            self.task = _zadanie(ln)
+            self.launch_ts = now
+            self.prefill_rate = self.prefill_n = self.prefill_total = self.prefill_progress = self.eta = None
+            self.prefill_peak = 0.0
+            self._pp_first = None
+            if fresh:
+                self._slots_reset()
+        elif b"slot      release" in ln or b"stop processing" in ln:
+            self._to_idle(fresh)
+        elif b"loading model" in ln:
+            try:
+                self.model = _nazwa_modelu(ln.split(b"'", 2)[1].decode("utf-8", "replace"))
+            except IndexError:
+                pass
+            self.backend_error = None
+            self.stopped = False
+        elif b"cleaning up before exit" in ln:
+            self._to_idle(fresh)
+            self.backend_error = None
+            self.stopped = True
+
+    def _prefill_line(self, ln: bytes, now: float) -> None:
+        """`prompt processing, n_tokens = 8648, progress = 0.94, t = 8.59 s / 1006.28 tokens per second`."""
+        try:
+            s = ln.decode("ascii", "replace")
+            n = int(_po(s, "n_tokens =", ","))
+            p = float(_po(s, "progress =", ","))
+            t = float(_po(s, ", t =", "s /"))
+            r = float(_po(s, "s /", "tokens per second"))
+        except (IndexError, ValueError):
+            return
+        task = _zadanie(ln)
+        if task != self.prefill_task or self._pp_first is None:
+            self.prefill_task = task
+            self.prefill_peak = 0.0
+            self._pp_first = (n, p, t)
+        self.active = True
+        self.stopped = False
+        self.log_phase = "prefill"
+        self.task = task
+        self.prefill_n, self.prefill_progress, self.prefill_rate = n, p, r
+        self.prefill_t = t
+        self.prefill_peak = max(self.prefill_peak, r)
+        if now:
+            self.prefill_ts = now
+            self.events += 1
+        # szacunek pełnej liczby tokenów promptu i pozostałego czasu
+        n0, p0, t0 = self._pp_first
+        self.eta = None
+        if p - p0 >= 0.05 and n > n0:
+            zostalo = max(0.0, (1.0 - p) * (n - n0) / (p - p0))
+            self.prefill_total = max(n, round(n + zostalo))
+            if r > 0 and t > t0:
+                self.eta = zostalo / ((n - n0) / (t - t0))
+        elif p > 0.0:
+            self.prefill_total = max(n, round(n / p))
+            if p < 1.0 and r > 0:
+                self.eta = max(0.0, (self.prefill_total - n) / r)
+        else:
+            self.prefill_total = None
+
+    def eta_left(self) -> float | None:
+        if self.eta is None or self.phase != "prefill":
+            return None
+        if self.prefill_ts:
+            return max(0.0, self.eta - (self._zegar() - self.prefill_ts))
+        return self.eta
+
+    def n_generated(self) -> int | None:
+        if self._slots_fresh() and self.sl_phase == "decode" and self.sl_n is not None:
+            return self.sl_n
+        return self.n_gen
+
+    def prefill_stan(self) -> tuple[int | None, int | None, float | None]:
+        """(przeczytane_tokeny, razem_tokenow, postep_0_1) w fazie prefill."""
+        if self.phase != "prefill":
+            return None, None, None
+        if self.prefill_n is not None:
+            return self.prefill_n, self.prefill_total, self.prefill_progress
+        if self._slots_fresh() and self.sl_prefill_n is not None:
+            return self.sl_prefill_n, self.sl_prefill_total, self.sl_prefill_progress
+        return None, None, None
+
+    def _to_decode(self) -> None:
+        if self.log_phase == "prefill" and self.prefill_rate:
+            self.last_prompt = self.prefill_rate
+            self.last_prompt_n = self.prefill_n
+            self.last_prompt_est = True
+        self.active = True
+        self.log_phase = "decode"
+
+    def _to_idle(self, fresh: bool) -> None:
+        self.active = False
+        self.log_phase = "idle"
+        self.prefill_n = self.prefill_total = self.prefill_progress = self.eta = None
+        if fresh:
+            self.rate_t = 0.0
+            self._slots_reset()
+
+    def _slots_reset(self) -> None:
+        self.sl_t = self._zegar()
+        self.sl_phase = None
+        self.sl_rate = None
+        self.sl_prefill_n = self.sl_prefill_total = self.sl_prefill_progress = None
+
+    def _fresh(self, fresh: bool) -> None:
+        if fresh:
+            self.rate_t = self._zegar()
+            self.events += 1
+
+    # ------------------------------------------------------------ /slots
+    def from_slots(self, snap: tuple[float, list[tuple]]) -> None:
+        """Scala wynik `/slots`: (monotonic, [(id, task, busy, n_decoded, n_pp, n_prompt_total)])."""
+        t, rows = snap
+        if t <= self.sl_t:
+            return
+        self.sl_t = t
+        busy = [r for r in rows if r[2]]
+        if not busy:
+            self.active = False
+            self.stopped = False
+            self.log_phase = "idle"
+            self.sl_phase = "idle"
+            self.sl_rate = None
+            self.sl_prefill_n = self.sl_prefill_total = self.sl_prefill_progress = None
+            self._sl_task = None
+            self._sl_hist.clear()
+            return
+        r0 = busy[0]
+        task, nd, npp = r0[1], r0[3], r0[4]
+        npt = r0[5] if len(r0) > 5 else 0
+        self.stopped = False
+        h = self._sl_hist
+        if task != self._sl_task:
+            self._sl_task = task
+            self.sl_rate = None
+            h.clear()
+        if nd > 0:
+            self.backend_error = None
+            if self.sl_phase != "decode":
+                if (self.log_phase == "prefill" and self.prefill_task != task and npp
+                        and self.launch_ts and t > self.launch_ts):
+                    self.last_prompt = npp / (t - self.launch_ts)
+                    self.last_prompt_n = npp
+                    self.last_prompt_est = True
+                self._to_decode()
+            self.sl_phase = "decode"
+            self.sl_n = nd
+            self.sl_prefill_n = self.sl_prefill_total = self.sl_prefill_progress = None
+            h.append((t, nd))
+            while len(h) > 2 and h[1][0] <= t - 1.0:
+                h.popleft()
+            t0, n0 = h[0]
+            if t - t0 >= 0.35:
+                self.sl_rate = (nd - n0) / (t - t0)
+        else:
+            self.sl_phase = "prefill"
+            if npp > 0 and npt > 0:
+                self.sl_prefill_n = npp
+                self.sl_prefill_total = npt
+                self.sl_prefill_progress = min(1.0, npp / npt)
+
+    def _slots_fresh(self) -> bool:
+        return self.sl_phase is not None and self._zegar() - self.sl_t < self.SLOTS_SWIEZE
+
+    @property
+    def phase(self) -> str:
+        if self.stopped:
+            return "idle"
+        if self.backend_error:
+            return "error"
+        if self._slots_fresh() and self.sl_phase is not None:
+            return self.sl_phase
+        return self.log_phase
+
+    def live_rate(self) -> float:
+        if self._slots_fresh():
+            return (self.sl_rate or 0.0) if self.sl_phase == "decode" else 0.0
+        if (self.rate is None or self.log_phase != "decode"
+                or self._zegar() - self.rate_t > self.OKNO_AKTYWNE):
+            return 0.0
+        return self.rate
+
+    def live_prefill(self) -> float:
+        if self.phase != "prefill":
+            return 0.0
+        return self.prefill_rate or 0.0
+
+
+def _parsuj_slots(dane: Any) -> list[tuple]:
+    if not isinstance(dane, list):
+        return []
+    wiersze = []
+    for s in dane:
+        if not isinstance(s, dict):
+            continue
+        nt = s.get("next_token") or [{}]
+        nt0 = nt[0] if isinstance(nt, list) and nt and isinstance(nt[0], dict) else {}
+        wiersze.append((
+            s.get("id"),
+            s.get("id_task"),
+            bool(s.get("is_processing")),
+            int(nt0.get("n_decoded") or 0),
+            int(s.get("n_prompt_tokens_processed") or 0),
+            int(s.get("n_prompt_tokens") or 0),
+        ))
+    return wiersze
+
+
+def _http_json(host: str, port: int, sciezka: str, timeout: float = 0.35) -> tuple[int, Any]:
+    """(status_http, sparsowany_json_albo_None); przy błędzie połączenia zwraca (0, None)."""
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        conn.request("GET", sciezka)
+        r = conn.getresponse()
+        cialo = r.read(256 * 1024)
+        try:
+            dane = json.loads(cialo.decode("utf-8", "replace")) if cialo else None
+        except ValueError:
+            dane = None
+        return r.status, dane
+    except (OSError, http.client.HTTPException):
+        return 0, None
+    finally:
+        conn.close()
+
+
+def _cpu_psutil() -> dict[str, Any]:
+    """Opcjonalne liczby CPU i RAM z `psutil` (bez /proc, przenośne); pusty słownik, gdy `psutil` nie ma w venvie."""
+    if psutil is None:
+        return {}
+    try:
+        mem = psutil.virtual_memory()
+        total = psutil.cpu_percent(interval=None)
+        watki = psutil.cpu_percent(interval=None, percpu=True)
+        out: dict[str, Any] = {
+            "total": _r1(total),
+            "threads": [_r1(x, 0) for x in watki],
+            "mem_total": int(mem.total),
+            "mem_used": int(mem.used),
+        }
+        try:
+            out["uptime"] = max(0, int(time.time() - psutil.boot_time()))
+        except Exception:
+            pass
+        return out
+    except Exception:
+        return {}
+
+
+class ReaktorLokalny:
+    """Lokalny kolektor REACTOR dla `GET /reactor` (fallback, gdy zdalny `JARVO_REACTOR_URL` nie odpowiada)."""
+
+    def __init__(
+        self,
+        *,
+        stan_dir: Path | str | None = None,
+        logi_dir: Path | str | None = None,
+        lokalne: Any = None,
+        http_get: Callable[[str, int, str, float], tuple[int, Any]] = _http_json,
+        zegar: Callable[[], float] = time.monotonic,
+        min_odstep: float = 0.15,
+    ):
+        self._stan_dir = Path(stan_dir) if stan_dir else None
+        self._logi_dir = Path(logi_dir) if logi_dir else None
+        self._lokalne = lokalne
+        self._http_get = http_get
+        self._zegar = zegar
+        self._min_odstep = min_odstep
+        self._zamek = threading.Lock()
+        self.log = LlamaLog(zegar=zegar)
+        self.err_log = LlamaLog(zegar=zegar)
+        self.h_tok: deque[float] = deque(maxlen=HIST_MAKS)
+        self._dec: list[Any] | None = None
+        self._dec_last: float | None = None
+        self._ost_t = -1.0
+        self._ost_wynik: dict[str, Any] | None = None
+
+    def _katalogi(self) -> tuple[Path | None, Path | None]:
+        if self._stan_dir is not None:
+            return self._stan_dir, self._logi_dir
+        korzen = os.environ.get("JARVO_ROOT")
+        if korzen:
+            p = Path(korzen)
+            return p / "stan", p / "logi"
+        return None, None
+
+    def _konfiguracja(self) -> dict[str, Any] | None:
+        """Szuka lokalnego `llama-server` w `<stan>/llama-server.json` albo w podpiętym `<stan>/local-ai.json`."""
+        stan_dir, logi_dir = self._katalogi()
+        stan_usl: dict[str, Any] = {}
+        if stan_dir is not None:
+            plik = stan_dir / "llama-server.json"
+            try:
+                dane = json.loads(plik.read_text(encoding="utf-8"))
+                if isinstance(dane, dict):
+                    stan_usl = dane
+            except (OSError, ValueError):
+                pass
+
+        ust: dict[str, Any] = {}
+        if self._lokalne is not None:
+            try:
+                u = self._lokalne.ustawienie()
+                if isinstance(u, dict):
+                    ust = u
+            except Exception:
+                pass
+        elif stan_dir is not None:
+            try:
+                u = json.loads((stan_dir / "local-ai.json").read_text(encoding="utf-8"))
+                if isinstance(u, dict):
+                    ust = u
+            except (OSError, ValueError):
+                pass
+
+        host = ""
+        port = 0
+        model_id = str(stan_usl.get("model_id") or ust.get("model") or "")
+        nazwa = str(stan_usl.get("nazwa") or model_id or "")
+        argv = stan_usl.get("argv") if isinstance(stan_usl.get("argv"), list) else []
+        binarka = str(stan_usl.get("binarka") or (argv[0] if argv else ""))
+        moze_uruchomic = bool(argv and binarka and Path(binarka).is_file())
+
+        # najpierw podpięty adres z local-ai.json, jeśli wskazuje na ten komputer
+        adres_ust = str(ust.get("adres") or "").strip() if ust.get("wlaczony") else ""
+        if adres_ust:
+            u_pars = urllib.parse.urlsplit(adres_ust)
+            h_ust = (u_pars.hostname or "").lower()
+            if h_ust in _LOOPBACK and u_pars.port:
+                host, port = ("127.0.0.1" if h_ust == "localhost" else h_ust), int(u_pars.port)
+
+        if not host and stan_usl:
+            h_usl = str(stan_usl.get("host") or "127.0.0.1").lower()
+            p_usl = int(stan_usl.get("port") or 8080)
+            if h_usl in _LOOPBACK and p_usl > 0:
+                host, port = ("127.0.0.1" if h_usl == "localhost" else h_usl), p_usl
+
+        if not host or not port:
+            return None
+
+        # plik dziennika llama-server: nowa instalacja ma `--log-file`, stara (pod nadzorcą) pisze w `<logi>/llama.log`
+        log_kandydaci: list[Path] = []
+        ma_log_file = "--log-file" in argv
+        if ma_log_file:
+            idx = argv.index("--log-file")
+            if idx + 1 < len(argv):
+                log_kandydaci.append(Path(str(argv[idx + 1])))
+            if stan_usl.get("log_plik"):
+                log_kandydaci.append(Path(str(stan_usl["log_plik"])))
+            if stan_dir is not None:
+                log_kandydaci.append(stan_dir / "logs" / "llama-server.log")
+            if logi_dir is not None:
+                log_kandydaci.append(logi_dir / "llama.log")
+        else:
+            if logi_dir is not None:
+                log_kandydaci.append(logi_dir / "llama.log")
+            if stan_usl.get("log_plik"):
+                log_kandydaci.append(Path(str(stan_usl["log_plik"])))
+            if stan_dir is not None:
+                log_kandydaci.append(stan_dir / "logs" / "llama-server.log")
+
+        unikalne: list[Path] = []
+        for p in log_kandydaci:
+            if p not in unikalne:
+                unikalne.append(p)
+        log_plik = next((p for p in unikalne if p.is_file()), unikalne[0] if unikalne else None)
+
+        # dodatkowy log stderr (nadzorca `<logi>/llama.log` albo `llama-server.err.log`), gdy `--log-file` jest osobny
+        dodatkowe: list[Path] = []
+        if logi_dir is not None:
+            dodatkowe.append(logi_dir / "llama.log")
+        if stan_dir is not None:
+            dodatkowe.append(stan_dir / "logs" / "llama-server.err.log")
+        dodatkowy_log = next((p for p in dodatkowe if p != log_plik and p.is_file()), None)
+        return {
+            "host": host, "port": port, "log_plik": log_plik, "dodatkowy_log": dodatkowy_log,
+            "model_id": model_id, "nazwa": nazwa, "moze_uruchomic": moze_uruchomic,
+        }
+
+    def _decode_sr(self) -> float | None:
+        n = self.log.n_generated()
+        now = self._zegar()
+        if self.log.phase != "decode" or n is None:
+            if self._dec and self._dec[2]:
+                self._dec_last = self._dec[2]
+            self._dec = None
+            return None
+        if self._dec is None or n < self._dec[1]:
+            self._dec = [now, n, None]
+        elif now - self._dec[0] >= 0.5:
+            self._dec[2] = (n - self._dec[1]) / (now - self._dec[0])
+        return self._dec[2]
+
+    def _tok_peak(self) -> float:
+        return max(self.h_tok) if self.h_tok else 0.0
+
+    def odczyt(self) -> dict[str, Any]:
+        """Jeden migawkowy odczyt lokalnego `llama-server` (bezpieczny z wielu wątków)."""
+        with self._zamek:
+            now = self._zegar()
+            if self._ost_wynik is not None and self._min_odstep > 0 and now - self._ost_t < self._min_odstep:
+                return self._ost_wynik
+
+            konf = self._konfiguracja()
+            if konf is None:
+                wynik: dict[str, Any] = {"ok": False}
+                self._ost_t, self._ost_wynik = now, wynik
+                return wynik
+
+            self.log.ustaw_sciezke(konf["log_plik"])
+            self.log.poll()
+            self.err_log.ustaw_sciezke(konf.get("dodatkowy_log"))
+            if konf.get("dodatkowy_log") is not None:
+                self.err_log.poll()
+            else:
+                self.err_log.backend_error = None
+
+            host, port = konf["host"], konf["port"]
+            kod, dane = self._http_get(host, port, "/slots", 0.35)
+            dziala = False
+            laduje = False
+            model_id = konf["model_id"]
+            if kod == 200 and isinstance(dane, list):
+                dziala = True
+                self.log.from_slots((self._zegar(), _parsuj_slots(dane)))
+            elif kod == 503:
+                dziala = True
+                laduje = True
+            elif kod in (404, 405, 501):
+                kod_m, dane_m = self._http_get(host, port, "/v1/models", 0.35)
+                if kod_m == 200:
+                    dziala = True
+                    if not model_id and isinstance(dane_m, dict):
+                        pierwszy = (dane_m.get("data") or [{}])[0]
+                        if isinstance(pierwszy, dict) and pierwszy.get("id"):
+                            model_id = str(pierwszy["id"])
+
+            if not dziala:
+                wynik = {
+                    "ok": False,
+                    "lokalny": True,
+                    "moze_uruchomic": bool(konf["moze_uruchomic"]),
+                    "model": konf["nazwa"] or model_id,
+                }
+                self._ost_t, self._ost_wynik = now, wynik
+                return wynik
+
+            blad_backendu = self.log.backend_error
+            if not blad_backendu and self.err_log.backend_error:
+                if self.log.mtime == 0.0 or self.err_log.mtime >= self.log.mtime - 2.0:
+                    blad_backendu = self.err_log.backend_error
+
+            tok = self.log.live_rate()
+            pp = self.log.live_prefill()
+            self.h_tok.append(tok)
+            tok_mean = self._decode_sr()
+            p_n, p_tot, p_prog = self.log.prefill_stan()
+            nazwa = konf["nazwa"] or self.log.model or model_id
+            faza = "loading" if laduje else ("error" if blad_backendu else self.log.phase)
+            stan_swap = "starting" if laduje else ("error" if blad_backendu else "ready")
+            swap = [{"id": model_id or nazwa, "name": nazwa, "state": stan_swap}] if (model_id or nazwa) else []
+
+            wynik = {
+                "ok": True,
+                "lokalny": True,
+                "moze_uruchomic": bool(konf["moze_uruchomic"]),
+                "t": round(time.time(), 2),
+                "host": socket.gethostname(),
+                "gpu": {},
+                "cpu": _cpu_psutil(),
+                "io": {},
+                "llm": {
+                    "swap": swap,
+                    "backend": "llama-server",
+                    "server": True,
+                    "model": nazwa or None,
+                    "phase": faza,
+                    **({"error": blad_backendu} if blad_backendu else {}),
+                    "tok": _r1(tok),
+                    "pp": _r1(pp),
+                    "tok_mean": _r1(tok_mean),
+                    "tok_mean_last": _r1(self._dec_last),
+                    "prefill_n": p_n,
+                    "prefill_total": p_tot,
+                    "prefill_progress": _r1(p_prog, 3),
+                    "eta": _r1(self.log.eta_left()),
+                    "n_gen": self.log.n_generated(),
+                    "last_prompt": _r1(self.log.last_prompt),
+                    "last_prompt_n": self.log.last_prompt_n,
+                    "last_prompt_est": bool(self.log.last_prompt_est),
+                    "last_eval": _r1(self.log.last_eval),
+                    "tok_peak": _r1(self._tok_peak()),
+                },
+                "h": {"tok": [_r1(v) for v in self.h_tok]},
+            }
+            self._ost_t, self._ost_wynik = now, wynik
+            return wynik

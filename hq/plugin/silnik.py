@@ -283,6 +283,8 @@ class Silnik:
             log=self.log, czas_zgody=self._czas_zgody, aktualizacja=self._aktualizacja, brama_mloda=self._brama_mloda,
             obrazy_wprost=self._obrazy_wprost, plik=self.plik, sprawdz_dostawce=sprawdz_dost,
             dostawca_profilu=dost_prof, adres_lokalny=self._adres_lokalny if self.lokalne is not None else None,
+            model_lokalny=self._model_lokalny if self.lokalne is not None else None,
+            samonapraw_lokalny=self._samonapraw_lokalny if self.lokalne is not None else None,
             rozmiar_rozmowy=rozmiar_rozmowy, **kw)
         # centrum (krok 1b/1d): rozmówcy (stałe wątki, sesja tematu, stan), lustro do Telegrama, zaplecze omp
         omp = getattr(m, "omp_sesje", None)
@@ -476,6 +478,30 @@ class Silnik:
         """Adres podpiętego serwera modelu na tym komputerze (`<stan>/local-ai.json`) do błędu tury; pusto bez niego."""
         d = self.lokalne.ustawienie() if self.lokalne is not None else {}
         return str(d.get("adres") or "") if d.get("wlaczony") else ""
+
+    def _model_lokalny(self) -> dict | None:
+        """Aktywny i odpowiadający lokalny model (`local-ai`), gdy główny dostawca profilu nie jest zalogowany."""
+        if self.lokalne is None:
+            return None
+        d = self.lokalne.ustawienie()
+        if not d.get("wlaczony"):
+            return None
+        try:
+            modele = self.lokalne.sprawdz_podlaczony()
+        except Exception:
+            modele = {}
+        if not modele:
+            return None
+        wyb = str(d.get("model") or "")
+        model = wyb if wyb in modele else next(iter(modele))
+        return {"provider": "local-ai", "model": model}
+
+    def _samonapraw_lokalny(self, powod: str = "") -> None:
+        if self.lokalne is not None:
+            try:
+                self.lokalne.samonapraw_w_tle(powod)
+            except Exception:
+                pass
 
     def _czas_zgody(self, agent: str) -> float:
         cfg = (self.home / "config.yaml") if agent in ("", "default") else (self.home / "profiles" / agent / "config.yaml")

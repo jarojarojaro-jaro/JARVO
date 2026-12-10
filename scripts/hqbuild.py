@@ -54,6 +54,8 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 "klucze_omp.py",
                 # model na tym komputerze w oknie MODEL (docs/HQ.md „Model na tym komputerze”): wykrywanie i podpięcie
                 "lokalne.py",
+                # lokalny REACTOR: dziennik llama-server i /slots na Linux/macOS/Windows (bez /proc)
+                "reaktor_lokalny.py",
                 # rozmówcy panelu (centrum 1b): sesja tematu Telegrama, lustro panel → temat, stałe wątki i stan
                 "tematy.py", "lustro.py", "rozmowcy.py",
                 # źródła Mózgu (docs/HQ.md „Mózg”): skarbiec Jarva i grafy z konfig/mozg.json

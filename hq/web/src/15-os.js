@@ -179,7 +179,20 @@ const Os = (() => {
       if (!p || !p.id) continue;
       const { tekst_dotad, kroki_dotad, seq, ...reszta } = p;
       if (out === przebiegi) out = { ...przebiegi };
-      out[p.id] = out[p.id] ? { ...reszta, ...out[p.id] } : { ...pusty(p.id), ...reszta };
+      if (out[p.id]) {
+        const jest = out[p.id];
+        const m = { ...reszta, ...jest };
+        if (KONCOWE.has(reszta.stan) && !KONCOWE.has(jest.stan)) {
+          m.stan = reszta.stan;
+          if (reszta.blad) m.blad = reszta.blad;
+          if (reszta.zakonczony_at) m.zakonczony_at = reszta.zakonczony_at;
+        } else if (reszta.blad && !jest.blad) {
+          m.blad = reszta.blad;
+        }
+        out[p.id] = m;
+      } else {
+        out[p.id] = { ...pusty(p.id), ...reszta };
+      }
     }
     return out;
   }
@@ -669,14 +682,38 @@ const Os = (() => {
     if (kod === "brak_logowania") return { rodzaj: "brak_logowania", sekcja: "model", pod: null, ponow: true };
     if (kod === "klucz") return { rodzaj: "klucz", sekcja: "model", pod: "klucze", ponow: false };
     if (kod === "model") return { rodzaj: "model", sekcja: "model", pod: "modele", ponow: true };
+    if (kod === "pusta_odpowiedz" || kod === "rozmowa_za_duza") return { rodzaj: "model", sekcja: "model", pod: null, ponow: true };
+    if (kod === "lokalny_pamiec" || kod === "lokalny_serwer") {
+      return { rodzaj: "lokalny", sekcja: "model", pod: null, ponow: true, uruchomModel: true };
+    }
     if (kod.startsWith("lokalny_")) return { rodzaj: "lokalny", sekcja: "model", pod: null, ponow: true };
     if (kod === "brama_niedostepna" || kod === "limit_bramy") return { rodzaj: "brama", ponow: true };
     return { rodzaj: "inny", ponow: true };
   }
 
+  // formatowanie liczby tokenów z odstępem tysięcy (PL) albo przecinkiem (EN)
+  function formatLiczbe(n) {
+    const v = Math.round(Number(n) || 0);
+    const sep = isPL() ? " " : ",";
+    return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, sep);
+  }
+
+  // postęp czytania promptu z odczytu `/reactor` (`llm`): zdanie do dymka pracy i paska albo null poza prefillem
+  function postepCzytania(llm) {
+    if (!llm || llm.phase !== "prefill") return null;
+    const ile = typeof llm.prefill_n === "number" && isFinite(llm.prefill_n) && llm.prefill_n > 0 ? Math.round(llm.prefill_n) : 0;
+    let razem = typeof llm.prefill_total === "number" && isFinite(llm.prefill_total) && llm.prefill_total > 0 ? Math.round(llm.prefill_total) : 0;
+    if (!razem && ile > 0 && typeof llm.prefill_progress === "number" && isFinite(llm.prefill_progress) && llm.prefill_progress > 0.01) {
+      razem = Math.max(ile, Math.round(ile / llm.prefill_progress));
+    }
+    if (ile > 0 && razem >= ile) return T("przebieg.czyta_tokeny", { ile: formatLiczbe(ile), razem: formatLiczbe(razem) });
+    if (ile > 0) return T("przebieg.czyta_ile", { ile: formatLiczbe(ile) });
+    return T("przebieg.czyta");
+  }
+
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
-    noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, agenciRozmowcow, rozmowcaWatku, ciecie,
+    noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, agenciRozmowcow, rozmowcaWatku, ciecie,
     podzialDymka, ostatniaGranica, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };
 })();

@@ -92,3 +92,30 @@ def test_local_ai_stoi_na_liscie_zapasowych_gdy_glowny_dostawca_nie_jest_zalogow
     assert cfg["fallback_providers"] == [{"provider": "openrouter", "model": "deepseek/deepseek-v4.1-flash"}]
     pusty = {}
     assert install_fleet.ustaw_klucze(pusty, {"fallback_providers-": ["local-ai"]}) is False and pusty == {}
+
+
+def test_local_ai_domyslny_zapisuje_sie_w_profilach_i_przetrwa_update(tmp_path, monkeypatch):
+    """Zadanie A2: `wlacz(..., domyslny=True)` zapisuje `domyslny: true` w `<stan>/local-ai.json`, ustawia
+    `model.provider=local-ai` i `model.default` we wszystkich profilach oraz zachowuje ten wybór w `klucze(u)`
+    przy `jarvo update`, a `off` zdejmuje `domyslny`."""
+    import types
+    u = _uklad(tmp_path)
+    (u.dane / "profiles" / "jarvo").mkdir(parents=True, exist_ok=True)
+    (u.dane / "profiles" / "jarvo" / "config.yaml").write_text("model:\n  provider: openai-codex\n  default: gpt-6-luna\n", encoding="utf-8")
+    zapisane = {}
+    monkeypatch.setattr(telefon, "ustaw_w_profilach", lambda _u, m: zapisane.update(m) or list(m))
+    monkeypatch.setattr(telefon, "restart_bramy_gdy_wolno", lambda _u: ("bez_zmian", ""))
+    monkeypatch.setattr(telefon, "restart_gdy_wolno", lambda _u, _c: 0)
+    monkeypatch.setattr(local_ai, "modele", lambda adres, czas=3.0, klucz="": {"qwen3-4b": {"context_length": 65536}})
+
+    local_ai.wlacz(u, "http://127.0.0.1:8080/v1", nazwa="Qwen3 4B", lista={"qwen3-4b": {"context_length": 65536}}, domyslny=True)
+    assert zapisane["jarvo"]["model.provider"] == "local-ai"
+    assert zapisane["jarvo"]["model.default"] == "qwen3-4b"
+    assert local_ai.ustawienie(u).get("domyslny") is True
+
+    kl = local_ai.klucze(u)
+    assert kl["model.provider"] == "local-ai" and kl["model.default"] == "qwen3-4b"
+
+    local_ai.polecenie_off(u, types.SimpleNamespace(), [], {})
+    assert local_ai.ustawienie(u).get("domyslny") is False
+    assert "model.provider" not in local_ai.klucze(u)
