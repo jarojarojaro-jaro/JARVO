@@ -33,11 +33,12 @@ const nazwaTury = (agent, czat) => (czat ? T("czat.nazwa") : nazwaAgenta(agent))
 
 // `rutyna`: nazwa rutyny przy raporcie (Poranny brief, Patrol floty) zamiast znacznika „bezpośrednio”; `czat`: tura
 // zwykłej rozmowy (pozycja i przebieg z `czat`) ma znak iskry i podpis „Zwykła rozmowa”, nie nazwę agenta
-function NaglowekAgenta({ agent, ts, bezposrednio, rutyna, czat }) {
+function NaglowekAgenta({ agent, ts, bezposrednio, rutyna, silnik, czat }) {
   const a = useAgent(agent);
   return html`<header class="j-msg-g">${czat ? html`<${ZnakDo} n=${DO_CZAT} r=${28}/>` : html`<${Awatar} agent=${a} r=${28}/>`}<b class="j-msg-n">${nazwaTury(agent, czat)}</b>
     ${bezposrednio && html`<span class="j-tag">${T("msg.bezposrednio")}</span>`}
     ${rutyna && html`<span class="j-tag is-rutyna" data-rutyna=${rutyna}><span aria-hidden="true">↻ </span>${rutyna}</span>`}
+    ${silnik && html`<span class="j-tag" data-silnik=${silnik}>${silnik}</span>`}
     ${ts ? html`<time title=${czasPelny(ts)}>${Czas.godzina(ts)}</time>` : null}</header>`;
 }
 
@@ -212,7 +213,7 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
   const rutyna = x.rodzaj === "rutyna" ? (x.rutyna && x.rutyna.nazwa) || T("rap.rutyna") : null;
   return html`<article class=${cx("j-msg", "j-msg-ag", rutyna && "is-rutyna")} data-pozycja=${x.id} data-agent=${x.agent}>
     <h3 class="j-sr">${nazwaTury(x.agent, x.czat)}${rutyna ? ` · ${rutyna}` : ""}, ${Czas.godzina(x.ts)}</h3>
-    <${NaglowekAgenta} agent=${x.agent} ts=${x.ts} bezposrednio=${bezposrednio} rutyna=${rutyna} czat=${x.czat}/>
+    <${NaglowekAgenta} agent=${x.agent} ts=${x.ts} bezposrednio=${bezposrednio} rutyna=${rutyna} silnik=${x.silnik} czat=${x.czat}/>
     ${x.kroki && x.kroki.length > 0 && html`<${Kroki} kroki=${x.kroki} szczegoly=${ctx.szczegoly} watek=${ctx.watek}/>`}
     ${(ctx.karta && ctx.karta(tekst, pomin)) || html`<${TrescMd} tekst=${tekst} pomin=${pomin} klasa="j-msg-t"/>`}
     ${x.pliki && x.pliki.length > 0 && html`<div class="j-pliki">${x.pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p}/>`)}</div>`}

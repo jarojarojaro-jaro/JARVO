@@ -614,3 +614,47 @@ def test_komenda_silnik(w):
     assert not rob("claude")["ok"] and om.silnik_skrzynki(w)["silnik"] == "agy"
     k.zaplecze = "hermes"
     assert not rob("grok")["ok"] and om.silnik_skrzynki(w)["silnik"] == "agy"
+
+
+def test_blok_powrotny_mowi_o_zatrzymanej_turze_i_czasie_lokalnym(tmp_path):
+    """10.12 próba na żywo: omp po powrocie nie wiedział, które tury Stop przerwał, a godziny były w UTC."""
+    import datetime
+    from jarvo import paczka
+    plik = tmp_path / "obce.jsonl"
+    (tmp_path / "t.jsonl").write_text(json.dumps({"typ": "narzedzie", "nazwa": "bash", "intencja": "czekam", "id": "1"}) + "\n")
+    paczka.zapisz_ture(plik, "t1", "agy", "gemini", [{"tekst": "uruchom sleep", "zrodlo": "panel", "klucz": "k1"}],
+                       tmp_path / "t.jsonl", wynik="zatrzymana")
+    paczka.zapisz_ture(plik, "t2", "grok", "grok-4.7", [{"tekst": "hej", "zrodlo": "panel", "klucz": "k2"}],
+                       tmp_path / "brak.jsonl", odpowiedz="cześć")
+    obce = [json.loads(x) for x in plik.read_text().splitlines()]
+    blok = paczka.blok_powrotny(obce)
+    t1, t2 = blok.split("Tura silnika grok")
+    assert "ZATRZYMANA przez właściciela" in t1 and "ZATRZYMANA" not in t2 and "PRZERWANA" not in blok
+    assert datetime.datetime.now().strftime("%d.%m %H:") in blok
+
+
+def test_zasady_kontekstu_bierze_pliki_ktore_omp_czyta_sam(tmp_path):
+    """Zasady Operatora leżą w ~/.omp/agent/AGENTS.md, nie w argumentach omp: bez nich obcy silnik pracowałby bez zasad."""
+    from jarvo import paczka
+    (tmp_path / ".omp" / "agent").mkdir(parents=True)
+    (tmp_path / ".omp" / "agent" / "AGENTS.md").write_text("ZASADA GLOBALNA")
+    (tmp_path / "praca").mkdir()
+    assert paczka.zasady_kontekstu(tmp_path / "praca", dom=tmp_path) == "ZASADA GLOBALNA"
+    (tmp_path / "praca" / "AGENTS.md").write_text("ZASADA KATALOGU")
+    assert paczka.zasady_kontekstu(tmp_path / "praca", dom=tmp_path) == "ZASADA GLOBALNA\n\nZASADA KATALOGU"
+    assert paczka.zasady_kontekstu(tmp_path / "brak", dom=tmp_path / "nikt") == ""
+
+
+def test_pelne_streszczenie_ostatniej_kompresji(tmp_path):
+    """Paczka Operatora miała 58 znaków streszczenia (shortSummary), a pełne (15 tys. znaków) leży w polu summary."""
+    from jarvo import paczka
+    plik = tmp_path / "s.jsonl"
+    plik.write_text("\n".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) for x in (
+        {"type": "session", "id": "a"}, {"type": "compaction", "summary": "stare", "shortSummary": "s"},
+        {"type": "message", "message": {"role": "user", "content": 'cytat {"type":"compaction" w tekście'}},
+        {"type": "compaction", "summary": "NOWE pełne streszczenie", "shortSummary": "krótkie"},
+        {"type": "message", "message": {"role": "user", "content": "po"}})) + "\n")
+    assert paczka.pelne_streszczenie(plik) == "NOWE pełne streszczenie"
+    assert paczka.pelne_streszczenie(tmp_path / "brak.jsonl") == ""
+    (tmp_path / "bez.jsonl").write_text(json.dumps({"type": "session"}) + "\n")
+    assert paczka.pelne_streszczenie(tmp_path / "bez.jsonl") == ""

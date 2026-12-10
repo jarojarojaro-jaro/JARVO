@@ -1363,7 +1363,8 @@ class Sesja:
                 return
             n = paczka.zapisz_ture(w.skrzynka / rdzen.PLIK_OBCYCH, t.id, t.silnik, getattr(t.rpc_tury, "model", ""),
                                    [m for _, m in wszystkie], t.plik, t.oddane, t.odpowiedz,
-                                   czytnik.nr_liscia(rdzen.plik_sesji(w)))
+                                   czytnik.nr_liscia(rdzen.plik_sesji(w)),
+                                   wynik="" if ok else ("zatrzymana" if t.zatrzymana else "blad"))
             rdzen.zapisz_silnik(w, sesja_obca=getattr(t.rpc_tury, "sesja_obca", "") if ok else "")
             log(w, f"tura {t.id} ({t.silnik}): {n} wpisów w obce.jsonl")
         except Exception as e:                       # noqa: BLE001 (dziennik obcych tur nie może zatrzymać skrzynki)

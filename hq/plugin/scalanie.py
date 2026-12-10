@@ -489,6 +489,8 @@ def pozycje_omp(r: Mapping, os_: Mapping, utajnij: Callable[[str], str] | None =
         wsp = {"id": f"o:{agent}:{e.get('id')}", "ts": _czas(e.get("czas")), "agent": agent, "rola": "rozmowa",
                "_i": int(e["n"]) if isinstance(e.get("n"), int) else i}
         typ = e.get("typ")
+        if e.get("silnik"):                          # tura innego silnika (obce.jsonl): nagłówek wiadomości go nazywa
+            wsp["silnik"] = " ".join(x for x in (str(e["silnik"]), str(e.get("model") or "")) if x)
         if typ == "uzytkownik":
             tura, tura_ts = [str(k) for k in e.get("klucze") or []], wsp["ts"]
             bloki = e.get("bloki") or [{"zrodlo": e.get("zrodlo"), "tekst": e.get("tekst")}]
