@@ -109,14 +109,29 @@ def _srodowisko(u: Uklad, ot) -> dict:
 
 
 def polecenie_stop(u: Uklad, a, ot, *, uruchom=subprocess.run) -> int:
-    """`jarvo flota stop <zadanie> <powód>`: zadanie odwołane przez właściciela. Zapis odwołania, komentarz i archiwum
-    na liście zadań (Hermes kończy przebieg i pracownika), potem zatrzymanie wszystkich procesów zadania; kod 0 tylko
-    wtedy, gdy żaden proces zadania nie żyje."""
-    from . import hermes, sprzatanie_kart, srodowisko
+    """`jarvo flota stop [--json] <zadanie> <powód>`: sprawdza argumenty, woła `odwolaj` i wypisuje wynik: tekst albo
+    JSON (tak woła to polecenie panel: POST /flota/os/{id}/odwolaj w hq/plugin/os_floty.py). Kod wyjścia z `odwolaj`."""
+    from . import sprzatanie_kart
     karta, powod = a.zadanie.strip(), " ".join(a.powod).strip()
     if not sprzatanie_kart.KARTA.fullmatch(karta) or not powod:
         print("Użycie: jarvo flota stop <numer zadania t_…> <powód słowami właściciela>", file=sys.stderr)
         return 2
+    w = odwolaj(u, karta, powod, ot, uruchom=uruchom)
+    if getattr(a, "json", False):
+        print(json.dumps(w, ensure_ascii=False))
+        return w["kod"]
+    lista, zatrzymane, zywe = w["lista"], w["zatrzymane"], w["zywe"]
+    print(f"Zadanie {karta} odwołane przez właściciela: {lista}; zatrzymane przebiegi: {len(zatrzymane)}, "
+          f"żywe procesy zadania: {'brak' if not zywe else ', '.join(zywe)} ({w['czas_s']:.1f} s).")
+    return w["kod"]
+
+
+def odwolaj(u: Uklad, karta: str, powod: str, ot, *, uruchom=subprocess.run) -> dict:
+    """Wspólne dla terminala i panelu (panel przez --json); wynik słownikiem, `kod` = kod wyjścia polecenia.
+    `jarvo flota stop <zadanie> <powód>`: zadanie odwołane przez właściciela. Zapis odwołania, komentarz i archiwum
+    na liście zadań (Hermes kończy przebieg i pracownika), potem zatrzymanie wszystkich procesów zadania; kod 0 tylko
+    wtedy, gdy żaden proces zadania nie żyje."""
+    from . import hermes, sprzatanie_kart, srodowisko
     t0 = time.monotonic()
     sprzatanie_kart.zapisz_odwolanie(u.dane, karta, powod)
     checkout = srodowisko.biezace(u).get("hermes")
@@ -136,9 +151,9 @@ def polecenie_stop(u: Uklad, a, ot, *, uruchom=subprocess.run) -> int:
                 kody.append(-1)
         lista = "zarchiwizowane na liście zadań" if kody[-1] == 0 else f"lista zadań: kod {kody[-1]} (sprawdź numer zadania)"
     zatrzymane, zywe = sprzatanie_kart.zatrzymaj_karte(karta, uruchom=uruchom)
-    print(f"Zadanie {karta} odwołane przez właściciela: {lista}; zatrzymane przebiegi: {len(zatrzymane)}, "
-          f"żywe procesy zadania: {'brak' if not zywe else ', '.join(zywe)} ({time.monotonic() - t0:.1f} s).")
-    return 1 if zywe or (checkout and kody[-1] != 0) else 0
+    lista_ok = kody[-1] == 0 if checkout else None
+    return {"zadanie": karta, "lista": lista, "lista_ok": lista_ok, "zatrzymane": zatrzymane, "zywe": zywe,
+            "czas_s": round(time.monotonic() - t0, 1), "kod": 1 if zywe or lista_ok is False else 0}
 
 
 def polecenie_flota(u: Uklad, a, _reszta, _ot) -> int:
@@ -190,6 +205,7 @@ def dodaj_polecenia(sub) -> None:
     st = fs.add_parser("stop", help="odwołanie zadania przez właściciela: archiwum i koniec wszystkich jego procesów",
                        description="Zadanie odwołane przez właściciela: zapis odwołania, komentarz i archiwum na liście "
                        "zadań, potem zatrzymanie wszystkich procesów zadania (także trwającego przebiegu).")
+    st.add_argument("--json", action="store_true", help="wynik w JSON (tak woła to polecenie panel)")
     st.add_argument("zadanie", metavar="ZADANIE", help="numer zadania, np. t_5b554892")
     st.add_argument("powod", nargs="+", metavar="POWÓD", help="powód słowami właściciela")
     s.set_defaults(funkcja=polecenie_flota)

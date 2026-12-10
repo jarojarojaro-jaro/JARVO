@@ -17,7 +17,8 @@ w telefon `first`), a JARO, co flota zrobiła dziś.
 - **Trasy** (`dolacz`, GET tylko z karty panelu jak raporty.py): `GET /flota/os?dzien=RRRR-MM-DD&agent=<a>` →
   {dzien, dni, zadania: [skrót]}, `GET /flota/os?q=<fraza>&agent=<a[,b]>` → szukanie we wszystkich dniach
   (`szukaj`), `GET /flota/os/{id}` → {zadanie}; strumień `flota.os` {zadania: [skrót…]} z wpisami
-  zmienionymi w obiegu (najwyżej ZDARZENIE_MAKS najnowszych).
+  zmienionymi w obiegu (najwyżej ZDARZENIE_MAKS najnowszych). Jedyny zapis: `POST /flota/os/{id}/odwolaj` (tylko
+  karta `k:t_…`, ochrona CSRF z routera wtyczki): `jarvo flota stop --json` osobnym procesem (`odwolaj_procesem`).
 - **Szukanie** (JARO 28.11: „szukać wiadomości wysłanych”): kolumna `szukaj` = `normuj(tytuł, prompt, wynik pełny)`
   (małe litery bez znaków diakrytycznych, „żółw” → „zolw”), pisana przez zbieracz razem z wpisem; baza bez kolumny
   dostaje ją przy otwarciu przez zbieracz i wypełnia w miejscu. Każde słowo frazy musi wystąpić (`instr`), od
@@ -32,6 +33,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -53,6 +55,12 @@ ODCZYT_ZRODLA = ("same-origin", "none")
 DZIEN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 AGENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
 ID_RE = re.compile(r"^[pkrto]:[A-Za-z0-9_.:@+-]{1,300}$")
+KARTA_RE = re.compile(r"k:(t_[0-9a-f]{4,32})")      # wpis karty; numer zadania jak KARTA w jarvo/sprzatanie_kart.py
+POWOD_PANELU = "odwołane przyciskiem w panelu"
+ODWOLAJ_S = 180.0               # `jarvo flota stop`: dwa wywołania Hermesa po ≤ 60 s i zatrzymanie procesów zadania
+# launcher polecenia `jarvo`: w instalacji wtyczka leży w <dane>/plugins/, a kod Jarva w JARVO_REPO (ustawia nadzorca);
+# w repo (testy) dwa katalogi nad wtyczką
+START = Path(os.environ.get("JARVO_REPO") or Path(__file__).resolve().parents[2]) / "jarvo" / "start.py"
 SZUKAJ_MAKS = 100
 FRAZA_MAKS = 200
 SLOWA_MAKS = 8
@@ -777,8 +785,39 @@ def _czytaj_json(p: Path) -> dict | None:
 
 # ----------------------------------------------------------------------------------------------- trasy
 
-def dolacz(router, *, plik: Path | str, log: Callable[[str], None] | None = None) -> None:
-    """Trasy osi floty na routerze wtyczki (tylko odczyt, GET tylko z karty panelu jak raporty.py)."""
+class BladOdwolania(Exception):
+    """`jarvo flota stop` nie dało wyniku: brak start.py, błąd uruchomienia, limit czasu albo wyjście bez JSON."""
+
+
+def odwolaj_procesem(karta: str, *, uruchom: Callable = subprocess.run, start: Path | str | None = None) -> dict:
+    """Odwołanie zadania dokładnie jak w terminalu: `jarvo flota stop --json <karta> <POWOD_PANELU>` osobnym procesem
+    (ten sam Python, start.py, argv jako lista, bez powłoki). Wtyczka HQ nie ma pakietu jarvo, więc logika zostaje
+    w jednym miejscu (jarvo/os_floty_cli.py `odwolaj`). Zwraca słownik polecenia: lista, lista_ok, zatrzymane, zywe,
+    kod (kod 1 = żyją procesy albo lista zadań odmówiła archiwum; to też wynik, nie błąd)."""
+    start = START if start is None else Path(start)
+    if not start.is_file():
+        raise BladOdwolania(f"brak {start.name}")
+    try:
+        r = uruchom([sys.executable, "-I", "-X", "utf8", str(start), "flota", "stop", "--json", karta, POWOD_PANELU],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=ODWOLAJ_S, cwd=str(start.parent),
+                    stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise BladOdwolania(type(e).__name__) from None
+    try:
+        d = json.loads((r.stdout or "").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        d = None
+    if not isinstance(d, dict) or r.returncode not in (0, 1):
+        raise BladOdwolania(f"kod {r.returncode}")
+    return d
+
+
+def dolacz(router, *, plik: Path | str, log: Callable[[str], None] | None = None,
+           odwolaj: Callable[[str], dict] | None = None) -> None:
+    """Trasy osi floty na routerze wtyczki: odczyt (GET tylko z karty panelu jak raporty.py) i jeden zapis, odwołanie
+    zadania (`odwolaj`: wykonawca numer zadania → wynik, domyślnie `odwolaj_procesem`; testy podają własny)."""
+    odwolaj = odwolaj or odwolaj_procesem
     # import tutaj (bez adnotacji Request w chwili importu modułu): FastAPI tylko w procesie panelu
     from fastapi import Request
     from fastapi.responses import JSONResponse
@@ -827,4 +866,36 @@ def dolacz(router, *, plik: Path | str, log: Callable[[str], None] | None = None
         if w is None:
             return blad(404, "brak", "Nie ma takiego zadania.", "No such task.")
         return {"zadanie": w}
+
+    w_drodze: set[str] = set()                       # zadania właśnie odwoływane (zmieniane tylko na pętli serwera)
+
+    @router.post("/flota/os/{id}/odwolaj")
+    async def odwolaj_zadanie(id: str):  # noqa: A002 - nazwa parametru ścieżki
+        """Przycisk „Odwołaj zadanie”: to samo co `jarvo flota stop <zadanie> <powód>` z powodem POWOD_PANELU.
+        Zapis: ochronę CSRF daje router wtyczki (ochrona.Trasa), jak każdej trasie zapisu panelu."""
+        m = KARTA_RE.fullmatch(id)
+        try:
+            w = await asyncio.to_thread(wpis, plik, id) if m else None
+        except sqlite3.Error as e:
+            log(f"jarvo-hq: oś floty: {type(e).__name__}")
+            return blad(503, "os_floty", "Oś floty jest niedostępna.", "The fleet timeline is unavailable.")
+        if w is None or w.get("rodzaj") != "karta":
+            return blad(404, "brak", "Nie ma takiego zadania na liście zadań.", "No such task on the task list.")
+        karta = m[1]
+        if karta in w_drodze:
+            return blad(409, "w_toku", "To zadanie jest właśnie odwoływane.", "This task is already being cancelled.")
+        w_drodze.add(karta)
+        try:
+            wynik = await asyncio.to_thread(odwolaj, karta)
+        except BladOdwolania as e:
+            log(f"jarvo-hq: odwołanie zadania {karta} nieudane: {e}")
+            return blad(502, "odwolanie", "Nie udało się odwołać zadania. Spróbuj jeszcze raz.",
+                        "Could not cancel the task. Try again.")
+        finally:
+            w_drodze.discard(karta)
+        zatrzymane = len(wynik.get("zatrzymane") or [])
+        zywe = [str(n)[:200] for n in (wynik.get("zywe") or [])][:50]
+        log(f"jarvo-hq: zadanie {karta} odwołane przyciskiem (zatrzymane: {zatrzymane}, żywe: {len(zywe)})")
+        return {"odwolanie": {"zadanie": id, "ok": wynik.get("kod") == 0, "zatrzymane": zatrzymane, "zywe": zywe,
+                              "lista_ok": wynik.get("lista_ok")}}
 

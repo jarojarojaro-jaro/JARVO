@@ -27,6 +27,11 @@ Object.assign(SLOWNIK.pl, {
   "osf.start": "Start", "osf.koniec": "Koniec", "osf.wywolania": "Wywołania", "osf.urzadzenia": "Urządzenia",
   "osf.prompt": "Prompt", "osf.wynik": "Wynik", "osf.brak_wyniku": "Jeszcze bez wyniku.", "osf.otworz": "Otwórz rozmowę",
   "osf.pod": "podzadanie", "osf.dzien_ma": "{dzien}: są zadania",
+  "osf.odwolaj": "Odwołaj zadanie", "osf.odwolaj_pewno": "Na pewno odwołać?", "osf.odwolaj_nie": "Nie odwołuj",
+  "osf.odwolaj_trwa": "Odwołuję…",
+  "osf.odwolane": "Zadanie odwołane. Zatrzymane przebiegi: {n}; żaden proces zadania nie działa.",
+  "osf.odwolane_zywe": "Zadanie odwołane, ale jego procesy nadal działają ({zywe}). Zatrzymane przebiegi: {n}. Spróbuj jeszcze raz.",
+  "osf.odwolane_lista": "Procesy zadania zatrzymane (przebiegi: {n}), ale lista zadań nie przyjęła archiwum. Spróbuj jeszcze raz.",
   "osf.agenci": "Agenci", "osf.wszyscy": "Wszyscy", "osf.dzis": "Dziś",
   "osf.poprzedni": "Poprzedni dzień z zadaniami (←)", "osf.nastepny": "Następny dzień z zadaniami (→)",
   "osf.pusto": "Tego dnia flota nie miała zadań.", "osf.pusto_filtr": "Wybrani agenci nie mieli tego dnia zadań.",
@@ -51,6 +56,11 @@ Object.assign(SLOWNIK.en, {
   "osf.start": "Start", "osf.koniec": "End", "osf.wywolania": "Calls", "osf.urzadzenia": "Devices",
   "osf.prompt": "Prompt", "osf.wynik": "Result", "osf.brak_wyniku": "No result yet.", "osf.otworz": "Open conversation",
   "osf.pod": "subtask", "osf.dzien_ma": "{dzien}: has tasks",
+  "osf.odwolaj": "Cancel task", "osf.odwolaj_pewno": "Really cancel?", "osf.odwolaj_nie": "Keep it",
+  "osf.odwolaj_trwa": "Cancelling…",
+  "osf.odwolane": "Task cancelled. Runs stopped: {n}; no task process is running.",
+  "osf.odwolane_zywe": "Task cancelled, but its processes are still running ({zywe}). Runs stopped: {n}. Try again.",
+  "osf.odwolane_lista": "Task processes stopped (runs: {n}), but the task list refused to archive it. Try again.",
   "osf.agenci": "Agents", "osf.wszyscy": "All", "osf.dzis": "Today",
   "osf.poprzedni": "Previous day with tasks (←)", "osf.nastepny": "Next day with tasks (→)",
   "osf.pusto": "The fleet had no tasks on this day.", "osf.pusto_filtr": "The selected agents had no tasks on this day.",
@@ -67,6 +77,7 @@ Object.assign(SLOWNIK.en, {
 // trasy osi przy widoku, nie w 10-api.js (28.11: rdzeń ponad budżetem gzip)
 const osfApi = {
   lista: (p) => zadanie("GET", `/flota/os${zapytanieUrl(p)}`),     // {dzien, agent} → {dzien, dni, zadania}; {q, agent} → szukanie
+  odwolaj: (id) => zadanie("POST", `/flota/os/${kodujUrl(id)}/odwolaj`),   // → {odwolanie: {ok, zatrzymane, zywe, lista_ok}}
   wpis: (id) => zadanie("GET", `/flota/os/${kodujUrl(id)}`),       // → {zadanie}
 };
 
@@ -259,6 +270,41 @@ const osfSlowo = (znane, przedrostek, v) => (znane.includes(v) ? T(`${przedroste
 // ------------------------------------------------------------------------------------------------- linia i rozwinięcie
 // pełne wpisy w pamięci karty po id: ponowne rozwinięcie niezmienionego wpisu rysuje się od razu i bez zapytania
 const OSF_PELNE = new Map();
+
+// Odwołanie zadania z listy zadań (plan naprawy 1.3): karta w toku albo z pytaniem ma w rozwinięciu „Odwołaj zadanie”.
+// Drugi klik w tym samym miejscu („Na pewno odwołać?”, najwcześniej po 0,5 s, żeby podwójny klik nie potwierdzał)
+// woła POST /flota/os/{id}/odwolaj (to samo co `jarvo flota stop`); wynik albo błąd zostaje w wierszu, także gdy
+// strumień zmieni już stan wpisu. Żywe procesy albo odmowa listy zadań: przycisk zostaje do ponowienia.
+const osfDoOdwolania = (w) => !!w && osfAktywny(w) && /^k:t_[0-9a-f]{4,32}$/.test(w.id || "")
+  && (!w.rodzaj || w.rodzaj === "karta");
+function osfWynikOdwolania(o) {
+  const n = (o && o.zatrzymane) || 0, zywe = ((o && o.zywe) || []).length;
+  if (zywe) return T("osf.odwolane_zywe", { n, zywe });
+  return T(o && o.lista_ok === false ? "osf.odwolane_lista" : "osf.odwolane", { n });
+}
+function OsfOdwolaj({ w }) {
+  const [s, setS] = useState({ etap: "start" });      // start → pytam → trwa → gotowe albo blad
+  const zywy = useRef(true);
+  useEffect(() => () => { zywy.current = false; }, []);
+  const klik = () => {
+    if (s.etap === "trwa") return;
+    if (s.etap !== "pytam") { setS({ etap: "pytam", od: Date.now() }); return; }
+    if (Date.now() - s.od < 500) return;
+    setS({ etap: "trwa" });
+    osfApi.odwolaj(w.id).then((d) => { if (zywy.current) setS({ etap: "gotowe", o: (d && d.odwolanie) || {} }); },
+      (e) => { if (zywy.current) setS({ etap: "blad", blad: e.message || String(e) }); });
+  };
+  const przycisk = osfDoOdwolania(w) && !(s.etap === "gotowe" && s.o.ok !== false);
+  const komunikat = s.etap === "gotowe" ? osfWynikOdwolania(s.o) : s.etap === "blad" ? s.blad : "";
+  if (!przycisk && !komunikat && s.etap !== "trwa") return null;
+  return html`<p class="j-osf-akcje j-osf-odwolaj">
+    ${(przycisk || s.etap === "trwa") && html`<${Przycisk} maly disabled=${s.etap === "trwa"} onClick=${klik}>
+      ${T(s.etap === "pytam" ? "osf.odwolaj_pewno" : s.etap === "trwa" ? "osf.odwolaj_trwa" : "osf.odwolaj")}</${Przycisk}>`}
+    ${przycisk && s.etap === "pytam" && html` <${Przycisk} rodzaj="cichy" maly
+      onClick=${() => setS({ etap: "start" })}>${T("osf.odwolaj_nie")}</${Przycisk}>`}
+    ${komunikat && html` <span role=${s.etap === "blad" ? "alert" : "status"}>${komunikat}</span>`}
+  </p>`;
+}
 function OsfPelny({ w, id }) {
   const zPamieci = () => { const p = OSF_PELNE.get(w.id); return p && p.zmieniono_at === w.zmieniono_at ? p : null; };
   const [pelny, setPelny] = useState(zPamieci);
@@ -289,6 +335,7 @@ function OsfPelny({ w, id }) {
       <dt>Id</dt><dd><code>${p.id}</code></dd>
     </dl>
     ${p.watek_id && html`<p class="j-osf-akcje"><a class="j-link" href=${Trasa.zbuduj({ widok: "watek", watek: p.watek_id })}>${T("osf.otworz")} →</a></p>`}
+    <${OsfOdwolaj} w=${p}/>
     <h4 class="j-osf-h">${T("osf.prompt")}</h4>
     ${pelny ? html`<pre class="j-osf-prompt">${p.prompt || p.tytul}</pre>`
       : blad ? html`<p class="j-pasek-pusto" role="alert">${blad}</p>` : html`<p class="j-pasek-pusto"><${Spinner}/></p>`}

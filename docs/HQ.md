@@ -1700,7 +1700,9 @@ Widok osi zadań floty w panelu (28.11 JARO: agent widzi, co robią inni i któr
 flota zrobiła dziś). Pozycja „Oś floty” w pasku nad Aktualizacjami (na telefonie na dole paska razem z nimi). Adres
 `#/os[/<RRRR-MM-DD>][?q=<fraza>]`; bez dnia dziś (serwer liczy dzień w swojej strefie). Dane: `GET /flota/os?dzien=`
 (skróty wpisów i `dni` z wpisami), `GET /flota/os?q=` (szukanie), `GET /flota/os/{id}` (pełny wpis), zdarzenie
-strumienia `flota.os`; baza i źródła po stronie serwera opisuje rozdział zbieracza osi.
+strumienia `flota.os`; baza i źródła po stronie serwera opisuje rozdział zbieracza osi. Jedyny zapis: `POST
+/flota/os/{id}/odwolaj` (tylko zadanie z listy `k:t_…`, ochrona CSRF routera): przycisk „Odwołaj zadanie” w rozwinięciu
+zadania w toku, po potwierdzeniu drugim kliknięciem, uruchamia `jarvo flota stop --json` i pokazuje wynik w wierszu.
 
 - **Linia** (jedna na zadanie, gęsto, mono metadane): godzina startu (rutyna: godzina raportu), „kto → komu” (JARO,
   Operator, „rutyna” albo nazwa agenta → agent wykonujący), skrót tytułu, stan jako etykieta `.j-st` jak u rozmówców
