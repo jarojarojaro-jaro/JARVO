@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- HyperFrames 0.10.25 (polecenia i flagi renderu bez zmian).
+- Prosty suwak weryfikacji i pole „nie jestem robotem” przechodzisz sam, za każdym razem, gdy wrócą; właściciel dostaje tylko to, czego nie przejdziesz na Komputerze ani na telefonie.
 - Skrzynka sesji omp (Operator, Kernel) po wgraniu nowej wersji kończy pracę między turami, więc następna tura idzie już na nowym kodzie.
 - Przypomnienia przed turą łączą wektory ze słowami (słowa trafiają także w polskiej odmianie), a stare poranne briefy nie zajmują w nich miejsca.
 - Przypomnienia przed turą: alias wpisany w więcej niż dwie notatki (np. „JARO”, „właściciel”) nie rozszerza pytania, więc notatki o właścicielu nie zajmują pierwszych miejsc przy każdym pytaniu.

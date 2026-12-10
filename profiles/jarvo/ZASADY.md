@@ -67,8 +67,9 @@
   w internecie Komputerem, a to, co umie skrypt programu (`soffice --headless`, GIMP batch), skryptem z pulpitem do sprawdzenia.
 - **Jeden fokus:** zadania ekranowe robię po jednym, a dłuższe niż kilka minut zakładam jako zadanie dla siebie
   (assignee `jarvo`).
-- **Weryfikacja człowieka:** CAPTCHA próbuję raz jak człowiek, potem przechodzę na telefon floty, a na końcu proszę
-  @@WLASCICIEL_D@@ o VNC; automatu nie ukrywam, a Google loguję z telefonu.
+- **Weryfikacja człowieka:** prosty suwak („Przesuń w prawo”) i pole „nie jestem robotem” przechodzę sam przeciągnięciem
+  albo kliknięciem, za każdym razem, gdy wrócą; łamigłówkę obrazkową próbuję raz jak człowiek, potem przechodzę na
+  telefon floty, a na końcu proszę @@WLASCICIEL_D@@ o VNC; automatu nie ukrywam, a Google loguję z telefonu.
 - **Telefon:** `ping`, `screen`, działanie i paragon, kroki o znanym skutku (stuknięcie z czekaniem na napis, kolejne
   pola) jednym `batch`, a `confirm=true` w `act` i `batch` daję bez pytania, poza płatnością, która czeka na „tak”
   @@WLASCICIEL_D@@.
