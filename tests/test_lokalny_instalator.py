@@ -489,10 +489,10 @@ def test_hf_wybor_kwantyzacji_do_pamieci():
     mac16 = LI.Sprzet("macos", "arm64", "macos-arm64", 16.0, "apple", "Apple Silicon", 12.0)
     info = LI.sprawdz_hf("https://huggingface.co/Qwen/Qwen3-8B-GGUF", sprzet=mac16, pobierz_json=atrapa_api)
     assert len(wywolania) == 1 and wywolania[0] == "https://huggingface.co/api/models/Qwen/Qwen3-8B-GGUF/tree/main?recursive=1"
-    assert info["domyslna"] == "Q8_0" and info["wybrana"] == "Q8_0"
+    assert info["domyslna"] == "Q4_K_M" and info["wybrana"] == "Q4_K_M"   # polecana do 4 bitów
     po_id = {k["id"]: k for k in info["kwantyzacje"]}
     assert po_id["Q4_K_M"]["miesci_sie"] is True and po_id["Q4_K_M"]["z_zapasem"] is True
-    assert po_id["Q8_0"]["polecana"] is True
+    assert po_id["Q4_K_M"]["polecana"] is True and po_id["Q8_0"]["polecana"] is False
     assert po_id["F16"]["miesci_sie"] is False and po_id["F16"]["tryb"] == "za_duzy"
 
     # Apple Silicon 8 GB (3/4 = 6 GB, z zapasem 4,8 GiB): Q4_K_M (4,66 GiB) mieści się z zapasem, reszta za duża
@@ -549,8 +549,8 @@ def test_hf_mmproj_wizja_i_pomijanie():
     assert ids == ["Q4_K_M", "Q8_0"]          # bez mmproj i bez imatrix jako osobnych modeli
     assert plan["model"]["ma_wizje"] is True
     assert plan["model"]["mmproj_plik"] == "mmproj-F16.gguf"
-    assert [p["cel"] for p in plan["pliki_modelu"]] == ["Qwen2.5-VL-7B-Q8_0.gguf", "mmproj-F16.gguf"]
-    assert plan["wybrana_kwantyzacja"]["rozmiar"] == 7_900_000_000 + 1_300_000_000
+    assert [p["cel"] for p in plan["pliki_modelu"]] == ["Qwen2.5-VL-7B-Q4_K_M.gguf", "mmproj-F16.gguf"]
+    assert plan["wybrana_kwantyzacja"]["rozmiar"] == 4_600_000_000 + 1_300_000_000
     cmd = LI.polecenie_serwera("/bin/llama-server", "/m/Qwen2.5-VL-7B-Q8_0.gguf", plan["parametry"],
                                alias=plan["model"]["id"], mmproj="/m/mmproj-F16.gguf")
     assert "--mmproj" in cmd and cmd[cmd.index("--mmproj") + 1] == "/m/mmproj-F16.gguf"
@@ -662,7 +662,7 @@ def test_hq_lokalne_sprawdz_hf_i_zainstaluj(tmp_path):
 
     lok = LOK.Lokalne(porty=(), instalator=lambda: (_FakeInstHF, u, REPO))
     odp = lok.sprawdz_hf("Qwen/Qwen3-8B-GGUF")
-    assert odp["repo_id"] == "Qwen/Qwen3-8B-GGUF" and odp["domyslna"] == "Q8_0"
+    assert odp["repo_id"] == "Qwen/Qwen3-8B-GGUF" and odp["domyslna"] == "Q4_K_M"
     assert len(odp["kwantyzacje"]) == 2
 
     with pytest.raises(LI.BladInstalacjiLokalnej):
@@ -1465,3 +1465,13 @@ def test_katalog_hf_mlx_ma_hub(tmp_path):
     from jarvo import lokalny_instalator as li
     k = li._katalog_hf_mlx(SimpleNamespace(cache=tmp_path / "cache"))
     assert k == tmp_path / "cache" / "hf" and (k / "hub").is_dir()
+
+
+def test_polecana_kwantyzacja_do_4_bitow():
+    """11.12 Mac M1: okno z linku poleciło Q8_0 (4,4 GB), które pisało 4 t/s; polecana ma być największa do 4 bitów."""
+    from jarvo import lokalny_instalator as li
+    assert [li.bity_kwantyzacji(x) for x in ("Q4_K_M", "IQ3_XXS", "Q8_0", "4bit", "8bit", "BF16", "UD-Q4_K_XL")] == \
+        [4, 3, 8, 4, 8, 16, 4]
+    grupa = [{"id": "IQ3_XXS", "rozmiar": 20}, {"id": "Q4_K_M", "rozmiar": 26}, {"id": "Q8_0", "rozmiar": 44}]
+    assert li.wybor_kwantyzacji(grupa)["id"] == "Q4_K_M"
+    assert li.wybor_kwantyzacji([{"id": "Q8_0", "rozmiar": 44}, {"id": "Q6_K", "rozmiar": 33}])["id"] == "Q8_0"

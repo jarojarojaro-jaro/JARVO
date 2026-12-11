@@ -1086,8 +1086,10 @@ class Flota:
             return
         # tylko prawdziwe profile (z config.yaml): katalog po usuniętym profilu, w którym pracownik kanbana zostawił
         # logi, nie dostaje skórki (inaczej każdy kolejny przebieg zgłaszał zmianę, CI natywnie)
+        # (bez profilu pomocniczego trybu lekkiego `jarvo-lekki`: powstaje po flocie, więc jego skórka byłaby zmianą
+        # w każdym drugim przebiegu, a terminala nie używa)
         domy = [self.dane, *sorted(p for p in (self.dane / "profiles").glob("*")
-                                   if p.is_dir() and (p / "config.yaml").is_file())]
+                                   if p.is_dir() and (p / "config.yaml").is_file() and p.name != "jarvo-lekki")]
         if any([_kopiuj_plik(wzor, home / "skins" / "jarvo.yaml") for home in domy]):
             self.zmiana("skórka terminala", brama=False)
 

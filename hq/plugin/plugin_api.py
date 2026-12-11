@@ -17,7 +17,9 @@ import sys
 import shutil
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -1896,8 +1898,40 @@ async def reactor():
         pass
     if REAKTOR_LOKALNY is not None:
         dane = await asyncio.to_thread(REAKTOR_LOKALNY.odczyt)
+        _pisanie_mlx(dane)
         return JSONResponse(dane, headers={"Cache-Control": "no-store"})
     return {"ok": False}
+
+
+_MLX_PISANIE: dict[str, Any] = {"pid": "", "proby": []}     # (czas, tokeny) bieżącej odpowiedzi modelu MLX
+_MLX_LOKALNE: dict[str, bool] = {}                            # przebieg → czy idzie na model lokalny
+
+
+def _pisanie_mlx(dane: Mapping) -> None:
+    """Pisanie modelu MLX w REACTOR: `mlx_lm server` nie loguje tokenów odpowiedzi, więc faza i tempo pisania biorą się
+    z tekstu, który panel dostaje w strumieniu tury na modelu lokalnym (ok. 4 znaki na token, oznaczone jako szacunek)."""
+    llm = dane.get("llm") if isinstance(dane, Mapping) else None
+    if not isinstance(llm, dict) or llm.get("backend") != "mlx-lm" or llm.get("phase") == "prefill":
+        return
+    s = _silnik()
+    rej = getattr(s, "rejestr", None) if s is not None else None
+    if rej is None:
+        return
+    teraz = time.monotonic()
+    pid_akt, znaki = "", 0
+    for pid, dz in list(getattr(rej, "_dzienniki", {}).items()):
+        lok = _MLX_LOKALNE.get(pid)
+        if lok is None:
+            try:
+                lok = rej._dostawca_przebiegu(rej.db.przebieg(pid)) == "local-ai"
+            except Exception:
+                lok = False
+            _MLX_LOKALNE[pid] = lok
+        if lok and getattr(dz, "tekst", ""):
+            pid_akt, znaki = pid, len(dz.tekst)
+    if len(_MLX_LOKALNE) > 200:
+        _MLX_LOKALNE.clear()
+    roz.reaktor_lokalny.pisanie_z_tekstu(llm, _MLX_PISANIE, teraz, pid_akt, znaki)
 
 
 # --------------------------------------------------------------------------- czat

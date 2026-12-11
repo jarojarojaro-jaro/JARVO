@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Model z linku Hugging Face: polecana jest największa kwantyzacja do 4 bitów (szybsze pisanie przy podobnej jakości); REACTOR przy modelu MLX pokazuje pisanie i jego tempo (szacunek z tekstu odpowiedzi).
+- Profil trybu lekkiego nie daje już uwagi w `jarvo doctor` ani zmiany „skórka terminala” w każdym kolejnym przebiegu instalacji.
 - Małe modele lokalne (poniżej 8 mld aktywnych parametrów lub okno poniżej 64 tys.) rozmawiają z Jarvem w trybie lekkim (`jarvo-lekki`: ok. 500 tokenów instrukcji, zero narzędzi, bez myślenia, `max_tokens: 1024`).
 - Panel ma plakietkę trybu, `/tryb [lekki|pelny|auto]`, ciągłość rozmowy przez „Rozmowa do tej pory” i 1-zdaniową odpowiedź przy wzmiance innego agenta (`@web` itd.) w trybie lekkim.
 - Na Macu z Apple Silicon link Hugging Face obsługuje też modele MLX (`mlx-community/*`, `config.json` + `*.safetensors`): sprawdza pamięć z limitu GPU Apple, buduje wspólne środowisko `mlx-lm`, pobiera wagi z paskiem postępu i uruchamia serwer MLX z podpięciem do Jarva i REACTOR-em.

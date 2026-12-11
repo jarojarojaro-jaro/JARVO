@@ -17,7 +17,7 @@ import subprocess
 from pathlib import Path
 from typing import Callable
 
-from . import flota, instalator, nadzorca, srodowisko
+from . import flota, instalator, lekki_profil, nadzorca, srodowisko
 from .sciezki import Uklad
 
 NAZWA = "jarvo-zgody"
@@ -99,6 +99,8 @@ def sprawdzenie(u: Uklad, *, uruchom: Callable | None = None, flota_agenci: list
         if not isinstance(p, dict):
             continue
         imie = str(p.get("profil"))
+        if imie == lekki_profil.PROFIL:          # profil pomocniczy trybu lekkiego: zero narzędzi, nic nie zapisze
+            continue
         if not (p.get("wlaczona") and p.get("jest")):
             (bez_floty if imie in floty else bez_innych).append(imie)
         elif start is not None and isinstance(p.get("wtyczka_od"), (int, float)) and p["wtyczka_od"] > start + 1:
@@ -113,5 +115,5 @@ def sprawdzenie(u: Uklad, *, uruchom: Callable | None = None, flota_agenci: list
         return _wynik("uwaga", f"profile spoza floty bez {NAZWA}: {', '.join(bez_innych)} (tam zapisy bez pytania)",
                       "Usuń taki profil albo skopiuj do niego wtyczkę z <dane>/plugins i włącz ją w jego config.yaml; "
                       "potem jarvo serwis --restart brama.")
-    profili = sum(1 for p in stan if isinstance(p, dict) and p.get("profil") != "host")
+    profili = sum(1 for p in stan if isinstance(p, dict) and p.get("profil") not in ("host", lekki_profil.PROFIL))
     return _wynik("ok", f"host i {profili} profili z {NAZWA}" + ("" if start is None else "; brama je widzi"))

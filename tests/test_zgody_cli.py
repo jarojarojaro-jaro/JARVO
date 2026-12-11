@@ -55,6 +55,13 @@ def test_obcy_profil_bez_wtyczki_to_uwaga_a_katalog_bez_configu_pomijany(u):
     assert w["stan"] == "uwaga" and "moj-wlasny" in w["opis"] and "po-usunieciu" not in w["opis"]
 
 
+def test_profil_trybu_lekkiego_bez_wtyczki_nie_jest_uwaga(u):
+    """10.12 CI natywnie: doctor dawał uwagę na `jarvo-lekki` (profil pomocniczy bez narzędzi, więc bez zapisów)."""
+    _profil(u.dane / "profiles" / "jarvo-lekki", wlaczona=False, jest=False)
+    w = zc.sprawdzenie(u, flota_agenci=["jarvo", "jarvo-web"], start=None)
+    assert w["stan"] == "ok" and "host i 2 profili" in w["opis"]
+
+
 def _lacze(cel: Path, wpis: Path) -> None:
     """Wtyczka profilu jak z instalatora floty: dowiązanie (POSIX) albo junction (Windows, bez administratora)."""
     if os.name == "nt":

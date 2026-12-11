@@ -942,6 +942,21 @@ def grupuj_pliki_hf(wpisy: list[dict[str, Any]], spec: SpecHF) -> tuple[list[dic
     return warianty, mmproj
 
 
+def bity_kwantyzacji(nazwa: str) -> int:
+    """Liczba bitów na wagę z nazwy kwantyzacji (`Q4_K_M` 4, `IQ3_XXS` 3, `Q8_0` 8, `4bit` 4, `BF16` 16), 0 = nieznana."""
+    n = nazwa.upper()
+    m = re.search(r"(?:^|[^A-Z])I?Q(\d+)", n) or re.search(r"(\d+)\s*BIT", n) or re.search(r"B?F(\d+)", n)
+    return int(m.group(1)) if m else 0
+
+
+def wybor_kwantyzacji(grupa: list[dict[str, Any]]) -> dict[str, Any]:
+    """Polecana kwantyzacja z grupy mieszczących się: największa do 4 bitów (Q4_K_M, IQ4, MLX 4bit), inaczej największa.
+    Pisanie zależy od przepustowości pamięci, więc Q8 jest ok. 1,7 raza wolniejsze przy podobnej jakości (11.12 Mac M1:
+    Nanbeige 3B Q8_0 pisał 4 t/s)."""
+    lekkie = [x for x in grupa if 0 < bity_kwantyzacji(str(x.get("kwantyzacja") or x.get("id") or "")) <= 4]
+    return max(lekkie or grupa, key=lambda x: x["rozmiar"])
+
+
 def ocen_kwantyzacje_hf(kwantyzacje: list[dict[str, Any]], sprzet: Sprzet) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Ocenia każdą kwantyzację pod pamięć tego komputera (ta sama logika co dobór w lokalny_instalator:
     VRAM/RAM, Apple ok. 3/4 pamięci) i wybiera domyślnie największą mieszczącą się z zapasem."""
@@ -1005,7 +1020,7 @@ def ocen_kwantyzacje_hf(kwantyzacje: list[dict[str, Any]], sprzet: Sprzet) -> tu
         [x for x in ocenione if x["tryb"] == "gpu+ram" and x["z_zapasem"]],
         [x for x in ocenione if x["tryb"] == "gpu+ram" and x["miesci_sie"]],
     )
-    domyslna = next((max(g, key=lambda x: x["rozmiar"]) for g in grupy if g), ocenione[0])
+    domyslna = next((wybor_kwantyzacji(g) for g in grupy if g), ocenione[0])
     domyslna["polecana"] = True
     return ocenione, domyslna
 
@@ -1568,7 +1583,7 @@ def ocen_kwantyzacje_mlx(warianty: list[dict[str, Any]], sprzet: Sprzet) -> tupl
         [x for x in ocenione if x["miesci_sie"] and x["z_zapasem"]],
         [x for x in ocenione if x["miesci_sie"]],
     )
-    domyslna = next((max(g, key=lambda x: x["rozmiar"]) for g in grupy if g), ocenione[0])
+    domyslna = next((wybor_kwantyzacji(g) for g in grupy if g), ocenione[0])
     domyslna["polecana"] = True
     return ocenione, domyslna
 

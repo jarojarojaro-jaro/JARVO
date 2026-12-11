@@ -926,3 +926,28 @@ class ReaktorLokalny:
             }
             self._ost_t, self._ost_wynik = now, wynik
             return wynik
+
+
+def pisanie_z_tekstu(llm: dict, stan: dict, teraz: float, pid: str, znaki: int) -> None:
+    """Pisanie modelu MLX (`mlx_lm server` nie loguje tokenów odpowiedzi): faza `decode`, `n_gen` i `tok` z długości
+    tekstu bieżącej tury na modelu lokalnym (`znaki`, ok. 4 na token), tempo z ostatnich 3 s, oznaczone `tok_szacunek`.
+    `stan` trzyma próby między odczytami; llama-server i czytanie instrukcji zostają bez zmian."""
+    if llm.get("backend") != "mlx-lm" or llm.get("phase") == "prefill":
+        return
+    if not pid or znaki <= 0:
+        stan["pid"], stan["proby"], stan["ostatni"] = "", [], 0
+        return
+    if stan.get("pid") != pid:
+        stan["pid"], stan["proby"], stan["ostatni"] = pid, [], 0
+    tok = max(1, znaki // 4)
+    nowy = tok > int(stan.get("ostatni") or 0)
+    stan["ostatni"] = tok
+    proby = [x for x in stan.get("proby") or [] if teraz - x[0] <= 3.0]
+    proby.append((teraz, tok))
+    stan["proby"] = proby
+    t0, n0 = proby[0]
+    if nowy:
+        llm["phase"] = "decode"
+        llm["n_gen"] = tok
+        llm["tok"] = round((tok - n0) / (teraz - t0), 1) if teraz - t0 >= 0.5 else 0.0
+        llm["tok_szacunek"] = True

@@ -305,3 +305,28 @@ def test_reaktor_mlx_bez_slots_prefill_decode_i_statystyki(tmp_path):
     o6 = r.odczyt()
     assert o6["llm"]["phase"] == "error" and "Insufficient Memory" in o6["llm"]["error"]
     assert "/slots" not in sciezki_http
+
+
+
+def test_pisanie_mlx_z_tekstu_tury_lokalnej():
+    """11.12 Mac: REACTOR przy MLX pokazywał IDLE i 0 t/s w trakcie pisania, bo mlx_lm server nie loguje tokenów;
+    faza i tempo pisania biorą się z tekstu tury na modelu lokalnym (ok. 4 znaki na token)."""
+    st = {}
+    llm = {"backend": "mlx-lm", "phase": "idle", "tok": 0.0}
+    RL.pisanie_z_tekstu(llm, st, 100.0, "p1", 40)
+    assert llm["phase"] == "decode" and llm["n_gen"] == 10
+    llm = {"backend": "mlx-lm", "phase": "idle", "tok": 0.0}
+    RL.pisanie_z_tekstu(llm, st, 102.0, "p1", 240)
+    assert llm["phase"] == "decode" and llm["n_gen"] == 60 and llm["tok"] == 25.0 and llm["tok_szacunek"]
+    llm = {"backend": "mlx-lm", "phase": "idle", "tok": 0.0}          # tekst stoi: model skończył albo czeka
+    RL.pisanie_z_tekstu(llm, st, 106.0, "p1", 240)
+    assert llm["phase"] == "idle"
+    llm = {"backend": "mlx-lm", "phase": "prefill"}                     # czytanie instrukcji zostaje czytaniem
+    RL.pisanie_z_tekstu(llm, st, 107.0, "p1", 300)
+    assert llm["phase"] == "prefill"
+    llm = {"backend": "llama-server", "phase": "idle"}                  # llama-server ma własne liczby z /slots
+    RL.pisanie_z_tekstu(llm, st, 108.0, "p1", 400)
+    assert llm["phase"] == "idle"
+    llm = {"backend": "mlx-lm", "phase": "idle"}
+    RL.pisanie_z_tekstu(llm, st, 109.0, "", 0)
+    assert llm["phase"] == "idle" and st["pid"] == ""
