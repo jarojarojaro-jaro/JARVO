@@ -143,7 +143,8 @@ function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null, onLokalny = 
   }, [o, fraza]);
   // niezalogowani dostawcy tylko wtedy, gdy na nim stoi ta rozmowa (11.12 właściciel: lista ma pokazywać to, co działa;
   // logowanie i klucze są pod „Dodaj model”)
-  const niezalogowane = useMemo(() => o.grupy.filter((g) => g.zalogowany === false && g.biezacy), [o]);
+  const niezalogowane = useMemo(() => o.grupy.filter((g) => g.zalogowany === false && g.biezacy
+    && (!fraza || `${g.nazwa} ${g.slug}`.toLowerCase().includes(fraza))), [o, fraza]);
   const przelacz = (slug) => setOtwarte((s) => { const n = new Set(s); n.has(slug) ? n.delete(slug) : n.add(slug); return n; });
   const idzDoModelu = () => { if (onZamknij) onZamknij(); Trasa.idz({ widok: "ustawienia", sekcja: "model" }); };
   const agentFloty = o.agent_floty !== false && o.zaplecze !== "omp";

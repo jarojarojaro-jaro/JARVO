@@ -192,3 +192,13 @@ def test_blad_rutyny_jednym_zdaniem_bez_sladu_stosu():
     assert t == "Poranny brief: nie zrobiłem jej, bo model nie odpowiadał. Spróbuję przy następnym terminie."
     inny = rc.do_rozmowy({"rodzaj": "brief", "nazwa": "Brief", "blad": True, "tekst": "ValueError: zły plik"})
     assert inny == "Brief: nie zrobiłem jej (zły plik)." and "Traceback" not in t
+
+
+def test_zdanie_bledu_bez_myslnikow_i_ucietego_stosu():
+    """Przegląd F: błąd rutyny nie przepuszcza myślników ani uciętych linii Traceback/File do rozmowy właściciela."""
+    z_myslnikiem = rc.do_rozmowy({"rodzaj": "brief", "nazwa": "Brief", "blad": True,
+                                  "tekst": "RuntimeError: Provider failed \u2014 check key"})
+    assert "\u2014" not in z_myslnikiem and "\u2013" not in z_myslnikiem and "Provider failed" in z_myslnikiem
+    slad_uciety = 'Traceback (most recent call last):\n  File "/x/cron/scheduler.py", line 10, in run'
+    uciety = rc.do_rozmowy({"rodzaj": "brief", "nazwa": "Brief", "blad": True, "tekst": slad_uciety})
+    assert uciety == "Brief: nie zrobiłem jej." and "File" not in uciety and "Traceback" not in uciety

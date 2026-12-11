@@ -1166,6 +1166,79 @@ def test_a2_blad_compute_error_local_ai_daje_komunikat_i_uruchamia_samonaprawe(s
     assert len(naprawy) == 1 and "Compute error" in naprawy[0]
 
 
+def test_przeglad_f_custom_local_ai_podmiana_i_stop_omp_wyscig(swiat, monkeypatch):
+    """Przegląd F: rozmowa z `provider: custom:local-ai` i starym GGUF przechodzi na model z serwera (jak `local-ai`);
+    `_stop_omp` zatrzymuje turę od razu, gdy `wycofaj` nie zdążyło, bo tura właśnie ruszyła."""
+    rej = swiat.sil.rejestr
+    w = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Custom local-ai"}).json()["watek"]["id"]
+    na_petli = lambda coro: asyncio.run_coroutine_threadsafe(coro, swiat.sil.loop).result(5)  # noqa: E731
+
+    rej.db.ustaw_model_czlonka(w, "jarvo", {"provider": "custom:local-ai", "model": "stary.gguf"})
+    wyslane = []
+    monkeypatch.setattr(rej, "sprawdz_dostawce", lambda _a, _d: {"dziala": True, "sposob": "lokalny"})
+    monkeypatch.setattr(rej, "model_lokalny", lambda _ch="": {"provider": "local-ai", "model": "/m/hf/o--MLX-4bit"})
+
+    async def fake_start(agent, *, cialo_, idem):
+        wyslane.append(cialo_)
+        return {"run_id": "run_cust_1", "status": "running"}
+
+    monkeypatch.setattr(swiat.sil.brama, "start", fake_start)
+
+    async def _wyslij_custom():
+        p = rej.zlec(watek_id=w, wpis_id=None, agent="jarvo", prosba="hej", lancuch_id="l_cust_1")
+        p = rej._przejdz(p, "wysylanie", sesja_id="s_cust_1")
+        await rej._wyslij(p["id"])
+        p_po = rej.db.przebieg(p["id"])
+        rej._koniec(p_po, "zatrzymane")
+        return p_po
+
+    na_petli(_wyslij_custom())
+    assert wyslane and wyslane[0]["provider"] == "local-ai" and wyslane[0]["model"] == "/m/hf/o--MLX-4bit"
+    assert rej.db.model_czlonka(w, "jarvo")["model"] == "/m/hf/o--MLX-4bit"
+
+    # wyścig w _stop_omp: stan jeszcze `przyjety`, wycofaj=False, bo tura właśnie ruszyła (`pracuje`) -> zatrzymaj()
+    zatrzymane = []
+
+    class _FakeOmp:
+        def wycofaj(self, _w, _id): return False
+        def przebieg(self, _w, _id): return {"stan": "pracuje"}
+        def zatrzymaj(self, _w): zatrzymane.append(True); return True
+
+    monkeypatch.setattr(rej, "omp", _FakeOmp())
+    monkeypatch.setattr(rej, "_wpis_omp", lambda _p: object())
+
+    async def _stop_wyscig():
+        p = rej.zlec(watek_id=w, wpis_id=None, agent="kernel", prosba="stoj", lancuch_id="l_omp_1")
+        p = rej._przejdz(p, "wysylanie")
+        p = rej._przejdz(p, "przyjety")
+        po = await rej._stop_omp(p)
+        rej._koniec(po, "zatrzymane")
+        return po
+
+    po = na_petli(_stop_wyscig())
+    assert zatrzymane == [True] and po["stan"] == "zatrzymywanie"
+
+    # _koniec_ze_statusu_async woła sprawdz_dostawce poza wątkiem pętli zdarzeń
+    import threading
+    watki_sprawdz: list[int] = []
+    monkeypatch.setattr(rej, "dostawca_profilu", lambda _a: "copilot")
+    monkeypatch.setattr(rej, "sprawdz_dostawce",
+                        lambda _a, _d: (watki_sprawdz.append(threading.get_ident()),
+                                        {"dziala": False, "sposob": "klucz"})[1])
+
+    async def _koniec_off_loop():
+        watek_petli = threading.get_ident()
+        p = rej.zlec(watek_id=w, wpis_id=None, agent="jarvo", prosba="pusto", lancuch_id="l_off_1")
+        p = rej._przejdz(p, "wysylanie", sesja_id="s_off_1", wyslany_at=rej.zegar(), payload_sha="so1")
+        p = rej._przejdz(p, "pracuje", run_id="run_off_1")
+        await rej._koniec_ze_statusu_async(p, {"status": "completed", "output": ""})
+        return watek_petli, rej.db.przebieg(p["id"])
+
+    watek_petli, p_off = na_petli(_koniec_off_loop())
+    assert watki_sprawdz and watki_sprawdz[0] != watek_petli
+    assert p_off["stan"] == "blad" and p_off["blad"]["kod"] == "brak_logowania"
+
+
 def test_stop_tury_na_modelu_lokalnym_przerywa_czytanie_serwera(swiat, monkeypatch):
     """11.12 Mac M1: po Stopie `mlx_lm server` czytał dalej 37 908 tokenów; Stop tury na `local-ai` woła
     `przerwij_lokalny` (restart MLX w trakcie czytania), a tura na innym dostawcy nie."""

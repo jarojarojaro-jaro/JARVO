@@ -210,3 +210,5 @@ def test_krok_czytania_domyslnie_256_a_jawny_wygrywa():
     assert m.argv_z_krokiem(["x.py", "--model", "a"]) == ["x.py", "--model", "a", "--prefill-step-size", "256"]
     jawny = ["x.py", "--prefill-step-size", "1024"]
     assert m.argv_z_krokiem(jawny) == jawny
+    jawny_eq = ["x.py", "--prefill-step-size=512"]
+    assert m.argv_z_krokiem(jawny_eq) == jawny_eq

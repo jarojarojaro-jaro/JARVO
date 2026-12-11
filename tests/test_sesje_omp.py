@@ -220,6 +220,70 @@ def test_limit_dotyczy_modelu_inny_model_wznawia_od_razu(w):
     assert not om.wycofaj(w, "k9")
 
 
+def test_wycofaj_odmawia_w_trwajacej_turze_i_wyscig_wczytaj(w, monkeypatch):
+    """Przegląd F: `wycofaj` nie kasuje pliku wiadomości, która już weszła do zwykłej tury (bez `wlaczony`,
+    obecna w `stan.json -> tura.klucze`), nie rzuca TypeError przy złym JSON, a `wczytaj` przeżywa wyścig
+    znikającego pliku bez zabijania skrzynki."""
+    om.wyslij(w, "idzie", "k10")
+    om.zapisz_stan(w, tura={"id": "20261211-130000-aaaaaa", "pid": os.getpid(), "start": time.time(),
+                            "klucze": ["k10"], "sama": False})
+    assert not om.wycofaj(w, "k10") and (w.nowe / "panel-k10.json").exists()
+    om.zapisz_stan(w, tura=None)
+    assert om.wycofaj(w, "k10") and not (w.nowe / "panel-k10.json").exists()
+
+    # nie-słownikowy JSON w nowe/: False zamiast TypeError
+    (w.nowe / "panel-k11.json").write_text("null", encoding="utf-8")
+    assert not om.wycofaj(w, "k11")
+    (w.nowe / "panel-k11.json").unlink(missing_ok=True)
+
+    # wyścig: wycofaj usuwa plik między czekajace() a read_text() w wczytaj()
+    om.wyslij(w, "znika", "k12")
+    om.wyslij(w, "zostaje", "k13")
+    p_znika = w.nowe / "panel-k12.json"
+    p_zostaje = w.nowe / "panel-k13.json"
+    oryg_czekajace = om.czekajace
+
+    def wyscig_czekajace(wpis):
+        lista = oryg_czekajace(wpis)
+        p_znika.unlink(missing_ok=True)
+        return lista
+
+    monkeypatch.setattr(om, "czekajace", wyscig_czekajace)
+    wczytane = so.wczytaj(w)
+    assert [p for p, _ in wczytane] == [p_zostaje]
+    assert not list(w.bledy.iterdir())
+
+
+def test_limit_omp_arg_stary_limit_bez_modelu_i_budzik(w):
+    """Przegląd F: limit porównuje realny model tury (`omp_arg` bez `model.json`), działa też dla limitu zapisanego
+    starym kodem (bez pola `model`), a zmiana modelu na limicie budzi skrzynkę."""
+    w.omp_arg = ["--model", "anthropic/claude-fable-5-2"]
+    s = so.Sesja(w, lambda *a: True)
+    # limit przy modelu z omp_arg (brak model.json): wybór tego samego modelu NIE wznawia
+    om.zapisz_stan(w, limit={"do": time.time() + 3600, "od": time.time(), "tura": "t1",
+                             "model": so.model_tury(w)})
+    om.ustaw_model_skrzynki(w, "anthropic/claude-fable-5-2")
+    assert s.czekaj_na_limit() is not None
+    # inny model wznawia od razu i budzi skrzynkę
+    om.ustaw_model_skrzynki(w, "anthropic/claude-opus-5-5")
+    assert (w.nowe / om.BUDZIK).exists()
+    assert s.czekaj_na_limit() is None and om.czytaj_stan(w).get("limit") is None
+
+    # powrót na model z omp_arg (model.json usunięty) po limicie innego modelu też wznawia
+    om.zapisz_stan(w, limit={"do": time.time() + 3600, "od": time.time(), "tura": "t2",
+                             "model": "anthropic/claude-opus-5-5"})
+    om.ustaw_model_skrzynki(w, None)
+    assert s.czekaj_na_limit() is None and om.czytaj_stan(w).get("limit") is None
+
+    # stary limit bez pola `model` (sprzed aktualizacji): bez zmiany czeka, po zmianie modelu wznawia
+    teraz = time.time()
+    om.zapisz_atomowo(w.skrzynka / om.PLIK_LICZNIKA, {"model": "anthropic/claude-fable-5-2", "czas": teraz - 10})
+    om.zapisz_stan(w, limit={"do": teraz + 3600, "od": teraz - 5, "tura": "t3"})
+    assert s.czekaj_na_limit() is not None
+    om.ustaw_model_skrzynki(w, "anthropic/claude-opus-5-5")
+    assert s.czekaj_na_limit() is None and om.czytaj_stan(w).get("limit") is None
+
+
 def test_limit_blisko_tura_dostaje_polecenie_zabezpieczenia(w, at):
     """Przy 90% okna konta trwająca tura dostaje jedno polecenie: zapisz stan, zadania w tle bez Ciebie, bez nowych
     podagentów, krótki raport; dane zużycia z pamięci skrzynki (`omp usage`)."""

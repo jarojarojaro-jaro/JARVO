@@ -1329,6 +1329,7 @@ def test_mlx_sprawdz_odpowiedz_reasoning_i_samonaprawa(tmp_path, monkeypatch):
     assert z2 is not None and z2["kv"] == "q4_0" and "4" in z2["argv"]
     # krok czytania jest już najmniejszy (256, jarvo/mlx_serwer.py), więc po q4 przy oknie minimalnym nic lżejszego
     assert LI.obniz_kandydata_w_stanie(u, powod="Insufficient Memory", wymus=True) is None
+    assert LI._prefill_step_z_argv(["x", "--prefill-step-size=1024"], 256) == 1024
 
     # przygotuj_usluge dla MLX daje HF_HOME Jarva i HF_HUB_OFFLINE=1
     przyg = LI.przygotuj_usluge(u)

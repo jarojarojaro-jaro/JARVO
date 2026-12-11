@@ -577,6 +577,9 @@ def model_skrzynki(w: Wpis) -> str:
 
 def ustaw_model_skrzynki(w: Wpis, model: str | None) -> None:
     _zapisz_wybor(w, {**_wybor_skrzynki(w), "model": str(model or "")})
+    if isinstance(czytaj_stan(w).get("limit"), dict) and w.skrzynka is not None:
+        w.katalogi()
+        obudz(w)
 
 
 def opcje_skrzynki(w: Wpis) -> dict:
@@ -1047,12 +1050,17 @@ def _tura_trwa(w: Wpis) -> bool:
 
 def wycofaj(w: Wpis, klucz: str) -> bool:
     """Stop wiadomości, która jeszcze czeka w `nowe/` (skrzynka na limicie, poprzednia tura w toku): plik znika
-    i wiadomość nie ruszy. False, gdy już weszła do tury (znak „wlaczony”) albo jej tam nie ma."""
+    i wiadomość nie ruszy. False, gdy już weszła do tury (`wlaczony` albo klucz w `stan.json -> tura.klucze`)
+    albo jej tam nie ma."""
     p = w.nowe / _plik_klucza(klucz) if w.skrzynka is not None else None
     if p is None or not p.is_file():
         return False
     try:
-        if "wlaczony" in json.loads(p.read_text(encoding="utf-8")):
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(d, dict) or d.get("wlaczony"):
+            return False
+        t = czytaj_stan(w).get("tura")
+        if isinstance(t, dict) and zyje(t.get("pid")) and klucz in (t.get("klucze") or []):
             return False
         p.unlink()
     except (OSError, ValueError):

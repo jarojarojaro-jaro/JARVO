@@ -617,3 +617,59 @@ def test_nazwa_modelu_lokalnego_bez_sciezki():
         == "Nanbeige4.3-3B-Uncensored-MLX-4bit"
     assert K.nazwa_lokalna("C:\\m\\Qwen3-8B-Q4_K_M.gguf") == "Qwen3-8B-Q4_K_M"
     assert K.nazwa_lokalna("qwen3-1-7b") == "qwen3-1-7b"
+
+
+def test_przeglad_f_nazwa_lokalna_biezacy_i_serwery_lokalne():
+    """Przegląd F: nazwa_lokalna nie niszczy nazw z „/” u innych dostawców (Ollama/LM Studio/vLLM) ani `--` w .gguf;
+    niezalogowany dostawca z config.yaml nie dostaje `biezacy`, gdy rozmowa stoi na innym modelu; żywy serwer lokalny
+    nie znika przy starym GGUF bez wiersza z bramy; działająca ollama ma rodzaj `lokalny`."""
+    assert K.nazwa_lokalna("qwen/qwen3-4b") == "qwen/qwen3-4b"
+    assert K.nazwa_lokalna("hf.co/bartowski/Qwen3-8B-GGUF:Q4_K_M") == "hf.co/bartowski/Qwen3-8B-GGUF:Q4_K_M"
+    assert K.nazwa_lokalna("org/my--model") == "org/my--model"
+    assert K.nazwa_lokalna("/models/qwen--4b.gguf") == "qwen--4b"
+    assert K.nazwa_lokalna("/tmp/foo--") == "foo--"
+
+    class _Brama:
+        async def opcje_modeli(self, _agent, odswiez=False):
+            return {"providers": [
+                {"slug": "openai-codex", "name": "ChatGPT", "authenticated": False, "is_current": True,
+                 "source": "canonical", "models": []},
+                {"slug": "ollama", "name": "Ollama", "authenticated": True,
+                 "api_url": "http://127.0.0.1:11434/v1", "models": ["qwen/qwen3-4b"]},
+            ], "model": "gpt-5.4", "provider": "openai-codex"}
+
+    class _Lokalne:
+        def serwery(self):
+            return [{"nazwa": "MLX", "port": 8080, "adres": "http://127.0.0.1:8080/v1",
+                     "modele": ["/Users/jaro/.jarvo/dane/jarvo/models/hf/barozp--Nanbeige-MLX-4bit"],
+                     "okna": {}}]
+
+        def ustawienie(self):
+            return {"wlaczony": True, "adres": "http://127.0.0.1:8080/v1"}
+
+    class _Sil:
+        brama = _Brama()
+
+    wyk = K.Wykonawca(
+        m=M,
+        okno=lambda _p, _w: {"model": "stary-model.gguf", "provider": "custom:local-ai", "okno": 32768},
+        opcje_profilu=lambda _a: None,
+        rejestr=lambda: [],
+        lokalne=_Lokalne(),
+        sprawdz_dostawce=lambda _p, s, _w=None: (
+            {"dziala": False, "sposob": "oauth", "zewnetrzny": False} if s == "openai-codex"
+            else {"dziala": True, "sposob": "lokalny", "zewnetrzny": False}
+        ),
+    )
+    k = K.Kontekst(sil=_Sil(), watek=None, agent="jarvo", nazwa="Jarvo", zaplecze="hermes")
+    o = asyncio.run(wyk.opcje(k))
+    grupy = {g["slug"]: g for g in o["grupy"]}
+    # rozmowa stoi na local-ai, więc wylogowany ChatGPT (is_current z config.yaml) NIE może mieć biezacy=True
+    assert not grupy["openai-codex"].get("biezacy")
+    # działająca ollama ma rodzaj `lokalny`, a nazwa modelu zachowuje „/”
+    assert grupy["ollama"]["rodzaj"] == "lokalny"
+    assert any(x["nazwa"] == "qwen/qwen3-4b" for x in o["modele"] if x["grupa"] == "ollama")
+    # żywy serwer MLX z _modele_lokalne jest na liście, a martwego stary-model.gguf nie ma
+    nazwy_lok = [x["nazwa"] for x in o["modele"] if x["provider"] == "local-ai"]
+    assert nazwy_lok == ["Nanbeige-MLX-4bit"]
+    assert all(x["model"] != "stary-model.gguf" for x in o["modele"])

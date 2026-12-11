@@ -88,7 +88,8 @@ KROK_PREFILLU = 256
 
 def argv_z_krokiem(argv: list[str]) -> list[str]:
     """`argv` serwera z domyślnym krokiem czytania; jawny `--prefill-step-size` (samonaprawa) wygrywa."""
-    return argv if "--prefill-step-size" in argv else [*argv, "--prefill-step-size", str(KROK_PREFILLU)]
+    ma_krok = any(a == "--prefill-step-size" or a.startswith("--prefill-step-size=") for a in argv)
+    return argv if ma_krok else [*argv, "--prefill-step-size", str(KROK_PREFILLU)]
 
 
 def main() -> None:

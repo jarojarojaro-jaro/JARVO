@@ -3219,11 +3219,20 @@ def bez_flag_okna_mlx(parametry: list[str]) -> list[str]:
 
 
 def _prefill_step_z_argv(argv: list[str], domyslny: int = 2048) -> int:
-    try:
-        v = int(argv[argv.index("--prefill-step-size") + 1])
-        return v if v > 0 else domyslny
-    except (ValueError, IndexError):
-        return domyslny
+    for i, a in enumerate(argv):
+        if a == "--prefill-step-size" and i + 1 < len(argv):
+            try:
+                v = int(argv[i + 1])
+                return v if v > 0 else domyslny
+            except ValueError:
+                return domyslny
+        if a.startswith("--prefill-step-size="):
+            try:
+                v = int(a.split("=", 1)[1])
+                return v if v > 0 else domyslny
+            except ValueError:
+                return domyslny
+    return domyslny
 
 
 def nastepny_lzejszy_kandydat_mlx(

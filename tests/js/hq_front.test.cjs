@@ -1581,6 +1581,14 @@ test("Wybór modelu: niezalogowany dostawca wyszarzony z Zaloguj, zewnętrzny AC
   const tak = w.find((x) => x.s.includes("data-potwierdz-zewn"));
   tak.v.find((f) => typeof f === "function")();
   eq(wybrane.map((m) => m.model), ["gemini-4-neon"]);
+
+  // Przegląd F: wyszukiwanie niepasującej frazy ukrywa niezalogowanego bieżącego dostawcę i pokazuje brak wyników
+  const szukaj = w.find((x) => x.s.includes("onInput="));
+  const onInput = szukaj.v[szukaj.s.slice(0, szukaj.s.indexOf("onInput=")).split("|").length - 1];
+  onInput({ currentTarget: { value: "nieistniejacy-xyz" } });
+  w = rysuj();
+  assert.ok(!w.some((x) => x.s.includes("data-niezalogowany")));
+  assert.ok(w.some((x) => x.s.includes("j-wm-pusto") && x.v.includes("Nie ma takiego modelu.")));
 });
 
 // ------------------------------------------------------------------------------------------------ podgląd na żywo

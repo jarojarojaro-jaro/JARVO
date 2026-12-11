@@ -669,7 +669,7 @@ class Rejestr:
                  sprawdz_dostawce: Callable[[str, str], dict | None] | None = None,
                  dostawca_profilu: Callable[[str], str] | None = None,
                  adres_lokalny: Callable[[], str] | None = None,
-                 model_lokalny: Callable[[], Mapping | None] | None = None,
+                 model_lokalny: Callable[..., Mapping | None] | None = None,
                  samonapraw_lokalny: Callable[[str], None] | None = None,
                  przerwij_lokalny: Callable[[], None] | None = None,
                  rozmiar_rozmowy: Callable[[str, list, Mapping | None], dict | None] | None = None,
@@ -1510,16 +1510,19 @@ class Rejestr:
     async def _stop_omp(self, p: dict) -> dict:
         if p["stan"] not in ("przyjety", "pracuje", "czeka_na_ture"):
             raise Blad(409, "nieaktywny", "Ta praca już się nie toczy.", "This run is not active.")
+        w = await self._w_tle(self._wpis_omp, p)
         if p["stan"] != "pracuje":
             # wiadomość jeszcze w skrzynce (limit konta, poprzednia tura): Stop ją wycofuje (11.12: Kernel na limicie
             # Fable, właściciel nie mógł zatrzymać czekającej wiadomości)
-            w = await self._w_tle(self._wpis_omp, p)
             if w is not None and await self._w_tle(self.omp.wycofaj, w, p["id"]):
-                self._koniec(p, "zatrzymane")
+                self._koniec(self.db.przebieg(p["id"]) or p, "zatrzymane")
                 return self.db.przebieg(p["id"]) or p
+            # wyścig: tura mogła właśnie ruszyć zanim poller przestawił stan na `pracuje`
+            st = await self._w_tle(self.omp.przebieg, w, p["id"]) if w is not None else {}
+            if st.get("stan") == "pracuje" and await self._w_tle(self.omp.zatrzymaj, w):
+                return self._przejdz(self.db.przebieg(p["id"]) or p, "zatrzymywanie", stop_lokalny=True)
             raise Blad(409, "w_skrzynce", "Wiadomość weszła już do tury sesji; zatrzymaj ją, gdy tura ruszy.",
                        "The message has already joined the session turn; stop it once the turn starts.")
-        w = await self._w_tle(self._wpis_omp, p)
         if w is None or not await self._w_tle(self.omp.zatrzymaj, w):
             raise Blad(409, "nieaktywny", "Nie udało się zatrzymać tury sesji.", "Could not stop the session turn.")
         return self._przejdz(p, "zatrzymywanie", stop_lokalny=True)
@@ -1561,8 +1564,8 @@ class Rejestr:
                 # 11.12: rozmowa wybrała model lokalny, którego serwer już nie ma (np. GGUF po przejściu na MLX):
                 # tura idzie na model, który serwer ma, a wybór rozmowy się poprawia (okno MODEL i stopka)
                 wybrany_m = str((model or {}).get("model") or "")
-                if (str((model or {}).get("provider") or "").strip().lower() == "local-ai" and wybrany_m
-                        and self.model_lokalny is not None):
+                if (str((model or {}).get("provider") or "").strip().lower().removeprefix("custom:") == "local-ai"
+                        and wybrany_m and self.model_lokalny is not None):
                     zast = await self._w_tle(self.model_lokalny, wybrany_m)
                     if isinstance(zast, Mapping) and zast.get("model") and str(zast["model"]) != wybrany_m:
                         model = {**(model or {}), "provider": "local-ai", "model": str(zast["model"])}
@@ -1672,7 +1675,7 @@ class Rejestr:
                 st = await self.brama.stan(self._profil_bramy(p), run_id)
             except self.BladBramy:
                 st = {"status": status}
-            self._koniec_ze_statusu(p, st)
+            await self._koniec_ze_statusu_async(p, st)
             return
         if p.get("stop_lokalny"):
             await self._stop_bramy(p)
@@ -2072,7 +2075,7 @@ class Rejestr:
                 except self.BladBramy:
                     return
                 if st.get("status") in BRAMA_KONCOWE:
-                    self._koniec_ze_statusu(self.db.przebieg(pid), st)
+                    await self._koniec_ze_statusu_async(self.db.przebieg(pid), st)
                 return
             teraz = self.zegar()
             byl = self._stop_proby.get(pid) or {"n": 0, "od": teraz, "sierota": sierota}
@@ -2418,7 +2421,27 @@ class Rejestr:
         return dost
 
     # =========================================================================================== koniec
-    def _koniec_ze_statusu(self, p: Mapping | None, st: Mapping) -> None:
+    async def _koniec_ze_statusu_async(self, p: Mapping | None, st: Mapping) -> None:
+        """Asynchroniczne zakończenie przebiegu: sprawdzenie dostawcy (może robić HTTP / `gh auth token`) idzie w tle,
+        żeby nie blokować pętli zdarzeń panelu."""
+        st_dost: Any = _NIEZNANE
+        if p is not None and str(st.get("status") or "") == "completed" and self.sprawdz_dostawce is not None:
+            p_akt = self.db.przebieg(p["id"]) or p
+            if p_akt["stan"] not in STANY_KONCOWE and p_akt.get("zrodlo") not in ("nadzor", "budzenie"):
+                dz = self.dziennik(p_akt["id"])
+                wynik = st.get("output")
+                tekst = (wynik if isinstance(wynik, str) and wynik and (p_akt.get("odlaczony") or not dz.tekst)
+                         else dz.tekst)
+                if not str(tekst or "").strip() and not dz.kroki:
+                    dost = self._dostawca_przebiegu(p_akt)
+                    if dost:
+                        try:
+                            st_dost = await self._w_tle(self.sprawdz_dostawce, p_akt["agent"], dost)
+                        except Exception:
+                            st_dost = None
+        self._koniec_ze_statusu(p, st, st_dost=st_dost)
+
+    def _koniec_ze_statusu(self, p: Mapping | None, st: Mapping, *, st_dost: Any = _NIEZNANE) -> None:
         if p is None:
             return
         p = self.db.przebieg(p["id"]) or p
@@ -2470,10 +2493,13 @@ class Rejestr:
                 b_auth = (blad_za_duzej_rozmowy(surowy, powod)
                           or blad_uwierzytelnienia(surowy, powod, dost, **self._lokalny_kontekst(p)))
                 if b_auth is None and dost and self.sprawdz_dostawce is not None:
-                    try:
-                        st_d = self.sprawdz_dostawce(p["agent"], dost)
-                    except Exception:
-                        st_d = None
+                    if st_dost is _NIEZNANE:
+                        try:
+                            st_d = self.sprawdz_dostawce(p["agent"], dost)
+                        except Exception:
+                            st_d = None
+                    else:
+                        st_d = st_dost
                     if isinstance(st_d, Mapping) and st_d.get("dziala") is False:
                         b_auth = (blad_serwera_lokalnego(surowy, dost, **self._lokalny_kontekst(p))
                                   if czy_lokalny(dost)
@@ -2669,7 +2695,10 @@ class Rejestr:
             p = self.db.przebieg(pid)
             if not p or p["stan"] in STANY_KONCOWE:
                 break
-            self._ze_statusu(p, st)
+            if str(st.get("status") or "") in BRAMA_KONCOWE:
+                await self._koniec_ze_statusu_async(p, st)
+            else:
+                self._ze_statusu(p, st)
             p = self.db.przebieg(pid)
             if p is None or p["stan"] in STANY_KONCOWE:
                 break
@@ -2763,7 +2792,7 @@ class Rejestr:
                         except self.BladBramy:
                             st = None
                         if isinstance(st, Mapping) and str(st.get("status") or "") in BRAMA_KONCOWE:
-                            self._koniec_ze_statusu(self.db.przebieg(pid) or p, st)
+                            await self._koniec_ze_statusu_async(self.db.przebieg(pid) or p, st)
                             continue
                     if p["stan"] == "przyjety":
                         d = await self._w_tle(self.czytnik.dzierzawa, profil, rodowod, teraz)
@@ -2840,7 +2869,7 @@ class Rejestr:
                 self._brak_404.setdefault(pid, teraz)
             s = str(st.get("status") or "")
             if s in BRAMA_KONCOWE:
-                self._koniec_ze_statusu(self.db.przebieg(pid), st)
+                await self._koniec_ze_statusu_async(self.db.przebieg(pid), st)
                 continue
             if s in ("running", "queued", "stopping", "waiting_for_approval"):
                 continue

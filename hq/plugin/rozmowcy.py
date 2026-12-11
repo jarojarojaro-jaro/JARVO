@@ -42,8 +42,10 @@ TYLKO_DECYZJE = frozenset({"jarvo-patrol"})
 DECYZJA = re.compile(r"^[\s>*_-]*(?:do decyzji|decision needed)[*_]*\s*:[*_]*\s*(.+?)\s*$", re.I | re.M)
 
 
-_BLAD_KLASA = re.compile(r"^\s*(?:[\w.]+(?:Error|Exception)):\s*")
+_BLAD_KLASA = re.compile(r"^\s*(?:[\w.]+(?:Error|Exception|Timeout|Interrupt)):\s*")
 _MODEL_MILCZY = re.compile(r"unresponsive|no response|timed? ?out|stale", re.I)
+_SLAD_LINIA = re.compile(r'^(?:Traceback\b|File\s+")', re.I)
+_MYSLNIK_RE = re.compile(r"\s*[\u2014\u2013]\s*")
 
 
 def zdanie_bledu(rap: Mapping) -> str:
@@ -52,6 +54,9 @@ def zdanie_bledu(rap: Mapping) -> str:
     linie = [x.strip() for x in str(rap.get("tekst") or "").splitlines() if x.strip()]
     i = next((j for j in range(len(linie) - 1, -1, -1) if _BLAD_KLASA.match(linie[j])), len(linie) - 1)
     ostatnia = _BLAD_KLASA.sub("", " ".join(linie[i:])) if linie else ""
+    if _SLAD_LINIA.match(ostatnia):
+        ostatnia = ""
+    ostatnia = _MYSLNIK_RE.sub(": ", ostatnia).strip()
     nazwa = str(rap.get("nazwa") or "Rutyna")
     if _MODEL_MILCZY.search(ostatnia):
         return f"{nazwa}: nie zrobiłem jej, bo model nie odpowiadał. Spróbuję przy następnym terminie."

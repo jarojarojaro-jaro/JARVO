@@ -120,8 +120,12 @@ def czy_zewnetrzny(slug: str, wiersz: Mapping | None = None) -> bool:
     return False
 
 
+def _bazowy_slug(slug: str) -> str:
+    return str(slug or "").strip().lower().removeprefix("custom:")
+
+
 def nazwa_dostawcy(slug: str, zapas: str = "") -> str:
-    s = str(slug or "").strip().lower()
+    s = _bazowy_slug(slug)
     if s in DOSTAWCY_OPIS:
         return DOSTAWCY_OPIS[s][0]
     if s == LOKALNY or s.startswith(f"{LOKALNY}@"):
@@ -133,7 +137,7 @@ def komunikat_braku_logowania(slug: str, sposob: str = "oauth") -> tuple[str, st
     """Jedno zdanie PL/EN, gdy tura albo wybór modelu trafia na dostawcę bez logowania/klucza/serwera. Serwer na tym
     komputerze nie ma logowania, więc dla lokalnych dostawców zawsze zdanie o serwerze, który nie odpowiada."""
     nazwa = nazwa_dostawcy(slug)
-    s = str(slug or "").strip().lower()
+    s = _bazowy_slug(slug)
     if sposob == "lokalny" or s in LOKALNI_DOSTAWCY or s.startswith(f"{LOKALNY}@"):
         return (f"Serwer modelu {nazwa} na tym komputerze nie odpowiada: uruchom go ponownie w Ustawienia › Model "
                 "albo wybierz inny model.",
@@ -515,14 +519,24 @@ def opcje_modeli_hermesa(profil: str) -> dict:
         return build_model_options_payload(load_picker_context(), include_unconfigured=True)
 
 
+_SCIEZKA_LOKALNA_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|[~.]?[\\/]|\\\\)|\\")
+
+
 def nazwa_lokalna(model: str) -> str:
     """Nazwa modelu lokalnego w oknie MODEL: model MLX przychodzi jako ścieżka katalogu
-    (`…/models/hf/barozp--Nanbeige4.3-3B-Uncensored-MLX-4bit`), w oknie zostaje nazwa katalogu bez właściciela repo."""
-    s = str(model or "").rstrip("/\\")
-    if "/" in s or "\\" in s:
-        s = re.split(r"[\\/]", s)[-1]
-        s = s.split("--", 1)[-1]
-    return s[:-5] if s.lower().endswith(".gguf") else s
+    (`…/models/hf/barozp--Nanbeige4.3-3B-Uncensored-MLX-4bit`), w oknie zostaje nazwa katalogu bez właściciela repo.
+    Nazwy z „/” u innych dostawców lokalnych (np. `qwen/qwen3-4b`, `hf.co/org/model:tag`) zostają bez zmian."""
+    s = str(model or "").strip().rstrip("/\\")
+    if not s:
+        return ""
+    if _SCIEZKA_LOKALNA_RE.search(s):
+        czesci = [c for c in re.split(r"[\\/]", s) if c]
+        s = czesci[-1] if czesci else s
+        if "--" in s and not s.lower().endswith(".gguf"):
+            po = s.split("--", 1)[1]
+            if po:
+                s = po
+    return s[:-5] if s.lower().endswith(".gguf") and len(s) > 5 else s
 
 
 def copilot_dziala() -> bool:
@@ -548,10 +562,11 @@ def sprawdz_dostawce_hermesa(profil: str, slug: str, wiersz: Mapping | None = No
     s = str(slug or "").strip().lower()
     if not s or s == "moa":
         return None
+    s_baz = _bazowy_slug(s)
     zewn = czy_zewnetrzny(s, wiersz)
     api_url = str((wiersz or {}).get("api_url") or "").strip()
     lokalny_url = bool(api_url and _LOKALNY_URL_RE.match(api_url))
-    if s in LOKALNI_DOSTAWCY or lokalny_url:
+    if s_baz in LOKALNI_DOSTAWCY or lokalny_url:
         if lokalne is None:
             return None
         try:
@@ -591,6 +606,8 @@ def sprawdz_dostawce_hermesa(profil: str, slug: str, wiersz: Mapping | None = No
                 ok = bool(st.get("configured") or st.get("logged_in"))
                 return {"dziala": ok, "sposob": "zewnetrzny", "zewnetrzny": True}
             if reg is not None and typ == "api_key":
+                if s == "copilot":
+                    return {"dziala": copilot_dziala(), "sposob": "klucz", "zewnetrzny": False}
                 st = hermes_auth.get_auth_status(s) or {}
                 ok = bool(st.get("configured") or st.get("logged_in"))
                 if not ok and s == "anthropic":
@@ -599,8 +616,6 @@ def sprawdz_dostawce_hermesa(profil: str, slug: str, wiersz: Mapping | None = No
                         ok = bool(_anthropic_oauth_credentials_present())
                     except Exception:
                         pass
-                if ok and s == "copilot":
-                    ok = copilot_dziala()
                 return {"dziala": ok, "sposob": "klucz", "zewnetrzny": False}
             try:
                 from providers import get_provider_profile  # noqa: PLC0415
@@ -1082,8 +1097,8 @@ class Wykonawca:
                                   "myslenie": bool(m.get("myslenie")), "biezacy": True})
         opisy: dict[str, tuple[str, str]] = {}
         niepelne = False
+        aktywny_slug = _bazowy_slug(d.get("dostawca") or "")
         if k.zaplecze != "omp":
-            aktywny_slug = str(d.get("dostawca") or "").strip().lower()
             opcje = await self._opcje_hermesa(k, dostawca=aktywny_slug)
             niepelne = opcje is None
             surowi = dostawcy_bramy(opcje or {})
@@ -1095,82 +1110,89 @@ class Wykonawca:
                 wycinek = list(dost["modele"][:MODELE_W_OKNIE])
                 if d["model"] and d["model"] in dost["modele"] and d["model"] not in wycinek:
                     wycinek.insert(0, d["model"])
-                ten_dost = not aktywny_slug or dost["slug"].lower() == aktywny_slug
-                lok = dost["slug"].lower() in LOKALNI_DOSTAWCY
+                ten_dost = not aktywny_slug or _bazowy_slug(dost["slug"]) == aktywny_slug
+                lok = _bazowy_slug(dost["slug"]) in LOKALNI_DOSTAWCY
                 modele += [{"model": mm, "provider": dost["slug"], "grupa": dost["slug"],
                             "nazwa": nazwa_lokalna(mm) if lok else mm,
                             "okno": 0, "myslenie": False, "biezacy": mm == d["model"] and ten_dost}
                            for mm in wycinek]
-            dzialajace_slugi = {dost["slug"].lower() for dost in dostawcy}
+            if self.lokalne is not None:
+                modele += await asyncio.to_thread(self._modele_lokalne, modele, opisy)
+            dzialajace_slugi = {_bazowy_slug(dost["slug"]) for dost in dostawcy}
             niezalogowani = list(odrzuceni)
-            widz_niezal = {x["slug"].lower() for x in niezalogowani}
+            widz_niezal = {_bazowy_slug(x["slug"]) for x in niezalogowani}
             for n in niezalogowani_bramy(opcje or {}, dzialajace_slugi | widz_niezal):
                 niezalogowani.append(n)
-                widz_niezal.add(n["slug"].lower())
+                widz_niezal.add(_bazowy_slug(n["slug"]))
             # 8.12: zapas dla bieżącego dostawcy TYLKO wtedy, gdy NIE jest wylogowany (np. brama chwilowo nie
             # odpowiada albo świeże logowanie przed restartem bramy). Wylogowany bieżący dostawca (brak tokenu
             # OAuth/klucza) NIE dostaje klikalnych modeli, stoi wyszarzony z „zaloguj się”.
             if d["model"] and not any(x["biezacy"] for x in modele):
                 slug = str(d.get("dostawca") or "")
-                sl = slug.lower()
+                sl = _bazowy_slug(slug)
                 st_biez = ({"dziala": False} if sl in widz_niezal
                            else await asyncio.to_thread(self._sprawdz_dostawce, k.agent, slug) if slug else None)
                 if st_biez is not None and not st_biez.get("dziala"):
                     if slug and sl not in widz_niezal:
-                        niezalogowani.insert(0, {"slug": slug, "nazwa": nazwa_dostawcy(slug),
+                        niezalogowani.insert(0, {"slug": sl or slug, "nazwa": nazwa_dostawcy(slug),
                                                  "sposob": str(st_biez.get("sposob") or "oauth"),
                                                  "zewnetrzny": bool(st_biez.get("zewnetrzny") or czy_zewnetrzny(slug)),
                                                  "biezacy": True})
                         widz_niezal.add(sl)
                 else:
-                    jest_w_liscie = next((x for x in modele if x["model"] == d["model"]), None)
-                    if jest_w_liscie is not None and not slug:
+                    jest_w_liscie = next((x for x in modele if x["model"] == d["model"]
+                                          and (not sl or _bazowy_slug(x["provider"]) == sl)), None)
+                    if jest_w_liscie is not None:
                         jest_w_liscie["biezacy"] = True
                     else:
                         if czy_zewnetrzny(slug):
                             zewnetrzni.add(slug)
-                        znane = {x["model"] for x in modele if x["grupa"] == (slug or "?")}
+                        znane = {x["model"] for x in modele if x["grupa"] == (slug or "?")
+                                 or (sl and _bazowy_slug(x["provider"]) == sl)}
                         # model lokalny, którego serwer już nie ma (np. stary GGUF po instalacji MLX): tura pójdzie na
                         # model z serwera (przebiegi.py `_wyslij`), więc w oknie MODEL go nie ma
                         if not (sl in LOKALNI_DOSTAWCY and znane):
-                            katalog_d = [m for m in katalog_dostawcy_hermesa(slug) if m not in znane]
+                            katalog_d = [m for m in katalog_dostawcy_hermesa(sl or slug) if m not in znane]
                             kand = list(dict.fromkeys([d["model"], *katalog_d]))[:MODELE_NA_DOSTAWCE]
-                            dodane = [{"model": mm, "provider": slug, "grupa": slug or "?",
-                                       "nazwa": nazwa_lokalna(mm) if sl in LOKALNI_DOSTAWCY else mm,
+                            lok_f = sl in LOKALNI_DOSTAWCY or not sl
+                            dodane = [{"model": mm, "provider": sl or slug, "grupa": (sl or slug) or "?",
+                                       "nazwa": nazwa_lokalna(mm) if lok_f else mm,
                                        "okno": int(d.get("okno") or 0) if mm == d["model"] else 0,
                                        "myslenie": False, "biezacy": mm == d["model"]}
                                       for mm in kand if mm not in znane]
                             modele = dodane + modele
-            if self.lokalne is not None:
-                modele += await asyncio.to_thread(self._modele_lokalne, modele, opisy)
         grupy = []
         grupy_widz: set[str] = set()
         for slug in dict.fromkeys(x["grupa"] for x in modele):
-            nazwa, rodzaj = opisy.get(slug) or DOSTAWCY_OPIS.get(slug.lower(), (nazwy.get(slug) or slug, ""))
+            sl_g = _bazowy_slug(slug)
+            nazwa, rodzaj = opisy.get(slug) or DOSTAWCY_OPIS.get(sl_g, (nazwy.get(slug) or slug, ""))
             if not rodzaj:
-                rodzaj = ("lokalny" if slug == LOKALNY else "zewnetrzny" if czy_zewnetrzny(slug)
-                          else "klucz" if slug.lower().endswith("-api") else "subskrypcja")
+                rodzaj = ("lokalny" if sl_g in LOKALNI_DOSTAWCY or sl_g.startswith(f"{LOKALNY}@")
+                          else "zewnetrzny" if czy_zewnetrzny(slug)
+                          else "klucz" if sl_g.endswith("-api") else "subskrypcja")
             wpis: dict[str, Any] = {"slug": slug, "nazwa": nazwa, "rodzaj": rodzaj}
             if slug in zewnetrzni or czy_zewnetrzny(slug):
                 wpis["zewnetrzny"] = True
             grupy.append(wpis)
-            grupy_widz.add(slug.lower())
+            grupy_widz.add(sl_g)
         for n in niezalogowani:
             slug = n["slug"]
-            if slug.lower() in grupy_widz:
+            sl_n = _bazowy_slug(slug)
+            if sl_n in grupy_widz:
                 continue
-            nazwa, rodzaj = DOSTAWCY_OPIS.get(slug.lower(), (n.get("nazwa") or slug, ""))
+            nazwa, rodzaj = DOSTAWCY_OPIS.get(sl_n, (n.get("nazwa") or slug, ""))
             if not rodzaj:
-                rodzaj = ("lokalny" if slug.lower() in LOKALNI_DOSTAWCY else "zewnetrzny" if n.get("zewnetrzny")
+                rodzaj = ("lokalny" if sl_n in LOKALNI_DOSTAWCY else "zewnetrzny" if n.get("zewnetrzny")
                           else "klucz" if n.get("sposob") == "klucz" else "subskrypcja")
             wpis = {"slug": slug, "nazwa": nazwa, "rodzaj": rodzaj, "zalogowany": False,
                     "powod": "serwer" if n.get("sposob") == "lokalny" else "zaloguj"}
             if n.get("zewnetrzny") or czy_zewnetrzny(slug):
                 wpis["zewnetrzny"] = True
-            if n.get("biezacy") or slug.lower() == str(d.get("dostawca") or "").strip().lower():
-                wpis["biezacy"] = True                 # okno MODEL pokazuje niezalogowanego tylko, gdy rozmowa na nim stoi
+            # okno MODEL pokazuje niezalogowanego tylko, gdy rozmowa na nim stoi (nie domyślny is_current z configu)
+            if (sl_n == aktywny_slug) if aktywny_slug else bool(n.get("biezacy")):
+                wpis["biezacy"] = True
             grupy.append(wpis)
-            grupy_widz.add(slug.lower())
+            grupy_widz.add(sl_n)
         sesja = {"klucz": k.wpis_omp.klucz, "nazwa": k.nazwa, "zmienne": sorted(k.wpis_omp.sekrety or {})} \
             if k.zaplecze == "omp" and k.wpis_omp is not None and not getattr(k.wpis_omp, "blad", "") else None
         return {"zaplecze": k.zaplecze, "model": d["model"], "modele": modele, "grupy": grupy, "wysilek": d["wysilek"],

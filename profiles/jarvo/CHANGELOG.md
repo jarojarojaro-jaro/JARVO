@@ -3,6 +3,7 @@
 ## Niewydane
 - Sesja (np. Kernel) na limicie jednego modelu rusza od razu po wyborze innego modelu, a Stop wycofuje wiadomość, która czeka w skrzynce.
 - Zdjęcie dołączone do Twojej wiadomości widać w rozmowie jako obraz, a nie tylko małą ikonę pliku.
+- Przegląd poprawek (Gemini, sprawdzony testami): Stop w chwili startu tury sesji zatrzymuje ją zamiast gubić wiadomość, sesja wstaje po zmianie modelu także przy starym zapisie limitu, a nazwy modeli Ollama i LM Studio z „/” zostają całe.
 - Okno wyboru modelu pokazuje tylko modele, które działają; logowanie do innych dostawców jest pod wyraźnym przyciskiem „Dodaj model”, a GitHub Copilot nie udaje zalogowanego przy nieważnym tokenie GitHub CLI.
 - Model na Twoim komputerze ma w oknie wyboru czytelną nazwę, a rozmowa ze starym modelem lokalnym, którego serwer już nie ma, idzie na model z serwera.
 - Czytanie rozmowy przez model MLX widać płynnie: postęp co ok. 3 s i licznik rosnący między meldunkami.
