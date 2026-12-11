@@ -126,11 +126,14 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     naDole.current = true;
     setPokazDol(false);
   };
+  // dół trzyma przewinięcie właściciela w górę; ruch w dół (gładkie przewinięcie na dół w toku, kotwica przeglądarki)
+  // nie odkleja, więc treść dopisana w trakcie animacji dalej ciągnie oś na dół
+  const pam = useRef({ t: 0 });
   const naScroll = () => {
-    const el = scroller.current;
-    const d = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    naDole.current = d;
-    if (d === pokazDol) setPokazDol(!d);
+    const el = scroller.current, t = el.scrollTop, d = el.scrollHeight - t - el.clientHeight < 80;
+    if (d || t < pam.current.t) naDole.current = d;
+    pam.current.t = t;
+    if (naDole.current === pokazDol) setPokazDol(!naDole.current);
   };
   // nowa treść (tresc) i zmiana wysokości samej osi (scroller: klawiatura telefonu zmienia --j-vh, a .jarvo-app jest
   // fixed, więc przeglądarka nie trzyma pozycji sama): przewinięcie z powrotem na dół, jeśli właściciel tam był
@@ -155,9 +158,14 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     naDole.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     setPokazDol(!naDole.current);
   }, [granica]);
-  // własna wiadomość zawsze przewija na dół
-  const ileOczekuje = (oczekujace || []).length;
-  useEffect(() => { if (ileOczekuje > 0) naDol(true); }, [ileOczekuje]);
+  // wiadomość właściciela przewija na dół: własna (oczekująca, ostatnia na osi), z innego urządzenia i z API (nowa ostatnia
+  // pozycja właściciela po pierwszym ustawieniu osi), także gdy oś stała przy „Nowe od tąd”
+  const wl = (pozycje.findLast((x) => x.rodzaj === "wlasciciel") || {}).id;
+  useEffect(() => {
+    if (granica === undefined) return;
+    if ("w" in pam.current && wl !== pam.current.w) naDol(true);
+    pam.current.w = wl;
+  }, [wl, granica]);
   // wcześniejsze: zapamiętana odległość od dołu, po dopisaniu na początku ta sama treść zostaje na miejscu
   const wczesniej = () => {
     const el = scroller.current, o = stanOsi.current;

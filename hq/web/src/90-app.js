@@ -431,8 +431,9 @@ function AplikacjaJarvo() {
     return () => el && el.removeEventListener("selectstart", stop);
   }, []);
 
-  // pierwsze spotkanie na całym ekranie: same pytania, bez paska rozmów i górnej belki
-  if (!["watek", "sesja", "ustawienia", "rozmowca", "aktualizacje", "os", "app"].includes(trasa.widok) && (poznanie === "trwa" || poznanie === "mozg" || poznanieOtwarte(got))) {
+  // pierwsze spotkanie na całym ekranie: same pytania, bez paska rozmów i górnej belki; samo z siebie tylko na starcie,
+  // bo #/nowa to jawne otwarcie rozmowy (Ustawienia › „Rozmawiaj z tym modelem”, „Nowa rozmowa”)
+  if (!["watek", "sesja", "ustawienia", "rozmowca", "aktualizacje", "os", "app"].includes(trasa.widok) && (poznanie === "trwa" || poznanie === "mozg" || (trasa.widok !== "nowa" && poznanieOtwarte(got)))) {
     return html`<div class="jarvo-app" data-jarvo-korzen="" data-motyw=${motyw} data-paleta=${paleta} lang=${isPL() ? "pl" : "en"} ref=${korzen}>
       <main class="j-poz-ekran" data-region="glowna" tabIndex="-1" aria-label=${T("poz.etykieta")}>
         <${Leniwy} pakiet="poznajmy" nazwa="Poznajmy" key=${poznanie === "mozg" ? "mozg" : "poz"} poczatek=${poznanie === "mozg" ? "mozg" : "witaj"}

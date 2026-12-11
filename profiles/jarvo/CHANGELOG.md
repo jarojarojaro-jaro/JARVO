@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Rozmowa przewija się na dół, gdy przychodzi Twoja wiadomość z innego urządzenia albo z API, także gdy stała przy „Nowe od tąd”.
+- „Rozmawiaj z tym modelem” w Ustawieniach otwiera nową rozmowę z tym modelem, a nie pierwsze spotkanie.
 - Tryb lekki i pełny dotyczy tylko modelu lokalnego (przy chmurze plakietki nie ma), a tryb auto wybiera pełnego Jarva, gdy model czyta co najmniej 800 tokenów na sekundę.
 - Model lokalny: pamięć KV q4 domyślnie z największym oknem, które się mieści, a serwer MLX czyta przy q4 szybkim jądrem uwagi bez zjadania pamięci Maca.
 - Stop w trakcie czytania przerywa serwer MLX, a REACTOR trzyma PREFILL między wpisami postępu.

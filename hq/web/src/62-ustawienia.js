@@ -351,7 +351,8 @@ function SekcjaModel({ pod, idz, zamknij }) {
     <div class="j-karta" data-model-lokalny-karta="">
       <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${html`<${Spinner}/>`}
         onRozmawiaj=${(m) => {
-          if (m && m.model) sklep.ustaw({ model_startu: { model: m.model, provider: m.provider || "local-ai" } });
+          // jawny wybór rozmowy z modelem zamyka otwarte pierwsze spotkanie (90-app.js: #/nowa samo go nie otwiera)
+          sklep.ustaw({ poznanie: null, ...(m && m.model ? { model_startu: { model: m.model, provider: m.provider || "local-ai" } } : {}) });
           Fokus.odloz("kompozytor");
           Trasa.idz({ widok: "nowa" });
           Komunikaty.pokaz(L(`Wybrano model ${m.nazwa || m.model} na nową rozmowę.`, `Selected ${m.nazwa || m.model} for a new conversation.`));
