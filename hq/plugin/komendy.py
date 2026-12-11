@@ -1237,6 +1237,14 @@ class Wykonawca:
         podpiety = str(ust.get("adres") or "").rstrip("/") if ust.get("wlaczony") else ""
         ma_wiersz = any(x["grupa"] == LOKALNY for x in modele)
         out: list[dict] = []
+        sprawdz_podl = getattr(self.lokalne, "sprawdz_podlaczony", None)
+        if podpiety and ma_wiersz and callable(sprawdz_podl):
+            # 12.12: Kernel dodał model do serwera, a lista Hermesa (pamięć podręczna do 1 h) go nie miała, więc
+            # właściciel nie mógł go wybrać; podpięty serwer pytamy wprost (1,5 s) i dokładamy brakujące modele
+            znane = {x["model"] for x in modele if x["grupa"] == LOKALNY}
+            out += [{"model": mm, "provider": LOKALNY, "grupa": LOKALNY, "nazwa": nazwa_lokalna(mm),
+                     "okno": int((meta or {}).get("context_length") or 0), "myslenie": False, "biezacy": False}
+                    for mm, meta in sprawdz_podl().items() if mm not in znane]
         for s in serwery:
             nazwa = (f"Na tym komputerze · {s['nazwa']}", "lokalny")
             if ma_wiersz and s["adres"].rstrip("/") == podpiety:

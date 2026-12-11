@@ -673,3 +673,34 @@ def test_przeglad_f_nazwa_lokalna_biezacy_i_serwery_lokalne():
     nazwy_lok = [x["nazwa"] for x in o["modele"] if x["provider"] == "local-ai"]
     assert nazwy_lok == ["Nanbeige-MLX-4bit"]
     assert all(x["model"] != "stary-model.gguf" for x in o["modele"])
+
+
+def test_model_dodany_do_podpietego_serwera_widac_od_razu():
+    """12.12: Kernel dopisał qwen4-sc117 do serwera local-ai (llama-swap przez tunel), a lista Hermesa trzymała stare
+    modele z pamięci podręcznej (do 1 h), więc właściciel nie mógł go wybrać. Podpięty serwer pytamy wprost."""
+    class _Brama:
+        async def opcje_modeli(self, _agent, odswiez=False):
+            return {"providers": [
+                {"slug": "local-ai", "name": "Local AI", "authenticated": True,
+                 "api_url": "http://127.0.0.1:18080/v1", "models": ["qwen3.8-27b"]},
+            ], "model": "qwen3.8-27b", "provider": "local-ai"}
+
+    class _Lokalne:
+        def serwery(self):
+            return []
+
+        def ustawienie(self):
+            return {"wlaczony": True, "adres": "http://127.0.0.1:18080/v1"}
+
+        def sprawdz_podlaczony(self):
+            return {"qwen3.8-27b": {"context_length": 131072}, "qwen4-sc117": {"context_length": 450560}}
+
+    class _Sil:
+        brama = _Brama()
+
+    wyk = K.Wykonawca(m=M, okno=lambda _p, _w: {"model": "qwen3.8-27b", "provider": "local-ai", "okno": 131072},
+                      opcje_profilu=lambda _a: None, rejestr=lambda: [], lokalne=_Lokalne(),
+                      sprawdz_dostawce=lambda _p, s, _w=None: {"dziala": True, "sposob": "lokalny", "zewnetrzny": False})
+    o = asyncio.run(wyk.opcje(K.Kontekst(sil=_Sil(), watek=None, agent="jarvo", nazwa="Jarvo", zaplecze="hermes")))
+    lok = [(x["model"], x["okno"]) for x in o["modele"] if x["grupa"] == "local-ai"]
+    assert sorted(m for m, _ in lok) == ["qwen3.8-27b", "qwen4-sc117"] and ("qwen4-sc117", 450560) in lok

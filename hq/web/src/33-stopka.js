@@ -388,14 +388,14 @@ function LimitWybor({ konto }) {
 // albo z „Wczytuję…”, a świeża przychodzi w tle (28.11 właściciel: „wybieranie modeli i effortu na mobile mega laggy”;
 // serwer pyta przy każdym GET bramę albo katalog omp, przez Tailscale z telefonu to pół sekundy i więcej, zanim
 // cokolwiek się pokazało). Pierwsze pobranie idzie w wolnej chwili po pokazaniu stopki i przy dotknięciu pigułki.
-const OPCJE_MS = 5 * 60 * 1000;
+const OPCJE_MS = 30 * 1000;                        // 12.12: model dodany do serwera lokalnego ma być widać od razu
 const OPCJE = new Map();                             // wątek → {t, o, w: obietnica w toku}
 function opcjeWatku(watek) {
   const x = OPCJE.get(watek) || {};
   if (x.w) return x.w;
   if (x.o && Date.now() - x.t < OPCJE_MS) return Promise.resolve(x.o);
   const w = api.rozmowy.opcje(watek).then(
-    // lista niepełna albo pusta: następne otwarcie pyta na nowo, nie po 5 min
+    // lista niepełna albo pusta: następne otwarcie pyta na nowo, nie po 30 s
     (r) => { OPCJE.set(watek, { t: (r.opcje.niepelne || !(r.opcje.modele && r.opcje.modele.length)) ? 0 : Date.now(), o: r.opcje }); return r.opcje; },
     (e) => { OPCJE.set(watek, { ...x, w: null }); throw e; });
   OPCJE.set(watek, { ...x, w });
