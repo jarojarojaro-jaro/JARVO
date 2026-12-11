@@ -114,7 +114,11 @@ def flagi(*, profil: Path, port_proxy: int | None, okno: bool, ekran: tuple[int,
          f"--window-size={ekran[0]},{ekran[1]}"]
     if port_proxy:
         f += [f"--proxy-server=http://127.0.0.1:{int(port_proxy)}", "--proxy-bypass-list=<-loopback>"]
-    if not okno:
+    if okno:
+        # 11.12 Mac właściciela: okno Komputera miało pasek „unsupported command-line flag: --disable-blink-features=
+        # AutomationControlled” nad każdą stroną; --test-type (jak ChromeDriver) chowa tylko ten pasek ostrzeżeń
+        f.append("--test-type")
+    else:
         # ekran przeglądarki w tle: bez tego 800×600 przy oknie 1440×900 i bez paska zadań (avail = cały ekran), a do
         # tego bez myszy ((any-pointer: none), (hover: none)); po tych cechach CreepJS i antyboty rozpoznają tryb bez okna
         szer, wys = max(1920, ekran[0]), max(1080, ekran[1] + 48)

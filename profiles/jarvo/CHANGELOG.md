@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Okno przeglądarki Jarva nie pokazuje już paska ostrzeżenia o fladze startowej nad stronami.
 - Model lokalny na karcie NVIDIA, która wyświetla pulpit, dobiera kwantyzację, warstwy i okno do pamięci, którą pulpit i przeglądarki zostawiają wolną.
 - Jarvo zakłada konta w Komputerze sam: hasło każdego nowego konta generuje i wpisuje Komputer, agent go nie widzi, a Ty odczytasz je poleceniem `jarvo komputer hasla <domena>`.
 - Na świeżej instalacji Komputer Jarva (przeglądarka agenta) włącza się sam, gdy agent pierwszy raz go użyje, jako zwykłe okno na pulpicie (Windows, macOS, Linux z pulpitem); wyłączony zostaje tylko po wyłączeniu przez właściciela.
