@@ -1681,9 +1681,10 @@ def main(argv: list[str] | None = None) -> int:
         remove_tree(stp)
     if uklad.natywny:
         # profil trybu lekkiego (jarvo/lekki_profil.py, model lokalny) nie ładuje jarvo-wiedza (dostawca pamięci), więc
-        # styl odpowiedzi ma osobną zwykłą wtyczkę z tym samym styl.py
+        # styl odpowiedzi i czuwanie mają osobną zwykłą wtyczkę z tymi samymi styl.py i czuwanie.py
         shutil.copytree(fl.REPO_ROOT / "styl" / "plugin", stp, ignore=COPY_IGNORE)
-        shutil.copy2(fl.REPO_ROOT / "wiedza" / "plugin" / "styl.py", stp / "styl.py")
+        for plik in ("styl.py", "czuwanie.py"):
+            shutil.copy2(fl.REPO_ROOT / "wiedza" / "plugin" / plik, stp / plik)
         wtyczki.append(STYL_PLUGIN)
     pp = out / "plugins" / PULPIT_PLUGIN
     if pp.exists():

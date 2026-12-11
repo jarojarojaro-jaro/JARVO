@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Mac i Windows nie zasypiają, gdy agent czeka na odpowiedź modelu (także rutyny na modelu lokalnym); blokada snu znika 2 minuty po ostatnim zapytaniu.
 - Sesja (np. Kernel) na limicie jednego modelu rusza od razu po wyborze innego modelu, a Stop wycofuje wiadomość, która czeka w skrzynce.
 - Zdjęcie dołączone do Twojej wiadomości widać w rozmowie jako obraz, a nie tylko małą ikonę pliku.
 - Przegląd poprawek (Gemini, sprawdzony testami): Stop w chwili startu tury sesji zatrzymuje ją zamiast gubić wiadomość, sesja wstaje po zmianie modelu także przy starym zapisie limitu, a nazwy modeli Ollama i LM Studio z „/” zostają całe.

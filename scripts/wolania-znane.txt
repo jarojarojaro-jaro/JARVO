@@ -98,6 +98,7 @@ Semaphore
 SequenceMatcher
 SetInformationJobObject
 SetNamedPipeHandleState
+SetThreadExecutionState
 SetValueEx
 Signals
 SourceFileLoader

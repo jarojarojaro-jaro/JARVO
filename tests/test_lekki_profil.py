@@ -99,6 +99,13 @@ def test_lekki_profil_zapewnij_i_idempotentnosc(tmp_path):
     assert w2["zmieniony"] is False
     assert klucz1 in (kat / ".env").read_text(encoding="utf-8")
 
+    # Stare dowiązanie jarvo-wiedza z wgrania 223 znika, cel zostaje
+    (u.dane / "plugins" / "jarvo-wiedza").mkdir()
+    (kat / "plugins" / "jarvo-wiedza").symlink_to(u.dane / "plugins" / "jarvo-wiedza")
+    assert lekki_profil.zapewnij(u, d_local_ai=d, lista=lista)["zmieniony"] is True
+    assert sorted(p.name for p in (kat / "plugins").iterdir()) == ["jarvo-styl"]
+    assert (u.dane / "plugins" / "jarvo-wiedza").is_dir()
+
 
 def test_local_ai_zapisz_chroni_extra_body_lekkiego_i_stan_pomija_lekki(tmp_path, monkeypatch):
     from jarvo import lekki_profil, local_ai, stan, telefon

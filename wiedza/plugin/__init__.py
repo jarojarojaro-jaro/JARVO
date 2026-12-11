@@ -2010,6 +2010,10 @@ def register(ctx) -> None:
     except Exception as e:
         logger.debug("jarvo-wiedza: księga błędów nie zarejestrowana: %s", e)
     try:
+        _modul("jarvo_czuwanie", "czuwanie.py").zarejestruj(ctx)
+    except Exception as e:
+        logger.debug("jarvo-wiedza: czuwanie nie zarejestrowane: %s", e)
+    try:
         ctx.register_auxiliary_task(ZADANIE_AUX, display_name="Skarbiec wiedzy", description="wyciągi z rozmów i kompilacja skarbca (główny model)")
     except Exception as e:
         logger.debug("jarvo-wiedza: zadanie pomocnicze: %s", e)

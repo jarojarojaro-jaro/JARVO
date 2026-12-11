@@ -184,7 +184,7 @@ def test_strumien_gasnie_10_s_po_ostatnim_widzu(monkeypatch):
 
         def call_later(d, f, *a):
             opoznienia.append(d)
-            return prawdziwe(0.05 if d == pz.WYGASZENIE else d, f, *a)
+            return prawdziwe(0.5 if d == pz.WYGASZENIE else d, f, *a)   # zapas na zajętą maszynę testów (-n 4)
         monkeypatch.setattr(petla, "call_later", call_later)
         s = pz.Strumien("first", zrodlo_atrapa(zdarzenia_telefonu(), licznik=licznik))
         a = pz.Widz()
@@ -204,7 +204,7 @@ def test_strumien_gasnie_10_s_po_ostatnim_widzu(monkeypatch):
         s.odlacz(b)
         await asyncio.sleep(0.02)
         assert s.dziala                                # przed upływem wygaszenia dalej leci
-        await asyncio.sleep(0.1)
+        await asyncio.sleep(0.6)
         assert not s.dziala and licznik == {"starty": 1, "stopy": 1}
         assert s.gop.na_start() == []
     asyncio.run(proba())

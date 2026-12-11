@@ -168,9 +168,12 @@ if (SKUPISKA) { for (const q of wezly) q.grupa = q.folder; for (let i = 0; i < 7
 const otwarte = [];
 const g = utworzGraf(canvas, { kolor: () => "#888", motyw: () => ({}), otworz: (id) => otwarte.push(id) });
 const liczby = g.dane({ wezly, linki }, {});
-// klatki: każda liczy układ w budżecie 10 ms i rysuje; mierzymy czasy wszystkich
+// klatki: każda liczy układ w budżecie 10 ms i rysuje; mierzymy czas procesora wątku każdej klatki, nie zegar ścienny:
+// na InstaBox przy -n 4 na 4 vCPU sąsiednie testy zabierały procesor i zegar dawał 76 ms przy 1200 węzłach (11.12)
+const cpu = process.threadCpuUsage ? () => process.threadCpuUsage() : () => process.cpuUsage();
+const ms = (a) => { const b = cpu(); return (b.user - a.user + b.system - a.system) / 1000; };
 let n = 0; const czasy = [];
-while (klatki.length && n < 400) { const f = klatki.shift(); const t0 = performance.now(); f(); czasy.push(performance.now() - t0); n++; }
+while (klatki.length && n < 400) { const f = klatki.shift(); const t0 = cpu(); f(); czasy.push(ms(t0)); n++; }
 czasy.sort((a, b) => b - a);
 const maks = czasy[0] || 0, druga = czasy[1] || 0;
 const [v, sim] = g.stan(), s = { ...v, alpha: sim.alpha, wezly: sim.nodes }, czeka = klatki.length;

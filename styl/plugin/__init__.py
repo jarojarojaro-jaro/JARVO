@@ -1,19 +1,32 @@
-"""Wtyczka jarvo-styl: straż stylu odpowiedzi w profilu trybu lekkiego (`jarvo-lekki`, mały model lokalny).
+"""Wtyczka jarvo-styl: straż stylu i czuwanie w profilu trybu lekkiego (`jarvo-lekki`, mały model lokalny).
 
-Reszta floty ma tę straż w haku `transform_llm_output` wtyczki jarvo-wiedza, którą Hermes ładuje jako dostawcę
-pamięci (`memory.provider`). Profil lekki pamięci nie ma (mały model, krótkie okno), więc jarvo-wiedza się w nim nie
-ładuje, a model pisał myślniki (11.12 Mac właściciela). Ta wtyczka to sam hak stylu: `styl.py` z jarvo-wiedza
-(build kopiuje go obok), włączona w `plugins.enabled` profilu lekkiego (jarvo/lekki_profil.py).
+Reszta floty ma straż stylu w haku `transform_llm_output` i czuwanie (komputer nie zasypia, gdy agent czeka na
+model) w wtyczce jarvo-wiedza, którą Hermes ładuje jako dostawcę pamięci (`memory.provider`). Profil lekki pamięci
+nie ma (mały model, krótkie okno), więc jarvo-wiedza się w nim nie ładuje, a model pisał myślniki (11.12 Mac
+właściciela). Ta wtyczka to same haki: `styl.py` i `czuwanie.py` z jarvo-wiedza (build kopiuje je obok), włączona
+w `plugins.enabled` profilu lekkiego (jarvo/lekki_profil.py).
 """
 from __future__ import annotations
 
 import importlib.util
 import logging
+import sys
 from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger(__name__)
 _STYL = None
+
+
+def _czuwanie():
+    """Moduł czuwania, ten sam obiekt co w jarvo-wiedza, gdy obie wtyczki są w jednym procesie (jedna blokada snu)."""
+    mod = sys.modules.get("jarvo_czuwanie")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("jarvo_czuwanie", Path(__file__).resolve().parent / "czuwanie.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules["jarvo_czuwanie"] = mod
+    return mod
 
 
 def _styl():
@@ -42,3 +55,7 @@ def bez_myslnikow(**kwargs) -> Optional[str]:
 
 def register(ctx) -> None:
     ctx.register_hook("transform_llm_output", bez_myslnikow)
+    try:
+        _czuwanie().zarejestruj(ctx)
+    except Exception as e:
+        logger.warning("jarvo-styl: czuwanie niedostępne: %s", e)

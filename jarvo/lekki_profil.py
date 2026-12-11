@@ -261,4 +261,10 @@ def zapewnij(u: Uklad, *, d_local_ai: dict | None = None,
             zm |= przenosne.ustaw_dowiazanie(kat / "plugins" / WTYCZKA_STYLU, wtyczka)
         except OSError:
             pass          # system plików bez dowiązań: tryb lekki działa, tylko bez straży stylu
+    wtyczki = kat / "plugins"
+    if wtyczki.is_dir():
+        for p in wtyczki.iterdir():          # dowiązania wtyczek spoza profilu lekkiego (np. jarvo-wiedza z 223)
+            if p.name != WTYCZKA_STYLU and przenosne.jest_dowiazaniem(p):
+                przenosne._usun_dowiazanie(p)
+                zm = True
     return {"profil": PROFIL, "katalog": str(kat), "utworzony": utworzony, "zmieniony": zm}
