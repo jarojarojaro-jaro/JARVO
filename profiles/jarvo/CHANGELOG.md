@@ -3,6 +3,8 @@
 ## Niewydane
 - Rozmowa przewija się na dół, gdy przychodzi Twoja wiadomość z innego urządzenia albo z API, także gdy stała przy „Nowe od tąd”.
 - „Rozmawiaj z tym modelem” w Ustawieniach otwiera nową rozmowę z tym modelem, a nie pierwsze spotkanie.
+- Model lokalny: Stop przerywa czytanie MLX także pod nadzorcą, dostawca `custom:local-ai` liczy się jako lokalny, brak pamięci karty na Vulkanie jest rozpoznawany, a aktualizacja nie kasuje ustawień z samonaprawy MLX.
+- Windows: serwer modelu lokalnego startuje bez okna i bez trzymania pliku logu, a klucze trybu lekkiego mają uprawnienia tylko dla właściciela.
 - Tryb lekki i pełny dotyczy tylko modelu lokalnego (przy chmurze plakietki nie ma), a tryb auto wybiera pełnego Jarva, gdy model czyta co najmniej 800 tokenów na sekundę.
 - Model lokalny: pamięć KV q4 domyślnie z największym oknem, które się mieści, a serwer MLX czyta przy q4 szybkim jądrem uwagi bez zjadania pamięci Maca.
 - Stop w trakcie czytania przerywa serwer MLX, a REACTOR trzyma PREFILL między wpisami postępu.

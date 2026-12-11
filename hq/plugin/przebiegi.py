@@ -374,13 +374,14 @@ _LOK_POLACZENIE_RE = re.compile(r"connection (?:error|refused|reset|aborted)|con
 _LOK_PAMIEC_RE = re.compile(
     r"compute error|backend is in error state|insufficient memory|"
     r"kiogpucommandbuffercallbackerroroutofmemory|command buffer[^\n]*failed|"
+    r"outofdevicememory|device memory allocation[^\n]*failed|"
     r"failed to allocate|out of memory",
     re.I,
 )
 
 
 def czy_lokalny(dostawca: str) -> bool:
-    s = str(dostawca or "").strip().lower()
+    s = str(dostawca or "").strip().lower().removeprefix("custom:")
     return s in _LOKALNI or s.startswith("local-ai@")
 
 
@@ -1658,6 +1659,7 @@ class Rejestr:
             return
         if p.get("stop_lokalny"):
             await self._stop_bramy(p)
+            self._przerwij_lokalny(p)
         if odp.get("replayed") and status not in ("started", "queued"):
             self._zmien(p, odlaczony=True)        # strumień tego przebiegu mógł już mieć słuchacza: odpytujemy
             self._odpytuj_start(pid)
@@ -2005,6 +2007,7 @@ class Rejestr:
             if not p.get("stop_lokalny"):
                 p = self._zmien(p, stop_lokalny=True)
             await self._stop_bramy(p)
+            self._przerwij_lokalny(p)
             return self.db.przebieg(pid) or p
         if p["stan"] not in ("wysylanie",) + STANY_Z_PRZEBIEGIEM:
             raise Blad(409, "nieaktywny", "Ta praca już się nie toczy.", "This run is not active.")
@@ -2017,9 +2020,12 @@ class Rejestr:
             # z state.db, gdy tura się skończy (kolejka członka już wstrzymana)
             self.log(f"jarvo-hq: przebieg {pid}: stop bez run_id, czekam na koniec tury w state.db")
         await self._stop_bramy(p)
-        if self.przerwij_lokalny is not None and self._dostawca_przebiegu(p) == "local-ai":
-            self.przerwij_lokalny()
+        self._przerwij_lokalny(p)
         return self.db.przebieg(pid) or p              # wątek usunięty na stałe w trakcie: ostatni znany wiersz
+
+    def _przerwij_lokalny(self, p: Mapping) -> None:
+        if self.przerwij_lokalny is not None and self._dostawca_przebiegu(p).removeprefix("custom:") == "local-ai":
+            self.przerwij_lokalny()
 
     def _wstrzymaj_kolejke(self, p: Mapping) -> None:
         for q in self.db.przebiegi_watku(p["watek_id"], aktywne=True):

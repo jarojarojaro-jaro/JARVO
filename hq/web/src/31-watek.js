@@ -158,12 +158,13 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     naDole.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     setPokazDol(!naDole.current);
   }, [granica]);
-  // wiadomość właściciela przewija na dół: własna (oczekująca, ostatnia na osi), z innego urządzenia i z API (nowa ostatnia
-  // pozycja właściciela po pierwszym ustawieniu osi), także gdy oś stała przy „Nowe od tąd”
-  const wl = (pozycje.findLast((x) => x.rodzaj === "wlasciciel") || {}).id;
+  // wiadomość właściciela przewija na dół: własna (oczekująca), z innego urządzenia i z API (nowa ostatnia pozycja
+  // właściciela po pierwszym ustawieniu osi); ten sam klucz optymistycznej i potwierdzonej nie przewija drugi raz
+  const ostWl = pozycje.findLast((x) => x.rodzaj === "wlasciciel");
+  const wl = ostWl ? (ostWl.oczekuje ? ostWl.oczekuje.klucz : ((ostWl.wpis && ostWl.wpis.klucz) || ostWl.id)) : null;
   useEffect(() => {
     if (granica === undefined) return;
-    if ("w" in pam.current && wl !== pam.current.w) naDol(true);
+    if ("w" in pam.current && wl && wl !== pam.current.w) naDol(true);
     pam.current.w = wl;
   }, [wl, granica]);
   // wcześniejsze: zapamiętana odległość od dołu, po dopisaniu na początku ta sama treść zostaje na miejscu
@@ -252,7 +253,7 @@ function BanerRozmowcy({ klucz }) {
 // albo włączono ręczny tryb pełny na małym modelu lokalnym
 function BanerTrybu({ watek }) {
   const info = useSklep((s) => (s.tryby || {})[watek] || null);
-  if (!info) return null;
+  if (!info || !info.lokalny) return null;
   const pokaz = info.tryb === "lekki" || info.nieznany_rozmiar || !!info.ostrzezenie;
   if (!pokaz) return null;
   const lekki = info.tryb === "lekki";

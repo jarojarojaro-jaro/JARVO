@@ -505,7 +505,11 @@ function Stopka({ watek }) {
     const cicho = /^(model|effort|fast)$/.test(nazwa || "");
     // wybór z wysuwki: Hermes „/model <id> --provider <slug>”, omp „/model <dostawca>/<id>” (dostawca od razu, REACTOR)
     const prov = (/\s--provider\s+(\S+)/.exec(t) || [])[1];
-    if (nazwa === "model" && arg) setD((s) => s && { ...s, model: arg, dostawca: prov || (s.zaplecze === "omp" ? (/^([^/]+)\//.exec(arg) || [])[1] || "" : s.dostawca) });
+    if (nazwa === "model" && arg) setD((s) => {
+      if (!s) return s;
+      const dost = prov || (s.zaplecze === "omp" ? (/^([^/]+)\//.exec(arg) || [])[1] || "" : s.dostawca);
+      return { ...s, model: arg, dostawca: dost, tryb: modelLokalny(dost, arg) ? s.tryb : null };
+    });
     if (nazwa === "effort" && arg) setD((s) => s && { ...s, wysilek: arg });
     if (nazwa === "fast" && arg) setD((s) => s && { ...s, fast: arg === "on" });
     if (nazwa === "model") OPCJE.set(watek, { ...(OPCJE.get(watek) || {}), t: 0 });
@@ -624,7 +628,7 @@ function ModelStartu({ agent }) {
     zadanie("GET", `/opcje?agent=${encodeURIComponent(agent || "")}`).then((r) => { if (zywy) setO(r.opcje); }, () => {});
     return () => { zywy = false; sklep.ustaw({ model_startu: null }); };
   }, [agent]);
-  if (!o || !o.model) return html`<span class="j-rozpych"></span>`;
+  if (!o || (!o.model && !(wybor && wybor.model))) return html`<span class="j-rozpych"></span>`;
   const model = wybor ? wybor.model : o.model;
   const zamknij = () => setMenu(null);
   const wybierz = async (m) => {

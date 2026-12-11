@@ -391,3 +391,94 @@ def test_prefill_zmierzony_do_decyzji_trybu(monkeypatch):
     assert r.prefill_zmierzony() == 1200.0
     odczyt["llm"] = {}
     assert r.prefill_zmierzony() is None
+
+
+def test_reaktor_resetuje_mlx_mode_i_last_prompt_po_zmianie_silnika_oraz_wygasza_stary_log_mlx(tmp_path):
+    """Regresja E: przełączenie z MLX na llama-server musi wyzerować `mlx_mode` i stare `last_prompt`, stary
+    urwany log MLX nie może wisieć w `prefill`, a błąd Vulkan OOM daje fazę `error`."""
+    import os
+    import time
+    stan = tmp_path / "stan"
+    logi = tmp_path / "logi"
+    stan.mkdir()
+    logi.mkdir()
+    py_fake = tmp_path / "python"
+    py_fake.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    # 1. Stary log MLX (mtime sprzed godziny) z urwanym prefill nie może wisieć w `prefill`
+    log_mlx = logi / "llama.log"
+    log_mlx.write_text(
+        "INFO - Prompt processing progress: 2048/37908\n",
+        encoding="utf-8",
+    )
+    stary_czas = time.time() - 3600.0
+    os.utime(log_mlx, (stary_czas, stary_czas))
+    (stan / "llama-server.json").write_text(json.dumps({
+        "wlaczony": True, "silnik": "mlx", "binarka": str(py_fake),
+        "argv": [str(py_fake), "-u", "/app/jarvo/mlx_serwer.py", "--port", "8091"],
+        "host": "127.0.0.1", "port": 8091, "log_plik": str(log_mlx), "model_id": "nanbeige",
+    }), encoding="utf-8")
+
+    def fake_http(_host, _port, sciezka, _timeout):
+        if sciezka == "/v1/models":
+            return 200, {"data": [{"id": "nanbeige"}]}
+        if sciezka == "/slots":
+            return 200, []
+        return 404, None
+
+    r = RL.ReaktorLokalny(stan_dir=stan, logi_dir=logi, http_get=fake_http, min_odstep=0.0)
+    o_stary = r.odczyt()
+    assert o_stary["llm"]["backend"] == "mlx-lm"
+    assert o_stary["llm"]["phase"] == "idle"
+
+    # zapisujemy pomiar prefill na MLX, a następnie przełączamy usługę na llama.cpp z innym plikiem logu
+    r.log.last_prompt = 150.0
+    r.log.last_prompt_n = 2000
+    log_llama = stan / "logs" / "llama-server.log"
+    log_llama.parent.mkdir(parents=True)
+    log_llama.write_text("ggml_vulkan: ErrorOutOfDeviceMemory\n", encoding="utf-8")
+    (stan / "llama-server.json").write_text(json.dumps({
+        "wlaczony": True, "silnik": "llama", "binarka": str(py_fake),
+        "argv": [str(py_fake), "--port", "8080", "--log-file", str(log_llama)],
+        "host": "127.0.0.1", "port": 8080, "log_plik": str(log_llama), "model_id": "qwen3-4b",
+    }), encoding="utf-8")
+    o_llama = r.odczyt()
+    assert o_llama["llm"]["backend"] == "llama-server"
+    assert o_llama["llm"]["last_prompt"] is None
+    assert o_llama["llm"]["phase"] == "error"
+
+
+def test_pisanie_mlx_nie_mutuje_cache_i_ignoruje_zakonczone_dzienniki(monkeypatch):
+    """Regresja E: `_pisanie_mlx` nie mutuje buforowanego słownika `odczyt()`, pomija zakończone dzienniki
+    (`koniec_at != None`) i rozpoznaje dostawcę `custom:local-ai`."""
+    import time
+    import types
+    kod = (REPO / "hq" / "plugin" / "plugin_api.py").read_text(encoding="utf-8")
+    start = kod.index("_MLX_PISANIE:")
+    koniec = kod.index("# --------------------------------------------------------------------------- czat")
+    ns: dict[str, object] = {
+        "Any": object, "Mapping": dict, "time": time,
+        "roz": types.SimpleNamespace(reaktor_lokalny=RL),
+    }
+    dzienniki = {
+        "p_koniec": types.SimpleNamespace(tekst="stary tekst po koncu", koniec_at=123.0),
+        "p_aktywny": types.SimpleNamespace(tekst="nowa odpowiedz " * 10, koniec_at=None),
+    }
+    rej = types.SimpleNamespace(
+        _dzienniki=dzienniki,
+        db=types.SimpleNamespace(przebieg=lambda pid: {"id": pid}),
+        _dostawca_przebiegu=lambda p: "custom:local-ai",
+    )
+    ns["_silnik"] = lambda: types.SimpleNamespace(rejestr=rej)
+    exec(kod[start:koniec], ns)
+    fn = ns["_pisanie_mlx"]
+
+    oryg = {"ok": True, "llm": {"backend": "mlx-lm", "phase": "idle", "tok": 0.0}}
+    wyn = fn(oryg)
+    assert wyn["llm"]["phase"] == "decode"
+    assert oryg["llm"]["phase"] == "idle", "nie wolno mutować buforowanego wyniku odczyt()"
+
+    # po zakończeniu aktywnego dziennika zakończony wpis w _dzienniki nie podtrzymuje decode
+    dzienniki["p_aktywny"].koniec_at = 456.0
+    wyn2 = fn(oryg)
+    assert wyn2["llm"]["phase"] == "idle"

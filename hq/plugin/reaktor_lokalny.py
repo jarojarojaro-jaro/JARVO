@@ -33,6 +33,7 @@ HIST_MAKS = 120
 _BLAD_BACKENDU_RE = re.compile(
     rb"insufficient memory|kiogpucommandbuffercallbackerroroutofmemory|command buffer[^\r\n]*failed|"
     rb"backend is in error state|compute error|failed to allocate|out of memory|"
+    rb"outofdevicememory|device memory allocation[^\r\n]*failed|"
     rb"mlx_lm\.server generation thread died|metal[^\r\n]*memory|memory limit",
     re.I,
 )
@@ -173,10 +174,19 @@ class LlamaLog:
             return
         fresh = True
         if real != self.real or st.st_size < self.pos:
+            zmiana_pliku = real != self.real
             self.real = real
             self.pos = max(0, st.st_size - 256 * 1024)
             self.part = b""
             self.backend_error = None
+            if zmiana_pliku:
+                self.last_prompt = None
+                self.last_prompt_n = None
+                self.last_prompt_est = False
+                self.last_eval = None
+                self.mlx_mode = False
+                self._mlx_last_ev_ts = 0.0
+                self._mlx_pp_dt = 0.0
             fresh = False
             for ln in _czytaj_poczatek(Path(real), 16384).split(b"\n"):
                 if b"loading model" in ln:
@@ -199,6 +209,14 @@ class LlamaLog:
         self.part = lines.pop()
         for ln in lines:
             self._line(ln, fresh)
+        if not fresh and self.mlx_mode and self.log_phase in ("prefill", "decode") and self._mlx_last_ev_ts == 0.0:
+            wiek_pliku = max(0.0, time.time() - st.st_mtime)
+            okno = (min(900.0, max(self.OKNO_AKTYWNE, 3.0 * self._mlx_pp_dt, 60.0))
+                    if self.log_phase == "prefill" else self.OKNO_AKTYWNE)
+            if wiek_pliku > okno:
+                self._to_idle(False)
+            else:
+                self._mlx_last_ev_ts = max(1e-6, self._zegar() - wiek_pliku)
 
     def _line(self, ln: bytes, fresh: bool) -> None:
         now = self._zegar() if fresh else 0.0
@@ -313,6 +331,9 @@ class LlamaLog:
                 self.model = _nazwa_modelu(ln.split(b"'", 2)[1].decode("utf-8", "replace"))
             except IndexError:
                 pass
+            self.last_prompt = None
+            self.last_prompt_n = None
+            self.last_prompt_est = False
             self.backend_error = None
             self.stopped = False
         elif b"cleaning up before exit" in ln:
@@ -786,7 +807,12 @@ class ReaktorLokalny:
                 unikalne.append(p)
         istniejace = [p for p in unikalne if p.is_file()]
         if silnik == "mlx" and len(istniejace) > 1:
-            log_plik = max(istniejace, key=lambda p: p.stat().st_mtime)
+            def _mtime(p: Path) -> float:
+                try:
+                    return p.stat().st_mtime
+                except OSError:
+                    return -1.0
+            log_plik = max(istniejace, key=_mtime)
         else:
             log_plik = istniejace[0] if istniejace else (unikalne[0] if unikalne else None)
 
@@ -851,8 +877,7 @@ class ReaktorLokalny:
 
             host, port = konf["host"], konf["port"]
             silnik = str(konf.get("silnik") or "llama")
-            if silnik == "mlx":
-                self.log.mlx_mode = True
+            self.log.mlx_mode = (silnik == "mlx")
             dziala = False
             laduje = False
             model_id = konf["model_id"]
@@ -861,7 +886,8 @@ class ReaktorLokalny:
                 if kod_m == 200:
                     dziala = True
                     if not model_id and isinstance(dane_m, dict):
-                        pierwszy = (dane_m.get("data") or [{}])[0]
+                        lista_m = dane_m.get("data")
+                        pierwszy = lista_m[0] if isinstance(lista_m, list) and lista_m else {}
                         if isinstance(pierwszy, dict) and pierwszy.get("id"):
                             model_id = str(pierwszy["id"])
                 elif kod_m == 503:
@@ -881,7 +907,8 @@ class ReaktorLokalny:
                     if kod_m == 200:
                         dziala = True
                         if not model_id and isinstance(dane_m, dict):
-                            pierwszy = (dane_m.get("data") or [{}])[0]
+                            lista_m = dane_m.get("data")
+                            pierwszy = lista_m[0] if isinstance(lista_m, list) and lista_m else {}
                             if isinstance(pierwszy, dict) and pierwszy.get("id"):
                                 model_id = str(pierwszy["id"])
 

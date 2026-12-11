@@ -119,6 +119,7 @@ _FLAGI_OKNA = {"-c": 1, "-ctk": 1, "-ctv": 1, "-nkvo": 0, "--override-kv": 1}   
 _BLAD_PAMIECI_LOG_RE = re.compile(
     r"insufficient memory|kiogpucommandbuffercallbackerroroutofmemory|command buffer[^\n]*failed|"
     r"backend is in error state|compute error|failed to allocate|out of memory|"
+    r"outofdevicememory|device memory allocation[^\n]*failed|"
     r"mlx_lm\.server generation thread died|metal[^\n]*memory|memory limit",
     re.I,
 )
@@ -2169,6 +2170,8 @@ def polecenie_serwera(binarka: Path | str, sciezka_modelu: Path | str, parametry
     i nie pozwalamy serwerowi przyciąć `-c` poniżej KONTEKST_MIN), a `--log-file` kieruje dziennik postępu
     wczytywania promptu do jednego pliku niezależnie od tego, czy usługę uruchamia systemd, nadzorca czy instalator."""
     dodatki: list[str] = []
+    if "-ctv" in parametry and "-fa" not in parametry and "--flash-attn" not in parametry:
+        dodatki += ["-fa", "on"]
     if "-fit" not in parametry and "--fit" not in parametry:
         dodatki += ["-fit", "off"]
     if log_plik and "--log-file" not in parametry:
@@ -2287,21 +2290,21 @@ def _uruchom_proces_w_tle(u: Uklad, argv: list[str], katalog: Path, *,
     kw: dict[str, Any] = {"cwd": str(katalog), "env": env, "stdin": subprocess.DEVNULL,
                           "stdout": uchwyt_logu, "stderr": uchwyt_logu}
     if os.name == "nt":
-        kw["creationflags"] = (getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                               | getattr(subprocess, "DETACHED_PROCESS", 0)
-                               | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        # CREATE_NO_WINDOW i DETACHED_PROCESS wzajemnie się wykluczają w CreateProcess; używamy flagi_tla()
+        kw["creationflags"] = przenosne.flagi_tla()
     else:
         kw["start_new_session"] = True
     try:
         return subprocess.Popen(argv, **kw)
     except OSError as e:
-        uchwyt_logu.close()
         if blad_inteligentnej_kontroli(exc=e):
             raise BladInstalacjiLokalnej("smart_app_control", KOMUNIKAT_SMART_APP_CONTROL_PL,
                                          KOMUNIKAT_SMART_APP_CONTROL_EN) from None
         nazwa_s = "mlx_lm" if silnik == "mlx" else "llama-server"
         raise BladInstalacjiLokalnej("start_serwera", f"Nie udało się uruchomić {nazwa_s}: {e}",
                                      f"Could not start {nazwa_s}: {e}") from None
+    finally:
+        uchwyt_logu.close()
 
 
 def _czekaj_na_serwer(adres: str, proc: subprocess.Popen | None = None, *, limit_s: float = 90.0,
@@ -2411,12 +2414,21 @@ def zatrzymaj_poprzedni_serwer(u: Uklad, *, limit_s: float = 30.0, port: int | N
 def _zakoncz_proces(proc: subprocess.Popen | None, limit_s: float | None = None) -> None:
     if proc is None or proc.poll() is not None:
         return
-    proc.terminate()
+    try:
+        proc.terminate()
+    except OSError:
+        return
     try:
         proc.wait(LIMIT_STOPU_SERWERA if limit_s is None else limit_s)
     except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait(10)
+        try:
+            proc.kill()
+        except OSError:
+            return
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 def limit_startu_s(rozmiar_bajty: int) -> float:
@@ -2816,6 +2828,7 @@ def _zainstaluj_mlx(
             "argv": argv,
             "kontekst": int(ustawienie["kontekst"]),
             "kv": str(ustawienie["kv"]),
+            "kv_rezerwa": str(ustawienie["kv"]) == "f16",
             "model_api_id": model_api,
             "wlaczony": True,
             "nadzor": "nadzorca",
@@ -3272,6 +3285,8 @@ def obniz_kandydata_w_stanie(
         log_plik = Path(str(d.get("log_plik") or sciezka_logu_serwera(u)))
         log_plik.parent.mkdir(parents=True, exist_ok=True)
         nowe_argv = [*bez_flag_okna(argv), *k["flagi"]]
+        if "-ctv" in nowe_argv and "-fa" not in nowe_argv and "--flash-attn" not in nowe_argv:
+            nowe_argv += ["-fa", "on"]
         if "--metrics" not in nowe_argv:
             nowe_argv.append("--metrics")
         if "-fit" not in nowe_argv and "--fit" not in nowe_argv:
@@ -3283,6 +3298,7 @@ def obniz_kandydata_w_stanie(
         "argv": nowe_argv,
         "kontekst": int(k["kontekst"]),
         "kv": k["kv"],
+        "kv_rezerwa": silnik == "mlx" and str(k["kv"]) == "f16",
         "log_plik": str(log_plik),
         "ostatnia_samonaprawa_ts": now,
         "ostatnia_samonaprawa_powod": str(powod or "")[:200],
@@ -3354,12 +3370,38 @@ def mlx_czyta(log_plik: Path, *, ogon_b: int = 65536) -> bool:
     return bool(ostatni and ostatni.group(1) is not None and int(ostatni.group(1)) < int(ostatni.group(2)))
 
 
+def _mtime_bezpiecznie(p: Path) -> float:
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return -1.0
+
+
+def _aktywny_log_mlx(u: Uklad, stan: dict[str, Any]) -> Path | None:
+    """Aktywny plik dziennika MLX: pod nadzorcą stdout/stderr idzie do `<logi>/llama.log`, poza nadzorcą do
+    `stan['log_plik']` (`<stan>/logs/mlx-server.log`). Gdy istnieją oba, wygrywa świeższy."""
+    kandydaci: list[Path] = [u.logi / "llama.log"]
+    if stan.get("log_plik"):
+        p = Path(str(stan["log_plik"]))
+        if p not in kandydaci:
+            kandydaci.append(p)
+    istniejace = [p for p in kandydaci if p.is_file()]
+    if not istniejace:
+        return None
+    if len(istniejace) == 1:
+        return istniejace[0]
+    return max(istniejace, key=_mtime_bezpiecznie)
+
+
 def przerwij_czytanie_mlx(u: Uklad) -> bool:
     """Stop tury na modelu MLX w trakcie czytania promptu: `mlx_lm server` nie przerywa wczytywania po rozłączeniu
     klienta (11.12 Mac M1: po Stopie czytał dalej 37 908 tokenów, Mac w swapie), więc nadzorca restartuje usługę
     (ok. 5 s, wagi wracają przy następnym pytaniu). True = restart zlecony."""
     stan = wczytaj_stan_uslugi(u)
-    if str(stan.get("silnik") or "") != "mlx" or not stan.get("log_plik") or not mlx_czyta(Path(str(stan["log_plik"]))):
+    if str(stan.get("silnik") or "") != "mlx":
+        return False
+    log_plik = _aktywny_log_mlx(u, stan)
+    if log_plik is None or not mlx_czyta(log_plik):
         return False
     if not _nadzorca_pilnuje_llamy(u):
         return False
@@ -3376,17 +3418,22 @@ def _katalog_hf_mlx(u: Uklad) -> Path:
     return k
 
 
+def _czy_stary_modul_mlx(argv: list[str]) -> bool:
+    """Czy polecenie MLX używa starego `-m mlx_lm server` albo `-m mlx_lm.server`."""
+    return "-m" in argv and ("mlx_lm" in argv or "mlx_lm.server" in argv)
+
+
 def _czy_stare_polecenie_mlx(argv: list[str], *, app: Path | str | None = None) -> bool:
     """Czy polecenie serwera MLX używa starego `-m mlx_lm server` albo nieaktualnej ścieżki `mlx_serwer.py`."""
     if not argv:
         return False
-    if "-m" in argv and "mlx_lm" in argv:
+    if _czy_stary_modul_mlx(argv):
         return True
     return str(sciezka_serwera_mlx(app)) not in argv
 
 
 def _podmien_uruchamiacz_mlx(argv: list[str], *, app: Path | str | None = None) -> list[str]:
-    """Zamienia stare `-m mlx_lm server` albo starą ścieżkę `mlx_serwer.py` na bieżący uruchamiacz
+    """Zamienia stare `-m mlx_lm server`, `-m mlx_lm.server` albo starą ścieżkę `mlx_serwer.py` na bieżący uruchamiacz
     `python -u <app>/jarvo/mlx_serwer.py`, zachowując wszystkie flagi serwera."""
     if not argv:
         return []
@@ -3400,6 +3447,9 @@ def _podmien_uruchamiacz_mlx(argv: list[str], *, app: Path | str | None = None) 
         if argv[i] == "-m" and i + 2 < len(argv) and argv[i + 1] == "mlx_lm" and argv[i + 2] == "server":
             i += 3
             continue
+        if argv[i] == "-m" and i + 1 < len(argv) and argv[i + 1] == "mlx_lm.server":
+            i += 2
+            continue
         if not reszta and Path(argv[i]).name == "mlx_serwer.py":
             i += 1
             continue
@@ -3408,13 +3458,22 @@ def _podmien_uruchamiacz_mlx(argv: list[str], *, app: Path | str | None = None) 
     return [argv[0], "-u", skrypt, *reszta]
 
 
+def _zachowac_dobrane_mlx(d: dict[str, Any], argv: list[str]) -> bool:
+    """Czy ustawienie okna/KV/kroku w `argv` pochodzi z celowego fallbacku lub samonaprawy i nie wolno go resetować."""
+    if _czy_stary_modul_mlx(argv):
+        return False
+    if _prefill_step_z_argv(argv) == 128:
+        return False
+    return bool(d.get("ostatnia_samonaprawa_ts") or d.get("kv_rezerwa"))
+
+
 def _wymaga_przeliczenia_mlx(d: dict[str, Any], argv: list[str]) -> bool:
     """Czy zapisane ustawienie MLX wymaga przejścia na `jarvo/mlx_serwer.py` i domyślne KV q4 z największym oknem."""
     if not argv:
         return False
     if _czy_stare_polecenie_mlx(argv):
         return True
-    if kv_z_argv_mlx(argv) == "f16":
+    if kv_z_argv_mlx(argv) == "f16" and not _zachowac_dobrane_mlx(d, argv):
         return True
     if "--prefill-step-size" in argv:
         # Krok 128 pochodzi z obejścia 2f43994c; krok 1024/512 po samonaprawie (ostatnia_samonaprawa_ts) zostawiamy.
@@ -3425,8 +3484,14 @@ def _wymaga_przeliczenia_mlx(d: dict[str, Any], argv: list[str]) -> bool:
 def _przelicz_okno_mlx(u: Uklad, d: dict[str, Any], argv: list[str]) -> tuple[dict[str, Any], list[str]]:
     """Przelicza stare ustawienie MLX (`-m mlx_lm server`, KV f16 albo `--prefill-step-size`) na nowy uruchamiacz
     `jarvo/mlx_serwer.py` i wybór z `kandydaci_okna_mlx` (domyślnie KV q4 i największe mieszczące się okno); zapisuje
-    stan w `<stan>/llama-server.json` oraz okno w dostawcy `local-ai`."""
+    stan w `<stan>/llama-server.json` oraz okno w dostawcy `local-ai`. Po aktualizacji aplikacji (`jarvo update`)
+    zachowuje okno/KV/krok wybrane wcześniej przez samonaprawę lub fallback."""
     baza_argv = _podmien_uruchamiacz_mlx(argv)
+    if _zachowac_dobrane_mlx(d, argv):
+        if baza_argv != argv:
+            d = {**d, "argv": baza_argv}
+            zapisz_stan_uslugi(u, d)
+        return d, baza_argv
     kat = Path(str(d.get("katalog") or ""))
     meta: dict[str, Any] = {}
     rozm = 0
@@ -3442,7 +3507,8 @@ def _przelicz_okno_mlx(u: Uklad, d: dict[str, Any], argv: list[str]) -> tuple[di
         return d, baza_argv
     k = kandydaci_okna_mlx(meta, rozm, wykryj_sprzet())[0]
     nowe_argv = [*bez_flag_okna_mlx(baza_argv), *k["flagi"]]
-    nowy_stan = {**d, "argv": nowe_argv, "kontekst": int(k["kontekst"]), "kv": str(k["kv"])}
+    nowy_stan = {**d, "argv": nowe_argv, "kontekst": int(k["kontekst"]), "kv": str(k["kv"]),
+                 "kv_rezerwa": str(k["kv"]) == "f16"}
     zmiana = (
         nowe_argv != argv
         or int(d.get("kontekst") or 0) != int(k["kontekst"])
@@ -3454,7 +3520,10 @@ def _przelicz_okno_mlx(u: Uklad, d: dict[str, Any], argv: list[str]) -> tuple[di
             ust = local_ai.ustawienie(u)
             if ust.get("wlaczony"):
                 klucz = str(nowy_stan.get("model_api_id") or nowy_stan["model_id"])
-                local_ai._zapisz(u, ust, {klucz: {"context_length": int(k["kontekst"])}})
+                try:
+                    local_ai._zapisz(u, ust, {klucz: {"context_length": int(k["kontekst"])}})
+                except Exception:
+                    pass
     return nowy_stan, nowe_argv
 
 
@@ -3480,6 +3549,8 @@ def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
         meta = metadane_gguf(model) if model is not None else {}
         k = kandydaci_okna(meta, rozmiar, wykryj_sprzet(), ub=ub_z_argv(argv), fa=_fa_wlaczone(argv))[0]
         argv = [*bez_flag_okna(argv), *k["flagi"]]
+        if "-ctv" in argv and "-fa" not in argv and "--flash-attn" not in argv:
+            argv += ["-fa", "on"]
         if "--metrics" not in argv:
             argv.append("--metrics")
         if "-fit" not in argv and "--fit" not in argv:
@@ -3491,12 +3562,17 @@ def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
         d = {**d, "argv": argv, "kontekst": k["kontekst"], "kv": k["kv"],
              "log_plik": str(log_plik), "nadzor": "nadzorca"}
         zapisz_stan_uslugi(u, {**d, "wlaczony": False})
-        zatrzymaj_poprzedni_serwer(u)
-        zapisz_stan_uslugi(u, d)
+        try:
+            zatrzymaj_poprzedni_serwer(u)
+        finally:
+            zapisz_stan_uslugi(u, d)
         if d.get("model_id"):
             ust = local_ai.ustawienie(u)
             if ust.get("wlaczony"):
-                local_ai._zapisz(u, ust, {str(d["model_id"]): {"context_length": int(k["kontekst"])}})
+                try:
+                    local_ai._zapisz(u, ust, {str(d["model_id"]): {"context_length": int(k["kontekst"])}})
+                except Exception:
+                    pass
     return {"argv": argv, "katalog": str(d.get("katalog") or (Path(argv[0]).parent if argv else "")),
             "silnik": "llama", "env": {}}
 

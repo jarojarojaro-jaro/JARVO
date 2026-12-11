@@ -2604,4 +2604,47 @@ test("tryb lekki: klucze i18n PL/EN oraz reduktor zTrybem i TrybWybor w stopce",
   assert.ok(JSON.stringify(w).includes("1,7 mld"), "wysuwka pokazuje powód trybu lekkiego");
 });
 
+test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym i stabilny klucz", () => {
+  // 1. BanerTrybu wymaga info.lokalny === true (nigdy nie pokazuje się na modelu chmurowym)
+  const watekSrc = fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8");
+  let stanSklepu = { tryby: { w1: { tryb: "lekki", lokalny: false, powod: "stary powod", ostrzezenie: "uwaga" } } };
+  const ctxW = vm.createContext({
+    React: { useLayoutEffect: () => {}, Fragment: "F" },
+    Zasoby: { daj() {} }, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
+    isPL: () => true, T, useSklep: (sel) => sel(stanSklepu), useState: (v) => [v, () => {}],
+    useRef: (v) => ({ current: v }), useEffect: () => {}, useCallback: (f) => f, useMemo: (f) => f(),
+    Komendy: { wykonaj: () => Promise.resolve() }, akcje: { _blad: () => {} },
+    Date, Math, JSON, Number, String, Object, Array, RegExp, Map, Set, setTimeout, clearTimeout,
+  });
+  vm.runInContext(watekSrc + "\n;globalThis.WT = { BanerTrybu };", ctxW, { filename: "31-watek.js" });
+  assert.strictEqual(ctxW.WT.BanerTrybu({ watek: "w1" }), null, "baner trybu ukryty gdy lokalny=false");
+  stanSklepu = { tryby: { w1: { tryb: "lekki", lokalny: true, powod: "Tryb lekki", ostrzezenie: "" } } };
+  assert.ok(ctxW.WT.BanerTrybu({ watek: "w1" }) !== null, "baner trybu widoczny dla lokalnego modelu");
+
+  // 2. Stabilny klucz optymistycznej i potwierdzonej wiadomości właściciela w 31-watek.js
+  assert.ok(watekSrc.includes("ostWl.oczekuje ? ostWl.oczekuje.klucz : ((ostWl.wpis && ostWl.wpis.klucz) || ostWl.id)"),
+    "ostatnia pozycja właściciela używa stabilnego klucza zamiast samego id");
+
+  // 3. ModelStartu renderuje pigułkę gdy wybrano model lokalny, nawet bez domyślnego o.model
+  const stopkaSrc = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
+  const stany = [{ model: "", modele: [], zaplecze: "hermes" }, null];
+  let i = 0;
+  const ctxS = vm.createContext({
+    React: {}, Zasoby: { daj() {} },
+    html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
+    isPL: () => true, L: (pl) => pl, T, Intl,
+    useState: (v) => [stany[i++], () => {}], useRef: (v) => ({ current: v }), useEffect: () => {},
+    useSklep: (sel) => sel({ model_startu: { model: "qwen3-4b", provider: "local-ai" } }),
+    useTelefon: () => false, useWarstwa: () => {}, Ikona: () => null, Leniwy: () => null,
+    zadanie: () => Promise.resolve({ opcje: {} }), sklep: { ustaw: () => {} },
+    Date, Math, JSON, Number, String, Object, Array, RegExp, Map, Set, setTimeout, clearTimeout,
+  });
+  vm.runInContext(stopkaSrc + "\n;globalThis.MS = { ModelStartu };", ctxS, { filename: "33-stopka.js" });
+  const ms = ctxS.MS.ModelStartu({ agent: "jarvo" });
+  assert.ok(JSON.stringify(ms).includes("qwen3-4b"),
+    "ModelStartu pokazuje wybrany model lokalny bez domyślnego o.model");
+  assert.ok(stopkaSrc.includes("tryb: modelLokalny(dost, arg) ? s.tryb : null"),
+    "zmiana modelu na chmurę od razu czyści tryb w stopce");
+});
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

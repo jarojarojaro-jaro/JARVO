@@ -504,7 +504,7 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
     4. Zmierzone czytanie promptu (`info["prefill_ts"]`, t/s): od PROG_PREFILL_PELNY -> `pelny`, poniżej -> `lekki`.
     5. Bez pomiaru: model poniżej 8 mld parametrów (dla MoE: aktywnych) -> `lekki`.
     6. Rozmiar nieznany -> `pelny` z flagą `nieznany_rozmiar: True`."""
-    dost = str(dostawca or "").strip().lower()
+    dost = str(dostawca or "").strip().lower().removeprefix("custom:")
     wyb = str(wybor or "").strip().lower()
     if wyb not in ("lekki", "pelny") or dost != DOSTAWCA:
         wyb = ""
@@ -780,7 +780,7 @@ class Lokalne:
 
     def tryb_dla(self, model: str, dostawca: str, wybor: str = "") -> dict[str, Any]:
         """Decyzja trybu (lekki/pelny) z pamięci rozmiarów lokalnego serwera (bez blokowania dla modeli chmurowych)."""
-        dost = str(dostawca or "").strip().lower()
+        dost = str(dostawca or "").strip().lower().removeprefix("custom:")
         info: dict[str, Any] | None = None
         if dost == DOSTAWCA:
             mapa = self.rozmiary_podlaczonego()
@@ -817,6 +817,7 @@ class Lokalne:
         if wynik is not None:
             with self._zamek:
                 self._wynik = None
+                self._rozmiary_cache = None
             with self._inst_zamek:
                 self._plan_cache = None
         return wynik
@@ -1029,6 +1030,7 @@ class Lokalne:
                                            pasek=False, postep=_postep)
                 with self._zamek:
                     self._wynik = None
+                    self._rozmiary_cache = None
                 if po_sukcesie is not None:
                     try:
                         po_sukcesie(wynik)

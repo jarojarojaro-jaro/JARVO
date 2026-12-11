@@ -628,3 +628,89 @@ def test_pomiar_promptu_lekkiego_ponizej_2000_tokenow(tmp_path, monkeypatch):
     szac_tok = (len(calosc) + 3) // 4
     assert szac_tok < 1000
     assert "AGENTS.md" not in calosc
+
+
+def test_lekki_profil_env_chroni_acl_na_windows(tmp_path, monkeypatch):
+    """Regresja E (Windows): plik `profiles/jarvo-lekki/.env` dostaje ochronę `przenosne.chron` również na Windows."""
+    from jarvo import lekki_profil, przenosne
+    katalog = tmp_path / "jarvo-lekki"
+    katalog.mkdir(parents=True, exist_ok=True)
+    plik = katalog / ".env"
+    chronione: list[tuple[str, bool | None]] = []
+    monkeypatch.setattr(przenosne, "zapisz_atomowo", lambda p, t, **_k: None)
+    monkeypatch.setattr(przenosne, "chron", lambda p, katalog=None: chronione.append((str(p), katalog)))
+    monkeypatch.setattr(lekki_profil.os, "name", "nt")
+    lekki_profil._zapisz_jesli_inny(plik, "API_SERVER_KEY=abc\n", tryb=0o600)
+    assert chronione == [(str(plik), False)]
+
+
+def test_tryb_dla_rozpoznaje_custom_local_ai_i_czysci_cache_po_samonaprawie(tmp_path):
+    """Regresja E: dostawca `custom:local-ai` z Hermesa jest traktowany jak `local-ai`, a samonaprawa czyści
+    `_rozmiary_cache`, żeby nowe okno od razu wpływało na wybór trybu."""
+    lokalne = _zaladuj_plugin("lokalne")
+    w = lokalne.tryb_dla("qwen3-1-7b", "custom:local-ai")
+    assert w["lokalny"] is True and w["tryb"] == "lekki" and w["powod_kod"] == "maly_model"
+
+    lok = lokalne.Lokalne(env={"JARVO_ROOT": str(tmp_path), "JARVO_REPO": str(REPO)}, pamiec_s=60.0)
+    lok._rozmiary_cache = {"qwen3-8b": {"parametry_mld": 8.0, "okno_uruchomione": 131072, "zrodlo": "gguf"}}
+    lok._rozmiary_t = time.monotonic()
+    w2 = lok.tryb_dla("qwen3-8b", "custom:local-ai", wybor="lekki")
+    assert w2["lokalny"] is True and w2["tryb"] == "lekki" and w2["zrodlo"] == "reczny"
+
+    # samonapraw czyści _rozmiary_cache
+    lok._modul_instalatora = lambda: (
+        SimpleNamespace(samonapraw_serwer=lambda _u, powod="": {"kontekst": 32768, "kv": "q4_0"}),
+        SimpleNamespace(),
+        tmp_path,
+    )
+    assert lok.samonapraw("OOM") is not None
+    assert lok._rozmiary_cache is None
+
+
+def test_przebiegi_custom_local_ai_vulkan_oom_i_stop_w_wysylaniu(tmp_path):
+    """Regresja E: `custom:local-ai` jest rozpoznawany jako lokalny dostawca przy błędach Vulkan OOM i przy
+    Stopie wciśniętym w stanie `wysylanie` (z przerywaniem MLX po `_przyjety`)."""
+    przebiegi = _zaladuj_plugin("przebiegi")
+    rozmowy = _zaladuj_plugin("rozmowy")
+    brama_mod = _zaladuj_plugin("brama")
+
+    assert przebiegi.czy_lokalny("custom:local-ai") is True
+    b = przebiegi.blad_uwierzytelnienia("ggml_vulkan: ErrorOutOfDeviceMemory", dostawca="custom:local-ai")
+    assert b is not None and b["kod"] == "lokalny_pamiec"
+
+    db = rozmowy.Rozmowy(tmp_path / "rozmowy.db")
+    db.migruj()
+    w = db.utworz_watek(tytul="Test", koordynator="jarvo")
+    wpis = db.dodaj_wpis(w["id"], rodzaj="wlasciciel", tekst="hej")
+    stopy_bramy: list[tuple[str, str]] = []
+    przerwane: list[bool] = []
+
+    class BramaAtrapa:
+        async def stop(self, agent, run_id):
+            stopy_bramy.append((agent, run_id))
+        async def zdarzenia(self, _agent, _run_id):
+            if False:
+                yield {}
+
+    rej = przebiegi.Rejestr(
+        db=db, brama=BramaAtrapa(),
+        hub=SimpleNamespace(nadaj=lambda *_a, **_k: None),
+        czytnik=SimpleNamespace(), scalanie=SimpleNamespace(), kontekst=SimpleNamespace(),
+        agenci=SimpleNamespace(nazwy_wyswietlane=lambda: {"jarvo": "Jarvo"}),
+        cialo=brama_mod.cialo, cialo_sha=brama_mod.cialo_sha, blad_bramy=brama_mod.BladBramy,
+        przerwij_lokalny=lambda: przerwane.append(True),
+    )
+    p = db.dodaj_przebieg(
+        watek_id=w["id"], wpis_id=wpis["id"], agent="jarvo", rola="rozmowa", zrodlo="wlasciciel",
+        lancuch_id=wpis["id"], stan="wysylanie",
+        payload={"prosba": "hej", "model": {"model": "nanbeige", "provider": "custom:local-ai"}},
+    )
+
+    async def _run():
+        await rej.stop(p["id"])
+        assert przerwane == []
+        await rej._przyjety(p["id"], {"run_id": "run_1", "status": "started"}, agent="jarvo")
+        assert stopy_bramy == [("jarvo", "run_1")]
+        assert przerwane == [True]
+
+    asyncio.run(_run())

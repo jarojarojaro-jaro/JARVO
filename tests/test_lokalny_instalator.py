@@ -1593,3 +1593,156 @@ def test_stare_ustawienie_mlx_przeliczone_przed_startem(tmp_path, monkeypatch):
         "ostatnia_samonaprawa_ts": 1234.0,
     })
     assert li.przygotuj_usluge(u)["argv"] == po_naprawie
+
+
+def test_przerwij_czytanie_mlx_czyta_log_nadzorcy(tmp_path, monkeypatch):
+    """Regresja E: pod nadzorcą stdout/stderr `mlx_serwer.py` trafia do `<logi>/llama.log`, a nie do
+    `stan['log_plik']` (`<stan>/logs/mlx-server.log`). Stop w trakcie czytania musi czytać aktywny log nadzorcy."""
+    from jarvo import lokalny_instalator as li, nadzorca, sciezki
+    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
+    u.logi.mkdir(parents=True, exist_ok=True)
+    stary_log = u.stan / "logs" / "mlx-server.log"
+    stary_log.parent.mkdir(parents=True, exist_ok=True)
+    stary_log.write_text("INFO - Prompt processing progress: 25/25\n", encoding="utf-8")
+    os.utime(stary_log, (1000.0, 1000.0))
+
+    log_nadzorcy = u.logi / "llama.log"
+    log_nadzorcy.write_text("INFO - Prompt processing progress: 2048/37908\n", encoding="utf-8")
+    os.utime(log_nadzorcy, (2000.0, 2000.0))
+
+    restarty: list[str] = []
+    monkeypatch.setattr(li, "_nadzorca_pilnuje_llamy", lambda _u: True)
+    monkeypatch.setattr(nadzorca, "polacz", lambda _u: types.SimpleNamespace(restart=restarty.append))
+    li.zapisz_stan_uslugi(u, {"silnik": "mlx", "log_plik": str(stary_log), "wlaczony": True})
+    assert li.przerwij_czytanie_mlx(u) is True and restarty == [nadzorca.LLAMA]
+
+    # także gdy stan['log_plik'] w ogóle nie istnieje na dysku
+    stary_log.unlink()
+    restarty.clear()
+    assert li.przerwij_czytanie_mlx(u) is True and restarty == [nadzorca.LLAMA]
+
+
+def test_migracja_mlx_nie_cofa_fallbacku_f16_ani_samonaprawy_po_update(tmp_path, monkeypatch):
+    """Regresja E: celowy fallback na `f16` (`kv_rezerwa: True`) oraz zmiana ścieżki `mlx_serwer.py` przy
+    `jarvo update` po samonaprawie nie mogą cofać ustawień okna/KV/kroku i wpędzać usługi w pętlę restartów."""
+    from jarvo import lokalny_instalator as li, sciezki
+    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
+    kat = tmp_path / "model"
+    kat.mkdir()
+    (kat / "config.json").write_text(json.dumps({
+        "model_type": "llama", "num_hidden_layers": 22, "hidden_size": 3072, "num_attention_heads": 48,
+        "num_key_value_heads": 8, "head_dim": 128, "max_position_embeddings": 524288}), encoding="utf-8")
+    with open(kat / "model.safetensors", "wb") as f:
+        f.truncate(2_000_000_000)
+    monkeypatch.setattr(li, "wykryj_sprzet", lambda: li.Sprzet(
+        system="macos", arch="arm64", platforma="macos-arm64", ram_gb=16, gpu_typ="apple", gpu_nazwa="M1",
+        vram_gb=0, sterownik="", wired_limit_mb=0))
+    skrypt = str(li.sciezka_serwera_mlx())
+
+    # 1. Celowy fallback na f16 zostaje w f16 (bez ponownego wymuszania --kv-bits 4)
+    argv_f16 = ["/py", "-u", skrypt, "--model", str(kat), "--host", "127.0.0.1", "--port", "8091",
+                "--prompt-cache-size", "1"]
+    li.zapisz_stan_uslugi(u, {
+        "silnik": "mlx", "katalog": str(kat), "argv": argv_f16, "kontekst": 65536, "kv": "f16", "kv_rezerwa": True,
+    })
+    assert li.przygotuj_usluge(u)["argv"] == argv_f16
+
+    # 2. Po jarvo update zmienia się tylko ścieżka mlx_serwer.py, a parametry samonaprawy zostają nienaruszone
+    stare_po_naprawie = ["/py", "-u", "/stara/wersja/jarvo/mlx_serwer.py", "--model", str(kat),
+                         "--host", "127.0.0.1", "--port", "8091", "--prompt-cache-size", "1",
+                         "--kv-bits", "8", "--prefill-step-size", "1024"]
+    li.zapisz_stan_uslugi(u, {
+        "silnik": "mlx", "katalog": str(kat), "argv": stare_po_naprawie, "kontekst": 65536, "kv": "q8_0",
+        "ostatnia_samonaprawa_ts": 1234.0,
+    })
+    nowe = li.przygotuj_usluge(u)["argv"]
+    assert nowe == ["/py", "-u", skrypt, "--model", str(kat), "--host", "127.0.0.1", "--port", "8091",
+                    "--prompt-cache-size", "1", "--kv-bits", "8", "--prefill-step-size", "1024"]
+
+    # 3. Stary wariant `-m mlx_lm.server` jest poprawnie podmieniany na `mlx_serwer.py`
+    assert li._podmien_uruchamiacz_mlx(["/py", "-m", "mlx_lm.server", "--model", str(kat)]) == [
+        "/py", "-u", skrypt, "--model", str(kat)
+    ]
+
+
+def test_polecenie_serwera_i_obniz_kandydata_dodaja_fa_on_dla_ctv(tmp_path, monkeypatch):
+    """Regresja E: `-ctv q4_0`/`q8_0` w llama.cpp wymaga `-fa on` (inaczej CPU/stare instalacje odrzucają start)."""
+    from jarvo import lokalny_instalator as li, sciezki
+    argv = li.polecenie_serwera("/bin/llama-server", "/m.gguf", ["-c", "65536", "-ctk", "q4_0", "-ctv", "q4_0"])
+    assert "-fa" in argv and argv[argv.index("-fa") + 1] == "on"
+
+    # jawne -fa off nie dostaje -fa on
+    argv_off = li.polecenie_serwera("/bin/llama-server", "/m.gguf", ["-fa", "off", "-c", "65536"])
+    assert argv_off.count("-fa") == 1 and argv_off[argv_off.index("-fa") + 1] == "off"
+
+    # obniz_kandydata_w_stanie dokłada -fa on do starego argv bez -fa
+    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
+    m_plik = tmp_path / "m.gguf"
+    m_plik.write_bytes(b"\x00" * 1024)
+    stary_argv = ["/bin/llama-server", "-m", str(m_plik), "-c", "131072", "-ctk", "q4_0", "-ctv", "q4_0"]
+    li.zapisz_stan_uslugi(u, {"silnik": "llama", "argv": stary_argv, "kontekst": 131072, "kv": "q4_0"})
+    cpu = li.Sprzet("linux", "x64", "linux-x64", 16.0, "brak")
+    zm = li.obniz_kandydata_w_stanie(u, powod="OOM", sprzet=cpu, teraz=5000.0, wymus=True)
+    assert zm is not None
+    assert "-ctv" in zm["argv"] and "-fa" in zm["argv"] and zm["argv"][zm["argv"].index("-fa") + 1] == "on"
+
+
+def test_windows_uruchom_proces_bez_detached_zamyka_log_i_odporne_zakoncz(tmp_path, monkeypatch):
+    """Regresja E (Windows): brak sprzecznej flagi DETACHED_PROCESS z CREATE_NO_WINDOW, zamknięcie uchwytu logu w
+    rodzicu po Popen oraz odporność `_zakoncz_proces` na OSError."""
+    from jarvo import lokalny_instalator as li, przenosne, sciezki
+    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
+    zlapane: dict[str, object] = {}
+
+    class FakePopen:
+        def __init__(self, argv, **kw):
+            zlapane["argv"] = argv
+            zlapane["kw"] = kw
+
+    monkeypatch.setattr(li.os, "name", "nt")
+    monkeypatch.setattr(przenosne, "WINDOWS", True)
+    monkeypatch.setattr(li.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(li.subprocess, "DETACHED_PROCESS", 0x00000008, raising=False)
+    monkeypatch.setattr(li.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200, raising=False)
+    monkeypatch.setattr(li.subprocess, "Popen", FakePopen)
+
+    li._uruchom_proces_w_tle(u, ["llama-server.exe"], tmp_path)
+    flagi = int(zlapane["kw"]["creationflags"])
+    assert flagi & 0x08000000
+    assert flagi & 0x00000200
+    assert not (flagi & 0x00000008)
+    assert zlapane["kw"]["stdout"].closed is True
+
+    class MartwyProc:
+        def poll(self):
+            return None
+        def terminate(self):
+            raise PermissionError("access denied")
+
+    li._zakoncz_proces(MartwyProc())
+
+
+def test_vulkan_oom_wykrywany_w_logu_instalatora():
+    """Regresja E: błędy pamięci llama.cpp Vulkan (ErrorOutOfDeviceMemory / Device memory allocation failed)
+    uruchamiają wykrywanie OOM i automatyczny spadek okna."""
+    from jarvo import lokalny_instalator as li
+    assert li.wykryj_blad_pamieci_w_tekscie("ggml_vulkan: ErrorOutOfDeviceMemory during alloc") != ""
+    assert li.wykryj_blad_pamieci_w_tekscie("ggml_vulkan: Device memory allocation of size 4294967296 failed.") != ""
+
+
+def test_przygotuj_usluge_llama_przywraca_wlaczony_po_bledzie_portu(tmp_path, monkeypatch):
+    """Regresja E: błąd `zatrzymaj_poprzedni_serwer` w `przygotuj_usluge` nie może zostawiać `wlaczony: False`."""
+    from jarvo import lokalny_instalator as li, sciezki
+    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
+    m_plik = tmp_path / "m.gguf"
+    m_plik.write_bytes(b"\x00" * 1024)
+    li.zapisz_stan_uslugi(u, {
+        "wlaczony": True, "silnik": "llama",
+        "argv": ["/bin/llama-server", "-m", str(m_plik), "-c", "8192"],
+    })
+    monkeypatch.setattr(li, "wykryj_sprzet", lambda: li.Sprzet("linux", "x64", "linux-x64", 16.0, "brak"))
+    monkeypatch.setattr(li, "zatrzymaj_poprzedni_serwer",
+                        lambda _u: (_ for _ in ()).throw(li.BladInstalacjiLokalnej("port_zajety", "zajęty", "busy")))
+    with pytest.raises(li.BladInstalacjiLokalnej):
+        li.przygotuj_usluge(u)
+    assert li.wczytaj_stan_uslugi(u)["wlaczony"] is True

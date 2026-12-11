@@ -535,11 +535,11 @@ class Silnik:
     def _wybierz_tryb(self, wid: str, agent: str, model: dict | None = None) -> dict:
         """Decyzja trybu (lekki / pelny) dla tury koordynatora `jarvo` w wątku `wid`."""
         wybor = self.m.przebiegi.tryb_czlonka(self.db, wid, agent) if self.db is not None else ""
-        dost = str((model or {}).get("provider") or "").strip().lower()
+        dost = str((model or {}).get("provider") or "").strip().lower().removeprefix("custom:")
         nazwa_m = str((model or {}).get("model") or "").strip()
         if not dost or not nazwa_m:
             p_dost, p_mod = self._model_z_profilu(agent)
-            dost = dost or p_dost
+            dost = dost or p_dost.removeprefix("custom:")
             nazwa_m = nazwa_m or p_mod
         # gdy główny dostawca profilu nie jest zalogowany i brak ręcznego wyboru dostawcy, uwzględnij zapasowy local-ai
         if dost and dost != "local-ai" and not (model or {}).get("provider") and self.lokalne is not None:
@@ -564,7 +564,7 @@ class Silnik:
                 "powod_kod": "brak", "powod": "Tryb lekki" if wybor == "lekki" else "Pełny Jarvo",
                 "powod_en": "Light mode" if wybor == "lekki" else "Full Jarvo",
                 "ostrzezenie": "", "ostrzezenie_en": "", "parametry_mld": None, "aktywne_mld": None,
-                "okno": None, "szacunek": False, "nieznany_rozmiar": False}
+                "okno": None, "szacunek": False, "nieznany_rozmiar": False, "lokalny": dost == "local-ai"}
 
     def tryb_watku(self, wid: str, agent: str = "jarvo") -> dict:
         """Bieżący efektywny tryb (lekki / pelny) dla wątku (do tras, `/tryb`, blokady `@agent` i stopki)."""
@@ -572,7 +572,7 @@ class Silnik:
             return {"tryb": "pelny", "wybor": "auto", "zrodlo": "auto", "powod_kod": "nie_jarvo",
                     "powod": "Pełny Jarvo", "powod_en": "Full Jarvo", "ostrzezenie": "", "ostrzezenie_en": "",
                     "parametry_mld": None, "aktywne_mld": None, "okno": None, "szacunek": False,
-                    "nieznany_rozmiar": False}
+                    "nieznany_rozmiar": False, "lokalny": False}
         model = self.m.przebiegi.wybor_czlonka(self.db, wid, agent)
         return self._wybierz_tryb(wid, agent, model)
 

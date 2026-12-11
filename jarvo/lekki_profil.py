@@ -194,9 +194,12 @@ def _zapisz_jesli_inny(plik: Path, tresc: str, *, tryb: int | None = None) -> bo
         pass
     plik.parent.mkdir(parents=True, exist_ok=True)
     przenosne.zapisz_atomowo(plik, tresc)
-    if tryb is not None and os.name != "nt":
+    if tryb is not None:
         try:
-            os.chmod(plik, tryb)
+            if tryb == 0o600:
+                przenosne.chron(plik, katalog=False)
+            elif os.name != "nt":
+                os.chmod(plik, tryb)
         except OSError:
             pass
     return True
