@@ -977,6 +977,12 @@ class Wykonawca:
                         f"Syntax: {_kod('/tryb [lekki|pelny|auto]')}.")
         await asyncio.to_thread(self._ustaw_opcje, k, tryb=nowy)
         inf = await asyncio.to_thread(pobierz)
+        if nowy and inf.get("lokalny") is False:
+            return Wynik().linia(
+                f"Zapisane: {'tryb lekki' if nowy == 'lekki' else 'pełny Jarvo'} zadziała przy modelu lokalnym. "
+                "Model w chmurze zawsze pracuje jako pełny Jarvo.",
+                f"Saved: {'light mode' if nowy == 'lekki' else 'full Jarvo'} applies to a local model. "
+                "A cloud model always runs as full Jarvo.")
         if nowy == "lekki":
             w = Wynik().linia(
                 "Tryb lekki włączony od następnej wiadomości: krótka instrukcja, bez narzędzi floty. "

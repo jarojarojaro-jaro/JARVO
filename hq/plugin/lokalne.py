@@ -41,6 +41,7 @@ MODELE_MAKS = 200
 ODPOWIEDZ_MAKS = 2_000_000
 PROG_PARAMETROW_MLD = 8.0                # modele lokalne poniżej 8 mld (dla MoE: aktywnych) → tryb lekki
 PROG_OKNA_LEKKI = 64_000                 # okno poniżej 64 tys. tokenów (pełny prompt ~47 tys. się nie mieści) → lekki
+PROG_PREFILL_PELNY = 800.0               # zmierzone czytanie ≥ 800 t/s: pełny prompt (~47 tys.) w ok. minutę → pełny
 SIECI_PRYWATNE = tuple(ipaddress.ip_network(s) for s in ("100.64.0.0/10", "10.0.0.0/8", "192.168.0.0/16"))
 KLUCZ_ENV = "LOCAL_AI_API_KEY"           # = jarvo/local_ai.KLUCZ_ENV
 
@@ -497,13 +498,15 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
     """Decyzja trybu rozmowy z Jarvem (`lekki` albo `pelny`) z powodem PL/EN.
 
     Reguła:
-    1. Ręczny wybór w wątku (`wybor` = `lekki` | `pelny`) wygrywa.
-    2. Dostawca inny niż `local-ai` -> `pelny`.
-    3. Model lokalny poniżej 8 mld parametrów (dla MoE: aktywnych) albo okno poniżej 64 000 tokenów -> `lekki`.
-    4. Rozmiar nieznany (i okno nie jest mniejsze niż 64 000) -> `pelny` z flagą `nieznany_rozmiar: True`."""
+    1. Dostawca inny niż `local-ai` -> zawsze `pelny` (wybór trybu dotyczy tylko modelu lokalnego).
+    2. Ręczny wybór w wątku (`wybor` = `lekki` | `pelny`) wygrywa.
+    3. Okno serwera albo modelu poniżej 64 000 tokenów -> `lekki` (pełny prompt się nie mieści).
+    4. Zmierzone czytanie promptu (`info["prefill_ts"]`, t/s): od PROG_PREFILL_PELNY -> `pelny`, poniżej -> `lekki`.
+    5. Bez pomiaru: model poniżej 8 mld parametrów (dla MoE: aktywnych) -> `lekki`.
+    6. Rozmiar nieznany -> `pelny` z flagą `nieznany_rozmiar: True`."""
     dost = str(dostawca or "").strip().lower()
     wyb = str(wybor or "").strip().lower()
-    if wyb not in ("lekki", "pelny"):
+    if wyb not in ("lekki", "pelny") or dost != DOSTAWCA:
         wyb = ""
     inf = dict(info) if isinstance(info, Mapping) else {}
     param = inf.get("parametry_mld")
@@ -517,6 +520,10 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
     okno_tr = _int_dodatni(inf.get("okno_treningowe"))
     okno = okno_ur or okno_tr
     efektywne = float(akt) if akt is not None else (float(param) if param is not None else None)
+    try:
+        prefill = float(inf.get("prefill_ts") or 0) or None
+    except (TypeError, ValueError):
+        prefill = None
     rozm_pl = _etykieta_rozmiaru(param, akt, szac, pl=True)
     rozm_en = _etykieta_rozmiaru(param, akt, szac, pl=False)
 
@@ -525,18 +532,26 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
     if dost != DOSTAWCA:
         auto_tryb, auto_kod = "pelny", "chmura"
         auto_pl, auto_en = "Pełny Jarvo", "Full Jarvo"
+    elif (okno_ur is not None and okno_ur < PROG_OKNA_LEKKI) or (
+            okno_ur is None and okno_tr is not None and okno_tr < PROG_OKNA_LEKKI):
+        o = okno_ur or okno_tr
+        auto_tryb, auto_kod = "lekki", "male_okno" if okno_ur is not None else "male_okno_treningu"
+        auto_pl = f"Tryb lekki: okno {_fmt_okno(o, pl=True)} tokenów (poniżej 64 000)"
+        auto_en = f"Light mode: window {_fmt_okno(o, pl=False)} tokens (below 64,000)"
+    elif prefill is not None and prefill >= PROG_PREFILL_PELNY:
+        auto_tryb, auto_kod = "pelny", "szybki_prefill"
+        auto_pl = f"Pełny Jarvo: model czyta {prefill:.0f} tokenów na sekundę"
+        auto_en = f"Full Jarvo: the model reads {prefill:.0f} tokens per second"
+    elif prefill is not None:
+        auto_tryb, auto_kod = "lekki", "wolny_prefill"
+        auto_pl = (f"Tryb lekki: model czyta {prefill:.0f} tokenów na sekundę, pełna instrukcja "
+                   f"(ok. 47 tys.) zajęłaby ok. {47000 / prefill / 60:.0f} min")
+        auto_en = (f"Light mode: the model reads {prefill:.0f} tokens per second, the full prompt "
+                   f"(about 47k) would take about {47000 / prefill / 60:.0f} min")
     elif efektywne is not None and efektywne < PROG_PARAMETROW_MLD:
         auto_tryb, auto_kod = "lekki", "maly_model"
         auto_pl = f"Tryb lekki: krótka instrukcja, bez narzędzi floty ({rozm_pl})"
         auto_en = f"Light mode: short prompt, no fleet tools ({rozm_en})"
-    elif okno_ur is not None and okno_ur < PROG_OKNA_LEKKI:
-        auto_tryb, auto_kod = "lekki", "male_okno"
-        auto_pl = f"Tryb lekki: okno serwera {_fmt_okno(okno_ur, pl=True)} tokenów (poniżej 64 000)"
-        auto_en = f"Light mode: server window {_fmt_okno(okno_ur, pl=False)} tokens (below 64,000)"
-    elif okno_ur is None and okno_tr is not None and okno_tr < PROG_OKNA_LEKKI:
-        auto_tryb, auto_kod = "lekki", "male_okno_treningu"
-        auto_pl = f"Tryb lekki: okno modelu {_fmt_okno(okno_tr, pl=True)} tokenów (poniżej 64 000)"
-        auto_en = f"Light mode: model window {_fmt_okno(okno_tr, pl=False)} tokens (below 64,000)"
     elif efektywne is None:
         auto_tryb, auto_kod, nieznany = "pelny", "nieznany_rozmiar", True
         auto_pl = "Nie znam rozmiaru modelu lokalnego, więc używam trybu pełnego. Możesz przełączyć przez /tryb lekki."
@@ -584,6 +599,8 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
         "szacunek": szac,
         "nieznany_rozmiar": nieznany,
         "zrodlo_rozmiaru": str(inf.get("zrodlo") or "nieznane"),
+        "prefill_ts": prefill,
+        "lokalny": dost == DOSTAWCA,
     }
 
 
@@ -618,6 +635,7 @@ class Lokalne:
         self._plan_t = 0.0
         self._inst_zamek = threading.Lock()
         self._naprawa_trwa = False
+        self.prefill_fn: Callable[[], float | None] | None = None   # zmierzone czytanie promptu (REACTOR), t/s
         self._instalacja: dict[str, Any] = {"trwa": False, "etap": "", "opis": "", "opis_en": "",
                                             "procent": 0, "pobrano": 0, "razem": 0,
                                             "predkosc_bps": 0, "eta_s": None,
@@ -769,6 +787,13 @@ class Lokalne:
             info = mapa.get(model)
             if info is None and len(mapa) == 1:
                 info = next(iter(mapa.values()))
+            if self.prefill_fn is not None:
+                try:
+                    pp = self.prefill_fn()
+                except Exception:
+                    pp = None
+                if pp:
+                    info = {**(info or {}), "prefill_ts": pp}
         return tryb_dla(model, dostawca, wybor, info)
 
     def uruchom(self) -> dict[str, Any]:

@@ -2398,6 +2398,7 @@ _KORZEN_STANU = Path(os.environ["JARVO_ROOT"]) if os.environ.get("JARVO_ROOT") e
 REAKTOR_LOKALNY = roz.reaktor_lokalny.ReaktorLokalny(
     stan_dir=_KORZEN_STANU / "stan", logi_dir=_KORZEN_STANU / "logi", lokalne=LOKALNE,
 )
+LOKALNE.prefill_fn = REAKTOR_LOKALNY.prefill_zmierzony
 threading.Thread(target=LOKALNE.serwery, name="jarvo-lokalne", daemon=True).start()
 
 

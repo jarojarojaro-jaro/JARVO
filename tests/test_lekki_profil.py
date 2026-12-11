@@ -283,10 +283,17 @@ def test_regula_tryb_dla():
     assert d_reczny_p["tryb"] == "pelny"
     assert d_reczny_p["zrodlo"] == "reczny"
     assert "47 tys." in d_reczny_p["ostrzezenie"]
-    # Ręczny lekki nawet na chmurze -> wygrywa
-    d_reczny_l = lokalne.tryb_dla("gpt-5", "openai-codex", "lekki")
-    assert d_reczny_l["tryb"] == "lekki"
-    assert d_reczny_l["zrodlo"] == "reczny"
+    # 11.12 JARO: przy modelu w chmurze trybu nie ma (zawsze pełny, plakietka tylko przy modelu lokalnym)
+    d_chmura = lokalne.tryb_dla("gpt-5", "openai-codex", "lekki")
+    assert d_chmura["tryb"] == "pelny" and d_chmura["lokalny"] is False and d_chmura["zrodlo"] == "auto"
+    assert d_maly["lokalny"] is True
+    # Zmierzone czytanie decyduje przed rozmiarem: mały model czytający 1000 t/s -> pełny, duży czytający 90 t/s -> lekki
+    d_szybki = lokalne.tryb_dla("qwen3-1-7b", "local-ai", "",
+                                {"parametry_mld": 1.7, "aktywne_mld": 1.7, "okno_uruchomione": 65536, "prefill_ts": 1000})
+    assert d_szybki["tryb"] == "pelny" and d_szybki["powod_kod"] == "szybki_prefill"
+    d_wolny = lokalne.tryb_dla("qwen3-14b", "local-ai", "",
+                               {"parametry_mld": 14.0, "aktywne_mld": 14.0, "okno_uruchomione": 131072, "prefill_ts": 90})
+    assert d_wolny["tryb"] == "lekki" and d_wolny["powod_kod"] == "wolny_prefill" and "9 min" in d_wolny["powod"]
 
 
 # ----------------------------------------------------------------------------------------------- 3. ciągłość kontekstu

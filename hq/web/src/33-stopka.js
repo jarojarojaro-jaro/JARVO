@@ -558,7 +558,7 @@ function Stopka({ watek }) {
   const trybKlasa = dTryb && (dTryb.tryb === "lekki" ? "is-lekki" : (dTryb.ostrzezenie || dTryb.nieznany_rozmiar) ? "is-uwaga" : "");
   return html`<span class="j-pig-w">
       ${pig("model", krotkiModel(d.model), `${d.model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`)}
-      ${dTryb && pig("tryb", dTryb.tryb === "lekki" ? T("tryb.lekki") : T("tryb.pelny"),
+      ${dTryb && dTryb.lokalny && pig("tryb", dTryb.tryb === "lekki" ? T("tryb.lekki") : T("tryb.pelny"),
         trybPowod || T("tryb.tytul"), cx("j-pig-tryb", trybKlasa))}
       ${pig("wysilek", html`<${Slupki} poziom=${d.wysilek}/><span>${d.wysilek || L("domyślne", "default")}</span>`,
         L("Wysiłek myślenia: kliknij, żeby zmienić", "Thinking effort: click to change"), "is-zb")}

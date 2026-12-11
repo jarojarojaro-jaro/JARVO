@@ -94,6 +94,9 @@ def _czytaj_poczatek(sciezka: Path, bajty: int = 16384) -> bytes:
         return b""
 
 
+PREFILL_MIN_TOKENOW = 500   # pomiar czytania do decyzji trybu rozmowy (hq/plugin/lokalne.py)
+
+
 class LlamaLog:
     """Przyrostowy parser dziennika `llama-server` i zrzutów `GET /slots` (przeniesiony z KERNEL/monitor/sensors.py,
     przenośny między Linuksem, macOS i Windows)."""
@@ -817,6 +820,13 @@ class ReaktorLokalny:
 
     def _tok_peak(self) -> float:
         return max(self.h_tok) if self.h_tok else 0.0
+
+    def prefill_zmierzony(self) -> float | None:
+        """Tempo czytania promptu (t/s) z ostatniej tury modelu lokalnego, gdy prompt miał co najmniej
+        `PREFILL_MIN_TOKENOW` tokenów (rozgrzewka startowa nie mówi nic o długich instrukcjach); `None` bez pomiaru."""
+        llm = (self.odczyt() or {}).get("llm") or {}
+        n, pp = llm.get("last_prompt_n") or 0, llm.get("last_prompt")
+        return float(pp) if pp and n >= PREFILL_MIN_TOKENOW else None
 
     def odczyt(self) -> dict[str, Any]:
         """Jeden migawkowy odczyt lokalnego `llama-server` (bezpieczny z wielu wątków)."""

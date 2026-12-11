@@ -379,3 +379,15 @@ def test_reaktor_rozpoznaje_nowy_uruchamiacz_mlx_serwer(tmp_path):
     odp = r.odczyt()
     assert odp["ok"] is True and odp["llm"]["backend"] == "mlx-lm"
     assert "/slots" not in sciezki_http and "/v1/models" in sciezki_http
+
+
+def test_prefill_zmierzony_do_decyzji_trybu(monkeypatch):
+    """11.12 JARO: tryb auto bierze zmierzone czytanie modelu lokalnego; rozgrzewka (32 tokeny) nie jest pomiarem."""
+    r = RL.ReaktorLokalny.__new__(RL.ReaktorLokalny)
+    odczyt = {"llm": {"last_prompt": 1200.0, "last_prompt_n": 32}}
+    monkeypatch.setattr(r, "odczyt", lambda: odczyt)
+    assert r.prefill_zmierzony() is None
+    odczyt["llm"]["last_prompt_n"] = 667
+    assert r.prefill_zmierzony() == 1200.0
+    odczyt["llm"] = {}
+    assert r.prefill_zmierzony() is None

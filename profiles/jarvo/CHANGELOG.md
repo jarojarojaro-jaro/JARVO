@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Tryb lekki i pełny dotyczy tylko modelu lokalnego (przy chmurze plakietki nie ma), a tryb auto wybiera pełnego Jarva, gdy model czyta co najmniej 800 tokenów na sekundę.
 - Model lokalny: pamięć KV q4 domyślnie z największym oknem, które się mieści, a serwer MLX czyta przy q4 szybkim jądrem uwagi bez zjadania pamięci Maca.
 - Stop w trakcie czytania przerywa serwer MLX, a REACTOR trzyma PREFILL między wpisami postępu.
 - Model z linku Hugging Face: polecana jest największa kwantyzacja do 4 bitów (szybsze pisanie przy podobnej jakości); REACTOR przy modelu MLX pokazuje pisanie i jego tempo (szacunek z tekstu odpowiedzi).
