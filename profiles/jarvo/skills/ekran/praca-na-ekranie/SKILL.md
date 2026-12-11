@@ -22,7 +22,7 @@ strony), plik od właściciela albo specjalista na karcie. Zadanie na ekranie d�
 kartę dla siebie (assignee `jarvo`), żeby rozmowa była wolna.
 
 ## Start
-1. `komputer` akcja `stan`. `dziala: false` → napisz właścicielowi „Włącz Komputer: `jarvo komputer on`” i zakończ.
+1. `komputer` akcja `stan` (Komputer, który nie działa, wstaje przy tym sam). `dziala: false` → napisz właścicielowi powód z odpowiedzi (np. brak Google Chrome albo wyłączył go właściciel) i zakończ.
    `wstrzymane: true` → nic nie klikaj, powiedz, kto i dlaczego wstrzymał (`pauza`), i czekaj.
    `drzewo_dostepnosci: false` → elementy tylko ze zrzutu (`computer_use` `capture` `som`), punkty klikasz ostrożnie.
 2. Plan w `todo`: kroki, które da się sprawdzić na ekranie („w wynikach widać 20 ofert”), nie „kliknij 3 razy”.

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Każdy agent może zapytać inny model z Twoich kont (np. GPT 6.3 Astra z ChatGPT) poleceniem `jarvo-model`, bez zmiany własnego modelu; „niech Astra wymyśli, a ty zrób” działa od razu.
 - Hasła kont w Komputerze: jedno hasło dla całej witryny (także subdomeny logowania), hasło dopasowane do wymagań formularza, formularz zmiany hasła zostaje dla Ciebie, a dwa zadania naraz nie tworzą dwóch haseł.
 - Okno przeglądarki Jarva nie pokazuje już paska ostrzeżenia o fladze startowej nad stronami.
 - Model lokalny na karcie NVIDIA, która wyświetla pulpit, dobiera kwantyzację, warstwy i okno do pamięci, którą pulpit i przeglądarki zostawiają wolną.

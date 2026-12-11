@@ -1,0 +1,114 @@
+#!/opt/jarvo/venv/bin/python
+"""Zapytanie do innego modelu z kont podłączonych w Jarvie, bez zmiany modelu agenta (12.12, właściciel: „to są dwa
+konta w Hermesie, czemu agent nie może skorzystać z innego modelu?”).
+
+    jarvo-model -m gpt-6.3-astra --effort high "Wymyśl 5 pomysłów na …"
+    jarvo-model -m gpt-6.3-astra --plik notatki.md "Oceń ten plan"
+    jarvo-model --lista                       # modele kont podłączonych w tym profilu (dostawca: modele)
+
+Jedna tura Hermesa (`hermes chat -Q -q`) w profilu agenta, bez narzędzi i bez pliku zasad, z modelem i dostawcą
+z argumentów; logowanie i klucze bierze Hermes (ten skrypt ich nie czyta). Dostawca bez `--provider`: z listy modeli
+profilu (pierwszy podłączony, który ma ten model). Na stdout sama odpowiedź modelu; błąd na stderr z kodem 1.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+WYSILKI = ("none", "minimal", "low", "medium", "high", "xhigh")
+MAKS_PLIK = 200_000                # znaków jednego pliku dołączonego do pytania
+CZAS_S = 1800                      # najdłuższa odpowiedź (model myślący na wysokim wysiłku)
+LISTA_PY = """
+import json
+from hermes_cli.inventory import build_model_options_payload, load_picker_context
+d = build_model_options_payload(load_picker_context(), include_unconfigured=False)
+out = {}
+for p in d.get("providers") or []:
+    modele = [m.get("id") or m.get("model") for m in p.get("models") or [] if isinstance(m, dict)] or \\
+             [m for m in p.get("models") or [] if isinstance(m, str)]
+    if modele:
+        out[p.get("slug") or p.get("id") or p.get("name")] = [m for m in modele if m]
+print(json.dumps(out, ensure_ascii=False))
+"""
+
+
+def hermes() -> tuple[Path, Path]:
+    """(program hermes, python venvu Hermesa) aktywnej wersji: `<program>/current.json` nad bin-floty."""
+    kandydaci = [Path(sys.argv[0]).resolve().parent.parent, Path(__file__).resolve().parent.parent]
+    if os.environ.get("JARVO_ROOT"):
+        kandydaci.append(Path(os.environ["JARVO_ROOT"]) / "program")
+    for program in kandydaci:
+        try:
+            biez = json.loads((program / "current.json").read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        venv = Path(biez.get("hermes") or "") / ".venv"
+        bin_ = venv / ("Scripts" if os.name == "nt" else "bin")
+        exe = ".exe" if os.name == "nt" else ""
+        if (bin_ / f"hermes{exe}").is_file():
+            return bin_ / f"hermes{exe}", bin_ / f"python{exe}"
+    raise SystemExit("jarvo-model: nie znalazłem Hermesa tej instalacji (current.json)")
+
+
+def lista(python: Path) -> dict[str, list[str]]:
+    r = subprocess.run([str(python), "-c", LISTA_PY], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=120, stdin=subprocess.DEVNULL)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise SystemExit(f"jarvo-model: lista modeli nie wyszła ({(r.stderr or '').strip()[-300:]})") from None
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="jarvo-model", description="Pytanie do innego modelu z kont Jarva.")
+    ap.add_argument("pytanie", nargs="?", help="treść pytania albo zlecenia")
+    ap.add_argument("-m", "--model", help="nazwa modelu, np. gpt-6.3-astra (pełna lista: --lista)")
+    ap.add_argument("--provider", help="dostawca, np. openai-codex; bez niego pierwszy podłączony z tym modelem")
+    ap.add_argument("--effort", choices=WYSILKI, help="wysiłek myślenia")
+    ap.add_argument("--plik", action="append", default=[], help="plik tekstowy dołączony do pytania (można kilka)")
+    ap.add_argument("--lista", action="store_true", help="modele kont podłączonych w tym profilu")
+    a = ap.parse_args(argv)
+    prog, python = hermes()
+    if a.lista:
+        for dost, modele in lista(python).items():
+            print(f"{dost}: {', '.join(modele)}")
+        return 0
+    if not a.model or not a.pytanie:
+        ap.error("podaj -m MODEL i pytanie (albo --lista)")
+    dostawca = a.provider
+    if not dostawca:
+        dostawca = next((d for d, modele in lista(python).items() if a.model in modele), None)
+        if not dostawca:
+            raise SystemExit(f"jarvo-model: modelu {a.model} nie ma na kontach tego profilu; lista: jarvo-model --lista")
+    tresc = a.pytanie
+    for p in a.plik:
+        try:
+            tekst = Path(p).read_text(encoding="utf-8", errors="replace")
+        except OSError as e:
+            raise SystemExit(f"jarvo-model: nie czytam pliku {p}: {e.strerror}") from None
+        tresc += f"\n\n--- plik {Path(p).name} ---\n{tekst[:MAKS_PLIK]}"
+    polecenie = [str(prog), "chat", "-Q", "-q", tresc, "-m", a.model, "--provider", dostawca, "-t", "",
+                 "--ignore-rules", "--max-turns", "2"]
+    if a.effort:
+        polecenie += ["--reasoning", a.effort]
+    try:
+        r = subprocess.run(polecenie, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=CZAS_S, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"jarvo-model: {a.model} nie odpowiedział w {CZAS_S // 60} min") from None
+    linie = [x for x in (r.stdout or "").splitlines() if not x.startswith("session_id:")]
+    odpowiedz = "\n".join(linie).strip()
+    if r.returncode != 0 or not odpowiedz:
+        print(f"jarvo-model: {a.model} ({dostawca}) bez odpowiedzi: {(r.stderr or r.stdout or '').strip()[-500:]}",
+              file=sys.stderr)
+        return 1
+    print(odpowiedz)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

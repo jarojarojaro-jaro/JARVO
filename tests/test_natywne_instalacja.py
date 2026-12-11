@@ -334,7 +334,7 @@ def test_kolo_programow_odtwarzalne_z_punktami_wejscia():
         modul = z.read("jarvo_programy_floty.py")
         assert b"\r\n" not in modul and b"def uruchom_skrypt" in modul
         rekord = z.read("jarvo_programy_floty-1.0.dist-info/RECORD").decode()
-    for program in ("jarvo-python3", "jarvo-tts", "jarvo-stt", "jarvo-klucz", "jarvo-tesseract"):
+    for program in ("jarvo-python3", "jarvo-tts", "jarvo-stt", "jarvo-klucz", "jarvo-model", "jarvo-tesseract"):
         assert re.search(rf"^{program} = jarvo_programy_floty:\w+$", punkty, re.M)
     assert not re.search(r"^(python3?|tesseract) = ", punkty, re.M)       # uv: nazwa python3 zastrzeżona
     assert "jarvo_programy_floty.py,sha256=" in rekord
@@ -350,7 +350,8 @@ def test_programy_floty_w_bin_floty(tmp_path, uv):
     tess.parent.mkdir()
     tess.write_bytes(b"")
     zmiany = bin_floty.przygotuj(u, venv_python=venv_py, uv=Path(program_uv), tesseract=tess, log=lambda _t: None)
-    nazwy = {bin_floty.nazwa_pliku(n) for n in ("python3", "jarvo-tts", "jarvo-stt", "jarvo-klucz", "tesseract")}
+    nazwy = {bin_floty.nazwa_pliku(n) for n in ("python3", "jarvo-tts", "jarvo-stt", "jarvo-klucz", "jarvo-model",
+                                                "tesseract")}
     assert nazwy <= {p.name for p in u.bin_floty.iterdir()} and zmiany
     if WINDOWS:                                   # trampoliny uv z venvu narzędzi (koło bez sieci)
         pip = wywolania()[0]
@@ -370,7 +371,7 @@ def test_programy_floty_w_bin_floty(tmp_path, uv):
     assert bin_floty.przygotuj(u, venv_python=venv_py, uv=Path(program_uv), tesseract=None,
                                log=lambda _t: None) == [f"-{bin_floty.nazwa_pliku('tesseract')}"]
     assert bin_floty.sprawdz(u) == {"python3": True, "jarvo-tts": True, "jarvo-stt": True, "jarvo-klucz": True,
-                                    "tesseract": False}
+                                    "jarvo-model": True, "tesseract": False}
 
 
 @pytest.mark.posix_only
