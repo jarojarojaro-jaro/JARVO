@@ -20,7 +20,7 @@ def instalacja(tmp_path):
     venv = tmp_path / "hermes" / ".venv" / "bin"
     venv.mkdir(parents=True)
     (venv / "hermes").write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$(dirname "$0")/argumenty"\n'
-                                 'echo; echo "session_id: 20261212_x"; echo "Pomysł 1. Pomysł 2."\n')
+                                 'echo "Warning: Unknown toolsets: none"; echo "Pomysł 1. Pomysł 2."; echo "session_id: 20261212_x" >&2\n')
     lista = {"openai-codex": ["gpt-6.3-astra", "gpt-6.2-sol"], "commandcode": ["deepseek/deepseek-v4.1-flash"]}
     (venv / "python").write_text(f"#!/bin/sh\necho '{json.dumps(lista)}'\n")
     for p in venv.iterdir():
@@ -45,7 +45,7 @@ def test_pytanie_do_astry_z_dostawca_z_listy_i_plikiem(instalacja, tmp_path):
     arg = (venv / "argumenty").read_text().splitlines()
     assert arg[:2] == ["chat", "-Q"] and arg[arg.index("-m") + 1] == "gpt-6.3-astra"
     assert arg[arg.index("--provider") + 1] == "openai-codex" and arg[arg.index("--reasoning") + 1] == "high"
-    assert arg[arg.index("-t") + 1] == "" and "--ignore-rules" in arg
+    assert arg[arg.index("-t") + 1] == "none" and "--ignore-rules" in arg
     pytanie = arg[arg.index("-q") + 1:arg.index("-m")]
     assert "Wymyśl pomysły" in pytanie[0] and any("aplikacja do nauki słówek" in x for x in pytanie)
 

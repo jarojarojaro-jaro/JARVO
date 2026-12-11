@@ -22,6 +22,7 @@ from pathlib import Path
 WYSILKI = ("none", "minimal", "low", "medium", "high", "xhigh")
 MAKS_PLIK = 200_000                # znaków jednego pliku dołączonego do pytania
 CZAS_S = 1800                      # najdłuższa odpowiedź (model myślący na wysokim wysiłku)
+BEZ_NARZEDZI = "none"              # nazwa zestawu narzędzi, którego nie ma: rozmowa bez narzędzi
 LISTA_PY = """
 import json
 from hermes_cli.inventory import build_model_options_payload, load_picker_context
@@ -91,8 +92,10 @@ def main(argv: list[str]) -> int:
         except OSError as e:
             raise SystemExit(f"jarvo-model: nie czytam pliku {p}: {e.strerror}") from None
         tresc += f"\n\n--- plik {Path(p).name} ---\n{tekst[:MAKS_PLIK]}"
-    polecenie = [str(prog), "chat", "-Q", "-q", tresc, "-m", a.model, "--provider", dostawca, "-t", "",
-                 "--ignore-rules", "--max-turns", "2"]
+    # bez narzędzi: pusta nazwa (`-t ""`) Hermes bierze za domyślny zestaw (12.12: Astra wołała terminal i kończyła na
+    # limicie tur bez odpowiedzi), a nieznany zestaw daje zero narzędzi i jedno ostrzeżenie na stdout, które wycinamy
+    polecenie = [str(prog), "chat", "-Q", "-q", tresc, "-m", a.model, "--provider", dostawca, "-t", BEZ_NARZEDZI,
+                 "--ignore-rules", "--max-turns", "3"]
     if a.effort:
         polecenie += ["--reasoning", a.effort]
     try:
@@ -100,7 +103,8 @@ def main(argv: list[str]) -> int:
                            timeout=CZAS_S, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise SystemExit(f"jarvo-model: {a.model} nie odpowiedział w {CZAS_S // 60} min") from None
-    linie = [x for x in (r.stdout or "").splitlines() if not x.startswith("session_id:")]
+    linie = [x for x in (r.stdout or "").splitlines()
+             if not x.startswith(("session_id:", f"Warning: Unknown toolsets: {BEZ_NARZEDZI}"))]
     odpowiedz = "\n".join(linie).strip()
     if r.returncode != 0 or not odpowiedz:
         print(f"jarvo-model: {a.model} ({dostawca}) bez odpowiedzi: {(r.stderr or r.stdout or '').strip()[-500:]}",
