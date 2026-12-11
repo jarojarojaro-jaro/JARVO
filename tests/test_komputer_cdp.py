@@ -1060,6 +1060,34 @@ def test_paragon_przejscia_w_skrypcie_czeka_na_nowa_tresc(przegl, monkeypatch):
     assert "zniknęło: heading „Nie ma takiej strony”" in tekst, tekst
 
 
+def test_haslo_nowego_konta_z_sejfu_bez_wlasciciela(przegl, wejscie, monkeypatch, tmp_path):
+    """11.12 u kolegi Jarvo stanął na rejestracji ElevenLabs („ustaw hasło w formularzu”), bo nie miał skąd wziąć
+    hasła. fill_password: nowe konto dostaje losowe hasło zapisane w sejfie przed wpisaniem, w oba pola (hasło
+    i powtórzenie), bez hasła w wyniku i dzienniku; kolejne logowanie bierze to samo hasło z sejfu."""
+    st, _, _ = przegl
+    monkeypatch.setattr(st, "sejf_hasel", tmp_path / "hasla")
+    nr = otworz(st, "https://sklep.jarvo.test/rejestracja.html")
+    k = Mcp(wejscie)
+    try:
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [
+            {"fill_password": {"login": "student@uczelnia.pl"}}, {"click": {"text": "Sign up"}}]})
+        calosc = json.dumps(w, ensure_ascii=False)
+        assert not w["isError"], calosc
+        wpis = json.loads((tmp_path / "hasla" / "sklep.jarvo.test.json").read_text(encoding="utf-8"))
+        haslo = wpis["haslo"]
+        assert len(haslo) == 20 and wpis["login"] == "student@uczelnia.pl"
+        assert any(c.isdigit() for c in haslo) and any(c.isupper() for c in haslo) and any(c.islower() for c in haslo)
+        assert "nowe, wygenerowane" in calosc and "w 2 pola hasła" in calosc and haslo not in calosc
+        assert haslo not in json.dumps(list(wejscie.dziennik.ostatnie), ensure_ascii=False)
+        assert js(st, nr, "document.forms[0].haslo.value") == haslo == js(st, nr, "document.forms[0].powtorz.value")
+        assert js(st, nr, "document.getElementById('wynik').textContent") == "Konto założone"
+        js(st, nr, "document.forms[0].haslo.value = 'stare'")
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_password": {}}]})
+        assert "z sejfu" in json.dumps(w, ensure_ascii=False) and js(st, nr, "document.forms[0].haslo.value") == haslo
+    finally:
+        k.zamknij()
+
+
 def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(przegl, wejscie, monkeypatch, tmp_path):
     """fill_card: karta z sejfu po nazwie wpisu w polach karty w ramce z innej witryny (jak Stripe), bez numeru
     w wyniku; bez zgody `platnosc` krok właściciela i pola puste. Klik płatności po wpisaniu karty zostaje zapisany,

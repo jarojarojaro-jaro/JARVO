@@ -182,6 +182,7 @@ przywracania; po starcie `/json/list` ma tylko `about:blank` (sprawdzone na Chro
 | `jarvo komputer off` | zapisuje `wlaczony: false` i zatrzymuje usługę; nadzorca jej nie podnosi (w `jarvo status`: `komputer: wylaczona`) |
 | `jarvo komputer off --uspij` | zatrzymuje jak `off` i zapisuje `uspiony: true`: bramka sterownika włącza Komputer sama przy pierwszym użyciu przez agenta (strażnik bezczynności gasi go tak po 10 min bez sesji) |
 | (świeża instalacja) | dopóki ustawienia nie mają `wlaczony` (nikt jeszcze nie wołał `on` ani `off`), bramka sterownika włącza Komputer sama przy pierwszym użyciu przez agenta, tak jak uśpiony; `komputer` akcja=stan też go budzi (`<bramka> obudz`). Pierwsze `on` bez `okno` w ustawieniach daje okno na Windows i macOS oraz na Linuksie z pulpitem (DISPLAY albo WAYLAND_DISPLAY), w tle tylko bez pulpitu |
+| `jarvo komputer hasla [domena]` | hasła kont, które Jarvo założył albo na które się logował w Komputerze: bez domeny lista (domena, login, data), z domeną login i hasło. Hasło generuje i wpisuje krok `fill_password` (nowe konto: 20 znaków z każdej grupy, zapis w `<dane>/jarvo/konfig/hasla/<domena>.json` przed wpisaniem; logowanie: wpis z sejfu); agent hasła nie widzi |
 | `jarvo komputer okno on\|off` | zapisuje ustawienie i przełącza działającą przeglądarkę; na Linuksie zapamiętuje pulpit z Twojego terminala (ustawienie `ekran`: DISPLAY, WAYLAND_DISPLAY, XAUTHORITY), bo usługa pod nadzorcą nie zawsze go zna |
 
 **Postój.** Strona zostawiona po zadaniu (animacja, skrypty) zajmowała ponad rdzeń procesora godzinami, także

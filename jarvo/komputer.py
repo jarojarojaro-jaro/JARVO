@@ -529,6 +529,36 @@ def polecenie_karta(u: Uklad, a, _ot) -> int:
     return 0
 
 
+def polecenie_hasla(u: Uklad, a, _ot) -> int:
+    """Hasła kont, które Komputer założył albo na które się logował (fill_password): bez domeny lista, z domeną
+    login i hasło tej domeny (dla właściciela w jego terminalu; agent tego polecenia nie potrzebuje)."""
+    sejf = u.jarvo_dane / "konfig" / "hasla"
+    wpisy = []
+    for plik in sorted(sejf.glob("*.json")) if sejf.is_dir() else []:
+        try:
+            dane = json.loads(plik.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(dane, dict) and dane.get("haslo"):
+            wpisy.append((plik.stem, dane))
+    if a.domena:
+        domena = a.domena.lower().removeprefix("https://").removeprefix("http://").split("/")[0].removeprefix("www.")
+        trafione = [(d, w) for d, w in wpisy if d == domena or d.endswith("." + domena)]
+        if not trafione:
+            print(f"Brak hasła dla {domena} w sejfie Komputera.", file=sys.stderr)
+            return 1
+        for d, w in trafione:
+            print(f"{d}\n  login: {w.get('login') or '(nie zapisany)'}\n  hasło: {w['haslo']}")
+        return 0
+    if not wpisy:
+        print("Sejf haseł Komputera jest pusty.")
+        return 0
+    for d, w in wpisy:
+        print(f"{d}  login: {w.get('login') or '(nie zapisany)'}  od {w.get('utworzono') or '?'}")
+    print("Hasło domeny: jarvo komputer hasla <domena>")
+    return 0
+
+
 def przenies_z_kontenera(u: Uklad, dom_pulpitu: Path) -> dict:
     """Migracja Komputera z kontenera (J16, wołana przez `jarvo migruj`, etap E12): z kopii katalogu domowego
     pulpitu (wolumen `jarvo-komputer-dom`, /home/pulpit) bierze pobrane pliki (`Pobrane/`, bez programów), dziennik
@@ -610,6 +640,9 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("nazwa", metavar="NAZWA")
     s.add_argument("--usun", action="store_true", help="usuń wpis z sejfu")
     s.set_defaults(funkcja=polecenie_karta)
+    s = sub.add_parser("hasla", help="hasła kont, które Jarvo założył w Komputerze (lista albo jedna domena)")
+    s.add_argument("domena", nargs="?", metavar="DOMENA")
+    s.set_defaults(funkcja=polecenie_hasla)
     return p
 
 

@@ -16,8 +16,9 @@ metadata:
 
 # Formularze
 
-Wypełniasz formularz pole po polu i każde sprawdzasz. Logowanie i rejestrację wysyłasz sam (hasło i kod wpisujesz,
-hasło zapisujesz w menedżerze haseł przeglądarki). Formularz, który wysyła wiadomość do ludzi albo
+Wypełniasz formularz pole po polu i każde sprawdzasz. Logowanie i rejestrację wysyłasz sam: hasło wpisuje
+krok `{"fill_password": {"login": "<e-mail konta>"}}` (nowe konto dostaje losowe hasło zapisane w sejfie, logowanie
+bierze je z sejfu), więc o hasło do nowego konta nigdy nie pytasz właściciela; kod z maila albo SMS wpisujesz sam. Formularz, który wysyła wiadomość do ludzi albo
 publikuje, wysyłasz tylko z linią `ZGODA WŁAŚCICIELA` w karcie, a formularz, który płaci albo zamawia, tylko po
 kliknięciu zgody na płatność przez właściciela; bez tego wejście zatrzyma przycisk (`przycisk_wrazliwy`) i Enter
 (`formularz_wrazliwy`).

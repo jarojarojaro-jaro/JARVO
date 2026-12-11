@@ -1,0 +1,11 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Rejestracja testowa Jarvo</title>
+<style>body{font:16px sans-serif;margin:24px}label{display:block;margin:8px 0}</style></head><body>
+<h1>Załóż konto</h1>
+<form onsubmit="document.getElementById('wynik').textContent = (this.haslo.value && this.haslo.value === this.powtorz.value) ? 'Konto założone' : 'Hasła się różnią'; return false">
+<label>E-mail <input name="email" type="email" autocomplete="email"></label>
+<label>Hasło <input name="haslo" type="password" autocomplete="new-password"></label>
+<label>Powtórz hasło <input name="powtorz" type="password" autocomplete="new-password"></label>
+<button type="submit">Sign up</button>
+</form>
+<p id="wynik"></p>
+</body></html>

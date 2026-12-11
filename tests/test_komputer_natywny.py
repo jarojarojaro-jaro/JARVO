@@ -1328,3 +1328,16 @@ def test_pierwsze_wlaczenie_na_pulpicie_daje_okno(monkeypatch):
     assert jk.ma_pulpit({})
     monkeypatch.setattr(sciezki, "LINUX", True)
     assert not jk.ma_pulpit({"XAUTHORITY": "/x"}) and jk.ma_pulpit({"DISPLAY": ":0"})
+
+
+def test_jarvo_komputer_hasla_pokazuje_wlascicielowi_konta_z_sejfu(tmp_path):
+    """Właściciel odczytuje hasła kont, które Jarvo założył (fill_password zapisuje je w konfig/hasla)."""
+    sejf = tmp_path / "dane" / "jarvo" / "konfig" / "hasla"
+    sejf.mkdir(parents=True)
+    (sejf / "elevenlabs.io.json").write_text(json.dumps({"haslo": "Ab3!xyz", "login": "s1@uczelnia.pl",
+                                                         "utworzono": "2026-12-11 20:40"}), encoding="utf-8")
+    kod, tekst = _cli(["hasla"], tmp_path)
+    assert kod == 0 and "elevenlabs.io  login: s1@uczelnia.pl" in tekst and "Ab3!xyz" not in tekst
+    kod, tekst = _cli(["hasla", "https://www.elevenlabs.io/sign-up"], tmp_path)
+    assert kod == 0 and "hasło: Ab3!xyz" in tekst
+    assert _cli(["hasla", "inna.pl"], tmp_path)[0] == 1

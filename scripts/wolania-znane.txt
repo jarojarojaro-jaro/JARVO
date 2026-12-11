@@ -106,6 +106,7 @@ Stream
 StringIO
 Struct
 SubElement
+SystemRandom
 TCPServer
 TarInfo
 TemporaryFile
@@ -634,6 +635,7 @@ setsampwidth
 setsockopt
 sha1
 shield
+shuffle
 shutdown_asyncgens
 sign
 simplefilter

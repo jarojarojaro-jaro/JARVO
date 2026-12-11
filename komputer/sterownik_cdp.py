@@ -96,6 +96,11 @@ CZEKANIE_BEZ_ZMIAN = 0.5           # s: tyle czekamy na pierwszą zmianę (odpow
 CZEKANIE_SIECI_MAKS = 8.0          # s: najdłużej po działaniu, które zmieniło adres, gdy jego żądania jeszcze trwają
 TYPY_SIECI = frozenset({"Fetch", "XHR", "Document"})   # żądania, na które czekamy (bez obrazów, skryptów, strumieni)
 NAZWA_KARTY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # wpis karty w sejfie: <sejf_kart>/<nazwa>.json
+# hasła kont zakładanych przez agenta (fill_password): <sejf_hasel>/<domena>.json, wartość nie wychodzi ze sterownika
+DOMENA_HASLA = re.compile(r"^[a-z0-9][a-z0-9.-]{0,252}$")
+ZNAKI_HASLA = ("abcdefghijkmnopqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "!#%+=?@_-")
+DLUGOSC_HASLA = 20
+ROLA_HASLA = "password text"                             # pole <input type=password> w drzewie dostępności
 # Pola karty w formularzu płatności (fill_card): rodzaj → wzorzec atrybutu autocomplete i wzorzec napisu pola (etykieta,
 # name, placeholder); autocomplete wygrywa (Stripe: cc-number, cc-exp, cc-csc, cc-name, także w ramce js.stripe.com)
 POLA_KARTY = (
@@ -120,7 +125,7 @@ CZAS_NAWIGACJI = 15.0              # s na wczytanie strony po navigate
 OBSERWACJA_MAKS = 250              # elementów w obserwacji na końcu paczki (jak observe cua-driver 0.38)
 KANDYDACI = 5                      # elementów w odmowie niejednoznacznego celu napisem
 KROKI_PACZKI = frozenset({"click", "double_click", "right_click", "type_text", "press_key", "hotkey", "set_value",
-                          "scroll", "drag", "navigate", "fill_card"})
+                          "scroll", "drag", "navigate", "fill_card", "fill_password"})
 ALIASY_KROKOW = {"type": "type_text", "key": "press_key", "press": "press_key", "keypress": "press_key",
                  "set": "set_value", "goto": "navigate"}
 POLA_KROKU = frozenset({"tool", "args", "wait_for", "timeout_ms"})
@@ -223,7 +228,7 @@ KLAWISZE = {
 }
 AKTYWUJACE = frozenset({"return", "enter", "kp_enter", "iso_enter", "space", "kp_space", " "})   # jak zasady.py
 DZIALANIA_AGENTA = frozenset({"click", "double_click", "right_click", "drag", "scroll", "type_text", "press_key",
-                              "hotkey", "set_value", "navigate", "fill_card"})
+                              "hotkey", "set_value", "navigate", "fill_card", "fill_password"})
 # narzędzia na jednej karcie (window_id): z kluczem zadania tylko na jego kartach, bez window_id na jego aktywnej
 OKNOWE = DZIALANIA_AGENTA | frozenset({"get_window_state", "wait_for", "run_steps", "get_desktop_state",
                                        "bring_to_front", "get_screen_size"})
@@ -438,7 +443,8 @@ class Sterownik:
 
     def __init__(self, przegl: cdp.Przegladarka, *, pobrane: Path, w_tle: bool = True,
                  strona_testowa: Path | None = None, log: Callable[[str], None] | None = None,
-                 wysylane: Path | None = None, marka: str | None = None, sejf_kart: Path | None = None):
+                 wysylane: Path | None = None, marka: str | None = None, sejf_kart: Path | None = None,
+                 sejf_hasel: Path | None = None):
         self.b = przegl
         self.pobrane = Path(pobrane)
         self.w_toku = self.pobrane / ".w-toku"
@@ -447,6 +453,9 @@ class Sterownik:
         # karty płatnicze w sejfie konfiguracji (`<dane>/jarvo/konfig/karty/<nazwa>.json`): wpisuje je fill_card,
         # a wartości nie wychodzą ze sterownika (ani do agenta, ani do dziennika)
         self.sejf_kart = Path(sejf_kart) if sejf_kart else None
+        # hasła kont, które agent zakłada albo na które się loguje (`<dane>/jarvo/konfig/hasla/<domena>.json`):
+        # generuje i wpisuje je fill_password, agent ich nie widzi, właściciel czyta je `jarvo komputer hasla`
+        self.sejf_hasel = Path(sejf_hasel) if sejf_hasel else None
         self.w_tle = w_tle
         self.marka = marka                          # „Google Chrome” (Chrome stable) w markach nadpisania w tle
         self.strona_testowa = Path(strona_testowa) if strona_testowa else None
@@ -2636,6 +2645,85 @@ class Sterownik:
                  + (f"; na stronie nie znalazłem pola: {', '.join(brak)}" if brak else ""))
         return self._po_dzialaniu(okno, tekst, str(args.get("delivery_mode") or "background"))
 
+    def _haslo_z_sejfu(self, domena: str, login) -> tuple[str, bool]:
+        """Hasło konta w tej domenie z sejfu albo nowe (losowe, każda grupa znaków, zapisane przed wpisaniem, więc
+        konto nigdy nie powstaje z hasłem, którego nie ma w sejfie); (hasło, czy nowe)."""
+        plik = self.sejf_hasel / f"{domena}.json"
+        login = " ".join(str(login or "").split())[:200]
+        try:
+            dane = json.loads(plik.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            dane = None
+        except (OSError, ValueError):
+            raise BladSterownika("haslo", f"wpis hasła dla {domena} w sejfie jest nieczytelny") from None
+        if isinstance(dane, dict) and isinstance(dane.get("haslo"), str) and dane["haslo"]:
+            if login and not dane.get("login"):
+                self._zapisz_haslo(plik, {**dane, "login": login})
+            return dane["haslo"], False
+        znaki = "".join(ZNAKI_HASLA)
+        haslo = [secrets.choice(g) for g in ZNAKI_HASLA]
+        haslo += [secrets.choice(znaki) for _ in range(DLUGOSC_HASLA - len(haslo))]
+        secrets.SystemRandom().shuffle(haslo)
+        haslo = "".join(haslo)
+        self._zapisz_haslo(plik, {"haslo": haslo, "login": login, "domena": domena,
+                                  "utworzono": time.strftime("%Y-%m-%d %H:%M")})
+        return haslo, True
+
+    @staticmethod
+    def _zapisz_haslo(plik: Path, dane: dict) -> None:
+        plik.parent.mkdir(parents=True, exist_ok=True)
+        tymczasowy = plik.with_name(f".{plik.name}.{secrets.token_hex(4)}")
+        fd = os.open(tymczasowy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(dane, ensure_ascii=False) + "\n")
+        os.replace(tymczasowy, plik)
+
+    def _pola_hasla(self, okno: Okno) -> list[tuple]:
+        """Pola hasła strony i jej ramek (nowe hasło i jego powtórzenie): (sesja, backendNodeId, ramka)."""
+        wszystkie, pelna, _ = self._elementy(okno, zasloniete=False)
+        pola = []
+        for el in wszystkie:
+            cel = pelna.get(el["element_index"])
+            if el.get("role") == ROLA_HASLA and cel and cel[0] not in ("dialog", "pasek") and cel[1] is not None:
+                pola.append(cel)
+        return pola
+
+    def fill_password(self, args: dict) -> dict:
+        """Hasło konta w polach hasła strony (rejestracja: hasło i powtórzenie; logowanie: jedno pole): z sejfu dla
+        domeny tej karty, a bez wpisu nowe, losowe i zapisane w sejfie przed wpisaniem. Wpisywanie jak ręką (klik,
+        fokus sprawdzony, stara treść zastąpiona, znak po znaku); hasła nie ma w wyniku ani w dzienniku."""
+        okno = self._okno_z(args)
+        if okno.dialog:
+            return _blad("cel", "strona czeka na okno JavaScript: najpierw OK albo Anuluj (zrób get_window_state)")
+        domena = (urlsplit(okno.url).hostname or "").lower().removeprefix("www.")
+        if not DOMENA_HASLA.match(domena):
+            return _blad("strona", "fill_password działa na stronie z adresem http(s) (formularz logowania albo "
+                                   "rejestracji)")
+        if self.sejf_hasel is None:
+            return _blad("sejf_hasel", "Komputer nie ma sejfu haseł; hasło wpisuje właściciel")
+        pola = self._pola_hasla(okno)
+        if not pola:
+            return _blad("pola_hasla", "na stronie nie ma pola hasła (może jest w kolejnym kroku formularza albo pod "
+                                       "przyciskiem „Hasło”); przejdź do niego i spróbuj znowu")
+        haslo, nowe = self._haslo_z_sejfu(domena, args.get("login"))
+        okno.pasek = None
+        self._przed(okno)
+        for cel in pola:
+            x, y = self._dojedz(okno, cel, *self._srodek(okno, *cel))
+            self._mysz(okno, x, y)
+            self._sprawdz_fokus_w(okno, cel)
+            try:
+                self._js(cel[0], self._obiekt(okno, *cel), "function(){ if (this.select) this.select(); }")
+            except (cdp.BladCDP, BladSterownika):
+                pass
+            for znak in haslo:
+                self._wejscie(okno, "Input.insertText", {"text": znak})
+                time.sleep(_LOS.uniform(0.01, 0.03))
+        tekst = (f"hasło do {domena} ({'nowe, wygenerowane i zapisane w sejfie' if nowe else 'z sejfu'}) wpisane "
+                 f"w {len(pola)} {'pole' if len(pola) == 1 else 'pola'} hasła; właściciel odczyta je poleceniem "
+                 f"`jarvo komputer hasla {domena}`")
+        return self._po_dzialaniu(okno, tekst, str(args.get("delivery_mode") or "background"))
+
     def launch_app(self, args: dict, wl=None) -> dict:
         """Adresy w nowych kartach. Karta powstaje pusta, a adres dostaje (Page.navigate) dopiero po przygotowaniu
         (_przygotuj_cel): pełny Chrome (Chrome for Testing 156) nie wstrzymuje pierwszej nawigacji karty
@@ -3636,6 +3724,8 @@ class Sterownik:
                 return self.set_value(args)
             if nazwa == "fill_card":
                 return self.fill_card(args)
+            if nazwa == "fill_password":
+                return self.fill_password(args)
             if nazwa == "launch_app":
                 return self.launch_app(args, wl)
             if nazwa == "kill_app":
@@ -3744,6 +3834,12 @@ NARZEDZIA = [
                                          "karty strony, także w ramce płatności; numer, ważność i CVC nie wracają "
                                          "w wyniku. Tylko po zgodzie na płatność klikniętej przez właściciela w panelu dla tego sklepu.",
      "inputSchema": _schemat(pid=_INT, window_id=_INT, card=_STR, session=_STR, delivery_mode=_TRYB),
+     "capabilities": ["input.delivery_mode"]},
+    {"name": "fill_password", "description": "Hasło konta w polach hasła strony (rejestracja: hasło i jego powtórzenie, "
+                                             "logowanie: jedno pole): z sejfu dla domeny tej karty albo nowe, losowe "
+                                             "i zapisane w sejfie; hasło nie wraca w wyniku. `login`: e-mail albo "
+                                             "nazwa konta do zapisu obok hasła.",
+     "inputSchema": _schemat(pid=_INT, window_id=_INT, login=_STR, session=_STR, delivery_mode=_TRYB),
      "capabilities": ["input.delivery_mode"]},
     {"name": "press_key", "description": "Klawisz z modyfikatorami.", "inputSchema": _schemat(
         **_CEL, key=_STR, modifiers=_MOD), "capabilities": ["input.delivery_mode"]},

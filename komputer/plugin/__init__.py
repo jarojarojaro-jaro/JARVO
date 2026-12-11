@@ -182,7 +182,10 @@ SCHEMAT: Dict[str, Any] = {
                 "{\"url\": \"https://…\"}}, {\"wait_for\": {\"text\": \"Wyniki\", \"timeout_ms\": 10000}} "
                 "(także \"gone\": true albo \"url\"), {\"fill_card\": {\"card\": \"solcard\"}} (karta płatnicza "
                 "z sejfu po nazwie wpisu wpisana w pola karty, także w ramce Stripe; numeru nie widzisz i nie "
-                "wpisujesz sam; tylko ze zgodą platnosc w karcie). Numery: z ostatniego patrz albo obserwacji.")},
+                "wpisujesz sam; tylko ze zgodą platnosc w karcie), {\"fill_password\": {\"login\": \"jan@x.pl\"}} "
+                "(hasło konta w polach hasła strony: przy rejestracji nowe, losowe i zapisane w sejfie, przy "
+                "logowaniu z sejfu tej domeny; hasła nie widzisz, o hasło nie pytasz właściciela). Numery: z ostatniego "
+                "patrz albo obserwacji.")},
             "obserwuj": {"type": "boolean", "description": (
                 "Dla akcja=kroki: po ostatnim kroku migawka strony (jak patrz, z * przy nowych elementach). Ustaw, "
                 "gdy po krokach chcesz czytać stronę albo działać dalej numerami.")},

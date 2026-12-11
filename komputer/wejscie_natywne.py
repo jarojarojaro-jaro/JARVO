@@ -82,6 +82,8 @@ MAKS_CYKL = 6                     # działań w jednym powtarzanym ciągu
 PLATNOSC_ODSTEP = 24 * 3600.0
 OKNO_PLATNOSCI = 3600.0           # s: tyle karta przeglądarki z wpisanymi danymi karty liczy się jako płatność w toku
 WYPELNIJ_KARTE = "fill_card"
+WPISZ_HASLO = "fill_password"                # hasło konta z sejfu haseł (nowe: wygenerowane i zapisane)
+WLASNE = frozenset({WYPELNIJ_KARTE, WPISZ_HASLO})   # działania sterownika spoza zasad rdzenia, z własną oceną
 
 
 class Powtorki:
@@ -323,7 +325,7 @@ class SesjaNatywna(wejscie.Sesja):
     Paczki JSON-RPC (lista wiadomości) rdzeń dalej odrzuca. Każde wywołanie idzie do sterownika z kluczem zadania
     (`klucz_ekranu`), więc działa tylko na kartach tego zadania (sterownik_cdp: okno zadania agenta)."""
 
-    DOSTEPNE = zasady.DOSTEPNE | {"run_steps", WYPELNIJ_KARTE}
+    DOSTEPNE = zasady.DOSTEPNE | {"run_steps"} | WLASNE
 
     def __init__(self, strumien, wej: "WejscieNatywne") -> None:
         super().__init__(strumien, wej)
@@ -432,18 +434,18 @@ class SesjaNatywna(wejscie.Sesja):
             return self._ocen_paczke(args)
         # zasady patrzą na stronę po poprzednim działaniu, a nie przed nim (np. klik w pole hasła jeszcze w kolejce);
         # krok paczki ocenia się w wątku sterownika, kiedy poprzedni krok już się skończył
-        if nazwa in zasady.DZIALANIA | {WYPELNIJ_KARTE} and not self._w_pracowniku() \
+        if nazwa in zasady.DZIALANIA | WLASNE and not self._w_pracowniku() \
                 and not self._czekaj_na_sterownik():
             return zasady.Werdykt(zasady.ODMOWA, "zajete", "poprzednie działanie jeszcze trwa; poczekaj na jego "
                                   "wynik i spróbuj znowu")
-        if nazwa == WYPELNIJ_KARTE:
-            w = self._ocen_karty(args)
+        if nazwa in WLASNE:
+            w = self._ocen_karty(args) if nazwa == WYPELNIJ_KARTE else self._ocen_hasla()
             if w.wolno and self.wejscie.ekran.limit():
                 return zasady.Werdykt(zasady.ODMOWA, "limit", f"ponad {wejscie.LIMIT_DZIALAN} działań na minutę; "
                                                               "zwolnij")
         else:
             w = super()._ocen(nazwa, args)
-        if not w.wolno or nazwa not in zasady.DZIALANIA | {WYPELNIJ_KARTE}:
+        if not w.wolno or nazwa not in zasady.DZIALANIA | WLASNE:
             return w
         if self.wejscie.powtorki.gdyby(self.klucz_ekranu, (nazwa, w.cel or "")) >= PETLA_ODMOWA:
             return zasady.Werdykt(zasady.ODMOWA, "petla", f"to już było: ten ciąg działań (ostatnie: {nazwa} "
@@ -461,6 +463,13 @@ class SesjaNatywna(wejscie.Sesja):
             log(f"sesja {self.nr}: błąd zasady natywnej dla {nazwa}: {e!r}")
             return zasady.Werdykt(zasady.ODMOWA, "blad_zasady", "wewnętrzny błąd zasad; działanie wstrzymane")
         return w if w is not None else super()._ocen_zasad(nazwa, args)
+
+    def _ocen_hasla(self) -> zasady.Werdykt:
+        """fill_password: hasło konta wpisuje Komputer z sejfu (rejestracja i logowanie robi agent sam), bez pauzy."""
+        if self.ctx.wstrzymane:
+            powod = self.ctx.powod_pauzy or "właściciel zatrzymał Komputer"
+            return zasady.Werdykt(zasady.WSTRZYMANE, "wstrzymane", f"{powod}; patrzeć wolno, działać nie")
+        return zasady.Werdykt(zasady.TAK, cel="hasło z sejfu")
 
     def _ocen_karty(self, args: dict) -> zasady.Werdykt:
         """fill_card: karta z sejfu tylko przy ważnej zgodzie właściciela na płatność (kliknięcie w panelu), która
@@ -521,7 +530,7 @@ class SesjaNatywna(wejscie.Sesja):
             self.wejscie.zapisz_weryfikacje(self.ctx.klucz_weryfikacji, adres)
         platnosc, self._platnosc = self._platnosc, None
         super()._zapisz(nazwa, args, w)
-        if not w.wolno or nazwa not in zasady.DZIALANIA | {WYPELNIJ_KARTE} or not isinstance(args, dict):
+        if not w.wolno or nazwa not in zasady.DZIALANIA | WLASNE or not isinstance(args, dict):
             return
         n = self.wejscie.powtorki.dodaj(self.klucz_ekranu, (nazwa, w.cel or ""))
         if n >= PETLA_OSTRZEZENIE:

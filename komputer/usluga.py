@@ -85,6 +85,7 @@ def katalogi(u: sciezki.Uklad) -> dict[str, Path]:
     stan = kanal.katalog_stanu(u.root)
     return {"dane": dane, "profil": dane / "profil", "pobrane": dane / "pobrane", "wysylane": dane / "wysylane",
             "stan": stan, "karty": stan / "karty.json", "sejf_kart": u.jarvo_dane / "konfig" / "karty",
+            "sejf_hasel": u.jarvo_dane / "konfig" / "hasla",
             "ustawienia": stan / "ustawienia.json", "usluga": stan / "usluga.json", "token": stan / "wlasciciel.klucz",
             "blokada": stan / "usluga.lock", "log_przegladarki": u.logi / "komputer-przegladarka.log"}
 
@@ -209,7 +210,7 @@ class Usluga:
         st = sterownik_cdp.Sterownik(b, pobrane=self.k["pobrane"], w_tle=not self.okno,
                                      strona_testowa=self.strona_testowa, log=log, wysylane=self.k["wysylane"],
                                      marka="Google Chrome" if chrome.markowy(self.program) else None,
-                                     sejf_kart=self.k["sejf_kart"])
+                                     sejf_kart=self.k["sejf_kart"], sejf_hasel=self.k["sejf_hasel"])
         st.start()
         self.przegl, self.sterownik = b, st
         if self.wejscie is not None:
