@@ -1511,8 +1511,14 @@ class Rejestr:
         if p["stan"] not in ("przyjety", "pracuje", "czeka_na_ture"):
             raise Blad(409, "nieaktywny", "Ta praca już się nie toczy.", "This run is not active.")
         if p["stan"] != "pracuje":
-            raise Blad(409, "w_skrzynce", "Wiadomość czeka w skrzynce sesji; zatrzymać można trwającą turę.",
-                       "The message is waiting in the session inbox; only a running turn can be stopped.")
+            # wiadomość jeszcze w skrzynce (limit konta, poprzednia tura): Stop ją wycofuje (11.12: Kernel na limicie
+            # Fable, właściciel nie mógł zatrzymać czekającej wiadomości)
+            w = await self._w_tle(self._wpis_omp, p)
+            if w is not None and await self._w_tle(self.omp.wycofaj, w, p["id"]):
+                self._koniec(p, "zatrzymane")
+                return self.db.przebieg(p["id"]) or p
+            raise Blad(409, "w_skrzynce", "Wiadomość weszła już do tury sesji; zatrzymaj ją, gdy tura ruszy.",
+                       "The message has already joined the session turn; stop it once the turn starts.")
         w = await self._w_tle(self._wpis_omp, p)
         if w is None or not await self._w_tle(self.omp.zatrzymaj, w):
             raise Blad(409, "nieaktywny", "Nie udało się zatrzymać tury sesji.", "Could not stop the session turn.")

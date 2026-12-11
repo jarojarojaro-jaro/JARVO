@@ -106,7 +106,7 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
       ${rozmowca && html`<${Zrodlo} zrodlo=${x.zrodlo}/>`}${renderujInline(Md.linki(x.tekst))}</div>`}
     ${(obrazy.length > 0 || pliki.length > 0) && html`<div class="j-msg-pliki">
       ${obrazy.map((b, i) => html`<img key=${i} class="j-zal-obraz" src=${b.dane} alt=${b.nazwa || ""}/>`)}
-      ${pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p} kompakt=${true}/>`)}</div>`}
+      ${pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p} kompakt=${p.kind !== "image"}/>`)}</div>`}
     ${o && html`<${StanWysylki} o=${o} k=${k}/>`}
     ${(stanDop === "dopisany" || stanDop === "wlaczony" || (dop && !stanDop)) && html`<p class="j-msg-stan is-dop">
       <${Ikona} n="plus" r=${12}/>${T(stanDop === "dopisany" ? "msg.dopisuje" : "msg.dopisana")}</p>`}

@@ -1452,7 +1452,8 @@ class Sesja:
         for p, m in wszystkie:
             if p.exists() and "wlaczony" in m:
                 rdzen.zapisz_atomowo(p, {k: v for k, v in m.items() if k != "wlaczony"})
-        rdzen.zapisz_stan(w, limit={"do": t.limit_do, "od": time.time(), "tura": t.id})
+        rdzen.zapisz_stan(w, limit={"do": t.limit_do, "od": time.time(), "tura": t.id,
+                                    "model": rdzen.model_skrzynki(w)})
         log(w, f"tura {t.id}: limit konta po {sekundy} s, wiadomości czekają do {godzina(t.limit_do)}")
         gdzie = t.gdzie or getattr(self, "ostatnie_gdzie", None)
         if gdzie:
@@ -1461,13 +1462,22 @@ class Sesja:
 
     def czekaj_na_limit(self) -> float | None:
         """Czas wznowienia, póki trwa limit konta; po nim stan bez limitu i wiadomość wznowienia w nowe/ (tura
-        rusza także wtedy, gdy nic innego nie czeka, bo praca urwała się w połowie)."""
+        rusza także wtedy, gdy nic innego nie czeka, bo praca urwała się w połowie). Limit dotyczy modelu, na którym
+        tura padła: inny model wybrany w panelu (11.12: Kernel z Fable na Opus stał do 01:00) wznawia pracę od razu."""
         lim = rdzen.czytaj_stan(self.w).get("limit")
         if not isinstance(lim, dict):
             return None
         do = float(lim.get("do") or 0) + LIMIT_ZAPAS_S
-        if time.time() < do:
+        teraz_model = rdzen.model_skrzynki(self.w)
+        inny_model = "model" in lim and teraz_model != str(lim.get("model") or "")
+        if time.time() < do and not inny_model:
             return do
+        if inny_model:
+            rdzen.zapisz_stan(self.w, limit=None)
+            self.wiadomosc_wznowienia()
+            log(self.w, f"limit modelu {lim.get('model') or 'sesji'}: wybrany {teraz_model or 'model sesji'}, "
+                        "wznawiam pracę")
+            return None
         rdzen.zapisz_stan(self.w, limit=None)
         self.wiadomosc_wznowienia()
         log(self.w, "limit konta odnowiony: wznawiam pracę")

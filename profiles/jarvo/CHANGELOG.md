@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Sesja (np. Kernel) na limicie jednego modelu rusza od razu po wyborze innego modelu, a Stop wycofuje wiadomość, która czeka w skrzynce.
+- Zdjęcie dołączone do Twojej wiadomości widać w rozmowie jako obraz, a nie tylko małą ikonę pliku.
 - Okno wyboru modelu pokazuje tylko modele, które działają; logowanie do innych dostawców jest pod wyraźnym przyciskiem „Dodaj model”, a GitHub Copilot nie udaje zalogowanego przy nieważnym tokenie GitHub CLI.
 - Model na Twoim komputerze ma w oknie wyboru czytelną nazwę, a rozmowa ze starym modelem lokalnym, którego serwer już nie ma, idzie na model z serwera.
 - Czytanie rozmowy przez model MLX widać płynnie: postęp co ok. 3 s i licznik rosnący między meldunkami.

@@ -203,6 +203,23 @@ def test_limit_konta_wiadomosci_czekaja_i_skrzynka_wznawia_sama(w, at, monkeypat
     assert "limit" not in om.czytaj_stan(w) or om.czytaj_stan(w)["limit"] is None
 
 
+def test_limit_dotyczy_modelu_inny_model_wznawia_od_razu(w):
+    """11.12 właściciel: Kernel dostał limit na Fable, przełączony na Opus dalej stał „limit do 01:00”, a czekającej
+    wiadomości nie dało się zatrzymać. Limit trzyma model, na którym padł; inny model w panelu wznawia od razu, a Stop
+    wycofuje wiadomość, która jeszcze czeka w skrzynce."""
+    om.ustaw_model_skrzynki(w, "anthropic/claude-fable-5-2")
+    om.zapisz_stan(w, limit={"do": time.time() + 3600, "od": time.time(), "tura": "t1",
+                             "model": om.model_skrzynki(w)})
+    s = so.Sesja(w, lambda *a: True)
+    assert s.czekaj_na_limit() is not None                              # ten sam model: czeka do odnowienia
+    om.ustaw_model_skrzynki(w, "anthropic/claude-opus-5-5")
+    assert s.czekaj_na_limit() is None and om.czytaj_stan(w).get("limit") is None
+    assert any(p.name.startswith("limit-") for p in w.nowe.iterdir())  # wiadomość wznowienia urwanej pracy
+    om.wyslij(w, "czekam", "k9")
+    assert om.wycofaj(w, "k9") and not (w.nowe / "panel-k9.json").exists()
+    assert not om.wycofaj(w, "k9")
+
+
 def test_limit_blisko_tura_dostaje_polecenie_zabezpieczenia(w, at):
     """Przy 90% okna konta trwająca tura dostaje jedno polecenie: zapisz stan, zadania w tle bez Ciebie, bez nowych
     podagentów, krótki raport; dane zużycia z pamięci skrzynki (`omp usage`)."""

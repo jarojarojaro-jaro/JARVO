@@ -1045,6 +1045,21 @@ def _tura_trwa(w: Wpis) -> bool:
     return isinstance(t, dict) and zyje(t.get("pid")) and proces_skrzynki(w, s) is not None
 
 
+def wycofaj(w: Wpis, klucz: str) -> bool:
+    """Stop wiadomości, która jeszcze czeka w `nowe/` (skrzynka na limicie, poprzednia tura w toku): plik znika
+    i wiadomość nie ruszy. False, gdy już weszła do tury (znak „wlaczony”) albo jej tam nie ma."""
+    p = w.nowe / _plik_klucza(klucz) if w.skrzynka is not None else None
+    if p is None or not p.is_file():
+        return False
+    try:
+        if "wlaczony" in json.loads(p.read_text(encoding="utf-8")):
+            return False
+        p.unlink()
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def dopisz(w: Wpis, tekst: str, klucz: str, media=(), lustro: bool = True) -> dict:
     """Wiadomość, którą skrzynka w trakcie tury wysyła do niej jako steer (`steer: true` w `nowe/`); bez tury = zwykła
     wiadomość. `tryb` mówi, co było w chwili zapisu: tura mogła się skończyć tuż potem, wtedy wiadomość rusza jako
