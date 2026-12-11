@@ -77,7 +77,8 @@ KOMENDA_CZEKAJ_S = 2.0           # tyle trasa czeka na wynik komendy skrzynki om
                                  # wynik przychodzi drugim wpisem (25.11: przy 20 s kliknięcie nic nie pokazywało)
 KOMENDA_MAKS_S = 900.0           # dłużej komenda skrzynki nie może trwać (potem wpis „nie skończyła się”)
 OKNO_PAMIEC_S = 600.0            # okno kontekstu modelu pamiętane 10 min (metadane Hermesa mogą pytać sieci)
-KATALOG_OMP_S = 6 * 3600.0       # katalog modeli omp (okna, poziomy myślenia) odświeżany co 6 h, w tle
+KATALOG_OMP_S = 300.0            # katalog modeli omp (okna, poziomy myślenia) odświeżany co 5 min, w tle (12.12: przy 6 h
+                                 # Qwen4 dodany przez Kernela do serwera lokalnego nie pojawiał się w Operatorze)
 LICZNIK_ZERO = {"model": "", "kontekst": 0, "okno": 0, "procent": 0.0, "wejscie": 0, "wyjscie": 0, "cache_odczyt": 0,
                 "cache_zapis": 0, "koszt": 0.0, "koszt_dzis": 0.0, "czas": 0.0}
 # dostawcy modeli w wybieraku stopki (23.11 właściciel: „modele mają być podzielone na subskrypcje”): slug →
@@ -440,10 +441,29 @@ def znajdz_model(dostawcy: list[dict], cel: str, dostawca: str = "") -> tuple[di
     return None, [wybor(d, m) for d, m in fragment[:KANDYDACI_MAKS]]
 
 
+def dostawcy_odkrywani_omp(plik: Path | None = None) -> list[str]:
+    """Dostawcy z `models.yml` omp z `discovery` (lista modeli z serwera, np. local-ai: llama-swap przez tunel); omp
+    odświeża ich listę tylko przez `omp models refresh <dostawca>`."""
+    plik = plik or Path(os.environ.get("PI_CODING_AGENT_DIR") or Path.home() / ".omp" / "agent") / "models.yml"
+    try:
+        import yaml  # noqa: PLC0415
+        dane = yaml.safe_load(plik.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return []
+    dostawcy = dane.get("providers") if isinstance(dane, dict) else None
+    return [str(n) for n, d in (dostawcy or {}).items() if isinstance(d, dict) and d.get("discovery")]
+
+
 def modele_omp(program: str | None, env: Mapping[str, str] | None = None) -> list[dict]:
     """`omp models --json`: [{model: selektor dostawca/id, provider, nazwa, okno (contextWindow), myslenie (poziomy
     thinking)}] (czat; bez sieci poza katalogiem omp). `env`: klucze sesji (`panel.sekrety`), bo omp listuje tylko
     modele dostawców z kluczem."""
+    for dostawca in dostawcy_odkrywani_omp():   # serwery lokalne z listą z /v1/models: omp trzyma ją w models.db
+        try:
+            subprocess.run([program or "omp", "models", "refresh", dostawca], capture_output=True, text=True, timeout=30,
+                           env={**os.environ, **env} if env else None)
+        except (OSError, subprocess.SubprocessError):
+            pass
     r = subprocess.run([program or "omp", "models", "--json"], capture_output=True, text=True, timeout=60,
                        encoding="utf-8", errors="replace", env={**os.environ, **env} if env else None)
     if r.returncode != 0:

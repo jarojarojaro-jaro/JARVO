@@ -704,3 +704,14 @@ def test_model_dodany_do_podpietego_serwera_widac_od_razu():
     o = asyncio.run(wyk.opcje(K.Kontekst(sil=_Sil(), watek=None, agent="jarvo", nazwa="Jarvo", zaplecze="hermes")))
     lok = [(x["model"], x["okno"]) for x in o["modele"] if x["grupa"] == "local-ai"]
     assert sorted(m for m, _ in lok) == ["qwen3.8-27b", "qwen4-sc117"] and ("qwen4-sc117", 450560) in lok
+
+
+def test_dostawcy_odkrywani_omp_z_models_yml(tmp_path):
+    """12.12: Qwen4 dodany przez Kernela do llama-swap nie pojawiał się w Operatorze, bo omp trzyma listę dostawcy
+    z `discovery` w models.db; panel odświeża tylko takich dostawców (`omp models refresh <dostawca>`)."""
+    plik = tmp_path / "models.yml"
+    plik.write_text("providers:\n  anthropic-api:\n    baseUrl: https://api.anthropic.com\n    models: []\n"
+                    "  local-ai:\n    baseUrl: http://127.0.0.1:18080\n    discovery:\n      type: openai-models-list\n",
+                    encoding="utf-8")
+    assert K.dostawcy_odkrywani_omp(plik) == ["local-ai"]
+    assert K.dostawcy_odkrywani_omp(tmp_path / "brak.yml") == []
