@@ -108,6 +108,7 @@ LIMIT_STOPU_SERWERA = 20.0     # s: llama-server zwalnia pamięć przy zatrzyman
 LIMIT_PROBY_ODPOWIEDZI_S = 60.0  # s: próbne `POST /v1/chat/completions` (max_tokens=1, „ok”), bezpieczne dla CPU
 COOLDOWN_SAMONAPRAWY_S = 600.0   # s: samonaprawa serwera najwyżej raz na 10 min
 OKNA = (262144, 131072, KONTEKST_MIN)
+PREFILL_MLX_KV = 128          # krok wczytywania `mlx_lm server` przy KV skwantowanym (`--prefill-step-size`)
 # typ pamięci KV → udział rozmiaru f16, od najlepszego. Z `-fa on` llama.cpp obsługuje kwantyzację KV także na CPU:
 # gdy f16 mieści się w pamięci, wygrywa; gdy RAM jest ciasny (np. 8 GB bez GPU), q8_0/q4_0 pozwala zmieścić okno 65 536.
 _TYPY_KV = (("f16", 1.0), ("q8_0", 8.5 / 16), ("q4_0", 4.5 / 16))
@@ -1515,9 +1516,18 @@ def kandydaci_okna_mlx(meta: dict[str, Any], rozmiar_wag_bajty: int, sprzet: Spr
     sufit = max(int(meta.get("okno_treningu") or 0), KONTEKST_MIN)
     okna = sorted({min(o, sufit) for o in OKNA}, reverse=True)
 
+    glowy = int(meta.get("glowy") or 32)
+
+    def zapas_mlx(okno: int, kv: str) -> float:
+        # KV skwantowane (`--kv-bits`) liczy uwagę bez jądra fused SDPA: macierz wyników krok × okno × głowy w f32
+        # (11.12 Mac M1 16 GB: krok 2048 przy 24 tys. tokenów to ok. 9 GiB i Mac w swapie), więc krok wczytywania
+        # PREFILL_MLX_KV i ta macierz w zapasie; f16 idzie jądrem fused bez niej
+        z = zapas_obliczen_apple(okno, ub=512)
+        return z + (PREFILL_MLX_KV * okno * glowy * 4) / 1024 ** 3 if kv != "f16" else z
+
     def wpis(okno: int, kv: str, udzial: float, kv_flagi: tuple[str, ...], *, miesci: bool = True) -> dict[str, Any]:
         kv_gib = pamiec_kv_gib(meta, okno, udzial, rozm_gib)
-        zapas = zapas_obliczen_apple(okno, ub=512)
+        zapas = zapas_mlx(okno, kv)
         lacznie = rozm_gib + kv_gib + zapas
         zapas_ok = apple_limit > 0 and lacznie <= apple_limit * 0.90
         return {
@@ -1528,16 +1538,18 @@ def kandydaci_okna_mlx(meta: dict[str, Any], rozmiar_wag_bajty: int, sprzet: Spr
             "lacznie_gib": round(lacznie, 2),
             "miesci_sie": miesci,
             "z_zapasem": miesci and zapas_ok,
-            "flagi": ["--prompt-cache-size", "1", *kv_flagi],
+            "flagi": ["--prompt-cache-size", "1", *kv_flagi,
+                      *(("--prefill-step-size", str(PREFILL_MLX_KV)) if kv != "f16" else ())],
         }
 
     lista: list[dict[str, Any]] = []
     for okno in okna:
-        zapas = zapas_obliczen_apple(okno, ub=512)
-        budzet_kv = apple_limit - rozm_gib - zapas
         for kv, udzial, kv_flagi in _TYPY_KV_MLX:
+            budzet_kv = apple_limit - rozm_gib - zapas_mlx(okno, kv)
             if apple_limit > 0 and round(pamiec_kv_gib(meta, okno, udzial, rozm_gib), 2) <= budzet_kv:
                 lista.append(wpis(okno, kv, udzial, kv_flagi, miesci=True))
+    # najpierw KV f16 (największe mieszczące się okno): szybsze i lżejsze w czytaniu niż większe okno z KV q4
+    lista.sort(key=lambda k: k["kv"] != "f16")
     if not lista:
         kv_min, udz_min, fl_min = _TYPY_KV_MLX[-1]
         lista = [wpis(okna[-1], kv_min, udz_min, fl_min, miesci=False)]
@@ -3283,12 +3295,64 @@ def samonapraw_serwer(
     return {**zmiana, "usluga": "proces"}
 
 
+def mlx_czyta(log_plik: Path, *, ogon_b: int = 65536) -> bool:
+    """Czy `mlx_lm server` jest w trakcie czytania promptu: ostatni wpis postępu `a/b` ma `a < b` i po nim serwer
+    nie startował od nowa."""
+    try:
+        with open(log_plik, "rb") as f:
+            f.seek(max(0, f.seek(0, 2) - ogon_b))
+            ogon = f.read()
+    except OSError:
+        return False
+    ostatni = None
+    for m in re.finditer(rb"Prompt processing progress:\s*(\d+)\s*/\s*(\d+)|Starting httpd", ogon):
+        ostatni = m
+    return bool(ostatni and ostatni.group(1) is not None and int(ostatni.group(1)) < int(ostatni.group(2)))
+
+
+def przerwij_czytanie_mlx(u: Uklad) -> bool:
+    """Stop tury na modelu MLX w trakcie czytania promptu: `mlx_lm server` nie przerywa wczytywania po rozłączeniu
+    klienta (11.12 Mac M1: po Stopie czytał dalej 37 908 tokenów, Mac w swapie), więc nadzorca restartuje usługę
+    (ok. 5 s, wagi wracają przy następnym pytaniu). True = restart zlecony."""
+    stan = wczytaj_stan_uslugi(u)
+    if str(stan.get("silnik") or "") != "mlx" or not stan.get("log_plik") or not mlx_czyta(Path(str(stan["log_plik"]))):
+        return False
+    if not _nadzorca_pilnuje_llamy(u):
+        return False
+    from . import nadzorca
+    nadzorca.polacz(u).restart(nadzorca.LLAMA)
+    return True
+
+
 def _katalog_hf_mlx(u: Uklad) -> Path:
     """`HF_HOME` serwera MLX z istniejącym `hub/`: `mlx_lm server` w `GET /v1/models` woła `scan_cache_dir()`, które bez
     tego katalogu rzuca `CacheNotFound` (10.12 na Macu: 500 na /v1/models i start „nie odpowiedział w 45 s”)."""
     k = u.cache / "hf"
     (k / "hub").mkdir(parents=True, exist_ok=True)
     return k
+
+
+def _przelicz_okno_mlx(u: Uklad, d: dict[str, Any], argv: list[str]) -> tuple[dict[str, Any], list[str]]:
+    """Ustawienie MLX sprzed 11.12 (największe okno z KV skwantowanym, krok czytania 2048) liczone od nowa według
+    `kandydaci_okna_mlx` (KV f16, gdy się mieści, a przy KV skwantowanym krok PREFILL_MLX_KV); zapis w stanie usługi
+    i oknie dostawcy `local-ai`."""
+    kat = Path(str(d.get("katalog") or ""))
+    try:
+        meta = metadane_mlx(json.loads((kat / "config.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return d, argv
+    rozm = sum(f.stat().st_size for f in kat.glob("*.safetensors") if f.is_file())
+    if not meta or rozm <= 0:
+        return d, argv
+    k = kandydaci_okna_mlx(meta, rozm, wykryj_sprzet())[0]
+    argv = [*bez_flag_okna_mlx(argv), *k["flagi"]]
+    d = {**d, "argv": argv, "kontekst": int(k["kontekst"]), "kv": str(k["kv"])}
+    zapisz_stan_uslugi(u, d)
+    if d.get("model_id"):
+        ust = local_ai.ustawienie(u)
+        if ust.get("wlaczony"):
+            local_ai._zapisz(u, ust, {str(d.get("model_api_id") or d["model_id"]): {"context_length": int(k["kontekst"])}})
+    return d, argv
 
 
 def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
@@ -3299,6 +3363,8 @@ def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
     argv = [str(x) for x in d.get("argv") or []]
     silnik = str(d.get("silnik") or "llama")
     if silnik == "mlx":
+        if "--kv-bits" in argv and "--prefill-step-size" not in argv:
+            d, argv = _przelicz_okno_mlx(u, d, argv)
         return {
             "argv": argv,
             "katalog": str(d.get("katalog") or (Path(argv[0]).parent if argv else "")),

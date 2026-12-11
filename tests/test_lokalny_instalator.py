@@ -11,6 +11,7 @@ import socketserver
 import struct
 import sys
 import threading
+import types
 import time
 
 import pytest
@@ -1475,3 +1476,47 @@ def test_polecana_kwantyzacja_do_4_bitow():
     grupa = [{"id": "IQ3_XXS", "rozmiar": 20}, {"id": "Q4_K_M", "rozmiar": 26}, {"id": "Q8_0", "rozmiar": 44}]
     assert li.wybor_kwantyzacji(grupa)["id"] == "Q4_K_M"
     assert li.wybor_kwantyzacji([{"id": "Q8_0", "rozmiar": 44}, {"id": "Q6_K", "rozmiar": 33}])["id"] == "Q8_0"
+
+
+def test_stop_przerywa_czytanie_mlx(tmp_path, monkeypatch):
+    """11.12 Mac M1: po Stopie `mlx_lm server` czytał dalej 37 908 tokenów i Mac wpadł w swap; Stop w trakcie czytania
+    restartuje usługę przez nadzorcę, a po skończonym czytaniu albo przy llama-server nie rusza niczego."""
+    from jarvo import lokalny_instalator as li, nadzorca, sciezki
+    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
+    log = tmp_path / "mlx-server.log"
+    restarty = []
+    monkeypatch.setattr(li, "_nadzorca_pilnuje_llamy", lambda _u: True)
+    monkeypatch.setattr(nadzorca, "polacz", lambda _u: types.SimpleNamespace(restart=restarty.append))
+    li.zapisz_stan_uslugi(u, {"silnik": "mlx", "log_plik": str(log), "wlaczony": True})
+    log.write_text("INFO - Prompt processing progress: 0/37908\nINFO - Prompt processing progress: 2048/37908\n")
+    assert li.przerwij_czytanie_mlx(u) is True and restarty == [nadzorca.LLAMA]
+    log.write_text(log.read_text() + "INFO - Starting httpd at 127.0.0.1 on port 8091...\n")      # już po restarcie
+    assert li.przerwij_czytanie_mlx(u) is False
+    log.write_text("INFO - Prompt processing progress: 0/667\nINFO - Prompt processing progress: 667/667\n")
+    assert li.przerwij_czytanie_mlx(u) is False
+    li.zapisz_stan_uslugi(u, {"silnik": "llama", "log_plik": str(log), "wlaczony": True})
+    log.write_text("INFO - Prompt processing progress: 0/37908\n")
+    assert li.przerwij_czytanie_mlx(u) is False and restarty == [nadzorca.LLAMA]
+
+
+def test_stare_ustawienie_mlx_przeliczone_przed_startem(tmp_path, monkeypatch):
+    """11.12 Mac M1 16 GB: instalacja MLX sprzed poprawki miała okno 262144 z `--kv-bits 4` i krokiem 2048, a pełny
+    Jarvo (38 tys. tokenów) zjadł pamięć; przed startem usługi ustawienie liczy się od nowa (KV f16, okno 65536)."""
+    from jarvo import lokalny_instalator as li, sciezki
+    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
+    kat = tmp_path / "model"
+    kat.mkdir()
+    (kat / "config.json").write_text(json.dumps({
+        "model_type": "llama", "num_hidden_layers": 22, "hidden_size": 3072, "num_attention_heads": 48,
+        "num_key_value_heads": 8, "head_dim": 128, "max_position_embeddings": 524288}), encoding="utf-8")
+    with open(kat / "model.safetensors", "wb") as f:
+        f.truncate(2_000_000_000)
+    monkeypatch.setattr(li, "wykryj_sprzet", lambda: li.Sprzet(
+        system="macos", arch="arm64", platforma="macos-arm64", ram_gb=16, gpu_typ="apple", gpu_nazwa="M1",
+        vram_gb=0, sterownik="", wired_limit_mb=0))
+    stare = li.polecenie_serwera_mlx("/py", kat, ["--prompt-cache-size", "1", "--kv-bits", "4"], port=8091)
+    li.zapisz_stan_uslugi(u, {"silnik": "mlx", "katalog": str(kat), "argv": stare, "kontekst": 262144, "kv": "q4_0"})
+    pol = li.przygotuj_usluge(u)
+    assert "--kv-bits" not in pol["argv"] and pol["argv"][-2:] == ["--prompt-cache-size", "1"]
+    assert li.wczytaj_stan_uslugi(u)["kontekst"] == 65536
+    assert li.przygotuj_usluge(u)["argv"] == pol["argv"]                     # drugi start bez zmian

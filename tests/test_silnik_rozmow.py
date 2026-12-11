@@ -1164,3 +1164,26 @@ def test_a2_blad_compute_error_local_ai_daje_komunikat_i_uruchamia_samonaprawe(s
     assert "GPU memory" in p_po["blad"]["komunikat_en"]
     assert "—" not in p_po["blad"]["komunikat"] and "—" not in p_po["blad"]["komunikat_en"]
     assert len(naprawy) == 1 and "Compute error" in naprawy[0]
+
+
+def test_stop_tury_na_modelu_lokalnym_przerywa_czytanie_serwera(swiat, monkeypatch):
+    """11.12 Mac M1: po Stopie `mlx_lm server` czytał dalej 37 908 tokenów; Stop tury na `local-ai` woła
+    `przerwij_lokalny` (restart MLX w trakcie czytania), a tura na innym dostawcy nie."""
+    rej = swiat.sil.rejestr
+    w = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Stop MLX"}).json()["watek"]["id"]
+    na_petli = lambda coro: asyncio.run_coroutine_threadsafe(coro, swiat.sil.loop).result(5)  # noqa: E731
+    przerwania, dostawca = [], ["local-ai"]
+    monkeypatch.setattr(rej, "dostawca_profilu", lambda _a: dostawca[0])
+    monkeypatch.setattr(rej, "przerwij_lokalny", lambda: przerwania.append(1))
+
+    async def _stop(lid):
+        p = rej.zlec(watek_id=w, wpis_id=None, agent="jarvo", prosba="siema", lancuch_id=lid)
+        p = rej._przejdz(p, "wysylanie", sesja_id=f"s_{lid}", wyslany_at=rej.zegar(), payload_sha=lid)
+        rej._przejdz(p, "pracuje", run_id=f"run_{lid}")
+        await rej.stop(p["id"])
+
+    na_petli(_stop("l_stop_lok"))
+    assert przerwania == [1]
+    dostawca[0] = "openai-codex"
+    na_petli(_stop("l_stop_chm"))
+    assert przerwania == [1]

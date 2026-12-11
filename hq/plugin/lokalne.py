@@ -796,6 +796,21 @@ class Lokalne:
                 self._plan_cache = None
         return wynik
 
+    def przerwij_czytanie_w_tle(self) -> None:
+        """Po Stopie tury na modelu lokalnym: restart serwera MLX, który dalej czyta prompt
+        (`lokalny_instalator.przerwij_czytanie_mlx`), w tle, bez blokowania pętli silnika."""
+        if not self.dostepne:
+            return
+
+        def praca() -> None:
+            try:
+                mod, u, _app = self._modul_instalatora()
+                mod.przerwij_czytanie_mlx(u)
+            except Exception:
+                pass
+
+        threading.Thread(target=praca, name="jarvo-lokalne-przerwij", daemon=True).start()
+
     def samonapraw_w_tle(self, powod: str = "") -> bool:
         """Uruchamia `samonapraw` w tle bez blokowania pętli silnika (najwyżej jedno zadanie naraz)."""
         if not self.dostepne:

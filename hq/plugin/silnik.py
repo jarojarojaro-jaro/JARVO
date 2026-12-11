@@ -286,6 +286,7 @@ class Silnik:
             dostawca_profilu=dost_prof, adres_lokalny=self._adres_lokalny if self.lokalne is not None else None,
             model_lokalny=self._model_lokalny if self.lokalne is not None else None,
             samonapraw_lokalny=self._samonapraw_lokalny if self.lokalne is not None else None,
+            przerwij_lokalny=self.lokalne.przerwij_czytanie_w_tle if self.lokalne is not None else None,
             rozmiar_rozmowy=rozmiar_rozmowy,
             wybierz_tryb=self._wybierz_tryb,
             zapewnij_lekki=self._zapewnij_lekki, **kw)

@@ -670,6 +670,7 @@ class Rejestr:
                  adres_lokalny: Callable[[], str] | None = None,
                  model_lokalny: Callable[[], Mapping | None] | None = None,
                  samonapraw_lokalny: Callable[[str], None] | None = None,
+                 przerwij_lokalny: Callable[[], None] | None = None,
                  rozmiar_rozmowy: Callable[[str, list, Mapping | None], dict | None] | None = None,
                  wybierz_tryb: Callable[[str, str, Mapping | None], Mapping | None] | None = None,
                  zapewnij_lekki: Callable[[], Any] | None = None):
@@ -688,6 +689,7 @@ class Rejestr:
         self.adres_lokalny = adres_lokalny          # adres podpiętego serwera na tym komputerze (local-ai.json)
         self.model_lokalny = model_lokalny          # aktywny lokalny model (gdy główny dostawca nie jest zalogowany)
         self.samonapraw_lokalny = samonapraw_lokalny  # restart z lżejszym oknem przy Compute error (limit 10 min)
+        self.przerwij_lokalny = przerwij_lokalny      # Stop tury na modelu lokalnym: przerwanie czytania serwera MLX
         self.rozmiar_rozmowy = rozmiar_rozmowy      # (agent, rodowód sesji, wybór modelu) → {kontekst, okno} w tokenach
         self.wybierz_tryb = wybierz_tryb            # (wid, agent, model) → {tryb: lekki|pelny, powod, powod_en, ...}
         self.zapewnij_lekki = zapewnij_lekki        # tworzy/aktualizuje profil pomocniczy jarvo-lekki przed 1. turą
@@ -2015,6 +2017,8 @@ class Rejestr:
             # z state.db, gdy tura się skończy (kolejka członka już wstrzymana)
             self.log(f"jarvo-hq: przebieg {pid}: stop bez run_id, czekam na koniec tury w state.db")
         await self._stop_bramy(p)
+        if self.przerwij_lokalny is not None and self._dostawca_przebiegu(p) == "local-ai":
+            self.przerwij_lokalny()
         return self.db.przebieg(pid) or p              # wątek usunięty na stałe w trakcie: ostatni znany wiersz
 
     def _wstrzymaj_kolejke(self, p: Mapping) -> None:

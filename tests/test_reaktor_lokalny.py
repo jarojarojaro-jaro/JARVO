@@ -330,3 +330,19 @@ def test_pisanie_mlx_z_tekstu_tury_lokalnej():
     llm = {"backend": "mlx-lm", "phase": "idle"}
     RL.pisanie_z_tekstu(llm, st, 109.0, "", 0)
     assert llm["phase"] == "idle" and st["pid"] == ""
+
+
+def test_mlx_dlugie_czytanie_nie_miga_idle():
+    """11.12 Mac M1: pełny Jarvo (37 908 tokenów) logował postęp co 2048 tokenów co 21 do 137 s, a REACTOR po 10 s bez
+    linii pokazywał IDLE; między wpisami czytanie trwa, więc faza zostaje PREFILL, a po 3 odstępach bez wpisu IDLE."""
+    t = [0.0]
+    ll = RL.LlamaLog(None, zegar=lambda: t[0])
+    ll._line(b"2026-12-11 00:51:35,872 - INFO - Prompt processing progress: 0/37908", True)
+    t[0] = 21.0
+    ll._line(b"2026-12-11 00:51:57,169 - INFO - Prompt processing progress: 2048/37908", True)
+    t[0] = 45.0
+    ll._line(b"2026-12-11 00:52:21,185 - INFO - Prompt processing progress: 4096/37908", True)
+    for t[0] in (56.0, 80.0, 110.0):
+        assert ll.phase == "prefill" and ll.live_prefill() > 0
+    t[0] = 45.0 + 61.0 + 3 * 24.0
+    assert ll.phase == "idle"

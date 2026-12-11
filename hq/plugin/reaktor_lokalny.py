@@ -152,6 +152,7 @@ class LlamaLog:
         self._mlx_total: int | None = None
         self._mlx_decode_t0 = 0.0
         self._mlx_last_ev_ts = 0.0
+        self._mlx_pp_dt = 0.0           # odstęp między ostatnimi wpisami postępu czytania (MLX loguje co 2048 tokenów)
 
     def ustaw_sciezke(self, sciezka: Path | str | None) -> None:
         self.path = Path(sciezka) if sciezka else None
@@ -358,6 +359,7 @@ class LlamaLog:
         self.prefill_progress = min(1.0, a / b)
         if now:
             self.prefill_ts = now
+            self._mlx_pp_dt = (now - self._mlx_last_ev_ts) if not nowy_prompt and self._mlx_last_ev_ts else 0.0
             self._mlx_last_ev_ts = now
             self.events += 1
         if self.prefill_rate and self.prefill_rate > 0 and a < b:
@@ -554,7 +556,12 @@ class LlamaLog:
             return self.sl_phase
         if self.mlx_mode and self.log_phase in ("prefill", "decode") and self._mlx_last_ev_ts > 0.0:
             wiek = self._zegar() - self._mlx_last_ev_ts
-            if wiek > self.OKNO_AKTYWNE:
+            # czytanie długiej instrukcji loguje się co 2048 tokenów, a krok rośnie z oknem (11.12 Mac M1: od 21 s do
+            # 137 s), więc w PREFILL aktywność to trzy ostatnie odstępy, nie stałe 10 s (REACTOR migał PREFILL / IDLE)
+            okno = self.OKNO_AKTYWNE
+            if self.log_phase == "prefill":
+                okno = min(900.0, max(okno, 3.0 * self._mlx_pp_dt, 60.0))
+            if wiek > okno:
                 return "idle"
             if (self.log_phase == "prefill" and self.prefill_n is not None and self.prefill_total is not None
                     and self.prefill_total > 1 and self.prefill_n >= self.prefill_total - 1 and wiek >= 1.5):
