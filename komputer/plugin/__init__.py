@@ -383,6 +383,20 @@ def _wywolanie_bramki() -> List[str]:
     return [cmd, "mcp"]
 
 
+def _obudz() -> str:
+    """Uśpiony albo jeszcze nie włączany Komputer wstaje przez bramkę (`<bramka> obudz`, do 3 min startu); pusto,
+    gdy odpowiada, inaczej powód z bramki (wyłączony przez właściciela, brak Google Chrome)."""
+    cmd = os.environ.get("HERMES_CUA_DRIVER_CMD", "").strip()
+    if not cmd:
+        return WYLACZONY
+    try:
+        r = subprocess.run([cmd, "obudz"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=200, stdin=subprocess.DEVNULL, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"{WYLACZONY} ({type(e).__name__})"
+    return "" if r.returncode == 0 else " ".join(r.stderr.strip().splitlines()[-3:]) or WYLACZONY
+
+
 class _Klient:
     """Jedna rozmowa MCP z wejściem Komputera przez bramkę (proces `bramka mcp` na sesję Hermesa)."""
 
@@ -976,7 +990,11 @@ def obsluz(args: Dict[str, Any], **kontekst: Any) -> str:
                 _porzuc(klucz, c)
                 return f"BŁĄD komputer: {e}. {powod or WYLACZONY}"
     if akcja == "stan":
-        wynik = _stan(_ster({"polecenie": "stan"}))
+        odp = _ster({"polecenie": "stan"})
+        if not odp.get("ok") and natywnie():
+            powod = _obudz()
+            odp = _ster({"polecenie": "stan"}) if not powod else {**odp, "blad": powod}
+        wynik = _stan(odp)
     elif akcja == "dziennik":
         n = args.get("n", 20)
         n = n if isinstance(n, int) and not isinstance(n, bool) and 0 < n <= MAKS_WPISOW else 20

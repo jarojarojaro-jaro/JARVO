@@ -261,7 +261,8 @@ def test_manifest_natywny_wola_pythona_z_bramka(tmp_path):
 
 
 def test_bramka_natywna_bez_uslugi_mowi_jak_wlaczyc(tmp_path):
-    for czas, kod in (("mcp", 69), ("status", 1)):
+    assert _cli(["off"], tmp_path)[0] == 0                # wyłączony przez właściciela: bramka go nie podnosi
+    for czas, kod in (("mcp", 69), ("status", 1), ("obudz", 69)):
         r = _bramka(czas, root=tmp_path)
         assert r.returncode == kod and "jarvo komputer on" in r.stderr
 
@@ -568,6 +569,28 @@ def test_uspiony_komputer_bramka_budzi_a_wylaczony_przez_wlasciciela_nie(tmp_pat
     assert r.returncode == 69 and chrome.brak() in r.stderr and r.stdout == ""       # próbowała go włączyć
     assert _cli(["off"], tmp_path)[0] == 0 and "uspiony" not in json.loads(ustawienia.read_text())
     r = bramka()
+    assert r.returncode == 69 and chrome.brak() not in r.stderr and "jarvo komputer on" in r.stderr
+
+
+def test_swieza_instalacja_komputer_wstaje_sam_przy_pierwszym_uzyciu(tmp_path):
+    """11.12 u kolegi (Windows, świeża instalacja) agent dostał „Komputer wyłączony” i prosił właściciela o `jarvo
+    komputer on`. Bez `wlaczony` w ustawieniach (nikt nie wołał on ani off) bramka włącza go sama przy pierwszym
+    użyciu (mcp i obudz); tu bez Chrome, więc próba startu kończy się zdaniem o instalacji Chrome."""
+    from jarvo import chrome
+    ustawienia = tmp_path / "stan" / "komputer" / "ustawienia.json"
+    env = {k: v for k, v in env_natywny(tmp_path).items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
+    env[chrome.ZMIENNA_PROBY] = str(tmp_path / "nie-ma")
+    bramka = lambda czas: subprocess.run([sys.executable, "-I", str(BRAMKA), czas], capture_output=True, text=True,  # noqa: E731
+                                         encoding="utf-8", env=env, timeout=60, stdin=subprocess.DEVNULL)
+    assert not ustawienia.exists()
+    for czas in ("mcp", "obudz"):
+        r = bramka(czas)
+        assert r.returncode == 69 and chrome.brak() in r.stderr and r.stdout == ""       # próbowała go włączyć
+    ustawienia.parent.mkdir(parents=True, exist_ok=True)
+    ustawienia.write_text(json.dumps({"okno": False}), encoding="utf-8")                 # ustawienia bez on i off
+    assert chrome.brak() in bramka("obudz").stderr
+    assert _cli(["off"], tmp_path)[0] == 0
+    r = bramka("obudz")
     assert r.returncode == 69 and chrome.brak() not in r.stderr and "jarvo komputer on" in r.stderr
 
 

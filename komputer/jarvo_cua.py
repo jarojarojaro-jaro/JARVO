@@ -64,6 +64,7 @@ Użycie: cua-driver <czasownik>
   mcp [--no-overlay]   serwer MCP na stdin/stdout (sterownik w Komputerze Jarva)
   manifest             opis wywołania MCP (JSON)
   status               czy Komputer Jarva odpowiada
+  obudz                natywnie: uśpiony albo jeszcze nie włączany Komputer wstaje (jarvo komputer on)
   --version            wersja sterownika
 
 Natywnie, z podpisaną zgodą właściciela (jarvo komputer rece on), także ręce na jego ekranie: serve, stop
@@ -271,14 +272,18 @@ def pompuj_natywnie(root: str) -> int:
 
 
 def obudz(root: str) -> bool:
-    """Komputer zatrzymany przez `jarvo komputer off --uspij` (`uspiony` w ustawieniach): `jarvo komputer on` z kodu
-    tej wersji; wyjście polecenia idzie na stderr, bo stdout bramki to rozmowa MCP. Zwykłe `off` właściciela zostaje."""
+    """Komputer uśpiony (`jarvo komputer off --uspij`, `uspiony` w ustawieniach) albo jeszcze nigdy nie włączany ani
+    wyłączany (świeża instalacja: bez `wlaczony` w ustawieniach): `jarvo komputer on` z kodu tej wersji przy pierwszym
+    użyciu przez agenta; wyjście polecenia idzie na stderr, bo stdout bramki to rozmowa MCP. Zwykłe `off` właściciela
+    (`wlaczony: false`) zostaje."""
     import subprocess
     try:
         ust = json.loads((_kanal().katalog_stanu(root) / "ustawienia.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        ust = {}
     except (OSError, ValueError):
         return False
-    if not (isinstance(ust, dict) and ust.get("uspiony")):
+    if not (isinstance(ust, dict) and (ust.get("uspiony") or "wlaczony" not in ust)):
         return False
     start = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "jarvo", "start.py")
     try:
@@ -314,6 +319,12 @@ def main(argv: list[str]) -> int:
             return 0
         print(powod_braku(), file=sys.stderr)
         return 1
+    if czas == "obudz":
+        if natywnie() and (komputer_dostepny() or obudz(os.environ["JARVO_ROOT"]) and komputer_dostepny()):
+            print("Komputer Jarva odpowiada.")
+            return 0
+        print(powod_braku(), file=sys.stderr)
+        return KOD_BRAK_KOMPUTERA
     if czas == "mcp":
         if natywnie():
             return pompuj_natywnie(os.environ["JARVO_ROOT"])
