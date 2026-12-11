@@ -480,13 +480,15 @@ class LlamaLog:
 
     def prefill_stan(self) -> tuple[int | None, int | None, float | None]:
         """(przeczytane_tokeny, razem_tokenow, postep_0_1) w fazie prefill. MLX melduje postęp co krok czytania, więc
-        między meldunkami liczba rośnie płynnie z tempa czytania (najwyżej do ostatniego tokenu przed końcem)."""
+        między meldunkami liczba rośnie płynnie z tempa czytania (przed drugim meldunkiem z tempa poprzedniego promptu),
+        najwyżej do ostatniego tokenu przed końcem."""
         if self.phase != "prefill":
             return None, None, None
         if self.prefill_n is not None:
             n, tot = self.prefill_n, self.prefill_total
-            if self.mlx_mode and tot and n < tot and self.prefill_rate and self._mlx_last_ev_ts > 0.0:
-                n = min(tot - 1, n + int(self.prefill_rate * max(0.0, self._zegar() - self._mlx_last_ev_ts)))
+            tempo = self.prefill_rate or self.last_prompt
+            if self.mlx_mode and tot and n < tot and tempo and self._mlx_last_ev_ts > 0.0:
+                n = min(tot - 1, n + int(tempo * max(0.0, self._zegar() - self._mlx_last_ev_ts)))
                 return n, tot, min(1.0, n / tot)
             return n, tot, self.prefill_progress
         if self._slots_fresh() and self.sl_prefill_n is not None:

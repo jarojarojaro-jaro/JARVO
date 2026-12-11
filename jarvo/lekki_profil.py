@@ -6,8 +6,8 @@ Profil lekki nie jest agentem floty (nie ma go w `fleet.yaml` ani na tablicy zad
 - krótki `SOUL.md` (ok. 120 tokenów);
 - zero zestawów narzędzi (`platform_toolsets.api_server: []`);
 - wyłączona pamięć, profil użytkownika, sonda środowiska, protokół bota i wytyczne narzędziowe;
-- brak `memory.provider`; z wtyczek tylko `jarvo-wiedza` (dowiązana w `plugins/`), która w tym profilu rejestruje sam
-  styl odpowiedzi (bez myślników), bez pamięci, przypomnień i zgód;
+- brak `memory.provider`; z wtyczek tylko `jarvo-styl` (dowiązana w `plugins/`): styl odpowiedzi (bez myślników),
+  bez pamięci, przypomnień i zgód;
 - `terminal.cwd` w katalogu profilu (brak `AGENTS.md`);
 - `providers.local-ai.extra_body` ogranicza długość odpowiedzi (`max_tokens: 1024`) i wyłącza myślenie
   (`chat_template_kwargs.enable_thinking: false`, `reasoning_budget: 0`), obok `agent.reasoning_effort: none`.
@@ -27,7 +27,7 @@ from . import local_ai, przenosne
 from .sciezki import Uklad
 
 PROFIL = "jarvo-lekki"
-WTYCZKA_STYLU = "jarvo-wiedza"
+WTYCZKA_STYLU = "jarvo-styl"
 WERSJA_SESJI = "v1"
 MAKS_TOKENOW_ODPOWIEDZI = 1024
 EXTRA_BODY: dict[str, Any] = {

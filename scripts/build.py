@@ -909,6 +909,7 @@ SESJE_PLUGIN = "jarvo-sesje"           # skrzynki sesji zewnętrznych (sesje/plu
 PULPIT_PLUGIN = "jarvo-pulpit"         # narzędzie `pulpit` (pulpit/plugin) dla agentów z `pulpit: true`, tylko natywnie
 PRZEGLADARKA_PLUGIN = "jarvo-przegladarka"   # wyniki browser_* i browser_vault_new_login (komputer/przegladarka_plugin): każdy profil
 DOSTAWCY_PLUGIN = "jarvo-dostawcy"     # dostawcy modeli agy-acp, omp-acp (dostawcy/plugin): host i każdy profil
+STYL_PLUGIN = "jarvo-styl"             # styl odpowiedzi profilu trybu lekkiego (styl/plugin + wiedza/plugin/styl.py)
 TOOLSET_PULPIT = "pulpit"
 # czas zadania jarvo_wiedza (s): kompilacja jednego szkicu na deepseek-v4.1-flash trwa ok. 20–25 s, wyciąg z długiej
 # rozmowy dłużej; domyślne 30 s Hermesa po przekroczeniu wyłącza dostawcę na 10 min (pomiar 2026-11-07)
@@ -1675,6 +1676,15 @@ def main(argv: list[str] | None = None) -> int:
         if stary.exists():
             remove_tree(stary)
     wtyczki = ["jarvo-hq", WIEDZA_PLUGIN, KOMPUTER_PLUGIN, PRZEGLADARKA_PLUGIN]
+    stp = out / "plugins" / STYL_PLUGIN
+    if stp.exists():
+        remove_tree(stp)
+    if uklad.natywny:
+        # profil trybu lekkiego (jarvo/lekki_profil.py, model lokalny) nie ładuje jarvo-wiedza (dostawca pamięci), więc
+        # styl odpowiedzi ma osobną zwykłą wtyczkę z tym samym styl.py
+        shutil.copytree(fl.REPO_ROOT / "styl" / "plugin", stp, ignore=COPY_IGNORE)
+        shutil.copy2(fl.REPO_ROOT / "wiedza" / "plugin" / "styl.py", stp / "styl.py")
+        wtyczki.append(STYL_PLUGIN)
     pp = out / "plugins" / PULPIT_PLUGIN
     if pp.exists():
         remove_tree(pp)

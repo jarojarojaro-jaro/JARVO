@@ -95,7 +95,7 @@ from jarvo import przenosne  # noqa: E402
 WINDOWS = os.name == "nt"
 ORKIESTRATOR = "jarvo"
 WTYCZKI = ("jarvo-hq", "jarvo-wiedza", "jarvo-komputer", "jarvo-przegladarka", "jarvo-zgody", "jarvo-sesje",
-           "jarvo-pulpit", "jarvo-dostawcy")
+           "jarvo-pulpit", "jarvo-dostawcy", "jarvo-styl")         # jarvo-styl: dowiązuje ją jarvo/lekki_profil.py
 W_HOSCIE = ("jarvo-hq", "jarvo-wiedza")             # zakładki panelu: włączone w config hosta (plugins.enabled)
 # dostawca pamięci i dostawcy modeli (jarvo-dostawcy: agy-acp, omp-acp, Hermes czyta je bez plugins.enabled)
 WE_WSZYSTKICH = ("jarvo-wiedza", "jarvo-dostawcy")
