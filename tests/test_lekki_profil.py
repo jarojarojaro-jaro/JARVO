@@ -61,6 +61,7 @@ def test_lekki_profil_zapewnij_i_idempotentnosc(tmp_path):
     from jarvo import lekki_profil
     u = _uklad(tmp_path)
     u.dane.mkdir(parents=True, exist_ok=True)
+    (u.dane / "plugins" / "jarvo-wiedza").mkdir(parents=True)
     u.stan.mkdir(parents=True, exist_ok=True)
     (u.dane / ".env").write_text("LOCAL_AI_API_KEY=tajny-klucz-123456\n", encoding="utf-8")
     d = {"wlaczony": True, "nazwa": "Local AI", "adres": "http://127.0.0.1:8080/v1", "z_kluczem": True}
@@ -75,7 +76,7 @@ def test_lekki_profil_zapewnij_i_idempotentnosc(tmp_path):
     assert cfg["platform_toolsets"]["api_server"] == []
     assert cfg["memory"] == {"memory_enabled": False, "user_profile_enabled": False}
     assert "provider" not in cfg["memory"]
-    assert "plugins" not in cfg
+    assert cfg["plugins"] == {"enabled": ["jarvo-wiedza"]}           # sam styl odpowiedzi (bez myślników)
     assert cfg["agent"]["reasoning_effort"] == "none"
     assert cfg["agent"]["environment_probe"] is False
     assert cfg["agent"]["bot_mode_protocol"] is False
@@ -84,6 +85,8 @@ def test_lekki_profil_zapewnij_i_idempotentnosc(tmp_path):
     assert eb["chat_template_kwargs"] == {"enable_thinking": False}
     assert eb["reasoning_budget"] == 0
     assert cfg["terminal"]["cwd"] == kat.as_posix()
+    wt = kat / "plugins" / "jarvo-wiedza"                          # dowiązanie do wtyczki z <dane>/plugins
+    assert wt.is_dir() and wt.resolve() == (u.dane / "plugins" / "jarvo-wiedza").resolve()
 
     env1 = (kat / ".env").read_text(encoding="utf-8")
     assert "API_SERVER_KEY=" in env1

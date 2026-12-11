@@ -147,7 +147,7 @@ def test_main_podmienia_uwage_i_wola_mlx_lm_server_main(monkeypatch):
     argv_test = [str(PLIK_SERWERA), "--model", "/m", "--host", "127.0.0.1", "--port", "8091", "--kv-bits", "4"]
     monkeypatch.setattr(sys, "argv", argv_test)
     ms.main()
-    assert kolejnosc == [f"server:{argv_test}"]
+    assert kolejnosc == [f"server:{[*argv_test, '--prefill-step-size', '256']}"]
 
 
 def _ma_mlx() -> bool:
@@ -202,3 +202,11 @@ def test_szybkie_qsdpa_zgodne_numerycznie_z_oryginalem():
     out_1 = szybkie(q1, qk, qv, scale=scale, mask=None, group_size=64, bits=4)
     mx.eval(ref_1, out_1)
     assert bool(mx.array_equal(out_1, ref_1).item())
+
+
+def test_krok_czytania_domyslnie_256_a_jawny_wygrywa():
+    """11.12: meldunek postępu co 256 tokenów (ok. 3 s na M1, to samo tempo co krok 2048); krok z samonaprawy zostaje."""
+    m = _wczytaj_modul()
+    assert m.argv_z_krokiem(["x.py", "--model", "a"]) == ["x.py", "--model", "a", "--prefill-step-size", "256"]
+    jawny = ["x.py", "--prefill-step-size", "1024"]
+    assert m.argv_z_krokiem(jawny) == jawny

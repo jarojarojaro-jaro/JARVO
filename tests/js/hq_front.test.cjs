@@ -1270,17 +1270,17 @@ test("REACTOR: rModel dla bezpośredniego llama-server bez llama-swap i postęp 
   // postęp czytania promptu w rozmowie (PL i EN)
   T.wymus = "pl";
   eq(Os.postepCzytania({ phase: "prefill", prefill_n: 12400, prefill_total: 46700 }),
-    "Model czyta instrukcję: 12 400 z 46 700 tokenów");
+    "Model czyta rozmowę: 12 400 z 46 700 tokenów");
   eq(Os.postepCzytania({ phase: "prefill", prefill_n: 10000, prefill_progress: 0.25 }),
-    "Model czyta instrukcję: 10 000 z 40 000 tokenów");
-  eq(Os.postepCzytania({ phase: "prefill" }), "Model czyta instrukcję…");
+    "Model czyta rozmowę: 10 000 z 40 000 tokenów");
+  eq(Os.postepCzytania({ phase: "prefill" }), "Model czyta rozmowę…");
   assert.strictEqual(Os.postepCzytania({ phase: "decode", tok: 20 }), null);
   assert.strictEqual(Os.postepCzytania({ phase: "idle" }), null);
 
   T.wymus = "en";
   eq(Os.postepCzytania({ phase: "prefill", prefill_n: 12400, prefill_total: 46700 }),
-    "Model is reading instructions: 12,400 of 46,700 tokens");
-  eq(Os.postepCzytania({ phase: "prefill" }), "Model is reading instructions…");
+    "Model is reading the conversation: 12,400 of 46,700 tokens");
+  eq(Os.postepCzytania({ phase: "prefill" }), "Model is reading the conversation…");
   T.wymus = null;
 });
 
@@ -1545,14 +1545,18 @@ test("Wybór modelu: niezalogowany dostawca wyszarzony z Zaloguj, zewnętrzny AC
     grupy: [
       { slug: "commandcode", nazwa: "Command Code", rodzaj: "subskrypcja" },
       { slug: "agy-acp", nazwa: "Antigravity (agy)", rodzaj: "zewnetrzny", zewnetrzny: true },
-      { slug: "openai-codex", nazwa: "ChatGPT", rodzaj: "subskrypcja", zalogowany: false, powod: "zaloguj" },
+      { slug: "openai-codex", nazwa: "ChatGPT", rodzaj: "subskrypcja", zalogowany: false, powod: "zaloguj", biezacy: true },
+      { slug: "gemini", nazwa: "Gemini API", rodzaj: "klucz", zalogowany: false, powod: "zaloguj" },
     ],
   };
   const rysuj = () => { idx = 0; return drzewo(ctx.M.ModelWybor({ o, onWybierz: (m) => wybrane.push(m) })); };
   let w = rysuj();
-  // ChatGPT stoi wyszarzony z „zaloguj się” i przyciskiem do Ustawienia › Model, bez klikalnego modelu
+  // ChatGPT (dostawca tej rozmowy) stoi wyszarzony z „zaloguj się” i przyciskiem do Ustawienia › Model, bez klikalnego modelu
   const niezal = w.find((x) => x.s.includes("data-niezalogowany"));
   assert.ok(niezal && niezal.v.includes("openai-codex") && niezal.v.includes("zaloguj się"));
+  // niezalogowany dostawca, na którym rozmowa nie stoi, jest tylko pod „Dodaj model” (11.12)
+  assert.ok(!w.some((x) => x.s.includes("data-niezalogowany") && x.v.includes("gemini")));
+  assert.ok(w.some((x) => x.s.includes("is-glowny") && x.s.includes("data-dodaj-model")));
   const przyciskZal = w.find((x) => x.s.includes("j-wm-zaloguj"));
   assert.ok(przyciskZal);
   przyciskZal.v.find((f) => typeof f === "function")();

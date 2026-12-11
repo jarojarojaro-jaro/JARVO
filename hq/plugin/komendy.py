@@ -515,6 +515,31 @@ def opcje_modeli_hermesa(profil: str) -> dict:
         return build_model_options_payload(load_picker_context(), include_unconfigured=True)
 
 
+def nazwa_lokalna(model: str) -> str:
+    """Nazwa modelu lokalnego w oknie MODEL: model MLX przychodzi jako ścieżka katalogu
+    (`…/models/hf/barozp--Nanbeige4.3-3B-Uncensored-MLX-4bit`), w oknie zostaje nazwa katalogu bez właściciela repo."""
+    s = str(model or "").rstrip("/\\")
+    if "/" in s or "\\" in s:
+        s = re.split(r"[\\/]", s)[-1]
+        s = s.split("--", 1)[-1]
+    return s[:-5] if s.lower().endswith(".gguf") else s
+
+
+def copilot_dziala() -> bool:
+    """Czy GitHub Copilot naprawdę przyjmuje token (11.12 Mac właściciela: Hermes brał z `gh auth token` stary token,
+    którego GitHub już nie przyjmował, i panel pokazywał Copilota jako zalogowanego). Wymiana tokenu na token Copilota
+    (Hermes trzyma jej wynik w pamięci procesu, także porażkę) odpowiada tylko kontom z dostępem do Copilota."""
+    try:
+        from hermes_cli.copilot_auth import exchange_copilot_token, resolve_copilot_token  # noqa: PLC0415
+        token, _zrodlo = resolve_copilot_token()
+        if not token:
+            return False
+        exchange_copilot_token(token, timeout=5.0)
+        return True
+    except Exception:
+        return False
+
+
 def sprawdz_dostawce_hermesa(profil: str, slug: str, wiersz: Mapping | None = None, *, lokalne=None) -> dict | None:
     """Czy dostawca `slug` w profilu `profil` naprawdę działa (OAuth z ważnym tokenem przez `hermes_cli.auth`,
     klucz API przez `get_auth_status` / `secret_scope`, serwer lokalny odpowiadający). Zwraca `{dziala, sposob,
@@ -574,6 +599,8 @@ def sprawdz_dostawce_hermesa(profil: str, slug: str, wiersz: Mapping | None = No
                         ok = bool(_anthropic_oauth_credentials_present())
                     except Exception:
                         pass
+                if ok and s == "copilot":
+                    ok = copilot_dziala()
                 return {"dziala": ok, "sposob": "klucz", "zewnetrzny": False}
             try:
                 from providers import get_provider_profile  # noqa: PLC0415
@@ -1069,7 +1096,9 @@ class Wykonawca:
                 if d["model"] and d["model"] in dost["modele"] and d["model"] not in wycinek:
                     wycinek.insert(0, d["model"])
                 ten_dost = not aktywny_slug or dost["slug"].lower() == aktywny_slug
-                modele += [{"model": mm, "provider": dost["slug"], "grupa": dost["slug"], "nazwa": mm,
+                lok = dost["slug"].lower() in LOKALNI_DOSTAWCY
+                modele += [{"model": mm, "provider": dost["slug"], "grupa": dost["slug"],
+                            "nazwa": nazwa_lokalna(mm) if lok else mm,
                             "okno": 0, "myslenie": False, "biezacy": mm == d["model"] and ten_dost}
                            for mm in wycinek]
             dzialajace_slugi = {dost["slug"].lower() for dost in dostawcy}
@@ -1101,13 +1130,17 @@ class Wykonawca:
                         if czy_zewnetrzny(slug):
                             zewnetrzni.add(slug)
                         znane = {x["model"] for x in modele if x["grupa"] == (slug or "?")}
-                        katalog_d = [m for m in katalog_dostawcy_hermesa(slug) if m not in znane]
-                        kand = list(dict.fromkeys([d["model"], *katalog_d]))[:MODELE_NA_DOSTAWCE]
-                        dodane = [{"model": mm, "provider": slug, "grupa": slug or "?", "nazwa": mm,
-                                   "okno": int(d.get("okno") or 0) if mm == d["model"] else 0,
-                                   "myslenie": False, "biezacy": mm == d["model"]}
-                                  for mm in kand if mm not in znane]
-                        modele = dodane + modele
+                        # model lokalny, którego serwer już nie ma (np. stary GGUF po instalacji MLX): tura pójdzie na
+                        # model z serwera (przebiegi.py `_wyslij`), więc w oknie MODEL go nie ma
+                        if not (sl in LOKALNI_DOSTAWCY and znane):
+                            katalog_d = [m for m in katalog_dostawcy_hermesa(slug) if m not in znane]
+                            kand = list(dict.fromkeys([d["model"], *katalog_d]))[:MODELE_NA_DOSTAWCE]
+                            dodane = [{"model": mm, "provider": slug, "grupa": slug or "?",
+                                       "nazwa": nazwa_lokalna(mm) if sl in LOKALNI_DOSTAWCY else mm,
+                                       "okno": int(d.get("okno") or 0) if mm == d["model"] else 0,
+                                       "myslenie": False, "biezacy": mm == d["model"]}
+                                      for mm in kand if mm not in znane]
+                            modele = dodane + modele
             if self.lokalne is not None:
                 modele += await asyncio.to_thread(self._modele_lokalne, modele, opisy)
         grupy = []
@@ -1134,6 +1167,8 @@ class Wykonawca:
                     "powod": "serwer" if n.get("sposob") == "lokalny" else "zaloguj"}
             if n.get("zewnetrzny") or czy_zewnetrzny(slug):
                 wpis["zewnetrzny"] = True
+            if n.get("biezacy") or slug.lower() == str(d.get("dostawca") or "").strip().lower():
+                wpis["biezacy"] = True                 # okno MODEL pokazuje niezalogowanego tylko, gdy rozmowa na nim stoi
             grupy.append(wpis)
             grupy_widz.add(slug.lower())
         sesja = {"klucz": k.wpis_omp.klucz, "nazwa": k.nazwa, "zmienne": sorted(k.wpis_omp.sekrety or {})} \
@@ -1187,7 +1222,7 @@ class Wykonawca:
                 continue
             grupa = f"{LOKALNY}@{s['port']}"
             opisy[grupa] = nazwa
-            out += [{"model": mm, "provider": LOKALNY, "grupa": grupa, "nazwa": mm,
+            out += [{"model": mm, "provider": LOKALNY, "grupa": grupa, "nazwa": nazwa_lokalna(mm),
                      "okno": int((s.get("okna") or {}).get(mm) or 0), "myslenie": False, "biezacy": False,
                      "podlacz": s["adres"]} for mm in s["modele"][:MODELE_NA_DOSTAWCE]]
         return out

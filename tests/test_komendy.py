@@ -609,3 +609,11 @@ def test_okno_model_niezalogowany_dostawca_wyszarzony_i_zewnetrzny_acp():
     assert not wyn["ok"]
     assert wyn["wynik"] == "ChatGPT nie jest zalogowany: zaloguj się w Ustawienia › Model albo wybierz inny model."
     assert "—" not in wyn["wynik"] and "–" not in wyn["wynik"]
+
+
+def test_nazwa_modelu_lokalnego_bez_sciezki():
+    """11.12 Mac właściciela: model MLX stał w oknie MODEL jako ścieżka katalogu w grupie „?”."""
+    assert K.nazwa_lokalna("/Users/jaro/.jarvo/dane/jarvo/models/hf/barozp--Nanbeige4.3-3B-Uncensored-MLX-4bit") \
+        == "Nanbeige4.3-3B-Uncensored-MLX-4bit"
+    assert K.nazwa_lokalna("C:\\m\\Qwen3-8B-Q4_K_M.gguf") == "Qwen3-8B-Q4_K_M"
+    assert K.nazwa_lokalna("qwen3-1-7b") == "qwen3-1-7b"

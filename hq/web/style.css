@@ -2890,6 +2890,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-wm-dodaj { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 16px; border: 0; border-top: 1px solid var(--j-linia);
   background: none; color: var(--j-tekst-2); font: 500 13px var(--j-font-ui); text-align: left; cursor: pointer; flex: none; }
 .j-wm-dodaj:hover, .j-wm-dodaj:focus-visible { background: var(--j-tlo-hover); color: var(--j-tekst); outline: none; }
+/* „Dodaj model” jako główny przycisk okna (11.12 właściciel: ma być widać od razu, że można dodać model) */
+.j-wm-dodaj.is-glowny { width: auto; margin: 8px 12px 12px; min-height: 38px; justify-content: center; border-top: 0; background: var(--j-mocny);
+  color: var(--j-mocny-na); font-weight: 600; }
+.j-wm-dodaj.is-glowny:hover, .j-wm-dodaj.is-glowny:focus-visible { background: var(--j-mocny); color: var(--j-mocny-na); filter: brightness(1.12); }
 .j-wys.is-wysilek { width: min(264px, calc(100vw - 16px)); }
 .j-ww { --ww-red: #E0261B; --ww-amber: #E8B56D; }
 /* tarcza: trzy SVG jednej wielkości (tło, wskazówka, oś z nazwą); wskazówka to osobny element obracany transformacją

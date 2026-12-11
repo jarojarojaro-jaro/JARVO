@@ -1032,6 +1032,24 @@ def test_huby_agentow_tylko_gdy_pytanie_nazywa_agenta(srodowisko):
     assert "_hub-web" not in p.prefetch("strony SEO nowa strona")
 
 
+def test_profil_lekki_tylko_styl_bez_myslnikow(tmp_path, monkeypatch):
+    """Tryb lekki (11.12: mały model lokalny pisał „—”, bo profil `jarvo-lekki` nie ładował straży stylu): w tym profilu
+    wtyczka rejestruje sam hak stylu, bez dostawcy pamięci i przypomnień, a odpowiedź wychodzi bez myślników."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "dane" / "profiles" / "jarvo-lekki"))
+    haki, pamiec = {}, []
+
+    class Ctx:
+        def register_memory_provider(self, provider): pamiec.append(provider)
+        def register_hook(self, nazwa, f): haki[nazwa] = f
+        def register_auxiliary_task(self, *a, **k): pass
+
+    pl.register(Ctx())
+    assert haki == {"transform_llm_output": pl.styl_lekki} and not pamiec
+    wynik = pl.styl_lekki(response_text="Siema! Odpowiem krótko — bez narzędzi. Kod `a — b` zostaje.")
+    assert "—" not in wynik.replace("`a — b`", "") and "`a — b`" in wynik
+    assert pl.styl_lekki(response_text="Bez myślników.") is None
+
+
 def test_ksiega_bledow_hak_i_szkic_bledu(srodowisko, monkeypatch):
     """Księga błędów (17.11, właściciel: „ma sprawdzać sekcję błędów i uczyć się”): hak `transform_tool_result`
     zarejestrowany, dopisuje lekcję pod odmową z sygnaturą notatki `bledy/`, sukces zostawia bez zmian, a szkic błędu

@@ -483,8 +483,9 @@ class Silnik:
         d = self.lokalne.ustawienie() if self.lokalne is not None else {}
         return str(d.get("adres") or "") if d.get("wlaczony") else ""
 
-    def _model_lokalny(self) -> dict | None:
-        """Aktywny i odpowiadający lokalny model (`local-ai`), gdy główny dostawca profilu nie jest zalogowany."""
+    def _model_lokalny(self, chciany: str = "") -> dict | None:
+        """Model, który podpięty lokalny serwer (`local-ai`) naprawdę ma: `chciany`, gdy go ma, inaczej wybrany
+        w ustawieniach, inaczej pierwszy z serwera; None, gdy serwer wyłączony albo nie odpowiada."""
         if self.lokalne is None:
             return None
         d = self.lokalne.ustawienie()
@@ -497,7 +498,7 @@ class Silnik:
         if not modele:
             return None
         wyb = str(d.get("model") or "")
-        model = wyb if wyb in modele else next(iter(modele))
+        model = chciany if chciany in modele else wyb if wyb in modele else next(iter(modele))
         return {"provider": "local-ai", "model": model}
 
     def _samonapraw_lokalny(self, powod: str = "") -> None:

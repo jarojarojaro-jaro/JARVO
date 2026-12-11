@@ -348,6 +348,26 @@ def test_mlx_dlugie_czytanie_nie_miga_idle():
     assert ll.phase == "idle"
 
 
+def test_mlx_postep_czytania_plynny_miedzy_meldunkami():
+    """11.12 właściciel: postęp skakał co 2048 tokenów (co ok. 25 s); między meldunkami liczba rośnie z tempa
+    czytania, nigdy do końca promptu, a nowy meldunek ustawia ją na prawdziwą wartość."""
+    t = [0.0]
+    ll = RL.LlamaLog(None, zegar=lambda: t[0])
+    ll._line(b"2026-12-11 12:00:00,000 - INFO - Prompt processing progress: 0/1000", True)
+    t[0] = 2.0
+    ll._line(b"2026-12-11 12:00:02,000 - INFO - Prompt processing progress: 200/1000", True)   # 100 t/s
+    t[0] = 3.0
+    assert ll.prefill_stan()[0] == 300
+    t[0] = 4.5
+    n, tot, p = ll.prefill_stan()
+    assert (n, tot) == (450, 1000) and abs(p - 0.45) < 1e-9
+    t[0] = 30.0
+    assert ll.prefill_stan()[0] == 999                                  # bez meldunku końca nie pokazuje 100%
+    t[0] = 6.0
+    ll._line(b"2026-12-11 12:00:06,000 - INFO - Prompt processing progress: 600/1000", True)
+    assert ll.prefill_stan()[0] == 600
+
+
 def test_reaktor_rozpoznaje_nowy_uruchamiacz_mlx_serwer(tmp_path):
     """Zadanie D: `ReaktorLokalny` rozpoznaje serwer MLX uruchamiany przez `jarvo/mlx_serwer.py` nawet bez jawnego
     pola `silnik` w stanie usługi, nie pyta `/slots` i zgłasza backend `mlx-lm`."""

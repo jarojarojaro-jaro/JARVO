@@ -1980,8 +1980,27 @@ def straznik(tool_name: str = "", args: Optional[Dict[str, Any]] = None, task_id
 
 # ------------------------------------------------------------------------------------------------ rejestracja
 
+def styl_lekki(**kwargs) -> Optional[str]:
+    """Hak `transform_llm_output` profilu trybu lekkiego (`jarvo-lekki`, mały model lokalny): ten sam styl odpowiedzi
+    co reszta floty (bez myślników i słowa „karta”), bez pamięci i przypomnień, które zjadłyby okno małego modelu."""
+    tekst = kwargs.get("response_text")
+    if not isinstance(tekst, str) or not tekst:
+        return None
+    try:
+        styl = _modul("jarvo_styl", "styl.py")
+        wynik = styl.bez_karty(styl.bez_myslnikow(tekst))
+    except Exception as e:
+        logger.warning("jarvo-wiedza: styl odpowiedzi trybu lekkiego niedostępny: %s", e)
+        return None
+    return wynik if wynik != tekst else None
+
+
 def register(ctx) -> None:
-    """Wołane przez plugins/memory (aktywacja `memory.provider`) i przez ogólnego menedżera wtyczek (`plugins.enabled`)."""
+    """Wołane przez plugins/memory (aktywacja `memory.provider`) i przez ogólnego menedżera wtyczek (`plugins.enabled`).
+    W profilu trybu lekkiego tylko styl odpowiedzi."""
+    if _profil(_hermes_home()) == "jarvo-lekki":
+        ctx.register_hook("transform_llm_output", styl_lekki)
+        return
     ctx.register_memory_provider(SkarbiecProvider())
     try:
         ctx.register_hook("kanban_task_completed", karta_zamknieta)

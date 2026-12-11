@@ -1552,6 +1552,17 @@ class Rejestr:
                                     blad_serwera_lokalnego("", dost, **self._lokalny_kontekst(p)) if czy_lokalny(dost)
                                     else blad_braku_logowania(dost, str(st_d.get("sposob") or "oauth"))))
                                 return
+                # 11.12: rozmowa wybrała model lokalny, którego serwer już nie ma (np. GGUF po przejściu na MLX):
+                # tura idzie na model, który serwer ma, a wybór rozmowy się poprawia (okno MODEL i stopka)
+                wybrany_m = str((model or {}).get("model") or "")
+                if (str((model or {}).get("provider") or "").strip().lower() == "local-ai" and wybrany_m
+                        and self.model_lokalny is not None):
+                    zast = await self._w_tle(self.model_lokalny, wybrany_m)
+                    if isinstance(zast, Mapping) and zast.get("model") and str(zast["model"]) != wybrany_m:
+                        model = {**(model or {}), "provider": "local-ai", "model": str(zast["model"])}
+                        p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model})
+                        if (p.get("rola") or "rozmowa") == "rozmowa":
+                            self.db.ustaw_model_czlonka(p["watek_id"], p["agent"], model)
                 # Decyzja trybu (lekki / pełny): tylko rozmowa z koordynatorem Jarvo (nie karty, specjaliści, nadzór)
                 watek = self.db.watek(p["watek_id"]) or {}
                 moze_lekki = (p["agent"] == "jarvo" and (p.get("rola") or "rozmowa") == "rozmowa"

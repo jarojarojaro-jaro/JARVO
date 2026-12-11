@@ -141,8 +141,9 @@ function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null, onLokalny = 
       return { g, lista, rodziny: posortowane };
     }).filter((s) => s.lista.length);
   }, [o, fraza]);
-  const niezalogowane = useMemo(() => o.grupy.filter((g) => g.zalogowany === false
-    && (!fraza || `${g.nazwa} ${g.slug}`.toLowerCase().includes(fraza))), [o, fraza]);
+  // niezalogowani dostawcy tylko wtedy, gdy na nim stoi ta rozmowa (11.12 właściciel: lista ma pokazywać to, co działa;
+  // logowanie i klucze są pod „Dodaj model”)
+  const niezalogowane = useMemo(() => o.grupy.filter((g) => g.zalogowany === false && g.biezacy), [o]);
   const przelacz = (slug) => setOtwarte((s) => { const n = new Set(s); n.has(slug) ? n.delete(slug) : n.add(slug); return n; });
   const idzDoModelu = () => { if (onZamknij) onZamknij(); Trasa.idz({ widok: "ustawienia", sekcja: "model" }); };
   const agentFloty = o.agent_floty !== false && o.zaplecze !== "omp";
@@ -206,7 +207,7 @@ function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null, onLokalny = 
     </div>
     ${onLokalny && html`<button type="button" class="j-wm-dodaj" data-lokalny="" onClick=${onLokalny}>
       <${Ikona} n="cpu" r=${14}/><span>${L("Zainstaluj model lokalny", "Install local model")}</span></button>`}
-    <button type="button" class="j-wm-dodaj" onClick=${() => (onDodaj ? onDodaj() : idzDoModelu())}>
+    <button type="button" class="j-wm-dodaj is-glowny" data-dodaj-model="" onClick=${() => (onDodaj ? onDodaj() : idzDoModelu())}>
       <${Ikona} n="plus" r=${14}/><span>${L("Dodaj model", "Add model")}</span></button></div>`;
 }
 

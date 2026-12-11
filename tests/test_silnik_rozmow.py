@@ -1112,7 +1112,7 @@ def test_wysylka_kieruje_na_podlaczony_model_lokalny_gdy_glowny_nie_zalogowany(s
     wyslane = []
     monkeypatch.setattr(rej, "dostawca_profilu", lambda _a: "openai-codex")
     monkeypatch.setattr(rej, "sprawdz_dostawce", lambda _a, d: {"dziala": d == "local-ai", "sposob": "oauth"})
-    monkeypatch.setattr(rej, "model_lokalny", lambda: {"provider": "local-ai", "model": "qwen3-4b"})
+    monkeypatch.setattr(rej, "model_lokalny", lambda _chciany="": {"provider": "local-ai", "model": "qwen3-4b"})
 
     async def fake_start(agent, *, cialo_, idem):
         wyslane.append({"agent": agent, "cialo": cialo_})

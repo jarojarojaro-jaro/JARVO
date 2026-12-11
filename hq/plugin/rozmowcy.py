@@ -42,12 +42,28 @@ TYLKO_DECYZJE = frozenset({"jarvo-patrol"})
 DECYZJA = re.compile(r"^[\s>*_-]*(?:do decyzji|decision needed)[*_]*\s*:[*_]*\s*(.+?)\s*$", re.I | re.M)
 
 
+_BLAD_KLASA = re.compile(r"^\s*(?:[\w.]+(?:Error|Exception)):\s*")
+_MODEL_MILCZY = re.compile(r"unresponsive|no response|timed? ?out|stale", re.I)
+
+
+def zdanie_bledu(rap: Mapping) -> str:
+    """Błąd rutyny jednym zdaniem zamiast śladu stosu Pythona (11.12 Mac właściciela: w rozmowie Jarva stał
+    „Traceback … cron/scheduler.py …”); pełny tekst zostaje w pliku raportu (`dane.plik`, „Szczegóły”)."""
+    linie = [x.strip() for x in str(rap.get("tekst") or "").splitlines() if x.strip()]
+    i = next((j for j in range(len(linie) - 1, -1, -1) if _BLAD_KLASA.match(linie[j])), len(linie) - 1)
+    ostatnia = _BLAD_KLASA.sub("", " ".join(linie[i:])) if linie else ""
+    nazwa = str(rap.get("nazwa") or "Rutyna")
+    if _MODEL_MILCZY.search(ostatnia):
+        return f"{nazwa}: nie zrobiłem jej, bo model nie odpowiadał. Spróbuję przy następnym terminie."
+    return f"{nazwa}: nie zrobiłem jej ({ostatnia[:160].rstrip('. ')})." if ostatnia else f"{nazwa}: nie zrobiłem jej."
+
+
 def do_rozmowy(rap: Mapping) -> str:
-    """Tekst raportu rutyny do wątku rozmówcy: cały raport, a przy rutynie z TYLKO_DECYZJE samo zdanie z linii
-    „Do decyzji:” (pusto, gdy jej nie ma albo raport to błąd rutyny: ten zostaje w Aktualizacjach)."""
+    """Tekst raportu rutyny do wątku rozmówcy: cały raport (błąd jednym zdaniem), a przy rutynie z TYLKO_DECYZJE samo
+    zdanie z linii „Do decyzji:” (pusto, gdy jej nie ma albo raport to błąd rutyny: ten zostaje w Aktualizacjach)."""
     tekst = str(rap.get("tekst") or "")
     if rap.get("rodzaj") not in TYLKO_DECYZJE:
-        return tekst
+        return zdanie_bledu(rap) if rap.get("blad") else tekst
     m = None if rap.get("blad") else DECYZJA.search(tekst)
     return m.group(1).strip() if m else ""
 

@@ -1309,7 +1309,7 @@ def test_mlx_sprawdz_odpowiedz_reasoning_i_samonaprawa(tmp_path, monkeypatch):
         srv.shutdown()
         srv.server_close()
 
-    # samonaprawa MLX w `<stan>/llama-server.json`: f16 -> --kv-bits 8 -> --kv-bits 4 -> prefill 1024 -> 512
+    # samonaprawa MLX w `<stan>/llama-server.json`: f16 -> --kv-bits 8 -> --kv-bits 4
     u = _uklad(tmp_path / "mlx_fix")
     py_mlx = tmp_path / "venv" / "bin" / "python"
     py_mlx.parent.mkdir(parents=True)
@@ -1327,10 +1327,7 @@ def test_mlx_sprawdz_odpowiedz_reasoning_i_samonaprawa(tmp_path, monkeypatch):
     assert "--metrics" not in z1["argv"] and "-fit" not in z1["argv"] and "--log-file" not in z1["argv"]
     z2 = LI.obniz_kandydata_w_stanie(u, powod="Insufficient Memory", wymus=True)
     assert z2 is not None and z2["kv"] == "q4_0" and "4" in z2["argv"]
-    z3 = LI.obniz_kandydata_w_stanie(u, powod="Insufficient Memory", wymus=True)
-    assert z3 is not None and "--prefill-step-size" in z3["argv"] and "1024" in z3["argv"]
-    z4 = LI.obniz_kandydata_w_stanie(u, powod="Insufficient Memory", wymus=True)
-    assert z4 is not None and "512" in z4["argv"]
+    # krok czytania jest już najmniejszy (256, jarvo/mlx_serwer.py), więc po q4 przy oknie minimalnym nic lżejszego
     assert LI.obniz_kandydata_w_stanie(u, powod="Insufficient Memory", wymus=True) is None
 
     # przygotuj_usluge dla MLX daje HF_HOME Jarva i HF_HUB_OFFLINE=1

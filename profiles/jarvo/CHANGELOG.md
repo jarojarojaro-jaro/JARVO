@@ -1,6 +1,10 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Okno wyboru modelu pokazuje tylko modele, które działają; logowanie do innych dostawców jest pod wyraźnym przyciskiem „Dodaj model”, a GitHub Copilot nie udaje zalogowanego przy nieważnym tokenie GitHub CLI.
+- Model na Twoim komputerze ma w oknie wyboru czytelną nazwę, a rozmowa ze starym modelem lokalnym, którego serwer już nie ma, idzie na model z serwera.
+- Czytanie rozmowy przez model MLX widać płynnie: postęp co ok. 3 s i licznik rosnący między meldunkami.
+- Tryb lekki pisze bez myślników, a nieudana rutyna zostawia w rozmowie jedno zdanie zamiast śladu błędu Pythona.
 - Rozmowa przewija się na dół, gdy przychodzi Twoja wiadomość z innego urządzenia albo z API, także gdy stała przy „Nowe od tąd”.
 - „Rozmawiaj z tym modelem” w Ustawieniach otwiera nową rozmowę z tym modelem, a nie pierwsze spotkanie.
 - Model lokalny: Stop przerywa czytanie MLX także pod nadzorcą, dostawca `custom:local-ai` liczy się jako lokalny, brak pamięci karty na Vulkanie jest rozpoznawany, a aktualizacja nie kasuje ustawień z samonaprawy MLX.

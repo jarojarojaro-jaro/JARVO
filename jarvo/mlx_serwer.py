@@ -80,9 +80,21 @@ def podmien_uwage_mlx(base_mod: Any = None, mx_mod: Any = None) -> Callable[...,
     return szybkie
 
 
+# Krok czytania promptu: `mlx_lm server` melduje postęp („Prompt processing progress: a/b”) po każdym kroku, a REACTOR
+# i pasek w rozmowie pokazują tylko te meldunki. 11.12 na M1 (Nanbeige 4.3 3B, 4096 tokenów): 91,4 t/s przy kroku 2048
+# i 512, 90,5 przy 256, więc 256 daje meldunek co ok. 3 s zamiast co 25 s bez straty tempa (i mniej pamięci szczytowej).
+KROK_PREFILLU = 256
+
+
+def argv_z_krokiem(argv: list[str]) -> list[str]:
+    """`argv` serwera z domyślnym krokiem czytania; jawny `--prefill-step-size` (samonaprawa) wygrywa."""
+    return argv if "--prefill-step-size" in argv else [*argv, "--prefill-step-size", str(KROK_PREFILLU)]
+
+
 def main() -> None:
     """Podmienia skwantowaną uwagę na ścieżkę fused przy prefillu i uruchamia `mlx_lm.server.main()`."""
     podmien_uwage_mlx()
+    sys.argv = argv_z_krokiem(sys.argv)
     import mlx_lm.server  # type: ignore[import-not-found]
 
     mlx_lm.server.main()

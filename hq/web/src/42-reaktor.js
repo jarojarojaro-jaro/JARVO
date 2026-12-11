@@ -315,8 +315,11 @@ function ReaktorBok({ model = "", watek = "" }) {
       ${m.faza === "laduje" && html`<p class="j-r-uwaga">${d.lokalny
         ? L("Serwer modelu wczytuje wagi do pamięci…", "The model server is loading weights into memory…")
         : L("llama-swap wczytuje model do VRAM…", "llama-swap is loading the model into VRAM…")}</p>`}
-      ${m.faza === "inny" && html`<p class="j-r-uwaga">${m.zaladowany ? L(`Teraz w VRAM: ${m.zaladowany}. `, `In VRAM now: ${m.zaladowany}. `) : ""}${
-        L("llama-swap przełączy na wybrany model przy następnej wiadomości.", "llama-swap switches to the chosen model with the next message.")}</p>`}
+      ${m.faza === "inny" && html`<p class="j-r-uwaga">${d.lokalny
+        ? L(`Serwer na tym komputerze ma ${m.zaladowany || "inny model"}; następna wiadomość pójdzie na niego.`,
+          `The server on this computer runs ${m.zaladowany || "another model"}; the next message goes to it.`)
+        : `${m.zaladowany ? L(`Teraz w VRAM: ${m.zaladowany}. `, `In VRAM now: ${m.zaladowany}. `) : ""}${
+          L("llama-swap przełączy na wybrany model przy następnej wiadomości.", "llama-swap switches to the chosen model with the next message.")}`}</p>`}
       <div class="j-r-duza"><b><${RPlynna} key=${fl} v=${duza} n=${dzies}/></b><span>${jednostka}</span>
         ${fl === "decode" && llm.n_gen != null && html`<em>${rLiczba(llm.n_gen)} tok</em>`}</div>
       <${RTempa} tp=${tp} kolor=${kolLlm}/>

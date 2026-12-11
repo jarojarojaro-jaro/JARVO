@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import local_ai, manifest, modele, pobieracz, przenosne, sciezki, srodowisko, venvy
+from .mlx_serwer import KROK_PREFILLU as KROK_PREFILLU_MLX
 from .sciezki import Uklad
 
 PORT = 8080
@@ -3234,7 +3235,7 @@ def nastepny_lzejszy_kandydat_mlx(
     stan = stan or {}
     akt_kv = kv_z_argv_mlx(argv)
     akt_okno = max(int(stan.get("kontekst") or KONTEKST_MIN), KONTEKST_MIN)
-    akt_step = _prefill_step_z_argv(argv, 2048)
+    akt_step = _prefill_step_z_argv(argv, KROK_PREFILLU_MLX)      # bez flagi: domyślny krok jarvo/mlx_serwer.py
 
     if akt_kv == "f16":
         return {"kontekst": akt_okno, "kv": "q8_0", "flagi": ["--prompt-cache-size", "1", "--kv-bits", "8"]}

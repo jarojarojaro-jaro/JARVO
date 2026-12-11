@@ -181,3 +181,14 @@ def test_patrol_w_aktualizacjach_do_rozmowy_tylko_decyzja(swiat):
         ({"nazwa": "Patrol floty"}, "Czy film może mieć muzykę z biblioteki YouTube? Bez tego montaż stoi.")]
     assert rc.do_rozmowy({"rodzaj": "jarvo-patrol", "tekst": "Do decyzji: x", "blad": True}) == ""
     assert rc.do_rozmowy({"rodzaj": "jarvo-daily-brief", "tekst": "☀️ Brief"}) == "☀️ Brief"
+
+
+def test_blad_rutyny_jednym_zdaniem_bez_sladu_stosu():
+    """11.12 Mac właściciela: w rozmowie Jarva stał ślad stosu z cron/scheduler.py; teraz jedno zdanie."""
+    slad = ("Traceback (most recent call last):\n  File \"/x/cron/scheduler.py\", line 2530, in run_job\n"
+            "    raise RuntimeError(...)\nRuntimeError: Provider has been unresponsive (no response received) for 5\n"
+            "consecutive stale attempts. Switch models or start a new session.")
+    t = rc.do_rozmowy({"rodzaj": "brief", "nazwa": "Poranny brief", "blad": True, "tekst": slad})
+    assert t == "Poranny brief: nie zrobiłem jej, bo model nie odpowiadał. Spróbuję przy następnym terminie."
+    inny = rc.do_rozmowy({"rodzaj": "brief", "nazwa": "Brief", "blad": True, "tekst": "ValueError: zły plik"})
+    assert inny == "Brief: nie zrobiłem jej (zły plik)." and "Traceback" not in t

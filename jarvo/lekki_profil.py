@@ -6,7 +6,8 @@ Profil lekki nie jest agentem floty (nie ma go w `fleet.yaml` ani na tablicy zad
 - krótki `SOUL.md` (ok. 120 tokenów);
 - zero zestawów narzędzi (`platform_toolsets.api_server: []`);
 - wyłączona pamięć, profil użytkownika, sonda środowiska, protokół bota i wytyczne narzędziowe;
-- brak `memory.provider` i brak `plugins.enabled` (wtyczka wiedzy i zgód nie ładują się w lekkiej sesji);
+- brak `memory.provider`; z wtyczek tylko `jarvo-wiedza` (dowiązana w `plugins/`), która w tym profilu rejestruje sam
+  styl odpowiedzi (bez myślników), bez pamięci, przypomnień i zgód;
 - `terminal.cwd` w katalogu profilu (brak `AGENTS.md`);
 - `providers.local-ai.extra_body` ogranicza długość odpowiedzi (`max_tokens: 1024`) i wyłącza myślenie
   (`chat_template_kwargs.enable_thinking: false`, `reasoning_budget: 0`), obok `agent.reasoning_effort: none`.
@@ -26,6 +27,7 @@ from . import local_ai, przenosne
 from .sciezki import Uklad
 
 PROFIL = "jarvo-lekki"
+WTYCZKA_STYLU = "jarvo-wiedza"
 WERSJA_SESJI = "v1"
 MAKS_TOKENOW_ODPOWIEDZI = 1024
 EXTRA_BODY: dict[str, Any] = {
@@ -124,6 +126,9 @@ def konfig_dict(u: Uklad, *, d_local_ai: dict | None = None,
         },
         "updates": {
             "check": False,
+        },
+        "plugins": {
+            "enabled": [WTYCZKA_STYLU],
         },
     }
 
@@ -250,4 +255,10 @@ def zapewnij(u: Uklad, *, d_local_ai: dict | None = None,
     zm |= _zapisz_jesli_inny(kat / "SOUL.md", SOUL)
     zm |= _zapisz_jesli_inny(kat / "config.yaml", konfig_yaml(u, d_local_ai=d, lista=lista))
     zm |= _zapewnij_env(u, kat, d)
+    wtyczka = u.dane / "plugins" / WTYCZKA_STYLU
+    if wtyczka.is_dir():
+        try:
+            zm |= przenosne.ustaw_dowiazanie(kat / "plugins" / WTYCZKA_STYLU, wtyczka)
+        except OSError:
+            pass          # system plików bez dowiązań: tryb lekki działa, tylko bez straży stylu
     return {"profil": PROFIL, "katalog": str(kat), "utworzony": utworzony, "zmieniony": zm}
