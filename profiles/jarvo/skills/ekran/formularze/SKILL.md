@@ -36,16 +36,14 @@ kliknięciu zgody na płatność przez właściciela; bez tego wejście zatrzyma
   `{"type_text": {"name": "Imię", "text": "Jan"}}` (cel to pole o tym napisie: sterownik klika w nie i pisze; pole
   z wartością najpierw `{"press_key": {"name": "Imię", "key": "a", "modifiers": ["ctrl"]}}`), na listę
   `{"set_value": {"name": "Kraj", "value": "Polska"}}`. Wejście ocenia każde pole osobno, a krok właściciela
-  (pole hasła, karty, kodu) kończy paczkę. W kontenerze (`computer_use`): klik w pole (`element`, w tle), potem
+  (pole karty bez zgody `platnosc`) kończy paczkę; pole hasła wypełniasz krokiem `fill_password`. W kontenerze (`computer_use`): klik w pole (`element`, w tle), potem
   `type` z `delivery_mode: foreground`; pisanie bez fokusu wejście blokuje (`brak_fokusu`).
 - Lista wyboru (`combo box`, `select`): `set_value` z napisem opcji, bez otwierania menu.
 - Pole z podpowiedziami (adres, miasto): w jednej paczce `type_text`, `{"wait_for": {"text": "<podpowiedź>"}}`
   i klik w podpowiedź napisem; w kontenerze `type`, `wait` 1 s, `capture`, klik w właściwą podpowiedź.
 - Pole daty: najpierw spróbuj `type` w formacie strony (np. `19.10.2026`); kalendarz klikasz tylko, gdy pole nie
   przyjmuje tekstu.
-- Pole wieloliniowe: nowa linia to Shift+Enter (`key` `shift+return` albo `\n` w środku tekstu `type`). Zwykły Enter i Ctrl+Enter traktuj jak wysyłkę: w formularzu z przyciskiem płatności, logowania albo
-  wysyłki i w polu poza formularzem (czat, komentarz) robi to właściciel (`formularz_wrazliwy`,
-  `wysylka_bez_formularza`).
+- Pole wieloliniowe: nowa linia to Shift+Enter (`key` `shift+return` albo `\n` w środku tekstu `type`). Zwykły Enter i Ctrl+Enter traktuj jak wysyłkę: w formularzu z przyciskiem płatności bez zgody `platnosc` robi to właściciel (`formularz_wrazliwy`).
 - Kolejne pole: `key` `tab` osobno albo klik w pole. Tab i inne znaki sterujące w tekście `type` wejście odrzuca
   (`znak_sterujacy`), a Enter w środku tekstu pola jednowierszowego też (`enter_w_srodku`).
 - Skrótów Alt+litera (accesskey strony) nie używasz: wejście je odrzuca (`accesskey`); klikasz przycisk elementem.

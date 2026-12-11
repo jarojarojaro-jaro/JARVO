@@ -171,7 +171,8 @@ def cel_dowiazania(link: Path) -> Path | None:
 def _usun_dowiazanie(p: Path) -> None:
     """Sam wpis dowiązania albo junction, bez wchodzenia do celu; brak wpisu to nic."""
     if jest_dowiazaniem(p):
-        (os.rmdir if WINDOWS and os.path.isdir(p) else os.unlink)(p)
+        sprawdz = getattr(os.path, "isjunction", None)
+        (os.rmdir if WINDOWS and (os.path.isdir(p) or bool(sprawdz and sprawdz(p))) else os.unlink)(p)
 
 
 def ustaw_dowiazanie(link: Path, cel: Path) -> bool:

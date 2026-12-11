@@ -26,6 +26,7 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -250,13 +251,19 @@ def _wykryj_nvidia(wykonaj: Callable[[list[str]], tuple[int, str]]) -> tuple[str
             vram_gb = float(cz[1]) / 1024.0
         except ValueError:
             continue
+        if not math.isfinite(vram_gb) or vram_gb <= 0:
+            continue
         ster = cz[2] if len(cz) >= 3 else ""
-        try:
-            wolne = vram_gb - min(float(cz[3]) / 1024.0, ZAJETE_MAKS_GB) if len(cz) >= 4 else 0.0
-        except ValueError:
-            wolne = 0.0
-        if najlepsza is None or vram_gb > najlepsza[1]:
-            najlepsza = (cz[0], vram_gb, ster, max(wolne, 0.0))
+        wolne = 0.0
+        if len(cz) >= 4:
+            try:
+                zajete_mb = float(cz[3])
+                if math.isfinite(zajete_mb) and zajete_mb >= 0:
+                    wolne = max(vram_gb - min(zajete_mb / 1024.0, ZAJETE_MAKS_GB), 0.0)
+            except ValueError:
+                pass
+        if najlepsza is None or (vram_gb, wolne) > (najlepsza[1], najlepsza[3]):
+            najlepsza = (cz[0], vram_gb, ster, wolne)
     return najlepsza
 
 
@@ -426,13 +433,14 @@ def wybierz_pakiety_llama(sprzet: Sprzet, narzedzia: dict) -> tuple[str, list[st
 def parametry_modelu(model_id: str, sprzet: Sprzet) -> list[str]:
     """Flagi uruchomienia `llama-server` dobrane do modelu i sprzętu. Qwen4 ma okno strojone ręcznie; pozostałym
     okno i pamięć KV dobiera `kandydaci_okna` po pobraniu pliku."""
+    vram = vram_dla_modelu(sprzet)
     if model_id == "qwen4-35b-a3b":
         if sprzet.gpu_typ == "apple":
             return ["-ngl", "99", "-c", "131072", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0",
                     "-b", "2048", "-ub", "1024", "-np", "1", "--jinja", "--cache-ram", "0",
                     "--temp", "1.0", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0"]
         # 12 GB VRAM (np. RTX 5070): --n-cpu-moe 20; 16 GB+: 10; 24 GB+: bez offloadu MoE na CPU
-        moe = "20" if sprzet.vram_gb < 15.5 else ("10" if sprzet.vram_gb < 23.0 else "0")
+        moe = "20" if vram < 15.5 else ("10" if vram < 23.0 else "0")
         args = ["-ot", "per_layer_token_embd=CPU", "-ngl", "99"]
         if moe != "0":
             args += ["--n-cpu-moe", moe]
@@ -441,11 +449,36 @@ def parametry_modelu(model_id: str, sprzet: Sprzet) -> list[str]:
                  "--temp", "1.0", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0"]
         return args
     if model_id == "qwen3-8b":
-        return ["-ngl", "99", "-fa", "on", "-np", "1", "--jinja",
+        if sprzet.gpu_typ == "apple":
+            ngl = "99"
+        elif sprzet.gpu_typ != "brak" and sprzet.vram_gb >= 1.0:
+            rozm_gib = int(KATALOG_MODELI["qwen3-8b"]["rozmiar"]) / (1024 ** 3)
+            if rozm_gib <= vram * 0.90:
+                ngl = "99"
+            else:
+                warstwy = int((KATALOG_MODELI["qwen3-8b"].get("meta") or {}).get("warstwy") or 36)
+                udzial = max(0.0, min(0.95, (vram * 0.75) / max(rozm_gib, 0.1)))
+                ngl = "0" if udzial < 0.08 else str(max(1, round(udzial * warstwy)))
+        else:
+            ngl = "0"
+        return ["-ngl", ngl, "-fa", "on", "-np", "1", "--jinja",
                 "--temp", "0.6", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0"]
     # qwen3-4b i qwen3-1-7b (mała karta albo CPU)
-    prog_vram = 2.0 if model_id == "qwen3-1-7b" else 3.5
-    ngl = "99" if (sprzet.gpu_typ != "brak" and sprzet.vram_gb >= prog_vram) else "0"
+    if sprzet.gpu_typ == "apple":
+        ngl = "99"
+    elif sprzet.gpu_typ != "brak" and sprzet.vram_gb >= 1.0:
+        wpis = KATALOG_MODELI.get(model_id) or {}
+        rozm_gib = int(wpis.get("rozmiar") or 0) / (1024 ** 3)
+        if rozm_gib > 0 and rozm_gib <= vram * 0.90:
+            ngl = "99"
+        elif rozm_gib > 0 and vram >= 2.0:
+            warstwy = int((wpis.get("meta") or {}).get("warstwy") or 36)
+            udzial = max(0.0, min(0.95, (vram * 0.75) / max(rozm_gib, 0.1)))
+            ngl = "0" if udzial < 0.08 else str(max(1, round(udzial * warstwy)))
+        else:
+            ngl = "0"
+    else:
+        ngl = "0"
     return ["-ngl", ngl, "-fa", "on", "-np", "1", "--jinja",
             "--temp", "0.6", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0"]
 
@@ -489,7 +522,7 @@ def dobierz_model(sprzet: Sprzet, wymuszony: str = "") -> str | None:
     elif sprzet.gpu_typ != "brak":
         if sprzet.vram_gb >= 11.0 and sprzet.ram_gb >= 30.0:
             return "qwen4-35b-a3b"
-        if sprzet.vram_gb >= 5.5 and sprzet.ram_gb >= 11.0:
+        if vram_dla_modelu(sprzet) >= 5.5 and sprzet.ram_gb >= 11.0:
             kolejnosc = ("qwen3-8b", "qwen3-4b", "qwen3-1-7b")
         else:
             kolejnosc = ("qwen3-4b", "qwen3-1-7b")

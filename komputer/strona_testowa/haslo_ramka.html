@@ -1,0 +1,8 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Ramka hasła</title>
+<style>body{font:16px sans-serif;margin:12px}label{display:block;margin:6px 0}</style></head><body>
+<form onsubmit="const v=this.haslo.value; document.getElementById('stan').textContent = v ? 'Wpisano' : 'Puste'; parent.postMessage({typ:'haslo_ok', dlugosc:v.length}, '*'); return false">
+<label>Hasło w ramce <input name="haslo" type="password" autocomplete="new-password"></label>
+<button type="submit">Zatwierdź w ramce</button>
+</form>
+<p id="stan"></p>
+</body></html>

@@ -1341,3 +1341,141 @@ def test_jarvo_komputer_hasla_pokazuje_wlascicielowi_konta_z_sejfu(tmp_path):
     kod, tekst = _cli(["hasla", "https://www.elevenlabs.io/sign-up"], tmp_path)
     assert kod == 0 and "hasło: Ab3!xyz" in tekst
     assert _cli(["hasla", "inna.pl"], tmp_path)[0] == 1
+
+
+def test_jarvo_komputer_hasla_subdomeny_porty_i_uszkodzony_wpis(tmp_path, capsys):
+    """`jarvo komputer hasla` znajduje subdomeny w obie strony, obsługuje porty/parametry w URL i zgłasza
+    nieczytelny wpis sejfu."""
+    sejf = tmp_path / "dane" / "jarvo" / "konfig" / "hasla"
+    sejf.mkdir(parents=True)
+    (sejf / "x.com.json").write_text(json.dumps({"haslo": "Tajne1!a", "login": "a@x.com",
+                                                 "utworzono": "2026-12-11 21:00"}), encoding="utf-8")
+    (sejf / "accounts.firma.pl.json").write_text(json.dumps({"haslo": "Firma2@b", "login": "b@firma.pl",
+                                                             "utworzono": "2026-12-11 21:05"}), encoding="utf-8")
+    (sejf / "zepsuta.pl.json").write_text("{zepsuty json", encoding="utf-8")
+
+    kod, tekst = _cli(["hasla", "https://accounts.x.com:443/login?next=/home"], tmp_path)
+    assert kod == 0 and "Tajne1!a" in tekst
+    kod, tekst = _cli(["hasla", "firma.pl"], tmp_path)
+    assert kod == 0 and "Firma2@b" in tekst
+    capsys.readouterr()
+    kod, _ = _cli(["hasla", "zepsuta.pl"], tmp_path)
+    assert kod == 1 and "nieczytelny" in capsys.readouterr().err
+    kod, tekst = _cli(["hasla"], tmp_path)
+    assert kod == 0 and "Tajne1!a" not in tekst and "Firma2@b" not in tekst
+
+
+def test_obudz_wyscig_dwoch_wywolan_naraz_i_wszystkie_stany(tmp_path, monkeypatch):
+    """Dwa zadania naraz wołają `obudz`: blokada `obudz.lock` uruchamia `jarvo komputer on` dokładnie raz,
+    a drugie zadanie po zwolnieniu blokady widzi działający Komputer i wraca True. Testuje też stany:
+    nigdy niewłączany, uśpiony, wyłączony przez właściciela, brak Chrome i nieczytelne ustawienia."""
+    import importlib.util
+    import subprocess as sp
+    from types import SimpleNamespace
+    spec = importlib.util.spec_from_file_location("jarvo_cua_test_wyscig", BRAMKA)
+    cua = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cua)
+
+    stan = tmp_path / "stan" / "komputer"
+    stan.mkdir(parents=True)
+    ust = stan / "ustawienia.json"
+
+    uruchomienia = []
+    dostepny = [False]
+
+    def fake_run(cmd, **kw):
+        uruchomienia.append(cmd)
+        time.sleep(0.15)
+        ust.write_text(json.dumps({"wlaczony": True, "okno": True}), encoding="utf-8")
+        dostepny[0] = True
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(cua, "komputer_dostepny", lambda: dostepny[0])
+    monkeypatch.setattr(sp, "run", fake_run)
+
+    # 1. Świeża instalacja (brak ustawienia.json) + dwa równoległe wywołania `obudz`
+    bariera = threading.Barrier(2)
+    wyniki: list[bool] = []
+
+    def wywolaj():
+        bariera.wait()
+        wyniki.append(cua.obudz(str(tmp_path)))
+
+    t1, t2 = threading.Thread(target=wywolaj), threading.Thread(target=wywolaj)
+    t1.start(); t2.start(); t1.join(); t2.join()
+    assert wyniki == [True, True]
+    assert len(uruchomienia) == 1, f"powinno wystartować raz, poszło {len(uruchomienia)}"
+
+    # 2. Uśpiony (`off --uspij`): budzi
+    dostepny[0] = False
+    uruchomienia.clear()
+    ust.write_text(json.dumps({"wlaczony": False, "uspiony": True}), encoding="utf-8")
+    assert cua.obudz(str(tmp_path)) is True and len(uruchomienia) == 1
+
+    # 3. Wyłączony przez właściciela (`wlaczony: false` bez `uspiony`): NIE budzi
+    dostepny[0] = False
+    uruchomienia.clear()
+    ust.write_text(json.dumps({"wlaczony": False}), encoding="utf-8")
+    assert cua.obudz(str(tmp_path)) is False and uruchomienia == []
+
+    # 4. Nieczytelne ustawienia.json: NIE budzi
+    ust.write_text("{nie-json", encoding="utf-8")
+    assert cua.obudz(str(tmp_path)) is False and uruchomienia == []
+
+    # 5. Brak Chrome (podproces zwraca kod 1): obudz zwraca False
+    ust.unlink()
+    monkeypatch.setattr(sp, "run", lambda cmd, **kw: SimpleNamespace(returncode=1))
+    assert cua.obudz(str(tmp_path)) is False
+
+
+def test_wtyczka_stan_budzi_komputer_i_zwraca_powod_braku(tmp_path, monkeypatch):
+    """Wtyczka `komputer` akcja=stan na świeżej instalacji woła `_obudz` i po udanym budzeniu zwraca dziala=True;
+    przy braku Chrome albo wyłączeniu zwraca powód z bramki."""
+    m = _wtyczka()
+    monkeypatch.setenv("JARVO_ROOT", str(tmp_path))
+    monkeypatch.delenv("JARVO_KOMPUTER_GNIAZDO", raising=False)
+    wywolania = [0]
+
+    def fake_ster(pol, czas=5.0):
+        wywolania[0] += 1
+        if wywolania[0] == 1:
+            return {"ok": False, "dziala": False, "blad": m.WYLACZONY}
+        return {"ok": True, "wstrzymane": False, "sesje": 0, "atspi": True}
+
+    monkeypatch.setattr(m, "_ster", fake_ster)
+    monkeypatch.setattr(m, "_obudz", lambda: "")
+    odp = json.loads(m.obsluz({"akcja": "stan"}))
+    assert odp["ok"] is True and odp["dziala"] is True and wywolania[0] == 2
+
+    # Gdy _obudz zwraca powód (np. brak Chrome), stan przekazuje go agentowi
+    monkeypatch.setattr(m, "_ster", lambda pol, czas=5.0: {"ok": False, "dziala": False, "blad": m.WYLACZONY})
+    monkeypatch.setattr(m, "_obudz", lambda: "Zainstaluj Google Chrome")
+    odp2 = json.loads(m.obsluz({"akcja": "stan"}))
+    assert odp2["ok"] is False and "Google Chrome" in odp2["blad"]
+
+
+def test_domyslne_okno_na_kazdym_systemie_i_test_type(monkeypatch, tmp_path):
+    """Domyślne okno na Windows, macOS i Linuksie (z DISPLAY/WAYLAND_DISPLAY vs bez pulpitu / białe znaki)
+    oraz flaga `--test-type` obecna wyłącznie w trybie okna."""
+    from jarvo import sciezki
+    # Windows i macOS: zawsze okno nawet przy pustym otoczeniu
+    for win, mac in ((True, False), (False, True)):
+        monkeypatch.setattr(sciezki, "WINDOWS", win)
+        monkeypatch.setattr(sciezki, "MACOS", mac)
+        monkeypatch.setattr(sciezki, "LINUX", False)
+        assert jk.ma_pulpit({}) is True
+    # Linux: okno tylko z niepustym DISPLAY albo WAYLAND_DISPLAY
+    monkeypatch.setattr(sciezki, "WINDOWS", False)
+    monkeypatch.setattr(sciezki, "MACOS", False)
+    monkeypatch.setattr(sciezki, "LINUX", True)
+    assert jk.ma_pulpit({}) is False
+    assert jk.ma_pulpit({"DISPLAY": "   ", "WAYLAND_DISPLAY": ""}) is False
+    assert jk.ma_pulpit({"DISPLAY": ":0"}) is True
+    assert jk.ma_pulpit({"WAYLAND_DISPLAY": "wayland-0"}) is True
+
+    # Flaga --test-type tylko w trybie okna (chowa pasek ostrzeżenia o AutomationControlled)
+    from komputer import przegladarka
+    f_okno = przegladarka.flagi(profil=tmp_path / "p", port_proxy=12345, okno=True)
+    f_tlo = przegladarka.flagi(profil=tmp_path / "p", port_proxy=12345, okno=False)
+    assert "--test-type" in f_okno and "--headless=new" not in f_okno
+    assert "--test-type" not in f_tlo and "--headless=new" in f_tlo

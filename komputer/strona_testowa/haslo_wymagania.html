@@ -1,0 +1,14 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Rejestracja z wymaganiami hasła Jarvo</title>
+<style>body{font:16px sans-serif;margin:24px}label{display:block;margin:8px 0}</style></head><body>
+<h1>Rejestracja (12 do 16 znaków, wszystkie grupy)</h1>
+<form id="f" onsubmit="
+  const p = this.haslo.value, p2 = this.powtorz.value;
+  const ok = p.length >= 12 && p.length <= 16 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /[0-9]/.test(p) && /[^A-Za-z0-9]/.test(p) && p === p2;
+  document.getElementById('wynik').textContent = ok ? 'Wymagania spełnione (' + p.length + ')' : 'Odrzucono (' + p.length + ')';
+  return false">
+<label>Hasło <input name="haslo" type="password" autocomplete="new-password" minlength="12" maxlength="16" required></label>
+<label>Powtórz hasło <input name="powtorz" type="password" autocomplete="new-password" minlength="12" maxlength="16" required></label>
+<button type="submit">Zarejestruj</button>
+</form>
+<p id="wynik"></p>
+</body></html>

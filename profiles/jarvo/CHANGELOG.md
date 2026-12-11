@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Hasła kont w Komputerze: jedno hasło dla całej witryny (także subdomeny logowania), hasło dopasowane do wymagań formularza, formularz zmiany hasła zostaje dla Ciebie, a dwa zadania naraz nie tworzą dwóch haseł.
 - Okno przeglądarki Jarva nie pokazuje już paska ostrzeżenia o fladze startowej nad stronami.
 - Model lokalny na karcie NVIDIA, która wyświetla pulpit, dobiera kwantyzację, warstwy i okno do pamięci, którą pulpit i przeglądarki zostawiają wolną.
 - Jarvo zakłada konta w Komputerze sam: hasło każdego nowego konta generuje i wpisuje Komputer, agent go nie widzi, a Ty odczytasz je poleceniem `jarvo komputer hasla <domena>`.

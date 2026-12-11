@@ -1,0 +1,14 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Rejestracja wielokrokowa Jarvo</title>
+<style>body{font:16px sans-serif;margin:24px}label{display:block;margin:8px 0}.ukryty{display:none}</style></head><body>
+<h1>Załóż konto (krok po kroku)</h1>
+<form id="krok1" onsubmit="document.getElementById('krok1').className='ukryty'; document.getElementById('krok2').className=''; return false">
+<label>E-mail <input name="email" type="email" autocomplete="email" required></label>
+<button type="submit">Dalej</button>
+</form>
+<form id="krok2" class="ukryty" onsubmit="document.getElementById('wynik').textContent = (this.haslo.value && this.haslo.value === this.powtorz.value) ? 'Konto wielokrokowe założone' : 'Błąd hasła'; return false">
+<label>Nowe hasło <input name="haslo" type="password" autocomplete="new-password"></label>
+<label>Powtórz hasło <input name="powtorz" type="password" autocomplete="new-password"></label>
+<button type="submit">Utwórz konto</button>
+</form>
+<p id="wynik"></p>
+</body></html>

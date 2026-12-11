@@ -392,9 +392,12 @@ def _obudz() -> str:
     cmd = os.environ.get("HERMES_CUA_DRIVER_CMD", "").strip()
     if not cmd:
         return WYLACZONY
+    kw: Dict[str, Any] = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace",
+                          "timeout": 200, "stdin": subprocess.DEVNULL, "check": False}
+    if os.name == "nt":
+        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        r = subprocess.run([cmd, "obudz"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=200, stdin=subprocess.DEVNULL, check=False)
+        r = subprocess.run([cmd, "obudz"], **kw)
     except (OSError, subprocess.SubprocessError) as e:
         return f"{WYLACZONY} ({type(e).__name__})"
     return "" if r.returncode == 0 else " ".join(r.stderr.strip().splitlines()[-3:]) or WYLACZONY

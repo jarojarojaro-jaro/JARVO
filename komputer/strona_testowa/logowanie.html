@@ -1,0 +1,10 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Logowanie testowe Jarvo</title>
+<style>body{font:16px sans-serif;margin:24px}label{display:block;margin:8px 0}</style></head><body>
+<h1>Zaloguj się</h1>
+<form onsubmit="document.getElementById('wynik').textContent = this.haslo.value ? 'Zalogowano (' + this.haslo.value.length + ')' : 'Brak hasła'; return false">
+<label>E-mail <input name="email" type="email" autocomplete="username" value="student@uczelnia.pl"></label>
+<label>Hasło <input name="haslo" type="password" autocomplete="current-password" autofocus></label>
+<button type="submit">Sign in</button>
+</form>
+<p id="wynik"></p>
+</body></html>

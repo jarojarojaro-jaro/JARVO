@@ -540,6 +540,7 @@ popleft
 posix_spawn
 press_sequentially
 print_help
+process_time
 pstdev
 ptp
 put

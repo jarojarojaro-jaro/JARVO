@@ -1,0 +1,12 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Logowanie w ramce Jarvo</title>
+<style>body{font:16px sans-serif;margin:24px}iframe{border:1px solid #888;display:block;margin:8px 0}</style></head><body>
+<h1>Zaloguj się przez ramkę</h1>
+<iframe title="Formularz hasła z innej domeny" src="https://jarvo-platnosci.test/haslo_ramka.html" width="460" height="220"></iframe>
+<p id="wynik"></p>
+<script>
+window.addEventListener('message', ev => {
+  if (ev.data && ev.data.typ === 'haslo_ok') {
+    document.getElementById('wynik').textContent = 'Ramka przyjęła hasło (' + ev.data.dlugosc + ' znaków)';
+  }
+});
+</script></body></html>

@@ -1763,3 +1763,124 @@ def test_gtx_1650_z_pulpitem_bierze_q4_cale_na_karte(monkeypatch):
     zajety = LI.wykryj_sprzet(system="windows", arch="x64",               # nasz llama-server już stoi na karcie
                               wykonaj=lambda _c: (0, "NVIDIA GeForce GTX 1650, 4096, 581.42, 3900\n"))
     assert round(zajety.vram_wolne_gb, 1) == 2.5
+
+
+def test_dobor_vram_typowe_karty_nvidia_i_mac_m1(monkeypatch):
+    """Dobór modelu, warstw (-ngl) i okna (>= 65 536) dla typowych kart NVIDIA (GTX 1650 4 GB, RTX 3060 6 GB
+    i 12 GB, RTX 4090 24 GB) oraz Apple M1 8 GB i 16 GB: model w całości na GPU, gdy się da, bez OOM."""
+    gib = 1024 ** 3
+    qwen3_4b_meta = LI.KATALOG_MODELI["qwen3-4b"]["meta"]
+    qwen3_4b_rozm = LI.KATALOG_MODELI["qwen3-4b"]["rozmiar"]
+    qwen3_8b_meta = LI.KATALOG_MODELI["qwen3-8b"]["meta"]
+    qwen3_8b_rozm = LI.KATALOG_MODELI["qwen3-8b"]["rozmiar"]
+
+    # 1. GTX 1650 4 GB z pulpitem (0,8 GB zajęte -> 3,2 GB wolne), 16 GB RAM
+    monkeypatch.setattr(LI, "_ram_gb", lambda _s: 16.0)
+    gtx = LI.wykryj_sprzet(system="windows", arch="x64",
+                           wykonaj=lambda _c: (0, "NVIDIA GeForce GTX 1650, 4096, 581.42, 814\n"))
+    assert LI.dobierz_model(gtx) == "qwen3-4b"
+    assert LI.parametry_modelu("qwen3-4b", gtx)[:2] == ["-ngl", "99"]
+    k_gtx = LI.kandydaci_okna(qwen3_4b_meta, qwen3_4b_rozm, gtx)
+    assert k_gtx[0]["miesci_sie"] and k_gtx[0]["kontekst"] >= LI.KONTEKST_MIN and "-nkvo" in k_gtx[0]["flagi"]
+
+    # 2. RTX 3060 6 GB bez zajętej pamięci -> Qwen3 8B w całości na GPU + KV w RAM
+    rtx6_czysty = LI.wykryj_sprzet(system="linux", arch="x64",
+                                   wykonaj=lambda _c: (0, "NVIDIA GeForce RTX 3060 Laptop GPU, 6144, 572.60, 0\n"))
+    assert rtx6_czysty.vram_gb == 6.0 and rtx6_czysty.vram_wolne_gb == 6.0
+    assert LI.dobierz_model(rtx6_czysty) == "qwen3-8b"
+    assert LI.parametry_modelu("qwen3-8b", rtx6_czysty)[:2] == ["-ngl", "99"]
+    k_rtx6_cz = LI.kandydaci_okna(qwen3_8b_meta, qwen3_8b_rozm, rtx6_czysty)
+    assert k_rtx6_cz[0]["miesci_sie"] and k_rtx6_cz[0]["kontekst"] >= LI.KONTEKST_MIN and "-nkvo" in k_rtx6_cz[0]["flagi"]
+
+    # 3. RTX 3060 6 GB z pulpitem Windows (0,9 GB zajęte -> 5,1 GB wolne): qwen3-8b nie wchodzi cały na kartę,
+    #    więc dobór bierze qwen3-4b cały na kartę; a przy wymuszonym qwen3-8b daje częściowy -ngl zamiast -ngl 99 OOM
+    rtx6_pulpit = LI.wykryj_sprzet(system="windows", arch="x64",
+                                   wykonaj=lambda _c: (0, "NVIDIA GeForce RTX 3060 Laptop GPU, 6144, 572.60, 922\n"))
+    assert round(rtx6_pulpit.vram_wolne_gb, 1) == 5.1
+    assert LI.dobierz_model(rtx6_pulpit) == "qwen3-4b"
+    assert LI.parametry_modelu("qwen3-4b", rtx6_pulpit)[:2] == ["-ngl", "99"]
+    p_8b = LI.parametry_modelu("qwen3-8b", rtx6_pulpit)
+    ngl_8b = int(p_8b[p_8b.index("-ngl") + 1])
+    assert 1 <= ngl_8b < 36, f"wymuszony 8B na 5.1 GB wolnego powinien mieć częściowe -ngl, nie {ngl_8b}"
+
+    # 4. RTX 3060 12 GB (16 GB RAM, 1 GB pulpit -> 11 GB wolne): Qwen3 8B cały na GPU i okno >= 65 536 na GPU
+    rtx12 = LI.wykryj_sprzet(system="windows", arch="x64",
+                             wykonaj=lambda _c: (0, "NVIDIA GeForce RTX 3060, 12288, 572.60, 1024\n"))
+    assert rtx12.vram_gb == 12.0 and rtx12.vram_wolne_gb == 11.0
+    assert LI.dobierz_model(rtx12) == "qwen3-8b"
+    assert LI.parametry_modelu("qwen3-8b", rtx12)[:2] == ["-ngl", "99"]
+    k_rtx12 = LI.kandydaci_okna(qwen3_8b_meta, qwen3_8b_rozm, rtx12)
+    assert k_rtx12[0]["miesci_sie"] and k_rtx12[0]["kontekst"] >= LI.KONTEKST_MIN and "-nkvo" not in k_rtx12[0]["flagi"]
+
+    # 5. RTX 4090 24 GB (32 GB RAM): bez zajętej pamięci Qwen4 35B cały na GPU (bez --n-cpu-moe);
+    #    z pulpitem 1,2 GB (22,8 GB wolne) daje bezpieczne --n-cpu-moe 10; model 14B Q4 (8,5 GiB) cały na karcie
+    monkeypatch.setattr(LI, "_ram_gb", lambda _s: 32.0)
+    rtx4090_cz = LI.wykryj_sprzet(system="linux", arch="x64",
+                                  wykonaj=lambda _c: (0, "NVIDIA GeForce RTX 4090, 24576, 572.60, 0\n"))
+    assert LI.dobierz_model(rtx4090_cz) == "qwen4-35b-a3b"
+    assert "--n-cpu-moe" not in LI.parametry_modelu("qwen4-35b-a3b", rtx4090_cz)
+    rtx4090_pulp = LI.wykryj_sprzet(system="windows", arch="x64",
+                                    wykonaj=lambda _c: (0, "NVIDIA GeForce RTX 4090, 24576, 572.60, 1229\n"))
+    p_4090 = LI.parametry_modelu("qwen4-35b-a3b", rtx4090_pulp)
+    assert "--n-cpu-moe" in p_4090 and p_4090[p_4090.index("--n-cpu-moe") + 1] == "10"
+    assert LI.parametry_ogolne(int(8.5 * gib), rtx4090_pulp)[0][:2] == ["-ngl", "99"]
+    k_4090 = LI.kandydaci_okna(qwen3_8b_meta, int(8.5 * gib), rtx4090_pulp)
+    assert k_4090[0]["miesci_sie"] and k_4090[0]["kontekst"] >= LI.KONTEKST_MIN and "-nkvo" not in k_4090[0]["flagi"]
+
+    # 6. Mac M1 8 GB i 16 GB: model na GPU (-ngl 99), okno >= 65 536 i mieści się w limicie Metal
+    monkeypatch.setattr(LI, "_ram_gb", lambda _s: 8.0)
+    m1_8 = LI.wykryj_sprzet(system="macos", arch="arm64", wykonaj=lambda _c: (0, "0\n"))
+    mod_m1_8 = LI.dobierz_model(m1_8)
+    assert mod_m1_8 == "qwen3-1-7b"
+    assert LI.parametry_modelu(mod_m1_8, m1_8)[:2] == ["-ngl", "99"]
+    k_m1_8 = LI.kandydaci_okna(LI.KATALOG_MODELI[mod_m1_8]["meta"], LI.KATALOG_MODELI[mod_m1_8]["rozmiar"], m1_8)
+    assert k_m1_8[0]["miesci_sie"] and k_m1_8[0]["kontekst"] >= LI.KONTEKST_MIN
+
+    monkeypatch.setattr(LI, "_ram_gb", lambda _s: 16.0)
+    m1_16 = LI.wykryj_sprzet(system="macos", arch="arm64", wykonaj=lambda _c: (0, "0\n"))
+    mod_m1_16 = LI.dobierz_model(m1_16)
+    assert mod_m1_16 == "qwen3-8b"
+    assert LI.parametry_modelu(mod_m1_16, m1_16)[:2] == ["-ngl", "99"]
+    k_m1_16 = LI.kandydaci_okna(LI.KATALOG_MODELI[mod_m1_16]["meta"], LI.KATALOG_MODELI[mod_m1_16]["rozmiar"], m1_16)
+    assert k_m1_16[0]["miesci_sie"] and k_m1_16[0]["kontekst"] >= LI.KONTEKST_MIN
+
+
+def test_wykryj_nvidia_brzegowe_na_brak_kolumny_i_kilka_kart(monkeypatch):
+    """nvidia-smi z [N/A], bez memory.used, z NaN/ujemną liczbą, zerem zajętej pamięci i kilkoma kartami."""
+    monkeypatch.setattr(LI, "_ram_gb", lambda _s: 32.0)
+
+    # [N/A] w memory.used -> vram_wolne_gb = 0, vram_dla_modelu wraca do pełnego vram_gb
+    s_na = LI.wykryj_sprzet(system="linux", arch="x64",
+                            wykonaj=lambda _c: (0, "NVIDIA GeForce RTX 3060, 12288, 572.60, [N/A]\n"))
+    assert s_na.vram_gb == 12.0 and s_na.vram_wolne_gb == 0.0 and LI.vram_dla_modelu(s_na) == 12.0
+    assert "vram_wolne_gb" not in s_na.slownik()
+
+    # Brak kolumny memory.used (3 kolumny)
+    s_3 = LI.wykryj_sprzet(system="linux", arch="x64",
+                           wykonaj=lambda _c: (0, "NVIDIA GeForce RTX 3060, 12288, 572.60\n"))
+    assert s_3.vram_gb == 12.0 and s_3.vram_wolne_gb == 0.0 and LI.vram_dla_modelu(s_3) == 12.0
+
+    # NaN / ujemna memory.used nie psują obliczeń
+    s_nan = LI.wykryj_sprzet(system="linux", arch="x64",
+                             wykonaj=lambda _c: (0, "NVIDIA GeForce RTX 3060, 12288, 572.60, NaN\n"))
+    assert s_nan.vram_wolne_gb == 0.0 and LI.vram_dla_modelu(s_nan) == 12.0
+    s_neg = LI.wykryj_sprzet(system="linux", arch="x64",
+                             wykonaj=lambda _c: (0, "NVIDIA GeForce RTX 3060, 12288, 572.60, -500\n"))
+    assert s_neg.vram_wolne_gb == 0.0 and LI.vram_dla_modelu(s_neg) == 12.0
+
+    # Kilka różnych kart: wygrywa największy VRAM
+    s_multi = LI.wykryj_sprzet(
+        system="linux", arch="x64",
+        wykonaj=lambda _c: (0, "NVIDIA GeForce GTX 1650, 4096, 572.60, 800\n"
+                               "NVIDIA GeForce RTX 4090, 24576, 572.60, 512\n"),
+    )
+    assert s_multi.gpu_nazwa == "NVIDIA GeForce RTX 4090" and s_multi.vram_gb == 24.0
+    assert round(s_multi.vram_wolne_gb, 1) == 23.5
+
+    # Dwie jednakowe karty: wygrywa ta z większą wolną pamięcią
+    s_dwie = LI.wykryj_sprzet(
+        system="linux", arch="x64",
+        wykonaj=lambda _c: (0, "NVIDIA GeForce RTX 3060, 12288, 572.60, 1229\n"
+                               "NVIDIA GeForce RTX 3060, 12288, 572.60, 0\n"),
+    )
+    assert s_dwie.vram_gb == 12.0 and s_dwie.vram_wolne_gb == 12.0

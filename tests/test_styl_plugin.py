@@ -75,3 +75,159 @@ def test_czuwanie_na_linuksie_nic_nie_robi():
     c = m.Czuwanie(system="linux")
     c.start(api_request_id="a")
     assert not c.trzyma and c._proc is None and c._watek is None
+
+
+def test_czuwanie_kilka_zapytan_blad_anonimowe_i_straznik(monkeypatch):
+    """Kilka zapytań naraz (z id i bez id), api_request_error zwalnia tylko zakończone zapytanie,
+    a zgubione zapytanie zwalnia blokadę po NAJDLUZEJ_S także przy stop() i bez kolejnych zapytań."""
+    m = _czuwanie_mod()
+    teraz = [0.0]
+    c = m.Czuwanie(system="darwin", zegar=lambda: teraz[0])
+    stany = []
+    monkeypatch.setattr(c, "_mac", lambda: stany.append(c.trzyma))
+    monkeypatch.setattr(m, "PO_ZAPYTANIU_S", 0.05)
+
+    # Dwa zapytania z id: błąd jednego (api_request_error -> stop) nie zwalnia blokady
+    c.start(api_request_id="r1")
+    c.start(api_request_id="r2")
+    c.stop(api_request_id="r1")       # api_request_error wywołuje tę samą metodę stop
+    assert c.trzyma and c._zwolnienie is None
+    c.stop(api_request_id="r2")
+    assert c._zwolnienie is not None
+    c.zwolnij()
+    assert not c.trzyma and stany == [True, False]
+
+    # Dwa równoległe zapytania bez api_request_id nie znoszą się wzajemnie
+    c.start()
+    c.start(api_request_id=None)
+    c.stop()
+    assert c.trzyma and c._zwolnienie is None
+    c.stop(api_request_id="")
+    c.zwolnij()
+    assert not c.trzyma
+
+    # Zgubione zapytanie przy stop() innego (po upływie NAJDLUZEJ_S): stop() przycina wygasłe i planuje zwolnienie
+    c.start(api_request_id="zgubione")
+    teraz[0] = 100.0
+    c.start(api_request_id="ok")
+    teraz[0] = m.NAJDLUZEJ_S + 10.0
+    c.stop(api_request_id="ok")
+    assert c._zwolnienie is not None
+    c.zwolnij()
+    assert not c.trzyma
+
+    # Jedno zgubione zapytanie bez żadnego kolejnego wywołania: strażnik _pilnuj_limit zwalnia blokadę
+    c.start(api_request_id="samotne")
+    assert c.trzyma and c._straznik is not None
+    teraz[0] += m.NAJDLUZEJ_S + 1.0
+    c._pilnuj_limit()
+    assert not c.trzyma and c._straznik is None
+
+
+def test_czuwanie_padniety_caffeinate_i_brak_binarki(monkeypatch):
+    """Proces caffeinate, który padł w trakcie pracy, wraca przy kolejnym start(); brak /usr/bin/caffeinate
+    nie rzuca wyjątku, zostawia trzyma=False i nie planuje timera."""
+    m = _czuwanie_mod()
+    c = m.Czuwanie(system="darwin")
+
+    utworzone = []
+
+    class AtrapaProc:
+        def __init__(self):
+            self.kod = None
+            self.terminated = False
+            self.killed = False
+            utworzone.append(self)
+
+        def poll(self):
+            return self.kod
+
+        def terminate(self):
+            self.terminated = True
+            self.kod = -15
+
+        def wait(self, timeout=None):
+            return self.kod
+
+        def kill(self):
+            self.killed = True
+            self.kod = -9
+
+    monkeypatch.setattr(m.subprocess, "Popen", lambda argv, **kw: AtrapaProc())
+    c.start(api_request_id="a")
+    assert c.trzyma and len(utworzone) == 1
+    assert c._proc is utworzone[0]
+
+    # Proces caffeinate padł (np. zabity z zewnątrz) podczas trwającej sesji
+    utworzone[0].kod = 1
+    c.start(api_request_id="b")
+    assert c.trzyma and len(utworzone) == 2 and c._proc is utworzone[1]
+
+    # Zakończenie obu zapytań zwalnia i zamyka drugi proces
+    c.stop(api_request_id="a")
+    c.stop(api_request_id="b")
+    c.zwolnij()
+    assert not c.trzyma and utworzone[1].terminated and c._proc is None
+
+    # Brak /usr/bin/caffeinate: bez wyjątku, trzyma=False, brak timera
+    c2 = m.Czuwanie(system="darwin")
+    monkeypatch.setattr(m.subprocess, "Popen",
+                        lambda argv, **kw: (_ for _ in ()).throw(FileNotFoundError("/usr/bin/caffeinate")))
+    c2.start(api_request_id="x")
+    assert not c2.trzyma and c2._proc is None and c2._straznik is None
+    c2.stop(api_request_id="x")
+    assert c2._zwolnienie is None
+
+
+def test_czuwanie_windows_watek_i_uszkodzony_junction(monkeypatch, tmp_path):
+    """Windows: wątek czuwania ustawia SetThreadExecutionState przez WinDLL (DWORD) i wznawia się po zatrzymaniu;
+    przenosne._usun_dowiazanie na Windows usuwa złamany junction przez os.rmdir zamiast os.unlink."""
+    import ctypes
+    import threading
+    import time
+    from jarvo import przenosne
+
+    m = _czuwanie_mod()
+    wywolania = []
+    zdarzenie = threading.Event()
+
+    class AtrapaFn:
+        argtypes = None
+        restype = None
+
+        def __call__(self, flaga):
+            wywolania.append(flaga)
+            zdarzenie.set()
+            return flaga
+
+    class AtrapaK32:
+        def __init__(self):
+            self.SetThreadExecutionState = AtrapaFn()
+
+    k32 = AtrapaK32()
+    monkeypatch.setattr(ctypes, "WinDLL", lambda nazwa, **kw: k32, raising=False)
+    monkeypatch.setattr(ctypes, "wintypes", type("W", (), {"DWORD": ctypes.c_uint32}), raising=False)
+
+    c = m.Czuwanie(system="win32")
+    c.start(api_request_id="w1")
+    assert zdarzenie.wait(2.0)
+    assert k32.SetThreadExecutionState.argtypes == [ctypes.c_uint32]
+    assert wywolania[-1] == (m._ES_CONTINUOUS | m._ES_SYSTEM_REQUIRED)
+    zdarzenie.clear()
+    c.stop(api_request_id="w1")
+    c.zwolnij()
+    assert zdarzenie.wait(2.0)
+    assert wywolania[-1] == m._ES_CONTINUOUS
+
+    # przenosne._usun_dowiazanie na Windows ze złamanym junctionem (isdir=False, isjunction=True) -> rmdir
+    usuniety = []
+    cel = tmp_path / "zlamany_junction"
+    with monkeypatch.context() as mp:
+        mp.setattr(przenosne, "WINDOWS", True)
+        mp.setattr(przenosne.os.path, "islink", lambda p: False)
+        mp.setattr(przenosne.os.path, "isjunction", lambda p: True, raising=False)
+        mp.setattr(przenosne.os.path, "isdir", lambda p: False)
+        mp.setattr(przenosne.os, "rmdir", lambda p: usuniety.append(("rmdir", str(p))))
+        mp.setattr(przenosne.os, "unlink", lambda p: usuniety.append(("unlink", str(p))))
+        przenosne._usun_dowiazanie(cel)
+    assert usuniety == [("rmdir", str(cel))]

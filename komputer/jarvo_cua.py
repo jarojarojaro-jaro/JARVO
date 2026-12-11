@@ -271,26 +271,45 @@ def pompuj_natywnie(root: str) -> int:
     return 0
 
 
+def _przenosne():
+    app = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if app not in sys.path:
+        sys.path.insert(0, app)
+    from jarvo import przenosne
+    return przenosne
+
+
 def obudz(root: str) -> bool:
     """Komputer uśpiony (`jarvo komputer off --uspij`, `uspiony` w ustawieniach) albo jeszcze nigdy nie włączany ani
     wyłączany (świeża instalacja: bez `wlaczony` w ustawieniach): `jarvo komputer on` z kodu tej wersji przy pierwszym
     użyciu przez agenta; wyjście polecenia idzie na stderr, bo stdout bramki to rozmowa MCP. Zwykłe `off` właściciela
-    (`wlaczony: false`) zostaje."""
+    (`wlaczony: false`) zostaje. Blokada pliku `obudz.lock` serializuje jednoczesne wywołania z dwóch zadań."""
     import subprocess
+    stan = _kanal().katalog_stanu(root)
+    przen = _przenosne()
     try:
-        ust = json.loads((_kanal().katalog_stanu(root) / "ustawienia.json").read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        ust = {}
-    except (OSError, ValueError):
+        zamek = przen.Zamek(stan / "obudz.lock", czekaj=True)
+    except OSError:
         return False
-    if not (isinstance(ust, dict) and (ust.get("uspiony") or "wlaczony" not in ust)):
-        return False
-    start = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "jarvo", "start.py")
-    try:
-        return subprocess.run([sys.executable, "-I", "-X", "utf8", start, "komputer", "on"], stdin=subprocess.DEVNULL,
-                              stdout=sys.stderr, stderr=sys.stderr, timeout=180).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+    with zamek:
+        if komputer_dostepny():
+            return True
+        try:
+            ust = json.loads(przen.czytaj_tekst(stan / "ustawienia.json"))
+        except FileNotFoundError:
+            ust = {}
+        except (OSError, ValueError):
+            return False
+        if not (isinstance(ust, dict) and (ust.get("uspiony") or "wlaczony" not in ust)):
+            return False
+        start = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "jarvo", "start.py")
+        kw = {"stdin": subprocess.DEVNULL, "stdout": sys.stderr, "stderr": sys.stderr, "timeout": 180}
+        if os.name == "nt":
+            kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            return subprocess.run([sys.executable, "-I", "-X", "utf8", start, "komputer", "on"], **kw).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
 
 
 def powod_braku() -> str:

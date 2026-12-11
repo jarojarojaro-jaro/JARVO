@@ -97,7 +97,15 @@ CZEKANIE_SIECI_MAKS = 8.0          # s: najdłużej po działaniu, które zmieni
 TYPY_SIECI = frozenset({"Fetch", "XHR", "Document"})   # żądania, na które czekamy (bez obrazów, skryptów, strumieni)
 NAZWA_KARTY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # wpis karty w sejfie: <sejf_kart>/<nazwa>.json
 # hasła kont zakładanych przez agenta (fill_password): <sejf_hasel>/<domena>.json, wartość nie wychodzi ze sterownika
-DOMENA_HASLA = re.compile(r"^[a-z0-9][a-z0-9.-]{0,252}$")
+DOMENA_HASLA = re.compile(r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$")
+_NAZWY_URZADZEN = frozenset({"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))})
+_DRUGI_POZIOM_DOMENY = frozenset({"co", "com", "org", "net", "gov", "edu", "ac", "info", "biz"})
+_WSPOLNE_HOSTINGI = frozenset({
+    "github.io", "gitlab.io", "pages.dev", "vercel.app", "netlify.app", "herokuapp.com", "appspot.com",
+    "onrender.com", "fly.dev", "web.app", "firebaseapp.com", "azurewebsites.net", "amazonaws.com",
+    "wordpress.com", "blogspot.com", "notion.site", "repl.co",
+})
+_STARE_HASLO = re.compile(r"\b(?:current|old|existing|previous)\b|obecne|stare|aktualne|dotychczasowe", re.I)
 ZNAKI_HASLA = ("abcdefghijkmnopqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "!#%+=?@_-")
 DLUGOSC_HASLA = 20
 ROLA_HASLA = "password text"                             # pole <input type=password> w drzewie dostępności
@@ -162,7 +170,7 @@ MAKS_TEKST_WLASCICIELA = 4000
 MAKS_PLIKOW = 10
 # strona testowa (usługa z --strona-testowa): dwie witryny, żeby ramka płatności była z innego procesu (OOPIF)
 DOMENA_TESTOWA = re.compile(r"^https://(?:(?:[a-z0-9-]+\.)*jarvo\.test|jarvo-platnosci\.test)(?::\d+)?/", re.I)
-WZORCE_TESTOWE = ("https://*.jarvo.test/*", "https://jarvo-platnosci.test/*")
+WZORCE_TESTOWE = ("https://*.jarvo.test/*", "https://jarvo.test/*", "https://jarvo-platnosci.test/*")
 SCHEMATY_ZAKAZANE = ("file:", "chrome:", "chrome-untrusted:", "devtools:", "view-source:", "chrome-extension:",
                      "chrome-search:", "edge:")
 INSTRUKCJE = ("Przeglądarka Jarva (Chromium) sterowana przez CDP: okno to karta przeglądarki, elementy z drzewa "
@@ -281,6 +289,31 @@ JS_WARTOSC = """function(v){
 }"""
 JS_WARTOSC_FOKUSU = """function(){ const e = this; return ('value' in e) ? String(e.value).slice(-400)
   : (e.isContentEditable ? String(e.innerText).slice(-400) : null); }"""
+JS_CECHY_HASLA = """function(){
+  const e = this, a = n => (e.getAttribute && e.getAttribute(n)) || '';
+  const ml = parseInt(a('maxlength'), 10), mnl = parseInt(a('minlength'), 10);
+  const s = getComputedStyle(e), r = e.getBoundingClientRect();
+  return {
+    autocomplete: a('autocomplete').toLowerCase(),
+    name: a('name'),
+    placeholder: a('placeholder'),
+    id: a('id'),
+    minlength: Number.isFinite(mnl) && mnl > 0 ? mnl : null,
+    maxlength: Number.isFinite(ml) && ml > 0 ? ml : null,
+    pattern: a('pattern') || '',
+    disabled: !!e.disabled,
+    readonly: !!e.readOnly,
+    widoczne: s.visibility !== 'hidden' && s.display !== 'none' && parseFloat(s.opacity || '1') > 0.05
+              && r.width > 1 && r.height > 1,
+  };
+}"""
+JS_PASUJE_WZORZEC = """function(v){
+  const p = this.getAttribute && this.getAttribute('pattern');
+  if (!p) return true;
+  try { return new RegExp('^(?:' + p + ')$', 'u').test(v); } catch (_) {
+    try { return new RegExp('^(?:' + p + ')$').test(v); } catch (_) { return true; }
+  }
+}"""
 JS_NA_SRODEK = "function(){ this.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'}); }"
 JS_ZASLONA = """function(){ const e = this.nodeType === 1 ? this : this.parentElement;
   return e ? {tag: (e.tagName || '').toLowerCase(), tekst: String(e.innerText || '').slice(0, 200)} : null; }"""
@@ -456,6 +489,7 @@ class Sterownik:
         # hasła kont, które agent zakłada albo na które się loguje (`<dane>/jarvo/konfig/hasla/<domena>.json`):
         # generuje i wpisuje je fill_password, agent ich nie widzi, właściciel czyta je `jarvo komputer hasla`
         self.sejf_hasel = Path(sejf_hasel) if sejf_hasel else None
+        self._sejf_hasel_lock = threading.Lock()
         self.w_tle = w_tle
         self.marka = marka                          # „Google Chrome” (Chrome stable) w markach nadpisania w tle
         self.strona_testowa = Path(strona_testowa) if strona_testowa else None
@@ -2645,84 +2679,264 @@ class Sterownik:
                  + (f"; na stronie nie znalazłem pola: {', '.join(brak)}" if brak else ""))
         return self._po_dzialaniu(okno, tekst, str(args.get("delivery_mode") or "background"))
 
-    def _haslo_z_sejfu(self, domena: str, login) -> tuple[str, bool]:
-        """Hasło konta w tej domenie z sejfu albo nowe (losowe, każda grupa znaków, zapisane przed wpisaniem, więc
-        konto nigdy nie powstaje z hasłem, którego nie ma w sejfie); (hasło, czy nowe)."""
-        plik = self.sejf_hasel / f"{domena}.json"
-        login = " ".join(str(login or "").split())[:200]
+    @staticmethod
+    def _domena_hasla(url: str) -> str | None:
+        """Bezpieczna nazwa domeny z adresu http(s) karty (bez ścieżek, '..' i nazw urządzeń Windows)."""
         try:
-            dane = json.loads(plik.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            dane = None
-        except (OSError, ValueError):
-            raise BladSterownika("haslo", f"wpis hasła dla {domena} w sejfie jest nieczytelny") from None
-        if isinstance(dane, dict) and isinstance(dane.get("haslo"), str) and dane["haslo"]:
-            if login and not dane.get("login"):
-                self._zapisz_haslo(plik, {**dane, "login": login})
-            return dane["haslo"], False
-        znaki = "".join(ZNAKI_HASLA)
-        haslo = [secrets.choice(g) for g in ZNAKI_HASLA]
-        haslo += [secrets.choice(znaki) for _ in range(DLUGOSC_HASLA - len(haslo))]
-        secrets.SystemRandom().shuffle(haslo)
-        haslo = "".join(haslo)
-        self._zapisz_haslo(plik, {"haslo": haslo, "login": login, "domena": domena,
-                                  "utworzono": time.strftime("%Y-%m-%d %H:%M")})
-        return haslo, True
+            p = urlsplit(str(url or ""))
+        except ValueError:
+            return None
+        if p.scheme.lower() not in ("http", "https"):
+            return None
+        domena = (p.hostname or "").lower().rstrip(".").removeprefix("www.")
+        if not domena or ".." in domena or domena in _NAZWY_URZADZEN or not DOMENA_HASLA.fullmatch(domena):
+            return None
+        return domena
 
     @staticmethod
-    def _zapisz_haslo(plik: Path, dane: dict) -> None:
-        plik.parent.mkdir(parents=True, exist_ok=True)
-        tymczasowy = plik.with_name(f".{plik.name}.{secrets.token_hex(4)}")
-        fd = os.open(tymczasowy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(dane, ensure_ascii=False) + "\n")
-        os.replace(tymczasowy, plik)
+    def _baza_domeny(domena: str) -> str | None:
+        """Domena rejestrowalna (accounts.x.com -> x.com; example.co.uk -> example.co.uk); None dla IP,
+        pojedynczej nazwy i wspólnych hostingów (github.io, vercel.app…), żeby różne strony nie dzieliły hasła."""
+        if "." not in domena or re.fullmatch(r"\d+(?:\.\d+){3}", domena):
+            return None
+        czlony = domena.split(".")
+        if len(czlony) == 2 and len(czlony[-1]) == 2 and czlony[-2] in _DRUGI_POZIOM_DOMENY:
+            return None
+        if len(czlony) >= 3 and len(czlony[-1]) == 2 and czlony[-2] in _DRUGI_POZIOM_DOMENY:
+            baza = ".".join(czlony[-3:])
+        else:
+            baza = ".".join(czlony[-2:])
+        return None if baza in _WSPOLNE_HOSTINGI else baza
 
-    def _pola_hasla(self, okno: Okno) -> list[tuple]:
-        """Pola hasła strony i jej ramek (nowe hasło i jego powtórzenie): (sesja, backendNodeId, ramka)."""
-        wszystkie, pelna, _ = self._elementy(okno, zasloniete=False)
+    def _plik_sejfu_hasel(self, domena: str) -> Path:
+        katalog = self.sejf_hasel.resolve()
+        plik = (self.sejf_hasel / f"{domena}.json").resolve()
+        if plik.parent != katalog:
+            raise BladSterownika("strona", "nieprawidłowa domena strony dla sejfu haseł")
+        return plik
+
+    @staticmethod
+    def _czytaj_wpis_hasla(plik: Path, domena: str) -> dict | None:
+        from jarvo import przenosne
+        try:
+            dane = json.loads(przenosne.czytaj_tekst(plik))
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            raise BladSterownika("haslo", f"wpis hasła dla {domena} w sejfie jest nieczytelny") from None
+        if not isinstance(dane, dict) or not isinstance(dane.get("haslo"), str) or not dane["haslo"]:
+            raise BladSterownika("haslo", f"wpis hasła dla {domena} w sejfie jest nieczytelny")
+        return dane
+
+    @staticmethod
+    def _generuj_haslo(dlugosc: int = DLUGOSC_HASLA, grupy: tuple[str, ...] = ZNAKI_HASLA) -> str:
+        dlugosc = max(len(grupy), min(64, int(dlugosc)))
+        znaki = "".join(grupy)
+        haslo = [secrets.choice(g) for g in grupy]
+        haslo += [secrets.choice(znaki) for _ in range(dlugosc - len(haslo))]
+        secrets.SystemRandom().shuffle(haslo)
+        return "".join(haslo)
+
+    def _haslo_z_sejfu(self, domena: str, login, *, dlugosc: int = DLUGOSC_HASLA,
+                       grupy: tuple[str, ...] = ZNAKI_HASLA) -> tuple[str, bool, str]:
+        """Hasło konta w tej domenie (albo pokrewnej subdomenie tej samej witryny) z sejfu albo nowe (losowe,
+        zapisane przed wpisaniem pod blokadą, więc dwa zadania naraz nie nadpiszą sobie hasła);
+        zwraca (hasło, czy nowe, klucz domeny w sejfie)."""
+        from jarvo import przenosne
+        login = " ".join(str(login or "").split())[:200]
+        with self._sejf_hasel_lock:
+            self.sejf_hasel.mkdir(parents=True, exist_ok=True)
+            try:
+                przenosne.chron(self.sejf_hasel, katalog=True)
+            except OSError:
+                pass
+            with przenosne.Zamek(self.sejf_hasel / ".hasla.lock", czekaj=True):
+                kandydaci = [domena]
+                baza = self._baza_domeny(domena)
+                if baza and domena != baza:
+                    czlony = domena.split(".")
+                    baza_n = len(baza.split("."))
+                    for i in range(1, len(czlony) - baza_n + 1):
+                        kandydaci.append(".".join(czlony[i:]))
+                for kand in kandydaci:
+                    plik = self._plik_sejfu_hasel(kand)
+                    dane = self._czytaj_wpis_hasla(plik, kand)
+                    if dane is not None:
+                        if login and not dane.get("login"):
+                            self._zapisz_haslo(plik, {**dane, "login": login}, kand)
+                        return dane["haslo"], False, kand
+                if baza:
+                    pasujace: list[tuple[str, Path, dict]] = []
+                    for p in sorted(self.sejf_hasel.glob("*.json")):
+                        stem = p.stem.lower()
+                        if stem == domena or self._baza_domeny(stem) != baza:
+                            continue
+                        dane = self._czytaj_wpis_hasla(p, stem)
+                        if dane is not None:
+                            pasujace.append((stem, p, dane))
+                    wybrany = None
+                    if len(pasujace) == 1:
+                        wybrany = pasujace[0]
+                    elif login and pasujace:
+                        z_loginem = [x for x in pasujace if str(x[2].get("login") or "").lower() == login.lower()]
+                        if len(z_loginem) == 1:
+                            wybrany = z_loginem[0]
+                    if wybrany is not None:
+                        kand, plik, dane = wybrany
+                        if login and not dane.get("login"):
+                            self._zapisz_haslo(plik, {**dane, "login": login}, kand)
+                        return dane["haslo"], False, kand
+                plik = self._plik_sejfu_hasel(domena)
+                haslo = self._generuj_haslo(dlugosc, grupy)
+                self._zapisz_haslo(plik, {"haslo": haslo, "login": login, "domena": domena,
+                                          "utworzono": time.strftime("%Y-%m-%d %H:%M")}, domena)
+                return haslo, True, domena
+
+    @staticmethod
+    def _zapisz_haslo(plik: Path, dane: dict, domena: str = "") -> None:
+        from jarvo import przenosne
+        try:
+            plik.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                przenosne.chron(plik.parent, katalog=True)
+            except OSError:
+                pass
+            przenosne.zapisz_atomowo(plik, json.dumps(dane, ensure_ascii=False) + "\n", tryb=0o600)
+            przenosne.chron(plik, katalog=False)
+        except OSError:
+            raise BladSterownika("sejf_hasel", f"nie udało się zapisać hasła dla {domena or plik.stem} w sejfie") from None
+
+    def _zbierz_pola_hasla(self, okno: Okno, zasloniete: bool) -> list[tuple[tuple, dict, dict]]:
+        wszystkie, pelna, _ = self._elementy(okno, zasloniete=zasloniete)
         pola = []
         for el in wszystkie:
             cel = pelna.get(el["element_index"])
-            if el.get("role") == ROLA_HASLA and cel and cel[0] not in ("dialog", "pasek") and cel[1] is not None:
-                pola.append(cel)
+            stany = set(el.get("states") or ())
+            if el.get("role") != ROLA_HASLA or not cel or cel[0] in ("dialog", "pasek") or cel[1] is None:
+                continue
+            if "disabled" in stany or "readonly" in stany:
+                continue
+            ramka_el = el.get("frame")
+            if isinstance(ramka_el, dict) and (ramka_el.get("w", 0) <= 1 or ramka_el.get("h", 0) <= 1):
+                continue
+            try:
+                cechy = self._js(cel[0], self._obiekt(okno, *cel), JS_CECHY_HASLA) or {}
+            except (cdp.BladCDP, BladSterownika):
+                cechy = {"widoczne": True}
+            if cechy.get("disabled") or cechy.get("readonly") or not cechy.get("widoczne", True):
+                continue
+            pola.append((cel, el, cechy))
         return pola
+
+    def _pola_hasla(self, okno: Okno) -> tuple[list[tuple[tuple, dict, dict]], bool]:
+        """Widoczne pola hasła strony i jej ramek (nowe hasło i jego powtórzenie): (lista (cel, el, cechy),
+        czy_wszystkie_przykryte). Najpierw nieprzykryte (np. okienko logowania nad stroną w tle); jeśli nie ma
+        żadnego nieprzykrytego, zwraca przykryte, żeby _dojedz zgłosiło `element_przesloniety` z zasłoną."""
+        pola = self._zbierz_pola_hasla(okno, zasloniete=True)
+        if pola:
+            return pola, False
+        przykryte = self._zbierz_pola_hasla(okno, zasloniete=False)
+        return przykryte, bool(przykryte)
+
+    def _wymagania_hasla(self, okno: Okno, pola: list[tuple[tuple, dict, dict]]) -> tuple[int, tuple[str, ...]]:
+        """Długość i grupy znaków nowego hasła zgodne z `minlength`, `maxlength` i `pattern` pól formularza."""
+        min_dl = max((int(c["minlength"]) for _, _, c in pola if c.get("minlength")), default=0)
+        max_dl = min((int(c["maxlength"]) for _, _, c in pola if c.get("maxlength")), default=0)
+        dlugosc = max(DLUGOSC_HASLA, min(min_dl, 64)) if min_dl > DLUGOSC_HASLA else DLUGOSC_HASLA
+        if 0 < max_dl < dlugosc:
+            dlugosc = max(max_dl, 4)
+        z_wzorcem = [(cel, c["pattern"]) for cel, _, c in pola if c.get("pattern")]
+        if not z_wzorcem:
+            return dlugosc, ZNAKI_HASLA
+        # próbka testowa z samych klas znaków (nigdy prawdziwe hasło): sprawdzamy, czy pattern przyjmuje znaki specjalne
+        kandydaci_grup = (
+            ZNAKI_HASLA,
+            (*ZNAKI_HASLA[:3], "!@#$%"),
+            ZNAKI_HASLA[:3],
+        )
+        for grupy in kandydaci_grup:
+            probka = "".join(g[0] for g in grupy)
+            probka = (probka * ((dlugosc // len(probka)) + 1))[:dlugosc]
+            pasuje = True
+            for cel, _ in z_wzorcem:
+                try:
+                    if not self._js(cel[0], self._obiekt(okno, *cel), JS_PASUJE_WZORZEC, probka):
+                        pasuje = False
+                        break
+                except (cdp.BladCDP, BladSterownika):
+                    pass
+            if pasuje:
+                return dlugosc, grupy
+        return dlugosc, ZNAKI_HASLA
 
     def fill_password(self, args: dict) -> dict:
         """Hasło konta w polach hasła strony (rejestracja: hasło i powtórzenie; logowanie: jedno pole): z sejfu dla
-        domeny tej karty, a bez wpisu nowe, losowe i zapisane w sejfie przed wpisaniem. Wpisywanie jak ręką (klik,
-        fokus sprawdzony, stara treść zastąpiona, znak po znaku); hasła nie ma w wyniku ani w dzienniku."""
+        domeny tej karty (albo pokrewnej subdomeny), a bez wpisu nowe, losowe i zapisane w sejfie przed wpisaniem.
+        Wpisywanie jak ręką (klik, fokus sprawdzony, stara treść zastąpiona, znak po znaku); hasła nie ma w wyniku
+        ani w dzienniku."""
         okno = self._okno_z(args)
         if okno.dialog:
             return _blad("cel", "strona czeka na okno JavaScript: najpierw OK albo Anuluj (zrób get_window_state)")
-        domena = (urlsplit(okno.url).hostname or "").lower().removeprefix("www.")
-        if not DOMENA_HASLA.match(domena):
+        domena = self._domena_hasla(okno.url)
+        if not domena:
             return _blad("strona", "fill_password działa na stronie z adresem http(s) (formularz logowania albo "
                                    "rejestracji)")
         if self.sejf_hasel is None:
             return _blad("sejf_hasel", "Komputer nie ma sejfu haseł; hasło wpisuje właściciel")
-        pola = self._pola_hasla(okno)
+        pola, przykryte = self._pola_hasla(okno)
         if not pola:
             return _blad("pola_hasla", "na stronie nie ma pola hasła (może jest w kolejnym kroku formularza albo pod "
                                        "przyciskiem „Hasło”); przejdź do niego i spróbuj znowu")
-        haslo, nowe = self._haslo_z_sejfu(domena, args.get("login"))
+        if len(pola) >= 2:
+            ma_stare = False
+            for _, el, cechy in pola:
+                auto = (str(cechy.get("autocomplete") or "").split() or [""])[-1]
+                napis = " ".join(str(x or "") for x in (el.get("label"), cechy.get("name"),
+                                                        cechy.get("placeholder"), cechy.get("id")))
+                if auto == "current-password" or _STARE_HASLO.search(napis):
+                    ma_stare = True
+                    break
+            if ma_stare or len(pola) >= 3:
+                return _blad("zmiana_hasla", "strona ma pole obecnego/starego hasła obok nowego (zmiana hasła); "
+                                             "fill_password służy do rejestracji i logowania, nie do zmiany hasła")
+        if przykryte:
+            # pole jest zasłonięte: sprawdź dojazd zanim wygenerujesz i zapiszesz nowe hasło w sejfie
+            pierwszy = pola[0][0]
+            self._dojedz(okno, pierwszy, *self._srodek(okno, *pierwszy))
+        dlugosc, grupy = self._wymagania_hasla(okno, pola)
+        haslo, nowe, domena_sejfu = self._haslo_z_sejfu(domena, args.get("login"), dlugosc=dlugosc, grupy=grupy)
         okno.pasek = None
         self._przed(okno)
-        for cel in pola:
+        potwierdzone = True
+        for cel, _, _ in pola:
             x, y = self._dojedz(okno, cel, *self._srodek(okno, *cel))
             self._mysz(okno, x, y)
             self._sprawdz_fokus_w(okno, cel)
             try:
                 self._js(cel[0], self._obiekt(okno, *cel), "function(){ if (this.select) this.select(); }")
+                self._klawisz(okno, "Backspace", [])
             except (cdp.BladCDP, BladSterownika):
                 pass
             for znak in haslo:
                 self._wejscie(okno, "Input.insertText", {"text": znak})
                 time.sleep(_LOS.uniform(0.01, 0.03))
-        tekst = (f"hasło do {domena} ({'nowe, wygenerowane i zapisane w sejfie' if nowe else 'z sejfu'}) wpisane "
+            try:
+                wartosc = self._js(cel[0], self._obiekt(okno, *cel), JS_WARTOSC_FOKUSU)
+                if wartosc != haslo:
+                    potwierdzone = False
+                wartosc = None
+            except (cdp.BladCDP, BladSterownika):
+                potwierdzone = False
+        tekst = (f"hasło do {domena_sejfu} ({'nowe, wygenerowane i zapisane w sejfie' if nowe else 'z sejfu'}) wpisane "
                  f"w {len(pola)} {'pole' if len(pola) == 1 else 'pola'} hasła; właściciel odczyta je poleceniem "
-                 f"`jarvo komputer hasla {domena}`")
-        return self._po_dzialaniu(okno, tekst, str(args.get("delivery_mode") or "background"))
+                 f"`jarvo komputer hasla {domena_sejfu}`")
+        wynik = self._po_dzialaniu(okno, tekst, str(args.get("delivery_mode") or "background"))
+        if potwierdzone and not wynik.get("isError"):
+            sc = wynik["structuredContent"]
+            if sc.get("effect") != "confirmed":
+                sc["message"] = wynik["content"][0]["text"] = f"{tekst}; wartość pola sprawdzona"
+            sc["effect"] = "confirmed"
+        return wynik
 
     def launch_app(self, args: dict, wl=None) -> dict:
         """Adresy w nowych kartach. Karta powstaje pusta, a adres dostaje (Page.navigate) dopiero po przygotowaniu

@@ -32,7 +32,9 @@ class Czuwanie:
         self._zegar = zegar
         self._lock = threading.Lock()
         self._zapytania: dict[str, float] = {}
+        self._anon: list[float] = []
         self._zwolnienie: Optional[threading.Timer] = None
+        self._straznik: Optional[threading.Timer] = None
         self._proc: Optional[subprocess.Popen] = None
         self._chce = False
         self._zmiana = threading.Event()
@@ -46,30 +48,86 @@ class Czuwanie:
     def trzyma(self) -> bool:
         return self._chce
 
+    def _przytnij(self, teraz: float) -> None:
+        for klucz in [k for k, t in self._zapytania.items() if teraz - t > NAJDLUZEJ_S]:
+            del self._zapytania[klucz]
+        if self._anon:
+            self._anon = [t for t in self._anon if teraz - t <= NAJDLUZEJ_S]
+
+    def _ma_zapytania(self) -> bool:
+        return bool(self._zapytania or self._anon)
+
+    def _anuluj_straznika(self) -> None:
+        if self._straznik is not None:
+            self._straznik.cancel()
+            self._straznik = None
+
+    def _ustaw_straznika(self, teraz: float) -> None:
+        """Zapytanie bez końca (zgubiony hak, bez późniejszych wywołań) zwalnia blokadę po NAJDLUZEJ_S."""
+        self._anuluj_straznika()
+        czasy = [*self._zapytania.values(), *self._anon]
+        if not czasy:
+            return
+        za = max(0.05, min(czasy) + NAJDLUZEJ_S - teraz)
+        self._straznik = threading.Timer(za, self._pilnuj_limit)
+        self._straznik.daemon = True
+        self._straznik.start()
+
+    def _pilnuj_limit(self) -> None:
+        with self._lock:
+            self._straznik = None
+            teraz = self._zegar()
+            self._przytnij(teraz)
+            if self._ma_zapytania():
+                self._ustaw_straznika(teraz)
+                return
+            if not self._chce:
+                return
+            if self._zwolnienie is not None:
+                self._zwolnienie.cancel()
+                self._zwolnienie = None
+            self._chce = False
+            self._ustaw()
+
     def start(self, api_request_id: Any = "", **_: Any) -> None:
         """Hak `pre_api_request`."""
         if not self.wspierane:
             return
         with self._lock:
             teraz = self._zegar()
-            for klucz in [k for k, t in self._zapytania.items() if teraz - t > NAJDLUZEJ_S]:
-                del self._zapytania[klucz]
-            self._zapytania[str(api_request_id)] = teraz
+            self._przytnij(teraz)
+            ident = "" if api_request_id is None else str(api_request_id)
+            if ident:
+                self._zapytania[ident] = teraz
+            else:
+                self._anon.append(teraz)
             if self._zwolnienie is not None:
                 self._zwolnienie.cancel()
                 self._zwolnienie = None
-            if not self._chce:
+            padl_mac = self._system == "darwin" and self._proc is not None and self._proc.poll() is not None
+            if not self._chce or padl_mac:
                 self._chce = True
-                self._ustaw()
+                if not self._ustaw():
+                    self._chce = False
+                    self._anuluj_straznika()
+                    return
+            self._ustaw_straznika(teraz)
 
     def stop(self, api_request_id: Any = "", **_: Any) -> None:
         """Hak `post_api_request` i `api_request_error`: zwolnienie `PO_ZAPYTANIU_S` po ostatnim zapytaniu."""
         if not self.wspierane:
             return
         with self._lock:
-            self._zapytania.pop(str(api_request_id), None)
-            if self._zapytania or not self._chce or self._zwolnienie is not None:
+            teraz = self._zegar()
+            self._przytnij(teraz)
+            ident = "" if api_request_id is None else str(api_request_id)
+            if ident:
+                self._zapytania.pop(ident, None)
+            elif self._anon:
+                self._anon.pop(0)
+            if self._ma_zapytania() or not self._chce or self._zwolnienie is not None:
                 return
+            self._anuluj_straznika()
             self._zwolnienie = threading.Timer(PO_ZAPYTANIU_S, self.zwolnij)
             self._zwolnienie.daemon = True
             self._zwolnienie.start()
@@ -77,19 +135,24 @@ class Czuwanie:
     def zwolnij(self) -> None:
         with self._lock:
             self._zwolnienie = None
-            if self._zapytania or not self._chce:
+            teraz = self._zegar()
+            self._przytnij(teraz)
+            if self._ma_zapytania() or not self._chce:
                 return
+            self._anuluj_straznika()
             self._chce = False
             self._ustaw()
 
-    def _ustaw(self) -> None:
+    def _ustaw(self) -> bool:
         try:
             if self._system == "darwin":
                 self._mac()
             else:
                 self._windows()
+            return True
         except Exception as e:                  # czuwanie nigdy nie zatrzymuje pracy agenta
             logger.warning("jarvo: blokada snu niedostępna: %s", e)
+            return False
 
     def _mac(self) -> None:
         if self._chce:
@@ -99,27 +162,45 @@ class Czuwanie:
                                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                               stderr=subprocess.DEVNULL)
         elif self._proc is not None:
-            self._proc.terminate()
-            try:
-                self._proc.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                self._proc.kill()
+            proc = self._proc
             self._proc = None
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=1)
+                    except (OSError, subprocess.SubprocessError):
+                        pass
+                except OSError:
+                    pass
 
     def _windows(self) -> None:
         # stan wykonania jest per wątek, a haki przychodzą z różnych wątków: trzyma go jeden stały wątek
-        if self._watek is None:
+        if self._watek is None or not self._watek.is_alive():
             self._watek = threading.Thread(target=self._watek_windows, name="jarvo-czuwanie", daemon=True)
             self._watek.start()
         self._zmiana.set()
 
     def _watek_windows(self) -> None:
-        import ctypes
-        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        try:
+            import ctypes
+            from ctypes import wintypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.SetThreadExecutionState.argtypes = [wintypes.DWORD]
+            kernel32.SetThreadExecutionState.restype = wintypes.DWORD
+        except Exception as e:
+            logger.warning("jarvo: blokada snu Windows niedostępna: %s", e)
+            return
         while True:
             self._zmiana.wait()
             self._zmiana.clear()
-            kernel32.SetThreadExecutionState(_ES_CONTINUOUS | (_ES_SYSTEM_REQUIRED if self._chce else 0))
+            try:
+                kernel32.SetThreadExecutionState(_ES_CONTINUOUS | (_ES_SYSTEM_REQUIRED if self._chce else 0))
+            except Exception as e:
+                logger.warning("jarvo: SetThreadExecutionState: %s", e)
 
 
 CZUWANIE = Czuwanie()

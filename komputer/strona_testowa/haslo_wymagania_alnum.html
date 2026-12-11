@@ -1,0 +1,13 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Rejestracja bez znaków specjalnych Jarvo</title>
+<style>body{font:16px sans-serif;margin:24px}label{display:block;margin:8px 0}</style></head><body>
+<h1>Rejestracja (tylko litery i cyfry, 10 do 14 znaków)</h1>
+<form id="f" onsubmit="
+  const p = this.haslo.value;
+  const ok = /^[A-Za-z0-9]{10,14}$/.test(p) && /[a-z]/.test(p) && /[A-Z]/.test(p) && /[0-9]/.test(p);
+  document.getElementById('wynik').textContent = ok ? 'Alfanumeryczne ok (' + p.length + ')' : 'Niedozwolone znaki';
+  return false">
+<label>Hasło <input name="haslo" type="password" autocomplete="new-password" minlength="10" maxlength="14" pattern="[A-Za-z0-9]{10,14}" required></label>
+<button type="submit">Utwórz</button>
+</form>
+<p id="wynik"></p>
+</body></html>

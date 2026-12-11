@@ -16,6 +16,8 @@
   karta NAZWA [--usun]  karta płatnicza w sejfie konfiguracji (`<dane>/jarvo/konfig/karty/NAZWA.json`, 0600): numer,
                         ważność i CVC wpisane bez echa; Komputer wpisuje ją w pola karty narzędziem fill_card (tylko po
                         zgodzie na płatność klikniętej przez właściciela w panelu), a agent zna samą nazwę wpisu
+  hasla [domena]        hasła kont, które Jarvo założył albo na które się logował krokiem fill_password (bez domeny
+                        lista, z domeną login i hasło z `<dane>/jarvo/konfig/hasla/<domena>.json`)
 Ekran w HQ (J10) rozmawia z usługą przez ten sam kanał `ster` z tokenem właściciela (klatka podglądu, przejmij,
 wejście właściciela, wznow), opis w komputer/wejscie_natywne.py.
 
@@ -231,7 +233,8 @@ def _czekaj_na_nadzorce(u: Uklad, ot: instalator.Otoczenie, czas: float) -> tupl
 def ma_pulpit(env: dict) -> bool:
     """Domyślne okno przy pierwszym `on` (także z bramki przy pierwszym użyciu przez agenta): Windows i macOS mają
     pulpit właściciela, więc przeglądarka Jarva jest na nim zwykłym oknem; Linux tylko ze zmiennymi pulpitu."""
-    return not sciezki.LINUX or bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+    return not sciezki.LINUX or bool(str(env.get("DISPLAY") or "").strip()
+                                     or str(env.get("WAYLAND_DISPLAY") or "").strip())
 
 
 def _ekran(env: dict) -> dict:
@@ -283,7 +286,8 @@ def _ogon_logu(u: Uklad, n: int = 12) -> str:
 def polecenie_on(u: Uklad, a, ot: instalator.Otoczenie) -> int:
     app = instalator.katalog_aplikacji(u)
     stan = dziala(u)
-    okno = a.okno if a.okno is not None else bool(ustawienia(u).get("okno", ma_pulpit(ot.env)))
+    ust_okno = ustawienia(u).get("okno")
+    okno = a.okno if a.okno is not None else (bool(ust_okno) if ust_okno is not None else ma_pulpit(ot.env))
     ekran = _ekran(ot.env) if okno else {}
     if stan:
         nakladka_bramki(u, app, instalator.python_jarva(u))
@@ -529,23 +533,44 @@ def polecenie_karta(u: Uklad, a, _ot) -> int:
     return 0
 
 
+def _domena_zapytania(tekst: str) -> str:
+    """Normalizacja domeny albo adresu z `jarvo komputer hasla <domena>` (bez schematu, portu, ścieżki i www.)."""
+    from urllib.parse import urlsplit
+    t = str(tekst or "").strip()
+    if not t:
+        return ""
+    host = (urlsplit(t if "://" in t else "https://" + t).hostname or "").lower().rstrip(".")
+    return host.removeprefix("www.")
+
+
 def polecenie_hasla(u: Uklad, a, _ot) -> int:
     """Hasła kont, które Komputer założył albo na które się logował (fill_password): bez domeny lista, z domeną
     login i hasło tej domeny (dla właściciela w jego terminalu; agent tego polecenia nie potrzebuje)."""
     sejf = u.jarvo_dane / "konfig" / "hasla"
     wpisy = []
+    uszkodzone = set()
     for plik in sorted(sejf.glob("*.json")) if sejf.is_dir() else []:
         try:
-            dane = json.loads(plik.read_text(encoding="utf-8"))
+            dane = json.loads(przenosne.czytaj_tekst(plik))
         except (OSError, ValueError):
+            uszkodzone.add(plik.stem.lower())
             continue
-        if isinstance(dane, dict) and dane.get("haslo"):
-            wpisy.append((plik.stem, dane))
+        if isinstance(dane, dict) and isinstance(dane.get("haslo"), str) and dane["haslo"]:
+            wpisy.append((plik.stem.lower(), dane))
+        else:
+            uszkodzone.add(plik.stem.lower())
     if a.domena:
-        domena = a.domena.lower().removeprefix("https://").removeprefix("http://").split("/")[0].removeprefix("www.")
-        trafione = [(d, w) for d, w in wpisy if d == domena or d.endswith("." + domena)]
+        domena = _domena_zapytania(a.domena)
+        if not domena:
+            print("Podaj poprawną domenę, np. jarvo komputer hasla elevenlabs.io", file=sys.stderr)
+            return 2
+        pasuje = lambda d: d == domena or d.endswith("." + domena) or domena.endswith("." + d)  # noqa: E731
+        trafione = [(d, w) for d, w in wpisy if pasuje(d)]
         if not trafione:
-            print(f"Brak hasła dla {domena} w sejfie Komputera.", file=sys.stderr)
+            if any(pasuje(d) for d in uszkodzone):
+                print(f"Wpis hasła dla {domena} w sejfie Komputera jest nieczytelny.", file=sys.stderr)
+            else:
+                print(f"Brak hasła dla {domena} w sejfie Komputera.", file=sys.stderr)
             return 1
         for d, w in trafione:
             print(f"{d}\n  login: {w.get('login') or '(nie zapisany)'}\n  hasło: {w['haslo']}")

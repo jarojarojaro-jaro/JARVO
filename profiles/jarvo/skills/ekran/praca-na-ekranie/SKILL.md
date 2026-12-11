@@ -52,7 +52,7 @@ Drugie `patrz` tylko wtedy, gdy paragon pokazał zmianę, którą musisz przeczy
 
 ## Kroki (`komputer` akcja `kroki`)
 - Do 20 kroków po kolei, w jednym wywołaniu: `click`, `double_click`, `right_click`, `type_text`, `press_key`,
-  `hotkey`, `set_value`, `scroll`, `navigate` i sam `wait_for`. Wejście ocenia **każdy** krok twardymi zasadami
+  `hotkey`, `set_value`, `scroll`, `navigate`, `fill_card`, `fill_password` i sam `wait_for`. Wejście ocenia **każdy** krok twardymi zasadami
   na stronie po poprzednim kroku, jak pojedyncze działanie.
 - Cel numerem: `{"click": {"element_index": 12}}` (numer z ostatniego `patrz` albo obserwacji; wtyczka dokłada
   migawkę sama). Cel napisem: `{"click": {"text": "Odrzuć wszystkie"}}`, przy pisaniu `{"type_text": {"name":

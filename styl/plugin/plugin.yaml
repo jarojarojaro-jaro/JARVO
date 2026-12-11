@@ -1,5 +1,5 @@
 name: jarvo-styl
 version: 0.1.0
-description: "Styl odpowiedzi profilu trybu lekkiego (jarvo-lekki): tekst do właściciela bez myślników i bez słowa „karta”, ta sama straż co w jarvo-wiedza, bez pamięci i przypomnień. Hak transform_llm_output."
+description: "Styl odpowiedzi i czuwanie profilu trybu lekkiego (jarvo-lekki): tekst do właściciela bez myślników i bez słowa „karta” (transform_llm_output) oraz blokada snu podczas zapytań do modelu (pre/post_api_request, api_request_error), bez pamięci i przypomnień."
 kind: standalone
 provides_hooks: [transform_llm_output, pre_api_request, post_api_request, api_request_error]

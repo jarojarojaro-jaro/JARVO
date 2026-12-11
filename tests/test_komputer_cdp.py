@@ -1084,8 +1084,257 @@ def test_haslo_nowego_konta_z_sejfu_bez_wlasciciela(przegl, wejscie, monkeypatch
         js(st, nr, "document.forms[0].haslo.value = 'stare'")
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_password": {}}]})
         assert "z sejfu" in json.dumps(w, ensure_ascii=False) and js(st, nr, "document.forms[0].haslo.value") == haslo
+        assert w["structuredContent"]["steps"][0]["effect"] == "confirmed"
     finally:
         k.zamknij()
+
+
+def test_fill_password_wielokrokowa_i_logowanie_po_rejestracji(przegl, wejscie, monkeypatch, tmp_path):
+    """Rejestracja wielokrokowa (najpierw e-mail, hasło dopiero na kroku 2) i ponowne logowanie tym samym hasłem
+    z sejfu; hasło nigdy nie pojawia się w wyniku, obserwacji, dzienniku ani metadanych podglądu."""
+    st, _, _ = przegl
+    sejf = tmp_path / "hasla"
+    monkeypatch.setattr(st, "sejf_hasel", sejf)
+    nr = otworz(st, "https://sklep.jarvo.test/rejestracja_kroki.html")
+    k = Mcp(wejscie)
+    try:
+        # Krok 1: pole hasła jest ukryte (display:none) -> brak pola hasła, sejf pusty
+        w0 = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_password": {"login": "jan@firma.pl"}}]})
+        assert w0["isError"] and w0["structuredContent"]["code"] == "pola_hasla", w0
+        assert not (sejf / "sklep.jarvo.test.json").exists()
+
+        # Przejście do kroku 2 i rejestracja z obserwacją po krokach
+        w = k.narzedzie("run_steps", {"window_id": nr, "observe": {"max_elements": 100}, "steps": [
+            {"type_text": {"name": "E-mail", "text": "jan@firma.pl"}},
+            {"click": {"text": "Dalej"}},
+            {"wait_for": {"text": "Nowe hasło", "timeout_ms": 5000}},
+            {"fill_password": {"login": "jan@firma.pl"}},
+            {"click": {"text": "Utwórz konto"}},
+        ]})
+        calosc = json.dumps(w, ensure_ascii=False)
+        assert not w["isError"], calosc
+        plik = sejf / "sklep.jarvo.test.json"
+        wpis = json.loads(plik.read_text(encoding="utf-8"))
+        haslo = wpis["haslo"]
+        if os.name != "nt":
+            assert (plik.stat().st_mode & 0o777) == 0o600
+            assert (sejf.stat().st_mode & 0o777) == 0o700
+        assert js(st, nr, "document.getElementById('wynik').textContent") == "Konto wielokrokowe założone"
+        assert haslo not in calosc
+        assert haslo not in json.dumps(list(wejscie.dziennik.ostatnie), ensure_ascii=False)
+        mig = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})
+        assert haslo not in json.dumps(mig, ensure_ascii=False)
+        klatka = st.podglad(czekaj=0.2)
+        if klatka:
+            assert haslo not in json.dumps({kk: vv for kk, vv in klatka.items() if kk != "dane"}, ensure_ascii=False)
+
+        # Logowanie na tej samej domenie (pole z autofocus): bierze to samo hasło z sejfu i daje effect=confirmed
+        nr_log = otworz(st, "https://sklep.jarvo.test/logowanie.html")
+        w_log = k.narzedzie("run_steps", {"window_id": nr_log, "steps": [
+            {"fill_password": {}},
+            {"click": {"text": "Sign in"}},
+        ]})
+        calosc_log = json.dumps(w_log, ensure_ascii=False)
+        assert not w_log["isError"], calosc_log
+        assert "z sejfu" in calosc_log and haslo not in calosc_log
+        assert w_log["structuredContent"]["steps"][0]["effect"] == "confirmed"
+        assert js(st, nr_log, "document.forms[0].haslo.value") == haslo
+        assert js(st, nr_log, "document.getElementById('wynik').textContent") == f"Zalogowano ({len(haslo)})"
+    finally:
+        k.zamknij()
+
+
+def test_fill_password_w_ramce_z_innej_domeny(przegl, wejscie, monkeypatch, tmp_path):
+    """Pole hasła w ramce OOPIF z innej domeny (jak widget auth): hasło zapisane pod domeną strony głównej
+    i wpisane w pole wewnątrz ramki, bez wycieku w wyniku ani dzienniku."""
+    st, _, _ = przegl
+    sejf = tmp_path / "hasla"
+    monkeypatch.setattr(st, "sejf_hasel", sejf)
+    nr = otworz(st, "https://sklep.jarvo.test/haslo_w_ramce.html")
+    k = Mcp(wejscie)
+    try:
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [
+            {"wait_for": {"text": "Hasło w ramce", "timeout_ms": 8000}},
+            {"fill_password": {"login": "ramka@uczelnia.pl"}},
+            {"click": {"text": "Zatwierdź w ramce"}},
+            {"wait_for": {"text": "Ramka przyjęła hasło", "timeout_ms": 5000}},
+        ]})
+        calosc = json.dumps(w, ensure_ascii=False)
+        assert not w["isError"], calosc
+        assert (sejf / "sklep.jarvo.test.json").is_file()
+        assert not (sejf / "jarvo-platnosci.test.json").exists()
+        haslo = json.loads((sejf / "sklep.jarvo.test.json").read_text(encoding="utf-8"))["haslo"]
+        assert haslo not in calosc and haslo not in json.dumps(list(wejscie.dziennik.ostatnie), ensure_ascii=False)
+        assert f"({len(haslo)} znaków)" in js(st, nr, "document.getElementById('wynik').textContent")
+    finally:
+        k.zamknij()
+
+
+def test_fill_password_ukryte_i_zasloniete_pole(przegl, wejscie, monkeypatch, tmp_path):
+    """Pole hasła zasłonięte banerem daje element_przesloniety bez zapisu do sejfu; po zamknięciu banera
+    fill_password wpisuje wyłącznie w widoczne pole, pomijając ukryte (display:none i 0x0 opacity:0)."""
+    st, _, _ = przegl
+    sejf = tmp_path / "hasla"
+    monkeypatch.setattr(st, "sejf_hasel", sejf)
+    nr = otworz(st, "https://sklep.jarvo.test/haslo_ukryte_zasloniete.html")
+    k = Mcp(wejscie)
+    try:
+        w_przed = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_password": {}}]})
+        assert w_przed["isError"] and w_przed["structuredContent"]["code"] == "element_przesloniety", w_przed
+        assert not (sejf / "sklep.jarvo.test.json").exists()
+
+        w_po = k.narzedzie("run_steps", {"window_id": nr, "steps": [
+            {"click": {"text": "Zamknij baner"}},
+            {"fill_password": {"login": "baner@firma.pl"}},
+            {"click": {"text": "Zaloguj"}},
+        ]})
+        calosc = json.dumps(w_po, ensure_ascii=False)
+        assert not w_po["isError"], calosc
+        assert "w 1 pole hasła" in calosc
+        haslo = json.loads((sejf / "sklep.jarvo.test.json").read_text(encoding="utf-8"))["haslo"]
+        assert haslo not in calosc
+        assert js(st, nr, "document.forms[0].widoczne.value") == haslo
+        assert js(st, nr, "document.forms[0].ukryte_css.value") == ""
+        assert js(st, nr, "document.forms[0].ukryte_zero.value") == ""
+        assert js(st, nr, "document.getElementById('wynik').textContent") == "Wpisano tylko widoczne"
+    finally:
+        k.zamknij()
+
+
+def test_fill_password_zmiana_hasla_odmawia_ze_starym_obok_nowego(przegl, wejscie, monkeypatch, tmp_path):
+    """Formularz zmiany hasła (obecne hasło obok nowego i powtórzenia): fill_password odmawia kodem zmiana_hasla,
+    nie wpisuje nic i nie rusza sejfu."""
+    st, _, _ = przegl
+    sejf = tmp_path / "hasla"
+    sejf.mkdir(parents=True)
+    istniejacy = {"haslo": "StareHaslo123!xyz987", "login": "jan@firma.pl", "domena": "sklep.jarvo.test"}
+    (sejf / "sklep.jarvo.test.json").write_text(json.dumps(istniejacy), encoding="utf-8")
+    monkeypatch.setattr(st, "sejf_hasel", sejf)
+    nr = otworz(st, "https://sklep.jarvo.test/zmiana_hasla.html")
+    k = Mcp(wejscie)
+    try:
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_password": {}}]})
+        assert w["isError"] and w["structuredContent"]["code"] == "zmiana_hasla", w
+        assert js(st, nr, "document.forms[0].stare.value") == ""
+        assert js(st, nr, "document.forms[0].nowe.value") == ""
+        assert js(st, nr, "document.forms[0].powtorz.value") == ""
+        assert json.loads((sejf / "sklep.jarvo.test.json").read_text(encoding="utf-8")) == istniejacy
+    finally:
+        k.zamknij()
+
+
+def test_fill_password_subdomeny_w_obie_strony(przegl, wejscie, monkeypatch, tmp_path):
+    """Subdomeny jednej witryny (accounts.jarvo.test, jarvo.test, app.jarvo.test) dzielą to samo hasło z sejfu
+    niezależnie od tego, czy rejestracja była na subdomenie, czy na domenie głównej."""
+    st, _, _ = przegl
+    k = Mcp(wejscie)
+    try:
+        # Kierunek 1: rejestracja na accounts.jarvo.test -> logowanie na jarvo.test i app.jarvo.test
+        sejf1 = tmp_path / "hasla1"
+        monkeypatch.setattr(st, "sejf_hasel", sejf1)
+        nr_reg = otworz(st, "https://accounts.jarvo.test/rejestracja.html")
+        w1 = k.narzedzie("run_steps", {"window_id": nr_reg, "steps": [
+            {"fill_password": {"login": "sub@firma.pl"}}, {"click": {"text": "Sign up"}}]})
+        assert not w1["isError"], w1
+        h1 = json.loads((sejf1 / "accounts.jarvo.test.json").read_text(encoding="utf-8"))["haslo"]
+
+        nr_apex = otworz(st, "https://jarvo.test/logowanie.html")
+        w2 = k.narzedzie("run_steps", {"window_id": nr_apex, "steps": [{"fill_password": {}}]})
+        assert not w2["isError"] and "z sejfu" in json.dumps(w2, ensure_ascii=False), w2
+        assert js(st, nr_apex, "document.forms[0].haslo.value") == h1
+
+        nr_app = otworz(st, "https://app.jarvo.test/logowanie.html")
+        w3 = k.narzedzie("run_steps", {"window_id": nr_app, "steps": [{"fill_password": {}}]})
+        assert not w3["isError"] and "z sejfu" in json.dumps(w3, ensure_ascii=False), w3
+        assert js(st, nr_app, "document.forms[0].haslo.value") == h1
+
+        # Kierunek 2: rejestracja na jarvo.test -> logowanie na accounts.jarvo.test
+        sejf2 = tmp_path / "hasla2"
+        monkeypatch.setattr(st, "sejf_hasel", sejf2)
+        nr_reg2 = otworz(st, "https://jarvo.test/rejestracja.html")
+        w4 = k.narzedzie("run_steps", {"window_id": nr_reg2, "steps": [{"fill_password": {"login": "a@b.pl"}}]})
+        assert not w4["isError"], w4
+        h2 = json.loads((sejf2 / "jarvo.test.json").read_text(encoding="utf-8"))["haslo"]
+
+        nr_sub = otworz(st, "https://accounts.jarvo.test/logowanie.html")
+        w5 = k.narzedzie("run_steps", {"window_id": nr_sub, "steps": [{"fill_password": {}}]})
+        assert not w5["isError"] and "z sejfu" in json.dumps(w5, ensure_ascii=False), w5
+        assert js(st, nr_sub, "document.forms[0].haslo.value") == h2
+    finally:
+        k.zamknij()
+
+
+def test_fill_password_wymagania_dlugosci_i_znakow(przegl, wejscie, monkeypatch, tmp_path):
+    """Strona z maxlength=16 dostaje 16-znakowe hasło (bez cichego obcięcia względem sejfu), a strona z pattern
+    tylko alfanumerycznym dostaje hasło bez znaków specjalnych pasujące do wzorca."""
+    st, _, _ = przegl
+    k = Mcp(wejscie)
+    try:
+        sejf1 = tmp_path / "wym1"
+        monkeypatch.setattr(st, "sejf_hasel", sejf1)
+        nr1 = otworz(st, "https://sklep.jarvo.test/haslo_wymagania.html")
+        w1 = k.narzedzie("run_steps", {"window_id": nr1, "steps": [
+            {"fill_password": {"login": "wym@firma.pl"}}, {"click": {"text": "Zarejestruj"}}]})
+        assert not w1["isError"], w1
+        h1 = json.loads((sejf1 / "sklep.jarvo.test.json").read_text(encoding="utf-8"))["haslo"]
+        assert len(h1) == 16 and js(st, nr1, "document.forms[0].haslo.value") == h1
+        assert js(st, nr1, "document.getElementById('wynik').textContent") == "Wymagania spełnione (16)"
+
+        sejf2 = tmp_path / "wym2"
+        monkeypatch.setattr(st, "sejf_hasel", sejf2)
+        nr2 = otworz(st, "https://sklep.jarvo.test/haslo_wymagania_alnum.html")
+        w2 = k.narzedzie("run_steps", {"window_id": nr2, "steps": [
+            {"fill_password": {"login": "alnum@firma.pl"}}, {"click": {"text": "Utwórz"}}]})
+        assert not w2["isError"], w2
+        h2 = json.loads((sejf2 / "sklep.jarvo.test.json").read_text(encoding="utf-8"))["haslo"]
+        assert len(h2) == 14 and h2.isalnum() and js(st, nr2, "document.forms[0].haslo.value") == h2
+        assert js(st, nr2, "document.getElementById('wynik').textContent") == "Alfanumeryczne ok (14)"
+    finally:
+        k.zamknij()
+
+
+def test_fill_password_wyscig_nieczytelny_wpis_i_bezpieczenstwo(przegl, monkeypatch, tmp_path):
+    """Dwa zadania naraz dla tej samej domeny dostają jedno hasło (blokada bez nadpisania), wpis nieczytelny
+    daje błąd bez nadpisania, ścieżki z '..' i schematy spoza http(s) są odrzucane, a wspólne hostingi nie dzielą haseł."""
+    st, _, _ = przegl
+    sejf = tmp_path / "hasla"
+    monkeypatch.setattr(st, "sejf_hasel", sejf)
+
+    # Wyścig dwóch wątków dla tej samej domeny
+    bariera = threading.Barrier(2)
+    wyniki: list[tuple[str, bool, str]] = []
+
+    def watek():
+        bariera.wait()
+        wyniki.append(st._haslo_z_sejfu("wyscig.example", "r@firma.pl"))
+
+    t1, t2 = threading.Thread(target=watek), threading.Thread(target=watek)
+    t1.start(); t2.start(); t1.join(); t2.join()
+    assert len(wyniki) == 2 and wyniki[0][0] == wyniki[1][0]
+    assert sorted(w[1] for w in wyniki) == [False, True]
+    assert json.loads((sejf / "wyscig.example.json").read_text(encoding="utf-8"))["haslo"] == wyniki[0][0]
+
+    # Wspólne hostingi nie dzielą haseł między subdomenami
+    ha, _, _ = st._haslo_z_sejfu("projekt-a.github.io", "")
+    hb, nowe_b, _ = st._haslo_z_sejfu("projekt-b.github.io", "")
+    assert nowe_b is True and ha != hb
+
+    # Nieczytelny wpis JSON i wpis bez hasła: błąd bez nadpisania pliku
+    (sejf / "uszkodzona.example.json").write_text("{nie-json", encoding="utf-8")
+    with pytest.raises(sterownik_cdp.BladSterownika) as e1:
+        st._haslo_z_sejfu("uszkodzona.example", "")
+    assert e1.value.kod == "haslo" and (sejf / "uszkodzona.example.json").read_text(encoding="utf-8") == "{nie-json"
+
+    (sejf / "pusta.example.json").write_text('{"login": "a@b.pl"}', encoding="utf-8")
+    with pytest.raises(sterownik_cdp.BladSterownika) as e2:
+        st._haslo_z_sejfu("pusta.example", "")
+    assert e2.value.kod == "haslo" and "a@b.pl" in (sejf / "pusta.example.json").read_text(encoding="utf-8")
+
+    # Walidacja domeny: bez przejścia ścieżką, nazw urządzeń Windows i schematów spoza http(s)
+    for zly in ("file://sklep.example/a", "ftp://sklep.example/a", "javascript:alert(1)", "about:blank",
+                "https://a..b/x", "https://../etc/passwd", "https://con/login", "https://nul/login"):
+        assert st._domena_hasla(zly) is None, zly
+    assert st._domena_hasla("https://www.ElevenLabs.io:443/sign-up?a=1") == "elevenlabs.io"
 
 
 def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(przegl, wejscie, monkeypatch, tmp_path):

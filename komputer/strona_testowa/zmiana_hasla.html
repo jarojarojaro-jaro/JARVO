@@ -1,0 +1,11 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Zmiana hasła Jarvo</title>
+<style>body{font:16px sans-serif;margin:24px}label{display:block;margin:8px 0}</style></head><body>
+<h1>Zmień hasło</h1>
+<form onsubmit="document.getElementById('wynik').textContent='Zmieniono'; return false">
+<label>Obecne hasło <input name="stare" type="password" autocomplete="current-password"></label>
+<label>Nowe hasło <input name="nowe" type="password" autocomplete="new-password"></label>
+<label>Powtórz nowe hasło <input name="powtorz" type="password" autocomplete="new-password"></label>
+<button type="submit">Zapisz hasło</button>
+</form>
+<p id="wynik"></p>
+</body></html>
