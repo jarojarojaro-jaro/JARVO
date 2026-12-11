@@ -723,10 +723,12 @@ class ReaktorLokalny:
 
         host = ""
         port = 0
-        silnik = str(stan_usl.get("silnik") or "llama")
+        argv = stan_usl.get("argv") if isinstance(stan_usl.get("argv"), list) else []
+        silnik = str(stan_usl.get("silnik") or "")
+        if not silnik:
+            silnik = "mlx" if any("mlx_serwer.py" in str(a) or "mlx_lm" in str(a) for a in argv) else "llama"
         model_id = str(stan_usl.get("model_id") or ust.get("model") or "")
         nazwa = str(stan_usl.get("nazwa") or model_id or "")
-        argv = stan_usl.get("argv") if isinstance(stan_usl.get("argv"), list) else []
         binarka = str(stan_usl.get("binarka") or (argv[0] if argv else ""))
         moze_uruchomic = bool(argv and binarka and Path(binarka).is_file())
 

@@ -362,7 +362,7 @@ def _sciezka_modelu_ze_stanu(stan: Mapping | None) -> str:
         return str(stan["model_plik"])
     argv = stan.get("argv")
     if isinstance(argv, list):
-        for flaga in ("-m", "--model"):
+        for flaga in ("--model", "-m"):
             if flaga in argv[:-1]:
                 return str(argv[argv.index(flaga) + 1])
     return ""

@@ -1,7 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
-- Model MLX na Macu: pamięć KV f16 w oknie, które się mieści (przy KV skwantowanym krok czytania 128), więc długa instrukcja nie zjada pamięci; stare ustawienie przelicza się przy starcie; Stop w trakcie czytania przerywa serwer MLX; REACTOR trzyma PREFILL między wpisami postępu.
+- Model lokalny: pamięć KV q4 domyślnie z największym oknem, które się mieści, a serwer MLX czyta przy q4 szybkim jądrem uwagi bez zjadania pamięci Maca.
+- Stop w trakcie czytania przerywa serwer MLX, a REACTOR trzyma PREFILL między wpisami postępu.
 - Model z linku Hugging Face: polecana jest największa kwantyzacja do 4 bitów (szybsze pisanie przy podobnej jakości); REACTOR przy modelu MLX pokazuje pisanie i jego tempo (szacunek z tekstu odpowiedzi).
 - Profil trybu lekkiego nie daje już uwagi w `jarvo doctor` ani zmiany „skórka terminala” w każdym kolejnym przebiegu instalacji.
 - Małe modele lokalne (poniżej 8 mld aktywnych parametrów lub okno poniżej 64 tys.) rozmawiają z Jarvem w trybie lekkim (`jarvo-lekki`: ok. 500 tokenów instrukcji, zero narzędzi, bez myślenia, `max_tokens: 1024`).

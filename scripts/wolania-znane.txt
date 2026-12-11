@@ -170,6 +170,7 @@ aiter_lines
 aiter_raw
 all_inner_texts
 all_tasks
+allclose
 alpha_composite
 answer_challenge
 api_route
@@ -178,6 +179,7 @@ aread
 argmax
 argmin
 argsort
+array_equal
 as_pil_image
 as_uri
 asarray
@@ -541,6 +543,7 @@ ptp
 put
 put_along_axis
 put_nowait
+quantize
 query_selector
 radians
 raise_signal

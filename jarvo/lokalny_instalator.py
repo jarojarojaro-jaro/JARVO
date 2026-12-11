@@ -108,10 +108,10 @@ LIMIT_STOPU_SERWERA = 20.0     # s: llama-server zwalnia pamięć przy zatrzyman
 LIMIT_PROBY_ODPOWIEDZI_S = 60.0  # s: próbne `POST /v1/chat/completions` (max_tokens=1, „ok”), bezpieczne dla CPU
 COOLDOWN_SAMONAPRAWY_S = 600.0   # s: samonaprawa serwera najwyżej raz na 10 min
 OKNA = (262144, 131072, KONTEKST_MIN)
-PREFILL_MLX_KV = 128          # krok wczytywania `mlx_lm server` przy KV skwantowanym (`--prefill-step-size`)
-# typ pamięci KV → udział rozmiaru f16, od najlepszego. Z `-fa on` llama.cpp obsługuje kwantyzację KV także na CPU:
-# gdy f16 mieści się w pamięci, wygrywa; gdy RAM jest ciasny (np. 8 GB bez GPU), q8_0/q4_0 pozwala zmieścić okno 65 536.
-_TYPY_KV = (("f16", 1.0), ("q8_0", 8.5 / 16), ("q4_0", 4.5 / 16))
+# typ pamięci KV -> udział rozmiaru f16; domyślnie q4_0 (z `-fa on` działa na każdym backendzie: Metal, CUDA,
+# Vulkan i CPU), a q8_0 i f16 tylko jako rezerwa, gdy q4_0 nie wchodzi w grę (wymiar głowy niepodzielny przez 32,
+# wyłączony `-fa` albo brak wsparcia backendu).
+_TYPY_KV = (("q4_0", 4.5 / 16), ("q8_0", 8.5 / 16), ("f16", 1.0))
 _RANGA_KV = {"f16": 2, "q8_0": 1, "q4_0": 0}
 _UDZIAL_KV = dict(_TYPY_KV)
 _FLAGI_OKNA = {"-c": 1, "-ctk": 1, "-ctv": 1, "-nkvo": 0, "--override-kv": 1}     # flaga → ile wartości po niej
@@ -573,7 +573,7 @@ _HF_MLX_PLIKI_ROZSZ = (".safetensors", ".json", ".txt", ".jinja", ".model", ".ti
 _HF_MLX_POMIN_NAZWY = frozenset({
     "readme.md", "license", "license.txt", "license.md", "notice", ".gitattributes", ".gitignore",
 })
-_TYPY_KV_MLX = (("f16", 1.0, ()), ("q8_0", 0.5, ("--kv-bits", "8")), ("q4_0", 0.25, ("--kv-bits", "4")))
+_TYPY_KV_MLX = (("q4_0", 0.25, ("--kv-bits", "4")), ("q8_0", 0.5, ("--kv-bits", "8")), ("f16", 1.0, ()))
 _FLAGI_OKNA_MLX = {"--kv-bits": 1, "--kv-group-size": 1, "--prefill-step-size": 1, "--prompt-cache-size": 1}
 
 
@@ -1147,17 +1147,46 @@ def pamiec_kv_gib(meta: dict[str, Any], kontekst: int, udzial: float, rozm_gib: 
     return na_token * kontekst * udzial / 1024 ** 3
 
 
-def kandydaci_okna(meta: dict[str, Any], rozmiar_bajty: int, sprzet: Sprzet, *, ub: int = 512) -> list[dict[str, Any]]:
-    """Ustawienia okna do prób, od najlepszego: [{kontekst, kv, flagi, pamiec_gib, miesci_sie}]. Pierwsze to największe
-    okno, które według szacunku mieści się w pamięci obok modelu (okno nie większe niż to, na którym model trenowano,
-    i nie mniejsze niż KONTEKST_MIN), z najlepszą pamięcią KV, jaka się przy nim mieści (f16, potem q8_0 i q4_0,
-    z `-fa on` także na CPU); kolejne są lżejsze, na wypadek gdy serwer nie wstanie. Na Apple Silicon budżet liczy się
-    z limitu GPU Metal (`iogpu.wired_limit_mb`, albo 2/3 RAM do 36 GB i 3/4 powyżej) minus wagi minus bufory obliczeń
-    rosnące z oknem i `-ub`. Na karcie z modelem w całości w VRAM ostatnia deska to pamięć KV w RAM (`-nkvo`). Model
-    trenowany na oknie poniżej KONTEKST_MIN dostaje `--override-kv <architektura>.context_length`."""
+def _kv_kwant_dozwolony(meta: dict[str, Any], *, fa: bool = True) -> bool:
+    """Czy llama.cpp umie kwantyzować pamięć KV (`q4_0`/`q8_0`): wymaga `-fa on` (skwantowane V bez Flash Attention
+    jest odrzucane przez llama.cpp) oraz wymiarów głowy K i V podzielnych przez rozmiar bloku kwantyzacji (32)."""
+    if not fa:
+        return False
+    wk, wv = meta.get("wymiar_klucza"), meta.get("wymiar_wartosci")
+    d, g = meta.get("wymiar"), meta.get("glowy")
+    dom = (d // g) if (d and g) else (wk or wv or 0)
+    dk = wk or dom
+    dv = wv or dk
+    if dk and dk % 32 != 0:
+        return False
+    if dv and dv % 32 != 0:
+        return False
+    return True
+
+
+def _fa_wlaczone(argv: list[str]) -> bool:
+    """Czy polecenie `llama-server` ma włączony Flash Attention (domyślnie tak, chyba że jawnie `-fa off`/`0`)."""
+    for flaga in ("-fa", "--flash-attn"):
+        if flaga in argv:
+            idx = argv.index(flaga)
+            if idx + 1 < len(argv) and str(argv[idx + 1]).strip().lower() in ("off", "0", "false", "no"):
+                return False
+    return True
+
+
+def kandydaci_okna(meta: dict[str, Any], rozmiar_bajty: int, sprzet: Sprzet, *, ub: int = 512,
+                   fa: bool = True) -> list[dict[str, Any]]:
+    """Ustawienia okna do prób, od najlepszego: [{kontekst, kv, flagi, pamiec_gib, miesci_sie}]. Domyślnie pamięć KV
+    `q4_0` (`-ctk q4_0 -ctv q4_0` przy `-fa on`) z największym oknem, które mieści się w pamięci obok modelu (nie
+    większym niż okno treningu i nie mniejszym niż KONTEKST_MIN); kolejne wpisy to mniejsze okna w `q4_0`, a potem
+    rezerwa `q8_0` i `f16` na wypadek, gdy `q4_0` nie wchodzi w grę (wymiar głowy niepodzielny przez 32, `-fa off`
+    albo brak obsługi w backendzie). Na Apple Silicon budżet liczy się z limitu GPU Metal (`iogpu.wired_limit_mb`,
+    albo 2/3 RAM do 36 GB i 3/4 powyżej) minus wagi minus bufory obliczeń rosnące z oknem i `-ub`. Na karcie z
+    modelem w całości w VRAM rezerwa to pamięć KV w RAM (`-nkvo`). Model trenowany na oknie poniżej KONTEKST_MIN
+    dostaje `--override-kv <architektura>.context_length`."""
     rozm_gib = rozmiar_bajty / (1024 ** 3)
     w_ram = 0.0                                              # budżet na KV w RAM, gdy model siedzi cały na karcie
-    typy = _TYPY_KV
+    typy = _TYPY_KV if _kv_kwant_dozwolony(meta, fa=fa) else (("f16", 1.0),)
     apple_limit = 0.0
     if sprzet.gpu_typ == "apple":
         apple_limit = limit_gpu_apple(sprzet.ram_gb, sprzet.wired_limit_mb)
@@ -1195,21 +1224,22 @@ def kandydaci_okna(meta: dict[str, Any], rozmiar_bajty: int, sprzet: Sprzet, *, 
                 "flagi": ["-c", str(okno), *(["-ctk", kv, "-ctv", kv] if kv != "f16" else []), *szersze,
                           *(["-nkvo"] if nkvo else [])]}
 
-    # największe okno najpierw, w nim najlepsza pamięć KV; próbujemy tylko ustawień mieszczących się w pamięci
-    lista = [
-        wpis(okno, kv, udzial)
-        for okno in okna
-        for kv, udzial in typy
-        if round(pamiec_kv_gib(meta, okno, udzial, rozm_gib), 2) <= budzet_dla(okno)[0]
-    ]
-    najmniejsze = wpis(okna[-1], *typy[-1])
+    # najpierw domyślne q4_0 od największego okna (plus -nkvo na karcie); q8_0 i f16 tylko jako rezerwa
+    najmniejsze = wpis(okna[-1], *typy[0])
     budzet_min, _ = budzet_dla(okna[-1])
-    if not lista and w_ram > 0 and najmniejsze["pamiec_gib"] <= budzet_min + 0.3:     # na styk: próba na karcie
-        lista = [najmniejsze]
-    if w_ram > 0:
-        for kv, udzial in _TYPY_KV:
-            if round(pamiec_kv_gib(meta, okna[-1], udzial, rozm_gib), 2) <= w_ram:
-                lista.append(wpis(okna[-1], kv, udzial, nkvo=True))
+    lista: list[dict[str, Any]] = []
+    for kv, udzial in typy:
+        dopasowane = [
+            wpis(okno, kv, udzial)
+            for okno in okna
+            if round(pamiec_kv_gib(meta, okno, udzial, rozm_gib), 2) <= budzet_dla(okno)[0]
+        ]
+        if (not dopasowane and not lista and w_ram > 0 and kv == typy[0][0]
+                and najmniejsze["pamiec_gib"] <= budzet_min + 0.3):                  # na styk: próba na karcie
+            dopasowane = [najmniejsze]
+        lista.extend(dopasowane)
+        if w_ram > 0 and round(pamiec_kv_gib(meta, okna[-1], udzial, rozm_gib), 2) <= w_ram:
+            lista.append(wpis(okna[-1], kv, udzial, nkvo=True))
     if not lista:
         lista = [{**najmniejsze, "miesci_sie": False}]
     return lista
@@ -1507,8 +1537,10 @@ def grupuj_pliki_mlx(wpisy: list[dict[str, Any]], spec: SpecHF, *,
 
 
 def kandydaci_okna_mlx(meta: dict[str, Any], rozmiar_wag_bajty: int, sprzet: Sprzet) -> list[dict[str, Any]]:
-    """Ustawienia okna i kwantyzacji KV dla `mlx_lm server` na Apple Silicon (limit GPU Apple z A2:
-    `limit_gpu_apple` minus wagi minus bufory obliczeń `zapas_obliczen_apple` minus KV z `config.json`)."""
+    """Ustawienia okna i kwantyzacji KV dla serwera MLX na Apple Silicon: domyślnie `q4_0` (`--kv-bits 4`), potem
+    `q8_0` (`--kv-bits 8`), na końcu `f16`, w oknach od największego mieszczącego się w limicie GPU Apple z A2
+    (`limit_gpu_apple` minus wagi minus bufory obliczeń `zapas_obliczen_apple` minus KV z `config.json`). Przy
+    uruchamiaczu `jarvo/mlx_serwer.py` czytanie promptu używa jądra fused SDPA (bez macierzy wyników)."""
     rozm_gib = rozmiar_wag_bajty / (1024 ** 3)
     apple_limit = limit_gpu_apple(sprzet.ram_gb, sprzet.wired_limit_mb)
     if apple_limit <= 0 and sprzet.vram_gb > 0:
@@ -1516,18 +1548,9 @@ def kandydaci_okna_mlx(meta: dict[str, Any], rozmiar_wag_bajty: int, sprzet: Spr
     sufit = max(int(meta.get("okno_treningu") or 0), KONTEKST_MIN)
     okna = sorted({min(o, sufit) for o in OKNA}, reverse=True)
 
-    glowy = int(meta.get("glowy") or 32)
-
-    def zapas_mlx(okno: int, kv: str) -> float:
-        # KV skwantowane (`--kv-bits`) liczy uwagę bez jądra fused SDPA: macierz wyników krok × okno × głowy w f32
-        # (11.12 Mac M1 16 GB: krok 2048 przy 24 tys. tokenów to ok. 9 GiB i Mac w swapie), więc krok wczytywania
-        # PREFILL_MLX_KV i ta macierz w zapasie; f16 idzie jądrem fused bez niej
-        z = zapas_obliczen_apple(okno, ub=512)
-        return z + (PREFILL_MLX_KV * okno * glowy * 4) / 1024 ** 3 if kv != "f16" else z
-
     def wpis(okno: int, kv: str, udzial: float, kv_flagi: tuple[str, ...], *, miesci: bool = True) -> dict[str, Any]:
         kv_gib = pamiec_kv_gib(meta, okno, udzial, rozm_gib)
-        zapas = zapas_mlx(okno, kv)
+        zapas = zapas_obliczen_apple(okno, ub=512)
         lacznie = rozm_gib + kv_gib + zapas
         zapas_ok = apple_limit > 0 and lacznie <= apple_limit * 0.90
         return {
@@ -1538,20 +1561,17 @@ def kandydaci_okna_mlx(meta: dict[str, Any], rozmiar_wag_bajty: int, sprzet: Spr
             "lacznie_gib": round(lacznie, 2),
             "miesci_sie": miesci,
             "z_zapasem": miesci and zapas_ok,
-            "flagi": ["--prompt-cache-size", "1", *kv_flagi,
-                      *(("--prefill-step-size", str(PREFILL_MLX_KV)) if kv != "f16" else ())],
+            "flagi": ["--prompt-cache-size", "1", *kv_flagi],
         }
 
     lista: list[dict[str, Any]] = []
-    for okno in okna:
-        for kv, udzial, kv_flagi in _TYPY_KV_MLX:
-            budzet_kv = apple_limit - rozm_gib - zapas_mlx(okno, kv)
+    for kv, udzial, kv_flagi in _TYPY_KV_MLX:
+        for okno in okna:
+            budzet_kv = apple_limit - rozm_gib - zapas_obliczen_apple(okno, ub=512)
             if apple_limit > 0 and round(pamiec_kv_gib(meta, okno, udzial, rozm_gib), 2) <= budzet_kv:
                 lista.append(wpis(okno, kv, udzial, kv_flagi, miesci=True))
-    # najpierw KV f16 (największe mieszczące się okno): szybsze i lżejsze w czytaniu niż większe okno z KV q4
-    lista.sort(key=lambda k: k["kv"] != "f16")
     if not lista:
-        kv_min, udz_min, fl_min = _TYPY_KV_MLX[-1]
+        kv_min, udz_min, fl_min = _TYPY_KV_MLX[0]
         lista = [wpis(okna[-1], kv_min, udz_min, fl_min, miesci=False)]
     return lista
 
@@ -1913,11 +1933,21 @@ def sciezka_logu_serwera(u: Uklad, *, silnik: str = "llama") -> Path:
     return u.stan / "logs" / ("mlx-server.log" if silnik == "mlx" else "llama-server.log")
 
 
+def sciezka_serwera_mlx(app: Path | str | None = None) -> Path:
+    """Ścieżka do uruchamiacza `jarvo/mlx_serwer.py` (szybkie czytanie promptu przy skwantowanym KV)."""
+    if app is not None:
+        kand = Path(app) / "jarvo" / "mlx_serwer.py"
+        if kand.is_file():
+            return kand
+    return Path(__file__).resolve().with_name("mlx_serwer.py")
+
+
 def polecenie_serwera_mlx(python_mlx: Path | str, katalog_modelu: Path | str, parametry: list[str] | None = None,
-                          *, host: str = HOST, port: int = PORT_MLX) -> list[str]:
-    """Pełne polecenie uruchomienia `python -u -m mlx_lm server --model <lokalny katalog> --host 127.0.0.1 --port <port>`.
-    Flaga `-u` wyłącza buforowanie stdout/stderr Pythona, więc linie `Prompt processing progress:` trafiają od razu do logu."""
-    return [str(python_mlx), "-u", "-m", "mlx_lm", "server", "--model", str(katalog_modelu),
+                          *, host: str = HOST, port: int = PORT_MLX, app: Path | str | None = None) -> list[str]:
+    """Pełne polecenie uruchomienia `python -u <app>/jarvo/mlx_serwer.py --model <lokalny katalog> --host 127.0.0.1
+    --port <port>`. Flaga `-u` wyłącza buforowanie stdout/stderr Pythona, więc linie `Prompt processing progress:`
+    trafiają od razu do logu."""
+    return [str(python_mlx), "-u", str(sciezka_serwera_mlx(app)), "--model", str(katalog_modelu),
             "--host", host, "--port", str(port), *(parametry or [])]
 
 
@@ -2645,15 +2675,25 @@ def uruchom_z_doborem_okna_mlx(
     port: int = PORT_MLX,
     limit_s: float = 90.0,
     limit_proby_s: float = 120.0,
+    app: Path | str | None = None,
 ) -> tuple[subprocess.Popen, list[str], dict[str, Any], dict[str, dict]]:
-    """Startuje `mlx_lm server` z kolejnymi ustawieniami KV (`f16` -> `--kv-bits 8` -> `--kv-bits 4`) i sprawdza
-    prawdziwą odpowiedzią (`POST /v1/chat/completions`, `max_tokens=16`, akceptując `content: null` z `reasoning`),
-    bo `mlx_lm` wczytuje wagi leniwie przy pierwszym żądaniu."""
+    """Startuje serwer MLX (`jarvo/mlx_serwer.py`) z kolejnymi ustawieniami KV (`--kv-bits 4` -> `--kv-bits 8` ->
+    `f16`) i sprawdza prawdziwą odpowiedzią (`POST /v1/chat/completions`, `max_tokens=16`, akceptując `content: null`
+    z `reasoning`), bo `mlx_lm` wczytuje wagi leniwie przy pierwszym żądaniu."""
     log_plik = sciezka_logu_serwera(u, silnik="mlx")
     log_plik.parent.mkdir(parents=True, exist_ok=True)
     adres = f"http://{HOST}:{port}/v1"
-    for i, k in enumerate(kandydaci):
-        argv = polecenie_serwera_mlx(python_mlx, katalog_modelu, list(k.get("flagi") or []), host=HOST, port=port)
+    unikalni: list[dict[str, Any]] = []
+    widziane_flagi: set[tuple[str, ...]] = set()
+    for k in kandydaci:
+        klucz = tuple(str(x) for x in (k.get("flagi") or ()))
+        if klucz not in widziane_flagi:
+            widziane_flagi.add(klucz)
+            unikalni.append(k)
+    for i, k in enumerate(unikalni):
+        argv = polecenie_serwera_mlx(
+            python_mlx, katalog_modelu, list(k.get("flagi") or []), host=HOST, port=port, app=app,
+        )
         logi_od = migawka_logow_serwera(u, log_plik)
         proc = _uruchom_proces_w_tle(u, argv, katalog_modelu, silnik="mlx", log_plik=log_plik)
         try:
@@ -2671,7 +2711,7 @@ def uruchom_z_doborem_okna_mlx(
                 if _port_wolny(HOST, port):
                     break
                 time.sleep(0.2)
-            if i == len(kandydaci) - 1:
+            if i == len(unikalni) - 1:
                 raise BladInstalacjiLokalnej(
                     "za_malo_pamieci",
                     f"Model MLX nie uruchomił się w pamięci tego Maca ({k['kontekst']} tokenów). "
@@ -2743,7 +2783,9 @@ def _zainstaluj_mlx(
         "binarka": str(python_mlx),
         "katalog": str(kat_modelu),
         "log_plik": str(log_plik),
-        "argv": polecenie_serwera_mlx(python_mlx, kat_modelu, list(kandydaci[0]["flagi"]), host=HOST, port=port),
+        "argv": polecenie_serwera_mlx(
+            python_mlx, kat_modelu, list(kandydaci[0]["flagi"]), host=HOST, port=port, app=app,
+        ),
         "host": HOST,
         "port": port,
         "adres": adres,
@@ -2767,7 +2809,7 @@ def _zainstaluj_mlx(
         limit = limit_startu_s(rozm_wag)
         proc, argv, ustawienie, lista = uruchom_z_doborem_okna_mlx(
             u, python_mlx, kat_modelu, kandydaci, port=port, limit_s=limit,
-            limit_proby_s=max(LIMIT_PROBY_ODPOWIEDZI_S, limit),
+            limit_proby_s=max(LIMIT_PROBY_ODPOWIEDZI_S, limit), app=app,
         )
         model_api = next(iter(lista), str(kat_modelu.resolve()))
         stan_u.update({
@@ -3086,7 +3128,8 @@ def nastepny_lzejszy_kandydat(
     rozmiar = int(rozmiar_bajty) if rozmiar_bajty is not None else rozm_z_dysku
     meta_eff = dict(meta) if meta is not None else (metadane_gguf(model) if model is not None else {})
     ub = ub_z_argv(argv)
-    kandydaci = kandydaci_okna(meta_eff, rozmiar, sprzet_eff, ub=ub)
+    fa = _fa_wlaczone(argv)
+    kandydaci = kandydaci_okna(meta_eff, rozmiar, sprzet_eff, ub=ub, fa=fa)
 
     akt_okno = okno_z_argv(argv) or KONTEKST_MIN
     akt_kv = kv_z_argv(argv)
@@ -3119,8 +3162,9 @@ def nastepny_lzejszy_kandydat(
 
     sufit = max(meta_eff.get("okno_treningu") or KONTEKST_MIN, akt_okno, KONTEKST_MIN)
     okna = sorted({min(o, sufit) for o in OKNA if min(o, sufit) <= akt_okno}, reverse=True)
+    typy_siatki = _TYPY_KV if _kv_kwant_dozwolony(meta_eff, fa=fa) else (("f16", 1.0),)
     for okno in okna:
-        for kv, udzial in _TYPY_KV:
+        for kv, udzial in typy_siatki:
             szersze = (["--override-kv", f"{meta_eff['architektura']}.context_length=int:{okno}"]
                        if meta_eff.get("architektura") and 0 < (meta_eff.get("okno_treningu") or 0) < okno else [])
             k = {
@@ -3332,38 +3376,98 @@ def _katalog_hf_mlx(u: Uklad) -> Path:
     return k
 
 
+def _czy_stare_polecenie_mlx(argv: list[str], *, app: Path | str | None = None) -> bool:
+    """Czy polecenie serwera MLX używa starego `-m mlx_lm server` albo nieaktualnej ścieżki `mlx_serwer.py`."""
+    if not argv:
+        return False
+    if "-m" in argv and "mlx_lm" in argv:
+        return True
+    return str(sciezka_serwera_mlx(app)) not in argv
+
+
+def _podmien_uruchamiacz_mlx(argv: list[str], *, app: Path | str | None = None) -> list[str]:
+    """Zamienia stare `-m mlx_lm server` albo starą ścieżkę `mlx_serwer.py` na bieżący uruchamiacz
+    `python -u <app>/jarvo/mlx_serwer.py`, zachowując wszystkie flagi serwera."""
+    if not argv:
+        return []
+    skrypt = str(sciezka_serwera_mlx(app))
+    reszta: list[str] = []
+    i = 1
+    while i < len(argv):
+        if argv[i] == "-u" and i <= 2 and not reszta:
+            i += 1
+            continue
+        if argv[i] == "-m" and i + 2 < len(argv) and argv[i + 1] == "mlx_lm" and argv[i + 2] == "server":
+            i += 3
+            continue
+        if not reszta and Path(argv[i]).name == "mlx_serwer.py":
+            i += 1
+            continue
+        reszta.append(argv[i])
+        i += 1
+    return [argv[0], "-u", skrypt, *reszta]
+
+
+def _wymaga_przeliczenia_mlx(d: dict[str, Any], argv: list[str]) -> bool:
+    """Czy zapisane ustawienie MLX wymaga przejścia na `jarvo/mlx_serwer.py` i domyślne KV q4 z największym oknem."""
+    if not argv:
+        return False
+    if _czy_stare_polecenie_mlx(argv):
+        return True
+    if kv_z_argv_mlx(argv) == "f16":
+        return True
+    if "--prefill-step-size" in argv:
+        # Krok 128 pochodzi z obejścia 2f43994c; krok 1024/512 po samonaprawie (ostatnia_samonaprawa_ts) zostawiamy.
+        return _prefill_step_z_argv(argv) == 128 or not d.get("ostatnia_samonaprawa_ts")
+    return False
+
+
 def _przelicz_okno_mlx(u: Uklad, d: dict[str, Any], argv: list[str]) -> tuple[dict[str, Any], list[str]]:
-    """Ustawienie MLX sprzed 11.12 (największe okno z KV skwantowanym, krok czytania 2048) liczone od nowa według
-    `kandydaci_okna_mlx` (KV f16, gdy się mieści, a przy KV skwantowanym krok PREFILL_MLX_KV); zapis w stanie usługi
-    i oknie dostawcy `local-ai`."""
+    """Przelicza stare ustawienie MLX (`-m mlx_lm server`, KV f16 albo `--prefill-step-size`) na nowy uruchamiacz
+    `jarvo/mlx_serwer.py` i wybór z `kandydaci_okna_mlx` (domyślnie KV q4 i największe mieszczące się okno); zapisuje
+    stan w `<stan>/llama-server.json` oraz okno w dostawcy `local-ai`."""
+    baza_argv = _podmien_uruchamiacz_mlx(argv)
     kat = Path(str(d.get("katalog") or ""))
+    meta: dict[str, Any] = {}
+    rozm = 0
     try:
         meta = metadane_mlx(json.loads((kat / "config.json").read_text(encoding="utf-8")))
+        rozm = sum(f.stat().st_size for f in kat.glob("*.safetensors") if f.is_file())
     except (OSError, ValueError):
-        return d, argv
-    rozm = sum(f.stat().st_size for f in kat.glob("*.safetensors") if f.is_file())
+        meta, rozm = {}, 0
     if not meta or rozm <= 0:
-        return d, argv
+        if baza_argv != argv:
+            d = {**d, "argv": baza_argv}
+            zapisz_stan_uslugi(u, d)
+        return d, baza_argv
     k = kandydaci_okna_mlx(meta, rozm, wykryj_sprzet())[0]
-    argv = [*bez_flag_okna_mlx(argv), *k["flagi"]]
-    d = {**d, "argv": argv, "kontekst": int(k["kontekst"]), "kv": str(k["kv"])}
-    zapisz_stan_uslugi(u, d)
-    if d.get("model_id"):
-        ust = local_ai.ustawienie(u)
-        if ust.get("wlaczony"):
-            local_ai._zapisz(u, ust, {str(d.get("model_api_id") or d["model_id"]): {"context_length": int(k["kontekst"])}})
-    return d, argv
+    nowe_argv = [*bez_flag_okna_mlx(baza_argv), *k["flagi"]]
+    nowy_stan = {**d, "argv": nowe_argv, "kontekst": int(k["kontekst"]), "kv": str(k["kv"])}
+    zmiana = (
+        nowe_argv != argv
+        or int(d.get("kontekst") or 0) != int(k["kontekst"])
+        or str(d.get("kv") or "") != str(k["kv"])
+    )
+    if zmiana:
+        zapisz_stan_uslugi(u, nowy_stan)
+        if nowy_stan.get("model_api_id") or nowy_stan.get("model_id"):
+            ust = local_ai.ustawienie(u)
+            if ust.get("wlaczony"):
+                klucz = str(nowy_stan.get("model_api_id") or nowy_stan["model_id"])
+                local_ai._zapisz(u, ust, {klucz: {"context_length": int(k["kontekst"])}})
+    return nowy_stan, nowe_argv
 
 
 def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
     """Polecenie usługi `llama` tuż przed startem przez nadzorcę: `{argv, katalog, silnik, env}` z
-    `<stan>/llama-server.json`. Dla `silnik == "mlx"` ustawia `HF_HOME` na katalog cache Jarva, `HF_HUB_OFFLINE=1`
-    i `PYTHONUNBUFFERED=1`; dla `llama` pilnuje okna `>= KONTEKST_MIN`."""
+    `<stan>/llama-server.json`. Dla `silnik == "mlx"` przechodzi ze starego uruchamiacza/ustawień na
+    `jarvo/mlx_serwer.py` z KV q4 oraz ustawia `HF_HOME`, `HF_HUB_OFFLINE=1` i `PYTHONUNBUFFERED=1`;
+    dla `llama` pilnuje okna `>= KONTEKST_MIN`."""
     d = wczytaj_stan_uslugi(u)
     argv = [str(x) for x in d.get("argv") or []]
     silnik = str(d.get("silnik") or "llama")
     if silnik == "mlx":
-        if "--kv-bits" in argv and "--prefill-step-size" not in argv:
+        if _wymaga_przeliczenia_mlx(d, argv):
             d, argv = _przelicz_okno_mlx(u, d, argv)
         return {
             "argv": argv,
@@ -3374,7 +3478,7 @@ def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
     if 0 < okno_z_argv(argv) < KONTEKST_MIN and "-m" in argv:
         model, rozmiar = _rozmiar_modelu_z_argv(argv)
         meta = metadane_gguf(model) if model is not None else {}
-        k = kandydaci_okna(meta, rozmiar, wykryj_sprzet(), ub=ub_z_argv(argv))[0]
+        k = kandydaci_okna(meta, rozmiar, wykryj_sprzet(), ub=ub_z_argv(argv), fa=_fa_wlaczone(argv))[0]
         argv = [*bez_flag_okna(argv), *k["flagi"]]
         if "--metrics" not in argv:
             argv.append("--metrics")
@@ -3384,7 +3488,8 @@ def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
         log_plik.parent.mkdir(parents=True, exist_ok=True)
         if "--log-file" not in argv:
             argv += ["--log-file", str(log_plik)]
-        d = {**d, "argv": argv, "kontekst": k["kontekst"], "log_plik": str(log_plik), "nadzor": "nadzorca"}
+        d = {**d, "argv": argv, "kontekst": k["kontekst"], "kv": k["kv"],
+             "log_plik": str(log_plik), "nadzor": "nadzorca"}
         zapisz_stan_uslugi(u, {**d, "wlaczony": False})
         zatrzymaj_poprzedni_serwer(u)
         zapisz_stan_uslugi(u, d)

@@ -196,13 +196,19 @@ def test_okno_dobrane_do_pamieci_nigdy_ponizej_minimum_jarva(tmp_path):
     assert [x["kontekst"] for x in k] == sorted((x["kontekst"] for x in k), reverse=True) or k[-1]["flagi"][-1] == "-nkvo"
     assert all(x["kontekst"] >= LI.KONTEKST_MIN for x in k) and k[-1]["flagi"][-1] == "-nkvo"   # ostatnia deska: KV w RAM
 
-    # mały model trenowany na 40 tys.: okno i tak 65 536, bo mniejszego Jarvo nie przyjmie
+    # mały model trenowany na 40 tys.: okno i tak 65 536, bo mniejszego Jarvo nie przyjmie; domyślne KV to q4_0
     cpu8 = LI.Sprzet("linux", "x64", "linux-x64", 8.0, "brak")
     k = LI.kandydaci_okna({**meta, "okno_treningu": 40960}, int(0.4 * 1024 ** 3), cpu8)
     assert {x["kontekst"] for x in k} == {LI.KONTEKST_MIN}
-    assert k[0]["kv"] == "f16" and [x["kv"] for x in k] == ["f16", "q8_0", "q4_0"] and "-ctk" not in k[0]["flagi"]
+    assert k[0]["kv"] == "q4_0" and [x["kv"] for x in k] == ["q4_0", "q8_0", "f16"]
+    assert k[0]["flagi"][:6] == ["-c", "65536", "-ctk", "q4_0", "-ctv", "q4_0"]
     assert k[0]["flagi"][-2:] == ["--override-kv", "lfm2.context_length=int:65536"]    # serwer nie przytnie okna do 40 960
     assert "--override-kv" not in LI.kandydaci_okna(meta, 2 * 1024 ** 3, gtx)[0]["flagi"]
+    # gdy q4 nie wchodzi w grę (wymiar głowy niepodzielny przez blok 32 albo wyłączony `-fa`): rezerwa f16
+    k_niepodz = LI.kandydaci_okna({**meta, "wymiar_klucza": 80, "wymiar_wartosci": 80}, int(0.4 * 1024 ** 3), cpu8)
+    assert [x["kv"] for x in k_niepodz] == ["f16"] * len(k_niepodz) and "-ctk" not in k_niepodz[0]["flagi"]
+    k_bez_fa = LI.kandydaci_okna({**meta, "okno_treningu": 40960}, int(0.4 * 1024 ** 3), cpu8, fa=False)
+    assert [x["kv"] for x in k_bez_fa] == ["f16"] and "-ctk" not in k_bez_fa[0]["flagi"]
     # za mało pamięci nawet na najmniejsze okno: jedno ustawienie oznaczone jako niemieszczące się
     cpu4 = LI.Sprzet("linux", "x64", "linux-x64", 4.0, "brak")
     k = LI.kandydaci_okna({"warstwy": 36, "wymiar": 4096, "glowy": 32, "glowy_kv": 8}, 5 * 1024 ** 3, cpu4)
@@ -858,9 +864,9 @@ def test_a2_budzet_apple_silicon_minicpm5_i_qwen3_8b(monkeypatch):
     assert all(not (x["kontekst"] == 262144 and x["kv"] in ("f16", "q8_0")) for x in k_mini)
     assert "-ctk" in k_mini[0]["flagi"] and "q4_0" in k_mini[0]["flagi"]
 
-    # przy większym -ub 1024 bufor obliczeń rośnie i plan schodzi z 262k na 131 072 q8_0
+    # przy większym -ub 1024 bufor obliczeń rośnie i plan schodzi z 262k na 131 072 q4_0
     k_mini_ub = LI.kandydaci_okna(_MINICPM5_META, _MINICPM5_ROZMIAR, m1_dom, ub=1024)
-    assert (k_mini_ub[0]["kontekst"], k_mini_ub[0]["kv"]) == (131072, "q8_0")
+    assert (k_mini_ub[0]["kontekst"], k_mini_ub[0]["kv"]) == (131072, "q4_0")
 
     # Qwen3 8B Q4_K_M na M1 16 GB (4,68 GiB wag): odrzuca f16 (9,00 GiB) i q8_0 (4,78 GiB), wybiera 65 536 q4_0
     q8 = LI.KATALOG_MODELI["qwen3-8b"]
@@ -1005,9 +1011,9 @@ def test_a2_samonaprawa_obniza_kandydata_z_limitem_10_min_i_nadzorca_llama(tmp_p
     # 2. ponowna próba przed upływem 10 min jest blokowana (brak pętli)
     assert LI.obniz_kandydata_w_stanie(u, powod="Compute error", sprzet=m1_16, teraz=1300.0) is None
 
-    # 3. po 10 min kolejne obniżenie z 262144 q4_0 -> 131072 q8_0
+    # 3. po 10 min kolejne obniżenie z 262144 q4_0 -> 131072 q4_0
     z2 = LI.obniz_kandydata_w_stanie(u, powod="Compute error", sprzet=m1_16, teraz=1601.0)
-    assert z2 is not None and (z2["kontekst"], z2["kv"]) == (131072, "q8_0")
+    assert z2 is not None and (z2["kontekst"], z2["kv"]) == (131072, "q4_0")
 
     # 4. usługa `llama` nadzorcy: przygotuj + wpis `backend is in error state` w `<logi>/llama.log` -> samonaprawa
     stan_przed = LI.wczytaj_stan_uslugi(u)
@@ -1022,7 +1028,7 @@ def test_a2_samonaprawa_obniza_kandydata_z_limitem_10_min_i_nadzorca_llama(tmp_p
     powod = usl.samonaprawa()
     assert powod is not None and "okno" in powod
     stan_po = LI.wczytaj_stan_uslugi(u)
-    assert (stan_po["kontekst"], stan_po["kv"]) == (131072, "q4_0")
+    assert (stan_po["kontekst"], stan_po["kv"]) == (LI.KONTEKST_MIN, "q4_0")
     # druga samonaprawa od razu po pierwszej nie przechodzi
     with open(u.logi / "llama.log", "a", encoding="utf-8") as f:
         f.write(_MAC_LOG_BACKEND_ERROR)
@@ -1434,7 +1440,8 @@ def test_mlx_pelna_instalacja_pobranie_usluga_i_podpiecie(tmp_path, monkeypatch)
 
         stan_u = LI.wczytaj_stan_uslugi(u)
         assert stan_u["silnik"] == "mlx" and stan_u["wlaczony"] is True
-        assert "-m" in stan_u["argv"] and "mlx_lm" in stan_u["argv"] and "server" in stan_u["argv"]
+        assert str(LI.sciezka_serwera_mlx(REPO)) in stan_u["argv"] and "-m" not in stan_u["argv"]
+        assert "--kv-bits" in stan_u["argv"] and stan_u["argv"][stan_u["argv"].index("--kv-bits") + 1] == "4"
         assert str(kat_mod) in stan_u["argv"]
         assert podpiete["adres"] == stan_u["adres"] and podpiete["domyslny"] is True
         assert podpiete["lista"][str(kat_mod.resolve())]["context_length"] == LI.KONTEKST_MIN
@@ -1499,9 +1506,42 @@ def test_stop_przerywa_czytanie_mlx(tmp_path, monkeypatch):
     assert li.przerwij_czytanie_mlx(u) is False and restarty == [nadzorca.LLAMA]
 
 
+def test_zadanie_d_domyslnie_q4_i_najwieksze_okno_m1_mlx_oraz_linux_cpu_8gb():
+    """Zadanie D: domyślnie KV q4 i największe mieszczące się okno na Macu M1 16 GB (MLX, Nanbeige 3B -> q4_0,
+    262 144, bez `--prefill-step-size`) oraz na Linuksie CPU 8 GB (llama.cpp, Qwen3 4B -> q4_0, 65 536)."""
+    nanbeige_meta = LI.metadane_mlx({
+        "model_type": "llama", "num_hidden_layers": 22, "hidden_size": 3072, "num_attention_heads": 48,
+        "num_key_value_heads": 8, "head_dim": 128, "max_position_embeddings": 524288,
+    })
+    m1 = LI.Sprzet("macos", "arm64", "macos-arm64", 16.0, "apple", "M1", 0.0)
+    k_mlx = LI.kandydaci_okna_mlx(nanbeige_meta, 2_000_000_000, m1)
+    assert k_mlx[0]["miesci_sie"] is True
+    assert (k_mlx[0]["kontekst"], k_mlx[0]["kv"]) == (262144, "q4_0")
+    assert k_mlx[0]["flagi"] == ["--prompt-cache-size", "1", "--kv-bits", "4"]
+    assert "--prefill-step-size" not in k_mlx[0]["flagi"]
+    # kolejność KV: q4_0 przed q8_0 przed f16, w ramach KV okna malejąco
+    kolej = [x["kv"] for x in k_mlx]
+    assert kolej.index("q4_0") < kolej.index("q8_0") < kolej.index("f16")
+    q4_okna = [x["kontekst"] for x in k_mlx if x["kv"] == "q4_0"]
+    assert q4_okna == [262144, 131072, 65536]
+
+    # Linux CPU 8 GB z Qwen3 4B (llama.cpp): q4_0 i okno 65 536 z flagami `-ctk q4_0 -ctv q4_0`
+    q4 = LI.KATALOG_MODELI["qwen3-4b"]
+    cpu8 = LI.Sprzet("linux", "x64", "linux-x64", 8.0, "brak")
+    k_cpu = LI.kandydaci_okna(q4["meta"], q4["rozmiar"], cpu8)
+    assert k_cpu[0]["miesci_sie"] is True
+    assert (k_cpu[0]["kontekst"], k_cpu[0]["kv"]) == (LI.KONTEKST_MIN, "q4_0")
+    assert k_cpu[0]["flagi"][:6] == ["-c", "65536", "-ctk", "q4_0", "-ctv", "q4_0"]
+    # nawet przy dużym RAM (32 GB CPU) i dużym oknie treningu domyślnie wygrywa q4_0 z największym oknem (262 144)
+    cpu32 = LI.Sprzet("linux", "x64", "linux-x64", 32.0, "brak")
+    k_cpu32 = LI.kandydaci_okna({**q4["meta"], "okno_treningu": 262144}, q4["rozmiar"], cpu32)
+    assert (k_cpu32[0]["kontekst"], k_cpu32[0]["kv"]) == (262144, "q4_0")
+
+
 def test_stare_ustawienie_mlx_przeliczone_przed_startem(tmp_path, monkeypatch):
-    """11.12 Mac M1 16 GB: instalacja MLX sprzed poprawki miała okno 262144 z `--kv-bits 4` i krokiem 2048, a pełny
-    Jarvo (38 tys. tokenów) zjadł pamięć; przed startem usługi ustawienie liczy się od nowa (KV f16, okno 65536)."""
+    """Zadanie D pkt 3: stare polecenie MLX (`-m mlx_lm server`, f16 albo `--prefill-step-size`) przechodzi przy
+    starcie usługi na `jarvo/mlx_serwer.py` i domyślne KV q4 z największym oknem (262 144), aktualizuje stan usługi
+    oraz dostawcę `local-ai`, a drugi start nie zmienia już niczego (idempotentnie)."""
     from jarvo import lokalny_instalator as li, sciezki
     u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
     kat = tmp_path / "model"
@@ -1514,9 +1554,42 @@ def test_stare_ustawienie_mlx_przeliczone_przed_startem(tmp_path, monkeypatch):
     monkeypatch.setattr(li, "wykryj_sprzet", lambda: li.Sprzet(
         system="macos", arch="arm64", platforma="macos-arm64", ram_gb=16, gpu_typ="apple", gpu_nazwa="M1",
         vram_gb=0, sterownik="", wired_limit_mb=0))
-    stare = li.polecenie_serwera_mlx("/py", kat, ["--prompt-cache-size", "1", "--kv-bits", "4"], port=8091)
-    li.zapisz_stan_uslugi(u, {"silnik": "mlx", "katalog": str(kat), "argv": stare, "kontekst": 262144, "kv": "q4_0"})
-    pol = li.przygotuj_usluge(u)
-    assert "--kv-bits" not in pol["argv"] and pol["argv"][-2:] == ["--prompt-cache-size", "1"]
-    assert li.wczytaj_stan_uslugi(u)["kontekst"] == 65536
-    assert li.przygotuj_usluge(u)["argv"] == pol["argv"]                     # drugi start bez zmian
+    zapisane_local_ai: list[dict] = []
+    monkeypatch.setattr(li.local_ai, "ustawienie", lambda _u: {"wlaczony": True, "adres": "http://127.0.0.1:8091/v1"})
+    monkeypatch.setattr(li.local_ai, "_zapisz", lambda _u, _ust, lista: zapisane_local_ai.append(lista))
+
+    skrypt = str(li.sciezka_serwera_mlx())
+    stare_warianty = [
+        ["/py", "-u", "-m", "mlx_lm", "server", "--model", str(kat), "--host", "127.0.0.1", "--port", "8091",
+         "--prompt-cache-size", "1", "--kv-bits", "4"],
+        ["/py", "-u", "-m", "mlx_lm", "server", "--model", str(kat), "--host", "127.0.0.1", "--port", "8091",
+         "--prompt-cache-size", "1"],
+        ["/py", "-u", skrypt, "--model", str(kat), "--host", "127.0.0.1", "--port", "8091",
+         "--prompt-cache-size", "1", "--kv-bits", "4", "--prefill-step-size", "128"],
+    ]
+    for stare in stare_warianty:
+        zapisane_local_ai.clear()
+        li.zapisz_stan_uslugi(u, {
+            "silnik": "mlx", "katalog": str(kat), "argv": stare, "kontekst": 65536, "kv": "f16",
+            "model_id": "nanbeige", "model_api_id": str(kat.resolve()),
+        })
+        pol = li.przygotuj_usluge(u)
+        assert pol["argv"][:3] == ["/py", "-u", skrypt]
+        assert "-m" not in pol["argv"] and "--prefill-step-size" not in pol["argv"]
+        assert pol["argv"][-4:] == ["--prompt-cache-size", "1", "--kv-bits", "4"]
+        stan_po = li.wczytaj_stan_uslugi(u)
+        assert (stan_po["kontekst"], stan_po["kv"]) == (262144, "q4_0")
+        assert zapisane_local_ai == [{str(kat.resolve()): {"context_length": 262144}}]
+        # drugi start bez zmian i bez ponownego zapisu
+        zapisane_local_ai.clear()
+        assert li.przygotuj_usluge(u)["argv"] == pol["argv"]
+        assert zapisane_local_ai == []
+
+    # krok 1024 ustawiony przez samonaprawę na nowym uruchamiaczu nie jest cofany
+    po_naprawie = ["/py", "-u", skrypt, "--model", str(kat), "--host", "127.0.0.1", "--port", "8091",
+                   "--prompt-cache-size", "1", "--kv-bits", "4", "--prefill-step-size", "1024"]
+    li.zapisz_stan_uslugi(u, {
+        "silnik": "mlx", "katalog": str(kat), "argv": po_naprawie, "kontekst": 65536, "kv": "q4_0",
+        "ostatnia_samonaprawa_ts": 1234.0,
+    })
+    assert li.przygotuj_usluge(u)["argv"] == po_naprawie

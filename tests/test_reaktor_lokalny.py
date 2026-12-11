@@ -346,3 +346,36 @@ def test_mlx_dlugie_czytanie_nie_miga_idle():
         assert ll.phase == "prefill" and ll.live_prefill() > 0
     t[0] = 45.0 + 61.0 + 3 * 24.0
     assert ll.phase == "idle"
+
+
+def test_reaktor_rozpoznaje_nowy_uruchamiacz_mlx_serwer(tmp_path):
+    """Zadanie D: `ReaktorLokalny` rozpoznaje serwer MLX uruchamiany przez `jarvo/mlx_serwer.py` nawet bez jawnego
+    pola `silnik` w stanie usługi, nie pyta `/slots` i zgłasza backend `mlx-lm`."""
+    stan = tmp_path / "stan"
+    logi = tmp_path / "logi"
+    stan.mkdir()
+    logi.mkdir()
+    py_fake = tmp_path / "python"
+    py_fake.write_text("#!/bin/sh\n", encoding="utf-8")
+    (stan / "llama-server.json").write_text(json.dumps({
+        "wlaczony": True,
+        "binarka": str(py_fake),
+        "argv": [str(py_fake), "-u", "/app/jarvo/mlx_serwer.py", "--model", "/models/nanbeige",
+                 "--host", "127.0.0.1", "--port", "8091", "--prompt-cache-size", "1", "--kv-bits", "4"],
+        "host": "127.0.0.1",
+        "port": 8091,
+        "adres": "http://127.0.0.1:8091/v1",
+        "model_id": "nanbeige",
+    }), encoding="utf-8")
+    sciezki_http: list[str] = []
+
+    def fake_http(_host, _port, sciezka, _timeout):
+        sciezki_http.append(sciezka)
+        if sciezka == "/v1/models":
+            return 200, {"object": "list", "data": [{"id": "/models/nanbeige", "object": "model"}]}
+        return 404, None
+
+    r = RL.ReaktorLokalny(stan_dir=stan, logi_dir=logi, http_get=fake_http, min_odstep=0.0)
+    odp = r.odczyt()
+    assert odp["ok"] is True and odp["llm"]["backend"] == "mlx-lm"
+    assert "/slots" not in sciezki_http and "/v1/models" in sciezki_http
