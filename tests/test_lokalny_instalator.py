@@ -1744,3 +1744,22 @@ def test_przygotuj_usluge_llama_przywraca_wlaczony_po_bledzie_portu(tmp_path, mo
     with pytest.raises(li.BladInstalacjiLokalnej):
         li.przygotuj_usluge(u)
     assert li.wczytaj_stan_uslugi(u)["wlaczony"] is True
+
+
+def test_gtx_1650_z_pulpitem_bierze_q4_cale_na_karte(monkeypatch):
+    """11.12 GTX 1650 4 GB u kolegi: pulpit Windows trzymał 0,8 GB VRAM, a dobór liczył pełne 4 GB, więc Nanbeige 3B
+    Q8_0 (3,3 GB) „mieścił się” i serwer wstawał z 95 MiB wolnego, a potem z 6 warstwami na karcie (5 t/s).
+    Zajętą pamięć odejmujemy: Q8_0 już się nie mieści, a Q4_K_M (2 GB) idzie cały na kartę."""
+    monkeypatch.setattr(LI, "_ram_gb", lambda _s: 16.0)
+    s = LI.wykryj_sprzet(system="windows", arch="x64",
+                         wykonaj=lambda _c: (0, "NVIDIA GeForce GTX 1650, 4096, 581.42, 814\n"))
+    assert s.vram_gb == 4.0 and round(s.vram_wolne_gb, 1) == 3.2 and s.slownik()["vram_wolne_gb"] == 3.2
+    gib = 1024 ** 3
+    ocenione, domyslna = LI.ocen_kwantyzacje_hf([{"kwantyzacja": "Q8_0", "rozmiar": int(3.3 * gib)},
+                                                 {"kwantyzacja": "Q4_K_M", "rozmiar": int(2.0 * gib)}], s)
+    tryb = {o["kwantyzacja"]: o for o in ocenione}
+    assert tryb["Q8_0"]["tryb"] != "gpu" and tryb["Q4_K_M"]["tryb"] == "gpu" and domyslna["kwantyzacja"] == "Q4_K_M"
+    assert LI.parametry_ogolne(int(2.0 * gib), s)[0][:2] == ["-ngl", "99"]
+    zajety = LI.wykryj_sprzet(system="windows", arch="x64",               # nasz llama-server już stoi na karcie
+                              wykonaj=lambda _c: (0, "NVIDIA GeForce GTX 1650, 4096, 581.42, 3900\n"))
+    assert round(zajety.vram_wolne_gb, 1) == 2.5

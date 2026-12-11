@@ -89,6 +89,7 @@ class Sprzet:
     vram_gb: float = 0.0
     sterownik: str = ""          # wersja sterownika NVIDIA (np. "572.60")
     wired_limit_mb: int = 0      # macOS: sysctl iogpu.wired_limit_mb (0 = domyślny limit systemu)
+    vram_wolne_gb: float = 0.0   # NVIDIA: VRAM bez pamięci zajętej przez inne programy (pulpit, przeglądarki); 0 = nie znamy
 
     def slownik(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -99,7 +100,20 @@ class Sprzet:
         }
         if self.wired_limit_mb > 0:
             out["wired_limit_mb"] = int(self.wired_limit_mb)
+        if self.vram_wolne_gb > 0:
+            out["vram_wolne_gb"] = round(self.vram_wolne_gb, 1)
         return out
+
+
+# 11.12 GTX 1650 4 GB u kolegi: pulpit Windows i przeglądarki trzymały 0,8 GB VRAM, a dobór liczył pełne 4 GB, więc model
+# „mieszczący się” na karcie nie wchodził (95 MiB wolnego) i serwer liczył większość warstw na procesorze (5 t/s).
+# Pamięć zajętą przy wykrywaniu odejmujemy, najwyżej ZAJETE_MAKS_GB (gdy działa nasz llama-server, liczy się on też).
+ZAJETE_MAKS_GB = 1.5
+
+
+def vram_dla_modelu(sprzet: Sprzet) -> float:
+    """VRAM do doboru kwantyzacji, warstw i okna: wolna pamięć karty, gdy ją znamy, inaczej cała."""
+    return min(sprzet.vram_gb, sprzet.vram_wolne_gb) if sprzet.vram_wolne_gb > 0 else sprzet.vram_gb
 
 
 # Jarvo (Hermes) odrzuca model z oknem poniżej 64 000 tokenów (agent/agent_init.py MINIMUM_CONTEXT_LENGTH), więc
@@ -221,13 +235,13 @@ def _ram_gb(system: str) -> float:
     return 0.0
 
 
-def _wykryj_nvidia(wykonaj: Callable[[list[str]], tuple[int, str]]) -> tuple[str, float, str] | None:
-    """(nazwa, vram_gb, sterownik) z `nvidia-smi` albo None."""
-    kod, wyj = wykonaj(["nvidia-smi", "--query-gpu=name,memory.total,driver_version",
+def _wykryj_nvidia(wykonaj: Callable[[list[str]], tuple[int, str]]) -> tuple[str, float, str, float] | None:
+    """(nazwa, vram_gb, sterownik, vram_wolne_gb) z `nvidia-smi` albo None; wolne 0, gdy karta nie podała zajętej."""
+    kod, wyj = wykonaj(["nvidia-smi", "--query-gpu=name,memory.total,driver_version,memory.used",
                         "--format=csv,noheader,nounits"])
     if kod != 0 or not wyj:
         return None
-    najlepsza: tuple[str, float, str] | None = None
+    najlepsza: tuple[str, float, str, float] | None = None
     for linia in wyj.splitlines():
         cz = [x.strip() for x in linia.split(",")]
         if len(cz) < 2:
@@ -237,8 +251,12 @@ def _wykryj_nvidia(wykonaj: Callable[[list[str]], tuple[int, str]]) -> tuple[str
         except ValueError:
             continue
         ster = cz[2] if len(cz) >= 3 else ""
+        try:
+            wolne = vram_gb - min(float(cz[3]) / 1024.0, ZAJETE_MAKS_GB) if len(cz) >= 4 else 0.0
+        except ValueError:
+            wolne = 0.0
         if najlepsza is None or vram_gb > najlepsza[1]:
-            najlepsza = (cz[0], vram_gb, ster)
+            najlepsza = (cz[0], vram_gb, ster, max(wolne, 0.0))
     return najlepsza
 
 
@@ -341,7 +359,7 @@ def wykryj_sprzet(*, system: str | None = None, arch: str | None = None,
 
     nv = _wykryj_nvidia(fn)
     if nv is not None:
-        return Sprzet(sys_s, arch_s, plat, ram, "nvidia", nv[0], nv[1], nv[2])
+        return Sprzet(sys_s, arch_s, plat, ram, "nvidia", nv[0], nv[1], nv[2], vram_wolne_gb=nv[3])
 
     inne = _wykryj_inne_gpu(sys_s, fn)
     if inne is not None:
@@ -971,7 +989,7 @@ def ocen_kwantyzacje_hf(kwantyzacje: list[dict[str, Any]], sprzet: Sprzet) -> tu
         hybryda_maks = 0.0
         glowny_tryb = "gpu"
     elif sprzet.gpu_typ != "brak" and sprzet.vram_gb >= 1.0:
-        gpu_gb = sprzet.vram_gb
+        gpu_gb = vram_dla_modelu(sprzet)
         glowny_zapas = gpu_gb * 0.80
         glowny_maks = gpu_gb * 0.92
         hybryda_zapas = (gpu_gb + sprzet.ram_gb * 0.65) * 0.85
@@ -1038,14 +1056,15 @@ def parametry_ogolne(rozmiar_bajty: int, sprzet: Sprzet, *, moe: bool = False) -
         gpu_gb = sprzet.vram_gb if sprzet.vram_gb > 0 else sprzet.ram_gb * 0.75
         args += ["-ngl", "99"]
     elif sprzet.gpu_typ != "brak" and sprzet.vram_gb >= 1.0:
-        if rozm_gib <= sprzet.vram_gb * 0.90:
+        vram = vram_dla_modelu(sprzet)
+        if rozm_gib <= vram * 0.90:
             args += ["-ngl", "99"]
         elif moe:
-            nadmiar = max(0.0, (rozm_gib - sprzet.vram_gb * 0.70) / max(rozm_gib, 0.1))
+            nadmiar = max(0.0, (rozm_gib - vram * 0.70) / max(rozm_gib, 0.1))
             n_cpu_moe = max(8, min(48, round(nadmiar * 48)))
             args += ["-ngl", "99", "--n-cpu-moe", str(n_cpu_moe)]
         else:
-            udzial = max(0.0, min(0.95, (sprzet.vram_gb * 0.75) / max(rozm_gib, 0.1)))
+            udzial = max(0.0, min(0.95, (vram * 0.75) / max(rozm_gib, 0.1)))
             ngl = 0 if udzial < 0.08 else max(1, round(udzial * 40))
             args += ["-ngl", str(ngl)]
     else:
@@ -1196,13 +1215,13 @@ def kandydaci_okna(meta: dict[str, Any], rozmiar_bajty: int, sprzet: Sprzet, *, 
             apple_limit = sprzet.vram_gb
         staly_zapas = 0.0
         staly_budzet = 0.0
-    elif sprzet.gpu_typ != "brak" and sprzet.vram_gb >= 1.0 and rozm_gib <= sprzet.vram_gb * 0.90:
+    elif sprzet.gpu_typ != "brak" and sprzet.vram_gb >= 1.0 and rozm_gib <= vram_dla_modelu(sprzet) * 0.90:
         staly_zapas = 0.6
-        staly_budzet = sprzet.vram_gb - rozm_gib - staly_zapas
+        staly_budzet = vram_dla_modelu(sprzet) - rozm_gib - staly_zapas
         w_ram = sprzet.ram_gb * 0.60 - 1.0
     elif sprzet.gpu_typ != "brak" and sprzet.vram_gb >= 1.0:
         staly_zapas = 1.0
-        staly_budzet = sprzet.vram_gb + sprzet.ram_gb * 0.65 - rozm_gib - staly_zapas
+        staly_budzet = vram_dla_modelu(sprzet) + sprzet.ram_gb * 0.65 - rozm_gib - staly_zapas
     else:
         staly_zapas = 0.5
         staly_budzet = sprzet.ram_gb * 0.70 - rozm_gib - staly_zapas
