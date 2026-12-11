@@ -228,6 +228,12 @@ def _czekaj_na_nadzorce(u: Uklad, ot: instalator.Otoczenie, czas: float) -> tupl
     return None, f"usługa nie odpowiedziała w {czas:g} s"
 
 
+def ma_pulpit(env: dict) -> bool:
+    """Domyślne okno przy pierwszym `on` (także z bramki przy pierwszym użyciu przez agenta): Windows i macOS mają
+    pulpit właściciela, więc przeglądarka Jarva jest na nim zwykłym oknem; Linux tylko ze zmiennymi pulpitu."""
+    return not sciezki.LINUX or bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+
+
 def _ekran(env: dict) -> dict:
     """Linux: zmienne pulpitu z terminala właściciela jako ustawienie `ekran`, dla okna przeglądarki uruchamianej
     przez nadzorcę (serwis z systemd --user nie zawsze je ma). Terminal bez pulpitu (SSH): bez zmian w ustawieniach."""
@@ -277,7 +283,7 @@ def _ogon_logu(u: Uklad, n: int = 12) -> str:
 def polecenie_on(u: Uklad, a, ot: instalator.Otoczenie) -> int:
     app = instalator.katalog_aplikacji(u)
     stan = dziala(u)
-    okno = a.okno if a.okno is not None else bool(ustawienia(u).get("okno"))
+    okno = a.okno if a.okno is not None else bool(ustawienia(u).get("okno", ma_pulpit(ot.env)))
     ekran = _ekran(ot.env) if okno else {}
     if stan:
         nakladka_bramki(u, app, instalator.python_jarva(u))

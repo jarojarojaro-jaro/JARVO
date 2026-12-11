@@ -1,7 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
-- Na świeżej instalacji Komputer Jarva (przeglądarka agenta) włącza się sam, gdy agent pierwszy raz go użyje; wyłączony zostaje tylko po wyłączeniu przez właściciela.
+- Na świeżej instalacji Komputer Jarva (przeglądarka agenta) włącza się sam, gdy agent pierwszy raz go użyje, jako zwykłe okno na pulpicie (Windows, macOS, Linux z pulpitem); wyłączony zostaje tylko po wyłączeniu przez właściciela.
 - Mac i Windows nie zasypiają, gdy agent czeka na odpowiedź modelu (także rutyny na modelu lokalnym); blokada snu znika 2 minuty po ostatnim zapytaniu.
 - Sesja (np. Kernel) na limicie jednego modelu rusza od razu po wyborze innego modelu, a Stop wycofuje wiadomość, która czeka w skrzynce.
 - Zdjęcie dołączone do Twojej wiadomości widać w rozmowie jako obraz, a nie tylko małą ikonę pliku.

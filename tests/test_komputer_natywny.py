@@ -1318,3 +1318,13 @@ def test_computer_use_laczy_sie_od_nowa_po_zamknietym_polaczeniu(monkeypatch):
     zamkniete = _CuaDriverSession._is_closed_session_error
     assert zamkniete(MCPError(-32000, "Connection closed")) and zamkniete(EOFError())
     assert not zamkniete(MCPError(-32603, "Internal error")) and not zamkniete(ValueError())
+
+
+def test_pierwsze_wlaczenie_na_pulpicie_daje_okno(monkeypatch):
+    """11.12 u kolegi (Windows) Komputer wstał w tle i właściciel widział tylko podgląd w panelu; na komputerze
+    z pulpitem przeglądarka Jarva ma być zwykłym oknem, jak na serwerze. Linux bez pulpitu (SSH, VPS): w tle."""
+    from jarvo import sciezki
+    monkeypatch.setattr(sciezki, "LINUX", False)
+    assert jk.ma_pulpit({})
+    monkeypatch.setattr(sciezki, "LINUX", True)
+    assert not jk.ma_pulpit({"XAUTHORITY": "/x"}) and jk.ma_pulpit({"DISPLAY": ":0"})
