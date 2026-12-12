@@ -770,7 +770,7 @@ def test_trasy_bledy_i_walidacja(swiat):
     assert r.status_code == 422 and r.json()["blad"]["kod"] == "nieznany_agent"
     r = swiat.wyslij(wid, "x", zalaczniki=["/etc/passwd"])
     assert r.status_code == 422 and r.json()["blad"]["kod"] == "zla_sciezka"
-    r = k.post(f"{P}/rozmowy/{wid}/wiadomosci", json={"tekst": "x" * 32_001, "klucz": "a"})
+    r = k.post(f"{P}/rozmowy/{wid}/wiadomosci", json={"tekst": "x" * 400_001, "klucz": "a"})
     assert r.status_code == 422 and r.json()["blad"]["kod"] == "zle_dane"
     r = k.post(f"{P}/rozmowy/{wid}/wiadomosci", content="x=1", headers={"Content-Type": "text/plain",
                                                                          "Sec-Fetch-Site": "cross-site"})

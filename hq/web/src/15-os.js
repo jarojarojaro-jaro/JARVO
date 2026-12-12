@@ -132,7 +132,9 @@ const Os = (() => {
     if (faza === "koniec") {
       for (let i = kroki.length - 1; i >= 0; i--) {
         const x = kroki[i];
-        if (x.narzedzie === k.narzedzie && x.ts === k.ts && x.czas_ms == null) { const n = kroki.slice(); n[i] = k; return n; }
+        if ((k.kid && x.kid === k.kid) || (x.narzedzie === k.narzedzie && x.ts === k.ts && x.czas_ms == null)) {
+          const n = kroki.slice(); n[i] = k; return n;
+        }
       }
     }
     if (faza === "start" && k.kid && poKid(kroki, k.kid) >= 0) return kroki;     // ta sama myśl z migawki i ze strumienia
@@ -152,19 +154,21 @@ const Os = (() => {
     const p = przebiegi[id];
     if (typ !== "przebieg.stan" && typ !== "przebieg.koniec" && typ !== "przebieg.nadzor" && !swiezy(p, kursor)) return przebiegi;
     const b = p || { ...pusty(id), watek_id: d.watek_id, agent: d.agent };
+    const zywy = { ostatnie_zdarzenie_at: d.ostatnie_at || Date.now() / 1000, postep: null };
     let n = b;
     switch (typ) {
       case "przebieg.stan": n = { ...b, ...d.przebieg }; break;
-      case "przebieg.delta": n = { ...b, tekst: b.tekst + (d.tekst || "") }; break;
-      // `granica` (start narzędzia po tekście): tekst do tej chwili to komentarz w krokach dymka (podzialDymka)
-      case "przebieg.narzedzie": n = { ...b, kroki: krok(b.kroki, d.faza, d.krok || {}),
+      case "przebieg.delta": n = { ...b, ...zywy, tekst: b.tekst + (d.tekst || "") }; break;
+      case "przebieg.narzedzie": n = { ...b, ...zywy, kroki: krok(b.kroki, d.faza, d.krok || {}),
         ...(d.granica ? { granice: (b.granice || []).concat([d.granica]) } : {}) }; break;
-      case "przebieg.krokd": n = { ...b, kroki: krokDelta(b.kroki, d.kid, d.tekst) }; break;
-      case "przebieg.komentarz": n = { ...b, komentarze: b.komentarze.concat([{ tekst: d.tekst, typ: d.typ, przyjete: d.przyjete }]) }; break;
-      case "przebieg.podagent": n = { ...b, podagenci: (b.podagenci || []).concat([{ faza: d.faza, opis: d.opis }]) }; break;
+      case "przebieg.krokd": n = { ...b, ...zywy, kroki: krokDelta(b.kroki, d.kid, d.tekst) }; break;
+      case "przebieg.komentarz": n = { ...b, ...zywy, komentarze: b.komentarze.concat([{ tekst: d.tekst, typ: d.typ, przyjete: d.przyjete }]) }; break;
+      case "przebieg.podagent": n = { ...b, ...zywy, podagenci: (b.podagenci || []).concat([{ faza: d.faza, opis: d.opis }]) }; break;
+      case "przebieg.postep": n = { ...b, postep: d.postep || null,
+        ...(d.ostatnie_at ? { ostatnie_zdarzenie_at: d.ostatnie_at } : {}) }; break;
       // wygasła prośba zostaje w `zgoda_wygasla` także po końcu przebiegu („Czas minął” + „Poproś ponownie”)
       case "przebieg.zgoda": n = { ...b, zgoda: d.zgoda, ...(d.zgoda && d.zgoda.wygasla ? { zgoda_wygasla: d.zgoda } : {}) }; break;
-      case "przebieg.koniec": n = { ...b, stan: d.stan, blad: d.blad || null }; break;
+      case "przebieg.koniec": n = { ...b, stan: d.stan, blad: d.blad || null, postep: null }; break;
       case "przebieg.nadzor": n = { ...b, nadzor: d.nadzor, nadzor_zgoda: d.nadzor_zgoda }; break;
       default: return przebiegi;
     }
@@ -460,7 +464,7 @@ const Os = (() => {
   // (32-wiadomosc.js). Widok potrzebuje z tekstu i kroków tylko: czy są (znacznik), tekstu skończonego przebiegu (ta
   // sama tura omp partią) i części sprzed ostatniego cięcia dopiskiem (odcinki nad dopiskami, już się nie zmieniają).
   const ZNAK_KROKU = Object.freeze({ ts: Infinity, znacznik: true });
-  const ZMIENNE = new Set(["tekst", "kroki", "granice", "komentarze", "podagenci", "_kursor"]);
+  const ZMIENNE = new Set(["tekst", "kroki", "granice", "komentarze", "podagenci", "postep", "ostatnie_zdarzenie_at", "_kursor"]);
   function szkielet(p) {
     if (KONCOWE.has(p.stan)) return p;
     const c = p.ciecia || [], tekst = p.tekst || "", kroki = p.kroki || [];
@@ -711,9 +715,32 @@ const Os = (() => {
     return T("przebieg.czyta");
   }
 
+  const GEN_PLIK = new Set(["write_file", "read_file", "patch"]);
+  function szczegolKroku(k, wielo = false) {
+    if (!k) return "";
+    if (k.detail) return ` ${k.detail}`;
+    if (k.generuje) return GEN_PLIK.has(k.narzedzie) ? ` ${T("krok.gen_plik")}` : k.narzedzie === "browser_navigate" ? ` ${T("krok.gen_strona")}` : "…";
+    return wielo ? "…" : "";
+  }
+  function postepGenerowania(p, teraz) {
+    if (!p || (p.stan !== "pracuje" && !(p.stan === "przyjety" && !p.powod))) return null;
+    if ((p.kroki || []).some((k) => k.komentarz == null && !k.generuje && k.czas_ms == null)) return null;
+    const ost = p.ostatnie_zdarzenie_at || p.przyjety_at || p.utworzony_at;
+    const cisza = ost ? Math.floor((teraz || 0) - ost) : 0;
+    if (cisza < 5) return null;
+    const g = p.postep;
+    if (g && g.tokeny > 0) {
+      const ile = formatLiczbe(g.tokeny), n = Number(g.tps) || 0;
+      if (n > 0) return T("przebieg.generuje_tokeny_tps", { ile, tps: n >= 10 ? String(Math.round(n)) : isPL() ? n.toFixed(1).replace(".", ",") : n.toFixed(1) });
+      return T("przebieg.generuje_tokeny", { ile });
+    }
+    return T("przebieg.generuje_czas", { czas: Czas.trwanie(cisza) });
+  }
+
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
-    noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, agenciRozmowcow, rozmowcaWatku, ciecie,
+    noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania,
+    szczegolKroku, agenciRozmowcow, rozmowcaWatku, ciecie,
     podzialDymka, ostatniaGranica, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };
 })();

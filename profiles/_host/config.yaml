@@ -86,3 +86,7 @@ platform_toolsets:
 # Branding terminala: skórka Jarvo (branding/skin-jarvo.yaml)
 display:
   skin: jarvo
+
+# Strumień delt myślenia dla wtyczek (panel HQ)
+plugins:
+  stream_reasoning_deltas: true

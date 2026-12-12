@@ -289,7 +289,8 @@ class Silnik:
             przerwij_lokalny=self.lokalne.przerwij_czytanie_w_tle if self.lokalne is not None else None,
             rozmiar_rozmowy=rozmiar_rozmowy,
             wybierz_tryb=self._wybierz_tryb,
-            zapewnij_lekki=self._zapewnij_lekki, **kw)
+            zapewnij_lekki=self._zapewnij_lekki,
+            metryki_lokalne=self.lokalne.metryki_generowania if self.lokalne is not None else None, **kw)
         # centrum (krok 1b/1d): rozmówcy (stałe wątki, sesja tematu, stan), lustro do Telegrama, zaplecze omp
         omp = getattr(m, "omp_sesje", None)
         self.rejestr.omp, self.rejestr.omp_dane = omp, self.home

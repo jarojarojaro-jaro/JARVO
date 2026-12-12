@@ -475,9 +475,20 @@ function DlugiTekst({ tekst }) {
     ${!calosc && html`<button type="button" class="j-link" onClick=${() => setCalosc(true)}>${T("md.pokaz_calosc")}</button>`}</div>`;
 }
 
+// 12.12: kod pisany na żywo rósł w ramce z max-height, a ramka stała na górze (właściciel musiał przewijać sam):
+// gdy kod rośnie, a ramka była na dole (albo jeszcze się nie przewijała), jedzie za nowymi liniami
 function BlokKodu({ jezyk, kod }) {
   const [zawijaj, setZawijaj] = useState(false);
   const [skopiowano, setSkopiowano] = useState(false);
+  const pre = useRef(null), poprzednia = useRef(null);
+  React.useLayoutEffect(() => {
+    const el = pre.current;
+    if (!el) return;
+    const p = poprzednia.current;
+    if (p && el.scrollHeight > p.wysokosc && p.dol >= p.wysokosc - 8) el.scrollTop = el.scrollHeight;
+    poprzednia.current = { wysokosc: el.scrollHeight, dol: el.scrollTop + el.clientHeight };
+  }, [kod]);
+  const naScroll = () => { const el = pre.current; if (el) poprzednia.current = { wysokosc: el.scrollHeight, dol: el.scrollTop + el.clientHeight }; };
   const kopiuj = async () => {
     try { await copyText(kod); setSkopiowano(true); setTimeout(() => setSkopiowano(false), 1600); } catch (e) { Komunikaty.pokaz(e.message || String(e)); }
   };
@@ -485,7 +496,7 @@ function BlokKodu({ jezyk, kod }) {
     <figcaption><span>${jezyk || T("md.kod")}</span><span class="j-rozpych"></span>
       <button type="button" class="j-md-kod-b" aria-pressed=${String(zawijaj)} onClick=${() => setZawijaj(!zawijaj)}>${T("md.zawijaj")}</button>
       <button type="button" class="j-md-kod-b" onClick=${kopiuj}>${T(skopiowano ? "md.skopiowano" : "md.kopiuj")}</button></figcaption>
-    <pre tabIndex="0"><code>${kod}</code></pre></figure>`;
+    <pre ref=${pre} tabIndex="0" onScroll=${naScroll}><code>${kod}</code></pre></figure>`;
 }
 
 // tekst wiadomości jako Markdown. Strumień: stały początek (do ostatniej pustej linii poza kodem) w kawałkach

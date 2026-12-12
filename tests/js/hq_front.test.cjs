@@ -1823,6 +1823,48 @@ test("Os: myśl pisze się na żywo jednym krokiem (kid), koniec myśli podmieni
   eq(s.przebiegi.p1.kroki[0].komentarz.length, 2048);                             // ogon jak serwer (MYSL_MAKS)
 });
 
+test("Os: krok pisania argumentów narzędzia (generuje) i postęp w pasku przy ciszy >= 5 s", () => {
+  // 1) krok tool.generating -> tool.started (zmiana tym samym kid, bez dubla) -> tool.completed (koniec)
+  let s = { przebiegi: { p1: { id: "p1", watek_id: "w1", stan: "pracuje", tekst: "", kroki: [], komentarze: [], przyjety_at: 100 } } };
+  const z = (typ, d, k) => { s = Os.zastosujZdarzenie(s, typ, { id: "p1", ...d }, k); };
+  z("przebieg.narzedzie", { faza: "start", krok: { ts: 101, narzedzie: "write_file", verb: "pisze", verb_en: "writing", detail: "", czas_ms: null, kid: "t1", generuje: true }, ostatnie_at: 101 }, "e.1");
+  eq(s.przebiegi.p1.kroki.length, 1);
+  T.wymus = "pl";
+  eq(Os.szczegolKroku(s.przebiegi.p1.kroki[0]), " plik…");
+  eq(Os.szczegolKroku({ narzedzie: "browser_navigate", detail: "", generuje: true }), " stronę…");
+  eq(Os.szczegolKroku({ narzedzie: "terminal", detail: "", generuje: true }), "…");
+  // po 5 s ciszy przy generowaniu argumentów: pasek pokazuje tokeny i t/s dla modelu lokalnego
+  z("przebieg.postep", { ostatnie_at: 101, postep: { lokalny: true, tokeny: 1240, tps: 48.2, cisza_s: 6 } }, "e.2");
+  eq(Os.postepGenerowania(s.przebiegi.p1, 107), "Generuje: 1 240 tokenów · 48 t/s");
+  // szkielet wątku ignoruje postep i ostatnie_zdarzenie_at (bez przerysowywania całej osi)
+  const szk1 = Os.szkielety(s.przebiegi, "w1");
+  z("przebieg.postep", { ostatnie_at: 101, postep: { lokalny: true, tokeny: 2500, tps: 50, cisza_s: 9 } }, "e.3");
+  assert.strictEqual(Os.szkielety(s.przebiegi, "w1")[0], szk1[0]);
+  // tool.started zamienia krok na miejscu (faza zmiana, ten sam kid), czyści postep i zdejmuje flagę generuje
+  z("przebieg.narzedzie", { faza: "zmiana", krok: { ts: 101, narzedzie: "write_file", verb: "pisze", verb_en: "writing", detail: "raport.md", czas_ms: null, kid: "t1" }, ostatnie_at: 110 }, "e.4");
+  eq(s.przebiegi.p1.kroki.length, 1);
+  eq(Os.szczegolKroku(s.przebiegi.p1.kroki[0]), " raport.md");
+  assert.strictEqual(s.przebiegi.p1.postep, null);
+  // gdy narzędzie faktycznie się wykonuje (bez flagi generuje), nie pokazujemy „Generuje”
+  assert.strictEqual(Os.postepGenerowania(s.przebiegi.p1, 120), null);
+  // tool.completed kończy ten sam krok
+  z("przebieg.narzedzie", { faza: "koniec", krok: { ts: 101, narzedzie: "write_file", verb: "pisze", verb_en: "writing", detail: "raport.md", czas_ms: 30, kid: "t1" }, ostatnie_at: 111 }, "e.5");
+  eq(s.przebiegi.p1.kroki.length, 1);
+  eq(s.przebiegi.p1.kroki[0].czas_ms, 30);
+  // cisza < 5 s: brak napisu; cisza >= 5 s bez liczników (chmura): czas od ostatniego zdarzenia
+  assert.strictEqual(Os.postepGenerowania(s.przebiegi.p1, 115), null);
+  eq(Os.postepGenerowania(s.przebiegi.p1, 123), "Generuje · 0:12");
+  // EN
+  T.wymus = "en";
+  eq(Os.szczegolKroku({ narzedzie: "write_file", detail: "", generuje: true }), " file…");
+  eq(Os.postepGenerowania(s.przebiegi.p1, 123), "Generating · 0:12");
+  eq(Os.postepGenerowania({ stan: "pracuje", ostatnie_zdarzenie_at: 100, postep: { tokeny: 1240, tps: 4.5 } }, 106),
+    "Generating: 1,240 tokens · 4.5 t/s");
+  eq(Os.postepGenerowania({ stan: "pracuje", ostatnie_zdarzenie_at: 100, postep: { tokeny: 500 } }, 106),
+    "Generating: 500 tokens");
+  T.wymus = null;
+});
+
 test("Os.szkielety: delta tekstu, myśli i wyjścia nie zmienia wątku (ten sam obiekt), zmiana stanu i nowy przebieg tak", () => {
   // Watek liczy Os.widok ze szkieletów: przy każdej delcie przerysowywał całą oś (26–30 ms na 4× CPU)
   const p = { id: "p1", watek_id: "w1", agent: "s:op", stan: "pracuje", tekst: "Ala", kroki: [{ ts: 1, narzedzie: "bash" }], granice: [[1, 1]] };

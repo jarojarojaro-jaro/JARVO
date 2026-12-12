@@ -143,7 +143,8 @@ PAKIETY = {
 # Rdzeń 104 KB od 4.12: pamięć aplikacji ze stroną, wczytanie z wyprzedzeniem i gniazdo ramek (17-aplikacje-pamiec.js,
 # 90-app.js; rdzeń ok. 103 KB gzip), żeby wejście w aplikację nie czekało na pakiet, stronę i stan.
 # Rdzeń 105 KB od 11.12: oś przewija na dół przy wiadomości właściciela z innego urządzenia i z API (31-watek.js).
-BUDZET_GZIP = {"app-rdzen.js": 105 * 1024, "app-rdzen.css": 18 * 1024, "mozg.js": 26 * 1024}
+# Rdzeń 106 KB od 12.12: krok pisania argumentów narzędzia i postęp generowania w pasku pracy przy ciszy > 5 s.
+BUDZET_GZIP = {"app-rdzen.js": 106 * 1024, "app-rdzen.css": 18 * 1024, "mozg.js": 26 * 1024}
 ZNACZNIK_PAKIETOW = '"@@PAKIETY@@"'
 ZNACZNIK_CSS = re.compile(r"^/\* @@pakiet (\w+) \*/$", re.M)
 DEKLARACJA = re.compile(r"^(?:async\s+)?(?:function\*?\s+([A-Za-z_$][\w$]*)|class\s+([A-Za-z_$][\w$]*)"

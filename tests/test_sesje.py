@@ -315,3 +315,77 @@ def test_nieudana_karta_idzie_do_jarva_i_mozna_ponowic(tmp_path, monkeypatch):
     assert asyncio.run(s.przechwyc(event=zdarzenie("napraw build dev", mid="90"), gateway=Brama())) is None
     monkeypatch.setattr(s, "zaloz_karte", lambda *a: "t_1")
     assert asyncio.run(s.przechwyc(event=zdarzenie("napraw build dev", mid="90"), gateway=Brama()))["action"] == "skip"
+
+
+def test_wlacz_strumien_panelu_wysyla_mysl_i_tool_generating(monkeypatch):
+    """Wtyczka jarvo-sesje owija `_execute_run` i `_run_agent_sync` w api_server_runs: delty myślenia
+    (`reasoning.delta`) i start argumentów narzędzia (`tool.generating`) trafiają do kolejki SSE przebiegu."""
+    import types
+    s = load()
+    monkeypatch.setattr(s, "MYSL_KOALESCENCJA_S", 0.05)
+
+    class _Run:
+        def __init__(self, rid):
+            self.run_id = rid
+            self.queue = asyncio.Queue()
+
+        def put_event(self, ev):
+            self.queue.put_nowait(ev)
+
+    class _Adapter:
+        def __init__(self, run):
+            self._run_streams = {run.run_id: run.queue}
+
+    mod = types.SimpleNamespace()
+    wczesniejsze = {"r": [], "t": [], "s": []}
+
+    def _run_agent_sync(_adapter, _run, agent, _approval, *, _api_server=None):
+        agent.reasoning_callback("Najpierw ")
+        agent.reasoning_callback("sprawdzam ")
+        agent.reasoning_callback("pliki.")
+        agent.tool_gen_callback("write_file")
+        agent.reasoning_callback("Potem piszę odpowiedź.")
+        agent.stream_delta_callback("Gotowe.")
+        return {"final_response": "Gotowe."}, {}, {}
+
+    async def _execute_run(adapter, run, *, _api_server=None):
+        loop = asyncio.get_running_loop()
+        agent = SimpleNamespace(
+            reasoning_callback=lambda t: wczesniejsze["r"].append(t),
+            tool_gen_callback=lambda n: wczesniejsze["t"].append(n),
+            stream_delta_callback=lambda d: (
+                wczesniejsze["s"].append(d),
+                loop.call_soon_threadsafe(run.put_event, {"event": "message.delta", "delta": d}),
+            ),
+            tool_progress_callback=None,
+        )
+        return await asyncio.to_thread(mod._run_agent_sync, adapter, run, agent, None, _api_server=_api_server)
+
+    mod._execute_run = _execute_run
+    mod._run_agent_sync = _run_agent_sync
+
+    assert s.wlacz_strumien_panelu(mod) is True
+    assert s.wlacz_strumien_panelu(mod) is False        # idempotentne
+
+    async def _uruchom():
+        run = _Run("run_abc")
+        adapter = _Adapter(run)
+        await mod._execute_run(adapter, run)
+        await asyncio.sleep(0)
+        zdarzenia = []
+        while not run.queue.empty():
+            zdarzenia.append(run.queue.get_nowait())
+        return zdarzenia
+
+    zdarzenia = asyncio.run(_uruchom())
+    typy = [(e["event"], e.get("delta") or e.get("tool")) for e in zdarzenia]
+    # pierwsza delta od razu, kolejne sklejone przed tool.generating, przed message.delta też fluszowane
+    assert typy[0] == ("reasoning.delta", "Najpierw ")
+    assert ("reasoning.delta", "sprawdzam pliki.") in typy
+    idx_gen = typy.index(("tool.generating", "write_file"))
+    idx_txt = typy.index(("message.delta", "Gotowe."))
+    assert typy.index(("reasoning.delta", "sprawdzam pliki.")) < idx_gen
+    assert typy.index(("reasoning.delta", "Potem piszę odpowiedź.")) < idx_txt
+    assert wczesniejsze == {"r": ["Najpierw ", "sprawdzam ", "pliki.", "Potem piszę odpowiedź."],
+                            "t": ["write_file"], "s": ["Gotowe."]}
+    assert s._PETLE_PRZEBIEGOW == {}

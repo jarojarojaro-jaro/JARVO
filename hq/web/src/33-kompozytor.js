@@ -113,7 +113,18 @@ function PasekNaZywo({ przebiegi, watek }) {
   const teraz = useTeraz(1000, przebiegi.length > 0);
   const [stop, setStop] = useState(false);
   const p = Os.wiodacy(przebiegi);
-  const krok = useSklep((s) => { const q = p && s.przebiegi[p.id]; return q && q.stan === "pracuje" ? Os.krokiPodsumowanie(q.kroki || []).ostatni : null; });
+  const zywy = useSklep((s) => {
+    const q = p && s.przebiegi[p.id];
+    if (!q) return null;
+    const kr = q.kroki || [];
+    return {
+      stan: q.stan, powod: q.powod, przyjety_at: q.przyjety_at, utworzony_at: q.utworzony_at,
+      ostatnie_zdarzenie_at: q.ostatnie_zdarzenie_at ? Math.floor(q.ostatnie_zdarzenie_at) : null,
+      postep: q.postep || null, krok: q.stan === "pracuje" ? Os.krokiPodsumowanie(kr).ostatni : null,
+      wykonuje: kr.some((k) => k.komentarz == null && !k.generuje && k.czas_ms == null),
+    };
+  }, plytko);
+  const krok = zywy && zywy.krok;
   const postepCzytania = useSklep((s) => {
     if (!p || p.stan !== "pracuje" || !s.reaktor || !s.reaktor.ok || Date.now() - s.reaktor.ts > 5000) return null;
     const lok = Boolean((watek && s.lokalne && s.lokalne[watek]) || (s.gotowosc && s.gotowosc.model && s.gotowosc.model.dostawca === "local-ai"));
@@ -121,6 +132,12 @@ function PasekNaZywo({ przebiegi, watek }) {
   });
   // sama prośba o zgodę: karta w wątku mówi wszystko, pasek by ją powtarzał (Esc Esc dalej zatrzymuje)
   if (!przebiegi.length || przebiegi.every((x) => x.stan === "czeka_na_zgode")) return null;
+  const gen = !postepCzytania && zywy ? Os.postepGenerowania({ ...zywy, kroki: zywy.wykonuje ? [{ czas_ms: null }] : [] }, teraz) : null;
+  const trwa = !!(krok && krok.czas_ms == null), det = krok ? Os.szczegolKroku(krok, true) : "";
+  const krokEl = krok && html`<b>${czasownik(krok)}</b>${det}`;
+  const tekstPaska = trwa ? (krok.generuje && gen ? html`${krokEl} · ${gen}` : krokEl) : (postepCzytania || gen || krokEl || stanPracy(p));
+  const tytulPaska = trwa ? `${czasownik(krok)}${det}${krok.generuje && gen ? ` · ${gen}` : ""}`
+    : (postepCzytania || gen || (krok && krok.detail ? `${czasownik(krok)} ${krok.detail}` : undefined));
   const od = p.przyjety_at || p.utworzony_at;
   const zatrzymuje = stop || przebiegi.every((x) => x.stan === "zatrzymywanie");
   const zatrzymaj = async () => { setStop(true); try { await akcje.zatrzymaj(watek); } finally { setStop(false); } };
@@ -130,8 +147,7 @@ function PasekNaZywo({ przebiegi, watek }) {
   return html`<div class="j-zywo" role="group" aria-label=${T("zywo.etykieta")}>
     <span class="j-zywo-z"><${ZnakDo} n=${p.czat ? DO_CZAT : p.agent} r=${22}/></span>
     <b class="j-zywo-n">${nazwaTury(p.agent, p.czat)}</b>
-    <span class="j-zywo-t" title=${krok && krok.detail ? `${czasownik(krok)} ${krok.detail}` : (postepCzytania || undefined)}>${krok
-      ? html`<b>${czasownik(krok)}</b>${krok.detail ? ` ${krok.detail}` : "…"}` : (postepCzytania || stanPracy(p))}${przebiegi.length > 1 ? ` · ${T("zywo.i_inni", { n: przebiegi.length - 1 })}` : ""}</span>
+    <span class="j-zywo-t" title=${tytulPaska}>${tekstPaska}${przebiegi.length > 1 ? ` · ${T("zywo.i_inni", { n: przebiegi.length - 1 })}` : ""}</span>
     ${od ? html`<span class="j-zywo-c" aria-hidden="true">${Czas.trwanie(teraz - od)}</span>` : null}
     <${PrzyciskNaZywo} urz=${urzadzenie}/>
     <${Przycisk} maly rodzaj="cichy" ikona="stop" disabled=${zatrzymuje} onClick=${zatrzymaj} podpowiedz=${T("zywo.esc")}>

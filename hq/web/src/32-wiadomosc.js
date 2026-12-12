@@ -322,7 +322,7 @@ const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szcz
       ${otwarty && html`<div class="j-kroki-kom">${k.mysl ? html`<p>${k.komentarz}</p>` : html`<${TrescMd} tekst=${bezZnacznika(k.komentarz)}/>`}</div>`}</li>`;
   }
   const zRef = !!(watek && k.ref), zPodgladem = !zRef && !!k.podglad;
-  const opis = html`<b>${czasownik(k)}</b>${k.detail ? ` ${k.detail}` : ""}${k.blad ? html` <span class="j-kroki-blad">· ${T("kroki.blad")}</span>` : null}
+  const opis = html`<b>${czasownik(k)}</b>${Os.szczegolKroku(k)}${k.blad ? html` <span class="j-kroki-blad">· ${T("kroki.blad")}</span>` : null}
     ${szczegoly && k.czas_ms > 0 && html` <span class="j-kroki-czas">${Czas.trwanie(k.czas_ms / 1000)}</span>`}`;
   return html`<li class=${cx(k.blad && "is-blad", trwa && "is-trwa", !trwa && !otwarty && !szczegoly && "is-linia")}>
     <time>${Czas.godzina(k.ts)}</time>

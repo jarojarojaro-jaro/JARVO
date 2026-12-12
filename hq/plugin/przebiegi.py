@@ -223,6 +223,9 @@ ZGUBIONY_404_S = 60.0
 ZGUBIONY_S = 600.0
 ODPYTANIE_S = 2.0
 DELTA_S = 0.03         # tekst bramy Hermesa sklejany w jedną `przebieg.delta` (sesje omp: od razu po partii ogona)
+MYSL_DELTA_S = 0.1     # delty myślenia Hermesa (`reasoning.delta`) sklejane w jedną `przebieg.krokd` co 100 ms
+CISZA_POSTEP_S = 5.0   # po tylu sekundach bez zdarzeń pasek „Pracuje” pokazuje postęp generowania
+METRYKI_ODSTEP_S = 2.0 # odpytywanie `/metrics` serwera lokalnego podczas ciszy co najwyżej raz na 2 s
 OMP_ODSTEP_S = 0.5     # pełny odczyt stanu sesji omp (skrzynka, wpis, gorące pola) i odpytywanie przebiegu w skrzynce
 OMP_SZYBKO_S = 0.05    # w trakcie tury: `stat` pliku tury, ogon czytany tylko, gdy plik urósł
 OMP_BRAK_S = 10.0      # wiadomości nie ma w skrzynce (albo tury w stan.json) tyle sekund z rzędu = `zgubione` (`przerwane`)
@@ -642,8 +645,15 @@ class Dziennik:
         # granice tekst/narzędzie: [indeks w tekście, ts kroku] przy starcie narzędzia, gdy od poprzedniej przybył tekst
         self.granice: list[list] = []
         self.granica_od = 0
-        self.mysl: dict | None = None             # krok „myślę” pisany na żywo (sesje omp: `mysl_d`), do końca myśli
-        self.kid = 0                               # numer kroków myśli w przebiegu (`kid` dla ramek `przebieg.krokd`)
+        self.mysl: dict | None = None             # krok „myślę” pisany na żywo (omp i `reasoning.delta`), do końca myśli
+        self.mysl_oczekuje = ""                   # czekający ogon `reasoning.delta` do wysłania jedną `przebieg.krokd`
+        self.mysl_zaplanowana = False
+        self.generowane: dict[str, deque[dict]] = {}  # kroki `tool.generating` czekające na `tool.started`
+        self.metryki_baza: tuple[float, float, float | None] | None = None
+        self.metryki_ost: tuple[float, float, float | None] | None = None
+        self.metryki_sprawdzone_at = 0.0
+        self.postep: dict | None = None           # postęp generowania podczas ciszy >= CISZA_POSTEP_S
+        self.kid = 0                               # numer kroków na żywo w przebiegu (`kid` dla `przebieg.krokd` i `zmiana`)
         self.od_znaku = 0                          # początek tekstu od ostatniego narzędzia (komentarz przed krokiem)
         self.komentarz = ""                        # komentarz agenta tuż przed ostatnim narzędziem (zdanie karty zgody)
 
@@ -679,7 +689,8 @@ class Rejestr:
                  przerwij_lokalny: Callable[[], None] | None = None,
                  rozmiar_rozmowy: Callable[[str, list, Mapping | None], dict | None] | None = None,
                  wybierz_tryb: Callable[[str, str, Mapping | None], Mapping | None] | None = None,
-                 zapewnij_lekki: Callable[[], Any] | None = None):
+                 zapewnij_lekki: Callable[[], Any] | None = None,
+                 metryki_lokalne: Callable[[str], Mapping | None] | None = None):
         self.db, self.brama, self.hub = db, brama, hub
         self.czytnik, self.agenci, self.kontekst, self.scalanie, self.budzenia = czytnik, agenci, kontekst, scalanie, budzenia
         self.cialo, self.cialo_sha, self.BladBramy = cialo, cialo_sha, blad_bramy
@@ -699,6 +710,7 @@ class Rejestr:
         self.rozmiar_rozmowy = rozmiar_rozmowy      # (agent, rodowód sesji, wybór modelu) → {kontekst, okno} w tokenach
         self.wybierz_tryb = wybierz_tryb            # (wid, agent, model) → {tryb: lekki|pelny, powod, powod_en, ...}
         self.zapewnij_lekki = zapewnij_lekki        # tworzy/aktualizuje profil pomocniczy jarvo-lekki przed 1. turą
+        self.metryki_lokalne = metryki_lokalne      # (model) → {tokeny, sekundy, tempo} z `/metrics` serwera local-ai
         self._sonda_stanu: dict[str, float] = {}
         self._dzienniki: dict[str, Dziennik] = {}
         self._zadania: set[asyncio.Task] = set()
@@ -790,10 +802,21 @@ class Rejestr:
         out["dlugo"] = p["id"] in self._dlugo
         out["lustro_nie"] = '"nie_doszlo"' in str(p.get("lustro") or "")     # „nie doszło do Telegrama” (lustro.py)
         out["tryb"] = str((p.get("payload") or {}).get("tryb") or "pelny")
+        out["ostatnie_zdarzenie_at"] = (dz.ostatnie_at if dz and dz.ostatnie_at else p.get("ostatnie_zdarzenie_at"))
+        out["postep"] = dict(dz.postep) if dz and dz.postep else None
         if tekst:
             # bez tekstu czekającego na wspólną deltę (≤ 30 ms): ten przyjdzie jako `przebieg.delta` z seq > `seq`
             out["tekst_dotad"] = (dz.tekst[:len(dz.tekst) - len(dz.oczekuje)] if dz.oczekuje else dz.tekst) if dz else ""
-            out["kroki_dotad"] = list(dz.kroki) if dz else list(p.get("kroki") or [])
+            if dz:
+                kroki_out = []
+                for k in dz.kroki:
+                    if k is dz.mysl and dz.mysl_oczekuje and str(k.get("komentarz") or "").endswith(dz.mysl_oczekuje):
+                        kroki_out.append({**k, "komentarz": k["komentarz"][:-len(dz.mysl_oczekuje)]})
+                    else:
+                        kroki_out.append(k)
+                out["kroki_dotad"] = kroki_out
+            else:
+                out["kroki_dotad"] = list(p.get("kroki") or [])
             out["ciecia"] = list(dz.ciecia) if dz else []
             out["granice"] = [list(g) for g in dz.granice if g[0] <= dl16(out["tekst_dotad"])] if dz else []
             out["seq"] = self.hub.kursor()
@@ -813,6 +836,8 @@ class Rejestr:
     def _nadaj(self, p: Mapping, typ: str, dane: dict) -> None:
         if typ != "przebieg.delta":     # czekający tekst przed każdą inną ramką: kolejność tekst/krok jak w turze
             self._wyslij_delte(p["id"])
+        if typ not in ("przebieg.delta", "przebieg.krokd"):
+            self._wyslij_mysl_delte(p["id"])
         if p.get("zrodlo") == "nadzor" and typ in ("przebieg.delta", "przebieg.komentarz", "przebieg.krokd"):
             return          # nadzór niczego nie streamuje: „[SILENT]” nigdy nie trafia do przeglądarki
         self.hub.nadaj(typ, {"id": p["id"], "watek_id": p["watek_id"], "agent": p["agent"], **dane},
@@ -820,6 +845,7 @@ class Rejestr:
 
     def _nadaj_stan(self, p: Mapping) -> None:
         self._wyslij_delte(p["id"])     # `przebieg.stan` i `przebieg.koniec` po tekście, który już przyszedł
+        self._wyslij_mysl_delte(p["id"])
         self.hub.nadaj("przebieg.stan", {"przebieg": self.widok(p, tekst=False)}, watek_id=p["watek_id"])
 
     def _zapisz_goraca(self, p: Mapping, *, zawsze: bool = False) -> dict:
@@ -1691,6 +1717,8 @@ class Rejestr:
             self._zmien(p, odlaczony=True)        # strumień tego przebiegu mógł już mieć słuchacza: odpytujemy
             self._odpytuj_start(pid)
             return
+        if self.metryki_lokalne is not None and czy_lokalny(self._dostawca_przebiegu(p)):
+            self._zadanie(self._zapamietaj_baze_metryk(pid, self._model_przebiegu(p)))
         self._sluchacze[pid] = self._zadanie(self._sluchaj(pid))
 
     def _blad_wysylki(self, pid: str, e) -> None:
@@ -1802,9 +1830,14 @@ class Rejestr:
         dz = self.dziennik(pid)
         dz.ostatnie_at, dz.ostatnie = float(ev.get("timestamp") or self.zegar()), typ
         dz.zdarzenia.append({"event": typ, "ts": dz.ostatnie_at, **({"tool": ev["tool"]} if ev.get("tool") else {})})
+        if dz.postep is not None:
+            dz.postep = None
+            self._nadaj(p, "przebieg.postep", {"ostatnie_at": dz.ostatnie_at, "postep": None})
         if typ == "message.delta":
             p = self._do_pracy(p)
             tekst = str(ev.get("delta") or "")
+            if tekst and dz.mysl is not None:
+                self._zamknij_mysl(p, dz)
             if dz.po_narzedziu and tekst:            # tekst po narzędziu = nowy akapit (nie przy pierwszym tekście)
                 if dz.tekst and not dz.tekst.endswith("\n\n"):
                     tekst = ("\n" if dz.tekst.endswith("\n") else "\n\n") + tekst
@@ -1816,25 +1849,66 @@ class Rejestr:
                 p = self._do_pracy(p)
                 self._nadaj(p, "przebieg.komentarz", {"tekst": str(ev.get("text") or ""), "typ": "interim"})
             dz.komentarz = str(ev.get("text") or "").strip() or dz.komentarz
+        elif typ == "reasoning.delta":                # myślenie Hermesa na żywo (wtyczka jarvo-sesje): krok „myślę”
+            p = self._do_pracy(p)
+            tekst = self.utajnij(str(ev.get("delta") or ""))
+            if tekst:
+                if dz.mysl is None:
+                    self._krok_mysli(p, dz, dz.ostatnie_at, "", trwa=True)
+                dz.mysl["komentarz"] = (dz.mysl["komentarz"] + tekst)[-MYSL_MAKS:]
+                dz.mysl_oczekuje = (dz.mysl_oczekuje + tekst)[-MYSL_MAKS:]
+                self._zaplanuj_mysl_delte(pid)
         elif typ == "reasoning.available":            # Hermes: kopia widocznego tekstu modelu (już w delcie albo komentarzu)
-            p = self._do_pracy(p)                     # bez kroku „myślę”: brama /v1/runs nie daje prawdziwych myśli
+            p = self._do_pracy(p)                     # bez kroku „myślę”: prawdziwe myśli przychodzą w `reasoning.delta`
+        elif typ == "tool.generating":                # model zaczął pisać argumenty narzędzia (wtyczka jarvo-sesje)
+            p = self._do_pracy(p)
+            self._zamknij_mysl(p, dz)
+            dz.po_narzedziu = True
+            dz.komentarz = dz.tekst[dz.od_znaku:].strip() or dz.komentarz
+            dz.od_znaku = len(dz.tekst)
+            krok = self._krok(ev)
+            dz.kid += 1
+            krok["kid"] = f"t{dz.kid}"
+            krok["generuje"] = True
+            dz.kroki.append(krok)
+            dz.generowane.setdefault(krok["narzedzie"], deque()).append(krok)
+            dane: dict[str, Any] = {"faza": "start", "krok": dict(krok)}
+            self._wyslij_delte(pid)
+            if dl16(dz.tekst) > dz.granica_od:
+                dz.granica_od = dl16(dz.tekst)
+                dane["granica"] = [dz.granica_od, krok["ts"]]
+                dz.granice.append(list(dane["granica"]))
+                del dz.granice[:-GRANICE_MAKS]
+            self._nadaj(p, "przebieg.narzedzie", dane)
         elif typ == "tool.started":
             p = self._do_pracy(p)
             self._zamknij_mysl(p, dz)                 # myśl bez linii końca (stara skrzynka) nie pisze się dalej
             dz.po_narzedziu = True
             dz.komentarz = dz.tekst[dz.od_znaku:].strip() or dz.komentarz
             dz.od_znaku = len(dz.tekst)
-            krok = self._krok(ev)
-            dz.kroki.append(krok)
-            dz.otwarte.setdefault(krok["narzedzie"], deque()).append(krok)
-            dane: dict[str, Any] = {"faza": "start", "krok": krok}
-            self._wyslij_delte(pid)
-            if dl16(dz.tekst) > dz.granica_od:        # tekst przed narzędziem: granica dymka (indeks = wysłany tekst, UTF-16)
-                dz.granica_od = dl16(dz.tekst)
-                dane["granica"] = [dz.granica_od, krok["ts"]]
-                dz.granice.append(list(dane["granica"]))
-                del dz.granice[:-GRANICE_MAKS]
-            self._nadaj(p, "przebieg.narzedzie", dane)
+            nazwa = str(ev.get("tool") or "?")
+            gen_q = dz.generowane.get(nazwa)
+            istniejacy = gen_q.popleft() if gen_q else None
+            nowy = self._krok(ev)
+            if istniejacy is not None:
+                kid, ts0 = istniejacy["kid"], istniejacy["ts"]
+                istniejacy.clear()
+                istniejacy.update(nowy, kid=kid, ts=ts0)
+                krok = istniejacy
+                dz.otwarte.setdefault(krok["narzedzie"], deque()).append(krok)
+                self._nadaj(p, "przebieg.narzedzie", {"faza": "zmiana", "krok": dict(krok)})
+            else:
+                krok = nowy
+                dz.kroki.append(krok)
+                dz.otwarte.setdefault(krok["narzedzie"], deque()).append(krok)
+                dane = {"faza": "start", "krok": dict(krok)}
+                self._wyslij_delte(pid)
+                if dl16(dz.tekst) > dz.granica_od:    # tekst przed narzędziem: granica dymka (indeks = wysłany tekst, UTF-16)
+                    dz.granica_od = dl16(dz.tekst)
+                    dane["granica"] = [dz.granica_od, krok["ts"]]
+                    dz.granice.append(list(dane["granica"]))
+                    del dz.granice[:-GRANICE_MAKS]
+                self._nadaj(p, "przebieg.narzedzie", dane)
         elif typ == "tool.completed":
             p = self._do_pracy(p)
             nazwa = str(ev.get("tool") or "?")
@@ -1922,6 +1996,8 @@ class Rejestr:
 
     def _zamknij_mysl(self, p: Mapping, dz: Dziennik, tekst: str | None = None) -> None:
         """Koniec myśli na żywo: krok zwija się do linii (`trwa` zdjęte); `tekst` = cała myśl po redakcji."""
+        dz.mysl_oczekuje = ""
+        dz.mysl_zaplanowana = False
         krok, dz.mysl = dz.mysl, None
         if krok is None:
             return
@@ -1929,6 +2005,31 @@ class Rejestr:
         if tekst is not None:
             krok["komentarz"] = tekst
         self._nadaj(p, "przebieg.narzedzie", {"faza": "zmiana", "krok": dict(krok)})
+
+    def _zaplanuj_mysl_delte(self, pid: str) -> None:
+        dz = self._dzienniki.get(pid)
+        if dz is None or dz.mysl_zaplanowana:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._wyslij_mysl_delte(pid)
+            return
+        dz.mysl_zaplanowana = True
+        loop.call_later(MYSL_DELTA_S, self._wyslij_mysl_delte, pid)
+
+    def _wyslij_mysl_delte(self, pid: str) -> None:
+        dz = self._dzienniki.get(pid)
+        if dz is None:
+            return
+        dz.mysl_zaplanowana = False
+        if not dz.mysl_oczekuje or dz.mysl is None:
+            dz.mysl_oczekuje = ""
+            return
+        tekst, dz.mysl_oczekuje = dz.mysl_oczekuje, ""
+        p = self.db.przebieg(pid)
+        if p is not None:
+            self._nadaj(p, "przebieg.krokd", {"kid": dz.mysl["kid"], "tekst": tekst})
 
     def _zaplanuj_delte(self, pid: str) -> None:
         dz = self._dzienniki.get(pid)
@@ -2405,6 +2506,93 @@ class Rejestr:
         else:
             self._przejdz(q, "kolejka", powod="wstrzymane")
 
+    def _model_przebiegu(self, p: Mapping | None) -> str:
+        return str((((p or {}).get("payload") or {}).get("model") or {}).get("model") or "") if isinstance(p, Mapping) else ""
+
+    async def _zapamietaj_baze_metryk(self, pid: str, model: str) -> None:
+        """Punkt odniesienia liczników `/metrics` serwera lokalnego na starcie przebiegu (bez blokowania pętli)."""
+        if self.metryki_lokalne is None:
+            return
+        try:
+            m = await self._w_tle(self.metryki_lokalne, model)
+        except Exception:
+            return
+        p_akt = self.db.przebieg(pid)
+        if p_akt is None or p_akt["stan"] in STANY_KONCOWE or not isinstance(m, Mapping) or m.get("tokeny") is None:
+            return
+        dz = self.dziennik(pid)
+        teraz = self.zegar()
+        baza = (teraz, float(m["tokeny"]), float(m["sekundy"]) if m.get("sekundy") is not None else None)
+        if dz.metryki_baza is None:
+            dz.metryki_baza = baza
+            dz.metryki_ost = baza
+
+    async def _sprawdz_postep_ciszy(self, p: Mapping, teraz: float) -> None:
+        """Cisza >= CISZA_POSTEP_S bez zdarzeń: dla modelu lokalnego czyta liczniki generowania z `/metrics`
+        (tokeny od startu tury i t/s) i nadaje `przebieg.postep` tylko przy zmianie."""
+        if p["stan"] not in ("przyjety", "pracuje") or (p["stan"] == "przyjety" and p.get("powod")):
+            return
+        dz = self.dziennik(p["id"])
+        if any(dz.otwarte.values()):
+            return
+        ost = dz.ostatnie_at or p.get("przyjety_at") or p.get("wyslany_at") or p.get("utworzony_at")
+        if not ost or teraz - float(ost) < CISZA_POSTEP_S:
+            return
+        if self.metryki_lokalne is None or not czy_lokalny(self._dostawca_przebiegu(p)):
+            return
+        if teraz - dz.metryki_sprawdzone_at < METRYKI_ODSTEP_S:
+            return
+        dz.metryki_sprawdzone_at = teraz
+        try:
+            m = await self._w_tle(self.metryki_lokalne, self._model_przebiegu(p))
+        except Exception:
+            return
+        p_akt = self.db.przebieg(p["id"])
+        if p_akt is None or p_akt["stan"] in STANY_KONCOWE or any(dz.otwarte.values()):
+            return
+        ost_teraz = dz.ostatnie_at or p_akt.get("przyjety_at") or p_akt.get("wyslany_at") or p_akt.get("utworzony_at")
+        if not ost_teraz or self.zegar() - float(ost_teraz) < CISZA_POSTEP_S:
+            return
+        wygenerowane = 0
+        tps = 0.0
+        if isinstance(m, Mapping) and m.get("tokeny") is not None:
+            tok = float(m["tokeny"])
+            sec = float(m["sekundy"]) if m.get("sekundy") is not None else None
+            if dz.metryki_baza is None or tok < dz.metryki_baza[1]:
+                dz.metryki_baza = (teraz, tok, sec)
+                dz.metryki_ost = (teraz, tok, sec)
+            else:
+                wygenerowane = int(round(tok - dz.metryki_baza[1]))
+                prev_t, prev_tok, prev_sec = dz.metryki_ost or dz.metryki_baza
+                dtok = tok - prev_tok
+                dt = teraz - prev_t
+                dsec = (sec - prev_sec) if (sec is not None and prev_sec is not None) else 0.0
+                if dtok > 0 and dsec > 0.05:
+                    tps = round(dtok / dsec, 1)
+                elif dtok > 0 and dt > 0.2:
+                    tps = round(dtok / dt, 1)
+                elif wygenerowane > 0:
+                    b_sec = (sec - dz.metryki_baza[2]) if (sec is not None and dz.metryki_baza[2] is not None) else 0.0
+                    b_dt = teraz - dz.metryki_baza[0]
+                    if b_sec > 0.05:
+                        tps = round(wygenerowane / b_sec, 1)
+                    elif b_dt > 0.2:
+                        tps = round(wygenerowane / b_dt, 1)
+                    elif m.get("tempo") and float(m["tempo"]) > 0:
+                        tps = round(float(m["tempo"]), 1)
+                if dtok > 0:
+                    dz.metryki_ost = (teraz, tok, sec)
+        elif isinstance(m, Mapping) and m.get("tempo") and float(m["tempo"]) > 0:
+            tps = round(float(m["tempo"]), 1)
+        nowy: dict[str, Any] = {"lokalny": True, "cisza_s": int(max(0.0, teraz - float(ost_teraz)))}
+        if wygenerowane > 0:
+            nowy["tokeny"] = wygenerowane
+        if tps > 0:
+            nowy["tps"] = tps
+        if dz.postep is None or (dz.postep.get("tokeny"), dz.postep.get("tps")) != (nowy.get("tokeny"), nowy.get("tps")):
+            dz.postep = nowy
+            self._nadaj(p_akt, "przebieg.postep", {"ostatnie_at": float(ost_teraz), "postep": dict(nowy)})
+
     def _lokalny_kontekst(self, p: Mapping | None) -> dict:
         """Model i adres serwera do błędu serwera lokalnego: {model, adres} (puste, gdy nieznane)."""
         model = str((((p or {}).get("payload") or {}).get("model") or {}).get("model") or "") if isinstance(p, Mapping) else ""
@@ -2532,8 +2720,16 @@ class Rejestr:
         self._wyslij_delte(pid)
         dz = self._dzienniki.get(pid)
         pola: dict[str, Any] = {}
-        if dz is not None and dz.kroki:
-            pola["kroki"] = list(dz.kroki)
+        if dz is not None:
+            if dz.mysl is not None:
+                self._zamknij_mysl(p, dz)
+            for q_gen in dz.generowane.values():
+                for k in q_gen:
+                    k.pop("generuje", None)
+            dz.generowane.clear()
+            dz.postep = None
+            if dz.kroki:
+                pola["kroki"] = list(dz.kroki)
         if uzycie:
             pola["uzycie"] = uzycie
         if blad:
@@ -2830,6 +3026,9 @@ class Rejestr:
             dz = self._dzienniki.get(pid)
             if dz is not None:
                 self._zapisz_goraca(self.db.przebieg(pid) or p)
+            p_akt = self.db.przebieg(pid)
+            if p_akt is not None and p_akt["stan"] in ("przyjety", "pracuje"):
+                await self._sprawdz_postep_ciszy(p_akt, teraz)
 
     async def _straznik(self) -> None:
         while self._dziala:

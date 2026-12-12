@@ -1309,9 +1309,10 @@ def build_host(fleet: fl.Fleet, out: Path, env: dict[str, str], uklad: Uklad | N
     config["timezone"] = fleet.raw.get("shared", {}).get("timezone", "Europe/Warsaw")
     # host (gateway, zadania pomocnicze kanbana) używa dostawcy floty i jej najszybszego modelu
     config["model"] = {"provider": fleet.provider, "default": fleet.model_for("fast")}
+    wtyczki = _sekcja(config, "plugins")
+    wtyczki["stream_reasoning_deltas"] = True
     if u.natywny:
         ustaw_glos(config, u)
-        wtyczki = _sekcja(config, "plugins")
         wtyczki["enabled"] = list(dict.fromkeys([*(wtyczki.get("enabled") or []), ZGODY_PLUGIN, SESJE_PLUGIN]))
         ustaw_bezpieczenstwo(config)
     out.mkdir(parents=True, exist_ok=True)
@@ -1433,6 +1434,7 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
         if "tts" not in cfg and (glos := glos_floty()):
             cfg["tts"] = glos
         wtyczki = cfg.setdefault("plugins", {})
+        wtyczki["stream_reasoning_deltas"] = True
         wlaczone = list(wtyczki.get("enabled") or [])
         pulpit = agent.pulpit and u.natywny and u.system == "linux"       # pulpit X11: tylko Linux (docs/PULPIT.md)
         wtyczki["enabled"] = wlaczone + [w for w in [WIEDZA_PLUGIN, PRZEGLADARKA_PLUGIN]

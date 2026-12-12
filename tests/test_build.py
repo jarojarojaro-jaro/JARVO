@@ -727,6 +727,8 @@ def test_natywny_windows_sciezki_i_wartosci_per_system(natywny_win):
     # jarvo-sesje także w hoście (wiadomości bez trasy profilu); dostawca pamięci jarvo-wiedza ładuje się dopiero przy
     # pierwszym agencie, więc hak nie może w nim siedzieć (14.11 pierwsza wiadomość po restarcie trafiła do Jarva)
     assert host["plugins"]["enabled"] == [build.ZGODY_PLUGIN, build.SESJE_PLUGIN] and host["security"]["tirith_enabled"] is False
+    assert host["plugins"]["stream_reasoning_deltas"] is True
+    assert jarvo["plugins"]["stream_reasoning_deltas"] is True
     assert host["tts"]["providers"]["matcha"]["command"].startswith(f'"{WIN_PROGRAM}/bin-floty/jarvo-tts.exe" --plik ')
     stt = json.loads((natywny_win / "host" / "srodowisko.json").read_text(encoding="utf-8"))
     # C06: silnik chrome każdego profilu dostaje Chromium z instalacji (ścieżka Windows, nie YAML: z „\”)

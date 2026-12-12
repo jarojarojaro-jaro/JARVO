@@ -96,6 +96,25 @@ class BladLokalnego(Exception):
 
 
 PREFILL_METRYKI_MIN = 2000      # tokenów promptu w licznikach serwera, zanim średnia coś znaczy
+_GEN_TOKENY_SUFIKSY = (
+    "tokens_predicted_total", "predicted_tokens_total", "generation_tokens_total",
+    "completion_tokens_total", "output_tokens_total", "decode_tokens_total",
+)
+_GEN_SEKUNDY_SUFIKSY = (
+    "tokens_predicted_seconds_total", "predicted_tokens_seconds_total", "generation_seconds_total",
+    "completion_seconds_total", "output_seconds_total", "decode_seconds_total",
+)
+_GEN_TEMPO_SUFIKSY = (
+    "predicted_tokens_seconds", "generation_tokens_per_second", "decode_tokens_per_second",
+)
+
+
+def _pierwsza_metryka(wartosci: Mapping[str, float], sufiksy: tuple[str, ...]) -> float | None:
+    for suf in sufiksy:
+        for k, v in wartosci.items():
+            if k.endswith(suf):
+                return v
+    return None
 
 
 def _prywatny(ip: str) -> bool:
@@ -805,22 +824,21 @@ class Lokalne:
                 info = {**(info or {}), "prefill_ts": pp}
         return tryb_dla(model, dostawca, wybor, info)
 
-    def prefill_z_metryk(self, model: str) -> float | None:
-        """Czytanie promptu z liczników serwera (Prometheus `/metrics`: `*prompt_tokens_total` i
-        `*prompt_seconds_total`, tak samo w llama-server i silniku Kernela; za llama-swap pod `/upstream/<model>`).
-        12.12: Qwen4 SC117 czytał ok. 3 700 t/s, a panel bez pomiaru pisał „nie znam rozmiaru” albo dawał tryb lekki."""
+    def _iter_metryki(self, model: str = ""):
+        """Liczniki Prometheusa z `/upstream/<model>/metrics` (llama-swap) i `/metrics` podpiętego serwera `local-ai`."""
         d = self.ustawienie()
         adres = str(d.get("adres") or "").strip().rstrip("/") if d.get("wlaczony") else ""
-        if not adres or not model:
-            return None
+        if not adres:
+            return
         baza = adres[:-3] if adres.endswith("/v1") else adres
-        for sciezka in (f"/upstream/{urllib.parse.quote(model, safe='')}/metrics", "/metrics"):
+        sciezki = ([f"/upstream/{urllib.parse.quote(model, safe='')}/metrics"] if model else []) + ["/metrics"]
+        for sciezka in sciezki:
             try:
                 with urllib.request.build_opener(_BezPrzekierowan).open(baza + sciezka, timeout=1.0) as r:
                     tekst = r.read(ODPOWIEDZ_MAKS).decode("utf-8", "replace")
             except Exception:
                 continue
-            wartosci = {}
+            wartosci: dict[str, float] = {}
             for linia in tekst.splitlines():
                 if linia.startswith("#") or " " not in linia:
                     continue
@@ -829,10 +847,32 @@ class Lokalne:
                     wartosci[nazwa.split("{")[0].split(":")[-1]] = float(liczba)
                 except ValueError:
                     continue
+            if wartosci:
+                yield wartosci
+
+    def prefill_z_metryk(self, model: str) -> float | None:
+        """Czytanie promptu z liczników serwera (Prometheus `/metrics`: `*prompt_tokens_total` i
+        `*prompt_seconds_total`, tak samo w llama-server i silniku Kernela; za llama-swap pod `/upstream/<model>`).
+        12.12: Qwen4 SC117 czytał ok. 3 700 t/s, a panel bez pomiaru pisał „nie znam rozmiaru” albo dawał tryb lekki."""
+        if not model:
+            return None
+        for wartosci in self._iter_metryki(model):
             tokeny = next((v for k, v in wartosci.items() if k.endswith("prompt_tokens_total")), 0.0)
             sekundy = next((v for k, v in wartosci.items() if k.endswith("prompt_seconds_total")), 0.0)
             if tokeny >= PREFILL_METRYKI_MIN and sekundy > 0:
                 return round(tokeny / sekundy, 1)
+        return None
+
+    def metryki_generowania(self, model: str = "") -> dict[str, float | None] | None:
+        """Liczniki generowania serwera z Prometheus `/metrics`: `{tokeny, sekundy, tempo}` albo None.
+        Czyta kumulatywne `*tokens_predicted_total` / `*generation_tokens_total` oraz czas/tempo (llama-server,
+        silnik Kernela, vLLM; za llama-swap pod `/upstream/<model>/metrics`)."""
+        for wartosci in self._iter_metryki(model):
+            tokeny = _pierwsza_metryka(wartosci, _GEN_TOKENY_SUFIKSY)
+            sekundy = _pierwsza_metryka(wartosci, _GEN_SEKUNDY_SUFIKSY)
+            tempo = _pierwsza_metryka(wartosci, _GEN_TEMPO_SUFIKSY)
+            if tokeny is not None or tempo is not None:
+                return {"tokeny": tokeny, "sekundy": sekundy, "tempo": tempo}
         return None
 
     def uruchom(self) -> dict[str, Any]:

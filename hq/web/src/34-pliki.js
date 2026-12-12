@@ -113,6 +113,9 @@ function PodgladPliku() {
   return plik ? html`<${OknoPodgladu} key=${plik.path} plik=${plik}/>` : null;
 }
 
+// 12.12: podgląd ucinał tekst do 60 tys. znaków, więc „zaznacz wszystko, kopiuj” z pliku promptu (131 tys.) dawało
+// połowę promptu; podgląd trzyma do 2 mln znaków, a „Kopiuj całość” kopiuje cały plik
+const PODGLAD_TEKST_MAKS = 2_000_000;
 function OknoPodgladu({ plik }) {
   const host = useHost();
   const [uwaga, pokazUwage] = useUwaga();
@@ -125,11 +128,15 @@ function OknoPodgladu({ plik }) {
   useEffect(() => {
     if (plik.kind !== "text" && plik.kind !== "html") return undefined;
     let zywy = true;
-    api.fileBlob(plik.path).then((b) => b.text()).then((t) => zywy && setTekst(t.slice(0, 60000)), () => zywy && setBlad(true));
+    api.fileBlob(plik.path).then((b) => b.text()).then((t) => zywy && setTekst(t), () => zywy && setBlad(true));
     return () => { zywy = false; };
   }, [plik.path]);
   const zamknij = () => akcje.podglad(null);
   const pozycje = akcjePliku(plik, host, pokazUwage).filter((x) => x.id !== "podglad");
+  if (tekst) pozycje.push({ id: "kopiuj-calosc", ikona: "copy", tekst: T("plik.kopiuj_calosc"), akcja: async () => {
+    try { await copyText(tekst); pokazUwage(T("plik.skopiowano_calosc", { n: tekst.length.toLocaleString() })); }
+    catch (e) { pokazUwage(e.message || String(e), true); }
+  } });
   const stopka = html`<div class="j-podglad-akcje">
     ${pozycje.map((x, i) => html`<${Przycisk} key=${x.id} rodzaj=${i === 0 ? "mocny" : "zwykly"} maly ikona=${x.ikona} onClick=${x.akcja}>${x.tekst}</${Przycisk}>`)}
     ${uwaga && html`<span class=${cx("j-plik-uwaga", uwaga.zle && "is-zle")} role="status">${uwaga.tekst}</span>`}</div>`;
@@ -145,7 +152,7 @@ function OknoPodgladu({ plik }) {
       : pdf === false ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>` : html`<${Spinner}/>`;
   } else if (plik.kind === "text" || plik.kind === "html") {
     tresc = blad ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>`
-      : html`<pre class="j-podglad-tekst" tabIndex="0">${tekst == null ? T("plik.wczytuje") : tekst}</pre>`;
+      : html`<pre class="j-podglad-tekst" tabIndex="0">${tekst == null ? T("plik.wczytuje") : tekst.slice(0, PODGLAD_TEKST_MAKS)}</pre>`;
   } else tresc = html`<p class="j-podglad-uwaga">${T("plik.bez_podgladu")}</p>`;
   return html`<${Okno} tytul=${plik.name} onZamknij=${zamknij} klasa="j-podglad" stopka=${stopka}>
     <p class="j-podglad-sciezka" title=${plik.path}>${hostPathOf(plik.path, host)}${plik.size != null ? ` · ${bytes(plik.size)}` : ""}</p>

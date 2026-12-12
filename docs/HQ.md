@@ -809,9 +809,12 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     terminal omp: delty tekstu (`delta`) i myślenia (`mysl_d` z `od` = startem myśli) sklejone najwyżej 50 ms
     (`SCALANIE_S`), na końcu myśli cała zredagowana (`mysl`, ten sam `od`), wyjście narzędzia w trakcie najwyżej co
     0,3 s bez powtórek (`WYJSCIE_S`, ostatnie czekające idzie po odstępie, nie ginie). Panel robi z myśli jeden krok
-    „myślę” (`kid`, `trwa`), który rośnie ramkami `przebieg.krokd`, a koniec myśli (albo start narzędzia) zwija go
-    ramką `zmiana`; myśl Hermesa (`reasoning.available`, brama daje ją całą po wywołaniu modelu) to taki sam krok,
-    od razu skończony. Linia `koniec` pliku tury
+    „myślę” (`kid`, `trwa`), który rośnie ramkami `przebieg.krokd`, a koniec myśli (albo start narzędzia lub tekstu)
+    zwija go ramką `zmiana`; w rozmowach z Hermesem wtyczka `jarvo-sesje` dokłada do strumienia `/v1/runs` delty
+    myślenia (`reasoning.delta`, w panelu łączone co 100 ms i przycinane do `MYSL_MAKS`) oraz start pisania argumentów
+    narzędzia (`tool.generating`, krok z flagą `generuje` zamieniany na miejscu przez `tool.started`). Przy ciszy
+    dłuższej niż 5 s pasek „Pracuje” pokazuje postęp generowania (`przebieg.postep` z liczników `/metrics` dla modelu
+    lokalnego: tokeny i t/s; dla chmury czas od ostatniego zdarzenia). Linia `koniec` pliku tury
     kończy przebieg od razu (`ok` = `gotowe`, nieudana z polem `blad` = `blad` z tym komunikatem albo `zatrzymane`
     po Stopie), bez czekania na przeniesienie wiadomości; nieudana bez `blad` (stara skrzynka, sprzątanie po
     padniętej) albo z `ponowi` (restart skrzynki, wiadomości ruszą znowu) i brak wiadomości przez 10 s rozstrzyga
@@ -876,7 +879,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   `przebieg.delta`), `przebieg.narzedzie` (fazy `start`, `wyjscie`, `koniec` i `zmiana` kroku `kid`; start po tekście z
   `granica: [indeks, ts]`: indeks = długość tekstu wysłanego do tej chwili w jednostkach UTF-16; migawka przebiegu ma te same
   `granice`),
-  `przebieg.podagent`, `przebieg.zgoda`, `przebieg.koniec`. Subskrypcje kart przeglądarki:
+  `przebieg.podagent`, `przebieg.zgoda`, `przebieg.postep`, `przebieg.koniec`. Subskrypcje kart przeglądarki:
   `POST /strumien/<klient>/subskrypcje {watki}`; serwer pamięta je dla klienta (do 200 klientów, 50 s po
   rozłączeniu) razem z adresem połączenia, bo EventSource łączy się ponownie z pierwotnym adresem: wznowienie
   z tym samym adresem dostaje zbiór z ostatniego POST (wątki dodane później dostają powtórkę i zdarzenia, zamknięty

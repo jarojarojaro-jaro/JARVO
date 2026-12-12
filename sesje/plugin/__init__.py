@@ -40,11 +40,13 @@ dopisuje mu jedno zlecenie `jarvo telegram tematy`, a bez niego mówi właścici
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import re
 import shutil
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -485,11 +487,157 @@ def wycisz_budzenia_panelu(modul: Any = None) -> bool:
     return True
 
 
+ZNACZNIK_STRUMIEN = "_jarvo_panel_strumien"
+MYSL_KOALESCENCJA_S = 0.08
+_PETLE_ZAMEK = threading.Lock()
+_PETLE_PRZEBIEGOW: dict[str, Any] = {}
+
+
+def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -> Any:
+    """Podpina `reasoning_callback` i `tool_gen_callback` na agencie `/v1/runs`, żeby kolejka SSE przebiegu
+    dostawała delty myślenia (`reasoning.delta`, łączone co MYSL_KOALESCENCJA_S) i start generowania argumentów
+    narzędzia (`tool.generating`). Zwraca funkcję `fluszuj` do wywołania w `finally`."""
+    run_id = getattr(run, "run_id", None)
+    put = getattr(run, "put_event", None)
+    if not run_id or not callable(put) or loop is None or agent is None:
+        return lambda: None
+
+    zamek = threading.Lock()
+    bufor: list[str] = []
+    zaplanowane = [False]
+    ostatnie_t = [0.0]
+
+    def _wyslij(ev: dict[str, Any]) -> None:
+        if run_id not in (getattr(adapter, "_run_streams", None) or ()):
+            return
+        try:
+            loop.call_soon_threadsafe(put, ev)
+        except Exception:
+            pass
+
+    def _fluszuj() -> None:
+        with zamek:
+            zaplanowane[0] = False
+            if not bufor:
+                return
+            tekst = "".join(bufor)
+            bufor.clear()
+            ostatnie_t[0] = time.monotonic()
+        _wyslij({"event": "reasoning.delta", "run_id": run_id, "timestamp": time.time(), "delta": tekst})
+
+    orig_reasoning = getattr(agent, "reasoning_callback", None)
+    orig_tool_gen = getattr(agent, "tool_gen_callback", None)
+    orig_stream = getattr(agent, "stream_delta_callback", None)
+    orig_progress = getattr(agent, "tool_progress_callback", None)
+
+    def _na_mysl(delta: Any) -> None:
+        if callable(orig_reasoning):
+            try:
+                orig_reasoning(delta)
+            except Exception:
+                pass
+        if not isinstance(delta, str) or not delta:
+            return
+        teraz = time.monotonic()
+        natychmiast = False
+        zaplanuj = False
+        with zamek:
+            bufor.append(delta)
+            if teraz - ostatnie_t[0] >= MYSL_KOALESCENCJA_S and not zaplanowane[0]:
+                natychmiast = True
+            elif not zaplanowane[0]:
+                zaplanowane[0] = True
+                zaplanuj = True
+        if natychmiast:
+            _fluszuj()
+        elif zaplanuj:
+            try:
+                loop.call_soon_threadsafe(loop.call_later, MYSL_KOALESCENCJA_S, _fluszuj)
+            except Exception:
+                _fluszuj()
+
+    def _na_narzedzie(tool_name: Any) -> None:
+        if callable(orig_tool_gen):
+            try:
+                orig_tool_gen(tool_name)
+            except Exception:
+                pass
+        nazwa = str(tool_name or "").strip()
+        if not nazwa:
+            return
+        _fluszuj()
+        _wyslij({"event": "tool.generating", "run_id": run_id, "timestamp": time.time(), "tool": nazwa})
+
+    agent.reasoning_callback = _na_mysl
+    agent.tool_gen_callback = _na_narzedzie
+    if callable(orig_stream):
+        def _tekst_po_mysli(delta: Any) -> Any:
+            if delta:
+                _fluszuj()
+            return orig_stream(delta)
+        agent.stream_delta_callback = _tekst_po_mysli
+    if callable(orig_progress):
+        def _postep_po_mysli(*a: Any, **kw: Any) -> Any:
+            _fluszuj()
+            return orig_progress(*a, **kw)
+        agent.tool_progress_callback = _postep_po_mysli
+    return _fluszuj
+
+
+def wlacz_strumien_panelu(modul: Any = None) -> bool:
+    """Instalacja natywna (checkout Hermesa bez łatek plików, S12): owija `_execute_run` i `_run_agent_sync` w
+    `gateway.platforms.api_server_runs`, żeby `/v1/runs/{id}/events` dostawało delty myślenia (`reasoning.delta`)
+    i start generowania argumentów narzędzia (`tool.generating`). Bez wpływu na Telegram, CLI, cron i inne kanały.
+    Zwraca True, gdy nałożono owinięcie (idempotentne)."""
+    if modul is None:
+        try:
+            from gateway.platforms import api_server_runs as modul
+        except Exception:
+            return False
+    oryg_exec = getattr(modul, "_execute_run", None)
+    oryg_sync = getattr(modul, "_run_agent_sync", None)
+    if not callable(oryg_exec) or not callable(oryg_sync):
+        return False
+    if getattr(oryg_exec, ZNACZNIK_STRUMIEN, False) and getattr(oryg_sync, ZNACZNIK_STRUMIEN, False):
+        return False
+
+    async def _exec_owiniety(self: Any, run: Any, *args: Any, **kwargs: Any) -> Any:
+        rid = getattr(run, "run_id", None)
+        loop = asyncio.get_running_loop()
+        if rid:
+            with _PETLE_ZAMEK:
+                _PETLE_PRZEBIEGOW[rid] = loop
+        try:
+            return await oryg_exec(self, run, *args, **kwargs)
+        finally:
+            if rid:
+                with _PETLE_ZAMEK:
+                    _PETLE_PRZEBIEGOW.pop(rid, None)
+
+    def _sync_owiniety(self: Any, run: Any, agent: Any, *args: Any, **kwargs: Any) -> Any:
+        rid = getattr(run, "run_id", None)
+        with _PETLE_ZAMEK:
+            loop = _PETLE_PRZEBIEGOW.get(rid) if rid else None
+        fluszuj = _podlacz_strumien_przebiegu(self, run, agent, loop)
+        try:
+            return oryg_sync(self, run, agent, *args, **kwargs)
+        finally:
+            fluszuj()
+
+    setattr(_exec_owiniety, ZNACZNIK_STRUMIEN, True)
+    setattr(_sync_owiniety, ZNACZNIK_STRUMIEN, True)
+    modul._execute_run = _exec_owiniety
+    modul._run_agent_sync = _sync_owiniety
+    return True
+
+
 def register(ctx) -> None:
     """Zwykła wtyczka hosta bramy: hak rejestrowany przy starcie bramy (stan-jarva sprawdza ten wpis w gateway.log)."""
     ctx.register_hook("pre_gateway_dispatch", hak_bramy)
     if wycisz_budzenia_panelu():
         logger.info("jarvo-sesje: budzenia kanbana sesji panelu (api_server) oddane panelowi HQ")
+    if wlacz_strumien_panelu():
+        logger.info("jarvo-sesje: strumień myślenia i argumentów narzędzi w /v1/runs aktywny")
     try:                                      # zakres menedżera wtyczek: host (<dane>) albo profil (ładowany przy 1. wiadomości)
         from hermes_constants import get_hermes_home
         gdzie = Path(get_hermes_home()).name

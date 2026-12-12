@@ -759,3 +759,52 @@ def test_prefill_z_metryk_serwera_daje_pelny_dla_szybkiego_moe(monkeypatch):
     d = L.tryb_dla("qwen4-sc117", "local-ai", "", {"parametry_mld": 35.0, "aktywne_mld": 3.0, "okno_uruchomione": 450560,
                                                     "prefill_ts": lok.prefill_z_metryk("qwen4-sc117")})
     assert d["tryb"] == "pelny" and d["powod_kod"] == "szybki_prefill" and not d["nieznany_rozmiar"]
+
+
+def test_metryki_generowania_czyta_liczniki_llama_i_kernela(monkeypatch):
+    """Lokalne.metryki_generowania czyta liczniki generowania z `/upstream/<model>/metrics` (llama-swap / silnik
+    Kernela) oraz z `/metrics` (llama-server); przy braku serwera zwraca None."""
+    L = _zaladuj_plugin("lokalne")
+    metryki_kernel = (
+        "# HELP x\n"
+        "amd_engine_tokens_predicted_total 42440\n"
+        "amd_engine_generation_seconds_total 176.6\n"
+    )
+    metryki_llama = (
+        "# HELP y\n"
+        "llamacpp:tokens_predicted_total 1200\n"
+        "llamacpp:tokens_predicted_seconds_total 25.0\n"
+        "llamacpp:predicted_tokens_seconds 48.0\n"
+    )
+
+    class _Odp:
+        def __init__(self, tekst):
+            self.tekst = tekst.encode()
+
+        def read(self, _n=-1):
+            return self.tekst
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+    tryb = ["kernel"]
+
+    class _Otw:
+        def open(self, url, timeout=None):
+            if tryb[0] == "kernel" and url.endswith("/upstream/qwen4-sc117/metrics"):
+                return _Odp(metryki_kernel)
+            if tryb[0] == "llama" and url.endswith("/metrics"):
+                return _Odp(metryki_llama)
+            raise OSError("brak")
+
+    monkeypatch.setattr(L.urllib.request, "build_opener", lambda *_a: _Otw())
+    lok = L.Lokalne.__new__(L.Lokalne)
+    lok.ustawienie = lambda: {"wlaczony": True, "adres": "http://127.0.0.1:18080/v1"}
+    assert lok.metryki_generowania("qwen4-sc117") == {"tokeny": 42440.0, "sekundy": 176.6, "tempo": None}
+    tryb[0] = "llama"
+    assert lok.metryki_generowania("qwen4-sc117") == {"tokeny": 1200.0, "sekundy": 25.0, "tempo": 48.0}
+    tryb[0] = "brak"
+    assert lok.metryki_generowania("qwen4-sc117") is None
