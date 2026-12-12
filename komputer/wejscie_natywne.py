@@ -80,6 +80,7 @@ MAKS_CYKL = 6                     # działań w jednym powtarzanym ciągu
 # płatność na tej samej stronie w ciągu PLATNOSC_ODSTEP s robi właściciel: wcześniejsza mogła przejść (8.12 zakup
 # Higgsfield przeszedł o 16:17, a kolejne karty kanbana od 16:30 próbowały kupić go znowu).
 PLATNOSC_ODSTEP = 24 * 3600.0
+PONOWIENIE_PLATNOSCI = 900.0     # s: ta sama praca klika płatność ponownie, gdy formularz odrzucił poprzednią próbę
 OKNO_PLATNOSCI = 3600.0           # s: tyle karta przeglądarki z wpisanymi danymi karty liczy się jako płatność w toku
 WYPELNIJ_KARTE = "fill_card"
 WPISZ_HASLO = "fill_password"                # hasło konta z sejfu haseł (nowe: wygenerowane i zapisane)
@@ -520,6 +521,10 @@ class SesjaNatywna(wejscie.Sesja):
         swieza = self.wejscie.zgoda_platnosci(okno.url)
         if byla is not None and swieza is not None and float(swieza.get("utworzona") or 0) > float(byla.get("t") or 0):
             byla = None             # właściciel kliknął zgodę już po tamtej próbie (12.12 Docker: pierwsza nie przeszła)
+        if (byla is not None and byla.get("zadanie") == str(self.klucz_ekranu)
+                and time.time() - float(byla.get("t") or 0) < PONOWIENIE_PLATNOSCI
+                and byla.get("z_sejfu") is True):
+            byla = None             # ta sama praca ponawia płatność po odrzuconym formularzu (12.12 Docker: adres)
         if byla is not None:
             kiedy = datetime.fromtimestamp(byla["t"]).strftime("%d.%m %H:%M")
             return zasady.Werdykt(zasady.CZLOWIEK, "platnosc_byla", f"na tej stronie płatności ({strona} "
@@ -561,7 +566,8 @@ class SesjaNatywna(wejscie.Sesja):
             self.wejscie.zuzyj_zgode_platnosci(self.ctx.karta[0] if self.ctx.karta else f"sesja {self.nr}")
         if platnosc is not None:
             self.wejscie.zapisz_platnosc(*platnosc, karta=self.ctx.karta[0] if self.ctx.karta else "",
-                                         z_sejfu=self.wejscie.karta_bez_klikania(self.klucz_ekranu))
+                                         z_sejfu=self.wejscie.karta_bez_klikania(self.klucz_ekranu),
+                                         zadanie=str(self.klucz_ekranu))
             self._uwagi.append("Płatność wysłana i zapisana w Komputerze. Zanim napiszesz, że przeszła albo nie "
                                "przeszła, sprawdź historię karty płatniczej i konto w serwisie; nie płać drugi raz "
                                "bez tego sprawdzenia.")
@@ -695,13 +701,14 @@ class WejscieNatywne:
             return next((w for w in reversed(self._platnosci())
                          if w.get("strona") == strona and w.get("tytul") == tytul[:120]), None)
 
-    def zapisz_platnosc(self, strona: str, tytul: str, karta: str = "", z_sejfu: bool = False) -> None:
+    def zapisz_platnosc(self, strona: str, tytul: str, karta: str = "", z_sejfu: bool = False,
+                        zadanie: str = "") -> None:
         """Płatność kliknięta przez agenta (bez kwoty i danych karty) w `<dane>/jarvo/komputer/platnosci.json`:
         przeżywa restart usługi, bo właśnie po restartach kolejne zadania próbowały zapłacić drugi raz. `z_sejfu`:
         po karcie z sejfu wpisanej na polecenie właściciela (bez kliknięcia zgody, decyzja JARO 12.12)."""
         with self._lock:
             wpisy = self._platnosci()[-99:] + [{"t": time.time(), "strona": strona, "tytul": tytul[:120],
-                                                "karta": karta, "z_sejfu": bool(z_sejfu)}]
+                                                "karta": karta, "z_sejfu": bool(z_sejfu), "zadanie": zadanie}]
             try:
                 tymczasowy = self._plik_platnosci.with_suffix(".tmp")
                 tymczasowy.write_text(json.dumps(wpisy, ensure_ascii=False), encoding="utf-8")
