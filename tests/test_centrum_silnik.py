@@ -487,6 +487,31 @@ def test_omp_koniec_z_pliku_tury_bez_czekania_na_skrzynke(c, monkeypatch):
     assert c.do_stanu(pid, "zatrzymane", czas=5)["stan"] == "zatrzymane"
 
 
+def test_omp_po_limicie_czeka_za_inna_tura_i_wznawia_ten_sam_przebieg(c, monkeypatch):
+    om = M.omp_sesje
+    stary, nowy = "20261212-070333-abcdef", "20261212-101122-abcdef"
+    stan = {"stan": "pracuje", "tura": stary}
+    monkeypatch.setattr(om, "dopisz", lambda *a, **k: {"nowy": True, "tryb": "kolejka"})
+    monkeypatch.setattr(om, "przebieg", lambda w, klucz: stan.copy())
+    w = c.so.rdzen.wpisy(c.home)["op"]
+    w.katalogi()
+    plik = w.tura / f"{stary}.jsonl"
+    plik.write_text('{"typ":"delta","tekst":"Pierwsza część. "}\n', encoding="utf-8")
+    pid = c.wyslij("s:op", "Sprawdź wynik")["przebiegi"][0]["id"]
+    c.do_stanu(pid, "pracuje")
+    czekaj(lambda: _migawka(c, pid)["tekst_dotad"] == "Pierwsza część. ", opis="pierwsza tura")
+    with plik.open("a", encoding="utf-8") as f:
+        f.write('{"typ":"koniec","ok":false,"ponowi":true,"limit_do":1797066060}\n')
+    stan.update(stan="kolejka", tura=None)
+    p = c.do_stanu(pid, "przyjety")
+    assert p["powod"] == "kolejka" and _migawka(c, pid)["tekst_dotad"] == "Pierwsza część. "
+    (w.tura / f"{nowy}.jsonl").write_text('{"typ":"delta","tekst":"Wynik."}\n{"typ":"koniec","ok":true}\n',
+                                            encoding="utf-8")
+    stan.update(stan="pracuje", tura=nowy)
+    c.do_stanu(pid, "gotowe")
+    assert "".join(d["tekst"] for d in c.ramki("przebieg.delta") if d["id"] == pid) == "Pierwsza część. Wynik."
+
+
 def test_omp_stan_rozmowcy_od_razu_po_koncu_tury(c):
     """Koniec tury omp spoza panelu (stan.json bez `tura`): `rozmowca.stan` wolny przychodzi w ułamku sekundy (czujnik
     plików budzi pętlę stanów), nie po rundzie co 2 s; nowy wpis w pliku sesji daje `watek.os` tak samo szybko."""

@@ -1738,7 +1738,19 @@ test("Os.widok: kolejka u Kernela to jeden wskaźnik na dole, nie pusty dymek pr
   // krótka wysyłka i przyjęcie przez bramę Hermesa bez linii kolejki; kolejka panelu i cudza tura z linią
   assert.ok(!Os.czekaWiadomosc({ stan: "wysylanie" }) && !Os.czekaWiadomosc({ stan: "przyjety", powod: "" }));
   assert.ok(Os.czekaWiadomosc({ stan: "kolejka", powod: "zajety_agent" }) && Os.czekaWiadomosc({ stan: "czeka_na_ture" }));
-  assert.ok(!Os.czekaWiadomosc({ stan: "przyjety", powod: "kolejka", tekst: "x" }));
+});
+
+test("Os.widok: po limicie wcześniejsze kroki nie zasłaniają wznowionej pracy sesji", () => {
+  const poprzedni = { id: "p1", agent: "s:op", watek_id: "w", stan: "przyjety", powod: "kolejka", przyjety_at: 1,
+    tekst: "Przed przerwą", kroki: [{ ts: 2, narzedzie: "bash" }] };
+  const biezacy = { id: "p2", agent: "s:op", watek_id: "w", stan: "pracuje", przyjety_at: 10,
+    tlo: { sama: false }, kroki: [{ ts: 11, narzedzie: "read" }] };
+  assert.ok(Os.czekaWiadomosc(poprzedni));
+  for (const lista of [[poprzedni, biezacy], [biezacy, poprzedni]]) {
+    eq(Os.widok([], Os.szkielety(Object.fromEntries(lista.map(p => [p.id, p])), "w")).map(x => x.id), ["z:p2"]);
+    assert.strictEqual(Os.wiodacy(lista).id, "p2");
+    assert.strictEqual(Os.pracaPrzed(lista, poprzedni).krok.narzedzie, "read");
+  }
 });
 
 test("Os.podzialDymka: dymek w trakcie tury układa się jak odpowiedź na osi po końcu (bez przeskoku, 28.11)", () => {

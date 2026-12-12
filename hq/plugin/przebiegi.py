@@ -103,7 +103,7 @@ PRZEJSCIA: dict[str, set[str]] = {
     "kolejka": {"kolejka", "wysylanie", "dopisany", "anulowane", "blad"},
     "wysylanie": {"wysylanie", "kolejka", "przyjety", "pracuje", "zatrzymywanie"} | _K,
     "przyjety": {"przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie"} | _K,
-    "pracuje": {"pracuje", "czeka_na_zgode", "zatrzymywanie"} | _K,
+    "pracuje": {"pracuje", "przyjety", "czeka_na_zgode", "zatrzymywanie"} | _K,
     "czeka_na_ture": {"czeka_na_ture", "pracuje", "czeka_na_zgode", "zatrzymywanie"} | _K,
     "czeka_na_zgode": {"czeka_na_zgode", "pracuje", "zatrzymywanie"} | _K,
     "zatrzymywanie": {"zatrzymywanie"} | _K,
@@ -1514,6 +1514,9 @@ class Rejestr:
             if p["stan"] == "dopisany":         # tura skończyła się przed dopiskiem: czeka jako własna tura
                 teraz = self.zegar()
                 self._przejdz(p, "przyjety", powod=powod, dopisany_do=None, wyslany_at=teraz, przyjety_at=teraz)
+            elif p["stan"] == "pracuje":
+                # Po limicie lub przerwaniu skrzynka ponawia tę samą wiadomość. Nie wysyłaj jej drugi raz.
+                self._przejdz(p, "przyjety", powod=powod)
             elif p["stan"] == "przyjety" and p.get("powod") != powod:
                 self._zmien(p, powod=powod)
         elif s == "wlaczony":                   # dopisek wszedł do trwającej tury skrzynki

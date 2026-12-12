@@ -803,7 +803,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     trzyma terminal), `odmowa` (brama albo skrzynka odrzuciły). Sesja omp: `dopisz_omp` kładzie dopisek przez
     `omp_sesje.dopisz` (steer RPC skrzynki); skrzynka mówi `wlaczony` albo puszcza go jako własną turę (`dopisany`
     → `przyjety` → `pracuje` → koniec), a po restarcie dashboardu `dopisany` omp śledzi dalej `_omp_petla`. Tura omp
-    w panelu idzie na żywo: w trakcie tury `_omp_petla` co 0,05 s sprawdza samym `stat` rozmiar pliku tury
+    po przerwaniu może wrócić do skrzynki (`pracuje` → `przyjety`): jej dotychczasowe kroki zostają zapisane,
+    a w rozmowie widać kroki aktualnej pracy. W trakcie tury `_omp_petla` co 0,05 s sprawdza samym `stat` rozmiar pliku tury
     (`tura/<id>.jsonl`) i czyta ogon tylko przy przyroście, a delty jednej partii idą od razu; stan skrzynki, wpis
     i gorące pola czyta najwyżej co 0,5 s (wiadomość czekająca w skrzynce tylko tak). Skrzynka pisze turę na żywo jak
     terminal omp: delty tekstu (`delta`) i myślenia (`mysl_d` z `od` = startem myśli) sklejone najwyżej 50 ms

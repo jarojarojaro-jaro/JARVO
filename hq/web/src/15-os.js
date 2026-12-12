@@ -503,11 +503,13 @@ const Os = (() => {
   // przebieg bez treści, który czeka: kolejka panelu, wysyłka, skrzynka sesji omp za trwającą turą, cudza tura Hermesa
   const CZEKA = new Set(["kolejka", "wysylanie", "przyjety", "czeka_na_ture"]);
   const bezTresci = (p) => !p.tekst && !(p.kroki || []).length && !p.blad && !p.zgoda;
-  const czeka = (p) => CZEKA.has(p.stan) && bezTresci(p);
+  // Po przerwaniu tury wiadomość wraca do skrzynki ze swoimi wcześniejszymi krokami i tekstem.
+  const wSkrzynce = (p) => p.stan === "przyjety" && (p.powod === "kolejka" || p.powod === "terminal");
+  const czeka = (p) => wSkrzynce(p) || (CZEKA.has(p.stan) && bezTresci(p));
   const start = (p) => p.przyjety_at || p.utworzony_at || 0;
   // linia „W kolejce” pod wiadomością właściciela (zamiast pustego dymka agenta): kolejka panelu, cudza tura, skrzynka
   // sesji (przyjęta z powodem `kolejka` albo `terminal`); krótka wysyłka i przyjęcie przez bramę bez linii
-  const czekaWiadomosc = (p) => !!p && bezTresci(p) && (p.stan === "kolejka" || p.stan === "czeka_na_ture"
+  const czekaWiadomosc = (p) => !!p && czeka(p) && (p.stan === "kolejka" || p.stan === "czeka_na_ture"
     || (p.stan === "przyjety" && !!p.powod));
 
   // ostatnia granica w tekście odcinka (indeks od początku odcinka, 0 = brak): tekst przed nią to komentarze w krokach
