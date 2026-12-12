@@ -168,3 +168,12 @@ def test_bez_tablicy_i_utajnianie(tmp_path):
                         utajnij=lambda t: t.replace("10 firm", "[ukryte]"))
     assert k["t_06f3c3fc"]["notatka"] == "Rozumiem zlecenie: [ukryte] z sygnałem zakupu."
     assert karty.poprawne_id([f"t_{i:08x}" for i in range(60)]) == [f"t_{i:08x}" for i in range(karty.NAJWIECEJ)]
+
+
+def test_pliki_wyniku_bez_katalogow(tmp_path):
+    """12.12: katalog roboczy z `metadata.artifacts` (fonts-spec/) był w wyniku karty kafelkiem „Plik” bez nazwy."""
+
+    katalog = tmp_path / "fonts"
+    katalog.mkdir()
+    obraz = str(tmp_path / "post.png")
+    assert karty._pliki({"artifacts": [obraz, str(tmp_path / "fonts-spec") + "/", str(katalog), obraz]}) == [obraz]

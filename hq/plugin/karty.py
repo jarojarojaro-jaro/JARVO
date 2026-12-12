@@ -73,7 +73,9 @@ def _pliki(*metadane: dict) -> list[str]:
     out: list[str] = []
     for m in metadane:
         for p in m.get("artifacts") or []:
-            if isinstance(p, str) and p.strip() and p not in out:
+            # 12.12: katalog roboczy (fonts-spec/) w wyniku był kafelkiem „Plik” bez nazwy
+            if isinstance(p, str) and p.strip() and not p.strip().endswith(("/", "\\")) and p.strip() not in out \
+                    and not Path(p.strip()).is_dir():
                 out.append(p.strip())
     return out[:12]
 

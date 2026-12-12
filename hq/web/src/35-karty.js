@@ -170,21 +170,29 @@ function KartaPracy({ x, ctx }) {
   </article>`;
 }
 
-// co zrobił: wynik (zwinięty, gdy długi), pliki jako zwarta siatka (najwyżej PLIKI_NAJPIERW, reszta pod „+N”), ocena
+// co zrobił: wynik (zwinięty, gdy długi), pliki jako zwarta siatka (najwyżej PLIKI_NAJPIERW, reszta pod „+N”), ocena;
+// 12.12: właściciel prosił o samą grafikę, a dostał też skrypt i raport: gdy wynik ma obraz, film, dźwięk albo dokument,
+// pliki robocze (kod, tekst) chowają się pod „+N plików roboczych”
 const PLIKI_NAJPIERW = 6;
+const PLIKI_GLOWNE = new Set(["image", "video", "audio", "pdf", "doc", "html", "archive"]);
 function WynikPracy({ k, tekst }) {
   const [calosc, setCalosc] = useState(false);
   const [wszystkie, setWszystkie] = useState(false);
   const t = tekst != null ? tekst : k.podsumowanie || "";
   const dlugi = t.length > 420;
-  const pliki = (k.pliki || []).map(fileFromPath);
+  const wszystkiePliki = (k.pliki || []).map(fileFromPath);
+  const glowne = wszystkiePliki.filter((p) => PLIKI_GLOWNE.has(p.kind));
+  const robocze = glowne.length ? wszystkiePliki.length - glowne.length : 0;
+  const pliki = wszystkie || !robocze ? wszystkiePliki : glowne;
   const widoczne = wszystkie ? pliki : pliki.slice(0, PLIKI_NAJPIERW);
   return html`<div class="j-wynik">
     ${t && html`<div class=${cx("j-koniec-wynik", dlugi && !calosc && "is-zwiniety")}><${TrescMd} tekst=${t} klasa="j-msg-t"/></div>`}
     ${dlugi && html`<button type="button" class="j-link" onClick=${() => setCalosc(!calosc)}>${T(calosc ? "karta.mniej" : "karta.calosc")}</button>`}
     ${pliki.length > 0 && html`<div class="j-wynik-pliki">${widoczne.map((p) => html`<${KartaPliku} key=${p.path} plik=${p} kompakt=${true}/>`)}
       ${pliki.length > widoczne.length && html`<button type="button" class="j-wynik-wiecej" onClick=${() => setWszystkie(true)}>
-        ${T("karta.pliki_wiecej", { n: pliki.length - widoczne.length })}</button>`}</div>`}
+        ${T("karta.pliki_wiecej", { n: pliki.length - widoczne.length })}</button>`}
+      ${!wszystkie && robocze > 0 && html`<button type="button" class="j-wynik-wiecej" onClick=${() => setWszystkie(true)}>
+        ${T("karta.pliki_robocze", { n: robocze })}</button>`}</div>`}
     ${k.ocena && html`<p class="j-koniec-ocena"><${Awatar} agent=${{ name: k.przypisany || "jarvo" }} r=${18}/>
       <span><b>${T("karta.ocena", { sedzia: nazwaAgenta(k.przypisany || "jarvo") })}</b> ${k.ocena}</span></p>`}
   </div>`;

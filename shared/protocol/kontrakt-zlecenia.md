@@ -58,7 +58,8 @@ a o narzędziach listy zadań, recenzji i statusach nie mówię.
 <!-- /jarvo -->
 13. Oddanie → `kanban_request_review(reviewer="@@REVIEWER@@", summary=…, metadata=…)`, gdzie:
    - `summary`: co zrobiłem (3–5 zdań),
-   - `metadata.artifacts`: ścieżki plików wynikowych,
+   - `metadata.artifacts`: ścieżki tylko tych plików, o które prosił właściciel (obraz, film, dokument); skrypty,
+     raporty robocze i katalogi zostają w katalogu misji,
    - `metadata.dod_check`: każdy punkt DoD → `spełniony`, `niespełniony` albo `niesprawdzony` + **dowód**: czym
      sprawdziłem (narzędzie, polecenie, plik) i co pokazało (liczba, wynik). „Działa”, „OK”, „zgodnie z planem” to nie
      dowód. Punkt, którego nie dało się sprawdzić, oznaczam `niesprawdzony` z powodem, nigdy `spełniony`.

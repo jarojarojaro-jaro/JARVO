@@ -3817,3 +3817,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-apl-wynik-stopka { display: grid; gap: 4px; font-size: 12.5px; line-height: 18px; color: var(--j-tresc); }
 .j-apl-wynik-stopka p { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .j-apl-przyrost { animation-duration: .01s; animation-delay: 2s; } }
+
+/* 12.12: kolumny przewijane w pionie nie przewijają się w bok (oś rozmowy dała się przesuwać palcem i gładzikiem
+   w lewo i prawo, gdy coś wystawało poza nią, np. otwarte menu pliku); poziomo przewijają się tylko bloki kodu */
+.j-pasek-s, .j-watek-s, .j-okno-t, .j-sz-nav, .j-sz-tresc, .j-start, .j-poz-ekran, .j-narzedzie-t, .j-mozg-przewin,
+.j-mozg-strona, .j-wm-lista, .j-apl, .j-aplr-bok, .j-menu { overflow-x: hidden; }
+html[data-jarvo-app], html[data-jarvo-app] body { overscroll-behavior-x: none; }
