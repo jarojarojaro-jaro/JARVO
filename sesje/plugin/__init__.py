@@ -41,6 +41,7 @@ dopisuje mu jedno zlecenie `jarvo telegram tematy`, a bez niego mówi właścici
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import os
@@ -48,6 +49,7 @@ import re
 import shutil
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any, Optional
 
@@ -489,14 +491,169 @@ def wycisz_budzenia_panelu(modul: Any = None) -> bool:
 
 ZNACZNIK_STRUMIEN = "_jarvo_panel_strumien"
 MYSL_KOALESCENCJA_S = 0.032
+ARGUMENTY_KOALESCENCJA_S = 0.032     # kod pisany narzędziem: najwyżej ok. 30 paczek na sekundę
+ARGUMENTY_MIN_ZWLOKA_S = 0.004       # paczka kodu nigdy przed `tool.generating` tego narzędzia (oba idą przez pętlę)
+TEMPO_ODSTEP_S = 1.0                 # `run.tempo` najwyżej raz na sekundę
+TEMPO_OKNO_S = 2.0                   # t/s liczone z kawałków ostatnich 2 s
 _PETLE_ZAMEK = threading.Lock()
 _PETLE_PRZEBIEGOW: dict[str, Any] = {}
+_WATEK_STRUMIENIA = threading.local()  # odbiorca kawałków argumentów w wątku, który czyta strumień modelu
+_NUMERY_AKUMULATOROW = itertools.count(1)
+
+# Strażnik pętli (12.12, post o Qwen4: powtarzanie tych samych zdań i „Actually…” do końca okna). Hermes sprawdza
+# powtórzenia tylko przy ucięciu odpowiedzi (`finish_reason=length`) i przy przerwaniu, a serwer lokalny bez
+# `max_tokens` liczy do końca okna (450 tys. tokenów). Myśl i tekst odpowiedzi (nie kod narzędzi: ten bywa słusznie
+# powtarzalny) sprawdzane co PETLA_CO znaków na ostatnich PETLA_OKNO znakach tą samą miarą Hermesa
+# (`is_runaway_repetition`) i ostrzej: najwyżej PETLA_ROZNE_LINIE różnych linii. Trafienie przerywa turę.
+PETLA_OKNO = 8000
+PETLA_CO = 2000
+PETLA_ROZNE_LINIE = 0.2
+
+KLUCZE_KODU = ("content", "new_string", "patch", "code")   # write_file, patch (zamiana i V4A), execute_code
+KLUCZE_SCIEZKI = ("path", "file_path")
+_UCIECZKI = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
+
+
+class ArgumentyNaZywo:
+    """Przyrostowy odczyt argumentów narzędzia, które model pisze jako tekst JSON w kawałkach dowolnej długości.
+    `karm(kawalek)` zwraca nowy fragment pierwszej treści z KLUCZE_KODU na najwyższym poziomie obiektu (po zdjęciu
+    ucieczek JSON, także par zastępczych \\uD83D\\uDE00 rozdzielonych między kawałki); `sciezka` to wartość klucza
+    z KLUCZE_SCIEZKI, gdy jest już domknięta. Bez parsowania całości od nowa: koszt liniowy w długości argumentów."""
+
+    __slots__ = ("glebokosc", "w_napisie", "czeka_klucz", "to_klucz", "bufor_klucza", "klucz", "cel", "ucieczka",
+                 "wysoki", "klucz_kodu", "bufor_sciezki", "sciezka")
+
+    def __init__(self) -> None:
+        self.glebokosc = 0
+        self.w_napisie = False
+        self.czeka_klucz = False
+        self.to_klucz = False
+        self.bufor_klucza: list[str] = []
+        self.klucz: str | None = None
+        self.cel: str | None = None          # "kod" | "sciezka" | None: dokąd idą znaki bieżącego napisu
+        self.ucieczka: str | None = None     # None, "" po odwrotnym ukośniku, "uXXXX" w trakcie \u
+        self.wysoki: int | None = None       # pierwsza połowa pary zastępczej
+        self.klucz_kodu: str | None = None
+        self.bufor_sciezki: list[str] = []
+        self.sciezka: str | None = None
+
+    def _znak(self, ch: str, out: list[str]) -> None:
+        if self.to_klucz:
+            self.bufor_klucza.append(ch)
+        elif self.cel == "kod":
+            out.append(ch)
+        elif self.cel == "sciezka" and len(self.bufor_sciezki) < 1000:
+            self.bufor_sciezki.append(ch)
+
+    def karm(self, kawalek: str) -> str:
+        out: list[str] = []
+        for c in kawalek:
+            if self.w_napisie:
+                if self.ucieczka is not None:
+                    if self.ucieczka == "":
+                        if c == "u":
+                            self.ucieczka = "u"
+                            continue
+                        self.ucieczka = None
+                        self._para_bez_drugiej(out)
+                        self._znak(_UCIECZKI.get(c, c), out)
+                        continue
+                    self.ucieczka += c
+                    if len(self.ucieczka) < 5:
+                        continue
+                    try:
+                        kod = int(self.ucieczka[1:], 16)
+                    except ValueError:
+                        kod = 0xFFFD
+                    self.ucieczka = None
+                    if 0xD800 <= kod < 0xDC00:
+                        self._para_bez_drugiej(out)
+                        self.wysoki = kod
+                        continue
+                    if 0xDC00 <= kod < 0xE000:
+                        ch = chr(0x10000 + ((self.wysoki - 0xD800) << 10) + (kod - 0xDC00)) if self.wysoki else "\ufffd"
+                        self.wysoki = None
+                    else:
+                        self._para_bez_drugiej(out)
+                        ch = chr(kod)
+                    self._znak(ch, out)
+                    continue
+                if c == "\\":
+                    self.ucieczka = ""
+                    continue
+                self._para_bez_drugiej(out)
+                if c == '"':
+                    self.w_napisie = False
+                    if self.to_klucz:
+                        self.klucz = "".join(self.bufor_klucza)
+                        self.to_klucz = False
+                    elif self.cel == "sciezka":
+                        self.sciezka = "".join(self.bufor_sciezki)
+                    self.cel = None
+                    continue
+                self._znak(c, out)
+                continue
+            if c == '"':
+                self.w_napisie = True
+                self.to_klucz = self.glebokosc == 1 and self.czeka_klucz
+                if self.to_klucz:
+                    self.bufor_klucza = []
+                elif self.glebokosc == 1:
+                    if self.klucz in KLUCZE_KODU and self.klucz_kodu in (None, self.klucz):
+                        self.klucz_kodu = self.klucz
+                        self.cel = "kod"
+                    elif self.klucz in KLUCZE_SCIEZKI and self.sciezka is None:
+                        self.cel = "sciezka"
+                        self.bufor_sciezki = []
+            elif c in "{[":
+                self.glebokosc += 1
+                self.czeka_klucz = c == "{" and self.glebokosc == 1
+            elif c in "}]":
+                self.glebokosc -= 1
+            elif self.glebokosc == 1 and c == ":":
+                self.czeka_klucz = False
+            elif self.glebokosc == 1 and c == ",":
+                self.czeka_klucz = True
+        return "".join(out)
+
+    def _para_bez_drugiej(self, out: list[str]) -> None:
+        if self.wysoki is not None:              # pierwsza połowa pary bez drugiej: znak zastępczy zamiast połowy
+            self.wysoki = None
+            self._znak("\ufffd", out)
+
+
+def _miara_petli():
+    try:
+        from agent.repetition_guard import is_runaway_repetition  # noqa: PLC0415
+        return is_runaway_repetition
+    except Exception:
+        return None
+
+
+def petla_powtorzen(tekst: str, miara: Any = None) -> bool:
+    """Ogon myśli albo odpowiedzi to pętla: miara Hermesa (`is_runaway_repetition`: powtórzone okna 60 znaków pokrywają
+    połowę tekstu) i najwyżej PETLA_ROZNE_LINIE różnych linii, gdy linii jest co najmniej 10."""
+    miara = miara or _miara_petli()
+    if miara is None or len(tekst) < PETLA_OKNO or not miara(tekst):
+        return False
+    linie = [x.strip() for x in tekst.splitlines() if x.strip()]
+    return len(linie) < 10 or len(set(linie)) <= len(linie) * PETLA_ROZNE_LINIE
+
+
+def _tokeny_sesji(agent: Any) -> int:
+    try:
+        return int(getattr(agent, "session_completion_tokens", 0) or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -> Any:
     """Podpina `reasoning_callback` i `tool_gen_callback` na agencie `/v1/runs`, żeby kolejka SSE przebiegu
-    dostawała delty myślenia (`reasoning.delta`, łączone co MYSL_KOALESCENCJA_S) i start generowania argumentów
-    narzędzia (`tool.generating`). Zwraca funkcję `fluszuj` do wywołania w `finally`."""
+    dostawała delty myślenia (`reasoning.delta`, łączone co MYSL_KOALESCENCJA_S), start generowania argumentów
+    narzędzia (`tool.generating`), kod pisany w argumentach (`tool.args`: tekst bez ucieczek JSON, łączony co
+    ARGUMENTY_KOALESCENCJA_S, z akumulatora z `wlacz_argumenty_na_zywo`) i tempo tej tury (`run.tempo`: tokeny
+    i t/s z własnego strumienia, nie z liczników serwera wspólnych dla wszystkich rozmów).
+    Zwraca funkcję `fluszuj` do wywołania w `finally`."""
     run_id = getattr(run, "run_id", None)
     put = getattr(run, "put_event", None)
     if not run_id or not callable(put) or loop is None or agent is None:
@@ -506,6 +663,41 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
     bufor: list[str] = []
     zaplanowane = [False]
     ostatnie_t = [0.0]
+    arg_bufor: dict[str, dict[str, Any]] = {}       # slot -> {"tool", "kawalki", "path"}
+    arg_zaplanowane = [False]
+    arg_ostatnie_t = [0.0]
+    parsery: dict[str, ArgumentyNaZywo] = {}
+    baza_tokenow = _tokeny_sesji(agent)
+    tempo: dict[str, Any] = {"sesja": baza_tokenow, "wywolanie": 0, "okno": deque(), "wyslane": 0.0}
+    straz: dict[str, Any] = {"mysl": "", "tekst": "", "od_mysl": 0, "od_tekst": 0, "przerwana": False}
+
+    def _pilnuj_petli(gdzie: str, delta: str) -> None:
+        """Myśl albo tekst odpowiedzi: przy pętli powtórzeń jedno zdarzenie `run.petla` i przerwanie tury."""
+        with zamek:
+            if straz["przerwana"]:
+                return
+            ogon = (straz[gdzie] + delta)[-PETLA_OKNO:]
+            straz[gdzie] = ogon
+            straz[f"od_{gdzie}"] += len(delta)
+            if straz[f"od_{gdzie}"] < PETLA_CO:
+                return
+            straz[f"od_{gdzie}"] = 0
+        if not petla_powtorzen(ogon):
+            return
+        with zamek:
+            if straz["przerwana"]:
+                return
+            straz["przerwana"] = True
+        logger.warning("jarvo-sesje: pętla powtórzeń w %s przebiegu %s, przerywam turę", gdzie, run_id)
+        _fluszuj()
+        _wyslij({"event": "run.petla", "run_id": run_id, "timestamp": time.time(), "gdzie": gdzie,
+                 "probka": ogon[-200:]})
+        przerwij = getattr(agent, "interrupt", None)
+        if callable(przerwij):
+            try:
+                przerwij()
+            except Exception:
+                logger.debug("jarvo-sesje: przerwanie pętli nie weszło", exc_info=True)
 
     def _wyslij(ev: dict[str, Any]) -> None:
         if run_id not in (getattr(adapter, "_run_streams", None) or ()):
@@ -525,6 +717,73 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
             ostatnie_t[0] = time.monotonic()
             _wyslij({"event": "reasoning.delta", "run_id": run_id, "timestamp": time.time(), "delta": tekst})
 
+    def _fluszuj_argumenty() -> None:
+        with zamek:
+            arg_zaplanowane[0] = False
+            if not arg_bufor:
+                return
+            paczki = list(arg_bufor.items())
+            arg_bufor.clear()
+            arg_ostatnie_t[0] = time.monotonic()
+        teraz = time.time()
+        for slot, b in paczki:
+            ev: dict[str, Any] = {"event": "tool.args", "run_id": run_id, "timestamp": teraz, "tool": b["tool"],
+                                  "slot": slot, "delta": "".join(b["kawalki"])}
+            if b.get("path"):
+                ev["path"] = b["path"]
+            _wyslij(ev)
+
+    def _licz(ile: int = 1) -> None:
+        """Kawałek strumienia modelu (tekst, myśl albo argument): tokeny tej tury = tokeny zakończonych wywołań
+        (`session_completion_tokens` od startu tury) + kawałki bieżącego wywołania; t/s z ostatnich TEMPO_OKNO_S."""
+        teraz = time.monotonic()
+        sesja = _tokeny_sesji(agent)
+        wynik = None
+        with zamek:
+            if sesja != tempo["sesja"]:
+                tempo["sesja"], tempo["wywolanie"] = sesja, 0
+            tempo["wywolanie"] += ile
+            okno = tempo["okno"]
+            okno.append(teraz)
+            while teraz - okno[0] > TEMPO_OKNO_S:
+                okno.popleft()
+            if teraz - tempo["wyslane"] >= TEMPO_ODSTEP_S and len(okno) >= 2 and okno[-1] > okno[0]:
+                tempo["wyslane"] = teraz
+                wynik = {"tokeny": max(0, sesja - baza_tokenow) + tempo["wywolanie"],
+                         "tps": round((len(okno) - 1) / (okno[-1] - okno[0]), 1)}
+        if wynik is not None:
+            _wyslij({"event": "run.tempo", "run_id": run_id, "timestamp": time.time(), **wynik})
+
+    def _na_argumenty(slot: str, narzedzie: str, kawalek: str) -> None:
+        """Kawałek argumentów narzędzia z akumulatora Hermesa (wątek strumienia modelu)."""
+        if not isinstance(kawalek, str) or not kawalek:
+            return
+        _licz()
+        with zamek:
+            parser = parsery.get(slot)
+            if parser is None:
+                parser = parsery[slot] = ArgumentyNaZywo()
+            znana = parser.sciezka
+            kod = parser.karm(kawalek)
+            nowa_sciezka = parser.sciezka if parser.sciezka is not None and znana is None else None
+            if not kod and nowa_sciezka is None:
+                return
+            b = arg_bufor.setdefault(slot, {"tool": "", "kawalki": [], "path": None})
+            if narzedzie:
+                b["tool"] = narzedzie
+            if kod:
+                b["kawalki"].append(kod)
+            if nowa_sciezka:
+                b["path"] = nowa_sciezka
+            if arg_zaplanowane[0]:
+                return
+            arg_zaplanowane[0] = True
+            zwloka = max(ARGUMENTY_KOALESCENCJA_S - (time.monotonic() - arg_ostatnie_t[0]), ARGUMENTY_MIN_ZWLOKA_S)
+        try:
+            loop.call_soon_threadsafe(loop.call_later, zwloka, _fluszuj_argumenty)
+        except Exception:
+            _fluszuj_argumenty()
+
     orig_reasoning = getattr(agent, "reasoning_callback", None)
     orig_tool_gen = getattr(agent, "tool_gen_callback", None)
     orig_stream = getattr(agent, "stream_delta_callback", None)
@@ -538,6 +797,8 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
                 pass
         if not isinstance(delta, str) or not delta:
             return
+        _licz()
+        _pilnuj_petli("mysl", delta)
         teraz = time.monotonic()
         with zamek:
             bufor.append(delta)
@@ -567,18 +828,83 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
 
     agent.reasoning_callback = _na_mysl
     agent.tool_gen_callback = _na_narzedzie
+    agent._jarvo_argumenty = _na_argumenty
     if callable(orig_stream):
         def _tekst_po_mysli(delta: Any) -> Any:
             if delta:
+                _licz()
                 _fluszuj()
+                if isinstance(delta, str):
+                    _pilnuj_petli("tekst", delta)
             return orig_stream(delta)
         agent.stream_delta_callback = _tekst_po_mysli
     if callable(orig_progress):
         def _postep_po_mysli(*a: Any, **kw: Any) -> Any:
             _fluszuj()
+            _fluszuj_argumenty()                # narzędzie rusza po pełnych argumentach: cały kod przed `tool.started`
             return orig_progress(*a, **kw)
         agent.tool_progress_callback = _postep_po_mysli
-    return _fluszuj
+
+    def _fluszuj_wszystko() -> None:
+        _fluszuj()
+        _fluszuj_argumenty()
+    return _fluszuj_wszystko
+
+
+def wlacz_argumenty_na_zywo(modul: Any = None) -> bool:
+    """Instalacja natywna: podmienia `_ToolCallAccumulator` głównej pętli strumienia czatu Hermesa
+    (`agent.chat_completion_helpers._StreamingCall._call_chat_completions` szuka tej nazwy w module przy każdym
+    wywołaniu) na podklasę, która każdy kawałek argumentów narzędzia oddaje odbiorcy agenta `/v1/runs`
+    (`agent._jarvo_argumenty`, ustawiany w `_podlacz_strumien_przebiegu`). Kopia odpowiedzi Relay ma własny,
+    oryginalny akumulator (import po nazwie), więc kawałek idzie do panelu raz. Inne kanały i agenci bez odbiorcy:
+    bez zmian. True = nałożono (idempotentne)."""
+    if modul is None:
+        try:
+            from agent import chat_completion_helpers as modul
+        except Exception:
+            return False
+    oryg = getattr(modul, "_ToolCallAccumulator", None)
+    wolanie = getattr(modul, "_StreamingCall", None)
+    oryg_cc = getattr(wolanie, "_call_chat_completions", None) if wolanie is not None else None
+    if not isinstance(oryg, type) or not callable(oryg_cc) or getattr(oryg, ZNACZNIK_STRUMIEN, False):
+        return False
+
+    class _AkumulatorPanelu(oryg):
+        def feed(self, tc_delta):
+            nazwa = super().feed(tc_delta)
+            odbiorca = getattr(_WATEK_STRUMIENIA, "odbiorca", None)
+            if odbiorca is None:
+                return nazwa
+            fn = getattr(tc_delta, "function", None)
+            kawalek = getattr(fn, "arguments", None) if fn is not None else None
+            if not isinstance(kawalek, str) or not kawalek:
+                return nazwa
+            surowy = getattr(tc_delta, "index", None)
+            surowy = 0 if surowy is None else surowy
+            slot = (getattr(self, "_active_slot_by_idx", None) or {}).get(surowy, surowy)
+            numer = self.__dict__.get("_jarvo_nr")
+            if numer is None:
+                numer = self.__dict__["_jarvo_nr"] = next(_NUMERY_AKUMULATOROW)
+            wpis = (getattr(self, "acc", None) or {}).get(slot) or {}
+            try:
+                odbiorca(f"{numer}.{slot}", str((wpis.get("function") or {}).get("name") or ""), kawalek)
+            except Exception:
+                logger.debug("jarvo-sesje: kawałek argumentów narzędzia nie doszedł do panelu", exc_info=True)
+            return nazwa
+
+    def _cc_owiniety(self: Any, *a: Any, **kw: Any) -> Any:
+        poprzedni = getattr(_WATEK_STRUMIENIA, "odbiorca", None)
+        _WATEK_STRUMIENIA.odbiorca = getattr(getattr(self, "agent", None), "_jarvo_argumenty", None)
+        try:
+            return oryg_cc(self, *a, **kw)
+        finally:
+            _WATEK_STRUMIENIA.odbiorca = poprzedni
+
+    _AkumulatorPanelu.__name__ = _AkumulatorPanelu.__qualname__ = oryg.__name__
+    setattr(_AkumulatorPanelu, ZNACZNIK_STRUMIEN, True)
+    modul._ToolCallAccumulator = _AkumulatorPanelu
+    wolanie._call_chat_completions = _cc_owiniety
+    return True
 
 
 def wlacz_strumien_panelu(modul: Any = None) -> bool:
@@ -635,6 +961,8 @@ def register(ctx) -> None:
         logger.info("jarvo-sesje: budzenia kanbana sesji panelu (api_server) oddane panelowi HQ")
     if wlacz_strumien_panelu():
         logger.info("jarvo-sesje: strumień myślenia i argumentów narzędzi w /v1/runs aktywny")
+    if wlacz_argumenty_na_zywo():
+        logger.info("jarvo-sesje: kod pisany w argumentach narzędzi płynie do panelu na żywo")
     try:                                      # zakres menedżera wtyczek: host (<dane>) albo profil (ładowany przy 1. wiadomości)
         from hermes_constants import get_hermes_home
         gdzie = Path(get_hermes_home()).name

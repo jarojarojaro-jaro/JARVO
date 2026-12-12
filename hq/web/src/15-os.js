@@ -118,33 +118,36 @@ const Os = (() => {
   // `przebieg.krokd` dopisują tekst (ostatnie MYSL_ZYWA znaków, jak serwer)
   const MYSL_ZYWA = 2048;
   const poKid = (kroki, kid) => { for (let i = kroki.length - 1; i >= 0; i--) if (kroki[i].kid === kid) return i; return -1; };
+  // kod pisany w argumentach (`kod`, tylko z `przebieg.krokd` i migawki) zostaje, gdy serwer przysyła krok bez niego
+  const zKodem = (stary, k) => (stary.kod && !k.kod ? { ...k, kod: stary.kod } : k);
   function krok(kroki, faza, k) {
     if (faza === "wyjscie") {                    // wyjście kroku w trakcie (sesje omp): ten sam krok z nowym podglądem
       const i = kroki.findIndex((x) => x.ref && x.ref === k.ref);
       if (i < 0) return kroki;
-      const n = kroki.slice(); n[i] = k; return n;
+      const n = kroki.slice(); n[i] = zKodem(kroki[i], k); return n;
     }
     if (faza === "zmiana") {
       const i = k.kid ? poKid(kroki, k.kid) : -1;
       if (i < 0) return kroki.concat([k]);
-      const n = kroki.slice(); n[i] = k; return n;
+      const n = kroki.slice(); n[i] = zKodem(kroki[i], k); return n;
     }
     if (faza === "koniec") {
       for (let i = kroki.length - 1; i >= 0; i--) {
         const x = kroki[i];
         if ((k.kid && x.kid === k.kid) || (x.narzedzie === k.narzedzie && x.ts === k.ts && x.czas_ms == null)) {
-          const n = kroki.slice(); n[i] = k; return n;
+          const n = kroki.slice(); n[i] = zKodem(x, k); return n;
         }
       }
     }
     if (faza === "start" && k.kid && poKid(kroki, k.kid) >= 0) return kroki;     // ta sama myśl z migawki i ze strumienia
     return kroki.concat([k]);
   }
-  function krokDelta(kroki, kid, tekst) {
+  function krokDelta(kroki, kid, tekst, kod) {
     const i = poKid(kroki, kid);
-    if (i < 0 || !tekst) return kroki;
+    if (i < 0 || (!tekst && !kod)) return kroki;
     const n = kroki.slice();
-    n[i] = { ...kroki[i], komentarz: (kroki[i].komentarz + tekst).slice(-MYSL_ZYWA) };
+    n[i] = kod ? { ...kroki[i], kod: (kroki[i].kod || "") + kod }
+      : { ...kroki[i], komentarz: (kroki[i].komentarz + tekst).slice(-MYSL_ZYWA) };
     return n;
   }
   const pusty = (id) => ({ id, tekst: "", kroki: [], komentarze: [] });
@@ -154,17 +157,20 @@ const Os = (() => {
     const p = przebiegi[id];
     if (typ !== "przebieg.stan" && typ !== "przebieg.koniec" && typ !== "przebieg.nadzor" && !swiezy(p, kursor)) return przebiegi;
     const b = p || { ...pusty(id), watek_id: d.watek_id, agent: d.agent };
-    const zywy = { ostatnie_zdarzenie_at: d.ostatnie_at || Date.now() / 1000, postep: null };
+    // postęp z ciszy znika przy każdym zdarzeniu; tempo z własnego strumienia tury (`strumien`) zostaje do następnego
+    const zywy = { ostatnie_zdarzenie_at: d.ostatnie_at || Date.now() / 1000, postep: b.postep && b.postep.strumien ? b.postep : null };
     let n = b;
     switch (typ) {
       case "przebieg.stan": n = { ...b, ...d.przebieg }; break;
       case "przebieg.delta": n = { ...b, ...zywy, tekst: b.tekst + (d.tekst || "") }; break;
       case "przebieg.narzedzie": n = { ...b, ...zywy, kroki: krok(b.kroki, d.faza, d.krok || {}),
         ...(d.granica ? { granice: (b.granice || []).concat([d.granica]) } : {}) }; break;
-      case "przebieg.krokd": n = { ...b, ...zywy, kroki: krokDelta(b.kroki, d.kid, d.tekst) }; break;
+      case "przebieg.krokd": n = d.kod ? { ...b, kroki: krokDelta(b.kroki, d.kid, null, d.kod) }   // kod nie przerywa ciszy
+        : { ...b, ...zywy, kroki: krokDelta(b.kroki, d.kid, d.tekst) }; break;
       case "przebieg.komentarz": n = { ...b, ...zywy, komentarze: b.komentarze.concat([{ tekst: d.tekst, typ: d.typ, przyjete: d.przyjete }]) }; break;
       case "przebieg.podagent": n = { ...b, ...zywy, podagenci: (b.podagenci || []).concat([{ faza: d.faza, opis: d.opis }]) }; break;
       case "przebieg.postep": n = { ...b, postep: d.postep || null,
+        ...(d.postep && d.postep.strumien ? { postep_at: Date.now() / 1000 } : {}),
         ...(d.ostatnie_at ? { ostatnie_zdarzenie_at: d.ostatnie_at } : {}) }; break;
       // wygasła prośba zostaje w `zgoda_wygasla` także po końcu przebiegu („Czas minął” + „Poproś ponownie”)
       case "przebieg.zgoda": n = { ...b, zgoda: d.zgoda, ...(d.zgoda && d.zgoda.wygasla ? { zgoda_wygasla: d.zgoda } : {}) }; break;
@@ -706,7 +712,8 @@ const Os = (() => {
 
   // postęp czytania promptu z odczytu `/reactor` (`llm`): zdanie do dymka pracy i paska albo null poza prefillem
   function postepCzytania(llm) {
-    if (!llm || llm.phase !== "prefill") return null;
+    // dwa zapytania naraz na tym samym serwerze (np. omp i Jarvo): postęp może być cudzy, więc go nie pokazujemy
+    if (!llm || llm.phase !== "prefill" || llm.zapytania > 1) return null;
     const ile = typeof llm.prefill_n === "number" && isFinite(llm.prefill_n) && llm.prefill_n > 0 ? Math.round(llm.prefill_n) : 0;
     let razem = typeof llm.prefill_total === "number" && isFinite(llm.prefill_total) && llm.prefill_total > 0 ? Math.round(llm.prefill_total) : 0;
     if (!razem && ile > 0 && typeof llm.prefill_progress === "number" && isFinite(llm.prefill_progress) && llm.prefill_progress > 0.01) {
@@ -724,18 +731,25 @@ const Os = (() => {
     if (k.generuje) return GEN_PLIK.has(k.narzedzie) ? ` ${T("krok.gen_plik")}` : k.narzedzie === "browser_navigate" ? ` ${T("krok.gen_strona")}` : "…";
     return wielo ? "…" : "";
   }
+  function tekstTokenow(g) {
+    const ile = formatLiczbe(g.tokeny), n = Number(g.tps) || 0;
+    if (n > 0) return T("przebieg.generuje_tokeny_tps", { ile, tps: n >= 10 ? String(Math.round(n)) : isPL() ? n.toFixed(1).replace(".", ",") : n.toFixed(1) });
+    return T("przebieg.generuje_tokeny", { ile });
+  }
+  // TEMPO_SWIEZE (s): tempo z własnego strumienia tury (`run.tempo`, model lokalny) pokazywane od razu, póki świeże;
+  // bez niego (chmura, cisza) jak wcześniej: po 5 s ciszy postęp z liczników albo sam czas
+  const TEMPO_SWIEZE = 3;
   function postepGenerowania(p, teraz) {
     if (!p || (p.stan !== "pracuje" && !(p.stan === "przyjety" && !p.powod))) return null;
     if ((p.kroki || []).some((k) => k.komentarz == null && !k.generuje && k.czas_ms == null)) return null;
+    const g = p.postep;
+    if (g && g.strumien) {
+      if (g.tokeny > 0 && p.postep_at && (teraz || 0) - p.postep_at < TEMPO_SWIEZE) return tekstTokenow(g);
+    }
     const ost = p.ostatnie_zdarzenie_at || p.przyjety_at || p.utworzony_at;
     const cisza = ost ? Math.floor((teraz || 0) - ost) : 0;
     if (cisza < 5) return null;
-    const g = p.postep;
-    if (g && g.tokeny > 0) {
-      const ile = formatLiczbe(g.tokeny), n = Number(g.tps) || 0;
-      if (n > 0) return T("przebieg.generuje_tokeny_tps", { ile, tps: n >= 10 ? String(Math.round(n)) : isPL() ? n.toFixed(1).replace(".", ",") : n.toFixed(1) });
-      return T("przebieg.generuje_tokeny", { ile });
-    }
+    if (g && !g.strumien && g.tokeny > 0) return tekstTokenow(g);
     return T("przebieg.generuje_czas", { czas: Czas.trwanie(cisza) });
   }
 

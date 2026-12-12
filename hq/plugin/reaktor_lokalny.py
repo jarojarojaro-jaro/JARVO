@@ -149,6 +149,7 @@ class LlamaLog:
         self.sl_prefill_n: int | None = None
         self.sl_prefill_total: int | None = None
         self.sl_prefill_progress: float | None = None
+        self.sl_zajete = 0              # zapytania liczone teraz przez serwer (zajęte sloty)
         # MLX (`mlx_lm server`, bez `/slots`)
         self.mlx_mode = False
         self._mlx_pp_first: tuple[int, float] | None = None
@@ -157,6 +158,10 @@ class LlamaLog:
         self._mlx_decode_t0 = 0.0
         self._mlx_last_ev_ts = 0.0
         self._mlx_pp_dt = 0.0           # odstęp między ostatnimi wpisami postępu czytania (MLX loguje co 2048 tokenów)
+        # czas (z daty w linii) ostatniego zdarzenia modelu i odstęp postępu czytania odczytane z dziennika przy
+        # pierwszym odczycie: data pliku nie mówi nic o modelu, bo dziennik rośnie też od zapytań o listę modeli
+        self._mlx_czas_zdarzenia: float | None = None
+        self._mlx_pp_dt_logu = 0.0
 
     def ustaw_sciezke(self, sciezka: Path | str | None) -> None:
         self.path = Path(sciezka) if sciezka else None
@@ -187,6 +192,8 @@ class LlamaLog:
                 self.mlx_mode = False
                 self._mlx_last_ev_ts = 0.0
                 self._mlx_pp_dt = 0.0
+            self._mlx_czas_zdarzenia = None
+            self._mlx_pp_dt_logu = 0.0
             fresh = False
             for ln in _czytaj_poczatek(Path(real), 16384).split(b"\n"):
                 if b"loading model" in ln:
@@ -210,13 +217,16 @@ class LlamaLog:
         for ln in lines:
             self._line(ln, fresh)
         if not fresh and self.mlx_mode and self.log_phase in ("prefill", "decode") and self._mlx_last_ev_ts == 0.0:
-            wiek_pliku = max(0.0, time.time() - st.st_mtime)
-            okno = (min(900.0, max(self.OKNO_AKTYWNE, 3.0 * self._mlx_pp_dt, 60.0))
+            # 12.12 Mac: po otwarciu panelu REACTOR pokazywał PREFILL z porannego, dawno przerwanego czytania, bo wiek
+            # liczył się z daty pliku, a ten rósł co chwilę od zapytań GET /v1/models; liczy się data linii zdarzenia
+            okno = (min(900.0, max(self.OKNO_AKTYWNE, 3.0 * self._mlx_pp_dt_logu, 60.0))
                     if self.log_phase == "prefill" else self.OKNO_AKTYWNE)
-            if wiek_pliku > okno:
+            wiek = (time.time() - self._mlx_czas_zdarzenia) if self._mlx_czas_zdarzenia else None
+            if wiek is None or wiek > okno:
                 self._to_idle(False)
             else:
-                self._mlx_last_ev_ts = max(1e-6, self._zegar() - wiek_pliku)
+                self._mlx_last_ev_ts = max(1e-6, self._zegar() - max(0.0, wiek))
+                self._mlx_pp_dt = self._mlx_pp_dt_logu
 
     def _line(self, ln: bytes, fresh: bool) -> None:
         now = self._zegar() if fresh else 0.0
@@ -241,6 +251,7 @@ class LlamaLog:
             self.backend_error = None
             self.log_phase = "prefill"
             self.launch_ts = _czas_z_linii_mlx(ln) or now
+            self._mlx_czas_zdarzenia = _czas_z_linii_mlx(ln)
             self.prefill_rate = self.prefill_n = self.prefill_total = self.prefill_progress = self.eta = None
             self.prefill_peak = 0.0
             self._mlx_pp_first = self._mlx_pp_prev = None
@@ -260,6 +271,7 @@ class LlamaLog:
             self.stopped = False
             self._to_decode()
             self._mlx_decode_t0 = _czas_z_linii_mlx(ln) or now
+            self._mlx_czas_zdarzenia = _czas_z_linii_mlx(ln)
             if fresh:
                 self._mlx_last_ev_ts = now
                 self.rate_t = now
@@ -273,6 +285,7 @@ class LlamaLog:
                 self.last_eval = v
                 self.backend_error = None
                 self._fresh(fresh)
+                self._mlx_czas_zdarzenia = _czas_z_linii_mlx(ln)
                 if fresh:
                     self._mlx_last_ev_ts = now
                 self._to_decode()
@@ -353,7 +366,11 @@ class LlamaLog:
         self.active = True
         self.stopped = False
         self.backend_error = None
-        t_ev = _czas_z_linii_mlx(ln) or now
+        t_linii = _czas_z_linii_mlx(ln)
+        t_ev = t_linii or now
+        if t_linii and not now and self._mlx_czas_zdarzenia and self._mlx_total == b and t_linii > self._mlx_czas_zdarzenia:
+            self._mlx_pp_dt_logu = t_linii - self._mlx_czas_zdarzenia
+        self._mlx_czas_zdarzenia = t_linii
         nowy_prompt = (
             self._mlx_total != b
             or self._mlx_pp_first is None
@@ -530,6 +547,7 @@ class LlamaLog:
             return
         self.sl_t = t
         busy = [r for r in rows if r[2]]
+        self.sl_zajete = len(busy)
         if not busy:
             self.active = False
             self.stopped = False
@@ -702,6 +720,23 @@ class ReaktorLokalny:
         self._ost_t = -1.0
         self._ost_wynik: dict[str, Any] | None = None
         self._bez_slots: set[tuple[str, int]] = set()
+        self._modele_pamiec: tuple[str, int, float, int, Any] | None = None   # host, port, kiedy, kod, dane
+        self._ost_serwer: tuple[str, int] | None = None                       # host i port serwera z ostatniego odczytu
+
+    MODELE_ODSTEP_S = 5.0        # serwer odpowiada: lista modeli sprawdzana najwyżej co 5 s (12.12 Mac: 166 na minutę)
+    MODELE_ODSTEP_BLAD_S = 1.0   # nie odpowiada albo wczytuje model: co sekundę, żeby szybko zobaczyć start
+
+    def _modele(self, host: str, port: int) -> tuple[int, Any]:
+        """`GET /v1/models` serwera bez `/slots` (MLX) jako sprawdzenie, że działa. Wynik pamiętany MODELE_ODSTEP_S:
+        każde zapytanie to linia w dzienniku serwera, a panel odpytuje REACTOR kilka razy na sekundę z kilku kart."""
+        teraz = self._zegar()
+        p = self._modele_pamiec
+        if p is not None and p[:2] == (host, port) and teraz - p[2] < (
+                self.MODELE_ODSTEP_S if p[3] == 200 else self.MODELE_ODSTEP_BLAD_S):
+            return p[3], p[4]
+        kod, dane = self._http_get(host, port, "/v1/models", 0.35)
+        self._modele_pamiec = (host, port, teraz, kod, dane)
+        return kod, dane
 
     def zglos_odpowiedz(
         self,
@@ -854,12 +889,28 @@ class ReaktorLokalny:
     def _tok_peak(self) -> float:
         return max(self.h_tok) if self.h_tok else 0.0
 
-    def prefill_zmierzony(self) -> float | None:
+    def prefill_zmierzony(self, model: str = "", adres: str = "") -> float | None:
         """Tempo czytania promptu (t/s) z ostatniej tury modelu lokalnego, gdy prompt miał co najmniej
-        `PREFILL_MIN_TOKENOW` tokenów (rozgrzewka startowa nie mówi nic o długich instrukcjach); `None` bez pomiaru."""
+        `PREFILL_MIN_TOKENOW` tokenów (rozgrzewka startowa nie mówi nic o długich instrukcjach); `None` bez pomiaru.
+        Pomiar należy do serwera na tym komputerze i jego modelu: z `model` albo `adres` liczy się tylko dla tego
+        modelu albo adresu tego serwera (12.12 audyt: tempo innego modelu mogło wybrać tryb rozmowy z Qwenem na GPU)."""
         llm = (self.odczyt() or {}).get("llm") or {}
         n, pp = llm.get("last_prompt_n") or 0, llm.get("last_prompt")
-        return float(pp) if pp and n >= PREFILL_MIN_TOKENOW else None
+        if not (pp and n >= PREFILL_MIN_TOKENOW):
+            return None
+        if (model or adres) and not (self._ten_serwer(adres) or _ten_model(model, llm.get("model_id"), llm.get("model"))):
+            return None
+        return float(pp)
+
+    def _ten_serwer(self, adres: str) -> bool:
+        if not adres or self._ost_serwer is None:
+            return False
+        try:
+            u = urllib.parse.urlsplit(adres if "://" in adres else f"http://{adres}")
+            port = u.port or (443 if u.scheme == "https" else 80)
+        except ValueError:
+            return False
+        return (u.hostname or "") in ("127.0.0.1", "localhost", "::1") and port == self._ost_serwer[1]
 
     def odczyt(self) -> dict[str, Any]:
         """Jeden migawkowy odczyt lokalnego `llama-server` (bezpieczny z wielu wątków)."""
@@ -883,13 +934,14 @@ class ReaktorLokalny:
                 self.err_log.backend_error = None
 
             host, port = konf["host"], konf["port"]
+            self._ost_serwer = (str(host), int(port))
             silnik = str(konf.get("silnik") or "llama")
             self.log.mlx_mode = (silnik == "mlx")
             dziala = False
             laduje = False
             model_id = konf["model_id"]
             if silnik == "mlx" or (host, port) in self._bez_slots:
-                kod_m, dane_m = self._http_get(host, port, "/v1/models", 0.35)
+                kod_m, dane_m = self._modele(host, port)
                 if kod_m == 200:
                     dziala = True
                     if not model_id and isinstance(dane_m, dict):
@@ -910,7 +962,7 @@ class ReaktorLokalny:
                     laduje = True
                 elif kod in (404, 405, 501):
                     self._bez_slots.add((host, port))
-                    kod_m, dane_m = self._http_get(host, port, "/v1/models", 0.35)
+                    kod_m, dane_m = self._modele(host, port)
                     if kod_m == 200:
                         dziala = True
                         if not model_id and isinstance(dane_m, dict):
@@ -958,6 +1010,7 @@ class ReaktorLokalny:
                     "backend": "mlx-lm" if (silnik == "mlx" or self.log.mlx_mode) else "llama-server",
                     "server": True,
                     "model": nazwa or None,
+                    "model_id": model_id or None,
                     "phase": faza,
                     **({"error": blad_backendu} if blad_backendu else {}),
                     "tok": _r1(tok),
@@ -974,11 +1027,24 @@ class ReaktorLokalny:
                     "last_prompt_est": bool(self.log.last_prompt_est),
                     "last_eval": _r1(self.log.last_eval),
                     "tok_peak": _r1(self._tok_peak()),
+                    # więcej niż jedno zapytanie naraz: postęp czytania nie wiadomo czyj (panel go wtedy nie pokazuje)
+                    "zapytania": self.log.sl_zajete if self.log._slots_fresh() else None,
                 },
                 "h": {"tok": [_r1(v) for v in self.h_tok]},
             }
             self._ost_t, self._ost_wynik = now, wynik
             return wynik
+
+
+def _klucz_modelu(x: Any) -> str:
+    """`/Users/a/models/hf/barozp--Nanbeige4.3-3B-MLX` i `Nanbeige4.3-3B-MLX` to ten sam model (katalog bez autora)."""
+    s = str(x or "").strip().rstrip("/\\").replace("\\", "/").rsplit("/", 1)[-1]
+    return s.split("--", 1)[-1].lower()
+
+
+def _ten_model(model: str, *swoje: Any) -> bool:
+    m = _klucz_modelu(model)
+    return bool(m) and any(m == _klucz_modelu(s) for s in swoje if s)
 
 
 def pisanie_z_tekstu(llm: dict, stan: dict, teraz: float, pid: str, znaki: int) -> None:

@@ -261,3 +261,81 @@ def test_merge_host_config_ustawia_stream_reasoning_bez_kasowania_enabled(tmp_pa
     wynik = merge_host_config.load(cel)
     assert wynik["plugins"]["stream_reasoning_deltas"] is True
     assert list(wynik["plugins"]["enabled"]) == ["jarvo-hq", "jarvo-wiedza"]
+
+
+def test_kod_pisany_w_argumentach_rosnie_w_kroku_i_w_migawce_bez_bazy(tmp_path, monkeypatch):
+    """`tool.args` dokłada kod do kroku `tool.generating` swojego slotu (drugi zapis w tej turze do drugiego kroku),
+    przez `przebieg.krokd` z polem `kod`, utajnia sekrety, ścieżka daje szczegół kroku; kod zostaje w migawce także
+    po `tool.started`, nie ustawia ciszy ani zapisu w bazie, a za długi zostaje końcówką."""
+    czas = [300.0]
+    przebiegi, db, hub, rej = _rejestr(tmp_path, zegar=lambda: czas[0], dostawca="local-ai")
+    _wid, pid = _utworz_pracujacy(db, rej, model={"provider": "local-ai", "model": "qwen4-sc117"}, t=czas[0])
+
+    async def _scenariusz():
+        rej._zdarzenie(pid, {"event": "tool.generating", "tool": "write_file", "timestamp": 300.1})
+        dz = rej.dziennik(pid)
+        kid = dz.kroki[-1]["kid"]
+        przed = (dz.ostatnie_at, len(dz.zdarzenia), db.przebieg(pid).get("ostatnie_zdarzenie_at"))
+        rej._zdarzenie(pid, {"event": "tool.args", "tool": "write_file", "slot": "1.0", "path": "gra/index.html",
+                             "delta": "<html>\n"})
+        rej._zdarzenie(pid, {"event": "tool.args", "tool": "write_file", "slot": "1.0", "delta": "klucz SEKRET_123\n"})
+        assert (dz.ostatnie_at, len(dz.zdarzenia), db.przebieg(pid).get("ostatnie_zdarzenie_at")) == przed
+        kody = [d for t, d in hub.ramki if t == "przebieg.krokd"]
+        assert [(d["kid"], d["kod"]) for d in kody] == [(kid, "<html>\n"), (kid, "klucz [ukryte]\n")]
+        zmiana = [d["krok"] for t, d in hub.ramki if t == "przebieg.narzedzie" and d["faza"] == "zmiana"]
+        assert zmiana[-1]["kid"] == kid and zmiana[-1]["detail"] and "index.html" in zmiana[-1]["detail"]
+        mig = rej.widok(db.przebieg(pid))
+        assert mig["kroki_dotad"][-1]["kod"] == "<html>\nklucz [ukryte]\n"
+        assert "kod" not in dz.kroki[-1]                     # kod tylko w pamięci, krok (zapisywany) bez niego
+        rej._zdarzenie(pid, {"event": "tool.started", "tool": "write_file", "preview": "gra/index.html"})
+        assert rej.widok(db.przebieg(pid))["kroki_dotad"][-1]["kod"] == "<html>\nklucz [ukryte]\n"
+        # drugi plik w tej samej turze: nowy slot -> nowy krok; slot bez kroku (inne narzędzie) pominięty
+        rej._zdarzenie(pid, {"event": "tool.completed", "tool": "write_file", "duration": 0.1})
+        rej._zdarzenie(pid, {"event": "tool.generating", "tool": "write_file"})
+        kid2 = dz.kroki[-1]["kid"]
+        rej._zdarzenie(pid, {"event": "tool.args", "tool": "terminal", "slot": "2.0", "delta": "ls"})
+        monkeypatch.setattr(przebiegi, "KOD_NA_ZYWO_MAKS", 10)
+        rej._zdarzenie(pid, {"event": "tool.args", "tool": "write_file", "slot": "3.0", "delta": "0123456789abc"})
+        assert [(d["kid"], d["kod"]) for t, d in hub.ramki if t == "przebieg.krokd"][-1] == (kid2, "0123456789abc")
+        assert "".join(dz.pisane[kid2]) == "3456789abc" and dz.pisane_dl[kid2] == 10
+        assert all(d["kod"] != "ls" for t, d in hub.ramki if t == "przebieg.krokd")
+
+    asyncio.run(_scenariusz())
+
+
+def test_tempo_tury_ze_strumienia_zostaje_przy_deltach_a_cisza_nie_pyta_metrics(tmp_path):
+    """`run.tempo` (model lokalny) daje postęp `strumien` od razu, delty tekstu go nie kasują, a cisza po nim pokazuje
+    tylko czas bez `/metrics` (licznik serwera liczy też inne rozmowy). Model w chmurze: tempo pominięte."""
+    czas = [500.0]
+    wywolania: list[str] = []
+    _p, db, hub, rej = _rejestr(tmp_path, zegar=lambda: czas[0], dostawca="openai-codex",
+                                metryki=lambda m: wywolania.append(m) or {"tokeny": 1.0})
+    _wid, pid = _utworz_pracujacy(db, rej, model={"provider": "local-ai", "model": "qwen4-sc117"}, t=czas[0])
+
+    async def _scenariusz():
+        rej._zdarzenie(pid, {"event": "run.tempo", "tokeny": 120, "tps": 248.34, "timestamp": 500.5})
+        rej._zdarzenie(pid, {"event": "message.delta", "delta": "Tekst", "timestamp": 500.6})
+        postepy = [d["postep"] for t, d in hub.ramki if t == "przebieg.postep"]
+        assert postepy == [{"lokalny": True, "strumien": True, "tokeny": 120, "tps": 248.3}]
+        czas[0] = 507.0
+        await rej.kontrola()
+        assert [d["postep"] for t, d in hub.ramki if t == "przebieg.postep"][-1] == {"lokalny": True}
+        assert wywolania == []
+
+    asyncio.run(_scenariusz())
+
+    _p2, db2, hub2, rej2 = _rejestr(tmp_path / "chm", zegar=lambda: czas[0], dostawca="openai-codex")
+    _w2, pid2 = _utworz_pracujacy(db2, rej2, model={"provider": "openai-codex", "model": "gpt"}, t=czas[0])
+    rej2._zdarzenie(pid2, {"event": "run.tempo", "tokeny": 50, "tps": 80.0})
+    assert not any(t == "przebieg.postep" for t, _ in hub2.ramki)
+
+
+def test_petla_powtorzen_daje_krok_z_probka(tmp_path):
+    """Strażnik pętli z jarvo-sesje (`run.petla`): widoczny krok „przerwał pętlę powtórzeń modelu” z próbką."""
+    _p, db, hub, rej = _rejestr(tmp_path, zegar=lambda: 700.0)
+    _wid, pid = _utworz_pracujacy(db, rej, t=700.0)
+    rej._zdarzenie(pid, {"event": "reasoning.delta", "delta": "Actually, "})
+    rej._zdarzenie(pid, {"event": "run.petla", "gdzie": "mysl", "probka": "Actually, wait. SEKRET_123"})
+    krok = rej.dziennik(pid).kroki[-1]
+    assert krok["verb"] == "przerwał" and krok["blad"] is True and krok["podglad"].endswith("[ukryte]")
+    assert rej.dziennik(pid).mysl is None

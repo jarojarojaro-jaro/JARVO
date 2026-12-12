@@ -1601,6 +1601,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-kroki-czas { color: var(--j-tekst-3); font-variant-numeric: tabular-nums; }
 .j-kroki-podglad { grid-column: 2; margin: 2px 0 6px; padding: 6px 8px; background: var(--j-tlo-pasek); font: 12px/1.5 var(--j-font-mono); color: var(--j-tresc);
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
+/* kod pisany w argumentach narzędzia (32-wiadomosc.js KodKroku): blok kodu Markdownu w kolumnie treści kroku */
+.j-kroki-kod { grid-column: 2; min-width: 0; margin: 2px 0 6px; }
+.j-kroki-kod .j-md-kod pre { max-height: 360px; }
 /* krok do rozwinięcia (każdy osobno) i jego szczegóły: myśl, argumenty, wynik */
 .j-kroki-k { display: flex; align-items: flex-start; gap: 6px; width: 100%; margin-left: -6px; padding: 0 6px; text-align: left; }
 .j-kroki-k > span { flex: 1; min-width: 0; }

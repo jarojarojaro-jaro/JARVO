@@ -1760,8 +1760,10 @@ def test_gtx_1650_z_pulpitem_bierze_q4_cale_na_karte(monkeypatch):
     tryb = {o["kwantyzacja"]: o for o in ocenione}
     assert tryb["Q8_0"]["tryb"] != "gpu" and tryb["Q4_K_M"]["tryb"] == "gpu" and domyslna["kwantyzacja"] == "Q4_K_M"
     assert LI.parametry_ogolne(int(2.0 * gib), s)[0][:2] == ["-ngl", "99"]
-    zajety = LI.wykryj_sprzet(system="windows", arch="x64",               # nasz llama-server już stoi na karcie
-                              wykonaj=lambda _c: (0, "NVIDIA GeForce GTX 1650, 4096, 581.42, 3900\n"))
+    zajety = LI.wykryj_sprzet(system="windows", arch="x64",               # nasz llama-server już stoi na karcie,
+                              wykonaj=lambda c: (0, r"GPU-1, C:\j\llama-server.exe, [N/A]" "\n"   # Windows bez pamięci
+                                                 if any("compute-apps" in x for x in c)          # procesów: limit 1,5 GB
+                                                 else "NVIDIA GeForce GTX 1650, 4096, 581.42, 3900, GPU-1\n"))
     assert round(zajety.vram_wolne_gb, 1) == 2.5
 
 
@@ -1884,3 +1886,27 @@ def test_wykryj_nvidia_brzegowe_na_brak_kolumny_i_kilka_kart(monkeypatch):
                                "NVIDIA GeForce RTX 3060, 12288, 572.60, 0\n"),
     )
     assert s_dwie.vram_gb == 12.0 and s_dwie.vram_wolne_gb == 12.0
+
+
+def test_wolny_vram_odejmuje_cudze_programy_w_calosci_a_nasz_serwer_pomija(monkeypatch):
+    """12.12 audyt: inne programy z 3 GB na karcie liczyły się jako najwyżej 1,5 GB, więc dobór przeszacowywał wolną
+    pamięć. Teraz cudze odejmujemy całe, nasz llama-server (lista procesów karty) nie jest zajęty, a bez pamięci
+    procesów (Windows WDDM: [N/A]) przy działającym naszym serwerze zostaje dawny limit."""
+    monkeypatch.setattr(LI, "_ram_gb", lambda _s: 32.0)
+
+    def smi(karty: str, procesy: str):
+        return lambda c: (0, procesy if any("compute-apps" in x for x in c) else karty)
+
+    obce = LI.wykryj_sprzet(system="windows", arch="x64",
+                            wykonaj=smi("NVIDIA GeForce RTX 3060, 12288, 572.60, 3072, GPU-a\n", ""))
+    assert obce.vram_wolne_gb == 9.0 and LI.vram_dla_modelu(obce) == 9.0
+    z_naszym = LI.wykryj_sprzet(system="linux", arch="x64", wykonaj=smi(
+        "NVIDIA GeForce RTX 3060, 12288, 572.60, 9216, GPU-a\n",
+        "GPU-a, /home/j/.local/share/jarvo/program/narzedzia/llama/llama-server, 7168\nGPU-a, /usr/bin/Xorg, 300\n"))
+    assert z_naszym.vram_wolne_gb == 10.0                     # 9 GB zajęte, z tego 7 GB to nasz model
+    bez_pamieci_procesow = LI.wykryj_sprzet(system="windows", arch="x64", wykonaj=smi(
+        "NVIDIA GeForce RTX 3060, 12288, 572.60, 9216, GPU-a\n", r"GPU-a, C:\j\llama-server.exe, [N/A]" "\n"))
+    assert bez_pamieci_procesow.vram_wolne_gb == 10.5         # dawny limit 1,5 GB, gdy nie wiadomo, ile jest nasze
+    druga_karta = LI.wykryj_sprzet(system="linux", arch="x64", wykonaj=smi(
+        "NVIDIA GeForce RTX 3060, 12288, 572.60, 9216, GPU-a\n", "GPU-b, /x/llama-server, 7168\n"))
+    assert druga_karta.vram_wolne_gb == 3.0                   # nasz serwer liczy na innej karcie

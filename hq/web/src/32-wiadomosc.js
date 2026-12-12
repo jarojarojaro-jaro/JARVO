@@ -317,15 +317,18 @@ const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szcz
         <span>${k.mysl ? html`<b>${T("krok.mysle")}</b> <i>${skrot(k.komentarz)}</i>` : skrot(bezZnacznika(k.komentarz))}</span><${Ikona} n="right" r=${12}/></button>
       ${otwarty && html`<div class="j-kroki-kom">${k.mysl ? html`<p>${k.komentarz}</p>` : html`<${TrescMd} tekst=${bezZnacznika(k.komentarz)}/>`}</div>`}</li>`;
   }
-  const zRef = !!(watek && k.ref), zPodgladem = !zRef && !!k.podglad;
+  const zRef = !!(watek && k.ref), zKodem = !!k.kod, zPodgladem = !zRef && (!!k.podglad || zKodem);
   const opis = html`<b>${czasownik(k)}</b>${Os.szczegolKroku(k)}${k.blad ? html` <span class="j-kroki-blad">· ${T("kroki.blad")}</span>` : null}
     ${szczegoly && k.czas_ms > 0 && html` <span class="j-kroki-czas">${Czas.trwanie(k.czas_ms / 1000)}</span>`}`;
+  // kod pisany w argumentach narzędzia: na żywo, póki krok trwa; po nim pod przyciskiem (ten sam blok, bez podglądu)
+  const kodWidac = zKodem && (trwa || otwarty);
   return html`<li class=${cx(k.blad && "is-blad", trwa && "is-trwa", !trwa && !otwarty && !szczegoly && "is-linia")}>
     <time>${Czas.godzina(k.ts)}</time>
     ${zRef || zPodgladem ? html`<button type="button" class="j-kroki-o j-kroki-k" aria-expanded=${String(otwarty)} aria-controls=${id}
         onClick=${() => przelacz(klucz)}><span>${opis}</span><${Ikona} n="right" r=${12}/></button>`
       : html`<span class="j-kroki-o">${opis}</span>`}
-    ${(szczegoly || trwa || (otwarty && zPodgladem)) && k.podglad && !(otwarty && zRef) && html`<${PodgladKroku} tekst=${k.podglad}/>`}
+    ${kodWidac && html`<${KodKroku} k=${k} zywy=${trwa}/>`}
+    ${!kodWidac && (szczegoly || trwa || (otwarty && zPodgladem)) && k.podglad && !(otwarty && zRef) && html`<${PodgladKroku} tekst=${k.podglad}/>`}
     ${otwarty && zRef && html`<${KrokSzczegoly} id=${id} watek=${watek} krokRef=${k.ref}/>`}</li>`;
 });
 
@@ -368,6 +371,13 @@ function TekstNaZywo({ tekst }) {
 
 function PodgladKroku({ tekst }) {
   return html`<pre ...${useKoniecKroku(tekst)} class="j-kroki-podglad">${tekst}</pre>`;
+}
+
+// Kod, który model pisze w argumentach narzędzia (write_file, patch): blok kodu z Markdownu (części układu, przewijanie
+// za nowymi liniami, póki czytelnik jest na dole), podpisany nazwą pliku.
+function KodKroku({ k, zywy }) {
+  const plik = String(k.detail || "").trim().split(/[\\/]/).pop();
+  return html`<div class="j-kroki-kod"><${BlokKodu} jezyk=${plik} kod=${k.kod} zywy=${zywy}/></div>`;
 }
 
 // Prosty: zwinięta linia „12 kroków · 2:05” (przy trwającej pracy też ostatni krok), bez licznika błędów narzędzi

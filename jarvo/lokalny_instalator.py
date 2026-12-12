@@ -108,8 +108,33 @@ class Sprzet:
 
 # 11.12 GTX 1650 4 GB u kolegi: pulpit Windows i przeglądarki trzymały 0,8 GB VRAM, a dobór liczył pełne 4 GB, więc model
 # „mieszczący się” na karcie nie wchodził (95 MiB wolnego) i serwer liczył większość warstw na procesorze (5 t/s).
-# Pamięć zajętą przy wykrywaniu odejmujemy, najwyżej ZAJETE_MAKS_GB (gdy działa nasz llama-server, liczy się on też).
+# Pamięć zajętą przez inne programy odejmujemy całą; pamięć naszego llama-server (lista procesów karty) nie jest zajęta,
+# bo nowy dobór go zastępuje. Gdy karta nie podaje pamięci procesów (Windows WDDM: [N/A]), a nasz serwer na niej działa,
+# odejmujemy najwyżej ZAJETE_MAKS_GB jak wcześniej (12.12 audyt: 3 GB innych programów dawało przeszacowanie o 1,5 GB).
 ZAJETE_MAKS_GB = 1.5
+
+
+def _pamiec_naszego_serwera(wykonaj: Callable[[list[str]], tuple[int, str]]) -> dict[str, float | None] | None:
+    """{uuid karty: GB pamięci procesów llama-server na niej (None: proces jest, a karta nie podaje jego pamięci)}
+    z `nvidia-smi --query-compute-apps`; pusty słownik, gdy nasz serwer nie liczy na żadnej karcie, None, gdy
+    nvidia-smi nie umie podać listy procesów (wtedy nie wiadomo, czyja jest zajęta pamięć)."""
+    kod, wyj = wykonaj(["nvidia-smi", "--query-compute-apps=gpu_uuid,process_name,used_memory",
+                        "--format=csv,noheader,nounits"])
+    if kod != 0:
+        return None
+    out: dict[str, float | None] = {}
+    for linia in wyj.splitlines():
+        cz = [x.strip() for x in linia.split(",")]
+        if len(cz) < 3 or not cz[1].replace("\\", "/").rsplit("/", 1)[-1].lower().startswith("llama-server"):
+            continue
+        try:
+            mb = float(cz[2])
+        except ValueError:
+            mb = float("nan")
+        gb = mb / 1024.0 if math.isfinite(mb) and mb >= 0 else None
+        stare = out.get(cz[0], 0.0)
+        out[cz[0]] = None if gb is None or stare is None else stare + gb
+    return out
 
 
 def vram_dla_modelu(sprzet: Sprzet) -> float:
@@ -238,10 +263,11 @@ def _ram_gb(system: str) -> float:
 
 def _wykryj_nvidia(wykonaj: Callable[[list[str]], tuple[int, str]]) -> tuple[str, float, str, float] | None:
     """(nazwa, vram_gb, sterownik, vram_wolne_gb) z `nvidia-smi` albo None; wolne 0, gdy karta nie podała zajętej."""
-    kod, wyj = wykonaj(["nvidia-smi", "--query-gpu=name,memory.total,driver_version,memory.used",
+    kod, wyj = wykonaj(["nvidia-smi", "--query-gpu=name,memory.total,driver_version,memory.used,uuid",
                         "--format=csv,noheader,nounits"])
     if kod != 0 or not wyj:
         return None
+    nasze = _pamiec_naszego_serwera(wykonaj)
     najlepsza: tuple[str, float, str, float] | None = None
     for linia in wyj.splitlines():
         cz = [x.strip() for x in linia.split(",")]
@@ -259,7 +285,16 @@ def _wykryj_nvidia(wykonaj: Callable[[list[str]], tuple[int, str]]) -> tuple[str
             try:
                 zajete_mb = float(cz[3])
                 if math.isfinite(zajete_mb) and zajete_mb >= 0:
-                    wolne = max(vram_gb - min(zajete_mb / 1024.0, ZAJETE_MAKS_GB), 0.0)
+                    zajete = zajete_mb / 1024.0
+                    uuid = cz[4] if len(cz) >= 5 else ""
+                    if nasze is None:
+                        nasz = None
+                    elif uuid:
+                        nasz = nasze.get(uuid, 0.0)
+                    else:                            # sterownik bez uuid: nasz serwer przypisany, gdy jest jeden
+                        nasz = next(iter(nasze.values())) if len(nasze) == 1 else 0.0
+                    obce = min(zajete, ZAJETE_MAKS_GB) if nasz is None else max(zajete - nasz, 0.0)
+                    wolne = max(vram_gb - obce, 0.0)
             except ValueError:
                 pass
         if najlepsza is None or (vram_gb, wolne) > (najlepsza[1], najlepsza[3]):

@@ -133,6 +133,10 @@ def test_reaktor_lokalny_z_prawdziwym_serwerem_slots_i_po_zatrzymaniu(tmp_path):
         odpowiedz["slots"] = [{"id": 0, "id_task": 3, "is_processing": True, "next_token": [{"n_decoded": 15}]}]
         d2 = reaktor.odczyt()
         assert d2["ok"] is True and d2["llm"]["phase"] == "decode" and d2["llm"]["n_gen"] == 15
+        assert d2["llm"]["zapytania"] == 1
+        # drugie zapytanie na tym samym serwerze (np. omp obok Jarva): panel wie, że postęp nie jest jednoznaczny
+        odpowiedz["slots"] = odpowiedz["slots"] + [{"id": 1, "id_task": 4, "is_processing": True, "next_token": [{}]}]
+        assert reaktor.odczyt()["llm"]["zapytania"] == 2
     finally:
         srv.shutdown()
         srv.server_close()
@@ -411,6 +415,14 @@ def test_prefill_zmierzony_do_decyzji_trybu(monkeypatch):
     assert r.prefill_zmierzony() == 1200.0
     odczyt["llm"] = {}
     assert r.prefill_zmierzony() is None
+    # 12.12 audyt: pomiar należy do modelu i serwera tego komputera, nie do każdego modelu `local-ai`
+    odczyt["llm"] = {"last_prompt": 900.0, "last_prompt_n": 4000, "model_id": "/Users/j/models/hf/barozp--Nanbeige4.3-3B-MLX",
+                     "model": "Nanbeige"}
+    r._ost_serwer = ("127.0.0.1", 8091)
+    assert r.prefill_zmierzony("qwen4-sc117", "http://127.0.0.1:18080/v1") is None       # Qwen na GPU przez tunel
+    assert r.prefill_zmierzony("nanbeige4.3-3b-mlx", "http://127.0.0.1:18080/v1") == 900.0
+    assert r.prefill_zmierzony("inna-nazwa", "http://localhost:8091/v1") == 900.0         # adres tego serwera
+    assert r.prefill_zmierzony() == 900.0
 
 
 def test_reaktor_resetuje_mlx_mode_i_last_prompt_po_zmianie_silnika_oraz_wygasza_stary_log_mlx(tmp_path):
@@ -502,3 +514,60 @@ def test_pisanie_mlx_nie_mutuje_cache_i_ignoruje_zakonczone_dzienniki(monkeypatc
     dzienniki["p_aktywny"].koniec_at = 456.0
     wyn2 = fn(oryg)
     assert wyn2["llm"]["phase"] == "idle"
+
+
+def test_mlx_po_otwarciu_panelu_faza_z_daty_zdarzenia_a_lista_modeli_co_5_s(tmp_path):
+    """12.12 Mac: po otwarciu panelu REACTOR pokazywał PREFILL czytania przerwanego o 08:27, bo wiek liczył z daty
+    pliku, który rósł od zapytań GET /v1/models (166 na minutę). Faza po pierwszym odczycie liczy się z daty linii
+    zdarzenia, a lista modeli idzie do serwera najwyżej co 5 s (co sekundę, gdy serwer nie odpowiada)."""
+    import datetime as _dt
+    import time
+    stan, logi = tmp_path / "stan", tmp_path / "logi"
+    stan.mkdir()
+    logi.mkdir()
+    log = logi / "llama.log"
+
+    def data(sek_temu: float) -> str:
+        return _dt.datetime.fromtimestamp(time.time() - sek_temu).strftime("%Y-%m-%d %H:%M:%S,000")
+
+    get = '127.0.0.1 - - [12/Dec/2026 14:00:0{}] "GET /v1/models HTTP/1.1" 200 -\n'
+    log.write_text(f"{data(20000)} - INFO - Prompt processing progress: 6144/35514\n"
+                   f"{data(19980)} - INFO - Prompt processing progress: 8192/35514\n"
+                   + "".join(get.format(i % 10) for i in range(500)), encoding="utf-8")
+    (stan / "llama-server.json").write_text(json.dumps({
+        "wlaczony": True, "silnik": "mlx", "host": "127.0.0.1", "port": 8091, "log_plik": str(log),
+        "model_id": "nanbeige"}), encoding="utf-8")
+    zegar = [1000.0]
+    wolania: list[str] = []
+    kod = [200]
+
+    def http(_h, _p, sciezka, _t):
+        wolania.append(sciezka)
+        return kod[0], {"data": [{"id": "nanbeige"}]}
+
+    r = RL.ReaktorLokalny(stan_dir=stan, logi_dir=logi, http_get=http, zegar=lambda: zegar[0], min_odstep=0.0)
+    assert r.odczyt()["llm"]["phase"] == "idle"            # stare czytanie (5,5 h temu), mimo świeżej daty pliku
+
+    # trwające czytanie: ostatni wpis 30 s temu, poprzedni 70 s temu (krok 40 s, okno 3 kroki): dalej PREFILL
+    log2 = logi / "llama2.log"
+    log2.write_text(f"{data(70)} - INFO - Prompt processing progress: 2048/35514\n"
+                    f"{data(30)} - INFO - Prompt processing progress: 4096/35514\n", encoding="utf-8")
+    (stan / "llama-server.json").write_text(json.dumps({
+        "wlaczony": True, "silnik": "mlx", "host": "127.0.0.1", "port": 8091, "log_plik": str(log2),
+        "model_id": "nanbeige"}), encoding="utf-8")
+    zegar[0] += 0.5
+    llm = r.odczyt()["llm"]
+    assert llm["phase"] == "prefill" and llm["prefill_n"] >= 4096
+
+    # 3 karty panelu odpytują co 0,3 s przez minutę: do serwera najwyżej co 5 s
+    wolania.clear()
+    for _ in range(200):
+        zegar[0] += 0.3
+        r.odczyt()
+    assert wolania.count("/v1/models") <= 13
+    kod[0] = 503                                            # wczytuje model: sprawdzane co sekundę
+    wolania.clear()
+    for _ in range(20):
+        zegar[0] += 0.5
+        r.odczyt()
+    assert 9 <= wolania.count("/v1/models") <= 11

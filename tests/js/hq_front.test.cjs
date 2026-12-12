@@ -1274,6 +1274,9 @@ test("REACTOR: rModel dla bezpośredniego llama-server bez llama-swap i postęp 
   eq(Os.postepCzytania({ phase: "prefill", prefill_n: 10000, prefill_progress: 0.25 }),
     "Model czyta rozmowę: 10 000 z 40 000 tokenów");
   eq(Os.postepCzytania({ phase: "prefill" }), "Model czyta rozmowę…");
+  // dwa zapytania naraz na serwerze (omp i Jarvo): postęp może być cudzy, więc bez niego
+  assert.strictEqual(Os.postepCzytania({ phase: "prefill", prefill_n: 100, prefill_total: 200, zapytania: 2 }), null);
+  eq(Os.postepCzytania({ phase: "prefill", prefill_n: 100, prefill_total: 200, zapytania: 1 }), "Model czyta rozmowę: 100 z 200 tokenów");
   assert.strictEqual(Os.postepCzytania({ phase: "decode", tok: 20 }), null);
   assert.strictEqual(Os.postepCzytania({ phase: "idle" }), null);
 
@@ -1874,6 +1877,30 @@ test("Os: krok pisania argumentów narzędzia (generuje) i postęp w pasku przy 
     "Generating: 1,240 tokens · 4.5 t/s");
   eq(Os.postepGenerowania({ stan: "pracuje", ostatnie_zdarzenie_at: 100, postep: { tokeny: 500 } }, 106),
     "Generating: 500 tokens");
+  T.wymus = null;
+});
+
+test("Os: kod pisany w argumentach rośnie w kroku, zostaje po zmianie i końcu kroku, a tempo tury jest od razu", () => {
+  // 12.12 właściciel: „jak pisze kod to nie pokazuje się na bieżąco”; kod z `tool.args` jako `przebieg.krokd` z `kod`
+  let s = { przebiegi: { p1: { id: "p1", watek_id: "w1", stan: "pracuje", tekst: "", kroki: [], komentarze: [], przyjety_at: 100,
+    ostatnie_zdarzenie_at: 100 } } };
+  const z = (typ, d, k) => { s = Os.zastosujZdarzenie(s, typ, { id: "p1", ...d }, k); };
+  z("przebieg.narzedzie", { faza: "start", krok: { ts: 101, narzedzie: "write_file", detail: "", czas_ms: null, kid: "t1", generuje: true }, ostatnie_at: 101 }, "e.1");
+  z("przebieg.krokd", { kid: "t1", kod: "<html>\n" }, "e.2");
+  z("przebieg.krokd", { kid: "t1", kod: "</html>" }, "e.3");
+  eq(s.przebiegi.p1.kroki[0].kod, "<html>\n</html>");
+  eq(s.przebiegi.p1.ostatnie_zdarzenie_at, 101);                                     // kod nie przerywa ciszy
+  z("przebieg.narzedzie", { faza: "zmiana", krok: { ts: 101, narzedzie: "write_file", detail: "gra/index.html", czas_ms: null, kid: "t1", generuje: true } }, "e.4");
+  z("przebieg.narzedzie", { faza: "koniec", krok: { ts: 101, narzedzie: "write_file", detail: "gra/index.html", czas_ms: 5, kid: "t1" } }, "e.5");
+  eq(s.przebiegi.p1.kroki, [{ ts: 101, narzedzie: "write_file", detail: "gra/index.html", czas_ms: 5, kid: "t1", kod: "<html>\n</html>" }]);
+  // tempo z własnego strumienia: od razu (bez 5 s ciszy), zostaje przy deltach, gaśnie po 3 s bez nowego
+  T.wymus = "pl";
+  z("przebieg.postep", { postep: { lokalny: true, strumien: true, tokeny: 1240, tps: 248.3 } }, "e.6");
+  const t0 = s.przebiegi.p1.postep_at;
+  z("przebieg.delta", { tekst: "Gotowe", ostatnie_at: t0 }, "e.7");
+  eq(Os.postepGenerowania(s.przebiegi.p1, t0 + 1), "Generuje: 1 240 tokenów · 248 t/s");
+  assert.strictEqual(Os.postepGenerowania(s.przebiegi.p1, t0 + 4), null);
+  eq(Os.postepGenerowania(s.przebiegi.p1, t0 + 6), "Generuje · 0:06");
   T.wymus = null;
 });
 

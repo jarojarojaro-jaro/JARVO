@@ -234,6 +234,8 @@ GRANICE_MAKS = 200     # granice tekst/narzędzie pamiętane w dzienniku przebie
 TEKST_MAKS = 256 * 1024
 MYSL_MAKS = 2048
 PODGLAD_MAKS = 500
+KOD_NA_ZYWO_MAKS = 2_000_000     # kod pisany w argumentach narzędzia pamiętany w dzienniku (koniec, gdy dłuższy)
+KOD_MIGAWKA_MAKS = 256 * 1024    # koniec tego kodu w migawce przebiegu (przeładowanie strony w trakcie pisania)
 DZIENNIK_PO_KONCU_S = 300.0
 ZGODA_DOMYSLNIE_S = 300.0
 ZGODA_TOLERANCJA_S = 1.0         # brama liczy swój czas od chwili po zdarzeniu `approval.request`
@@ -647,6 +649,11 @@ class Dziennik:
         self.granica_od = 0
         self.mysl: dict | None = None             # krok „myślę” pisany na żywo (omp i `reasoning.delta`), do końca myśli
         self.generowane: dict[str, deque[dict]] = {}  # kroki `tool.generating` czekające na `tool.started`
+        self.sloty: dict[str, str] = {}            # slot argumentów (`tool.args`) -> kid kroku, w którym kod rośnie
+        self.pisane: dict[str, list[str]] = {}     # kid -> kod pisany w argumentach (tylko w pamięci, bez bazy)
+        self.pisane_dl: dict[str, int] = {}
+        self.tempo_at: float | None = None         # ostatnie `run.tempo` (zegar rejestru)
+        self.lokalny: bool | None = None           # model tury na serwerze lokalnym (raz na przebieg, z pełnego wiersza)
         self.metryki_baza: tuple[float, float, float | None] | None = None
         self.metryki_ost: tuple[float, float, float | None] | None = None
         self.metryki_sprawdzone_at = 0.0
@@ -813,7 +820,7 @@ class Rejestr:
         if tekst:
             # Czekający tekst przyjdzie jako `przebieg.delta` z seq > `seq`. Kroki mogą jeszcze zmienić się w miejscu.
             out["tekst_dotad"] = (dz.tekst[:-len(dz.oczekuje)] if dz.oczekuje else dz.tekst) if dz else ""
-            out["kroki_dotad"] = [dict(k) for k in dz.kroki] if dz else list(p.get("kroki") or [])
+            out["kroki_dotad"] = [self._z_kodem(dz, k) for k in dz.kroki] if dz else list(p.get("kroki") or [])
             out["ciecia"] = list(dz.ciecia) if dz else []
             koniec = dl16(out["tekst_dotad"]) if dz and dz.granice else 0
             out["granice"] = [list(g) for g in dz.granice if g[0] <= koniec] if dz else []
@@ -823,6 +830,14 @@ class Rejestr:
         if (p.get("payload") or {}).get("czat"):            # tura zwykłej rozmowy: żywy dymek bez nazwy agenta
             out["czat"] = True
         return out
+
+    @staticmethod
+    def _z_kodem(dz: "Dziennik", k: Mapping) -> dict:
+        kod = dz.pisane.get(k.get("kid")) if k.get("kid") else None
+        if not kod:
+            return dict(k)
+        tekst = "".join(kod)
+        return {**k, "kod": tekst[-KOD_MIGAWKA_MAKS:]}
 
     def zaznacz_ciecie(self, pid: str, wpis: Mapping) -> None:
         """Dopisek właściciela do trwającej tury tnie jej żywy dymek w panelu (15-os.js `ciecie`): tekst do tej chwili
@@ -1830,6 +1845,15 @@ class Rejestr:
     def _zdarzenie(self, pid: str, ev: Mapping) -> bool:
         """Jedno zdarzenie `/v1/runs`; True = zdarzenie końcowe (słuchacz kończy)."""
         typ = str(ev.get("event") or "")
+        if typ in ("tool.args", "run.tempo"):        # wtyczka jarvo-sesje: kod pisany w argumentach i tempo tej tury
+            p = self.db.przebieg_strumienia(pid)
+            if p is None or p["stan"] in STANY_KONCOWE:
+                return True
+            if p["stan"] in ("przyjety", "czeka_na_ture", "czeka_na_zgode"):
+                p = self._do_pracy(self.db.przebieg(pid))
+            # bez `ostatnie_at`, listy zdarzeń i zapisu do bazy: cisza dalej liczy się od kroków i tekstu
+            (self._kod_na_zywo if typ == "tool.args" else self._tempo_tury)(p, self.dziennik(pid), ev)
+            return False
         # Nie buforuj stanu: Stop i zgoda obowiązują już przy kolejnej delcie.
         if typ in ("message.delta", "reasoning.delta", "omp.mysl_delta", "tool.output"):
             p = self.db.przebieg_strumienia(pid)
@@ -1842,7 +1866,7 @@ class Rejestr:
         dz = self.dziennik(pid)
         dz.ostatnie_at, dz.ostatnie = float(ev.get("timestamp") or self.zegar()), typ
         dz.zdarzenia.append({"event": typ, "ts": dz.ostatnie_at, **({"tool": ev["tool"]} if ev.get("tool") else {})})
-        if dz.postep is not None:
+        if dz.postep is not None and not dz.postep.get("strumien"):    # tempo strumienia tury zostaje do następnego
             dz.postep = None
             self._nadaj(p, "przebieg.postep", {"ostatnie_at": dz.ostatnie_at, "postep": None})
         if typ == "message.delta":
@@ -1967,6 +1991,16 @@ class Rejestr:
             rid = str(ev.get("request_id") or "")
             if p["stan"] == "czeka_na_zgode" and (not rid or rid == (p.get("zgoda") or {}).get("request_id")):
                 self._przejdz(p, "pracuje", zgoda=None)
+        elif typ == "run.petla":                      # strażnik pętli jarvo-sesje przerwał turę: widoczny krok z próbką
+            p = self._do_pracy(p)
+            self._zamknij_mysl(p, dz)
+            dz.kid += 1
+            probka = str(ev.get("probka") or "")
+            krok = {"ts": dz.ostatnie_at, "narzedzie": "petla", "verb": "przerwał", "verb_en": "stopped",
+                    "detail": "pętlę powtórzeń modelu", "czas_ms": 0, "blad": True, "kid": f"t{dz.kid}",
+                    "podglad": (self.utajnij(probka) if self.utajnij else probka)[-PODGLAD_MAKS:]}
+            dz.kroki.append(krok)
+            self._nadaj(p, "przebieg.narzedzie", {"faza": "start", "krok": dict(krok)})
         elif typ == "run.steered":
             self._nadaj(p, "przebieg.komentarz", {"tekst": "", "typ": "dopisano", "przyjete": bool(ev.get("accepted", True))})
         elif typ == "error":
@@ -1977,6 +2011,57 @@ class Rejestr:
             return True
         self._zapisz_goraca(pid)
         return False
+
+    def _kod_na_zywo(self, p: Mapping, dz: "Dziennik", ev: Mapping) -> None:
+        """`tool.args`: kawałek kodu (bez ucieczek JSON) do kroku `tool.generating` tego samego slotu. Slot dostaje
+        najstarszy krok tego narzędzia, który czeka na `tool.started` i nie ma jeszcze slotu; kod żyje w pamięci
+        dziennika (KOD_NA_ZYWO_MAKS), do przeglądarki idzie przyrostowo jako `przebieg.krokd` z polem `kod`."""
+        slot, nazwa = str(ev.get("slot") or ""), str(ev.get("tool") or "")
+        kid = dz.sloty.get(slot)
+        if kid is None:
+            zajete = set(dz.sloty.values())
+            krok = next((k for k in dz.generowane.get(nazwa, ()) if k.get("kid") and k["kid"] not in zajete), None)
+            if krok is None:
+                return
+            kid = dz.sloty[slot] = krok["kid"]
+        delta = str(ev.get("delta") or "")
+        if delta and self.utajnij is not None and p.get("zrodlo") != "nadzor":
+            delta = self.utajnij(delta)
+        if delta:
+            czesci = dz.pisane.setdefault(kid, [])
+            czesci.append(delta)
+            dz.pisane_dl[kid] = dz.pisane_dl.get(kid, 0) + len(delta)
+            if dz.pisane_dl[kid] > KOD_NA_ZYWO_MAKS:
+                koniec = "".join(czesci)[-KOD_NA_ZYWO_MAKS:]
+                dz.pisane[kid], dz.pisane_dl[kid] = [koniec], len(koniec)
+            self._nadaj(p, "przebieg.krokd", {"kid": kid, "kod": delta})
+        sciezka = str(ev.get("path") or "")
+        krok = next((k for k in reversed(dz.kroki) if k.get("kid") == kid), None)
+        if sciezka and krok is not None and krok.get("generuje") and not krok.get("detail"):
+            e = self.etykieta(krok["narzedzie"], {"path": sciezka}) if self.etykieta else {}
+            krok["detail"] = str(e.get("detail") or sciezka)[:140]
+            self._nadaj(p, "przebieg.narzedzie", {"faza": "zmiana", "krok": dict(krok)})
+
+    def _tempo_tury(self, p: Mapping, dz: "Dziennik", ev: Mapping) -> None:
+        """`run.tempo`: tokeny i t/s z własnego strumienia tej tury (nie z `/metrics` serwera, wspólnego dla wszystkich
+        rozmów). Pokazywane dla modelu lokalnego, gdzie kawałek strumienia to token; chmura dzieli tekst inaczej."""
+        if dz.lokalny is None:
+            dz.lokalny = czy_lokalny(self._dostawca_przebiegu(self.db.przebieg(p["id"])))
+        if not dz.lokalny:
+            return
+        try:
+            tokeny, tps = int(ev.get("tokeny") or 0), float(ev.get("tps") or 0)
+        except (TypeError, ValueError):
+            return
+        dz.tempo_at = self.zegar()
+        nowy: dict[str, Any] = {"lokalny": True, "strumien": True}
+        if tokeny > 0:
+            nowy["tokeny"] = tokeny
+        if tps > 0:
+            nowy["tps"] = round(tps, 1)
+        if dz.postep != nowy:
+            dz.postep = nowy
+            self._nadaj(p, "przebieg.postep", {"postep": dict(nowy)})
 
     def _krok(self, ev: Mapping) -> dict:
         nazwa = str(ev.get("tool") or "?")
@@ -2522,6 +2607,14 @@ class Rejestr:
             return
         ost = dz.ostatnie_at or p.get("przyjety_at") or p.get("wyslany_at") or p.get("utworzony_at")
         if not ost or teraz - float(ost) < CISZA_POSTEP_S:
+            return
+        if dz.tempo_at is not None:
+            # tura ma własne tempo ze strumienia: w ciszy (czytanie promptu, narzędzie) tylko czas, bez `/metrics`
+            # serwera, który liczy też inne rozmowy na tym samym modelu
+            nowy = {"lokalny": True}
+            if dz.postep != nowy:
+                dz.postep = nowy
+                self._nadaj(p, "przebieg.postep", {"ostatnie_at": float(ost), "postep": dict(nowy)})
             return
         if self.metryki_lokalne is None or not czy_lokalny(self._dostawca_przebiegu(p)):
             return

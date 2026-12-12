@@ -454,16 +454,38 @@ def dostawcy_odkrywani_omp(plik: Path | None = None) -> list[str]:
     return [str(n) for n, d in (dostawcy or {}).items() if isinstance(d, dict) and d.get("discovery")]
 
 
+ODSWIEZ_OMP_S = 30.0       # `omp models refresh <dostawca>` najwyżej raz na 30 s na dostawcę i klucze sesji
+_ODSWIEZONE_OMP: dict[tuple, float] = {}
+_ODSWIEZ_OMP_ZAMKI: dict[tuple, threading.Lock] = {}
+_ODSWIEZ_OMP_ZAMEK = threading.Lock()
+
+
+def odswiez_dostawcow_omp(program: str | None, env: Mapping[str, str] | None = None) -> None:
+    """Jedno wspólne odświeżenie list modeli dostawców z `discovery` (serwery lokalne): katalog panelu, katalogi sesji
+    z kluczami i `/model` wołały `omp models refresh` każdy osobno, także równolegle na tej samej bazie models.db
+    (12.12 audyt). Równoległe wywołania z tymi samymi kluczami czekają na trwające odświeżenie zamiast startować
+    drugie; kolejne najwcześniej po ODSWIEZ_OMP_S."""
+    klucze = tuple(sorted((env or {}).items()))
+    for dostawca in dostawcy_odkrywani_omp():   # serwery lokalne z listą z /v1/models: omp trzyma ją w models.db
+        k = (dostawca, klucze)
+        with _ODSWIEZ_OMP_ZAMEK:
+            zamek = _ODSWIEZ_OMP_ZAMKI.setdefault(k, threading.Lock())
+        with zamek:
+            if time.monotonic() - _ODSWIEZONE_OMP.get(k, -ODSWIEZ_OMP_S) < ODSWIEZ_OMP_S:
+                continue
+            try:
+                subprocess.run([program or "omp", "models", "refresh", dostawca], capture_output=True, text=True,
+                               timeout=30, env={**os.environ, **env} if env else None)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            _ODSWIEZONE_OMP[k] = time.monotonic()
+
+
 def modele_omp(program: str | None, env: Mapping[str, str] | None = None) -> list[dict]:
     """`omp models --json`: [{model: selektor dostawca/id, provider, nazwa, okno (contextWindow), myslenie (poziomy
     thinking)}] (czat; bez sieci poza katalogiem omp). `env`: klucze sesji (`panel.sekrety`), bo omp listuje tylko
     modele dostawców z kluczem."""
-    for dostawca in dostawcy_odkrywani_omp():   # serwery lokalne z listą z /v1/models: omp trzyma ją w models.db
-        try:
-            subprocess.run([program or "omp", "models", "refresh", dostawca], capture_output=True, text=True, timeout=30,
-                           env={**os.environ, **env} if env else None)
-        except (OSError, subprocess.SubprocessError):
-            pass
+    odswiez_dostawcow_omp(program, env)
     r = subprocess.run([program or "omp", "models", "--json"], capture_output=True, text=True, timeout=60,
                        encoding="utf-8", errors="replace", env={**os.environ, **env} if env else None)
     if r.returncode != 0:

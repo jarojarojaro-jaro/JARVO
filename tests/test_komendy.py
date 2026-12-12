@@ -717,6 +717,38 @@ def test_dostawcy_odkrywani_omp_z_models_yml(tmp_path):
     assert K.dostawcy_odkrywani_omp(tmp_path / "brak.yml") == []
 
 
+def test_odswiezenie_dostawcow_omp_wspolne_dla_katalogow_i_rownoleglych_wywolan(monkeypatch):
+    """12.12 audyt: katalog panelu, katalogi sesji i `/model` odświeżały listę dostawcy z `discovery` osobno, także
+    równolegle na tej samej models.db. Równoległe wywołania czekają na jedno odświeżenie, kolejne po ODSWIEZ_OMP_S."""
+    import threading
+    wolania = []
+    start = threading.Event()
+
+    def run(argv, **_k):
+        wolania.append(tuple(argv))
+        start.wait(1)
+        return None
+    monkeypatch.setattr(K, "dostawcy_odkrywani_omp", lambda: ["local-ai"])
+    monkeypatch.setattr(K.subprocess, "run", run)
+    monkeypatch.setattr(K, "_ODSWIEZONE_OMP", {})
+    zegar = [1000.0]
+    monkeypatch.setattr(K.time, "monotonic", lambda: zegar[0])
+    watki = [threading.Thread(target=K.odswiez_dostawcow_omp, args=("omp",)) for _ in range(3)]
+    for w in watki:
+        w.start()
+    start.set()
+    for w in watki:
+        w.join()
+    assert wolania == [("omp", "models", "refresh", "local-ai")]
+    zegar[0] += 10
+    K.odswiez_dostawcow_omp("omp")
+    assert len(wolania) == 1
+    K.odswiez_dostawcow_omp("omp", {"NUMES_API_KEY": "x"})   # inne klucze sesji: osobne odświeżenie
+    zegar[0] += K.ODSWIEZ_OMP_S
+    K.odswiez_dostawcow_omp("omp")
+    assert len(wolania) == 3
+
+
 def test_okno_wybranego_modelu_lokalnego_z_adresem_dostawcy(monkeypatch):
     """12.12: panel pokazywał 131 072 dla qwen4-sc117 (serwer: 450 560), bo pytał Hermesa o okno bez adresu serwera."""
     import sys

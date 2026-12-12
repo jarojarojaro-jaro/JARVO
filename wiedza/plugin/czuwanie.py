@@ -216,8 +216,82 @@ def po_zapytaniu(**kwargs: Any) -> None:
     CZUWANIE.stop(**kwargs)
 
 
+# 12.12 Mac na baterii z zamkniętą klapą: rutyna briefu ruszała w krótkim wybudzeniu w tle (DarkWake), model lokalny
+# czytał prompt kawałkami między snami (8 192 z 35 514 tokenów w 1 h), a Hermes po 8 przekroczeniach czasu przerwał
+# brief o 10:33. Rutyny na Macu czekają na pełne wybudzenie: w ciemnym wybudzeniu `pmset -g systemstate` nie ma
+# zdolności „Graphics”, wtedy harmonogram nie widzi zaległych rutyn i odda je przy pierwszym takcie po otwarciu Maca.
+ZNACZNIK_RUTYN = "_jarvo_rutyny_po_wybudzeniu"
+STAN_SNU_S = 10.0
+
+
+class StanSnu:
+    """Ciemne wybudzenie macOS z `pmset -g systemstate` (wynik pamiętany STAN_SNU_S); poza macOS zawsze False."""
+
+    def __init__(self, system: str = sys.platform, wykonaj: Callable[[], str] | None = None,
+                 zegar: Callable[[], float] = time.monotonic) -> None:
+        self._system, self._zegar = system, zegar
+        self._wykonaj = wykonaj or self._pmset
+        self._t, self._ciemne = -STAN_SNU_S, False
+        self._zgloszone = False
+
+    @staticmethod
+    def _pmset() -> str:
+        return subprocess.run(["/usr/bin/pmset", "-g", "systemstate"], capture_output=True, text=True,
+                              timeout=3).stdout or ""
+
+    def ciemne(self) -> bool:
+        if self._system != "darwin":
+            return False
+        teraz = self._zegar()
+        if teraz - self._t < STAN_SNU_S:
+            return self._ciemne
+        self._t = teraz
+        try:
+            wyjscie = self._wykonaj()
+        except Exception:                       # brak pmset albo błąd: rutyny bez zmian
+            wyjscie = ""
+        linia = next((x for x in wyjscie.splitlines() if "Capabilities" in x), "")
+        self._ciemne = bool(linia) and "Graphics" not in linia
+        if self._ciemne and not self._zgloszone:
+            logger.info("jarvo: Mac w ciemnym wybudzeniu (%s): rutyny czekają na pełne wybudzenie", linia.strip())
+        self._zgloszone = self._ciemne
+        return self._ciemne
+
+
+STAN_SNU = StanSnu()
+
+
+def rutyny_po_wybudzeniu(modul: Any = None, stan: StanSnu | None = None) -> bool:
+    """Owija `cron.scheduler.get_due_jobs` (takt harmonogramu Hermesa szuka jej w module przy każdym takcie):
+    w ciemnym wybudzeniu Maca zwraca pustą listę, rutyny zostają zaległe bez zmian w jobs.json. True = nałożono."""
+    if (stan or STAN_SNU)._system != "darwin":
+        return False
+    if modul is None:
+        try:
+            from cron import scheduler as modul
+        except Exception:
+            return False
+    oryg = getattr(modul, "get_due_jobs", None)
+    if not callable(oryg) or getattr(oryg, ZNACZNIK_RUTYN, False):
+        return False
+
+    def _zalegle(*a: Any, **kw: Any) -> Any:
+        if (stan or STAN_SNU).ciemne():
+            return []
+        return oryg(*a, **kw)
+
+    setattr(_zalegle, ZNACZNIK_RUTYN, True)
+    modul.get_due_jobs = _zalegle
+    return True
+
+
 def zarejestruj(ctx: Any) -> None:
-    """Haki czuwania w menedżerze wtyczek Hermesa (jarvo-wiedza i jarvo-styl)."""
+    """Haki czuwania w menedżerze wtyczek Hermesa (jarvo-wiedza i jarvo-styl) i rutyny po pełnym wybudzeniu Maca."""
     for hak, funkcja in (("pre_api_request", przed_zapytaniem), ("post_api_request", po_zapytaniu),
                          ("api_request_error", po_zapytaniu)):
         ctx.register_hook(hak, funkcja)
+    try:
+        if rutyny_po_wybudzeniu():
+            logger.info("jarvo: rutyny na Macu ruszają po pełnym wybudzeniu, nie w ciemnym wybudzeniu w tle")
+    except Exception as e:                      # rutyny działają jak w Hermesie, gdy owinięcie się nie uda
+        logger.debug("jarvo: rutyny po wybudzeniu nieaktywne: %s", e)

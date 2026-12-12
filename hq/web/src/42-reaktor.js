@@ -247,6 +247,8 @@ function ReaktorBok({ model = "", watek = "" }) {
   const m = ok ? rModel(llm, model) : { faza: "off", nazwa: (d && d.model) || model };
   // znak fazy mówi też o modelu (LOADING, SWAP, OFF); liczby idą za tym, co serwer robi naprawdę
   const fl = llm.phase || "idle", faza = m.faza || fl, pracuje = fl !== "idle" || faza === "laduje";
+  // MLX nie loguje tokenów odpowiedzi: tempo i liczba z długości tekstu (ok. 4 znaki na token) to szacunek
+  const szac = fl === "decode" && !!llm.tok_szacunek, przybl = szac ? "≈" : "";
   const tp = ok && d.tempa, pre = tp && tp.pre, dec = tp && tp.dec;
   // zwinięty pasek: bieżąca prędkość, w prefillu bez t/s z serwera jego czas
   const [tps, tpsJ, tpsN] = fl === "decode" ? [llm.tok, "t/s", 0] : fl === "prefill" && !(llm.pp > 0) ? [pre ? pre.s : null, "s", 1]
@@ -272,7 +274,7 @@ function ReaktorBok({ model = "", watek = "" }) {
       <button type="button" class="j-r-rozwin" onClick=${zmien} aria-label=${L("Rozwiń REACTOR", "Expand REACTOR")}
         title=${`${L("Rozwiń REACTOR", "Expand REACTOR")}${m.nazwa ? ` · ${m.nazwa}` : ""}`}>
         <span class="j-r-pion">REACTOR</span>${znak}
-        ${ok ? html`<b class="j-r-tps" style=${fl !== "idle" ? { color: kolLlm } : null}><${RPlynna} key=${fl} v=${tps} n=${tpsN}/></b><small>${tpsJ}</small>
+        ${ok ? html`<b class="j-r-tps" style=${fl !== "idle" ? { color: kolLlm } : null}>${przybl}<${RPlynna} key=${fl} v=${tps} n=${tpsN}/></b><small>${tpsJ}</small>
           <b class="j-r-tps" style=${dec && dec.zywy ? { color: kolLlm } : null}>${dec && dec.sr != null ? html`<${RPlynna} v=${dec.sr}/>` : "–"}</b>
           <small>${L("śr.", "avg")}</small>
           ${maGpu ? html`<b style=${{ color: rTemp(g.t_junc) }}>${rLiczba(g.t_junc)}°</b><b>${rLiczba(g.busy)}%</b>` : null}` : null}</button></aside>`;
@@ -320,8 +322,9 @@ function ReaktorBok({ model = "", watek = "" }) {
           `The server on this computer runs ${m.zaladowany || "another model"}; the next message goes to it.`)
         : `${m.zaladowany ? L(`Teraz w VRAM: ${m.zaladowany}. `, `In VRAM now: ${m.zaladowany}. `) : ""}${
           L("llama-swap przełączy na wybrany model przy następnej wiadomości.", "llama-swap switches to the chosen model with the next message.")}`}</p>`}
-      <div class="j-r-duza"><b><${RPlynna} key=${fl} v=${duza} n=${dzies}/></b><span>${jednostka}</span>
-        ${fl === "decode" && llm.n_gen != null && html`<em>${rLiczba(llm.n_gen)} tok</em>`}</div>
+      <div class="j-r-duza" title=${szac ? L("Szacunek z długości tekstu: serwer MLX nie podaje liczby tokenów", "Estimate from text length: the MLX server does not report tokens") : undefined}>
+        <b>${przybl}<${RPlynna} key=${fl} v=${duza} n=${dzies}/></b><span>${jednostka}${szac ? L(" (szacunek)", " (estimate)") : ""}</span>
+        ${fl === "decode" && llm.n_gen != null && html`<em>${przybl}${rLiczba(llm.n_gen)} tok</em>`}</div>
       <${RTempa} tp=${tp} kolor=${kolLlm}/>
       ${fl === "prefill" && pre && pre.postep != null && html`<${RWiersz} k="prompt"
         v=${`${rLiczba(pre.n)} tok · ${rLiczba(pre.postep * 100)}%${pre.eta != null ? ` · ${rLiczba(pre.eta)} s` : ""}`}

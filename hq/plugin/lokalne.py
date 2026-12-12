@@ -660,7 +660,8 @@ class Lokalne:
         self._plan_t = 0.0
         self._inst_zamek = threading.Lock()
         self._naprawa_trwa = False
-        self.prefill_fn: Callable[[], float | None] | None = None   # zmierzone czytanie promptu (REACTOR), t/s
+        # zmierzone czytanie promptu (REACTOR) dla (model, adres serwera), t/s; None, gdy pomiar jest innego modelu
+        self.prefill_fn: Callable[[str, str], float | None] | None = None
         self._instalacja: dict[str, Any] = {"trwa": False, "etap": "", "opis": "", "opis_en": "",
                                             "procent": 0, "pobrano": 0, "razem": 0,
                                             "predkosc_bps": 0, "eta_s": None,
@@ -815,7 +816,7 @@ class Lokalne:
             pp = None
             if self.prefill_fn is not None:
                 try:
-                    pp = self.prefill_fn()
+                    pp = self.prefill_fn(model, str(self.ustawienie().get("adres") or ""))
                 except Exception:
                     pp = None
             if not pp:

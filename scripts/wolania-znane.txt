@@ -546,6 +546,7 @@ ptp
 put
 put_along_axis
 put_nowait
+qsize
 quantize
 query_selector
 radians

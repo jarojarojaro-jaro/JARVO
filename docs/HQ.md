@@ -813,9 +813,15 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     „myślę” (`kid`, `trwa`), który rośnie ramkami `przebieg.krokd`, a koniec myśli (albo start narzędzia lub tekstu)
     zwija go ramką `zmiana`; w rozmowach z Hermesem wtyczka `jarvo-sesje` dokłada do strumienia `/v1/runs` delty
     myślenia (`reasoning.delta`, pierwszy tekst od razu, dalsze łączone u źródła do 32 ms, w panelu do `MYSL_MAKS`) oraz start pisania argumentów
-    narzędzia (`tool.generating`, krok z flagą `generuje` zamieniany na miejscu przez `tool.started`). Przy ciszy
-    dłuższej niż 5 s pasek „Pracuje” pokazuje postęp generowania (`przebieg.postep` z liczników `/metrics` dla modelu
-    lokalnego: tokeny i t/s; dla chmury czas od ostatniego zdarzenia). Linia `koniec` pliku tury
+    narzędzia (`tool.generating`, krok z flagą `generuje` zamieniany na miejscu przez `tool.started`), kod pisany
+    w argumentach narzędzia (`tool.args`: treść `content`, `new_string`, `patch` albo `code` bez ucieczek JSON,
+    łączona u źródła do 32 ms, zawsze po `tool.generating`; panel trzyma ją w pamięci dziennika, nie w bazie, i daje
+    ramkami `przebieg.krokd` z polem `kod`, krok pokazuje blok kodu na żywo), tempo tej tury z własnego strumienia
+    (`run.tempo` najwyżej co 1 s: tokeny zakończonych wywołań i kawałki bieżącego, t/s z 2 s; dla modelu lokalnego
+    `przebieg.postep` ze `strumien`, pasek pokazuje je od razu) i strażnik pętli (`run.petla`: myśl albo tekst
+    w pętli powtórzeń przerywa turę, krok „przerwał pętlę powtórzeń modelu”). Przy ciszy dłuższej niż 5 s pasek
+    „Pracuje” pokazuje postęp generowania (bez tempa strumienia: z liczników `/metrics` dla modelu lokalnego, tokeny
+    i t/s; z tempem strumienia i dla chmury czas od ostatniego zdarzenia). Linia `koniec` pliku tury
     kończy przebieg od razu (`ok` = `gotowe`, nieudana z polem `blad` = `blad` z tym komunikatem albo `zatrzymane`
     po Stopie), bez czekania na przeniesienie wiadomości; nieudana bez `blad` (stara skrzynka, sprzątanie po
     padniętej) albo z `ponowi` (restart skrzynki, wiadomości ruszą znowu) i brak wiadomości przez 10 s rozstrzyga

@@ -120,7 +120,7 @@ function PasekNaZywo({ przebiegi, watek }) {
     return {
       stan: q.stan, powod: q.powod, przyjety_at: q.przyjety_at, utworzony_at: q.utworzony_at,
       ostatnie_zdarzenie_at: q.ostatnie_zdarzenie_at ? Math.floor(q.ostatnie_zdarzenie_at) : null,
-      postep: q.postep || null, krok: q.stan === "pracuje" ? Os.krokiPodsumowanie(kr).ostatni : null,
+      postep: q.postep || null, postep_at: q.postep_at || null, krok: q.stan === "pracuje" ? Os.krokiPodsumowanie(kr).ostatni : null,
       wykonuje: kr.some((k) => k.komentarz == null && !k.generuje && k.czas_ms == null),
     };
   }, plytko);
