@@ -80,7 +80,7 @@ MAKS_CYKL = 6                     # działań w jednym powtarzanym ciągu
 # płatność na tej samej stronie w ciągu PLATNOSC_ODSTEP s robi właściciel: wcześniejsza mogła przejść (8.12 zakup
 # Higgsfield przeszedł o 16:17, a kolejne karty kanbana od 16:30 próbowały kupić go znowu).
 PLATNOSC_ODSTEP = 24 * 3600.0
-PONOWIENIE_PLATNOSCI = 900.0     # s: ta sama praca klika płatność ponownie, gdy formularz odrzucił poprzednią próbę
+PONOWIENIE_PLATNOSCI = 1800.0    # s: ta sama praca klika płatność ponownie albo potwierdza 3-D Secure (kod z maila)
 OKNO_PLATNOSCI = 3600.0           # s: tyle karta przeglądarki z wpisanymi danymi karty liczy się jako płatność w toku
 WYPELNIJ_KARTE = "fill_card"
 WPISZ_HASLO = "fill_password"                # hasło konta z sejfu haseł (nowe: wygenerowane i zapisane)

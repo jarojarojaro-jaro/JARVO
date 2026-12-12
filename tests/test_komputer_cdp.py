@@ -1441,7 +1441,7 @@ def test_karta_z_sejfu_wpisana_bez_klikniecia_zgody(przegl, wejscie, monkeypatch
         # ta sama praca ponawia płatność po odrzuconym formularzu (12.12 Docker: brak e-maila, potem adresu): idzie
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         assert not w["isError"] and "Płatność wysłana i zapisana" in json.dumps(w, ensure_ascii=False), w
-        # po kwadransie to już nie ponowienie: druga płatność na tej stronie czeka na właściciela
+        # po pół godzinie to już nie ponowienie: druga płatność na tej stronie czeka na właściciela
         wpisy = wejscie._platnosci()
         wpisy[-1]["t"] -= wejscie_natywne.PONOWIENIE_PLATNOSCI + 60
         wejscie._plik_platnosci.write_text(json.dumps(wpisy), encoding="utf-8")
