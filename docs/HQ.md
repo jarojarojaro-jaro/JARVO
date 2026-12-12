@@ -811,7 +811,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     0,3 s bez powtórek (`WYJSCIE_S`, ostatnie czekające idzie po odstępie, nie ginie). Panel robi z myśli jeden krok
     „myślę” (`kid`, `trwa`), który rośnie ramkami `przebieg.krokd`, a koniec myśli (albo start narzędzia lub tekstu)
     zwija go ramką `zmiana`; w rozmowach z Hermesem wtyczka `jarvo-sesje` dokłada do strumienia `/v1/runs` delty
-    myślenia (`reasoning.delta`, w panelu łączone co 100 ms i przycinane do `MYSL_MAKS`) oraz start pisania argumentów
+    myślenia (`reasoning.delta`, pierwszy tekst od razu, dalsze łączone u źródła do 32 ms, w panelu do `MYSL_MAKS`) oraz start pisania argumentów
     narzędzia (`tool.generating`, krok z flagą `generuje` zamieniany na miejscu przez `tool.started`). Przy ciszy
     dłuższej niż 5 s pasek „Pracuje” pokazuje postęp generowania (`przebieg.postep` z liczników `/metrics` dla modelu
     lokalnego: tokeny i t/s; dla chmury czas od ostatniego zdarzenia). Linia `koniec` pliku tury
@@ -874,7 +874,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   zatrzymywała tekst co 25 s), `: ping` co 10 s. Zdarzenia: `hello` (`epoka`, `klient`, `wersja` pakietu
   aplikacji, `silnik`), `reset`, globalne `watek.zmiana`, `watek.usuniety`, `agenci.zmiana`, `aktualizacja`
   i wątkowe (tylko dla subskrybentów wątku) `watek.wpis`, `watek.os` (`pelny` po kompresji), `przebieg.stan`,
-  `przebieg.delta` (Hermes: sklejane do 30 ms; omp: partia ogona od razu; czekający tekst zawsze przed każdą inną
+  `przebieg.delta` (Hermes: sklejane do 16 ms; omp: partia ogona od razu; czekający tekst zawsze przed każdą inną
   ramką przebiegu), `przebieg.komentarz`, `przebieg.krokd` (delta myśli kroku `kid`, do sklepu raz na klatkę jak
   `przebieg.delta`), `przebieg.narzedzie` (fazy `start`, `wyjscie`, `koniec` i `zmiana` kroku `kid`; start po tekście z
   `granica: [indeks, ts]`: indeks = długość tekstu wysłanego do tej chwili w jednostkach UTF-16; migawka przebiegu ma te same
@@ -1379,7 +1379,9 @@ innych kanałów etap 6.
   i pliki floty. Bez wyrażeń z zagnieżdżonymi kwantyfikatorami: czas liniowy także dla złośliwego wejścia. Tabela
   ma najwyżej 50 kolumn (szersza zostaje tekstem) i 10 000 komórek (najwyżej 500 wierszy; dalsze linie idą zwykłym tekstem).
   Listy numerowane i punktowane mają własne znaczniki (liczby, kropki, kółka na drugim poziomie).
-  Wiadomość dłuższa niż 200 KB idzie zwykłym tekstem. Przy strumieniu stały początek (do ostatniej pustej linii poza
+  Powyżej 204 800 znaków panel pokazuje tekst bez formatowania, z wyjątkiem pojedynczego bloku kodu do 524 288 znaków.
+  W czasie pracy kod i kroki podążają za końcem, dopóki czytelnik sam nie przewinie w górę.
+  Przy strumieniu stały początek (do ostatniej pustej linii poza
   kodem, liczony przyrostowo `Md.granice`) jest parsowany raz, w kawałkach po ok. 4 KB (nowy kawałek tylko na pustej
   linii bez wcięcia i znaku listy), więc nowy akapit długiej odpowiedzi parsuje ostatni kawałek, a nie całość; ogon
   przy każdej zmianie; delty tekstu wchodzą do sklepu najwyżej raz na klatkę animacji

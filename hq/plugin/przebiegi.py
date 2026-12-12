@@ -67,7 +67,7 @@ Stany (nazwy dokładnie jak w `przebiegi.stan`): `kolejka` (powód `start` | `za
   Drugie Ponów tego samego przebiegu zwraca ponowienie, które trwa albo się udało (bez drugiej wysyłki); po
   ponowieniu anulowanym albo nieudanym Ponów tworzy następne.
 - **Koniec**: każde przejście do stanu końcowego (też `anulowane` i `wlaczony`) wysyła `przebieg.koniec`.
-- **Strumień**: tekst bramy sklejany do 30 ms w jedną `przebieg.delta` (sesja omp: partia ogona od razu); przed każdą
+- **Strumień**: tekst bramy sklejany do 16 ms w jedną `przebieg.delta` (sesja omp: partia ogona od razu); przed każdą
   inną ramką przebiegu (narzędzie, komentarz, myśl, podagent, zgoda, stan, koniec) czekający tekst idzie najpierw.
   `przebieg.narzedzie` start po tekście niesie `granica: [indeks, ts]` (indeks = długość wysłanego tekstu w jednostkach
   UTF-16, `dl16`, jak indeksy cięć), ten sam zapis jest w `Dziennik.granice` i w migawce (`widok`: `granice`).
@@ -81,6 +81,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
 import os
 import random
@@ -222,8 +223,7 @@ CISZA_S = 90.0
 ZGUBIONY_404_S = 60.0
 ZGUBIONY_S = 600.0
 ODPYTANIE_S = 2.0
-DELTA_S = 0.03         # tekst bramy Hermesa sklejany w jedną `przebieg.delta` (sesje omp: od razu po partii ogona)
-MYSL_DELTA_S = 0.1     # delty myślenia Hermesa (`reasoning.delta`) sklejane w jedną `przebieg.krokd` co 100 ms
+DELTA_S = 0.016        # tekst do jednej klatki; myśli przychodzą już po scaleniu w jarvo-sesje
 CISZA_POSTEP_S = 5.0   # po tylu sekundach bez zdarzeń pasek „Pracuje” pokazuje postęp generowania
 METRYKI_ODSTEP_S = 2.0 # odpytywanie `/metrics` serwera lokalnego podczas ciszy co najwyżej raz na 2 s
 OMP_ODSTEP_S = 0.5     # pełny odczyt stanu sesji omp (skrzynka, wpis, gorące pola) i odpytywanie przebiegu w skrzynce
@@ -629,7 +629,7 @@ class Dziennik:
     """Stan przebiegu w pamięci: tekst strumienia (≤ 256 KB), ostatnie 50 kroków, ostatnie 500 zdarzeń (bez treści)."""
 
     def __init__(self):
-        self.tekst = ""
+        self._tekst = io.StringIO()
         self.oczekuje = ""
         self.po_narzedziu = False
         self.kroki: deque[dict] = deque(maxlen=50)
@@ -639,15 +639,13 @@ class Dziennik:
         self.ostatnie: str | None = None
         self.zapisane_at = 0.0
         self.koniec_at: float | None = None
-        self.zaplanowana = False
+        self.zaplanowana: asyncio.TimerHandle | None = None
         self.dopisane: dict[str, str] = {}        # dopiski tego celu po końcu tury: id → wrocil | wlaczony | sprawdz
         self.ciecia: list[dict] = []               # dopiski właściciela w trakcie tury: {wpis, tekst (długość), ts}
         # granice tekst/narzędzie: [indeks w tekście, ts kroku] przy starcie narzędzia, gdy od poprzedniej przybył tekst
         self.granice: list[list] = []
         self.granica_od = 0
         self.mysl: dict | None = None             # krok „myślę” pisany na żywo (omp i `reasoning.delta`), do końca myśli
-        self.mysl_oczekuje = ""                   # czekający ogon `reasoning.delta` do wysłania jedną `przebieg.krokd`
-        self.mysl_zaplanowana = False
         self.generowane: dict[str, deque[dict]] = {}  # kroki `tool.generating` czekające na `tool.started`
         self.metryki_baza: tuple[float, float, float | None] | None = None
         self.metryki_ost: tuple[float, float, float | None] | None = None
@@ -657,15 +655,23 @@ class Dziennik:
         self.od_znaku = 0                          # początek tekstu od ostatniego narzędzia (komentarz przed krokiem)
         self.komentarz = ""                        # komentarz agenta tuż przed ostatnim narzędziem (zdanie karty zgody)
 
+    @property
+    def tekst(self) -> str:
+        return self._tekst.getvalue()
+
+    def ustaw_wynik(self, wynik: str) -> None:
+        self._tekst.seek(0)
+        self._tekst.truncate()
+        self._tekst.write(wynik[:TEKST_MAKS])
+        self.oczekuje = ""
+
     def dopisz(self, tekst: str) -> None:
-        if not tekst:
+        miejsce = TEKST_MAKS - self._tekst.tell()
+        if not tekst or miejsce <= 0:
             return
-        if len(self.tekst) + len(tekst) > TEKST_MAKS:
-            miejsce = max(0, TEKST_MAKS - len(self.tekst))
-            if miejsce == 0:
-                return
+        if len(tekst) > miejsce:
             tekst = tekst[:miejsce] + "\n…(ucięte)"
-        self.tekst += tekst
+        self._tekst.write(tekst)
         self.oczekuje += tekst
 
 
@@ -805,20 +811,12 @@ class Rejestr:
         out["ostatnie_zdarzenie_at"] = (dz.ostatnie_at if dz and dz.ostatnie_at else p.get("ostatnie_zdarzenie_at"))
         out["postep"] = dict(dz.postep) if dz and dz.postep else None
         if tekst:
-            # bez tekstu czekającego na wspólną deltę (≤ 30 ms): ten przyjdzie jako `przebieg.delta` z seq > `seq`
-            out["tekst_dotad"] = (dz.tekst[:len(dz.tekst) - len(dz.oczekuje)] if dz.oczekuje else dz.tekst) if dz else ""
-            if dz:
-                kroki_out = []
-                for k in dz.kroki:
-                    if k is dz.mysl and dz.mysl_oczekuje and str(k.get("komentarz") or "").endswith(dz.mysl_oczekuje):
-                        kroki_out.append({**k, "komentarz": k["komentarz"][:-len(dz.mysl_oczekuje)]})
-                    else:
-                        kroki_out.append(k)
-                out["kroki_dotad"] = kroki_out
-            else:
-                out["kroki_dotad"] = list(p.get("kroki") or [])
+            # Czekający tekst przyjdzie jako `przebieg.delta` z seq > `seq`. Kroki mogą jeszcze zmienić się w miejscu.
+            out["tekst_dotad"] = (dz.tekst[:-len(dz.oczekuje)] if dz.oczekuje else dz.tekst) if dz else ""
+            out["kroki_dotad"] = [dict(k) for k in dz.kroki] if dz else list(p.get("kroki") or [])
             out["ciecia"] = list(dz.ciecia) if dz else []
-            out["granice"] = [list(g) for g in dz.granice if g[0] <= dl16(out["tekst_dotad"])] if dz else []
+            koniec = dl16(out["tekst_dotad"]) if dz and dz.granice else 0
+            out["granice"] = [list(g) for g in dz.granice if g[0] <= koniec] if dz else []
             out["seq"] = self.hub.kursor()
         tura = tura_tla(p)
         out["tlo"] = {"tura": tura, "sama": bool((p.get("payload") or {}).get("sama"))} if tura else None
@@ -836,8 +834,6 @@ class Rejestr:
     def _nadaj(self, p: Mapping, typ: str, dane: dict) -> None:
         if typ != "przebieg.delta":     # czekający tekst przed każdą inną ramką: kolejność tekst/krok jak w turze
             self._wyslij_delte(p["id"])
-        if typ not in ("przebieg.delta", "przebieg.krokd"):
-            self._wyslij_mysl_delte(p["id"])
         if p.get("zrodlo") == "nadzor" and typ in ("przebieg.delta", "przebieg.komentarz", "przebieg.krokd"):
             return          # nadzór niczego nie streamuje: „[SILENT]” nigdy nie trafia do przeglądarki
         self.hub.nadaj(typ, {"id": p["id"], "watek_id": p["watek_id"], "agent": p["agent"], **dane},
@@ -845,19 +841,17 @@ class Rejestr:
 
     def _nadaj_stan(self, p: Mapping) -> None:
         self._wyslij_delte(p["id"])     # `przebieg.stan` i `przebieg.koniec` po tekście, który już przyszedł
-        self._wyslij_mysl_delte(p["id"])
         self.hub.nadaj("przebieg.stan", {"przebieg": self.widok(p, tekst=False)}, watek_id=p["watek_id"])
 
-    def _zapisz_goraca(self, p: Mapping, *, zawsze: bool = False) -> dict:
-        """Gorące pola (ostatnie zdarzenie) zapisywane co 2 s i przy zmianie stanu, nie przy każdym zdarzeniu."""
-        dz = self._dzienniki.get(p["id"])
+    def _zapisz_goraca(self, pid: str) -> None:
+        """Ostatnie zdarzenie co 2 s; przy zmianie stanu zapisuje je też _przejdz."""
+        dz = self._dzienniki.get(pid)
         if dz is None or dz.ostatnie_at is None:
-            return dict(p)
+            return
         teraz = self.zegar()
-        if zawsze or teraz - dz.zapisane_at >= 2.0:
+        if teraz - dz.zapisane_at >= 2.0:
+            self.db.zapisz_zdarzenie(pid, dz.ostatnie_at, dz.ostatnie)
             dz.zapisane_at = teraz
-            return self.db.zmien_przebieg(p["id"], ostatnie_zdarzenie_at=dz.ostatnie_at, ostatnie_zdarzenie=dz.ostatnie)
-        return dict(p)
 
     # =========================================================================================== przejścia
     def _przejdz(self, p: Mapping, stan: str, *, powod: str | None = None, zwolnij: bool = False, **pola) -> dict:
@@ -1386,12 +1380,13 @@ class Rejestr:
         dz = self.dziennik(pid)
         try:
             while self._dziala:
-                p = self.db.przebieg(pid)
+                teraz = time.monotonic()
+                pelny = w is None or teraz - stan_at >= OMP_ODSTEP_S
+                p = self.db.przebieg(pid) if pelny else self.db.przebieg_strumienia(pid)
                 if p is None or p["stan"] in STANY_KONCOWE:
                     return
-                teraz = time.monotonic()
                 st = None
-                if w is None or teraz - stan_at >= OMP_ODSTEP_S:
+                if pelny:
                     stan_at = teraz
                     w = await self._w_tle(self._wpis_omp, p)
                     if w is None:
@@ -1414,7 +1409,10 @@ class Rejestr:
                             else:
                                 self._omp_zdarzenie(pid, e)
                         self._wyslij_delte(pid)           # partia ogona od razu, bez sklejania DELTA_S
-                        p = self.db.przebieg(pid) or p
+                        if st is not None or koniec is not None:
+                            p = self.db.przebieg(pid)
+                            if p is None or p["stan"] in STANY_KONCOWE:
+                                return
                         if koniec is not None and self._omp_koniec(p, koniec):
                             return
                 if st is not None:
@@ -1422,7 +1420,7 @@ class Rejestr:
                         return
                     brak_od = (brak_od or teraz) if st.get("stan") not in (
                         "kolejka", "wlaczony", "pracuje", "gotowe", "zatrzymane", "blad") else None
-                    self._zapisz_goraca(self.db.przebieg(pid) or p)
+                    self._zapisz_goraca(pid)
                 # w trakcie tury szybko; wiadomość czekająca w skrzynce: tylko pełny odczyt co OMP_ODSTEP_S
                 await asyncio.sleep(OMP_SZYBKO_S if tura else max(0.0, stan_at + OMP_ODSTEP_S - time.monotonic()))
         finally:
@@ -1441,12 +1439,12 @@ class Rejestr:
         stan_at, brak_od = 0.0, None
         try:
             while self._dziala:
-                p = self.db.przebieg(pid)
+                teraz = time.monotonic()
+                pelny = w is None or teraz - stan_at >= OMP_ODSTEP_S
+                p = self.db.przebieg(pid) if pelny else self.db.przebieg_strumienia(pid)
                 if p is None or p["stan"] in STANY_KONCOWE:
                     return
                 tura = tura_tla(p)
-                teraz = time.monotonic()
-                pelny = w is None or teraz - stan_at >= OMP_ODSTEP_S
                 if pelny:
                     stan_at = teraz
                     w = await self._w_tle(self._wpis_omp, p)
@@ -1465,7 +1463,10 @@ class Rejestr:
                         else:
                             self._omp_zdarzenie(pid, e)
                     self._wyslij_delte(pid)
-                    p = self.db.przebieg(pid) or p
+                    if pelny or koniec is not None:
+                        p = self.db.przebieg(pid)
+                        if p is None or p["stan"] in STANY_KONCOWE:
+                            return
                     if koniec is not None:
                         self._omp_koniec(p, koniec)
                         return
@@ -1473,7 +1474,7 @@ class Rejestr:
                     if brak_od is not None and teraz - brak_od > OMP_BRAK_S:
                         self._omp_koniec(p, {"ok": False})
                         return
-                    self._zapisz_goraca(p)
+                    self._zapisz_goraca(pid)
                 await asyncio.sleep(OMP_SZYBKO_S)
         finally:
             self._omp_sledzone.pop(pid, None)
@@ -1826,7 +1827,13 @@ class Rejestr:
     def _zdarzenie(self, pid: str, ev: Mapping) -> bool:
         """Jedno zdarzenie `/v1/runs`; True = zdarzenie końcowe (słuchacz kończy)."""
         typ = str(ev.get("event") or "")
-        p = self.db.przebieg(pid)
+        # Nie buforuj stanu: Stop i zgoda obowiązują już przy kolejnej delcie.
+        if typ in ("message.delta", "reasoning.delta", "omp.mysl_delta", "tool.output"):
+            p = self.db.przebieg_strumienia(pid)
+            if p and p["stan"] in ("przyjety", "czeka_na_ture", "czeka_na_zgode"):
+                p = self.db.przebieg(pid)
+        else:
+            p = self.db.przebieg(pid)
         if p is None or p["stan"] in STANY_KONCOWE:
             return True
         dz = self.dziennik(pid)
@@ -1853,13 +1860,13 @@ class Rejestr:
             dz.komentarz = str(ev.get("text") or "").strip() or dz.komentarz
         elif typ == "reasoning.delta":                # myślenie Hermesa na żywo (wtyczka jarvo-sesje): krok „myślę”
             p = self._do_pracy(p)
-            tekst = self.utajnij(str(ev.get("delta") or ""))
+            tekst = self.utajnij(str(ev.get("delta") or "")) if p.get("zrodlo") != "nadzor" else ""
             if tekst:
                 if dz.mysl is None:
-                    self._krok_mysli(p, dz, dz.ostatnie_at, "", trwa=True)
-                dz.mysl["komentarz"] = (dz.mysl["komentarz"] + tekst)[-MYSL_MAKS:]
-                dz.mysl_oczekuje = (dz.mysl_oczekuje + tekst)[-MYSL_MAKS:]
-                self._zaplanuj_mysl_delte(pid)
+                    self._krok_mysli(p, dz, dz.ostatnie_at, tekst, trwa=True)
+                else:
+                    dz.mysl["komentarz"] = (dz.mysl["komentarz"] + tekst)[-MYSL_MAKS:]
+                    self._nadaj(p, "przebieg.krokd", {"kid": dz.mysl["kid"], "tekst": tekst[-MYSL_MAKS:]})
         elif typ == "reasoning.available":            # Hermes: kopia widocznego tekstu modelu (już w delcie albo komentarzu)
             p = self._do_pracy(p)                     # bez kroku „myślę”: prawdziwe myśli przychodzą w `reasoning.delta`
         elif typ == "tool.generating":                # model zaczął pisać argumenty narzędzia (wtyczka jarvo-sesje)
@@ -1965,7 +1972,7 @@ class Rejestr:
         elif typ in ZDARZENIA_KONCOWE:
             self._koniec_ze_statusu(p, {**ev, "status": typ.split(".", 1)[1]})
             return True
-        self._zapisz_goraca(self.db.przebieg(pid) or p)
+        self._zapisz_goraca(pid)
         return False
 
     def _krok(self, ev: Mapping) -> dict:
@@ -1998,8 +2005,6 @@ class Rejestr:
 
     def _zamknij_mysl(self, p: Mapping, dz: Dziennik, tekst: str | None = None) -> None:
         """Koniec myśli na żywo: krok zwija się do linii (`trwa` zdjęte); `tekst` = cała myśl po redakcji."""
-        dz.mysl_oczekuje = ""
-        dz.mysl_zaplanowana = False
         krok, dz.mysl = dz.mysl, None
         if krok is None:
             return
@@ -2008,47 +2013,22 @@ class Rejestr:
             krok["komentarz"] = tekst
         self._nadaj(p, "przebieg.narzedzie", {"faza": "zmiana", "krok": dict(krok)})
 
-    def _zaplanuj_mysl_delte(self, pid: str) -> None:
-        dz = self._dzienniki.get(pid)
-        if dz is None or dz.mysl_zaplanowana:
-            return
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            self._wyslij_mysl_delte(pid)
-            return
-        dz.mysl_zaplanowana = True
-        loop.call_later(MYSL_DELTA_S, self._wyslij_mysl_delte, pid)
-
-    def _wyslij_mysl_delte(self, pid: str) -> None:
-        dz = self._dzienniki.get(pid)
-        if dz is None:
-            return
-        dz.mysl_zaplanowana = False
-        if not dz.mysl_oczekuje or dz.mysl is None:
-            dz.mysl_oczekuje = ""
-            return
-        tekst, dz.mysl_oczekuje = dz.mysl_oczekuje, ""
-        p = self.db.przebieg(pid)
-        if p is not None:
-            self._nadaj(p, "przebieg.krokd", {"kid": dz.mysl["kid"], "tekst": tekst})
-
     def _zaplanuj_delte(self, pid: str) -> None:
         dz = self._dzienniki.get(pid)
-        if dz is None or dz.zaplanowana:
-            return
-        dz.zaplanowana = True
-        asyncio.get_running_loop().call_later(DELTA_S, self._wyslij_delte, pid)
+        if dz is not None and dz.oczekuje and dz.zaplanowana is None:
+            dz.zaplanowana = asyncio.get_running_loop().call_later(DELTA_S, self._wyslij_delte, pid)
 
     def _wyslij_delte(self, pid: str) -> None:
         dz = self._dzienniki.get(pid)
         if dz is None:
             return
-        dz.zaplanowana = False
+        if dz.zaplanowana is not None:
+            dz.zaplanowana.cancel()
+            dz.zaplanowana = None
         if not dz.oczekuje:
             return
         tekst, dz.oczekuje = dz.oczekuje, ""
-        p = self.db.przebieg(pid)
+        p = self.db.przebieg_strumienia(pid)
         if p is not None:
             self._nadaj(p, "przebieg.delta", {"tekst": tekst})
 
@@ -2672,8 +2652,7 @@ class Rejestr:
         dz = self.dziennik(p["id"])
         wynik = st.get("output")
         if isinstance(wynik, str) and wynik and (p.get("odlaczony") or not dz.tekst):
-            dz.tekst = wynik[:TEKST_MAKS]
-            dz.oczekuje = ""
+            dz.ustaw_wynik(wynik)
         # 10.12: tura zakończona `completed` bez żadnej odpowiedzi, kroków ani wpisu w state.db nie może zniknąć po cichu
         # (świeża instalacja bez logowania albo pusty wynik dostawcy): pokazujemy błąd z przyciskiem do Ustawienia › Model.
         if stan == "gotowe" and not dz.tekst.strip() and not dz.kroki and p.get("zrodlo") != "nadzor" and not _czy_budzenie(p):
@@ -3027,7 +3006,7 @@ class Rejestr:
                     self._koniec(self.db.przebieg(pid), "gotowe")
             dz = self._dzienniki.get(pid)
             if dz is not None:
-                self._zapisz_goraca(self.db.przebieg(pid) or p)
+                self._zapisz_goraca(pid)
             p_akt = self.db.przebieg(pid)
             if p_akt is not None and p_akt["stan"] in ("przyjety", "pracuje"):
                 await self._sprawdz_postep_ciszy(p_akt, teraz)

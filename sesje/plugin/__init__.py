@@ -488,7 +488,7 @@ def wycisz_budzenia_panelu(modul: Any = None) -> bool:
 
 
 ZNACZNIK_STRUMIEN = "_jarvo_panel_strumien"
-MYSL_KOALESCENCJA_S = 0.08
+MYSL_KOALESCENCJA_S = 0.032
 _PETLE_ZAMEK = threading.Lock()
 _PETLE_PRZEBIEGOW: dict[str, Any] = {}
 
@@ -523,7 +523,7 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
             tekst = "".join(bufor)
             bufor.clear()
             ostatnie_t[0] = time.monotonic()
-        _wyslij({"event": "reasoning.delta", "run_id": run_id, "timestamp": time.time(), "delta": tekst})
+            _wyslij({"event": "reasoning.delta", "run_id": run_id, "timestamp": time.time(), "delta": tekst})
 
     orig_reasoning = getattr(agent, "reasoning_callback", None)
     orig_tool_gen = getattr(agent, "tool_gen_callback", None)
@@ -539,20 +539,17 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
         if not isinstance(delta, str) or not delta:
             return
         teraz = time.monotonic()
-        natychmiast = False
-        zaplanuj = False
         with zamek:
             bufor.append(delta)
-            if teraz - ostatnie_t[0] >= MYSL_KOALESCENCJA_S and not zaplanowane[0]:
-                natychmiast = True
-            elif not zaplanowane[0]:
-                zaplanowane[0] = True
-                zaplanuj = True
-        if natychmiast:
+            if zaplanowane[0]:
+                return
+            pozostalo = MYSL_KOALESCENCJA_S - (teraz - ostatnie_t[0])
+            zaplanowane[0] = True
+        if pozostalo <= 0:
             _fluszuj()
-        elif zaplanuj:
+        else:
             try:
-                loop.call_soon_threadsafe(loop.call_later, MYSL_KOALESCENCJA_S, _fluszuj)
+                loop.call_soon_threadsafe(loop.call_later, pozostalo, _fluszuj)
             except Exception:
                 _fluszuj()
 

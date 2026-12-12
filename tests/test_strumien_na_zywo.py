@@ -1,5 +1,5 @@
 """Podgląd pracy modelu Hermesa na żywo w panelu (pkt 1, 2 i 3):
-1. delty myślenia (`reasoning.delta`) jako krok „myślę” z koalescencją ~100 ms, przycięciem MYSL_MAKS i utajnianiem;
+1. delty myślenia (`reasoning.delta`) jako krok „myślę” z przycięciem MYSL_MAKS i utajnianiem;
 2. krok pisania argumentów narzędzia (`tool.generating` -> `tool.started` bez dubla -> `tool.completed`);
 3. cisza >= 5 s bez zdarzeń: dla modelu lokalnego postęp tokenów i t/s z `/metrics`, dla chmury czas od ostatniego
    zdarzenia (bez odpytywania `/metrics`). Testy z atrapami zdarzeń i zegara, bez prawdziwej bramy."""
@@ -89,31 +89,27 @@ def _utworz_pracujacy(db, rej, *, czat=False, model=None, t=100.0):
     return w["id"], p["id"]
 
 
-def test_mysl_hermesa_na_zywo_z_koalescencja_przycieciem_i_utajnianiem(tmp_path):
-    """Pkt 1: `reasoning.delta` otwiera krok „myślę” (ten sam format co omp), scala delty co 100 ms bez zalewania
-    hubu, utajnia sekrety, przycina ogon do MYSL_MAKS i zamyka krok przy pierwszym tekście odpowiedzi."""
+def test_mysl_hermesa_od_razu_z_migawka_przycieciem_i_utajnianiem(tmp_path):
+    """Pierwszy tekst w otwarciu kroku, dalsze delty po migawce dokładnie raz, także przed zmianą kroku."""
     czas = [100.0]
     przebiegi, db, hub, rej = _rejestr(tmp_path, zegar=lambda: czas[0], dostawca="openai-codex")
     _wid, pid = _utworz_pracujacy(db, rej, czat=True, t=czas[0])
 
     async def _scenariusz():
-        # seria 4 szybkich delt myślenia (w tym sekret): powinna złożyć się w jedną ramkę przebieg.krokd
-        for frag in ("Analizuję ", "prompt ", "klucz SEKRET_123 ", "i planuję."):
-            rej._zdarzenie(pid, {"event": "reasoning.delta", "delta": frag, "timestamp": czas[0]})
-        # migawka przed upływem 100 ms nie dubluje oczekującego ogona (ten przyjdzie deltą z wyższym seq)
-        mig_przed = rej.widok(db.przebieg(pid))
-        (m_przed,) = [k for k in mig_przed["kroki_dotad"] if k.get("mysl")]
-        assert m_przed["trwa"] is True and m_przed["komentarz"] == ""
-        krokd_przed = [d for t, d in hub.ramki if t == "przebieg.krokd"]
-        assert krokd_przed == []
-        await asyncio.sleep(przebiegi.MYSL_DELTA_S + 0.05)
-        krokd_po = [d for t, d in hub.ramki if t == "przebieg.krokd"]
-        assert len(krokd_po) == 1
-        assert krokd_po[0]["kid"] == m_przed["kid"]
-        assert krokd_po[0]["tekst"] == "Analizuję prompt klucz [ukryte] i planuję."
+        rej._zdarzenie(pid, {"event": "reasoning.delta", "delta": "Analizuję "})
+        start = hub.ramki[-1][1]["krok"]
+        assert start["trwa"] and start["komentarz"] == "Analizuję "
+        rej._zdarzenie(pid, {"event": "reasoning.delta", "delta": "prompt "})
+        mig = rej.widok(db.przebieg(pid))
+        for frag in ("klucz SEKRET_123 ", "i planuję."):
+            rej._zdarzenie(pid, {"event": "reasoning.delta", "delta": frag})
+        (krok,) = mig["kroki_dotad"]
+        assert krok["komentarz"] == "Analizuję prompt "
+        pozniej = "".join(d["tekst"] for t, d in hub.ramki[int(mig["seq"].split(".")[1]):]
+                          if t == "przebieg.krokd" and d["kid"] == start["kid"])
+        assert krok["komentarz"] + pozniej == "Analizuję prompt klucz [ukryte] i planuję."
         # bardzo długa myśl przycinana do MYSL_MAKS
         rej._zdarzenie(pid, {"event": "reasoning.delta", "delta": "A" * (przebiegi.MYSL_MAKS + 500), "timestamp": czas[0] + 0.2})
-        await asyncio.sleep(przebiegi.MYSL_DELTA_S + 0.05)
         dz = rej.dziennik(pid)
         assert len(dz.mysl["komentarz"]) == przebiegi.MYSL_MAKS
         # pierwszy tekst odpowiedzi zamyka myśl (`zmiana` bez `trwa`)
@@ -124,6 +120,28 @@ def test_mysl_hermesa_na_zywo_z_koalescencja_przycieciem_i_utajnianiem(tmp_path)
         assert len(zmiany[0]["krok"]["komentarz"]) == przebiegi.MYSL_MAKS
 
     asyncio.run(_scenariusz())
+
+
+def test_strumien_przy_dluzszym_kodzie_ciecie_stop_i_spozniona_delta(tmp_path):
+    _, db, hub, rej = _rejestr(tmp_path, zegar=lambda: 100.0)
+    _, pid = _utworz_pracujacy(db, rej)
+    db.zmien_przebieg(pid, payload={"tekst": "x" * 123000})
+
+    async def scenariusz():
+        kod = "a\U0001d11e\n" * 40000
+        for i in range(0, len(kod), 257):
+            rej._zdarzenie(pid, {"event": "message.delta", "delta": kod[i:i+257]})
+        rej._zdarzenie(pid, {"event": "tool.generating", "tool": "write_file"})
+        mig = rej.widok(db.przebieg(pid))
+        assert mig["tekst_dotad"] == kod and mig["granice"][0][0] == 160000
+        rej._zdarzenie(pid, {"event": "message.delta", "delta": "gotowe"})
+        rej._przejdz(db.przebieg(pid), "zatrzymane")
+        assert rej._zdarzenie(pid, {"event": "message.delta", "delta": "za późno"})
+        assert "".join(d["tekst"] for t, d in hub.ramki if t == "przebieg.delta") == kod + "\ngotowe"
+        koniec, = [i for i, (typ, d) in enumerate(hub.ramki) if typ == "przebieg.koniec" and d["id"] == pid]
+        assert not any(typ.startswith("przebieg.") for typ, _ in hub.ramki[koniec + 1:])
+
+    asyncio.run(scenariusz())
 
 
 def test_krok_generowania_argumentow_zamieniany_na_miejscu_przez_tool_started(tmp_path):

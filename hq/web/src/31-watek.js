@@ -122,7 +122,12 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // przewijanie: przyklejone do dołu, dopóki właściciel sam nie przewinie w górę
   const naDol = (gladko) => {
     const el = scroller.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: gladko ? Ruch.zachowanie() : "auto" });
+    if (el) {
+      const top = el.scrollHeight;
+      // Długa wiadomość: nowy krok ma być widoczny od razu, nie po przejechaniu przez cały prompt.
+      const blisko = gladko && top - el.scrollTop <= 2 * el.clientHeight;
+      el.scrollTo({ top, behavior: blisko ? Ruch.zachowanie() : "auto" });
+    }
     naDole.current = true;
     setPokazDol(false);
   };
@@ -130,7 +135,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // nie odkleja, więc treść dopisana w trakcie animacji dalej ciągnie oś na dół
   const pam = useRef({ t: 0 });
   const naScroll = () => {
-    const el = scroller.current, t = el.scrollTop, d = el.scrollHeight - t - el.clientHeight < 80;
+    const el = scroller.current, t = el.scrollTop, d = el.scrollHeight - t - el.clientHeight <= 8;
     if (d || t < pam.current.t) naDole.current = d;
     pam.current.t = t;
     if (naDole.current === pokazDol) setPokazDol(!naDole.current);
@@ -155,7 +160,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (!g) { naDol(false); return; }
     // granica w górnej trzeci części; przewija tylko oś (scrollIntoView przesunąłby też korzeń aplikacji)
     el.scrollTop += g.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight / 3;
-    naDole.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    naDole.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
     setPokazDol(!naDole.current);
   }, [granica]);
   // wiadomość właściciela przewija na dół: własna (oczekująca), z innego urządzenia i z API (nowa ostatnia pozycja

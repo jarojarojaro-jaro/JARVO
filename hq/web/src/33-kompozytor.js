@@ -261,7 +261,8 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     const el = pole.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    // Po Enter wysokość pustego pola ustala CSS. Odczyt scrollHeight wymusiłby układ całej nowej wiadomości.
+    if (tekst) el.style.height = `${el.scrollHeight}px`;
   }, [tekst]);
 
   // ------------------------------------------------------------------- załączniki

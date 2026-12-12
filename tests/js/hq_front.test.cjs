@@ -1928,6 +1928,28 @@ test("Md.granice: przyrostowo jak całość, kawałki stałego początku na pust
   eq(Md.granice("x\n\ny", Md.granice("a\n\nb", null)).ost, 3);
 });
 
+test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po zmianie treści", () => {
+  let g;
+  for (const tekst of ["```js\nalert('<b>')\n```\n", "~~~py\n\n```\n  ~~~~  \n", "````\nx\n```\n````\n",
+    "  ```\n  x\n  ```", "```ts\r\nlet n = 0;\r\n```", "```\n```\n", "```js\n`x`\n```nie\n```\nwynik",
+    "Opis\n\n~~~\nA\n\nB\n~~~\n\nOK", "```js\n1\n```\n```py\n2", "```js\n2\n```"]) {
+    for (let i = 1; i <= tekst.length; i++) {
+      g = Md.granice(tekst.slice(0, i), g);
+      assert.strictEqual(JSON.stringify(Md.ogon(g)), JSON.stringify(Md.parsuj(g.s.slice(g.ost))), g.s);
+    }
+  }
+  const kod = "a".repeat(108710) + "\n" + "const x = '<script>';\n".repeat(5000);
+  for (const koniec of ["", "\n```", "\n```\n"]) {
+    const s = "```html\n" + kod + koniec;
+    for (const bloki of [Md.ogon(Md.granice(s)), Md.parsuj(s)]) {
+      assert.strictEqual(bloki[0].v, kod);
+      assert.strictEqual(bloki[0].otwarty, !koniec);
+    }
+  }
+  const dwa = "```\nx\n```\n\n```\n" + kod;
+  assert.strictEqual(Md.parsuj(dwa)[0].v, dwa);
+});
+
 // ------------------------------------------------------------------------------------------------ podagenci omp
 // 37-podagenci.js (rdzeń: sklep, licznik) i 37-podagenci-pasek.js (pakiet: podsumowanie, czynność, czas) w osobnym
 // kontekście: zdarzenie strumienia `rozmowca.podagenci` przez atrapę Strumien, sklep z 02-sklep.js

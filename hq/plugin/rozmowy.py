@@ -933,6 +933,18 @@ class Rozmowy:
         with self._odczyt() as c:
             return _wiersz("przebiegi", c.execute("SELECT * FROM przebiegi WHERE id = ?", (pid,)).fetchone())
 
+    def przebieg_strumienia(self, pid: str) -> dict | None:
+        """Bieżący stan i adres zdarzeń, bez treści żądania, kroków i wyniku."""
+        with self._odczyt() as c:
+            r = c.execute("SELECT id, stan, watek_id, agent, zrodlo, lancuch_id, wpis_id FROM przebiegi WHERE id = ?",
+                          (pid,)).fetchone()
+            return dict(r) if r is not None else None
+
+    def zapisz_zdarzenie(self, pid: str, ts: float, typ: str) -> None:
+        with self._tx() as c:
+            c.execute("UPDATE przebiegi SET ostatnie_zdarzenie_at = ?, ostatnie_zdarzenie = ? WHERE id = ?",
+                      (ts, typ, pid))
+
     def zmien_przebieg(self, pid: str, **pola) -> dict:
         nieznane = set(pola) - POLA_PRZEBIEGU
         if nieznane:

@@ -251,12 +251,11 @@ const Md = (() => {
       const f = plot(l);
       if (f) {
         zamknijAkapit();
-        const { wc, znak, dl } = f;
+        const { wc } = f;
         const tresc = [];
         let j = i + 1, zamkniety = false;
         for (; j < n; j++) {
-          const z = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(linie[j]);
-          if (z && z[1][0] === znak && z[1].length >= dl) { zamkniety = true; break; }
+          if (zamykaPlot(linie[j], f)) { zamkniety = true; break; }
           tresc.push(linie[j].slice(Math.min(wc, wciecie(linie[j]))));
         }
         out.push({ t: "kod", jezyk: f.jezyk, v: tresc.join("\n"), otwarty: !zamkniety });
@@ -363,7 +362,14 @@ const Md = (() => {
 
   function parsuj(tekst) {
     const s = String(tekst == null ? "" : tekst).replace(/\r\n?/g, "\n");
-    if (s.length > MAKS) return [{ t: "surowy", v: s }];
+    if (s.length > MAKS) {
+      // Jeden duży blok kodu nie wymaga tokenizacji całej odpowiedzi.
+      if (s.length <= 512 * 1024 && /^(?:```|~~~)/.test(s)) {
+        const g = granice(s, null);
+        if (!g.ost && g.plotOd && (g.kod || g.koniec === s.length)) return [blokPlotu(g)];
+      }
+      return [{ t: "surowy", v: s }];
+    }
     return bloki(s.split("\n"), 0);
   }
 
@@ -375,21 +381,51 @@ const Md = (() => {
   const KAWALEK = 4096;
   function granice(tekst, st) {
     const s = String(tekst || "");
-    let { i, kod, ost, kaw } = st && s.startsWith(st.s) ? st : { i: 0, kod: null, ost: 0, kaw: [0] };
+    const poprzedni = st && s.startsWith(st.s) ? st : null;
+    let { i, kod, ost, kaw, plotOd, koniec } = poprzedni || { i: 0, kod: null, ost: 0, kaw: [0], plotOd: 0, koniec: 0 };
+    let szukaj = poprzedni ? poprzedni.s.length : 0;
     while (i < s.length) {
-      const j = s.indexOf("\n", i);
-      if (j < 0) break;                          // linia bez końca: czytana jeszcze raz przy następnej delcie
+      const j = s.indexOf("\n", szukaj);
+      if (j < 0) break;
+      szukaj = j + 1;
       // pierwsza linia po pustej: tu może zacząć się nowy kawałek (znak linii znany i przy całości, i przy delcie)
       if (i === ost && ost - kaw[kaw.length - 1] >= KAWALEK && /^[^\s\-*+\d>|]/.test(s[i])) kaw = kaw.concat([ost]);
       const l = s.slice(i, j);
-      const p = /^ {0,3}(`{3,}|~{3,})/.exec(l);
-      if (p) {
-        if (!kod) kod = p[1];
-        else if (p[1][0] === kod[0] && p[1].length >= kod.length && !l.trim().slice(p[1].length).trim()) kod = null;
-      } else if (!kod && !l.trim()) ost = j + 1;
+      if (kod) {
+        if (zamykaPlot(l, kod)) {
+          kod = null;
+          koniec = j + 1;
+          // Zachowaj klucz i przewinięcie długiego bloku, gdy po nim zaczyna się nowy akapit.
+          if (plotOd && koniec - plotOd >= KAWALEK && ost > kaw[kaw.length - 1]) kaw = kaw.concat([ost]);
+        }
+      } else if (!l.trim()) {
+        ost = j + 1;
+        plotOd = 0;
+      } else {
+        kod = plot(l);
+        if (kod) {
+          plotOd = i === ost && !kod.wc ? j + 1 : 0;
+          koniec = 0;
+        }
+      }
       i = j + 1;
     }
-    return { s, i, kod, ost, kaw };
+    return { s, i, kod, ost, kaw, plotOd, koniec };
+  }
+  function zamykaPlot(linia, f) {
+    const z = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(linia);
+    return !!z && z[1][0] === f.znak && z[1].length >= f.dl;
+  }
+  // Bez wcięcia wnętrze jest dokładnym wycinkiem tekstu. Niedokończona linia może jeszcze być zamknięciem.
+  function blokPlotu({ s, i, kod, ost, plotOd, koniec }) {
+    const f = kod || plot(s.slice(ost, plotOd - 1));
+    const zamkniety = !kod || zamykaPlot(s.slice(i), f);
+    const doZnaku = !kod ? s.lastIndexOf("\n", koniec - 2) : zamkniety ? i - 1 : s.length;
+    return { t: "kod", jezyk: f.jezyk, v: s.slice(plotOd, doZnaku), otwarty: !zamkniety };
+  }
+  function ogon(g) {
+    if (g.plotOd && (g.kod || g.koniec === g.s.length) && !g.s.includes("\r", g.ost)) return [blokPlotu(g)];
+    return parsuj(g.s.slice(g.ost));
   }
   const granica = (tekst) => granice(tekst, null).ost;
 
@@ -405,7 +441,7 @@ const Md = (() => {
     return out;
   }
 
-  return { MAKS, parsuj, inline, linki, granica, granice, bezpiecznyUrl, sciezkaFloty, obrazData, tekstWezlow, plikLinia };
+  return { MAKS, parsuj, inline, linki, granica, granice, ogon, bezpiecznyUrl, sciezkaFloty, obrazData, tekstWezlow, plikLinia };
 })();
 
 // ------------------------------------------------------------------------------------------------- render
@@ -444,7 +480,7 @@ function renderujBloki(bloki, opcje = {}, k = "b") {
       case "p": return html`<p key=${key} class=${b.d && b.d.length === 1 && b.d[0].t === "b" ? "is-pogrubiony" : undefined}>${renderujInline(b.d, key)}</p>`;
       case "h": return React.createElement(`h${Math.min(6, b.n + 2)}`, { key, className: `j-md-h j-md-h${b.n}` }, renderujInline(b.d, key));
       case "hr": return html`<hr key=${key}/>`;
-      case "kod": return html`<${BlokKodu} key=${key} jezyk=${b.jezyk} kod=${b.v}/>`;
+      case "kod": return html`<${BlokKodu} key=${key} jezyk=${b.jezyk} kod=${b.v} zywy=${opcje.zywy && b.otwarty}/>`;
       case "cytat": return html`<blockquote key=${key}>${renderujBloki(b.d, opcje, key)}</blockquote>`;
       case "lista": {
         const el = b.el.map((x, j) => html`<li key=${j} class=${x.zadanie != null ? "j-md-zad" : undefined}>
@@ -475,20 +511,52 @@ function DlugiTekst({ tekst }) {
     ${!calosc && html`<button type="button" class="j-link" onClick=${() => setCalosc(true)}>${T("md.pokaz_calosc")}</button>`}</div>`;
 }
 
-// 12.12: kod pisany na żywo rósł w ramce z max-height, a ramka stała na górze (właściciel musiał przewijać sam):
-// gdy kod rośnie, a ramka była na dole (albo jeszcze się nie przewijała), jedzie za nowymi liniami
-function BlokKodu({ jezyk, kod }) {
+// Odrębne bloki układu: przeglądarka składa od nowa tylko końcówkę. Znaki nowych linii zostają w tekście.
+function czesciKodu(kod) {
+  const rozmiar = 4096;
+  if (kod.length <= rozmiar) return kod;
+  const wynik = [];
+  for (let i = 0; i < kod.length;) {
+    const j = kod.indexOf("\n", i + rozmiar - 1);
+    let koniec = j < 0 ? kod.length : j + 1;
+    if (koniec - i > 2 * rozmiar) {
+      // Nie doklejaj długiego wiersza do krótkich. Tabulatory liczą kolumny od początku wiersza.
+      const poczatek = kod.lastIndexOf("\n", i + rozmiar - 1) + 1;
+      if (poczatek > i) koniec = poczatek;
+    }
+    const blok = kod.slice(i, koniec);
+    if (blok.length > 2 * rozmiar && !blok.includes("\t")) {
+      const wiersz = [];
+      for (let k = i; k < koniec;) {
+        let n = Math.min(k + rozmiar, koniec);
+        if (n < koniec && /[\uDC00-\uDFFF]/.test(kod[n])) n++;
+        wiersz.push(html`<span key=${k} class="j-md-wiersz">${kod.slice(k, n)}</span>`);
+        k = n;
+      }
+      wynik.push(html`<span key=${i} class="j-md-czesc">${wiersz}</span>`);
+    } else wynik.push(html`<span key=${i} class="j-md-czesc">${blok}</span>`);
+    i = koniec;
+  }
+  return wynik;
+}
+
+// Podążaj tylko, gdy czytelnik nie odsunął się od końca. Migawka w trakcie pracy też startuje na dole.
+function BlokKodu({ jezyk, kod, zywy }) {
   const [zawijaj, setZawijaj] = useState(false);
   const [skopiowano, setSkopiowano] = useState(false);
-  const pre = useRef(null), poprzednia = useRef(null);
+  const pre = useRef(null), dol = useRef(!!zywy), prawo = useRef(!!zywy);
+  const naScroll = () => {
+    const el = pre.current;
+    dol.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
+    prawo.current = el.scrollWidth - el.scrollLeft - el.clientWidth <= 8;
+  };
   React.useLayoutEffect(() => {
     const el = pre.current;
-    if (!el) return;
-    const p = poprzednia.current;
-    if (p && el.scrollHeight > p.wysokosc && p.dol >= p.wysokosc - 8) el.scrollTop = el.scrollHeight;
-    poprzednia.current = { wysokosc: el.scrollHeight, dol: el.scrollTop + el.clientHeight };
-  }, [kod]);
-  const naScroll = () => { const el = pre.current; if (el) poprzednia.current = { wysokosc: el.scrollHeight, dol: el.scrollTop + el.clientHeight }; };
+    if (dol.current) el.scrollTop = el.scrollHeight;
+    if (prawo.current && !zawijaj && el.scrollWidth > el.clientWidth) {
+      el.scrollLeft = kod.includes("\n") ? 0 : el.scrollWidth;
+    }
+  }, [kod, zawijaj]);
   const kopiuj = async () => {
     try { await copyText(kod); setSkopiowano(true); setTimeout(() => setSkopiowano(false), 1600); } catch (e) { Komunikaty.pokaz(e.message || String(e)); }
   };
@@ -496,7 +564,7 @@ function BlokKodu({ jezyk, kod }) {
     <figcaption><span>${jezyk || T("md.kod")}</span><span class="j-rozpych"></span>
       <button type="button" class="j-md-kod-b" aria-pressed=${String(zawijaj)} onClick=${() => setZawijaj(!zawijaj)}>${T("md.zawijaj")}</button>
       <button type="button" class="j-md-kod-b" onClick=${kopiuj}>${T(skopiowano ? "md.skopiowano" : "md.kopiuj")}</button></figcaption>
-    <pre ref=${pre} tabIndex="0" onScroll=${naScroll}><code>${kod}</code></pre></figure>`;
+    <pre ref=${pre} tabIndex="0" onScroll=${naScroll}><code>${czesciKodu(kod)}</code></pre></figure>`;
 }
 
 // tekst wiadomości jako Markdown. Strumień: stały początek (do ostatniej pustej linii poza kodem) w kawałkach
@@ -512,7 +580,8 @@ function blokiZPamieci(tekst) {
   mdPamiec.set(tekst, b);
   return b;
 }
-const BlokiMd = React.memo ? React.memo(({ tekst, pomin, ogon }) => renderujBloki(ogon ? Md.parsuj(tekst) : blokiZPamieci(tekst), { pomin })) : null;
+const BlokiMd = React.memo ? React.memo(({ tekst, pomin, ogon, strumien }) =>
+  renderujBloki(strumien ? Md.ogon(strumien) : ogon ? Md.parsuj(tekst) : blokiZPamieci(tekst), { pomin, zywy: !!strumien })) : null;
 
 function TrescMd({ tekst, zywy = false, pomin = null, klasa }) {
   const t = String(tekst || "");
@@ -520,6 +589,9 @@ function TrescMd({ tekst, zywy = false, pomin = null, klasa }) {
   if (!zywy) return html`<div class=${cx("j-md", klasa)}><${BlokiMd} tekst=${t} pomin=${pomin}/></div>`;
   const g = st.current = Md.granice(t, st.current);
   const kaw = g.kaw.filter((k) => k < g.ost);
-  return html`<div class=${cx("j-md", klasa)}>${kaw.map((k, i) => html`<${BlokiMd} key=${k} tekst=${t.slice(k, i + 1 < kaw.length ? kaw[i + 1] : g.ost)}
-    pomin=${pomin} ogon=${i + 1 === kaw.length}/>`)}<${BlokiMd} key="ogon" tekst=${t.slice(g.ost)} pomin=${pomin} ogon/></div>`;
+  kaw.push(g.ost);
+  return html`<div class=${cx("j-md", klasa)}>${kaw.map((k, i) => k === g.ost
+    ? html`<${BlokiMd} key=${k} strumien=${g} pomin=${pomin}/>`
+    : html`<${BlokiMd} key=${k} tekst=${t.slice(k, kaw[i + 1])} pomin=${pomin} ogon=${i + 2 === kaw.length}/>`)}
+  </div>`;
 }

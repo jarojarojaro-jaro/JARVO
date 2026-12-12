@@ -85,6 +85,8 @@ const czekajacyWpisu = (przebiegi, id) => przebiegiWpisu(przebiegi, id).find(Os.
 
 function WiadomoscWlasciciela({ x, k, rozmowca }) {
   const o = x.oczekuje, w = x.wpis || {};
+  // Długi prompt nie może blokować pierwszej klatki po Enter. Pełny tekst z linkami po potwierdzeniu lub błędzie.
+  const wDrodze = o && o.stan === "wysylanie" && x.tekst && x.tekst.length > 4096;
   const adresaci = (o ? o.adresaci : w.adresaci) || [];
   const bezposrednio = !rozmowca && (o ? adresaci.length > 0 : x.tryb === "bezposrednio");
   // zapisany wpis: załączniki z /upload (path, name, size, kind) i obrazy z wiadomości (path); bez powtórek ścieżek
@@ -103,7 +105,7 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
     ${bezposrednio && adresaci.length > 0 && html`<p class="j-msg-tag"><${Ikona} n="turn" r=${14}/>
       <span>${T("msg.bezposrednio")} · ${adresaci.map(nazwaAgenta).join(", ")}</span></p>`}
     ${x.tekst && html`<div class=${cx("j-babel", o && o.stan === "blad" && "is-blad")} title=${czasPelny(x.ts)}>
-      ${rozmowca && html`<${Zrodlo} zrodlo=${x.zrodlo}/>`}${renderujInline(Md.linki(x.tekst))}</div>`}
+      ${rozmowca && html`<${Zrodlo} zrodlo=${x.zrodlo}/>`}${wDrodze ? `${x.tekst.slice(0, 256)}…` : renderujInline(Md.linki(x.tekst))}</div>`}
     ${(obrazy.length > 0 || pliki.length > 0) && html`<div class="j-msg-pliki">
       ${obrazy.map((b, i) => html`<img key=${i} class="j-zal-obraz" src=${b.dane} alt=${b.nazwa || ""}/>`)}
       ${pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p} kompakt=${p.kind !== "image"}/>`)}</div>`}
@@ -114,21 +116,15 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
   </article>`;
 }
 
-// wiadomość w drodze: „Wysyłam…” dopiero po chwili (bez migania), nieudana z „Spróbuj ponownie” i „Usuń”
+// Stan wysyłki dotyczy żądania z przeglądarki, nie pracy modelu.
 function StanWysylki({ o, k }) {
-  const [dlugo, setDlugo] = useState(false);
-  useEffect(() => {
-    if (o.stan !== "wysylanie") return undefined;
-    const t = setTimeout(() => setDlugo(true), 1200);
-    return () => clearTimeout(t);
-  }, [o.stan]);
   if (o.stan === "blad") {
     return html`<p class="j-msg-stan is-blad" role="alert"><${Ikona} n="alert" r=${14}/>
       <span>${T("wysylka.nie_wyslano")}${o.blad ? ` ${o.blad}` : ""}</span>
       <button type="button" class="j-link" onClick=${() => akcje.ponowWysylke(k, o.klucz)}>${T("ui.ponow")}</button>
       <button type="button" class="j-link" onClick=${() => akcje.porzucWysylke(k, o.klucz)}>${T("wysylka.usun")}</button></p>`;
   }
-  return dlugo ? html`<p class="j-msg-stan">${T("wysylka.wysylam")}</p>` : null;
+  return html`<p class="j-msg-stan" role="status">${T("wysylka.wysylam")}</p>`;
 }
 
 // ------------------------------------------------------------------------------------------------- agent
@@ -358,18 +354,20 @@ function KrokiLista({ kroki, szczegoly, watek, zywe }) {
     <ol>${linie}</ol></div>`;
 }
 
-// myśl, która się pisze, przewinięta na koniec; bez Markdown (zmienia się co klatkę)
-function TekstNaZywo({ tekst }) {
-  const ref = useRef(null);
-  React.useLayoutEffect(() => { if (ref.current) ref.current.scrollTop = ref.current.scrollHeight; }, [tekst]);
-  return html`<div ref=${ref} class="j-kroki-kom"><p>${tekst}</p></div>`;
+function useKoniecKroku(tekst) {
+  const ref = useRef(null), dol = useRef(true);
+  React.useLayoutEffect(() => {
+    if (dol.current) ref.current.scrollTop = ref.current.scrollHeight;
+  }, [tekst]);
+  return { ref, onScroll: ({ currentTarget: el }) => { dol.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8; } };
 }
 
-// wyjście kroku przewinięte na koniec (jak terminal: widać ostatnie linie)
+function TekstNaZywo({ tekst }) {
+  return html`<div ...${useKoniecKroku(tekst)} class="j-kroki-kom"><p>${tekst}</p></div>`;
+}
+
 function PodgladKroku({ tekst }) {
-  const ref = useRef(null);
-  React.useLayoutEffect(() => { if (ref.current) ref.current.scrollTop = ref.current.scrollHeight; }, [tekst]);
-  return html`<pre ref=${ref} class="j-kroki-podglad">${tekst}</pre>`;
+  return html`<pre ...${useKoniecKroku(tekst)} class="j-kroki-podglad">${tekst}</pre>`;
 }
 
 // Prosty: zwinięta linia „12 kroków · 2:05” (przy trwającej pracy też ostatni krok), bez licznika błędów narzędzi

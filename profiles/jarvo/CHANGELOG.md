@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Panel od razu pokazuje wysyłkę i pierwszy krok po jego otrzymaniu, a długi kod i wyniki narzędzi przewijają się na żywo, dopóki czytasz na końcu.
 - Aktualizacja przerywa się, jeśli nie można sprawdzić pracy agentów lub przed instalacją ruszyło nowe zadanie.
 - Powiadomienie o zmianie zadania i powrót agenta do rozmowy zapisują się razem, także po ponowieniu po awarii.
 - Rozmowa w panelu nie przesuwa się już w bok palcem ani gładzikiem; wynik zadania pokazuje grafikę albo film, o które prosił właściciel, a skrypty i raporty robocze chowa pod „+N plików roboczych”; wiadomość może mieć do 400 tys. znaków (długie prompty).

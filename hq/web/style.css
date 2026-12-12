@@ -1703,6 +1703,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-md-kod pre { margin: 0; padding: 10px 12px; overflow: auto; max-height: 520px; font: 12.5px/1.6 var(--j-font-mono); tab-size: 2; color: var(--j-tresc); background: none; }
 /* globalne code { background; color } dashboardu Hermesa nie sięga do bloków kodu aplikacji */
 .j-md-kod pre code, .j-zgoda-pol code { font: inherit; color: inherit; background: none; padding: 0; border: 0; }
+.j-md-czesc { display: block; }
+.j-md-kod:not(.is-zawijany) .j-md-wiersz { display: inline-block; }
 .j-md-kod.is-zawijany pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .j-md-kod-b { height: 24px; padding: 0 8px; font: 400 11px var(--j-font-mono); letter-spacing: 0; text-transform: none; color: var(--j-tekst-2); }
 .j-md-kod-b:hover, .j-md-kod-b[aria-pressed="true"] { background: var(--j-tlo-hover); color: var(--j-tekst); }
