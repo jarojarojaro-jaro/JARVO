@@ -1,7 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
-- Rozmowa w panelu nie przesuwa się już w bok palcem ani gładzikiem; wynik zadania pokazuje grafikę albo film, o które prosił właściciel, a skrypty i raporty robocze chowa pod „+N plików roboczych”.
+- Rozmowa w panelu nie przesuwa się już w bok palcem ani gładzikiem; wynik zadania pokazuje grafikę albo film, o które prosił właściciel, a skrypty i raporty robocze chowa pod „+N plików roboczych”; wiadomość może mieć do 400 tys. znaków (długie prompty).
 - Budzenie agenta po zmianie zadania (kanban) idzie przez panel jako jego praca (widoczna z przyciskiem Stop i aktywnym Reactorem), używa modelu wybranego w tej rozmowie (np. lokalnego Qwena), a wiadomość właściciela ma przed nim pierwszeństwo.
 - Nagranie albo zrzut ekranu dowolnego komputera floty albo właściciela (lokalnie lub po SSH, także z akcją w trakcie) działa jednym poleceniem `jarvo-ekran` i oddaje plik linią `MEDIA:<ścieżka>`.
 - Model lokalny na serwerze z GPU: panel pokazuje jego prawdziwe okno (np. 450 tys. zamiast 131 tys.) i sam wybiera pełnego Jarva, gdy model czyta szybko, bez komunikatu „nie znam rozmiaru”.

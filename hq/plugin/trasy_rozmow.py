@@ -75,7 +75,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-TEKST_MAKS = 32_000
+TEKST_MAKS = 400_000     # 12.12: właściciel wkleja długie prompty (test prefillu 50 tys. tokenów = 131 tys. znaków)
 DOPISZ_MAKS = 4_000
 OBRAZY_MAKS = 4
 ZALACZNIKI_MAKS = 8
