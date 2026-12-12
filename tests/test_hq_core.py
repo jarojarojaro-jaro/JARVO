@@ -938,3 +938,30 @@ def test_ryzyko_zgody_dla_polecen_windows_i_zapisu():
     assert zapis == "Agent chce zapisać albo zmienić plik"
     assert prz.ryzyko({"description": "delegate_task do Web"}) == prz.RYZYKO_DOMYSLNE     # „del” tylko jako słowo
     assert prz.ryzyko({"description": "ls -la"}) == prz.RYZYKO_DOMYSLNE
+
+
+@pytest.mark.linux_only
+def test_podglad_w_sieci_slucha_na_adresie_panelu_i_link_agenta_z_niego(api_natywnie, monkeypatch):
+    """12.12: natywnie podgląd słuchał tylko na 127.0.0.1, więc „Odpal stronę” z panelu w sieci Tailscale (telefon,
+    Mac) nie otwierała strony. Póki panel słucha w sieci, podgląd słucha też na jego adresie, a jarvo_link.py daje
+    link z adresu w sieci; koniec nasłuchu zamyka port i link wraca do 127.0.0.1."""
+    import importlib.util
+    import urllib.request
+    api, dane, port = api_natywnie
+    api.podglad_w_sieci("127.0.0.2")               # adres pętli zwrotnej zamiast Tailscale (Linux: cała 127/8)
+    try:
+        assert api._preview.siec.server_address == ("127.0.0.2", port)
+        with urllib.request.urlopen(f"http://127.0.0.2:{port}/_jarvo/most.js", timeout=10) as r:   # noqa: S310
+            assert r.status == 200
+        info = json.loads((dane / "jarvo" / "state" / "preview.json").read_text(encoding="utf-8"))
+        assert info["url_siec"] == f"http://127.0.0.2:{port}" and info["url"] == f"http://127.0.0.1:{port}"
+        monkeypatch.setenv("JARVO_DATA_DIR", str(dane / "jarvo"))
+        monkeypatch.delenv("JARVO_PREVIEW_URL", raising=False)
+        spec = importlib.util.spec_from_file_location("jarvo_link_siec", REPO / "scripts" / "jarvo_link.py")
+        tl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tl)
+        assert tl.base_url() == f"http://127.0.0.2:{port}"
+    finally:
+        api.podglad_w_sieci(None)
+    assert getattr(api._preview, "siec", None) is None
+    assert "url_siec" not in json.loads((dane / "jarvo" / "state" / "preview.json").read_text(encoding="utf-8"))

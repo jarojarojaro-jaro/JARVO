@@ -2220,9 +2220,11 @@ jarvo panel siec https on  # tailscale serve: panel pod https://<nazwa MagicDNS>
 - **Status.** `jarvo status` (wiersz „w sieci”) pokazuje adres i to, czy panel odpowiada w sieci (próba `GET
   /api/status`: bez sesji 401 od bramki). `jarvo doctor`: wyłączony = ok; włączony, a w sieci nie odpowiada albo
   Tailscale ma inny adres = uwaga; bez sekretu albo odpowiedź 200 bez logowania = błąd.
-- **Granice.** „▶ Odpal” (podgląd :9120) i ekran telefonu (:9122) słuchają tylko na 127.0.0.1, więc z Maca ich
-  linki nie działają. `on`, `off`, `wyloguj` i `klucz` robi tylko właściciel albo operator w swoim terminalu (proces
-  Jarva dostaje odmowę). Komputer Jarva nie dosięgnie panelu w sieci: jego filtr odrzuca 100.64.0.0/10.
+- **Podgląd stron w sieci.** Póki panel słucha w sieci, „▶ Odpal” (podgląd :9120, link z losowym tokenem, CSP
+  sandbox) słucha też na tym samym adresie Tailscale, więc strona agenta otwiera się na telefonie i Macu, a
+  `scripts/jarvo_link.py` daje link z adresu w sieci (`url_siec` w `state/preview.json`).
+- **Granice.** Ekran telefonu (:9122) słucha tylko na 127.0.0.1. `on`, `off`, `wyloguj` i `klucz` robi tylko
+  właściciel albo operator w swoim terminalu (proces Jarva dostaje odmowę). Komputer Jarva nie dosięgnie panelu w sieci: jego filtr odrzuca 100.64.0.0/10.
 - Testy: `tests/test_panel_siec.py` (bramka, klucz, sesje, kompresja, polecenia, doctor; z `JARVO_TEST_HERMES_SRC`
   także próba na prawdziwej aplikacji Hermesa: loopback bez hasła, sieć z kluczem).
 

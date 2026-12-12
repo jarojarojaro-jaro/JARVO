@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- „Odpal stronę” z panelu w sieci otwiera stronę agenta na telefonie i Macu, a link podglądu od agenta prowadzi na adres w sieci, nie na 127.0.0.1.
 - Aktualizacja po kartach czeka też na pracę, która ruszyła w trakcie pobierania, Reactor i tryb rozmowy biorą pomiar tylko tego modelu na tym serwerze, a długi blok kodu z pustą linią na końcu zostaje blokiem kodu.
 - Karta z sejfu płaci bez kliknięcia tylko w serwisie, w którym ją wpisano, ponowienia płatności mają limit, migawka ukrywa każdy numer karty, a kod pisany na żywo nie wysyła do panelu sekretu rozciętego między paczki.
 - Kod, który model pisze do pliku, płynie w panelu na żywo w kroku „pisze”, a pasek pracy pokazuje liczbę tokenów i tempo tej rozmowy od pierwszego tokenu.

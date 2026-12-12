@@ -1594,6 +1594,48 @@ def _preview_handler():
     return Handler
 
 
+def _zapisz_info_podgladu() -> None:
+    """state/preview.json dla agentów (scripts/jarvo_link.py): adres podglądu na tym komputerze i, gdy panel słucha
+    w sieci Tailscale, adres w sieci (link z niego otwiera się na telefonie i komputerze właściciela)."""
+    try:
+        info = core.JARVO_DIR / "state" / "preview.json"
+        info.parent.mkdir(parents=True, exist_ok=True)
+        tmp = info.with_suffix(".tmp")
+        siec_srv = getattr(_preview, "siec", None)
+        dane = {"url": _adres_podgladu(), "port": _port_podgladu(),
+                "android_url": os.environ.get("JARVO_ANDROID_SCREEN_URL")}
+        if siec_srv is not None:
+            dane["url_siec"] = f"http://{siec_srv.server_address[0]}:{siec_srv.server_address[1]}"
+        tmp.write_text(json.dumps(dane), encoding="utf-8")
+        przenosne.zastap(tmp, info)
+    except OSError:
+        pass
+
+
+def podglad_w_sieci(adres: str | None) -> None:
+    """Podgląd stron (losowy token, CSP sandbox) także na adresie panelu w sieci Tailscale, póki panel tam słucha:
+    „Odpal stronę” z telefonu i Maca otwiera http://<adres sieci>:<port podglądu>/… (12.12: w instalacji natywnej
+    podgląd słuchał tylko na 127.0.0.1, więc strona z panelu w sieci się nie otwierała). None = koniec nasłuchu."""
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    stary = getattr(_preview, "siec", None)
+    if stary is not None and stary.server_address[0] != adres:
+        _preview.siec = None
+        stary.shutdown()
+        stary.server_close()
+    if adres and getattr(_preview, "siec", None) is None and getattr(_preview, "server", None) \
+            and PREVIEW_BIND not in ("0.0.0.0", "::"):
+        try:
+            srv = nasluch(ThreadingHTTPServer, adres, _port_podgladu(), _preview_handler())
+        except OSError as exc:
+            _log_hq(f"podgląd stron w sieci: nie słucham na {adres}:{_port_podgladu()} ({exc.strerror})")
+            return
+        _preview.siec = srv
+        threading.Thread(target=srv.serve_forever, name="jarvo-preview-siec", daemon=True).start()
+    _zapisz_info_podgladu()
+
+
 def _start_preview() -> None:
     if getattr(_preview, "server", None) or PREVIEW_PORT == 0:
         return
@@ -1607,15 +1649,7 @@ def _start_preview() -> None:
         return
     _preview.server, _preview.port = srv, srv.server_address[1]
     threading.Thread(target=srv.serve_forever, name="jarvo-preview", daemon=True).start()
-    try:
-        info = core.JARVO_DIR / "state" / "preview.json"
-        info.parent.mkdir(parents=True, exist_ok=True)
-        tmp = info.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"url": _adres_podgladu(), "port": _port_podgladu(),
-                                   "android_url": os.environ.get("JARVO_ANDROID_SCREEN_URL")}), encoding="utf-8")
-        przenosne.zastap(tmp, info)              # agenci czytają ten plik (scripts/jarvo_link.py)
-    except OSError:
-        pass
+    _zapisz_info_podgladu()
 
 
 try:
@@ -2440,7 +2474,7 @@ roz.klucze_omp.dolacz(router, trasy=trasy_rozmow, omp=roz.omp_sesje, dane=HOME, 
 # panel w sieci Tailscale (siec.py, docs/HQ.md „Panel w sieci”): drugi nasłuch tego dashboardu z logowaniem kluczem
 # jednorazowym, gdy <dane>/jarvo/konfig/panel-siec.json ma wlaczony (jarvo panel siec on); 127.0.0.1 bez zmian
 siec = _load("jarvo_hq_siec", "siec.py")
-siec.zahacz(core.JARVO_DIR, _log_hq)
+siec.zahacz(core.JARVO_DIR, _log_hq, podglad=podglad_w_sieci)
 # start aplikacji (GET /app, podpowiedzi N0): gotowość bez sekretów (aplikacja.py), nawyki.db (podpowiedzi.py);
 # rutyny Jarva włączają się same po podłączeniu mózgu (aplikacja.Rutyny, instalacja natywna)
 RUTYNY = roz.aplikacja.Rutyny(log=_log_hq)

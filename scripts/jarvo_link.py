@@ -12,9 +12,10 @@ Link jest ważny 7 dni; ten sam katalog dostaje ten sam link.
     python3 /opt/jarvo/repo/scripts/jarvo_link.py --android
 
 Link do ekranu telefonu testowego z Androidem (proxy Jarvo HQ, port 9122; profil compose „android”), ważny 12 godzin.
-W instalacji natywnej (JARVO_ROOT z program/current.json) podglądu w HQ nie ma (decyzja I24, docs/NATYWNIE.md U05):
-zamiast linku, który by nie działał, kod 3 i komunikat; ekran telefonu pokazuje okno scrcpy na komputerze
-właściciela (`jarvo android ekran`, otwiera je właściciel).
+W instalacji natywnej (JARVO_ROOT z program/current.json) podgląd stron słucha na 127.0.0.1 i, gdy panel jest
+w sieci Tailscale, także na jego adresie w sieci (wtedy link jest z tego adresu). Ekranu telefonu w HQ natywnie nie
+ma (decyzja I24, docs/NATYWNIE.md U05): zamiast linku, który by nie działał, kod 3 i komunikat; ekran telefonu
+pokazuje okno scrcpy na komputerze właściciela (`jarvo android ekran`, otwiera je właściciel).
 """
 
 from __future__ import annotations
@@ -34,12 +35,14 @@ _spec.loader.exec_module(core)
 
 
 def base_url(env: str = "JARVO_PREVIEW_URL", klucz: str = "url", domyslny: str = "http://localhost:9120") -> str:
-    """Adres serwera podglądu, jak widzi go przeglądarka (compose: JARVO_PREVIEW_URL)."""
+    """Adres serwera podglądu, jak widzi go przeglądarka (compose: JARVO_PREVIEW_URL); w instalacji natywnej z panelem
+    w sieci Tailscale adres w sieci (`url_siec`), bo 127.0.0.1 nie otworzy się na telefonie właściciela."""
     url = os.environ.get(env)
     if not url:
         try:
-            url = json.loads((core.JARVO_DIR / "state" / "preview.json").read_text(encoding="utf-8")).get(klucz)
-        except (OSError, ValueError):
+            info = json.loads((core.JARVO_DIR / "state" / "preview.json").read_text(encoding="utf-8"))
+            url = (klucz == "url" and info.get("url_siec")) or info.get(klucz)
+        except (OSError, ValueError, AttributeError):
             url = None
     return (url or domyslny).rstrip("/")
 
@@ -66,7 +69,7 @@ def link(raw: str, roots: "core.Roots", now: float) -> str:
         p = p / "index.html"
     f = core.safe_path(str(p), roots)
     if f is None:
-        raise ValueError(f"{raw}: nie istnieje albo leży poza /opt/data/jarvo/{{workspaces,missions,knowledge,inbox}}")
+        raise ValueError(f"{raw}: nie istnieje albo leży poza {core.JARVO_DIR}/{{workspaces,missions,knowledge,inbox}}")
     root = core.site_root(f, roots)
     token = core.link_for(core.LINKS_FILE, root, now)
     return f"{base_url()}/{token}/{f.relative_to(root).as_posix()}"

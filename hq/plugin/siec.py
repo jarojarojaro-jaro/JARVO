@@ -813,7 +813,18 @@ def _hermes_app():
     return app
 
 
-async def _petla(glowny, sc: Sciezki, log: Callable[[str], None]) -> None:
+async def _podglad(podglad: Callable[[str | None], None] | None, adres: str | None,
+                   log: Callable[[str], None]) -> None:
+    if podglad is None:
+        return
+    try:
+        await asyncio.to_thread(podglad, adres)
+    except Exception as e:  # noqa: BLE001 - podgląd stron w sieci nie zatrzymuje panelu w sieci
+        log(f"panel w sieci: podgląd stron ({type(e).__name__})")
+
+
+async def _petla(glowny, sc: Sciezki, log: Callable[[str], None],
+                 podglad: Callable[[str | None], None] | None = None) -> None:
     """Ustawienia co CO_ILE s: włączony = dostawca w rejestrze Hermesa i nasłuch; zmiana adresu, wyłączenie albo
     koniec serwera głównego = zatrzymanie. Rejestr Hermesa jest wspólny dla procesu (register_global_provider)."""
     from hermes_cli.dashboard_auth.registry import register_global_provider, unregister_global_provider
@@ -831,6 +842,7 @@ async def _petla(glowny, sc: Sciezki, log: Callable[[str], None]) -> None:
             nowy_cel = (u["adres"], port, u["nazwa"], u["https"]) if u["wlaczony"] and port else None
             if nowy_cel != cel and nasluch is not None:
                 await nasluch.zatrzymaj()
+                await _podglad(podglad, None, log)
                 nasluch, cel = None, None
                 log("panel w sieci: nasłuch zatrzymany")
                 _zapisz_stan(sc, nasluch=False, adres=u["adres"], port=port, blad=None)
@@ -849,6 +861,7 @@ async def _petla(glowny, sc: Sciezki, log: Callable[[str], None]) -> None:
                     nasluch = await uruchom_nasluch(Bramka(_hermes_app(), sesje, hosty, f"127.0.0.1:{port}",
                                                            https=nazwa if https else ""), adres, port)
                     cel, ostatni_blad = nowy_cel, ""
+                    await _podglad(podglad, adres, log)
                     log(f"panel w sieci: słucham na http://{adres}:{port}" + (f" i http://{nazwa}:{port}"
                                                                               if nazwa else ""))
                     _zapisz_stan(sc, nasluch=True, adres=adres, nazwa=nazwa, port=port, blad=None,
@@ -864,21 +877,24 @@ async def _petla(glowny, sc: Sciezki, log: Callable[[str], None]) -> None:
         await asyncio.sleep(0.5)
     if nasluch is not None:
         await nasluch.zatrzymaj()
+        await _podglad(podglad, None, log)
         _zapisz_stan(sc, nasluch=False, adres=cel[0] if cel else "", port=port, blad=None)
 
 
 _ZADANIA: set = set()
 
 
-def zahacz(jarvo_dir: Path | str, log: Callable[[str], None] | None = None) -> bool:
+def zahacz(jarvo_dir: Path | str, log: Callable[[str], None] | None = None,
+           podglad: Callable[[str | None], None] | None = None) -> bool:
     """Owija `uvicorn.Server.startup`: po starcie serwera dashboardu rusza `_petla` na jego pętli zdarzeń
-    (raz na proces). True = hak założony (bez uvicorn, np. w testach, False)."""
+    (raz na proces). `podglad(adres | None)`: podgląd stron słucha też na adresie sieci, póki słucha panel.
+    True = hak założony (bez uvicorn, np. w testach, False)."""
     try:
         import uvicorn  # noqa: PLC0415
     except ImportError:
         return False
     Server = uvicorn.Server
-    Server._jarvo_siec_konfig = (Sciezki(jarvo_dir), log or (lambda linia: _log.info("%s", linia)))
+    Server._jarvo_siec_konfig = (Sciezki(jarvo_dir), log or (lambda linia: _log.info("%s", linia)), podglad)
     if getattr(Server.startup, "_jarvo_siec", False):
         return True
     oryginal = Server.startup
@@ -887,11 +903,11 @@ def zahacz(jarvo_dir: Path | str, log: Callable[[str], None] | None = None) -> b
         await oryginal(self, sockets=sockets)
         if not self.started or getattr(self, "_jarvo_siec", False) or _ZADANIA:
             return
-        sc, zapis = Server._jarvo_siec_konfig
+        sc, zapis, podglad_siec = Server._jarvo_siec_konfig
 
         async def pilnuj():
             try:
-                await _petla(self, sc, zapis)
+                await _petla(self, sc, zapis, podglad_siec)
             except Exception as e:  # noqa: BLE001 - awaria trybu sieci nie zatrzymuje panelu
                 zapis(f"panel w sieci: pętla zakończona błędem ({type(e).__name__})")
                 _zapisz_stan(sc, nasluch=False, blad=f"awaria: {type(e).__name__}")
