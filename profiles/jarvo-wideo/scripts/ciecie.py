@@ -132,7 +132,9 @@ def przelicz(edl: dict) -> dict:
     edl["wynik"] = {"przed_s": round(dur, 2), "po_s": round(po, 2), "wyciete_s": round(dur - po, 2),
                     "ciec": max(0, len(segs) - 1), "decyzje": rodzaje,
                     "krawedzie_w_slowie": len(ed.w_slowie(edl["slowa"], segs, dur)),
-                    "ciasno": sum(1 for d in edl["decyzje"] if d.get("aktywna", True) and d.get("uwaga"))}
+                    "ciasno": sum(1 for d in edl["decyzje"] if d.get("aktywna", True) and d.get("uwaga")),
+                    # co słychać po cięciu: słowo dwa razy przez złącze, kawałek-jąkanie, cisza, która została
+                    "audyt": ed.audyt_zlaczy(edl["slowa"], segs, dur)}
     return edl
 
 
@@ -246,6 +248,8 @@ def tekst(edl: dict) -> str:
     w = edl["wynik"]
     rows.append(f"\n{len(words)} słów, wycięte {len(wyc)}; {w['przed_s']} s → {w['po_s']} s, cięć {w['ciec']}, "
                 f"krawędzi w słowie {w['krawedzie_w_slowie']}")
+    for a in w.get("audyt") or []:            # po cięciu słychać to: zdecyduj, zanim złożysz film
+        rows.append(f"⚠ [{mmss(a['t'])}] słowo {a['slowo']}: {a['opis']}")
     return "\n".join(rows) + "\n"
 
 

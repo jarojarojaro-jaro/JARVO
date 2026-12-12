@@ -2610,11 +2610,33 @@ def frazy(words: list) -> list[list[int]]:
     return out
 
 
+def zgodny_poczatek(a: list[str], b: list[str]) -> int:
+    """Ile słów podejścia `a` powtarza początek `b`, gdy w powtórce jedno słowo może dojść albo wypaść („jak działa
+    zegarek… jak naprawdę działa zegarek”, „w tym filmie… w filmie”): największa liczba zgodnych słów przy co
+    najwyżej jednej różnicy w obrębie dopasowanego początku (za Scarlet, findRestarts, MIT). Pierwsze słowo musi się
+    zgadzać: inaczej to nowe zdanie."""
+    if not a or not b or a[0] != b[0]:
+        return 0
+    m = 0
+    while m < min(len(a), len(b)) and a[m] == b[m]:
+        m += 1
+    best = m
+    for da, db in ((0, 1), (1, 0)):                 # jedno słowo dodane w powtórce albo wypadło z niej
+        i, j = m + da, m + db
+        n = 0
+        while i + n < len(a) and j + n < len(b) and a[i + n] == b[j + n]:
+            n += 1
+        if n:
+            best = max(best, m + n)
+    return best
+
+
 def duble(words: list) -> list[tuple[int, int, int, str]]:
     """Wcześniejsze podejścia: (pierwsze, ostatnie słowo do wycięcia, pierwsze słowo podejścia, które zostaje, tekst).
-    Fraza jest dublem, gdy następna fraza (wtrącenia pomijane) zaczyna się tak samo: ≥ 2 wspólne słowa obejmujące
-    połowę frazy albo ≥ 3, albo jedno słowo z ≥ 4 literami, gdy fraza ma tylko je. W środku frazy dubel to
-    powtórzone od razu 2…6 słów."""
+    Fraza jest dublem, gdy następna fraza (wtrącenia pomijane) zaczyna się tak samo (zgodny_poczatek: jedno słowo
+    może dojść albo wypaść): ≥ 2 wspólne słowa obejmujące połowę frazy albo ≥ 3, albo jedno słowo z ≥ 4 literami,
+    gdy fraza ma tylko je. W środku frazy dubel to powtórzone od razu 2…8 słów, także z jednym słowem dodanym albo
+    pominiętym w powtórce."""
     def tresc(f: list[int]) -> list[int]:
         return [i for i in f if not is_filler(str(words[i][2]))]
     fr = [f for f in frazy(words) if tresc(f)]
@@ -2625,22 +2647,69 @@ def duble(words: list) -> list[tuple[int, int, int, str]]:
         if k + 1 < len(fr) and len(tok) <= DUBEL_SLOWA and \
                 float(words[fr[k + 1][0]][0]) - float(words[f[-1]][1]) <= DUBEL_ODSTEP:
             nast = [_slowo_norm(words[i][2]) for i in tresc(fr[k + 1])]
-            m = 0
-            while m < min(len(tok), len(nast)) and tok[m] == nast[m]:
-                m += 1
+            m = zgodny_poczatek(tok, nast)
             if (m >= 2 and (2 * m >= len(tok) or m >= 3)) or (m == len(tok) == 1 and len(tok[0]) >= 4):
                 out.append((f[0], f[-1], fr[k + 1][0], " ".join(str(words[i][2]) for i in f)))
                 continue
         p = 0                                       # powtórzenie od razu w środku frazy: „pokażę wam, pokażę wam jak”
         while p < len(idx):
-            for n in range(min(6, (len(idx) - p) // 2), 1, -1):
-                if tok[p:p + n] == tok[p + n:p + 2 * n]:
-                    out.append((idx[p], idx[p + n - 1], idx[p + n], " ".join(str(words[i][2]) for i in idx[p:p + n])))
-                    p += n
-                    break
+            for n in range(min(8, (len(idx) - p) // 2), 1, -1):
+                # dokładne powtórzenie albo z jednym słowem więcej/mniej w powtórce (długość n+1 albo n-1)
+                for dn in (0, 1, -1):
+                    q = p + n
+                    if q + n + dn > len(idx) or n + dn < 2:
+                        continue
+                    if (dn == 0 and tok[p:q] == tok[q:q + n]) or \
+                            (dn and zgodny_poczatek(tok[p:q], tok[q:q + n + dn]) >= n - (dn < 0) and n >= 3):
+                        out.append((idx[p], idx[q - 1], idx[q], " ".join(str(words[i][2]) for i in idx[p:q])))
+                        p = q
+                        break
+                else:
+                    continue
+                break
             else:
                 p += 1
     return out
+
+
+KROTKI_KAWALEK = 1.0    # zostający kawałek krótszy niż tyle między dwoma cięciami brzmi jak jąkanie
+CISZA_ZOSTAJE = 1.5     # przerwa dłuższa niż tyle, która po cięciu dalej gra, idzie do audytu
+
+
+def audyt_zlaczy(words: list, segs: list, dur: float) -> list[dict]:
+    """Co słychać na każdym złączu po cięciu i co zostało w zmontowanym filmie (za Scarlet: dialogue_check_repeats,
+    piecesLeft, keptSilences; MIT): słowo albo fraza zagrane dwa razy przez złącze, krótki kawałek między cięciami,
+    który brzmi jak jąkanie, i długa cisza, która została. Czasy źródła; agent decyduje, audyt tylko mierzy."""
+    def zostaje(w) -> bool:
+        sr = (float(w[0]) + float(w[1])) / 2
+        return any(a <= sr < b for a, b in segs)
+    kept = [(i, w) for i, w in enumerate(words) if zostaje(w)]
+    out: list[dict] = []
+    granice = {round(float(b), 3) for a, b in segs[:-1]}
+    for n in range(len(kept) - 1):
+        (i, w), (j, v) = kept[n], kept[n + 1]
+        if j == i + 1 and not any(float(w[1]) <= g <= float(v[0]) for g in granice):
+            gap = float(v[0]) - float(w[1])
+            if gap > CISZA_ZOSTAJE:
+                out.append({"rodzaj": "cisza", "slowo": i, "t": round(float(w[1]), 3), "sek": round(gap, 2),
+                            "opis": f"zostaje cisza {gap:.1f} s po „{w[2]}”"})
+            continue
+        # złącze: między w i v coś wycięto; ile słów przed złączem powtarza się zaraz za nim
+        przed = [_slowo_norm(x[2]) for _k, x in kept[max(0, n - 3):n + 1]]
+        po = [_slowo_norm(x[2]) for _k, x in kept[n + 1:n + 5]]
+        for dl in range(min(3, len(przed)), 0, -1):
+            if przed[-dl:] == po[:dl] and any(len(t) > 1 for t in przed[-dl:]):
+                tekst = " ".join(str(x[2]) for _k, x in kept[n + 1 - dl:n + 1])
+                out.append({"rodzaj": "powtorzenie", "slowo": j, "t": round(float(v[0]), 3), "slow": dl,
+                            "opis": f"„{tekst}” gra dwa razy przez złącze: wytnij pierwsze albo drugie"})
+                break
+    for a, b in segs:
+        wewn = [(i, w) for i, w in kept if a <= (float(w[0]) + float(w[1])) / 2 < b]
+        if 0 < a and b < dur and b - a < KROTKI_KAWALEK and 0 < len(wewn) <= 2:
+            out.append({"rodzaj": "krotki_kawalek", "slowo": wewn[0][0], "t": round(float(a), 3),
+                        "sek": round(b - a, 2), "opis": f"kawałek {b - a:.2f} s („"
+                        + " ".join(str(w[2]) for _i, w in wewn) + "”) między dwoma cięciami brzmi jak jąkanie"})
+    return sorted(out, key=lambda d: d["t"])
 
 
 def decyzja(words: list, dur: float, rodzaj: str, i: int, j: int, powod: str) -> dict:

@@ -73,6 +73,31 @@ def test_dubel_jednym_slowem_w_srodku_frazy_i_bez_falszywych():
     assert not [d for d in E.plan_decyzji(w, 3.0) if d["rodzaj"] == "dubel"]
 
 
+def test_dubel_z_poprawka_slowa_i_audyt_zlaczy():
+    """12.12 (za Scarlet, MIT): powtórka z jednym słowem dodanym albo pominiętym to dalej dubel, a po cięciu audyt
+    mówi, co słychać: słowo zagrane dwa razy przez złącze, kawałek między cięciami jak jąkanie, cisza, która została."""
+    dodane = [[0.0, 0.3, "Jak"], [0.3, 0.6, "działa"], [0.6, 1.0, "zegarek."],
+              [1.6, 1.9, "Jak"], [1.9, 2.3, "naprawdę"], [2.3, 2.6, "działa"], [2.6, 3.0, "zegarek."]]
+    assert [d["slowa"] for d in E.plan_decyzji(dodane, 4.0) if d["rodzaj"] == "dubel"] == [[0, 2]]
+    pominiete = [[0.0, 0.2, "W"], [0.2, 0.4, "tym"], [0.4, 0.8, "filmie"], [0.8, 1.3, "zobaczycie."],
+                 [2.0, 2.2, "W"], [2.2, 2.6, "filmie"], [2.6, 3.1, "zobaczycie"], [3.1, 3.6, "wszystko."]]
+    assert [d["slowa"] for d in E.plan_decyzji(pominiete, 4.0) if d["rodzaj"] == "dubel"] == [[0, 3]]
+    w_srodku = [[0.0, 0.2, "to"], [0.2, 0.4, "jest"], [0.4, 0.8, "dobry"], [0.8, 1.0, "to"], [1.0, 1.2, "jest"],
+                [1.2, 1.6, "bardzo"], [1.6, 2.0, "dobry"], [2.0, 2.5, "aparat."]]
+    assert [d["slowa"] for d in E.plan_decyzji(w_srodku, 3.0) if d["rodzaj"] == "dubel"] == [[0, 2]]
+    nowe_zdanie = [[0.0, 0.3, "Na"], [0.3, 0.7, "końcu."], [1.5, 1.7, "Potem"], [1.7, 2.2, "początek."]]
+    assert not [d for d in E.plan_decyzji(nowe_zdanie, 3.0) if d["rodzaj"] == "dubel"]
+    slowa = [[0.0, 0.4, "Dzień"], [0.4, 0.8, "dobry,"], [0.8, 1.2, "dzisiaj"], [1.3, 1.6, "kawa."],
+             [1.7, 1.9, "No."], [2.0, 2.2, "Ok."], [2.4, 2.8, "kawa"], [2.8, 3.2, "jest"], [5.2, 5.6, "dobra."]]
+    audyt = E.audyt_zlaczy(slowa, [[0.0, 1.65], [2.35, 6.0]], 6.0)      # wycięte „No. Ok.”: „kawa” dwa razy
+    assert [a["rodzaj"] for a in audyt] == ["powtorzenie", "cisza"], audyt
+    assert "kawa" in audyt[0]["opis"] and audyt[0]["slowo"] == 6 and audyt[1]["sek"] == 2.0
+    audyt = E.audyt_zlaczy(slowa, [[0.0, 1.65], [1.95, 2.25], [2.35, 6.0]], 6.0)   # zostaje samo „Ok.”
+    assert [a["rodzaj"] for a in audyt] == ["krotki_kawalek", "cisza"] and audyt[0]["sek"] == 0.3
+    e = edl()
+    assert e["wynik"]["audyt"] == [] and "⚠" not in C.tekst(e)
+
+
 def test_wypelniacze_tylko_na_zyczenie():
     assert "wypelniacz" not in [d["rodzaj"] for d in edl()["decyzje"]]
     e = edl(wypelniacze=True)

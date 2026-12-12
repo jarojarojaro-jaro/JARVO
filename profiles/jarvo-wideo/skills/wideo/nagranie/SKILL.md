@@ -62,6 +62,8 @@ dźwięk). Pliki od użytkownika leżą w `@@INBOX_DIR@@/`, pośrednie w `out/wi
    - Wpadka, której plan nie znalazł: `ciecie.py usun edl.json --slowa 120-134 --powod "przejęzyczenie"`.
    - Złe wycięcie: `ciecie.py przywroc edl.json --decyzja 3` albo `--slowa 120-125`.
    - Decyzja z uwagą „ciasno” tnie w ciągłej mowie: odsłuchasz ją w kroku 7.
+   - Linie `⚠` na końcu to audyt złączy: słowo zagrane dwa razy przez złącze, kawałek krótszy niż 1 s między cięciami
+     (brzmi jak jąkanie) i cisza ponad 1,5 s, która została; każdą rozstrzygasz (`usun`, `przywroc`) przed złożeniem.
 6. **Złożenie:** `ciecie.py zloz out/wideo/<film>/edl.json -o out/wideo/<film>/ciecie.mp4`.
    - Granice każdego kawałka leżą na siatce klatek, więc obraz, dźwięk i `ciecie.slowa.json` idą razem bez dryfu, a dźwięk ma wyciszenie 30 ms na każdej krawędzi.
    - Wynik ma `ciecia` (chwile cięć w gotowym pliku), obok leżą `ciecie.slowa.json` (słowa w czasie filmu, do napisów)

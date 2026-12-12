@@ -1,6 +1,7 @@
 # Changelog: jarvo-wideo
 
 ## Niewydane
+- Plan cięcia łapie dubel także z jednym słowem dodanym albo pominiętym w powtórce, a `ciecie.py tekst` kończy się audytem złączy: słowo dwa razy przez złącze, kawałek-jąkanie i cisza, która została.
 - Nagranie mowy tnę `ciecie.py` (plan `edl.json` ze słów Parakeeta: cisza, duble, krawędź między słowami z zapasem 30…200 ms, edycja tekstem, złożenie z wyciszeniem 30 ms, słowa na osi filmu, projekt edytora, kontrola cięć), według skilla `nagranie`, który zastępuje `montaz-nagran`.
 - Kolor nagrań robi `kolor.py` (pomiar, auto, dopasowanie ujęć, 8 looków, nauka looku z filmu, arkusz przed i po) z ochroną skóry, `projekt.py kolor` przyjmuje `--grade`, `--auto`, `--look` i `--sila`, a `qa_wideo.py` ma bramkę koloru (skill `kolor`).
 - Gdy właściciel pisze do mnie wprost, robię pracę i oddaję wynik w rozmowie, bez mowy o liście zadań i recenzji, a odmowę zabezpieczenia terminala z radą (skrypt do pliku i uruchomienie po ścieżce) wykonuję bez pytania właściciela i bez zatrzymania zadania.
