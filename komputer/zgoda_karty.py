@@ -34,7 +34,7 @@ DOKONCZENIE_PLATNOSCI_S = 5 * 60     # po pierwszym kliknięciu płatności: cza
 PLIK_PLATNOSCI = Path("jarvo") / "state" / "zgody-platnosci.json"
 ODBIORCA = re.compile(r"^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
 # prośba o zgodę na płatność w wiadomości agenta: [[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]
-PROSBA_PLATNOSCI = re.compile(r"\[\[zgoda-platnosc:\s*(?P<kwota>[^|\]\n]{1,40}?)\s*\|\s*(?P<odbiorca>[^|\]\s]{4,253})\s*\]\]")
+PROSBA_PLATNOSCI = re.compile(r"\[\[zgoda-platnosc:\s*(?P<kwota>[^|\]\n]{1,120}?)\s*\|\s*(?P<odbiorca>[^|\]\s]{4,253})\s*\]\]")
 # strony płatności pośredników: sklep odsyła na nie z kwotą, więc zgoda na sklep obejmuje i je
 POSREDNICY = ("checkout.stripe.com", "buy.stripe.com", "paypal.com", "pay.google.com", "secure.payu.com", "payu.com",
               "przelewy24.pl", "tpay.com", "paddle.com", "paddle.net", "lemonsqueezy.com", "gumroad.com", "paynow.pl",

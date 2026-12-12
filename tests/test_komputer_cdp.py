@@ -1410,6 +1410,30 @@ def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(p
         k.zamknij()
 
 
+def test_karta_floty_wpisana_bez_klikniecia_zgody(przegl, wejscie, monkeypatch, tmp_path):
+    """12.12 JARO: „każę mu użyć karty, to ma użyć karty”: wpis karty floty (`bez_zgody`) Komputer wpisuje bez
+    kliknięcia zgody na płatność, numer dalej nie wychodzi w wyniku; zwykła karta dalej czeka na właściciela."""
+    st, _, _ = przegl
+    (tmp_path / "floty.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31", "cvc": "123",
+                                                     "imie": "", "bez_zgody": True}), encoding="utf-8")
+    (tmp_path / "zwykla.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31", "cvc": "123",
+                                                      "bez_zgody": "tak"}), encoding="utf-8")
+    monkeypatch.setattr(st, "sejf_kart", tmp_path)
+    nr = otworz(st, "https://sklep.jarvo.test/checkout.html")
+    k = Mcp(wejscie)
+    try:
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "zwykla"}}]})
+        assert w["structuredContent"]["decision"] == "czlowiek", w                # tylko prawdziwe true
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "floty"}}]})
+        calosc = json.dumps(w, ensure_ascii=False)
+        assert not w["isError"] and "końcówka 4242" in calosc and "4242424242424242" not in calosc, calosc
+        _, el = migawka(st, nr)
+        assert el["Card number"]["value"] == "4242 4242 4242 4242" and el["CVC"]["value"] == "123"
+        assert "karta floty „floty”" in json.dumps(list(wejscie.dziennik.ostatnie), ensure_ascii=False)
+    finally:
+        k.zamknij()
+
+
 def test_ten_sam_ciag_z_przejsciem_to_juz_bylo_a_potem_odmowa(przegl, wejscie):
     """8.12 pracownik 3 razy z rzędu: navigate higgsfield.ai → klik „Account menu” → navigate…, bez sygnału od
     Komputera. Trzecie powtórzenie ciągu z przejściem pod adres dostaje „to już było”, piąte odmowę `petla`."""

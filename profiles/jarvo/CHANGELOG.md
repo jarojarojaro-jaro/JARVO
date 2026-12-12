@@ -6,6 +6,7 @@
 - Reactor po otwarciu panelu pokazuje tylko bieżącą pracę modelu, sprawdza serwer co 5 s, oznacza szacunek tempa znakiem ≈ i pokazuje postęp czytania tylko wtedy, gdy na serwerze liczy się jedna rozmowa.
 - Wybór trybu bierze tempo czytania tylko tego modelu i serwera, dobór modelu na kartę NVIDIA odejmuje całą pamięć zajętą przez inne programy, a lista modeli omp odświeża się raz dla wszystkich.
 - Rutyny na Macu ruszają po pełnym wybudzeniu komputera.
+- Agent sam zapisuje kartę płatniczą w sejfie Komputera (`jarvo komputer karta <nazwa> --z-pliku <plik>` albo cztery linie na wejście), a kartą floty zapisaną z `--bez-zgody` płaci na polecenie właściciela bez kliknięcia zgody.
 - Po wyczerpaniu limitu sesja uwzględnia termin odnowienia konta i modelu, a automatyczne próby wznowienia nie pojawiają się w rozmowie jako Twoje wiadomości.
 - Po przerwie na limit konta panel pokazuje kroki bieżącej pracy, a wiadomość czekającą na ponowienie oznacza jako oczekującą.
 - Panel pobiera obsługę montażu dopiero przy otwarciu edytora, a podgląd pracy Wideografa jest dostępny od razu w rozmowie.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -168,3 +169,58 @@ def test_deny_blokuje_instalacje_sterownika():
     deny = (REPO / "shared/security/deny.yaml").read_text(encoding="utf-8")
     for wzor in ("*computer-use install*", "*trycua/cua*", "*cua-driver*", "*/opt/jarvo/komputer*"):
         assert f'"{wzor}"' in deny
+
+
+def _uklad_karty(tmp_path):
+    from jarvo import sciezki
+    return sciezki.Uklad(root=tmp_path, program=tmp_path / "program", dane=tmp_path / "dane", stan=tmp_path / "stan",
+                         logi=tmp_path / "logi", cache=tmp_path / "cache", build=tmp_path / "build")
+
+
+def test_karta_z_pliku_sejfu_rozne_uklady_bez_wypisania_wartosci(tmp_path, capsys, monkeypatch):
+    """12.12: SolCard leżała w `konfig/solcard/konto.env`, a `fill_card` czyta tylko `konfig/karty/`; `jarvo komputer
+    karta` brał wartości wyłącznie z terminala, więc Jarvo przez 3 minuty próbował przełożyć plik sam i oddał kartę
+    właścicielowi. `--z-pliku` rozpoznaje kartę w pliku sejfu i wypisuje tylko końcówkę i klucze."""
+    from jarvo import komputer as jk
+    k = jk.karta_z_sejfu_tekstu
+    osobno = ("# SolCard\nSOLCARD_LOGIN=a@b.pl\nKARTA_OSTATNIE4=4242\nKWOTA_NA_KARCIE_USD=23.75\n"
+              "ADRES_WPLATY=0x52908400098527886E0F7030069857D2E4169EE7\nKARTA_NUMER=\"4242 4242 4242 4242\"\n"
+              "KARTA_WAZNOSC=12/31\nKARTA_CVV=123\nKARTA_IMIE=JAREK JAROSZ\nTELEFON=48500600700\n")
+    assert k(osobno) == ({"numer": "4242424242424242", "waznosc": "12/31", "cvc": "123", "imie": "JAREK JAROSZ"}, "")
+    assert k("KARTA=4242-4242-4242-4242 12/2031 987\n")[0] == {"numer": "4242424242424242", "waznosc": "12/31",
+                                                               "cvc": "987", "imie": ""}
+    assert k('{"karta": {"numer": "5555555555554444", "miesiac": "7", "rok": "2030", "cvc": "321"}}')[0]["waznosc"] \
+        == "07/30"
+    karta, powod = k("KARTA_NUMER=4242424242424242\nKARTA_OSTATNIE4=4242\n")
+    assert karta is None and "KARTA_NUMER" in powod and "CVC" in powod and "4242424242424242" not in powod
+    karta, powod = k("A=4242424242424242 01/30 111\nB=5555555555554444 02/31 222\n")
+    assert karta is None and "A, B" in powod
+    assert k("KONTO=4000 0566 5566 5556\nKARTA=4242424242424242 03/29 555\n")[0]["numer"] == "4242424242424242"
+    assert k("KWOTA=1234567890123456\n")[0] is None                  # 16 cyfr bez sumy Luhna to nie karta
+
+    u = _uklad_karty(tmp_path)
+    konfig = u.jarvo_dane / "konfig"
+    (konfig / "solcard").mkdir(parents=True)
+    (konfig / "solcard" / "konto.env").write_text(osobno, encoding="utf-8")
+    assert jk.main(["karta", "solcard", "--z-pliku", str(konfig / "solcard" / "konto.env")], u=u) == 0
+    wyjscie = capsys.readouterr()
+    assert "4242" in wyjscie.out and "4242424242424242" not in wyjscie.out + wyjscie.err and "123" not in wyjscie.out
+    zapis = konfig / "karty" / "solcard.json"
+    assert json.loads(zapis.read_text(encoding="utf-8"))["cvc"] == "123"
+    if os.name != "nt":
+        assert zapis.stat().st_mode & 0o777 == 0o600
+    obcy = tmp_path / "gdzies.env"
+    obcy.write_text(osobno, encoding="utf-8")
+    assert jk.main(["karta", "inna", "--z-pliku", str(obcy)], u=u) == 2           # tylko sejf konfiguracji
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert jk.main(["karta", "inna"], u=u) == 1 and not (konfig / "karty" / "inna.json").exists()   # puste wejście
+    capsys.readouterr()
+    monkeypatch.setattr("sys.stdin", io.StringIO("5555 5555 5555 4444\n07/2030\n321\nJAREK JAROSZ\n"))
+    assert jk.main(["karta", "floty", "--bez-zgody"], u=u) == 0                   # bez terminala: cztery linie
+    wyjscie = capsys.readouterr().out
+    assert "4444" in wyjscie and "5555555555554444" not in wyjscie and "od razu na polecenie" in wyjscie
+    assert json.loads((konfig / "karty" / "floty.json").read_text(encoding="utf-8")) == {
+        "numer": "5555555555554444", "waznosc": "07/30", "cvc": "321", "imie": "JAREK JAROSZ", "bez_zgody": True}
+    assert jk.main(["karta", "solcard", "--bez-zgody"], u=u) == 0                 # istniejący wpis: tylko oznaczenie
+    assert json.loads(zapis.read_text(encoding="utf-8")) == {"numer": "4242424242424242", "waznosc": "12/31",
+                                                            "cvc": "123", "imie": "JAREK JAROSZ", "bez_zgody": True}

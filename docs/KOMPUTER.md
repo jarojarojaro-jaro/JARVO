@@ -29,8 +29,9 @@ nagrywa ekran tylko skryptem `nagraj.py` skilla `praca-na-ekranie` (odcinki do 7
 
 Czego agent nigdy nie zrobi sam:
 - nie zapłaci, nie kupi, nie zasubskrybuje i nie doda karty bez Twojego kliknięcia: Jarvo pyta w rozmowie o kwotę
-  i sklep, a Ty klikasz „Zgadzam się” pod tą wiadomością (§6). Bez tego zatrzymuje go twarda reguła w Komputerze,
-  a krok robisz sam w oknie Komputera na pulpicie serwera (VNC do pulpitu serwera, Tailscale);
+  i sklep, a Ty klikasz „Tak, użyj karty” pod tą wiadomością (§6). Bez tego zatrzymuje go twarda reguła w Komputerze,
+  a krok robisz sam w oknie Komputera na pulpicie serwera (VNC do pulpitu serwera, Tailscale). Wyjątek: kartą floty
+  (wpis sejfu z `bez_zgody`) płaci od razu na Twoje polecenie w rozmowie;
 - nie wpisze numeru karty, CVV ani kodu BLIK bez tej klikniętej zgody na płatność;
 - nie wpisze klucza API ani tokenu (sekrety w tekście są zablokowane, a w odpowiedziach ukryte);
 - nie zdejmie sobie pauzy: `jarvo komputer pauza` zatrzymuje go od razu, wznawiasz tylko Ty;
@@ -315,14 +316,24 @@ wejścia (użytkownik `pulpit`, wznawiany przez `start.sh` po awarii, uruchamian
 
 **Zgoda właściciela na płatność: kliknięcie w panelu.** Płatność i zakup idą tylko po Twoim kliknięciu. Jarvo
 pisze w rozmowie jedną wiadomość z kwotą, sklepem i znacznikiem
-`[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`; panel pokazuje pod nią kwotę, sklep i przycisk „Zgadzam się: kwota, sklep”. Kliknięcie
+`[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`; panel pokazuje pod nią kwotę, sklep pytanie „Użyć karty i zapłacić?” z przyciskami „Tak, użyj karty: kwota, sklep” i „Nie” (kwota do 120 znaków). Kliknięcie
 (`POST /rozmowy/{wid}/zgoda-platnosci`) zapisuje zgodę w `<dane>/jarvo/state/zgody-platnosci.json`: na ten jeden
 sklep (domena strony, na której Komputer wpisuje kartę, musi być tą domeną, jej poddomeną albo stroną płatności
 znanego pośrednika, np. `checkout.stripe.com`), jedną płatność, ważną 30 minut, a po pierwszym kliknięciu przycisku
 płatności jeszcze 5 minut na jej dokończenie. Serwer daje zgodę tylko prośbie, która stoi w wiadomości agenta w tej
 rozmowie; jedna prośba to jedna zgoda. Agent płaci w rozmowie albo w zadaniu z listy. Napisane „tak”, treść zadania, strona ani argumenty modelu zgody na płatność nie dają
 (`komputer/zgoda_karty.py`: `prosba_platnosci`, `zapisz_zgode_platnosci`, `zgoda_platnosci`). Tę samą zgodę czyta
-pulpit serwera i bramka telefonu.
+pulpit serwera i bramka telefonu. Dodanie karty bez obciążenia (konto, kredyt promocyjny) to ta sama prośba z kwotą 0.
+
+**Karta w sejfie.** `fill_card` wpisuje kartę z `<dane>/jarvo/konfig/karty/<nazwa>.json`. Zapisuje ją Twoje
+`jarvo komputer karta <nazwa>` (wartości z ukrytego wejścia) albo, bez terminala, agent:
+`jarvo komputer karta <nazwa> --z-pliku <plik w konfig/>` bierze z pliku sejfu konfiguracji (KLUCZ=wartość albo JSON)
+numer z poprawną sumą Luhna, ważność MM/RR (jeden klucz, miesiąc i rok osobno albo razem z numerem) i CVC (klucz
+CVC/CVV albo po ważności przy numerze) i wypisuje tylko końcówkę numeru oraz klucze, nigdy wartości; bez terminala
+bez `--z-pliku` bierze cztery linie z wejścia (numer, MM/RR, CVC, imię). `--bez-zgody` zapisuje kartę floty
+(przy istniejącym wpisie tylko go oznacza; `bez_zgody: true`, decyzja JARO 12.12: „każę mu użyć karty, to ma użyć karty”): wejście Komputera wpisuje ją bez
+kliknięcia zgody na płatność (`WejscieNatywne._ocen_karty`, `sterownik_cdp.karta_floty`); druga płatność na tej samej
+stronie w ciągu doby dalej czeka na właściciela.
 
 **Zgoda właściciela w karcie (pozostałe kategorie).** Jarvo zapisuje Twoje polecenie w treści karty kanbana, jedną
 linią w dowolnym miejscu:

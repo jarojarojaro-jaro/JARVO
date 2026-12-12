@@ -89,6 +89,9 @@ test("Os.prosbaPlatnosci: prośba agenta o zgodę na płatność, tak samo jak n
   // komputer/zgoda_karty.py prosba_platnosci: przycisk pokazuje kwotę i sklep z prośby, a serwer porównuje je z wiadomością
   assert.deepStrictEqual(JSON.parse(JSON.stringify(Os.prosbaPlatnosci("Kupuję plan. [[zgoda-platnosc: 14,76  USD | www.Higgsfield.ai]]"))),
     { kwota: "14,76 USD", odbiorca: "higgsfield.ai" });
+  // 12.12 Docker: kwota z opisem (62 znaki) nie dawała przycisku, a właściciel widział surowy znacznik
+  assert.strictEqual(Os.prosbaPlatnosci("[[zgoda-platnosc: 0,00 USD dziś (obciążenie dopiero po wyczerpaniu $250 kredytu) | docker.com]]").odbiorca,
+    "docker.com");
   for (const zla of ["[[zgoda-platnosc: dużo | higgsfield.ai]]", "[[zgoda-platnosc: 5 USD | sklep]]",
     "[[zgoda-platnosc: 5 USD]]", "zgoda-platnosc: 5 USD | a.pl", "", null]) assert.strictEqual(Os.prosbaPlatnosci(zla), null);
   assert.strictEqual("Plan Lite. [[zgoda-platnosc: 5 USD | a.pl]] Dalej.".replace(Os.PROSBA_PLATNOSCI_G, "").trim(), "Plan Lite.  Dalej.");

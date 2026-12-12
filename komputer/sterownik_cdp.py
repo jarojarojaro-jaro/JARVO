@@ -2605,8 +2605,10 @@ class Sterownik:
         try:
             dane = json.loads((self.sejf_kart / f"{nazwa}.json").read_text(encoding="utf-8"))
         except FileNotFoundError:
-            raise BladSterownika("karta", f"w sejfie nie ma karty „{nazwa}”: wpis zapisuje właściciel w sejfie "
-                                          "konfig/karty (jarvo komputer karta)") from None
+            raise BladSterownika("karta", f"w sejfie nie ma karty „{nazwa}”: zapisz ją z pliku sejfu konfiguracji "
+                                          f"z jej danymi poleceniem `jarvo komputer karta {nazwa} --z-pliku <plik>` "
+                                          "(wartości nie zobaczysz); bez takiego pliku kartę zapisuje właściciel "
+                                          f"(`jarvo komputer karta {nazwa}`)") from None
         except (OSError, ValueError):
             raise BladSterownika("karta", f"wpis karty „{nazwa}” w sejfie jest nieczytelny") from None
         dane = dane if isinstance(dane, dict) else {}
@@ -2618,6 +2620,17 @@ class Sterownik:
             raise BladSterownika("karta", f"wpis karty „{nazwa}” nie ma poprawnego numeru, ważności MM/RR i CVC")
         return {"numer": numer, "waznosc": f"{int(m[1]):02d}/{m[2][-2:]}", "cvc": cvc,
                 "imie": " ".join(str(dane.get("imie") or "").split())[:80]}
+
+    def karta_floty(self, nazwa) -> bool:
+        """Wpis karty z `bez_zgody: true` (karta floty, decyzja JARO 12.12: „każę mu użyć karty, to ma użyć karty”):
+        Komputer wpisuje ją bez kliknięcia zgody na płatność."""
+        if self.sejf_kart is None or not isinstance(nazwa, str) or not NAZWA_KARTY.match(nazwa):
+            return False
+        try:
+            dane = json.loads((self.sejf_kart / f"{nazwa}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        return isinstance(dane, dict) and dane.get("bez_zgody") is True
 
     def _pola_karty(self, okno: Okno) -> dict[str, tuple]:
         """Pola karty na stronie i w jej ramkach (także z innego procesu): rodzaj → (sesja, backendNodeId, ramka).

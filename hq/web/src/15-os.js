@@ -551,7 +551,7 @@ const Os = (() => {
   }
   const ZNACZNIK_ODDAJ = "[[oddaj]]";
   // prośba agenta o zgodę na płatność (komputer/zgoda_karty.py PROSBA_PLATNOSCI): [[zgoda-platnosc: kwota | domena]]
-  const PROSBA_PLATNOSCI = /\[\[zgoda-platnosc:\s*([^|\]\n]{1,40}?)\s*\|\s*([^|\]\s]{4,253})\s*\]\]/;
+  const PROSBA_PLATNOSCI = /\[\[zgoda-platnosc:\s*([^|\]\n]{1,120}?)\s*\|\s*([^|\]\s]{4,253})\s*\]\]/;
   const DOMENA = /^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
   function prosbaPlatnosci(tekst) {
     const m = PROSBA_PLATNOSCI.exec(String(tekst || ""));

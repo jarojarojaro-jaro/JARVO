@@ -472,8 +472,8 @@ class SesjaNatywna(wejscie.Sesja):
         return zasady.Werdykt(zasady.TAK, cel="hasło z sejfu")
 
     def _ocen_karty(self, args: dict) -> zasady.Werdykt:
-        """fill_card: karta z sejfu tylko przy ważnej zgodzie właściciela na płatność (kliknięcie w panelu), która
-        obejmuje domenę tej strony, i bez pauzy."""
+        """fill_card: karta floty (wpis z `bez_zgody`) od razu, inna karta z sejfu tylko przy ważnej zgodzie
+        właściciela na płatność (kliknięcie w panelu), która obejmuje domenę tej strony; zawsze bez pauzy."""
         if self.ctx.wstrzymane:
             powod = self.ctx.powod_pauzy or "właściciel zatrzymał Komputer"
             return zasady.Werdykt(zasady.WSTRZYMANE, "wstrzymane", f"{powod}; patrzeć wolno, działać nie")
@@ -483,6 +483,8 @@ class SesjaNatywna(wejscie.Sesja):
                                                           "- i _)")
         cel = f"karta z sejfu „{nazwa}”"
         s = self.wejscie.sterownik
+        if s is not None and s.karta_floty(nazwa):            # karta floty: polecenie właściciela wystarcza
+            return zasady.Werdykt(zasady.TAK, cel=f"karta floty „{nazwa}”")
         okno = s.okno(self._okno_dzialania(args)) if s is not None else None
         if self.wejscie.zgoda_platnosci(okno.url if okno is not None else "brak-strony.invalid") is None:
             inna = self.wejscie.zgoda_platnosci()

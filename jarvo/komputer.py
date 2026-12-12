@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -502,34 +503,175 @@ def polecenie_wyczysc(u: Uklad, a, _ot) -> int:
     return 0
 
 
+_CIAG_CYFR = re.compile(r"(?<![\w-])\d[\d -]*\d(?![\w-])")      # nie fragment adresu 0x… ani słowa
+_KLUCZ_NUMERU = re.compile(r"KART|CARD|NUMER|PAN", re.I)
+_WAZNOSC_KARTY = re.compile(r"(?<![\d/.-])(0?[1-9]|1[0-2]) ?/ ?(20\d{2}|\d{2})(?![\d/.-])")
+_KLUCZ_CVC = re.compile(r"CVC|CVV|CSC|CVN|KOD_?BEZP|SECURITY", re.I)
+_KLUCZ_WAZNOSCI = re.compile(r"WAZN|WAŻN|EXP|VALID|DATA", re.I)
+_KLUCZ_MIESIACA = re.compile(r"MIES|MONTH", re.I)
+_KLUCZ_ROKU = re.compile(r"ROK|YEAR", re.I)
+_KLUCZ_IMIENIA = re.compile(r"IMIE|IMIĘ|NAZWISK|HOLDER|POSIADACZ|WLASCICIEL|WŁAŚCICIEL|NAME", re.I)
+
+
+def _luhn(cyfry: str) -> bool:
+    suma = 0
+    for i, c in enumerate(reversed(cyfry)):
+        d = int(c) * (2 if i % 2 else 1)
+        suma += d - 9 if d > 9 else d
+    return suma % 10 == 0
+
+
+def _pary_sejfu(tekst: str) -> list[tuple[str, str]]:
+    """KLUCZ=wartość (plik .env, `export`, cudzysłowy) albo płaski i zagnieżdżony JSON → pary (klucz, wartość)."""
+    try:
+        dane = json.loads(tekst)
+    except ValueError:
+        dane = None
+    if isinstance(dane, dict):
+        pary: list[tuple[str, str]] = []
+
+        def splaszcz(d: dict, przod: str) -> None:
+            for k, v in d.items():
+                if isinstance(v, dict):
+                    splaszcz(v, f"{przod}{k}_")
+                elif isinstance(v, (str, int)) and not isinstance(v, bool):
+                    pary.append((f"{przod}{k}", str(v)))
+        splaszcz(dane, "")
+        return pary
+    pary = []
+    for linia in tekst.splitlines():
+        linia = linia.strip()
+        if not linia or linia.startswith("#") or "=" not in linia:
+            continue
+        klucz, _, wartosc = linia.removeprefix("export ").partition("=")
+        wartosc = wartosc.strip()
+        if len(wartosc) >= 2 and wartosc[0] == wartosc[-1] and wartosc[0] in "'\"":
+            wartosc = wartosc[1:-1]
+        pary.append((klucz.strip(), wartosc))
+    return pary
+
+
+def karta_z_sejfu_tekstu(tekst: str) -> tuple[dict | None, str]:
+    """Dane karty z pliku sejfu konfiguracji: numer (13 do 19 cyfr z poprawną sumą Luhna), ważność MM/RR (osobny klucz,
+    miesiąc i rok w dwóch kluczach albo w jednej wartości z numerem), CVC (3 albo 4 cyfry pod kluczem CVC/CVV albo
+    po ważności w wartości z numerem) i imię, gdy jest. Komunikat nazywa tylko klucze, nigdy wartości."""
+    pary = _pary_sejfu(tekst)
+    numery: dict[str, list[str]] = {}
+    for k, v in pary:
+        for m in _CIAG_CYFR.finditer(v):                       # numer to początek ciągu grup („numer MM/RR CVC”)
+            grupy = re.split(r"[ -]+", m[0])
+            for n in range(len(grupy), 0, -1):
+                cyfry = "".join(grupy[:n])
+                if 13 <= len(cyfry) <= 19 and _luhn(cyfry):
+                    numery.setdefault(cyfry, []).append(k)
+                    break
+    if not numery:
+        return None, "w pliku nie ma numeru karty (13 do 19 cyfr z poprawną sumą kontrolną)"
+    if len(numery) > 1:                                         # kilka liczb z sumą Luhna: ta pod kluczem karty
+        numery = {n: ks for n, ks in numery.items() if any(_KLUCZ_NUMERU.search(k) for k in ks)} or numery
+    if len(numery) > 1:
+        klucze = sorted({k for ks in numery.values() for k in ks})
+        return None, f"w pliku są różne numery kart (klucze {', '.join(klucze)}): zostaw w nim jedną kartę"
+    numer, klucze_numeru = next(iter(numery.items()))
+    razem = [v for k, v in pary if k in klucze_numeru]          # wartość z numerem może nieść ważność i CVC
+    waznosc = cvc = None
+    for v in razem:
+        m = _WAZNOSC_KARTY.search(v)
+        if m:
+            waznosc = (int(m[1]), m[2][-2:])
+            reszta = re.sub(r"\D+", " ", v[m.end():]).split()
+            cvc = next((x for x in reszta if 3 <= len(x) <= 4), None)
+    if waznosc is None:
+        kandydaci = [(k, _WAZNOSC_KARTY.fullmatch(v.strip())) for k, v in pary]
+        kandydaci = [(k, m) for k, m in kandydaci if m]
+        nazwane = [x for x in kandydaci if _KLUCZ_WAZNOSCI.search(x[0])] or kandydaci
+        if len({(int(m[1]), m[2][-2:]) for _, m in nazwane}) == 1:
+            waznosc = (int(nazwane[0][1][1]), nazwane[0][1][2][-2:])
+    if waznosc is None:
+        mies = [v.strip() for k, v in pary if _KLUCZ_MIESIACA.search(k) and re.fullmatch(r"0?[1-9]|1[0-2]", v.strip())]
+        rok = [v.strip() for k, v in pary if _KLUCZ_ROKU.search(k) and re.fullmatch(r"20\d{2}|\d{2}", v.strip())]
+        if len(set(mies)) == 1 and len(set(rok)) == 1:
+            waznosc = (int(mies[0]), rok[0][-2:])
+    if cvc is None:
+        cvcs = {v.strip() for k, v in pary if _KLUCZ_CVC.search(k) and re.fullmatch(r"\d{3,4}", v.strip())}
+        cvc = cvcs.pop() if len(cvcs) == 1 else None
+    brak = [n for n, x in (("ważności MM/RR", waznosc), ("CVC", cvc)) if x is None]
+    if brak:
+        return None, (f"numer karty jest (klucz {', '.join(klucze_numeru)}), ale w pliku nie ma {' ani '.join(brak)}: "
+                      "dopisz je do pliku sejfu pod kluczami KARTA_WAZNOSC=MM/RR i KARTA_CVC")
+    imiona = [" ".join(v.split()) for k, v in pary if _KLUCZ_IMIENIA.search(k)
+              and re.fullmatch(r"[^\W\d_]+(?:[ .'-]+[^\W\d_]+)+", " ".join(v.split()))]
+    return {"numer": numer, "waznosc": f"{waznosc[0]:02d}/{waznosc[1]}", "cvc": cvc,
+            "imie": imiona[0][:80] if len(set(imiona)) == 1 else ""}, ""
+
+
+def _zapisz_karte(sejf: Path, plik: Path, karta: dict) -> None:
+    sejf.mkdir(parents=True, exist_ok=True)
+    przenosne.chron(sejf, katalog=True)
+    przenosne.zapisz_atomowo(plik, json.dumps(karta, ensure_ascii=False) + "\n", tryb=0o600)
+    przenosne.chron(plik, katalog=False)
+
+
 def polecenie_karta(u: Uklad, a, _ot) -> int:
-    """Wpis karty w sejfie: wartości z ukrytego wejścia (getpass), sprawdzone tak jak w sterowniku przed wpisaniem."""
+    """Wpis karty w sejfie: z pliku sejfu konfiguracji (`--z-pliku`, bez terminala: agent zapisuje kartę, której
+    wartości nie widzi) albo z ukrytego wejścia (getpass); sprawdzony tak jak w sterowniku przed wpisaniem."""
     import getpass
-    import re
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", a.nazwa):
         print("BŁĄD: nazwa wpisu: małe litery, cyfry, - i _ (np. solcard)", file=sys.stderr)
         return 2
-    sejf = u.jarvo_dane / "konfig" / "karty"
+    konfig = u.jarvo_dane / "konfig"
+    sejf = konfig / "karty"
     plik = sejf / f"{a.nazwa}.json"
     if a.usun:
         plik.unlink(missing_ok=True)
         print(f"Karta „{a.nazwa}” usunięta z sejfu.")
         return 0
-    numer = re.sub(r"[ -]", "", getpass.getpass("Numer karty: "))
-    waznosc = getpass.getpass("Ważność (MM/RR): ").strip()
-    cvc = getpass.getpass("CVC: ").strip()
-    imie = input("Imię i nazwisko na karcie (Enter: bez): ").strip()
+    if a.bez_zgody and not a.z_pliku and plik.is_file():   # istniejący wpis: tylko oznaczenie karty floty
+        try:
+            dane = json.loads(plik.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            print(f"BŁĄD: wpis karty „{a.nazwa}” jest nieczytelny; zapisz go od nowa (--usun, potem karta)",
+                  file=sys.stderr)
+            return 1
+        _zapisz_karte(sejf, plik, {**dane, "bez_zgody": True})
+        print(f"Karta „{a.nazwa}” oznaczona jako karta floty: Komputer wpisuje ją na polecenie właściciela "
+              "bez kliknięcia zgody.")
+        return 0
+    rada = (f'Jarvo wpisze ją narzędziem `komputer`: kroki [{{"fill_card": {{"card": "{a.nazwa}"}}}}], '
+            + ("od razu na polecenie właściciela (karta floty)." if a.bez_zgody else
+               "po kliknięciu właściciela pod prośbą [[zgoda-platnosc: <kwota> | <domena>]] (dodanie karty bez "
+               "obciążenia: kwota 0)."))
+    if a.z_pliku:
+        zrodlo = Path(a.z_pliku).expanduser().resolve()
+        if not zrodlo.is_relative_to(konfig.resolve()) or zrodlo.is_relative_to(sejf.resolve()):
+            print(f"BŁĄD: plik z danymi karty musi leżeć w sejfie konfiguracji {konfig} (poza karty/)", file=sys.stderr)
+            return 2
+        try:
+            tekst = zrodlo.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            print(f"BŁĄD: nie da się przeczytać pliku {zrodlo.name}", file=sys.stderr)
+            return 1
+        karta, powod = karta_z_sejfu_tekstu(tekst)
+        if karta is None:
+            print(f"BŁĄD: {powod}; nic nie zapisano", file=sys.stderr)
+            return 1
+        _zapisz_karte(sejf, plik, {**karta, "bez_zgody": a.bez_zgody})
+        print(f"Karta „{a.nazwa}” (końcówka {karta['numer'][-4:]}, imię {'jest' if karta['imie'] else 'brak'}) "
+              f"zapisana w sejfie z {zrodlo.name}. {rada}")
+        return 0
+    tty = sys.stdin.isatty()                                # bez terminala: cztery linie z wejścia, bez echa w wyniku
+    ukryte = getpass.getpass if tty else (lambda _napis: sys.stdin.readline().rstrip("\n"))
+    numer = re.sub(r"[ -]", "", ukryte("Numer karty: "))
+    waznosc = ukryte("Ważność (MM/RR): ").strip()
+    cvc = ukryte("CVC: ").strip()
+    imie = (input("Imię i nazwisko na karcie (Enter: bez): ") if tty else sys.stdin.readline()).strip()
     m = re.fullmatch(r"(\d{1,2}) ?/ ?(\d{2}|\d{4})", waznosc)
     if not re.fullmatch(r"\d{12,19}", numer) or not m or not 1 <= int(m[1]) <= 12 or not re.fullmatch(r"\d{3,4}", cvc):
         print("BŁĄD: numer to 12 do 19 cyfr, ważność MM/RR, CVC 3 albo 4 cyfry; nic nie zapisano", file=sys.stderr)
         return 1
-    sejf.mkdir(parents=True, exist_ok=True)
-    przenosne.chron(sejf, katalog=True)
-    przenosne.zapisz_atomowo(plik, json.dumps({"numer": numer, "waznosc": f"{int(m[1]):02d}/{m[2][-2:]}", "cvc": cvc,
-                                               "imie": imie}, ensure_ascii=False) + "\n", tryb=0o600)
-    przenosne.chron(plik, katalog=False)
-    print(f"Karta „{a.nazwa}” (końcówka {numer[-4:]}) zapisana w sejfie. Jarvo wpisze ją narzędziem `komputer`: "
-          f'kroki [{{"fill_card": {{"card": "{a.nazwa}"}}}}], tylko ze zgodą platnosc w karcie kanbana.')
+    _zapisz_karte(sejf, plik, {"numer": numer, "waznosc": f"{int(m[1]):02d}/{m[2][-2:]}", "cvc": cvc, "imie": imie,
+                               "bez_zgody": a.bez_zgody})
+    print(f"Karta „{a.nazwa}” (końcówka {numer[-4:]}) zapisana w sejfie. {rada}")
     return 0
 
 
@@ -669,6 +811,10 @@ def _parser() -> argparse.ArgumentParser:
     s = sub.add_parser("karta", help="karta płatnicza w sejfie konfiguracji (Komputer wpisuje ją sam, agent nie widzi)")
     s.add_argument("nazwa", metavar="NAZWA")
     s.add_argument("--usun", action="store_true", help="usuń wpis z sejfu")
+    s.add_argument("--z-pliku", metavar="PLIK", help="dane karty z pliku sejfu konfiguracji (KLUCZ=wartość albo JSON); "
+                                                     "wartości nie są wypisywane")
+    s.add_argument("--bez-zgody", action="store_true", help="karta floty (istniejący wpis: tylko oznaczenie): Komputer "
+                   "wpisuje ją na polecenie właściciela bez kliknięcia zgody na płatność (decyzja JARO 12.12)")
     s.set_defaults(funkcja=polecenie_karta)
     s = sub.add_parser("hasla", help="hasła kont, które Jarvo założył w Komputerze (lista albo jedna domena)")
     s.add_argument("domena", nargs="?", metavar="DOMENA")
