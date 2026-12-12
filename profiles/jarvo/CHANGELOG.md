@@ -7,7 +7,7 @@
 - Wybór trybu bierze tempo czytania tylko tego modelu i serwera, dobór modelu na kartę NVIDIA odejmuje całą pamięć zajętą przez inne programy, a lista modeli omp odświeża się raz dla wszystkich.
 - Rutyny na Macu ruszają po pełnym wybudzeniu komputera.
 - Lista podagentów w tle mieści się w kolumnie rozmowy i dla każdego pokazuje, czym się zajmuje, co robi teraz albo jaki ma wynik, czas, liczbę narzędzi i błędów, a krok zlecenia podagentów pokazuje zdanie z listą celów.
-- Agent sam zapisuje kartę płatniczą w sejfie Komputera (`jarvo komputer karta <nazwa> --z-pliku <plik>` albo cztery linie na wejście), a kartą z sejfu płaci na polecenie właściciela bez kliknięcia zgody, także przyciskiem płatności po wpisaniu karty (kliknięcie tylko dla karty zapisanej z `--z-klikiem`); migawka Komputera nie pokazuje numeru, ważności ani CVC karty.
+- Agent sam zapisuje kartę w sejfie Komputera i płaci nią na polecenie właściciela bez klikania zgody, także przyciskiem płatności, a migawka nie pokazuje numeru, ważności ani CVC karty.
 - Po wyczerpaniu limitu sesja uwzględnia termin odnowienia konta i modelu, a automatyczne próby wznowienia nie pojawiają się w rozmowie jako Twoje wiadomości.
 - Po przerwie na limit konta panel pokazuje kroki bieżącej pracy, a wiadomość czekającą na ponowienie oznacza jako oczekującą.
 - Panel pobiera obsługę montażu dopiero przy otwarciu edytora, a podgląd pracy Wideografa jest dostępny od razu w rozmowie.
