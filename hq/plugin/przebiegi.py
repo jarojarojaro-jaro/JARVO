@@ -143,6 +143,11 @@ LEKKI_WIDZIAL_META = "lekki_widzial:"
 TRYB_OSTATNI_META = "tryb_ostatni:"
 
 
+def _czy_budzenie(p: Mapping | None) -> bool:
+    """Przebieg budzenia kanbana zlecony przez panel HQ (ma niższy priorytet niż wiadomości właściciela)."""
+    return bool(p and (p.get("zrodlo") == "budzenie" or p.get("lancuch_zrodlo") == "budzenie"))
+
+
 def _powod_omp(st: Mapping | None) -> str:
     """Powód przyjętej wiadomości w skrzynce sesji omp: `terminal`, `kolejka` (za trwającą turą) albo "" (wolna sesja
     właśnie ją bierze, `start` z `omp_sesje.przebieg`: bez linii „Czeka w kolejce”)."""
@@ -967,9 +972,10 @@ class Rejestr:
         zajete = {(p["watek_id"], p["agent"], p.get("rola") or "rozmowa") for p in aktywne if p["stan"] in STANY_W_LIMICIE}
         widziane: set[tuple] = set()
         w_koszu: dict[str, bool] = {}
-        for p in aktywne:
-            if p["stan"] != "kolejka":
-                continue
+        kolejka = [p for p in aktywne if p["stan"] == "kolejka"]
+        # Wiadomość właściciela i zwykła praca rozmowy mają zawsze pierwszeństwo przed budzeniem kanbana.
+        kolejka.sort(key=lambda p: (1 if _czy_budzenie(p) else 0, float(p.get("utworzony_at") or 0), p["id"]))
+        for p in kolejka:
             if p["watek_id"] not in w_koszu:
                 w_koszu[p["watek_id"]] = bool((self.db.watek(p["watek_id"]) or {"usuniety_at": 1}).get("usuniety_at"))
             if w_koszu[p["watek_id"]]:              # wątek w koszu: kolejka nie rusza (np. dopisany wrócił po końcu,
@@ -1015,11 +1021,11 @@ class Rejestr:
     # =========================================================================================== zlecenia
     def zlec(self, *, watek_id: str, wpis_id: str | None, agent: str, prosba: str, obrazy: Iterable[Mapping] = (),
              rola: str = "rozmowa", zrodlo: str = "wlasciciel", autor: dict | None = None, lancuch_id: str | None = None,
-             nadzorowany: bool = False, tekst: str | None = None, ponowienie_z: str | None = None, hop: int = 0,
-             czat: bool = False) -> dict:
+             lancuch_zrodlo: str = "wpis", nadzorowany: bool = False, tekst: str | None = None,
+             ponowienie_z: str | None = None, hop: int = 0, czat: bool = False) -> dict:
         """Nowy przebieg w `kolejka(start)`. `prosba` = treść dla agenta z liniami 📎 (bez bloku kontekstu: ten
-        powstaje, gdy przebieg wychodzi z kolejki). `tekst` podany = treść stała, bez bloku (kontynuacja Ponów).
-        `czat`: tura zwykłej rozmowy (instrukcja CZAT, bez roli koordynatora)."""
+        powstaje, gdy przebieg wychodzi z kolejki). `tekst` podany = treść stała, bez bloku (kontynuacja Ponów,
+        budzenie kanbana). `czat`: tura zwykłej rozmowy (instrukcja CZAT, bez roli koordynatora)."""
         payload: dict[str, Any] = {"prosba": prosba, "obrazy": [{"path": o["path"], "mime": o["mime"]} for o in obrazy]}
         if czat:
             payload["czat"] = True
@@ -1029,8 +1035,8 @@ class Rejestr:
             pola["payload_sha"] = self.kontekst.payload_sha(tekst, 0)
         zaplecze = (self.db.watek(watek_id) or {}).get("zaplecze") or "hermes"
         p = self.db.dodaj_przebieg(watek_id=watek_id, wpis_id=wpis_id, agent=agent, rola=rola, zrodlo=zrodlo,
-                                   lancuch_id=lancuch_id, autor=autor, payload=payload, nadzorowany=nadzorowany,
-                                   ponowienie_z=ponowienie_z, hop=hop, zaplecze=zaplecze, **pola)
+                                   lancuch_id=lancuch_id, lancuch_zrodlo=lancuch_zrodlo, autor=autor, payload=payload,
+                                   nadzorowany=nadzorowany, ponowienie_z=ponowienie_z, hop=hop, zaplecze=zaplecze, **pola)
         self.log(f"jarvo-hq: przebieg {p['id']} {agent} —→kolejka(start)")
         self._nadaj_stan(p)
         self._status_watku(watek_id)
@@ -1576,7 +1582,8 @@ class Rejestr:
                 watek = self.db.watek(p["watek_id"]) or {}
                 moze_lekki = (p["agent"] == "jarvo" and (p.get("rola") or "rozmowa") == "rozmowa"
                               and p["agent"] == (watek.get("koordynator") or "jarvo")
-                              and p.get("zaplecze") != "omp" and p.get("zrodlo") not in ("nadzor", "budzenie"))
+                              and p.get("zaplecze") != "omp" and p.get("zrodlo") != "nadzor"
+                              and not _czy_budzenie(p))
                 dec: Mapping = {}
                 tryb = "pelny"
                 if moze_lekki and self.wybierz_tryb is not None:
@@ -2427,7 +2434,7 @@ class Rejestr:
         st_dost: Any = _NIEZNANE
         if p is not None and str(st.get("status") or "") == "completed" and self.sprawdz_dostawce is not None:
             p_akt = self.db.przebieg(p["id"]) or p
-            if p_akt["stan"] not in STANY_KONCOWE and p_akt.get("zrodlo") not in ("nadzor", "budzenie"):
+            if p_akt["stan"] not in STANY_KONCOWE and p_akt.get("zrodlo") != "nadzor" and not _czy_budzenie(p_akt):
                 dz = self.dziennik(p_akt["id"])
                 wynik = st.get("output")
                 tekst = (wynik if isinstance(wynik, str) and wynik and (p_akt.get("odlaczony") or not dz.tekst)
@@ -2479,7 +2486,7 @@ class Rejestr:
             dz.oczekuje = ""
         # 10.12: tura zakończona `completed` bez żadnej odpowiedzi, kroków ani wpisu w state.db nie może zniknąć po cichu
         # (świeża instalacja bez logowania albo pusty wynik dostawcy): pokazujemy błąd z przyciskiem do Ustawienia › Model.
-        if stan == "gotowe" and not dz.tekst.strip() and not dz.kroki and p.get("zrodlo") not in ("nadzor", "budzenie"):
+        if stan == "gotowe" and not dz.tekst.strip() and not dz.kroki and p.get("zrodlo") != "nadzor" and not _czy_budzenie(p):
             jest_w_sesji = False
             if p.get("user_msg_id") and self.czytnik is not None:
                 try:

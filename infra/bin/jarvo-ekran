@@ -1,0 +1,476 @@
+#!/opt/jarvo/venv/bin/python
+"""Zrzut albo nagranie N sekund ekranu tego komputera albo zdalnego po SSH jednym poleceniem (12.12).
+
+    jarvo-ekran -o zrzut.png                                      # zrzut ekranu tego komputera
+    jarvo-ekran --czas 10 -o film.mp4                             # nagranie 10 s tego komputera
+    jarvo-ekran --ssh jaro@100.82.234.54 --czas 10 -o mac.mov     # nagranie 10 s ekranu Maca po SSH
+    jarvo-ekran --ssh jaro@100.82.234.54 --czas 10 -o mac.mp4 \\
+        --w-trakcie 'jarvo-model -m qwen4 "test"'                 # nagranie z akcją w trakcie
+
+Lokalnie: Linux (ffmpeg x11grab z DISPLAY; zrzut też przez scrot/import/gnome-screenshot/grim), macOS
+(screencapture -x [-V N]), Windows (ffmpeg gdigrab). Zdalnie (`--ssh host`): wykrywa system przez `uname -s`,
+na macOS robi `screencapture`, na Linuksie `ffmpeg x11grab`, pobiera plik przez `scp` i sprząta plik tymczasowy
+na zdalnym hoście. Na stdout wypisuje wyłącznie jedną linię `MEDIA:<pełna ścieżka>`, żeby panel pokazał plik;
+błędy idą na stderr z kodem wyjścia 1.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import secrets
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+MAKS_CZAS_S = 300               # twardy limit długości nagrania (5 min): bez nieskończonego nagrywania
+DOMYSLNE_FPS = 15
+DOMYSLNE_OPOZNIENIE_S = 0.5
+SSH_OPCJE = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=15")
+ROZSZERZENIA_WIDEO = (".mp4", ".mov")
+ROZSZERZENIA_ZRZUTU = (".png",)
+
+
+def wyjscie_utf8() -> None:
+    """UTF-8 na stdout i stderr (Windows: cp1252/cp852 rzuca UnicodeEncodeError przy polskich znakach)."""
+    for strumien in (sys.stdout, sys.stderr):
+        reconf = getattr(strumien, "reconfigure", None)
+        if reconf is None:
+            continue
+        kod = (getattr(strumien, "encoding", None) or "").lower().replace("_", "-")
+        if os.name == "nt" or kod not in ("utf-8", "utf8"):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def _kw_procesu() -> dict:
+    kw: dict = {"stdin": subprocess.DEVNULL}
+    if os.name == "nt":
+        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return kw
+
+
+def _nice() -> list[str]:
+    if os.name == "nt":
+        return []
+    n = shutil.which("nice")
+    return [n, "-n", "15"] if n else []
+
+
+def _wykryj_display(podany: str | None) -> str:
+    """DISPLAY dla Linuksa: --display > $DISPLAY > :0 (gdy istnieje gniazdo /tmp/.X11-unix/X0)."""
+    if podany and podany.strip():
+        return podany.strip()
+    env_d = (os.environ.get("DISPLAY") or "").strip()
+    if env_d:
+        return env_d
+    if Path("/tmp/.X11-unix/X0").exists():
+        return ":0"
+    raise SystemExit(
+        "jarvo-ekran: brak pulpitu X11 (DISPLAY nie jest ustawiony i brak /tmp/.X11-unix/X0); "
+        "podaj --display albo --ssh <host>"
+    )
+
+
+def _domyslny_katalog() -> Path:
+    """Katalog z PREVIEW_ROOTS panelu (workspaces/ekran), gdy znane jest JARVO_DATA_DIR, inaczej katalog temp."""
+    jd = (os.environ.get("JARVO_DATA_DIR") or "").strip()
+    if jd:
+        return Path(jd) / "workspaces" / "ekran"
+    root = (os.environ.get("JARVO_ROOT") or "").strip()
+    if root:
+        return Path(root) / "dane" / "jarvo" / "workspaces" / "ekran"
+    return Path(tempfile.gettempdir())
+
+
+def _domyslna_sciezka(czas: int, system_docelowy: str) -> Path:
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    suf = secrets.token_hex(3)
+    if czas <= 0:
+        ext = ".png"
+    elif system_docelowy == "darwin":
+        ext = ".mov"
+    else:
+        ext = ".mp4"
+    return _domyslny_katalog() / f"jarvo-ekran-{ts}-{suf}{ext}"
+
+
+def _sprawdz_sciezke(sciezka: Path, czas: int) -> None:
+    ext = sciezka.suffix.lower()
+    if czas <= 0 and ext not in ROZSZERZENIA_ZRZUTU:
+        raise SystemExit(
+            f"jarvo-ekran: dla zrzutu ekranu (bez --czas) podaj plik .png (dostałem {sciezka.name}); "
+            "do nagrania dodaj --czas <sekundy>"
+        )
+    if czas > 0 and ext not in ROZSZERZENIA_WIDEO:
+        raise SystemExit(
+            f"jarvo-ekran: dla nagrania (--czas {czas}) podaj plik .mp4 albo .mov (dostałem {sciezka.name})"
+        )
+
+
+def _wykonaj_z_akcja(
+    cmd: list[str],
+    *,
+    timeout: float,
+    env: dict[str, str] | None = None,
+    w_trakcie: str | None = None,
+    opoznienie: float = DOMYSLNE_OPOZNIENIE_S,
+) -> subprocess.CompletedProcess:
+    """Uruchamia polecenie przechwytywania i (opcjonalnie) równolegle polecenie --w-trakcie."""
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        **_kw_procesu(),
+    )
+    akcja_proc: list[subprocess.Popen | None] = [None]
+    stop_event = threading.Event()
+
+    def odpal_akcje() -> None:
+        if opoznienie > 0 and stop_event.wait(opoznienie):
+            return
+        if proc.poll() is not None:
+            return
+        try:
+            akcja_proc[0] = subprocess.Popen(
+                w_trakcie,
+                shell=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                **_kw_procesu(),
+            )
+        except OSError as e:
+            print(f"jarvo-ekran: ostrzeżenie: nie uruchomiłem --w-trakcie: {e.strerror or e}", file=sys.stderr)
+
+    watek: threading.Thread | None = None
+    if w_trakcie:
+        watek = threading.Thread(target=odpal_akcje, daemon=True)
+        watek.start()
+
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        raise SystemExit(f"jarvo-ekran: przechwytywanie przekroczyło limit czasu ({int(timeout)} s)") from None
+    finally:
+        stop_event.set()
+        if watek is not None:
+            watek.join(timeout=2.0)
+        ap = akcja_proc[0]
+        if ap is not None:
+            try:
+                if ap.poll() is None:
+                    ap.wait(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                ap.terminate()
+                try:
+                    ap.wait(timeout=3.0)
+                except subprocess.TimeoutExpired:
+                    ap.kill()
+                    ap.wait(timeout=2.0)
+            if ap.stderr is not None:
+                try:
+                    ap.stderr.close()
+                except OSError:
+                    pass
+
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+
+
+def _konwertuj_mov_do_mp4(zrodlo: Path, cel: Path, timeout: float) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise SystemExit(
+            "jarvo-ekran: brak lokalnego ffmpeg do konwersji .mov na .mp4; zapisz jako .mov albo doinstaluj ffmpeg"
+        )
+    cmd = [
+        *_nice(), ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+        "-i", str(zrodlo),
+        "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-threads", "2",
+        str(cel),
+    ]
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=timeout, **_kw_procesu())
+    if r.returncode != 0 or not cel.is_file() or cel.stat().st_size == 0:
+        err = (r.stderr or r.stdout or "").strip()[-300:]
+        raise SystemExit(f"jarvo-ekran: konwersja .mov na .mp4 nie powiodła się (kod {r.returncode}): {err}")
+
+
+def _zapisz_lokalnie_macos(cel: Path, czas: int, timeout: float, w_trakcie: str | None, opoznienie: float) -> None:
+    sc = shutil.which("screencapture")
+    if not sc:
+        raise SystemExit("jarvo-ekran: brak polecenia screencapture na macOS")
+    konwersja = czas > 0 and cel.suffix.lower() == ".mp4"
+    roboczy = cel.with_suffix(".tmp.mov") if konwersja else cel
+    cmd = [sc, "-x", "-V", str(czas), str(roboczy)] if czas > 0 else [sc, "-x", str(roboczy)]
+    try:
+        r = _wykonaj_z_akcja(cmd, timeout=timeout, w_trakcie=w_trakcie, opoznienie=opoznienie)
+        if r.returncode != 0 or not roboczy.is_file() or roboczy.stat().st_size == 0:
+            err = (r.stderr or r.stdout or "").strip()[-300:]
+            raise SystemExit(f"jarvo-ekran: screencapture nie powiódł się (kod {r.returncode}): {err}")
+        if konwersja:
+            _konwertuj_mov_do_mp4(roboczy, cel, timeout=max(60.0, timeout))
+    finally:
+        if konwersja:
+            roboczy.unlink(missing_ok=True)
+
+
+def _zapisz_lokalnie_windows(cel: Path, czas: int, fps: int, timeout: float, w_trakcie: str | None,
+                             opoznienie: float) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise SystemExit("jarvo-ekran: brak ffmpeg w PATH (wymagany na Windows do gdigrab)")
+    if czas > 0:
+        cmd = [
+            ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "gdigrab", "-framerate", str(fps), "-draw_mouse", "1", "-i", "desktop",
+            "-t", str(czas),
+            "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-threads", "2",
+            str(cel),
+        ]
+    else:
+        cmd = [
+            ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "gdigrab", "-i", "desktop", "-frames:v", "1", str(cel),
+        ]
+    r = _wykonaj_z_akcja(cmd, timeout=timeout, w_trakcie=w_trakcie, opoznienie=opoznienie)
+    if r.returncode != 0 or not cel.is_file() or cel.stat().st_size == 0:
+        err = (r.stderr or r.stdout or "").strip()[-300:]
+        raise SystemExit(f"jarvo-ekran: ffmpeg gdigrab nie powiódł się (kod {r.returncode}): {err}")
+
+
+def _polecenie_zrzutu_linux(cel: Path, display: str) -> list[str]:
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg:
+        return [
+            ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "x11grab", "-i", display, "-frames:v", "1", str(cel),
+        ]
+    for prog, args in (
+        ("scrot", ["-o", str(cel)]),
+        ("import", ["-window", "root", str(cel)]),
+        ("gnome-screenshot", ["-f", str(cel)]),
+        ("grim", [str(cel)]),
+    ):
+        sciezka = shutil.which(prog)
+        if sciezka:
+            return [sciezka, *args]
+    raise SystemExit("jarvo-ekran: brak narzędzia do zrzutu ekranu na Linuksie (ffmpeg, scrot, import, gnome-screenshot, grim)")
+
+
+def _zapisz_lokalnie_linux(cel: Path, czas: int, display: str | None, fps: int, timeout: float,
+                           w_trakcie: str | None, opoznienie: float) -> None:
+    disp = _wykryj_display(display)
+    env = dict(os.environ)
+    env["DISPLAY"] = disp
+    if czas > 0:
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            raise SystemExit("jarvo-ekran: brak ffmpeg w PATH (wymagany do nagrania ekranu na Linuksie)")
+        cmd = [
+            *_nice(), ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "x11grab", "-framerate", str(fps), "-draw_mouse", "1", "-i", disp,
+            "-t", str(czas),
+            "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-threads", "2",
+            str(cel),
+        ]
+    else:
+        cmd = _polecenie_zrzutu_linux(cel, disp)
+    r = _wykonaj_z_akcja(cmd, timeout=timeout, env=env, w_trakcie=w_trakcie, opoznienie=opoznienie)
+    if r.returncode != 0 or not cel.is_file() or cel.stat().st_size == 0:
+        err = (r.stderr or r.stdout or "").strip()[-300:]
+        raise SystemExit(f"jarvo-ekran: przechwytywanie na Linuksie ({disp}) nie powiodło się (kod {r.returncode}): {err}")
+
+
+def _zdalny_system(ssh: str, host: str) -> str:
+    try:
+        r = subprocess.run(
+            [ssh, *SSH_OPCJE, host, "uname -s"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=25, **_kw_procesu(),
+        )
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"jarvo-ekran: połączenie SSH z {host} przekroczyło limit czasu") from None
+    except OSError as e:
+        raise SystemExit(f"jarvo-ekran: nie uruchomiłem ssh: {e.strerror or e}") from None
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or "").strip()[-300:]
+        raise SystemExit(f"jarvo-ekran: SSH do {host} nie wyszedł (kod {r.returncode}): {err}")
+    wynik = (r.stdout or "").strip().splitlines()
+    os_name = (wynik[-1].strip().lower() if wynik else "")
+    if os_name == "darwin":
+        return "darwin"
+    if os_name == "linux":
+        return "linux"
+    raise SystemExit(f"jarvo-ekran: nieobsługiwany system na zdalnym hoście {host}: {os_name or 'nieznany'}")
+
+
+def _zapisz_zdalnie(
+    host: str,
+    cel: Path | None,
+    czas: int,
+    display: str | None,
+    fps: int,
+    timeout: float,
+    w_trakcie: str | None,
+    opoznienie: float,
+) -> Path:
+    ssh = shutil.which("ssh")
+    scp = shutil.which("scp")
+    if not ssh or not scp:
+        raise SystemExit("jarvo-ekran: brak ssh albo scp w PATH")
+    zdalny_os = _zdalny_system(ssh, host)
+    docelowy = cel if cel is not None else _domyslna_sciezka(czas, zdalny_os)
+    _sprawdz_sciezke(docelowy, czas)
+    docelowy.parent.mkdir(parents=True, exist_ok=True)
+
+    token = f"{os.getpid()}-{secrets.token_hex(4)}"
+    if czas <= 0:
+        zdalny_ext = ".png"
+    elif zdalny_os == "darwin":
+        zdalny_ext = ".mov"
+    else:
+        zdalny_ext = docelowy.suffix.lower()
+    zdalny_plik = f"/tmp/jarvo-ekran-{token}{zdalny_ext}"
+
+    if zdalny_os == "darwin":
+        if czas > 0:
+            zdalne_cmd = f"screencapture -x -V {czas} {shlex.quote(zdalny_plik)}"
+        else:
+            zdalne_cmd = f"screencapture -x {shlex.quote(zdalny_plik)}"
+    else:
+        disp_expr = shlex.quote(display.strip()) if display and display.strip() else '"${DISPLAY:-:0}"'
+        qp = shlex.quote(zdalny_plik)
+        if czas > 0:
+            zdalne_cmd = (
+                f"D={disp_expr}; DISPLAY=\"$D\" nice -n 15 ffmpeg -hide_banner -loglevel error -y "
+                f"-f x11grab -framerate {fps} -draw_mouse 1 -i \"$D\" -t {czas} "
+                f"-vf crop=trunc(iw/2)*2:trunc(ih/2)*2 -c:v libx264 -preset ultrafast -crf 28 "
+                f"-pix_fmt yuv420p -movflags +faststart -threads 2 {qp}"
+            )
+        else:
+            zdalne_cmd = (
+                f"D={disp_expr}; DISPLAY=\"$D\" sh -c "
+                f"'if command -v ffmpeg >/dev/null 2>&1; then "
+                f"ffmpeg -hide_banner -loglevel error -y -f x11grab -i \"$DISPLAY\" -frames:v 1 {qp}; "
+                f"elif command -v scrot >/dev/null 2>&1; then scrot -o {qp}; "
+                f"elif command -v import >/dev/null 2>&1; then import -window root {qp}; "
+                f"else echo brak ffmpeg/scrot/import >&2; exit 1; fi'"
+            )
+
+    konwersja = zdalny_os == "darwin" and czas > 0 and docelowy.suffix.lower() == ".mp4"
+    lokalny_cel = docelowy.with_suffix(".tmp.mov") if konwersja else docelowy
+    try:
+        r = _wykonaj_z_akcja(
+            [ssh, *SSH_OPCJE, host, zdalne_cmd],
+            timeout=timeout,
+            w_trakcie=w_trakcie,
+            opoznienie=opoznienie,
+        )
+        if r.returncode != 0:
+            err = (r.stderr or r.stdout or "").strip()[-300:]
+            raise SystemExit(f"jarvo-ekran: przechwytywanie na {host} nie powiodło się (kod {r.returncode}): {err}")
+        r_scp = subprocess.run(
+            [scp, *SSH_OPCJE, f"{host}:{zdalny_plik}", str(lokalny_cel)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=max(60.0, timeout), **_kw_procesu(),
+        )
+        if r_scp.returncode != 0 or not lokalny_cel.is_file() or lokalny_cel.stat().st_size == 0:
+            err = (r_scp.stderr or r_scp.stdout or "").strip()[-300:]
+            raise SystemExit(f"jarvo-ekran: scp z {host} nie powiódł się (kod {r_scp.returncode}): {err}")
+        if konwersja:
+            _konwertuj_mov_do_mp4(lokalny_cel, docelowy, timeout=max(60.0, timeout))
+    finally:
+        if konwersja:
+            lokalny_cel.unlink(missing_ok=True)
+        try:
+            subprocess.run(
+                [ssh, *SSH_OPCJE, host, f"rm -f {shlex.quote(zdalny_plik)}"],
+                capture_output=True, timeout=15, **_kw_procesu(),
+            )
+        except Exception:
+            pass
+    return docelowy
+
+
+def _biezacy_system() -> str:
+    if os.name == "nt":
+        return "windows"
+    if sys.platform == "darwin":
+        return "darwin"
+    return "linux"
+
+
+def main(argv: list[str]) -> int:
+    wyjscie_utf8()
+    ap = argparse.ArgumentParser(
+        prog="jarvo-ekran",
+        description="Zrzut albo nagranie N sekund ekranu tego komputera albo zdalnego po SSH.",
+    )
+    ap.add_argument("-o", "--wyjscie", type=Path, help="plik wynikowy (.png dla zrzutu, .mp4 albo .mov dla nagrania)")
+    ap.add_argument("-d", "--czas", type=int, default=0,
+                    help="czas nagrania w sekundach (0 albo brak = zrzut PNG, 1..300 = nagranie)")
+    ap.add_argument("--ssh", metavar="HOST", help="zdalny host SSH (np. jaro@100.82.234.54)")
+    ap.add_argument("--display", help="ekran X11 dla Linuksa (domyślnie $DISPLAY albo :0)")
+    ap.add_argument("--w-trakcie", metavar="POLECENIE",
+                    help="polecenie uruchamiane lokalnie równolegle w trakcie nagrania")
+    ap.add_argument("--opoznienie", type=float, default=DOMYSLNE_OPOZNIENIE_S,
+                    help="opóźnienie przed --w-trakcie w sekundach (domyślnie 0.5)")
+    ap.add_argument("--fps", type=int, default=DOMYSLNE_FPS, help="klatki na sekundę dla ffmpeg (domyślnie 15)")
+    ap.add_argument("--timeout", type=int, default=0, help="limit czasu w sekundach (domyślnie max(60, czas + 60))")
+    a = ap.parse_args(argv)
+
+    if a.czas < 0 or a.czas > MAKS_CZAS_S:
+        ap.error(f"--czas musi być między 0 a {MAKS_CZAS_S} s")
+    if a.fps <= 0 or a.fps > 60:
+        ap.error("--fps musi być między 1 a 60")
+    if a.opoznienie < 0:
+        ap.error("--opoznienie nie może być ujemne")
+    timeout = float(a.timeout if a.timeout > 0 else max(60, a.czas + 60))
+
+    cel = a.wyjscie.expanduser() if a.wyjscie is not None else None
+    if a.ssh:
+        wynik = _zapisz_zdalnie(
+            a.ssh.strip(), cel, a.czas, a.display, a.fps, timeout, a.w_trakcie, a.opoznienie,
+        )
+    else:
+        sys_lok = _biezacy_system()
+        wynik = cel if cel is not None else _domyslna_sciezka(a.czas, sys_lok)
+        _sprawdz_sciezke(wynik, a.czas)
+        wynik.parent.mkdir(parents=True, exist_ok=True)
+        if sys_lok == "darwin":
+            _zapisz_lokalnie_macos(wynik, a.czas, timeout, a.w_trakcie, a.opoznienie)
+        elif sys_lok == "windows":
+            _zapisz_lokalnie_windows(wynik, a.czas, a.fps, timeout, a.w_trakcie, a.opoznienie)
+        else:
+            _zapisz_lokalnie_linux(wynik, a.czas, a.display, a.fps, timeout, a.w_trakcie, a.opoznienie)
+
+    pelna = wynik.resolve()
+    if not pelna.is_file() or pelna.stat().st_size == 0:
+        raise SystemExit(f"jarvo-ekran: plik wynikowy jest pusty albo nie powstał ({pelna})")
+    print(f"MEDIA:{pelna}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

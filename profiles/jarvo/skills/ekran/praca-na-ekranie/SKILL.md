@@ -144,7 +144,8 @@ Każdy z tych punktów to wynik do poprawki, nie „prawie gotowe”:
   ponowień.
 
 ## Nagrywanie (film z pracy na ekranie)
-Gdy właściciel prosi o nagranie procesu, nagrywasz tylko skryptem (JSON na wyjściu):
+Nagranie albo zrzut ekranu dowolnego komputera floty albo właściciela (lokalnie albo po SSH, bez otwierania przeglądarek i OCR) robisz jednym poleceniem `jarvo-ekran [--ssh <host>] [--czas N] [--w-trakcie "<polecenie>"] -o <plik>` i oddajesz linię `MEDIA:<ścieżka>` z jego wyjścia.
+Gdy właściciel prosi o nagranie wielokrokowego procesu w Komputerze Jarva z cięciami tylko z udanych kroków, używasz skryptu (JSON na wyjściu):
 `N="$HERMES_HOME/skills/ekran/praca-na-ekranie/scripts/nagraj.py"`.
 1. `python3 "$N" start "<krok>"` tuż przed krokiem, który ma się udać; `python3 "$N" stop` zaraz po jego
    potwierdzeniu (paragon). Krok, który nie wyszedł: `stop --nieudany`. Segment trwa najwyżej 75 s.

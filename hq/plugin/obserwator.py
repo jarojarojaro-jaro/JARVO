@@ -40,6 +40,7 @@ DZIERZAWY_S = 10.0
 PO_PRACY_CISZA_S = 30.0
 PODAGENCI_S = 15.0
 PODAGENCI_OKNO_S = 86400.0
+BUDZENIA_KANBANA_META = "kanban_budzenie_kursory"
 DELEGACJA = re.compile(r"deleg_[0-9a-f]{6,32}")
 KONCOWE_PODAGENTA = {"completed", "failed", "error", "interrupted", "cancelled", "timeout", "stopped"}
 KONIEC_W_DZIENNIKU = re.compile(r"^\S+ final\s*\|\s*(?:end )?status=(\w+)", re.M)
@@ -227,6 +228,7 @@ class Obserwator:
         self.bledy = 0
         self._podagenci_at = 0.0
         self._obudzone: set[str] = set()
+        self._budzenia_syg: tuple | None = None
 
     # ------------------------------------------------------------------------------------------- pętla
     async def petla(self) -> None:
@@ -251,6 +253,7 @@ class Obserwator:
                 self._syg_plikow[nazwa] = s
                 self.hub.nadaj(typ, self.stan_aktualizacji() if nazwa == "aktualizacja" else {})
         await self._praca_floty(teraz, bool(zmienione_profile))
+        await self._budzenia_kanbana(teraz)
         await self._podagenci(teraz)
         if teraz - self._przypinanie_at >= PRZYPINANIE_S and (self._porzadki is None or self._porzadki.done()):
             # osobne zadanie (najwyżej jedno naraz): wolna brama (do 15 s na wywołanie) nie zatrzymuje patrzenia na pliki
@@ -266,6 +269,70 @@ class Obserwator:
         except Exception as exc:
             self.bledy += 1
             self.log(f"jarvo-hq: obserwator, przypinanie i sprzątanie: {type(exc).__name__}")
+
+    # ------------------------------------------------------------------------------------------- budzenia kanbana
+    def _wczytaj_kursory_kanbana(self) -> dict[str, int]:
+        try:
+            surowe = json.loads(self.db.meta(BUDZENIA_KANBANA_META) or "{}")
+        except ValueError:
+            return {}
+        if not isinstance(surowe, dict):
+            return {}
+        return {str(k): int(v) for k, v in surowe.items() if isinstance(v, int) and not isinstance(v, bool)}
+
+    def _rozstrzygnij_sesje_budzenia(self, agent: str, chat_id: str) -> tuple[str, str, str] | None:
+        """(watek_id, agent, rola) dla sesji `api_server` z `kanban_notify_subs`, albo None."""
+        if agent:
+            para = self.db.watek_sesji(agent, chat_id)
+            if para is not None:
+                return para[0], agent, para[1]
+        for s in self.db.sesje_czlonkow():
+            if s.get("sesja_id") == chat_id and s.get("watek_id"):
+                return str(s["watek_id"]), str(s["agent"]), str(s.get("rola") or "rozmowa")
+        return None
+
+    async def _budzenia_kanbana(self, _teraz: float) -> None:
+        """12.12: zdarzenia kanbana subskrybowane przez sesje `api_server` rozmów panelu idą przez panel HQ jako jego
+        przebieg (wybrany model rozmowy, widoczny z przyciskiem Stop, pierwszeństwo wiadomości właściciela, Reactor)."""
+        if self.budzenia is None or not hasattr(self.budzenia, "zbierz_budzenia"):
+            return
+        s = _syg(self.pliki["kanban"])
+        if s == self._budzenia_syg:
+            return
+        self._budzenia_syg = s
+        if not any(s):
+            return
+        kursory = self._wczytaj_kursory_kanbana()
+        do_budzenia = await asyncio.to_thread(self.budzenia.zbierz_budzenia, self.pliki["kanban"], kursory)
+        if not do_budzenia:
+            return
+        zmiana = False
+        for b in do_budzenia:
+            cel = self._rozstrzygnij_sesje_budzenia(b.get("agent") or "", b.get("chat_id") or "")
+            if cel is None:
+                continue
+            wid, agent, rola = cel
+            watek = self.db.watek(wid)
+            kursory[b["klucz"]] = int(b["kursor"])
+            zmiana = True
+            if watek is None or watek.get("usuniety_at"):
+                continue
+            self.db.ustaw_meta(BUDZENIA_KANBANA_META, json.dumps(kursory, sort_keys=True))
+            zmiana = False
+            self.rejestr.zlec(
+                watek_id=wid,
+                wpis_id=None,
+                agent=agent,
+                rola=rola,
+                zrodlo="system",
+                lancuch_id=f"kanban:{b['board']}:{b['task_id']}:{b['kursor']}",
+                lancuch_zrodlo="budzenie",
+                prosba=b["tekst"],
+                tekst=b["tekst"],
+            )
+            self.log(f"jarvo-hq: budzenie kanbana {b['task_id']} ({','.join(b['zdarzenia'])}) → {agent} w {wid}")
+        if zmiana:
+            self.db.ustaw_meta(BUDZENIA_KANBANA_META, json.dumps(kursory, sort_keys=True))
 
     # ------------------------------------------------------------------------------------------- podagenci w tle
     async def _podagenci(self, teraz: float) -> None:

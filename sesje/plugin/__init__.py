@@ -430,9 +430,66 @@ async def hak_bramy(event: Any = None, gateway: Any = None, **kw) -> Optional[di
     return await przechwyc(event=event, gateway=gateway, **kw)
 
 
+ZNACZNIK_BUDZEN = "_jarvo_panel_budzenia"
+
+
+def sesja_panelu_kanbana(platform: Any, sub: Any, dane: Optional[Path] = None) -> bool:
+    """Czy subskrypcja kanbana należy do rozmowy panelu HQ (api_server): takie budzenia prowadzi panel HQ jako swój
+    przebieg (wybrany model rozmowy, Stop, pierwszeństwo właściciela, Reactor), a nie brama Hermesa."""
+    if str(getattr(platform, "value", platform) or "").lower() != "api_server":
+        return False
+    if os.environ.get("JARVO_PANEL_BUDZENIA", "").strip().lower() in ("0", "false", "no", "off"):
+        return False
+    chat_id = str((sub or {}).get("chat_id") or "").strip() if isinstance(sub, dict) else ""
+    if not chat_id:
+        return False
+    if chat_id.startswith("jarvo_"):
+        return True
+    korzen = dane or _dane()
+    db = (korzen / "jarvo" / "state" / "rozmowy.db") if korzen else None
+    if not db or not db.is_file():
+        return False
+    import sqlite3
+    try:
+        conn = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=1.0)
+        try:
+            return bool(conn.execute("SELECT 1 FROM sesje WHERE sesja_id = ? LIMIT 1", (chat_id,)).fetchone())
+        finally:
+            conn.close()
+    except Exception:
+        return False
+
+
+def wycisz_budzenia_panelu(modul: Any = None) -> bool:
+    """Instalacja natywna (checkout Hermesa bez łatek plików, S12): przy starcie bramy owija
+    `gateway.kanban_watchers_notifier._adapter_for_subscription`, żeby brama nie uruchamiała samodzielnych tur
+    api_server dla rozmów panelu (robi to panel HQ). Zwraca True, gdy nałożono owinięcie (idempotentne)."""
+    if modul is None:
+        try:
+            from gateway import kanban_watchers_notifier as modul
+        except Exception:
+            return False
+    oryg = getattr(modul, "_adapter_for_subscription", None)
+    if not callable(oryg) or getattr(oryg, ZNACZNIK_BUDZEN, False):
+        return False
+    if hasattr(modul, "_jarvo_sesja_panelu"):
+        return False
+
+    def _owiniety(runner: Any, platform: Any, sub: dict, owner_profile: Optional[str]) -> Any:
+        if sesja_panelu_kanbana(platform, sub):
+            return None
+        return oryg(runner, platform, sub, owner_profile)
+
+    setattr(_owiniety, ZNACZNIK_BUDZEN, True)
+    modul._adapter_for_subscription = _owiniety
+    return True
+
+
 def register(ctx) -> None:
     """Zwykła wtyczka hosta bramy: hak rejestrowany przy starcie bramy (stan-jarva sprawdza ten wpis w gateway.log)."""
     ctx.register_hook("pre_gateway_dispatch", hak_bramy)
+    if wycisz_budzenia_panelu():
+        logger.info("jarvo-sesje: budzenia kanbana sesji panelu (api_server) oddane panelowi HQ")
     try:                                      # zakres menedżera wtyczek: host (<dane>) albo profil (ładowany przy 1. wiadomości)
         from hermes_constants import get_hermes_home
         gdzie = Path(get_hermes_home()).name

@@ -290,6 +290,11 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
                     biezacy = nasz
                     if nasz.get("aktywny") and od_ponownie is None:
                         od_ponownie = idx
+                    if budzenia and nasz.get("zrodlo") == "system":
+                        b = budzenia.parsuj(tresc)
+                        if b:
+                            out.append(_pozycja(id=f"b:{agent}:{m['klucz']}", rodzaj="budzenie", **wspolne(m, idx),
+                                                tekst=tresc, budzenie=b))
                     continue
                 biezacy = None
                 b = budzenia.parsuj(tresc) if budzenia else None

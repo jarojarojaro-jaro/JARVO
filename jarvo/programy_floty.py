@@ -11,7 +11,7 @@ i `jarvo-tts.exe` (tts.providers.matcha.command). Ten moduł to wspólne wejści
   POSIX    bin-floty dostaje kopię tego pliku (jarvo_programy_floty.py) i krótkie skrypty sh, które wołają go
            Pythonem venvu narzędzi (python3 i tesseract to samo `exec` do programu).
 
-jarvo-tts, jarvo-stt, jarvo-klucz i jarvo-model uruchamiają skrypt `<app>/infra/bin/<nazwa>` aktywnej wersji Jarva
+jarvo-tts, jarvo-stt, jarvo-klucz, jarvo-model i jarvo-ekran uruchamiają skrypt `<app>/infra/bin/<nazwa>` aktywnej wersji Jarva
 (`<program>/current.json`) w tym samym procesie (runpy), więc lektor i rozpoznawanie mowy idą za aktualizacją bez
 nowych programów. python3 (Windows) to Python venvu narzędzi z tymi samymi argumentami; tesseract to program
 z instalacji pixi (`<stan>/narzedzia.json`, wpis tesseract, pole program). Uruchomione poza procesami Jarva (np.
@@ -30,7 +30,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-SKRYPTY = ("jarvo-tts", "jarvo-stt", "jarvo-klucz", "jarvo-model")       # skrypty z infra/bin aktywnej wersji
+SKRYPTY = ("jarvo-tts", "jarvo-stt", "jarvo-klucz", "jarvo-model", "jarvo-ekran")  # skrypty z infra/bin aktywnej wersji
 PROGRAMY = ("python3", "tesseract")                        # programy z instalacji wołane z tymi samymi argumentami
 POZIOMY = 5                                                # tyle katalogów w górę szukamy current.json
 # lekka instalacja (JARVO_LEKKA=1, docs/INSTALER.md): część, bez której program nie ruszy, i dodatek `jarvo dodatki`,
@@ -205,6 +205,10 @@ def jarvo_model() -> int:
     return uruchom("jarvo-model")
 
 
+def jarvo_ekran() -> int:
+    return uruchom("jarvo-ekran")
+
+
 def python3() -> int:
     return uruchom("python3")
 
@@ -216,9 +220,11 @@ def tesseract() -> int:
 # punkty wejścia koła → funkcje; program w bin-floty → punkt wejścia (uv odrzuca nazwę `python3`: „Scripts must not
 # use the reserved name”, a w Scripts venvu narzędzi, który jest w PATH floty, nie chcemy drugiego python3 i tesseract)
 PUNKTY_WEJSCIA = {"jarvo-tts": "jarvo_tts", "jarvo-stt": "jarvo_stt", "jarvo-klucz": "jarvo_klucz",
-                  "jarvo-model": "jarvo_model", "jarvo-python3": "python3", "jarvo-tesseract": "tesseract"}
+                  "jarvo-model": "jarvo_model", "jarvo-ekran": "jarvo_ekran",
+                  "jarvo-python3": "python3", "jarvo-tesseract": "tesseract"}
 WEJSCIE_PROGRAMU = {"python3": "jarvo-python3", "tesseract": "jarvo-tesseract", "jarvo-tts": "jarvo-tts",
-                    "jarvo-stt": "jarvo-stt", "jarvo-klucz": "jarvo-klucz", "jarvo-model": "jarvo-model"}
+                    "jarvo-stt": "jarvo-stt", "jarvo-klucz": "jarvo-klucz", "jarvo-model": "jarvo-model",
+                    "jarvo-ekran": "jarvo-ekran"}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -6,7 +6,7 @@ tts.providers.matcha.command z jarvo-tts; na Windows z .exe). Zawartość:
 
   python3                 Python venvu narzędzi (@@PY@@ skilli to ten sam interpreter): agent i skille wołają python3
   jarvo-tts, jarvo-stt,   skrypty `<app>/infra/bin` aktywnej wersji, uruchamiane Pythonem venvu narzędzi
-  jarvo-klucz, jarvo-model
+  jarvo-klucz, jarvo-model, jarvo-ekran
   tesseract               Tesseract z pixi (bez całego katalogu Library/bin conda w PATH: openssl, kinit, zstd…)
 
 Windows: CreateProcess nie uruchomi skryptu z shebangiem, a .cmd idzie przez cmd.exe (cytowanie argumentów), więc
@@ -40,7 +40,7 @@ WERSJA_KOLA = "1.0"
 ZRODLO = Path(__file__).with_name("programy_floty.py")
 ZNACZNIK = ".jarvo-programy-floty.json"          # w venvie narzędzi: suma zainstalowanego koła
 ZNACZNIK_SH = "# Jarvo: program floty (jarvo/bin_floty.py). Instalator nadpisuje ten plik."
-SKRYPTY = ("jarvo-tts", "jarvo-stt", "jarvo-klucz", "jarvo-model")
+SKRYPTY = ("jarvo-tts", "jarvo-stt", "jarvo-klucz", "jarvo-model", "jarvo-ekran")
 NA_ZYWO = ("python3", *SKRYPTY)                  # zawsze; tesseract tylko z instalacją pixi
 WSZYSTKIE = (*NA_ZYWO, "tesseract")
 _DATA_ZIP = (1980, 1, 1, 0, 0, 0)
@@ -68,7 +68,7 @@ def zbuduj_kolo() -> tuple[str, bytes]:
     pliki = {
         f"{MODUL}.py": _zrodlo(),
         f"{dist}/METADATA": (f"Metadata-Version: 2.1\nName: {MODUL}\nVersion: {WERSJA_KOLA}\n"
-                             "Summary: Programy floty Jarva (python3, jarvo-tts, jarvo-stt, jarvo-klucz, jarvo-model, tesseract)\n"
+                             "Summary: Programy floty Jarva (python3, jarvo-tts, jarvo-stt, jarvo-klucz, jarvo-model, jarvo-ekran, tesseract)\n"
                              ).encode(),
         f"{dist}/WHEEL": b"Wheel-Version: 1.0\nGenerator: jarvo\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
         f"{dist}/entry_points.txt": f"[console_scripts]\n{punkty}".encode(),

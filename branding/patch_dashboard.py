@@ -448,6 +448,62 @@ def patch_klucz(basic: Path) -> None:
               1, "logowanie: klucz jednorazowy zamiast hasła", gotowe=r"if _jarvo_klucz\(password\)")
 
 
+# Budzenia kanbana w sesjach panelu api_server (12.12): Hermes nie zaczyna samodzielnej tury w sesji rozmowy panelu
+# (omijała wybór modelu, tabelę przebiegi, przycisk Stop, pierwszeństwo właściciela i Reactora); zamiast niego
+# budzenie podejmuje panel HQ (hq/plugin/obserwator.py) jako zwykły przebieg rozmowy. Telegram i inne kanały bez zmian.
+KANBAN_PANEL_FUNKCJA = '''
+
+def _jarvo_sesja_panelu(platform: Any, sub: dict) -> bool:
+    """Jarvo: subskrypcje api_server rozmów panelu obsługuje panel HQ (branding/patch_dashboard.py)."""
+    import os as _os
+    import sqlite3 as _sqlite3
+    if str(getattr(platform, "value", platform) or "").lower() != "api_server":
+        return False
+    if _os.environ.get("JARVO_PANEL_BUDZENIA", "").strip().lower() in ("0", "false", "no", "off"):
+        return False
+    chat_id = str((sub or {}).get("chat_id") or "").strip()
+    if not chat_id:
+        return False
+    if chat_id.startswith("jarvo_"):
+        return True
+    home = _os.environ.get("HERMES_HOME") or ""
+    if not home:
+        return False
+    p = Path(home)
+    dane = p.parent.parent if p.parent.name == "profiles" else p
+    db = dane / "jarvo" / "state" / "rozmowy.db"
+    if not db.is_file():
+        return False
+    try:
+        conn = _sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=1.0)
+        try:
+            row = conn.execute("SELECT 1 FROM sesje WHERE sesja_id = ? LIMIT 1", (chat_id,)).fetchone()
+            return bool(row)
+        finally:
+            conn.close()
+    except Exception:
+        return False
+
+
+def _adapter_for_subscription('''
+
+
+def patch_kanban_budzenia(notifier: Path) -> None:
+    """Ścisła łatka bramy Hermesa: budzenia kanbana sesji api_server panelu przejmuje panel HQ (nie brama)."""
+    tekst = notifier.read_text(encoding="utf-8")
+    if "def _jarvo_sesja_panelu(" in tekst and "if _jarvo_sesja_panelu(platform, sub):" in tekst:
+        print("  · kanban: budzenia panelu przez HQ (już jest)")
+        return
+    sub_exact([notifier], r"\n\ndef _adapter_for_subscription\(", lambda m: KANBAN_PANEL_FUNKCJA, 1,
+              "kanban: wykrywanie sesji panelu", gotowe=r"def _jarvo_sesja_panelu\(")
+    sub_exact([notifier],
+              r"(def _adapter_for_subscription\(runner: Any, platform: Any, sub: dict, owner_profile: Optional\[str\]\) -> Any:\n"
+              r'    """[^"]*"""\n)',
+              lambda m: (m.group(1) + "    if _jarvo_sesja_panelu(platform, sub):   # Jarvo: budzenie prowadzi panel HQ\n"
+                         "        return None\n"),
+              1, "kanban: pominięcie budzeń api_server panelu w bramie", gotowe=r"if _jarvo_sesja_panelu\(platform, sub\):")
+
+
 def _argumenty(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(prog="patch_dashboard.py", description="Branding Jarvo w dashboardzie Hermesa.")
     ap.add_argument("brand", help="katalog brandingu (favicon, powloka.json, powloka.js, i18n/pl.json)")
@@ -510,6 +566,9 @@ def main(argv: list[str]) -> int:
         if not basic.is_file():
             stop(f"brak dostawcy logowania {basic} (klucz jednorazowy)")
         patch_klucz(basic)
+    notifier = HERMES / "gateway" / "kanban_watchers_notifier.py"
+    if notifier.is_file():
+        patch_kanban_budzenia(notifier)
     bust_cache(WEB / "assets", WEB / "index.html")
     return 0
 

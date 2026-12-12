@@ -99,6 +99,14 @@ def test_soul_ma_zasade_22_jarvo_model(built):
         assert "jarvo-model -m <model>" in soul and "jarvo-model --lista" in soul, a.name
 
 
+def test_soul_ma_zasade_23_jarvo_ekran(built):
+    """Zasada 23 kontraktu zlecenia (`jarvo-ekran`) trafia po buildzie do SOUL.md każdego aktywnego agenta."""
+    fleet, out = built
+    for a in fleet.active():
+        soul = (out / a.name / "SOUL.md").read_text(encoding="utf-8")
+        assert "jarvo-ekran" in soul and "MEDIA:<ścieżka>" in soul, a.name
+
+
 def test_soul_skladany_z_postaci_i_zasad(built):
     """19.11: SOUL.md w repo to sama postać, ZASADY.md to zasady pracy; Hermes czyta jeden SOUL.md, więc build
     skleja oba (postać pierwsza, protokół z zasad), a w profilu nie zostaje osobny ZASADY.md."""

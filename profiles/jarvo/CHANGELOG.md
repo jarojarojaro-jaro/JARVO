@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Budzenie agenta po zmianie zadania (kanban) idzie przez panel jako jego praca (widoczna z przyciskiem Stop i aktywnym Reactorem), używa modelu wybranego w tej rozmowie (np. lokalnego Qwena), a wiadomość właściciela ma przed nim pierwszeństwo.
+- Nagranie albo zrzut ekranu dowolnego komputera floty albo właściciela (lokalnie lub po SSH, także z akcją w trakcie) działa jednym poleceniem `jarvo-ekran` i oddaje plik linią `MEDIA:<ścieżka>`.
 - Model lokalny na serwerze z GPU: panel pokazuje jego prawdziwe okno (np. 450 tys. zamiast 131 tys.) i sam wybiera pełnego Jarva, gdy model czyta szybko, bez komunikatu „nie znam rozmiaru”.
 - Model dodany do Twojego serwera lokalnego (np. nowy Qwen u Kernela) widać na liście modeli w panelu od razu, bez czekania godziny, także w rozmowach z Operatorem i Kernelem.
 - Każdy agent może zapytać inny model z Twoich kont (np. GPT 6.3 Astra z ChatGPT) poleceniem `jarvo-model`, bez zmiany własnego modelu; „niech Astra wymyśli, a ty zrób” działa od razu.
