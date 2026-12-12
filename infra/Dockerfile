@@ -16,7 +16,7 @@
 ARG HERMES_IMAGE=nousresearch/hermes-agent:v2026.9.24@sha256:fca358f12efd65bfaaca05884166f15c0e2788375ca30d77061ac1ebc96452b7
 # Lightpanda (AGPL-3.0, niezmodyfikowana binarka): przeglądarka headless dla narzędzi browser_* agentów.
 # Wersja przypięta digestem i przejrzana przed dodaniem (docs/SOURCES.md, „Przegląd przed dodaniem”).
-ARG LIGHTPANDA_IMAGE=lightpanda/browser:1.0.7@sha256:7572ed0f6b9e40082bccdc9b7a5d70958f2fb4ab84741419271e1d45919fbc28
+ARG LIGHTPANDA_IMAGE=lightpanda/browser:1.0.8@sha256:a47a0e3695c09c692db41b5c2e269b61db30480e4b8ffd75f9cd6876101e44d1
 
 FROM ${LIGHTPANDA_IMAGE} AS lightpanda
 

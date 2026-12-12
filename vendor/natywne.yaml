@@ -8,7 +8,7 @@
 #
 # platformy: windows-x64, windows-arm64, macos-arm64, linux-x64, linux-arm64 (macOS Intel nie jest wspierany, I06).
 #   Windows arm64 bierze pliki x64 w emulacji (tylko Windows 11, I27), gdy nie ma natywnych albo brakuje im funkcji.
-#   macOS: minimum 15. pandoc 3.12.1 i qpdf 12.4.3 mają w LC_BUILD_VERSION minos 15.0, Lightpanda 1.0.7 minos 15.8.2
+#   macOS: minimum 15. pandoc 3.12.1 i qpdf 12.4.3 mają w LC_BUILD_VERSION minos 15.0, Lightpanda 1.0.8 minos 15.8.3
 #   (pandoc 3.14 i Lightpanda: uruchomienie na macOS 15 sprawdza natywnie.yml).
 # pliki.<platforma>: url (https), sha256, rozmiar (B), format (zip | tar.gz | tar.xz | tar.bz2 | plik),
 #   usun_poziom (ile katalogów zdjąć z początku ścieżek w archiwum), bin (katalogi do PATH procesów Jarva,
@@ -47,40 +47,40 @@ hermes:
 narzedzia:
   uv:
     zrodlo: uv
-    wersja: "0.13.13"
+    wersja: "0.13.14"
     licencja: Apache-2.0 OR MIT
     rola: "instalator Pythona i paczek (uv sync --locked Hermesa, venvy Jarva z --require-hashes)"
     pliki:
       windows-x64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip
-        sha256: b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a
-        rozmiar: 15732878
+        url: https://github.com/astral-sh/uv/releases/download/0.13.14/uv-x86_64-pc-windows-msvc.zip
+        sha256: 6590eab7ee7abf178b34ac8213e3b9ecff61c79c04a4f84cc381481cd0269113
+        rozmiar: 16057989
         format: zip
         bin: ["."]
       windows-arm64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-pc-windows-msvc.zip
-        sha256: c01879cbb34ff21add63abe9a3ff44ce164eebf630b559b9a0fc3776604a86b9
-        rozmiar: 15906291
+        url: https://github.com/astral-sh/uv/releases/download/0.13.14/uv-aarch64-pc-windows-msvc.zip
+        sha256: 9324c585d3f3def97fb20f5964bb30c10356243dc814c334e2b053e40ce3078f
+        rozmiar: 16186643
         format: zip
         bin: ["."]
       macos-arm64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-apple-darwin.tar.gz
-        sha256: 9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5
-        rozmiar: 14775736
+        url: https://github.com/astral-sh/uv/releases/download/0.13.14/uv-aarch64-apple-darwin.tar.gz
+        sha256: 698daab0890891db80485b6f400c1952b322c651f0a2a0213ce933da91e6a368
+        rozmiar: 14966628
         format: tar.gz
         usun_poziom: 1
         bin: ["."]
       linux-x64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz
-        sha256: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
-        rozmiar: 17316400
+        url: https://github.com/astral-sh/uv/releases/download/0.13.14/uv-x86_64-unknown-linux-gnu.tar.gz
+        sha256: 7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595
+        rozmiar: 17687260
         format: tar.gz
         usun_poziom: 1
         bin: ["."]
       linux-arm64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz
-        sha256: 0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e
-        rozmiar: 16264870
+        url: https://github.com/astral-sh/uv/releases/download/0.13.14/uv-aarch64-unknown-linux-gnu.tar.gz
+        sha256: 491d65a789c851fd4c05d7bcd053086bcfd0c949f4bacf80dff267da2d2b16bc
+        rozmiar: 16578280
         format: tar.gz
         usun_poziom: 1
         bin: ["."]
@@ -368,25 +368,25 @@ narzedzia:
         rozmiar: 1717234
         format: zip
 
-  # Lightpanda 1.0.7: pliki z wydania (Linux = bajt w bajt binarka /usr/bin/lightpanda z obrazu
-  # lightpanda/browser:1.0.7, który przypina infra/Dockerfile; tu bez strip). Telemetria i raporty awarii domyślnie
+  # Lightpanda 1.0.8: pliki z wydania (to samo wydanie co obraz lightpanda/browser:1.0.8, który przypina
+  # infra/Dockerfile; tu bez strip). Telemetria i raporty awarii domyślnie
   # włączone: wyłączają je zmienne niżej. Windows: żadne wydanie nie ma plików, silnik chrome (C06). Binarka ląduje
-  # jako `lightpanda` (nazwa_pliku), bo agent-browser szuka jej w PATH. macOS: LC_BUILD_VERSION minos 15.8.2
+  # jako `lightpanda` (nazwa_pliku), bo agent-browser szuka jej w PATH. macOS: LC_BUILD_VERSION minos 15.8.3
   # (minimum Jarva: macOS 15; start na macOS 15 sprawdza natywnie.yml). Linux: glibc 2.35 (x64) i 2.38 (arm64).
   lightpanda:
     zrodlo: browser
-    wersja: "1.0.7"
+    wersja: "1.0.8"
     licencja: AGPL-3.0
     rola: "przeglądarka headless dla browser_* (agent-browser --engine lightpanda) i lightpanda fetch"
     pliki:
       windows-x64: &lp-brak
-        brak: "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.7)"
+        brak: "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.8)"
         zamiast: "Google Chrome z systemu (silnik chrome agent-browsera, jarvo/chrome.py)"
       windows-arm64: *lp-brak
       macos-arm64:
-        url: https://github.com/lightpanda-io/browser/releases/download/1.0.7/lightpanda-aarch64-macos
-        sha256: 5dd68481f143d373bde21e1d7c567b39e36d962ed8acddf95f6992cfceafbbbc
-        rozmiar: 91824616
+        url: https://github.com/lightpanda-io/browser/releases/download/1.0.8/lightpanda-aarch64-macos
+        sha256: 578eb55965017feace732b29dbdab4071cddaadb2b6c45e38a0b86421044f774
+        rozmiar: 92181976
         format: plik
         nazwa_pliku: lightpanda
         bin: ["."]
@@ -394,17 +394,17 @@ narzedzia:
           LIGHTPANDA_DISABLE_TELEMETRY: "1"
           LIGHTPANDA_DISABLE_CORE_DUMP: "1"
       linux-x64:
-        url: https://github.com/lightpanda-io/browser/releases/download/1.0.7/lightpanda-x86_64-linux
-        sha256: 955491863b0eec8c92a2093697205d331a8944174965ba3f772c67492e3a4d16
-        rozmiar: 77473096
+        url: https://github.com/lightpanda-io/browser/releases/download/1.0.8/lightpanda-x86_64-linux
+        sha256: 7352e539aa1e2f86355a1e29f07c93f39567302f183f0bc2ec36ffc6f1792eaa
+        rozmiar: 77825352
         format: plik
         nazwa_pliku: lightpanda
         bin: ["."]
         env: *lp-env
       linux-arm64:
-        url: https://github.com/lightpanda-io/browser/releases/download/1.0.7/lightpanda-aarch64-linux
-        sha256: ab128c4ee3e4892781be117f0c1efe7ba00b71922fd12e507568ab4f48610511
-        rozmiar: 74813512
+        url: https://github.com/lightpanda-io/browser/releases/download/1.0.8/lightpanda-aarch64-linux
+        sha256: 9f43f78b8737c4ac37b031a48b2943a9d81680a2c54bdca91d3db21517a981c8
+        rozmiar: 75206728
         format: plik
         nazwa_pliku: lightpanda
         bin: ["."]

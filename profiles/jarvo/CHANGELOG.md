@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Nowe wersje: uv 0.13.14, Lightpanda 1.0.8 (nawigacja w obrębie strony jak w Chrome, lepszy układ flex), HyperFrames 0.10.36 (polecenia i flagi bez zmian).
 - Tura, która po restarcie Jarva padła na starcie, zanim agent cokolwiek zrobił, ponawia się sama, więc kliknięta zgoda albo wiadomość nie przepada.
 - „Odpal stronę” z panelu w sieci otwiera stronę agenta na telefonie i Macu, a link podglądu od agenta prowadzi na adres w sieci, nie na 127.0.0.1.
 - Aktualizacja po kartach czeka też na pracę, która ruszyła w trakcie pobierania, Reactor i tryb rozmowy biorą pomiar tylko tego modelu na tym serwerze, a długi blok kodu z pustą linią na końcu zostaje blokiem kodu.
