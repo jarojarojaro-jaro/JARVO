@@ -251,7 +251,9 @@ class StanSnu:
         except Exception:                       # brak pmset albo błąd: rutyny bez zmian
             wyjscie = ""
         linia = next((x for x in wyjscie.splitlines() if "Capabilities" in x), "")
-        self._ciemne = bool(linia) and "Graphics" not in linia
+        # ciemne wybudzenie (DarkWake) nie ma ani grafiki, ani dźwięku („CPU Network”); samo wygaszenie ekranu albo
+        # Mac bez monitora zostawia dźwięk, więc rutyny wtedy ruszają (12.12 przegląd: brief stałby do wybudzenia ekranu)
+        self._ciemne = bool(linia) and "Graphics" not in linia and "Audio" not in linia
         if self._ciemne and not self._zgloszone:
             logger.info("jarvo: Mac w ciemnym wybudzeniu (%s): rutyny czekają na pełne wybudzenie", linia.strip())
         self._zgloszone = self._ciemne

@@ -1910,3 +1910,21 @@ def test_wolny_vram_odejmuje_cudze_programy_w_calosci_a_nasz_serwer_pomija(monke
     druga_karta = LI.wykryj_sprzet(system="linux", arch="x64", wykonaj=smi(
         "NVIDIA GeForce RTX 3060, 12288, 572.60, 9216, GPU-a\n", "GPU-b, /x/llama-server, 7168\n"))
     assert druga_karta.vram_wolne_gb == 3.0                   # nasz serwer liczy na innej karcie
+
+
+def test_nvidia_karta_zajeta_w_calosci_nie_daje_modelu_na_pusty_vram_i_przecinek_w_sciezce():
+    """12.12 przegląd: wolne 0 GB (gra zajęła całą kartę) było odczytane jako „nie znamy” i dobór brał cały VRAM;
+    ścieżka procesu z przecinkiem przesuwała kolumny nvidia-smi i nasz llama-server liczył się jako obcy."""
+    def wykonaj(argv):
+        if "--query-compute-apps=gpu_uuid,process_name,used_memory" in argv:
+            return 0, "GPU-1, C:\\Users\\Jan, Kowalski\\llama-server.exe, 2048\n"
+        return 0, "NVIDIA GeForce RTX 4060, 8188, 560.1, 8188, GPU-1\n"
+    nv = LI._wykryj_nvidia(wykonaj)
+    assert nv is not None and round(nv[3], 1) == 2.0                 # 8 GB zajęte, w tym 2 GB nasze: wolne 2 GB
+    def pelna(argv):
+        if "--query-compute-apps=gpu_uuid,process_name,used_memory" in argv:
+            return 0, ""
+        return 0, "NVIDIA GeForce RTX 4060, 8188, 560.1, 8188, GPU-1\n"
+    nv = LI._wykryj_nvidia(pelna)
+    s = LI.Sprzet("linux", "x86_64", "linux", 32.0, "nvidia", nv[0], nv[1], nv[2], vram_wolne_gb=nv[3])
+    assert 0 < LI.vram_dla_modelu(s) < 0.1

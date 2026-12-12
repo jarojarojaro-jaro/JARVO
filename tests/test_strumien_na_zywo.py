@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -90,7 +91,8 @@ def _utworz_pracujacy(db, rej, *, czat=False, model=None, t=100.0):
 
 
 def test_mysl_hermesa_od_razu_z_migawka_przycieciem_i_utajnianiem(tmp_path):
-    """Pierwszy tekst w otwarciu kroku, dalsze delty po migawce dokładnie raz, także przed zmianą kroku."""
+    """Krok „myślę” od pierwszej paczki, tekst do ostatniej spacji przed zakładką (12.12 przegląd: klucz rozcięty
+    między paczki nie wychodzi jawnie), dalsze delty po migawce dokładnie raz, reszta przy zamknięciu kroku."""
     czas = [100.0]
     przebiegi, db, hub, rej = _rejestr(tmp_path, zegar=lambda: czas[0], dostawca="openai-codex")
     _wid, pid = _utworz_pracujacy(db, rej, czat=True, t=czas[0])
@@ -98,19 +100,21 @@ def test_mysl_hermesa_od_razu_z_migawka_przycieciem_i_utajnianiem(tmp_path):
     async def _scenariusz():
         rej._zdarzenie(pid, {"event": "reasoning.delta", "delta": "Analizuję "})
         start = hub.ramki[-1][1]["krok"]
-        assert start["trwa"] and start["komentarz"] == "Analizuję "
-        rej._zdarzenie(pid, {"event": "reasoning.delta", "delta": "prompt "})
+        assert start["trwa"] and start["komentarz"] == ""
+        rej._zdarzenie(pid, {"event": "reasoning.delta", "delta": "prompt i sprawdzam plik konfiguracji "})
         mig = rej.widok(db.przebieg(pid))
-        for frag in ("klucz SEKRET_123 ", "i planuję."):
+        for frag in ("klucz SEKR", "ET_123 i planuję kolejne kroki tej pracy."):
             rej._zdarzenie(pid, {"event": "reasoning.delta", "delta": frag})
         (krok,) = mig["kroki_dotad"]
-        assert krok["komentarz"] == "Analizuję prompt "
+        assert krok["komentarz"] == "Analizuję prompt i "
         pozniej = "".join(d["tekst"] for t, d in hub.ramki[int(mig["seq"].split(".")[1]):]
                           if t == "przebieg.krokd" and d["kid"] == start["kid"])
-        assert krok["komentarz"] + pozniej == "Analizuję prompt klucz [ukryte] i planuję."
+        dz = rej.dziennik(pid)
+        assert krok["komentarz"] + pozniej + dz.mysl_ogon == \
+            "Analizuję prompt i sprawdzam plik konfiguracji klucz [ukryte] i planuję kolejne kroki tej pracy."
+        assert "SEKR" not in json.dumps(hub.ramki, ensure_ascii=False)
         # bardzo długa myśl przycinana do MYSL_MAKS
         rej._zdarzenie(pid, {"event": "reasoning.delta", "delta": "A" * (przebiegi.MYSL_MAKS + 500), "timestamp": czas[0] + 0.2})
-        dz = rej.dziennik(pid)
         assert len(dz.mysl["komentarz"]) == przebiegi.MYSL_MAKS
         # pierwszy tekst odpowiedzi zamyka myśl (`zmiana` bez `trwa`)
         rej._zdarzenie(pid, {"event": "message.delta", "delta": "Oto wynik.", "timestamp": czas[0] + 0.4})
@@ -281,13 +285,15 @@ def test_kod_pisany_w_argumentach_rosnie_w_kroku_i_w_migawce_bez_bazy(tmp_path, 
         rej._zdarzenie(pid, {"event": "tool.args", "tool": "write_file", "slot": "1.0", "delta": "klucz SEKRET_123\n"})
         assert (dz.ostatnie_at, len(dz.zdarzenia), db.przebieg(pid).get("ostatnie_zdarzenie_at")) == przed
         kody = [d for t, d in hub.ramki if t == "przebieg.krokd"]
-        assert [(d["kid"], d["kod"]) for d in kody] == [(kid, "<html>\n"), (kid, "klucz [ukryte]\n")]
+        assert kody == []                                    # krótki kod czeka na koniec linii poza zakładką
         zmiana = [d["krok"] for t, d in hub.ramki if t == "przebieg.narzedzie" and d["faza"] == "zmiana"]
         assert zmiana[-1]["kid"] == kid and zmiana[-1]["detail"] and "index.html" in zmiana[-1]["detail"]
         mig = rej.widok(db.przebieg(pid))
-        assert mig["kroki_dotad"][-1]["kod"] == "<html>\nklucz [ukryte]\n"
+        assert mig["kroki_dotad"][-1]["kod"] == "<html>\nklucz [ukryte]\n"   # migawka z utajnionym ogonem
         assert "kod" not in dz.kroki[-1]                     # kod tylko w pamięci, krok (zapisywany) bez niego
         rej._zdarzenie(pid, {"event": "tool.started", "tool": "write_file", "preview": "gra/index.html"})
+        kody = [d for t, d in hub.ramki if t == "przebieg.krokd"]
+        assert [(d["kid"], d["kod"]) for d in kody] == [(kid, "<html>\nklucz [ukryte]\n")]   # reszta przy starcie
         assert rej.widok(db.przebieg(pid))["kroki_dotad"][-1]["kod"] == "<html>\nklucz [ukryte]\n"
         # drugi plik w tej samej turze: nowy slot -> nowy krok; slot bez kroku (inne narzędzie) pominięty
         rej._zdarzenie(pid, {"event": "tool.completed", "tool": "write_file", "duration": 0.1})
@@ -295,12 +301,29 @@ def test_kod_pisany_w_argumentach_rosnie_w_kroku_i_w_migawce_bez_bazy(tmp_path, 
         kid2 = dz.kroki[-1]["kid"]
         rej._zdarzenie(pid, {"event": "tool.args", "tool": "terminal", "slot": "2.0", "delta": "ls"})
         monkeypatch.setattr(przebiegi, "KOD_NA_ZYWO_MAKS", 10)
+        monkeypatch.setattr(przebiegi, "KOD_ZAKLADKA", 0)
+        monkeypatch.setattr(przebiegi, "KOD_LINIA_MAKS", 5)
         rej._zdarzenie(pid, {"event": "tool.args", "tool": "write_file", "slot": "3.0", "delta": "0123456789abc"})
         assert [(d["kid"], d["kod"]) for t, d in hub.ramki if t == "przebieg.krokd"][-1] == (kid2, "0123456789abc")
         assert "".join(dz.pisane[kid2]) == "3456789abc" and dz.pisane_dl[kid2] == 10
         assert all(d["kod"] != "ls" for t, d in hub.ramki if t == "przebieg.krokd")
 
     asyncio.run(_scenariusz())
+
+
+def test_sekret_na_granicy_paczek_kodu_nie_wychodzi_jawnie(tmp_path):
+    """12.12 przegląd: `utajnij` na każdej paczce osobno przepuszczał klucz rozcięty między dwie paczki (32 ms).
+    Kod idzie do panelu kawałkami do końca linii poza zakładką, więc sekret jest utajniony w całości."""
+    _p, db, hub, rej = _rejestr(tmp_path, zegar=lambda: 800.0)
+    _wid, pid = _utworz_pracujacy(db, rej, t=800.0)
+    rej._zdarzenie(pid, {"event": "tool.generating", "tool": "write_file"})
+    for delta in ("a" * 300 + "\nklucz SEKR", "ET_123\n" + "b" * 300 + "\n", "c" * 300 + "\n"):
+        rej._zdarzenie(pid, {"event": "tool.args", "tool": "write_file", "slot": "1.0", "delta": delta})
+    kod = "".join(d["kod"] for t, d in hub.ramki if t == "przebieg.krokd")
+    assert "klucz [ukryte]\n" in kod and "SEKR" not in kod and kod.endswith("b" * 300 + "\n")
+    rej._zdarzenie(pid, {"event": "tool.started", "tool": "write_file", "preview": "x"})
+    kod = "".join(d["kod"] for t, d in hub.ramki if t == "przebieg.krokd")
+    assert kod == "a" * 300 + "\nklucz [ukryte]\n" + "b" * 300 + "\n" + "c" * 300 + "\n"
 
 
 def test_tempo_tury_ze_strumienia_zostaje_przy_deltach_a_cisza_nie_pyta_metrics(tmp_path):

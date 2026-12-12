@@ -420,9 +420,12 @@ def test_prefill_zmierzony_do_decyzji_trybu(monkeypatch):
                      "model": "Nanbeige"}
     r._ost_serwer = ("127.0.0.1", 8091)
     assert r.prefill_zmierzony("qwen4-sc117", "http://127.0.0.1:18080/v1") is None       # Qwen na GPU przez tunel
-    assert r.prefill_zmierzony("nanbeige4.3-3b-mlx", "http://127.0.0.1:18080/v1") == 900.0
-    assert r.prefill_zmierzony("inna-nazwa", "http://localhost:8091/v1") == 900.0         # adres tego serwera
-    assert r.prefill_zmierzony() == 900.0
+    assert r.prefill_zmierzony("nanbeige4.3-3b-mlx", "http://127.0.0.1:18080/v1") is None  # ten model, inna maszyna
+    assert r.prefill_zmierzony("inna-nazwa", "http://localhost:8091/v1") is None          # ten serwer, inny model
+    assert r.prefill_zmierzony("nanbeige4.3-3b-mlx", "http://localhost:8091/v1") == 900.0
+    assert r.prefill_zmierzony("nanbeige4.3-3b-mlx") == 900.0 and r.prefill_zmierzony() == 900.0
+    odczyt["llm"] = {"last_prompt": 900.0, "last_prompt_n": 4000}                          # log bez nazwy modelu
+    assert r.prefill_zmierzony("nanbeige4.3-3b-mlx", "http://localhost:8091/v1") == 900.0
 
 
 def test_reaktor_resetuje_mlx_mode_i_last_prompt_po_zmianie_silnika_oraz_wygasza_stary_log_mlx(tmp_path):

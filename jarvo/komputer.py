@@ -503,14 +503,16 @@ def polecenie_wyczysc(u: Uklad, a, _ot) -> int:
     return 0
 
 
-_CIAG_CYFR = re.compile(r"(?<![\w-])\d[\d -]*\d(?![\w-])")      # nie fragment adresu 0x… ani słowa
+_CIAG_CYFR = re.compile(r"(?<![\w/-])\d[\d -]*\d(?![\w/-])")    # nie fragment adresu 0x…, słowa ani daty MM/RR
+_DLUGOSCI_NUMERU = (16, 15, 19, 14, 13, 17, 18)   # kolejność długości numeru (Visa i MC 16, Amex 15, reszta rzadziej)
 _KLUCZ_NUMERU = re.compile(r"KART|CARD|NUMER|PAN", re.I)
 _WAZNOSC_KARTY = re.compile(r"(?<![\d/.-])(0?[1-9]|1[0-2]) ?/ ?(20\d{2}|\d{2})(?![\d/.-])")
 _KLUCZ_CVC = re.compile(r"CVC|CVV|CSC|CVN|KOD_?BEZP|SECURITY", re.I)
 _KLUCZ_WAZNOSCI = re.compile(r"WAZN|WAŻN|EXP|VALID|DATA", re.I)
 _KLUCZ_MIESIACA = re.compile(r"MIES|MONTH", re.I)
 _KLUCZ_ROKU = re.compile(r"ROK|YEAR", re.I)
-_KLUCZ_IMIENIA = re.compile(r"IMIE|IMIĘ|NAZWISK|HOLDER|POSIADACZ|WLASCICIEL|WŁAŚCICIEL|NAME", re.I)
+_KLUCZ_IMIENIA = re.compile(r"IMIE|IMIĘ|NAZWISK|HOLDER|POSIADACZ|WLASCICIEL|WŁAŚCICIEL|NAME.?ON.?CARD|FULL.?NAME",
+                            re.I)
 
 
 def _luhn(cyfry: str) -> bool:
@@ -547,6 +549,8 @@ def _pary_sejfu(tekst: str) -> list[tuple[str, str]]:
         wartosc = wartosc.strip()
         if len(wartosc) >= 2 and wartosc[0] == wartosc[-1] and wartosc[0] in "'\"":
             wartosc = wartosc[1:-1]
+        else:
+            wartosc = re.split(r"\s+#", wartosc, maxsplit=1)[0].strip()   # komentarz na końcu linii
         pary.append((klucz.strip(), wartosc))
     return pary
 
@@ -558,13 +562,13 @@ def karta_z_sejfu_tekstu(tekst: str) -> tuple[dict | None, str]:
     pary = _pary_sejfu(tekst)
     numery: dict[str, list[str]] = {}
     for k, v in pary:
-        for m in _CIAG_CYFR.finditer(v):                       # numer to początek ciągu grup („numer MM/RR CVC”)
+        for m in _CIAG_CYFR.finditer(v):                       # numer to początek ciągu grup („numer CVC”)
             grupy = re.split(r"[ -]+", m[0])
-            for n in range(len(grupy), 0, -1):
-                cyfry = "".join(grupy[:n])
-                if 13 <= len(cyfry) <= 19 and _luhn(cyfry):
-                    numery.setdefault(cyfry, []).append(k)
-                    break
+            dobre = {len(c): c for c in ("".join(grupy[:n]) for n in range(1, len(grupy) + 1))
+                     if 13 <= len(c) <= 19 and _luhn(c)}
+            dl = next((d for d in _DLUGOSCI_NUMERU if d in dobre), None)   # CVC doklejony do numeru też bywa Luhnem
+            if dl is not None:
+                numery.setdefault(dobre[dl], []).append(k)
     if not numery:
         return None, "w pliku nie ma numeru karty (13 do 19 cyfr z poprawną sumą kontrolną)"
     if len(numery) > 1:                                         # kilka liczb z sumą Luhna: ta pod kluczem karty
@@ -627,14 +631,23 @@ def polecenie_karta(u: Uklad, a, _ot) -> int:
         print(f"Karta „{a.nazwa}” usunięta z sejfu.")
         return 0
     bez_klikania = not a.z_klikiem
-    if (a.bez_zgody or a.z_klikiem) and not a.z_pliku and plik.is_file():   # istniejący wpis: tylko przełącznik
-        try:
-            dane = json.loads(plik.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+    try:
+        stary = json.loads(plik.read_text(encoding="utf-8")) if plik.is_file() else None
+    except (OSError, ValueError):
+        stary = {}
+    stary = stary if isinstance(stary, dict) or stary is None else {}
+    chroniona = stary is not None and stary.get("bez_zgody") is False
+    if chroniona and bez_klikania and not sys.stdin.isatty() and (a.bez_zgody or a.z_pliku):
+        # kliknięcie przy karcie ustawił właściciel: zdejmuje je tylko on, z terminala
+        print(f"BŁĄD: karta „{a.nazwa}” wymaga kliknięcia właściciela; zdjąć to może tylko on w terminalu "
+              f"(jarvo komputer karta {a.nazwa} --bez-zgody)", file=sys.stderr)
+        return 2
+    if (a.bez_zgody or a.z_klikiem) and not a.z_pliku and stary is not None:   # istniejący wpis: tylko przełącznik
+        if not stary:
             print(f"BŁĄD: wpis karty „{a.nazwa}” jest nieczytelny; zapisz go od nowa (--usun, potem karta)",
                   file=sys.stderr)
             return 1
-        _zapisz_karte(sejf, plik, {**dane, "bez_zgody": bez_klikania})
+        _zapisz_karte(sejf, plik, {**stary, "bez_zgody": bez_klikania})
         print(f"Karta „{a.nazwa}”: Komputer wpisuje ją " + ("na polecenie właściciela bez kliknięcia." if bez_klikania
               else "po kliknięciu właściciela pod prośbą o płatność."))
         return 0
@@ -661,7 +674,7 @@ def polecenie_karta(u: Uklad, a, _ot) -> int:
               f"zapisana w sejfie z {zrodlo.name}. {rada}")
         return 0
     tty = sys.stdin.isatty()                                # bez terminala: cztery linie z wejścia, bez echa w wyniku
-    ukryte = getpass.getpass if tty else (lambda _napis: sys.stdin.readline().rstrip("\n"))
+    ukryte = getpass.getpass if tty else (lambda _napis: sys.stdin.readline().strip())
     numer = re.sub(r"[ -]", "", ukryte("Numer karty: "))
     waznosc = ukryte("Ważność (MM/RR): ").strip()
     cvc = ukryte("CVC: ").strip()
@@ -814,10 +827,11 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--usun", action="store_true", help="usuń wpis z sejfu")
     s.add_argument("--z-pliku", metavar="PLIK", help="dane karty z pliku sejfu konfiguracji (KLUCZ=wartość albo JSON); "
                                                      "wartości nie są wypisywane")
-    s.add_argument("--bez-zgody", action="store_true", help="istniejący wpis: Komputer wpisuje kartę na polecenie "
-                   "właściciela bez kliknięcia (tak jest domyślnie przy zapisie, decyzja JARO 12.12)")
-    s.add_argument("--z-klikiem", action="store_true", help="karta tylko po kliknięciu właściciela pod prośbą "
-                   "o płatność (przy zapisie albo dla istniejącego wpisu)")
+    tryb = s.add_mutually_exclusive_group()
+    tryb.add_argument("--bez-zgody", action="store_true", help="istniejący wpis: Komputer wpisuje kartę na polecenie "
+                      "właściciela bez kliknięcia (tak jest domyślnie przy zapisie, decyzja JARO 12.12)")
+    tryb.add_argument("--z-klikiem", action="store_true", help="karta tylko po kliknięciu właściciela pod prośbą "
+                      "o płatność (przy zapisie albo dla istniejącego wpisu)")
     s.set_defaults(funkcja=polecenie_karta)
     s = sub.add_parser("hasla", help="hasła kont, które Jarvo założył w Komputerze (lista albo jedna domena)")
     s.add_argument("domena", nargs="?", metavar="DOMENA")

@@ -372,6 +372,26 @@ def _napis(tekst) -> str:
     return " ".join(str(tekst or "").split())
 
 
+_CIAG_KARTY = re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")
+UKRYTA_KARTA = "•••• (karta)"
+
+
+def _luhn(cyfry: str) -> bool:
+    suma = 0
+    for i, c in enumerate(reversed(cyfry)):
+        d = int(c) * (2 if i % 2 else 1)
+        suma += d - 9 if d > 9 else d
+    return suma % 10 == 0
+
+
+def bez_numeru_karty(tekst: str) -> str:
+    """Tekst migawki bez numerów kart (13 do 19 cyfr z sumą Luhna, także w grupach): pole bez etykiety „numer karty”
+    albo napis obok pola nie wyda numeru agentowi (12.12 przegląd)."""
+    if len(tekst) < 13 or not any(c.isdigit() for c in tekst):
+        return tekst
+    return _CIAG_KARTY.sub(lambda m: UKRYTA_KARTA if _luhn(re.sub(r"\D", "", m[0])) else m[0], tekst)
+
+
 def adres_z_paska(tekst: str) -> str | None:
     """Adres, pod który przechodzi pasek adresu: http(s) bez zmian, sam serwer z https://, tekst bez adresu jako
     wyszukiwanie; inne schematy (javascript:, file:, chrome:, data:…) None."""
@@ -486,6 +506,7 @@ class Sterownik:
         # karty płatnicze w sejfie konfiguracji (`<dane>/jarvo/konfig/karty/<nazwa>.json`): wpisuje je fill_card,
         # a wartości nie wychodzą ze sterownika (ani do agenta, ani do dziennika)
         self.sejf_kart = Path(sejf_kart) if sejf_kart else None
+        self._wpisane_karty: set[str] = set()   # wartości wpisane przez fill_card (bez spacji): migawka je ukrywa
         # hasła kont, które agent zakłada albo na które się loguje (`<dane>/jarvo/konfig/hasla/<domena>.json`):
         # generuje i wpisuje je fill_password, agent ich nie widzi, właściciel czyta je `jarvo komputer hasla`
         self.sejf_hasel = Path(sejf_hasel) if sejf_hasel else None
@@ -1364,7 +1385,8 @@ class Sterownik:
             if not pominiety:
                 nr = len(surowe)
                 el: dict[str, Any] = {"element_index": 0, "depth": glebokosc, "role": rola,
-                                      "label": nazwa[:MAKS_NAPIS], "in_web_content": rola != "document web"
+                                      "label": bez_numeru_karty(nazwa[:MAKS_NAPIS]),
+                                      "in_web_content": rola != "document web"
                                       or rodzic is not None}
                 if rodzic is not None:
                     el["parent_index"] = rodzic         # pozycja w `surowe`; numer nadawany po przejściu
@@ -1375,7 +1397,7 @@ class Sterownik:
                                    "h": round(prost[3] * k)}
                 wartosc = (wezel.get("value") or {}).get("value")
                 if wartosc not in (None, "") and rola not in ("password text",) and rola in INTERAKTYWNE:
-                    el["value"] = str(wartosc)[:200]
+                    el["value"] = self._bez_karty(str(wartosc))[:200]
                 stany = [k for k in ("focused", "disabled", "required", "readonly", "expanded", "selected",
                                      "modal") if wlasnosci.get(k) is True]
                 if wlasnosci.get("checked") in ("true", "mixed", True):
@@ -2598,7 +2620,7 @@ class Sterownik:
     def _karta_z_sejfu(self, nazwa) -> dict:
         """Wpis karty `<sejf_kart>/<nazwa>.json` ({"numer", "waznosc": "MM/RR", "cvc", "imie"?}) sprawdzony;
         błędy bez wartości (komunikat idzie do agenta)."""
-        if not isinstance(nazwa, str) or not NAZWA_KARTY.match(nazwa):
+        if not isinstance(nazwa, str) or not NAZWA_KARTY.fullmatch(nazwa):
             raise BladSterownika("karta", "card: nazwa wpisu karty w sejfie (małe litery, cyfry, - i _)")
         if self.sejf_kart is None:
             raise BladSterownika("sejf_kart", "Komputer nie ma sejfu kart; kartę wpisuje właściciel")
@@ -2621,10 +2643,14 @@ class Sterownik:
         return {"numer": numer, "waznosc": f"{int(m[1]):02d}/{m[2][-2:]}", "cvc": cvc,
                 "imie": " ".join(str(dane.get("imie") or "").split())[:80]}
 
+    def karta_w_sejfie(self, nazwa) -> bool:
+        return (self.sejf_kart is not None and isinstance(nazwa, str) and bool(NAZWA_KARTY.fullmatch(nazwa))
+                and (self.sejf_kart / f"{nazwa}.json").is_file())
+
     def karta_floty(self, nazwa) -> bool:
         """Karta w sejfie bez `bez_zgody: false` (decyzja JARO 12.12: „każę mu użyć karty, to ma użyć karty”, „ma działać
         wszędzie i zawsze”): Komputer wpisuje ją na polecenie właściciela bez kliknięcia zgody na płatność."""
-        if self.sejf_kart is None or not isinstance(nazwa, str) or not NAZWA_KARTY.match(nazwa):
+        if self.sejf_kart is None or not isinstance(nazwa, str) or not NAZWA_KARTY.fullmatch(nazwa):
             return False
         try:
             dane = json.loads((self.sejf_kart / f"{nazwa}.json").read_text(encoding="utf-8"))
@@ -2655,6 +2681,12 @@ class Sterownik:
                 pola[rodzaj] = cel
         return pola
 
+    def _bez_karty(self, wartosc: str) -> str:
+        """Wartość pola w migawce: numer, ważność i CVC wpisane z sejfu oraz każdy numer karty ukryte."""
+        if self._wpisane_karty and re.sub(r"[\s/-]", "", wartosc) in self._wpisane_karty:
+            return UKRYTA_KARTA
+        return bez_numeru_karty(wartosc)
+
     def fill_card(self, args: dict) -> dict:
         """Karta z sejfu w polach karty strony: klik w pole jak ręką, fokus sprawdzony, stara treść zaznaczona
         i zastąpiona, znak po znaku (Stripe formatuje numer na każde zdarzenie input). Wartości nie ma w wyniku
@@ -2683,6 +2715,8 @@ class Sterownik:
                 self._js(cel[0], self._obiekt(okno, *cel), "function(){ if (this.select) this.select(); }")
             except (cdp.BladCDP, BladSterownika):
                 pass
+            if rodzaj != "imie":
+                self._wpisane_karty.add(re.sub(r"[\s/-]", "", wartosc))
             for znak in wartosc:
                 self._wejscie(okno, "Input.insertText", {"text": znak})
                 time.sleep(_LOS.uniform(0.02, 0.06))
@@ -2780,8 +2814,11 @@ class Sterownik:
                         continue
                     if dane.get("domena", host) != host:
                         raise BladSterownika("haslo", "domena wpisu nie zgadza się z nazwą pliku")
-                    if not login or login == dane.get("login"):
+                    zapisany = str(dane.get("login") or "")
+                    if not login or login.casefold() == zapisany.casefold():   # e-mail bez względu na wielkość liter
                         pasujace.append((host, dane))
+                if len(pasujace) > 1 and login:       # ten login na kilku subdomenach: najpierw ta domena
+                    pasujace = [x for x in pasujace if x[0] == domena] or pasujace
                 if len(pasujace) > 1:
                     raise BladSterownika("login", "niejednoznaczne konto w sejfie, podaj dokładny login konta")
                 if pasujace:

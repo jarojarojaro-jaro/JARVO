@@ -1744,6 +1744,11 @@ test("Os.wynikDelegacji: zlecenie podagentów jako zdanie i lista celów, nie su
   const uciety = '{"status": "dispatched", "mode": "background", "count": 3, "delegation_id": "deleg_177dbd37", "goals": ["Znajdź jak najwięcej fellowshipów i stypend';
   eq(Os.wynikDelegacji(uciety).split("\n"), ["Podagenci w tle: 3. Postęp i wyniki są w liście pod wiadomością.", "1. Znajdź jak najwięcej fellowshipów i stypend"]);
   for (const nie of ['{"output": "ok"}', "zwykły tekst", "", null]) assert.strictEqual(Os.wynikDelegacji(nie), null);
+  // 12.12 przegląd: lista celów kończy się na `]` (dalsze pola to nie cele), \uXXXX dekodowane, błąd i wyniki zostają
+  const zaGoals = '{"status": "dispatched", "mode": "background", "count": 2, "goals": ["Cel A", "Pi\\u0142ka B"], "delegation_id": "deleg_1", "note": "Uruch';
+  eq(Os.wynikDelegacji(zaGoals).split("\n").slice(1), ["1. Cel A", "2. Piłka B"]);
+  assert.strictEqual(Os.wynikDelegacji('{"delegation_id": "deleg_1", "error": "limit"}'), null);
+  assert.strictEqual(Os.wynikDelegacji('{"delegation_id": "deleg_1", "mode": "sync", "results": [{"summary": "x"}]}'), null);
 });
 
 // ------------------------------------------------------------------------------------------------ latencja wątku (28.11)
@@ -2012,6 +2017,13 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
   }
   const dwa = "```\nx\n```\n\n```\n" + kod;
   assert.strictEqual(Md.parsuj(dwa)[0].v, dwa);
+  // 12.12 przegląd: kawałek kończy się pustą linią po zamkniętym bloku: dalej blok kodu, nie surowy tekst
+  for (const ogonek of ["\n```\n\n", "\n```\n  \n"]) {
+    const b = Md.parsuj("```html\n" + kod + ogonek);
+    assert.strictEqual(b[0].t, "kod");
+    assert.strictEqual(b[0].v, kod);
+    assert.strictEqual(b[0].otwarty, false);
+  }
 });
 
 // ------------------------------------------------------------------------------------------------ podagenci omp

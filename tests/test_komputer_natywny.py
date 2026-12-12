@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -112,7 +113,7 @@ class Sterownik:
             return next((nr for nr, w in self.okna.items() if w == wl), None)
 
     def okno(self, nr):
-        return object() if nr in self.okna else None
+        return types.SimpleNamespace(url="https://jarvo.test/", tytul="") if nr in self.okna else None
 
     def obsluz_mcp(self, msg: dict, konfig: dict, wykonaj=None, wl=None) -> dict | None:
         ident, metoda = msg.get("id"), msg.get("method")

@@ -328,7 +328,7 @@ const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szcz
         onClick=${() => przelacz(klucz)}><span>${opis}</span><${Ikona} n="right" r=${12}/></button>`
       : html`<span class="j-kroki-o">${opis}</span>`}
     ${kodWidac && html`<${KodKroku} k=${k} zywy=${trwa}/>`}
-    ${!kodWidac && (szczegoly || trwa || (otwarty && zPodgladem)) && k.podglad && !(otwarty && zRef) && html`<${PodgladKroku}
+    ${(!kodWidac || !trwa) && (szczegoly || trwa || (otwarty && zPodgladem)) && k.podglad && !(otwarty && zRef) && html`<${PodgladKroku}
       tekst=${(k.narzedzie === "delegate_task" && Os.wynikDelegacji(k.podglad)) || k.podglad}/>`}
     ${otwarty && zRef && html`<${KrokSzczegoly} id=${id} watek=${watek} krokRef=${k.ref}/>`}</li>`;
 });
@@ -359,11 +359,17 @@ function KrokiLista({ kroki, szczegoly, watek, zywe }) {
 }
 
 function useKoniecKroku(tekst) {
-  const ref = useRef(null), dol = useRef(true);
+  const ref = useRef(null), dol = useRef(true), ost = useRef(0);
   React.useLayoutEffect(() => {
     if (dol.current) ref.current.scrollTop = ref.current.scrollHeight;
+    ost.current = ref.current.scrollTop;
   }, [tekst]);
-  return { ref, onScroll: ({ currentTarget: el }) => { dol.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8; } };
+  // od końca odkleja tylko przewinięcie wstecz (dopisany tekst przed zdarzeniem scroll nie odkleja)
+  return { ref, onScroll: ({ currentTarget: el }) => {
+    const d = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
+    if (d || el.scrollTop < ost.current) dol.current = d;
+    ost.current = el.scrollTop;
+  } };
 }
 
 function TekstNaZywo({ tekst }) {

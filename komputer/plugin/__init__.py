@@ -73,7 +73,7 @@ BEZCZYNNOSC = 300.0                       # s bez wywołania: rozmowa z wejście
 # jeden krok paczki: {<działanie>: {argumenty}}; nazwane działania w schemacie, bo model przy `{"type": "object"}`
 # bez pól wysyłał puste obiekty (12.12 Jarvo na GLM 5.3 Flash: 40 razy `"kroki": [{}]` przy karcie w Dockerze)
 _ARGUMENTY_KROKU = {"type": "object", "additionalProperties": True}
-KROK_SCHEMAT = {"type": "object", "minProperties": 1, "additionalProperties": True, "properties": {
+KROK_SCHEMAT = {"type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": True, "properties": {
     n: {**_ARGUMENTY_KROKU, "description": d} for n, d in (
         ("click", "{\"element_index\": 12} albo {\"text\": \"Akceptuj\", \"role\": \"button\"}"),
         ("double_click", "jak click"), ("right_click", "jak click"),
@@ -189,7 +189,7 @@ SCHEMAT: Dict[str, Any] = {
                                                        "aktywna karta (każda rozmowa i karta kanbana ma własne okno)."},
             "maks": {"type": "integer", "description": (
                 f"Dla patrz i obserwuj: ile elementów (domyślnie {DOMYSLNIE_ELEMENTOW}, najwyżej {MAKS_ELEMENTOW}).")},
-            "kroki": {"type": "array", "minItems": 1, "maxItems": 20, "items": KROK_SCHEMAT, "description": (
+            "kroki": {"type": "array", "maxItems": 20, "items": KROK_SCHEMAT, "description": (
                 "Dla akcja=kroki, po kolei: {\"click\": {\"element_index\": 12}}, {\"click\": {\"text\": \"Odrzuć "
                 "wszystkie\"}} (cel napisem: napis elementu z patrz; dokładny wygrywa z fragmentem, kilka pasujących "
                 "albo żaden = odmowa z numerami, nic nie kliknięte; opcjonalnie \"role\": button, link, textfield), "
@@ -575,8 +575,9 @@ def _blad(wynik: Dict[str, Any]) -> str:
 
 
 # pola numeru, ważności i CVC karty: wartość w migawce ukryta (12.12 Jarvo przepisał CVC z migawki do rozmowy)
-POLE_KARTY = re.compile(r"card.?number|cardnumber|numer.?karty|expir|exp.?date|wa[żz]no|mm ?/ ?(?:yy|rr)|\bcvc|\bcvv"
-                        r"|\bcsc\b|security.?code|kod.?(?:bezpiecze|cvc|cvv)", re.I)
+POLE_KARTY = re.compile(r"card.?number|cardnumber|card ?#|numer.?karty|expir|exp.?date|wa[żz]no|mm ?/ ?(?:yy|rr)"
+                        r"|\bcvc|\bcvv|\bcvn\b|\bcid\b|\bcsc\b|security.?code|verification.?(?:code|value)"
+                        r"|kod.?(?:bezpiecze|weryfik|cvc|cvv)|\bcc-(?:number|csc|exp)", re.I)
 
 
 def _drzewo(elementy: list) -> List[str]:

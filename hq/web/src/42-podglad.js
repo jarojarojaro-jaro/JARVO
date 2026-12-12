@@ -427,12 +427,16 @@ function PodagenciLinia({ watek, pidy }) {
     pobierz();
     return () => { zyje = false; clearTimeout(t); };
   }, [watek, klucz]);
-  if (!delegacje || !delegacje.length) return null;
+  const zad = (delegacje || []).flatMap((d) => (d.zadania || []).map((z) => ({ d, z })));
+  if (!zad.length) return null;
   const s = stanPodagentow(delegacje), teraz = Date.now() / 1000;
   const start = Math.min(...delegacje.map((d) => d.start || teraz));
-  const zad = delegacje.flatMap((d) => d.zadania.map((z) => ({ d, z })));
-  const koniec = Math.max(...zad.map(({ d, z }) => (z.czas_s != null && d.start ? d.start + z.czas_s : teraz)));
-  const cel = delegacje.length === 1 && (delegacje[0].cel_wspolny || (zad.every(({ z }) => !z.etykieta) ? zad[0].z.cel : ""));
+  // koniec pracy: czas z dziennika, a bez niego (przerwany podagent) ostatni zapis delegacji, nigdy „teraz”
+  const koniec = Math.max(...zad.map(({ d, z }) => (z.czas_s != null && d.start ? d.start + z.czas_s
+    : z.koniec ? d.mtime || d.start || teraz : teraz)));
+  const celDelegacji = (d) => d.cel_wspolny || ((d.zadania || []).every((z) => !z.etykieta) ? (d.zadania[0] || {}).cel || "" : "");
+  const wiele = delegacje.length > 1;
+  const cel = !wiele && celDelegacji(delegacje[0]);
   return html`<section class=${cx("j-pa", s.trwa && "is-trwa")} aria-label=${L("Podagenci w tle", "Background subagents")}>
     <button type="button" class="j-pa-g" aria-expanded=${String(!zwiniete)} onClick=${() => setZwiniete(!zwiniete)}>
       <span class=${cx("j-na-zywo-k", !s.trwa && "is-stoi")} aria-hidden="true"></span>
@@ -443,10 +447,12 @@ function PodagenciLinia({ watek, pidy }) {
       <${Ikona} n=${zwiniete ? "down" : "up"} r=${12}/>
     </button>
     ${!zwiniete && cel && html`<p class="j-pa-cel" title=${cel}><b>${L("Cel", "Goal")}</b> ${cel}</p>`}
-    ${!zwiniete && html`<ol class="j-pa-l">${zad.map(({ d, z }) => {
+    ${!zwiniete && html`<ol class="j-pa-l">${zad.map(({ d, z }, i) => {
       const k = `${d.id}:${z.nr}`, w = wierszPodagenta(z, d.start, teraz);
+      const naglowek = wiele && (i === 0 || zad[i - 1].d.id !== d.id) && celDelegacji(d);
       const rodzaj = z.stan === "completed" ? "is-gotowe" : z.koniec ? "is-blad" : "is-pracuje";
-      return html`<li key=${k}><button type="button" class=${cx("j-pa-z", rodzaj)} aria-expanded=${String(log === k)}
+      return html`<li key=${k}>${naglowek && html`<p class="j-pa-cel" title=${naglowek}><b>${L("Cel", "Goal")}</b> ${naglowek}</p>`}
+        <button type="button" class=${cx("j-pa-z", rodzaj)} aria-expanded=${String(log === k)}
           onClick=${() => setLog(log === k ? null : k)}>
           <span class="j-pa-nr">${z.nr + 1}</span><span class="j-pa-t">${w.tytul}</span>
           <span class="j-pa-m">${w.meta.map((x, i) => html`<span key=${i} class=${i === 0 ? "j-pa-s" : undefined}>${x}</span>`)}</span>

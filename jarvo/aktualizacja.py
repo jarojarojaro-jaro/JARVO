@@ -83,6 +83,7 @@ import contextlib
 import gzip
 import http.client
 import json
+import math
 import os
 import re
 import shutil
@@ -942,9 +943,19 @@ def karty_w_toku(u: Uklad) -> list[str]:
                 wynik += [f"{i} {a or '?'}: {(t or '')[:70]}" for i, a, t in conn.execute(zapytanie, arg)]
             finally:
                 conn.close()
+        except sqlite3.OperationalError as e:
+            if "no such table" in str(e):     # baza jeszcze bez tabel (świeża instalacja): pracy nie ma
+                continue
+            raise BladAktualizacji(f"Nie można sprawdzić pracy agentów: {db.name} ({e}).") from e
         except sqlite3.Error as e:
             raise BladAktualizacji(f"Nie można sprawdzić pracy agentów: {db.name} ({e}).") from e
     return wynik + podagenci_w_toku(u) + praca_poza_panelem(u)
+
+
+def _klucz_pracy(wpis: str) -> str:
+    """Stały klucz pracy z `karty_w_toku` („<id> <agent>: <opis>”): opis i liczba podagentów zmieniają się w trakcie,
+    więc zgoda `--mimo-kart` na rozpoznaną pracę nie przepada, gdy ta praca tylko postąpi."""
+    return wpis.split(":", 1)[0]
 
 
 PRACA_SWIEZA_S = 120          # praca.json starszy = nikt go nie odświeża (brama stoi), nie blokuje
@@ -954,9 +965,14 @@ def praca_poza_panelem(u: Uklad) -> list[str]:
     """Tury agentów Hermesa spoza przebiegów panelu (budzenie z tablicy, rutyna, inny kanał) z `praca.json`, który
     panel odświeża w trakcie pracy: 30.11 02:51 wgranie ruszyło w środku takiej tury Jarva. Wpisy `s:` to sesje
     omp (własne usługi, restart bramy ich nie dotyka)."""
+    plik = u.dane / "jarvo" / "state" / "praca.json"
     try:
-        praca = json.loads((u.dane / "jarvo" / "state" / "praca.json").read_text(encoding="utf-8"))
-        at = float(praca["at"])
+        if time.time() - plik.stat().st_mtime > PRACA_SWIEZA_S:   # nikt go nie odświeża: nie czytamy treści
+            return []
+        praca = json.loads(plik.read_text(encoding="utf-8"))
+        at = praca["at"]
+        if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at):
+            raise ValueError("zła chwila zapisu")
         if not isinstance(praca.get("opis"), list):
             raise ValueError("brak listy pracy")
     except FileNotFoundError:
@@ -965,7 +981,7 @@ def praca_poza_panelem(u: Uklad) -> list[str]:
         raise BladAktualizacji("Nie można sprawdzić pracy agentów: praca.json.") from e
     if time.time() - at > PRACA_SWIEZA_S:
         return []
-    return [f"praca {x}" for x in praca.get("opis") or [] if not str(x).startswith("s:")]
+    return [f"praca {x}" for x in praca["opis"] if not str(x).startswith("s:")]
 
 
 KONIEC_PODAGENTA = re.compile(r"^\S+ final\s*\|\s*(?:end )?status=\w+", re.M)
@@ -980,15 +996,26 @@ def podagenci_w_toku(u: Uklad) -> list[str]:
         start_bramy = 0.0
     wynik = []
     for manifest in sorted(u.dane.glob("profiles/*/cache/delegation/live/*/manifest.json")):
-        try:
-            ostatni = max([manifest.stat().st_mtime] + [p.stat().st_mtime for p in manifest.parent.glob("task-*.log")])
-            if ostatni < max(start_bramy, time.time() - PRZEBIEG_SWIEZY_S):
-                continue
-            zadania = json.loads(manifest.read_text(encoding="utf-8"))["tasks"]
-            if not isinstance(zadania, list):
-                raise ValueError("brak listy zadań")
-        except (OSError, ValueError, TypeError, KeyError) as e:
-            raise BladAktualizacji(f"Nie można sprawdzić delegacji {manifest.parent.name}.") from e
+        for proba in (1, 2):                  # druga próba: manifest akurat zapisywany przez Hermesa
+            try:
+                ostatni = max([manifest.stat().st_mtime]
+                              + [p.stat().st_mtime for p in manifest.parent.glob("task-*.log")])
+                if ostatni < max(start_bramy, time.time() - PRZEBIEG_SWIEZY_S):
+                    zadania = None
+                    break
+                zadania = json.loads(manifest.read_text(encoding="utf-8"))["tasks"]
+                if not isinstance(zadania, list):
+                    raise ValueError("brak listy zadań")
+                break
+            except FileNotFoundError:         # delegacja właśnie się skończyła i Hermes sprzątnął jej katalog
+                zadania = None
+                break
+            except (OSError, ValueError, TypeError, KeyError) as e:
+                if proba == 2:
+                    raise BladAktualizacji(f"Nie można sprawdzić delegacji {manifest.parent.name}.") from e
+                time.sleep(0.5)
+        if zadania is None:
+            continue
         trwa = 0
         for i, t in enumerate(zadania):
             if not isinstance(t, dict) or t.get("status") in ("completed", "failed", "error", "interrupted",
@@ -1124,7 +1151,7 @@ class _Aktualizacja:
                                 "jarvo update", kod=0)
         try:
             karty = karty_w_toku(u)
-            self._dopuszczone = set(karty) if self.mimo_kart else set()
+            self._dopuszczone = {_klucz_pracy(k) for k in karty} if self.mimo_kart else set()
             if self.mimo_kart:
                 karty = []
             if karty and self.po_kartach:
@@ -1187,7 +1214,13 @@ class _Aktualizacja:
             return self._nieudana(f"kod nowej wersji: {e}", stara, opcje, migawka, wycofaj=False)
         # Pobieranie i doctor mogą trwać minuty. Zgoda na przerwanie dotyczy tylko rozpoznanej pracy.
         try:
-            if set(karty_w_toku(u)) - self._dopuszczone:
+            nowe = [k for k in karty_w_toku(u) if _klucz_pracy(k) not in self._dopuszczone]
+            if nowe and self.po_kartach:      # wgranie po kartach: nowa praca w trakcie pobierania też czeka
+                self.log(f"W trakcie pobierania ruszyło {len(nowe)} kart: czekam na ich koniec")
+                while nowe:
+                    _spij(CZEKAJ_NA_KARTY_S)
+                    nowe = [k for k in karty_w_toku(u) if _klucz_pracy(k) not in self._dopuszczone]
+            if nowe:
                 raise BladAktualizacji("Po sprawdzeniu ruszyła nowa praca. Ponów aktualizację po jej zakończeniu.")
         except BladAktualizacji as e:
             return self._nieudana(str(e), stara, opcje, migawka, wycofaj=False)

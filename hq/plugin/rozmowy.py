@@ -1097,7 +1097,9 @@ class Rozmowy:
     def _przesun_kursor(self, c: sqlite3.Connection, meta: str, klucz: str, numer: int) -> None:
         # Pod BEGIN IMMEDIATE także drugi obserwator widzi ostatni zatwierdzony kursor.
         r = c.execute("SELECT wartosc FROM meta WHERE klucz=?", (meta,)).fetchone()
-        kursory = json.loads(r[0]) if r else {}
+        kursory = json.loads(r[0] or "{}") if r else {}       # jak `_wczytaj_kursory_kanbana`: pusty napis = brak
+        if not isinstance(kursory, dict) or type(kursory.get(klucz, 0)) is not int:
+            raise ValueError("Nieprawidłowe kursory budzenia")
         if numer <= kursory.get(klucz, 0):
             raise ValueError("Kursor budzenia został już przesunięty")
         kursory[klucz] = numer

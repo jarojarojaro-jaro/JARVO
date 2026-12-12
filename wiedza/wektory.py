@@ -144,9 +144,12 @@ class _Obsluga(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(tresc)
 
+    def _token_ok(self) -> bool:
+        return hmac.compare_digest(self.headers.get("Authorization", "").encode("utf-8", "replace"),
+                                   f"Bearer {self.server.token}".encode("utf-8"))
+
     def _wpuszczony(self) -> bool:
-        if hmac.compare_digest(self.headers.get("Authorization", "").encode("utf-8", "replace"),
-                               f"Bearer {self.server.token}".encode("utf-8")):
+        if self._token_ok():
             return True
         self._odpowiedz(401, {"blad": "brak tokenu"})
         return False
@@ -168,11 +171,15 @@ class _Obsluga(http.server.BaseHTTPRequestHandler):
         except ValueError:
             return
         if 0 < dlugosc <= MAX_ZAPYTANIA_B:
-            self.rfile.read(dlugosc)
+            try:
+                self.rfile.read(dlugosc)
+            except OSError:                                    # klient zerwał albo milczy ponad `timeout`
+                pass
 
     def do_POST(self) -> None:                                 # noqa: N802
-        if not self._wpuszczony():
-            self._odrzuc_tresc()
+        if not self._token_ok():
+            self._odrzuc_tresc()                               # najpierw treść, potem odpowiedź
+            self._odpowiedz(401, {"blad": "brak tokenu"})
             return
         if self.path != "/osadz":
             self._odrzuc_tresc()
@@ -189,6 +196,8 @@ class _Obsluga(http.server.BaseHTTPRequestHandler):
             teksty = json.loads(self.rfile.read(dlugosc).decode("utf-8")).get("teksty")
         except (ValueError, AttributeError):
             teksty = None
+        except OSError:                                        # klient zerwał albo milczy ponad `timeout`
+            return
         if not isinstance(teksty, list) or not 0 < len(teksty) <= MAX_TEKSTOW or not all(isinstance(t, str) for t in teksty):
             self._odpowiedz(400, {"blad": f'{{"teksty": [napisy]}}, od 1 do {MAX_TEKSTOW}'})
             return

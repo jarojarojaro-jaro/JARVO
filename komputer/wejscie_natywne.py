@@ -80,7 +80,8 @@ MAKS_CYKL = 6                     # działań w jednym powtarzanym ciągu
 # płatność na tej samej stronie w ciągu PLATNOSC_ODSTEP s robi właściciel: wcześniejsza mogła przejść (8.12 zakup
 # Higgsfield przeszedł o 16:17, a kolejne karty kanbana od 16:30 próbowały kupić go znowu).
 PLATNOSC_ODSTEP = 24 * 3600.0
-PONOWIENIE_PLATNOSCI = 1800.0    # s: ta sama praca klika płatność ponownie albo potwierdza 3-D Secure (kod z maila)
+PONOWIENIE_PLATNOSCI = 1800.0    # s od pierwszej próby: ta sama praca ponawia płatność albo potwierdza 3-D Secure
+PONOWIENIA_MAKS = 5              # tyle kliknięć płatności w jednym łańcuchu ponowień (potem czeka na właściciela)
 OKNO_PLATNOSCI = 3600.0           # s: tyle karta przeglądarki z wpisanymi danymi karty liczy się jako płatność w toku
 WYPELNIJ_KARTE = "fill_card"
 WPISZ_HASLO = "fill_password"                # hasło konta z sejfu haseł (nowe: wygenerowane i zapisane)
@@ -225,6 +226,7 @@ class KontekstCDP(wejscie.KontekstSesji):
         self.sesja = 0                                # numer sesji (klucz prób weryfikacji bez karty)
         self.proba_weryfikacji: str | None = None     # strona dozwolonej próby okienka „jestem człowiekiem”
         self.zadanie: Callable[[], object] = lambda: None   # klucz zadania agenta (SesjaNatywna.klucz_ekranu)
+        self.adres_dzialania = ""                     # adres karty przeglądarki, w której idzie oceniane działanie
 
     @property
     def klucz_weryfikacji(self) -> tuple:
@@ -254,7 +256,7 @@ class KontekstCDP(wejscie.KontekstSesji):
     def zgody(self) -> frozenset:
         """Zgody właściciela (zasady.Kontekst.zgody): `platnosc` po jego kliknięciu w panelu, w zadaniu i w rozmowie,
         albo gdy to zadanie właśnie wpisało kartę z sejfu na polecenie właściciela (przycisk płatności po niej)."""
-        if self._wej.zgoda_platnosci() or self._wej.karta_bez_klikania(self.zadanie()):
+        if self._wej.zgoda_platnosci() or self._wej.karta_bez_klikania(self.zadanie(), self.adres_dzialania):
             return frozenset({"platnosc"})
         return frozenset()
 
@@ -436,6 +438,7 @@ class SesjaNatywna(wejscie.Sesja):
             return odmowa
         if nazwa == "run_steps":
             return self._ocen_paczke(args)
+        self.ctx.adres_dzialania = ""
         # zasady patrzą na stronę po poprzednim działaniu, a nie przed nim (np. klik w pole hasła jeszcze w kolejce);
         # krok paczki ocenia się w wątku sterownika, kiedy poprzedni krok już się skończył
         if nazwa in zasady.DZIALANIA | WLASNE and not self._w_pracowniku() \
@@ -448,6 +451,10 @@ class SesjaNatywna(wejscie.Sesja):
                 return zasady.Werdykt(zasady.ODMOWA, "limit", f"ponad {wejscie.LIMIT_DZIALAN} działań na minutę; "
                                                               "zwolnij")
         else:
+            s = self.wejscie.sterownik
+            if nazwa in ("click", "double_click") and s is not None:   # przycisk płatności: w jakim serwisie
+                okno = s.okno(self._okno_dzialania(args))
+                self.ctx.adres_dzialania = okno.url if okno is not None else ""
             w = super()._ocen(nazwa, args)
         if not w.wolno or nazwa not in zasady.DZIALANIA | WLASNE:
             return w
@@ -482,11 +489,15 @@ class SesjaNatywna(wejscie.Sesja):
             powod = self.ctx.powod_pauzy or "właściciel zatrzymał Komputer"
             return zasady.Werdykt(zasady.WSTRZYMANE, "wstrzymane", f"{powod}; patrzeć wolno, działać nie")
         nazwa = args.get("card")
-        if not isinstance(nazwa, str) or not sterownik_cdp.NAZWA_KARTY.match(nazwa):
+        if not isinstance(nazwa, str) or not sterownik_cdp.NAZWA_KARTY.fullmatch(nazwa):
             return zasady.Werdykt(zasady.ODMOWA, "karta", "card: nazwa wpisu karty w sejfie (małe litery, cyfry, "
                                                           "- i _)")
         cel = f"karta z sejfu „{nazwa}”"
         s = self.wejscie.sterownik
+        if s is not None and not s.karta_w_sejfie(nazwa):    # najpierw brak karty, nie prośba o zgodę
+            return zasady.Werdykt(zasady.ODMOWA, "karta", f"w sejfie nie ma karty „{nazwa}”: zapisz ją z pliku sejfu "
+                                  f"konfiguracji z jej danymi poleceniem `jarvo komputer karta {nazwa} --z-pliku "
+                                  "<plik>` albo czterema liniami na wejście tego polecenia")
         if s is not None and s.karta_floty(nazwa):            # polecenie właściciela wystarcza
             return zasady.Werdykt(zasady.TAK, cel=f"karta z sejfu „{nazwa}” na polecenie właściciela")
         okno = s.okno(self._okno_dzialania(args)) if s is not None else None
@@ -517,14 +528,20 @@ class SesjaNatywna(wejscie.Sesja):
         if not przycisk or przycisk[1] != "platnosc" or okno is None:
             return None
         strona = zasady_natywne.strona(okno.url)
-        byla = self.wejscie.poprzednia_platnosc(strona, okno.tytul)
+        wpisy = self.wejscie.platnosci_strony(strona, okno.tytul)
+        byla = wpisy[-1] if wpisy else None
         swieza = self.wejscie.zgoda_platnosci(okno.url)
         if byla is not None and swieza is not None and float(swieza.get("utworzona") or 0) > float(byla.get("t") or 0):
             byla = None             # właściciel kliknął zgodę już po tamtej próbie (12.12 Docker: pierwsza nie przeszła)
-        if (byla is not None and byla.get("zadanie") == str(self.klucz_ekranu)
-                and time.time() - float(byla.get("t") or 0) < PONOWIENIE_PLATNOSCI
-                and byla.get("z_sejfu") is True):
-            byla = None             # ta sama praca ponawia płatność po odrzuconym formularzu (12.12 Docker: adres)
+        zadanie = str(self.klucz_ekranu) if self.klucz_ekranu is not None else ""
+        lancuch: list[dict] = []
+        for x in reversed(wpisy):   # ostatnie próby tej pracy kartą z sejfu, bez przerwy innej pracy
+            if not zadanie or x.get("zadanie") != zadanie or x.get("z_sejfu") is not True:
+                break
+            lancuch.insert(0, x)
+        if (byla is not None and lancuch and len(lancuch) < PONOWIENIA_MAKS
+                and time.time() - float(lancuch[0].get("t") or 0) < PONOWIENIE_PLATNOSCI):
+            byla = None             # ta sama praca ponawia płatność albo potwierdza 3DS (12.12 Docker: e-mail, adres)
         if byla is not None:
             kiedy = datetime.fromtimestamp(byla["t"]).strftime("%d.%m %H:%M")
             return zasady.Werdykt(zasady.CZLOWIEK, "platnosc_byla", f"na tej stronie płatności ({strona} "
@@ -556,7 +573,9 @@ class SesjaNatywna(wejscie.Sesja):
             self.wejscie.oznacz_platnosc(self._okno_dzialania(args))
             s = self.wejscie.sterownik
             if s is not None and s.karta_floty(args.get("card")):
-                self.wejscie.oznacz_bez_klikania(self.klucz_ekranu)
+                okno = s.okno(self._okno_dzialania(args))
+                self.wejscie.oznacz_bez_klikania(self.klucz_ekranu,
+                                                 zasady_natywne.strona(okno.url) if okno is not None else "")
         elif nazwa in ("type_text", "set_value", "press_key"):
             pole = self.ctx.cel(nazwa, args) if zasady._celowane(args) else self.ctx.fokus(args)
             if zasady.pole_platnosci(pole) and not (pole or {}).get("nieznany"):
@@ -566,8 +585,9 @@ class SesjaNatywna(wejscie.Sesja):
             self.wejscie.zuzyj_zgode_platnosci(self.ctx.karta[0] if self.ctx.karta else f"sesja {self.nr}")
         if platnosc is not None:
             self.wejscie.zapisz_platnosc(*platnosc, karta=self.ctx.karta[0] if self.ctx.karta else "",
-                                         z_sejfu=self.wejscie.karta_bez_klikania(self.klucz_ekranu),
-                                         zadanie=str(self.klucz_ekranu))
+                                         z_sejfu=self.wejscie.karta_bez_klikania(self.klucz_ekranu,
+                                                                                self.ctx.adres_dzialania),
+                                         zadanie=str(self.klucz_ekranu) if self.klucz_ekranu is not None else "")
             self._uwagi.append("Płatność wysłana i zapisana w Komputerze. Zanim napiszesz, że przeszła albo nie "
                                "przeszła, sprawdź historię karty płatniczej i konto w serwisie; nie płać drugi raz "
                                "bez tego sprawdzenia.")
@@ -670,16 +690,22 @@ class WejscieNatywne:
             with self._lock:
                 self._okna_platnosci[nr] = time.monotonic()
 
-    def oznacz_bez_klikania(self, klucz) -> None:
-        """Zadanie `klucz` wpisało kartę z sejfu na polecenie właściciela: przycisk płatności po niej też idzie bez
-        kliknięcia (decyzja JARO 12.12), przez OKNO_PLATNOSCI; druga płatność na tej stronie dalej czeka."""
+    def oznacz_bez_klikania(self, klucz, strona: str) -> None:
+        """Zadanie `klucz` wpisało kartę z sejfu na polecenie właściciela na stronie `strona`: przycisk płatności po
+        niej (ta strona, jej poddomeny i pośrednik płatności) też idzie bez kliknięcia (decyzja JARO 12.12), przez
+        OKNO_PLATNOSCI; płatność w innym serwisie dalej wymaga karty wpisanej tam albo zgody właściciela."""
+        if klucz is None or not strona:
+            return
         with self._lock:
-            self._bez_klikania[klucz] = time.monotonic()
+            self._bez_klikania[klucz] = (time.monotonic(), strona)
 
-    def karta_bez_klikania(self, klucz) -> bool:
+    def karta_bez_klikania(self, klucz, adres: str | None) -> bool:
+        if klucz is None or not adres:
+            return False
         with self._lock:
-            t = self._bez_klikania.get(klucz)
-        return t is not None and time.monotonic() - t < OKNO_PLATNOSCI
+            wpis = self._bez_klikania.get(klucz)
+        return (wpis is not None and time.monotonic() - wpis[0] < OKNO_PLATNOSCI
+                and zgoda_karty.obejmuje(wpis[1], adres))
 
     def platnosc_w_toku(self, nr) -> bool:
         with self._lock:
@@ -697,9 +723,13 @@ class WejscieNatywne:
 
     def poprzednia_platnosc(self, strona: str, tytul: str) -> dict | None:
         """Ostatnia płatność kliknięta przez Komputer na tej stronie (domena i tytuł karty) w ciągu doby."""
+        wpisy = self.platnosci_strony(strona, tytul)
+        return wpisy[-1] if wpisy else None
+
+    def platnosci_strony(self, strona: str, tytul: str) -> list[dict]:
+        """Płatności kliknięte przez Komputer na tej stronie (domena i tytuł karty) w ciągu doby, od najstarszej."""
         with self._lock:
-            return next((w for w in reversed(self._platnosci())
-                         if w.get("strona") == strona and w.get("tytul") == tytul[:120]), None)
+            return [w for w in self._platnosci() if w.get("strona") == strona and w.get("tytul") == tytul[:120]]
 
     def zapisz_platnosc(self, strona: str, tytul: str, karta: str = "", z_sejfu: bool = False,
                         zadanie: str = "") -> None:

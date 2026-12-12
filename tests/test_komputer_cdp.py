@@ -1312,6 +1312,13 @@ def test_fill_password_rozne_konta_i_brak_loginu(przegl, monkeypatch, tmp_path):
     anonim, _, _ = st._haslo_z_sejfu("inna.test", "")
     nazwany, nowy, _ = st._haslo_z_sejfu("inna.test", "jan")
     assert nowy and anonim != nazwany
+    # 12.12 przegląd: login bez względu na wielkość liter, a to samo konto na kilku subdomenach bierze tę domenę
+    assert st._haslo_z_sejfu("firma.test", "A@Firma.Test")[:2] == (a, False)
+    d, _, _ = st._haslo_z_sejfu("app.firma.test", "a@firma.test")    # już jest (a): bez nowego hasła
+    assert d == a
+    st._zapisz_haslo(st.sejf_hasel / "app.firma.test.json", {"haslo": "inne-haslo-app", "login": "a@firma.test",
+                                                            "domena": "app.firma.test"})
+    assert st._haslo_z_sejfu("app.firma.test", "a@firma.test")[:2] == ("inne-haslo-app", False)
 
 
 def test_fill_password_wyscig_nieczytelny_wpis_i_bezpieczenstwo(przegl, monkeypatch, tmp_path):
@@ -1390,9 +1397,15 @@ def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(p
         assert not w["isError"], json.dumps(w["structuredContent"]["steps"], ensure_ascii=False)
         assert "końcówka 4242" in calosc and "numer, ważność, CVC, imię i nazwisko" in calosc, calosc
         assert "4242 4242 4242 4242" not in calosc and "4242424242424242" not in calosc
-        _, el = migawka(st, nr)
+        _, el = migawka(st, nr)                       # migawka dla agenta: wartości karty ukryte (12.12 przegląd)
+        assert {el[n]["value"] for n in ("Card number", "Expiration", "CVC")} == {sterownik_cdp.UKRYTA_KARTA}
+        assert el["Cardholder name"]["value"] == "Jarvo Agent"
+        with monkeypatch.context() as m:              # pod spodem pola mają prawdziwe wartości
+            m.setattr(st, "_bez_karty", lambda v: v)
+            m.setattr(sterownik_cdp, "bez_numeru_karty", lambda v: v)
+            _, el = migawka(st, nr)
         assert el["Card number"]["value"] == "4242 4242 4242 4242" and el["Expiration"]["value"] == "12/31"
-        assert el["CVC"]["value"] == "123" and el["Cardholder name"]["value"] == "Jarvo Agent"
+        assert el["CVC"]["value"] == "123"
         wpisy = json.dumps(list(wejscie.dziennik.ostatnie), ensure_ascii=False)
         assert "4242" not in wpisy and "karta z sejfu „testowa”" in wpisy
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
@@ -1429,10 +1442,17 @@ def test_karta_z_sejfu_wpisana_bez_klikniecia_zgody(przegl, wejscie, monkeypatch
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "floty"}}]})
         calosc = json.dumps(w, ensure_ascii=False)
         assert not w["isError"] and "końcówka 4242" in calosc and "4242424242424242" not in calosc, calosc
-        _, el = migawka(st, nr)
+        with monkeypatch.context() as m:
+            m.setattr(st, "_bez_karty", lambda v: v)
+            m.setattr(sterownik_cdp, "bez_numeru_karty", lambda v: v)
+            _, el = migawka(st, nr)
         assert el["Card number"]["value"] == "4242 4242 4242 4242" and el["CVC"]["value"] == "123"
         assert "karta z sejfu „floty” na polecenie właściciela" in json.dumps(list(wejscie.dziennik.ostatnie),
                                                                                ensure_ascii=False)
+        klucz = k.sesja.klucz_ekranu                  # karta wpisana tu nie płaci bez kliknięcia w innym serwisie
+        assert wejscie.karta_bez_klikania(klucz, "https://pay.jarvo.test/x") is True
+        assert wejscie.karta_bez_klikania(klucz, "https://inny-sklep.example/pay") is False
+        assert wejscie.karta_bez_klikania(None, "https://sklep.jarvo.test/") is False
         # przycisk płatności po karcie z sejfu też bez kliknięcia (12.12 Docker: „Subscribe” czekał na właściciela)
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         assert not w["isError"] and "Płatność wysłana i zapisana" in json.dumps(w, ensure_ascii=False), w
@@ -1441,9 +1461,17 @@ def test_karta_z_sejfu_wpisana_bez_klikniecia_zgody(przegl, wejscie, monkeypatch
         # ta sama praca ponawia płatność po odrzuconym formularzu (12.12 Docker: brak e-maila, potem adresu): idzie
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         assert not w["isError"] and "Płatność wysłana i zapisana" in json.dumps(w, ensure_ascii=False), w
-        # po pół godzinie to już nie ponowienie: druga płatność na tej stronie czeka na właściciela
+        # łańcuch ponowień ma limit kliknięć (12.12 przegląd: pętla ponowień mogła płacić bez końca)
+        monkeypatch.setattr(wejscie_natywne, "PONOWIENIA_MAKS", 2)
+        js(st, nr, "document.getElementById('wynik').textContent = ''")
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
+        assert (w["structuredContent"]["decision"], w["structuredContent"]["rule"]) == ("czlowiek", "platnosc_byla"), w
+        monkeypatch.setattr(wejscie_natywne, "PONOWIENIA_MAKS", 5)
+        # pół godziny od pierwszej próby to już nie ponowienie: druga płatność na tej stronie czeka na właściciela
         wpisy = wejscie._platnosci()
-        wpisy[-1]["t"] -= wejscie_natywne.PONOWIENIE_PLATNOSCI + 60
+        for x in wpisy:
+            x["t"] -= wejscie_natywne.PONOWIENIE_PLATNOSCI + 60
+        wpisy[-1]["t"] += 120                          # ostatnia próba świeża, pierwsza sprzed pół godziny
         wejscie._plik_platnosci.write_text(json.dumps(wpisy), encoding="utf-8")
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         assert (w["structuredContent"]["decision"], w["structuredContent"]["rule"]) == ("czlowiek", "platnosc_byla"), w

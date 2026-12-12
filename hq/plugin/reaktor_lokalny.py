@@ -368,14 +368,16 @@ class LlamaLog:
         self.backend_error = None
         t_linii = _czas_z_linii_mlx(ln)
         t_ev = t_linii or now
-        if t_linii and not now and self._mlx_czas_zdarzenia and self._mlx_total == b and t_linii > self._mlx_czas_zdarzenia:
-            self._mlx_pp_dt_logu = t_linii - self._mlx_czas_zdarzenia
-        self._mlx_czas_zdarzenia = t_linii
         nowy_prompt = (
             self._mlx_total != b
             or self._mlx_pp_first is None
             or (self.prefill_n is not None and a < self.prefill_n)
         )
+        if nowy_prompt:                               # odstęp liczy się tylko w obrębie jednego czytania promptu
+            self._mlx_pp_dt_logu = 0.0
+        elif t_linii and not now and self._mlx_czas_zdarzenia and t_linii > self._mlx_czas_zdarzenia:
+            self._mlx_pp_dt_logu = t_linii - self._mlx_czas_zdarzenia
+        self._mlx_czas_zdarzenia = t_linii
         if nowy_prompt:
             self._mlx_total = b
             self._mlx_pp_first = (a, t_ev)
@@ -523,6 +525,7 @@ class LlamaLog:
     def _to_idle(self, fresh: bool) -> None:
         self.active = False
         self.log_phase = "idle"
+        self._mlx_pp_dt_logu = 0.0
         self.prefill_n = self.prefill_total = self.prefill_progress = self.eta = None
         if fresh:
             self.rate_t = 0.0
@@ -892,13 +895,17 @@ class ReaktorLokalny:
     def prefill_zmierzony(self, model: str = "", adres: str = "") -> float | None:
         """Tempo czytania promptu (t/s) z ostatniej tury modelu lokalnego, gdy prompt miał co najmniej
         `PREFILL_MIN_TOKENOW` tokenów (rozgrzewka startowa nie mówi nic o długich instrukcjach); `None` bez pomiaru.
-        Pomiar należy do serwera na tym komputerze i jego modelu: z `model` albo `adres` liczy się tylko dla tego
-        modelu albo adresu tego serwera (12.12 audyt: tempo innego modelu mogło wybrać tryb rozmowy z Qwenem na GPU)."""
+        Pomiar należy do serwera na tym komputerze i jego modelu: podany `adres` musi być tym serwerem, a podany `model`
+        tym modelem (12.12 audyt: tempo innego modelu albo innej maszyny mogło wybrać tryb rozmowy z Qwenem na GPU).
+        Log bez nazwy modelu nie rozstrzyga o modelu."""
         llm = (self.odczyt() or {}).get("llm") or {}
         n, pp = llm.get("last_prompt_n") or 0, llm.get("last_prompt")
         if not (pp and n >= PREFILL_MIN_TOKENOW):
             return None
-        if (model or adres) and not (self._ten_serwer(adres) or _ten_model(model, llm.get("model_id"), llm.get("model"))):
+        if adres and not self._ten_serwer(adres):          # podany adres: tylko ten serwer
+            return None
+        swoje = (llm.get("model_id"), llm.get("model"))
+        if model and any(swoje) and not _ten_model(model, *swoje):   # podany model: tylko ten model
             return None
         return float(pp)
 

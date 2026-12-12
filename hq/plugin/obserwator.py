@@ -30,6 +30,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from typing import Callable
@@ -42,6 +43,7 @@ PO_PRACY_CISZA_S = 30.0
 PODAGENCI_S = 15.0
 PODAGENCI_OKNO_S = 86400.0
 BUDZENIA_KANBANA_META = "kanban_budzenie_kursory"
+BUDZENIA_PO_BLEDZIE_S = 10.0          # s przerwy w budzeniach kanbana po błędzie odczytu
 DELEGACJA = re.compile(r"deleg_[0-9a-f]{6,32}")
 KONCOWE_PODAGENTA = {"completed", "failed", "error", "interrupted", "cancelled", "timeout", "stopped"}
 KONIEC_W_DZIENNIKU = re.compile(r"^\S+ final\s*\|\s*(?:end )?status=(\w+)", re.M)
@@ -65,8 +67,10 @@ LINIA_PODAGENTA = re.compile(r"^\d{2}:\d{2}:\d{2} (\w+)\s*\| ?(.*)$")
 WYWOLANIE_PODAGENTA = re.compile(r"^->\s*([\w.:-]+)\((.*)\)\s*$", re.S)
 CZYNNOSC_MAKS = 160
 WYNIK_PODAGENTA_MAKS = 600
-_DZIENNIKI_PODAGENTOW: dict[str, dict] = {}
+SUROWE_MAKS = 4000                  # surowa czynność i wynik w pamięci: `utajnij` przed przycięciem (klucz nie zostaje
+_DZIENNIKI_PODAGENTOW: dict[str, dict] = {}   # ucięty w pół, więc nie umyka wzorcom)
 _DZIENNIKI_MAKS = 256
+_DZIENNIKI_ZAMEK = threading.Lock()  # trasy liczą delegacje w kilku wątkach naraz
 
 
 def _linia_podagenta(st: dict, linia: str) -> None:
@@ -77,47 +81,49 @@ def _linia_podagenta(st: dict, linia: str) -> None:
     if rodzaj == "tool":
         st["narzedzia"] += 1
         w = WYWOLANIE_PODAGENTA.match(tresc)
-        st["czynnosc"] = (f"{w[1]}: {w[2]}" if w else tresc.removeprefix("-> "))[:CZYNNOSC_MAKS]
+        st["czynnosc"] = (f"{w[1]}: {w[2]}" if w else tresc.removeprefix("-> "))[:SUROWE_MAKS]
     elif rodzaj == "result":
         if re.match(r"^\S+ ERROR\b", tresc):
             st["bledy"] += 1
     elif rodzaj in ("think", "assistant") and tresc:
-        st["czynnosc"] = tresc.replace("**", "")[:CZYNNOSC_MAKS]
+        st["czynnosc"] = tresc.replace("**", "")[:SUROWE_MAKS]
     elif rodzaj == "final":
-        czas = re.search(r"\bduration=([\d.]+)s\b", tresc)
+        naglowek, _, podsumowanie = tresc.partition("summary:")
+        czas = re.search(r"\bduration=(\d+(?:\.\d+)?)s\b", naglowek)
         if czas:
             st["czas_s"] = round(float(czas[1]), 1)
-        if "summary:" in tresc:
-            st["wynik"] = tresc.split("summary:", 1)[1].strip().replace("**", "")[:WYNIK_PODAGENTA_MAKS]
+        if podsumowanie:
+            st["wynik"] = podsumowanie.strip().replace("**", "")[:SUROWE_MAKS]
 
 
 def postep_podagenta(dziennik: Path) -> dict:
     """{czynnosc, narzedzia, bledy, wynik, czas_s} z dziennika podagenta: ostatnie wywołanie narzędzia albo myśl,
     liczba wywołań i błędów narzędzi, podsumowanie i czas z linii `final`; czyta tylko nowe pełne linie."""
     klucz = str(dziennik)
-    st = _DZIENNIKI_PODAGENTOW.get(klucz)
-    try:
-        rozmiar = dziennik.stat().st_size
-    except OSError:
-        rozmiar = 0
-    if st is None or rozmiar < st["poz"]:
-        st = {"poz": 0, "czynnosc": "", "narzedzia": 0, "bledy": 0, "wynik": "", "czas_s": None}
-    if rozmiar > st["poz"]:
+    with _DZIENNIKI_ZAMEK:
+        st = _DZIENNIKI_PODAGENTOW.get(klucz)
         try:
-            with dziennik.open("rb") as f:
-                f.seek(st["poz"])
-                dane = f.read(rozmiar - st["poz"])
+            rozmiar = dziennik.stat().st_size
         except OSError:
-            dane = b""
-        koniec = dane.rfind(b"\n")
-        if koniec >= 0:
-            st["poz"] += koniec + 1
-            for linia in dane[:koniec].decode("utf-8", errors="replace").replace("\r", "").split("\n"):
-                _linia_podagenta(st, linia)
-    if klucz not in _DZIENNIKI_PODAGENTOW and len(_DZIENNIKI_PODAGENTOW) >= _DZIENNIKI_MAKS:
-        _DZIENNIKI_PODAGENTOW.pop(next(iter(_DZIENNIKI_PODAGENTOW)), None)
-    _DZIENNIKI_PODAGENTOW[klucz] = st
-    return {k: st[k] for k in ("czynnosc", "narzedzia", "bledy", "wynik", "czas_s")}
+            rozmiar = 0
+        if st is None or rozmiar < st["poz"]:
+            st = {"poz": 0, "czynnosc": "", "narzedzia": 0, "bledy": 0, "wynik": "", "czas_s": None}
+        if rozmiar > st["poz"]:
+            try:
+                with dziennik.open("rb") as f:
+                    f.seek(st["poz"])
+                    dane = f.read(rozmiar - st["poz"])
+            except OSError:
+                dane = b""
+            koniec = dane.rfind(b"\n")
+            if koniec >= 0:
+                st["poz"] += koniec + 1
+                for linia in dane[:koniec].decode("utf-8", errors="replace").replace("\r", "").split("\n"):
+                    _linia_podagenta(st, linia)
+        if klucz not in _DZIENNIKI_PODAGENTOW and len(_DZIENNIKI_PODAGENTOW) >= _DZIENNIKI_MAKS:
+            _DZIENNIKI_PODAGENTOW.pop(next(iter(_DZIENNIKI_PODAGENTOW)), None)
+        _DZIENNIKI_PODAGENTOW[klucz] = st
+        return {k: st[k] for k in ("czynnosc", "narzedzia", "bledy", "wynik", "czas_s")}
 
 
 def wyrozniki_celow(cele: list[str]) -> tuple[str, list[str]]:
@@ -134,7 +140,10 @@ def wyrozniki_celow(cele: list[str]) -> tuple[str, list[str]]:
     while tyl < krotszy - przod and len({x[-1 - tyl] for x in slowa}) == 1:
         tyl += 1
     wyrozniki = [" ".join(x[przod:len(x) - tyl])[:CZYNNOSC_MAKS] for x in slowa]
-    return " ".join(slowa[0][:przod]), wyrozniki
+    wspolny = " ".join(slowa[0][:przod])
+    if tyl and any(wyrozniki):                        # wspólny koniec celów też należy do wspólnego celu
+        wspolny = f"{wspolny} … {' '.join(slowa[0][len(slowa[0]) - tyl:])}".strip()
+    return wspolny, wyrozniki
 
 
 def _etykiety_delegacji(katalog: Path, cele_manifestu: list[str]) -> tuple[str, list[str]]:
@@ -245,11 +254,12 @@ def delegacje_przebiegow(home: Path | str, przebiegi: list[dict], *,
                 continue
             wynik.append({"id": did, "agent": p["agent"], "przebieg_id": p["id"],
                           "start": d["start"] or p.get("utworzony_at"), "gotowe": d["gotowe"], "razem": d["razem"],
-                          "koniec": d["koniec"], "cel_wspolny": utajnij(d["cel_wspolny"]),
+                          "koniec": d["koniec"], "mtime": d["mtime"], "cel_wspolny": utajnij(d["cel_wspolny"]),
                           "zadania": [{"nr": z["nr"], "cel": utajnij(z["cel"]), "stan": z["stan"],
                                        "koniec": z["stan"] in KONCOWE_PODAGENTA, "etykieta": utajnij(z["etykieta"]),
-                                       "czynnosc": utajnij(z["czynnosc"]), "narzedzia": z["narzedzia"],
-                                       "bledy": z["bledy"], "wynik": utajnij(z["wynik"]), "czas_s": z["czas_s"]}
+                                       "czynnosc": utajnij(z["czynnosc"])[:CZYNNOSC_MAKS], "narzedzia": z["narzedzia"],
+                                       "bledy": z["bledy"], "wynik": utajnij(z["wynik"])[:WYNIK_PODAGENTA_MAKS],
+                                       "czas_s": z["czas_s"]}
                                       for z in d["zadania"]]})
     return wynik
 
@@ -341,6 +351,7 @@ class Obserwator:
         self._obudzone: set[str] = set()
         self._budzenia_syg: tuple | None = None
         self._budzenia_ponow_at = 0.0
+        self._budzenia_blad_do = 0.0
 
     # ------------------------------------------------------------------------------------------- pętla
     async def petla(self) -> None:
@@ -365,11 +376,14 @@ class Obserwator:
                 self._syg_plikow[nazwa] = s
                 self.hub.nadaj(typ, self.stan_aktualizacji() if nazwa == "aktualizacja" else {})
         await self._praca_floty(teraz, bool(zmienione_profile))
-        try:
-            await self._budzenia_kanbana(teraz)
-        except (sqlite3.Error, OSError, ValueError) as exc:
-            self.bledy += 1
-            self.log(f"jarvo-hq: budzenia kanbana, ponowię odczyt: {type(exc).__name__}")
+        if teraz >= self._budzenia_blad_do:
+            try:
+                await self._budzenia_kanbana(teraz)
+            except (sqlite3.Error, OSError, ValueError) as exc:
+                self.bledy += 1
+                self._budzenia_blad_do = teraz + BUDZENIA_PO_BLEDZIE_S   # trwały błąd nie zalewa logu co obieg
+                self.log(f"jarvo-hq: budzenia kanbana, ponowię odczyt za {BUDZENIA_PO_BLEDZIE_S:.0f} s: "
+                         f"{type(exc).__name__}")
         await self._podagenci(teraz)
         if teraz - self._przypinanie_at >= PRZYPINANIE_S and (self._porzadki is None or self._porzadki.done()):
             # osobne zadanie (najwyżej jedno naraz): wolna brama (do 15 s na wywołanie) nie zatrzymuje patrzenia na pliki

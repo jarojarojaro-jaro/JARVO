@@ -159,7 +159,8 @@ def _watek_z_sesja(sw: SwiatBudzen, *, model: dict | None = None) -> tuple[str, 
     return wid, sesja_id
 
 
-def test_budzenie_po_awarii_zapisu_bez_zmiany_kanbana(tmp_path):
+def test_budzenie_po_awarii_zapisu_bez_zmiany_kanbana(tmp_path, monkeypatch):
+    monkeypatch.setattr(M.obserwator, "BUDZENIA_PO_BLEDZIE_S", 0.2)   # przerwa po błędzie, krótka w teście
     sw = SwiatBudzen(tmp_path)
     try:
         wid, sid = _watek_z_sesja(sw)

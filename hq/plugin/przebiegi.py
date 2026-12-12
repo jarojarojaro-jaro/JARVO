@@ -233,9 +233,17 @@ TURA_OMP = "tura:"     # `lancuch_id` przebiegu, który śledzi turę sesji omp 
 GRANICE_MAKS = 200     # granice tekst/narzędzie pamiętane w dzienniku przebiegu
 TEKST_MAKS = 256 * 1024
 MYSL_MAKS = 2048
+# myśl na żywo idzie do panelu do ostatniej spacji co najmniej tyle znaków przed końcem: klucz albo numer karty
+# rozcięty między dwie paczki (32 ms) jest utajniany w całości (12.12 przegląd)
+MYSL_ZAKLADKA = 24                                # numer karty ze spacjami ma do 23 znaków
 PODGLAD_MAKS = 500
 KOD_NA_ZYWO_MAKS = 2_000_000     # kod pisany w argumentach narzędzia pamiętany w dzienniku (koniec, gdy dłuższy)
 KOD_MIGAWKA_MAKS = 256 * 1024    # koniec tego kodu w migawce przebiegu (przeładowanie strony w trakcie pisania)
+# kod na żywo przechodzi przez `utajnij` w kawałkach ciętych na końcu linii (klucz albo numer karty nie leży na
+# granicy dwóch paczek); ostatnie KOD_ZAKLADKA znaków czeka na dalszy ciąg, linia dłuższa niż KOD_LINIA_MAKS idzie
+# cięta na odstępie, a reszta wychodzi przy `tool.started` i w migawce
+KOD_ZAKLADKA = 256
+KOD_LINIA_MAKS = 8192
 DZIENNIK_PO_KONCU_S = 300.0
 ZGODA_DOMYSLNIE_S = 300.0
 ZGODA_TOLERANCJA_S = 1.0         # brama liczy swój czas od chwili po zdarzeniu `approval.request`
@@ -648,10 +656,12 @@ class Dziennik:
         self.granice: list[list] = []
         self.granica_od = 0
         self.mysl: dict | None = None             # krok „myślę” pisany na żywo (omp i `reasoning.delta`), do końca myśli
+        self.mysl_ogon = ""                       # koniec myśli po ostatniej spacji przed zakładką: jeszcze nie wysłany
         self.generowane: dict[str, deque[dict]] = {}  # kroki `tool.generating` czekające na `tool.started`
         self.sloty: dict[str, str] = {}            # slot argumentów (`tool.args`) -> kid kroku, w którym kod rośnie
         self.pisane: dict[str, list[str]] = {}     # kid -> kod pisany w argumentach (tylko w pamięci, bez bazy)
         self.pisane_dl: dict[str, int] = {}
+        self.pisane_ogon: dict[str, str] = {}      # kid -> surowy koniec kodu, który jeszcze czeka na `utajnij`
         self.tempo_at: float | None = None         # ostatnie `run.tempo` (zegar rejestru)
         self.lokalny: bool | None = None           # model tury na serwerze lokalnym (raz na przebieg, z pełnego wiersza)
         self.metryki_baza: tuple[float, float, float | None] | None = None
@@ -831,12 +841,13 @@ class Rejestr:
             out["czat"] = True
         return out
 
-    @staticmethod
-    def _z_kodem(dz: "Dziennik", k: Mapping) -> dict:
-        kod = dz.pisane.get(k.get("kid")) if k.get("kid") else None
-        if not kod:
+    def _z_kodem(self, dz: "Dziennik", k: Mapping) -> dict:
+        kid = k.get("kid")
+        kod = dz.pisane.get(kid) if kid else None
+        ogon = dz.pisane_ogon.get(kid, "") if kid else ""
+        if not kod and not ogon:
             return dict(k)
-        tekst = "".join(kod)
+        tekst = "".join(kod or ()) + (self.utajnij(ogon) if ogon and self.utajnij is not None else ogon)
         return {**k, "kod": tekst[-KOD_MIGAWKA_MAKS:]}
 
     def zaznacz_ciecie(self, pid: str, wpis: Mapping) -> None:
@@ -1849,7 +1860,7 @@ class Rejestr:
             p = self.db.przebieg_strumienia(pid)
             if p is None or p["stan"] in STANY_KONCOWE:
                 return True
-            if p["stan"] in ("przyjety", "czeka_na_ture", "czeka_na_zgode"):
+            if p["stan"] in ("przyjety", "czeka_na_ture"):  # spóźniona paczka nie zdejmuje prośby o zgodę
                 p = self._do_pracy(self.db.przebieg(pid))
             # bez `ostatnie_at`, listy zdarzeń i zapisu do bazy: cisza dalej liczy się od kroków i tekstu
             (self._kod_na_zywo if typ == "tool.args" else self._tempo_tury)(p, self.dziennik(pid), ev)
@@ -1857,7 +1868,7 @@ class Rejestr:
         # Nie buforuj stanu: Stop i zgoda obowiązują już przy kolejnej delcie.
         if typ in ("message.delta", "reasoning.delta", "omp.mysl_delta", "tool.output"):
             p = self.db.przebieg_strumienia(pid)
-            if p and p["stan"] in ("przyjety", "czeka_na_ture", "czeka_na_zgode"):
+            if p and p["stan"] != "pracuje":          # przejście stanu (także z kolejki) dostaje cały wiersz
                 p = self.db.przebieg(pid)
         else:
             p = self.db.przebieg(pid)
@@ -1887,11 +1898,19 @@ class Rejestr:
             dz.komentarz = str(ev.get("text") or "").strip() or dz.komentarz
         elif typ == "reasoning.delta":                # myślenie Hermesa na żywo (wtyczka jarvo-sesje): krok „myślę”
             p = self._do_pracy(p)
-            tekst = self.utajnij(str(ev.get("delta") or "")) if p.get("zrodlo") != "nadzor" else ""
-            if tekst:
-                if dz.mysl is None:
-                    self._krok_mysli(p, dz, dz.ostatnie_at, tekst, trwa=True)
-                else:
+            surowy = str(ev.get("delta") or "") if p.get("zrodlo") != "nadzor" else ""
+            if surowy:
+                if dz.mysl is None:                   # krok „myślę” od pierwszej paczki, tekst do ostatniej spacji
+                    dz.mysl_ogon = ""
+                    self._krok_mysli(p, dz, dz.ostatnie_at, "", trwa=True)
+                ogon = dz.mysl_ogon + surowy
+                granica = len(ogon) - MYSL_ZAKLADKA
+                ciecie = max(ogon.rfind(" ", 0, granica), ogon.rfind("\n", 0, granica)) + 1 if granica > 0 else 0
+                if granica - ciecie > MYSL_MAKS:      # długi ciąg bez spacji: idzie, zakładka zostaje
+                    ciecie = granica
+                dz.mysl_ogon = ogon[ciecie:]
+                tekst = self.utajnij(ogon[:ciecie]) if ciecie else ""
+                if tekst:
                     dz.mysl["komentarz"] = (dz.mysl["komentarz"] + tekst)[-MYSL_MAKS:]
                     self._nadaj(p, "przebieg.krokd", {"kid": dz.mysl["kid"], "tekst": tekst[-MYSL_MAKS:]})
         elif typ == "reasoning.available":            # Hermes: kopia widocznego tekstu modelu (już w delcie albo komentarzu)
@@ -1928,6 +1947,7 @@ class Rejestr:
             nowy = self._krok(ev)
             if istniejacy is not None:
                 kid, ts0 = istniejacy["kid"], istniejacy["ts"]
+                self._domknij_kod(p, dz, kid)
                 istniejacy.clear()
                 istniejacy.update(nowy, kid=kid, ts=ts0)
                 krok = istniejacy
@@ -2025,22 +2045,53 @@ class Rejestr:
                 return
             kid = dz.sloty[slot] = krok["kid"]
         delta = str(ev.get("delta") or "")
-        if delta and self.utajnij is not None and p.get("zrodlo") != "nadzor":
-            delta = self.utajnij(delta)
         if delta:
-            czesci = dz.pisane.setdefault(kid, [])
-            czesci.append(delta)
-            dz.pisane_dl[kid] = dz.pisane_dl.get(kid, 0) + len(delta)
-            if dz.pisane_dl[kid] > KOD_NA_ZYWO_MAKS:
-                koniec = "".join(czesci)[-KOD_NA_ZYWO_MAKS:]
-                dz.pisane[kid], dz.pisane_dl[kid] = [koniec], len(koniec)
-            self._nadaj(p, "przebieg.krokd", {"kid": kid, "kod": delta})
+            if self.utajnij is not None and p.get("zrodlo") != "nadzor":
+                ogon = dz.pisane_ogon.get(kid, "") + delta
+                ciecie = self._ciecie_kodu(ogon)
+                dz.pisane_ogon[kid] = ogon[ciecie:]
+                delta = self.utajnij(ogon[:ciecie]) if ciecie else ""
+            self._dopisz_kod(p, dz, kid, delta)
         sciezka = str(ev.get("path") or "")
+        if sciezka and self.utajnij is not None:
+            sciezka = self.utajnij(sciezka)
         krok = next((k for k in reversed(dz.kroki) if k.get("kid") == kid), None)
         if sciezka and krok is not None and krok.get("generuje") and not krok.get("detail"):
             e = self.etykieta(krok["narzedzie"], {"path": sciezka}) if self.etykieta else {}
             krok["detail"] = str(e.get("detail") or sciezka)[:140]
             self._nadaj(p, "przebieg.narzedzie", {"faza": "zmiana", "krok": dict(krok)})
+
+    @staticmethod
+    def _ciecie_kodu(ogon: str) -> int:
+        """Ile znaków surowego kodu może już przejść przez `utajnij`: do końca ostatniej linii przed zakładką, a w linii
+        dłuższej niż KOD_LINIA_MAKS do ostatniego odstępu (albo do zakładki)."""
+        granica = len(ogon) - KOD_ZAKLADKA
+        if granica <= 0:
+            return 0
+        nl = ogon.rfind("\n", 0, granica)
+        if nl >= 0:
+            return nl + 1
+        if granica < KOD_LINIA_MAKS:
+            return 0
+        odstep = max(ogon.rfind(" ", 0, granica), ogon.rfind("\t", 0, granica))
+        return odstep + 1 if odstep >= 0 else granica
+
+    def _dopisz_kod(self, p: Mapping, dz: "Dziennik", kid: str, delta: str) -> None:
+        if not delta:
+            return
+        czesci = dz.pisane.setdefault(kid, [])
+        czesci.append(delta)
+        dz.pisane_dl[kid] = dz.pisane_dl.get(kid, 0) + len(delta)
+        if dz.pisane_dl[kid] > KOD_NA_ZYWO_MAKS:
+            koniec = "".join(czesci)[-KOD_NA_ZYWO_MAKS:]
+            dz.pisane[kid], dz.pisane_dl[kid] = [koniec], len(koniec)
+        self._nadaj(p, "przebieg.krokd", {"kid": kid, "kod": delta})
+
+    def _domknij_kod(self, p: Mapping, dz: "Dziennik", kid: str) -> None:
+        """Narzędzie ruszyło (`tool.started`): reszta kodu, która czekała na koniec linii, przez `utajnij` do kroku."""
+        ogon = dz.pisane_ogon.pop(kid, "")
+        if ogon:
+            self._dopisz_kod(p, dz, kid, self.utajnij(ogon) if self.utajnij is not None else ogon)
 
     def _tempo_tury(self, p: Mapping, dz: "Dziennik", ev: Mapping) -> None:
         """`run.tempo`: tokeny i t/s z własnego strumienia tej tury (nie z `/metrics` serwera, wspólnego dla wszystkich
@@ -2097,6 +2148,9 @@ class Rejestr:
         if krok is None:
             return
         krok.pop("trwa", None)
+        if dz.mysl_ogon:                              # reszta myśli: cały komentarz utajniony jeszcze raz
+            krok["komentarz"] = self.utajnij(krok["komentarz"] + dz.mysl_ogon)[-MYSL_MAKS:]
+            dz.mysl_ogon = ""
         if tekst is not None:
             krok["komentarz"] = tekst
         self._nadaj(p, "przebieg.narzedzie", {"faza": "zmiana", "krok": dict(krok)})
@@ -2609,6 +2663,8 @@ class Rejestr:
         if not ost or teraz - float(ost) < CISZA_POSTEP_S:
             return
         if dz.tempo_at is not None:
+            if teraz - dz.tempo_at < CISZA_POSTEP_S:  # tempo jeszcze płynie (pisanie kodu bez innych zdarzeń)
+                return
             # tura ma własne tempo ze strumienia: w ciszy (czytanie promptu, narzędzie) tylko czas, bez `/metrics`
             # serwera, który liczy też inne rozmowy na tym samym modelu
             nowy = {"lokalny": True}

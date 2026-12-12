@@ -367,6 +367,9 @@ const Md = (() => {
       if (s.length <= 512 * 1024 && /^(?:```|~~~)/.test(s)) {
         const g = granice(s, null);
         if (!g.ost && g.plotOd && (g.kod || g.koniec === s.length)) return [blokPlotu(g)];
+        // zamknięty blok z pustą linią po nim (koniec kawałka w TrescMd) też zostaje blokiem
+        const t = s.trimEnd(), z = !g.kod && t.length < s.length ? granice(t, null) : null;
+        if (z && !z.ost && z.plotOd && z.kod && zamykaPlot(t.slice(z.i), z.kod)) return [blokPlotu(z)];
       }
       return [{ t: "surowy", v: s }];
     }
@@ -541,21 +544,29 @@ function czesciKodu(kod) {
 }
 
 // Podążaj tylko, gdy czytelnik nie odsunął się od końca. Migawka w trakcie pracy też startuje na dole.
+// Od końca odkleja tylko przewinięcie czytelnika wstecz (dopisany kod przed zdarzeniem scroll nie odkleja); jedna
+// linia podąża za prawym brzegiem, a przejście na kilka linii raz wraca na lewy brzeg.
 function BlokKodu({ jezyk, kod, zywy }) {
   const [zawijaj, setZawijaj] = useState(false);
   const [skopiowano, setSkopiowano] = useState(false);
-  const pre = useRef(null), dol = useRef(!!zywy), prawo = useRef(!!zywy);
+  const pre = useRef(null), dol = useRef(!!zywy), prawo = useRef(!!zywy), pam = useRef({ t: 0, l: 0, jedna: true });
   const naScroll = () => {
-    const el = pre.current;
-    dol.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
-    prawo.current = el.scrollWidth - el.scrollLeft - el.clientWidth <= 8;
+    const el = pre.current, m = pam.current;
+    const d = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
+    const p = el.scrollWidth - el.scrollLeft - el.clientWidth <= 8;
+    if (d || el.scrollTop < m.t) dol.current = d;
+    if (p || el.scrollLeft < m.l) prawo.current = p;
+    m.t = el.scrollTop; m.l = el.scrollLeft;
   };
   React.useLayoutEffect(() => {
-    const el = pre.current;
+    const el = pre.current, m = pam.current;
+    const jedna = kod.indexOf("\n") < 0;
     if (dol.current) el.scrollTop = el.scrollHeight;
-    if (prawo.current && !zawijaj && el.scrollWidth > el.clientWidth) {
-      el.scrollLeft = kod.includes("\n") ? 0 : el.scrollWidth;
+    if (!zawijaj && el.scrollWidth > el.clientWidth) {
+      if (jedna && prawo.current) el.scrollLeft = el.scrollWidth;
+      else if (!jedna && m.jedna) el.scrollLeft = 0;
     }
+    m.jedna = jedna; m.t = el.scrollTop; m.l = el.scrollLeft;
   }, [kod, zawijaj]);
   const kopiuj = async () => {
     try { await copyText(kod); setSkopiowano(true); setTimeout(() => setSkopiowano(false), 1600); } catch (e) { Komunikaty.pokaz(e.message || String(e)); }

@@ -235,7 +235,7 @@ def test_czuwanie_windows_watek_i_uszkodzony_junction(monkeypatch, tmp_path):
 
 def test_rutyny_na_macu_czekaja_na_pelne_wybudzenie():
     """12.12: brief ruszył w ciemnym wybudzeniu Maca na baterii i czytał prompt kawałkami między snami przez 2 h.
-    W ciemnym wybudzeniu (`pmset -g systemstate` bez „Graphics”) harmonogram nie widzi zaległych rutyn; po pełnym
+    W ciemnym wybudzeniu (`pmset -g systemstate` bez „Graphics” i „Audio”) harmonogram nie widzi zaległych rutyn; po pełnym
     wybudzeniu oddaje je przy następnym takcie. Poza macOS i bez pmset: bez zmian."""
     import types
     m = _czuwanie_mod()
@@ -251,6 +251,9 @@ def test_rutyny_na_macu_czekaja_na_pelne_wybudzenie():
     assert sched.get_due_jobs() == []                                    # pamięć stanu 10 s
     zegar[0] += m.STAN_SNU_S
     assert sched.get_due_jobs() == [{"id": "brief"}] and wolania == [1]  # pełne wybudzenie: rutyna rusza
+    wyjscie[0] = "Current System Capabilities are: CPU Audio Network \n"  # wygaszony ekran albo Mac bez monitora
+    zegar[0] += m.STAN_SNU_S
+    assert sched.get_due_jobs() == [{"id": "brief"}]
     zle = m.StanSnu(system="darwin", wykonaj=lambda: (_ for _ in ()).throw(OSError("brak pmset")))
     assert zle.ciemne() is False
     assert m.rutyny_po_wybudzeniu(types.SimpleNamespace(get_due_jobs=lambda: []), m.StanSnu(system="linux")) is False

@@ -117,6 +117,9 @@ const Os = (() => {
   // krok myśli na żywo (`kid`, sesje omp): `zmiana` podmienia go (koniec myśli: zwinięty, tekst po redakcji), delty
   // `przebieg.krokd` dopisują tekst (ostatnie MYSL_ZYWA znaków, jak serwer)
   const MYSL_ZYWA = 2048;
+  // kod pisany na żywo w kroku: najwyżej KOD_ZYWY znaków końca (serwer trzyma do 2 mln; pętla w argumentach
+  // narzędzia nie zamrozi karty sklejaniem wielu megabajtów co 32 ms)
+  const KOD_ZYWY = 1000000;
   const poKid = (kroki, kid) => { for (let i = kroki.length - 1; i >= 0; i--) if (kroki[i].kid === kid) return i; return -1; };
   // kod pisany w argumentach (`kod`, tylko z `przebieg.krokd` i migawki) zostaje, gdy serwer przysyła krok bez niego
   const zKodem = (stary, k) => (stary.kod && !k.kod ? { ...k, kod: stary.kod } : k);
@@ -146,7 +149,7 @@ const Os = (() => {
     const i = poKid(kroki, kid);
     if (i < 0 || (!tekst && !kod)) return kroki;
     const n = kroki.slice();
-    n[i] = kod ? { ...kroki[i], kod: (kroki[i].kod || "") + kod }
+    n[i] = kod ? { ...kroki[i], kod: ((kroki[i].kod || "") + kod).slice(-KOD_ZYWY) }
       : { ...kroki[i], komentarz: (kroki[i].komentarz + tekst).slice(-MYSL_ZYWA) };
     return n;
   }
@@ -724,19 +727,24 @@ const Os = (() => {
     return T("przebieg.czyta");
   }
 
-  // wynik delegate_task (JSON z `status`, `count`, `goals`, często ucięty w podglądzie): zdanie i lista celów zamiast
-  // surowego JSON-a (12.12 właściciel: „co tam się odpierdala”); null = to nie zlecenie podagentów
+  // wynik delegate_task w tle (JSON `status: dispatched`, `count`, `goals`, często ucięty w podglądzie): zdanie i lista
+  // celów zamiast surowego JSON-a (12.12 właściciel: „co tam się odpierdala”); null = to nie zlecenie w tle albo wynik
+  // z błędem lub z wynikami podagentów (wtedy krok pokazuje cały tekst)
+  function celeDelegacji(t) {                    // napisy listy `goals` do `]`, ostatni może być ucięty
+    const m = /"goals"\s*:\s*\[((?:\s*"(?:[^"\\]|\\.)*(?:"\s*,?|$))*)/.exec(t);
+    return m ? [...m[1].matchAll(/"((?:[^"\\]|\\.)*)"?/g)].map(([, c]) => { try { return JSON.parse(`"${c}"`); } catch (_) { return c; } }) : [];
+  }
   function wynikDelegacji(tekst) {
     const t = String(tekst || "");
-    if (!/^\s*\{/.test(t) || !/"(?:delegation_id|goals)"/.test(t)) return null;
+    if (!/^\s*\{/.test(t) || !/"(?:delegation_id|goals)"/.test(t) || /"(?:error|results)"\s*:/.test(t)) return null;
     let d = null;
     try { d = JSON.parse(t); } catch (e) { d = null; }
-    const cele = d && Array.isArray(d.goals) ? d.goals.map(String)
-      : [...t.matchAll(/"goals"\s*:\s*\[([\s\S]*)/g)].flatMap((m) => [...m[1].matchAll(/"((?:[^"\\]|\\.)*)("|$)/g)].map((g) => g[1].replace(/\\"/g, '"').replace(/\\n/g, " ")));
-    const ile = d && Number(d.count) || Number((/"count"\s*:\s*(\d+)/.exec(t) || [])[1]) || cele.length;
-    const tlo = (d ? d.mode : (/"mode"\s*:\s*"(\w+)"/.exec(t) || [])[1]) === "background";
-    const glowa = tlo ? T("krok.deleg_tlo", { n: ile }) : T("krok.deleg", { n: ile });
-    return [glowa, ...cele.map((c, i) => `${i + 1}. ${c.length > 240 ? `${c.slice(0, 239)}…` : c}`)].join("\n");
+    const tryb = d ? d.mode : (/"mode"\s*:\s*"(\w+)"/.exec(t) || [])[1];
+    const status = d ? d.status : (/"status"\s*:\s*"(\w+)"/.exec(t) || [])[1];
+    if (tryb !== "background" && status !== "dispatched") return null;
+    const cele = d && Array.isArray(d.goals) ? d.goals.map(String) : celeDelegacji(t);
+    const ile = (d && Number(d.count)) || Number((/"count"\s*:\s*(\d+)/.exec(t) || [])[1]) || cele.length;
+    return [T("krok.deleg_tlo", { n: ile }), ...cele.map((c, i) => `${i + 1}. ${c.length > 240 ? `${c.slice(0, 239)}…` : c}`)].join("\n");
   }
   const GEN_PLIK = new Set(["write_file", "read_file", "patch"]);
   function szczegolKroku(k, wielo = false) {

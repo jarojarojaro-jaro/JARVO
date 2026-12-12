@@ -495,6 +495,7 @@ ARGUMENTY_KOALESCENCJA_S = 0.032     # kod pisany narzędziem: najwyżej ok. 30 
 ARGUMENTY_MIN_ZWLOKA_S = 0.004       # paczka kodu nigdy przed `tool.generating` tego narzędzia (oba idą przez pętlę)
 TEMPO_ODSTEP_S = 1.0                 # `run.tempo` najwyżej raz na sekundę
 TEMPO_OKNO_S = 2.0                   # t/s liczone z kawałków ostatnich 2 s
+TEMPO_MIN_S = 0.25                   # t/s z okna co najmniej 0,25 s (dwa kawałki w jednym pakiecie dawały tysiące t/s)
 _PETLE_ZAMEK = threading.Lock()
 _PETLE_PRZEBIEGOW: dict[str, Any] = {}
 _WATEK_STRUMIENIA = threading.local()  # odbiorca kawałków argumentów w wątku, który czyta strumień modelu
@@ -684,20 +685,24 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
             straz[f"od_{gdzie}"] = 0
         if not petla_powtorzen(ogon):
             return
+        przerwij = getattr(agent, "interrupt", None)
+        if not callable(przerwij):
+            return
         with zamek:
             if straz["przerwana"]:
                 return
             straz["przerwana"] = True
-        logger.warning("jarvo-sesje: pętla powtórzeń w %s przebiegu %s, przerywam turę", gdzie, run_id)
+        try:                                          # najpierw przerwanie, krok w panelu dopiero, gdy weszło
+            przerwij()
+        except Exception:
+            logger.debug("jarvo-sesje: przerwanie pętli nie weszło", exc_info=True)
+            with zamek:
+                straz["przerwana"] = False
+            return
+        logger.warning("jarvo-sesje: pętla powtórzeń w %s przebiegu %s, przerwana tura", gdzie, run_id)
         _fluszuj()
         _wyslij({"event": "run.petla", "run_id": run_id, "timestamp": time.time(), "gdzie": gdzie,
                  "probka": ogon[-200:]})
-        przerwij = getattr(agent, "interrupt", None)
-        if callable(przerwij):
-            try:
-                przerwij()
-            except Exception:
-                logger.debug("jarvo-sesje: przerwanie pętli nie weszło", exc_info=True)
 
     def _wyslij(ev: dict[str, Any]) -> None:
         if run_id not in (getattr(adapter, "_run_streams", None) or ()):
@@ -718,6 +723,8 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
             _wyslij({"event": "reasoning.delta", "run_id": run_id, "timestamp": time.time(), "delta": tekst})
 
     def _fluszuj_argumenty() -> None:
+        # wyjęcie z bufora i zakolejkowanie pod jednym zamkiem: woła i pętla (call_later), i wątek strumienia
+        # (przed tool.started), więc bez tego dwie paczki mogłyby dojść do panelu w odwrotnej kolejności
         with zamek:
             arg_zaplanowane[0] = False
             if not arg_bufor:
@@ -725,13 +732,13 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
             paczki = list(arg_bufor.items())
             arg_bufor.clear()
             arg_ostatnie_t[0] = time.monotonic()
-        teraz = time.time()
-        for slot, b in paczki:
-            ev: dict[str, Any] = {"event": "tool.args", "run_id": run_id, "timestamp": teraz, "tool": b["tool"],
-                                  "slot": slot, "delta": "".join(b["kawalki"])}
-            if b.get("path"):
-                ev["path"] = b["path"]
-            _wyslij(ev)
+            teraz = time.time()
+            for slot, b in paczki:
+                ev: dict[str, Any] = {"event": "tool.args", "run_id": run_id, "timestamp": teraz, "tool": b["tool"],
+                                      "slot": slot, "delta": "".join(b["kawalki"])}
+                if b.get("path"):
+                    ev["path"] = b["path"]
+                _wyslij(ev)
 
     def _licz(ile: int = 1) -> None:
         """Kawałek strumienia modelu (tekst, myśl albo argument): tokeny tej tury = tokeny zakończonych wywołań
@@ -740,14 +747,15 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
         sesja = _tokeny_sesji(agent)
         wynik = None
         with zamek:
-            if sesja != tempo["sesja"]:
+            if sesja != tempo["sesja"]:                 # skończyło się wywołanie modelu: nowe liczenie i strażnik
                 tempo["sesja"], tempo["wywolanie"] = sesja, 0
+                straz.update(mysl="", tekst="", od_mysl=0, od_tekst=0)
             tempo["wywolanie"] += ile
             okno = tempo["okno"]
             okno.append(teraz)
             while teraz - okno[0] > TEMPO_OKNO_S:
                 okno.popleft()
-            if teraz - tempo["wyslane"] >= TEMPO_ODSTEP_S and len(okno) >= 2 and okno[-1] > okno[0]:
+            if teraz - tempo["wyslane"] >= TEMPO_ODSTEP_S and len(okno) >= 2 and okno[-1] - okno[0] >= TEMPO_MIN_S:
                 tempo["wyslane"] = teraz
                 wynik = {"tokeny": max(0, sesja - baza_tokenow) + tempo["wywolanie"],
                          "tps": round((len(okno) - 1) / (okno[-1] - okno[0]), 1)}
@@ -799,12 +807,11 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
             return
         _licz()
         _pilnuj_petli("mysl", delta)
-        teraz = time.monotonic()
         with zamek:
             bufor.append(delta)
             if zaplanowane[0]:
                 return
-            pozostalo = MYSL_KOALESCENCJA_S - (teraz - ostatnie_t[0])
+            pozostalo = MYSL_KOALESCENCJA_S - (time.monotonic() - ostatnie_t[0])
             zaplanowane[0] = True
         if pozostalo <= 0:
             _fluszuj()
@@ -972,7 +979,9 @@ def zapisz_cele_delegacji(args: Any, result: Any) -> Path | None:
     300 znaków, a 12.12 trzy cele Jarva różniły się dopiero dalej, więc panel pokazywał trzy takie same wiersze."""
     try:
         dane = json.loads(result) if isinstance(result, str) else result
+        args = json.loads(args) if isinstance(args, str) else args
     except ValueError:
+        logger.debug("jarvo-sesje: delegate_task bez czytelnego wyniku albo argumentów")
         return None
     if not isinstance(dane, dict) or not isinstance(args, dict):
         return None

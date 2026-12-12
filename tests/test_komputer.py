@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import types
 import json
 import os
 import re
@@ -197,6 +198,11 @@ def test_karta_z_pliku_sejfu_rozne_uklady_bez_wypisania_wartosci(tmp_path, capsy
     assert karta is None and "A, B" in powod
     assert k("KONTO=4000 0566 5566 5556\nKARTA=4242424242424242 03/29 555\n")[0]["numer"] == "4242424242424242"
     assert k("KWOTA=1234567890123456\n")[0] is None                  # 16 cyfr bez sumy Luhna to nie karta
+    # 12.12 przegląd: CVC doklejony do numeru bywa razem Luhnem (19 cyfr), data MM/RR nie jest kawałkiem numeru,
+    # komentarz na końcu linii nie należy do wartości
+    assert k("KARTA=4242 4242 4242 4242 113\nKARTA_WAZNOSC=11/30\nKARTA_CVC=113\n")[0]["numer"] == "4242424242424242"
+    assert k("KARTA_NUMER=4242424242424242 # visa\nKARTA_WAZNOSC=12/31 # data\nKARTA_CVV=123\n")[0] == {
+        "numer": "4242424242424242", "waznosc": "12/31", "cvc": "123", "imie": ""}
 
     u = _uklad_karty(tmp_path)
     konfig = u.jarvo_dane / "konfig"
@@ -224,6 +230,12 @@ def test_karta_z_pliku_sejfu_rozne_uklady_bez_wypisania_wartosci(tmp_path, capsy
         "numer": "5555555555554444", "waznosc": "07/30", "cvc": "321", "imie": "JAREK JAROSZ", "bez_zgody": False}
     assert jk.main(["karta", "solcard", "--z-klikiem"], u=u) == 0                 # istniejący wpis: tylko przełącznik
     assert json.loads(zapis.read_text(encoding="utf-8"))["bez_zgody"] is False
+    # 12.12 przegląd: kliknięcie ustawione przez właściciela zdejmuje tylko on w terminalu (agent nie ma TTY)
+    assert jk.main(["karta", "solcard", "--bez-zgody"], u=u) == 2
+    assert jk.main(["karta", "solcard", "--z-pliku", str(konfig / "solcard" / "konto.env")], u=u) == 2
+    assert json.loads(zapis.read_text(encoding="utf-8"))["bez_zgody"] is False
+    assert jk.main(["karta", "solcard", "--bez-zgody", "--z-klikiem"], u=u) == 2   # sprzeczne przełączniki
+    monkeypatch.setattr("sys.stdin", types.SimpleNamespace(isatty=lambda: True))
     assert jk.main(["karta", "solcard", "--bez-zgody"], u=u) == 0
     assert json.loads(zapis.read_text(encoding="utf-8")) == {"numer": "4242424242424242", "waznosc": "12/31",
                                                             "cvc": "123", "imie": "JAREK JAROSZ", "bez_zgody": True}
@@ -256,3 +268,12 @@ def test_migawka_ukrywa_wartosci_pol_karty():
                         {"element_index": 4, "role": "entry", "label": "Imię i nazwisko", "value": "JAREK JAROSZ"}])
     assert all("•••• (wpisane)" in x for x in linie[:3]) and not any(v in "".join(linie) for v in ("4242", "091", "12 / 31"))
     assert linie[3].endswith("= „JAREK JAROSZ”")
+    assert "•••• (wpisane)" in pl._drzewo([{"element_index": 5, "role": "entry", "label": "CID", "value": "1214"}])[0]
+    # 12.12 przegląd: pole bez etykiety karty nie wyda wpisanych wartości ani numeru z sumą Luhna
+    from komputer import sterownik_cdp as sc
+    assert sc.bez_numeru_karty("Karta 4242 4242 4242 4242, zamówienie 1234567890123") == \
+        f"Karta {sc.UKRYTA_KARTA}, zamówienie 1234567890123"
+    s = sc.Sterownik.__new__(sc.Sterownik)
+    s._wpisane_karty = {"4242424242424242", "1231", "091"}
+    assert [s._bez_karty(v) for v in ("091", "12/31", "4242-4242-4242-4242", "2 szt.")] == \
+        [sc.UKRYTA_KARTA, sc.UKRYTA_KARTA, sc.UKRYTA_KARTA, "2 szt."]

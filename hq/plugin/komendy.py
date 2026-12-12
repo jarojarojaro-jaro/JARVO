@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import hashlib
 import json
 import os
 import re
@@ -456,7 +457,7 @@ def dostawcy_odkrywani_omp(plik: Path | None = None) -> list[str]:
 
 ODSWIEZ_OMP_S = 30.0       # `omp models refresh <dostawca>` najwyżej raz na 30 s na dostawcę i klucze sesji
 _ODSWIEZONE_OMP: dict[tuple, float] = {}
-_ODSWIEZ_OMP_ZAMKI: dict[tuple, threading.Lock] = {}
+_ODSWIEZ_OMP_ZAMKI: dict[str, threading.Lock] = {}
 _ODSWIEZ_OMP_ZAMEK = threading.Lock()
 
 
@@ -465,11 +466,13 @@ def odswiez_dostawcow_omp(program: str | None, env: Mapping[str, str] | None = N
     z kluczami i `/model` wołały `omp models refresh` każdy osobno, także równolegle na tej samej bazie models.db
     (12.12 audyt). Równoległe wywołania z tymi samymi kluczami czekają na trwające odświeżenie zamiast startować
     drugie; kolejne najwcześniej po ODSWIEZ_OMP_S."""
-    klucze = tuple(sorted((env or {}).items()))
+    # skrót kluczy zamiast samych wartości (sekrety nie leżą w pamięci modułu), zamek na dostawcę: dwa zestawy kluczy
+    # nie piszą naraz do models.db
+    klucze = hashlib.sha256(json.dumps(sorted((env or {}).items())).encode("utf-8")).hexdigest()[:16]
     for dostawca in dostawcy_odkrywani_omp():   # serwery lokalne z listą z /v1/models: omp trzyma ją w models.db
         k = (dostawca, klucze)
         with _ODSWIEZ_OMP_ZAMEK:
-            zamek = _ODSWIEZ_OMP_ZAMKI.setdefault(k, threading.Lock())
+            zamek = _ODSWIEZ_OMP_ZAMKI.setdefault(dostawca, threading.Lock())
         with zamek:
             if time.monotonic() - _ODSWIEZONE_OMP.get(k, -ODSWIEZ_OMP_S) < ODSWIEZ_OMP_S:
                 continue

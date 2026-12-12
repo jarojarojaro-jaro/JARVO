@@ -124,8 +124,10 @@ def _pamiec_naszego_serwera(wykonaj: Callable[[list[str]], tuple[int, str]]) -> 
         return None
     out: dict[str, float | None] = {}
     for linia in wyj.splitlines():
-        cz = [x.strip() for x in linia.split(",")]
-        if len(cz) < 3 or not cz[1].replace("\\", "/").rsplit("/", 1)[-1].lower().startswith("llama-server"):
+        uuid, _, reszta = linia.partition(",")          # nazwa procesu (ścieżka) może mieć przecinek: pierwsze
+        nazwa, _, pamiec = reszta.rpartition(",")         # pole to karta, ostatnie to pamięć
+        cz = [uuid.strip(), nazwa.strip(), pamiec.strip()]
+        if not all(cz) or not cz[1].replace("\\", "/").rsplit("/", 1)[-1].lower().startswith("llama-server"):
             continue
         try:
             mb = float(cz[2])
@@ -135,6 +137,11 @@ def _pamiec_naszego_serwera(wykonaj: Callable[[list[str]], tuple[int, str]]) -> 
         stare = out.get(cz[0], 0.0)
         out[cz[0]] = None if gb is None or stare is None else stare + gb
     return out
+
+
+# zmierzona wolna pamięć nigdy nie schodzi do 0 (0 w `Sprzet.vram_wolne_gb` znaczy „nie znamy”, a wtedy dobór brał
+# całą kartę: 12.12 przegląd, karta zajęta w całości przez grę dostawała model na pusty VRAM)
+WOLNE_ZMIERZONE_MIN_GB = 0.01
 
 
 def vram_dla_modelu(sprzet: Sprzet) -> float:
@@ -294,7 +301,7 @@ def _wykryj_nvidia(wykonaj: Callable[[list[str]], tuple[int, str]]) -> tuple[str
                     else:                            # sterownik bez uuid: nasz serwer przypisany, gdy jest jeden
                         nasz = next(iter(nasze.values())) if len(nasze) == 1 else 0.0
                     obce = min(zajete, ZAJETE_MAKS_GB) if nasz is None else max(zajete - nasz, 0.0)
-                    wolne = max(vram_gb - obce, 0.0)
+                    wolne = max(vram_gb - obce, WOLNE_ZMIERZONE_MIN_GB)   # 0 znaczy „nie znamy”
             except ValueError:
                 pass
         if najlepsza is None or (vram_gb, wolne) > (najlepsza[1], najlepsza[3]):
