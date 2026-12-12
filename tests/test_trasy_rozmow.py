@@ -860,3 +860,16 @@ def test_zgoda_na_platnosc_tylko_dla_prosby_agenta_z_tej_rozmowy(swiat):
     assert swiat.k.post(adres, json=prosba).json()["zgoda"]["id"] == zgoda["id"]      # drugie kliknięcie: ta sama zgoda
     assert swiat.k.post(adres, json=prosba, headers={"sec-fetch-site": "cross-site"}).status_code == 403
     assert len(json.loads((dom / "jarvo" / "state" / "zgody-platnosci.json").read_text(encoding="utf-8"))["zgody"]) == 1
+
+
+def test_zgoda_na_platnosc_z_dluga_kwota(swiat):
+    """12.12 Docker: kwota z opisem (62 znaki) dawała przycisk, ale kliknięcie odbijało „Niepoprawne dane (kwota)”,
+    bo ciało żądania przyjmowało tylko 40 znaków."""
+    kwota = "0,00 USD dziś (obciążenie po kredycie $250)"         # ponad 40 znaków; atrapa odpowiada do 80
+    assert len(kwota) > 40
+    out = swiat.nowy(f"@teste2ea [[zgoda-platnosc: {kwota} | a.pl]]")
+    wid = out["watek"]["id"]
+    swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+    r = swiat.k.post(f"{P}/rozmowy/{wid}/zgoda-platnosci", json={"kwota": kwota, "odbiorca": "a.pl"})
+    assert r.status_code == 200, r.text
+    assert r.json()["zgoda"]["kwota"] == kwota

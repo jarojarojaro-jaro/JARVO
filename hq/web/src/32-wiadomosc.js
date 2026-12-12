@@ -171,7 +171,7 @@ function ZgodaPlatnosci({ prosba, tak, ctx }) {
     <p class="j-tak-t">${T("plat.tytul")}</p>
     <dl class="j-tak-dl"><dt>${T("plat.kwota")}</dt><dd>${prosba.kwota}</dd><dt>${T("plat.sklep")}</dt><dd>${prosba.odbiorca}</dd></dl>
     <div class="j-tak-b">
-      <${Przycisk} rodzaj="mocny" ikona="check" disabled=${wysyla} data-tak="platnosc" onClick=${zgoda}>${T("plat.tak", { opis })}</${Przycisk}>
+      <${Przycisk} rodzaj="mocny" ikona="check" disabled=${wysyla} data-tak="platnosc" onClick=${zgoda}>${T("plat.tak")}</${Przycisk}>
       <${Przycisk} disabled=${wysyla} data-tak="nie" onClick=${odmowa}>${T("tak.nie")}</${Przycisk}>
     </div>
     <p class="j-tak-u">${T("plat.uwaga")}</p>

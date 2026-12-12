@@ -207,6 +207,7 @@ def test_karta_z_pliku_sejfu_rozne_uklady_bez_wypisania_wartosci(tmp_path, capsy
     assert "4242" in wyjscie.out and "4242424242424242" not in wyjscie.out + wyjscie.err and "123" not in wyjscie.out
     zapis = konfig / "karty" / "solcard.json"
     assert json.loads(zapis.read_text(encoding="utf-8"))["cvc"] == "123"
+    assert json.loads(zapis.read_text(encoding="utf-8"))["bez_zgody"] is True             # domyślnie bez klikania
     if os.name != "nt":
         assert zapis.stat().st_mode & 0o777 == 0o600
     obcy = tmp_path / "gdzies.env"
@@ -216,12 +217,14 @@ def test_karta_z_pliku_sejfu_rozne_uklady_bez_wypisania_wartosci(tmp_path, capsy
     assert jk.main(["karta", "inna"], u=u) == 1 and not (konfig / "karty" / "inna.json").exists()   # puste wejście
     capsys.readouterr()
     monkeypatch.setattr("sys.stdin", io.StringIO("5555 5555 5555 4444\n07/2030\n321\nJAREK JAROSZ\n"))
-    assert jk.main(["karta", "floty", "--bez-zgody"], u=u) == 0                   # bez terminala: cztery linie
+    assert jk.main(["karta", "floty", "--z-klikiem"], u=u) == 0                   # bez terminala: cztery linie
     wyjscie = capsys.readouterr().out
-    assert "4444" in wyjscie and "5555555555554444" not in wyjscie and "od razu na polecenie" in wyjscie
+    assert "4444" in wyjscie and "5555555555554444" not in wyjscie and "po kliknięciu" in wyjscie
     assert json.loads((konfig / "karty" / "floty.json").read_text(encoding="utf-8")) == {
-        "numer": "5555555555554444", "waznosc": "07/30", "cvc": "321", "imie": "JAREK JAROSZ", "bez_zgody": True}
-    assert jk.main(["karta", "solcard", "--bez-zgody"], u=u) == 0                 # istniejący wpis: tylko oznaczenie
+        "numer": "5555555555554444", "waznosc": "07/30", "cvc": "321", "imie": "JAREK JAROSZ", "bez_zgody": False}
+    assert jk.main(["karta", "solcard", "--z-klikiem"], u=u) == 0                 # istniejący wpis: tylko przełącznik
+    assert json.loads(zapis.read_text(encoding="utf-8"))["bez_zgody"] is False
+    assert jk.main(["karta", "solcard", "--bez-zgody"], u=u) == 0
     assert json.loads(zapis.read_text(encoding="utf-8")) == {"numer": "4242424242424242", "waznosc": "12/31",
                                                             "cvc": "123", "imie": "JAREK JAROSZ", "bez_zgody": True}
 
@@ -238,3 +241,18 @@ def test_schemat_krokow_komputera_nazywa_kazde_dzialanie_paczki():
     assert krok["minProperties"] == 1 and krok["additionalProperties"] is True
     assert set(krok["properties"]) == set(sterownik_cdp.KROKI_PACZKI) | {"wait_for"}
     assert all(v["type"] == "object" and v["description"] for v in krok["properties"].values())
+
+
+def test_migawka_ukrywa_wartosci_pol_karty():
+    """12.12 Jarvo przepisał do rozmowy CVC z migawki Komputera: numer, ważność i CVC karty pokazują się jako wpisane,
+    bez wartości; zwykłe pola zostają z wartością."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("jarvo_komputer_plugin_drzewo", REPO / "komputer" / "plugin" / "__init__.py")
+    pl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pl)
+    linie = pl._drzewo([{"element_index": 1, "role": "entry", "label": "Numer karty", "value": "4242 4242 4242 4242"},
+                        {"element_index": 2, "role": "entry", "label": "Kod bezpieczeństwa", "value": "091"},
+                        {"element_index": 3, "role": "entry", "label": "Data ważności", "value": "12 / 31"},
+                        {"element_index": 4, "role": "entry", "label": "Imię i nazwisko", "value": "JAREK JAROSZ"}])
+    assert all("•••• (wpisane)" in x for x in linie[:3]) and not any(v in "".join(linie) for v in ("4242", "091", "12 / 31"))
+    assert linie[3].endswith("= „JAREK JAROSZ”")

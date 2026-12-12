@@ -394,14 +394,17 @@ function DziennikPodagenta({ watek, did, nr, trwa }) {
 const STAN_PODAGENTA = { completed: ["gotowe", "done"], interrupted: ["przerwane", "interrupted"], failed: ["błąd", "failed"],
   error: ["błąd", "error"], timeout: ["za długo", "timed out"], cancelled: ["anulowane", "cancelled"], stopped: ["zatrzymane", "stopped"] };
 
+const odmiana = (n, jeden, kilka, wiele) => (n === 1 ? jeden
+  : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? kilka : wiele);
+
 // opis wiersza podagenta: tytuł, druga linia i meta (czysta funkcja, testy w hq_front.test.cjs)
 function wierszPodagenta(z, start, teraz) {
   const [pl, en] = STAN_PODAGENTA[z.stan] || (z.koniec ? [z.stan, z.stan] : ["pracuje", "working"]);
   const sek = z.czas_s != null ? z.czas_s : !z.koniec && start ? Math.max(0, teraz - start) : null;
   const meta = [L(pl, en), sek != null && Czas.trwanie(sek),
-    z.narzedzia > 0 && L(`${z.narzedzia} ${z.narzedzia === 1 ? "narzędzie" : z.narzedzia % 10 >= 2 && z.narzedzia % 10 <= 4 && (z.narzedzia % 100 < 12 || z.narzedzia % 100 > 14) ? "narzędzia" : "narzędzi"}`,
+    z.narzedzia > 0 && L(`${z.narzedzia} ${odmiana(z.narzedzia, "narzędzie", "narzędzia", "narzędzi")}`,
       `${z.narzedzia} tool${z.narzedzia === 1 ? "" : "s"}`),
-    z.bledy > 0 && L(`${z.bledy} ${z.bledy === 1 ? "błąd" : "błędy"}`, `${z.bledy} error${z.bledy === 1 ? "" : "s"}`)].filter(Boolean);
+    z.bledy > 0 && L(`${z.bledy} ${odmiana(z.bledy, "błąd", "błędy", "błędów")}`, `${z.bledy} error${z.bledy === 1 ? "" : "s"}`)].filter(Boolean);
   const pod = z.koniec ? z.wynik || "" : z.czynnosc ? L(`teraz: ${z.czynnosc}`, `now: ${z.czynnosc}`) : L("zaczyna…", "starting…");
   return { tytul: z.etykieta || L(`Podagent ${z.nr + 1}`, `Subagent ${z.nr + 1}`), pod, meta };
 }
@@ -445,9 +448,9 @@ function PodagenciLinia({ watek, pidy }) {
       const rodzaj = z.stan === "completed" ? "is-gotowe" : z.koniec ? "is-blad" : "is-pracuje";
       return html`<li key=${k}><button type="button" class=${cx("j-pa-z", rodzaj)} aria-expanded=${String(log === k)}
           onClick=${() => setLog(log === k ? null : k)}>
-          <span class="j-pa-nr">${z.nr + 1}</span>
-          <span class="j-pa-c"><span class="j-pa-t">${w.tytul}</span>${w.pod && html`<span class="j-pa-p">${w.pod}</span>`}</span>
+          <span class="j-pa-nr">${z.nr + 1}</span><span class="j-pa-t">${w.tytul}</span>
           <span class="j-pa-m">${w.meta.map((x, i) => html`<span key=${i} class=${i === 0 ? "j-pa-s" : undefined}>${x}</span>`)}</span>
+          ${w.pod && html`<span class="j-pa-p">${w.pod}</span>`}
         </button>
         ${log === k && html`<${DziennikPodagenta} watek=${watek} did=${d.id} nr=${z.nr} trwa=${!z.koniec}/>`}</li>`;
     })}</ol>`}

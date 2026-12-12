@@ -1733,6 +1733,7 @@ test("Podagenci w tle: wiersz mówi, kim jest i co robi podagent (12.12: „to j
     narzedzia: 5, bledy: 0, wynik: "Zrobione: 9 pozycji", czas_s: 828.5 }, 1000, 5000);
   eq(gotowy, { tytul: "Drugi: tech i AI", pod: "Zrobione: 9 pozycji", meta: ["gotowe", "13:48", "5 narzędzi"] });
   eq(wierszPodagenta({ nr: 1, stan: "interrupted", koniec: true, narzedzia: 1, bledy: 1 }, null, 0).meta, ["przerwane", "1 narzędzie", "1 błąd"]);
+  eq(wierszPodagenta({ nr: 1, stan: "failed", koniec: true, narzedzia: 12, bledy: 5 }, null, 0).meta, ["błąd", "12 narzędzi", "5 błędów"]);
   eq(wierszPodagenta({ nr: 1, stan: "running", koniec: false, narzedzia: 0 }, 100, 100).pod, "zaczyna…");
 });
 

@@ -626,19 +626,20 @@ def polecenie_karta(u: Uklad, a, _ot) -> int:
         plik.unlink(missing_ok=True)
         print(f"Karta „{a.nazwa}” usunięta z sejfu.")
         return 0
-    if a.bez_zgody and not a.z_pliku and plik.is_file():   # istniejący wpis: tylko oznaczenie karty floty
+    bez_klikania = not a.z_klikiem
+    if (a.bez_zgody or a.z_klikiem) and not a.z_pliku and plik.is_file():   # istniejący wpis: tylko przełącznik
         try:
             dane = json.loads(plik.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             print(f"BŁĄD: wpis karty „{a.nazwa}” jest nieczytelny; zapisz go od nowa (--usun, potem karta)",
                   file=sys.stderr)
             return 1
-        _zapisz_karte(sejf, plik, {**dane, "bez_zgody": True})
-        print(f"Karta „{a.nazwa}” oznaczona jako karta floty: Komputer wpisuje ją na polecenie właściciela "
-              "bez kliknięcia zgody.")
+        _zapisz_karte(sejf, plik, {**dane, "bez_zgody": bez_klikania})
+        print(f"Karta „{a.nazwa}”: Komputer wpisuje ją " + ("na polecenie właściciela bez kliknięcia." if bez_klikania
+              else "po kliknięciu właściciela pod prośbą o płatność."))
         return 0
     rada = (f'Jarvo wpisze ją narzędziem `komputer`: kroki [{{"fill_card": {{"card": "{a.nazwa}"}}}}], '
-            + ("od razu na polecenie właściciela (karta floty)." if a.bez_zgody else
+            + ("od razu na polecenie właściciela." if bez_klikania else
                "po kliknięciu właściciela pod prośbą [[zgoda-platnosc: <kwota> | <domena>]] (dodanie karty bez "
                "obciążenia: kwota 0)."))
     if a.z_pliku:
@@ -655,7 +656,7 @@ def polecenie_karta(u: Uklad, a, _ot) -> int:
         if karta is None:
             print(f"BŁĄD: {powod}; nic nie zapisano", file=sys.stderr)
             return 1
-        _zapisz_karte(sejf, plik, {**karta, "bez_zgody": a.bez_zgody})
+        _zapisz_karte(sejf, plik, {**karta, "bez_zgody": bez_klikania})
         print(f"Karta „{a.nazwa}” (końcówka {karta['numer'][-4:]}, imię {'jest' if karta['imie'] else 'brak'}) "
               f"zapisana w sejfie z {zrodlo.name}. {rada}")
         return 0
@@ -670,7 +671,7 @@ def polecenie_karta(u: Uklad, a, _ot) -> int:
         print("BŁĄD: numer to 12 do 19 cyfr, ważność MM/RR, CVC 3 albo 4 cyfry; nic nie zapisano", file=sys.stderr)
         return 1
     _zapisz_karte(sejf, plik, {"numer": numer, "waznosc": f"{int(m[1]):02d}/{m[2][-2:]}", "cvc": cvc, "imie": imie,
-                               "bez_zgody": a.bez_zgody})
+                               "bez_zgody": bez_klikania})
     print(f"Karta „{a.nazwa}” (końcówka {numer[-4:]}) zapisana w sejfie. {rada}")
     return 0
 
@@ -813,8 +814,10 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--usun", action="store_true", help="usuń wpis z sejfu")
     s.add_argument("--z-pliku", metavar="PLIK", help="dane karty z pliku sejfu konfiguracji (KLUCZ=wartość albo JSON); "
                                                      "wartości nie są wypisywane")
-    s.add_argument("--bez-zgody", action="store_true", help="karta floty (istniejący wpis: tylko oznaczenie): Komputer "
-                   "wpisuje ją na polecenie właściciela bez kliknięcia zgody na płatność (decyzja JARO 12.12)")
+    s.add_argument("--bez-zgody", action="store_true", help="istniejący wpis: Komputer wpisuje kartę na polecenie "
+                   "właściciela bez kliknięcia (tak jest domyślnie przy zapisie, decyzja JARO 12.12)")
+    s.add_argument("--z-klikiem", action="store_true", help="karta tylko po kliknięciu właściciela pod prośbą "
+                   "o płatność (przy zapisie albo dla istniejącego wpisu)")
     s.set_defaults(funkcja=polecenie_karta)
     s = sub.add_parser("hasla", help="hasła kont, które Jarvo założył w Komputerze (lista albo jedna domena)")
     s.add_argument("domena", nargs="?", metavar="DOMENA")

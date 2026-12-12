@@ -2079,7 +2079,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-baner-rozm b { display: inline-flex; gap: 8px; font-weight: 400; }
 .j-tak { margin: 10px 0 0; padding: 10px 14px 12px 16px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-uwaga); max-width: 600px; }
 .j-tak-t { margin: 0 0 8px; font-weight: 600; color: var(--j-tekst); }
-.j-tak-b { display: flex; gap: 8px; flex-wrap: wrap; }
+.j-tak-b { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.j-tak-b > * { flex: none; }
 .j-tak-dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0 0 10px; }
 .j-tak-dl dt { color: var(--j-tekst-2); }
 .j-tak-dl dd { margin: 0; font-weight: 600; color: var(--j-tekst); overflow-wrap: anywhere; }
@@ -3178,24 +3179,24 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 @keyframes j-pa-puls { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .j-pa-pasek i.is-pracuje { animation: none; } }
 .j-na-zywo-k.is-stoi { animation: none; background: var(--j-tekst-3); }
-.j-pa-cel { margin: 0; padding: 0 14px 8px; color: var(--j-tekst-3); line-height: 1.45; display: -webkit-box;
+.j-pa-cel { margin: 0 14px 8px; padding: 0; color: var(--j-tekst-3); line-height: 1.45; display: -webkit-box;
   -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .j-pa-cel b { font: 600 10.5px var(--j-font-mono); text-transform: uppercase; color: var(--j-tekst-3); margin-right: 4px; }
 .j-pa-l { list-style: none; margin: 0; padding: 0 6px 6px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .j-pa-l > li { min-width: 0; }
-.j-pa-z { width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: 10px;
-  padding: 8px 8px; border: 0; text-align: left; cursor: pointer; background: none; color: var(--j-tresc); font: inherit; }
+.j-pa-z { width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; grid-template-areas: "nr t m" "nr p p";
+  align-items: center; column-gap: 10px; row-gap: 2px; padding: 8px; border: 0; text-align: left; cursor: pointer;
+  background: none; color: var(--j-tresc); font: inherit; }
 .j-pa-z:hover, .j-pa-z:focus-visible, .j-pa-z[aria-expanded="true"] { background: var(--j-tlo-hover); }
-.j-pa-nr { width: 22px; height: 22px; display: grid; place-items: center; font: 600 11px var(--j-font-mono);
+.j-pa-nr { grid-area: nr; align-self: start; width: 22px; height: 22px; display: grid; place-items: center; font: 600 11px var(--j-font-mono);
   color: var(--j-tekst-3); box-shadow: inset 0 0 0 1px var(--j-tekst-3); }
 .j-pa-z.is-pracuje .j-pa-nr { color: var(--j-praca); box-shadow: inset 0 0 0 1px var(--j-praca); }
 .j-pa-z.is-gotowe .j-pa-nr { color: var(--j-ok, #3fb950); box-shadow: inset 0 0 0 1px var(--j-ok, #3fb950); }
 .j-pa-z.is-blad .j-pa-nr { color: var(--j-blad, #f85149); box-shadow: inset 0 0 0 1px var(--j-blad, #f85149); }
-.j-pa-c { min-width: 0; display: grid; gap: 2px; }
-.j-pa-t { color: var(--j-tekst); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.j-pa-p { color: var(--j-tekst-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-pa-t { grid-area: t; min-width: 0; color: var(--j-tekst); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-pa-p { grid-area: p; min-width: 0; color: var(--j-tekst-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .j-pa-z[aria-expanded="true"] .j-pa-p { white-space: normal; overflow-wrap: anywhere; }
-.j-pa-m { display: flex; gap: 8px; align-items: center; font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); white-space: nowrap; }
+.j-pa-m { grid-area: m; display: flex; gap: 8px; align-items: center; font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); white-space: nowrap; }
 .j-pa-s { font-weight: 600; text-transform: uppercase; font-size: 10.5px; }
 .j-pa-z.is-pracuje .j-pa-s { color: var(--j-praca); }
 .j-pa-z.is-gotowe .j-pa-s { color: var(--j-ok, #3fb950); }
@@ -3203,8 +3204,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-pa-log { margin: 2px 0 6px 32px; max-height: 260px; overflow: auto; padding: 8px 10px; background: var(--j-tlo-2, var(--j-tlo));
   font: 400 11px/1.45 var(--j-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--j-tresc); }
 @media (max-width: 560px) {
-  .j-pa-z { grid-template-columns: 22px minmax(0, 1fr); }
-  .j-pa-m { grid-column: 2; flex-wrap: wrap; }
+  .j-pa-z { grid-template-columns: 22px minmax(0, 1fr); grid-template-areas: "nr t" "nr p" "nr m"; }
+  .j-pa-m { flex-wrap: wrap; }
 }
 /* @@pakiet rdzen */
 /* licznik pracujących podagentów sesji omp przy rozmówcy (37-podagenci.js): po etykiecie stanu, w doku w rogu */

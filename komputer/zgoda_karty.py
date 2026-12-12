@@ -116,7 +116,7 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
     if not ODBIORCA.match(odbiorca):
         raise ValueError("zgoda na płatność: odbiorca nie jest domeną")
     teraz = time.time() if teraz is None else teraz
-    zgoda = {"id": "zp_" + secrets.token_hex(8), "kwota": " ".join(str(kwota or "").split())[:40],
+    zgoda = {"id": "zp_" + secrets.token_hex(8), "kwota": " ".join(str(kwota or "").split())[:120],
              "odbiorca": odbiorca, "zrodlo": str(zrodlo or "")[:120], "utworzona": round(teraz, 3),
              "wazna_do": round(teraz + WAZNOSC_PLATNOSCI_S, 3), "uzyta_at": None, "uzyta_przez": ""}
     _zapisz_platnosci(dane, [*_zgody_platnosci(dane), zgoda])

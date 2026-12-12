@@ -164,7 +164,7 @@ class ZgodaBody(_Model):
 
 
 class ZgodaPlatnosciBody(_Model):
-    kwota: str = Field(..., min_length=1, max_length=40)
+    kwota: str = Field(..., min_length=1, max_length=120)   # jak PROSBA_PLATNOSCI w komputer/zgoda_karty.py
     odbiorca: str = Field(..., min_length=4, max_length=253)
 
 

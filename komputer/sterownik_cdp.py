@@ -2622,15 +2622,15 @@ class Sterownik:
                 "imie": " ".join(str(dane.get("imie") or "").split())[:80]}
 
     def karta_floty(self, nazwa) -> bool:
-        """Wpis karty z `bez_zgody: true` (karta floty, decyzja JARO 12.12: „każę mu użyć karty, to ma użyć karty”):
-        Komputer wpisuje ją bez kliknięcia zgody na płatność."""
+        """Karta w sejfie bez `bez_zgody: false` (decyzja JARO 12.12: „każę mu użyć karty, to ma użyć karty”, „ma działać
+        wszędzie i zawsze”): Komputer wpisuje ją na polecenie właściciela bez kliknięcia zgody na płatność."""
         if self.sejf_kart is None or not isinstance(nazwa, str) or not NAZWA_KARTY.match(nazwa):
             return False
         try:
             dane = json.loads((self.sejf_kart / f"{nazwa}.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return False
-        return isinstance(dane, dict) and dane.get("bez_zgody") is True
+        return isinstance(dane, dict) and dane.get("bez_zgody") is not False
 
     def _pola_karty(self, okno: Okno) -> dict[str, tuple]:
         """Pola karty na stronie i w jej ramkach (także z innego procesu): rodzaj → (sesja, backendNodeId, ramka).

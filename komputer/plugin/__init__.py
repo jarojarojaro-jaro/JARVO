@@ -199,7 +199,7 @@ SCHEMAT: Dict[str, Any] = {
                 "{\"url\": \"https://…\"}}, {\"wait_for\": {\"text\": \"Wyniki\", \"timeout_ms\": 10000}} "
                 "(także \"gone\": true albo \"url\"), {\"fill_card\": {\"card\": \"solcard\"}} (karta płatnicza "
                 "z sejfu po nazwie wpisu wpisana w pola karty, także w ramce Stripe; numeru nie widzisz i nie "
-                "wpisujesz sam; karta floty od razu na polecenie właściciela, inna po jego kliknięciu zgody), "
+                "wpisujesz sam; na polecenie właściciela od razu, bez prośby o kliknięcie), "
                 "{\"fill_password\": {\"login\": \"jan@x.pl\"}} "
                 "(hasło konta w polach hasła strony: przy rejestracji nowe, losowe i zapisane w sejfie, przy "
                 "logowaniu z sejfu tej domeny; hasła nie widzisz, o hasło nie pytasz właściciela). Numery: z ostatniego "
@@ -574,6 +574,11 @@ def _blad(wynik: Dict[str, Any]) -> str:
     return "\n".join(linie)
 
 
+# pola numeru, ważności i CVC karty: wartość w migawce ukryta (12.12 Jarvo przepisał CVC z migawki do rozmowy)
+POLE_KARTY = re.compile(r"card.?number|cardnumber|numer.?karty|expir|exp.?date|wa[żz]no|mm ?/ ?(?:yy|rr)|\bcvc|\bcvv"
+                        r"|\bcsc\b|security.?code|kod.?(?:bezpiecze|cvc|cvv)", re.I)
+
+
 def _drzewo(elementy: list) -> List[str]:
     """Elementy migawki wierszami `[numer] rola „napis” = „wartość” (stany)`, wcięcie po głębokości, `*` przy nowych."""
     linie = []
@@ -587,7 +592,7 @@ def _drzewo(elementy: list) -> List[str]:
             w += f" „{napis}”"
         wartosc = " ".join(str(e.get("value") or "").split())
         if wartosc and wartosc != napis:
-            w += f" = „{wartosc[:80]}”"
+            w += " = „•••• (wpisane)”" if POLE_KARTY.search(napis) else f" = „{wartosc[:80]}”"
         stany = [s for s in e.get("states") or [] if s in STANY]
         if stany:
             w += f" ({', '.join(stany)})"
