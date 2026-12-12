@@ -53,6 +53,15 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Optional
 
+# 12.12: pierwsza tura po restarcie bramy padła na „deadlock detected by _ModuleLock('openai.types.chat')”: Hermes
+# importuje bibliotekę OpenAI leniwie w wątkach tur i klienta pomocniczego, a dwa wątki naraz zakleszczyły import.
+# Ta wtyczka ładuje się przy starcie bramy, przed pierwszą turą, więc import tutaj kończy się raz, w jednym wątku.
+try:
+    import openai  # noqa: F401
+    import openai.types.chat  # noqa: F401
+except Exception:  # noqa: BLE001 - bez biblioteki (inne środowisko) wtyczka działa jak dotąd
+    pass
+
 logger = logging.getLogger(__name__)
 
 PLIK_KONFIGURACJI = "sesje.json"

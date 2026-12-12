@@ -1102,6 +1102,40 @@ def test_pusta_odpowiedz_completed_zawsze_konczy_sie_bledem_na_osi(swiat, monkey
     assert "Ustawienia › Model" in p2["blad"]["komunikat"]
 
 
+def test_blad_startu_hermesa_bez_skutkow_ponawia_ture_raz(swiat, monkeypatch):
+    """12.12: pierwsza tura po restarcie bramy padła w 9 s na „deadlock detected by _ModuleLock('openai.types.chat')”,
+    zanim agent cokolwiek zrobił, i kliknięta zgoda na płatność przepadła po cichu. Taka tura ponawia się sama raz;
+    ponowienie, które padnie tak samo, zostaje błędem, a tura z krokami nie ponawia się wcale."""
+    rej = swiat.sil.rejestr
+    w = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Błąd startu"}).json()["watek"]["id"]
+    na_petli = lambda coro: asyncio.run_coroutine_threadsafe(coro, swiat.sil.loop).result(5)  # noqa: E731
+    blad = {"status": "failed", "error": "Failed to initialize OpenAI client: deadlock detected by "
+                                         "_ModuleLock('openai.types.chat') at 134802852399440"}
+    ponowione = []
+
+    async def _ponow(pid):
+        ponowione.append(pid)
+        return {}
+    monkeypatch.setattr(rej, "ponow", _ponow)
+
+    async def _tura(lancuch, ponowienie_z=None, krok=False):
+        p = rej.zlec(watek_id=w, wpis_id=None, agent="jarvo", prosba="Zgoda kliknięta", lancuch_id=lancuch,
+                     ponowienie_z=ponowienie_z)
+        p = rej._przejdz(p, "wysylanie", sesja_id=f"s_{lancuch}", wyslany_at=rej.zegar(), payload_sha=lancuch)
+        p = rej._przejdz(p, "pracuje", run_id=f"run_{lancuch}")
+        if krok:
+            rej._zdarzenie(p["id"], {"event": "tool.started", "tool": "terminal", "preview": "ls"})
+        rej._koniec_ze_statusu(p, blad)
+        await asyncio.sleep(0.05)
+        return rej.db.przebieg(p["id"])
+
+    p1 = na_petli(_tura("l_start_1"))
+    assert p1["stan"] == "blad" and ponowione == [p1["id"]]
+    na_petli(_tura("l_start_2", ponowienie_z=p1["id"]))          # ponowienie padło tak samo: koniec
+    na_petli(_tura("l_start_3", krok=True))                      # agent już działał: bez ponowienia
+    assert ponowione == [p1["id"]]
+
+
 def test_wysylka_kieruje_na_podlaczony_model_lokalny_gdy_glowny_nie_zalogowany(swiat, monkeypatch):
     """Zadanie A2: gdy główny dostawca profilu (`openai-codex`) nie jest zalogowany, a podpięty lokalny model działa
     i użytkownik nie wybrał innego dostawcy wprost, `_wyslij` kieruje turę na `local-ai` zamiast zrywać ją błędem."""

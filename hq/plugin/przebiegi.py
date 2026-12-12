@@ -232,6 +232,8 @@ OMP_BRAK_S = 10.0      # wiadomości nie ma w skrzynce (albo tury w stan.json) t
 TURA_OMP = "tura:"     # `lancuch_id` przebiegu, który śledzi turę sesji omp bez wiadomości z panelu: `tura:<id tury>`
 GRANICE_MAKS = 200     # granice tekst/narzędzie pamiętane w dzienniku przebiegu
 TEKST_MAKS = 256 * 1024
+# błąd startu tury w Hermesie bez skutków (wyścig importów Pythona w bramie): tura ponawia się sama raz
+BLAD_PRZEJSCIOWY = "deadlock detected by _ModuleLock"
 MYSL_MAKS = 2048
 # myśl na żywo idzie do panelu do ostatniej spacji co najmniej tyle znaków przed końcem: klucz albo numer karty
 # rozcięty między dwie paczki (32 ms) jest utajniany w całości (12.12 przegląd)
@@ -2841,6 +2843,13 @@ class Rejestr:
                 }
         # Hermes dokłada `pending_steer` tylko, gdy coś zostało: brak pola przy statusie bramy = nic nie wróciło
         self._koniec(p, stan, blad=blad, pending=st.get("pending_steer") or "", uzycie=st.get("usage"))
+        if (stan == "blad" and BLAD_PRZEJSCIOWY in str(st.get("error") or "") and not dz.kroki and not dz.tekst.strip()
+                and not p.get("ponowienie_z")):
+            # 12.12: pierwsza tura po restarcie bramy padła w 9 s na „deadlock detected by _ModuleLock('openai…')”
+            # (dwa wątki naraz importowały bibliotekę OpenAI), zanim agent cokolwiek zrobił: kliknięta zgoda na
+            # płatność przepadła po cichu. Taka tura idzie od razu jeszcze raz, raz (ponowienie z tą samą treścią).
+            self.log(f"jarvo-hq: przebieg {p['id']}: błąd startu Hermesa ({BLAD_PRZEJSCIOWY}), ponawiam raz")
+            self._zadanie(self.ponow(p["id"]))
 
     def _koniec(self, p: Mapping | None, stan: str, *, blad: dict | None = None, pending: Any = _NIEZNANE,
                 uzycie: Any = None) -> None:
