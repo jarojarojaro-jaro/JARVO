@@ -224,3 +224,17 @@ def test_karta_z_pliku_sejfu_rozne_uklady_bez_wypisania_wartosci(tmp_path, capsy
     assert jk.main(["karta", "solcard", "--bez-zgody"], u=u) == 0                 # istniejący wpis: tylko oznaczenie
     assert json.loads(zapis.read_text(encoding="utf-8")) == {"numer": "4242424242424242", "waznosc": "12/31",
                                                             "cvc": "123", "imie": "JAREK JAROSZ", "bez_zgody": True}
+
+
+def test_schemat_krokow_komputera_nazywa_kazde_dzialanie_paczki():
+    """12.12 Jarvo na GLM 5.3 Flash wysłał 40 razy `"kroki": [{}]`, bo element listy miał tylko `{"type": "object"}`:
+    krok ma co najmniej jedno pole, a schemat nazywa każde działanie, które przyjmuje paczka sterownika."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("jarvo_komputer_plugin_schemat", REPO / "komputer" / "plugin" / "__init__.py")
+    pl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pl)
+    from komputer import sterownik_cdp
+    krok = pl.KROK_SCHEMAT
+    assert krok["minProperties"] == 1 and krok["additionalProperties"] is True
+    assert set(krok["properties"]) == set(sterownik_cdp.KROKI_PACZKI) | {"wait_for"}
+    assert all(v["type"] == "object" and v["description"] for v in krok["properties"].values())

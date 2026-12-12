@@ -1724,6 +1724,27 @@ test("Podagenci w tle: licznik gotowych i czy któraś delegacja trwa", () => {
     { gotowe: 1, przerwane: 1, razem: 2, trwa: false });
 });
 
+test("Podagenci w tle: wiersz mówi, kim jest i co robi podagent (12.12: „to jest tragedia”, trzy takie same cele)", () => {
+  const { wierszPodagenta } = NA_ZYWO;
+  const pracuje = wierszPodagenta({ nr: 0, stan: "running", koniec: false, etykieta: "", czynnosc: "web_search: On Deck 2027",
+    narzedzia: 23, bledy: 2, wynik: "", czas_s: null }, 1000, 1432);
+  eq(pracuje, { tytul: "Podagent 1", pod: "teraz: web_search: On Deck 2027", meta: ["pracuje", "7:12", "23 narzędzia", "2 błędy"] });
+  const gotowy = wierszPodagenta({ nr: 2, stan: "completed", koniec: true, etykieta: "Drugi: tech i AI", czynnosc: "x",
+    narzedzia: 5, bledy: 0, wynik: "Zrobione: 9 pozycji", czas_s: 828.5 }, 1000, 5000);
+  eq(gotowy, { tytul: "Drugi: tech i AI", pod: "Zrobione: 9 pozycji", meta: ["gotowe", "13:48", "5 narzędzi"] });
+  eq(wierszPodagenta({ nr: 1, stan: "interrupted", koniec: true, narzedzia: 1, bledy: 1 }, null, 0).meta, ["przerwane", "1 narzędzie", "1 błąd"]);
+  eq(wierszPodagenta({ nr: 1, stan: "running", koniec: false, narzedzia: 0 }, 100, 100).pod, "zaczyna…");
+});
+
+test("Os.wynikDelegacji: zlecenie podagentów jako zdanie i lista celów, nie surowy JSON (także ucięty podgląd)", () => {
+  const pelny = JSON.stringify({ status: "dispatched", mode: "background", count: 2, delegation_id: "deleg_177dbd37",
+    goals: ["Znajdź fellowshipy A", "Znajdź fellowshipy B"], note: "x" });
+  eq(Os.wynikDelegacji(pelny).split("\n"), ["Podagenci w tle: 2. Postęp i wyniki są w liście pod wiadomością.", "1. Znajdź fellowshipy A", "2. Znajdź fellowshipy B"]);
+  const uciety = '{"status": "dispatched", "mode": "background", "count": 3, "delegation_id": "deleg_177dbd37", "goals": ["Znajdź jak najwięcej fellowshipów i stypend';
+  eq(Os.wynikDelegacji(uciety).split("\n"), ["Podagenci w tle: 3. Postęp i wyniki są w liście pod wiadomością.", "1. Znajdź jak najwięcej fellowshipów i stypend"]);
+  for (const nie of ['{"output": "ok"}', "zwykły tekst", "", null]) assert.strictEqual(Os.wynikDelegacji(nie), null);
+});
+
 // ------------------------------------------------------------------------------------------------ latencja wątku (28.11)
 test("Os.widok: kolejka u Kernela to jeden wskaźnik na dole, nie pusty dymek przy każdej wiadomości (28.11, IMG_1170)", () => {
   // Kernel w turze z zadaniami w tle, właściciel dosyła trzy wiadomości: każda miała pusty dymek „Kernel ▪▪▪”

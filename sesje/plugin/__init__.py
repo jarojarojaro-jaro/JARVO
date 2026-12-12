@@ -954,9 +954,54 @@ def wlacz_strumien_panelu(modul: Any = None) -> bool:
     return True
 
 
+PLIK_CELOW_DELEGACJI = "jarvo-cele.json"
+
+
+def _katalog_delegacji(did: str) -> Path | None:
+    if not re.fullmatch(r"deleg_[0-9a-f]{6,32}", did or ""):
+        return None
+    try:
+        from tools.delegation_live_log import live_transcript_root  # noqa: PLC0415
+    except Exception:
+        return None
+    return Path(live_transcript_root()) / did
+
+
+def zapisz_cele_delegacji(args: Any, result: Any) -> Path | None:
+    """Pełne cele i konteksty podagentów w katalogu ich delegacji (`jarvo-cele.json`): manifest Hermesa ucina cel do
+    300 znaków, a 12.12 trzy cele Jarva różniły się dopiero dalej, więc panel pokazywał trzy takie same wiersze."""
+    try:
+        dane = json.loads(result) if isinstance(result, str) else result
+    except ValueError:
+        return None
+    if not isinstance(dane, dict) or not isinstance(args, dict):
+        return None
+    katalog = _katalog_delegacji(str(dane.get("delegation_id") or ""))
+    zadania = args.get("tasks") if isinstance(args.get("tasks"), list) else [args]
+    cele = [{"cel": str(t.get("goal") or ""), "kontekst": str(t.get("context") or "")}
+            for t in zadania if isinstance(t, dict)]
+    if katalog is None or not katalog.is_dir() or not cele:
+        return None
+    plik = katalog / PLIK_CELOW_DELEGACJI
+    tmp = plik.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps({"zadania": cele}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, plik)
+    except OSError:
+        logger.debug("jarvo-sesje: cele delegacji nie zapisane", exc_info=True)
+        return None
+    return plik
+
+
+def hak_po_narzedziu(tool_name: str = "", args: Any = None, result: Any = None, **_kw: Any) -> None:
+    if tool_name == "delegate_task":
+        zapisz_cele_delegacji(args, result)
+
+
 def register(ctx) -> None:
     """Zwykła wtyczka hosta bramy: hak rejestrowany przy starcie bramy (stan-jarva sprawdza ten wpis w gateway.log)."""
     ctx.register_hook("pre_gateway_dispatch", hak_bramy)
+    ctx.register_hook("post_tool_call", hak_po_narzedziu)
     if wycisz_budzenia_panelu():
         logger.info("jarvo-sesje: budzenia kanbana sesji panelu (api_server) oddane panelowi HQ")
     if wlacz_strumien_panelu():

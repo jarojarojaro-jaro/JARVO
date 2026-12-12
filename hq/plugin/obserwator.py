@@ -59,6 +59,110 @@ def _koniec_z_dziennika(plik: Path) -> str:
     return stany[-1] if stany else ""
 
 
+# postęp podagenta z jego dziennika (12.12 właściciel o liście podagentów: „to jest tragedia”: trzy wiersze z tym samym
+# celem, bez śladu, co który robi): linie `HH:MM:SS rodzaj | treść`, plik tylko rośnie, więc czytamy od ostatniej pozycji
+LINIA_PODAGENTA = re.compile(r"^\d{2}:\d{2}:\d{2} (\w+)\s*\| ?(.*)$")
+WYWOLANIE_PODAGENTA = re.compile(r"^->\s*([\w.:-]+)\((.*)\)\s*$", re.S)
+CZYNNOSC_MAKS = 160
+WYNIK_PODAGENTA_MAKS = 600
+_DZIENNIKI_PODAGENTOW: dict[str, dict] = {}
+_DZIENNIKI_MAKS = 256
+
+
+def _linia_podagenta(st: dict, linia: str) -> None:
+    m = LINIA_PODAGENTA.match(linia)
+    if not m:
+        return
+    rodzaj, tresc = m[1], " ".join(m[2].split())
+    if rodzaj == "tool":
+        st["narzedzia"] += 1
+        w = WYWOLANIE_PODAGENTA.match(tresc)
+        st["czynnosc"] = (f"{w[1]}: {w[2]}" if w else tresc.removeprefix("-> "))[:CZYNNOSC_MAKS]
+    elif rodzaj == "result":
+        if re.match(r"^\S+ ERROR\b", tresc):
+            st["bledy"] += 1
+    elif rodzaj in ("think", "assistant") and tresc:
+        st["czynnosc"] = tresc.replace("**", "")[:CZYNNOSC_MAKS]
+    elif rodzaj == "final":
+        czas = re.search(r"\bduration=([\d.]+)s\b", tresc)
+        if czas:
+            st["czas_s"] = round(float(czas[1]), 1)
+        if "summary:" in tresc:
+            st["wynik"] = tresc.split("summary:", 1)[1].strip().replace("**", "")[:WYNIK_PODAGENTA_MAKS]
+
+
+def postep_podagenta(dziennik: Path) -> dict:
+    """{czynnosc, narzedzia, bledy, wynik, czas_s} z dziennika podagenta: ostatnie wywołanie narzędzia albo myśl,
+    liczba wywołań i błędów narzędzi, podsumowanie i czas z linii `final`; czyta tylko nowe pełne linie."""
+    klucz = str(dziennik)
+    st = _DZIENNIKI_PODAGENTOW.get(klucz)
+    try:
+        rozmiar = dziennik.stat().st_size
+    except OSError:
+        rozmiar = 0
+    if st is None or rozmiar < st["poz"]:
+        st = {"poz": 0, "czynnosc": "", "narzedzia": 0, "bledy": 0, "wynik": "", "czas_s": None}
+    if rozmiar > st["poz"]:
+        try:
+            with dziennik.open("rb") as f:
+                f.seek(st["poz"])
+                dane = f.read(rozmiar - st["poz"])
+        except OSError:
+            dane = b""
+        koniec = dane.rfind(b"\n")
+        if koniec >= 0:
+            st["poz"] += koniec + 1
+            for linia in dane[:koniec].decode("utf-8", errors="replace").replace("\r", "").split("\n"):
+                _linia_podagenta(st, linia)
+    if klucz not in _DZIENNIKI_PODAGENTOW and len(_DZIENNIKI_PODAGENTOW) >= _DZIENNIKI_MAKS:
+        _DZIENNIKI_PODAGENTOW.pop(next(iter(_DZIENNIKI_PODAGENTOW)), None)
+    _DZIENNIKI_PODAGENTOW[klucz] = st
+    return {k: st[k] for k in ("czynnosc", "narzedzia", "bledy", "wynik", "czas_s")}
+
+
+def wyrozniki_celow(cele: list[str]) -> tuple[str, list[str]]:
+    """Wspólny początek celów delegacji i to, czym każdy cel się od reszty różni (bez wspólnego początku i końca,
+    po całych słowach, do CZYNNOSC_MAKS znaków); jeden cel albo identyczne: wyróżniki puste."""
+    slowa = [c.split() for c in cele]
+    if len(slowa) < 2:
+        return "", [""] * len(slowa)
+    krotszy = min(len(x) for x in slowa)
+    przod = 0
+    while przod < krotszy and len({x[przod] for x in slowa}) == 1:
+        przod += 1
+    tyl = 0
+    while tyl < krotszy - przod and len({x[-1 - tyl] for x in slowa}) == 1:
+        tyl += 1
+    wyrozniki = [" ".join(x[przod:len(x) - tyl])[:CZYNNOSC_MAKS] for x in slowa]
+    return " ".join(slowa[0][:przod]), wyrozniki
+
+
+def _etykiety_delegacji(katalog: Path, cele_manifestu: list[str]) -> tuple[str, list[str]]:
+    """Wspólny cel i wyróżniki: z pełnych celów `jarvo-cele.json` (wtyczka jarvo-sesje, hak po delegate_task), a gdy
+    cele są takie same, z kontekstów; bez pliku z celów manifestu (ucięte przez Hermesa do 300 znaków)."""
+    try:
+        pelne = json.loads((katalog / "jarvo-cele.json").read_text(encoding="utf-8")).get("zadania") or []
+    except (OSError, ValueError, AttributeError):
+        pelne = []
+    pelne = [x for x in pelne if isinstance(x, dict)]
+    if len(pelne) != len(cele_manifestu):
+        return wyrozniki_celow(cele_manifestu)
+    wspolny, wyrozniki = wyrozniki_celow([str(x.get("cel") or "") for x in pelne])
+    if not any(wyrozniki):
+        wyrozniki = wyrozniki_celow([str(x.get("kontekst") or "") for x in pelne])[1]
+    return wspolny, wyrozniki
+
+
+def _start_manifestu(dane: dict) -> float | None:
+    for k in ("started_at", "created_at"):
+        if isinstance(dane.get(k), (int, float)) and not isinstance(dane.get(k), bool):
+            return float(dane[k])
+    try:                                              # Hermes: "started": "2026-12-12 14:57:57" (czas lokalny)
+        return time.mktime(time.strptime(str(dane.get("started") or ""), "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return None
+
+
 def stan_delegacji(katalog: Path, start_bramy: float | None = None) -> dict | None:
     """Manifest podagentów w tle (Hermes `cache/delegation/live/<id>/manifest.json`): {id, zadania [{nr, cel, stan}],
     gotowe, razem, koniec, przerwana, start, mtime}; None bez manifestu albo zadań. `nr` to `index` zadania (plik
@@ -90,7 +194,7 @@ def stan_delegacji(katalog: Path, start_bramy: float | None = None) -> dict | No
             mtime = max(mtime, dziennik.stat().st_mtime)
         if stan not in KONCOWE_PODAGENTA:
             stan = _koniec_z_dziennika(dziennik) or stan
-        zadania.append({"nr": nr, "cel": str(t.get("goal") or "")[:200], "stan": stan})
+        zadania.append({"nr": nr, "cel": str(t.get("goal") or "")[:300], "stan": stan, **postep_podagenta(dziennik)})
     if not zadania:
         return None
     if start_bramy > mtime and any(z["stan"] not in KONCOWE_PODAGENTA for z in zadania):
@@ -100,9 +204,12 @@ def stan_delegacji(katalog: Path, start_bramy: float | None = None) -> dict | No
                 z["stan"] = "interrupted"
     przerwana = przerwana or any(z["stan"] == "interrupted" for z in zadania)
     gotowe = sum(z["stan"] in KONCOWE_PODAGENTA for z in zadania)
-    start = next((float(dane[k]) for k in ("started_at", "created_at")
-                  if isinstance(dane.get(k), (int, float)) and not isinstance(dane.get(k), bool)), None)
+    start = _start_manifestu(dane)
+    wspolny, wyrozniki = _etykiety_delegacji(katalog, [z["cel"] for z in zadania])
+    for z, w in zip(zadania, wyrozniki):
+        z["etykieta"] = w
     return {"id": str(dane.get("delegation_id") or katalog.name), "zadania": zadania, "gotowe": gotowe,
+            "cel_wspolny": wspolny,
             "razem": len(zadania), "koniec": gotowe == len(zadania), "przerwana": przerwana, "start": start,
             "mtime": mtime, "katalog": str(katalog)}
 
@@ -138,9 +245,12 @@ def delegacje_przebiegow(home: Path | str, przebiegi: list[dict], *,
                 continue
             wynik.append({"id": did, "agent": p["agent"], "przebieg_id": p["id"],
                           "start": d["start"] or p.get("utworzony_at"), "gotowe": d["gotowe"], "razem": d["razem"],
-                          "koniec": d["koniec"],
+                          "koniec": d["koniec"], "cel_wspolny": utajnij(d["cel_wspolny"]),
                           "zadania": [{"nr": z["nr"], "cel": utajnij(z["cel"]), "stan": z["stan"],
-                                       "koniec": z["stan"] in KONCOWE_PODAGENTA} for z in d["zadania"]]})
+                                       "koniec": z["stan"] in KONCOWE_PODAGENTA, "etykieta": utajnij(z["etykieta"]),
+                                       "czynnosc": utajnij(z["czynnosc"]), "narzedzia": z["narzedzia"],
+                                       "bledy": z["bledy"], "wynik": utajnij(z["wynik"]), "czas_s": z["czas_s"]}
+                                      for z in d["zadania"]]})
     return wynik
 
 

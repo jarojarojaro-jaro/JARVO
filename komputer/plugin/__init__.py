@@ -70,6 +70,23 @@ KARTA_EKRANU_ENV = "JARVO_KOMPUTER_KARTA" # karta kanbana procesu dla klucza ekr
 ROZMOWA_ENV = "JARVO_KOMPUTER_ROZMOWA"    # rozmowa Hermesa (skrót id sesji) dla klucza ekranu bramki
 ZNACZNIK = "_jarvo_rozmowa"               # owinięta funkcja Hermesa (zwiaz_computer_use raz na proces)
 BEZCZYNNOSC = 300.0                       # s bez wywołania: rozmowa z wejściem się kończy (sesja i ekran wolne)
+# jeden krok paczki: {<działanie>: {argumenty}}; nazwane działania w schemacie, bo model przy `{"type": "object"}`
+# bez pól wysyłał puste obiekty (12.12 Jarvo na GLM 5.3 Flash: 40 razy `"kroki": [{}]` przy karcie w Dockerze)
+_ARGUMENTY_KROKU = {"type": "object", "additionalProperties": True}
+KROK_SCHEMAT = {"type": "object", "minProperties": 1, "additionalProperties": True, "properties": {
+    n: {**_ARGUMENTY_KROKU, "description": d} for n, d in (
+        ("click", "{\"element_index\": 12} albo {\"text\": \"Akceptuj\", \"role\": \"button\"}"),
+        ("double_click", "jak click"), ("right_click", "jak click"),
+        ("type_text", "{\"name\": \"Szukaj\", \"text\": \"ekspres\\n\"} albo {\"element_index\": 3, \"text\": \"…\"}"),
+        ("press_key", "{\"key\": \"Return\"}, opcjonalnie \"modifiers\": [\"ctrl\"]"),
+        ("hotkey", "{\"keys\": [\"ctrl\", \"a\"]}"),
+        ("set_value", "{\"element_index\": 7, \"value\": \"PL\"}"),
+        ("scroll", "{\"direction\": \"down\", \"amount\": 5}"),
+        ("drag", "{\"from_element\": 3, \"to_element\": 9} albo {\"from_x\", \"from_y\", \"to_x\", \"to_y\"}"),
+        ("navigate", "{\"url\": \"https://…\"}"),
+        ("wait_for", "{\"text\": \"Wyniki\", \"timeout_ms\": 10000} (także \"gone\": true albo \"url\")"),
+        ("fill_card", "{\"card\": \"solcard\"}: karta z sejfu w polach karty"),
+        ("fill_password", "{\"login\": \"jan@x.pl\"}: hasło konta z sejfu"))}}
 CZASY = {"patrz": 60.0, "idz": 60.0, "czekaj": 45.0, "kroki": 150.0, "odtworz": 150.0}   # s na odpowiedź wejścia
 MAKS_POKAZ_NAGRANIA = 20                  # wpisów nagrania rozmowy w akcja=sciezki
 DOMYSLNIE_ELEMENTOW = 150
@@ -172,7 +189,7 @@ SCHEMAT: Dict[str, Any] = {
                                                        "aktywna karta (każda rozmowa i karta kanbana ma własne okno)."},
             "maks": {"type": "integer", "description": (
                 f"Dla patrz i obserwuj: ile elementów (domyślnie {DOMYSLNIE_ELEMENTOW}, najwyżej {MAKS_ELEMENTOW}).")},
-            "kroki": {"type": "array", "maxItems": 20, "items": {"type": "object"}, "description": (
+            "kroki": {"type": "array", "minItems": 1, "maxItems": 20, "items": KROK_SCHEMAT, "description": (
                 "Dla akcja=kroki, po kolei: {\"click\": {\"element_index\": 12}}, {\"click\": {\"text\": \"Odrzuć "
                 "wszystkie\"}} (cel napisem: napis elementu z patrz; dokładny wygrywa z fragmentem, kilka pasujących "
                 "albo żaden = odmowa z numerami, nic nie kliknięte; opcjonalnie \"role\": button, link, textfield), "
@@ -182,7 +199,8 @@ SCHEMAT: Dict[str, Any] = {
                 "{\"url\": \"https://…\"}}, {\"wait_for\": {\"text\": \"Wyniki\", \"timeout_ms\": 10000}} "
                 "(także \"gone\": true albo \"url\"), {\"fill_card\": {\"card\": \"solcard\"}} (karta płatnicza "
                 "z sejfu po nazwie wpisu wpisana w pola karty, także w ramce Stripe; numeru nie widzisz i nie "
-                "wpisujesz sam; tylko ze zgodą platnosc w karcie), {\"fill_password\": {\"login\": \"jan@x.pl\"}} "
+                "wpisujesz sam; karta floty od razu na polecenie właściciela, inna po jego kliknięciu zgody), "
+                "{\"fill_password\": {\"login\": \"jan@x.pl\"}} "
                 "(hasło konta w polach hasła strony: przy rejestracji nowe, losowe i zapisane w sejfie, przy "
                 "logowaniu z sejfu tej domeny; hasła nie widzisz, o hasło nie pytasz właściciela). Numery: z ostatniego "
                 "patrz albo obserwacji.")},

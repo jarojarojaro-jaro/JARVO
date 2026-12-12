@@ -580,3 +580,24 @@ def test_straznik_petli_przerywa_ture_raz_a_zwykly_dlugi_tekst_zostaje(monkeypat
     petle = [e for e in zd if e["event"] == "run.petla"]
     assert przerwania == [1] and len(petle) == 1 and petle[0]["gdzie"] == "mysl"
     assert "Actually" in petle[0]["probka"]
+
+
+def test_cele_delegacji_zapisane_obok_manifestu(tmp_path, monkeypatch):
+    """Hak po delegate_task zapisuje pełne cele i konteksty w katalogu delegacji (manifest Hermesa ucina cel do 300
+    znaków, a panel z nich robi wyróżniki wierszy podagentów); zły identyfikator albo brak katalogu nic nie pisze."""
+    import sys
+    import types
+    s = load()
+    live = tmp_path / "live"
+    (live / "deleg_177dbd37").mkdir(parents=True)
+    modul = types.ModuleType("tools.delegation_live_log")
+    modul.live_transcript_root = lambda: live
+    monkeypatch.setitem(sys.modules, "tools", types.ModuleType("tools"))
+    monkeypatch.setitem(sys.modules, "tools.delegation_live_log", modul)
+    args = {"tasks": [{"goal": "A " * 400 + "pierwszy", "context": "k1"}, {"goal": "A " * 400 + "drugi"}]}
+    wynik = json.dumps({"status": "dispatched", "delegation_id": "deleg_177dbd37", "goals": ["x", "y"]})
+    s.hak_po_narzedziu(tool_name="delegate_task", args=args, result=wynik)
+    zapis = json.loads((live / "deleg_177dbd37" / "jarvo-cele.json").read_text(encoding="utf-8"))
+    assert [z["cel"].split()[-1] for z in zapis["zadania"]] == ["pierwszy", "drugi"] and zapis["zadania"][1]["kontekst"] == ""
+    assert s.zapisz_cele_delegacji(args, json.dumps({"delegation_id": "deleg_zle"})) is None
+    assert s.zapisz_cele_delegacji(args, json.dumps({"delegation_id": "deleg_aaaaaa11"})) is None   # brak katalogu

@@ -724,6 +724,20 @@ const Os = (() => {
     return T("przebieg.czyta");
   }
 
+  // wynik delegate_task (JSON z `status`, `count`, `goals`, często ucięty w podglądzie): zdanie i lista celów zamiast
+  // surowego JSON-a (12.12 właściciel: „co tam się odpierdala”); null = to nie zlecenie podagentów
+  function wynikDelegacji(tekst) {
+    const t = String(tekst || "");
+    if (!/^\s*\{/.test(t) || !/"(?:delegation_id|goals)"/.test(t)) return null;
+    let d = null;
+    try { d = JSON.parse(t); } catch (e) { d = null; }
+    const cele = d && Array.isArray(d.goals) ? d.goals.map(String)
+      : [...t.matchAll(/"goals"\s*:\s*\[([\s\S]*)/g)].flatMap((m) => [...m[1].matchAll(/"((?:[^"\\]|\\.)*)("|$)/g)].map((g) => g[1].replace(/\\"/g, '"').replace(/\\n/g, " ")));
+    const ile = d && Number(d.count) || Number((/"count"\s*:\s*(\d+)/.exec(t) || [])[1]) || cele.length;
+    const tlo = (d ? d.mode : (/"mode"\s*:\s*"(\w+)"/.exec(t) || [])[1]) === "background";
+    const glowa = tlo ? T("krok.deleg_tlo", { n: ile }) : T("krok.deleg", { n: ile });
+    return [glowa, ...cele.map((c, i) => `${i + 1}. ${c.length > 240 ? `${c.slice(0, 239)}…` : c}`)].join("\n");
+  }
   const GEN_PLIK = new Set(["write_file", "read_file", "patch"]);
   function szczegolKroku(k, wielo = false) {
     if (!k) return "";
@@ -756,7 +770,7 @@ const Os = (() => {
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania,
-    szczegolKroku, agenciRozmowcow, rozmowcaWatku, ciecie,
+    szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie,
     podzialDymka, ostatniaGranica, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };
 })();

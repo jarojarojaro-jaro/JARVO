@@ -3160,21 +3160,52 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-pz-przejmij { flex: none; }
 .j-pz-ruch.is-ty { color: var(--j-tekst); box-shadow: inset 3px 0 0 var(--j-praca), inset 0 1px 0 var(--j-hi); }
 .j-pz-ekran.is-steruje { cursor: crosshair; outline: none; box-shadow: inset 0 0 0 2px var(--j-praca) !important; }
-/* podagenci w tle pod wiadomością agenta (42-podglad.js PodagenciLinia) */
-.j-pa { margin-top: 8px; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.j-pa > .j-pa-l { flex-basis: 100%; }
-.j-pa-g { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border: 0; cursor: pointer;
-  background: var(--j-tlo-karta); color: var(--j-tresc); font: 600 12px var(--j-font-mono); box-shadow: inset 2px 0 0 var(--j-tekst-3); }
-.j-pa.is-trwa .j-pa-g { box-shadow: inset 2px 0 0 var(--j-praca); color: var(--j-tekst); }
+/* podagenci w tle pod wiadomością agenta (42-podglad.js PodagenciLinia): w szerokości kolumny rozmowy */
+.j-pa { margin-top: 10px; max-width: min(704px, 100%); min-width: 0; font-size: 12.5px; background: var(--j-tlo-karta);
+  box-shadow: inset 0 1px 0 var(--j-hi), inset 2px 0 0 var(--j-tekst-3); }
+.j-pa.is-trwa { box-shadow: inset 0 1px 0 var(--j-hi), inset 2px 0 0 var(--j-praca); }
+.j-pa-g { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 14px; border: 0;
+  cursor: pointer; background: none; color: var(--j-tresc); font: 600 12px var(--j-font-mono); text-align: left; }
+.j-pa.is-trwa .j-pa-g { color: var(--j-tekst); }
 .j-pa-g:hover, .j-pa-g:focus-visible { background: var(--j-tlo-hover); }
+.j-pa-gt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-pa-czas { color: var(--j-tekst-3); font-weight: 400; }
+.j-pa-pasek { flex: none; display: flex; gap: 3px; }
+.j-pa-pasek i { width: 14px; height: 4px; background: var(--j-tekst-3); opacity: .45; }
+.j-pa-pasek i.is-pracuje { background: var(--j-praca); opacity: 1; animation: j-pa-puls 1.6s ease-in-out infinite; }
+.j-pa-pasek i.is-gotowe { background: var(--j-ok, #3fb950); opacity: 1; }
+.j-pa-pasek i.is-blad { background: var(--j-blad, #f85149); opacity: 1; }
+@keyframes j-pa-puls { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .j-pa-pasek i.is-pracuje { animation: none; } }
 .j-na-zywo-k.is-stoi { animation: none; background: var(--j-tekst-3); }
-.j-pa-l { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
-.j-pa-z { width: 100%; display: block; padding: 6px 10px; border: 0; text-align: left; cursor: pointer; background: var(--j-tlo-karta);
-  color: var(--j-tresc); font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.j-pa-z b { font: 600 10.5px var(--j-font-mono); text-transform: uppercase; margin-right: 6px; color: var(--j-tekst-3); }
-.j-pa-z.is-pracuje b { color: var(--j-praca); }
-.j-pa-log { margin: 0; max-height: 260px; overflow: auto; padding: 8px 10px; background: var(--j-tlo-2, var(--j-tlo-karta));
+.j-pa-cel { margin: 0; padding: 0 14px 8px; color: var(--j-tekst-3); line-height: 1.45; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.j-pa-cel b { font: 600 10.5px var(--j-font-mono); text-transform: uppercase; color: var(--j-tekst-3); margin-right: 4px; }
+.j-pa-l { list-style: none; margin: 0; padding: 0 6px 6px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.j-pa-l > li { min-width: 0; }
+.j-pa-z { width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: 10px;
+  padding: 8px 8px; border: 0; text-align: left; cursor: pointer; background: none; color: var(--j-tresc); font: inherit; }
+.j-pa-z:hover, .j-pa-z:focus-visible, .j-pa-z[aria-expanded="true"] { background: var(--j-tlo-hover); }
+.j-pa-nr { width: 22px; height: 22px; display: grid; place-items: center; font: 600 11px var(--j-font-mono);
+  color: var(--j-tekst-3); box-shadow: inset 0 0 0 1px var(--j-tekst-3); }
+.j-pa-z.is-pracuje .j-pa-nr { color: var(--j-praca); box-shadow: inset 0 0 0 1px var(--j-praca); }
+.j-pa-z.is-gotowe .j-pa-nr { color: var(--j-ok, #3fb950); box-shadow: inset 0 0 0 1px var(--j-ok, #3fb950); }
+.j-pa-z.is-blad .j-pa-nr { color: var(--j-blad, #f85149); box-shadow: inset 0 0 0 1px var(--j-blad, #f85149); }
+.j-pa-c { min-width: 0; display: grid; gap: 2px; }
+.j-pa-t { color: var(--j-tekst); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-pa-p { color: var(--j-tekst-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-pa-z[aria-expanded="true"] .j-pa-p { white-space: normal; overflow-wrap: anywhere; }
+.j-pa-m { display: flex; gap: 8px; align-items: center; font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); white-space: nowrap; }
+.j-pa-s { font-weight: 600; text-transform: uppercase; font-size: 10.5px; }
+.j-pa-z.is-pracuje .j-pa-s { color: var(--j-praca); }
+.j-pa-z.is-gotowe .j-pa-s { color: var(--j-ok, #3fb950); }
+.j-pa-z.is-blad .j-pa-s { color: var(--j-blad, #f85149); }
+.j-pa-log { margin: 2px 0 6px 32px; max-height: 260px; overflow: auto; padding: 8px 10px; background: var(--j-tlo-2, var(--j-tlo));
   font: 400 11px/1.45 var(--j-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--j-tresc); }
+@media (max-width: 560px) {
+  .j-pa-z { grid-template-columns: 22px minmax(0, 1fr); }
+  .j-pa-m { grid-column: 2; flex-wrap: wrap; }
+}
 /* @@pakiet rdzen */
 /* licznik pracujących podagentów sesji omp przy rozmówcy (37-podagenci.js): po etykiecie stanu, w doku w rogu */
 .j-po-licz { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; font: 600 10px/16px var(--j-font-mono); color: var(--j-praca); box-shadow: inset 0 0 0 1px; }

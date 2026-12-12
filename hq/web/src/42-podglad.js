@@ -365,9 +365,12 @@ function PodgladOkno({ stan, biezacy, wid }) {
   </aside>`;
 }
 
-// Podagenci w tle (delegate_task) pod wiadomością agenta: „Podagenci Jarva: 2 z 3 gotowe”, lista z celem i stanem,
-// klik pokazuje koniec dziennika podagenta. Odpytuje co 3 s tylko, dopóki któraś delegacja trwa (24.11: właściciel
-// nie widział w panelu pracy podagentów, bo agent skończył turę, a oni pracowali dalej).
+// Podagenci w tle (delegate_task) pod wiadomością agenta: nagłówek „Podagenci: 1 z 3 gotowe · 7:12” z paskiem postępu,
+// wspólny cel raz, a pod nim wiersz na podagenta: numer i to, czym jego cel różni się od reszty (inaczej „Podagent N”),
+// stan, czas, liczba narzędzi i błędów, a w drugiej linii ostatnia czynność (pracuje) albo wynik (gotowe); klik pokazuje
+// koniec dziennika. Wszystko w szerokości kolumny rozmowy. Odpytuje co 3 s tylko, dopóki któraś delegacja trwa
+// (24.11: właściciel nie widział pracy podagentów po końcu tury; 12.12: „to jest tragedia”: trzy wiersze z tym samym
+// celem wychodziły poza kolumnę, bez śladu, co który robi).
 function stanPodagentow(delegacje) {
   const zad = (delegacje || []).flatMap((d) => d.zadania || []);
   const przerwane = zad.filter((z) => z.stan === "interrupted").length;
@@ -388,9 +391,24 @@ function DziennikPodagenta({ watek, did, nr, trwa }) {
   return html`<pre class="j-pa-log">${linie == null ? L("Wczytuję…", "Loading…") : linie.length ? linie.join("\n") : L("Dziennik jest pusty.", "The log is empty.")}</pre>`;
 }
 
-function PodagenciLinia({ watek, pidy, agent }) {
+const STAN_PODAGENTA = { completed: ["gotowe", "done"], interrupted: ["przerwane", "interrupted"], failed: ["błąd", "failed"],
+  error: ["błąd", "error"], timeout: ["za długo", "timed out"], cancelled: ["anulowane", "cancelled"], stopped: ["zatrzymane", "stopped"] };
+
+// opis wiersza podagenta: tytuł, druga linia i meta (czysta funkcja, testy w hq_front.test.cjs)
+function wierszPodagenta(z, start, teraz) {
+  const [pl, en] = STAN_PODAGENTA[z.stan] || (z.koniec ? [z.stan, z.stan] : ["pracuje", "working"]);
+  const sek = z.czas_s != null ? z.czas_s : !z.koniec && start ? Math.max(0, teraz - start) : null;
+  const meta = [L(pl, en), sek != null && Czas.trwanie(sek),
+    z.narzedzia > 0 && L(`${z.narzedzia} ${z.narzedzia === 1 ? "narzędzie" : z.narzedzia % 10 >= 2 && z.narzedzia % 10 <= 4 && (z.narzedzia % 100 < 12 || z.narzedzia % 100 > 14) ? "narzędzia" : "narzędzi"}`,
+      `${z.narzedzia} tool${z.narzedzia === 1 ? "" : "s"}`),
+    z.bledy > 0 && L(`${z.bledy} ${z.bledy === 1 ? "błąd" : "błędy"}`, `${z.bledy} error${z.bledy === 1 ? "" : "s"}`)].filter(Boolean);
+  const pod = z.koniec ? z.wynik || "" : z.czynnosc ? L(`teraz: ${z.czynnosc}`, `now: ${z.czynnosc}`) : L("zaczyna…", "starting…");
+  return { tytul: z.etykieta || L(`Podagent ${z.nr + 1}`, `Subagent ${z.nr + 1}`), pod, meta };
+}
+
+function PodagenciLinia({ watek, pidy }) {
   const [delegacje, setDelegacje] = useState(null);
-  const [otwarte, setOtwarte] = useState(false);
+  const [zwiniete, setZwiniete] = useState(false);
   const [log, setLog] = useState(null);
   const klucz = (pidy || []).join(",");
   useEffect(() => {
@@ -407,24 +425,34 @@ function PodagenciLinia({ watek, pidy, agent }) {
     return () => { zyje = false; clearTimeout(t); };
   }, [watek, klucz]);
   if (!delegacje || !delegacje.length) return null;
-  const s = stanPodagentow(delegacje);
-  return html`<div class=${cx("j-pa", s.trwa && "is-trwa")}>
-    <button type="button" class="j-pa-g" aria-expanded=${String(otwarte)} onClick=${() => setOtwarte(!otwarte)}>
+  const s = stanPodagentow(delegacje), teraz = Date.now() / 1000;
+  const start = Math.min(...delegacje.map((d) => d.start || teraz));
+  const zad = delegacje.flatMap((d) => d.zadania.map((z) => ({ d, z })));
+  const koniec = Math.max(...zad.map(({ d, z }) => (z.czas_s != null && d.start ? d.start + z.czas_s : teraz)));
+  const cel = delegacje.length === 1 && (delegacje[0].cel_wspolny || (zad.every(({ z }) => !z.etykieta) ? zad[0].z.cel : ""));
+  return html`<section class=${cx("j-pa", s.trwa && "is-trwa")} aria-label=${L("Podagenci w tle", "Background subagents")}>
+    <button type="button" class="j-pa-g" aria-expanded=${String(!zwiniete)} onClick=${() => setZwiniete(!zwiniete)}>
       <span class=${cx("j-na-zywo-k", !s.trwa && "is-stoi")} aria-hidden="true"></span>
-      ${L(`Podagenci: ${s.gotowe} z ${s.razem} gotowe`, `Subagents: ${s.gotowe} of ${s.razem} done`)}${s.przerwane
-        ? L(`, ${s.przerwane} przerwane`, `, ${s.przerwane} interrupted`) : ""}
+      <span class="j-pa-gt">${L(`Podagenci: ${s.gotowe} z ${s.razem} gotowe`, `Subagents: ${s.gotowe} of ${s.razem} done`)}${s.przerwane
+        ? L(`, ${s.przerwane} przerwane`, `, ${s.przerwane} interrupted`) : ""}<span class="j-pa-czas"> · ${Czas.trwanie(Math.max(0, (s.trwa ? teraz : koniec) - start))}</span></span>
+      <span class="j-pa-pasek" aria-hidden="true">${zad.map(({ d, z }) => html`<i key=${`${d.id}:${z.nr}`}
+        class=${z.stan === "completed" ? "is-gotowe" : z.koniec ? "is-blad" : "is-pracuje"}></i>`)}</span>
+      <${Ikona} n=${zwiniete ? "down" : "up"} r=${12}/>
     </button>
-    ${s.trwa && html`<${PrzyciskNaZywo} urz=${{ rodzaj: "telefon", u: null }}/>`}
-    ${otwarte && html`<ul class="j-pa-l">${delegacje.flatMap((d) => d.zadania.map((z) => {
-      const k = `${d.id}:${z.nr}`;
-      const stan = z.stan === "interrupted" ? L("przerwane", "interrupted") : z.koniec ? L("gotowe", "done") : L("pracuje", "working");
-      return html`<li key=${k}><button type="button" class=${cx("j-pa-z", z.koniec ? "is-gotowe" : "is-pracuje")}
-          aria-expanded=${String(log === k)} onClick=${() => setLog(log === k ? null : k)}>
-          <b>${stan}</b> ${z.cel}</button>
+    ${!zwiniete && cel && html`<p class="j-pa-cel" title=${cel}><b>${L("Cel", "Goal")}</b> ${cel}</p>`}
+    ${!zwiniete && html`<ol class="j-pa-l">${zad.map(({ d, z }) => {
+      const k = `${d.id}:${z.nr}`, w = wierszPodagenta(z, d.start, teraz);
+      const rodzaj = z.stan === "completed" ? "is-gotowe" : z.koniec ? "is-blad" : "is-pracuje";
+      return html`<li key=${k}><button type="button" class=${cx("j-pa-z", rodzaj)} aria-expanded=${String(log === k)}
+          onClick=${() => setLog(log === k ? null : k)}>
+          <span class="j-pa-nr">${z.nr + 1}</span>
+          <span class="j-pa-c"><span class="j-pa-t">${w.tytul}</span>${w.pod && html`<span class="j-pa-p">${w.pod}</span>`}</span>
+          <span class="j-pa-m">${w.meta.map((x, i) => html`<span key=${i} class=${i === 0 ? "j-pa-s" : undefined}>${x}</span>`)}</span>
+        </button>
         ${log === k && html`<${DziennikPodagenta} watek=${watek} did=${d.id} nr=${z.nr} trwa=${!z.koniec}/>`}</li>`;
-    }))}</ul>`}
-  </div>`;
+    })}</ol>`}
+  </section>`;
 }
 
-Zasoby.daj({ PodgladOkno, PodagenciLinia, stanPodagentow, spsZKonfiguracji, kodekAvc, punktNaObrazie, kadrObrazu, napisPodgladu,
+Zasoby.daj({ PodgladOkno, PodagenciLinia, stanPodagentow, wierszPodagenta, spsZKonfiguracji, kodekAvc, punktNaObrazie, kadrObrazu, napisPodgladu,
   ekranPulpitu, punktKlikniecia, zdarzenieKlawisza });

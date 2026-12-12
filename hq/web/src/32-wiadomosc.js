@@ -214,7 +214,7 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
     ${(ctx.karta && ctx.karta(tekst, pomin)) || html`<${TrescMd} tekst=${tekst} pomin=${pomin} klasa="j-msg-t"/>`}
     ${x.pliki && x.pliki.length > 0 && html`<div class="j-pliki">${x.pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p}/>`)}</div>`}
     ${x.przebieg_id && ctx.watek && (x.kroki || []).some((k) => k.narzedzie === "delegate_task") && html`<${Leniwy} pakiet="podglad"
-      nazwa="PodagenciLinia" watek=${ctx.watek} pidy=${x.przebiegi || [x.przebieg_id]} agent=${x.agent}/>`}
+      nazwa="PodagenciLinia" watek=${ctx.watek} pidy=${x.przebiegi || [x.przebieg_id]}/>`}
     ${tak && (platnosc ? html`<${ZgodaPlatnosci} prosba=${platnosc} tak=${tak} ctx=${ctx}/>` : html`<${TakNie} tak=${tak} ctx=${ctx}/>`)}
     ${ostatniaPrzebiegu && x.przebieg_id && html`<${ZgodaPoKoncu} pid=${x.przebieg_id} ctx=${ctx}/>`}
     ${ostatniaPrzebiegu && x.przebieg_id && ctx.rozmowca && html`<${LustroNie} pid=${x.przebieg_id}/>`}
@@ -288,7 +288,7 @@ function KrokSzczegoly({ id, watek, krokRef }) {
         ${k.blad && html` <span class="j-kroki-blad">· ${T("kroki.blad")}</span>`}</p>
       ${k.poufny ? html`<p class="j-krok-sz-n">${T("krok.poufny")}</p>`
         : !k.gotowy ? html`<p class="j-krok-sz-n">${T("krok.w_toku")}</p>`
-          : html`<pre class="j-kroki-podglad">${k.wynik || T("krok.pusty")}</pre>`}
+          : html`<pre class="j-kroki-podglad">${(k.narzedzie === "delegate_task" && Os.wynikDelegacji(k.wynik)) || k.wynik || T("krok.pusty")}</pre>`}
       ${k.przyciete && !k.wiecej && html`<button type="button" class="j-link" onClick=${() => setWiecej(true)}>${T("krok.wiecej")}</button>`}
       ${k.przyciete && k.wiecej && html`<p class="j-krok-sz-n">${T("krok.sufit")}</p>`}`}
   </div>`;
@@ -328,7 +328,8 @@ const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szcz
         onClick=${() => przelacz(klucz)}><span>${opis}</span><${Ikona} n="right" r=${12}/></button>`
       : html`<span class="j-kroki-o">${opis}</span>`}
     ${kodWidac && html`<${KodKroku} k=${k} zywy=${trwa}/>`}
-    ${!kodWidac && (szczegoly || trwa || (otwarty && zPodgladem)) && k.podglad && !(otwarty && zRef) && html`<${PodgladKroku} tekst=${k.podglad}/>`}
+    ${!kodWidac && (szczegoly || trwa || (otwarty && zPodgladem)) && k.podglad && !(otwarty && zRef) && html`<${PodgladKroku}
+      tekst=${(k.narzedzie === "delegate_task" && Os.wynikDelegacji(k.podglad)) || k.podglad}/>`}
     ${otwarty && zRef && html`<${KrokSzczegoly} id=${id} watek=${watek} krokRef=${k.ref}/>`}</li>`;
 });
 

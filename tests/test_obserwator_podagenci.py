@@ -111,3 +111,42 @@ def test_restart_bramy_konczy_podagentow_bez_konca_w_manifescie_i_budzi_agenta(t
     asyncio.run(o._podagenci(200.0))
     assert len(rej.zlecone) == 1 and "Restart bramy przerwał" in rej.zlecone[0]["prosba"]
     assert db.wpisy[0]["tekst"] == "Podagenci przerwani restartem: 3 z 3 skończonych"
+
+
+def test_postep_i_wyrozniki_podagentow_z_dziennika_i_pelnych_celow(tmp_path):
+    """12.12 właściciel o liście podagentów: „to jest tragedia”: manifest Hermesa ucina cel do 300 znaków, trzy cele
+    Jarva były w nim identyczne, a wiersz nie mówił, co podagent robi. Wiersz dostaje wyróżnik z pełnych celów
+    (`jarvo-cele.json` od jarvo-sesje), ostatnią czynność, liczbę narzędzi i błędów, a po końcu wynik i czas."""
+    wspolny = "Znajdź jak najwięcej płatnych fellowshipów dla młodych profesjonalistów z terminem do marca. " * 5
+    k = _manifest(tmp_path, "deleg_177dbd37", ["running", "completed"])
+    dane = json.loads((k / "manifest.json").read_text(encoding="utf-8"))
+    for t in dane["tasks"]:
+        t["goal"] = wspolny[:300]
+    dane["started"] = "2026-12-12 14:57:57"
+    (k / "manifest.json").write_text(json.dumps(dane), encoding="utf-8")
+    (k / "task-0.log").write_text(
+        "=== Hermes subagent live transcript ===\ngoal: x\n========\n"
+        "14:57:57 start    | Znajdź\n14:58:03 tool     | -> web_search(On Deck fellowship deadline 2027)\n"
+        "14:58:04 result   | web_search ERROR 1.0s: {\"success\": false}\n"
+        "14:58:16 tool     | -> browser_navigate(https://antler.co/apply)\n14:58:17 resu", encoding="utf-8")
+    (k / "task-1.log").write_text(
+        "14:57:57 start    | x\n14:58:03 tool     | -> web_search(ETH fellowship)\n"
+        "15:05:13 final    | status=completed duration=436.56s summary: **Zrobione:** 9 pozycji, raport FELLOWSHIPS.md\n"
+        "15:05:13 final    | end status=completed exit_reason=done\n", encoding="utf-8")
+    d = obserwator.stan_delegacji(k, start_bramy=0.0)
+    z0, z1 = d["zadania"]
+    assert (z0["etykieta"], z1["etykieta"]) == ("", "")                    # bez pełnych celów: identyczne
+    assert z0["czynnosc"] == "browser_navigate: https://antler.co/apply" and (z0["narzedzia"], z0["bledy"]) == (2, 1)
+    assert z0["czas_s"] is None and z0["wynik"] == ""
+    assert z1["wynik"] == "Zrobione: 9 pozycji, raport FELLOWSHIPS.md" and z1["czas_s"] == 436.6
+    assert d["start"] is not None
+    with (k / "task-0.log").open("a", encoding="utf-8") as f:              # dopisana reszta linii: czytane od pozycji
+        f.write("lt   | browser_navigate ok 1s: {}\n14:59:00 think    | **Porównuję** terminy\n")
+    assert obserwator.stan_delegacji(k, start_bramy=0.0)["zadania"][0]["czynnosc"] == "Porównuję terminy"
+    (k / "jarvo-cele.json").write_text(json.dumps({"zadania": [
+        {"cel": wspolny + "Pierwszy: startupy i VC, Y Combinator, Antler.", "kontekst": "c"},
+        {"cel": wspolny + "Drugi: tech i AI, OpenAI Residency, DeepMind.", "kontekst": "c"}]}), encoding="utf-8")
+    d = obserwator.stan_delegacji(k, start_bramy=0.0)
+    assert [z["etykieta"] for z in d["zadania"]] == ["Pierwszy: startupy i VC, Y Combinator, Antler.",
+                                                     "Drugi: tech i AI, OpenAI Residency, DeepMind."]
+    assert d["cel_wspolny"].startswith("Znajdź jak najwięcej")

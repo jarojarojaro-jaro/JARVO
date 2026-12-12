@@ -2045,13 +2045,25 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   szukanie i strony notatek działają.
 - **Telefon (≤ 700 px kontenera):** mapa na cały ekran, szukanie i karta poziomu węższe, strona notatki na cały
   ekran; przeciąganie przesuwa, dwa palce przybliżają.
+### Podagenci w tle (delegate_task)
+
+Pod wiadomością agenta, który zlecił podagentów, stoi lista w szerokości kolumny rozmowy (`42-podglad.js`
+`PodagenciLinia`, odpytuje `GET /rozmowy/{wid}/podagenci` co 3 s, dopóki któraś delegacja trwa): nagłówek „Podagenci:
+1 z 3 gotowe · czas” z paskiem stanu każdego podagenta (zwija listę), wspólny cel raz, a pod nim wiersz na podagenta:
+numer, wyróżnik celu (to, czym jego cel różni się od reszty; bez niego „Podagent N”), stan, czas, liczba narzędzi
+i błędów, w drugiej linii ostatnia czynność (pracuje) albo wynik (gotowe); klik pokazuje koniec dziennika. Serwer
+(`obserwator.stan_delegacji`) czyta manifest Hermesa, dziennik `task-<n>.log` tylko od ostatniej pozycji
+(`postep_podagenta`: linie `tool`, `result … ERROR`, `think`, `final` z `duration` i `summary`) i pełne cele
+z `jarvo-cele.json`, który wtyczka jarvo-sesje zapisuje hakiem `post_tool_call` po `delegate_task` (manifest ucina cel
+do 300 znaków; 12.12 trzy cele Jarva były w nim identyczne). Krok `delegate_task` pokazuje zdanie i listę celów
+zamiast JSON-a wyniku (`Os.wynikDelegacji`).
+
 ### Podgląd na żywo (telefony, Komputer i pulpit)
 
 - **Wejście.** Gdy przebieg choć raz pracował na telefonie (`mcp__phone__act|batch|screen|shot|ping|wait`, argument
   `phone`), w Komputerze (`computer_use`, `komputer`) albo na pulpicie (`pulpit`), pasek pracy ma stały przycisk
   „Na żywo” z ikoną urządzenia (`41-na-zywo.js`, `NaZywo.ostatnie`; wciśnięty = okno otwarte, drugi klik zamyka;
-  wąsko sama ikona); ten sam przycisk stoi przy pasku „Podagenci”. Lista kroków go nie ma (24.11 skakał między
-  krokami). Kroki niosą tylko bezpieczne argumenty `args` {phone, cmd, x, y, index} (`czytnik_omp.argumenty_urzadzenia`,
+  wąsko sama ikona). Lista kroków go nie ma (24.11 skakał między krokami). Kroki niosą tylko bezpieczne argumenty `args` {phone, cmd, x, y, index} (`czytnik_omp.argumenty_urzadzenia`,
   nigdy `text`; pulpit: `akcja`, `xy`, `numer`). Krok Hermesa na żywo nie ma argumentów (tool.started z
   `/v1/runs`): który telefon jest w użyciu, mówi serwer z plików PhoneUse `<stan>/<nazwa>.busy`.
 - **Okno** (pakiet `podglad`, `42-podglad.js`): ≥ 900 px panel obok rozmowy po prawej (rozmowa się zwęża,
