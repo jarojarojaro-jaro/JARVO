@@ -16,6 +16,8 @@ from jarvo import programy_floty
 REPO = Path(__file__).resolve().parents[1]
 SKRYPT = REPO / "infra" / "bin" / "jarvo-ekran"
 POSIX_TYLKO = pytest.mark.skipif(os.name == "nt", reason="atrapy ssh/scp/ffmpeg/screencapture jako skrypty sh")
+# ścieżka lokalnego Linuksa (ffmpeg x11grab) w osobnym procesie: na macOS skrypt woła prawdziwy screencapture
+LINUX_TYLKO = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lokalny ekran Linuksa (x11grab)")
 
 
 def _zaladuj_modul():
@@ -44,7 +46,7 @@ def _uruchom(bin_dir: Path, *argv: str, extra_env: dict[str, str] | None = None)
     )
 
 
-@POSIX_TYLKO
+@LINUX_TYLKO
 def test_linux_nagranie_i_zrzut_z_atrapa_ffmpeg(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -268,7 +270,7 @@ def test_bledy_walidacji_rozszerzen_i_czasu(tmp_path):
     assert r3.returncode == 2
 
 
-@POSIX_TYLKO
+@LINUX_TYLKO
 def test_uruchomienie_przez_bin_floty(tmp_path, monkeypatch, capsys):
     """programy_floty.uruchom('jarvo-ekran', ...) uruchamia <app>/infra/bin/jarvo-ekran i wypisuje MEDIA:."""
     program = tmp_path / "program"
