@@ -208,6 +208,24 @@ def test_partia_panel_i_telegram_z_kluczami(tmp_path):
     assert poz[1]["przebieg_id"] == "p_abc123" and poz[1]["przebiegi"] == ["p_abc123"]
 
 
+def test_pobudki_po_limicie_nie_sa_wiadomosciami_wlasciciela(tmp_path):
+    p = tmp_path / "op.jsonl"
+    pobudka = "[Limit · op · 07:34 · wiadomość 1/1]\nwznowienie"
+    zapisz(p, [
+        {"type": "session", "version": 3, "id": "op", "timestamp": "t", "cwd": "/tmp"},
+        msg("u1", None, "user", pobudka),
+        msg("u2", "u1", "user", pobudka + "\n\n---\n\n[Panel · op · 08:06 · #p_a · wiadomość 2/2]\npytanie"),
+        msg("a2", "u2", "assistant", "wynik"),
+        msg("u3", "a2", "user", pobudka),
+        msg("a3", "u3", "assistant", "po wznowieniu"),
+        msg("u4", "a3", "user", "wznowienie"),
+    ])
+    sc = load_script("hq/plugin/scalanie.py", "jarvo_test_czytnik_omp_scalanie")
+    poz = sc.pozycje_omp({"klucz": "s:op"}, cz.os_sesji(p))
+    assert [(x["rodzaj"], x["tekst"], x.get("przebieg_id")) for x in poz] == [
+        ("agent", "wynik", "p_a"), ("agent", "po wznowieniu", None), ("wlasciciel", "wznowienie", None)]
+
+
 def test_pozycje_tury_bez_wiadomosci_z_panelu_naleza_do_jej_przebiegu(tmp_path):
     """30.11 właściciel: Operator „pracuje”, a w rozmowie nie widać, co robi. Turę, którą omp zaczął sam, plik sesji
     dopisuje bez wpisu użytkownika, więc jej kroki niosły przebieg poprzedniej tury z panelu. Z przedziałem tury

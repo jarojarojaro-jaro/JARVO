@@ -117,7 +117,7 @@ OSTRZEZENIE_LIMITU = (
     "żeby dokończyły się bez Ciebie, albo zatrzymaj je czysto, nie startuj nowych podagentów i zakończ turę krótkim "
     "raportem. Po odnowieniu limitu skrzynka sama wznowi pracę.")
 WZNOWIENIE_LIMITU = (
-    "Limit konta modelu odnowił się ({godz}). Poprzednia praca urwała się na limicie: sprawdź stan zadań w tle (GPU, "
+    "Próba wznowienia po limicie konta ({godz}). Sprawdź stan zadań w tle (GPU, "
     "podagenci, pliki stanu), dokończ przerwaną pracę i odpowiedz na wiadomości, które czekały.")
 WZNOWIENIE_MODEL = (
     "Właściciel zmienił model sesji po limicie poprzedniego ({godz}). Sprawdź stan zadań w tle (GPU, "
@@ -282,6 +282,13 @@ def okna_modelu(dane: dict, dostawca: str, model: str, teraz: float) -> tuple[li
             else:
                 ogolne.setdefault(wid, {"etykieta": etykieta, "procent": procent, "reset": reset})
     return [ogolne[i] for i in limity.OKNA if i in ogolne] + modelu, stare
+
+
+def _reset_limitu(w, model: str, teraz: float) -> float | None:
+    """Pracę blokuje każde wyczerpane okno tego konta lub modelu, nie samo ostrzeżenie."""
+    z = _pamiec_uzycia(w)
+    okna, _ = okna_modelu(z.get("dane") or {}, dostawca_modelu(model), model, teraz)
+    return max((o["reset"] for o in okna if o["procent"] >= 100 and o["reset"]), default=None)
 
 
 def _kiedy(ts: float, teraz: float) -> str:
@@ -470,6 +477,10 @@ def prompt(w, partia: list[tuple[Path, dict]], model: str = "", myslenie: str = 
            fast: bool | None = None, linia_silnika: str | None = None) -> tuple[str, list[str]]:
     """Prompt tury: linia modelu i limitu (linia_modelu; `model`, `myslenie`, `fast` = stan procesu na zapas), wstęp,
     blok startowy, przypomnienie i wiadomości w obwiedniach."""
+    # Starsze skrzynki mogły zostawić kilka pobudek po kolejnych 429. To jedna instrukcja, nie zlecenia.
+    wznow = next((x for x in reversed(partia) if x[1].get("zrodlo") == "limit"), None)
+    if wznow:
+        partia = [x for x in partia if x[1].get("zrodlo") != "limit"]
     bloki, obrazy, linki = [], [], []
     for i, (_p, m) in enumerate(partia, 1):
         b, o = blok(w, m, i, len(partia), linki)
@@ -477,15 +488,23 @@ def prompt(w, partia: list[tuple[Path, dict]], model: str = "", myslenie: str = 
         obrazy += o
     zrodla = {str(m.get("zrodlo") or "telegram") for _, m in partia}
     linia = linia_modelu(w, model, myslenie, fast) if linia_silnika is None else linia_silnika
-    wstep = (linia + "\n" if linia else "") + (
-        f"Wiadomości od właściciela ({', '.join(sorted(zrodla))}). Zrób je według zasad sesji. " + ODDAWANIE
-        + (" Na końcu krótki punkt dla każdej wiadomości, bez powtarzania oddanych." if len(partia) > 1 else ""))
-    if w.potwierdzenia and "panel" in zrodla:
+    wstep = linia + "\n" if linia else ""
+    if partia:
+        wstep += f"Wiadomości od właściciela ({', '.join(sorted(zrodla))}). Zrób je według zasad sesji. "
+    wstep += ODDAWANIE
+    if len(partia) > 1:
+        wstep += " Na końcu krótki punkt dla każdej wiadomości, bez powtarzania oddanych."
+    if wznow:
+        if partia:
+            wstep += "\n(System) " + wznow[1]["tekst"]
+        else:
+            bloki.append(blok(w, wznow[1], 1, 1)[0])
+    if w.potwierdzenia and ("panel" in zrodla or wznow):
         wstep += "\n" + POTWIERDZENIA
     if any(m.get("przerwania") for _, m in partia):
         wstep += "\n" + PONOWIENIE
     # przypomnienie przed pierwszym nagłówkiem: model je widzi, panel (czytnik_omp) pokazuje tylko wiadomości
-    pamiec = pamiec_tury(w, [m for _, m in partia], linki)
+    pamiec = pamiec_tury(w, [m for _, m in partia], linki) if partia else ""
     start = na_start_tekst(w) if linia_silnika is None and na_start_potrzebny(w) else ""
     if start:
         na_start_zapisz(w)
@@ -630,7 +649,7 @@ def _jest(program: str) -> bool:
 def _lustro(wszystkie: list[tuple[Path, dict]]) -> tuple[bool, list[str]]:
     """(same wiadomości z panelu, prośby z lustrem): lustro panelu (centrum D10) w temacie Telegrama to najpierw
     „🖥 <prośba>” (jak lustro rozmówców Hermesa), potem odpowiedź; tura tylko z panelu bez lustra nie idzie do Telegrama."""
-    panel = all(m.get("zrodlo") == "panel" for _, m in wszystkie)
+    panel = all(m.get("zrodlo") in ("panel", "limit") for _, m in wszystkie)
     prosby = [" ".join(str(m.get("tekst") or "").split()) for _, m in wszystkie
               if m.get("zrodlo") == "panel" and m.get("lustro")]
     return panel, prosby
@@ -1082,7 +1101,11 @@ class Tura:
             self.kod = 1 if self.blad else 0
         ok = not self.blad
         if not ok and not self.zatrzymana and self.silnik == "omp":   # obcy silnik: bez samoczynnej pauzy
-            self.limit_do = koniec_limitu(self.blad + " " + self.blad_modelu, time.time())
+            blad = self.blad + " " + self.blad_modelu
+            teraz = time.time()
+            if LIMIT_RE.search(blad):
+                model = model_tury(self.w) or self.s.model
+                self.limit_do = koniec_limitu(blad, teraz, _reset_limitu(self.w, model, teraz))
         z = {"typ": "koniec", "ok": ok, "kod": self.kod, "odpowiedz": self.pelna if ok else ""}
         if not ok:
             z["blad"] = self.blad[-300:]
@@ -1314,8 +1337,16 @@ class Sesja:
     # ---- tury
     def tura_z(self, wszystkie: list[tuple[Path, dict]]) -> None:
         gdzie = cel(self.w, wszystkie[0][1])
-        partia = [x for x in wszystkie if cel(self.w, x[1]) == gdzie][:NA_RAZ]
-        partia = [x for x in partia if x[0].exists()]
+        partia = []
+        ile = 0
+        for p, m in wszystkie:
+            if cel(self.w, m) != gdzie or not p.exists():
+                continue
+            partia.append((p, m))
+            if m.get("zrodlo") != "limit":
+                ile += 1
+                if ile == NA_RAZ:
+                    break
         if not partia:
             return
         nazwa = self.silnik_tury()
@@ -1332,7 +1363,7 @@ class Sesja:
             tresc, obrazy = prompt(self.w, partia, self.model, self.myslenie, self.fast)
         t = Tura(self, partia, gdzie)
         t.obce_do = obce_do
-        log(self.w, f"tura {t.id}: {len(partia)} wiadomości")
+        log(self.w, f"tura {t.id}: {sum(m.get('zrodlo') != 'limit' for _, m in partia)} wiadomości")
         img = obrazy_rpc(obrazy)
         t.prompt_id = rpc.wyslij("prompt", message=tresc, **({"images": img} if img else {}))
         self.tura = t
@@ -1439,7 +1470,7 @@ class Sesja:
                 or not getattr(self.rpc, "straz_limitu", True):
             return
         self._limit_spr = teraz
-        model = model_tury(self.w)
+        model = model_tury(self.w) or self.model
         dostawca = dostawca_modelu(model)
         u = uzycie_konta(self.w, dostawca, teraz)
         if not u or u["procent"] < u["prog"] * 100 or (
@@ -1460,13 +1491,19 @@ class Sesja:
         """Po ostrzeżeniu o limicie (straz_limitu) i odnowieniu okna: wiadomość wznowienia w nowe/, raz."""
         o = rdzen.czytaj_stan(self.w).get("wznow_o")
         if isinstance(o, (int, float)) and time.time() >= o:
-            rdzen.zapisz_stan(self.w, wznow_o=None)
+            reset = _reset_limitu(self.w, model_tury(self.w) or self.model, time.time())
+            if reset:
+                rdzen.zapisz_stan(self.w, wznow_o=reset + LIMIT_ZAPAS_S)
+                return
             self.wiadomosc_wznowienia()
-            log(self.w, "okno konta odnowione po ostrzeżeniu o limicie: wznawiam pracę")
+            rdzen.zapisz_stan(self.w, wznow_o=None)
+            log(self.w, "próba wznowienia po ostrzeżeniu o limicie")
 
     def wiadomosc_wznowienia(self, tekst: str | None = None) -> None:
         w = self.w
-        rdzen.zapisz_atomowo(w.nowe / f"limit-{int(time.time())}.json", {
+        # Pod blokadą skrzynki ponowna odmowa aktualizuje oczekującą pobudkę, nie dokłada kolejnej.
+        plik = max(w.nowe.glob("limit-*.json"), default=None)
+        rdzen.zapisz_atomowo(plik or w.nowe / f"limit-{int(time.time())}.json", {
             "dopisek": w.klucz, "nazwa": w.nazwa,
             "tekst": tekst or WZNOWIENIE_LIMITU.format(godz=godzina(time.time())),
             "media": [], "czas": time.strftime("%Y-%m-%d %H:%M:%S"), "zrodlo": "limit",
@@ -1479,8 +1516,9 @@ class Sesja:
         for p, m in wszystkie:
             if p.exists() and "wlaczony" in m:
                 rdzen.zapisz_atomowo(p, {k: v for k, v in m.items() if k != "wlaczony"})
-        rdzen.zapisz_stan(w, limit={"do": t.limit_do, "od": time.time(), "tura": t.id,
-                                    "model": model_tury(w) or self.model})
+        wybrany = model_tury(w)
+        rdzen.zapisz_stan(w, wznow_o=None, limit={"do": t.limit_do, "od": time.time(), "tura": t.id,
+                                                  "model": wybrany or self.model, "wybrany": wybrany})
         log(w, f"tura {t.id}: limit konta po {sekundy} s, wiadomości czekają do {godzina(t.limit_do)}")
         gdzie = t.gdzie or getattr(self, "ostatnie_gdzie", None)
         if gdzie:
@@ -1503,7 +1541,9 @@ class Sesja:
             return None
         do = float(lim.get("do") or 0) + LIMIT_ZAPAS_S
         teraz_model = model_tury(self.w)
-        if "model" in lim:
+        if "wybrany" in lim:
+            inny_model = teraz_model != lim["wybrany"] and teraz_model != lim["model"]
+        elif "model" in lim:
             limit_model = str(lim.get("model") or "")
             if teraz_model:
                 inny_model = teraz_model != limit_model
@@ -1521,17 +1561,22 @@ class Sesja:
                 inny_model = mtime > float(lim.get("od") or 0)
             else:
                 inny_model = False
-        if time.time() < do and not inny_model:
-            return do
+        teraz = time.time()
         if inny_model:
-            rdzen.zapisz_stan(self.w, limit=None)
-            self.wiadomosc_wznowienia(WZNOWIENIE_MODEL.format(godz=godzina(time.time())))
+            self.wiadomosc_wznowienia(WZNOWIENIE_MODEL.format(godz=godzina(teraz)))
             log(self.w, f"limit modelu {lim.get('model') or 'sesji'}: wybrany {teraz_model or 'model sesji'}, "
                         "wznawiam pracę")
-            return None
-        rdzen.zapisz_stan(self.w, limit=None)
-        self.wiadomosc_wznowienia()
-        log(self.w, "limit konta odnowiony: wznawiam pracę")
+        else:
+            if teraz < do:
+                return do
+            # Raport mógł dotrzeć już po błędzie, gdy znaliśmy tylko domyślny termin ponowienia.
+            reset = _reset_limitu(self.w, lim.get("model") or teraz_model or self.model, teraz)
+            if reset:
+                rdzen.zapisz_stan(self.w, limit={**lim, "do": reset})
+                return reset + LIMIT_ZAPAS_S
+            self.wiadomosc_wznowienia()
+            log(self.w, "próba wznowienia po limicie konta")
+        rdzen.zapisz_stan(self.w, limit=None, wznow_o=None)
         return None
 
     def oddaj(self, t: Tura, tekst: str) -> None:

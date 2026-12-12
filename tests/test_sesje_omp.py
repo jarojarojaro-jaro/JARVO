@@ -198,9 +198,61 @@ def test_limit_konta_wiadomosci_czekaja_i_skrzynka_wznawia_sama(w, at, monkeypat
     assert tg.wyslane[0][0].startswith("⏸ Kernel: limit konta modelu. Wracam sam o ")
     pierwsza, druga = tury(at)
     assert "zrób pomiar" in pierwsza["message"] and "zrób pomiar" in druga["message"]
-    assert "Limit konta modelu odnowił się" in druga["message"] and "[Limit · gpu ·" in druga["message"]
+    assert druga["message"].count("Próba wznowienia po limicie") == 1
+    assert "#k1 · wiadomość 1/1" in druga["message"] and "[Limit ·" not in druga["message"]
     assert om.przebieg(w, "k1")["stan"] == "gotowe" and not list(w.bledy.iterdir())
     assert "limit" not in om.czytaj_stan(w) or om.czytaj_stan(w)["limit"] is None
+
+
+def test_limit_czeka_na_wyczerpane_okno_i_nie_dubluje_pobudki(w, at, monkeypatch):
+    s = so.Sesja(w, Telegram())
+    s.model = "openai-codex/gpt-6.3-astra"
+    teraz = int(time.time())
+    reset = teraz + 10560
+    om.zapisz_atomowo(w.skrzynka / "uzycie.json", {"t": teraz, "dane": {"reports": [
+        {"provider": "openai-codex", "limits": [
+            {"scope": {"windowId": "5h"}, "window": {"resetsAt": reset * 1000}, "amount": {"usedFraction": 1}},
+            {"scope": {"windowId": "7d"}, "window": {"resetsAt": (reset + 86400) * 1000},
+             "amount": {"usedFraction": 0.21}}]}]}})
+    om.zapisz_stan(w, wznow_o=teraz - 1)
+    s.wznow_po_ostrzezeniu()
+    assert om.czytaj_stan(w)["wznow_o"] == reset + so.LIMIT_ZAPAS_S and not om.czekajace(w)
+    om.wyslij(w, "wróć do pomiaru", "k1", lustro=False)
+    t = so.Tura(s, so.wczytaj(w), (w.czat, w.watek))
+    t.blad_modelu = "usage limit"
+    assert not t.zamknij() and t.limit_do == reset
+    s.na_limicie(t, t.partia, 1)
+    # Restart skrzynki z modelem domyślnym, bez procesu RPC.
+    s = so.Sesja(w, Telegram())
+    assert s.czekaj_na_limit() == reset + so.LIMIT_ZAPAS_S
+    assert om.czytaj_stan(w)["wznow_o"] is None
+    # Termin zastępczy minął, ale raport pokazuje jeszcze wyczerpane okno.
+    lim = om.czytaj_stan(w)["limit"]
+    om.zapisz_stan(w, limit={**lim, "do": teraz - 120})
+    assert s.czekaj_na_limit() == reset + so.LIMIT_ZAPAS_S
+    assert not list(w.nowe.glob("limit-*.json"))
+    with monkeypatch.context() as m:
+        for i in range(6):
+            m.setattr(so.time, "time", lambda i=i: reset + 120 + 1900 * i)
+            om.zapisz_stan(w, limit={**lim, "do": so.time.time() - 120})
+            assert s.czekaj_na_limit() is None
+    assert len(list(w.nowe.glob("limit-*.json"))) == 1
+    tg = Telegram()
+    so.skrzynka(w, tg)
+    (proba,) = tury(at)
+    assert proba["message"].count("Próba wznowienia po limicie") == 1
+    assert "#k1 · wiadomość 1/1" in proba["message"]
+    assert om.przebieg(w, "k1")["stan"] == "gotowe" and not tg.wyslane
+
+
+def test_limit_stare_pobudki_nie_wypychaja_wiadomosci_z_tury(w, at):
+    for i in range(6):
+        om.zapisz_atomowo(w.nowe / f"limit-{i}.json", {"zrodlo": "limit", "tekst": f"pobudka {i}"})
+    om.wyslij(w, "moje pytanie", "k2")
+    so.skrzynka(w, Telegram())
+    (proba,) = tury(at)
+    assert proba["message"].count("pobudka") == 1
+    assert "#k2 · wiadomość 1/1" in proba["message"] and "moje pytanie" in proba["message"]
 
 
 def test_limit_dotyczy_modelu_inny_model_wznawia_od_razu(w):
@@ -303,7 +355,8 @@ def test_limit_blisko_tura_dostaje_polecenie_zabezpieczenia(w, at):
     om.zapisz_stan(w, wznow_o=time.time() - 1)
     so.skrzynka(w, Telegram())
     ost = tury(at)[-1]["message"]
-    assert "Limit konta modelu odnowił się" in ost
+    assert "Próba wznowienia po limicie" in ost and "[Limit · gpu ·" in ost
+    assert "Wiadomości od właściciela" not in ost
 
 
 def test_uzycie_sprzed_odnowienia_okna_nie_ostrzega(w):

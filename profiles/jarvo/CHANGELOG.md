@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Po wyczerpaniu limitu sesja uwzględnia termin odnowienia konta i modelu, a automatyczne próby wznowienia nie pojawiają się w rozmowie jako Twoje wiadomości.
 - Po przerwie na limit konta panel pokazuje kroki bieżącej pracy, a wiadomość czekającą na ponowienie oznacza jako oczekującą.
 - Panel pobiera obsługę montażu dopiero przy otwarciu edytora, a podgląd pracy Wideografa jest dostępny od razu w rozmowie.
 - Panel od razu pokazuje wysyłkę i pierwszy krok po jego otrzymaniu, a długi kod i wyniki narzędzi przewijają się na żywo, dopóki czytasz na końcu.

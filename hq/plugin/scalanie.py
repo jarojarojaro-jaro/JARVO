@@ -519,7 +519,7 @@ def pozycje_omp(r: Mapping, os_: Mapping, utajnij: Callable[[str], str] | None =
             tura, tura_ts = [str(k) for k in e.get("klucze") or []], wsp["ts"]
             bloki = e.get("bloki") or [{"zrodlo": e.get("zrodlo"), "tekst": e.get("tekst")}]
             for j, b in enumerate(bloki):
-                if b.get("zrodlo") == "panel":         # wiadomość z panelu pokazuje jej wpis (bez dubla)
+                if b.get("zrodlo") in ("panel", "limit"):  # panel ma osobny wpis, pobudka nie pochodzi od właściciela
                     continue
                 out.append(_pozycja(rodzaj="wlasciciel", tekst=str(b.get("tekst") or ""), wpis=None,
                                     zrodlo=str(b.get("zrodlo") or "terminal"),
