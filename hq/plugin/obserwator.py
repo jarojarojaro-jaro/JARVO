@@ -29,6 +29,7 @@ import contextlib
 import hashlib
 import json
 import re
+import sqlite3
 import time
 from pathlib import Path
 from typing import Callable
@@ -229,6 +230,7 @@ class Obserwator:
         self._podagenci_at = 0.0
         self._obudzone: set[str] = set()
         self._budzenia_syg: tuple | None = None
+        self._budzenia_ponow_at = 0.0
 
     # ------------------------------------------------------------------------------------------- pętla
     async def petla(self) -> None:
@@ -253,7 +255,11 @@ class Obserwator:
                 self._syg_plikow[nazwa] = s
                 self.hub.nadaj(typ, self.stan_aktualizacji() if nazwa == "aktualizacja" else {})
         await self._praca_floty(teraz, bool(zmienione_profile))
-        await self._budzenia_kanbana(teraz)
+        try:
+            await self._budzenia_kanbana(teraz)
+        except (sqlite3.Error, OSError, ValueError) as exc:
+            self.bledy += 1
+            self.log(f"jarvo-hq: budzenia kanbana, ponowię odczyt: {type(exc).__name__}")
         await self._podagenci(teraz)
         if teraz - self._przypinanie_at >= PRZYPINANIE_S and (self._porzadki is None or self._porzadki.done()):
             # osobne zadanie (najwyżej jedno naraz): wolna brama (do 15 s na wywołanie) nie zatrzymuje patrzenia na pliki
@@ -272,13 +278,10 @@ class Obserwator:
 
     # ------------------------------------------------------------------------------------------- budzenia kanbana
     def _wczytaj_kursory_kanbana(self) -> dict[str, int]:
-        try:
-            surowe = json.loads(self.db.meta(BUDZENIA_KANBANA_META) or "{}")
-        except ValueError:
-            return {}
-        if not isinstance(surowe, dict):
-            return {}
-        return {str(k): int(v) for k, v in surowe.items() if isinstance(v, int) and not isinstance(v, bool)}
+        surowe = json.loads(self.db.meta(BUDZENIA_KANBANA_META) or "{}")
+        if not isinstance(surowe, dict) or any(type(v) is not int or v < 0 for v in surowe.values()):
+            raise ValueError("Nieprawidłowe kursory budzenia kanbana")
+        return surowe
 
     def _rozstrzygnij_sesje_budzenia(self, agent: str, chat_id: str) -> tuple[str, str, str] | None:
         """(watek_id, agent, rola) dla sesji `api_server` z `kanban_notify_subs`, albo None."""
@@ -291,34 +294,33 @@ class Obserwator:
                 return str(s["watek_id"]), str(s["agent"]), str(s.get("rola") or "rozmowa")
         return None
 
-    async def _budzenia_kanbana(self, _teraz: float) -> None:
+    async def _budzenia_kanbana(self, teraz: float) -> None:
         """12.12: zdarzenia kanbana subskrybowane przez sesje `api_server` rozmów panelu idą przez panel HQ jako jego
         przebieg (wybrany model rozmowy, widoczny z przyciskiem Stop, pierwszeństwo wiadomości właściciela, Reactor)."""
         if self.budzenia is None or not hasattr(self.budzenia, "zbierz_budzenia"):
             return
         s = _syg(self.pliki["kanban"])
-        if s == self._budzenia_syg:
+        if not any(s) or (s == self._budzenia_syg and teraz < self._budzenia_ponow_at):
             return
-        self._budzenia_syg = s
-        if not any(s):
-            return
+        self._budzenia_syg = None
         kursory = self._wczytaj_kursory_kanbana()
         do_budzenia = await asyncio.to_thread(self.budzenia.zbierz_budzenia, self.pliki["kanban"], kursory)
-        if not do_budzenia:
-            return
-        zmiana = False
+        ponow_at = float("inf")
         for b in do_budzenia:
+            klucz, numer = b["klucz"], int(b["kursor"])
+            if numer <= kursory.get(klucz, 0):
+                continue
             cel = self._rozstrzygnij_sesje_budzenia(b.get("agent") or "", b.get("chat_id") or "")
             if cel is None:
+                ponow_at = teraz + 30
                 continue
             wid, agent, rola = cel
             watek = self.db.watek(wid)
-            kursory[b["klucz"]] = int(b["kursor"])
-            zmiana = True
+            kursor = (BUDZENIA_KANBANA_META, klucz, numer)
+            kursory[klucz] = numer
             if watek is None or watek.get("usuniety_at"):
+                self.db.pomin_budzenie(*kursor)
                 continue
-            self.db.ustaw_meta(BUDZENIA_KANBANA_META, json.dumps(kursory, sort_keys=True))
-            zmiana = False
             self.rejestr.zlec(
                 watek_id=wid,
                 wpis_id=None,
@@ -327,12 +329,13 @@ class Obserwator:
                 zrodlo="system",
                 lancuch_id=f"kanban:{b['board']}:{b['task_id']}:{b['kursor']}",
                 lancuch_zrodlo="budzenie",
+                kursor_budzenia=kursor,
                 prosba=b["tekst"],
                 tekst=b["tekst"],
             )
             self.log(f"jarvo-hq: budzenie kanbana {b['task_id']} ({','.join(b['zdarzenia'])}) → {agent} w {wid}")
-        if zmiana:
-            self.db.ustaw_meta(BUDZENIA_KANBANA_META, json.dumps(kursory, sort_keys=True))
+        self._budzenia_syg = s
+        self._budzenia_ponow_at = ponow_at
 
     # ------------------------------------------------------------------------------------------- podagenci w tle
     async def _podagenci(self, teraz: float) -> None:

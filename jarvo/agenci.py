@@ -184,14 +184,19 @@ def wdroz(u: Uklad, ot, *, log: Callable[[str], None] = print, czekaj: Callable[
     (ta i tak wdroży agentów)."""
     from . import aktualizacja, wiedza_cli
     koniec, zglosil = zegar() + CZEKAJ_MAKS_S, False
-    while praca := aktualizacja.karty_w_toku(u):
-        if zegar() >= koniec:
-            break
-        if not zglosil:
-            log(f"Agenci pracują ({'; '.join(praca[:3])}): wdrożę nowych agentów, gdy skończą.")
-            _zapisz_stan(u, stan="czeka", opis="czeka na koniec pracy agentów")
-            zglosil = True
-        czekaj(CZEKAJ_S)
+    try:
+        while praca := aktualizacja.karty_w_toku(u):
+            if zegar() >= koniec:
+                raise aktualizacja.BladAktualizacji("Agenci nadal pracują. Ponów wdrożenie po zakończeniu pracy.")
+            if not zglosil:
+                log(f"Agenci pracują ({'; '.join(praca[:3])}): wdrożę nowych agentów, gdy skończą.")
+                _zapisz_stan(u, stan="czeka", opis="czeka na koniec pracy agentów")
+                zglosil = True
+            czekaj(CZEKAJ_S)
+    except aktualizacja.BladAktualizacji as e:
+        _zapisz_stan(u, stan="blad", opis=str(e))
+        log(f"BŁĄD: {e}")
+        return 1
     zamek = przenosne.Zamek(u.stan / aktualizacja.ZAMEK, czekaj=False)
     for proba in range(6):                    # trwa() pomocnika bierze blokadę na chwilę: to jeszcze nie aktualizacja
         try:

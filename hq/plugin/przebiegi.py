@@ -1048,7 +1048,8 @@ class Rejestr:
     def zlec(self, *, watek_id: str, wpis_id: str | None, agent: str, prosba: str, obrazy: Iterable[Mapping] = (),
              rola: str = "rozmowa", zrodlo: str = "wlasciciel", autor: dict | None = None, lancuch_id: str | None = None,
              lancuch_zrodlo: str = "wpis", nadzorowany: bool = False, tekst: str | None = None,
-             ponowienie_z: str | None = None, hop: int = 0, czat: bool = False) -> dict:
+             ponowienie_z: str | None = None, hop: int = 0, czat: bool = False,
+             kursor_budzenia: tuple[str, str, int] | None = None) -> dict:
         """Nowy przebieg w `kolejka(start)`. `prosba` = treść dla agenta z liniami 📎 (bez bloku kontekstu: ten
         powstaje, gdy przebieg wychodzi z kolejki). `tekst` podany = treść stała, bez bloku (kontynuacja Ponów,
         budzenie kanbana). `czat`: tura zwykłej rozmowy (instrukcja CZAT, bez roli koordynatora)."""
@@ -1060,7 +1061,8 @@ class Rejestr:
             payload.update(tekst=tekst, wprost=False, obrazy=[])
             pola["payload_sha"] = self.kontekst.payload_sha(tekst, 0)
         zaplecze = (self.db.watek(watek_id) or {}).get("zaplecze") or "hermes"
-        p = self.db.dodaj_przebieg(watek_id=watek_id, wpis_id=wpis_id, agent=agent, rola=rola, zrodlo=zrodlo,
+        p = self.db.dodaj_przebieg(kursor_budzenia=kursor_budzenia, watek_id=watek_id, wpis_id=wpis_id,
+                                   agent=agent, rola=rola, zrodlo=zrodlo,
                                    lancuch_id=lancuch_id, lancuch_zrodlo=lancuch_zrodlo, autor=autor, payload=payload,
                                    nadzorowany=nadzorowany, ponowienie_z=ponowienie_z, hop=hop, zaplecze=zaplecze, **pola)
         self.log(f"jarvo-hq: przebieg {p['id']} {agent} —→kolejka(start)")

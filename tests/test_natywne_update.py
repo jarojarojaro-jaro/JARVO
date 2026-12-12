@@ -762,6 +762,22 @@ def test_aktualizacja_czeka_na_karty_w_toku(tmp_path):
     assert kod == 0 and raport["wynik"] == "zaktualizowano", log
 
 
+@pytest.mark.parametrize("plik", ["kanban.db", "jarvo/state/rozmowy.db", "jarvo/state/praca.json",
+                                 "profiles/a/cache/delegation/live/d1/manifest.json"])
+def test_nieczytelny_stan_pracy_blokuje_instalator_nawet_przy_wymuszeniu(tmp_path, plik):
+    u, _ = _instalacja(tmp_path)
+    p = u.dane / plik
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(b"urwany zapis")
+    inst = Instalator(u)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(dziala=False), "autostart": Autostart(wlaczony=False)})
+    for opcje in ({"po_kartach": True}, {"mimo_kart": True}):
+        kod, raport, log = _aktualizuj(u, ot, _zaplecze(strumien=inst, przechwyc=Doctor()), **opcje)
+        assert kod == 1 and raport["wynik"] == "blad" and not inst.wywolania, log
+        assert "Nie można sprawdzić" in aktualizacja.stan_panelu(u)["error"]
+
+
 def test_tura_rozmowy_w_panelu_to_praca_w_toku(tmp_path):
     """24.11: wgranie po kartach zrestartowało bramę w trakcie tury Jarva z odpowiedzią dla właściciela („Operation
     interrupted”). Świeży przebieg agenta Hermesa czeka jak karta; zawieszony od 30 min, skończony i tura sesji omp
@@ -829,6 +845,17 @@ def test_podagenci_w_tle_to_praca_w_toku(tmp_path):
     assert aktualizacja.karty_w_toku(u) == ["deleg_a1 jarvo: podagenci w tle (1 pracuje)"]
 
 
+def test_nowa_praca_w_czasie_pobierania_blokuje_restart(tmp_path, monkeypatch):
+    u, _ = _instalacja(tmp_path)
+    inst = Instalator(u)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(dziala=False), "autostart": Autostart(wlaczony=False)})
+    odczyty = iter((["p_1 jarvo: rozmowa"], ["p_2 jarvo: rozmowa"]))
+    monkeypatch.setattr(aktualizacja, "karty_w_toku", lambda u: next(odczyty))
+    kod, _, log = _aktualizuj(u, ot, _zaplecze(strumien=inst, przechwyc=Doctor()), mimo_kart=True)
+    assert kod != 0 and not inst.wywolania and "nowa praca" in log
+
+
 def test_po_kartach_czeka_lokalnie_i_pyta_github_raz(tmp_path, monkeypatch):
     """16.11: operator ponawiał `jarvo update` co 30 s w czasie karty; każde wywołanie pytało GitHub i po 15 min
     skończył się limit 60 zapytań na godzinę. `--po-kartach` czeka na tablicę lokalnie, a wersję sprawdza raz."""
@@ -837,7 +864,7 @@ def test_po_kartach_czeka_lokalnie_i_pyta_github_raz(tmp_path, monkeypatch):
     ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
              moduly={"nadzorca": Nadzorca(dziala=False), "autostart": Autostart(wlaczony=False)})
     tablica = [["t_1 jarvo: Test rejestracji"], ["t_1 jarvo: Test rejestracji"], []]
-    monkeypatch.setattr(aktualizacja, "karty_w_toku", lambda u: tablica.pop(0))
+    monkeypatch.setattr(aktualizacja, "karty_w_toku", lambda u: tablica.pop(0) if tablica else [])
     snu = []
     monkeypatch.setattr(aktualizacja, "_spij", lambda s: snu.append(s))
     zdalne = []

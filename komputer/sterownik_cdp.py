@@ -2743,7 +2743,9 @@ class Sterownik:
         zapisane przed wpisaniem pod blokadą, więc dwa zadania naraz nie nadpiszą sobie hasła);
         zwraca (hasło, czy nowe, klucz domeny w sejfie)."""
         from jarvo import przenosne
-        login = " ".join(str(login or "").split())[:200]
+        login = str(login or "").strip()
+        if len(login) > 200 or any(not c.isprintable() for c in login):
+            raise BladSterownika("login", "podaj pełny login konta, najwyżej 200 znaków drukowalnych")
         with self._sejf_hasel_lock:
             self.sejf_hasel.mkdir(parents=True, exist_ok=True)
             try:
@@ -2751,42 +2753,32 @@ class Sterownik:
             except OSError:
                 pass
             with przenosne.Zamek(self.sejf_hasel / ".hasla.lock", czekaj=True):
-                kandydaci = [domena]
                 baza = self._baza_domeny(domena)
-                if baza and domena != baza:
-                    czlony = domena.split(".")
-                    baza_n = len(baza.split("."))
-                    for i in range(1, len(czlony) - baza_n + 1):
-                        kandydaci.append(".".join(czlony[i:]))
-                for kand in kandydaci:
-                    plik = self._plik_sejfu_hasel(kand)
-                    dane = self._czytaj_wpis_hasla(plik, kand)
-                    if dane is not None:
-                        if login and not dane.get("login"):
-                            self._zapisz_haslo(plik, {**dane, "login": login}, kand)
-                        return dane["haslo"], False, kand
-                if baza:
-                    pasujace: list[tuple[str, Path, dict]] = []
-                    for p in sorted(self.sejf_hasel.glob("*.json")):
-                        stem = p.stem.lower()
-                        if stem == domena or self._baza_domeny(stem) != baza:
-                            continue
-                        dane = self._czytaj_wpis_hasla(p, stem)
-                        if dane is not None:
-                            pasujace.append((stem, p, dane))
-                    wybrany = None
-                    if len(pasujace) == 1:
-                        wybrany = pasujace[0]
-                    elif login and pasujace:
-                        z_loginem = [x for x in pasujace if str(x[2].get("login") or "").lower() == login.lower()]
-                        if len(z_loginem) == 1:
-                            wybrany = z_loginem[0]
-                    if wybrany is not None:
-                        kand, plik, dane = wybrany
-                        if login and not dane.get("login"):
-                            self._zapisz_haslo(plik, {**dane, "login": login}, kand)
-                        return dane["haslo"], False, kand
+                pasujace = []
                 plik = self._plik_sejfu_hasel(domena)
+                for p in self.sejf_hasel.glob("*.json"):
+                    host = p.stem.partition("@")[0].lower()
+                    if host != domena and (not baza or self._baza_domeny(host) != baza):
+                        continue
+                    if p.is_symlink():
+                        raise BladSterownika("haslo", "wpis sejfu nie może być dowiązaniem")
+                    dane = self._czytaj_wpis_hasla(p, host)
+                    if dane is None:
+                        continue
+                    if dane.get("domena", host) != host:
+                        raise BladSterownika("haslo", "domena wpisu nie zgadza się z nazwą pliku")
+                    if not login or login == dane.get("login"):
+                        pasujace.append((host, dane))
+                if len(pasujace) > 1:
+                    raise BladSterownika("login", "niejednoznaczne konto w sejfie, podaj dokładny login konta")
+                if pasujace:
+                    host, dane = pasujace[0]
+                    if host != domena and not login:
+                        raise BladSterownika("login", "na innej subdomenie podaj login konta z sejfu")
+                    return dane["haslo"], False, host
+                if plik.exists():
+                    # Zachowaj starszy wpis i nie umieszczaj loginu w nazwie pliku.
+                    plik = self._plik_sejfu_hasel(f"{domena}@{secrets.token_hex(16)}")
                 haslo = self._generuj_haslo(dlugosc, grupy)
                 self._zapisz_haslo(plik, {"haslo": haslo, "login": login, "domena": domena,
                                           "utworzono": time.strftime("%Y-%m-%d %H:%M")}, domena)
@@ -4052,7 +4044,7 @@ NARZEDZIA = [
     {"name": "fill_password", "description": "Hasło konta w polach hasła strony (rejestracja: hasło i jego powtórzenie, "
                                              "logowanie: jedno pole): z sejfu dla domeny tej karty albo nowe, losowe "
                                              "i zapisane w sejfie; hasło nie wraca w wyniku. `login`: e-mail albo "
-                                             "nazwa konta do zapisu obok hasła.",
+                                             "dokładna nazwa konta, wymagana przy kilku kontach lub zmianie subdomeny.",
      "inputSchema": _schemat(pid=_INT, window_id=_INT, login=_STR, session=_STR, delivery_mode=_TRYB),
      "capabilities": ["input.delivery_mode"]},
     {"name": "press_key", "description": "Klawisz z modyfikatorami.", "inputSchema": _schemat(

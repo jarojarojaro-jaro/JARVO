@@ -17,7 +17,7 @@
                         ważność i CVC wpisane bez echa; Komputer wpisuje ją w pola karty narzędziem fill_card (tylko po
                         zgodzie na płatność klikniętej przez właściciela w panelu), a agent zna samą nazwę wpisu
   hasla [domena]        hasła kont, które Jarvo założył albo na które się logował krokiem fill_password (bez domeny
-                        lista, z domeną login i hasło z `<dane>/jarvo/konfig/hasla/<domena>.json`)
+                        lista, z domeną loginy i hasła kont tej domeny)
 Ekran w HQ (J10) rozmawia z usługą przez ten sam kanał `ster` z tokenem właściciela (klatka podglądu, przejmij,
 wejście właściciela, wznow), opis w komputer/wejscie_natywne.py.
 
@@ -550,15 +550,20 @@ def polecenie_hasla(u: Uklad, a, _ot) -> int:
     wpisy = []
     uszkodzone = set()
     for plik in sorted(sejf.glob("*.json")) if sejf.is_dir() else []:
+        host = plik.stem.partition("@")[0].lower()
+        if plik.is_symlink():
+            uszkodzone.add(host)
+            continue
         try:
             dane = json.loads(przenosne.czytaj_tekst(plik))
         except (OSError, ValueError):
-            uszkodzone.add(plik.stem.lower())
+            uszkodzone.add(host)
             continue
-        if isinstance(dane, dict) and isinstance(dane.get("haslo"), str) and dane["haslo"]:
-            wpisy.append((plik.stem.lower(), dane))
+        if (isinstance(dane, dict) and dane.get("domena", host) == host
+                and isinstance(dane.get("haslo"), str) and dane["haslo"]):
+            wpisy.append((host, dane))
         else:
-            uszkodzone.add(plik.stem.lower())
+            uszkodzone.add(host)
     if a.domena:
         domena = _domena_zapytania(a.domena)
         if not domena:

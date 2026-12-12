@@ -120,3 +120,17 @@ def test_wdrozenie_czeka_na_koniec_pracy_i_mowi_panelowi(u, monkeypatch):
     monkeypatch.setattr(wiedza_cli, "wdroz_flote", pada)
     assert agenci.wdroz(u, None, log=logi.append, czekaj=czekaj) == 1
     assert agenci.stan(u)["stan"] == "blad" and "build floty" in agenci.stan(u)["opis"]
+
+
+def test_wdrozenie_nie_restartuje_po_bledzie_kontroli_ani_uplywie_czasu(u, monkeypatch):
+    from jarvo import aktualizacja, wiedza_cli
+    wdrozenia = []
+    monkeypatch.setattr(wiedza_cli, "wdroz_flote", lambda *a, **kw: wdrozenia.append(1))
+    u.dane.mkdir(parents=True, exist_ok=True)
+    (u.dane / "kanban.db").write_bytes(b"urwany zapis")
+    assert agenci.wdroz(u, None) == 1
+    assert "kanban.db" in agenci.stan(u)["opis"]
+    monkeypatch.setattr(aktualizacja, "karty_w_toku", lambda _: ["t_1 jarvo: trwa"])
+    czas = iter((0, agenci.CZEKAJ_MAKS_S))
+    assert agenci.wdroz(u, None, zegar=lambda: next(czas)) == 1
+    assert "nadal pracują" in agenci.stan(u)["opis"] and not wdrozenia

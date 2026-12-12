@@ -1,13 +1,15 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Aktualizacja przerywa się, jeśli nie można sprawdzić pracy agentów lub przed instalacją ruszyło nowe zadanie.
+- Powiadomienie o zmianie zadania i powrót agenta do rozmowy zapisują się razem, także po ponowieniu po awarii.
 - Rozmowa w panelu nie przesuwa się już w bok palcem ani gładzikiem; wynik zadania pokazuje grafikę albo film, o które prosił właściciel, a skrypty i raporty robocze chowa pod „+N plików roboczych”; wiadomość może mieć do 400 tys. znaków (długie prompty).
 - Budzenie agenta po zmianie zadania (kanban) idzie przez panel jako jego praca (widoczna z przyciskiem Stop i aktywnym Reactorem), używa modelu wybranego w tej rozmowie (np. lokalnego Qwena), a wiadomość właściciela ma przed nim pierwszeństwo.
 - Nagranie albo zrzut ekranu dowolnego komputera floty albo właściciela (lokalnie lub po SSH, także z akcją w trakcie) działa jednym poleceniem `jarvo-ekran` i oddaje plik linią `MEDIA:<ścieżka>`.
 - Model lokalny na serwerze z GPU: panel pokazuje jego prawdziwe okno (np. 450 tys. zamiast 131 tys.) i sam wybiera pełnego Jarva, gdy model czyta szybko, bez komunikatu „nie znam rozmiaru”.
 - Model dodany do Twojego serwera lokalnego (np. nowy Qwen u Kernela) widać na liście modeli w panelu od razu, bez czekania godziny, także w rozmowach z Operatorem i Kernelem.
 - Każdy agent może zapytać inny model z Twoich kont (np. GPT 6.3 Astra z ChatGPT) poleceniem `jarvo-model`, bez zmiany własnego modelu; „niech Astra wymyśli, a ty zrób” działa od razu.
-- Hasła kont w Komputerze: jedno hasło dla całej witryny (także subdomeny logowania), hasło dopasowane do wymagań formularza, formularz zmiany hasła zostaje dla Ciebie, a dwa zadania naraz nie tworzą dwóch haseł.
+- Komputer dobiera hasło do konta po loginie, również na subdomenie logowania. Każde konto ma oddzielne hasło zgodne z formularzem, a zmianę hasła wykonujesz sam.
 - Okno przeglądarki Jarva nie pokazuje już paska ostrzeżenia o fladze startowej nad stronami.
 - Model lokalny na karcie NVIDIA, która wyświetla pulpit, dobiera kwantyzację, warstwy i okno do pamięci, którą pulpit i przeglądarki zostawiają wolną.
 - Jarvo zakłada konta w Komputerze sam: hasło każdego nowego konta generuje i wpisuje Komputer, agent go nie widzi, a Ty odczytasz je poleceniem `jarvo komputer hasla <domena>`.

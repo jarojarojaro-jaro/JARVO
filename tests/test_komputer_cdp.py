@@ -1239,12 +1239,14 @@ def test_fill_password_subdomeny_w_obie_strony(przegl, wejscie, monkeypatch, tmp
         h1 = json.loads((sejf1 / "accounts.jarvo.test.json").read_text(encoding="utf-8"))["haslo"]
 
         nr_apex = otworz(st, "https://jarvo.test/logowanie.html")
-        w2 = k.narzedzie("run_steps", {"window_id": nr_apex, "steps": [{"fill_password": {}}]})
+        bez = k.narzedzie("run_steps", {"window_id": nr_apex, "steps": [{"fill_password": {}}]})
+        assert bez["isError"] and js(st, nr_apex, "document.forms[0].haslo.value") == ""
+        w2 = k.narzedzie("run_steps", {"window_id": nr_apex, "steps": [{"fill_password": {"login": "sub@firma.pl"}}]})
         assert not w2["isError"] and "z sejfu" in json.dumps(w2, ensure_ascii=False), w2
         assert js(st, nr_apex, "document.forms[0].haslo.value") == h1
 
         nr_app = otworz(st, "https://app.jarvo.test/logowanie.html")
-        w3 = k.narzedzie("run_steps", {"window_id": nr_app, "steps": [{"fill_password": {}}]})
+        w3 = k.narzedzie("run_steps", {"window_id": nr_app, "steps": [{"fill_password": {"login": "sub@firma.pl"}}]})
         assert not w3["isError"] and "z sejfu" in json.dumps(w3, ensure_ascii=False), w3
         assert js(st, nr_app, "document.forms[0].haslo.value") == h1
 
@@ -1257,7 +1259,7 @@ def test_fill_password_subdomeny_w_obie_strony(przegl, wejscie, monkeypatch, tmp
         h2 = json.loads((sejf2 / "jarvo.test.json").read_text(encoding="utf-8"))["haslo"]
 
         nr_sub = otworz(st, "https://accounts.jarvo.test/logowanie.html")
-        w5 = k.narzedzie("run_steps", {"window_id": nr_sub, "steps": [{"fill_password": {}}]})
+        w5 = k.narzedzie("run_steps", {"window_id": nr_sub, "steps": [{"fill_password": {"login": "a@b.pl"}}]})
         assert not w5["isError"] and "z sejfu" in json.dumps(w5, ensure_ascii=False), w5
         assert js(st, nr_sub, "document.forms[0].haslo.value") == h2
     finally:
@@ -1291,6 +1293,25 @@ def test_fill_password_wymagania_dlugosci_i_znakow(przegl, wejscie, monkeypatch,
         assert js(st, nr2, "document.getElementById('wynik').textContent") == "Alfanumeryczne ok (14)"
     finally:
         k.zamknij()
+
+
+def test_fill_password_rozne_konta_i_brak_loginu(przegl, monkeypatch, tmp_path):
+    st, _, _ = przegl
+    monkeypatch.setattr(st, "sejf_hasel", tmp_path / "hasla")
+    a, _, _ = st._haslo_z_sejfu("firma.test", "a@firma.test")
+    b, nowe, _ = st._haslo_z_sejfu("firma.test", "b@firma.test")
+    c, nowe_c, _ = st._haslo_z_sejfu("login.firma.test", "c@firma.test")
+    assert nowe and nowe_c and len({a, b, c}) == 3
+    for domena in ("firma.test", "login.firma.test", "app.firma.test"):
+        for login, haslo in (("a", a), ("b", b), ("c", c)):
+            assert st._haslo_z_sejfu(domena, login + "@firma.test")[:2] == (haslo, False)
+        with pytest.raises(sterownik_cdp.BladSterownika, match="niejednoznaczne"):
+            st._haslo_z_sejfu(domena, "")
+    with pytest.raises(sterownik_cdp.BladSterownika, match="pełny login"):
+        st._haslo_z_sejfu("firma.test", "a" * 201)
+    anonim, _, _ = st._haslo_z_sejfu("inna.test", "")
+    nazwany, nowy, _ = st._haslo_z_sejfu("inna.test", "jan")
+    assert nowy and anonim != nazwany
 
 
 def test_fill_password_wyscig_nieczytelny_wpis_i_bezpieczenstwo(przegl, monkeypatch, tmp_path):

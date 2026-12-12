@@ -930,16 +930,20 @@ def karty_w_toku(u: Uklad) -> list[str]:
              f"SELECT id, agent, 'tura rozmowy w panelu' FROM przebiegi WHERE zaplecze = 'hermes' AND stan IN "
              f"({','.join('?' * len(PRZEBIEGI_W_TOKU))}) AND COALESCE(ostatnie_zdarzenie_at, utworzony_at) > ? "
              "ORDER BY id", (*PRZEBIEGI_W_TOKU, time.time() - PRZEBIEG_SWIEZY_S))):
-        if not db.is_file():
+        try:
+            db.stat()
+        except FileNotFoundError:
             continue
+        except OSError as e:
+            raise BladAktualizacji(f"Nie można sprawdzić pracy agentów: {db.name} ({e}).") from e
         try:
             conn = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=3)
             try:
                 wynik += [f"{i} {a or '?'}: {(t or '')[:70]}" for i, a, t in conn.execute(zapytanie, arg)]
             finally:
                 conn.close()
-        except Exception:                     # noqa: BLE001 - odczyt pomocniczy; brak odpowiedzi bazy nie blokuje
-            continue
+        except sqlite3.Error as e:
+            raise BladAktualizacji(f"Nie można sprawdzić pracy agentów: {db.name} ({e}).") from e
     return wynik + podagenci_w_toku(u) + praca_poza_panelem(u)
 
 
@@ -950,8 +954,16 @@ def praca_poza_panelem(u: Uklad) -> list[str]:
     """Tury agentów Hermesa spoza przebiegów panelu (budzenie z tablicy, rutyna, inny kanał) z `praca.json`, który
     panel odświeża w trakcie pracy: 30.11 02:51 wgranie ruszyło w środku takiej tury Jarva. Wpisy `s:` to sesje
     omp (własne usługi, restart bramy ich nie dotyka)."""
-    praca = srodowisko.wczytaj_json(u.dane / "jarvo" / "state" / "praca.json")
-    if time.time() - float(praca.get("at") or 0) > PRACA_SWIEZA_S:
+    try:
+        praca = json.loads((u.dane / "jarvo" / "state" / "praca.json").read_text(encoding="utf-8"))
+        at = float(praca["at"])
+        if not isinstance(praca.get("opis"), list):
+            raise ValueError("brak listy pracy")
+    except FileNotFoundError:
+        return []
+    except (OSError, KeyError, TypeError, ValueError) as e:
+        raise BladAktualizacji("Nie można sprawdzić pracy agentów: praca.json.") from e
+    if time.time() - at > PRACA_SWIEZA_S:
         return []
     return [f"praca {x}" for x in praca.get("opis") or [] if not str(x).startswith("s:")]
 
@@ -969,12 +981,14 @@ def podagenci_w_toku(u: Uklad) -> list[str]:
     wynik = []
     for manifest in sorted(u.dane.glob("profiles/*/cache/delegation/live/*/manifest.json")):
         try:
-            zadania = json.loads(manifest.read_text(encoding="utf-8")).get("tasks") or []
             ostatni = max([manifest.stat().st_mtime] + [p.stat().st_mtime for p in manifest.parent.glob("task-*.log")])
-        except (OSError, ValueError, AttributeError):
-            continue
-        if ostatni < max(start_bramy, time.time() - PRZEBIEG_SWIEZY_S):
-            continue
+            if ostatni < max(start_bramy, time.time() - PRZEBIEG_SWIEZY_S):
+                continue
+            zadania = json.loads(manifest.read_text(encoding="utf-8"))["tasks"]
+            if not isinstance(zadania, list):
+                raise ValueError("brak listy zadań")
+        except (OSError, ValueError, TypeError, KeyError) as e:
+            raise BladAktualizacji(f"Nie można sprawdzić delegacji {manifest.parent.name}.") from e
         trwa = 0
         for i, t in enumerate(zadania):
             if not isinstance(t, dict) or t.get("status") in ("completed", "failed", "error", "interrupted",
@@ -1108,15 +1122,20 @@ class _Aktualizacja:
         if self.tylko_sprawdz:
             return self._koniec("dostepna", f"Jest nowa wersja {zdalna[:12]} ({opis_zmian}). Aktualizacja: "
                                 "jarvo update", kod=0)
-        karty = [] if self.mimo_kart else karty_w_toku(u)
-        if karty and self.po_kartach:
-            # 16.11: operator ponawiał `jarvo update` co 30 s, każde pytało GitHub o wersję i po 15 min skończył się
-            # limit 60 zapytań na godzinę. Czekanie na karty idzie lokalnie (kanban.db), GitHub raz, przed nim.
-            self.log(f"Czekam na koniec {len(karty)} kart (tablica lokalnie co {CZEKAJ_NA_KARTY_S} s, bez zapytań "
-                     "do GitHuba)")
-            while karty:
-                _spij(CZEKAJ_NA_KARTY_S)
-                karty = karty_w_toku(u)
+        try:
+            karty = karty_w_toku(u)
+            self._dopuszczone = set(karty) if self.mimo_kart else set()
+            if self.mimo_kart:
+                karty = []
+            if karty and self.po_kartach:
+                self.log(f"Czekam na koniec {len(karty)} kart (tablica lokalnie co {CZEKAJ_NA_KARTY_S} s, bez zapytań "
+                         "do GitHuba)")
+                while karty:
+                    _spij(CZEKAJ_NA_KARTY_S)
+                    karty = karty_w_toku(u)
+        except BladAktualizacji as e:
+            zapisz_panel(u, error=str(e)[:300])
+            return self._koniec("blad", f"BŁĄD: {e}", kod=1)
         if karty:
             # 16.11: operator puścił `jarvo update` w trakcie karty Sherlocka; instalator tylko ostrzegł „restart bramy
             # ją przerwie” i zrestartował bramę. Aktualizacja w trakcie karty czeka, aż karta się skończy.
@@ -1166,6 +1185,12 @@ class _Aktualizacja:
             nowa = pobierz_kod(u, zdalna, ref, self.klucz, self.ot.env, self.podlog)
         except (BladAktualizacji, pobieracz.BladPobierania, OSError) as e:
             return self._nieudana(f"kod nowej wersji: {e}", stara, opcje, migawka, wycofaj=False)
+        # Pobieranie i doctor mogą trwać minuty. Zgoda na przerwanie dotyczy tylko rozpoznanej pracy.
+        try:
+            if set(karty_w_toku(u)) - self._dopuszczone:
+                raise BladAktualizacji("Po sprawdzeniu ruszyła nowa praca. Ponów aktualizację po jej zakończeniu.")
+        except BladAktualizacji as e:
+            return self._nieudana(str(e), stara, opcje, migawka, wycofaj=False)
         self.log(f"[Instalator wersji {zdalna[:12]}]")
         kod = self._instalator(nowa, opcje)
         if kod != 0:

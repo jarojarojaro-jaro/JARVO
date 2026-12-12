@@ -1341,6 +1341,12 @@ def test_jarvo_komputer_hasla_pokazuje_wlascicielowi_konta_z_sejfu(tmp_path):
     kod, tekst = _cli(["hasla", "https://www.elevenlabs.io/sign-up"], tmp_path)
     assert kod == 0 and "hasło: Ab3!xyz" in tekst
     assert _cli(["hasla", "inna.pl"], tmp_path)[0] == 1
+    (sejf / "elevenlabs.io@abc.json").write_text(json.dumps({"haslo": "Xy9!b", "login": "s2@uczelnia.pl"}),
+                                                encoding="utf-8")
+    kod, lista = _cli(["hasla"], tmp_path)
+    assert kod == 0 and "s2@uczelnia.pl" in lista and "Xy9!b" not in lista and "@abc" not in lista
+    kod, tekst = _cli(["hasla", "elevenlabs.io"], tmp_path)
+    assert kod == 0 and "hasło: Ab3!xyz" in tekst and "hasło: Xy9!b" in tekst
 
 
 def test_jarvo_komputer_hasla_subdomeny_porty_i_uszkodzony_wpis(tmp_path, capsys):

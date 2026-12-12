@@ -436,10 +436,11 @@ class Rozmowy:
             c.execute("BEGIN IMMEDIATE")
             try:
                 yield c
+                c.execute("COMMIT")
             except BaseException:
-                c.execute("ROLLBACK")
+                if c.in_transaction:
+                    c.execute("ROLLBACK")
                 raise
-            c.execute("COMMIT")
 
     @contextmanager
     def _odczyt(self) -> Iterator[sqlite3.Connection]:
@@ -897,7 +898,7 @@ class Rozmowy:
         return rows if po_at is not None else rows[::-1]
 
     # ------------------------------------------------------------------------------------------- przebiegi
-    def dodaj_przebieg(self, **pola) -> dict:
+    def dodaj_przebieg(self, *, kursor_budzenia: tuple[str, str, int] | None = None, **pola) -> dict:
         """Nowy przebieg (domyślnie `kolejka(start)`); `idem` = `jarvo-<id>` (Idempotency-Key bramy),
         `lancuch_id` domyślnie = wpis, który go zaczął."""
         nieznane = set(pola) - POLA_PRZEBIEGU - {"id", "utworzony_at"}
@@ -914,6 +915,8 @@ class Rozmowy:
         dane = _do_bazy("przebiegi", {**pola, "id": pid, "idem": f"jarvo-{pid}", "utworzony_at": teraz})
         with self._tx() as c:
             c.execute(f"INSERT INTO przebiegi ({', '.join(dane)}) VALUES ({', '.join('?' * len(dane))})", tuple(dane.values()))
+            if kursor_budzenia is not None:
+                self._przesun_kursor(c, *kursor_budzenia)
         return self.przebieg(pid)
 
     def usun_przebieg(self, pid: str) -> None:
@@ -1070,10 +1073,27 @@ class Rozmowy:
             r = c.execute("SELECT wartosc FROM meta WHERE klucz = ?", (klucz,)).fetchone()
         return r["wartosc"] if r else domyslna
 
+    @staticmethod
+    def _zapisz_meta(c: sqlite3.Connection, klucz: str, wartosc: str) -> None:
+        c.execute("INSERT INTO meta (klucz, wartosc) VALUES (?, ?) ON CONFLICT(klucz) DO UPDATE SET wartosc = excluded.wartosc",
+                  (klucz, str(wartosc)))
+
     def ustaw_meta(self, klucz: str, wartosc: str) -> None:
         with self._tx() as c:
-            c.execute("INSERT INTO meta (klucz, wartosc) VALUES (?, ?) ON CONFLICT(klucz) DO UPDATE SET wartosc = excluded.wartosc",
-                      (klucz, str(wartosc)))
+            self._zapisz_meta(c, klucz, wartosc)
+
+    def _przesun_kursor(self, c: sqlite3.Connection, meta: str, klucz: str, numer: int) -> None:
+        # Pod BEGIN IMMEDIATE także drugi obserwator widzi ostatni zatwierdzony kursor.
+        r = c.execute("SELECT wartosc FROM meta WHERE klucz=?", (meta,)).fetchone()
+        kursory = json.loads(r[0]) if r else {}
+        if numer <= kursory.get(klucz, 0):
+            raise ValueError("Kursor budzenia został już przesunięty")
+        kursory[klucz] = numer
+        self._zapisz_meta(c, meta, json.dumps(kursory, sort_keys=True))
+
+    def pomin_budzenie(self, meta: str, klucz: str, numer: int) -> None:
+        with self._tx() as c:
+            self._przesun_kursor(c, meta, klucz, numer)
 
     def usun_meta(self, klucz: str) -> bool:
         with self._tx() as c:

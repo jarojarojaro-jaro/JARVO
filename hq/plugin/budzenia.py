@@ -173,22 +173,19 @@ def zbierz_budzenia(
     if not p.is_file():
         return []
     kursory = kursory or {}
-    try:
-        conn = sqlite3.connect(p.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0)
-        conn.row_factory = sqlite3.Row
-    except sqlite3.Error:
-        return []
+    conn = sqlite3.connect(p.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0)
+    conn.row_factory = sqlite3.Row
     out: list[dict[str, Any]] = []
     try:
-        try:
-            subs = conn.execute(
-                "SELECT task_id, chat_id, thread_id, notifier_profile, delivery_mode, last_event_id "
-                "FROM kanban_notify_subs "
-                "WHERE LOWER(platform) = 'api_server' AND delivery_mode IN ('notify+wake', 'wake') "
-                "ORDER BY created_at ASC, task_id ASC"
-            ).fetchall()
-        except sqlite3.OperationalError:
+        conn.execute("BEGIN")
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='kanban_notify_subs'").fetchone():
             return []
+        subs = conn.execute(
+            "SELECT task_id, chat_id, thread_id, notifier_profile, delivery_mode, last_event_id "
+            "FROM kanban_notify_subs "
+            "WHERE LOWER(platform) = 'api_server' AND delivery_mode IN ('notify+wake', 'wake') "
+            "ORDER BY created_at ASC, task_id ASC"
+        ).fetchall()
         if not subs:
             return []
         miejsca = ",".join("?" * len(ZDARZENIA_BUDZENIA))
@@ -241,8 +238,6 @@ def zbierz_budzenia(
                 "tekst": tekst,
                 "zdarzenia": [e["kind"] for e in zdarzenia],
             })
-    except sqlite3.Error:
-        return []
     finally:
         conn.close()
     return out

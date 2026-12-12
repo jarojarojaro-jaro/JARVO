@@ -159,6 +159,33 @@ def _watek_z_sesja(sw: SwiatBudzen, *, model: dict | None = None) -> tuple[str, 
     return wid, sesja_id
 
 
+def test_budzenie_po_awarii_zapisu_bez_zmiany_kanbana(tmp_path):
+    sw = SwiatBudzen(tmp_path)
+    try:
+        wid, sid = _watek_z_sesja(sw)
+        db = sw.sil.db
+        meta = M.obserwator.BUDZENIA_KANBANA_META
+        with sqlite3.connect(db.sciezka) as c:
+            c.execute(f"""CREATE TRIGGER przerwij BEFORE INSERT ON meta WHEN NEW.klucz='{meta}'
+                          BEGIN SELECT RAISE(ABORT, 'brak miejsca'); END""")
+        _dodaj_zdarzenie_kanbana(sw.home / "kanban.db", task_id="t_ponow", title="Wynik",
+                                assignee="jarvo-web", chat_id=sid)
+        czekaj(lambda: any("budzenia kanbana, ponowię" in x for x in sw.logi))
+        def budzenia():
+            return [p for p in db.przebiegi_watku(wid) if p["lancuch_zrodlo"] == "budzenie"]
+        assert not budzenia() and db.meta(meta) is None
+        with sqlite3.connect(db.sciezka) as c:
+            c.execute("DROP TRIGGER przerwij")
+        czekaj(lambda: any(p["stan"] == "gotowe" for p in budzenia()))
+        assert json.loads(db.meta(meta))[f"default:t_ponow:{sid}"] == 1
+        with pytest.raises(ValueError, match="Kursor"):
+            db.dodaj_przebieg(watek_id=wid, agent="jarvo", lancuch_id="kanban:default:t_ponow:1",
+                              kursor_budzenia=(meta, f"default:t_ponow:{sid}", 1))
+        assert len(budzenia()) == 1 and len(db.przebiegi_watku(wid)) == 2
+    finally:
+        sw.zamknij()
+
+
 def test_a_budzenie_idzie_na_modelu_rozmowy_nie_domyslnym_i_bez_trybu_lekkiego(tmp_path):
     """(a) W rozmowie wybrano lokalnego qwen4-sc117: budzenie kanbana idzie na qwen4-sc117 (nie deepseek
     i nie jarvo-lekki), pojawia się na osi jako karta budzenia i nie powtarza się po kolejnym cyklu."""
