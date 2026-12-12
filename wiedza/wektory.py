@@ -160,10 +160,22 @@ class _Obsluga(http.server.BaseHTTPRequestHandler):
         s = self.server
         self._odpowiedz(200, {"model": s.model, "wymiar": s.wymiar, "pid": os.getpid(), "od": s.od})
 
+    def _odrzuc_tresc(self) -> None:
+        """Treść zapytania odrzuconego przed odczytem: przeczytana i pominięta, bo zamknięcie gniazda z nieprzeczytanymi
+        danymi na Windows wysyła RST i klient zamiast odpowiedzi 401/404 dostaje ConnectionAbortedError (12.12 ci)."""
+        try:
+            dlugosc = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return
+        if 0 < dlugosc <= MAX_ZAPYTANIA_B:
+            self.rfile.read(dlugosc)
+
     def do_POST(self) -> None:                                 # noqa: N802
         if not self._wpuszczony():
+            self._odrzuc_tresc()
             return
         if self.path != "/osadz":
+            self._odrzuc_tresc()
             self._odpowiedz(404, {"blad": "nieznana ścieżka"})
             return
         try:
