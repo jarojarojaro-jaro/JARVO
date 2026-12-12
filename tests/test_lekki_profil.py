@@ -724,3 +724,38 @@ def test_przebiegi_custom_local_ai_vulkan_oom_i_stop_w_wysylaniu(tmp_path):
         assert przerwane == [True]
 
     asyncio.run(_run())
+
+
+def test_prefill_z_metryk_serwera_daje_pelny_dla_szybkiego_moe(monkeypatch):
+    """12.12: Qwen4 SC117 (35B-A3B, id bez rozmiaru) czytał ok. 3 500 t/s, a panel pisał „nie znam rozmiaru”; nazwa
+    z /models daje rozmiar, a liczniki /metrics serwera (silnik Kernela i llama-server) dają pomiar czytania."""
+    L = _zaladuj_plugin("lokalne")
+    metryki = ("# HELP x\namd_engine_prompt_tokens_total 91935\namd_engine_prompt_tokens_cached_total 849073\n"
+               "amd_engine_prompt_seconds_total 25.0\n")
+
+    class _Odp:
+        def __init__(self, tekst):
+            self.tekst = tekst.encode()
+
+        def read(self, _n=-1):
+            return self.tekst
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+    class _Otw:
+        def open(self, url, timeout=None):
+            if url.endswith("/upstream/qwen4-sc117/metrics"):
+                return _Odp(metryki)
+            raise OSError("brak")
+    monkeypatch.setattr(L.urllib.request, "build_opener", lambda *_a: _Otw())
+    lok = L.Lokalne.__new__(L.Lokalne)
+    lok.ustawienie = lambda: {"wlaczony": True, "adres": "http://127.0.0.1:18080/v1"}
+    assert lok.prefill_z_metryk("qwen4-sc117") == round(91935 / 25.0, 1) and lok.prefill_z_metryk("inny") is None
+    assert L.parsuj_parametry_z_nazwy("Qwen4 35B-A3B SC117 Uncensored (Local AI, XTX)") == (35.0, 3.0)
+    d = L.tryb_dla("qwen4-sc117", "local-ai", "", {"parametry_mld": 35.0, "aktywne_mld": 3.0, "okno_uruchomione": 450560,
+                                                    "prefill_ts": lok.prefill_z_metryk("qwen4-sc117")})
+    assert d["tryb"] == "pelny" and d["powod_kod"] == "szybki_prefill" and not d["nieznany_rozmiar"]

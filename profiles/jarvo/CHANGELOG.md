@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Model lokalny na serwerze z GPU: panel pokazuje jego prawdziwe okno (np. 450 tys. zamiast 131 tys.) i sam wybiera pełnego Jarva, gdy model czyta szybko, bez komunikatu „nie znam rozmiaru”.
 - Model dodany do Twojego serwera lokalnego (np. nowy Qwen u Kernela) widać na liście modeli w panelu od razu, bez czekania godziny, także w rozmowach z Operatorem i Kernelem.
 - Każdy agent może zapytać inny model z Twoich kont (np. GPT 6.3 Astra z ChatGPT) poleceniem `jarvo-model`, bez zmiany własnego modelu; „niech Astra wymyśli, a ty zrób” działa od razu.
 - Hasła kont w Komputerze: jedno hasło dla całej witryny (także subdomeny logowania), hasło dopasowane do wymagań formularza, formularz zmiany hasła zostaje dla Ciebie, a dwa zadania naraz nie tworzą dwóch haseł.

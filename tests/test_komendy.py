@@ -715,3 +715,22 @@ def test_dostawcy_odkrywani_omp_z_models_yml(tmp_path):
                     encoding="utf-8")
     assert K.dostawcy_odkrywani_omp(plik) == ["local-ai"]
     assert K.dostawcy_odkrywani_omp(tmp_path / "brak.yml") == []
+
+
+def test_okno_wybranego_modelu_lokalnego_z_adresem_dostawcy(monkeypatch):
+    """12.12: panel pokazywał 131 072 dla qwen4-sc117 (serwer: 450 560), bo pytał Hermesa o okno bez adresu serwera."""
+    import sys
+    import types
+    wolania = []
+
+    def get_model_context_length(model, base_url="", provider="", config_context_length=None, **_k):
+        wolania.append(base_url)
+        return 450560 if base_url == "http://127.0.0.1:18080/v1" else 131072
+    monkeypatch.setitem(sys.modules, "agent.model_metadata", types.SimpleNamespace(
+        get_model_context_length=get_model_context_length))
+    monkeypatch.setattr(K, "adres_dostawcy", lambda profil, prov: "http://127.0.0.1:18080/v1" if prov == "local-ai" else "")
+    monkeypatch.setitem(sys.modules, "hermes_cli.web_routers.models", types.SimpleNamespace(
+        get_model_info=lambda profile: {"model": "deepseek/deepseek-v4.1-flash", "provider": "commandcode",
+                                        "effective_context_length": 1048576}))
+    assert K.okno_modelu("jarvo", {"model": "qwen4-sc117", "provider": "local-ai"})["okno"] == 450560
+    assert wolania == ["http://127.0.0.1:18080/v1"]

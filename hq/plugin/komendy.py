@@ -502,6 +502,19 @@ class Kontekst:
     po_czasie: Callable[["Wynik"], None] | None = None    # drugi wpis z wynikiem, gdy komenda skończy się później
 
 
+def adres_dostawcy(profil: str, provider: str) -> str:
+    """`base_url` dostawcy z `providers:` w config.yaml profilu. 12.12: bez niego Hermes nie pytał serwera lokalnego
+    o okno i panel pokazywał 131 072 (domyślne Hermesa) dla qwen4-sc117 z oknem 450 560."""
+    try:
+        from hermes_cli.config import load_config  # noqa: PLC0415
+        from hermes_cli.web_server_profiles import _config_profile_scope  # noqa: PLC0415
+        with _config_profile_scope(profil):
+            wpis = (load_config().get("providers") or {}).get(provider.removeprefix("custom:")) or {}
+        return str(wpis.get("base_url") or "") if isinstance(wpis, dict) else ""
+    except Exception:
+        return ""
+
+
 def okno_modelu(profil: str, wybrany: Mapping | None = None) -> dict:
     """{model, provider, okno}: model członka (wybór panelu albo z config.yaml profilu) i jego okno kontekstu
     w tokenach z metadanych Hermesa (ta sama funkcja co `GET /api/model/info` dashboardu; nadpisanie
@@ -517,8 +530,8 @@ def okno_modelu(profil: str, wybrany: Mapping | None = None) -> dict:
         model, provider = str(wybrany.get("model") or ""), str(wybrany.get("provider") or "")
         try:
             from agent.model_metadata import get_model_context_length  # noqa: PLC0415
-            okno = int(get_model_context_length(model=model, base_url="", provider=provider,
-                                                config_context_length=None) or 0)
+            okno = int(get_model_context_length(model=model, base_url=adres_dostawcy(profil, provider),
+                                                provider=provider, config_context_length=None) or 0)
         except Exception:
             okno = 0
     try:

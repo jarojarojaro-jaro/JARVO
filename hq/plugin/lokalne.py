@@ -95,6 +95,9 @@ class BladLokalnego(Exception):
         self.kod, self.komunikat, self.komunikat_en = kod, pl.format(adres=adres), en.format(adres=adres)
 
 
+PREFILL_METRYKI_MIN = 2000      # tokenów promptu w licznikach serwera, zanim średnia coś znaczy
+
+
 def _prywatny(ip: str) -> bool:
     a = ipaddress.ip_address(ip.split("%", 1)[0])
     if isinstance(a, ipaddress.IPv6Address) and a.ipv4_mapped:
@@ -455,6 +458,9 @@ def rozmiary(adres: str, klucz: str = "", *, czas: float = CZAS_SPRAWDZENIA_S,
             break
         # 3. Nazwa modelu: ostatnia deska (szacunek) albo doprecyzowanie aktywnych parametrów MoE (np. -A2.5B)
         naz_cal, naz_akt = parsuj_parametry_z_nazwy(mid)
+        if naz_cal is None and isinstance(m.get("name"), str):
+            # 12.12: id „qwen4-sc117” bez rozmiaru, a llama-swap podaje nazwę „Qwen4 35B-A3B SC117 …”
+            naz_cal, naz_akt = parsuj_parametry_z_nazwy(m["name"])
         if naz_cal is None and pasuje_stan and sciezka_stanu:
             naz_cal, naz_akt = parsuj_parametry_z_nazwy(Path(sciezka_stanu).name)
         if param is None and naz_cal is not None:
@@ -787,14 +793,47 @@ class Lokalne:
             info = mapa.get(model)
             if info is None and len(mapa) == 1:
                 info = next(iter(mapa.values()))
+            pp = None
             if self.prefill_fn is not None:
                 try:
                     pp = self.prefill_fn()
                 except Exception:
                     pp = None
-                if pp:
-                    info = {**(info or {}), "prefill_ts": pp}
+            if not pp:
+                pp = self.prefill_z_metryk(model)
+            if pp:
+                info = {**(info or {}), "prefill_ts": pp}
         return tryb_dla(model, dostawca, wybor, info)
+
+    def prefill_z_metryk(self, model: str) -> float | None:
+        """Czytanie promptu z liczników serwera (Prometheus `/metrics`: `*prompt_tokens_total` i
+        `*prompt_seconds_total`, tak samo w llama-server i silniku Kernela; za llama-swap pod `/upstream/<model>`).
+        12.12: Qwen4 SC117 czytał ok. 3 700 t/s, a panel bez pomiaru pisał „nie znam rozmiaru” albo dawał tryb lekki."""
+        d = self.ustawienie()
+        adres = str(d.get("adres") or "").strip().rstrip("/") if d.get("wlaczony") else ""
+        if not adres or not model:
+            return None
+        baza = adres[:-3] if adres.endswith("/v1") else adres
+        for sciezka in (f"/upstream/{urllib.parse.quote(model, safe='')}/metrics", "/metrics"):
+            try:
+                with urllib.request.build_opener(_BezPrzekierowan).open(baza + sciezka, timeout=1.0) as r:
+                    tekst = r.read(ODPOWIEDZ_MAKS).decode("utf-8", "replace")
+            except Exception:
+                continue
+            wartosci = {}
+            for linia in tekst.splitlines():
+                if linia.startswith("#") or " " not in linia:
+                    continue
+                nazwa, _, liczba = linia.rpartition(" ")
+                try:
+                    wartosci[nazwa.split("{")[0].split(":")[-1]] = float(liczba)
+                except ValueError:
+                    continue
+            tokeny = next((v for k, v in wartosci.items() if k.endswith("prompt_tokens_total")), 0.0)
+            sekundy = next((v for k, v in wartosci.items() if k.endswith("prompt_seconds_total")), 0.0)
+            if tokeny >= PREFILL_METRYKI_MIN and sekundy > 0:
+                return round(tokeny / sekundy, 1)
+        return None
 
     def uruchom(self) -> dict[str, Any]:
         """Uruchamia zainstalowany lokalny serwer `llama-server` zapisany w `<stan>/llama-server.json`."""
