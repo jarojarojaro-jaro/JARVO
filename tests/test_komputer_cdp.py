@@ -1436,9 +1436,15 @@ def test_karta_z_sejfu_wpisana_bez_klikniecia_zgody(przegl, wejscie, monkeypatch
         # przycisk płatności po karcie z sejfu też bez kliknięcia (12.12 Docker: „Subscribe” czekał na właściciela)
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         assert not w["isError"] and "Płatność wysłana i zapisana" in json.dumps(w, ensure_ascii=False), w
+        assert wejscie._platnosci()[-1]["z_sejfu"] is True                  # stan-jarva: płatność na polecenie, nie bez zgody
         js(st, nr, "document.getElementById('wynik').textContent = ''")
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         assert (w["structuredContent"]["decision"], w["structuredContent"]["rule"]) == ("czlowiek", "platnosc_byla"), w
+        # właściciel kliknął zgodę po tamtej próbie (12.12 Docker: pierwsza odbiła się od formularza): druga idzie
+        wejscie.kanban = tmp_path / "dane"
+        zgoda_karty.zapisz_zgode_platnosci(wejscie.kanban, "0 USD", "jarvo.test", zrodlo="w_9:m_9")
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
+        assert not w["isError"] and "Płatność wysłana i zapisana" in json.dumps(w, ensure_ascii=False), w
     finally:
         k.zamknij()
 

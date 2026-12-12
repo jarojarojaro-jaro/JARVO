@@ -334,7 +334,8 @@ bez `--z-pliku` bierze cztery linie z wejścia (numer, MM/RR, CVC, imię). Kart�
 polecenie właściciela bez kliknięcia zgody (decyzja JARO 12.12: „każę mu użyć karty, to ma użyć karty”, „ma działać
 wszędzie i zawsze”; `WejscieNatywne._ocen_karty`, `sterownik_cdp.karta_floty`); `--z-klikiem` zapisuje albo przełącza
 wpis na `bez_zgody: false` (wtedy tylko po kliknięciu pod prośbą), `--bez-zgody` przełącza z powrotem. Druga płatność
-na tej samej stronie w ciągu doby dalej czeka na właściciela.
+na tej samej stronie w ciągu doby czeka na właściciela, chyba że po pierwszej próbie kliknął zgodę na płatność w tym
+sklepie (wtedy idzie).
 
 **Zgoda właściciela w karcie (pozostałe kategorie).** Jarvo zapisuje Twoje polecenie w treści karty kanbana, jedną
 linią w dowolnym miejscu:

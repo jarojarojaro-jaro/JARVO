@@ -517,6 +517,9 @@ class SesjaNatywna(wejscie.Sesja):
             return None
         strona = zasady_natywne.strona(okno.url)
         byla = self.wejscie.poprzednia_platnosc(strona, okno.tytul)
+        swieza = self.wejscie.zgoda_platnosci(okno.url)
+        if byla is not None and swieza is not None and float(swieza.get("utworzona") or 0) > float(byla.get("t") or 0):
+            byla = None             # właściciel kliknął zgodę już po tamtej próbie (12.12 Docker: pierwsza nie przeszła)
         if byla is not None:
             kiedy = datetime.fromtimestamp(byla["t"]).strftime("%d.%m %H:%M")
             return zasady.Werdykt(zasady.CZLOWIEK, "platnosc_byla", f"na tej stronie płatności ({strona} "
@@ -557,7 +560,8 @@ class SesjaNatywna(wejscie.Sesja):
             # klik płatności za zgodą: zgoda zaczyna gasnąć
             self.wejscie.zuzyj_zgode_platnosci(self.ctx.karta[0] if self.ctx.karta else f"sesja {self.nr}")
         if platnosc is not None:
-            self.wejscie.zapisz_platnosc(*platnosc, karta=self.ctx.karta[0] if self.ctx.karta else "")
+            self.wejscie.zapisz_platnosc(*platnosc, karta=self.ctx.karta[0] if self.ctx.karta else "",
+                                         z_sejfu=self.wejscie.karta_bez_klikania(self.klucz_ekranu))
             self._uwagi.append("Płatność wysłana i zapisana w Komputerze. Zanim napiszesz, że przeszła albo nie "
                                "przeszła, sprawdź historię karty płatniczej i konto w serwisie; nie płać drugi raz "
                                "bez tego sprawdzenia.")
@@ -691,12 +695,13 @@ class WejscieNatywne:
             return next((w for w in reversed(self._platnosci())
                          if w.get("strona") == strona and w.get("tytul") == tytul[:120]), None)
 
-    def zapisz_platnosc(self, strona: str, tytul: str, karta: str = "") -> None:
+    def zapisz_platnosc(self, strona: str, tytul: str, karta: str = "", z_sejfu: bool = False) -> None:
         """Płatność kliknięta przez agenta (bez kwoty i danych karty) w `<dane>/jarvo/komputer/platnosci.json`:
-        przeżywa restart usługi, bo właśnie po restartach kolejne zadania próbowały zapłacić drugi raz."""
+        przeżywa restart usługi, bo właśnie po restartach kolejne zadania próbowały zapłacić drugi raz. `z_sejfu`:
+        po karcie z sejfu wpisanej na polecenie właściciela (bez kliknięcia zgody, decyzja JARO 12.12)."""
         with self._lock:
             wpisy = self._platnosci()[-99:] + [{"t": time.time(), "strona": strona, "tytul": tytul[:120],
-                                                "karta": karta}]
+                                                "karta": karta, "z_sejfu": bool(z_sejfu)}]
             try:
                 tymczasowy = self._plik_platnosci.with_suffix(".tmp")
                 tymczasowy.write_text(json.dumps(wpisy, ensure_ascii=False), encoding="utf-8")
