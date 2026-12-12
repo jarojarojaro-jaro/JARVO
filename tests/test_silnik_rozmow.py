@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import atrapa_bramy  # noqa: E402
 from conftest import load_script  # noqa: E402
+from jarvo import przenosne  # noqa: E402
 
 M = SimpleNamespace(**{n: load_script(f"hq/plugin/{p}.py", f"jarvo_test_sr_{n}") for n, p in (
     ("hq_core", "hq_core"), ("ochrona", "ochrona"), ("agenci", "agenci"), ("rozmowy", "rozmowy"),
@@ -791,8 +792,9 @@ def test_archiwum_z_praca_wymaga_wyboru_i_praca_json(swiat):
     wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
     swiat.do_stanu(pid, "pracuje")
     praca = swiat.jarvo / "state" / "praca.json"
-    dane = czekaj(lambda: praca.exists() and (lambda d: d if d["aktywne"] >= 1 else None)(json.loads(praca.read_text())),
-                  opis="praca.json z pracą")
+    # czytaj_tekst: na Windows odczyt w chwili os.replace obserwatora to odmowa dostępu, choć plik jest cały
+    dane = czekaj(lambda: praca.exists() and (lambda d: d if d["aktywne"] >= 1 else None)(
+        json.loads(przenosne.czytaj_tekst(praca))), opis="praca.json z pracą")
     assert dane["opis"] == ["Test A: rozmowa"]
     r = swiat.k.patch(f"{P}/rozmowy/{wid}", json={"archiwum": True})
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "praca_trwa"
@@ -800,7 +802,7 @@ def test_archiwum_z_praca_wymaga_wyboru_i_praca_json(swiat):
     r = swiat.k.patch(f"{P}/rozmowy/{wid}", json={"archiwum": True, "praca": "zatrzymaj"})
     assert r.status_code == 200 and r.json()["watek"]["archiwum"] == 1
     swiat.do_stanu(pid, "zatrzymane")
-    czekaj(lambda: json.loads(praca.read_text())["aktywne"] == 0, opis="praca.json bez pracy")
+    czekaj(lambda: json.loads(przenosne.czytaj_tekst(praca))["aktywne"] == 0, opis="praca.json bez pracy")
     zdrowie = swiat.sil.zdrowie()
     assert zdrowie["silnik"] == "ok" and zdrowie["obserwator"]["bledy"] == 0
 

@@ -1134,7 +1134,7 @@ class Flota:
         """Praca agentów w toku (praca.json silnika rozmów HQ, docs/HQ.md „Rozmowy”): restart bramy przerwie te tury,
         a aplikacja pokaże je jako „Praca przerwana: możesz ponowić”. Tylko ostrzeżenie."""
         try:
-            p = json.loads((self.jd / "state" / "praca.json").read_text(encoding="utf-8"))
+            p = json.loads(przenosne.czytaj_tekst(self.jd / "state" / "praca.json"))
             if int(p.get("aktywne") or 0) <= 0 or time.time() - float(p.get("at") or 0) >= 120:
                 return []
         except (OSError, ValueError, TypeError, AttributeError):
