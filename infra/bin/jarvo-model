@@ -6,109 +6,286 @@ konta w Hermesie, czemu agent nie może skorzystać z innego modelu?”).
     jarvo-model -m gpt-6.3-astra --plik notatki.md "Oceń ten plan"
     jarvo-model --lista                       # modele kont podłączonych w tym profilu (dostawca: modele)
 
-Jedna tura Hermesa (`hermes chat -Q -q`) w profilu agenta, bez narzędzi i bez pliku zasad, z modelem i dostawcą
-z argumentów; logowanie i klucze bierze Hermes (ten skrypt ich nie czyta). Dostawca bez `--provider`: z listy modeli
-profilu (pierwszy podłączony, który ma ten model). Na stdout sama odpowiedź modelu; błąd na stderr z kodem 1.
+Jedna tura Hermesa (`hermes chat -Q --oneshot --query-file …`) w profilu agenta, bez narzędzi (`-t none`), bez
+wstrzykiwania zasad i pamięci (`--ignore-rules`, nie zapisuje wspomnień) oraz ze źródłem sesji `--source tool`
+(nie trafia na listę rozmów użytkownika ani do `hermes -c`). Pytanie idzie plikiem tymczasowym UTF-8, więc nie
+uderza w limit długości polecenia (Windows 32 KB, Linux 128 KB) ani cytowanie argumentów. Logowanie i klucze bierze
+Hermes (ten skrypt ich nie czyta). Dostawca bez `--provider`: z listy modeli profilu (pierwszy podłączony, który ma
+ten model). Na stdout sama odpowiedź modelu; błąd na stderr z kodem 1.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-WYSILKI = ("none", "minimal", "low", "medium", "high", "xhigh")
+WYSILKI = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 MAKS_PLIK = 200_000                # znaków jednego pliku dołączonego do pytania
 CZAS_S = 1800                      # najdłuższa odpowiedź (model myślący na wysokim wysiłku)
+POZIOMY = 6                        # szukanie <program>/current.json w górę (także z <program>/app/<rev>/infra/bin)
 BEZ_NARZEDZI = "none"              # nazwa zestawu narzędzi, którego nie ma: rozmowa bez narzędzi
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_SESSION_ID = re.compile(r"^session_id:\s+\S+$")
+# zmienne sesji/kanbana rodzica, których pomocnicze zapytanie nie powinno dziedziczyć
+_ZMIENNE_SESJI = (
+    "HERMES_KANBAN_TASK",
+    "HERMES_KANBAN_GOAL_MODE",
+    "HERMES_QUIET_TURN_REPORT_FILE",
+    "HERMES_SESSION_KEY",
+    "HERMES_SESSION_SOURCE",
+    "HERMES_SESSION_SOURCE_EXPLICIT",
+    "HERMES_TUI",
+    "FORCE_COLOR",
+    "CLICOLOR_FORCE",
+)
 LISTA_PY = """
 import json
 from hermes_cli.inventory import build_model_options_payload, load_picker_context
-d = build_model_options_payload(load_picker_context(), include_unconfigured=False)
+import sys
+d = build_model_options_payload(load_picker_context(), include_unconfigured=len(sys.argv) > 1)
 out = {}
 for p in d.get("providers") or []:
     modele = [m.get("id") or m.get("model") for m in p.get("models") or [] if isinstance(m, dict)] or \\
              [m for m in p.get("models") or [] if isinstance(m, str)]
     if modele:
         out[p.get("slug") or p.get("id") or p.get("name")] = [m for m in modele if m]
-print(json.dumps(out, ensure_ascii=False))
+print(json.dumps(out, ensure_ascii=True))
 """
 
 
-def hermes() -> tuple[Path, Path]:
-    """(program hermes, python venvu Hermesa) aktywnej wersji: `<program>/current.json` nad bin-floty."""
-    kandydaci = [Path(sys.argv[0]).resolve().parent.parent, Path(__file__).resolve().parent.parent]
+def wyjscie_utf8() -> None:
+    """UTF-8 na stdout i stderr (Windows: potok/konsola z cp1252/cp852 rzuca UnicodeEncodeError przy polskich
+    znakach i emoji; na POSIX chroni także przed locale C/ASCII)."""
+    for strumien in (sys.stdout, sys.stderr):
+        reconf = getattr(strumien, "reconfigure", None)
+        if reconf is None:
+            continue
+        kod = (getattr(strumien, "encoding", None) or "").lower().replace("_", "-")
+        if os.name == "nt" or kod not in ("utf-8", "utf8"):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def _env_podprocesu() -> dict[str, str]:
+    """Środowisko podprocesu Hermesa: UTF-8 bez kolorów ANSI i bez dziedziczenia stanu sesji/kanbana."""
+    env = {k: v for k, v in os.environ.items() if k not in _ZMIENNE_SESJI}
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["NO_COLOR"] = "1"
+    return env
+
+
+def _kw_uruchomienia(timeout: float) -> dict:
+    kw: dict = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": timeout,
+        "stdin": subprocess.DEVNULL,
+        "env": _env_podprocesu(),
+    }
+    if os.name == "nt":
+        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return kw
+
+
+def _para_z_venvu(katalog_hermesa: Path, *, nt: bool) -> tuple[Path, Path] | None:
+    bin_ = katalog_hermesa / ".venv" / ("Scripts" if nt else "bin")
+    exe = ".exe" if nt else ""
+    prog = bin_ / f"hermes{exe}"
+    if not prog.is_file():
+        return None
+    py = bin_ / f"python{exe}"
+    if not py.is_file() and not nt and (bin_ / "python3").is_file():
+        py = bin_ / "python3"
+    if not py.is_file():
+        return None
+    return prog, py
+
+
+def _kandydaci_programu() -> list[Path]:
+    """Katalogi, w których może leżeć `current.json`: JARVO_ROOT/program, potem w górę od sys.argv[0] i __file__."""
+    wynik: list[Path] = []
+    widziane: set[str] = set()
+
+    def dodaj(p: Path) -> None:
+        klucz = os.path.normcase(str(p))
+        if klucz not in widziane:
+            widziane.add(klucz)
+            wynik.append(p)
+
     if os.environ.get("JARVO_ROOT"):
-        kandydaci.append(Path(os.environ["JARVO_ROOT"]) / "program")
-    for program in kandydaci:
+        dodaj(Path(os.environ["JARVO_ROOT"]) / "program")
+    for start in (sys.argv[0] if sys.argv and sys.argv[0] else "", __file__):
+        if not start:
+            continue
+        p = Path(os.path.abspath(start)).parent
+        for _ in range(POZIOMY):
+            dodaj(p)
+            if p.parent == p:
+                break
+            p = p.parent
+    return wynik
+
+
+def hermes(*, nt: bool | None = None) -> tuple[Path, Path]:
+    """(program hermes, python venvu Hermesa) aktywnej wersji z `<program>/current.json` (albo JARVO_HERMES_SRC)."""
+    nt = (os.name == "nt") if nt is None else nt
+    for program in _kandydaci_programu():
         try:
             biez = json.loads((program / "current.json").read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             continue
-        venv = Path(biez.get("hermes") or "") / ".venv"
-        bin_ = venv / ("Scripts" if os.name == "nt" else "bin")
-        exe = ".exe" if os.name == "nt" else ""
-        if (bin_ / f"hermes{exe}").is_file():
-            return bin_ / f"hermes{exe}", bin_ / f"python{exe}"
+        if not isinstance(biez, dict):
+            continue
+        sciezka = biez.get("hermes")
+        if not isinstance(sciezka, str) or not sciezka.strip():
+            continue
+        para = _para_z_venvu(Path(sciezka), nt=nt)
+        if para is not None:
+            return para
+    src = (os.environ.get("JARVO_HERMES_SRC") or "").strip()
+    if src:
+        para = _para_z_venvu(Path(src), nt=nt)
+        if para is not None:
+            return para
     raise SystemExit("jarvo-model: nie znalazłem Hermesa tej instalacji (current.json)")
 
 
-def lista(python: Path) -> dict[str, list[str]]:
-    r = subprocess.run([str(python), "-c", LISTA_PY], capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", timeout=120, stdin=subprocess.DEVNULL)
+def lista(python: Path, *, wszystkie: bool = False) -> dict[str, list[str]]:
+    """Modele kont, które teraz odpowiadają; `wszystkie`: także kont wylogowanych albo na limicie."""
     try:
-        return json.loads(r.stdout.strip().splitlines()[-1])
+        r = subprocess.run([str(python), "-c", LISTA_PY, *(["wszystkie"] if wszystkie else [])],
+                           **_kw_uruchomienia(120))
+    except subprocess.TimeoutExpired:
+        raise SystemExit("jarvo-model: lista modeli przekroczyła czas (120 s)") from None
+    except OSError as e:
+        raise SystemExit(f"jarvo-model: nie uruchomiłem Pythona Hermesa: {e.strerror or e}") from None
+    if r.returncode != 0:
+        raise SystemExit(f"jarvo-model: lista modeli nie wyszła ({(r.stderr or r.stdout or '').strip()[-300:]})")
+    linie = [x for x in (r.stdout or "").splitlines() if x.strip()]
+    try:
+        dane = json.loads(linie[-1])
     except (ValueError, IndexError):
         raise SystemExit(f"jarvo-model: lista modeli nie wyszła ({(r.stderr or '').strip()[-300:]})") from None
+    if not isinstance(dane, dict):
+        raise SystemExit("jarvo-model: lista modeli ma niepoprawny format")
+    wynik: dict[str, list[str]] = {}
+    for dost, modele in dane.items():
+        if isinstance(dost, str) and isinstance(modele, list):
+            czyste = [m for m in modele if isinstance(m, str) and m]
+            if czyste:
+                wynik[dost] = czyste
+    return wynik
+
+
+def _zapisz_pytanie(tresc: str) -> Path:
+    """Plik tymczasowy UTF-8 (0600, zamknięty przed uruchomieniem podprocesu: wymagane na Windows)."""
+    fd, sciezka = tempfile.mkstemp(prefix="jarvo-model-", suffix=".txt")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(tresc)
+    except BaseException:
+        try:
+            os.unlink(sciezka)
+        except OSError:
+            pass
+        raise
+    return Path(sciezka)
+
+
+def _szum(linia: str) -> bool:
+    czysta = _ANSI.sub("", linia).strip()
+    return bool(_SESSION_ID.match(czysta)) or czysta.startswith(f"Warning: Unknown toolsets: {BEZ_NARZEDZI}")
+
+
+def _opis_czasu(sekundy: int) -> str:
+    return f"{sekundy // 60} min" if sekundy >= 60 and sekundy % 60 == 0 else f"{sekundy} s"
 
 
 def main(argv: list[str]) -> int:
+    wyjscie_utf8()
     ap = argparse.ArgumentParser(prog="jarvo-model", description="Pytanie do innego modelu z kont Jarva.")
     ap.add_argument("pytanie", nargs="?", help="treść pytania albo zlecenia")
     ap.add_argument("-m", "--model", help="nazwa modelu, np. gpt-6.3-astra (pełna lista: --lista)")
     ap.add_argument("--provider", help="dostawca, np. openai-codex; bez niego pierwszy podłączony z tym modelem")
     ap.add_argument("--effort", choices=WYSILKI, help="wysiłek myślenia")
     ap.add_argument("--plik", action="append", default=[], help="plik tekstowy dołączony do pytania (można kilka)")
+    ap.add_argument("--timeout", type=int, default=CZAS_S, help="limit czasu odpowiedzi w sekundach")
     ap.add_argument("--lista", action="store_true", help="modele kont podłączonych w tym profilu")
     a = ap.parse_args(argv)
+    if a.timeout <= 0:
+        ap.error("--timeout musi być większy od zera")
     prog, python = hermes()
     if a.lista:
-        for dost, modele in lista(python).items():
+        konta = lista(python)
+        if not konta:
+            print("jarvo-model: w tym profilu nie ma podłączonych kont modeli", file=sys.stderr)
+            return 1
+        for dost, modele in konta.items():
             print(f"{dost}: {', '.join(modele)}")
         return 0
-    if not a.model or not a.pytanie:
+    if not a.model or not (a.pytanie or "").strip():
         ap.error("podaj -m MODEL i pytanie (albo --lista)")
     dostawca = a.provider
     if not dostawca:
-        dostawca = next((d for d, modele in lista(python).items() if a.model in modele), None)
+        konta = lista(python)
+        if not konta:
+            raise SystemExit("jarvo-model: w tym profilu nie ma podłączonych kont modeli")
+        dostawca = next((d for d, modele in konta.items() if a.model in modele), None)
         if not dostawca:
+            # 12.12: ChatGPT miał limit (429) i Astra znikała z listy; agent ma wiedzieć, że to limit, a nie brak modelu
+            uspione = [d for d, modele in lista(python, wszystkie=True).items() if a.model in modele]
+            if uspione:
+                raise SystemExit(f"jarvo-model: {a.model} jest w katalogu: {', '.join(uspione)}, ale żadne z tych kont "
+                                 "nie daje go teraz (limit zapytań albo wylogowanie); weź inny model z jarvo-model --lista "
+                                 "albo spróbuj później")
             raise SystemExit(f"jarvo-model: modelu {a.model} nie ma na kontach tego profilu; lista: jarvo-model --lista")
     tresc = a.pytanie
     for p in a.plik:
         try:
             tekst = Path(p).read_text(encoding="utf-8", errors="replace")
         except OSError as e:
-            raise SystemExit(f"jarvo-model: nie czytam pliku {p}: {e.strerror}") from None
+            raise SystemExit(f"jarvo-model: nie czytam pliku {p}: {e.strerror or e}") from None
         tresc += f"\n\n--- plik {Path(p).name} ---\n{tekst[:MAKS_PLIK]}"
+    plik_pytania = _zapisz_pytanie(tresc)
     # bez narzędzi: pusta nazwa (`-t ""`) Hermes bierze za domyślny zestaw (12.12: Astra wołała terminal i kończyła na
-    # limicie tur bez odpowiedzi), a nieznany zestaw daje zero narzędzi i jedno ostrzeżenie na stdout, które wycinamy
-    polecenie = [str(prog), "chat", "-Q", "-q", tresc, "-m", a.model, "--provider", dostawca, "-t", BEZ_NARZEDZI,
-                 "--ignore-rules", "--max-turns", "3"]
+    # limicie tur bez odpowiedzi), a nieznany zestaw daje zero narzędzi i jedno ostrzeżenie, które wycinamy;
+    # --query-file omija limit długości argumentów (Windows 32 KB, Linux 128 KB) i cytowanie w CreateProcess;
+    # --ignore-rules wyłącza SOUL/AGENTS/pamięć (skip_memory=True), --source tool nie miesza sesji z rozmowami
+    polecenie = [
+        str(prog), "chat", "-Q", "--oneshot", "--query-file", str(plik_pytania),
+        "-m", a.model, "--provider", dostawca, "-t", BEZ_NARZEDZI,
+        "--ignore-rules", "--source", "tool", "--max-turns", "3",
+        "--run-budget", str(a.timeout),
+    ]
     if a.effort:
         polecenie += ["--reasoning", a.effort]
     try:
-        r = subprocess.run(polecenie, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=CZAS_S, stdin=subprocess.DEVNULL)
+        r = subprocess.run(polecenie, **_kw_uruchomienia(a.timeout))
     except subprocess.TimeoutExpired:
-        raise SystemExit(f"jarvo-model: {a.model} nie odpowiedział w {CZAS_S // 60} min") from None
-    linie = [x for x in (r.stdout or "").splitlines()
-             if not x.startswith(("session_id:", f"Warning: Unknown toolsets: {BEZ_NARZEDZI}"))]
+        raise SystemExit(f"jarvo-model: {a.model} nie odpowiedział w {_opis_czasu(a.timeout)}") from None
+    except OSError as e:
+        raise SystemExit(f"jarvo-model: nie uruchomiłem Hermesa: {e.strerror or e}") from None
+    finally:
+        try:
+            plik_pytania.unlink(missing_ok=True)
+        except OSError:
+            pass
+    linie = [x for x in (r.stdout or "").splitlines() if not _szum(x)]
     odpowiedz = "\n".join(linie).strip()
     if r.returncode != 0 or not odpowiedz:
-        print(f"jarvo-model: {a.model} ({dostawca}) bez odpowiedzi: {(r.stderr or r.stdout or '').strip()[-500:]}",
-              file=sys.stderr)
+        szczegoly = (r.stderr or r.stdout or "").strip()[-500:]
+        ogonek = f": {szczegoly}" if szczegoly else f" (kod {r.returncode})"
+        print(f"jarvo-model: {a.model} ({dostawca}) bez odpowiedzi{ogonek}", file=sys.stderr)
         return 1
     print(odpowiedz)
     return 0
