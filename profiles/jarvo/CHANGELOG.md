@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Panel pobiera obsługę montażu dopiero przy otwarciu edytora, a podgląd pracy Wideografa jest dostępny od razu w rozmowie.
 - Panel od razu pokazuje wysyłkę i pierwszy krok po jego otrzymaniu, a długi kod i wyniki narzędzi przewijają się na żywo, dopóki czytasz na końcu.
 - Aktualizacja przerywa się, jeśli nie można sprawdzić pracy agentów lub przed instalacją ruszyło nowe zadanie.
 - Powiadomienie o zmianie zadania i powrót agenta do rozmowy zapisują się razem, także po ponowieniu po awarii.

@@ -246,7 +246,7 @@ def test_hq_plugin_build(tmp_path):
     calosc = "".join(p.read_text(encoding="utf-8") for p in pakiety)
     for src in sorted((Path(hqbuild.HQ) / "web" / "src").glob("*.js")):
         nazwy = hqbuild.nazwy_globalne(src.read_text(encoding="utf-8"))
-        assert not nazwy or re.search(rf"\b(function|const|let|class) {re.escape(nazwy[0])}\b", calosc), src.name
+        assert not nazwy or re.search(rf"\b(function\*?|const|let|class) {re.escape(nazwy[0])}\b", calosc), src.name
     assert 'window.__JARVO_APP__ = { App: AppJarvo }' in js
     assert "__HERMES_PLUGINS__.register(" not in js and "@@PAKIETY@@" not in js
     if shutil.which("node"):

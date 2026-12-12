@@ -1559,7 +1559,8 @@ innych kanałów etap 6.
   widoku między dokumentami, a strona `/login` nie, więc każde przejście na logowanie (także z `/sessions`) go zgłasza.
 - **Rozmiar i pakiety (centrum, krok 1a).** Build dzieli aplikację na pakiety (`scripts/hqbuild.py` `PAKIETY`):
   rdzeń `app-rdzen-<h>.js` (powłoka, pasek, wątek, kompozytor, Markdown, strumień, API, i18n PL, znaki agentów, okna
-  plików) i na żądanie `app-edytor` (edytor filmów i animacja ujęcia), `app-poznajmy` (pierwsze spotkanie z lektorem), `app-ustawienia`, `app-stopka` (stopka bloczka
+  plików, podgląd pracy Wideografa) i na żądanie `app-edytor` (edytor filmów i animacja ujęcia wraz z klientem API),
+  `app-poznajmy` (pierwsze spotkanie z lektorem), `app-ustawienia`, `app-stopka` (stopka bloczka
   wpisywania), `app-kluczomp` (formularz klucza API sesji omp z „Dodaj model”), `app-en` (angielski słownik, tylko przy
   angielskim dashboardzie) i `mozg-<h>.js`. CSS dzielą znaczniki `/* @@pakiet <nazwa> */` w `style.css`; Google
   Fonts i biblioteka krojów edytora (`@import`) idą z pakietem Bazy i edytora, nie z pierwszym wejściem. Rdzeń zna

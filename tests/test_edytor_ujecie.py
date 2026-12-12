@@ -215,4 +215,3 @@ def test_edytor_ma_przycisk_ujecia_i_trase():
     src = (REPO / "hq" / "web" / "src" / "45-edytor.js").read_text(encoding="utf-8")
     assert src.count("setUjecie(c.id)") == 2                       # pasek klipu na komputerze i na telefonie
     assert "api.editUjecie(path, ujKlip.id, wartosci)" in src and "await saveNow()" in src
-    assert "editUjecie" in (REPO / "hq" / "web" / "src" / "10-api.js").read_text(encoding="utf-8")

@@ -38,30 +38,6 @@ async function rawFetch(path, init) {
   return res;
 }
 
-// Strumień SSE z fetch (EventSource nie wysyła POST ani nagłówków).
-async function* readSSE(res) {
-  const reader = res.body.getReader();
-  const dec = new TextDecoder();
-  let buf = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let idx;
-    while ((idx = buf.indexOf("\n\n")) >= 0) {
-      const frame = buf.slice(0, idx);
-      buf = buf.slice(idx + 2);
-      let event = "message", data = "";
-      for (const line of frame.split("\n")) {
-        if (line.startsWith("event:")) event = line.slice(6).trim();
-        else if (line.startsWith("data:")) data += line.slice(5).trim();
-      }
-      if (!data) continue;
-      try { yield { event, data: JSON.parse(data) }; } catch (_) { yield { event, data: { text: data } }; }
-    }
-  }
-}
-
 const api = {
   async upload(file) {
     const res = await rawFetch(`${API_ROOT}/upload`, {
@@ -76,108 +52,8 @@ const api = {
     const res = await rawFetch(`${API_ROOT}/file?path=${encodeURIComponent(path)}`);
     return res.blob();
   },
-  editInfo: (path) => jsonFetch(`${API_ROOT}/edit/info?path=${encodeURIComponent(path)}`),
-  editMedia: (path) => jsonFetch(`${API_ROOT}/edit/media?path=${encodeURIComponent(path)}`),
-  editMaska: (path) => jsonFetch(`${API_ROOT}/edit/maska?path=${encodeURIComponent(path)}`),
-  // menu Audio: biblioteka CC0, muzyka ze skarbca, wyodrębnienie, lektor, nagranie (każde zwraca opis pliku obok filmu)
-  editDzwieki: () => jsonFetch(`${API_ROOT}/edit/dzwieki`),
-  async dzwiekBlob(id) {
-    const res = await rawFetch(`${API_ROOT}/edit/dzwiek-plik?id=${encodeURIComponent(id)}`);
-    return res.blob();
-  },
-  editDzwiek: (path, id) => jsonFetch(`${API_ROOT}/edit/dzwiek`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, id }) }),
-  editMuzyka: () => jsonFetch(`${API_ROOT}/edit/muzyka`),
-  async editWyodrebnij(path, src) {
-    const res = await rawFetch(`${API_ROOT}/edit/wyodrebnij`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, src }) });
-    return res.json();
-  },
-  // strona koloru (hq/plugin/plugin_api.py „edytor: strona koloru”): klatki i scopes po grade, przybliżenie podglądu,
-  // pomiar, Auto, dopasowanie ujęć i nauka looku (kolor.py Wideografa)
-  editKolorLooki: () => jsonFetch(`${API_ROOT}/edit/kolor-looki`),
-  async editKolorKlatka(body) {
-    const res = await rawFetch(`${API_ROOT}/edit/kolor-klatka`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    return res.blob();
-  },
-  async editKolorScopes(body) {
-    const res = await rawFetch(`${API_ROOT}/edit/kolor-scopes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    return res.blob();
-  },
-  async editKolorPrzyblizenie(grade) {
-    const res = await rawFetch(`${API_ROOT}/edit/kolor-przyblizenie`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ grade }) });
-    return res.json();
-  },
-  async editKolorPomiar(body) {
-    const res = await rawFetch(`${API_ROOT}/edit/kolor-pomiar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    return res.json();
-  },
-  async editKolorAuto(body) {
-    const res = await rawFetch(`${API_ROOT}/edit/kolor-auto`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    return res.json();
-  },
-  async editKolorDopasuj(body) {
-    const res = await rawFetch(`${API_ROOT}/edit/kolor-dopasuj`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    return res.json();
-  },
-  async editKolorNaucz(body) {
-    const res = await rawFetch(`${API_ROOT}/edit/kolor-naucz`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    return res.json();
-  },
-  // czysty głos klipu albo audio: tło nagrania i poziom „Auto”, odsłuch 8 s po czyszczeniu (edytor.glos_filter)
-  async editGlosTlo(src, inn, out) {
-    const res = await rawFetch(`${API_ROOT}/edit/glos-tlo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src, in: inn, out }) });
-    return res.json();
-  },
-  async editGlosProbka(src, inn, out, voice, od) {
-    const res = await rawFetch(`${API_ROOT}/edit/glos-probka`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src, in: inn, out, voice, od }) });
-    return res.blob();
-  },
-  async editLektor(path, text, glos, tempo) {
-    const res = await rawFetch(`${API_ROOT}/edit/lektor`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, text, glos, tempo }) });
-    return res.json();
-  },
-  async editNagranie(path, blob) {
-    const res = await rawFetch(`${API_ROOT}/edit/nagranie`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Film-Path": encodeURIComponent(path) }, body: blob });
-    return res.json();
-  },
-  async editSave(path, project, base, force) {
-    const res = await fetch(`${basePath()}${API_ROOT}/edit/save`, { method: "POST", credentials: "include",
-      headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ path, project, base, force: !!force }) });
-    if (res.status === 409) { const e = new Error("conflict"); e.conflict = true; throw e; }
-    if (!res.ok) { let m = `HTTP ${res.status}`; try { m = (await res.json()).detail || m; } catch (_) { /* nie-JSON */ } throw new Error(m); }
-    return res.json();
-  },
-  editStamp: (path) => jsonFetch(`${API_ROOT}/edit/stamp?path=${encodeURIComponent(path)}`),
-  // podgląd pracy Wideografa na żywo (45-nazywo.js, przycisk w zadaniu): stan katalogu zadania, `znak` = bez zmian
+  // Podgląd w rozmowie działa przed wczytaniem edytora (43-api-edytora.js).
   editNaZywo: (id, znak) => jsonFetch(`${API_ROOT}/edit/nazywo?zadanie=${encodeURIComponent(id)}${znak ? `&znak=${znak}` : ""}`),
-  async editExport(path, project, texts, karaoke, typo) {
-    const res = await rawFetch(`${API_ROOT}/edit/export`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, project, texts, karaoke: karaoke || {}, typo: typo || {} }) });
-    return res.json();
-  },
-  editSrt: (path) => jsonFetch(`${API_ROOT}/edit/srt?path=${encodeURIComponent(path)}`),
-  editSpeechGet: (src) => jsonFetch(`${API_ROOT}/edit/speech?src=${encodeURIComponent(src)}`),
-  editSpeech: (src, force) => jsonFetch(`${API_ROOT}/edit/speech`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src, force: !!force }) }),
-  editProxy: (src) => jsonFetch(`${API_ROOT}/edit/proxy`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src }) }),
-  async proxyBlob(src) {
-    const res = await rawFetch(`${API_ROOT}/edit/proxy-file?src=${encodeURIComponent(src)}`);
-    return res.blob();
-  },
-  editJob: (id) => jsonFetch(`${API_ROOT}/edit/job/${encodeURIComponent(id)}`),
-  // „Edytuj ujęcie”: parametry strony + render tylko zakresu strony klipu (zadanie jak eksport, postęp z editJob)
-  async editUjecie(path, id, wartosci) {
-    const res = await rawFetch(`${API_ROOT}/edit/ujecie`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, id, wartosci }) });
-    return res.json();
-  },
-  // POST: wydaje link podglądu z tokenem (zapis w state/preview-links.json), więc idzie przez ochronę zapisu
-  animInfo: (path) => jsonFetch(`${API_ROOT}/anim/info`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) }),
-  editCancel: (id) => jsonFetch(`${API_ROOT}/edit/job/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
-  async *send(name, message, extra) {
-    const res = await rawFetch(`${API_ROOT}/chat/${encodeURIComponent(name)}/send`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-      body: JSON.stringify({ message, ...(extra || {}) }),
-    });
-    yield* readSSE(res);
-  },
 };
 
 // ---- klient silnika rozmów (docs/HQ.md „Rozmowy” i „Aplikacja”) ----------------------------------------------------
