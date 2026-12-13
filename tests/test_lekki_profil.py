@@ -76,7 +76,7 @@ def test_lekki_profil_zapewnij_i_idempotentnosc(tmp_path):
     assert cfg["platform_toolsets"]["api_server"] == []
     assert cfg["memory"] == {"memory_enabled": False, "user_profile_enabled": False}
     assert "provider" not in cfg["memory"]
-    assert cfg["plugins"] == {"enabled": ["jarvo-styl"]}           # sam styl odpowiedzi (bez myślników)
+    assert cfg["plugins"] == {"enabled": ["jarvo-styl"], "load_timeout_seconds": lekki_profil.CZAS_LADOWANIA_WTYCZKI_S}
     assert cfg["agent"]["reasoning_effort"] == "none"
     assert cfg["agent"]["environment_probe"] is False
     assert cfg["agent"]["bot_mode_protocol"] is False
@@ -105,6 +105,18 @@ def test_lekki_profil_zapewnij_i_idempotentnosc(tmp_path):
     assert lekki_profil.zapewnij(u, d_local_ai=d, lista=lista)["zmieniony"] is True
     assert sorted(p.name for p in (kat / "plugins").iterdir()) == ["jarvo-styl"]
     assert (u.dane / "plugins" / "jarvo-wiedza").is_dir()
+
+
+def test_lekki_profil_ma_limit_ladowania_wtyczek_jak_build(tmp_path):
+    """Profil lekki dostaje to samo `plugins.load_timeout_seconds` co profile z `scripts/build.py` (jedna stała)."""
+    from jarvo import lekki_profil
+    sys.path.insert(0, str(REPO / "scripts"))
+    import build
+    u = _uklad(tmp_path)
+    cfg = lekki_profil.konfig_dict(u, d_local_ai={"wlaczony": True, "adres": "http://127.0.0.1:8080/v1"}, lista={})
+    assert hasattr(lekki_profil, "CZAS_LADOWANIA_WTYCZKI_S")
+    assert lekki_profil.CZAS_LADOWANIA_WTYCZKI_S == build.CZAS_LADOWANIA_WTYCZKI_S == 120
+    assert cfg["plugins"]["load_timeout_seconds"] == build.CZAS_LADOWANIA_WTYCZKI_S
 
 
 def test_local_ai_zapisz_chroni_extra_body_lekkiego_i_stan_pomija_lekki(tmp_path, monkeypatch):

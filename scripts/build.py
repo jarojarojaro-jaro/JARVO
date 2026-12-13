@@ -58,6 +58,9 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fleetlib as fl  # noqa: E402
+if str(fl.REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(fl.REPO_ROOT))
+from jarvo.lekki_profil import CZAS_LADOWANIA_WTYCZKI_S  # noqa: E402
 import skan_skilli  # noqa: E402
 
 ISO_KROJ = fl.ISO_KROJE
@@ -921,9 +924,6 @@ def render_roster_skill(fleet: fl.Fleet, bez_zrodel=()) -> str:
 
 
 WIEDZA_PLUGIN = "jarvo-wiedza"
-# Hermes daje wtyczce 10 s na import i register(), a spóźnioną pomija do restartu bramy (8.12 i 12.12 brama Jarva
-# wstała przy zajętym procesorze bez narzędzia Komputera); 120 s mieści start pod pełnym obciążeniem
-CZAS_LADOWANIA_WTYCZKI_S = 120
 LIMITY_PAMIECI = {"memory_char_limit": 6000, "user_char_limit": 3000}   # znaków pamięci agenta i pamięci o właścicielu
 KOMPUTER_PLUGIN = "jarvo-komputer"     # narzędzie `komputer` (komputer/plugin) dla agentów z `komputer: true`
 ZGODY_PLUGIN = "jarvo-zgody"           # tryby zgód pytaj/projekt/pełny (zgody/plugin), tylko w układzie natywnym
