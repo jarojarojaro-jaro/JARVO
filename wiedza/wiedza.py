@@ -201,7 +201,7 @@ NOTATKI_PAMIECI_AGENTA = {"memory": ("pamięć {k}", "Pamięć: {s}", "Notatki a
 MAPA_AGENTA = ("jak działa {k}", "{s} od A do Z")   # MAPA.md agenta + bloki GEN jego profilu (ścieżki, rutyny)
 SEPARATOR_PAMIECI = "\n§\n"           # tools/memory_tool_store.py Hermesa: ENTRY_DELIMITER (cały, z końcami linii)
 LIMITY_PAMIECI = {"memory": 2200, "user": 1375}   # domyślne Hermesa (memory.memory_char_limit, memory.user_char_limit)
-STAN_PAMIECI = "wiedza-pamiec.json"   # state/: wersja (sha256) i wpisy pamięci każdego profilu z ostatniego lustra
+STAN_PAMIECI = "wiedza-pamiec.json"   # state/: wersja (sha256) i skróty wpisów pamięci każdego profilu z ostatniego lustra
 # Pełna pamięć odrzuca każdy nowy wpis (11 do 13.12 Jarvo stał na 2808 z 3000 znaków, sześć zapisów padło, a scalanie
 # przez model kończyło ponad limitem): gdy wolnego miejsca jest mniej niż na jeden wpis (PAMIEC_WOLNE_MIN znaków,
 # najwyżej 15% limitu), najstarsze wpisy, które lustro ma już w skarbcu, schodzą do archiwum profilu, aż wolne będzie
@@ -2455,6 +2455,11 @@ def zapisz_notatke_pamieci(sk: "Skarbiec", profil: str | Path, cel: str, p: dict
                              profil="" if agent == PROFIL_TOZSAMOSCI else agent)
 
 
+def _skrot_wpisu(w: str) -> str:
+    """Skrót SHA-256 treści wpisu pamięci (do porównań i stanu lustra bez zapisywania surowej treści)."""
+    return hashlib.sha256(w.encode("utf-8")).hexdigest()
+
+
 def _formatuj_wpis_listy(w: str) -> str:
     """Wpis jako treść punktu Markdown bez spłaszczania wieloliniowości i odstępów."""
     return w.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\n  ")
@@ -2523,12 +2528,10 @@ def odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> list[s
 
 
 def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: str = "") -> dict:
-    """Lustro pamięci Hermesa po TREŚCI pliku, nie po wywołaniu narzędzia (20.11: wpisy USER.md z 19 i 20.11 nie dotarły
-    do skarbca, bo plik zmienił się poza narzędziem memory). state/wiedza-pamiec.json pamięta wersję (sha256) i wpisy
-    każdego pliku każdego profilu; nowa wersja = wpisy, których wcześniej nie było (pierwszy raz: wszystkie), idą do
-    szkicu w skrzynce (_dopisz_szkic_pamieci), a notatka-lustro agenta (notatka_pamieci: Jarvo `jarvo/`, `user/`, inny
-    agent swój katalog `agenci/<agent>/`) jest odświeżona. Woła to hak
-    zapisu pamięci, start sesji i tura wtyczki, zasiew i zapis z Mózgu; ta sama wersja = nic (dwa odczyty i skrót).
+    """Lustro pamięci Hermesa po treści pliku, nie po wywołaniu narzędzia. state/wiedza-pamiec.json pamięta wersję
+    (sha256) i skróty sha256 wpisów każdego pliku profilu (stary format z treścią jest migrowany na skróty przy
+    pierwszym odczycie); nowa wersja = wpisy o nieznanym skrócie idą do szkicu w skrzynce (_dopisz_szkic_pamieci),
+    a notatka-lustro agenta jest odświeżona. Ta sama wersja = bez zapisu (dwa odczyty i skrót).
     Zwraca {"zmienione": [cele], "wpisow": n, "notatki": [ścieżki]} (+ "zajete", gdy stan trzyma inny proces)."""
     wynik: dict = {"zmienione": [], "wpisow": 0, "notatki": []}
     profil = Path(profil)
@@ -2544,6 +2547,16 @@ def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: s
         except (OSError, ValueError):
             stan = {}
         stan = stan if isinstance(stan, dict) else {}
+        zapisz_stan = False
+        for a_stan in stan.values():
+            if not isinstance(a_stan, dict):
+                continue
+            for c_stan in a_stan.values():
+                if isinstance(c_stan, dict) and "wpisy" in c_stan:
+                    surowe = c_stan.pop("wpisy")
+                    if "skroty" not in c_stan:
+                        c_stan["skroty"] = [_skrot_wpisu(w) for w in (surowe or []) if isinstance(w, str)]
+                    zapisz_stan = True
         if not isinstance(stan.get(agent), dict):
             stan[agent] = {}
         moj = stan[agent]
@@ -2555,33 +2568,33 @@ def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: s
                 continue
             stary = moj.get(cel) if isinstance(moj.get(cel), dict) else {}
             if stary.get("wersja") != p["wersja"]:
-                znane = set(stary.get("wpisy") or [])
-                nowe = [w for w in p["wpisy"] if w not in znane and not zawiera_sekret(w)]
+                znane = set(stary.get("skroty") or [])
+                nowe = [w for w in p["wpisy"] if _skrot_wpisu(w) not in znane and not zawiera_sekret(w)]
                 if nowe:
                     _dopisz_szkic_pamieci(sk, agent, cel, nowe, marka)
                     wynik["wpisow"] += len(nowe)
                 wynik["zmienione"].append(cel)
-                moj[cel] = {"wersja": p["wersja"], "wpisy": p["wpisy"]}
+                moj[cel] = {"wersja": p["wersja"], "skroty": [_skrot_wpisu(w) for w in p["wpisy"]]}
             limity_cfg = _limity_pamieci_z_configu(profil)
             limit_cfg = limity_cfg.get(cel) if limity_cfg else None
             if limit_cfg is not None and p["uzyte"] > progi_pamieci(limit_cfg)[0]:
-                znane_przed = set(p["wpisy"])
+                znane_przed = {_skrot_wpisu(w) for w in p["wpisy"]}
                 zdjete, po, nieudane = _odchudz_pamiec(profil, cel, p["wpisy"])       # po lustrze: każdy wpis jest już w skrzynce
                 if nieudane:
                     wynik["ponow"] = True
                 elif zdjete and po is not None:
-                    dodatkowe = [w for w in po["wpisy"] if w not in znane_przed and not zawiera_sekret(w)]
+                    dodatkowe = [w for w in po["wpisy"] if _skrot_wpisu(w) not in znane_przed and not zawiera_sekret(w)]
                     if dodatkowe:
                         _dopisz_szkic_pamieci(sk, agent, cel, dodatkowe, marka)
                         wynik["wpisow"] += len(dodatkowe)
                     p = po
-                    moj[cel] = {"wersja": p["wersja"], "wpisy": p["wpisy"]}
+                    moj[cel] = {"wersja": p["wersja"], "skroty": [_skrot_wpisu(w) for w in p["wpisy"]]}
                     wynik["archiwum"] = wynik.get("archiwum", 0) + len(zdjete)
                     if cel not in wynik["zmienione"]:
                         wynik["zmienione"].append(cel)
             if zapisz_notatke_pamieci(sk, profil, cel, p, agent, meta):
                 wynik["notatki"].append(notatka_pamieci(agent, cel, meta)[0])
-        if wynik["zmienione"]:
+        if wynik["zmienione"] or zapisz_stan:
             tmp = plik_stanu.with_name(f"{plik_stanu.name}.{os.getpid()}.tmp")
             tmp.write_text(json.dumps(stan, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
             zamien_plik(tmp, plik_stanu)

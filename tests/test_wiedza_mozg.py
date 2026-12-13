@@ -408,6 +408,65 @@ def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):
     assert "Brief o 07:50" not in sk.wczytaj("jarvo/pamięć jarva").tresc
 
 
+def test_stan_lustra_pamieci_trzyma_skroty_bez_sekretow_i_migruje_stary(dane):
+    """Plik stanu lustra trzyma skróty SHA-256 wpisów zamiast treści (sekret nigdy nie trafia do stanu),
+    a stary stan z treścią zostaje zmigrowany na skróty przy pierwszym odczycie."""
+    import hashlib
+    sk, profil = dane["sk"], dane["profil"]
+    plik = profil / "memories" / "MEMORY.md"
+    stan_plik = sk.stan / w.STAN_PAMIECI
+    sekret_token = "sk_test_998877665544332211"
+    wpis_z_sekretem = f"Klucz testowy: {sekret_token}"
+    # pamięć pełna (> 255 z 300), żeby przetestować oba zapisy stanu: zwykły i po odchudzaniu
+    wpisy = [f"Fakt bez sekretu {i}: " + "a" * 38 for i in range(4)] + [wpis_z_sekretem]
+    plik.write_text("\n§\n".join(wpisy), encoding="utf-8")
+
+    r = w.synchronizuj_pamiec(sk, profil, "jarvo")
+    assert r["archiwum"] >= 1
+    surowy_stan = stan_plik.read_text(encoding="utf-8")
+    assert sekret_token not in surowy_stan
+    assert "Fakt bez sekretu" not in surowy_stan
+    stan = json.loads(surowy_stan)
+    cel_stan = stan["jarvo"]["memory"]
+    assert "wpisy" not in cel_stan
+    po_odchudzeniu = w.czytaj_pamiec(plik)["wpisy"]
+    assert cel_stan["skroty"] == [hashlib.sha256(x.encode("utf-8")).hexdigest() for x in po_odchudzeniu]
+    assert hashlib.sha256(wpis_z_sekretem.encode("utf-8")).hexdigest() in cel_stan["skroty"]
+
+    # dopisanie nowego wpisu porównuje po skrótach i nie powtarza znanych
+    szkic = sk.root / "skrzynka" / "pamiec-jarvo.md"
+    plik.write_text("\n§\n".join([*po_odchudzeniu, "Nowy wpis po skrotach"]), encoding="utf-8")
+    r2 = w.synchronizuj_pamiec(sk, profil, "jarvo")
+    assert r2["wpisow"] == 1
+    assert szkic.read_text(encoding="utf-8").count("Nowy wpis po skrotach") == 1
+    assert sekret_token not in szkic.read_text(encoding="utf-8")
+    assert sekret_token not in stan_plik.read_text(encoding="utf-8")
+
+    # migracja starego formatu z treścią (klucz "wpisy"), także gdy plik pamięci ma tę samą wersję
+    aktualna = w.czytaj_pamiec(plik)
+    stary_stan = {
+        "jarvo": {
+            "memory": {"wersja": aktualna["wersja"], "wpisy": aktualna["wpisy"]},
+            "user": {"wersja": w.czytaj_pamiec(profil / "memories" / "USER.md")["wersja"], "wpisy": ["JARO pisze krótko"]},
+        },
+        "inny": {
+            "memory": {"wersja": "abc", "wpisy": [f"Stary sekret innego: {sekret_token}"]},
+        },
+    }
+    stan_plik.write_text(json.dumps(stary_stan, ensure_ascii=False), encoding="utf-8")
+    r3 = w.synchronizuj_pamiec(sk, profil, "jarvo")
+    assert r3 == {"zmienione": [], "wpisow": 0, "notatki": []}
+    po_migracji = stan_plik.read_text(encoding="utf-8")
+    assert sekret_token not in po_migracji
+    assert "JARO pisze krótko" not in po_migracji
+    stan_po = json.loads(po_migracji)
+    assert "wpisy" not in stan_po["jarvo"]["memory"]
+    assert "wpisy" not in stan_po["inny"]["memory"]
+    assert stan_po["jarvo"]["memory"]["skroty"] == [hashlib.sha256(x.encode("utf-8")).hexdigest() for x in aktualna["wpisy"]]
+    assert stan_po["inny"]["memory"]["skroty"] == [hashlib.sha256(f"Stary sekret innego: {sekret_token}".encode("utf-8")).hexdigest()]
+
+
+
 def test_szkic_z_user_md_trafia_do_user(dane):
     """Lustro USER.md (pamiec-jarvo-user): fakt idzie do user/, choćby model zaproponował agenci/jarvo/."""
     sk = dane["sk"]
