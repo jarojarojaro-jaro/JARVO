@@ -178,6 +178,11 @@ class _Wersje:
                     _zamknij_wszystkie([self._polaczenia.pop(klucz)[1]])
                 return None
 
+    def zamknij(self) -> None:
+        with self._blokada:
+            stare, self._polaczenia = self._polaczenia, {}
+        _zamknij_wszystkie(c for _ident, c in stare.values())
+
 
 def sprawdz_schemat(state_db: Path | str) -> list[str]:
     """Brakujące kolumny jako `tabela.kolumna` (pusta lista = schemat zgodny)."""
@@ -497,6 +502,10 @@ class Czytnik:
                 while len(self._pamiec) > PAMIEC_ODCZYTOW:
                     self._pamiec.popitem(last=False)
         return wynik
+
+    def zamknij(self) -> None:
+        """Zamyka stałe połączenia `PRAGMA data_version` (koniec silnika); następny odczyt otwiera je od nowa."""
+        self._wersje.zamknij()
 
     @property
     def tryb(self) -> str:

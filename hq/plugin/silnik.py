@@ -335,6 +335,12 @@ class Silnik:
             await self.rejestr.zatrzymaj_petle()
             if self._http is None:
                 await http.aclose()
+            # rundy w wątkach `asyncio.to_thread` kończą się, zanim silnik zamknie swoje połączenia: rozmowy.db,
+            # stałe połączenia czytnika i wolne połączenia puli state.db procesu (czytnik.zamknij_pule)
+            await asyncio.get_running_loop().shutdown_default_executor()
+            self.czytnik.zamknij()
+            m.czytnik.zamknij_pule()
+            self.db.zamknij()
 
     def _wyjatek_petli(self, _loop, kontekst: dict) -> None:
         exc = kontekst.get("exception")
@@ -451,7 +457,7 @@ class Silnik:
             self.log(f"jarvo-hq: raporty w rozmowach: {type(exc).__name__}")
 
     def zamknij(self, czekaj: float = 5.0) -> None:
-        """Koniec wątku (testy); w dashboardzie wątek kończy się z procesem."""
+        """Koniec wątku i jego połączeń (testy); w dashboardzie wątek kończy się z procesem."""
         if self.loop is not None and self._koniec is not None and not self.loop.is_closed():
             self.loop.call_soon_threadsafe(self._koniec.set)
         if self.watek is not None:

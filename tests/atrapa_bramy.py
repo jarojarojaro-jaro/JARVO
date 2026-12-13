@@ -112,6 +112,7 @@ class AtrapaBramy:
             pass
         self.loop.call_soon_threadsafe(self.loop.stop)
         self._watek.join(5)
+        self.loop.close()           # epoll i gniazda pętli: świat testu z atrapą żyje dalej w pamięci podręcznej FastAPI
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.obsluz)

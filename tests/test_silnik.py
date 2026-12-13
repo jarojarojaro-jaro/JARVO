@@ -1,10 +1,11 @@
 """Wątek silnika rozmów (hq/plugin/silnik.py): jeden silnik na proces, trzy restarty po awarii i stan `awaria`
-(w dzienniku i /health tylko nazwa typu wyjątku), `wykonaj` odporne na anulowanie wołającego. Plus drobne reguły
-rejestru (hq/plugin/przebiegi.py): `message.interim` z `already_streamed` pomijany, `pending_steer` dzielony na
-całe dopiski (jedyny podział albo żaden)."""
+(w dzienniku i /health tylko nazwa typu wyjątku), `wykonaj` odporne na anulowanie wołającego, zamknięcie bez
+otwartych plików domu. Plus drobne reguły rejestru (hq/plugin/przebiegi.py): `message.interim` z `already_streamed`
+pomijany, `pending_steer` dzielony na całe dopiski (jedyny podział albo żaden)."""
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from types import SimpleNamespace
 
@@ -134,3 +135,24 @@ def test_zamkniecie_konczy_porzadki_obserwatora(swiat):
     zadanie = asyncio.run_coroutine_threadsafe(wiszace(), swiat.sil.loop).result(5)
     swiat.sil.zamknij()
     assert zadanie.cancelled()
+
+
+@pytest.mark.linux_only
+def test_zamkniecie_zwalnia_pliki_domu(tmp_path):
+    """Zamknięty silnik nie trzyma żadnego pliku domu: rozmowy.db (połączenie piszące i pula odczytu) ani state.db
+    profili (stałe połączenia czytnika i wolne z puli procesu). Trasy świata testu trzyma pamięć podręczna FastAPI,
+    więc plik, którego silnik nie zamknie, zostaje otwarty do końca procesu (13.12: pełny zestaw na jednej maszynie,
+    -n 4, kończył się na `Errno 24: Too many open files`)."""
+    s = T.Swiat(tmp_path)
+    out = s.nowy("@teste2ea pierwsza")
+    s.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+    assert s.k.get(f"{P}/rozmowy/{out['watek']['id']}/os").status_code == 200       # oś czyta state.db czytnikiem
+    s.zamknij()
+    dom = os.path.realpath(tmp_path) + os.sep
+    otwarte = []
+    for fd in os.listdir("/proc/self/fd"):
+        try:
+            otwarte.append(os.readlink(f"/proc/self/fd/{fd}"))
+        except FileNotFoundError:                   # deskryptor katalogu samego listdir, już zamknięty
+            pass
+    assert [p for p in otwarte if p.startswith(dom)] == []
