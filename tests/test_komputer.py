@@ -316,3 +316,67 @@ def test_maskowanie_hasla_przed_obcieciem_i_dluzsze_pierwsze():
     elementy, _, _ = s._elementy(okno)
     przycisk = next(e for e in elementy if e["role"] == "push button")
     assert haslo[:8] not in przycisk["label"] and haslo not in przycisk["label"]
+
+
+def test_haslo_zamaskowane_w_tytule_adresie_dialogu_paragonie_i_run_steps():
+    """Pozycja 5: hasło z sejfu maskowane na każdej drodze tekstowej do modelu."""
+    import json
+    from urllib.parse import quote
+    from komputer import sterownik_cdp as sc
+    haslo = "Ab1!Cd2@Ef3#Gh4$Ij5%"
+    haslo_url = quote(haslo, safe="")
+    s = sc.Sterownik.__new__(sc.Sterownik)
+    s.b = __import__("types").SimpleNamespace(pid=4242)
+    s._wpisane_karty = set()
+    s._wpisane_hasla = {haslo}
+    s._lock = __import__("threading").Lock()
+    s._migawki = __import__("collections").OrderedDict()
+    s._pobrania_start = 0
+    okno = sc.Okno(1, "t1", "s1")
+    okno.tytul = f"Panel {haslo}"
+    okno.url = f"https://sklep.jarvo.test/{'p' * 165}?h={haslo}&e={haslo_url}"
+    okno.zmierzone = True
+    s.okna = lambda: [okno]
+    s.okno = lambda nr: okno if nr == 1 else None
+    s.aktywne_okno = lambda _wl=None: 1
+    s._odswiez_tytul = lambda _o: None
+
+    # 1. Pasek adresu
+    pasek = s._element_paska(okno)
+    assert haslo not in pasek["value"] and haslo[:8] not in pasek["value"]
+
+    # 2. Dialog JavaScript (alert / prompt)
+    okno.dialog = {"typ": "prompt", "wiadomosc": ("d" * 290) + haslo, "domyslny": haslo, "tekst": None}
+    mig_dlg = json.dumps(s.wywolaj("get_window_state", {"window_id": 1, "include_screenshot": False}, {}),
+                         ensure_ascii=False)
+    assert haslo not in mig_dlg and haslo[:8] not in mig_dlg and haslo_url not in mig_dlg
+    okno.dialog = None
+
+    # 3. list_windows (tytuł i adres)
+    lista = json.dumps(s.wywolaj("list_windows", {}, {}), ensure_ascii=False)
+    assert haslo not in lista and haslo_url not in lista
+
+    # 4. Paragon (nowy adres z hasłem)
+    okno.stan = {"klucze": __import__("collections").Counter(), "url": "https://sklep.jarvo.test/",
+                 "przewiniecie": (0, 0), "fokus": None, "wiersze": {}}
+    okno.przed = {"okna": 1, "pobrania": 0}
+    s._stan = lambda _o: {"klucze": __import__("collections").Counter(),
+                          "url": f"https://sklep.jarvo.test/{'a' * 150}?p={haslo}",
+                          "przewiniecie": (0, 0), "fokus": None, "wiersze": {}}
+    _, paragon = s._paragon(okno, "klik")
+    assert haslo not in paragon and haslo[:8] not in paragon
+
+    # 5. run_steps: krok z błędem + obserwacja z tytułem/adresem
+    def wykonaj(nazwa, _args):
+        if nazwa == "get_window_state":
+            return {"content": [{"type": "text", "text": f"okno 1 {haslo}"}],
+                    "structuredContent": {"snapshot_id": "s1", "window_id": 1, "title": f"T {haslo}",
+                                          "url": f"https://sklep.jarvo.test/?x={haslo}", "elements": []},
+                    "isError": False}
+        return sc._blad("blad_kroku", f"nie udało się przy {haslo}")
+
+    wyn_paczki = json.dumps(s.wywolaj("run_steps", {
+        "window_id": 1, "steps": [{"click": {"element_index": 1}}],
+        "observe": {"include_screenshot": False},
+    }, {}, wykonaj=wykonaj), ensure_ascii=False)
+    assert haslo not in wyn_paczki and haslo_url not in wyn_paczki

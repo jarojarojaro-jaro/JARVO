@@ -1621,3 +1621,56 @@ def test_fill_password_dluga_etykieta_maskowana_przed_obcieciem(przegl, wejscie,
         assert haslo not in migawka and haslo[:8] not in migawka
     finally:
         k.zamknij()
+
+
+def test_fill_password_haslo_nie_wychodzi_tytulem_adresem_dialogiem_i_paczka(przegl, wejscie, monkeypatch, tmp_path):
+    """Pozycja 5: hasło z sejfu zamaskowane w tytule, adresie, pasku, list_windows, paragonie, run_steps i dialogu."""
+    from urllib.parse import quote
+    st, _, _ = przegl
+    monkeypatch.setattr(st, "sejf_hasel", tmp_path / "hasla")
+    nr = otworz(st, "https://sklep.jarvo.test/rejestracja.html")
+    k = Mcp(wejscie)
+    try:
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_password": {"login": "drogi@uczelnia.pl"}}]})
+        assert not w["isError"], json.dumps(w, ensure_ascii=False)
+        haslo = json.loads((tmp_path / "hasla" / "sklep.jarvo.test.json").read_text(encoding="utf-8"))["haslo"]
+        zakodowane = {haslo, quote(haslo, safe=""), quote(haslo, safe="-_.!~*'()")}
+        # tytuł, adres (query + hash) i przycisk zmieniający hash na hasło (paragon)
+        js(st, nr, """(() => {
+            const h = document.forms[0].haslo.value;
+            document.title = 'Konto ' + h;
+            history.replaceState(null, '', '/rejestracja.html?h=' + encodeURIComponent(h) + '#' + h);
+            const b = document.createElement('button');
+            b.id = 'btn-hash';
+            b.type = 'button';
+            b.textContent = 'Przejdz dalej';
+            b.onclick = () => { location.hash = 'nowy=' + encodeURIComponent(h); };
+            document.body.appendChild(b);
+            const a = document.createElement('button');
+            a.id = 'btn-alert';
+            a.type = 'button';
+            a.textContent = 'Pokaz komunikat';
+            a.onclick = () => { setTimeout(() => alert('Haslo: ' + h), 0); };
+            document.body.appendChild(a);
+        })()""")
+        odp_stan = json.dumps(k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False}),
+                              ensure_ascii=False)
+        odp_okna = json.dumps(k.narzedzie("list_windows", {}), ensure_ascii=False)
+        odp_paczka = json.dumps(k.narzedzie("run_steps", {
+            "window_id": nr,
+            "steps": [{"click": {"text": "Przejdz dalej"}}],
+            "observe": {"include_screenshot": False},
+        }), ensure_ascii=False)
+        # dialog JS (alert) z hasłem
+        k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Pokaz komunikat"}}]})
+        time.sleep(0.2)
+        odp_dialog = json.dumps(k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False}),
+                                ensure_ascii=False)
+        # zamknij alert, żeby nie blokował kolejnych testów
+        k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "OK"}}]})
+        for nazwa, tekst in (("get_window_state", odp_stan), ("list_windows", odp_okna),
+                             ("run_steps", odp_paczka), ("dialog", odp_dialog)):
+            for wariant in zakodowane:
+                assert wariant not in tekst, f"hasło wyciekło w {nazwa}"
+    finally:
+        k.zamknij()

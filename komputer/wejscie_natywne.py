@@ -592,6 +592,18 @@ class SesjaNatywna(wejscie.Sesja):
                                "przeszła, sprawdź historię karty płatniczej i konto w serwisie; nie płać drugi raz "
                                "bez tego sprawdzenia.")
 
+    def do_agenta(self, wiadomosc: dict) -> None:
+        s = self.wejscie.sterownik
+        if s is not None and isinstance(wiadomosc, dict):
+            maskuj_odp = getattr(s, "_bez_hasla_w_odpowiedzi", None)
+            if callable(maskuj_odp) and isinstance(wiadomosc.get("result"), dict):
+                maskuj_odp(wiadomosc["result"])
+            maskuj = getattr(s, "_bez_hasla", None)
+            blad = wiadomosc.get("error")
+            if callable(maskuj) and isinstance(blad, dict) and isinstance(blad.get("message"), str):
+                blad["message"] = maskuj(blad["message"])
+        super().do_agenta(wiadomosc)
+
     def _po_wyniku(self, nazwa: str | None, args: dict, wynik: dict) -> dict:
         wynik = super()._po_wyniku(nazwa, args, wynik)
         uwagi, self._uwagi = self._uwagi, []
@@ -603,7 +615,8 @@ class SesjaNatywna(wejscie.Sesja):
                 sc["warning"] = tekst
                 if isinstance(sc.get("message"), str):
                     sc["message"] += f" {tekst}"
-        return wynik
+        maskuj_odp = getattr(self.wejscie.sterownik, "_bez_hasla_w_odpowiedzi", None)
+        return maskuj_odp(wynik) if callable(maskuj_odp) else wynik
 
     def _ekran_sesji(self, nazwa: str) -> zasady.Werdykt | None:
         """Natywnie każde zadanie agenta ma własne okno przeglądarki (sterownik_cdp.okno_dla), więc sesje różnych

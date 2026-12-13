@@ -78,7 +78,7 @@ import time
 from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import quote_plus, urlsplit
+from urllib.parse import quote, quote_plus, urlsplit
 
 from . import cdp, przegladarka
 
@@ -1544,10 +1544,10 @@ class Sterownik:
                 wynik.add(i)
         return wynik
 
-    @staticmethod
-    def _element_paska(okno: Okno) -> dict:
+    def _element_paska(self, okno: Okno) -> dict:
+        wartosc = okno.pasek if okno.pasek is not None else okno.url
         el = {"element_index": 0, "depth": 0, "role": "entry", "label": PASEK, "in_web_content": False,
-              "value": (okno.pasek if okno.pasek is not None else okno.url)[:200], "element_token": ""}
+              "value": self._bez_hasla(wartosc)[:200], "element_token": ""}
         if okno.pasek is not None:
             el["states"] = ["focused"]
         return el
@@ -1644,16 +1644,18 @@ class Sterownik:
 
     def _migawka_dialogu(self, okno: Okno) -> list[dict]:
         d = okno.dialog or {}
-        elementy = [{"element_index": 0, "depth": 0, "role": "dialog", "label": d.get("wiadomosc", "")[:MAKS_NAPIS],
+        wiad = self._bez_hasla(str(d.get("wiadomosc") or ""))[:MAKS_NAPIS]
+        elementy = [{"element_index": 0, "depth": 0, "role": "dialog", "label": wiad,
                      "in_web_content": True, "states": ["modal"]}]
         przyciski = ["OK"] if d.get("typ") == "alert" else ["OK", "Anuluj"]
         for nazwa in przyciski:
             elementy.append({"element_index": len(elementy), "parent_index": 0, "depth": 1, "role": "push button",
                              "label": nazwa, "in_web_content": True})
         if d.get("typ") == "prompt":
+            wart = d.get("tekst") if d.get("tekst") is not None else d.get("domyslny")
             elementy.append({"element_index": len(elementy), "parent_index": 0, "depth": 1, "role": "entry",
-                             "label": d.get("wiadomosc", "")[:MAKS_NAPIS], "in_web_content": True,
-                             "value": str(d.get("tekst") if d.get("tekst") is not None else d.get("domyslny"))[:200]})
+                             "label": wiad, "in_web_content": True,
+                             "value": self._bez_hasla(str(wart))[:200]})
         return elementy
 
     def get_window_state(self, args: dict, konfig: dict) -> dict:
@@ -1664,7 +1666,8 @@ class Sterownik:
         maks = maks if isinstance(maks, int) and not isinstance(maks, bool) and maks > 0 else MAKS_ELEMENTOW
         zrzut = args.get("include_screenshot") is not False
         tresc: list[dict] = []
-        sc: dict[str, Any] = {"pid": self.pid, "window_id": okno.nr, "title": okno.tytul, "url": okno.url}
+        tytul = self._bez_hasla(okno.tytul)
+        sc: dict[str, Any] = {"pid": self.pid, "window_id": okno.nr, "title": tytul, "url": self._bez_hasla(okno.url)}
         if okno.dialog:
             elementy = self._migawka_dialogu(okno)
             mapa = {el["element_index"]: ("dialog", el["element_index"], None) for el in elementy}
@@ -1677,8 +1680,10 @@ class Sterownik:
                     sc.update(screenshot_width=szer, screenshot_height=wys, screenshot_scale=round(okno.skala, 4))
                 except cdp.BladCDP as e:               # drzewo i bez zrzutu: agent patrzy trybem ax
                     zrzut = False
-                    sc["screenshot_error"] = f"zrzut się nie udał ({e.tekst[:80]})"
+                    sc["screenshot_error"] = f"zrzut się nie udał ({self._bez_hasla(e.tekst)[:80]})"
             wszystkie, pelna, info = self._elementy(okno)
+            tytul = self._bez_hasla(okno.tytul)
+            sc.update(title=tytul, url=self._bez_hasla(okno.url))
             okno.stan = self._stan_z(okno, info)
             elementy = wszystkie[:maks]
             mapa = {el["element_index"]: pelna[el["element_index"]] for el in elementy}
@@ -1689,7 +1694,7 @@ class Sterownik:
                                   "message": "strona czeka na wybór pliku: robi go właściciel"}
         sid = self._rejestruj(okno, elementy, mapa)
         sc.update(snapshot_id=sid, elements=elementy, element_count=len(elementy))
-        linie = self._linie_migawki(okno.tytul, elementy)
+        linie = self._linie_migawki(tytul, elementy)
         tresc.append({"type": "text", "text": "\n".join(linie)})
         if zrzut and not okno.dialog:
             tresc.append({"type": "image", "data": dane, "mimeType": "image/png"})
@@ -1813,11 +1818,11 @@ class Sterownik:
         dodane, usuniete = nowy["klucze"] - stary["klucze"], stary["klucze"] - nowy["klucze"]
         czesci = []
         if nowy["url"] != stary["url"]:
-            czesci.append(f"adres: {nowy['url'].split('://', 1)[-1]}"[:160])
+            czesci.append(f"adres: {self._bez_hasla(nowy['url'].split('://', 1)[-1])}"[:160])
         if any(abs(a - b) >= 1 for a, b in zip(nowy["przewiniecie"], stary["przewiniecie"])):
             czesci.append(f"przewinięcie: y {round(stary['przewiniecie'][1])}→{round(nowy['przewiniecie'][1])}")
         if nowy["fokus"] and nowy["fokus"] != stary["fokus"] and nowy["fokus"][0] in EDYTOWALNE:
-            czesci.append(f"fokus: {nowy['fokus'][0]} „{nowy['fokus'][1][:60]}”")
+            czesci.append(f"fokus: {nowy['fokus'][0]} „{self._bez_hasla(nowy['fokus'][1])[:60]}”")
         if len(self.okna()) > okno.przed.get("okna", len(self.okna())):
             czesci.append("nowe okno (list_windows)")
         if self._pobrania_start > okno.przed.get("pobrania", self._pobrania_start):
@@ -1828,7 +1833,7 @@ class Sterownik:
                                       "działania nieodwracalnego nie powtarzaj")
 
         def opis(k: tuple) -> str:
-            return f"{k[0]} „{k[1][:60]}”" if k[1] else k[0]
+            return f"{k[0]} „{self._bez_hasla(k[1])[:60]}”" if k[1] else k[0]
         # nowe elementy: najpierw te w widoku (bez stanu offscreen)
         nowe = sorted(dodane, key=lambda k: "offscreen" in nowy["wiersze"][k].get("states", ()))
         czesci.insert(0, f"zmiana +{a} -{r}")
@@ -2265,7 +2270,7 @@ class Sterownik:
         if not widoczny:
             raise BladSterownika("niewidoczny", "element jest poza widokiem albo nie ma wymiarów; przewiń stronę")
         opis = self._opis_zaslony(okno, zaslona)
-        kto = f"{opis['rola'] or 'element'} „{opis['napis'][:80]}”" if opis["napis"] else (opis["rola"]
+        kto = f"{opis['rola'] or 'element'} „{self._bez_hasla(opis['napis'])[:80]}”" if opis["napis"] else (opis["rola"]
                                                                                             or "inny element")
         if opis.get("element_index") is not None:
             kto += f" (element {opis['element_index']})"
@@ -2350,7 +2355,7 @@ class Sterownik:
             try:
                 dom = self._js(ts, self._obiekt(okno, ts, tbid, tramka), JS_ZASLONA) or {}
                 opis["rola"] = opis["rola"] or str(dom.get("tag") or "")
-                opis["napis"] = opis["napis"] or _napis(dom.get("tekst"))[:MAKS_NAPIS]
+                opis["napis"] = opis["napis"] or self._bez_hasla(_napis(dom.get("tekst")))[:MAKS_NAPIS]
             except (cdp.BladCDP, BladSterownika):
                 pass
         return opis
@@ -2691,11 +2696,44 @@ class Sterownik:
         return pola
 
     def _bez_hasla(self, tekst: str) -> str:
-        """Tekst bez haseł wpisanych z sejfu (dłuższe hasła pierwsze, żeby krótszy prefiks nie odsłonił reszty)."""
-        for haslo in sorted(self._wpisane_hasla, key=len, reverse=True):
-            if haslo and haslo in tekst:
-                tekst = tekst.replace(haslo, UKRYTE_HASLO)
+        """Tekst bez haseł wpisanych z sejfu i ich postaci URL-encoded (dłuższe hasła maskowane jako pierwsze)."""
+        if not self._wpisane_hasla or not tekst:
+            return tekst
+        warianty: set[str] = set()
+        for haslo in self._wpisane_hasla:
+            if not haslo:
+                continue
+            warianty.add(haslo)
+            for zakod in (quote(haslo, safe=""), quote(haslo, safe="-_.!~*'()"), quote_plus(haslo)):
+                if zakod and zakod != haslo:
+                    warianty.add(zakod)
+        for wzor in sorted(warianty, key=len, reverse=True):
+            if wzor in tekst:
+                tekst = tekst.replace(wzor, UKRYTE_HASLO)
         return tekst
+
+    def _bez_hasla_w_strukturze(self, wartosc: Any) -> Any:
+        """Rekurencyjnie maskuje hasła z sejfu we wszystkich napisach struktury odpowiedzi."""
+        if not self._wpisane_hasla:
+            return wartosc
+        if isinstance(wartosc, str):
+            return self._bez_hasla(wartosc)
+        if isinstance(wartosc, list):
+            return [self._bez_hasla_w_strukturze(x) for x in wartosc]
+        if isinstance(wartosc, dict):
+            return {k: self._bez_hasla_w_strukturze(v) for k, v in wartosc.items()}
+        return wartosc
+
+    def _bez_hasla_w_odpowiedzi(self, odp: dict) -> dict:
+        """Końcowe maskowanie haseł z sejfu w odpowiedzi narzędzia (części tekstowe `content` i `structuredContent`)."""
+        if not self._wpisane_hasla or not isinstance(odp, dict):
+            return odp
+        for c in odp.get("content") or []:
+            if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str):
+                c["text"] = self._bez_hasla(c["text"])
+        if "structuredContent" in odp:
+            odp["structuredContent"] = self._bez_hasla_w_strukturze(odp["structuredContent"])
+        return odp
 
     def _bez_karty(self, wartosc: str) -> str:
         """Wartość pola w migawce: numer, ważność i CVC wpisane z sejfu, każdy numer karty i hasła z sejfu ukryte."""
@@ -3081,7 +3119,8 @@ class Sterownik:
             if wl is not None and o.wlasciciel != wl:
                 continue
             self._odswiez_tytul(o)
-            okna.append({"window_id": o.nr, "pid": self.pid, "app_name": APLIKACJA, "title": o.tytul, "url": o.url,
+            okna.append({"window_id": o.nr, "pid": self.pid, "app_name": APLIKACJA, "title": self._bez_hasla(o.tytul),
+                         "url": self._bez_hasla(o.url),
                          "bounds": {"x": 0, "y": 0, "w": round(o.rozmiar[0]), "h": round(o.rozmiar[1])},
                          "is_on_screen": True, "z_index": 1000 if o.nr == aktywne else o.nr, "layer": 0,
                          "active": o.nr == aktywne})
@@ -3590,12 +3629,12 @@ class Sterownik:
             ile = time.monotonic() - start
             if jest:
                 if adres:
-                    return True, ile, f"adres karty pasuje do „{adres[:80]}” ({okno.url[:120]})"
+                    return True, ile, f"adres karty pasuje do „{adres[:80]}” ({self._bez_hasla(okno.url)[:120]})"
                 return True, ile, (f"tekstu „{tekst[:60]}” nie ma na stronie" if znika
                                    else f"tekst „{tekst[:60]}” jest na stronie")
             if okno.dialog or ile >= limit or self.okno(okno.nr) is None:
                 if adres:
-                    opis = f"adres karty ({okno.url[:120]}) nie pasuje do „{adres[:80]}”"
+                    opis = f"adres karty ({self._bez_hasla(okno.url)[:120]}) nie pasuje do „{adres[:80]}”"
                 else:
                     opis = (f"tekst „{tekst[:60]}” nadal jest na stronie" if znika
                             else f"tekstu „{tekst[:60]}” nie ma na stronie")
@@ -3824,16 +3863,17 @@ class Sterownik:
                     return blad("find", opis_celu.pop("code"), opis_celu.pop("message"), **opis_celu)
                 a.update(znaleziony)
                 raport["target"] = opis_celu
-                cel = f" [{opis_celu['element_index']}] {opis_celu['role']} „{opis_celu['label'][:60]}”"
+                cel = f" [{opis_celu['element_index']}] {opis_celu['role']} „{self._bez_hasla(opis_celu['label'])[:60]}”"
             wynik = wykonaj(nazwa, a)
         except BladSterownika as e:
             return blad("action", e.kod, e.tekst, **e.dane)
         except cdp.BladCDP as e:
-            return blad("action", "cdp", f"przeglądarka: {e.tekst[:200]}")
+            return blad("action", "cdp", f"przeglądarka: {self._bez_hasla(e.tekst)[:200]}")
         sc = wynik.get("structuredContent") if isinstance(wynik.get("structuredContent"), dict) else {}
         tekst = str(sc.get("message") or next((c.get("text") for c in wynik.get("content") or []
                                                 if isinstance(c, dict) and c.get("type") == "text"), "") or "")
         ok = not wynik.get("isError")
+        tekst = self._bez_hasla(tekst)
         raport.update(ok=ok, message=tekst[:600])
         for k in ("effect", "code", "rule", "decision", "next_step", "zasloniety_przez", "dialog"):
             if k in sc:
@@ -3899,7 +3939,8 @@ class Sterownik:
                 else OBSERWACJA_MAKS})
             osc = w.get("structuredContent") if isinstance(w.get("structuredContent"), dict) else {}
             if w.get("isError") or not isinstance(osc.get("elements"), list):
-                sc["observation"] = {"ok": False, "message": str(osc.get("message") or "brak odczytu okna")[:300]}
+                sc["observation"] = {"ok": False,
+                                     "message": self._bez_hasla(str(osc.get("message") or "brak odczytu okna"))[:300]}
                 linie.append(f"obserwacja: BŁĄD {sc['observation']['message']}")
             else:
                 elementy = osc["elements"]
@@ -3912,10 +3953,12 @@ class Sterownik:
                     "dialog", "file_chooser") if k in osc}}
                 if baza is not None and nr == nr_paczki:
                     sc["observation"]["new_count"] = len(nowe)
-                linie.append(f"obserwacja: okno {nr} „{osc.get('title') or ''}” {osc.get('url') or ''}; migawka "
+                tytul_obs = self._bez_hasla(str(osc.get("title") or ""))
+                url_obs = self._bez_hasla(str(osc.get("url") or ""))
+                linie.append(f"obserwacja: okno {nr} „{tytul_obs}” {url_obs}; migawka "
                              f"{osc.get('snapshot_id')}" + (f"; nowe od stanu sprzed paczki (*): {len(nowe)}"
                                                            if "new_count" in sc["observation"] else ""))
-                linie += self._linie_migawki(str(osc.get("title") or ""), elementy, nowe)
+                linie += self._linie_migawki(tytul_obs, elementy, nowe)
                 obrazy = [c for c in w.get("content") or [] if isinstance(c, dict) and c.get("type") == "image"]
         return {"content": [{"type": "text", "text": "\n".join([naglowek, *linie])}, *obrazy],
                 "structuredContent": sc, "isError": zatrzymany is not None}
@@ -3953,6 +3996,10 @@ class Sterownik:
         jednego kroku run_steps (wejście: twarde zasady przed każdym krokiem); bez niej run_steps nie działa, bo
         kroki nie przeszłyby przez zasady. `wl`: klucz zadania agenta od wejścia: narzędzie działa tylko na jego
         kartach (bez window_id na jego aktywnej karcie, okno_dla), cudza karta to odmowa `cudze_okno`."""
+        return self._bez_hasla_w_odpowiedzi(self._wywolaj(nazwa, args, konfig, wykonaj, wl))
+
+    def _wywolaj(self, nazwa: str, args: dict, konfig: dict,
+                 wykonaj: Callable[[str, dict], dict] | None = None, wl=None) -> dict:
         args = args if isinstance(args, dict) else {}
         try:
             if wl is not None and nazwa in OKNOWE:
@@ -4033,7 +4080,7 @@ class Sterownik:
         except cdp.KoniecPrzegladarki:
             return _blad("przegladarka", "przeglądarka Jarva nie działa (usługa uruchomi ją ponownie)")
         except cdp.BladCDP as e:
-            return _blad("cdp", f"przeglądarka: {e.tekst[:200]}")
+            return _blad("cdp", f"przeglądarka: {self._bez_hasla(e.tekst)[:200]}")
 
     def obsluz_mcp(self, msg: dict, konfig: dict, wykonaj: Callable[[str, dict], dict] | None = None,
                    wl=None) -> dict | None:
