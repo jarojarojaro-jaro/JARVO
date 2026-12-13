@@ -25,6 +25,7 @@ import json
 import os
 import re
 import sqlite3
+import stat
 import sys
 import threading
 import time
@@ -95,6 +96,28 @@ def _tozsamosc(sciezka: str) -> tuple | None:
     except OSError:
         return None
     return (st.st_dev, st.st_ino)
+
+
+def _lstat_syg(sciezka: Path) -> tuple | None:
+    try:
+        st = os.lstat(sciezka)
+    except OSError:
+        return None
+    return (st.st_mode, st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+
+
+def _syg_sciezki_profilu(katalog: Path, plik: Path) -> tuple:
+    """Znak zmiany katalogu profilu albo pliku/dowiązania state.db bez rozwiązywania ścieżki (`lstat`).
+    Dla dowiązania dokłada `stat` celu, żeby wykryć zmianę pośredniego dowiązania."""
+    sk, sp = _lstat_syg(katalog), _lstat_syg(plik)
+    cel = None
+    if (sk is not None and stat.S_ISLNK(sk[0])) or (sp is not None and stat.S_ISLNK(sp[0])):
+        try:
+            st = os.stat(plik)
+            cel = (st.st_mode, st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+        except OSError:
+            cel = None
+    return (sk, sp, cel)
 
 
 def _zamknij_wszystkie(conns: Iterable[sqlite3.Connection]) -> None:
@@ -483,6 +506,7 @@ class Czytnik:
         self._przyrosty: OrderedDict[tuple, dict] = OrderedDict()     # stan odczytu przyrostowego sesji (_sklej)
         self.odczyty: dict[str, int] = {}                             # ile odczytów: bez_zmian, przyrost, pelny, brak
         self._root_r = self.root.resolve()
+        self._sciezki: dict[str, tuple[tuple, Path]] = {}             # profil → (syg lstat, rozwiązana ścieżka state.db)
 
     def _z_pamieci(self, sciezka: Path, klucz: tuple, fn: Callable[[], Any]) -> Any:
         """Wynik `fn` z pamięci, dopóki state.db profilu nie ma nowego zapisu (`_Wersje`): oś długiej rozmowy czytana
@@ -514,15 +538,27 @@ class Czytnik:
 
     def state_db(self, profil: str) -> Path:
         """Ścieżka state.db profilu; nazwa sprawdzona wobec listy agentów, zanim powstanie ścieżka.
-        Profil pomocniczy `jarvo-lekki` jest dozwolony, gdy `jarvo` należy do floty."""
+        Profil pomocniczy `jarvo-lekki` jest dozwolony, gdy `jarvo` należy do floty. Rozwiązana ścieżka
+        zostaje w pamięci do zmiany `lstat` katalogu profilu albo dowiązania `state.db`."""
         znani = set(self.agenci())
         if "jarvo" in znani:
             znani.add("jarvo-lekki")
         if not PROFIL_RE.fullmatch(str(profil or "")) or profil not in znani:
             raise ValueError(f"nieznany profil {profil!r}")
-        sciezka = (self.root / profil / "state.db").resolve()
+        katalog = self.root / profil
+        plik = katalog / "state.db"
+        syg = _syg_sciezki_profilu(katalog, plik)
+        with self._pamiec_blokada:
+            jest = self._sciezki.get(profil)
+            if jest is not None and jest[0] == syg:
+                return jest[1]
+        sciezka = plik.resolve()
         if self._root_r not in sciezka.parents:
+            with self._pamiec_blokada:
+                self._sciezki.pop(profil, None)
             raise ValueError(f"profil {profil!r} poza katalogiem profili")
+        with self._pamiec_blokada:
+            self._sciezki[profil] = (syg, sciezka)
         return sciezka
 
     def schemat(self, profil: str) -> list[str]:

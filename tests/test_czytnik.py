@@ -231,3 +231,64 @@ def test_kontekst_tury_dopisany_do_wiersza_z_obrazem_nie_jest_tekstem_wlasciciel
     # odpowiedź asystenta (np. atrapa powtarzająca prośbę) zostaje cała: linie po znaczniku to jej treść
     odp = "Atrapa: x\n<memory-context>\n...\n</memory-context>\nPlik: /tmp/a.html"
     assert cz.normalizuj({"role": "assistant", "content": odp}, "s")["tresc"] == odp
+
+
+def test_state_db_z_pamieci_i_uniewaznienie_po_zmianie(tmp_path, monkeypatch):
+    """Powtarzane `state_db(profil)` bez zmian nie woła `Path.resolve()`; zmiana katalogu albo dowiązania
+    unieważnia pamięć i ponownie sprawdza granicę katalogu profili."""
+    from pathlib import Path
+
+    root = tmp_path / "profiles"
+    (root / "test-e2e-a").mkdir(parents=True)
+    baza = stan_hermesa.zbuduj(root / "test-e2e-a" / "state.db")
+    lista = ["test-e2e-a", "jarvo-web"]
+    c = cz.Czytnik(root, lambda: list(lista), tryb="zapasowy")
+
+    assert c.state_db("test-e2e-a") == baza.resolve()
+    assert c.state_db("jarvo-web") == (root / "jarvo-web" / "state.db").resolve()
+
+    wywolania = [0]
+    oryg_resolve = Path.resolve
+
+    def licz_resolve(self_p, *a, **k):
+        wywolania[0] += 1
+        return oryg_resolve(self_p, *a, **k)
+
+    monkeypatch.setattr(Path, "resolve", licz_resolve)
+
+    for _ in range(10):
+        assert c.state_db("test-e2e-a") == oryg_resolve(baza)
+        assert c.state_db("jarvo-web") == oryg_resolve(root / "jarvo-web" / "state.db")
+    assert wywolania[0] == 0
+
+    # Podmiana state.db na dowiązanie poza katalogiem profili unieważnia pamięć i odrzuca profil
+    if hasattr(Path, "symlink_to"):
+        obcy = tmp_path / "obcy.db"
+        obcy.write_text("x", encoding="utf-8")
+        baza.unlink()
+        baza.symlink_to(obcy)
+        with pytest.raises(ValueError):
+            c.state_db("test-e2e-a")
+        assert wywolania[0] >= 1
+
+        # Przywrócenie zwykłego pliku wraca do poprawnej ścieżki i znowu trafia do pamięci
+        baza.unlink()
+        stan_hermesa.zbuduj(baza)
+        wywolania[0] = 0
+        assert c.state_db("test-e2e-a") == oryg_resolve(baza)
+        assert wywolania[0] >= 1
+        wywolania[0] = 0
+        assert c.state_db("test-e2e-a") == oryg_resolve(baza)
+        assert wywolania[0] == 0
+
+        # Katalog profilu podmieniony na dowiązanie poza root
+        obcy_kat = tmp_path / "obcy_profil"
+        obcy_kat.mkdir()
+        (root / "jarvo-web").symlink_to(obcy_kat)
+        with pytest.raises(ValueError):
+            c.state_db("jarvo-web")
+
+    # Usunięcie agenta z listy dalej odrzuca mimo wpisu w pamięci
+    lista.remove("test-e2e-a")
+    with pytest.raises(ValueError):
+        c.state_db("test-e2e-a")

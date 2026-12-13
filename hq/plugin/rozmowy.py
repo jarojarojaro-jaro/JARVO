@@ -408,6 +408,7 @@ class Rozmowy:
         self.sciezka.parent.mkdir(parents=True, exist_ok=True)
         _plik_0600(self.sciezka)            # treści właściciela: plik od początku 0600 (sqlite nie zmienia trybu)
         self._conn = self._polacz()
+        self._zapisy = 0
         self._wolne: list[sqlite3.Connection] = []          # pula połączeń odczytu innych wątków (trasy, pętle tła)
         self._wolne_blokada = threading.Lock()
 
@@ -441,6 +442,7 @@ class Rozmowy:
             try:
                 yield c
                 c.execute("COMMIT")
+                self._zapisy += 1
             except BaseException:
                 if c.in_transaction:
                     c.execute("ROLLBACK")
@@ -471,6 +473,12 @@ class Rozmowy:
                 conn.close()
 
     # ---- migracje
+    def wersja_danych(self) -> tuple[int, int, int]:
+        """Znak zmiany zawartości bazy: licznik zapisów tego obiektu, połączenie i `PRAGMA data_version`
+        (wykrywa też zapisy innych połączeń)."""
+        with self._odczyt() as c:
+            return (self._zapisy, id(c), int(c.execute("PRAGMA data_version").fetchone()[0]))
+
     def wersja(self) -> int:
         with self._odczyt() as c:
             return int(c.execute("PRAGMA user_version").fetchone()[0])
@@ -498,6 +506,7 @@ class Rozmowy:
                     if c.in_transaction:
                         c.execute("ROLLBACK")
                     raise
+                self._zapisy += 1
             return len(MIGRACJE)
 
     def _kopia(self, wersja: int) -> Path:

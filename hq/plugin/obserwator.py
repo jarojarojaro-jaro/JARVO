@@ -352,6 +352,10 @@ class Obserwator:
         self._budzenia_syg: tuple | None = None
         self._budzenia_ponow_at = 0.0
         self._budzenia_blad_do = 0.0
+        self._sesje_wersja: tuple | None = None
+        self._sesje_lista: list[dict] = []
+        self._sesje_grupy: dict[str, dict[tuple, list[str]]] = {}
+        self._sesje_nasze: set[tuple[str, str]] = set()
 
     # ------------------------------------------------------------------------------------------- pętla
     async def petla(self) -> None:
@@ -413,7 +417,7 @@ class Obserwator:
             para = self.db.watek_sesji(agent, chat_id)
             if para is not None:
                 return para[0], agent, para[1]
-        for s in self.db.sesje_czlonkow():
+        for s in self._sesje_czlonkow():
             if s.get("sesja_id") == chat_id and s.get("watek_id"):
                 return str(s["watek_id"]), str(s["agent"]), str(s.get("rola") or "rozmowa")
         return None
@@ -491,14 +495,29 @@ class Obserwator:
                 self.log(f"jarvo-hq: podagenci {did} skończyli: budzę {p['agent']} w {p['watek_id']}")
 
     # ------------------------------------------------------------------------------------------- profile
-    async def _profile(self) -> set[str]:
-        """Profile członków z nową sygnaturą state.db; dla każdego rodowody, nowe wiersze i kompresje."""
+    def _sesje_czlonkow(self) -> list[dict]:
+        """Sesje członków z pamięci, odświeżane tylko po zmianie `rozmowy.db` (`wersja_danych`)."""
+        wersja = self.db.wersja_danych() if hasattr(self.db, "wersja_danych") else None
+        if wersja is not None and wersja == self._sesje_wersja:
+            return self._sesje_lista
+        lista = self.db.sesje_czlonkow()
         grupy: dict[str, dict[tuple, list[str]]] = {}
-        for s in self.db.sesje_czlonkow():
+        nasze: set[tuple[str, str]] = set()
+        for s in lista:
+            nasze.add((s["agent"], s["sesja_id"]))
             if s.get("watek_id"):
                 grupy.setdefault(s["agent"], {}).setdefault((s["watek_id"], s["rola"]), []).append(s["sesja_id"])
+        self._sesje_lista = lista
+        self._sesje_grupy = grupy
+        self._sesje_nasze = nasze
+        self._sesje_wersja = wersja
+        return lista
+
+    async def _profile(self) -> set[str]:
+        """Profile członków z nową sygnaturą state.db; dla każdego rodowody, nowe wiersze i kompresje."""
+        self._sesje_czlonkow()
         zmienione = set()
-        for agent, czlonkowie in grupy.items():
+        for agent, czlonkowie in list(self._sesje_grupy.items()):
             try:
                 sciezka = self.czytnik.state_db(agent)
             except ValueError:
@@ -648,7 +667,8 @@ class Obserwator:
             self._karty = await asyncio.to_thread(self.prace.karty_w_toku, self.pliki["kanban"])
         if zmiana_profili or teraz - self._dzierzawy_at >= DZIERZAWY_S:
             self._dzierzawy_at = teraz
-            nasze = {(s["agent"], s["sesja_id"]) for s in self.db.sesje_czlonkow()}
+            self._sesje_czlonkow()
+            nasze = self._sesje_nasze
             obce = []
             for agent in self.agenci.nazwy():
                 for d in await asyncio.to_thread(self.czytnik.dzierzawy_profilu, agent, teraz):
@@ -694,8 +714,9 @@ class Obserwator:
 
     # ------------------------------------------------------------------------------------------- przypinanie, sprzątanie
     async def _przypnij(self) -> None:
-        for s in self.db.sesje_czlonkow(nieprzypiete=True):
-            await self.rejestr.przypnij(s["agent"], s["sesja_id"])
+        for s in self._sesje_czlonkow():
+            if not s.get("przypieta") and s.get("watek_id"):
+                await self.rejestr.przypnij(s["agent"], s["sesja_id"])
 
     async def _sprzataj(self, teraz: float) -> None:
         ostatnie = float(self.db.meta("sprzatanie_at", "0") or 0)
