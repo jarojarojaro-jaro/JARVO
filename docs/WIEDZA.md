@@ -184,7 +184,7 @@ zgodny co do bajtu z narzędziem memory Hermesa (`tools/memory_tool_store.py`): 
 `\n§\n`, bez znaku na końcu, UTF-8, zapis atomowy (`.mem_*.tmp`, fsync, zamiana), pod tą samą blokadą (`MEMORY.md.lock`
 obok pliku, `flock` LOCK_EX, na Windows `msvcrt`; czekamy najwyżej 10 s, potem 503 `zajeta`). Limit znaków z `config.yaml`
 profilu (`memory.memory_char_limit`, `memory.user_char_limit`; build daje każdemu agentowi 6000 i 3000; bez nich 2200 i 1375 jak w Hermesie)
-liczony jak w Hermesie (wpisy ze separatorami). Pamięć bez miejsca na nowy wpis (wolne poniżej 400 znaków) oddaje przy lustrze najstarsze wpisy, które są już w skrzynce skarbca, do `<profil>/archiwum-pamieci.md`, aż wolne będzie 1200 znaków (`wiedza.odchudz_pamiec`, `progi_pamieci`). `wersja` = sha256 pliku z odczytu: inna na dysku = 409 `zmieniona` z aktualnym
+liczony jak w Hermesie (wpisy ze separatorami). Pamięć bez miejsca na nowy wpis (wolne poniżej `min(400 znaków, 15% limitu)`) oddaje przy lustrze najstarsze wpisy, które są już w skrzynce skarbca, do `<profil>/archiwum-pamieci.md`, aż wolne będzie co najmniej `min(1200 znaków, 35% limitu)` (`wiedza.odchudz_pamiec`, `progi_pamieci`; bez jawnego limitu w `config.yaml` zawór nie rusza pamięci). `wersja` = sha256 pliku z odczytu: inna na dysku = 409 `zmieniona` z aktualnym
 stanem (nic nie zapisane). Wpis pusty = 400 `pusty_wpis`; powtórzony, z sekretem, z linią „§” rozbijającą separator albo
 zatrzymany przez skaner zagrożeń Hermesa (`tools/threat_patterns`, gdy dashboard go ma) = 400 `zly_wpis`; ponad limit = 400
 `limit`. Po zapisie lustro, szkic nowych wpisów, indeks, wpis w LOG i punkt zapisu (gdy skarbiec wolny). Jarvo widzi zmianę
