@@ -239,7 +239,7 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         # rola elementu audio: jarvo-stt --mowa czyta plik (Silero VAD, wynik na stdout), wynik w pamięci procesu;
         # najwyżej pobiera model VAD do katalogu modeli przy pierwszym użyciu
         "/edit/rola",
-        # profil CPU panelu (profil.py): sys._current_frames() i /proc/self/task/*/schedstat, wynik tylko w odpowiedzi
+        # profil CPU panelu (profil.py): sys._current_frames() i zegary wątków, wynik tylko w odpowiedzi
         "/diag/profil",
         # fragmenty przed i po jednej zmiany Wideografa: odczyt <film>.zmiany.json (zapis decyzji to POST /edit/zmiana)
         "/edit/zmiana"}

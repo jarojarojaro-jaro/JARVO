@@ -222,6 +222,7 @@ ceil
 chdir
 check_all_command_guards
 chord_at
+clock_gettime
 collect
 column_stack
 comb
@@ -360,7 +361,6 @@ get_library_path
 get_matching_blocks
 get_messages
 get_meta
-get_native_id
 get_nowait
 get_osfhandle
 get_outputs
@@ -545,6 +545,7 @@ press_sequentially
 print_help
 process_time
 pstdev
+pthread_getcpuclockid
 ptp
 put
 put_along_axis

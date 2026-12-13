@@ -386,13 +386,18 @@ def test_dodaj_audio_rozpoznaje_mowe_w_dlugim_pliku(pr, tmp_path, monkeypatch, c
     """Długi plik bez podpowiedzi w nazwie (wywiad.m4a) dostaje rolę z VAD (jarvo-stt --mowa) zapisaną w projekcie;
     plik z podpowiedzią w nazwie nie woła VAD."""
     stt = tmp_path / "jarvo-stt"
-    stt.write_text("#!/bin/sh\necho '{\"mowa\": [[0.4, 52.0]], \"dlugosc\": 60, \"czesc\": 0.86}'\n", encoding="utf-8")
-    stt.chmod(0o755)
     wywolania = []
     monkeypatch.setattr(pr.ed, "tools", lambda: {"ffmpeg": "ffmpeg", "ffprobe": "ffprobe", "stt": str(stt)})
     monkeypatch.setattr(pr.ed, "probe", lambda p: {"duration": 300.0, "ok": True})
     prawdziwy = pr.subprocess.run
-    monkeypatch.setattr(pr.subprocess, "run", lambda cmd, **kw: (wywolania.append(cmd), prawdziwy(cmd, **kw))[1])
+
+    def run(cmd, **kw):                 # atrapa jarvo-stt bez powłoki, więc także na Windows
+        wywolania.append(cmd)
+        if cmd and cmd[0] == str(stt):
+            return pr.subprocess.CompletedProcess(cmd, 0, '{"mowa": [[0.4, 52.0]], "dlugosc": 60, "czesc": 0.86}\n', "")
+        return prawdziwy(cmd, **kw)
+
+    monkeypatch.setattr(pr.subprocess, "run", run)
     for n in ("wywiad.m4a", "muzyka-tlo.mp3"):
         (tmp_path / n).write_bytes(b"x")
     assert pr.main(["dodaj-audio", pr.film, str(tmp_path / "wywiad.m4a")]) == 0
