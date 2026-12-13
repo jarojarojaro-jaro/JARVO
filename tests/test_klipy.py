@@ -286,7 +286,7 @@ def test_gain_to_target_loudness_with_peak_headroom():
 def test_source_loudness_of_reel_segments(tmp_path):
     src = tmp_path / "glos.mp4"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:d=12", "-f", "lavfi",
-                    "-i", "anoisesrc=c=pink:d=12,volume='if(lt(t,6),0.05,0.2)':eval=frame", "-shortest",
+                    "-i", "sine=f=440:d=12,volume='if(lt(t,6),0.2,0.8)':eval=frame", "-shortest",
                     "-pix_fmt", "yuv420p", str(src)], check=True)
     cicha, glosna = K.glosnosc_zrodla(src, [(0.5, 5.5)]), K.glosnosc_zrodla(src, [(6.5, 11.5)])
     assert glosna[0] - cicha[0] == pytest.approx(12.0, abs=1.0)              # 0,05 → 0,2 = +12 dB

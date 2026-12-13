@@ -573,6 +573,26 @@ def test_skrypt_strony_przenosi_fokus_do_hasla(przegl):
     assert ocen(ctx, "press_key", {**cel, "key": "x"}).wolno
 
 
+def test_fokus_po_kliknieciu_ma_chwile_na_dojscie_do_pola(monkeypatch):
+    """Kliknięte pole w ramce innej domeny dostaje fokus z opóźnieniem (dokument nadrzędny dowiaduje się o fokusie
+    ramki przez proces przeglądarki): sprawdzenie czeka na pole do CZAS_FOKUSU_PO_KLIKU, a fokus, który został gdzie
+    indziej, kończy się `fokus_zmieniony`. 13.12 i trzy razy wcześniej test karty w ramce padł na tym pod obciążeniem."""
+    st = object.__new__(sterownik_cdp.Sterownik)
+    okno = type("Okno", (), {"dialog": None})()
+    cel, inne = ("s", 5, "ramka"), ("s", 9, None)
+    odczyty = [None, inne, cel]
+    monkeypatch.setattr(st, "_element_fokusu", lambda _o: odczyty.pop(0) if len(odczyty) > 1 else odczyty[0], raising=False)
+    monkeypatch.setattr(st, "_zawiera", lambda _o, a, b: a == b, raising=False)
+    st._sprawdz_fokus_w(okno, cel)                                  # trzeci odczyt: fokus doszedł, bez błędu
+    assert odczyty == [cel]
+    odczyty[:] = [inne]
+    monkeypatch.setattr(sterownik_cdp, "CZAS_FOKUSU_PO_KLIKU", 0.1)
+    start = time.monotonic()
+    with pytest.raises(sterownik_cdp.BladSterownika) as e:
+        st._sprawdz_fokus_w(okno, cel)
+    assert e.value.kod == "fokus_zmieniony" and time.monotonic() - start >= 0.1
+
+
 def test_file_i_siec_lokalna_zablokowane(przegl):
     st, proxy, _ = przegl
     nr = otworz(st, "file:///")

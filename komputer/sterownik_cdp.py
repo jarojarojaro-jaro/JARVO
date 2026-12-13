@@ -150,6 +150,8 @@ MAKS_NAPIS = 300
 CZAS_WEJSCIA = 10.0
 CZAS_RUCHU = 0.3                   # s: ruch kursora drogi bez potwierdzenia w tym czasie kończy drogę (_najedz)
 CZAS_FOKUSU = 10.0                 # s: tyle ważna jest ocena pola z fokusem przez zasady (sprawdzenie przy pisaniu)
+CZAS_FOKUSU_PO_KLIKU = 1.0         # s: tyle kliknięte pole ma na przyjęcie fokusu (w ramce innej domeny dokument
+                                   # nadrzędny dowiaduje się o fokusie ramki z opóźnieniem, pod obciążeniem dłuższym)
 PODGLAD_JAKOSC = 60                # JPEG klatek podglądu
 PODGLAD_MAKS = 1280                # px dłuższego boku klatki podglądu
 PODGLAD_KLATKI = 3                 # kl./s podglądu (potwierdzenie klatki po odstępie); pytający może chcieć 1 do 15
@@ -2060,11 +2062,16 @@ class Sterownik:
         tekstu. `cel` = (sesja, backendNodeId, frameId) elementu albo trafienia w punkcie."""
         if cel is None or okno.dialog:
             return
-        teraz = self._element_fokusu(okno)
-        if not teraz or not (self._zawiera(okno, cel, teraz) or self._zawiera(okno, teraz, cel)):
-            raise BladSterownika("fokus_zmieniony", "po kliknięciu fokus nie trafił do wskazanego pola (strona "
-                                                    "przeniosła go gdzie indziej); zrób get_window_state i spróbuj "
-                                                    "jeszcze raz")
+        koniec = time.monotonic() + CZAS_FOKUSU_PO_KLIKU
+        while True:
+            teraz = self._element_fokusu(okno)
+            if teraz and (self._zawiera(okno, cel, teraz) or self._zawiera(okno, teraz, cel)):
+                return
+            if time.monotonic() >= koniec:
+                raise BladSterownika("fokus_zmieniony", "po kliknięciu fokus nie trafił do wskazanego pola (strona "
+                                                        "przeniosła go gdzie indziej); zrób get_window_state i "
+                                                        "spróbuj jeszcze raz")
+            time.sleep(0.02)
 
     def _element_fokusu(self, okno: Okno) -> tuple | None | bool:
         """(sesja, backendNodeId, frameId) elementu z fokusem, None bez fokusu, False gdy nie wiadomo."""
