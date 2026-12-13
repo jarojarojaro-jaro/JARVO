@@ -24,9 +24,18 @@ import wiedza as w  # noqa: E402
 FLEET = {"orchestrator": "jarvo", "agents": [
     {"name": "jarvo", "short": "Jarvo", "title": "Main Judge", "emoji": "🛰️", "kind": "orchestrator", "description": "Main Judge.",
      "room": "bridge", "label": "Mostek", "telegram_topic": "general", "autonomy_max": "A1", "skills": [], "scripts": ["patrol.py"]}]}
-ATRAPA_HERMESA = """import json, os
+ATRAPA_HERMESA = """import contextlib, json, os
+_hak = []
+@contextlib.contextmanager
+def aux_progress_hook(hook):
+    _hak.append(hook)
+    try:
+        yield
+    finally:
+        _hak.pop()
 def call_llm(task, messages, max_tokens, temperature):
     assert task == "jarvo_wiedza", task
+    assert _hak and callable(_hak[-1]), "bez haka postępu limit czasu ucina odpowiedź, która się pisze"
     assert os.path.basename(os.environ["HERMES_HOME"]) == "jarvo", os.environ["HERMES_HOME"]
     tytul = next(l for l in messages[-1]["content"].splitlines() if l.startswith("- tytuł: "))[9:]
     return {"choices": [{"message": {"content": json.dumps({"wyniki": [{"decyzja": "nowa", "sciezka": "pojecia/" + tytul.lower(),

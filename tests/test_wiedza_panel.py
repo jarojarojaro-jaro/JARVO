@@ -113,9 +113,18 @@ def test_historia_notatki_z_polskimi_znakami(panel):
 
 
 # atrapa Hermesa dla procesu kompilacji: agent.auxiliary_client.call_llm sprawdza profil i odrzuca szkic
-ATRAPA_HERMESA = """import json, os
+ATRAPA_HERMESA = """import contextlib, json, os
+_hak = []
+@contextlib.contextmanager
+def aux_progress_hook(hook):
+    _hak.append(hook)
+    try:
+        yield
+    finally:
+        _hak.pop()
 def call_llm(task, messages, max_tokens, temperature):
     assert task == "jarvo_wiedza", task
+    assert _hak and callable(_hak[-1]), "bez haka postępu limit czasu ucina odpowiedź, która się pisze"
     assert os.path.basename(os.environ["HERMES_HOME"]) == "jarvo", os.environ["HERMES_HOME"]
     return {"choices": [{"message": {"content": json.dumps({"wyniki": [{"decyzja": "odrzuc", "powod": "atrapa"}]})}}]}
 """

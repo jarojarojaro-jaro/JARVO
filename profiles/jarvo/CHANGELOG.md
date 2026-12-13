@@ -1,8 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Kompilacja skarbca i wyciągi z rozmów odbierają odpowiedź modelu strumieniem: limit 600 s liczy ciszę dostawcy, a odpowiedź, która się pisze, nie jest ucinana; LOG kompilacji podaje czas przy błędzie wywołania i najdłuższe wywołanie przebiegu.
 - Komputer: po kliknięciu pola przed wpisaniem tekstu, hasła albo karty sterownik czeka do 1 s, aż fokus dojdzie do tego pola (pola w ramce innej domeny dostają go z opóźnieniem).
-- Kompilacja skarbca ma 600 s na jedno wywołanie modelu (szkic rozmowy z czterema notatkami trwa ok. 230 s), a LOG podaje czas przy błędzie wywołania i najdłuższe wywołanie przebiegu.
 - Panel na instalacji bez lektora albo bez efektów earshot mówi o tym wprost i podaje polecenie doinstalowania; lektora zastępuje głos przeglądarki.
 - Raport rutyny otwiera się z osi floty (wpisy z ukośnikiem w numerze).
 - Edytor otwiera klip bez analizy mowy bez błędu w konsoli, a pole „Inny adres” modelu lokalnego startuje puste z podpowiedzią.

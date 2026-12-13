@@ -363,10 +363,12 @@ def _tresc_odpowiedzi(resp: Any) -> str:
 
 
 def wywolaj_model(system: str, user: str, max_tokens: int = 1200) -> str:
-    """Główny model przez zadanie pomocnicze Hermesa (auxiliary.jarvo_wiedza); testy podmieniają tę funkcję."""
-    from agent.auxiliary_client import call_llm   # lazy: ciężki import, a testy go nie mają
-    resp = call_llm(task=ZADANIE_AUX, messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-                    max_tokens=max_tokens, temperature=0.2)
+    """Główny model przez zadanie pomocnicze Hermesa (auxiliary.jarvo_wiedza); testy podmieniają tę funkcję. Z hakiem
+    postępu odpowiedź przychodzi strumieniem, a limit czasu zadania liczy ciszę dostawcy, nie czas całej odpowiedzi."""
+    from agent.auxiliary_client import aux_progress_hook, call_llm   # lazy: ciężki import, a testy go nie mają
+    with aux_progress_hook(lambda: None):
+        resp = call_llm(task=ZADANIE_AUX, messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+                        max_tokens=max_tokens, temperature=0.2)
     return _tresc_odpowiedzi(resp)
 
 

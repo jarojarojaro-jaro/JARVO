@@ -438,9 +438,12 @@ nie w odłączonym procesie, więc po poleceniu nic nie zmienia skarbca w tle). 
 1 model; reszta czeka na następny przebieg. Błąd samego wywołania modelu (przekroczony czas, niedostępny dostawca, sieć)
 kończy przebieg i nie zabiera próby żadnemu szkicowi (Hermes po przekroczeniu czasu wyłącza dostawcę na 10 min, więc reszta
 partii padałaby od razu): szkic, przy którym wywołanie padło, dostaje licznik `awarie` i idzie na koniec kolejki, a po 10
-awariach do `skrzynka/odrzucone/`. Zadanie `auxiliary.jarvo_wiedza` ma limit czasu 600 s (szkic faktu na deepseek-v4.1-flash trwa
-ok. 20–25 s, szkic rozmowy z czterema notatkami 229 s; pomiary 2026-11-07 i 2026-12-13). Wpis błędu wywołania w LOG podaje
-czas („… po 180 s”), a nagłówek przebiegu najdłuższe wywołanie („model najdłużej: N s”). Wynik przebiegu widać w LOG i w zakładce.
+awariach do `skrzynka/odrzucone/`. Odpowiedź modelu przychodzi strumieniem (hak postępu Hermesa w `model_hermes`
+i `wywolaj_model`), więc limit zadania `auxiliary.jarvo_wiedza` (600 s) liczy ciszę dostawcy, czyli zawieszone połączenie,
+a nie czas całej odpowiedzi; odpowiedź, która się pisze, Hermes kończy dopiero po 2400 s. Pomiar 2026-12-13: szkic rozmowy
+z czterema notatkami 195 do 229 s, najdłuższa cisza 18 s (start odpowiedzi); szkic faktu ok. 20–25 s. Wpis błędu wywołania
+w LOG podaje czas („… po 600 s”), a nagłówek przebiegu najdłuższe wywołanie („model najdłużej: N s”). Wynik przebiegu
+widać w LOG i w zakładce.
 **Równolegle (od 2026-11-08):** model dostaje szkice falami po 3 (`ROWNOLEGLE`, wątki), a zapis idzie po kolei,
 w kolejności skrzynki, pod tą samą jedną blokadą. Strażnik tematu przy zapisie: gdy notatka zapisana wcześniej w tej fali
 jest wśród kandydatów szkicu (starych albo świeżych) albo celów jego odpowiedzi (ścieżka aktualizacji, ścieżka nowej
@@ -768,7 +771,7 @@ Wpisy do [SOURCES.md](SOURCES.md) i [TOOLBOX.md](TOOLBOX.md) dojdą z etapem, w 
 | `scripts/install-fleet.sh` (krok „Skarbiec wiedzy”) | `zasiej` przy każdym wdrożeniu |
 | `tests/test_wiedza.py` | testy skarbca |
 | `wiedza/plugin/plugin.yaml`, `wiedza/plugin/__init__.py` | wtyczka `jarvo-wiedza`: dostawca pamięci (`SkarbiecProvider`), hak kanbana (`karta_zamknieta`), zadanie pomocnicze `jarvo_wiedza` |
-| `scripts/build.py` → `build/plugins/jarvo-wiedza/` i `config.yaml` profili | kopia wtyczki z `wiedza.py`; `memory.provider`, `plugins.enabled`, `auxiliary.jarvo_wiedza.model` i `.timeout` (600 s) w każdym profilu |
+| `scripts/build.py` → `build/plugins/jarvo-wiedza/` i `config.yaml` profili | kopia wtyczki z `wiedza.py`; `memory.provider`, `plugins.enabled`, `auxiliary.jarvo_wiedza.model` i `.timeout` (600 s ciszy dostawcy) w każdym profilu |
 | `scripts/install-fleet.sh` (krok „Wtyczka jarvo-wiedza”) | kopia do `<dane>/plugins/jarvo-wiedza`, dowiązanie w `<dane>/profiles/<agent>/plugins/` |
 | `tests/test_wiedza_plugin.py` | testy wtyczki na stubie `agent.memory_provider` |
 | `wiedza/plugin/ksiega_bledow.py`, `tests/test_ksiega_bledow.py` | hak `transform_tool_result` księgi błędów (§4b) i jego testy z zasiewem, lintem i kompilacją szkicu `blad` |

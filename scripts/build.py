@@ -934,9 +934,9 @@ PRZEGLADARKA_PLUGIN = "jarvo-przegladarka"   # wyniki browser_* i browser_vault_
 DOSTAWCY_PLUGIN = "jarvo-dostawcy"     # dostawcy modeli agy-acp, omp-acp (dostawcy/plugin): host i każdy profil
 STYL_PLUGIN = "jarvo-styl"             # styl odpowiedzi profilu trybu lekkiego (styl/plugin + wiedza/plugin/styl.py)
 TOOLSET_PULPIT = "pulpit"
-# czas zadania jarvo_wiedza (s): szkic faktu na deepseek-v4.1-flash to ok. 20–25 s (pomiar 2026-11-07), a szkic rozmowy
-# z czterema notatkami 229 s, w tym 9842 tokeny rozumowania (pomiar 2026-12-13); przekroczenie wyłącza dostawcę
-# w Hermesie na 10 min i kończy przebieg
+# czas zadania jarvo_wiedza (s): tyle ciszy dostawcy kończy wywołanie (odpowiedź idzie strumieniem: kompilacja.py
+# model_hermes, wtyczka wywolaj_model), a Hermes wyłącza wtedy dostawcę na 10 min; odpowiedź, która się pisze, ma
+# czterokrotność tej liczby. Pomiar 2026-12-13: szkic rozmowy 195 do 229 s, najdłuższa cisza 18 s (start odpowiedzi)
 CZAS_ZADANIA_WIEDZY = 600
 
 
