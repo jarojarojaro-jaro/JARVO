@@ -837,3 +837,12 @@ def test_katalog_omp_odswiezany_po_zmianie_models_yml_albo_co_godzine(tmp_path, 
     wyk.katalog_omp()
     czekaj_na_kat()
     assert len(wolania) == 3
+    # okno wyboru modelu: katalog starszy niż 5 min odświeża się przy otwarciu (model dodany na serwerze lokalnym
+    # nie zmienia plików konfiguracji), stopka pyta dalej z pamięci
+    zegar[0] += 301.0
+    wyk.katalog_omp()
+    czekaj_na_kat()
+    assert len(wolania) == 3
+    wyk.katalog_omp(najstarszy_s=K.KATALOG_OMP_WYBOR_S)
+    czekaj_na_kat()
+    assert len(wolania) == 4

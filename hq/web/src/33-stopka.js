@@ -345,8 +345,10 @@ function KontekstWybor({ d, onKomenda }) {
 }
 
 // Limit planu rozmówcy (GET /limity): konto dostawcy z licznika, dwa paski (5 h, tydzień) z procentem; klik = wysuwka
-// z planem i odnowieniem. W spoczynku odświeżany co 5 min, a po końcu tury dowolnego rozmówcy i po otwarciu wysuwki od razu.
+// z planem i odnowieniem. W spoczynku odświeżany co 5 min, a od razu po końcu tury dowolnego rozmówcy, po otwarciu
+// wysuwki i po powrocie do karty ze stanem starszym niż 30 s (limit zresetowany u dostawcy w innej karcie).
 const LIMITY_CO_MS = 5 * 60 * 1000;
+const LIMITY_PO_POWROCIE_MS = 30 * 1000;
 const LIMITY = { t: 0, d: null, w: null, sluchacze: new Set(), stany: {}, brudne: false, timerKonca: 0 };
 function limityWczytaj(teraz) {
   if (document.hidden || LIMITY.w) { if (teraz) LIMITY.brudne = true; return; }
@@ -368,6 +370,7 @@ function useLimity() {
     const r0 = (typeof sklep !== "undefined" && sklep.stan && sklep.stan().rozmowcy) || [];
     for (const r of r0) if (r && r.klucz && !(r.klucz in LIMITY.stany)) LIMITY.stany[r.klucz] = r.stan;
     const tik = () => limityWczytaj(false);
+    const wrocil = () => limityWczytaj(!document.hidden && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS);
     tik();
     const t = setInterval(tik, 60 * 1000);
     const haki = typeof Strumien !== "undefined" && Strumien.naZdarzenie ? [
@@ -379,13 +382,13 @@ function useLimity() {
         if (pop === "pracuje" && z.stan !== "pracuje") limityPoTurze();
       }),
     ] : [];
-    document.addEventListener("visibilitychange", tik);
+    document.addEventListener("visibilitychange", wrocil);
     return () => {
       LIMITY.sluchacze.delete(pokaz);
       if (!LIMITY.sluchacze.size && LIMITY.timerKonca) { clearTimeout(LIMITY.timerKonca); LIMITY.timerKonca = 0; }
       clearInterval(t);
       haki.forEach((f) => f && f());
-      document.removeEventListener("visibilitychange", tik);
+      document.removeEventListener("visibilitychange", wrocil);
     };
   }, []);
   return d;

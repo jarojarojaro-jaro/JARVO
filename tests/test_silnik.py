@@ -156,3 +156,23 @@ def test_zamkniecie_zwalnia_pliki_domu(tmp_path):
         except FileNotFoundError:                   # deskryptor katalogu samego listdir, już zamknięty
             pass
     assert [p for p in otwarte if p.startswith(dom)] == []
+
+
+def test_czujnik_omp_nie_budzi_puli_watkow(swiat, monkeypatch):
+    """Tik czujnika omp biegnie w pętli silnika: w spoczynku żadnego zadania puli wątków na tik (13.12: wątek puli
+    co 0,15 s budził procesor 13 razy na sekundę przy otwartym panelu bez pracy)."""
+    w_puli, tiki = [], []
+    prawdziwy = asyncio.to_thread
+
+    async def licz(f, *a, **k):
+        w_puli.append(getattr(f, "__name__", ""))
+        return await prawdziwy(f, *a, **k)
+
+    def tik():
+        tiki.append(1)
+        return ()
+
+    monkeypatch.setattr(asyncio, "to_thread", licz)
+    monkeypatch.setattr(swiat.sil, "_tik_czujnika", tik)
+    time.sleep(0.7)
+    assert len(tiki) >= 2 and "tik" not in w_puli

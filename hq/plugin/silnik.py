@@ -43,7 +43,7 @@ DZIENNIK_MAKS = 2 * 1024 * 1024
 DZIENNIK_KOPIE = 4
 RUNDA_PELNA_S = 2.0              # lustro, raporty, oś floty i runda stanów bez budzenia
 RUNDA_MIN_S = 0.15               # najwyżej jedna runda stanów rozmówców na tyle (budzenia w serii)
-CZUJNIK_OMP_S = 0.15             # `stat` plików skrzynek i sesji omp (zmiana = runda stanów od razu)
+CZUJNIK_OMP_S = 0.15             # `stat` plików skrzynek i sesji omp w pętli silnika (zmiana = runda stanów od razu)
 
 
 LOG_OGON = 200_000               # bajty końca agent.log czytane przy pytaniu, czy Hermes właśnie streszcza historię
@@ -410,14 +410,13 @@ class Silnik:
     async def _czujnik_omp(self) -> None:
         """Co CZUJNIK_OMP_S sam `stat` plików omp rozmówców (`Serwis.sygnatura_omp`); zmiana budzi rundę stanów
         rozmówców omp, więc koniec tury z Telegrama, terminala albo panelu i każdy krok w pliku sesji są w panelu bez
-        czekania 2 s."""
+        czekania 2 s. Tik biegnie wprost w pętli silnika (kilkanaście `stat`): wątek puli na każdy tik budził
+        procesor 13 razy na sekundę także w spoczynku."""
         poprzednia = None
         while True:
             await asyncio.sleep(CZUJNIK_OMP_S)
             try:
-                syg = await asyncio.to_thread(self._tik_czujnika)
-            except asyncio.CancelledError:
-                raise
+                syg = self._tik_czujnika()
             except Exception as exc:
                 self.log(f"jarvo-hq: czujnik omp: {type(exc).__name__}")
                 continue
@@ -426,7 +425,7 @@ class Silnik:
             poprzednia = syg
 
     def _tik_czujnika(self) -> tuple:
-        """Wątek czujnika: podagenci sesji omp (sami nadają zmianę) i sygnatura plików omp rozmówców."""
+        """Tik czujnika: podagenci sesji omp (sami nadają zmianę) i sygnatura plików omp rozmówców."""
         if getattr(self.rozmowcy, "podagenci", None) is not None:
             self.rozmowcy.podagenci.tik()
         return self.rozmowcy.sygnatura_omp()

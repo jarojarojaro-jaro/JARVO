@@ -3022,23 +3022,31 @@ test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury do
   await mikro();
   assert.strictEqual(wywolania.length, 4, "po rozmowca.stan pracuje->wolny odświeża");
   assert.strictEqual(wywolania[3].swieze, true);
-  // ukryta karta + brak tury + powrót przed 5 min: zero zapytań
+  // ukryta karta + brak tury + powrót po 10 s: zero zapytań
   teraz += 10_000;
   doc.hidden = true;
   (docSluchacze.visibilitychange || []).forEach((f) => f());
   doc.hidden = false;
   (docSluchacze.visibilitychange || []).forEach((f) => f());
   await mikro();
-  assert.strictEqual(wywolania.length, 4, "powrót w spoczynku bez tury nie odpytuje");
-  // ukryta karta + koniec tury w tle -> odświeżenie natychmiast po powrocie do karty
+  assert.strictEqual(wywolania.length, 4, "szybki powrót do karty bez tury nie odpytuje");
+  // powrót po ponad 30 s (np. limit zresetowany u dostawcy w innej karcie): świeży stan od razu
   doc.hidden = true;
-  zdarzenia["przebieg.koniec"].forEach((f) => f({ watek_id: "w-inny", stan: "gotowe" }));
-  assert.strictEqual(wywolania.length, 4, "ukryta karta nie pyta w tle");
+  teraz += 40_000;
   doc.hidden = false;
   (docSluchacze.visibilitychange || []).forEach((f) => f());
   await mikro();
-  assert.strictEqual(wywolania.length, 5, "po powrocie po turze w tle odświeża");
-  assert.strictEqual(wywolania[4].swieze, true);
+  assert.strictEqual(wywolania.length, 5, "powrót do karty po 40 s odświeża");
+  assert.strictEqual(wywolania[4].swieze, true, "po powrocie z ?swieze=1");
+  // ukryta karta + koniec tury w tle -> odświeżenie natychmiast po powrocie do karty
+  doc.hidden = true;
+  zdarzenia["przebieg.koniec"].forEach((f) => f({ watek_id: "w-inny", stan: "gotowe" }));
+  assert.strictEqual(wywolania.length, 5, "ukryta karta nie pyta w tle");
+  doc.hidden = false;
+  (docSluchacze.visibilitychange || []).forEach((f) => f());
+  await mikro();
+  assert.strictEqual(wywolania.length, 6, "po powrocie po turze w tle odświeża");
+  assert.strictEqual(wywolania[5].swieze, true);
   sprzatania.forEach((f) => f());
 });
 

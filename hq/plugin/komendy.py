@@ -79,6 +79,8 @@ KOMENDA_CZEKAJ_S = 2.0           # tyle trasa czeka na wynik komendy skrzynki om
 KOMENDA_MAKS_S = 900.0           # dłużej komenda skrzynki nie może trwać (potem wpis „nie skończyła się”)
 OKNO_PAMIEC_S = 600.0            # okno kontekstu modelu pamiętane 10 min (metadane Hermesa mogą pytać sieci)
 KATALOG_OMP_S = 3600.0           # katalog modeli omp (okna, poziomy myślenia): po zmianie konfiguracji albo co godzinę
+KATALOG_OMP_WYBOR_S = 300.0      # otwarcie okna wyboru modelu odświeża katalog starszy niż 5 min (model dodany na
+                                 # serwerze lokalnym nie zmienia plików konfiguracji)
 LICZNIK_ZERO = {"model": "", "kontekst": 0, "okno": 0, "procent": 0.0, "wejscie": 0, "wyjscie": 0, "cache_odczyt": 0,
                 "cache_zapis": 0, "koszt": 0.0, "koszt_dzis": 0.0, "czas": 0.0}
 # dostawcy modeli w wybieraku stopki (23.11 właściciel: „modele mają być podzielone na subskrypcje”): slug →
@@ -770,12 +772,13 @@ class Wykonawca:
         kl = w.klucz if w is not None and getattr(w, "sekrety", None) else ""
         return self._omp_katalogi.setdefault(kl, {"kat": {}, "at": 0.0, "trwa": False, "konfig": None})
 
-    def katalog_omp(self, w=None) -> dict[str, dict]:
+    def katalog_omp(self, w=None, *, najstarszy_s: float = KATALOG_OMP_S) -> dict[str, dict]:
         """Katalog modeli omp z pamięci (okno kontekstu, poziomy myślenia, lista do wyboru); `omp models --json`
-        uruchamiane jest w tle po zmianie konfiguracji modeli albo raz na godzinę (KATALOG_OMP_S)."""
+        uruchamiane jest w tle po zmianie konfiguracji modeli albo gdy katalog jest starszy niż `najstarszy_s`
+        (stopka: godzina, okno wyboru modelu: 5 min)."""
         s = self._stan_katalogu(w)
         konfig = _odcisk_konfigu_omp(w)
-        if not s["trwa"] and (not s["at"] or konfig != s["konfig"] or time.monotonic() - s["at"] > KATALOG_OMP_S):
+        if not s["trwa"] and (not s["at"] or konfig != s["konfig"] or time.monotonic() - s["at"] > najstarszy_s):
             s["trwa"] = True
             threading.Thread(target=self._czytaj_katalog_omp, args=(w, konfig), name="omp-katalog", daemon=True).start()
         return s["kat"]
@@ -1168,7 +1171,7 @@ class Wykonawca:
         niezalogowani: list[dict] = []
         if k.zaplecze == "omp":
             w = k.wpis_omp
-            if not self.katalog_omp(w):
+            if not self.katalog_omp(w, najstarszy_s=KATALOG_OMP_WYBOR_S):
                 await asyncio.to_thread(self._czytaj_katalog_omp, w)
             kat = self.katalog_omp(w)
             ukryte = await asyncio.to_thread(self.bez_klucza, w)
