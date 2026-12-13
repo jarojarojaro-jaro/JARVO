@@ -34,7 +34,7 @@ Parakeeta) albo transkrypcja Parakeet (`jarvo-stt`).
 Pozycja domyślna: dół poza strefą opisu i przycisków (9:16: 26% od dołu, nad opisem TikToka; szerszy margines z prawej).
 Tekst ekranowy (hook) jest u góry i nie koliduje z napisami.
 
-Zasada: SRT, napisy wypalane i napisy edytora układa jedna funkcja wg zasad Netflix (najwyżej 42 znaki w linii i 2 linie, karaoke jedna, łamanie po znaczeniu bez przyimka ani spójnika na końcu linii, wejście najwyżej 0,25 s od początku słów i wyjście najwyżej 0,5 s po mowie, tempo do 17 znaków/s, co najmniej 0,83 s, przerwa od 2 klatek, bez przechodzenia przez cięcie), a `napisy.py sprawdz` ma pokazać najwyżej 2% napisów z błędami, przy czym szybsza niż 17 znaków/s mowa jest ostrzeżeniem `szybka_mowa`, nie błędem.
+Zasada: SRT, napisy wypalane i napisy edytora układa jedna funkcja wg zasad Netflix (najwyżej 42 znaki w linii i 2 linie, karaoke jedna, łamanie po znaczeniu bez przyimka ani spójnika na końcu linii, wejście najwyżej 0,25 s od początku słów i wyjście najwyżej 0,5 s po mowie, tempo do 17 znaków/s, co najmniej 0,83 s, przerwa od 2 klatek, a karaoke jeden za drugim bez przerwy, bez przechodzenia przez cięcie), a `napisy.py sprawdz` ma pokazać najwyżej 2% napisów z błędami, przy czym szybsza niż 17 znaków/s mowa jest ostrzeżeniem `szybka_mowa`, nie błędem.
 
 ## Kroki
 1. **Transkrypcja:** `@@PY@@ "$HERMES_HOME/scripts/napisy.py" <wideo>` → `<wideo>.srt` (+ `.ass`).

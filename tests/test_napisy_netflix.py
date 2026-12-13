@@ -115,6 +115,19 @@ def test_krotki_napis_przed_cieciem_nie_naklada_sie_na_nastepny():
     assert b["start"] - a["end"] >= 2 / 24 - 1e-3
 
 
+def test_karaoke_w_ciaglej_mowie_bez_pustych_klatek_a_zwykle_z_przerwa():
+    """Ciągła mowa: napisy w jednej linii (karaoke, rolki) stykają się bez pustej klatki, zwykłe mają 2 klatki
+    przerwy; prawdziwa pauza w mowie zostaje pustym ekranem w obu."""
+    slowa = mowa("Dzień dobry, tu Jarvo bez Dockera. Napisy mają polskie znaki i lecą jeden za drugim bez końca.")
+    slowa += mowa("Po długiej pauzie dalej.", slowa[-1][1] + 2.0)
+    karaoke = ed.lines_from_words(slowa, max_chars=18, max_lines=1, fps=FPS)
+    zwykle = ed.lines_from_words(slowa, max_chars=18, fps=FPS)
+    przerwy = lambda n: [round((b["start"] - a["end"]) * FPS) for a, b in zip(n, n[1:])]  # noqa: E731
+    g = przerwy(karaoke)
+    assert len(karaoke) > 3 and sum(1 for x in g if x) == 1 and max(g) > 12, g          # pusto tylko w pauzie
+    assert len(zwykle) > 1 and min(przerwy(zwykle)) == ed.NAPIS_PRZERWA
+
+
 def test_karaoke_wypalane_nie_wychodzi_poza_napis(monkeypatch):
     """Napis krótszy od swojej mowy (granica przesunięta pod następny napis): podświetlenie słowa kończy się z napisem,
     bez zdarzenia ASS stojącego na ekranie razem z następnym napisem."""

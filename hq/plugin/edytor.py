@@ -2907,7 +2907,7 @@ NAPIS_LINIE = 2
 NAPIS_CPS = 17.0        # tempo czytania (znaki ze spacjami na sekundę, dorośli)
 NAPIS_MIN = 0.83        # s
 NAPIS_MAX = 7.0         # s
-NAPIS_PRZERWA = 2       # klatki między napisami
+NAPIS_PRZERWA = 2       # klatki między napisami w dwóch liniach; jedna linia (karaoke, rolki) idzie bez przerwy
 NAPIS_DOMKNIJ = 12      # krótszą przerwę (do następnego napisu albo cięcia) domykamy do NAPIS_PRZERWA klatek
 NAPIS_PAUZA = 0.8       # dłuższa pauza w mowie zawsze kończy napis
 NAPIS_WEJSCIE = 0.25    # wejście napisu najwyżej tyle s przed albo po początku jego słów (synchron z mową)
@@ -2970,7 +2970,10 @@ def lines_from_words(words: list, max_chars: int = NAPIS_ZNAKI, max_lines: int =
     ważniejszy niż tempo, więc wejście najwyżej NAPIS_WEJSCIE od pierwszego słowa, wyjście najwyżej NAPIS_WYJSCIE
     po ostatnim; w tych oknach co najmniej `min_dur` i tyle, by tempo nie przekroczyło `cps` (wydłużenie w ciszę,
     wcześniejsze wejście, przesunięcie granicy stykających się napisów), najwyżej `max_dur`, przerwa
-    ≥ NAPIS_PRZERWA klatek, krótsza niż NAPIS_DOMKNIJ domknięta, bez przechodzenia przez cięcie. `words` = czasy
+    ≥ NAPIS_PRZERWA klatek, krótsza niż NAPIS_DOMKNIJ domknięta, bez przechodzenia przez cięcie. Napisy w jednej
+    linii (`max_lines=1`: karaoke, rolki) idą jeden za drugim bez przerwy: zmiana podświetlenia i tak pokazuje nowy
+    napis, a 2 puste klatki co kilka słów migają na wypalonym filmie (13.12: próba natywnie trafiła w taką
+    przerwę i nie zobaczyła napisów). `words` = czasy
     słów od początku napisu (karaoke), `mowa` = [początek, koniec] jego słów. Wtrąceń nie pokazujemy."""
     ws = [(float(w[0]), float(w[1]), str(w[2]), bool(len(w) > 3 and w[3])) for w in words if not is_filler(str(w[2]))]
     n = len(ws)
@@ -3030,7 +3033,7 @@ def lines_from_words(words: list, max_chars: int = NAPIS_ZNAKI, max_lines: int =
         j = i
     grupy.reverse()
     # czas na siatce klatek
-    f, g, dom = float(fps), NAPIS_PRZERWA, NAPIS_DOMKNIJ
+    f, g, dom = float(fps), (NAPIS_PRZERWA if max_lines > 1 else 0), NAPIS_DOMKNIJ
     cf = [round(c * f) for c in cuts]
     max_f = round(max_dur * f)
     # okna w klatkach: wejście ±NAPIS_WEJSCIE od pierwszego słowa, wyjście najwyżej NAPIS_WYJSCIE po ostatnim

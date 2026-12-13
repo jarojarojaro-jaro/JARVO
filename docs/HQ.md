@@ -461,7 +461,7 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   przez `POST /edit/napisy`, ta sama funkcja co SRT i napisy wypalane Wideografa): najwyżej 2 linie po 42 znaki
   (w pionie 22, napisy z karaoke w jednej linii), łamanie po znaczeniu bez przyimka ani spójnika na końcu linii,
   wejście najwyżej 0,25 s od początku słów i wyjście najwyżej 0,5 s po mowie (synchron ważniejszy niż tempo), w tych
-  granicach tempo do 17 znaków/s, co najmniej 0,83 s, przerwa od 2 klatek, klip na osi to osobne ujęcie (napis nie
+  granicach tempo do 17 znaków/s, co najmniej 0,83 s, przerwa od 2 klatek (karaoke i inne napisy w jednej linii jeden za drugim bez przerwy), klip na osi to osobne ujęcie (napis nie
   przechodzi przez cięcie), bez wtrąceń.
 - **Karaoke:** napisy ze słów (automatyczne, nie z pliku `.srt`) pamiętają czas każdego słowa (`words`, liczony od
   początku napisu, więc przesunięty napis zabiera go ze sobą). Pole **Karaoke** w zakładce „Napisy” podświetla słowo
