@@ -1136,6 +1136,7 @@ class Wejscie:
         self.ekran = Ekran(Dostepnosc())
         self.sesje: set[Sesja] = set()
         self._lock = threading.Lock()
+        self._koniec = threading.Event()
         self.srodowisko = {k: v for k, v in os.environ.items()
                            if k in ("HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TZ", "DISPLAY", "XAUTHORITY",
                                     "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")}
@@ -1168,6 +1169,10 @@ class Wejscie:
     def sluchaj_cua(self, s: socket.socket) -> None:
         while True:
             klient, _ = s.accept()
+            if self._koniec.is_set():               # połączenie budzące z zamknij()
+                klient.close()
+                s.close()
+                return
             with self._lock:
                 if len(self.sesje) >= MAKS_SESJE:
                     klient.close()
@@ -1179,7 +1184,19 @@ class Wejscie:
     def sluchaj_ster(self, s: socket.socket) -> None:
         while True:
             klient, _ = s.accept()
+            if self._koniec.is_set():               # połączenie budzące z zamknij()
+                klient.close()
+                s.close()
+                return
             threading.Thread(target=self._sterowanie, args=(klient,), daemon=True).start()
+
+    def zamknij(self) -> None:
+        """Koniec nasłuchu na cua.sock i ster.sock (testy; w kontenerze wejście kończy się z procesem): pętla `accept`
+        każdego gniazda dostaje połączenie budzące, zamyka gniazdo i wychodzi. Sesje kończy `Sesja.zamknij`."""
+        self._koniec.set()
+        for sciezka in (CUA, STER):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as k:
+                k.connect(sciezka)
 
     def _sterowanie(self, klient: socket.socket) -> None:
         klient.settimeout(5)

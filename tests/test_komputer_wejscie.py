@@ -121,6 +121,7 @@ def komputer(monkeypatch):
     yield K
     for s in list(w.sesje):
         s.zamknij()
+    w.zamknij()
     shutil.rmtree(katalog, ignore_errors=True)
 
 
