@@ -1,7 +1,9 @@
 """Odczyt przyrostowy: czytnik (czytaj_przyrostowo, obie drogi) i wznowienie pozycji członka (scalanie._ogon).
 Każdy wynik jest porównany z odczytem bez pamięci."""
 import json
+import random
 import sqlite3
+import time
 
 import pytest
 
@@ -165,6 +167,347 @@ def test_przyrost_nie_czyta_calych_starych_wierszy_z_sql(tmp_path, monkeypatch):
         assert wywolania_get[0] == 1
     finally:
         c_her.zamknij()
+        cz.zamknij_pule()
+
+
+def test_kontrprzyklad_podmiana_tresci_tej_samej_dlugosci_po_odbudowie_indeksu(czytnik):
+    """Realna ścieżka Hermesa: set_user_message_content / resolve_and_repair_transcript_batch zmienia treść
+    na tekst tej samej długości w bajtach, a _ensure_display_order odbudowuje display_order na to samo id."""
+    c, baza = czytnik
+    stare, _ = odczyt(c, baza, "s-indeks")
+    conn = sqlite3.connect(baza)
+    with conn:
+        w = conn.execute(
+            "SELECT id, role, timestamp, tool_call_id, tool_calls, tool_name FROM messages "
+            "WHERE session_id = 's-indeks' AND content = 'dopisz NIP'"
+        ).fetchone()
+        assert w is not None
+        nowa_tresc = "dopisz VAT"            # dokładnie 10 bajtów UTF-8, jak "dopisz NIP"
+        conn.execute("UPDATE messages SET content = ? WHERE id = ?", (nowa_tresc, w[0]))
+        nowa_ident = stan_hermesa._tozsamosc(w[1], nowa_tresc, w[2], w[3], w[4], w[5])
+        # Odbudowa indeksu jak SessionDB._ensure_display_order: display_order wraca na to samo id
+        conn.execute("UPDATE messages SET display_order = ?, display_identity = ? WHERE id = ?",
+                     (w[0], nowa_ident, w[0]))
+    conn.close()
+    nowe, rodzaje = odczyt(c, baza, "s-indeks")
+    assert rodzaje == ["pelny"] and nowe != stare
+    assert any(p["tresc"] == "dopisz VAT" for p in nowe)
+
+
+def test_kontrprzyklad_podmiana_tresci_tej_samej_dlugosci_bez_indeksu(czytnik):
+    """Realna ścieżka Hermesa (transcript_repair.py:49, set_user_message_content:867) na starej sesji bez
+    display_order: naprawa białoznakowego wiersza '   ' -> 'tak' (3 bajty -> 3 bajty)."""
+    c, baza = czytnik
+    conn = sqlite3.connect(baza)
+    with conn:
+        conn.execute("INSERT INTO messages (session_id, role, content, timestamp, active, compacted) "
+                     "VALUES ('s-stara', 'assistant', '   ', 200.0, 1, 0)")
+        conn.execute("UPDATE messages SET display_order = NULL WHERE session_id = 's-stara'")
+    conn.close()
+    stare, _ = odczyt(c, baza, "s-stara")
+    zapis(baza, "UPDATE messages SET content = 'tak' WHERE session_id = 's-stara' AND content = '   '")
+    nowe, rodzaje = odczyt(c, baza, "s-stara")
+    assert rodzaje == ["pelny"] and nowe != stare and nowe[-1]["tresc"] == "tak"
+
+
+def test_kontrprzyklad_tresc_null_na_pusty_w_starej_sesji(czytnik):
+    """Zmiana content z NULL na '' w starej sesji bez indeksu zmienia klucz deduplikacji przy kolejnym dopisku."""
+    c, baza = czytnik
+    conn = sqlite3.connect(baza)
+    with conn:
+        conn.execute("INSERT INTO messages (session_id, role, content, timestamp, active, compacted) "
+                     "VALUES ('s-stara', 'user', NULL, 250.0, 1, 0)")
+        conn.execute("UPDATE messages SET display_order = NULL WHERE session_id = 's-stara'")
+    conn.close()
+    stare, _ = odczyt(c, baza, "s-stara")
+    conn = sqlite3.connect(baza)
+    with conn:
+        conn.execute("UPDATE messages SET content = '' WHERE session_id = 's-stara' AND timestamp = 250.0")
+        conn.execute("INSERT INTO messages (session_id, role, content, timestamp, active, compacted) "
+                     "VALUES ('s-stara', 'user', '', 250.0, 1, 0)")
+    conn.close()
+    nowe, rodzaje = odczyt(c, baza, "s-stara")
+    assert rodzaje == ["pelny"] and len(nowe) == len(stare)
+
+
+def test_kontrprzyklad_backfill_display_identity_bez_zmiany_display_order(tmp_path):
+    """_ensure_display_order na starej sesji bez duplikatów wypełnia display_identity bez zmiany display_order."""
+    (tmp_path / "web").mkdir()
+    baza = stan_hermesa.zbuduj(tmp_path / "web" / "state.db")
+    conn = sqlite3.connect(baza)
+    with conn:
+        conn.execute("INSERT INTO sessions (id, source, title, started_at, last_activity_at) "
+                     "VALUES ('s-unik', 'api_server', 'Unikalna', 100.0, 110.0)")
+        conn.execute("INSERT INTO messages (session_id, role, content, timestamp, active, compacted) "
+                     "VALUES ('s-unik', 'user', 'raz', 101.0, 1, 0)")
+        conn.execute("INSERT INTO messages (session_id, role, content, timestamp, active, compacted) "
+                     "VALUES ('s-unik', 'assistant', 'dwa', 102.0, 1, 0)")
+    conn.close()
+    try:
+        poz1, stan1, rodzaj1 = cz.czytaj_przyrostowo(baza, "s-unik")
+        assert rodzaj1 == "pelny" and stan1["indeks"] is False and len(poz1) == 2
+
+        conn = sqlite3.connect(baza)
+        with conn:
+            for r in conn.execute("SELECT id, role, content, timestamp, tool_call_id, tool_calls, tool_name "
+                                  "FROM messages WHERE session_id = 's-unik'").fetchall():
+                ident = stan_hermesa._tozsamosc(r[1], r[2], r[3], r[4], r[5], r[6])
+                conn.execute("UPDATE messages SET display_identity = ? WHERE id = ?", (ident, r[0]))
+        conn.close()
+
+        poz2, stan2, rodzaj2 = cz.czytaj_przyrostowo(baza, "s-unik", stan1)
+        assert rodzaj2 == "pelny" and stan2["indeks"] is True and poz2 == poz1
+    finally:
+        cz.zamknij_pule()
+
+
+def test_kontrprzyklad_dopisz_kopie_nosnika_kompresji_w_starej_sesji_hermes(tmp_path, monkeypatch):
+    """W starej sesji bez indeksu SessionDB._display_dedupe_key liczy tożsamość nośnika kompresji z rozpakowanej
+    treści użytkownika; dopisanie zwykłej kopii tej treści musi wrócić do pełnego odczytu zamiast dublować wpis."""
+    class WiernaAtrapaDB:
+        def __init__(self, sciezka, read_only=False):
+            self.sciezka = sciezka
+
+        def get_messages(self, sid, include_compacted=False):
+            with cz._odczyt(self.sciezka) as conn:
+                wybrane = {}
+                for r in conn.execute(
+                    "SELECT * FROM messages WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id ASC",
+                    (sid,),
+                ):
+                    if (cz._meta(r["display_metadata"]) or {}).get("model_only"):
+                        continue
+                    tresc = r["content"]
+                    if r["role"] == "user" and (r["_compressed_summary"] or cz.czy_streszczenie(tresc)):
+                        widok = cz._bez_przekazania(tresc)
+                        if widok is not None:
+                            tresc = widok
+                    k = (r["role"], tresc, r["timestamp"], r["tool_call_id"], r["tool_calls"], r["tool_name"])
+                    jest = wybrane.get(k)
+                    if jest is None or (r["active"], r["id"]) > (jest["active"], jest["id"]):
+                        wybrane[k] = r
+                return [cz._jak_hermes(r) for r in wybrane.values()]
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(cz, "_hermes", lambda: (WiernaAtrapaDB, lambda rows, home=None: [cz.projektuj(m) for m in rows]))
+    (tmp_path / "web").mkdir()
+    baza = stan_hermesa.zbuduj(tmp_path / "web" / "state.db")
+    c = cz.Czytnik(tmp_path, lambda: ["web"], tryb="hermes")
+    try:
+        stare = c.sesja("web", "s-stara")
+        assert stare
+        # W s-stara wiersz z timestamp=113.0 to nośnik streszczenia z żywą treścią "A teraz kolory?"
+        zapis(baza, "INSERT INTO messages (session_id, role, content, timestamp, active, compacted) "
+                    "VALUES ('s-stara', 'user', 'A teraz kolory?', 113.0, 1, 0)")
+        po_dopisku = c.sesja("web", "s-stara")
+        pelny = cz.czytaj_hermes(baza, "s-stara")
+        assert po_dopisku == pelny
+    finally:
+        c.zamknij()
+        cz.zamknij_pule()
+
+
+def test_kontrprzyklad_stan_innej_sesji_nie_jest_uzywany(tmp_path):
+    """Przekazanie stanu z jednej sesji do drugiej w czytaj_przyrostowo nie może zwrócić 'bez_zmian'."""
+    (tmp_path / "web").mkdir()
+    baza = stan_hermesa.zbuduj(tmp_path / "web" / "state.db")
+    zapis(baza, "INSERT INTO sessions (id, source, title, started_at, last_activity_at) "
+                "VALUES ('s-pusta-2', 'api_server', 'Druga pusta', 95.0, 125.0)")
+    try:
+        _, stan1, rodzaj1 = cz.czytaj_przyrostowo(baza, "s-pusta")
+        assert rodzaj1 == "pelny"
+        _, _, rodzaj2 = cz.czytaj_przyrostowo(baza, "s-pusta-2", stan1)
+        assert rodzaj2 == "pelny"
+    finally:
+        cz.zamknij_pule()
+
+
+def _odbuduj_indeks(conn: sqlite3.Connection, sid: str) -> None:
+    """Backfill jak SessionDB._ensure_display_order: ustawia display_identity i display_order."""
+    pierwsze: dict[bytes, int] = {}
+    for r in conn.execute(
+        "SELECT id, role, content, timestamp, tool_call_id, tool_calls, tool_name "
+        "FROM messages WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id ASC",
+        (sid,),
+    ).fetchall():
+        ident = stan_hermesa._tozsamosc(r[1], r[2], r[3], r[4], r[5], r[6])
+        ord_ = pierwsze.setdefault(ident, r[0])
+        conn.execute("UPDATE messages SET display_order = ?, display_identity = ? WHERE id = ?", (ord_, ident, r[0]))
+
+
+def test_wlasnosc_losowe_mutacje_zgodne_z_pelnym_odczytem(tmp_path, monkeypatch):
+    """Test własności (ustalone ziarno): kilkaset losowych operacji (dopisywanie, zmiana flag, podmiana treści
+    także tej samej długości i po odbudowie indeksu, zmiana metadanych/myśli/narzędzi, kasowanie, kompresja)
+    na sesjach z indeksem i bez indeksu; po każdym kroku czytaj_przyrostowo(stan) == pełny odczyt bez stanu."""
+    t0 = time.monotonic()
+    monkeypatch.setattr(cz, "_hermes", lambda: (AtrapaDB, lambda rows, home=None: [cz.projektuj(m) for m in rows]))
+    (tmp_path / "web").mkdir()
+    baza = stan_hermesa.zbuduj(tmp_path / "web" / "state.db")
+    rng = random.Random(1312)
+    stany: dict[tuple[str, bool], dict | None] = {}
+    poprzednie: dict[tuple[str, bool], list[dict] | None] = {}
+    liczniki: dict[str, int] = {}
+    ts_seq = 500.0
+
+    def wstaw_wiersz(conn: sqlite3.Connection, sid: str, z_indeksem: bool) -> None:
+        nonlocal ts_seq
+        ts_seq += 1.0
+        typ = rng.choice(("user", "assistant", "assistant_tool", "tool", "model_only", "cofniety", "streszczenie", "kopia"))
+        if typ == "kopia":
+            stary_w = conn.execute(
+                "SELECT role, content, timestamp, tool_call_id, tool_calls, tool_name, display_identity "
+                "FROM messages WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id DESC LIMIT 1",
+                (sid,),
+            ).fetchone()
+            if stary_w is not None:
+                conn.execute(
+                    "INSERT INTO messages (session_id, role, content, timestamp, tool_call_id, tool_calls, tool_name, "
+                    "active, compacted, display_identity) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?)",
+                    (sid, *stary_w[:6], stary_w[6] if z_indeksem else None),
+                )
+                return
+            typ = "user"
+        rola = "assistant" if typ in ("assistant", "assistant_tool", "cofniety") else ("tool" if typ == "tool" else "user")
+        tresc = f"tekst-{rng.randint(100, 999)}"
+        if typ == "streszczenie":
+            tresc = f"{stan_hermesa.STRESZCZENIE} nr {rng.randint(1, 99)}"
+        tc = json.dumps(stan_hermesa.WYWOLANIE) if typ == "assistant_tool" else None
+        tcid = "call_1" if typ == "tool" else None
+        tname = "terminal" if typ == "tool" else None
+        mysl = f"mysl-{rng.randint(10, 99)}" if typ == "assistant_tool" and rng.random() < 0.5 else None
+        meta = json.dumps({"model_only": True}) if typ == "model_only" else None
+        kind = "steer" if typ == "user" and rng.random() < 0.2 else None
+        aktywny = 0 if typ == "cofniety" else 1
+        sum_flag = 1 if typ == "streszczenie" else 0
+        ident = stan_hermesa._tozsamosc(rola, tresc, ts_seq, tcid, tc, tname) if z_indeksem else None
+        conn.execute(
+            "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp, "
+            "reasoning, _compressed_summary, active, compacted, display_kind, display_metadata, display_identity) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+            (sid, rola, tresc, tcid, tc, tname, ts_seq, mysl, sum_flag, aktywny, kind, meta, ident),
+        )
+
+    try:
+        for sid in ("s-indeks", "s-stara"):
+            for hermes in (False, True):
+                poz, stan, rodzaj = cz.czytaj_przyrostowo(baza, sid, None, hermes=hermes)
+                assert rodzaj == "pelny"
+                stany[(sid, hermes)] = stan
+                poprzednie[(sid, hermes)] = poz
+
+        for krok in range(300):
+            sid = "s-indeks" if krok % 2 == 0 else "s-stara"
+            z_indeksem = sid == "s-indeks"
+            akcja = rng.choices(
+                ("dopisz", "flaga", "tresc", "meta", "skasuj", "kompresja", "backfill", "bez_zmian"),
+                weights=(32, 14, 16, 12, 8, 6, 4, 8),
+            )[0]
+            conn = sqlite3.connect(baza)
+            with conn:
+                wiersze = conn.execute(
+                    "SELECT id, role, content, timestamp, tool_call_id, tool_calls, tool_name, active, compacted "
+                    "FROM messages WHERE session_id = ? ORDER BY id ASC",
+                    (sid,),
+                ).fetchall()
+                if akcja == "dopisz" or not wiersze:
+                    for _ in range(rng.choice((1, 1, 2))):
+                        wstaw_wiersz(conn, sid, z_indeksem)
+                elif akcja == "flaga":
+                    w = rng.choice(wiersze)
+                    conn.execute(
+                        "UPDATE messages SET active = ?, compacted = ?, _compressed_summary = ? WHERE id = ?",
+                        (rng.choice((0, 1)), rng.choice((0, 1)), rng.choice((0, 1)), w[0]),
+                    )
+                elif akcja == "tresc":
+                    w = rng.choice(wiersze)
+                    stara = w[2] or ""
+                    wariant = rng.choice(("ta_sama_dlugosc", "inna", "null", "pusty", "znak30"))
+                    if wariant == "ta_sama_dlugosc" and stara:
+                        nowa = ("X" if stara[0] != "X" else "Y") + stara[1:]
+                    elif wariant == "null":
+                        nowa = None
+                    elif wariant == "pusty":
+                        nowa = ""
+                    elif wariant == "znak30":
+                        nowa = f"a\x1eb-{rng.randint(1, 99)}"
+                    else:
+                        nowa = f"zmiana-{krok}"
+                    conn.execute("UPDATE messages SET content = ? WHERE id = ?", (nowa, w[0]))
+                    if z_indeksem and rng.random() < 0.6:
+                        _odbuduj_indeks(conn, sid)
+                elif akcja == "meta":
+                    w = rng.choice(wiersze)
+                    pole = rng.choice(("display_metadata", "display_kind", "reasoning", "tool_name", "display_order"))
+                    if pole == "display_metadata":
+                        val = rng.choice((None, json.dumps({"reactions": [f"r{krok}"]}), json.dumps({"model_only": True})))
+                        conn.execute("UPDATE messages SET display_metadata = ? WHERE id = ?", (val, w[0]))
+                    elif pole == "display_kind":
+                        conn.execute("UPDATE messages SET display_kind = ? WHERE id = ?",
+                                     (rng.choice((None, "steer", "failed_turn")), w[0]))
+                    elif pole == "reasoning":
+                        conn.execute("UPDATE messages SET reasoning = ? WHERE id = ?",
+                                     (rng.choice((None, f"nowa-mysl-{krok}")), w[0]))
+                    elif pole == "tool_name":
+                        conn.execute("UPDATE messages SET tool_name = ? WHERE id = ?",
+                                     (rng.choice((None, "terminal", "read_file")), w[0]))
+                    elif len(wiersze) >= 2:
+                        idx = rng.randint(0, len(wiersze) - 2)
+                        a, b = wiersze[idx], wiersze[idx + 1]
+                        oa = conn.execute("SELECT display_order FROM messages WHERE id = ?", (a[0],)).fetchone()[0]
+                        ob = conn.execute("SELECT display_order FROM messages WHERE id = ?", (b[0],)).fetchone()[0]
+                        conn.execute("UPDATE messages SET display_order = ? WHERE id = ?", (ob, a[0]))
+                        conn.execute("UPDATE messages SET display_order = ? WHERE id = ?", (oa, b[0]))
+                elif akcja == "skasuj":
+                    w = rng.choice(wiersze)
+                    conn.execute("DELETE FROM messages WHERE id = ?", (w[0],))
+                elif akcja == "kompresja":
+                    aktywne = [w for w in wiersze if w[7] == 1]
+                    ogon = aktywne[-2:] if len(aktywne) >= 2 else aktywne
+                    ogon_ids = [w[0] for w in ogon]
+                    if ogon_ids:
+                        ph = ",".join("?" * len(ogon_ids))
+                        conn.execute(f"UPDATE messages SET active = 0, compacted = 0 WHERE id IN ({ph})", ogon_ids)
+                        conn.execute(f"UPDATE messages SET active = 0, compacted = 1 "
+                                     f"WHERE session_id = ? AND active = 1 AND id NOT IN ({ph})", (sid, *ogon_ids))
+                    else:
+                        conn.execute("UPDATE messages SET active = 0, compacted = 1 WHERE session_id = ? AND active = 1", (sid,))
+                    ts_seq += 1.0
+                    sum_tresc = f"{stan_hermesa.STRESZCZENIE} k{krok}"
+                    ident_s = stan_hermesa._tozsamosc("user", sum_tresc, ts_seq, None, None, None) if z_indeksem else None
+                    conn.execute(
+                        "INSERT INTO messages (session_id, role, content, timestamp, _compressed_summary, "
+                        "active, compacted, display_identity) VALUES (?, 'user', ?, ?, 1, 1, 0, ?)",
+                        (sid, sum_tresc, ts_seq, ident_s),
+                    )
+                    for ow in ogon:
+                        ident_o = stan_hermesa._tozsamosc(ow[1], ow[2], ow[3], ow[4], ow[5], ow[6]) if z_indeksem else None
+                        conn.execute(
+                            "INSERT INTO messages (session_id, role, content, timestamp, tool_call_id, tool_calls, "
+                            "tool_name, active, compacted, display_identity) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?)",
+                            (sid, ow[1], ow[2], ow[3], ow[4], ow[5], ow[6], ident_o),
+                        )
+                elif akcja == "backfill":
+                    _odbuduj_indeks(conn, sid)
+            conn.close()
+
+            for hermes in (False, True):
+                klucz = (sid, hermes)
+                poz, stan, rodzaj = cz.czytaj_przyrostowo(baza, sid, stany[klucz], hermes=hermes)
+                pelny, _, _ = cz.czytaj_przyrostowo(baza, sid, None, hermes=hermes)
+                assert poz == pelny, f"krok={krok} sid={sid} hermes={hermes} akcja={akcja} rodzaj={rodzaj}"
+                if rodzaj == "bez_zmian":
+                    assert poz is poprzednie[klucz]
+                elif rodzaj == "przyrost":
+                    assert all(a is b for a, b in zip(poprzednie[klucz], poz))
+                stany[klucz] = stan
+                poprzednie[klucz] = poz
+                liczniki[rodzaj] = liczniki.get(rodzaj, 0) + 1
+
+        assert {"pelny", "przyrost", "bez_zmian"} <= set(liczniki), liczniki
+        assert time.monotonic() - t0 < 5.0
+    finally:
         cz.zamknij_pule()
 
 

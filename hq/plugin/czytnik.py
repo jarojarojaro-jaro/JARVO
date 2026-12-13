@@ -328,6 +328,21 @@ def _skrot_tozsamosci(r: sqlite3.Row) -> bytes:
     return hashlib.sha256(repr(_klucz_tozsamosci(r)).encode("utf-8", "surrogatepass")).digest()
 
 
+def _skroty_tozsamosci_wiersza(r: sqlite3.Row, *, hermes: bool) -> list[bytes]:
+    """Skróty tożsamości widocznego wiersza bez indeksu; w trybie Hermesa dla nośnika kompresji obejmuje też
+    rozpakowaną treść użytkownika (SessionDB._display_dedupe_key) albo znacznik czasu dla treści listowej."""
+    out = [_skrot_tozsamosci(r)]
+    if hermes and r["role"] == "user" and (r["_compressed_summary"] or czy_streszczenie(r["content"])):
+        tresc = r["content"]
+        widok = _bez_przekazania(tresc)
+        if widok is not None:
+            klucz = ("user", widok, r["timestamp"], r["tool_call_id"], r["tool_calls"], r["tool_name"])
+            out.append(hashlib.sha256(repr(klucz).encode("utf-8", "surrogatepass")).digest())
+        elif isinstance(tresc, str) and tresc.startswith(PREFIKS_JSON):
+            out.append(b"ts:" + repr(r["timestamp"]).encode("utf-8"))
+    return out
+
+
 def _model_only_sql(raw: Any) -> bool:
     """Odpowiednik `_BEZ_MODEL_ONLY` w SQL (jedno dekodowanie JSON): podwójnie zakodowany JSON zostaje."""
     if not isinstance(raw, str):
@@ -451,56 +466,96 @@ def czytaj_hermes(state_db: Path | str, sesja_id: str, home: Path | str | None =
 
 # OCTET_LENGTH (SQLite >= 3.43) czyta długość z nagłówka rekordu bez dekodowania UTF-8 treści.
 _DLUGOSC_SQL = "OCTET_LENGTH" if sqlite3.sqlite_version_info >= (3, 43, 0) else "LENGTH"
-_ODCISK_AGREGATY = (
-    ("COUNT(*)", None),
-    ("SUM(id)", "0"),
-    ("SUM(timestamp)", "0.0"),
-    ("SUM(active)", "0"),
-    ("SUM(CASE WHEN active = 1 THEN id ELSE 0 END)", "0"),
-    ("SUM(compacted)", "0"),
-    ("SUM(CASE WHEN compacted = 1 THEN id ELSE 0 END)", "0"),
-    ("SUM(_compressed_summary)", "0"),
-    ("COUNT(display_order)", None),
-    ("SUM(display_order)", "0"),
-    ("MAX(display_order)", "0"),
-    (f"SUM({_DLUGOSC_SQL}(content))", "0"),
-    (f"SUM({_DLUGOSC_SQL}(tool_calls))", "0"),
-    ("GROUP_CONCAT(CASE WHEN display_metadata IS NOT NULL THEN id || ':' || display_metadata END, char(30))", None),
-    ("GROUP_CONCAT(CASE WHEN display_kind IS NOT NULL THEN id || ':' || display_kind END, char(30))", None),
-    ("GROUP_CONCAT(role, ',')", None),
-)
-_N_ODCISK = len(_ODCISK_AGREGATY)
+_AGREGAT_ORDER_BY = sqlite3.sqlite_version_info >= (3, 44, 0)
+_ODCISK_DODATKI = ("display_kind", "display_metadata", "reasoning", "reasoning_content", "codex_message_items")
+_SQL_ODCISK_CACHE: dict[tuple[frozenset[str], bool], tuple[str, str, str]] = {}
 
 
-def _wyrazenie_odcisku(agg: str, dom: str | None, filtr: str = "") -> str:
-    w = f"{agg}{filtr}"
-    return f"COALESCE({w}, {dom})" if dom is not None else w
+def _pole_net(kolumna: str) -> str:
+    """Netstring w SQLite: jednoznacznie rozróżnia NULL ('N'), '' ('0:') i dowolny tekst bez escapowania."""
+    return f"CASE WHEN {kolumna} IS NULL THEN 'N' ELSE {_DLUGOSC_SQL}({kolumna}) || ':' || {kolumna} END"
 
 
-_SQL_ODCISK_CALY = (
-    "SELECT "
-    + ", ".join(_wyrazenie_odcisku(a, d) for a, d in _ODCISK_AGREGATY)
-    + ", COALESCE(MAX(id), 0) FROM messages WHERE session_id = ?"
-)
-_SQL_ODCISK_DWA = (
-    "SELECT "
-    + ", ".join(_wyrazenie_odcisku(a, d, " FILTER (WHERE id <= ?)") for a, d in _ODCISK_AGREGATY)
-    + ", "
-    + ", ".join(_wyrazenie_odcisku(a, d) for a, d in _ODCISK_AGREGATY)
-    + ", COALESCE(MAX(id), 0) FROM messages WHERE session_id = ?"
-)
+def _ma_trigger_tozsamosci(conn: sqlite3.Connection) -> bool:
+    """Czy baza ma trigger Hermesa zerujący `display_identity` przy zmianie treści, roli, czasu lub narzędzi."""
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'messages_display_identity_update'"
+    ).fetchone() is not None
 
 
-def _odcisk_caly(conn: sqlite3.Connection, sesja_id: str) -> tuple[tuple, int]:
-    """Odcisk wszystkich wierszy sesji liczony po stronie SQLite (bez przesyłania treści) i najwyższe id."""
-    r = conn.execute(_SQL_ODCISK_CALY, (sesja_id,)).fetchone()
-    return tuple(r[:_N_ODCISK]), int(r[_N_ODCISK])
+def _sql_odcisku(kolumny: frozenset[str], ma_trigger: bool) -> tuple[str, str, str]:
+    """(sql_caly, sql_do, sql_po): deterministyczny (ORDER BY id) odcisk wszystkich istotnych kolumn wierszy sesji.
+    Gdy istnieje `display_identity` i trigger Hermesa, wiersze z indeksem nie przesyłają `content` ani `tool_calls`
+    do Pythona (reprezentuje je 128-bitowy prefiks SHA-256 `display_identity`); wiersze bez indeksu wchodzą pełne."""
+    klucz = (kolumny, ma_trigger)
+    jest = _SQL_ODCISK_CACHE.get(klucz)
+    if jest is not None:
+        return jest
+    ufaj_ident = ma_trigger and "display_identity" in kolumny
+    ident_sql = "COALESCE(hex(substr(display_identity, 1, 16)), 'N')" if ufaj_ident else "'N'"
+    rdzen = (
+        "COALESCE(id, 'N') || ',' || COALESCE(active, 'N') || ',' || COALESCE(compacted, 'N') || ',' || "
+        f"COALESCE(_compressed_summary, 'N') || ',' || COALESCE(display_order, 'N') || ',' || {ident_sql}"
+    )
+    dodatki = [k for k in _ODCISK_DODATKI if k in kolumny]
+    if dodatki:
+        warunek = " OR ".join(f"{k} IS NOT NULL" for k in dodatki)
+        wartosci = " || '|' || ".join(_pole_net(k) for k in dodatki)
+        czesc_dod = f" || CASE WHEN {warunek} THEN '|' || {wartosci} ELSE '' END"
+    else:
+        czesc_dod = ""
+    tresc_pola = (
+        f"'#' || {_pole_net('role')} || '|' || {_pole_net('content')} || '|' || "
+        "CASE WHEN timestamp IS NULL THEN 'N' ELSE printf('%.17g', timestamp) END || '|' || "
+        f"{_pole_net('tool_call_id')} || '|' || {_pole_net('tool_calls')} || '|' || {_pole_net('tool_name')}"
+    )
+    czesc_tresc = f" || CASE WHEN display_identity IS NULL THEN {tresc_pola} ELSE '' END" if ufaj_ident else f" || {tresc_pola}"
+    wiersz_sql = rdzen + czesc_dod + czesc_tresc
+    if _AGREGAT_ORDER_BY:
+        agg = f"GROUP_CONCAT({wiersz_sql}, char(30) ORDER BY id)"
+        sql_caly = f"SELECT COALESCE(MAX(id), 0), {agg} FROM messages WHERE session_id = ?"
+        sql_do = f"SELECT {agg} FROM messages WHERE session_id = ? AND id <= ?"
+        sql_po = f"SELECT {agg} FROM messages WHERE session_id = ? AND id > ?"
+    else:
+        sql_caly = (
+            f"SELECT COALESCE(MAX(id), 0), GROUP_CONCAT(r, char(30)) FROM ("
+            f"SELECT id, {wiersz_sql} AS r FROM messages WHERE session_id = ? ORDER BY id ASC LIMIT -1)"
+        )
+        sql_do = (
+            f"SELECT GROUP_CONCAT(r, char(30)) FROM ("
+            f"SELECT {wiersz_sql} AS r FROM messages WHERE session_id = ? AND id <= ? ORDER BY id ASC LIMIT -1)"
+        )
+        sql_po = (
+            f"SELECT GROUP_CONCAT(r, char(30)) FROM ("
+            f"SELECT {wiersz_sql} AS r FROM messages WHERE session_id = ? AND id > ? ORDER BY id ASC LIMIT -1)"
+        )
+    wynik = (sql_caly, sql_do, sql_po)
+    _SQL_ODCISK_CACHE[klucz] = wynik
+    return wynik
 
 
-def _odcisk_dwa(conn: sqlite3.Connection, sesja_id: str, do_id: int) -> tuple[tuple, tuple, int]:
-    """W jednym przebiegu SQLite: (odcisk wierszy <= do_id, odcisk całej sesji, najwyższe id)."""
-    r = conn.execute(_SQL_ODCISK_DWA, (*(do_id for _ in range(_N_ODCISK)), sesja_id)).fetchone()
-    return tuple(r[:_N_ODCISK]), tuple(r[_N_ODCISK:2 * _N_ODCISK]), int(r[2 * _N_ODCISK])
+def _hasz_odcisku(s_stary: str | None, s_nowy: str | None = None) -> tuple[bytes, bytes]:
+    """(odcisk_stary, odcisk_caly): strumieniowy SHA-256 tak, że sklejenie części <= id i > id z separatorem
+    0x1e daje skrót bit w bit równy pełnemu odczytowi."""
+    h = hashlib.sha256()
+    if s_stary is not None:
+        h.update(s_stary.encode("utf-8", "surrogatepass"))
+    odcisk_stary = h.digest()
+    if s_nowy is None:
+        return odcisk_stary, odcisk_stary
+    if s_stary is not None:
+        h.update(b"\x1e")
+    h.update(s_nowy.encode("utf-8", "surrogatepass"))
+    return odcisk_stary, h.digest()
+
+
+def _odcisk_caly(conn: sqlite3.Connection, sesja_id: str, kolumny: frozenset[str],
+                 ma_trigger: bool) -> tuple[bytes, int]:
+    """Odcisk wszystkich wierszy sesji (32 B SHA-256) i najwyższe id."""
+    sql_caly, _, _ = _sql_odcisku(kolumny, ma_trigger)
+    r = conn.execute(sql_caly, (sesja_id,)).fetchone()
+    odcisk, _ = _hasz_odcisku(r[1])
+    return odcisk, int(r[0])
 
 
 def _dopisz_nowe(nowe: list[sqlite3.Row], stary: dict, *, hermes: bool) -> tuple[list[sqlite3.Row], int, set[bytes] | None] | None:
@@ -532,6 +587,8 @@ def _dopisz_nowe(nowe: list[sqlite3.Row], stary: dict, *, hermes: bool) -> tuple
             skrot = _skrot_tozsamosci(r)
             if skrot in stare_toz or skrot in nowe_toz:
                 return None
+            if hermes and r["role"] == "user" and (b"ts:" + repr(r["timestamp"]).encode("utf-8")) in stare_toz:
+                return None
             nowe_toz.add(skrot)
         if hermes:
             # streszczenia kompresji i komentarze Codex mogą zależeć od kontekstu w _project_for_display
@@ -543,11 +600,13 @@ def _dopisz_nowe(nowe: list[sqlite3.Row], stary: dict, *, hermes: bool) -> tuple
     return do_dodania, max_order, nowe_toz
 
 
-def _stan_sesji(tryb: str, kolumny: frozenset[str], indeks: bool, max_id: int, max_order: int,
-                odcisk: tuple, tozsamosci: set[bytes] | None, pozycje: list[dict]) -> dict:
+def _stan_sesji(sesja_id: str, tryb: str, kolumny: frozenset[str], ma_trigger: bool, indeks: bool, max_id: int,
+                max_order: int, odcisk: bytes, tozsamosci: set[bytes] | None, pozycje: list[dict]) -> dict:
     return {
+        "sesja_id": sesja_id,
         "tryb": tryb,
         "kolumny": kolumny,
+        "ma_trigger": ma_trigger,
         "indeks": indeks,
         "max_id": max_id,
         "max_order": max_order,
@@ -572,44 +631,54 @@ def czytaj_przyrostowo(state_db: Path | str, sesja_id: str, stary: dict | None =
         try:
             kolumny_set = {r[1] for r in conn.execute("PRAGMA table_info(messages)")}
             kolumny = frozenset(kolumny_set)
+            ma_trigger = _ma_trigger_tozsamosci(conn)
             # Szybka ścieżka przyrostowa, gdy mamy poprzedni stan dla tej samej sesji i niepustej historii
-            if stary is not None and stary.get("tryb") == tryb and stary.get("kolumny") == kolumny:
+            if (stary is not None and stary.get("sesja_id") == sesja_id and stary.get("tryb") == tryb
+                    and stary.get("kolumny") == kolumny and stary.get("ma_trigger") == ma_trigger):
                 stary_max = stary["max_id"]
-                odcisk_stary, odcisk_nowy, nowy_max = _odcisk_dwa(conn, sesja_id, stary_max)
-                if nowy_max == stary_max and odcisk_stary == stary["odcisk"]:
-                    return stary["pozycje"], stary, "bez_zmian"
-                if stary_max > 0 and nowy_max > stary_max and odcisk_stary == stary["odcisk"]:
-                    nowe_wiersze = conn.execute(
-                        "SELECT * FROM messages WHERE session_id = ? AND id > ? ORDER BY id ASC",
-                        (sesja_id, stary_max),
-                    ).fetchall()
-                    wynik_dopisku = _dopisz_nowe(nowe_wiersze, stary, hermes=hermes)
-                    if wynik_dopisku is not None:
-                        do_dodania, max_order, nowe_toz = wynik_dopisku
-                        if not do_dodania:
-                            nowy_stan = _stan_sesji(tryb, kolumny, stary["indeks"], nowy_max, max_order,
-                                                    odcisk_nowy, stary["tozsamosci"], stary["pozycje"])
-                            return stary["pozycje"], nowy_stan, "bez_zmian"
-                        if hermes:
-                            zrzut = list(projekcja([_jak_hermes(r) for r in do_dodania], home=home))
-                            nowe_poz = [normalizuj(m, sesja_id) for m in zrzut]
-                        else:
-                            nowe_poz = [normalizuj(projektuj(_jak_hermes(r)), sesja_id) for r in do_dodania]
-                        pozycje = [*stary["pozycje"], *nowe_poz]
-                        toz = (stary["tozsamosci"] | nowe_toz) if nowe_toz is not None else None
-                        nowy_stan = _stan_sesji(tryb, kolumny, stary["indeks"], nowy_max, max_order,
-                                                odcisk_nowy, toz, pozycje)
-                        return pozycje, nowy_stan, "przyrost"
+                nowy_max = int(conn.execute(
+                    "SELECT COALESCE(MAX(id), 0) FROM messages WHERE session_id = ?", (sesja_id,)
+                ).fetchone()[0])
+                if nowy_max >= stary_max:
+                    _, sql_do, sql_po = _sql_odcisku(kolumny, ma_trigger)
+                    s_stary = conn.execute(sql_do, (sesja_id, stary_max)).fetchone()[0] if stary_max > 0 else None
+                    odcisk_stary, _ = _hasz_odcisku(s_stary)
+                    if nowy_max == stary_max and odcisk_stary == stary["odcisk"]:
+                        return stary["pozycje"], stary, "bez_zmian"
+                    if stary_max > 0 and nowy_max > stary_max and odcisk_stary == stary["odcisk"]:
+                        nowe_wiersze = conn.execute(
+                            "SELECT * FROM messages WHERE session_id = ? AND id > ? ORDER BY id ASC",
+                            (sesja_id, stary_max),
+                        ).fetchall()
+                        wynik_dopisku = _dopisz_nowe(nowe_wiersze, stary, hermes=hermes)
+                        if wynik_dopisku is not None:
+                            do_dodania, max_order, nowe_toz = wynik_dopisku
+                            s_nowy = conn.execute(sql_po, (sesja_id, stary_max)).fetchone()[0]
+                            _, odcisk_nowy = _hasz_odcisku(s_stary, s_nowy)
+                            if not do_dodania:
+                                nowy_stan = _stan_sesji(sesja_id, tryb, kolumny, ma_trigger, stary["indeks"], nowy_max,
+                                                        max_order, odcisk_nowy, stary["tozsamosci"], stary["pozycje"])
+                                return stary["pozycje"], nowy_stan, "bez_zmian"
+                            if hermes:
+                                zrzut = list(projekcja([_jak_hermes(r) for r in do_dodania], home=home))
+                                nowe_poz = [normalizuj(m, sesja_id) for m in zrzut]
+                            else:
+                                nowe_poz = [normalizuj(projektuj(_jak_hermes(r)), sesja_id) for r in do_dodania]
+                            pozycje = [*stary["pozycje"], *nowe_poz]
+                            toz = (stary["tozsamosci"] | nowe_toz) if nowe_toz is not None else None
+                            nowy_stan = _stan_sesji(sesja_id, tryb, kolumny, ma_trigger, stary["indeks"], nowy_max,
+                                                    max_order, odcisk_nowy, toz, pozycje)
+                            return pozycje, nowy_stan, "przyrost"
 
             # Pełny odczyt (pierwszy raz, zmiana w miejscu, kompresja lub utrata indeksu)
-            odcisk, max_id = _odcisk_caly(conn, sesja_id)
+            odcisk, max_id = _odcisk_caly(conn, sesja_id, kolumny, ma_trigger)
             indeks = _ma_pelny_indeks(conn, sesja_id, kolumny_set)
             if not hermes:
                 surowe = _wiersze_widoku(conn, sesja_id, kolumny_set)
                 max_order = max((r["display_order"] for r in surowe if r["display_order"] is not None), default=0) if indeks else 0
-                toz = None if indeks else {_skrot_tozsamosci(r) for r in surowe}
+                toz = None if indeks else {s for r in surowe for s in _skroty_tozsamosci_wiersza(r, hermes=False)}
                 pozycje = [normalizuj(projektuj(_jak_hermes(r)), sesja_id) for r in surowe]
-                stan = _stan_sesji(tryb, kolumny, indeks, max_id, max_order, odcisk, toz, pozycje)
+                stan = _stan_sesji(sesja_id, tryb, kolumny, ma_trigger, indeks, max_id, max_order, odcisk, toz, pozycje)
                 return pozycje, stan, "pelny"
 
             # Metadane dla pełnego odczytu drogi Hermesa zebrane z tej samej migawki przed SessionDB
@@ -622,7 +691,8 @@ def czytaj_przyrostowo(state_db: Path | str, sesja_id: str, stary: dict | None =
                 toz = None
             else:
                 max_order = 0
-                toz = {_skrot_tozsamosci(r) for r in _wiersze_widoku(conn, sesja_id, kolumny_set)}
+                toz = {s for r in _wiersze_widoku(conn, sesja_id, kolumny_set)
+                       for s in _skroty_tozsamosci_wiersza(r, hermes=True)}
         finally:
             conn.execute("ROLLBACK")
 
@@ -635,7 +705,8 @@ def czytaj_przyrostowo(state_db: Path | str, sesja_id: str, stary: dict | None =
     pozycje = [normalizuj(m, sesja_id) for m in projekcja(wiersze, home=home)]
     # Gdy między migawką a SessionDB dopisano nowsze wiersze, nie zapisujemy mylnego odcisku (następny odczyt wyrówna)
     max_z_hermesa = max((p["id"] for p in pozycje), default=0)
-    stan = _stan_sesji(tryb, kolumny, indeks, max_id, max_order, odcisk, toz, pozycje) if max_z_hermesa <= max_id else None
+    stan = (_stan_sesji(sesja_id, tryb, kolumny, ma_trigger, indeks, max_id, max_order, odcisk, toz, pozycje)
+            if max_z_hermesa <= max_id else None)
     return pozycje, stan, "pelny"
 
 
