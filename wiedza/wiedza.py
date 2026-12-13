@@ -1154,26 +1154,39 @@ class Indeks:
                     self.db.execute("DELETE FROM aliasy WHERE sciezka = ?", (rel,))
                 for alias in aliasy_notatki(n):
                     self.db.execute("INSERT INTO aliasy VALUES (?,?,?)", (rel, alias, n.tytul))
-            usuniete = [s for s in stare if s not in zbior]
-            for s in usuniete:
+            def usun_rekordy(s: str) -> None:
                 self._usun_sekcje(s)
                 self.db.execute("DELETE FROM fts WHERE sciezka = ?", (s,))
                 self.db.execute("DELETE FROM pliki WHERE sciezka = ?", (s,))
                 self.db.execute("DELETE FROM aliasy WHERE sciezka = ?", (s,))
                 self.db.execute("DELETE FROM wektory WHERE sciezka = ?", (s,))
+
+            usuniete = [s for s in stare if s not in zbior]
+            for s in usuniete:
+                usun_rekordy(s)
             # linki: całość od nowa (potrzebne do lintu, grafu i rozszerzania wyników), gdy cokolwiek się zmieniło
             stan_linkow = self.db.execute("SELECT wartosc FROM meta WHERE klucz = 'linki'").fetchone()
             if pelny or nowe or zmienione or usuniete or stan_linkow is None or stan_linkow[0] != specjalne:
+                znikniete: list[str] = []
+                for rel in list(pliki):
+                    if rel in notatki:
+                        continue
+                    try:
+                        notatki[rel] = self.sk.wczytaj(rel)
+                    except FileNotFoundError:
+                        pliki.remove(rel)
+                        zbior.discard(rel)
+                        znikniete.append(rel)
+                for s in znikniete:
+                    usun_rekordy(s)
+                    if s in stare:
+                        usuniete.append(s)
                 znane: dict[str, str] = {}
                 for rel in pliki:
                     znane.setdefault(rel.rsplit("/", 1)[-1], rel)
                 self.db.execute("DELETE FROM linki")
                 for rel in pliki:
-                    try:
-                        n = notatki.get(rel) or self.sk.wczytaj(rel)
-                    except FileNotFoundError:            # zniknęła w trakcie: następne odświeżenie usunie ją z indeksu
-                        continue
-                    for cel, etykieta, auto in n.linki:
+                    for cel, etykieta, auto in notatki[rel].linki:
                         cel_r = self.sk.rozwiaz(cel, znane, zbior)
                         self.db.execute("INSERT INTO linki VALUES (?,?,?,?,?)", (rel, cel_r or cel, etykieta, int(auto), int(cel_r is not None)))
                 self.db.execute("INSERT OR REPLACE INTO meta VALUES ('linki', ?)", (specjalne,))

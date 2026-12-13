@@ -657,6 +657,41 @@ def test_notatka_znika_miedzy_lista_a_odczytem(skarbiec, monkeypatch):
         ix.zamknij()
 
 
+def test_notatka_znika_w_drugim_przebiegu_indeksu_zostaje_spojny(skarbiec, monkeypatch):
+    """Notatka A niezmieniona, B zmieniona z linkiem do A; A znika przed odbudową linków (drugi przebieg).
+    Indeks musi usunąć A ze wszystkich tabel (pliki, fts, aliasy, sekcje, wektory) i oznaczyć link z B jako martwy."""
+    sk = skarbiec
+    notatka(sk, "pojecia/cel a", "Cel A", "Opis celu A.\n\n## Sekcja A\nTreść sekcji A dłuższa niż trochę słów.\n" * 15,
+            typ="pojecie", aliasy=["celik-a"])
+    notatka(sk, "pojecia/zrodlo b", "Źródło B", "Odwołuje się do [[pojecia/cel a]].", typ="pojecie")
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        ix.db.execute("INSERT OR REPLACE INTO wektory VALUES ('pojecia/cel a', 'h', 'm', X'0000803f', 0.0, 0)")
+        ix.db.commit()
+        # zmieniamy tylko B; A jest niezmieniona (pominięta w pierwszym przebiegu), ale znika przy odbudowie linków
+        notatka(sk, "pojecia/zrodlo b", "Źródło B", "Zmieniona treść z linkiem [[pojecia/cel a]].", typ="pojecie")
+        prawdziwe = sk.wczytaj
+
+        def wczytaj(rel):
+            if rel == "pojecia/cel a":
+                raise FileNotFoundError(rel)
+            return prawdziwe(rel)
+
+        monkeypatch.setattr(sk, "wczytaj", wczytaj)
+        wynik = ix.odswiez()
+        assert wynik["usuniete"] == 1
+        for tabela, kol in (("pliki", "sciezka"), ("fts", "sciezka"), ("aliasy", "sciezka"),
+                            ("sekcje", "rodzic"), ("wektory", "sciezka")):
+            ile = ix.db.execute(f"SELECT COUNT(*) FROM {tabela} WHERE {kol} = ?", ("pojecia/cel a",)).fetchone()[0]
+            assert ile == 0, f"{tabela} nadal zawiera znikniętą notatkę"
+        link = ix.db.execute("SELECT rozwiazany FROM linki WHERE z = ? AND do_ = ?",
+                             ("pojecia/zrodlo b", "pojecia/cel a")).fetchone()
+        assert link is not None and link[0] == 0
+    finally:
+        ix.zamknij()
+
+
 def test_skarbiec_w_katalogu_ze_spacja_i_ogonkami(tmp_path, monkeypatch):
     """Katalog danych ze spacją, „#” i polskimi znakami (np. C:\\Users\\Michał Żółć\\…): zasiew, indeks, szukanie, lint, git."""
     monkeypatch.setenv("WIEDZA_DZIS", "2026-09-30")
