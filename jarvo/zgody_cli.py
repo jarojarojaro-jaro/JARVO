@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -25,12 +26,16 @@ NAZWA = "jarvo-zgody"
 SPRAWDZENIE = "zgody w profilach"
 LADOWANIE = "wtyczki bramy"
 # Hermes pomija wtyczkę, której import i register() nie skończyły się w `plugins.load_timeout_seconds`, i pracuje dalej
-# bez niej do restartu (8.12 i 12.12 brama Jarva sześć razy wstała bez narzędzia Komputera przy zajętym procesorze).
-# Tylko wtyczki Jarva (`jarvo-…`): wbudowane wtyczki Hermesa do komunikatorów, których flota nie używa, padają czasem
-# na jego własnym wyścigu (13.12 Windows ARM: `matrix-platform`, `discord-platform`), a to nie jest błąd instalacji
-NIEZALADOWANA = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ \S+ hermes_cli\.plugins: Failed to load plugin "
-                           r"'(jarvo-[^']+)'", re.M)
-OGON_LOGU = 512 * 1024
+# bez niej do restartu. Liczą się tylko wtyczki Jarva (`jarvo-…`), także z opcjonalnym identyfikatorem `[sesja]` i
+# komunikatami skipped / not loaded / has no register() function.
+CZAS_LINII = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),(\d{3})\b", re.M)
+NIEZALADOWANA = re.compile(
+    r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),(\d{3}) \S+(?: \[[^\]]+\])? hermes_cli\.plugins: "
+    r"(?:Failed to load plugin '(jarvo-[^']+)'"
+    r"|Plugin '(jarvo-[^']+)'[^\n]*(?:\bskipped\b|\bnot loaded\b|has no register\(\) function))",
+    re.M,
+)
+OGON_LOGU = 3 * 1024 * 1024  # Hermes obraca errors.log przy 2 MiB; limit powyżej progu rotacji mieści cały plik
 # Python Hermesa: dla hosta i każdego profilu z config.yaml {profil, wlaczona, jest, wtyczka_od, blad}; wtyczka_od =
 # czas powstania dowiązania wtyczki (profile floty mają dowiązanie do <dane>/plugins, a jego mtime to chwila dodania).
 # Kopia katalogu (host) nie mówi, kiedy doszła: mtime katalogu wtyczki zmienia import (__pycache__), a mtime plugins/
@@ -96,31 +101,74 @@ def _domy_bramy(u: Uklad) -> list[tuple[str, Path]]:
         if p.is_dir() and p.name != lekki_profil.PROFIL and (p / "config.yaml").is_file())
 
 
-def niezaladowane(u: Uklad, start: float) -> list[tuple[str, str]]:
-    """(profil, wtyczka), których ładowanie nie powiodło się w `logs/errors.log` hosta i aktywnych profili
-    od `start` (epoka)."""
-    wynik = []
+def _czytaj_log(sciezka: Path) -> tuple[str | None, bool]:
+    """Czyta końcówkę pliku logu (do `OGON_LOGU` bajtów). Zwraca `(tekst, obciety)` albo `(None, False)` przy błędzie."""
+    try:
+        with sciezka.open("rb") as f:
+            rozmiar = f.seek(0, os.SEEK_END)
+            obciety = rozmiar > OGON_LOGU
+            f.seek(rozmiar - OGON_LOGU if obciety else 0)
+            return f.read().decode("utf-8", "replace"), obciety
+    except OSError:
+        return None, False
+
+
+def _czas_z_linii(data: str, ms: str) -> float | None:
+    try:
+        return dt.datetime.strptime(data, "%Y-%m-%d %H:%M:%S").timestamp() + int(ms) / 1000.0
+    except ValueError:
+        return None
+
+
+def skanuj_ladowanie(u: Uklad, start: float) -> tuple[list[tuple[str, str]], list[str]]:
+    """Skanuje `logs/errors.log.1` i `logs/errors.log` hosta i aktywnych profili od `start` (epoka).
+    Zwraca `(braki, niepelne)`: listę `(profil, wtyczka)` z błędem ładowania oraz profile z brakiem lub
+    niepełnym odczytem logu od startu bramy."""
+    braki: list[tuple[str, str]] = []
+    niepelne: list[str] = []
     for imie, dom in _domy_bramy(u):
         log = dom / "logs" / "errors.log"
-        try:
-            with log.open("rb") as f:
-                f.seek(max(0, log.stat().st_size - OGON_LOGU))
-                tekst = f.read().decode("utf-8", "replace")
-        except OSError:
+        kopia = dom / "logs" / "errors.log.1"
+        if not log.is_file():
+            niepelne.append(imie)
             continue
-        for m in NIEZALADOWANA.finditer(tekst):
-            try:
-                kiedy = dt.datetime.strptime(m[1], "%Y-%m-%d %H:%M:%S").timestamp()
-            except ValueError:
+        ma_kopie = kopia.exists()
+        czesci: list[str] = []
+        niepelny = False
+        obciety_caly = False
+        for p in ([kopia, log] if ma_kopie else [log]):
+            tekst, obciety = _czytaj_log(p)
+            if tekst is None:
+                niepelny = True
                 continue
-            if kiedy >= start - 1 and (imie, m[2]) not in wynik:
-                wynik.append((imie, m[2]))
-    return wynik
+            czesci.append(tekst)
+            obciety_caly = obciety_caly or obciety
+        najstarszy: float | None = None
+        for tekst in czesci:
+            if najstarszy is None:
+                m0 = CZAS_LINII.search(tekst)
+                if m0:
+                    najstarszy = _czas_z_linii(m0[1], m0[2])
+            for m in NIEZALADOWANA.finditer(tekst):
+                kiedy = _czas_z_linii(m[1], m[2])
+                wtyczka = m[3] or m[4]
+                if kiedy is not None and kiedy >= start - 1 and (imie, wtyczka) not in braki:
+                    braki.append((imie, wtyczka))
+        if niepelny or ((ma_kopie or obciety_caly) and (najstarszy is None or najstarszy > start - 1)):
+            niepelne.append(imie)
+    return braki, niepelne
+
+
+def niezaladowane(u: Uklad, start: float) -> list[tuple[str, str]]:
+    """(profil, wtyczka), których ładowanie nie powiodło się w `logs/errors.log(.1)` hosta i aktywnych profili
+    od `start` (epoka)."""
+    return skanuj_ladowanie(u, start)[0]
 
 
 def sprawdzenie_ladowania(u: Uklad, *, start: float | None = ..., pid: int | None = None) -> dict:
     """Jeden wiersz doctora: błędy ładowania wtyczek Jarva od startu działającej bramy.
-    Zwraca najwyżej `uwaga` (nigdy `blad`), bo `errors.log` jest wspólny z innymi wywołaniami Hermesa."""
+    Zwraca najwyżej `uwaga` (nigdy `blad`), bo `errors.log` jest wspólny z innymi wywołaniami Hermesa; brak pliku
+    lub niepełny odczyt logu daje `uwaga`, nie `ok`."""
     if start is ...:
         info = dzialajaca_brama(u)
         if info is None:
@@ -128,14 +176,20 @@ def sprawdzenie_ladowania(u: Uklad, *, start: float | None = ..., pid: int | Non
         pid, start = info
     if start is None:
         return {"nazwa": LADOWANIE, "stan": "ok", "opis": "brama nie działa, sprawdzę po jej starcie", "rada": ""}
-    braki = niezaladowane(u, start)
+    braki, niepelne = skanuj_ladowanie(u, start)
     et = f" (PID {pid})" if pid is not None else ""
     if braki:
+        dodatek = f"; niepełny log w: {', '.join(niepelne)}" if niepelne else ""
         return {"nazwa": LADOWANIE, "stan": "uwaga",
                 "opis": f"od startu bramy{et} w logach są błędy ładowania wtyczek (mogą też pochodzić z innego "
-                        f"wywołania Hermesa): " + ", ".join(f"{p}: {w}" for p, w in braki),
+                        f"wywołania Hermesa): " + ", ".join(f"{p}: {w}" for p, w in braki) + dodatek,
                 "rada": "jarvo serwis --restart brama"}
-    return {"nazwa": LADOWANIE, "stan": "ok", "opis": f"brama{et} załadowała każdą wtyczkę od swojego startu",
+    if niepelne:
+        return {"nazwa": LADOWANIE, "stan": "uwaga",
+                "opis": f"brak pełnego dowodu ładowania wtyczek bramy{et} (brak lub niepełny errors.log w: "
+                        f"{', '.join(niepelne)})",
+                "rada": ""}
+    return {"nazwa": LADOWANIE, "stan": "ok", "opis": f"w logach od startu bramy{et} brak błędów ładowania wtyczek",
             "rada": ""}
 
 

@@ -125,13 +125,14 @@ def test_brama_bez_wtyczki_po_starcie_to_uwaga(u):
         "2026-12-12 03:17:36,152 WARNING hermes_cli.plugins: Plugin 'jarvo-komputer' called register_tool() after its "
         "load timed out; ignored"])
     w = zc.sprawdzenie_ladowania(u, start=start)
-    assert w["stan"] == "uwaga" and w["opis"].endswith("jarvo: jarvo-komputer") and "restart brama" in w["rada"]
+    assert w["stan"] == "uwaga" and "jarvo: jarvo-komputer" in w["opis"] and "restart brama" in w["rada"]
     # 13.12 Windows ARM: wbudowana wtyczka Hermesa do komunikatora padła na jego wyścigu, a aktualizacja wracała do
     # starej wersji; liczą się tylko wtyczki Jarva
     _log_bledow(u.dane, ["2026-12-12 03:18:00,571 WARNING hermes_cli.plugins: Failed to load plugin 'discord-platform': "
                          "dictionary changed size during iteration"])
+    _log_bledow(u.dane / "profiles" / "jarvo-web", [])
     assert zc.niezaladowane(u, start) == [("jarvo", "jarvo-komputer")]
-    # wpis sprzed startu działającej bramy (poprzedni start) nie liczy się, brama bez błędów jest ok
+    # wpis sprzed startu działającej bramy (poprzedni start) nie liczy się, brama z pełnymi logami bez błędów jest ok
     assert zc.sprawdzenie_ladowania(u, start=start + 3600)["stan"] == "ok"
     assert zc.sprawdzenie_ladowania(u, start=None)["stan"] == "ok"
 
@@ -174,3 +175,47 @@ def test_ladowanie_ocenia_tylko_dzialajaca_brame_i_nie_daje_bledu(u):
     przed = {"wyniki": [{"nazwa": zc.LADOWANIE, "stan": "ok"}]}
     po = {"wyniki": [w]}
     assert aktualizacja.regresje(przed, po) == ([], [])
+
+
+def test_ladowanie_rotacja_duzy_log_formaty_i_brak_dowodu(u, monkeypatch):
+    """Pozycja 8: errors.log.1, >512 KiB ogona, [sesja], skipped/not loaded/has no register(), brak dowodu = uwaga."""
+    start = time.mktime(time.strptime("2026-12-12 03:17:00", "%Y-%m-%d %H:%M:%S"))
+    # brak plików errors.log w profilach to brak dowodu = uwaga, nie ok
+    w_brak = zc.sprawdzenie_ladowania(u, start=start)
+    assert w_brak["stan"] == "uwaga" and "jarvo-web" in w_brak["opis"]
+    # z istniejącymi pustymi logami we wszystkich profilach (host, jarvo, jarvo-web) jest ok
+    for dom in (u.dane, u.dane / "profiles" / "jarvo", u.dane / "profiles" / "jarvo-web"):
+        _log_bledow(dom, [])
+    assert zc.sprawdzenie_ladowania(u, start=start)["stan"] == "ok"
+    # odmowa odczytu errors.log to brak dowodu = uwaga
+    orig_czytaj = zc._czytaj_log
+    cel = u.dane / "profiles" / "jarvo" / "logs" / "errors.log"
+    monkeypatch.setattr(zc, "_czytaj_log", lambda p: (None, False) if p == cel else orig_czytaj(p))
+    w_odm = zc.sprawdzenie_ladowania(u, start=start)
+    assert w_odm["stan"] == "uwaga" and "jarvo" in w_odm["opis"]
+    monkeypatch.setattr(zc, "_czytaj_log", orig_czytaj)
+    # błąd przykryty 520 KiB kolejnych ostrzeżeń nie znika
+    wypelniacz = "2026-12-12 03:18:00,000 WARNING other: " + ("x" * 1000)
+    _log_bledow(u.dane / "profiles" / "jarvo", [
+        "2026-12-12 03:17:05,100 WARNING [sesja-1] hermes_cli.plugins: Failed to load plugin 'jarvo-zgody': timeout",
+        *([wypelniacz] * 550),
+    ])
+    assert ("jarvo", "jarvo-zgody") in zc.niezaladowane(u, start)
+    # błąd zrotowany do errors.log.1 oraz pozostałe komunikaty Hermesa (skipped, not loaded, has no register())
+    (u.dane / "profiles" / "jarvo-web" / "logs" / "errors.log.1").write_text(
+        "2026-12-12 03:16:00,000 INFO hermes_cli.plugins: start\n"
+        "2026-12-12 03:17:10,200 WARNING [sesja-2] hermes_cli.plugins: Plugin 'jarvo-komputer' skipped: bad config\n"
+        "2026-12-12 03:17:11,300 WARNING hermes_cli.plugins: Plugin 'jarvo-wiedza' not loaded: error\n"
+        "2026-12-12 03:17:12,400 WARNING hermes_cli.plugins: Plugin 'jarvo-styl' has no register() function\n",
+        encoding="utf-8",
+    )
+    wyn = zc.niezaladowane(u, start)
+    for wtyczka in ("jarvo-komputer", "jarvo-wiedza", "jarvo-styl"):
+        assert ("jarvo-web", wtyczka) in wyn
+    # gdy rotacja nadpisała wpisy ze startu (errors.log.1 zaczyna się po starcie bramy, bez błędów): uwaga
+    for dom in (u.dane, u.dane / "profiles" / "jarvo", u.dane / "profiles" / "jarvo-web"):
+        _log_bledow(dom, ["2026-12-12 03:20:00,000 WARNING other: zwykly wpis"])
+    (u.dane / "profiles" / "jarvo-web" / "logs" / "errors.log.1").write_text(
+        "2026-12-12 03:19:00,000 WARNING other: po starcie bramy\n", encoding="utf-8")
+    w_rot = zc.sprawdzenie_ladowania(u, start=start)
+    assert w_rot["stan"] == "uwaga" and "jarvo-web" in w_rot["opis"]
