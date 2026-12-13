@@ -219,3 +219,48 @@ def test_ladowanie_rotacja_duzy_log_formaty_i_brak_dowodu(u, monkeypatch):
         "2026-12-12 03:19:00,000 WARNING other: po starcie bramy\n", encoding="utf-8")
     w_rot = zc.sprawdzenie_ladowania(u, start=start)
     assert w_rot["stan"] == "uwaga" and "jarvo-web" in w_rot["opis"]
+
+
+def test_ladowanie_rozna_strefa_czasu_bramy_i_doctora(u, monkeypatch):
+    """Pozycja 19: porównanie w jednej strefie (UTC) z milisekundami i tolerancją 1 s mimo różnej TZ bramy i doctora."""
+    import datetime as dt
+    stary_tz = os.environ.get("TZ")
+    try:
+        # 1. Brama w UTC (start 10:00 UTC, wpis 10:01:05,123 UTC), doctor w Europe/Warsaw (UTC+1)
+        monkeypatch.setenv("TZ", "Europe/Warsaw")
+        if hasattr(time, "tzset"):
+            time.tzset()
+        start_utc = dt.datetime(2026, 12, 13, 10, 0, 0, tzinfo=dt.timezone.utc).timestamp()
+        wpis_utc = dt.datetime(2026, 12, 13, 10, 1, 5, 123000, tzinfo=dt.timezone.utc).timestamp()
+        for dom in (u.dane, u.dane / "profiles" / "jarvo-web"):
+            _log_bledow(dom, [])
+        _log_bledow(u.dane / "profiles" / "jarvo", [
+            "2026-12-13 10:01:05,123 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-komputer': timeout"])
+        os.utime(u.dane / "profiles" / "jarvo" / "logs" / "errors.log", (wpis_utc, wpis_utc))
+        assert zc.niezaladowane(u, start_utc) == [("jarvo", "jarvo-komputer")]
+
+        # 2. Poprzednia brama w UTC+1 (wpis 10:55:00 CET = 09:55:00 UTC), doctor w UTC przy starcie 10:00 UTC
+        monkeypatch.setenv("TZ", "UTC")
+        if hasattr(time, "tzset"):
+            time.tzset()
+        przed_utc = dt.datetime(2026, 12, 13, 9, 55, 0, tzinfo=dt.timezone.utc).timestamp()
+        _log_bledow(u.dane / "profiles" / "jarvo", [
+            "2026-12-13 10:55:00,000 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-zgody': timeout"])
+        os.utime(u.dane / "profiles" / "jarvo" / "logs" / "errors.log", (przed_utc, przed_utc))
+        assert zc.niezaladowane(u, start_utc) == []
+
+        # 3. Milisekundy i tolerancja 1 s: 09:59:58,999 poza tolerancją, 09:59:59,500 w tolerancji
+        t_blisko = dt.datetime(2026, 12, 13, 9, 59, 59, 500000, tzinfo=dt.timezone.utc).timestamp()
+        _log_bledow(u.dane / "profiles" / "jarvo", [
+            "2026-12-13 09:59:58,999 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-zgody': stary",
+            "2026-12-13 09:59:59,500 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-wiedza': granica",
+        ])
+        os.utime(u.dane / "profiles" / "jarvo" / "logs" / "errors.log", (t_blisko, t_blisko))
+        assert zc.niezaladowane(u, start_utc) == [("jarvo", "jarvo-wiedza")]
+    finally:
+        if stary_tz is None:
+            monkeypatch.delenv("TZ", raising=False)
+        else:
+            monkeypatch.setenv("TZ", stary_tz)
+        if hasattr(time, "tzset"):
+            time.tzset()

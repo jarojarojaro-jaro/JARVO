@@ -36,6 +36,7 @@ NIEZALADOWANA = re.compile(
     re.M,
 )
 OGON_LOGU = 3 * 1024 * 1024  # Hermes obraca errors.log przy 2 MiB; limit powyżej progu rotacji mieści cały plik
+TOLERANCJA_STARTU = 1.0      # s tolerancji dla zapisu startu bramy zaokrąglonego do pełnych sekund
 # Python Hermesa: dla hosta i każdego profilu z config.yaml {profil, wlaczona, jest, wtyczka_od, blad}; wtyczka_od =
 # czas powstania dowiązania wtyczki (profile floty mają dowiązanie do <dane>/plugins, a jego mtime to chwila dodania).
 # Kopia katalogu (host) nie mówi, kiedy doszła: mtime katalogu wtyczki zmienia import (__pycache__), a mtime plugins/
@@ -73,8 +74,12 @@ def _python_hermesa(u: Uklad) -> Path | None:
     return p if p and p.is_file() else None
 
 
+def _lokalna_strefa() -> dt.tzinfo:
+    return dt.datetime.now().astimezone().tzinfo or dt.timezone.utc
+
+
 def dzialajaca_brama(u: Uklad) -> tuple[int, float] | None:
-    """(pid, start_epoka) działającej bramy z `<stan>/nadzorca.json` po weryfikacji procesu; None, gdy nie działa."""
+    """(pid, start_epoka_utc) działającej bramy z `<stan>/nadzorca.json` po weryfikacji procesu; None, gdy nie działa."""
     stan = nadzorca.stan_z_pliku(u)
     brama = (stan.get("uslugi") or {}).get("brama") or {}
     pid, odcisk = brama.get("pid"), brama.get("odcisk")
@@ -83,9 +88,12 @@ def dzialajaca_brama(u: Uklad) -> tuple[int, float] | None:
             or nadzorca._odcisk(pid) != odcisk):
         return None
     try:
-        return pid, dt.datetime.fromisoformat(str(brama["od"])).timestamp()
+        od = dt.datetime.fromisoformat(str(brama["od"]))
     except ValueError:
         return None
+    if od.tzinfo is None:
+        od = od.replace(tzinfo=_lokalna_strefa())
+    return pid, od.astimezone(dt.timezone.utc).timestamp()
 
 
 def start_bramy(u: Uklad) -> float | None:
@@ -113,19 +121,46 @@ def _czytaj_log(sciezka: Path) -> tuple[str | None, bool]:
         return None, False
 
 
-def _czas_z_linii(data: str, ms: str) -> float | None:
+def _czas_z_linii(data: str, ms: str, strefa: dt.tzinfo) -> float | None:
+    """Konwertuje znacznik czasu z logu Hermesa (z milisekundami) w danej strefie na epokę UTC."""
     try:
-        return dt.datetime.strptime(data, "%Y-%m-%d %H:%M:%S").timestamp() + int(ms) / 1000.0
+        chwila = dt.datetime.strptime(data, "%Y-%m-%d %H:%M:%S").replace(microsecond=int(ms) * 1000, tzinfo=strefa)
+        return chwila.astimezone(dt.timezone.utc).timestamp()
     except ValueError:
         return None
 
 
-def skanuj_ladowanie(u: Uklad, start: float) -> tuple[list[tuple[str, str]], list[str]]:
-    """Skanuje `logs/errors.log.1` i `logs/errors.log` hosta i aktywnych profili od `start` (epoka).
+def _strefa_pliku(sciezka: Path, tekst: str, domyslna: dt.tzinfo) -> dt.tzinfo:
+    """Wyznacza strefę czasu wpisów w pliku logu z różnicy między jego ostatnim znacznikiem a `st_mtime` (UTC).
+    Gdy plik ma syntetyczną datę niepasującą do `st_mtime`, wraca do `domyslna`."""
+    ostatni = None
+    for m in CZAS_LINII.finditer(tekst):
+        ostatni = m
+    if ostatni is None:
+        return domyslna
+    naiwny_utc = _czas_z_linii(ostatni[1], ostatni[2], dt.timezone.utc)
+    if naiwny_utc is None:
+        return domyslna
+    try:
+        mtime = sciezka.stat().st_mtime
+    except OSError:
+        return domyslna
+    roznica = naiwny_utc - mtime
+    przesuniecie = round(roznica / 900) * 900
+    if -12 * 3600 <= przesuniecie <= 14 * 3600 and abs(roznica - przesuniecie) <= 120:
+        return dt.timezone(dt.timedelta(seconds=przesuniecie))
+    return domyslna
+
+
+def skanuj_ladowanie(u: Uklad, start: float, *, strefa: dt.tzinfo | None = None) -> tuple[list[tuple[str, str]], list[str]]:
+    """Skanuje `logs/errors.log.1` i `logs/errors.log` hosta i aktywnych profili od `start` (epoka UTC).
+    Porównuje czasy w jednej strefie (UTC) z tolerancją `TOLERANCJA_STARTU` (1 s).
     Zwraca `(braki, niepelne)`: listę `(profil, wtyczka)` z błędem ładowania oraz profile z brakiem lub
     niepełnym odczytem logu od startu bramy."""
     braki: list[tuple[str, str]] = []
     niepelne: list[str] = []
+    domyslna = strefa or _lokalna_strefa()
+    prog = start - TOLERANCJA_STARTU
     for imie, dom in _domy_bramy(u):
         log = dom / "logs" / "errors.log"
         kopia = dom / "logs" / "errors.log.1"
@@ -133,7 +168,7 @@ def skanuj_ladowanie(u: Uklad, start: float) -> tuple[list[tuple[str, str]], lis
             niepelne.append(imie)
             continue
         ma_kopie = kopia.exists()
-        czesci: list[str] = []
+        czesci: list[tuple[str, dt.tzinfo]] = []
         niepelny = False
         obciety_caly = False
         for p in ([kopia, log] if ma_kopie else [log]):
@@ -141,20 +176,21 @@ def skanuj_ladowanie(u: Uklad, start: float) -> tuple[list[tuple[str, str]], lis
             if tekst is None:
                 niepelny = True
                 continue
-            czesci.append(tekst)
+            tz = strefa or _strefa_pliku(p, tekst, domyslna)
+            czesci.append((tekst, tz))
             obciety_caly = obciety_caly or obciety
         najstarszy: float | None = None
-        for tekst in czesci:
+        for tekst, tz in czesci:
             if najstarszy is None:
                 m0 = CZAS_LINII.search(tekst)
                 if m0:
-                    najstarszy = _czas_z_linii(m0[1], m0[2])
+                    najstarszy = _czas_z_linii(m0[1], m0[2], tz)
             for m in NIEZALADOWANA.finditer(tekst):
-                kiedy = _czas_z_linii(m[1], m[2])
+                kiedy = _czas_z_linii(m[1], m[2], tz)
                 wtyczka = m[3] or m[4]
-                if kiedy is not None and kiedy >= start - 1 and (imie, wtyczka) not in braki:
+                if kiedy is not None and kiedy >= prog and (imie, wtyczka) not in braki:
                     braki.append((imie, wtyczka))
-        if niepelny or ((ma_kopie or obciety_caly) and (najstarszy is None or najstarszy > start - 1)):
+        if niepelny or ((ma_kopie or obciety_caly) and (najstarszy is None or najstarszy > prog)):
             niepelne.append(imie)
     return braki, niepelne
 
