@@ -17,6 +17,9 @@ skosem i perspektywą 3D, jako plan bloków w projekcie edytora HQ (`<film>.edyc
     typografia.py sprawdz <film> [--strefa tiktok|reels|shorts|brak] [--json] [--arkusz [plik]]   # kontrola napisów
     typografia.py usun <film>                     # usuń plan typografii z projektu
 
+Polecenia zmieniające plan przyjmują `--powod "dlaczego"`: zmiana trafia do recenzji w edytorze HQ (Przed/Po, Zostaw,
+Popraw, Odrzuć cofa tylko ją), jak w projekt.py; bloki porównywane są po id, więc odrzucenie nie rusza innych poprawek.
+
 plan (0 tokenów, reżyser z reguł): mowa z <źródło>.mowa.json (Parakeet; brak = analiza jak w edytorze), głośność
 każdego słowa (krzyk = mocne słowo), pauzy, interpunkcja, cięcia ujęć → frazy (bloki po 1–5 słów), waga słowa 0–3
 (0 słowo funkcyjne małe, 3 uderzenie: największe, w kolorze z palety, z efektem motywu), linie bloku, układ bloku
@@ -1621,6 +1624,10 @@ def cmd_sprawdz(film: Path, a) -> int:
     return 1 if bledy else 0
 
 
+# polecenia, które nie zmieniają planu (reszta zapisuje zmianę do recenzji w edytorze HQ: pr.zapisz_zmiane)
+BEZ_RECENZJI = {"pokaz", "arkusz", "style", "sprawdz"}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1693,6 +1700,10 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("usun", help="usuń plan typografii")
     sp.add_argument("film")
     sp.set_defaults(fn=cmd_usun)
+    for nazwa, p in sub.choices.items():           # zmiana planu = pozycja recenzji w edytorze HQ (jak w projekt.py)
+        if nazwa not in BEZ_RECENZJI:
+            p.add_argument("--powod", help="dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)")
+    argv = sys.argv[1:] if argv is None else argv
     a = ap.parse_args(argv)
     film = Path(a.film).resolve()
     if not film.is_file():
@@ -1701,7 +1712,13 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("--akcent: kolor #RRGGBB")
     if getattr(a, "paleta", None) and not all(re.match(r"^#[0-9A-Fa-f]{6}$", x.strip()) for x in a.paleta.split(",")):
         raise SystemExit("--paleta: kolory #RRGGBB po przecinku")
-    return a.fn(film, a)
+    pr.PRZED_ZAPISEM.pop(film, None)               # stan „przed” liczy się od pierwszego zapisu tego polecenia
+    if a.cmd in BEZ_RECENZJI:
+        return a.fn(film, a)
+    try:
+        return a.fn(film, a)
+    finally:                    # także polecenie przerwane po zapisie: jego zmiana trafia do recenzji
+        pr.zapisz_zmiane(film, f"typografia {a.cmd}", a.powod, "typografia.py", argv)
 
 
 if __name__ == "__main__":

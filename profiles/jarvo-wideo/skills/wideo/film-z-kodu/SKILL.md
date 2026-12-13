@@ -1,7 +1,7 @@
 ---
 name: film-z-kodu
 description: "Film z kodu: wybór silnika, B-roll, style kina, rysunek."
-version: 3.15.0
+version: 3.16.0
 author: Jarvo
 license: MIT
 metadata:
@@ -11,7 +11,7 @@ metadata:
   jarvo:
     agent: jarvo-wideo
     autonomy: A1
-    reviewed: "2026-11-26"
+    reviewed: "2026-12-13"
 ---
 
 # Film z kodu
@@ -152,12 +152,18 @@ Zwykły reels: `krotki-film` (minuty). Wybór silnika z jednym zdaniem uzasadnie
 4. **Look:** jedna–trzy klatki stylu renderowane prawdziwym kodem → obejrzyj (vision), popraw, dopiero potem całość.
    Akceptacja użytkownika tylko przy dużych zleceniach (karta mówi) – inaczej decydujesz sam.
 5. **Budowa i render** wg SKILL.md wybranego silnika (i w lemo: `$LIB/AGENTS.md`, `DIRECTOR.md`, `TECHNIQUE.md`, `STYLE.md`).
+   - **Scenorys przed renderem całości:** `@@PY@@ "$HERMES_HOME/scripts/film.py" scenorys out/wideo/src/<film>/os_czasu.json
+     [--kompozycja <projekt HyperFrames | strona.html>]` robi klatkę w środku każdego ujęcia lektora (HyperFrames:
+     `hyperframes snapshot --at`, strona z kontraktem jarvo: `html_wideo.py klatki`) i arkusze `out/wideo/<katalog
+     kompozycji>/scenorys-N.jpg` ze zdaniami lektora i czasem pod klatkami; kompozycja bez lektora daje sceny ze swoich sekcji.
+   - Przy dużym zleceniu (karta tak mówi, film flagowy albo dłuższy niż 60 s) scenorys idzie do właściciela przed
+     renderem i czekasz na jego akceptację, a przy małym oceniasz go sam (`vision_analyze`) i poprawiasz kompozycję.
 6. **Dźwięk osobno:** lektor PL (`film.py`: lokalny Matcha albo Edge TTS), efekty, muzyka (`muzyka.py zrob` zostawia warstwy miksu, lemo `mix.py`
    zapisuje `out/sciezki/`, biblioteka); każda warstwa to osobny plik, nie jeden wypalony miks.
 7. **Projekt i napisy:** `projekt.py z-kodu <film> --obraz <obraz bez napisów> --ciecia … --glos/--efekty/--muzyka
    (albo --z-muzyki) --slowa lektor.slowa.json|--napisy film.srt --render` (`references/projekt-edytora.md`); napisy
    lektora nie są wypalane w obraz, tylko leżą w projekcie jako tekst. −14 LUFS liczy `z-kodu`.
-8. **Kontrola** (`kontrola-wideo`, `qa_wideo.py <film> --z-kodu`), oddanie: link `jarvo_link.py`, miniatura, źródła
+8. **Kontrola** (`kontrola-wideo`, `kadry.py obejrzyj <film> --z-kodu`, który woła `qa_wideo.py --z-kodu`), oddanie: link `jarvo_link.py`, miniatura, źródła
    projektu w `out/wideo/src/`, w RAPORT.md „projekt do poprawek: HQ → Wideograf → Wyniki → Edytuj”.
 
 ## Definition of Done

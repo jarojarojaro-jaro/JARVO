@@ -145,6 +145,7 @@ __len__
 __new__
 __setattr__
 __setitem__
+_current_frames
 _read_all
 _replace
 abort
@@ -359,6 +360,7 @@ get_library_path
 get_matching_blocks
 get_messages
 get_meta
+get_native_id
 get_nowait
 get_osfhandle
 get_outputs
@@ -474,6 +476,7 @@ itertext
 ix_
 lexists
 lifespan_class
+limit_denominator
 linspace
 list2cmdline
 list_models
@@ -557,6 +560,7 @@ randint
 randrange
 ravel
 raw_decode
+read_from_string
 read_raw_bytes
 reader
 readexactly
@@ -604,6 +608,7 @@ safe_load
 samefile
 scan_skill
 scroll_into_view_if_needed
+segment_batch
 select_option
 send_error
 send_header

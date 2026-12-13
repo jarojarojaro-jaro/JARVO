@@ -7,7 +7,7 @@
 
 Sprawdza zainstalowaną wersję Jarva (kod z `<program>/current.json`), tak jak użyje jej właściciel i flota:
   adb           platform-tools przy pierwszym użyciu (vendor/natywne.yaml, `kiedy: przy-uzyciu`) przez jarvo/android.py
-                `on --akceptuje-licencje`, potem `adb version` = 37.0.1 z instalacji. Licencję Android SDK akceptuje
+                `on --akceptuje-licencje`, potem `adb version` = 37.0.3 z instalacji. Licencję Android SDK akceptuje
                 właściciel: test robi to tylko z --akceptuje-licencje-sdk (bez flagi adb, android i scrcpy są
                 pominięte z powodem); Linux arm64: Google nie wydaje platform-tools (pominięte z powodem z manifestu)
   android       `jarvo android status --json` (włączony, lista urządzeń; na runnerze zwykle pusta), `off` (wyłączony,
@@ -388,10 +388,10 @@ class Proba:
         if not w and self.platforma == "linux-arm64":
             adb = shutil.which("adb")
         else:
-            musi(w.get("wersja") == "37.0.1", f"narzedzia.json bez platform-tools 37.0.1: {w}")
+            musi(w.get("wersja") == "37.0.3", f"narzedzia.json bez platform-tools 37.0.3: {w}")
             adb = str(Path(w["katalog"]) / ("adb.exe" if WINDOWS else "adb"))
         kod, out = self.uruchom("adb", [adb, "version"])
-        musi(kod == 0 and (re.search(r"Version 37\.0\.1", out) or self.platforma == "linux-arm64"),
+        musi(kod == 0 and (re.search(r"Version 37\.0\.3", out) or self.platforma == "linux-arm64"),
              f"adb version: kod {kod}: {out[-300:]}")
         musi("ADB_MDNS" in json.loads((self.u.stan / "srodowisko.json").read_text(encoding="utf-8"))
              or self.platforma == "linux-arm64", "srodowisko.json bez ADB_MDNS z wpisu platform-tools")
@@ -429,8 +429,8 @@ class Proba:
         program = przy_uzyciu.program_narzedzia(w, "scrcpy")
         musi(program is not None, f"brak programu scrcpy w {w.get('katalog')}")
         kod, out = self.uruchom("scrcpy", [program, "--version"], czas=60)
-        musi(kod == 0 and "scrcpy 5.0.1" in out, f"scrcpy --version: kod {kod}: {out[-300:]}")
-        opis = f"scrcpy 5.0.1 ({program})"
+        musi(kod == 0 and "scrcpy 5.1 " in out, f"scrcpy --version: kod {kod}: {out[-300:]}")
+        opis = f"scrcpy 5.1 ({program})"
         if (self.u.stan / "android.json").is_file():
             kod, out = self.android("on", "--akceptuje-licencje")
             s = self.stan_androida()

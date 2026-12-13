@@ -39,6 +39,8 @@ ma pięć kart. Każdy dodany dźwięk to plik obok filmu (`dzwieki/`, `lektor/`
 | Lektor | ✅ | Tekst na mowę (ten sam co w `film.py`): domyślnie lokalny polski Matcha (męski, damski; głos syntetyczny), Edge TTS (5 głosów), angielski Paradee; tempo −30…+30%; `projekt.py lektor` (z czasami słów do napisów) |
 | Czysty głos | ✅ | Klip i każde audio: Brak / Lekko / Średnio / Mocno (odszumianie z progiem z tła nagrania, ekspander w pauzach, de-esser, kompresor), Auto z pomiaru tła, Odsłuchaj 8 s po czyszczeniu; `projekt.py glos`, `montaz.py glos`, `klipy.py zbuduj --glos` |
 | Nagraj | ✅ | Mikrofon w przeglądarce (MediaRecorder, serwer zapisuje AAC); wymaga HTTPS albo localhost, bez tego wgranie notatki głosowej z telefonu |
+| Muzyka pod mową | ✅ | Ducking w eksporcie i w podglądzie (wzór Scarlet `/music-under-speech`): muzyka sama cichnie o 14 dB (6 do 24) pod mową z klipów i lektora, przerwy między zdaniami jej nie podnoszą, w pauzie wraca przez ok. 1 s; podgląd liczy ten sam kompresor z poziomu klucza z serwera (test: różnica z plikiem poniżej 2 dB); przełącznik i siła w karcie Muzyka, rola elementu (Auto, Muzyka, Mowa, Efekt) w jego panelu, długi plik bez podpowiedzi w nazwie rozpoznaje Silero VAD przy dodaniu; `projekt.py sciszanie`, `dzwiek --rola`, `dodaj-audio` z VAD |
+| Efekty kodem | ✅ | „Wygeneruj efekt” w karcie Efekty: whoosh, klik, uderzenie, narastanie i 8 innych liczone na CPU przez earshot (MIT, bez modeli, ok. 1 s), plik w `dzwieki/`, szczyt efektu we wskaźniku, każde kliknięcie to nowe wykonanie; `projekt.py efekt` (`--na T`), instalacja raz `narzedzia.py instaluj earshot` |
 
 ## Film z kodu w edytorze (poziom 1)
 
@@ -64,7 +66,7 @@ Poziom 2 (później): ruch elementów animacji z parametrów (okno ◐ Animacja)
 
 ## Krok 5. Później (jako dodatki)
 
-- Efekty, krzywa tempa, obraz w obrazie, ściszanie muzyki pod mową (ducking).
+- Efekty obrazu, krzywa tempa, obraz w obrazie.
   Jasność, kontrast i filtry są już w kroku 1 („Kolor klipu”), odszumianie w kroku 2 („Czysty głos”).
 
 ## Źródła i licencje

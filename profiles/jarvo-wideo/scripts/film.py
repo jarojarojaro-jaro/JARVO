@@ -3,6 +3,8 @@
 
     python3 film.py sprawdz plan.json                        # walidacja i szacunek długości, bez renderu
     python3 film.py render plan.json [--szkic] [--format 9:16,16:9] [--wariant B | --wszystkie] [--out out/wideo]
+    python3 film.py scenorys plan.json [--format 9:16] [--wariant B] [--out out/wideo]   # klatka na scenę, bez renderu
+    python3 film.py scenorys out/wideo/src/<film>/os_czasu.json [--kompozycja <projekt HyperFrames | strona.html>]
     python3 film.py lektor "Tekst lektora." -o lektor.mp3 [--glos pl-PL-ZofiaNeural] [--tempo +5%]
     python3 film.py narracja narracja.txt -o src/lektor.wav [--os src/anim/os_czasu.json] [--cel 60-90] [--sprawdz]
                              [--fakty src/fakty.json] [--wymowa wymowa.json]
@@ -13,6 +15,14 @@ Format planu: skill krotki-film, plik references/plan.md. Każdy etap ma cache (
 po normalizacji), więc warianty i poprawki renderują się szybko, a drugi render tego samego planu nie pobiera
 niczego z sieci. `--szkic` = połowa rozdzielczości i szybkie kodowanie: do sprawdzenia rytmu przed finałem.
 Wynik: <out>/<slug>/<slug>[-wariant]-<format>.mp4, .srt, miniatura, film.json (sceny, źródła, licencje, czasy).
+
+`scenorys`: przed kosztownym renderem jedna klatka na scenę (środek sceny albo `chwila` sceny z planu) bez syntezy
+lektora i bez kodowania wideo: kadr jak w renderze (dopasowanie, ruch zdjęcia, tekst ekranowy z tego samego ASS),
+pod klatką numer i czas sceny, kwestia lektora i źródło ujęcia. Wynik w <out>/<slug>/: arkusze `scenorys[-wariant]-N.jpg`
+szerokości ekranu telefonu (4 sceny w pionie, 3 w poziomie) i `scenorys[-wariant].json`. Czasy scen z lektorem
+z pliku i bez lektora są jak w renderze, przy lektorze do syntezy to szacunek 2,5 słowa/s. Film z kodu: sceny to
+ujęcia `os_czasu.json` z `narracja` (zdania lektora, start, koniec) albo sekcje kompozycji, gdy filmu nie prowadzi
+lektor; klatki daje `hyperframes snapshot --at` w środku każdej sceny (strona z kontraktem jarvo: `html_wideo.py klatki`).
 
 `narracja`: lektor filmu z kodu z pliku narracji (zdanie w linii, pusty wiersz = nowe ujęcie, `# tytuł` = rozdział,
 `|` = podział napisu, `{nazwa}` = chwila przed słowem). Zdania syntezowane osobno, wycięte do słyszalnej mowy i ułożone
@@ -33,6 +43,7 @@ import os
 import random
 import re
 import shutil
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -149,7 +160,7 @@ def photo_warnings(i: int, path: Path, ruch: str, fmts: list[str]) -> list[str]:
         if skala > 1.05:
             potrzeba = f"{math.ceil(w * RUCH_ZOOM[ruch])}×{math.ceil(h * RUCH_ZOOM[ruch])}"
             out.append(f"scena {i}: zdjęcie {iw}×{ih} przy ruchu „{ruch}” w {f} rozciągnięte {skala:.2f}× (miękki obraz); "
-                       f"daj co najmniej {potrzeba} (zrzut strony w 2×) albo `ruch: brak`")
+                       f"daj co najmniej {potrzeba} (zrzut strony w 2×)" + ("" if ruch == "brak" else " albo `ruch: brak`"))
     return out
 
 
@@ -202,6 +213,9 @@ def check_plan(plan: dict, plan_dir: Path) -> dict:
                 errors.append(f"scena {i}: {exc}")
         if uj.get("koniec", "petla") not in ("petla", "stop"):
             errors.append(f"scena {i}: `ujecie.koniec` = petla | stop (stop: animacja z kodu zatrzymuje się na ostatniej klatce)")
+        k = s.get("chwila")
+        if k is not None and (isinstance(k, bool) or not isinstance(k, (int, float)) or k < 0):
+            errors.append(f"scena {i}: `chwila` to sekunda sceny pokazana w scenorysie (liczba od 0)")
         need_stock |= kinds[:1] in (["stock"], ["stock_id"])
     if need_stock and not (os.environ.get("PEXELS_API_KEY") or os.environ.get("PIXABAY_API_KEY")):
         errors.append("sceny ze `stock`, a brak PEXELS_API_KEY / PIXABAY_API_KEY (darmowe; dashboard → Keys). "
@@ -274,7 +288,8 @@ def source_for(scene: dict, fmt: str, dur: float, plan_dir: Path, used: set, war
                 raise stock.StockError(f"brak wyników dla „{uj['stock']}”")
             path, meta = stock.download(items[0], fmt, kind)
         used.add(meta.get("id"))
-        return {"typ": "zdjecie" if wl.is_image(path) else "wideo", "plik": path, **meta}
+        # metadane stock mają `plik` z samą nazwą pliku: ścieżka idzie na koniec, bo z niej czyta render
+        return {**meta, "typ": "zdjecie" if wl.is_image(path) else "wideo", "plik": path}
     except stock.StockError as exc:
         warns.append(f"ujęcie „{uj.get('stock') or uj.get('stock_id')}”: {exc}; wstawiam tło w kolorze")
         return {"typ": "kolor", "kolor": uj.get("zapas_kolor", "#15171C"), "blad": str(exc)}
@@ -439,6 +454,27 @@ def assemble(clips: list[Path], durs: list[float], total: float, w: int, h: int,
 
 # ------------------------------------------------------------------ render
 
+def dlugosc_sceny(s: dict, mowa_s: float, ostatnia: bool) -> float:
+    """Scena z lektorem do syntezy: jej mowa i oddech (na końcu filmu zapas), nie krócej niż `czas` i MIN_SCENE."""
+    return max(MIN_SCENE, mowa_s + (TAIL if ostatnia else SCENE_GAP), float(s.get("czas") or 0))
+
+
+def dlugosci_z_nagrania(scenes: list[dict], total_voice: float) -> list[float]:
+    """Własny lektor z pliku: `czas` każdej sceny albo długość nagrania podzielona po słowach scen, zapas na końcu."""
+    fixed = [float(s.get("czas") or 0) for s in scenes]
+    if all(fixed):
+        durs = fixed
+    else:
+        lens = [max(1, len(str(s.get("tekst", "")).split())) for s in scenes]
+        durs = [total_voice * n / sum(lens) for n in lens]
+    durs[-1] += TAIL
+    return durs
+
+
+def dlugosci_bez_lektora(scenes: list[dict]) -> list[float]:
+    return [max(MIN_SCENE, float(s.get("czas") or 3)) for s in scenes]
+
+
 def render_variant(plan: dict, name: str, suffix: str, fmts: list[str], draft: bool, outdir: Path, plan_dir: Path) -> dict:
     t0 = time.time()
     scenes = plan["sceny"]
@@ -453,14 +489,7 @@ def render_variant(plan: dict, name: str, suffix: str, fmts: list[str], draft: b
     speeches, words = [], []
     if voice and voice.get("plik"):
         narr = resolve(voice["plik"], plan_dir)
-        total_voice = wl.duration(narr)
-        fixed = [float(s.get("czas") or 0) for s in scenes]
-        if all(fixed):
-            durs = fixed
-        else:
-            lens = [max(1, len(str(s.get("tekst", "")).split())) for s in scenes]
-            durs = [total_voice * n / sum(lens) for n in lens]
-        durs[-1] += TAIL
+        durs = dlugosci_z_nagrania(scenes, wl.duration(narr))
         if style.styl != "brak":
             log("▶ transkrypcja lektora (Parakeet) do napisów")
             words = wl.transcribe_words(narr)
@@ -472,13 +501,13 @@ def render_variant(plan: dict, name: str, suffix: str, fmts: list[str], draft: b
         durs = []
         t = 0.0
         for i, (s, sp) in enumerate(zip(scenes, speeches)):
-            d = max(MIN_SCENE, sp.duration + (TAIL if i == len(scenes) - 1 else SCENE_GAP), float(s.get("czas") or 0))
+            d = dlugosc_sceny(s, sp.duration, i == len(scenes) - 1)
             words += [wl.Word(round(t + x.start, 3), round(t + x.end, 3), x.text)
                       for x in wl.align_display(sp.words, str(s["tekst"]))]
             durs.append(d)
             t += d
     else:
-        durs = [max(MIN_SCENE, float(s.get("czas") or 3)) for s in scenes]
+        durs = dlugosci_bez_lektora(scenes)
     total = sum(durs)
     starts = [sum(durs[:i]) for i in range(len(durs))]
     titles = [(starts[i], starts[i] + durs[i] - 0.05, str(s["tekst_ekranowy"])) for i, s in enumerate(scenes)
@@ -506,9 +535,10 @@ def render_variant(plan: dict, name: str, suffix: str, fmts: list[str], draft: b
     result = {"tytul": plan.get("tytul"), "wariant": name, "szkic": draft, "sek": round(total, 2),
               "lektor": voice and {k: voice[k] for k in ("glos", "tempo") if k in voice} or None,
               "muzyka": music.as_posix() if music else None, "pliki": {}, "sceny": [], "ostrzezenia": warns}
+    ciecia = [] if fade else starts[1:]          # twarde cięcia scen: napis nie przechodzi przez cięcie
     if words:
         srt = target / f"{slug}{suffix}.srt"
-        srt.write_text(wl.build_srt(words), encoding="utf-8")
+        srt.write_text(wl.build_srt(words, fps=wl.FPS, ciecia=ciecia), encoding="utf-8")
         result["srt"] = srt.as_posix()
 
     for fmt in fmts:
@@ -525,7 +555,7 @@ def render_variant(plan: dict, name: str, suffix: str, fmts: list[str], draft: b
         ass = None
         if words or titles:
             ass = build / f"napisy-{wl.fmt_slug(fmt)}.ass"
-            ass.write_text(wl.build_ass(w, h, words, style, titles), encoding="utf-8")
+            ass.write_text(wl.build_ass(w, h, words, style, titles, fps=wl.FPS, ciecia=ciecia), encoding="utf-8")
         out = target / f"{slug}{suffix}-{wl.fmt_slug(fmt)}{'-szkic' if draft else ''}.mp4"
         log(f"▶ {fmt}: montaż → {out}")
         assemble(clips, durs, total, w, h, build, out, audio, ass, logo, marka.get("pozycja", "gora-prawo"), fade, draft)
@@ -571,6 +601,325 @@ def cmd_check(args) -> int:
     report = check_plan(plan, plan_path.parent)
     print(json.dumps(report, ensure_ascii=False, indent=1))
     return 0 if report["ok"] else 1
+
+
+# ------------------------------------------------------------------ scenorys: klatka na scenę przed renderem
+
+SCENORYS_DALEJ = ("duże zlecenie (karta tak mówi, film flagowy albo dłuższy niż 60 s, płatne ujęcia AI): arkusze idą do "
+                  "właściciela przed finalnym renderem i czekasz na jego akceptację; małe: oglądasz je sam (vision_analyze), "
+                  "poprawiasz plan i dopiero renderujesz")
+
+
+def _sek(x: float) -> str:
+    return f"{x:.1f}".replace(".", ",")
+
+
+def czasy_scenorysu(plan: dict, plan_dir: Path) -> tuple[list[float], str]:
+    """Długości scen bez syntezy mowy: lektor z pliku i plan bez lektora jak w renderze, lektor do syntezy z szacunku
+    WORDS_PER_SEC i oddechu między scenami. Zwraca (długości, skąd czasy)."""
+    scenes, voice = plan["sceny"], voice_cfg(plan)
+    if voice and voice.get("plik"):
+        return dlugosci_z_nagrania(scenes, wl.duration(resolve(voice["plik"], plan_dir))), "lektor z pliku"
+    if voice:
+        return ([dlugosc_sceny(s, len(str(s.get("tekst", "")).split()) / WORDS_PER_SEC, i == len(scenes) - 1)
+                 for i, s in enumerate(scenes)], f"szacunek lektora {_sek(WORDS_PER_SEC)} słowa/s")
+    return dlugosci_bez_lektora(scenes), "plan bez lektora"
+
+
+def chwila_sceny(s: dict, dur: float) -> float:
+    """Sekunda sceny w scenorysie: `chwila` z planu (od początku sceny) albo środek sceny."""
+    k = dur / 2 if s.get("chwila") is None else float(s["chwila"])
+    return min(max(0.0, k), max(0.0, dur - 1 / wl.FPS))
+
+
+def czas_w_ujeciu(od: float, k: float, dlugosc: float, koniec: str = "petla") -> float:
+    """Sekunda pliku, którą render pokaże `k` s po początku sceny: od `od`, a za końcem krótszego klipu pętla od
+    początku pliku (`-stream_loop`) albo ostatnia klatka (`koniec: stop`)."""
+    t, kl = od + k, 1 / wl.FPS
+    if dlugosc <= kl or t < dlugosc - kl:
+        return t
+    return max(0.0, dlugosc - kl) if koniec == "stop" else (t - dlugosc) % dlugosc
+
+
+def kadr_zdjecia(w: int, h: int, ruch: str, ulamek: float) -> str:
+    """Kadr zdjęcia w chwili sceny (ułamek od 0 do 1) jak ruch kamery w renderze (zoompan): zoom i oddal zmieniają
+    powiększenie środka kadru, panorama przesuwa kadr powiększony 1,10× od lewej do prawej, brak stoi."""
+    z, px = RUCH_ZOOM["zoom"] - 1, 0.5
+    if ruch == "brak":
+        zf = 1.0
+    elif ruch == "oddal":
+        zf = max(1.0, 1 + z - z * ulamek)
+    elif ruch == "panorama":
+        zf, px = RUCH_ZOOM["panorama"], ulamek
+    else:
+        zf = min(1 + z, 1 + z * ulamek)
+    return (f"scale={wl.even(w * zf)}:{wl.even(h * zf)}:force_original_aspect_ratio=increase,"
+            f"crop={w}:{h}:(iw-{w})*{px:.4f}:(ih-{h})/2,setsar=1")
+
+
+def _jedna_klatka(wej: list[str], lancuch: str, out: Path, ostatnia: bool) -> bool:
+    """Klatka z wejścia przez łańcuch filtrów do `out`; `ostatnia`: każda klatka nadpisuje plik, zostaje ostatnia.
+    ffmpeg bez żadnej klatki (seek za końcem obrazu) kończy się bez błędu, więc liczy się istnienie pliku."""
+    out.unlink(missing_ok=True)
+    wl.run(["ffmpeg", "-y", *wej, "-filter_complex", f"[0:v]{lancuch}[v]", "-map", "[v]",
+            *(["-update", "1"] if ostatnia else ["-frames:v", "1"]), str(out.resolve())], cwd=out.parent)
+    return out.is_file()
+
+
+def klatka_planu(src: dict, uj: dict, w: int, h: int, k: float, dur: float, out: Path, ass: str = "") -> float | None:
+    """Klatka sceny bez kodowania wideo: kadr ujęcia jak w renderze (`dopasuj`, ruch zdjęcia, HDR → zwykły obraz)
+    w chwili `k` sceny, z filtrem `ass` (tekst ekranowy, plik względem katalogu `out`). Chwila za ostatnią klatką
+    pliku (`koniec: stop` albo plik o mniejszym klatkażu) daje ostatnią klatkę; ffmpeg bez libass daje klatkę bez
+    tekstu (tekst i tak stoi pod klatką). Zwraca sekundę pliku wideo, z której jest klatka, albo None."""
+    t_src = None
+    wejscia: list[tuple[list[str], bool]]
+    if src["typ"] == "kolor":
+        wejscia, obraz = [(["-f", "lavfi", "-i", f"color=c=0x{src['kolor'].lstrip('#')}:s={w}x{h}"], False)], ""
+    elif src["typ"] == "zdjecie":
+        wejscia = [(["-i", str(src["plik"])], False)]
+        obraz = kadr_zdjecia(w, h, uj.get("ruch", "zoom"), k / dur if dur > 0 else 0.5)
+    else:
+        info = wl.probe(Path(src["plik"]))
+        od, koniec = float(uj.get("od", 0) or 0), uj.get("koniec", "petla")
+        t_src = czas_w_ujeciu(od, k, info["duration"], koniec)
+        ostatnia = (["-sseof", "-0.3", "-i", str(src["plik"])], True)
+        wejscia = [(["-ss", f"{t_src:.3f}", "-i", str(src["plik"])], False), ostatnia]
+        if koniec == "stop" and od + k >= info["duration"] - 1 / wl.FPS:
+            wejscia = [ostatnia]
+        obraz = wl.z_sdr(fit_filter(w, h, uj.get("dopasuj", "przytnij")), (info.get("video") or {}).get("sdr") or "")
+    for filtry in ([obraz, ass], [obraz]) if ass else ([obraz],):
+        lancuch = ",".join(f for f in filtry if f) or "null"
+        try:
+            if any(_jedna_klatka(wej, lancuch, out, ost) for wej, ost in wejscia):
+                break
+        except wl.FFError:
+            if len(filtry) == 1:
+                raise
+            log(f"! scenorys: {out.stem} bez tekstu ekranowego na klatce (ffmpeg bez libass albo kroju)")
+    return t_src
+
+
+def opis_ujecia(src: dict, uj: dict, t_src: float | None) -> str:
+    """Źródło ujęcia jednym wierszem pod klatką scenorysu."""
+    if src["typ"] == "kolor":
+        return f"plansza {src['kolor']}" + (f" zamiast stock ({src['blad']})" if src.get("blad") else "")
+    if src.get("zrodlo") in ("pexels", "pixabay"):
+        out = f"stock {src.get('id')}" + (f" ({src['autor']})" if src.get("autor") else "")
+    else:
+        out = f"{'zdjęcie' if src['typ'] == 'zdjecie' else 'wideo'} {Path(str(src['plik'])).name}"
+    if src["typ"] == "zdjecie":
+        return f"{out}, ruch {uj.get('ruch', 'zoom')}"
+    return out + (f", klatka z {_sek(t_src)} s pliku" if t_src is not None else "")
+
+
+def _usun_arkusze(katalog: Path, nazwa: str) -> None:
+    """Arkusze poprzedniego scenorysu tej nazwy (mniej scen = mniej arkuszy; stary ostatni arkusz by został)."""
+    for p in katalog.glob(f"{nazwa}-*.jpg"):
+        if re.fullmatch(rf"{re.escape(nazwa)}-\d+\.jpg", p.name):
+            p.unlink()
+
+
+def scenorys_planu(plan: dict, name: str, suffix: str, fmt: str, outdir: Path, plan_dir: Path, uwagi: list[str]) -> dict:
+    """Scenorys planu: czasy scen bez syntezy, ujęcia tak, jak wybierze je render (source_for: pliki, stock z cache),
+    klatka każdej sceny w rozdzielczości szkicu i arkusze do obejrzenia na telefonie. `uwagi`: ostrzeżenia `sprawdz`
+    (te z numerem sceny idą pod jej klatkę)."""
+    import kadry  # noqa: PLC0415  (arkusze klatek)
+    t0 = time.time()
+    scenes = plan["sceny"]
+    slug = wl.slugify(plan.get("slug") or plan.get("tytul") or "film")
+    target = outdir / slug
+    target.mkdir(parents=True, exist_ok=True)
+    durs, skad = czasy_scenorysu(plan, plan_dir)
+    starts = [sum(durs[:i]) for i in range(len(durs))]
+    w, h = wl.parse_format(fmt)
+    w, h = wl.even(w / 2), wl.even(h / 2)                       # klatki w rozdzielczości szkicu
+    style = wl.SubStyle.from_dict(plan.get("napisy"))
+    voice = voice_cfg(plan)
+    fade = plan.get("przejscie", "ciecie") == "przenikanie"
+    warns: list[str] = []
+    used: set = set()
+    clip_durs = [d + (XFADE if fade and i < len(durs) - 1 else 0) for i, d in enumerate(durs)]
+    log(f"▶ scenorys {fmt}: {len(scenes)} scen")
+    sources = [source_for(s, fmt, d, plan_dir, used, warns) for s, d in zip(scenes, clip_durs)]
+    work = wl.katalog_roboczy("jarvo-scenorys-")
+    try:
+        font_file = (plan.get("napisy") or {}).get("font_plik")
+        if font_file:                                           # krój marki jak w montażu: obok pliku ASS
+            (work / "fonts").mkdir()
+            shutil.copy2(resolve(font_file, plan_dir), work / "fonts")
+        fontsdir = ":fontsdir=fonts" if font_file else wl.opcja_fontsdir()
+        karty, sceny = [], []
+        for i, (s, src, d, st) in enumerate(zip(scenes, sources, durs, starts), 1):
+            uj = s.get("ujecie") or {}
+            k = chwila_sceny(s, d)
+            ass = ""
+            if s.get("tekst_ekranowy"):
+                (work / f"s{i:02d}.ass").write_text(wl.build_ass(w, h, [], style, [(0.0, 5.0, str(s["tekst_ekranowy"]))]),
+                                                    encoding="utf-8")
+                ass = f"ass=s{i:02d}.ass{fontsdir}"
+            klatka = work / f"s{i:02d}.png"
+            t_src = klatka_planu(src, uj, w, h, k, d, klatka, ass)
+            tekst = str(s.get("tekst") or "").strip() if voice else ""
+            u = [x for x in uwagi if re.search(rf"\bscena {i}\b", x)]
+            karty.append({"obraz": klatka if klatka.is_file() else None, "nr": i, "czas": f"{_sek(st)}-{_sek(st + d)} s",
+                          "tekst": tekst, "ekran": s.get("tekst_ekranowy"), "zrodlo": opis_ujecia(src, uj, t_src), "uwagi": u})
+            sceny.append({"nr": i, "start": round(st, 2), "koniec": round(st + d, 2), "sek": round(d, 2),
+                          "chwila": round(st + k, 2), "tekst": tekst or None, "tekst_ekranowy": s.get("tekst_ekranowy"),
+                          "ujecie": {kk: (str(vv) if isinstance(vv, Path) else vv) for kk, vv in src.items()},
+                          "klatka_z_pliku_s": None if t_src is None else round(t_src, 2), "uwagi": u})
+        _usun_arkusze(target, f"scenorys{suffix}")
+        arkusze = kadry.arkusze_scenorysu(
+            karty, f"Scenorys · {plan.get('tytul') or slug}", f"{fmt} · scen: {len(scenes)} · {_sek(sum(durs))} s · czasy: {skad}",
+            w, h, target, f"scenorys{suffix}")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    for a in arkusze:
+        for s in sceny:
+            if s["nr"] in a["sceny"]:
+                s["arkusz"] = a["plik"]
+    wynik = {"tytul": plan.get("tytul"), "wariant": name, "format": fmt, "zrodlo": "plan", "czasy": skad,
+             "sek": round(sum(durs), 2), "arkusze": [a["plik"] for a in arkusze], "sceny": sceny,
+             "ostrzezenia": warns + [x for x in uwagi if not re.search(r"\bscena \d+\b", x)],
+             "czas_s": round(time.time() - t0, 2), "dalej": SCENORYS_DALEJ}
+    wl.write_json(target / f"scenorys{suffix}.json", wynik)
+    wynik["plik"] = (target / f"scenorys{suffix}.json").as_posix()
+    return wynik
+
+
+def kompozycja_kodu(p: Path) -> tuple[Path, bool]:
+    """Strona filmu z kodu: katalog z index.html albo plik strony; (strona, czy to kompozycja HyperFrames, czyli
+    element z `data-composition-id`)."""
+    strona = p / "index.html" if p.is_dir() else p
+    if not strona.is_file():
+        raise SystemExit(f"Brak strony kompozycji {strona}: podaj --kompozycja (katalog projektu HyperFrames z index.html "
+                         "albo strona .html z kontraktem jarvo)")
+    return strona, "data-composition-id" in strona.read_text(encoding="utf-8", errors="replace")
+
+
+def klatki_kodu(strona: Path, hyperframes: bool, czasy: list[float], katalog: Path) -> list[Path | None]:
+    """Klatki filmu z kodu w podanych chwilach bez renderu filmu: HyperFrames przez `hyperframes snapshot --at` (jedna
+    przeglądarka na wszystkie chwile), strona z kontraktem jarvo przez `html_wideo.py klatki`."""
+    at = ",".join(f"{t:.3f}" for t in czasy)
+    if hyperframes:
+        hf = shutil.which("hyperframes")
+        if not hf:
+            raise SystemExit("Brak hyperframes w PATH (narzędzia npm floty z instalacji Jarva)")
+        cmd = [hf, "snapshot", str(strona.parent), "--at", at, "--no-end", "--json", "-o", str(katalog)]
+    else:
+        cmd = [sys.executable, str(_HERE / "html_wideo.py"), "klatki", str(strona), "--czasy", at, "--preset", "jarvo",
+               "--out", str(katalog)]
+    log(f"▶ scenorys: {len(czasy)} klatek kompozycji ({'hyperframes snapshot' if hyperframes else 'html_wideo.py klatki'})")
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if res.returncode != 0 or "{" not in (res.stdout or ""):
+        ogon = "\n".join((res.stderr or res.stdout or "").strip().splitlines()[-6:])
+        raise SystemExit(f"Klatki kompozycji nie wyszły ({'hyperframes snapshot' if hyperframes else 'html_wideo.py klatki'}):\n{ogon}")
+    dane = json.loads(res.stdout[res.stdout.index("{"):])
+    if hyperframes:
+        po_czasie = {f"{float(f['time']):.3f}": Path(f["path"]) for f in dane.get("frames") or []}
+        return [po_czasie.get(f"{t:.3f}") for t in czasy]
+    return ([Path(p) for p in dane.get("klatki") or []] + [None] * len(czasy))[:len(czasy)]
+
+
+def sceny_kodu(zrodlo: Path, kompozycja: Path | None) -> tuple[list[dict], Path, bool, str]:
+    """Sceny filmu z kodu: ujęcia osi czasu lektora (`os_czasu.json` z `narracja`, podany albo obok kompozycji) z ich
+    zdaniami albo sekcje kompozycji (`<section data-start data-duration>`, wzorzec z retime.py), gdy filmu nie
+    prowadzi lektor. Zwraca (sceny, strona, czy HyperFrames, skąd czasy)."""
+    if zrodlo.suffix.lower() == ".json":
+        os_plik, strona_z = zrodlo, kompozycja or zrodlo.parent
+    else:
+        baza = zrodlo if zrodlo.is_dir() else zrodlo.parent
+        os_plik = baza / "os_czasu.json" if (baza / "os_czasu.json").is_file() else None
+        strona_z = kompozycja or zrodlo
+    strona, hf = kompozycja_kodu(strona_z)
+    if os_plik:
+        os_ = json.loads(os_plik.read_text(encoding="utf-8"))
+        zdania = {z["id"]: z["tekst"] for z in os_.get("zdania") or []}
+        sceny = [{"nr": int(u.get("nr") or i), "id": u.get("id"), "start": float(u["start"]), "sek": float(u["sek"]),
+                  "tekst": " ".join(zdania[z] for z in u.get("zdania") or [] if z in zdania)}
+                 for i, u in enumerate(os_.get("ujecia") or [], 1)]
+        skad = f"oś czasu lektora ({os_plik.name})"
+    else:
+        import retime  # noqa: PLC0415  (sceny kompozycji jak w retime.py)
+        sekcje = sorted({(float(m.group(2)), float(m.group(4)))
+                         for m in retime.SEC.finditer(strona.read_text(encoding="utf-8", errors="replace"))})
+        sceny = [{"nr": i, "start": a, "sek": d, "tekst": ""} for i, (a, d) in enumerate(sekcje, 1)]
+        skad = "sekcje kompozycji"
+    if not sceny:
+        raise SystemExit(f"Brak scen w {os_plik or strona}: os_czasu.json z `film.py narracja` albo sekcje "
+                         "<section data-start data-duration> w kompozycji")
+    return sceny, strona, hf, skad
+
+
+def scenorys_kodu(zrodlo: Path, kompozycja: Path | None, outdir: Path) -> dict:
+    """Scenorys filmu z kodu przed renderem: klatka kompozycji w środku każdej sceny, pod nią zdania lektora tej sceny,
+    czas i źródło; arkusze i scenorys.json w <out>/<katalog kompozycji>/."""
+    import kadry  # noqa: PLC0415  (arkusze klatek)
+    from PIL import Image  # noqa: PLC0415
+    t0 = time.time()
+    sceny, strona, hf, skad = sceny_kodu(zrodlo, kompozycja)
+    chwile = [round(s["start"] + s["sek"] / 2, 3) for s in sceny]
+    target = outdir / wl.slugify(strona.parent.name)
+    target.mkdir(parents=True, exist_ok=True)
+    zrodlo_opis = f"{'HyperFrames' if hf else 'strona'} {strona.parent.name}/{strona.name}"
+    work = wl.katalog_roboczy("jarvo-scenorys-")
+    try:
+        obrazy = klatki_kodu(strona, hf, chwile, work / "klatki")
+        w, h = next((Image.open(p).size for p in obrazy if p and p.is_file()), (1080, 1920))
+        karty = [{"obraz": p if p and p.is_file() else None, "nr": s["nr"],
+                  "czas": f"{_sek(s['start'])}-{_sek(s['start'] + s['sek'])} s", "tekst": s["tekst"], "ekran": None,
+                  "zrodlo": f"kod: {zrodlo_opis}, klatka z {_sek(t)} s", "uwagi": [] if p and p.is_file() else ["klatka nie wyszła"]}
+                 for s, t, p in zip(sceny, chwile, obrazy)]
+        dl = max(s["start"] + s["sek"] for s in sceny)
+        _usun_arkusze(target, "scenorys")
+        arkusze = kadry.arkusze_scenorysu(karty, f"Scenorys · {strona.parent.name}",
+                                          f"{w}×{h} · scen: {len(sceny)} · {_sek(dl)} s · czasy: {skad}", w, h, target, "scenorys")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    opis = []
+    for s, t, k in zip(sceny, chwile, karty):
+        arkusz = next(a["plik"] for a in arkusze if s["nr"] in a["sceny"])
+        opis.append({"nr": s["nr"], "id": s.get("id"), "start": round(s["start"], 2), "koniec": round(s["start"] + s["sek"], 2),
+                     "sek": round(s["sek"], 2), "chwila": t, "tekst": s["tekst"] or None,
+                     "ujecie": {"typ": "kod", "kompozycja": strona.as_posix(), "hyperframes": hf}, "uwagi": k["uwagi"],
+                     "arkusz": arkusz})
+    wynik = {"tytul": strona.parent.name, "format": f"{w}x{h}", "zrodlo": "kod", "czasy": skad, "sek": round(dl, 2),
+             "arkusze": [a["plik"] for a in arkusze], "sceny": opis, "ostrzezenia": [], "czas_s": round(time.time() - t0, 2),
+             "dalej": SCENORYS_DALEJ}
+    wl.write_json(target / "scenorys.json", wynik)
+    wynik["plik"] = (target / "scenorys.json").as_posix()
+    return wynik
+
+
+def cmd_scenorys(args) -> int:
+    zrodlo = Path(args.plan)
+    if not zrodlo.exists():
+        raise SystemExit(f"Brak pliku: {zrodlo}")
+    wl.need("ffmpeg")
+    import narzedzia as nz  # noqa: PLC0415  (Pillow z venv narzędzi, jak kadry.py)
+    if not nz.wymagaj_modulow(__file__, "JARVO_FILM_REEXEC", ("PIL",)):
+        raise SystemExit("scenorys: brak Pillow (python3 $HERMES_HOME/scripts/narzedzia.py instaluj html)")
+    dane = json.loads(zrodlo.read_text(encoding="utf-8")) if zrodlo.is_file() and zrodlo.suffix.lower() == ".json" else None
+    if isinstance(dane, dict) and "sceny" in dane:
+        plan_dir = zrodlo.resolve().parent
+        report = check_plan(dane, plan_dir)
+        if not report["ok"]:
+            print(json.dumps(report, ensure_ascii=False, indent=1))
+            return 1
+        name = args.wariant or dane.get("nazwa_bazowa", "A")
+        vplan = variant_plan(dane, name)
+        uwagi = report["ostrzezenia"] if name == dane.get("nazwa_bazowa", "A") else check_plan(vplan, plan_dir)["ostrzezenia"]
+        suffix = f"-{wl.slugify(name, 16)}" if dane.get("warianty") else ""
+        wynik = scenorys_planu(vplan, name, suffix, formats_of(dane, args.format)[0], Path(args.out), plan_dir, uwagi)
+    elif dane is None or (isinstance(dane, dict) and "ujecia" in dane):
+        wynik = scenorys_kodu(zrodlo.resolve(), Path(args.kompozycja).resolve() if args.kompozycja else None, Path(args.out))
+    else:
+        raise SystemExit(f"{zrodlo.name}: to ani plan filmu (`sceny`), ani oś czasu lektora z `narracja` (`ujecia`)")
+    for x in wynik["ostrzezenia"]:
+        log(f"! {x}")
+    print(json.dumps({"ok": True, "scenorys": wynik["plik"], "arkusze": wynik["arkusze"], "sceny": len(wynik["sceny"]),
+                      "sek": wynik["sek"], "czasy": wynik["czasy"], "czas_s": wynik["czas_s"], "dalej": wynik["dalej"]},
+                     ensure_ascii=False, indent=1))
+    return 0
 
 
 # ------------------------------------------------------------------ narracja: lektor z pauzami i oś czasu
@@ -876,8 +1225,9 @@ def uloz_os(linie: list[dict], mowy: list[dict], pauzy: dict, rozdzialy: list[di
                           "sek": round(uj[-1]["koniec"] - uj[0]["start"], 3), "ujecia": [u["id"] for u in uj]})
             chwile[f"r{ri}"], chwile[f"r{ri}.koniec"] = uj[0]["start"], uj[-1]["koniec"]
     chwile["koniec"] = dlugosc
-    napisy = [{"start": g[0].start, "koniec": g[-1].end, "tekst": " ".join(w.text for w in g)}
-              for g in wl.chunk_words(slowa_osi, 7, ZNAKOW_W_NAPISIE)]
+    napisy = [{"start": x["start"], "koniec": x["end"], "tekst": x["text"]}
+              for x in wl.ed.lines_from_words([(w.start, w.end, w.text, w.podzial) for w in slowa_osi], fps=wl.FPS,
+                                              ciecia=[u["start"] for u in ujecia[1:]])]
     return {"dlugosc": dlugosc, "mowa_s": round(sum(z["koniec"] - z["start"] for z in zdania), 3), "pauzy": pauzy,
             "rozdzialy": rozdz, "ujecia": ujecia, "zdania": zdania, "chwile": chwile, "napisy": napisy,
             "_kawalki": kawalki, "_slowa": slowa_osi}
@@ -1026,7 +1376,7 @@ def cmd_narration(args) -> int:
     slowa_json, srt = out.with_suffix(".slowa.json"), out.with_suffix(".srt")
     wl.write_json(slowa_json, [{"start": w.start, "end": w.end, "text": w.text, **({"podzial": True} if w.podzial else {})}
                                for w in slowa])
-    srt.write_text(wl.build_srt(slowa), encoding="utf-8")
+    srt.write_text(wl.build_srt(slowa, fps=wl.FPS, ciecia=[u["start"] for u in os_["ujecia"][1:]]), encoding="utf-8")
     os_ = {"wersja": 1, "zrodlo": zrodlo.as_posix(), "lektor": out.as_posix(), "glos": args.glos, "tempo": args.tempo, **os_}
     wl.write_json(sciezka_os, os_)
     raport["ostrzezenia"] += kontrola_osi(os_, cel)
@@ -1100,6 +1450,14 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--wariant", help="nazwa wariantu z planu (domyślnie bazowy)")
     g.add_argument("--wszystkie", action="store_true", help="wszystkie warianty")
     r.add_argument("--out", default="out/wideo")
+    sc = sub.add_parser("scenorys", help="scenorys przed renderem: klatka na scenę, kwestia lektora, czas i źródło (bez renderu)")
+    sc.add_argument("plan", help="plan.json (krotki-film), os_czasu.json z `narracja` albo kompozycja filmu z kodu "
+                    "(katalog projektu HyperFrames, strona .html)")
+    sc.add_argument("--kompozycja", help="kompozycja do os_czasu.json, gdy nie leży obok niego: katalog HyperFrames albo "
+                    "strona .html z kontraktem jarvo")
+    sc.add_argument("--format", help="format scenorysu planu (domyślnie pierwszy z planu)")
+    sc.add_argument("--wariant", help="nazwa wariantu z planu (domyślnie bazowy)")
+    sc.add_argument("--out", default="out/wideo")
     v = sub.add_parser("lektor", help="sam lektor (MP3 + czasy słów)")
     v.add_argument("tekst", nargs="?")
     v.add_argument("--plik", help="tekst z pliku")
@@ -1123,8 +1481,8 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--starsze-niz", type=float, default=None)
     args = ap.parse_args(argv)
     try:
-        return {"render": cmd_render, "sprawdz": cmd_check, "lektor": cmd_voice, "narracja": cmd_narration, "glosy": cmd_voices,
-                "cache": cmd_cache}[args.cmd](args)
+        return {"render": cmd_render, "sprawdz": cmd_check, "scenorys": cmd_scenorys, "lektor": cmd_voice,
+                "narracja": cmd_narration, "glosy": cmd_voices, "cache": cmd_cache}[args.cmd](args)
     except wl.FFError as exc:
         print(f"✗ {exc}", file=sys.stderr)
         return 1

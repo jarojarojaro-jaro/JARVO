@@ -424,6 +424,16 @@ zrodla:
     repo: https://github.com/browser-use/video-use
     status: uzywane
     przejrzane: b877063835e6ea6e457124da7e28a0ae26691dc3
+  motion-skills:
+    repo: https://github.com/iart-ai/motion-skills
+    status: uzywane
+    przejrzane: eaa73411fc299ef205c89ada88f0d74f018378d1
+    notatka: "MIT: tylko liczby i wzory własnym tekstem w przepisy-montazu/references/wzory-ruchu.md (czas grafiki względem słowa, krzywe, belka z nazwiskiem); bez skryptów, szablonów i iArt; research edytora 2026-12-12"
+  cinematic-skill:
+    repo: https://github.com/Moh4696/cinematic-skill
+    status: uzywane
+    przejrzane: bf435561c6203f90f971300efe952b68b5ec3417
+    notatka: "MIT: tylko wzory kamery po świecie na płótnie i reflektora własnym tekstem w przepisy-montazu/references/wzory-ruchu.md; bez silnika Skia i skryptów; research edytora 2026-12-12"
   # — Jarvo HQ —
   htm:
     repo: https://github.com/developit/htm
@@ -446,6 +456,16 @@ zrodla:
     status: uzywane
     przejrzane: ecfa6605de1adb9345ce937724810dc32267d068
     notatka: "MIT: biblioteka 273 ruchów (kopia techniques.json + LICENSE), losowanie w ruchy.py, tokeny w tokeny.js; zatwierdzone 2026-10-18 (pkt 1–4: biblioteka, tekst w kawałkach, kontrola filmu, tanie chwyty); bez Remotion, motion bluru, zakazów stylu i earshot"
+  earshot:
+    repo: https://github.com/Leonxlnx/earshot
+    status: uzywane
+    przejrzane: 7a7f7c5c70d4a763a1eca4b3666af7c77e313f97
+    notatka: "MIT: bank efektów forge (sfx_render: whoosh, klik, uderzenie, narastanie) dla projekt.py efekt i przycisku „Wygeneruj efekt” w edytorze HQ (narzedzia.py instaluj earshot); bez modeli słuchu (dodatek listen) i serwera MCP; zgoda właściciela 2026-12-12 (research edytora)"
+  scarlet:
+    repo: https://github.com/Forward-Future/scarlet
+    status: uzywane
+    przejrzane: 80c117bba3875b9eaa5579a7093880bd8eec66e1
+    notatka: "MIT: przekazanie montażu do programów montażowych (układ FCPXML 1.10 i OTIO, rozdziały YouTube) przepisane w Pythonie w hq/plugin/eksport_nle.py (edytor HQ /edit/nle, projekt.py eksport-nle); bez kodu TS; research edytora 2026-12-12"
   mg-styles-15:
     repo: https://github.com/Vincentwei1021/mg-styles-15
     status: uzywane
@@ -601,13 +621,13 @@ zrodla:
   scrcpy:
     repo: https://github.com/Genymobile/scrcpy
     status: do-wdrozenia
-    przejrzane: a60891aea193d92e7e5c3942700eca63f9d19a5f
-    notatka: "Apache-2.0 (Genymobile, autor Romain Vimont): scrcpy 5.0.1 (tag podpisany GPG autora = ten commit, wydanie 2026-10-08). Przegląd 2026-10-24: pliki zbudowane w GitHub Actions (release.yml, przebieg 37737030700 na dc8a55a, rodzicu tagu, różnica tylko w dokumentacji), SHA256SUMS.txt z podpisem GPG rom1v (klucz 456958E85A185DD5C2D1E4E80C822B298461FA03 z profilu GitHub) zgodny z digestami GitHuba, artefaktem CI i własnym liczeniem; win64, winarm64 (natywnie ARM64), macos-aarch64, linux-x86_64, bez linux-aarch64; w paczkach adb identyczny z platform-tools r37.0.1, FFmpeg 9.0.2 bez GPL, SDL 3.4.18, libusb 1.0.30, dav1d 1.5.4; bez telemetrii i sprawdzania aktualizacji, sieć tylko przez adb i tunel 127.0.0.1:27183+; bez Authenticode i notaryzacji (macOS ad hoc). Android platform-tools r37.0.1 (adb, fastboot) przejrzane tego samego dnia: wpis android-platform-tools"
+    przejrzane: 3d624f8bab1295f3e8afc104296024128f62189a
+    notatka: "Apache-2.0 (Genymobile, autor Romain Vimont): scrcpy 5.1 (tag podpisany GPG autora = ten commit, wydanie 2026-12-11). Aktualizacja 5.0.1 → 5.1 2026-12-13 (decyzja właściciela: nowe wersje od razu; 110 commitów): pliki zbudowane w GitHub Actions (release.yml, przebieg 48897740100 na a31f44f, rodzicu tagu; tag zmienia tylko linki w dokumentacji i install_release.sh), SHA256SUMS.txt z podpisem GPG rom1v (klucz 456958E85A185DD5C2D1E4E80C822B298461FA03 z profilu GitHub) zgodny z digestami GitHuba, artefaktem CI i własnym liczeniem; win64, winarm64 (natywnie ARM64), macos-aarch64, linux-x86_64, bez linux-aarch64; w paczkach adb identyczny z platform-tools r37.0.4 (win, darwin, linux), FFmpeg 9.1 bez GPL, SDL 3.4.22, libusb 1.0.30, dav1d 1.5.5; Linux glibc 2.35 i libudev; bez nowego kodu sieciowego (tylko kolejka 3 połączeń tunelu na 127.0.0.1); bez Authenticode i notaryzacji (macOS ad hoc). Serwer: format strumienia bez zmian, nowa opcja vd_name, SO_SNDTIMEO 10 s na gniazdach wideo i dźwięku (stojący zapis kończy serwer; podglad_zywo.py czyta bez przerwy), wersja klienta = 5.1; próba 2026-12-13 na telefonie second (Android 13): nagłówek, h264 576x1280, 66 pakietów wideo, dekodowanie ffmpeg bez błędów. Pierwszy przegląd 2026-10-24: bez telemetrii i sprawdzania aktualizacji, sieć tylko przez adb i tunel 127.0.0.1:27183+. adb: jarvo android podaje scrcpy własny adb z wpisu android-platform-tools (r37.0.3), nie ten z paczki"
   android-platform-tools:
     paczka: https://dl.google.com/android/repository/platform-tools-latest-windows.zip
     status: do-wdrozenia
-    przejrzane: 45f4d63113e895ebde0c90f194099a4676b6ac653bd28d54314a9e022bbc1a99
-    notatka: "Android SDK License (Google) + licencje open source komponentów AOSP (NOTICE.txt w paczce): Android SDK Platform-Tools r37.0.1 (adb 1.0.41 i fastboot, wydanie 2026-07-30). Źródło bez repo git (AOSP nie taguje tego wydania, lustra na GitHubie nie ma), więc paczka = najnowsze wydanie dla Windows z dl.google.com, a przejrzane = SHA-256 pliku platform-tools_r37.0.1-win.zip: inna suma pod tym adresem to nowe wydanie do przeglądu. Przegląd 2026-10-24: pliki win, darwin i linux z dl.google.com; rozmiar i SHA-1 zgodne z repository2-3.xml (Google nie podaje SHA-256), SHA-256 policzone i zgodne z przypięciem w scrcpy v5.0.1 (app/deps/adb_*.sh). Windows: PE32 x86 z podpisem Google, na arm64 ten sam plik w emulacji; adb.exe i fastboot.exe importują z paczki tylko AdbWinApi.dll. macOS: universal z Developer ID Google i notaryzacją; Linux tylko x86_64; adb i fastboot nie ładują lib64/libc++. W paczce sqlite3 3.50.6 (błąd WAL-reset), mke2fs, make_f2fs, etc1tool i hprof-conv: vendor/natywne.yaml usuwa je po rozpakowaniu (`usun`). ADB_MDNS=0: serwer adb nie szuka telefonów multicastem w sieci lokalnej. Licencja SDK zabrania redystrybucji: tylko dl.google.com, bez lustra (I21), akceptacja właściciela przed pierwszym pobraniem (przy-uzyciu). Próba na Windows 11 x64 pobieraczem Jarva: po `usun` działają adb version i fastboot --version z samymi AdbWinApi.dll i AdbWinUsbApi.dll"
+    przejrzane: 89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d
+    notatka: "Android SDK License (Google) + licencje open source komponentów AOSP (NOTICE.txt w paczce): Android SDK Platform-Tools r37.0.3 (adb 1.0.41 i fastboot, kanał stable, wydanie 2026-11-19). Źródło bez repo git (AOSP nie taguje tego wydania, lustra na GitHubie nie ma), więc paczka = najnowsze stabilne wydanie dla Windows z dl.google.com, a przejrzane = SHA-256 pliku platform-tools_r37.0.3-win.zip (ten sam plik co platform-tools-latest-windows.zip 2026-12-13): inna suma pod tym adresem to nowe wydanie do przeglądu. Aktualizacja 37.0.1 → 37.0.3 2026-12-13 (decyzja właściciela: nowe wersje od razu; r37.0.4 to Canary, kanał dev w repository2-3.xml, nie bierzemy, choć ma ją w paczce scrcpy 5.1, któremu jarvo android podaje ten adb): pliki win, darwin i linux z dl.google.com; rozmiar i SHA-1 zgodne z repository2-3.xml (Google nie podaje SHA-256), SHA-256 policzone, zgodne z caskiem Homebrew android-platform-tools (darwin) i Scoop adb (win). Zmiany 37.0.3: backend USB libadbusb na Linuksie i macOS (odpytywanie co 1 s zamiast netlink), adb pair --qr, adb sync partycji *_dlkm, przestarzałe --fastdeploy (Jarvo go nie używa), mniej logów, poprawki awarii na macOS. Windows: PE32 x86 z podpisem Google, na arm64 ten sam plik w emulacji; adb.exe i fastboot.exe importują z paczki tylko AdbWinApi.dll (bez importów opóźnionych); libwinpthread-1.dll w paczce już nie ma. macOS: universal z Developer ID Google i notaryzacją (bilet Apple dla adb i fastboot w obu architekturach); Linux tylko x86_64; adb i fastboot ładują tylko biblioteki systemu. W paczce sqlite3 3.53.4 (CLI sqlite3 nie dostarczamy, B07), mke2fs, make_f2fs, etc1tool i hprof-conv: vendor/natywne.yaml usuwa je po rozpakowaniu (`usun`); pobieracz Jarva z prawdziwymi zipami trzech platform zostawia adb, fastboot, DLL-e adb, NOTICE.txt i source.properties, a na Linuksie po `usun` działają adb version i fastboot --version (37.0.3-16887417). ADB_MDNS=0: serwer adb nie szuka telefonów multicastem w sieci lokalnej. Licencja SDK zabrania redystrybucji: tylko dl.google.com, bez lustra (I21), akceptacja właściciela przed pierwszym pobraniem (przy-uzyciu). Pierwszy przegląd 2026-10-24 (próba na Windows 11 x64 pobieraczem Jarva: po `usun` działały adb version i fastboot --version z samymi AdbWinApi.dll i AdbWinUsbApi.dll)"
   paradee-8m:
     repo: https://huggingface.co/sahilmahendrakar/Paradee-8M-v1.0
     status: do-wdrozenia
@@ -623,6 +643,11 @@ zrodla:
     status: do-wdrozenia
     przejrzane: b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6
     notatka: "MIT (Silero Team): Silero VAD 6.2 w ONNX dla onnx-asr (load_vad(\"silero\") w jarvo-stt). Rewizja = main od 2026-03-22. Przegląd 2026-10-24: silero_vad.onnx (2 327 524 B, 1a153a22…) bajt w bajt jak src/silero_vad/data/silero_vad.onnx w snakers4/silero-vad@1e261b03 (blob gita liczony z pobranego pliku = blob w GitHubie, 80c5592e); config.json = {model_type: silero}; LICENSE.txt = MIT Silero; bez kodu. Obraz pobiera dziś bez rewizji (V05); natywnie modele.silero-vad"
+  wav2vec2-pl-onnx:
+    repo: https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-polish-ONNX
+    status: do-wdrozenia
+    przejrzane: c420ac06eb77821c07b20687108f2508ceea7d52
+    notatka: "Apache-2.0 (model jonatasgrosman/wav2vec2-large-xlsr-53-polish @6b1cea36: XLSR-53 Meta dostrojony na polskim Common Voice; eksport XDcobra: optimum-cli export onnx i onnxruntime quantize_dynamic QUInt8 tylko MatMul/Gemm, skrypt export_hf_onnx_pack.py w repo): wyrównanie czasów słów polskiej mowy w jarvo-stt --wyrownaj. Rewizja = main od 2026-10-26 (wagi z commitu e77ffad1 z 2026-10-07, późniejsze commity zmieniają tylko README). Przegląd 2026-12-13: onnx/model_int8.onnx (355 015 183 B, 49fff027…) = oid LFS z API i suma policzona po pobraniu; vocab.json (40 klas: <pad> 0 = blank, | 4, litery z ąćęłńóśźż) ten sam co w modelu bazowym; LICENSE = tekst Apache-2.0; same wagi i tekst, bez kodu uruchamianego przy ładowaniu. Zgodność z wagami fp32 modelu bazowego (transformers 4.57.1, torch 2.7.1) na 5,3 min polskiej mowy: argmax ramek ten sam w 98,9%, pierwsza i ostatnia litera słowa w tej samej ramce dla 97–98% słów i najwyżej o ramkę dla wszystkich. Natywnie: modele.wav2vec2-pl"
   modnet-onnx:
     repo: https://huggingface.co/DavG25/modnet-pretrained-models
     status: do-wdrozenia

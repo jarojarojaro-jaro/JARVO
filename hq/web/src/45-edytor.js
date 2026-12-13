@@ -49,7 +49,8 @@ const NAPISY = ["napis", "napisy", "napisów"];
 const BLOKI = ["blok", "bloki", "bloków"];
 const ED_FILLER = /^(y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)$/;
 const isFiller = (w) => { const x = String(w).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""); return !!x && ED_FILLER.test(x); };
-// Słowa (czas osi) → linie napisów: nowa linia po pauzie, końcu zdania, za długim tekście albo czasie (jak edytor.py).
+// Słowa (czas osi) → paski mowy na osi: nowy pasek po pauzie, końcu zdania, za długim tekście albo czasie
+// (napisy liczy edytor.py lines_from_words przez /edit/napisy).
 function groupLines(ws, maxChars = 32, maxGap = 0.6, maxDur = 3.5) {
   const out = [];
   let cur = [];
@@ -100,6 +101,7 @@ const ED_ICON = {
   upload: svgI(html`<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>`),
   extract: svgI(html`<rect x="3" y="3" width="18" height="8" rx="1.5"/><path d="M7 3v8M17 3v8M5 17h1.5M9 15v4M13 14v6M17 16v2M20 17h0"/>`),
   back: svgI(html`<path d="m15 18-6-6 6-6"/>`),
+  caret: svgI(html`<path d="m6 9 6 6 6-6"/>`),
   camera: svgI(html`<path d="M14.5 4h-5L7.5 6.5H4.5A1.5 1.5 0 0 0 3 8v10a1.5 1.5 0 0 0 1.5 1.5h15A1.5 1.5 0 0 0 21 18V8a1.5 1.5 0 0 0-1.5-1.5h-3z"/><circle cx="12" cy="12.5" r="3.5"/>`),
   pin: svgI(html`<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>`),
   link: svgI(html`<path d="M10 13.5a4.5 4.5 0 0 0 6.6.4l3-3a4.5 4.5 0 0 0-6.4-6.4L11.6 6"/><path d="M14 10.5a4.5 4.5 0 0 0-6.6-.4l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.6-1.6"/>`),
@@ -566,7 +568,8 @@ function usePlayer(proj, meta, onTick) {
       if (!a) continue;
       const local = m.in + (t - m.start);
       const inside = t >= m.start && local < m.out;
-      a.volume = clamp(m.volume ?? 1, 0, 1) * zanikGain(t - m.start, audioNaOsi(m, total()), m.fadeIn, m.fadeOut);
+      a.volume = clamp(m.volume ?? 1, 0, 1) * zanikGain(t - m.start, audioNaOsi(m, total()), m.fadeIn, m.fadeOut)
+        * sciszanieMnoznik(projRef.current, segs, total(), m, t);           // muzyka pod mową jak w eksporcie (44-audio.js)
       if (inside && play) {
         if (Math.abs(a.currentTime - local) > 0.25) a.currentTime = local;
         if (a.paused) a.play().catch(() => {});
@@ -775,11 +778,15 @@ function VideoEditor({ path, onClose }) {
   const [pps, setPps] = useState(60);          // pikseli na sekundę osi
   const [saved, setSaved] = useState("");
   const [job, setJob] = useState(null);
+  const [nleOn, setNleOn] = useState(false);     // menu „Do programu montażowego” przy Eksportuj (47-nle.js)
   const [ask, setAsk] = useState(null);
   const [ujecie, setUjecie] = useState(null);  // id klipu w „Edytuj ujęcie” (film z kodu)
   const ujecieRun = useRef(false);             // render ujęcia trwa: zmiany projektu wczyta on sam, nie pętla stempla
   const [shot, setShot] = useState(null);      // zaznaczanie kadru: {a, b} w ułamkach podglądu (null = wyłączone)
   const [noteHi, setNoteHi] = useState(null);  // uwaga podświetlona na osi i w panelu prośby
+  const [zmSel, setZmSel] = useState(null);    // recenzja: zaznaczona zmiana Wideografa (46-recenzja.js)
+  const [przed, setPrzed] = useState(false);   // podgląd „Przed” tej zmiany (klawisz \)
+  const [rvBusy, setRvBusy] = useState(false);
   // strefy platformy na podglądzie kadru pionowego: wybór zapamiętany w tej przeglądarce, nie w projekcie
   const [strefa, setStrefa] = useState(() => { try { return localStorage.getItem("thq-ed-strefy") || "tiktok"; } catch (_) { return "tiktok"; } });
   const pickStrefa = (v) => { setStrefa(v); try { localStorage.setItem("thq-ed-strefy", v); } catch (_) { /* bez pamięci przeglądarki */ } };
@@ -873,6 +880,7 @@ function VideoEditor({ path, onClose }) {
     speechTried.current = new Set();
     H.apply(() => proj);
     setInfo(d);
+    zmStanyOdNowa();                       // nowa lista zmian z dysku: fragmenty też od nowa
     setConflict(null);
     setToast(msg || (who === "jarvo-wideo" ? L("Wideograf zmienił projekt: wczytano jego wersję (↶ cofa).", "The video agent changed the project: loaded (undo reverts).")
       : L("Wczytano nowszą wersję projektu.", "Loaded the newer project version.")));
@@ -927,7 +935,24 @@ function VideoEditor({ path, onClose }) {
   }, []);
   const ppsRef = useRef(pps);
   ppsRef.current = pps;
-  const player = usePlayer(p || { clips: [], texts: [], audio: [] }, meta, onTick);
+  // recenzja: podgląd „Przed” = bieżący projekt bez zaznaczonej zmiany agenta, ten sam silnik podglądu co zwykle;
+  // fragmenty przed i po przychodzą przy wyborze zmiany (zmianaStany, GET /edit/zmiana), stare zostają do nowych
+  const zmAkt = info && zmSel ? (info.zmiany || []).find((z) => z.id === zmSel) || null : null;
+  const [zmFrag, setZmFrag] = useState(null);       // {id, przed, po} zaznaczonej zmiany
+  const [zmFragNr, setZmFragNr] = useState(0);      // po wyczyszczeniu pamięci (wczytanie projektu, decyzja) pobierz znowu
+  const zmOdrzucona = !!zmAkt && zmAkt.status === "odrzucona";   // odrzucona nie ma Przed/Po
+  useEffect(() => {
+    if (!zmSel || zmOdrzucona) return undefined;
+    let alive = true;
+    zmianaStany(path, zmSel).then((f) => { if (alive) setZmFrag(f); }, () => {});
+    return () => { alive = false; };
+  }, [zmSel, zmFragNr, zmOdrzucona]);
+  const zmStanyOdNowa = () => { zmStanyWyczysc(path); setZmFragNr((n) => n + 1); };
+  const pv = useMemo(() => (p && przed && zmAkt && zmAkt.status !== "odrzucona" && zmFrag && zmFrag.id === zmAkt.id
+    ? zmianaStan(p, zmFrag.przed, zmFrag.po) : null), [p, przed, zmAkt, zmFrag]);
+  const widokRef = useRef(p);
+  widokRef.current = pv || p;
+  const player = usePlayer(pv || p || { clips: [], texts: [], audio: [] }, meta, onTick);
   // przybliżenie koloru z serwera (kolorFiltr w 49-kolor.js) przyszło: warstwy i kanwy rysują się na nowo
   const kolorOdswiez = useRef(null);
   kolorOdswiez.current = () => { player.render(tRef.current); drawBlur(); drawOverlay(); };
@@ -1023,7 +1048,7 @@ function VideoEditor({ path, onClose }) {
     g.drawImage(oc, 0, 0);
   }
   function drawOverlay() {
-    const c = overlayRef.current, P = projRef.current;
+    const c = overlayRef.current, P = widokRef.current;
     if (!c || !P) return;
     const { w, h } = P.canvas;
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
@@ -1075,7 +1100,7 @@ function VideoEditor({ path, onClose }) {
   useEffect(() => { drawOverlay(); }, [p, sel, strefa]);
   // rozmyte tło klipu w każdej warstwie (fit "blur"): mała kanwa pod wideo, rozmyta i powiększona w CSS
   function drawBlur() {
-    const P = projRef.current, S = player.st.current;
+    const P = widokRef.current, S = player.st.current;
     if (!P) return;
     for (const k of [0, 1]) {
       const c = player.blurs[k].current, s = S.seg[k];
@@ -1177,13 +1202,58 @@ function VideoEditor({ path, onClose }) {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   }
-  function addNote(text, img) {
-    const n = { id: edId("n"), t: Math.round(tRef.current * 100) / 100, text: String(text || "").trim(), img: img || null, done: false };
+  function addNote(text, img, at) {
+    const n = { id: edId("n"), t: Math.round((at ?? tRef.current) * 100) / 100, text: String(text || "").trim(), img: img || null, done: false };
     H.apply((P) => ({ ...P, notes: [...(P.notes || []), n] }));
     setNoteHi(n.id);
   }
   const removeNote = (id) => H.apply((P) => ({ ...P, notes: (P.notes || []).filter((n) => n.id !== id) }));
   useEffect(() => { onTick(tRef.current, false); }, [pps]);
+  // Przed/Po: odtwarzacz i nakładki rysują klatkę z drugiego stanu projektu w tej samej chwili osi
+  useEffect(() => { if (p && !player.playing) player.seek(Math.min(tRef.current, Math.max(0, projTotal(pv || p) - 0.001))); onTick(tRef.current, false); }, [pv]);
+  function wybierzZmiane(id) {
+    const z = id && ((info && info.zmiany) || []).find((x) => x.id === id);
+    setZmSel(z ? id : null);
+    setPrzed(false);
+    if (z) player.seek(Math.max(0, +z.od || 0));
+  }
+  // decyzja o zmianie agenta: Odrzuć cofa ją na serwerze (najpierw zapis bieżącego stanu), Popraw zostawia uwagę z osi;
+  // true = zapisana (pasek czyści wtedy notatkę)
+  async function recenzuj(z, decyzja, notatka) {
+    setRvBusy(true);
+    const nast = zmianaSasiad((info && info.zmiany) || [], z.id, 1);   // przed decyzją: po niej `z` wypada z kolejki
+    try {
+      if (decyzja === "odrzuc") await saveNow();
+      const r = await api.editZmiana(path, z.id, decyzja, notatka);
+      // reguła: w skarbcu = orzeczenie Wideografa na wszystkie filmy (×N: ta sama decyzja N-ty raz), inaczej przy filmie
+      const n = r.regula && r.regula.skarbiec;
+      const regula = !r.regula ? "" : n ? L(` Reguła dla Wideografa we wszystkich filmach${n > 1 ? ` (ta sama ${n}×)` : ""}.`, ` Rule for the agent in every film${n > 1 ? ` (same one ${n}×)` : ""}.`)
+        : L(" Reguła zapisana przy tym filmie.", " Rule saved with this film.");
+      if (decyzja === "odrzuc") {
+        setPrzed(false);
+        await reloadProject("hq-recenzja", L("Zmiana odrzucona: projekt wrócił do stanu sprzed niej.", "Change rejected: the project is back to its state before it.") + regula);
+      } else {
+        setInfo((i) => ({ ...i, zmiany: r.zmiany }));
+        zmStanyOdNowa();
+        if (decyzja === "popraw") {
+          addNote(recenzjaNotatka(z, notatka), null, +z.od || 0);
+          setAsk((x) => x || { text: "", reply: "", busy: false });
+          setToast(L("Poprawka wysłana jako uwaga z osi.", "Revision sent as a timeline note.") + regula);
+          setTimeout(() => setToast(""), 6000);
+        }
+      }
+      setPrzed(false);
+      if (nast && nast !== z.id && r.zmiany.some((x) => x.id === nast && x.status === "czeka")) wybierzZmiane(nast);
+      else setZmSel(z.id);
+      return true;
+    } catch (e) {
+      setToast(L(`Recenzja nie zapisana: ${e.message || e}`, `Review not saved: ${e.message || e}`));
+      setTimeout(() => setToast(""), 6000);
+      return false;
+    } finally {
+      setRvBusy(false);
+    }
+  }
   // po zmianie projektu odtwarzacz pokazuje właściwą klatkę (zatrzymany)
   useEffect(() => { if (p && !player.playing) player.seek(Math.min(tRef.current, Math.max(0, projTotal(p) - 0.001))); }, [p && p.clips]);
 
@@ -1385,6 +1455,7 @@ function VideoEditor({ path, onClose }) {
     if (m.kind === "audio") {
       const x = { id: edId("a"), src: m.path, start: clamp(tRef.current, 0, total), in: 0, out: m.duration || 10, volume: 0.6 };
       H.apply((P) => ({ ...P, audio: [...P.audio, x] }));
+      audioWykryjRole(x, H.apply);
       setSel({ type: "audio", id: x.id });
       return;
     }
@@ -1404,6 +1475,7 @@ function VideoEditor({ path, onClose }) {
     const x = { id: edId("a"), src: m.path, start: +clamp(at === undefined ? tRef.current : at, 0, total).toFixed(3), in: 0,
       out: m.duration || 10, volume: volume === undefined ? 1 : volume };
     H.apply((P) => ({ ...P, audio: [...P.audio, x] }));
+    audioWykryjRole(x, H.apply);
     setSel({ type: "audio", id: x.id });
     if (mobileRef.current) setTool(null);
   }
@@ -1514,7 +1586,10 @@ function VideoEditor({ path, onClose }) {
         player.seek(tRef.current + (e.key === "ArrowLeft" ? -step : step));
       } else if (e.key === "Home") player.seek(0);
       else if (e.key === "End") player.seek(total);
-      else if (e.key === "Escape") { if (shot) setShot(null); else if (ask) setAsk(null); else if (sel) setSel(null); }
+      else if (e.key === "\\" && !mod && zmAkt) { e.preventDefault(); setPrzed((x) => !x); }
+      else if (e.key === "Escape") {
+        if (shot) setShot(null); else if (nleOn) setNleOn(false); else if (ask) setAsk(null); else if (sel) setSel(null); else if (zmSel) wybierzZmiane(null);
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -1766,7 +1841,15 @@ function VideoEditor({ path, onClose }) {
       if (!got) return;
       sp = { ...sp, ...got };
     }
-    const all = groupLines(timelineWords(sp));
+    // napisy wg zasad Netflix z edytor.py (ta sama funkcja co SRT Wideografa): klip na osi = osobne ujęcie, karaoke
+    // (wygląd napisów z kolorem słowa, setCaptions go zachowa) w jednej linii; projekt bieżący (rozpoznawanie mowy trwa,
+    // w tym czasie mogły zmienić się klipy), jak słowa z timelineWords
+    const ws = timelineWords(sp).map((w) => [w.t0, w.t1, w.text]), P = projRef.current;
+    const karaoke = !!((P.texts || []).find((x) => x.cap) || {}).hl;
+    let all = [];
+    try {
+      if (ws.length) all = (await api.editNapisy(ws, P.canvas.fps, layoutClips(P.clips).slice(1).map((s) => s.start), P.canvas.h > P.canvas.w, karaoke)).captions || [];
+    } catch (e) { setCapJob({ state: "error", error: e.message || String(e) }); return; }
     if (!all.length) { setCapJob({ state: "error", error: L("Nie znalazłem mowy w klipach na osi.", "No speech found in the timeline clips.") }); return; }
     setCaptions(all);
     setCapJob({ state: "done", n: all.length });
@@ -2172,6 +2255,7 @@ function VideoEditor({ path, onClose }) {
     <label>${L("Głośność", "Volume")} · ${Math.round(m.volume * 100)}% (${fmtDb(m.volume)})<input type="range" min="0" max="2" step="0.05" value=${m.volume} onInput=${(e) => upd("audio", m.id, { volume: +e.target.value }, true)} onChange=${H.commit}/></label>
     ${fadeTools("audio", m, audioNaOsi(m, total))}
     ${glosTools("audio", m)}
+    ${audioRolaPole(m, audioNaOsi(m, total), (rola) => upd("audio", m.id, { rola }))}
     ${!only && html`<p class="thq-ed-note">${L("Od", "From")} ${fmtT(m.start, true)} · ${L("długość", "length")} ${fmtT(audioDur(m), true)}</p>
     <div class="thq-ed-acts">${act("split", L("Tnij", "Split"), split)}${act("copy", L("Duplikuj", "Duplicate"), duplicate)}${
       act("link", m.linked ? L("Odłącz od obrazu", "Unlink") : L("Przypnij do obrazu", "Link to video"), () => upd("audio", m.id, { linked: !m.linked }), { on: m.linked })}${
@@ -2179,6 +2263,8 @@ function VideoEditor({ path, onClose }) {
   </div>`;
 
   const audioAdd = () => html`<${AudioMenu} path=${path} media=${media} start=${t} onAdd=${addAudioFile} onUploadAdd=${uploadAudioAdd}
+    sciszanie=${p.sciszanie} onCommit=${H.commit} teraz=${() => tRef.current}
+    setSciszanie=${(v, lv) => (lv ? H.live : H.apply)((P) => ({ ...P, sciszanie: { ...(P.sciszanie || {}), ...v } }))}
     wgrajFilm=${uploadBtn("video/*")} top=${html`<div class="thq-ed-acts">${act(allMuted ? "mute" : "volume", allMuted ? L("Włącz dźwięk filmu", "Unmute video") : L("Wycisz dźwięk filmu", "Mute video audio"),
       () => H.apply((P) => ({ ...P, clips: P.clips.map((c) => ({ ...c, muted: !allMuted })) })), { on: allMuted })}</div>`}/>`;
 
@@ -2531,13 +2617,14 @@ function VideoEditor({ path, onClose }) {
       </div>
       ${proxying > 0 && html`<p class="thq-ed-codec is-info"><span class="thq-ed-spin is-small"></span> ${L("Przygotowuję podgląd (kopia WebM na serwerze, raz; film HDR z telefonu po przeliczeniu kolorów)…", "Preparing a preview (one-time WebM copy; phone HDR video with converted colours)…")}</p>`}
       <canvas ref=${overlayRef} class="thq-ed-overlay" onPointerDown=${stagePointer}></canvas>
+      ${pv && html`<span class="thq-ed-rv-badge" role="status">${L("Przed zmianą", "Before")} <kbd>\\</kbd></span>`}
       ${shot && html`<div class=${cx("thq-ed-shot", shot.a && "is-drag", shot.busy && "is-busy")} onPointerDown=${shot.busy ? null : shotDown}>
         ${shot.a && html`<i style=${{ left: `${Math.min(shot.a.x, shot.b.x) * 100}%`, top: `${Math.min(shot.a.y, shot.b.y) * 100}%`,
           width: `${Math.abs(shot.b.x - shot.a.x) * 100}%`, height: `${Math.abs(shot.b.y - shot.a.y) * 100}%` }}></i>`}</div>`}
       ${codecErr && html`<p class="thq-ed-codec">${L("Ta przeglądarka nie odtwarza kodeka tego filmu (np. Chromium bez H.264). Montaż i eksport działają; do podglądu użyj Chrome, Edge albo Safari.",
         "This browser cannot decode the video codec (e.g. Chromium without H.264). Editing and export still work; use Chrome, Edge or Safari to preview.")}</p>`}
     </div></div>
-    ${p.audio.map((m) => html`<${EdAudio} key=${m.id} m=${m} audios=${player.audios}/>`)}`;
+    ${(pv || p).audio.map((m) => html`<${EdAudio} key=${m.id} m=${m} audios=${player.audios}/>`)}`;
 
   const notes = p.notes || [];
   const noteTrack = notes.length > 0 && html`<div class="thq-ed-track is-notes" onPointerDown=${rulerDown}>
@@ -2638,10 +2725,17 @@ function VideoEditor({ path, onClose }) {
       <button type="button" class="thq-ed-btn is-main" onClick=${() => reloadProject(conflict.kto)}>${L("Wczytaj jego wersję", "Load theirs")}</button>
       <button type="button" class="thq-ed-btn" onClick=${keepMine}>${L("Zostaw moją", "Keep mine")}</button></div>`
     : toast ? html`<div class="thq-ed-banner is-ok" role="status">${ED_ICON.check}<span>${toast}</span></div>` : null;
-  const askBox = ask && !shot && html`<${AskAgent} ask=${ask} setAsk=${setAsk} path=${path} saveNow=${saveNow} time=${tRef.current} sel=${sel && selItem ? { ...sel, item: selItem } : null}
+  // menu „Do programu montażowego” leży w tym samym miejscu: prośba czeka pod nim (bez utraty treści), Agent je zamyka
+  const askBox = ask && !shot && !nleOn && html`<${AskAgent} ask=${ask} setAsk=${setAsk} path=${path} saveNow=${saveNow} time=${tRef.current} sel=${sel && selItem ? { ...sel, item: selItem } : null}
     onOpen=${(f) => { onClose(); openFile && openFile(f); }} notes=${notes} addNote=${addNote} removeNote=${removeNote} noteHi=${noteHi}
     onSeek=${(x) => player.seek(x)} startShot=${startShot} urls=${shotUrls}/>`;
   const exportBox = job && html`<${ExportBox} job=${job} onClose=${() => setJob(null)} onOpen=${(f) => { onClose(); openFile && openFile(f); }}/>`;
+  const nleBox = nleOn && html`<${NleMenu} path=${path} project=${p} onClose=${() => setNleOn(false)}/>`;
+  const agentToggle = () => {
+    if (nleOn) { setNleOn(false); setAsk((x) => x || { text: "", reply: "", busy: false }); } else setAsk(ask ? null : { text: "", reply: "", busy: false });
+  };
+  const recenzja = (info.zmiany || []).length > 0 && html`<${RecenzjaPasek} zmiany=${info.zmiany} total=${total} selId=${zmSel} przed=${!!pv}
+    busy=${rvBusy} onPick=${wybierzZmiane} onPrzed=${() => setPrzed((x) => !x)} onDecyzja=${recenzuj}/>`;
   // „Edytuj ujęcie”: projekt zapisany przed renderem (serwer pracuje na pliku), po renderze wczytany jako krok ↶
   const ujKlip = ujecie && p.clips.find((x) => x.id === ujecie);
   const ujecieBox = ujKlip && ujZakres(p, ujKlip) && html`<${UjecieStudio} key=${ujKlip.id + ujKlip.src} P=${p} c=${ujKlip} nr=${p.clips.indexOf(ujKlip) + 1}
@@ -2655,12 +2749,15 @@ function VideoEditor({ path, onClose }) {
         `Shot replaced${sek ? ` (rendered in ${sek} s)` : ""}; the rest of the film is unchanged. Undo reverts.`));
       setUjecie(null);
     }}/>`;
-  const exportBtn = html`<button type="button" class="thq-ed-btn is-main" disabled=${running || !info.ffmpeg} onClick=${doExport}
-    title=${info.ffmpeg ? L("Zapisz nową wersję filmu (oryginał zostaje)", "Save a new version (the original stays)") : L("Brak ffmpeg w kontenerze", "ffmpeg is missing in the container")}>${L("Eksportuj", "Export")}</button>`;
+  const exportBtn = html`<span class="thq-ed-split"><button type="button" class="thq-ed-btn is-main" disabled=${running || !info.ffmpeg} onClick=${doExport}
+    title=${info.ffmpeg ? L("Zapisz nową wersję filmu (oryginał zostaje)", "Save a new version (the original stays)") : L("Brak ffmpeg w kontenerze", "ffmpeg is missing in the container")}>${L("Eksportuj", "Export")}</button><button
+    type="button" class="thq-ed-btn is-main thq-ed-caret" aria-expanded=${nleOn} onClick=${() => setNleOn((x) => !x)}
+    title=${L("Do programu montażowego: DaVinci Resolve, Final Cut, Premiere, napisy, rozdziały YouTube", "To an editing app: DaVinci Resolve, Final Cut, Premiere, captions, YouTube chapters")}
+    aria-label=${L("Do programu montażowego", "To an editing app")}>${ED_ICON.caret}</button></span>`;
   // strona koloru nad edytorem (edytor pod spodem żyje dalej): prośba do agenta i eksport pokazują się na niej
   const kolorKlip = kolorId && p.clips.find((x) => x.id === kolorId);
   const kolorStrona = kolorKlip && html`<${KolorStrona} P=${p} c=${kolorKlip} path=${path} mobile=${mobile} tOs=${t} media=${media} meta=${meta}
-    strips=${strips} saved=${saved} eksport=${exportBtn} agentOn=${!!ask} onAgent=${() => setAsk(ask ? null : { text: "", reply: "", busy: false })}
+    strips=${strips} saved=${saved} eksport=${exportBtn} agentOn=${!!ask && !nleOn} onAgent=${agentToggle}
     onClose=${() => setKolorId(null)}
     onWybierz=${(id) => {
       setSel({ type: "clip", id }); setKolorId(id);
@@ -2669,7 +2766,7 @@ function VideoEditor({ path, onClose }) {
     }}
     ustaw=${(id, fn, lv) => upd("clip", id, (x) => ({ color: kolorNorm(fn(x.color)) || undefined }), lv)}
     ustawWiele=${(fn, lv) => (lv ? H.live : H.apply)((P) => ({ ...P, clips: P.clips.map((x) => ({ ...x, color: kolorNorm(fn(x)) || undefined })) }))}
-    commit=${H.commit} onTnij=${split} onNapis=${() => { setKolorId(null); addText(); }} dodatki=${html`${askBox}${exportBox}`}/>`;
+    commit=${H.commit} onTnij=${split} onNapis=${() => { setKolorId(null); addText(); }} dodatki=${html`${askBox}${exportBox}${nleBox}`}/>`;
 
   // ---- telefon: układ jak w CapCut
   if (mobile) {
@@ -2730,11 +2827,12 @@ function VideoEditor({ path, onClose }) {
         <button type="button" class="thq-ed-ico" onClick=${() => { player.stop(); onClose(); }} aria-label=${L("Zamknij edytor", "Close the editor")}>${ED_ICON.close}</button>
         <span class="thq-ed-saved">${saved}</span>
         <span class="thq-ed-grow"></span>
-        <button type="button" class=${cx("thq-ed-pill", ask && "is-on")} onClick=${() => setAsk(ask ? null : { text: "", reply: "", busy: false })} aria-label=${L("Poproś agenta", "Ask the agent")}>${ED_ICON.spark}<span>${L("Agent", "Agent")}</span></button>
+        <button type="button" class=${cx("thq-ed-pill", ask && !nleOn && "is-on")} onClick=${agentToggle} aria-label=${L("Poproś agenta", "Ask the agent")}>${ED_ICON.spark}<span>${L("Agent", "Agent")}</span></button>
         ${exportBtn}
       </header>
       ${!kolorStrona && askBox}${banner}
       <section class="thq-ed-stage-wrap">${stage}</section>
+      ${recenzja}
       <div class="thq-ed-transport">
         <span class="thq-ed-time"><span ref=${timeRef}>${edTC(t)}</span><span class="thq-ed-dur"> / ${edTC(total)}</span></span>
         <button type="button" class="thq-ed-play" onClick=${player.toggle} aria-label=${player.playing ? L("Pauza", "Pause") : L("Odtwórz", "Play")}>${player.playing ? ED_ICON.pause : ED_ICON.play}</button>
@@ -2754,7 +2852,7 @@ function VideoEditor({ path, onClose }) {
           class=${cx(typeof fn === "string" && tool === fn && "is-on", bad && "is-bad")}
           onClick=${() => (typeof fn === "string" ? setTool(tool === fn ? null : fn) : fn())}>${ED_ICON[ic]}<span>${label}</span></button>`)}</div>
       </nav>` : html`<nav class="thq-ed-nav">${TOOLS.map(([k2, label]) => html`<button type="button" key=${k2} class=${cx(tool === k2 && "is-on")} onClick=${() => openTool(k2)}>${ED_ICON[k2]}<span>${label}</span></button>`)}</nav>`}
-      ${!kolorStrona && exportBox}${ujecieBox}${kolorStrona}
+      ${!kolorStrona && exportBox}${!kolorStrona && nleBox}${ujecieBox}${kolorStrona}
     </div>`;
   }
 
@@ -2768,7 +2866,7 @@ function VideoEditor({ path, onClose }) {
           <p><kbd>Spacja</kbd> ${L("odtwórz", "play")}</p><p><kbd>S</kbd> ${L("tnij", "split")}</p><p><kbd>T</kbd> ${L("napis", "text")}</p>
           <p><kbd>Del</kbd> ${L("usuń", "delete")}</p><p><kbd>Ctrl Z</kbd> ${L("cofnij", "undo")}</p><p><kbd>Ctrl D</kbd> ${L("duplikuj", "duplicate")}</p>
           <p><kbd>Q</kbd> ${L("usuń do wskaźnika", "delete to playhead")}</p><p><kbd>W</kbd> ${L("usuń od wskaźnika", "delete from playhead")}</p>
-          <p><kbd>← →</kbd> ${L("klatka", "frame")}</p>
+          <p><kbd>← →</kbd> ${L("klatka", "frame")}</p>${(info.zmiany || []).length > 0 && html`<p><kbd>\\</kbd> ${L("przed / po zmianie agenta", "before / after the agent's change")}</p>`}
         </div></div></div>`;
     }
     return sel.type === "clip" ? clipTools(selItem) : sel.type === "tr" ? trTools(selItem) : sel.type === "text" ? textTools(selItem)
@@ -2783,7 +2881,7 @@ function VideoEditor({ path, onClose }) {
       <button type="button" class="thq-ed-ico" disabled=${!H.canUndo} onClick=${H.undo} title=${`${L("Cofnij", "Undo")} (Ctrl+Z)`} aria-label=${L("Cofnij", "Undo")}>${ED_ICON.undo}</button>
       <button type="button" class="thq-ed-ico" disabled=${!H.canRedo} onClick=${H.redo} title=${`${L("Ponów", "Redo")} (Ctrl+Shift+Z)`} aria-label=${L("Ponów", "Redo")}>${ED_ICON.redo}</button>
       <span class="thq-ed-sep"></span>
-      <button type="button" class=${cx("thq-ed-pill", ask && "is-on")} onClick=${() => setAsk(ask ? null : { text: "", reply: "", busy: false })}>${ED_ICON.spark}<span>${L("Poproś agenta", "Ask the agent")}</span></button>
+      <button type="button" class=${cx("thq-ed-pill", ask && !nleOn && "is-on")} onClick=${agentToggle}>${ED_ICON.spark}<span>${L("Poproś agenta", "Ask the agent")}</span></button>
       ${exportBtn}
     </header>
     ${!kolorStrona && askBox}${banner}
@@ -2811,6 +2909,7 @@ function VideoEditor({ path, onClose }) {
           <button type="button" class="thq-ed-play" onClick=${player.toggle} aria-label=${player.playing ? L("Pauza", "Pause") : L("Odtwórz", "Play")}>${player.playing ? ED_ICON.pause : ED_ICON.play}</button>
           <span class="thq-ed-time"><span ref=${timeRef}>${edTC(t)}</span><span class="thq-ed-dur"> / ${edTC(total)}</span></span>
         </div>
+        ${recenzja}
       </section>
     </div>
     <div class="thq-ed-tools">
@@ -2824,7 +2923,7 @@ function VideoEditor({ path, onClose }) {
       <button type="button" class="thq-ed-ico is-sm" onClick=${() => setPps((x) => clamp(x * 1.4, 4, 400))} aria-label=${L("Przybliż", "Zoom in")} title=${L("Przybliż", "Zoom in")}>${ED_ICON.plus}</button>
     </div>
     ${timeline}
-    ${!kolorStrona && exportBox}${ujecieBox}${kolorStrona}
+    ${!kolorStrona && exportBox}${!kolorStrona && nleBox}${ujecieBox}${kolorStrona}
   </div>`;
 }
 

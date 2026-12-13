@@ -141,6 +141,15 @@ sources:
     # instaluje na żądanie scripts/narzedzia.py Wideografa (`instaluj mg`), bez filmów, strony pokazowej, zdjęć bez
     # opisanego źródła i modeli do Blendera (MGSTYLES_POMIN); kroje wzorów z google/fonts (kroje_mg). Dodatek
     # `instaluj mgaudio` dokłada sample VCSL (CC0, lib/audio/samples) do tego samego klonu dla muzyka.py.
+  earshot:
+    type: git
+    repo: https://github.com/Leonxlnx/earshot
+    rev: 7a7f7c5c70d4a763a1eca4b3666af7c77e313f97
+    license: MIT
+    license_file: LICENSE
+    # Efekty dźwiękowe liczone kodem na CPU (bank efektów do filmu, bez modeli). Nie kopiujemy do profilu: ten sam
+    # commit instaluje na żądanie scripts/narzedzia.py Wideografa (`instaluj earshot`), bez dokumentacji, testów,
+    # ewaluacji i skilli (EARSHOT_POMIN); używa go `projekt.py efekt` i przycisk „Wygeneruj efekt” w edytorze HQ.
   huashu-art-motion:
     type: git
     repo: https://github.com/alchaincyf/huashu-art-motion

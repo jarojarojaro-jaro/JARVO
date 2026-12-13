@@ -149,11 +149,12 @@ class Req:
 
 
 def _skrypty(tmp_path: Path) -> Path:
-    """projekt.py i edytor.py jak w dystrybucji (obok siebie) z atrapą html_wideo.py."""
+    """projekt.py, edytor.py i eksport_nle.py jak w dystrybucji (obok siebie, scripts/build.py) z atrapą html_wideo.py."""
     d = tmp_path / "skrypty"
     d.mkdir()
     shutil.copy(SKRYPTY / "projekt.py", d)
-    shutil.copy(REPO / "hq" / "plugin" / "edytor.py", d)
+    for plik in ("edytor.py", "eksport_nle.py"):
+        shutil.copy(REPO / "hq" / "plugin" / plik, d)
     (d / "html_wideo.py").write_text(ATRAPA, encoding="utf-8")
     return d
 

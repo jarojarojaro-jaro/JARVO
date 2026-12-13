@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Podgląd telefonów i okno `jarvo android ekran` działają na scrcpy 5.1, adb to platform-tools r37.0.3, a stare pliki scrcpy-server same znikają z telefonów.
+- `GET /diag/profil` pokazuje, gdzie panel spędza czas procesora (stosy wątków ważone czasem CPU), bez py-spy.
 - Nowe wersje: uv 0.13.14, Lightpanda 1.0.8 (nawigacja w obrębie strony jak w Chrome, lepszy układ flex), HyperFrames 0.10.36 (polecenia i flagi bez zmian).
 - Tura, która po restarcie Jarva padła na starcie, zanim agent cokolwiek zrobił, ponawia się sama, więc kliknięta zgoda albo wiadomość nie przepada.
 - „Odpal stronę” z panelu w sieci otwiera stronę agenta na telefonie i Macu, a link podglądu od agenta prowadzi na adres w sieci, nie na 127.0.0.1.

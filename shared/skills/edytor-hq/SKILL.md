@@ -32,4 +32,6 @@ Edytor HQ to strona panelu Jarva; film i jego projekt `<film>.edycja.json` leż�
 - Skróty edytora: spacja odtwarza, S tnie pod głowicą, ctrl+z cofa, ctrl+shift+z ponawia.
 - Przed oddaniem obejrzyj podgląd w kilku miejscach osi (`zobacz` po przesunięciu głowicy) i porównaj z zadaniem.
 - **Eksportuj** zapisuje nową wersję obok oryginału (`film-edycja.mp4`), oryginał zostaje.
+- Montaż do DaVinci Resolve, Final Cut albo Premiere oddajesz poleceniem `projekt.py eksport-nle <film> --format folder` albo w edytorze strzałką przy **Eksportuj** (**Do programu montażowego**): FCPXML, OTIO, napisy SRT i VTT, rozdziały YouTube i `NOTATKA.txt` z tym, co nie przechodzi 1:1.
+- Napisy SRT i VTT zapisane obok filmu (polecenie i menu) nazywają się `<film>.edytor.srt` i `<film>.edytor.vtt`, więc `<film>.srt` z `napisy.py` zostaje nietknięty.
 - Okno przeglądarki, które otworzyłeś na pulpicie, zamykasz na koniec (`zamknij`).

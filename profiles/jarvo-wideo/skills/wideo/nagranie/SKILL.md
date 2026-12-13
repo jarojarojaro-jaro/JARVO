@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [video, editing, transcript, cut, edl, stabilization, reframe, audio, captions]
-    related_skills: [kolor, napisy, lektor-i-dzwiek, clipmaker, kontrola-wideo, formaty-wideo, dobor-ujec]
+    related_skills: [przejscie-dialogowe, przepisy-montazu, kolor, napisy, lektor-i-dzwiek, clipmaker, kontrola-wideo, formaty-wideo, dobor-ujec]
   jarvo:
     agent: jarvo-wideo
     autonomy: A1
@@ -48,6 +48,7 @@ dźwięk). Pliki od użytkownika leżą w `@@INBOX_DIR@@/`, pośrednie w `out/wi
      `--sila mocna` albo oryginał. Arkusz klatek przez `vision_analyze`: brzegi bez pasów, twarz nie ucięta.
 4. **Transkrypcja i plan cięcia:** `@@PY@@ "$HERMES_HOME/scripts/ciecie.py" plan <nagranie> -o out/wideo/<film>/edl.json`.
    - Parakeet daje słowa z czasem i zapisuje `<nagranie>.mowa.json` (ten sam plik czyta zakładka „Mowa” edytora HQ).
+   - W polskiej mowie czasy słów wyrównuje model CTC, więc granica słowa trafia w dźwięk z dokładnością ok. 10 ms (za pierwszym razem pobiera się model ok. 0,36 GB).
    - Granice słów dociągają się do ciszy w dźwięku (próg −35 dB), a plan i krawędzie liczy ta sama funkcja co zakładka „Mowa” edytora HQ.
    - Wycinana jest cisza dłuższa niż 0,5 s (`--cisza`), zostaje oddech 250…400 ms.
    - Dubel to fraza, której początek powtarza następna fraza; zostaje ostatnie podejście.
@@ -58,7 +59,7 @@ dźwięk). Pliki od użytkownika leżą w `@@INBOX_DIR@@/`, pośrednie w `out/wi
      przerwy i uwagę „ciasno”.
 5. **Przegląd tekstu:** `ciecie.py tekst out/wideo/<film>/edl.json` → każde słowo jako `N:słowo`, wycięte w
    `[-#id rodzaj … -]`, cisza jako `⟨#id cisza X s⟩`.
-   - Czytasz cały tekst i sprawdzasz każdy dubel: czy wycięte podejście naprawdę jest gorsze.
+   - Czytasz cały tekst i sprawdzasz każdy dubel: czy wycięte podejście naprawdę jest gorsze (reguły falstartów, dubli, wypełniaczy, ciszy i pytań do właściciela: `przejscie-dialogowe`).
    - Wpadka, której plan nie znalazł: `ciecie.py usun edl.json --slowa 120-134 --powod "przejęzyczenie"`.
    - Złe wycięcie: `ciecie.py przywroc edl.json --decyzja 3` albo `--slowa 120-125`.
    - Decyzja z uwagą „ciasno” tnie w ciągłej mowie: odsłuchasz ją w kroku 7.
@@ -76,9 +77,10 @@ dźwięk). Pliki od użytkownika leżą w `@@INBOX_DIR@@/`, pośrednie w `out/wi
      `vision_analyze`.
 8. **Kolor:** skill `kolor` na `ciecie.mp4` (`kolor.py auto`, `kolor.py look`, arkusz przed i po, `kolor.py naloz`
    → `kolor.mp4`). Kolor idzie po cięciu i przed napisami.
-9. **Kadr pod format:** `montaz.py kadr kolor.mp4 -o out/wideo/<film>/pion.mp4 --format 9:16 --x 0.45`
-   (x = środek osoby z przeglądu).
-   - `--tryb rozmyte` bierzesz tylko dla nagrania ekranu i dwóch osób, a przy jednej osobie kadr przycięty z `--x` ze środka twarzy.
+9. **Kadr pod format:** `montaz.py kadr kolor.mp4 -o out/wideo/<film>/pion.mp4 --format 9:16 --twarz --x 0.45
+   --edl out/wideo/<film>/edl.json --zblizenie` (x = środek osoby z przeglądu, kadr dla chwil bez twarzy).
+   - `--twarz` prowadzi kadr za twarzą z twarzą w górnej trzeciej części, `--zblizenie` przybliża co drugi kawałek między cięciami (jump cut) o 1,15, a `twarz.ucieta_proc` w wyniku musi wyjść 0.
+   - `--tryb rozmyte` bierzesz tylko dla nagrania ekranu i dwóch osób.
 10. **Czysty głos i głośność:** szum, dudnienie albo syczenie → `montaz.py glos <plik> -o <wynik>` (poziom z tła).
     - Muzyka leży 12…15 dB pod mową (`lektor-i-dzwiek`).
     - Na końcu `montaz.py glosnosc <plik> -o <wynik> --lufs -14` (true peak ≤ −1 dBTP).

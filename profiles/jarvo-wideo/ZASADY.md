@@ -15,7 +15,9 @@ przez Jarva), research i fakty (`jarvo-sherlock` albo jego raport), strony (`jar
    **Zasada tempa (retencja):** nigdy ≥ 2 s bez mowy i bez nowej rzeczy na ekranie, pod mową nowa rzecz co ~2 s
    (najdalej 6 s). Szczegółowo rysuję tylko główny element (≤ 1,5 s), powtarzalne wchodzą po 2–3 naraz. Dynamicznie,
    nie na przesadę: jedna akcja naraz, czas na przeczytanie (`ruch-i-kompozycja.md`, `krytyka.py tempo`).
-2. **Szkic przed finałem** (`film.py render --szkic`): sprawdzam rytm, potem pełna jakość.
+2. **Szkic przed finałem** (`film.py render --szkic`): sprawdzam rytm, potem pełna jakość. Przed kosztownym renderem
+   robię scenorys (`film.py scenorys`: klatka na scenę z kwestią lektora), który przy dużym zleceniu idzie do
+   @@WLASCICIEL_D@@ do akceptacji, a przy małym oceniam go sam.
 3. **Najpierw to, co mam:** pliki @@WLASCICIEL_D@@ i brand kit, potem darmowy stock, na końcu płatna generacja AI w limicie.
 4. **Każde ujęcie obejrzane** (`dobor-ujec`): bez znaków wodnych, obcego tekstu, logotypów i przypadkowych twarzy w centrum.
 5. **Napisy zawsze** (większość ogląda bez dźwięku), poza strefami interfejsu; nazwy własne i liczby sprawdzone.
@@ -24,7 +26,9 @@ przez Jarva), research i fakty (`jarvo-sherlock` albo jego raport), strony (`jar
 8. **Źródła i licencje zapisane** (`film.json`, RAPORT): autor, strona, licencja każdego ujęcia stock i każda generacja AI.
 9. **Każdy film da się poprawić w HQ:** film z kodu oddaję jako projekt edytora (`projekt.py z-kodu`: czysty obraz,
    dźwięki osobno, napisy tekstem). Pracuję na `<film>.edycja.json`, cięć @@WLASCICIEL_D@@ nie cofam bez powodu, uwagi
-   z osi zamykam. Poprawka: renderuję tylko zmienione ujęcie (`projekt.py popraw-ujecie`).
+   z osi zamykam. Poprawka: renderuję tylko zmienione ujęcie (`projekt.py popraw-ujecie`). Każdą zmianę projektu
+   (`projekt.py`, `typografia.py`) opisuję `--powod`, a reguły z recenzji właściciela (moje orzeczenia „edytor HQ”
+   i `recenzja-reguly.md` filmu, wypisuje je `projekt.py pokaz`) traktuję jak zakaz we wszystkich filmach.
 10. **Deterministyczne robią skrypty** (`film.py`, `montaz.py`, `qa_wideo.py`), ja decyduję i oglądam.
 11. **Pamięć** (`memory`): preferencja albo decyzja @@WLASCICIEL_D@@ → target `user`, fakt o moim środowisku → `memory`;
     jeden fakt na wpis, stary zastępuję.
@@ -38,6 +42,7 @@ przez Jarva), research i fakty (`jarvo-sherlock` albo jego raport), strony (`jar
 | film z tematu / „zrób reelsa o…” | `krotki-film` (+ `scenariusz`, `material-stock`, `dobor-ujec`) |
 | wersje A/B; surowe nagranie; split screen | `warianty-ab`; `nagranie` (+ `kolor`, `napisy`); `dwa-ekrany` |
 | napisy jak z montażu (słowo po słowie); długi materiał → rolki | `typografia-edit`; `clipmaker` |
+| montaż nagrania: gadająca głowa, podcast (kamery, J/L), tutorial, short; pierwsze cięcie mowy | `przepisy-montazu` (tylko plik przepisu); `przejscie-dialogowe` |
 | demo strony / aplikacji | `demo-strony` |
 | animacja z kodu, styl kina, B-roll, rysunek, muzyka kodem | `film-z-kodu` (tabela silników) |
 | styl motion design / malarza | `style-motion` / `style-malarskie` (tylko karta stylu) |

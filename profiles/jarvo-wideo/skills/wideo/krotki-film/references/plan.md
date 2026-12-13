@@ -39,6 +39,7 @@
 | `sceny[].czas` | minimalna długość sceny w s (bez lektora: długość) | z lektora |
 | `sceny[].glos` | inny głos tylko w tej scenie (dialog) | głos planu |
 | `sceny[].tekst_ekranowy` | duży napis u góry na czas sceny (hook, liczba, CTA) | brak |
+| `sceny[].chwila` | sekunda sceny (od jej początku) pokazana w scenorysie, gdy środek sceny nie oddaje ujęcia | środek sceny |
 | `sceny[].ujecie` | dokładnie jedno: `stock` (zapytanie), `stock_id` (`pexels:ID` / `pixabay:ID`), `plik` (wideo albo zdjęcie), `kolor` (#RRGGBB) | wymagane |
 | `ujecie` (opcje) | `typ: "zdjecie"` (stock zdjęć), `od` (start w pliku, s), `ruch` dla zdjęć: `zoom` · `oddal` · `panorama` · `brak`, `dopasuj`: `przytnij` · `rozmyte` (całe ujęcie na rozmytym tle), `koniec` (klip krótszy od sceny): `petla` · `stop` (ostatnia klatka do końca sceny; animacje z `film-z-kodu`) | `zoom`, `przytnij`, `petla` |
 | `warianty[]` | `{nazwa, …nadpisania planu}`; `sceny` jako `{"1": {...}}` (numer sceny od 1) albo pełna lista | brak |
@@ -56,6 +57,7 @@
 ## Polecenia
 ```bash
 @@PY@@ "$HERMES_HOME/scripts/film.py" sprawdz out/wideo/src/plan.json
+@@PY@@ "$HERMES_HOME/scripts/film.py" scenorys out/wideo/src/plan.json [--format 16:9] [--wariant B]
 @@PY@@ "$HERMES_HOME/scripts/film.py" render out/wideo/src/plan.json --szkic
 @@PY@@ "$HERMES_HOME/scripts/film.py" render out/wideo/src/plan.json [--format 9:16,16:9] [--wariant B | --wszystkie]
 @@PY@@ "$HERMES_HOME/scripts/film.py" lektor "Tekst." -o out/wideo/src/lektor.mp3 --glos pl-PL-ZofiaNeural

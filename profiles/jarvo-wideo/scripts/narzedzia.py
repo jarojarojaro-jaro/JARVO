@@ -2,7 +2,7 @@
 """Narzędzia „wideo z kodu”: sprawdzenie i instalacja raz, we wspólnym katalogu.
 
     python3 narzedzia.py sprawdz                 # co jest gotowe, czego brak (JSON)
-    python3 narzedzia.py instaluj [motion|lemo|anidoodle|animacja|remotion|shotcraft|html|lottie|mg|mgaudio|huashu|silnikjava|wszystko]
+    python3 narzedzia.py instaluj [motion|lemo|anidoodle|animacja|remotion|shotcraft|html|lottie|mg|mgaudio|earshot|huashu|silnikjava|wszystko]
     python3 narzedzia.py env <narzedzie>         # zmienne środowiska do wklejenia: eval "$(python3 narzedzia.py env motion)"
     python3 narzedzia.py uruchom <narzedzie> -- <polecenie> [argumenty]   # to samo bez eval (każda powłoka i system)
     python3 narzedzia.py link <katalog>          # <katalog>/node_modules → wspólne (skrypty .mjs nie czytają NODE_PATH)
@@ -13,6 +13,7 @@ shotcraft (video-shotcraft na Remotion), html (html_wideo.py: animacja HTML → 
 bang-motion), lottie (oficjalny player Skottie do text-to-lottie + eksport przez html_wideo.py lottie),
 mg (mg-styles-15: kod 15 filmów-wzorów stylów motion design, notatki stylów, okładki, tekstury, kroje wzorów),
 mgaudio (dodatek: muzyka i efekty pisane kodem z mg-styles-15 dla muzyka.py; własny venv ok. 390 MB i sample 56 MB),
+earshot (efekty dźwiękowe liczone kodem na CPU dla projekt.py efekt i edytora HQ; klon ok. 45 MB, własny venv ok. 430 MB),
 huashu (huashu-art-motion: silnik kanwy 2D z 35 stylami malarskimi i 8 gramatykami explainera, ok. 45 MB z gitem;
 podawany stronom pod /_lib/huashu/, polska nakładka /_lib/jarvo/huashu_pl.js), silnikjava (rysowane filmy objaśniające
 z ręką i lektorem w 21 stylach, malarz obrazów pędzlem i na papierze, voxel ASCII; ok. 40 MB z gitem i krojami stylów;
@@ -31,7 +32,8 @@ Zasady (VPS 8 GB, bez dubli):
   silnikjava bez obrazków dokumentacji, nagrań głosów przykładów i tools/ (render, lint i audyt robią skrypty Jarva),
   z krojami stylów z google/fonts i scipy dla voxel ASCII;
   HDRI do stylów 3D lemo (~12 MB) zawsze; ciężkie assety lemo (głos Kokoro ~340 MB, sample ~1,4 GB) tylko
-  z JARVO_EXTRAS „lemo”; mgaudio w `wszystko` tylko z JARVO_EXTRAS „mgaudio” (osobno: `instaluj mgaudio`).
+  z JARVO_EXTRAS „lemo”; mgaudio w `wszystko` tylko z JARVO_EXTRAS „mgaudio” (osobno: `instaluj mgaudio`), earshot tylko
+  z JARVO_EXTRAS „earshot” (osobno: `instaluj earshot`).
 - Linux, macOS i Windows: venv w bin/ albo Scripts\\, programy .cmd (npm) przez PATH, node_modules projektu jako
   dowiązanie (na Windows junction), `env` na Windows wypisuje ścieżki dla Git Bash; `uruchom` działa wszędzie.
 """
@@ -95,6 +97,16 @@ MG_LIBS = ["d3@7.9.0", "opentype.js@2.0.0", "simplex-noise@4.0.3", "topojson-cli
 MGAUDIO_VENV = ROOT / "venv-mgaudio"
 MGAUDIO_PY = ["numpy==2.4.6", "scipy==1.16.3", "soundfile==0.14.0", "numba==0.66.0", "pedalboard==0.9.25",
               "pyloudnorm==0.2.0"]
+# earshot (Leon Lin, MIT): efekty dźwiękowe liczone kodem na CPU, bez modeli (bank 252 efektów do filmu: whoosh,
+# klik, uderzenie, narastanie) dla `projekt.py efekt` i przycisku „Wygeneruj efekt” w edytorze HQ. Klon bez dokumentacji,
+# testów, ewaluacji i skilli; własny venv z numpy, scipy, soundfile i numba w wersjach mgaudio oraz soxr (bez torch
+# i modeli słuchu z dodatku `listen`).
+EARSHOT = ROOT / "earshot"
+EARSHOT_REPO = "https://github.com/Leonxlnx/earshot.git"
+EARSHOT_REV = "7a7f7c5c70d4a763a1eca4b3666af7c77e313f97"     # vendor/skills.lock.yaml → earshot
+EARSHOT_POMIN = ["/docs/", "/tests/", "/eval/", "/skills/", "/commands/", "/.claude-plugin/", "/.github/"]
+EARSHOT_VENV = ROOT / "venv-earshot"
+EARSHOT_PY = ["numpy==2.4.6", "scipy==1.16.3", "soundfile==0.14.0", "numba==0.66.0", "soxr==1.2.0"]
 MG_SAMPLE = "/lib/audio/samples/"
 MG_DODANE = re.compile(re.escape(MG_SAMPLE))
 # huashu-art-motion (MIT): silnik kanwy 2D (scripts/engine: biblioteki, 35 scen stylów, 8 gramatyk explainera, przejścia,
@@ -672,6 +684,19 @@ def install_mgaudio() -> None:
     ensure_venv(MGAUDIO_PY, MGAUDIO_VENV)
 
 
+def earshot_gotowe() -> bool:
+    """Klon earshot z przypiętego commitu i venv z jego pakietami."""
+    return ((EARSHOT / ".git").exists() and git_head(EARSHOT) == EARSHOT_REV
+            and (EARSHOT / "earshot" / "forge" / "sfx.py").exists() and venv_python(EARSHOT_VENV).exists()
+            and all(any(any(sp.glob(f"{m}*")) for sp in site_packages(EARSHOT_VENV))
+                    for m in ("numba", "scipy", "soundfile", "soxr")))
+
+
+def install_earshot() -> None:
+    clone_pinned(EARSHOT_REPO, EARSHOT_REV, EARSHOT, EARSHOT_POMIN)
+    ensure_venv(EARSHOT_PY, EARSHOT_VENV)
+
+
 def install_lottie() -> None:
     install_html()
     clone_pinned(LOTTIE_REPO, LOTTIE_REV, LOTTIE, ["/assets/", "/skills/"])
@@ -743,6 +768,8 @@ def status() -> dict:
               and (MGSTYLES / MG_CJK).exists() and all(npm_installed(p, NODE / "node_modules") for p in MG_LIBS),
         # muzyka kodem (dodatek): kod i sample z przypiętego commitu, indeks sampli bez brakujących plików, venv
         "mgaudio": mgaudio_gotowe(),
+        # efekty dźwiękowe kodem: przypięty commit earshot i jego venv
+        "earshot": earshot_gotowe(),
         # style malarskie i gramatyki explainera: przypięty commit silnika
         "huashu": huashu_gotowe(),
         # rysowane filmy, malarz i voxel ASCII: przypięty commit, kroje stylów, scipy
@@ -751,8 +778,8 @@ def status() -> dict:
     }
 
 
-TOOLS = ("motion", "lemo", "anidoodle", "animacja", "remotion", "shotcraft", "html", "lottie", "mg", "mgaudio", "huashu",
-         "silnikjava")
+TOOLS = ("motion", "lemo", "anidoodle", "animacja", "remotion", "shotcraft", "html", "lottie", "mg", "mgaudio", "earshot",
+         "huashu", "silnikjava")
 
 
 def _path_z_venv() -> str:
@@ -795,6 +822,8 @@ def env_for(tool: str) -> dict:
     if tool == "mgaudio":
         # muzyka.py sama przechodzi na ten Python; MGAUDIO = katalog do sys.path przy własnym kodzie z mgaudio
         return {"MGAUDIO": str(MGSTYLES / "lib" / "audio"), "MGAUDIO_PY": str(venv_python(MGAUDIO_VENV))}
+    if tool == "earshot":
+        return {"EARSHOT": str(EARSHOT), "EARSHOT_PY": str(venv_python(EARSHOT_VENV))}
     raise SystemExit(f"nieznane narzędzie: {tool!r} ({' | '.join(TOOLS)})")
 
 
@@ -1125,11 +1154,12 @@ def main(argv: list[str] | None = None) -> int:
         what = args[1] if len(args) > 1 else "wszystko"
         steps = {"motion": [install_motion], "lemo": [install_lemo], "anidoodle": [install_anidoodle], "animacja": [install_animacja],
                  "remotion": [install_remotion], "shotcraft": [install_shotcraft], "html": [install_html],
-                 "lottie": [install_lottie], "mg": [install_mg], "mgaudio": [install_mgaudio], "huashu": [install_huashu],
-                 "silnikjava": [install_silnikjava],
+                 "lottie": [install_lottie], "mg": [install_mg], "mgaudio": [install_mgaudio], "earshot": [install_earshot],
+                 "huashu": [install_huashu], "silnikjava": [install_silnikjava],
                  "wszystko": [install_motion, install_html, install_anidoodle, install_animacja, install_lemo, install_shotcraft,
                               install_lottie, install_mg, install_huashu, install_silnikjava,
-                              *([install_mgaudio] if dodatek("mgaudio") else [])]}.get(what)
+                              *([install_mgaudio] if dodatek("mgaudio") else []),
+                              *([install_earshot] if dodatek("earshot") else [])]}.get(what)
         if not steps:
             raise SystemExit(f"instaluj: {' | '.join(TOOLS)} | wszystko")
         if not przegladarka():

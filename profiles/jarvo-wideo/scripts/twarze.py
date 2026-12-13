@@ -6,6 +6,7 @@ sam, bez zgadywania fx/fy z arkusza klatek.
     twarze.py wykryj <nagranie> --odcinki 10-35.5,60-80 [--co 0.5]
     twarze.py usta <nagranie> --odcinki 10-35.5 [--co 0.125]  # ruch ust każdej twarzy (kto mówi)
     twarze.py ocen <nagranie> --chwile 12.30,12.333,12.367     # twarze z jakością w dokładnych chwilach (bez pamięci)
+    twarze.py tor <nagranie> [--ciecia 6.8,19.3]                # tor jednej twarzy przez całe nagranie (kadr za twarzą)
 
 wykryj: JSON {"w", "h", "co", "probki": [[t, [[x0, y0, x1, y1, pewnosc, oczy, nos i usta: 10 liczb, ostrosc, oczy_otwarte],
 …]], …]} ze współrzędnymi 0–1 klatki źródła (po obrocie z telefonu). Próbki leżą na stałej siatce co `co` sekund,
@@ -19,13 +20,20 @@ i szczęki (według kącików ust) minus połowa różnicy obszaru oczu i nosa (
 cała), na jasności znormalizowanej w obszarze (światło i kontrast nie grają). Wynik: {"co", "probki": [[t, [[x0, y0, x1, y1, ruch], …]], …]}; ruch = null w pierwszej
 klatce ciągu. klipy.py wybiera z tego mówiącego (za openshorts: active_speaker).
 
-Działa Pythonem narzędzi z obrazu (/opt/jarvo/venv: onnxruntime + numpy, bez OpenCV); klipy.py woła go sam.
+tor: próbki `wykryj` z całego nagrania (2 klatki/s) → jedna twarz w czasie: {"w", "h", "co", "sceny", "tor": [[t,
+[x0, y0, x1, y1] albo null, z_wykrycia], …]}. W próbce wygrywa największa i najpewniejsza twarz (twarz toru ×3),
+cięcie ujęcia (ffmpeg scene) albo podane cięcie zeruje tor, dziury do 1 s w ujęciu wypełnia ramka pośrednia (z_wykrycia
+false). montaz.py kadr --twarz stawia z tego kadr: martwa strefa, przejazd do nowego ustawienia najwyżej 1 s.
+
+Działa Pythonem z onnxruntime i numpy (bez OpenCV): bez nich skrypt sam rusza od nowa Pythonem narzędzi floty
+(JARVO_TOOLS_PYTHON, /opt/jarvo/venv w obrazie albo gotowy venv `narzedzia` lub `ocr` instalacji natywnej).
 Klatka: dłuższy bok 640 (wejście modelu 640×640 z dopełnieniem), dekodowanie wyjść jak cv::FaceDetectorYN.
 """
 
 from __future__ import annotations
 
 import argparse
+import bisect
 import hashlib
 import json
 import math
@@ -265,6 +273,7 @@ def pamiec_path(src: Path) -> Path:
 
 
 def wykryj(src: Path, odcinki: list[tuple[float, float]], co: float = CO) -> dict:
+    """Twarze z jakością w próbkach co `co` s odcinków źródła (pamięć <nagranie>.twarze.json obok nagrania)."""
     v = wl.probe(src).get("video") or {}
     W, H = int(v.get("width") or 0), int(v.get("height") or 0)
     if not W or not H:
@@ -347,6 +356,257 @@ def ocen(src: Path, chwile: list[float]) -> dict:
     return {"w": W, "h": H, "probki": out}
 
 
+def python_onnx() -> str | None:
+    """Python z onnxruntime i numpy: JARVO_TOOLS_PYTHON albo JARVO_OCR_PYTHON (venvy floty), /opt/jarvo/venv z obrazu,
+    a w instalacji natywnej gotowy venv `narzedzia` albo `ocr` z jarvo/przy_uzyciu.py (bez instalowania)."""
+    for k in (os.environ.get("JARVO_TOOLS_PYTHON"), os.environ.get("JARVO_OCR_PYTHON"), "/opt/jarvo/venv/bin/python"):
+        if k and Path(k).is_file():
+            return k
+    for repo in (os.environ.get("JARVO_REPO"), str(HERE.parents[2])):
+        if not repo or not (Path(repo) / "jarvo" / "przy_uzyciu.py").is_file():
+            continue
+        if repo not in sys.path:
+            sys.path.insert(0, repo)
+        try:
+            from jarvo import przy_uzyciu as pu  # noqa: PLC0415
+            u = pu.uklad()
+            for nazwa in ("narzedzia", "ocr"):
+                w = pu.gotowy_venv(u, nazwa)
+                if w and w.get("python"):
+                    return str(w["python"])
+        except (ImportError, OSError, ValueError):
+            pass
+        break
+    return None
+
+
+def ma_onnx() -> bool:
+    try:
+        import numpy  # noqa: F401, PLC0415
+        import onnxruntime  # type: ignore  # noqa: F401, PLC0415
+        return True
+    except ImportError:
+        return False
+
+
+def wykryj_gdzies(src: Path, odcinki: list[tuple[float, float]], co: float = CO) -> dict | None:
+    """`wykryj` w tym Pythonie, gdy ma onnxruntime, inaczej twarze.py Pythonem z nim (python_onnx); błąd albo brak
+    takiego Pythona = None z uwagą na stderr (kadr wraca do stałego --x)."""
+    try:
+        if ma_onnx():
+            return wykryj(src, odcinki, co)
+        py = python_onnx()
+        if not py:
+            raise OSError("brak Pythona z onnxruntime (venv narzedzia floty)")
+        r = subprocess.run([py, str(Path(__file__).resolve()), "wykryj", str(src), "--co", str(co), "--odcinki",
+                            ",".join(f"{a:.3f}-{b:.3f}" for a, b in odcinki)], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=3600)
+        if r.returncode:
+            raise OSError((r.stderr or r.stdout).strip()[-240:])
+        return json.loads(r.stdout)
+    except (OSError, ValueError, SystemExit, subprocess.SubprocessError) as exc:
+        print(f"uwaga: wykrywanie twarzy niedostępne ({exc}); kadr ze stałego --x", file=sys.stderr)
+        return None
+
+
+# ---------------------------------------------------------------- tor twarzy i kadr za twarzą (montaz.py kadr --twarz)
+
+LUKA = 1.0                # dziura w torze do tylu sekund (w jednym ujęciu) wypełniana ramką pośrednią
+PRZY = 3.0                # twarz toru z poprzedniej próbki liczy się ×3 przy wyborze (kadr nie skacze między osobami)
+MARTWA = 0.08             # martwa strefa: kadr stoi, póki środek twarzy chodzi w ±tyle kadru wokół środka ustawienia
+ZAPAS = 0.9               # ramki twarzy jednego ustawienia mieszczą się w tylu kadru, inaczej nowe ustawienie
+PRZEJAZD = 1.0            # przejazd do nowego ustawienia najwyżej tyle sekund, gładko (smoothstep), bez pływania
+KADR_Y_PION = 1 / 3       # środek twarzy na tej wysokości kadru pionowego (górna trzecia część)
+KADR_Y = 0.42             # i kadru kwadratowego albo poziomego
+UCIETA = 0.95             # twarz ucięta przez kadr: w kadrze mniej niż tyle pola jej ramki
+
+
+def _pole(f: list) -> float:
+    return max(0.0, f[2] - f[0]) * max(0.0, f[3] - f[1])
+
+
+def _ta_sama(a: list, b: list) -> bool:
+    """Ta sama twarz w dwóch próbkach: środki bliżej niż 0,6 szerokości większej z nich (jak klipy.ta_sama)."""
+    dx, dy = (a[0] + a[2] - b[0] - b[2]) / 2, (a[1] + a[3] - b[1] - b[3]) / 2
+    return (dx * dx + dy * dy) ** 0.5 < 0.6 * max(a[2] - a[0], b[2] - b[0])
+
+
+def tor(probki: list, granice: list[float] = (), co: float = CO, luka: float = LUKA) -> list[list]:
+    """Próbki `wykryj` → tor jednej twarzy [t, [x0, y0, x1, y1] albo None, z wykrycia]: w próbce największa
+    i najpewniejsza twarz (pole × pewność, twarz toru ×PRZY), granica (cięcie) zeruje tor, dziura do `luka` s między
+    wykryciami w jednym ujęciu dostaje ramkę pośrednią."""
+    gr = sorted(granice)
+    ujecie = lambda t: bisect.bisect_right(gr, t + 1e-6)  # noqa: E731
+    out: list[list] = []
+    cur, uj = None, None
+    for t, twarze in probki:
+        if ujecie(t) != uj:
+            cur, uj = None, ujecie(t)
+        if twarze:
+            cur = [round(float(v), 4) for v in max(
+                twarze, key=lambda f: _pole(f) * f[4] * (PRZY if cur and _ta_sama(f, cur) else 1))[:4]]
+            out.append([t, cur, True])
+        else:
+            out.append([t, None, False])
+    ost = None
+    for k, (t, f, _) in enumerate(out):
+        if f is None:
+            continue
+        if ost is not None and k - ost > 1 and (k - ost - 1) * co <= luka + 1e-6 and ujecie(t) == ujecie(out[ost][0]):
+            a, ta = out[ost][1], out[ost][0]
+            for j in range(ost + 1, k):
+                u = (out[j][0] - ta) / (t - ta)
+                out[j][1] = [round(a[m] + (f[m] - a[m]) * u, 4) for m in range(4)]
+        ost = k
+    return out
+
+
+def okno(W: int, H: int, w: int, h: int, zoom: float = 1.0) -> tuple[int, int]:
+    """Kadr o proporcjach w:h: największy mieszczący się w źródle W×H, pomniejszony `zoom` razy (boki parzyste)."""
+    k = min(W / w, H / h) / max(1.0, zoom)
+    return max(2, int(w * k) // 2 * 2), max(2, int(h * k) // 2 * 2)
+
+
+def _polozenie(lo: float, hi: float, chce: float, dl: float, D: float) -> float:
+    """Początek kadru długości dl w źródle długości D: najbliżej `chce`, tak by odcinek twarzy [lo, hi] był w kadrze."""
+    a, b = hi - dl, lo
+    p = min(max(chce, min(a, b)), max(a, b))
+    return min(max(p, 0.0), max(0.0, D - dl))
+
+
+def ustawienia(ramki: list[tuple], cw: int, ch: int, W: int, H: int, ky: float) -> list[tuple]:
+    """Ramki twarzy [(t, x0, y0, x1, y1)] w px → ustawienia kadru [(t od, t do, lewa, góra)]. Nowe ustawienie, gdy
+    środek twarzy wyjdzie z martwej strefy (rozrzut środków ponad 2×MARTWA kadru) albo ramki przestaną się mieścić
+    w ZAPAS kadru; kadr stoi na środku rozrzutu, twarz na wysokości ky kadru."""
+    out = []
+    g: list[tuple] = []
+    m: list[float] = []
+
+    def zamknij() -> None:
+        fx, fy = (m[0] + m[1]) / 2, (m[2] + m[3]) / 2
+        out.append((g[0][0], g[-1][0], round(_polozenie(m[4], m[5], fx - cw / 2, cw, W)),
+                    round(_polozenie(m[6], m[7], fy - ky * ch, ch, H))))
+
+    for r in ramki:
+        cx, cy = (r[1] + r[3]) / 2, (r[2] + r[4]) / 2
+        n = [cx, cx, cy, cy, r[1], r[3], r[2], r[4]] if not g else \
+            [min(m[0], cx), max(m[1], cx), min(m[2], cy), max(m[3], cy),
+             min(m[4], r[1]), max(m[5], r[3]), min(m[6], r[2]), max(m[7], r[4])]
+        if g and (n[1] - n[0] > 2 * MARTWA * cw or n[3] - n[2] > 2 * MARTWA * ch
+                  or n[5] - n[4] > ZAPAS * cw or n[7] - n[6] > ZAPAS * ch):
+            zamknij()
+            g, m = [r], [cx, cx, cy, cy, r[1], r[3], r[2], r[4]]
+        else:
+            g.append(r)
+            m = n
+    if g:
+        zamknij()
+    return out
+
+
+def droga(tor_: list, W: int, H: int, w: int, h: int, dlugosc: float, sceny: list[float] = (),
+          ciecia: list[float] = (), zoom: float = 1.0, x: float = 0.5) -> list[dict]:
+    """Tor twarzy → kawałki kadru między cięciami (ujęć i z edl.json): [{"od", "w", "h", "klucze": [(t, lewa, góra)]}]
+    w px źródła. Między kluczami o różnych położeniach kadr jedzie gładko, przy równych stoi; cięcie to skok bez
+    przejazdu (obraz i tak się zmienia). Co drugi kawałek między cięciami z edl (1., 3., …) dostaje kadr `zoom` razy
+    węższy wokół twarzy (zbliżenie na jump cut). Kawałek bez twarzy bierze ustawienie z poprzedniego w tym samym
+    ujęciu, a bez niego stały kadr z `x` (0 lewa, 1 prawa krawędź) na środku wysokości."""
+    ky = KADR_Y_PION if h > w else KADR_Y
+    sc, ct = sorted(sceny), sorted(ciecia)
+    granice = sorted({round(t, 3) for t in (*sc, *ct) if 0 < t < dlugosc})
+    ramki = [(t, f[0] * W, f[1] * H, f[2] * W, f[3] * H) for t, f, *_ in tor_ if f]
+    czasy = [r[0] for r in ramki]
+    out: list[dict] = []
+    ogn, ogn_uj = None, None                      # ogniskowa (środek twarzy, px) ostatniego ustawienia i jej ujęcie
+    for a, b in zip([0.0, *granice], [*granice, dlugosc]):
+        z = zoom if zoom > 1 and bisect.bisect_right(ct, a + 1e-6) % 2 == 1 else 1.0
+        cw, ch = okno(W, H, w, h, z)
+        uj = bisect.bisect_right(sc, a + 1e-6)
+        rk = ramki[bisect.bisect_left(czasy, a - 1e-6):bisect.bisect_left(czasy, b - 1e-6)]
+        ust = ustawienia(rk, cw, ch, W, H, ky)
+        if not ust:
+            if ogn and ogn_uj == uj:
+                fx, fy = ogn
+                ust = [(a, a, round(_polozenie(fx, fx, fx - cw / 2, cw, W)), round(_polozenie(fy, fy, fy - ky * ch, ch, H)))]
+            else:
+                ust = [(a, a, round((W - cw) * min(1.0, max(0.0, x))), round((H - ch) / 2))]
+        else:
+            o = ust[-1]
+            ogn, ogn_uj = (o[2] + cw / 2, o[3] + ky * ch), uj
+        klucze = [(round(a, 3), ust[0][2], ust[0][3])]
+        for p, n in zip(ust, ust[1:]):
+            if (p[2], p[3]) == (n[2], n[3]):
+                continue
+            od = round(max(p[1], n[0] - PRZEJAZD), 3)
+            if od > klucze[-1][0]:
+                klucze.append((od, p[2], p[3]))
+            klucze.append((round(n[0], 3), n[2], n[3]))
+        out.append({"od": round(a, 3), "w": cw, "h": ch, "zoom": z, "klucze": klucze})
+    return out
+
+
+def _gladko(u: float) -> float:
+    u = min(1.0, max(0.0, u))
+    return u * u * (3 - 2 * u)
+
+
+def pozycja(kawalki: list[dict], t: float) -> tuple[float, float, int, int]:
+    """Kadr w chwili t: (lewa, góra, szerokość, wysokość) w px źródła, tak jak policzy go ffmpeg z `polecenia`."""
+    k = kawalki[max(0, bisect.bisect_right([c["od"] for c in kawalki], t + 1e-9) - 1)]
+    kl = k["klucze"]
+    i = max(0, bisect.bisect_right([c[0] for c in kl], t + 1e-9) - 1)
+    if i + 1 >= len(kl):
+        return kl[i][1], kl[i][2], k["w"], k["h"]
+    (t0, x0, y0), (t1, x1, y1) = kl[i], kl[i + 1]
+    s = _gladko((t - t0) / (t1 - t0))
+    return x0 + (x1 - x0) * s, y0 + (y1 - y0) * s, k["w"], k["h"]
+
+
+def polecenia(kawalki: list[dict]) -> str:
+    """Plik ffmpeg `sendcmd` dla filtra crop: na początku kawałka rozmiar kadru, na każdym kluczu położenie (stałe
+    albo przejazd smoothstep do następnego klucza jako wyrażenie od t)."""
+    linie = []
+    for k in kawalki:
+        kl = k["klucze"]
+        for i, (t0, x0, y0) in enumerate(kl):
+            if i + 1 < len(kl):
+                t1, x1, y1 = kl[i + 1]
+                s = f"clip((t-{t0:.3f})/{t1 - t0:.3f},0,1)"
+                g = f"{s}*{s}*(3-2*{s})"
+                ex, ey = (f"{x0}+({x1 - x0})*{g}" if x1 != x0 else f"{x0}",
+                          f"{y0}+({y1 - y0})*{g}" if y1 != y0 else f"{y0}")
+            else:
+                ex, ey = f"{x0}", f"{y0}"
+            rozm = f"crop w {k['w']}, crop h {k['h']}, " if i == 0 else ""
+            linie.append(f"{t0:.3f} {rozm}crop x '{ex}', crop y '{ey}';")
+    return "\n".join(linie) + "\n"
+
+
+def filtr_kadru(kawalki: list[dict], plik: str) -> str:
+    """Filtry kadru przed skalowaniem: sendcmd z pliku `polecenia` (`plik` już jako wartość opcji filtra) i crop
+    od pierwszego klucza, za nim `null`. Zbliżenie zmienia rozmiar kadru, a crop wpisuje nowy rozmiar w łącze do
+    następnego filtra: scale tuż za nim nie widzi zmiany, więc w ffmpeg 6 i 7 jego swscale odrzuca każdą klatkę
+    nowego rozmiaru (7.1 gubi klatki zbliżeń, 6.1 zawiesza się na pierwszym). Za `null` scale dostaje klatkę innego
+    rozmiaru niż łącze i przestawia się sam (ffmpeg 8 przestawia swscale także bez tego)."""
+    k0 = kawalki[0]
+    return f"sendcmd=f={plik},crop=w={k0['w']}:h={k0['h']}:x={k0['klucze'][0][1]}:y={k0['klucze'][0][2]},null"
+
+
+def ucieta(tor_: list, kadr, W: int, H: int) -> tuple[int, int]:
+    """(próbki z wykrytą twarzą, z nich twarz ucięta przez kadr): w kadrze mniej niż UCIETA pola ramki. `kadr(t)` daje
+    (lewa, góra, szerokość, wysokość) w px źródła."""
+    n = zle = 0
+    for t, f, wykryta in tor_:
+        if not (f and wykryta):
+            continue
+        x0, y0, x1, y1 = f[0] * W, f[1] * H, f[2] * W, f[3] * H
+        lw, gr, cw, ch = kadr(t)
+        wsp = max(0.0, min(x1, lw + cw) - max(x0, lw)) * max(0.0, min(y1, gr + ch) - max(y0, gr))
+        n += 1
+        zle += wsp < UCIETA * max(1e-9, (x1 - x0) * (y1 - y0))
+    return n, zle
+
+
 def odcinki_arg(s: str) -> list[tuple[float, float]]:
     out = []
     for kaw in s.split(","):
@@ -379,8 +639,31 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--chwile", required=True, help="sekundy źródła po przecinku")
     sp.set_defaults(fn=lambda a: print(json.dumps(ocen(Path(a.nagranie).resolve(),
                                                        [float(x) for x in a.chwile.split(",") if x.strip()]))) or 0)
+    sp = sub.add_parser("tor", help="tor jednej twarzy przez całe nagranie, cięcia ujęć zerują tor (JSON)")
+    sp.add_argument("nagranie")
+    sp.add_argument("--ciecia", default="", help="dodatkowe cięcia (s, po przecinku), np. z edl.json")
+    sp.set_defaults(fn=cmd_tor)
     a = ap.parse_args(argv)
+    wprost = Path(sys.argv[0]).resolve() == Path(__file__).resolve()
+    if wprost and a.cmd != "model" and not ma_onnx() and not os.environ.get("JARVO_TWARZE_PY"):
+        py = python_onnx()
+        if py:
+            os.environ["JARVO_TWARZE_PY"] = "1"
+            import narzedzia as nz  # noqa: PLC0415  (execv na POSIX, podproces na Windows)
+            nz.od_nowa(py, __file__)
     return a.fn(a)
+
+
+def cmd_tor(a) -> int:
+    import klipy  # noqa: PLC0415  (cięcia ujęć: ffmpeg scene)
+    src = Path(a.nagranie).resolve()
+    dl = wl.duration(src)
+    d = wykryj(src, [(0.0, dl)])
+    sceny = klipy.sceny(src)
+    ciecia = [float(x) for x in a.ciecia.split(",") if x.strip()]
+    print(json.dumps({"w": d["w"], "h": d["h"], "co": d["co"], "sceny": sceny,
+                      "tor": tor(d["probki"], sceny + ciecia, d["co"])}))
+    return 0
 
 
 if __name__ == "__main__":

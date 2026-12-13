@@ -22,6 +22,8 @@ Napisy rasteryzuje przeglądarka tą samą funkcją, którą rysuje podgląd, wi
 
 from __future__ import annotations
 
+import contextlib
+import copy
 import functools
 import hashlib
 import json
@@ -31,6 +33,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
+import uuid
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -150,6 +154,24 @@ FPS_ALLOWED = (24, 25, 30, 50, 60)
 # montaz.py glosnosc); bez nadpróbkowania transjenty (foley, szarpane struny) wychodziły po AAC na −0,9 dBTP
 LIMIT_EKSPORTU = 0.79
 LIMITER_EKSPORTU = f"aresample=192000,alimiter=limit={LIMIT_EKSPORTU}:level=false,aresample=48000"
+# Ściszanie muzyki pod mową (ducking; wzór: Scarlet /music-under-speech i plan wideo „muzyka 12 do 15 dB pod mową”).
+# Muzyka idzie dwiema drogami: kopia ściszona na stałe o `db` i kopia przez dwa kompresory sterowane mową (sidechain),
+# które pod głosem ściszają ją o ponad 30 dB. Suma to muzyka bez zmian w pauzach i równe −db pod głosem, bez względu
+# na to, jak głośno ktoś mówi. Klucz to mowa 0,3 s wcześniej (muzyka schodzi przed pierwszym słowem), poniżej −44 dBFS
+# nic nie ścisza (szum tła), narastanie kompresora 0,4 s, powrót 1,5 s: przerwa między zdaniami jej nie podnosi,
+# w dłuższej pauzie muzyka wraca płynnie przez ok. sekundę (pomiar w tests/test_edytor_dzwiek.py). Podgląd w edytorze
+# liczy ten sam kompresor z poziomu klucza co KLUCZ_KROK s (klucz_cmd, SCISZANIE w hq/web/src/43-dzwiek.js).
+SCISZANIE_DB = 14.0                  # domyślnie (dB pod mową)
+SCISZANIE_ZAKRES = (6.0, 24.0)
+SCISZANIE_WYPRZEDZENIE = 0.3         # s: klucz wcześniej niż mowa
+SCISZANIE_KLUCZ = "highpass=f=120,lowpass=f=5000"
+SCISZANIE_KOMPRESOR = "sidechaincompress=threshold=0.006:ratio=20:attack=400:release=1500:knee=2"
+ROLE_AUDIO = ("muzyka", "mowa", "efekt")   # muzyka jest ściszana, mowa steruje ściszaniem, efekt gra bez zmian
+MUZYKA_MIN = 10.0                    # s: dłuższy element bez roli i bez podpowiedzi w nazwie to muzyka
+KLUCZ_KROK = 0.05                    # s: odcinek poziomu klucza dla podglądu ściszania
+KLUCZ_CISZA = -100                   # dB poziomu klucza w ciszy (astats daje -inf)
+ROLA_VAD_S = 60.0                    # s: tyle elementu od jego początku bada Silero VAD (jarvo-stt --mowa)
+ROLA_VAD_MOWA = 0.5                  # część badanego kawałka z mową, od której długi plik bez podpowiedzi to mowa
 
 
 class ProjectError(ValueError):
@@ -169,6 +191,332 @@ def media_kind(p: Path | str) -> str | None:
 
 def project_path(video: Path) -> Path:
     return video.with_name(f"{video.stem}.edycja.json")
+
+
+# ------------------------------------------------------------------ recenzja zmian agenta
+# Każda zmiana Wideografa (projekt.py, typografia.py) to osobna pozycja w `<film>.zmiany.json`: operacja, powód, zakres
+# osi oraz fragment projektu przed i po (tylko elementy, które się zmieniły). Edytor HQ pokazuje Przed/Po, a Odrzuć
+# cofa tylko tę zmianę; odrzucenia i poprawki właściciela trafiają do `recenzja-reguly.md` w katalogu filmu i jako
+# orzeczenie Wideografa do skarbca (wszystkie filmy), ta sama reguła drugi raz jako licznik „(×N)”.
+# Wzór: pasek recenzji Scarlet (MIT): Keep / Revise / Reject. Bliźniak zmianaStan w hq/web/src/46-recenzja.js.
+RECENZJA_LISTY = ("clips", "texts", "audio")        # listy elementów z id: fragment ma tylko zmienione elementy
+RECENZJA_SLOWNIKI = ("typo",)                       # porównywane kluczami: „typo.bloki” po id, „typo.motyw” wartością
+RECENZJA_POMIN = frozenset({"rev", "zmienil", "notes", "version"})   # uwagi z osi zamyka agent, to nie zmiana montażu
+RECENZJA_DECYZJE = {"zostaw": "zostawiona", "popraw": "poprawka", "odrzuc": "odrzucona"}
+RECENZJA_REGULY = "recenzja-reguly.md"
+RECENZJA_ZRODLO = "edytor HQ"                       # źródło orzeczeń z recenzji (projekt.py pokaz je po nim znajduje)
+POWTORZENIA = re.compile(r"^(.*?)(?: \(×(\d+)\))?$")
+MAX_ZMIAN = 200
+# pola zmiany na liście w edytorze HQ (kropki na osi, kolejka, karta); fragmenty przed i po jednej zmiany front pobiera
+# osobno (GET /edit/zmiana), bo przebudowa napisów długiego filmu to megabajty w każdej zmianie
+RECENZJA_LISTA = ("id", "op", "powod", "kto", "kiedy", "status", "od", "do", "notatka")
+
+
+def zmiany_path(video: Path) -> Path:
+    return video.with_name(f"{video.stem}.zmiany.json")
+
+
+def zapisz_atomowo(cel: Path, tekst: str) -> None:
+    """Zapis przez plik tymczasowy obok celu z nazwą unikalną dla procesu i wywołania: edytor HQ i Wideograf piszący
+    naraz nie dzielą jednego pliku .part (przeplecione bajty, zniknięty plik przy replace), a czytający widzi stary
+    albo nowy plik w całości."""
+    tmp = cel.with_name(f".{cel.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.part")
+    try:
+        tmp.write_text(tekst, encoding="utf-8", newline="\n")
+        tmp.replace(cel)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def zamek_zmian(video: Path):
+    """Wyłączna blokada recenzji filmu między procesami (edytor HQ i Wideograf, jak przenosne.zamek, którego skrypty
+    Wideografa nie mają): odczyt, zmiana i zapis `.zmiany.json`, a przy Odrzuć także projektu, idą w całości, więc
+    żadna strona nie gubi zapisu drugiej."""
+    with open(video.with_name(f".{video.stem}.zmiany.lock"), "a+b") as f:
+        if os.name != "nt":
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)            # zamknięcie pliku zdejmuje blokadę
+            yield
+            return
+        import msvcrt
+        while True:                                  # msvcrt nie czeka bez limitu: ponawiamy co 50 ms
+            f.seek(0)
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _lista_id(v: Any) -> bool:
+    ids = [x.get("id") for x in v if isinstance(x, dict)] if isinstance(v, list) else None
+    return ids is not None and len(ids) == len(v) and all(isinstance(i, str) and i for i in ids) and len(set(ids)) == len(ids)
+
+
+def _fragment(k: str, d0: dict, d1: dict, s: str, lista: bool, przed: dict, po: dict) -> None:
+    """Fragment klucza `s` słowników d0 → d1 pod nazwą `k`: lista z id po elementach (gdy `lista`), reszta wartością."""
+    a, b = d0.get(s), d1.get(s)
+    if a == b and (s in d0) == (s in d1):
+        return
+    if lista and _lista_id(a or []) and _lista_id(b or []):
+        ma, mb = {x["id"]: x for x in a or []}, {x["id"]: x for x in b or []}
+        ids = [i for i in dict.fromkeys([*ma, *mb]) if ma.get(i) != mb.get(i)]
+        przed[k] = {"el": {i: ma.get(i) for i in ids}, "ids": list(ma)}
+        po[k] = {"el": {i: mb.get(i) for i in ids}, "ids": list(mb)}
+        if [i for i in ma if i in mb] != [i for i in mb if i in ma]:     # zmiana przestawiła elementy
+            przed[k]["przestaw"] = po[k]["przestaw"] = True
+        elif not ids:
+            del przed[k], po[k]
+    else:
+        przed[k] = {"v": a} if s in d0 else {"brak": True}
+        po[k] = {"v": b} if s in d1 else {"brak": True}
+
+
+def zmiana_fragmenty(p0: dict, p1: dict) -> tuple[dict, dict]:
+    """(przed, po): klucz projektu → {"el": {id: element|None}, "ids": kolejność} dla list z id, {"v": wartość} albo
+    {"brak": True} dla reszty; słowniki z RECENZJA_SLOWNIKI kluczami „typo.<klucz>” (bloki po id). Puste słowniki =
+    projekt bez zmian montażu."""
+    przed: dict = {}
+    po: dict = {}
+    for k in sorted((set(p0) | set(p1)) - RECENZJA_POMIN):
+        a, b = p0.get(k), p1.get(k)
+        if k in RECENZJA_SLOWNIKI and isinstance(a, dict) and isinstance(b, dict):
+            for s in sorted(set(a) | set(b)):
+                _fragment(f"{k}.{s}", a, b, s, True, przed, po)
+        else:
+            _fragment(k, p0, p1, k, k in RECENZJA_LISTY, przed, po)
+    return przed, po
+
+
+_BRAK = object()      # klucza nie ma (w _scal i _zastosuj_klucz)
+
+
+def _scal(cur: Any, cel: Any, wzor: Any) -> Any:
+    """Bieżąca wartość `cur` po zmianie wzor → cel, bez ruszania późniejszych poprawek: słownik pole po polu (pole,
+    które zmiana zmieniła, a od tamtej pory nikt go nie zmienił, bierze `cel`; reszta zostaje z `cur`), inna wartość
+    w całości, gdy bieżąca jest jeszcze równa `wzor`. _BRAK = klucza nie ma. Bliźniak zmScal w 46-recenzja.js."""
+    if isinstance(cur, dict) and isinstance(cel, dict) and isinstance(wzor, dict):
+        out = dict(cur)
+        for p in {*cel, *wzor}:
+            a, b = cel.get(p, _BRAK), wzor.get(p, _BRAK)
+            if a == b or cur.get(p, _BRAK) != b:
+                continue
+            if a is _BRAK:
+                out.pop(p, None)
+            else:
+                out[p] = copy.deepcopy(a)
+        return out
+    return cel if cur == wzor else cur
+
+
+def _zastosuj_klucz(d: dict, k: str, f: dict, w: dict | None = None) -> None:
+    if "el" not in f:
+        cel = _BRAK if f.get("brak") else f.get("v")
+        if w is not None and "el" not in w:          # wzór (drugi stan zmiany): późniejsza zmiana klucza zostaje
+            cel = _scal(d.get(k, _BRAK), cel, _BRAK if w.get("brak") else w.get("v"))
+        if cel is _BRAK:
+            d.pop(k, None)
+        else:
+            d[k] = copy.deepcopy(cel)
+        return
+    el, ids = f["el"], f.get("ids") or []
+    wel = w.get("el") if w is not None and isinstance(w.get("el"), dict) else {}
+    pos = {i: n for n, i in enumerate(ids)}
+
+    def nowy(x: dict) -> dict:
+        i = x["id"]
+        return _scal(x, el[i], wel[i]) if wel.get(i) is not None else copy.deepcopy(el[i])
+    cur = [nowy(x) if isinstance(x, dict) and el.get(x.get("id")) is not None else x
+           for x in d.get(k) or [] if not (isinstance(x, dict) and x.get("id") in el and el[x["id"]] is None)]
+    jest = {x.get("id") for x in cur if isinstance(x, dict)}
+    braki = [(n, i) for n, i in enumerate(ids) if el.get(i) is not None and i not in jest]
+    if braki:     # brakujący wraca za ostatni element, który we fragmencie stał przed nim (istniejący albo już wstawiony)
+        ost = [-1] * len(ids)                         # ost[n] = ostatni indeks w cur elementu z pozycją n we fragmencie
+        for m, x in enumerate(cur):
+            n = pos.get(x.get("id") if isinstance(x, dict) else None)
+            if n is not None:
+                ost[n] = m
+        przerwy: dict[int, list] = {}                 # przerwa g = miejsce przed cur[g]; liniowo, bez wstawiania w środek
+        g, za, v = 0, -1, 0
+        for n, i in braki:
+            while v < n:
+                za, v = max(za, ost[v]), v + 1
+            g = max(g, za + 1)
+            przerwy.setdefault(g, []).append(copy.deepcopy(el[i]))
+        cur = [y for m, x in enumerate(cur) for y in (*przerwy.get(m, ()), x)] + przerwy.get(len(cur), [])
+    if f.get("przestaw"):     # zmiana przestawiła elementy: znane fragmentowi wracają do jego kolejności, obce zostają
+        miejsca = [m for m, x in enumerate(cur) if isinstance(x, dict) and x.get("id") in pos]
+        znane = sorted((cur[m] for m in miejsca), key=lambda x: pos[x["id"]])
+        for m, x in zip(miejsca, znane):
+            cur[m] = x
+    d[k] = cur
+
+
+def zmiana_zastosuj(proj: dict, frag: dict, wzor: dict | None = None) -> dict:
+    """Projekt z nałożonym fragmentem (przed albo po jednej zmiany): zmieniony element podmieniony w miejscu, usunięty
+    znika, brakujący wraca za swoim poprzednikiem; elementy spoza fragmentu zostają na miejscu. Z `wzor` (drugi
+    fragment tej zmiany: po przy cofaniu) element i wartość zmieniają tylko pola, które zmieniła ta zmiana i których
+    nikt od tamtej pory nie zmienił (_scal), więc późniejsze poprawki tego samego klipu, napisu czy bloku zostają."""
+    out = dict(proj)
+    for k, f in frag.items():
+        w = (wzor or {}).get(k)
+        if "." in k:                                  # „typo.bloki”: klucz w słowniku typografii
+            top, sub = k.split(".", 1)
+            out[top] = dict(out[top]) if isinstance(out.get(top), dict) else {}
+            _zastosuj_klucz(out[top], sub, f, w)
+        else:
+            _zastosuj_klucz(out, k, f, w)
+    return out
+
+
+def _zakres_el(k: str, x: dict, lay: dict) -> tuple[float, float] | None:
+    if k == "clips":
+        return lay.get(x.get("id"))
+    try:
+        s = float(x.get("start") or 0)
+        e = float(x["end"]) if "end" in x else s + max(0.0, float(x.get("out") or 0) - float(x.get("in") or 0))
+    except (TypeError, ValueError, KeyError):
+        return None
+    return (s, max(s, e))
+
+
+def zmiana_zakres(p0: dict, p1: dict, przed: dict, po: dict) -> tuple[float, float]:
+    """Zakres osi (s), którego dotyczy zmiana: zmienione elementy przed i po; zmiana całości (typografia, kadr) = cały film."""
+    def lay(p):
+        return {c.get("id"): (s, e) for c, s, e in layout_clips([c for c in p.get("clips") or [] if isinstance(c, dict)])}
+    l0, l1 = lay(p0), lay(p1)
+    span: list[float] = []
+    for k in przed:
+        if "el" not in przed[k]:
+            dl = max([e for _s, e in l1.values()] or [0.0])
+            return (0.0, round(dl, 3))
+        for frag, ly in ((przed[k], l0), (po[k], l1)):
+            for x in frag["el"].values():
+                z = isinstance(x, dict) and _zakres_el(k, x, ly)
+                if z:
+                    span += z
+    return (round(min(span), 3), round(max(span), 3)) if span else (0.0, 0.0)
+
+
+def zmiany_wczytaj(video: Path) -> list[dict]:
+    try:
+        d = json.loads(zmiany_path(video).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [z for z in (d.get("zmiany") if isinstance(d, dict) else None) or [] if isinstance(z, dict) and z.get("id")]
+
+
+def zmiana_na_liste(z: dict) -> dict:
+    """Zmiana bez fragmentów przed i po (RECENZJA_LISTA): lista zmian w /edit/info i w odpowiedzi na decyzję."""
+    return {k: z[k] for k in RECENZJA_LISTA if k in z}
+
+
+def zmiana_stany(video: Path, zid: str) -> dict | None:
+    """Fragmenty przed i po jednej zmiany {id, przed, po} (podgląd Przed/Po w edytorze HQ); None, gdy jej nie ma."""
+    z = next((x for x in zmiany_wczytaj(video) if x.get("id") == zid), None)
+    return None if z is None else {"id": zid, "przed": z.get("przed") or {}, "po": z.get("po") or {}}
+
+
+def _zmiany_zapisz(video: Path, zmiany: list[dict]) -> None:
+    zapisz_atomowo(zmiany_path(video), json.dumps({"wersja": 1, "zmiany": zmiany[-MAX_ZMIAN:]}, ensure_ascii=False, indent=1))
+
+
+def zmiana_dodaj(video: Path, p0: dict, p1: dict, op: str, powod: str, kto: str = "jarvo-wideo",
+                 polecenie: str = "") -> dict | None:
+    """Zapisuje zmianę p0 → p1 do recenzji (status „czeka”); None, gdy montaż się nie zmienił."""
+    przed, po = zmiana_fragmenty(p0, p1)
+    if not przed:
+        return None
+    od, do = zmiana_zakres(p0, p1, przed, po)
+    z = {"id": f"z{uuid.uuid4().hex[:10]}", "op": op, "powod": " ".join(str(powod or "").split())[:400] or op,
+         "od": od, "do": do, "przed": przed, "po": po, "status": "czeka", "kto": kto, "kiedy": time.time()}
+    if polecenie:
+        z["polecenie"] = polecenie[:400]
+    with zamek_zmian(video):
+        _zmiany_zapisz(video, [*zmiany_wczytaj(video), z])
+    return z
+
+
+def recenzja_regula(z: dict, decyzja: str, notatka: str) -> str:
+    """Treść reguły dla Wideografa z decyzji właściciela (odrzucenie albo poprawka), bez daty: ta sama w pliku filmu
+    i w orzeczeniu skarbca (jedno zdanie do 400 znaków)."""
+    def utnij(t: str, n: int) -> str:
+        return t if len(t) <= n else t[:n - 1] + "…"
+    powod, nota = utnij(str(z.get("powod") or ""), 160), utnij(notatka, 200)
+    if decyzja == "odrzuc":
+        return f"Odrzucone w edytorze HQ: {z.get('op')} „{powod}”" + (f": {nota}" if nota else "")
+    return f"Do poprawy w edytorze HQ: {z.get('op')} „{powod}”: {nota}"
+
+
+def _rdzen_reguly(t: str) -> str:
+    return " ".join(re.findall(r"\w+", t.casefold()))
+
+
+def regula_filmu(video: Path, tresc: str) -> int:
+    """Reguła w `recenzja-reguly.md` obok filmu; ta sama treść drugi raz = licznik „(×N)” w jej wierszu. Zwraca N."""
+    reg = video.with_name(RECENZJA_REGULY)
+    linie = reg.read_text(encoding="utf-8").splitlines() if reg.is_file() else [
+        "# Reguły z recenzji właściciela", "", "Odrzucone i poprawione zmiany Wideografa w edytorze HQ. Nie powtarzaj ich.", ""]
+    ile = 1
+    for i, linia in enumerate(linie):
+        m = re.match(r"^- \[(\d{4}-\d{2}-\d{2})\] (.+)$", linia)
+        czesci = m and POWTORZENIA.match(m.group(2))
+        if czesci and _rdzen_reguly(czesci.group(1)) == _rdzen_reguly(tresc):
+            ile = int(czesci.group(2) or 1) + 1
+            linie[i] = f"- [{m.group(1)}] {czesci.group(1)} (×{ile})"
+            break
+    else:
+        linie.append(f"- [{time.strftime('%Y-%m-%d')}] {tresc}")
+    zapisz_atomowo(reg, "\n".join(linie) + "\n")
+    return ile
+
+
+def recenzja_decyzja(video: Path, zid: str, decyzja: str, notatka: str = "", regula=None) -> dict:
+    """Decyzja właściciela o zmianie: zostaw, popraw (notatka obowiązkowa) albo odrzuć (cofa tylko tę zmianę
+    w projekcie). Odrzucenie i poprawka dopisują regułę do recenzja-reguly.md i przez `regula(tresc, zrodlo) ->
+    (linia, N) | None` do miejsca czytanego we wszystkich filmach (HQ: orzeczenie Wideografa w skarbcu); jego błąd nie
+    cofa decyzji. Zwraca {zmiana, zmiany, regula?: {tresc, film: N, skarbiec?: N, blad?}}."""
+    if decyzja not in RECENZJA_DECYZJE:
+        raise ProjectError(f"Nieznana decyzja: {decyzja}")
+    notatka = " ".join(str(notatka or "").split())[:600]
+    if decyzja == "popraw" and len(notatka) < 3:
+        raise ProjectError("Popraw: napisz, co agent ma zmienić.")
+    with zamek_zmian(video):                          # Wideograf dopisuje zmiany w tym samym czasie
+        zmiany = zmiany_wczytaj(video)
+        z = next((x for x in zmiany if x.get("id") == zid), None)
+        if z is None:
+            raise ProjectError(f"Nie ma zmiany {zid}")
+        if z.get("status") == "odrzucona":
+            raise ProjectError("Ta zmiana jest już odrzucona.")
+        if decyzja == "odrzuc":
+            pp = project_path(video)
+            proj = zmiana_zastosuj(json.loads(pp.read_text(encoding="utf-8")), z.get("przed") or {}, z.get("po") or {})
+            proj["rev"] = int(proj.get("rev") or 0) + 1
+            proj["zmienil"] = {"kto": "hq-recenzja", "kiedy": time.time()}
+            zapisz_atomowo(pp, json.dumps(proj, ensure_ascii=False, indent=1))
+        z.update(status=RECENZJA_DECYZJE[decyzja], decyzja_kiedy=time.time())
+        if notatka:
+            z["notatka"] = notatka
+        _zmiany_zapisz(video, zmiany)
+        wynik: dict = {"zmiana": z, "zmiany": zmiany}
+        if decyzja != "zostaw":
+            tresc = recenzja_regula(z, decyzja, notatka)
+            wynik["regula"] = {"tresc": tresc, "film": regula_filmu(video, tresc)}
+    if decyzja != "zostaw":
+        try:
+            r = regula(tresc, f"{RECENZJA_ZRODLO}, film {video.name}") if regula else None
+        except (OSError, ValueError) as e:            # skarbiec zajęty albo odmówił: reguła zostaje przy filmie
+            wynik["regula"]["blad"] = str(e)
+        else:
+            if r:
+                wynik["regula"]["skarbiec"] = r[1]
+    return wynik
 
 
 # pliki robocze kontroli i stopklatek (arkusze, klatki, zrzuty telefonu, wzory stylów): nie są materiałem filmu, więc
@@ -258,6 +606,97 @@ def afade(fi: float, fo: float, st: float, d: float) -> str:
     return ",".join(out)
 
 
+def sciszanie_norm(raw: Any) -> dict | None:
+    """Ustawienie projektu `sciszanie` ({"wlacz": bool, "db": 6–24}): brak = włączone z 14 dB, None = wyłączone."""
+    raw = raw if isinstance(raw, dict) else {}
+    if raw.get("wlacz") is False:
+        return None
+    return {"db": round(_num(raw.get("db"), *SCISZANIE_ZAKRES, SCISZANIE_DB), 1)}
+
+
+_ROLA_EFEKT = re.compile(r"efekt|sfx|whoosh", re.I)
+_ROLA_MOWA = re.compile(r"(^|[^a-ząćęłńóśźż])(lektor|nagranie|glos|głos|voice|mowa)|-dzwiek$", re.I)
+_ROLA_MUZYKA = re.compile(r"muzyk|music|podklad|podkład|soundtrack", re.I)
+
+
+def _rola_z_nazwy(m: dict, path: Path) -> str | None:
+    """Rola z etykiety i nazwy pliku (lektor/, nagranie, głos, dźwięk wyodrębniony z filmu = mowa; muzyka, podkład =
+    muzyka; efekt = efekt) albo None, gdy nazwa nic nie mówi."""
+    nazwa = f"{m.get('label') or ''} {path.stem}".strip()
+    if _ROLA_EFEKT.search(nazwa):
+        return "efekt"
+    if path.parent.name == LEKTOR_DIR or _ROLA_MOWA.search(nazwa):
+        return "mowa"
+    if _ROLA_MUZYKA.search(nazwa):
+        return "muzyka"
+    return None
+
+
+def rola_audio(m: dict, path: Path, d: float) -> str:
+    """Rola elementu audio w miksie (ROLE_AUDIO), jak rolaAudio w hq/web/src/43-dzwiek.js. Pole `rola` wygrywa (także
+    rola wykryta przez VAD przy dodaniu); bez niego decyduje czysty głos, nazwa (_rola_z_nazwy), dźwięk filmu (mowa)
+    i długość: od 10 s muzyka, krótszy efekt."""
+    if m.get("rola") in ROLE_AUDIO:
+        return m["rola"]
+    if m.get("voice"):
+        return "mowa"
+    r = _rola_z_nazwy(m, path)
+    if r:
+        return r
+    if media_kind(path) == "video":
+        return "mowa"
+    return "muzyka" if d >= MUZYKA_MIN else "efekt"
+
+
+def rola_niepewna(m: dict, path: Path, d: float) -> bool:
+    """Rola wyszłaby tylko z długości (długi plik audio bez podpowiedzi w nazwie, np. „wywiad.m4a”): o mowie albo
+    muzyce rozstrzyga Silero VAD (vad_cmd), a wynik trafia do pola `rola` (rolaNiepewna w 43-dzwiek.js)."""
+    return (m.get("rola") not in ROLE_AUDIO and not m.get("voice") and _rola_z_nazwy(m, path) is None
+            and media_kind(path) != "video" and d >= MUZYKA_MIN)
+
+
+def vad_cmd(src: Path, od: float, stt: str) -> list[str]:
+    """jarvo-stt w trybie samego VAD (Silero, bez rozpoznawania słów): ROLA_VAD_S s od chwili `od` źródła → JSON
+    w ostatniej linii stdout (nic nie zapisuje poza modelem przy pierwszym użyciu)."""
+    return [stt, str(src), "--mowa", "-", "--od", f"{od:g}", "--do", f"{od + ROLA_VAD_S:g}"]
+
+
+def rola_z_vad(wynik: dict) -> str:
+    """Wynik `jarvo-stt --mowa` → rola: mowa przy co najmniej ROLA_VAD_MOWA kawałka z mową, inaczej muzyka."""
+    return "mowa" if float(wynik.get("czesc") or 0) >= ROLA_VAD_MOWA else "muzyka"
+
+
+def klucz_cmd(src: Path, ffmpeg: str = "ffmpeg") -> list[str]:
+    """Poziom RMS (dB) dźwięku `src` w paśmie klucza ściszania (SCISZANIE_KLUCZ), odcinki KLUCZ_KROK s od początku
+    pliku: z niego podgląd w edytorze liczy ściszanie muzyki tak jak eksport (sciszanieKrzywa). Kanały jak w kluczu
+    eksportu: najpierw stereo (mono ciszej o 3 dB na kanał, jak aformat w build_command), potem ich średnia."""
+    n = round(16000 * KLUCZ_KROK)
+    return [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(src), "-vn", "-map", "0:a:0",
+            "-af", f"aformat=channel_layouts=stereo,aresample=16000,{SCISZANIE_KLUCZ},pan=mono|c0=0.5*c0+0.5*c1,"
+                   f"asetnsamples=n={n}:p=0,"
+                   "astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,"
+                   "ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
+            "-f", "null", "-"]
+
+
+def klucz_z_wyjscia(tekst: str) -> list[int]:
+    """Wyjście klucz_cmd → poziom każdego odcinka w całych dB (cisza = KLUCZ_CISZA)."""
+    return [KLUCZ_CISZA if "inf" in v or "nan" in v else max(KLUCZ_CISZA, round(float(v)))
+            for v in re.findall(r"RMS_level=(\S+)", tekst)]
+
+
+def sciszanie_graf(p: dict, mowa_klipow: bool) -> tuple[dict[int, str], list[str]] | None:
+    """Plan ściszania muzyki pod mową dla miksu eksportu: (rola elementu audio po numerze, etykiety mowy do klucza)
+    albo None, gdy wyłączone, bez muzyki albo bez mowy (dźwięk klipów `mowa_klipow` albo element z rolą mowa)."""
+    if not p.get("sciszanie"):
+        return None
+    role = {k: m.get("rola", "efekt") for k, m in enumerate(p["audio"])}
+    mowa = (["ac"] if mowa_klipow else []) + [f"m{k}" for k, r in role.items() if r == "mowa"]
+    if "muzyka" not in role.values() or not mowa:
+        return None
+    return role, mowa
+
+
 def normalize(project: dict, resolve) -> dict:
     """Sprawdza i porządkuje projekt. `resolve(src) -> Path | None` pilnuje katalogów floty."""
     if not isinstance(project, dict):
@@ -324,14 +763,16 @@ def normalize(project: dict, resolve) -> dict:
         start = _num(m.get("start"), 0, total, 0)
         b = min(b, a + (total - start))          # muzyka nie wychodzi poza film
         if b - a >= MIN_CLIP:
-            audio.append({"src": path, "in": a, "out": b, "start": start, "volume": _num(m.get("volume"), 0, 2, 1)})
+            audio.append({"src": path, "in": a, "out": b, "start": start, "volume": _num(m.get("volume"), 0, 2, 1),
+                          "rola": rola_audio(m, path, b - a)})
             if glos_norm(m.get("voice")):
                 audio[-1]["voice"] = m["voice"]
             fi, fo = zanik(m, b - a)             # wyciszenie liczone od końca w filmie (muzyka dłuższa niż film)
             if fi or fo:
                 audio[-1].update(fade_in=fi, fade_out=fo)
     return {"canvas": canvas, "clips": clips, "texts": texts, "audio": audio, "duration": total,
-            "przejscia": przejscia_osi(clips, canvas["fps"]), "typo": normalize_typo(project.get("typo"), total)}
+            "przejscia": przejscia_osi(clips, canvas["fps"]), "typo": normalize_typo(project.get("typo"), total),
+            "sciszanie": sciszanie_norm(project.get("sciszanie"))}
 
 
 _HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -1825,6 +2266,7 @@ def build_command(p: dict, has_audio: dict, text_pngs: list[Path], out: Path,
     jest_tr = any(tr)
     smax = max(2, round(min(W, H) / ROZMYCIE_PRZEJSCIA))
     dlug: list[float] = []
+    mowa_klipow = False                # dźwięk klipów gra (mowa: klucz ściszania muzyki)
     for i, c in enumerate(p["clips"]):
         sp = c["speed"]
         pre = tr[i - 1]["d"] / 2 if i and tr[i - 1] else 0.0
@@ -1853,7 +2295,7 @@ def build_command(p: dict, has_audio: dict, text_pngs: list[Path], out: Path,
                      + (rozmycie_przejscia(i, L, F, smax, glowa, ogon) if glowa or ogon else "")
                      + (f",fps={F}" if jest_tr else "") + f"[v{i}]")    # xfade chce stałej liczby klatek
         if c["kind"] == "video" and not c["muted"] and has_audio.get(str(c["src"])) and c["volume"] > 0:
-            ai, glos = vi, ""
+            ai, glos, mowa_klipow = vi, "", True
             if c.get("voice"):              # czysty głos: osobne wejście dźwięku z zapasem (glos_wejscie)
                 wej, glos = glos_wejscie(max(0.0, c["in"] - pre * sp), c["out"] + post * sp - max(0.0, c["in"] - pre * sp),
                                          c["voice"], (szum or {}).get(str(c["src"])))
@@ -1948,6 +2390,9 @@ def build_command(p: dict, has_audio: dict, text_pngs: list[Path], out: Path,
             graph.append(f"[{mi}:a]asetpts=PTS-STARTPTS,{glos + ',' if glos else ''}volume={_f(m['volume'])},aresample=48000,"
                          f"aformat=sample_fmts=fltp:channel_layouts=stereo,{zan + ',' if zan else ''}adelay={ms}|{ms}[m{k}]")
             mix.append(f"[m{k}]")
+        plan = sciszanie_graf(p, mowa_klipow)
+        if plan:
+            mix = sciszanie_miks(graph, plan, p["sciszanie"]["db"])
         graph.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,"
                      f"{LIMITER_EKSPORTU}[amx]")
         alast = "amx"
@@ -1959,6 +2404,29 @@ def build_command(p: dict, has_audio: dict, text_pngs: list[Path], out: Path,
              "-t", _f(p["duration"]), "-r", str(F), *kod.wyjscie,
              "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
     return args
+
+
+def sciszanie_miks(graph: list[str], plan: tuple[dict[int, str], list[str]], db: float) -> list[str]:
+    """Muzyka ściszana pod mową (SCISZANIE_*): dopisuje do `graph` klucz z mowy i dwie drogi muzyki, zwraca etykiety
+    wejść końcowego amix (pierwsza [ac]: amix kończy się z filmem)."""
+    role, mowa = plan
+    g = 10 ** (-db / 20)
+    wejscia, klucz = [], []
+    for lab in ["ac", *(f"m{k}" for k in role)]:
+        r = "mowa" if lab == "ac" else role[int(lab[1:])]
+        if lab in mowa:                              # mowa gra w miksie i steruje kluczem
+            graph.append(f"[{lab}]asplit[{lab}g][{lab}k]")
+            wejscia.append(f"[{lab}g]")
+            klucz.append(f"[{lab}k]")
+        elif r != "muzyka":
+            wejscia.append(f"[{lab}]")
+    muz = [f"[m{k}]" for k, r in role.items() if r == "muzyka"]
+    graph.append(f"{''.join(klucz)}amix=inputs={len(klucz)}:duration=longest:normalize=0,{SCISZANIE_KLUCZ},"
+                 f"atrim=start={_f(SCISZANIE_WYPRZEDZENIE)},asetpts=PTS-STARTPTS,apad,asplit[sk1][sk2]")
+    graph.append(f"{''.join(muz)}amix=inputs={len(muz)}:duration=longest:normalize=0,asplit[smd][sms]")
+    graph.append(f"[sms][sk1]{SCISZANIE_KOMPRESOR}[sc1];[sc1][sk2]{SCISZANIE_KOMPRESOR}[sc2]")
+    graph.append(f"[smd]volume={_f(g)}[smg];[sc2]volume={_f(1 - g)}[smc]")
+    return [*wejscia, "[smg]", "[smc]"]
 
 
 def obrot(v: dict) -> int:
@@ -2391,7 +2859,6 @@ def tempo_tts(v: Any) -> str:
 
 
 def nagranie_cel(film: Path, now: float) -> Path:
-    import time
     return film.parent / LEKTOR_DIR / f"nagranie-{time.strftime('%Y%m%d-%H%M%S', time.localtime(now))}.m4a"
 
 
@@ -2430,27 +2897,292 @@ def parse_silences(log: str, duration: float | None = None) -> list[list[float]]
     return [x for x in out if x[1] - x[0] > 0.05]
 
 
-def lines_from_words(words: list, max_chars: int = 32, max_gap: float = 0.6, max_dur: float = 3.5) -> list[dict]:
-    """Słowa [[start, end, tekst]] → linie napisów zgrane ze słowami (nowa linia po pauzie,
-    końcu zdania, za długim tekście albo czasie). Wtrąceń nie pokazujemy w napisach."""
-    lines, cur = [], []
-    def flush():
-        if cur:   # words: czasy słów od początku linii (napisy karaoke, jak groupLines w edytorze)
-            lines.append({"start": cur[0][0], "end": cur[-1][1], "text": " ".join(w[2] for w in cur),
-                          "words": [[round(w[0] - cur[0][0], 3), round(w[1] - cur[0][0], 3), w[2]] for w in cur]})
-            cur.clear()
-    for w in words:
-        a, b, t = float(w[0]), float(w[1]), str(w[2])
-        if is_filler(t):
+# ----------------------------------------------------------------------------- napisy: zasady Netflix
+# Jedna funkcja napisów dla edytora HQ i Wideografa (SRT, mowa.json, projekt). Limity z wytycznych Netflix (Timed
+# Text Style Guide); kolejność podziału za VideoLingo (Apache-2.0): koniec zdania, potem przecinek i spójnik,
+# nigdy po przyimku ani spójniku, a czas napisu z czasu słów. Kod własny.
+NAPIS_ZNAKI = 42        # znaków w linii
+NAPIS_ZNAKI_PION = 22   # w kadrze 9:16 (napis 58 px na szerokości 0,74 kadru, jak ED_PION w edytorze)
+NAPIS_LINIE = 2
+NAPIS_CPS = 17.0        # tempo czytania (znaki ze spacjami na sekundę, dorośli)
+NAPIS_MIN = 0.83        # s
+NAPIS_MAX = 7.0         # s
+NAPIS_PRZERWA = 2       # klatki między napisami
+NAPIS_DOMKNIJ = 12      # krótszą przerwę (do następnego napisu albo cięcia) domykamy do NAPIS_PRZERWA klatek
+NAPIS_PAUZA = 0.8       # dłuższa pauza w mowie zawsze kończy napis
+NAPIS_WEJSCIE = 0.25    # wejście napisu najwyżej tyle s przed albo po początku jego słów (synchron z mową)
+NAPIS_WYJSCIE = 0.5     # wyjście najwyżej tyle s po końcu mowy (w ciszę, żeby zdążyć przeczytać)
+# po tych słowach nie łamiemy linii ani napisu (przyimki, spójniki, przedimki: należą do tego, co po nich)
+NIE_NA_KONCU = frozenset(
+    "a i o u w z we ze do na od po za ku przy przez pod nad bez dla przed między oraz lub albo ani czy ale lecz "
+    "że żeby aby bo by gdy kiedy jeśli jeżeli niż jak nie który która które którzy którego której którym "
+    "an the of to in on at for with from by into onto about as and or nor but if than that who which whose when "
+    "where while because until since "
+    "my your his her its our their".split())
+# przed tymi słowami podział jest naturalny (nowe zdanie składowe)
+NOWA_FRAZA = frozenset("a i ale bo że żeby aby gdy kiedy jeśli który która które którzy oraz lub albo czyli "
+                       "and but or because so when while if which who that where although".split())
+_KONIEC_ZDANIA = re.compile(r"[.!?…][\"'”»)\]]*$")
+_PRZECINEK = re.compile(r"[,;:–—][\"'”»)\]]*$")
+
+
+def _rdzen(slowo: str) -> str:
+    return re.sub(r"[^\w]", "", slowo.lower())
+
+
+def _koszt_podzialu(slowo: str, nastepne: str | None) -> float:
+    """Koszt łamania po `slowo` (linii albo napisu): 0 po końcu zdania, mało po przecinku, dużo po przyimku."""
+    if _KONIEC_ZDANIA.search(slowo):
+        return 0.0
+    if _PRZECINEK.search(slowo):
+        return 0.4
+    if _rdzen(slowo) in NIE_NA_KONCU:
+        return 6.0
+    return 0.8 if nastepne is not None and _rdzen(nastepne) in NOWA_FRAZA else 1.5
+
+
+def _podzial_linii(P: list[int], kp: list[float], i: int, j: int, max_znaki: int, max_linii: int) -> tuple[int, float] | None:
+    """Słowa i..j-1 napisu (P: sumy długości słów, kp[k]: koszt łamania przed słowem k) → (pierwsze słowo drugiej
+    linii, 0 = jedna linia; koszt) albo None, gdy się nie mieszczą. Mieści się w jednej linii = jedna linia; dwie
+    linie łamią się po znaczeniu, możliwie równo (dolna nie krótsza od górnej)."""
+    if P[j] - P[i] + j - i - 1 <= max_znaki:
+        return 0, 0.0
+    if max_linii < 2:
+        return None
+    best = None
+    for k in range(i + 1, j):
+        g, d = P[k] - P[i] + k - i - 1, P[j] - P[k] + j - k - 1
+        if g > max_znaki or d > max_znaki:
             continue
-        if cur and (a - cur[-1][1] > max_gap or len(" ".join(x[2] for x in cur)) + 1 + len(t) > max_chars
-                    or b - cur[0][0] > max_dur):
-            flush()
-        cur.append((a, b, t))
-        if t.endswith((".", "!", "?", "…")):
-            flush()
-    flush()
-    return lines
+        koszt = kp[k] + 0.6 * abs(g - d) / max_znaki + 0.15 * (g > d)
+        if best is None or koszt < best[1]:
+            best = (k, koszt)
+    return best
+
+
+def lines_from_words(words: list, max_chars: int = NAPIS_ZNAKI, max_lines: int = NAPIS_LINIE, fps: float = 24.0,
+                     ciecia: list[float] | tuple = (), max_gap: float = NAPIS_PAUZA, max_dur: float = NAPIS_MAX,
+                     cps: float = NAPIS_CPS, min_dur: float = NAPIS_MIN) -> list[dict]:
+    """Słowa [[start, end, tekst(, podział)]] → napisy {start, end, text (linie przez "\\n"), words, mowa} wg zasad
+    Netflix: podział po znaczeniu (programowanie dynamiczne po kosztach `_koszt_podzialu`), najwyżej `max_lines`
+    linii po `max_chars` znaków, napis kończy się zawsze przy pauzie > `max_gap` (po przyimku i spójniku
+    > 2,5 × `max_gap`), cięciu ujęcia (`ciecia`, s osi) i słowie z podziałem. Czas na siatce klatek: synchron z mową
+    ważniejszy niż tempo, więc wejście najwyżej NAPIS_WEJSCIE od pierwszego słowa, wyjście najwyżej NAPIS_WYJSCIE
+    po ostatnim; w tych oknach co najmniej `min_dur` i tyle, by tempo nie przekroczyło `cps` (wydłużenie w ciszę,
+    wcześniejsze wejście, przesunięcie granicy stykających się napisów), najwyżej `max_dur`, przerwa
+    ≥ NAPIS_PRZERWA klatek, krótsza niż NAPIS_DOMKNIJ domknięta, bez przechodzenia przez cięcie. `words` = czasy
+    słów od początku napisu (karaoke), `mowa` = [początek, koniec] jego słów. Wtrąceń nie pokazujemy."""
+    ws = [(float(w[0]), float(w[1]), str(w[2]), bool(len(w) > 3 and w[3])) for w in words if not is_filler(str(w[2]))]
+    n = len(ws)
+    if not n:
+        return []
+    cuts = sorted(float(c) for c in ciecia)
+    # wymuszony koniec napisu przed słowem k: pauza (po przyimku i spójniku dopiero 2,5 razy dłuższa, bo to
+    # zawahanie w środku frazy), cięcie między środkami słów, podział z tekstu
+    wymuszony = [False] * (n + 1)
+    wymuszony[n] = True
+    ci = 0
+    for k in range(1, n):
+        a, b = ws[k - 1], ws[k]
+        while ci < len(cuts) and cuts[ci] <= (a[0] + a[1]) / 2:
+            ci += 1
+        pauza = max_gap * (2.5 if _rdzen(a[2]) in NIE_NA_KONCU and not _PRZECINEK.search(a[2]) else 1.0)
+        wymuszony[k] = b[0] - a[1] > pauza or a[3] or (ci < len(cuts) and cuts[ci] <= (b[0] + b[1]) / 2)
+    P = [0]
+    for w in ws:
+        P.append(P[-1] + len(w[2]))
+    kp = [0.0] + [_koszt_podzialu(ws[k - 1][2], ws[k][2]) for k in range(1, n)] + [0.0]
+    zdanie = [bool(_KONIEC_ZDANIA.search(w[2])) for w in ws]
+    limit_znakow = max_chars * max_lines + max_lines - 1
+    best: list[tuple[float, int, int] | None] = [None] * (n + 1)
+    best[0] = (0.0, -1, 0)
+    for i in range(n):
+        if best[i] is None:
+            continue
+        zdania = 0                              # końce zdań w środku napisu: jedno zdanie na napis
+        for j in range(i + 1, n + 1):
+            znaki = P[j] - P[i] + j - i - 1
+            if j - i > 1:
+                if znaki > limit_znakow or ws[j - 1][1] - ws[i][0] > max_dur:
+                    break
+                zdania += zdanie[j - 2]
+            podz = _podzial_linii(P, kp, i, j, max_chars, max_lines)
+            if podz is None:
+                if j - i > 1:
+                    break
+                podz = (0, 10.0)                # jedno słowo dłuższe niż linia: zostaje samo
+            koniec = ws[j][0] if j < n else ws[j - 1][1] + 1.0
+            czas = min(koniec, ws[i][0] + max_dur) - ws[i][0]
+            koszt = best[i][0] + 1.0 + podz[1] + 2.0 * max(0.0, znaki / max(czas, 1e-3) - cps) / cps + 1.2 * zdania
+            if j < n and not wymuszony[j]:
+                koszt += kp[j]
+            if j - i == 1 and not (wymuszony[i] or i == 0) and not wymuszony[j]:
+                koszt += 1.5                    # samotne słowo w środku wypowiedzi
+            if best[j] is None or koszt < best[j][0]:
+                best[j] = (koszt, i, podz[0])
+            if wymuszony[j]:
+                break
+    grupy, j = [], n
+    while j > 0:
+        _, i, k = best[j]
+        toks = [w[2] for w in ws[i:j]]
+        grupy.append((i, j, [" ".join(toks)] if not k else [" ".join(toks[:k - i]), " ".join(toks[k - i:])]))
+        j = i
+    grupy.reverse()
+    # czas na siatce klatek
+    f, g, dom = float(fps), NAPIS_PRZERWA, NAPIS_DOMKNIJ
+    cf = [round(c * f) for c in cuts]
+    max_f = round(max_dur * f)
+    # okna w klatkach: wejście ±NAPIS_WEJSCIE od pierwszego słowa, wyjście najwyżej NAPIS_WYJSCIE po ostatnim
+    wej = [(math.ceil((ws[i][0] - NAPIS_WEJSCIE) * f - 1e-6), math.floor((ws[i][0] + NAPIS_WEJSCIE) * f + 1e-6))
+           for i, _j, _l in grupy]
+    wyj = [math.floor((ws[j - 1][1] + NAPIS_WYJSCIE) * f + 1e-6) for _i, j, _l in grupy]
+    s_f = []
+    for k, (i, _j, _l) in enumerate(grupy):
+        s = round(ws[i][0] * f)
+        srodek = (ws[i][0] + ws[i][1]) / 2 * f                           # wejście tuż przed cięciem: od cięcia
+        c = next((c for c in cf if s < c <= s + g and c <= srodek and c <= wej[k][1]), None)
+        if c is None:                                                    # pierwszy tuż po cięciu: razem z ujęciem
+            c = next((c for c in reversed(cf) if wej[k][0] <= c <= s and (not s_f or s_f[-1] < c)), None)
+        s_f.append(s if c is None else c)
+    ramy, prev_e = [], None
+    for k, (i, j, linie) in enumerate(grupy):
+        # nie wcześniej niż NAPIS_PRZERWA klatek po poprzednim, także gdy ten nie zmieścił się przed tym wejściem
+        s = s_f[k] if prev_e is None else max(s_f[k], prev_e + g)
+        cut_po = next((c for c in cf if c > s), None)
+        cut_przed = next((c for c in reversed(cf) if c <= s), None)
+        granice = [x - g for x in (s_f[k + 1] if k + 1 < len(grupy) else None, cut_po) if x is not None]
+        granica = min(granice) if granice else None          # koniec najpóźniej 2 klatki przed napisem albo cięciem
+        limit = min(x for x in (s + max_f, wyj[k], granica) if x is not None)
+        trzeba = math.ceil(max(min_dur, len(" ".join(linie)) / cps) * f - 1e-6)
+        e = min(max(s + 1, math.ceil(ws[j - 1][1] * f - 1e-6), s + trzeba), limit)   # do końca mowy
+        if granica is not None and limit == granica and granica - e < dom:
+            e = granica                                     # krótka przerwa domknięta
+        if e - s < trzeba:                     # dalej za krótko: wcześniejsze wejście, w ciszę przed słowami
+            dol = max(x for x in (prev_e + g if prev_e is not None else None, cut_przed, wej[k][0], 0) if x is not None)
+            s = max(min(s, e - trzeba), dol)
+        e = max(e, s + 1)
+        prev_e = e
+        ramy.append([s, e, max(min_dur, len(" ".join(linie)) / cps) * f])
+    # mowa bez pauz: granica stykających się napisów (bez cięcia między nimi) przesuwa się w oknach wejścia
+    # i wyjścia tak, by obu starczyło czasu na przeczytanie; gdy nie starczy obu, po równo
+    zmiana = True
+    for _ in range(50):
+        if not zmiana:
+            break
+        zmiana = False
+        for k in range(len(ramy) - 1):
+            (s1, e1, t1), (s2, e2, t2) = ramy[k], ramy[k + 1]
+            ok1, ok2 = e1 - s1 >= t1 - 1e-9, e2 - s2 >= t2 - 1e-9
+            if s2 - e1 != g or (ok1 and ok2) or any(e1 < c <= s2 for c in cf):
+                continue
+            lo, hi = max(s1 + 1, wej[k + 1][0] - g), min(e2 - g - 1, wej[k + 1][1] - g, wyj[k])
+            if lo > hi:
+                continue
+            if ok2:                            # drugi ma zapas: oddaje go do swojego minimum
+                nowe = max(lo, min(hi, s1 + math.ceil(t1 - 1e-9), e2 - g - math.ceil(t2 - 1e-9)))
+            elif ok1:                          # pierwszy ma zapas
+                nowe = min(hi, max(lo, e2 - g - math.ceil(t2 - 1e-9), s1 + math.ceil(t1 - 1e-9)))
+            else:
+                cel = s1 + (e2 - g - s1) * t1 / (t1 + t2)
+                nowe = min((min(max(x, lo), hi) for x in (math.floor(cel), math.ceil(cel))),
+                           key=lambda x: max(t1 / (x - s1), t2 / (e2 - x - g)))
+            if max(t1 / (nowe - s1), t2 / (e2 - nowe - g)) < max(t1 / (e1 - s1), t2 / (e2 - s2)) - 1e-9:
+                ramy[k][1], ramy[k + 1][0], zmiana = nowe, nowe + g, True
+    out = []
+    for (i, j, linie), (s, e, _t) in zip(grupy, ramy):
+        a, b = s / f, e / f
+        out.append({"start": round(a, 3), "end": round(b, 3), "text": "\n".join(linie),
+                    "words": [[round(max(0.0, w[0] - a), 3), round(max(0.0, w[1] - a), 3), w[2]] for w in ws[i:j]],
+                    "mowa": [round(ws[i][0], 3), round(ws[j - 1][1], 3)]})
+    return out
+
+
+def sprawdz_napisy(napisy: list[dict], fps: float = 24.0, ciecia: list[float] | tuple = (), slowa: list | None = None,
+                   max_chars: int = NAPIS_ZNAKI, max_lines: int = NAPIS_LINIE, cps: float = NAPIS_CPS,
+                   min_dur: float = NAPIS_MIN, max_dur: float = NAPIS_MAX) -> dict:
+    """Kontrola napisów {start, end, text} wg zasad Netflix: błędy `znaki`, `linie`, `cps`, `krotki`, `dlugi`,
+    `przerwa` (< NAPIS_PRZERWA klatek), `ciecie` (napis przechodzi przez cięcie), `sierota` (linia albo napis
+    kończy się przyimkiem lub spójnikiem). Za szybki napis jest błędem `cps` tylko wtedy, gdy sam mówca mieści się
+    w tempie; gdy jego słowa (`mowa` z lines_from_words albo `slowa` [[start, end, tekst]] ze środkiem w czasie
+    napisu) lecą szybciej niż `cps`, napis trafia do ostrzeżeń `szybka_mowa` z tempem napisu i mowy.
+    Tolerancja: zaokrąglenie czasu do milisekund."""
+    tol = 0.1 / fps
+    lista, licz, szybka = [], {}, []
+    for k, x in enumerate(napisy):
+        a, b = float(x["start"]), float(x["end"])
+        linie = [ln.strip() for ln in str(x["text"]).split("\n") if ln.strip()]
+        dur = b - a
+        znaki = len(" ".join(linie))
+        powody = []
+        if any(len(ln) > max_chars for ln in linie):
+            powody.append("znaki")
+        if len(linie) > max_lines:
+            powody.append("linie")
+        if dur > 0 and znaki / dur > cps + 0.05:
+            mowa = x.get("mowa")
+            if mowa is None and slowa:
+                ws = [w for w in slowa if a <= (float(w[0]) + float(w[1])) / 2 <= b]
+                mowa = [min(float(w[0]) for w in ws), max(float(w[1]) for w in ws)] if ws else None
+            tempo_mowy = znaki / (mowa[1] - mowa[0]) if mowa and mowa[1] > mowa[0] else 0.0
+            if tempo_mowy > cps + 0.05:
+                szybka.append({"nr": k + 1, "start": round(a, 3), "end": round(b, 3), "text": str(x["text"]),
+                               "cps": round(znaki / dur, 1), "mowa_cps": round(tempo_mowy, 1)})
+            else:
+                powody.append("cps")
+        if dur < min_dur - 0.5 / fps:
+            powody.append("krotki")
+        if dur > max_dur + tol:
+            powody.append("dlugi")
+        if k + 1 < len(napisy) and float(napisy[k + 1]["start"]) - b < NAPIS_PRZERWA / fps - tol:
+            powody.append("przerwa")
+        if any(a + 0.5 / fps < float(c) < b - 0.5 / fps for c in ciecia):
+            powody.append("ciecie")
+        konce = [ln.split()[-1] for ln in linie[:-1]] + ([linie[-1].split()[-1]] if linie and k + 1 < len(napisy) else [])
+        if any(_rdzen(t) in NIE_NA_KONCU and not _PRZECINEK.search(t) and not _KONIEC_ZDANIA.search(t) for t in konce):
+            powody.append("sierota")
+        for p in powody:
+            licz[p] = licz.get(p, 0) + 1
+        if powody:
+            lista.append({"nr": k + 1, "start": round(a, 3), "end": round(b, 3), "text": str(x["text"]), "powody": powody})
+    n = len(napisy)
+    return {"napisy": n, "z_bledami": len(lista), "odsetek": round(100 * len(lista) / n, 1) if n else 0.0,
+            "powody": licz, "lista": lista,
+            "szybka_mowa": {"napisy": len(szybka), "odsetek": round(100 * len(szybka) / n, 1) if n else 0.0,
+                            "lista": szybka},
+            "limity": {"znaki": max_chars, "linie": max_lines, "cps": cps, "min_s": min_dur, "max_s": max_dur,
+                       "przerwa_klatek": NAPIS_PRZERWA, "fps": fps}}
+
+
+def napisy_przelozone(napisy: list[dict], teksty: list[str], **zasady) -> list[dict]:
+    """Tłumaczenie napisów: tekst i-tego napisu → i-ty przekład w czasie oryginału, ułożony od nowa przez
+    lines_from_words (`zasady` = jej parametry): słowa przekładu dostają czas napisu po długości, granica oryginału
+    zostaje granicą, za długi przekład dzieli się na kilka napisów."""
+    if len(napisy) != len(teksty):
+        raise ValueError(f"przekładów {len(teksty)}, napisów {len(napisy)}: ma być tyle samo")
+    slowa = []
+    for x, t in zip(napisy, teksty):
+        toks = str(t).split()
+        a, b = float(x["start"]), float(x["end"])
+        razem = sum(len(s) + 1 for s in toks)
+        for k, s in enumerate(toks):
+            od = a + (b - a) * sum(len(z) + 1 for z in toks[:k]) / razem
+            slowa.append([od, od + (b - a) * (len(s) + 1) / razem, s, k == len(toks) - 1])
+    return lines_from_words(slowa, **zasady)
+
+
+def bledy_glosariusza(zrodlo: list[str], cel: list[str], glosariusz: dict[str, str]) -> list[dict]:
+    """Pamięć terminów: napis, którego oryginał zawiera termin z glosariusza, a przekład nie ma ustalonego
+    odpowiednika. Odmiana: liczy się początek każdego słowa odpowiednika (bez 2 ostatnich liter, co najmniej 4)."""
+    out = []
+    for nr, (z, c) in enumerate(zip(zrodlo, cel), 1):
+        for termin, odp in glosariusz.items():
+            if not re.search(rf"(?<!\w){re.escape(termin)}", z, re.I):
+                continue
+            rdzenie = [s[:max(4, len(s) - 2)] for s in str(odp).split()]
+            if not all(re.search(rf"(?<!\w){re.escape(r)}", c, re.I) for r in rdzenie):
+                out.append({"nr": nr, "termin": termin, "ma_byc": odp, "tekst": c})
+    return out
 
 
 def speech_path(src: Path) -> Path:
@@ -2464,11 +3196,13 @@ def cisze_cmd(src: Path, ffmpeg: str = "ffmpeg") -> list[str]:
             "-af", f"silencedetect=noise={SILENCE_DB}dB:d={CISZA_SLOWA}", "-f", "null", "-"]
 
 
-def speech_data(words: list, silences: list, duration: float | None, cisze: list | None = None) -> dict:
+def speech_data(words: list, silences: list, duration: float | None, cisze: list | None = None,
+                fps: float = 24.0, ciecia: list[float] | tuple = ()) -> dict:
     """<źródło>.mowa.json: słowa, pauzy, wtrącenia, napisy oraz plan cięcia po słowach (`plan`: decyzje jak w
     edl.json, cisza od PLAN_CISZA s z polem `przerwa`, duble, wtrącenia) i krawędzie każdego słowa (`krawedzie`:
     [przed, po, ciasno], ciasno: 1 = przed, 2 = po). Z `cisze` (wszystkie cisze od CISZA_SLOWA) granice słów są
-    najpierw dociągnięte do ciszy w dźwięku (v 2), a pauzy to cisze od SILENCE_MIN."""
+    najpierw dociągnięte do ciszy w dźwięku (v 2), a pauzy to cisze od SILENCE_MIN. Napisy (`lines`) wg
+    lines_from_words z `fps` i cięciami ujęć `ciecia` (film po cięciu)."""
     if cisze is not None:
         words = dociagnij(words, cisze)
         silences = [s for s in cisze if s[1] - s[0] >= SILENCE_MIN]
@@ -2479,7 +3213,7 @@ def speech_data(words: list, silences: list, duration: float | None, cisze: list
         kraw.append([p, q, int(cp) | 2 * int(cq)])
     return {"v": 2 if cisze is not None else 1, "duration": duration, "words": words, "silences": silences,
             "fillers": [i for i, w in enumerate(words) if is_filler(str(w[2]))],
-            "lines": lines_from_words(words),
+            "lines": lines_from_words(words, fps=fps, ciecia=ciecia),
             "plan": plan_decyzji(words, dur, PLAN_CISZA, True, True), "krawedzie": kraw}
 
 

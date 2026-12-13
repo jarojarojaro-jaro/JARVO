@@ -3323,6 +3323,44 @@ def dodaj_orzeczenie(sk: Skarbiec, kogo: str, tresc: str, zrodlo: str) -> str:
     return linia
 
 
+POWTORZENIA_RE = re.compile(r"\s*\(×(\d+)\)$")
+
+
+def dodaj_orzeczenie_raz(sk: Skarbiec, kogo: str, tresc: str, zrodlo: str) -> tuple[str, int]:
+    """Orzeczenie bez dubli (reguły z recenzji edytora HQ, hq/plugin/edytor.py): obowiązująca linia o tej samej treści
+    (bez ogonków, wielkości liter i interpunkcji) nie dostaje drugiej linii, tylko licznik „(×N)” na końcu treści.
+    Zwraca (linia, N)."""
+    def rdzen(t: str) -> str:
+        return " ".join(re.findall(r"\w+", bez_ogonkow(POWTORZENIA_RE.sub("", t.strip().rstrip(".")).lower())))
+    klucz = rdzen(" ".join(tresc.split()))
+    rel, etykieta = adresat_orzeczenia(sk, kogo)
+    with zamek_pliku(sk.stan / ZAMEK_ORZECZEN, 10.0) as wzieta:
+        if not wzieta:
+            raise ValueError("plik orzeczeń zajęty przez inny zapis, orzeczenie niezapisane: ponów")
+        linie = linie_orzeczen(sk, rel)
+        uchylenia = uchylenia_orzeczen(linie)
+        odpada = set(uchylenia) | {c for cele in uchylenia.values() for c in cele}
+        for stara in linie:
+            m = LINIA_ORZECZENIA_RE.match(ZRODLO_ORZECZENIA_RE.sub("", stara))
+            if stara in odpada or not m or rdzen(m.group(2)) != klucz:
+                continue
+            tr = m.group(2).strip().rstrip(".")
+            ile = int(POWTORZENIA_RE.search(tr).group(1)) + 1 if POWTORZENIA_RE.search(tr) else 2
+            zr = ZRODLO_ORZECZENIA_RE.search(stara)
+            nowa = f"{stara[:m.start(2)]}{POWTORZENIA_RE.sub('', tr)} (×{ile}).{zr.group(0) if zr else ''}"
+            fm, body = podziel(sk.plik(rel).read_text(encoding="utf-8"))
+            fm["zmieniono"] = dzis()
+            sk.zapisz_plik(rel, sklej(fm, "\n".join(nowa if l.rstrip() == stara else l for l in body.split("\n"))))
+            sk.dopisz_log("orzeczenie", f"{rel}: ×{ile} {tresc[:70]}")
+            break
+        else:
+            nowa = ""
+    if not nowa:
+        return dodaj_orzeczenie(sk, kogo, tresc, zrodlo), 1
+    sk.punkt_zapisu(f"orzeczenie: {etykieta} ×{ile}")
+    return nowa, ile
+
+
 # ------------------------------------------------------------------------------------------------ lint
 
 def lint(sk: Skarbiec, ix: Indeks) -> dict:

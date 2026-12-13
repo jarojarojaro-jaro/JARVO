@@ -30,9 +30,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fleetlib as fl  # noqa: E402
 
 HQ = fl.REPO_ROOT / "hq"
-PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "edytor.py", "animacja.py",
+PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "edytor.py", "eksport_nle.py", "animacja.py",
                 # przenośne pomocniki (podprocesy w wątkach, blokada, ACL) i ścieżki danych (alias /opt/data)
                 "przenosne.py", "sciezki.py",
+                # profil CPU panelu (GET /diag/profil): stosy wątków ważone czasem CPU
+                "profil.py",
                 # silnik rozmów aplikacji (docs/HQ.md „Rozmowy”): magazyn rozmowy.db, czytnik sesji Hermesa, wzmianki,
                 # blok kontekstu, lista agentów, klient bramy, strumień SSE, rejestr przebiegów, oś czasu, budzenia,
                 # praca floty, karty pracy w wątku, obserwator, wątek silnika i trasy; start aplikacji (gotowość,

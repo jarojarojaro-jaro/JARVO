@@ -247,7 +247,7 @@ def test_rozmiar_i_manifest_jarva_ma_wpisy_przy_uzyciu():
         assert narz["narzedzia"][nazwa]["kiedy"] == "przy-uzyciu"
     for nazwa in ("cad", "manimgx"):
         assert narz["venvy"][nazwa]["kiedy"] == "przy-uzyciu" and nazwa in venvy.ZMIENNE
-    assert przy_uzyciu.rozmiar_mb(REPO, "platform-tools", "windows-x64") == 8.0
+    assert przy_uzyciu.rozmiar_mb(REPO, "platform-tools", "windows-x64") == 8.2
     assert przy_uzyciu.rozmiar_mb(REPO, "scrcpy", "linux-arm64") is None              # `brak` na tej platformie
 
 

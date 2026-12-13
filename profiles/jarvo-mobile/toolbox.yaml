@@ -90,7 +90,7 @@ tools:
     source: https://developer.android.com/tools/adb (obraz pakiet Debiana adb; natywnie Android SDK Platform-Tools)
     license: "Apache-2.0 (adb z AOSP); natywnie paczka Google na Android SDK License (akceptacja właściciela)"
     version: see-infra
-    install: {method: apt, spec: "obraz: pakiet Debiana adb; natywnie: vendor/natywne.yaml (platform-tools r37.0.1 z dl.google.com, przy pierwszym użyciu: jarvo android on po akceptacji licencji Google; Linux arm64: adb z systemu)"}
+    install: {method: apt, spec: "obraz: pakiet Debiana adb; natywnie: vendor/natywne.yaml (platform-tools r37.0.3 z dl.google.com, przy pierwszym użyciu: jarvo android on po akceptacji licencji Google; Linux arm64: adb z systemu)"}
     integration: skill-script
     used_by_skills: [bramka-aplikacji]
     healthcheck: "adb version"

@@ -4,7 +4,10 @@
 // ten sam co film.py Wideografa), Nagraj (mikrofon przez HTTPS;
 // bez HTTPS wgranie notatki głosowej). Każda droga kończy się plikiem obok filmu (dzwieki/, lektor/) i wywołaniem
 // onAdd(opis pliku, głośność, start): element audio na osi. Wideograf ma to samo w projekt.py (dzwieki, dodaj-dzwiek,
-// wyodrebnij, lektor), a prośba z edytora („Poproś agenta”) wymienia te polecenia.
+// wyodrebnij, lektor, efekt), a prośba z edytora („Poproś agenta”) wymienia te polecenia.
+// Efekty liczone kodem na CPU (earshot, projekt.py efekt) trafiają do dzwieki/ szczytem we wskaźnik. Muzyka sama cichnie
+// pod mową w eksporcie i w podglądzie (edytor.sciszanie_*, sciszanieKrzywa w 43-dzwiek.js, projekt.py sciszanie):
+// przełącznik i siła w zakładce Muzyka, rola elementu (muzyka, mowa, efekt) w jego panelu.
 const AUDIO_ZAKLADKI = [["efekty", "Efekty", "Sounds"], ["muzyka", "Muzyka", "Music"], ["wyodrebnij", "Wyodrębnij", "Extract"],
   ["lektor", "Lektor", "Voice"], ["nagraj", "Nagraj", "Record"]];
 // te same głosy co edytor.GLOSY (serwer odrzuca inne)
@@ -16,6 +19,12 @@ const AUDIO_GLOSY = [["pl-PL-Matcha-Meski", "Matcha męski (PL, lokalny)", "Matc
   ["de-DE-SeraphinaMultilingualNeural", "Seraphina (wielojęzyczna)", "Seraphina (multilingual)"],
   ["en-US-Paradee", "Paradee (EN, lokalny)", "Paradee (EN, local)"]];
 const AUDIO_GLOSNOSC_PODKLADU = 0.3;   // podkład pod mową (jak projekt.py dodaj-dzwiek)
+// te same rodzaje co EFEKTY_KODEM w projekt.py: [klucz, nazwa, name, długość domyślna (s) albo 0 = naturalna]
+const AUDIO_EFEKTY_KODEM = [["whoosh", "Whoosh (przejście)", "Whoosh (transition)", 0.6], ["whoosh-duzy", "Duży whoosh", "Big whoosh", 1],
+  ["swish", "Swish", "Swish", 0.35], ["klik", "Klik", "Click", 0], ["pop", "Pop", "Pop", 0], ["uderzenie", "Uderzenie", "Hit", 0],
+  ["narastanie", "Narastanie", "Riser", 1.3], ["spadek", "Spadek basu", "Sub drop", 1], ["glitch", "Glitch", "Glitch", 0],
+  ["pisanie", "Klawisz", "Key press", 0], ["migawka", "Migawka", "Shutter", 0], ["dzwonek", "Dzwonek", "Chime", 0]];
+const AUDIO_ROLE = [["", "Auto", "Auto"], ["muzyka", "Muzyka", "Music"], ["mowa", "Mowa", "Speech"], ["efekt", "Efekt", "Effect"]];
 const audioKatalog = { v: null, p: null };
 const audioUrls = new Map();           // id z biblioteki albo ścieżka → object URL (odsłuch bez ponownego pobierania)
 
@@ -50,7 +59,7 @@ function useOdsluch() {
 
 const fmtDl = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : `${(+s).toFixed(s < 10 ? 1 : 0)} s`);
 
-function AudioMenu({ path, media, start, onAdd, onUploadAdd, wgrajFilm, top }) {
+function AudioMenu({ path, media, start, teraz, onAdd, onUploadAdd, wgrajFilm, top, sciszanie, setSciszanie, onCommit }) {
   const [tab, setTab] = useState("efekty");
   const [kat, setKat] = useState(audioKatalog.v);
   const [grupa, setGrupa] = useState(null);
@@ -62,6 +71,8 @@ function AudioMenu({ path, media, start, onAdd, onUploadAdd, wgrajFilm, top }) {
   const [glos, setGlos] = useState(AUDIO_GLOSY[0][0]);
   const [tempo, setTempo] = useState(0);
   const [rec, setRec] = useState(null);          // {sek} w trakcie nagrania, {wysyla: true} po zatrzymaniu
+  const [efekt, setEfekt] = useState(AUDIO_EFEKTY_KODEM[0][0]);
+  const [efektDl, setEfektDl] = useState(AUDIO_EFEKTY_KODEM[0][3]);
   const recRef = useRef(null);
   const ods = useOdsluch();
 
@@ -89,12 +100,32 @@ function AudioMenu({ path, media, start, onAdd, onUploadAdd, wgrajFilm, top }) {
   const plik = (m, vol, opis) => wiersz(m.path, m.name, m.duration, () => api.fileBlob(m.path), () => dodajPlik(m, vol), opis);
   const lista = (items) => html`<ul class="thq-ed-list thq-ed-snds">${items}</ul>`;
 
+  // nowe ziarno przy każdym kliknięciu: każde wygenerowanie to inne wykonanie efektu; szczyt trafia we wskaźnik z chwili
+  // kliknięcia (`teraz`: także w trakcie odtwarzania, gdy `start` to miejsce ostatniego zatrzymania)
+  const generuj = () => zrob("efekt", async () => {
+    ods.stop();
+    const chwila = teraz ? teraz() : start;
+    const m = await api.editEfekt(path, efekt, efektDl || 0, Math.floor(Math.random() * 999999) + 1);
+    onAdd(m, 1, Math.max(0, chwila - (m.szczyt || 0)));
+  });
+  const kodem = () => {
+    const w = AUDIO_EFEKTY_KODEM.find((x) => x[0] === efekt) || AUDIO_EFEKTY_KODEM[0];
+    return html`<div class="thq-ed-row">
+        <select value=${efekt} onChange=${(e) => { setEfekt(e.target.value); setEfektDl((AUDIO_EFEKTY_KODEM.find((x) => x[0] === e.target.value) || w)[3]); }}
+          aria-label=${L("Rodzaj efektu", "Effect type")}>${AUDIO_EFEKTY_KODEM.map(([k, pl, en]) => html`<option value=${k}>${isPL() ? pl : en}</option>`)}</select>
+        <button type="button" class="thq-ed-btn is-main" disabled=${!!busy} onClick=${generuj}>
+          ${ED_ICON.spark} ${busy === "efekt" ? L("Liczę…", "Rendering…") : L("Wygeneruj efekt", "Generate effect")}</button></div>
+      ${w[3] > 0 && html`<label>${L("Długość", "Length")} · ${efektDl.toFixed(2)} s
+        <input type="range" min="0.2" max="3" step="0.05" value=${efektDl} onInput=${(e) => setEfektDl(+e.target.value)}/></label>`}
+      <p class="thq-ed-note">${L("Efekt liczony kodem na komputerze (earshot, bez internetu): każde kliknięcie to nowe wykonanie, najgłośniejsza chwila trafia we wskaźnik (whoosh na środek przejścia).",
+        "An effect computed in code on this computer (earshot, offline): every click is a new take, its loudest moment lands on the playhead (a whoosh on the middle of a transition).")}</p>`;
+  };
   const efekty = () => {
     const grupy = (kat ? kat.kategorie : []).filter((k) => !k.muzyka);
     const fraza = q.trim().toLowerCase();
     const rows = (kat ? kat.dzwieki : []).filter((d) => d.kat !== "muzyka" && (fraza
       ? `${d.id} ${d.nazwa} ${d.en}`.toLowerCase().includes(fraza) : d.kat === (grupa || (grupy[0] || {}).id)));
-    return html`<input class="thq-ed-search" type="search" value=${q} placeholder=${L("Szukaj dźwięku (np. kasa, whoosh, oklaski)", "Search sounds (e.g. cash, whoosh, applause)")}
+    return html`${kodem()}<input class="thq-ed-search" type="search" value=${q} placeholder=${L("Szukaj dźwięku (np. kasa, whoosh, oklaski)", "Search sounds (e.g. cash, whoosh, applause)")}
         onInput=${(e) => setQ(e.target.value)}/>
       ${!fraza && html`<div class="thq-ed-chips">${grupy.map((k) => html`<button type="button" key=${k.id} class=${cx((grupa || (grupy[0] || {}).id) === k.id && "is-on")}
         onClick=${() => setGrupa(k.id)}>${isPL() ? k.nazwa : k.en}</button>`)}</div>`}
@@ -106,7 +137,15 @@ function AudioMenu({ path, media, start, onAdd, onUploadAdd, wgrajFilm, top }) {
   const muzyka = () => {
     const pod = (kat ? kat.dzwieki : []).filter((d) => d.kat === "muzyka");
     const wlasne = media.filter((m) => m.kind === "audio");
-    return html`<p class="thq-ed-sub">${L("Podkłady (bez praw autorskich, CC0)", "Backing tracks (royalty-free, CC0)")}</p>
+    const sc = sciszanie || {}, wl = sc.wlacz !== false, db = sc.db ?? SCISZANIE.db;
+    return html`${setSciszanie && html`<label class="thq-ed-check"><input type="checkbox" checked=${wl}
+        onChange=${(e) => setSciszanie({ wlacz: e.target.checked })}/> ${L("Ściszaj muzykę pod mową", "Duck music under speech")}</label>
+      ${wl && html`<label>${L("Pod mową ciszej o", "Quieter under speech by")} ${db} dB
+        <input type="range" min=${SCISZANIE.min} max=${SCISZANIE.max} step="1" value=${db}
+          onInput=${(e) => setSciszanie({ db: +e.target.value }, true)} onChange=${onCommit}/></label>`}
+      <p class="thq-ed-note">${L("Muzyka sama cichnie, gdy ktoś mówi (lektor, nagranie, dźwięk klipów), i płynnie wraca w pauzach: w podglądzie i w eksporcie.",
+        "The music dips by itself while someone speaks (voice-over, recording, clip sound) and comes back smoothly in the pauses, in the preview and in the export.")}</p>`}
+      <p class="thq-ed-sub">${L("Podkłady (bez praw autorskich, CC0)", "Backing tracks (royalty-free, CC0)")}</p>
       ${pod.length ? lista(pod.map(bib)) : html`<p class="thq-ed-note">${L("Wczytuję…", "Loading…")}</p>`}
       ${skarbiec && skarbiec.length > 0 && html`<p class="thq-ed-sub">${L("Twoja muzyka i muzyka marek (skarbiec)", "Your music and brand music (vault)")}</p>
         ${lista(skarbiec.map((m) => plik(m, AUDIO_GLOSNOSC_PODKLADU, m.marka)))}`}
@@ -190,3 +229,59 @@ function AudioMenu({ path, media, start, onAdd, onUploadAdd, wgrajFilm, top }) {
     ${tresc()}
   </div>`;
 }
+
+// ------------------------------------------------------------------ ściszanie w podglądzie i rola elementu
+// Poziom klucza źródeł mowy przychodzi z serwera raz na plik (/edit/klucz), a krzywa ściszania liczy się od nowa przy
+// zmianie projektu (sciszanieKrzywa: ten sam kompresor co eksport). Odtwarzacz mnoży głośność muzyki przez
+// sciszanieMnoznik w każdej klatce, więc podgląd brzmi jak eksport.
+const audioKlucze = new Map();         // src → {krok, db} albo "czeka"
+const audioSc = { clips: null, audio: null, db: null, total: -1, w: -1, k: null };
+let audioKluczeWersja = 0;
+function sciszanieMnoznik(P, segs, total, m, t) {
+  const sc = P.sciszanie || {}, d = (x) => Math.max(0, Math.min(x.out - x.in, total - x.start)), db = sc.db ?? SCISZANIE.db;
+  if (sc.wlacz === false || !api.editKlucz) return 1;
+  // krzywa zależy tylko od klipów, audio, siły i poziomów klucza: suwak tekstu czy koloru jej nie przelicza
+  if (audioSc.clips !== P.clips || audioSc.audio !== P.audio || audioSc.db !== db || audioSc.total !== total || audioSc.w !== audioKluczeWersja) {
+    Object.assign(audioSc, { clips: P.clips, audio: P.audio, db, total, w: audioKluczeWersja, k: null });
+    const audio = P.audio || [];
+    if (audio.some((x) => rolaAudio(x, d(x)) === "muzyka")) {
+      const L = segs(), kl = {};
+      const zrodla = [...L.filter((s) => s.c.kind !== "image" && !s.c.muted).map((s) => s.c.src),
+        ...audio.filter((x) => rolaAudio(x, d(x)) === "mowa").map((x) => x.src)];
+      for (const src of new Set(zrodla)) {
+        const v = audioKlucze.get(src);
+        if (v === undefined) {
+          audioKlucze.set(src, "czeka");
+          api.editKlucz(src).then((x) => audioKlucze.set(src, x), () => audioKlucze.set(src, { krok: SCISZANIE.krok, db: [] }))
+            .finally(() => { audioKluczeWersja++; });
+        } else if (v !== "czeka") kl[src] = v;
+      }
+      audioSc.k = sciszanieKrzywa(L, audio, total, kl, db);
+    }
+  }
+  return audioSc.k && rolaAudio(m, d(m)) === "muzyka" ? sciszanieW(audioSc.k, t) : 1;
+}
+
+// Rola elementu w panelu audio: Auto (z nazwy, długości albo VAD przy dodaniu) albo wybór użytkownika (pole `rola`).
+function audioRolaPole(m, d, ustaw) {
+  const auto = rolaAudio({ ...m, rola: undefined }, d), wyb = ROLE_AUDIO.includes(m.rola) ? m.rola : "";
+  const nazwa = (k) => { const r = AUDIO_ROLE.find((x) => x[0] === k); return r ? L(r[1], r[2]) : k; };
+  return html`<label>${L("Rola w miksie", "Role in the mix")}<div class="thq-ed-seg">${AUDIO_ROLE.map(([k]) => html`<button type="button" key=${k || "auto"}
+      class=${cx(wyb === k && "is-on")} onClick=${() => ustaw(k || undefined)}>${k ? nazwa(k) : `${nazwa("")} (${nazwa(auto).toLowerCase()})`}</button>`)}</div></label>
+    <p class="thq-ed-note">${L("Muzyka cichnie pod mową, mowa (lektor, wywiad, nagranie) ją ścisza, efekt gra bez zmian.",
+      "Music dips under speech, speech (voice-over, interview, recording) ducks it, an effect plays unchanged.")}</p>`;
+}
+
+// Długi plik bez podpowiedzi w nazwie (np. wywiad.m4a): mowę od muzyki odróżnia VAD na serwerze (/edit/rola), a wynik
+// trafia do pola `rola` dodanego elementu (zapis z projektem), więc eksport i podgląd ściszają właściwą ścieżkę.
+const audioRoleVad = new Map();        // src|in → obietnica roli (null: bez VAD; błąd sieci nie zostaje w pamięci)
+function audioRolaWykryj(x, d, ustaw) {
+  if (!api.editRola || !rolaNiepewna(x, d)) return;
+  const k = `${x.src}|${x.in}`;
+  if (!audioRoleVad.has(k)) audioRoleVad.set(k, api.editRola(x.src, x.in).then((r) => (r && r.rola) || null, () => { audioRoleVad.delete(k); return null; }));
+  audioRoleVad.get(k).then((rola) => { if (rola) ustaw(rola); });
+}
+// dodany element: wykryta rola trafia do projektu (H.apply z 45-edytor.js), chyba że elementu już nie ma albo użytkownik
+// zdążył wybrać rolę sam: wtedy projekt zostaje ten sam, bez pustego kroku cofania i bez kasowania Ponów
+const audioWykryjRole = (x, apply) => audioRolaWykryj(x, x.out - x.in, (rola) => apply((P) => ((P.audio || []).some((y) => y.id === x.id && !y.rola)
+  ? { ...P, audio: P.audio.map((y) => (y.id === x.id ? { ...y, rola } : y)) } : P)));

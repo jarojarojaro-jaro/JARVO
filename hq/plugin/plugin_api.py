@@ -190,8 +190,10 @@ async def edit_info(path: str):
             except (OSError, ValueError):
                 proj = None
         subs = sorted((x.as_posix() for x in p.parent.glob("*.srt") if x.is_file()), key=lambda x: x.lower())[:30]
+        # zmiany Wideografa bez fragmentów przed i po: te przychodzą dla jednej zmiany z GET /edit/zmiana
         return {"file": _media_entry(p), "media": media, "project": proj, "ffmpeg": bool(t["ffmpeg"]),
-                "stt": bool(t["stt"]), "subs": subs, "project_mtime": mtime}
+                "stt": bool(t["stt"]), "subs": subs, "project_mtime": mtime,
+                "zmiany": [ed.zmiana_na_liste(z) for z in ed.zmiany_wczytaj(p)]}
 
     return await asyncio.to_thread(gather)
 
@@ -819,6 +821,94 @@ async def edit_lektor(request: Request):
     return await asyncio.to_thread(_media_entry, dest)
 
 
+@router.post("/edit/efekt")
+async def edit_efekt(request: Request):
+    """Efekt liczony kodem na CPU (earshot, projekt.py efekt --tylko-plik) → <katalog filmu>/dzwieki/; z opisem pliku
+    wraca szczyt efektu (s od początku), żeby edytor położył go we wskaźniku."""
+    body = await request.json()
+    film = _film(str(body.get("path") or ""))
+    skrypt = _wideo_skrypt("projekt.py")
+    if skrypt is None:
+        raise HTTPException(503, "Brak projekt.py (profil Wideografa nie jest zainstalowany)")
+    rodzaj = str(body.get("rodzaj") or "")
+    if not re.fullmatch(r"[a-z][a-z-]{0,30}", rodzaj):      # nazwa z EFEKTY_KODEM, nigdy opcja projekt.py
+        raise HTTPException(400, "Nieznany rodzaj efektu")
+    try:
+        ziarno = int(body.get("ziarno") or 1) % 1_000_000
+        dl = float(body.get("dlugosc") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Ziarno to liczba całkowita, długość efektu liczba sekund") from None
+    args = [str(skrypt), "efekt", str(film), rodzaj, "--tylko-plik", "--json", "--ziarno", str(ziarno)]
+    if dl > 0:
+        args += ["--dlugosc", f"{dl:g}"]
+    try:
+        code, out, err = await _uruchom(sys.executable, *args, timeout=600)   # pierwszy efekt kompiluje pętle numba
+    except RuntimeError as exc:
+        raise HTTPException(504, f"Efekt: {exc}")
+    if code != 0:
+        raise HTTPException(502, (err.strip().splitlines() or ["Efekt się nie wygenerował"])[-1][:300])
+    e = json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
+    return {**await asyncio.to_thread(_media_entry, Path(e["plik"])), "szczyt": e["szczyt"]}
+
+
+_klucz_cache: dict[tuple, dict] = {}
+_rola_cache: dict[tuple, dict] = {}
+
+
+def _wersja(p: Path, *dodatki) -> tuple:
+    st = p.stat()
+    return (str(p), st.st_mtime_ns, st.st_size, *dodatki)
+
+
+@router.get("/edit/klucz")
+async def edit_klucz(path: str):
+    """Poziom dźwięku pliku w paśmie klucza ściszania co 50 ms (edytor.klucz_cmd): podgląd liczy z niego ściszanie
+    muzyki pod mową tym samym kompresorem co eksport (43-dzwiek.js sciszanieKrzywa). Raz na wersję pliku."""
+    p = _media_path(path)
+    if p is None or ed.media_kind(p) not in ("video", "audio"):
+        raise HTTPException(404, "Plik poza katalogami floty albo to nie film ani dźwięk")
+    key = _wersja(p)
+    if key not in _klucz_cache:
+        t = ed.tools()
+        if not t["ffmpeg"]:
+            raise HTTPException(503, "Brak ffmpeg")
+        try:
+            code, out, _err = await _uruchom(*ed.klucz_cmd(p, t["ffmpeg"]), timeout=900)
+        except RuntimeError as exc:
+            raise HTTPException(504, f"Poziom dźwięku: {exc}") from None
+        if code != 0:            # plik bez dźwięku (w podglądzie nic nie ścisza, jak w eksporcie) albo błąd ffmpeg:
+            return {"krok": ed.KLUCZ_KROK, "db": []}      # bez pamięci, następne pytanie liczy od nowa
+        if len(_klucz_cache) > 64:
+            _klucz_cache.clear()
+        _klucz_cache[key] = {"krok": ed.KLUCZ_KROK, "db": ed.klucz_z_wyjscia(out.decode("utf-8", "replace"))}
+    return _klucz_cache[key]
+
+
+@router.get("/edit/rola")
+async def edit_rola(path: str, od: float = 0.0):
+    """Mowa czy muzyka w długim pliku bez podpowiedzi w nazwie: Silero VAD (jarvo-stt --mowa, bez rozpoznawania
+    słów) na ROLA_VAD_S s od chwili `od`; edytor zapisuje wynik w polu `rola` elementu. Bez jarvo-stt rola = None."""
+    p = _media_path(path)
+    if p is None or ed.media_kind(p) not in ("video", "audio"):
+        raise HTTPException(404, "Plik poza katalogami floty albo to nie film ani dźwięk")
+    t = ed.tools()
+    if not t["stt"]:
+        return {"rola": None}
+    key = _wersja(p, round(max(0.0, od), 1))
+    if key not in _rola_cache:
+        try:
+            code, out, _err = await _uruchom(*ed.vad_cmd(p, max(0.0, od), t["stt"]), timeout=300)
+            wynik = json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1]) if code == 0 else None
+        except (RuntimeError, OSError, ValueError, IndexError):
+            wynik = None
+        if not isinstance(wynik, dict):
+            return {"rola": None}
+        if len(_rola_cache) > 256:
+            _rola_cache.clear()
+        _rola_cache[key] = {"rola": ed.rola_z_vad(wynik), "czesc": wynik.get("czesc")}
+    return _rola_cache[key]
+
+
 @router.post("/edit/nagranie")
 async def edit_nagranie(request: Request):
     """Nagranie z mikrofonu (MediaRecorder: webm/opus albo mp4) → AAC w <katalog filmu>/lektor/nagranie-<czas>.m4a."""
@@ -866,10 +956,65 @@ async def edit_save(request: Request):
     base = body.get("base")
     if base is not None and not body.get("force") and target.is_file() and target.stat().st_mtime > float(base) + 1e-3:
         raise HTTPException(409, "Projekt zmienił się poza edytorem")
-    tmp = target.with_name(f".{target.name}.part")
-    tmp.write_text(raw, encoding="utf-8", newline="\n")     # projekt czyta też Wideograf (projekt.py)
-    tmp.replace(target)
+    ed.zapisz_atomowo(target, raw)     # projekt czyta i pisze też Wideograf (projekt.py) i recenzja (Odrzuć)
     return {"ok": True, "path": target.as_posix(), "ts": time.time(), "mtime": target.stat().st_mtime}
+
+
+_wiedza_lock = threading.Lock()
+
+
+def _regula_skarbca(tresc: str, zrodlo: str) -> tuple[str, int] | None:
+    """Reguła z recenzji jako orzeczenie Wideografa w skarbcu (docs/WIEDZA.md §1 p. 8: formularz w HQ): ma je w prompcie
+    każdej sesji, więc działa we wszystkich filmach; ta sama reguła drugi raz = licznik (wiedza.dodaj_orzeczenie_raz).
+    Biblioteka skarbca jak w zakładce Wiedza (moduł `jarvo_wiedza_lib`, wtyczka jarvo-wiedza obok); brak = None."""
+    with _wiedza_lock:          # dwie decyzje naraz nie widzą modułu w połowie ładowania
+        lib = sys.modules.get("jarvo_wiedza_lib")
+        if lib is None:
+            plik = next((x for x in (_HERE.parents[1] / "jarvo-wiedza" / "wiedza.py", _HERE.parents[1] / "wiedza" / "wiedza.py")
+                         if x.is_file()), None)
+            if plik is None:
+                return None
+            spec = importlib.util.spec_from_file_location("jarvo_wiedza_lib", plik)
+            lib = importlib.util.module_from_spec(spec)
+            sys.modules["jarvo_wiedza_lib"] = lib
+            try:
+                spec.loader.exec_module(lib)
+            except Exception as exc:    # moduł w połowie nie zostaje; decyzja i reguła przy filmie zostają (OSError)
+                sys.modules.pop("jarvo_wiedza_lib", None)
+                raise OSError(f"biblioteka skarbca: {exc}") from exc
+    sk = lib.Skarbiec(os.environ.get("JARVO_KNOWLEDGE_DIR") or core.JARVO_DIR / "knowledge",
+                      os.environ.get("JARVO_STATE_DIR") or core.JARVO_DIR / "state")
+    return lib.dodaj_orzeczenie_raz(sk, "jarvo-wideo", tresc, zrodlo)
+
+
+@router.post("/edit/zmiana")
+async def edit_zmiana(request: Request):
+    """Recenzja zmiany Wideografa (edytor.recenzja_decyzja): zostaw, popraw z notatką albo odrzuć (cofa ją w projekcie);
+    reguła z odrzucenia i poprawki idzie też do orzeczeń Wideografa w skarbcu."""
+    body = await request.json()
+    p = _film(str(body.get("path") or ""))
+    try:
+        r = await asyncio.to_thread(ed.recenzja_decyzja, p, str(body.get("id") or ""), str(body.get("decyzja") or ""),
+                                    str(body.get("notatka") or ""), _regula_skarbca)
+    except (ed.ProjectError, OSError, ValueError) as e:
+        raise HTTPException(400, str(e)) from e
+    if (r.get("regula") or {}).get("blad"):
+        _log_hq(f"jarvo-hq: recenzja: reguła bez skarbca ({r['regula']['blad'][:120]})")
+    pp = ed.project_path(p)
+    return {**r, "zmiana": ed.zmiana_na_liste(r["zmiana"]), "zmiany": [ed.zmiana_na_liste(z) for z in r["zmiany"]],
+            "project_mtime": pp.stat().st_mtime if pp.is_file() else 0.0}
+
+
+@router.get("/edit/zmiana")
+async def edit_zmiana_stany(path: str, id: str):
+    """Fragmenty przed i po jednej zmiany Wideografa (podgląd Przed/Po; lista w /edit/info jest bez nich)."""
+    p = _media_path(path)
+    if p is None or ed.media_kind(p) != "video":
+        raise HTTPException(404, "Film poza katalogami floty")
+    stany = await asyncio.to_thread(ed.zmiana_stany, p, id)
+    if stany is None:
+        raise HTTPException(404, f"Nie ma zmiany {id}")
+    return stany
 
 
 _stamp_cache: dict[str, tuple[float, str | None]] = {}
@@ -976,6 +1121,27 @@ async def edit_srt(path: str):
     return {"captions": ed.parse_srt(p.read_text(encoding="utf-8", errors="replace"))}
 
 
+@router.post("/edit/napisy")
+async def edit_napisy(request: Request):
+    """Słowa osi [[start, end, tekst]] → napisy wg zasad Netflix (ed.lines_from_words, to samo co SRT Wideografa):
+    `fps`, `ciecia` (granice klipów na osi), `pion` = linie po NAPIS_ZNAKI_PION znaków, `karaoke` = jedna linia."""
+    body = await request.json()
+    words, ciecia = body.get("words") or [], body.get("ciecia") or []
+    if not isinstance(words, list) or len(words) > 50000 or not isinstance(ciecia, list) or len(ciecia) > 10000:
+        raise HTTPException(400, "Za dużo słów albo cięć albo zły format")
+    try:
+        fps = float(body.get("fps") or 30)
+        if not 1 <= fps <= 240:
+            raise ValueError(f"fps {fps:g}")
+        # film 2 h to ok. 1 s liczenia: w wątku, pętla zdarzeń panelu nie staje
+        lines = await asyncio.to_thread(ed.lines_from_words, [[float(w[0]), float(w[1]), str(w[2])] for w in words],
+                                        max_chars=ed.NAPIS_ZNAKI_PION if body.get("pion") else ed.NAPIS_ZNAKI,
+                                        max_lines=1 if body.get("karaoke") else 2, fps=fps, ciecia=[float(c) for c in ciecia])
+    except (TypeError, ValueError, IndexError, OverflowError) as e:
+        raise HTTPException(400, f"Zły format słów: {e}") from e
+    return {"captions": lines}
+
+
 async def _uruchom(*args: str, timeout: float = 3600) -> tuple[int, bytes, str]:
     """Program (ffmpeg, jarvo-stt, film.py, kolor.py) w wątku (przenosne.uruchom: także na Windows) → (kod, stdout,
     stderr). Na Windows program dostaje zaraz po starcie własny Job Object (edytor.przypnij_drzewo): limit czasu
@@ -1006,8 +1172,9 @@ async def _proc(*args: str, timeout: float = 3600) -> tuple[int, str]:
 
 
 async def _run_speech(job: dict, src: Path) -> None:
-    """Cisze (ffmpeg silencedetect, dokładne) + słowa (jarvo-stt, jeśli jest) → <źródło>.mowa.json obok pliku:
-    granice słów dociągnięte do ciszy, plan cięcia i krawędzie słów (edytor.speech_data, to samo co ciecie.py)."""
+    """Cisze (ffmpeg silencedetect, dokładne) + słowa (jarvo-stt, jeśli jest; w polskiej mowie czasy wyrównane CTC)
+    → <źródło>.mowa.json obok pliku: granice słów dociągnięte do ciszy, plan cięcia i krawędzie słów
+    (edytor.speech_data, to samo co ciecie.py)."""
     t = ed.tools()
     tmp = core.JARVO_DIR / "state" / "edytor" / f"mowa-{job['id']}.json"
     tmp.parent.mkdir(parents=True, exist_ok=True)
@@ -1020,11 +1187,11 @@ async def _run_speech(job: dict, src: Path) -> None:
         job["progress"] = 0.2
         words = []
         if t["stt"]:
-            code, err = await _proc(t["stt"], str(src), "--json", str(tmp))
+            code, err = await _proc(t["stt"], str(src), "--json", str(tmp), "--wyrownaj")
             if code != 0 or not tmp.is_file():
                 raise RuntimeError((err.strip().splitlines() or [f"jarvo-stt: kod {code}"])[-1][:300])
             words = json.loads(tmp.read_text(encoding="utf-8")).get("words") or []
-        data = ed.speech_data(words, [], info.get("duration"), cisze)
+        data = ed.speech_data(words, [], info.get("duration"), cisze, fps=info.get("fps") or 24.0)
         ed.speech_path(src).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         if data["lines"]:   # napisy także jako .srt: widzi je agent i inne narzędzia
             ed.auto_srt_path(src).write_text(ed.to_srt(data["lines"]), encoding="utf-8", newline="\n")
@@ -1357,6 +1524,47 @@ async def edit_cancel(jid: str):
         if proc is not None:                     # Windows: całe zadanie (TerminateJobObject), poza nim kill()
             ed.zabij_drzewo(proc)
     return _job_view(job)
+
+
+# ------------------------------------------------------------------ edytor: przekazanie do programów montażowych
+# Projekt → FCPXML, OTIO, SRT, VTT albo rozdziały YouTube obok filmu, albo folder przekazania <film>-nle/ z notatką,
+# co nie przechodzi 1:1 (eksport_nle.py, ten sam co `projekt.py eksport-nle` Wideografa).
+nle = _load("jarvo_hq_eksport_nle", "eksport_nle.py")
+
+
+@router.post("/edit/nle")
+async def edit_nle(request: Request):
+    """{path, format: fcpxml|otio|srt|vtt|rozdzialy|folder, project?, kopie?}: bez `project` bierze zapisany projekt;
+    odpowiedź: ścieżka pliku albo folderu, `braki` (co nie przechodzi 1:1), przy rozdziałach i folderze ich tekst."""
+    body = await request.json()
+    film = _film(str(body.get("path") or ""))
+    fmt = str(body.get("format") or "")
+    if fmt not in (*nle.FORMATY, "folder"):
+        raise HTTPException(400, f"Format: {', '.join(nle.FORMATY)} albo folder")
+
+    def zrob() -> dict:
+        proj = body.get("project")
+        if proj is None:
+            try:
+                proj = json.loads(ed.project_path(film).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raise HTTPException(404, "Film nie ma zapisanego projektu edytora")
+        o = nle.os_nle(proj, _media_path, info=_probe, nazwa=film.stem)
+        out = {"braki": o["braki"]}
+        if fmt == "folder":              # `pliki`: do pobrania, względem folderu (bez kopii mediów)
+            cel = film.with_name(f"{film.stem}-nle")
+            out["pliki"] = nle.folder_przekazania(o, cel, kopie=bool(body.get("kopie")))
+        else:
+            cel = nle.zapisz(o, fmt, film.with_name(film.stem + nle.OBOK_FILMU[fmt]))
+        out["path"] = cel.as_posix()
+        if fmt in ("rozdzialy", "folder"):
+            out.update(rozdzialy=nle.rozdzialy_tekst(o), ostrzezenie=nle.ostrzezenie_rozdzialow(o))
+        return out
+
+    try:
+        return await asyncio.to_thread(zrob)
+    except ed.ProjectError as exc:
+        raise HTTPException(400, str(exc))
 
 
 # ------------------------------------------------------------------ edytor: „Edytuj ujęcie” filmu z kodu
@@ -2197,6 +2405,20 @@ async def health():
             report["agents"][a["name"]] = entry
     report.update(await _zdrowie_rozmow())
     return report
+
+
+profil = _load("jarvo_hq_profil", "profil.py")
+
+
+_profil_lock = asyncio.Lock()
+
+
+@router.get("/diag/profil")
+async def diag_profil(sekundy: float = 10.0):
+    """Gdzie panel spędza czas procesora (profil.py): stosy wątków ważone czasem CPU, bez py-spy i ptrace. Pomiary
+    po kolei: równoległe zajmowałyby wątki puli panelu do minuty i liczyłyby siebie nawzajem."""
+    async with _profil_lock:
+        return await asyncio.to_thread(profil.probkuj, min(max(sekundy, 1.0), 60.0))
 
 
 # ----------------------------------------------------------------------------- aktualizacje

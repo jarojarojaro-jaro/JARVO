@@ -84,6 +84,14 @@ Object.assign(api, {
     const res = await rawFetch(`${API_ROOT}/edit/lektor`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, text, glos, tempo }) });
     return res.json();
   },
+  // poziom klucza ściszania co 50 ms (podgląd muzyki pod mową) i rola długiego pliku bez podpowiedzi w nazwie (VAD)
+  editKlucz: (src) => jsonFetch(`${API_ROOT}/edit/klucz?path=${encodeURIComponent(src)}`),
+  editRola: (src, od) => jsonFetch(`${API_ROOT}/edit/rola?path=${encodeURIComponent(src)}&od=${encodeURIComponent(od || 0)}`),
+  // efekt liczony kodem na CPU (earshot, projekt.py efekt): opis pliku w dzwieki/ i szczyt efektu (s od początku)
+  async editEfekt(path, rodzaj, dlugosc, ziarno) {
+    const res = await rawFetch(`${API_ROOT}/edit/efekt`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, rodzaj, dlugosc, ziarno }) });
+    return res.json();
+  },
   async editNagranie(path, blob) {
     const res = await rawFetch(`${API_ROOT}/edit/nagranie`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Film-Path": encodeURIComponent(path) }, body: blob });
     return res.json();
@@ -96,11 +104,30 @@ Object.assign(api, {
     return res.json();
   },
   editStamp: (path) => jsonFetch(`${API_ROOT}/edit/stamp?path=${encodeURIComponent(path)}`),
+  // fragmenty przed i po jednej zmiany Wideografa (podgląd Przed/Po): /edit/info daje listę zmian bez nich
+  editZmianaStany: (path, id) => jsonFetch(`${API_ROOT}/edit/zmiana?path=${encodeURIComponent(path)}&id=${encodeURIComponent(id)}`),
+  // recenzja zmiany Wideografa: zostaw / popraw / odrzuc (edytor.recenzja_decyzja)
+  async editZmiana(path, id, decyzja, notatka) {
+    const res = await rawFetch(`${API_ROOT}/edit/zmiana`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, id, decyzja, notatka: notatka || "" }) });
+    return res.json();
+  },
   async editExport(path, project, texts, karaoke, typo) {
     const res = await rawFetch(`${API_ROOT}/edit/export`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, project, texts, karaoke: karaoke || {}, typo: typo || {} }) });
     return res.json();
   },
+  // przekazanie do programów montażowych (47-nle.js): plik obok filmu albo folder <film>-nle/; błąd niesie kod odpowiedzi
+  async editNle(path, project, format, kopie) {
+    const res = await fetch(`${basePath()}${API_ROOT}/edit/nle`, { method: "POST", credentials: "include",
+      headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ path, project, format, kopie: !!kopie }) });
+    if (!res.ok) {
+      let m = `HTTP ${res.status}`;
+      try { m = (await res.json()).detail || m; } catch (_) { /* nie-JSON */ }
+      throw Object.assign(new Error(m), { status: res.status });
+    }
+    return res.json();
+  },
   editSrt: (path) => jsonFetch(`${API_ROOT}/edit/srt?path=${encodeURIComponent(path)}`),
+  editNapisy: (words, fps, ciecia, pion, karaoke) => jsonFetch(`${API_ROOT}/edit/napisy`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ words, fps, ciecia, pion: !!pion, karaoke: !!karaoke }) }),
   editSpeechGet: (src) => jsonFetch(`${API_ROOT}/edit/speech?src=${encodeURIComponent(src)}`),
   editSpeech: (src, force) => jsonFetch(`${API_ROOT}/edit/speech`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src, force: !!force }) }),
   editProxy: (src) => jsonFetch(`${API_ROOT}/edit/proxy`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src }) }),

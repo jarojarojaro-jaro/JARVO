@@ -123,7 +123,7 @@ Poza skarbcem: indeks wyszukiwarki `state/wiedza.db` (SQLite FTS5, odtwarzalny z
 |---|---|---|
 | `zrodla/` | haki wtyczki (rozmowy, karty), Ty (pliki), wdrożenie (docs repo, pliki profili, materiały skilli, spis źródeł) | koniec sesji, zamknięcie karty, „zapisz to w wiedzy”, deploy |
 | `skrzynka/` | każdy agent (`wiedza_zapisz`), haki (koniec sesji, kompresja, karta, pamięć) | na bieżąco, bez modelu albo z głównym modelem (wyciągi) |
-| `orzeczenia/` | agent na Twoje słowo (`wiedza_orzeczenie`), formularz w HQ | gdy poprawiasz agenta |
+| `orzeczenia/` | agent na Twoje słowo (`wiedza_orzeczenie`), formularz w HQ, recenzja w edytorze filmów HQ (Odrzuć, Popraw: orzeczenie Wideografa, ta sama reguła drugi raz = licznik „(×N)” w jej linii, `dodaj_orzeczenie_raz`) | gdy poprawiasz agenta |
 | notatki, `LOG.md`, ręczne części hubów | **tylko kompilacja** (`jarvo-wiedza`, główny model) i `zasiej` (0 tokenów) | noc / próg szkiców / ręcznie |
 | `fleet/skille/` (węzły skilli) | tylko `zasiej` z `build/wiedza/fleet.json` (0 tokenów) | każde wdrożenie |
 | `brands/`, `inspiracje/` (własne formaty) | skille skryptami: `brand-z-url` (Web, Studio), `inspiracje-stron` (Web: `brand_extract.sh --kit`, `screenshots.cjs`, karta strony) | „naucz się marki”; branża słabo pokryta w katalogu Inspo |

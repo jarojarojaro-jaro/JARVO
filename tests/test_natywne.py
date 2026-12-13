@@ -419,8 +419,8 @@ def test_tar_na_windows_twarde_dowiazanie_to_ten_sam_plik(tmp_path):
 
 
 def test_usun_i_zmien_nazwe_po_rozpakowaniu(serwer, tmp_path):
-    """platform-tools bez sqlite3 3.50.6 (błąd WAL-reset) i innych zbędnych programów, ExifTool jako exiftool.exe.
-    Brak pliku z manifestu albo ścieżka poza katalog = błąd, a połowa narzędzia nie zostaje."""
+    """platform-tools bez sqlite3 (CLI sqlite3 nie dostarczamy, B07) i innych zbędnych programów, ExifTool jako
+    exiftool.exe. Brak pliku z manifestu albo ścieżka poza katalog = błąd, a połowa narzędzia nie zostaje."""
     www, adres = serwer
     bufor = io.BytesIO()
     with zipfile.ZipFile(bufor, "w") as zf:
@@ -448,7 +448,7 @@ def test_usun_i_zmien_nazwe_po_rozpakowaniu(serwer, tmp_path):
 
 def test_manifest_waliduje_nowe_pola(tmp_path):
     """nazwa_pliku, env, usun, zmien_nazwe (natywne.py) i wpis platform-tools (źródło jako paczka zip w spisie):
-    adb i fastboot zostają, sqlite3 3.50.6 z błędem WAL-reset znika."""
+    adb i fastboot zostają, sqlite3 znika."""
     dobry = {"url": "https://example.com/pt.zip", "sha256": "a" * 64, "rozmiar": 1, "format": "zip"}
     narz = {"pt": {"zrodlo": "uv", "wersja": "1", "licencja": "MIT", "rola": "x",
                    "pliki": {p: dict(dobry) for p in natywne.PLATFORMY}}}

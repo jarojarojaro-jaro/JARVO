@@ -12,10 +12,10 @@ const assert = require("assert");
 const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
   "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "42-reaktor.js",
-  "64-raporty.js", "65-os-floty.js", "66-aplikacje.js", "47-ciecie.js"];
+  "64-raporty.js", "65-os-floty.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo });";
+const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -806,16 +806,24 @@ test("Md: budżet czasu (≤ 50 ms na 100 KB, z zapasem na wolną maszynę CI) i
     "```" + "a".repeat(100000) + "`", ">".repeat(100000), "- ".repeat(50000), ("  ".repeat(10) + "- a\n").repeat(5000),
     "|".repeat(3000) + "\n" + "|-".repeat(1500) + "\n", "_a".repeat(50000), "~~a ".repeat(25000), "[a](".repeat(25000),
     "https://a.pl/".repeat(8000), "1. a\n".repeat(20000), "> - > - > - > - a\n".repeat(5000), "![](".repeat(25000), "<".repeat(100000)];
-  for (const w of wejscia) {
-    // najlepszy z 3 przebiegów: pierwszy niesie kompilację JIT tej ścieżki parsera, a runner CI bywa zajęty
-    // (2.12 Windows: 284 ms za pierwszym razem, lokalnie 69 ms → 36 ms); kwadratowy parser i tak przebije budżet
+  // najlepszy z kilku przebiegów: pierwszy niesie kompilację JIT tej ścieżki parsera
+  const najlepszy = (s, razy) => {
     let ms = Infinity;
-    for (let p = 0; p < 3 && ms >= 250; p++) {
-      const t0 = Date.now();
-      Md.parsuj(w);
-      ms = Math.min(ms, Date.now() - t0);
+    for (let p = 0; p < razy; p++) {
+      const t0 = process.hrtime.bigint();
+      Md.parsuj(s);
+      ms = Math.min(ms, Number(process.hrtime.bigint() - t0) / 1e6);
     }
-    assert.ok(ms < 250, `${JSON.stringify(w.slice(0, 12))}…: ${ms} ms`);
+    return ms;
+  };
+  for (const w of wejscia) {
+    let ms = najlepszy(w, 3);
+    if (ms < 250) continue;
+    // zajęta maszyna (runner CI, serwer pod obciążeniem: 13.12 do 465 ms przy 36 ms na wolnej): o kwadratowym parserze
+    // mówi wzrost czasu z rozmiarem, nie sam czas; 4× dłuższe wejście liniowo to ok. 4× dłużej, kwadratowo 16×
+    const cwierc = najlepszy(w.slice(0, w.length >> 2), 5);
+    ms = Math.min(ms, najlepszy(w, 3));
+    assert.ok(ms < Math.max(250, 8 * cwierc), `${JSON.stringify(w.slice(0, 12))}…: ${ms.toFixed(1)} ms (¼ wejścia: ${cwierc.toFixed(1)} ms)`);
   }
   const duzy = "a".repeat(Md.MAKS + 10);
   eq(MD(duzy).map((x) => x.t), ["surowy"]);
@@ -2472,6 +2480,62 @@ test("aplikacje: wczytanie z wyprzedzeniem raz na wersję strony, strona tylko g
     eq(zapytania, [["manifest", "wyprzedz"], ["stan", "wyprzedz"]]);
     eq(M.sklep.stan().apl_ramki, { wyprzedz: "s2" });     // nowa wersja: gniazdo podmieni ramkę w ukryciu
   })());
+});
+
+// ------------------------------------------------------------------------------------------------ edytor: recenzja zmian agenta
+test("recenzja zmian agenta: Przed cofa tylko tę zmianę, kolejka i kropki na pasku", () => {
+  // projekt po dwóch zmianach Wideografa: z1 przyciął klip c2 i dodał napis t1, później z2 dodał klip c3 na końcu
+  const zm1 = { id: "z1", op: "kadr", powod: "twarz w kadrze", od: 4, do: 6, status: "czeka", kiedy: 1,
+    przed: { clips: { el: { c2: { id: "c2", in: 0, out: 5 } }, ids: ["c1", "c2"] }, texts: { el: { t1: null }, ids: [] }, typo: { brak: true } },
+    po: { clips: { el: { c2: { id: "c2", in: 0, out: 2 } }, ids: ["c1", "c2"] }, texts: { el: { t1: { id: "t1", start: 4, end: 5 } }, ids: ["t1"] },
+      typo: { v: { motyw: "kino" } } } };
+  const P = { canvas: { w: 1080, h: 1920, fps: 30 }, typo: { motyw: "kino" }, notes: [{ id: "n1", t: 1 }],
+    clips: [{ id: "c1", in: 0, out: 4 }, { id: "c2", in: 0, out: 2 }, { id: "c3", in: 0, out: 3 }], texts: [{ id: "t1", start: 4, end: 5 }] };
+  const przed = M.zmianaStan(P, zm1.przed);
+  eq(przed.clips, [{ id: "c1", in: 0, out: 4 }, { id: "c2", in: 0, out: 5 }, { id: "c3", in: 0, out: 3 }]);   // c3 z późniejszej zmiany zostaje
+  eq(przed.texts, []);
+  assert.ok(!("typo" in przed));
+  eq(przed.notes, P.notes);
+  eq(P.clips[1], { id: "c2", in: 0, out: 2 });                                     // projekt edytora nietknięty
+  eq(M.zmianaStan(przed, zm1.po).clips, P.clips);                                 // Po po Przed: ten sam projekt
+  // usunięty klip wraca na swoje miejsce między sąsiadami, nawet gdy przybyły nowe elementy
+  const usun = { clips: { el: { b: { id: "b" } }, ids: ["a", "b", "c"] } };
+  eq(M.zmianaStan({ clips: [{ id: "a" }, { id: "x" }, { id: "c" }] }, usun).clips, [{ id: "a" }, { id: "b" }, { id: "x" }, { id: "c" }]);
+  // typografia (typografia.py): bloki po id w „typo.bloki”, reszta planu wartością; inne bloki i klucze zostają
+  const T0 = { typo: { motyw: "neon", odstep: "tusz", bloki: [{ id: "b1", uklad: "skos" }, { id: "b2", rot: 12 }] } };
+  eq(M.zmianaStan(T0, { "typo.bloki": { el: { b1: { id: "b1", uklad: "kolumna" } }, ids: ["b1", "b2"] }, "typo.motyw": { v: "kino" } }).typo,
+    { motyw: "kino", odstep: "tusz", bloki: [{ id: "b1", uklad: "kolumna" }, { id: "b2", rot: 12 }] });
+  eq(T0.typo.bloki[0], { id: "b1", uklad: "skos" });                              // plan edytora nietknięty
+  const zm2 = { id: "z2", op: "dodaj-klip", powod: "", od: 7, do: 10, status: "czeka", kiedy: 2 };
+  const zm0 = { id: "z0", op: "tnij", powod: "", od: 4, do: 4, status: "zostawiona", kiedy: 0 };
+  eq(M.doRecenzji([zm2, zm0, zm1]).map((z) => z.id), ["z1", "z2"]);
+  assert.strictEqual(M.zmianaSasiad([zm1, zm2, zm0], "z2", 1), "z1");            // w kółko
+  assert.strictEqual(M.zmianaSasiad([zm1, zm2], null, -1), "z2");
+  assert.strictEqual(M.zmianaSasiad([zm0], "z0", 1), null);
+  // kropki: początek zmiany w % filmu, zakres do podświetlenia, bliskie kropki wiersz niżej, za końcem filmu na końcu paska
+  eq(M.kropkiZmian([zm1, zm0, zm2, { id: "z9", od: 30, do: 31 }], 10), [
+    { id: "z1", x: 40, l: 40, w: 20, rzad: 0, status: "czeka" }, { id: "z0", x: 40, l: 40, w: 0, rzad: 1, status: "zostawiona" },
+    { id: "z2", x: 70, l: 70, w: 30, rzad: 0, status: "czeka" }, { id: "z9", x: 100, l: 100, w: 0, rzad: 0, status: "czeka" }]);
+  const tlum = M.kropkiZmian([0, 1, 2, 3].map((i) => ({ id: `t${i}`, od: i * 0.01, do: 1 })), 10);
+  eq(tlum.map((k) => k.rzad), [0, 1, 2, 0]);                                     // najwyżej 3 wiersze
+  assert.ok(M.recenzjaNotatka(zm1, " jaśniej ").startsWith("Popraw zmianę [z1] kadr: „twarz w kadrze”. jaśniej"));
+});
+
+// ------------------------------------------------------------------------------------------------ edytor: przekazanie do programu montażowego
+test("do programu montażowego: pliki do pobrania z folderu, ich nazwy i komunikat po kodzie odpowiedzi", () => {
+  eq(M.nlePliki({ path: "/d/film.fcpxml", braki: [] }), ["/d/film.fcpxml"]);
+  eq(M.nlePliki({ path: "/d/film-nle/", pliki: ["film.otio", "lut/kolor-1.cube"] }), ["/d/film-nle/film.otio", "/d/film-nle/lut/kolor-1.cube"]);
+  eq(M.nlePliki({ path: "/d/film-nle", pliki: [] }), []);                        // pusty folder: nic do pobrania, nie sam folder
+  eq(M.nlePliki(null), []);
+  eq(M.nleEtykieta("/d/film-nle/film.rozdzialy.txt")[0], "Rozdziały YouTube");     // nie „Notatka” ani surowa nazwa
+  eq(M.nleEtykieta("/d/film.edytor.srt")[0], "Napisy SRT");                         // obok filmu: <film>.edytor.srt
+  eq(M.nleEtykieta("/d/film-nle/NOTATKA.txt")[0], "Notatka: co nie przechodzi 1:1");
+  eq(M.nleEtykieta("lut/kolor-2.cube")[1], "Colour LUT kolor-2.cube");
+  assert.ok(M.nleBlad(423, "Agent jeszcze pracuje")[0].includes("po zakończeniu zadania"));
+  eq(M.nleBlad(400, "Oś czasu jest pusta: dodaj co najmniej jeden klip.")[0],
+    "Projekt nie przejdzie do programu montażowego: Oś czasu jest pusta: dodaj co najmniej jeden klip.");
+  assert.ok(M.nleBlad(404, "Film poza katalogami floty")[0].includes("(Film poza katalogami floty)"));
+  eq(M.nleBlad(500, ""), ["Nie udało się przygotować plików.", "Could not prepare the files."]);
 });
 
 // ------------------------------------------------------------------------------------------------ edytor: cięcie tekstem

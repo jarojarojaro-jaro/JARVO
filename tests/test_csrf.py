@@ -233,7 +233,16 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         "/aplikacje/{agent}/most/stan",
         # model na tym komputerze (trasy_aplikacji.py / lokalne.py): wykrywanie serwerów na 127.0.0.1, plan doboru
         # modelu do sprzętu z bieżącym stanem instalacji w pamięci procesu i odczyt listy plików repo HF, bez zapisu
-        "/app/lokalne", "/app/lokalne/plan", "/app/lokalne/hf"}
+        "/app/lokalne", "/app/lokalne/plan", "/app/lokalne/hf",
+        # ściszanie w podglądzie edytora (plugin_api.py): ffmpeg czyta plik, poziom klucza w pamięci procesu
+        "/edit/klucz",
+        # rola elementu audio: jarvo-stt --mowa czyta plik (Silero VAD, wynik na stdout), wynik w pamięci procesu;
+        # najwyżej pobiera model VAD do katalogu modeli przy pierwszym użyciu
+        "/edit/rola",
+        # profil CPU panelu (profil.py): sys._current_frames() i /proc/self/task/*/schedstat, wynik tylko w odpowiedzi
+        "/diag/profil",
+        # fragmenty przed i po jednej zmiany Wideografa: odczyt <film>.zmiany.json (zapis decyzji to POST /edit/zmiana)
+        "/edit/zmiana"}
     zapis = {t.path for t in _trasy(api.router) if "POST" in t.methods}
     assert "/anim/info" in zapis
 

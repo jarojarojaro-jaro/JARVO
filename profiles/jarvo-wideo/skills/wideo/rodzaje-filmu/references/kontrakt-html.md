@@ -121,6 +121,9 @@ Wiedza o GSAP: `gsap-timeline` (osie, etykiety), `gsap-plugins` (SplitText, Morp
   ω 12,2, ζ 0,73 (przyjazna), **skoczna** ω 14,8, ζ 0,40 (rzadko). Krzywe: `bezier(0.16, 1, 0.3, 1)` (szybko, potem
   osiada: slajdy, plansze), `bezier(0.65, 0, 0.35, 1)` (kamera, przemiany). Licznik „0 → 12 480”: 1,2–1,8 s tą
   pierwszą krzywą, cyfry o stałej szerokości (`font-variant-numeric: tabular-nums`), wyrównane do prawej.
+- **Grafika do mowy i kamera po płótnie:** czas elementu względem słowa (wyprzedzenie 6 klatek, razem ze słowem,
+  czekanie na odsłonięcie), kamera po świecie na jednym płótnie z reflektorem na bohaterze, zoom na ekran i belka
+  z nazwiskiem mają wzory w `przepisy-montazu/references/wzory-ruchu.md`.
 
 ## Pułapki renderu
 - `will-change` na czymś, co skaluje kamera → rozmyty tekst; nie używaj. `z-index` na każdej warstwie.

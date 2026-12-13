@@ -55,13 +55,15 @@ def test_slowa_z_pliku_trzy_formaty(tmp_path):
         pr.slowa_z_pliku(c)
 
 
-def test_napisy_ze_slow_jak_wypalane_karaoke_po_trzy():
+def test_napisy_ze_slow_jak_wypalane_zdanie_na_napis():
     slowa = [[0.0, 0.3, "Każdy", False], [0.3, 0.6, "worek", False], [0.6, 0.9, "naszej", False], [0.9, 1.3, "mąki.", False],
              [2.0, 2.4, "Orkisz", False], [2.4, 2.8, "to", False], [2.8, 3.3, "zboże.", False]]
-    linie = pr.linie_napisow(None, slowa, pion_=False, karaoke=True)
-    assert [ln["text"] for ln in linie] == ["Każdy worek naszej mąki.", "Orkisz to zboże."]   # samotne słowo zdania dołącza
+    linie = pr.linie_napisow(None, slowa, pion_=False, karaoke=True, fps=25)
+    assert [ln["text"] for ln in linie] == ["Każdy worek naszej mąki.", "Orkisz to zboże."]   # zdanie = napis
     assert linie[0]["words"] == [[0.0, 0.3, "Każdy"], [0.3, 0.6, "worek"], [0.6, 0.9, "naszej"], [0.9, 1.3, "mąki."]]
-    assert linie[1]["start"] == 2.0 and linie[1]["end"] == 3.3
+    assert linie[1]["start"] == 2.0 and linie[1]["end"] == 3.32                              # siatka klatek 25 fps
+    pion = pr.linie_napisow(None, slowa, pion_=True, karaoke=True, fps=25, ciecia=[0.6])
+    assert [ln["text"] for ln in pion][:2] == ["Każdy worek", "naszej mąki."]                # cięcie ujęcia kończy napis
 
 
 def test_napisy_z_srt_ze_slowami_do_karaoke(tmp_path):
@@ -203,11 +205,11 @@ def test_z_kodu_z_planu_muzyki_slowa_od_lektora(tmp_path, czesci):
     assert p["zKodu"]["zrodla"]["efekty"] == str(kat / "efekty.wav")                      # ścieżka względna od planu
     assert p["zKodu"]["zrodla"]["muzyka"] == str(czesci / "music.wav")                    # jawne --muzyka wygrywa
     (cap,) = p["texts"]
-    assert (cap["start"], cap["end"]) == (1.5, 2.4)                    # słowa przesunięte o chwilę lektora z planu
+    assert (cap["start"], cap["end"]) == (1.5, 2.417)                  # słowa przesunięte o chwilę lektora z planu
     assert pr.main(["z-kodu", str(film), "--obraz", str(czesci / "obraz24.mp4"), "--glos", f"{czesci / 'voice.wav'}@2",
                     "--slowa", f"{slowa}@0"]) == 0                     # własne @od słów wygrywa z głosem
     (cap,) = json.loads(ed.project_path(film).read_text(encoding="utf-8"))["texts"]
-    assert (cap["start"], cap["end"]) == (1.0, 1.9)
+    assert (cap["start"], cap["end"]) == (1.0, 1.917)                  # koniec na klatce 24 kl./s, nie przed mową
     plan.write_text(json.dumps({"pliki": {"wav": "x.wav"}}), encoding="utf-8")
     with pytest.raises(SystemExit, match="nie ma ścieżek"):
         pr.main(["z-kodu", str(film), "--obraz", str(czesci / "obraz24.mp4"), "--z-muzyki", str(plan)])

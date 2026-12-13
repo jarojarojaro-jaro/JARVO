@@ -1,7 +1,7 @@
 ---
 name: kontrola-wideo
 description: "Przed oddaniem filmu: kontrola techniczna i ocena 0–100."
-version: 1.10.0
+version: 1.11.0
 author: Jarvo
 license: MIT
 metadata:
@@ -11,7 +11,7 @@ metadata:
   jarvo:
     agent: jarvo-wideo
     autonomy: A1
-    reviewed: "2026-11-26"
+    reviewed: "2026-12-13"
 ---
 
 # Kontrola wideo (bramka jakości)
@@ -23,8 +23,11 @@ Dwie części: technika mierzona skryptem (musi być czysta) i ocena redakcyjna 
 - Przed oddaniem każdego filmu, klipu i wariantu. Także na szkicu, gdy rytm budzi wątpliwości.
 
 ## Kroki
-1. **Technika:** `@@PY@@ "$HERMES_HOME/scripts/qa_wideo.py" <film.mp4> --platforma <tiktok|ig-reel|…> --lektor
-   --arkusz out/wideo/<film>/qa.jpg --json`.
+1. **Technika i pakiet do obejrzenia jednym poleceniem:** `@@PY@@ "$HERMES_HOME/scripts/kadry.py" obejrzyj <film.mp4>
+   --platforma <tiktok|ig-reel|…> --lektor [--z-kodu] --kontrola out/wideo/<film>/kontrola.json`.
+   Polecenie woła `qa_wideo.py` (wynik pod `qa` w `obejrzyj.json` i w `kontrola.json`, kod 1 przy błędzie) i kładzie
+   pakiet do kroku 2 w `out/wideo/<film>/qa/<film>-obejrzyj/`; sam `qa_wideo.py` zostaje do opcji `--petla`, `--ciecia`
+   i `--arkusz` (stopklatki ze strefami UI wypełnionymi na czerwono).
    Sprawdza też klatki: **duch** (jedna klatka z plamą, której nie ma obok: zgubiony stan, słowo napisów na 1 klatkę)
    i **szew pętli** (`--petla`) to błąd, **zamrożona klatka w ruchu** błąd w filmie z kodu (`--z-kodu`); **skok**
    (element przeskakuje zamiast wejść), **drgania** (powolny ruch schodkami całych pikseli: przesuwaj przez
@@ -32,7 +35,7 @@ Dwie części: technika mierzona skryptem (musi być czysta) i ocena redakcyjna 
    `--ciecia 3.2,7.5-7.8`. Obejrzyj podane chwile (`html_wideo.py klatki --czasy`) i popraw scenę.
    Błąd (`bledy`) = poprawka przed oceną; typowe: głośność → `montaz.py glosnosc`, format → ponowny render,
    czarny początek → pierwsza scena z obrazem, film w HDR → `montaz.py napraw` (przelicza na zwykły obraz).
-   - ✅ Punkt kontrolny: `ok: true`.
+   - ✅ Punkt kontrolny: `qa` z `ok: true`.
 1a. **Tempo (każdy film):** `@@PY@@ "$HERMES_HOME/scripts/krytyka.py" tempo <film.mp4> [--mowa <lektor>.srt]` (`.srt`
    obok filmu bierze sam; film bez lektora: bez opcji). Zasada tempa (`rodzaje-filmu`, `ruch-i-kompozycja.md` rozdz. 2):
    nigdy ≥ 2 s bez mowy i bez nowej rzeczy na ekranie, pod mową nowa rzecz najdalej co 6 s. `przestoje` i `luki_obrazu`
@@ -69,9 +72,11 @@ Dwie części: technika mierzona skryptem (musi być czysta) i ocena redakcyjna 
      dźwięku, zagłuszonych najwyżej połowa, dość czysto słyszalnych; poprawki według rad przy efektach.
      Muzyka z `muzyka.py` sprawdza to sama przy renderze (`kontrola.ok` w `*.muzyka.json`, „Wynik: OK”).
    - ✅ Punkt kontrolny: `ok: true` i każdy obraz obejrzany.
-2. **Oglądanie:** `vision_analyze` na arkuszu (`qa.jpg`: klatki 0 s, 0,5 s, 1,5 s, ¼, ½, ¾, koniec; czerwone pola =
-   strefy UI). Pytania: czy hook jest czytelny w klatce 0–1,5 s? czy napisy/tekst/logo wchodzą w czerwone pola?
-   czy ujęcia pasują do tekstu? artefakty, znaki wodne, obcy tekst? Dodatkowo `SCENARIUSZ.md` i `.srt` (błędy w słowach).
+2. **Oglądanie:** `vision_analyze` na każdym arkuszu `klatki-N.jpg` z kroku 1, z `transkrypcja.txt` obok: klatka na
+   każdym cięciu ujęcia (czas na czerwono) i co kilka sekund, pod klatką słowa słyszane przy niej, na kadrze 9:16
+   czerwona ramka strefy bezpiecznej platformy. Pytania: czy hook jest czytelny w pierwszych klatkach? czy napisy, tekst
+   albo logo wychodzą poza czerwoną ramkę? czy obraz pasuje do słów w tej chwili? czarna, pusta albo zamrożona klatka,
+   tekst urwany na cięciu, artefakty, znaki wodne, obcy tekst? Dodatkowo `SCENARIUSZ.md` i `.srt` (błędy w słowach).
    Film z liczbami i mechanizmem: czy logika się zgadza, nie tylko obraz (oś od 0 albo podpisana, jednostka, źródło,
    „o 9 razy” kontra „do 9-krotności”, ten sam koniec serii na dwóch wykresach, strzałka w dobrą stronę).
 3. **Ocena** wg `references/rubryka.md`: start 100, odejmowanie za każdą różnicę; każda różnica ma
@@ -115,15 +120,17 @@ Dwie części: technika mierzona skryptem (musi być czysta) i ocena redakcyjna 
 5. **Poprawki:** REVISE → popraw plan/pliki wg `roznice`, render, nowa runda (`runda` + 1). Najwyżej 2 rundy poprawek;
    potem oddaję z wynikiem i nazwanymi brakami w `metadata.risks` (bez podbijania wyniku). Film z kodu poprawiasz
    ujęciem (`projekt.py popraw-ujecie`, `film-z-kodu` krok 13).
-6. **Dowód do oddania karty:** w `dod_check` wynik `qa_wideo.py` (liczby: sek, LUFS, rozdzielczość), `kontrola.json`
+6. **Dowód do oddania karty:** w `dod_check` wynik `qa` z `obejrzyj.json` (liczby: sek, LUFS, rozdzielczość), `kontrola.json`
    i przy animacji HTML `pomiar.json` (werdykt i odcisk).
 
 ## Wyjścia
-- `out/wideo/<film>/qa.jpg`, `out/wideo/<film>/kontrola.json` (ostatnia runda), historia rund w RAPORT.md.
-- Inne pliki robocze kontroli (arkusze, klatki, zrzuty, `qa-*.jpg`) tylko w `out/wideo/qa/`: katalog filmu to lista mediów edytora HQ.
+- `out/wideo/<film>/qa/<film>-obejrzyj/` (`klatki-N.jpg`, `transkrypcja.txt`, `obejrzyj.json`), `out/wideo/<film>/kontrola.json`
+  (ostatnia runda), historia rund w RAPORT.md.
+- Inne pliki robocze kontroli (arkusze, klatki, zrzuty, `qa-*.jpg`) tylko w podkatalogu `qa/` (`out/wideo/qa/` albo
+  `out/wideo/<film>/qa/`, tam piszą `kadry.py obejrzyj` i `krytyka.py`): katalog filmu to lista mediów edytora HQ.
 
 ## Definition of Done
-- [ ] `qa_wideo.py` bez błędów (JSON w raporcie), arkusz obejrzany,
+- [ ] `kadry.py obejrzyj` bez błędów `qa` (JSON w raporcie), każdy arkusz `klatki-N.jpg` obejrzany obok transkrypcji,
 - [ ] film z kodu: projekt edytora (`projekt.py z-kodu`) i `qa_wideo.py --z-kodu` bez błędów (film = render projektu),
 - [ ] `krytyka.py tempo` z `ok: true` (zero przestojów ≥ 2 s, zero luk obrazu > 6 s pod mową),
 - [ ] film z cięciami: `krytyka.py ciecia` bez problemów (trzask, słowo w pół), każdy obraz cięcia obejrzany,

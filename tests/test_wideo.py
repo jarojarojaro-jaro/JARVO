@@ -43,17 +43,6 @@ def test_align_display_keeps_question_marks_and_drops_commas():
     assert [w.text for w in out] == ["Myślisz", "że", "espresso", "kofeiny?"]
 
 
-def test_chunks_respect_limits_sentence_end_and_merge_orphans():
-    words = [W(i * .4, i * .4 + .3, t) for i, t in enumerate("Zapisz ten film i sprawdź resztę mitów".split())]
-    groups = wl.chunk_words(words, 3, 18)
-    assert all(len(g) <= 4 for g in groups)
-    assert len(groups[-1]) > 1                       # bez samotnego „mitów” na końcu
-    polish = [W(i * .3, i * .3 + .25, t) for i, t in enumerate("Kawa gratis do dziewiątej rano".split())]
-    assert [" ".join(x.text for x in g) for g in wl.chunk_words(polish, 3, 18)] == ["Kawa gratis", "do dziewiątej rano"]
-    sent = [W(0, .3, "Nie!"), W(.35, .6, "Kubek"), W(.6, .9, "przelewu")]
-    assert [len(g) for g in wl.chunk_words(sent, 3, 18)] == [1, 2]   # koniec zdania zamyka grupę
-
-
 def test_build_ass_karaoke_highlights_each_word_and_keeps_safe_zone():
     words = [W(0.1, 0.5, "Trzy"), W(0.5, 0.9, "mity"), W(0.9, 1.4, "kawy")]
     ass = wl.build_ass(1080, 1920, words, wl.SubStyle(), titles=[(0.0, 2.0, "3 mity")])

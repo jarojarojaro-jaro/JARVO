@@ -58,7 +58,9 @@ przeglądarka (Tailscale) ── :9119 dashboard Hermesa (logowanie hasłem)
         │                                          dopisz, ponów ─► wątek silnika ─► gateway :8642 /p/<agent>/v1/runs
         ├─ GET  /api/plugins/jarvo-hq/strumien     SSE aplikacji (jeden na przeglądarkę, powtórka od kursora)
         ├─ POST /api/plugins/jarvo-hq/strumien/<klient>/subskrypcje  otwarte wątki kart przeglądarki
-        └─ GET  /api/plugins/jarvo-hq/health       klucze API profili, dostępność gatewaya, silnik rozmów
+        ├─ GET  /api/plugins/jarvo-hq/health       klucze API profili, dostępność gatewaya, silnik rozmów
+        └─ GET  /api/plugins/jarvo-hq/diag/profil?sekundy=10  gdzie panel spędza czas CPU (profil.py: stosy
+                                                   wątków ważone czasem CPU wątku, bez py-spy i ptrace)
 backend pluginu (plugin_api.py, w procesie dashboardu)
    ├─ ochrona.py: każda trasa zapisu (POST) obu wtyczek tylko z panelu (ochrona CSRF, sekcja 3)
    ├─ hq_core.py: odczyt kanban.db i state.db profili w trybie tylko do odczytu, wyliczenie stanu
@@ -161,6 +163,22 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   Klip tylko podzielony (ten sam materiał gra dalej, np. pod przybliżenie) i podzielone audio zostają bez wyciszenia na styku.
   Cięcie w środku fali dawało klik, a rolki z clipmakera i cięcia z zakładki „Mowa” mają takich cięć dużo. Test mierzy
   skok fali na styku dwóch kawałków sinusa (`test_ciecie_bez_kliku`). Pomysł z browser-use/video-use (MIT).
+- **Muzyka pod mową (ducking):** eksport sam ścisza muzykę, gdy ktoś mówi (dźwięk klipów i audio z rolą „mowa”):
+  muzyka idzie kopią ściszoną o `db` i kopią przez dwa kompresory sterowane mową (`sidechaincompress`), więc pod głosem
+  gra równo −db (domyślnie 14, suwak 6–24), w pauzach bez zmian; klucz to mowa 0,3 s wcześniej, przerwy między zdaniami
+  muzyki nie podnoszą, w pauzie wraca przez ok. 1 s (`edytor.sciszanie_*`, pomiar w `tests/test_edytor_dzwiek.py`).
+  Rola elementu audio (`rola`: muzyka, mowa, efekt) z nazwy pliku, etykiety i długości (`edytor.rola_audio`, w podglądzie
+  `rolaAudio`), do zmiany w panelu elementu (Auto, Muzyka, Mowa, Efekt); długi plik bez podpowiedzi w nazwie (np.
+  „wywiad.m4a”) przy dodaniu bada Silero VAD (`jarvo-stt --mowa`, trasa `/edit/rola`, 60 s od początku elementu: od
+  połowy z mową = mowa), a wynik trafia do pola `rola`. Pole projektu `sciszanie` (`{"wlacz", "db"}`); przełącznik
+  w karcie Muzyka, `projekt.py sciszanie` i `dzwiek --rola`. Podgląd ścisza tak samo: serwer podaje poziom źródeł
+  w paśmie klucza co 50 ms (`edytor.klucz_cmd`, trasa `/edit/klucz`, raz na plik), a `sciszanieKrzywa`
+  (`43-dzwiek.js`) liczy z niego te same dwa kompresory (stałe czasu ffmpeg attack/4000 i release/4000 s); test
+  porównuje podgląd z plikiem z eksportu (różnica poniżej 2 dB, zmierzona ok. 0,3 dB pod mową).
+- **Efekty liczone kodem:** „Wygeneruj efekt” w karcie Efekty woła `projekt.py efekt --tylko-plik` (trasa
+  `/edit/efekt`): earshot (MIT, bank efektów do filmu, CPU, bez modeli) liczy whoosh, klik, uderzenie i inne do
+  `dzwieki/`, a edytor kładzie szczyt efektu we wskaźniku; bez earshot komunikat mówi, jak go zainstalować
+  (`narzedzia.py instaluj earshot`).
 - **Pasy audio:** muzyka, lektor i efekty grające naraz leżą na osi jeden pod drugim (element trafia na pierwszy
   wolny pas, `pasyAudio`), do 64 elementów audio w projekcie; eksport miesza wszystkie.
 - **Dźwięk przypięty do obrazu** (`linked` w elemencie audio; głos i efekty filmu z kodu): przy cięciu, usunięciu,
@@ -420,8 +438,11 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   z katalogu filmu. Styl, położenie, kolor i rozmiar zmieniają się dla wszystkich napisów naraz; pojedynczy napis
   poprawiasz na osi czasu.
 - **Mowa, pauzy i wtrącenia:** zakładka „Mowa” (na telefonie w dolnym pasku). **Wykryj mowę i pauzy** robi dwie rzeczy
-  na serwerze: `silencedetect` w ffmpeg wyznacza dokładnie ciszę (od 0,08 s), a `jarvo-stt --json` podaje czas
-  każdego słowa. Granice słów dociągają się do ciszy (Parakeet daje słowa stykające się, w krokach ok. 80 ms), a
+  na serwerze: `silencedetect` w ffmpeg wyznacza dokładnie ciszę (od 0,08 s), a `jarvo-stt --json --wyrownaj` podaje
+  czas każdego słowa. Parakeet daje słowa stykające się, w krokach ok. 80 ms i w ciągłej mowie ok. 50–70 ms za późno,
+  więc w polskiej mowie czasy liczy od nowa wymuszone dopasowanie CTC (wav2vec2 XLSR-53 po polsku, model ok. 0,36 GB
+  pobierany przy pierwszym użyciu): granica dwóch słów trafia w dźwięk z medianą błędu ok. 10–15 ms (pomiar
+  2026-12-13). Potem granice słów dociągają się do ciszy, a
   `edytor.speech_data` dopisuje plan cięcia (`plan`: cisza z całą przerwą, duble, „yyy”, w formacie `edl.json`) i
   krawędzie każdego słowa (`krawedzie`: krawędź przed i po słowie z zapasem 30…200 ms, znacznik „ciasno”). Ta sama
   logika liczy `ciecie.py` Wideografa, więc panel i agent tną identycznie; starszy `mowa.json` bez planu przechodzi na
@@ -436,8 +457,12 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   Odsłuchaj). Cięcia to zwykłe cięcia klipów, napisy i muzyka przesuwają się razem z nimi, całość cofa się Ctrl+Z.
   Wynik analizy leży obok źródła jako `<nazwa>.mowa.json` (i `.auto.srt`): następnym razem wczytuje się sam, widzi go
   też Wideograf. Bez `jarvo-stt` działa samo wykrywanie pauz (zostaje 0,12 s oddechu).
-- **Napisy zgrane ze słowami:** linie układane są ze słów już po cięciach (nowa linia po pauzie, końcu zdania albo
-  32 znakach), bez wtrąceń.
+- **Napisy zgrane ze słowami:** napisy układane są ze słów już po cięciach wg zasad Netflix (`edytor.lines_from_words`
+  przez `POST /edit/napisy`, ta sama funkcja co SRT i napisy wypalane Wideografa): najwyżej 2 linie po 42 znaki
+  (w pionie 22, napisy z karaoke w jednej linii), łamanie po znaczeniu bez przyimka ani spójnika na końcu linii,
+  wejście najwyżej 0,25 s od początku słów i wyjście najwyżej 0,5 s po mowie (synchron ważniejszy niż tempo), w tych
+  granicach tempo do 17 znaków/s, co najmniej 0,83 s, przerwa od 2 klatek, klip na osi to osobne ujęcie (napis nie
+  przechodzi przez cięcie), bez wtrąceń.
 - **Karaoke:** napisy ze słów (automatyczne, nie z pliku `.srt`) pamiętają czas każdego słowa (`words`, liczony od
   początku napisu, więc przesunięty napis zabiera go ze sobą). Pole **Karaoke** w zakładce „Napisy” podświetla słowo
   wypowiadane w danej chwili wybranym kolorem (`hl`, domyślnie żółty). Poprawka literówki (ta sama liczba słów) zostawia
@@ -453,7 +478,7 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   liniowego, `tonemap` mobius, z powrotem do BT.709). Przeliczenie idzie po dopasowaniu do kadru (4K z telefonu
   w pełnej rozdzielczości liczy się kilka razy dłużej), przed korekcją koloru i napisami.
 - **Wspólny projekt z Wideografem:** „Poproś agenta” każe Wideografowi pracować na tym samym `*.edycja.json`
-  poleceniem `projekt.py` (`pokaz`, `dodaj-audio`, `dodaj-tekst`, `dodaj-klip`, `kadr`, `kolor`, `glos`, `napisy`, `przejscie`, `tnij`, `wytnij`, `dzwiek`, `dzwieki`, `dodaj-dzwiek`, `zdanie`, `seria`, `slychac`, `wyodrebnij`, `lektor`, `usun`, `uwaga`,
+  poleceniem `projekt.py` (`pokaz`, `dodaj-audio`, `dodaj-tekst`, `dodaj-klip`, `kadr`, `kolor`, `glos`, `napisy`, `przejscie`, `tnij`, `wytnij`, `dzwiek`, `sciszanie`, `dzwieki`, `dodaj-dzwiek`, `efekt`, `zdanie`, `seria`, `slychac`, `wyodrebnij`, `lektor`, `usun`, `uwaga`,
   `sprawdz`, `render`). `render` używa tego samego silnika co „Eksportuj” (`edytor.py` kopiowany przy buildzie obok skryptu),
   a napisy i typografię rysują te same funkcje (`hq/web/src/44-napisy.js`, `48-typografia.js`) w przeglądarce bez
   okna, więc plik od agenta wygląda jak eksport z edytora. Typografię na tym samym projekcie układa `typografia.py`
@@ -469,6 +494,20 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   przetrwają zamknięcie edytora i przesuwają się razem z treścią przy wycinaniu pauz. Wideograf zamyka każdą
   `projekt.py uwaga <film> <id> --zrobione "co zmienił"` albo `--odrzuc "dlaczego"`: pinezka zmienia się w zielone ✓
   z jego opisem, a `render` ostrzega o otwartych. Logika bez Reacta: `hq/web/src/46-uwagi.js` (testy w node).
+- **Recenzja zmian Wideografa** (pomysł z paska recenzji Scarlet, MIT): każde polecenie `projekt.py` i `typografia.py`,
+  które zmienia montaż, zapisuje osobną pozycję w `<film>.zmiany.json` (operacja, `--powod`, zakres osi, fragment
+  projektu przed i po: tylko zmienione elementy, bloki typografii po id w kluczu `typo.bloki`). Pod podglądem pasek
+  z kropkami zmian na osi i kolejką **N do recenzji**; karta zaznaczonej zmiany ma powód, **Przed/Po** (klawisz `\`:
+  ten sam podgląd z projektu bez tej jednej zmiany), **Zostaw**, **Popraw** (notatka wraca do Wideografa jako uwaga
+  z osi) i **Odrzuć** (serwer cofa tylko tę zmianę, `POST /edit/zmiana`, edytor wczytuje projekt jako krok ↶).
+  Lista zmian w `GET /edit/info` jest bez fragmentów przed i po (przebudowa napisów długiego filmu to megabajty):
+  fragmenty jednej zmiany daje `GET /edit/zmiana?path=&id=` dopiero przy jej wyborze, a edytor trzyma je w pamięci
+  do następnego wczytania projektu z dysku albo decyzji.
+  Odrzucenie i poprawka to reguła: w `recenzja-reguly.md` w katalogu filmu i jako orzeczenie Wideografa w skarbcu
+  (źródło „edytor HQ”, [WIEDZA.md](WIEDZA.md) §1 p. 8), które ma w prompcie każdej sesji, więc obowiązuje we wszystkich
+  filmach; ta sama reguła drugi raz podbija licznik „(×N)” w tej samej linii (`wiedza.dodaj_orzeczenie_raz`).
+  `projekt.py pokaz` wypisuje stan recenzji i obie listy reguł. Silnik: `edytor.zmiana_fragmenty` / `zmiana_zastosuj` /
+  `recenzja_decyzja`, bliźniak podglądu `zmianaStan` w `hq/web/src/46-recenzja.js`.
 - **Telefon (do 860 px):** układ jak w CapCut: podgląd na górze, pod nim czas, odtwarzanie i cofnij/ponów, oś czasu
   przewijana palcem pod stałym wskaźnikiem na środku (dwa palce: przybliżenie), a na dole pasek **Edytuj · Audio ·
   Tekst · Napisy · Mowa · Format**. Dotknięcie klipu, napisu albo muzyki na osi zmienia dolny pasek na ikony tego
@@ -477,6 +516,26 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   Duplikuj · Usuń**. Akcja działa od razu, a ustawienie otwiera panel od dołu z jedną sekcją (te same sekcje, które
   komputer pokazuje naraz w „Ustawieniach”). **Edytuj** zaznacza klip pod wskaźnikiem, **Tekst** dodaje napis
   i otwiera jego treść. Uchwyty do przycinania pojawiają się na zaznaczonym elemencie.
+- **Przekazanie do programów montażowych** (wzór: „Export, NLE handoff” Scarlet, MIT): `hq/plugin/eksport_nle.py`
+  zamienia projekt na FCPXML 1.10 (DaVinci Resolve, Final Cut Pro), OpenTimelineIO `.otio` (Resolve, Premiere Pro),
+  napisy SRT i WebVTT oraz rozdziały YouTube (`0:00 Tytuł`, reguły YouTube: pierwszy w 0:00, każdy co najmniej 10 s)
+  ze słów `<źródło>.mowa.json` na zegarze gotowego filmu, bez transkrypcji z napisów albo z cięć. Bez nowych
+  zależności (XML z `xml.etree`, OTIO jako JSON według schematu 0.17); klipy, tempo, przejścia i zaniki biorą tę samą
+  postać co eksport MP4 (`edytor.normalize`), każdy czas leży na granicy klatki, a FCPXML zapisuje go ułamkiem sekundy.
+  Ścieżka główna to klipy z przejściami (każde jako cross dissolve), dźwięk klipów idzie z nimi z głośnością w dB
+  i zanikami, muzyka, lektor i efekty leżą w pasach bez zachodzenia, napisy jako `caption`, teksty jako Basic Title,
+  uwagi jako znaczniki, a kadr „Wypełnij” jako `adjust-conform` i `adjust-transform`. Folder przekazania
+  `<film>-nle/` ma do tego LUT `.cube` kolorów klipów, opcjonalnie kopie mediów (`media/`) i `NOTATKA.txt` z listą
+  tego, co nie przechodzi 1:1 (typografia słowo po słowie, wygląd napisów, czysty głos, rozmyte tło, inne przejścia,
+  ciche cięcia i limiter). W edytorze strzałka przy **Eksportuj** otwiera **Do programu montażowego** (`47-nle.js`,
+  komputer i telefon): FCPXML, OTIO, SRT, WebVTT, rozdziały YouTube z **Kopiuj rozdziały** i folder przekazania
+  z polem „kopie mediów”, a po wyniku **Pobierz** każdego pliku, ścieżka i lista „Nie przechodzi 1:1” (błąd 423:
+  Wideograf jeszcze pracuje nad filmem). Trasa `POST /edit/nle {path, format: fcpxml|otio|srt|vtt|rozdzialy|folder,
+  project?, kopie?}` zapisuje plik obok filmu (napisy jako `<film>.edytor.srt` i `<film>.edytor.vtt`, bo `<film>.srt`
+  to plik `napisy.py` Wideografa do korekty; w folderze przekazania bez dopisku) i zwraca ścieżkę, `braki`, przy
+  folderze `pliki` (bez kopii mediów; pliki poprzedniego przekazania, których projekt już nie ma, znikają) i tekst
+  rozdziałów; Wideograf: `projekt.py eksport-nle` (te same nazwy plików). Testy: `tests/test_eksport_nle.py`,
+  `tests/js/hq_front.test.cjs` (pliki i komunikaty menu).
 - Plan dalszej rozbudowy (szybkie cięcie, audio, naklejki, animacje klipów) i stan kroków: [EDYTOR-PLAN.md](EDYTOR-PLAN.md).
 - Logika serwera: `hq/plugin/edytor.py` (bez FastAPI), testy: `tests/test_edytor.py` (także prawdziwy eksport ffmpeg),
   `tests/test_edytor_przejscia.py` (przejścia: oś, eksport, podgląd = film) i `tests/test_edytor_kolor.py` (kolor: przepis
@@ -2084,7 +2143,7 @@ zamiast JSON-a wyniku (`Os.wynikDelegacji`).
   i wklejenie idą do aktywnej karty (`wejscie` kanału `ster`, sterownik_cdp `wejscie_wlasciciela`, bez twardych zasad:
   robi to człowiek); „Oddaj” wysyła `wznow`. Okien JavaScript i wyboru pliku podgląd jeszcze nie obsługuje.
 - **Serwer** (`hq/plugin/podglad_zywo.py`): WebSocket `/podglad/ws?token=` z uwierzytelnieniem WebSocketów Hermesa;
-  telefon przez scrcpy-server 5.0.1 (`vendor/natywne.yaml` `scrcpy-server`, przy pierwszym użyciu) i adb Jarva,
+  telefon przez scrcpy-server 5.1 (`vendor/natywne.yaml` `scrcpy-server`, przy pierwszym użyciu) i adb Jarva,
   tylko obraz H.264 bez przekodowania, pamięć konfiguracji i GOP dla nowego widza; telefon bez H.264 (iPhone, bez
   adb) zrzutem PhoneUse `/shot` co 3 s, tylko zmieniony obraz (`Phone.send`, bez pliku `.busy`); Komputer: klatki
   JPEG z `klatka` kanału `ster` (long-poll) z limitem 3 kl./s; pulpit `:0`: proces Pythonem systemu (Gdk i Pillow

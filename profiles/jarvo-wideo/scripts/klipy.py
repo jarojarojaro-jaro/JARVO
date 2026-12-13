@@ -83,7 +83,8 @@ def mmss(s: float) -> str:
 # ---------------------------------------------------------------- przygotuj
 
 def analiza_mowy(src: Path, od_nowa: bool) -> dict:
-    """<nagranie>.mowa.json jak w edytorze HQ: pauzy (silencedetect) + słowa (jarvo-stt --json)."""
+    """<nagranie>.mowa.json jak w edytorze HQ: pauzy (silencedetect) + słowa (jarvo-stt --json --wyrownaj: w polskiej
+    mowie czasy słów z wyrównania CTC)."""
     sp = ed.speech_path(src)
     if sp.is_file() and not od_nowa:
         d = json.loads(sp.read_text(encoding="utf-8"))
@@ -101,7 +102,7 @@ def analiza_mowy(src: Path, od_nowa: bool) -> dict:
         raise SystemExit("brak jarvo-stt (rozpoznawanie mowy): bez słów nie wybierzesz fragmentów")
     with tempfile.TemporaryDirectory() as t:
         out = Path(t) / "slowa.json"
-        r = subprocess.run([stt, str(src), "--json", str(out)], capture_output=True, text=True,
+        r = subprocess.run([stt, str(src), "--json", str(out), "--wyrownaj"], capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
         if r.returncode or not out.is_file():
             raise SystemExit(f"jarvo-stt: {r.stderr.strip()[-300:]}")
@@ -884,7 +885,9 @@ def projekt_rolki(plan: dict, r: dict, src: Path, words: list, info: dict, twarz
     if st.get("napisy") == "karaoke":
         look["hl"] = st.get("hl") or HL
     if st.get("napisy"):
-        lines = ed.lines_from_words(pr.timeline_words(proj), max_chars=18 if pion else 30, max_gap=0.5, max_dur=2.6)
+        lines = ed.lines_from_words(pr.timeline_words(proj), max_chars=18 if pion else 30, max_lines=1, max_gap=0.5,
+                                    max_dur=2.6, fps=proj["canvas"]["fps"],
+                                    ciecia=[s for _c, s, _e in pr.layout(proj["clips"])][1:])
         for ln in lines:
             if ln["start"] >= total:
                 continue

@@ -781,65 +781,67 @@ narzedzia:
         env: *pixi-env
 
   # ── Mobile (F08, U05, I24) ────────────────────────────────────────────────────────────────────────────────────────
-  # scrcpy 5.0.1 (Genymobile, wydanie 2026-10-08): ekran telefonu w osobnym oknie zamiast ws-scrcpy za proxy :9122
+  # scrcpy 5.1 (Genymobile, wydanie 2026-12-11): ekran telefonu w osobnym oknie zamiast ws-scrcpy za proxy :9122
   # (I24, U05). Pliki z GitHub Actions (release.yml), SHA256SUMS.txt podpisany GPG autora, zgodny z digestami GitHuba.
-  # W paczce adb identyczny z platform-tools r37.0.1 (Android SDK License: akceptacja właściciela przed pierwszym
-  # pobraniem, stąd przy-uzyciu), FFmpeg 9.0.2 bez GPL, SDL 3.4.18, libusb 1.0.30, dav1d 1.5.4. Bez Authenticode
-  # (Smart App Control go zablokuje, I26), na macOS tylko podpis ad hoc bez notaryzacji: działa, bo pobieracz nie
-  # nadaje kwarantanny. Linux: glibc >= 2.35 i libudev.
+  # W paczce adb identyczny z platform-tools r37.0.4 (Android SDK License: akceptacja właściciela przed pierwszym
+  # pobraniem, stąd przy-uzyciu; jarvo android podaje scrcpy własny adb r37.0.3 przez ADB), FFmpeg 9.1 bez GPL,
+  # SDL 3.4.22, libusb 1.0.30, dav1d 1.5.5. Bez Authenticode (Smart App Control go zablokuje, I26), na macOS tylko
+  # podpis ad hoc bez notaryzacji: działa, bo pobieracz nie nadaje kwarantanny. Linux: glibc >= 2.35 i libudev.
   scrcpy:
     zrodlo: scrcpy
-    wersja: "5.0.1"
+    wersja: "5.1"
     licencja: Apache-2.0 (scrcpy) + w paczce LGPL-2.1-or-later (FFmpeg, libusb), Zlib (SDL3), BSD-2-Clause (dav1d), adb z platform-tools (Android SDK License)
     rola: "ekran i sterowanie telefonem testowym w osobnym oknie (jarvo android), bez podglądu w HQ"
     kiedy: przy-uzyciu
     pliki:
       windows-x64:
-        url: https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win64-v5.0.1.zip
-        sha256: b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5
-        rozmiar: 11264634
+        url: https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-win64-v5.1.zip
+        sha256: c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4
+        rozmiar: 11573911
         format: zip
         usun_poziom: 1
         bin: ["."]
       windows-arm64:
-        url: https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-winarm64-v5.0.1.zip
-        sha256: 16c3fc2068df64946f670e3504b4752073ebae47a416a45b46e79a5ab19c689b
-        rozmiar: 9825739
+        url: https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-winarm64-v5.1.zip
+        sha256: d8ef91552640f896fd79a8d09e0ed7b8dac7fc43263e26e4203b680c7a287ddc
+        rozmiar: 10029478
         format: zip
         usun_poziom: 1
         bin: ["."]
       macos-arm64:
-        url: https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-macos-aarch64-v5.0.1.tar.gz
-        sha256: 33611e51977a8289e2e124b220f727895181ef2eb9060e0987a4dc2db9cf0d6b
-        rozmiar: 12565912
+        url: https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-macos-aarch64-v5.1.tar.gz
+        sha256: 7b7a3323ab4936bcfee60b4312c58406a8367339f528f5d3a0b871798a8eaa26
+        rozmiar: 12909236
         format: tar.gz
         usun_poziom: 1
         bin: ["."]
       linux-x64:
-        url: https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-linux-x86_64-v5.0.1.tar.gz
-        sha256: 9f969d30cc574816077edecda65719c1c70b0aee1df1ba5fa00779ac07b8fd6e
-        rozmiar: 17883742
+        url: https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-linux-x86_64-v5.1.tar.gz
+        sha256: 2baf9aa7ce484f23fea9acde48dc9d339a271c04ba36df301a6741ffa96e769e
+        rozmiar: 18210935
         format: tar.gz
         usun_poziom: 1
         bin: ["."]
       linux-arm64:
         brak: "scrcpy nie wydaje binarki na Linux aarch64 (w wydaniu tylko linux-x86_64); bez ekranu w oknie, telefon dalej przez adb z systemu"
 
-  # scrcpy-server 5.0.1 (ten sam tag co scrcpy wyżej): sam serwer (plik JAR uruchamiany na telefonie przez adb
+  # scrcpy-server 5.1 (ten sam tag co scrcpy wyżej): sam serwer (plik JAR uruchamiany na telefonie przez adb
   # app_process) dla podglądu na żywo telefonów floty w panelu (hq/plugin/podglad_zywo.py): tylko wideo H.264, bez
-  # sterowania; panel przekazuje ramki do przeglądarki bez przekodowania. Ten sam plik na każdej platformie; sha256
-  # sprawdzone 2026-11-24: SHA256SUMS.txt wydania = digest GitHuba = własne liczenie.
+  # sterowania; panel przekazuje ramki do przeglądarki bez przekodowania. Ten sam plik na każdej platformie i w
+  # paczkach scrcpy; sha256 sprawdzone 2026-12-13: SHA256SUMS.txt wydania = digest GitHuba = artefakt CI = własne
+  # liczenie. Format strumienia bez zmian; od 5.1 serwer kończy obraz, gdy zapis do gniazda wideo stoi 10 s
+  # (podglad_zywo.py).
   scrcpy-server:
     zrodlo: scrcpy
-    wersja: "5.0.1"
+    wersja: "5.1"
     licencja: Apache-2.0
     rola: "podgląd na żywo ekranu telefonów floty w panelu (tylko obraz, bez sterowania)"
     kiedy: przy-uzyciu
     pliki:
       windows-x64: &scrcpy-server
-        url: https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1
-        sha256: 764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536
-        rozmiar: 733930
+        url: https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-server-v5.1
+        sha256: 7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739
+        rozmiar: 734514
         format: plik
         nazwa_pliku: scrcpy-server.jar
       windows-arm64: *scrcpy-server
@@ -847,51 +849,53 @@ narzedzia:
       linux-x64: *scrcpy-server
       linux-arm64: *scrcpy-server
 
-  # Android SDK Platform-Tools r37.0.1 (Google, wydanie 2026-07-30): adb i fastboot, przegląd 2026-10-24. Źródło nie ma
-  # repo git (AOSP nie taguje tego wydania, lustra na GitHubie nie ma), więc w vendor/zrodla.yaml jest jako `paczka`
-  # .zip (android-platform-tools: platform-tools-latest-windows.zip, przejrzane = sha256 pliku win niżej). Licencja
-  # SDK zabrania redystrybucji: tylko dl.google.com, bez lustra (I21), akceptacja właściciela przed pierwszym
-  # pobraniem (stąd przy-uzyciu). Google podaje w repository2-3.xml tylko SHA-1 i rozmiar (zgodne); sha256 policzone
-  # i zgodne z przypięciem w scrcpy v5.0.1 (app/deps/adb_*.sh). Windows: PE32 x86 z podpisem Google, na arm64 ten sam
-  # plik w emulacji; macOS: universal z Developer ID Google i notaryzacją; Linux: tylko x86_64. ADB_MDNS=0: serwer adb
-  # nie szuka telefonów multicastem w sieci lokalnej (Wi-Fi dalej przez adb pair / adb connect <adres>:<port>).
+  # Android SDK Platform-Tools r37.0.3 (Google, kanał stable, wydanie 2026-11-19): adb i fastboot, przegląd
+  # 2026-10-24, aktualizacja 2026-12-13 (r37.0.4 to Canary: nie bierzemy). Bez repo git (AOSP nie taguje wydań,
+  # lustra na GitHubie nie ma), więc w vendor/zrodla.yaml jest jako `paczka` .zip (android-platform-tools:
+  # platform-tools-latest-windows.zip, przejrzane = sha256 pliku win niżej). Licencja SDK zabrania redystrybucji:
+  # tylko dl.google.com, bez lustra (I21), akceptacja właściciela przed pierwszym pobraniem (stąd przy-uzyciu). Google
+  # podaje w repository2-3.xml tylko SHA-1 i rozmiar (zgodne); sha256 policzone, zgodne z caskiem Homebrew (darwin)
+  # i Scoop (win). scrcpy 5.1 ma w paczce adb r37.0.4, ale jarvo android podaje mu ten adb (ADB). Windows: PE32 x86
+  # z podpisem Google, na arm64 ten sam plik w emulacji; macOS: universal z Developer ID Google i notaryzacją; Linux:
+  # tylko x86_64. ADB_MDNS=0: serwer adb nie szuka telefonów multicastem w sieci lokalnej (Wi-Fi dalej przez adb pair
+  # / adb connect <adres>:<port>).
   # `usun`: zostają adb, fastboot, ich DLL-e (AdbWinApi, AdbWinUsbApi), NOTICE.txt i source.properties; znika sqlite3
-  # 3.50.6 (błąd WAL-reset, B06, Z14), mke2fs, make_f2fs (formatowanie partycji przez fastboot), etc1tool, hprof-conv,
-  # lib64/libc++ i libwinpthread-1.dll.
-  # Sprawdzone 2026-10-24 w nagłówkach binarek: adb.exe i fastboot.exe importują z paczki tylko AdbWinApi.dll (bez
-  # importów opóźnionych), a adb i fastboot na macOS i Linuksie nie ładują lib64/libc++ (potrzebują jej tylko usuwane
-  # programy).
+  # 3.53.4 (CLI sqlite3 nie dostarczamy, B07), mke2fs, make_f2fs (formatowanie partycji przez fastboot), etc1tool,
+  # hprof-conv i lib64/libc++ (libwinpthread-1.dll w paczce Windows już nie ma).
+  # Sprawdzone 2026-12-13 w nagłówkach binarek r37.0.3: adb.exe i fastboot.exe importują z paczki tylko AdbWinApi.dll
+  # (bez importów opóźnionych), a adb i fastboot na macOS i Linuksie ładują tylko biblioteki systemu (lib64/libc++
+  # potrzebują tylko usuwane programy); na Linuksie po `usun` działają adb version i fastboot --version.
   platform-tools:
     zrodlo: android-platform-tools
-    wersja: "37.0.1"
+    wersja: "37.0.3"
     licencja: Android SDK License (Google) + licencje open source komponentów AOSP (NOTICE.txt w paczce)
     rola: "adb (i fastboot) Twórcy aplikacji: telefon właściciela albo emulator (urzadzenie.py, jarvo android)"
     kiedy: przy-uzyciu
     pliki:
       windows-x64: &pt-win
-        url: https://dl.google.com/android/repository/platform-tools_r37.0.1-win.zip
-        sha256: 45f4d63113e895ebde0c90f194099a4676b6ac653bd28d54314a9e022bbc1a99
-        rozmiar: 8044989
+        url: https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip
+        sha256: 89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d
+        rozmiar: 8188601
         format: zip
         usun_poziom: 1
         usun: [sqlite3.exe, mke2fs.exe, mke2fs.conf, make_f2fs.exe, make_f2fs_casefold.exe, etc1tool.exe,
-               hprof-conv.exe, libwinpthread-1.dll]
+               hprof-conv.exe]
         bin: ["."]
         env: {ADB_MDNS: "0"}
       windows-arm64: *pt-win
       macos-arm64:
-        url: https://dl.google.com/android/repository/platform-tools_r37.0.1-darwin.zip
-        sha256: ee39ad5967e95c2a07f04dbcbde96b1a0c916ba376096db5d2f498b7727a5d1d
-        rozmiar: 16110554
+        url: https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip
+        sha256: df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6
+        rozmiar: 16597626
         format: zip
         usun_poziom: 1
         usun: &pt-usun-posix [sqlite3, mke2fs, mke2fs.conf, make_f2fs, make_f2fs_casefold, etc1tool, hprof-conv, lib64]
         bin: ["."]
         env: {ADB_MDNS: "0"}
       linux-x64:
-        url: https://dl.google.com/android/repository/platform-tools_r37.0.1-linux.zip
-        sha256: d230f13842f60f782a8645f9c813f8f845bf36089ea7289f28c48f17979313f1
-        rozmiar: 9054187
+        url: https://dl.google.com/android/repository/platform-tools_r37.0.3-linux.zip
+        sha256: 214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1
+        rozmiar: 9571024
         format: zip
         usun_poziom: 1
         usun: *pt-usun-posix
@@ -1390,6 +1394,33 @@ modele:
         sha256: 39c6c9b7dce6ac255dcaf269a113af426946fd6290fe1ad4a92ffbbde1781b95
         rozmiar: 576
 
+  # Wyrównanie słów polskiej mowy po Parakeecie (jarvo-stt --wyrownaj): eksport ONNX int8 XDcobra modelu
+  # jonatasgrosman/wav2vec2-large-xlsr-53-polish (Apache-2.0); emisje takie jak z wag fp32 (przegląd 2026-12-13).
+  wav2vec2-pl:
+    zrodlo: wav2vec2-pl-onnx
+    rewizja: c420ac06eb77821c07b20687108f2508ceea7d52
+    licencja: Apache-2.0
+    rola: "wyrównanie czasów słów polskiej mowy (jarvo-stt --wyrownaj: cięcie po słowach w edytorze HQ i u Wideografa), ok. 0,36 GB"
+    kiedy: przy-uzyciu
+    katalog: wav2vec2-pl
+    pliki:
+      - cel: model_int8.onnx
+        url: https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-polish-ONNX/resolve/c420ac06eb77821c07b20687108f2508ceea7d52/onnx/model_int8.onnx
+        sha256: 49fff02709e585a98e3fc64c403f5c8a43b8a2224ab46e8ef256a10d4c26f2bb
+        rozmiar: 355015183
+      - cel: vocab.json
+        url: https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-polish-ONNX/resolve/c420ac06eb77821c07b20687108f2508ceea7d52/vocab.json
+        sha256: 7e9b95fe2a6f6f038a84d85b460bdde230ce351a6e2177e8466c1de8e835a027
+        rozmiar: 455
+      - cel: LICENSE
+        url: https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-polish-ONNX/resolve/c420ac06eb77821c07b20687108f2508ceea7d52/LICENSE
+        sha256: 609e2cb599f84aaa41d8ef29d8fdb04d164fab22e8d9292ca34a599d0f56a338
+        rozmiar: 12624
+      - cel: README.md
+        url: https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-polish-ONNX/resolve/c420ac06eb77821c07b20687108f2508ceea7d52/README.md
+        sha256: 68ba848cf0c8b618dc398315861ad1833b4b2362210327bad892eb2bec1d3d93
+        rozmiar: 1997
+
   # Maska osoby Wideografa (maska.py, MODEL_URL i MODEL_SHA256 w skrypcie): lustro DavG25 bajt w bajt jak plik
   # z oficjalnego Google Drive autorów MODNet (link w ZHKKKe/MODNet pretrained/README.md). README.md lustra
   # podaje licencję i pochodzenie (repo nie ma pliku LICENSE).
@@ -1416,7 +1447,7 @@ modele:
     zrodlo: yunet-onnx
     rewizja: 3cc26e7f1014a5ee5d74a42acee58bafc9d0a310
     licencja: MIT
-    rola: "wykrywanie twarzy do kadru rolek clipmakera (twarze.py, klipy.py)"
+    rola: "wykrywanie twarzy do kadru rolek clipmakera i kadru za twarzą (twarze.py, klipy.py, montaz.py kadr --twarz)"
     kiedy: przy-uzyciu
     katalog: yunet
     pliki:

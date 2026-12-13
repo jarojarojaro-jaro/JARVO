@@ -1,7 +1,7 @@
 ---
 name: lektor-i-dzwiek
 description: "Lektor PL, muzyka pod głos i głośność −14 LUFS."
-version: 1.15.0
+version: 1.16.0
 author: Jarvo
 license: MIT
 metadata:
@@ -101,6 +101,12 @@ hałas (tło ~−15 dB, mowa równiejsza, szczyty do −1 dBFS). `auto` dobiera 
   (zaproponuj w RAPORT: YouTube Audio Library, Pixabay Music, pobrane przez użytkownika do biblioteki). Przy utworze
   z sieci zapisz w RAPORT link do jego strony i nazwę licencji: część darmowych utworów ma zgłoszenia Content ID,
   a ten link pozwala właścicielowi odwołać zgłoszenie.
+- **Muzyka pod mową w projekcie z edytora:** eksport (edytor HQ i `projekt.py render`) sam ścisza muzykę o 14 dB,
+  gdy ktoś mówi (dźwięk klipów, lektor, nagranie), i płynnie podnosi ją w pauzach dłuższych niż ok. sekunda.
+  `projekt.py sciszanie <film> --sila 12` zmienia siłę (plan: 12 do 15 dB), `--wylacz` daje muzykę równą.
+  Rolę elementu (muzyka, mowa, efekt) pokazuje `pokaz`; złą poprawiasz `projekt.py dzwiek <film> <id> --rola mowa`.
+  Długi plik bez podpowiedzi w nazwie (np. wywiad.m4a) `dodaj-audio` sprawdza sam (Silero VAD) i zapisuje rolę.
+  Muzyka z `muzyka.py --lektor` jest już ściszona pod głos, więc `z-kodu --z-muzyki` wyłącza drugie ściszanie.
 - **Muzyka pisana kodem pod obraz** (film z kodu, motion graphics, logo, promo; mgaudio z mg-styles-15, MIT,
   sample VCSL CC0, więc bez licencji do sprawdzania): `@@PY@@ "$HERMES_HOME/scripts/muzyka.py" zrob obraz.mp4
   -o final.mp4 --cues cues.json --styl <styl ze style-motion>` albo `--przepis` (`muzyka.py przepisy`: 15 gatunków
@@ -149,14 +155,20 @@ Prawdziwe nagrania na kliknięcia, świsty, przejścia i lądowania. Kolejność
    `projekt.py dodaj-dzwiek <film> <id> --start S [--glosnosc 0.8]`: efekt na osi (kopia w `<katalog filmu>/dzwieki/`).
    Efekt gra od razu w chwili `--start` (cisza na początku pliku jest przycięta). `--na T` zamiast `--start` kładzie
    efekt tak, by jego szczyt trafił w T (narastanie zaczyna się ok. 2 s wcześniej): tak stawiasz efekt na cięciu i akcji.
-2. **Synteza z osi animacji (film z kodu, wiele zdarzeń co do klatki):** efekty bez plików i licencji:
+2. **Efekt liczony kodem (earshot, MIT, na CPU w ok. sekundę, bez licencji do sprawdzania):**
+   `@@PY@@ "$HERMES_HOME/scripts/projekt.py" efekt <film> <rodzaj> --na T [--dlugosc S] [--ziarno N]` liczy efekt
+   od nowa do `<katalog filmu>/dzwieki/` i kładzie jego szczyt w T. Rodzaje: whoosh (0,6 s, szczyt na środku, więc
+   T = środek przejścia), whoosh-duzy, swish, klik, pop, uderzenie, narastanie (szczyt na końcu), spadek, glitch,
+   pisanie, migawka, dzwonek. Inne `--ziarno` to inne wykonanie tego samego efektu (seria bez powtórzeń).
+   Bez earshot polecenie mówi jednym zdaniem, jak go dodać (`narzedzia.py instaluj earshot`, raz).
+3. **Synteza z osi animacji (film z kodu, wiele zdarzeń co do klatki):** efekty bez plików i licencji:
    `@@PY@@ "$HERMES_HOME/scripts/narzedzia.py" uruchom animacja -- node {ANIM}/scripts/sound.mjs cues.json film.mp4 final.mp4 --lufs -14 [--bed muzyka.wav --bed-at 2.0]`
    (`uruchom animacja` ustawia `ANIM` i `NODE_PATH`). `cues.json`: `[{"sfx":"click","t":0.94},
    {"sfx":"whoosh","t":1.08,"dur":0.5}]`; dźwięki: pop, whoosh, whip, tick, thump, crack, sparkle, buzz, scratch,
    drip, boing, riser, splash, click, step, fall, chime, chirp, burner (+ `vol`, `pan`, `pitch` 0,9–1,3, żeby się nie powtarzały).
    Czasy: zdarzenia w obrazie (klik, zmiana stanu, cięcie) i bity z `rytm.py`; cue **~0,03 s przed** klatką zdarzenia.
    Bez ciągłego „skrobania” pod rysowaniem: dźwięk mają kontakty, nie rysowanie.
-3. **Brak w bibliotece:** biblioteka marki, `@@KNOWLEDGE_DIR@@/wideo/sfx/`, potem **Openverse** (Freesound, bez klucza,
+4. **Brak w bibliotece:** biblioteka marki, `@@KNOWLEDGE_DIR@@/wideo/sfx/`, potem **Openverse** (Freesound, bez klucza,
    bez przeglądarki): `@@PY@@ "$HERMES_HOME/scripts/stock.py" szukaj "whoosh" --typ dzwiek --arkusz out/wideo/fale.png`
    (`--rodzaj efekt|tlo|muzyka`; zapytanie prostym słowem po angielsku: whoosh, click, rain, crowd, door). Arkusz fal
    oglądasz `vision_analyze` (ostre uderzenie, narastanie, ciągłe tło), potem `stock.py pobierz openverse:<id>

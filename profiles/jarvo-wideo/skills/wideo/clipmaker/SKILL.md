@@ -1,17 +1,17 @@
 ---
 name: clipmaker
 description: "Długie nagranie → edytowalne rolki z napisami karaoke."
-version: 1.7.0
+version: 1.8.0
 author: Jarvo
 license: MIT
 metadata:
   hermes:
     tags: [video, repurpose, clips, podcast, webinar, shorts, reels, tiktok]
-    related_skills: [hooki, napisy, nagranie, kontrola-wideo, formaty-wideo, scenariusz]
+    related_skills: [hooki, napisy, nagranie, przepisy-montazu, kontrola-wideo, formaty-wideo, scenariusz]
   jarvo:
     agent: jarvo-wideo
     autonomy: A1
-    reviewed: "2026-10-03"
+    reviewed: "2026-12-13"
 ---
 
 # Clipmaker: długie nagranie → rolki
@@ -89,7 +89,8 @@ K="$HERMES_HOME/scripts/klipy.py"
 `transkrypcja.txt`, `analiza.json`, `klatki/`. Analiza mowy leży obok nagrania (`<nagranie>.mowa.json`).
 
 ## Definition of Done
-- [ ] każda rolka: hook w pierwszych 1–3 s, jedna myśl zrozumiała bez reszty nagrania, puenta na końcu, 20–60 s,
+- [ ] każda rolka: hook w pierwszych 1–3 s, jedna myśl zrozumiała bez reszty nagrania, puenta na końcu, 15…90 s
+      (najczęściej 25…60 s, powód długości poza 20…60 s w KANDYDACI.md),
 - [ ] tytuł-hook nie powtarza zdania mówionego; rolki mają ≥ 3 różne taktyki hooka (gdy rolek ≥ 3),
 - [ ] każde okno ocenione 0–100 w KANDYDACI.md, oceny rolek (średnia ≥ 7, hook ≥ 7), rolki o różnych tematach
       i puentach, tytuł nazywa konkret tej rolki, czasy w źródle w KLIPY.md,

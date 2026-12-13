@@ -1239,7 +1239,7 @@
    }
   },
   "platform-tools": {
-   "wersja": "37.0.1",
+   "wersja": "37.0.3",
    "kiedy": "przy-uzyciu",
    "licencja": "Android SDK License (Google) + licencje open source komponentów AOSP (NOTICE.txt w paczce)",
    "zrodlo": "android-platform-tools",
@@ -1252,9 +1252,9 @@
       "ADB_MDNS": "0"
      },
      "format": "zip",
-     "rozmiar": 8044989,
-     "sha256": "45f4d63113e895ebde0c90f194099a4676b6ac653bd28d54314a9e022bbc1a99",
-     "url": "https://dl.google.com/android/repository/platform-tools_r37.0.1-win.zip",
+     "rozmiar": 8188601,
+     "sha256": "89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d",
+     "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip",
      "usun": [
       "sqlite3.exe",
       "mke2fs.exe",
@@ -1262,8 +1262,7 @@
       "make_f2fs.exe",
       "make_f2fs_casefold.exe",
       "etc1tool.exe",
-      "hprof-conv.exe",
-      "libwinpthread-1.dll"
+      "hprof-conv.exe"
      ],
      "usun_poziom": 1
     },
@@ -1275,9 +1274,9 @@
       "ADB_MDNS": "0"
      },
      "format": "zip",
-     "rozmiar": 8044989,
-     "sha256": "45f4d63113e895ebde0c90f194099a4676b6ac653bd28d54314a9e022bbc1a99",
-     "url": "https://dl.google.com/android/repository/platform-tools_r37.0.1-win.zip",
+     "rozmiar": 8188601,
+     "sha256": "89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d",
+     "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip",
      "usun": [
       "sqlite3.exe",
       "mke2fs.exe",
@@ -1285,8 +1284,7 @@
       "make_f2fs.exe",
       "make_f2fs_casefold.exe",
       "etc1tool.exe",
-      "hprof-conv.exe",
-      "libwinpthread-1.dll"
+      "hprof-conv.exe"
      ],
      "usun_poziom": 1
     },
@@ -1298,9 +1296,9 @@
       "ADB_MDNS": "0"
      },
      "format": "zip",
-     "rozmiar": 16110554,
-     "sha256": "ee39ad5967e95c2a07f04dbcbde96b1a0c916ba376096db5d2f498b7727a5d1d",
-     "url": "https://dl.google.com/android/repository/platform-tools_r37.0.1-darwin.zip",
+     "rozmiar": 16597626,
+     "sha256": "df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6",
+     "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip",
      "usun": [
       "sqlite3",
       "mke2fs",
@@ -1321,9 +1319,9 @@
       "ADB_MDNS": "0"
      },
      "format": "zip",
-     "rozmiar": 9054187,
-     "sha256": "d230f13842f60f782a8645f9c813f8f845bf36089ea7289f28c48f17979313f1",
-     "url": "https://dl.google.com/android/repository/platform-tools_r37.0.1-linux.zip",
+     "rozmiar": 9571024,
+     "sha256": "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1",
+     "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-linux.zip",
      "usun": [
       "sqlite3",
       "mke2fs",
@@ -1541,7 +1539,7 @@
    }
   },
   "scrcpy": {
-   "wersja": "5.0.1",
+   "wersja": "5.1",
    "kiedy": "przy-uzyciu",
    "licencja": "Apache-2.0 (scrcpy) + w paczce LGPL-2.1-or-later (FFmpeg, libusb), Zlib (SDL3), BSD-2-Clause (dav1d), adb z platform-tools (Android SDK License)",
    "zrodlo": "scrcpy",
@@ -1551,9 +1549,9 @@
       "."
      ],
      "format": "zip",
-     "rozmiar": 11264634,
-     "sha256": "b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5",
-     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win64-v5.0.1.zip",
+     "rozmiar": 11573911,
+     "sha256": "c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4",
+     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-win64-v5.1.zip",
      "usun_poziom": 1
     },
     "windows-arm64": {
@@ -1561,9 +1559,9 @@
       "."
      ],
      "format": "zip",
-     "rozmiar": 9825739,
-     "sha256": "16c3fc2068df64946f670e3504b4752073ebae47a416a45b46e79a5ab19c689b",
-     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-winarm64-v5.0.1.zip",
+     "rozmiar": 10029478,
+     "sha256": "d8ef91552640f896fd79a8d09e0ed7b8dac7fc43263e26e4203b680c7a287ddc",
+     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-winarm64-v5.1.zip",
      "usun_poziom": 1
     },
     "macos-arm64": {
@@ -1571,9 +1569,9 @@
       "."
      ],
      "format": "tar.gz",
-     "rozmiar": 12565912,
-     "sha256": "33611e51977a8289e2e124b220f727895181ef2eb9060e0987a4dc2db9cf0d6b",
-     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-macos-aarch64-v5.0.1.tar.gz",
+     "rozmiar": 12909236,
+     "sha256": "7b7a3323ab4936bcfee60b4312c58406a8367339f528f5d3a0b871798a8eaa26",
+     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-macos-aarch64-v5.1.tar.gz",
      "usun_poziom": 1
     },
     "linux-x64": {
@@ -1581,9 +1579,9 @@
       "."
      ],
      "format": "tar.gz",
-     "rozmiar": 17883742,
-     "sha256": "9f969d30cc574816077edecda65719c1c70b0aee1df1ba5fa00779ac07b8fd6e",
-     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-linux-x86_64-v5.0.1.tar.gz",
+     "rozmiar": 18210935,
+     "sha256": "2baf9aa7ce484f23fea9acde48dc9d339a271c04ba36df301a6741ffa96e769e",
+     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-linux-x86_64-v5.1.tar.gz",
      "usun_poziom": 1
     },
     "linux-arm64": {
@@ -1592,7 +1590,7 @@
    }
   },
   "scrcpy-server": {
-   "wersja": "5.0.1",
+   "wersja": "5.1",
    "kiedy": "przy-uzyciu",
    "licencja": "Apache-2.0",
    "zrodlo": "scrcpy",
@@ -1600,37 +1598,37 @@
     "windows-x64": {
      "format": "plik",
      "nazwa_pliku": "scrcpy-server.jar",
-     "rozmiar": 733930,
-     "sha256": "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536",
-     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1"
+     "rozmiar": 734514,
+     "sha256": "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739",
+     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-server-v5.1"
     },
     "windows-arm64": {
      "format": "plik",
      "nazwa_pliku": "scrcpy-server.jar",
-     "rozmiar": 733930,
-     "sha256": "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536",
-     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1"
+     "rozmiar": 734514,
+     "sha256": "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739",
+     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-server-v5.1"
     },
     "macos-arm64": {
      "format": "plik",
      "nazwa_pliku": "scrcpy-server.jar",
-     "rozmiar": 733930,
-     "sha256": "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536",
-     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1"
+     "rozmiar": 734514,
+     "sha256": "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739",
+     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-server-v5.1"
     },
     "linux-x64": {
      "format": "plik",
      "nazwa_pliku": "scrcpy-server.jar",
-     "rozmiar": 733930,
-     "sha256": "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536",
-     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1"
+     "rozmiar": 734514,
+     "sha256": "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739",
+     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-server-v5.1"
     },
     "linux-arm64": {
      "format": "plik",
      "nazwa_pliku": "scrcpy-server.jar",
-     "rozmiar": 733930,
-     "sha256": "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536",
-     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1"
+     "rozmiar": 734514,
+     "sha256": "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739",
+     "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-server-v5.1"
     }
    }
   },
@@ -2145,6 +2143,39 @@
      "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/65727574dfcd264acbb0c3e07860e4e9e9b22185/LICENSE",
      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
      "rozmiar": 11358
+    }
+   ]
+  },
+  "wav2vec2-pl": {
+   "rewizja": "c420ac06eb77821c07b20687108f2508ceea7d52",
+   "kiedy": "przy-uzyciu",
+   "licencja": "Apache-2.0",
+   "zrodlo": "wav2vec2-pl-onnx",
+   "katalog": "wav2vec2-pl",
+   "pliki": [
+    {
+     "cel": "model_int8.onnx",
+     "url": "https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-polish-ONNX/resolve/c420ac06eb77821c07b20687108f2508ceea7d52/onnx/model_int8.onnx",
+     "sha256": "49fff02709e585a98e3fc64c403f5c8a43b8a2224ab46e8ef256a10d4c26f2bb",
+     "rozmiar": 355015183
+    },
+    {
+     "cel": "vocab.json",
+     "url": "https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-polish-ONNX/resolve/c420ac06eb77821c07b20687108f2508ceea7d52/vocab.json",
+     "sha256": "7e9b95fe2a6f6f038a84d85b460bdde230ce351a6e2177e8466c1de8e835a027",
+     "rozmiar": 455
+    },
+    {
+     "cel": "LICENSE",
+     "url": "https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-polish-ONNX/resolve/c420ac06eb77821c07b20687108f2508ceea7d52/LICENSE",
+     "sha256": "609e2cb599f84aaa41d8ef29d8fdb04d164fab22e8d9292ca34a599d0f56a338",
+     "rozmiar": 12624
+    },
+    {
+     "cel": "README.md",
+     "url": "https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-polish-ONNX/resolve/c420ac06eb77821c07b20687108f2508ceea7d52/README.md",
+     "sha256": "68ba848cf0c8b618dc398315861ad1833b4b2362210327bad892eb2bec1d3d93",
+     "rozmiar": 1997
     }
    ]
   },

@@ -3,8 +3,8 @@ E13, F08, decyzja I24; etap E11).
 
 W kontenerze telefonem testowym był emulator Google albo Redroid w usłudze floty, a ekran pokazywał ws-scrcpy w HQ
 (proxy :9122). Natywnie, bez Dockera, telefonem jest telefon właściciela z debugowaniem USB albo bezprzewodowym
-(Android 11+) albo emulator z Android Studio, przez adb z Android SDK Platform-Tools r37.0.1 (vendor/natywne.yaml,
-`kiedy: przy-uzyciu`). Ekran pokazuje scrcpy 5.0.1 w osobnym oknie. Podgląd w HQ (port 9122) jest natywnie wyłączony
+(Android 11+) albo emulator z Android Studio, przez adb z Android SDK Platform-Tools r37.0.3 (vendor/natywne.yaml,
+`kiedy: przy-uzyciu`). Ekran pokazuje scrcpy 5.1 w osobnym oknie. Podgląd w HQ (port 9122) jest natywnie wyłączony
 (I24): zamiast strony w panelu jest okno scrcpy na tym komputerze.
 
   jarvo android on [--akceptuje-licencje] [--wifi ADRES:PORT] [--paruj ADRES:PORT [--kod KOD]] [--urzadzenie SERIAL]
@@ -304,7 +304,7 @@ def uruchom_adb(program: Path | str, argv: list[str], env: dict, czas: float = C
 
 
 def wersja_adb(program: Path | str, env: dict) -> str | None:
-    """Wersja platform-tools z `adb version` („Version 37.0.1-…”) bez uruchamiania serwera."""
+    """Wersja platform-tools z `adb version` („Version 37.0.3-…”) bez uruchamiania serwera."""
     kod, tekst = uruchom_adb(program, ["version"], env, czas=20)
     m = re.search(r"^Version\s+(\S+)", tekst, re.M)
     return (m.group(1).split("-")[0] if m else "?") if kod == 0 else None

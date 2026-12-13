@@ -27,14 +27,17 @@ na którym agent pracuje teraz, inaczej pierwszy), {"typ": "stop"} (karta panelu
          albo zrzutu telefonu), czas odbioru na serwerze f64 (ms od epoki), pts u64 (µs, JPEG: numer klatki), dane.
          Serwer niczego nie przekodowuje: H.264 w Annex B z kodera telefonu, JPEG ze sterownika Komputera.
 
-Telefon: scrcpy-server 5.0.1 (vendor/natywne.yaml `scrcpy-server`, przy pierwszym użyciu przez jarvo/przy_uzyciu.py)
-przez adb z platform-tools Jarva: push do /data/local/tmp, `adb forward tcp:0 localabstract:scrcpy_<scid>` z losowym
-scid, `app_process` z video=true audio=false control=false tunnel_forward=true video_codec=h264, max_size 1280,
-max_fps 60, klatka kluczowa co 2 s (krótki GOP: nowy widz dostaje obraz od razu), power_on=false (podgląd nigdy nie
-budzi ekranu). Strumień 5.0.1 (server/src: DesktopConnection, Streamer): bajt próby, nazwa urządzenia 64 B, kodek
-u32, potem nagłówki 12 B: sesja (bit 63, flagi u32, szerokość, wysokość) albo pakiet (u64 pts z bitem 62 =
-konfiguracja i 61 = klatka kluczowa, rozmiar u32) i dane. Pamięć strumienia: ostatnia sesja, konfiguracja i GOP od
-ostatniej klatki kluczowej, więc nowy widz dostaje sesję, konfigurację i klatkę kluczową jako pierwsze.
+Telefon: scrcpy-server 5.1 (vendor/natywne.yaml `scrcpy-server`, przy pierwszym użyciu przez jarvo/przy_uzyciu.py)
+przez adb z platform-tools Jarva: push do /data/local/tmp (po nim starsze jarvo-scrcpy-server-*.jar znikają),
+`adb forward tcp:0 localabstract:scrcpy_<scid>` z losowym scid, `app_process` z video=true audio=false control=false
+tunnel_forward=true video_codec=h264, max_size 1280, max_fps 60, klatka kluczowa co 2 s (krótki GOP: nowy widz
+dostaje obraz od razu), power_on=false (podgląd nigdy nie budzi ekranu). Strumień 5.1 (server/src: DesktopConnection,
+Streamer): bajt próby, nazwa urządzenia 64 B, kodek u32, potem nagłówki 12 B: sesja (bit 63, flagi u32, szerokość,
+wysokość) albo pakiet (u64 pts z bitem 62 = konfiguracja i 61 = klatka kluczowa, rozmiar u32) i dane. Serwer 5.1
+kończy obraz, gdy zapis do gniazda wideo stoi 10 s (SO_SNDTIMEO w DesktopConnection), więc źródło czyta gniazdo bez
+przerwy (zdarzenia od razu idą do kolejek widzów), a taki koniec (łącze stoi, Tailscale zerwany) to zwykłe
+ponowienie. Pamięć strumienia: ostatnia sesja, konfiguracja i GOP od ostatniej klatki kluczowej, więc nowy widz
+dostaje sesję, konfigurację i klatkę kluczową jako pierwsze.
 Nazwy telefonów (first, second, third) i seriale adb daje PhoneUse (`<stan>/telefon.json` z `jarvo telefon on`:
 katalog tools/ i Python serwera phone): krótki proces z tools/body.py (`Phone.load`, PHONEUSE_NO_RECONNECT=1),
 bez czytania plików telefonów przez panel. Ekran wygaszony = PhoneUse ping `screen_on: false`.
@@ -66,10 +69,13 @@ import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
-SCRCPY_WERSJA = "5.0.1"
+SCRCPY_WERSJA = "5.1"           # = wersja scrcpy-server w vendor/natywne.yaml: inną serwer odrzuca (Options.parse)
 NARZEDZIE_SERWERA = "scrcpy-server"
 PLIK_SERWERA = "scrcpy-server.jar"
 NA_TELEFONIE = f"/data/local/tmp/jarvo-scrcpy-server-{SCRCPY_WERSJA}.jar"
+# po wgraniu nowego pliku: starsze wersje serwera Jarva (ten sam wzór nazwy) znikają z telefonu, cudze pliki zostają
+USUN_STARE_SERWERY = ('for f in /data/local/tmp/jarvo-scrcpy-server-*.jar; do '
+                      f'[ "$f" = {NA_TELEFONIE} ] || rm -f "$f"; done')
 BRAK_SERWERA = "jarvo-brak-scrcpy-server"     # odpowiedź `adb shell`, gdy pliku serwera nie ma na telefonie
 OPCJE_SCRCPY = ("log_level=warn", "video=true", "audio=false", "control=false", "tunnel_forward=true",
                 "video_codec=h264", "max_size=1280", "max_fps=60", "video_bit_rate=4000000",
@@ -100,7 +106,7 @@ DZIALANIA_WLASCICIELA = frozenset({"klik", "kolko", "klawisz", "tekst", "adres",
 KONFIG, KLUCZ, DELTA, JPEG = 1, 2, 3, 4
 _NAGLOWEK_RAMKI = struct.Struct(">Bdq")
 
-# znaczniki nagłówka pakietu scrcpy 5.0.1 (server/.../device/Streamer.java)
+# znaczniki nagłówka pakietu scrcpy 5.1 (server/.../device/Streamer.java)
 FLAGA_SESJI = 1 << 63
 FLAGA_KONFIG = 1 << 62
 FLAGA_KLUCZ = 1 << 61
@@ -122,7 +128,7 @@ def tekst(**pola: Any) -> str:
 
 
 class BladProtokolu(ValueError):
-    """Strumień scrcpy nie zgadza się z protokołem 5.0.1."""
+    """Strumień scrcpy nie zgadza się z protokołem 5.1."""
 
 
 class BladZrodla(RuntimeError):
@@ -136,7 +142,7 @@ class Niedostepny(RuntimeError):
 # ---------------------------------------------------------------------------------------------- protokół scrcpy
 
 class ParserScrcpy:
-    """Przyrostowy parser strumienia wideo scrcpy-server 5.0.1. `dodaj(bajty)` zwraca zdarzenia:
+    """Przyrostowy parser strumienia wideo scrcpy-server 5.1. `dodaj(bajty)` zwraca zdarzenia:
     ("urzadzenie", nazwa), ("kodek", nazwa), ("sesja", w, h), ("pakiet", konfiguracja, klucz, pts, dane)."""
 
     def __init__(self, *, bajt_proby: bool = True):
@@ -552,7 +558,8 @@ async def zrodlo_scrcpy(adb: str, serial: str, serwer: Path, *, opcje: tuple[str
     scid = random.randrange(1, 1 << 31)
     port = int((await _uruchom(adb, "-s", serial, "forward", "tcp:0", f"localabstract:scrcpy_{scid:08x}")).strip())
     # plik serwera na telefonie (nazwa z wersją) zostaje między sesjami: jedno `adb shell` sprawdza rozmiar i od razu
-    # uruchamia serwer; push (ok. 0,9 s przez Tailscale) tylko, gdy pliku nie ma albo ma inny rozmiar
+    # uruchamia serwer; push (ok. 0,9 s przez Tailscale) tylko, gdy pliku nie ma albo ma inny rozmiar, a po nim jedno
+    # `adb shell` usuwa starsze wersje (USUN_STARE_SERWERY)
     rozmiar = Path(serwer).stat().st_size
     polecenie = (f'if [ "$(stat -c %s {NA_TELEFONIE} 2>/dev/null)" = "{rozmiar}" ]; then CLASSPATH={NA_TELEFONIE} '
                  f"exec app_process / com.genymobile.scrcpy.Server {SCRCPY_WERSJA} scid={scid:08x} {' '.join(opcje)}; "
@@ -594,6 +601,7 @@ async def zrodlo_scrcpy(adb: str, serial: str, serwer: Path, *, opcje: tuple[str
                 await proc.wait()
                 ogon.clear()
                 await _uruchom(adb, "-s", serial, "push", str(serwer), NA_TELEFONIE, czas=60.0)
+                await _uruchom(adb, "-s", serial, "shell", USUN_STARE_SERWERY)
                 continue
             raise BladZrodla("scrcpy-server nie wstał: " + (" ".join(ogon)[-200:] or "brak odpowiedzi"))
         parser = ParserScrcpy(bajt_proby=False)

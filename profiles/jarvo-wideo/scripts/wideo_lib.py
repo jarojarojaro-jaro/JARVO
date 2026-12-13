@@ -875,7 +875,8 @@ def _norm(tok: str) -> str:
 
 
 def align_display(words: list[Word], text: str) -> list[Word]:
-    """Słowa z lektora → słowa do napisów w pisowni oryginału (z ? i !, bez przecinków i kropek, bez {klamer})."""
+    """Słowa z lektora → słowa do napisów w pisowni oryginału (z ? i !, bez przecinków i kropek, bez {klamer}).
+    Koniec zdania w tekście (kropka, ?, !, … przed wielką literą albo końcem tekstu) zostaje podziałem napisu."""
     toks = bez_klamer(text).split()
     j, out = 0, []
     for w in words:
@@ -884,47 +885,10 @@ def align_display(words: list[Word], text: str) -> list[Word]:
             if _norm(toks[k]) == n and n:
                 disp, j = toks[k], k + 1
                 break
+        zdanie = bool(re.search(r"[.!?…][\"'”»)\]]*$", disp)) and (j >= len(toks) or not toks[j][:1].islower())
         disp = disp.strip("\"'„”«»()[]").rstrip(",.;:…")
-        out.append(Word(w.start, w.end, disp or w.text, w.podzial))
+        out.append(Word(w.start, w.end, disp or w.text, w.podzial or zdanie))
     return out
-
-
-# polska typografia: krótkie słowo nie zostaje na końcu grupy („sierotka”), przechodzi do następnej
-ORPHANS = {"a", "i", "o", "u", "w", "z", "do", "na", "od", "po", "za", "ze", "we", "że", "to", "czy", "ale", "bo",
-           "jak", "nie", "się", "dla", "pod", "nad", "przy", "bez", "oraz", "lub"}
-
-
-def chunk_words(words: list[Word], max_words: int, max_chars: int) -> list[list[Word]]:
-    """Grupy słów na ekran: limit słów i znaków, przerwa po końcu zdania, przy pauzie > 0,45 s albo po słowie
-    z `podzial` (podział zaznaczony w tekście lektora)."""
-    groups: list[list[Word]] = []
-    cur: list[Word] = []
-    for w in words:
-        if cur:
-            text_len = len(" ".join(x.text for x in cur + [w]))
-            pause = w.start - cur[-1].end
-            sentence_end = re.search(r"[.!?…]$", cur[-1].text) or cur[-1].podzial
-            if len(cur) >= max_words or text_len > max_chars or pause > 0.45 or sentence_end:
-                carry = []
-                if (not sentence_end and pause <= 0.45 and len(cur) > 1
-                        and re.sub(r"[^\w]", "", cur[-1].text.lower()) in ORPHANS):
-                    carry = [cur.pop()]
-                groups.append(cur)
-                cur = carry
-        cur.append(w)
-    if cur:
-        groups.append(cur)
-    # samotne słowo na końcu zdania dołącza do poprzedniej grupy (bez „wiszących” napisów)
-    merged: list[list[Word]] = []
-    for g in groups:
-        prev = merged[-1] if merged else None
-        if (prev and len(g) == 1 and not re.search(r"[.!?…]$", prev[-1].text) and not prev[-1].podzial
-                and g[0].start - prev[-1].end <= 0.45
-                and len(" ".join(x.text for x in prev + g)) <= max_chars + 8):
-            prev.extend(g)
-        else:
-            merged.append(g)
-    return merged
 
 
 def hex_to_ass(color: str, alpha: int = 0) -> str:
@@ -943,14 +907,6 @@ def ass_time(t: float) -> str:
     m, cs = divmod(cs, 6000)
     s, cs = divmod(cs, 100)
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
-
-
-def srt_time(t: float) -> str:
-    ms = max(0, int(round(t * 1000)))
-    h, ms = divmod(ms, 3_600_000)
-    m, ms = divmod(ms, 60_000)
-    s, ms = divmod(ms, 1000)
-    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
 def ass_escape(text: str) -> str:
@@ -1038,9 +994,12 @@ def margines_napisow(w: int, h: int) -> int:
 
 
 def build_ass(w: int, h: int, words: list[Word], style: SubStyle, titles: list[tuple[float, float, str]] | None = None,
-              dol_px: float | None = None) -> str:
-    """Plik ASS: napisy z czasu słów (karaoke = aktywne słowo w kolorze akcentu) + teksty ekranowe scen. `dol_px`:
-    najniższy piksel napisu na dole z obrysem i cieniem (napisy_w_pionie), zamiast marginesu z safe_margins."""
+              dol_px: float | None = None, fps: float = 24.0, ciecia: list[float] | tuple = ()) -> str:
+    """Plik ASS: napisy z czasu słów (karaoke = aktywne słowo w kolorze akcentu) + teksty ekranowe scen. Podział
+    i czas napisów z ed.lines_from_words (zasady Netflix, cięcia ujęć `ciecia`): zwykłe do dwóch linii, karaoke
+    w jednej; znaków w linii tyle, ile mieści pas napisów tym krojem (najwyżej NAPIS_ZNAKI, w pionie
+    NAPIS_ZNAKI_PION). `dol_px`: najniższy piksel napisu na dole z obrysem i cieniem (napisy_w_pionie), zamiast
+    marginesu z safe_margins."""
     portrait = h > w
     size = even(min(w, h) * (0.074 if portrait else 0.058) * style.rozmiar)
     outline = max(2, round(size * 0.075))
@@ -1069,36 +1028,34 @@ def build_ass(w: int, h: int, words: list[Word], style: SubStyle, titles: list[t
         fade = "{\\fad(0,120)}" if a <= 0.01 else "{\\fad(120,120)}"   # od pierwszej klatki (miniatura, hook)
         ev.append(f"Dialogue: 1,{ass_time(a)},{ass_time(b)},Tytul,,0,0,0,,{fade}{t}")
     if style.styl != "brak" and words:
-        disp = [Word(x.start, x.end, x.text.upper() if style.wielkie else x.text, x.podzial) for x in words]
-        max_chars = 18 if portrait else 30
-        groups = chunk_words(disp, 3 if style.styl == "karaoke" else 7, max_chars if style.styl == "karaoke" else max_chars * 2)
-        for gi, g in enumerate(groups):
-            nxt = groups[gi + 1][0].start if gi + 1 < len(groups) else g[-1].end + 0.6
-            g_end = min(nxt, g[-1].end + 0.35)
-            if style.styl == "karaoke":
-                for wi, cur in enumerate(g):
-                    a = cur.start if wi else min(cur.start, g[0].start)
-                    b = g[wi + 1].start if wi + 1 < len(g) else g_end
-                    if b <= a:
-                        continue
-                    parts = []
-                    for k, x in enumerate(g):
-                        t = ass_escape(x.text)
-                        parts.append(f"{{\\c{acc}\\fscx108\\fscy108}}{t}{{\\c{prim}\\fscx100\\fscy100}}" if k == wi else t)
-                    ev.append(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},Napisy,,0,0,0,,{' '.join(parts)}")
-            else:
-                ev.append(f"Dialogue: 0,{ass_time(g[0].start)},{ass_time(g_end)},Napisy,,0,0,0,,{ass_escape(' '.join(x.text for x in g))}")
+        karaoke = style.styl == "karaoke"
+        # Inter Bold: ok. 0,6 em na znak WIELKIMI literami i 0,5 em małymi (ze spacjami), z zapasem
+        znaki = int((w - m["l"] - m["r"]) / (size * (0.62 if style.wielkie else 0.52)))
+        znaki = max(8, min(ed.NAPIS_ZNAKI_PION if portrait else ed.NAPIS_ZNAKI, znaki))
+        linie = ed.lines_from_words([(x.start, x.end, x.text.upper() if style.wielkie else x.text, x.podzial) for x in words],
+                                    max_chars=znaki, max_lines=1 if karaoke else 2, fps=fps, ciecia=ciecia)
+        for ln in linie:
+            if not karaoke:
+                ev.append(f"Dialogue: 0,{ass_time(ln['start'])},{ass_time(ln['end'])},Napisy,,0,0,0,,{ass_escape(ln['text'])}")
+                continue
+            ws = ln["words"]                   # karaoke: zdarzenie na każde aktywne słowo, razem cały czas napisu
+            for wi in range(len(ws)):
+                # najwyżej do końca napisu: napis bywa krótszy od mowy (przerwa 2 klatek przed następnym, cięcie),
+                # a zdarzenie za nim stałoby na ekranie razem z następnym napisem
+                a = min(ln["end"], ln["start"] + (ws[wi][0] if wi else 0.0))
+                b = min(ln["end"], ln["start"] + ws[wi + 1][0]) if wi + 1 < len(ws) else ln["end"]
+                if b <= a:
+                    continue
+                parts = [f"{{\\c{acc}\\fscx108\\fscy108}}{ass_escape(x[2])}{{\\c{prim}\\fscx100\\fscy100}}" if k == wi
+                         else ass_escape(x[2]) for k, x in enumerate(ws)]
+                ev.append(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},Napisy,,0,0,0,,{' '.join(parts)}")
     return "\n".join(head + ev) + "\n"
 
 
-def build_srt(words: list[Word], max_chars: int = 42) -> str:
-    """SRT do wgrania na platformę (napisy „miękkie”) i do korekty przez człowieka."""
-    groups = chunk_words(words, 12, max_chars)
-    lines = []
-    for i, g in enumerate(groups, 1):
-        end = g[-1].end if i == len(groups) else min(groups[i][0].start, g[-1].end + 0.35)
-        lines.append(f"{i}\n{srt_time(g[0].start)} --> {srt_time(end)}\n{' '.join(x.text for x in g)}\n")
-    return "\n".join(lines)
+def build_srt(words: list[Word], fps: float = 24.0, ciecia: list[float] | tuple = ()) -> str:
+    """SRT do wgrania na platformę (napisy „miękkie”) i do korekty przez człowieka: zasady Netflix z
+    ed.lines_from_words (42 znaki, 2 linie, 17 znaków/s, cięcia ujęć `ciecia`), podział z lektora zostaje granicą."""
+    return ed.to_srt(ed.lines_from_words([(w.start, w.end, w.text, w.podzial) for w in words], fps=fps, ciecia=ciecia))
 
 
 def parse_srt(text: str) -> list[tuple[float, float, str]]:

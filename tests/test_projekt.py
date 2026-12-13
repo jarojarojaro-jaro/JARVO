@@ -64,7 +64,8 @@ def test_captions_from_speech_follow_cuts(film):
                              {"id": "b", "src": str(film), "kind": "video", "in": 2, "out": 4}]})
     assert pr.main(["napisy", str(film)]) == 0
     caps = [(round(x["start"], 2), x["text"]) for x in proj(film)["texts"] if x.get("cap")]
-    assert caps == [(0.1, "Raz dwa."), (1.2, "Trzy cztery.")]      # drugi klip zaczyna się na osi w 1.0 s
+    # drugi klip zaczyna się na osi w 1.0 s: napis wchodzi z ujęciem; pierwszy wcześniej, by stał 0,83 s
+    assert caps == [(0.08, "Raz dwa."), (1.0, "Trzy cztery.")]
 
 
 def _has_playwright():
@@ -118,11 +119,19 @@ def test_captions_karaoke_keep_word_times(film):
         [[0.1, 0.5, "Raz"], [0.6, 0.9, "dwa."], [2.2, 2.6, "Trzy"], [2.7, 3.0, "cztery."]], [], 4.0)), encoding="utf-8")
     assert pr.main(["napisy", str(film), "--karaoke"]) == 0
     caps = [x for x in proj(film)["texts"] if x.get("cap")]
-    assert caps[0]["hl"] == pr.KARAOKE_HL and caps[0]["words"] == [[0.0, 0.4, "Raz"], [0.5, 0.8, "dwa."]]
+    assert caps[0]["hl"] == pr.KARAOKE_HL and caps[0]["words"] == [[0.02, 0.42, "Raz"], [0.52, 0.82, "dwa."]]
     p = ed.normalize(proj(film), pr.resolve)
     assert [len(x.get("kara") or []) for x in p["texts"]] == [2, 2]
     assert pr.main(["napisy", str(film), "--karaoke", "#00FF00"]) == 0
     assert all(x["hl"] == "#00FF00" for x in proj(film)["texts"] if x.get("cap"))
+    # karaoke w jednej linii (zwykłe napisy do dwóch): też przy wyglądzie karaoke z poprzednich napisów
+    zdanie = "Dzisiaj pokażę wam jak nagrać dobry film w domu."
+    ed.speech_path(film).write_text(json.dumps(ed.speech_data(
+        [[0.1 + i * 0.4, 0.4 + i * 0.4, s] for i, s in enumerate(zdanie.split())], [], 4.0)), encoding="utf-8")
+    assert pr.main(["napisy", str(film)]) == 0
+    caps = [x for x in proj(film)["texts"] if x.get("cap")]
+    assert caps[0]["hl"] == "#00FF00" and " ".join(x["text"] for x in caps) == zdanie
+    assert all("\n" not in x["text"] for x in caps)
 
 
 @pytest.mark.skipif(not _has_playwright(), reason="render napisów potrzebuje playwright (narzedzia.py instaluj html)")

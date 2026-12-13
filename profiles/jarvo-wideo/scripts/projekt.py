@@ -8,6 +8,11 @@ w edytorze. Użytkownik po otwarciu edytora widzi Twoje zmiany osobno i może je
     projekt.py pokaz <film>                        # co jest na osi (klipy, napisy, audio, długość)
     projekt.py dodaj-audio <film> <plik> [--start S] [--od S] [--do S] [--glosnosc 0.8] [--wycisz-film] [--narastanie 1] [--wyciszanie 2]
     projekt.py dzwiek <film> <id> [--glosnosc 0.3] [--narastanie S] [--wyciszanie S] [--wycisz|--wlacz] [--przypnij|--odlacz]
+                      [--rola muzyka|mowa|efekt]   # rola w miksie: muzyka cichnie pod mową, efekt gra bez zmian
+    projekt.py sciszanie <film> [--sila 14] [--wylacz|--wlacz]   # muzyka sama ściszana pod mową (domyślnie 14 dB)
+    projekt.py efekt <film> <rodzaj> [--dlugosc S] [--na T | --start S] [--glosnosc 1] [--ziarno N] [--tylko-plik]
+                                    # efekt liczony kodem na CPU (earshot): whoosh, klik, uderzenie… do dzwieki/;
+                                    # --na: szczyt efektu w T (whoosh na środku przejścia)
     projekt.py dzwieki [--kategoria pieniadze] [--rola uderzenie] [--szukaj monety] [--muzyka]   # biblioteka CC0
     projekt.py dodaj-dzwiek <film> <id> [--start S | --na T] [--glosnosc 1] [--narastanie S] [--wyciszanie S]   # --na: szczyt w T
     projekt.py zdanie <film> --na T [--przed ID|brak] [--uderzenie ID] [--po ID|brak] [--rozbieg 1.17] [--odstep 0.83]
@@ -45,6 +50,9 @@ w edytorze. Użytkownik po otwarciu edytora widzi Twoje zmiany osobno i może je
                                     # preset i opcje domyślnie z projektu (z-kodu --strona)
     projekt.py podmien <film> <id> --plik nowe.mp4 [--bez-renderu]   # ujęcie zrobione inaczej, ta sama długość
     projekt.py sprawdz <film>                      # walidacja jak przy eksporcie
+    projekt.py eksport-nle <film|projekt.edycja.json> --format fcpxml|otio|srt|vtt|rozdzialy|folder [-o CEL] [--kopie]
+                                    # montaż do DaVinci Resolve, Final Cut i Premiere (FCPXML 1.10, OTIO), napisy,
+                                    # rozdziały YouTube; folder: wszystko naraz z NOTATKA.txt (co nie przechodzi 1:1)
     projekt.py render <film> [--out plik.mp4]      # nowa wersja obok oryginału, na końcu linia MEDIA:
     (typografia słowo po słowie, klucz `typo`: plan i poprawki robi typografia.py; render rysuje ją tak jak edytor)
 
@@ -63,6 +71,12 @@ w planie muzyki), chyba że podasz własne `--slowa plik@od`.
 Uwagi (`notes` w projekcie) zostawia właściciel w edytorze HQ: prośba przypięta do chwili osi, często z kadrem
 (obraz w inboxie, oglądasz go przez vision_analyze). Każdą zamykasz `uwaga … --zrobione` albo `--odrzuc` z powodem;
 edytor pokazuje je wtedy jako ✓ z Twoim opisem. `render` ostrzega, gdy zostały otwarte.
+
+Recenzja: każde polecenie zmieniające projekt (także typografia.py) zapisuje zmianę do `<film>.zmiany.json` (operacja,
+`--powod`, zakres osi, stan przed i po). Właściciel w edytorze HQ ogląda ją Przed/Po i decyduje: Zostaw, Popraw
+(notatka wraca jako uwaga z osi) albo Odrzuć (cofa tylko tę zmianę). Odrzucenia i poprawki trafiają do
+`recenzja-reguly.md` w katalogu filmu i do Twoich orzeczeń w skarbcu (obowiązują we wszystkich filmach, ta sama reguła
+drugi raz = licznik „×N”); `pokaz` wypisuje stan recenzji i obie listy reguł.
 """
 
 from __future__ import annotations
@@ -91,6 +105,7 @@ for cand in (HERE, _REPO / "hq" / "plugin"):
         sys.path.insert(0, str(cand))
         break
 import edytor as ed  # noqa: E402
+import eksport_nle as nle  # noqa: E402
 
 NAPISY_JS = next((p for p in (HERE / "edytor_napisy.js", _REPO / "hq" / "web" / "src" / "44-napisy.js") if p.exists()), None)
 TYPO_JS = next((p for p in (HERE / "edytor_typografia.js", _REPO / "hq" / "web" / "src" / "48-typografia.js") if p.exists()), None)
@@ -123,6 +138,12 @@ def even(n: float) -> int:
 
 # ---------------------------------------------------------------- projekt: odczyt, zapis, oś czasu
 
+# film → projekt z pliku tuż przed pierwszym zapisem tego polecenia: stan „przed” zmiany w recenzji (zapisz_zmiane), więc
+# poprawki właściciela zapisane w edytorze HQ w trakcie długiego polecenia (efekt, lektor) nie idą na konto agenta;
+# bez pliku projektu: nowy projekt z samego filmu (load), więc i pierwsza zmiana filmu trafia do recenzji
+PRZED_ZAPISEM: dict[Path, dict | None] = {}
+
+
 def load(film: Path) -> dict:
     """Projekt z pliku albo nowy z samego filmu (jak przy pierwszym otwarciu edytora)."""
     pp = ed.project_path(film)
@@ -135,21 +156,23 @@ def load(film: Path) -> dict:
         raise SystemExit(f"nie mogę odczytać filmu: {film}")
     fps = info.get("fps") or 30
     w, h = ed.kadr_eksportu(even(info.get("w") or 1920), even(info.get("h") or 1080))   # 4K → 1080p, jak w edytorze
-    return {"version": 1, "format": "orig",
+    proj = {"version": 1, "format": "orig",
             "canvas": {"w": w, "h": h, "fps": min(FPS, key=lambda f: abs(f - fps))},
             "clips": [{"id": new_id("c"), "src": str(film), "kind": "video", "in": 0, "out": info.get("duration") or 5,
                        "speed": 1, "volume": 1, "muted": False, "fit": "contain"}],
             "texts": [], "audio": []}
+    PRZED_ZAPISEM.setdefault(film, json.loads(json.dumps(proj)))
+    return proj
 
 
 def save(film: Path, proj: dict) -> Path:
     """Zapis atomowy; `rev` i `zmienil` mówią edytorowi, że projekt zmienił agent (wczyta zmiany sam)."""
+    if film not in PRZED_ZAPISEM:
+        PRZED_ZAPISEM[film] = projekt_z_pliku(film)
     proj["rev"] = int(proj.get("rev") or 0) + 1
     proj["zmienil"] = {"kto": "jarvo-wideo", "kiedy": time.time()}
     pp = ed.project_path(film)
-    tmp = pp.with_name(f".{pp.name}.part")
-    tmp.write_text(json.dumps(proj, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(pp)
+    ed.zapisz_atomowo(pp, json.dumps(proj, ensure_ascii=False, indent=1))
     return pp
 
 
@@ -356,9 +379,14 @@ def cmd_pokaz(film: Path, a) -> int:
     if typo["bloki"]:
         print(f"Typografia: {len(typo['bloki'])} bloków, motyw {typo['motyw']} (szczegóły: typografia.py pokaz)")
     print("Audio:" if proj.get("audio") else "Audio: brak")
+    if proj.get("audio"):
+        sc = ed.sciszanie_norm(proj.get("sciszanie"))
+        stan = f"ściszana o {sc['db']:g} dB" if sc else "bez ściszania"
+        print(f"  muzyka pod mową: {stan} (projekt.py sciszanie)")
     for m in proj.get("audio") or []:
         print(f"  [{m.get('id')}] od {m['start']:6.2f} przez {m['out'] - m['in']:.2f} s  "
               + (f"{m['label']} ({Path(m['src']).name})" if m.get("label") else Path(m["src"]).name)
+              + f" · {ed.rola_audio(m, Path(m['src']), m['out'] - m['in'])}"
               + f" · głośność {m.get('volume', 1):.2f}{opis_zaniku(m)}"
               + (f" · czysty głos {m['voice']}" if m.get("voice") else "") + (" · przypięte do obrazu" if m.get("linked") else ""))
     notes = sorted((n for n in proj.get("notes") or [] if isinstance(n, dict)), key=lambda n: float(n.get("t") or 0))
@@ -369,6 +397,25 @@ def cmd_pokaz(film: Path, a) -> int:
             stan = f"✓ {n.get('odp') or 'zrobione'}" if n.get("done") else "OTWARTA"
             kadr = f" · kadr {n['img']}" if n.get("img") else ""
             print(f"  [{n.get('id')}] {float(n.get('t') or 0):6.2f}  {(n.get('text') or '(kadr)')!r}{kadr} · {stan}")
+    zmiany = ed.zmiany_wczytaj(film)
+    if zmiany:
+        czeka = sum(1 for z in zmiany if z.get("status") == "czeka")
+        print(f"Recenzja Twoich zmian w edytorze HQ ({czeka} czeka z {len(zmiany)}):")
+        for z in zmiany[-12:]:
+            stan = {"czeka": "czeka", "zostawiona": "zostawiona", "odrzucona": "ODRZUCONA", "poprawka": "DO POPRAWY"}.get(z.get("status"), "?")
+            nota = f": {z['notatka']}" if z.get("notatka") else ""
+            print(f"  [{z.get('id')}] {float(z.get('od') or 0):6.2f}–{float(z.get('do') or 0):6.2f}  {z.get('op')} „{z.get('powod')}” · {stan}{nota}")
+    reguly = film.with_name(ed.RECENZJA_REGULY)
+    if reguly.is_file():
+        linie = [x for x in reguly.read_text(encoding="utf-8").splitlines() if x.startswith("- ")]
+        print(f"Reguły z recenzji tego filmu ({reguly}; nie powtarzaj tych zmian, „×N” = tyle razy):")
+        for x in linie[-20:]:
+            print(f"  {x[2:]}")
+    wszystkie = reguly_skarbca()
+    if wszystkie:
+        print(f"Reguły z recenzji we wszystkich filmach (moje orzeczenia w skarbcu, {len(wszystkie)}):")
+        for x in wszystkie[-20:]:
+            print(f"  {x}")
     if a.json:
         print(json.dumps(proj, ensure_ascii=False, indent=1))
     return 0
@@ -389,6 +436,49 @@ def cmd_uwaga(film: Path, a) -> int:
     return 0
 
 
+# polecenia, które nie zmieniają montażu albo tworzą projekt od zera (nie ma czego recenzować)
+BEZ_RECENZJI = {"pokaz", "sprawdz", "render", "uwaga", "slychac", "z-kodu", "eksport-nle"}
+
+
+def projekt_z_pliku(film: Path) -> dict | None:
+    try:
+        proj = json.loads(ed.project_path(film).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return proj if isinstance(proj, dict) else None
+
+
+def reguly_skarbca() -> list[str]:
+    """Orzeczenia z recenzji edytora HQ (źródło edytor.RECENZJA_ZRODLO) ze skarbca: obowiązują we wszystkich filmach,
+    licznik „(×N)” = ile razy właściciel je powtórzył. Skarbiec jak w film.py (JARVO_KNOWLEDGE_DIR)."""
+    skarbiec = Path(os.environ.get("JARVO_KNOWLEDGE_DIR", "/opt/data/jarvo/knowledge"))
+    out: list[str] = []
+    for p in sorted((skarbiec / "orzeczenia").glob("*.md")):
+        try:
+            linie = p.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        out += [re.sub(r"\s*\(źródło: .*\)\s*$", "", x[2:]) for x in linie
+                if x.startswith("- ") and f"(źródło: {ed.RECENZJA_ZRODLO}" in x]
+    return out
+
+
+def zapisz_zmiane(film: Path, op: str, powod: str | None, skrypt: str, argv: list[str]) -> dict | None:
+    """Zmiana projektu poleceniem `skrypt argv` (projekt.py, typografia.py) jako pozycja recenzji w edytorze HQ
+    (edytor.zmiana_dodaj): operacja, powód i stan przed (plik przed pierwszym zapisem polecenia, PRZED_ZAPISEM)."""
+    p0 = PRZED_ZAPISEM.pop(film, None)
+    p1 = projekt_z_pliku(film)
+    if p0 is None or p1 is None:
+        return None
+    import shlex
+    polecenie = f"{skrypt} " + " ".join(shlex.quote(x) for x in argv)
+    z = ed.zmiana_dodaj(film, p0, p1, op, powod or polecenie, polecenie=polecenie)
+    if z:                       # na stderr: wynik polecenia (linia MEDIA:, JSON z --json) zostaje na końcu stdout
+        print(f"Zmiana {z['id']} czeka na recenzję w edytorze HQ" + ("" if powod else " (bez --powod: właściciel widzi samo polecenie)") + ".",
+              file=sys.stderr)
+    return z
+
+
 def cmd_dodaj_audio(film: Path, a) -> int:
     proj = load(film)
     src = resolve(a.plik)
@@ -400,13 +490,30 @@ def cmd_dodaj_audio(film: Path, a) -> int:
         raise SystemExit("pusty fragment audio (sprawdź --od/--do)")
     item = {"id": new_id("a"), "src": str(src), "start": max(0.0, a.start), "in": od, "out": do,
             "volume": max(0.0, min(2.0, a.glosnosc)), **zanik_z_arg(a, do - od)}
+    if ed.rola_niepewna(item, src, do - od) and (rola := rola_z_vad(src, od)):
+        item["rola"] = rola                     # długi plik bez podpowiedzi w nazwie: mowa albo muzyka według VAD
     proj.setdefault("audio", []).append(item)
     if a.wycisz_film:
         for c in proj["clips"]:
             c["muted"] = True
     save(film, proj)
-    print(f"Dodano audio [{item['id']}] {src.name} od {item['start']:.2f} s ({do - od:.2f} s)")
+    print(f"Dodano audio [{item['id']}] {src.name} od {item['start']:.2f} s ({do - od:.2f} s)"
+          + (f" · rola {item['rola']} (VAD)" if item.get("rola") else ""))
     return 0
+
+
+def rola_z_vad(src: Path, od: float) -> str | None:
+    """Mowa czy muzyka według Silero VAD (jarvo-stt --mowa, bez rozpoznawania słów); None bez jarvo-stt albo przy
+    błędzie (wtedy rola z długości, poprawka: `dzwiek --rola`)."""
+    stt = ed.tools()["stt"]
+    if not stt:
+        return None
+    try:
+        r = subprocess.run(ed.vad_cmd(src, od, stt), capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=300)
+        return ed.rola_z_vad(json.loads(r.stdout.strip().splitlines()[-1])) if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
 
 
 def zanik_z_arg(a, d: float, old: dict | None = None) -> dict:
@@ -445,13 +552,32 @@ def cmd_dzwiek(film: Path, a) -> int:
         if x in proj["clips"]:
             raise SystemExit("--przypnij/--odlacz dotyczy elementu audio (dźwięk klipu i tak idzie z klipem)")
         x["linked"] = bool(a.przypnij)
+    if a.rola:
+        if x in proj["clips"]:
+            raise SystemExit("--rola dotyczy elementu audio (dźwięk klipu to zawsze mowa)")
+        x["rola"] = a.rola
     for arg, key in (("narastanie", "fadeIn"), ("wyciszanie", "fadeOut")):
         if getattr(a, arg) == 0:                   # 0 = bez zaniku
             x.pop(key, None)
     x.update(zanik_z_arg(a, d, x))
     save(film, proj)
     print(f"[{a.id}] głośność {x.get('volume', 1):.2f}{' · wyciszony' if x.get('muted') else ''}{opis_zaniku(x)}"
-          f"{' · przypięte do obrazu' if x.get('linked') else ''}")
+          f"{' · przypięte do obrazu' if x.get('linked') else ''}{' · rola ' + x['rola'] if x.get('rola') else ''}")
+    return 0
+
+
+def cmd_sciszanie(film: Path, a) -> int:
+    """Muzyka sama ściszana pod mową w eksporcie (edytor.sciszanie_*), jak przełącznik w zakładce Audio edytora HQ."""
+    proj = load(film)
+    sc = dict(proj.get("sciszanie") or {})
+    if a.wylacz or a.wlacz:
+        sc["wlacz"] = bool(a.wlacz)
+    if a.sila is not None:
+        sc["db"] = round(max(ed.SCISZANIE_ZAKRES[0], min(ed.SCISZANIE_ZAKRES[1], a.sila)), 1)
+    proj["sciszanie"] = sc
+    save(film, proj)
+    n = ed.sciszanie_norm(sc)
+    print(f"Muzyka pod mową: ściszana o {n['db']:g} dB, wraca w pauzach." if n else "Muzyka pod mową: bez ściszania.")
     return 0
 
 
@@ -572,20 +698,23 @@ def timeline_words(proj: dict) -> list[list]:
 
 def cmd_napisy(film: Path, a) -> int:
     proj = load(film)
-    if a.srt:
-        lines = ed.parse_srt(Path(a.srt).read_text(encoding="utf-8", errors="replace"))
-    else:
-        words = timeline_words(proj)
-        if not words:
-            raise SystemExit("brak analizy mowy: w edytorze „Mowa → Wykryj mowę”, albo podaj --srt")
-        lines = ed.lines_from_words(words)
-    t = total(proj)
     old = next((x for x in proj.get("texts") or [] if x.get("cap")), None)
     look = {k: old[k] for k in ("x", "y", "size", "color", "bg", "style", "font", "bold", "maxw", "hl") if old and k in old}
     if a.karaoke is not None:
         look["hl"] = a.karaoke or KARAOKE_HL
     if a.kroj is not None:
         look["font"] = kroj_z_nazwy(a.kroj)
+    if a.srt:
+        lines = ed.parse_srt(Path(a.srt).read_text(encoding="utf-8", errors="replace"))
+    else:
+        words = timeline_words(proj)
+        if not words:
+            raise SystemExit("brak analizy mowy: w edytorze „Mowa → Wykryj mowę”, albo podaj --srt")
+        lines = ed.lines_from_words(words, max_chars=ed.NAPIS_ZNAKI_PION if pion(proj) else ed.NAPIS_ZNAKI,
+                                    max_lines=1 if look.get("hl") else 2,      # karaoke w jednej linii
+                                    fps=(proj.get("canvas") or {}).get("fps") or 30,
+                                    ciecia=[s for _c, s, _e in layout(proj["clips"])][1:])
+    t = total(proj)
     proj["texts"] = [x for x in proj.get("texts") or [] if not x.get("cap")] + [
         {**CAP_DEFAULT, **pion(proj), **look, "id": new_id("t"), "cap": True, "start": k["start"], "end": min(k["end"], t), "text": k["text"],
          **({"words": k["words"]} if k.get("words") else {})}
@@ -747,6 +876,89 @@ def cmd_dodaj_dzwiek(film: Path, a) -> int:
     save(film, proj)
     print(f"Dodano dźwięk [{item['id']}] {hit[0]['nazwa']} ({dest.name}) od {item['start']:.2f} s ({item['out'] - item['in']:.2f} s)"
           + (f", szczyt na {a.na:.2f} s" if a.na is not None else ""))
+    return 0
+
+
+# ---------------------------------------------------------------- efekty liczone kodem (earshot, MIT)
+# Bank efektów do filmu z earshot (Leon Lin, MIT; narzedzia.py instaluj earshot): każdy efekt liczony na CPU od nowa,
+# bez modeli i bez sieci. rodzaj: (id w banku, długość domyślna w s albo None = naturalna, szczyt na środku długości).
+# Ta sama lista co AUDIO_EFEKTY_KODEM w hq/web/src/44-audio.js (test pilnuje zgodności).
+EFEKTY_KODEM = {
+    "whoosh": ("whoosh_fast/crisp", 0.6, True),       # przelot pod przejście: szczyt na środku cięcia
+    "whoosh-duzy": ("pro_whoosh_big/long", 1.0, True),
+    "swish": ("swish/flick", 0.35, True),
+    "klik": ("pro_click/mouse", None, False),
+    "pop": ("pro_pop/bloop", None, False),
+    "uderzenie": ("cut_hit/punch", None, False),
+    "narastanie": ("pro_riser/roll", 1.3, False),     # szczyt na końcu: --na = chwila kulminacji
+    "spadek": ("sub_drop/punch", 1.0, False),
+    "glitch": ("glitch/hit", None, False),
+    "pisanie": ("typing_key/crisp", None, False),
+    "migawka": ("shutter/quick", None, False),
+    "dzwonek": ("notify/mid_tine", None, False),
+}
+EFEKT_DL = (0.1, 4.0)
+EARSHOT_BRAK = ("earshot niedostępny: zainstaluj go raz poleceniem "
+                "`python3 $HERMES_HOME/scripts/narzedzia.py instaluj earshot` (ok. 480 MB, bez modeli).")
+# zadanie w Pythonie earshot: jeden efekt z banku do pliku WAV 48 kHz, na wyjściu szczyt i długość
+_EARSHOT_ZADANIE = r'''
+import json, sys
+from earshot.forge.sfx import sfx_render
+a = json.loads(sys.argv[1])
+m = sfx_render(a["id"], a["plik"], seed=a["ziarno"], **a["opcje"])["meta"]
+print(json.dumps({"szczyt": float(m.get("peak_s") or 0), "dl": float(m.get("dur_s") or 0)}))
+'''
+
+
+def efekt_cel(film: Path, rodzaj: str, dl: float | None, ziarno: int) -> Path:
+    """<katalog filmu>/dzwieki/efekt-<rodzaj>-<ms>-<ziarno>.wav (te same ustawienia = ten sam plik)."""
+    return film.parent / ed.DZWIEKI_DIR / f"efekt-{rodzaj}-{round((dl or 0) * 1000)}-{ziarno}.wav"
+
+
+def efekt_kodem(film: Path, rodzaj: str, dl: float | None = None, ziarno: int = 1) -> dict:
+    """Efekt z banku earshot liczony na CPU → WAV w dzwieki/ obok filmu: {"plik", "szczyt" (s od początku), "dl"}."""
+    import narzedzia as nz  # noqa: PLC0415
+    if rodzaj not in EFEKTY_KODEM:
+        raise SystemExit(f"nieznany efekt {rodzaj!r}: {', '.join(EFEKTY_KODEM)}")
+    id_, dl_dom, srodek = EFEKTY_KODEM[rodzaj]
+    dl = dl_dom if dl is None else round(max(EFEKT_DL[0], min(EFEKT_DL[1], dl)), 3)
+    py = nz.venv_python(nz.EARSHOT_VENV)
+    if not py.exists() or not (nz.EARSHOT / "earshot" / "forge" / "sfx.py").is_file():
+        raise SystemExit(EARSHOT_BRAK)
+    cel = efekt_cel(film, rodzaj, dl, ziarno)
+    cel.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cel.with_name(f".{cel.stem}.part.wav")
+    opcje = {**({"dur": dl} if dl else {}), **({"apex": round(dl / 2, 3)} if dl and srodek else {})}
+    env = {**os.environ, "PYTHONPATH": str(nz.EARSHOT), "NUMBA_NUM_THREADS": "2", "OPENBLAS_NUM_THREADS": "2",
+           "OMP_NUM_THREADS": "2"}
+    zad = json.dumps({"id": id_, "plik": str(tmp), "ziarno": ziarno, "opcje": opcje})
+    try:
+        r = subprocess.run([str(py), "-c", _EARSHOT_ZADANIE, zad], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", env=env, timeout=600)
+        if r.returncode != 0 or not tmp.is_file():
+            raise SystemExit(f"earshot: {(r.stderr.strip().splitlines() or ['efekt się nie wygenerował'])[-1][:300]}")
+        tmp.replace(cel)
+    finally:
+        tmp.unlink(missing_ok=True)
+    wynik = json.loads(r.stdout.strip().splitlines()[-1])
+    return {"plik": str(cel), "szczyt": round(wynik["szczyt"], 3), "dl": round(wynik["dl"], 3)}
+
+
+def cmd_efekt(film: Path, a) -> int:
+    """Efekt liczony kodem (earshot) obok filmu w dzwieki/ i na osi: od --start albo szczytem w chwili --na."""
+    e = efekt_kodem(film, a.rodzaj, a.dlugosc, a.ziarno)
+    if a.tylko_plik:
+        print(json.dumps(e, ensure_ascii=False) if a.json else f"Efekt {a.rodzaj}: {e['plik']} ({e['dl']:.2f} s, szczyt {e['szczyt']:.2f} s)")
+        return 0
+    proj = load(film)
+    start = a.start if a.na is None else a.na - e["szczyt"]
+    item = dodaj_plik_audio(film, proj, Path(e["plik"]), max(0.0, start), a.glosnosc, a, od=max(0.0, -start))
+    item["rola"] = "efekt"
+    save(film, proj)
+    print(f"Dodano efekt [{item['id']}] {a.rodzaj} ({Path(e['plik']).name}, {e['dl']:.2f} s) od {item['start']:.2f} s"
+          + (f", szczyt na {a.na:.2f} s" if a.na is not None else ""))
+    if a.json:
+        print(json.dumps({**e, "id": item["id"], "start": item["start"]}, ensure_ascii=False))
     return 0
 
 
@@ -1199,6 +1411,31 @@ def cmd_usun(film: Path, a) -> int:
     raise SystemExit(f"nie ma elementu {a.id} (sprawdź `pokaz`)")
 
 
+def cmd_eksport_nle(film: Path, a) -> int:
+    """Projekt → FCPXML, OTIO, SRT, VTT, rozdziały YouTube albo folder przekazania (eksport_nle, to samo co edytor HQ)."""
+    if film.name.endswith(".edycja.json"):
+        proj, nazwa = json.loads(film.read_text(encoding="utf-8")), film.name[:-len(".edycja.json")]
+    else:
+        proj, nazwa = load(film), film.stem
+    try:
+        o = nle.os_nle(proj, resolve, info=ed.probe, nazwa=nazwa)
+    except ed.ProjectError as exc:
+        raise SystemExit(f"BŁĄD: {exc}")
+    if a.format == "folder":
+        cel = Path(a.out) if a.out else film.with_name(f"{nazwa}-nle")
+        nle.folder_przekazania(o, cel, kopie=a.kopie)
+        print(f"Folder przekazania: {cel} (co nie przechodzi 1:1: {cel / 'NOTATKA.txt'})")
+    else:
+        cel = nle.zapisz(o, a.format, Path(a.out) if a.out else film.with_name(nazwa + nle.OBOK_FILMU[a.format]))
+        print(f"{a.format}: {cel}")
+        if a.format == "rozdzialy":
+            print(nle.rozdzialy_tekst(o), end="")
+    for b in o["braki"] + ([nle.ostrzezenie_rozdzialow(o)] if a.format in ("rozdzialy", "folder") else []):
+        if b:
+            print(f"  nie 1:1: {b}")
+    return 0
+
+
 def cmd_sprawdz(film: Path, a) -> int:
     proj = load(film)
     try:
@@ -1515,11 +1752,12 @@ def slowa_z_pliku(path: Path) -> list[list]:
     return sorted(out, key=lambda w: w[0])
 
 
-def linie_napisow(srt: Path | None, slowa: list[list] | None, pion_: bool, karaoke: bool) -> list[dict]:
-    """Linie napisów: z SRT (podział taki jak w filmie) albo ze słów tym samym podziałem co napisy wypalane
-    (wideo_lib.chunk_words: karaoke po 3 słowa, zwykłe do 7, polskie sierotki). Ze słowami każda linia ma czasy słów
-    (karaoke w edytorze), o ile liczba słów się zgadza."""
-    import wideo_lib as wl
+def linie_napisow(srt: Path | None, slowa: list[list] | None, pion_: bool, karaoke: bool, fps: float = 24.0,
+                  ciecia: list[float] | tuple = ()) -> list[dict]:
+    """Linie napisów: z SRT (podział taki jak w filmie) albo ze słów zasadami Netflix tak jak SRT i napisy wypalane
+    (ed.lines_from_words): karaoke w jednej linii, zwykłe do dwóch, w pionie po NAPIS_ZNAKI_PION znaków, bez
+    przechodzenia przez cięcia `ciecia`. Linia ze słów ma czasy słów (karaoke w edytorze), z SRT, o ile liczba słów
+    się zgadza."""
     if srt:
         lines = [{"start": k["start"], "end": k["end"], "text": " ".join(str(k["text"]).split())}
                  for k in ed.parse_srt(srt.read_text(encoding="utf-8", errors="replace"))]
@@ -1529,11 +1767,8 @@ def linie_napisow(srt: Path | None, slowa: list[list] | None, pion_: bool, karao
                 ln["words"] = [[round(max(0.0, w[0] - ln["start"]), 3), round(max(0.0, w[1] - ln["start"]), 3), t]
                                for w, t in zip(ws, ln["text"].split())]
         return lines
-    znaki = 18 if pion_ else 30
-    grupy = wl.chunk_words([wl.Word(w[0], w[1], w[2], w[3]) for w in slowa or []],
-                           3 if karaoke else 7, znaki if karaoke else znaki * 2)
-    return [{"start": g[0].start, "end": g[-1].end, "text": " ".join(w.text for w in g),
-             "words": [[round(w.start - g[0].start, 3), round(w.end - g[0].start, 3), w.text] for w in g]} for g in grupy]
+    return ed.lines_from_words(slowa or [], max_chars=ed.NAPIS_ZNAKI_PION if pion_ else ed.NAPIS_ZNAKI,
+                               max_lines=1 if karaoke else 2, fps=fps, ciecia=ciecia)
 
 
 def _ebur(args: list[str]) -> tuple[float | None, float | None]:
@@ -1668,6 +1903,8 @@ def projekt_z_kodu(film: Path, a) -> dict:
                 specs[rola] = plik
                 glos_od = lektor_od if rola == "glos" else glos_od
         zrodla["muzyka_plan"] = str(Path(a.z_muzyki).resolve())
+        if "glos" in z_muzyki:            # muzyka.py --lektor już ściszył muzykę pod głos: eksport nie ścisza drugi raz
+            proj["sciszanie"] = {"wlacz": False}
     sciezki = [(rola, spec, rola != "muzyka", NAZWY_SCIEZEK[rola]) for rola, spec in specs.items() if spec]
     for spec in a.audio or []:
         nazwa, _, plik = spec.partition("=")
@@ -1712,7 +1949,8 @@ def projekt_z_kodu(film: Path, a) -> dict:
             look["font"] = kroj_z_nazwy(a.kroj)
         if a.karaoke is not None:
             look["hl"] = a.karaoke or KARAOKE_HL
-        for ln in linie_napisow(Path(a.napisy) if a.napisy else None, slowa, pion_, a.karaoke is not None):
+        for ln in linie_napisow(Path(a.napisy) if a.napisy else None, slowa, pion_, a.karaoke is not None,
+                                proj["canvas"]["fps"], granice[1:-1]):
             if ln["start"] >= dur - ed.MIN_CLIP:
                 continue
             proj["texts"].append({**look, "id": new_id("t"), "cap": True, "start": round(ln["start"], 3),
@@ -1891,6 +2129,8 @@ def main(argv: list[str] | None = None) -> int:
     def film_cmd(name, fn, help_):
         sp = sub.add_parser(name, help=help_)
         sp.add_argument("film", help="oryginalny film (obok niego leży <film>.edycja.json)")
+        if name not in BEZ_RECENZJI:
+            sp.add_argument("--powod", help="dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)")
         sp.set_defaults(fn=fn)
         return sp
 
@@ -1915,6 +2155,22 @@ def main(argv: list[str] | None = None) -> int:
     g = sp.add_mutually_exclusive_group()
     g.add_argument("--przypnij", action="store_true", help="audio przypięte do obrazu: przy cięciu klipów idzie z nimi")
     g.add_argument("--odlacz", action="store_true", help="audio odłączone od obrazu: przy cięciu tylko się przesuwa")
+    sp.add_argument("--rola", choices=ed.ROLE_AUDIO, help="rola audio w miksie: muzyka cichnie pod mową, mowa ją ścisza, efekt bez zmian")
+    sp = film_cmd("sciszanie", cmd_sciszanie, "muzyka sama ściszana pod mową w eksporcie (domyślnie włączone, 14 dB)")
+    sp.add_argument("--sila", type=float, help=f"o ile dB ciszej pod mową ({ed.SCISZANIE_ZAKRES[0]:g}–{ed.SCISZANIE_ZAKRES[1]:g}, plan: 12–15)")
+    g = sp.add_mutually_exclusive_group()
+    g.add_argument("--wylacz", action="store_true", help="muzyka gra równo (np. już zmiksowana pod lektora)")
+    g.add_argument("--wlacz", action="store_true")
+    sp = film_cmd("efekt", cmd_efekt, "efekt liczony kodem na CPU (earshot) do dzwieki/ i na oś")
+    sp.add_argument("rodzaj", choices=list(EFEKTY_KODEM))
+    sp.add_argument("--dlugosc", type=float, help=f"s ({EFEKT_DL[0]:g}–{EFEKT_DL[1]:g}; whoosh domyślnie 0.6, klik naturalny)")
+    gr = sp.add_mutually_exclusive_group()
+    gr.add_argument("--start", type=float, default=0.0, help="od której sekundy osi gra")
+    gr.add_argument("--na", type=float, help="chwila osi, w którą trafia szczyt efektu (whoosh: środek przejścia)")
+    sp.add_argument("--glosnosc", type=float, default=1.0, help="0–2")
+    sp.add_argument("--ziarno", type=int, default=1, help="inne ziarno = inne wykonanie tego samego efektu")
+    sp.add_argument("--tylko-plik", action="store_true", help="tylko plik w dzwieki/, bez zmiany projektu")
+    sp.add_argument("--json", action="store_true", help="wynik jako JSON (plik, szczyt, dl)")
     sp = film_cmd("dodaj-tekst", cmd_dodaj_tekst, "tekst albo napis na obrazie")
     sp.add_argument("tekst")
     sp.add_argument("--start", type=float, required=True)
@@ -2075,14 +2331,27 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--plik", required=True, help="nowy obraz ujęcia (wideo)")
     sp.add_argument("--bez-renderu", action="store_true", help="tylko podmiana w projekcie, bez składania filmu")
     film_cmd("sprawdz", cmd_sprawdz, "walidacja projektu")
+    sp = film_cmd("eksport-nle", cmd_eksport_nle, "montaż do Resolve, Final Cut i Premiere (FCPXML, OTIO), napisy SRT/VTT, "
+                                                  "rozdziały YouTube albo folder przekazania")
+    sp.add_argument("--format", required=True, choices=[*nle.FORMATY, "folder"])
+    sp.add_argument("-o", "--out", help="plik albo katalog (domyślnie obok filmu: <film>.fcpxml, napisy <film>.edytor.srt "
+                                        "i .edytor.vtt, bo <film>.srt to plik napisy.py; folder <film>-nle/)")
+    sp.add_argument("--kopie", action="store_true", help="folder: kopie mediów w media/ (inaczej osie wskazują oryginały)")
     film_cmd("render", cmd_render, "złóż film (jak „Eksportuj”)").add_argument("--out")
+    argv = sys.argv[1:] if argv is None else argv
     a = ap.parse_args(argv)
     if a.film is None:
         return a.fn(None, a)
     film = Path(a.film).resolve()
     if not film.is_file() and not (a.cmd == "z-kodu" and film.parent.is_dir()):   # z-kodu: film powstaje z projektu
         raise SystemExit(f"nie ma filmu: {film}")
-    return a.fn(film, a)
+    PRZED_ZAPISEM.pop(film, None)                  # stan „przed” liczy się od pierwszego zapisu tego polecenia
+    if a.cmd in BEZ_RECENZJI:
+        return a.fn(film, a)
+    try:
+        return a.fn(film, a)
+    finally:                    # także polecenie przerwane po zapisie: jego zmiana trafia do recenzji
+        zapisz_zmiane(film, a.cmd, a.powod, "projekt.py", argv)
 
 
 if __name__ == "__main__":

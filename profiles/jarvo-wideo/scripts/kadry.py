@@ -4,6 +4,8 @@
     python3 kadry.py arkusz klip1.mp4 [klip2.mp4 …] [--klatek 4] [-o arkusz.jpg]   (bez -o: <klip1>.arkusz.jpg w bieżącym katalogu)
     python3 kadry.py sceny nagranie.mp4 [--prog 0.35] [--json]
     python3 kadry.py wzor film-wzor.mp4 [--fps 2] [-o out/wideo/wzor] [--prog 5] [--przerwa 12] [--bez-ruchu]
+    python3 kadry.py obejrzyj film.mp4 [-o katalog] [--co 2] [--platforma tiktok] [--lektor] [--z-kodu] [--nagranie]
+                              [--mowa film.srt] [--bez-mowy] [--bez-qa] [--kontrola kontrola.json] [--json]
 
 arkusz: każdy klip = jeden rząd klatek (równo rozłożonych), podpisany numerem klipu i czasem, żeby
 w jednym obrazie porównać kandydatów na ujęcie (ostrość, kadr, znak wodny, tekst, pasuje do sceny?).
@@ -16,14 +18,24 @@ przy ≥ 80% startów w 1,5 klatki; tempo, gdy krok to ósemka albo ćwierćnuta
 kadru) i klatki kluczowe (ostatnia klatka odcinka: `kluczowe-1.jpg`, pełny kadr `ref/odc01.png` jako referencja
 kompozycji dla modelu obrazu). Z tego rozpisujesz mapę bitów: przejścia, ruch kamery, kolory, fonty, co na którym
 takcie; przenosisz strukturę, nigdy treści, logo ani assetów.
+obejrzyj: gotowy film do oceny okiem jednym poleceniem. Klatki z czasem w rogu na każdym cięciu ujęcia (pierwsza klatka
+nowego ujęcia, podpis na czerwono) i w równych odstępach (domyślnie najmniejszy krok z 1, 2, 3, 5, 10, 15, 30, 60 s,
+przy którym film ma najwyżej 30 takich klatek) na arkuszach `klatki-N.jpg` po 12 (pion) albo 16 (poziom) klatek;
+pod każdą klatką słowa słyszane przy niej, na kadrze 9:16 czerwona ramka strefy bezpiecznej platformy. Mowa:
+`--mowa`, plik obok filmu (`<film>.slowa.json`, `.mowa.json`, `.srt`, też bez dopisku po kropce: pion.napisy.mp4 →
+pion.srt) albo transkrypcja Parakeet; całość w `transkrypcja.txt` z czasami i cięciami. Problemy techniczne (czarne
+klatki, zamrożenie, cisza, przester, głośność, napisy pod interfejsem platformy, duchy, skoki) liczy `qa_wideo.py`
+(wynik pod `qa`, kod 1 przy błędzie). Pakiet trafia do <katalog filmu>/qa/<film>-obejrzyj/ (z `obejrzyj.json`).
 """
 
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import math
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,6 +50,13 @@ PRZERWA_KLATEK = 12     # kolejny start przejścia najwcześniej po tylu klatkac
 BEZ_ZMIAN = 0.5         # różnica poniżej = sąsiednie klatki bez zmiany (szum kompresji)
 PROG_RUCHU = 25         # piksel rusza się, gdy w odcinku zmieni kolor o więcej (0–255)
 NA_ARKUSZ = 16          # odcinków na arkusz mapy ruchu i klatek kluczowych (4 × 4)
+SCENORYS_SZER = 1080    # arkusz scenorysu w szerokości ekranu telefonu
+SCENORYS_KLATKA = 760   # najwyższa klatka sceny na arkuszu scenorysu (px)
+SCENORYS_NA_ARKUSZ = {"pion": 4, "poziom": 3}   # scen na arkusz: dwie kolumny w pionie, jedna w poziomie (ok. ekran telefonu)
+OBEJRZYJ_KOMORKA = {"pion": (240, 12), "poziom": (320, 16)}   # szerokość klatki na arkuszu i klatek na arkusz (4 kolumny)
+OBEJRZYJ_KROKI = (1, 2, 3, 5, 10, 15, 30, 60)   # równe odstępy klatek (s): najmniejszy, przy którym film ma najwyżej 30 klatek
+OBEJRZYJ_ZAPAS = 0.5    # klatka z równych odstępów bliżej cięcia niż tyle sekund wypada (pokazuje je klatka cięcia)
+PAUZA_LINII, SLOW_W_LINII = 0.7, 12   # linia transkrypcji kończy się po pauzie dłuższej niż tyle sekund albo po tylu słowach
 
 
 def contact_rows(videos: list[Path], per: int, out: Path, cell_w: int = 240) -> Path:
@@ -239,11 +258,106 @@ def _pl(x: float, miejsc: int = 2) -> str:
     return f"{x:.{miejsc}f}".replace(".", ",")
 
 
-def _podpis(rys, xy: tuple[int, int], tekst: str, font, kolor: str = "#ffffff") -> None:
+def _podpis(rys, xy: tuple[int, int], tekst: str, font, kolor: str = "#ffffff", tlo: str = "#000000",
+            marg: tuple[int, int] = (3, 2)) -> None:
     x, y = xy
     l, t, r, b = rys.textbbox((x, y), tekst, font=font)
-    rys.rectangle((l - 3, t - 2, r + 3, b + 2), fill="#000000")
+    rys.rectangle((l - marg[0], t - marg[1], r + marg[0], b + marg[1]), fill=tlo)
     rys.text((x, y), tekst, fill=kolor, font=font)
+
+
+def zawijaj(tekst: str, font, szer: float, rys, maks: int = 0) -> list[str]:
+    """Tekst w linie nie szersze niż `szer` px (słowo dłuższe od linii zostaje w całości); najwyżej `maks` linii,
+    ostatnia z „…”, gdy tekst się nie mieści."""
+    linie: list[str] = []
+    for slowo in tekst.split():
+        if linie and rys.textlength(f"{linie[-1]} {slowo}", font=font) <= szer:
+            linie[-1] += f" {slowo}"
+        else:
+            linie.append(slowo)
+    if maks and len(linie) > maks:
+        linie = linie[:maks]
+        while " " in linie[-1] and rys.textlength(linie[-1] + " …", font=font) > szer:
+            linie[-1] = linie[-1].rsplit(" ", 1)[0]
+        linie[-1] += " …"
+    return linie
+
+
+def arkusze_scenorysu(karty: list[dict], naglowek: str, podpis: str, w: int, h: int, out_dir: Path, nazwa: str) -> list[dict]:
+    """Arkusze scenorysu do obejrzenia na telefonie (szerokość 1080 px, litery od 27 px): na scenę klatka z numerem,
+    pod nią czas sceny, kwestia lektora, tekst ekranowy, źródło ujęcia i uwagi. Pion w dwóch kolumnach (4 sceny na
+    arkusz), poziom i kwadrat w jednej (3 sceny). Karta: obraz (ścieżka albo None), nr, czas, tekst, ekran, zrodlo,
+    uwagi. Zwraca [{plik, sceny: numery scen na arkuszu}]."""
+    from PIL import Image, ImageDraw, ImageOps
+    S, P = SCENORYS_SZER, 28
+    pion = w / h < 0.9
+    kol = 2 if pion else 1
+    cw = (S - (kol + 1) * P) // kol
+    fh = min(SCENORYS_KLATKA, round(cw * h / w))
+    fw = min(cw, round(fh * w / h))
+    r = {"scena": 36, "tekst": 33, "ekran": 29, "drobne": 27} if pion else {"scena": 40, "tekst": 38, "ekran": 32, "drobne": 29}
+    F = {"scena": wl.czcionka(r["scena"], gruby=True), "tekst": wl.czcionka(r["tekst"]),
+         "ekran": wl.czcionka(r["ekran"], gruby=True), "drobne": wl.czcionka(r["drobne"])}
+    kolor = {"scena": "#ffd84d", "tekst": "#f2f2f2", "ekran": "#7fd1ff", "drobne": "#a7adb8", "uwaga": "#ff7a6b"}
+    f_tyt, f_pod = wl.czcionka(44, gruby=True), wl.czcionka(27)
+    miara = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+
+    def wiersze(k: dict) -> list[tuple[str, str, str, int]]:
+        """(tekst, krój, kolor, odstęp przed) kolejnych wierszy karty."""
+        out = [(f"Scena {k['nr']} · {k['czas']}", "scena", "scena", 0)]
+        lektor = k.get("tekst")
+        for i, ln in enumerate(zawijaj(f"„{lektor}”" if lektor else "(bez lektora)", F["tekst"], cw, miara, 8)):
+            out.append((ln, "tekst", "tekst" if lektor else "drobne", 10 if i == 0 else 0))
+        if k.get("ekran"):
+            out += [(ln, "ekran", "ekran", 10 if i == 0 else 0)
+                    for i, ln in enumerate(zawijaj(f"na ekranie: {k['ekran']}", F["ekran"], cw, miara, 3))]
+        out += [(ln, "drobne", "drobne", 10 if i == 0 else 0) for i, ln in enumerate(zawijaj(k["zrodlo"], F["drobne"], cw, miara, 3))]
+        for u in k.get("uwagi") or []:
+            out += [(ln, "drobne", "uwaga", 6 if i == 0 else 0) for i, ln in enumerate(zawijaj(f"! {u}", F["drobne"], cw, miara, 3))]
+        return out
+
+    def wysokosc(ws: list) -> int:
+        return sum(round(r[f] * 1.28) + odstep for _, f, _, odstep in ws)
+
+    na = SCENORYS_NA_ARKUSZ["pion" if pion else "poziom"]
+    grupy = [karty[i:i + na] for i in range(0, len(karty), na)]
+    wynik = []
+    for nr, grupa in enumerate(grupy, 1):
+        tytul = zawijaj(naglowek, f_tyt, S - 2 * P, miara, 2)
+        pod = zawijaj((f"arkusz {nr}/{len(grupy)} · " if len(grupy) > 1 else "") + podpis, f_pod, S - 2 * P, miara, 2)
+        gora = P + len(tytul) * round(44 * 1.3) + len(pod) * round(27 * 1.3) + P // 2
+        uklad = [wiersze(k) for k in grupa]
+        rzedy = [list(range(i, min(i + kol, len(grupa)))) for i in range(0, len(grupa), kol)]
+        wys_rzedow = [fh + 18 + max(wysokosc(uklad[j]) for j in rz) for rz in rzedy]
+        ark = Image.new("RGB", (S, gora + sum(wys_rzedow) + P * len(rzedy)), "#101318")
+        d = ImageDraw.Draw(ark)
+        for i, ln in enumerate(tytul):
+            d.text((P, P + i * round(44 * 1.3)), ln, font=f_tyt, fill="#ffffff")
+        for i, ln in enumerate(pod):
+            d.text((P, P + len(tytul) * round(44 * 1.3) + i * round(27 * 1.3)), ln, font=f_pod, fill=kolor["drobne"])
+        y = gora
+        for ri, (rz, wr) in enumerate(zip(rzedy, wys_rzedow)):
+            for c, j in enumerate(rz):
+                k, x = grupa[j], P + c * (cw + P)
+                fx = x + (cw - fw) // 2
+                if k.get("obraz"):
+                    ark.paste(ImageOps.pad(Image.open(k["obraz"]).convert("RGB"), (fw, fh), color="#000000"), (fx, y))
+                else:
+                    d.rectangle((fx, y, fx + fw - 1, y + fh - 1), fill="#262a33")
+                    d.text((fx + 20, y + fh // 2), "brak klatki", font=F["drobne"], fill=kolor["drobne"])
+                _podpis(d, (fx + 14, y + 10), str(k["nr"]), F["scena"], "#ffffff", "#d62d20", (10, 6))
+                ty = y + fh + 18
+                for tekst, f, kl, odstep in uklad[j]:
+                    ty += odstep
+                    d.text((x, ty), tekst, font=F[f], fill=kolor[kl])
+                    ty += round(r[f] * 1.28)
+            y += wr + P
+            if ri < len(rzedy) - 1:
+                d.line((P, y - P // 2, S - P, y - P // 2), fill="#2a2f38", width=2)
+        dest = out_dir / f"{nazwa}-{nr}.jpg"
+        ark.save(dest, quality=88)
+        wynik.append({"plik": str(dest), "sceny": [k["nr"] for k in grupa]})
+    return wynik
 
 
 def rozbior(video: Path, out_dir: Path, info: dict, prog: float = PROG_PRZEJSCIA, przerwa: int = PRZERWA_KLATEK,
@@ -395,6 +509,259 @@ def reference(video: Path, fps: float, out_dir: Path, per_sheet: int = 40, cols:
     return res
 
 
+# ------------------------------------------------------------------ obejrzyj: gotowy film do oceny okiem
+
+def ciecia_filmu(film: Path, prog: float, dlugosc: float) -> tuple[list[float], list[float], str]:
+    """Cięcia ujęć gotowego filmu: zmiany obrazu (filtr scene, jak `sceny`) i końce klipów projektu edytora obok filmu
+    (`<film>.edycja.json`, gdy film to jego render: też cięcia w jednym ujęciu, których filtr scene nie widzi);
+    cięcia bliżej niż 0,1 s to jedno. Zwraca (wszystkie cięcia, cięcia z projektu, skąd)."""
+    ciecia, z_projektu, skad = scene_changes(film, prog), [], "zmiany obrazu"
+    pp = film.with_name(f"{film.stem}.edycja.json")
+    if pp.is_file():
+        import krytyka  # noqa: PLC0415  (cięcia osi projektu jak w `krytyka.py ciecia`)
+        import projekt as pr  # noqa: PLC0415
+        try:
+            proj = json.loads(pp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            proj = {}
+        if isinstance(proj, dict) and proj.get("clips") and abs(pr.total(proj) - dlugosc) <= 0.15:
+            z_projektu = [c["t"] for c in krytyka.ciecia_projektu(proj)[0]]
+            ciecia = sorted(z_projektu + [c for c in ciecia if all(abs(c - p) > 0.1 for p in z_projektu)])
+            skad = f"projekt {pp.name} i zmiany obrazu"
+    return ciecia, z_projektu, skad
+
+
+def krok_obejrzenia(dur: float, cel: int = 30) -> float:
+    """Równe odstępy klatek: najmniejszy krok z OBEJRZYJ_KROKI, przy którym film daje najwyżej `cel` klatek."""
+    return float(next((k for k in OBEJRZYJ_KROKI if dur / k <= cel), OBEJRZYJ_KROKI[-1]))
+
+
+def chwile_obejrzenia(dur: float, ciecia: list[float], co: float, fps: float = 30.0) -> list[dict]:
+    """Chwile klatek do obejrzenia: pierwsza klatka, co `co` s, ostatnia i pierwsza klatka każdego ujęcia po cięciu.
+    Klatka z równych odstępów bliżej cięcia niż OBEJRZYJ_ZAPAS (najwyżej pół kroku) wypada, pierwsza i ostatnia zostają."""
+    kl = 1 / (fps or 30.0)
+    koniec = max(0.0, dur - kl)
+    ciecia = sorted({round(c, 3) for c in ciecia if kl <= c < koniec})
+    rowne = [round(i * co, 3) for i in range(int(koniec / co + 1e-9) + 1)]
+    if koniec - rowne[-1] > co / 2:
+        rowne.append(round(koniec, 3))
+    zapas = min(OBEJRZYJ_ZAPAS, co / 2)
+    out = [{"t": t, "rodzaj": "co"} for t in rowne
+           if t in (rowne[0], rowne[-1]) or not any(abs(t - c) < zapas for c in ciecia)]
+    return sorted(out + [{"t": c, "rodzaj": "cięcie"} for c in ciecia], key=lambda k: k["t"])
+
+
+def klatki_filmu(film: Path, czasy: list[float], szer: int, sdr: str, katalog: Path) -> list[Path | None]:
+    """Klatka w każdej chwili (pierwsza o czasie od t, ffmpeg -ss z dokładnym szukaniem) w szerokości `szer`, film
+    w HDR po przeliczeniu na zwykły obraz. Ostatnia klatka bywa za końcem obrazu (dźwięk dłuższy): wtedy 0,5 s wcześniej."""
+    katalog.mkdir(parents=True, exist_ok=True)
+    out: list[Path | None] = []
+    for i, t in enumerate(czasy):
+        p = katalog / f"k{i:03d}.png"
+        for ss in (t, max(0.0, t - 0.5)):
+            try:
+                wl.run(["ffmpeg", "-y", "-ss", f"{ss:.3f}", "-i", str(film), "-frames:v", "1", "-vf",
+                        wl.z_sdr(f"scale={szer}:-2", sdr), str(p)])
+            except wl.FFError:
+                continue
+            if p.is_file():
+                break
+        out.append(p if p.is_file() else None)
+    return out
+
+
+def nazwy_bazowe(stem: str) -> list[str]:
+    """Nazwy, pod którymi obok filmu leży jego mowa: pełna, potem bez kolejnych dopisków po kropce (pion.napisy → pion)."""
+    czesci = stem.split(".")
+    return [".".join(czesci[:i]) for i in range(len(czesci), 0, -1)]
+
+
+def linie_mowy(slowa: list, ciecia: list[float] = ()) -> list[tuple[float, float, str]]:
+    """Słowa w linie transkrypcji: nowa linia po pauzie dłuższej niż PAUZA_LINII, po końcu zdania, na cięciu ujęcia
+    (między środkami słów) i najdalej po SLOW_W_LINII słowach; wtrącenia zostają (to też jest w filmie)."""
+    out, akt = [], []
+    for a, b, t in sorted(slowa):
+        if akt:
+            pa, pb, pt = akt[-1]
+            if (a - pb > PAUZA_LINII or re.search(r"[.!?…]$", pt) or len(akt) >= SLOW_W_LINII
+                    or any((pa + pb) / 2 < c <= (a + b) / 2 for c in ciecia)):
+                out.append((akt[0][0], pb, " ".join(x[2] for x in akt)))
+                akt = []
+        akt.append((a, b, t))
+    if akt:
+        out.append((akt[0][0], akt[-1][1], " ".join(x[2] for x in akt)))
+    return out
+
+
+def mowa_filmu(film: Path, plik: Path | None = None, transkrybuj: bool = True, ciecia: list[float] = ()
+               ) -> tuple[list, list, str]:
+    """Mowa gotowego filmu z czasem: `plik` (SRT albo JSON słów), plik obok filmu (`<film>.slowa.json`, `.mowa.json`,
+    `.srt`, też bez dopisku po kropce) albo transkrypcja Parakeet (jarvo-stt, w cache Wideografa). SRT daje linie,
+    a słowa rozkłada w nich proporcjonalnie; słowa składa w linie `linie_mowy`. Zwraca (słowa, linie, skąd)."""
+    import krytyka  # noqa: PLC0415  (wspólny czytnik SRT i JSON-u słów)
+    if plik is None:
+        plik = next((p for b in nazwy_bazowe(film.stem) for ext in (".slowa.json", ".mowa.json", ".srt")
+                     if (p := film.with_name(b + ext)).is_file()), None)
+    if plik is not None:
+        dane = [(a, b, t.strip()) for a, b, t in krytyka.wczytaj_mowe(plik) if t.strip()]
+        if plik.suffix.lower() == ".srt":
+            return [(w.start, w.end, w.text) for w in wl.words_from_lines(dane)], dane, plik.name
+        return dane, linie_mowy(dane, ciecia), plik.name
+    if not transkrybuj:
+        return [], [], "bez transkrypcji"
+    try:
+        slowa = [(w.start, w.end, w.text) for w in wl.transcribe_words(film)]
+    except SystemExit as exc:
+        return [], [], f"bez transkrypcji ({str(exc).strip().splitlines()[0]})"
+    return slowa, linie_mowy(slowa, ciecia), "transkrypcja Parakeet (jarvo-stt)"
+
+
+def slowa_przy_klatkach(klatki: list[dict], slowa: list) -> list[str]:
+    """Słowa słyszane przy każdej klatce: słowo idzie do klatki najbliższej jego środkowi, a klatka cięcia zaczyna
+    swój odcinek na cięciu (słowa sprzed cięcia zostają przy poprzednim ujęciu). Każde słowo stoi pod jedną klatką."""
+    granice = [k["t"] if k["rodzaj"] == "cięcie" else (p["t"] + k["t"]) / 2 for p, k in zip(klatki, klatki[1:])]
+    grupy: list[list[str]] = [[] for _ in klatki]
+    for a, b, t in sorted(slowa):
+        grupy[bisect.bisect_right(granice, (a + b) / 2)].append(t)
+    return [" ".join(g) for g in grupy]
+
+
+def _mmss(t: float) -> str:
+    m, s = divmod(round(t, 1), 60)
+    return f"{int(m)}:{s:04.1f}".replace(".", ",")
+
+
+def tekst_transkrypcji(film: str, skad: str, linie: list, ciecia: list[float]) -> str:
+    """Transkrypcja do czytania obok arkuszy: linia z czasem od i do, cięcia ujęć między liniami."""
+    wpisy = sorted([(a, 1, f"{_mmss(a)}-{_mmss(b)}  {t}") for a, b, t in linie] + [(c, 0, f"| cięcie {_mmss(c)}") for c in ciecia])
+    return "\n".join([f"# {film}: transkrypcja ({skad}), linii {len(linie)}, cięć {len(ciecia)}"] + [w[2] for w in wpisy]) + "\n"
+
+
+def arkusze_obejrzenia(klatki: list[dict], obrazy: list[Path | None], podpisy: list[str] | None, film: Path, info: dict,
+                       platforma: str | None, out_dir: Path) -> list[dict]:
+    """Arkusze po 12 (pion, 4 × 3) albo 16 (poziom, 4 × 4) klatek: czas w rogu (cięcie na czerwono), pod klatką słowa
+    słyszane przy niej, na kadrze 9:16 czerwona ramka strefy bezpiecznej (wideo_lib.strefy_ui platformy)."""
+    from PIL import Image, ImageDraw, ImageOps
+    v = info["video"]
+    w, h, dur = v["width"], v["height"], info["duration"]
+    cw, na = OBEJRZYJ_KOMORKA["pion" if h > w else "poziom"]
+    ch = wl.even(cw * h / w)
+    kol, G, gora, lh = 4, 8, 30, 17
+    linii = 3 if podpisy is not None else 0
+    pod = linii * lh + (6 if linii else 0)
+    font, font_p, font_n = wl.czcionka(15, gruby=True), wl.czcionka(14), wl.czcionka(16, gruby=True)
+    strefy = dict(wl.strefy_ui(w, h, platforma))
+    bezp = None
+    if strefy:
+        (_, _, _, y0), (_, y1, _, _), (_, _, xl, _), (xr, _, _, _) = strefy.values()
+        bezp = (xl * cw / w, y0 * ch / h, xr * cw / w - 1, y1 * ch / h - 1)
+    miara = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+    wynik = []
+    for nr, od in enumerate(range(0, len(klatki), na), 1):
+        czesc = list(range(od, min(od + na, len(klatki))))
+        rzedy = (len(czesc) + kol - 1) // kol
+        ark = Image.new("RGB", (kol * (cw + G) + G, gora + rzedy * (ch + pod + G) + G), "#0b0d12")
+        d = ImageDraw.Draw(ark)
+        t0, t1 = klatki[czesc[0]]["t"], klatki[czesc[-1]]["t"]
+        d.text((G, 6), f"{film.name} · {_pl(dur, 1)} s · {w}×{h} · klatki {od + 1}-{czesc[-1] + 1} z {len(klatki)} · "
+               f"{_pl(t0)}-{_pl(t1)} s", font=font_n, fill="#e6e6e6")
+        for j, i in enumerate(czesc):
+            x, y = G + (j % kol) * (cw + G), gora + (j // kol) * (ch + pod + G)
+            if obrazy[i]:
+                ark.paste(ImageOps.pad(Image.open(obrazy[i]).convert("RGB"), (cw, ch), color="#000000"), (x, y))
+            else:
+                d.rectangle((x, y, x + cw - 1, y + ch - 1), fill="#262a33")
+                d.text((x + 8, y + ch // 2), "brak klatki", font=font_p, fill="#a7adb8")
+            if bezp:
+                d.rectangle((x + bezp[0], y + bezp[1], x + bezp[2], y + bezp[3]), outline="#ff3b30", width=1)
+            k = klatki[i]
+            ciecie = k["rodzaj"] == "cięcie"
+            _podpis(d, (x + 5, y + 4), f"{'cięcie ' if ciecie else ''}{_pl(k['t'])} s", font, "#ffffff",
+                    "#d62d20" if ciecie else "#000000")
+            if podpisy is not None:
+                for li, ln in enumerate(zawijaj(podpisy[i] or "·", font_p, cw - 4, miara, linii)):
+                    d.text((x + 2, y + ch + 4 + li * lh), ln, font=font_p, fill="#d8d8d8" if podpisy[i] else "#6b717c")
+        dest = out_dir / f"klatki-{nr}.jpg"
+        ark.save(dest, quality=85)
+        wynik.append({"plik": str(dest), "od": t0, "do": t1})
+        for j, i in enumerate(czesc, 1):
+            klatki[i].update(arkusz=str(dest), nr=j)
+    return wynik
+
+
+OBEJRZYJ_RADA = ("każdy arkusz przez vision_analyze obok transkrypcji: czy obraz pasuje do słów w tej chwili, hook w pierwszej "
+                 "klatce, napis albo logo w czerwonej ramce strefy bezpiecznej (9:16), czarna, pusta albo zamrożona klatka, "
+                 "tekst urwany na cięciu, ujęcie za krótkie albo za długie; błędy z `qa` poprawiasz przed oceną")
+
+
+def obejrzyj(film: Path, out_dir: Path, co: float | None = None, prog: float = 0.35, mowa: Path | None = None,
+             transkrybuj: bool = True, qa_opcje: dict | None = None) -> dict:
+    """Gotowy film do oceny okiem: cięcia ujęć (filtr scene, jak `sceny`), klatki z czasem na każdym cięciu i co `co` s
+    na arkuszach, pod klatką słowa słyszane przy niej, `transkrypcja.txt` z czasami i cięciami oraz kontrola techniczna
+    `qa_wideo.check` (`qa_opcje`: platforma, format, lektor, z_kodu, nagranie; None = bez kontroli). Wynik też
+    w `obejrzyj.json`."""
+    import qa_wideo as qa  # noqa: PLC0415
+    info = wl.probe(film)
+    v = info.get("video")
+    if not v:
+        raise SystemExit(f"{film.name}: brak obrazu")
+    dur, fps = info["duration"], v.get("fps") or 30.0
+    ciecia, z_projektu, ciecia_z = ciecia_filmu(film, prog, dur)
+    krok = co or krok_obejrzenia(dur)
+    klatki = chwile_obejrzenia(dur, ciecia, krok, fps)
+    slowa, linie, skad = mowa_filmu(film, mowa, transkrybuj and bool(info.get("audio")), ciecia)
+    if not info.get("audio") and not linie:
+        skad = "film bez dźwięku"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for stary in out_dir.glob("klatki-*.jpg"):
+        if re.fullmatch(r"klatki-\d+\.jpg", stary.name):
+            stary.unlink()
+    work = wl.katalog_roboczy("jarvo-obejrzyj-")
+    try:
+        obrazy = klatki_filmu(film, [k["t"] for k in klatki], OBEJRZYJ_KOMORKA["pion" if v["height"] > v["width"] else "poziom"][0],
+                              v.get("sdr") or "", work)
+        podpisy = slowa_przy_klatkach(klatki, slowa) if slowa else None
+        arkusze = arkusze_obejrzenia(klatki, obrazy, podpisy, film, info, (qa_opcje or {}).get("platforma"), out_dir)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    for k, p in zip(klatki, podpisy or [None] * len(klatki)):
+        k["slowa"] = p
+    txt = out_dir / "transkrypcja.txt"
+    if linie:
+        txt.write_text(tekst_transkrypcji(film.name, skad, linie, ciecia), encoding="utf-8")
+    elif txt.exists():
+        txt.unlink()
+    wynik_qa = None
+    if qa_opcje is not None:             # mowa w filmie: długa cisza to uwaga; cięcia projektu są zamierzone (--ciecia)
+        z_lektorem = bool(qa_opcje.get("lektor")) or bool(slowa)
+        wynik_qa = qa.check(film, qa_opcje.get("platforma"), qa_opcje.get("format"), z_lektorem, None,
+                            qa_opcje.get("z_kodu", False), False, [(t, t) for t in z_projektu], qa_opcje.get("nagranie", False))
+    res = {"film": film.as_posix(), "sek": round(dur, 2), "kadr": [v["width"], v["height"]], "fps": fps, "co_s": krok,
+           "ciecia": ciecia, "ciecia_z": ciecia_z, "arkusze": arkusze, "klatki": klatki,
+           "transkrypcja": {"zrodlo": skad, "plik": txt.as_posix() if linie else None,
+                            "linie": [[round(a, 2), round(b, 2), t] for a, b, t in linie]},
+           "qa": wynik_qa, "obejrzyj": OBEJRZYJ_RADA}
+    (out_dir / "obejrzyj.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    return res
+
+
+def streszczenie_obejrzenia(r: dict) -> str:
+    """Pakiet `obejrzyj` w kilku wierszach: arkusze, transkrypcja (cała, gdy krótka) i problemy techniczne z qa."""
+    out = [f"Film {Path(r['film']).name}: {_pl(r['sek'], 1)} s, {r['kadr'][0]}×{r['kadr'][1]}, {r['fps']:g} kl./s; "
+           f"cięć {len(r['ciecia'])} ({r['ciecia_z']}), klatek {len(r['klatki'])} (co {r['co_s']:g} s i na każdym cięciu)"]
+    out += [f"  arkusz: {a['plik']}  ({_pl(a['od'])}-{_pl(a['do'])} s)" for a in r["arkusze"]]
+    t = r["transkrypcja"]
+    out.append(f"  transkrypcja: {t['plik'] or 'brak'}  ({t['zrodlo']}, linii {len(t['linie'])})")
+    if t["plik"] and len(t["linie"]) <= 40:
+        out += ["    " + ln for ln in Path(t["plik"]).read_text(encoding="utf-8").splitlines()[1:]]
+    q = r.get("qa")
+    if q:
+        out.append(f"  qa_wideo: {'✓ bez błędów' if q['ok'] else '✗ są błędy'}  {json.dumps(q.get('metryki', {}), ensure_ascii=False)}")
+        out += [f"   ✗ {e}" for e in q["bledy"]] + [f"   ! {w}" for w in q["ostrzezenia"]]
+    out.append(f"→ {r['obejrzyj']}")
+    return "\n".join(out)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -414,9 +781,47 @@ def main(argv: list[str] | None = None) -> int:
                    "(spokój < 2, przejście 10–40; niżej = więcej startów)")
     w.add_argument("--przerwa", type=int, default=PRZERWA_KLATEK, help="najmniej klatek między startami przejść")
     w.add_argument("--bez-ruchu", action="store_true", help="bez rozbioru ruchu (same arkusze, cięcia, rytm)")
+    import qa_wideo as qa  # noqa: PLC0415  (obejrzyj woła jego kontrolę, stąd też lista platform)
+    ob = sub.add_parser("obejrzyj")
+    ob.add_argument("plik")
+    ob.add_argument("-o", help="katalog pakietu (domyślnie <katalog filmu>/qa/<film>-obejrzyj; katalog filmu to lista mediów "
+                    "edytora HQ)")
+    ob.add_argument("--co", type=float, help="klatka co tyle sekund (domyślnie najmniejszy krok z 1, 2, 3, 5, 10, 15, 30, 60, "
+                    "przy którym film ma najwyżej 30 takich klatek)")
+    ob.add_argument("--prog", type=float, default=0.35, help="czułość cięć od 0 do 1 (niżej = więcej cięć, jak `sceny`)")
+    ob.add_argument("--mowa", help="SRT albo JSON słów gotowego filmu (domyślnie plik obok filmu, potem transkrypcja Parakeet)")
+    ob.add_argument("--bez-mowy", action="store_true", help="bez transkrypcji (film bez mowy albo szybki podgląd)")
+    ob.add_argument("--bez-qa", action="store_true", help="bez kontroli technicznej qa_wideo.py")
+    ob.add_argument("--platforma", choices=sorted(qa.PLATFORMS), help="strefy interfejsu i długość platformy (jak qa_wideo.py)")
+    ob.add_argument("--format", help="9:16 | 16:9 | 1:1 | 4:5 (domyślnie z platformy)")
+    ob.add_argument("--lektor", action="store_true", help="film z lektorem: brak dźwięku to błąd, długa cisza to uwaga "
+                    "(z mową z pliku albo transkrypcji tak samo)")
+    ob.add_argument("--z-kodu", action="store_true", help="film z kodu: bez projektu edytora to błąd (jak qa_wideo.py)")
+    ob.add_argument("--nagranie", action="store_true", help="film z kamery: klatka przejścia w materiale to uwaga, nie duch")
+    ob.add_argument("--kontrola", help="dopisz wynik qa do kontrola.json pod kluczem `qa` (jak qa_wideo.py --kontrola)")
+    ob.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     wl.need("ffmpeg")
     try:
+        if args.cmd == "obejrzyj":
+            nz.wymagaj_modulow(__file__, "JARVO_KADRY_REEXEC")    # Pillow (arkusze) i numpy (kontrola klatek w qa)
+            try:
+                import PIL  # noqa: F401, PLC0415
+            except ImportError:
+                raise SystemExit("obejrzyj: brak Pillow (python3 $HERMES_HOME/scripts/narzedzia.py instaluj html)") from None
+            film = Path(args.plik)
+            for p in (film, Path(args.mowa) if args.mowa else None):
+                if p is not None and not p.is_file():
+                    raise SystemExit(f"Brak pliku: {p}")
+            qa_opcje = None if args.bez_qa else {"platforma": args.platforma, "format": args.format, "lektor": args.lektor,
+                                                 "z_kodu": args.z_kodu, "nagranie": args.nagranie}
+            r = obejrzyj(film, Path(args.o) if args.o else film.parent / "qa" / f"{film.stem}-obejrzyj",
+                         args.co if args.co and args.co > 0 else None, args.prog, Path(args.mowa) if args.mowa else None,
+                         not args.bez_mowy, qa_opcje)
+            if args.kontrola and r["qa"]:
+                wl.dopisz_kontrole(Path(args.kontrola), "qa", r["qa"])
+            print(json.dumps(r, ensure_ascii=False, indent=1) if args.json else streszczenie_obejrzenia(r))
+            return 0 if not r["qa"] or r["qa"]["ok"] else 1
         if args.cmd == "arkusz":
             vids = [Path(p) for p in args.pliki]
             missing = [str(p) for p in vids if not p.exists()]

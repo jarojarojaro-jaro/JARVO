@@ -4,7 +4,11 @@
     jarvo-stt <audio|wideo> [--output-dir DIR]          → DIR/<nazwa>.txt   (tryb Hermesa, local_command)
     jarvo-stt <audio|wideo> --srt out.srt [--max-chars 32] → napisy z czasami (subtitles.py)
     jarvo-stt <audio|wideo> --json slowa.json            → słowa z czasem (edytor filmów HQ)
+    jarvo-stt <audio|wideo> --json slowa.json --wyrownaj → czasy słów polskiej mowy wyrównane modelem CTC
+                                                         (cięcie po słowach; model ok. 0,36 GB przy pierwszym użyciu)
     jarvo-stt --prefetch                                 → pobierz modele z góry (~0,67 GB) i sprawdź, że się ładują
+    jarvo-stt <audio|wideo> --mowa mowa.json|- [--od S] [--do S] → sam Silero VAD: odcinki mowy i część z mową
+                                                         (rola elementu audio w edytorze HQ; bez Parakeeta; „-” = stdout)
 
 Hermes woła go jako komendę STT (HERMES_LOCAL_STT_COMMAND: w obrazie z infra/Dockerfile, natywnie z buildu floty):
 proces startuje na czas jednej transkrypcji i znika, więc w spoczynku nie zajmuje RAM-u
@@ -50,6 +54,7 @@ THREADS = int(os.environ.get("JARVO_STT_THREADS", "2"))
 LOCK = Path(os.environ.get("JARVO_STT_LOCK", os.path.join(tempfile.gettempdir() if os.name == "nt" else "/tmp",
                                                           "jarvo-stt.lock")))
 MAX_SPEECH_S = 20  # VAD tnie mowę na kawałki ≤ 20 s: pamięć nie rośnie z długością nagrania
+WYROWNANIE = "wav2vec2-pl"                   # wpis sekcji modele manifestu: model wyrównania słów (--wyrownaj)
 
 
 @contextlib.contextmanager
@@ -79,11 +84,12 @@ def jedna_naraz(sciezka: Path):
             msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def to_wav(src: Path, tmp: Path) -> Path:
-    """Dowolne audio/wideo → WAV 16 kHz mono PCM (format, który czyta onnx-asr)."""
+def to_wav(src: Path, tmp: Path, od: float = 0.0, do: float | None = None) -> Path:
+    """Dowolne audio/wideo → WAV 16 kHz mono PCM (format, który czyta onnx-asr); `od`/`do` = kawałek źródła (s)."""
     out = tmp / "audio.wav"
-    subprocess.run([shutil.which("ffmpeg") or "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(src), "-vn",
-                    "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out)], check=True)
+    zakres = (["-ss", f"{od:g}"] if od > 0 else []) + (["-t", f"{do - od:g}"] if do is not None and do > od else [])
+    subprocess.run([shutil.which("ffmpeg") or "ffmpeg", "-nostdin", "-loglevel", "error", "-y", *zakres, "-i", str(src),
+                    "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out)], check=True)
     return out
 
 
@@ -205,14 +211,17 @@ def bez_opisow_gotowy(katalog_modelu: Path, wpis: dict) -> list[str]:
     return brak_opisow
 
 
-def przygotuj_modele(log=_na_stderr) -> dict[str, Path]:
-    """Katalogi Parakeeta i Silero w MODELS_DIR. Brakujące pliki pobiera przy pierwszym użyciu pobieracz Jarva z sumą
-    z manifestu (pasek na stderr, wznawianie po przerwie); gotowy model (znacznik z sumami i rozmiary plików)
-    zostaje bez sieci. Wołamy pod blokadą `jedna_naraz`: dwa procesy nie piszą tego samego pliku."""
+def przygotuj_modele(log=_na_stderr, tylko: tuple[str, ...] | None = None) -> dict[str, Path]:
+    """Katalogi Parakeeta i Silero w MODELS_DIR (`tylko`: wybrane modele, np. sam Silero dla --mowa). Brakujące pliki
+    pobiera przy pierwszym użyciu pobieracz Jarva z sumą z manifestu (pasek na stderr, wznawianie po przerwie); gotowy
+    model (znacznik z sumami i rozmiary plików) zostaje bez sieci. Wołamy pod blokadą `jedna_naraz`: dwa procesy nie
+    piszą tego samego pliku."""
     repo = repo_jarva()
     modele, pobieracz = _jarvo(repo)
     katalogi: dict[str, Path] = {}
     for nazwa, wpis in wpisy_modeli(repo).items():
+        if tylko and nazwa not in tylko:
+            continue
         kat = modele.katalog(MODELS_DIR, wpis)
         if not modele.gotowy(kat, wpis):
             z_cache_hf(kat, wpis, pobieracz.sha256_pliku, log)
@@ -247,6 +256,43 @@ def load(katalogi: dict[str, Path] | None = None):
     return model.with_vad(vad, max_speech_duration_s=MAX_SPEECH_S).with_timestamps()
 
 
+def mowa_vad(wav: Path, katalog: Path, od: float = 0.0) -> dict:
+    """Sam Silero VAD na WAV 16 kHz mono: odcinki mowy (s od początku źródła, z przesunięciem `od`), długość badanego
+    kawałka i część z mową. Lekki (bez Parakeeta), więc bez blokady transkrypcji."""
+    import wave
+
+    import numpy as np  # type: ignore
+    import onnx_asr  # type: ignore
+    import onnxruntime as ort  # type: ignore
+
+    so = ort.SessionOptions()
+    so.intra_op_num_threads = THREADS
+    so.inter_op_num_threads = 1
+    vad = onnx_asr.load_vad("silero", str(katalog), sess_options=so)
+    with wave.open(str(wav), "rb") as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
+    sr = 16000
+    odcinki = []
+    if len(x):
+        odcinki = [(a / sr, b / sr) for a, b in next(iter(vad.segment_batch(x[None, :], np.array([len(x)]), sr)))]
+    dl = len(x) / sr
+    return {"mowa": [[round(a + od, 3), round(b + od, 3)] for a, b in odcinki], "dlugosc": round(dl, 3),
+            "czesc": round(sum(b - a for a, b in odcinki) / dl, 3) if dl else 0.0}
+
+
+def katalog_vad() -> Path:
+    """Katalog Silero VAD: gotowy model bez blokady (trwająca transkrypcja nie wstrzymuje VAD), brakujący pobrany
+    pod blokadą jak w transkrypcji."""
+    repo = repo_jarva()
+    modele, _ = _jarvo(repo)
+    wpis = wpisy_modeli(repo)["silero-vad"]
+    kat = modele.katalog(MODELS_DIR, wpis)
+    if modele.gotowy(kat, wpis):
+        return kat
+    with jedna_naraz(LOCK):
+        return przygotuj_modele(tylko=("silero-vad",))["silero-vad"]
+
+
 def words(seg) -> list[tuple[float, float, str]]:
     """Tokeny segmentu → słowa z czasem bezwzględnym (tokeny z wiodącą spacją zaczynają słowo)."""
     toks = list(getattr(seg, "tokens", None) or [])
@@ -274,6 +320,207 @@ def spoken(seg) -> list[tuple[float, float, str]]:
         nxt = ws[i + 1][0] if i + 1 < len(ws) else seg.end
         out.append((round(a, 3), round(max(a + 0.05, min(nxt, est, b)), 3), w))
     return out
+
+
+# ------------------------------------------------------------------ wyrównanie słów (--wyrownaj)
+# Parakeet podaje początki tokenów w krokach 80 ms i w ciągłej mowie się spóźnia: granica dwóch stykających się słów
+# wypada 50–70 ms za późno (badanie 2026-12-13, mowa syntetyczna z dokładnymi granicami i nagranie lektora). Dla
+# polskiej mowy czasy każdego odcinka VAD liczymy od nowa wymuszonym dopasowaniem CTC (Viterbi) liter słów do emisji
+# wav2vec2 XLSR-53 po polsku (ramka 20 ms): mediana błędu granicy 10–15 ms. Reguły za Scarlet (MIT): separator `|`
+# po każdym słowie, początek słowa 20 ms przed jego pierwszą literą, słowo z literami dalej niż 0,5 s od siebie
+# zostaje z czasem Parakeeta.
+CTC_PROBKI = 16000                  # wav2vec2: 16 kHz, ramka co 320 próbek (20 ms) z pola 400 próbek
+CTC_POLE = 400
+CTC_RAMKA = 320 / CTC_PROBKI
+CTC_WYPRZEDZENIE = 0.02             # pierwsza litera pada ok. 20 ms po wejściu dźwięku słowa
+CTC_MARGINES = 0.5                  # okno dopasowania sięga tyle poza odcinek VAD (najwyżej do połowy ciszy obok)
+CTC_KONTEKST = 0.5                  # model słyszy jeszcze tyle dźwięku z każdej strony okna
+CTC_ROZRZUT = 25                    # ramek (0,5 s) między literami jednego słowa: dalej = słowo niepotwierdzone
+DOWOLNA = -1                        # token słowa bez liter ze słownika modelu (np. „20”): dowolna litera
+POLSKIE_LITERY = frozenset("ąćęłńóśźż")
+POLSKIE_SLOWA = frozenset("się nie że jest jak ale dla czy już też tylko bardzo przez który która które jeszcze może "
+                          "mnie tak są był była było jestem tego".split())
+
+
+def po_polsku(teksty: list[str]) -> bool:
+    """Polska transkrypcja: co najmniej 15% słów z polską literą albo z listy częstych polskich słów."""
+    trafione = sum(1 for t in teksty
+                   if POLSKIE_LITERY & set(t.lower()) or re.sub(r"[^\w]", "", t.lower()) in POLSKIE_SLOWA)
+    return bool(teksty) and trafione >= 0.15 * len(teksty)
+
+
+def ctc_tokeny(tekst: str, slownik: dict[str, int]) -> list[int] | None:
+    """Litery słowa jako klasy modelu (litera spoza słownika przez swoją literę bazową, é → e); słowo bez takich
+    liter, ale z cyfrą albo literą, to jeden token DOWOLNA; sama interpunkcja = None (słowo bez dopasowania)."""
+    import unicodedata
+    out = []
+    for c in unicodedata.normalize("NFC", tekst.lower()):
+        if not c.isalpha():
+            continue
+        c = c if c in slownik else unicodedata.normalize("NFKD", c)[0]
+        if c in slownik:
+            out.append(slownik[c])
+    if out:
+        return out
+    return [DOWOLNA] if any(c.isalnum() for c in tekst) else None
+
+
+def ctc_viterbi(lp, tokeny: list[int], blank: int):
+    """Najlepsza ścieżka CTC przez lp (ramki × klasy, log-prawdopodobieństwa; ostatnia kolumna = dowolna litera dla
+    tokenu DOWOLNA): blank między tokenami opcjonalny, między dwoma takimi samymi wymagany. Zwraca numer tokenu
+    każdej ramki (-1 = blank) albo None, gdy ramek jest za mało."""
+    import numpy as np  # type: ignore
+    tok = np.array([t if t != DOWOLNA else lp.shape[1] - 1 for t in tokeny])
+    T, L = len(lp), len(tok)
+    if T < L + int(np.sum(tok[1:] == tok[:-1])):
+        return None
+    ext = np.full(2 * L + 1, blank)
+    ext[1::2] = tok
+    S = len(ext)
+    e = lp[:, ext].astype(np.float64)
+    skok = np.zeros(S, bool)
+    skok[3::2] = tok[1:] != tok[:-1]
+    alfa = np.full(S, -np.inf)
+    alfa[:2] = e[0, :2]
+    wybor = np.zeros((T, S), np.int8)
+    for t in range(1, T):
+        p1 = np.concatenate(([-np.inf], alfa[:-1]))
+        p2 = np.concatenate(([-np.inf, -np.inf], alfa[:-2]))
+        p2[~skok] = -np.inf
+        kandydaci = np.stack([alfa, p1, p2])
+        k = kandydaci.argmax(0)
+        alfa = kandydaci[k, np.arange(S)] + e[t]
+        wybor[t] = k
+    s = S - 1 if alfa[S - 1] >= alfa[S - 2] else S - 2
+    if not np.isfinite(alfa[s]):
+        return None
+    stan = np.empty(T, np.int64)
+    for t in range(T - 1, -1, -1):
+        stan[t] = s
+        s -= int(wybor[t, s])
+    return np.where(stan % 2 == 1, (stan - 1) // 2, -1)
+
+
+def ctc_odcinek(lp, t0: float, slowa: list[list], slownik: dict[str, int]) -> list[list]:
+    """Słowa jednego odcinka [[start, koniec, tekst], …] dopasowane do emisji lp (ramka 0 w chwili t0). Słowo
+    niepotwierdzone albo bez liter zostaje z czasem Parakeeta, przycięte do sąsiadów; stykające się słowa, które
+    na siebie zachodzą, dostają wspólną granicę w środku."""
+    tokeny, wlasciciel = [], []
+    for i, w in enumerate(slowa):
+        lit = ctc_tokeny(str(w[2]), slownik)
+        if lit is not None:
+            tokeny += [*lit, slownik["|"]]
+            wlasciciel += [i] * len(lit) + [-1]
+    sciezka = ctc_viterbi(lp, tokeny, slownik["<pad>"]) if tokeny else None
+    if sciezka is None:
+        return [list(w) for w in slowa]
+    ramki: dict[int, list[int]] = {}
+    for t, k in enumerate(sciezka):
+        if k >= 0 and wlasciciel[k] >= 0:
+            ramki.setdefault(wlasciciel[k], []).append(t)
+    nowe = {i: [t0 + f[0] * CTC_RAMKA - CTC_WYPRZEDZENIE, t0 + (f[-1] + 1) * CTC_RAMKA] for i, f in ramki.items()
+            if all(b - a <= CTC_ROZRZUT for a, b in zip(f, f[1:]))}
+    out = [list(w) for w in slowa]
+    for i, w in enumerate(out):
+        if i in nowe:
+            w[0], w[1] = nowe[i]
+            if ctc_tokeny(str(w[2]), slownik) == [DOWOLNA] and i + 1 in nowe:
+                w[1] = max(w[1], nowe[i + 1][0])         # liczba czytana słowami trwa do następnego słowa
+            continue
+        lo = out[i - 1][1] if i else -1.0
+        hi = next((nowe[j][0] for j in range(i + 1, len(out)) if j in nowe), float("inf"))
+        w[0], w[1] = max(w[0], lo), min(w[1], hi)
+        if w[1] - w[0] < 0.05 and i in ramki:            # bez miejsca na czas Parakeeta: czas z dopasowania
+            w[0], w[1] = t0 + ramki[i][0] * CTC_RAMKA, t0 + (ramki[i][-1] + 1) * CTC_RAMKA
+    for a, b in zip(out, out[1:]):
+        if b[0] < a[1]:
+            a[1] = b[0] = (a[1] + b[0]) / 2
+    return [[round(max(0.0, w[0]), 3), round(max(w[0], w[1]), 3), w[2]] for w in out]
+
+
+def ctc_emisje(sesja, x, litery: list[int]):
+    """Log-prawdopodobieństwa klas (ramki × klasy + kolumna dowolnej litery, czyli najlepszej z `litery`) dla dźwięku
+    x (16 kHz, float32), znormalizowanego jak w ekstraktorze cech wav2vec2."""
+    import numpy as np  # type: ignore
+    x = (x - x.mean()) / np.sqrt(x.var() + 1e-7)
+    logity = sesja.run(None, {sesja.get_inputs()[0].name: x[None].astype(np.float32)})[0][0].astype(np.float64)
+    m = logity.max(-1, keepdims=True)
+    lp = logity - m - np.log(np.exp(logity - m).sum(-1, keepdims=True))
+    return np.concatenate([lp, lp[:, litery].max(-1, keepdims=True)], axis=1)
+
+
+def katalog_wyrownania(log=_na_stderr) -> Path:
+    """Katalog modelu wyrównania (`modele.wav2vec2-pl` manifestu); przy pierwszym użyciu pobiera go pobieracz Jarva
+    z sumą każdego pliku. Wołamy pod blokadą transkrypcji."""
+    repo = repo_jarva()
+    modele, _ = _jarvo(repo)
+    try:
+        wpis = json.loads((repo / LOCK_MANIFESTU).read_text(encoding="utf-8"))["modele"][WYROWNANIE]
+    except (OSError, ValueError, KeyError):
+        raise BrakModelu(f"manifest {repo / LOCK_MANIFESTU} nie ma modelu {WYROWNANIE}") from None
+    kat = modele.katalog(MODELS_DIR, wpis)
+    if not modele.gotowy(kat, wpis):
+        log(f"jarvo-stt: pierwsze wyrównanie słów, model {WYROWNANIE} z manifestu Jarva (suma każdego pliku) → {kat}")
+        try:
+            modele.zainstaluj(WYROWNANIE, wpis, MODELS_DIR, log=log, pasek=True)
+        except modele.BladModelu as e:
+            raise BrakModelu(f"model {WYROWNANIE} się nie pobrał: {e}") from None
+    return kat
+
+
+def wyrownaj(wav: Path, segments, katalog: Path) -> tuple[list[list], int]:
+    """Słowa wszystkich odcinków VAD (jak --json) po wyrównaniu CTC i liczba słów z nowym czasem. Okno odcinka sięga
+    CTC_MARGINES poza niego, ale nie dalej niż do połowy ciszy przed sąsiednim odcinkiem."""
+    import wave
+
+    import numpy as np  # type: ignore
+    import onnxruntime as ort  # type: ignore
+
+    slownik = json.loads((katalog / "vocab.json").read_text(encoding="utf-8"))
+    so = ort.SessionOptions()
+    so.intra_op_num_threads = THREADS
+    so.inter_op_num_threads = 1
+    sesja = ort.InferenceSession(str(katalog / "model_int8.onnx"), sess_options=so, providers=["CPUExecutionProvider"])
+    litery = [v for k, v in slownik.items() if len(k) == 1 and k.isalpha()]
+    with wave.open(str(wav), "rb") as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
+    dl = len(x) / CTC_PROBKI
+    odcinki = [(s.start, s.end, [list(w) for w in spoken(s)]) for s in segments]
+    out, zmienione = [], 0
+    for k, (a, b, slowa) in enumerate(odcinki):
+        lo = max(a - CTC_MARGINES, (odcinki[k - 1][1] + a) / 2 if k else 0.0)
+        hi = min(b + CTC_MARGINES, (b + odcinki[k + 1][0]) / 2 if k + 1 < len(odcinki) else dl)
+        p0 = max(0, int((lo - CTC_KONTEKST) * CTC_PROBKI))
+        p1 = min(len(x), int((hi + CTC_KONTEKST) * CTC_PROBKI))
+        if not slowa or p1 - p0 < CTC_POLE:
+            out += slowa
+            continue
+        lp = ctc_emisje(sesja, x[p0:p1], litery)
+        t0 = p0 / CTC_PROBKI
+        f0, f1 = max(0, int(np.ceil((lo - t0) / CTC_RAMKA))), min(len(lp), int((hi - t0) / CTC_RAMKA))
+        nowe = ctc_odcinek(lp[f0:f1], t0 + f0 * CTC_RAMKA, slowa, slownik)
+        zmienione += sum(1 for p, q in zip(slowa, nowe) if p[:2] != q[:2])
+        out += nowe
+    return out, zmienione
+
+
+def wyrownanie_slow(wav: Path, segments) -> list[list] | None:
+    """--wyrownaj: słowa polskiej mowy z czasem z dopasowania CTC albo None (inny język albo model się nie pobrał:
+    zostają czasy Parakeeta, uwaga na stderr)."""
+    teksty = [w[2] for s in segments for w in spoken(s)]
+    if not teksty:
+        return None
+    if not po_polsku(teksty):
+        _na_stderr("jarvo-stt: wyrównanie słów działa dla polskiej mowy; czasy z Parakeeta")
+        return None
+    try:
+        kat = katalog_wyrownania()
+    except BrakModelu as e:
+        _na_stderr(f"jarvo-stt: bez wyrównania słów ({e}); czasy z Parakeeta")
+        return None
+    slowa, zmienione = wyrownaj(wav, segments, kat)
+    _na_stderr(f"jarvo-stt: wyrównanie CTC, nowy czas ma {zmienione} z {len(slowa)} słów")
+    return slowa
 
 
 def srt_time(t: float) -> str:
@@ -304,12 +551,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--output-dir", help="zapisz transkrypcję jako <katalog>/<nazwa>.txt (tryb Hermesa)")
     ap.add_argument("--srt", help="zapisz napisy SRT do tego pliku")
     ap.add_argument("--json", help="zapisz słowa z czasem jako JSON: {\"words\": [[start, end, słowo], …]}")
+    ap.add_argument("--wyrownaj", action="store_true",
+                    help="z --json: czasy słów polskiej mowy wyrównane modelem CTC (wav2vec2 XLSR-53, ok. 0,36 GB przy "
+                         "pierwszym użyciu); JSON dostaje wtedy \"wyrownanie\": \"wav2vec2-pl\"")
     ap.add_argument("--max-chars", type=int, default=32, help="maks. znaków w linii napisu")
     ap.add_argument("--language", default="", help="ignorowane: Parakeet v3 sam rozpoznaje język")
     ap.add_argument("--model", default="", help="ignorowane (zgodność z szablonem Hermesa)")
     ap.add_argument("--prefetch", action="store_true",
                     help="tylko pobierz modele (z sumą z manifestu), sprawdź, że się ładują, i zakończ")
+    ap.add_argument("--mowa", help="sam VAD: odcinki mowy jako JSON {\"mowa\": [[od, do], …], \"czesc\": …} "
+                                   "do pliku albo na stdout („-”)")
+    ap.add_argument("--od", type=float, default=0.0, help="z --mowa: początek badanego kawałka (s)")
+    ap.add_argument("--do", type=float, help="z --mowa: koniec badanego kawałka (s)")
     args = ap.parse_args(argv)
+    if args.wyrownaj and not args.json:
+        ap.error("--wyrownaj działa z --json")
 
     if args.prefetch:
         try:
@@ -329,12 +585,31 @@ def main(argv: list[str] | None = None) -> int:
     if not src.is_file():
         print(f"Brak pliku: {src}", file=sys.stderr)
         return 2
+    if args.mowa:
+        try:
+            MODELS_DIR.mkdir(parents=True, exist_ok=True)
+            kat = katalog_vad()
+            with tempfile.TemporaryDirectory(prefix="jarvo-stt-") as tmp:
+                wynik = mowa_vad(to_wav(src, Path(tmp), args.od, args.do), kat, args.od)
+        except BrakModelu as e:
+            print(f"jarvo-stt: {e}", file=sys.stderr)
+            return 1
+        if args.mowa == "-":
+            print(json.dumps(wynik))
+            return 0
+        Path(args.mowa).write_text(json.dumps(wynik), encoding="utf-8", newline="\n")
+        print(f"Mowa: {wynik['czesc']:.0%} z {wynik['dlugosc']:g} s ({len(wynik['mowa'])} odcinków)")
+        return 0
 
     try:
         MODELS_DIR.mkdir(parents=True, exist_ok=True)
         # jedna transkrypcja naraz (RAM); pod tą samą blokadą modele przy pierwszym użyciu
         with jedna_naraz(LOCK), tempfile.TemporaryDirectory(prefix="jarvo-stt-") as tmp:
-            segments = list(load().recognize(str(to_wav(src, Path(tmp)))))
+            parakeet = load()                     # modele przed konwersją: brak modelu = kod 1, nagranie nietknięte
+            wav = to_wav(src, Path(tmp))
+            segments = list(parakeet.recognize(str(wav)))
+            del parakeet                          # RAM Parakeeta wolny, zanim wyrównanie załaduje swój model
+            wyrownane = wyrownanie_slow(wav, segments) if args.wyrownaj else None
     except BrakModelu as e:
         print(f"jarvo-stt: {e}", file=sys.stderr)
         return 1
@@ -346,9 +621,10 @@ def main(argv: list[str] | None = None) -> int:
                                           for i, (a, b, t) in enumerate(lines, 1)), encoding="utf-8", newline="\n")
         print(f"SRT: {args.srt} ({len(lines)} linii)")
     if args.json:
-        ws = [list(w) for s in segments for w in spoken(s)]
-        Path(args.json).write_text(json.dumps({"words": ws}, ensure_ascii=False), encoding="utf-8", newline="\n")
-        print(f"JSON: {args.json} ({len(ws)} słów)")
+        ws = wyrownane if wyrownane is not None else [list(w) for s in segments for w in spoken(s)]
+        dane = {"words": ws, **({"wyrownanie": WYROWNANIE} if wyrownane is not None else {})}
+        Path(args.json).write_text(json.dumps(dane, ensure_ascii=False), encoding="utf-8", newline="\n")
+        print(f"JSON: {args.json} ({len(ws)} słów{', czasy z wyrównania CTC' if wyrownane is not None else ''})")
     if args.output_dir:
         out = Path(args.output_dir) / (src.stem + ".txt")
         out.write_text(text + "\n", encoding="utf-8", newline="\n")

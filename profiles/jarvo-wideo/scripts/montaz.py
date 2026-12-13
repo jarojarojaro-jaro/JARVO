@@ -4,6 +4,7 @@ stabilizacja nagrań z ręki, transkrypcja.
 
     python3 montaz.py wytnij nagranie.mp4 -o klip.mp4 --zakresy "0:12.5-0:41,1:10-1:32.4"
     python3 montaz.py kadr nagranie.mp4 -o pion.mp4 --format 9:16 [--x 0.5] [--tryb przytnij|rozmyte]
+    python3 montaz.py kadr film.mp4 -o pion.mp4 --format 9:16 --twarz [--edl edl.json --zblizenie 1.15]
     python3 montaz.py cisza nagranie.mp4 -o bez-ciszy.mp4 [--prog -35] [--min 0.5] [--zapas 0.12]
     python3 montaz.py glosnosc film.mp4 -o film-14lufs.mp4 [--lufs -14]
     python3 montaz.py glos nagranie.mp4 -o czysty.mp4 [--poziom auto|lekki|sredni|mocny]
@@ -16,8 +17,12 @@ stabilizacja nagrań z ręki, transkrypcja.
 
 Czas: sekundy (75.5) albo m:ss(.x) / h:mm:ss. Każde cięcie jest przekodowane (dokładne co do klatki).
 kadr --x: środek kadru w poziomie (0 = lewa krawędź, 0.5 = środek, 1 = prawa); rozmyte = całe ujęcie
-na rozmytym tle (dobre do slajdów i nagrań ekranu). glosnosc: dwa przejścia loudnorm (pomiar → korekta), potem
-limiter szczytów (true peak ≤ −1).
+na rozmytym tle (dobre do slajdów i nagrań ekranu). kadr --twarz: kadr jedzie za twarzą (twarze.py, YuNet): stoi,
+póki twarz jest w martwej strefie, do nowego ustawienia jedzie gładko najwyżej 1 s, twarz w górnej trzeciej części
+kadru pionowego, cięcie ujęcia albo cięcie z --edl zaczyna tor od nowa; bez twarzy kadr ze stałego --x. Wynik podaje
+odsetek próbek z twarzą uciętą przez kadr ze stałym --x i za twarzą. --zblizenie Z (1,1–1,2) z --edl: co drugi
+kawałek między cięciami edl.json (jump cut) Z razy bliżej wokół twarzy.
+glosnosc: dwa przejścia loudnorm (pomiar → korekta), potem limiter szczytów (true peak ≤ −1).
 glos: czysty głos jak w edytorze HQ (edytor.glos_filter: dudnienie, syczenie, szum, ciszej w pauzach, wyrównanie);
 auto = poziom z tła nagrania; obraz kopiowany bez zmian. Potem glosnosc (kompresor zmienia głośność).
 stabilizuj: dwa przejścia vidstab (ruch kamery → wygładzona droga, kadr lekko powiększony bez czarnych brzegów),
@@ -36,6 +41,7 @@ import json
 import math
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -43,6 +49,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import twarze as tw  # noqa: E402
 import wideo_lib as wl  # noqa: E402
 
 AAC = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart"]
@@ -107,12 +114,66 @@ def cut(src: Path, ranges: list[tuple[float, float]], out: Path) -> Path:
     return out
 
 
-def reframe(src: Path, out: Path, fmt: str, x: float, mode: str) -> Path:
+ZBLIZENIE = (1.1, 1.2)               # zbliżenie na jump cut: mniej nie widać, więcej rozmywa obraz i obcina głowę
+
+
+def ciecia_edl(path: Path) -> list[float]:
+    """Chwile cięć gotowego filmu z edl.json (`ciecie.py zloz` zapisuje je w `wyjscie.ciecia`, inaczej z segmentów)."""
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    return [float(t) for t in ((d.get("wyjscie") or {}).get("ciecia")
+                               or pozycje_ciec([tuple(s) for s in d.get("segmenty") or []]))]
+
+
+def kadr_za_twarza(src: Path, w: int, h: int, x: float, edl: Path | None, zblizenie: float,
+                   ) -> tuple[list[dict] | None, dict]:
+    """Kawałki kadru (twarze.droga) i pomiar: twarz z całego nagrania, cięcia ujęć i cięcia z edl zerują tor.
+    Bez twarzy i bez zbliżenia None (kadr ze stałego x)."""
+    import klipy  # noqa: PLC0415  (cięcia ujęć: ffmpeg scene, jak w rolkach)
+    v = wl.probe(src).get("video") or {}
+    W, H, dl = int(v["width"]), int(v["height"]), wl.duration(src)
+    ciecia = ciecia_edl(edl) if edl else []
+    dane = tw.wykryj_gdzies(src, [(0.0, dl)])
+    tor = []
+    if dane and any(f for _, f in dane["probki"]):
+        sceny = klipy.sceny(src)
+        tor = tw.tor(dane["probki"], sceny + ciecia, dane["co"])
+    else:
+        sceny = []
+        print("uwaga: brak twarzy w nagraniu; kadr ze stałego --x", file=sys.stderr)
+    if not tor and not zblizenie:
+        return None, {"twarz": None}
+    kaw = tw.droga(tor, W, H, w, h, dl, sceny, ciecia, zblizenie, x)
+    cw, ch = tw.okno(W, H, w, h)
+    staly = (round((W - cw) * x), round((H - ch) / 2), cw, ch)
+    n, przed = tw.ucieta(tor, lambda t: staly, W, H)
+    _, po = tw.ucieta(tor, lambda t: tw.pozycja(kaw, t), W, H)
+    proc = lambda k: round(100 * k / n, 1) if n else None  # noqa: E731
+    return kaw, {"twarz": {"probek": len(tor), "z_twarza": n, "ucieta_staly_x_proc": proc(przed), "ucieta_proc": proc(po)},
+                 "sceny": len(sceny), "zblizen": sum(k["zoom"] > 1 for k in kaw)}
+
+
+def reframe(src: Path, out: Path, fmt: str, x: float, mode: str, twarz: bool = False, edl: Path | None = None,
+            zblizenie: float = 0.0) -> tuple[Path, dict]:
     w, h = wl.parse_format(fmt)
     x = min(1.0, max(0.0, x))
     sdr = wl.sdr(src)                  # HDR → zwykły obraz po kadrze (w kadrze 1080 p, nie w 4K źródła)
     kod = wl.ed.koder_wideo(19)
-    if mode == "rozmyte":
+    kaw, stats = None, {}
+    if zblizenie:
+        if not edl:
+            raise SystemExit("--zblizenie potrzebuje --edl edl.json (cięcia filmu)")
+        zblizenie = min(ZBLIZENIE[1], max(ZBLIZENIE[0], zblizenie))
+    if (twarz or zblizenie) and mode == "rozmyte":
+        raise SystemExit("--twarz i --zblizenie tylko z --tryb przytnij (rozmyte pokazuje całe ujęcie)")
+    if twarz or zblizenie:
+        kaw, stats = kadr_za_twarza(src, w, h, x, edl, zblizenie)
+    if kaw:
+        tmp = Path(tempfile.mkdtemp(prefix="kadr-"))
+        plik = tmp / "kadr.txt"
+        plik.write_text(tw.polecenia(kaw), encoding="utf-8")
+        fc = (f"[0:v]{tw.filtr_kadru(kaw, wl.sciezka_filtra(plik))},scale={w}:{h}:flags=lanczos,"
+              f"{wl.z_sdr('setsar=1', sdr)},{kod.obraz(wl.TV_RANGE)}[v]")
+    elif mode == "rozmyte":
         fc = (f"[0:v]split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2,"
               f"eq=brightness=-0.08[bg];[b]scale={w}:{h}:force_original_aspect_ratio=decrease[fg];"
               f"[bg][fg]overlay=(W-w)/2:(H-h)/2,{wl.z_sdr('setsar=1', sdr)},{kod.obraz(wl.TV_RANGE)}[v]")
@@ -121,8 +182,13 @@ def reframe(src: Path, out: Path, fmt: str, x: float, mode: str) -> Path:
               f"crop={w}:{h}:x=(iw-{w})*{x:.3f}:y=(ih-{h})/2,{wl.z_sdr('setsar=1', sdr)},{kod.obraz(wl.TV_RANGE)}[v]")
     maps = ["-map", "[v]"] + (["-map", "0:a"] if has_audio(src) else [])
     out.parent.mkdir(parents=True, exist_ok=True)
-    wl.run(["ffmpeg", "-y", *kod.wejscie, "-i", str(src), "-filter_complex", fc, *maps, *kod.wyjscie, *AAC, str(out)])
-    return out
+    try:
+        wl.run(["ffmpeg", "-y", *kod.wejscie, "-i", str(src), "-filter_complex", fc, *maps, *kod.wyjscie, *AAC,
+                str(out)])
+    finally:
+        if kaw:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return out, stats
 
 
 def silences(src: Path, thresh_db: float, min_len: float) -> list[tuple[float, float]]:
@@ -404,6 +470,10 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--format", default="9:16")
     k.add_argument("--x", type=float, default=0.5)
     k.add_argument("--tryb", choices=["przytnij", "rozmyte"], default="przytnij")
+    k.add_argument("--twarz", action="store_true", help="kadr jedzie za twarzą (bez twarzy: stały --x)")
+    k.add_argument("--edl", default=None, help="edl.json filmu: jego cięcia zaczynają tor twarzy od nowa")
+    k.add_argument("--zblizenie", type=float, nargs="?", const=1.15, default=0.0,
+                   help="co drugi kawałek między cięciami edl (jump cut) tyle razy bliżej (1,1–1,2, samo: 1,15)")
     s = sub.add_parser("cisza")
     s.add_argument("plik")
     s.add_argument("-o", required=True)
@@ -455,8 +525,9 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"plik": out.as_posix(), "sek": round(wl.duration(out), 2), "ciecia": pozycje_ciec(zakresy)},
                              ensure_ascii=False))
         elif args.cmd == "kadr":
-            out = reframe(src, Path(args.o), args.format, args.x, args.tryb)
-            print(json.dumps({"plik": out.as_posix(), "format": args.format}, ensure_ascii=False))
+            out, stats = reframe(src, Path(args.o), args.format, args.x, args.tryb, args.twarz,
+                                 Path(args.edl) if args.edl else None, args.zblizenie)
+            print(json.dumps({"plik": out.as_posix(), "format": args.format, **stats}, ensure_ascii=False))
         elif args.cmd == "cisza":
             out, stats = remove_silence(src, Path(args.o), args.prog, args.min, args.zapas)
             print(json.dumps({"plik": out.as_posix(), **stats}, ensure_ascii=False))

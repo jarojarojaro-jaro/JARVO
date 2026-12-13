@@ -1,7 +1,7 @@
 ---
 name: napisy
 description: "Napisy PL: z lektora albo transkrypcji, korekta, wypalenie."
-version: 1.1.1
+version: 1.2.0
 author: Jarvo
 license: MIT
 metadata:
@@ -11,7 +11,7 @@ metadata:
   jarvo:
     agent: jarvo-wideo
     autonomy: A1
-    reviewed: "2026-10-05"
+    reviewed: "2026-12-13"
 ---
 
 # Napisy PL
@@ -27,12 +27,14 @@ Parakeeta) albo transkrypcja Parakeet (`jarvo-stt`).
 ## Style
 | Styl | Wygląd | Kiedy |
 |---|---|---|
-| `karaoke` | 1–3 słowa, aktywne w kolorze akcentu, WIELKIE LITERY | TikTok/Reels/Shorts (domyślny) |
-| `zwykle` | do 2 linii zdania | LinkedIn, YouTube 16:9, treści eksperckie |
+| `karaoke` | jedna linia (w pionie do 16 WIELKICH liter), aktywne słowo w kolorze akcentu | TikTok/Reels/Shorts (domyślny) |
+| `zwykle` | do 2 linii | LinkedIn, YouTube 16:9, treści eksperckie |
 | SRT „miękkie” | plik `.srt` wgrywany na platformę | YouTube, LinkedIn, FB (dostępność, SEO) |
 
 Pozycja domyślna: dół poza strefą opisu i przycisków (9:16: 26% od dołu, nad opisem TikToka; szerszy margines z prawej).
 Tekst ekranowy (hook) jest u góry i nie koliduje z napisami.
+
+Zasada: SRT, napisy wypalane i napisy edytora układa jedna funkcja wg zasad Netflix (najwyżej 42 znaki w linii i 2 linie, karaoke jedna, łamanie po znaczeniu bez przyimka ani spójnika na końcu linii, wejście najwyżej 0,25 s od początku słów i wyjście najwyżej 0,5 s po mowie, tempo do 17 znaków/s, co najmniej 0,83 s, przerwa od 2 klatek, bez przechodzenia przez cięcie), a `napisy.py sprawdz` ma pokazać najwyżej 2% napisów z błędami, przy czym szybsza niż 17 znaków/s mowa jest ostrzeżeniem `szybka_mowa`, nie błędem.
 
 ## Kroki
 1. **Transkrypcja:** `@@PY@@ "$HERMES_HOME/scripts/napisy.py" <wideo>` → `<wideo>.srt` (+ `.ass`).
@@ -42,8 +44,12 @@ Tekst ekranowy (hook) jest u góry i nie koliduje z napisami.
    [--font-plik <font marki>] [--pozycja srodek] [--male]` → `<wideo>.napisy.mp4`.
    Czasy słów z lektora (`film.py lektor` albo `film.py narracja` → `.slowa.json`): `--slowa <plik>` zamiast `--srt`
    (karaoke co do słowa; podziały `|` z narracji zostają granicami napisów).
-4. **Kontrola:** `qa_wideo.py <wynik> --arkusz out/wideo/qa-napisy.jpg` → `vision_analyze`: czytelność na telefonie,
-   brak kolizji ze strefami UI (czerwone pola na arkuszu), polskie znaki renderują się poprawnie.
+4. **Kontrola:** `napisy.py sprawdz <wideo>.srt [--edl edl.json]` (po `ciecie.py`: `napisy.py sprawdz edl.json -o
+   <film>.srt` układa i sprawdza napisy gotowego filmu) → odsetek i powody błędów; potem `qa_wideo.py <wynik>
+   --arkusz out/wideo/qa-napisy.jpg` → `vision_analyze`: czytelność na telefonie, brak kolizji ze strefami UI
+   (czerwone pola na arkuszu), polskie znaki renderują się poprawnie.
+5. **Przekład:** `napisy.py tlumaczenie <oryginał.srt> <przekład.txt> --glosariusz terminy.json -o <przekład.srt>`
+   (przekład napis po napisie, terminy z glosariusza w odpowiedniku ustalonym raz na projekt).
 
 ## Wyjścia
 - `<wideo>.napisy.mp4`, poprawiony `.srt` (do wgrania na platformę), `.ass` (styl, do poprawek).

@@ -55,7 +55,18 @@ emocja → świadek, riposta → pytanie / domyślna odpowiedź. Wypowiedź z ko
   ucinaniem puenty: rolka, która straciła puentę, żeby zmieścić kontekst, jest gorsza od obu.
 - **Koniec:** puenta, wniosek albo zdanie domykające; nigdy urwane w pół zdania. Świetnie, gdy koniec zachęca do
   obejrzenia jeszcze raz albo do komentarza.
-- **Długość:** 20–60 s; domyślnie 25–45 s. Krócej, gdy myśl jest skończona; dłużej tylko przy historii, która trzyma.
+- **Długość:** 15…90 s, najczęściej 25…60 s; krótszej puenty nie dopychasz, a chwila dłuższa niż 90 s zwykle mieści dwie rolki.
+  Poza 20…60 s `klipy.py sprawdz` daje uwagę, a powód długości zostaje w KANDYDACI.md.
+- **Mniej, ale mocnych:** domyślnie 3…5 rolek albo tyle, ile w zleceniu; gdy nagranie ma tylko dwie mocne chwile,
+  powstają dwie rolki, nie pięć z wypełnieniem.
+- **Pierwsze słowo i pierwsza klatka:** rolka zaczyna się od pełnej spółgłoski pierwszego słowa, bez mlaśnięcia, bez
+  głosu prowadzącego i bez samotnego „tak”, „no” albo „więc” zależnego od pytania; pierwsza klatka to mówca, nie
+  reakcja prowadzącego ani przejście. Ostatnie słowo wybrzmiewa do końca.
+- **Kamery i ciągłość:** fragment zostaje ciągły z naturalnym rytmem mówcy, a gdy trzeba coś wyciąć w nagraniu
+  z kilku kamer, tniesz na zmianie kamery, nie jump cutem w tym samym ujęciu.
+- **Pytanie, które otworzyło chwilę,** trafia do opisu rolki w KLIPY.md, nigdy na obraz jako cudza teza mówcy.
+  (Długość, liczba, pierwsze słowo i kamery za Forward-Future/scarlet `skills/clips`, MIT, © 2026 Matthew Berman
+  and Scarlet contributors, commit `80c117b`; tekst własny.)
 
 ### Cięcia (rzemiosło)
 - **Nigdy w środku słowa.** `od` i `do` segmentu stawiasz w przerwie między słowami (czasy słów są w `nagranie.mowa.json`);

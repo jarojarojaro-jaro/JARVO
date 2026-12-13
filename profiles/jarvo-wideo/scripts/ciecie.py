@@ -10,7 +10,8 @@
     ciecie.py sprawdz edl.json [--film film.mp4] [--kontrola kontrola.json]   # cięcia: słowo, pyk, obraz, dryf
 
 plan: słowa z czasem z <nagranie>.mowa.json, tego samego pliku co zakładka „Mowa” edytora HQ (Parakeet przez
-klipy.analiza_mowy albo --slowa), z granicami dociągniętymi do ciszy w dźwięku; plan i krawędzie liczy edytor.py
+klipy.analiza_mowy, w polskiej mowie z czasami z wyrównania CTC `jarvo-stt --wyrownaj`, albo --slowa), z granicami
+dociągniętymi do ciszy w dźwięku; plan i krawędzie liczy edytor.py
 (plan_decyzji, wspólny z edytorem): cisza dłuższa niż --cisza, dubel (powtórzony początek frazy, zostaje ostatnie
 podejście), wtrącenia „yyy” z --wypelniacze. Każda krawędź leży między słowami z zapasem 30…200 ms od zostającego
 słowa, dobranym z przerwy do sąsiada; przerwa krótsza niż 60 ms daje krawędź na jej środku i uwagę „ciasno”. Każda
@@ -302,7 +303,8 @@ def zloz(edl: dict, out: Path) -> dict:
     wl.write_json(out.with_name(f"{out.stem}.slowa.json"), [{"start": a, "end": b, "text": t} for a, b, t in slowa])
     przerwy = [[slowa[i][1], slowa[i + 1][0]] for i in range(len(slowa) - 1)
                if slowa[i + 1][0] - slowa[i][1] > ed.SILENCE_MIN]
-    ed.speech_path(out).write_text(json.dumps(ed.speech_data(slowa, przerwy, dl), ensure_ascii=False), encoding="utf-8")
+    ed.speech_path(out).write_text(json.dumps(ed.speech_data(slowa, przerwy, dl, fps=fps, ciecia=ciecia), ensure_ascii=False),
+                                   encoding="utf-8")
     edl["wyjscie"] = {"plik": out.resolve().as_posix(), "sek": dl, "fps": fps,
                       "segmenty": [[round(a, 6), round(b, 6)] for a, b in segs], "ciecia": ciecia}
     return {"plik": out.as_posix(), "sek": round(wl.duration(out), 2), "ciecia": ciecia,
@@ -333,7 +335,9 @@ def projekt_z_edl(edl: dict, info: dict, pion: bool = False, x: float | None = N
         if poz:
             look.update(y=poz["y"], maxw=poz["maxw"])
         texts = [{**look, "id": pr.new_id("t"), "cap": True, "start": k["start"], "end": k["end"], "text": k["text"],
-                  **({"words": k["words"]} if k.get("words") else {})} for k in ed.lines_from_words(slowa)]
+                  **({"words": k["words"]} if k.get("words") else {})}
+                 for k in ed.lines_from_words(slowa, max_chars=ed.NAPIS_ZNAKI_PION if pion else ed.NAPIS_ZNAKI, fps=float(fps),
+                                              ciecia=pozycje_ciec(segs))]
     return {"version": 1, "format": "9:16" if pion else "orig",
             "canvas": {"w": w, "h": h, "fps": min(pr.FPS, key=lambda f: abs(f - fps))},
             "clips": clips, "texts": texts, "audio": [], "ciecie": {"edl": edl.get("plik", "")},

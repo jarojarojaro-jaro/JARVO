@@ -1,7 +1,8 @@
-"""Podgląd na żywo (hq/plugin/podglad_zywo.py, docs/HQ.md „Podgląd na żywo”): parser protokołu scrcpy-server 5.0.1
-i pamięć GOP na sztucznym strumieniu, nowy widz dostaje sesję, konfigurację i klatkę kluczową jako pierwsze, widz
-w tyle czeka na klatkę kluczową, strumień gaśnie 10 s po ostatnim widzu, WebSocket bez poświadczeń panelu = odmowa,
-telefon „w pracy” z plików PhoneUse .busy, klatki Komputera i bezpieczne argumenty kroków (czytnik_omp).
+"""Podgląd na żywo (hq/plugin/podglad_zywo.py, docs/HQ.md „Podgląd na żywo”): parser protokołu scrcpy-server 5.1
+(wersja klienta = przypięcie w manifeście) i pamięć GOP na sztucznym strumieniu, nowy widz dostaje sesję,
+konfigurację i klatkę kluczową jako pierwsze, widz w tyle czeka na klatkę kluczową, strumień gaśnie 10 s po
+ostatnim widzu, WebSocket bez poświadczeń panelu = odmowa, telefon „w pracy” z plików PhoneUse .busy, klatki
+Komputera i bezpieczne argumenty kroków (czytnik_omp).
 
 Bez telefonu, adb i Hermesa: źródła to atrapy (async generatory), WebSocket przez TestClient Starlette, uwierzytelnienie
 Hermesa z atrapą hermes_cli.web_server_chat. Próba na prawdziwym telefonie jest ręczna (notatki w opisie zmiany).
@@ -13,12 +14,14 @@ import base64
 import importlib.util
 import json
 import os
+import shutil
 import struct
 import sys
 import time
 import types
 from pathlib import Path
 
+import atrapy
 import pytest
 
 from conftest import REPO
@@ -64,8 +67,19 @@ def rozbierz(ramka: bytes) -> tuple[int, float, int, bytes]:
 
 # ---------------------------------------------------------------------------------------------- parser i GOP
 
+def test_wersja_klienta_scrcpy_z_manifestu():
+    """Serwer odrzuca klienta innej wersji („The server version … does not match the client”), więc stała podglądu
+    idzie razem z przypięciem scrcpy-server w manifeście (natywne.lock.json z vendor/natywne.yaml)."""
+    lock = json.loads((REPO / "vendor" / "natywne.lock.json").read_text(encoding="utf-8"))
+    srv = lock["narzedzia"][pz.NARZEDZIE_SERWERA]
+    assert srv["wersja"] == pz.SCRCPY_WERSJA
+    for p in srv["pliki"].values():
+        assert p["url"].endswith(f"/v{pz.SCRCPY_WERSJA}/scrcpy-server-v{pz.SCRCPY_WERSJA}"), p["url"]
+        assert p["nazwa_pliku"] == pz.PLIK_SERWERA
+
+
 @pytest.mark.parametrize("krok", [1, 7, 64, 4096])
-def test_parser_scrcpy_501_dowolny_podzial(krok):
+def test_parser_scrcpy_51_dowolny_podzial(krok):
     p = pz.ParserScrcpy()
     zd = []
     for i in range(0, len(STRUMIEN), krok):
@@ -104,6 +118,88 @@ def test_gop_od_ostatniej_kluczowej_i_limit():
     assert g.na_start() == ["S1", b"C"]
     g.nowa_sesja("S2")                             # obrót: nowa sesja kasuje starą konfigurację
     assert g.na_start() == ["S2"]
+
+
+# ---------------------------------------------------------------------------------------------- telefon przez adb
+
+ATRAPA_ADB_SCRCPY = r'''
+import json, os, re, shutil, subprocess, sys, time
+args = sys.argv[1:]
+with open(os.environ["ATRAPA_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps(args) + "\n")
+args = args[2:] if args[:1] == ["-s"] else args
+
+
+def na_telefonie(tekst):                            # /data/local/tmp telefonu = katalog testu
+    return tekst.replace("/data/local/tmp", os.environ["ATRAPA_TMP"])
+
+
+if args[:2] == ["forward", "tcp:0"]:
+    print(os.environ["ATRAPA_PORT"])
+elif args[:1] == ["push"]:
+    shutil.copyfile(args[1], na_telefonie(args[2]))
+elif args[:1] == ["shell"] and "app_process" in args[1]:
+    plik, rozmiar = re.search(r'stat -c %s (\S+) 2>/dev/null\)" = "(\d+)"', args[1]).groups()
+    plik = na_telefonie(plik)
+    if not (os.path.isfile(plik) and os.path.getsize(plik) == int(rozmiar)):
+        print(os.environ["ATRAPA_BRAK"], flush=True)
+        time.sleep(0.3)                             # jak adb: najpierw wyjście, potem koniec połączenia
+        sys.exit(0)
+    open(os.environ["ATRAPA_WSTAL"], "w").close()   # serwer wstał: gniazdo testu wysyła strumień
+    time.sleep(30)
+elif args[:1] == ["shell"]:
+    sys.exit(subprocess.run(["sh", "-c", na_telefonie(args[1])]).returncode)
+'''
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None, reason="polecenia powłoki telefonu w sh (POSIX)")
+def test_scrcpy_po_wgraniu_nowej_wersji_usuwa_starsze_pliki_serwera(tmp_path, monkeypatch):
+    """Telefon bez pliku serwera tej wersji: push, po nim z /data/local/tmp znikają starsze jarvo-scrcpy-server-*.jar
+    (tylko ten wzór nazwy, cudze pliki zostają), potem serwer wstaje i płynie obraz. Atrapa adb: katalog testu
+    zamiast /data/local/tmp telefonu, polecenia powłoki telefonu w sh."""
+    telefon = tmp_path / "telefon"
+    telefon.mkdir()
+    zostaja = ["apps.txt", "jarvo-scrcpy-server-5.0.1.jar.bak", "scrcpy-server.jar"]
+    for nazwa in zostaja + ["jarvo-scrcpy-server-5.0.1.jar", "jarvo-scrcpy-server-4.0.jar"]:
+        (telefon / nazwa).write_bytes(b"stary")
+    serwer = tmp_path / pz.PLIK_SERWERA
+    serwer.write_bytes(b"jar" * 1000)
+    wstal, log = tmp_path / "wstal", tmp_path / "adb.log"
+    adb = atrapy.program(tmp_path / "pt", "adb", ATRAPA_ADB_SCRCPY)
+    for k, v in {"ATRAPA_LOG": log, "ATRAPA_TMP": telefon, "ATRAPA_WSTAL": wstal,
+                 "ATRAPA_BRAK": pz.BRAK_SERWERA}.items():
+        monkeypatch.setenv(k, str(v))
+
+    async def proba() -> list:
+        async def polaczenie(czytnik, pisarz):     # jak adb forward: bez serwera na telefonie połączenie od razu pada
+            if wstal.exists():
+                pisarz.write(STRUMIEN)
+                await pisarz.drain()
+                await czytnik.read()
+            pisarz.close()
+
+        gniazdo = await asyncio.start_server(polaczenie, "127.0.0.1", 0)
+        monkeypatch.setenv("ATRAPA_PORT", str(gniazdo.sockets[0].getsockname()[1]))
+        zdarzenia = []
+        zrodlo = pz.zrodlo_scrcpy(str(adb), "100.70.0.2:5555", serwer)
+        try:
+            async for ev in zrodlo:
+                zdarzenia.append(ev[:3])
+                if ev[0] == "pakiet":
+                    break
+        finally:
+            await zrodlo.aclose()
+            gniazdo.close()
+        return zdarzenia
+
+    assert asyncio.run(asyncio.wait_for(proba(), 20)) == [("stan", "laczy", ""), ("sesja", 576, 1280),
+                                                          ("pakiet", True, False)]
+    wywolania = [json.loads(x)[2:] for x in log.read_text(encoding="utf-8").splitlines()]
+    assert [w[0] if w[0] != "shell" else "start" if "app_process" in w[1] else "sprzatanie" for w in wywolania] == \
+        ["forward", "start", "push", "sprzatanie", "start", "forward"]
+    nowy = telefon / pz.NA_TELEFONIE.rsplit("/", 1)[1]
+    assert sorted(p.name for p in telefon.iterdir()) == sorted(zostaja + [nowy.name])
+    assert nowy.read_bytes() == serwer.read_bytes()
 
 
 # ---------------------------------------------------------------------------------------------- strumień i widzowie

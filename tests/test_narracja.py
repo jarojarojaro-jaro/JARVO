@@ -135,11 +135,12 @@ def test_os_czasu_pauzy_ujecia_rozdzialy_chwile_i_napisy():
 
 def test_podzial_w_napisach_srt_i_karaoke():
     slowa = [wl.Word(0, 0.3, "Przed"), wl.Word(0.3, 0.6, "tobą", True), wl.Word(0.6, 0.9, "dziesięć"), wl.Word(0.9, 1.2, "osób")]
-    assert [len(g) for g in wl.chunk_words(slowa, 12, 42)] == [2, 2]
     bez = [wl.Word(w.start, w.end, w.text) for w in slowa]
-    assert [len(g) for g in wl.chunk_words(bez, 12, 42)] == [4]
-    assert "Przed tobą\n" in wl.build_srt(slowa)
+    assert "Przed tobą\n" in wl.build_srt(slowa) and "Przed tobą dziesięć osób\n" in wl.build_srt(bez)
+    karaoke = [ln for ln in wl.build_ass(1080, 1920, slowa, wl.SubStyle()).splitlines() if ln.startswith("Dialogue: 0,")]
+    assert karaoke and not any("TOBĄ" in ln and "DZIESIĘĆ" in ln for ln in karaoke)   # podział i w wypalanych
     assert wl.align_display(slowa, "Przed tobą dziesięć osób.")[1].podzial is True
+    assert [w.podzial for w in wl.align_display(bez, "Przed tobą. Dziesięć osób.")] == [False, True, False, True]
 
 
 def test_kontrola_osi_tempo_krotkie_ujecia_rozdzialy_i_cel():

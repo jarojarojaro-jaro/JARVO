@@ -173,30 +173,43 @@ KONIEC = 2.0             # spokojna plansza końcowa do 2 s na samym końcu jest
 # i luki obrazu 6–7 s; „Termia”, „Noc lampionów” i „Kaucja” (dobre) nie mają przestoju ≥ 2 s ani luki > 6 s.
 
 
-def mowa_z_pliku(plik: Path) -> list[tuple[float, float]]:
-    """Odcinki mowy z SRT albo JSON-u słów ([t0, t1, tekst] albo {start/end | od/do}, też pod kluczem slowa/words/
-    segments). Przerwy krótsze niż 0,25 s między słowami to dalej mowa."""
+SRT_CZAS = re.compile(r"(\d+:\d\d:\d\d[,.]\d+)\s*-->\s*(\d+:\d\d:\d\d[,.]\d+)")
+
+
+def wczytaj_mowe(plik: Path) -> list[tuple[float, float, str]]:
+    """Mowa z czasem (od, do, tekst) z SRT (napis = linia) albo JSON-u słów: [od, do, tekst] albo {start/end | od/do,
+    text | tekst}, też pod kluczem slowa/words/segments; tekst bywa pusty (sam czas mowy)."""
     tekst = plik.read_text(encoding="utf-8")
-    odc: list[tuple[float, float]] = []
+    out: list[tuple[float, float, str]] = []
     if plik.suffix.lower() == ".srt":
         def sek(s: str) -> float:
             h, m, r = s.replace(".", ",").split(":")
             s2, ms = (r.split(",") + ["0"])[:2]
             return int(h) * 3600 + int(m) * 60 + int(s2) + int(ms.ljust(3, "0")[:3]) / 1000
-        odc = [(sek(a), sek(b)) for a, b in re.findall(r"(\d+:\d\d:\d\d[,.]\d+)\s*-->\s*(\d+:\d\d:\d\d[,.]\d+)", tekst)]
-    else:
-        dane = json.loads(tekst)
-        if isinstance(dane, dict):
-            dane = next((dane[k] for k in ("slowa", "words", "segments") if isinstance(dane.get(k), list)), [])
-        for w in dane or []:
-            if isinstance(w, (list, tuple)) and len(w) >= 2:
-                odc.append((float(w[0]), float(w[1])))
-            elif isinstance(w, dict):
-                a, b = w.get("start", w.get("od")), w.get("end", w.get("do"))
-                if a is not None and b is not None:
-                    odc.append((float(a), float(b)))
+        czesci = SRT_CZAS.split(tekst)                  # [przed, od, do, tekst (i numer następnego napisu), od, …]
+        for i in range(1, len(czesci) - 2, 3):
+            linie = [ln.strip() for ln in czesci[i + 2].strip().splitlines()]
+            if i + 3 < len(czesci) and linie and linie[-1].isdigit():
+                linie.pop()
+            out.append((sek(czesci[i]), sek(czesci[i + 1]), " ".join(ln for ln in linie if ln)))
+        return out
+    dane = json.loads(tekst)
+    if isinstance(dane, dict):
+        dane = next((dane[k] for k in ("slowa", "words", "segments") if isinstance(dane.get(k), list)), [])
+    for w in dane or []:
+        if isinstance(w, (list, tuple)) and len(w) >= 2:
+            out.append((float(w[0]), float(w[1]), str(w[2]) if len(w) > 2 else ""))
+        elif isinstance(w, dict):
+            a, b = w.get("start", w.get("od")), w.get("end", w.get("do"))
+            if a is not None and b is not None:
+                out.append((float(a), float(b), str(w.get("text", w.get("tekst", "")))))
+    return out
+
+
+def mowa_z_pliku(plik: Path) -> list[tuple[float, float]]:
+    """Odcinki mowy z SRT albo JSON-u słów (wczytaj_mowe). Przerwy krótsze niż 0,25 s między słowami to dalej mowa."""
     scalone: list[list[float]] = []
-    for a, b in sorted(odc):
+    for a, b, _ in sorted(wczytaj_mowe(plik)):
         if scalone and a - scalone[-1][1] < 0.25:
             scalone[-1][1] = max(scalone[-1][1], b)
         else:
@@ -483,8 +496,8 @@ def obraz_ciecia(film: Path, a: array, c: dict, okno: float, fps: float, dl: flo
 
 
 def wczytaj_slowa(plik: Path) -> list[list]:
-    d = json.loads(plik.read_text(encoding="utf-8"))
-    return [list(w[:3]) for w in (d.get("words") if isinstance(d, dict) else d) or [] if len(w) >= 3]
+    """Słowa gotowego filmu [od, do, tekst] (wczytaj_mowe: JSON słów albo SRT), bez wpisów bez tekstu."""
+    return [[a, b, t] for a, b, t in wczytaj_mowe(plik) if t]
 
 
 def ciecia(film: Path, katalog: Path, czasy: list[float] | None = None, projekt: Path | None = None,
