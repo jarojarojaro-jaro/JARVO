@@ -2004,7 +2004,7 @@ function VideoEditor({ path, onClose }) {
     }
     return out;
   }
-  const loadSpeech = (src, data) => setSpeech((sp) => ({ ...sp, [src]: data }));
+  const loadSpeech = (src, data) => { if (data && !data.brak) setSpeech((sp) => ({ ...sp, [src]: data })); };
   useEffect(() => {
     if (!p || !api.editSpeechGet) return;
     for (const c of p.clips) {

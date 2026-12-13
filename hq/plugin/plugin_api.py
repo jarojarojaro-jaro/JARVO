@@ -1227,11 +1227,13 @@ async def _speech_v2(src: Path, data: dict) -> dict:
 
 @router.get("/edit/speech")
 async def edit_speech_get(src: str):
-    """Zapisana wcześniej analiza mowy źródła (albo 404, gdy jeszcze jej nie było); v1 przechodzi na v2."""
+    """Zapisana wcześniej analiza mowy źródła (albo {"brak": True}, gdy jeszcze jej nie było); v1 przechodzi na v2."""
     p = _media_path(src)
-    data = _read_speech(p) if p else None
+    if p is None:
+        raise HTTPException(404, "Źródło poza katalogami floty albo nie istnieje")
+    data = _read_speech(p)
     if data is None:
-        raise HTTPException(404, "Brak analizy mowy dla tego pliku")
+        return {"brak": True}
     return await _speech_v2(p, data)
 
 
