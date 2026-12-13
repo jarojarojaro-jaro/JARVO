@@ -36,6 +36,40 @@ def test_moduly_czyste_w_node():
     assert r.stdout.startswith("ok ")
 
 
+def test_bramka_klikniec_osobno_dla_telefonu_i_komputera():
+    klik = load_script("tests/live/klik_panelu.py", "jarvo_test_klik_panelu")
+    wynik = {"ekrany": [], "kontrolki": []}
+    assert klik.bramka(wynik)
+    for tryb in ("pc", "tel"):
+        wynik["ekrany"].append(dict(tryb=tryb, ekran="kalendarz", kontrolki=20, bledy=[]))
+        wynik["kontrolki"].extend(dict(tryb=tryb, ekran="kalendarz", nazwa=str(i), stan="ok", bledy=[],
+                                       przycisk=True, ms=100, w=44, h=44) for i in range(20))
+    tel = wynik["kontrolki"][-1]
+    tel["ms"] = 101
+    assert not klik.bramka(wynik)  # 19/20 w budżecie
+    wynik["kontrolki"][-2]["ms"] = 101
+    assert klik.bramka(wynik) == ["tel: p95 101 ms > 100 ms"]
+    tel["ms"] = 20
+    tel["w"] = 17
+    assert any("44 px" in p for p in klik.bramka(wynik))
+    tel["w"] = 44
+    tel["h"] = 43.984375
+    assert any("44 px" in p for p in klik.bramka(wynik))
+    tel["h"] = 43.999996185302734
+    assert not klik.bramka(wynik)
+    tel["bledy"].append("HTTP 502")
+    assert klik.bramka(wynik) == ["tel: liczba błędów: 1"]
+    tel["bledy"].clear()
+    wynik["ekrany"].append(dict(tryb="tel", ekran="podagenci", brak="brak danych", bledy=[]))
+    assert not klik.bramka(wynik)
+    wynik["ekrany"][-1]["ekran"] = "edytor:0"
+    assert any("edytor:0" in p for p in klik.bramka(wynik))
+    wynik["ekrany"].pop()
+    for k in wynik["kontrolki"][-9:]:
+        k["ms"] = None
+    assert klik.bramka(wynik) == ["tel: tylko 11/20 czasów"]
+
+
 def test_nazwy_globalne_jednoznaczne():
     przyklad = "const { useState, useRef: ref } = SDK.hooks;\nfunction A() {}\n  const wewnatrz = 1;\nconst [x, ...y] = z;\n"
     assert validate.nazwy_globalne_js(przyklad) == ["A", "useState", "ref", "x", "y"]

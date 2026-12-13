@@ -1,4 +1,4 @@
-"""na-czystej --ref main tests/live/klik_panelu.py
+"""na-czystej --ref main tests/live/klik_panelu.py --bramka
 
 Aktywny obchód wyłącznie na pustej instalacji próbnej. Wyniki i zrzuty trafiają do OBCHOD_OUT.
 Nie wymaga importów z repo: na-czystej przenosi na maszynę tylko ten plik.
@@ -14,12 +14,14 @@ import time
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from playwright.sync_api import Error, TimeoutError as PlaywrightTimeout, sync_playwright
 
 
 SEKCJE = "rozmowcy model uzycie powiadomienia dostep wyglad jezyk zespol eksport system".split()
 ROZMOWA = "#/o/f:jarvo"
 POLE = "[data-kompozytor]"
+ODWROC = {'thq-ed-pill': '.thq-ed-top .thq-ed-pill.is-on',
+          'thq-ed-btn.thq-ed-caret': '.thq-ed-caret[aria-expanded=true]',
+          'j-r-zwin': '.j-r-rozwin', 'j-inne': 'button.j-inne'}
 # Nasłuch przed startem Preacta obejmuje również elementy bez roli i bez atrybutu onclick.
 START = r"""
 (() => {
@@ -44,10 +46,14 @@ START = r"""
       const typ = e.localName, klasa = [...e.classList].filter(x => !x.startsWith('is-')).join('.');
       const nazwa = (e.ariaLabel || e.title || e.placeholder || e.innerText || e.getAttribute('role') || typ)
         .trim().replace(/\s+/g,' ').slice(0,90);
-      const klucz = [typ,klasa,e.getAttribute('href') || e.getAttribute('data-sekcja') || e.dataset.agent || nazwa].join(':');
+      const staly = e.closest('[data-podpowiedz]')?.dataset.podpowiedz ||
+        (e.matches('.j-mozg-wstecz,.j-pig-tryb,.j-pig-k,.j-pig-l') ? klasa : null);
+      const klucz = [typ,klasa,staly || e.getAttribute('href') || e.getAttribute('data-sekcja') || e.dataset.agent || nazwa].join(':');
       const nr = n.get(klucz) || 0;
       n.set(klucz,nr+1);
       wynik.push({e,id:klucz+'#'+nr,typ,klasa,nazwa,w:r.width,h:r.height,
+        przycisk:e.matches('button,summary,[role=button],[role=tab],[role=menuitem],[role=switch]'),
+        eksport:!!e.closest('.thq-ed-split') && !e.matches('.thq-ed-caret'),
         wylaczona:e.matches(':disabled,[aria-disabled=true]'),
         potwierdzenie:e.matches('[aria-haspopup=dialog]'),
         karta:e.closest('.thq-ed-sheet,.thq-ed-side')!==null,
@@ -93,7 +99,11 @@ START = r"""
   };
   window.mierz = e => {
     const przed = styl(e), stan = () => [e.isConnected,e.checked,e.value,e.open,e.ariaExpanded,e.ariaSelected,e.ariaPressed,
-      e.className,document.activeElement===e && e.matches('input,textarea,select'),scrollX,scrollY].join('|');
+      e.ariaLabel,e.className,document.activeElement===e && e.matches('input,textarea,select'),scrollX,scrollY].join('|');
+    const formularz = e.closest('form'), pole = document.querySelector('[data-kompozytor]');
+    const szkic = pole?.value;
+    const pola = e.matches('[data-akcja]') && [...document.querySelectorAll('.j-eks input')];
+    const wybor = pola && pola.map(x => x.checked);
     const s0 = stan();
     const p = proba = {start:Infinity,ms:null,nacisk:false,zadania:[],skok:0,klik:false};
     let zmiana = false;
@@ -106,15 +116,17 @@ START = r"""
       });
     });
     mo.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeOldValue:true,
-      attributeFilter:['class','hidden','open','aria-expanded','aria-checked','aria-selected','aria-pressed']});
+      attributeFilter:['class','hidden','open','aria-expanded','aria-checked','aria-selected','aria-pressed','aria-label','disabled']});
     const ctrl = new AbortController();
     const wez = (typ,fn) => addEventListener(typ,fn,{capture:true,once:true,signal:ctrl.signal});
     wez('pointerdown', ev => { p.start = ev.timeStamp; });
     wez('click', ev => { p.klik = e.contains(ev.target); p.od = ev.timeStamp; });
+    if (formularz) wez('invalid', ev => { if (p.klik && formularz.contains(ev.target)) zmiana = true; });
     function klatka() {
       if (proba!==p) return;
       if (!p.klik && e.matches(':active') && styl(e)!==przed) p.nacisk = true;
-      if (p.klik && (zmiana || stan()!==s0)) {
+      if (p.klik && (zmiana || stan()!==s0 || pole?.value!==szkic ||
+          (wybor && pola.some((x,i) => x.checked!==wybor[i])))) {
         p.ms = Math.round(performance.now()-p.od);
         p.od_dotkniecia = Math.round(performance.now()-p.start);
       } else requestAnimationFrame(klatka);
@@ -226,12 +238,14 @@ def nacisnij(pg, cdp, ramka, el, tel):
     else:
         pg.mouse.down()
     pg.wait_for_timeout(45)
+    puszczenie = time.monotonic()
     if tel:
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
     else:
         pg.mouse.up()
     d = ramka.evaluate('() => koniec()')
     d['fokus'] = pkt['fokus']
+    d['puszczenie'] = puszczenie
     d['stan'] = ('brak kliknięcia' if not d['klik'] else 'bez zmiany' if d['ms'] is None else 'ok')
     return d
 
@@ -250,6 +264,7 @@ def ochrona(k):
 
 
 def obchod(browser, root, out, wynik, tel):
+    from playwright.sync_api import Error, TimeoutError as PlaywrightTimeout
     tryb = 'tel' if tel else 'pc'
     w, h = (390, 844) if tel else (1366, 900)
     kontekst = browser.new_context(viewport={'width': w, 'height': h}, has_touch=tel, is_mobile=tel,
@@ -263,7 +278,8 @@ def obchod(browser, root, out, wynik, tel):
     pg.on('console', lambda m: m.type == 'error' and bledy.append('konsola ' + m.text[:160]))
     pg.on('response', lambda r: r.status >= 400 and bledy.append(f'HTTP {r.status} {r.request.method} {urlsplit(r.url).path}'))
     pg.on('dialog', lambda d: (system.append('potwierdzenie'), d.dismiss()))
-    pg.on('filechooser', lambda _: system.append('wybór pliku'))
+    wybierak = []
+    pg.on('filechooser', lambda _: wybierak.append(time.monotonic()))
     pg.on('download', lambda _: system.append('pobieranie'))
     pg.on('popup', lambda p: (system.append('nowe okno'), p.close()))
     pg.goto(os.environ['PANEL'] + '#/', timeout=30000)
@@ -313,12 +329,15 @@ def obchod(browser, root, out, wynik, tel):
                     ekran['bledy'].append('edytor bez pełnego okna lub stylów')
             kontrolki = [(i, k) for i, f in enumerate(pg.frames) if i == 0 or f.frame_element().is_visible()
                          for k in f.evaluate('() => spis()')]
+            ekran['kontrolki'] = len(kontrolki)
             # Najpierw wnętrze, potem nawigacja. Pomiń zamyka ekran tylko raz.
             def kolejnosc(para):
                 i, k = para
-                return (any(x in k['klasa'] for x in ('j-poz-pomin', 'j-zwin', 'j-menu-btn', 'j-mozg-x', 'j-got-b'))
-                        or k['nazwa'] in ('Zamknij edytor', 'Close the editor'),
-                        k['nawigacja'], not k['karta'], k['typ'] == 'a', k['klasa'] == 'j-sz-p', -i)
+                zamyka = any(x in k['klasa'] for x in ('j-poz-pomin', 'j-zwin', 'j-menu-btn', 'j-mozg-x', 'j-got-b'))
+                return (k['nazwa'] in ('Zamknij edytor', 'Close the editor'), zamyka or k['eksport'],
+                        k['klasa'] in ('j-inne', 'j-r-zwin') or 'j-podp-x' in k['klasa'],
+                        k['nawigacja'], k['nazwa'] == 'Gotowe', not k['karta'], k['typ'] == 'a',
+                        k['klasa'] == 'j-sz-p', -i)
             kontrolki.sort(key=kolejnosc)
             print(tryb, nazwa, len(kontrolki), flush=True)
             for i, k in kontrolki:
@@ -342,6 +361,7 @@ def obchod(browser, root, out, wynik, tel):
                     ekran['bledy'].extend(bledy)
                     bledy.clear()
                     system.clear()
+                    wybierak.clear()
                     if i >= len(pg.frames):
                         k['stan'] = 'brak ramki'
                         continue
@@ -356,15 +376,26 @@ def obchod(browser, root, out, wynik, tel):
                     if el is None:
                         k['stan'] = 'zniknęła'
                         continue
-                    k.update(nacisnij(pg, cdp, f, el, tel))
-                    el.dispose()
-                    if system:
+                    try:
+                        k.update(nacisnij(pg, cdp, f, el, tel))
+                    finally:
+                        el.dispose()
+                    t0 = k.pop('puszczenie', None)
+                    if wybierak and t0 is not None:
+                        # To jest okno systemowe, nie zmiana DOM. Nie mieszamy go z czasami rAF.
+                        k['stan'] = 'wybór pliku'
+                        k['wybierak_ms'] = round((wybierak[0] - t0) * 1000)
+                        k['ms'] = k['od_dotkniecia'] = None
+                    elif system:
                         k['stan'] = ', '.join(system)
                     elif k['stan'] == 'bez zmiany' and k['wybrana']:
                         k['stan'] = 'już wybrana'
                     if (k.get('ms') or 0) > 100 or bledy:
                         k['po'] = f'po-{len(wynik["kontrolki"])}.jpg'
                         pg.screenshot(path=out / k['po'], quality=75)
+                    odwroc = ODWROC.get(k['klasa'])
+                    if odwroc and k.get('klik') and pg.locator(odwroc).first.is_visible():
+                        pg.locator(odwroc).first.click()
                     if k['klasa'] == 'j-link.j-glos-b' and pg.locator('.j-glos-p').count():
                         pg.locator('.j-glos-b').click()
                     if pg.locator('.j-uklad.is-zwiniety .j-menu-btn:visible').count() and not tel:
@@ -395,28 +426,64 @@ def obchod(browser, root, out, wynik, tel):
     kontekst.close()
 
 
+def za_mala(k):
+    # Podczas animacji Chromium zwraca np. 43.999996 zamiast 44 px. Zachowaj ułamki układu (1/64 px).
+    return k['tryb'] == 'tel' and round(min(k['w'], k['h']), 3) < 44
+
+
+def bramka(wynik):
+    """Próg osobno dla obu ekranów, również gdy nie ma ani jednej próbki."""
+    problemy = []
+    for tryb in ('pc', 'tel'):
+        ekrany = [e for e in wynik['ekrany'] if e['tryb'] == tryb]
+        lista = [k for k in wynik['kontrolki'] if k['tryb'] == tryb]
+        czasy = sorted(k['ms'] for k in lista if k.get('ms') is not None)
+        if not ekrany or not czasy or len(czasy) < .6 * len(lista):
+            problemy.append(f'{tryb}: tylko {len(czasy)}/{len(lista)} czasów')
+        if czasy:
+            p95 = czasy[math.ceil(.95 * len(czasy))-1]
+            if p95 > 100:
+                problemy.append(f'{tryb}: p95 {p95} ms > 100 ms')
+        for e in ekrany:
+            if 'brak' in e and (e['ekran'] == 'podagenci' or (tryb == 'tel' and e['ekran'] == 'Reaktor')):
+                continue
+            if 'brak' in e or not e.get('kontrolki'):
+                problemy.append(f"{tryb}: brak widoku lub kontrolek: {e['ekran']}")
+        bledy = sum(len(x['bledy']) for x in ekrany + lista)
+        if bledy:
+            problemy.append(f'{tryb}: liczba błędów: {bledy}')
+        for k in lista:
+            if k['stan'] in ('błąd próby', 'brak ramki'):
+                problemy.append(f"{tryb}: {k['ekran']} {k['nazwa']}: {k['stan']}")
+            if k['przycisk'] and za_mala(k):
+                problemy.append(f"tel: {k['ekran']} {k['nazwa']} poniżej 44 px")
+    return problemy
+
+
 def podsumuj(wynik, out):
     lista = wynik['kontrolki']
     czasy = sorted(k['ms'] for k in lista if k.get('ms') is not None)
     bledy = [(k, b) for k in wynik['ekrany'] + lista for b in k['bledy']]
     for k in lista:
-        k['mala'] = k['tryb'] == 'tel' and min(k['w'], k['h']) < 44
+        k['mala'] = za_mala(k)
     liczby = dict(kontrolki=len(lista), zmierzone=len(czasy), mediana=statistics.median(czasy) if czasy else None,
                   p95=czasy[math.ceil(.95 * len(czasy))-1] if czasy else None, ponad100=sum(t > 100 for t in czasy),
                   bledy=len(bledy), male=sum(k['mala'] for k in lista), martwe=sum(k['stan'] == 'bez zmiany' for k in lista),
                   braki=sum('brak' in e for e in wynik['ekrany']))
     wynik['liczby'] = liczby
+    wynik['problemy'] = bramka(wynik)
     print(wynik['wersja'], liczby, flush=True)
     (out / 'wynik.json').write_text(json.dumps(wynik, ensure_ascii=False, indent=1), encoding='utf-8')
     linie = ['# Obchód ' + wynik['wersja'], '', ', '.join(f'{a}: {b}' for a, b in liczby.items()), '',
+             '## Bramka', *['* ' + p for p in wynik['problemy']], '',
              '## Błędy', *[f"* {k['tryb']} {k['ekran']}: {b}" for k, b in bledy], '', '## Brak danych',
              *[f"* {e['tryb']} {e['ekran']}: {e['brak']}" for e in wynik['ekrany'] if 'brak' in e], '',
              '## Kontrolki od najwolniejszej', '',
-             '| Ekran | Kontrolka | ms | Stan | px | <44 | Fokus | Nacisk | Długie zadania (ms) | Skok |',
-             '|:--|:--|--:|:--|:--|:--|:--|:--|:--|--:|']
+             '| Ekran | Kontrolka | ms | Wybierak ms | Stan | px | <44 | Fokus | Nacisk | Długie zadania (ms) | Skok |',
+             '|:--|:--|--:|--:|:--|:--|:--|:--|:--|:--|--:|']
     for k in sorted(lista, key=lambda x: x.get('ms') or 0, reverse=True):
         opis = k['nazwa'].replace('|', '/')
-        pola = [f"[{k['tryb']} {k['ekran']}]({k.get('po', k['zrzut'])})", opis, k.get('ms'), k['stan'],
+        pola = [f"[{k['tryb']} {k['ekran']}]({k.get('po', k['zrzut'])})", opis, k.get('ms'), k.get('wybierak_ms'), k['stan'],
                 f"{k['w']:.1f}×{k['h']:.1f}", 'tak' if k['mala'] else '', k.get('fokus'), k.get('nacisk'),
                 k.get('zadania'), k.get('skok')]
         linie.append('| ' + ' | '.join('' if x is None else str(x) for x in pola) + ' |')
@@ -425,7 +492,8 @@ def podsumuj(wynik, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument('--bramka', action='store_true', help='kod 1 po zapisaniu wyników przy naruszeniu progu')
+    args = parser.parse_args()
     root, out = Path(os.environ['OBCHOD_ROOT']), Path(os.environ['OBCHOD_OUT'])
     if root.resolve() != Path('/data/home/lok2/jarvo') or os.environ['PANEL'] != 'http://127.0.0.1:9119/jarvo':
         parser.error('Tylko na-czystej na InstaBox, nigdy panel właściciela.')
@@ -434,6 +502,7 @@ def main():
              'lektor': {'program': (root / 'program/bin-floty/jarvo-tts').is_file(),
                         'pl': (modele / 'matcha-pl/meski/matcha_pl_t2.onnx').is_file(),
                         'en': (modele / 'paradee/paradee_int8.onnx').is_file()}}
+    from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ['OBCHOD_CHROME'], args=os.environ['OBCHOD_CHROME_ARGS'].split())
         try:
@@ -442,6 +511,8 @@ def main():
         finally:
             browser.close()
             podsumuj(wynik, out)
+    if args.bramka and wynik['problemy']:
+        raise SystemExit('\n'.join(wynik['problemy']))
 
 
 if __name__ == '__main__':

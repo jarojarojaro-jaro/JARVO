@@ -1571,6 +1571,14 @@ innych kanałów etap 6.
   z dziennika startów, cała gotowość bez sekretów, startery (zimny start, budżet, kolejność, odrzucenie, „nigdy”,
   rozpad wag), `GET /app` jednym zapytaniem, „Czeka na Ciebie” i reakcje, aktualizacja po pracy dopiero po 30 s
   ciszy. `tests/test_atrapa_modelu.py`: kawałki atrapy (dwukropek zostaje przy poprzednim znaku, niżej).
+- **Reakcja panelu**: `na-czystej --ref REF tests/live/klik_panelu.py --bramka` tylko na próbnej instalacji
+  InstaBox. Obchód klika kontrolki, zmienia ustawienia i eksportuje próbny film. Wyniki i zdjęcia zapisuje przed
+  zwróceniem kodu 1 przy błędzie JS, konsoli, HTTP lub próby, braku widoku, przycisku na telefonie poniżej 44 × 44 px
+  albo gdy osobno na komputerze lub telefonie p95 przekracza 100 ms lub mniej niż 60% wierszy ma czas.
+  Czas to pierwsza klatka ze zmianą po kliknięciu, nie czas zakończenia operacji. Wybierak pliku ma osobny czas
+  od puszczenia przycisku do zdarzenia systemowego. Brak podagentów bez danych i Reaktora na telefonie nie blokuje.
+  Na telefonie kalendarz Osi wypełnia szerokość widoku, pełnoekranowa notatka wstrzymuje rysowanie mapy,
+  a edytor ma większe przyciski i ścieżki. Eksport koduje klatki tekstu i typografii asynchronicznie.
 - **Test na żywo (etap 3)**: `scripts/jarvo-e2e.sh etap3` w kontenerze jako hermes (te same profile `test-e2e-*`,
   atrapa na 9197 i sprzątanie co etap 2; wątki `[E2E]` test usuwa sam), punkty 1–9: powłoka schowana i własny wygląd
   bez motywu dashboardu, kroje lokalne; jeden strumień na dwie karty i przejęcie z `?od=` po zamknięciu lidera; lista

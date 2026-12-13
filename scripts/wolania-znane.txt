@@ -184,6 +184,7 @@ argmax
 argmin
 argsort
 array_equal
+as_element
 as_pil_image
 as_uri
 asarray
@@ -263,6 +264,7 @@ detach
 difference_update
 discard
 disk_usage
+dismiss
 drain
 dstack
 dumps
@@ -278,6 +280,7 @@ endswith
 ensure_future
 enter_context
 enumerate
+evaluate_handle
 event_main
 exec_module
 execute
@@ -315,6 +318,7 @@ floor
 fnmatchcase
 force_update
 format_exc
+frame_element
 from_buffer
 from_bytes
 from_file
@@ -340,6 +344,7 @@ get_active_window
 get_all
 get_attribute
 get_auth_status
+get_by_text
 get_character_count
 get_class_group_name
 get_class_instance_name
@@ -580,6 +585,7 @@ redirect_stderr
 register_gateway_notify
 register_heif_opener
 relative_to
+reload
 relpath
 removeprefix
 removesuffix
@@ -630,6 +636,7 @@ set_exception
 set_exception_handler
 set_handle_inheritable
 set_inheritable
+set_input_files
 set_library
 set_result
 set_trace_callback
