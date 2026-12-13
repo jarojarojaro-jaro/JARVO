@@ -178,12 +178,11 @@ def test_ladowanie_ocenia_tylko_dzialajaca_brame_i_nie_daje_bledu(u):
 
 
 def test_ladowanie_rotacja_duzy_log_formaty_i_brak_dowodu(u, monkeypatch):
-    """Pozycja 8: errors.log.1, >512 KiB ogona, [sesja], skipped/not loaded/has no register(), brak dowodu = uwaga."""
+    """errors.log.1, >512 KiB ogona, [sesja], skipped/not loaded/has no register(), log bez odczytu = uwaga."""
     start = time.mktime(time.strptime("2026-12-12 03:17:00", "%Y-%m-%d %H:%M:%S"))
-    # brak plików errors.log w profilach to brak dowodu = uwaga, nie ok
-    w_brak = zc.sprawdzenie_ladowania(u, start=start)
-    assert w_brak["stan"] == "uwaga" and "jarvo-web" in w_brak["opis"]
-    # z istniejącymi pustymi logami we wszystkich profilach (host, jarvo, jarvo-web) jest ok
+    # profil bez errors.log nie zapisał żadnego błędu (świeża instalacja, 13.12: 2 z 19 żywych profili): ok, nie uwaga
+    assert zc.sprawdzenie_ladowania(u, start=start)["stan"] == "ok"
+    # z pustymi logami we wszystkich profilach (host, jarvo, jarvo-web) też ok
     for dom in (u.dane, u.dane / "profiles" / "jarvo", u.dane / "profiles" / "jarvo-web"):
         _log_bledow(dom, [])
     assert zc.sprawdzenie_ladowania(u, start=start)["stan"] == "ok"

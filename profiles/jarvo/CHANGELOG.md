@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Komputer: hasło wpisane z sejfu jest zamaskowane na każdej drodze do modelu (odpowiedź narzędzia, tytuł i adres okna, okno JavaScript, kroki paczki, dziennik decyzji), a na zrzucie ekranu pole z odsłoniętym hasłem jest zamazane.
+- Kontrola „wtyczki bramy” ocenia działającą bramę po jej procesie, czyta także obrócony log błędów i daje najwyżej uwagę.
 - Panel w spoczynku: paski limitów kont odświeżają się po końcu tury, po powrocie do karty i co 5 minut, lista modeli omp po zmianie konfiguracji, przy otwarciu wyboru modelu i co godzinę, a czujnik sesji omp działa w pętli silnika bez wątku puli.
 - Pamięć agenta: wpis zdjęty z pełnej pamięci jest w szkicu skarbca i w archiwum profilu w całości (także wieloliniowy), długie lustro pamięci kompilacja czyta partiami po całych wpisach, a zdejmowanie działa tylko przy limicie odczytanym z konfiguracji i wziętej blokadzie.
 - Profil lekki daje wtyczkom 120 s na start, jak pozostałe profile.

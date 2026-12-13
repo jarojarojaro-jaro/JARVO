@@ -164,8 +164,7 @@ def skanuj_ladowanie(u: Uklad, start: float, *, strefa: dt.tzinfo | None = None)
     for imie, dom in _domy_bramy(u):
         log = dom / "logs" / "errors.log"
         kopia = dom / "logs" / "errors.log.1"
-        if not log.is_file():
-            niepelne.append(imie)
+        if not log.is_file():            # profil bez errors.log nie zapisał żadnego błędu, więc i błędu ładowania
             continue
         ma_kopie = kopia.exists()
         czesci: list[tuple[str, dt.tzinfo]] = []
@@ -203,8 +202,8 @@ def niezaladowane(u: Uklad, start: float) -> list[tuple[str, str]]:
 
 def sprawdzenie_ladowania(u: Uklad, *, start: float | None = ..., pid: int | None = None) -> dict:
     """Jeden wiersz doctora: błędy ładowania wtyczek Jarva od startu działającej bramy.
-    Zwraca najwyżej `uwaga` (nigdy `blad`), bo `errors.log` jest wspólny z innymi wywołaniami Hermesa; brak pliku
-    lub niepełny odczyt logu daje `uwaga`, nie `ok`."""
+    Zwraca najwyżej `uwaga` (nigdy `blad`), bo `errors.log` jest wspólny z innymi wywołaniami Hermesa; log, który
+    nie sięga startu bramy (obrót pliku) albo nie daje się odczytać, daje `uwaga`, nie `ok`."""
     if start is ...:
         info = dzialajaca_brama(u)
         if info is None:
@@ -222,7 +221,7 @@ def sprawdzenie_ladowania(u: Uklad, *, start: float | None = ..., pid: int | Non
                 "rada": "jarvo serwis --restart brama"}
     if niepelne:
         return {"nazwa": LADOWANIE, "stan": "uwaga",
-                "opis": f"brak pełnego dowodu ładowania wtyczek bramy{et} (brak lub niepełny errors.log w: "
+                "opis": f"brak pełnego dowodu ładowania wtyczek bramy{et} (errors.log nie sięga startu bramy w: "
                         f"{', '.join(niepelne)})",
                 "rada": ""}
     return {"nazwa": LADOWANIE, "stan": "ok", "opis": f"w logach od startu bramy{et} brak błędów ładowania wtyczek",
