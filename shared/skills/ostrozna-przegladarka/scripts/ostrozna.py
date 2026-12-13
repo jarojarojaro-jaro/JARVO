@@ -46,7 +46,7 @@ import urllib.robotparser
 from pathlib import Path
 
 TOOLS_PY = "/opt/jarvo/venv/bin/python"
-EXE = os.environ.get("JARVO_CAMOUFOX", "/opt/jarvo/camoufox/camoufox-bin")   # natywnie: wpis camoufox z manifestu
+EXE = os.environ.get("JARVO_CAMOUFOX", "/opt/jarvo/camoufox/camoucat-bin")   # natywnie: wpis camoufox z manifestu
 # system, który udaje odcisk przeglądarki: ten, na którym działa (fonty, które strona zobaczy, są fontami tego systemu)
 SYSTEM = "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux"
 
@@ -274,7 +274,7 @@ def _przelacz_na_venv_narzedzi() -> None:
 
 def katalog_paczki(exe: str | None = None) -> Path:
     """Katalog z application.ini i properties.json: obok programu (Linux, Windows), w pakiecie macOS
-    Camoufox.app/Contents/Resources (program w Contents/MacOS)."""
+    Camoucat.app/Contents/Resources (program w Contents/MacOS)."""
     katalog = Path(exe or EXE).parent
     if katalog.name == "MacOS" and (katalog.parent / "Resources").is_dir():
         return katalog.parent / "Resources"

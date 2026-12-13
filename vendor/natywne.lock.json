@@ -70,46 +70,46 @@
    }
   },
   "camoufox": {
-   "wersja": "159.0-beta.44",
+   "wersja": "159.0-beta.45",
    "kiedy": "przy-uzyciu",
    "licencja": "MPL-2.0 (Camoufox, Firefox) + fonty z paczki (OFL-1.1, Apache-2.0, CC-BY-4.0, GPL z wyjątkiem fontów, Adobe, Apple, Microsoft) + DLL Microsoftu",
    "zrodlo": "camoufox",
    "pliki": {
     "windows-x64": {
      "env": {
-      "JARVO_CAMOUFOX": "{katalog}/camoufox.exe"
+      "JARVO_CAMOUFOX": "{katalog}/camoucat.exe"
      },
      "format": "zip",
-     "rozmiar": 1327989478,
-     "sha256": "2a552b3c3d9947b848b3ef84d915f9a391c24b769bf417d2962c9f551b3b5c1f",
-     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-win.x86_64.zip"
+     "rozmiar": 1327987728,
+     "sha256": "e47f8a7bbd051edbd7241552d1620522708c2aca2862d26c331a0c90b99fdce7",
+     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.45/camoucat-159.0-beta.45-win.x86_64.zip"
     },
     "windows-arm64": {
      "env": {
-      "JARVO_CAMOUFOX": "{katalog}/camoufox.exe"
+      "JARVO_CAMOUFOX": "{katalog}/camoucat.exe"
      },
      "format": "zip",
-     "rozmiar": 1327989478,
-     "sha256": "2a552b3c3d9947b848b3ef84d915f9a391c24b769bf417d2962c9f551b3b5c1f",
-     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-win.x86_64.zip"
+     "rozmiar": 1327987728,
+     "sha256": "e47f8a7bbd051edbd7241552d1620522708c2aca2862d26c331a0c90b99fdce7",
+     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.45/camoucat-159.0-beta.45-win.x86_64.zip"
     },
     "macos-arm64": {
      "env": {
-      "JARVO_CAMOUFOX": "{katalog}/Camoufox.app/Contents/MacOS/camoufox"
+      "JARVO_CAMOUFOX": "{katalog}/Camoucat.app/Contents/MacOS/camoucat"
      },
      "format": "zip",
-     "rozmiar": 1303553143,
-     "sha256": "c4a14d86df43703913247d82fe48878a1bc64e36580cdcf5f977c2badc3a4ff4",
-     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-mac.arm64.zip"
+     "rozmiar": 1302895600,
+     "sha256": "148681ac1c018a9f7d5d0c96cf96ea0307eb9ea976167a4a0417c3098a11fce0",
+     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.45/camoucat-159.0-beta.45-mac.arm64.zip"
     },
     "linux-x64": {
      "env": {
-      "JARVO_CAMOUFOX": "{katalog}/camoufox-bin"
+      "JARVO_CAMOUFOX": "{katalog}/camoucat-bin"
      },
      "format": "zip",
-     "rozmiar": 1313067530,
-     "sha256": "2fb6566b9a4b6ad649d5e0dd800b83b658180ba36ff5e2bef86a28783763a727",
-     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-lin.x86_64.zip",
+     "rozmiar": 1313069822,
+     "sha256": "9caa0aad1bbb7d60fb42248347f2d3003d3b868378daae4bdbf68b28b8addf22",
+     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.45/camoucat-159.0-beta.45-lin.x86_64.zip",
      "usun": [
       "fonts/M",
       "fonts/MW",
@@ -118,12 +118,12 @@
     },
     "linux-arm64": {
      "env": {
-      "JARVO_CAMOUFOX": "{katalog}/camoufox-bin"
+      "JARVO_CAMOUFOX": "{katalog}/camoucat-bin"
      },
      "format": "zip",
-     "rozmiar": 1305562384,
-     "sha256": "4e011e49359427fa9f462a60560730f562a2f87043f927bae3154310e98999ea",
-     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-lin.arm64.zip",
+     "rozmiar": 1305563768,
+     "sha256": "ba8e36747d22c4331104bfc27062a63318d1d22eb4543ad20067ed007a367cf2",
+     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.45/camoucat-159.0-beta.45-lin.arm64.zip",
      "usun": [
       "fonts/M",
       "fonts/MW",
@@ -1633,7 +1633,7 @@
    }
   },
   "uv": {
-   "wersja": "0.13.14",
+   "wersja": "0.13.15",
    "kiedy": "instalacja",
    "licencja": "Apache-2.0 OR MIT",
    "zrodlo": "uv",
@@ -1643,27 +1643,27 @@
       "."
      ],
      "format": "zip",
-     "rozmiar": 16057989,
-     "sha256": "6590eab7ee7abf178b34ac8213e3b9ecff61c79c04a4f84cc381481cd0269113",
-     "url": "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-x86_64-pc-windows-msvc.zip"
+     "rozmiar": 16060919,
+     "sha256": "acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c",
+     "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-pc-windows-msvc.zip"
     },
     "windows-arm64": {
      "bin": [
       "."
      ],
      "format": "zip",
-     "rozmiar": 16186643,
-     "sha256": "9324c585d3f3def97fb20f5964bb30c10356243dc814c334e2b053e40ce3078f",
-     "url": "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-aarch64-pc-windows-msvc.zip"
+     "rozmiar": 16191729,
+     "sha256": "3992b7145b046670430ef0b7797c6df30072f934c944cc3cd0ef67630eef2055",
+     "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-pc-windows-msvc.zip"
     },
     "macos-arm64": {
      "bin": [
       "."
      ],
      "format": "tar.gz",
-     "rozmiar": 14966628,
-     "sha256": "698daab0890891db80485b6f400c1952b322c651f0a2a0213ce933da91e6a368",
-     "url": "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-aarch64-apple-darwin.tar.gz",
+     "rozmiar": 14977747,
+     "sha256": "fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21",
+     "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-apple-darwin.tar.gz",
      "usun_poziom": 1
     },
     "linux-x64": {
@@ -1671,9 +1671,9 @@
       "."
      ],
      "format": "tar.gz",
-     "rozmiar": 17687260,
-     "sha256": "7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595",
-     "url": "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-x86_64-unknown-linux-gnu.tar.gz",
+     "rozmiar": 17665243,
+     "sha256": "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab",
+     "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz",
      "usun_poziom": 1
     },
     "linux-arm64": {
@@ -1681,9 +1681,9 @@
       "."
      ],
      "format": "tar.gz",
-     "rozmiar": 16578280,
-     "sha256": "491d65a789c851fd4c05d7bcd053086bcfd0c949f4bacf80dff267da2d2b16bc",
-     "url": "https://github.com/astral-sh/uv/releases/download/0.13.14/uv-aarch64-unknown-linux-gnu.tar.gz",
+     "rozmiar": 16705348,
+     "sha256": "9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767",
+     "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-unknown-linux-gnu.tar.gz",
      "usun_poziom": 1
     }
    }
