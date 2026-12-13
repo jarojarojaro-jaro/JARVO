@@ -264,6 +264,28 @@ def test_wyscig_hermesa_przy_odchudzaniu_nie_gubi_wpisow(dane, monkeypatch):
     assert "Wpis E po blokadzie" in szkic.read_text(encoding="utf-8")
 
 
+def test_odchudzanie_zachowuje_pelne_wpisy_w_szkicu_i_archiwum(dane):
+    """Długi wieloliniowy wpis zdjęty przez zawór musi trafić w całości (bez obcięcia do 500 znaków) do szkicu
+    i bez spłaszczania linii do archiwum profilu."""
+    sk, profil = dane["sk"], dane["profil"]
+    (profil / "config.yaml").write_text("memory:\n  memory_char_limit: 6000\n", encoding="utf-8")
+    dlugi = "Wpis długi 0:\nLinia druga\n  wcięta\n" + "z" * 820 + " KONIEC_WPISU_0"
+    assert len(dlugi) > 850
+    reszta = [f"Wpis dodatkowy {i:02d}: " + "q" * 580 for i in range(1, 10)]
+    plik = profil / "memories" / "MEMORY.md"
+    plik.write_text("\n§\n".join([dlugi, *reszta]), encoding="utf-8")
+
+    r = w.synchronizuj_pamiec(sk, profil, "jarvo")
+    assert r["archiwum"] >= 1
+    assert "KONIEC_WPISU_0" not in plik.read_text(encoding="utf-8")                # wpis 0 zdjęty z pamięci
+    szkic = (sk.root / "skrzynka" / "pamiec-jarvo.md").read_text(encoding="utf-8")
+    assert "KONIEC_WPISU_0" in szkic                                               # bez obcięcia do 500 znaków
+    assert "Wpis długi 0:\n  Linia druga\n    wcięta\n" in szkic
+    archiwum = (profil / w.ARCHIWUM_PAMIECI).read_text(encoding="utf-8")
+    assert "KONIEC_WPISU_0" in archiwum
+    assert "Wpis długi 0:\n  Linia druga\n    wcięta\n" in archiwum                # archiwum bez spłaszczania linii
+
+
 def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):
     """Regresja 20.11: wpisy USER.md z 19 i 20.11 nie dotarły do skarbca, bo plik zmienił się poza narzędziem memory
     (przepisanie przy prompcie v2). Teraz decyduje treść pliku: zasiew, start sesji, tura wtyczki i zapis z Mózgu."""

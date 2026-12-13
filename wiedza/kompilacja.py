@@ -61,6 +61,7 @@ def _lib():
 DECYZJE = ("nowa", "aktualizacja", "sprzecznosc", "odrzuc")
 LIMIT_SZKICOW = 40
 LIMIT_NOTATEK = 60
+LIMIT_TRESCI = 6000                 # rozmiar jednej partii treści szkicu wysyłanej do modelu
 LIMIT_PROB = 3                      # złe odpowiedzi modelu na szkic, potem szkic idzie do skrzynka/odrzucone/ z wpisem w LOG
 LIMIT_AWARII = 10                   # nieudane wywołania modelu (czas, sieć, dostawca) przy tym szkicu, potem odrzucone/
 ODRZUCONE = "odrzucone"             # skrzynka/odrzucone/: szkice, których kompilacja nie przyjęła; zostają do ręcznego wglądu
@@ -119,6 +120,47 @@ Odpowiadasz WYŁĄCZNIE JSON bez komentarzy:
   "typ": "fakt|decyzja|lekcja|podmiot|pojecie|projekt|rozmowa|blad", "tytul": "…", "streszczenie": "jedno zdanie",
   "tresc": "50–150 słów", "tagi": ["…"], "linki": ["ścieżka z listy", "…"], "wazne_do": "RRRR-MM-DD albo null", "aliasy": ["…"],
   "o_wlascicielu": false, "o_agencie": false, "sygnatury": ["tylko typ blad"], "powod": "jedno zdanie"}]}"""
+
+
+def _wpisy_lustra(tresc: str) -> List[str]:
+    """Wpisy ze szkicu lustra pamięci: punkt listy `- ...` wraz z wciętymi liniami kontynuacji."""
+    out: List[str] = []
+    for linia in tresc.splitlines():
+        if linia.startswith("- "):
+            out.append(re.sub(r"^- [\d-]+ · \w+ \w+: ", "", linia))
+        elif out and linia.startswith("  "):
+            out[-1] += "\n" + linia[2:]
+    return out
+
+
+def _partie_tresci(tresc: str, limit: int = LIMIT_TRESCI, lustro: bool = False) -> List[str]:
+    """Dzieli długą treść szkicu na partie do `limit` znaków po wpisach lub akapitach, bez odrzucania końcówki."""
+    if len(tresc) <= limit:
+        return [tresc]
+    if lustro:
+        bloki: List[str] = []
+        for linia in tresc.splitlines():
+            if linia.startswith("- ") or not bloki:
+                bloki.append(linia)
+            else:
+                bloki[-1] += "\n" + linia
+        sep = "\n"
+    else:
+        bloki = tresc.split("\n\n")
+        sep = "\n\n"
+    partie: List[str] = []
+    biezaca = ""
+    for blok in bloki:
+        kawalki = [blok[i:i + limit] for i in range(0, len(blok), limit)] if len(blok) > limit else [blok]
+        for k in kawalki:
+            if biezaca and len(biezaca) + len(sep) + len(k) > limit:
+                partie.append(biezaca)
+                biezaca = k
+            else:
+                biezaca = f"{biezaca}{sep}{k}" if biezaca else k
+    if biezaca:
+        partie.append(biezaca)
+    return partie or [tresc[:limit]]
 
 
 def _json_z_odpowiedzi(text: str) -> Optional[dict]:
@@ -251,7 +293,7 @@ class Kompilacja:
         zakres = self.zakres(szkic)            # agent marki: kandydaci (więc i linki) tylko z jego zakresu
         dobry = lambda r: r["typ"] not in ("orzeczenia", "tozsamosc")                       # noqa: E731
         if self.lustro_pamieci(szkic):        # każdy wpis pamięci to inny temat: kandydaci osobno dla każdego wpisu
-            wpisy = [re.sub(r"^- [\d-]+ · \w+ \w+: ", "", l) for l in szkic["tresc"].splitlines() if l.startswith("- ")]
+            wpisy = _wpisy_lustra(szkic["tresc"])
             out: List[dict] = []
             for w in wpisy[-KANDYDATOW_LUSTRA:]:
                 for r in ix.szukaj(w, limit=2, wektory=self.wektory, zakres=zakres):
@@ -289,7 +331,7 @@ class Kompilacja:
                  f"- skąd: {szkic.get('skad') or '-'}", f"- utworzono: {szkic.get('utworzono') or '-'}",
                  f"- tagi: {', '.join(szkic.get('tagi') or []) or '-'}",
                  *([f"- sygnatury: {' | '.join(szkic['sygnatury'])}"] if szkic.get("sygnatury") else []), "- treść:",
-                 szkic["tresc"][:6000], "", "ORZECZENIA WŁAŚCICIELA (wiążące, z datą; nowsze niż notatka rozstrzygają):"]
+                 szkic["tresc"], "", "ORZECZENIA WŁAŚCICIELA (wiążące, z datą; nowsze niż notatka rozstrzygają):"]
         if marka:
             linie[1:1] = [f"Marka agenta: {marka}. Notatki tylko w folderach: "
                           + ", ".join(f"{f}/" for f in self.foldery_marki(szkic))
@@ -309,9 +351,7 @@ class Kompilacja:
         linie += ["", "DOSTĘPNE ŚCIEŻKI DO LINKÓW (tylko te i kandydaci):"] + [f"- {h}" for h in self._huby(self.zakres(szkic))]
         return "\n".join(linie)
 
-    def zapytaj_model(self, szkic: dict, kandydaci: List[dict]) -> tuple:
-        """(wyniki albo None, opis błędu, awaria): samo wywołanie modelu, bez zapisu do raportu, więc bezpieczne
-        w wątku równoległego przebiegu. Awaria = błąd wywołania (czas, dostawca, sieć); zła odpowiedź to tylko opis."""
+    def _zapytaj_partie(self, szkic: dict, kandydaci: List[dict]) -> tuple:
         user = self.prompt(szkic, kandydaci)
         for proba in range(2):
             start = time.monotonic()
@@ -328,6 +368,20 @@ class Kompilacja:
             if d is not None:
                 return [w for w in d["wyniki"] if isinstance(w, dict)][:4], "", ""
         return None, f"{szkic['plik']}: odpowiedź modelu bez JSON", ""
+
+    def zapytaj_model(self, szkic: dict, kandydaci: List[dict]) -> tuple:
+        """(wyniki albo None, opis błędu, awaria): samo wywołanie modelu, bez zapisu do raportu, więc bezpieczne
+        w wątku równoległego przebiegu. Większe szkice idą w partiach po LIMIT_TRESCI znaków bez obcinania końcówki."""
+        partie = _partie_tresci(szkic["tresc"], LIMIT_TRESCI, self.lustro_pamieci(szkic))
+        if len(partie) == 1:
+            return self._zapytaj_partie(szkic, kandydaci)
+        wyniki: List[dict] = []
+        for idx, czesc in enumerate(partie, 1):
+            w, opis, awaria = self._zapytaj_partie({**szkic, "tresc": f"(część {idx}/{len(partie)})\n{czesc}"}, kandydaci)
+            if w is None:
+                return None, opis, awaria
+            wyniki.extend(w)
+        return wyniki, "", ""
 
     def _cele(self, wyniki: List[dict], szkic: dict) -> set:
         """Ścieżki, które odpowiedź może zapisać: cel aktualizacji albo sprzeczności, a dla „nowa” jej ścieżka i bliska

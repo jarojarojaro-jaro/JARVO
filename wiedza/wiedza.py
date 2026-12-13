@@ -2403,10 +2403,15 @@ def zapisz_notatke_pamieci(sk: "Skarbiec", profil: str | Path, cel: str, p: dict
                              profil="" if agent == PROFIL_TOZSAMOSCI else agent)
 
 
+def _formatuj_wpis_listy(w: str) -> str:
+    """Wpis jako treść punktu Markdown bez spłaszczania wieloliniowości i odstępów."""
+    return w.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\n  ")
+
+
 def _dopisz_szkic_pamieci(sk: "Skarbiec", agent: str, cel: str, wpisy: list[str], marka: str = "") -> str:
-    """Nowe wpisy pamięci agenta do szkicu w skrzynce: `pamiec-<agent>` (MEMORY.md) albo `pamiec-<agent>-user` (USER.md,
-    o właścicielu: kompilacja kładzie fakty w user/). Linia „- data · add cel: wpis” (kompilacja szuka kandydatów osobno
-    dla każdej linii)."""
+    """Nowe wpisy pamięci agenta w całości do szkicu w skrzynce: `pamiec-<agent>` (MEMORY.md) albo
+    `pamiec-<agent>-user` (USER.md, o właścicielu: kompilacja kładzie fakty w user/). Punkt „- data · add cel: wpis”
+    z zachowaniem wieloliniowości (kompilacja szuka kandydatów osobno dla każdego wpisu)."""
     rel = f"skrzynka/pamiec-{agent}" + ("-user" if cel == "user" else "")
     if not sk.istnieje(rel):
         tytul = f"Pamięć agenta {agent}" + (" o właścicielu" if cel == "user" else "") + ": wpisy"
@@ -2419,7 +2424,7 @@ def _dopisz_szkic_pamieci(sk: "Skarbiec", agent: str, cel: str, wpisy: list[str]
                                       "robi z nich notatki.\n"))
     with sk.plik(rel).open("a", encoding="utf-8", newline="\n") as f:
         for w in wpisy:
-            f.write(f"- {dzis()} · add {cel}: {' '.join(w.split())[:500]}\n")
+            f.write(f"- {dzis()} · add {cel}: {_formatuj_wpis_listy(w)}\n")
     return rel
 
 
@@ -2444,7 +2449,9 @@ def _odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> tuple
                 return [], None
             with (Path(profil) / ARCHIWUM_PAMIECI).open("a", encoding="utf-8", newline="\n") as f:
                 for w in zdjete:
-                    f.write(f"- {dzis()} · {cel}: {' '.join(w.split())}\n")
+                    f.write(f"- {dzis()} · {cel}: {_formatuj_wpis_listy(w)}\n")
+                f.flush()
+                os.fsync(f.fileno())
             _zapisz_jak_hermes(plik, SEPARATOR_PAMIECI.join(zostaja))
             return zdjete, czytaj_pamiec(plik)
     except (ValueError, OSError):           # zajęta, nieczytelna albo bez zapisu: następna tura spróbuje znowu

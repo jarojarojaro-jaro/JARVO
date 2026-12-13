@@ -663,3 +663,27 @@ def test_kompilacja_nie_nadpisuje_orzeczen_arsenalu_ani_danych_wlasciciela(sk):
     for rel, tresc in chronione.items():
         assert (sk.root / f"{rel}.md").read_text(encoding="utf-8") == tresc, rel
     assert all(n.split("/")[0] in w.FOLDERY_NOTATEK for n in r["notatki"]), r["notatki"]
+
+
+def test_kompilacja_dlugiego_szkicu_partiami_bez_obcinania(sk):
+    """Szkic lustra pamięci dłuższy niż 6000 znaków trafia do modelu w partiach; końcówka nie ginie."""
+    wpisy = [f"Fakt pamięciowy {i:02d}: " + "m" * 800 for i in range(9)]
+    wpisy.append("Fakt końcowy 09: KONCOWY_ZNACZNIK_PARTII_2 i pełna treść")
+    w._dopisz_szkic_pamieci(sk, "jarvo", "memory", wpisy)
+
+    prompty = []
+
+    def model(system, user):
+        prompty.append(user)
+        if "KONCOWY_ZNACZNIK_PARTII_2" in user:
+            return json.dumps({"wyniki": [{"decyzja": "nowa", "sciezka": "pojecia/fakt z koncowki",
+                                           "typ": "fakt", "tytul": "Fakt z końcówki",
+                                           "streszczenie": "Fakt z końcówki długiego szkicu.",
+                                           "tresc": "Zawiera KONCOWY_ZNACZNIK_PARTII_2 i nie został ucięty.",
+                                           "tagi": [], "linki": [], "wazne_do": None, "powod": "z drugiej partii"}]})
+        return json.dumps({"wyniki": [{"decyzja": "odrzuc", "powod": "już znane"}]})
+
+    r = k.Kompilacja(sk, model).uruchom()
+    assert len(prompty) >= 2
+    assert any("KONCOWY_ZNACZNIK_PARTII_2" in p for p in prompty)
+    assert "pojecia/fakt z końcówki" in r["notatki"]
