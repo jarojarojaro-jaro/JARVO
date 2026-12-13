@@ -2265,6 +2265,11 @@ test("aplikacje: rozmówca z aplikacją z własną stroną otwiera aplikację, b
     s.odp = (id) => s.ramka.wyslane.map(([m]) => m).find((m) => m.id === id);
     return s;
   };
+  // świeży stan idzie z `setTimeout(f, 0)` mostu: stały sen przegrywa z nim wyścig na wolnej maszynie (Windows na
+  // GitHubie), więc test czeka na samo zapytanie; po przekroczeniu czasu następne porównanie pokaże, czego brakło
+  const az = async (warunek, ms = 2000) => {
+    for (const start = Date.now(); !warunek() && Date.now() - start < ms;) await new Promise((r) => setTimeout(r, 1));
+  };
   test("aplikacje: most odpowiada na każde polecenie kontraktu i odrzuca nieznany typ", () => {
     const s = swiat();
     ASYNC.push((async () => {
@@ -2349,14 +2354,14 @@ test("aplikacje: rozmówca z aplikacją z własną stroną otwiera aplikację, b
       await s.wyslij({ id: 1, typ: "gotowa" });
       // odpowiedź ze stanem z pamięci wyszła, zanim zapytanie o świeży stan wróciło
       eq(s.ramka.wyslane[0][0], { jarvoApp: 1, id: 1, ok: true, dane: { stan: { nr: 0 }, jezyk: "pl" } });
-      await new Promise((r) => setTimeout(r, 5));
+      await az(() => s.stanNr === 1);
       eq(s.ramka.wyslane[1][0], { jarvoApp: 1, typ: "stan", dane: { stan: { nr: 1 }, cichy: true } });
       eq(p.s, { nr: 1 });                                       // świeży stan zapisany na następne otwarcie
       // ten sam stan z serwera: nic do ramki
       const p2 = pamiecStanu({ nr: 1 });
       const s2 = swiat({ pamiec: p2 });
       await s2.wyslij({ id: 1, typ: "gotowa" });
-      await new Promise((r) => setTimeout(r, 5));
+      await az(() => s2.stanNr === 1);
       eq(s2.ramka.wyslane.map(([m]) => m.id), [1]);
       // bez stanu w pamięci: jak dawniej, odpowiedź po zapytaniu, bez cichego stanu
       const p3 = pamiecStanu(undefined);
@@ -2407,7 +2412,7 @@ test("aplikacje: rozmówca z aplikacją z własną stroną otwiera aplikację, b
       widoczna = true;
       s.most.pokaz();                                           // pokazanie: stan z ukrycia od razu, cicho
       eq(s.ramka.wyslane[1][0], { jarvoApp: 1, typ: "stan", dane: { stan: { nr: 1 }, cichy: true } });
-      await new Promise((r) => setTimeout(r, 5));               // świeży z serwera ({nr: 2}) inny: też cicho
+      await az(() => s.stanNr === 2);                           // świeży z serwera ({nr: 2}) inny: też cicho
       eq(s.ramka.wyslane.slice(2).map(([m]) => m), [{ jarvoApp: 1, typ: "stan", dane: { stan: { nr: 2 }, cichy: true } }]);
       // pokazanie bez zmian: zapytanie idzie, ale ramka nie dostaje nic (ten sam stan)
       const p2 = pamiecStanu({ nr: 1 });
@@ -2416,7 +2421,7 @@ test("aplikacje: rozmówca z aplikacją z własną stroną otwiera aplikację, b
       await s2.wyslij({ id: 1, typ: "gotowa" });
       w2 = true;
       s2.most.pokaz();
-      await new Promise((r) => setTimeout(r, 5));
+      await az(() => s2.stanNr === 1);
       eq(s2.ramka.wyslane.length, 1);
       // widoczna ramka: odświeżanie co `odswiez_s` idzie zwykłym „stan”
       await s2.most.tik();
