@@ -392,6 +392,67 @@ def test_licznik_w_trybie_lekkim_liczy_sesje_lekkiego_i_okno_serwera(swiat, monk
     assert d["procent"] == round(100 * d["kontekst"] / 65536, 1) and d["tryb"]["tryb"] == "lekki"
 
 
+def test_licznik_po_zmianie_trybu_sumuje_koszt_i_zuzycie_obu_rodowodow(swiat, monkeypatch):
+    """Zmiana trybu pełny <-> lekki bierze kontekst z aktywnego profilu, ale sumuje koszt i tokeny z obu
+    rodowodów (jarvo i jarvo-lekki), więc licznik nie traci kosztu i nie cofa zużycia."""
+    import shutil
+    wid, _ = _watek_po_turze(swiat)
+    sid_pelny = swiat.sil.db.czlonek(wid, "jarvo")["sesja_tip"]
+
+    # Sesja pełnego profilu: 1000 wejścia, 250 wyjścia, 100/50 cache, 0.12 USD, 4000 znaków (kontekst 1000)
+    db_pelny = swiat.home / "profiles" / "jarvo" / "state.db"
+    c = sqlite3.connect(db_pelny)
+    c.execute("UPDATE sessions SET input_tokens = 1000, output_tokens = 250, cache_read_tokens = 100, "
+              "cache_write_tokens = 50, estimated_cost_usd = 0.12, actual_cost_usd = 0 WHERE id = ?", (sid_pelny,))
+    c.execute("DELETE FROM messages WHERE session_id = ?", (sid_pelny,))
+    c.execute("INSERT INTO messages (session_id, role, content, timestamp, active, compacted) VALUES (?, 'user', ?, 1.0, 1, 0)",
+              (sid_pelny, "p" * 4000))
+    c.commit()
+    c.close()
+
+    tryb = {"val": {"tryb": "pelny"}}
+    monkeypatch.setattr(swiat.sil, "tryb_watku", lambda w, a="jarvo": tryb["val"])
+    swiat.wyk._okna.clear()
+
+    d0 = swiat.k.get(f"{P}/rozmowy/{wid}/licznik").json()["licznik"]
+    assert (d0["kontekst"], d0["wejscie"], d0["wyjscie"], d0["cache_odczyt"], d0["cache_zapis"], d0["koszt"]) == (
+        1000, 1000, 250, 100, 50, 0.12)
+
+    # Przełączenie na tryb lekki jeszcze przed pierwszą turą w jarvo-lekki
+    tryb["val"] = {"tryb": "lekki", "okno": 65536, "okno_uruchomione": 65536}
+    d1 = swiat.k.get(f"{P}/rozmowy/{wid}/licznik").json()["licznik"]
+    assert d1["kontekst"] == 0
+    assert (d1["wejscie"], d1["wyjscie"], d1["cache_odczyt"], d1["cache_zapis"], d1["koszt"]) == (
+        1000, 250, 100, 50, 0.12)
+
+    # Tura w profilu lekkim: osobna sesja (300 wejścia, 80 wyjścia, 20/10 cache, 0.03 USD, 800 znaków = kontekst 200)
+    lekki = swiat.home / "profiles" / M.przebiegi.PROFIL_LEKKI
+    lekki.mkdir(parents=True, exist_ok=True)
+    db_lekki = lekki / "state.db"
+    shutil.copy2(db_pelny, db_lekki)
+    sid_lekki = "s_lekki_rodowod"
+    c = sqlite3.connect(db_lekki)
+    c.execute("UPDATE sessions SET id = ?, input_tokens = 300, output_tokens = 80, cache_read_tokens = 20, "
+              "cache_write_tokens = 10, estimated_cost_usd = 0, actual_cost_usd = 0.03 WHERE id = ?", (sid_lekki, sid_pelny))
+    c.execute("UPDATE messages SET session_id = ?, content = ? WHERE session_id = ?", (sid_lekki, "l" * 800, sid_pelny))
+    c.commit()
+    c.close()
+    swiat.sil.db.dodaj_sesje_profilu(wid, M.przebiegi.PROFIL_LEKKI, sid_lekki)
+
+    d2 = swiat.k.get(f"{P}/rozmowy/{wid}/licznik").json()["licznik"]
+    assert d2["kontekst"] == 200 and d2["okno"] == 65536
+    assert (d2["wejscie"], d2["wyjscie"], d2["cache_odczyt"], d2["cache_zapis"], d2["koszt"]) == (
+        1300, 330, 120, 60, 0.15)
+
+    # Powrót na tryb pełny: kontekst wraca do pełnego profilu, koszt i tokeny dalej obejmują oba rodowody
+    tryb["val"] = {"tryb": "pelny"}
+    d3 = swiat.k.get(f"{P}/rozmowy/{wid}/licznik").json()["licznik"]
+    assert d3["kontekst"] == 1000
+    assert (d3["wejscie"], d3["wyjscie"], d3["cache_odczyt"], d3["cache_zapis"], d3["koszt"]) == (
+        1300, 330, 120, 60, 0.15)
+
+
+
 def test_effort_fast_i_opcje_stopki_hermes(swiat):
     """`/effort` (alias `/thinking`, `/reasoning`) i `/fast` dla członka rozmowy z Hermesem: wybór w `meta` rozmowy,
     przebieg wysyła go w `model_options` ciała `/v1/runs`; licznik i `GET /rozmowy/{id}/opcje` (stopka) pokazują

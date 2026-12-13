@@ -964,8 +964,8 @@ class Wykonawca:
                 tryb_info = await asyncio.to_thread(k.sil.tryb_watku, wid, k.agent)
             except Exception:
                 tryb_info = None
-        # tryb lekki prowadzi rozmowę w sesjach profilu lekkiego: jego treść liczy kontekst (13.12 czysta instalacja:
-        # 0 tokenów z 131 072 po turze w oknie 65 536)
+        # tryb lekki prowadzi rozmowę w sesjach profilu lekkiego: jego treść liczy kontekst, a zużycie i koszt
+        # sumują oba rodowody (pełny i lekki), żeby zmiana trybu nie cofała licznika ani nie gubiła kosztu
         lekki = isinstance(tryb_info, dict) and tryb_info.get("tryb") == "lekki"
         z, u = (await asyncio.to_thread(self._zuzycie_hermes, k, lekki)) if wid else (dict(LICZNIK_ZERO), {})
         kontekst = (int(z.get("znaki") or 0) + 3) // 4
@@ -984,9 +984,22 @@ class Wykonawca:
                 "tryb": tryb_info}
 
     def _zuzycie_hermes(self, k: Kontekst, lekki: bool = False) -> tuple[dict, dict]:
-        profil = self.m.przebiegi.PROFIL_LEKKI if lekki else k.agent
-        rodowod = [s["sesja_id"] for s in k.sil.db.sesje_watku(k.watek["id"], agent=profil, rola="rozmowa")]
-        return k.sil.czytnik.zuzycie(profil, rodowod), self._uzycie_hermes(k)["rozmowa"]
+        """Zużycie ze `state.db` i z `usage` przebiegów: rozmiar kontekstu (`znaki`) z aktywnego profilu,
+        a liczniki tokenów i koszt jako suma obu rodowodów (pełny i `jarvo-lekki`), gdy agent to `jarvo`."""
+        wid = k.watek["id"]
+        profil_lekki = self.m.przebiegi.PROFIL_LEKKI
+        aktywny = profil_lekki if lekki else k.agent
+        rodowod = [s["sesja_id"] for s in k.sil.db.sesje_watku(wid, agent=aktywny, rola="rozmowa")]
+        z = dict(k.sil.czytnik.zuzycie(aktywny, rodowod))
+        if k.agent == "jarvo":
+            drugi = k.agent if lekki else profil_lekki
+            rodowod_drugi = [s["sesja_id"] for s in k.sil.db.sesje_watku(wid, agent=drugi, rola="rozmowa")]
+            if rodowod_drugi:
+                z2 = k.sil.czytnik.zuzycie(drugi, rodowod_drugi)
+                for pole in ("wejscie", "wyjscie", "cache_odczyt", "cache_zapis"):
+                    z[pole] = int(z.get(pole) or 0) + int(z2.get(pole) or 0)
+                z["koszt"] = round(float(z.get("koszt") or 0) + float(z2.get("koszt") or 0), 10)
+        return z, self._uzycie_hermes(k)["rozmowa"]
 
     async def _context(self, k: Kontekst, args: str) -> Wynik:
         if not k.watek:
