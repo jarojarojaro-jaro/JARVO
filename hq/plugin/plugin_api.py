@@ -192,7 +192,8 @@ async def edit_info(path: str):
         subs = sorted((x.as_posix() for x in p.parent.glob("*.srt") if x.is_file()), key=lambda x: x.lower())[:30]
         # zmiany Wideografa bez fragmentów przed i po: te przychodzą dla jednej zmiany z GET /edit/zmiana
         return {"file": _media_entry(p), "media": media, "project": proj, "ffmpeg": bool(t["ffmpeg"]),
-                "stt": bool(t["stt"]), "subs": subs, "project_mtime": mtime,
+                "stt": bool(t["stt"]), "earshot": _wideo_skrypt("projekt.py") is not None and _earshot_dostepny(),
+                "subs": subs, "project_mtime": mtime,
                 "zmiany": [ed.zmiana_na_liste(z) for z in ed.zmiany_wczytaj(p)]}
 
     return await asyncio.to_thread(gather)
@@ -248,6 +249,14 @@ def _wideo_skrypt(name: str) -> Path | None:
         if (d / name).is_file():
             return d / name
     return None
+
+
+def _earshot_dostepny() -> bool:
+    """Czy w tej instalacji jest opcjonalny dodatek earshot (jak narzedzia.py i projekt.py)."""
+    root = Path(os.environ.get("JARVO_NARZEDZIA", "/opt/data/jarvo/narzedzia" if Path("/opt/data/jarvo").is_dir()
+                               else str(Path.home() / ".cache" / "jarvo-narzedzia")))
+    py = root / "venv-earshot" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return py.is_file() and (root / "earshot" / "earshot" / "forge" / "sfx.py").is_file()
 
 
 @router.get("/edit/dzwieki")
@@ -830,6 +839,8 @@ async def edit_efekt(request: Request):
     skrypt = _wideo_skrypt("projekt.py")
     if skrypt is None:
         raise HTTPException(503, "Brak projekt.py (profil Wideografa nie jest zainstalowany)")
+    if not _earshot_dostepny():
+        raise HTTPException(503, "Dodatek earshot nie jest zainstalowany w tej instalacji (zainstaluj: narzedzia.py instaluj earshot)")
     rodzaj = str(body.get("rodzaj") or "")
     if not re.fullmatch(r"[a-z][a-z-]{0,30}", rodzaj):      # nazwa z EFEKTY_KODEM, nigdy opcja projekt.py
         raise HTTPException(400, "Nieznany rodzaj efektu")
@@ -846,7 +857,8 @@ async def edit_efekt(request: Request):
     except RuntimeError as exc:
         raise HTTPException(504, f"Efekt: {exc}")
     if code != 0:
-        raise HTTPException(502, (err.strip().splitlines() or ["Efekt się nie wygenerował"])[-1][:300])
+        msg = (err.strip().splitlines() or ["Efekt się nie wygenerował"])[-1][:300]
+        raise HTTPException(503 if "earshot niedostępny" in msg else 502, msg)
     e = json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
     return {**await asyncio.to_thread(_media_entry, Path(e["plik"])), "szczyt": e["szczyt"]}
 
@@ -1632,6 +1644,8 @@ async def edit_ujecie(request: Request):
     skrypt = _wideo_skrypt("projekt.py")
     if skrypt is None:
         raise HTTPException(503, "Brak projekt.py (profil Wideografa nie jest zainstalowany)")
+    if not _earshot_dostepny():
+        raise HTTPException(503, "Dodatek earshot nie jest zainstalowany w tej instalacji (zainstaluj: narzedzia.py instaluj earshot)")
     if any(j.get("state") == "running" and j.get("kind") == "ujecie" for j in _edit.jobs.values()):
         raise HTTPException(409, "Trwa render innego ujęcia: poczekaj, aż się skończy")
     wartosci = body.get("wartosci") or {}

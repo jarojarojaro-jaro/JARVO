@@ -2921,4 +2921,27 @@ test("ModelLokalny (33-model-lokalny.js): pole Inny adres startuje puste, przyci
   eq(wywolania, []);
 });
 
+test("AudioMenu (44-audio.js): przy earshot === false chowa przycisk Wygeneruj efekt i pokazuje komunikat", () => {
+  const zrodlo = fs.readFileSync(path.join(SRC, "44-audio.js"), "utf8");
+  const ctx = vm.createContext({
+    React: {}, Zasoby: { daj() {} },
+    html: (s, ...v) => ({ s: s.join("|"), v }),
+    cx: (...x) => x.filter(Boolean).join(" "),
+    isPL: () => true, L: (pl) => pl,
+    useState: (v) => [typeof v === "function" ? v() : v, () => {}],
+    useRef: (v) => ({ current: v }),
+    useEffect: () => {},
+    api: { editDzwieki: () => Promise.resolve({ kategorie: [], dzwieki: [] }) },
+    ED_ICON: { spark: "", play: "", pause: "", plus: "" },
+    SCISZANIE: { db: 14, min: 4, max: 24 },
+    Math, Date, JSON, Number, String, Object, Array, Map, Promise, URL, Audio: function () {},
+  });
+  vm.runInContext(zrodlo + "\n;globalThis.AM = { AudioMenu };", ctx, { filename: "44-audio.js" });
+  const bez = JSON.stringify(ctx.AM.AudioMenu({ path: "/f/a.mp4", media: [], start: 0, onAdd: () => {}, earshot: false }));
+  assert.ok(!bez.includes("Wygeneruj efekt"), "bez earshot nie ma przycisku Wygeneruj efekt");
+  assert.ok(bez.includes("nie są zainstalowane"), "bez earshot jest czytelny komunikat po polsku");
+  const z = JSON.stringify(ctx.AM.AudioMenu({ path: "/f/a.mp4", media: [], start: 0, onAdd: () => {}, earshot: true }));
+  assert.ok(z.includes("Wygeneruj efekt"), "z earshot przycisk Wygeneruj efekt jest widoczny");
+});
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

@@ -2263,7 +2263,7 @@ function VideoEditor({ path, onClose }) {
   </div>`;
 
   const audioAdd = () => html`<${AudioMenu} path=${path} media=${media} start=${t} onAdd=${addAudioFile} onUploadAdd=${uploadAudioAdd}
-    sciszanie=${p.sciszanie} onCommit=${H.commit} teraz=${() => tRef.current}
+    sciszanie=${p.sciszanie} onCommit=${H.commit} teraz=${() => tRef.current} earshot=${info.earshot}
     setSciszanie=${(v, lv) => (lv ? H.live : H.apply)((P) => ({ ...P, sciszanie: { ...(P.sciszanie || {}), ...v } }))}
     wgrajFilm=${uploadBtn("video/*")} top=${html`<div class="thq-ed-acts">${act(allMuted ? "mute" : "volume", allMuted ? L("Włącz dźwięk filmu", "Unmute video") : L("Wycisz dźwięk filmu", "Mute video audio"),
       () => H.apply((P) => ({ ...P, clips: P.clips.map((c) => ({ ...c, muted: !allMuted })) })), { on: allMuted })}</div>`}/>`;

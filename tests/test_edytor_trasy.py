@@ -1,8 +1,10 @@
-"""Regresje tras edytora HQ: GET /edit/speech bez analizy mowy zwraca 200 z pustym stanem zamiast 404."""
+"""Regresje tras edytora HQ: GET /edit/speech bez analizy mowy zwraca 200 z pustym stanem zamiast 404,
+a POST /edit/efekt bez opcjonalnego dodatku earshot zwraca 503 z komunikatem po polsku zamiast 502."""
 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -42,3 +44,31 @@ def test_edit_speech_get_bez_analizy_zwraca_200_pusty_stan(tmp_path: Path, monke
 
     r_obcy = klient.get("/api/plugins/jarvo-hq/edit/speech", params={"src": "/etc/passwd"})
     assert r_obcy.status_code == 404
+
+
+def test_edit_efekt_bez_earshot_zwraca_503_i_info_earshot_false(tmp_path: Path, monkeypatch):
+    """Lekka instalacja bez opcjonalnego earshot: POST /edit/efekt daje 503 z polskim komunikatem zamiast 502,
+    a GET /edit/info zgłasza earshot=False (True dopiero gdy jest venv-earshot i sfx.py)."""
+    narz = tmp_path / "narzedzia"
+    monkeypatch.setenv("JARVO_NARZEDZIA", str(narz))
+    api, klient = _klient_edytora(tmp_path, monkeypatch)
+    film = tmp_path / "workspaces" / "klip.mp4"
+    film.parent.mkdir()
+    film.write_bytes(b"\0")
+    monkeypatch.setattr(api.ed, "tools", lambda: {"ffmpeg": "/bin/ffmpeg", "ffprobe": "/bin/ffprobe", "stt": None})
+    monkeypatch.setattr(api, "_media_entry", lambda p: {"path": str(p), "name": p.name, "kind": "video", "duration": 1.0})
+
+    info = klient.get("/api/plugins/jarvo-hq/edit/info", params={"path": str(film)})
+    assert info.status_code == 200 and info.json()["earshot"] is False
+
+    r = klient.post("/api/plugins/jarvo-hq/edit/efekt", json={"path": str(film), "rodzaj": "whoosh", "dlugosc": 0.6, "ziarno": 1})
+    assert r.status_code == 503
+    assert "earshot" in r.json()["detail"].lower()
+
+    py = narz / "venv-earshot" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    py.parent.mkdir(parents=True)
+    py.write_bytes(b"")
+    sfx = narz / "earshot" / "earshot" / "forge" / "sfx.py"
+    sfx.parent.mkdir(parents=True)
+    sfx.write_text("", encoding="utf-8")
+    assert klient.get("/api/plugins/jarvo-hq/edit/info", params={"path": str(film)}).json()["earshot"] is True

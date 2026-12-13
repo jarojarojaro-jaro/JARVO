@@ -59,7 +59,7 @@ function useOdsluch() {
 
 const fmtDl = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : `${(+s).toFixed(s < 10 ? 1 : 0)} s`);
 
-function AudioMenu({ path, media, start, teraz, onAdd, onUploadAdd, wgrajFilm, top, sciszanie, setSciszanie, onCommit }) {
+function AudioMenu({ path, media, start, teraz, onAdd, onUploadAdd, wgrajFilm, top, sciszanie, setSciszanie, onCommit, earshot }) {
   const [tab, setTab] = useState("efekty");
   const [kat, setKat] = useState(audioKatalog.v);
   const [grupa, setGrupa] = useState(null);
@@ -109,6 +109,9 @@ function AudioMenu({ path, media, start, teraz, onAdd, onUploadAdd, wgrajFilm, t
     onAdd(m, 1, Math.max(0, chwila - (m.szczyt || 0)));
   });
   const kodem = () => {
+    if (earshot === false) return html`<p class="thq-ed-note">${L(
+      "Efekty liczone kodem (earshot) nie są zainstalowane w tej instalacji; poniżej działa biblioteka dźwięków CC0.",
+      "Code-generated effects (earshot) are not installed here; the CC0 sound library below works normally.")}</p>`;
     const w = AUDIO_EFEKTY_KODEM.find((x) => x[0] === efekt) || AUDIO_EFEKTY_KODEM[0];
     return html`<div class="thq-ed-row">
         <select value=${efekt} onChange=${(e) => { setEfekt(e.target.value); setEfektDl((AUDIO_EFEKTY_KODEM.find((x) => x[0] === e.target.value) || w)[3]); }}
