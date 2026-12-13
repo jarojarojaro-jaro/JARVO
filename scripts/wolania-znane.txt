@@ -83,6 +83,7 @@ POINTER
 PdfDocument
 PdfImage
 PipeConnection
+Profile
 ProxyHandler
 QueryValueEx
 Queue
@@ -105,6 +106,7 @@ SetThreadExecutionState
 SetValueEx
 Signals
 SourceFileLoader
+Stats
 Stream
 StringIO
 Struct
@@ -551,6 +553,7 @@ popleft
 posix_spawn
 press_sequentially
 print_help
+print_stats
 process_time
 pstdev
 pthread_getcpuclockid
@@ -665,6 +668,7 @@ skipif
 socketpair
 solids
 sort_by
+sort_stats
 spec_from_file_location
 spec_from_loader
 splitdrive
