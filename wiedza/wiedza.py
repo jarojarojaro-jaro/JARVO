@@ -2166,10 +2166,42 @@ def czytaj_pamiec(plik: Path) -> dict:
             "zmieniono": dt.datetime.fromtimestamp(mtime).astimezone().isoformat(timespec="seconds") if mtime else ""}
 
 
+def _limity_pamieci_z_configu(profil: str | Path) -> dict[str, int] | None:
+    """Jawnie zapisane `memory.memory_char_limit` i `memory.user_char_limit` z `config.yaml` (parserem PyYAML
+    jak w Hermesie). Zwraca None przy błędzie odczytu, błędzie YAML albo braku PyYAML."""
+    try:
+        import yaml
+    except ImportError:
+        return None
+    try:
+        dane = yaml.safe_load((Path(profil) / "config.yaml").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    if not isinstance(dane, dict):
+        return None
+    mem = dane.get("memory")
+    if not isinstance(mem, dict):
+        return {}
+    out: dict[str, int] = {}
+    for cel, klucz in (("memory", "memory_char_limit"), ("user", "user_char_limit")):
+        val = mem.get(klucz)
+        if isinstance(val, bool):
+            continue
+        if isinstance(val, int) and val > 0:
+            out[cel] = val
+        elif isinstance(val, str) and val.strip().isdigit() and int(val.strip()) > 0:
+            out[cel] = int(val.strip())
+    return out
+
+
 def limity_pamieci(profil: str | Path) -> dict[str, int]:
-    """`memory.memory_char_limit` i `memory.user_char_limit` z config.yaml profilu (sekcja `memory:` czytana bez PyYAML,
-    jak w Hermesie: tools/memory_tool.load_on_disk_store), bez nich domyślne Hermesa (LIMITY_PAMIECI)."""
+    """`memory.memory_char_limit` i `memory.user_char_limit` z config.yaml profilu (PyYAML jak w Hermesie;
+    bez PyYAML proste dopasowanie sekcji `memory:`), bez nich domyślne Hermesa (LIMITY_PAMIECI)."""
     out = dict(LIMITY_PAMIECI)
+    odczytane = _limity_pamieci_z_configu(profil)
+    if odczytane is not None:
+        out.update(odczytane)
+        return out
     try:
         tekst = (Path(profil) / "config.yaml").read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -2431,9 +2463,13 @@ def _dopisz_szkic_pamieci(sk: "Skarbiec", agent: str, cel: str, wpisy: list[str]
 
 def _odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> tuple[list[str], dict | None]:
     """Wewnętrzne odchudzanie pod blokadą Hermesa: zwraca `(zdjete, stan_po)`, gdzie `stan_po` to wynik
-    `czytaj_pamiec` odczytany jeszcze pod blokadą po zapisie pliku."""
+    `czytaj_pamiec` odczytany jeszcze pod blokadą po zapisie pliku. Brak jawnego limitu w config.yaml = bez zmian."""
+    limity = _limity_pamieci_z_configu(profil)
+    limit = limity.get(cel) if limity else None
+    if limit is None:
+        return [], None
     plik, znane = plik_pamieci(profil, cel), set(w_skarbcu)
-    pelna, po = progi_pamieci(limity_pamieci(profil)[cel])
+    pelna, po = progi_pamieci(limit)
     try:
         with zamek_pamieci(plik, czekaj_s=2.0, wymagaj=True):
             wpisy = czytaj_pamiec(plik)["wpisy"]
@@ -2506,7 +2542,9 @@ def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: s
                     wynik["wpisow"] += len(nowe)
                 wynik["zmienione"].append(cel)
                 moj[cel] = {"wersja": p["wersja"], "wpisy": p["wpisy"]}
-            if p["uzyte"] > progi_pamieci(limity_pamieci(profil)[cel])[0]:
+            limity_cfg = _limity_pamieci_z_configu(profil)
+            limit_cfg = limity_cfg.get(cel) if limity_cfg else None
+            if limit_cfg is not None and p["uzyte"] > progi_pamieci(limit_cfg)[0]:
                 znane_przed = set(p["wpisy"])
                 zdjete, po = _odchudz_pamiec(profil, cel, p["wpisy"])       # po lustrze: każdy wpis jest już w skrzynce
                 if zdjete and po is not None:

@@ -308,6 +308,38 @@ def test_odchudzanie_odmawia_gdy_blad_blokady_daje_none(dane, monkeypatch):
     assert not (profil / w.ARCHIWUM_PAMIECI).exists()
 
 
+def test_limity_pamieci_flow_yaml_i_niepewny_config(dane):
+    """Poprawny flow-style YAML daje właściwy limit, a brak lub błąd limitu w config.yaml wyłącza odchudzanie."""
+    sk, profil = dane["sk"], dane["profil"]
+    cfg = profil / "config.yaml"
+    plik = profil / "memories" / "MEMORY.md"
+    wpisy = [f"Fakt limitowy {i:02d}: " + "k" * 480 for i in range(6)]              # ~3000 znaków (> 2200, < 5600)
+    tresc = "\n§\n".join(wpisy)
+    plik.write_text(tresc, encoding="utf-8")
+
+    # 1. Poprawny YAML w zapisie jednoliniowym (flow-style)
+    cfg.write_text("memory: {memory_char_limit: 6000, user_char_limit: 3000}\n", encoding="utf-8")
+    assert w.limity_pamieci(profil) == {"memory": 6000, "user": 3000}
+    assert w.odchudz_pamiec(profil, "memory", wpisy) == []
+    assert plik.read_text(encoding="utf-8") == tresc
+
+    # 2. Uszkodzony config.yaml -> zawór nie rusza pamięci
+    cfg.write_text("memory: [niepoprawny\n", encoding="utf-8")
+    assert w.odchudz_pamiec(profil, "memory", wpisy) == []
+    assert plik.read_text(encoding="utf-8") == tresc
+
+    # 3. Brak klucza limitu w config.yaml -> zawór nie przyjmuje 2200
+    cfg.write_text("memory:\n  provider: jarvo-wiedza\n", encoding="utf-8")
+    assert w.odchudz_pamiec(profil, "memory", wpisy) == []
+    assert w.synchronizuj_pamiec(sk, profil, "jarvo").get("archiwum", 0) == 0
+    assert plik.read_text(encoding="utf-8") == tresc
+
+    # 4. Brak pliku config.yaml -> zawór nie rusza pamięci
+    cfg.unlink()
+    assert w.odchudz_pamiec(profil, "memory", wpisy) == []
+    assert plik.read_text(encoding="utf-8") == tresc
+
+
 def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):
     """Regresja 20.11: wpisy USER.md z 19 i 20.11 nie dotarły do skarbca, bo plik zmienił się poza narzędziem memory
     (przepisanie przy prompcie v2). Teraz decyduje treść pliku: zasiew, start sesji, tura wtyczki i zapis z Mózgu."""
