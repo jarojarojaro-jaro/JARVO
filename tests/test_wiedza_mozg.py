@@ -216,6 +216,54 @@ def test_pelna_pamiec_oddaje_najstarsze_wpisy_do_archiwum(dane):
     assert w.odchudz_pamiec(profil, "memory", duze) == duze[:2]                     # 5733 → 4727, dwa najstarsze
 
 
+def test_wyscig_hermesa_przy_odchudzaniu_nie_gubi_wpisow(dane, monkeypatch):
+    """Wpis dopisany przez Hermesa przed blokadą albo po blokadzie odchudzania musi trafić do szkicu."""
+    import contextlib
+    sk, profil = dane["sk"], dane["profil"]
+    plik = profil / "memories" / "MEMORY.md"
+    szkic = sk.root / "skrzynka" / "pamiec-jarvo.md"
+    wpisy = [f"Stary wpis {i}: " + "a" * 40 for i in range(5)]                      # 5 × 54 + 4 × 3 = 282 z 300 znaków
+    plik.write_text("\n§\n".join(wpisy), encoding="utf-8")
+
+    # 1. Hermes dopisuje D między odczytem lustra a wzięciem blokady przez odchudz_pamiec
+    oryg_zamek = w.zamek_pamieci
+    dopisano_d = False
+
+    @contextlib.contextmanager
+    def zamek_z_zapisem_d(sciezka, czekaj_s=10.0):
+        nonlocal dopisano_d
+        if not dopisano_d and sciezka == plik:
+            dopisano_d = True
+            plik.write_text(plik.read_text(encoding="utf-8") + "\n§\nWpis D przed blokadą", encoding="utf-8")
+        with oryg_zamek(sciezka, czekaj_s):
+            yield
+
+    monkeypatch.setattr(w, "zamek_pamieci", zamek_z_zapisem_d)
+    w.synchronizuj_pamiec(sk, profil, "jarvo")
+    w.synchronizuj_pamiec(sk, profil, "jarvo")
+    assert "Wpis D przed blokadą" in plik.read_text(encoding="utf-8")               # nie zdjęty, bo lustro go nie miało
+    assert "Wpis D przed blokadą" in szkic.read_text(encoding="utf-8")
+
+    # 2. Hermes dopisuje E po zwolnieniu blokady odchudzania, przed aktualizacją stanu lustra
+    wpisy2 = [f"Druga tura {i}: " + "b" * 40 for i in range(5)]
+    plik.write_text("\n§\n".join(wpisy2), encoding="utf-8")
+    dopisano_e = False
+
+    @contextlib.contextmanager
+    def zamek_z_zapisem_e(sciezka, czekaj_s=10.0):
+        nonlocal dopisano_e
+        with oryg_zamek(sciezka, czekaj_s):
+            yield
+        if not dopisano_e and sciezka == plik:
+            dopisano_e = True
+            plik.write_text(plik.read_text(encoding="utf-8") + "\n§\nWpis E po blokadzie", encoding="utf-8")
+
+    monkeypatch.setattr(w, "zamek_pamieci", zamek_z_zapisem_e)
+    w.synchronizuj_pamiec(sk, profil, "jarvo")
+    w.synchronizuj_pamiec(sk, profil, "jarvo")
+    assert "Wpis E po blokadzie" in szkic.read_text(encoding="utf-8")
+
+
 def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):
     """Regresja 20.11: wpisy USER.md z 19 i 20.11 nie dotarły do skarbca, bo plik zmienił się poza narzędziem memory
     (przepisanie przy prompcie v2). Teraz decyduje treść pliku: zasiew, start sesji, tura wtyczki i zapis z Mózgu."""

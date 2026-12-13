@@ -2423,17 +2423,16 @@ def _dopisz_szkic_pamieci(sk: "Skarbiec", agent: str, cel: str, wpisy: list[str]
     return rel
 
 
-def odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> list[str]:
-    """Najstarsze wpisy pełnej pamięci (`progi_pamieci`: brak miejsca na nowy wpis), które są już w skarbcu
-    (`w_skarbcu`: wpisy z lustra), do `<profil>/archiwum-pamieci.md` i z pliku pamięci, aż zwolni się miejsce; ostatni
-    wpis zawsze zostaje. Pod blokadą narzędzia memory Hermesa, archiwum przed zapisem pliku. Zwraca zdjęte wpisy."""
+def _odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> tuple[list[str], dict | None]:
+    """Wewnętrzne odchudzanie pod blokadą Hermesa: zwraca `(zdjete, stan_po)`, gdzie `stan_po` to wynik
+    `czytaj_pamiec` odczytany jeszcze pod blokadą po zapisie pliku."""
     plik, znane = plik_pamieci(profil, cel), set(w_skarbcu)
     pelna, po = progi_pamieci(limity_pamieci(profil)[cel])
     try:
         with zamek_pamieci(plik, czekaj_s=2.0):
             wpisy = czytaj_pamiec(plik)["wpisy"]
             if len(SEPARATOR_PAMIECI.join(wpisy)) <= pelna:
-                return []
+                return [], None
             zostaja, zdjete = list(wpisy), []
             for w in wpisy:
                 if len(SEPARATOR_PAMIECI.join(zostaja)) <= po or len(zostaja) <= 1:
@@ -2442,14 +2441,21 @@ def odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> list[s
                     zostaja.remove(w)
                     zdjete.append(w)
             if not zdjete:
-                return []
+                return [], None
             with (Path(profil) / ARCHIWUM_PAMIECI).open("a", encoding="utf-8", newline="\n") as f:
                 for w in zdjete:
                     f.write(f"- {dzis()} · {cel}: {' '.join(w.split())}\n")
             _zapisz_jak_hermes(plik, SEPARATOR_PAMIECI.join(zostaja))
-            return zdjete
+            return zdjete, czytaj_pamiec(plik)
     except (ValueError, OSError):           # zajęta, nieczytelna albo bez zapisu: następna tura spróbuje znowu
-        return []
+        return [], None
+
+
+def odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> list[str]:
+    """Najstarsze wpisy pełnej pamięci (`progi_pamieci`: brak miejsca na nowy wpis), które są już w skarbcu
+    (`w_skarbcu`: wpisy z lustra), do `<profil>/archiwum-pamieci.md` i z pliku pamięci, aż zwolni się miejsce; ostatni
+    wpis zawsze zostaje. Pod blokadą narzędzia memory Hermesa, archiwum przed zapisem pliku. Zwraca zdjęte wpisy."""
+    return _odchudz_pamiec(profil, cel, w_skarbcu)[0]
 
 
 def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: str = "") -> dict:
@@ -2493,9 +2499,14 @@ def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: s
                 wynik["zmienione"].append(cel)
                 moj[cel] = {"wersja": p["wersja"], "wpisy": p["wpisy"]}
             if p["uzyte"] > progi_pamieci(limity_pamieci(profil)[cel])[0]:
-                zdjete = odchudz_pamiec(profil, cel, p["wpisy"])       # po lustrze: każdy wpis jest już w skrzynce
-                if zdjete:
-                    p = czytaj_pamiec(plik_pamieci(profil, cel))
+                znane_przed = set(p["wpisy"])
+                zdjete, po = _odchudz_pamiec(profil, cel, p["wpisy"])       # po lustrze: każdy wpis jest już w skrzynce
+                if zdjete and po is not None:
+                    dodatkowe = [w for w in po["wpisy"] if w not in znane_przed and not zawiera_sekret(w)]
+                    if dodatkowe:
+                        _dopisz_szkic_pamieci(sk, agent, cel, dodatkowe, marka)
+                        wynik["wpisow"] += len(dodatkowe)
+                    p = po
                     moj[cel] = {"wersja": p["wersja"], "wpisy": p["wpisy"]}
                     wynik["archiwum"] = wynik.get("archiwum", 0) + len(zdjete)
                     if cel not in wynik["zmienione"]:
