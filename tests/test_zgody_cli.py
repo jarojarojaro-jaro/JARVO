@@ -115,7 +115,7 @@ def _log_bledow(dom: Path, linie: list[str]):
     (dom / "logs" / "errors.log").write_text("\n".join(linie) + "\n", encoding="utf-8")
 
 
-def test_brama_bez_wtyczki_po_starcie_to_blad(u):
+def test_brama_bez_wtyczki_po_starcie_to_uwaga(u):
     """8.12 i 12.12 Hermes sześć razy pominął wtyczkę Komputera (start dłuższy niż limit), a doctor miał same ok."""
     start = time.mktime(time.strptime("2026-12-12 03:17:00", "%Y-%m-%d %H:%M:%S"))
     _log_bledow(u.dane / "profiles" / "jarvo", [
@@ -125,7 +125,7 @@ def test_brama_bez_wtyczki_po_starcie_to_blad(u):
         "2026-12-12 03:17:36,152 WARNING hermes_cli.plugins: Plugin 'jarvo-komputer' called register_tool() after its "
         "load timed out; ignored"])
     w = zc.sprawdzenie_ladowania(u, start=start)
-    assert w["stan"] == "blad" and w["opis"].endswith("jarvo: jarvo-komputer") and "restart brama" in w["rada"]
+    assert w["stan"] == "uwaga" and w["opis"].endswith("jarvo: jarvo-komputer") and "restart brama" in w["rada"]
     # 13.12 Windows ARM: wbudowana wtyczka Hermesa do komunikatora padła na jego wyścigu, a aktualizacja wracała do
     # starej wersji; liczą się tylko wtyczki Jarva
     _log_bledow(u.dane, ["2026-12-12 03:18:00,571 WARNING hermes_cli.plugins: Failed to load plugin 'discord-platform': "
@@ -134,3 +134,43 @@ def test_brama_bez_wtyczki_po_starcie_to_blad(u):
     # wpis sprzed startu działającej bramy (poprzedni start) nie liczy się, brama bez błędów jest ok
     assert zc.sprawdzenie_ladowania(u, start=start + 3600)["stan"] == "ok"
     assert zc.sprawdzenie_ladowania(u, start=None)["stan"] == "ok"
+
+
+def test_ladowanie_ocenia_tylko_dzialajaca_brame_i_nie_daje_bledu(u):
+    """Pozycja 7: weryfikacja PID i odcisku bramy, pomijanie obcych katalogów bez config.yaml, maksymalnie uwaga."""
+    from jarvo import aktualizacja, nadzorca
+    pid = os.getpid()
+    odcisk = nadzorca._odcisk(pid)
+    assert odcisk
+    u.stan.mkdir(parents=True, exist_ok=True)
+    # żywy nadzorca, ale brama z nieaktualnym odciskiem nie działa
+    (u.stan / "nadzorca.json").write_text(json.dumps({
+        "nadzorca": {"pid": pid, "odcisk": odcisk, "stan": "dziala"},
+        "uslugi": {"brama": {"stan": "dziala", "pid": pid, "odcisk": "inny-odcisk",
+                             "od": "2026-12-12T03:17:00+00:00"}},
+    }), encoding="utf-8")
+    assert zc.start_bramy(u) is None
+    assert zc.sprawdzenie_ladowania(u)["stan"] == "ok"
+    # żywa brama (ten sam PID i odcisk)
+    (u.stan / "nadzorca.json").write_text(json.dumps({
+        "nadzorca": {"pid": pid, "odcisk": odcisk, "stan": "dziala"},
+        "uslugi": {"brama": {"stan": "dziala", "pid": pid, "odcisk": odcisk,
+                             "od": "2026-12-12T03:17:00+00:00"}},
+    }), encoding="utf-8")
+    assert zc.start_bramy(u) is not None
+    # katalog po usuniętym profilu (bez config.yaml) i jarvo-lekki nie wchodzą do oceny
+    _log_bledow(u.dane / "profiles" / "po-usunieciu", [
+        "2026-12-12 03:17:28,925 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-komputer': timeout"])
+    _profil(u.dane / "profiles" / "jarvo-lekki", wlaczona=False, jest=False)
+    _log_bledow(u.dane / "profiles" / "jarvo-lekki", [
+        "2026-12-12 03:17:28,925 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-zgody': timeout"])
+    start = time.mktime(time.strptime("2026-12-12 03:17:00", "%Y-%m-%d %H:%M:%S"))
+    assert zc.niezaladowane(u, start) == []
+    # błąd w logu aktywnego profilu (może pochodzić z innego wywołania Hermesa): tylko uwaga, nie cofa aktualizacji
+    _log_bledow(u.dane / "profiles" / "jarvo", [
+        "2026-12-12 03:17:28,925 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-komputer': timeout"])
+    w = zc.sprawdzenie_ladowania(u, start=start)
+    assert w["stan"] == "uwaga" and "jarvo: jarvo-komputer" in w["opis"]
+    przed = {"wyniki": [{"nazwa": zc.LADOWANIE, "stan": "ok"}]}
+    po = {"wyniki": [w]}
+    assert aktualizacja.regresje(przed, po) == ([], [])

@@ -68,24 +68,39 @@ def _python_hermesa(u: Uklad) -> Path | None:
     return p if p and p.is_file() else None
 
 
-def start_bramy(u: Uklad) -> float | None:
-    """Kiedy wystartowała działająca brama (epoka, z `<stan>/nadzorca.json`); None, gdy brama nie działa."""
+def dzialajaca_brama(u: Uklad) -> tuple[int, float] | None:
+    """(pid, start_epoka) działającej bramy z `<stan>/nadzorca.json` po weryfikacji procesu; None, gdy nie działa."""
     stan = nadzorca.stan_z_pliku(u)
     brama = (stan.get("uslugi") or {}).get("brama") or {}
-    if not stan.get("dziala") or brama.get("stan") != "dziala" or not brama.get("od"):
+    pid, odcisk = brama.get("pid"), brama.get("odcisk")
+    if (not stan.get("dziala") or brama.get("stan") != "dziala" or not brama.get("od")
+            or not isinstance(pid, int) or pid <= 0 or not isinstance(odcisk, str) or not odcisk
+            or nadzorca._odcisk(pid) != odcisk):
         return None
     try:
-        return dt.datetime.fromisoformat(str(brama["od"])).timestamp()
+        return pid, dt.datetime.fromisoformat(str(brama["od"])).timestamp()
     except ValueError:
         return None
 
 
+def start_bramy(u: Uklad) -> float | None:
+    """Kiedy wystartowała działająca brama (epoka, z `<stan>/nadzorca.json`); None, gdy brama nie działa."""
+    info = dzialajaca_brama(u)
+    return info[1] if info else None
+
+
+def _domy_bramy(u: Uklad) -> list[tuple[str, Path]]:
+    """Host i aktywne profile bramy (z `config.yaml`, bez profilu trybu lekkiego)."""
+    return [("host", u.dane)] + sorted(
+        (p.name, p) for p in (u.dane / "profiles").glob("*")
+        if p.is_dir() and p.name != lekki_profil.PROFIL and (p / "config.yaml").is_file())
+
+
 def niezaladowane(u: Uklad, start: float) -> list[tuple[str, str]]:
-    """(profil, wtyczka), których działająca brama nie załadowała od swojego startu: `Failed to load plugin` w
-    `logs/errors.log` hosta i profili, wpisy od `start` (epoka)."""
-    domy = [("host", u.dane)] + sorted((p.name, p) for p in (u.dane / "profiles").glob("*") if p.is_dir())
+    """(profil, wtyczka), których ładowanie nie powiodło się w `logs/errors.log` hosta i aktywnych profili
+    od `start` (epoka)."""
     wynik = []
-    for imie, dom in domy:
+    for imie, dom in _domy_bramy(u):
         log = dom / "logs" / "errors.log"
         try:
             with log.open("rb") as f:
@@ -103,18 +118,25 @@ def niezaladowane(u: Uklad, start: float) -> list[tuple[str, str]]:
     return wynik
 
 
-def sprawdzenie_ladowania(u: Uklad, *, start: float | None = ...) -> dict:
-    """Jeden wiersz doctora: działająca brama załadowała każdą wtyczkę (bez wtyczki zgód agent pracuje bez strażników,
-    bez wtyczki Komputera nie ma narzędzia Komputera, a Hermes nie mówi o tym w rozmowie)."""
-    start = start_bramy(u) if start is ... else start
+def sprawdzenie_ladowania(u: Uklad, *, start: float | None = ..., pid: int | None = None) -> dict:
+    """Jeden wiersz doctora: błędy ładowania wtyczek Jarva od startu działającej bramy.
+    Zwraca najwyżej `uwaga` (nigdy `blad`), bo `errors.log` jest wspólny z innymi wywołaniami Hermesa."""
+    if start is ...:
+        info = dzialajaca_brama(u)
+        if info is None:
+            return {"nazwa": LADOWANIE, "stan": "ok", "opis": "brama nie działa, sprawdzę po jej starcie", "rada": ""}
+        pid, start = info
     if start is None:
         return {"nazwa": LADOWANIE, "stan": "ok", "opis": "brama nie działa, sprawdzę po jej starcie", "rada": ""}
     braki = niezaladowane(u, start)
+    et = f" (PID {pid})" if pid is not None else ""
     if braki:
-        return {"nazwa": LADOWANIE, "stan": "blad",
-                "opis": "brama pracuje bez wtyczek: " + ", ".join(f"{p}: {w}" for p, w in braki),
+        return {"nazwa": LADOWANIE, "stan": "uwaga",
+                "opis": f"od startu bramy{et} w logach są błędy ładowania wtyczek (mogą też pochodzić z innego "
+                        f"wywołania Hermesa): " + ", ".join(f"{p}: {w}" for p, w in braki),
                 "rada": "jarvo serwis --restart brama"}
-    return {"nazwa": LADOWANIE, "stan": "ok", "opis": "brama załadowała każdą wtyczkę od swojego startu", "rada": ""}
+    return {"nazwa": LADOWANIE, "stan": "ok", "opis": f"brama{et} załadowała każdą wtyczkę od swojego startu",
+            "rada": ""}
 
 
 def profile(u: Uklad, uruchom: Callable | None = None) -> list[dict] | str:
