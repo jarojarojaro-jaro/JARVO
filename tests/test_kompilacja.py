@@ -701,3 +701,71 @@ def test_dlugi_szkic_spoza_lustra_idzie_jednym_wywolaniem(sk):
 
     k.Kompilacja(sk, model).uruchom()
     assert len(prompty) == 1 and "OGON_POZA_LIMITEM" not in prompty[0]
+
+
+def test_wyscig_lustra_pamieci_z_kompilacja_nie_gubi_swiezych_wpisow(sk, tmp_path):
+    """Wpis dopisany przez lustro pamięci w trakcie wywołania modelu nie ginie ani przy przeniesieniu do zrobione/,
+    ani przy błędzie modelu (_oznacz_probe), a kompilacja nie trzyma blokady lustra podczas wywołania modelu."""
+    profil = tmp_path / "profiles" / "jarvo"
+    (profil / "memories").mkdir(parents=True)
+    mem = profil / "memories" / "MEMORY.md"
+    mem.write_text("Fakt A przed kompilacją", encoding="utf-8")
+    assert w.synchronizuj_pamiec(sk, profil, "jarvo")["wpisow"] == 1
+
+    # 1. Sukces modelu: w trakcie wywołania modelu lustro dopisuje Fakt B
+    dopisano_b = {"tak": False}
+
+    def model_sukces(system, user):
+        if not dopisano_b["tak"] and "add memory: Fakt A przed kompilacją" in user:
+            dopisano_b["tak"] = True
+            mem.write_text("Fakt A przed kompilacją\n§\nFakt B w trakcie kompilacji", encoding="utf-8")
+            r_sync = w.synchronizuj_pamiec(sk, profil, "jarvo")
+            assert not r_sync.get("zajete") and r_sync["wpisow"] == 1
+        if "add memory: Fakt A przed kompilacją" in user:
+            return json.dumps({"wyniki": [{"decyzja": "nowa", "sciezka": "pojecia/serwer alfa",
+                                           "typ": "fakt", "tytul": "Serwer Alfa",
+                                           "streszczenie": "Serwer Alfa działa na porcie 8080.",
+                                           "tresc": "Konfiguracja serwera Alfa przed kompilacją.", "tagi": [], "linki": [], "wazne_do": None, "powod": "a"}]})
+        if "add memory: Fakt B w trakcie kompilacji" in user:
+            return json.dumps({"wyniki": [{"decyzja": "nowa", "sciezka": "pojecia/baza beta",
+                                           "typ": "fakt", "tytul": "Baza Beta",
+                                           "streszczenie": "Baza Beta działa w klastrze.",
+                                           "tresc": "Konfiguracja bazy Beta dopisana w trakcie kompilacji.", "tagi": [], "linki": [], "wazne_do": None, "powod": "b"}]})
+        return json.dumps({"wyniki": [{"decyzja": "odrzuc", "powod": "inne"}]})
+
+    r1 = k.Kompilacja(sk, model_sukces).uruchom()
+    assert "pojecia/serwer alfa" in r1["notatki"]
+    szkic_lustra = sk.root / "skrzynka" / "pamiec-jarvo.md"
+    assert szkic_lustra.exists() and "Fakt B w trakcie kompilacji" in szkic_lustra.read_text(encoding="utf-8")
+
+    r2 = k.Kompilacja(sk, model_sukces).uruchom()
+    assert "pojecia/baza beta" in r2["notatki"]
+
+    # 2. Błąd modelu (_oznacz_probe): w trakcie wywołania modelu lustro dopisuje Fakt C
+    mem.write_text("Fakt A przed kompilacją\n§\nFakt B w trakcie kompilacji\n§\nFakt X do ponowienia", encoding="utf-8")
+    assert w.synchronizuj_pamiec(sk, profil, "jarvo")["wpisow"] == 1
+    dopisano_c = {"tak": False}
+
+    def model_blad(system, user):
+        if not dopisano_c["tak"] and "Fakt X do ponowienia" in user:
+            dopisano_c["tak"] = True
+            mem.write_text("Fakt A przed kompilacją\n§\nFakt B w trakcie kompilacji\n§\nFakt X do ponowienia\n§\n"
+                           "Fakt C podczas bledu modelu", encoding="utf-8")
+            r_sync = w.synchronizuj_pamiec(sk, profil, "jarvo")
+            assert not r_sync.get("zajete") and r_sync["wpisow"] == 1
+        return "to nie jest poprawny json"
+
+    r3 = k.Kompilacja(sk, model_blad).uruchom()
+    assert r3["bledy"] == 1
+    assert szkic_lustra.exists() and "Fakt C podczas bledu modelu" in szkic_lustra.read_text(encoding="utf-8")
+
+    widziane = []
+
+    def model_zbieraj(system, user):
+        widziane.append(user)
+        return json.dumps({"wyniki": [{"decyzja": "odrzuc", "powod": "sprawdzone"}]})
+
+    k.Kompilacja(sk, model_zbieraj).uruchom()
+    polaczone = "\n".join(widziane)
+    assert "Fakt X do ponowienia" in polaczone and "Fakt C podczas bledu modelu" in polaczone
+

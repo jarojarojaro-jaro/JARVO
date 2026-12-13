@@ -776,6 +776,18 @@ class Kompilacja:
         self._dotkniete += 1
         return f"sprzeczność w [[{cel}]] ({powod})"
 
+    def _przejmij_szkic_pamieci(self, p: Path) -> Optional[Path]:
+        """Pod krótką blokadą lustra przenosi żywy szkic `pamiec-*` do osobnego pliku roboczego przed odczytem i
+        wywołaniem modelu, żeby kolejne wpisy z synchronizuj_pamiec trafiały do świeżego szkicu i nie ginęły."""
+        with self.lib.zamek_pliku(self.sk.stan / self.lib.ZAMEK_PAMIECI) as wzieta:
+            if not wzieta or not p.is_file():
+                return None
+            cel = p.with_name(f"{p.stem}.kompilacja-{time.time_ns()}-{os.getpid()}.md")
+            while cel.exists():
+                cel = p.with_name(f"{p.stem}.kompilacja-{time.time_ns()}-{os.getpid()}.md")
+            self.lib.zamien_plik(p, cel)
+            return cel
+
     def _wczytaj_szkic(self, p: Path) -> dict:
         fm, body = self.lib.podziel(p.read_text(encoding="utf-8", errors="replace"))
         tresc = re.sub(r"^# .*\n", "", body, count=1).strip()
@@ -850,6 +862,11 @@ class Kompilacja:
                     if self._dotkniete >= self.limit_notatek:
                         self.raport["pominiete"] += 1
                         continue
+                    if not self.na_sucho and p.name.startswith("pamiec-") and ".kompilacja-" not in p.name:
+                        p = self._przejmij_szkic_pamieci(p)
+                        if p is None:
+                            self.raport["pominiete"] += 1
+                            continue
                     try:
                         szkic = self._wczytaj_szkic(p)
                     except Exception as e:          # zepsuty plik szkicu nie zatrzymuje kolejki
