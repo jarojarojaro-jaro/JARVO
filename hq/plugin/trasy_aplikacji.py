@@ -18,8 +18,8 @@
 - `GET /app/klucz`: dostawcy do karty „Mózg” `{dostawcy: [{id, nazwa, rejestracja}], przedrostki: [[przedrostek, id]]}`
   z rejestru Hermesa (mozg.katalog, tylko dostawcy z modelem dla floty); `GET /app/mozg/narzedzia`: `{narzedzia: [{id,
   nazwa, opis, polecenie}], sprawdzam}`, programy z subskrypcją, których Hermes używa jako modelu (mozg.narzedzia po
-  udanej sesji próbnej). Próby idą w tle przy starcie panelu, co 5 min i po `POST /app/mozg/cli`; trasa oddaje ostatni
-  wynik od ręki, `sprawdzam: true` = pierwszej próby jeszcze nie ma.
+  udanej sesji próbnej). Próby idą w tle po kolei dopiero na żądanie (`GET /app/mozg/narzedzia`, z pamięcią na 5 min)
+  i po `POST /app/mozg/cli`; trasa oddaje ostatni wynik od ręki, `sprawdzam: true` = pierwszej próby jeszcze nie ma.
 - `POST /app/klucz` `{klucz, dostawca?}`: mózg z karty „Mózg” pierwszego spotkania (mozg.py): dostawca wybrany z listy
   albo zgadnięty po przedrostku, sprawdzenie u dostawcy, zapis do głównego `.env`, rozdanie agentom, przełączenie floty
   na zestaw dostawcy; odpowiedź `{dostawca, nazwa, gotowosc}`. Błędy: 422 `nieznany_klucz` / `nieznany_dostawca` /
@@ -55,6 +55,7 @@ import asyncio
 import os
 import re
 import threading
+import time
 from typing import Any, Callable, Literal
 
 from fastapi import Request
@@ -368,29 +369,49 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         _w, got = await asyncio.to_thread(gotowosc.calosc)
         return {"dostawca": wynik["dostawca"], "nazwa": wynik["nazwa"], "gotowosc": got}
 
-    # programy z subskrypcją: próby w tle (start panelu, potem co NARZEDZIA_S i po każdym POST /app/mozg/cli), bo każda
-    # startuje program; trasa oddaje ostatni wynik od ręki, `sprawdzam` = pierwszej próby jeszcze nie ma
-    narzedzia_stan: dict = {"lista": [], "gotowe": False}
-    budzik = threading.Event()
+    # programy z subskrypcją: próby w tle po kolei dopiero na żądanie (GET /app/mozg/narzedzia z pamięcią na
+    # NARZEDZIA_S i po POST /app/mozg/cli), bez uruchamiania procesów ACP przy starcie panelu; trasa oddaje ostatni
+    # wynik od ręki, `sprawdzam` = pierwszej próby jeszcze nie ma
+    narzedzia_zamek = threading.Lock()
+    narzedzia_stan: dict = {"lista": [], "gotowe": False, "at": 0.0, "trwa": False, "ponow": False}
 
-    def _sprawdz_narzedzia() -> None:
-        from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+    def _sprawdz_narzedzia() -> list[dict]:
         kandydaci = m.mozg.narzedzia()
-        with ThreadPoolExecutor(max_workers=max(1, len(kandydaci))) as pula:   # próby razem: każdy program startuje
-            wyniki = list(pula.map(lambda n: m.mozg.sprawdz_cli(n["id"], log=log), kandydaci))
-        narzedzia_stan.update(lista=[n for n, w in zip(kandydaci, wyniki) if w is not None], gotowe=True)
+        wyniki = [m.mozg.sprawdz_cli(n["id"], log=log) for n in kandydaci]
+        return [n for n, w in zip(kandydaci, wyniki) if w is not None]
 
     def _proby_w_tle() -> None:
         while True:
-            budzik.clear()
             try:
-                _sprawdz_narzedzia()
-            except Exception as e:                    # zły rejestr nie zatrzymuje pętli
+                lista = _sprawdz_narzedzia()
+            except Exception as e:                    # zły rejestr nie blokuje kolejnych prób
                 log(f"jarvo-hq: mózg: próby narzędzi: {type(e).__name__}")
+                lista = None
+            teraz = time.monotonic()
+            with narzedzia_zamek:
+                if lista is not None:
+                    narzedzia_stan["lista"] = lista
                 narzedzia_stan["gotowe"] = True
-            budzik.wait(NARZEDZIA_S)
+                narzedzia_stan["at"] = teraz
+                if narzedzia_stan["ponow"]:
+                    narzedzia_stan["ponow"] = False
+                    continue
+                narzedzia_stan["trwa"] = False
+                return
 
-    if mozg is not None:
+    def _uruchom_proby_narzedzi(*, wymus: bool = False) -> None:
+        if mozg is None:
+            return
+        teraz = time.monotonic()
+        with narzedzia_zamek:
+            if not wymus and narzedzia_stan["gotowe"] and teraz - narzedzia_stan["at"] < NARZEDZIA_S:
+                return
+            if narzedzia_stan["trwa"]:
+                if wymus:
+                    narzedzia_stan["ponow"] = True
+                return
+            narzedzia_stan["trwa"] = True
+            narzedzia_stan["ponow"] = False
         threading.Thread(target=_proby_w_tle, name="jarvo-mozg-narzedzia", daemon=True).start()
 
     @trasa("GET", "/app/klucz")
@@ -410,10 +431,12 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
     @trasa("GET", "/app/mozg/narzedzia")
     @obsluga
     async def mozg_narzedzia(request: Request):
-        """Programy z subskrypcją, których Hermes naprawdę używa jako modelu (ostatnia próba w tle, od ręki)."""
+        """Programy z subskrypcją, których Hermes naprawdę używa jako modelu (próba w tle na żądanie, odpowiedź od ręki)."""
         tylko_ta_strona(request)
         _mozg()
-        return {"narzedzia": list(narzedzia_stan["lista"]), "sprawdzam": not narzedzia_stan["gotowe"]}
+        _uruchom_proby_narzedzi()
+        with narzedzia_zamek:
+            return {"narzedzia": list(narzedzia_stan["lista"]), "sprawdzam": not narzedzia_stan["gotowe"]}
 
     @trasa("POST", "/app/klucz")
     @obsluga
@@ -449,7 +472,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
                     log(f"jarvo-hq: mózg: cli {body.dostawca[:40]}: {e.kod}")
                     raise _blad_mozgu(e.kod, nazwa) from None
         finally:
-            budzik.set()                              # stan programu mógł się zmienić: lista na nowo w tle
+            _uruchom_proby_narzedzi(wymus=True)       # stan programu mógł się zmienić: lista na nowo w tle
         return await _po_podlaczeniu(wynik)
 
     @trasa("POST", "/app/mozg/chatgpt")

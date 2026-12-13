@@ -958,3 +958,82 @@ def test_lokalne_domyslny_odswieza_gotowosc_i_wlacza_rutyny(swiat):
     w2 = r2.json()["instalacja"]["wynik"]
     assert w2["gotowosc"]["model"]["polaczony"] is True and w2["gotowosc"]["rutyny"] is True
     assert swiat.po_mozgu == 2
+
+
+def test_start_panelu_nie_uruchamia_prob_narzedzi_cli(swiat):
+    """Start panelu (trasy_aplikacji.dolacz) nie uruchamia procesów ACP (omp acp, agy acp) w tle.
+    Próby ruszają dopiero po pierwszym zapytaniu GET /app/mozg/narzedzia, idą po kolei zamiast naraz
+    i wynik zostaje w pamięci przez NARZEDZIA_S."""
+    import threading
+
+    wywolania: list[str] = []
+    aktywne = 0
+    maks_naraz = 0
+    zamek = threading.Lock()
+    gotowe = threading.Event()
+
+    def sprawdz_cli(pid, log=None):
+        nonlocal aktywne, maks_naraz
+        with zamek:
+            aktywne += 1
+            maks_naraz = max(maks_naraz, aktywne)
+            wywolania.append(pid)
+        time.sleep(0.05)
+        with zamek:
+            aktywne -= 1
+            if len(wywolania) >= 2:
+                gotowe.set()
+        return [pid]
+
+    mozg_mod = SimpleNamespace(
+        katalog=lambda: (),
+        zestaw_dla=lambda *_a, **_k: None,
+        PRZEDROSTKI=(),
+        CHATGPT="openai-codex",
+        BladMozgu=MZ.BladMozgu,
+        narzedzia=lambda: [
+            {"id": "agy-acp", "nazwa": "Antigravity (agy)", "opis": "", "polecenie": "agy"},
+            {"id": "omp-acp", "nazwa": "omp", "opis": "", "polecenie": "omp"},
+        ],
+        sprawdz_cli=sprawdz_cli,
+    )
+    m_kopia = SimpleNamespace(**{k: getattr(swiat.m, k) for k in dir(swiat.m) if not k.startswith("_")})
+    m_kopia.mozg = mozg_mod
+    mozg_cfg = {
+        "home": swiat.home,
+        "flota": lambda: {"agents": [], "modele": {"zestawy": {}}},
+        "stan": swiat.home / "jarvo" / "state" / "dostawca-modeli.json",
+        "build_json": None,
+        "status": lambda *_: None,
+    }
+    router = APIRouter(route_class=T.M.ochrona.Trasa)
+    TA.dolacz(router, m=m_kopia, trasy=T.trasy, silnik=lambda: swiat.sil, agenci=swiat.agenci,
+              gotowosc=swiat.got, nawyki=swiat.nawyki, stan_aktualizacji=lambda: {}, hello=lambda: {},
+              mozg=mozg_cfg, log=swiat.logi.append)
+    app = FastAPI()
+    app.include_router(router, prefix=P)
+    klient = TestClient(app, headers={"X-Jarvo-Request": "1"})
+
+    # Po samym starcie panelu nie rusza żadna próba ACP.
+    time.sleep(0.15)
+    assert wywolania == [], f"próby ACP ruszyły przy starcie panelu bez żądania: {wywolania}"
+
+    # Pierwsze otwarcie karty Mózg (GET /app/mozg/narzedzia) dopiero uruchamia próby w tle, po kolei.
+    r = klient.get(f"{P}/app/mozg/narzedzia")
+    assert r.status_code == 200 and r.json()["sprawdzam"] is True
+    assert gotowe.wait(5.0), "próby narzędzi nie skończyły się po GET /app/mozg/narzedzia"
+
+    koniec = time.monotonic() + 3.0
+    dane = klient.get(f"{P}/app/mozg/narzedzia").json()
+    while dane["sprawdzam"] and time.monotonic() < koniec:
+        time.sleep(0.02)
+        dane = klient.get(f"{P}/app/mozg/narzedzia").json()
+    assert dane["sprawdzam"] is False
+    assert [n["id"] for n in dane["narzedzia"]] == ["agy-acp", "omp-acp"]
+    assert maks_naraz == 1, f"próby ACP ruszyły równolegle ({maks_naraz} naraz) zamiast po kolei"
+
+    # Kolejne otwarcie w oknie NARZEDZIA_S oddaje wynik z pamięci bez nowych prób.
+    klient.get(f"{P}/app/mozg/narzedzia")
+    time.sleep(0.08)
+    assert len(wywolania) == 2
+
