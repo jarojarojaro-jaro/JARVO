@@ -934,9 +934,10 @@ PRZEGLADARKA_PLUGIN = "jarvo-przegladarka"   # wyniki browser_* i browser_vault_
 DOSTAWCY_PLUGIN = "jarvo-dostawcy"     # dostawcy modeli agy-acp, omp-acp (dostawcy/plugin): host i każdy profil
 STYL_PLUGIN = "jarvo-styl"             # styl odpowiedzi profilu trybu lekkiego (styl/plugin + wiedza/plugin/styl.py)
 TOOLSET_PULPIT = "pulpit"
-# czas zadania jarvo_wiedza (s): kompilacja jednego szkicu na deepseek-v4.1-flash trwa ok. 20–25 s, wyciąg z długiej
-# rozmowy dłużej; domyślne 30 s Hermesa po przekroczeniu wyłącza dostawcę na 10 min (pomiar 2026-11-07)
-CZAS_ZADANIA_WIEDZY = 180
+# czas zadania jarvo_wiedza (s): szkic faktu na deepseek-v4.1-flash to ok. 20–25 s (pomiar 2026-11-07), a szkic rozmowy
+# z czterema notatkami 229 s, w tym 9842 tokeny rozumowania (pomiar 2026-12-13); przekroczenie wyłącza dostawcę
+# w Hermesie na 10 min i kończy przebieg
+CZAS_ZADANIA_WIEDZY = 600
 
 
 def glos_floty() -> dict | None:

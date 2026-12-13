@@ -169,6 +169,7 @@ class Kompilacja:
                                        "notatki": [], "pominiete": 0, "zablokowana": False, "git": False, "na_sucho": self.na_sucho}
         self._dotkniete = 0
         self._awaria = ""                       # błąd wywołania modelu w tym przebiegu: koniec przebiegu, reszta czeka
+        self._czasy: List[float] = []           # czasy wywołań modelu w tym przebiegu (s), także nieudanych
         self.wektory = None                     # KlientWektorow przy przebiegu (kandydaci po znaczeniu) albo None
         self._agenci = self._wczytaj_agentow()
 
@@ -313,10 +314,16 @@ class Kompilacja:
         w wątku równoległego przebiegu. Awaria = błąd wywołania (czas, dostawca, sieć); zła odpowiedź to tylko opis."""
         user = self.prompt(szkic, kandydaci)
         for proba in range(2):
+            start = time.monotonic()
             try:
                 odp = self.model(SYSTEM, user if proba == 0 else user + "\n\nOdpowiedz wyłącznie poprawnym JSON według schematu.")
             except Exception as e:
-                return None, f"{szkic['plik']}: model: {e}", (f"{type(e).__name__}: {e}" if str(e) else type(e).__name__)[:200]
+                trwalo = time.monotonic() - start
+                self._czasy.append(trwalo)          # list.append jest bezpieczne między wątkami fali
+                # czas przy błędzie: „Request timed out” po 180 s to za niski limit zadania, a po 2 s awaria dostawcy
+                return None, f"{szkic['plik']}: model: {e}", \
+                    f"{(f'{type(e).__name__}: {e}' if str(e) else type(e).__name__)[:200]} po {trwalo:.0f} s"
+            self._czasy.append(time.monotonic() - start)
             d = _json_z_odpowiedzi(odp or "")
             if d is not None:
                 return [w for w in d["wyniki"] if isinstance(w, dict)][:4], "", ""
@@ -905,7 +912,8 @@ class Kompilacja:
         lib, r = self.lib, self.raport
         self.sk.dopisz_log("kompilacja", f"szkice: {ile} · nowe: {r['nowe']} · aktualizacje: {r['aktualizacje']} · "
                                          f"sprzeczne: {r['sprzeczne']} · odrzucone: {r['odrzucone']} · błędy: {r['bledy']}" +
-                                         (f" · pominięte (limit): {r['pominiete']}" if r["pominiete"] else "") + "\n" +
+                                         (f" · pominięte (limit): {r['pominiete']}" if r["pominiete"] else "") +
+                                         (f" · model najdłużej: {max(self._czasy):.0f} s" if self._czasy else "") + "\n" +
                                          "\n".join(f"- {w}" for w in wpisy))
         r["git"] = self.sk.punkt_zapisu(f"kompilacja: {r['nowe']} nowych, {r['aktualizacje']} aktualizacji, {r['sprzeczne']} sprzecznych")
         cel = self.sk.stan / "wiedza-kompilacja.json"

@@ -4,6 +4,7 @@ LOG, punkt zapisu git, na sucho, kolejność szkiców (mtime, potem nazwa)."""
 import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -278,10 +279,13 @@ def test_blad_wywolania_modelu_przerywa_przebieg_a_zly_json_nie(sk):
         raise TimeoutError("request timed out after 30.0s")
     r = k.Kompilacja(sk, padniety).uruchom()
     assert len(wolania) == 1 and r["bledy"] == 1 and r["pominiete"] == 2 and "TimeoutError" in r["przerwana"]
+    # czas wywołania przy błędzie i w nagłówku przebiegu: po nim widać, czy padł limit zadania, czy dostawca
+    assert re.search(r"request timed out after 30\.0s po \d+ s", r["przerwana"])
     fm = [w.podziel((sk.root / f"{rel}.md").read_text(encoding="utf-8"))[0] for rel in rels]
     assert [x.get("proby") for x in fm] == [None, None, None]                    # awaria wywołania to nie zła odpowiedź
     assert [None if x.get("awarie") is None else int(x["awarie"]) for x in fm] == [1, None, None]
     assert "przebieg przerwany po błędzie wywołania modelu" in (sk.root / "LOG.md").read_text(encoding="utf-8")
+    assert re.search(r"błędy: 1 · pominięte \(limit\): 2 · model najdłużej: \d+ s\n", (sk.root / "LOG.md").read_text(encoding="utf-8"))
     odp = {"wyniki": [{"decyzja": "nowa", "sciezka": "pojecia/fakt 2", "typ": "fakt", "tytul": "Fakt 2", "streszczenie": "s",
                        "tresc": "t", "tagi": [], "linki": [], "wazne_do": None, "powod": "p"}]}
     r = k.Kompilacja(sk, model_z(["bez json", "nadal bez", odp]), limit_szkicow=2).uruchom()
