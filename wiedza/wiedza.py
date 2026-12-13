@@ -2191,14 +2191,15 @@ def _zwolnij_zamek_pliku(f) -> None:
     # POSIX: zamknięcie pliku zwalnia flock
 
 
-def _czekaj_na_zamek(f, czekaj_s: float) -> bool:
-    """Blokada systemu na otwartym pliku z czekaniem do `czekaj_s`; system plików bez blokad = jak wzięta."""
+def _czekaj_na_zamek(f, czekaj_s: float, *, wymagaj: bool = False) -> bool:
+    """Blokada systemu na otwartym pliku z czekaniem do `czekaj_s`. Z `wymagaj=True` wymaga jednoznacznego
+    `True` (błąd blokowania to brak blokady); bez niego system plików bez blokad działa jak wzięta."""
     koniec = time.monotonic() + czekaj_s
     wynik = _sprobuj_zamek(f)
     while wynik is False and time.monotonic() < koniec:
         time.sleep(0.05)
         wynik = _sprobuj_zamek(f)
-    return wynik is not False
+    return (wynik is True) if wymagaj else (wynik is not False)
 
 
 @contextlib.contextmanager
@@ -2216,10 +2217,10 @@ def zamek_pliku(p: Path, czekaj_s: float = 5.0):
 
 
 @contextlib.contextmanager
-def zamek_pamieci(plik: Path, czekaj_s: float = 10.0):
+def zamek_pamieci(plik: Path, czekaj_s: float = 10.0, *, wymagaj: bool = False):
     """Ta sama blokada co narzędzie memory Hermesa (MemoryStore._file_lock): osobny plik `<plik>.lock` (O_NOFOLLOW,
     0600), flock LOCK_EX na POSIX, msvcrt na pierwszym bajcie na Windows; Hermes czeka bez końca, tu najwyżej
-    `czekaj_s`, potem BladPamieci `zajeta` (503)."""
+    `czekaj_s`, potem BladPamieci `zajeta` (503). Z `wymagaj=True` błąd blokowania (`None`) też daje `zajeta`."""
     plik.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(plik.with_name(plik.name + ".lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
@@ -2230,7 +2231,7 @@ def zamek_pamieci(plik: Path, czekaj_s: float = 10.0):
         os.close(fd)
         raise
     with f:
-        if not _czekaj_na_zamek(f, czekaj_s):
+        if not _czekaj_na_zamek(f, czekaj_s, wymagaj=wymagaj):
             raise BladPamieci("zajeta", f"{plik.name} zapisuje teraz Jarvo; spróbuj za chwilę", 503)
         try:
             yield
@@ -2434,7 +2435,7 @@ def _odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> tuple
     plik, znane = plik_pamieci(profil, cel), set(w_skarbcu)
     pelna, po = progi_pamieci(limity_pamieci(profil)[cel])
     try:
-        with zamek_pamieci(plik, czekaj_s=2.0):
+        with zamek_pamieci(plik, czekaj_s=2.0, wymagaj=True):
             wpisy = czytaj_pamiec(plik)["wpisy"]
             if len(SEPARATOR_PAMIECI.join(wpisy)) <= pelna:
                 return [], None

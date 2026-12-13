@@ -230,12 +230,12 @@ def test_wyscig_hermesa_przy_odchudzaniu_nie_gubi_wpisow(dane, monkeypatch):
     dopisano_d = False
 
     @contextlib.contextmanager
-    def zamek_z_zapisem_d(sciezka, czekaj_s=10.0):
+    def zamek_z_zapisem_d(sciezka, czekaj_s=10.0, **kw):
         nonlocal dopisano_d
         if not dopisano_d and sciezka == plik:
             dopisano_d = True
             plik.write_text(plik.read_text(encoding="utf-8") + "\n§\nWpis D przed blokadą", encoding="utf-8")
-        with oryg_zamek(sciezka, czekaj_s):
+        with oryg_zamek(sciezka, czekaj_s, **kw):
             yield
 
     monkeypatch.setattr(w, "zamek_pamieci", zamek_z_zapisem_d)
@@ -250,9 +250,9 @@ def test_wyscig_hermesa_przy_odchudzaniu_nie_gubi_wpisow(dane, monkeypatch):
     dopisano_e = False
 
     @contextlib.contextmanager
-    def zamek_z_zapisem_e(sciezka, czekaj_s=10.0):
+    def zamek_z_zapisem_e(sciezka, czekaj_s=10.0, **kw):
         nonlocal dopisano_e
-        with oryg_zamek(sciezka, czekaj_s):
+        with oryg_zamek(sciezka, czekaj_s, **kw):
             yield
         if not dopisano_e and sciezka == plik:
             dopisano_e = True
@@ -284,6 +284,28 @@ def test_odchudzanie_zachowuje_pelne_wpisy_w_szkicu_i_archiwum(dane):
     archiwum = (profil / w.ARCHIWUM_PAMIECI).read_text(encoding="utf-8")
     assert "KONIEC_WPISU_0" in archiwum
     assert "Wpis długi 0:\n  Linia druga\n    wcięta\n" in archiwum                # archiwum bez spłaszczania linii
+
+
+def test_odchudzanie_odmawia_gdy_blad_blokady_daje_none(dane, monkeypatch):
+    """Błąd systemowy blokowania (np. ENOLCK -> _sprobuj_zamek zwraca None) nie może uruchomić odchudzania."""
+    import errno
+    profil = dane["profil"]
+    wpisy = [f"Wpis blokady {i}: " + "x" * 40 for i in range(5)]
+    plik = profil / "memories" / "MEMORY.md"
+    tresc = "\n§\n".join(wpisy)
+    plik.write_text(tresc, encoding="utf-8")
+
+    if not w.WINDOWS:
+        import fcntl
+        def zepsuty_flock(*_a, **_kw):
+            raise OSError(errno.ENOLCK, "No locks available")
+        monkeypatch.setattr(fcntl, "flock", zepsuty_flock)
+    else:
+        monkeypatch.setattr(w, "_sprobuj_zamek", lambda _f: None)
+
+    assert w.odchudz_pamiec(profil, "memory", wpisy) == []
+    assert plik.read_text(encoding="utf-8") == tresc
+    assert not (profil / w.ARCHIWUM_PAMIECI).exists()
 
 
 def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):
