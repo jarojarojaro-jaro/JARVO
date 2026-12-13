@@ -182,7 +182,10 @@ allclose
 alpha_composite
 answer_challenge
 api_route
+append_message
+append_messages_batch
 arange
+archive_and_compact
 aread
 argmax
 argmin
@@ -228,6 +231,7 @@ ceil
 chdir
 check_all_command_guards
 chord_at
+clear_messages
 clock_gettime
 collect
 column_stack
@@ -247,6 +251,7 @@ crc32
 create_default_context
 create_function
 create_future
+create_session
 create_string_buffer
 create_subprocess_exec
 create_unicode_buffer
@@ -344,6 +349,7 @@ gaierror
 gammavariate
 getLogger
 getMessage
+get_active_message_watermark
 get_active_window
 get_all
 get_attribute
@@ -594,6 +600,7 @@ reload
 relpath
 removeprefix
 removesuffix
+reopen_session
 repeat
 request_tool_approval
 require_version
@@ -642,9 +649,12 @@ set_exception_handler
 set_handle_inheritable
 set_inheritable
 set_input_files
+set_latest_matching_message_display_kind
 set_library
+set_message_reaction
 set_result
 set_trace_callback
+set_user_message_content
 set_viewport_size
 setblocking
 setdefault
