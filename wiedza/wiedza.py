@@ -2461,20 +2461,21 @@ def _dopisz_szkic_pamieci(sk: "Skarbiec", agent: str, cel: str, wpisy: list[str]
     return rel
 
 
-def _odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> tuple[list[str], dict | None]:
-    """Wewnętrzne odchudzanie pod blokadą Hermesa: zwraca `(zdjete, stan_po)`, gdzie `stan_po` to wynik
-    `czytaj_pamiec` odczytany jeszcze pod blokadą po zapisie pliku. Brak jawnego limitu w config.yaml = bez zmian."""
+def _odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> tuple[list[str], dict | None, bool]:
+    """Wewnętrzne odchudzanie pod blokadą Hermesa: zwraca `(zdjete, stan_po, nieudane)`, gdzie `stan_po` to wynik
+    `czytaj_pamiec` odczytany jeszcze pod blokadą po zapisie pliku, a `nieudane=True` oznacza błąd blokady lub zapisu
+    wymagający ponowienia w kolejnej turze. Brak jawnego limitu w config.yaml = bez zmian."""
     limity = _limity_pamieci_z_configu(profil)
     limit = limity.get(cel) if limity else None
     if limit is None:
-        return [], None
+        return [], None, False
     plik, znane = plik_pamieci(profil, cel), set(w_skarbcu)
     pelna, po = progi_pamieci(limit)
     try:
         with zamek_pamieci(plik, czekaj_s=2.0, wymagaj=True):
             wpisy = czytaj_pamiec(plik)["wpisy"]
             if len(SEPARATOR_PAMIECI.join(wpisy)) <= pelna:
-                return [], None
+                return [], None, False
             zostaja, zdjete = list(wpisy), []
             for w in wpisy:
                 if len(SEPARATOR_PAMIECI.join(zostaja)) <= po or len(zostaja) <= 1:
@@ -2483,16 +2484,16 @@ def _odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> tuple
                     zostaja.remove(w)
                     zdjete.append(w)
             if not zdjete:
-                return [], None
+                return [], None, False
             with (Path(profil) / ARCHIWUM_PAMIECI).open("a", encoding="utf-8", newline="\n") as f:
                 for w in zdjete:
                     f.write(f"- {dzis()} · {cel}: {_formatuj_wpis_listy(w)}\n")
                 f.flush()
                 os.fsync(f.fileno())
             _zapisz_jak_hermes(plik, SEPARATOR_PAMIECI.join(zostaja))
-            return zdjete, czytaj_pamiec(plik)
+            return zdjete, czytaj_pamiec(plik), False
     except (ValueError, OSError):           # zajęta, nieczytelna albo bez zapisu: następna tura spróbuje znowu
-        return [], None
+        return [], None, True
 
 
 def odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> list[str]:
@@ -2546,8 +2547,10 @@ def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: s
             limit_cfg = limity_cfg.get(cel) if limity_cfg else None
             if limit_cfg is not None and p["uzyte"] > progi_pamieci(limit_cfg)[0]:
                 znane_przed = set(p["wpisy"])
-                zdjete, po = _odchudz_pamiec(profil, cel, p["wpisy"])       # po lustrze: każdy wpis jest już w skrzynce
-                if zdjete and po is not None:
+                zdjete, po, nieudane = _odchudz_pamiec(profil, cel, p["wpisy"])       # po lustrze: każdy wpis jest już w skrzynce
+                if nieudane:
+                    wynik["ponow"] = True
+                elif zdjete and po is not None:
                     dodatkowe = [w for w in po["wpisy"] if w not in znane_przed and not zawiera_sekret(w)]
                     if dodatkowe:
                         _dopisz_szkic_pamieci(sk, agent, cel, dodatkowe, marka)

@@ -1252,7 +1252,9 @@ class SkarbiecProvider(MemoryProvider):
             if not wymus and odcisk == self._odcisk_pamieci:
                 return
             wynik = lib.synchronizuj_pamiec(sk, self._home, self._agent, self._moja_marka())
-            if not wynik.get("zajete"):
+            if wynik.get("zajete") or wynik.get("ponow"):
+                self._odcisk_pamieci = None
+            else:
                 self._odcisk_pamieci = odcisk
         except Exception as e:
             logger.debug("jarvo-wiedza: lustro pamięci: %s", e)

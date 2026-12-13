@@ -340,6 +340,37 @@ def test_limity_pamieci_flow_yaml_i_niepewny_config(dane):
     assert plik.read_text(encoding="utf-8") == tresc
 
 
+def test_nieudane_odchudzanie_ponawiane_w_kolejnej_turze(dane, monkeypatch):
+    """Gdy odchudzanie nie zdobyło blokady, wtyczka nie zapamiętuje odcisku i ponawia w następnej turze."""
+    import contextlib
+    sk, profil = dane["sk"], dane["profil"]
+    plik = profil / "memories" / "MEMORY.md"
+    wpisy = [f"Wpis ponowienia {i}: " + "r" * 35 for i in range(5)]                 # 287 z 300 znaków
+    plik.write_text("\n§\n".join(wpisy), encoding="utf-8")
+
+    lib = pl._lib()
+    oryg_zamek = lib.zamek_pamieci
+    zajety = {"tak": True}
+
+    @contextlib.contextmanager
+    def zamek_raz_zajety(sciezka, czekaj_s=10.0, **kw):
+        if zajety["tak"] and sciezka == plik:
+            raise lib.BladPamieci("zajeta", "zajęta w teście", 503)
+        with oryg_zamek(sciezka, czekaj_s, **kw):
+            yield
+
+    monkeypatch.setattr(lib, "zamek_pamieci", zamek_raz_zajety)
+    p = pl.SkarbiecProvider()
+    p.initialize("sesja-ponow", hermes_home=str(profil), platform="api_server", agent_context="primary")
+    assert len(lib.czytaj_pamiec(plik)["wpisy"]) == 5                              # tura 1: blokada zajęta
+
+    # Blokada wolna, plik pamięci bez zmian na dysku: kolejna tura musi ponowić odchudzanie
+    zajety["tak"] = False
+    p.sync_turn("hej", "cześć", session_id="sesja-ponow")
+    assert len(lib.czytaj_pamiec(plik)["wpisy"]) == 3
+    assert (profil / lib.ARCHIWUM_PAMIECI).exists()
+
+
 def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):
     """Regresja 20.11: wpisy USER.md z 19 i 20.11 nie dotarły do skarbca, bo plik zmienił się poza narzędziem memory
     (przepisanie przy prompcie v2). Teraz decyduje treść pliku: zasiew, start sesji, tura wtyczki i zapis z Mózgu."""
