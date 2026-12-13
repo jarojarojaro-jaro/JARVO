@@ -371,6 +371,21 @@ def test_nieudane_odchudzanie_ponawiane_w_kolejnej_turze(dane, monkeypatch):
     assert (profil / lib.ARCHIWUM_PAMIECI).exists()
 
 
+def test_put_pamieci_zwraca_stan_po_odchudzaniu(dane):
+    """PUT pamięci z Mózgu po odchudzeniu w synchronizacji zwraca końcową wersję, listę wpisów i zapisuje ją w LOG."""
+    sk, d, profil = dane["sk"], dane["dane"], dane["profil"]
+    panel = pm.Panel(sk.root, sk.stan, repo=dane["tmp"] / "repo", dane=d)
+    g = panel.pamiec()
+    wpisy = [f"Wpis panelu {i}: " + "p" * 38 for i in range(5)]                    # 287 z 300 znaków -> zawór zdejmie 2
+    r = panel.zapisz_pamiec("memory", wpisy, g["memory"]["wersja"])
+    na_dysku = w.stan_pamieci(profil, "memory")
+    assert r["wpisy"] == wpisy[2:] and r["wersja"] == na_dysku["wersja"] and r["uzyte"] == na_dysku["uzyte"]
+    assert "wpisów 2 → 3" in (sk.root / "LOG.md").read_text(encoding="utf-8")
+    # kolejny PUT z otrzymaną wersją przechodzi bez fałszywego 409
+    r2 = panel.zapisz_pamiec("memory", [*r["wpisy"], "Nowy krótki"], r["wersja"])
+    assert len(r2["wpisy"]) == 4
+
+
 def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):
     """Regresja 20.11: wpisy USER.md z 19 i 20.11 nie dotarły do skarbca, bo plik zmienił się poza narzędziem memory
     (przepisanie przy prompcie v2). Teraz decyduje treść pliku: zasiew, start sesji, tura wtyczki i zapis z Mózgu."""

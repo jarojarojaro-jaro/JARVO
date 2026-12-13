@@ -302,8 +302,9 @@ class Panel:
         if cel not in self.lib.PLIKI_PAMIECI:
             raise FileNotFoundError(f"nieznana pamięć `{cel}` (memory albo user)")
         przed = self.lib.czytaj_pamiec(self.lib.plik_pamieci(katalog, cel))["wpisy"]
-        wynik = self.lib.zapisz_pamiec(katalog, cel, wpisy, wersja, self._skaner(), meta)
+        self.lib.zapisz_pamiec(katalog, cel, wpisy, wersja, self._skaner(), meta)
         self.lib.synchronizuj_pamiec(self.sk, katalog, agent, str((meta or {}).get("marka") or ""))
+        wynik = self.lib.stan_pamieci(katalog, cel, meta)
         kto = "Jarva" if agent == self.lib.PROFIL_TOZSAMOSCI else agent
         blok = self.lib.Blokada(self.sk.stan, 2.0)
         if blok.wez():
