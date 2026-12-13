@@ -70,6 +70,7 @@ Object.assign(SLOWNIK.pl, {
   "glos.meski": "Męski", "glos.damski": "Damski", "glos.tempo": "Tempo", "glos.spokojnie": "Spokojnie", "glos.normalnie": "Normalnie",
   "glos.zwawo": "Żwawo", "glos.wycisz": "Wycisz", "glos.wlacz": "Włącz głos", "glos.probka": "Tak brzmię teraz. Pasuje?",
   "glos.info": "Głos powstaje na Twoim komputerze. Tekst nie wychodzi do sieci.",
+  "glos.brak": "Lokalny lektor nie jest zainstalowany (doinstaluj: jarvo dodatki lektor). Działa głos przeglądarki.",
 });
 Object.assign(SLOWNIK.en, {
   "poz.kicker": "First meeting", "poz.arkusz": "What Jarvo knows about you", "poz.bohater": "Starring:",
@@ -130,6 +131,7 @@ Object.assign(SLOWNIK.en, {
   "glos.damski": "Female", "glos.tempo": "Pace", "glos.spokojnie": "Calm", "glos.normalnie": "Normal", "glos.zwawo": "Brisk", "glos.wycisz": "Mute",
   "glos.wlacz": "Turn on voice", "glos.probka": "This is how I sound now. Good?",
   "glos.info": "The voice is made on your computer. The text never leaves it.",
+  "glos.brak": "Local voice is not installed (install: jarvo dodatki lektor). Using browser voice.",
 });
 
 const POZNANIE_KROKI = ["witaj", "imie", "firma", "linki", "cele", "mozg"];

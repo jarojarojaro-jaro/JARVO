@@ -440,7 +440,7 @@ def test_get_app_start_jednym_zapytaniem(swiat):
                              "profil_wlasciciela": True, "pierwsza_sesja": "", "rutyny": False, "historia": False}
     assert {x["name"] for x in a["agenci"]} >= {"jarvo", "test-e2e-a"}
     assert a["ustawienia"]["obrazy_max"] == 4 and a["ustawienia"]["limit_przebiegow"] == swiat.limit
-    assert set(a["funkcje"]) == {"obrazy_wprost", "komputer", "telefon", "agenci_wlasni", "e2e"}
+    assert set(a["funkcje"]) == {"obrazy_wprost", "komputer", "telefon", "agenci_wlasni", "glos", "e2e"}
     assert a["funkcje"]["agenci_wlasni"] is True        # instalacja natywna: Nowy agent w Ustawieniach
     assert a["aktualizacja"]["state"] == "unknown"
     assert a["aplikacje"] == []                         # aplikacje agentów (aplikacje_agentow.py): bez nich pusta lista
@@ -715,6 +715,41 @@ def test_bez_lektora_trasa_glosu_503(swiat):
     app.include_router(router, prefix=P)
     r = TestClient(app, headers={"X-Jarvo-Request": "1"}).post(f"{P}/app/glos", json={"tekst": "a"})
     assert r.status_code == 503 and r.json()["blad"]["kod"] == "brak_glosu"
+
+
+def test_glos_program_jest_ale_brak_modeli_zwraca_503_i_funkcje_false(swiat, tmp_path, monkeypatch):
+    """Lekka instalacja: program jarvo-tts jest w PATH, ale pliki modeli ONNX nie istnieją.
+    GET /app zgłasza funkcje.glos = False, a POST /app/glos i /app/glos/przygotuj dają 503 brak_glosu zamiast 502."""
+    import atrapy
+
+    floty = tmp_path / "bin-floty"
+    atrapy.program(floty, "jarvo-tts", "import sys; sys.exit(1)")
+    monkeypatch.delenv("JARVO_TTS", raising=False)
+    monkeypatch.setenv("PATH", atrapy.sciezka(floty, reszta=False))
+    monkeypatch.setenv("JARVO_TTS_MATCHA_DIR", str(tmp_path / "brak-matcha"))
+    monkeypatch.setenv("JARVO_TTS_MODEL_DIR", str(tmp_path / "brak-paradee"))
+
+    glos = G.Glos(tmp_path / "glos-cache")
+    router = APIRouter(route_class=T.M.ochrona.Trasa)
+    TA.dolacz(router, m=SimpleNamespace(**vars(T.M), aplikacja=A, podpowiedzi=PD, glos=G), trasy=T.trasy,
+              silnik=lambda: swiat.sil, agenci=swiat.agenci, gotowosc=swiat.got, nawyki=swiat.nawyki,
+              stan_aktualizacji=lambda: {}, hello=lambda: {}, glos=glos)
+    app = FastAPI()
+    app.include_router(router, prefix=P)
+    klient = TestClient(app, headers={"X-Jarvo-Request": "1"})
+
+    assert klient.get(f"{P}/app").json()["funkcje"]["glos"] is False
+    r1 = klient.post(f"{P}/app/glos", json={"tekst": "Cześć."})
+    assert r1.status_code == 503 and r1.json()["blad"]["kod"] == "brak_glosu"
+    assert "jarvo dodatki lektor" in r1.json()["blad"]["komunikat"]
+    r2 = klient.post(f"{P}/app/glos/przygotuj", json={"teksty": ["Cześć."]})
+    assert r2.status_code == 503 and r2.json()["blad"]["kod"] == "brak_glosu"
+
+    # po dołożeniu pliku modelu funkcje.glos staje się True
+    plik_pl = tmp_path / "brak-matcha" / "meski" / "matcha_pl_t2.onnx"
+    plik_pl.parent.mkdir(parents=True)
+    plik_pl.write_bytes(b"onnx")
+    assert klient.get(f"{P}/app").json()["funkcje"]["glos"] is True
 
 
 # ----------------------------------------------------------------------------------------------- mózg i pierwsza sesja

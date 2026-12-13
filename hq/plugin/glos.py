@@ -30,6 +30,11 @@ from typing import Awaitable, Callable
 
 GLOSY = {"meski": "pl-PL-Matcha-Meski", "damski": "pl-PL-Matcha-Damski"}
 GLOS_EN = "en-US-Paradee"
+KATALOG_MATCHA = {"meski": "meski", "damski": "damski"}
+PLIK_MATCHA = "matcha_pl_t2.onnx"
+PLIK_PARADEE = "paradee_int8.onnx"
+KATALOG_DOMYSLNY_MATCHA = "/opt/jarvo/models/matcha-pl"
+KATALOG_DOMYSLNY_PARADEE = "/opt/jarvo/models/paradee"
 TEMPA = {"spokojnie": 0.9, "normalnie": 1.0, "zwawo": 1.12}
 TEKST_MAKS = 400
 PRZYGOTUJ_MAKS = 12
@@ -73,6 +78,21 @@ def program_glosu() -> str | None:
         if kandydat and os.path.isfile(kandydat) and os.access(kandydat, os.X_OK):
             return kandydat
     return shutil.which("jarvo-tts")
+
+
+def plik_modelu(glos: str = "meski", jezyk: str = "pl") -> Path:
+    """Plik ONNX wybranego głosu (te same zmienne co infra/bin/jarvo-tts)."""
+    if jezyk == "en":
+        return Path(os.environ.get("JARVO_TTS_MODEL_DIR") or KATALOG_DOMYSLNY_PARADEE) / PLIK_PARADEE
+    kat = KATALOG_MATCHA.get(glos, "meski")
+    return Path(os.environ.get("JARVO_TTS_MATCHA_DIR") or KATALOG_DOMYSLNY_MATCHA) / kat / PLIK_MATCHA
+
+
+def ma_model(glos: str | None = None, jezyk: str = "pl") -> bool:
+    """Czy w instalacji jest plik ONNX lektora (`glos=None`: dowolny głos PL lub EN)."""
+    if glos is None:
+        return any(plik_modelu(g, j).is_file() for g, j in (("meski", "pl"), ("damski", "pl"), ("meski", "en")))
+    return plik_modelu(glos, jezyk).is_file()
 
 
 def sprzataj(katalog: Path | str, maks: int = PLIKI_MAKS) -> int:
@@ -154,8 +174,10 @@ class Glos:
     """Lektor aplikacji z pamięcią podręczną; jeden proces `jarvo-tts` naraz."""
 
     def __init__(self, katalog: Path | str, *, program: Callable[[], str | None] = program_glosu,
-                 uruchom: Callable[[list[str], float], Awaitable[int]] = _uruchom, timeout: float = TIMEOUT_S):
+                 uruchom: Callable[[list[str], float], Awaitable[int]] = _uruchom, timeout: float = TIMEOUT_S,
+                 sprawdz_model: Callable[[str | None, str], bool] | None = None):
         self.katalog, self.program, self.uruchom, self.timeout = Path(katalog), program, uruchom, timeout
+        self.sprawdz_model = sprawdz_model
         self._zamek: asyncio.Lock | None = None
         self._w_tle: set[asyncio.Task] = set()
 
@@ -164,10 +186,23 @@ class Glos:
             self._zamek = asyncio.Lock()
         return self._zamek
 
-    def _bin(self) -> str:
+    def _jest_model(self, glos: str | None = None, jezyk: str = "pl") -> bool:
+        if self.sprawdz_model is not None:
+            return bool(self.sprawdz_model(glos, jezyk))
+        if self.program is program_glosu and not os.environ.get("JARVO_TTS"):
+            return ma_model(glos, jezyk)
+        return True
+
+    def dostepny(self, glos: str | None = None, jezyk: str = "pl") -> bool:
+        """Czy jest program `jarvo-tts` i plik modelu (bez uruchamiania podprocesu)."""
+        return bool(self.program()) and self._jest_model(glos, jezyk)
+
+    def _bin(self, glos: str = "meski", jezyk: str = "pl") -> str:
         b = self.program()
         if not b:
             raise BrakGlosu("brak jarvo-tts")
+        if not self._jest_model(glos, jezyk):
+            raise BrakGlosu("brak modelu lektora")
         return b
 
     async def mow(self, tekst: str, glos: str = "meski", tempo: str = "normalnie", jezyk: str = "pl") -> Path:
@@ -180,7 +215,7 @@ class Glos:
         if cel.is_file():
             os.utime(cel)
             return cel
-        b = self._bin()
+        b = self._bin(glos, jezyk)
         async with self._lock():
             if cel.is_file():                              # zrobił go wsad albo inne żądanie
                 return cel
@@ -208,7 +243,7 @@ class Glos:
                     brak[cel] = t
         if not brak:
             return 0
-        b = self._bin()
+        b = self._bin(glos, jezyk)
         zadanie = asyncio.get_running_loop().create_task(self._wsad(b, brak, model, sz))
         self._w_tle.add(zadanie)
         zadanie.add_done_callback(self._w_tle.discard)

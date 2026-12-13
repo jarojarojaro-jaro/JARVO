@@ -40,6 +40,8 @@ const Glos = {
 
   _klucz(tekst, u) { return `${u.glos}|${u.tempo}|${isPL() ? "pl" : "en"}|${tekst}`; },
   _cialo(tekst, u) { return { tekst, glos: u.glos, tempo: u.tempo, jezyk: isPL() ? "pl" : "en" }; },
+  _bezLektora() { return Glos._brakLektora || (typeof sklep !== "undefined" && !!(sklep.stan().funkcje && sklep.stan().funkcje.glos === false)); },
+  _oznaczBrak() { if (!Glos._brakLektora) { Glos._brakLektora = true; Glos._ustaw({ wersja: Glos._stan.wersja + 1 }); } },
 
   // dźwięk zdania (Promise<ArrayBuffer>), raz na tekst i głos w tej karcie; 503 = instalacja bez lektora
   pobierz(tekst) {
@@ -48,7 +50,7 @@ const Glos = {
     if (!Glos._bufory.has(k)) {
       if (Glos._bufory.size > 40) Glos._bufory.delete(Glos._bufory.keys().next().value);
       const p = api.glos(Glos._cialo(tekst, u));
-      p.catch((e) => { Glos._bufory.delete(k); if (e && (e.status === 503 || e.status === 404)) Glos._brakLektora = true; });
+      p.catch((e) => { Glos._bufory.delete(k); if (e && (e.status === 503 || e.status === 404)) Glos._oznaczBrak(); });
       Glos._bufory.set(k, p);
     }
     return Glos._bufory.get(k);
@@ -56,10 +58,10 @@ const Glos = {
 
   // stałe kwestie rozmowy: serwer robi je jednym wsadem w tle, zanim padną
   przygotuj(teksty) {
-    if (Glos._brakLektora || Glos.ustawienia().cisza) return;
+    if (Glos._bezLektora() || Glos.ustawienia().cisza) return;
     const u = Glos.ustawienia();
     api.glosPrzygotuj({ teksty: teksty.slice(0, 12), glos: u.glos, tempo: u.tempo, jezyk: isPL() ? "pl" : "en" })
-      .catch((e) => { if (e && (e.status === 503 || e.status === 404)) Glos._brakLektora = true; });
+      .catch((e) => { if (e && (e.status === 503 || e.status === 404)) Glos._oznaczBrak(); });
   },
 
   ucisz() {
@@ -77,12 +79,12 @@ const Glos = {
     Glos._ostatnie = lista;
     if (!lista.length || Glos.ustawienia().cisza) return;
     const nr = Glos._nr;
-    if (!Glos._brakLektora) lista.forEach((z) => Glos.pobierz(z).catch(() => {}));
+    if (!Glos._bezLektora()) lista.forEach((z) => Glos.pobierz(z).catch(() => {}));
     for (const z of lista) {
       if (nr !== Glos._nr) return;
-      const ok = Glos._brakLektora ? false : await Glos._grajLektor(z, nr);
+      const ok = Glos._bezLektora() ? false : await Glos._grajLektor(z, nr);
       if (nr !== Glos._nr) return;
-      if (!ok && Glos._brakLektora) await Glos._grajPrzegladarka(z, nr);
+      if (!ok && Glos._bezLektora()) await Glos._grajPrzegladarka(z, nr);
     }
   },
   powtorz() { Glos.odblokuj(); if (Glos._ostatnie) Glos.powiedz(Glos._ostatnie); },
@@ -198,7 +200,7 @@ function ZmienGlos({ probka }) {
       ${wybor(T("glos.glos"), "glos", [["meski", T("glos.meski")], ["damski", T("glos.damski")]])}
       ${wybor(T("glos.tempo"), "tempo", [["spokojnie", T("glos.spokojnie")], ["normalnie", T("glos.normalnie")], ["zwawo", T("glos.zwawo")]])}
       <button type="button" class="j-link" onClick=${() => ustaw({ cisza: !u.cisza })}>${u.cisza ? T("glos.wlacz") : T("glos.wycisz")}</button>
-      <p class="j-glos-i">${T("glos.info")}</p>
+      <p class="j-glos-i">${Glos._bezLektora() ? T("glos.brak") : T("glos.info")}</p>
     </div>`}
   </div>`;
 }

@@ -2863,4 +2863,36 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym i stabiln
     "zmiana modelu na chmurę od razu czyści tryb w stopce");
 });
 
+test("Glos (36-glos.js): gdy funkcje.glos === false, nie pyta POST /app/glos ani /app/glos/przygotuj", () => {
+  const zrodlo = fs.readFileSync(path.join(SRC, "36-glos.js"), "utf8");
+  const wywolania = [];
+  const ctx = vm.createContext({
+    React: { useSyncExternalStore: (_s, g) => g() },
+    window: {},
+    Pamiec: { wez: () => null, daj: () => {} },
+    sklep: { stan: () => ({ funkcje: { glos: false } }) },
+    api: {
+      glos: (c) => { wywolania.push(["glos", c]); return Promise.resolve(new ArrayBuffer(0)); },
+      glosPrzygotuj: (c) => { wywolania.push(["przygotuj", c]); return Promise.resolve({}); },
+    },
+    isPL: () => true,
+    T: (k) => k,
+    html: (s, ...v) => ({ s: s.join("|"), v }),
+    cx: (...x) => x.filter(Boolean).join(" "),
+    useState: (v) => [true, () => {}],
+    useRef: (v) => ({ current: v }),
+    useEffect: () => {},
+    useIdJarvo: () => "g1",
+    Ikona: () => null,
+    Set, Map, Array, Promise, String, Object, Math, Date,
+  });
+  vm.runInContext(zrodlo + "\n;globalThis.GL = { Glos, ZmienGlos };", ctx, { filename: "36-glos.js" });
+  ctx.GL.Glos.przygotuj(["Cześć."]);
+  ASYNC.push(ctx.GL.Glos.powiedz(["Cześć.", "Jestem Jarvo."]).then(() => {
+    eq(wywolania, []);
+    const widok = JSON.stringify(ctx.GL.ZmienGlos({ probka: "Próba." }));
+    assert.ok(widok.includes("glos.brak"), "ZmienGlos pokazuje komunikat o braku lokalnego lektora");
+  }));
+});
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

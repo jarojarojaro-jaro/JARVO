@@ -237,6 +237,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
             "funkcje": {"obrazy_wprost": obrazy_wprost, "komputer": os.environ.get("JARVO_KOMPUTER") == "1",
                         "telefon": bool(os.environ.get("JARVO_ANDROID_SCREEN_URL")),
                         "agenci_wlasni": bool(agenci_wlasni is not None and agenci_wlasni.dostepne),
+                        "glos": bool(glos is not None and glos.dostepny()),
                         "e2e": os.environ.get("JARVO_E2E") == "1"},
             "decyzje": len(pytania), "aktualizacja": aktual,
             "dostep": _dostep(), "raporty": await asyncio.to_thread(_raporty),
@@ -290,7 +291,9 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
 
     def _lektor():
         if glos is None:
-            raise trasy.BladTrasy(503, "brak_glosu", "Głos Jarva nie jest zainstalowany.", "Jarvo's voice is not installed.")
+            raise trasy.BladTrasy(503, "brak_glosu",
+                                  "Głos Jarva nie jest zainstalowany (doinstaluj: jarvo dodatki lektor).",
+                                  "Jarvo's voice is not installed (install: jarvo dodatki lektor).")
         return glos
 
     @trasa("POST", "/app/glos")
@@ -303,7 +306,9 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         except ValueError:
             raise trasy.BladTrasy(422, "zle_dane", "Pusty tekst.", "Empty text.") from None
         except m.glos.BrakGlosu:
-            raise trasy.BladTrasy(503, "brak_glosu", "Głos Jarva nie jest zainstalowany.", "Jarvo's voice is not installed.") from None
+            raise trasy.BladTrasy(503, "brak_glosu",
+                                  "Głos Jarva nie jest zainstalowany (doinstaluj: jarvo dodatki lektor).",
+                                  "Jarvo's voice is not installed (install: jarvo dodatki lektor).") from None
         except (m.glos.BladGlosu, OSError) as exc:
             log(f"jarvo-hq: głos: {type(exc).__name__}")
             raise trasy.BladTrasy(502, "glos_blad", "Lektor nie odpowiedział.", "The voice did not respond.") from None
@@ -317,7 +322,9 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         try:
             n = lektor.przygotuj(body.teksty, body.glos, body.tempo, body.jezyk)
         except m.glos.BrakGlosu:
-            raise trasy.BladTrasy(503, "brak_glosu", "Głos Jarva nie jest zainstalowany.", "Jarvo's voice is not installed.") from None
+            raise trasy.BladTrasy(503, "brak_glosu",
+                                  "Głos Jarva nie jest zainstalowany (doinstaluj: jarvo dodatki lektor).",
+                                  "Jarvo's voice is not installed (install: jarvo dodatki lektor).") from None
         return {"w_kolejce": n}
 
     # ------------------------------------------------------------------------------------------- mózg
