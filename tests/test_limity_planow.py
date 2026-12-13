@@ -43,9 +43,9 @@ def test_bez_omp_pusto_i_jedno_zapytanie_na_okres(monkeypatch):
 
 
 def test_swiezy_stan_na_zadanie_karty(monkeypatch):
-    """30.11 właściciel zresetował limit konta, a pasek dalej pokazywał 94%: odpowiedź żyje 30 s, a karta, która
-    otwiera wysuwkę limitu albo wraca na ekran, dostaje stan nie starszy niż 5 s."""
-    assert limity.CZAS_S <= 30
+    """W spoczynku odpowiedź żyje 5 min (CZAS_S = 300 s), a żądanie `?swieze=1` (koniec tury, wysuwka limitu,
+    przycisk Odśwież) daje stan nie starszy niż SWIEZE_S (5 s)."""
+    assert limity.CZAS_S == 300.0
     wywolania, czas = [], [1000.0]
     monkeypatch.setattr(limity.time, "time", lambda: czas[0])
     l = limity.Limity(program=lambda: "omp", opcjonalne=())
@@ -331,3 +331,40 @@ def test_zrodla_opcjonalne_nie_trzymaja_odpowiedzi(monkeypatch):
     l.opcjonalne[0]._watek.join(5)
     w = l.pobierz()
     assert w["konta"] == [gemini] and w["dostawcy"] == []          # pasek rozmowy: tylko flota i omp, jak dotąd
+
+
+def test_spoczynek_5_min_bez_ponownych_podprocesow_omp_i_groka(monkeypatch):
+    """W spoczynku (10 zapytań w ciągu 4,5 min) `omp usage --json` i `grok models` uruchamiają się tylko 1 raz;
+    ponownie dopiero po 5 minutach (CZAS_S = 300 s), a ręczne `?swieze=1` odświeża od razu po SWIEZE_S."""
+    czas = [1000.0]
+    omp_biegi, grok_biegi = [], []
+    monkeypatch.setattr(limity.time, "time", lambda: czas[0])
+
+    def fake_omp_run(argv, **_k):
+        omp_biegi.append(argv)
+        return types.SimpleNamespace(returncode=0, stdout=b'{"reports":[]}')
+
+    monkeypatch.setattr(limity.subprocess, "run", fake_omp_run)
+    bez_ekranu = types.SimpleNamespace(daj=lambda argv, env, swieze=False: None)
+
+    def fake_grok_wyjscie(argv, env=None):
+        grok_biegi.append(argv[1:])
+        return GROK_MODELS if argv[1] == "models" else None
+
+    l = limity.Limity(program=lambda: "/x/omp", opcjonalne=(
+        lambda swieze=False: limity.z_groka(program=lambda: "/x/grok", wyjscie=fake_grok_wyjscie,
+                                            ekran=bez_ekranu, swieze=swieze),))
+    for _ in range(10):
+        l.pobierz()
+        czas[0] += 30.0
+    assert len(omp_biegi) == 1, f"omp usage uruchomił się {len(omp_biegi)} razy w spoczynku"
+    assert sum(1 for a in grok_biegi if a == ["models"]) == 1, f"grok models uruchomił się {grok_biegi} w spoczynku"
+    # po przekroczeniu 5 minut (300 s) oba źródła odświeżają się drugi raz
+    l.pobierz()
+    assert len(omp_biegi) == 2
+    assert sum(1 for a in grok_biegi if a == ["models"]) == 2
+    # ręczne odświeżenie (przycisk Odśwież / koniec tury) odświeża po SWIEZE_S bez czekania 5 min
+    czas[0] += limity.SWIEZE_S + 1.0
+    l.pobierz(swieze=True)
+    assert len(omp_biegi) == 3
+    assert sum(1 for a in grok_biegi if a == ["models"]) == 3

@@ -2949,4 +2949,97 @@ test("AudioMenu (44-audio.js): przy earshot === false chowa przycisk Wygeneruj e
   assert.ok(z.includes("Wygeneruj efekt"), "z earshot przycisk Wygeneruj efekt jest widoczny");
 });
 
+test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury dowolnego rozmówcy od razu", async () => {
+  const zrodlo = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
+  let teraz = 1_700_000_000_000;
+  const wywolania = [], interwaly = [], timery = [], zdarzenia = {}, docSluchacze = {};
+  const FakeDate = class extends Date { static now() { return teraz; } };
+  const doc = {
+    hidden: false,
+    addEventListener(n, f) { (docSluchacze[n] = docSluchacze[n] || []).push(f); },
+    removeEventListener(n, f) { docSluchacze[n] = (docSluchacze[n] || []).filter((x) => x !== f); },
+  };
+  const efekty = [];
+  const ctx = vm.createContext({
+    React: {}, Zasoby: { daj() {} },
+    html: () => null, cx: (...x) => x.filter(Boolean).join(" "),
+    T, Czas, isPL: () => true, L: (pl) => pl,
+    useState: (v) => [typeof v === "function" ? v() : v, () => {}],
+    useEffect: (f) => efekty.push(f),
+    useRef: (v) => ({ current: v }),
+    useSklep: () => null,
+    useTelefon: () => false,
+    sklep: { stan: () => ({ rozmowcy: [{ klucz: "f:jarvo", stan: "wolny" }, { klucz: "s:op", stan: "wolny" }] }), ustaw() {} },
+    Strumien: {
+      naZdarzenie(typ, fn) {
+        (zdarzenia[typ] = zdarzenia[typ] || []).push(fn);
+        return () => { zdarzenia[typ] = (zdarzenia[typ] || []).filter((x) => x !== fn); };
+      },
+    },
+    api: { limity: (swieze) => { wywolania.push({ t: teraz, swieze: !!swieze }); return Promise.resolve({ dostawcy: [] }); }, rozmowy: {} },
+    Komendy: {}, Komunikaty: {}, akcje: {}, Wysuwka: () => null, Ikona: () => null,
+    document: doc,
+    setInterval: (f, ms) => { const id = interwaly.length + 1; interwaly.push({ id, f, ms, aktywny: true }); return id; },
+    clearInterval: (id) => { const x = interwaly.find((i) => i.id === id); if (x) x.aktywny = false; },
+    setTimeout: (f, ms) => { const id = timery.length + 1; timery.push({ id, f, at: teraz + ms, aktywny: true }); return id; },
+    clearTimeout: (id) => { const x = timery.find((i) => i.id === id); if (x) x.aktywny = false; },
+    Date: FakeDate, Math, JSON, Number, String, Object, Array, Set, Map, RegExp, Promise,
+  });
+  vm.runInContext(zrodlo + "\n;globalThis.ST = { useLimity, limityWczytaj, LIMITY_CO_MS };", ctx, { filename: "33-stopka.js" });
+  const mikro = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
+  ctx.ST.useLimity();
+  const sprzatania = efekty.map((f) => f()).filter(Boolean);
+  await mikro();
+  assert.strictEqual(wywolania.length, 1, "start pobiera limity raz");
+  // 4 minuty spoczynku (co 15 s): zero dodatkowych zapytań /limity
+  for (let i = 0; i < 16; i++) {
+    teraz += 15_000;
+    for (const iv of interwaly) if (iv.aktywny && ((i + 1) * 15_000) % iv.ms === 0) iv.f();
+    await mikro();
+  }
+  assert.strictEqual(wywolania.length, 1, `w 4 min spoczynku zapytano /limity ${wywolania.length} razy`);
+  // po 5 minutach spoczynku: jedno odświeżenie
+  teraz += 60_000;
+  for (const iv of interwaly) if (iv.aktywny) iv.f();
+  await mikro();
+  assert.strictEqual(wywolania.length, 2, "po 5 min spoczynku odświeża raz");
+  // koniec tury dowolnego rozmówcy (`przebieg.koniec`) odświeża od razu z swieze=true
+  teraz += 10_000;
+  assert.ok((zdarzenia["przebieg.koniec"] || []).length > 0, "useLimity słucha przebieg.koniec");
+  zdarzenia["przebieg.koniec"].forEach((f) => f({ watek_id: "w-inny", stan: "gotowe" }));
+  teraz += 500;
+  for (const tm of timery) if (tm.aktywny && tm.at <= teraz) { tm.aktywny = false; tm.f(); }
+  await mikro();
+  assert.strictEqual(wywolania.length, 3, "po przebieg.koniec odświeża");
+  assert.strictEqual(wywolania[2].swieze, true, "po końcu tury z ?swieze=1");
+  // koniec tury spoza panelu (`rozmowca.stan`: pracuje -> wolny) również odświeża
+  teraz += 10_000;
+  zdarzenia["rozmowca.stan"].forEach((f) => f({ klucz: "s:op", stan: "pracuje" }));
+  teraz += 1_000;
+  zdarzenia["rozmowca.stan"].forEach((f) => f({ klucz: "s:op", stan: "wolny" }));
+  teraz += 500;
+  for (const tm of timery) if (tm.aktywny && tm.at <= teraz) { tm.aktywny = false; tm.f(); }
+  await mikro();
+  assert.strictEqual(wywolania.length, 4, "po rozmowca.stan pracuje->wolny odświeża");
+  assert.strictEqual(wywolania[3].swieze, true);
+  // ukryta karta + brak tury + powrót przed 5 min: zero zapytań
+  teraz += 10_000;
+  doc.hidden = true;
+  (docSluchacze.visibilitychange || []).forEach((f) => f());
+  doc.hidden = false;
+  (docSluchacze.visibilitychange || []).forEach((f) => f());
+  await mikro();
+  assert.strictEqual(wywolania.length, 4, "powrót w spoczynku bez tury nie odpytuje");
+  // ukryta karta + koniec tury w tle -> odświeżenie natychmiast po powrocie do karty
+  doc.hidden = true;
+  zdarzenia["przebieg.koniec"].forEach((f) => f({ watek_id: "w-inny", stan: "gotowe" }));
+  assert.strictEqual(wywolania.length, 4, "ukryta karta nie pyta w tle");
+  doc.hidden = false;
+  (docSluchacze.visibilitychange || []).forEach((f) => f());
+  await mikro();
+  assert.strictEqual(wywolania.length, 5, "po powrocie po turze w tle odświeża");
+  assert.strictEqual(wywolania[4].swieze, true);
+  sprzatania.forEach((f) => f());
+});
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

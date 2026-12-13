@@ -344,27 +344,49 @@ function KontekstWybor({ d, onKomenda }) {
   </div>`;
 }
 
-// Limit planu rozmówcy (GET /limity, 26.11 właściciel: „pod danym chatem, Jarvo to DeepSeek, Kernel to Claude”): konto
-// dostawcy z licznika (`dostawca`: commandcode…, anthropic), dwa cienkie paski (5 h, tydzień) z procentem; klik =
-// wysuwka z planem i czasem odnowienia. Jedna odpowiedź serwera na wszystkie rozmowy, świeża co 30 s; otwarcie
-// wysuwki i powrót do karty (telefon wraca do aplikacji) pytają serwer od razu o aktualny stan.
-const LIMITY_CO_MS = 30 * 1000;
-const LIMITY = { t: 0, d: null, w: null, sluchacze: new Set() };
+// Limit planu rozmówcy (GET /limity): konto dostawcy z licznika, dwa paski (5 h, tydzień) z procentem; klik = wysuwka
+// z planem i odnowieniem. W spoczynku odświeżany co 5 min, a po końcu tury dowolnego rozmówcy i po otwarciu wysuwki od razu.
+const LIMITY_CO_MS = 5 * 60 * 1000;
+const LIMITY = { t: 0, d: null, w: null, sluchacze: new Set(), stany: {}, brudne: false, timerKonca: 0 };
 function limityWczytaj(teraz) {
-  if (document.hidden || LIMITY.w || (!teraz && Date.now() - LIMITY.t < LIMITY_CO_MS)) return;
-  LIMITY.w = (api.limity ? api.limity(teraz === true) : Promise.resolve(null)).then((x) => { LIMITY.d = (x && x.dostawcy) || []; LIMITY.t = Date.now(); },
-    () => {}).finally(() => { LIMITY.w = null; LIMITY.sluchacze.forEach((f) => f()); });
+  if (document.hidden || LIMITY.w) { if (teraz) LIMITY.brudne = true; return; }
+  if (!teraz && !LIMITY.brudne && Date.now() - LIMITY.t < LIMITY_CO_MS) return;
+  const swieze = teraz === true || LIMITY.brudne;
+  LIMITY.brudne = false;
+  LIMITY.w = (api.limity ? api.limity(swieze) : Promise.resolve(null)).then((x) => { LIMITY.d = (x && x.dostawcy) || []; LIMITY.t = Date.now(); },
+    () => {}).finally(() => { LIMITY.w = null; LIMITY.sluchacze.forEach((f) => f()); if (LIMITY.brudne && !document.hidden) limityWczytaj(true); });
+}
+function limityPoTurze() {
+  if (document.hidden) { LIMITY.brudne = true; return; }
+  if (!LIMITY.timerKonca) LIMITY.timerKonca = setTimeout(() => { LIMITY.timerKonca = 0; limityWczytaj(true); }, 300);
 }
 function useLimity() {
   const [d, setD] = useState(LIMITY.d);
   useEffect(() => {
     const pokaz = () => setD(LIMITY.d);
     LIMITY.sluchacze.add(pokaz);
-    const tik = () => limityWczytaj(false), wrocil = () => limityWczytaj(true);
+    const r0 = (typeof sklep !== "undefined" && sklep.stan && sklep.stan().rozmowcy) || [];
+    for (const r of r0) if (r && r.klucz && !(r.klucz in LIMITY.stany)) LIMITY.stany[r.klucz] = r.stan;
+    const tik = () => limityWczytaj(false);
     tik();
-    const t = setInterval(tik, 15000);
-    document.addEventListener("visibilitychange", wrocil);
-    return () => { LIMITY.sluchacze.delete(pokaz); clearInterval(t); document.removeEventListener("visibilitychange", wrocil); };
+    const t = setInterval(tik, 60 * 1000);
+    const haki = typeof Strumien !== "undefined" && Strumien.naZdarzenie ? [
+      Strumien.naZdarzenie("przebieg.koniec", () => limityPoTurze()),
+      Strumien.naZdarzenie("rozmowca.stan", (z) => {
+        if (!z || !z.klucz) return;
+        const pop = LIMITY.stany[z.klucz];
+        LIMITY.stany[z.klucz] = z.stan;
+        if (pop === "pracuje" && z.stan !== "pracuje") limityPoTurze();
+      }),
+    ] : [];
+    document.addEventListener("visibilitychange", tik);
+    return () => {
+      LIMITY.sluchacze.delete(pokaz);
+      if (!LIMITY.sluchacze.size && LIMITY.timerKonca) { clearTimeout(LIMITY.timerKonca); LIMITY.timerKonca = 0; }
+      clearInterval(t);
+      haki.forEach((f) => f && f());
+      document.removeEventListener("visibilitychange", tik);
+    };
   }, []);
   return d;
 }

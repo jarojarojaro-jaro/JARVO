@@ -40,9 +40,8 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-# 30.11 właściciel zresetował limit konta, a pasek jeszcze kilka minut pokazywał 94%: pamięć serwera i karty miały
-# po 5 min. `omp usage --json` trwa 0,3 s, więc odpowiedź żyje 30 s, a na żądanie karty 5 s.
-CZAS_S = 30.0                       # świeżość odpowiedzi źródeł
+# Wynik źródeł żyje w spoczynku 5 min; koniec tury, wysuwka limitu i przycisk „Odśwież” pytają z `?swieze=1` (5 s).
+CZAS_S = 300.0                      # świeżość odpowiedzi źródeł w spoczynku (5 min)
 SWIEZE_S = 5.0                      # świeżość, gdy karta prosi o aktualny stan (`?swieze=1`)
 LIMIT_S = 45.0                      # najdłuższe czekanie na `omp usage`
 PROGRAM_S = 60.0                    # najdłuższy bieg programu źródła opcjonalnego (w wątku tła)

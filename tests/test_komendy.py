@@ -789,3 +789,51 @@ def test_okno_wybranego_modelu_lokalnego_z_adresem_dostawcy(monkeypatch):
                                         "effective_context_length": 1048576}))
     assert K.okno_modelu("jarvo", {"model": "qwen4-sc117", "provider": "local-ai"})["okno"] == 450560
     assert wolania == ["http://127.0.0.1:18080/v1"]
+
+
+def test_katalog_omp_odswiezany_po_zmianie_models_yml_albo_co_godzine(tmp_path, monkeypatch):
+    """`omp models --json` w spoczynku najwyżej raz na godzinę (KATALOG_OMP_S = 3600 s), a po zmianie
+    konfiguracji modeli (`models.yml`) odświeża się od razu przy kolejnym pytaniu."""
+    import time as _time
+    agent_dir = tmp_path / "omp-agent"
+    agent_dir.mkdir()
+    models_yml = agent_dir / "models.yml"
+    models_yml.write_text("providers:\n  local-ai:\n    baseUrl: http://127.0.0.1:18080\n", encoding="utf-8")
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(agent_dir))
+    zegar = [1000.0]
+    prawdziwy_monotonic = _time.monotonic
+    monkeypatch.setattr(K.time, "monotonic", lambda: zegar[0])
+    wolania = []
+
+    def lista_omp(env=None):
+        wolania.append(zegar[0])
+        return [{"model": "anthropic/claude-opus-4", "provider": "anthropic", "nazwa": "Claude Opus", "okno": 200000,
+                 "myslenie": ["high"]}]
+
+    wyk = K.Wykonawca(m=M, lista_omp=lista_omp, rejestr=lambda: [])
+
+    def czekaj_na_kat():
+        koniec = prawdziwy_monotonic() + 3.0
+        while wyk._stan_katalogu(None)["trwa"] and prawdziwy_monotonic() < koniec:
+            _time.sleep(0.01)
+
+    wyk.katalog_omp()
+    czekaj_na_kat()
+    assert len(wolania) == 1
+    # 10 rund co 5,5 minuty (55 minut spoczynku bez zmian models.yml): zero ponownych uruchomień
+    for _ in range(10):
+        zegar[0] += 330.0
+        wyk.katalog_omp()
+        czekaj_na_kat()
+    assert len(wolania) == 1, f"omp models uruchomił się {len(wolania)} razy w 55 min spoczynku"
+    # zmiana models.yml odświeża katalog od razu przy następnym pytaniu
+    zegar[0] += 1.0
+    models_yml.write_text("providers:\n  local-ai:\n    baseUrl: http://127.0.0.1:18081\n", encoding="utf-8")
+    wyk.katalog_omp()
+    czekaj_na_kat()
+    assert len(wolania) == 2
+    # bez zmian plików kolejne odświeżenie dopiero po godzinie
+    zegar[0] += 3601.0
+    wyk.katalog_omp()
+    czekaj_na_kat()
+    assert len(wolania) == 3

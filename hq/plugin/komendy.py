@@ -78,8 +78,7 @@ KOMENDA_CZEKAJ_S = 2.0           # tyle trasa czeka na wynik komendy skrzynki om
                                  # wynik przychodzi drugim wpisem (25.11: przy 20 s kliknięcie nic nie pokazywało)
 KOMENDA_MAKS_S = 900.0           # dłużej komenda skrzynki nie może trwać (potem wpis „nie skończyła się”)
 OKNO_PAMIEC_S = 600.0            # okno kontekstu modelu pamiętane 10 min (metadane Hermesa mogą pytać sieci)
-KATALOG_OMP_S = 300.0            # katalog modeli omp (okna, poziomy myślenia) odświeżany co 5 min, w tle (12.12: przy 6 h
-                                 # Qwen4 dodany przez Kernela do serwera lokalnego nie pojawiał się w Operatorze)
+KATALOG_OMP_S = 3600.0           # katalog modeli omp (okna, poziomy myślenia): po zmianie konfiguracji albo co godzinę
 LICZNIK_ZERO = {"model": "", "kontekst": 0, "okno": 0, "procent": 0.0, "wejscie": 0, "wyjscie": 0, "cache_odczyt": 0,
                 "cache_zapis": 0, "koszt": 0.0, "koszt_dzis": 0.0, "czas": 0.0}
 # dostawcy modeli w wybieraku stopki (23.11 właściciel: „modele mają być podzielone na subskrypcje”): slug →
@@ -442,10 +441,34 @@ def znajdz_model(dostawcy: list[dict], cel: str, dostawca: str = "") -> tuple[di
     return None, [wybor(d, m) for d, m in fragment[:KANDYDACI_MAKS]]
 
 
+def _plik_models_yml() -> Path:
+    return Path(os.environ.get("PI_CODING_AGENT_DIR") or Path.home() / ".omp" / "agent") / "models.yml"
+
+
+def _odcisk_pliku(p: Path | None) -> tuple:
+    if p is None:
+        return ("", None, None, None)
+    try:
+        s = p.stat()
+        return (str(p), s.st_ino, s.st_mtime_ns, s.st_size)
+    except OSError:
+        return (str(p), None, None, None)
+
+
+def _odcisk_konfigu_omp(w=None) -> tuple:
+    """Sam `stat` plików konfiguracji modeli omp (`models.yml`, `sesje.json` i pliki kluczy wpisu)."""
+    pliki = [_odcisk_pliku(_plik_models_yml())]
+    if w is not None:
+        pliki.append(_odcisk_pliku(getattr(w, "konfig", None)))
+        for nazwa, p in sorted((getattr(w, "sekrety", None) or {}).items()):
+            pliki.append((nazwa, _odcisk_pliku(p)))
+    return tuple(pliki)
+
+
 def dostawcy_odkrywani_omp(plik: Path | None = None) -> list[str]:
     """Dostawcy z `models.yml` omp z `discovery` (lista modeli z serwera, np. local-ai: llama-swap przez tunel); omp
     odświeża ich listę tylko przez `omp models refresh <dostawca>`."""
-    plik = plik or Path(os.environ.get("PI_CODING_AGENT_DIR") or Path.home() / ".omp" / "agent") / "models.yml"
+    plik = plik or _plik_models_yml()
     try:
         import yaml  # noqa: PLC0415
         dane = yaml.safe_load(plik.read_text(encoding="utf-8")) or {}
@@ -745,20 +768,22 @@ class Wykonawca:
 
     def _stan_katalogu(self, w) -> dict:
         kl = w.klucz if w is not None and getattr(w, "sekrety", None) else ""
-        return self._omp_katalogi.setdefault(kl, {"kat": {}, "at": 0.0, "trwa": False})
+        return self._omp_katalogi.setdefault(kl, {"kat": {}, "at": 0.0, "trwa": False, "konfig": None})
 
     def katalog_omp(self, w=None) -> dict[str, dict]:
         """Katalog modeli omp z pamięci (okno kontekstu, poziomy myślenia, lista do wyboru); `omp models --json`
-        odpowiada ok. 2 s, więc czyta go wątek w tle (pierwsze pytanie po starcie dostaje pusty katalog), co 6 h.
-        Sesja z kluczami w `panel.sekrety` ma własny katalog (jej klucze w środowisku omp)."""
+        uruchamiane jest w tle po zmianie konfiguracji modeli albo raz na godzinę (KATALOG_OMP_S)."""
         s = self._stan_katalogu(w)
-        if not s["trwa"] and (not s["at"] or time.monotonic() - s["at"] > KATALOG_OMP_S):
+        konfig = _odcisk_konfigu_omp(w)
+        if not s["trwa"] and (not s["at"] or konfig != s["konfig"] or time.monotonic() - s["at"] > KATALOG_OMP_S):
             s["trwa"] = True
-            threading.Thread(target=self._czytaj_katalog_omp, args=(w,), name="omp-katalog", daemon=True).start()
+            threading.Thread(target=self._czytaj_katalog_omp, args=(w, konfig), name="omp-katalog", daemon=True).start()
         return s["kat"]
 
-    def _czytaj_katalog_omp(self, w=None) -> None:
+    def _czytaj_katalog_omp(self, w=None, konfig: tuple | None = None) -> None:
         s = self._stan_katalogu(w)
+        if konfig is None:
+            konfig = _odcisk_konfigu_omp(w)
         try:
             env = self._env_sesji(w)
             lista = self.lista_omp(env) if env else self.lista_omp()
@@ -766,13 +791,14 @@ class Wykonawca:
         except Exception:
             pass
         finally:
-            s["at"], s["trwa"] = time.monotonic(), False
+            s["at"], s["konfig"], s["trwa"] = time.monotonic(), konfig, False
 
     def zapomnij_katalog(self, sesja: str) -> None:
         """Klucz dopisany sesji (klucze_omp.py): jej katalog i katalog panelu czytane od nowa przy następnym pytaniu."""
         for kl in (sesja, ""):
             if kl in self._omp_katalogi:
                 self._omp_katalogi[kl]["at"] = 0.0
+                self._omp_katalogi[kl]["konfig"] = None
 
     def bez_klucza(self, w) -> set[str]:
         """Dostawcy z models.yml, których `apiKey` to zmienna, której sesja nie ma (ani w `panel.sekrety`, ani
