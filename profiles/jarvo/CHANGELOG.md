@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Panel sprawdza programy z subskrypcją (omp, agy) dopiero przy otwarciu karty „Mózg” i po kolei, więc w spoczynku nie uruchamia ich w tle.
 - Oś rozmowy w panelu sprawdza pliki i kopiuje pozycje tylko dla pokazywanej strony, więc długa rozmowa otwiera się i odświeża szybciej.
 - Pamięć agenta: plik stanu lustra trzyma skróty wpisów zamiast treści, ponowienie po awarii nie dubluje wpisu w szkicu ani w archiwum, a wpis dopisany w trakcie kompilacji trafia do nowego szkicu.
 - Licznik rozmowy po zmianie trybu (pełny, lekki) sumuje tokeny i koszt obu trybów.
