@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Mózg, wyszukiwanie i przypomnienia nie padają, gdy notatka zniknie w trakcie odświeżania indeksu (kompilacja albo przeniesienie w tej samej chwili).
 - Brama daje każdej wtyczce 120 s na start, a `jarvo doctor` ma wiersz „wtyczki bramy”: czerwony, gdy działająca brama pominęła wtyczkę (np. narzędzie Komputera).
 - Hasło wpisane krokiem `fill_password` jest w migawce strony ukryte także wtedy, gdy strona pokazuje je jako zwykły tekst („pokaż hasło”).
 - Pełna pamięć agenta sama robi miejsce: gdy brakuje miejsca na nowy wpis (wolne poniżej 400 znaków), najstarsze wpisy, które są już w skarbcu, schodzą do `archiwum-pamieci.md` profilu; każdy agent ma pamięć 6000 znaków i 3000 o właścicielu.

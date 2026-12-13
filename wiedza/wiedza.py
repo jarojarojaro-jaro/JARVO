@@ -1126,10 +1126,15 @@ class Indeks:
             if pelny:                                    # DELETE po kolumnie UNINDEXED skanuje całe FTS: przy przebudowie raz
                 self.db.execute("DELETE FROM fts")
                 self.db.execute("DELETE FROM aliasy")
-            for rel in pliki:
+            for rel in list(pliki):
                 if not pelny and rel in stare and stare[rel] == stan_plikow[rel]:
                     continue
-                n = self.sk.wczytaj(rel)
+                try:
+                    n = self.sk.wczytaj(rel)
+                except FileNotFoundError:                # notatka zniknęła między listą a odczytem (kompilacja, zasiew,
+                    pliki.remove(rel)                    # przeniesienie): 13.12 Mózg po wgraniu dostał 404 i pusty ekran
+                    zbior.discard(rel)
+                    continue
                 notatki[rel] = n
                 nowe += rel not in stare
                 zmienione += rel in stare
@@ -1164,7 +1169,10 @@ class Indeks:
                     znane.setdefault(rel.rsplit("/", 1)[-1], rel)
                 self.db.execute("DELETE FROM linki")
                 for rel in pliki:
-                    n = notatki.get(rel) or self.sk.wczytaj(rel)
+                    try:
+                        n = notatki.get(rel) or self.sk.wczytaj(rel)
+                    except FileNotFoundError:            # zniknęła w trakcie: następne odświeżenie usunie ją z indeksu
+                        continue
                     for cel, etykieta, auto in n.linki:
                         cel_r = self.sk.rozwiaz(cel, znane, zbior)
                         self.db.execute("INSERT INTO linki VALUES (?,?,?,?,?)", (rel, cel_r or cel, etykieta, int(auto), int(cel_r is not None)))

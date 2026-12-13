@@ -635,6 +635,28 @@ def test_odswiezenie_bez_zmian_nie_rozwiazuje_sciezek(skarbiec, monkeypatch):
         ix.zamknij()
 
 
+def test_notatka_znika_miedzy_lista_a_odczytem(skarbiec, monkeypatch):
+    """13.12 po wgraniu Mózg na telefonie dostał 404 z `/graph` i pusty ekran: notatka zniknęła (kompilacja, zasiew)
+    między listą plików a odczytem i odświeżenie indeksu padło na FileNotFoundError. Taka notatka jest jak usunięta."""
+    sk = skarbiec
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        znikajaca = sk.pliki()[0]
+        prawdziwe = sk.wczytaj
+
+        def wczytaj(rel):
+            if rel == znikajaca:
+                raise FileNotFoundError(rel)
+            return prawdziwe(rel)
+        monkeypatch.setattr(sk, "wczytaj", wczytaj)
+        wynik = ix.odswiez(pelny=True)
+        assert wynik["pliki"] == len(sk.pliki()) - 1 and wynik["usuniete"] == 1
+        assert znikajaca not in {n["id"] for n in ix.graf()["wezly"]}
+    finally:
+        ix.zamknij()
+
+
 def test_skarbiec_w_katalogu_ze_spacja_i_ogonkami(tmp_path, monkeypatch):
     """Katalog danych ze spacją, „#” i polskimi znakami (np. C:\\Users\\Michał Żółć\\…): zasiew, indeks, szukanie, lint, git."""
     monkeypatch.setenv("WIEDZA_DZIS", "2026-09-30")
