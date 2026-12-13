@@ -369,6 +369,29 @@ def test_licznik_i_context_hermes(swiat):
     assert w["ok"] and "≈" in w["wynik"] and "100 000" in w["wynik"] and "$0.12" in w["wynik"]
 
 
+def test_licznik_w_trybie_lekkim_liczy_sesje_lekkiego_i_okno_serwera(swiat, monkeypatch):
+    """13.12 czysta instalacja z modelem lokalnym w trybie lekkim: stopka pokazywała 0 tokenów z 131 072, bo licznik
+    czytał sesje pełnego profilu i okno z metadanych; tura szła w profilu lekkim, a serwer miał okno 65 536."""
+    import shutil
+    wid, _ = _watek_po_turze(swiat)
+    sid = swiat.sil.db.czlonek(wid, "jarvo")["sesja_tip"]
+    lekki = swiat.home / "profiles" / M.przebiegi.PROFIL_LEKKI
+    lekki.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(swiat.home / "profiles" / "jarvo" / "state.db", lekki / "state.db")
+    c = sqlite3.connect(lekki / "state.db")
+    c.execute("UPDATE messages SET content = ? WHERE session_id = ?", ("x" * 4000, sid))
+    ile = c.execute("SELECT COUNT(*) FROM messages WHERE session_id = ? AND active = 1 AND compacted = 0", (sid,)).fetchone()[0]
+    c.commit()
+    c.close()
+    swiat.sil.db.dodaj_sesje_profilu(wid, M.przebiegi.PROFIL_LEKKI, sid)
+    monkeypatch.setattr(swiat.sil, "tryb_watku", lambda w, a="jarvo": {"tryb": "lekki", "okno": 65536,
+                                                                         "okno_uruchomione": 65536})
+    swiat.wyk._okna.clear()
+    d = swiat.k.get(f"{P}/rozmowy/{wid}/licznik").json()["licznik"]
+    assert ile > 0 and d["okno"] == 65536 and d["kontekst"] >= 1000 * ile
+    assert d["procent"] == round(100 * d["kontekst"] / 65536, 1) and d["tryb"]["tryb"] == "lekki"
+
+
 def test_effort_fast_i_opcje_stopki_hermes(swiat):
     """`/effort` (alias `/thinking`, `/reasoning`) i `/fast` dla członka rozmowy z Hermesem: wybór w `meta` rozmowy,
     przebieg wysyła go w `model_options` ciała `/v1/runs`; licznik i `GET /rozmowy/{id}/opcje` (stopka) pokazują

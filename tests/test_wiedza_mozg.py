@@ -187,6 +187,25 @@ def test_harmonogram_po_polsku(kiedy, polsku):
 
 # --------------------------------------------------------------- pamięć: lustro po treści pliku
 
+def test_pelna_pamiec_oddaje_najstarsze_wpisy_do_archiwum(dane):
+    """11 do 13.12 pamięć Jarva stała na 2808 z 3000 znaków i każdy nowy wpis padał. Ponad 85% limitu najstarsze wpisy,
+    które lustro ma już w skarbcu, schodzą do archiwum profilu, aż zostanie 65% limitu; nic nie ginie."""
+    sk, profil = dane["sk"], dane["profil"]
+    wpisy = [f"Wpis numer {i}: " + "x" * 40 for i in range(5)]                      # 5 × 55 + 4 × 3 = 287 z 300 znaków
+    plik = profil / "memories" / "MEMORY.md"
+    plik.write_text("\n§\n".join(wpisy), encoding="utf-8")
+    r = w.synchronizuj_pamiec(sk, profil, "jarvo")
+    assert r["archiwum"] == 2 and r["wpisow"] == 5 and "memory" in r["zmienione"]
+    assert plik.read_text(encoding="utf-8") == "\n§\n".join(wpisy[2:])           # 171 znaków, najnowsze zostają
+    archiwum = (profil / w.ARCHIWUM_PAMIECI).read_text(encoding="utf-8")
+    assert archiwum.count("· memory: Wpis numer") == 2 and "Wpis numer 0" in archiwum and "Wpis numer 1" in archiwum
+    szkic = (sk.root / "skrzynka" / "pamiec-jarvo.md").read_text(encoding="utf-8")
+    assert all(f"add memory: Wpis numer {i}" in szkic for i in range(5))           # w skarbcu jest każdy, także zdjęty
+    assert w.synchronizuj_pamiec(sk, profil, "jarvo") == {"zmienione": [], "wpisow": 0, "notatki": []}
+    # pamięć poniżej progu zostaje nietknięta
+    assert w.odchudz_pamiec(profil, "memory", wpisy) == []
+
+
 def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):
     """Regresja 20.11: wpisy USER.md z 19 i 20.11 nie dotarły do skarbca, bo plik zmienił się poza narzędziem memory
     (przepisanie przy prompcie v2). Teraz decyduje treść pliku: zasiew, start sesji, tura wtyczki i zapis z Mózgu."""

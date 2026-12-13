@@ -202,6 +202,11 @@ MAPA_AGENTA = ("jak działa {k}", "{s} od A do Z")   # MAPA.md agenta + bloki GE
 SEPARATOR_PAMIECI = "\n§\n"           # tools/memory_tool_store.py Hermesa: ENTRY_DELIMITER (cały, z końcami linii)
 LIMITY_PAMIECI = {"memory": 2200, "user": 1375}   # domyślne Hermesa (memory.memory_char_limit, memory.user_char_limit)
 STAN_PAMIECI = "wiedza-pamiec.json"   # state/: wersja (sha256) i wpisy pamięci każdego profilu z ostatniego lustra
+# Pełna pamięć odrzuca każdy nowy wpis (11 do 13.12 Jarvo stał na 2808 z 3000 znaków, sześć zapisów padło, a scalanie
+# przez model kończyło ponad limitem): od PAMIEC_PELNA limitu najstarsze wpisy, które lustro ma już w skarbcu, schodzą
+# do archiwum profilu, aż zostanie PAMIEC_PO limitu
+PAMIEC_PELNA, PAMIEC_PO = 0.85, 0.65
+ARCHIWUM_PAMIECI = "archiwum-pamieci.md"
 ZAMEK_PAMIECI = "wiedza-pamiec.zamek"
 MAX_STRESZCZENIA_HUBA = 1500          # znaków bloku STRESZCZENIE huba (`wiedza.py streszczenie`)
 STRESZCZENIE_RE = re.compile(r"<!-- Jarvo:STRESZCZENIE -->\n?(.*?)\n?<!-- /Jarvo:STRESZCZENIE -->", re.S)
@@ -2403,6 +2408,34 @@ def _dopisz_szkic_pamieci(sk: "Skarbiec", agent: str, cel: str, wpisy: list[str]
     return rel
 
 
+def odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> list[str]:
+    """Najstarsze wpisy pełnej pamięci (ponad PAMIEC_PELNA limitu), które są już w skarbcu (`w_skarbcu`: wpisy z lustra),
+    do `<profil>/archiwum-pamieci.md` i z pliku pamięci, aż zostanie PAMIEC_PO limitu; ostatni wpis zawsze zostaje.
+    Pod blokadą narzędzia memory Hermesa, archiwum przed zapisem pliku. Zwraca zdjęte wpisy."""
+    plik, limit, znane = plik_pamieci(profil, cel), limity_pamieci(profil)[cel], set(w_skarbcu)
+    try:
+        with zamek_pamieci(plik, czekaj_s=2.0):
+            wpisy = czytaj_pamiec(plik)["wpisy"]
+            if len(SEPARATOR_PAMIECI.join(wpisy)) <= PAMIEC_PELNA * limit:
+                return []
+            zostaja, zdjete = list(wpisy), []
+            for w in wpisy:
+                if len(SEPARATOR_PAMIECI.join(zostaja)) <= PAMIEC_PO * limit or len(zostaja) <= 1:
+                    break
+                if w in znane and not zawiera_sekret(w):
+                    zostaja.remove(w)
+                    zdjete.append(w)
+            if not zdjete:
+                return []
+            with (Path(profil) / ARCHIWUM_PAMIECI).open("a", encoding="utf-8", newline="\n") as f:
+                for w in zdjete:
+                    f.write(f"- {dzis()} · {cel}: {' '.join(w.split())}\n")
+            _zapisz_jak_hermes(plik, SEPARATOR_PAMIECI.join(zostaja))
+            return zdjete
+    except (ValueError, OSError):           # zajęta, nieczytelna albo bez zapisu: następna tura spróbuje znowu
+        return []
+
+
 def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: str = "") -> dict:
     """Lustro pamięci Hermesa po TREŚCI pliku, nie po wywołaniu narzędzia (20.11: wpisy USER.md z 19 i 20.11 nie dotarły
     do skarbca, bo plik zmienił się poza narzędziem memory). state/wiedza-pamiec.json pamięta wersję (sha256) i wpisy
@@ -2443,6 +2476,14 @@ def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: s
                     wynik["wpisow"] += len(nowe)
                 wynik["zmienione"].append(cel)
                 moj[cel] = {"wersja": p["wersja"], "wpisy": p["wpisy"]}
+            if p["uzyte"] > PAMIEC_PELNA * limity_pamieci(profil)[cel]:
+                zdjete = odchudz_pamiec(profil, cel, p["wpisy"])       # po lustrze: każdy wpis jest już w skrzynce
+                if zdjete:
+                    p = czytaj_pamiec(plik_pamieci(profil, cel))
+                    moj[cel] = {"wersja": p["wersja"], "wpisy": p["wpisy"]}
+                    wynik["archiwum"] = wynik.get("archiwum", 0) + len(zdjete)
+                    if cel not in wynik["zmienione"]:
+                        wynik["zmienione"].append(cel)
             if zapisz_notatke_pamieci(sk, profil, cel, p, agent, meta):
                 wynik["notatki"].append(notatka_pamieci(agent, cel, meta)[0])
         if wynik["zmienione"]:

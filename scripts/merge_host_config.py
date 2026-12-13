@@ -55,10 +55,11 @@ def main(argv: list[str]) -> int:
         target.setdefault("platforms", {})
         target["platforms"].setdefault("telegram", {})
         deep_merge(target["platforms"]["telegram"], fleet["platforms"]["telegram"])
-    if isinstance(fleet.get("plugins"), dict) and "stream_reasoning_deltas" in fleet["plugins"]:
-        if not isinstance(target.get("plugins"), dict):
-            target["plugins"] = {}
-        target["plugins"]["stream_reasoning_deltas"] = fleet["plugins"]["stream_reasoning_deltas"]
+    for klucz in ("stream_reasoning_deltas", "load_timeout_seconds"):
+        if isinstance(fleet.get("plugins"), dict) and klucz in fleet["plugins"]:
+            if not isinstance(target.get("plugins"), dict):
+                target["plugins"] = {}
+            target["plugins"][klucz] = fleet["plugins"][klucz]
     # model hosta: z floty, gdy go brak, przy --force-model albo gdy nadal jest tym, co flota ustawiła
     # ostatnio (zmiana dostawcy floty go aktualizuje; model wybrany ręcznie przez /model zostaje)
     marker = target_path.parent / ".jarvo-host-model.json"

@@ -729,6 +729,8 @@ def test_natywny_windows_sciezki_i_wartosci_per_system(natywny_win):
     assert host["plugins"]["enabled"] == [build.ZGODY_PLUGIN, build.SESJE_PLUGIN] and host["security"]["tirith_enabled"] is False
     assert host["plugins"]["stream_reasoning_deltas"] is True
     assert jarvo["plugins"]["stream_reasoning_deltas"] is True
+    # 8.12 i 12.12 brama przy zajętym procesorze wstała bez narzędzia Komputera: domyślne 10 s Hermesa na wtyczkę
+    assert host["plugins"]["load_timeout_seconds"] == jarvo["plugins"]["load_timeout_seconds"] == 120
     assert host["tts"]["providers"]["matcha"]["command"].startswith(f'"{WIN_PROGRAM}/bin-floty/jarvo-tts.exe" --plik ')
     stt = json.loads((natywny_win / "host" / "srodowisko.json").read_text(encoding="utf-8"))
     # C06: silnik chrome każdego profilu dostaje Chromium z instalacji (ścieżka Windows, nie YAML: z „\”)

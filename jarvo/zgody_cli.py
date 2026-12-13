@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Callable
@@ -22,6 +23,12 @@ from .sciezki import Uklad
 
 NAZWA = "jarvo-zgody"
 SPRAWDZENIE = "zgody w profilach"
+LADOWANIE = "wtyczki bramy"
+# Hermes pomija wtyczkę, której import i register() nie skończyły się w `plugins.load_timeout_seconds`, i pracuje dalej
+# bez niej do restartu (8.12 i 12.12 brama Jarva sześć razy wstała bez narzędzia Komputera przy zajętym procesorze)
+NIEZALADOWANA = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ \S+ hermes_cli\.plugins: Failed to load plugin "
+                           r"'([^']+)'", re.M)
+OGON_LOGU = 512 * 1024
 # Python Hermesa: dla hosta i każdego profilu z config.yaml {profil, wlaczona, jest, wtyczka_od, blad}; wtyczka_od =
 # czas powstania dowiązania wtyczki (profile floty mają dowiązanie do <dane>/plugins, a jego mtime to chwila dodania).
 # Kopia katalogu (host) nie mówi, kiedy doszła: mtime katalogu wtyczki zmienia import (__pycache__), a mtime plugins/
@@ -69,6 +76,43 @@ def start_bramy(u: Uklad) -> float | None:
         return dt.datetime.fromisoformat(str(brama["od"])).timestamp()
     except ValueError:
         return None
+
+
+def niezaladowane(u: Uklad, start: float) -> list[tuple[str, str]]:
+    """(profil, wtyczka), których działająca brama nie załadowała od swojego startu: `Failed to load plugin` w
+    `logs/errors.log` hosta i profili, wpisy od `start` (epoka)."""
+    domy = [("host", u.dane)] + sorted((p.name, p) for p in (u.dane / "profiles").glob("*") if p.is_dir())
+    wynik = []
+    for imie, dom in domy:
+        log = dom / "logs" / "errors.log"
+        try:
+            with log.open("rb") as f:
+                f.seek(max(0, log.stat().st_size - OGON_LOGU))
+                tekst = f.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        for m in NIEZALADOWANA.finditer(tekst):
+            try:
+                kiedy = dt.datetime.strptime(m[1], "%Y-%m-%d %H:%M:%S").timestamp()
+            except ValueError:
+                continue
+            if kiedy >= start - 1 and (imie, m[2]) not in wynik:
+                wynik.append((imie, m[2]))
+    return wynik
+
+
+def sprawdzenie_ladowania(u: Uklad, *, start: float | None = ...) -> dict:
+    """Jeden wiersz doctora: działająca brama załadowała każdą wtyczkę (bez wtyczki zgód agent pracuje bez strażników,
+    bez wtyczki Komputera nie ma narzędzia Komputera, a Hermes nie mówi o tym w rozmowie)."""
+    start = start_bramy(u) if start is ... else start
+    if start is None:
+        return {"nazwa": LADOWANIE, "stan": "ok", "opis": "brama nie działa, sprawdzę po jej starcie", "rada": ""}
+    braki = niezaladowane(u, start)
+    if braki:
+        return {"nazwa": LADOWANIE, "stan": "blad",
+                "opis": "brama pracuje bez wtyczek: " + ", ".join(f"{p}: {w}" for p, w in braki),
+                "rada": "jarvo serwis --restart brama"}
+    return {"nazwa": LADOWANIE, "stan": "ok", "opis": "brama załadowała każdą wtyczkę od swojego startu", "rada": ""}
 
 
 def profile(u: Uklad, uruchom: Callable | None = None) -> list[dict] | str:

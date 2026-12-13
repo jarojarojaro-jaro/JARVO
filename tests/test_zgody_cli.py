@@ -108,3 +108,24 @@ def test_start_bramy_z_nadzorca_json(u):
                                                                            "od": "2026-10-25T07:30:18+00:00"}}}),
                                           encoding="utf-8")
     assert zc.start_bramy(u) is None                                   # zapisany pid nie żyje: stan nieaktualny
+
+
+def _log_bledow(dom: Path, linie: list[str]):
+    (dom / "logs").mkdir(parents=True, exist_ok=True)
+    (dom / "logs" / "errors.log").write_text("\n".join(linie) + "\n", encoding="utf-8")
+
+
+def test_brama_bez_wtyczki_po_starcie_to_blad(u):
+    """8.12 i 12.12 Hermes sześć razy pominął wtyczkę Komputera (start dłuższy niż limit), a doctor miał same ok."""
+    start = time.mktime(time.strptime("2026-12-12 03:17:00", "%Y-%m-%d %H:%M:%S"))
+    _log_bledow(u.dane / "profiles" / "jarvo", [
+        "2026-12-12 02:53:09,606 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-zgody': load timed out after 10s",
+        "2026-12-12 03:17:28,925 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-komputer': load timed out "
+        "after 10s (import + register() never returned)",
+        "2026-12-12 03:17:36,152 WARNING hermes_cli.plugins: Plugin 'jarvo-komputer' called register_tool() after its "
+        "load timed out; ignored"])
+    w = zc.sprawdzenie_ladowania(u, start=start)
+    assert w["stan"] == "blad" and w["opis"].endswith("jarvo: jarvo-komputer") and "restart brama" in w["rada"]
+    # wpis sprzed startu działającej bramy (poprzedni start) nie liczy się, brama bez błędów jest ok
+    assert zc.sprawdzenie_ladowania(u, start=start + 3600)["stan"] == "ok"
+    assert zc.sprawdzenie_ladowania(u, start=None)["stan"] == "ok"

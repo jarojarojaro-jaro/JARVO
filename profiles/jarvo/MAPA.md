@@ -121,7 +121,7 @@ Rutyny chodzą same w bramie Hermesa według harmonogramu niżej (czas lokalny s
 Mój mózg to jeden obieg: rozmowa, pamięć `memory`, szkice, kompilacja w notatki skarbca, indeks, przypomnienie przed turą i Mózg w panelu, w którym @@WLASCICIEL@@ widzi i poprawia to, co wiem.
 
 <!-- Jarvo:RDZEN -->
-- Obieg: rozmowa → `memory` (MEMORY.md do 3000 znaków, USER.md o Tobie do 2000; wczytane na starcie sesji, zmiana działa od następnej) i `wiedza_zapisz` (szkic) → kompilacja → notatka → indeks (słowa, wektory) → `<memory-context>` przed turą → Mózg w panelu, gdzie @@WLASCICIEL@@ widzi i poprawia moją wiedzę i pamięć.
+- Obieg: rozmowa → `memory` (MEMORY.md do 6000 znaków, USER.md o Tobie do 3000; wczytane na starcie sesji, zmiana działa od następnej; z pełnej pamięci najstarsze wpisy same schodzą do `archiwum-pamieci.md` profilu i zostają w skarbcu) i `wiedza_zapisz` (szkic) → kompilacja → notatka → indeks (słowa, wektory) → `<memory-context>` przed turą → Mózg w panelu, gdzie @@WLASCICIEL@@ widzi i poprawia moją wiedzę i pamięć.
 <!-- /Jarvo:RDZEN -->
 
 - Mój prompt, po kolei: postać (`SOUL.md`), zasady pracy (`ZASADY.md`) z rosterem i skrótem tej mapy, protokół floty, kalibracja pod model, pamięć `memory`, indeks skilli, blok skarbca (orzeczenia, arsenał) i na samym końcu zasady krytyczne (`KRYTYCZNE.md`). Reszta przychodzi przypomnieniem albo przez `wiedza_szukaj` i `wiedza_czytaj`.

@@ -183,8 +183,8 @@ z 19 i 20.11 nie dotarły do skarbca) też trafia do skarbca.
 zgodny co do bajtu z narzędziem memory Hermesa (`tools/memory_tool_store.py`): wpisy obcięte, połączone separatorem
 `\n§\n`, bez znaku na końcu, UTF-8, zapis atomowy (`.mem_*.tmp`, fsync, zamiana), pod tą samą blokadą (`MEMORY.md.lock`
 obok pliku, `flock` LOCK_EX, na Windows `msvcrt`; czekamy najwyżej 10 s, potem 503 `zajeta`). Limit znaków z `config.yaml`
-profilu (`memory.memory_char_limit`, `memory.user_char_limit`; domyślnie 2200 i 1375 jak w Hermesie, Jarvo: 3000 i 2000)
-liczony jak w Hermesie (wpisy ze separatorami). `wersja` = sha256 pliku z odczytu: inna na dysku = 409 `zmieniona` z aktualnym
+profilu (`memory.memory_char_limit`, `memory.user_char_limit`; domyślnie 2200 i 1375 jak w Hermesie, Jarvo: 6000 i 3000)
+liczony jak w Hermesie (wpisy ze separatorami). Pamięć ponad 85% limitu oddaje przy lustrze najstarsze wpisy, które są już w skrzynce skarbca, do `<profil>/archiwum-pamieci.md`, aż zostanie 65% limitu (`wiedza.odchudz_pamiec`). `wersja` = sha256 pliku z odczytu: inna na dysku = 409 `zmieniona` z aktualnym
 stanem (nic nie zapisane). Wpis pusty = 400 `pusty_wpis`; powtórzony, z sekretem, z linią „§” rozbijającą separator albo
 zatrzymany przez skaner zagrożeń Hermesa (`tools/threat_patterns`, gdy dashboard go ma) = 400 `zly_wpis`; ponad limit = 400
 `limit`. Po zapisie lustro, szkic nowych wpisów, indeks, wpis w LOG i punkt zapisu (gdy skarbiec wolny). Jarvo widzi zmianę

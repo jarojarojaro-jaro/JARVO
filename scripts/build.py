@@ -902,6 +902,9 @@ def render_roster_skill(fleet: fl.Fleet, bez_zrodel=()) -> str:
 
 
 WIEDZA_PLUGIN = "jarvo-wiedza"
+# Hermes daje wtyczce 10 s na import i register(), a spóźnioną pomija do restartu bramy (8.12 i 12.12 brama Jarva
+# wstała przy zajętym procesorze bez narzędzia Komputera); 120 s mieści start pod pełnym obciążeniem
+CZAS_LADOWANIA_WTYCZKI_S = 120
 KOMPUTER_PLUGIN = "jarvo-komputer"     # narzędzie `komputer` (komputer/plugin) dla agentów z `komputer: true`
 ZGODY_PLUGIN = "jarvo-zgody"           # tryby zgód pytaj/projekt/pełny (zgody/plugin), tylko w układzie natywnym
 PRYWATNY_NUMER_PLIK = "prywatny-numer.json"   # obok wtyczki zgód: agenci z `prywatny_numer: true` (fleet.yaml)
@@ -1311,6 +1314,7 @@ def build_host(fleet: fl.Fleet, out: Path, env: dict[str, str], uklad: Uklad | N
     config["model"] = {"provider": fleet.provider, "default": fleet.model_for("fast")}
     wtyczki = _sekcja(config, "plugins")
     wtyczki["stream_reasoning_deltas"] = True
+    wtyczki["load_timeout_seconds"] = CZAS_LADOWANIA_WTYCZKI_S
     if u.natywny:
         ustaw_glos(config, u)
         wtyczki["enabled"] = list(dict.fromkeys([*(wtyczki.get("enabled") or []), ZGODY_PLUGIN, SESJE_PLUGIN]))
@@ -1436,6 +1440,7 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
             cfg["tts"] = glos
         wtyczki = cfg.setdefault("plugins", {})
         wtyczki["stream_reasoning_deltas"] = True
+        wtyczki["load_timeout_seconds"] = CZAS_LADOWANIA_WTYCZKI_S
         wlaczone = list(wtyczki.get("enabled") or [])
         pulpit = agent.pulpit and u.natywny and u.system == "linux"       # pulpit X11: tylko Linux (docs/PULPIT.md)
         wtyczki["enabled"] = wlaczone + [w for w in [WIEDZA_PLUGIN, PRZEGLADARKA_PLUGIN]

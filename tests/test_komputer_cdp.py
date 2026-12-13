@@ -1563,3 +1563,22 @@ def test_przegladarka_komputera_dziala_we_wlasnej_jednostce_z_limitem_cpu(tmp_pa
     finally:
         b.zamknij()
     assert b.proces.poll() is not None
+
+
+def test_fill_password_haslo_nie_wychodzi_po_pokaz_haslo(przegl, wejscie, monkeypatch, tmp_path):
+    """13.12 przegląd: po „pokaż hasło” pole hasła staje się zwykłym polem tekstowym, a jego wartość szła do migawki,
+    czyli do agenta i dostawcy modelu. Hasło wpisane z sejfu jest w migawce ukryte tak jak dane karty."""
+    st, _, _ = przegl
+    monkeypatch.setattr(st, "sejf_hasel", tmp_path / "hasla")
+    nr = otworz(st, "https://sklep.jarvo.test/rejestracja.html")
+    k = Mcp(wejscie)
+    try:
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_password": {"login": "student@uczelnia.pl"}}]})
+        assert not w["isError"], json.dumps(w, ensure_ascii=False)
+        haslo = json.loads((tmp_path / "hasla" / "sklep.jarvo.test.json").read_text(encoding="utf-8"))["haslo"]
+        js(st, nr, "document.forms[0].haslo.type = 'text'; document.forms[0].powtorz.type = 'text'")
+        migawka = json.dumps(k.narzedzie("get_window_state", {"window_id": nr}), ensure_ascii=False)
+        assert haslo not in migawka
+        assert js(st, nr, "document.forms[0].haslo.value") == haslo
+    finally:
+        k.zamknij()

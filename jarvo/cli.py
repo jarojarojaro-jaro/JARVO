@@ -1259,6 +1259,7 @@ def zbierz_diagnoze(u: Uklad, ot: Otoczenie) -> dict:
         from . import wiedza_cli, zgody_cli
         wyniki += wiedza_cli.sprawdzenia(u, ot)
         wyniki.append(zgody_cli.sprawdzenie(u))  # wtyczka zgód w każdym profilu bramy (sekcja d, Z39)
+        wyniki.append(zgody_cli.sprawdzenie_ladowania(u))
     from . import android                       # telefon testowy i ekran (E11): opcjonalne, brak = „ok” z opisem
     wyniki += android.sprawdzenia(u, ot)
     from . import telefon                       # telefon przez PHONEUSE: opcjonalny, wyłączony = „ok” z opisem

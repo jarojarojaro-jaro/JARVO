@@ -929,18 +929,24 @@ class Wykonawca:
                 jest = (teraz, {"model": (wybrany or {}).get("model") or "", "okno": 0})
             self._okna[klucz_okna] = jest
         m = jest[1]
-        z, u = (await asyncio.to_thread(self._zuzycie_hermes, k)) if wid else (dict(LICZNIK_ZERO), {})
-        kontekst = (int(z.get("znaki") or 0) + 3) // 4
-        okno = int(m.get("okno") or 0)
-        # state.db liczy wszystko, co Hermes rozliczył w sesji (także w trakcie tury), `usage` przebiegów tylko
-        # skończone tury panelu: większa z dwóch liczb, żeby licznik nie cofał się, gdy któreś źródło milczy
-        o = self.m.przebiegi.opcje_czlonka(k.sil.db, wid, k.agent) if wid else {"wysilek": "", "fast": None, "tryb": ""}
         tryb_info = None
         if wid and k.agent == "jarvo" and hasattr(k.sil, "tryb_watku"):
             try:
                 tryb_info = await asyncio.to_thread(k.sil.tryb_watku, wid, k.agent)
             except Exception:
                 tryb_info = None
+        # tryb lekki prowadzi rozmowę w sesjach profilu lekkiego: jego treść liczy kontekst (13.12 czysta instalacja:
+        # 0 tokenów z 131 072 po turze w oknie 65 536)
+        lekki = isinstance(tryb_info, dict) and tryb_info.get("tryb") == "lekki"
+        z, u = (await asyncio.to_thread(self._zuzycie_hermes, k, lekki)) if wid else (dict(LICZNIK_ZERO), {})
+        kontekst = (int(z.get("znaki") or 0) + 3) // 4
+        okno = int(m.get("okno") or 0)
+        uruchomione = tryb_info.get("okno_uruchomione") if isinstance(tryb_info, dict) else None
+        if isinstance(uruchomione, int) and not isinstance(uruchomione, bool) and uruchomione > 0:
+            okno = uruchomione                      # okno, z którym działa serwer modelu lokalnego
+        # state.db liczy wszystko, co Hermes rozliczył w sesji (także w trakcie tury), `usage` przebiegów tylko
+        # skończone tury panelu: większa z dwóch liczb, żeby licznik nie cofał się, gdy któreś źródło milczy
+        o = self.m.przebiegi.opcje_czlonka(k.sil.db, wid, k.agent) if wid else {"wysilek": "", "fast": None, "tryb": ""}
         return {**LICZNIK_ZERO, "zaplecze": "hermes", "szacunek": True, "model": str(m.get("model") or ""),
                 "kontekst": kontekst, "okno": okno, "procent": round(100.0 * kontekst / okno, 1) if okno else 0.0,
                 **{x: max(int(z.get(x) or 0), int(u.get(x) or 0)) for x in ("wejscie", "wyjscie", "cache_odczyt", "cache_zapis")},
@@ -948,9 +954,10 @@ class Wykonawca:
                 "fast_dostepny": bool(m.get("fast_dostepny")), "dostawca": str(m.get("provider") or ""),
                 "tryb": tryb_info}
 
-    def _zuzycie_hermes(self, k: Kontekst) -> tuple[dict, dict]:
-        rodowod = [s["sesja_id"] for s in k.sil.db.sesje_watku(k.watek["id"], agent=k.agent, rola="rozmowa")]
-        return k.sil.czytnik.zuzycie(k.agent, rodowod), self._uzycie_hermes(k)["rozmowa"]
+    def _zuzycie_hermes(self, k: Kontekst, lekki: bool = False) -> tuple[dict, dict]:
+        profil = self.m.przebiegi.PROFIL_LEKKI if lekki else k.agent
+        rodowod = [s["sesja_id"] for s in k.sil.db.sesje_watku(k.watek["id"], agent=profil, rola="rozmowa")]
+        return k.sil.czytnik.zuzycie(profil, rodowod), self._uzycie_hermes(k)["rozmowa"]
 
     async def _context(self, k: Kontekst, args: str) -> Wynik:
         if not k.watek:

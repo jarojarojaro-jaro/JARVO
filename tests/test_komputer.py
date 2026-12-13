@@ -275,5 +275,8 @@ def test_migawka_ukrywa_wartosci_pol_karty():
         f"Karta {sc.UKRYTA_KARTA}, zamówienie 1234567890123"
     s = sc.Sterownik.__new__(sc.Sterownik)
     s._wpisane_karty = {"4242424242424242", "1231", "091"}
+    s._wpisane_hasla = {"dH=gb+nH##qJ"}
     assert [s._bez_karty(v) for v in ("091", "12/31", "4242-4242-4242-4242", "2 szt.")] == \
         [sc.UKRYTA_KARTA, sc.UKRYTA_KARTA, sc.UKRYTA_KARTA, "2 szt."]
+    # 13.12: hasło wpisane z sejfu jest ukryte także w polu, które strona zmieniła na zwykły tekst
+    assert s._bez_karty("dH=gb+nH##qJ") == sc.UKRYTE_HASLO and s._bez_hasla("Hasło: dH=gb+nH##qJ") == f"Hasło: {sc.UKRYTE_HASLO}"

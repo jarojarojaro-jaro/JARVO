@@ -90,3 +90,4 @@ display:
 # Strumień delt myślenia dla wtyczek (panel HQ)
 plugins:
   stream_reasoning_deltas: true
+  load_timeout_seconds: 120

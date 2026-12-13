@@ -24,8 +24,8 @@ timezone: "@@TIMEZONE@@"
 memory:
   memory_enabled: true
   user_profile_enabled: true
-  memory_char_limit: 3000
-  user_char_limit: 2000
+  memory_char_limit: 6000
+  user_char_limit: 3000
   nudge_interval: 8
 
 skills:

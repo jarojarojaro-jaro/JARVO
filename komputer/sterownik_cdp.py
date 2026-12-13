@@ -374,6 +374,7 @@ def _napis(tekst) -> str:
 
 _CIAG_KARTY = re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")
 UKRYTA_KARTA = "•••• (karta)"
+UKRYTE_HASLO = "•••• (hasło z sejfu)"
 
 
 def _luhn(cyfry: str) -> bool:
@@ -507,6 +508,7 @@ class Sterownik:
         # a wartości nie wychodzą ze sterownika (ani do agenta, ani do dziennika)
         self.sejf_kart = Path(sejf_kart) if sejf_kart else None
         self._wpisane_karty: set[str] = set()   # wartości wpisane przez fill_card (bez spacji): migawka je ukrywa
+        self._wpisane_hasla: set[str] = set()   # hasła wpisane przez fill_password: migawka je ukrywa
         # hasła kont, które agent zakłada albo na które się loguje (`<dane>/jarvo/konfig/hasla/<domena>.json`):
         # generuje i wpisuje je fill_password, agent ich nie widzi, właściciel czyta je `jarvo komputer hasla`
         self.sejf_hasel = Path(sejf_hasel) if sejf_hasel else None
@@ -1385,7 +1387,7 @@ class Sterownik:
             if not pominiety:
                 nr = len(surowe)
                 el: dict[str, Any] = {"element_index": 0, "depth": glebokosc, "role": rola,
-                                      "label": bez_numeru_karty(nazwa[:MAKS_NAPIS]),
+                                      "label": self._bez_hasla(bez_numeru_karty(nazwa[:MAKS_NAPIS])),
                                       "in_web_content": rola != "document web"
                                       or rodzic is not None}
                 if rodzic is not None:
@@ -2681,11 +2683,18 @@ class Sterownik:
                 pola[rodzaj] = cel
         return pola
 
+    def _bez_hasla(self, tekst: str) -> str:
+        """Tekst migawki bez haseł wpisanych z sejfu (13.12: po „pokaż hasło” pole hasła jest zwykłym polem tekstowym)."""
+        for haslo in self._wpisane_hasla:
+            if haslo in tekst:
+                tekst = tekst.replace(haslo, UKRYTE_HASLO)
+        return tekst
+
     def _bez_karty(self, wartosc: str) -> str:
-        """Wartość pola w migawce: numer, ważność i CVC wpisane z sejfu oraz każdy numer karty ukryte."""
+        """Wartość pola w migawce: numer, ważność i CVC wpisane z sejfu, każdy numer karty i hasła z sejfu ukryte."""
         if self._wpisane_karty and re.sub(r"[\s/-]", "", wartosc) in self._wpisane_karty:
             return UKRYTA_KARTA
-        return bez_numeru_karty(wartosc)
+        return self._bez_hasla(bez_numeru_karty(wartosc))
 
     def fill_card(self, args: dict) -> dict:
         """Karta z sejfu w polach karty strony: klik w pole jak ręką, fokus sprawdzony, stara treść zaznaczona
@@ -2947,6 +2956,7 @@ class Sterownik:
             self._dojedz(okno, pierwszy, *self._srodek(okno, *pierwszy))
         dlugosc, grupy = self._wymagania_hasla(okno, pola)
         haslo, nowe, domena_sejfu = self._haslo_z_sejfu(domena, args.get("login"), dlugosc=dlugosc, grupy=grupy)
+        self._wpisane_hasla.add(haslo)
         okno.pasek = None
         self._przed(okno)
         potwierdzone = True

@@ -1,6 +1,10 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Brama daje każdej wtyczce 120 s na start, a `jarvo doctor` ma wiersz „wtyczki bramy”: czerwony, gdy działająca brama pominęła wtyczkę (np. narzędzie Komputera).
+- Hasło wpisane krokiem `fill_password` jest w migawce strony ukryte także wtedy, gdy strona pokazuje je jako zwykły tekst („pokaż hasło”).
+- Pełna pamięć agenta sama robi miejsce: ponad 85% limitu najstarsze wpisy, które są już w skarbcu, schodzą do `archiwum-pamieci.md` profilu; Jarvo ma pamięć 6000 znaków i 3000 o właścicielu.
+- Stopka rozmowy z modelem lokalnym w trybie lekkim pokazuje kontekst tej rozmowy i okno, z którym działa serwer modelu.
 - Edytor filmów w panelu otwiera się z pełnym wyglądem: build przenosi do pakietu stylów całe instrukcje @import, także z „;” w adresie, i zatrzymuje się na arkuszu z niedomkniętym napisem albo nawiasem.
 - Panel czyta aktywne przebiegi częściowym indeksem bazy rozmów, więc pytania obserwatora i kontroli o pracę trwają ułamek milisekundy przy każdej długości historii.
 - Nowe wersje: uv 0.13.15, Camoufox 159.0-beta.45 (przeglądarka nazywa się teraz Camoucat, tryb headless podaje ekran z odcisku), HyperFrames 0.10.40 (polecenia i flagi bez zmian).
