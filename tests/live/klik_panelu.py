@@ -1,0 +1,448 @@
+"""na-czystej --ref main tests/live/klik_panelu.py
+
+Aktywny obchód wyłącznie na pustej instalacji próbnej. Wyniki i zrzuty trafiają do OBCHOD_OUT.
+Nie wymaga importów z repo: na-czystej przenosi na maszynę tylko ten plik.
+"""
+import argparse
+import json
+import math
+import os
+import re
+import statistics
+import subprocess
+import time
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+from playwright.sync_api import Error, TimeoutError as PlaywrightTimeout, sync_playwright
+
+
+SEKCJE = "rozmowcy model uzycie powiadomienia dostep wyglad jezyk zespol eksport system".split()
+ROZMOWA = "#/o/f:jarvo"
+POLE = "[data-kompozytor]"
+# Nasłuch przed startem Preacta obejmuje również elementy bez roli i bez atrybutu onclick.
+START = r"""
+(() => {
+  const kliki = new WeakSet(), dodaj = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function(typ, ...args) {
+    if (typ === 'click') kliki.add(this);
+    return dodaj.call(this, typ, ...args);
+  };
+  const selektor = 'button,a,input,textarea,select,summary,[contenteditable=true],' +
+    '[role=button],[role=tab],[role=option],[role=menuitem],[role=switch],[role=checkbox],[role=radio]';
+  const widac = e => e.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
+    !e.closest('[inert],.j-sr') && e.getClientRects().length;
+  function lista() {
+    const n = new Map(), wynik = [];
+    const okno = document.querySelector('.thq-ed') || document.querySelector('.j-wys,.j-menu,.j-lista-ag,.j-okno') ||
+      (innerWidth < 1024 && document.querySelector('.j-uklad.is-wysuniety .j-pasek'));
+    for (const e of (okno || document.body).querySelectorAll('*')) {
+      if (!okno && self===top && !e.closest('.jarvo-app')) continue;
+      if (!(e.matches(selektor) || e.onclick || kliki.has(e)) || !widac(e)) continue;
+      const r = e.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const typ = e.localName, klasa = [...e.classList].filter(x => !x.startsWith('is-')).join('.');
+      const nazwa = (e.ariaLabel || e.title || e.placeholder || e.innerText || e.getAttribute('role') || typ)
+        .trim().replace(/\s+/g,' ').slice(0,90);
+      const klucz = [typ,klasa,e.getAttribute('href') || e.getAttribute('data-sekcja') || e.dataset.agent || nazwa].join(':');
+      const nr = n.get(klucz) || 0;
+      n.set(klucz,nr+1);
+      wynik.push({e,id:klucz+'#'+nr,typ,klasa,nazwa,w:r.width,h:r.height,
+        wylaczona:e.matches(':disabled,[aria-disabled=true]'),
+        potwierdzenie:e.matches('[aria-haspopup=dialog]'),
+        karta:e.closest('.thq-ed-sheet,.thq-ed-side')!==null,
+        nawigacja:e.closest('.thq-ed-tabs,.thq-ed-nav')!==null,
+        wybrana:e.matches('[aria-current=true],[aria-current=page],[aria-selected=true],[aria-pressed=true],[aria-checked=true],.is-on'),
+        obcy:typ==='a' && !!e.href && (e.origin !== location.origin || e.pathname !== location.pathname)});
+    }
+    return wynik;
+  }
+  window.spis = () => lista().map(({e,...d}) => d);
+  window.cel = id => lista().find(x => x.id===id)?.e;
+  const styl = e => {
+    const s = getComputedStyle(e);
+    return [s.backgroundColor,s.color,s.boxShadow,s.borderColor,s.outline,s.transform,s.opacity,s.filter,s.textDecoration].join(';');
+  };
+  const wyglad = e => styl(e)+'/'+styl(e.parentElement || e);
+  let proba;
+  for (const typ of ['longtask','layout-shift']) new PerformanceObserver(l => {
+    if (!proba) return;
+    for (const x of l.getEntries()) if (x.startTime >= proba.start) {
+      if (typ==='longtask') proba.zadania.push(Math.round(x.duration));
+      else proba.skok += x.value; // także hadRecentInput: właśnie takie przeskoki nas interesują
+    }
+  }).observe({type:typ});
+  window.przygotuj = e => {
+    e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+    const przed = wyglad(e);
+    e.focus({preventScroll:true});
+    const s = getComputedStyle(e);
+    const fokus = e.matches(':focus') && (przed !== wyglad(e) ||
+      (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth)>0 && s.outlineColor !== 'transparent'));
+    if (e.matches(':focus')) e.blur();
+    const r = e.getBoundingClientRect();
+    const x = (Math.max(0,r.left)+Math.min(innerWidth,r.right))/2;
+    const y = (Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2;
+    for (const [a,b] of [[x,y],[r.left+4,y],[r.right-4,y],[x,r.top+3],[x,r.bottom-3]]) {
+      const t = document.elementFromPoint(a,b);
+      const kontrolka = t?.closest(selektor);
+      if (e.contains(t) && (!kontrolka || kontrolka===e || !e.contains(kontrolka)))
+        return {fokus,x:a,y:b,dostepna:true};
+    }
+    return {fokus,dostepna:false};
+  };
+  window.mierz = e => {
+    const przed = styl(e), stan = () => [e.isConnected,e.checked,e.value,e.open,e.ariaExpanded,e.ariaSelected,e.ariaPressed,
+      e.className,document.activeElement===e && e.matches('input,textarea,select'),scrollX,scrollY].join('|');
+    const s0 = stan();
+    const p = proba = {start:Infinity,ms:null,nacisk:false,zadania:[],skok:0,klik:false};
+    let zmiana = false;
+    const mo = new MutationObserver(rs => {
+      if (!p.klik) return;
+      zmiana ||= rs.some(r => {
+        const a = r.target.nodeType===1 ? r.target : r.target.parentElement;
+        return a && !a.closest('script,style,svg,.j-robot') && widac(a) &&
+          (r.type!=='attributes' || r.oldValue!==a.getAttribute(r.attributeName));
+      });
+    });
+    mo.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeOldValue:true,
+      attributeFilter:['class','hidden','open','aria-expanded','aria-checked','aria-selected','aria-pressed']});
+    const ctrl = new AbortController();
+    const wez = (typ,fn) => addEventListener(typ,fn,{capture:true,once:true,signal:ctrl.signal});
+    wez('pointerdown', ev => { p.start = ev.timeStamp; });
+    wez('click', ev => { p.klik = e.contains(ev.target); p.od = ev.timeStamp; });
+    function klatka() {
+      if (proba!==p) return;
+      if (!p.klik && e.matches(':active') && styl(e)!==przed) p.nacisk = true;
+      if (p.klik && (zmiana || stan()!==s0)) {
+        p.ms = Math.round(performance.now()-p.od);
+        p.od_dotkniecia = Math.round(performance.now()-p.start);
+      } else requestAnimationFrame(klatka);
+    }
+    requestAnimationFrame(klatka);
+    window.koniec = async () => {
+      const t = performance.now();
+      while (performance.now()-t < (p.ms===null ? 350 : 100)) await new Promise(requestAnimationFrame);
+      mo.disconnect(); ctrl.abort(); proba = null;
+      return {ms:p.ms,od_dotkniecia:p.od_dotkniecia,nacisk:p.nacisk,zadania:p.zadania,klik:p.klik,skok:+p.skok.toFixed(5)};
+    };
+  };
+})();
+"""
+
+
+def trasy(pg, root):
+    osoby = pg.evaluate("""async () => {
+      const r = await fetch('/api/plugins/jarvo-hq/rozmowcy',{headers:{'X-Jarvo-Request':'1',
+        'X-Hermes-Session-Token':window.__HERMES_SESSION_TOKEN__}});
+      if (!r.ok) throw Error('rozmowcy: '+r.status);
+      const d = await r.json(); return (d.rozmowcy || d).map(x=>x.klucz).filter(Boolean);
+    }""")
+    aplikacje = sorted(p.parent.parent.name for p in (root / 'dane/profiles').glob('*/app/app.json'))
+    return (['#/', '#/nowa'] + ['#/o/' + k for k in osoby] + ['#/mozg', '#/aktualizacje',
+            time.strftime('#/aktualizacje/%Y-%m-%d'), '#/os', '#/os?q=jarvo', '#/ustawienia']
+            + ['#/ustawienia/' + s for s in SEKCJE] + ['#/app/' + a for a in aplikacje])
+
+
+def film(root, nazwa):
+    plik = root / 'dane/jarvo/workspaces/operator-obchod' / nazwa / 'probka.mp4'
+    plik.parent.mkdir(exist_ok=True, parents=True)
+    subprocess.run([os.environ.get('OBCHOD_FFMPEG', 'ffmpeg'), '-v', 'error', '-y', '-f', 'lavfi', '-i',
+                    'testsrc=duration=2:size=320x568:rate=25', '-f', 'lavfi', '-i', 'sine=duration=2',
+                    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(plik)], check=True)
+    return ROZMOWA + '?n=edytor&p=' + quote(str(plik), safe='')
+
+
+def otworz(pg, trasa, stan):
+    if stan == 'spotkanie':
+        pg.locator('.j-poz[data-krok=imie] .j-poz-pomin').wait_for(timeout=15000)
+        return
+    if pg.url.partition('#')[2] != trasa[1:]:
+        pg.evaluate('h => { location.hash = h }', trasa)
+        pg.wait_for_timeout(160)
+    if stan.startswith('edytor:'):
+        pg.locator('.thq-ed .thq-ed-item.is-clip').first.wait_for(timeout=20000)
+        if pg.locator('.thq-ed-back').is_visible():
+            pg.locator('.thq-ed-back').click()
+        tab = pg.locator('.thq-ed-tabs button,.thq-ed-nav:not(.is-ctx) button').nth(int(stan.split(':')[1]))
+        if not tab.evaluate("e => e.classList.contains('is-on')"):
+            tab.click()
+    elif stan in ('tekst', 'załącznik'):
+        if stan == 'tekst':
+            pg.locator(POLE).first.fill('Próba panelu')
+        elif not pg.locator('.j-zal-x').count():
+            pg.locator('.j-komp input[type=file]').first.set_input_files(
+                {'name': 'proba.txt', 'mimeType': 'text/plain', 'buffer': b'Jarvo'})
+            pg.locator('.j-zal-x').first.wait_for(timeout=5000)
+    elif stan == 'odpowiedź':
+        pg.locator('[data-odpowiedz]').first.click()
+        pg.locator('#rap-odp-pole,[data-kompozytor]').first.wait_for()
+    elif stan == 'notatka':
+        pg.locator('.j-mozg-naj,.j-mozg-wbud,.j-mozg-x').first.wait_for(timeout=15000)
+        if not pg.locator('.j-mozg-x').count():
+            if not pg.locator('.j-mozg-naj').count():
+                pg.locator('.j-mozg-wbud').click()
+            if pg.locator('.j-mozg-naj').count():
+                pg.locator('.j-mozg-naj').click()
+            else:
+                pg.locator('.j-mozg input[type=search]').first.fill('Jarvo')
+                pg.locator('#j-mozg-wyniki [role=option]').first.click()
+            pg.locator('.j-mozg-x').first.wait_for()
+    elif stan:
+        przycisk, otwarte = {
+            'menu': ('.j-gora [aria-haspopup=menu]', '.j-menu'),
+            'model': ('.j-pig-w .j-pig', '.j-wys.is-model'), 'Do': ('.j-do-b', '.j-lista-ag'),
+            'licznik': ('.j-pig-k', '.j-wk-liczby'), 'pasek': ('.j-menu-btn', '.is-wysuniety .j-pasek'),
+            'kalendarz': ('.j-osf .j-rap-data', '.j-osf .j-kal'),
+            'podagenci': ('.j-po-g', '.j-po-g[aria-expanded=true]'), 'Reaktor': (None, '.j-reaktor'),
+        }[stan]
+        if not pg.locator(otwarte).first.is_visible():
+            if przycisk:
+                pg.locator(przycisk).first.click()
+            pg.locator(otwarte).first.wait_for()
+            pg.wait_for_timeout(350 if stan in ('pasek', 'model') else 180)
+    elif trasa == '#/mozg':
+        pg.locator('.j-mozg-wbud,.j-mozg-naj').first.wait_for(timeout=15000)
+    elif trasa == '#/os?q=jarvo':
+        pg.locator('input[type=search]').first.wait_for()
+    elif trasa.startswith('#/ustawienia'):
+        pg.locator('.j-ust').wait_for()
+
+
+def nacisnij(pg, cdp, ramka, el, tel):
+    pg.keyboard.press('Shift')  # modalność klawiatury dla :focus-visible
+    pkt = el.evaluate('e => przygotuj(e)')
+    if not pkt['dostepna']:
+        return {'stan': 'zasłonięta', 'fokus': pkt['fokus']}
+    x, y = pkt['x'], pkt['y']
+    if ramka != pg.main_frame:
+        box = ramka.frame_element().bounding_box()
+        x, y = x + box['x'], y + box['y']
+    if not tel:
+        pg.mouse.move(x, y)
+    el.evaluate('e => mierz(e)')
+    if tel:
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+    else:
+        pg.mouse.down()
+    pg.wait_for_timeout(45)
+    if tel:
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    else:
+        pg.mouse.up()
+    d = ramka.evaluate('() => koniec()')
+    d['fokus'] = pkt['fokus']
+    d['stan'] = ('brak kliknięcia' if not d['klik'] else 'bez zmiany' if d['ms'] is None else 'ok')
+    return d
+
+
+def ochrona(k):
+    if k['wylaczona']:
+        return 'wyłączona'
+    if k['obcy']:
+        return 'poza panelem'
+    if re.search(r'usuń|wyloguj|odinstaluj|zapłać|kup\b|delete|log out|uninstall|pay\b|wyczyść(?! szukanie)|opróżnij', k['nazwa'], re.I):
+        if not k['potwierdzenie']:
+            return 'bez potwierdzenia'
+    if 'j-wyslij' in k['klasa'] or re.search(r'^(wyślij|send|uruchom|zainstaluj|pobierz model|restart)', k['nazwa'], re.I):
+        return 'bez zlecania pracy'
+    return None
+
+
+def obchod(browser, root, out, wynik, tel):
+    tryb = 'tel' if tel else 'pc'
+    w, h = (390, 844) if tel else (1366, 900)
+    kontekst = browser.new_context(viewport={'width': w, 'height': h}, has_touch=tel, is_mobile=tel,
+                                   locale='pl-PL', color_scheme='dark')
+    kontekst.add_init_script(START)
+    pg = kontekst.new_page()
+    pg.set_default_timeout(2200)
+    cdp = kontekst.new_cdp_session(pg)
+    bledy, system = [], []
+    pg.on('pageerror', lambda e: bledy.append('JS ' + str(e)[:160]))
+    pg.on('console', lambda m: m.type == 'error' and bledy.append('konsola ' + m.text[:160]))
+    pg.on('response', lambda r: r.status >= 400 and bledy.append(f'HTTP {r.status} {r.request.method} {urlsplit(r.url).path}'))
+    pg.on('dialog', lambda d: (system.append('potwierdzenie'), d.dismiss()))
+    pg.on('filechooser', lambda _: system.append('wybór pliku'))
+    pg.on('download', lambda _: system.append('pobieranie'))
+    pg.on('popup', lambda p: (system.append('nowe okno'), p.close()))
+    pg.goto(os.environ['PANEL'] + '#/', timeout=30000)
+    lista = trasy(pg, root)
+    film_url = film(root, f'klik-{tryb}-{int(time.time())}')
+    ekrany = [('#/', 'spotkanie')] + [(t, '') for t in lista]
+    ekrany += [(ROZMOWA, 'menu'), ('#/nowa', 'model'), ('#/nowa', 'Do'), ('#/nowa', 'tekst'),
+               ('#/nowa', 'załącznik'), (ROZMOWA, 'licznik'), ('#/o/s:gpu' if '#/o/s:gpu' in lista else ROZMOWA, 'Reaktor'),
+               (ROZMOWA, 'podagenci'), ('#/mozg', 'notatka'), ('#/aktualizacje', 'odpowiedź')]
+    if tel:
+        ekrany += [(ROZMOWA, 'pasek'), ('#/os', 'kalendarz')]
+    ekrany += [(film_url, f'edytor:{i}') for i in range(6 if tel else 5)]
+    for nr, (trasa, stan) in enumerate(ekrany):
+        nazwa = stan or trasa
+        zdjecie = f'{tryb}-{nr:02}.jpg'
+        ekran = {'tryb': tryb, 'ekran': nazwa, 'zrzut': zdjecie, 'bledy': []}
+        wynik['ekrany'].append(ekran)
+        try:
+            if nr:
+                pg.keyboard.press('Escape')
+                if stan.startswith('edytor:'):
+                    otworz(pg, ROZMOWA, '')
+                    pg.wait_for_timeout(300)
+                elif nr > 1:
+                    # Nowe wejście usuwa warstwy, filtr, rozwinięcia i fokus poprzedniego widoku.
+                    pg.evaluate('h => { location.hash = h }', trasa)
+                    pg.reload(wait_until='domcontentloaded', timeout=15000)
+                    pg.locator('.j-uklad').wait_for(timeout=10000)
+            otworz(pg, trasa, stan)
+            pg.wait_for_timeout(600)
+            aktualna = '#' + pg.url.partition('#')[2]
+            pg.screenshot(path=out / zdjecie, quality=75)
+            ekran['bledy'].extend(bledy)
+            bledy.clear()
+            ekran['widok'] = pg.evaluate("""() => ({tekst:document.body.innerText.length,
+              nadmiar:document.scrollingElement.scrollWidth-innerWidth,
+              arkusze:[...document.styleSheets].filter(s=>s.href?.includes('/app-')).map(s=>[s.href.split('/').pop(),s.cssRules.length]),
+              edytor:document.querySelector('.thq-ed')?.getBoundingClientRect().toJSON()})""")
+            widok = ekran['widok']
+            if widok['tekst'] < (30 if trasa.startswith('#/app/') or trasa == '#/mozg' else 80) or widok['nadmiar'] > 2:
+                ekran['bledy'].append('pusty ekran lub przelewanie w bok')
+            if any(n < (301 if 'app-edytor-' in a else 5) for a, n in widok['arkusze']):
+                ekran['bledy'].append('niepełny arkusz')
+            if stan.startswith('edytor:'):
+                r = widok.get('edytor', {})
+                if r.get('width', 0) < w-2 or r.get('height', 0) < h-2 or not any('app-edytor-' in a for a, _ in widok['arkusze']):
+                    ekran['bledy'].append('edytor bez pełnego okna lub stylów')
+            kontrolki = [(i, k) for i, f in enumerate(pg.frames) if i == 0 or f.frame_element().is_visible()
+                         for k in f.evaluate('() => spis()')]
+            # Najpierw wnętrze, potem nawigacja. Pomiń zamyka ekran tylko raz.
+            def kolejnosc(para):
+                i, k = para
+                return (any(x in k['klasa'] for x in ('j-poz-pomin', 'j-zwin', 'j-menu-btn', 'j-mozg-x', 'j-got-b'))
+                        or k['nazwa'] in ('Zamknij edytor', 'Close the editor'),
+                        k['nawigacja'], not k['karta'], k['typ'] == 'a', k['klasa'] == 'j-sz-p', -i)
+            kontrolki.sort(key=kolejnosc)
+            print(tryb, nazwa, len(kontrolki), flush=True)
+            for i, k in kontrolki:
+                k.update(tryb=tryb, ekran=nazwa, ramka=i, zrzut=zdjecie, bledy=[])
+                wynik['kontrolki'].append(k)
+                k['stan'] = ochrona(k)
+                if k['stan']:
+                    continue
+                try:
+                    if stan != 'spotkanie':
+                        if stan.startswith('edytor:') and not pg.locator('.thq-ed').count():
+                            otworz(pg, ROZMOWA, '')
+                            otworz(pg, trasa, stan)
+                        elif not stan.startswith('edytor:') and pg.url != os.environ['PANEL'] + aktualna:
+                            otworz(pg, aktualna, '')
+                        if stan in ('menu', 'model', 'Do', 'licznik', 'pasek', 'kalendarz'):
+                            otworz(pg, trasa, stan)
+                        if pg.locator('.j-poz-pomin').count():
+                            pg.locator('.j-poz-pomin').click()
+                            pg.wait_for_timeout(220)
+                    ekran['bledy'].extend(bledy)
+                    bledy.clear()
+                    system.clear()
+                    if i >= len(pg.frames):
+                        k['stan'] = 'brak ramki'
+                        continue
+                    f = pg.frames[i]
+                    el = f.evaluate_handle('id => cel(id)', k['id']).as_element()
+                    if el is None and stan.startswith('edytor:'):
+                        otworz(pg, ROZMOWA, '')
+                        pg.wait_for_timeout(240)
+                        otworz(pg, trasa, stan)
+                        pg.wait_for_timeout(250)
+                        el = f.evaluate_handle('id => cel(id)', k['id']).as_element()
+                    if el is None:
+                        k['stan'] = 'zniknęła'
+                        continue
+                    k.update(nacisnij(pg, cdp, f, el, tel))
+                    el.dispose()
+                    if system:
+                        k['stan'] = ', '.join(system)
+                    elif k['stan'] == 'bez zmiany' and k['wybrana']:
+                        k['stan'] = 'już wybrana'
+                    if (k.get('ms') or 0) > 100 or bledy:
+                        k['po'] = f'po-{len(wynik["kontrolki"])}.jpg'
+                        pg.screenshot(path=out / k['po'], quality=75)
+                    if k['klasa'] == 'j-link.j-glos-b' and pg.locator('.j-glos-p').count():
+                        pg.locator('.j-glos-b').click()
+                    if pg.locator('.j-uklad.is-zwiniety .j-menu-btn:visible').count() and not tel:
+                        pg.locator('.j-menu-btn:visible').first.click()
+                    if not stan.startswith('edytor:') and stan not in ('menu', 'model', 'Do', 'licznik', 'pasek') and pg.locator(
+                            '.j-wys:visible,.j-menu:visible,.j-lista-ag:visible,.j-okno:visible,.j-uklad.is-wysuniety').count():
+                        pg.keyboard.press('Escape')
+                    if trasa == '#/ustawienia/jezyk' and k['nazwa'] == 'English':
+                        pg.get_by_text('Polski', exact=True).first.click()
+                except Error as e:
+                    k['stan'] = 'błąd próby'
+                    k['powod'] = str(e).splitlines()[0][:140]
+                finally:
+                    k['bledy'].extend(bledy)
+                    bledy.clear()
+            if pg.locator('.j-poz-pomin').is_visible():
+                pg.locator('.j-poz-pomin').click()
+                if stan == 'spotkanie':
+                    ekran['bledy'].append('Pomiń wymagało drugiej próby')
+        except PlaywrightTimeout as e:
+            ekran['brak'] = str(e).splitlines()[0]
+            print(tryb, nazwa, 'brak:', ekran['brak'], flush=True)
+        except Error as e:
+            ekran['bledy'].append('Playwright: ' + str(e).splitlines()[0][:160])
+        finally:
+            ekran['bledy'].extend(bledy)
+            bledy.clear()
+    kontekst.close()
+
+
+def podsumuj(wynik, out):
+    lista = wynik['kontrolki']
+    czasy = sorted(k['ms'] for k in lista if k.get('ms') is not None)
+    bledy = [(k, b) for k in wynik['ekrany'] + lista for b in k['bledy']]
+    for k in lista:
+        k['mala'] = k['tryb'] == 'tel' and min(k['w'], k['h']) < 44
+    liczby = dict(kontrolki=len(lista), zmierzone=len(czasy), mediana=statistics.median(czasy) if czasy else None,
+                  p95=czasy[math.ceil(.95 * len(czasy))-1] if czasy else None, ponad100=sum(t > 100 for t in czasy),
+                  bledy=len(bledy), male=sum(k['mala'] for k in lista), martwe=sum(k['stan'] == 'bez zmiany' for k in lista),
+                  braki=sum('brak' in e for e in wynik['ekrany']))
+    wynik['liczby'] = liczby
+    print(wynik['wersja'], liczby, flush=True)
+    (out / 'wynik.json').write_text(json.dumps(wynik, ensure_ascii=False, indent=1), encoding='utf-8')
+    linie = ['# Obchód ' + wynik['wersja'], '', ', '.join(f'{a}: {b}' for a, b in liczby.items()), '',
+             '## Błędy', *[f"* {k['tryb']} {k['ekran']}: {b}" for k, b in bledy], '', '## Brak danych',
+             *[f"* {e['tryb']} {e['ekran']}: {e['brak']}" for e in wynik['ekrany'] if 'brak' in e], '',
+             '## Kontrolki od najwolniejszej', '',
+             '| Ekran | Kontrolka | ms | Stan | px | <44 | Fokus | Nacisk | Długie zadania (ms) | Skok |',
+             '|:--|:--|--:|:--|:--|:--|:--|:--|:--|--:|']
+    for k in sorted(lista, key=lambda x: x.get('ms') or 0, reverse=True):
+        opis = k['nazwa'].replace('|', '/')
+        pola = [f"[{k['tryb']} {k['ekran']}]({k.get('po', k['zrzut'])})", opis, k.get('ms'), k['stan'],
+                f"{k['w']:.1f}×{k['h']:.1f}", 'tak' if k['mala'] else '', k.get('fokus'), k.get('nacisk'),
+                k.get('zadania'), k.get('skok')]
+        linie.append('| ' + ' | '.join('' if x is None else str(x) for x in pola) + ' |')
+    (out / 'wynik.md').write_text('\n'.join(linie) + '\n', encoding='utf-8')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
+    root, out = Path(os.environ['OBCHOD_ROOT']), Path(os.environ['OBCHOD_OUT'])
+    if root.resolve() != Path('/data/home/lok2/jarvo') or os.environ['PANEL'] != 'http://127.0.0.1:9119/jarvo':
+        parser.error('Tylko na-czystej na InstaBox, nigdy panel właściciela.')
+    modele = root / 'dane/jarvo/models'
+    wynik = {'wersja': (root / 'program/app/current').resolve().name, 'ekrany': [], 'kontrolki': [],
+             'lektor': {'program': (root / 'program/bin-floty/jarvo-tts').is_file(),
+                        'pl': (modele / 'matcha-pl/meski/matcha_pl_t2.onnx').is_file(),
+                        'en': (modele / 'paradee/paradee_int8.onnx').is_file()}}
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ['OBCHOD_CHROME'], args=os.environ['OBCHOD_CHROME_ARGS'].split())
+        try:
+            for tel in (False, True):
+                obchod(browser, root, out, wynik, tel)
+        finally:
+            browser.close()
+            podsumuj(wynik, out)
+
+
+if __name__ == '__main__':
+    main()
