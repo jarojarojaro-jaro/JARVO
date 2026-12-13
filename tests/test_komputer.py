@@ -380,3 +380,143 @@ def test_haslo_zamaskowane_w_tytule_adresie_dialogu_paragonie_i_run_steps():
         "observe": {"include_screenshot": False},
     }, {}, wykonaj=wykonaj), ensure_ascii=False)
     assert haslo not in wyn_paczki and haslo_url not in wyn_paczki
+
+
+def test_zrzut_ekranu_zamazuje_pole_z_haslem_lub_pomija_obraz_bez_prostokata():
+    """Pozycja 1: na zrzucie prostokąt pola z hasłem z sejfu jest zamazany jednolitym kolorem, reszta obrazu bez
+    zmian; gdy prostokąta nie da się ustalić, zrzut zwraca brak obrazu i jedno zdanie powodu."""
+    import base64
+    import struct
+    import zlib
+    from komputer import sterownik_cdp as sc
+
+    def _png(szer: int, wys: int, kolor_fn, typ_koloru: int = 6) -> bytes:
+        bpp = 4 if typ_koloru == 6 else 3
+        ihdr = struct.pack(">IIBBBBB", szer, wys, 8, typ_koloru, 0, 0, 0)
+        wiersze = []
+        for y in range(wys):
+            w = bytearray([0])
+            for x in range(szer):
+                w.extend(kolor_fn(x, y)[:bpp])
+            wiersze.append(bytes(w))
+        def chunk(t: bytes, d: bytes) -> bytes:
+            return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(b"".join(wiersze))) + chunk(b"IEND", b"")
+
+    def _piksele(png: bytes) -> tuple[int, int, list[list[tuple[int, ...]]]]:
+        i, idat, ihdr = 8, [], b""
+        while i < len(png):
+            dl = struct.unpack(">I", png[i:i + 4])[0]
+            typ = png[i + 4:i + 8]
+            dane = png[i + 8:i + 8 + dl]
+            i += 12 + dl
+            if typ == b"IHDR":
+                ihdr = dane
+            elif typ == b"IDAT":
+                idat.append(dane)
+        szer, wys, _, tk, _, _, _ = struct.unpack(">IIBBBBB", ihdr)
+        bpp = 4 if tk == 6 else 3
+        raw = zlib.decompress(b"".join(idat))
+        krok = szer * bpp
+        out = []
+        for y in range(wys):
+            assert raw[y * (1 + krok)] == 0
+            w = raw[y * (1 + krok) + 1:(y + 1) * (1 + krok)]
+            out.append([tuple(w[x * bpp:(x + 1) * bpp]) for x in range(szer)])
+        return szer, wys, out
+
+    orig_png = _png(40, 20, lambda x, y: ((x * 6) % 256, (y * 12) % 256, (x + y) % 256, 255))
+    orig_b64 = base64.b64encode(orig_png).decode("ascii")
+
+    s = sc.Sterownik.__new__(sc.Sterownik)
+    s._wpisane_hasla = {"Ab1!Cd2@Ef3#Gh4$Ij5%"}
+    s._wpisane_karty = set()
+    s._lock = __import__("threading").Lock()
+    s._migawki = __import__("collections").OrderedDict()
+    s._aktywne = 1
+    okno = sc.Okno(1, "t1", "s1")
+    okno.rozmiar = (40.0, 20.0)
+    okno.zmierzone = True
+    s.okno = lambda nr: okno if nr == 1 else None
+    s.aktywne_okno = lambda _wl=None: 1
+
+    class _B:
+        pid = 4242
+
+        def wyslij(self, metoda, _params, _sesja=None, **_kw):
+            if metoda == "Page.getLayoutMetrics":
+                return {"cssVisualViewport": {"clientWidth": 40, "clientHeight": 20, "pageX": 0, "pageY": 0}}
+            if metoda == "Page.captureScreenshot":
+                return {"data": orig_b64}
+            return {}
+
+    s.b = _B()
+    # 1. Widoczne pole z hasłem: prostokąt (10, 6, 12, 6) zamazany, reszta bez zmian
+    s._pola_z_jawnym_haslem = lambda _o: ([(10.0, 6.0, 12.0, 6.0)], False)
+    odp = s.wywolaj("get_desktop_state", {"window_id": 1}, {})
+    obr = next(c for c in odp["content"] if c.get("type") == "image")
+    _, _, px_przed = _piksele(orig_png)
+    _, _, px_po = _piksele(base64.b64decode(obr["data"]))
+    kolor_maski = px_po[8][15]
+    assert kolor_maski != px_przed[8][15]
+    for y in range(6, 12):
+        for x in range(10, 22):
+            assert px_po[y][x] == kolor_maski
+    # piksele poza polem (+2 px marginesu) są bez zmian
+    assert px_po[0][0] == px_przed[0][0] and px_po[19][39] == px_przed[19][39] and px_po[1][25] == px_przed[1][25]
+
+    # 2. Brak możliwości ustalenia prostokąta: brak obrazu i jedno zdanie powodu
+    s._pola_z_jawnym_haslem = lambda _o: ([], True)
+    odp_brak = s.wywolaj("get_desktop_state", {"window_id": 1}, {})
+    assert not any(c.get("type") == "image" for c in odp_brak["content"])
+    assert odp_brak["structuredContent"].get("screenshot_error")
+    assert odp_brak["content"][0]["text"] == odp_brak["structuredContent"]["screenshot_error"]
+
+    # 3. Wszystkie filtry PNG (Sub=1, Up=2, Average=3, Paeth=4) i RGB (typ_koloru=2)
+    def _png_filtr(filtr: int, typ_koloru: int) -> tuple[bytes, list[list[tuple[int, ...]]]]:
+        szer, wys = 12, 8
+        bpp = 4 if typ_koloru == 6 else 3
+        krok = szer * bpp
+        pix = [[((x * 17 + y * 5) % 256, (y * 29 + 3) % 256, (x * 7 + 11) % 256, 255)[:bpp]
+                for x in range(szer)] for y in range(wys)]
+        ihdr = struct.pack(">IIBBBBB", szer, wys, 8, typ_koloru, 0, 0, 0)
+        poprz = bytes(krok)
+        zakod = []
+        for y in range(wys):
+            w = bytes(c for px in pix[y] for c in px)
+            out = bytearray([filtr])
+            for i in range(krok):
+                a = w[i - bpp] if i >= bpp else 0
+                b = poprz[i]
+                c = poprz[i - bpp] if i >= bpp else 0
+                if filtr == 1:
+                    pred = a
+                elif filtr == 2:
+                    pred = b
+                elif filtr == 3:
+                    pred = (a + b) >> 1
+                else:
+                    p = a + b - c
+                    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                    pred = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                out.append((w[i] - pred) & 0xFF)
+            zakod.append(bytes(out))
+            poprz = w
+        def chunk(t: bytes, d: bytes) -> bytes:
+            return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+                + chunk(b"IDAT", zlib.compress(b"".join(zakod))) + chunk(b"IEND", b"")), pix
+
+    for filtr in (1, 2, 3, 4):
+        for tk in (2, 6):
+            png_f, pix_orig = _png_filtr(filtr, tk)
+            zam = sc.zamaz_prostokaty_png(png_f, [(3, 2, 4, 3)])
+            assert zam is not None
+            _, _, pix_zam = _piksele(zam)
+            oczek = sc.KOLOR_MASKI_HASLA if tk == 2 else (*sc.KOLOR_MASKI_HASLA, 255)
+            for y in range(8):
+                for x in range(12):
+                    if 3 <= x < 7 and 2 <= y < 5:
+                        assert pix_zam[y][x] == oczek
+                    else:
+                        assert pix_zam[y][x] == pix_orig[y][x]

@@ -75,6 +75,7 @@ import struct
 import sys
 import threading
 import time
+import zlib
 from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Any, Callable
@@ -361,6 +362,141 @@ def _wynik(tekst: str, **sc: Any) -> dict:
 def _blad(kod: str, tekst: str, **sc: Any) -> dict:
     return {"content": [{"type": "text", "text": tekst}], "isError": True,
             "structuredContent": {"ok": False, "code": kod, "message": tekst, **sc}}
+
+
+KOLOR_MASKI_HASLA = (32, 32, 32)
+POWOD_ZRZUTU_HASLA = ("Zrzut ekranu pominięty, ponieważ na stronie może być widoczne hasło z sejfu "
+                      "i nie udało się ustalić prostokąta pola do zamazania.")
+JS_JAWNE_HASLA = """(hasla) => {
+  const wynik = {prostokaty: [], niepewne: false};
+  if (!Array.isArray(hasla) || !hasla.length) return wynik;
+  const odw = new Set();
+  const sprawdz = (root) => {
+    if (!root || odw.has(root)) return;
+    odw.add(root);
+    const lista = root.querySelectorAll ? root.querySelectorAll('*') : [];
+    for (const el of lista) {
+      if (el.shadowRoot) sprawdz(el.shadowRoot);
+      const tag = (el.tagName || '').toUpperCase();
+      const jestInput = tag === 'INPUT';
+      if (!(jestInput || tag === 'TEXTAREA' || el.isContentEditable)) continue;
+      if (jestInput) {
+        const typ = (el.type || 'text').toLowerCase();
+        if (typ === 'password' || typ === 'hidden') continue;
+      }
+      const val = (jestInput || tag === 'TEXTAREA') ? String(el.value || '')
+        : String(el.innerText || el.textContent || '');
+      if (!val || !hasla.some((h) => h && val.includes(h))) continue;
+      const st = getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+      const sec = (st.webkitTextSecurity || st.getPropertyValue('-webkit-text-security') || '').toLowerCase();
+      if (sec === 'disc' || sec === 'circle' || sec === 'square') continue;
+      const r = el.getBoundingClientRect();
+      if (!r || !isFinite(r.left) || !isFinite(r.top) || !isFinite(r.width) || !isFinite(r.height)) {
+        wynik.niepewne = true;
+        continue;
+      }
+      if (r.width <= 0 || r.height <= 0) {
+        if (el.offsetWidth > 0 || el.offsetHeight > 0) wynik.niepewne = true;
+        continue;
+      }
+      wynik.prostokaty.push([r.left, r.top, r.width, r.height]);
+    }
+  };
+  sprawdz(document);
+  return wynik;
+}"""
+
+
+def _chunk_png(typ: bytes, tresc: bytes) -> bytes:
+    return struct.pack(">I", len(tresc)) + typ + tresc + struct.pack(">I", zlib.crc32(typ + tresc) & 0xFFFFFFFF)
+
+
+def zamaz_prostokaty_png(dane: bytes, prostokaty: list[tuple[int, int, int, int]],
+                         kolor: tuple[int, int, int] = KOLOR_MASKI_HASLA) -> bytes | None:
+    """Zamazuje podane prostokąty `(x, y, w, h)` na 8-bitowym nieprzeplatanym PNG RGB/RGBA jednolitym kolorem,
+    pozostawiając resztę pikseli bez zmian; zwraca None dla nieobsługiwanego lub uszkodzonego PNG."""
+    if dane[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    ihdr = None
+    idaty: list[bytes] = []
+    pos = 8
+    dl_calosci = len(dane)
+    while pos + 12 <= dl_calosci:
+        dl = struct.unpack(">I", dane[pos:pos + 4])[0]
+        typ = dane[pos + 4:pos + 8]
+        koniec = pos + 8 + dl
+        if koniec + 4 > dl_calosci:
+            return None
+        tresc = dane[pos + 8:koniec]
+        pos = koniec + 4
+        if typ == b"IHDR":
+            ihdr = tresc
+        elif typ == b"IDAT":
+            idaty.append(tresc)
+        elif typ == b"IEND":
+            break
+    if ihdr is None or len(ihdr) != 13 or not idaty:
+        return None
+    szer, wys, glebia, typ_koloru, kompresja, filtr, przeplot = struct.unpack(">IIBBBBB", ihdr)
+    if szer <= 0 or wys <= 0 or glebia != 8 or typ_koloru not in (2, 6) or kompresja != 0 or filtr != 0 or przeplot != 0:
+        return None
+    przyciete = []
+    for x, y, w, h in prostokaty:
+        x0, y0 = max(0, int(x)), max(0, int(y))
+        x1, y1 = min(szer, int(x + w)), min(wys, int(y + h))
+        if x1 > x0 and y1 > y0:
+            przyciete.append((x0, y0, x1, y1))
+    if not przyciete:
+        return dane
+    bpp = 3 if typ_koloru == 2 else 4
+    krok = szer * bpp
+    try:
+        surowe = zlib.decompress(b"".join(idaty))
+    except zlib.error:
+        return None
+    if len(surowe) != wys * (1 + krok):
+        return None
+    wiersze: list[bytearray] = []
+    poprz = bytes(krok)
+    for y in range(wys):
+        start_w = y * (1 + krok)
+        ft = surowe[start_w]
+        wiersz = bytearray(surowe[start_w + 1:start_w + 1 + krok])
+        if ft == 0:
+            pass
+        elif ft == 1:
+            for i in range(bpp, krok):
+                wiersz[i] = (wiersz[i] + wiersz[i - bpp]) & 0xFF
+        elif ft == 2:
+            for i in range(krok):
+                wiersz[i] = (wiersz[i] + poprz[i]) & 0xFF
+        elif ft == 3:
+            for i in range(bpp):
+                wiersz[i] = (wiersz[i] + (poprz[i] >> 1)) & 0xFF
+            for i in range(bpp, krok):
+                wiersz[i] = (wiersz[i] + ((wiersz[i - bpp] + poprz[i]) >> 1)) & 0xFF
+        elif ft == 4:
+            for i in range(bpp):
+                wiersz[i] = (wiersz[i] + poprz[i]) & 0xFF
+            for i in range(bpp, krok):
+                a, b, c = wiersz[i - bpp], poprz[i], poprz[i - bpp]
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pred = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                wiersz[i] = (wiersz[i] + pred) & 0xFF
+        else:
+            return None
+        wiersze.append(wiersz)
+        poprz = wiersz
+    piksel = bytes(kolor) if bpp == 3 else bytes((*kolor, 255))
+    for x0, y0, x1, y1 in przyciete:
+        pas = piksel * (x1 - x0)
+        od_b, do_b = x0 * bpp, x1 * bpp
+        for yy in range(y0, y1):
+            wiersze[yy][od_b:do_b] = pas
+    blok = b"".join(b"\x00" + bytes(w) for w in wiersze)
+    return b"\x89PNG\r\n\x1a\n" + _chunk_png(b"IHDR", ihdr) + _chunk_png(b"IDAT", zlib.compress(blok, 1)) + _chunk_png(b"IEND", b"")
 
 
 def _rozmiar_png(dane: bytes) -> tuple[int, int]:
@@ -1608,12 +1744,83 @@ class Sterownik:
             with self._lock:
                 self._aktywne = okno.nr
 
-    def _zrzut(self, okno: Okno, maks_wymiar: int | None) -> tuple[str, int, int]:
-        """Zrzut obszaru strony (PNG w base64) i jego wymiary; skala karty = piksele zrzutu na piksel CSS. Zrzut
-        karty w tle przełącza na nią (jak spojrzenie na kartę w przeglądarce). Zrzut karty zadania agenta nie zmienia
-        karty podglądu w HQ: przy „Przejmij” właściciel zostaje na swojej karcie, choć inne zadanie patrzy na swoją."""
+    def _pola_z_jawnym_haslem(self, okno: Okno) -> tuple[list[tuple[float, float, float, float]], bool]:
+        """Prostokąty CSS (względem viewportu okna) widocznych pól, które wyświetlają hasło z sejfu jawnym tekstem,
+        oraz flaga `niepewne`, gdy nie udało się wiarygodnie ustalić prostokąta."""
+        if not self._wpisane_hasla:
+            return [], False
+        hasla_json = json.dumps(list(self._wpisane_hasla))
+        wyrazenie = f"({JS_JAWNE_HASLA})({hasla_json})"
+        try:
+            ramki = self._ramki_okna(okno)
+        except (cdp.BladCDP, BladSterownika):
+            return [], True
+        znalezione: list[tuple[dict, list[list[float]]]] = []
+        niepewne = False
+        for r in ramki:
+            try:
+                ctx = self._swiat(okno, r["sesja"], r["ramka"])
+                odp = self.b.wyslij("Runtime.evaluate", {"expression": wyrazenie, "contextId": ctx,
+                                                         "returnByValue": True}, r["sesja"], czas=5)
+            except (cdp.BladCDP, BladSterownika):
+                return [], True
+            if odp.get("exceptionDetails"):
+                return [], True
+            val = (odp.get("result") or {}).get("value")
+            if not isinstance(val, dict):
+                return [], True
+            if val.get("niepewne"):
+                niepewne = True
+            prosty = val.get("prostokaty")
+            if isinstance(prosty, list) and prosty:
+                znalezione.append((r, prosty))
+        if niepewne:
+            return [], True
+        if not znalezione:
+            return [], False
+        snapy: dict[str, dict] = {}
+        przes: dict[tuple, tuple] = {}
+        potrzeba_przes = any(not r.get("korzen") for r, _ in znalezione)
+        if potrzeba_przes:
+            for r in ramki:
+                if r["sesja"] not in snapy:
+                    try:
+                        snapy[r["sesja"]] = self._snapshot(r["sesja"])
+                    except cdp.BladCDP:
+                        return [], True
+            try:
+                przes = self._przesuniecia(okno, ramki, snapy)
+            except cdp.BladCDP:
+                return [], True
+        wynik: list[tuple[float, float, float, float]] = []
+        for r, prosty in znalezione:
+            if r.get("korzen"):
+                dx, dy = 0.0, 0.0
+            else:
+                p = przes.get((r["sesja"], r["ramka"]))
+                if p is None:
+                    return [], True
+                sx, sy = 0.0, 0.0
+                for d in snapy.get(r["sesja"], {}).get("dokumenty") or []:
+                    if d.get("ramka") == r["ramka"]:
+                        sx, sy = d.get("przewiniecie") or (0.0, 0.0)
+                        break
+                dx, dy = p[0] + sx, p[1] + sy
+            for pr in prosty:
+                if not isinstance(pr, list) or len(pr) != 4:
+                    return [], True
+                wynik.append((float(pr[0]) + dx, float(pr[1]) + dy, float(pr[2]), float(pr[3])))
+        return wynik, False
+
+    def _zrzut(self, okno: Okno, maks_wymiar: int | None) -> tuple[str | None, int, int, str | None]:
+        """Zrzut obszaru strony (PNG w base64), wymiary i opcjonalny powód pominięcia obrazu. Gdy na stronie jest
+        widoczne pole z jawnym hasłem z sejfu, zamazuje jego prostokąt jednolitym kolorem; gdy prostokąta nie da się
+        ustalić, zwraca brak obrazu i jedno zdanie powodu."""
         if okno.nr != self.aktywne_okno():
             self._aktywuj(okno, hq=okno.wlasciciel is None)
+        prostokaty, niepewne = self._pola_z_jawnym_haslem(okno)
+        if niepewne:
+            return None, 0, 0, POWOD_ZRZUTU_HASLA
         met = self.b.wyslij("Page.getLayoutMetrics", {}, okno.sesja)
         v = met.get("cssVisualViewport") or met.get("cssLayoutViewport") or {}
         sz, wy = float(v.get("clientWidth") or okno.rozmiar[0]), float(v.get("clientHeight") or okno.rozmiar[1])
@@ -1629,7 +1836,24 @@ class Sterownik:
         szer, wys = _rozmiar_png(base64.b64decode(dane[:64] + "=" * (-len(dane[:64]) % 4)))
         if szer and sz:
             okno.skala = szer / sz
-        return dane, szer, wys
+        if prostokaty:
+            widoczne_px: list[tuple[int, int, int, int]] = []
+            for x, y, w, h in prostokaty:
+                if x + w <= 0 or y + h <= 0 or x >= sz or y >= wy:
+                    continue
+                if okno.skala <= 0 or szer <= 0 or wys <= 0:
+                    return None, 0, 0, POWOD_ZRZUTU_HASLA
+                px = math.floor((x - 2.0) * okno.skala)
+                py = math.floor((y - 2.0) * okno.skala)
+                pw = math.ceil((w + 4.0) * okno.skala)
+                ph = math.ceil((h + 4.0) * okno.skala)
+                widoczne_px.append((px, py, pw, ph))
+            if widoczne_px:
+                zamazane = zamaz_prostokaty_png(base64.b64decode(dane), widoczne_px)
+                if zamazane is None:
+                    return None, 0, 0, POWOD_ZRZUTU_HASLA
+                dane = base64.b64encode(zamazane).decode("ascii")
+        return dane, szer, wys, None
 
     def _rejestruj(self, okno: Okno, elementy: list[dict], mapa: dict) -> str:
         sid = "s" + secrets.token_hex(6)
@@ -1676,8 +1900,12 @@ class Sterownik:
         else:
             if zrzut:
                 try:
-                    dane, szer, wys = self._zrzut(okno, konfig.get("max_image_dimension"))
-                    sc.update(screenshot_width=szer, screenshot_height=wys, screenshot_scale=round(okno.skala, 4))
+                    dane, szer, wys, powod_zrzutu = self._zrzut(okno, konfig.get("max_image_dimension"))
+                    if dane is None:
+                        zrzut = False
+                        sc["screenshot_error"] = powod_zrzutu or POWOD_ZRZUTU_HASLA
+                    else:
+                        sc.update(screenshot_width=szer, screenshot_height=wys, screenshot_scale=round(okno.skala, 4))
                 except cdp.BladCDP as e:               # drzewo i bez zrzutu: agent patrzy trybem ax
                     zrzut = False
                     sc["screenshot_error"] = f"zrzut się nie udał ({self._bez_hasla(e.tekst)[:80]})"
@@ -1695,6 +1923,8 @@ class Sterownik:
         sid = self._rejestruj(okno, elementy, mapa)
         sc.update(snapshot_id=sid, elements=elementy, element_count=len(elementy))
         linie = self._linie_migawki(tytul, elementy)
+        if sc.get("screenshot_error"):
+            linie.append(str(sc["screenshot_error"]))
         tresc.append({"type": "text", "text": "\n".join(linie)})
         if zrzut and not okno.dialog:
             tresc.append({"type": "image", "data": dane, "mimeType": "image/png"})
@@ -3134,7 +3364,12 @@ class Sterownik:
 
     def get_desktop_state(self, args: dict, konfig: dict) -> dict:
         okno = self._okno_z(args)
-        dane, szer, wys = self._zrzut(okno, konfig.get("max_image_dimension"))
+        dane, szer, wys, powod_zrzutu = self._zrzut(okno, konfig.get("max_image_dimension"))
+        if dane is None:
+            powod = powod_zrzutu or POWOD_ZRZUTU_HASLA
+            return {"content": [{"type": "text", "text": powod}],
+                    "structuredContent": {"ok": True, "window_id": okno.nr, "screenshot_error": powod},
+                    "isError": False}
         return {"content": [{"type": "text", "text": f"zrzut okna {okno.nr}"},
                             {"type": "image", "data": dane, "mimeType": "image/png"}],
                 "structuredContent": {"ok": True, "screenshot_width": szer, "screenshot_height": wys,
@@ -3950,7 +4185,7 @@ class Sterownik:
                         el["new"] = True
                 sc["observation"] = {"ok": True, "elements": elementy, **{k: osc[k] for k in (
                     "snapshot_id", "window_id", "title", "url", "element_count", "offscreen_count", "covered_count",
-                    "dialog", "file_chooser") if k in osc}}
+                    "dialog", "file_chooser", "screenshot_error") if k in osc}}
                 if baza is not None and nr == nr_paczki:
                     sc["observation"]["new_count"] = len(nowe)
                 tytul_obs = self._bez_hasla(str(osc.get("title") or ""))

@@ -1715,3 +1715,79 @@ def test_fill_password_haslo_nie_trafia_do_dziennika_decyzji(przegl, wejscie, mo
         assert haslo not in plik and haslo[:8] not in plik
     finally:
         k.zamknij()
+
+
+def test_fill_password_zrzut_ekranu_zamazuje_ujawnione_pole(przegl, wejscie, monkeypatch, tmp_path):
+    """Pozycja 1: po „pokaż hasło” prostokąt widocznego pola z hasłem z sejfu jest zamazany na zrzucie jednolitym
+    kolorem (reszta obrazu bez zmian), a przy braku możliwości ustalenia prostokąta zrzut nie zawiera obrazu."""
+    import base64
+    import struct
+    import zlib
+    from komputer import sterownik_cdp as sc
+
+    def _piksele(png: bytes) -> tuple[int, int, list[list[tuple[int, ...]]]]:
+        i, idat, ihdr = 8, [], b""
+        while i < len(png):
+            dl = struct.unpack(">I", png[i:i + 4])[0]
+            typ = png[i + 4:i + 8]
+            dane = png[i + 8:i + 8 + dl]
+            i += 12 + dl
+            if typ == b"IHDR":
+                ihdr = dane
+            elif typ == b"IDAT":
+                idat.append(dane)
+        szer, wys, _, tk, _, _, _ = struct.unpack(">IIBBBBB", ihdr)
+        bpp = 4 if tk == 6 else 3
+        raw = zlib.decompress(b"".join(idat))
+        krok = szer * bpp
+        out = []
+        for y in range(wys):
+            assert raw[y * (1 + krok)] == 0
+            w = raw[y * (1 + krok) + 1:(y + 1) * (1 + krok)]
+            out.append([tuple(w[x * bpp:(x + 1) * bpp]) for x in range(szer)])
+        return szer, wys, out
+
+    st, _, _ = przegl
+    monkeypatch.setattr(st, "sejf_hasel", tmp_path / "hasla")
+    nr = otworz(st, "https://sklep.jarvo.test/rejestracja.html")
+    k = Mcp(wejscie)
+    try:
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_password": {"login": "zrzut@uczelnia.pl"}}]})
+        assert not w["isError"], json.dumps(w, ensure_ascii=False)
+        # 1. Przed „pokaż hasło” (type=password): zwykły zrzut bez zamazania
+        przed = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": True})
+        obr_przed = next(c for c in przed["content"] if c.get("type") == "image")
+        # 2. Po „pokaż hasło” (type=text): oba pola z hasłem zamazane na obrazie jednolitym kolorem
+        js(st, nr, "document.forms[0].haslo.type = 'text'; document.forms[0].powtorz.type = 'text'")
+        rect = js(st, nr, "(() => { const r = document.forms[0].haslo.getBoundingClientRect();"
+                          " return [r.left, r.top, r.width, r.height]; })()")
+        po = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": True})
+        obr_po = next(c for c in po["content"] if c.get("type") == "image")
+        assert obr_po["data"] != obr_przed["data"]
+        skala = po["structuredContent"]["screenshot_scale"]
+        szer, wys, px = _piksele(base64.b64decode(obr_po["data"]))
+        cx = int((rect[0] + rect[2] / 2) * skala)
+        cy = int((rect[1] + rect[3] / 2) * skala)
+        x0 = max(0, int((rect[0] + 2) * skala))
+        x1 = min(szer, int((rect[0] + rect[2] - 2) * skala))
+        y0 = max(0, int((rect[1] + 2) * skala))
+        y1 = min(wys, int((rect[1] + rect[3] - 2) * skala))
+        oczek = sc.KOLOR_MASKI_HASLA if len(px[cy][cx]) == 3 else (*sc.KOLOR_MASKI_HASLA, 255)
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                assert px[y][x] == oczek
+        # piksel poza polem (lewy górny róg tła) nie jest kolorem maski
+        assert px[1][1] != oczek
+        # 3. get_desktop_state również zamazuje pole
+        desk = k.narzedzie("get_desktop_state", {"window_id": nr})
+        obr_desk = next(c for c in desk["content"] if c.get("type") == "image")
+        _, _, px_d = _piksele(base64.b64decode(obr_desk["data"]))
+        assert px_d[cy][cx] == oczek
+        # 4. Gdy prostokąta nie da się ustalić: brak obrazu i jedno zdanie powodu
+        monkeypatch.setattr(st, "_pola_z_jawnym_haslem", lambda _o: ([], True))
+        bez_obr = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": True})
+        assert not any(c.get("type") == "image" for c in bez_obr["content"])
+        assert bez_obr["structuredContent"].get("screenshot_error") == sc.POWOD_ZRZUTU_HASLA
+        assert sc.POWOD_ZRZUTU_HASLA in bez_obr["content"][0]["text"]
+    finally:
+        k.zamknij()
