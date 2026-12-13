@@ -118,6 +118,42 @@ def test_pozycje_czlonka_z_pamieci_te_same_co_bez_pamieci(liczba):
     assert liczone == 0 and bez_pliku != pierwsza and "/opt/data/x.txt\"}" not in bez_pliku
 
 
+def test_pliki_sprawdzane_tylko_dla_zwracanej_strony(liczba):
+    """Wywołanie `os_watku(..., limit=4)` nie może sprawdzać na dysku (`plik()`) ścieżek z pozycji spoza strony."""
+    wpisy, przebiegi, wiersze = [], [], []
+    for n in range(1, 21):
+        ts = 100.0 + n * 10.0
+        w = wpis(n, tekst=f"tura {n}", tryb="bezposrednio", zalaczniki=[{"path": f"/opt/data/zal_{n}.txt"}])
+        w["utworzony_at"] = ts
+        wpisy.append(w)
+        przebiegi.append(przebieg(f"p_{n}", stan="gotowe", user_msg_id=2 * n - 1, wyslany_at=ts + 0.1, wpis_id=w["id"]))
+        wiersze.append(wiersz(2 * n - 1, "user", f"tura {n}"))
+        wiersze[-1]["ts"] = ts + 0.1
+        wiersze.append(wiersz(2 * n, "assistant", f"Raport w /opt/data/odp_{n}.txt"))
+        wiersze[-1]["ts"] = ts + 0.5
+    db = Baza(wpisy, przebiegi, {"web": ["s1"]})
+    staly = Staly(wiersze)
+    sprawdzane: list[str] = []
+
+    def plik(s):
+        sprawdzane.append(s)
+        return {"path": s}
+
+    pierwsza = sc.os_watku(db, staly, WID, limit=4, budzenia=bz, plik=plik, utajnij=str)
+    assert len(pierwsza["pozycje"]) == 4
+    assert len(sprawdzane) == 4, f"sprawdzono {len(sprawdzane)} ścieżek zamiast 4 ze strony: {sprawdzane[:8]}"
+    assert set(sprawdzane) == {"/opt/data/zal_19.txt", "/opt/data/odp_19.txt",
+                               "/opt/data/zal_20.txt", "/opt/data/odp_20.txt"}
+    sprawdzane.clear()
+    druga = sc.os_watku(db, staly, WID, limit=4, budzenia=bz, plik=plik, utajnij=str)
+    assert druga == pierwsza and len(sprawdzane) == 4
+    # Porównanie z drogą bez pamięci: wynik bajt w bajt ten sam
+    sprawdzane.clear()
+    bez_pam = sc.os_watku(db, Zwykly(staly.wiersze), WID, limit=4, budzenia=bz, plik=plik, utajnij=str)
+    assert json.dumps(pierwsza, ensure_ascii=False) == json.dumps(bez_pam, ensure_ascii=False)
+    assert len(sprawdzane) == 4
+
+
 def test_pamiec_pozycji_uniewaznia_kazda_zmiana_wejscia(liczba):
     db, staly = dane()
     w_toku, liczone = z_pamiecia(liczba, db, staly)

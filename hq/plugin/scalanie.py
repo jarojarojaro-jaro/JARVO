@@ -48,7 +48,7 @@ from typing import Any, Callable, Iterable, Mapping
 LIMIT = 80
 LIMIT_MAKS = 200
 PODGLAD_KROKU = 300
-# Podgląd wyniku kroku liczony tylko dla pozycji zwracanej strony (_podglady_strony), z redakcją samego początku wyniku
+# Podgląd wyniku kroku liczony tylko dla pozycji zwracanej strony (_gotowa_strona), z redakcją samego początku wyniku
 # (PRZED_PODGLADEM znaków; sekret zaczęty w pokazanych 300 znakach mieści się w nim cały, klucz prywatny wzorzec łapie
 # do końca tekstu) i pamięcią gotowych podglądów po skrócie tego początku. 20.11: oś wątku Jarva (~500 pozycji, ~700
 # wyników narzędzi) liczyła ~1,3 s na każde zapytanie, z czego ~1,2 s to redakcja wyników całej historii.
@@ -152,10 +152,13 @@ def _wpisy(wpisy: list[dict], plik: Callable[[str], dict | None] | None) -> list
                                 rola="rozmowa", tekst=tekst, rutyna={"nazwa": d.get("nazwa") or ""},
                                 pliki=_pliki(tekst, plik), wpis=w, _i=i))
             continue
-        pliki = []
-        for z in w.get("zalaczniki") or []:
-            e = plik(z.get("path", "")) if plik else None
-            pliki.append(e or dict(z))
+        if plik is _ODLOZONE:
+            pliki: Any = tuple(w.get("zalaczniki") or ())
+        else:
+            pliki = []
+            for z in w.get("zalaczniki") or []:
+                e = plik(z.get("path", "")) if plik else None
+                pliki.append(e or dict(z))
         out.append(_pozycja(id=w["id"], rodzaj=w["rodzaj"], ts=float(w["utworzony_at"]), tekst=w.get("tekst") or "",
                             tryb=w.get("tryb"), pliki=pliki, wpis=w, _i=i))
     return out
@@ -251,7 +254,7 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
                 k = kroki_wywolan.get(m.get("tool_call_id") or "")
                 if k is not None:
                     k["blad"] = bool(BLAD_NARZEDZIA.match(tresc))
-                    k["_wynik"] = tresc[:PRZED_PODGLADEM]   # podgląd (redakcja) dopiero dla strony osi: _podglady_strony
+                    k["_wynik"] = tresc[:PRZED_PODGLADEM]   # podgląd (redakcja) dopiero dla strony osi: _gotowa_strona
                     p = przekazania.get(m.get("tool_call_id") or "")
                     if p is not None:
                         try:
@@ -435,7 +438,7 @@ def _czytnik_omp():
 SCIEZKA_RE = _sciezki().wzorzec(r"[^\s,;\"'<>()\[\]{}`]+", _sciezki().korzen_danych())
 
 
-_ODLOZONE = object()        # `plik` dla pamięci pozycji członka: _pliki oddaje same ścieżki, pliki sprawdza _kopie
+_ODLOZONE = object()        # odłożone sprawdzanie plików: _pliki oddaje same ścieżki, karty liczy _gotowa_strona/_kopie
 
 
 def _kandydaci(tekst: str) -> tuple[str, ...]:
@@ -466,7 +469,7 @@ def _z_kandydatow(sciezki: Iterable[str], plik: Callable[[str], dict | None] | N
 def _pliki(tekst: str, plik: Callable[[str], dict | None] | None) -> list[dict]:
     if plik is None:
         return []
-    if plik is _ODLOZONE:           # pamięć pozycji członka: krotka ścieżek zamiast listy kart (patrz _kopie)
+    if plik is _ODLOZONE:           # odłożone sprawdzanie plików: krotka ścieżek zamiast listy kart (_gotowa_strona)
         return _kandydaci(tekst)
     out, byly = [], set()
     for s in SCIEZKA_RE.findall(tekst or ""):
@@ -673,7 +676,7 @@ def widok_kroku(surowy: Mapping, *, utajnij: Callable[[str], str], poufny: Calla
 # - przebiegi (z `aktywny`) i wpisy wątku: równe co do wartości (porównanie słowników, bez skrótów),
 # - budzenia, etykieta i czytnik: te same obiekty; `import_` i `zrodlo_obcej`: te same wartości.
 # `utajnij` nie wchodzi do odcisku, bo _czlonek go nie czyta. `plik` też nie: jego wynik zależy od stanu dysku,
-# więc pamięć trzyma same ścieżki (_ODLOZONE), a pliki sprawdza każde wydanie (_kopie).
+# więc pamięć trzyma same ścieżki (_ODLOZONE), a pliki sprawdza dopiero _gotowa_strona (albo _kopie dla zrodla()).
 PAMIEC_CZLONKOW = 8
 _czlonkowie: OrderedDict[tuple, dict] = OrderedDict()
 _czlonkowie_blokada = threading.Lock()
@@ -701,7 +704,7 @@ def _tylko_dopisek(stara: list[tuple], linia: list[dict]) -> bool:
 
 def _ogon(jest: dict | None, agent: str, rola: str, linia: list[dict], przebiegi: list[dict],
           wpisy_id: Mapping[str, dict], *, wpisy: list[dict], obiekty: tuple, wartosci: tuple, czytnik,
-          **kw) -> tuple[list[dict], dict, dict]:
+          nadpisz: Mapping[str, Any] | None = None, **kw) -> tuple[list[dict], dict, dict]:
     """(pozycje, inf, ślad wznowienia): sam ogon, gdy linia różni się od zapamiętanej tylko dopiskiem; inaczej całość."""
     w = jest.get("wznow") if jest is not None else None
     if (w and getattr(czytnik, "wiersze_niezmienne", False) is True
@@ -711,35 +714,55 @@ def _ogon(jest: dict | None, agent: str, rola: str, linia: list[dict], przebiegi
         try:
             ogon, inf = _czlonek(agent, rola, linia, przebiegi, wpisy_id, czytnik=czytnik, plik=_ODLOZONE, wznow=w,
                                  slad=slad, **kw)
+            if nadpisz:
+                for p in ogon:
+                    p.update(nadpisz)
             return [*jest["pozycje"][:w["out"]], *ogon], inf, slad
         except _BezWznowienia:
             pass
     slad = {}
     pozycje, inf = _czlonek(agent, rola, linia, przebiegi, wpisy_id, czytnik=czytnik, plik=_ODLOZONE, slad=slad, **kw)
+    if nadpisz:
+        for p in pozycje:
+            p.update(nadpisz)
     return pozycje, inf, slad
 
 
+def _rozwiaz_pliki(pliki: Any, plik: Callable[[str], dict | None] | None) -> list[dict]:
+    """Zamienia odłożoną krotkę ścieżek (`_kandydaci`) albo załączników wpisu na listę kart plików."""
+    if not isinstance(pliki, tuple):
+        return list(pliki)
+    if not pliki:
+        return []
+    if isinstance(pliki[0], str):
+        return _z_kandydatow(pliki, plik)
+    return [(plik(z.get("path", "")) if plik else None) or dict(z) for z in pliki]
+
+
 def _kopie(pozycje: list[dict], plik: Callable[[str], dict | None] | None) -> list[dict]:
-    """Pozycje z pamięci do wydania wołającemu. Kopiowane jest wszystko, co wołający zmieniają albo mogliby zmienić
-    płytko: słownik pozycji, lista i słowniki kroków (_podglady_strony zdejmuje z kroku `_wynik` i wpisuje `podglad`),
-    lista plików (krotka ścieżek z pamięci staje się tu listą kart, liczoną na nowo). Zagnieżdżone `args` kroku,
-    `budzenie`, `rutyna`, `karta` i `dostawa` są wspólne z pamięcią: os_watku, _podglady_strony, _czyste,
-    pozycje_eksportu i pozycje_kontekstu tylko je czytają."""
+    """Pozycje z pamięci do wydania wołającemu `zrodla()` (pełna kopia i rozwiązanie plików dla całej listy)."""
     out = []
     for p in pozycje:
         p = dict(p)
         p["kroki"] = [dict(k) for k in p["kroki"]]
-        p["pliki"] = _z_kandydatow(p["pliki"], plik) if isinstance(p["pliki"], tuple) else list(p["pliki"])
+        p["pliki"] = _rozwiaz_pliki(p["pliki"], plik)
         out.append(p)
     return out
 
 
 def _wydanie(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wpisy_id: Mapping[str, dict], *,
              wid: str, wpisy: list[dict], czytnik, plik: Callable[[str], dict | None] | None,
-             **kw) -> tuple[list[dict], dict]:
-    """Wynik `_czlonek`; dla czytnika z umową `linie_niezmienne` z pamięci procesu, gdy dane wejściowe są te same."""
+             nadpisz: Mapping[str, Any] | None = None, odloz: bool = False, **kw) -> tuple[list[dict], dict]:
+    """Wynik `_czlonek`; dla czytnika z umową `linie_niezmienne` z pamięci procesu, gdy dane wejściowe są te same.
+    Przy `odloz=True` oddaje niemutowane pozycje z pamięci bez kopiowania całej historii (kopie i `plik()` robi
+    `_gotowa_strona` tylko dla zwracanej strony)."""
     if getattr(czytnik, "linie_niezmienne", False) is not True:      # atrapy i obce czytniki: bez pamięci
-        return _czlonek(agent, rola, linia, przebiegi, wpisy_id, czytnik=czytnik, plik=plik, **kw)
+        pozycje, inf = _czlonek(agent, rola, linia, przebiegi, wpisy_id, czytnik=czytnik,
+                                plik=_ODLOZONE if odloz else plik, **kw)
+        if nadpisz:
+            for p in pozycje:
+                p.update(nadpisz)
+        return pozycje, inf
     slot = (wid, agent, rola)
     obiekty = (czytnik, kw.get("budzenia"), kw.get("etykieta"))
     wartosci = (kw.get("import_"), kw.get("zrodlo_obcej"))
@@ -751,7 +774,7 @@ def _wydanie(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
             and jest["wartosci"] == wartosci and _ta_sama_linia(jest["linia"], linia)
             and jest["przebiegi"] == przebiegi and jest["wpisy"] == wpisy):
         pozycje, inf, slad = _ogon(jest, agent, rola, linia, przebiegi, wpisy_id, wpisy=wpisy, obiekty=obiekty,
-                                   wartosci=wartosci, czytnik=czytnik, **kw)
+                                   wartosci=wartosci, czytnik=czytnik, nadpisz=nadpisz, **kw)
         jest = {"obiekty": obiekty, "wartosci": wartosci, "przebiegi": przebiegi, "wpisy": wpisy,
                 "linia": [(s.get("sesja_id"), s.get("stan"), s.get("wiersze") or ()) for s in linia],
                 "pozycje": pozycje, "inf": inf, "wznow": slad or None}
@@ -760,12 +783,14 @@ def _wydanie(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
             _czlonkowie.move_to_end(slot)
             while len(_czlonkowie) > PAMIEC_CZLONKOW:
                 _czlonkowie.popitem(last=False)
+    if odloz:
+        return jest["pozycje"], jest["inf"]
     return _kopie(jest["pozycje"], plik), dict(jest["inf"])
 
 
 def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = None,
            utajnij: Callable[[str], str] | None = None, plik: Callable[[str], dict | None] | None = None,
-           omp_os: Callable[[Mapping], Mapping] | None = None) -> dict:
+           omp_os: Callable[[Mapping], Mapping] | None = None, _odloz: bool = False) -> dict:
     """{"zrodla": {klucz: [pozycje]}, "info": {klucz: {...}}, "g": pokolenie}. Klucze: `w` i `<agent>:<rola>`."""
     watek = db.watek(wid) or {}
     wpisy = db.wpisy(wid, limit=10_000)
@@ -776,7 +801,7 @@ def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = 
     for p in przebiegi:
         p["aktywny"] = p["stan"] in aktywne
     wpisy_id = {w["id"]: w for w in wpisy}
-    out = {"w": _wpisy(wpisy, plik)}
+    out = {"w": _wpisy(wpisy, _ODLOZONE if _odloz else plik)}
     info = {"w": {"koniec": len(wpisy), "od_ponownie": None, "skompaktowane": 0}}
     g = 0
     bledy: list[dict] = []
@@ -812,7 +837,8 @@ def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = 
         pozycje, inf = _wydanie(c["agent"], c["rola"], linia, przebiegi, wpisy_id,
                                 import_=watek.get("rodzaj") == "import", budzenia=budzenia,
                                 etykieta=etykieta or _etykieta_domyslna, utajnij=utajnij, plik=plik, czytnik=czytnik,
-                                zrodlo_obcej="telegram" if watek.get("rozmowca") else None, wid=wid, wpisy=wpisy)
+                                zrodlo_obcej="telegram" if watek.get("rozmowca") else None, wid=wid, wpisy=wpisy,
+                                odloz=_odloz)
         out[klucz] = pozycje
         info[klucz] = inf
         g += inf["skompaktowane"]
@@ -833,10 +859,8 @@ def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = 
             pozycje_l, inf_l = _wydanie("jarvo-lekki", "rozmowa", linia_l, przeb_l, wpisy_id,
                                         import_=watek.get("rodzaj") == "import", budzenia=budzenia,
                                         etykieta=etykieta or _etykieta_domyslna, utajnij=utajnij, plik=plik,
-                                        czytnik=czytnik, zrodlo_obcej=None, wid=wid, wpisy=wpisy)
-            for poz in pozycje_l:
-                poz["agent"] = "jarvo"
-                poz["lekki"] = True
+                                        czytnik=czytnik, zrodlo_obcej=None, wid=wid, wpisy=wpisy,
+                                        nadpisz={"agent": "jarvo", "lekki": True}, odloz=_odloz)
             out["jarvo-lekki:rozmowa"] = pozycje_l
             info["jarvo-lekki:rozmowa"] = inf_l
             g += inf_l["skompaktowane"]
@@ -847,17 +871,23 @@ def _scal(zr: Mapping[str, list[dict]]) -> list[tuple[str, dict]]:
     return list(heapq.merge(*[[(k, p) for p in v] for k, v in zr.items()], key=lambda x: x[1]["ts"]))
 
 
-def _czyste(p: dict) -> dict:
-    return {k: v for k, v in p.items() if not k.startswith("_")}
-
-
-def _podglady_strony(strona: list[tuple[str, dict]], utajnij: Callable[[str], str] | None) -> None:
-    """Podglądy wyników kroków tylko w pozycjach tej strony: oś czyta całą historię, a redakcja wszystkich wyników
-    była większością czasu zapytania."""
+def _gotowa_strona(strona: list[tuple[str, dict]], plik: Callable[[str], dict | None] | None,
+                   utajnij: Callable[[str], str] | None) -> list[dict]:
+    """Kopie pozycji wyłącznie dla zwracanej strony: zdejmuje klucze wewnętrzne (`_`), rozwiązuje podglądy wyników
+    kroków i sprawdza karty plików (`plik()`) bez mutowania pozycji trzymanych w pamięci członka."""
+    out = []
     for _s, p in strona:
-        for k in p.get("kroki") or ():
-            if "_wynik" in k:
-                k["podglad"] = _podglad(k.pop("_wynik"), utajnij)
+        poz = {k: v for k, v in p.items() if not k.startswith("_")}
+        kroki = []
+        for k in poz.get("kroki") or ():
+            kd = dict(k)
+            if "_wynik" in kd:
+                kd["podglad"] = _podglad(kd.pop("_wynik"), utajnij)
+            kroki.append(kd)
+        poz["kroki"] = kroki
+        poz["pliki"] = _rozwiaz_pliki(poz["pliki"], plik)
+        out.append(poz)
+    return out
 
 
 def os_watku(db, czytnik, wid: str, *, przed: str | None = None, po: str | None = None, limit: int = LIMIT,
@@ -865,7 +895,7 @@ def os_watku(db, czytnik, wid: str, *, przed: str | None = None, po: str | None 
     """Strona osi czasu: najnowsza (domyślnie), starsza (`przed`) albo nowsza (`po`)."""
     limit = max(1, min(int(limit or LIMIT), LIMIT_MAKS))
     k = dekoduj_kursor(przed or po)
-    dane = zrodla(db, czytnik, wid, **kw)
+    dane = zrodla(db, czytnik, wid, _odloz=True, **kw)
     zr, info, g = dane["zrodla"], dane["info"], dane["g"]
     scalone = _scal(zr)
     pelny = bool(k and k["g"] != g)
@@ -888,8 +918,8 @@ def os_watku(db, czytnik, wid: str, *, przed: str | None = None, po: str | None 
             nowe[s][1] = max(nowe[s][0], min(nowe[s][1], inf["od_ponownie"]))
     ma_starsze = any(p["_i"] < nowe.get(s, [0, 0])[0] for s, p in scalone)
     kursor = koduj_kursor(g, nowe)
-    _podglady_strony(strona, kw.get("utajnij"))
-    wynik = {"pozycje": [_czyste(p) for _s, p in strona], "przed": kursor if ma_starsze else None, "po": kursor}
+    wynik = {"pozycje": _gotowa_strona(strona, kw.get("plik"), kw.get("utajnij")),
+             "przed": kursor if ma_starsze else None, "po": kursor}
     if pelny:
         wynik["pelny"] = True
     if dane["bledy"]:                            # członek nieczytelny (schemat Hermesa): UI pokazuje żółtą linię
@@ -900,15 +930,14 @@ def os_watku(db, czytnik, wid: str, *, przed: str | None = None, po: str | None 
 def pozycje_eksportu(db, czytnik, wid: str, *, limit: int, **kw) -> list[dict]:
     """Ostatnie `limit` pozycji osi od najstarszej (eksport rozmowy): to samo co kolejne strony `os_watku` od
     najnowszej wstecz sklejone w jedną listę, ale z jednego odczytu historii zamiast odczytu na stronę."""
-    strona = _scal(zrodla(db, czytnik, wid, **kw)["zrodla"])[-max(1, int(limit)):]
-    _podglady_strony(strona, kw.get("utajnij"))
-    return [_czyste(p) for _s, p in strona]
+    strona = _scal(zrodla(db, czytnik, wid, _odloz=True, **kw)["zrodla"])[-max(1, int(limit)):]
+    return _gotowa_strona(strona, kw.get("plik"), kw.get("utajnij"))
 
 
 def pozycje_kontekstu(db, czytnik, wid: str, **kw) -> list[dict]:
     """Pozycje osi w kształcie wejścia kontekst.blok (wpisy właściciela i systemu, odpowiedzi agentów, budzenia)."""
     out = []
-    for _s, p in _scal(zrodla(db, czytnik, wid, **kw)["zrodla"]):
+    for _s, p in _scal(zrodla(db, czytnik, wid, _odloz=True, **kw)["zrodla"]):
         r = p["rodzaj"]
         if r == "wlasciciel" and p.get("wpis"):
             w = p["wpis"]
