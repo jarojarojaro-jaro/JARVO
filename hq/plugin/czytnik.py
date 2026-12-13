@@ -238,9 +238,33 @@ def tekst_tresci(content: Any) -> str:
     return str(content)
 
 
+def _dekoduj_tresc(raw: Any) -> Any:
+    """Dekoduje treść listową zapisaną z `PREFIKS_JSON` (jak `SessionDB._decode_content`)."""
+    if isinstance(raw, str) and raw.startswith(PREFIKS_JSON):
+        return _json(raw[len(PREFIKS_JSON):], raw)
+    return raw
+
+
+def _tekst_czesci(content: Any) -> str:
+    """Tylko części tekstowe treści (jak `context_compressor._content_text_for_contains`, bez `[screenshot]`)."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        out = []
+        for p in content:
+            if isinstance(p, str) and p:
+                out.append(p)
+            elif isinstance(p, dict) and isinstance(p.get("text"), str) and p["text"]:
+                out.append(p["text"])
+        return "\n".join(out)
+    return str(content)
+
+
 def czy_streszczenie(content: Any) -> bool:
     """Treść jest przekazaniem po kompresji (samodzielnym albo scalonym z poprzednią treścią)."""
-    tekst = tekst_tresci(content).lstrip()
+    tekst = _tekst_czesci(content).lstrip()
     if GRANICA_SCALENIA in tekst:
         tekst = tekst.split(GRANICA_SCALENIA, 1)[1].lstrip()
     return tekst.startswith(PRZEDROSTKI_STRESZCZENIA)
@@ -332,13 +356,14 @@ def _skroty_tozsamosci_wiersza(r: sqlite3.Row, *, hermes: bool) -> list[bytes]:
     """Skróty tożsamości widocznego wiersza bez indeksu; w trybie Hermesa dla nośnika kompresji obejmuje też
     rozpakowaną treść użytkownika (SessionDB._display_dedupe_key) albo znacznik czasu dla treści listowej."""
     out = [_skrot_tozsamosci(r)]
-    if hermes and r["role"] == "user" and (r["_compressed_summary"] or czy_streszczenie(r["content"])):
-        tresc = r["content"]
+    surowa = r["content"]
+    tresc = _dekoduj_tresc(surowa) if hermes else surowa
+    if hermes and r["role"] == "user" and (r["_compressed_summary"] or czy_streszczenie(tresc)):
         widok = _bez_przekazania(tresc)
         if widok is not None:
             klucz = ("user", widok, r["timestamp"], r["tool_call_id"], r["tool_calls"], r["tool_name"])
             out.append(hashlib.sha256(repr(klucz).encode("utf-8", "surrogatepass")).digest())
-        elif isinstance(tresc, str) and tresc.startswith(PREFIKS_JSON):
+        elif isinstance(surowa, str) and surowa.startswith(PREFIKS_JSON):
             out.append(b"ts:" + repr(r["timestamp"]).encode("utf-8"))
     return out
 
@@ -389,9 +414,7 @@ def _jak_hermes(r: sqlite3.Row) -> dict:
     m = {k: r[k] for k in r.keys() if k not in ("display_identity", "display_order")}
     if m.pop("_compressed_summary", 0):
         m["_compressed_summary"] = True
-    tresc = m.get("content")
-    if isinstance(tresc, str) and tresc.startswith(PREFIKS_JSON):
-        m["content"] = _json(tresc[len(PREFIKS_JSON):], tresc)
+    m["content"] = _dekoduj_tresc(m.get("content"))
     if m.get("tool_calls"):
         m["tool_calls"] = _json(m["tool_calls"], [])
     if m.get("display_metadata") is not None:
@@ -592,7 +615,7 @@ def _dopisz_nowe(nowe: list[sqlite3.Row], stary: dict, *, hermes: bool) -> tuple
             nowe_toz.add(skrot)
         if hermes:
             # streszczenia kompresji i komentarze Codex mogą zależeć od kontekstu w _project_for_display
-            if r["_compressed_summary"] or czy_streszczenie(r["content"]):
+            if r["_compressed_summary"] or czy_streszczenie(_dekoduj_tresc(r["content"])):
                 return None
             if ma_codex and r["codex_message_items"]:
                 return None

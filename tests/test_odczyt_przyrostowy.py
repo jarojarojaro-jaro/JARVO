@@ -309,6 +309,99 @@ def test_kontrprzyklad_dopisz_kopie_nosnika_kompresji_w_starej_sesji_hermes(tmp_
         cz.zamknij_pule()
 
 
+def test_kontrprzyklad_nosnik_kompresji_listowy_bez_flagi_w_starej_sesji_hermes(tmp_path, monkeypatch):
+    """W starej sesji bez indeksu listowy nośnik kompresji zapisany z prefiksem \\x00json: bez flagi
+    _compressed_summary=1 musi być rozpoznany w _dopisz_nowe (pełny odczyt) i w _skroty_tozsamosci_wiersza
+    (znacznik ts: w tozsamosci), żeby późniejsza kopia rozpakowanej treści użytkownika nie zdublowała pozycji."""
+    def rozpakuj_liste(tresc):
+        if not isinstance(tresc, list):
+            return None
+        for czesc in tresc:
+            txt = czesc.get("text") if isinstance(czesc, dict) else None
+            if isinstance(txt, str) and cz.KONIEC_STRESZCZENIA in txt:
+                reszta = txt.split(cz.KONIEC_STRESZCZENIA, 1)[1].lstrip()
+                return [{"type": "text", "text": reszta}] if reszta else None
+            if isinstance(txt, str) and cz.GRANICA_SCALENIA in txt:
+                przed = txt.split(cz.GRANICA_SCALENIA, 1)[0].strip()
+                if przed.startswith(cz.NAGLOWEK_SCALENIA):
+                    przed = przed[len(cz.NAGLOWEK_SCALENIA):].lstrip()
+                return [{"type": "text", "text": przed}] if przed else None
+        return None
+
+    class WiernaListowaAtrapaDB:
+        def __init__(self, sciezka, read_only=False):
+            self.sciezka = sciezka
+
+        def get_messages(self, sid, include_compacted=False):
+            with cz._odczyt(self.sciezka) as conn:
+                wybrane = {}
+                for r in conn.execute(
+                    "SELECT * FROM messages WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id ASC",
+                    (sid,),
+                ):
+                    if (cz._meta(r["display_metadata"]) or {}).get("model_only"):
+                        continue
+                    surowa = r["content"]
+                    dek = cz._dekoduj_tresc(surowa)
+                    tresc_klucz = surowa
+                    if r["role"] == "user" and (r["_compressed_summary"] or cz.czy_streszczenie(dek)):
+                        widok = rozpakuj_liste(dek)
+                        if widok is not None:
+                            tresc_klucz = cz.PREFIKS_JSON + json.dumps(widok)
+                    k = (r["role"], tresc_klucz, r["timestamp"], r["tool_call_id"], r["tool_calls"], r["tool_name"])
+                    jest = wybrane.get(k)
+                    if jest is None or (r["active"], r["id"]) > (jest["active"], jest["id"]):
+                        wybrane[k] = r
+                return [cz._jak_hermes(r) for r in wybrane.values()]
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(cz, "_hermes", lambda: (WiernaListowaAtrapaDB, lambda rows, home=None: [cz.projektuj(m) for m in rows]))
+    (tmp_path / "web").mkdir()
+    baza = stan_hermesa.zbuduj(tmp_path / "web" / "state.db")
+    try:
+        poz0, stan, r0 = cz.czytaj_przyrostowo(baza, "s-stara", None, hermes=True)
+        assert r0 == "pelny" and poz0
+
+        # 1. Dopisanie listowego nośnika z GRANICA_SCALENIA i _compressed_summary=0 -> musi być pełny odczyt
+        nosnik_1 = cz.PREFIKS_JSON + json.dumps([
+            {"type": "text", "text": f"{cz.NAGLOWEK_SCALENIA}\nPytanie MM\n{cz.GRANICA_SCALENIA}\n{stan_hermesa.STRESZCZENIE} 1"},
+        ])
+        zapis(baza, "INSERT INTO messages (session_id, role, content, timestamp, _compressed_summary, active, compacted) "
+                    "VALUES ('s-stara', 'user', ?, 501.0, 0, 1, 0)", (nosnik_1,))
+        poz1, stan, r1 = cz.czytaj_przyrostowo(baza, "s-stara", stan, hermes=True)
+        assert r1 == "pelny" and poz1 == cz.czytaj_przyrostowo(baza, "s-stara", None, hermes=True)[0]
+
+        # 2. Dopisanie rozpakowanej kopii z tym samym timestampem -> pełny odczyt, bez duplikatu
+        kopia_1 = cz.PREFIKS_JSON + json.dumps([{"type": "text", "text": "Pytanie MM"}])
+        zapis(baza, "INSERT INTO messages (session_id, role, content, timestamp, _compressed_summary, active, compacted) "
+                    "VALUES ('s-stara', 'user', ?, 501.0, 0, 1, 0)", (kopia_1,))
+        poz2, stan, r2 = cz.czytaj_przyrostowo(baza, "s-stara", stan, hermes=True)
+        pelny2 = cz.czytaj_przyrostowo(baza, "s-stara", None, hermes=True)[0]
+        assert r2 == "pelny" and poz2 == pelny2 and len(poz2) == len(poz1)
+
+        # 3. Listowy nośnik z obrazem PRZED tekstem streszczenia (bez GRANICA_SCALENIA) i _compressed_summary=0
+        nosnik_2 = cz.PREFIKS_JSON + json.dumps([
+            {"type": "image_url", "image_url": {"url": "https://example.invalid/a.png"}},
+            {"type": "text", "text": f"{stan_hermesa.STRESZCZENIE} 2\n{cz.KONIEC_STRESZCZENIA}\nPo obrazie"},
+        ])
+        assert cz.czy_streszczenie(cz._dekoduj_tresc(nosnik_2)) is True
+        zapis(baza, "INSERT INTO messages (session_id, role, content, timestamp, _compressed_summary, active, compacted) "
+                    "VALUES ('s-stara', 'user', ?, 502.0, 0, 1, 0)", (nosnik_2,))
+        poz3, stan, r3 = cz.czytaj_przyrostowo(baza, "s-stara", stan, hermes=True)
+        assert r3 == "pelny" and poz3 == cz.czytaj_przyrostowo(baza, "s-stara", None, hermes=True)[0]
+
+        kopia_2 = cz.PREFIKS_JSON + json.dumps([{"type": "text", "text": "Po obrazie"}])
+        zapis(baza, "INSERT INTO messages (session_id, role, content, timestamp, _compressed_summary, active, compacted) "
+                    "VALUES ('s-stara', 'user', ?, 502.0, 0, 1, 0)", (kopia_2,))
+        poz4, stan, r4 = cz.czytaj_przyrostowo(baza, "s-stara", stan, hermes=True)
+        pelny4 = cz.czytaj_przyrostowo(baza, "s-stara", None, hermes=True)[0]
+        assert r4 == "pelny" and poz4 == pelny4 and len(poz4) == len(poz3)
+    finally:
+        cz.zamknij_pule()
+
+
 def test_kontrprzyklad_stan_innej_sesji_nie_jest_uzywany(tmp_path):
     """Przekazanie stanu z jednej sesji do drugiej w czytaj_przyrostowo nie może zwrócić 'bez_zmian'."""
     (tmp_path / "web").mkdir()
