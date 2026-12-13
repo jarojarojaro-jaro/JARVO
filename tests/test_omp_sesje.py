@@ -35,6 +35,38 @@ def w(tmp_path, monkeypatch):
     return wpis
 
 
+def _pytan_o_dzierzawe(tmp_path) -> int:
+    return sum(1 for l in (tmp_path / "atrapa" / "argv.jsonl").read_text().splitlines()
+               if json.loads(l)[:2] == ["session", "lease"])
+
+
+def test_wolna_sesja_nie_uruchamia_omp_co_runde(w, tmp_path, monkeypatch):
+    """13.12 panel w spoczynku uruchamiał `omp session lease` 15 razy w 40 s (ok. 20% rdzenia): każda runda stanów
+    pytała o każdą wolną sesję od nowa. Odpowiedź „nikt nie trzyma” żyje, póki plik sesji stoi; zmiana pliku, upływ
+    DZIERZAWA_WOLNA_S i pytanie skrzynki przed turą (bez pamięci) pytają od nowa, a trzymana sesja co DZIERZAWA_S."""
+    zegar = [1000.0]
+    monkeypatch.setattr(om.time, "monotonic", lambda: zegar[0])
+    plik = tmp_path / "k" / "sesje" / f"2026_{w.sesja}.jsonl"
+    plik.write_text("{}\n")
+    for _ in range(10):                                       # dziesięć rund stanów co 2 s
+        assert om.stan(w)["stan"] == "wolny"
+        zegar[0] += 2.0
+    assert _pytan_o_dzierzawe(tmp_path) == 1
+    (tmp_path / "atrapa" / "held.json").write_text(json.dumps([w.sesja]))
+    assert om.stan(w)["stan"] == "wolny"                      # plik sesji stoi: odpowiedź z pamięci
+    plik.write_text("{}\n{}\n")                               # omp w terminalu dopisał krok
+    assert om.stan(w)["stan"] == "terminal" and _pytan_o_dzierzawe(tmp_path) == 2
+    zegar[0] += 1.0
+    assert om.stan(w)["stan"] == "terminal" and _pytan_o_dzierzawe(tmp_path) == 2      # trzymana: pamięć DZIERZAWA_S
+    (tmp_path / "atrapa" / "held.json").write_text("[]")
+    zegar[0] += om.DZIERZAWA_S
+    assert om.stan(w)["stan"] == "wolny" and _pytan_o_dzierzawe(tmp_path) == 3         # koniec terminala widać od razu
+    zegar[0] += om.DZIERZAWA_WOLNA_S
+    assert om.stan(w)["stan"] == "wolny" and _pytan_o_dzierzawe(tmp_path) == 4         # po czasie pytanie od nowa
+    assert om.dzierzawa(w) is False and _pytan_o_dzierzawe(tmp_path) == 5              # skrzynka: zawsze świeże
+
+
+
 def test_wpisy_z_konfiguracji(tmp_path):
     k = tmp_path / "jarvo" / "konfig"
     k.mkdir(parents=True)

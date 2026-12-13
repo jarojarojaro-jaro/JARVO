@@ -109,9 +109,10 @@ KLUCZ_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 SESJA_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z-]{5,63}")
 TURA_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
 DZIERZAWA_S = 2.0
+DZIERZAWA_WOLNA_S = 60.0     # wolna sesja z niezmienionym plikiem: tyle żyje odpowiedź „nikt jej nie trzyma”
 W_TLE_S = 60.0              # terminal w tmux bez ekranu i bez zapisu w sesji tyle sekund = wolny dla panelu i skrzynki
 START_S = 30.0              # wiadomość w wolnej sesji młodsza niż tyle sekund: skrzynka ją właśnie bierze (start tury)
-_dzierzawy: dict[str, tuple[float, bool | None]] = {}
+_dzierzawy: dict[str, tuple[float, bool | None, tuple | None]] = {}
 PLIK_LICZNIKA, PLIK_ZATRZYMAJ, PLIK_ZWOLNIJ, BUDZIK = "licznik.json", "zatrzymaj", "zwolnij", ".budzik"
 # komendy panelu, które skrzynka wykonuje przez RPC omp (jarvo/sesje_omp.py): nazwa → (opis, aliasy)
 KOMENDY = {"compact": ("Skompresuj kontekst sesji; po spacji możesz dodać, na czym się skupić", ("compress",))}
@@ -360,11 +361,28 @@ def blokada_zajeta(w: Wpis) -> bool:
     return False
 
 
+def _slad_sesji(w: Wpis) -> tuple | None:
+    """(mtime, rozmiar) pliku sesji: omp, który trzyma sesję i pracuje, dopisuje ten plik."""
+    plik = plik_sesji(w)
+    try:
+        s = plik.stat() if plik else None
+    except OSError:
+        s = None
+    return (s.st_mtime_ns, s.st_size) if s else None
+
+
 def dzierzawa(w: Wpis, *, pamiec: float = 0.0) -> bool | None:
-    """`omp session lease --json -- <sesja>`: True, gdy sesję trzyma działający omp; None, gdy nie wiadomo."""
+    """`omp session lease --json -- <sesja>`: True, gdy sesję trzyma działający omp; None, gdy nie wiadomo.
+    Z `pamiec` odpowiedź żyje tyle sekund, a „nikt nie trzyma” żyje DZIERZAWA_WOLNA_S, póki plik sesji się nie zmienia
+    (13.12: panel w spoczynku uruchamiał omp 15 razy w 40 s, ok. 20% rdzenia). Bez `pamiec` (skrzynka przed turą)
+    zawsze świeże pytanie."""
     teraz = time.monotonic()
-    if pamiec and w.sesja in _dzierzawy and teraz - _dzierzawy[w.sesja][0] < pamiec:
-        return _dzierzawy[w.sesja][1]
+    slad = _slad_sesji(w)
+    jest = _dzierzawy.get(w.sesja)
+    if pamiec and jest:
+        wiek = teraz - jest[0]
+        if wiek < pamiec or (jest[1] is False and jest[2] == slad and wiek < DZIERZAWA_WOLNA_S):
+            return jest[1]
     omp = program_omp()
     wynik: bool | None = None
     if omp:
@@ -376,7 +394,7 @@ def dzierzawa(w: Wpis, *, pamiec: float = 0.0) -> bool | None:
                                                  for h in held if h)
         except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
             wynik = None
-    _dzierzawy[w.sesja] = (teraz, wynik)
+    _dzierzawy[w.sesja] = (teraz, wynik, slad)
     return wynik
 
 

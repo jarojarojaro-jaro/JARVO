@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Panel w spoczynku pyta omp o wolną sesję raz na minutę albo po zmianie jej pliku, a nie przy każdej rundzie stanów (każde pytanie to start programu omp, ok. 0,2 s procesora).
 - Mózg, wyszukiwanie i przypomnienia nie padają, gdy notatka zniknie w trakcie odświeżania indeksu (kompilacja albo przeniesienie w tej samej chwili).
 - Brama daje każdej wtyczce 120 s na start, a `jarvo doctor` ma wiersz „wtyczki bramy”: czerwony, gdy działająca brama pominęła wtyczkę (np. narzędzie Komputera).
 - Hasło wpisane krokiem `fill_password` jest w migawce strony ukryte także wtedy, gdy strona pokazuje je jako zwykły tekst („pokaż hasło”).
