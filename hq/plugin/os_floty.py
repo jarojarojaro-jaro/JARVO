@@ -54,7 +54,7 @@ DZIEN_MAKS = 1000
 ODCZYT_ZRODLA = ("same-origin", "none")
 DZIEN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 AGENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
-ID_RE = re.compile(r"^[pkrto]:[A-Za-z0-9_.:@+-]{1,300}$")
+ID_RE = re.compile(r"^[pkrto]:[A-Za-z0-9_.:@+/-]{1,300}$")
 KARTA_RE = re.compile(r"k:(t_[0-9a-f]{4,32})")      # wpis karty; numer zadania jak KARTA w jarvo/sprzatanie_kart.py
 POWOD_PANELU = "odwołane przyciskiem w panelu"
 ODWOLAJ_S = 180.0               # `jarvo flota stop`: dwa wywołania Hermesa po ≤ 60 s i zatrzymanie procesów zadania
@@ -856,7 +856,7 @@ def dolacz(router, *, plik: Path | str, log: Callable[[str], None] | None = None
         if obca(request):
             return blad(403, "csrf", "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.",
                         "Read refused: the request did not come from the Jarvo dashboard.")
-        if not ID_RE.match(id):
+        if not ID_RE.match(id) or ".." in id or "//" in id:
             return blad(404, "brak", "Nie ma takiego zadania.", "No such task.")
         try:
             w = await asyncio.to_thread(wpis, plik, id)

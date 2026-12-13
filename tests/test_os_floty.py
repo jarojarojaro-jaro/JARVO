@@ -354,6 +354,27 @@ def test_trasy(swiat):
     assert c.get("/flota/os", params={"q": "  ", "dzien": "2026-11-28"}).json()["dzien"] == "2026-11-28"
 
 
+def test_trasa_wpis_rutyny_ze_slashem(swiat):
+    """Wpis rutyny ma id `r:<profil>/<rodzaj>/<plik>` (z ukośnikami): kliknięcie na osi woła
+    GET /flota/os/r%3Ajarvo%2Fjarvo-daily-brief%2Fa i ma zwrócić 200 z pełnym wpisem, a `..` lub `//` nadal 404."""
+    fastapi = pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    s = swiat
+    s.z.zbierz()
+    router = fastapi.APIRouter()
+    OS.dolacz(router, plik=s.plik)
+    app = fastapi.FastAPI()
+    app.include_router(router)
+    c = TestClient(app)
+    r = c.get("/flota/os/r%3Ajarvo%2Fjarvo-daily-brief%2Fa")
+    assert r.status_code == 200, r.text
+    w = r.json()["zadanie"]
+    assert w["id"] == "r:jarvo/jarvo-daily-brief/a" and w["tytul"] == "Poranny brief"
+    assert c.get("/flota/os/r%3A..%2Fetc").status_code == 404
+    assert c.get("/flota/os/r%3Ajarvo%2F%2Fa").status_code == 404
+
+
 def test_cli_flota_os(swiat, capsys):
     from jarvo import cli, os_floty_cli
     s = swiat
