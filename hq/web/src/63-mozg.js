@@ -535,7 +535,7 @@ function MozgWidok() {
     barwy.current = mozgBarwy(korzen.current);
     neuron.current = utworzNeuron(pudlo.current, {
       motyw: () => barwy.current, centrum: () => klik.current.centrum, podpis: () => klik.current.podpis,
-      nazwa: (d) => L(d.nazwa, d.nazwa_en || d.nazwa), tytul: (n) => n._t, miejsce: (id) => klik.current.miejsce(id),
+      nazwa: (d) => L(d.nazwa, d.nazwa_en || d.nazwa), tytul: (n) => n._t,
       notatka: (id) => klik.current.notatka(id), czesc: (k, g) => klik.current.czesc(k, g), wyzej: (calkiem) => klik.current.wyzej(calkiem),
       dymek: (d) => setDymek(d),
       // ile mapy zasłaniają u góry pole szukania (i „Najważniejsze”), a u dołu panel poziomu (telefon: kadr części)
@@ -630,7 +630,6 @@ function MozgWidok() {
   const centrum = z.klucz === "jarvo" ? "JARVO" : z.klucz.toUpperCase();
   klik.current = {
     centrum, podpis: mapa ? mozgIle(mapa.kat.reduce((a, d) => a + d.ile, 0), "notatka", "notatki", "notatek", "notes") : "",
-    miejsce: (id) => (mapa ? nazwaMiejsca(mapa.gdzie.get(id)) : ""),
     notatka: (id) => idz(doNotatki(id)),
     czesc: (k, g) => idz({ k, g: g || "", o: "" }),
     // klik w tło: przy otwartej notatce zamyka notatkę, inaczej poziom wyżej (grupa → część → cały mózg); klik w środek: cały mózg

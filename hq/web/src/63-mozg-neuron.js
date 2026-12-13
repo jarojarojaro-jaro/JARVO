@@ -258,7 +258,7 @@ function utworzNeuron(pudlo, o) {
     const k = Math.min(w / (bb[2] - bb[0]), h / (bb[3] - bb[1]), kmaks);
     return { x: (bb[0] + bb[2]) / 2 - (m.l + w / 2 - W / 2) / k, y: (bb[1] + bb[3]) / 2 - (m.t + h / 2 - H / 2) / k, k };
   };
-  const waski = () => W < 700;   // jak @container app (max-width: 700px) w style.css
+  const waski = () => W <= 700;
   // marginesy poziomu: na telefonie wąsko w bok (napisy części dociskają się do brzegu) i z zasłonami widoku (o.zaslony)
   function marginesy(bok, gora) {
     if (!waski()) return { l: bok, r: bok, t: gora, b: gora };
@@ -285,9 +285,13 @@ function utworzNeuron(pudlo, o) {
   }
 
   // ---- rysowanie
+  let zakryta = false;
   function rozmiar() {
     const r = pudlo.getBoundingClientRect();
-    dpr = Math.min(2, window.devicePixelRatio || 1); W = Math.max(1, r.width); H = Math.max(1, r.height);
+    // Pełnoekranowa notatka chowa mapę. ResizeObserver wznowi ją po odsłonięciu.
+    zakryta = !r.width || !r.height;
+    if (zakryta) return;
+    dpr = Math.min(2, window.devicePixelRatio || 1); W = r.width; H = r.height;
     for (const c of [cgl, c2]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.width = W + "px"; c.style.height = H + "px"; }
   }
   function rysujGL(czas) {
@@ -434,7 +438,7 @@ function utworzNeuron(pudlo, o) {
   // jedna klatka na żądanie (CPU w spoczynku = 0)
   function klatka(teraz) {
     raf = 0;
-    if (!zywy) return;
+    if (!zywy || zakryta) return;
     if (lot) {
       const t = Math.min(1, (teraz - lot.t) / lot.ms);
       const e = lot.kolo ? 1 - Math.pow(1 - t, 3) : t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -506,10 +510,15 @@ function utworzNeuron(pudlo, o) {
     wheel: (e) => { e.preventDefault(); const p = poz(e); zoom(p[0], p[1], Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0016)), true); },
   };
   for (const [n, f] of Object.entries(zd)) c2.addEventListener(n, f, n === "wheel" ? { passive: false } : undefined);
-  const ro = new ResizeObserver(() => { rozmiar(); if (u) Object.assign(kam, cel()); zamow(); });
+  const ro = new ResizeObserver(() => {
+    rozmiar();
+    lot = null;
+    if (zakryta) return;
+    if (u) Object.assign(kam, cel());
+    zamow();
+  });
   ro.observe(pudlo);
-  const widocznosc = () => zamow();
-  document.addEventListener("visibilitychange", widocznosc);
+  document.addEventListener("visibilitychange", zamow);
   const utrata = (e) => { e.preventDefault(); prog = null; bufory = null; };
   const powrot = () => { zbuduj(); zamow(); };
   cgl.addEventListener("webglcontextlost", utrata); cgl.addEventListener("webglcontextrestored", powrot);
@@ -530,11 +539,12 @@ function utworzNeuron(pudlo, o) {
       Object.assign(stan, { fok, grupa, wybrana, traf });
       // nowy poziom: najechanie (włókna, karta) gaśnie do następnego ruchu myszy, żeby po przybliżeniu był spokój
       if (zmiana) { stan.nad = null; stan.nadP = -1; }
+      if (zakryta) return;
       if (zmiana) lec(cel(), animuj ? 900 : 0); else zamow();
     },
     zniszcz() {
       zywy = false; if (raf) cancelAnimationFrame(raf);
-      ro.disconnect(); document.removeEventListener("visibilitychange", widocznosc);
+      ro.disconnect(); document.removeEventListener("visibilitychange", zamow);
       for (const [n, f] of Object.entries(zd)) c2.removeEventListener(n, f);
       const ext = gl && gl.getExtension("WEBGL_lose_context"); if (ext) ext.loseContext();
       cgl.remove(); c2.remove();

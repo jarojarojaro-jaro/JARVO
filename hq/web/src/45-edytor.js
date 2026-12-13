@@ -279,12 +279,24 @@ function typoPrzesun(typo, fn) {
 }
 const projTotal = (p) => p.clips.reduce((a, c) => a + clipDur(c), 0);
 
+// Duże klatki eksportu: przeglądarka koduje asynchronicznie, API nadal dostaje pełny obraz data URL.
+async function klatkaEksportu(c, typ, jakosc) {
+  const blob = await new Promise((ok) => c.toBlob(ok, typ, jakosc));
+  if (!blob) throw new Error(L("Nie udało się zakodować klatki.", "Could not encode the frame."));
+  return new Promise((ok, blad) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result);
+    r.onerror = () => blad(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
 async function textPng(t, W, H, hi = -1) {
   await fontLoad(textFont(t, H, W).font, t.text);
   const c = document.createElement("canvas");
   c.width = W; c.height = H;
   drawText(c.getContext("2d"), t, W, H, hi);
-  return c.toDataURL("image/png");
+  return klatkaEksportu(c, "image/png");
 }
 
 // ------------------------------------------------------------------ media: adresy blob i miniatury
@@ -1069,10 +1081,12 @@ function VideoEditor({ path, onClose }) {
     }
     // typografia (słowo po słowie) pod zwykłymi tekstami; kroje wczytują się raz na zmianę planu
     if (typoBloki(P).length) {
-      const fk = typoFonty(P, w, h).map(([f, txt]) => f + txt).join("|");
+      const fonty = typoFonty(P, w, h);
+      const fk = fonty.map(([f, txt]) => f + txt).join("|");
       if (typoFontRef.current !== fk) {
         typoFontRef.current = fk;
-        Promise.all(typoFonty(P, w, h).map(([f, txt]) => fontLoad(f, txt))).then(() => drawOverlay());
+        const brak = fonty.filter(([f, txt]) => !fontGotowy(f, txt));
+        if (brak.length) Promise.all(brak.map(([f, txt]) => fontLoad(f, txt))).then(() => drawOverlay());
       }
       typoRysuj(g, P, w, h, now, "tyl");
       osobaNaWierzch(g, P, w, h, now, zs, cien);
@@ -1545,14 +1559,14 @@ function VideoEditor({ path, onClose }) {
             if (s.podpis) {
               g.clearRect(0, 0, w, h);
               typoRysuj(g, p, w, h, (s.od + 0.5) / fps, k);
-              png = c.toDataURL("image/webp", 0.92);   // WebP ~3,5× lżejszy od PNG, tak samo ostry; bez WebP przeglądarka da PNG
-              if (++gotowe % 10 === 0) { setJob({ state: "prep", progress: gotowe / ile }); await new Promise((r) => setTimeout(r, 0)); }
+              png = await klatkaEksportu(c, "image/webp", 0.92);
+              if (++gotowe % 10 === 0) setJob({ state: "prep", progress: gotowe / ile });
             }
             typo[k].push([s.od, s.do, png]);
           }
         }
         g.clearRect(0, 0, w, h);
-        typo.pusty = c.toDataURL("image/webp", 0.92);   // pusta klatka w tym samym formacie co klatki (lista concat)
+        typo.pusty = await klatkaEksportu(c, "image/webp", 0.92);
       }
       const r = await api.editExport(path, { ...p, texts }, pngs, karaoke, typo);
       setJob(r);
@@ -2633,10 +2647,11 @@ function VideoEditor({ path, onClose }) {
       aria-label=${`${L("Uwaga", "Note")} ${edClock(n.t)}`} onPointerDown=${(e) => e.stopPropagation()}
       onClick=${(e) => { e.stopPropagation(); player.seek(n.t); setNoteHi(n.id); if (!ask) setAsk({ text: "", reply: "", busy: false }); }}>${n.done ? "✓" : ""}</button>`)}
   </div>`;
-  const textTrack = html`<div class="thq-ed-track is-text" style=${{ height: `${(p.texts.length ? nLanes : 1) * 26 + 6}px` }} onPointerDown=${rulerDown} onClick=${() => mobile && setSel(null)}>
+  const pasTekstu = mobile ? 48 : 26, pasAudio = mobile ? 48 : 38;
+  const textTrack = html`<div class="thq-ed-track is-text" style=${{ height: `${nLanes * pasTekstu + 6}px` }} onPointerDown=${rulerDown} onClick=${() => mobile && setSel(null)}>
     ${mobile && html`<button type="button" class="thq-ed-lane" onPointerDown=${(e) => e.stopPropagation()} onClick=${(e) => { e.stopPropagation(); addText(); setTool("text:tekst"); }} aria-label=${L("Dodaj tekst", "Add text")}>${ED_ICON.text}</button>`}
     ${p.texts.map((x) => html`<div key=${x.id} class=${cx("thq-ed-item is-text", x.cap && "is-cap", sel && sel.id === x.id && "is-sel")}
-      style=${{ left: `${x.start * pps}px`, width: `${Math.max(6, (x.end - x.start) * pps)}px`, top: `${3 + textLane[x.id] * 26}px` }}
+      style=${{ left: `${x.start * pps}px`, width: `${Math.max(6, (x.end - x.start) * pps)}px`, top: `${3 + textLane[x.id] * pasTekstu}px` }}
       onPointerDown=${(e) => textDown(e, x)} onClick=${(e) => pick(e, "text", x.id)}>
       <i class="thq-ed-h is-l" onPointerDown=${(e) => textDown(e, x, "l")}></i><span>${x.text}</span><i class="thq-ed-h is-r" onPointerDown=${(e) => textDown(e, x, "r")}></i></div>`)}
     ${mobile && !p.texts.length && html`<button type="button" class="thq-ed-add" style=${{ left: `${t * pps}px` }} onClick=${(e) => { e.stopPropagation(); addText(); setTool("text:tekst"); }}>${ED_ICON.plus}${L("Dodaj tekst", "Add text")}</button>`}
@@ -2648,9 +2663,9 @@ function VideoEditor({ path, onClose }) {
     if (li < 0) { li = tLanes.length; tLanes.push(0); }
     tLanes[li] = b.end; typoLane[b.id] = li;
   }
-  const typoTrack = tLanes.length > 0 && html`<div class="thq-ed-track is-typo" style=${{ height: `${tLanes.length * 26 + 6}px` }} onPointerDown=${rulerDown} onClick=${() => mobile && setSel(null)}>
+  const typoTrack = tLanes.length > 0 && html`<div class="thq-ed-track is-typo" style=${{ height: `${tLanes.length * pasTekstu + 6}px` }} onPointerDown=${rulerDown} onClick=${() => mobile && setSel(null)}>
     ${typoBloki(p).map((b) => html`<div key=${b.id} class=${cx("thq-ed-item is-typo", b.warstwa === "tyl" && "is-tyl", kamRuch.has(b.id) && "is-kam", sel && sel.type === "typo" && sel.id === b.id && "is-sel")}
-      style=${{ left: `${b.start * pps}px`, width: `${Math.max(6, (b.end - b.start) * pps)}px`, top: `${3 + typoLane[b.id] * 26}px` }}
+      style=${{ left: `${b.start * pps}px`, width: `${Math.max(6, (b.end - b.start) * pps)}px`, top: `${3 + typoLane[b.id] * pasTekstu}px` }}
       title=${`${typoTekst(b)}${b.warstwa === "tyl" ? ` · ${L("za osobą", "behind the person")}` : ""}${kamRuch.has(b.id) ? ` · ${L("kamera", "camera")}: ${L(...TYPO_RUCHY_NAZWY[kamRuch.get(b.id).ruch])}` : ""}`}
       onPointerDown=${(e) => typoDown(e, b)} onClick=${(e) => pick(e, "typo", b.id)}>
       <i class="thq-ed-h is-l" onPointerDown=${(e) => typoDown(e, b, "l")}></i><span>${b.slowa.map((w, k) => html`<b key=${k} class=${`is-w${typoClamp(Math.round(+w.waga || 0), 0, 3)}`}>${w.tekst} </b>`)}</span><i class="thq-ed-h is-r" onPointerDown=${(e) => typoDown(e, b, "r")}></i></div>`)}
@@ -2683,13 +2698,13 @@ function VideoEditor({ path, onClose }) {
       aria-label=${L("Dodaj klip", "Add clip")}>${ED_ICON.plus}</button>`}
   </div>`;
   const pasy = pasyAudio(p.audio);
-  const audioTrack = html`<div class="thq-ed-track is-audio" style=${{ height: `${pasy.n * 38 - 4}px` }} onPointerDown=${rulerDown} onClick=${() => mobile && setSel(null)}>
+  const audioTrack = html`<div class="thq-ed-track is-audio" style=${{ height: `${pasy.n * pasAudio - 4}px` }} onPointerDown=${rulerDown} onClick=${() => mobile && setSel(null)}>
     ${mobile && html`<button type="button" class="thq-ed-lane" onPointerDown=${(e) => e.stopPropagation()} onClick=${(e) => { e.stopPropagation(); setSel(null); setTool("audio"); }} aria-label=${L("Audio", "Audio")}>${ED_ICON.audio}</button>`}
     ${p.audio.map((m) => {
       const w = waves[m.src];
       const wave = w && w.url ? { backgroundImage: `url(${w.url})`, backgroundSize: `${w.dur * pps}px 100%`, backgroundPosition: `${-m.in * pps}px 0`, backgroundRepeat: "no-repeat" } : {};
       return html`<div key=${m.id} class=${cx("thq-ed-item is-audio", m.linked && "is-linked", sel && sel.id === m.id && "is-sel")}
-      style=${{ left: `${m.start * pps}px`, top: `${(pasy.pas[m.id] || 0) * 38}px`, width: `${Math.max(6, audioDur(m) * pps)}px`, ...wave }} onPointerDown=${(e) => audioDown(e, m)} onClick=${(e) => pick(e, "audio", m.id)}>
+      style=${{ left: `${m.start * pps}px`, top: `${(pasy.pas[m.id] || 0) * pasAudio}px`, width: `${Math.max(6, audioDur(m) * pps)}px`, ...wave }} onPointerDown=${(e) => audioDown(e, m)} onClick=${(e) => pick(e, "audio", m.id)}>
       <i class="thq-ed-h is-l" onPointerDown=${(e) => audioDown(e, m, "l")}></i><span>${m.linked && ED_ICON.link}${audioNazwa(m)}${Math.abs(m.volume - 1) > 0.01 ? ` · ${fmtDb(m.volume)}` : ""}</span>${volLine("audio", m)}${fadeMarks(m, audioNaOsi(m, total))}
       <i class="thq-ed-h is-r" onPointerDown=${(e) => audioDown(e, m, "r")}></i></div>`;
     })}
@@ -2942,10 +2957,19 @@ function typoProbka(P) {
 }
 function TypoStyle({ P, klatka, onPick }) {
   const T = P.typo || {}, cur = TYPO_MOTYWY[T.motyw] ? T.motyw : "czysty";
-  const probka = typoProbka(P);
-  const klucz = JSON.stringify([probka.slowa, T.akcent || "", T.paleta || []]);
+  // Przy edycji słowa motywy są kilka ekranów niżej. Nie rysuj ich, dopóki tam nie przewinięto.
+  const lista = useRef(null);
+  const [pokaz, setPokaz] = useState(false);
+  useEffect(() => {
+    const io = new IntersectionObserver(([w]) => setPokaz(w.isIntersecting));
+    io.observe(lista.current);
+    return () => io.disconnect();
+  }, []);
+  const probka = pokaz && typoProbka(P);
+  const klucz = pokaz && JSON.stringify([probka.slowa, T.akcent || "", T.paleta || []]);
   const [tlo, setTlo] = useState(null);
   useEffect(() => {        // tło kart: pas klatki podglądu na wysokości bloku (kontrast jak w filmie)
+    if (!pokaz) return;
     const f = klatka();
     if (!f) return;
     const [W, H] = TYPO_KARTA, c = document.createElement("canvas");
@@ -2953,15 +2977,15 @@ function TypoStyle({ P, klatka, onPick }) {
     const k = Math.max(W / f.vw, H / f.vh), sh = H / k;
     const sy = typoClamp(probka.zrodloY * f.vh - sh / 2, 0, f.vh - sh);
     try { c.getContext("2d").drawImage(f.el, (f.vw - W / k) / 2, sy, W / k, sh, 0, 0, W, H); setTlo(c); } catch (_) { /* klatka niegotowa: szare tło */ }
-  }, [cur]);
-  return html`<div class="thq-ed-style" role="group" aria-label=${L("Styl filmu", "Film style")}>${Object.keys(TYPO_MOTYWY).map((k) => html`<${TypoStylKarta}
+  }, [cur, pokaz]);
+  return html`<div class="thq-ed-style" ref=${lista} role="group" aria-label=${L("Styl filmu", "Film style")}>${Object.keys(TYPO_MOTYWY).map((k) => html`<${TypoStylKarta}
     key=${k} k=${k} T=${T} probka=${probka} klucz=${klucz} tlo=${tlo} on=${k === cur} onPick=${onPick}/>`)}</div>`;
 }
 function TypoStylKarta({ k, T, probka, klucz, tlo, on, onPick }) {
   const ref = useRef(null);
   useEffect(() => {
     const c = ref.current;
-    if (!c) return undefined;
+    if (!c || !probka) return undefined;
     let alive = true;
     const [W, H] = TYPO_KARTA;
     const Pk = { typo: { ...T, kamera: undefined, motyw: k, bloki: [probka] } };   // karta stylu bez kamery
@@ -2973,8 +2997,9 @@ function TypoStylKarta({ k, T, probka, klucz, tlo, on, onPick }) {
       if (tlo) g.drawImage(tlo, 0, 0, W, H);
       typoRysuj(g, Pk, W, H, 1);
     };
-    draw();
-    Promise.all(typoFonty(Pk, W, H).map(([f, t]) => fontLoad(f, t))).then(draw);
+    const brak = typoFonty(Pk, W, H).filter(([f, t]) => !fontGotowy(f, t));
+    if (brak.length) Promise.all(brak.map(([f, t]) => fontLoad(f, t))).then(draw, draw);
+    else draw();
     return () => { alive = false; };
   }, [k, klucz, tlo]);
   return html`<button type="button" class=${cx("thq-ed-styl", on && "is-on")} aria-pressed=${on} onClick=${() => onPick(k)}>

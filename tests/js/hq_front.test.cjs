@@ -3050,4 +3050,46 @@ test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury do
   sprzatania.forEach((f) => f());
 });
 
+test("Mózg: notatka na cały ekran zatrzymuje rysowanie, odsłonięcie wznawia mapę", () => {
+  let szer = 390, zmiana, rysunki = 0;
+  const klatki = [];
+  const ctx = vm.createContext({
+    performance, window: {}, matchMedia: () => ({ matches: false }),
+    document: { addEventListener() {}, createElement: () => ({
+      style: {}, setAttribute() {}, addEventListener() {},
+      getContext: (typ) => typ === "2d" ? { setTransform() {}, clearRect() { rysunki++; } } : null,
+    }) },
+    ResizeObserver: class { constructor(f) { zmiana = f; } observe() {} },
+    requestAnimationFrame: (f) => klatki.push(f),
+  });
+  const utworz = vm.runInContext(fs.readFileSync(path.join(SRC, "63-mozg-neuron.js"), "utf8") + "\n;utworzNeuron", ctx);
+  const mapa = utworz({ append() {}, getBoundingClientRect: () => ({ width: szer, height: 800 }) }, {});
+  const rysuj = () => klatki.splice(0).forEach((f) => f(performance.now()));
+  zmiana(); rysuj();
+  assert.strictEqual(rysunki, 1);
+  mapa.ustaw({ wybrana: "a" });
+  szer = 0; zmiana(); rysuj();
+  mapa.ustaw({ wybrana: "b" }); rysuj();
+  assert.strictEqual(rysunki, 1);
+  szer = 390; zmiana(); rysuj();
+  assert.strictEqual(rysunki, 2);
+});
+
+ASYNC.push((async () => {
+  const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
+  const eksport = vm.runInNewContext(kod.match(/^async function klatkaEksportu\(.*?^}/ms)[0] + "\n;klatkaEksportu", {
+    L: (pl) => pl,
+    FileReader: class {
+      async readAsDataURL(b) {
+        this.result = `data:${b.type};base64,${Buffer.from(await b.arrayBuffer()).toString("base64")}`;
+        this.onload();
+      }
+    },
+  });
+  // Przeglądarka bez kodera WebP oddaje PNG. Typ i bajty muszą pochodzić z wyniku.
+  const c = { toBlob: (ok) => setImmediate(ok, new Blob([Uint8Array.of(0, 255)], { type: "image/png" })) };
+  assert.strictEqual(await eksport(c, "image/webp", 0.92), "data:image/png;base64,AP8=");
+  await assert.rejects(eksport({ toBlob: (ok) => ok(null) }, "image/png"), /zakodować klatki/);
+})());
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });
