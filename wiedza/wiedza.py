@@ -1131,6 +1131,8 @@ class Indeks:
                     continue
                 try:
                     n = self.sk.wczytaj(rel)
+                    if n.sciezka != rel:                 # przekierowanie (archiwum) albo dopasowanie bez ogonków = zniknęła
+                        raise FileNotFoundError(rel)
                 except FileNotFoundError:                # notatka zniknęła między listą a odczytem (kompilacja, zasiew,
                     pliki.remove(rel)                    # przeniesienie): 13.12 Mózg po wgraniu dostał 404 i pusty ekran
                     zbior.discard(rel)
@@ -1172,7 +1174,10 @@ class Indeks:
                     if rel in notatki:
                         continue
                     try:
-                        notatki[rel] = self.sk.wczytaj(rel)
+                        n = self.sk.wczytaj(rel)
+                        if n.sciezka != rel:
+                            raise FileNotFoundError(rel)
+                        notatki[rel] = n
                     except FileNotFoundError:
                         pliki.remove(rel)
                         zbior.discard(rel)

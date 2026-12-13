@@ -692,6 +692,67 @@ def test_notatka_znika_w_drugim_przebiegu_indeksu_zostaje_spojny(skarbiec, monke
         ix.zamknij()
 
 
+def test_archiwizacja_i_brak_ogonkow_w_trakcie_indeksowania_jak_usuniecie(skarbiec, monkeypatch):
+    """Notatka przeniesiona do archiwum albo zastąpiona dopasowaniem bez ogonków w trakcie Indeks.odswiez
+    (n.sciezka != rel) musi być traktowana jak usunięta, zarówno w pierwszym, jak i w drugim przebiegu."""
+    sk = skarbiec
+    notatka(sk, "projekty/cel arch", "Cel arch",
+            "Opis celu.\n\n## Sekcja arch\nTreść sekcji dłuższa niż kilka słów.\n" * 15,
+            typ="projekt", aliasy=["cel-arch"])
+    notatka(sk, "projekty/linkujaca", "Linkująca", "Wskazuje na [[projekty/cel arch]].", typ="projekt")
+    notatka(sk, "pojecia/łódź", "Łódź", "Miasto z ogonkami.", typ="pojecie")
+    notatka(sk, "pojecia/lodz", "Lodz", "Inna notatka bez ogonków.", typ="pojecie")
+    notatka(sk, "pojecia/inna", "Inna", "Link do [[pojecia/łódź]].", typ="pojecie")
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        # 1. Pierwszy przebieg: przeniesienie do archiwum między sk.pliki() a sk.wczytaj()
+        prawdziwe = sk.wczytaj
+        przeniesiono = False
+
+        def wczytaj_z_archiwizacja(rel):
+            nonlocal przeniesiono
+            if rel == "projekty/cel arch" and not przeniesiono:
+                przeniesiono = True
+                cel = sk.root / "archiwum" / "projekty" / "cel arch.md"
+                cel.parent.mkdir(parents=True, exist_ok=True)
+                (sk.root / "projekty" / "cel arch.md").replace(cel)
+            return prawdziwe(rel)
+
+        monkeypatch.setattr(sk, "wczytaj", wczytaj_z_archiwizacja)
+        wynik = ix.odswiez(pelny=True)
+        assert wynik["usuniete"] == 1
+        assert ix.db.execute("SELECT COUNT(*) FROM pliki WHERE sciezka = ?", ("projekty/cel arch",)).fetchone()[0] == 0
+        assert ix.db.execute("SELECT COUNT(*) FROM sekcje WHERE rodzic IN (?, ?)",
+                             ("projekty/cel arch", "archiwum/projekty/cel arch")).fetchone()[0] == 0
+        link1 = ix.db.execute("SELECT rozwiazany FROM linki WHERE z = ? AND do_ = ?",
+                              ("projekty/linkujaca", "projekty/cel arch")).fetchone()
+        assert link1 is not None and link1[0] == 0
+
+        # 2. Drugi przebieg: pojecia/łódź znika, a wczytaj dopasowuje bez ogonków pojecia/lodz (n.sciezka != rel)
+        monkeypatch.setattr(sk, "wczytaj", prawdziwe)
+        ix.odswiez()
+        notatka(sk, "pojecia/inna", "Inna", "Zmieniona treść z linkiem [[pojecia/łódź]].", typ="pojecie")
+        usunieto = False
+
+        def wczytaj_z_usunieciem_lodz(rel):
+            nonlocal usunieto
+            if rel == "pojecia/łódź" and not usunieto:
+                usunieto = True
+                (sk.root / "pojecia" / "łódź.md").unlink()
+            return prawdziwe(rel)
+
+        monkeypatch.setattr(sk, "wczytaj", wczytaj_z_usunieciem_lodz)
+        wynik2 = ix.odswiez()
+        assert wynik2["usuniete"] == 1
+        assert ix.db.execute("SELECT COUNT(*) FROM pliki WHERE sciezka = ?", ("pojecia/łódź",)).fetchone()[0] == 0
+        link2 = ix.db.execute("SELECT rozwiazany FROM linki WHERE z = ? AND do_ = ?",
+                              ("pojecia/inna", "pojecia/łódź")).fetchone()
+        assert link2 is not None and link2[0] == 0
+    finally:
+        ix.zamknij()
+
+
 def test_skarbiec_w_katalogu_ze_spacja_i_ogonkami(tmp_path, monkeypatch):
     """Katalog danych ze spacją, „#” i polskimi znakami (np. C:\\Users\\Michał Żółć\\…): zasiew, indeks, szukanie, lint, git."""
     monkeypatch.setenv("WIEDZA_DZIS", "2026-09-30")
