@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Panel na instalacji bez lektora albo bez efektów earshot mówi o tym wprost i podaje polecenie doinstalowania; lektora zastępuje głos przeglądarki.
+- Raport rutyny otwiera się z osi floty (wpisy z ukośnikiem w numerze).
+- Edytor otwiera klip bez analizy mowy bez błędu w konsoli, a pole „Inny adres” modelu lokalnego startuje puste z podpowiedzią.
 - Instalacja i aktualizacja pobierają źródła skilli w trzech próbach z przerwą, a gdy sieć nie wraca, komunikat podaje repozytorium i odpowiedź gita.
 - Panel w spoczynku pyta omp o wolną sesję raz na minutę albo po zmianie jej pliku, a nie przy każdej rundzie stanów (każde pytanie to start programu omp, ok. 0,2 s procesora).
 - Mózg, wyszukiwanie i przypomnienia nie padają, gdy notatka zniknie w trakcie odświeżania indeksu (kompilacja albo przeniesienie w tej samej chwili).

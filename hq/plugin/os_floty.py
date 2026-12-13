@@ -856,7 +856,7 @@ def dolacz(router, *, plik: Path | str, log: Callable[[str], None] | None = None
         if obca(request):
             return blad(403, "csrf", "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.",
                         "Read refused: the request did not come from the Jarvo dashboard.")
-        if not ID_RE.match(id) or ".." in id or "//" in id:
+        if not ID_RE.match(id):
             return blad(404, "brak", "Nie ma takiego zadania.", "No such task.")
         try:
             w = await asyncio.to_thread(wpis, plik, id)

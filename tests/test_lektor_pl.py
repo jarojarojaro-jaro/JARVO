@@ -499,3 +499,18 @@ def test_stt_laduje_modele_z_dysku_bez_huggingface(monkeypatch, tmp_path):
     assert wywolania["model"] == ("nemo-parakeet-tdt-0.6b-v3", str(tmp_path / "p"), "int8")
     assert wywolania["silero"] == ("silero", str(tmp_path / "s")) and wywolania["vad"] == ("vad", stt.MAX_SPEECH_S)
     assert os.environ["HF_HUB_OFFLINE"] == "1"
+
+
+@pytest.mark.parametrize("katalogi", [None, ("paradee-x", "matcha-x")])
+def test_panel_szuka_modelu_glosu_tam_gdzie_czyta_go_jarvo_tts(katalogi, tmp_path, monkeypatch):
+    """`glos.ma_model` decyduje, czy panel w ogóle woła lektora: inna ścieżka niż w jarvo-tts wyłącza głos po cichu."""
+    from conftest import load_script
+    for zmienna, kat in zip(("JARVO_TTS_MODEL_DIR", "JARVO_TTS_MATCHA_DIR"), katalogi or (None, None)):
+        if kat is None:
+            monkeypatch.delenv(zmienna, raising=False)
+        else:
+            monkeypatch.setenv(zmienna, str(tmp_path / kat))
+    tts, G = _jarvo_tts(), load_script("hq/plugin/glos.py", "jarvo_test_glos_sciezki")
+    for glos, nazwa in G.GLOSY.items():
+        assert G.plik_modelu(glos, "pl") == tts.MATCHA_DIR / tts.MATCHA_GLOSY[nazwa]["katalog"] / tts.MATCHA_ONNX
+    assert G.plik_modelu("meski", "en").parent == tts.MODEL_DIR
