@@ -389,41 +389,42 @@ class Logowanie:
         return self.stan["etap"] in ("gotowe", "blad")
 
     def _czytaj(self) -> None:
-        for linia in self.proc.stdout:
-            try:
-                r = json.loads(linia)
-            except ValueError:
-                continue
-            if not isinstance(r, dict):
-                continue
-            if r.get("type") == "extension_ui_request":
-                metoda = r.get("method")
-                if metoda == "open_url":
-                    instr = str(r.get("instructions") or "")[:400]
-                    kod = KOD_RE.search(instr)
-                    self._ustaw(etap="link", url=str(r.get("url") or "")[:4000], instrukcje=instr,
-                                kod=kod.group(1) if kod else "")
-                elif metoda == "notify":
-                    self._ustaw(postep=str(r.get("message") or "")[:300])
-                elif metoda == "input":
-                    with self._zamek:
-                        self._pytanie = str(r.get("id") or "")
-                        self.stan.update(etap="wklej", prosba=str(r.get("title") or "")[:200])
-            elif r.get("type") == "response" and r.get("command") == "login":
-                if r.get("success"):
-                    self._ustaw(etap="gotowe", komunikat="")
-                    if self.po_sukcesie is not None:
-                        try:
-                            self.po_sukcesie()
-                        except Exception:
-                            pass
-                else:
-                    self._ustaw(etap="blad", komunikat=self.utajnij(str(r.get("error") or "")[:300]))
-                self._zakoncz()
-                return
-        if not self.koniec():
-            self._ustaw(etap="blad", komunikat="omp zakończył się przed końcem logowania.")
-        self._zakoncz()
+        with self.proc.stdout:              # stdout omp zamyka ten wątek, jego jedyny czytelnik, po końcu logowania
+            for linia in self.proc.stdout:
+                try:
+                    r = json.loads(linia)
+                except ValueError:
+                    continue
+                if not isinstance(r, dict):
+                    continue
+                if r.get("type") == "extension_ui_request":
+                    metoda = r.get("method")
+                    if metoda == "open_url":
+                        instr = str(r.get("instructions") or "")[:400]
+                        kod = KOD_RE.search(instr)
+                        self._ustaw(etap="link", url=str(r.get("url") or "")[:4000], instrukcje=instr,
+                                    kod=kod.group(1) if kod else "")
+                    elif metoda == "notify":
+                        self._ustaw(postep=str(r.get("message") or "")[:300])
+                    elif metoda == "input":
+                        with self._zamek:
+                            self._pytanie = str(r.get("id") or "")
+                            self.stan.update(etap="wklej", prosba=str(r.get("title") or "")[:200])
+                elif r.get("type") == "response" and r.get("command") == "login":
+                    if r.get("success"):
+                        self._ustaw(etap="gotowe", komunikat="")
+                        if self.po_sukcesie is not None:
+                            try:
+                                self.po_sukcesie()
+                            except Exception:
+                                pass
+                    else:
+                        self._ustaw(etap="blad", komunikat=self.utajnij(str(r.get("error") or "")[:300]))
+                    self._zakoncz()
+                    return
+            if not self.koniec():
+                self._ustaw(etap="blad", komunikat="omp zakończył się przed końcem logowania.")
+            self._zakoncz()
 
     def wklej(self, wartosc: str) -> bool:
         """Odpowiedź na prośbę omp (kod albo adres strony po zalogowaniu); False = omp o nic nie prosi."""
