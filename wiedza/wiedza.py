@@ -203,9 +203,16 @@ SEPARATOR_PAMIECI = "\n§\n"           # tools/memory_tool_store.py Hermesa: ENT
 LIMITY_PAMIECI = {"memory": 2200, "user": 1375}   # domyślne Hermesa (memory.memory_char_limit, memory.user_char_limit)
 STAN_PAMIECI = "wiedza-pamiec.json"   # state/: wersja (sha256) i wpisy pamięci każdego profilu z ostatniego lustra
 # Pełna pamięć odrzuca każdy nowy wpis (11 do 13.12 Jarvo stał na 2808 z 3000 znaków, sześć zapisów padło, a scalanie
-# przez model kończyło ponad limitem): od PAMIEC_PELNA limitu najstarsze wpisy, które lustro ma już w skarbcu, schodzą
-# do archiwum profilu, aż zostanie PAMIEC_PO limitu
-PAMIEC_PELNA, PAMIEC_PO = 0.85, 0.65
+# przez model kończyło ponad limitem): gdy wolnego miejsca jest mniej niż na jeden wpis (PAMIEC_WOLNE_MIN znaków,
+# najwyżej 15% limitu), najstarsze wpisy, które lustro ma już w skarbcu, schodzą do archiwum profilu, aż wolne będzie
+# PAMIEC_WOLNE_PO znaków (najwyżej 35% limitu). Próg od wolnego miejsca, nie od udziału: 13.12 próg 85% zdjął Hackerowi
+# cztery stałe fakty z pamięci, w której nic jeszcze nie padało.
+PAMIEC_WOLNE_MIN, PAMIEC_WOLNE_PO = 400, 1200
+
+
+def progi_pamieci(limit: int) -> tuple[int, int]:
+    """(pełna od, po zwolnieniu najwyżej) w znakach dla limitu pamięci."""
+    return limit - int(min(PAMIEC_WOLNE_MIN, 0.15 * limit)), limit - int(min(PAMIEC_WOLNE_PO, 0.35 * limit))
 ARCHIWUM_PAMIECI = "archiwum-pamieci.md"
 ZAMEK_PAMIECI = "wiedza-pamiec.zamek"
 MAX_STRESZCZENIA_HUBA = 1500          # znaków bloku STRESZCZENIE huba (`wiedza.py streszczenie`)
@@ -2409,18 +2416,19 @@ def _dopisz_szkic_pamieci(sk: "Skarbiec", agent: str, cel: str, wpisy: list[str]
 
 
 def odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> list[str]:
-    """Najstarsze wpisy pełnej pamięci (ponad PAMIEC_PELNA limitu), które są już w skarbcu (`w_skarbcu`: wpisy z lustra),
-    do `<profil>/archiwum-pamieci.md` i z pliku pamięci, aż zostanie PAMIEC_PO limitu; ostatni wpis zawsze zostaje.
-    Pod blokadą narzędzia memory Hermesa, archiwum przed zapisem pliku. Zwraca zdjęte wpisy."""
-    plik, limit, znane = plik_pamieci(profil, cel), limity_pamieci(profil)[cel], set(w_skarbcu)
+    """Najstarsze wpisy pełnej pamięci (`progi_pamieci`: brak miejsca na nowy wpis), które są już w skarbcu
+    (`w_skarbcu`: wpisy z lustra), do `<profil>/archiwum-pamieci.md` i z pliku pamięci, aż zwolni się miejsce; ostatni
+    wpis zawsze zostaje. Pod blokadą narzędzia memory Hermesa, archiwum przed zapisem pliku. Zwraca zdjęte wpisy."""
+    plik, znane = plik_pamieci(profil, cel), set(w_skarbcu)
+    pelna, po = progi_pamieci(limity_pamieci(profil)[cel])
     try:
         with zamek_pamieci(plik, czekaj_s=2.0):
             wpisy = czytaj_pamiec(plik)["wpisy"]
-            if len(SEPARATOR_PAMIECI.join(wpisy)) <= PAMIEC_PELNA * limit:
+            if len(SEPARATOR_PAMIECI.join(wpisy)) <= pelna:
                 return []
             zostaja, zdjete = list(wpisy), []
             for w in wpisy:
-                if len(SEPARATOR_PAMIECI.join(zostaja)) <= PAMIEC_PO * limit or len(zostaja) <= 1:
+                if len(SEPARATOR_PAMIECI.join(zostaja)) <= po or len(zostaja) <= 1:
                     break
                 if w in znane and not zawiera_sekret(w):
                     zostaja.remove(w)
@@ -2476,7 +2484,7 @@ def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: s
                     wynik["wpisow"] += len(nowe)
                 wynik["zmienione"].append(cel)
                 moj[cel] = {"wersja": p["wersja"], "wpisy": p["wpisy"]}
-            if p["uzyte"] > PAMIEC_PELNA * limity_pamieci(profil)[cel]:
+            if p["uzyte"] > progi_pamieci(limity_pamieci(profil)[cel])[0]:
                 zdjete = odchudz_pamiec(profil, cel, p["wpisy"])       # po lustrze: każdy wpis jest już w skrzynce
                 if zdjete:
                     p = czytaj_pamiec(plik_pamieci(profil, cel))

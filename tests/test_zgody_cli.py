@@ -126,6 +126,11 @@ def test_brama_bez_wtyczki_po_starcie_to_blad(u):
         "load timed out; ignored"])
     w = zc.sprawdzenie_ladowania(u, start=start)
     assert w["stan"] == "blad" and w["opis"].endswith("jarvo: jarvo-komputer") and "restart brama" in w["rada"]
+    # 13.12 Windows ARM: wbudowana wtyczka Hermesa do komunikatora padła na jego wyścigu, a aktualizacja wracała do
+    # starej wersji; liczą się tylko wtyczki Jarva
+    _log_bledow(u.dane, ["2026-12-12 03:18:00,571 WARNING hermes_cli.plugins: Failed to load plugin 'discord-platform': "
+                         "dictionary changed size during iteration"])
+    assert zc.niezaladowane(u, start) == [("jarvo", "jarvo-komputer")]
     # wpis sprzed startu działającej bramy (poprzedni start) nie liczy się, brama bez błędów jest ok
     assert zc.sprawdzenie_ladowania(u, start=start + 3600)["stan"] == "ok"
     assert zc.sprawdzenie_ladowania(u, start=None)["stan"] == "ok"

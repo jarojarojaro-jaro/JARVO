@@ -25,9 +25,11 @@ NAZWA = "jarvo-zgody"
 SPRAWDZENIE = "zgody w profilach"
 LADOWANIE = "wtyczki bramy"
 # Hermes pomija wtyczkę, której import i register() nie skończyły się w `plugins.load_timeout_seconds`, i pracuje dalej
-# bez niej do restartu (8.12 i 12.12 brama Jarva sześć razy wstała bez narzędzia Komputera przy zajętym procesorze)
+# bez niej do restartu (8.12 i 12.12 brama Jarva sześć razy wstała bez narzędzia Komputera przy zajętym procesorze).
+# Tylko wtyczki Jarva (`jarvo-…`): wbudowane wtyczki Hermesa do komunikatorów, których flota nie używa, padają czasem
+# na jego własnym wyścigu (13.12 Windows ARM: `matrix-platform`, `discord-platform`), a to nie jest błąd instalacji
 NIEZALADOWANA = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ \S+ hermes_cli\.plugins: Failed to load plugin "
-                           r"'([^']+)'", re.M)
+                           r"'(jarvo-[^']+)'", re.M)
 OGON_LOGU = 512 * 1024
 # Python Hermesa: dla hosta i każdego profilu z config.yaml {profil, wlaczona, jest, wtyczka_od, blad}; wtyczka_od =
 # czas powstania dowiązania wtyczki (profile floty mają dowiązanie do <dane>/plugins, a jego mtime to chwila dodania).

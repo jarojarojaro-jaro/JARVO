@@ -905,6 +905,7 @@ WIEDZA_PLUGIN = "jarvo-wiedza"
 # Hermes daje wtyczce 10 s na import i register(), a spóźnioną pomija do restartu bramy (8.12 i 12.12 brama Jarva
 # wstała przy zajętym procesorze bez narzędzia Komputera); 120 s mieści start pod pełnym obciążeniem
 CZAS_LADOWANIA_WTYCZKI_S = 120
+LIMITY_PAMIECI = {"memory_char_limit": 6000, "user_char_limit": 3000}   # znaków pamięci agenta i pamięci o właścicielu
 KOMPUTER_PLUGIN = "jarvo-komputer"     # narzędzie `komputer` (komputer/plugin) dla agentów z `komputer: true`
 ZGODY_PLUGIN = "jarvo-zgody"           # tryby zgód pytaj/projekt/pełny (zgody/plugin), tylko w układzie natywnym
 PRYWATNY_NUMER_PLIK = "prywatny-numer.json"   # obok wtyczki zgód: agenci z `prywatny_numer: true` (fleet.yaml)
@@ -1435,7 +1436,10 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
             wlasne = list(appr.get("deny") or [])
             appr["deny"] = zakazy(wlasne + [d for d in fl.load_yaml(deny_src).get("deny", []) if d not in wlasne],
                                   fleet, u)
-        cfg.setdefault("memory", {})["provider"] = WIEDZA_PLUGIN
+        pamiec = cfg.setdefault("memory", {})
+        pamiec["provider"] = WIEDZA_PLUGIN
+        for klucz, znakow in LIMITY_PAMIECI.items():        # domyślne Hermesa (2200 i 1375) zapełniały się po tygodniach
+            pamiec.setdefault(klucz, znakow)
         if "tts" not in cfg and (glos := glos_floty()):
             cfg["tts"] = glos
         wtyczki = cfg.setdefault("plugins", {})

@@ -188,8 +188,8 @@ def test_harmonogram_po_polsku(kiedy, polsku):
 # --------------------------------------------------------------- pamięć: lustro po treści pliku
 
 def test_pelna_pamiec_oddaje_najstarsze_wpisy_do_archiwum(dane):
-    """11 do 13.12 pamięć Jarva stała na 2808 z 3000 znaków i każdy nowy wpis padał. Ponad 85% limitu najstarsze wpisy,
-    które lustro ma już w skarbcu, schodzą do archiwum profilu, aż zostanie 65% limitu; nic nie ginie."""
+    """11 do 13.12 pamięć Jarva stała na 2808 z 3000 znaków i każdy nowy wpis padał. Gdy brakuje miejsca na nowy wpis,
+    najstarsze wpisy, które lustro ma już w skarbcu, schodzą do archiwum profilu; nic nie ginie."""
     sk, profil = dane["sk"], dane["profil"]
     wpisy = [f"Wpis numer {i}: " + "x" * 40 for i in range(5)]                      # 5 × 55 + 4 × 3 = 287 z 300 znaków
     plik = profil / "memories" / "MEMORY.md"
@@ -204,6 +204,16 @@ def test_pelna_pamiec_oddaje_najstarsze_wpisy_do_archiwum(dane):
     assert w.synchronizuj_pamiec(sk, profil, "jarvo") == {"zmienione": [], "wpisow": 0, "notatki": []}
     # pamięć poniżej progu zostaje nietknięta
     assert w.odchudz_pamiec(profil, "memory", wpisy) == []
+    # 13.12: próg 85% zdjął Hackerowi cztery stałe fakty przy 86% z 2200 znaków. Liczy się miejsce na nowy wpis:
+    # przy limicie 6000 pamięć zajęta w 91% (5500) zostaje, pełna (ponad 5600) schodzi do 4800
+    assert w.progi_pamieci(6000) == (5600, 4800) and w.progi_pamieci(2200) == (1870, 1430) and w.progi_pamieci(300) == (255, 195)
+    (profil / "config.yaml").write_text("memory:\n  memory_char_limit: 6000\n  provider: jarvo-wiedza\n", encoding="utf-8")
+    duze = [f"Fakt {i:02d}: " + "y" * 490 for i in range(11)]                       # 11 × 500 + 10 × 3 = 5530 znaków
+    plik.write_text("\n§\n".join(duze), encoding="utf-8")
+    assert w.odchudz_pamiec(profil, "memory", duze) == []
+    duze.append("Fakt 11: " + "y" * 191)                                           # 5733 znaki: nie ma miejsca na wpis
+    plik.write_text("\n§\n".join(duze), encoding="utf-8")
+    assert w.odchudz_pamiec(profil, "memory", duze) == duze[:2]                     # 5733 → 4727, dwa najstarsze
 
 
 def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):

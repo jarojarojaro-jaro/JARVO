@@ -731,6 +731,10 @@ def test_natywny_windows_sciezki_i_wartosci_per_system(natywny_win):
     assert jarvo["plugins"]["stream_reasoning_deltas"] is True
     # 8.12 i 12.12 brama przy zajętym procesorze wstała bez narzędzia Komputera: domyślne 10 s Hermesa na wtyczkę
     assert host["plugins"]["load_timeout_seconds"] == jarvo["plugins"]["load_timeout_seconds"] == 120
+    # 13.12: pamięć Jarva stała pełna 2,5 dnia, Hackera była na 91%: każdy agent ma 6000 znaków i 3000 o właścicielu
+    for a in fleet.agents:
+        pamiec = fl.load_yaml(profile / a.name / "config.yaml")["memory"]
+        assert (pamiec["memory_char_limit"], pamiec["user_char_limit"]) == (6000, 3000), a.name
     assert host["tts"]["providers"]["matcha"]["command"].startswith(f'"{WIN_PROGRAM}/bin-floty/jarvo-tts.exe" --plik ')
     stt = json.loads((natywny_win / "host" / "srodowisko.json").read_text(encoding="utf-8"))
     # C06: silnik chrome każdego profilu dostaje Chromium z instalacji (ścieżka Windows, nie YAML: z „\”)
