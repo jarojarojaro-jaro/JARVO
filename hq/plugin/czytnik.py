@@ -323,11 +323,30 @@ def _klucz_tozsamosci(r: sqlite3.Row) -> tuple:
     return (r["role"], r["content"], r["timestamp"], r["tool_call_id"], r["tool_calls"], r["tool_name"])
 
 
-def _wiersze_widoku(conn: sqlite3.Connection, sesja_id: str) -> list[sqlite3.Row]:
-    kolumny = {r[1] for r in conn.execute("PRAGMA table_info(messages)")}
-    indeks = {"display_order", "display_identity"} <= kolumny and conn.execute(
+def _skrot_tozsamosci(r: sqlite3.Row) -> bytes:
+    """Skrót klucza tożsamości wiersza dla starych sesji bez indeksu (do szybkiego wykrywania duplikatów)."""
+    return hashlib.sha256(repr(_klucz_tozsamosci(r)).encode("utf-8", "surrogatepass")).digest()
+
+
+def _model_only_sql(raw: Any) -> bool:
+    """Odpowiednik `_BEZ_MODEL_ONLY` w SQL (jedno dekodowanie JSON): podwójnie zakodowany JSON zostaje."""
+    if not isinstance(raw, str):
+        return False
+    d = _json(raw, None)
+    return bool(isinstance(d, dict) and d.get("model_only"))
+
+
+def _ma_pelny_indeks(conn: sqlite3.Connection, sesja_id: str, kolumny: set[str]) -> bool:
+    return {"display_order", "display_identity"} <= kolumny and conn.execute(
         "SELECT 1 FROM messages WHERE session_id = ?" + _WIDOCZNE +
         " AND (display_order IS NULL OR display_identity IS NULL) LIMIT 1", (sesja_id,)).fetchone() is None
+
+
+def _wiersze_widoku(conn: sqlite3.Connection, sesja_id: str,
+                    kolumny: set[str] | None = None) -> list[sqlite3.Row]:
+    if kolumny is None:
+        kolumny = {r[1] for r in conn.execute("PRAGMA table_info(messages)")}
+    indeks = _ma_pelny_indeks(conn, sesja_id, kolumny)
     if indeks:     # jak SessionDB._display_rows_from_conn: grupa display_order, w niej (active, id) najwyższe
         return conn.execute(
             f"""WITH page AS (SELECT display_order FROM messages WHERE session_id = ?{_WIDOCZNE}{_BEZ_MODEL_ONLY}
@@ -430,52 +449,194 @@ def czytaj_hermes(state_db: Path | str, sesja_id: str, home: Path | str | None =
 
 # ----------------------------------------------------------------------------------------------- czytnik profili
 
-def _sklej(stary: dict | None, naglowek: Any, slady: list[str], pozycja: Callable[[int], dict]) -> tuple[dict, str]:
-    # stare ślady są początkiem nowych: te same obiekty pozycji i liczony tylko dopisek; inaczej wszystko od nowa
-    n = len(stary["slady"]) if stary is not None and stary["naglowek"] == naglowek else -1
-    if 0 <= n <= len(slady) and stary["slady"] == slady[:n]:
-        if n == len(slady):
-            return stary, "bez_zmian"
-        if n:
-            pozycje = [*stary["pozycje"], *(pozycja(k) for k in range(n, len(slady)))]
-            return {"naglowek": naglowek, "slady": slady, "pozycje": pozycje}, "przyrost"
-    return {"naglowek": naglowek, "slady": slady, "pozycje": [pozycja(k) for k in range(len(slady))]}, "pelny"
+# OCTET_LENGTH (SQLite >= 3.43) czyta długość z nagłówka rekordu bez dekodowania UTF-8 treści.
+_DLUGOSC_SQL = "OCTET_LENGTH" if sqlite3.sqlite_version_info >= (3, 43, 0) else "LENGTH"
+_ODCISK_AGREGATY = (
+    ("COUNT(*)", None),
+    ("SUM(id)", "0"),
+    ("SUM(timestamp)", "0.0"),
+    ("SUM(active)", "0"),
+    ("SUM(CASE WHEN active = 1 THEN id ELSE 0 END)", "0"),
+    ("SUM(compacted)", "0"),
+    ("SUM(CASE WHEN compacted = 1 THEN id ELSE 0 END)", "0"),
+    ("SUM(_compressed_summary)", "0"),
+    ("COUNT(display_order)", None),
+    ("SUM(display_order)", "0"),
+    ("MAX(display_order)", "0"),
+    (f"SUM({_DLUGOSC_SQL}(content))", "0"),
+    (f"SUM({_DLUGOSC_SQL}(tool_calls))", "0"),
+    ("GROUP_CONCAT(CASE WHEN display_metadata IS NOT NULL THEN id || ':' || display_metadata END, char(30))", None),
+    ("GROUP_CONCAT(CASE WHEN display_kind IS NOT NULL THEN id || ':' || display_kind END, char(30))", None),
+    ("GROUP_CONCAT(role, ',')", None),
+)
+_N_ODCISK = len(_ODCISK_AGREGATY)
+
+
+def _wyrazenie_odcisku(agg: str, dom: str | None, filtr: str = "") -> str:
+    w = f"{agg}{filtr}"
+    return f"COALESCE({w}, {dom})" if dom is not None else w
+
+
+_SQL_ODCISK_CALY = (
+    "SELECT "
+    + ", ".join(_wyrazenie_odcisku(a, d) for a, d in _ODCISK_AGREGATY)
+    + ", COALESCE(MAX(id), 0) FROM messages WHERE session_id = ?"
+)
+_SQL_ODCISK_DWA = (
+    "SELECT "
+    + ", ".join(_wyrazenie_odcisku(a, d, " FILTER (WHERE id <= ?)") for a, d in _ODCISK_AGREGATY)
+    + ", "
+    + ", ".join(_wyrazenie_odcisku(a, d) for a, d in _ODCISK_AGREGATY)
+    + ", COALESCE(MAX(id), 0) FROM messages WHERE session_id = ?"
+)
+
+
+def _odcisk_caly(conn: sqlite3.Connection, sesja_id: str) -> tuple[tuple, int]:
+    """Odcisk wszystkich wierszy sesji liczony po stronie SQLite (bez przesyłania treści) i najwyższe id."""
+    r = conn.execute(_SQL_ODCISK_CALY, (sesja_id,)).fetchone()
+    return tuple(r[:_N_ODCISK]), int(r[_N_ODCISK])
+
+
+def _odcisk_dwa(conn: sqlite3.Connection, sesja_id: str, do_id: int) -> tuple[tuple, tuple, int]:
+    """W jednym przebiegu SQLite: (odcisk wierszy <= do_id, odcisk całej sesji, najwyższe id)."""
+    r = conn.execute(_SQL_ODCISK_DWA, (*(do_id for _ in range(_N_ODCISK)), sesja_id)).fetchone()
+    return tuple(r[:_N_ODCISK]), tuple(r[_N_ODCISK:2 * _N_ODCISK]), int(r[2 * _N_ODCISK])
+
+
+def _dopisz_nowe(nowe: list[sqlite3.Row], stary: dict, *, hermes: bool) -> tuple[list[sqlite3.Row], int, set[bytes] | None] | None:
+    """Sprawdza, czy nowe wiersze (`id > max_id`) są czystym dopiskiem na koniec sesji. Zwraca (widoczne do
+    dodania, nowe max_order, nowe tożsamości) albo None, gdy potrzebny jest pełny odczyt."""
+    do_dodania: list[sqlite3.Row] = []
+    indeks = stary["indeks"]
+    max_order = stary["max_order"]
+    nowe_toz: set[bytes] | None = set() if not indeks else None
+    stare_toz: set[bytes] = stary["tozsamosci"] or set()
+    kolumny = stary["kolumny"]
+    ma_codex = "codex_message_items" in kolumny
+
+    for r in nowe:
+        if not (r["active"] == 1 or r["compacted"] == 1):
+            continue
+        if indeks:
+            d_ord = r["display_order"]
+            if d_ord is None or ("display_identity" in kolumny and r["display_identity"] is None):
+                return None
+            if d_ord <= max_order:           # kopia lub podmiana istniejącej pozycji
+                return None
+            if _model_only_sql(r["display_metadata"]):
+                continue
+            max_order = d_ord
+        else:
+            if (_meta(r["display_metadata"]) or {}).get("model_only"):
+                continue
+            skrot = _skrot_tozsamosci(r)
+            if skrot in stare_toz or skrot in nowe_toz:
+                return None
+            nowe_toz.add(skrot)
+        if hermes:
+            # streszczenia kompresji i komentarze Codex mogą zależeć od kontekstu w _project_for_display
+            if r["_compressed_summary"] or czy_streszczenie(r["content"]):
+                return None
+            if ma_codex and r["codex_message_items"]:
+                return None
+        do_dodania.append(r)
+    return do_dodania, max_order, nowe_toz
+
+
+def _stan_sesji(tryb: str, kolumny: frozenset[str], indeks: bool, max_id: int, max_order: int,
+                odcisk: tuple, tozsamosci: set[bytes] | None, pozycje: list[dict]) -> dict:
+    return {
+        "tryb": tryb,
+        "kolumny": kolumny,
+        "indeks": indeks,
+        "max_id": max_id,
+        "max_order": max_order,
+        "odcisk": odcisk,
+        "tozsamosci": tozsamosci,
+        "pozycje": pozycje,
+    }
 
 
 def czytaj_przyrostowo(state_db: Path | str, sesja_id: str, stary: dict | None = None, *, hermes: bool = False,
                        home: Path | str | None = None) -> tuple[list[dict] | None, dict | None, str]:
-    """(pozycje, stan, rodzaj): odczyt bazy zawsze cały, `normalizuj` tylko dla dopisku; None = sesji nie ma."""
+    """(pozycje, stan, rodzaj): sprawdza lekki odcisk starych wierszy w SQLite i czyta z bazy tylko wiersze o
+    `id > max_id`; pełny odczyt robi przy pierwszym czytaniu albo zmianie w istniejących wierszach. None = brak sesji."""
+    tryb = "hermes" if hermes else "zapasowy"
     if hermes:
         SessionDB, projekcja = _hermes()
-        if not _sesja_istnieje(state_db, sesja_id):
+
+    with _odczyt(state_db) as conn:
+        if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (sesja_id,)).fetchone() is None:
             return None, None, "brak"
-        db = SessionDB(Path(state_db), read_only=True)
+        conn.execute("BEGIN")          # jeden spójny odczyt (WAL: migawka)
         try:
-            wiersze = db.get_messages(sesja_id, include_compacted=True)
+            kolumny_set = {r[1] for r in conn.execute("PRAGMA table_info(messages)")}
+            kolumny = frozenset(kolumny_set)
+            # Szybka ścieżka przyrostowa, gdy mamy poprzedni stan dla tej samej sesji i niepustej historii
+            if stary is not None and stary.get("tryb") == tryb and stary.get("kolumny") == kolumny:
+                stary_max = stary["max_id"]
+                odcisk_stary, odcisk_nowy, nowy_max = _odcisk_dwa(conn, sesja_id, stary_max)
+                if nowy_max == stary_max and odcisk_stary == stary["odcisk"]:
+                    return stary["pozycje"], stary, "bez_zmian"
+                if stary_max > 0 and nowy_max > stary_max and odcisk_stary == stary["odcisk"]:
+                    nowe_wiersze = conn.execute(
+                        "SELECT * FROM messages WHERE session_id = ? AND id > ? ORDER BY id ASC",
+                        (sesja_id, stary_max),
+                    ).fetchall()
+                    wynik_dopisku = _dopisz_nowe(nowe_wiersze, stary, hermes=hermes)
+                    if wynik_dopisku is not None:
+                        do_dodania, max_order, nowe_toz = wynik_dopisku
+                        if not do_dodania:
+                            nowy_stan = _stan_sesji(tryb, kolumny, stary["indeks"], nowy_max, max_order,
+                                                    odcisk_nowy, stary["tozsamosci"], stary["pozycje"])
+                            return stary["pozycje"], nowy_stan, "bez_zmian"
+                        if hermes:
+                            zrzut = list(projekcja([_jak_hermes(r) for r in do_dodania], home=home))
+                            nowe_poz = [normalizuj(m, sesja_id) for m in zrzut]
+                        else:
+                            nowe_poz = [normalizuj(projektuj(_jak_hermes(r)), sesja_id) for r in do_dodania]
+                        pozycje = [*stary["pozycje"], *nowe_poz]
+                        toz = (stary["tozsamosci"] | nowe_toz) if nowe_toz is not None else None
+                        nowy_stan = _stan_sesji(tryb, kolumny, stary["indeks"], nowy_max, max_order,
+                                                odcisk_nowy, toz, pozycje)
+                        return pozycje, nowy_stan, "przyrost"
+
+            # Pełny odczyt (pierwszy raz, zmiana w miejscu, kompresja lub utrata indeksu)
+            odcisk, max_id = _odcisk_caly(conn, sesja_id)
+            indeks = _ma_pelny_indeks(conn, sesja_id, kolumny_set)
+            if not hermes:
+                surowe = _wiersze_widoku(conn, sesja_id, kolumny_set)
+                max_order = max((r["display_order"] for r in surowe if r["display_order"] is not None), default=0) if indeks else 0
+                toz = None if indeks else {_skrot_tozsamosci(r) for r in surowe}
+                pozycje = [normalizuj(projektuj(_jak_hermes(r)), sesja_id) for r in surowe]
+                stan = _stan_sesji(tryb, kolumny, indeks, max_id, max_order, odcisk, toz, pozycje)
+                return pozycje, stan, "pelny"
+
+            # Metadane dla pełnego odczytu drogi Hermesa zebrane z tej samej migawki przed SessionDB
+            if indeks:
+                r_max = conn.execute(
+                    "SELECT COALESCE(MAX(display_order), 0) FROM messages WHERE session_id = ?"
+                    + _WIDOCZNE + _BEZ_MODEL_ONLY, (sesja_id,)
+                ).fetchone()
+                max_order = int(r_max[0] or 0)
+                toz = None
+            else:
+                max_order = 0
+                toz = {_skrot_tozsamosci(r) for r in _wiersze_widoku(conn, sesja_id, kolumny_set)}
         finally:
-            db.close()
-        surowe = list(projekcja(wiersze, home=home))
-        naglowek: Any = "hermes"
-        slady = [repr(m) for m in surowe]          # repr rozróżnia typy (1, 1.0, True) i kolejność kluczy
+            conn.execute("ROLLBACK")
 
-        def pozycja(n: int) -> dict:
-            return normalizuj(surowe[n], sesja_id)
-    else:
-        with _odczyt(state_db) as conn:
-            if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (sesja_id,)).fetchone() is None:
-                return None, None, "brak"
-            conn.execute("BEGIN")          # jeden spójny odczyt (WAL: migawka)
-            try:
-                surowe = _wiersze_widoku(conn, sesja_id)
-            finally:
-                conn.execute("ROLLBACK")
-        naglowek = ("zapasowy", tuple(surowe[0].keys()) if surowe else ())
-        slady = [repr(tuple(r)) for r in surowe]   # wszystkie kolumny wiersza, z typami wartości
-
-        def pozycja(n: int) -> dict:
-            return normalizuj(projektuj(_jak_hermes(surowe[n])), sesja_id)
-    stan, rodzaj = _sklej(stary, naglowek, slady, pozycja)
-    return stan["pozycje"], stan, rodzaj
+    # Pełny odczyt drogą Hermesa poza transakcją _odczyt (SessionDB otwiera własne połączenie ro)
+    db = SessionDB(Path(state_db), read_only=True)
+    try:
+        wiersze = db.get_messages(sesja_id, include_compacted=True)
+    finally:
+        db.close()
+    pozycje = [normalizuj(m, sesja_id) for m in projekcja(wiersze, home=home)]
+    # Gdy między migawką a SessionDB dopisano nowsze wiersze, nie zapisujemy mylnego odcisku (następny odczyt wyrówna)
+    max_z_hermesa = max((p["id"] for p in pozycje), default=0)
+    stan = _stan_sesji(tryb, kolumny, indeks, max_id, max_order, odcisk, toz, pozycje) if max_z_hermesa <= max_id else None
+    return pozycje, stan, "pelny"
 
 
 class Czytnik:
@@ -503,7 +664,7 @@ class Czytnik:
         self._wersje = _Wersje()
         self._pamiec: OrderedDict[tuple, tuple] = OrderedDict()
         self._pamiec_blokada = threading.Lock()
-        self._przyrosty: OrderedDict[tuple, dict] = OrderedDict()     # stan odczytu przyrostowego sesji (_sklej)
+        self._przyrosty: OrderedDict[tuple, dict] = OrderedDict()     # stan odczytu przyrostowego sesji (czytaj_przyrostowo)
         self.odczyty: dict[str, int] = {}                             # ile odczytów: bez_zmian, przyrost, pelny, brak
         self._root_r = self.root.resolve()
         self._sciezki: dict[str, tuple[tuple, Path]] = {}             # profil → (syg lstat, rozwiązana ścieżka state.db)
