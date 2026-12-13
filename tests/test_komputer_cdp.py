@@ -594,9 +594,10 @@ def test_fokus_zmieniony_mowi_gdzie_jest_fokus(monkeypatch):
 
 def test_karta_gdy_pola_zjezdzaja_miedzy_dojazdem_a_wcisnieciem(przegl, wejscie, monkeypatch, tmp_path):
     """Ramka karty dokłada przycisk nad polami 50 ms po zatrzymaniu kursora, więc pole zjeżdża w chwili między
-    dojazdem a wciśnięciem: sterownik sprawdza środek pola tuż przed wciśnięciem i celuje od nowa. 13.12 bez tego
-    kliknięcie trafiało w puste miejsce („żadne pole nie ma fokusu”): na tej stronie 7 z 12 prób, a w pełnych
-    biegach testów karty z sejfu pod obciążeniem 3 razy jednego dnia."""
+    dojazdem a wciśnięciem: sterownik sprawdza środek pola tuż przed wciśnięciem, a gdy mimo to kliknie obok
+    (fokus poza polem, pole w nowym miejscu), celuje i klika jeszcze raz. 13.12 bez tego kliknięcie trafiało w puste
+    miejsce („żadne pole nie ma fokusu”): na tej stronie 7 z 12 prób, a w pełnych biegach testów karty z sejfu pod
+    obciążeniem 3 razy jednego dnia; po obu krokach 288 prób pod obciążeniem bez błędu."""
     st, _, _ = przegl
     (tmp_path / "floty.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31", "cvc": "123",
                                                      "imie": ""}), encoding="utf-8")
@@ -606,6 +607,34 @@ def test_karta_gdy_pola_zjezdzaja_miedzy_dojazdem_a_wcisnieciem(przegl, wejscie,
         w = Mcp(wejscie).narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "floty"}}]})
         calosc = json.dumps(w, ensure_ascii=False)
         assert not w["isError"] and "końcówka 4242" in calosc, calosc
+
+
+def test_fokus_po_kliknieciu_drugi_dojazd_tylko_gdy_pole_sie_przesunelo(monkeypatch):
+    """Pole, które zjechało między ostatnim sprawdzeniem środka a wciśnięciem (pod obciążeniem to okno się wydłuża),
+    dostaje jeden nowy dojazd i kliknięcie; gdy pole stoi w miejscu, a fokus jest gdzie indziej, tekst nie idzie
+    (`fokus_zmieniony`) i drugiego kliknięcia nie ma."""
+    st = object.__new__(sterownik_cdp.Sterownik)
+    st._wpisane_hasla = set()
+    okno = type("Okno", (), {"dialog": None})()
+    cel, inne = ("s", 5, "ramka"), ("s", 9, None)
+    klikniecia, fokus = [], [None]
+    monkeypatch.setattr(st, "_element_fokusu", lambda _o: fokus[0], raising=False)
+    monkeypatch.setattr(st, "_zawiera", lambda _o, a, b: a == b, raising=False)
+    monkeypatch.setattr(st, "opis_wezla", lambda _o, *_w: {"rola": "pole tekstu", "napis": "E-mail"}, raising=False)
+    monkeypatch.setattr(st, "_srodek", lambda _o, *_c: (100.0, 240.0), raising=False)
+    monkeypatch.setattr(st, "_dojedz", lambda _o, _c, x, y: (x, y), raising=False)
+
+    def mysz(_o, x, y, cel=None):
+        klikniecia.append((x, y))
+        fokus[0] = cel                                              # drugie kliknięcie trafia w pole
+    monkeypatch.setattr(st, "_mysz", mysz, raising=False)
+    st._fokus_po_kliknieciu(okno, cel, 100.0, 200.0)                # pole zjechało o 40 px: nowy dojazd i kliknięcie
+    assert klikniecia == [(100.0, 240.0)]
+    klikniecia.clear()
+    fokus[0] = inne
+    with pytest.raises(sterownik_cdp.BladSterownika) as e:          # pole na miejscu, fokus zabrany: bez drugiego kliknięcia
+        st._fokus_po_kliknieciu(okno, cel, 100.0, 240.0)
+    assert e.value.kod == "fokus_zmieniony" and klikniecia == []
 
 
 def test_file_i_siec_lokalna_zablokowane(przegl):

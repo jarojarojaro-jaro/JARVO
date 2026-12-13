@@ -9,7 +9,7 @@
 - Profil lekki daje wtyczkom 120 s na start, jak pozostałe profile.
 - Panel na telefonie ma większe przyciski i kalendarz na całą szerokość, Mózg wstrzymuje rysowanie pod notatką, a edytor koduje klatki napisów i typografii asynchronicznie.
 - Kompilacja skarbca i wyciągi z rozmów odbierają odpowiedź modelu strumieniem: limit 600 s liczy ciszę dostawcy, a odpowiedź, która się pisze, nie jest ucinana; LOG kompilacji podaje czas przy błędzie wywołania i najdłuższe wywołanie przebiegu.
-- Komputer: tuż przed kliknięciem sterownik sprawdza jeszcze raz, gdzie stoi cel, i celuje od nowa, gdy strona go przesunęła (np. przycisk dochodzący nad polami karty); odmowa „fokus nie trafił do pola” podaje, gdzie fokus jest.
+- Komputer: tuż przed kliknięciem sterownik sprawdza jeszcze raz, gdzie stoi cel, i celuje od nowa, gdy strona go przesunęła; pole, w które kliknięcie mimo to nie trafiło, dostaje jedno ponowne kliknięcie, a odmowa „fokus nie trafił do pola” podaje, gdzie fokus jest.
 - Panel na instalacji bez lektora albo bez efektów earshot mówi o tym wprost i podaje polecenie doinstalowania; lektora zastępuje głos przeglądarki.
 - Raport rutyny otwiera się z osi floty (wpisy z ukośnikiem w numerze).
 - Edytor otwiera klip bez analizy mowy bez błędu w konsoli, a pole „Inny adres” modelu lokalnego startuje puste z podpowiedzią.

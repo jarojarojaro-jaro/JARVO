@@ -2308,6 +2308,21 @@ class Sterownik:
         raise BladSterownika("fokus_zmieniony", f"po kliknięciu fokus nie trafił do wskazanego pola ({gdzie}); zrób "
                                                 "get_window_state i spróbuj jeszcze raz")
 
+    def _fokus_po_kliknieciu(self, okno: Okno, cel: tuple, x: float, y: float) -> None:
+        """Po kliknięciu pola `cel` w (x, y) przed pisaniem: fokus ma leżeć w polu. Gdy nie leży, a pole stoi już
+        w innym miejscu (strona przesunęła układ między ostatnim sprawdzeniem środka a wciśnięciem), jeden nowy
+        dojazd i kliknięcie. Fokus dalej poza polem albo pole na swoim miejscu: `fokus_zmieniony`, tekst nie idzie."""
+        try:
+            self._sprawdz_fokus_w(okno, cel)
+            return
+        except BladSterownika:
+            nx, ny = self._srodek(okno, *cel)
+            if abs(nx - x) < 2 and abs(ny - y) < 2:
+                raise
+        nx, ny = self._dojedz(okno, cel, nx, ny)
+        self._mysz(okno, nx, ny, cel=cel)
+        self._sprawdz_fokus_w(okno, cel)
+
     def _element_fokusu(self, okno: Okno) -> tuple | None | bool:
         """(sesja, backendNodeId, frameId) elementu z fokusem, None bez fokusu, False gdy nie wiadomo."""
         try:
@@ -2780,8 +2795,10 @@ class Sterownik:
             okno.pasek = None
             x, y = self._dojedz(okno, el, x, y)
             self._mysz(okno, x, y, cel=el)
-            if tekst:
-                self._sprawdz_fokus_w(okno, el if el is not None else self._trafienie(okno, x, y))
+            if tekst and el is not None:
+                self._fokus_po_kliknieciu(okno, el, x, y)
+            elif tekst:
+                self._sprawdz_fokus_w(okno, self._trafienie(okno, x, y))
         else:
             if okno.pasek is None:
                 self._przed(okno)
@@ -3004,7 +3021,7 @@ class Sterownik:
                 continue
             x, y = self._dojedz(okno, cel, *self._srodek(okno, *cel))
             self._mysz(okno, x, y, cel=cel)
-            self._sprawdz_fokus_w(okno, cel)
+            self._fokus_po_kliknieciu(okno, cel, x, y)
             try:
                 self._js(cel[0], self._obiekt(okno, *cel), "function(){ if (this.select) this.select(); }")
             except (cdp.BladCDP, BladSterownika):
@@ -3248,7 +3265,7 @@ class Sterownik:
         for cel, _, _ in pola:
             x, y = self._dojedz(okno, cel, *self._srodek(okno, *cel))
             self._mysz(okno, x, y, cel=cel)
-            self._sprawdz_fokus_w(okno, cel)
+            self._fokus_po_kliknieciu(okno, cel, x, y)
             try:
                 self._js(cel[0], self._obiekt(okno, *cel), "function(){ if (this.select) this.select(); }")
                 self._klawisz(okno, "Backspace", [])
