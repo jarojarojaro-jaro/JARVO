@@ -1644,8 +1644,6 @@ async def edit_ujecie(request: Request):
     skrypt = _wideo_skrypt("projekt.py")
     if skrypt is None:
         raise HTTPException(503, "Brak projekt.py (profil Wideografa nie jest zainstalowany)")
-    if not _earshot_dostepny():
-        raise HTTPException(503, "Dodatek earshot nie jest zainstalowany w tej instalacji (zainstaluj: narzedzia.py instaluj earshot)")
     if any(j.get("state") == "running" and j.get("kind") == "ujecie" for j in _edit.jobs.values()):
         raise HTTPException(409, "Trwa render innego ujęcia: poczekaj, aż się skończy")
     wartosci = body.get("wartosci") or {}

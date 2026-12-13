@@ -162,6 +162,7 @@ def _skrypty(tmp_path: Path) -> Path:
 def test_trasa_ujecia_renderuje_tylko_klip_z_postepem(film, tmp_path, monkeypatch):
     api = _api(tmp_path, monkeypatch)
     monkeypatch.setenv("JARVO_TOOLS_PYTHON", __import__("sys").executable)   # Python renderu strony (venv narzędzi)
+    monkeypatch.setenv("JARVO_NARZEDZIA", str(tmp_path / "bez-earshot"))    # render ujęcia nie wymaga dodatku earshot
     d = _skrypty(tmp_path)
     monkeypatch.setattr(api, "_wideo_skrypt", lambda n: d / n)
     proj = pr.load(film)
