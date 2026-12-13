@@ -2895,4 +2895,30 @@ test("Glos (36-glos.js): gdy funkcje.glos === false, nie pyta POST /app/glos ani
   }));
 });
 
+test("ModelLokalny (33-model-lokalny.js): pole Inny adres startuje puste, przycisk Sprawdź i dodaj wyłączony do wpisania adresu", () => {
+  const zrodlo = fs.readFileSync(path.join(SRC, "33-model-lokalny.js"), "utf8");
+  const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
+  let stany = [], refs = [], idx = 0, ridx = 0;
+  const wywolania = [];
+  const ctx = vm.createContext({
+    React: {}, Zasoby: { daj() {} }, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
+    isPL: () => true, L: (pl) => pl,
+    useState: (v) => { const k = idx++; if (!(k in stany)) stany[k] = typeof v === "function" ? v() : v; return [stany[k], (nv) => { stany[k] = typeof nv === "function" ? nv(stany[k]) : nv; }]; },
+    useRef: (v) => { const k = ridx++; if (!(k in refs)) refs[k] = { current: v }; return refs[k]; },
+    useEffect: () => {}, Ikona: () => null, Spinner: () => null, Chip: () => null, akcje: {},
+    zadanie: (m, u, c) => { wywolania.push([m, u, c]); return Promise.resolve({ mozliwy: false, serwery: [], instalacja: {} }); },
+    Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
+  });
+  vm.runInContext(zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
+  const rysuj = () => { idx = 0; ridx = 0; return drzewo(ctx.ML.ModelLokalny({})); };
+  let w = rysuj();
+  const sekcja = w.find((x) => x.s.includes("data-adres="));
+  assert.ok(sekcja, "jest pole data-adres");
+  assert.strictEqual(stany[0], "", "stan adresu startuje pusty zamiast domyślnego 127.0.0.1:8080");
+  // wysłanie formularza z pustym adresem nie woła POST /app/lokalne
+  const form = w[0];
+  form.v[0]({ preventDefault() {} });
+  eq(wywolania, []);
+});
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

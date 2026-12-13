@@ -134,7 +134,7 @@ function PasekPostepu({ inst }) {
 }
 
 function ModelLokalny({ onWroc = null, onZapisano = null, onRozmawiaj = null }) {
-  const [adres, setAdres] = useState(ADRES_DOMYSLNY);
+  const [adres, setAdres] = useState("");
   const [klucz, setKlucz] = useState("");
   const [stan, setStan] = useState(null);             // null | {trwa} | {ok: wynik} | {blad: tekst}
   const [plan, setPlan] = useState(null);             // null = ładuję | GET /app/lokalne/plan
@@ -386,7 +386,7 @@ function ModelLokalny({ onWroc = null, onZapisano = null, onRozmawiaj = null }) 
 
     ${!instTrwa && html`<p class="j-ko-sek">${L("Inny adres", "Other address")}</p>
       <label class="j-ko-p"><span>${L("Adres API", "API address")}</span>
-        <input type="text" inputmode="url" value=${adres} spellcheck="false" autocapitalize="off" required data-adres=""
+        <input type="text" inputmode="url" value=${adres} placeholder=${ADRES_DOMYSLNY} spellcheck="false" autocapitalize="off" required data-adres=""
           onInput=${(e) => { setAdres(e.currentTarget.value); setStan(null); }}/></label>
       <div class="j-ko-tryby j-ml-podp" role="group" aria-label=${L("Podpowiedzi adresu", "Address hints")}>
         ${PODPOWIEDZI_LOKALNE.map((p) => html`<${Chip} key=${p.nazwa} wybrany=${adres.trim() === p.adres}
