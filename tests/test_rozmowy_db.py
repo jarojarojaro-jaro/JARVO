@@ -330,6 +330,29 @@ def test_przebiegi(db, zegar):
         db.zmien_przebieg(p["id"], stan="nieznany")
 
 
+def test_aktywne_przebiegi_czytane_indeksem_a_nie_skanem_historii(db):
+    """Obserwator i kontrola pytają o aktywne przebiegi kilka razy na sekundę: zapytanie idzie indeksem, a nie skanem
+    całej historii przebiegów (z parametrami `?` w warunku stanu SQLite nie bierze częściowego indeksu)."""
+    w = db.utworz_watek()
+    for i in range(30):
+        e = db.dodaj_wpis(w["id"], rodzaj="wlasciciel", tekst=f"@web {i}")
+        p = db.dodaj_przebieg(watek_id=w["id"], wpis_id=e["id"], agent="jarvo-web")
+        if i:
+            db.zmien_przebieg(p["id"], stan="gotowe")
+    zapytania = []
+    db._conn.set_trace_callback(zapytania.append)
+    try:
+        aktywne, watku = db.przebiegi_aktywne(), db.przebiegi_watku(w["id"], aktywne=True)
+    finally:
+        db._conn.set_trace_callback(None)
+    assert [p["stan"] for p in aktywne] == [p["stan"] for p in watku] == ["kolejka"]
+    selecty = [q for q in zapytania if q.lstrip().upper().startswith("SELECT") and "FROM przebiegi" in q]
+    assert len(selecty) == 2
+    for q in selecty:
+        plan = " ".join(r[3] for r in db._conn.execute("EXPLAIN QUERY PLAN " + q, (w["id"],) * q.count("?")))
+        assert "SCAN przebiegi" not in plan, (q, plan)
+
+
 def test_przekaz_idempotentny(db):
     w = db.utworz_watek()
     k = "jarvo:s1:call_1"

@@ -311,6 +311,20 @@ def test_budzet_zatrzymuje_build(hqbuild, tmp_path, monkeypatch):
         hqbuild.build_plugin(tmp_path / "jarvo-hq")
 
 
+def test_import_ze_srednikiem_w_adresie_zostaje_caly(hqbuild):
+    """Adres Google Fonts ma „;” (wght@400;700): pakiet dostaje całą instrukcję @import, a nie resztkę z otwartym
+    cudzysłowem, po której przeglądarka gubi wszystkie reguły pakietu; taki arkusz zatrzymuje build."""
+    css = ('/* @@pakiet edytor */\n@import url("fonts/kroje/kroje.css");\n'
+           '@import url("https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap");\n'
+           '.thq-ed { position: fixed; content: "x"; }\n')
+    assert hqbuild.pakiety_css(css)["edytor"] == (
+        '@import url("fonts/kroje/kroje.css");'
+        '@import url("https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap");'
+        '.thq-ed{position: fixed;content: "x"}\n')
+    with pytest.raises(SystemExit, match="niedomknięty napis"):
+        hqbuild.sprawdz_css("edytor", '@import url("a.css");700&display=swap");.thq-ed{content: "x"}\n')
+
+
 def test_pakiet_pliku(hqbuild):
     assert hqbuild.pakiet_pliku("47-animacja.js") == "edytor" and hqbuild.pakiet_pliku("45-edytor.js") == "edytor"
     assert hqbuild.pakiet_pliku("37-poznajmy.js") == "poznajmy" and hqbuild.pakiet_pliku("30-pasek.js") == "rdzen"

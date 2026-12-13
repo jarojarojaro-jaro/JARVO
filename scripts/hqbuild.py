@@ -149,6 +149,9 @@ PAKIETY = {
 BUDZET_GZIP = {"app-rdzen.js": 106 * 1024, "app-rdzen.css": 18 * 1024, "mozg.js": 26 * 1024}
 ZNACZNIK_PAKIETOW = '"@@PAKIETY@@"'
 ZNACZNIK_CSS = re.compile(r"^/\* @@pakiet (\w+) \*/$", re.M)
+# @import w style.css zajmuje jedną linię, a adres może mieć „;” (Google Fonts: wght@400;700), więc instrukcja kończy
+# się średnikiem na końcu linii, nie pierwszym średnikiem w linii
+IMPORT_CSS = re.compile(r"^@import [^\n]*;[ \t]*$\n?", re.M)
 DEKLARACJA = re.compile(r"^(?:async\s+)?(?:function\*?\s+([A-Za-z_$][\w$]*)|class\s+([A-Za-z_$][\w$]*)"
                         r"|(?:const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*[^\n]*))",
                         re.M)
@@ -356,10 +359,36 @@ def pakiety_css(css: str) -> dict[str, str]:
     out = {}
     for p, kawalki in czesci.items():
         tekst = "".join(kawalki)
-        importy = re.findall(r"^@import [^;]+;$", tekst, re.M)
-        tekst = re.sub(r"^@import [^;]+;\n?", "", tekst, flags=re.M)
-        out[p] = zwiez_css("\n".join(importy) + "\n" + tekst)
+        importy = [m.group(0).strip() for m in IMPORT_CSS.finditer(tekst)]
+        out[p] = zwiez_css("\n".join(importy) + "\n" + IMPORT_CSS.sub("", tekst))
+        sprawdz_css(p, out[p])
     return out
+
+
+def sprawdz_css(pakiet: str, css: str) -> None:
+    """Zwięzły CSS pakietu: każdy napis zamknięty, nawiasy klamrowe w parach; inaczej przeglądarka gubi resztę arkusza
+    (13.12: resztka uciętego @import z otwartym cudzysłowem zostawiła z pakietu edytora 1 regułę, edytor bez stylu)."""
+    glebokosc, i, n = 0, 0, len(css)
+    while i < n:
+        c = css[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and css[j] not in (c, "\n"):
+                j += 2 if css[j] == "\\" else 1
+            if j >= n or css[j] != c:
+                raise SystemExit(f"CSS pakietu {pakiet}: niedomknięty napis od znaku {i}: {css[max(0, i - 40):i + 40]!r}")
+            i = j + 1
+            continue
+        if c == "{":
+            glebokosc += 1
+        elif c == "}":
+            glebokosc -= 1
+            if glebokosc < 0:
+                raise SystemExit(f"CSS pakietu {pakiet}: nadmiarowy nawias zamykający przy znaku {i}: "
+                                 f"{css[max(0, i - 40):i + 10]!r}")
+        i += 1
+    if glebokosc:
+        raise SystemExit(f"CSS pakietu {pakiet}: {glebokosc} niezamkniętych nawiasów klamrowych")
 
 
 def zwiez_css(css: str) -> str:

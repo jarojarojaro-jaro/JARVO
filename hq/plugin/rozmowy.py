@@ -50,6 +50,10 @@ _MODEL = "model:"         # klucz `meta` modelu członka z `/model` w panelu: mo
 
 STANY_AKTYWNE = ("kolejka", "wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie",
                  "dopisany")
+# Warunek wpisany w SQL wprost, w kolejności z WHERE indeksu `przebiegi_aktywne`: SQLite bierze częściowy indeks tylko
+# przy warunku identycznym z jego WHERE, a przy parametrach `?` czyta całą historię przebiegów (13.12: 2521 przebiegów,
+# 4,5 ms zamiast 0,09 ms na zapytanie, które obserwator i kontrola zadają kilka razy na sekundę).
+SQL_AKTYWNE = "stan IN (" + ",".join(f"'{s}'" for s in STANY_AKTYWNE) + ")"
 STANY_KONCOWE = ("gotowe", "blad", "zatrzymane", "przerwane", "zgubione", "anulowane", "wlaczony")
 # stany, które zajmują miejsce w limicie przebiegów (lokalnym i bramy): od wysłania do zatrzymywania
 STANY_W_LIMICIE = ("wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie")
@@ -962,11 +966,11 @@ class Rozmowy:
 
     def przebiegi_aktywne(self) -> list[dict]:
         """Nieskończone przebiegi wszystkich wątków (FIFO po czasie zlecenia): dyspozytor, odzyskiwanie po restarcie."""
-        return self._przebiegi(f"stan IN ({', '.join('?' * len(STANY_AKTYWNE))})", STANY_AKTYWNE)
+        return self._przebiegi(SQL_AKTYWNE)
 
     def przebiegi_watku(self, wid: str, *, aktywne: bool = False) -> list[dict]:
         if aktywne:
-            return self._przebiegi(f"watek_id = ? AND stan IN ({', '.join('?' * len(STANY_AKTYWNE))})", (wid, *STANY_AKTYWNE))
+            return self._przebiegi(f"watek_id = ? AND {SQL_AKTYWNE}", (wid,))
         return self._przebiegi("watek_id = ?", (wid,))
 
     @staticmethod
@@ -1187,9 +1191,9 @@ class Rozmowy:
             with self._odczyt() as c:
                 ok = c.execute("PRAGMA quick_check").fetchone()[0] == "ok"
                 watki = c.execute("SELECT count(*) FROM watki WHERE usuniety_at IS NULL").fetchone()[0]
-                aktywne = c.execute(f"SELECT count(*) FROM przebiegi WHERE stan IN ({', '.join('?' * len(STANY_W_LIMICIE))})",
-                                    STANY_W_LIMICIE).fetchone()[0]
-                kolejka = c.execute("SELECT count(*) FROM przebiegi WHERE stan = 'kolejka'").fetchone()[0]
+                aktywne = c.execute(f"SELECT count(*) FROM przebiegi WHERE {SQL_AKTYWNE} AND stan IN "
+                                    f"({', '.join('?' * len(STANY_W_LIMICIE))})", STANY_W_LIMICIE).fetchone()[0]
+                kolejka = c.execute(f"SELECT count(*) FROM przebiegi WHERE {SQL_AKTYWNE} AND stan = 'kolejka'").fetchone()[0]
                 nieprzypiete = c.execute("SELECT count(*) FROM sesje WHERE przypieta = 0 AND watek_id IS NOT NULL").fetchone()[0]
                 wersja = c.execute("PRAGMA user_version").fetchone()[0]
         except sqlite3.Error:

@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Edytor filmów w panelu otwiera się z pełnym wyglądem: build przenosi do pakietu stylów całe instrukcje @import, także z „;” w adresie, i zatrzymuje się na arkuszu z niedomkniętym napisem albo nawiasem.
+- Panel czyta aktywne przebiegi częściowym indeksem bazy rozmów, więc pytania obserwatora i kontroli o pracę trwają ułamek milisekundy przy każdej długości historii.
 - Nowe wersje: uv 0.13.15, Camoufox 159.0-beta.45 (przeglądarka nazywa się teraz Camoucat, tryb headless podaje ekran z odcisku), HyperFrames 0.10.40 (polecenia i flagi bez zmian).
 - Podgląd telefonów i okno `jarvo android ekran` działają na scrcpy 5.1, adb to platform-tools r37.0.3, a stare pliki scrcpy-server same znikają z telefonów.
 - `GET /diag/profil` pokazuje, gdzie panel spędza czas procesora (stosy wątków ważone czasem CPU), bez py-spy.

@@ -631,6 +631,7 @@ set_handle_inheritable
 set_inheritable
 set_library
 set_result
+set_trace_callback
 set_viewport_size
 setblocking
 setdefault
