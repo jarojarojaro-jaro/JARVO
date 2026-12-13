@@ -466,6 +466,83 @@ def test_stan_lustra_pamieci_trzyma_skroty_bez_sekretow_i_migruje_stary(dane):
     assert stan_po["inny"]["memory"]["skroty"] == [hashlib.sha256(f"Stary sekret innego: {sekret_token}".encode("utf-8")).hexdigest()]
 
 
+def test_ponowienie_po_czesciowej_awarii_nie_dubluje_szkicu_ani_archiwum(dane, monkeypatch):
+    """Ponowienie po awarii zapisu stanu nie dubluje wpisów w szkicu (także innego dnia i dla wpisów
+    wieloliniowych), a ponowienie po awarii zamiany MEMORY.md nie dubluje wpisów w archiwum profilu."""
+    sk, profil = dane["sk"], dane["profil"]
+    plik = profil / "memories" / "MEMORY.md"
+    szkic = sk.root / "skrzynka" / "pamiec-jarvo.md"
+    archiwum = profil / w.ARCHIWUM_PAMIECI
+
+    # 1. Awaria zapisu state/wiedza-pamiec.json po dopisaniu do szkicu
+    wpis_wieloliniowy = "Wpis awaryjny:\nlinia druga\n  wcięta"
+    plik.write_text(f"{wpis_wieloliniowy}\n§\nDrugi wpis awaryjny", encoding="utf-8")
+    dzien = {"val": "2026-12-13"}
+    monkeypatch.setattr(w, "dzis", lambda: dzien["val"])
+    oryg_zamien = w.zamien_plik
+    blad_stanu = {"raz": True}
+
+    def zamien_z_awaria_stanu(src, dst):
+        if blad_stanu["raz"] and Path(dst).name == w.STAN_PAMIECI:
+            blad_stanu["raz"] = False
+            raise OSError("tymczasowa blokada stanu")
+        return oryg_zamien(src, dst)
+
+    monkeypatch.setattr(w, "zamien_plik", zamien_z_awaria_stanu)
+    with pytest.raises(OSError):
+        w.synchronizuj_pamiec(sk, profil, "jarvo")
+    assert szkic.read_text(encoding="utf-8").count("Wpis awaryjny:") == 1
+
+    # ponowienie kolejnego dnia nie dopisuje drugi raz tych samych wpisów
+    dzien["val"] = "2026-12-14"
+    w.synchronizuj_pamiec(sk, profil, "jarvo")
+    tresc_szkicu = szkic.read_text(encoding="utf-8")
+    assert tresc_szkicu.count("Wpis awaryjny:") == 1
+    assert tresc_szkicu.count("Drugi wpis awaryjny") == 1
+
+    # 2. Awaria zamiany MEMORY.md po zapisie do archiwum profilu + kontrola kolejności fsync
+    wpisy_pelne = [
+        "Archiwalny 0:\nlinia A\n" + "z" * 40,
+        "Archiwalny 1: " + "y" * 45,
+        *[f"Archiwalny {i}: " + "x" * 45 for i in range(2, 5)],
+    ]
+    plik.write_text("\n§\n".join(wpisy_pelne), encoding="utf-8")
+    dzien["val"] = "2026-12-13"
+    kolejnosc = []
+    oryg_fsync = w.os.fsync
+    oryg_zapisz = w._zapisz_jak_hermes
+    blad_pamieci = {"raz": True}
+
+    def fsync_sledzony(fd):
+        kolejnosc.append("fsync")
+        return oryg_fsync(fd)
+
+    def zapisz_z_awaria(p_cel, tresc):
+        kolejnosc.append("zapisz_pamiec")
+        if blad_pamieci["raz"] and p_cel == plik:
+            blad_pamieci["raz"] = False
+            raise OSError("tymczasowa blokada MEMORY.md")
+        return oryg_zapisz(p_cel, tresc)
+
+    monkeypatch.setattr(w.os, "fsync", fsync_sledzony)
+    monkeypatch.setattr(w, "_zapisz_jak_hermes", zapisz_z_awaria)
+
+    r1 = w.synchronizuj_pamiec(sk, profil, "jarvo")
+    assert r1.get("ponow") is True
+    assert archiwum.read_text(encoding="utf-8").count("Archiwalny 0:") == 1
+    assert kolejnosc[:2] == ["fsync", "zapisz_pamiec"]
+
+    # ponowienie kolejnego dnia kończy odchudzanie bez duplikowania wpisów w archiwum
+    dzien["val"] = "2026-12-14"
+    r2 = w.synchronizuj_pamiec(sk, profil, "jarvo")
+    assert r2.get("archiwum", 0) >= 2
+    tresc_archiwum = archiwum.read_text(encoding="utf-8")
+    assert tresc_archiwum.count("Archiwalny 0:") == 1
+    assert tresc_archiwum.count("Archiwalny 1:") == 1
+    assert "Archiwalny 0:" not in plik.read_text(encoding="utf-8")
+
+
+
 
 def test_szkic_z_user_md_trafia_do_user(dane):
     """Lustro USER.md (pamiec-jarvo-user): fakt idzie do user/, choćby model zaproponował agenci/jarvo/."""

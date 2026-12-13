@@ -2460,16 +2460,54 @@ def _skrot_wpisu(w: str) -> str:
     return hashlib.sha256(w.encode("utf-8")).hexdigest()
 
 
+_PUNKT_LISTY_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} · ([^:\n]+): (.*)$", re.S)
+
+
 def _formatuj_wpis_listy(w: str) -> str:
     """Wpis jako treść punktu Markdown bez spłaszczania wieloliniowości i odstępów."""
     return w.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\n  ")
 
 
+def _obecne_wpisy_listy(plik: Path, etykieta: str) -> set[str]:
+    """Sformatowane treści wpisów (`_formatuj_wpis_listy`) już zapisanych w pliku listy dla danej etykiety
+    (np. `add memory` albo `memory`), niezależnie od daty w prefiksie."""
+    try:
+        tekst = plik.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return set()
+    bloki: list[str] = []
+    w_bloku = False
+    for linia in tekst.splitlines():
+        if linia.startswith("- "):
+            bloki.append(linia)
+            w_bloku = True
+        elif w_bloku and linia.startswith("  "):
+            bloki[-1] += "\n" + linia
+        else:
+            w_bloku = False
+    obecne: set[str] = set()
+    for blok in bloki:
+        m = _PUNKT_LISTY_RE.match(blok)
+        if m and m.group(1) == etykieta:
+            obecne.add(m.group(2))
+    return obecne
+
+
 def _dopisz_szkic_pamieci(sk: "Skarbiec", agent: str, cel: str, wpisy: list[str], marka: str = "") -> str:
     """Nowe wpisy pamięci agenta w całości do szkicu w skrzynce: `pamiec-<agent>` (MEMORY.md) albo
     `pamiec-<agent>-user` (USER.md, o właścicielu: kompilacja kładzie fakty w user/). Punkt „- data · add cel: wpis”
-    z zachowaniem wieloliniowości (kompilacja szuka kandydatów osobno dla każdego wpisu)."""
+    z zachowaniem wieloliniowości (idempotentnie: wpis już obecny w szkicu nie jest dopisywany ponownie)."""
     rel = f"skrzynka/pamiec-{agent}" + ("-user" if cel == "user" else "")
+    plik = sk.plik(rel)
+    obecne = _obecne_wpisy_listy(plik, f"add {cel}") if plik.exists() else set()
+    do_dopisania: list[str] = []
+    for w in wpisy:
+        sf = _formatuj_wpis_listy(w)
+        if sf not in obecne:
+            obecne.add(sf)
+            do_dopisania.append(sf)
+    if not do_dopisania:
+        return rel
     if not sk.istnieje(rel):
         tytul = f"Pamięć agenta {agent}" + (" o właścicielu" if cel == "user" else "") + ": wpisy"
         fm = {"szkic": True, "typ": "fakt", "tytul": tytul, "agent": agent,
@@ -2479,9 +2517,9 @@ def _dopisz_szkic_pamieci(sk: "Skarbiec", agent: str, cel: str, wpisy: list[str]
             fm["marka"] = marka
         sk.zapisz_plik(rel, sklej(fm, f"# {tytul}\n\nWpisy `memory` ({PLIKI_PAMIECI[cel]}) w kolejności zapisu; kompilacja "
                                       "robi z nich notatki.\n"))
-    with sk.plik(rel).open("a", encoding="utf-8", newline="\n") as f:
-        for w in wpisy:
-            f.write(f"- {dzis()} · add {cel}: {_formatuj_wpis_listy(w)}\n")
+    with plik.open("a", encoding="utf-8", newline="\n") as f:
+        for sf in do_dopisania:
+            f.write(f"- {dzis()} · add {cel}: {sf}\n")
     return rel
 
 
@@ -2509,11 +2547,20 @@ def _odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> tuple
                     zdjete.append(w)
             if not zdjete:
                 return [], None, False
-            with (Path(profil) / ARCHIWUM_PAMIECI).open("a", encoding="utf-8", newline="\n") as f:
-                for w in zdjete:
-                    f.write(f"- {dzis()} · {cel}: {_formatuj_wpis_listy(w)}\n")
-                f.flush()
-                os.fsync(f.fileno())
+            archiwum = Path(profil) / ARCHIWUM_PAMIECI
+            obecne = _obecne_wpisy_listy(archiwum, cel) if archiwum.exists() else set()
+            do_dopisania: list[str] = []
+            for w in zdjete:
+                sf = _formatuj_wpis_listy(w)
+                if sf not in obecne:
+                    obecne.add(sf)
+                    do_dopisania.append(sf)
+            if do_dopisania:
+                with archiwum.open("a", encoding="utf-8", newline="\n") as f:
+                    for sf in do_dopisania:
+                        f.write(f"- {dzis()} · {cel}: {sf}\n")
+                    f.flush()
+                    os.fsync(f.fileno())
             _zapisz_jak_hermes(plik, SEPARATOR_PAMIECI.join(zostaja))
             return zdjete, czytaj_pamiec(plik), False
     except (ValueError, OSError):           # zajęta, nieczytelna albo bez zapisu: następna tura spróbuje znowu
