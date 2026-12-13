@@ -2191,8 +2191,9 @@ def _limity_pamieci_z_configu(profil: str | Path) -> dict[str, int] | None:
         import yaml
     except ImportError:
         return None
-    try:
-        dane = yaml.safe_load((Path(profil) / "config.yaml").read_text(encoding="utf-8"))
+    try:        # loader w C, gdy jest: config profilu to 12 kB i 24 ms w czystym Pythonie
+        dane = yaml.load((Path(profil) / "config.yaml").read_text(encoding="utf-8"),
+                         Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return None
     if not isinstance(dane, dict):

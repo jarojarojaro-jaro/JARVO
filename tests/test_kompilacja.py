@@ -687,3 +687,17 @@ def test_kompilacja_dlugiego_szkicu_partiami_bez_obcinania(sk):
     assert len(prompty) >= 2
     assert any("KONCOWY_ZNACZNIK_PARTII_2" in p for p in prompty)
     assert "pojecia/fakt z końcówki" in r["notatki"]
+
+
+def test_dlugi_szkic_spoza_lustra_idzie_jednym_wywolaniem(sk):
+    """Partie są tylko dla lustra pamięci (każdy wpis to osobny temat): zwykły szkic podzielony na części dałby osobne
+    notatki z każdej części, więc model dostaje jego pierwsze LIMIT_TRESCI znaków w jednym wywołaniu."""
+    szkic(sk, "fakt", "Długi fakt", "a" * (k.LIMIT_TRESCI + 500) + " OGON_POZA_LIMITEM")
+    prompty = []
+
+    def model(system, user):
+        prompty.append(user)
+        return json.dumps({"wyniki": [{"decyzja": "odrzuc", "powod": "bez wartości"}]})
+
+    k.Kompilacja(sk, model).uruchom()
+    assert len(prompty) == 1 and "OGON_POZA_LIMITEM" not in prompty[0]
