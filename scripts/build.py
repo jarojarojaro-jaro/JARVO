@@ -52,6 +52,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -668,7 +669,8 @@ class SourceResolver:
             path.parent.mkdir(parents=True, exist_ok=True)
             _git(["init", "-q", str(path)])
             _git(["remote", "add", "origin", spec["repo"]], cwd=path)
-            _git(["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", spec["rev"]], cwd=path)
+            _git_z_sieci(["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", spec["rev"]], path,
+                         f"{spec['repo']} @ {spec['rev'][:12]}")
             if wzorce:
                 _git(["config", "core.sparseCheckout", "true"], cwd=path)
                 zapisz(path / ".git" / "info" / "sparse-checkout", tresc)
@@ -711,6 +713,23 @@ def _usun_klon(path: Path) -> None:
 def _git(args: list[str], cwd: Path | None = None) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True, encoding="utf-8",
                           errors="replace").stdout
+
+
+PRZERWY_POBRANIA_S = (2.0, 6.0)                    # przerwy między próbami pobrania źródła z sieci
+
+
+def _git_z_sieci(args: list[str], cwd: Path, co: str) -> str:
+    """Polecenie gita, które idzie do sieci: zerwane połączenie mija, więc ponawiamy z przerwą; po ostatniej próbie
+    build staje z odpowiedzią gita."""
+    for przerwa in (*PRZERWY_POBRANIA_S, None):
+        try:
+            return _git(args, cwd=cwd)
+        except subprocess.CalledProcessError as e:
+            if przerwa is None:
+                powod = (e.stderr or "").strip()[-400:] or f"kod {e.returncode}"
+                raise SystemExit(f"Nie pobrałem źródła {co} w {len(PRZERWY_POBRANIA_S) + 1} próbach: {powod}") from e
+            time.sleep(przerwa)
+    raise AssertionError("pętla prób kończy się wynikiem albo błędem")  # pragma: no cover
 
 
 def stan_nakladki(n: Path | None) -> dict | None:

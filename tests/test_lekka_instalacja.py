@@ -370,6 +370,33 @@ def test_zrodla_skilli_rzadki_klon_jednego_commitu_i_sprzatanie(tmp_path, monkey
     assert sorted(p.name for p in cache.iterdir()) == ["skan"]
 
 
+def test_zrodlo_skilli_pobrane_mimo_zerwanego_polaczenia_a_trwaly_blad_pokazuje_odpowiedz_gita(tmp_path, monkeypatch):
+    repo, rev = _repo_zrodla(tmp_path)
+    lock = {"sources": {"src": {"type": "git", "repo": repo.as_uri(), "rev": rev, "license": "MIT",
+                                "license_file": "LICENSE"}},
+            "agents": {"x": [{"source": "src", "path": "skills/a", "dest": "cat/a"}]}}
+    monkeypatch.setattr(build, "PRZERWY_POBRANIA_S", (0, 0))
+    prawdziwy, pobrania, zerwane = build._git, [], [2]
+
+    def git(args, cwd=None):
+        if args[0] == "fetch":
+            pobrania.append(cwd)
+            if len(pobrania) <= zerwane[0]:
+                raise subprocess.CalledProcessError(128, ["git", *args], stderr="fatal: Connection was reset")
+        return prawdziwy(args, cwd=cwd)
+
+    monkeypatch.setattr(build, "_git", git)
+    k = build.SourceResolver(lock, None, tmp_path / "cache", {}).resolve("src")
+    assert len(pobrania) == 3 and (k / "skills/a/SKILL.md").is_file()
+    assert (k / ".git" / build.ZNACZNIK_RZADKI).is_file()
+    # sieć nie wraca: build staje po trzech próbach i mówi, czego nie pobrał i co odpowiedział git
+    pobrania.clear()
+    zerwane[0] = 99
+    with pytest.raises(SystemExit, match=rf"{rev[:12]} w 3 próbach: fatal: Connection was reset"):
+        build.SourceResolver(lock, None, tmp_path / "cache2", {}).resolve("src")
+    assert len(pobrania) == 3
+
+
 def test_build_bez_zrodel_pomija_skille_i_roster(tmp_path):
     lock = {"sources": {"wideo": {"type": "git", "repo": "https://example.invalid/wideo", "rev": "a" * 40,
                                   "license": "MIT"}},

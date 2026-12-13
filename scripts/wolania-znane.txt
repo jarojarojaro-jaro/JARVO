@@ -8,6 +8,7 @@ Barrier
 BytesIO
 CDLL
 CFUNCTYPE
+CalledProcessError
 CertGetNameStringW
 Client
 Communicate
