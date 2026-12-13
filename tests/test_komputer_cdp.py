@@ -1674,3 +1674,44 @@ def test_fill_password_haslo_nie_wychodzi_tytulem_adresem_dialogiem_i_paczka(prz
                 assert wariant not in tekst, f"hasło wyciekło w {nazwa}"
     finally:
         k.zamknij()
+
+
+def test_fill_password_haslo_nie_trafia_do_dziennika_decyzji(przegl, wejscie, monkeypatch, tmp_path):
+    """Pozycja 16: kliknięcie przycisku z hasłem w etykiecie nie zapisuje hasła w dzienniku decyzji (także po
+    obcięciu etykiety), a wrażliwy przycisk z hasłem w etykiecie nadal zostaje zatrzymany przez zasady."""
+    st, _, _ = przegl
+    monkeypatch.setattr(st, "sejf_hasel", tmp_path / "hasla")
+    nr = otworz(st, "https://sklep.jarvo.test/rejestracja.html")
+    k = Mcp(wejscie)
+    try:
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_password": {"login": "dziennik@uczelnia.pl"}}]})
+        assert not w["isError"], json.dumps(w, ensure_ascii=False)
+        haslo = json.loads((tmp_path / "hasla" / "sklep.jarvo.test.json").read_text(encoding="utf-8"))["haslo"]
+        js(st, nr, """(() => {
+            const h = document.forms[0].haslo.value;
+            const b1 = document.createElement('button');
+            b1.type = 'button';
+            b1.textContent = 'Kontynuuj '.repeat(5) + h;
+            document.body.appendChild(b1);
+            const b2 = document.createElement('button');
+            b2.type = 'button';
+            b2.textContent = 'Zapłać ' + h;
+            document.body.appendChild(b2);
+        })()""")
+        mig = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})
+        sid = mig["structuredContent"]["snapshot_id"]
+        el1 = next(e for e in mig["structuredContent"]["elements"]
+                   if e["role"] == "push button" and e["label"].startswith("Kontynuuj"))
+        el2 = next(e for e in mig["structuredContent"]["elements"]
+                   if e["role"] == "push button" and e["label"].startswith("Zapłać"))
+        odp1 = k.narzedzie("click", {"window_id": nr, "element_token": f"{sid}:{el1['element_index']}"})
+        assert not odp1["isError"], json.dumps(odp1, ensure_ascii=False)
+        odp2 = k.narzedzie("click", {"window_id": nr, "element_token": f"{sid}:{el2['element_index']}"})
+        assert odp2["isError"] and odp2["structuredContent"].get("rule") == "przycisk_wrazliwy"
+        assert haslo not in json.dumps(odp2, ensure_ascii=False)
+        wpisy = json.dumps(list(wejscie.dziennik.ostatnie), ensure_ascii=False)
+        plik = wejscie.dziennik.sciezka.read_text(encoding="utf-8") if wejscie.dziennik.sciezka.is_file() else ""
+        assert haslo not in wpisy and haslo[:8] not in wpisy
+        assert haslo not in plik and haslo[:8] not in plik
+    finally:
+        k.zamknij()

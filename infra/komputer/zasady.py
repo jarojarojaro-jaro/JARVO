@@ -24,10 +24,11 @@ przyciski formularza, w którym pole leży (Enter w polu wysyła formularz).
 
 from __future__ import annotations
 
+import contextvars
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Optional, Protocol
+from typing import Any, Callable, Optional, Protocol
 from urllib.parse import urlsplit
 
 TAK, ODMOWA, CZLOWIEK, WSTRZYMANE = "tak", "odmowa", "czlowiek", "wstrzymane"
@@ -310,8 +311,24 @@ def _etykieta(el: Optional[dict]) -> str:
     return _napis(str(el.get("nazwa") or el.get("label") or ""))
 
 
+_MASKA_HASEL: contextvars.ContextVar[Optional[Callable[[str], str]]] = contextvars.ContextVar(
+    "_maska_hasel", default=None)
+
+
+def ustaw_maske_hasel(funkcja: Optional[Callable[[str], str]]):
+    """Ustawia maskę znanych haseł (np. ze sterownika) dla opisów celów i powodów zasad w tym kontekście."""
+    return _MASKA_HASEL.set(funkcja)
+
+
+def przywroc_maske_hasel(token) -> None:
+    _MASKA_HASEL.reset(token)
+
+
 def _pokaz(tekst: str, n: int) -> str:
-    """Napis z ekranu do powodu albo dziennika: sekrety ukryte przed przycięciem (ucięty klucz nie pasuje do wzorca)."""
+    """Napis z ekranu do powodu albo dziennika: hasła i sekrety ukryte przed przycięciem (ucięty sekret nie pasuje)."""
+    maskuj = _MASKA_HASEL.get()
+    if maskuj is not None:
+        tekst = maskuj(tekst)
     return ukryj_sekrety(tekst)[0][:n]
 
 

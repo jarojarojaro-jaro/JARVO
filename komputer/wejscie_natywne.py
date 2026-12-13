@@ -468,12 +468,17 @@ class SesjaNatywna(wejscie.Sesja):
 
     def _ocen_zasad(self, nazwa: str, args) -> zasady.Werdykt:
         """Zasady natywne przed zasadami rdzenia (także przy ponownej ocenie elementu pod nowym numerem)."""
+        maskuj = getattr(self.wejscie.sterownik, "_bez_hasla", None)
+        token = zasady.ustaw_maske_hasel(maskuj if callable(maskuj) else None)
         try:
-            w = zasady_natywne.ocen(nazwa, args, self.ctx)
-        except Exception as e:  # noqa: BLE001 - błąd zasady to odmowa, nigdy przepuszczenie
-            log(f"sesja {self.nr}: błąd zasady natywnej dla {nazwa}: {e!r}")
-            return zasady.Werdykt(zasady.ODMOWA, "blad_zasady", "wewnętrzny błąd zasad; działanie wstrzymane")
-        return w if w is not None else super()._ocen_zasad(nazwa, args)
+            try:
+                w = zasady_natywne.ocen(nazwa, args, self.ctx)
+            except Exception as e:  # noqa: BLE001 - błąd zasady to odmowa, nigdy przepuszczenie
+                log(f"sesja {self.nr}: błąd zasady natywnej dla {nazwa}: {e!r}")
+                return zasady.Werdykt(zasady.ODMOWA, "blad_zasady", "wewnętrzny błąd zasad; działanie wstrzymane")
+            return w if w is not None else super()._ocen_zasad(nazwa, args)
+        finally:
+            zasady.przywroc_maske_hasel(token)
 
     def _ocen_hasla(self) -> zasady.Werdykt:
         """fill_password: hasło konta wpisuje Komputer z sejfu (rejestracja i logowanie robi agent sam), bez pauzy."""
@@ -542,13 +547,16 @@ class SesjaNatywna(wejscie.Sesja):
         if (byla is not None and lancuch and len(lancuch) < PONOWIENIA_MAKS
                 and time.time() - float(lancuch[0].get("t") or 0) < PONOWIENIE_PLATNOSCI):
             byla = None             # ta sama praca ponawia płatność albo potwierdza 3DS (12.12 Docker: e-mail, adres)
+        maskuj = getattr(s, "_bez_hasla", None)
+        tytul = maskuj(okno.tytul) if callable(maskuj) else okno.tytul
         if byla is not None:
             kiedy = datetime.fromtimestamp(byla["t"]).strftime("%d.%m %H:%M")
+            etykieta = maskuj(przycisk[0]) if callable(maskuj) else przycisk[0]
             return zasady.Werdykt(zasady.CZLOWIEK, "platnosc_byla", f"na tej stronie płatności ({strona} "
-                                  f"„{okno.tytul[:60]}”) Komputer już kliknął płatność {kiedy}; mogła przejść. "
+                                  f"„{tytul[:60]}”) Komputer już kliknął płatność {kiedy}; mogła przejść. "
                                   "Sprawdź historię karty płatniczej i konto w serwisie; drugą płatność w ciągu doby "
-                                  "robi właściciel", f"„{przycisk[0][:60]}”", {"kategoria": "platnosc"})
-        self._platnosc = (strona, okno.tytul)
+                                  "robi właściciel", f"„{etykieta[:60]}”", {"kategoria": "platnosc"})
+        self._platnosc = (strona, tytul)
         return None
 
     def _zapisz(self, nazwa: str, args, w: zasady.Werdykt) -> None:
@@ -559,6 +567,12 @@ class SesjaNatywna(wejscie.Sesja):
         if adres is not None and w.wolno:
             self.wejscie.zapisz_weryfikacje(self.ctx.klucz_weryfikacji, adres)
         platnosc, self._platnosc = self._platnosc, None
+        s = self.wejscie.sterownik
+        maskuj = getattr(s, "_bez_hasla", None)
+        maskuj_str = getattr(s, "_bez_hasla_w_strukturze", None)
+        if callable(maskuj):
+            dane = maskuj_str(w.dane) if callable(maskuj_str) else w.dane
+            w = zasady.Werdykt(w.decyzja, w.kod, maskuj(w.powod), maskuj(w.cel), dane)
         super()._zapisz(nazwa, args, w)
         if not w.wolno or nazwa not in zasady.DZIALANIA | WLASNE or not isinstance(args, dict):
             return

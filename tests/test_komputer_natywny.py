@@ -1486,3 +1486,40 @@ def test_domyslne_okno_na_kazdym_systemie_i_test_type(monkeypatch, tmp_path):
     f_tlo = przegladarka.flagi(profil=tmp_path / "p", port_proxy=12345, okno=False)
     assert "--test-type" in f_okno and "--headless=new" not in f_okno
     assert "--test-type" not in f_tlo and "--headless=new" in f_tlo
+
+
+def test_dziennik_decyzji_maskuje_haslo_z_sejfu_i_zachowuje_oceny_zasad(usluga):
+    """Pozycja 16: klik w przycisk z hasłem z sejfu w etykiecie nie zapisuje hasła w dziennik.jsonl (także przy
+    długiej etykiecie przycinanej w opis()), a ocena twardych zasad nadal widzi surowe dane elementu."""
+    from komputer import sterownik_cdp as sc
+    haslo = "Ab1!Cd2@Ef3#Gh4$Ij5%"
+    st = usluga.sterownik
+    st._wpisane_hasla = {haslo}
+    st._bez_hasla = types.MethodType(sc.Sterownik._bez_hasla, st)
+    st._bez_hasla_w_strukturze = types.MethodType(sc.Sterownik._bez_hasla_w_strukturze, st)
+    st._bez_hasla_w_odpowiedzi = types.MethodType(sc.Sterownik._bez_hasla_w_odpowiedzi, st)
+
+    opisy = {
+        "3": {"rola": "push button", "nazwa": ("P" * 48) + haslo, "atrybuty": {},
+              "przodkowie": [], "w_formularzu": False, "formularz": [], "stany": []},
+        "4": {"rola": "push button", "nazwa": f"Zapłać za konto {haslo}", "atrybuty": {},
+              "przodkowie": [], "w_formularzu": False, "formularz": [], "stany": []},
+    }
+    orig_opis = st.opis_elementu
+    st.opis_elementu = lambda sid, idx: opisy.get(str(idx)) or orig_opis(sid, idx)
+
+    klient = Klient(usluga.root)
+    try:
+        mig = klient.narzedzie("get_window_state", {"window_id": 3})
+        sid = mig["structuredContent"]["snapshot_id"]
+        odp1 = klient.narzedzie("click", {"element_token": f"{sid}:3", "window_id": 3})
+        assert not odp1.get("isError")
+        odp2 = klient.narzedzie("click", {"element_token": f"{sid}:4", "window_id": 3})
+        assert odp2.get("isError") and odp2["structuredContent"].get("rule") == "przycisk_wrazliwy"
+        assert haslo not in json.dumps(odp2, ensure_ascii=False)
+    finally:
+        klient.zamknij()
+
+    dziennik = (usluga.root / "dane" / "jarvo" / "komputer" / "dziennik.jsonl").read_text(encoding="utf-8")
+    assert haslo not in dziennik and haslo[:8] not in dziennik
+    assert '"przycisk_wrazliwy"' in dziennik and '"tak"' in dziennik
