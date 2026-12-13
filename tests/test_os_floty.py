@@ -605,3 +605,150 @@ def test_modul_bez_zaleznosci_hermesa():
     src = (REPO / "hq" / "plugin" / "os_floty.py").read_text(encoding="utf-8")
     assert "from __future__ import annotations" not in src                # adnotacje tras = klasy FastAPI
     assert "import fastapi" not in src.split("def dolacz")[0]
+
+
+def _zbieracz_z_czytnikiem(swiat, tmp_path):
+    """Zbieracz na pełnym świecie testu z prawdziwym Czytnikiem na atrapie state.db (dzierżawa Telegrama)."""
+    import stan_hermesa
+
+    cz_mod = load_script("hq/plugin/czytnik.py", "jarvo_test_os_floty_czytnik")
+    profile_root = tmp_path / "profiles"
+    (profile_root / "jarvo-lowca").mkdir(parents=True, exist_ok=True)
+    sdb = stan_hermesa.zbuduj(profile_root / "jarvo-lowca" / "state.db")
+    conn = sqlite3.connect(sdb)
+    conn.execute("INSERT INTO sessions (id, source, started_at) VALUES ('TG1', 'telegram', ?)", (T0 + 190,))
+    conn.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('TG1', 'user', 'Sprawdź pocztę', ?)",
+                 (T0 + 200,))
+    conn.execute("INSERT INTO session_turn_leases (conversation_id, holder, acquired_at, expires_at) "
+                 "VALUES ('TG1', 'pid=1:turn=t1:platform=telegram', ?, ?)", (T0 + 200, T0 + 3800))
+    conn.commit()
+    conn.close()
+    czyt = cz_mod.Czytnik(profile_root, lambda: ["jarvo", "jarvo-lowca", "jarvo-web"], tryb="zapasowy")
+    z = OS.Zbieracz(swiat.state / "os-spoczynek.db", dane=swiat.dane, rozmowy_db=swiat.state / "rozmowy.db",
+                    kanban_db=swiat.dane / "kanban.db", raporty_db=swiat.state / "raporty.db",
+                    telefony=swiat.telefony, omp=OMP, czytnik=czyt,
+                    agenci=lambda: ["jarvo", "jarvo-lowca", "jarvo-web"], dom=tmp_path,
+                    utajnij=lambda t: str(t).replace("sk-tajny", "[ukryte]"), zegar=lambda: swiat.zegar[0])
+    return z, czyt, cz_mod, sdb
+
+
+def test_zbieracz_w_spoczynku_nie_przelicza_zrodel(swiat, tmp_path, monkeypatch):
+    """N rund bez zmiany źródeł: zero zbędnych zapytań SQL, otwarć baz źródłowych, czytania JSON, `utajnij`,
+    `omp.wpisy` i `dzierzawy_profilu` (w spoczynku działają tylko tanie znaki zmian)."""
+    z, czyt, cz_mod, _sdb = _zbieracz_z_czytnikiem(swiat, tmp_path)
+    try:
+        # Pierwsza runda ładuje wszystkie źródła i otwiera bazę osi
+        assert z.zbierz()
+
+        licznik = {"sql_osi": 0, "otwarcia_ro": 0, "selecty_zrodel": 0, "utajnij": 0, "json": 0,
+                   "omp_wpisy": 0, "dzierzawy": 0, "glob": 0}
+        z._baza().set_trace_callback(lambda _sql: licznik.__setitem__("sql_osi", licznik["sql_osi"] + 1))
+
+        # Śledzimy zapytania SELECT (bez PRAGMA data_version) na stałych połączeniach źródeł oraz nowe otwarcia _ro
+        def licz_zrodlo(sql: str) -> None:
+            if not sql.strip().upper().startswith("PRAGMA "):
+                licznik["selecty_zrodel"] += 1
+
+        for wpis_db in getattr(z, "_zrodla_db", {}).values():
+            wpis_db[-1].set_trace_callback(licz_zrodlo)
+
+        oryg_ro = OS._ro
+
+        def sledz_ro(plik):
+            licznik["otwarcia_ro"] += 1
+            conn = oryg_ro(plik)
+            conn.set_trace_callback(licz_zrodlo)
+            return conn
+
+        oryg_utajnij = z.utajnij
+        oryg_json = OS._czytaj_json
+        oryg_wpisy = OMP.wpisy
+        oryg_dzierzawy = czyt.dzierzawy_profilu
+        oryg_glob = Path.glob
+
+        monkeypatch.setattr(OS, "_ro", sledz_ro)
+        monkeypatch.setattr(z, "utajnij", lambda t: (licznik.__setitem__("utajnij", licznik["utajnij"] + 1), oryg_utajnij(t))[1])
+        monkeypatch.setattr(OS, "_czytaj_json", lambda p: (licznik.__setitem__("json", licznik["json"] + 1), oryg_json(p))[1])
+        monkeypatch.setattr(OMP, "wpisy", lambda *a, **k: (licznik.__setitem__("omp_wpisy", licznik["omp_wpisy"] + 1), oryg_wpisy(*a, **k))[1])
+        monkeypatch.setattr(czyt, "dzierzawy_profilu", lambda *a, **k: (licznik.__setitem__("dzierzawy", licznik["dzierzawy"] + 1), oryg_dzierzawy(*a, **k))[1])
+        monkeypatch.setattr(Path, "glob", lambda self_p, wzor: (licznik.__setitem__("glob", licznik["glob"] + 1), oryg_glob(self_p, wzor))[1])
+
+        for i in range(1, 6):
+            swiat.zegar[0] = T0 + 3700 + i * 5
+            assert z.zbierz() == []
+
+        assert licznik == {"sql_osi": 0, "otwarcia_ro": 0, "selecty_zrodel": 0, "utajnij": 0, "json": 0,
+                           "omp_wpisy": 0, "dzierzawy": 0, "glob": 0}
+    finally:
+        z.zamknij()
+        czyt.zamknij()
+        cz_mod.zamknij_pule()
+
+
+def test_zbieracz_odswieza_po_zmianie_zrodel_i_uplywie_czasu(swiat, tmp_path, monkeypatch):
+    """Po rundach w spoczynku zmiana każdego źródła oraz upływ czasu (wygaśnięcie dzierżawy Telegrama, śmierć
+    procesu tury omp) dają świeży wynik w następnej rundzie i zdarzenie `flota.os`."""
+    z, czyt, cz_mod, sdb = _zbieracz_z_czytnikiem(swiat, tmp_path)
+    try:
+        assert z.zbierz()
+        assert z.zbierz() == []                                              # ciepła pamięć w spoczynku
+
+        # 1. Zmiana w rozmowy.db
+        c = sqlite3.connect(swiat.state / "rozmowy.db")
+        c.execute("UPDATE przebiegi SET stan = 'gotowe', zakonczony_at = ? WHERE id = 'p1'", (T0 + 3710,))
+        c.commit()
+        c.close()
+        swiat.zegar[0] = T0 + 3715
+        zm = {w["id"]: w for w in z.zbierz()}
+        assert "p:p1" in zm and zm["p:p1"]["stan"] == "gotowe"
+
+        # 2. Zmiana w kanban.db
+        k = sqlite3.connect(swiat.dane / "kanban.db")
+        k.execute("UPDATE tasks SET status = 'done', completed_at = ?, result = 'Gotowe' WHERE id = 't1'", (T0 + 3720,))
+        k.execute("INSERT INTO task_events (task_id, kind, created_at) VALUES ('t1', 'completed', ?)", (T0 + 3720,))
+        k.commit()
+        k.close()
+        swiat.zegar[0] = T0 + 3725
+        zm = {w["id"]: w for w in z.zbierz()}
+        assert "k:t1" in zm and zm["k:t1"]["stan"] == "gotowe"
+
+        # 3. Zmiana w raporty.db
+        rp = sqlite3.connect(swiat.state / "raporty.db")
+        rp.execute("INSERT INTO raporty VALUES ('jarvo/nowy/d', 'jarvo', 'nowy', 'Nowy raport', ?, 'ok', 0)", (T0 + 3730,))
+        rp.commit()
+        rp.close()
+        swiat.zegar[0] = T0 + 3735
+        zm = {w["id"]: w for w in z.zbierz()}
+        assert "r:jarvo/nowy/d" in zm
+
+        # 4. Nowy plik omp w zrobione/
+        _zapisz_json(swiat.sk / "zrobione" / "20261128-110200-502.json", {
+            "nazwa": "Operator", "tekst": "Nowe zadanie omp", "czas": "2026-11-28 11:02:00",
+            "sekundy": 10, "tura": "20261128-110205-dddddd", "odpowiedz": "Zrobione"})
+        swiat.zegar[0] = T0 + 3740
+        zm = {w["id"]: w for w in z.zbierz()}
+        assert "o:op:20261128-110200-502" in zm
+
+        # 5. Zmiana telefon-zadania.json (nowy zasób dla otwartego przebiegu p6 z kluczem sesja:S2)
+        _zapisz_json(swiat.telefony, {"first": {"klucz": "sesja:S2", "t": T0 + 3745}})
+        swiat.zegar[0] = T0 + 3750
+        zm = {w["id"]: w for w in z.zbierz()}
+        assert "p:p6" in zm and "telefon:first" in zm["p:p6"]["zasoby"]
+
+        # 6. Wygaśnięcie dzierżawy Telegrama z upływem czasu BEZ zapisu do state.db
+        tg_id = f"t:jarvo-lowca:TG1:{int(T0 + 200)}"
+        assert OS.wpis(z.plik, tg_id)["stan"] == "w_toku"
+        swiat.zegar[0] = T0 + 3805                                           # po expires_at (T0 + 3800)
+        zm = {w["id"]: w for w in z.zbierz()}
+        assert tg_id in zm and zm[tg_id]["stan"] == "gotowe" and zm[tg_id]["koniec_at"] == T0 + 3805
+
+        # 7. Śmierć procesu tury omp BEZ zmiany stan.json (i usunięcie pliku z nowe/)
+        (swiat.sk / "nowe" / "20261128-110000-500.json").unlink()
+        monkeypatch.setattr(OMP, "zyje", lambda _pid: False)
+        swiat.zegar[0] = T0 + 3810
+        zm = {w["id"]: w for w in z.zbierz()}
+        assert "o:op:20261128-110000-500" in zm and zm["o:op:20261128-110000-500"]["stan"] == "przerwane"
+    finally:
+        z.zamknij()
+        czyt.zamknij()
+        cz_mod.zamknij_pule()
