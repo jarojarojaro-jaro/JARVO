@@ -1389,7 +1389,7 @@ class Sterownik:
             if not pominiety:
                 nr = len(surowe)
                 el: dict[str, Any] = {"element_index": 0, "depth": glebokosc, "role": rola,
-                                      "label": self._bez_hasla(bez_numeru_karty(nazwa[:MAKS_NAPIS])),
+                                      "label": self._bez_hasla(bez_numeru_karty(nazwa))[:MAKS_NAPIS],
                                       "in_web_content": rola != "document web"
                                       or rodzic is not None}
                 if rodzic is not None:
@@ -2691,9 +2691,9 @@ class Sterownik:
         return pola
 
     def _bez_hasla(self, tekst: str) -> str:
-        """Tekst migawki bez haseł wpisanych z sejfu (13.12: po „pokaż hasło” pole hasła jest zwykłym polem tekstowym)."""
-        for haslo in self._wpisane_hasla:
-            if haslo in tekst:
+        """Tekst bez haseł wpisanych z sejfu (dłuższe hasła pierwsze, żeby krótszy prefiks nie odsłonił reszty)."""
+        for haslo in sorted(self._wpisane_hasla, key=len, reverse=True):
+            if haslo and haslo in tekst:
                 tekst = tekst.replace(haslo, UKRYTE_HASLO)
         return tekst
 

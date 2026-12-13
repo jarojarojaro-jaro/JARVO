@@ -1602,3 +1602,22 @@ def test_fill_password_haslo_nie_wychodzi_po_pokaz_haslo(przegl, wejscie, monkey
         assert js(st, nr, "document.forms[0].haslo.value") == haslo
     finally:
         k.zamknij()
+
+
+def test_fill_password_dluga_etykieta_maskowana_przed_obcieciem(przegl, wejscie, monkeypatch, tmp_path):
+    """Pozycja 21: etykieta długości 290 znaków zakończona hasłem z sejfu jest maskowana przed obcięciem [:300]."""
+    st, _, _ = przegl
+    monkeypatch.setattr(st, "sejf_hasel", tmp_path / "hasla")
+    nr = otworz(st, "https://sklep.jarvo.test/rejestracja.html")
+    k = Mcp(wejscie)
+    try:
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_password": {"login": "dluga@uczelnia.pl"}}]})
+        assert not w["isError"], json.dumps(w, ensure_ascii=False)
+        haslo = json.loads((tmp_path / "hasla" / "sklep.jarvo.test.json").read_text(encoding="utf-8"))["haslo"]
+        js(st, nr, "var b=document.createElement('button'); b.textContent='x'.repeat(290)+document.forms[0].haslo.value;"
+                   "document.body.appendChild(b)")
+        migawka = json.dumps(k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False}),
+                             ensure_ascii=False)
+        assert haslo not in migawka and haslo[:8] not in migawka
+    finally:
+        k.zamknij()

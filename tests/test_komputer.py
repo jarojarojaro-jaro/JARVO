@@ -280,3 +280,39 @@ def test_migawka_ukrywa_wartosci_pol_karty():
         [sc.UKRYTA_KARTA, sc.UKRYTA_KARTA, sc.UKRYTA_KARTA, "2 szt."]
     # 13.12: hasło wpisane z sejfu jest ukryte także w polu, które strona zmieniła na zwykły tekst
     assert s._bez_karty("dH=gb+nH##qJ") == sc.UKRYTE_HASLO and s._bez_hasla("Hasło: dH=gb+nH##qJ") == f"Hasło: {sc.UKRYTE_HASLO}"
+
+
+def test_maskowanie_hasla_przed_obcieciem_i_dluzsze_pierwsze():
+    """Pozycja 21: dłuższe hasło maskowane przed krótszym prefiksem; maska przed obcięciem [:MAKS_NAPIS]."""
+    from komputer import sterownik_cdp as sc
+    s = sc.Sterownik.__new__(sc.Sterownik)
+    s._wpisane_karty = set()
+    # lista wymusza kolejność krótsze przed dłuższym (jak niekorzystny porządek w zbiorze)
+    s._wpisane_hasla = ["tajneHaslo", "tajneHasloDluzsze99!"]
+    assert s._bez_hasla("Hasło: tajneHasloDluzsze99!") == f"Hasło: {sc.UKRYTE_HASLO}"
+
+    # etykieta długości 290 znaków zakończona 20-znakowym hasłem: obcięcie przed maską ujawniałoby początek hasła
+    haslo = "Ab1!Cd2@Ef3#Gh4$Ij5%"
+    s._wpisane_hasla = {haslo}
+    okno = sc.Okno(1, "t1", "s1")
+    okno.url, okno.tytul, okno.zmierzone = "https://sklep.jarvo.test/", "Sklep", True
+    s._odswiez_tytul = lambda _o: None
+    s._ramki_okna = lambda _o: [{"ramka": "f1", "sesja": "s1", "korzen": True, "rodzic": None, "oopif": False}]
+    s._snapshot = lambda _ses: {"wezly": {}, "dokumenty": []}
+    s._przesuniecia = lambda _o, _r, _sn: {("s1", "f1"): (0.0, 0.0)}
+    s._przykryte = lambda _o, _su, _sn: set()
+
+    class _B:
+        def wyslij(self, metoda, _params, _sesja=None, **_kw):
+            if metoda == "Accessibility.getFullAXTree":
+                return {"nodes": [
+                    {"nodeId": "1", "role": {"value": "RootWebArea"}, "name": {"value": "Sklep"}, "childIds": ["2"]},
+                    {"nodeId": "2", "parentId": "1", "backendDOMNodeId": 2, "role": {"value": "button"},
+                     "name": {"value": ("a" * 290) + haslo}},
+                ]}
+            return {}
+
+    s.b = _B()
+    elementy, _, _ = s._elementy(okno)
+    przycisk = next(e for e in elementy if e["role"] == "push button")
+    assert haslo[:8] not in przycisk["label"] and haslo not in przycisk["label"]
