@@ -647,6 +647,7 @@ sha1
 shield
 shuffle
 shutdown_asyncgens
+shutdown_default_executor
 sign
 simplefilter
 sin
