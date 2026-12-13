@@ -2411,14 +2411,24 @@ class Sterownik:
         raise BladSterownika("element_ruchomy", "element przesuwa się na stronie (animacja); poczekaj chwilę "
                                                 "(wait_for) i spróbuj znowu")
 
-    def _mysz(self, okno: Okno, x: float, y: float, przycisk: str = "left", klikniecia: int = 1, mody: int = 0) -> None:
-        """Kliknięcie jak ręką: dojazd kursora (_najedz), chwila nad celem, wciśnięcie przytrzymane 50 do 110 ms."""
+    def _mysz(self, okno: Okno, x: float, y: float, przycisk: str = "left", klikniecia: int = 1, mody: int = 0,
+              cel: tuple | None = None) -> None:
+        """Kliknięcie jak ręką: dojazd kursora (_najedz), chwila nad celem, wciśnięcie przytrzymane 50 do 110 ms.
+        Z `cel` (element po `_dojedz`) środek celu jest sprawdzany jeszcze raz tuż przed wciśnięciem: strona, która
+        przesunęła układ w czasie chwili nad celem (dochodzący przycisk nad polami karty), dostaje nowy dojazd,
+        a wciśnięcie nie trafia w to, co weszło na stare miejsce."""
         przyciski = {"left": 1, "right": 2, "middle": 4}
         self._najedz(okno, x, y, mody)
         if okno.dialog:
             return
         for n in range(1, klikniecia + 1):
             time.sleep(_LOS.uniform(0.04, 0.09) if n == 1 else _LOS.uniform(0.05, 0.1))
+            if n == 1 and cel is not None and cel[0] not in ("dialog", "pasek") and cel[1] is not None:
+                nx, ny = self._srodek(okno, *cel)
+                if abs(nx - x) >= 2 or abs(ny - y) >= 2:
+                    x, y = self._dojedz(okno, cel, nx, ny)
+                    if okno.dialog:
+                        return
             for typ in ("mousePressed", "mouseReleased"):
                 if typ == "mouseReleased":
                     time.sleep(_LOS.uniform(0.05, 0.11))
@@ -2693,7 +2703,7 @@ class Sterownik:
         okno.pasek = None                              # klik w stronę: fokus wraca do strony
         mody = self._mody(args.get("modifier") or args.get("modifiers"))
         x, y = self._dojedz(okno, el, x, y)
-        self._mysz(okno, x, y, przycisk, ile, mody)
+        self._mysz(okno, x, y, przycisk, ile, mody, cel=el)
         return self._po_dzialaniu(okno, f"{nazwa} ({przycisk}) w {round(x)},{round(y)}", delivery)
 
     def drag(self, args: dict) -> dict:
@@ -2769,7 +2779,7 @@ class Sterownik:
                 return self._pisz_w_pasek(okno, tekst, delivery)
             okno.pasek = None
             x, y = self._dojedz(okno, el, x, y)
-            self._mysz(okno, x, y)
+            self._mysz(okno, x, y, cel=el)
             if tekst:
                 self._sprawdz_fokus_w(okno, el if el is not None else self._trafienie(okno, x, y))
         else:
@@ -2993,7 +3003,7 @@ class Sterownik:
             if cel is None or not wartosc:
                 continue
             x, y = self._dojedz(okno, cel, *self._srodek(okno, *cel))
-            self._mysz(okno, x, y)
+            self._mysz(okno, x, y, cel=cel)
             self._sprawdz_fokus_w(okno, cel)
             try:
                 self._js(cel[0], self._obiekt(okno, *cel), "function(){ if (this.select) this.select(); }")
@@ -3237,7 +3247,7 @@ class Sterownik:
         potwierdzone = True
         for cel, _, _ in pola:
             x, y = self._dojedz(okno, cel, *self._srodek(okno, *cel))
-            self._mysz(okno, x, y)
+            self._mysz(okno, x, y, cel=cel)
             self._sprawdz_fokus_w(okno, cel)
             try:
                 self._js(cel[0], self._obiekt(okno, *cel), "function(){ if (this.select) this.select(); }")

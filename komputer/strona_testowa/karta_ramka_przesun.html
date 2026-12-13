@@ -1,0 +1,13 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Pole karty</title></head><body>
+<div id="link"></div>
+<label>Card number <input name="cardnumber" autocomplete="cc-number" inputmode="numeric"></label><br>
+<label>Expiration <input name="exp-date" autocomplete="cc-exp" placeholder="MM / YY"></label><br>
+<label>CVC <input name="cvc" autocomplete="cc-csc"></label><br>
+<label>Cardholder name <input name="ccname" autocomplete="cc-name"></label>
+<script>
+// jak pole karty, które dokłada przycisk nad polami tuż po najechaniu: układ przesuwa się raz, `ms` po zatrzymaniu
+// kursora nad ramką, czyli między dojazdem kursora a wciśnięciem
+const ms = +new URLSearchParams(location.search).get("ms"); let t = 0, raz = false;
+document.addEventListener("mousemove", () => { if (raz) return; clearTimeout(t);
+  t = setTimeout(() => { raz = true; document.getElementById("link").innerHTML = '<button type="button" style="height:60px">Zapłać przez Link</button>'; }, ms); });
+</script></body></html>

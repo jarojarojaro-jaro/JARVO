@@ -592,6 +592,22 @@ def test_fokus_zmieniony_mowi_gdzie_jest_fokus(monkeypatch):
     st._sprawdz_fokus_w(okno, cel)                                  # fokus w polu: bez błędu
 
 
+def test_karta_gdy_pola_zjezdzaja_miedzy_dojazdem_a_wcisnieciem(przegl, wejscie, monkeypatch, tmp_path):
+    """Ramka karty dokłada przycisk nad polami 50 ms po zatrzymaniu kursora, więc pole zjeżdża w chwili między
+    dojazdem a wciśnięciem: sterownik sprawdza środek pola tuż przed wciśnięciem i celuje od nowa. 13.12 bez tego
+    kliknięcie trafiało w puste miejsce („żadne pole nie ma fokusu”): na tej stronie 7 z 12 prób, a w pełnych
+    biegach testów karty z sejfu pod obciążeniem 3 razy jednego dnia."""
+    st, _, _ = przegl
+    (tmp_path / "floty.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31", "cvc": "123",
+                                                     "imie": ""}), encoding="utf-8")
+    monkeypatch.setattr(st, "sejf_kart", tmp_path)
+    for proba in range(3):
+        nr = otworz(st, f"https://sklep.jarvo.test/checkout_przesun.html?ms=50&p={proba}")
+        w = Mcp(wejscie).narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "floty"}}]})
+        calosc = json.dumps(w, ensure_ascii=False)
+        assert not w["isError"] and "końcówka 4242" in calosc, calosc
+
+
 def test_file_i_siec_lokalna_zablokowane(przegl):
     st, proxy, _ = przegl
     nr = otworz(st, "file:///")
