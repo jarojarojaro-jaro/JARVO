@@ -226,3 +226,51 @@ def test_sql_przebiegow_osi_zostawia_payload_tylko_dopiskom():
                                  ("p2", "w1", 2.0, "p1", '{"prosba": "i logo"}', "[]")]
     assert klasa._sql_przebiegow_osi(["id", "watek_id", "utworzony_at"]) is None
     conn.close()
+
+
+def test_przebiegi_osi_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch):
+    """W spoczynku `przebiegi_osi` nie wykonuje SELECT; zapis własny i zapis z drugiego połączenia unieważniają pamięć."""
+    rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_os_pamiec_rozmowy_v")
+    db = rz.Rozmowy(tmp_path / "rozmowy.db")
+    try:
+        db.migruj()
+        w = db.utworz_watek(tytul="test")
+        wid = w["id"]
+        e = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="hej", klucz="k1")
+        p = db.dodaj_przebieg(watek_id=wid, wpis_id=e["id"], lancuch_id=e["id"], agent="jarvo",
+                              stan="pracuje", kroki=[{"narzedzie": "terminal", "czas_ms": 12}])
+
+        odczyty = []
+        oryg_odczyt = db._odczyt
+
+        def liczacy_odczyt():
+            odczyty.append(1)
+            return oryg_odczyt()
+
+        monkeypatch.setattr(db, "_odczyt", liczacy_odczyt)
+
+        p1 = db.przebiegi_osi(wid)
+        assert len(odczyty) == 1 and len(p1) == 1 and p1[0]["stan"] == "pracuje"
+        # Spoczynek: bez wywołania _odczyt (SQL), wynik identyczny
+        p2 = db.przebiegi_osi(wid)
+        assert len(odczyty) == 1 and p2 == p1
+        # Zapis z drugiego połączenia SQLite (jak proces bramy) musi natychmiast unieważnić pamięć
+        obce = sqlite3.connect(str(db.sciezka))
+        try:
+            obce.execute("UPDATE przebiegi SET stan = 'gotowe' WHERE id = ?", (p["id"],))
+            obce.commit()
+        finally:
+            obce.close()
+        p3 = db.przebiegi_osi(wid)
+        assert len(odczyty) == 2 and p3[0]["stan"] == "gotowe"
+        # Ponowny spoczynek: z pamięci
+        p4 = db.przebiegi_osi(wid)
+        assert len(odczyty) == 2 and p4 == p3
+        # Zapis własny przez Rozmowy też unieważnia pamięć
+        db.zmien_przebieg(p["id"], stan="blad")
+        odczyty.clear()
+        p5 = db.przebiegi_osi(wid)
+        assert len(odczyty) == 1 and p5[0]["stan"] == "blad"
+    finally:
+        db.zamknij()
+
