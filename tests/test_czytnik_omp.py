@@ -394,3 +394,29 @@ def test_kursor_osi_po_dlugiej_sesji(tmp_path):
         == [("kroki", 4), ("agent", "odpowiedź 300")]
     assert c["pozycje"][0]["id"] == b["pozycje"][1]["id"]          # ta sama pozycja: front podmienia ją w miejscu
     assert os_(po=c["po"])["pozycje"] == []
+
+
+def test_intencja_kroku_redagowana_raz_na_proces():
+    """Oś sesji omp liczy pozycje całego okna przy każdym zapytaniu: intencja kroku przechodzi redakcję raz, wynik
+    jest ten sam co bez pamięci (redakcja przed przycięciem), a inna funkcja redakcji nie dostaje cudzego wyniku."""
+    sc = load_script("hq/plugin/scalanie.py", "jarvo_test_czytnik_omp_intencje")
+    klucz = "ghp_" + "Z" * 36
+    dluga = "x" * 130 + " " + klucz
+    os_ = {"wpisy": [{"id": "a1", "czas": "2026-12-14T10:00:00Z", "typ": "kroki", "n": 0, "kroki": [
+        {"nazwa": "bash", "intencja": f"export T={klucz}", "id": "c1", "wpis": "a1"},
+        {"nazwa": "bash", "intencja": f"export T={klucz}", "id": "c2", "wpis": "a1"},
+        {"nazwa": "bash", "intencja": dluga, "id": "c3", "wpis": "a1"}]}]}
+    wolania = []
+
+    def utajnij(t):
+        wolania.append(t)
+        return t.replace(klucz, "[ukryte]")
+
+    def detale(fn):
+        return [k["detail"] for p in sc.pozycje_omp({"klucz": "s:op"}, os_, fn) for k in p["kroki"]]
+
+    wzor = ["export T=[ukryte]", "export T=[ukryte]", ("x" * 130 + " [ukryte]")[:140]]
+    assert detale(utajnij) == wzor and detale(utajnij) == wzor
+    assert sorted(wolania) == sorted([f"export T={klucz}", dluga])
+    assert detale(lambda t: t.upper()) == [f"EXPORT T={klucz.upper()}"] * 2 + [dluga.upper()[:140]]
+    assert detale(None) == [f"export T={klucz}"] * 2 + [dluga[:140]]

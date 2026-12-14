@@ -59,6 +59,7 @@ import base64
 import binascii
 import functools
 import hashlib
+import json
 import os
 import time
 import re
@@ -992,13 +993,21 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         tylko_ta_strona(request)
         sil = s()
         await watek_lub_404(sil, wid)
-        try:
-            return await asyncio.to_thread(
-                m.scalanie.os_watku, sil.db, sil.czytnik, wid, przed=przed or None, po=po or None, limit=limit,
-                budzenia=m.budzenia, etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik,
-                omp_os=lambda r: omp_os(sil, r))
-        except ValueError:
-            raise BladTrasy(422, "zly_kursor", "Zły kursor osi czasu.", "Bad timeline cursor.") from None
+
+        def strona() -> bytes | None:
+            # oś liczona i kodowana do JSON w wątku puli: pętla panelu nie stoi na kodowaniu całej strony
+            try:
+                os_ = m.scalanie.os_watku(
+                    sil.db, sil.czytnik, wid, przed=przed or None, po=po or None, limit=limit, budzenia=m.budzenia,
+                    etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik, omp_os=lambda r: omp_os(sil, r))
+            except ValueError:
+                return None
+            return json.dumps(os_, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+
+        tresc = await asyncio.to_thread(strona)
+        if tresc is None:
+            raise BladTrasy(422, "zly_kursor", "Zły kursor osi czasu.", "Bad timeline cursor.")
+        return Response(tresc, media_type="application/json")
 
     @trasa("POST", "/rozmowy/{wid}/zgoda-platnosci")
     @obsluga

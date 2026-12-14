@@ -55,6 +55,11 @@ PODGLAD_KROKU = 300
 PRZED_PODGLADEM = 4096
 PODGLADY_MAKS = 8192
 _podglady: dict[tuple[Callable, str], str] = {}
+# Intencje kroków sesji omp (jedna linia do 200 znaków, czytnik_omp.opis_kroku) po redakcji: oś liczy pozycje całego
+# okna sesji przy każdym zapytaniu, a redakcja tych samych intencji brała połowę jego czasu.
+INTENCJA_KROKU = 140
+INTENCJE_MAKS = 32768
+_intencje: dict[tuple[Callable, str], str] = {}
 OKNO_SHA = 2.0
 BLAD_NARZEDZIA = re.compile(r'^\s*(?:\{\s*"(?:error|blad)"|Error\b|ERROR\b|Traceback\b)')
 SYSTEMOWE = {"auto_continue": "Automatyczna kontynuacja", "model_switch": "Zmiana modelu",
@@ -74,21 +79,32 @@ def _sha(tekst: str) -> str:
     return hashlib.sha256(str(tekst or "").encode("utf-8", "surrogatepass")).hexdigest()
 
 
+def _raz(pamiec: dict, maks: int, klucz: tuple, licz: Callable[[], str]) -> str:
+    """Wartość z pamięci procesu albo policzona teraz; z pełnej pamięci wypada najstarszy wpis."""
+    gotowe = pamiec.get(klucz)
+    if gotowe is None:
+        if len(pamiec) >= maks:                  # trasy liczą oś w kilku wątkach naraz
+            try:
+                pamiec.pop(next(iter(pamiec)), None)
+            except (StopIteration, RuntimeError):
+                pass
+        gotowe = pamiec[klucz] = licz()
+    return gotowe
+
+
 def _podglad(tresc: str, utajnij: Callable[[str], str] | None) -> str:
     """Początek wyniku narzędzia po redakcji (PODGLAD_KROKU znaków); ten sam początek liczony raz na proces."""
     poczatek = tresc[:PRZED_PODGLADEM]
     if utajnij is None:
         return poczatek[:PODGLAD_KROKU]
-    klucz = (utajnij, _sha(poczatek))
-    gotowy = _podglady.get(klucz)
-    if gotowy is None:
-        if len(_podglady) >= PODGLADY_MAKS:      # najstarszy wypada; trasy liczą oś w kilku wątkach naraz
-            try:
-                _podglady.pop(next(iter(_podglady)), None)
-            except (StopIteration, RuntimeError):
-                pass
-        gotowy = _podglady[klucz] = utajnij(poczatek)[:PODGLAD_KROKU]
-    return gotowy
+    return _raz(_podglady, PODGLADY_MAKS, (utajnij, _sha(poczatek)), lambda: utajnij(poczatek)[:PODGLAD_KROKU])
+
+
+def _intencja(tekst: str, utajnij: Callable[[str], str] | None) -> str:
+    """Intencja kroku sesji omp po redakcji (INTENCJA_KROKU znaków); ta sama intencja liczona raz na proces."""
+    if utajnij is None:
+        return tekst[:INTENCJA_KROKU]
+    return _raz(_intencje, INTENCJE_MAKS, (utajnij, tekst), lambda: utajnij(tekst)[:INTENCJA_KROKU])
 
 
 def _etykieta_domyslna(nazwa: str | None, args: Any = None) -> dict:
@@ -534,7 +550,7 @@ def pozycje_omp(r: Mapping, os_: Mapping, utajnij: Callable[[str], str] | None =
         elif typ == "kroki":
             out.append(_pozycja(rodzaj="kroki", kroki=[
                 {"ts": wsp["ts"], "narzedzie": str(k.get("nazwa") or "?"), "verb": str(k.get("nazwa") or "?"),
-                 "verb_en": str(k.get("nazwa") or "?"), "detail": (utajnij or str)(str(k.get("intencja") or ""))[:140],
+                 "verb_en": str(k.get("nazwa") or "?"), "detail": _intencja(str(k.get("intencja") or ""), utajnij),
                  "czas_ms": None,
                  "blad": False, "podglad": "", "ref": ref_kroku("o", k.get("wpis"), k.get("id")),
                  **({"args": dict(k["args"])} if isinstance(k.get("args"), dict) else {})}

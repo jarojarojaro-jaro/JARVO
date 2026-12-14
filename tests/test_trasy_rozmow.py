@@ -587,6 +587,17 @@ def test_eksport_jak_kolejne_strony_osi(swiat):
     assert M.scalanie.pozycje_eksportu(sil.db, sil.czytnik, wid, limit=6, **kw) == strony(3, 2)
 
 
+def test_os_rozmowy_zly_kursor_i_json_bez_spacji(swiat):
+    """Oś wraca jako gotowy JSON (bez spacji po separatorach, polskie znaki wprost), a zły kursor to 422 `zly_kursor`."""
+    wid = swiat.nowy("@teste2ea zażółć gęślą jaźń")["watek"]["id"]
+    odp = swiat.k.get(f"{P}/rozmowy/{wid}/os")
+    assert odp.status_code == 200 and odp.headers["content-type"] == "application/json"
+    assert odp.content == json.dumps(odp.json(), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    assert "zażółć gęślą jaźń" in odp.text
+    zly = swiat.k.get(f"{P}/rozmowy/{wid}/os", params={"po": "to-nie-kursor"})
+    assert zly.status_code == 422 and zly.json()["blad"]["kod"] == "zly_kursor"
+
+
 def test_szczegoly_kroku_hermesa(swiat):
     """Rozwinięty krok członka Hermesa: argumenty, myśl i wynik z jego sesji w wątku, sekrety ukryte; odczyt tylko
     z panelu; krok innego agenta, obcy wątek i zły adres = 404."""

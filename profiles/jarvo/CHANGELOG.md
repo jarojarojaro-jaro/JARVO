@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Oś rozmowy z sesją omp (Operator, Kernel) redaguje intencję każdego kroku raz i pamięta wynik, a stronę osi panel koduje do JSON w wątku roboczym, więc odświeżenie nie wstrzymuje innych zapytań.
 - Edytor wideo reaguje na kliknięcie od razu: eksport oddaje klatki w trakcie przygotowania i przerywa się po zamknięciu edytora, siatka krojów stylizuje się po otwarciu panelu, „Wyodrębnij” pokazuje stan w toku.
 - Pasek boczny doładowuje widok Aktualizacji, Osi floty, Mózgu i Ustawień już przy najechaniu na pozycję.
 - Oś rozmowy w spoczynku bierze wpisy i przebiegi wątku z pamięci, dopóki baza rozmów się nie zmieni; zmianę z innego połączenia albo procesu wykrywa `PRAGMA data_version`.
