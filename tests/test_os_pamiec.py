@@ -274,3 +274,51 @@ def test_przebiegi_osi_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch)
     finally:
         db.zamknij()
 
+
+def test_wpisy_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch):
+    """W spoczynku `wpisy(wid, limit=...)` nie wykonuje SELECT; zapis własny i z drugiego połączenia unieważniają pamięć."""
+    rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_os_pamiec_rozmowy_w")
+    db = rz.Rozmowy(tmp_path / "rozmowy.db")
+    try:
+        db.migruj()
+        w = db.utworz_watek(tytul="test")
+        wid = w["id"]
+        e1 = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="raz", klucz="k1", at=10.0)
+        e2 = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="dwa", klucz="k2", at=20.0)
+
+        odczyty = []
+        oryg_odczyt = db._odczyt
+
+        def liczacy_odczyt():
+            odczyty.append(1)
+            return oryg_odczyt()
+
+        monkeypatch.setattr(db, "_odczyt", liczacy_odczyt)
+
+        w1 = db.wpisy(wid, limit=10_000)
+        assert len(odczyty) == 1 and [x["tekst"] for x in w1] == ["raz", "dwa"]
+        # Spoczynek: bez SELECT, wynik identyczny
+        w2 = db.wpisy(wid, limit=10_000)
+        assert len(odczyty) == 1 and w2 == w1
+        # Zapis z drugiego połączenia SQLite natychmiast unieważnia pamięć
+        obce = sqlite3.connect(str(db.sciezka))
+        try:
+            obce.execute("UPDATE wpisy SET tekst = 'dwa-zmienione' WHERE id = ?", (e2["id"],))
+            obce.commit()
+        finally:
+            obce.close()
+        w3 = db.wpisy(wid, limit=10_000)
+        assert len(odczyty) == 2 and [x["tekst"] for x in w3] == ["raz", "dwa-zmienione"]
+        # Zapis własny i filtry przed_at / po_at działają dokładnie jak przed
+        db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="trzy", klucz="k3", at=30.0)
+        odczyty.clear()
+        w4 = db.wpisy(wid, limit=10_000)
+        assert len(odczyty) == 1 and [x["tekst"] for x in w4] == ["raz", "dwa-zmienione", "trzy"]
+        assert [x["id"] for x in db.wpisy(wid, przed_at=20.0)] == [e1["id"]]
+        assert [x["tekst"] for x in db.wpisy(wid, po_at=20.0)] == ["trzy"]
+    finally:
+        db.zamknij()
+
+
+
+

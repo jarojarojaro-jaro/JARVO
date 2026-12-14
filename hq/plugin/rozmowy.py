@@ -329,6 +329,10 @@ def _json(v: Any) -> str | None:
 def _z_json(raw: Any, domyslna: Any) -> Any:
     if raw is None:
         return domyslna if domyslna is None else type(domyslna)()
+    if raw == "[]":
+        return []
+    if raw == "{}":
+        return {}
     try:
         return json.loads(raw)
     except (TypeError, ValueError):
@@ -415,6 +419,8 @@ class Rozmowy:
         self._wersja_blokada = threading.Lock()
         self._pamiec_osi: dict[str, tuple[tuple, tuple, list[dict]]] = {}
         self._pamiec_osi_blokada = threading.Lock()
+        self._pamiec_wpisow: dict[tuple[str, int], tuple[tuple, tuple, list[dict]]] = {}
+        self._pamiec_wpisow_blokada = threading.Lock()
 
     # ---- połączenia
     def _polacz(self, tylko_odczyt: bool = False) -> sqlite3.Connection:
@@ -930,7 +936,37 @@ class Rozmowy:
         return self.watek(r[0]) if r else None
 
     def wpisy(self, wid: str, *, przed_at: float | None = None, po_at: float | None = None, limit: int = 200) -> list[dict]:
-        """Wpisy wątku po `seq` rosnąco; `przed_at` = najnowsze `limit` przed tą chwilą, `po_at` = po niej."""
+        """Wpisy wątku po `seq` rosnąco; `przed_at` = najnowsze `limit` przed tą chwilą, `po_at` = po niej.
+        Dla odczytu bez granic czasu (`przed_at` i `po_at` to None) w spoczynku wynik wraca z pamięci po sprawdzeniu
+        `wersja_danych()` bez zapytań SQL i dekodowania JSON."""
+        lim = max(1, int(limit))
+        if przed_at is None and po_at is None:
+            klucz = (wid, lim)
+            wersja = None if self._w_transakcji() else self.wersja_danych()
+            if wersja is not None:
+                with self._pamiec_wpisow_blokada:
+                    jest = self._pamiec_wpisow.get(klucz)
+                if jest is not None and jest[0] == wersja:
+                    return [dict(w) for w in jest[2]]
+            else:
+                jest = None
+            with self._odczyt() as c:
+                wiersze = c.execute(
+                    "SELECT * FROM wpisy WHERE watek_id = ? ORDER BY seq DESC LIMIT ?", (wid, lim)
+                ).fetchall()
+            if wersja is None:
+                return [_wiersz("wpisy", r) for r in reversed(wiersze)]
+            surowe = tuple(tuple(r) for r in wiersze)
+            if jest is not None and jest[1] == surowe:
+                nowy = (wersja, jest[1], jest[2])
+            else:
+                nowy = (wersja, surowe, [_wiersz("wpisy", r) for r in reversed(wiersze)])
+            with self._pamiec_wpisow_blokada:
+                self._pamiec_wpisow.pop(klucz, None)
+                self._pamiec_wpisow[klucz] = nowy
+                while len(self._pamiec_wpisow) > 8:
+                    self._pamiec_wpisow.pop(next(iter(self._pamiec_wpisow)))
+            return [dict(w) for w in nowy[2]]
         sql, arg = "SELECT * FROM wpisy WHERE watek_id = ?", [wid]
         if przed_at is not None:
             sql += " AND utworzony_at < ?"
@@ -940,7 +976,7 @@ class Rozmowy:
             arg.append(po_at)
         sql += " ORDER BY seq DESC LIMIT ?" if po_at is None else " ORDER BY seq ASC LIMIT ?"
         with self._odczyt() as c:
-            rows = [_wiersz("wpisy", r) for r in c.execute(sql, (*arg, max(1, int(limit))))]
+            rows = [_wiersz("wpisy", r) for r in c.execute(sql, (*arg, lim))]
         return rows if po_at is not None else rows[::-1]
 
     # ------------------------------------------------------------------------------------------- przebiegi
