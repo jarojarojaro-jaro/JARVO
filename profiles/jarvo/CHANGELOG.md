@@ -1,6 +1,11 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Kompilacja skarbca bierze cały wyciąg z rozmowy i wszystkie wyniki modelu, a szkic, którego wynik nie dał się zapisać, zostaje w kolejce z powodem w LOG i w `wiedza.py status`.
+- Dopisywanie do notatki rozpoznaje korektę po zmienionej liczbie, dacie albo przeczeniu; korekta faktu ze streszczenia staje się nowym streszczeniem, a notatka zachowuje wszystkie źródła.
+- Notatka po terminie `wazne_do` wraca w przypomnieniu z dopiskiem „po terminie ważności”, a `wiedza_szukaj` podaje jej termin.
+- Wyciąg z rozmowy dostaje zapis z etykietami WŁAŚCICIEL i AGENT, datą i godziną każdej tury oraz datą wyciągu oddzieloną od identyfikatora sesji.
+- Słowo „karta” w zdaniu o płatności (saldo, doładowanie, sejf, kwota) zostaje kartą także w odpowiedziach agentów.
 - Przypomnienie ze skarbca przed turą trwa ok. 50 ms także przy zajętym serwerze: ranking wektorów liczy usługa wektorów, przegląd plików skarbca idzie najwyżej raz na 20 s, a indeks słów scala się przy kompilacji i `jarvo wiedza indeksuj`.
 - Studio wycina tło poleceniem `rembg i -m u2net` (model 176 MB na licencji Apache-2.0).
 - Zależności obrazu i locków z poprawkami bezpieczeństwa: Pillow 13.0.0 we wszystkich lockach (z threejs-materials 1.2.5, rembg 2.0.92 i docling 2.142.1), certifi 2026.11.20 w warsztacie 3D oraz cross-spawn 7.1.2 i glob 13.0.7 w narzędziach Node.
