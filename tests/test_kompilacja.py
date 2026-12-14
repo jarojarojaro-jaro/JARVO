@@ -267,6 +267,41 @@ def test_rozmowa_zapisuje_piaty_wynik(sk, ponownie):
         assert fakt in sk.wczytaj("projekty/" + miasto.lower()).tresc
 
 
+@pytest.mark.parametrize("powod", ["sekret w treści", "PermissionError", "niepoprawny wynik"])
+def test_blad_jednego_wyniku_zostawia_szkic_z_powodem(sk, monkeypatch, capsys, powod):
+    rel = szkic(sk, "rozmowa", "Plan", "Magazyn w Opolu. Odbiór w piątek.")
+    pierwszy = {"decyzja": "nowa", "typ": "projekt", "tytul": "Magazyn", "tresc": "Magazyn w Opolu."}
+    drugi = {"decyzja": "nowa", "typ": "projekt", "tytul": "Odbiór", "tresc": "Odbiór w piątek."}
+    sekret = "sk_live_" + "Q7w" * 8
+    zepsuty = drugi
+    if powod == "sekret w treści":
+        zepsuty = {**drugi, "streszczenie": sekret}
+    elif powod == "niepoprawny wynik":
+        zepsuty = None
+    else:
+        zapisz = sk.zapisz_plik
+
+        def odmowa(cel, tekst):
+            if cel == "projekty/odbiór":
+                raise PermissionError(sekret)
+            return zapisz(cel, tekst)
+        monkeypatch.setattr(sk, "zapisz_plik", odmowa)
+
+    k.Kompilacja(sk, model_z([{"wyniki": [pierwszy, zepsuty]}])).uruchom()
+    assert sk.istnieje(rel) and not sk.istnieje("skrzynka/zrobione/" + Path(rel).name)
+    capsys.readouterr()
+    assert w.main(["--skarbiec", str(sk.root), "--stan", str(sk.stan), "status"]) == 0
+    for tekst in (capsys.readouterr().out, (sk.root / "LOG.md").read_text(encoding="utf-8")):
+        assert Path(rel).name in tekst and powod in tekst and sekret not in tekst
+
+    if powod == "PermissionError":
+        monkeypatch.setattr(sk, "zapisz_plik", zapisz)
+    k.Kompilacja(sk, model_z([{"wyniki": [pierwszy, drugi]}])).uruchom()
+    assert sk.istnieje("skrzynka/zrobione/" + Path(rel).name)
+    assert "w Opolu" in sk.wczytaj("projekty/magazyn").tresc
+    assert "w piątek" in sk.wczytaj("projekty/odbiór").tresc
+
+
 def test_zly_json_ponowienie_licznik_prob_i_odrzucenie_sekretu(sk):
     p = sk.root / f"{szkic(sk, 'fakt', 'Coś', 'Treść czegoś.')}.md"
     model = model_z(["to nie jest json", "nadal nie"])
@@ -280,8 +315,7 @@ def test_zly_json_ponowienie_licznik_prob_i_odrzucenie_sekretu(sk):
     szkic(sk, "fakt", "Klucz", "Zwykła treść.")
     r = k.Kompilacja(sk, model_z([{"wyniki": [{"decyzja": "nowa", "sciezka": "pojecia/klucz", "typ": "fakt", "tytul": "Klucz", "streszczenie": "sk_live_" + "Q7w" * 8, "tresc": "x", "tagi": [], "linki": [], "wazne_do": None, "powod": "p"}]}])).uruchom()
     assert r["odrzucone"] == 1 and not (sk.root / "pojecia/klucz.md").exists()
-    r = k.Kompilacja(sk, model_z([RuntimeError])).uruchom()                          # brak szkiców: model nie jest wołany
-    assert r["szkice"] == 0
+    assert r["bledy"] == 1 and len(list((sk.root / "skrzynka").glob("*.md"))) == 1
 
 
 def test_blad_wywolania_modelu_przerywa_przebieg_a_zly_json_nie(sk):

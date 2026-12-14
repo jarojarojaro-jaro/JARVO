@@ -430,12 +430,14 @@ pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: przycisk w zakładc
 3. dopisuje `LOG.md` (`## [data] kompilacja | szkic X → notatka Y (nowa/aktualizacja)`); `INDEX.md` i listy w hubach
    odświeża potem `wiedza.py indeksuj` (bez modelu, więc zawsze zgodne z plikami),
 4. przenosi szkic do `skrzynka/zrobione/` (odpowiedź modelu bez JSON: ponowienie, po 3 nieudanych próbach szkic idzie do
-   `skrzynka/odrzucone/` z wpisem w LOG i tam zostaje, tak samo szkic nieczytelny; sekret w wyniku = odrzucenie;
+   `skrzynka/odrzucone/` z wpisem w LOG i tam zostaje, tak samo szkic nieczytelny). Błędny lub pusty zestaw wyników,
+   sekret w wyniku albo błąd zapisu choć jednej notatki pozostawia szkic do ponowienia z tym samym limitem 3 prób.
+   Powód widać w `LOG.md` i w ostatnim raporcie `wiedza.py status`. Zasady zapisu:
    aktualizacja tylko notatek z białej listy (`cel_kompilacji`: foldery kompilatora, `agenci/<agent>/`, `brands/<marka>/`),
    więc ścieżka do `orzeczenia/`, `fleet/`, tożsamości, briefów albo `user/USER.md` daje nową notatkę; próba nadpisania
    huba albo pliku własnego formatu w `brands/`, `inspiracje/` i `user/` (bez `typ` we frontmatterze, np. brand kit
    `BRAND.md`) = nowa notatka obok; zły folder = folder z typu;
-   szkic agenta biznesowego: notatki tylko w `brands/<marka>/` albo `agenci/<agent>/`, §4a).
+   szkic agenta biznesowego: notatki tylko w `brands/<marka>/` albo `agenci/<agent>/`, §4a.
 Cała partia to jedna transakcja: blokada `state/wiedza.lock`, zapis do plików `.tmp` → rename, na końcu `git add -A && git commit`
 w skarbcu (punkt zapisu; `wiedza.py cofnij` przywraca poprzedni; automatyczne porządki gita po commicie biegną od razu,
 nie w odłączonym procesie, więc po poleceniu nic nie zmienia skarbca w tle). Limity na przebieg: 40 szkiców, 60 notatek dotkniętych,

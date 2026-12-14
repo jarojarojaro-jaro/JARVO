@@ -191,6 +191,11 @@ def _liczba(x) -> int:
     except (TypeError, ValueError):
         return 0
 
+
+class OdrzuconyZapis(ValueError):
+    """Odmowa zapisu wyniku, jej powód jest bezpieczny do pokazania w LOG i statusie."""
+
+
 class Kompilacja:
     def __init__(self, sk, model: Optional[Callable[[str, str], str]], *, limit_szkicow: int = LIMIT_SZKICOW,
                  limit_notatek: int = LIMIT_NOTATEK, na_sucho: bool = False):
@@ -360,7 +365,9 @@ class Kompilacja:
             self._czasy.append(time.monotonic() - start)
             d = _json_z_odpowiedzi(odp or "")
             if d is not None:
-                return [w for w in d["wyniki"] if isinstance(w, dict)], "", ""
+                if not d["wyniki"] or any(not isinstance(w, dict) or w.get("decyzja") not in DECYZJE for w in d["wyniki"]):
+                    return None, f"{szkic['plik']}: niepoprawny wynik kompilacji", ""
+                return d["wyniki"], "", ""
         return None, f"{szkic['plik']}: odpowiedź modelu bez JSON", ""
 
     def zapytaj_model(self, szkic: dict, kandydaci: List[dict]) -> tuple:
@@ -654,9 +661,7 @@ class Kompilacja:
 
     def zastosuj(self, szkic: dict, wynik: dict, kandydaci: List[dict]) -> str:
         lib = self.lib
-        decyzja = str(wynik.get("decyzja") or "odrzuc")
-        if decyzja not in DECYZJE:
-            decyzja = "odrzuc"
+        decyzja = wynik["decyzja"]
         powod = " ".join(str(wynik.get("powod") or "").split())[:160]
         if decyzja == "odrzuc":
             self.raport["odrzucone"] += 1
@@ -666,7 +671,7 @@ class Kompilacja:
         tresc = bez_ramy(str(wynik.get("tresc") or "")) or str(szkic["tresc"]).strip()
         if lib.zawiera_sekret(tytul + "\n" + streszczenie + "\n" + tresc):
             self.raport["odrzucone"] += 1
-            return "odrzucony (sekret w treści)"
+            raise OdrzuconyZapis("sekret w treści")
         typ = str(wynik.get("typ") or szkic["typ"])
         if typ not in lib.TYPY or typ in ("hub", "orzeczenia", "zrodlo"):
             typ = szkic["typ"] if szkic["typ"] in lib.TYPY else "fakt"
@@ -850,7 +855,14 @@ class Kompilacja:
         więc szkic idzie na koniec kolejki."""
         fm = dict(szkic["fm"])
         fm[pole] = szkic[pole] + 1
-        p.write_text(self.lib.sklej(fm, szkic["body"]), encoding="utf-8", newline="\n")
+        self.sk.zapisz_plik(self.sk.rel(p), self.lib.sklej(fm, szkic["body"]))
+
+    def _nieudana_proba(self, p: Path, szkic: dict) -> str:
+        if szkic["proby"] + 1 >= LIMIT_PROB:
+            self._odrzuc(p)
+            return f"odrzucony po {LIMIT_PROB} nieudanych próbach modelu (zostaje w skrzynka/{ODRZUCONE}/)"
+        self._oznacz_probe(p, szkic)
+        return f"próba {szkic['proby'] + 1}, szkic czeka"
 
     # ---- przebieg
     def uruchom(self) -> Dict[str, Any]:
@@ -950,13 +962,8 @@ class Kompilacja:
                                 self._oznacz_probe(p, szkic, "awarie")
                                 wpisy.append(f"{p.name}: wywołanie modelu padło ({szkic['awarie'] + 1}. raz), szkic czeka "
                                              "bez zmiany licznika prób")
-                        elif szkic["proby"] + 1 >= LIMIT_PROB:
-                            self._odrzuc(p)
-                            wpisy.append(f"{p.name}: odrzucony po {LIMIT_PROB} nieudanych próbach modelu "
-                                         f"(zostaje w skrzynka/{ODRZUCONE}/)")
                         else:
-                            self._oznacz_probe(p, szkic)
-                            wpisy.append(f"{p.name}: błąd modelu (próba {szkic['proby'] + 1}), szkic czeka")
+                            wpisy.append(f"{odp[1]}; {self._nieudana_proba(p, szkic)}")
                         if self._awaria:            # wywołanie padło (czas, dostawca, sieć), nie odpowiedź na ten szkic
                             reszta = len(fala) - j - 1 + len(do_zrobienia) - i
                             self.raport["pominiete"] += len(do_zrobienia) - i
@@ -966,16 +973,21 @@ class Kompilacja:
                             przerwany = True
                         continue
                     przed = len(self.raport["notatki"])
-                    opisy = []
-                    for w in wyniki:
+                    opisy, bledy = [], []
+                    for nr, w in enumerate(wyniki, 1):
                         try:
                             opisy.append(self.zastosuj(szkic, w, kand))
-                        except Exception as e:      # jeden zły wynik nie psuje przebiegu
-                            opisy.append(f"błąd zapisu: {e}")
-                            self.raport["bledy"] += 1
+                        except Exception as e:      # treść wyjątku może zawierać dane odrzuconego wyniku
+                            powod = str(e) if isinstance(e, OdrzuconyZapis) else type(e).__name__
+                            bledy.append(f"błąd zapisu wyniku {nr}: {powod}")
                     zapisane_w_fali.update(self.raport["notatki"][przed:])
-                    self._zrobione(p)
-                    wpisy.append(f"{p.name}: " + "; ".join(opisy or ["bez wyników"]))
+                    if bledy:
+                        self.raport["bledy"] += len(bledy)
+                        bledy.append(self._nieudana_proba(p, szkic))
+                        self.raport.setdefault("bledy_opis", []).append(f"{p.name}: " + "; ".join(bledy))
+                    else:
+                        self._zrobione(p)
+                    wpisy.append(f"{p.name}: " + "; ".join(opisy + bledy))
                     ix.odswiez()                     # kolejne szkice widzą nowe notatki
             self.raport["pominiete"] += max(0, len(szkice) - self.limit_szkicow)
             self.raport["wpisy"] = wpisy

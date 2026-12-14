@@ -4067,6 +4067,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(r, ensure_ascii=False, indent=1))
             else:
                 print(f"skarbiec: {r['skarbiec']} · notatek: {sum(r['wg_folderu'].values())} · linków: {r['linki']} · szkiców: {r['szkice']} · odrzuconych: {r['odrzucone']} · git: {'tak' if r['git'] else 'nie'} · ostatni wpis: {r['ostatni_wpis'] or '-'}")
+                for blad in r["kompilacja"]["raport"].get("bledy_opis", []):
+                    print(f"  ostatnia kompilacja: {blad}")
                 for f, n in sorted(r["wg_folderu"].items()):
                     print(f"  {f:12} {n}")
                 wek = r["wektory"]
