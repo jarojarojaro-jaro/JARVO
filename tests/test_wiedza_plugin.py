@@ -101,6 +101,30 @@ def test_przypomnienie_po_dopisaniu_korekty(srodowisko, cel, typ):
     assert nowy in blok and stary not in blok
 
 
+@pytest.mark.parametrize("termin", ["2026-09-29", "2026-09-30", "2026-10-01"])
+def test_wazne_do_w_wyszukiwaniu_i_przypomnieniu(srodowisko, termin):
+    """Pomiar: po terminie lint ostrzega, ale cena wraca jako aktualna w wyszukiwaniu i przed turą."""
+    _, _, sk, p = srodowisko
+    cena = "Przesyłka szafranowa kosztuje 73 zł."
+    w.zapisz_szkic(sk, "fakt", "Przesyłka szafranowa", cena, "cennik")
+    wynik = {"decyzja": "nowa", "typ": "fakt", "tytul": "Przesyłka szafranowa", "streszczenie": cena,
+             "tresc": cena, "wazne_do": termin}
+    k.Kompilacja(sk, lambda s, u: json.dumps({"wyniki": [wynik]})).uruchom()
+    cel = "pojecia/przesyłka szafranowa"
+    assert sk.wczytaj(cel).fm["wazne_do"] == termin
+    pytanie = "Ile kosztuje przesyłka szafranowa?"
+    ix = w.Indeks(sk)
+    try:
+        znalezione = [n for n in ix.szukaj(pytanie) if n["sciezka"] == cel and n["status"] == "aktualna"]
+        ostrzezenia = w.lint(sk, ix)["ostrzezenia"]
+    finally:
+        ix.zamknij()
+    blok = p.prefetch(pytanie)
+    assert any("przeterminowana" in o and cel in o for o in ostrzezenia) == (termin < w.dzis())
+    linia = next(l for l in blok.splitlines() if cel in l)
+    assert znalezione and cena in linia and termin not in linia
+
+
 def test_blok_promptu_i_przypomnienie(srodowisko):
     root, home, sk, p = srodowisko
     blok = p.system_prompt_block()
