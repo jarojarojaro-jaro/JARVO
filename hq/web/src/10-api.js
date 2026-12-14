@@ -279,16 +279,14 @@ function useBlobUrl(path) {
   return url;
 }
 
-// Obraz wysłanej wiadomości (ścieżka z odpowiedzi serwera → data URL z kompozytora): karta zapisanej wiadomości rysuje
-// go od pierwszej klatki, bez pobierania z serwera tego, co przeglądarka już ma.
+// Obrazy wysłanych wiadomości (klucz wysyłki → data URL z kompozytora, w kolejności wysłania): karta zapisanej
+// wiadomości rysuje je od pierwszej klatki, bez pobierania z serwera tego, co przeglądarka już ma.
 const ObrazyWyslane = new Map();
 const OBRAZY_WYSLANE_MAKS = 8;
-function zapamietajObrazy(zapisane, wyslane) {
-  (zapisane || []).forEach((z, i) => {
-    if (!z || !z.path || !wyslane[i]) return;
-    ObrazyWyslane.set(z.path, wyslane[i].dane);
-    if (ObrazyWyslane.size > OBRAZY_WYSLANE_MAKS) ObrazyWyslane.delete(ObrazyWyslane.keys().next().value);
-  });
+function zapamietajObrazy(klucz, obrazy) {
+  if (!obrazy.length) return;
+  ObrazyWyslane.set(klucz, obrazy.map((o) => o.dane));
+  if (ObrazyWyslane.size > OBRAZY_WYSLANE_MAKS) ObrazyWyslane.delete(ObrazyWyslane.keys().next().value);
 }
 // plik obrazu z kompozytora tak, jak zapisze go serwer: nazwa z rozszerzeniem typu, rozmiar w bajtach
 const ROZSZERZENIE_OBRAZU = { png: ".png", jpeg: ".jpg", webp: ".webp", gif: ".gif" };

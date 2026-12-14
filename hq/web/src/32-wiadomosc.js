@@ -95,6 +95,9 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
     .concat((w.obrazy || []).filter((b) => b && b.path).map((b) => ({ ...fileFromPath(b.path), size: b.size })))
     .map((p) => [p.path, p])).values()];
   const obrazy = o ? (o.obrazy || []).filter((b) => OBRAZ_DATA.test(b.dane || "")) : [];
+  // obrazy tej wiadomości z kompozytora (ObrazyWyslane po kluczu wysyłki): zapisana karta nie pobiera ich drugi raz
+  const zKompozytora = (!o && w.klucz && ObrazyWyslane.get(w.klucz)) || [];
+  const gotowy = new Map((w.obrazy || []).map((b, i) => [b && b.path, zKompozytora[i] || null]));
   // dopisana do trwającej tury (Enter w trakcie pracy, „Wyślij teraz do trwającej pracy” albo sama z kolejki):
   // „Dopisuję…”, potem „Dopisana”; wróciła do kolejki albo poszła jako własna tura = pokazuje to jej żywy dymek
   const dop = !!(w.dane && w.dane.dopisane_do);
@@ -108,7 +111,7 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
       ${rozmowca && html`<${Zrodlo} zrodlo=${x.zrodlo}/>`}${wDrodze ? `${x.tekst.slice(0, 256)}…` : renderujInline(Md.linki(x.tekst))}</div>`}
     ${(obrazy.length > 0 || pliki.length > 0) && html`<div class="j-msg-pliki">
       ${obrazy.map((b, i) => html`<${KartaPliku} key=${i} plik=${plikObrazuWDrodze(b)} obraz=${b.dane}/>`)}
-      ${pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p} kompakt=${p.kind !== "image"}/>`)}</div>`}
+      ${pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p} kompakt=${p.kind !== "image"} obraz=${gotowy.get(p.path) || null}/>`)}</div>`}
     ${o && html`<${StanWysylki} o=${o} k=${k}/>`}
     ${(stanDop === "dopisany" || stanDop === "wlaczony" || (dop && !stanDop)) && html`<p class="j-msg-stan is-dop">
       <${Ikona} n="plus" r=${12}/>${T(stanDop === "dopisany" ? "msg.dopisuje" : "msg.dopisana")}</p>`}

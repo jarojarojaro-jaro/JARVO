@@ -12,11 +12,10 @@ const krotkaSciezka = (path) => Sciezki.krotka(path);
 
 // obraz z dysku floty: SVG z /file albo data: (bez bloba), reszta przez blob z autoryzacją (działa też bez logowania)
 function useObrazPliku(path) {
-  const wyslany = path ? ObrazyWyslane.get(path) : null;
   const svg = jestSvg(path);
-  const blob = useBlobUrl(path && !svg && !wyslany ? path : null);
+  const blob = useBlobUrl(path && !svg ? path : null);
   const svgUrl = useSvgUrl(path && svg ? path : null);
-  return wyslany || (svg ? svgUrl : blob);
+  return svg ? svgUrl : blob;
 }
 
 function SciezkaPliku({ sciezka, kod, children }) {
@@ -83,7 +82,8 @@ function useUwaga() {
 
 // karta pliku: miniatura i nazwa otwierają podgląd; obok Pobierz (Odpal dla HTML) i menu z resztą akcji; film ma
 // wyraźny przycisk z napisem „Edytuj film” (26.11 właściciel: mały długopis był niewidoczny)
-// `obraz`: gotowy adres obrazu wiadomości w drodze (plik bez ścieżki); karta wygląda jak po zapisie, akcje czekają na zapis
+// `obraz`: gotowy adres obrazu z kompozytora (wiadomość w drodze albo właśnie zapisana); plik bez ścieżki = wiadomość
+// w drodze: karta wygląda jak po zapisie, akcje czekają na zapis
 function KartaPliku({ plik, kompakt = false, obraz = null }) {
   const host = useHost();
   const [menu, setMenu] = useState(null);

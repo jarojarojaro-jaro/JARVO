@@ -214,6 +214,7 @@ const akcje = {
     const zmienO = (s, f) => ({ ...s.wysylane, [k]: (s.wysylane[k] || []).flatMap((x) => (x.klucz === klucz ? f(x) : [x])) });
     sklep.ustaw((s) => ({ ...s, wysylane: { ...s.wysylane, [k]: (s.wysylane[k] || []).filter((x) => x.klucz !== klucz).concat([o]) } }));
     if (window.performance && performance.mark) performance.mark("jarvo:babel");
+    zapamietajObrazy(klucz, obrazy);
     const cialo = { tekst, klucz, tryb_kolejki: "dopisz", zalaczniki: pliki.map((p) => p.path), obrazy: obrazy.map((x) => ({ nazwa: x.nazwa, dane: x.dane })) };
     if (adresaci) cialo.adresaci = adresaci;
     try {
@@ -221,7 +222,6 @@ const akcje = {
         // czat: zwykła rozmowa (wiadomość bez wzmianki do modelu, bez roli koordynatora); model: wybór ze startu (33-stopka.js)
         const odp = await api.rozmowy.utworz({ tytul: "", koordynator, czat, model: sklep.stan().model_startu, wiadomosc: cialo });
         const id = odp.watek.id;
-        zapamietajObrazy(odp.wpis && odp.wpis.obrazy, obrazy);
         sklep.ustaw((s) => ({ ...s, wysylane: zmienO(s, () => []),
           watki: { ...s.watki, [id]: odp.watek },
           os: s.os[id] ? s.os : { ...s.os, [id]: Os.osStrona(null, { pozycje: odp.wpis ? [Os.zWpisu(odp.wpis)] : [] }) },
@@ -232,7 +232,6 @@ const akcje = {
         return id;
       }
       const odp = await api.rozmowy.wyslij(watek, cialo);
-      zapamietajObrazy(odp.wpis && odp.wpis.obrazy, obrazy);
       sklep.ustaw((s) => ({ ...s, wysylane: zmienO(s, () => []),
         os: s.os[watek] && odp.wpis ? { ...s.os, [watek]: Os.osWpis(s.os[watek], odp.wpis) } : s.os,
         przebiegi: Os.dodajPrzebiegi(Os.ciecie(s.przebiegi, odp.wpis), odp.przebiegi) }));
