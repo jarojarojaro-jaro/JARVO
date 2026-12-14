@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Instalator ponawia do trzech razy pobranie kodu Hermesa (git clone, fetch, checkout) przerwane przez sieć.
 - Kompilacja skarbca bierze cały wyciąg z rozmowy i wszystkie wyniki modelu, a szkic, którego wynik nie dał się zapisać, zostaje w kolejce z powodem w LOG i w `wiedza.py status`.
 - Dopisywanie do notatki rozpoznaje korektę po zmienionej liczbie, dacie albo przeczeniu; korekta faktu ze streszczenia staje się nowym streszczeniem, a notatka zachowuje wszystkie źródła.
 - Notatka po terminie `wazne_do` wraca w przypomnieniu z dopiskiem „po terminie ważności”, a `wiedza_szukaj` podaje jej termin.

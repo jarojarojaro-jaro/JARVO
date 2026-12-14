@@ -135,6 +135,12 @@ SIEC_NPM = re.compile(r"\b(EIDLETIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECO
                       r"ENETUNREACH|EPIPE)\b|npm error network|socket hang up")
 PROBY_NPM = 3
 PRZERWA_NPM_S = 10.0                    # przed próbą n czekamy (n-1) × tyle
+# git clone, fetch i checkout kodu Hermesa przerwane przez sieć (14.12 natywnie macOS: „RPC failed; curl 28 Operation
+# too slow” przy klonie zatrzymało całą instalację) dostają kolejną próbę. Inne błędy gita kończą krok od razu.
+SIEC_GIT = re.compile(r"RPC failed|\bcurl \d+\b|early EOF|expected 'packfile'|unexpected disconnect|Could not resolve host|"
+                      r"Connection (?:reset|timed out|refused)|Operation timed out|returned error: 5\d\d|TLS connection", re.I)
+PROBY_GIT = 3
+PRZERWA_GIT_S = 10.0                    # przed próbą n czekamy (n-1) × tyle
 # kod tej wersji Jarva (branding/ z łatkami dista); bez resolve(), jak instalator: krótka nazwa 8.3 zostaje ASCII
 APP = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # pliki brandingu, od których zależy łatana kopia dista (patch_dashboard.py --web --natywnie); zmiana = nowy katalog
@@ -519,6 +525,21 @@ def _odchudz(katalog: Path, commit: str) -> None:
             _usun_drzewo(katalog / nazwa)
 
 
+def _git_z_sieci(argv: list, *, cwd: Path, env: dict, log, co: str,
+                 przed_proba: Callable[[], None] | None = None) -> tuple[int, list[str]]:
+    """Polecenie gita, które idzie do sieci (`co`: nazwa do logu). Przerwane przez sieć (SIEC_GIT) dostaje do
+    PROBY_GIT prób z przerwą; `przed_proba` sprząta resztki nieudanej próby. Zwraca kod i końcówkę ostatniej próby."""
+    for proba in range(1, PROBY_GIT + 1):
+        kod, ogon = _strumien(argv, cwd=cwd, env=env, log=log)
+        if not kod or proba == PROBY_GIT or not any(SIEC_GIT.search(x) for x in ogon):
+            break
+        log(f"Hermes: {co} przerwany przez sieć, próba {proba + 1} z {PROBY_GIT} za {PRZERWA_GIT_S * proba:.0f} s…")
+        time.sleep(PRZERWA_GIT_S * proba)
+        if przed_proba is not None:
+            przed_proba()
+    return kod, ogon
+
+
 def _checkout(repo: str, commit: str, docelowy: Path, *, git: str, log) -> None:
     env = _env_git(docelowy.parent)
     if docelowy.exists():
@@ -540,21 +561,22 @@ def _checkout(repo: str, commit: str, docelowy: Path, *, git: str, log) -> None:
                               "mogą trzymać pliki w tym katalogu, i uruchom instalację jeszcze raz.") from None
     nowy.parent.mkdir(parents=True, exist_ok=True)
     log(f"Hermes: pobieram kod z {_bez_sekretow(repo)} (git clone bez blobów historii)…")
-    kod, ogon = _strumien([git, *GIT_C, "clone", "--filter=blob:none", "--no-checkout", "--progress",
-                           "-c", "core.longpaths=true", "-c", "core.autocrlf=false", repo, str(nowy)],
-                          cwd=nowy.parent, env=env, log=log)
+    kod, ogon = _git_z_sieci([git, *GIT_C, "clone", "--filter=blob:none", "--no-checkout", "--progress",
+                              "-c", "core.longpaths=true", "-c", "core.autocrlf=false", repo, str(nowy)],
+                             cwd=nowy.parent, env=env, log=log, co="git clone",
+                             przed_proba=lambda: _usun_drzewo(nowy) if nowy.exists() else None)
     if kod:
         raise BladHermesa(f"git clone {_bez_sekretow(repo)} nie przeszedł (kod {kod}):\n" + _koncowka(*ogon))
     w = _wywolaj([git, *GIT_C, "cat-file", "-t", commit], env=env, cwd=nowy, opis="git cat-file")
     if w.returncode or w.stdout.strip() != "commit":
         log(f"Hermes: commitu {commit[:12]} nie ma w gałęziach repo, pobieram go wprost…")
-        kod, ogon = _strumien([git, *GIT_C, "fetch", "--filter=blob:none", "origin", commit], cwd=nowy, env=env,
-                              log=log)
+        kod, ogon = _git_z_sieci([git, *GIT_C, "fetch", "--filter=blob:none", "origin", commit], cwd=nowy, env=env,
+                                 log=log, co="git fetch")
         if kod:
             raise BladHermesa(f"Commitu {commit[:12]} nie ma w {_bez_sekretow(repo)} (git fetch: kod {kod}):\n"
                               + _koncowka(*ogon))
     log(f"Hermes: checkout {commit[:12]} (git dociąga pliki tego commitu, bez paska postępu)…")
-    kod, ogon = _strumien([git, *GIT_C, "checkout", commit], cwd=nowy, env=env, log=log)
+    kod, ogon = _git_z_sieci([git, *GIT_C, "checkout", commit], cwd=nowy, env=env, log=log, co="git checkout")
     if kod:
         raise BladHermesa(f"git checkout {commit[:12]} nie przeszedł (kod {kod}):\n" + _koncowka(*ogon))
     head = _head(git, nowy, env)

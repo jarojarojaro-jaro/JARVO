@@ -541,6 +541,43 @@ def test_web_dist_bledy(atrapa, tmp_path, monkeypatch):
     assert not (checkout / hermes.ZNACZNIK_WEB).exists()
 
 
+def test_git_clone_przerwany_przez_siec_probuje_znowu(atrapa, tmp_path, monkeypatch):
+    # 14.12 natywnie macOS: „RPC failed; curl 28 Operation too slow” przy klonie Hermesa zatrzymał całą instalację
+    monkeypatch.setattr(hermes, "PRZERWA_GIT_S", 0.0)
+    prawdziwy = hermes._strumien
+    siec = ["error: RPC failed; curl 28 Operation too slow. Less than 1000 bytes/sec transferred the last 120 seconds",
+            "fatal: expected 'packfile'"]
+    stan = {"padnie": 2, "klony": 0}
+
+    def strumien(argv, **kw):
+        if "clone" in argv:
+            stan["klony"] += 1
+            if stan["padnie"]:
+                stan["padnie"] -= 1
+                Path(argv[-1]).mkdir(parents=True)                    # resztki przerwanego klonu
+                (Path(argv[-1]) / "resztka").write_text("x")
+                return 128, list(siec)
+            assert not Path(argv[-1]).exists()                        # resztki sprzątnięte przed kolejną próbą
+        return prawdziwy(argv, **kw)
+
+    monkeypatch.setattr(hermes, "_strumien", strumien)
+    logi: list[str] = []
+    checkout = atrapa.instaluj(_uklad(tmp_path), log=logi.append)
+    assert checkout.is_dir() and stan["klony"] == 3
+    assert len([x for x in logi if "git clone przerwany przez sieć" in x]) == 2
+    # sieć pada przy każdej próbie: po PROBY_GIT próbach błąd z powodem
+    stan.update(padnie=9, klony=0)
+    with pytest.raises(hermes.BladHermesa, match="curl 28"):
+        atrapa.instaluj(_uklad(tmp_path / "drugi"), log=_cicho)
+    assert stan["klony"] == hermes.PROBY_GIT
+    # błąd, który nie jest siecią: jedna próba
+    siec[:] = ["fatal: repository 'https://example.invalid/brak' not found"]
+    stan.update(padnie=9, klony=0)
+    with pytest.raises(hermes.BladHermesa, match="not found"):
+        atrapa.instaluj(_uklad(tmp_path / "trzeci"), log=_cicho)
+    assert stan["klony"] == 1
+
+
 def test_web_dist_npm_ci_przerwany_przez_siec_probuje_znowu(atrapa, tmp_path, monkeypatch):
     # 2.12 natywnie macOS: EIDLETIMEOUT registry.npmjs.org w npm ci frontu zatrzymał całą instalację
     u = _uklad(tmp_path)
