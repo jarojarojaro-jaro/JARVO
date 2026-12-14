@@ -189,11 +189,13 @@ function ListaRozmowcow({ trasa }) {
 // Aktualizacje (raporty rutyn z licznikiem kart Przeglądu dnia do przejrzenia) na górze, pod „+ Nowa rozmowa” (19.11 właściciel:
 // „Aktualizacje ma być na górze”); Mózg i Ustawienia pod rozmówcami (⌘M, ⌘,). Telefon (23.11 właściciel: „miały być
 // wciśnięte w lewy dolny róg”): Aktualizacje razem z Mózgiem i Ustawieniami na dole paska, góra ich nie pokazuje
+const prePakiet = (p) => { const f = () => !Zasoby.gotowy(p) && Zasoby.wczytaj(p).catch(() => {}); return { onPointerEnter: f, onPointerDown: f }; };
+
 function PozycjaAktualizacji({ trasa, klasa }) {
   const n = useSklep((s) => s.raporty.nieprzeczytane);
   const tu = trasa.widok === "aktualizacje";
   return html`<li class=${klasa}><a href=${Trasa.zbuduj({ widok: "aktualizacje" })} aria-current=${tu ? "page" : undefined}
-      class=${cx(tu && "is-aktywny")} data-nawig="aktualizacje"
+      class=${cx(tu && "is-aktywny")} data-nawig="aktualizacje" ...${prePakiet("raporty")}
       aria-label=${n > 0 ? `${T("rap.tytul")}, ${T("rap.do_przejrzenia", { n })}` : undefined}>
     <${Ikona} n=${IKONY_WIDOKOW.aktualizacje} r=${16} klasa="j-nawig-i"/><span class="j-nawig-t">${T("rap.tytul")}</span>
     ${n > 0 && html`<span class="j-rozm-licz" aria-hidden="true">${n > 99 ? "99+" : n}</span>`}</a></li>`;
@@ -203,7 +205,7 @@ function PozycjaAktualizacji({ trasa, klasa }) {
 function PozycjaOsiFloty({ trasa, klasa }) {
   const tu = trasa.widok === "os";
   return html`<li class=${klasa}><a href=${Trasa.zbuduj({ widok: "os" })} aria-current=${tu ? "page" : undefined}
-      class=${cx(tu && "is-aktywny")} data-nawig="os">
+      class=${cx(tu && "is-aktywny")} data-nawig="os" ...${prePakiet("osfloty")}>
     <${Ikona} n=${IKONY_WIDOKOW.os} r=${16} klasa="j-nawig-i"/><span class="j-nawig-t">${T("osf.tytul")}</span></a></li>`;
 }
 
@@ -211,15 +213,15 @@ function NawigacjaCentrum({ trasa }) {
   const poz = [["mozg", T("rozm.mozg"), "Mod+M"], ["ustawienia", T("pasek.ustawienia"), "Mod+,"]];
   return html`<ul class="j-nawig is-dol"><${PozycjaOsiFloty} trasa=${trasa} klasa="j-tylko-telefon"/><${PozycjaAktualizacji} trasa=${trasa} klasa="j-tylko-telefon"/>
     ${poz.map(([w, tekst, komb]) => html`<li key=${w}>
-    <a href=${Trasa.zbuduj({ widok: w })} aria-current=${trasa.widok === w ? "page" : undefined} class=${cx(trasa.widok === w && "is-aktywny")}>
+    <a href=${Trasa.zbuduj({ widok: w })} aria-current=${trasa.widok === w ? "page" : undefined} class=${cx(trasa.widok === w && "is-aktywny")} ...${prePakiet(w)}>
       <${Ikona} n=${IKONY_WIDOKOW[w]} r=${16} klasa="j-nawig-i"/><span class="j-nawig-t">${tekst}</span>
       <kbd class="j-rozm-skrot" aria-hidden="true">${Skroty.opis(komb)}</kbd></a></li>`)}</ul>`;
 }
 
 // „+ Nowa rozmowa” na samej górze (nad rozmówcami, ⌘⇧O): otwiera start z kompozytorem i wyborem „Do:” (domyślnie Jarvo)
-function NowaRozmowa({ fokus = false }) {
+function NowaRozmowa({ fokus = false, aktywna = false }) {
   return html`<a class="j-nowa" href="#/nowa" data-nowa data-fokus=${fokus ? "" : undefined}
-      aria-keyshortcuts="Meta+Shift+O Control+Shift+O" onClick=${() => Fokus.odloz("kompozytor")}>
+      aria-current=${aktywna ? "page" : undefined} aria-keyshortcuts="Meta+Shift+O Control+Shift+O" onClick=${() => Fokus.odloz("kompozytor", aktywna)}>
     <span class="j-nowa-plus" aria-hidden="true">+</span><span class="j-nowa-t">${T("pasek.nowa")}</span>
     <kbd class="j-nowa-skrot" aria-hidden="true">${Skroty.opis("Mod+Shift+O")}</kbd></a>`;
 }
@@ -358,7 +360,7 @@ function Pasek({ trasa, warstwa = false }) {
       <${Przycisk} rodzaj="cichy" ikona="x" etykieta=${T("ui.zamknij")} klasa="j-zamknij-pasek"
         onClick=${() => sklep.zmien("pasek", { otwarty: false })}/>
     </div>
-    <${NowaRozmowa} fokus=${!saRozmowcy}/>
+    <${NowaRozmowa} fokus=${!saRozmowcy} aktywna=${trasa.widok === "nowa"}/>
     <ul class="j-nawig is-gora"><${PozycjaOsiFloty} trasa=${trasa}/><${PozycjaAktualizacji} trasa=${trasa}/></ul>
     <div class="j-pasek-s" ref=${przewijana}>
     ${saRozmowcy && html`<div class="j-pasek-rozm">

@@ -146,7 +146,8 @@ PAKIETY = {
 # 90-app.js; rdzeń ok. 103 KB gzip), żeby wejście w aplikację nie czekało na pakiet, stronę i stan.
 # Rdzeń 105 KB od 11.12: oś przewija na dół przy wiadomości właściciela z innego urządzenia i z API (31-watek.js).
 # Rdzeń 106 KB od 12.12: krok pisania argumentów narzędzia i postęp generowania w pasku pracy przy ciszy > 5 s.
-BUDZET_GZIP = {"app-rdzen.js": 106 * 1024, "app-rdzen.css": 18 * 1024, "mozg.js": 26 * 1024}
+# Rdzeń 107 KB od 14.12: pasek doładowuje pakiet widoku przy najechaniu i wciśnięciu pozycji nawigacji (ok. 106,05 KB).
+BUDZET_GZIP = {"app-rdzen.js": 107 * 1024, "app-rdzen.css": 18 * 1024, "mozg.js": 26 * 1024}
 ZNACZNIK_PAKIETOW = '"@@PAKIETY@@"'
 ZNACZNIK_CSS = re.compile(r"^/\* @@pakiet (\w+) \*/$", re.M)
 # @import w style.css zajmuje jedną linię, a adres może mieć „;” (Google Fonts: wght@400;700), więc instrukcja kończy

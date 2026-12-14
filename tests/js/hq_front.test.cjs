@@ -3075,6 +3075,118 @@ test("Mózg: notatka na cały ekran zatrzymuje rysowanie, odsłonięcie wznawia 
   assert.strictEqual(rysunki, 2);
 });
 
+test("Edytor: EdFontSiatka nakłada styl tylko na aktywny krój w klatce otwarcia, resztę i przewinięcie po klatce", () => {
+  const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
+  const frag = kod.match(/^function EdFontSiatka\(.*?^}/ms)[0];
+  let stanPelne = false, ef = null, rafFn = null, tmFn = null;
+  const boxy = { dataset: {}, clientHeight: 200, scrollTop: 0, querySelector: () => ({ offsetTop: 300, offsetHeight: 32 }) };
+  const h = (tag, props, ...dzieci) => ({ tag, props: props || {}, dzieci });
+  // Prosty parser html dla EdFontSiatka: uruchamiamy funkcję ze zbieraniem wywołań html.
+  let ostatnieWartosci = null;
+  const ctx = vm.createContext({
+    useState: (v) => [stanPelne, (n) => { stanPelne = n; }],
+    useRef: () => ({ current: boxy }),
+    useEffect: (f) => { ef = f; },
+    cx: (...a) => a.filter(Boolean).join(" "),
+    requestAnimationFrame: (f) => { rafFn = f; return 1; },
+    cancelAnimationFrame() {},
+    setTimeout: (f) => { tmFn = f; return 1; },
+    clearTimeout() {},
+    html: (s, ...w) => { ostatnieWartosci = w; return { s, w }; },
+  });
+  const EdFontSiatka = vm.runInContext(frag + "\n;EdFontSiatka", ctx);
+  const pozycje = [
+    ["f1", "Font 1", "g1", { fontFamily: "Font1", fontWeight: 400 }, "Grupa 1"],
+    ["f2", "Font 2", "g1", { fontFamily: "Font2", fontWeight: 700 }, ""],
+  ];
+  const r1 = EdFontSiatka({ pozycje, aktywny: "f1", onWybierz() {} });
+  // Przed klatką: brak reflow scrollTop, pierwszy przycisk ma styl, drugi undefined.
+  assert.strictEqual(boxy.scrollTop, 0);
+  const przyciski1 = r1.w[1].flat();
+  const btn1 = przyciski1[1], btn2 = przyciski1[2];
+  assert.deepStrictEqual(btn1.w[2], { fontFamily: "Font1", fontWeight: 400 });
+  assert.strictEqual(btn2.w[2], undefined);
+  // Po rAF + setTimeout: przewinięcie wykonane i pelne === true.
+  ef();
+  assert.strictEqual(boxy.scrollTop, 0);
+  rafFn();
+  assert.strictEqual(boxy.scrollTop, 0);
+  tmFn();
+  assert.strictEqual(boxy.scrollTop, 216);
+  assert.strictEqual(stanPelne, true);
+  const r2 = EdFontSiatka({ pozycje, aktywny: "f1", onWybierz() {} });
+  assert.deepStrictEqual(r2.w[1].flat()[2].w[2], { fontFamily: "Font2", fontWeight: 700 });
+});
+
+test("Pasek: NowaRozmowa na #/nowa ma aria-current i fokusuje kompozytor bez opóźnienia, nawigacja doładowuje pakiety", () => {
+  const kod = fs.readFileSync(path.join(SRC, "30-pasek.js"), "utf8");
+  const ui = fs.readFileSync(path.join(SRC, "20-ui.js"), "utf8");
+  const fragPre = kod.match(/^const prePakiet = .*$/m)[0];
+  const fragNowa = kod.match(/^function NowaRozmowa\(.*?^}/ms)[0];
+  const fragFokus = ui.match(/^const Fokus = .*?^\}\)\(\);/ms)[0];
+  let fokusy = 0, selekcja = null, timery = 0;
+  const wczytane = [];
+  const pole = {
+    tagName: "TEXTAREA", value: "Szkic", offsetParent: {},
+    matches: () => true, closest: () => null, hasAttribute: () => true,
+    focus(o) { fokusy += o && o.preventScroll ? 1 : 0; doc.activeElement = pole; },
+    setSelectionRange(a, b) { selekcja = [a, b]; },
+  };
+  const doc = { activeElement: null, querySelectorAll: (sel) => (sel === "[data-kompozytor]" ? [pole] : []) };
+  const ctx = vm.createContext({
+    Zasoby: { gotowy: (p) => p === "gotowy", wczytaj: (p) => { wczytane.push(p); return Promise.resolve(); } },
+    FOKUSOWALNE: "textarea",
+    Date, setTimeout: () => ++timery, clearTimeout() {},
+    T: (k) => k,
+    Skroty: { opis: (k) => k },
+    document: doc,
+    html: (s, ...w) => ({ s, w }),
+  });
+  const { prePakiet, NowaRozmowa } = vm.runInContext(
+    fragFokus + "\n" + fragPre + "\n" + fragNowa + "\n;({ prePakiet, NowaRozmowa })", ctx);
+  prePakiet("gotowy").onPointerEnter();
+  prePakiet("mozg").onPointerDown();
+  assert.deepStrictEqual(wczytane, ["mozg"]);
+
+  const aktywna = NowaRozmowa({ aktywna: true });
+  assert.strictEqual(aktywna.w[1], "page");
+  aktywna.w[2]();
+  assert.strictEqual(fokusy, 1);
+  assert.deepStrictEqual(selekcja, [5, 5]);
+  assert.strictEqual(timery, 0);
+
+  const inna = NowaRozmowa({ aktywna: false });
+  assert.strictEqual(inna.w[1], undefined);
+  inna.w[2]();
+  assert.strictEqual(timery, 1);
+});
+
+ASYNC.push((async () => {
+  const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
+  const fragOddaj = kod.match(/^const edOddaj = .*?;/ms)[0];
+  const fragRelease = kod.match(/^function releaseMedia\(\).*?^}/ms)[0];
+  let yieldy = 0, uniewaznione = [];
+  const timery = [];
+  const ctx1 = vm.createContext({
+    scheduler: { yield: async () => { yieldy++; } },
+    edUrls: new Map([["a.mp4", Promise.resolve("blob:1")]]),
+    edProxyNeed: new Set(["a.mp4"]),
+    URL: { revokeObjectURL: (u) => uniewaznione.push(u) },
+    setTimeout: (f) => { timery.push(f); return timery.length; },
+  });
+  const r1 = vm.runInContext(fragOddaj + "\n" + fragRelease + "\n;({ edOddaj, releaseMedia, edUrls, edProxyNeed })", ctx1);
+  await r1.edOddaj();
+  assert.strictEqual(yieldy, 1);
+  r1.releaseMedia();
+  // Mapa wyczyszczona natychmiast, a revokeObjectURL odłożone poza bieżącą klatkę.
+  assert.strictEqual(r1.edUrls.size, 0);
+  assert.strictEqual(r1.edProxyNeed.size, 0);
+  assert.deepStrictEqual(uniewaznione, []);
+  timery.splice(0).forEach((f) => f());
+  await new Promise((ok) => setImmediate(ok));
+  assert.deepStrictEqual(uniewaznione, ["blob:1"]);
+})());
+
 ASYNC.push((async () => {
   const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
   const eksport = vm.runInNewContext(kod.match(/^async function klatkaEksportu\(.*?^}/ms)[0] + "\n;klatkaEksportu", {
