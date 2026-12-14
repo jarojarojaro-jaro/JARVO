@@ -2248,7 +2248,7 @@
   "docling": {
    "python": "python312",
    "lock": "infra/python/natywne/docling-cpu.lock",
-   "sha256": "69f27e725b2623fad901b5d954ff96c03e0c392c680513549774f694a4f4f383",
+   "sha256": "c6a3e36c3c11f237ed8b3a2c2aae09e1c356a58f9cef2ef6130a0367b1848660",
    "paczek": 105,
    "kiedy": "dodatek",
    "bez": [],

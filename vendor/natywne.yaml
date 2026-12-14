@@ -1693,7 +1693,7 @@ venvy:
     python: python312
     lock: infra/python/natywne/docling-cpu.lock
     kiedy: dodatek
-    rola: "PDF/DOCX → Markdown: docling 2.142.0 z torch 2.14.1 CPU"
+    rola: "PDF/DOCX → Markdown: docling 2.142.1 z torch 2.14.1 CPU"
     torch_backend: cpu
     pobranie_mb: {windows-x64: 339, windows-arm64: 335, macos-arm64: 317, linux-x64: 430, linux-arm64: 367}
   mlx-lm:
