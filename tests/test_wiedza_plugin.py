@@ -434,6 +434,36 @@ def test_lustro_pamieci_i_wyciag(srodowisko, monkeypatch):
     assert p4.on_pre_compress(dluga) == ""
 
 
+@pytest.mark.parametrize("znaki,tury,zapis,wynik,wywolania_modelu,zapisane", [
+    (60, 1, 0, 40, 0, 0), (60, 1, 200, 40, 0, 0),
+    (299, 1, 0, 40, 0, 0), (300, 1, 0, 40, 1, 1),
+    (60, 2, 199, 40, 0, 0), (60, 2, 200, 39, 1, 0), (60, 2, 200, 40, 1, 1),
+])
+def test_progi_wyciagu_krotkiej_korekty(srodowisko, monkeypatch, znaki, tury, zapis, wynik, wywolania_modelu, zapisane):
+    """Pomiar obecnych progów na koniec sesji: zapis 0 oznacza brak odpowiedzi agenta."""
+    _, _, sk, p = srodowisko
+    korekta = "Nie wysyłaj raportu rano, wysyłaj go wieczorem.".ljust(znaki, "!")
+    rozmowa = [{"role": "user", "content": korekta}]
+    if tury == 2:
+        rozmowa.append({"role": "user", "content": "Codziennie."})
+    if zapis:
+        rozmowa.append({"role": "assistant", "content": "Tak."})
+        rozmowa[-1]["content"] += "." * (zapis - len(pl._zapis_rozmowy(rozmowa)[0]))
+    wywolania = []
+
+    def model(system, user):
+        wywolania.append(user)
+        return "## Korekty\n- Raport wieczorem.".ljust(wynik, "!")
+
+    monkeypatch.setattr(p, "_model", model)
+    p.on_session_end(rozmowa)
+    zrodla = list((sk.root / "zrodla/rozmowy").glob("*.md"))
+    szkice = list((sk.root / "skrzynka").glob("*.md"))
+    assert (len(wywolania), len(zrodla), len(szkice)) == (wywolania_modelu, zapisane, zapisane)
+    for plik in zrodla + szkice:
+        assert "Raport wieczorem" in plik.read_text(encoding="utf-8")
+
+
 def test_tura_z_ekranem_albo_telefonem_daje_do_wyciagu_tylko_slowa_wlasciciela(srodowisko, monkeypatch):
     """Tura z narzędziem ekranu albo telefonu (computer_use, komputer, mcp__phone__*; docs/KOMPUTER.md §7): wyniki
     narzędzi to treść ekranu, więc do wyciągu idzie z niej tylko wiadomość właściciela. 9.12: jedno użycie ekranu
