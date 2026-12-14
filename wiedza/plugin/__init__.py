@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import difflib
 import hashlib
 import importlib.util
 import json
@@ -115,6 +116,8 @@ WYCIAG_SYSTEM = (
 # w wiadomości właściciela (_kontrola_zasad); cytat krótszy niż MIN_CYTATU znaków pasuje do byle czego.
 SEKCJE_WYCIAGU = ("Zasady właściciela", "Decyzje", "Fakty", "Stan na koniec", "Otwarte", "Pliki")
 MIN_CYTATU = 12
+ZGODNOSC_CYTATU = 0.9                 # tyle znaków cytatu musi stać w tej samej kolejności w słowach właściciela
+PROBY_PUSTEJ_ODPOWIEDZI = 2           # model bywa pusty (powtórka 14.12: 8 ze 115 wyciągów): druga próba od razu
 
 
 # ------------------------------------------------------------------------------------------------ pomocnicze
@@ -696,12 +699,37 @@ def _ujednolic(tekst: str) -> str:
     return " ".join(tekst.translate(_UJEDNOLICENIE).lower().split())
 
 
+def _slowa_wiadomosci(cytat: str, teksty: List[str]) -> Optional[str]:
+    """Fragment jednej z wiadomości (ujednoliconych), któremu odpowiada cytat (ujednolicony): sam cytat, gdy pada
+    dosłownie, a przy drobnej różnicy (model zmienia w cytacie literę albo słowo; powtórka 14.12: 5 prawdziwych zasad
+    odpadło przez „WZUCAJA” zamiast „WRZUCAJA”) słowa wiadomości z okna długości cytatu, w którym w tej samej kolejności
+    stoi co najmniej ZGODNOSC_CYTATU jego znaków. None, gdy żadna wiadomość go nie zawiera."""
+    n = len(cytat)
+    for t in teksty:
+        if cytat in t:
+            return cytat
+    if n < 2 * MIN_CYTATU:
+        return None
+    for t in teksty:
+        bloki = [b for b in difflib.SequenceMatcher(None, t, cytat, autojunk=False).get_matching_blocks() if b.size]
+        for i, pierwszy in enumerate(bloki):
+            zgodne, koniec = 0, pierwszy.a
+            for b in bloki[i:]:
+                if b.a + b.size - pierwszy.a > 1.15 * n:
+                    break
+                zgodne, koniec = zgodne + b.size, b.a + b.size
+            if zgodne >= ZGODNOSC_CYTATU * n:
+                return t[pierwszy.a:koniec]
+    return None
+
+
 def _kontrola_zasad(wyciag: str, wiadomosci: List[tuple]) -> str:
     """Wyciąg (bez linii tytułu), w którym „## Zasady właściciela” mają tylko zasady poparte słowami właściciela: cytat
     linii (`| cytat: „…”`) po ujednoliceniu (_ujednolic, bez kropek na brzegach) ma co najmniej MIN_CYTATU znaków i jest
-    fragmentem jednej wiadomości WŁAŚCICIEL. Cytat z wiadomości OPERATOR: linia idzie do „## Decyzje” z dopiskiem
-    „(operator)”; cytat nieodnaleziony, za krótki albo linia bez cytatu: do „## Fakty” z dopiskiem „(bez potwierdzonego
-    cytatu właściciela)”. Pusta sekcja zasad znika, brakująca docelowa powstaje w kolejności SEKCJE_WYCIAGU.
+    fragmentem jednej wiadomości WŁAŚCICIEL (_slowa_wiadomosci; cytat z drobną różnicą zastępują słowa z wiadomości,
+    więc w linii stoi to, co właściciel naprawdę napisał). Cytat z wiadomości OPERATOR: linia idzie do „## Decyzje”
+    z dopiskiem „(operator)”; cytat nieodnaleziony, za krótki albo linia bez cytatu: do „## Fakty” z dopiskiem „(bez
+    potwierdzonego cytatu właściciela)”. Pusta sekcja zasad znika, brakująca docelowa powstaje w kolejności SEKCJE_WYCIAGU.
     `wiadomosci`: (etykieta, tekst) z zapisu tej części rozmowy."""
     sekcje: List[list] = [["", []]]               # [linia nagłówka, linie]; pierwsza: tekst przed nagłówkami
     for linia in wyciag.splitlines():
@@ -723,9 +751,10 @@ def _kontrola_zasad(wyciag: str, wiadomosci: List[tuple]) -> str:
                 continue
             m = _CYTAT_RE.search(linia)
             cytat = _ujednolic(m.group(1)).strip(" .") if m else ""
-            if len(cytat) >= MIN_CYTATU and any(cytat in t for t in slowa["WŁAŚCICIEL"]):
-                zostaje.append(linia)
-            elif len(cytat) >= MIN_CYTATU and any(cytat in t for t in slowa["OPERATOR"]):
+            padlo = _slowa_wiadomosci(cytat, slowa["WŁAŚCICIEL"]) if len(cytat) >= MIN_CYTATU else None
+            if padlo is not None:
+                zostaje.append(linia if padlo == cytat else f"{linia[:m.start(1)]}„{padlo}”{linia[m.end(1):]}")
+            elif len(cytat) >= MIN_CYTATU and _slowa_wiadomosci(cytat, slowa["OPERATOR"]) is not None:
                 przeniesione["decyzje"].append(f"{linia.rstrip()} (operator)")
             else:
                 przeniesione["fakty"].append(f"{linia.rstrip()} (bez potwierdzonego cytatu właściciela)")
@@ -1630,7 +1659,10 @@ class SkarbiecProvider(MemoryProvider):
         for c in czesci:
             data = c["data"] or lib.dzis()
             try:
-                wyciag = (self._model(WYCIAG_SYSTEM, f"Agent: {self._agent}. Powód: {powod}. Data wyciągu: {data}.\n\nZAPIS ROZMOWY:\n{c['zapis']}") or "").strip()
+                for _proba in range(PROBY_PUSTEJ_ODPOWIEDZI):
+                    wyciag = (self._model(WYCIAG_SYSTEM, f"Agent: {self._agent}. Powód: {powod}. Data wyciągu: {data}.\n\nZAPIS ROZMOWY:\n{c['zapis']}") or "").strip()
+                    if wyciag:
+                        break
             except Exception as e:
                 logger.warning("jarvo-wiedza: wyciąg nieudany (%s, tury %d–%d): %s", powod, c["od"], c["do"], e)
                 break

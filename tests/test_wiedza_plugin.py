@@ -1243,14 +1243,14 @@ def test_nieudana_czesc_zostawia_swoje_tury_w_buforze(srodowisko, monkeypatch, p
         else:
             p.on_session_end(historia)
 
-    proba()
-    assert [re.findall(r"WŁAŚCICIEL: (tura \d):", u) for u in wywolania] == [["tura 1", "tura 2"], ["tura 3", "tura 4"]]
+    proba()                                  # pusta odpowiedź dostaje od razu drugą próbę (PROBY_PUSTEJ_ODPOWIEDZI)
+    assert [re.findall(r"WŁAŚCICIEL: (tura \d):", u) for u in wywolania] == [["tura 1", "tura 2"]] + [["tura 3", "tura 4"]] * 2
     assert p._bufor["sesja-123"]["wyciagnieto"] == 2
     bufor = p._plik_bufora("sesja-123").read_text(encoding="utf-8")
     assert "tura 2:" not in bufor and all(f"tura {i}:" in bufor for i in range(3, 7))
     nieudana.clear()
     proba()
-    assert [re.findall(r"WŁAŚCICIEL: (tura \d):", u) for u in wywolania[2:]] == [["tura 3", "tura 4"], ["tura 5", "tura 6"]]
+    assert [re.findall(r"WŁAŚCICIEL: (tura \d):", u) for u in wywolania[3:]] == [["tura 3", "tura 4"], ["tura 5", "tura 6"]]
     zakresy = sorted(w.podziel(f.read_text(encoding="utf-8"))[0]["zrodlo"].rsplit(", tury ", 1)[1]
                      for f in (sk.root / "zrodla/rozmowy").glob("*.md"))
     assert zakresy == ["1–2)", "3–4)", "5–6)"] and len(list((sk.root / "skrzynka").glob("*.md"))) == 3
@@ -1643,3 +1643,33 @@ def test_bufor_tur_przezywa_restart_bramy_i_kompresje(srodowisko, monkeypatch):
     assert "późniejsze ustalenie 1" in wywolania[-1] and "nowe ustalenie" not in wywolania[-1] and len(wywolania) == 3
     po.on_session_end(historia)                          # wszystko wyciągnięte: plik bufora znika
     assert not list((root / "jarvo" / "state" / "wiedza-bufor").glob("*.json"))
+
+
+def test_cytat_z_literowka_zostaje_ze_slowami_wlasciciela():
+    """Powtórka 14.12: model zmienił w cytacie literę albo słowo („WZUCAJA” zamiast „WRZUCAJA”) i 5 prawdziwych zasad
+    wypadło z sekcji. Cytat z drobną różnicą zostaje, a w linii stoją słowa z wiadomości właściciela; cytat, w którym
+    zmienia się sens (inne zdanie o tym samym), dalej idzie do faktów."""
+    wiadomosci = [("WŁAŚCICIEL", "PAMIETAJ ZE LUDZIE WRZUCAJA TAM ZLECENIA CODZIENNIE i trzeba to sprawdzac rano"),
+                  ("WŁAŚCICIEL", "strony rob na ciemnym tle, jasne wygladaja tanio")]
+    literowka = "- Grupy ze zleceniami sprawdzać codziennie rano. | cytat: „PAMIETAJ ZE LUDZIE WZUCAJA TAM ZLECENIA CODZIENNIE” | dotyczy: ten agent"
+    inne = "- Strony na jasnym tle. | cytat: „strony rob na jasnym tle, ciemne wygladaja tanio” | dotyczy: wszyscy"
+    wynik = pl._kontrola_zasad("\n".join(["## Zasady właściciela", literowka, inne]), wiadomosci).splitlines()
+    assert wynik[0] == "## Zasady właściciela" and len(wynik) == 4
+    assert "cytat: „pamietaj ze ludzie wrzucaja tam zlecenia codziennie”" in wynik[1] and "WZUCAJA" not in wynik[1]
+    assert wynik[2] == "## Fakty" and wynik[3] == inne + " (bez potwierdzonego cytatu właściciela)"
+
+
+def test_pusta_odpowiedz_modelu_dostaje_druga_probe(srodowisko, monkeypatch):
+    """Powtórka 14.12: 8 ze 115 wywołań wyciągu wróciło pustych. Pusta odpowiedź dostaje od razu drugą próbę."""
+    _, _, sk, p = srodowisko
+    odpowiedzi = ["", "## Fakty\n- Raport idzie w piątek rano do wszystkich klientów sklepu.\nTytuł: Raport tygodniowy"]
+    wywolania = []
+
+    def model(system, user, max_tokens=1200):
+        wywolania.append(user)
+        return odpowiedzi[len(wywolania) - 1]
+
+    monkeypatch.setattr(pl.SkarbiecProvider, "_model", staticmethod(model))
+    p.on_session_end([{"role": "user", "content": "Raport wysyłaj w piątek rano, nie w poniedziałek. " + "x" * 300},
+                      {"role": "assistant", "content": "Zapisane."}])
+    assert len(wywolania) == 2 and len(list((sk.root / "zrodla/rozmowy").glob("*.md"))) == 1
