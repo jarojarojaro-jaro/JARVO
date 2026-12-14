@@ -587,7 +587,7 @@ i opisem odtworzenia w nagłówku.
 | `rembg` | 3.12.15 | [`rembg.lock`](../infra/python/natywne/rembg.lock) (85) | 177 / 157 / 214 MB | dodatek | `rembg --help` bez sieci; gradio z `GRADIO_ANALYTICS_ENABLED=False` |
 | `mgaudio` | 3.12.15 | [`mgaudio.lock`](../infra/python/natywne/mgaudio.lock) (10) | 101 / 73 / 123 MB | dodatek | numba, pedalboard, głośność −18 LUFS |
 | `lemo-wake` | 3.12.15 | [`lemo-wake.lock`](../infra/python/natywne/lemo-wake.lock) (11) | 83 / 84 / 116 MB | dodatek | cv2, onnxruntime 1.30, HEIC |
-| `docling` | 3.12.15 | [`docling-cpu.lock`](../infra/python/natywne/docling-cpu.lock) (104) | 339 / 317 / 430 MB | dodatek | tylko instalacja na sucho; torch CPU z indeksu PyTorch (`--torch-backend cpu`) |
+| `docling` | 3.12.15 | [`docling-cpu.lock`](../infra/python/natywne/docling-cpu.lock) (105) | 339 / 317 / 430 MB | dodatek | tylko instalacja na sucho; torch CPU z indeksu PyTorch (`--torch-backend cpu`) |
 
 Modele i dane (sekcja `modele`): pliki z przypiętej rewizji (commit, nie tag) do `<dane>/jarvo/models/<katalog>`, każdy
 z sumą; Matcha, Paradee i Indra mają te same pliki i sumy co obraz.

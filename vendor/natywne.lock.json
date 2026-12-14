@@ -2248,8 +2248,8 @@
   "docling": {
    "python": "python312",
    "lock": "infra/python/natywne/docling-cpu.lock",
-   "sha256": "f59097d287888fcde5c7cf9e57a0d885aa8906185e7c4de75b00a3a3bd1cb463",
-   "paczek": 104,
+   "sha256": "e280aee0824620677193b7f47f7551f2be0a4ad0177861c4235afc77376d6baa",
+   "paczek": 105,
    "kiedy": "dodatek",
    "bez": [],
    "pobranie_mb": {
@@ -2264,7 +2264,7 @@
   "lemo-wake": {
    "python": "python312",
    "lock": "infra/python/natywne/lemo-wake.lock",
-   "sha256": "2580b3474a1a3ec4cd23c452a84d011cac8b4f13f8b17afd5b1f84d2d8cdcfd0",
+   "sha256": "2eefe5138cb57491f7ece733bfc2a5aaae875d49a7374af5b1fe56acfbf79551",
    "paczek": 11,
    "kiedy": "dodatek",
    "bez": [],
@@ -2328,7 +2328,7 @@
   "narzedzia": {
    "python": "python312",
    "lock": "infra/python/natywne/narzedzia.lock",
-   "sha256": "7a424e7199ddf6107e50f6d8bb715b11b7a778d5734b410f0d51dc74f95846df",
+   "sha256": "204c0a05e458fa731a42420b73a2927735cf3521b587ec97fa190caf1be2b22e",
    "paczek": 136,
    "kiedy": "instalacja",
    "bez": [

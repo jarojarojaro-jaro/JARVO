@@ -1630,7 +1630,7 @@ venvy:
     python: python312
     lock: infra/python/natywne/narzedzia.lock
     kiedy: instalacja
-    rola: "venv narzędzi floty: trafilatura, yt-dlp, onnx-asr + onnxruntime 1.29.0 (jarvo-stt), misaki + spaCy 3.8.16 z en_core_web_sm 3.8.0, espeakng-loader + phonemizer-fork (jarvo-tts), num2words, camoufox + Playwright 1.62, pikepdf 10.17.0 + Pillow 12.3.0 + pillow-heif 1.5.0 + pypdfium2 5.14.0 (konwertuj.py: mniejszy PDF, zdjęcia, HEIC, strony PDF), tokenizers 0.23.3 (usługa wektorów skarbca, wiedza/wektory.py)"
+    rola: "venv narzędzi floty: trafilatura, yt-dlp, onnx-asr + onnxruntime 1.29.0 (jarvo-stt), misaki + spaCy 3.8.16 z en_core_web_sm 3.8.0, espeakng-loader + phonemizer-fork (jarvo-tts), num2words, camoufox + Playwright 1.62, pikepdf 10.17.0 + Pillow 13.0.0 + pillow-heif 1.5.0 + pypdfium2 5.14.0 (konwertuj.py: mniejszy PDF, zdjęcia, HEIC, strony PDF), tokenizers 0.23.3 (usługa wektorów skarbca, wiedza/wektory.py)"
     bez: [docopt]
     pobranie_mb: {windows-x64: 183, windows-arm64: 183, macos-arm64: 181, linux-x64: 236, linux-arm64: 224}
     venv_mb: 655
@@ -1682,7 +1682,7 @@ venvy:
     python: python312
     lock: infra/python/natywne/lemo-wake.lock
     kiedy: dodatek
-    rola: "lemo-wake (Studio): numpy 2.5.3, pillow 12.3.0, pillow-heif 1.8.0, psd-tools 1.23.0, opencv-python-headless 4.14.0.94, onnxruntime 1.30.0"
+    rola: "lemo-wake (Studio): numpy 2.5.3, pillow 13.0.0, pillow-heif 1.8.0, psd-tools 1.23.0, opencv-python-headless 4.14.0.94, onnxruntime 1.30.0"
     pobranie_mb: {windows-x64: 83, windows-arm64: 83, macos-arm64: 84, linux-x64: 116, linux-arm64: 89}
     venv_mb: 264
   # docling: wariant CPU (decyzja właściciela otwarta). torch i torchvision są w locku z sumami z indeksu PyTorch CPU
@@ -1693,7 +1693,7 @@ venvy:
     python: python312
     lock: infra/python/natywne/docling-cpu.lock
     kiedy: dodatek
-    rola: "PDF/DOCX → Markdown: docling 2.126.0 z torch 2.14.1 CPU"
+    rola: "PDF/DOCX → Markdown: docling 2.132.0 z torch 2.14.1 CPU"
     torch_backend: cpu
     pobranie_mb: {windows-x64: 339, windows-arm64: 335, macos-arm64: 317, linux-x64: 430, linux-arm64: 367}
   mlx-lm:
