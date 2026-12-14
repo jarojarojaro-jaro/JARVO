@@ -330,10 +330,15 @@ function mediaUrl(src) {
   }
   return edUrls.get(src);
 }
+// Oddaje wątek główny przed ciężką pracą (np. klatkami eksportu), żeby kliknięcia nie czekały w kolejce.
+const edOddaj = () => (typeof scheduler !== "undefined" && scheduler.yield
+  ? scheduler.yield() : new Promise((ok) => setTimeout(ok, 0)));
+
 function releaseMedia() {
-  for (const p of edUrls.values()) p.then((u) => URL.revokeObjectURL(u)).catch(() => {});
+  const stare = Array.from(edUrls.values());
   edUrls.clear();
   edProxyNeed.clear();
+  if (stare.length) setTimeout(() => { for (const p of stare) p.then((u) => URL.revokeObjectURL(u)).catch(() => {}); }, 0);
 }
 // Pasek miniatur źródła: jedna kanwa, N klatek (kolejno, jeden dekoder naraz).
 const THUMB_H = 64;
@@ -773,12 +778,43 @@ function TrMini({ type }) {
   return html`<span class="thq-ed-trmini" ref=${box} aria-hidden="true"><i ref=${a} class="is-a">A</i><i ref=${b} class="is-b">B</i></span>`;
 }
 
+// Siatka krojów edytora: aktywny krój dostaje styl od razu, reszta i przewinięcie po pierwszej klatce (bez 68 dopasowań
+// @font-face i wymuszonego reflow w klatce kliknięcia „Dodaj napis” albo „Krój”).
+function EdFontSiatka({ pozycje, aktywny, onWybierz }) {
+  const [pelne, setPelne] = useState(false);
+  const boxRef = useRef(null);
+  useEffect(() => {
+    let zywy = true, t = 0;
+    const raf = requestAnimationFrame(() => {
+      t = setTimeout(() => {
+        if (!zywy) return;
+        const el = boxRef.current;
+        if (el && !el.dataset.przewiniete) {
+          el.dataset.przewiniete = "1";
+          const on = el.querySelector(".is-on");
+          if (on) el.scrollTop = Math.max(0, on.offsetTop - el.clientHeight / 2 + on.offsetHeight / 2);
+        }
+        setPelne(true);
+      }, 0);
+    });
+    return () => { zywy = false; cancelAnimationFrame(raf); clearTimeout(t); };
+  }, []);
+  return html`<div class="thq-ed-fonts" ref=${boxRef}>${pozycje.map(([klucz, nazwa, grupa, styl, naglowek]) => {
+    const btn = html`<button type="button" key=${klucz || "auto"} class=${cx(aktywny === klucz && "is-on")}
+      style=${pelne || aktywny === klucz ? styl : undefined} onClick=${() => onWybierz(klucz)}>${nazwa}</button>`;
+    return naglowek ? [html`<span key=${`g${grupa}`} class="thq-ed-fonts-gr">${naglowek}</span>`, btn] : btn;
+  })}</div>`;
+}
+
 function VideoEditor({ path, onClose }) {
   const openFile = React.useContext(FileCtx);
   const [info, setInfo] = useState(null);
   const [err, setErr] = useState(null);
   const [kolorId, setKolorId] = useState(null);         // strona koloru: id klipu (KolorStrona w 49-kolor.js)
   const [glosBusy, setGlosBusy] = useState("");         // czysty głos: "auto" (pomiar tła) albo "gra" (odsłuch)
+  const [wyodrebnia, setWyodrebnia] = useState(false);  // wyodrębnianie dźwięku klipu w toku
+  const zywyRef = useRef(true);
+  useEffect(() => () => { zywyRef.current = false; }, []);
   const glosAudio = useRef(null);
   const [meta, setMeta] = useState({});
   const [strips, setStrips] = useState({});
@@ -1506,15 +1542,18 @@ function VideoEditor({ path, onClose }) {
   const mozeWyodrebnic = (c) => c.kind !== "image" && !c.muted && Math.abs((c.speed || 1) - 1) < 1e-6 && (meta[c.src] || {}).audio !== false;
   async function wyodrebnijKlip(c) {
     const s = segs.find((x) => x.c.id === c.id);
-    if (!s || !mozeWyodrebnic(c)) return;
+    if (!s || !mozeWyodrebnic(c) || wyodrebnia) return;
+    setWyodrebnia(true);
     try {
       const m = await api.editWyodrebnij(path, c.src);
+      if (!zywyRef.current) return;
       addMeta([m]);
       const x = { id: edId("a"), src: m.path, start: +s.start.toFixed(4), in: c.in, out: c.out, volume: c.volume === undefined ? 1 : c.volume,
         ...(c.fadeIn ? { fadeIn: c.fadeIn } : {}), ...(c.fadeOut ? { fadeOut: c.fadeOut } : {}) };
       H.apply((P) => ({ ...P, clips: P.clips.map((y) => (y.id === c.id ? { ...y, muted: true } : y)), audio: [...P.audio, x] }));
       setSel({ type: "audio", id: x.id });
-    } catch (e) { alert(e.message || String(e)); }
+    } catch (e) { if (zywyRef.current) alert(e.message || String(e)); }
+    finally { if (zywyRef.current) setWyodrebnia(false); }
   }
   async function uploadMedia(files) {
     for (const f of files) {
@@ -1533,18 +1572,30 @@ function VideoEditor({ path, onClose }) {
     player.stop();
     setJob({ state: "prep", progress: 0 });
     try {
+      await edOddaj();
+      if (!zywyRef.current) return;
       const { w, h } = p.canvas;
       const texts = p.texts.filter((x) => x.end - x.start >= 0.04 && x.start < total && String(x.text || "").trim());
       const pngs = [], karaoke = {};
       for (const [i, x] of texts.entries()) {
+        if (!zywyRef.current) return;
         pngs.push(await textPng(x, w, h));
+        await edOddaj();
         const ws = karaokeWords(x);
-        if (ws) { karaoke[i] = []; for (let k = 0; k < ws.length; k++) karaoke[i].push(await textPng(x, w, h, k)); }
+        if (ws) {
+          karaoke[i] = [];
+          for (let k = 0; k < ws.length; k++) {
+            if (!zywyRef.current) return;
+            karaoke[i].push(await textPng(x, w, h, k));
+            await edOddaj();
+          }
+        }
       }
       // typografia: klatka tylko tam, gdzie obraz warstwy się zmienia (typoOdcinki), reszta to długie odcinki
       const typo = {};
       if (typoBloki(p).length) {
         for (const [f, txt] of typoFonty(p, w, h)) await fontLoad(f, txt);
+        if (!zywyRef.current) return;
         const fps = p.canvas.fps || 30;
         const warstwy = ["tyl", "przod"].filter((k) => typoBloki(p).some((b) => typoWarstwyBloku(b).includes(k)));
         const plan = warstwy.map((k) => [k, typoOdcinki(p, fps, total, k)]);
@@ -1555,12 +1606,14 @@ function VideoEditor({ path, onClose }) {
         for (const [k, segs] of plan) {
           typo[k] = [];
           for (const s of segs) {
+            if (!zywyRef.current) return;
             let png = null;
             if (s.podpis) {
               g.clearRect(0, 0, w, h);
               typoRysuj(g, p, w, h, (s.od + 0.5) / fps, k);
               png = await klatkaEksportu(c, "image/webp", 0.92);
-              if (++gotowe % 10 === 0) setJob({ state: "prep", progress: gotowe / ile });
+              await edOddaj();
+              if (++gotowe % 10 === 0 && zywyRef.current) setJob({ state: "prep", progress: gotowe / ile });
             }
             typo[k].push([s.od, s.do, png]);
           }
@@ -1568,9 +1621,10 @@ function VideoEditor({ path, onClose }) {
         g.clearRect(0, 0, w, h);
         typo.pusty = await klatkaEksportu(c, "image/webp", 0.92);
       }
+      if (!zywyRef.current) return;
       const r = await api.editExport(path, { ...p, texts }, pngs, karaoke, typo);
-      setJob(r);
-    } catch (e) { setJob({ state: "error", error: e.message || String(e) }); }
+      if (zywyRef.current) setJob(r);
+    } catch (e) { if (zywyRef.current) setJob({ state: "error", error: e.message || String(e) }); }
   }
   useEffect(() => {
     if (!job || job.state !== "running" || !job.id) return undefined;
@@ -2082,18 +2136,10 @@ function VideoEditor({ path, onClose }) {
   // ---- panele narzędzi (te same na komputerze i telefonie)
   const seg = (items, cur, set) => html`<div class="thq-ed-seg">${items.map(([k2, label]) => html`<button type="button" key=${k2} class=${cx(cur === k2 && "is-on")} onClick=${() => set(k2)}>${label}</button>`)}</div>`;
   // kroje: siatka z nazwą pisaną danym krojem (lista ED_FONTS w 44-napisy.js, pliki lokalnie w fonts/kroje)
-  // z nagłówkami grup jak siatka krojów typografii (TYPO_KROJE_GRUPY w 48-typografia.js); pole przewija się samo
-  // do wybranego kroju przy pierwszym pokazaniu
-  const fontBox = (el) => {
-    if (!el || el.dataset.przewiniete) return;
-    el.dataset.przewiniete = "1";
-    const on = el.querySelector(".is-on");
-    if (on) el.scrollTop = Math.max(0, on.offsetTop - el.clientHeight / 2 + on.offsetHeight / 2);
-  };
-  const fontPick = (cur, set) => html`<div class="thq-ed-fonts" ref=${fontBox}>${ED_FONTS.map(([f, n, g, waga], i) => {
-    const btn = html`<button type="button" key=${f} class=${cx(cur === f && "is-on")} style=${{ fontFamily: f, fontWeight: waga }} onClick=${() => set(f)}>${n}</button>`;
-    return i === 0 || g !== ED_FONTS[i - 1][2] ? [html`<span key=${`g${g}`} class="thq-ed-fonts-gr">${L(...(g === "systemowe" ? ["Systemowe", "System"] : TYPO_KROJE_GRUPY[g]))}</span>`, btn] : btn;
-  })}</div>`;
+  const fontPick = (cur, set) => html`<${EdFontSiatka} pozycje=${ED_FONTS.map(([f, n, g, waga], i) => [
+    f, n, g, { fontFamily: f, fontWeight: waga },
+    i === 0 || g !== ED_FONTS[i - 1][2] ? L(...(g === "systemowe" ? ["Systemowe", "System"] : TYPO_KROJE_GRUPY[g])) : "",
+  ])} aktywny=${cur} onWybierz=${set}/>`;
   // pal: kolory palety filmu (typografia) w osobnym rzędzie nad stałymi kolorami
   const swatches = (cur, set, pal) => html`${(pal || []).length > 0 && html`<div class="thq-ed-sw is-pal">${pal.map((c) => html`<button type="button" key=${c}
     class=${cx(String(cur).toLowerCase() === c.toLowerCase() && "is-on")} style=${{ background: c }} onClick=${() => set(c)} aria-label=${c}
@@ -2120,7 +2166,7 @@ function VideoEditor({ path, onClose }) {
       ${act("copy", L("Duplikuj", "Duplicate"), duplicate)}
       ${p.clips[p.clips.length - 1].id !== c.id && act("trans", L("Przejście", "Transition"), () => { setSel({ type: "tr", id: c.id }); if (mobile) setTool("tr"); }, { on: !!c.transition })}
       ${c.kind !== "image" && act(c.muted ? "mute" : "volume", c.muted ? L("Włącz dźwięk", "Unmute") : L("Wycisz", "Mute"), () => upd("clip", c.id, { muted: !c.muted }))}
-      ${c.kind !== "image" && act("extract", L("Wyodrębnij dźwięk", "Extract audio"), () => wyodrebnijKlip(c), { disabled: !mozeWyodrebnic(c),
+      ${c.kind !== "image" && act("extract", wyodrebnia ? L("Wyodrębniam…", "Extracting…") : L("Wyodrębnij dźwięk", "Extract audio"), () => wyodrebnijKlip(c), { disabled: !mozeWyodrebnic(c) || wyodrebnia,
         title: Math.abs((c.speed || 1) - 1) > 1e-6 ? L("Działa przy tempie 1×", "Works at 1× speed") : L("Dźwięk klipu jako osobne audio, klip wyciszony", "The clip's sound as a separate audio; the clip is muted") })}
       ${ujZakres(p, c) && act("sliders", L("Edytuj ujęcie", "Edit shot"), () => { player.stop(); setUjecie(c.id); }, { disabled: Math.abs((c.speed || 1) - 1) > 1e-6,
         title: L("Teksty i kolory planszy z kodu: podgląd na żywo, render tylko tego ujęcia", "Texts and colors of the coded board: live preview, renders only this shot") })}
@@ -2463,12 +2509,12 @@ function VideoEditor({ path, onClose }) {
       <label>${L("Waga słowa", "Word weight")}${seg(TYPO_WAGI_NAZWY.map(([pl, en], k2) => [k2, L(pl, en)]), wyg.waga, (v) => su({ waga: v }))}</label>
       <label>${L("Kolor", "Color")}${swatches(wyg.kolor, (v, lv) => su({ kolor: v }, lv), (p.typo || {}).paleta)}</label>
       ${w.kolor && html`<button type="button" class="thq-ed-btn is-wide" onClick=${() => su({ kolor: undefined })}>${ED_ICON.reset} ${L("Kolor z motywu (akcent tylko na uderzeniu)", "Theme color (accent only on the hit)")}</button>`}
-      <div class="thq-ed-field"><span>${L("Krój", "Font")}</span><div class="thq-ed-fonts" ref=${fontBox}>${[["", auto, ""], ...Object.entries(TYPO_KROJE).map(([k2, f]) => [k2, f[3], f[4]])].map(([k2, n, g], i, all) => {
-        const f = k2 && TYPO_KROJE[k2];
-        const btn = html`<button type="button" key=${k2 || "auto"} class=${cx((w.kroj || "") === k2 && "is-on")} onClick=${() => su({ kroj: k2 || undefined })}
-          style=${f ? { fontFamily: f[0], fontWeight: f[1], fontStyle: f[2] ? "italic" : "normal" } : {}}>${n}</button>`;
-        return g && g !== all[i - 1][2] ? [html`<span key=${`g${g}`} class="thq-ed-fonts-gr">${L(...TYPO_KROJE_GRUPY[g])}</span>`, btn] : btn;
-      })}</div></div>
+      <div class="thq-ed-field"><span>${L("Krój", "Font")}</span><${EdFontSiatka}
+        pozycje=${[["", auto, ""], ...Object.entries(TYPO_KROJE).map(([k2, f]) => [k2, f[3], f[4]])].map(([k2, n, g], i, all) => {
+          const f = k2 && TYPO_KROJE[k2];
+          return [k2, n, g, f ? { fontFamily: f[0], fontWeight: f[1], fontStyle: f[2] ? "italic" : "normal" } : undefined,
+            g && g !== all[i - 1][2] ? L(...TYPO_KROJE_GRUPY[g]) : ""];
+        })} aktywny=${w.kroj || ""} onWybierz=${(k2) => su({ kroj: k2 || undefined })}/></div>
       <label>${L("Styl", "Style")}${seg([["", auto], ...TYPO_STYLE.map((k2) => [k2, L(...TYPO_STYLE_NAZWY[k2])])], w.styl || "", (v) => su({ styl: v || undefined }))}</label>
       <label>${L("Głębia słowa", "Word depth")}${seg([[-1, L("Dalej", "Back")], [0, L("Zwykła", "Normal")], [1, L("Bliżej", "Front")]], wyg.glebia, (v) => su({ glebia: v || undefined }))}</label>
       <label>${L("Wielkie litery", "Capitals")}${seg([["", auto], ["tak", "AA"], ["nie", "Aa"]], w.wielkie === true ? "tak" : w.wielkie === false ? "nie" : "", (v) => su({ wielkie: v === "tak" ? true : v === "nie" ? false : undefined }))}</label>
@@ -2648,13 +2694,14 @@ function VideoEditor({ path, onClose }) {
       onClick=${(e) => { e.stopPropagation(); player.seek(n.t); setNoteHi(n.id); if (!ask) setAsk({ text: "", reply: "", busy: false }); }}>${n.done ? "✓" : ""}</button>`)}
   </div>`;
   const pasTekstu = mobile ? 48 : 26, pasAudio = mobile ? 48 : 38;
-  const textTrack = html`<div class="thq-ed-track is-text" style=${{ height: `${nLanes * pasTekstu + 6}px` }} onPointerDown=${rulerDown} onClick=${() => mobile && setSel(null)}>
+  const klikToru = mobile ? () => setSel(null) : undefined;
+  const textTrack = html`<div class="thq-ed-track is-text" style=${{ height: `${nLanes * pasTekstu + 6}px` }} onPointerDown=${rulerDown} onClick=${klikToru}>
     ${mobile && html`<button type="button" class="thq-ed-lane" onPointerDown=${(e) => e.stopPropagation()} onClick=${(e) => { e.stopPropagation(); addText(); setTool("text:tekst"); }} aria-label=${L("Dodaj tekst", "Add text")}>${ED_ICON.text}</button>`}
     ${p.texts.map((x) => html`<div key=${x.id} class=${cx("thq-ed-item is-text", x.cap && "is-cap", sel && sel.id === x.id && "is-sel")}
       style=${{ left: `${x.start * pps}px`, width: `${Math.max(6, (x.end - x.start) * pps)}px`, top: `${3 + textLane[x.id] * pasTekstu}px` }}
       onPointerDown=${(e) => textDown(e, x)} onClick=${(e) => pick(e, "text", x.id)}>
       <i class="thq-ed-h is-l" onPointerDown=${(e) => textDown(e, x, "l")}></i><span>${x.text}</span><i class="thq-ed-h is-r" onPointerDown=${(e) => textDown(e, x, "r")}></i></div>`)}
-    ${mobile && !p.texts.length && html`<button type="button" class="thq-ed-add" style=${{ left: `${t * pps}px` }} onClick=${(e) => { e.stopPropagation(); addText(); setTool("text:tekst"); }}>${ED_ICON.plus}${L("Dodaj tekst", "Add text")}</button>`}
+    ${mobile && !p.texts.length && html`<button type="button" class="thq-ed-add" style=${{ left: `${t * pps}px` }} onPointerDown=${(e) => e.stopPropagation()} onClick=${(e) => { e.stopPropagation(); addText(); setTool("text:tekst"); }}>${ED_ICON.plus}${L("Dodaj tekst", "Add text")}</button>`}
   </div>`;
   const typoLane = {}, tLanes = [];
   const kamRuch = new Map(p.typo && p.typo.kamera ? typoKameraRuchy(p.typo).map(([x, r]) => [x.id, r]) : []);
@@ -2663,14 +2710,14 @@ function VideoEditor({ path, onClose }) {
     if (li < 0) { li = tLanes.length; tLanes.push(0); }
     tLanes[li] = b.end; typoLane[b.id] = li;
   }
-  const typoTrack = tLanes.length > 0 && html`<div class="thq-ed-track is-typo" style=${{ height: `${tLanes.length * pasTekstu + 6}px` }} onPointerDown=${rulerDown} onClick=${() => mobile && setSel(null)}>
+  const typoTrack = tLanes.length > 0 && html`<div class="thq-ed-track is-typo" style=${{ height: `${tLanes.length * pasTekstu + 6}px` }} onPointerDown=${rulerDown} onClick=${klikToru}>
     ${typoBloki(p).map((b) => html`<div key=${b.id} class=${cx("thq-ed-item is-typo", b.warstwa === "tyl" && "is-tyl", kamRuch.has(b.id) && "is-kam", sel && sel.type === "typo" && sel.id === b.id && "is-sel")}
       style=${{ left: `${b.start * pps}px`, width: `${Math.max(6, (b.end - b.start) * pps)}px`, top: `${3 + typoLane[b.id] * pasTekstu}px` }}
       title=${`${typoTekst(b)}${b.warstwa === "tyl" ? ` · ${L("za osobą", "behind the person")}` : ""}${kamRuch.has(b.id) ? ` · ${L("kamera", "camera")}: ${L(...TYPO_RUCHY_NAZWY[kamRuch.get(b.id).ruch])}` : ""}`}
       onPointerDown=${(e) => typoDown(e, b)} onClick=${(e) => pick(e, "typo", b.id)}>
       <i class="thq-ed-h is-l" onPointerDown=${(e) => typoDown(e, b, "l")}></i><span>${b.slowa.map((w, k) => html`<b key=${k} class=${`is-w${typoClamp(Math.round(+w.waga || 0), 0, 3)}`}>${w.tekst} </b>`)}</span><i class="thq-ed-h is-r" onPointerDown=${(e) => typoDown(e, b, "r")}></i></div>`)}
   </div>`;
-  const videoTrack = html`<div class="thq-ed-track is-video" onPointerDown=${rulerDown} onClick=${() => mobile && setSel(null)}>
+  const videoTrack = html`<div class="thq-ed-track is-video" onPointerDown=${rulerDown} onClick=${klikToru}>
     ${segs.map((s, i) => {
       const strip = strips[s.c.src];
       const wpx = (s.end - s.start) * pps;
@@ -2694,11 +2741,11 @@ function VideoEditor({ path, onClose }) {
           title=${tr ? `${L("Przejście", "Transition")}: ${trNazwa(tr.type)} · ${fmtSek(tr.d)}` : L("Dodaj przejście", "Add a transition")}
           aria-label=${tr ? `${L("Przejście", "Transition")}: ${trNazwa(tr.type)}` : L("Dodaj przejście", "Add a transition")}>${tr ? ED_ICON.trans : ED_ICON.plus}</button>`;
     })}
-    ${mobile && html`<button type="button" class="thq-ed-addclip" style=${{ left: `${total * pps + 8}px` }} onClick=${(e) => { e.stopPropagation(); setSel(null); setTool("media"); }}
+    ${mobile && html`<button type="button" class="thq-ed-addclip" style=${{ left: `${total * pps + 8}px` }} onPointerDown=${(e) => e.stopPropagation()} onClick=${(e) => { e.stopPropagation(); setSel(null); setTool("media"); }}
       aria-label=${L("Dodaj klip", "Add clip")}>${ED_ICON.plus}</button>`}
   </div>`;
   const pasy = pasyAudio(p.audio);
-  const audioTrack = html`<div class="thq-ed-track is-audio" style=${{ height: `${pasy.n * pasAudio - 4}px` }} onPointerDown=${rulerDown} onClick=${() => mobile && setSel(null)}>
+  const audioTrack = html`<div class="thq-ed-track is-audio" style=${{ height: `${pasy.n * pasAudio - 4}px` }} onPointerDown=${rulerDown} onClick=${klikToru}>
     ${mobile && html`<button type="button" class="thq-ed-lane" onPointerDown=${(e) => e.stopPropagation()} onClick=${(e) => { e.stopPropagation(); setSel(null); setTool("audio"); }} aria-label=${L("Audio", "Audio")}>${ED_ICON.audio}</button>`}
     ${p.audio.map((m) => {
       const w = waves[m.src];
@@ -2709,9 +2756,11 @@ function VideoEditor({ path, onClose }) {
       <i class="thq-ed-h is-r" onPointerDown=${(e) => audioDown(e, m, "r")}></i></div>`;
     })}
     ${!p.audio.length && html`<button type="button" class="thq-ed-add" style=${{ left: `${t * pps}px` }}
+      aria-pressed=${(!mobile && side === "audio") || (mobile && tool === "audio") ? "true" : undefined}
+      onPointerDown=${(e) => e.stopPropagation()}
       onClick=${(e) => { e.stopPropagation(); setSel(null); if (mobile) setTool("audio"); else setSide("audio"); }}>${ED_ICON.plus}${L("Dodaj audio", "Add audio")}</button>`}
   </div>`;
-  const speechTrack = hasSpeech && html`<div class="thq-ed-track is-speech" onPointerDown=${rulerDown} onClick=${() => mobile && setSel(null)}>
+  const speechTrack = hasSpeech && html`<div class="thq-ed-track is-speech" onPointerDown=${rulerDown} onClick=${klikToru}>
     ${bars.map((b, i) => html`<div key=${`b${i}`} class="thq-ed-bar-say" style=${{ left: `${b.t0 * pps}px`, width: `${Math.max(2, (b.t1 - b.t0) * pps)}px` }} title=${b.text}><span>${b.text}</span></div>`)}
     ${marks.map((m) => html`<button type="button" key=${m.key} class=${cx("thq-ed-mark", `is-${m.kind}`, sel && sel.id === m.key && "is-sel")}
       style=${{ left: `${m.t0 * pps}px`, width: `${Math.max(6, (m.t1 - m.t0) * pps)}px` }} title=${m.kind === "pause" ? L("Pauza: kliknij, żeby wyciąć", "Pause: click to cut") : `„${m.label}”`}
@@ -2808,7 +2857,7 @@ function VideoEditor({ path, onClose }) {
         ["parts", L("Podziel", "Parts"), "clip:podziel"],
         ["speed", c.kind === "image" ? L("Czas", "Length") : L("Tempo", "Speed"), "clip:tempo"],
         c.kind !== "image" && [c.muted ? "mute" : "volume", L("Głośność", "Volume"), "clip:glos"],
-        c.kind !== "image" && ["extract", L("Wyodrębnij", "Extract"), () => wyodrebnijKlip(c), !mozeWyodrebnic(c)],
+        c.kind !== "image" && ["extract", wyodrebnia ? L("Chwila…", "Wait…") : L("Wyodrębnij", "Extract"), () => wyodrebnijKlip(c), !mozeWyodrebnic(c) || wyodrebnia],
         ["crop", L("Kadr", "Framing"), "clip:kadr"],
         ["kolor", L("Kolor", "Color"), () => kolorOtworz(c)],
         ujZakres(p, c) && ["sliders", L("Ujęcie", "Shot"), () => { player.stop(); setUjecie(c.id); }, Math.abs((c.speed || 1) - 1) > 1e-6],
@@ -2839,7 +2888,7 @@ function VideoEditor({ path, onClose }) {
     else if (tool === "media") { sheet = html`<div class="thq-ed-form">${mediaList(["video", "image"])}${uploadBtn("video/*,image/png,image/jpeg,image/webp")}</div>`; title = L("Dodaj klip", "Add clip"); }
     return html`<div class=${cx("thq-ed is-mobile", sheet && "has-sheet")} role="dialog" aria-modal="true" aria-label=${L("Edytor filmu", "Video editor")}>
       <header class="thq-ed-top">
-        <button type="button" class="thq-ed-ico" onClick=${() => { player.stop(); onClose(); }} aria-label=${L("Zamknij edytor", "Close the editor")}>${ED_ICON.close}</button>
+        <button type="button" class="thq-ed-ico" onClick=${() => { zywyRef.current = false; player.stop(); onClose(); }} aria-label=${L("Zamknij edytor", "Close the editor")}>${ED_ICON.close}</button>
         <span class="thq-ed-saved">${saved}</span>
         <span class="thq-ed-grow"></span>
         <button type="button" class=${cx("thq-ed-pill", ask && !nleOn && "is-on")} onClick=${agentToggle} aria-label=${L("Poproś agenta", "Ask the agent")}>${ED_ICON.spark}<span>${L("Agent", "Agent")}</span></button>
@@ -2863,7 +2912,7 @@ function VideoEditor({ path, onClose }) {
       </div>`}
       ${ctx ? html`<nav class="thq-ed-nav is-ctx">
         <button type="button" class="thq-ed-back" onClick=${() => { setSel(null); setTool(null); }} aria-label=${L("Wróć do narzędzi", "Back to tools")}>${ED_ICON.back}</button>
-        <div class="thq-ed-navscroll">${ctx.map(([ic, label, fn, dis, bad]) => html`<button type="button" key=${ic + label} disabled=${!!dis}
+        <div class="thq-ed-navscroll">${ctx.map(([ic, label, fn, dis, bad]) => html`<button type="button" key=${ic} disabled=${!!dis}
           class=${cx(typeof fn === "string" && tool === fn && "is-on", bad && "is-bad")}
           onClick=${() => (typeof fn === "string" ? setTool(tool === fn ? null : fn) : fn())}>${ED_ICON[ic]}<span>${label}</span></button>`)}</div>
       </nav>` : html`<nav class="thq-ed-nav">${TOOLS.map(([k2, label]) => html`<button type="button" key=${k2} class=${cx(tool === k2 && "is-on")} onClick=${() => openTool(k2)}>${ED_ICON[k2]}<span>${label}</span></button>`)}</nav>`}
@@ -2889,7 +2938,7 @@ function VideoEditor({ path, onClose }) {
   };
   return html`<div class="thq-ed" role="dialog" aria-modal="true" aria-label=${L("Edytor filmu", "Video editor")}>
     <header class="thq-ed-top">
-      <button type="button" class="thq-ed-ico" onClick=${() => { player.stop(); onClose(); }} title=${L("Zamknij edytor (projekt jest zapisany)", "Close the editor (the project is saved)")} aria-label=${L("Wróć", "Back")}>${ED_ICON.back}</button>
+      <button type="button" class="thq-ed-ico" onClick=${() => { zywyRef.current = false; player.stop(); onClose(); }} title=${L("Zamknij edytor (projekt jest zapisany)", "Close the editor (the project is saved)")} aria-label=${L("Wróć", "Back")}>${ED_ICON.back}</button>
       <strong class="thq-ed-title" title=${path}>${path.split("/").pop()}</strong>
       <span class="thq-ed-saved">${saved}</span>
       <span class="thq-ed-grow"></span>

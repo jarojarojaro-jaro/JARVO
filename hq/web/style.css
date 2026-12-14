@@ -284,7 +284,8 @@
 .thq-ed-fonts { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 9px; background: var(--ed-bg);
   max-height: 272px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .thq-ed-fonts button { height: 32px; padding: 0 6px; border: 0; border-radius: 7px; background: none; cursor: pointer; color: var(--ed-ink-2);
-  font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .15s, color .15s; }
+  font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .15s, color .15s;
+  content-visibility: auto; contain-intrinsic-size: auto 32px; }
 .thq-ed-fonts button:hover { color: var(--ed-ink); }
 .thq-ed-fonts-gr { position: sticky; top: -3px; z-index: 1; grid-column: 1 / -1; padding: 6px 6px 3px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase;
   color: var(--ed-muted); background: var(--ed-bg); }
