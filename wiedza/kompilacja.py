@@ -625,12 +625,20 @@ class Kompilacja:
         return bez_ramy(self.lib.GEN_RE.sub("", n.tresc))
 
     def nowe_zdania(self, n, tresc: str) -> List[str]:
-        """Zdania `tresc`, których istniejąca notatka nie ma (≥ 80% rdzeni zdania już jest w notatce = zdanie znane)."""
-        stare = self._rdzenie(n.tytul + " " + n.tresc)
+        """Znane zdanie ma co najmniej 80% wspólnych rdzeni oraz te same liczby i przeczenia w tej samej kolejności."""
+        def zdania(tekst):
+            return re.split(r"(?<=[.!?])\s+", " ".join(tekst.split()))
+
+        def szczegoly(z):
+            return re.findall(r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?:nie|nigdy|bez|brak)\b", z.lower())
+
+        # Datę dopisku dodaje kompilator, nie jest częścią faktu o podmiocie.
+        body = re.sub(r"^\d{4}-\d{2}-\d{2}: ", "", self.tresc_wlasciwa(n), flags=re.M)
+        stare = [(szczegoly(z), self._rdzenie(z)) for z in zdania(n.streszczenie) + zdania(body) if z]
         out = []
-        for z in re.split(r"(?<=[.!?])\s+", " ".join(tresc.split())):
-            r = self._rdzenie(z)
-            if r and len(r & stare) / len(r) < 0.8:
+        for z in zdania(tresc):
+            r, dane = self._rdzenie(z), szczegoly(z)
+            if (r or dane) and not any(dane == d and len(r & s) >= 0.8 * len(r) for d, s in stare):
                 out.append(z)
         return out
 

@@ -544,6 +544,21 @@ def test_decyzja_wlasciciela_aktualizuje_zamiast_sprzecznosci(sk):
     assert fm["status"] == "aktualna" and fm["zmieniono"] == "2026-09-30" and "tylko Jarvo" in tresc and "## Sprzeczność" not in tresc
 
 
+@pytest.mark.parametrize("stare,nowe", [
+    ("Limit 3 zadań.", "Limit 5 zadań."),
+    ("Termin odbioru paczek w magazynie to 2026-10-12.", "Termin odbioru paczek w magazynie to 2026-10-15."),
+    ("Wolno publikować cennik.", "Nie wolno publikować cennika."),
+    ("Nie wolno publikować cennika.", "Wolno publikować cennik."),
+])
+def test_dopisanie_korekty_mimo_znanych_rdzeni(sk, stare, nowe):
+    notatka(sk, "pojecia/zasady dostawy", "Zasady dostawy", stare)
+    szkic(sk, "pojecie", "Zasady dostaw", nowe)
+    wynik = {"decyzja": "nowa", "tytul": "Zasady dostaw", "typ": "pojecie", "tresc": nowe}
+    model = model_z([{"wyniki": [wynik]}])
+    k.Kompilacja(sk, model).uruchom()
+    assert nowe in sk.wczytaj("pojecia/zasady dostawy").tresc
+
+
 def test_nowa_obok_prawie_tej_samej_notatki(sk):
     """„nowa” z prawie tym samym tytułem co notatka w tym samym folderze: bez nowych zdań = odrzucenie (duplikat),
     z nowymi = aktualizacja istniejącej notatki (dopisane zdania, tytuł i ścieżka zostają)."""
