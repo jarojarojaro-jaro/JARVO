@@ -34,7 +34,11 @@ function ObrazPliku({ sciezka, alt }) {
 const IKONA_RODZAJU = { image: "palette", video: "play", audio: "mic", pdf: "book", text: "book", html: "globe", archive: "folder", doc: "book", other: "clip" };
 
 function MiniaturaPliku({ plik, src }) {
-  if (plik.kind === "image" && src) return html`<span class="j-plik-mini is-obraz"><img src=${src} alt="" loading="lazy"/></span>`;
+  // obraz, który przeglądarka już ma (data URL wysłanej wiadomości), rysuje się w tej samej klatce co karta
+  if (plik.kind === "image" && src) {
+    const gotowy = src.startsWith("data:");
+    return html`<span class="j-plik-mini is-obraz"><img loading=${gotowy ? "eager" : "lazy"} decoding=${gotowy ? "sync" : "async"} src=${src} alt=""/></span>`;
+  }
   return html`<span class=${cx("j-plik-mini", `is-${plik.kind}`, src === false && "is-brak")}><${Ikona} n=${src === false ? "x" : IKONA_RODZAJU[plik.kind] || "clip"} r=${20}/></span>`;
 }
 

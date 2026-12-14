@@ -4,7 +4,7 @@ Wiadomość właściciela ze zdjęciem wygląda tak samo od Enter do zapisu: jed
 widoczny w każdej klatce (14.12 właściciel: „przez chwilę pokazuje inaczej, a później inaczej”; były 4 widoki w 260 ms).
 Skrypt zapisuje stany dymka co klatkę przez 6 s na telefonie i na komputerze; kod wyjścia 1, gdy widok się zmienił.
 """
-import json, os, struct, zlib
+import json, os, struct, time, zlib
 from pathlib import Path
 
 def png(w, h):
@@ -40,7 +40,7 @@ def main():
             k = br.new_context(viewport={"width": w, "height": h}, has_touch=tel, is_mobile=tel)
             pg = k.new_page(); pg.goto(os.environ["PANEL"] + "#/o/f:jarvo", timeout=30000)
             pole = pg.locator("[data-kompozytor]").first; pole.wait_for(timeout=20000)
-            pg.locator(".j-komp input[type=file]").first.set_input_files({"name": "IMG_1430.png", "mimeType": "image/png", "buffer": png(724, 1568)})
+            pg.locator(".j-komp input[type=file]").first.set_input_files({"name": f"IMG_{int(time.time())}_{nazwa}.png", "mimeType": "image/png", "buffer": png(724, 1568)})
             pg.locator(".j-zal-x").first.wait_for(timeout=8000)
             pole.fill("Próba zdjęcia w panelu")
             pg.evaluate(PROBNIK); pole.press("Enter")
