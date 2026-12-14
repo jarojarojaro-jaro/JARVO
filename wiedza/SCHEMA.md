@@ -59,7 +59,9 @@ i człowiek. Pełny projekt: `docs/WIEDZA.md` w repo (kopia w `zrodla/jarvo-repo
 | `bledy/` | księga błędów: jedna notatka (typ `blad`) na rodzaj błędu narzędzia albo pracy agenta, z sygnaturami, objawem, przyczyną, krokiem „jak poprawnie” i licznikiem wystąpień (format niżej); wtyczka dopisuje ten krok pod wynikiem narzędzia z sygnaturą; zasiew z repo dokłada tylko nowe notatki | `bledy/_hub-bledy` |
 
 Pliki specjalne w korzeniu: `_hub-skarbiec.md` (strona główna), `INDEX.md` (generowany), `LOG.md` (tylko dopisywanie),
-`LINT.md` (ostatni raport), `SCHEMA.md` (ten plik). Bloki `<!-- Jarvo:GEN … -->` w hubach są generowane: nie edytuj ich ręcznie.
+`LINT.md` (ostatni raport), `SCHEMA.md` (ten plik), `.klucze.json` (klucze notatek do wyszukiwania: pytania, którymi możesz
+o notatkę zapytać, i słowa, których w niej nie ma; piszą je kompilacja i `wiedza.py klucze`). Bloki `<!-- Jarvo:GEN … -->`
+w hubach są generowane: nie edytuj ich ręcznie.
 Blok `<!-- Jarvo:STRESZCZENIE -->` pod tytułem huba („najważniejsze z tej części”, do 1500 znaków) pisze `wiedza.py
 streszczenie` (Jarvo przez `jarvo wiedza streszczenie`); zasiew go nie rusza. Notatki przenosi `wiedza.py przenies`,
 wycofuje `wiedza.py archiwizuj` (linki przepisane wszędzie, linia `- hub:` przeniesionej notatki wskazuje hub nowego

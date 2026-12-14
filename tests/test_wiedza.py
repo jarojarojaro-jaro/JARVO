@@ -1,5 +1,6 @@
 """Skarbiec wiedzy (wiedza/wiedza.py): zasiew z fleet.json, indeks FTS5 po polsku, linki, lint, szkice, orzeczenia,
-punkty zapisu git, bezpieczeństwo ścieżek, graf, przenośność (LF, UTF-8, zajęte pliki, nazwy na Windows, NFC na macOS)."""
+punkty zapisu git, bezpieczeństwo ścieżek, graf, przenośność (LF, UTF-8, zajęte pliki, nazwy na Windows, NFC na macOS),
+klucze notatek (.klucze.json: szukanie, indeks przyrostowo, nadrabianie)."""
 import json
 import os
 import re
@@ -7,6 +8,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import types
 import unicodedata
 from pathlib import Path
 
@@ -993,3 +995,251 @@ def test_ocena_przypomnien(skarbiec, tmp_path, capsys):
     assert out.startswith("ocena: 3 pytań · hit@5: 2/3 (0.667) · MRR ") and "ms: mediana" in out and "✗ xyzzy plugh → (nic)" in out
     plik.write_text('[{"pytanie": "x"}]', encoding="utf-8")
     assert w.main(argv) == 2 and "zestaw to lista" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- klucze notatek (.klucze.json)
+
+MUZYKA = "podmioty/serwer muzyki navidrome"
+
+
+def _muzyka(sk):
+    notatka(sk, MUZYKA, "Serwer muzyki Navidrome", "Navidrome na serwerze domowym gra bibliotekę FLAC przez przeglądarkę, port 4533.",
+            typ="podmiot")
+
+
+def _wyniki(ix, q):
+    return [r["sciezka"] for r in ix.szukaj(q)]
+
+
+def test_klucze_notatki_w_szukaniu_i_w_sekcjach(skarbiec):
+    """Klucze notatki (pytania, którymi właściciel mógłby o nią zapytać, i słowa spoza notatki) liczą się w indeksie słów:
+    notatka o serwerze muzyki wraca na potoczne „nutki znowu nie ida” dopiero z kluczami, bo żadnego z tych słów w niej
+    nie ma. Długa notatka w indeksie sekcjami wraca swoją sekcją, bo każda sekcja ma klucze notatki."""
+    sk = skarbiec
+    _muzyka(sk)
+    czesc = "Ta część opisuje konfigurację, kopie i dostęp z telefonu w sieci domowej. " * 10
+    notatka(sk, "projekty/domowy serwer", "Domowy serwer", "Serwer stoi w szafie.\n\n"
+            + "".join(f"## Część {i}\n{czesc}\n\n" for i in range(3)), typ="projekt")
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        assert MUZYKA not in _wyniki(ix, "nutki znowu nie ida") and _wyniki(ix, "homelab") == []
+        w.zapisz_klucze(sk, {MUZYKA: {"pytania": ["czemu nutki znowu nie idą?"], "slowa": ["nutki", "odtwarzacz"]},
+                             "projekty/domowy serwer": {"pytania": ["gdzie stoi blaszak"], "slowa": ["homelab"]}})
+        ix.odswiez()
+        assert _wyniki(ix, "nutki znowu nie ida")[0] == MUZYKA
+        wyn = _wyniki(ix, "homelab")
+        assert len(wyn) == 1 and wyn[0].startswith("projekty/domowy serwer#Część ")
+    finally:
+        ix.zamknij()
+
+
+def test_zmiana_kluczy_bez_czytania_notatek_i_bez_wektorow(skarbiec, monkeypatch):
+    """Zmiana samego pliku kluczy (inne klucze, plik usunięty): odświeżenie indeksu przestawia ranking (nowe klucze
+    trafiają, zdjęte już nie), nie czyta żadnej notatki od nowa i nie rusza wektorów (tekst wektora nie ma kluczy):
+    tabela `wektory` bez zmian, a osadzanie po nim nie ma nic do zrobienia."""
+    from atrapa_wektorow import AtrapaWektorow
+    sk = skarbiec
+    _muzyka(sk)
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        a = AtrapaWektorow()
+        assert ix.odswiez_wektory(a)["nowe"] > 0
+        wektory = [tuple(r) for r in ix.db.execute("SELECT * FROM wektory ORDER BY sciezka")]
+        monkeypatch.setattr(sk, "wczytaj", lambda rel: pytest.fail(f"wczytaj({rel}) przy zmianie samych kluczy"))
+        w.zapisz_klucze(sk, {MUZYKA: {"pytania": ["czemu nutki nie grają"], "slowa": ["odtwarzacz"]}})
+        ix.odswiez()
+        assert _wyniki(ix, "nutki")[:1] == [MUZYKA]
+        w.zapisz_klucze(sk, {MUZYKA: {"pytania": ["gdzie leci muzyka"], "slowa": ["grajek"]}})
+        ix.odswiez()
+        assert MUZYKA not in _wyniki(ix, "nutki") and _wyniki(ix, "grajek") == [MUZYKA]
+        (sk.root / w.PLIK_KLUCZY).unlink()
+        ix.odswiez()
+        assert _wyniki(ix, "grajek") == []
+        a.wywolania.clear()
+        assert ix.odswiez_wektory(a)["nowe"] == 0 and a.wywolania == []
+        assert [tuple(r) for r in ix.db.execute("SELECT * FROM wektory ORDER BY sciezka")] == wektory
+    finally:
+        ix.zamknij()
+
+
+def test_klucze_notatki_spoza_skarbca_pominiete_i_sprzatniete(skarbiec):
+    """Wpis kluczy ścieżki, której nie ma w skarbcu (notatka usunięta, przeniesiona, literówka): indeks go pomija,
+    status go nie liczy, a najbliższy zapis kluczy usuwa go z pliku. Notatka, która przybywa, dostaje swój wpis."""
+    sk = skarbiec
+    _muzyka(sk)
+    (sk.root / w.PLIK_KLUCZY).write_text(json.dumps({MUZYKA: {"pytania": ["czemu nutki nie grają"], "slowa": []},
+                                                    "podmioty/nie ma takiej": {"pytania": ["zebra pasiasta"], "slowa": ["zebra"]}},
+                                                   ensure_ascii=False), encoding="utf-8")
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        assert _wyniki(ix, "zebra") == [] and _wyniki(ix, "nutki") == [MUZYKA]
+        assert w.status(sk, ix)["klucze"]["z_kluczami"] == 1
+        w.zapisz_klucze(sk, {MUZYKA: {"pytania": ["gdzie leci muzyka"], "slowa": ["grajek"]}})
+        assert list(json.loads((sk.root / w.PLIK_KLUCZY).read_text(encoding="utf-8"))) == [MUZYKA]
+    finally:
+        ix.zamknij()
+
+
+def test_zepsuty_plik_kluczy_nie_psuje_szukania(skarbiec, capsys):
+    """Zepsuty plik kluczy (urwany JSON, lista zamiast słownika): ostrzeżenie zamiast wyjątku, szukanie po treści działa
+    (także po pełnej przebudowie), kluczy w indeksie nie ma, a najbliższy zapis kluczy pisze plik od nowa."""
+    sk = skarbiec
+    _muzyka(sk)
+    ix = w.Indeks(sk)
+    try:
+        w.zapisz_klucze(sk, {MUZYKA: {"pytania": ["czemu nutki nie grają"], "slowa": ["odtwarzacz"]}})
+        ix.odswiez()
+        assert _wyniki(ix, "odtwarzacz") == [MUZYKA]
+        for zepsuty in ('{"podmioty/serwer muzyki navidrome": {"pytania": ["urwa', "[1, 2]"):
+            (sk.root / w.PLIK_KLUCZY).write_text(zepsuty, encoding="utf-8")
+            for pelny in (False, True):
+                ix.odswiez(pelny=pelny)
+                assert _wyniki(ix, "navidrome flac")[0] == MUZYKA and _wyniki(ix, "odtwarzacz") == []
+            assert "plik kluczy" in capsys.readouterr().err and w.czytaj_klucze(sk) == {}
+        w.zapisz_klucze(sk, {MUZYKA: {"pytania": ["gdzie leci muzyka"], "slowa": ["grajek"]}})
+        ix.odswiez()
+        assert _wyniki(ix, "grajek") == [MUZYKA]
+    finally:
+        ix.zamknij()
+
+
+def test_zapis_kluczy_w_limitach_bez_sekretow_posortowany(skarbiec):
+    """Plik kluczy: wpis w limitach (6 pytań po 200 znaków, 10 słów albo fraz po 60, bez powtórzeń bez względu na
+    wielkość liter, odstępy i ogonki, tylko teksty), posortowany po ścieżce, UTF-8 bez sekwencji \\u; wpis z sekretem
+    odrzucony, a dotychczasowy wpis tej notatki zostaje."""
+    sk = skarbiec
+    _muzyka(sk)
+    notatka(sk, "pojecia/audyt strony", "Audyt strony", "Audyt to Lighthouse.", typ="pojecie")
+    audyt = {"pytania": ["kto sprawdza strony"], "slowa": ["kontrola"]}
+    assert w.zapisz_klucze(sk, {
+        "pojecia/audyt strony": audyt,
+        MUZYKA: {"pytania": ["czemu nutki nie idą", "Czemu  nutki nie IDA", *(f"pytanie {i}: " + "x" * 300 for i in range(7))],
+                 "slowa": ["nutki", "Nutki", 7, "y" * 100, *(f"slowo{i}" for i in range(12))]}}) == []
+    tekst = (sk.root / w.PLIK_KLUCZY).read_text(encoding="utf-8")
+    dane = json.loads(tekst)
+    assert list(dane) == [MUZYKA, "pojecia/audyt strony"] and "czemu nutki nie idą" in tekst
+    pytania, slowa = dane[MUZYKA]["pytania"], dane[MUZYKA]["slowa"]
+    assert pytania[0] == "czemu nutki nie idą" and len(pytania) == 6 and len(pytania[1]) == 200
+    assert slowa[:3] == ["nutki", "y" * 60, "slowo0"] and len(slowa) == 10
+    tajne = {"pytania": ["jaki jest klucz sk-ant-api03-" + "A" * 30], "slowa": ["klucz"]}
+    assert w.zapisz_klucze(sk, {"pojecia/audyt strony": tajne}) == ["pojecia/audyt strony"]
+    tekst = (sk.root / w.PLIK_KLUCZY).read_text(encoding="utf-8")
+    assert "sk-ant" not in tekst and json.loads(tekst)["pojecia/audyt strony"] == audyt
+
+
+def test_stary_indeks_bez_kolumny_kluczy_przebudowuje_sie_raz(skarbiec, monkeypatch):
+    """Indeks sprzed kluczy (wersja 4, FTS bez kolumny `klucze`): szukanie działa jeszcze przed odświeżeniem, pierwsze
+    odświeżenie raz buduje tabelę od nowa (klucze w rankingu), a kolejny proces już niczego nie przebudowuje."""
+    sk = skarbiec
+    _muzyka(sk)
+    w.zapisz_klucze(sk, {MUZYKA: {"pytania": ["czemu nutki nie grają"], "slowa": ["odtwarzacz"]}})
+    ix = w.Indeks(sk)
+    ix.odswiez()
+    ix.zamknij()
+    db = sqlite3.connect(sk.stan / "wiedza.db")
+    db.executescript("""
+        CREATE TABLE stare AS SELECT sciezka, tytul, streszczenie, tresc, tagi FROM fts;
+        DROP TABLE fts;
+        CREATE VIRTUAL TABLE fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi,
+            tokenize='unicode61 remove_diacritics 2');
+        INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi) SELECT * FROM stare;
+        DROP TABLE stare;
+        DROP TABLE klucze;
+        DELETE FROM meta WHERE klucz = 'klucze';
+        UPDATE meta SET wartosc = '4' WHERE klucz = 'wersja';
+    """)
+    db.close()
+    ix = w.Indeks(sk)
+    try:
+        assert _wyniki(ix, "navidrome")[:1] == [MUZYKA] and _wyniki(ix, "odtwarzacz") == []
+        ix.odswiez()
+        assert _wyniki(ix, "odtwarzacz") == [MUZYKA]
+        assert ix.db.execute("SELECT wartosc FROM meta WHERE klucz = 'wersja'").fetchone()[0] == w.WERSJA_INDEKSU
+    finally:
+        ix.zamknij()
+    monkeypatch.setattr(sk, "wczytaj", lambda rel: pytest.fail(f"druga przebudowa: wczytaj({rel})"))
+    ix = w.Indeks(sk)
+    try:
+        assert ix.odswiez()["zmienione"] == 0 and _wyniki(ix, "odtwarzacz") == [MUZYKA]
+    finally:
+        ix.zamknij()
+
+
+def _skarbiec_kluczy(tmp_path, monkeypatch, model):
+    """Skarbiec bez zasiewu z notatkami pojęć (`tytuly`) i notatkami, których nadrabianie kluczy nie bierze (hub, brief,
+    źródło, szkic, archiwum); model nadrabiania = atrapa (zamiast model_profilu z kompilacja.py)."""
+    sk = w.Skarbiec(tmp_path / "knowledge", tmp_path / "state")
+    sk.root.mkdir(parents=True)
+    for rel in ("pojecia/_hub-pojecia", "briefy/B-2026-09-30", "zrodla/pliki/surowy plik", "skrzynka/szkic", "archiwum/pojecia/stare"):
+        notatka(sk, rel, rel.rsplit("/", 1)[-1], "Poza kluczami.")
+    monkeypatch.setattr(w, "_modul_kompilacji", lambda: types.SimpleNamespace(SYSTEM_KLUCZE="SYSTEM KLUCZY",
+                                                                             model_profilu=lambda _profil: model))
+    return sk, ["--skarbiec", str(sk.root), "--stan", str(sk.stan), "klucze"]
+
+
+def test_nadrabianie_kluczy_brakujace_limit_i_blad_jednej_notatki(tmp_path, monkeypatch, capsys):
+    """`wiedza.py klucze`: tylko notatki wyszukiwalne bez kluczy (bez hubów, briefów, źródeł, szkiców, archiwum i notatek,
+    które klucze już mają); model dostaje tytuł, folder i początek treści (KLUCZE_TRESC znaków). `--limit` ogranicza
+    przebieg, błąd jednej notatki nie zatrzymuje reszty (kod 1), kolejny przebieg robi tylko brakujące, a status liczy
+    notatki z kluczami."""
+    prompty = []
+
+    def model(system, user):
+        assert system == "SYSTEM KLUCZY"
+        prompty.append(user)
+        tytul = user.split("\n", 1)[0].removeprefix("Tytuł: ")
+        if tytul == "Gamma":
+            raise TimeoutError("model nie odpowiada")
+        return "```json\n" + json.dumps({"pytania": [f"gdzie jest {tytul.lower()}"], "slowa": [f"{tytul.lower()}x"]}) + "\n```"
+    sk, argv = _skarbiec_kluczy(tmp_path, monkeypatch, model)
+    for tytul in ("Alfa", "Beta", "Gamma"):
+        notatka(sk, f"pojecia/{tytul.lower()}", tytul, f"{tytul}: pojęcie do testu kluczy.", typ="pojecie")
+    notatka(sk, "pojecia/delta", "Delta", "Delta: " + "długa treść notatki o pojęciu. " * 120, typ="pojecie")
+    w.zapisz_klucze(sk, {"pojecia/alfa": {"pytania": ["co z alfą"], "slowa": []}})
+    tytuly = lambda: sorted(p.split("\n", 1)[0].removeprefix("Tytuł: ") for p in prompty)      # noqa: E731
+
+    assert w.main(argv + ["--limit", "2", "--watki", "2"]) == 0
+    assert tytuly() == ["Beta", "Delta"]
+    delta = next(p for p in prompty if p.startswith("Tytuł: Delta\n"))
+    assert delta.startswith("Tytuł: Delta\nFolder: pojecia\n\n# Delta\n") and len(delta.split("\n\n", 1)[1]) == w.KLUCZE_TRESC
+    assert w.czytaj_klucze(sk)["pojecia/beta"] == {"pytania": ["gdzie jest beta"], "slowa": ["betax"]}
+    assert sorted(w.czytaj_klucze(sk)) == ["pojecia/alfa", "pojecia/beta", "pojecia/delta"]
+
+    notatka(sk, "pojecia/epsilon", "Epsilon", "Epsilon: nowe pojęcie.", typ="pojecie")
+    prompty.clear()
+    capsys.readouterr()
+    assert w.main(argv + ["--watki", "2"]) == 1
+    out = capsys.readouterr().out
+    assert tytuly() == ["Epsilon", "Gamma"] and "✗ pojecia/gamma: TimeoutError: model nie odpowiada" in out
+    assert "pojecia/epsilon" in w.czytaj_klucze(sk) and "bez kluczy zostało 1 notatek" in out
+
+    prompty.clear()
+    assert w.main(argv) == 1 and tytuly() == ["Gamma"]
+    capsys.readouterr()
+    assert w.main(["--skarbiec", str(sk.root), "--stan", str(sk.stan), "status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["klucze"] == {"notatek": 5, "z_kluczami": 4}
+
+
+def test_nadrabianie_kluczy_przerwane_nie_traci_zrobionych(tmp_path, monkeypatch):
+    """Przerwanie nadrabiania (Ctrl+C przy trzeciej notatce): klucze dwóch zrobionych wcześniej są w pliku, a następny
+    przebieg pyta model tylko o resztę."""
+    prompty, przerwij = [], ["A3"]
+
+    def model(system, user):
+        tytul = user.split("\n", 1)[0].removeprefix("Tytuł: ")
+        prompty.append(tytul)
+        if tytul in przerwij:
+            raise KeyboardInterrupt
+        return json.dumps({"pytania": [f"co z {tytul}"], "slowa": []})
+    sk, argv = _skarbiec_kluczy(tmp_path, monkeypatch, model)
+    for i in (1, 2, 3):
+        notatka(sk, f"pojecia/a{i}", f"A{i}", f"Pojęcie A{i}.", typ="pojecie")
+    with pytest.raises(KeyboardInterrupt):
+        w.main(argv + ["--watki", "1"])
+    assert sorted(w.czytaj_klucze(sk)) == ["pojecia/a1", "pojecia/a2"]
+    prompty.clear()
+    przerwij.clear()
+    assert w.main(argv) == 0 and prompty == ["A3"] and len(w.czytaj_klucze(sk)) == 3

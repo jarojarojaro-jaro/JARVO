@@ -10,16 +10,18 @@ Skarbiec to katalog zwykłych plików Markdown (projekt: docs/WIEDZA.md). Ten sk
               przepisane; streszczenie: blok „najważniejsze” huba; pamiec: lustro pamięci Hermesa po treści plików
   indeksuj    indeks FTS5 (state/wiedza.db), INDEX.md i listy w hubach z plików (0 tokenów, deterministycznie), wektory
               nowych i zmienionych notatek (gdy działa usługa wiedza/wektory.py)
-  szukaj      wyszukiwanie po polsku (ogonki bez znaczenia, aliasy notatek): wektory (albo hybryda z BM25, --silnik),
-              a bez usługi wektorów same słowa (BM25); wynik: ścieżka · streszczenie
+  szukaj      wyszukiwanie po polsku (ogonki bez znaczenia, aliasy i klucze notatek): wektory (albo hybryda z BM25,
+              --silnik), a bez usługi wektorów same słowa (BM25); wynik: ścieżka · streszczenie
   czytaj      cała notatka
   zapisz      szkic do skrzynka/ (agent nie pisze notatek sam: zasada 9 schematu); typ blad z --sygnatura
   orzeczenie  jedna datowana linia w orzeczenia/<kogo>.md (tylko od człowieka)
   lint        raport LINT.md (martwe linki, sieroty, brak źródła, sekrety, duplikaty, przeterminowane…)
   graf        węzły i linki jako JSON (zakładka „Wiedza”)
   cofnij      cofa ostatni punkt zapisu git
-  status      liczby (także wektory i stan usługi)
+  status      liczby (także wektory, stan usługi i notatki z kluczami)
   ocena       trafność przypomnień na zestawie pytań (hit@5, MRR, ms) dla silnika hybryda | wektory | slowa
+  klucze      klucze notatek, które ich nie mają (.klucze.json: pytania, którymi właściciel mógłby zapytać, i słowa spoza
+              notatki): model zadania jarvo_wiedza jak w kompilacji, więc Pythonem z Hermesem (`jarvo wiedza klucze`)
 
 Używane przez wtyczkę jarvo-wiedza (import), rutyny (CLI), `jarvo wiedza` (jarvo/wiedza_cli.py), testy
 (tests/test_wiedza.py). Domyślne ścieżki: JARVO_KNOWLEDGE_DIR, a bez niej <dane>/jarvo/knowledge, gdzie <dane> to
@@ -42,6 +44,7 @@ from __future__ import annotations
 import argparse
 import array
 import base64
+import concurrent.futures
 import contextlib
 import datetime as dt
 import hashlib
@@ -252,7 +255,22 @@ SILNIK = "hybryda"
 MAX_ALIASOW = 8                   # aliasów jednej notatki (frontmatter `aliasy:`)
 MAX_DOPISKOW_ALIASOW = 5          # tytułów dopisanych do jednego zapytania
 MAX_NOTATEK_ALIASU = 2            # alias wpisany w więcej notatek to słowo ogólne („JARO”, „właściciel”), nie nazwa notatki
-WERSJA_INDEKSU = "4"              # 3: sekcje i streszczenia hubów, 4: sekcja z samą tabelą; inna wersja = jedno pełne odświeżenie
+# klucze notatek (docs/WIEDZA.md §7): pytania, którymi właściciel mógłby o notatkę zapytać swoim językiem, i słowa, których
+# w niej nie ma; pisze je model (kompilacja, `wiedza.py klucze`), a indeks słów liczy je w BM25 (kolumna `klucze` notatki
+# i jej sekcji). Plik z kropką w korzeniu skarbca: przegląd notatek go pomija, kopia i git skarbca go biorą
+PLIK_KLUCZY = ".klucze.json"
+MAX_PYTAN_KLUCZY, MAX_ZNAKOW_PYTANIA = 6, 200
+MAX_SLOW_KLUCZY, MAX_ZNAKOW_SLOWA = 10, 60      # słowo albo krótka fraza
+# waga kolumny `klucze` w bm25 (Indeks._bm25; tytuł 3, streszczenie 2, treść 1, tagi 1,5): start od wagi treści, bo pomiar
+# 14.12 (żywy skarbiec, 955 notatek, 143 pytania; pytania modelu w treści, słowa w tagach) dał w pierwszej piątce 72 → 91
+WAGA_KLUCZY = 1.0
+BEZ_KLUCZY = (*POZA_WYSZUKIWANIEM, "briefy/")   # i huby: tych notatek nadrabianie nie bierze, a status nie liczy
+KLUCZE_TRESC = 1800               # znaków początku treści notatki w pytaniu o klucze (nadrabianie)
+KLUCZE_WATKI = 3                  # wywołań modelu naraz przy nadrabianiu (jak ROWNOLEGLE kompilacji)
+KLUCZE_PACZKA = 20                # notatek na jeden zapis pliku kluczy przy nadrabianiu (przerwanie traci najwyżej porcję)
+KLUCZE_CZEKAJ_S = 60.0            # nadrabianie czeka tyle na blokadę skarbca przy zapisie porcji (kompilacja trwa minuty)
+WERSJA_INDEKSU = "5"              # 3: sekcje i streszczenia hubów, 4: sekcja z samą tabelą, 5: kolumna `klucze`; inna wersja
+                                  # = jedno pełne odświeżenie (tabela FTS od nowa)
 INDEKS_SWIEZY_S = 20.0            # przypomnienie przed turą bez przeglądu plików, gdy dowolny proces odświeżył indeks tyle
                                   # sekund temu (Indeks.odswiez_przed_tura): przegląd to ok. 100 ms przy 2 000 notatek,
                                   # a notatka zmieniona w tym czasie wraca w przypomnieniu najpóźniej po INDEKS_SWIEZY_S
@@ -322,6 +340,15 @@ def zamien_plik(zrodlo: str | Path, cel: str | Path) -> None:
             if getattr(e, "winerror", None) not in ZAJETY_PLIK or proba == PROBY_ZAMIANY - 1:
                 raise
             time.sleep(0.05 * (proba + 1))
+
+
+def zapisz_atomowo(p: Path, tekst: str) -> None:
+    """Plik skarbca (notatka, plik kluczy) przez plik tymczasowy i zamianę: czytający nigdy nie widzi połowy pliku."""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    # własny plik tymczasowy na proces i wątek: dwa zapisy tego samego pliku naraz nie zderzają się na `.tmp`
+    tmp = p.with_name(f"{p.name}.{os.getpid()}-{threading.get_ident()}.tmp")
+    tmp.write_text(tekst, encoding="utf-8", newline="\n")      # LF także na Windows (Obsidian, git, sumy)
+    zamien_plik(tmp, p)
 
 
 def pid_zyje(pid: int) -> bool:
@@ -1007,11 +1034,7 @@ class Skarbiec:
     # ---- pisanie
     def zapisz_plik(self, rel: str, text: str) -> Path:
         p = self.plik(rel)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        # własny plik tymczasowy na proces i wątek: dwa zapisy tej samej notatki naraz nie zderzają się na `.tmp`
-        tmp = p.with_name(f"{p.name}.{os.getpid()}-{threading.get_ident()}.tmp")
-        tmp.write_text(text, encoding="utf-8", newline="\n")      # LF także na Windows (Obsidian, git, sumy)
-        zamien_plik(tmp, p)
+        zapisz_atomowo(p, text)
         return p
 
     def dopisz_log(self, rodzaj: str, tresc: str) -> None:
@@ -1077,22 +1100,200 @@ class Skarbiec:
         return f"cofnięto punkt zapisu: {ostatni}"
 
 
+# ------------------------------------------------------------------------------------------------ klucze notatek
+
+def klucze_wpisu(pytania, slowa) -> dict | None:
+    """Klucze jednej notatki w limitach pliku kluczy: {"pytania", "slowa"} z samych tekstów, odstępy scalone, bez
+    powtórzeń (wielkość liter i ogonki bez znaczenia), do MAX_PYTAN_KLUCZY pytań po MAX_ZNAKOW_PYTANIA znaków
+    i MAX_SLOW_KLUCZY słów albo krótkich fraz po MAX_ZNAKOW_SLOWA; None = nic nie zostało."""
+    def lista(x, ile: int, znakow: int) -> list[str]:
+        out: dict[str, str] = {}
+        for e in x if isinstance(x, list) else []:
+            t = " ".join(e.split())[:znakow].strip() if isinstance(e, str) else ""
+            if t:
+                out.setdefault(bez_ogonkow(t).lower(), t)
+        return list(out.values())[:ile]
+    p, s = lista(pytania, MAX_PYTAN_KLUCZY, MAX_ZNAKOW_PYTANIA), lista(slowa, MAX_SLOW_KLUCZY, MAX_ZNAKOW_SLOWA)
+    return {"pytania": p, "slowa": s} if p or s else None
+
+
+def scal_klucze(nowe: dict | None, stare: dict | None) -> dict | None:
+    """Klucze notatki zmienionej przez kompilację: nowe na początku, potem dotychczasowe, bez powtórzeń, w limitach."""
+    n, s = nowe or {}, stare or {}
+    return klucze_wpisu([*n.get("pytania", []), *s.get("pytania", [])], [*n.get("slowa", []), *s.get("slowa", [])])
+
+
+def tekst_kluczy(wpis: dict) -> str:
+    """Tekst kolumny `klucze` indeksu słów: pytania, potem słowa, każde w osobnej linii."""
+    return "\n".join([*wpis["pytania"], *wpis["slowa"]])
+
+
+def _odcisk_kluczy(tekst: str) -> str:
+    return hashlib.sha256(tekst.encode("utf-8")).hexdigest()[:16]
+
+
+def notatka_do_kluczy(rel: str) -> bool:
+    """Notatka, której klucze nadrabia `wiedza.py klucze` i którą liczy status: wyszukiwalna, bez briefów i hubów."""
+    return not rel.startswith(BEZ_KLUCZY) and not rel.rsplit("/", 1)[-1].startswith("_hub-")
+
+
+def czytaj_klucze(sk: "Skarbiec") -> dict[str, dict]:
+    """Klucze notatek z pliku kluczy (<skarbiec>/.klucze.json): ścieżka notatki bez `.md` → {"pytania", "slowa"}
+    (klucze_wpisu). Brak pliku = pusto; plik zepsuty (nie JSON, nie słownik, błąd odczytu) = pusto i ostrzeżenie na
+    stderr, bez wyjątku: szukanie idzie wtedy bez kluczy, a najbliższy zapis kluczy pisze plik od nowa."""
+    p = sk.root / PLIK_KLUCZY
+    try:
+        dane = json.loads(p.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        print(f"wiedza: plik kluczy {p} nieczytelny ({type(e).__name__}: {e}); szukanie bez kluczy", file=sys.stderr)
+        return {}
+    if not isinstance(dane, dict):
+        print(f"wiedza: plik kluczy {p} nie jest słownikiem notatek; szukanie bez kluczy", file=sys.stderr)
+        return {}
+    out = {}
+    for rel, v in dane.items():
+        wpis = klucze_wpisu(v.get("pytania"), v.get("slowa")) if isinstance(v, dict) else None
+        if wpis:
+            out[rel] = wpis
+    return out
+
+
+def zapisz_klucze(sk: "Skarbiec", zmiany: dict[str, dict | None]) -> list[str]:
+    """Wpisy pliku kluczy (ścieżka notatki → klucze albo None = bez wpisu), zawsze pod blokadą jednego piszącego (Blokadę
+    trzyma wołający: kompilacja, nadrabianie). Wpis w limitach (klucze_wpisu); wpis z sekretem odrzucony (dotychczasowy
+    zostaje); wpisy notatek, których nie ma w skarbcu, znikają. Plik posortowany po ścieżce, UTF-8, zapis atomowy.
+    Zwraca ścieżki, których wpis odrzucił sekret."""
+    dane = czytaj_klucze(sk)
+    odrzucone = []
+    for rel, v in zmiany.items():
+        wpis = klucze_wpisu(v.get("pytania"), v.get("slowa")) if v else None
+        if wpis is None:
+            dane.pop(rel, None)
+        elif zawiera_sekret(tekst_kluczy(wpis)):
+            odrzucone.append(rel)
+        else:
+            dane[rel] = wpis
+    istniejace = set(sk.pliki())
+    tekst = json.dumps({rel: dane[rel] for rel in sorted(dane) if rel in istniejace}, ensure_ascii=False, indent=1)
+    zapisz_atomowo(sk.root / PLIK_KLUCZY, tekst + "\n")
+    return odrzucone
+
+
+def klucze_z_odpowiedzi(tekst: str) -> dict | None:
+    """Klucze z odpowiedzi modelu `{"pytania": [...], "slowa": [...]}` (także w bloku kodu albo z tekstem wokół),
+    w limitach (klucze_wpisu); None = brak JSON-u z kluczami."""
+    t = tekst or ""
+    try:
+        d = json.loads(t[t.find("{"):t.rfind("}") + 1])
+    except ValueError:
+        return None
+    return klucze_wpisu(d.get("pytania"), d.get("slowa")) if isinstance(d, dict) else None
+
+
+def nadrob_klucze(sk: "Skarbiec", model, system: str, limit: int = 0, watki: int = KLUCZE_WATKI, wypisz=print) -> dict:
+    """`wiedza.py klucze`: klucze notatek wyszukiwalnych (notatka_do_kluczy) bez wpisu w pliku kluczy, `limit` > 0 =
+    najwyżej tyle. Model (`model(system, user)` jak w kompilacji, `watki` notatek naraz) dostaje tytuł, folder i początek
+    treści (KLUCZE_TRESC znaków). Wynik idzie do pliku porcjami po KLUCZE_PACZKA pod blokadą jednego piszącego (czeka na
+    nią do KLUCZE_CZEKAJ_S, np. gdy trwa kompilacja; zajęta = porcja czeka na następny zapis) i zaraz do indeksu, więc
+    przerwanie nie traci zrobionych, a drugi przebieg robi tylko brakujące. Błąd jednej notatki (wywołanie modelu,
+    odpowiedź bez kluczy po dwóch próbach) nie zatrzymuje reszty. Wypisuje postęp i podsumowanie, zwraca liczby."""
+    gotowe = czytaj_klucze(sk)
+    brak = [rel for rel in sk.pliki() if notatka_do_kluczy(rel) and rel not in gotowe]
+    kolejka = brak[:limit] if limit > 0 else brak
+    wynik = {"notatek": len(kolejka), "zapisane": 0, "bledy": [], "odrzucone": [], "niezapisane": 0, "brakuje": len(brak)}
+    czeka: dict[str, dict] = {}
+    start = time.monotonic()
+
+    def zapisz() -> None:
+        if not czeka:
+            return
+        blok = Blokada(sk.stan, czekaj_s=KLUCZE_CZEKAJ_S)
+        if not blok.wez():
+            wypisz(f"  … {blok.powod}: {len(czeka)} notatek z kluczami czeka na następny zapis")
+            return
+        try:
+            odrzucone = zapisz_klucze(sk, czeka)
+        finally:
+            blok.zwolnij()
+        wynik["odrzucone"] += odrzucone
+        wynik["zapisane"] += len(czeka) - len(odrzucone)
+        for rel in odrzucone:
+            wypisz(f"  ✗ {rel}: klucze z sekretem, odrzucone")
+        czeka.clear()
+        ix.odswiez()                     # klucze od razu w indeksie słów, a nie w pierwszej turze po nadrabianiu
+
+    def jedna(rel: str) -> tuple[dict | None, str]:
+        """(klucze, opis błędu) jednej notatki, w wątku puli; błąd zostaje przy tej notatce."""
+        try:
+            n = sk.wczytaj(rel)
+            user = f"Tytuł: {n.tytul}\nFolder: {n.folder or '-'}\n\n{n.tresc[:KLUCZE_TRESC]}"
+            for proba in range(2):
+                wpis = klucze_z_odpowiedzi(model(system, user if not proba else user + "\n\nOdpowiedz wyłącznie poprawnym JSON."))
+                if wpis:
+                    return wpis, ""
+            return None, "odpowiedź modelu bez kluczy (JSON z polami pytania i slowa)"
+        except Exception as e:           # noqa: BLE001 - błąd jednej notatki (model, odczyt) nie zatrzymuje reszty
+            return None, f"{type(e).__name__}: {str(e)[:160]}"
+
+    wypisz(f"klucze: {len(kolejka)} notatek do zrobienia (bez kluczy: {len(brak)}, z kluczami: {len(gotowe)})")
+    ix = Indeks(sk)
+    pula = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, watki))
+    try:
+        for i, (rel, (wpis, blad)) in enumerate(zip(kolejka, pula.map(jedna, kolejka)), 1):
+            if wpis:
+                czeka[rel] = wpis
+            else:
+                wynik["bledy"].append(rel)
+                wypisz(f"  ✗ {rel}: {blad}")
+            if len(czeka) >= KLUCZE_PACZKA or i == len(kolejka):
+                zapisz()
+                wypisz(f"klucze: {i}/{len(kolejka)} · zapisane: {wynik['zapisane']} · błędy: {len(wynik['bledy'])} · "
+                       f"{time.monotonic() - start:.0f} s")
+    finally:
+        pula.shutdown(wait=False, cancel_futures=True)    # przerwanie (Ctrl+C) nie czeka na resztę kolejki
+        zapisz()                                          # porcja, która czekała (także po przerwaniu)
+        ix.zamknij()
+    wynik["niezapisane"] = len(czeka)
+    wynik["brakuje"] -= wynik["zapisane"]
+    wypisz(("✗" if wynik["bledy"] or czeka else "✓") + f" klucze: zapisane {wynik['zapisane']} · błędy {len(wynik['bledy'])}"
+           + (f" · odrzucone (sekret) {len(wynik['odrzucone'])}" if wynik["odrzucone"] else "")
+           + (f" · niezapisane (skarbiec zajęty) {len(czeka)}" if czeka else "")
+           + f" · bez kluczy zostało {wynik['brakuje']} notatek")
+    return wynik
+
+
+def stan_kluczy(ix: "Indeks") -> dict:
+    """Notatki wyszukiwalne (notatka_do_kluczy) i ile z nich ma klucze w indeksie (po odswiez: zgodnie z plikiem)."""
+    z_kluczami = {r[0] for r in ix.db.execute("SELECT sciezka FROM klucze")}
+    notatki = [r[0] for r in ix.db.execute("SELECT sciezka FROM pliki") if notatka_do_kluczy(r[0])]
+    return {"notatek": len(notatki), "z_kluczami": sum(s in z_kluczami for s in notatki)}
+
+
 # ------------------------------------------------------------------------------------------------ indeks FTS5
+
+# tabela FTS5 indeksu słów: kolumny w kolejności wag bm25 (Indeks._bm25); inna kolumna = nowa WERSJA_INDEKSU (pełne
+# odświeżenie tworzy tabelę od nowa, bo FTS5 nie dodaje kolumn)
+TABELA_FTS = ("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze, "
+              "tokenize='unicode61 remove_diacritics 2')")
+
 
 class Indeks:
     """SQLite poza skarbcem (state/wiedza.db): FTS5 z `remove_diacritics 2` (ogonki bez znaczenia), linki, metadane,
-    aliasy notatek (frontmatter `aliasy:`) i wektory notatek (`wektory`: ścieżka, hash tekstu, id modelu, float32)."""
+    aliasy notatek (frontmatter `aliasy:`), wektory notatek (`wektory`: ścieżka, hash tekstu, id modelu, float32)
+    i klucze notatek (kolumna FTS `klucze`, odcisk kluczy każdej notatki w tabeli `klucze`)."""
 
     def __init__(self, sk: Skarbiec):
         self.sk = sk
         sk.stan.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(sk.stan / "wiedza.db"), timeout=10)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript("""
+        self.db.executescript(f"""
             CREATE TABLE IF NOT EXISTS pliki(sciezka TEXT PRIMARY KEY, mtime REAL, rozmiar INTEGER, tytul TEXT, streszczenie TEXT,
                 typ TEXT, status TEXT, agent TEXT, folder TEXT, zmieniono TEXT, wazne_do TEXT, hub INTEGER, slowa INTEGER);
-            CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi,
-                tokenize='unicode61 remove_diacritics 2');
+            {TABELA_FTS};
+            CREATE TABLE IF NOT EXISTS klucze(sciezka TEXT PRIMARY KEY, odcisk TEXT);
             CREATE TABLE IF NOT EXISTS linki(z TEXT, do_ TEXT, etykieta TEXT, auto INTEGER, rozwiazany INTEGER);
             CREATE INDEX IF NOT EXISTS linki_do ON linki(do_);
             CREATE TABLE IF NOT EXISTS meta(klucz TEXT PRIMARY KEY, wartosc TEXT);
@@ -1111,6 +1312,7 @@ class Indeks:
         self._przebuduj = wersja is None or wersja[0] != WERSJA_INDEKSU      # indeks sprzed aliasów: raz od nowa
         self.silnik = "slowa"                   # silnik ostatniego szukaj(): hybryda | wektory | slowa (dziennik przypomnień)
         self._rozszerzone: dict[tuple, str] = {}    # (pytanie, zakres) → wynik rozszerz(); czyści go odswiez()
+        self._klucze: tuple[str, dict[str, str]] = ("", {})   # (podpis pliku kluczy, ścieżka → tekst kluczy)
 
     def zamknij(self) -> None:
         self.db.close()
@@ -1119,19 +1321,26 @@ class Indeks:
         """Indeks przyrostowy po mtime i rozmiarze. Linki przeliczane w całości, ale tylko gdy coś się zmieniło
         (notatka, lista plików specjalnych) albo przy `pelny`; bez zmian odświeżenie to sam przegląd katalogów. Czas
         końca stoi w meta (`odswiezono`: przypomnienia wszystkich procesów pomijają po nim przegląd, odswiez_przed_tura).
-        Wektorów nie liczy (to robi odswiez_wektory przy indeksuj, kompilacji i zasiewie, poza turą rozmowy)."""
+        Wektorów nie liczy (to robi odswiez_wektory przy indeksuj, kompilacji i zasiewie, poza turą rozmowy).
+        Klucze notatek (plik kluczy, czytaj_klucze) stoją w kolumnie `klucze` wierszy notatki i jej sekcji: nowa
+        i zmieniona notatka dostaje je przy wstawieniu, a zmieniony sam plik kluczy (podpis: mtime i rozmiar, w meta)
+        zmienia tylko wiersze notatek, których klucze są inne (_odswiez_klucze), bez czytania notatek i bez wektorów."""
         pelny = pelny or self._przebuduj
         stan_plikow = self.sk.pliki_ze_stanem()
         pliki = list(stan_plikow)
         zbior = set(pliki)
         specjalne = ",".join(sorted(n for n in PLIKI_SPECJALNE if (self.sk.root / n).is_file()))
         stare = {r["sciezka"]: (r["mtime"], r["rozmiar"]) for r in self.db.execute("SELECT sciezka, mtime, rozmiar FROM pliki")}
+        podpis = self._podpis_kluczy()
+        podpis_indeksu = self.db.execute("SELECT wartosc FROM meta WHERE klucz = 'klucze'").fetchone()
         nowe = zmienione = 0
         notatki: dict[str, Notatka] = {}
         with self.db:
-            if pelny:                                    # DELETE po kolumnie UNINDEXED skanuje całe FTS: przy przebudowie raz
-                self.db.execute("DELETE FROM fts")
-                self.db.execute("DELETE FROM aliasy")
+            if pelny:          # przebudowa: tabela FTS od nowa ze schematem tej wersji (TABELA_FTS); zmiana danych przed
+                self.db.execute("DELETE FROM aliasy")    # DROP otwiera transakcję (sqlite3), więc nowa tabela wchodzi
+                self.db.execute("DELETE FROM klucze")    # razem z całą przebudową, a inne procesy do końca widzą starą
+                self.db.execute("DROP TABLE IF EXISTS fts")
+                self.db.execute(TABELA_FTS)
             for rel in list(pliki):
                 if not pelny and rel in stare and stare[rel] == stan_plikow[rel]:
                     continue
@@ -1151,9 +1360,13 @@ class Indeks:
                     self._usun_sekcje(rel)
                 elif pelny:
                     self.db.execute("DELETE FROM sekcje WHERE rodzic = ?", (rel,))
-                self._dodaj_sekcje(n)
-                self.db.execute("INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi) VALUES (?,?,?,?,?)",
-                                (rel, n.tytul, n.streszczenie, LISTA_RE.sub("", n.tresc), " ".join(n.fm.get("tagi") or []) if isinstance(n.fm.get("tagi"), list) else str(n.fm.get("tagi") or "")))
+                klucze = self._teksty_kluczy(podpis).get(rel, "")
+                self._dodaj_sekcje(n, klucze)
+                tagi = n.fm.get("tagi")
+                self.db.execute("INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi, klucze) VALUES (?,?,?,?,?,?)",
+                                (rel, n.tytul, n.streszczenie, LISTA_RE.sub("", n.tresc),
+                                 " ".join(tagi) if isinstance(tagi, list) else str(tagi or ""), klucze))
+                self._zapisz_odcisk(rel, klucze)
                 self.db.execute("INSERT OR REPLACE INTO pliki VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                 (rel, n.mtime, n.rozmiar, n.tytul, n.streszczenie, n.typ, str(n.fm.get("status") or ""),
                                  str(n.fm.get("agent") or ""), n.folder, str(n.fm.get("zmieniono") or ""),
@@ -1168,10 +1381,15 @@ class Indeks:
                 self.db.execute("DELETE FROM pliki WHERE sciezka = ?", (s,))
                 self.db.execute("DELETE FROM aliasy WHERE sciezka = ?", (s,))
                 self.db.execute("DELETE FROM wektory WHERE sciezka = ?", (s,))
+                self.db.execute("DELETE FROM klucze WHERE sciezka = ?", (s,))
 
             usuniete = [s for s in stare if s not in zbior]
             for s in usuniete:
                 usun_rekordy(s)
+            if pelny or podpis_indeksu is None or podpis_indeksu[0] != podpis:
+                if not pelny:                            # przy przebudowie klucze weszły z wierszami
+                    self._odswiez_klucze(pliki, self._teksty_kluczy(podpis))
+                self.db.execute("INSERT OR REPLACE INTO meta VALUES ('klucze', ?)", (podpis,))
             # linki: całość od nowa (potrzebne do lintu, grafu i rozszerzania wyników), gdy cokolwiek się zmieniło
             stan_linkow = self.db.execute("SELECT wartosc FROM meta WHERE klucz = 'linki'").fetchone()
             if pelny or nowe or zmienione or usuniete or stan_linkow is None or stan_linkow[0] != specjalne:
@@ -1243,17 +1461,55 @@ class Indeks:
             return False
         return True
 
-    def _dodaj_sekcje(self, n: Notatka) -> None:
+    def _podpis_kluczy(self) -> str:
+        """Podpis pliku kluczy (mtime w ns i rozmiar) albo pusto bez pliku; inny niż w meta = klucze do przejrzenia."""
+        try:
+            st = os.stat(self.sk.root / PLIK_KLUCZY)
+        except OSError:
+            return ""
+        return f"{st.st_mtime_ns}:{st.st_size}"
+
+    def _teksty_kluczy(self, podpis: str) -> dict[str, str]:
+        """Ścieżka notatki → tekst kolumny `klucze` (tekst_kluczy) z pliku kluczy o tym podpisie; plik czytany raz na zmianę."""
+        if self._klucze[0] != podpis:
+            self._klucze = (podpis, {rel: tekst_kluczy(v) for rel, v in czytaj_klucze(self.sk).items()})
+        return self._klucze[1]
+
+    def _zapisz_odcisk(self, rel: str, klucze: str) -> None:
+        """Odcisk kluczy, które stoją w wierszach FTS notatki (tabela `klucze`); notatka bez kluczy nie ma wiersza."""
+        if klucze:
+            self.db.execute("INSERT OR REPLACE INTO klucze VALUES (?,?)", (rel, _odcisk_kluczy(klucze)))
+        else:
+            self.db.execute("DELETE FROM klucze WHERE sciezka = ?", (rel,))
+
+    def _odswiez_klucze(self, pliki: list[str], teksty: dict[str, str]) -> None:
+        """Zmieniony plik kluczy: kolumna `klucze` notatek, których odcisk w pliku jest inny niż zapisany (klucze doszły,
+        zmieniły się albo zniknęły), w wierszach notatki i jej sekcji: UPDATE po rowid po jednym przejściu po FTS. Notatek
+        nie czyta od nowa i wektorów nie rusza (tekst wektora nie ma kluczy). Wpis notatki spoza `pliki` nic nie zmienia."""
+        odciski = dict(self.db.execute("SELECT sciezka, odcisk FROM klucze").fetchall())
+        zmiana = {rel: teksty.get(rel, "") for rel in pliki
+                  if odciski.get(rel) != (_odcisk_kluczy(teksty[rel]) if rel in teksty else None)}
+        if not zmiana:
+            return
+        for rowid, s in self.db.execute("SELECT rowid, sciezka FROM fts").fetchall():
+            klucze = zmiana.get(s.split("#", 1)[0])
+            if klucze is not None:
+                self.db.execute("UPDATE fts SET klucze = ? WHERE rowid = ?", (klucze, rowid))
+        for rel, klucze in zmiana.items():
+            self._zapisz_odcisk(rel, klucze)
+
+    def _dodaj_sekcje(self, n: Notatka, klucze: str) -> None:
         """Sekcje `## ` długiej notatki jako osobne wpisy indeksu (`ścieżka#Sekcja`: FTS, wektory, wyniki szukania):
-        przypomnienie trafia w sekcję z odpowiedzią, a wektor całej notatki widzi tylko jej początek (MAX_ZNAKOW_WEKTORA)."""
+        przypomnienie trafia w sekcję z odpowiedzią, a wektor całej notatki widzi tylko jej początek (MAX_ZNAKOW_WEKTORA).
+        Sekcja ma klucze notatki."""
         for nazwa, tekst in sekcje_notatki(n):
             s = f"{n.sciezka}#{nazwa}"
             stresz = streszczenie_tresci(tekst)[:240]
             self.db.execute("INSERT OR REPLACE INTO sekcje VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                             (s, n.sciezka, n.mtime, n.rozmiar, f"{n.tytul}: {nazwa}", stresz, n.typ, str(n.fm.get("status") or ""),
                              str(n.fm.get("agent") or ""), n.folder, str(n.fm.get("zmieniono") or "")))
-            self.db.execute("INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi) VALUES (?,?,?,?,?)",
-                            (s, f"{n.tytul}: {nazwa}", stresz, tekst, ""))
+            self.db.execute("INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi, klucze) VALUES (?,?,?,?,?,?)",
+                            (s, f"{n.tytul}: {nazwa}", stresz, tekst, "", klucze))
 
     def _usun_sekcje(self, rodzic: str) -> None:
         for (s,) in self.db.execute("SELECT sciezka FROM sekcje WHERE rodzic = ?", (rodzic,)).fetchall():
@@ -1432,7 +1688,7 @@ class Indeks:
         bez LIMIT, a lista do `ile`-tego trafienia i jego remisów."""
         warunek, arg = _warunek_zakresu(zakres) if zakres else ("", [])
         top: list[tuple[int, float]] = []
-        for i, w in self.db.execute(f"SELECT rowid, bm25(fts, 0, 3.0, 2.0, 1.0, 1.5) AS w FROM fts WHERE fts MATCH ?"
+        for i, w in self.db.execute(f"SELECT rowid, bm25(fts, 0, 3.0, 2.0, 1.0, 1.5, {WAGA_KLUCZY}) AS w FROM fts WHERE fts MATCH ?"
                                     f"{' AND ' + warunek if warunek else ''} ORDER BY w", (zap, *arg)):
             if len(top) >= ile and w != top[ile - 1][1]:
                 break
@@ -2818,6 +3074,19 @@ def zasiej_tozsamosc(sk: "Skarbiec", katalog: Path | None) -> list[str]:
     return out
 
 
+def _modul_kompilacji():
+    """wiedza/kompilacja.py obok tego pliku (repo i kopia przy wtyczce): model zadania jarvo_wiedza i prompt kluczy."""
+    mod = sys.modules.get("jarvo_wiedza_kompilacja")
+    if mod is not None:
+        return mod
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("jarvo_wiedza_kompilacja", Path(__file__).with_name("kompilacja.py"))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["jarvo_wiedza_kompilacja"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _modul_mapy():
     """wiedza/mapa.py obok tego pliku (zasiew działa z repo); bez niego (kopia w katalogu wtyczki) None."""
     mod = sys.modules.get("jarvo_wiedza_mapa")
@@ -3859,7 +4128,8 @@ def status(sk: Skarbiec, ix: Indeks) -> dict:
             "git": (sk.root / ".git").exists(), "ostatni_wpis": ostatni,
             "kompilacja": {"ostatnia": komp.get("ostatnia") or 0, "data": komp.get("data") or "",
                            "raport": komp.get("raport") or {}},
-            "lint": z_json(LINT_JSON), "blokada": znacznik_blokady(sk.stan), "wektory": stan_wektorow(sk, ix)}
+            "lint": z_json(LINT_JSON), "blokada": znacznik_blokady(sk.stan), "wektory": stan_wektorow(sk, ix),
+            "klucze": stan_kluczy(ix)}
 
 
 def stan_wektorow(sk: Skarbiec, ix: Indeks) -> dict:
@@ -3959,6 +4229,12 @@ def main(argv: list[str] | None = None) -> int:
     oc.add_argument("--agent", default="",
                     help="jak przypomnienie tego agenta: bez jego notatek tożsamości, w zakresie jego marki (zestaw samowiedzy)")
     oc.add_argument("--json", action="store_true")
+    kl = sub.add_parser("klucze", help="klucze notatek, które ich nie mają: pytania i słowa od modelu zadania jarvo_wiedza "
+                                       "(Python z Hermesem, jak kompilacja; `jarvo wiedza klucze`)")
+    kl.add_argument("--limit", type=int, default=0, help="najwyżej tyle notatek w tym przebiegu (domyślnie wszystkie brakujące)")
+    kl.add_argument("--watki", type=int, default=KLUCZE_WATKI, help="wywołań modelu naraz")
+    kl.add_argument("--profil", default=os.environ.get("JARVO_WIEDZA_PROFIL") or PROFIL_TOZSAMOSCI,
+                    help="profil z modelem zadania jarvo_wiedza (domyślnie jarvo)")
     a = ap.parse_args(argv)
 
     sk = Skarbiec(a.skarbiec, a.stan)
@@ -4009,6 +4285,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"✓ pamięć {a.agent}: zmienione {', '.join(r['zmienione']) or 'nic'}, {r['wpisow']} nowych wpisów do kompilacji, "
               f"notatki: {', '.join(r['notatki']) or 'bez zmian'}" + (" (stan zajęty, spróbuj za chwilę)" if r.get("zajete") else ""))
         return 0
+    if a.cmd == "klucze":
+        try:
+            komp = _modul_kompilacji()
+            model = komp.model_profilu(a.profil)
+        except Exception as e:            # noqa: BLE001 - brak Hermesa w tym Pythonie (jak kompilacja.main)
+            print(f"✗ brak dostępu do modelu Hermesa ({type(e).__name__}: {e}); uruchom `jarvo wiedza klucze` (Python z venvu "
+                  "Hermesa, HERMES_HOME profilu jarvo)", file=sys.stderr)
+            return 2
+        r = nadrob_klucze(sk, model, komp.SYSTEM_KLUCZE, limit=a.limit, watki=a.watki,
+                          wypisz=lambda s: print(s, flush=True))
+        return 1 if r["bledy"] or r["niezapisane"] else 0
     ix = Indeks(sk)
     try:
         if a.cmd == "indeksuj":
@@ -4083,6 +4370,9 @@ def main(argv: list[str] | None = None) -> int:
                 wek = r["wektory"]
                 print(f"wektory: {wek['wektorow']}/{wek['notatek']} notatek · usługa: "
                       + (f"działa ({wek['model']})" if wek["usluga"] else f"nie działa ({wek['powod']}; przypomnienia słowami)"))
+                kl = r["klucze"]
+                print(f"klucze: {kl['z_kluczami']}/{kl['notatek']} notatek wyszukiwalnych"
+                      + (" (brakujące: wiedza.py klucze)" if kl["z_kluczami"] < kl["notatek"] else ""))
         elif a.cmd == "ocena":
             try:
                 wektory = None if a.silnik == "slowa" else KlientWektorow(sk.stan)

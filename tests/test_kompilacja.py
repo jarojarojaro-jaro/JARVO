@@ -861,3 +861,61 @@ def test_wyscig_lustra_pamieci_z_kompilacja_nie_gubi_swiezych_wpisow(sk, tmp_pat
     polaczone = "\n".join(widziane)
     assert "Fakt X do ponowienia" in polaczone and "Fakt C podczas bledu modelu" in polaczone
 
+
+
+# ---------------------------------------------------------------- klucze notatki (pola "pytania" i "slowa" wyniku)
+
+def test_klucze_nowej_notatki_i_scalanie_przy_aktualizacji(sk):
+    """Wynik z polami "pytania" i "slowa": nowa notatka dostaje w pliku kluczy skarbca dokładnie te klucze i od razu wraca
+    w szukaniu na potoczne pytanie; aktualizacja dokłada nowe klucze przed dotychczasowymi, bez powtórzeń (wielkość liter
+    i ogonki bez znaczenia); wynik bez tych pól zapisuje notatkę jak dotąd i kluczy nie rusza."""
+    cel = "pojecia/serwer muzyki"
+    for nr, tresc in enumerate(("Navidrome gra muzykę z biblioteki FLAC.", "Navidrome słucha na porcie 4533.",
+                                "Bibliotekę FLAC kopiujemy co noc.", "Kopie stron robimy co tydzień.")):
+        szkic(sk, "fakt", f"Szkic {nr}", tresc, zrodlo=f"karta t_7{nr}")
+    wynik = {"decyzja": "nowa", "sciezka": cel, "typ": "fakt", "tytul": "Serwer muzyki", "powod": "test",
+             "streszczenie": "Navidrome gra muzykę z biblioteki FLAC.", "tresc": "Navidrome gra muzykę z biblioteki FLAC."}
+    model = model_z([
+        {"wyniki": [{**wynik, "pytania": ["czemu nutki znowu nie ida", "gdzie leci muzyka"], "slowa": ["nutki", "odtwarzacz"]}]},
+        {"wyniki": [{**wynik, "decyzja": "aktualizacja", "tresc": "Navidrome gra FLAC. Słucha na porcie 4533.",
+                     "pytania": ["jaki port ma grajek", "Czemu nutki znowu nie idą"], "slowa": ["grajek", "Nutki"]}]},
+        {"wyniki": [{**wynik, "decyzja": "aktualizacja", "tresc": "Navidrome gra FLAC na porcie 4533. Kopie co noc."}]},
+        {"wyniki": [{**wynik, "sciezka": "pojecia/kopie stron", "tytul": "Kopie stron", "streszczenie": "Kopie co tydzień.",
+                     "tresc": "Kopie stron robimy co tydzień."}]},
+    ])
+    r = k.Kompilacja(sk, model).uruchom()
+    assert (r["nowe"], r["aktualizacje"], r["bledy"]) == (2, 2, 0), r
+    assert "Kopie co noc." in sk.wczytaj(cel).tresc and sk.istnieje("pojecia/kopie stron")
+    assert w.czytaj_klucze(sk) == {cel: {"pytania": ["jaki port ma grajek", "Czemu nutki znowu nie idą", "gdzie leci muzyka"],
+                                         "slowa": ["grajek", "Nutki", "odtwarzacz"]}}
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        assert [x["sciezka"] for x in ix.szukaj("nutki znowu nie ida")][:1] == [cel]
+    finally:
+        ix.zamknij()
+
+
+def test_klucze_przy_przekierowaniu_do_podmiotu_i_bliskiej_notatki(sk):
+    """„nowa”, którą kod przekierował do istniejącej notatki (fakt nazywający podmiot dopisany do jego notatki, prawie
+    ten sam tytuł w tym samym folderze): klucze wyniku idą do tej notatki, scalone z jej dotychczasowymi, a ścieżka
+    zaproponowana przez model wpisu nie dostaje."""
+    podmiot = "podmioty/navidrome serwer muzyki"
+    notatka(sk, podmiot, "Navidrome: serwer muzyki", "Navidrome gra bibliotekę FLAC w domu.", typ="podmiot",
+            aliasy=["Navidrome"], linki=["podmioty/_hub-podmioty"])
+    w.zapisz_klucze(sk, {podmiot: {"pytania": ["gdzie gra muzyka"], "slowa": ["odtwarzacz"]}})
+    szkic(sk, "fakt", "Navidrome ma port 4533", "Navidrome słucha na porcie 4533.", zrodlo="karta t_60")
+    szkic(sk, "pojecie", "Audyt stron", "Audyt strony sprawdza też obrazy i PDF-y.", zrodlo="karta t_61")
+    model = model_z([
+        {"wyniki": [{"decyzja": "nowa", "sciezka": "pojecia/navidrome ma port 4533", "typ": "fakt", "tytul": "Navidrome ma port 4533",
+                     "streszczenie": "Navidrome słucha na porcie 4533.", "tresc": "Navidrome słucha na porcie 4533.",
+                     "pytania": ["na jakim porcie nutki"], "slowa": ["Odtwarzacz", "port muzyki"], "powod": "nowy fakt"}]},
+        {"wyniki": [{"decyzja": "nowa", "sciezka": "pojecia/audyt stron", "typ": "pojecie", "tytul": "Audyt stron",
+                     "streszczenie": "Audyt sprawdza obrazy.", "tresc": "Audyt strony sprawdza też obrazy i PDF-y.",
+                     "pytania": ["czy ktos sprawdza obrazki"], "slowa": ["kontrola jakosci"], "powod": "nowy"}]},
+    ])
+    r = k.Kompilacja(sk, model).uruchom()
+    assert r["aktualizacje"] == 2 and r["nowe"] == 0 and r["notatki"] == [podmiot, "pojecia/audyt strony"], r
+    assert w.czytaj_klucze(sk) == {
+        podmiot: {"pytania": ["na jakim porcie nutki", "gdzie gra muzyka"], "slowa": ["Odtwarzacz", "port muzyki"]},
+        "pojecia/audyt strony": {"pytania": ["czy ktos sprawdza obrazki"], "slowa": ["kontrola jakosci"]}}

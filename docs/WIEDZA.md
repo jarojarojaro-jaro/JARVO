@@ -448,7 +448,11 @@ pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: przycisk w zakładc
    źródła, to jej nowa wersja: treść notatki = treść szkicu, bez scalania (scalanie przywracało słowa usunięte
    poprawką); ta sama treść = odrzucenie. Inne źródło dalej idzie zwykłą drogą (aktualizacja albo sprzeczność, §1 zasada 4),
 2. pisze notatkę według §3 (frontmatter, streszczenie, linki: hub + 2 sąsiadów + 1 między folderami; bez linku do nieistniejącej
-   notatki: albo tworzy ją jako krótką, albo linkuje hub),
+   notatki: albo tworzy ją jako krótką, albo linkuje hub) i jej klucze do `.klucze.json` (§7): wynik ma pola `pytania`
+   (3 do 5 wiadomości, którymi właściciel mógłby kiedyś zapytać o notatkę, nie znając tytułu: potocznie, krótko, innymi
+   słowami) i `slowa` (do 8 synonimów, nazw potocznych i odpowiedników angielskich, których w notatce nie ma); nowa notatka
+   dostaje klucze wyniku, zmieniona (także po przekierowaniu do notatki podmiotu albo bliskiego tytułu) nowe przed
+   dotychczasowymi, bez powtórzeń; wynik bez tych pól zapisuje notatkę bez zmian w kluczach,
 3. dopisuje `LOG.md` (`## [data] kompilacja | szkic X → notatka Y (nowa/aktualizacja)`); `INDEX.md` i listy w hubach
    odświeża potem `wiedza.py indeksuj` (bez modelu, więc zawsze zgodne z plikami),
 4. przenosi szkic do `skrzynka/zrobione/` (odpowiedź modelu bez JSON: ponowienie, po 3 nieudanych próbach szkic idzie do
@@ -534,9 +538,10 @@ operacja) i po, wpis w LOG, indeks, INDEX i listy hubów od nowa (`wiedza.porzad
 ## 7. Wyszukiwanie i koszt
 
 **Słowa: FTS5 + linki.** Indeks SQLite (`state/wiedza.db`): tabela FTS5 `unicode61 remove_diacritics 2`
-(„wydajność” = „wydajnosc”), kolumny tytuł (waga 3), streszczenie (2), treść (1), tagi, folder, agent; zapytanie z prefiksami
-(`landing*`) i BM25. Zapytanie bierze do 12 słów bez stopsłów; dłuższe (treść karty, prompt rutyny, szkic w kompilacji)
-zostawia 12 najrzadszych w skarbcu (liczba notatek z danym prefiksem w FTS5, `Indeks.slowa_informacyjne`), a słowa bez
+(„wydajność” = „wydajnosc”), kolumny tytuł (waga 3), streszczenie (2), treść (1), tagi (1,5), klucze notatki (1, niżej),
+folder, agent; zapytanie z prefiksami (`landing*`) i BM25. Zapytanie bierze do 12 słów bez stopsłów; dłuższe (treść karty,
+prompt rutyny, szkic w kompilacji) zostawia 12 najrzadszych w skarbcu (liczba notatek z danym prefiksem w FTS5,
+`Indeks.slowa_informacyjne`), a słowa bez
 żadnej notatki odpadają, zamiast brać pierwsze 12. Indeks przyrostowy po `mtime` i rozmiarze pliku, linki przeliczane tylko po zmianie w skarbcu, a cele linków
 rozwiązywane w pamięci (jedno przejście po dysku). Zmierzone przy 5 000 notatek: pełna przebudowa ~1,6 s, odświeżenie bez zmian
 ~0,3 s; lint przy 1 500 notatkach ~0,7 s. Przypomnienie przed turą pomija przegląd plików, gdy dowolny proces odświeżył
@@ -545,6 +550,20 @@ zmieniona w tym czasie wraca w przypomnieniu najpóźniej po 20 s; reszta (`wied
 jak dotąd. Wynik rozszerzany o 1 krok po
 linkach z hubów (notatka o marce X pociąga orzeczenia marki X). Karpathy: przy ~100 źródłach i setkach stron wystarczy INDEX
 i wyszukiwarka tekstowa; second-brain-os: „no vector database until you need one”. Hermes szuka tak samo w sesjach (FTS5).
+
+**Klucze notatek (od 2026-12-14).** Notatka ma w `<skarbiec>/.klucze.json` pytania, którymi właściciel mógłby o nią zapytać
+swoim językiem, i słowa, których w niej nie ma (`{"ścieżka bez .md": {"pytania": […], "slowa": […]}}`, posortowany po
+ścieżce, do 6 pytań po 200 znaków i 10 słów albo fraz po 60, wpis z sekretem odrzucony; plik z kropką, więc przegląd
+notatek go pomija, a kopia i git skarbca go biorą). Piszą je kompilacja (§6) i nadrabianie `wiedza.py klucze [--limit N]
+[--watki K]` (`jarvo wiedza klucze`: Python venvu Hermesa, model zadania `jarvo_wiedza` jak w kompilacji) dla notatek
+wyszukiwalnych bez kluczy (bez źródeł, szkiców, archiwum, briefów i hubów): model dostaje tytuł, folder i 1800 znaków
+treści, wynik idzie porcjami po 20 pod blokadą skarbca, więc przerwanie nie traci zrobionych, a drugi przebieg robi tylko
+brakujące. Indeks słów liczy je w kolumnie `klucze` (waga 1, `WAGA_KLUCZY`; sekcja `ścieżka#Sekcja` ma klucze notatki),
+przyrostowo: zmieniony plik kluczy (podpis w `meta`) zmienia tylko wiersze notatek o innym odcisku kluczy, bez czytania
+notatek i bez wektorów (tekst wektora kluczy nie ma); wpis notatki, której nie ma, indeks pomija, a najbliższy zapis kluczy
+go usuwa; zepsuty plik = ostrzeżenie i szukanie bez kluczy. `wiedza.py status` podaje, ile notatek wyszukiwalnych ma klucze.
+Pomiar 14.12 na żywym skarbcu (955 notatek z kluczami modelu, ścieżka przypomnienia): trafienia w pierwszej piątce 72 → 91
+na 143 pytaniach (52 pytania potoczne 15 → 27, 91 starych 57 → 64), bez nowego modelu i bez kosztu przy zapytaniu.
 
 **Pomiar.** `wiedza.py ocena <plik.json> [--limit 5] [--json]` puszcza zestaw pytań `[{"pytanie": "…", "wzor": ["ścieżka
 notatki", …]}]` przez to samo szukanie co przypomnienie przed turą (odświeżenie indeksu + `notatki_przypomnienia`) i podaje

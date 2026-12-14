@@ -1,7 +1,7 @@
 """`jarvo wiedza`, `jarvo rutyny` i sprawdzenia K08 (jarvo/wiedza_cli.py) na atrapie instalacji natywnej: kompilacja
-Pythonem „Hermesa” (atrapa agent.auxiliary_client) bez basha, lint, indeks pod blokadą, stan, doctor (skarbiec poza
-chmurą, FTS5, git, długie ścieżki, wiek kompilacji, lint, brama, rutyny), przełącznik rutyn i wpięcie w parser jarvo.
-Korzeń instalacji ze spacją i polskimi znakami (docs/NATYWNIE.md T21)."""
+i klucze notatek Pythonem „Hermesa” (atrapa agent.auxiliary_client) bez basha, lint, indeks pod blokadą, stan, doctor
+(skarbiec poza chmurą, FTS5, git, długie ścieżki, wiek kompilacji, lint, brama, rutyny), przełącznik rutyn i wpięcie
+w parser jarvo. Korzeń instalacji ze spacją i polskimi znakami (docs/NATYWNIE.md T21)."""
 import argparse
 import io
 import json
@@ -37,6 +37,10 @@ def call_llm(task, messages, max_tokens, temperature):
     assert task == "jarvo_wiedza", task
     assert _hak and callable(_hak[-1]), "bez haka postępu limit czasu ucina odpowiedź, która się pisze"
     assert os.path.basename(os.environ["HERMES_HOME"]) == "jarvo", os.environ["HERMES_HOME"]
+    if messages[-1]["content"].startswith("Tytuł: "):              # klucze notatki (wiedza.py klucze)
+        tytul = messages[-1]["content"].split("\\n", 1)[0][7:]
+        return {"choices": [{"message": {"content": json.dumps({"pytania": ["gdzie jest " + tytul.lower()], "slowa": ["atrapa"]},
+            ensure_ascii=False)}}]}
     tytul = next(l for l in messages[-1]["content"].splitlines() if l.startswith("- tytuł: "))[9:]
     return {"choices": [{"message": {"content": json.dumps({"wyniki": [{"decyzja": "nowa", "sciezka": "pojecia/" + tytul.lower(),
         "typ": "fakt", "tytul": tytul, "streszczenie": "Streszczenie: " + tytul, "tresc": "Treść notatki o tym. " * 6,
@@ -186,6 +190,31 @@ def test_kompiluj_odmawia_obcego_skarbca(inst, tmp_path, capsys):
     assert not wolane and "kompiluje tylko skarbiec Jarva" in capsys.readouterr().err
     assert wc.polecenie_wiedza_kompiluj(u, _a(na_sucho=False, limit=0, json=False, skarbiec=str(wc.skarbiec(u) / ".")), [], ot,
                                         uruchom=lambda *x: wolane.append(x) or 0) == 0 and len(wolane) == 1
+
+
+def test_klucze_na_atrapie_hermesa(inst, capfd):
+    """`jarvo wiedza klucze`: `wiedza.py klucze` osobnym procesem Pythonem „Hermesa” (atrapa zadania jarvo_wiedza,
+    HERMES_HOME profilu jarvo) zapisuje klucze każdej notatki wyszukiwalnej, która ich nie ma; drugi przebieg nie ma nic
+    do zrobienia, a `jarvo wiedza status` liczy notatki z kluczami."""
+    u, ot = inst
+    sk = w.Skarbiec(wc.skarbiec(u), wc.stan_skarbca(u))
+    sk.zapisz_plik("pojecia/serwer muzyki", w.sklej({"typ": "pojecie", "utworzono": "2026-10-25", "zmieniono": "2026-10-25",
+                                                     "status": "aktualna", "zrodlo": "test"}, "# Serwer muzyki\n\n**Navidrome gra FLAC.**\n"))
+
+    def uruchom(argv, env, cwd):
+        return subprocess.run(argv, env=env, cwd=str(cwd) if cwd else None, timeout=180).returncode
+    assert wc.polecenie_wiedza_klucze(u, _a(limit=0, watki=2), [], ot, uruchom=uruchom) == 0
+    klucze = w.czytaj_klucze(sk)
+    assert klucze["pojecia/serwer muzyki"] == {"pytania": ["gdzie jest serwer muzyki"], "slowa": ["atrapa"]}
+    assert set(klucze) == {r for r in sk.pliki() if w.notatka_do_kluczy(r)}
+    plik = wc.skarbiec(u) / w.PLIK_KLUCZY
+    przed = plik.stat().st_mtime_ns
+    capfd.readouterr()
+    assert wc.polecenie_wiedza_klucze(u, _a(limit=0, watki=0), [], ot, uruchom=uruchom) == 0
+    assert "klucze: 0 notatek do zrobienia" in capfd.readouterr().out and plik.stat().st_mtime_ns == przed
+    assert wc.polecenie_wiedza_status(u, _a(json=True), [], ot) == 0
+    st = json.loads(capfd.readouterr().out)["klucze"]
+    assert st["z_kluczami"] == st["notatek"] == len(klucze)
 
 
 def test_lint_indeksuj_status(inst, capsys):

@@ -6,6 +6,10 @@ K02, K03, K07, K08, H06, H11, decyzja I36).
         z HERMES_HOME profilu jarvo (model zadania jarvo_wiedza) i w katalogu Hermesa; bez basha (zastępuje
         scripts/wiedza-kompiluj.sh z kontenera). Jeden piszący: wiedza.Blokada (blokada systemu + znacznik
         state/wiedza.lock, który widzi też zasiew przy wdrożeniu); lint przed i po przebiegu (K02)
+  jarvo wiedza klucze [--limit N] [--watki K]
+        klucze notatek, które ich jeszcze nie mają (`wiedza.py klucze`: pytania, którymi właściciel mógłby o notatkę
+        zapytać, i słowa spoza notatki, do wyszukiwania), tym samym procesem co kompilacja: Python venvu Hermesa, model
+        zadania jarvo_wiedza profilu jarvo; zapis porcjami pod blokadą skarbca, drugi przebieg robi tylko brakujące
   jarvo wiedza lint [--json] [--strict] | indeksuj [--pelny] | status [--json]
         lint z regułami nazw przenośnych (K07), indeks FTS5 z INDEX.md i listami hubów (pod blokadą) i wektory nowych
         notatek z usługi `wektory` (po blokadzie), liczby (także wektorów i stanu usługi)
@@ -211,16 +215,16 @@ def instalator_rada() -> str:
 
 # ---------------------------------------------------------------- kompilacja i reszta poleceń skarbca
 
-def polecenie_kompilacji(u: Uklad, env: dict, argumenty: list[str]) -> tuple[list[str], dict[str, str], Path | None]:
-    """(argv, środowisko, katalog) procesu kompilacji: Python venvu Hermesa w trybie izolowanym (-I: bez PYTHONPATH
-    i katalogu skryptu; -X utf8), kompilacja.py tej wersji, skarbiec i stan z `<dane>/jarvo`, profil jarvo.
-    Środowisko: srodowisko.srodowisko(u) (bez sekretów i zmiennych obcych z powłoki właściciela; klucze modelu Hermes
-    czyta sam z .env i auth.json) + HERMES_HOME profilu, HERMES_SRC i UTF-8. Bez Hermesa (tylko --na-sucho):
-    bieżący Python."""
+def _proces_z_modelem(u: Uklad, env: dict, skrypt: str, argumenty: list[str]) -> tuple[list[str], dict[str, str], Path | None]:
+    """(argv, środowisko, katalog) procesu skarbca z modelem zadania jarvo_wiedza (kompilacja.py, `wiedza.py klucze`):
+    Python venvu Hermesa w trybie izolowanym (-I: bez PYTHONPATH i katalogu skryptu; -X utf8), skrypt `wiedza/` tej
+    wersji, skarbiec i stan z `<dane>/jarvo`. Środowisko: srodowisko.srodowisko(u) (bez sekretów i zmiennych obcych
+    z powłoki właściciela; klucze modelu Hermes czyta sam z .env i auth.json) + HERMES_HOME profilu, HERMES_SRC
+    i UTF-8. Bez Hermesa (tylko --na-sucho kompilacji): bieżący Python."""
     app = _app(u)
     python = _python_hermesa(u) or Path(sys.executable)
-    argv = [str(python), "-I", "-X", "utf8", str(app / "wiedza" / "kompilacja.py"), "--skarbiec", str(skarbiec(u)),
-            "--stan", str(stan_skarbca(u)), "--profil", PROFIL, *argumenty]
+    argv = [str(python), "-I", "-X", "utf8", str(app / "wiedza" / skrypt), "--skarbiec", str(skarbiec(u)),
+            "--stan", str(stan_skarbca(u)), *argumenty]
     e = srodowisko.srodowisko(u, env)
     e.pop("HERMES_YOLO_MODE", None)
     if profil(u).is_dir():
@@ -230,6 +234,11 @@ def polecenie_kompilacji(u: Uklad, env: dict, argumenty: list[str]) -> tuple[lis
         e["HERMES_SRC"] = str(checkout)
     e.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "JARVO_WIEDZA_PROFIL": PROFIL})
     return argv, e, (checkout if checkout and checkout.is_dir() else None)
+
+
+def polecenie_kompilacji(u: Uklad, env: dict, argumenty: list[str]) -> tuple[list[str], dict[str, str], Path | None]:
+    """(argv, środowisko, katalog) procesu kompilacji (kompilacja.py, profil jarvo): _proces_z_modelem."""
+    return _proces_z_modelem(u, env, "kompilacja.py", ["--profil", PROFIL, *argumenty])
 
 
 def pora_kompilacji(u: Uklad, teraz: float | None = None) -> bool:
@@ -295,6 +304,26 @@ def polecenie_wiedza_kompiluj(u: Uklad, a, _reszta, ot, *, uruchom: Callable | N
         jak = "na sucho (bez modelu i bez zapisu)" if a.na_sucho else f"modelem profilu {PROFIL}"
         print(f"Skrzynka: {_szkice(u)} szkiców. Kompilacja {jak}…", flush=True)
     return int((uruchom or _na_pierwszym_planie)(argv, env, cwd))
+
+
+def polecenie_wiedza_klucze(u: Uklad, a, _reszta, ot, *, uruchom: Callable | None = None) -> int:
+    """`jarvo wiedza klucze`: `wiedza.py klucze` tej wersji na skarbcu instalacji, procesem jak kompilacja (Python venvu
+    Hermesa, model zadania jarvo_wiedza profilu jarvo), wyjście wprost na ekran (postęp, podsumowanie)."""
+    if not _zainstalowane(u):
+        return _brak_instalacji(u)
+    if not skarbiec(u).is_dir():
+        print(f"Brak skarbca {skarbiec(u)} (zasiew robi instalacja floty).", file=sys.stderr)
+        return 1
+    if _python_hermesa(u) is None:
+        print("Brak środowiska Hermesa (model kluczy): uruchom instalację ponownie.", file=sys.stderr)
+        return 1
+    if not profil(u).is_dir():
+        print(f"Profil {PROFIL} nie jest zainstalowany ({profil(u)}): klucze nie mają modelu (zadanie jarvo_wiedza). "
+              "Najpierw instalacja floty.", file=sys.stderr)
+        return 1
+    argumenty = ["klucze", "--profil", PROFIL, *(["--limit", str(a.limit)] if a.limit else []),
+                 *(["--watki", str(a.watki)] if a.watki else [])]
+    return int((uruchom or _na_pierwszym_planie)(*_proces_z_modelem(u, ot.env, "wiedza.py", argumenty)))
 
 
 def _sk_ix(u: Uklad):
@@ -410,6 +439,9 @@ def polecenie_wiedza_status(u: Uklad, a, _reszta, _ot) -> int:
     wek = r.get("wektory") or {}
     print(f"Wektory: {wek.get('wektorow', 0)}/{wek.get('notatek', 0)} notatek · usługa: "
           + (f"działa ({wek.get('model')})" if wek.get("usluga") else "nie działa (przypomnienia słowami)"))
+    kl = r.get("klucze") or {}
+    print(f"Klucze: {kl.get('z_kluczami', 0)}/{kl.get('notatek', 0)} notatek"
+          + (" (brakujące dopisze: jarvo wiedza klucze)" if kl.get("z_kluczami", 0) < kl.get("notatek", 0) else ""))
     return 0
 
 
@@ -1844,6 +1876,10 @@ def dodaj_polecenia(sub) -> None:
     k.add_argument("--json", action="store_true", help="raport w JSON")
     k.add_argument("--skarbiec", default="", help="tylko sprawdzenie: inny skarbiec niż Jarva = odmowa (przekazanie z kompilacja.py)")
     k.set_defaults(funkcja=polecenie_wiedza_kompiluj)
+    k = w.add_parser("klucze", help="klucze notatek, które ich nie mają: pytania i słowa do wyszukiwania (model profilu jarvo)")
+    k.add_argument("--limit", type=int, default=0, help="najwyżej tyle notatek w tym przebiegu (domyślnie wszystkie brakujące)")
+    k.add_argument("--watki", type=int, default=0, help="wywołań modelu naraz (domyślnie 3)")
+    k.set_defaults(funkcja=polecenie_wiedza_klucze)
     k = w.add_parser("lint", help="raport zdrowia skarbca (LINT.md), także nazwy nieprzenośne")
     k.add_argument("--json", action="store_true")
     k.add_argument("--strict", action="store_true", help="kod 1 przy błędach")
