@@ -887,9 +887,10 @@ def test_katalog_omp_odswiezany_po_zmianie_models_yml_albo_co_godzine(tmp_path, 
         wyk.katalog_omp()
         czekaj_na_kat()
     assert len(wolania) == 1, f"omp models uruchomił się {len(wolania)} razy w 55 min spoczynku"
-    # zmiana models.yml odświeża katalog od razu przy następnym pytaniu
+    # zmiana models.yml odświeża katalog od razu przy następnym pytaniu (inna długość pliku: zegar Windows ma krok
+    # ok. 16 ms, więc dwa zapisy w teście mogą dostać ten sam czas modyfikacji)
     zegar[0] += 1.0
-    models_yml.write_text("providers:\n  local-ai:\n    baseUrl: http://127.0.0.1:18081\n", encoding="utf-8")
+    models_yml.write_text("providers:\n  local-ai:\n    baseUrl: http://127.0.0.1:8081\n", encoding="utf-8")
     wyk.katalog_omp()
     czekaj_na_kat()
     assert len(wolania) == 2

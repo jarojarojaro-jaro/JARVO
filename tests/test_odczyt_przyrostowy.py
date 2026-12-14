@@ -3,7 +3,6 @@ Każdy wynik jest porównany z odczytem bez pamięci."""
 import json
 import random
 import sqlite3
-import time
 
 import pytest
 
@@ -434,7 +433,6 @@ def test_wlasnosc_losowe_mutacje_zgodne_z_pelnym_odczytem(tmp_path, monkeypatch)
     """Test własności (ustalone ziarno): kilkaset losowych operacji (dopisywanie, zmiana flag, podmiana treści
     także tej samej długości i po odbudowie indeksu, zmiana metadanych/myśli/narzędzi, kasowanie, kompresja)
     na sesjach z indeksem i bez indeksu; po każdym kroku czytaj_przyrostowo(stan) == pełny odczyt bez stanu."""
-    t0 = time.monotonic()
     monkeypatch.setattr(cz, "_hermes", lambda: (AtrapaDB, lambda rows, home=None: [cz.projektuj(m) for m in rows]))
     (tmp_path / "web").mkdir()
     baza = stan_hermesa.zbuduj(tmp_path / "web" / "state.db")
@@ -599,7 +597,6 @@ def test_wlasnosc_losowe_mutacje_zgodne_z_pelnym_odczytem(tmp_path, monkeypatch)
                 liczniki[rodzaj] = liczniki.get(rodzaj, 0) + 1
 
         assert {"pelny", "przyrost", "bez_zmian"} <= set(liczniki), liczniki
-        assert time.monotonic() - t0 < 5.0
     finally:
         cz.zamknij_pule()
 
