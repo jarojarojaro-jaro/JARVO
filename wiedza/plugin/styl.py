@@ -1,4 +1,4 @@
-"""Styl odpowiedzi floty: bez myślników (— – i „--”) i bez słowa „karta” w tekście do właściciela.
+"""Styl odpowiedzi floty: bez myślników, zadania z listy nazywamy zadaniami, a karty płatnicze kartami.
 
 Właściciel 20.11: „wypierdol pisanie double myślników, to tak wkurwia i jest takie AI slop… w briefie jest tego od
 groma” (brief z 20.11: 46 myślników). Model i tak je pisze, więc poza promptem tekst każdej odpowiedzi przechodzi
@@ -71,6 +71,9 @@ _INNA_KARTA = r"(?!\s+(?:graficzn|kredytow|płatnicz|debetow|SIM|sim|pamięci|si
 _SLOWO_KARTA = re.compile(r"(?<![\w`/.-])(?:(\w+a)\s+)?(" + "|".join(sorted(_KARTA, key=len, reverse=True)) + r")\b"
                           + _INNA_KARTA + r"(\s+\w+ła\b)?", re.I)
 _PRZYMIOTNIK = {"ta": "to", "ona": "ono", "moja": "moje", "twoja": "twoje", "nasza": "nasze", "jego": "jego"}
+_PLATNOSC = re.compile(r"\b(?:sald[oaue]|doładow\w*|sejf\w*|płatnoś\w*|numer\w*|visa|mastercard|solcard|revolut|przedpłacon\w*)\b"
+                       r"|(?:\b|(?<=\d))(?:USD|zł)\b", re.I)
+_GRANICA_FRAZY = re.compile(r"(?<=[!?;|.,])(?!\d)")    # przecinek w kwocie 23,75 USD nie kończy frazy
 
 
 def _jak(wzor: str, slowo: str) -> str:
@@ -104,7 +107,14 @@ def bez_karty(tekst: str) -> str:
             wyjscie.append(w)
             continue
         czesci = _KOD.split(w)
-        wyjscie.append("".join(c if i % 2 else _SLOWO_KARTA.sub(_karta, c) for i, c in enumerate(czesci)))
+        for i in range(0, len(czesci), 2):
+            fragment = czesci[i]
+            if _PLATNOSC.search(fragment):
+                czesci[i] = "".join(f if _PLATNOSC.search(f) else _SLOWO_KARTA.sub(_karta, f)
+                                    for f in _GRANICA_FRAZY.split(fragment))
+            else:
+                czesci[i] = _SLOWO_KARTA.sub(_karta, fragment)
+        wyjscie.append("".join(czesci))
     return "\n".join(wyjscie)
 
 

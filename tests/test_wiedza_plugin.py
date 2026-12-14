@@ -543,6 +543,27 @@ def test_krotka_korekta_czeka_na_nastepny_wyciag(srodowisko, monkeypatch, przerw
     assert korekta in szkic.read_text(encoding="utf-8")
 
 
+def test_wyciag_szkic_i_notatka_bez_zamiany_karty(srodowisko, monkeypatch):
+    _, _, sk, p = srodowisko
+    fakt = "Doładowanie karty jest jednorazowe. Karta t9e43 jest w toku."
+    zapisy = []
+    monkeypatch.setattr(p, "_model", lambda s, u: zapisy.append(u) or f"## Fakty\n- {fakt}\nTytuł: Stan operacji")
+    p.sync_turn(fakt, "Przyjąłem informację o doładowaniu i o bieżącym stanie prac.")
+    p.sync_turn("Jak wygląda dzisiaj stan prac i jakie mamy jeszcze otwarte sprawy?", fakt)
+    p._obieg_ciszy(time.time() + 600)
+    assert zapisy[0].count(fakt) == 2
+    for folder in ("zrodla/rozmowy", "skrzynka"):
+        plik, = (sk.root / folder).glob("*.md")
+        assert fakt in plik.read_text(encoding="utf-8")
+
+    def kompiluj(system, user):
+        assert fakt in user
+        return json.dumps({"wyniki": [{"decyzja": "nowa", "typ": "fakt", "tytul": "Stan operacji", "tresc": fakt}]})
+
+    k.Kompilacja(sk, kompiluj).uruchom()
+    assert fakt in sk.wczytaj("pojecia/stan operacji").tresc
+
+
 def test_tura_z_ekranem_albo_telefonem_daje_do_wyciagu_tylko_slowa_wlasciciela(srodowisko, monkeypatch):
     """Tura z narzędziem ekranu albo telefonu (computer_use, komputer, mcp__phone__*; docs/KOMPUTER.md §7): wyniki
     narzędzi to treść ekranu, więc do wyciągu idzie z niej tylko wiadomość właściciela. 9.12: jedno użycie ekranu
