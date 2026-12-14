@@ -1118,9 +1118,10 @@ def klucze_wpisu(pytania, slowa) -> dict | None:
 
 
 def scal_klucze(nowe: dict | None, stare: dict | None) -> dict | None:
-    """Klucze notatki zmienionej przez kompilację: nowe na początku, potem dotychczasowe, bez powtórzeń, w limitach."""
+    """Klucze notatki zmienionej przez kompilację: dotychczasowe zostają w całości, nowe zajmują wolne miejsca do
+    limitu, bez powtórzeń. Notatka z pełnym wpisem nie traci żadnego klucza, po którym była znajdowana."""
     n, s = nowe or {}, stare or {}
-    return klucze_wpisu([*n.get("pytania", []), *s.get("pytania", [])], [*n.get("slowa", []), *s.get("slowa", [])])
+    return klucze_wpisu([*s.get("pytania", []), *n.get("pytania", [])], [*s.get("slowa", []), *n.get("slowa", [])])
 
 
 def tekst_kluczy(wpis: dict) -> str:

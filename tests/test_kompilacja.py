@@ -867,7 +867,7 @@ def test_wyscig_lustra_pamieci_z_kompilacja_nie_gubi_swiezych_wpisow(sk, tmp_pat
 
 def test_klucze_nowej_notatki_i_scalanie_przy_aktualizacji(sk):
     """Wynik z polami "pytania" i "slowa": nowa notatka dostaje w pliku kluczy skarbca dokładnie te klucze i od razu wraca
-    w szukaniu na potoczne pytanie; aktualizacja dokłada nowe klucze przed dotychczasowymi, bez powtórzeń (wielkość liter
+    w szukaniu na potoczne pytanie; aktualizacja dokłada nowe klucze za dotychczasowymi, bez powtórzeń (wielkość liter
     i ogonki bez znaczenia); wynik bez tych pól zapisuje notatkę jak dotąd i kluczy nie rusza."""
     cel = "pojecia/serwer muzyki"
     for nr, tresc in enumerate(("Navidrome gra muzykę z biblioteki FLAC.", "Navidrome słucha na porcie 4533.",
@@ -886,12 +886,37 @@ def test_klucze_nowej_notatki_i_scalanie_przy_aktualizacji(sk):
     r = k.Kompilacja(sk, model).uruchom()
     assert (r["nowe"], r["aktualizacje"], r["bledy"]) == (2, 2, 0), r
     assert "Kopie co noc." in sk.wczytaj(cel).tresc and sk.istnieje("pojecia/kopie stron")
-    assert w.czytaj_klucze(sk) == {cel: {"pytania": ["jaki port ma grajek", "Czemu nutki znowu nie idą", "gdzie leci muzyka"],
-                                         "slowa": ["grajek", "Nutki", "odtwarzacz"]}}
+    assert w.czytaj_klucze(sk) == {cel: {"pytania": ["czemu nutki znowu nie ida", "gdzie leci muzyka", "jaki port ma grajek"],
+                                         "slowa": ["nutki", "odtwarzacz", "grajek"]}}
     ix = w.Indeks(sk)
     try:
         ix.odswiez()
         assert [x["sciezka"] for x in ix.szukaj("nutki znowu nie ida")][:1] == [cel]
+    finally:
+        ix.zamknij()
+
+
+def test_aktualizacja_notatki_z_pelnym_wpisem_nie_zabiera_jej_kluczy(sk):
+    """Notatka z kompletem kluczy (limit pytań i słów) po aktualizacji przez kompilację ma te same klucze i dalej jest
+    pierwsza na potoczne pytanie, którego słów nie ma w jej treści (14.12: aktualizacje wypychały stare klucze)."""
+    cel = "podmioty/karta floty"
+    notatka(sk, cel, "Karta floty", "Wirtualna karta do opłat za usługi.", typ="podmiot", linki=["podmioty/_hub-podmioty"])
+    pelny = {"pytania": [f"czym placimy za rejestracje numer {i}" for i in range(w.MAX_PYTAN_KLUCZY)],
+             "slowa": [f"plastik{i}" for i in range(w.MAX_SLOW_KLUCZY)]}
+    w.zapisz_klucze(sk, {cel: pelny})
+    szkic(sk, "fakt", "Karta floty ma nowy limit", "Karta floty ma limit 500 zł.", zrodlo="karta t_90")
+    model = model_z([{"wyniki": [{"decyzja": "aktualizacja", "sciezka": cel, "typ": "podmiot", "tytul": "Karta floty",
+                                  "streszczenie": "Wirtualna karta z limitem 500 zł.", "powod": "nowy limit",
+                                  "tresc": "Wirtualna karta do opłat za usługi. Limit 500 zł.",
+                                  "pytania": ["co to jest karta floty", "jaki limit ma karta floty"],
+                                  "slowa": ["karta floty", "limit"]}]}])
+    r = k.Kompilacja(sk, model).uruchom()
+    assert (r["aktualizacje"], r["bledy"]) == (1, 0), r
+    assert w.czytaj_klucze(sk)[cel] == pelny
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        assert [x["sciezka"] for x in ix.szukaj("czym placimy za rejestracje")][:1] == [cel]
     finally:
         ix.zamknij()
 
@@ -917,5 +942,5 @@ def test_klucze_przy_przekierowaniu_do_podmiotu_i_bliskiej_notatki(sk):
     r = k.Kompilacja(sk, model).uruchom()
     assert r["aktualizacje"] == 2 and r["nowe"] == 0 and r["notatki"] == [podmiot, "pojecia/audyt strony"], r
     assert w.czytaj_klucze(sk) == {
-        podmiot: {"pytania": ["na jakim porcie nutki", "gdzie gra muzyka"], "slowa": ["Odtwarzacz", "port muzyki"]},
+        podmiot: {"pytania": ["gdzie gra muzyka", "na jakim porcie nutki"], "slowa": ["odtwarzacz", "port muzyki"]},
         "pojecia/audyt strony": {"pytania": ["czy ktos sprawdza obrazki"], "slowa": ["kontrola jakosci"]}}

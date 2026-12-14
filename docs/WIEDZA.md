@@ -451,8 +451,8 @@ pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: przycisk w zakładc
    notatki: albo tworzy ją jako krótką, albo linkuje hub) i jej klucze do `.klucze.json` (§7): wynik ma pola `pytania`
    (3 do 5 wiadomości, którymi właściciel mógłby kiedyś zapytać o notatkę, nie znając tytułu: potocznie, krótko, innymi
    słowami) i `slowa` (do 8 synonimów, nazw potocznych i odpowiedników angielskich, których w notatce nie ma); nowa notatka
-   dostaje klucze wyniku, zmieniona (także po przekierowaniu do notatki podmiotu albo bliskiego tytułu) nowe przed
-   dotychczasowymi, bez powtórzeń; wynik bez tych pól zapisuje notatkę bez zmian w kluczach,
+   dostaje klucze wyniku, zmieniona (także po przekierowaniu do notatki podmiotu albo bliskiego tytułu) zachowuje
+   dotychczasowe, a nowe zajmują wolne miejsca do limitu, bez powtórzeń; wynik bez tych pól zapisuje notatkę bez zmian w kluczach,
 3. dopisuje `LOG.md` (`## [data] kompilacja | szkic X → notatka Y (nowa/aktualizacja)`); `INDEX.md` i listy w hubach
    odświeża potem `wiedza.py indeksuj` (bez modelu, więc zawsze zgodne z plikami),
 4. przenosi szkic do `skrzynka/zrobione/` (odpowiedź modelu bez JSON: ponowienie, po 3 nieudanych próbach szkic idzie do

@@ -7,7 +7,7 @@ notatek-kandydatów (FTS5) i z orzeczeniami właściciela w prompcie pyta głów
 o prawie tym samym tytule staje się aktualizacją albo odrzuceniem. Notatki pisze według schematu (frontmatter, streszczenie, linki: hub + sąsiedzi + inny folder; linki tylko
 do istniejących ścieżek), dopisuje LOG.md, przenosi szkic do `skrzynka/zrobione/`, odświeża INDEX i huby, robi punkt zapisu
 git. Klucze notatki z wyniku (pytania, którymi właściciel mógłby o nią zapytać, i słowa spoza notatki) idą do pliku kluczy
-skarbca (wiedza.zapisz_klucze): nowa notatka dostaje klucze wyniku, zmieniona sumę nowych i dotychczasowych; to samo
+skarbca (wiedza.zapisz_klucze): nowa notatka dostaje klucze wyniku, zmieniona zachowuje dotychczasowe i dobiera nowe do limitu; to samo
 objaśnienie ma prompt nadrabiania (SYSTEM_KLUCZE, `wiedza.py klucze`). Model dostaje szkice falami po ROWNOLEGLE (wątki),
 zapis idzie po kolei; szkic, którego temat właśnie zapisał wcześniejszy szkic tej fali (nowa notatka wśród kandydatów,
 której model nie widział), dostaje decyzję od nowa.
@@ -681,8 +681,8 @@ class Kompilacja:
 
     def _zapisz_klucze(self, rel: str, wynik: dict, nowa: bool) -> None:
         """Klucze notatki z wyniku modelu (pola "pytania" i "slowa") do pliku kluczy skarbca, zaraz po zapisie notatki
-        (wpis notatki, której nie ma, by przepadł): nowa notatka dostaje klucze wyniku, zmieniona sumę nowych
-        i dotychczasowych (nowe na początku, bez powtórzeń, w limitach). Wynik bez kluczy niczego nie zmienia. Pod blokadą
+        (wpis notatki, której nie ma, by przepadł): nowa notatka dostaje klucze wyniku, zmieniona zachowuje
+        dotychczasowe i dobiera nowe na wolne miejsca (bez powtórzeń, w limitach). Wynik bez kluczy niczego nie zmienia. Pod blokadą
         skarbca, którą przebieg trzyma od początku."""
         lib = self.lib
         klucze = lib.klucze_wpisu(wynik.get("pytania"), wynik.get("slowa"))
