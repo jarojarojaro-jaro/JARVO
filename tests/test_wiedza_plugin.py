@@ -471,34 +471,35 @@ def test_lustro_pamieci_i_wyciag(srodowisko, monkeypatch):
     assert p4.on_pre_compress(dluga) == ""
 
 
-@pytest.mark.parametrize("znaki,tury,zapis,wynik,wywolania_modelu,zapisane", [
-    (60, 1, 0, 40, 0, 0), (60, 1, 200, 40, 0, 0),
-    (299, 1, 0, 40, 0, 0), (300, 1, 0, 40, 1, 1),
-    (60, 2, 199, 40, 0, 0), (60, 2, 200, 39, 1, 0), (60, 2, 200, 40, 1, 1),
-])
-def test_progi_wyciagu_krotkiej_korekty(srodowisko, monkeypatch, znaki, tury, zapis, wynik, wywolania_modelu, zapisane):
-    """Pomiar obecnych progów na koniec sesji: zapis 0 oznacza brak odpowiedzi agenta."""
-    _, _, sk, p = srodowisko
-    korekta = "Nie wysyłaj raportu rano, wysyłaj go wieczorem.".ljust(znaki, "!")
-    rozmowa = [{"role": "user", "content": korekta}]
-    if tury == 2:
-        rozmowa.append({"role": "user", "content": "Codziennie."})
-    if zapis:
-        rozmowa.append({"role": "assistant", "content": "Tak."})
-        rozmowa[-1]["content"] += "." * (zapis - len(pl._zapis_rozmowy(rozmowa)[0]))
+@pytest.mark.parametrize("przerwa", ["cisza", "koniec sesji"])
+@pytest.mark.parametrize("restart", [False, True])
+def test_krotka_korekta_czeka_na_nastepny_wyciag(srodowisko, monkeypatch, przerwa, restart):
+    _, home, sk, p = srodowisko
+    korekta = "Nie wysyłaj raportu rano, wysyłaj go wieczorem.".ljust(60, "!")
+    kolejna = "Raport ma zawierać liczbę zamówień i sumę wpłat z każdego sklepu z ostatniego dnia."
     wywolania = []
 
     def model(system, user):
         wywolania.append(user)
-        return "## Korekty\n- Raport wieczorem.".ljust(wynik, "!")
+        return f"## Korekty\n- {korekta}" if korekta in user else "## Fakty\n- Raport ma zawierać liczbę zamówień."
 
-    monkeypatch.setattr(p, "_model", model)
-    p.on_session_end(rozmowa)
-    zrodla = list((sk.root / "zrodla/rozmowy").glob("*.md"))
-    szkice = list((sk.root / "skrzynka").glob("*.md"))
-    assert (len(wywolania), len(zrodla), len(szkice)) == (wywolania_modelu, zapisane, zapisane)
-    for plik in zrodla + szkice:
-        assert "Raport wieczorem" in plik.read_text(encoding="utf-8")
+    monkeypatch.setattr(pl.SkarbiecProvider, "_model", staticmethod(model))
+    p.sync_turn(korekta, "Rozumiem.")
+    if przerwa == "cisza":
+        p._obieg_ciszy(time.time() + 600)
+    else:
+        p.on_session_end([{"role": "user", "content": korekta}, {"role": "assistant", "content": "Rozumiem."}])
+    assert not wywolania
+    assert korekta in p._plik_bufora("sesja-123").read_text(encoding="utf-8")
+    if restart:
+        p.shutdown()
+        p = pl.SkarbiecProvider()
+        p.initialize("sesja-123", hermes_home=str(home), platform="api_server", agent_context="primary")
+    p.sync_turn(kolejna, "Raport uwzględni liczbę zamówień oraz sumę wpłat w podziale na sklepy.")
+    p._obieg_ciszy(time.time() + 600)
+    assert len(wywolania) == 1 and korekta in wywolania[0] and kolejna in wywolania[0]
+    szkic, = (sk.root / "skrzynka").glob("*.md")
+    assert korekta in szkic.read_text(encoding="utf-8")
 
 
 def test_tura_z_ekranem_albo_telefonem_daje_do_wyciagu_tylko_slowa_wlasciciela(srodowisko, monkeypatch):
