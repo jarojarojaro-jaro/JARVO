@@ -63,8 +63,9 @@ def _staly_zegar(start: float = 1_700_000_000.0):
     return zegar
 
 
-def _zbuduj_dom(tmp: Path, rozmowy_mod) -> tuple[Path, Path, object, list[dict]]:
-    """Tworzy próbny dom z rozmowy.db, state.db profilu jarvo (>= 50 MB, WAL) i kilkoma plikami w workspaces."""
+def _zbuduj_dom(tmp: Path, rozmowy_mod, *, tury: int = TUR_GLOWNYCH, kroki_na_ture: int = KROKOW_NA_TURE,
+                innych_sesji: int = INNYCH_SESJI) -> tuple[Path, Path, object, str]:
+    """Tworzy próbny dom z rozmowy.db, state.db profilu jarvo (WAL) i kilkoma plikami w workspaces."""
     dom = tmp / "dom"
     jarvo_dir = dom / "jarvo"
     (jarvo_dir / "state").mkdir(parents=True)
@@ -93,7 +94,7 @@ def _zbuduj_dom(tmp: Path, rozmowy_mod) -> tuple[Path, Path, object, list[dict]]
     )
     inne_sesje = [
         (f"s-inna-{i:03d}", "api_server", f"Inna sesja {i}", 1_699_000_000.0 + i * 100, 1_699_000_090.0 + i * 100)
-        for i in range(INNYCH_SESJI)
+        for i in range(innych_sesji)
     ]
     conn.executemany(
         "INSERT INTO sessions (id, source, title, started_at, last_activity_at) VALUES (?, ?, ?, ?, ?)",
@@ -132,7 +133,7 @@ def _zbuduj_dom(tmp: Path, rozmowy_mod) -> tuple[Path, Path, object, list[dict]]
     narzedzia = ("terminal", "read_file", "grep", "kanban_list")
     blok_wyniku = ("linia wyniku narzedzia z katalogu /opt/data/jarvo/workspaces/dane.txt " * 56) + "\n"
 
-    for tura in range(1, TUR_GLOWNYCH + 1):
+    for tura in range(1, tury + 1):
         pytanie = f"Tura {tura}: przeanalizuj moduł {tura} i zapisz podsumowanie w raporcie."
         user_id = next_id
         user_ts = ts
@@ -142,7 +143,7 @@ def _zbuduj_dom(tmp: Path, rozmowy_mod) -> tuple[Path, Path, object, list[dict]]
         ts += 1.0
 
         kroki_przebiegu = []
-        for k in range(1, KROKOW_NA_TURE + 1):
+        for k in range(1, kroki_na_ture + 1):
             narz = narzedzia[(tura + k) % len(narzedzia)]
             cid = f"call_t{tura:03d}_{k:03d}"
             nr_pliku = ((tura - 1) % 14) + 1
@@ -184,10 +185,10 @@ def _zbuduj_dom(tmp: Path, rozmowy_mod) -> tuple[Path, Path, object, list[dict]]
     )
     conn.executemany(sql_insert, wiersze_gl)
 
-    # 200 innych sesji z wynikami narzędzi (~5 KB na wiadomość), żeby baza przekroczyła 50 MB
+    # Inne sesje z wynikami narzędzi (~5 KB na wiadomość)
     tresc_inna = ("Dane archiwalne innej sesji profilu jarvo " * 125) + "\n"
     paczkowane: list[tuple] = []
-    for idx in range(INNYCH_SESJI):
+    for idx in range(innych_sesji):
         sid = f"s-inna-{idx:03d}"
         t0 = 1_699_000_001.0 + idx * 100
         for m in range(WIADOMOSCI_INNEJ):
@@ -285,14 +286,15 @@ def _normalizuj_json(tekst: str, dom: Path) -> str:
     return tekst.replace(dom.resolve().as_posix(), "/opt/data").replace(dom.as_posix(), "/opt/data")
 
 
-def _wykonaj_zapytanie(db, wid: str, czytnik, scalanie, budzenia, hq_core, ochrona, plik_fn, dom: Path) -> tuple[float, str, int]:
+def _wykonaj_zapytanie(db, wid: str, czytnik, scalanie, budzenia, hq_core, ochrona, plik_fn, dom: Path,
+                       limit: int = LIMIT_STRONY) -> tuple[float, str, int]:
     t0 = time.perf_counter()
     assert db.watek(wid) is not None
     wynik = scalanie.os_watku(
         db,
         czytnik,
         wid,
-        limit=LIMIT_STRONY,
+        limit=limit,
         budzenia=budzenia,
         etykieta=hq_core.tool_label,
         utajnij=ochrona.utajnij,
@@ -301,6 +303,34 @@ def _wykonaj_zapytanie(db, wid: str, czytnik, scalanie, budzenia, hq_core, ochro
     json_txt = json.dumps(wynik, ensure_ascii=False, separators=(",", ":"))
     ms = (time.perf_counter() - t0) * 1000.0
     return ms, _normalizuj_json(json_txt, dom), len(wynik["pozycje"])
+
+
+def _wypisz_udzialy_czterech(prof: cProfile.Profile, powtorzen: int) -> None:
+    """Wypisuje udział czterech głównych pozycji w łącznym czasie `_wykonaj_zapytanie` z cProfile."""
+    st = pstats.Stats(prof)
+    razem = 0.0
+    szukane = {
+        "przebiegi_osi": ("rozmowy.py", "przebiegi_osi"),
+        "_scal": ("scalanie.py", "_scal"),
+        "_rozwiaz_pliki": ("scalanie.py", "_rozwiaz_pliki"),
+        "wpisy": ("rozmowy.py", "wpisy"),
+    }
+    czasy: dict[str, tuple[int, float]] = {k: (0, 0.0) for k in szukane}
+    for (plik, _linia, nazwa), (cc, _nc, _tt, ct, _callers) in st.stats.items():
+        baza = Path(plik).name
+        if baza == "pomiar_osi.py" and nazwa == "_wykonaj_zapytanie":
+            razem += ct
+        for etykieta, (cel_plik, cel_nazwa) in szukane.items():
+            if baza == cel_plik and nazwa == cel_nazwa:
+                prev_cc, prev_ct = czasy[etykieta]
+                czasy[etykieta] = (prev_cc + cc, prev_ct + ct)
+    print(f"\nUdział 4 pozycji w spoczynku (cProfile, n={powtorzen}, razem={razem * 1000.0:.2f} ms, "
+          f"{razem * 1000.0 / max(1, powtorzen):.2f} ms/zapytanie):")
+    for etykieta in ("przebiegi_osi", "_scal", "_rozwiaz_pliki", "wpisy"):
+        cc, ct = czasy[etykieta]
+        proc = (ct / razem * 100.0) if razem > 0 else 0.0
+        print(f"  {etykieta:<18} wywołań: {cc:5d} | czas: {ct * 1000.0:8.2f} ms "
+              f"({ct * 1000.0 / max(1, powtorzen):6.2f} ms/zap.) | udział: {proc:5.1f}%")
 
 
 def _podsumuj(nazwa: str, czasy: list[float]) -> tuple[float, float]:
@@ -314,6 +344,14 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Pomiar wydajności osi rozmowy w spoczynku i po dopisaniu do state.db.")
     ap.add_argument("--zapisz-wzorzec", metavar="PLIK", help="zapisz wzorzec JSON wszystkich kroków do pliku")
     ap.add_argument("--wzorzec", metavar="PLIK", help="porównaj JSON każdego kroku bajt w bajt ze wzorcem")
+    ap.add_argument("--tury", type=int, default=TUR_GLOWNYCH, help=f"liczba tur w sesji głównej (domyślnie {TUR_GLOWNYCH})")
+    ap.add_argument("--kroki", type=int, default=KROKOW_NA_TURE, help=f"liczba kroków narzędzi na turę (domyślnie {KROKOW_NA_TURE})")
+    ap.add_argument("--inne-sesje", type=int, default=INNYCH_SESJI, help=f"liczba innych sesji w state.db (domyślnie {INNYCH_SESJI})")
+    ap.add_argument("--limit", type=int, default=LIMIT_STRONY, help=f"limit pozycji na stronie osi (domyślnie {LIMIT_STRONY})")
+    ap.add_argument("--spoczynek", type=int, default=POWTORZENIA_SPOCZYNEK,
+                    help=f"liczba powtórzeń serii spoczynek (domyślnie {POWTORZENIA_SPOCZYNEK})")
+    ap.add_argument("--profil-spoczynek", action="store_true",
+                    help="dodatkowo profiluj serię spoczynek w cProfile i wypisz udział 4 pozycji")
     args = ap.parse_args(argv)
 
     t_start = time.perf_counter()
@@ -326,7 +364,9 @@ def main(argv: list[str] | None = None) -> int:
 
     with tempfile.TemporaryDirectory(prefix="jarvo-pomiar-osi-") as tmp_str:
         tmp = Path(tmp_str)
-        dom, state_db, db, wid = _zbuduj_dom(tmp, rozmowy)
+        dom, state_db, db, wid = _zbuduj_dom(
+            tmp, rozmowy, tury=args.tury, kroki_na_ture=args.kroki, innych_sesji=args.inne_sesje
+        )
         rozmiar_mb = state_db.stat().st_size / (1024 * 1024)
         conn_check = sqlite3.connect(state_db)
         wierszy_gl = conn_check.execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (SESJA_GLOWNA,)).fetchone()[0]
@@ -334,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
         conn_check.close()
         budowa_s = time.perf_counter() - t_start
         print(f"Dom próbny gotowy w {budowa_s:.2f} s: state.db = {rozmiar_mb:.1f} MB, sesji = {sesji_razem}, "
-              f"wierszy w głównej sesji = {wierszy_gl}")
+              f"wierszy w głównej sesji = {wierszy_gl}, tur = {args.tury}, limit = {args.limit}")
 
         roots = hq_core.Roots(jarvo_dir=dom / "jarvo", korzen=dom)
 
@@ -353,25 +393,42 @@ def main(argv: list[str] | None = None) -> int:
         odpowiedzi: dict[str, str] = {}
 
         # 1. Zimny start
-        ms_zimny, txt_zimny, ile_poz = _wykonaj_zapytanie(db, wid, czytnik, scalanie, budzenia, hq_core, ochrona, plik_fn, dom)
+        ms_zimny, txt_zimny, ile_poz = _wykonaj_zapytanie(
+            db, wid, czytnik, scalanie, budzenia, hq_core, ochrona, plik_fn, dom, limit=args.limit
+        )
         odpowiedzi["zimny"] = txt_zimny
         print(f"Pozycji na stronie: {ile_poz}, rozmiar JSON: {len(txt_zimny.encode('utf-8')) / 1024:.1f} KB")
 
-        # 2. 20 powtórzeń w spoczynku
+        # 2. Powtórzenia w spoczynku (czysty pomiar bez narzutu cProfile)
         czasy_spoczynek: list[float] = []
-        for idx in range(POWTORZENIA_SPOCZYNEK):
-            ms, txt, _ = _wykonaj_zapytanie(db, wid, czytnik, scalanie, budzenia, hq_core, ochrona, plik_fn, dom)
+        for idx in range(args.spoczynek):
+            ms, txt, _ = _wykonaj_zapytanie(
+                db, wid, czytnik, scalanie, budzenia, hq_core, ochrona, plik_fn, dom, limit=args.limit
+            )
             czasy_spoczynek.append(ms)
             if idx == 0:
                 odpowiedzi["spoczynek"] = txt
             elif txt != odpowiedzi["spoczynek"]:
                 raise AssertionError(f"Rozbieżność JSON w spoczynku (próba {idx + 1})")
 
+        # 2b. Opcjonalny cProfile dla serii w spoczynku (osobny bieg, żeby nie zniekształcać czasów wyżej)
+        prof_spoczynek = None
+        if args.profil_spoczynek:
+            prof_spoczynek = cProfile.Profile()
+            for _ in range(args.spoczynek):
+                prof_spoczynek.enable()
+                _wykonaj_zapytanie(
+                    db, wid, czytnik, scalanie, budzenia, hq_core, ochrona, plik_fn, dom, limit=args.limit
+                )
+                prof_spoczynek.disable()
+
         # 3. 20 razy: dopisz 5 wiadomości osobnym połączeniem, potem zapytaj o oś (czysty pomiar bez narzutu cProfile)
         czasy_dopisek: list[float] = []
         for idx in range(1, POWTORZENIA_DOPISEK + 1):
             _dopisz_5_wiadomosci(state_db, idx)
-            ms, txt, _ = _wykonaj_zapytanie(db, wid, czytnik, scalanie, budzenia, hq_core, ochrona, plik_fn, dom)
+            ms, txt, _ = _wykonaj_zapytanie(
+                db, wid, czytnik, scalanie, budzenia, hq_core, ochrona, plik_fn, dom, limit=args.limit
+            )
             czasy_dopisek.append(ms)
             odpowiedzi[f"dopisek_{idx:02d}"] = txt
 
@@ -380,14 +437,23 @@ def main(argv: list[str] | None = None) -> int:
         for idx in range(POWTORZENIA_DOPISEK + 1, 2 * POWTORZENIA_DOPISEK + 1):
             _dopisz_5_wiadomosci(state_db, idx)
             prof.enable()
-            _wykonaj_zapytanie(db, wid, czytnik, scalanie, budzenia, hq_core, ochrona, plik_fn, dom)
+            _wykonaj_zapytanie(
+                db, wid, czytnik, scalanie, budzenia, hq_core, ochrona, plik_fn, dom, limit=args.limit
+            )
             prof.disable()
 
         print("\nWyniki czasów:")
         _podsumuj("Zimny start", [ms_zimny])
-        _podsumuj("Spoczynek (20x)", czasy_spoczynek)
+        _podsumuj(f"Spoczynek ({args.spoczynek}x)", czasy_spoczynek)
         _podsumuj("Po dopisaniu 5 wiad. (20x)", czasy_dopisek)
         print(f"Licznik odczytów czytnika: {czytnik.odczyty}")
+
+        if prof_spoczynek is not None:
+            _wypisz_udzialy_czterech(prof_spoczynek, args.spoczynek)
+            print("\nTop 15 funkcji (cProfile, czas łączny cumtime, seria spoczynek):")
+            buf_s = io.StringIO()
+            pstats.Stats(prof_spoczynek, stream=buf_s).sort_stats("cumulative").print_stats(15)
+            print(buf_s.getvalue().rstrip())
 
         print("\nTop 15 funkcji (cProfile, czas łączny cumtime, seria po dopisaniu):")
         buf = io.StringIO()
