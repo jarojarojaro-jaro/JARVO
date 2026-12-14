@@ -18,6 +18,7 @@ metadata:
 
 Grafiki z tekstem, logo i danymi robisz jako **HTML/CSS renderowany do PNG**: ostre litery, dokładne kolory
 marki, łatwe warianty i wersje językowe. Zdjęcia/ilustracje z AI (`generacja-ai`) wstawiasz jako tło lub element.
+Tło ze zdjęcia wycinasz `rembg i -m u2net wejscie.png wyjscie.png`, zawsze z `-m u2net` (model 176 MB, Apache-2.0; domyślny model rembg ma licencję tylko niekomercyjną i bierze 6,7 GB pamięci).
 
 ## Kroki
 1. **Brief grafiki:** cel, platforma (`formaty-platform`), komunikat (1 myśl), CTA, elementy obowiązkowe (logo, cena, data).

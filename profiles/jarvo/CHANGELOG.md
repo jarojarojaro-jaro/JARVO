@@ -1,7 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
-- Zależności obrazu i locków z poprawkami bezpieczeństwa: Pillow 13.0.0 we wszystkich lockach (z threejs-materials 1.2.5, rembg 2.0.92 i docling 2.142.0), certifi 2026.11.20 w warsztacie 3D oraz cross-spawn 7.1.2 i glob 13.0.7 w narzędziach Node.
+- Studio wycina tło poleceniem `rembg i -m u2net` (model 176 MB na licencji Apache-2.0).
+- Zależności obrazu i locków z poprawkami bezpieczeństwa: Pillow 13.0.0 we wszystkich lockach (z threejs-materials 1.2.5, rembg 2.0.92 i docling 2.142.1), certifi 2026.11.20 w warsztacie 3D oraz cross-spawn 7.1.2 i glob 13.0.7 w narzędziach Node.
 - Oś rozmowy z sesją omp (Operator, Kernel) redaguje intencję każdego kroku raz i pamięta wynik, a stronę osi panel koduje do JSON w wątku roboczym, więc odświeżenie nie wstrzymuje innych zapytań.
 - Nowe wersje: Camoufox 159.0-beta.47 (repo i wydania pod nazwą Camoucat, ruch przeglądarki idzie przez proxy pierwszego kontekstu), HyperFrames 0.10.43 (szybszy render i wycinanie klipów w check, flagi bez zmian) i html-validate 11.29.0 (nowe reguły dialog-name i valid-table-headers).
 - Edytor wideo reaguje na kliknięcie od razu: eksport oddaje klatki w trakcie przygotowania i przerywa się po zamknięciu edytora, siatka krojów stylizuje się po otwarciu panelu, „Wyodrębnij” pokazuje stan w toku.

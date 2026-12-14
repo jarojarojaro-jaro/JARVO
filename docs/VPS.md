@@ -105,7 +105,7 @@ z rejestru ich nie ma, więc z `rembg`, `media`, `office`, `docling` albo `manim
 
 | Dodatek | Co daje | Dysk |
 |---|---|---|
-| `rembg` | wycinanie tła ze zdjęć (Studio) | ~0,5 GB + model 170 MB |
+| `rembg` | wycinanie tła ze zdjęć (Studio) | ~0,5 GB + model u2net 176 MB (`rembg i -m u2net`) |
 | `media` | auto-editor: automatyczne cięcie ciszy w nagraniach | ~0,2 GB |
 | `office` | LibreOffice: XLSX/PPTX/DOC → PDF | ~0,5 GB |
 | `docling` | PDF/DOCX → Markdown z modelami ML (tabele, układ) | ~1–2 GB |
