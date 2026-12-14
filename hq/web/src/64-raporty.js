@@ -309,7 +309,7 @@ const Raport = (React.memo || ((f) => f))(function RaportW({ r, rozmowca, kolor,
   const id = `j-rap-r-${r.id}`, wybrany = szeroki && wybranyId === r.id, rozwiniety = caly && !szeroki, calosc = maCalosc(r);
   const wybierz = (e) => { if (szeroki && !e.target.closest("button, a")) onWybierz(r.id); };
   return html`<article class=${cx("j-rap-r", `is-${stanRaportu(r)}`, r.nowy && "is-nowy", rozwiniety && "is-caly", wybrany && "is-wybrany")}
-      data-raport=${r.id} style=${{ "--j-rap-kolor": kolor }} aria-labelledby=${id} onClick=${wybierz}>
+      data-raport=${r.id} style=${{ "--j-rap-kolor": kolor }} aria-labelledby=${id} aria-current=${wybrany ? "true" : undefined} onClick=${szeroki ? wybierz : undefined}>
     <${NaglowekRaportu} r=${r} id=${id}/>
     <p class="j-rap-sedno">${r.sedno || nazwaRaportu(r.profil, r.rodzaj)}</p>
     <${Punkty} punkty=${r.punkty}/>
