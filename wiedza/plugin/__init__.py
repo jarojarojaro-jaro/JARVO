@@ -542,7 +542,7 @@ def _czas_tury(m: dict) -> str:
     return czas.strftime("%Y-%m-%d %H:%M")
 
 
-def _zapis_rozmowy(messages: List[Dict[str, Any]], od_tury: int = 0, czasy: tuple = ()) -> tuple[str, int, List[str], str]:
+def _zapis_rozmowy(messages: List[Dict[str, Any]], agent: str, od_tury: int = 0, czasy: tuple = ()) -> tuple[str, int, List[str], str]:
     """Czytelny zapis od `od_tury`-tej wypowiedzi użytkownika; (tekst, liczba tur użytkownika, nowe wiadomości,
     dzień ostatniej tury). Z tury, w której agent użył ekranu albo telefonu, zostaje wiadomość
     użytkownika i znacznik POMINIETY_EKRAN: wywołania, wyniki i odpowiedź agenta to treść ekranu (cudze dane)."""
@@ -554,12 +554,19 @@ def _zapis_rozmowy(messages: List[Dict[str, Any]], od_tury: int = 0, czasy: tupl
             ekranowe.add(nr)
     linie, tury, nowe, zaznaczone = [], 0, [], set()
     data = ""
+    kto = f"AGENT {agent}"
+
+    def dodaj(autor: str, tekst: str, czas: str = "") -> None:
+        # Cytowane etykiety w treści nie zaczynają nowej wypowiedzi.
+        naglowek = (f"[{czas}] " if czas else "") + f"{autor}: "
+        linie.append(naglowek + "\n  ".join(tekst.splitlines()))
+
     for m in messages:
         rola, tresc = m.get("role"), m.get("content")
         if rola != "user" and tury in ekranowe:
             if tury > od_tury and tury not in zaznaczone:
                 zaznaczone.add(tury)
-                linie.append(f"AGENT: {POMINIETY_EKRAN}")
+                dodaj(kto, POMINIETY_EKRAN)
             continue
         if isinstance(tresc, list):   # bloki multimodalne
             tresc = " ".join(str(b.get("text", "")) for b in tresc if isinstance(b, dict))
@@ -571,20 +578,28 @@ def _zapis_rozmowy(messages: List[Dict[str, Any]], od_tury: int = 0, czasy: tupl
             nowe.append(tresc)
             czas = _czas_tury(m) or (czasy[tury - nr - 1] if nr - tury < len(czasy) else "")
             data = czas[:10]
-            linie.append((f"[{czas}] " if czas else "") + f"UŻYTKOWNIK: {tresc[:4000]}")
+            dodaj("WŁAŚCICIEL", tresc[:4000], czas)
         elif tury <= od_tury:
             continue
         elif rola == "assistant":
+            czas = _czas_tury(m)
             for tc in m.get("tool_calls") or []:
                 fn = (tc.get("function") or {}) if isinstance(tc, dict) else {}
-                linie.append(f"AGENT (narzędzie {fn.get('name', '?')}): {str(fn.get('arguments', ''))[:200]}")
+                dodaj(kto, f"(narzędzie {fn.get('name', '?')}) {str(fn.get('arguments', ''))[:200]}", czas)
             if tresc:
-                linie.append(f"AGENT: {tresc[:4000]}")
+                dodaj(kto, tresc[:4000], czas)
         elif rola == "tool" and tresc:
-            linie.append(f"NARZĘDZIE: {tresc[:300]}")
+            dodaj("NARZĘDZIE", tresc[:300], _czas_tury(m))
+    # Gdy limit przecina wypowiedź, jej końcówka nadal musi mieć autora.
+    pozostalo = MAX_ZNAKOW_ROZMOWY
+    for i in range(len(linie) - 1, -1, -1):
+        if len(linie[i]) > pozostalo:
+            autor, _, tekst = linie[i].partition(": ")
+            ile = pozostalo - len(autor) - 3
+            linie[:i + 1] = ["[…początek pominięty…]"] + ([f"{autor}: …{tekst[-ile:]}"] if ile > 0 else [])
+            break
+        pozostalo -= len(linie[i]) + 1
     zapis = "\n".join(linie)
-    if len(zapis) > MAX_ZNAKOW_ROZMOWY:
-        zapis = "[…początek pominięty…]\n" + zapis[-MAX_ZNAKOW_ROZMOWY:]
     return zapis, tury, nowe, data
 
 
@@ -1451,7 +1466,7 @@ class SkarbiecProvider(MemoryProvider):
             with self._lock:
                 if b := self._bufor.get(sid):
                     czasy = tuple(t[3] for t in b["tury"][b["wyciagnieto"]:])
-        zapis, tury, nowe, data = _zapis_rozmowy(messages, od_tury, czasy)
+        zapis, tury, nowe, data = _zapis_rozmowy(messages, self._agent, od_tury, czasy)
         if not _dosc_tresci(nowe) or len(zapis) < 200:
             return None
         lib = _lib()
