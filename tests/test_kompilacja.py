@@ -251,6 +251,22 @@ def test_rozmowa_daje_kilka_notatek_i_zly_folder_jest_poprawiany(sk):
     assert "- hub: [[rozmowy/_hub-rozmowy]]" in tresc and fm["agent"] == "jarvo-web"
 
 
+@pytest.mark.parametrize("ponownie", [False, True])
+def test_rozmowa_zapisuje_piaty_wynik(sk, ponownie):
+    if ponownie:
+        notatka(sk, "rozmowy/dostawy", "Dostawy", "Wstępny plan.", typ="rozmowa", zrodlo="rozmowa x", agent="jarvo-web")
+    miasta = ["Kraków", "Toruń", "Gdynia", "Poznań"]
+    fakty = [f"{miasto}: odbiór o {i + 8}:00." for i, miasto in enumerate(miasta)]
+    szkic(sk, "rozmowa", "Dostawy", "\n".join(fakty), zrodlo="rozmowa x")
+    wyniki = [{"decyzja": "nowa", "typ": "rozmowa", "tytul": "Dostawy", "tresc": "Ustalono godziny odbioru."}]
+    wyniki.extend({"decyzja": "nowa", "typ": "projekt", "tytul": miasto, "tresc": fakt}
+                   for miasto, fakt in zip(miasta, fakty))
+    k.Kompilacja(sk, model_z([{"wyniki": wyniki}])).uruchom()
+    assert sk.istnieje("rozmowy/dostawy")
+    for miasto, fakt in zip(miasta, fakty):
+        assert fakt in sk.wczytaj("projekty/" + miasto.lower()).tresc
+
+
 def test_zly_json_ponowienie_licznik_prob_i_odrzucenie_sekretu(sk):
     p = sk.root / f"{szkic(sk, 'fakt', 'Coś', 'Treść czegoś.')}.md"
     model = model_z(["to nie jest json", "nadal nie"])

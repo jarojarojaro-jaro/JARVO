@@ -409,7 +409,8 @@ błędem wywołania modelu czeka 15 min (Hermes wyłącza wtedy dostawcę na 10 
 do notatki mija więc ok. 15–25 min (10 min ciszy, 5 min spokoju skrzynki, kompilacja), a nie 30–90 min. Blokada w `state/`
 pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: przycisk w zakładce Wiedza, `jarvo wiedza kompiluj` (samo `python3 kompilacja.py` bez modelu Hermesa w tym Pythonie przekazuje przebieg do niego) albo `scripts/wiedza-kompiluj.sh` w kontenerze
 (`--na-sucho` pokazuje szkice i kandydatów bez modelu i bez zapisu). Dla każdego szkicu:
-1. Wyciąg z rozmowy trafia do modelu w całości, także po 6000. znaku.
+1. Wyciąg z rozmowy trafia do modelu w całości, także po 6000. znaku. Kompilator przetwarza wszystkie wyniki
+   odpowiedzi: podsumowanie i osobne notatki dla trwałych ustaleń.
    Kompilator wyszukuje istniejące notatki (FTS5 + INDEX; szkic z lustra pamięci osobno dla każdego wpisu) i z orzeczeniami właściciela
    (`orzeczenia/wszyscy` i plik agenta szkicu, z datami) oraz datą `zmieniono` kandydatów w prompcie decyduje: **aktualizacja**
    istniejącej, **nowa** notatka, **odrzucenie** (szum, duplikat, brak źródła; z lustra pamięci zostają tylko nowe fakty) albo
@@ -419,7 +420,7 @@ pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: przycisk w zakładc
    zdań to odrzucenie (duplikat), z nowymi aktualizacja istniejącej (dopisane zdania, tytuł i ścieżka zostają).
    **Wersje tej samej notatki (od 2026-11-15):** kilka szkiców o tym samym tytule od tego samego agenta, z tym samym
    źródłem i sesją (np. wersja przed recenzją i poprawka po niej) = liczy się najnowszy, starsze idą do `zrobione/`
-   bez modelu (LOG: „zastąpiony nowszą wersją”). Szkic o tytule notatki, którą ten sam agent napisał z tego samego
+   bez modelu (LOG: „zastąpiony nowszą wersją”). Przy jednym wyniku szkic o tytule notatki, którą ten sam agent napisał z tego samego
    źródła, to jej nowa wersja: treść notatki = treść szkicu, bez scalania (scalanie przywracało słowa usunięte
    poprawką); ta sama treść = odrzucenie. Inne źródło dalej idzie zwykłą drogą (aktualizacja albo sprzeczność, §1 zasada 4),
 2. pisze notatkę według §3 (frontmatter, streszczenie, linki: hub + 2 sąsiadów + 1 między folderami; bez linku do nieistniejącej
