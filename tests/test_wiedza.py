@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import unicodedata
@@ -903,6 +904,65 @@ def test_dlugie_pytanie_zostawia_najrzadsze_slowa(skarbiec):
         assert "zielonka" in wybrane and len(wybrane) <= w.MAX_SLOW_ZAPYTANIA and not any(s.startswith("slowo") for s in wybrane)
         assert ix.szukaj(dlugie, limit=3)[0]["sciezka"] == "projekty/kampania zielonka"
         assert ix.slowa_informacyjne(" ".join(f"brak{i}" for i in range(15))) == [f"brak{i}" for i in range(12)]
+    finally:
+        ix.zamknij()
+
+
+def test_bm25_remisy_jak_w_zlaczeniu_z_wpisami(tmp_path):
+    """Ranking BM25 liczony na samym FTS5 (metadane z widoku `wpisy` dopiero dla wybranych, 14.12) daje kolejność
+    dawnego złączenia z `wpisy` przed LIMIT także przy remisach, częstych przy krótkich wpisach z jednym trafionym
+    słowem: przy równym bm25 notatka przed sekcją, dalej w kolejności dodania; na granicy limitu tak samo, a zakres
+    liczy się przed limitem."""
+    sk = w.Skarbiec(tmp_path / "knowledge", tmp_path / "state")
+    sk.root.mkdir(parents=True)
+    ix = w.Indeks(sk)
+    try:
+        with ix.db:
+            for s, tytul in (("b/n0", "x"), ("a/dluga#S1", "x"), ("a/n1", "x"), ("a/dluga#S2", "x"), ("a/n2", "x"),
+                             ("a/n3", "x"), ("a/lepsza", "zebra")):            # rowid po kolei; poza a/lepsza ten sam wynik
+                ix.db.execute("INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi) VALUES (?, ?, '', 'zebra', '')", (s, tytul))
+                if "#" in s:
+                    ix.db.execute("INSERT INTO sekcje(sciezka, rodzic, tytul, typ) VALUES (?, 'a/dluga', ?, 'fakt')", (s, tytul))
+                else:
+                    ix.db.execute("INSERT INTO pliki(sciezka, tytul, typ) VALUES (?, ?, 'fakt')", (s, tytul))
+
+        def bm25(ile, zakres=()):
+            return [r["sciezka"] for r, _w in ix._bm25('"zebra"*', ile, zakres, "p.sciezka")]
+        assert bm25(10) == ["a/lepsza", "b/n0", "a/n1", "a/n2", "a/n3", "a/dluga#S1", "a/dluga#S2"]
+        assert bm25(3) == ["a/lepsza", "b/n0", "a/n1"]
+        assert bm25(6) == ["a/lepsza", "b/n0", "a/n1", "a/n2", "a/n3", "a/dluga#S1"]
+        assert bm25(3, ("a/",)) == ["a/lepsza", "a/n1", "a/n2"]
+        assert [r["sciezka"] for r in ix.szukaj("zebra", limit=3)] == ["a/lepsza", "b/n0", "a/n1"]
+    finally:
+        ix.zamknij()
+
+
+def test_porzadki_fts_bez_zmiany_wynikow(tmp_path, capsys):
+    """`porzadkuj_fts` (indeksuj, raz na przebieg kompilacji) scala FTS5 po serii zmian i usunięć notatek: szukanie daje
+    te same wyniki co przed scaleniem. Baza zajęta przez inny proces: ostrzeżenie, bez wyjątku."""
+    sk = w.Skarbiec(tmp_path / "knowledge", tmp_path / "state")
+    sk.root.mkdir(parents=True)
+    ix = w.Indeks(sk)
+    try:
+        for runda in range(6):
+            for i in range(12):
+                notatka(sk, f"pojecia/notatka {i}", f"Notatka {i} o stronach",
+                        f"Runda {runda}: strona klienta {i}, kopie co noc, formularze bez spamu, wersja {runda * i}.")
+            if runda % 2:
+                (sk.root / "pojecia" / f"notatka {runda}.md").unlink()
+            ix.odswiez()
+        pytania = ("kopie stron co noc", "formularze bez spamu", "strona klienta 7", "wersja runda")
+        przed = [ix.szukaj(q, limit=8) for q in pytania]
+        assert all(przed) and ix.porzadkuj_fts()
+        assert [ix.szukaj(q, limit=8) for q in pytania] == przed
+        inny = sqlite3.connect(sk.stan / "wiedza.db")
+        inny.execute("BEGIN EXCLUSIVE")
+        ix.db.execute("PRAGMA busy_timeout = 0")
+        try:
+            assert ix.porzadkuj_fts() is False and "porządki indeksu FTS5 nieudane" in capsys.readouterr().err
+        finally:
+            inny.rollback()
+            inny.close()
     finally:
         ix.zamknij()
 

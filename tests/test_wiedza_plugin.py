@@ -62,6 +62,9 @@ def srodowisko(tmp_path, monkeypatch):
     monkeypatch.setenv("WIEDZA_DZIS", "2026-09-30")
     monkeypatch.delenv("JARVO_KNOWLEDGE_DIR", raising=False)
     monkeypatch.delenv("JARVO_STATE_DIR", raising=False)
+    # Przypomnienie pomija przegląd plików do INDEKS_SWIEZY_S po dowolnym odświeżeniu (tu: zasiew), a testy dopisują
+    # notatki i od razu pytają: zawsze z przeglądem (pomijanie sprawdza test_przypomnienie_bez_przegladu_po_odswiezeniu).
+    monkeypatch.setattr(pl._lib(), "INDEKS_SWIEZY_S", 0)
     root = tmp_path / "data"
     home = root / "profiles" / "jarvo-web"
     home.mkdir(parents=True)
@@ -280,6 +283,42 @@ def test_przypomnienie_wektorami_z_uslugi_i_slowami_bez_niej(srodowisko):
         assert wyn and wyn[0]["sciezka"] == "agenci/jarvo-web/lightpanda nie renderuje three.js"
     r = p.prefetch("zrzut strony z three.js jest pusty")
     assert "lightpanda nie renderuje" in r and _dziennik(root)["silnik"] == "slowa"
+
+
+def test_przypomnienie_bez_przegladu_po_odswiezeniu(srodowisko, monkeypatch):
+    """Przegląd plików skarbca (ok. 100 ms przy 2 000 notatek) przed każdą turą pomijany, gdy dowolny proces odświeżył
+    indeks w ostatnich INDEKS_SWIEZY_S sekund (znacznik w meta indeksu, pisze go każde odświeżenie): notatka dopisana
+    zaraz po odświeżeniu wraca w przypomnieniu po tym czasie, a wiedza_szukaj odświeża jak zawsze. Bez znacznika albo
+    ze starym: przegląd jak dawniej."""
+    root, home, sk, p = srodowisko
+    lib = pl._lib()
+    monkeypatch.setattr(lib, "INDEKS_SWIEZY_S", 20.0)
+    przeglady = []
+    pliki_ze_stanem = lib.Skarbiec.pliki_ze_stanem
+    monkeypatch.setattr(lib.Skarbiec, "pliki_ze_stanem", lambda self: przeglady.append(1) or pliki_ze_stanem(self))
+    baza = root / "jarvo" / "state" / "wiedza.db"
+
+    def znacznik(wartosc):
+        with sqlite3.connect(baza) as db:
+            db.execute("DELETE FROM meta WHERE klucz = 'odswiezono'")
+            if wartosc is not None:
+                db.execute("INSERT INTO meta VALUES ('odswiezono', ?)", (str(wartosc),))
+
+    znacznik(None)                                                                   # bez znacznika: przegląd
+    assert "lightpanda nie renderuje" in p.prefetch("czemu zrzut strony z three.js jest pusty?") and len(przeglady) == 1
+    sk.zapisz_plik("agenci/jarvo-web/kadry w safari", w.sklej(
+        {"typ": "fakt", "tagi": ["web"], "utworzono": "2026-09-30", "zmieniono": "2026-09-30", "status": "aktualna", "zrodlo": "karta t_2"},
+        "# Kadry w Safari\n\n**Safari przycina kadry animacji przy przewijaniu.**\n"))
+    assert "kadry w safari" not in p.prefetch("czemu Safari przycina kadry?") and len(przeglady) == 1   # świeży: bez
+    znacznik(time.time() - 21)                                                       # stary znacznik: przegląd
+    assert "kadry w safari" in p.prefetch("czy Safari przycina kadry animacji?") and len(przeglady) == 2
+    znacznik(time.time() + 3600)                                                     # z przyszłości (zegar): przegląd
+    assert p.prefetch("Safari i kadry animacji przy przewijaniu") and len(przeglady) == 3
+    sk.zapisz_plik("agenci/jarvo-web/fonty w safari", w.sklej(
+        {"typ": "fakt", "tagi": ["web"], "utworzono": "2026-09-30", "zmieniono": "2026-09-30", "status": "aktualna", "zrodlo": "karta t_3"},
+        "# Fonty w Safari\n\n**Safari ładuje fonty zmienne dopiero po przewinięciu.**\n"))
+    wyn = json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": "fonty w Safari"}))["wyniki"]
+    assert wyn[0]["sciezka"] == "agenci/jarvo-web/fonty w safari" and len(przeglady) == 4     # narzędzie: zawsze
 
 
 def test_narzedzia(srodowisko):

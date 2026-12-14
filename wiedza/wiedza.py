@@ -34,7 +34,8 @@ Jeden piszący (§6): `Blokada` = blokada systemu (msvcrt na Windows, fcntl na P
 state/wiedza.lock z PID-em i czasem (ten sam format czyta i stawia scripts/install_fleet.py przy zasiewie).
 Wektory (docs/WIEDZA.md §7, W4): model e5-small działa w osobnej usłudze (wiedza/wektory.py, venv narzędzi), a ten
 plik zostaje przy bibliotece standardowej: KlientWektorow pyta ją po HTTP na 127.0.0.1 z tokenem ze state/wektory.json,
-wektory notatek leżą w tabeli `wektory` w state/wiedza.db, iloczyn skalarny liczy czysty Python.
+wektory notatek leżą w tabeli `wektory` w state/wiedza.db, a ranking pytania liczy usługa jednym mnożeniem macierzy
+z tej samej tabeli (czysty Python, najblizsze_wektory: atrapa w testach i usługa innego katalogu stanu).
 """
 from __future__ import annotations
 
@@ -252,6 +253,9 @@ MAX_ALIASOW = 8                   # aliasów jednej notatki (frontmatter `aliasy
 MAX_DOPISKOW_ALIASOW = 5          # tytułów dopisanych do jednego zapytania
 MAX_NOTATEK_ALIASU = 2            # alias wpisany w więcej notatek to słowo ogólne („JARO”, „właściciel”), nie nazwa notatki
 WERSJA_INDEKSU = "4"              # 3: sekcje i streszczenia hubów, 4: sekcja z samą tabelą; inna wersja = jedno pełne odświeżenie
+INDEKS_SWIEZY_S = 20.0            # przypomnienie przed turą bez przeglądu plików, gdy dowolny proces odświeżył indeks tyle
+                                  # sekund temu (Indeks.odswiez_przed_tura): przegląd to ok. 100 ms przy 2 000 notatek,
+                                  # a notatka zmieniona w tym czasie wraca w przypomnieniu najpóźniej po INDEKS_SWIEZY_S
 HUB_AGENTA_RE = re.compile(r"^agenci/[^/]+/_hub-[^/]+$")
 SEKRETY = [
     ("klucz Stripe", re.compile(r"\bsk_(live|test)_[A-Za-z0-9]{8,}")),
@@ -824,14 +828,14 @@ def folder_w_zakresie(folder: str, zakres) -> bool:
 
 
 def _warunek_zakresu(zakres) -> tuple[str, list[str]]:
-    """Warunek SQL na kolumnę `p.sciezka` (LIMIT liczy wtedy tylko notatki z zakresu)."""
+    """Warunek SQL na kolumnę `sciezka` tabeli FTS5 (ranking BM25 liczy wtedy tylko notatki z zakresu)."""
     czesci, arg = [], []
     for z in zakres:
         if z.endswith("/"):
-            czesci.append("p.sciezka LIKE ? ESCAPE '\\'")
+            czesci.append("sciezka LIKE ? ESCAPE '\\'")
             arg.append(z.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
         else:
-            czesci.append("p.sciezka = ?")
+            czesci.append("sciezka = ?")
             arg.append(z)
     return "(" + " OR ".join(czesci) + ")", arg
 
@@ -894,7 +898,7 @@ class Skarbiec:
 
     def pliki_ze_stanem(self) -> dict[str, tuple[float, int]]:
         """Notatki (ścieżka bez `.md`) → (mtime, rozmiar) jednym przejściem os.walk: bez katalogów z kropką i szablonów
-        (brands/_szablon), bez plików specjalnych w korzeniu. Odświeżenie indeksu przed każdą turą: rglob ze stat-em
+        (brands/_szablon), bez plików specjalnych w korzeniu. Odświeżenie indeksu przed turą: rglob ze stat-em
         osobno to ok. 55 ms na 1 200 plików, os.walk ok. 7 ms (pomiar 20.11)."""
         out: dict[str, tuple[float, int]] = {}
         korzen = str(self.root)
@@ -1106,13 +1110,15 @@ class Indeks:
         wersja = self.db.execute("SELECT wartosc FROM meta WHERE klucz = 'wersja'").fetchone()
         self._przebuduj = wersja is None or wersja[0] != WERSJA_INDEKSU      # indeks sprzed aliasów: raz od nowa
         self.silnik = "slowa"                   # silnik ostatniego szukaj(): hybryda | wektory | slowa (dziennik przypomnień)
+        self._rozszerzone: dict[tuple, str] = {}    # (pytanie, zakres) → wynik rozszerz(); czyści go odswiez()
 
     def zamknij(self) -> None:
         self.db.close()
 
     def odswiez(self, pelny: bool = False) -> dict:
         """Indeks przyrostowy po mtime i rozmiarze. Linki przeliczane w całości, ale tylko gdy coś się zmieniło
-        (notatka, lista plików specjalnych) albo przy `pelny`; bez zmian odświeżenie to sam przegląd katalogów.
+        (notatka, lista plików specjalnych) albo przy `pelny`; bez zmian odświeżenie to sam przegląd katalogów. Czas
+        końca stoi w meta (`odswiezono`: przypomnienia wszystkich procesów pomijają po nim przegląd, odswiez_przed_tura).
         Wektorów nie liczy (to robi odswiez_wektory przy indeksuj, kompilacji i zasiewie, poza turą rozmowy)."""
         pelny = pelny or self._przebuduj
         stan_plikow = self.sk.pliki_ze_stanem()
@@ -1197,8 +1203,45 @@ class Indeks:
                 self.db.execute("INSERT OR REPLACE INTO meta VALUES ('linki', ?)", (specjalne,))
             if self._przebuduj:
                 self.db.execute("INSERT OR REPLACE INTO meta VALUES ('wersja', ?)", (WERSJA_INDEKSU,))
+            # znacznik końca: przy zmianach zawsze, bez zmian najwyżej raz na pół okna świeżości (bez zapisu i fsync
+            # bazy przy każdym odświeżeniu, które nic nie zmieniło)
+            teraz = time.time()
+            if nowe or zmienione or usuniete or pelny or not 0 <= teraz - self._odswiezono() < INDEKS_SWIEZY_S / 2:
+                self.db.execute("INSERT OR REPLACE INTO meta VALUES ('odswiezono', ?)", (f"{teraz:.3f}",))
         self._przebuduj = False
+        self._rozszerzone.clear()                        # aliasy mogły się zmienić
         return {"pliki": len(pliki), "nowe": nowe, "zmienione": zmienione, "usuniete": len(usuniete)}
+
+    def odswiez_przed_tura(self) -> dict | None:
+        """Odświeżenie przed przypomnieniem (wtyczka, tylko przed turą): bez przeglądu plików, gdy dowolny proces
+        odświeżył ten indeks w ostatnich INDEKS_SWIEZY_S sekund (znacznik `odswiezono` w meta, pisze go każde
+        odswiez). Brak znacznika, znacznik z przyszłości, błąd odczytu albo indeks do przebudowy = odswiez() jak
+        w każdym innym miejscu. None = przegląd pominięty."""
+        if not self._przebuduj and 0 <= time.time() - self._odswiezono() < INDEKS_SWIEZY_S:
+            return None
+        return self.odswiez()
+
+    def _odswiezono(self) -> float:
+        """Czas końca ostatniego odświeżenia indeksu przez dowolny proces (meta `odswiezono`); 0.0 bez znacznika albo
+        przy błędzie odczytu."""
+        try:
+            r = self.db.execute("SELECT wartosc FROM meta WHERE klucz = 'odswiezono'").fetchone()
+            return float(r[0]) if r is not None else 0.0
+        except (sqlite3.Error, TypeError, ValueError):
+            return 0.0
+
+    def porzadkuj_fts(self) -> bool:
+        """FTS5 scalony w jeden segment (`optimize`, własna transakcja): każda zmiana notatki to usunięcie i ponowne
+        dodanie, a stare wpisy zostają w segmentach do scalenia (14.12 na żywym skarbcu fts_data 20 MB zamiast 4,2 MB;
+        BM25 9,5 → 5,9 ms, liczby słów 3,2 → 1,0 ms; wyniki te same). Ok. 0,5 s przy 2 000 notatek, więc poza turą:
+        `indeksuj` i raz na przebieg kompilacji. Błąd bazy (np. zajęta) = ostrzeżenie, bez wyjątku; False."""
+        try:
+            with self.db:
+                self.db.execute("INSERT INTO fts(fts) VALUES('optimize')")
+        except sqlite3.Error as e:
+            print(f"wiedza: porządki indeksu FTS5 nieudane: {type(e).__name__}: {e}", file=sys.stderr)
+            return False
+        return True
 
     def _dodaj_sekcje(self, n: Notatka) -> None:
         """Sekcje `## ` długiej notatki jako osobne wpisy indeksu (`ścieżka#Sekcja`: FTS, wektory, wyniki szukania):
@@ -1234,12 +1277,14 @@ class Indeks:
     def slowa_informacyjne(self, q: str, n: int = MAX_SLOW_ZAPYTANIA) -> list[str]:
         """Do `n` słów zapytania. Dłuższe pytanie (zlecenie karty, prompt rutyny) zostawia słowa najrzadsze w skarbcu
         (liczba notatek z tym prefiksem w FTS5), w kolejności z pytania, zamiast pierwszych `n`; słowa bez żadnej
-        notatki odpadają, bo nic nie znajdą."""
+        notatki odpadają, bo nic nie znajdą. Liczby jednym zapytaniem (podzapytanie na słowo)."""
         slowa = self.slowa(q)
         if len(slowa) <= n:
             return slowa
-        df = {w: self.db.execute("SELECT count(*) FROM fts WHERE fts MATCH ?", (f'"{w}"*',)).fetchone()[0]
-              for w in slowa[:MAX_SLOW_OCENIANYCH]}
+        ocenione = slowa[:MAX_SLOW_OCENIANYCH]
+        df = dict(zip(ocenione, self.db.execute(
+            "SELECT " + ", ".join(["(SELECT count(*) FROM fts WHERE fts MATCH ?)"] * len(ocenione)),
+            [f'"{w}"*' for w in ocenione]).fetchone()))
         trafne = [w for w in df if df[w]]
         if not trafne:
             return slowa[:n]
@@ -1252,49 +1297,53 @@ class Indeks:
         (_ma_fraze). Tytuł, który już jest w pytaniu, nie wraca. Z `zakres` (agent biznesowy) tylko aliasy notatek
         z zakresu. Alias wpisany w więcej niż MAX_NOTATEK_ALIASU notatek nie rozszerza pytania: 9.12 osiem notatek
         o właścicielu miało alias „JARO”, więc każde pytanie ze słowem JARO dostawało pięć ich tytułów i te same notatki
-        zajmowały pierwszą piątkę przypomnień (trafność 19 z 30 zamiast 29 z 30)."""
+        zajmowały pierwszą piątkę przypomnień (trafność 19 z 30 zamiast 29 z 30). Alias w tabeli jest już znormalizowany
+        (aliasy_notatki), więc najpierw tani test frazy, a tytuł normalizowany tylko dla trafionych. Wynik zapamiętany
+        w obiekcie dla (pytanie, zakres): przypomnienie woła rozszerz dwa razy (wektory i słowa), odswiez() go czyści."""
+        klucz = (q, tuple(zakres))
+        if klucz in self._rozszerzone:
+            return self._rozszerzone[klucz]
         slowa = _slowa_lista(q)
-        if not slowa:
-            return q
-        w_pytaniu = " ".join(slowa)
         dopiski: list[str] = []
-        wiersze = self.db.execute("SELECT alias, tytul, sciezka FROM aliasy ORDER BY sciezka, alias").fetchall()
-        ile: dict[str, set] = {}
-        for alias, _tytul, sciezka in wiersze:
-            ile.setdefault(" ".join(_slowa_lista(alias)), set()).add(sciezka)
-        for alias, tytul, sciezka in wiersze:
-            if len(ile[" ".join(_slowa_lista(alias))]) > MAX_NOTATEK_ALIASU:
-                continue
-            if (tytul in dopiski or " ".join(_slowa_lista(tytul)) in w_pytaniu or not _ma_fraze(slowa, alias.split())
-                    or not w_zakresie(sciezka, zakres)):
-                continue
-            dopiski.append(tytul)
-            if len(dopiski) >= MAX_DOPISKOW_ALIASOW:
-                break
-        return q + (" " + " ".join(dopiski) if dopiski else "")
+        if slowa:
+            w_pytaniu = " ".join(slowa)
+            wiersze = self.db.execute("SELECT alias, tytul, sciezka FROM aliasy ORDER BY sciezka, alias").fetchall()
+            ile: dict[str, set] = {}
+            for alias, _tytul, sciezka in wiersze:
+                ile.setdefault(alias, set()).add(sciezka)
+            for alias, tytul, sciezka in wiersze:
+                if (len(ile[alias]) > MAX_NOTATEK_ALIASU or not _ma_fraze(slowa, alias.split()) or tytul in dopiski
+                        or " ".join(_slowa_lista(tytul)) in w_pytaniu or not w_zakresie(sciezka, zakres)):
+                    continue
+                dopiski.append(tytul)
+                if len(dopiski) >= MAX_DOPISKOW_ALIASOW:
+                    break
+        wynik = q + (" " + " ".join(dopiski) if dopiski else "")
+        self._rozszerzone[klucz] = wynik
+        return wynik
 
     def szukaj_wektorami(self, osadzacz, q: str, n: int = WEKTOROW_W_RANKINGU, zakres=()) -> list[tuple[str, float]] | None:
         """[(ścieżka, kosinus)] najlepszych `n` notatek albo None (brak modelu, wektorów, usługi albo czasu: wołający
         zostaje przy słowach). Pytanie dłuższe niż DLUGIE_ZAPYTANIE słów idzie zdaniami (każde z aliasami), wynik notatki
-        to najlepsze zdanie. Iloczyn skalarny w czystym Pythonie: wektory są znormalizowane, brama nie ma numpy.
-        Z `zakres` (agent biznesowy) ranking tylko notatek z zakresu, więc `n` najlepszych jest z zakresu."""
+        to najlepsze zdanie. Klient usługi z katalogu stanu tego indeksu (KlientWektorow: `stan`, `najblizsze`) dostaje
+        ranking z usługi, która trzyma wektory tej samej tabeli jako macierz numpy (brama nie ma numpy, a iloczyny
+        w czystym Pythonie to przy 1 262 wektorach ok. 13 ms na zdanie pytania, pomiar 14.12). Inny osadzacz (atrapa
+        w testach, usługa instalacji dla indeksu mózgu sesji omp) daje same wektory pytań, a ranking liczy tu
+        najblizsze_wektory. Z `zakres` (agent biznesowy) ranking tylko notatek z zakresu, więc `n` najlepszych jest
+        z zakresu."""
         model = getattr(osadzacz, "model", "") if osadzacz is not None else ""
         if not model:
             return None
+        teksty = [f"query: {self.rozszerz(z, zakres)}" for z in zdania_zapytania(q)]
+        if hasattr(osadzacz, "najblizsze") and getattr(osadzacz, "stan", None) == self.sk.stan:
+            return osadzacz.najblizsze(teksty, n, zakres)
         wiersze = self.db.execute("SELECT sciezka, wektor FROM wektory WHERE model = ?", (model,)).fetchall()
         if not wiersze:
             return None
-        pytania = osadzacz.osadz([f"query: {self.rozszerz(z, zakres)}" for z in zdania_zapytania(q)])
+        pytania = osadzacz.osadz(teksty)
         if not pytania:
             return None
-        wymiar = len(pytania[0])
-        wyniki = []
-        for s, blob in (wiersze if not zakres else [x for x in wiersze if w_zakresie(x[0], zakres)]):
-            v = wektor_z_bajtow(blob)
-            if len(v) == wymiar:
-                wyniki.append((-max(_iloczyn(p, v) for p in pytania), s))
-        wyniki.sort()
-        return [(s, -w) for w, s in wyniki[:n]]
+        return najblizsze_wektory(wiersze, pytania, n, zakres)
 
     def szukaj(self, q: str, limit: int = 5, folder: str | None = None, agent: str | None = None, zrodla: bool = False,
                wektory=None, silnik: str | None = None, zakres=()) -> list[dict]:
@@ -1327,18 +1376,14 @@ class Indeks:
                 return False
             return not (agent and r["agent"] and r["agent"] != agent)
 
-        bm = []
+        bm = []                                          # (wpis, bm25) w kolejności BM25: LIMIT przed filtrem dopuszczona
         zap = self.zapytanie(self.slowa_informacyjne(self.rozszerz(q, zakres)))
         if zap:
-            warunek, arg = _warunek_zakresu(zakres) if zakres else ("", [])
-            bm = [r for r in self.db.execute(
-                f"SELECT {kolumny}, bm25(fts, 0, 3.0, 2.0, 1.0, 1.5) AS w FROM fts f JOIN wpisy p ON p.sciezka = f.sciezka "
-                f"WHERE fts MATCH ?{' AND ' + warunek if warunek else ''} ORDER BY w LIMIT ?", (zap, *arg, limit * 6)).fetchall()
-                  if dopuszczona(r)]
+            bm = [(r, w) for r, w in self._bm25(zap, limit * 6, zakres, kolumny) if dopuszczona(r)]
         if wek is None:
-            ranking = [(r, round(-r["w"], 3)) for r in bm]
+            ranking = [(r, round(-w, 3)) for r, w in bm]
         else:
-            meta = {r["sciezka"]: r for r in bm}
+            meta = {r["sciezka"]: r for r, _w in bm}
             brak = [s for s, _w in wek if s not in meta]
             for i in range(0, len(brak), 500):
                 czesc = brak[i:i + 500]
@@ -1348,11 +1393,11 @@ class Indeks:
             wynik: dict[str, float] = {}
             if self.silnik == "wektory":
                 z_wektorem = {r[0] for r in self.db.execute("SELECT sciezka FROM wektory WHERE model = ?", (wektory.model,))}
-                for lista in (lista_wek, [r["sciezka"] for r in bm if r["sciezka"] not in z_wektorem]):
+                for lista in (lista_wek, [r["sciezka"] for r, _w in bm if r["sciezka"] not in z_wektorem]):
                     for poz, s in enumerate(lista):
                         wynik.setdefault(s, 1.0 / (RRF_K + poz))
             else:
-                for lista in ([r["sciezka"] for r in bm], lista_wek):
+                for lista in ([r["sciezka"] for r, _w in bm], lista_wek):
                     for poz, s in enumerate(lista):
                         wynik[s] = wynik.get(s, 0.0) + 1.0 / (RRF_K + poz)
             ranking = [(meta[s], round(wynik[s], 5)) for s in sorted(wynik, key=lambda s: (-wynik[s], s))]
@@ -1377,6 +1422,28 @@ class Indeks:
                     out.append({"sciezka": orz, "tytul": f"Orzeczenia marki {marka}", "streszczenie": "korekty użytkownika dotyczące tej marki",
                                 "typ": "orzeczenia", "status": "aktualna", "zmieniono": "", "wynik": 0.0})
         return out
+
+    def _bm25(self, zap: str, ile: int, zakres, kolumny: str) -> list[tuple]:
+        """[(wpis z kolumnami `kolumny`, bm25)] `ile` najlepszych trafień zapytania FTS5 z zakresu, od najlepszego (bm25
+        ujemne). Ranking na samym FTS5 (rowid i bm25), metadane z widoku `wpisy` tylko dla wybranych: złączenie
+        z widokiem przed LIMIT SQLite rozkładał na dwa przebiegi FTS5 (pliki i sekcje), każdy z bm25 i odczytem treści
+        każdego trafionego wiersza (pomiar 14.12, 2 247 wpisów: mediana 26 → 12 ms). Kolejność remisów (częstych przy
+        krótkich notatkach) jak w tamtym złączeniu: przy równym bm25 notatka przed sekcją, dalej po rowid; dlatego SQL
+        bez LIMIT, a lista do `ile`-tego trafienia i jego remisów."""
+        warunek, arg = _warunek_zakresu(zakres) if zakres else ("", [])
+        top: list[tuple[int, float]] = []
+        for i, w in self.db.execute(f"SELECT rowid, bm25(fts, 0, 3.0, 2.0, 1.0, 1.5) AS w FROM fts WHERE fts MATCH ?"
+                                    f"{' AND ' + warunek if warunek else ''} ORDER BY w", (zap, *arg)):
+            if len(top) >= ile and w != top[ile - 1][1]:
+                break
+            top.append((i, w))
+        if not top:
+            return []
+        wiersze = {r["id"]: r for r in self.db.execute(
+            f"SELECT f.rowid AS id, {kolumny} FROM fts f JOIN wpisy p ON p.sciezka = f.sciezka "
+            f"WHERE f.rowid IN ({','.join('?' * len(top))})", [i for i, _w in top])}
+        kolejnosc = sorted((w, "#" in wiersze[i]["sciezka"], i) for i, w in top if i in wiersze)[:ile]
+        return [(wiersze[i], w) for w, _sekcja, i in kolejnosc]
 
     def odswiez_wektory(self, osadzacz, czas_s: float | None = None, przerwa_s: float = 0.0) -> dict:
         """Wektory notatek przyrostowo (po odswiez(): pliki i FTS aktualne). Tekst wektora jak w pomiarze: „passage: ”,
@@ -1565,6 +1632,21 @@ def wektor_z_bajtow(b: bytes) -> array.array:
 _iloczyn = getattr(math, "sumprod", None) or (lambda a, b: sum(map(operator.mul, a, b)))   # sumprod od Pythona 3.12
 
 
+def najblizsze_wektory(wiersze, pytania: list, n: int, zakres=()) -> list[tuple[str, float]]:
+    """[(ścieżka, kosinus)] `n` wierszy (ścieżka, bajty wektora float32) najbliższych wektorom pytań: wynik wiersza =
+    najlepsze pytanie, malejąco, przy remisie po ścieżce; z `zakres` tylko notatki z zakresu, wiersz innego wymiaru
+    pominięty. Czysty Python (wektory znormalizowane, iloczyn = kosinus): Indeks.szukaj_wektorami bez rankingu
+    w usłudze i usługa bez numpy (atrapa w testach); usługa z numpy liczy to samo macierzą (wiedza/wektory.py)."""
+    wymiar = len(pytania[0])
+    wyniki = []
+    for s, blob in (wiersze if not zakres else [x for x in wiersze if w_zakresie(x[0], zakres)]):
+        v = wektor_z_bajtow(blob)
+        if len(v) == wymiar:
+            wyniki.append((-max(_iloczyn(p, v) for p in pytania), s))
+    wyniki.sort()
+    return [(s, -w) for w, s in wyniki[:n]]
+
+
 class KlientWektorow:
     """Klient usługi wektorów (wiedza/wektory.py: jeden ciepły model e5-small na instalację w venvie narzędzi, docs/
     WIEDZA.md §7). Port, token, id modelu i PID z state/wektory.json (pisze je usługa przy starcie); HTTP tylko na
@@ -1577,8 +1659,9 @@ class KlientWektorow:
     def __init__(self, stan: str | Path, czas_s: float = WEKTORY_CZAS_S):
         self.czas_s = czas_s
         self.blad = ""
+        self.stan = Path(stan).resolve()        # usługa czyta wektory z indeksu tego katalogu (najblizsze)
         try:
-            d = json.loads((Path(stan) / WEKTORY_STAN).read_text(encoding="utf-8"))
+            d = json.loads((self.stan / WEKTORY_STAN).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             d = {}
         d = d if isinstance(d, dict) else {}
@@ -1642,6 +1725,25 @@ class KlientWektorow:
             self.blad = "usługa wektorów: zła odpowiedź"
             return None
         return [plaskie[i * wymiar:(i + 1) * wymiar] for i in range(len(teksty))]
+
+    def najblizsze(self, teksty: list[str], n: int, zakres=(), czas_s: float | None = None) -> list[tuple[str, float]] | None:
+        """[(ścieżka, kosinus)] `n` notatek najbliższych tekstom (wynik notatki = najlepszy tekst), malejąco, przy
+        remisie po ścieżce, z `zakres` tylko z zakresu: ranking w usłudze, która trzyma wektory indeksu z katalogu
+        `self.stan` w pamięci (POST /szukaj, ten sam wynik co najblizsze_wektory). None jak w `osadz`, a także gdy
+        indeks nie ma wektorów tego modelu albo usługa nie zna /szukaj (działa jeszcze wersja sprzed niej:
+        przypomnienie idzie wtedy słowami, do jej restartu)."""
+        w = self._zapytaj("POST", "/szukaj", {"teksty": list(teksty), "n": n, "zakres": list(zakres)}, czas_s)
+        if not w or w.get("model") != self.model:
+            self.blad = self.blad or "usługa wektorów: inny model niż w state/wektory.json"
+            return None
+        if w.get("wyniki") is None:
+            self.blad = "usługa wektorów: indeks bez wektorów tego modelu"
+            return None
+        try:
+            return [(str(s), float(x)) for s, x in w["wyniki"]]
+        except (TypeError, ValueError):
+            self.blad = "usługa wektorów: zła odpowiedź"
+            return None
 
 
 def _slowa_ascii(s: str) -> set[str]:
@@ -3905,6 +4007,7 @@ def main(argv: list[str] | None = None) -> int:
             n = zbuduj_index(sk, ix)
             h = odswiez_listy_hubow(sk, ix)
             ix.odswiez()
+            ix.porzadkuj_fts()
             print(f"✓ indeks: {r['pliki']} plików ({r['nowe']} nowych, {r['zmienione']} zmienionych, {r['usuniete']} usuniętych), INDEX.md: {n} notatek, huby odświeżone: {h}")
             print(opis_wektorow(ix.odswiez_wektory(KlientWektorow(sk.stan, WEKTORY_CZAS_ZAPISU_S))))
         elif a.cmd == "szukaj":

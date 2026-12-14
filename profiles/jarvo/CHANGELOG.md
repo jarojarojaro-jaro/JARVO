@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Przypomnienie ze skarbca przed turą trwa ok. 50 ms także przy zajętym serwerze: ranking wektorów liczy usługa wektorów, przegląd plików skarbca idzie najwyżej raz na 20 s, a indeks słów scala się przy kompilacji i `jarvo wiedza indeksuj`.
 - Studio wycina tło poleceniem `rembg i -m u2net` (model 176 MB na licencji Apache-2.0).
 - Zależności obrazu i locków z poprawkami bezpieczeństwa: Pillow 13.0.0 we wszystkich lockach (z threejs-materials 1.2.5, rembg 2.0.92 i docling 2.142.1), certifi 2026.11.20 w warsztacie 3D oraz cross-spawn 7.1.2 i glob 13.0.7 w narzędziach Node.
 - Oś rozmowy z sesją omp (Operator, Kernel) redaguje intencję każdego kroku raz i pamięta wynik, a stronę osi panel koduje do JSON w wątku roboczym, więc odświeżenie nie wstrzymuje innych zapytań.

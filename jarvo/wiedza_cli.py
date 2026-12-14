@@ -362,6 +362,7 @@ def polecenie_wiedza_indeksuj(u: Uklad, a, _reszta, _ot) -> int:
             n = lib.zbuduj_index(sk, ix)
             h = lib.odswiez_listy_hubow(sk, ix)
             ix.odswiez()
+            ix.porzadkuj_fts()
         finally:
             ix.zamknij()
     finally:

@@ -511,7 +511,10 @@ operacja) i po, wpis w LOG, indeks, INDEX i listy hubów od nowa (`wiedza.porzad
 zostawia 12 najrzadszych w skarbcu (liczba notatek z danym prefiksem w FTS5, `Indeks.slowa_informacyjne`), a słowa bez
 żadnej notatki odpadają, zamiast brać pierwsze 12. Indeks przyrostowy po `mtime` i rozmiarze pliku, linki przeliczane tylko po zmianie w skarbcu, a cele linków
 rozwiązywane w pamięci (jedno przejście po dysku). Zmierzone przy 5 000 notatek: pełna przebudowa ~1,6 s, odświeżenie bez zmian
-(dokładane do każdej tury agenta) ~0,3 s; lint przy 1 500 notatkach ~0,7 s. Wynik rozszerzany o 1 krok po
+~0,3 s; lint przy 1 500 notatkach ~0,7 s. Przypomnienie przed turą pomija przegląd plików, gdy dowolny proces odświeżył
+indeks w ostatnich 20 s (każde odświeżenie zapisuje czas końca w tabeli `meta`, `Indeks.odswiez_przed_tura`), więc notatka
+zmieniona w tym czasie wraca w przypomnieniu najpóźniej po 20 s; reszta (`wiedza_szukaj`, kompilacja, panel, CLI) odświeża
+jak dotąd. Wynik rozszerzany o 1 krok po
 linkach z hubów (notatka o marce X pociąga orzeczenia marki X). Karpathy: przy ~100 źródłach i setkach stron wystarczy INDEX
 i wyszukiwarka tekstowa; second-brain-os: „no vector database until you need one”. Hermes szuka tak samo w sesjach (FTS5).
 
@@ -530,7 +533,13 @@ Hermesa i `jarvo chat` nie mają tych bibliotek, więc wtyczka, kompilacja i `wi
 normalizacja L2, 2 wątki (procesor najwyżej 80% z 4 rdzeni; nadrabianie po starcie usługi z przerwą 0,2 s między
 paczkami). Wektory (ścieżka, hash tekstu, id modelu, float32) leżą w tabeli `wektory` w `state/wiedza.db`,
 liczone przyrostowo przy `indeksuj`, kompilacji, zasiewie i po starcie usługi; inny model = pełne przeliczenie.
-Iloczyn skalarny liczy czysty Python (setki notatek: kilka ms). **Aliasy** z frontmattera `aliasy: [...]` (SCHEMA)
+Ranking pytania liczy usługa (`POST /szukaj`: teksty pytania, `n`, `zakres` → `n` notatek z wynikiem): wektory notatek
+modelu z tej tabeli trzyma w pamięci jako macierz numpy i wczytuje je od nowa tylko po zmianie wektorów w bazie (`PRAGMA
+data_version`, potem ścieżki i hashe tekstu), więc pytanie to osadzenie i jedno mnożenie macierzy. Iloczyny w czystym
+Pythonie bramy kosztowały przy 1 262 wektorach ok. 13 ms na zdanie pytania, długie pytanie (8 zdań) ok. 100 ms (pomiar
+14.12; wynik ten sam co do ścieżki i kolejności). Usługa bez tej trasy (wersja sprzed niej do restartu po aktualizacji) =
+przypomnienie słowami; indeks z innego katalogu stanu niż usługa (mózg sesji omp, §4c) liczy ranking w procesie
+(`najblizsze_wektory`). **Aliasy** z frontmattera `aliasy: [...]` (SCHEMA)
 dopisują do pytania tytuł notatki, także w odmianie; alias wpisany w więcej niż dwie notatki (słowo ogólne, np. imię
 właściciela) pytania nie rozszerza. **Długie pytanie** (> 25 słów: karta, prompt rutyny) idzie
 zdaniami (do 8), wynik notatki = najlepsze zdanie. Brak modelu, usługi albo odpowiedzi w 0,3 s = przypomnienie

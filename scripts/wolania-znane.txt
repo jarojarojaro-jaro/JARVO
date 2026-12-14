@@ -280,6 +280,7 @@ dumps
 dup2
 edges
 effect_noise
+einsum
 ellipse
 enable_padding
 enable_truncation

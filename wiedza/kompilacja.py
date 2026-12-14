@@ -965,6 +965,7 @@ class Kompilacja:
                 lib.zbuduj_index(self.sk, ix)
                 lib.odswiez_listy_hubow(self.sk, ix)
                 ix.odswiez()
+                ix.porzadkuj_fts()                              # FTS5 w jeden segment raz na przebieg (szybsze szukanie)
                 self.raport["wektory"] = ix.odswiez_wektory(lib.KlientWektorow(self.sk.stan, lib.WEKTORY_CZAS_ZAPISU_S))
                 self.raport["lint"] = self._lint(ix)            # LINT.md i doctor widzą stan po kompilacji
                 self._zapisz_wynik(len(szkice), wpisy)          # LOG, punkt zapisu git i stan: jeszcze pod blokadą

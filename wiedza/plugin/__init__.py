@@ -1042,11 +1042,12 @@ class SkarbiecProvider(MemoryProvider):
         """(blok przypomnienia, silnik szukania). Wektory z usługi (state/wektory.json) z limitem WEKTORY_CZAS_S;
         bez usługi albo po czasie przypomnienie idzie słowami (silnik „slowa”), tura bez błędu. Agent biznesowy: notatki
         tylko z zakresu. Orzeczenia stoją w prompcie (system_prompt_block); tu idą tylko te, których prompt sesji nie
-        ma (dopisane albo uchylone po jego budowie), a przy nieznanym prompcie (sesja sprzed tej wersji) wszystkie."""
+        ma (dopisane albo uchylone po jego budowie), a przy nieznanym prompcie (sesja sprzed tej wersji) wszystkie.
+        Indeks odświeżony przez dowolny proces w ostatnich INDEKS_SWIEZY_S sekund: bez przeglądu plików (tylko tu)."""
         lib = _lib()
         ix = lib.Indeks(sk)
         try:
-            ix.odswiez()
+            ix.odswiez_przed_tura()
             klient = lib.KlientWektorow(sk.stan)
             # swoja tożsamość i pamięć agent ma w prompcie (Jarvo `jarvo/*`, inny agent `agenci/<agent>/*`), mapę tylko w rdzeniu
             notatki = lib.notatki_przypomnienia(ix, query, limit=LIMIT_NOTATEK, wektory=klient if klient.dostepny else None,

@@ -1,6 +1,7 @@
 """Wektory skarbca (docs/WIEDZA.md §7, W4) na atrapie osadzania: wektory w state/wiedza.db przyrostowo i od nowa przy
 zmianie modelu, szukanie wektorami z powrotem do słów (brak usługi, czas), aliasy z frontmattera, długie pytania
-zdaniami, usługa HTTP z tokenem (wiedza/wektory.py z atrapą zamiast modelu), CLI `indeksuj`, `szukaj`, `ocena`."""
+zdaniami, usługa HTTP z tokenem (wiedza/wektory.py z atrapą zamiast modelu) i jej ranking (/szukaj) zgodny z liczeniem
+w procesie, CLI `indeksuj`, `szukaj`, `ocena`."""
 import json
 import os
 import stat
@@ -13,7 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wiedza"))
 import wiedza as w  # noqa: E402
-from atrapa_wektorow import MODEL, AtrapaWektorow, usluga_atrapy, wektor, wolny_koder  # noqa: E402
+from atrapa_wektorow import MODEL, AtrapaWektorow, modul_wektorow, usluga_atrapy, wektor, wolny_koder  # noqa: E402
 
 
 def notatka(sk, rel, tytul, streszczenie, tresc="", typ="fakt", **fm):
@@ -204,6 +205,8 @@ def test_usluga_http_token_czas_i_plik_stanu(tmp_path):
         zly.token = "zly"
         assert zly.osadz(["a"]) is None and "401" in zly.blad and zly.zdrowie() is None
         assert k._zapytaj("POST", "/osadz", {"teksty": "nie lista"}) is None and "400" in k.blad
+        for zle in ({"teksty": ["a"]}, {"teksty": ["a"], "n": 0}, {"teksty": ["a"], "n": 5, "zakres": "brands/"}):
+            assert k._zapytaj("POST", "/szukaj", zle) is None and "400" in k.blad, zle
         assert k._zapytaj("GET", "/inne") is None and "404" in k.blad
         serwer.koder = lambda _t: 1 / 0                                                  # błąd modelu: 500, usługa żyje
         assert k.osadz(["a"]) is None and "500" in k.blad and k.zdrowie() is not None
@@ -214,7 +217,6 @@ def test_usluga_http_token_czas_i_plik_stanu(tmp_path):
         assert time.perf_counter() - start < 0.5                                         # nie czeka na model
         start = time.perf_counter()                                                      # zawieszona usługa: jeden czas
         assert not wolny.dostepny and wolny.osadz(["query: y"]) is None and time.perf_counter() - start < 0.05
-        from atrapa_wektorow import modul_wektorow
         assert modul_wektorow()._Obsluga.timeout == 5 and modul_wektorow().WATKI == 2
         inny = w.KlientWektorow(stan, 2.0)
         inny.model = "inny@1"                                                            # usługa z innym modelem
@@ -227,6 +229,96 @@ def test_usluga_http_token_czas_i_plik_stanu(tmp_path):
     plik.write_text(json.dumps({"port": 1, "token": "t", "model": MODEL, "pid": int(martwy.stdout)}), encoding="utf-8")
     k = w.KlientWektorow(stan)
     assert not k.dostepny and k.model == "" and "nie działa (PID" in k.blad and k.osadz(["a"]) is None
+
+
+def test_ranking_w_usludze_jak_w_procesie(sk):
+    """Ranking wektorów w usłudze (POST /szukaj: macierz wektorów indeksu w pamięci usługi; numpy, a bez niego czysty
+    Python) daje tę samą listę co liczenie w procesie: ścieżki i kolejność, także przy remisie (ten sam tekst wektora
+    w dwóch notatkach: po ścieżce), z zakresem i dla długiego pytania (zdaniami). Indeks z innego katalogu stanu (mózg
+    sesji omp z usługą instalacji) liczy ranking sam, bo usługa zna tylko swój indeks."""
+    notatka(sk, "brands/acme/oferta", "Oferta", "Acme robi kopie stron co noc.")
+    notatka(sk, "brands/acme/kopia oferty", "Oferta", "Acme robi kopie stron co noc.")
+    dlugie = ("Przygotuj dla klienta Acme krótki raport o kopiach stron z ostatniego miesiąca i wyślij go rano. "
+              "Sprawdź też, czy formularze kontaktowe nie przepuszczają spamu od automatów i botów.\n"
+              "To ważne dla kampanii jesiennej, którą zaczynamy w przyszłym tygodniu.")
+    ix = w.Indeks(sk)
+    inny = w.Indeks(w.Skarbiec(sk.root, sk.stan.parent / "stan-sesji"))
+    try:
+        for i in (ix, inny):
+            i.odswiez()
+            i.odswiez_wektory(AtrapaWektorow())
+        with usluga_atrapy(sk.stan):
+            k = w.KlientWektorow(sk.stan, 5.0)
+            z_uslugi = []
+            k.najblizsze = lambda *a, _n=k.najblizsze: z_uslugi.append(a) or _n(*a)
+            for q in ("jak odstraszyć automaty?", "kopie stron co noc", "oferta Acme", dlugie):
+                for zakres in ((), ("brands/acme/", "pojecia/")):
+                    wyn = ix.szukaj_wektorami(k, q, zakres=zakres)
+                    wzor = ix.szukaj_wektorami(AtrapaWektorow(), q, zakres=zakres)
+                    assert wyn and [s for s, _w in wyn] == [s for s, _w in wzor], (q, zakres)
+                    assert [x for _s, x in wyn] == pytest.approx([x for _s, x in wzor], abs=1e-5)
+                    assert all(w.w_zakresie(s, zakres) for s, _w in wyn)
+            remis = ix.szukaj_wektorami(k, "oferta Acme")
+            assert [s for s, _w in remis[:2]] == ["brands/acme/kopia oferty", "brands/acme/oferta"] and remis[0][1] == remis[1][1]
+            assert len(z_uslugi) == 9 and len(z_uslugi[6][0]) == len(w.zdania_zapytania(dlugie)) > 1
+            assert inny.szukaj_wektorami(k, "kopie stron co noc") == inny.szukaj_wektorami(AtrapaWektorow(), "kopie stron co noc")
+            assert len(z_uslugi) == 9                                                    # inny indeks: bez /szukaj
+    finally:
+        ix.zamknij()
+        inny.zamknij()
+
+
+def test_macierz_uslugi_po_zmianie_wektorow(sk):
+    """Usługa trzyma wektory indeksu w pamięci: dopisany i usunięty wektor widać w następnym rankingu, a zapis indeksu
+    bez zmiany wektorów (znacznik odświeżenia) nie wczytuje ich od nowa. Indeks bez wektorów modelu: None (słowa)."""
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        with usluga_atrapy(sk.stan) as serwer:
+            k = w.KlientWektorow(sk.stan, 5.0)
+            assert k.najblizsze(["query: kopie stron"], 5) is None and "bez wektorów" in k.blad
+            ix.odswiez_wektory(k)
+            pytanie = ["query: kalendarz publikacji postów"]
+            assert "pojecia/kalendarz publikacji" not in [s for s, _w in k.najblizsze(pytanie, 30)]
+            wczytane = serwer.macierz._wektory
+            ix.odswiez()
+            assert k.najblizsze(pytanie, 30) and serwer.macierz._wektory is wczytane
+            notatka(sk, "pojecia/kalendarz publikacji", "Kalendarz publikacji", "Posty planujemy w kalendarzu publikacji.")
+            ix.odswiez()
+            ix.odswiez_wektory(k)
+            assert k.najblizsze(pytanie, 1)[0][0] == "pojecia/kalendarz publikacji"
+            (sk.root / "pojecia" / "kalendarz publikacji.md").unlink()
+            ix.odswiez()
+            assert "pojecia/kalendarz publikacji" not in [s for s, _w in k.najblizsze(pytanie, 30)]
+    finally:
+        ix.zamknij()
+
+
+def test_usluga_bez_trasy_szukaj_to_slowa(sk, monkeypatch):
+    """Usługa sprzed trasy /szukaj (po aktualizacji, do restartu usługi) odpowiada na nią 404: ranking None, a szukanie
+    idzie słowami jak bez usługi, bez błędu."""
+    obsluga = modul_wektorow()._Obsluga
+    post = obsluga.do_POST
+
+    def stary_post(self):
+        if self.path != "/szukaj":
+            return post(self)
+        self._odrzuc_tresc()
+        self._odpowiedz(404, {"blad": "nieznana ścieżka"})
+
+    monkeypatch.setattr(obsluga, "do_POST", stary_post)
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        ix.odswiez_wektory(AtrapaWektorow())
+        slowa = [r["sciezka"] for r in ix.szukaj("kopie stron co noc")]
+        with usluga_atrapy(sk.stan):
+            k = w.KlientWektorow(sk.stan, 5.0)
+            assert k.najblizsze(["query: kopie stron"], 5) is None and "404" in k.blad
+            assert [r["sciezka"] for r in ix.szukaj("kopie stron co noc", wektory=w.KlientWektorow(sk.stan, 5.0))] == slowa
+            assert ix.silnik == "slowa" and slowa
+    finally:
+        ix.zamknij()
 
 
 def test_cli_indeksuj_szukaj_ocena_status_z_usluga_i_bez(sk, tmp_path, capsys):
