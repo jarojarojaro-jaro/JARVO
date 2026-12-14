@@ -31,6 +31,7 @@ dziennika przypomnień ani do wyników session_search innych sesji (_czat_sesji,
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import hashlib
 import importlib.util
 import json
@@ -526,9 +527,24 @@ def _bez_zwyklych_rozmow(result: str, session_id: str) -> Optional[str]:
     return json.dumps(dane, ensure_ascii=False) if zmiana else None
 
 
-def _zapis_rozmowy(messages: List[Dict[str, Any]], od_tury: int = 0) -> tuple[str, int, List[str]]:
-    """Czytelny zapis (UŻYTKOWNIK / AGENT / NARZĘDZIE) od `od_tury`-tej wypowiedzi użytkownika; (tekst, liczba tur
-    użytkownika, nowe wiadomości użytkownika). Z tury, w której agent użył ekranu albo telefonu, zostaje wiadomość
+def _czas_tury(m: dict) -> str:
+    """Lokalny czas wiadomości z historii (sekundy Uniksa albo zapis ISO)."""
+    ts = m.get("timestamp")
+    if ts is None:
+        return ""
+    try:
+        if isinstance(ts, str) and "-" in ts:
+            czas = dt.datetime.fromisoformat(ts).astimezone()
+        else:
+            czas = dt.datetime.fromtimestamp(float(ts))
+    except (ValueError, TypeError, OverflowError, OSError):
+        return ""
+    return czas.strftime("%Y-%m-%d %H:%M")
+
+
+def _zapis_rozmowy(messages: List[Dict[str, Any]], od_tury: int = 0, czasy: tuple = ()) -> tuple[str, int, List[str], str]:
+    """Czytelny zapis od `od_tury`-tej wypowiedzi użytkownika; (tekst, liczba tur użytkownika, nowe wiadomości,
+    dzień ostatniej tury). Z tury, w której agent użył ekranu albo telefonu, zostaje wiadomość
     użytkownika i znacznik POMINIETY_EKRAN: wywołania, wyniki i odpowiedź agenta to treść ekranu (cudze dane)."""
     messages = [m for m in messages or [] if isinstance(m, dict)]
     ekranowe, nr = set(), 0                   # numery tur (liczone wiadomościami użytkownika) z ekranem albo telefonem
@@ -537,6 +553,7 @@ def _zapis_rozmowy(messages: List[Dict[str, Any]], od_tury: int = 0) -> tuple[st
         if _wiadomosc_ekranu(m):
             ekranowe.add(nr)
     linie, tury, nowe, zaznaczone = [], 0, [], set()
+    data = ""
     for m in messages:
         rola, tresc = m.get("role"), m.get("content")
         if rola != "user" and tury in ekranowe:
@@ -552,7 +569,9 @@ def _zapis_rozmowy(messages: List[Dict[str, Any]], od_tury: int = 0) -> tuple[st
             if tury <= od_tury or not tresc:
                 continue
             nowe.append(tresc)
-            linie.append(f"UŻYTKOWNIK: {tresc[:4000]}")
+            czas = _czas_tury(m) or (czasy[tury - nr - 1] if nr - tury < len(czasy) else "")
+            data = czas[:10]
+            linie.append((f"[{czas}] " if czas else "") + f"UŻYTKOWNIK: {tresc[:4000]}")
         elif tury <= od_tury:
             continue
         elif rola == "assistant":
@@ -566,7 +585,7 @@ def _zapis_rozmowy(messages: List[Dict[str, Any]], od_tury: int = 0) -> tuple[st
     zapis = "\n".join(linie)
     if len(zapis) > MAX_ZNAKOW_ROZMOWY:
         zapis = "[…początek pominięty…]\n" + zapis[-MAX_ZNAKOW_ROZMOWY:]
-    return zapis, tury, nowe
+    return zapis, tury, nowe, data
 
 
 def _tytul_z_wyciagu(wyciag: str, domyslny: str) -> tuple[str, str]:
@@ -801,7 +820,7 @@ class SkarbiecProvider(MemoryProvider):
         self._skarbiec: Optional[Path] = None
         self._stan: Optional[Path] = None
         self._meta: Dict[str, Any] = {}
-        self._bufor: Dict[str, Dict[str, Any]] = {}        # sesja → {"tury": [(user, agent)], "ts": float, "wyciagnieto": int, "proby": (tur, ile)}
+        self._bufor: Dict[str, Dict[str, Any]] = {}        # sesja → tury (właściciel, agent, ekran, czas), ts, wyciagnieto, proby
         self._biezaca: Dict[str, str] = {}                  # sesja → bieżąca wiadomość użytkownika (strażnik orzeczeń)
         self._ostatnia = ""
         self._cache: tuple = ("", 0.0, "")
@@ -1281,9 +1300,11 @@ class SkarbiecProvider(MemoryProvider):
         if _czat_sesji(sid, self._stan)[0]:
             return                                        # zwykła rozmowa: bez bufora, więc bez wyciągu po ciszy
         ekran = _tura_ekranu(sid, messages)               # tura z ekranem albo telefonem: do wyciągu tylko słowa właściciela
+        ostatnia = next((m for m in reversed(messages or []) if isinstance(m, dict) and m.get("role") == "user"), {})
+        czas = _czas_tury(ostatnia) or f"{_lib().dzis()} {time.strftime('%H:%M')}"
         with self._lock:
             b = self._bufor_sesji(sid, zaloz=True)
-            b["tury"].append((str(user_content or "")[:4000], "" if ekran else str(assistant_content or "")[:4000], ekran))
+            b["tury"].append((str(user_content or "")[:4000], "" if ekran else str(assistant_content or "")[:4000], ekran, czas))
             b["ts"] = time.time()
             self._zapisz_bufor(sid)
 
@@ -1304,7 +1325,8 @@ class SkarbiecProvider(MemoryProvider):
             try:
                 d = json.loads(plik.read_text(encoding="utf-8")) if plik and plik.is_file() else None
                 if isinstance(d, dict) and d.get("sesja") == sid and time.time() - float(d.get("ts") or 0) < BUFOR_DNI * 86400:
-                    tury = [(str(t[0]), str(t[1]), bool(t[2])) for t in d.get("tury") or [] if isinstance(t, list) and len(t) == 3]
+                    tury = [(str(t[0]), str(t[1]), bool(t[2]), t[3] if len(t) == 4 else "")
+                            for t in d.get("tury") or [] if isinstance(t, list) and len(t) in (3, 4)]
                     b = {"tury": tury, "ts": float(d.get("ts") or 0.0), "wyciagnieto": min(len(tury), max(0, int(d.get("wyciagnieto") or 0)))}
                     if isinstance(d.get("proby"), list) and len(d["proby"]) == 2:
                         b["proby"] = (int(d["proby"][0]), int(d["proby"][1]))
@@ -1327,7 +1349,7 @@ class SkarbiecProvider(MemoryProvider):
                 plik.unlink(missing_ok=True)
                 return
             w = b["wyciagnieto"] = min(len(b["tury"]), b["wyciagnieto"])
-            b["tury"][:w] = [("", "", False)] * w
+            b["tury"][:w] = [("", "", False, "")] * w
             plik.parent.mkdir(parents=True, exist_ok=True)
             tmp = plik.with_name(f"{plik.name}.{os.getpid()}-{threading.get_ident()}.tmp")
             tmp.write_text(json.dumps({"sesja": sid, "agent": self._agent, "ts": b["ts"], "wyciagnieto": w,
@@ -1391,8 +1413,8 @@ class SkarbiecProvider(MemoryProvider):
         5.12: nieudany wyciąg wracał co minutę z kolejnym wywołaniem modelu aż do restartu bramy)."""
         for sid, b in self._sesje_po_ciszy(teraz):
             msgs = []
-            for u, a, ekran in b["tury"]:
-                msgs += [{"role": "user", "content": u}, {"role": "assistant", "content": a, "ekran": ekran}]
+            for u, a, ekran, czas in b["tury"]:
+                msgs += [{"role": "user", "content": u, "timestamp": czas}, {"role": "assistant", "content": a, "ekran": ekran}]
             n = self._wyciag(msgs, sid, od_tury=b["wyciagnieto"], powod="cisza")
             with self._lock:
                 biezacy = self._bufor.get(sid)
@@ -1424,27 +1446,34 @@ class SkarbiecProvider(MemoryProvider):
         sk = self._sk()
         if sk is None:
             return None
-        zapis, tury, nowe = _zapis_rozmowy(messages, od_tury)
+        czasy = ()
+        if powod != "cisza":
+            with self._lock:
+                if b := self._bufor.get(sid):
+                    czasy = tuple(t[3] for t in b["tury"][b["wyciagnieto"]:])
+        zapis, tury, nowe, data = _zapis_rozmowy(messages, od_tury, czasy)
         if not _dosc_tresci(nowe) or len(zapis) < 200:
             return None
         lib = _lib()
+        data = data or lib.dzis()
         try:
-            wyciag = (self._model(WYCIAG_SYSTEM, f"Agent: {self._agent}. Powód: {powod}.\n\nZAPIS ROZMOWY:\n{zapis}") or "").strip()
+            wyciag = (self._model(WYCIAG_SYSTEM, f"Agent: {self._agent}. Powód: {powod}. Data wyciągu: {data}.\n\nZAPIS ROZMOWY:\n{zapis}") or "").strip()
         except Exception as e:
             logger.warning("jarvo-wiedza: wyciąg nieudany (%s): %s", powod, e)
             return None
         if not wyciag or len(wyciag) < 40 or lib.zawiera_sekret(wyciag):
             return None
-        domyslny = f"rozmowa {self._agent} {lib.dzis()}"
+        domyslny = f"rozmowa {self._agent} {data}"
         tytul, tresc = _tytul_z_wyciagu(wyciag, domyslny)
-        skrot = (sid or "sesja")[:8]
-        rel_zrodlo = f"zrodla/rozmowy/{lib.dzis()}-{self._agent}-{skrot}-{lib.slug_ascii(tytul, 30)}"
+        skrot = hashlib.sha256(sid.encode("utf-8")).hexdigest()[:10]
+        rel_zrodlo = f"zrodla/rozmowy/{data}-{self._agent}-s{skrot}-{lib.slug_ascii(tytul, 30)}"
+        skad = f"data wyciągu: {data}, identyfikator sesji, to nie data: {sid}"
         fm = {"typ": "zrodlo", "tagi": ["rozmowa", self._agent], "utworzono": lib.dzis(), "zmieniono": lib.dzis(), "status": "aktualna",
-              "zrodlo": f"sesja {sid} ({self._platforma or 'czat'}, {powod}, tury {od_tury + 1}–{tury})", "agent": self._agent}
+              "zrodlo": f"{skad} ({self._platforma or 'czat'}, {powod}, tury {od_tury + 1}–{tury})", "agent": self._agent}
         try:
             with self._lock:
                 sk.zapisz_plik(rel_zrodlo, lib.sklej(fm, f"# Wyciąg z rozmowy: {tytul}\n\n{tresc}\n"))
-                lib.zapisz_szkic(sk, "rozmowa", tytul, tresc, rel_zrodlo, self._agent, ["rozmowa"], skad=f"sesja {sid} ({powod})",
+                lib.zapisz_szkic(sk, "rozmowa", tytul, tresc, rel_zrodlo, self._agent, ["rozmowa"], skad=f"{skad} ({powod})",
                                  marka=self._moja_marka())
         except ValueError as e:
             logger.info("jarvo-wiedza: szkic odrzucony: %s", e)

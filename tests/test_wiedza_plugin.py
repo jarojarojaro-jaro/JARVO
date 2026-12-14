@@ -415,6 +415,41 @@ def test_orzeczenie_tylko_ze_slowami_uzytkownika(srodowisko):
     assert "[web] Przyciski w stronach" in p.prefetch("dowolne pytanie o strony")      # od razu w przypomnieniu
 
 
+@pytest.mark.parametrize("powod", ["cisza", "koniec sesji"])
+def test_data_wyciagu_nie_jest_numerem_sesji(srodowisko, monkeypatch, powod):
+    _, home, sk, _ = srodowisko
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-12-12")
+    sid = "20261118_001"
+    p = pl.SkarbiecProvider()
+    p.initialize(sid, hermes_home=str(home), platform="api_server", agent_context="primary")
+    zapisy = []
+    monkeypatch.setattr(pl.SkarbiecProvider, "_model", staticmethod(
+        lambda s, u: zapisy.append(u) or "## Fakty\n- Spotkanie na temat projektu odbędzie się w Toruniu.\nTytuł: Spotkanie"))
+    historia = []
+    for kiedy, miasto in [("2026-12-10 23:50", "Poznaniu"), ("2026-12-11 00:05", "Toruniu")]:
+        tekst = f"Spotkanie z zespołem projektowym w sprawie ustalenia harmonogramu odbędzie się w {miasto}."
+        historia.extend([{"role": "user", "content": tekst, "timestamp": time.mktime(time.strptime(kiedy, "%Y-%m-%d %H:%M"))},
+                         {"role": "assistant", "content": "Przyjąłem termin."}])
+        p.sync_turn(tekst, "Przyjąłem termin.", messages=historia)
+    if powod == "cisza":
+        p.shutdown()
+        p = pl.SkarbiecProvider()
+        p.initialize(sid, hermes_home=str(home), platform="api_server", agent_context="primary")
+        p._obieg_ciszy(time.time() + 600)
+    else:
+        p.on_session_end(historia)
+    assert "2026-12-10 23:50" in zapisy[0] and "2026-12-11 00:05" in zapisy[0]
+    szkic, = (sk.root / "skrzynka").glob("*.md")
+    fm, _ = w.podziel(szkic.read_text(encoding="utf-8"))
+    assert "20261118" not in fm["zrodlo"]
+    zrodlo = sk.wczytaj(fm["zrodlo"])
+    for opis in (fm["skad"], zrodlo.fm["zrodlo"]):
+        assert "data wyciągu: 2026-12-11" in opis and f"identyfikator sesji, to nie data: {sid}" in opis
+    prompty = []
+    k.Kompilacja(sk, lambda s, u: prompty.append(u) or '{"wyniki":[{"decyzja":"odrzuc","powod":"pomiar"}]}').uruchom()
+    assert fm["skad"] in prompty[0]
+
+
 def test_lustro_pamieci_i_wyciag(srodowisko, monkeypatch):
     root, home, sk, p = srodowisko
     # lustro idzie po treści plików pamięci (wiedza.synchronizuj_pamiec), hak tylko je wyzwala
@@ -445,11 +480,11 @@ def test_lustro_pamieci_i_wyciag(srodowisko, monkeypatch):
         dluga += [{"role": "user", "content": f"pytanie {i} o landing marki Acme"}, {"role": "assistant", "content": f"odpowiedź {i}", "tool_calls": [{"function": {"name": "wiedza_szukaj", "arguments": "{}"}}]},
                   {"role": "tool", "content": "wynik narzędzia"}]
     tekst = p.on_pre_compress(dluga)
-    assert tekst.startswith("Ustalenia z tej części rozmowy zapisano w skarbcu wiedzy: zrodla/rozmowy/2026-09-30-jarvo-web-sesja-12-landing-acme-w-astro")
+    plik, = (sk.root / "zrodla/rozmowy").glob("2026-09-30-jarvo-web-*-landing-acme-w-astro.md")
+    assert tekst.startswith(f"Ustalenia z tej części rozmowy zapisano w skarbcu wiedzy: zrodla/rozmowy/{plik.stem}")
     assert len(wywolania) == 1 and "UŻYTKOWNIK: pytanie 0" in wywolania[0] and "AGENT (narzędzie wiedza_szukaj)" in wywolania[0] and "NARZĘDZIE: wynik" in wywolania[0]
-    zrodlo = (sk.root / "zrodla/rozmowy/2026-09-30-jarvo-web-sesja-12-landing-acme-w-astro.md").read_text(encoding="utf-8")
-    fm, tresc = w.podziel(zrodlo)
-    assert fm["typ"] == "zrodlo" and fm["zrodlo"].startswith("sesja sesja-123 (api_server, kompresja, tury 1–5)") and "Tytuł:" not in tresc
+    fm, tresc = w.podziel(plik.read_text(encoding="utf-8"))
+    assert fm["typ"] == "zrodlo" and fm["zrodlo"].endswith("sesja-123 (api_server, kompresja, tury 1–5)") and "Tytuł:" not in tresc
     szkice = list((sk.root / "skrzynka").glob("2026-09-30-jarvo-web-landing-acme-w-astro-*.md"))
     assert len(szkice) == 1 and w.podziel(szkice[0].read_text(encoding="utf-8"))[0]["typ"] == "rozmowa"
     # koniec sesji: tylko nowe tury (5 już wyciągnięte), dwie nowe to za mało → bez drugiego wywołania
@@ -1368,7 +1403,7 @@ def test_bufor_tur_przezywa_restart_bramy_i_kompresje(srodowisko, monkeypatch):
     assert len(wywolania) == 1 and "ustalenie 0" in wywolania[0] and "ustalenie 2" in wywolania[0]
     pliki = list((root / "jarvo" / "state" / "wiedza-bufor").glob("*.json"))
     stan = json.loads(pliki[0].read_text(encoding="utf-8"))
-    assert len(pliki) == 1 and stan["wyciagnieto"] == 3 and all(t == ["", "", False] for t in stan["tury"])   # treść nie zalega
+    assert len(pliki) == 1 and stan["wyciagnieto"] == 3 and all(not any(t) for t in stan["tury"])   # treść nie zalega
     po._obieg_ciszy(teraz=time.time() + pl.CISZA_S + 60)
     assert len(wywolania) == 1                           # to samo drugi raz nie idzie do modelu
     # kompresja długiej historii bez nowych tur w buforze: nic nowego, model nie jest wołany
