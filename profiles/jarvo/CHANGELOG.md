@@ -1,6 +1,10 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Wyciąg z rozmowy oznacza w kanale właściciela polecenia operatora floty (OPERATOR) i komunikaty programów (AUTOMAT) po początku wiadomości, a same komunikaty programów nie uruchamiają wyciągu.
+- Długa rozmowa idzie do wyciągu w częściach do 24 000 znaków po całych turach: każda część ma własny plik w `zrodla/rozmowy/` i szkic z zakresem tur, a część, która się nie udała, wraca przy następnej próbie bez ruszania udanych.
+- Wyciąg z rozmowy ma sekcje Zasady właściciela (z dosłownym cytatem i tym, kogo dotyczą), Decyzje, Fakty, Stan na koniec, Otwarte i Pliki.
+- Zasada zostaje w sekcji Zasady właściciela tylko z cytatem, który padł w wiadomości właściciela; cytat operatora przenosi ją do Decyzji z dopiskiem „(operator)”, a cytat niepotwierdzony do Faktów.
 - Instalator ponawia do trzech razy pobranie kodu Hermesa (git clone, fetch, checkout) przerwane przez sieć.
 - Kompilacja skarbca bierze cały wyciąg z rozmowy i wszystkie wyniki modelu, a szkic, którego wynik nie dał się zapisać, zostaje w kolejce z powodem w LOG i w `wiedza.py status`.
 - Dopisywanie do notatki rozpoznaje korektę po zmienionej liczbie, dacie albo przeczeniu; korekta faktu ze streszczenia staje się nowym streszczeniem, a notatka zachowuje wszystkie źródła.
