@@ -689,6 +689,20 @@ def test_kompilacja_dlugiego_szkicu_partiami_bez_obcinania(sk):
     assert "pojecia/fakt z końcówki" in r["notatki"]
 
 
+def test_rozmowa_zachowuje_decyzje_po_6000_znakow(sk):
+    decyzja = "Termin wysyłki ustalono na piątek."
+    rel = szkic(sk, "rozmowa", "Wysyłka", "Opis rozmowy. " * 450 + "\n## Decyzje\n- " + decyzja)
+
+    def model(system, user):
+        wynik = {"decyzja": "nowa", "typ": "rozmowa", "tytul": "Wysyłka",
+                 "tresc": decyzja if decyzja in user else "Rozmowa o wysyłce."}
+        return json.dumps({"wyniki": [wynik]})
+
+    k.Kompilacja(sk, model).uruchom()
+    assert sk.istnieje("skrzynka/zrobione/" + Path(rel).name)
+    assert decyzja in sk.wczytaj("rozmowy/wysyłka").tresc
+
+
 def test_dlugi_szkic_spoza_lustra_idzie_jednym_wywolaniem(sk):
     """Partie są tylko dla lustra pamięci (każdy wpis to osobny temat): zwykły szkic podzielony na części dałby osobne
     notatki z każdej części, więc model dostaje jego pierwsze LIMIT_TRESCI znaków w jednym wywołaniu."""

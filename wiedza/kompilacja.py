@@ -61,7 +61,7 @@ def _lib():
 DECYZJE = ("nowa", "aktualizacja", "sprzecznosc", "odrzuc")
 LIMIT_SZKICOW = 40
 LIMIT_NOTATEK = 60
-LIMIT_TRESCI = 6000                 # znaków treści szkicu w jednym wywołaniu modelu
+LIMIT_TRESCI = 6000                 # znaków na wywołanie poza wyciągiem z rozmowy
 LIMIT_PROB = 3                      # złe odpowiedzi modelu na szkic, potem szkic idzie do skrzynka/odrzucone/ z wpisem w LOG
 LIMIT_AWARII = 10                   # nieudane wywołania modelu (czas, sieć, dostawca) przy tym szkicu, potem odrzucone/
 ODRZUCONE = "odrzucone"             # skrzynka/odrzucone/: szkice, których kompilacja nie przyjęła; zostają do ręcznego wglądu
@@ -324,7 +324,8 @@ class Kompilacja:
                  f"- skąd: {szkic.get('skad') or '-'}", f"- utworzono: {szkic.get('utworzono') or '-'}",
                  f"- tagi: {', '.join(szkic.get('tagi') or []) or '-'}",
                  *([f"- sygnatury: {' | '.join(szkic['sygnatury'])}"] if szkic.get("sygnatury") else []), "- treść:",
-                 szkic["tresc"][:LIMIT_TRESCI], "", "ORZECZENIA WŁAŚCICIELA (wiążące, z datą; nowsze niż notatka rozstrzygają):"]
+                 szkic["tresc"] if szkic["typ"] == "rozmowa" else szkic["tresc"][:LIMIT_TRESCI],
+                 "", "ORZECZENIA WŁAŚCICIELA (wiążące, z datą; nowsze niż notatka rozstrzygają):"]
         if marka:
             linie[1:1] = [f"Marka agenta: {marka}. Notatki tylko w folderach: "
                           + ", ".join(f"{f}/" for f in self.foldery_marki(szkic))
@@ -366,8 +367,8 @@ class Kompilacja:
         """(wyniki albo None, opis błędu, awaria): samo wywołanie modelu, bez zapisu do raportu, więc bezpieczne
         w wątku równoległego przebiegu. Awaria = błąd wywołania (czas, dostawca, sieć); zła odpowiedź to tylko opis.
         Lustro pamięci dłuższe niż LIMIT_TRESCI idzie partiami po całych wpisach (każdy wpis to osobny temat), bo zawór
-        zdejmuje z pamięci agenta wpisy, które są w szkicu: żaden nie może wypaść z promptu. Pozostałe szkice dają
-        modelowi pierwsze LIMIT_TRESCI znaków."""
+        zdejmuje z pamięci agenta wpisy, które są w szkicu: żaden nie może wypaść z promptu. Wyciąg z rozmowy idzie
+        w całości jako jeden temat, pozostałe szkice dają modelowi pierwsze LIMIT_TRESCI znaków."""
         if not self.lustro_pamieci(szkic) or len(szkic["tresc"]) <= LIMIT_TRESCI:
             return self._zapytaj(szkic, kandydaci)
         wyniki: List[dict] = []

@@ -409,7 +409,8 @@ błędem wywołania modelu czeka 15 min (Hermes wyłącza wtedy dostawcę na 10 
 do notatki mija więc ok. 15–25 min (10 min ciszy, 5 min spokoju skrzynki, kompilacja), a nie 30–90 min. Blokada w `state/`
 pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: przycisk w zakładce Wiedza, `jarvo wiedza kompiluj` (samo `python3 kompilacja.py` bez modelu Hermesa w tym Pythonie przekazuje przebieg do niego) albo `scripts/wiedza-kompiluj.sh` w kontenerze
 (`--na-sucho` pokazuje szkice i kandydatów bez modelu i bez zapisu). Dla każdego szkicu:
-1. wyszukuje istniejące notatki (FTS5 + INDEX; szkic z lustra pamięci osobno dla każdego wpisu) i z orzeczeniami właściciela
+1. Wyciąg z rozmowy trafia do modelu w całości, także po 6000. znaku.
+   Kompilator wyszukuje istniejące notatki (FTS5 + INDEX; szkic z lustra pamięci osobno dla każdego wpisu) i z orzeczeniami właściciela
    (`orzeczenia/wszyscy` i plik agenta szkicu, z datami) oraz datą `zmieniono` kandydatów w prompcie decyduje: **aktualizacja**
    istniejącej, **nowa** notatka, **odrzucenie** (szum, duplikat, brak źródła; z lustra pamięci zostają tylko nowe fakty) albo
    **sprzeczność** (obie wersje, `status: sprzeczna`) tylko przy nierozstrzygniętej różnicy źródeł; decyzja właściciela nowsza
