@@ -760,7 +760,7 @@ class Kompilacja:
         zrodla = [z.strip() for z in str(fm.get("zrodlo") or "").split(";") if z.strip()]
         if szkic["zrodlo"] not in zrodla:
             zrodla.append(szkic["zrodlo"])
-        fm["zrodlo"] = "; ".join(zrodla)[:300]
+        fm["zrodlo"] = "; ".join(zrodla)
         zbior, znane = self.sk.mapa()
         stare_linki = [self.sk.rozwiaz(c, znane, zbior) or c for c, _e, auto in stara.linki if not auto]
         if decyzja == "aktualizacja":

@@ -168,6 +168,19 @@ def test_nowa_wersja_wlasnej_notatki_zastepuje_tresc_bez_scalania(sk):
     assert "Chromium 158. Lightpanda 0.9" in sk.wczytaj(cel).tresc         # inne źródło: scalenie modelu jak dotąd
 
 
+@pytest.mark.parametrize("decyzja", ["aktualizacja", "sprzecznosc"])
+def test_scalenie_zachowuje_zrodla_po_300_znakach(sk, decyzja):
+    cel = "projekty/harmonogram"
+    zrodla = [f"zrodla/rozmowy/2026-09-{i:02d}-jarvo-web-harmonogram" for i in range(1, 8)]
+    notatka(sk, cel, "Harmonogram", "Wysyłka rano.", typ="projekt", zrodlo="; ".join(zrodla[:-1]))
+    szkic(sk, "projekt", "Termin wysyłki", "Wysyłka wieczorem.", zrodlo=zrodla[-1])
+    wynik = {"decyzja": decyzja, "sciezka": cel, "typ": "projekt", "tytul": "Harmonogram", "tresc": "Wysyłka wieczorem."}
+    k.Kompilacja(sk, model_z([{"wyniki": [wynik]}])).uruchom()
+    n = sk.wczytaj(cel)
+    assert "Wysyłka wieczorem." in n.tresc
+    assert n.fm["zrodlo"].split("; ") == zrodla
+
+
 def test_nowa_aktualizacja_sprzecznosc_odrzucenie(sk):
     szkic(sk, "lekcja", "Zrzuty mobile zawsze przed oddaniem", "Sędzia odsyła strony bez zrzutów mobile.")
     szkic(sk, "fakt", "Lightpanda a WebGL", "Lightpanda od wersji 0.5 renderuje WebGL, więc Chromium nie jest potrzebne.", zrodlo="karta t_10")
