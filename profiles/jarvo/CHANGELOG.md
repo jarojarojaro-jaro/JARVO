@@ -2,6 +2,7 @@
 
 ## Niewydane
 - Oś rozmowy z sesją omp (Operator, Kernel) redaguje intencję każdego kroku raz i pamięta wynik, a stronę osi panel koduje do JSON w wątku roboczym, więc odświeżenie nie wstrzymuje innych zapytań.
+- Nowe wersje: Camoufox 159.0-beta.47 (repo i wydania pod nazwą Camoucat, ruch przeglądarki idzie przez proxy pierwszego kontekstu), HyperFrames 0.10.43 (szybszy render i wycinanie klipów w check, flagi bez zmian) i html-validate 11.29.0 (nowe reguły dialog-name i valid-table-headers).
 - Edytor wideo reaguje na kliknięcie od razu: eksport oddaje klatki w trakcie przygotowania i przerywa się po zamknięciu edytora, siatka krojów stylizuje się po otwarciu panelu, „Wyodrębnij” pokazuje stan w toku.
 - Pasek boczny doładowuje widok Aktualizacji, Osi floty, Mózgu i Ustawień już przy najechaniu na pozycję.
 - Oś rozmowy w spoczynku bierze wpisy i przebiegi wątku z pamięci, dopóki baza rozmów się nie zmieni; zmianę z innego połączenia albo procesu wykrywa `PRAGMA data_version`.

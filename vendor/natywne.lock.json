@@ -70,7 +70,7 @@
    }
   },
   "camoufox": {
-   "wersja": "159.0-beta.45",
+   "wersja": "159.0-beta.47",
    "kiedy": "przy-uzyciu",
    "licencja": "MPL-2.0 (Camoufox, Firefox) + fonty z paczki (OFL-1.1, Apache-2.0, CC-BY-4.0, GPL z wyjątkiem fontów, Adobe, Apple, Microsoft) + DLL Microsoftu",
    "zrodlo": "camoufox",
@@ -80,36 +80,36 @@
       "JARVO_CAMOUFOX": "{katalog}/camoucat.exe"
      },
      "format": "zip",
-     "rozmiar": 1327987728,
-     "sha256": "e47f8a7bbd051edbd7241552d1620522708c2aca2862d26c331a0c90b99fdce7",
-     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.45/camoucat-159.0-beta.45-win.x86_64.zip"
+     "rozmiar": 1328086239,
+     "sha256": "11aa92ad4febae5d8bfcc0675d129684e72b93db8fbb65f1d9b8a2e754765604",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.47/camoucat-159.0-beta.47-win.x86_64.zip"
     },
     "windows-arm64": {
      "env": {
       "JARVO_CAMOUFOX": "{katalog}/camoucat.exe"
      },
      "format": "zip",
-     "rozmiar": 1327987728,
-     "sha256": "e47f8a7bbd051edbd7241552d1620522708c2aca2862d26c331a0c90b99fdce7",
-     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.45/camoucat-159.0-beta.45-win.x86_64.zip"
+     "rozmiar": 1328086239,
+     "sha256": "11aa92ad4febae5d8bfcc0675d129684e72b93db8fbb65f1d9b8a2e754765604",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.47/camoucat-159.0-beta.47-win.x86_64.zip"
     },
     "macos-arm64": {
      "env": {
       "JARVO_CAMOUFOX": "{katalog}/Camoucat.app/Contents/MacOS/camoucat"
      },
      "format": "zip",
-     "rozmiar": 1302895600,
-     "sha256": "148681ac1c018a9f7d5d0c96cf96ea0307eb9ea976167a4a0417c3098a11fce0",
-     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.45/camoucat-159.0-beta.45-mac.arm64.zip"
+     "rozmiar": 1303273847,
+     "sha256": "97a1df3e03d45fa9f5d4210dbaecdc3b5e2db0316e0444af483978a94c7ee39b",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.47/camoucat-159.0-beta.47-mac.arm64.zip"
     },
     "linux-x64": {
      "env": {
       "JARVO_CAMOUFOX": "{katalog}/camoucat-bin"
      },
      "format": "zip",
-     "rozmiar": 1313069822,
-     "sha256": "9caa0aad1bbb7d60fb42248347f2d3003d3b868378daae4bdbf68b28b8addf22",
-     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.45/camoucat-159.0-beta.45-lin.x86_64.zip",
+     "rozmiar": 1313077463,
+     "sha256": "f359e01ce62354b83a8a6f78c44eebd01ccb563a95186c1babe84260453a0940",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.47/camoucat-159.0-beta.47-lin.x86_64.zip",
      "usun": [
       "fonts/M",
       "fonts/MW",
@@ -121,9 +121,9 @@
       "JARVO_CAMOUFOX": "{katalog}/camoucat-bin"
      },
      "format": "zip",
-     "rozmiar": 1305563768,
-     "sha256": "ba8e36747d22c4331104bfc27062a63318d1d22eb4543ad20067ed007a367cf2",
-     "url": "https://github.com/daijro/camoufox/releases/download/v159.0-beta.45/camoucat-159.0-beta.45-lin.arm64.zip",
+     "rozmiar": 1305573208,
+     "sha256": "634f6943d4992cff6f92075cf3518b47535c9fa051d177619ac930ce95abe44d",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.47/camoucat-159.0-beta.47-lin.arm64.zip",
      "usun": [
       "fonts/M",
       "fonts/MW",
