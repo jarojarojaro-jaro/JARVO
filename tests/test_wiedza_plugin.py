@@ -17,6 +17,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "wiedza"))
 import wiedza as w  # noqa: E402
+import kompilacja as k  # noqa: E402
 
 # stub interfejsu Hermesa: to samo API co agent/memory_provider.py (bez importu Hermesa w testach)
 if "agent.memory_provider" not in sys.modules:
@@ -83,6 +84,21 @@ def srodowisko(tmp_path, monkeypatch):
     p = pl.SkarbiecProvider()
     p.initialize("sesja-123", hermes_home=str(home), platform="api_server", agent_context="primary")
     return root, home, sk, p
+
+
+@pytest.mark.parametrize("cel,typ", [("podmioty/kurier", "podmiot"), ("pojecia/termin dostawy", "pojecie")])
+def test_przypomnienie_po_dopisaniu_korekty(srodowisko, cel, typ):
+    _, _, sk, p = srodowisko
+    stary, nowy = "Kurier odbiera paczki w poniedziałek.", "Kurier odbiera paczki w czwartek."
+    sk.zapisz_plik(cel, w.sklej({"typ": typ, "status": "aktualna", "zrodlo": "regulamin"},
+                                f"# {cel.split('/')[1]}\n\n**{stary}**\n\nAdres magazynu: ul. Polna.\n"))
+    w.zapisz_szkic(sk, "fakt", "Termin dostaw", nowy, "rozmowa o kurierze")
+    wynik = {"decyzja": "nowa", "typ": "fakt", "tytul": "Termin dostaw", "tresc": nowy, "streszczenie": nowy}
+    k.Kompilacja(sk, lambda s, u: json.dumps({"wyniki": [wynik]})).uruchom()
+    n = sk.wczytaj(cel)
+    assert nowy in n.tresc and "ul. Polna" in n.tresc
+    blok = p.prefetch("Kiedy kurier odbiera paczki?")
+    assert nowy in blok and stary not in blok
 
 
 def test_blok_promptu_i_przypomnienie(srodowisko):

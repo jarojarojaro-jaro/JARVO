@@ -575,7 +575,7 @@ def test_nowa_obok_prawie_tej_samej_notatki(sk):
     assert not sk.istnieje("pojecia/audyt stron") and not sk.istnieje("pojecia/audyt stronie")
     assert any("duplikat [[pojecia/audyt strony]]" in wp for wp in r["wpisy"])
     fm, tresc = w.podziel(sk.plik("pojecia/audyt strony").read_text(encoding="utf-8"))
-    assert tresc.startswith("# Audyt strony\n\n**Audyt strony to Lighthouse, axe i linkinator.**")
+    assert tresc.startswith("# Audyt strony\n\n**Linkinator sprawdza także obrazy i PDF-y.**")
     assert "Linkinator sprawdza także obrazy i PDF-y." in tresc and tresc.count("Lighthouse, axe i linkinator") == 1   # znane zdanie nie wraca
     assert "karta t_21" in fm["zrodlo"]
     kp = k.Kompilacja(sk, None)

@@ -642,6 +642,16 @@ class Kompilacja:
                 out.append(z)
         return out
 
+    def _dopisz_zdania(self, n, nowe: List[str], wynik: dict, data: str = "") -> tuple:
+        """Nowe ustalenie do przypomnienia, poprzednie streszczenie zachowaj, gdy tylko ono zawierało fakt."""
+        opis = str(wynik.get("streszczenie") or "").strip()
+        if not opis or opis.rstrip(".") in n.streszczenie or opis == wynik.get("tytul"):
+            opis = nowe[0]
+        tresc = self.tresc_wlasciwa(n)
+        if n.streszczenie and n.streszczenie not in tresc:
+            tresc = n.streszczenie + "\n\n" + tresc
+        return opis, tresc.rstrip() + "\n\n" + data + " ".join(nowe)
+
     def zastosuj(self, szkic: dict, wynik: dict, kandydaci: List[dict]) -> str:
         lib = self.lib
         decyzja = str(wynik.get("decyzja") or "odrzuc")
@@ -706,8 +716,8 @@ class Kompilacja:
                     self.raport["odrzucone"] += 1
                     return f"odrzucony (już w notatce podmiotu [[{podmiot}]])"
                 decyzja, cel = "aktualizacja", podmiot
-                tytul, streszczenie, typ = stara_p.tytul, stara_p.streszczenie or stara_p.tytul, stara_p.typ or "podmiot"
-                tresc = self.tresc_wlasciwa(stara_p) + "\n\n" + f"{lib.dzis()}: " + " ".join(nowe_zdania)
+                tytul, typ = stara_p.tytul, stara_p.typ or "podmiot"
+                streszczenie, tresc = self._dopisz_zdania(stara_p, nowe_zdania, wynik, f"{lib.dzis()}: ")
                 powod = f"fakt o podmiocie dopisany do jego notatki; {powod}".rstrip("; ")
             elif not sciezka.startswith("rozmowy/") and (bliska := self.bliska_notatka(sciezka)):
                 stara_b = self.sk.wczytaj(bliska)                     # prawie ten sam tytuł w tym folderze: bez drugiej notatki
@@ -716,9 +726,9 @@ class Kompilacja:
                     self.raport["odrzucone"] += 1
                     return f"odrzucony (duplikat [[{bliska}]])"
                 decyzja, cel = "aktualizacja", bliska
-                tytul, streszczenie = stara_b.tytul, stara_b.streszczenie or stara_b.tytul
+                tytul = stara_b.tytul
                 typ = stara_b.typ if stara_b.typ in lib.TYPY else typ
-                tresc = self.tresc_wlasciwa(stara_b) + "\n\n" + " ".join(nowe_zdania)
+                streszczenie, tresc = self._dopisz_zdania(stara_b, nowe_zdania, wynik)
                 powod = f"prawie ten sam tytuł co istniejąca notatka, dopisane nowe zdania; {powod}".rstrip("; ")
         if decyzja == "nowa":
             linki = self.linki(wynik, sciezka, kandydaci, zakres=zakres)
