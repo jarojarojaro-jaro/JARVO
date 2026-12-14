@@ -159,6 +159,8 @@ WYJATKI: list[tuple[str, str, str]] = [
     ("dom:.trash", "dowolnie", "kosz macOS"),
     ("library-caches:com.apple.*", "dowolnie", "pamięć podręczna usług macOS"),
     ("app-support:com.apple.*", "dowolnie", "dane usług macOS"),
+    # macos-15 (14.12): usługa dprivacyd założyła swoją bazę w trakcie testu (DifferentialPrivacyClassC.db i jej WAL)
+    ("app-support:differentialprivacy", "dowolnie", "baza prywatności różnicowej macOS (usługa dprivacyd)"),
     ("library-caches:cloudkit", "dowolnie", "usługa macOS"),
     ("dom:.local", "pusty", "pusty katalog XDG zostaje celowo (standardowe miejsce, inne programy też go używają)"),
     ("dom:.cache", "pusty", "pusty katalog XDG zostaje celowo"),
