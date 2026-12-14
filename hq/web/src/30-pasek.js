@@ -221,7 +221,7 @@ function NawigacjaCentrum({ trasa }) {
 // „+ Nowa rozmowa” na samej górze (nad rozmówcami, ⌘⇧O): otwiera start z kompozytorem i wyborem „Do:” (domyślnie Jarvo)
 function NowaRozmowa({ fokus = false, aktywna = false }) {
   return html`<a class="j-nowa" href="#/nowa" data-nowa data-fokus=${fokus ? "" : undefined}
-      aria-current=${aktywna ? "page" : undefined} aria-keyshortcuts="Meta+Shift+O Control+Shift+O" onClick=${() => Fokus.odloz("kompozytor", aktywna)}>
+      aria-current=${aktywna ? "page" : undefined} aria-keyshortcuts="Meta+Shift+O Control+Shift+O" onClick=${() => Fokus.odloz("kompozytor")}>
     <span class="j-nowa-plus" aria-hidden="true">+</span><span class="j-nowa-t">${T("pasek.nowa")}</span>
     <kbd class="j-nowa-skrot" aria-hidden="true">${Skroty.opis("Mod+Shift+O")}</kbd></a>`;
 }

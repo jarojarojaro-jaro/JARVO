@@ -41,7 +41,7 @@ const Fokus = (() => {
     t = setTimeout(sprobuj, 60);
   }
   return {
-    odloz(c, teraz) { cel = c; od = Date.now(); clearTimeout(t); if (teraz) sprobuj(); else t = setTimeout(sprobuj, 30); },
+    odloz(c) { cel = c; od = Date.now(); clearTimeout(t); t = setTimeout(sprobuj, 30); },
     czeka: () => !!cel && Date.now() - od <= 1500,
   };
 })();

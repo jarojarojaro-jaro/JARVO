@@ -3118,47 +3118,24 @@ test("Edytor: EdFontSiatka nakłada styl tylko na aktywny krój w klatce otwarci
   assert.deepStrictEqual(r2.w[1].flat()[2].w[2], { fontFamily: "Font2", fontWeight: 700 });
 });
 
-test("Pasek: NowaRozmowa na #/nowa ma aria-current i fokusuje kompozytor bez opóźnienia, nawigacja doładowuje pakiety", () => {
+test("Pasek: NowaRozmowa na #/nowa ma aria-current, nawigacja doładowuje pakiet widoku tylko raz", () => {
   const kod = fs.readFileSync(path.join(SRC, "30-pasek.js"), "utf8");
-  const ui = fs.readFileSync(path.join(SRC, "20-ui.js"), "utf8");
   const fragPre = kod.match(/^const prePakiet = .*$/m)[0];
   const fragNowa = kod.match(/^function NowaRozmowa\(.*?^}/ms)[0];
-  const fragFokus = ui.match(/^const Fokus = .*?^\}\)\(\);/ms)[0];
-  let fokusy = 0, selekcja = null, timery = 0;
   const wczytane = [];
-  const pole = {
-    tagName: "TEXTAREA", value: "Szkic", offsetParent: {},
-    matches: () => true, closest: () => null, hasAttribute: () => true,
-    focus(o) { fokusy += o && o.preventScroll ? 1 : 0; doc.activeElement = pole; },
-    setSelectionRange(a, b) { selekcja = [a, b]; },
-  };
-  const doc = { activeElement: null, querySelectorAll: (sel) => (sel === "[data-kompozytor]" ? [pole] : []) };
   const ctx = vm.createContext({
     Zasoby: { gotowy: (p) => p === "gotowy", wczytaj: (p) => { wczytane.push(p); return Promise.resolve(); } },
-    FOKUSOWALNE: "textarea",
-    Date, setTimeout: () => ++timery, clearTimeout() {},
+    Fokus: { odloz() {} },
     T: (k) => k,
     Skroty: { opis: (k) => k },
-    document: doc,
     html: (s, ...w) => ({ s, w }),
   });
-  const { prePakiet, NowaRozmowa } = vm.runInContext(
-    fragFokus + "\n" + fragPre + "\n" + fragNowa + "\n;({ prePakiet, NowaRozmowa })", ctx);
+  const { prePakiet, NowaRozmowa } = vm.runInContext(fragPre + "\n" + fragNowa + "\n;({ prePakiet, NowaRozmowa })", ctx);
   prePakiet("gotowy").onPointerEnter();
   prePakiet("mozg").onPointerDown();
   assert.deepStrictEqual(wczytane, ["mozg"]);
-
-  const aktywna = NowaRozmowa({ aktywna: true });
-  assert.strictEqual(aktywna.w[1], "page");
-  aktywna.w[2]();
-  assert.strictEqual(fokusy, 1);
-  assert.deepStrictEqual(selekcja, [5, 5]);
-  assert.strictEqual(timery, 0);
-
-  const inna = NowaRozmowa({ aktywna: false });
-  assert.strictEqual(inna.w[1], undefined);
-  inna.w[2]();
-  assert.strictEqual(timery, 1);
+  assert.strictEqual(NowaRozmowa({ aktywna: true }).w[1], "page");
+  assert.strictEqual(NowaRozmowa({ aktywna: false }).w[1], undefined);
 });
 
 ASYNC.push((async () => {
