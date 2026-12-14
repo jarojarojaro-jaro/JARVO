@@ -40,7 +40,7 @@ REV = "ebb758c66c61cf571b57d341ec3f5cbb4bf74d08"   # vendor/skills.lock.yaml →
 POMIN = ["/skills/upload/", "/README.zh-CN.md", "/.github/", "/.claude-plugin/"]
 VENV = LIB / ".venv"
 # zależności ze skryptów (`# /// script`), przypięte; opencv w linii 4.x (5.0 to nowa główna wersja)
-PY_PAKIETY = ["numpy==2.5.3", "pillow==12.3.0", "pillow-heif==1.8.0", "psd-tools==1.23.0",
+PY_PAKIETY = ["numpy==2.5.3", "pillow==13.0.0", "pillow-heif==1.8.0", "psd-tools==1.23.0",
               "opencv-python-headless==4.14.0.94", "onnxruntime==1.30.0"]
 SKRYPTY = LIB / "skills" / "wake" / "scripts"
 PW_VERSION = "1.63.0"                   # = package-lock.json skilla = Chromium headless z obrazu Hermesa
