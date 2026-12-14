@@ -320,5 +320,263 @@ def test_wpisy_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch):
         db.zamknij()
 
 
+def test_losowy_os_z_pamiecia_zgodny_z_wynikiem_bez_pamieci(tmp_path):
+    """Test losowy (300 kroków, stałe ziarno): nowy wpis, zmiana przebiegu, nowy wiersz sesji, zapis z drugiego
+    połączenia do `rozmowy.db`, zmiana plików na dysku, strony `przed=` i `po=`, `pozycje_eksportu` i
+    `pozycje_kontekstu`. Po każdym kroku wynik z pamięcią jest bajt w bajt równy wynikowi bez żadnej pamięci."""
+    import heapq
+    import random
+
+    rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_os_losowy_rozmowy")
+    core = load_script("hq/plugin/hq_core.py", "jarvo_test_os_losowy_hq_core")
+
+    class RozmowyBezPamieci(rz.Rozmowy):
+        def wersja_danych(self):
+            return None
+
+    dom = tmp_path / "dom"
+    jarvo_dir = dom / "jarvo"
+    ws = jarvo_dir / "workspaces"
+    ws.mkdir(parents=True)
+    (jarvo_dir / "state").mkdir(parents=True)
+    profile = dom / "profiles"
+    (profile / "jarvo").mkdir(parents=True)
+
+    state_db = profile / "jarvo" / "state.db"
+    conn_s = sqlite3.connect(str(state_db))
+    conn_s.execute("PRAGMA journal_mode = WAL")
+    conn_s.executescript(stan_hermesa.SCHEMAT.read_text(encoding="utf-8"))
+    conn_s.execute("INSERT INTO schema_version (version) VALUES (30)")
+    conn_s.execute(
+        "INSERT INTO sessions (id, source, title, started_at, last_activity_at) VALUES (?, 'api_server', 't', 100.0, 100.0)",
+        ("s-los",),
+    )
+    conn_s.commit()
+    conn_s.close()
+
+    rozmowy_sciezka = jarvo_dir / "state" / "rozmowy.db"
+    db = rz.Rozmowy(rozmowy_sciezka)
+    db.migruj()
+    db_ref = RozmowyBezPamieci(rozmowy_sciezka)
+    czytnik = cz.Czytnik(profile, lambda: ["jarvo"], tryb="zapasowy")
+    czytnik_ref = cz.Czytnik(profile, lambda: ["jarvo"], tryb="zapasowy")
+    czytnik_ref.linie_niezmienne = False
+    roots = core.Roots(jarvo_dir=jarvo_dir, korzen=dom)
+    sc._czlonkowie.clear()
+
+    def plik_z_pamiecia(raw: str):
+        p = core.safe_path(raw, roots)
+        return core.file_entry(p) if p is not None else None
+
+    def plik_bez_pamieci(raw: str):
+        if not raw or "\x00" in raw:
+            return None
+        try:
+            p = (core.Path(core.sciezki.na_dysk(raw, dom))).resolve(strict=True)
+        except (OSError, RuntimeError):
+            return None
+        dozw = [(jarvo_dir / r).resolve() for r in core.PREVIEW_ROOTS] + [
+            jarvo_dir.parent.joinpath(*k).resolve() for k in core.PREVIEW_KANBAN
+        ]
+        for r in dozw:
+            try:
+                p.relative_to(r)
+            except ValueError:
+                continue
+            if p.is_file() and not core._modul("ochrona").poufny_krok(p.as_posix()):
+                return core.file_entry(p)
+            return None
+        return None
+
+    def os_ref(wid: str, *, przed=None, po=None, limit=8):
+        """Referencyjne `os_watku` bez żadnej pamięci i z pełnym `heapq.merge`."""
+        czytnik_ref._pamiec.clear()
+        k = sc.dekoduj_kursor(przed or po)
+        dane = sc.zrodla(db_ref, czytnik_ref, wid, budzenia=bz, utajnij=str)
+        zr, info, g = dane["zrodla"], dane["info"], dane["g"]
+        scalone = list(heapq.merge(*[[(ks, p) for p in v] for ks, v in zr.items()], key=lambda x: x[1]["ts"]))
+        pelny = bool(k and k["g"] != g)
+        if k and not pelny and przed:
+            z = k["z"]
+            strona = [x for x in scalone if x[0] in z and x[1]["_i"] < z[x[0]][0]][-limit:]
+            nowe = {s: list(v) for s, v in z.items()}
+        elif k and not pelny and po:
+            z = k["z"]
+            strona = [x for x in scalone if x[1]["_i"] >= (z[x[0]][1] if x[0] in z else 0)][:limit]
+            nowe = {s: list(v) for s, v in z.items()}
+        else:
+            strona = scalone[-limit:]
+            nowe = {s: [inf["koniec"], inf["koniec"]] for s, inf in info.items()}
+        for s, p in strona:
+            a, b = nowe.get(s, [p["_i"], p["_i"] + 1])
+            nowe[s] = [min(a, p["_i"]), max(b, p["_i"] + 1)]
+        for s, inf in info.items():
+            if inf.get("od_ponownie") is not None and s in nowe:
+                nowe[s][1] = max(nowe[s][0], min(nowe[s][1], inf["od_ponownie"]))
+        ma_starsze = any(p["_i"] < nowe.get(s, [0, 0])[0] for s, p in scalone)
+        kursor = sc.koduj_kursor(g, nowe)
+        wynik = {"pozycje": sc._gotowa_strona(strona, plik_bez_pamieci, str),
+                 "przed": kursor if ma_starsze else None, "po": kursor}
+        if pelny:
+            wynik["pelny"] = True
+        if dane["bledy"]:
+            wynik["niedostepni"] = sorted({b["agent"] for b in dane["bledy"]})
+        return wynik
+
+    def rowny_json(a, b, opis):
+        ja = json.dumps(a, ensure_ascii=False, sort_keys=True)
+        jb = json.dumps(b, ensure_ascii=False, sort_keys=True)
+        assert ja == jb, f"rozbieżność w {opis}"
+
+    try:
+        w = db.utworz_watek(tytul="Losowy")
+        wid = w["id"]
+        w_inny = db.utworz_watek(tytul="Inny")
+        wid_inny = w_inny["id"]
+        db.ustaw_sesje(wid, "jarvo", "s-los", rola="rozmowa")
+
+        pliki_nazwy = [f"rap_{i}.md" for i in range(1, 5)]
+        for nazwa in pliki_nazwy[:2]:
+            (ws / nazwa).write_text(f"# {nazwa}\n", encoding="utf-8")
+
+        rng = random.Random(20261214)
+        wpisy_ids: list[str] = []
+        przebiegi_ids: list[str] = []
+        otwarte_wywolania: list[str] = []
+        ts = 1_700_000_000.0
+        msg_id = 0
+        ost_przed: str | None = None
+        ost_po: str | None = None
+
+        def dopisz_wiersz_sesji(rola, tresc, *, tc=None, tcid=None, tname=None, ts_w=None, komp=0):
+            nonlocal msg_id
+            msg_id += 1
+            t = ts if ts_w is None else ts_w
+            ident = stan_hermesa._tozsamosc(rola, tresc, t, tcid, tc, tname)
+            c = sqlite3.connect(str(state_db), timeout=5)
+            try:
+                with c:
+                    c.execute(
+                        "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, "
+                        "timestamp, active, compacted, display_identity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        ("s-los", rola, tresc, tcid, tc, tname, t, 1 - komp, komp, ident),
+                    )
+            finally:
+                c.close()
+            return msg_id
+
+        for krok in range(300):
+            ts += rng.choice([0.0, 0.5, 1.0, 2.0])
+            akcja = rng.choices(
+                ["spoczynek", "wpis", "przebieg_nowy", "przebieg_zmiana", "sesja_wiersz",
+                 "drugie_polaczenie", "plik_dysk", "inny_watek"],
+                weights=[18, 16, 12, 12, 22, 10, 6, 4],
+            )[0]
+
+            if akcja == "wpis":
+                nr = rng.randint(1, 4)
+                zal = [{"path": f"/opt/data/jarvo/workspaces/rap_{nr}.md"}] if rng.random() < 0.3 else []
+                e = db.dodaj_wpis(
+                    wid, rodzaj="wlasciciel", tekst=f"Wpis krok {krok}", tryb=rng.choice(["jarvo", "bezposrednio"]),
+                    zalaczniki=zal, klucz=f"k-{krok}", at=ts - (3.0 if rng.random() < 0.1 else 0.0),
+                )
+                wpisy_ids.append(e["id"])
+            elif akcja == "przebieg_nowy" and wpisy_ids:
+                eid = rng.choice(wpisy_ids)
+                uid = dopisz_wiersz_sesji("user", f"Pytanie z kroku {krok}") if rng.random() < 0.7 else None
+                p = db.dodaj_przebieg(
+                    watek_id=wid, wpis_id=eid, lancuch_id=eid, agent="jarvo", rola="rozmowa", sesja_id="s-los",
+                    stan=rng.choice(["pracuje", "gotowe"]), wyslany_at=ts, user_msg_id=uid,
+                    kroki=[{"narzedzie": "terminal", "czas_ms": krok % 50}], utworzony_at=ts,
+                )
+                przebiegi_ids.append(p["id"])
+            elif akcja == "przebieg_zmiana" and przebiegi_ids:
+                pid = rng.choice(przebiegi_ids)
+                db.zmien_przebieg(
+                    pid,
+                    stan=rng.choice(["pracuje", "gotowe", "blad"]),
+                    kroki=[{"narzedzie": "terminal", "czas_ms": 10 + (krok % 30)}],
+                )
+            elif akcja == "sesja_wiersz":
+                typ = rng.choice(["asystent", "krok", "wynik", "cofniety"])
+                if typ == "krok":
+                    cid = f"call_{krok}"
+                    tc = json.dumps([{"id": cid, "type": "function",
+                                      "function": {"name": "terminal", "arguments": '{"command": "ls"}'}}])
+                    dopisz_wiersz_sesji("assistant", "", tc=tc)
+                    otwarte_wywolania.append(cid)
+                elif typ == "wynik" and otwarte_wywolania:
+                    cid = otwarte_wywolania.pop(0)
+                    wyn = "Error: nie wyszlo" if rng.random() < 0.3 else f"Wynik {krok}"
+                    dopisz_wiersz_sesji("tool", wyn, tcid=cid, tname="terminal")
+                elif typ == "cofniety":
+                    dopisz_wiersz_sesji("assistant", f"Cofniety krok {krok}", ts_w=ts - 50.0)
+                else:
+                    nr = rng.randint(1, 4)
+                    dopisz_wiersz_sesji("assistant", f"Odpowiedz {krok}: /opt/data/jarvo/workspaces/rap_{nr}.md")
+            elif akcja == "drugie_polaczenie":
+                obce = sqlite3.connect(str(rozmowy_sciezka), timeout=5)
+                try:
+                    with obce:
+                        if przebiegi_ids and rng.random() < 0.5:
+                            obce.execute("UPDATE przebiegi SET stan = ? WHERE id = ?",
+                                         (rng.choice(["pracuje", "gotowe"]), rng.choice(przebiegi_ids)))
+                        elif wpisy_ids:
+                            obce.execute("UPDATE wpisy SET tekst = ? WHERE id = ?",
+                                         (f"Zmieniony obcym {krok}", rng.choice(wpisy_ids)))
+                finally:
+                    obce.close()
+            elif akcja == "plik_dysk":
+                cel = ws / rng.choice(pliki_nazwy)
+                if cel.exists() and rng.random() < 0.4:
+                    cel.unlink()
+                else:
+                    cel.write_text(f"# wersja {krok}\n" + ("x" * (krok % 20)), encoding="utf-8")
+            elif akcja == "inny_watek":
+                db.dodaj_wpis(wid_inny, rodzaj="wlasciciel", tekst=f"Inny {krok}", klucz=f"inny-{krok}", at=ts)
+
+            lim = rng.choice([3, 5, 8])
+            got = sc.os_watku(db, czytnik, wid, limit=lim, budzenia=bz, plik=plik_z_pamiecia, utajnij=str)
+            ref = os_ref(wid, limit=lim)
+            rowny_json(got, ref, f"krok {krok} ({akcja}) najnowsza")
+
+            if ost_przed is not None:
+                got_p = sc.os_watku(db, czytnik, wid, przed=ost_przed, limit=lim, budzenia=bz,
+                                    plik=plik_z_pamiecia, utajnij=str)
+                ref_p = os_ref(wid, przed=ost_przed, limit=lim)
+                rowny_json(got_p, ref_p, f"krok {krok} ({akcja}) przed")
+            if ost_po is not None:
+                got_o = sc.os_watku(db, czytnik, wid, po=ost_po, limit=lim, budzenia=bz,
+                                    plik=plik_z_pamiecia, utajnij=str)
+                ref_o = os_ref(wid, po=ost_po, limit=lim)
+                rowny_json(got_o, ref_o, f"krok {krok} ({akcja}) po")
+
+            if krok % 15 == 0:
+                czytnik_ref._pamiec.clear()
+                rowny_json(
+                    sc.pozycje_eksportu(db, czytnik, wid, limit=lim * 2, budzenia=bz, plik=plik_z_pamiecia, utajnij=str),
+                    sc.pozycje_eksportu(db_ref, czytnik_ref, wid, limit=lim * 2, budzenia=bz,
+                                        plik=plik_bez_pamieci, utajnij=str),
+                    f"krok {krok} eksport",
+                )
+                czytnik_ref._pamiec.clear()
+                rowny_json(
+                    sc.pozycje_kontekstu(db, czytnik, wid, budzenia=bz, utajnij=str),
+                    sc.pozycje_kontekstu(db_ref, czytnik_ref, wid, budzenia=bz, utajnij=str),
+                    f"krok {krok} kontekst",
+                )
+
+            if got["przed"] is not None:
+                ost_przed = got["przed"]
+            ost_po = got["po"]
+    finally:
+        czytnik.zamknij()
+        czytnik_ref.zamknij()
+        cz.zamknij_pule()
+        db.zamknij()
+        db_ref.zamknij()
+
+
+
 
 
