@@ -425,12 +425,12 @@ def zyje(pid) -> bool:
     o własny PID bieg pytest kończył się komunikatem KeyboardInterrupt)."""
     try:
         pid = int(pid)
+        if pid <= 0:                # `os.kill(0, 0)` pyta własną grupę procesów i zawsze się udaje
+            return False
         if os.name != "nt":
             os.kill(pid, 0)
             return True
     except (OSError, ValueError, TypeError):
-        return False
-    if pid <= 0:
         return False
     import ctypes
     from ctypes import wintypes

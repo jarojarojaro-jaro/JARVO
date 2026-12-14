@@ -252,3 +252,7 @@ def test_praca_w_tle_to_nie_wolny(w):
     p.wait()
     (k / f"{os.getpid()}.json").write_text(json.dumps({"pid": p.pid, "opis": "x"}))
     assert om.stan(w)["stan"] == "wolny" and not list(k.iterdir())
+    # wpis bez prawdziwego PID-u (14.12: wpis z PID-em 0 trzymał „czeka w tle” przez 8 godzin) też znika
+    for zly in (0, -1, None, ""):
+        (k / "0.json").write_text(json.dumps({"pid": zly, "opis": "x"}))
+        assert om.stan(w)["stan"] == "wolny" and not list(k.iterdir())

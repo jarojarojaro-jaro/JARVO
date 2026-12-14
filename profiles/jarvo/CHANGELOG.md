@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Wpis pracy w tle bez prawdziwego numeru procesu znika z panelu, więc rozmówca nie zostaje na stałe ze stanem „czeka w tle”.
 - Aktualizacja notatki przez kompilację zachowuje wszystkie jej dotychczasowe klucze wyszukiwania, a nowe dopisuje na wolne miejsca do limitu.
 - Zdjęcie w wysyłanej wiadomości w panelu ma od razu wygląd zapisanej: ta sama karta obrazu i ten sam rozmiar od Enter do zapisu, z obrazem widocznym w każdej klatce.
 - Przypomnienia ze skarbca trafiają też na potoczne pytania: kompilacja zapisuje przy notatce pytania, którymi możesz o nią zapytać, i słowa spoza niej (`.klucze.json`), indeks słów je liczy, a `jarvo wiedza klucze` dopisuje je istniejącym notatkom.
