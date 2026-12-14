@@ -631,32 +631,37 @@ class Kompilacja:
         """Treść notatki bez nagłówka, pogrubionego streszczenia, bloków generowanych i sekcji „Powiązane”."""
         return bez_ramy(self.lib.GEN_RE.sub("", n.tresc))
 
+    @staticmethod
+    def _zdania(tekst: str) -> List[str]:
+        return re.split(r"(?<=[.!?])\s+", " ".join(tekst.split()))
+
     def nowe_zdania(self, n, tresc: str) -> List[str]:
         """Znane zdanie ma co najmniej 80% wspólnych rdzeni oraz te same liczby i przeczenia w tej samej kolejności."""
-        def zdania(tekst):
-            return re.split(r"(?<=[.!?])\s+", " ".join(tekst.split()))
-
         def szczegoly(z):
             return re.findall(r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?:nie|nigdy|bez|brak)\b", z.lower())
 
         # Datę dopisku dodaje kompilator, nie jest częścią faktu o podmiocie.
         body = re.sub(r"^\d{4}-\d{2}-\d{2}: ", "", self.tresc_wlasciwa(n), flags=re.M)
-        stare = [(szczegoly(z), self._rdzenie(z)) for z in zdania(n.streszczenie) + zdania(body) if z]
+        stare = [(szczegoly(z), self._rdzenie(z)) for z in self._zdania(n.streszczenie) + self._zdania(body) if z]
         out = []
-        for z in zdania(tresc):
+        for z in self._zdania(tresc):
             r, dane = self._rdzenie(z), szczegoly(z)
             if (r or dane) and not any(dane == d and len(r & s) >= 0.8 * len(r) for d, s in stare):
                 out.append(z)
         return out
 
-    def _dopisz_zdania(self, n, nowe: List[str], wynik: dict, data: str = "") -> tuple:
-        """Nowe ustalenie do przypomnienia, poprzednie streszczenie zachowaj, gdy tylko ono zawierało fakt."""
-        opis = str(wynik.get("streszczenie") or "").strip()
-        if not opis or opis.rstrip(".") in n.streszczenie or opis == wynik.get("tytul"):
-            opis = nowe[0]
+    def _dopisz_zdania(self, n, nowe: List[str], data: str = "") -> tuple:
+        """Tylko nowe zdanie o tym samym temacie co jedno ze zdań streszczenia jest korektą."""
+        opis = n.streszczenie
         tresc = self.tresc_wlasciwa(n)
-        if n.streszczenie and n.streszczenie not in tresc:
-            tresc = n.streszczenie + "\n\n" + tresc
+        tematy = [self._rdzenie(z) for z in self._zdania(opis)]
+        for zdanie in nowe:
+            rdzenie = self._rdzenie(zdanie)
+            if rdzenie and any(2 * len(rdzenie & temat) >= len(rdzenie) for temat in tematy):
+                if opis not in tresc:
+                    tresc = opis + "\n\n" + tresc
+                opis = zdanie
+                break
         return opis, tresc.rstrip() + "\n\n" + data + " ".join(nowe)
 
     def zastosuj(self, szkic: dict, wynik: dict, kandydaci: List[dict]) -> str:
@@ -722,7 +727,7 @@ class Kompilacja:
                     return f"odrzucony (już w notatce podmiotu [[{podmiot}]])"
                 decyzja, cel = "aktualizacja", podmiot
                 tytul, typ = stara_p.tytul, stara_p.typ or "podmiot"
-                streszczenie, tresc = self._dopisz_zdania(stara_p, nowe_zdania, wynik, f"{lib.dzis()}: ")
+                streszczenie, tresc = self._dopisz_zdania(stara_p, nowe_zdania, f"{lib.dzis()}: ")
                 powod = f"fakt o podmiocie dopisany do jego notatki; {powod}".rstrip("; ")
             elif not sciezka.startswith("rozmowy/") and (bliska := self.bliska_notatka(sciezka)):
                 stara_b = self.sk.wczytaj(bliska)                     # prawie ten sam tytuł w tym folderze: bez drugiej notatki
@@ -733,7 +738,7 @@ class Kompilacja:
                 decyzja, cel = "aktualizacja", bliska
                 tytul = stara_b.tytul
                 typ = stara_b.typ if stara_b.typ in lib.TYPY else typ
-                streszczenie, tresc = self._dopisz_zdania(stara_b, nowe_zdania, wynik)
+                streszczenie, tresc = self._dopisz_zdania(stara_b, nowe_zdania)
                 powod = f"prawie ten sam tytuł co istniejąca notatka, dopisane nowe zdania; {powod}".rstrip("; ")
         if decyzja == "nowa":
             linki = self.linki(wynik, sciezka, kandydaci, zakres=zakres)

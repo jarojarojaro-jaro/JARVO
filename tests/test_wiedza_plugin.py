@@ -96,9 +96,22 @@ def test_przypomnienie_po_dopisaniu_korekty(srodowisko, cel, typ):
     wynik = {"decyzja": "nowa", "typ": "fakt", "tytul": "Termin dostaw", "tresc": nowy, "streszczenie": nowy}
     k.Kompilacja(sk, lambda s, u: json.dumps({"wyniki": [wynik]})).uruchom()
     n = sk.wczytaj(cel)
-    assert nowy in n.tresc and "ul. Polna" in n.tresc
+    assert nowy in n.tresc and stary in n.tresc and "ul. Polna" in n.tresc
     blok = p.prefetch("Kiedy kurier odbiera paczki?")
     assert nowy in blok and stary not in blok
+
+
+def test_dodatkowy_fakt_zostawia_streszczenie_podmiotu(srodowisko):
+    _, _, sk, p = srodowisko
+    opis = "Higgsfield to platforma wideo AI."
+    oplata = "Opłata 10 USD jest jednorazowa."
+    sk.zapisz_plik("podmioty/higgsfield", w.sklej({"typ": "podmiot", "status": "aktualna", "zrodlo": "opis"},
+                                                  f"# Higgsfield\n\n**{opis}**\n\nGeneruje filmy.\n"))
+    w.zapisz_szkic(sk, "fakt", "Opłata Higgsfield", oplata, "cennik")
+    wynik = {"decyzja": "nowa", "typ": "fakt", "tytul": "Opłata Higgsfield", "tresc": oplata, "streszczenie": oplata}
+    k.Kompilacja(sk, lambda s, u: json.dumps({"wyniki": [wynik]})).uruchom()
+    assert oplata in sk.wczytaj("podmioty/higgsfield").tresc
+    assert opis in p.prefetch("Co to jest Higgsfield?")
 
 
 @pytest.mark.parametrize("termin", ["2026-09-29", "2026-09-30", "2026-10-01"])

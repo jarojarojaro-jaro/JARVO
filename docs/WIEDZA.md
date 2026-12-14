@@ -419,7 +419,8 @@ pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: przycisk w zakładc
    o prawie tym samym tytule w tym samym folderze (Jaccard rdzeni słów nazwy ≥ 0,75, poza `rozmowy/`) nie powstaje: bez nowych
    zdań to odrzucenie (duplikat), z nowymi aktualizacja istniejącej (dopisane zdania, tytuł i ścieżka zostają).
    Przy dopisywaniu do podobnej notatki lub podmiotu kompilator porównuje liczby, daty i przeczenia w każdym zdaniu.
-   Przypomnienie pokazuje nowe streszczenie lub pierwsze dopisane zdanie, wcześniejsze informacje zostają w treści.
+   Streszczenie zmienia tylko korekta: co najmniej połowa rdzeni nowego zdania występuje w jednym zdaniu streszczenia.
+   Wtedy przypomnienie pokazuje korektę, a poprzednie streszczenie zostaje w treści.
    Przy aktualizacji i sprzeczności pole `zrodlo` zachowuje pełną listę źródeł oddzielonych średnikami.
    **Wersje tej samej notatki (od 2026-11-15):** kilka szkiców o tym samym tytule od tego samego agenta, z tym samym
    źródłem i sesją (np. wersja przed recenzją i poprawka po niej) = liczy się najnowszy, starsze idą do `zrobione/`
