@@ -1668,7 +1668,7 @@ venvy:
     python: python312
     lock: infra/python/natywne/rembg.lock
     kiedy: dodatek
-    rola: "wycinanie tła: rembg[cpu,cli] 2.0.84"
+    rola: "wycinanie tła: rembg[cpu,cli] 2.0.92"
     pobranie_mb: {windows-x64: 177, windows-arm64: 173, macos-arm64: 157, linux-x64: 214, linux-arm64: 206}
     venv_mb: 651
   mgaudio:

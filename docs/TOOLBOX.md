@@ -584,7 +584,7 @@ i opisem odtworzenia w nagłówku.
 | `cad` | 3.12.15 | [`requirements-cad.txt`](../infra/python/requirements-cad.txt) (56) | 215 / 207 / 244 MB | przy użyciu | STEP, STL, GLB i 3MF w 6 s |
 | `manimgx` | 3.13.17 | [`requirements-manimgx.txt`](../infra/python/requirements-manimgx.txt) (18) | 85 / 64 / 109 MB | przy użyciu | 1 s filmu w 3,3 s |
 | `claude-seo` | 3.12.15 | [`claude-seo.lock`](../infra/python/natywne/claude-seo.lock) (70) | 141 / 148 / 166 MB | instalacja | 6 z 7; WeasyPrint bez Pango na Windows nie działa, więc PDF przez Chromium |
-| `rembg` | 3.12.15 | [`rembg.lock`](../infra/python/natywne/rembg.lock) (85) | 177 / 157 / 214 MB | dodatek | `rembg --help` bez sieci; gradio z `GRADIO_ANALYTICS_ENABLED=False` |
+| `rembg` | 3.12.15 | [`rembg.lock`](../infra/python/natywne/rembg.lock) (86) | 177 / 157 / 214 MB | dodatek | `rembg --help` bez sieci; gradio z `GRADIO_ANALYTICS_ENABLED=False` |
 | `mgaudio` | 3.12.15 | [`mgaudio.lock`](../infra/python/natywne/mgaudio.lock) (10) | 101 / 73 / 123 MB | dodatek | numba, pedalboard, głośność −18 LUFS |
 | `lemo-wake` | 3.12.15 | [`lemo-wake.lock`](../infra/python/natywne/lemo-wake.lock) (11) | 83 / 84 / 116 MB | dodatek | cv2, onnxruntime 1.30, HEIC |
 | `docling` | 3.12.15 | [`docling-cpu.lock`](../infra/python/natywne/docling-cpu.lock) (105) | 339 / 317 / 430 MB | dodatek | tylko instalacja na sucho; torch CPU z indeksu PyTorch (`--torch-backend cpu`) |

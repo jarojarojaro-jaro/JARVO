@@ -2364,8 +2364,8 @@
   "rembg": {
    "python": "python312",
    "lock": "infra/python/natywne/rembg.lock",
-   "sha256": "55d523674932da58927c2671a684171ed1cbda380ffebfdc1ab87a68eeb7e4ad",
-   "paczek": 85,
+   "sha256": "e7fb4bf0909e2f47f2e8e37a0dfe347e4a7e5bd20f2c41d2427eb9e46e6b5ecb",
+   "paczek": 86,
    "kiedy": "dodatek",
    "bez": [],
    "pobranie_mb": {
