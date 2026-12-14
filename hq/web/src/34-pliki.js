@@ -12,10 +12,11 @@ const krotkaSciezka = (path) => Sciezki.krotka(path);
 
 // obraz z dysku floty: SVG z /file albo data: (bez bloba), reszta przez blob z autoryzacją (działa też bez logowania)
 function useObrazPliku(path) {
+  const wyslany = path ? ObrazyWyslane.get(path) : null;
   const svg = jestSvg(path);
-  const blob = useBlobUrl(path && !svg ? path : null);
+  const blob = useBlobUrl(path && !svg && !wyslany ? path : null);
   const svgUrl = useSvgUrl(path && svg ? path : null);
-  return svg ? svgUrl : blob;
+  return wyslany || (svg ? svgUrl : blob);
 }
 
 function SciezkaPliku({ sciezka, kod, children }) {
@@ -78,17 +79,21 @@ function useUwaga() {
 
 // karta pliku: miniatura i nazwa otwierają podgląd; obok Pobierz (Odpal dla HTML) i menu z resztą akcji; film ma
 // wyraźny przycisk z napisem „Edytuj film” (26.11 właściciel: mały długopis był niewidoczny)
-function KartaPliku({ plik, kompakt = false }) {
+// `obraz`: gotowy adres obrazu wiadomości w drodze (plik bez ścieżki); karta wygląda jak po zapisie, akcje czekają na zapis
+function KartaPliku({ plik, kompakt = false, obraz = null }) {
   const host = useHost();
   const [menu, setMenu] = useState(null);
   const [uwaga, pokazUwage] = useUwaga();
-  const src = useObrazPliku(plik && plik.kind === "image" ? plik.path : null);
-  if (!plik || !plik.path) return null;
+  const zDysku = useObrazPliku(!obraz && plik && plik.kind === "image" ? plik.path : null);
+  const src = obraz || zDysku;
+  if (!plik || (!plik.path && !obraz)) return null;
+  const wDrodze = !plik.path;
   const pozycje = akcjePliku(plik, host, pokazUwage);
   const glowna = pozycje.find((x) => x.id === ({ html: "odpal", video: "edytuj" }[plik.kind] || "pobierz"));
   const opis = src === false ? T("plik.nie_wczytano")
     : [T(`plik.r_${plik.kind || "other"}`), plik.size != null ? bytes(plik.size) : null].filter(Boolean).join(" · ");
-  return html`<div class=${cx("j-plik", kompakt && "is-kompakt", plik.kind === "image" && !kompakt && src !== false && "is-obraz")} data-plik=${plik.path}>
+  return html`<div class=${cx("j-plik", kompakt && "is-kompakt", plik.kind === "image" && !kompakt && src !== false && "is-obraz")}
+    data-plik=${plik.path || undefined} inert=${wDrodze || undefined}>
     <button type="button" class="j-plik-otworz" onClick=${() => akcje.podglad(plik)} title=${plik.path}
       aria-label=${T("plik.otworz", { nazwa: plik.name })}>
       <${MiniaturaPliku} plik=${plik} src=${src}/>

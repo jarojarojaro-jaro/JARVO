@@ -221,6 +221,7 @@ const akcje = {
         // czat: zwykła rozmowa (wiadomość bez wzmianki do modelu, bez roli koordynatora); model: wybór ze startu (33-stopka.js)
         const odp = await api.rozmowy.utworz({ tytul: "", koordynator, czat, model: sklep.stan().model_startu, wiadomosc: cialo });
         const id = odp.watek.id;
+        zapamietajObrazy(odp.wpis && odp.wpis.obrazy, obrazy);
         sklep.ustaw((s) => ({ ...s, wysylane: zmienO(s, () => []),
           watki: { ...s.watki, [id]: odp.watek },
           os: s.os[id] ? s.os : { ...s.os, [id]: Os.osStrona(null, { pozycje: odp.wpis ? [Os.zWpisu(odp.wpis)] : [] }) },
@@ -231,6 +232,7 @@ const akcje = {
         return id;
       }
       const odp = await api.rozmowy.wyslij(watek, cialo);
+      zapamietajObrazy(odp.wpis && odp.wpis.obrazy, obrazy);
       sklep.ustaw((s) => ({ ...s, wysylane: zmienO(s, () => []),
         os: s.os[watek] && odp.wpis ? { ...s.os, [watek]: Os.osWpis(s.os[watek], odp.wpis) } : s.os,
         przebiegi: Os.dodajPrzebiegi(Os.ciecie(s.przebiegi, odp.wpis), odp.przebiegi) }));

@@ -279,6 +279,27 @@ function useBlobUrl(path) {
   return url;
 }
 
+// Obraz wysłanej wiadomości (ścieżka z odpowiedzi serwera → data URL z kompozytora): karta zapisanej wiadomości rysuje
+// go od pierwszej klatki, bez pobierania z serwera tego, co przeglądarka już ma.
+const ObrazyWyslane = new Map();
+const OBRAZY_WYSLANE_MAKS = 8;
+function zapamietajObrazy(zapisane, wyslane) {
+  (zapisane || []).forEach((z, i) => {
+    if (!z || !z.path || !wyslane[i]) return;
+    ObrazyWyslane.set(z.path, wyslane[i].dane);
+    if (ObrazyWyslane.size > OBRAZY_WYSLANE_MAKS) ObrazyWyslane.delete(ObrazyWyslane.keys().next().value);
+  });
+}
+// plik obrazu z kompozytora tak, jak zapisze go serwer: nazwa z rozszerzeniem typu, rozmiar w bajtach
+const ROZSZERZENIE_OBRAZU = { png: ".png", jpeg: ".jpg", webp: ".webp", gif: ".gif" };
+function plikObrazuWDrodze(o) {
+  const dane = String(o.dane || ""), b64 = dane.slice(dane.indexOf(",") + 1);
+  const typ = (/^data:image\/(\w+)/.exec(dane) || [])[1];
+  const rdzen = String(o.nazwa || "obraz").replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "").slice(0, 80) || "obraz";
+  return { path: "", name: rdzen + (ROZSZERZENIE_OBRAZU[typ] || ""), kind: "image",
+    size: Math.floor(b64.length * 3 / 4) - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0) };
+}
+
 // Co umie host (Eksplorator w WSL, podgląd stron, korzeń danych): pytamy raz na pół minuty, wszystkie okna dzielą
 // wynik. Korzeń danych (`katalog_danych`) trafia do Sciezki: po nim rozpoznajemy ścieżki floty w tekście.
 let hostCache = { at: 0, p: null };
