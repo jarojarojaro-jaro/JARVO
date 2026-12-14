@@ -676,8 +676,8 @@ zrodla:
   pillow:
     repo: https://github.com/python-pillow/Pillow
     status: do-wdrozenia
-    przejrzane: bb1d8e8ab8d29048624d96e3ee53cecf7c13d13d
-    notatka: "Pillow 12.3.0 (tag 12.3.0 = ten commit), MIT-CMU; koła z libjpeg-turbo, libpng, zlib, FreeType (FTL), lcms2, OpenJPEG, libwebp i innymi (spis w dist-info/licenses/LICENSE, SBOM w dist-info/sboms). Przegląd 2026-10-25: ta sama wersja co w venvie Hermesa f97608f (uv.lock) i w lockach lemo-wake, rembg i docling; w venvie narzędzi dla konwertuj.py (zdjęcia, zdjęcia → PDF, pikepdf). Sumy 87 plików w locku zgodne z JSON API PyPI, koła cp312 4 platform liczone strumieniowo; bez sieci w czasie działania."
+    przejrzane: 293218ad059d994baf1777d882911bed6a49704a
+    notatka: "Pillow 13.0.0 (tag 13.0.0 = ten commit, wydanie 2026-10-16), MIT-CMU (LICENSE tagu 13.0.0); koła z libjpeg-turbo, libpng, zlib, FreeType (FTL), lcms2, OpenJPEG, libwebp, libtiff, harfbuzz i innymi (spis w dist-info/licenses/LICENSE, SBOM w dist-info/sboms). Przegląd 2026-12-14: aktualizacje dekoderów i zależności C (m.in. libjpeg-turbo 3.2.0, libtiff 4.7.2, harfbuzz 14.5.0), usunięcie Pythona 3.10 i zapowiedzianych deprecjacji; we wszystkich 7 lockach Pythona z Pillow (narzedzia, claude-seo, lemo-wake, rembg, docling-cpu, requirements-cad, requirements-manimgx) i w konwertuj.py (zdjęcia, zdjęcia → PDF, pikepdf). Sumy 83 plików w lockach zgodne z JSON API PyPI; bez sieci w czasie działania."
   pillow-heif:
     repo: https://github.com/bigcat88/pillow_heif
     status: do-wdrozenia
