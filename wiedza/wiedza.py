@@ -1445,6 +1445,15 @@ class Indeks:
         kolejnosc = sorted((w, "#" in wiersze[i]["sciezka"], i) for i, w in top if i in wiersze)[:ile]
         return [(wiersze[i], w) for w, _sekcja, i in kolejnosc]
 
+    def terminy_notatek(self, wyniki: list[dict]) -> dict[str, str]:
+        """Terminy tylko dla wybranych wyników. Sekcja dziedziczy termin notatki."""
+        if not wyniki:
+            return {}
+        sciezki = [r["sciezka"].split("#", 1)[0] for r in wyniki]
+        terminy = dict(self.db.execute(f"SELECT sciezka, wazne_do FROM pliki WHERE sciezka IN ({','.join('?' * len(sciezki))})",
+                                       sciezki))
+        return {r["sciezka"]: terminy[s] for r, s in zip(wyniki, sciezki) if DATA_RE.fullmatch(terminy.get(s) or "")}
+
     def odswiez_wektory(self, osadzacz, czas_s: float | None = None, przerwa_s: float = 0.0) -> dict:
         """Wektory notatek przyrostowo (po odswiez(): pliki i FTS aktualne). Tekst wektora jak w pomiarze: „passage: ”,
         tytuł, streszczenie, początek treści (tekst_wektora). Nowa albo zmieniona notatka (mtime, rozmiar) z innym hashem

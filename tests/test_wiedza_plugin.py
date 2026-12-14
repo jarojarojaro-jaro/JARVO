@@ -116,7 +116,7 @@ def test_dodatkowy_fakt_zostawia_streszczenie_podmiotu(srodowisko):
 
 @pytest.mark.parametrize("termin", ["2026-09-29", "2026-09-30", "2026-10-01"])
 def test_wazne_do_w_wyszukiwaniu_i_przypomnieniu(srodowisko, termin):
-    """Pomiar: po terminie lint ostrzega, ale cena wraca jako aktualna w wyszukiwaniu i przed turą."""
+    """Termin nie zmienia miejsca notatki. Ostrzeżenie w przypomnieniu dopiero następnego dnia."""
     _, _, sk, p = srodowisko
     cena = "Przesyłka szafranowa kosztuje 73 zł."
     w.zapisz_szkic(sk, "fakt", "Przesyłka szafranowa", cena, "cennik")
@@ -135,7 +135,13 @@ def test_wazne_do_w_wyszukiwaniu_i_przypomnieniu(srodowisko, termin):
     blok = p.prefetch(pytanie)
     assert any("przeterminowana" in o and cel in o for o in ostrzezenia) == (termin < w.dzis())
     linia = next(l for l in blok.splitlines() if cel in l)
-    assert znalezione and cena in linia and termin not in linia
+    wyniki = json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": pytanie}))["wyniki"]
+    assert znalezione and wyniki[0]["sciezka"] == cel and cena in linia
+    if termin < w.dzis():
+        assert linia.endswith(f"(po terminie ważności {termin}: sprawdź, zanim użyjesz)")
+    else:
+        assert "po terminie ważności" not in linia and termin not in linia
+    assert wyniki[0]["wazne_do"] == termin
 
 
 def test_blok_promptu_i_przypomnienie(srodowisko):

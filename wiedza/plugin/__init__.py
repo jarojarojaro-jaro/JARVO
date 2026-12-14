@@ -1052,6 +1052,7 @@ class SkarbiecProvider(MemoryProvider):
             # swoja tożsamość i pamięć agent ma w prompcie (Jarvo `jarvo/*`, inny agent `agenci/<agent>/*`), mapę tylko w rdzeniu
             notatki = lib.notatki_przypomnienia(ix, query, limit=LIMIT_NOTATEK, wektory=klient if klient.dostepny else None,
                                                 zakres=self._zakres(), pomin_tozsamosc=self._agent)
+            terminy = ix.terminy_notatek(notatki)
             silnik = ix.silnik
         finally:
             ix.zamknij()
@@ -1075,6 +1076,8 @@ class SkarbiecProvider(MemoryProvider):
             tytul, s = str(t.get("tytul") or ""), str(t.get("streszczenie") or "")
             linia = f"- `{t['sciezka']}`" + ("" if _rdzen(tytul) == _rdzen(t["sciezka"].rsplit("/", 1)[-1]) else f" · {tytul}")
             linia += f": {_przytnij(s, MAX_STRESZCZENIA)}" if s.strip() else ""
+            if (termin := terminy.get(t["sciezka"])) and termin < lib.dzis():
+                linia += f" (po terminie ważności {termin}: sprawdź, zanim użyjesz)"
             if len("\n".join(notatki_linie + [linia])) > MAX_PRZYPOMNIENIA:
                 break
             notatki_linie.append(linia)
@@ -1194,10 +1197,16 @@ class SkarbiecProvider(MemoryProvider):
             klient = lib.KlientWektorow(sk.stan, lib.WEKTORY_CZAS_NARZEDZIA_S)
             wyn = ix.szukaj(str(args.get("zapytanie") or ""), limit=limit, folder=folder,
                             wektory=klient if klient.dostepny else None, zakres=zakres)
+            terminy = ix.terminy_notatek(wyn)
         finally:
             ix.zamknij()
-        return {"wyniki": [{"sciezka": r["sciezka"], "tytul": r["tytul"], "streszczenie": r["streszczenie"], "typ": r["typ"],
-                            "zmieniono": r["zmieniono"]} for r in wyn],
+        wyniki = []
+        for r in wyn:
+            wpis = {k: r[k] for k in ("sciezka", "tytul", "streszczenie", "typ", "zmieniono")}
+            if r["sciezka"] in terminy:
+                wpis["wazne_do"] = terminy[r["sciezka"]]
+            wyniki.append(wpis)
+        return {"wyniki": wyniki,
                 "info": "wiedza_czytaj(sciezka) daje całą notatkę" if wyn else "nic nie znaleziono; spróbuj innych słów albo folderu"}
 
     def _czytaj(self, sk, sciezka: str) -> Dict[str, Any]:

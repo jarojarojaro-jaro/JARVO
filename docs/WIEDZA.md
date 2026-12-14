@@ -393,6 +393,9 @@ sesji, wpis dziennika z `kanal: terminal`, wiersz linku `(terminal …)` w kopii
 Szkic ma nagłówek `kto · kiedy · skąd (sesja, karta, plik) · typ proponowany` i treść w punktach. Szkic nie jest jeszcze
 wiedzą: nie trafia do przypomnień, dopóki kompilacja nie zrobi z niego notatki (albo nie odrzuci z wpisem w LOG).
 
+`wiedza_szukaj` zwraca `wazne_do`, jeśli notatka ma termin. Po tym dniu przypomnienie prosi o sprawdzenie
+notatki przed użyciem i podaje datę. Termin nie zmienia kolejności wyników.
+
 Wyciąg z sesji (główny model) ma stały szkielet: **Decyzje** (co postanowiono i dlaczego), **Fakty** (o użytkowniku, markach,
 projektach, narzędziach), **Korekty** (co użytkownik poprawił; to kandydaci na orzeczenia, ale orzeczeniem stają się tylko
 te, które agent potwierdził w rozmowie), **Otwarte** (pytania bez odpowiedzi), **Pliki** (ścieżki wyników). Prompt wyciągu
