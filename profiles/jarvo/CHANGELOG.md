@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Sesja omp pisze wynik kończący turę raz, jako odpowiedź końcową, i nie powtarza w niej wiadomości oddanych w trakcie tury.
 - Wpis pracy w tle bez prawdziwego numeru procesu znika z panelu, więc rozmówca nie zostaje na stałe ze stanem „czeka w tle”.
 - Aktualizacja notatki przez kompilację zachowuje wszystkie jej dotychczasowe klucze wyszukiwania, a nowe dopisuje na wolne miejsca do limitu.
 - Zdjęcie w wysyłanej wiadomości w panelu ma od razu wygląd zapisanej: ta sama karta obrazu i ten sam rozmiar od Enter do zapisu, z obrazem widocznym w każdej klatce.

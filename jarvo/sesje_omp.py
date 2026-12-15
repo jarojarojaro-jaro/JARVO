@@ -141,7 +141,9 @@ def kod_nieaktualny(plik: str | Path = __file__) -> bool:
 ODDAWANIE = ("Każdą skończoną sprawę i każdą odpowiedź właścicielowi w trakcie pracy oddaj od razu poleceniem "
              "`jarvo oddaj <<'EOF'` z tekstem dla niego i linią `EOF` na końcu: wiadomość idzie do właściciela w tej "
              "chwili, a Ty pracujesz dalej; sam tekst między narzędziami do niego nie dochodzi. Tekst idzie do "
-             "niego dosłownie, więc liczby i nazwy wpisz w treść, bez zmiennych powłoki.")
+             "niego dosłownie, więc liczby i nazwy wpisz w treść, bez zmiennych powłoki. Wynik, którym kończysz "
+             "turę, piszesz raz, jako odpowiedź końcową bez polecenia; odpowiedź końcowa nie powtarza wiadomości "
+             "już oddanych.")
 # 30.11 Operator po 26 kompresjach w jednej sesji pracował na samym streszczeniu: kontrole i otwarte polecenia
 # właściciela wracają do modelu po każdej kompresji
 NA_START_CO_S = 12 * 3600.0  # blok startowy także bez kompresji, gdy sesja pracuje tyle od ostatniego
@@ -493,7 +495,7 @@ def prompt(w, partia: list[tuple[Path, dict]], model: str = "", myslenie: str = 
         wstep += f"Wiadomości od właściciela ({', '.join(sorted(zrodla))}). Zrób je według zasad sesji. "
     wstep += ODDAWANIE
     if len(partia) > 1:
-        wstep += " Na końcu krótki punkt dla każdej wiadomości, bez powtarzania oddanych."
+        wstep += " Na końcu krótki punkt dla każdej wiadomości."
     if wznow:
         if partia:
             wstep += "\n(System) " + wznow[1]["tekst"]
