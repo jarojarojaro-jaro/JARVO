@@ -140,6 +140,9 @@ def test_nie_puszcza_polecenia_gdy_podgladu_nie_da_sie_wylaczyc(ab, impl):
 def test_serwery_bez_hasla_odrzucone(ab, impl, polecenie):
     p, wyw = ab(impl, "--session", "s1", "--json", *polecenie)
     assert p.returncode == 1 and json.loads(p.stdout)["success"] is False and wyw == []
+    # flagi globalne dodane w 0.45.1 przed poleceniem nie zdejmują odmowy
+    p, wyw = ab(impl, "--observe", "--max-sessions", "2", "--smooth-scrolling", "--capabilities", "x", "--json", *polecenie)
+    assert p.returncode == 1 and json.loads(p.stdout)["success"] is False and wyw == []
     p, wyw = ab(impl, *polecenie)                                                  # bez --json: komunikat na stderr
     assert p.returncode == 1 and p.stdout == "" and "agent-browser:" in p.stderr and wyw == []
 

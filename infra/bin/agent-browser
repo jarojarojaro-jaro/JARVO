@@ -28,16 +28,17 @@ AB=${bin[0]}
 export AGENT_BROWSER_NO_VERSION_CHECK=${AGENT_BROWSER_NO_VERSION_CHECK:-1}
 [[ -n ${AGENT_BROWSER_DAEMON-} ]] && exec "$AB" "$@"
 
-# flagi globalne jak w agent-browser 0.45.0 (cli/src/flags.rs, clean_args): z wartością i bez
+# flagi globalne jak w agent-browser 0.45.1 (cli/src/flags.rs, clean_args): z wartością i bez
 Z_WARTOSCIA=" --session --restore-save --restore-check-url --restore-check-text --restore-check-fn --namespace
  --headers --executable-path --cdp --extension --init-script --enable --profile --state --proxy --proxy-bypass
  --args --user-agent -p --provider --device --session-name --color-scheme --download-path --max-output
  --allowed-domains --action-policy --confirm-actions --config --engine --input-mode --screenshot-dir
- --screenshot-quality --screenshot-format --idle-timeout --ca-cert --model --cdp-headers --capture "
+ --screenshot-quality --screenshot-format --idle-timeout --ca-cert --model --cdp-headers --capture
+ --capabilities --max-sessions "
 BEZ_WARTOSCI=" --json --headed --webgpu --no-webmcp --debug --ignore-https-errors --allow-file-access
  --hide-scrollbars --auto-connect --pin-tab --no-pin-tab --no-ca-cert --annotate --content-boundaries
  --confirm-interactive --no-auto-dialog -v --verbose -q --quiet --offline --quick --fix --no-auto-connect
- --relaunch --use-system-ca "
+ --relaunch --use-system-ca --observe --smooth-scrolling "
 Z_WARTOSCIA=${Z_WARTOSCIA//$'\n'/ }
 BEZ_WARTOSCI=${BEZ_WARTOSCI//$'\n'/ }
 

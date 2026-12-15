@@ -17,7 +17,7 @@
  },
  "narzedzia": {
   "agent-browser": {
-   "wersja": "0.45.0",
+   "wersja": "0.45.1",
    "kiedy": "instalacja",
    "licencja": "Apache-2.0 (+ wbudowany axe-core MPL-2.0)",
    "zrodlo": "agent-browser",
@@ -27,50 +27,50 @@
       "JARVO_AGENT_BROWSER_BIN": "{katalog}/agent-browser-win32-x64.exe"
      },
      "format": "plik",
-     "rozmiar": 22651904,
-     "sha256": "191a4a04bed6fbecc0260eb0fe73f1ab3779a9595bb74e414606b4f57a0ff120",
-     "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-win32-x64.exe"
+     "rozmiar": 25354752,
+     "sha256": "a90d64f8b010b0fcba570b4835ccbf8e5b6ca3b0ac9bc325ecb03fa96b19fa29",
+     "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-win32-x64.exe"
     },
     "windows-arm64": {
      "env": {
       "JARVO_AGENT_BROWSER_BIN": "{katalog}/agent-browser-win32-x64.exe"
      },
      "format": "plik",
-     "rozmiar": 22651904,
-     "sha256": "191a4a04bed6fbecc0260eb0fe73f1ab3779a9595bb74e414606b4f57a0ff120",
-     "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-win32-x64.exe"
+     "rozmiar": 25354752,
+     "sha256": "a90d64f8b010b0fcba570b4835ccbf8e5b6ca3b0ac9bc325ecb03fa96b19fa29",
+     "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-win32-x64.exe"
     },
     "macos-arm64": {
      "env": {
       "JARVO_AGENT_BROWSER_BIN": "{katalog}/agent-browser-darwin-arm64"
      },
      "format": "plik",
-     "rozmiar": 20087232,
-     "sha256": "bdd665cddefcc61488e0ffe383d7aee33d47b7a6b5b36dc75ae10d1e827826f7",
-     "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-darwin-arm64"
+     "rozmiar": 22435504,
+     "sha256": "2d066f18d715ef7e89eb5bd4026cd2a266e9532c9e1dcd07fe018bdf87183fc7",
+     "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-darwin-arm64"
     },
     "linux-x64": {
      "env": {
       "JARVO_AGENT_BROWSER_BIN": "{katalog}/agent-browser-linux-x64"
      },
      "format": "plik",
-     "rozmiar": 23180784,
-     "sha256": "5eff2baaabb337ec728e4571ccfb228ad1fb6babce529fcaf7a6062fcdec6087",
-     "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-linux-x64"
+     "rozmiar": 26023056,
+     "sha256": "02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603",
+     "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-linux-x64"
     },
     "linux-arm64": {
      "env": {
       "JARVO_AGENT_BROWSER_BIN": "{katalog}/agent-browser-linux-arm64"
      },
      "format": "plik",
-     "rozmiar": 20192928,
-     "sha256": "dcdab91ae7ce8ee3bd6a189e3e5ce41b8f713e4b07c25cb18506b984960cd224",
-     "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-linux-arm64"
+     "rozmiar": 22664632,
+     "sha256": "dfb777dc8730ed24ddbb9f832265307d3027c302660a04bd6c83f60fc7dc78c3",
+     "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-linux-arm64"
     }
    }
   },
   "camoufox": {
-   "wersja": "159.0-beta.47",
+   "wersja": "159.0-beta.48",
    "kiedy": "przy-uzyciu",
    "licencja": "MPL-2.0 (Camoufox, Firefox) + fonty z paczki (OFL-1.1, Apache-2.0, CC-BY-4.0, GPL z wyjątkiem fontów, Adobe, Apple, Microsoft) + DLL Microsoftu",
    "zrodlo": "camoufox",
@@ -80,36 +80,36 @@
       "JARVO_CAMOUFOX": "{katalog}/camoucat.exe"
      },
      "format": "zip",
-     "rozmiar": 1328086239,
-     "sha256": "11aa92ad4febae5d8bfcc0675d129684e72b93db8fbb65f1d9b8a2e754765604",
-     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.47/camoucat-159.0-beta.47-win.x86_64.zip"
+     "rozmiar": 1354248940,
+     "sha256": "680adb4fe1f55bfd558a37fe7066ec9f1fa399f618b48e8c0387a24e59661e03",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.48/camoucat-159.0-beta.48-win.x86_64.zip"
     },
     "windows-arm64": {
      "env": {
       "JARVO_CAMOUFOX": "{katalog}/camoucat.exe"
      },
      "format": "zip",
-     "rozmiar": 1328086239,
-     "sha256": "11aa92ad4febae5d8bfcc0675d129684e72b93db8fbb65f1d9b8a2e754765604",
-     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.47/camoucat-159.0-beta.47-win.x86_64.zip"
+     "rozmiar": 1354248940,
+     "sha256": "680adb4fe1f55bfd558a37fe7066ec9f1fa399f618b48e8c0387a24e59661e03",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.48/camoucat-159.0-beta.48-win.x86_64.zip"
     },
     "macos-arm64": {
      "env": {
       "JARVO_CAMOUFOX": "{katalog}/Camoucat.app/Contents/MacOS/camoucat"
      },
      "format": "zip",
-     "rozmiar": 1303273847,
-     "sha256": "97a1df3e03d45fa9f5d4210dbaecdc3b5e2db0316e0444af483978a94c7ee39b",
-     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.47/camoucat-159.0-beta.47-mac.arm64.zip"
+     "rozmiar": 1329434980,
+     "sha256": "262d445e35e62294f8dbd83c7f9fc61df8c388440620f84d38c2041c14162047",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.48/camoucat-159.0-beta.48-mac.arm64.zip"
     },
     "linux-x64": {
      "env": {
       "JARVO_CAMOUFOX": "{katalog}/camoucat-bin"
      },
      "format": "zip",
-     "rozmiar": 1313077463,
-     "sha256": "f359e01ce62354b83a8a6f78c44eebd01ccb563a95186c1babe84260453a0940",
-     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.47/camoucat-159.0-beta.47-lin.x86_64.zip",
+     "rozmiar": 1339237509,
+     "sha256": "712e6b1c7485e040ac12b37444730c59623b79276260b99bb7c77295ac6d170b",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.48/camoucat-159.0-beta.48-lin.x86_64.zip",
      "usun": [
       "fonts/M",
       "fonts/MW",
@@ -121,9 +121,9 @@
       "JARVO_CAMOUFOX": "{katalog}/camoucat-bin"
      },
      "format": "zip",
-     "rozmiar": 1305573208,
-     "sha256": "634f6943d4992cff6f92075cf3518b47535c9fa051d177619ac930ce95abe44d",
-     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.47/camoucat-159.0-beta.47-lin.arm64.zip",
+     "rozmiar": 1331711768,
+     "sha256": "c3e1fb4aa9106180140fdda723c061e6f193aee0ad8a07e5f27000ede421955a",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.48/camoucat-159.0-beta.48-lin.arm64.zip",
      "usun": [
       "fonts/M",
       "fonts/MW",
@@ -722,17 +722,17 @@
    }
   },
   "lightpanda": {
-   "wersja": "1.0.8",
+   "wersja": "1.0.9",
    "kiedy": "instalacja",
    "licencja": "AGPL-3.0",
    "zrodlo": "browser",
    "pliki": {
     "windows-x64": {
-     "brak": "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.8)",
+     "brak": "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.9)",
      "zamiast": "Google Chrome z systemu (silnik chrome agent-browsera, jarvo/chrome.py)"
     },
     "windows-arm64": {
-     "brak": "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.8)",
+     "brak": "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.9)",
      "zamiast": "Google Chrome z systemu (silnik chrome agent-browsera, jarvo/chrome.py)"
     },
     "macos-arm64": {
@@ -745,9 +745,9 @@
      },
      "format": "plik",
      "nazwa_pliku": "lightpanda",
-     "rozmiar": 92181976,
-     "sha256": "578eb55965017feace732b29dbdab4071cddaadb2b6c45e38a0b86421044f774",
-     "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.8/lightpanda-aarch64-macos"
+     "rozmiar": 92440600,
+     "sha256": "89eae2ee0520f6b0c80519ba2fe3eb1395c52d80c1e41d6265cf3953943bf5a8",
+     "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.9/lightpanda-aarch64-macos"
     },
     "linux-x64": {
      "bin": [
@@ -759,9 +759,9 @@
      },
      "format": "plik",
      "nazwa_pliku": "lightpanda",
-     "rozmiar": 77825352,
-     "sha256": "7352e539aa1e2f86355a1e29f07c93f39567302f183f0bc2ec36ffc6f1792eaa",
-     "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.8/lightpanda-x86_64-linux"
+     "rozmiar": 78091592,
+     "sha256": "539417b087307056f3291b0792bfc4e50bec3cb408415b1fbc9af8ad66d58b06",
+     "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.9/lightpanda-x86_64-linux"
     },
     "linux-arm64": {
      "bin": [
@@ -773,9 +773,9 @@
      },
      "format": "plik",
      "nazwa_pliku": "lightpanda",
-     "rozmiar": 75206728,
-     "sha256": "9f43f78b8737c4ac37b031a48b2943a9d81680a2c54bdca91d3db21517a981c8",
-     "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.8/lightpanda-aarch64-linux"
+     "rozmiar": 75403336,
+     "sha256": "af6c0a208abc64420b9d328e7eda5cf5da8e46d61862a74a4358b2368859a6b5",
+     "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.9/lightpanda-aarch64-linux"
     }
    }
   },
@@ -1166,7 +1166,7 @@
    }
   },
   "pixi": {
-   "wersja": "0.86.0",
+   "wersja": "0.87.0",
    "kiedy": "instalacja",
    "licencja": "BSD-3-Clause",
    "zrodlo": "pixi",
@@ -1180,9 +1180,9 @@
       "PIXI_NO_CONFIG": "1"
      },
      "format": "zip",
-     "rozmiar": 34456311,
-     "sha256": "55da369cbc62518294ac73b182edf7f80ac55d9742e87a90ea6166572d61770c",
-     "url": "https://github.com/prefix-dev/pixi/releases/download/v0.86.0/pixi-x86_64-pc-windows-msvc.zip"
+     "rozmiar": 35460068,
+     "sha256": "1228849939ff63824c5747942f3b18afa6d8daca3803eab22e34f7e9a0587420",
+     "url": "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-pc-windows-msvc.zip"
     },
     "windows-arm64": {
      "bin": [
@@ -1193,9 +1193,9 @@
       "PIXI_NO_CONFIG": "1"
      },
      "format": "zip",
-     "rozmiar": 36803191,
-     "sha256": "0c8547dc7f25fab94e755a0f61274d620a8f93f6bf208636d65310a136bdcd40",
-     "url": "https://github.com/prefix-dev/pixi/releases/download/v0.86.0/pixi-aarch64-pc-windows-msvc.zip"
+     "rozmiar": 37588898,
+     "sha256": "ebfac7275d5676497457d01de3726b0563da100b06e42e9019d6864dabe45a40",
+     "url": "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-aarch64-pc-windows-msvc.zip"
     },
     "macos-arm64": {
      "bin": [
@@ -1206,9 +1206,9 @@
       "PIXI_NO_CONFIG": "1"
      },
      "format": "tar.gz",
-     "rozmiar": 30124358,
-     "sha256": "ea7b162dc8be92d8d7aa104cf8e4a8f53864535dc4c06f9c00d8ae302012414f",
-     "url": "https://github.com/prefix-dev/pixi/releases/download/v0.86.0/pixi-aarch64-apple-darwin.tar.gz"
+     "rozmiar": 30964722,
+     "sha256": "7883851c1e442d13745b3a1c83c18a760869e55519e6e85177c359faf48d29f1",
+     "url": "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-aarch64-apple-darwin.tar.gz"
     },
     "linux-x64": {
      "bin": [
@@ -1219,9 +1219,9 @@
       "PIXI_NO_CONFIG": "1"
      },
      "format": "tar.gz",
-     "rozmiar": 33425744,
-     "sha256": "2cc953162d7e5d2023d2063743c7c7a1a1f3230d603e25203943246309803479",
-     "url": "https://github.com/prefix-dev/pixi/releases/download/v0.86.0/pixi-x86_64-unknown-linux-musl.tar.gz"
+     "rozmiar": 34366042,
+     "sha256": "8b101f60fcd7a3792e5788f92477f9e5d77ab7aa57f30ab25e244fbf7bac6aa7",
+     "url": "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-unknown-linux-musl.tar.gz"
     },
     "linux-arm64": {
      "bin": [
@@ -1232,9 +1232,9 @@
       "PIXI_NO_CONFIG": "1"
      },
      "format": "tar.gz",
-     "rozmiar": 36408694,
-     "sha256": "48e8d872a91128a0340cab0a3daa0318fc725196a243b1405ce1c3be77b49325",
-     "url": "https://github.com/prefix-dev/pixi/releases/download/v0.86.0/pixi-aarch64-unknown-linux-musl.tar.gz"
+     "rozmiar": 37295076,
+     "sha256": "d30d089b12d00802d01cb5c87a5a74b2259feee045b4fef75956249910c08f34",
+     "url": "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-aarch64-unknown-linux-musl.tar.gz"
     }
    }
   },

@@ -16,7 +16,7 @@
 ARG HERMES_IMAGE=nousresearch/hermes-agent:v2026.9.24@sha256:fca358f12efd65bfaaca05884166f15c0e2788375ca30d77061ac1ebc96452b7
 # Lightpanda (AGPL-3.0, niezmodyfikowana binarka): przeglądarka headless dla narzędzi browser_* agentów.
 # Wersja przypięta digestem i przejrzana przed dodaniem (docs/SOURCES.md, „Przegląd przed dodaniem”).
-ARG LIGHTPANDA_IMAGE=lightpanda/browser:1.0.8@sha256:a47a0e3695c09c692db41b5c2e269b61db30480e4b8ffd75f9cd6876101e44d1
+ARG LIGHTPANDA_IMAGE=lightpanda/browser:1.0.9@sha256:fcb78f955450b80cf8cdf4fbf8687bfebd8fcc4ace6b887805b1fdd0502e1b3d
 
 FROM ${LIGHTPANDA_IMAGE} AS lightpanda
 
@@ -260,9 +260,9 @@ ENV INDRA_OCR_MODEL_DIR=/opt/jarvo/models/indra-ocr
 #     Noto, DejaVu, Liberation, Ubuntu, URW, Arimo, Tinos, Cousine, STIX Two Math (OFL, Apache-2.0, GPL z wyjątkiem
 #     fontów, Ubuntu Font Licence), Twemoji Mozilla (CC-BY-4.0). Asercja pilnuje, że wycięte wzorce pasują do paczki.
 #     Na końcu start bez sieci: strona z data: i navigator.webdriver = false.
-ARG CAMOUFOX_VERSION=159.0-beta.47
-ARG CAMOUFOX_SHA256_AMD64=f359e01ce62354b83a8a6f78c44eebd01ccb563a95186c1babe84260453a0940
-ARG CAMOUFOX_SHA256_ARM64=634f6943d4992cff6f92075cf3518b47535c9fa051d177619ac930ce95abe44d
+ARG CAMOUFOX_VERSION=159.0-beta.48
+ARG CAMOUFOX_SHA256_AMD64=712e6b1c7485e040ac12b37444730c59623b79276260b99bb7c77295ac6d170b
+ARG CAMOUFOX_SHA256_ARM64=c3e1fb4aa9106180140fdda723c061e6f193aee0ad8a07e5f27000ede421955a
 RUN set -e; case "$(uname -m)" in x86_64) a=x86_64; s="$CAMOUFOX_SHA256_AMD64";; aarch64) a=arm64; s="$CAMOUFOX_SHA256_ARM64";; \
       *) echo "Camoufox: brak wydania dla $(uname -m)" >&2; exit 1;; esac; \
     d=/opt/jarvo/camoufox; t="$(mktemp -d)"; \

@@ -54,17 +54,18 @@ from pathlib import Path
 
 WINDOWS = os.name == "nt"
 
-# flagi globalne jak w agent-browser 0.45.0 (cli/src/flags.rs, clean_args): z wartością i bez (to samo co w nakładce bash)
+# flagi globalne jak w agent-browser 0.45.1 (cli/src/flags.rs, clean_args): z wartością i bez (to samo co w nakładce bash)
 Z_WARTOSCIA = frozenset("""
     --session --restore-save --restore-check-url --restore-check-text --restore-check-fn --namespace --headers
     --executable-path --cdp --extension --init-script --enable --profile --state --proxy --proxy-bypass --args
     --user-agent -p --provider --device --session-name --color-scheme --download-path --max-output --allowed-domains
     --action-policy --confirm-actions --config --engine --input-mode --screenshot-dir --screenshot-quality
-    --screenshot-format --idle-timeout --ca-cert --model --cdp-headers --capture""".split())
+    --screenshot-format --idle-timeout --ca-cert --model --cdp-headers --capture --capabilities --max-sessions""".split())
 BEZ_WARTOSCI = frozenset("""
     --json --headed --webgpu --no-webmcp --debug --ignore-https-errors --allow-file-access --hide-scrollbars
     --auto-connect --pin-tab --no-pin-tab --no-ca-cert --annotate --content-boundaries --confirm-interactive
-    --no-auto-dialog -v --verbose -q --quiet --offline --quick --fix --no-auto-connect --relaunch --use-system-ca""".split())
+    --no-auto-dialog -v --verbose -q --quiet --offline --quick --fix --no-auto-connect --relaunch --use-system-ca
+    --observe --smooth-scrolling""".split())
 WPROST = frozenset({"--version", "-V", "--help", "-h"})
 # polecenia, które nie łączą się z demonem (agent-browser 0.45.0, cli/src/main.rs): prosto do binarki
 BEZ_DEMONA = frozenset({"", "help", "doctor", "skills", "plugin", "plugins", "session", "chat"})
