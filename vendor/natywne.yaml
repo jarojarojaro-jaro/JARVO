@@ -709,16 +709,18 @@ narzedzia:
   # (nazwa z „(-k)” czeka na Enter po każdym wywołaniu; tak każe README paczki). macOS i Linux: ta sama paczka Perla
   # (Image-ExifTool) na /usr/bin/perl z systemu (macOS 14–26: Perl 5.34). EXIFTOOL_HOME na katalog narzędzia:
   # ExifTool nie wczyta wtedy ~/.ExifTool_config właściciela (to kod Perla wykonywany przy starcie).
+  # SourceForge trzyma 10 ostatnich wydań: przypięta wersja znika po dziesięciu następnych (15.12: 404 na 13.59),
+  # więc rutyna „Nowe wersje” zgłasza każde nowe wydanie (tagi repo).
   exiftool:
     zrodlo: exiftool
-    wersja: "13.59"
+    wersja: "13.69"
     licencja: Artistic-1.0-Perl OR GPL-1.0-or-later (jak Perl); paczka Windows też Strawberry Perl (jak Perl) i launcher O. Betza (CC0-1.0)
     rola: "metadane: odczyt i usuwanie ze zdjęć i PDF bez przekodowania (konwertuj.py --metadane, --usun-metadane)"
     pliki:
       windows-x64: &exiftool-win-x64
-        url: https://downloads.sourceforge.net/project/exiftool/exiftool-13.59_64.zip
-        sha256: 44b512b25af500724ba579d0a53c8fc5851628b692dd5e5d94ae4a15c2cba9ec
-        rozmiar: 11183675
+        url: https://downloads.sourceforge.net/project/exiftool/exiftool-13.69_64.zip
+        sha256: 76a88a7bc13b0235b2d01f633cfb7964536ea9fe0dbafc2382a382b7d52d1c04
+        rozmiar: 11293343
         format: zip
         usun_poziom: 1
         zmien_nazwe: {"exiftool(-k).exe": exiftool.exe}
@@ -726,9 +728,9 @@ narzedzia:
         env: {EXIFTOOL_HOME: "{katalog}"}
       windows-arm64: *exiftool-win-x64
       macos-arm64: &exiftool-perl
-        url: https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-13.59.tar.gz
-        sha256: 668ea3acececb7235fbd0f4900e72d5f12c9b07e5c778fd36cb1e9b5828fd65a
-        rozmiar: 7916358
+        url: https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-13.69.tar.gz
+        sha256: 6426f72d4c1e4f5893f0d00da7b4131512c31722bed07fc15f189f50b2c9af36
+        rozmiar: 8062345
         format: tar.gz
         usun_poziom: 1
         bin: ["."]

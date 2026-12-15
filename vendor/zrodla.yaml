@@ -596,8 +596,8 @@ zrodla:
   exiftool:
     repo: https://github.com/exiftool/exiftool
     status: do-wdrozenia
-    przejrzane: 2200871d9cef988051d2a99d67df3bda6cbb30a8
-    notatka: "Artistic-1.0-Perl OR GPL-1.0-or-later (Phil Harvey): ExifTool 13.59 (tag = ten commit, 2026-05-27, dziś bieżąca). Przegląd 2026-10-24: pliki z SourceForge (tam kieruje exiftool.org), sumy z exiftool.org/checksums-13.59.txt = własne liczenie; paczka Perla to repo przy tagu (1237 z 1240 plików identycznych z blobami gita, inne tylko META.json, META.yml, html/index.html), zip Windows: 248 plików ExifTool jak w repo + Strawberry Perl 5.32 + launcher Olivera Betza (CC0), bez Authenticode; exiftool(-k).exe po rozpakowaniu dostaje nazwę exiftool.exe (z „(-k)” czeka na Enter); bez sieci; ~/.ExifTool_config to kod Perla, więc EXIFTOOL_HOME na katalog narzędzia; macOS 14–26 ma /usr/bin/perl 5.34 (apple-oss-distributions)"
+    przejrzane: 1d9781837a899e285f3ee4a44929e0bfda5d1abf
+    notatka: "Artistic-1.0-Perl OR GPL-1.0-or-later (Phil Harvey): ExifTool 13.69 (tag = ten commit, 2026-12-15, dziś bieżąca; SourceForge trzyma 10 ostatnich wydań). Przegląd 2026-10-24: pliki z SourceForge (tam kieruje exiftool.org), sumy z exiftool.org/checksums.txt = własne liczenie obu paczek 2026-12-15; paczka Perla to repo przy tagu (1237 z 1240 plików identycznych z blobami gita, inne tylko META.json, META.yml, html/index.html), zip Windows: 248 plików ExifTool jak w repo + Strawberry Perl 5.32 + launcher Olivera Betza (CC0), bez Authenticode; exiftool(-k).exe po rozpakowaniu dostaje nazwę exiftool.exe (z „(-k)” czeka na Enter); bez sieci; ~/.ExifTool_config to kod Perla, więc EXIFTOOL_HOME na katalog narzędzia; macOS 14–26 ma /usr/bin/perl 5.34 (apple-oss-distributions)"
   pixi:
     repo: https://github.com/prefix-dev/pixi
     status: do-wdrozenia

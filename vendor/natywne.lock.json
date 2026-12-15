@@ -211,7 +211,7 @@
    }
   },
   "exiftool": {
-   "wersja": "13.59",
+   "wersja": "13.69",
    "kiedy": "instalacja",
    "licencja": "Artistic-1.0-Perl OR GPL-1.0-or-later (jak Perl); paczka Windows też Strawberry Perl (jak Perl) i launcher O. Betza (CC0-1.0)",
    "zrodlo": "exiftool",
@@ -224,9 +224,9 @@
       "EXIFTOOL_HOME": "{katalog}"
      },
      "format": "zip",
-     "rozmiar": 11183675,
-     "sha256": "44b512b25af500724ba579d0a53c8fc5851628b692dd5e5d94ae4a15c2cba9ec",
-     "url": "https://downloads.sourceforge.net/project/exiftool/exiftool-13.59_64.zip",
+     "rozmiar": 11293343,
+     "sha256": "76a88a7bc13b0235b2d01f633cfb7964536ea9fe0dbafc2382a382b7d52d1c04",
+     "url": "https://downloads.sourceforge.net/project/exiftool/exiftool-13.69_64.zip",
      "usun_poziom": 1,
      "zmien_nazwe": {
       "exiftool(-k).exe": "exiftool.exe"
@@ -240,9 +240,9 @@
       "EXIFTOOL_HOME": "{katalog}"
      },
      "format": "zip",
-     "rozmiar": 11183675,
-     "sha256": "44b512b25af500724ba579d0a53c8fc5851628b692dd5e5d94ae4a15c2cba9ec",
-     "url": "https://downloads.sourceforge.net/project/exiftool/exiftool-13.59_64.zip",
+     "rozmiar": 11293343,
+     "sha256": "76a88a7bc13b0235b2d01f633cfb7964536ea9fe0dbafc2382a382b7d52d1c04",
+     "url": "https://downloads.sourceforge.net/project/exiftool/exiftool-13.69_64.zip",
      "usun_poziom": 1,
      "zmien_nazwe": {
       "exiftool(-k).exe": "exiftool.exe"
@@ -256,9 +256,9 @@
       "EXIFTOOL_HOME": "{katalog}"
      },
      "format": "tar.gz",
-     "rozmiar": 7916358,
-     "sha256": "668ea3acececb7235fbd0f4900e72d5f12c9b07e5c778fd36cb1e9b5828fd65a",
-     "url": "https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-13.59.tar.gz",
+     "rozmiar": 8062345,
+     "sha256": "6426f72d4c1e4f5893f0d00da7b4131512c31722bed07fc15f189f50b2c9af36",
+     "url": "https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-13.69.tar.gz",
      "usun_poziom": 1
     },
     "linux-x64": {
@@ -269,9 +269,9 @@
       "EXIFTOOL_HOME": "{katalog}"
      },
      "format": "tar.gz",
-     "rozmiar": 7916358,
-     "sha256": "668ea3acececb7235fbd0f4900e72d5f12c9b07e5c778fd36cb1e9b5828fd65a",
-     "url": "https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-13.59.tar.gz",
+     "rozmiar": 8062345,
+     "sha256": "6426f72d4c1e4f5893f0d00da7b4131512c31722bed07fc15f189f50b2c9af36",
+     "url": "https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-13.69.tar.gz",
      "usun_poziom": 1
     },
     "linux-arm64": {
@@ -282,9 +282,9 @@
       "EXIFTOOL_HOME": "{katalog}"
      },
      "format": "tar.gz",
-     "rozmiar": 7916358,
-     "sha256": "668ea3acececb7235fbd0f4900e72d5f12c9b07e5c778fd36cb1e9b5828fd65a",
-     "url": "https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-13.59.tar.gz",
+     "rozmiar": 8062345,
+     "sha256": "6426f72d4c1e4f5893f0d00da7b4131512c31722bed07fc15f189f50b2c9af36",
+     "url": "https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-13.69.tar.gz",
      "usun_poziom": 1
     }
    }

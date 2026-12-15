@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Instalator pobiera ExifTool 13.69 (plik wersji 13.59 zniknął z SourceForge), a rutyna „Nowe wersje” zgłasza każde nowe wydanie ExifToola.
+- Nowe wersje: Lightpanda 1.0.9 (agent-browser klika na przewiniętej stronie), agent-browser 0.45.1 (pewniejszy start Chrome), Camoufox 159.0-beta.48 (odcisk Linuksa jak Firefox z Ubuntu), pixi 0.87.0 (poprawka formatu locka) i HyperFrames 0.10.46 (polecenia i flagi bez zmian).
+- Aktualizacja notatki przez kompilację dopisuje do niej nowe zdania z datą i zostawia całą dotychczasową treść; streszczenie zmienia tylko korekta ze szkicu nie starszego niż notatka.
 - Sesja omp pisze wynik kończący turę raz, jako odpowiedź końcową, i nie powtarza w niej wiadomości oddanych w trakcie tury.
 - Wpis pracy w tle bez prawdziwego numeru procesu znika z panelu, więc rozmówca nie zostaje na stałe ze stanem „czeka w tle”.
 - Aktualizacja notatki przez kompilację zachowuje wszystkie jej dotychczasowe klucze wyszukiwania, a nowe dopisuje na wolne miejsca do limitu.

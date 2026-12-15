@@ -266,7 +266,7 @@ z nazwiskami skrypt tylko wskazuje.
 | [Ghostscript](https://www.ghostscript.com) (z OCRmyPDF) | PDF → obrazy stron, tekst, mniejszy PDF | AGPL-3.0 (osobny program) | 2026-09 | CLI |
 | [qpdf](https://github.com/qpdf/qpdf) (natywnie 12.4.3: zip z wydania, [`vendor/natywne.yaml`](../vendor/natywne.yaml); przegląd 2026-10-24) | łączenie PDF, liczba stron, przepisanie PDF po usunięciu metadanych | Apache-2.0 | 2026-09 | CLI |
 | [Pandoc](https://github.com/jgm/pandoc) (natywnie 3.14: zip lub tar.gz z wydania; przegląd 2026-10-24) | DOCX, ODT, Markdown, HTML, EPUB, RTF między sobą (filtr Lua bez plików z dysku i z sieci; natywnie z `--data-dir`, bez katalogu danych pandoca właściciela) | GPL-2.0-or-later | 2026-10 | CLI |
-| [ExifTool](https://exiftool.org) (w obrazie Jarva; natywnie 13.59: Windows zip z Perlem jako `exiftool.exe`, macOS i Linux paczka Perla, `EXIFTOOL_HOME`; przegląd 2026-10-24) | metadane: odczyt, usuwanie ze zdjęć bez przekodowania (piksele, profil kolorów i obrót zostają) i z PDF, kontrola wyniku każdej zamiany | GPL/Artistic (jak Perl) | 2026-05 | CLI |
+| [ExifTool](https://exiftool.org) (w obrazie Jarva; natywnie 13.69: Windows zip z Perlem jako `exiftool.exe`, macOS i Linux paczka Perla, `EXIFTOOL_HOME`; przegląd 2026-10-24) | metadane: odczyt, usuwanie ze zdjęć bez przekodowania (piksele, profil kolorów i obrót zostają) i z PDF, kontrola wyniku każdej zamiany | GPL/Artistic (jak Perl) | 2026-05 | CLI |
 | Chromium (z obrazu) | HTML → PDF (serwer druku tylko z katalogu dokumentu, bez sieci) | BSD | n/d | CLI |
 | [LibreOffice](https://www.libreoffice.org) | Excel, PowerPoint, stare .doc/.xls/.ppt, CSV ↔ XLSX (dodatek `office`) | MPL-2.0 | 2026-09 | CLI |
 
@@ -559,7 +559,7 @@ natywny ma mniej funkcji.
 | Fonty Inter i DejaVu | 4.1, 2.37 | zip | ten sam zip | ten sam zip | ten sam zip | instalacja | `JARVO_FONTY_INTER`, `JARVO_FONTY_DEJAVU` |
 | pandoc | 3.14 | zip | x64 w emulacji | zip (od macOS 15) | tar.gz | instalacja | Authenticode SignPath; natywnie z `--data-dir` |
 | qpdf | 12.4.3 | zip | zip arm64 | zip (od macOS 15) | zip (glibc 2.34+) | instalacja | lista sum z podpisem PGP; dowiązania `lib/libqpdf.*` |
-| ExifTool | 13.59 | zip z Perlem | x64 w emulacji | tar.gz na Perlu systemu | tar.gz na Perlu systemu | instalacja | `exiftool.exe` po zmianie nazwy; `EXIFTOOL_HOME` |
+| ExifTool | 13.69 | zip z Perlem | x64 w emulacji | tar.gz na Perlu systemu | tar.gz na Perlu systemu | instalacja | `exiftool.exe` po zmianie nazwy; `EXIFTOOL_HOME` |
 | pixi (tylko Tesseract) | 0.87.0 | zip | zip arm64 (`--platform win-64`) | tar.gz | tar.gz (musl) | instalacja | projekt [`vendor/pixi/tesseract`](../vendor/pixi/tesseract/pixi.toml); `PIXI_NO_TELEMETRY=1` |
 | scrcpy | 5.1 | zip | zip arm64 | tar.gz | x64 tar.gz, arm64 brak | przy użyciu | `SHA256SUMS.txt` z podpisem GPG |
 | Android platform-tools (adb) | r37.0.3 | zip (x86, podpis Google) | ten sam zip w emulacji | zip (universal) | x64 zip, arm64 brak | przy użyciu | `usun` bez sqlite3, mke2fs, make_f2fs, etc1tool, hprof-conv; `ADB_MDNS=0`; `adb version` i `fastboot --version` po `usun`: Windows 11 (r37.0.1), Linux (r37.0.3) |

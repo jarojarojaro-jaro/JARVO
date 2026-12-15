@@ -63,6 +63,22 @@ def test_jedno_zlecenie_z_nowymi_wersjami_i_bez_powtorek(tmp_path):
     assert len([l for l in zlecenia.read_text(encoding="utf-8").splitlines() if l.startswith("- [ ] ")]) == 1
 
 
+def test_narzedzie_z_sourceforge_zglaszane_po_tagach_repo(tmp_path):
+    """15.12: SourceForge trzyma 10 ostatnich wydań ExifToola, po wydaniu 13.69 przypięty plik 13.59 dał 404 i instalator
+    stawał u każdego, a rutyna tego narzędzia nie śledziła. Nowe wydanie widać po tagach repo z vendor/zrodla.yaml."""
+    repo = _repo(tmp_path / "r")
+    manifest = yaml.safe_load((repo / "vendor/natywne.yaml").read_text(encoding="utf-8"))
+    manifest["narzedzia"] = {"exiftool": {"zrodlo": "exiftool", "wersja": "13.59", "pliki": {"linux-x64": {
+        "url": "https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-13.59.tar.gz"}}}}
+    (repo / "vendor/natywne.yaml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
+    (repo / "vendor/zrodla.yaml").write_text(yaml.safe_dump({"zrodla": {"exiftool": {"repo": "https://github.com/exiftool/exiftool"}}}),
+                                             encoding="utf-8")
+    pin = next(p for p in nw.przypiete(repo) if p["nazwa"] == "exiftool")
+    tagi = lambda url: [{"name": t} for t in ("13.60", "13.69", "13.59", "production")]      # noqa: E731
+    assert nw.najnowsza(pin, tagi, {})[0] == "13.69"
+    assert nw.najnowsza({**pin, "pin": "13.69"}, tagi, {}) is None
+
+
 def test_ffmpeg_tylko_ostatni_build_zakonczonego_miesiaca():
     """Buildy dzienne FFmpeg-Builds znikają po 14 kolejnych (zostaje tylko ostatni build miesiąca): zgłaszamy ostatni
     build miesiąca, po którym jest już następny, nigdy build z miesiąca, który trwa (16.11 rutyna zgłosiła 2026-11-15)."""

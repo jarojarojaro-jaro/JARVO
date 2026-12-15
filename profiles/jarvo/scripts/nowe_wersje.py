@@ -7,7 +7,7 @@ rutyna niczego wtedy nie sprawdza i nikomu nie zleca, bo nowe wersje przynosi `j
 
 Decyzja właściciela 14.11 („jak wychodzi nowe, to mieć na uwadze i updatować”; agent-browser stał na 0.38.1, gdy
 wyszło 0.43.0 z poprawkami bezpieczeństwa). Źródła prawdy o wersjach to pliki kodu bieżącej instalacji
-(JARVO_REPO): `vendor/natywne.yaml` (narzędzia z wydań GitHuba, Chrome for Testing, Node.js, Hermes) i
+(JARVO_REPO): `vendor/natywne.yaml` (narzędzia z wydań GitHuba i z SourceForge, Chrome for Testing, Node.js, Hermes) i
 `infra/node/package.json` (paczki npm floty). Aktualizacja i tak przechodzi przegląd z docs/SOURCES.md, więc rutyna
 niczego nie instaluje: gdy są nowe wydania, dopisuje jeden wiersz `- [ ] data · co · po co · plik` ze wszystkimi
 naraz (adresy wydań w stanie), a inżynier floty bierze go na starcie sesji (`stan-jarva`, wiersz „Zlecenia dla Claude”).
@@ -37,6 +37,9 @@ import _sciezki  # noqa: E402  (katalogi z HERMES_HOME, nie z /opt)
 GITHUB = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/releases/download/([^/]+)/")
 CFT = re.compile(r"^https://storage\.googleapis\.com/chrome-for-testing-public/([\d.]+)/")
 NODE = re.compile(r"^https://nodejs\.org/dist/v([\d.]+)/")
+# SourceForge trzyma tylko ostatnie wydania projektu, więc przypięty plik znika (15.12: ExifTool 13.59 dał 404
+# w instalatorze po wydaniu 13.69): nowe wydanie widać po tagach repo źródła z vendor/zrodla.yaml
+SOURCEFORGE = re.compile(r"^https://downloads\.sourceforge\.net/project/")
 CFT_STABLE = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json"
 NODE_INDEX = "https://nodejs.org/dist/index.json"
 NPM = "https://registry.npmjs.org/{}/latest"
@@ -72,6 +75,10 @@ def przedrostek(tag: str) -> str:
 def przypiete(repo: Path) -> list[dict]:
     """Co jest przypięte w kodzie instalacji: nazwa, wersja, rodzaj źródła i dane do sprawdzenia."""
     dane = yaml.safe_load((repo / "vendor/natywne.yaml").read_text(encoding="utf-8"))
+    try:
+        zrodla = (yaml.safe_load((repo / "vendor/zrodla.yaml").read_text(encoding="utf-8")) or {}).get("zrodla") or {}
+    except OSError:
+        zrodla = {}
     wynik: list[dict] = []
     h = dane.get("hermes") or {}
     m = re.match(r"https://github\.com/([^/]+)/([^/]+?)/?$", str(h.get("repo", "")))
@@ -90,6 +97,10 @@ def przypiete(repo: Path) -> list[dict]:
             wynik.append({"nazwa": nazwa, "pin": m[1], "rodzaj": "chrome", "plik": "vendor/natywne.yaml"})
         elif m := NODE.match(u):
             wynik.append({"nazwa": nazwa, "pin": m[1], "rodzaj": "node", "plik": "vendor/natywne.yaml"})
+        elif SOURCEFORGE.match(u) and (m := re.match(r"https://github\.com/([^/]+)/([^/]+?)/?$",
+                                                    str((zrodla.get(str(w.get("zrodlo"))) or {}).get("repo", "")))):
+            wynik.append({"nazwa": nazwa, "pin": str(w.get("wersja", "")), "rodzaj": "tagi", "owner": m[1], "repo": m[2],
+                          "plik": "vendor/natywne.yaml"})
     pakiet = repo / "infra/node/package.json"
     if pakiet.is_file():
         for nazwa, pin in (json.loads(pakiet.read_text(encoding="utf-8")).get("dependencies") or {}).items():
@@ -120,6 +131,12 @@ def najnowsza(p: dict, pobierz: Pobierz, cache: dict) -> tuple[str, str] | None:
         if wersja(top["tag_name"]) > wersja(p["tag"]):
             return top["tag_name"], top.get("html_url") or f"https://github.com/{klucz}/releases/tag/{top['tag_name']}"
         return None
+    if p["rodzaj"] == "tagi":
+        klucz = f"{p['owner']}/{p['repo']}"
+        tagi = [str(t.get("name", "")) for t in pobierz(f"https://api.github.com/repos/{klucz}/tags?per_page=30")
+                if isinstance(t, dict) and re.fullmatch(r"v?\d+(\.\d+)+", str(t.get("name", "")))]
+        top = max(tagi, key=wersja, default="")
+        return (top, f"https://github.com/{klucz}/tree/{top}") if top and wersja(top) > wersja(p["pin"]) else None
     if p["rodzaj"] == "chrome":
         if "cft" not in cache:
             cache["cft"] = pobierz(CFT_STABLE)
