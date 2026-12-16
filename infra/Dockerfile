@@ -90,8 +90,6 @@ ENV ORT_DISABLE_TELEMETRY=1
 COPY infra/node/package.json infra/node/package-lock.json /opt/jarvo/node/
 RUN set -e; cd /opt/jarvo/node && \
     npm ci --omit=dev --no-audit --no-fund && \
-    # dembrandt: model ML tylko dla eksperymentalnej flagi --ai (nie używamy) → bez onnxruntime-node (~0,5 GB)
-    rm -rf node_modules/onnxruntime-node node_modules/onnxruntime-common && \
     # agent-browser (od 0.43): binarka tej platformy w paczce @agent-browser/cli-linux-<arch>-gnu; npm ci instaluje
     # tylko paczkę pasującą do os/cpu/libc, więc w obrazie nie ma innych wariantów
     case "$(uname -m)" in x86_64) ab=linux-x64-gnu;; aarch64) ab=linux-arm64-gnu;; *) ab=unknown;; esac && \
@@ -260,9 +258,9 @@ ENV INDRA_OCR_MODEL_DIR=/opt/jarvo/models/indra-ocr
 #     Noto, DejaVu, Liberation, Ubuntu, URW, Arimo, Tinos, Cousine, STIX Two Math (OFL, Apache-2.0, GPL z wyjątkiem
 #     fontów, Ubuntu Font Licence), Twemoji Mozilla (CC-BY-4.0). Asercja pilnuje, że wycięte wzorce pasują do paczki.
 #     Na końcu start bez sieci: strona z data: i navigator.webdriver = false.
-ARG CAMOUFOX_VERSION=159.0-beta.48
-ARG CAMOUFOX_SHA256_AMD64=712e6b1c7485e040ac12b37444730c59623b79276260b99bb7c77295ac6d170b
-ARG CAMOUFOX_SHA256_ARM64=c3e1fb4aa9106180140fdda723c061e6f193aee0ad8a07e5f27000ede421955a
+ARG CAMOUFOX_VERSION=159.0-beta.49
+ARG CAMOUFOX_SHA256_AMD64=ea9c23558b425ef4cd23f46c26f54edd39740366bb54080bdd27d01492725e90
+ARG CAMOUFOX_SHA256_ARM64=d0ad4789ec19a7ad7d73d213eca96148112340c33698363049f6999492aaed7c
 RUN set -e; case "$(uname -m)" in x86_64) a=x86_64; s="$CAMOUFOX_SHA256_AMD64";; aarch64) a=arm64; s="$CAMOUFOX_SHA256_ARM64";; \
       *) echo "Camoufox: brak wydania dla $(uname -m)" >&2; exit 1;; esac; \
     d=/opt/jarvo/camoufox; t="$(mktemp -d)"; \

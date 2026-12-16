@@ -1115,7 +1115,7 @@ def _node_floty():
 
 def test_node_floty_npm_ci_z_locka(monkeypatch, tmp_path):
     """npm ci --ignore-scripts z locka tej wersji do `<program>/node-floty/<skrót locka>` (npm bez npmrc właściciela,
-    node obok npm w PATH, paczki w osobnym cache `<cache>/npm-floty`, który sprząta instalator), bez onnxruntime-node;
+    node obok npm w PATH, paczki w osobnym cache `<cache>/npm-floty`, który sprząta instalator);
     wpis narzedzia.json: node_modules/.bin w PATH, NODE_PATH, HyperFrames bez telemetrii i autoaktualizacji, ffmpeg
     i ffprobe z manifestu (na macOS z dwóch katalogów), globalny prefix npm z `hyperframes` dla `npx hyperframes`.
     Drugi przebieg bez npm; katalog sprzed prefiksu dostaje go bez npm; nieudany npm ci nie zostawia katalogu ani .new."""
@@ -1132,7 +1132,7 @@ with open({str(zapis)!r}, "a", encoding="utf-8") as f:
 if os.environ.get("NPM_PADA"):
     Path("node_modules", "polowa").mkdir(parents=True)
     sys.exit(3)
-for p in {list(nf.SPRAWDZ) + ["onnxruntime-node"]!r}:
+for p in {list(nf.SPRAWDZ)!r}:
     d = Path("node_modules") / p
     d.mkdir(parents=True, exist_ok=True)
     (d / "package.json").write_text("{{}}", encoding="utf-8")
@@ -1171,7 +1171,7 @@ for n in ("hyperframes", "hyperframes.cmd"):
     assert Path(wywolania[0]["cache"]) == tmp_path / "cache" / "npm-floty" and wywolania[0]["prefix"] is None
     assert Path(wywolania[0]["path0"]) == npm.parent                         # node obok npm na początku PATH
     assert Path(wywolania[0]["userconfig"]).name == ".npmrc-uzytkownika"     # pusty plik zamiast ~/.npmrc
-    assert not (kat / "node_modules" / "onnxruntime-node").exists() and (kat / ".jarvo-lock").is_file()
+    assert (kat / ".jarvo-lock").is_file()
     assert (kat / "package-lock.json").read_bytes() == (NODE / "package-lock.json").read_bytes()
     assert not list(kat.glob(".npmrc*"))
     prefix = kat / "npm-prefix"

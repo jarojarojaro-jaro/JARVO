@@ -9,9 +9,8 @@ krok instalatora „Narzędzia npm floty” (jarvo/instalator.py) kopiuje packag
 do `<program>/node-floty/<12 znaków sumy locka>` i woła `npm ci --ignore-scripts --omit=dev` (npm i node z Node.js
 z manifestu, bez konfiguracji npm właściciela): same paczki z locka, każda z sumą integrity z registry.npmjs.org, bez
 skryptów instalacyjnych (agent-browser przychodzi z manifestu jako binarka, esbuild bierze program z paczki swojej
-platformy, onnxruntime-node niczego nie pobiera). Potem znika onnxruntime-node i onnxruntime-common (model ML
-dembrandta tylko dla flagi --ai, ok. 0,5 GB, jak w obrazie), a znacznik `.jarvo-lock` z sumą locka mówi, że katalog
-jest gotowy: drugi przebieg z tym samym lockiem niczego nie robi, a nowy lock trafia do nowego katalogu obok (na
+platformy). Znacznik `.jarvo-lock` z sumą locka mówi, że katalog jest gotowy: drugi przebieg z tym samym lockiem
+niczego nie robi, a nowy lock trafia do nowego katalogu obok (na
 Windows załadowanych plików .node nie da się nadpisać). `<program>/node-floty/node_modules` to stała ścieżka
 (alias_biezacy: junction na Windows, dowiązanie względne na macOS i Linuksie) do node_modules bieżącego locka: tę
 ścieżkę wpisuje build floty (scripts/build.py, domyślne `--node-modules`, bo jarvo/flota.py nie przekazuje mu
@@ -59,7 +58,6 @@ TU = Path(os.path.abspath(__file__)).parent              # infra/node tej wersji
 PLIKI = ("package.json", "package-lock.json")
 ZNACZNIK = ".jarvo-lock"
 CACHE_NPM = "npm-floty"                                  # <root>/cache/npm-floty: paczki z locka na czas npm ci
-CIEZKIE = ("onnxruntime-node", "onnxruntime-common")     # tylko dla `dembrandt --ai`, którego flota nie używa
 # paczki, które muszą być po npm ci (three: podgląd warsztatu 3D, cad.py; playwright-core: skrypty .cjs floty)
 SPRAWDZ = ("hyperframes", "inspo-mcp", "lighthouse", "playwright-core", "sharp", "three")
 # npm ci przerwany przez sieć dostaje kolejną próbę (paczki z poprzedniej są w cache npm); ten sam wzór co
@@ -275,8 +273,6 @@ def zainstaluj(program: Path, npm: Path | str, *, cache: Path, stan: Path | None
         if r.returncode != 0:
             ogon = "\n".join(f"    {x}" for x in (r.stderr or r.stdout or "").strip().splitlines()[-8:])
             raise BladNodeFloty(f"npm ci w {nowy} nie przeszedł (kod {r.returncode}):\n{ogon}")
-        for paczka in CIEZKIE:
-            shutil.rmtree(nowy / "node_modules" / paczka, ignore_errors=True)
         brak = [p for p in SPRAWDZ if not (nowy / "node_modules" / p / "package.json").is_file()]
         if brak:
             raise BladNodeFloty(f"po npm ci brak paczek: {', '.join(brak)}")

@@ -47,40 +47,40 @@ hermes:
 narzedzia:
   uv:
     zrodlo: uv
-    wersja: "0.13.15"
+    wersja: "0.13.17"
     licencja: Apache-2.0 OR MIT
     rola: "instalator Pythona i paczek (uv sync --locked Hermesa, venvy Jarva z --require-hashes)"
     pliki:
       windows-x64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-pc-windows-msvc.zip
-        sha256: acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c
-        rozmiar: 16060919
+        url: https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-pc-windows-msvc.zip
+        sha256: 36f0b1614657755db8782842a627bc56f293a6275cfc5d14fa2d62b215646a55
+        rozmiar: 16144625
         format: zip
         bin: ["."]
       windows-arm64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-pc-windows-msvc.zip
-        sha256: 3992b7145b046670430ef0b7797c6df30072f934c944cc3cd0ef67630eef2055
-        rozmiar: 16191729
+        url: https://github.com/astral-sh/uv/releases/download/0.13.17/uv-aarch64-pc-windows-msvc.zip
+        sha256: 7f95115162af9e345304e9b4e3c7a24e0d0e1601220103b4fbffb7c1dd6adfe9
+        rozmiar: 16357402
         format: zip
         bin: ["."]
       macos-arm64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-apple-darwin.tar.gz
-        sha256: fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21
-        rozmiar: 14977747
+        url: https://github.com/astral-sh/uv/releases/download/0.13.17/uv-aarch64-apple-darwin.tar.gz
+        sha256: 12d7e5283a4107716389940d8b7b9eff3e5e8152edf3cf51b26d3a7b6736b4ab
+        rozmiar: 15030232
         format: tar.gz
         usun_poziom: 1
         bin: ["."]
       linux-x64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz
-        sha256: 0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab
-        rozmiar: 17665243
+        url: https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-unknown-linux-gnu.tar.gz
+        sha256: aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c
+        rozmiar: 17621584
         format: tar.gz
         usun_poziom: 1
         bin: ["."]
       linux-arm64:
-        url: https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-unknown-linux-gnu.tar.gz
-        sha256: 9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767
-        rozmiar: 16705348
+        url: https://github.com/astral-sh/uv/releases/download/0.13.17/uv-aarch64-unknown-linux-gnu.tar.gz
+        sha256: 2eefc2d3869caf3d37b709ac7c06b5edf41fedae286a0c0d98f62ee20f8980b4
+        rozmiar: 16788505
         format: tar.gz
         usun_poziom: 1
         bin: ["."]
@@ -451,7 +451,7 @@ narzedzia:
         env:
           JARVO_AGENT_BROWSER_BIN: "{katalog}/agent-browser-linux-arm64"
 
-  # Camoufox 159.0-beta.48 (sumy lin.* = infra/Dockerfile = digesty GitHuba): zapasowa przeglądarka ostrozna.py,
+  # Camoufox 159.0-beta.49 (sumy lin.* = infra/Dockerfile = digesty GitHuba): zapasowa przeglądarka ostrozna.py,
   # pobierana przy pierwszym użyciu (1,33–1,35 GB). JARVO_CAMOUFOX czyta ostrozna.py (executable_path biblioteki).
   # Repo, program, plik konfiguracji i pliki wydania nazywają się Camoucat (daijro/camoucat, camoucat-*.zip,
   # camoucat-bin, camoucat.exe, Camoucat.app, camoucat.cfg); biblioteka camoufox 0.5.6 zostaje pod dotychczasową nazwą.
@@ -463,38 +463,38 @@ narzedzia:
   # systemów; w obrazie pomijane): czy pomijać je natywnie, decyduje właściciel.
   camoufox:
     zrodlo: camoufox
-    wersja: "159.0-beta.48"
+    wersja: "159.0-beta.49"
     kiedy: przy-uzyciu
     licencja: MPL-2.0 (Camoufox, Firefox) + fonty z paczki (OFL-1.1, Apache-2.0, CC-BY-4.0, GPL z wyjątkiem fontów, Adobe, Apple, Microsoft) + DLL Microsoftu
     rola: "zapasowa przeglądarka Łowcy i Sherlocka po odmowie strony (ostrozna.py, skill ostrozna-przegladarka)"
     pliki:
       windows-x64: &cf-win64
-        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.48/camoucat-159.0-beta.48-win.x86_64.zip
-        sha256: 680adb4fe1f55bfd558a37fe7066ec9f1fa399f618b48e8c0387a24e59661e03
-        rozmiar: 1354248940
+        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-win.x86_64.zip
+        sha256: f6e368269c4b940960109161cf26b839aabfeeeee51b0b8fb91e694bb12df6cd
+        rozmiar: 1354292817
         format: zip
         env:
           JARVO_CAMOUFOX: "{katalog}/camoucat.exe"
       windows-arm64: *cf-win64
       macos-arm64:
-        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.48/camoucat-159.0-beta.48-mac.arm64.zip
-        sha256: 262d445e35e62294f8dbd83c7f9fc61df8c388440620f84d38c2041c14162047
-        rozmiar: 1329434980
+        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-mac.arm64.zip
+        sha256: 4ab79e177a6c9d55d42e3118ba311bc030935b7a00f8faf697eb2905f33eb5bf
+        rozmiar: 1329454307
         format: zip
         env:
           JARVO_CAMOUFOX: "{katalog}/Camoucat.app/Contents/MacOS/camoucat"
       linux-x64:
-        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.48/camoucat-159.0-beta.48-lin.x86_64.zip
-        sha256: 712e6b1c7485e040ac12b37444730c59623b79276260b99bb7c77295ac6d170b
-        rozmiar: 1339237509
+        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-lin.x86_64.zip
+        sha256: ea9c23558b425ef4cd23f46c26f54edd39740366bb54080bdd27d01492725e90
+        rozmiar: 1339306925
         format: zip
         usun: &cf-usun-linux [fonts/M, fonts/MW, fonts/W]
         env:
           JARVO_CAMOUFOX: "{katalog}/camoucat-bin"
       linux-arm64:
-        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.48/camoucat-159.0-beta.48-lin.arm64.zip
-        sha256: c3e1fb4aa9106180140fdda723c061e6f193aee0ad8a07e5f27000ede421955a
-        rozmiar: 1331711768
+        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-lin.arm64.zip
+        sha256: d0ad4789ec19a7ad7d73d213eca96148112340c33698363049f6999492aaed7c
+        rozmiar: 1331766596
         format: zip
         usun: *cf-usun-linux
         env:

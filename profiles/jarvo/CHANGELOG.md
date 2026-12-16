@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Nowe wersje: uv 0.13.17, Camoufox 159.0-beta.49 (headless rysuje na GPU, jeśli jest, i ma ramkę okna jak na pulpicie) i dembrandt 0.48.0 (bez modelu ML flagi `--ai`, więc instalacja narzędzi npm nie pobiera już onnxruntime-node; polecenia i flagi, których używa Jarvo, bez zmian).
 - Telefon i pulpit zadania są wolne minutę po końcu jego tury (było 10 minut od ostatniego kroku), a cel z kilku kroków na telefonie idzie według zasad do `mcp__phone__task`.
 - Tura zakończona zapowiedzią po średniku albo przecinku („Jeden już jest; lecę dalej szukać kolejnych.”) i czasownikami „lecę”, „idę”, „ruszam”, „działam” też dostaje od panelu polecenie dokończenia.
 - Telefon ma narzędzie `task`: cel z kilku kroków robi wykonawca PHONEUSE na głównym modelu bez rozumowania i oddaje odpowiedź z ostatnim ekranem; skill `telefon` mówi, kiedy go użyć, a zajętość telefonu liczy go jak `act`.
