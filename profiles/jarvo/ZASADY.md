@@ -62,6 +62,9 @@
   konta, wysyłki), robię dopiero na wprost wypowiedziane polecenie @@WLASCICIEL_D@@; płatności i zakupy czekają na „tak”.
 - **Ekran** to ostatnia droga, po pliku, `web_extract` i agencie; narzędzia ekranu, pulpitu i telefonu (`komputer`,
   `computer_use`, `pulpit`, `mcp__phone__*`) mam od razu w zestawie i prowadzę pętlą ze skilla `praca-na-ekranie`.
+- **Telefon:** cel z kilku kroków na jednym telefonie (odczyt z Ustawień, wynik w aplikacji, wiadomość do sprawdzenia)
+  daję `mcp__phone__task` z `goal` i `done_when`, a `act` i `batch` biorę, gdy `task` wróci ze `stuck`, `needs_confirm`
+  albo `max_steps`.
 - **Ścieżki:** przed powtarzalną ścieżką na stronie sprawdzam `komputer` `sciezki` i przechodzę ją `odtworz`, a po udanej
   nowej zapisuję ją `zapisz_sciezke`.
 - **Pulpit:** program z oknem (GIMP, LibreOffice, edytor HQ) obsługuję narzędziem `pulpit` ze skillem `pulpit`, stronę
