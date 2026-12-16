@@ -509,6 +509,27 @@ def test_blad_nieznanej_przyczyny_mowi_prosto(swiat):
     assert b["szczegoly"] == "cos_nowego · boom" and b["powod_hermesa"] == "cos_nowego"
 
 
+def test_limit_krokow_hermesa_z_liczbami_mowi_limit(swiat):
+    out = swiat.nowy("@teste2ea [czekaj] zadanie L")
+    pid = out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "przyjety")
+    swiat.sil.rejestr._koniec_ze_statusu(swiat.p(pid), {"status": "failed",
+                                                          "turn_exit_reason": "max_iterations_reached(200/200)"})
+    assert swiat.p(pid)["blad"]["komunikat"] == "Skończył się limit kroków"
+
+
+def test_tura_bez_odpowiedzi_po_krokach_mowi_dalej(swiat):
+    # 16.12 17:46: tura Jarva po 200 wywołaniach modelu skończyła się z „unknown”, bez odpowiedzi, po 402 krokach
+    out = swiat.nowy("@teste2ea [czekaj] zadanie K")
+    pid = out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "przyjety")
+    for _ in range(3):
+        swiat.sil.rejestr._zdarzenie(pid, {"event": "tool.started", "tool": "terminal", "preview": "ls"})
+    swiat.sil.rejestr._koniec_ze_statusu(swiat.p(pid), {"status": "failed", "turn_exit_reason": "unknown"})
+    b = swiat.p(pid)["blad"]
+    assert b["komunikat"].startswith("Tura skończyła się po 3 krokach bez odpowiedzi") and "dalej" in b["komunikat"]
+
+
 def test_ponow_bez_zapisanej_tury_wysyla_calosc(swiat):
     out = swiat.nowy("@teste2ea [czekaj] zadanie Y")
     pid = out["przebiegi"][0]["id"]

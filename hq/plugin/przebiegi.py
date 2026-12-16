@@ -302,7 +302,8 @@ ZAMOWIENIE_LISTY_RE = re.compile(
 STEMPEL_LISTY_RE = re.compile(r"Lista sprawdzona: (\d+) pozycji, (\d+) sklepów, kategorie: ")
 LINK_RE = re.compile(r"https?://[^\s)\]>\"'<]+")
 PRZYCZYNY = {      # turn_exit_reason → krótka przyczyna po polsku (nieznana: „Praca się nie udała” + szczegóły)
-    "max_iterations": "Skończył się limit kroków", "iteration_budget": "Skończył się limit kroków",
+    "max_iterations": "Skończył się limit kroków", "max_iterations_reached": "Skończył się limit kroków",
+    "iteration_budget": "Skończył się limit kroków",
     "iteration_budget_exhausted": "Skończył się limit kroków", "budget_exhausted": "Skończył się limit kroków",
     "provider_error": "Model przestał odpowiadać", "model_error": "Model przestał odpowiadać",
     "empty_response": "Model nic nie odpowiedział", "timeout": "Model przestał odpowiadać",
@@ -2814,10 +2815,22 @@ class Rejestr:
             surowy = self.utajnij(str(st.get("error") or ""))[:300]
             b_auth = blad_za_duzej_rozmowy(surowy, powod) \
                 or blad_uwierzytelnienia(surowy, powod, self._dostawca_przebiegu(p), **self._lokalny_kontekst(p))
+            # Hermes: „max_iterations_reached(200/200)”; 16.12 17:46 tura Jarva po 200 wywołaniach skończyła się
+            # z „unknown” i bez odpowiedzi, a właściciel dostał samo „Praca się nie udała”
+            klucz = re.sub(r"\(.*", "", str(powod or ""))
+            dz_b = self.dziennik(p["id"])
+            kroki = len(dz_b.kroki)
             if b_auth is not None:
                 blad = b_auth
-            elif powod and str(powod) in PRZYCZYNY:
-                blad = {"kod": "model", "komunikat": przyczyna(powod), "szczegoly": surowy}
+            elif klucz in PRZYCZYNY:
+                blad = {"kod": "model", "komunikat": przyczyna(klucz), "szczegoly": surowy}
+            elif klucz in ("", "unknown") and kroki and not dz_b.tekst.strip():
+                blad = {"kod": "model",
+                        "komunikat": f"Tura skończyła się po {kroki} krokach bez odpowiedzi. Napisz „dalej”, "
+                                     "a agent dokończy od miejsca, w którym stanął.",
+                        "komunikat_en": f"The turn ended after {kroki} steps without a reply. Send “continue” "
+                                        "and the agent picks up where it stopped.",
+                        "szczegoly": " · ".join(x for x in (str(powod or ""), surowy) if x)}
             else:
                 blad = {"kod": "model", "komunikat": "Praca się nie udała", "komunikat_en": "The work failed",
                         "szczegoly": " · ".join(x for x in (str(powod or ""), surowy) if x)}
