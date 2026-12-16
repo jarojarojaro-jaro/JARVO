@@ -3238,6 +3238,7 @@ _ADB_AKCJA = re.compile(r"\binput\s|\bam\s+(?:start|broadcast|force-stop|kill|st
 _IP = re.compile(r"(?<![\d.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\d.])")
 _MAPA_TTL = 60.0
 _ZAJETY_S = 600.0                 # inne zadanie z krokiem na telefonie w tym czasie = telefon zajęty
+_PO_TURZE_S = 60.0                # po końcu tury zadanie trzyma telefon i pulpit już tylko tyle (odpowiedź właściciela)
 _MAPA: Dict[str, Any] = {"t": 0.0, "ip": {}}       # IP adb telefonu → nazwa, plus `wlaczony` i `przydzialy`
 
 
@@ -3320,6 +3321,29 @@ def _zajmij_zasob(zasob: str, klucz: str) -> Optional[Tuple[str, int]]:
     except (OSError, ValueError, TypeError):
         pass
     return None
+
+
+def zwolnij_po_turze(session_id: str = "", task_id: str = "", **_: Any) -> None:
+    """Hak on_session_end (koniec tury): telefony i pulpit tego zadania zostają zajęte jeszcze _PO_TURZE_S s, a nie
+    _ZAJETY_S od ostatniego kroku (16.12: po skończonej rozmowie o baterii na second następna rozmowa czekała 10 min
+    i oddała „telefon prowadzi inne zadanie”). Karta kanbana trzyma zasób do swojego końca tym samym hakiem."""
+    klucz = _klucz_zadania(task_id, session_id)
+    try:
+        plik = _korzen_danych(_hermes_home()).parent / "stan" / "telefon-zadania.json"
+        dane = json.loads(plik.read_text(encoding="utf-8"))
+        if not isinstance(dane, dict):
+            return
+        t = time.time() - _ZAJETY_S + _PO_TURZE_S
+        zmienione = {z: dict(v, t=min(float(v.get("t") or 0), t)) for z, v in dane.items()
+                     if isinstance(v, dict) and v.get("klucz") == klucz}
+        if not zmienione:
+            return
+        dane.update(zmienione)
+        tmp = plik.with_name(f"{plik.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(dane), encoding="utf-8")
+        os.replace(tmp, plik)
+    except (OSError, ValueError, TypeError):
+        pass
 
 
 def _telefon_wolny(tool_name: str, args: Dict[str, Any], task_id: str, session_id: str) -> Optional[Dict[str, str]]:
@@ -4920,6 +4944,7 @@ def register(ctx) -> None:
     /tryb i obraz z narzędzi MCP jako obraz dla modelu głównego (obraz.py)."""
     _zamroz()
     ctx.register_hook("pre_tool_call", straznik_zgod)
+    ctx.register_hook("on_session_end", zwolnij_po_turze)
     if _K is not None:
         for hak, funkcja in (("transform_tool_result", _K.hak_wyniku), ("transform_terminal_output", _K.hak_terminala)):
             try:

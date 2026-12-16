@@ -87,6 +87,19 @@ def test_telefon_zajety_przez_inne_zadanie(straz, monkeypatch):
     assert zablokowane(hak("mcp__phone__act", phone="first", cmd="tap"))
 
 
+def test_koniec_tury_zwalnia_telefon_po_minucie(straz, monkeypatch):
+    """16.12: po skończonej rozmowie o baterii na second następna rozmowa czekała 10 min („inne zadanie”)."""
+    zegar = [5000.0]
+    monkeypatch.setattr(z.time, "time", lambda: zegar[0])
+    assert hak("mcp__phone__act", phone="second", cmd="tap") is None
+    assert hak("mcp__phone__act", sesja="s9", phone="third", cmd="tap") is None
+    z.zwolnij_po_turze(session_id="s1", task_id="t")
+    assert zablokowane(hak("mcp__phone__act", sesja="s2", phone="second", cmd="tap"))     # minuta na odpowiedź
+    zegar[0] += 61
+    assert hak("mcp__phone__act", sesja="s2", phone="second", cmd="tap") is None          # potem wolny
+    assert zablokowane(hak("mcp__phone__act", sesja="s2", phone="third", cmd="tap"))      # tura s9 trwa dalej
+
+
 def test_pulpit_zajety_przez_inne_zadanie(straz):
     assert hak("pulpit", akcja="klik", x=1, y=2) is None
     assert hak("pulpit", sesja="s2", akcja="zobacz") is None                       # odczyt wolny
