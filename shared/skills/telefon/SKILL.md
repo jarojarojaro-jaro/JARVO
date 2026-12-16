@@ -22,6 +22,7 @@ numerowane wiersze w 0,1 do 0,2 s, każdy krok wraca z paragonem, a ryzykowne kr
 - `mcp__phone__list_phones` wołasz, gdy nie wiesz, jakie telefony są i który jest domyślny.
 - `mcp__phone__ping` wołasz na początku zadania i wtedy, gdy telefon nie odpowiada.
 - `mcp__phone__screen` wołasz, gdy nie masz aktualnej listy wierszy, bo paragon po akcji już ją daje.
+- `mcp__phone__task` dajesz cel z kilku kroków na jednym telefonie z jasnym końcem (`goal` i `done_when`, bez haseł), gdy nie ma na niego przepisu: robi kroki sam i oddaje odpowiedź z ostatnim ekranem jako dowodem, a status `needs_confirm`, `stuck` albo `max_steps` przejmujesz Ty.
 - `mcp__phone__act` używasz do jednego kroku, którego skutku jeszcze nie znasz.
 - `mcp__phone__batch` używasz do kilku kroków o znanym skutku naraz, z celami po tekście.
 - `mcp__phone__wait` używasz, gdy skutek przychodzi później (ładowanie, instalacja, kod SMS).

@@ -76,7 +76,7 @@ def _json(p: Path):
         return None
 
 
-def _z_yaml(p: Path, sekcja: str, klucz: str) -> str:
+def z_yaml(p: Path, sekcja: str, klucz: str) -> str:
     """Wartość `klucz` z bloku najwyższego poziomu `sekcja:` w pliku YAML, bez biblioteki (polecenie `jarvo` biegnie
     na Pythonie instalatora, a PyYAML jest tylko w środowisku Hermesa); brak pliku albo klucza to pusty napis."""
     try:
@@ -191,7 +191,7 @@ def czesc_flota(u: Uklad, _ot, _wolaj: Wolaj, _teraz: float) -> list[str]:
     for p in sorted((u.dane / "profiles").glob("*/config.yaml")):
         if p.parent.name == "jarvo-lekki":
             continue
-        modele.setdefault(_z_yaml(p, "model", "default") or "?", []).append(p.parent.name)
+        modele.setdefault(z_yaml(p, "model", "default") or "?", []).append(p.parent.name)
     for model, agenci in modele.items():
         w.append(f"agenci ({len(agenci)}) na {model}: {', '.join(agenci)}")
     sesje = _json(u.jarvo_dane / "konfig" / "sesje.json") or {}
@@ -199,8 +199,8 @@ def czesc_flota(u: Uklad, _ot, _wolaj: Wolaj, _teraz: float) -> list[str]:
         w.append("sesje omp (osobne programy, rozmówcy w panelu): " + ", ".join(
             f"{k} = {v.get('nazwa') or k}" + (f" ({o})" if (o := (v.get("panel") or {}).get("opis")) else "")
             for k, v in sesje.items() if isinstance(v, dict)))
-    ile = {k: _z_yaml(u.dane / "config.yaml", "kanban", k) for k in ("max_in_progress", "max_in_progress_per_profile")}
-    dzieci = _z_yaml(u.dane / "profiles" / "jarvo" / "config.yaml", "delegation", "max_concurrent_children")
+    ile = {k: z_yaml(u.dane / "config.yaml", "kanban", k) for k in ("max_in_progress", "max_in_progress_per_profile")}
+    dzieci = z_yaml(u.dane / "profiles" / "jarvo" / "config.yaml", "delegation", "max_concurrent_children")
     limity = [f"zadań naraz najwyżej {ile['max_in_progress']}" if ile["max_in_progress"] else "",
               f"na jednego agenta {ile['max_in_progress_per_profile']}" if ile["max_in_progress_per_profile"] else "",
               f"podagentów Jarva naraz {dzieci}" if dzieci else ""]

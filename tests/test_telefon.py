@@ -103,6 +103,21 @@ def test_on_wpisuje_serwer_wszystkie_narzedzia_i_restartuje_raz(inst):
     assert s["sdk"] == "2.3.0" and s["adb"] == str(inst.adb) and s["profile"]["jarvo"]["tools"] == w["tools"]
 
 
+def test_wykonawca_dostaje_model_profilu_i_klucz_jako_zmienna(inst):
+    """`task` (wykonawca kroków PHONEUSE) dostaje API i model głównego modelu profilu, a klucz tylko jako `${ZMIENNA}`,
+    którą Hermes podstawia ze środowiska bramy; dostawca bez API dla wykonawcy: bez tych zmiennych."""
+    cfg = inst.u.dane / "profiles" / "jarvo" / "config.yaml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text("model:\n  provider: commandcode\n  default: deepseek/deepseek-v4.1-flash\n", encoding="utf-8")
+    assert wlacz(inst) == 0
+    env = wpis(inst, "jarvo")["env"]
+    assert env["PHONEUSE_TASK_URL"] == "https://api.commandcode.ai/provider/v1"
+    assert env["PHONEUSE_TASK_MODEL"] == "deepseek/deepseek-v4.1-flash"
+    assert env["PHONEUSE_TASK_KEY"] == "${COMMANDCODE_API_KEY}"
+    cfg.write_text("model:\n  provider: local-ai\n  default: qwen\n", encoding="utf-8")
+    assert not any(k.startswith("PHONEUSE_TASK") for k in telefon.klucze_profili(inst.u)["jarvo"][telefon.KLUCZ]["env"])
+
+
 def test_serwer_na_karcie_widzi_phoneuse_wlasciciela(inst, monkeypatch):
     """Regresja t_15a3d38c (14.11): pracownik karty ma HOME=<dane>/home, a PHONEUSE czyta ~/.phoneuse przez katalog
     domowy. Wpis serwera daje mu prawdziwy dom z chwili `on`, także gdy config powstaje w procesie z HOME floty."""

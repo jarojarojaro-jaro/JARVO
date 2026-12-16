@@ -2,7 +2,8 @@
 (docs/MOBILE.md „Telefon przez PHONEUSE”).
 
 PHONEUSE (osobne repo właściciela) steruje telefonem z Androidem przez usługę dostępności na telefonie; jego serwer
-MCP `tools/phone_mcp.py` (stdio) daje narzędzia list_phones, ping, screen, act, shot, wait i batch. Jarvo dopisuje
+MCP `tools/phone_mcp.py` (stdio) daje narzędzia list_phones, ping, screen, act, shot, wait, batch, find, read_list,
+przepisy i task (wykonawca kroków na modelu z wykonawca_env). Jarvo dopisuje
 go jako serwer `phone` w configu profilu `jarvo` ze wszystkimi narzędziami i telefonami (Jarvo sam steruje
 telefonem), więc w Hermesie są `mcp__phone__screen`, `mcp__phone__act` itd. Agent biznesowy (np. `jarvo-sklep`)
 dostaje ten sam serwer tylko z przydziałem właściciela i tylko na JEDEN telefon: env PHONEUSE_ONLY=<telefon>
@@ -70,6 +71,7 @@ if __package__ in (None, ""):                         # `python jarvo/telefon.py
 from jarvo import android, flota, przenosne, przy_uzyciu, sciezki, srodowisko  # noqa: E402
 from jarvo.rece import proces_floty, zrestartuj_brame  # noqa: E402
 from jarvo.sciezki import WINDOWS, Uklad  # noqa: E402
+from jarvo.stan import z_yaml  # noqa: E402
 
 STAN = "telefon.json"                                  # <stan>/telefon.json
 SERWER = "phone"                                       # nazwa serwera MCP: narzędzia mcp__phone__<narzędzie>
@@ -166,9 +168,26 @@ def adb_floty(u: Uklad) -> Path | None:
     return android.adb(u)
 
 
-def wpis_serwera(st: dict, adb: Path | str | None, dom: str | None, tylko: str | None = None) -> dict:
+# narzędzie `task` (wykonawca kroków na telefonie): dostawca głównego modelu profilu → API zgodne z OpenAI i zmienna klucza;
+# klucz idzie do serwera MCP jako `${ZMIENNA}` (Hermes podstawia ją ze środowiska bramy), nigdy wartością
+WYKONAWCA = {"commandcode": ("https://api.commandcode.ai/provider/v1", "COMMANDCODE_API_KEY")}
+
+
+def wykonawca_env(u: Uklad, agent: str) -> dict:
+    """PHONEUSE_TASK_URL, _MODEL i _KEY dla `task` z modelu profilu (`model.provider`, `model.default`); dostawca spoza
+    WYKONAWCA albo brak modelu: {} (narzędzie odpowie, czego brakuje)."""
+    cfg = u.dane / "profiles" / agent / "config.yaml"
+    dostawca, model = z_yaml(cfg, "model", "provider"), z_yaml(cfg, "model", "default")
+    if dostawca not in WYKONAWCA or not model:
+        return {}
+    url, klucz = WYKONAWCA[dostawca]
+    return {"PHONEUSE_TASK_URL": url, "PHONEUSE_TASK_MODEL": model, "PHONEUSE_TASK_KEY": "${" + klucz + "}"}
+
+
+def wpis_serwera(st: dict, adb: Path | str | None, dom: str | None, tylko: str | None = None,
+                 wykonawca: dict | None = None) -> dict:
     """Wpis `mcp_servers.phone` profilu (jeden wzór dla `jarvo telefon on` i flota.ustawienia_profili); `tylko` =
-    jedyny telefon agenta biznesowego (PHONEUSE_ONLY, ten sam telefon domyślny)."""
+    jedyny telefon agenta biznesowego (PHONEUSE_ONLY, ten sam telefon domyślny); `wykonawca` = wykonawca_env."""
     wpis: dict = {"command": str(st["python"]), "args": [str(st["serwer"])],
                   # jak inspo (profiles/jarvo-web/config.yaml): bez readOnlyHint `untrusted` pytałby o każde wywołanie
                   "trust": "full",
@@ -187,6 +206,7 @@ def wpis_serwera(st: dict, adb: Path | str | None, dom: str | None, tylko: str |
         env["PHONEUSE_PHONE"] = str(st["telefon"])
     if dom:
         env[DOM] = dom                     # env wpisu wygrywa z HOME procesu (Hermes, mcp_tool_config._build_safe_env)
+    env.update(wykonawca or {})
     if env:
         wpis["env"] = env
     return wpis
@@ -200,10 +220,11 @@ def klucze_profili(u: Uklad, agenci=None) -> dict[str, dict]:
     if not st.get("wlaczony") or not st.get("python") or not st.get("serwer"):
         return {}
     adb, dom = adb_floty(u), dom_wlasciciela(u, st)
-    wynik = {a: {KLUCZ: wpis_serwera(st, adb, dom)} for a in PROFILE if agenci is None or a in agenci}
+    wynik = {a: {KLUCZ: wpis_serwera(st, adb, dom, wykonawca=wykonawca_env(u, a))}
+             for a in PROFILE if agenci is None or a in agenci}
     for agent, tel in przydzialy(st).items():
         if agenci is None or agent in agenci:
-            wynik[agent] = {KLUCZ: wpis_serwera(st, adb, dom, tylko=tel)}
+            wynik[agent] = {KLUCZ: wpis_serwera(st, adb, dom, tylko=tel, wykonawca=wykonawca_env(u, agent))}
     return wynik
 
 

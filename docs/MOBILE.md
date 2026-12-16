@@ -129,7 +129,10 @@ i stuka, pisze, przewija. Jego serwer MCP `tools/phone_mcp.py` (stdio, MCP SDK `
 sprawdza serwer i import SDK (domyślny Python: `~/.phoneuse/mcp-venv`, zakłada go
 `python3 <katalog PHONEUSE>/tools/mcp_setup.py`), zapisuje `<stan>/telefon.json` i dopisuje serwer `phone`
 w zainstalowanych profilach: `jarvo` dostaje wszystkie narzędzia (`mcp__phone__list_phones`, `ping`, `screen`,
-`act`, `shot`, `wait`, `batch`, `find`, `read_list`, `save_recipe`, `run_recipe`) i sam obsługuje telefon. Serwer dostaje `ADB` z platform-tools `jarvo android` (jeden serwer adb jednej wersji)
+`act`, `shot`, `wait`, `batch`, `find`, `read_list`, `save_recipe`, `run_recipe`, `task`) i sam obsługuje telefon. `task` to wykonawca
+kroków PHONEUSE: cel z kilku kroków robi sam na szybkim modelu bez rozumowania i oddaje odpowiedź z ostatnim ekranem;
+serwer dostaje do niego `PHONEUSE_TASK_URL` i `PHONEUSE_TASK_MODEL` z głównego modelu profilu (dziś dostawca
+`commandcode`) i `PHONEUSE_TASK_KEY` jako `${COMMANDCODE_API_KEY}`, który Hermes podstawia ze środowiska bramy. Serwer dostaje `ADB` z platform-tools `jarvo android` (jeden serwer adb jednej wersji)
 i `PHONEUSE_PHONE` z `--telefon`, a także `HOME` (Windows: `USERPROFILE`) właściciela zapisany przy `on`: PHONEUSE czyta
 `~/.phoneuse/` przez katalog domowy, a pracownik karty kanbana ma `HOME=<dane>/home`. Potem restart bramy przez nadzorcę, ale tylko gdy żadna karta kanbana nie jest
 w toku; inaczej zmiana działa po następnym restarcie bramy (`jarvo serwis --restart brama`) albo `jarvo update`.
