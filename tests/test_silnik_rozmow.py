@@ -518,16 +518,40 @@ def test_limit_krokow_hermesa_z_liczbami_mowi_limit(swiat):
     assert swiat.p(pid)["blad"]["komunikat"] == "Skończył się limit kroków"
 
 
-def test_tura_bez_odpowiedzi_po_krokach_mowi_dalej(swiat):
-    # 16.12 17:46: tura Jarva po 200 wywołaniach modelu skończyła się z „unknown”, bez odpowiedzi, po 402 krokach
-    out = swiat.nowy("@teste2ea [czekaj] zadanie K")
-    pid = out["przebiegi"][0]["id"]
-    swiat.do_stanu(pid, "przyjety")
-    for _ in range(3):
-        swiat.sil.rejestr._zdarzenie(pid, {"event": "tool.started", "tool": "terminal", "preview": "ls"})
-    swiat.sil.rejestr._koniec_ze_statusu(swiat.p(pid), {"status": "failed", "turn_exit_reason": "unknown"})
-    b = swiat.p(pid)["blad"]
+def test_tura_bez_odpowiedzi_po_krokach_mowi_dalej_i_prosi_agenta_raz(swiat):
+    """16.12 17:46: tura Jarva po 200 wywołaniach modelu skończyła się z „unknown”, bez odpowiedzi, po 402 krokach.
+    Panel mówi, po ilu krokach, i sam prosi agenta o odpowiedź krótką kontynuacją, raz (ponowienie już nie)."""
+    rej = swiat.sil.rejestr
+    w = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Limit kroków"}).json()["watek"]["id"]
+    na_petli = lambda coro: asyncio.run_coroutine_threadsafe(coro, swiat.sil.loop).result(5)  # noqa: E731
+    wyslane = []
+    zlec = rej.zlec
+
+    def _zlec(**kw):
+        wyslane.append(kw.get("tekst"))
+        return zlec(**kw)
+
+    async def _tura(lancuch, ponowienie_z=None):
+        p = rej.zlec(watek_id=w, wpis_id=None, agent="jarvo", prosba="Zrób PR-y", lancuch_id=lancuch,
+                     ponowienie_z=ponowienie_z)
+        p = rej._przejdz(p, "wysylanie", sesja_id=f"s_{lancuch}", wyslany_at=rej.zegar(), payload_sha=lancuch)
+        p = rej._przejdz(p, "pracuje", run_id=f"run_{lancuch}")
+        for _ in range(3):
+            rej._zdarzenie(p["id"], {"event": "tool.started", "tool": "terminal", "preview": "ls"})
+        rej.zlec = _zlec
+        try:
+            rej._koniec_ze_statusu(p, {"status": "failed", "turn_exit_reason": "unknown"})
+            await asyncio.sleep(0.1)
+        finally:
+            rej.zlec = zlec
+        return rej.db.przebieg(p["id"])
+
+    p1 = na_petli(_tura("l_kroki_1"))
+    b = p1["blad"]
     assert b["komunikat"].startswith("Tura skończyła się po 3 krokach bez odpowiedzi") and "dalej" in b["komunikat"]
+    assert wyslane == [M.przebiegi.KONTYNUACJA_BEZ_ODPOWIEDZI.format(kroki=3)]
+    na_petli(_tura("l_kroki_2", ponowienie_z=p1["id"]))          # sama prośba też bez odpowiedzi: bez drugiej
+    assert len(wyslane) == 1
 
 
 def test_ponow_bez_zapisanej_tury_wysyla_calosc(swiat):

@@ -2,7 +2,7 @@
 
 ## Niewydane
 - Telefon ma narzędzie `task`: cel z kilku kroków robi wykonawca PHONEUSE na głównym modelu bez rozumowania i oddaje odpowiedź z ostatnim ekranem; skill `telefon` mówi, kiedy go użyć, a zajętość telefonu liczy go jak `act`.
-- Tura, która skończyła się po krokach bez żadnej odpowiedzi, pokazuje w panelu liczbę kroków i radę „napisz dalej”, a limit kroków Hermesa z liczbami (`max_iterations_reached(200/200)`) pokazuje „Skończył się limit kroków”.
+- Tura, która skończyła się po krokach bez żadnej odpowiedzi, pokazuje w panelu liczbę kroków, a panel sam raz prosi agenta o krótką odpowiedź (co zrobił, co zostało); limit kroków Hermesa z liczbami (`max_iterations_reached(200/200)`) pokazuje „Skończył się limit kroków”.
 - Panel od 5. sekundy ciszy przed pierwszym słowem modelu chmury pisze „Czyta rozmowę: ok. N tys. tokenów” z czasem w pasku i pod kropkami w wiadomości.
 - Instalator pobiera ExifTool 13.69 (plik wersji 13.59 zniknął z SourceForge), a rutyna „Nowe wersje” zgłasza każde nowe wydanie ExifToola.
 - Nowe wersje: Lightpanda 1.0.9 (agent-browser klika na przewiniętej stronie), agent-browser 0.45.1 (pewniejszy start Chrome), Camoufox 159.0-beta.48 (odcisk Linuksa jak Firefox z Ubuntu), pixi 0.87.0 (poprawka formatu locka) i HyperFrames 0.10.46 (polecenia i flagi bez zmian).

@@ -259,6 +259,10 @@ PONOW_WEWN_S = 2.0               # jedno samo ponowienie wysyłki po nieoczekiwa
 DLUGO_S = float(os.environ.get("JARVO_HQ_DLUGO_S") or 7200)
 OKNO_SHA = 2.0
 KONTYNUACJA = "Poprzednia tura nie dokończyła się ({powod}). Odpowiedz jeszcze raz na moją ostatnią wiadomość."
+# tura po krokach bez żadnej odpowiedzi (16.12 17:46: limit 200 wywołań, Hermes skończył bez tekstu): panel sam prosi
+# agenta o odpowiedź, raz, żeby właściciel nie został z ciszą
+KONTYNUACJA_BEZ_ODPOWIEDZI = ("Poprzednia tura skończyła się po {kroki} krokach bez odpowiedzi do mnie. Napisz krótko, "
+                              "co zrobiłeś, co zostało i czy kontynuujesz; dokończ, jeśli zostało niewiele.")
 # zwykła rozmowa (1.12 właściciel: „czasami chcę coś po prostu napisać, niekoniecznie do agenta”): tura profilu
 # koordynatora jak zwykły czat z modelem. Brama Hermesa nie ma tury bez promptu profilu ani bez jego narzędzi, więc
 # tryb to ta instrukcja i brak części koordynatora w bloku (wzmianka @jarvo w tej rozmowie wraca do pełnej roli)
@@ -2824,8 +2828,8 @@ class Rejestr:
                 blad = b_auth
             elif klucz in PRZYCZYNY:
                 blad = {"kod": "model", "komunikat": przyczyna(klucz), "szczegoly": surowy}
-            elif klucz in ("", "unknown") and kroki and not dz_b.tekst.strip():
-                blad = {"kod": "model",
+            elif klucz in ("", "unknown") and kroki and not surowy and not dz_b.tekst.strip():
+                blad = {"kod": "bez_odpowiedzi", "kroki": kroki,
                         "komunikat": f"Tura skończyła się po {kroki} krokach bez odpowiedzi. Napisz „dalej”, "
                                      "a agent dokończy od miejsca, w którym stanął.",
                         "komunikat_en": f"The turn ended after {kroki} steps without a reply. Send “continue” "
@@ -2881,6 +2885,10 @@ class Rejestr:
                 }
         # Hermes dokłada `pending_steer` tylko, gdy coś zostało: brak pola przy statusie bramy = nic nie wróciło
         self._koniec(p, stan, blad=blad, pending=st.get("pending_steer") or "", uzycie=st.get("usage"))
+        if stan == "blad" and (blad or {}).get("kod") == "bez_odpowiedzi" and not p.get("ponowienie_z") \
+                and not tura_tla(p):
+            self.log(f"jarvo-hq: przebieg {p['id']}: koniec po krokach bez odpowiedzi, proszę agenta o odpowiedź")
+            self._zadanie(self.ponow(p["id"]))
         if (stan == "blad" and BLAD_PRZEJSCIOWY in str(st.get("error") or "") and not dz.kroki and not dz.tekst.strip()
                 and not p.get("ponowienie_z")):
             # 12.12: pierwsza tura po restarcie bramy padła w 9 s na „deadlock detected by _ModuleLock('openai…')”
@@ -3310,10 +3318,13 @@ class Rejestr:
             juz = self._ponowienie(p)               # równoległe Ponów w czasie sondy
             if juz is not None:
                 return juz
-        if jest:
+        # po krokach bez odpowiedzi historia tury jest w sesji agenta: zawsze krótka prośba, nigdy cała treść od nowa
+        if jest or (p.get("blad") or {}).get("kod") == "bez_odpowiedzi":
             powod = {"przerwane": "praca przerwana", "zgubione": "połączenie z pracą zerwane",
                      "zatrzymane": "zatrzymana"}.get(p["stan"]) or przyczyna((p.get("blad") or {}).get("powod_hermesa")).lower()
-            tekst = KONTYNUACJA.format(powod=powod)
+            b = p.get("blad") or {}
+            tekst = (KONTYNUACJA_BEZ_ODPOWIEDZI.format(kroki=b.get("kroki") or "wielu")
+                     if b.get("kod") == "bez_odpowiedzi" else KONTYNUACJA.format(powod=powod))
             q = self.zlec(watek_id=p["watek_id"], wpis_id=p.get("wpis_id"), agent=p["agent"], prosba=tekst,
                           rola=p.get("rola") or "rozmowa", zrodlo=p.get("zrodlo") or "wlasciciel", autor=p.get("autor"),
                           lancuch_id=p["lancuch_id"], tekst=tekst, ponowienie_z=pid, hop=int(p.get("hop") or 0),
