@@ -670,6 +670,7 @@ class Dziennik:
         self.metryki_ost: tuple[float, float, float | None] | None = None
         self.metryki_sprawdzone_at = 0.0
         self.postep: dict | None = None           # postęp generowania podczas ciszy >= CISZA_POSTEP_S
+        self.kontekst: int | None = None           # rozmiar rozmowy w tokenach, którą model chmury czyta przed 1. słowem
         self.kid = 0                               # numer kroków na żywo w przebiegu (`kid` dla `przebieg.krokd` i `zmiana`)
         self.od_znaku = 0                          # początek tekstu od ostatniego narzędzia (komentarz przed krokiem)
         self.komentarz = ""                        # komentarz agenta tuż przed ostatnim narzędziem (zdanie karty zgody)
@@ -2674,7 +2675,13 @@ class Rejestr:
                 dz.postep = nowy
                 self._nadaj(p, "przebieg.postep", {"ostatnie_at": float(ost), "postep": dict(nowy)})
             return
-        if self.metryki_lokalne is None or not czy_lokalny(self._dostawca_przebiegu(p)):
+        if not czy_lokalny(self._dostawca_przebiegu(p)):
+            # model chmury przed pierwszym słowem tury czyta całą rozmowę (po wygaśnięciu pamięci podręcznej
+            # dostawcy minuty przy dużej rozmowie): panel mówi, że czyta i ile, zamiast pustej ciszy
+            if not dz.kroki and not dz.tekst and dz.mysl is None:
+                await self._czyta_rozmowe(p, dz, float(ost))
+            return
+        if self.metryki_lokalne is None:
             return
         if teraz - dz.metryki_sprawdzone_at < METRYKI_ODSTEP_S:
             return
@@ -2728,6 +2735,24 @@ class Rejestr:
         if dz.postep is None or (dz.postep.get("tokeny"), dz.postep.get("tps")) != (nowy.get("tokeny"), nowy.get("tps")):
             dz.postep = nowy
             self._nadaj(p_akt, "przebieg.postep", {"ostatnie_at": float(ost_teraz), "postep": dict(nowy)})
+
+    async def _czyta_rozmowe(self, p: Mapping, dz: "Dziennik", ost: float) -> None:
+        """`przebieg.postep` {czyta, kontekst} raz na turę: rozmiar rozmowy liczony raz (jak licznik pod rozmową)."""
+        if dz.kontekst is None:
+            dz.kontekst = 0
+            if self.rozmiar_rozmowy is not None:
+                try:
+                    r = await self._w_tle(self.rozmiar_rozmowy, self._profil_bramy(p), self._rodowod(p),
+                                          (p.get("payload") or {}).get("model"))
+                    dz.kontekst = int((r or {}).get("kontekst") or 0)
+                except Exception:
+                    dz.kontekst = 0
+            if dz.kroki or dz.tekst or dz.mysl is not None:   # pierwsze słowo przyszło w trakcie liczenia
+                return
+        nowy: dict[str, Any] = {"czyta": True, **({"kontekst": dz.kontekst} if dz.kontekst else {})}
+        if dz.postep != nowy:
+            dz.postep = nowy
+            self._nadaj(p, "przebieg.postep", {"ostatnie_at": ost, "postep": dict(nowy)})
 
     def _lokalny_kontekst(self, p: Mapping | None) -> dict:
         """Model i adres serwera do błędu serwera lokalnego: {model, adres} (puste, gdy nieznane)."""

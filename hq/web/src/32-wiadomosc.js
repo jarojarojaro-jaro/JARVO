@@ -649,7 +649,7 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
     || (s.gotowosc && s.gotowosc.model && s.gotowosc.model.dostawca === "local-ai")
   ));
   const czekaNaSlowo = trwa && !tresc && !zgoda && p.stan !== "kolejka";
-  const postepCzytania = usePostepLokalny(czekaNaSlowo && lokalny);
+  const postepCzytania = usePostepLokalny(czekaNaSlowo && lokalny) || (czekaNaSlowo && !lokalny ? Os.czytaRozmowe(p.postep) : null);
   return html`<article class=${cx("j-msg j-msg-ag", trwa && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>
     <h3 class="j-sr">${nazwaTury(p.agent, p.czat)}, ${Czas.godzina(godzina)}</h3>
     <${NaglowekAgenta} agent=${p.agent} ts=${godzina} bezposrednio=${bezposrednio} czat=${p.czat}/>

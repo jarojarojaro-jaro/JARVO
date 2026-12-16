@@ -1915,7 +1915,15 @@ test("Os: krok pisania argumentów narzędzia (generuje) i postęp w pasku przy 
     "Generating: 1,240 tokens · 4.5 t/s");
   eq(Os.postepGenerowania({ stan: "pracuje", ostatnie_zdarzenie_at: 100, postep: { tokeny: 500 } }, 106),
     "Generating: 500 tokens");
+  eq(Os.postepGenerowania({ stan: "pracuje", przyjety_at: 100, postep: { czyta: true, kontekst: 622275 } }, 199),
+    "Reading the conversation: about 622k tokens · 1:39");
   T.wymus = null;
+  // model chmury przed pierwszym słowem: czyta rozmowę (z rozmiarem albo bez), w pasku z czasem, w dymku bez
+  eq(Os.postepGenerowania({ stan: "pracuje", przyjety_at: 100, postep: { czyta: true, kontekst: 622275 } }, 199),
+    "Czyta rozmowę: ok. 622 tys. tokenów · 1:39");
+  eq(Os.postepGenerowania({ stan: "pracuje", przyjety_at: 100, postep: { czyta: true } }, 117), "Czyta rozmowę i myśli · 0:17");
+  eq(Os.czytaRozmowe({ czyta: true, kontekst: 1_250_000 }), "Czyta rozmowę: ok. 1 250 tys. tokenów");
+  assert.strictEqual(Os.czytaRozmowe({ tokeny: 10 }), null);
 });
 
 test("Os: kod pisany w argumentach rośnie w kroku, zostaje po zmianie i końcu kroku, a tempo tury jest od razu", () => {

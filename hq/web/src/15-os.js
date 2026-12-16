@@ -772,12 +772,19 @@ const Os = (() => {
     const cisza = ost ? Math.floor((teraz || 0) - ost) : 0;
     if (cisza < 5) return null;
     if (g && !g.strumien && g.tokeny > 0) return tekstTokenow(g);
+    if (g && g.czyta) return `${czytaRozmowe(g)} · ${Czas.trwanie(cisza)}`;
     return T("przebieg.generuje_czas", { czas: Czas.trwanie(cisza) });
+  }
+  // model chmury przed pierwszym słowem tury (`postep.czyta` z rejestru): czyta rozmowę, z jej rozmiarem, gdy znany
+  function czytaRozmowe(g) {
+    if (!g || !g.czyta) return null;
+    const n = Number(g.kontekst) || 0;
+    return n >= 1000 ? T("przebieg.czyta_rozmowe", { ile: formatLiczbe(Math.round(n / 1000)) }) : T("przebieg.czyta_mysli");
   }
 
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
-    noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania,
+    noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie,
     podzialDymka, ostatniaGranica, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };

@@ -58,7 +58,7 @@ class _Agenci:
     def moze_koordynowac(self, _a): return False
 
 
-def _rejestr(tmp_path, *, zegar, dostawca="local-ai", metryki=None):
+def _rejestr(tmp_path, *, zegar, dostawca="local-ai", metryki=None, rozmiar=None):
     rozmowy = _zaladuj("rozmowy")
     przebiegi = _zaladuj("przebiegi")
     hq_core = _zaladuj("hq_core")
@@ -73,6 +73,7 @@ def _rejestr(tmp_path, *, zegar, dostawca="local-ai", metryki=None):
         etykieta=hq_core.tool_label, zegar=zegar,
         dostawca_profilu=lambda _a: dostawca,
         metryki_lokalne=metryki,
+        rozmiar_rozmowy=rozmiar,
     )
     return przebiegi, db, hub, rej
 
@@ -251,6 +252,51 @@ def test_cisza_ponad_5s_odpytuje_metryki_dla_lokalnego_i_milczy_dla_chmury(tmp_p
         assert rej2.widok(db2.przebieg(pid2))["ostatnie_zdarzenie_at"] == 2001.0
 
     asyncio.run(_chmura())
+
+
+def test_chmura_przed_pierwszym_slowem_mowi_ze_czyta_rozmowe_i_ile(tmp_path):
+    """16.12 JARO: Jarvo 3 min bez śladu w panelu (rozmowa 622 tys. tokenów, pamięć podręczna dostawcy wygasła).
+    Cisza >= 5 s przed pierwszym słowem tury chmury: `przebieg.postep` {czyta, kontekst}, rozmiar liczony raz;
+    pierwsza delta czyści postęp, a późniejsza cisza w tej turze już nie mówi „czyta”."""
+    czas = [3000.0]
+    rozmiary: list[tuple] = []
+
+    def rozmiar(agent, rodowod, wybrany):
+        rozmiary.append((agent, wybrany))
+        return {"kontekst": 622275, "okno": 1_000_000}
+
+    _p, db, hub, rej = _rejestr(tmp_path, zegar=lambda: czas[0], dostawca="commandcode", rozmiar=rozmiar)
+    _w, pid = _utworz_pracujacy(db, rej, czat=True, model={"provider": "commandcode", "model": "deepseek"}, t=czas[0])
+
+    def postepy():
+        return [d["postep"] for t, d in hub.ramki if t == "przebieg.postep"]
+
+    async def _scenariusz():
+        czas[0] = 3004.0
+        await rej.kontrola()
+        assert postepy() == []
+        czas[0] = 3006.0
+        await rej.kontrola()
+        czas[0] = 3090.0
+        await rej.kontrola()
+        assert postepy() == [{"czyta": True, "kontekst": 622275}]
+        assert len(rozmiary) == 1
+        assert rej.widok(db.przebieg(pid))["postep"] == {"czyta": True, "kontekst": 622275}
+        rej._zdarzenie(pid, {"event": "message.delta", "delta": "Sprawdzam", "timestamp": 3176.0})
+        assert postepy()[-1] is None
+        czas[0] = 3190.0
+        await rej.kontrola()
+        assert postepy()[-1] is None
+
+    asyncio.run(_scenariusz())
+
+    # bez licznika rozmiaru: samo „czyta”
+    _p2, db2, hub2, rej2 = _rejestr(tmp_path / "bez", zegar=lambda: czas[0], dostawca="commandcode")
+    czas[0] = 4000.0
+    _w2, pid2 = _utworz_pracujacy(db2, rej2, czat=True, model={"provider": "commandcode", "model": "deepseek"}, t=czas[0])
+    czas[0] = 4010.0
+    asyncio.run(rej2.kontrola())
+    assert [d["postep"] for t, d in hub2.ramki if t == "przebieg.postep"] == [{"czyta": True}]
 
 
 def test_merge_host_config_ustawia_stream_reasoning_bez_kasowania_enabled(tmp_path):
