@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Tura zakończona zapowiedzią po średniku albo przecinku („Jeden już jest; lecę dalej szukać kolejnych.”) i czasownikami „lecę”, „idę”, „ruszam”, „działam” też dostaje od panelu polecenie dokończenia.
 - Telefon ma narzędzie `task`: cel z kilku kroków robi wykonawca PHONEUSE na głównym modelu bez rozumowania i oddaje odpowiedź z ostatnim ekranem; skill `telefon` mówi, kiedy go użyć, a zajętość telefonu liczy go jak `act`.
 - Tura, która skończyła się po krokach bez żadnej odpowiedzi, pokazuje w panelu liczbę kroków, a panel sam raz prosi agenta o krótką odpowiedź (co zrobił, co zostało); limit kroków Hermesa z liczbami (`max_iterations_reached(200/200)`) pokazuje „Skończył się limit kroków”.
 - Panel od 5. sekundy ciszy przed pierwszym słowem modelu chmury pisze „Czyta rozmowę: ok. N tys. tokenów” z czasem w pasku i pod kropkami w wiadomości.

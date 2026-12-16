@@ -282,6 +282,7 @@ ZAPOWIEDZ_RE = re.compile(
     r"^(?:Teraz |Najpierw |Zaraz |Dalej |Więc )?(?!Dziękuj|Proponuj|Rekomenduj|Sugeruj|Polecam|Potwierdzam)"
     r"(?:Przewijam|Sprawdzam|Otwieram|Biorę|Klikam|Wchodzę|Pobieram|Robię|Zaczynam|Uruchamiam|Szukam|Wracam|Przechodzę|"
     r"Ładuję|Zapisuję|Odpalam|Puszczam|Czytam|Patrzę|Przeglądam|Naprawiam|Poprawiam|Czekam|Zbieram|Liczę|Piszę|"
+    r"Lecę|Idę|Ruszam|Działam|Szukam|"
     r"[A-ZĄĆĘŁŃÓŚŹŻ]\w+uję)\b")
 # 29.11: na „masz znalesc conjamniej 30/40 opcji do wyboru” Jarvo trzy razy oddał listę prawie z jednego sklepu, z kolorami
 # jednego modelu jako osobnymi pozycjami; zamówiona lista z liczbą opcji kończy się wynikiem `lista.py wynik` (skill
@@ -571,7 +572,15 @@ def zapowiedz_bez_kroku(tekst: str) -> str:
     z = re.split(r"(?<=[.!…])\s+", t)[-1].strip()
     if len(z) > 220 or re.search(r"\b(?:Twoj|Ciebie|Tobie|zgod|decyzj|JARO)", z, re.I):
         return ""
-    return z if ZAPOWIEDZ_RE.match(z) else ""
+    # 16.12 19:12: „Jeden już jest; lecę dalej szukać kolejnych…” i koniec tury: zapowiedź bywa po średniku albo przecinku
+    czlony = [z, *(c.strip() for c in re.split(r"[;:]\s+|,\s+(?:a\s+|i\s+)?", z)[1:])]
+    def wielka(c: str) -> str:              # „teraz sprawdzam” → „Teraz Sprawdzam”: wzór ma czasowniki wielką literą
+        s = c.split(" ", 2)
+        s[0] = s[0][:1].upper() + s[0][1:]
+        if len(s) > 1 and s[0] in ("Teraz", "Najpierw", "Zaraz", "Dalej", "Więc"):
+            s[1] = s[1][:1].upper() + s[1][1:]
+        return " ".join(s)
+    return z if any(ZAPOWIEDZ_RE.match(wielka(c)) for c in czlony if c) else ""
 
 
 def _plasko(tekst: str) -> str:

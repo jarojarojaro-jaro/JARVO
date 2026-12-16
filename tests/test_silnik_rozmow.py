@@ -244,7 +244,11 @@ def test_tura_konczaca_sie_zapowiedzia_kroku_dokancza_sie_sama(swiat):
     prz = sys.modules[type(swiat.sil.rejestr).__module__]
     assert prz.zapowiedz_bez_kroku("Strona ma formularz. Przewijam w dół, gdzie powinien być status.")
     assert prz.zapowiedz_bez_kroku("Zarejestrowani. Przeładowuję stronę.")
-    for koniec in ("Gotowe, zarejestrowani.", "Sprawdzam to jutro?", "Czekam na Twoją decyzję.", "Dziękuję."):
+    # 16.12 19:12: Jarvo skończył turę „Jeden już jest; lecę dalej szukać kolejnych w 500–1000 gwiazdek.”
+    assert prz.zapowiedz_bez_kroku("PR jest otwarty. Jeden już jest; lecę dalej szukać kolejnych w 500–1000 gwiazdek.")
+    assert prz.zapowiedz_bez_kroku("Zrobione, a teraz sprawdzam kolejne repo.")
+    for koniec in ("Gotowe, zarejestrowani.", "Sprawdzam to jutro?", "Czekam na Twoją decyzję.", "Dziękuję.",
+                   "PR jest OPEN, czeka na review.", "Test przechodzi; liczby w raporcie."):
         assert not prz.zapowiedz_bez_kroku(koniec), koniec
     out = swiat.nowy("@teste2ea [zapowiedz] sprawdź stronę")
     wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
