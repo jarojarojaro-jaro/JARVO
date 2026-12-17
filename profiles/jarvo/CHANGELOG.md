@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+
+- Audyt stron używa Lighthouse 13.9.0.
 - Wiadomości w trakcie pracy stoją po wcześniejszych krokach, komendy i wyniki rozwijasz pod nazwą narzędzia, a opis myślenia zwija się po zakończeniu.
 - Kliknięcie zgody w panelu zleca pracę raz, a Komputer przed płatnością sprawdza sklep, rozpoznaną cenę na przycisku i zapisuje próbę, żeby nie ponowić jej w ciemno.
 - Pierwsze użycie rozpoznawania mowy pobiera Parakeet z dostępnej rewizji z tymi samymi sumami wszystkich pięciu plików.
