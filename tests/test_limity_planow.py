@@ -37,7 +37,7 @@ def test_bez_omp_pusto_i_jedno_zapytanie_na_okres(monkeypatch):
     assert w["dostawcy"] == [] and w["konta"] == []
     wywolania = []
     l = limity.Limity(program=lambda: "omp", opcjonalne=())
-    monkeypatch.setattr(l, "_zapytaj", lambda: wywolania.append(1) or [])
+    monkeypatch.setattr(l, "_omp", lambda: wywolania.append(1) or [])
     l.pobierz(); l.pobierz()
     assert len(wywolania) == 1
 
@@ -49,7 +49,7 @@ def test_swiezy_stan_na_zadanie_karty(monkeypatch):
     wywolania, czas = [], [1000.0]
     monkeypatch.setattr(limity.time, "time", lambda: czas[0])
     l = limity.Limity(program=lambda: "omp", opcjonalne=())
-    monkeypatch.setattr(l, "_zapytaj", lambda: wywolania.append(1) or [])
+    monkeypatch.setattr(l, "_omp", lambda: wywolania.append(1) or [])
     l.pobierz()
     czas[0] += 3
     l.pobierz(swieze=True)                      # za wcześnie nawet na żądanie: jedno zapytanie na 5 s
@@ -74,6 +74,16 @@ def test_konto_floty_command_code_zamiast_konta_z_omp(monkeypatch):
     wynik = l.pobierz()
     assert [(d["id"], d.get("plan")) for d in wynik["konta"]] == [("commandcode", "GOAT"), ("anthropic", None)]
     assert wynik["dostawcy"] == [cc]                    # pasek rozmowy: tylko konta z oknami, jak dotąd
+
+
+def test_brak_okien_floty_nie_ukrywa_osobnego_konta_omp(monkeypatch):
+    flota = {"id": "commandcode", "nazwa": "Command Code", "plan": None, "okna": []}
+    omp = {**flota, "konto": "ja…@example.org", "okna": [{"id": "5h", "procent": 1.9, "reset": None}]}
+    l = limity.Limity(flota=lambda: [flota], opcjonalne=())
+    monkeypatch.setattr(l, "_omp", lambda: [omp, flota])
+    wynik = l.pobierz()
+    assert wynik["konta"] == [flota, {**omp, "nazwa": "Command Code (omp)"}]
+    assert wynik["dostawcy"] == []  # pasek Jarva nie może dostać limitu innego konta
 
 
 def test_konto_chatgpt_zalogowane_w_panelu_ma_okna_w_pasku(tmp_path, monkeypatch):

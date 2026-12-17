@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Aktualizacja zachowuje klucz dostawcy wybrany w panelu „Mózg floty” także wtedy, gdy instalator ma inną kopię.
+- Ustawienia › Użycie pokazują osobno limity konta omp, gdy dla tego samego dostawcy konto floty nie podaje liczb.
 - Komputer widzi i klika okno 3-D Secure banku w ramce płatności (opcje z ukrytym polem wyboru, ramka w ramce z innego procesu) i podpowiada, że kod przychodzi mailem na agentjarvo od SolCard.
 - Klucz wklejony w „Mózg floty” zastępuje też własne kopie tego klucza u agentów, a klucz dostawcy, na którym flota już jest, nie przestawia modeli; Command Code jest pierwszy na liście dostawców.
 - Wyciąg z rozmowy i kompilacja skarbca przy braku kredytów u swojego dostawcy idą do modelu zapasowego profilu, a wpis pamięci z przeglądu w tle trafia do skarbca w ciągu minuty.

@@ -211,7 +211,7 @@ def _zapisz_atomowo(sciezka: Path, tekst: str, tryb: int) -> None:
         raise
 
 
-def ustaw_zmienna(env: Path | str, nazwa: str, wartosc: str) -> None:
+def ustaw_zmienna(env: Path | str, nazwa: str, wartosc: str, *, flota: bool = False) -> None:
     """`nazwa=wartosc` w pliku .env: pierwsze przypisanie zamienione, kolejne usunięte, brak = dopisane na końcu.
     Reszta pliku bez zmian; plik 600."""
     env = Path(env)
@@ -220,7 +220,11 @@ def ustaw_zmienna(env: Path | str, nazwa: str, wartosc: str) -> None:
     except FileNotFoundError:
         linie = []
     wynik, jest = [], False
+    # scripts/merge_env.py rozpoznaje wybór właściciela. Zapis znacznika i klucza jest atomowy.
+    znacznik = f"# jarvo:panel {nazwa}"
     for linia in linie:
+        if flota and linia == znacznik:
+            continue
         m = LINIA_RE.match(linia)
         if m and m.group(1) == nazwa:
             if not jest:
@@ -230,6 +234,8 @@ def ustaw_zmienna(env: Path | str, nazwa: str, wartosc: str) -> None:
         wynik.append(linia)
     if not jest:
         wynik.append(f"{nazwa}={wartosc}")
+    if flota:
+        wynik.append(znacznik)
     _zapisz_atomowo(env, "\n".join(wynik) + "\n", 0o600)
 
 
@@ -357,7 +363,7 @@ def podlacz_klucz(klucz: str, *, home: Path | str, flota: dict, stan: Path | str
     # modele z jarvo.env i zapasowego u innego dostawcy, więc Jarvo bez kredytów u głównego padł od razu)
     ten_sam = d["id"] == (flota.get("modele") or {}).get("domyslny")
     try:
-        ustaw_zmienna(home / ".env", d["zmienna"], klucz)
+        ustaw_zmienna(home / ".env", d["zmienna"], klucz, flota=True)
         if rozdaj is not None:
             rozdaj(home, d["zmienna"])
         profile = [] if ten_sam else przelacz(home, flota, d["id"], zestaw)

@@ -9,7 +9,8 @@
   zostaje kontem bez okien. Gdy flota pracuje na innym dostawcy, ChatGPT zalogowany w Hermesie dochodzi osobno;
 - **omp**: `omp usage --json` (konta zalogowane w omp na tym komputerze, np. subskrypcja Claude; omp sam trzyma
   poświadczenia). Okna wspólne całego konta: `window.id` 5h i 7d, bez okien jednego modelu (`scope.tier`); konto
-  bez tych okien (np. same kredyty) zostaje kontem bez okien. Dostawca, którego konto podaje flota, z omp odpada;
+  bez tych okien (np. same kredyty) zostaje kontem bez okien. Gdy flota nie ma liczb, osobne okna tego dostawcy
+  z omp widać tylko w Ustawieniach, z podpisem źródła;
 - **Grok Build** (opcjonalny, `grok` z PATH albo `~/.grok/bin`): `grok models` (nie zużywa limitu) mówi, czy jest
   logowanie, i podaje domyślny model; `grok usage --json` podaje limit planu tylko przy usłudze w tle Groka. Bez niej
   liczby daje ekran `/usage` interaktywnego Groka (EkranGroka: pseudoterminal, tylko POSIX, w tle, wynik w pamięci
@@ -654,14 +655,24 @@ class Limity:
         except (OSError, subprocess.SubprocessError, ValueError):
             return []
 
-    def _zapytaj(self) -> list[dict]:
-        """Konta floty i omp (bez dostawców floty)."""
+    def _zapytaj(self) -> tuple[list[dict], list[dict]]:
+        """Dostawcy paska oraz wszystkie konta widoczne w Ustawieniach."""
         try:
             flota = self.flota() if self.flota else []
         except Exception:                     # noqa: BLE001 - źródło pomocnicze: błąd = brak jego kont
             flota = []
         ids = {d["id"] for d in flota}
-        return flota + [d for d in self._omp() if d["id"] not in ids]
+        bez_okien = ids.difference(d["id"] for d in flota if d.get("okna"))
+        konta = list(flota)
+        dostawcy = [d for d in flota if d.get("okna")]
+        for d in self._omp():
+            if d["id"] not in ids:
+                konta.append(d)
+                if d.get("okna"):
+                    dostawcy.append(d)
+            elif d["id"] in bez_okien and d.get("okna"):
+                konta.append({**d, "nazwa": f'{d["nazwa"]} (omp)'})
+        return dostawcy, konta
 
     def pobierz(self, swieze: bool = False) -> dict:
         """`dostawcy`: konta floty i omp z oknami (pasek rozmowy, jak dotąd); `konta`: one i konta bez liczb, potem
@@ -672,9 +683,9 @@ class Limity:
                 do = time.monotonic() + self.czekaj_s
                 for z in self.opcjonalne:
                     z.uruchom(swieze)
-                glowne = self._zapytaj()
-                konta = glowne + [d for z in self.opcjonalne for d in z.wynik(do)]
-                self._wynik = {"dostawcy": [d for d in glowne if d.get("okna")], "konta": konta, "czas": teraz}
+                dostawcy, konta = self._zapytaj()
+                konta.extend(d for z in self.opcjonalne for d in z.wynik(do))
+                self._wynik = {"dostawcy": dostawcy, "konta": konta, "czas": teraz}
                 self._kiedy = teraz
             return self._wynik
 

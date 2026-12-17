@@ -1245,7 +1245,8 @@ innych kanałów etap 6.
     jest publiczna: OpenRouter `/api/v1/key`, Command Code `/alpha/billing/credits`), zapis pod pierwszą zmienną klucza
     dostawcy, dostawca bez zestawu dostaje domyślny model na wszystkich poziomach, a wybór niesie ten zestaw do
     następnego buildu. Odrzucony klucz, brak sieci albo brak dostawcy = komunikat pod polem. Klucz nie zostaje w stanie
-    strony po wysłaniu.
+    strony po wysłaniu. Klucz wybrany w panelu dla całej floty ma pierwszeństwo przy aktualizacji nad kopiami
+    z konfiguracji hosta i agentów.
   - **Własne narzędzie z subskrypcją** (kupon tylko, gdy coś działa): program zalogowany na tym komputerze, którego
     Hermes używa jako modelu przez ACP (dostawca `auth_type: external_process`: wbudowany `copilot-acp` i `agy-acp`
     (`agy acp`, konto główne: `agyr` trzyma wyjście agy w buforze do końca procesu, więc ACP przez niego nie działa),
@@ -1680,7 +1681,7 @@ i omp z oknami, jak przed 1.12), Ustawienia › Użycie bierze `konta` (każde k
 |---|---|---|
 | Command Code (konto floty) | klucz `COMMANDCODE_API_KEY` profilu jarvo, `GET /alpha/billing/credits` i `/subscriptions` | okna 5 h i tygodnia, plan (np. GOAT) |
 | ChatGPT i inni dostawcy floty | `fetch_account_usage` Hermesa (logowanie w panelu); ChatGPT także wtedy, gdy flota pracuje na innym dostawcy | okna Session i Weekly; dostawca bez nich (np. klucz OpenRouter) = „podłączone, dostawca nie podaje zużycia” |
-| Claude i inne konta omp | `omp usage --json` (omp trzyma poświadczenia) | okna 5h i 7d konta, plan, konto (adres skrócony); konto bez tych okien = bez liczb; dostawca floty z omp odpada |
+| Claude i inne konta omp | `omp usage --json` (omp trzyma poświadczenia) | okna 5h i 7d konta, plan, konto (adres skrócony); gdy flota nie ma liczb dla tego dostawcy, osobny odczyt z podpisem „(omp)” widać tylko w Ustawieniach, nie w pasku Jarva |
 | Grok Build | `grok models` (logowanie i domyślny model, bez zużycia limitu), `grok usage --json`, a gdy ten nie da liczb (bez usługi w tle Groka kończy się błędem; pliki stanu Groka limitu nie mają): ekran `/usage` interaktywnego Groka | tak: okno tygodnia (`Weekly`, a `5-hour` albo `Daily` jako 5 h, gdy się pojawią), plan z nawiasu (np. SuperGrok Lite), procent i `Resets:`; bez nich „zalogowany, model X” |
 | Gemini przez agy | wyjście `agy-konta stan`, grupa „Gemini Models” każdego konta (plików kont Jarvo nie czyta) | okna 5 h i tygodnia; agy podaje, ile limitu zostało, więc zużycie = 100 minus ta liczba; konto, które nie odpowiada, odpada |
 

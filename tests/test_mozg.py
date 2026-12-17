@@ -197,6 +197,30 @@ def test_nowy_klucz_dostawcy_floty_nie_przestawia_profili(tmp_path):
     assert f"OPENROUTER_API_KEY={klucz}" in (tmp_path / ".env").read_text(encoding="utf-8")
 
 
+def test_aktualizacja_z_konfig_nie_cofa_klucza_floty(tmp_path):
+    import merge_env
+    import share_keys
+
+    _profile(tmp_path)
+    root = tmp_path / ".env"
+    agent = tmp_path / "profiles" / "jarvo" / ".env"
+    stare = tmp_path / "host.env"
+    stare.write_text("OPENROUTER_API_KEY=stary\nINNE=nowe\n", encoding="utf-8")
+    for plik in (root, agent):
+        merge_env.main([str(stare), str(plik)])
+    klucz = "sk-or-v1-" + "a" * 48
+    MZ.podlacz_klucz(klucz, home=tmp_path, flota=FLOTA, stan=tmp_path / "wybor.json", build_json=None,
+                     get=lambda _u, _n: 200, rozdaj=lambda h, z: share_keys.sync(h, frozenset({z})))
+    for plik in (root, agent):
+        merge_env.main([str(stare), str(plik)])
+        merge_env.main([str(stare), str(plik), "--klucz", "OPENROUTER_API_KEY"])
+    share_keys.sync(tmp_path)
+    for plik in (root, agent):
+        wynik = merge_env.parse(plik)
+        assert wynik["OPENROUTER_API_KEY"] == klucz
+        assert wynik["INNE"] == "nowe"
+
+
 def test_apply_app_choice_dopoki_jarvo_env_sie_nie_zmieni():
     f = fl.load_fleet()
     env = {"JARVO_MODEL_PROVIDER": ""}
