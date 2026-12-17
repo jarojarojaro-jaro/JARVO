@@ -169,17 +169,32 @@ def test_podlacz_klucz_calosc_i_wybor_z_buildu(tmp_path):
     rozdane = []
     klucz = "sk-or-v1-" + "e" * 48
     w = MZ.podlacz_klucz(klucz, home=tmp_path, flota=FLOTA, stan=tmp_path / "state" / "wybor.json", build_json=build,
-                         get=lambda _u, _n: 200, rozdaj=rozdane.append)
+                         get=lambda _u, _n: 200, rozdaj=lambda h, z: rozdane.append((h, z)))
     assert w == {"dostawca": "openrouter", "nazwa": "OpenRouter", "profile": ["jarvo", "jarvo-web", "default"]}
-    assert rozdane == [tmp_path]
+    assert rozdane == [(tmp_path, "OPENROUTER_API_KEY")]
     wybor = json.loads((tmp_path / "state" / "wybor.json").read_text(encoding="utf-8"))
     assert wybor["dostawca"] == "openrouter" and wybor["nad"] == ""
     assert f"OPENROUTER_API_KEY={klucz}" in (tmp_path / ".env").read_text(encoding="utf-8")
     # błąd zapisu nie niesie klucza
     with pytest.raises(MZ.BladMozgu) as e:
         MZ.podlacz_klucz(klucz, home=tmp_path, flota=FLOTA, stan=tmp_path / "state" / "wybor.json", build_json=None,
-                         get=lambda _u, _n: 200, rozdaj=lambda _h: (_ for _ in ()).throw(OSError(klucz)))
+                         get=lambda _u, _n: 200, rozdaj=lambda _h, _z: (_ for _ in ()).throw(OSError(klucz)))
     assert e.value.kod == "zapis" and klucz not in str(e.value) and e.value.__cause__ is None
+
+
+def test_nowy_klucz_dostawcy_floty_nie_przestawia_profili(tmp_path):
+    """17.12: klucz Command Code wklejony w „Mózg floty”, gdy flota już jest na Command Code, przestawił profile na zestaw
+    z fleet.yaml i skasował zapasowego u innego dostawcy; teraz zapisuje sam klucz i nie zmienia wyboru."""
+    _profile(tmp_path)
+    przed = {p: p.read_text(encoding="utf-8") for p in tmp_path.rglob("config.yaml")}
+    flota = {**FLOTA, "modele": {**FLOTA["modele"], "domyslny": "openrouter"}}
+    klucz = "sk-or-v1-" + "f" * 48
+    w = MZ.podlacz_klucz(klucz, home=tmp_path, flota=flota, stan=tmp_path / "state" / "wybor.json", build_json=None,
+                         get=lambda _u, _n: 200)
+    assert w["dostawca"] == "openrouter" and w["profile"] == []
+    assert {p: p.read_text(encoding="utf-8") for p in tmp_path.rglob("config.yaml")} == przed
+    assert not (tmp_path / "state" / "wybor.json").exists()
+    assert f"OPENROUTER_API_KEY={klucz}" in (tmp_path / ".env").read_text(encoding="utf-8")
 
 
 def test_apply_app_choice_dopoki_jarvo_env_sie_nie_zmieni():

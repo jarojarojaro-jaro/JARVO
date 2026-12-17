@@ -3,6 +3,7 @@
 
     python share_keys.py <hermes_home>          # jednorazowo (deploy)
     python share_keys.py <hermes_home> --watch  # na bieżąco (co kilka sekund, gdy główny .env się zmieni)
+    python share_keys.py <hermes_home> --nadpisz KLUCZ[,KLUCZ]   # te klucze z głównego .env także u agentów z własną kopią
 
 Dlaczego: przy wielu profilach Hermes celowo izoluje klucze (każdy profil czyta tylko swój .env, bez
 podglądania głównego). Klucz dodany w dashboardzie przy profilu „default” widzi więc tylko profil główny,
@@ -126,9 +127,13 @@ def zamien(tmp: Path, cel: Path) -> None:
             time.sleep(0.1)
 
 
-def sync_profile(env_path: Path, shared: dict[str, tuple[str, str]], last: dict[str, str]) -> dict[str, str]:
+def sync_profile(env_path: Path, shared: dict[str, tuple[str, str]], last: dict[str, str],
+                 nadpisz: frozenset[str] = frozenset()) -> dict[str, str]:
     text = env_path.read_text(encoding="utf-8") if env_path.exists() else ""
     outside, inside = parse(text)
+    # klucz wklejony przez właściciela dla całej floty zastępuje własną kopię agenta (17.12: nowy klucz Command Code
+    # nie doszedł do Jarva, bo jego .env miał własną kopię starego)
+    outside = [line for line in outside if not ((m := LINE.match(line)) and m.group(1) in nadpisz and m.group(1) in shared)]
     own = {k for k, (_, v) in assignments(outside).items() if v}
     # zmienione w agencie wewnątrz bloku → ustawienie agenta (wyjmujemy z bloku)
     for name, (line, value) in assignments(inside).items():
@@ -150,7 +155,7 @@ def sync_profile(env_path: Path, shared: dict[str, tuple[str, str]], last: dict[
     return {name: digest(v) for name, (_, v) in shared.items() if name not in own}
 
 
-def sync(home: Path) -> int:
+def sync(home: Path, nadpisz: frozenset[str] = frozenset()) -> int:
     names, blocked = shareable_names()
     root = assignments(parse((home / ".env").read_text(encoding="utf-8"))[0]) if (home / ".env").exists() else {}
     shared = {k: lv for k, lv in root.items() if lv[1] and is_shared(k, names, blocked)}
@@ -161,7 +166,7 @@ def sync(home: Path) -> int:
         state = {}
     profiles = sorted(p for p in (home / "profiles").glob("*/") if (p / "config.yaml").exists())
     for prof in profiles:
-        state[prof.name] = sync_profile(prof / ".env", shared, state.get(prof.name, {}))
+        state[prof.name] = sync_profile(prof / ".env", shared, state.get(prof.name, {}), nadpisz)
     state_path.write_text(json.dumps(state, indent=1), encoding="utf-8", newline="\n")
     tylko_dla_wlasciciela(state_path)
     return len(profiles)
@@ -188,7 +193,8 @@ def main(argv: list[str]) -> int:
     if "--watch" in argv:
         watch(home)
         return 0
-    n = sync(home)
+    nadpisz = frozenset(argv[argv.index("--nadpisz") + 1].split(",")) if "--nadpisz" in argv else frozenset()
+    n = sync(home, nadpisz)
     print(f"wspólne klucze: {n} agentów")
     return 0
 

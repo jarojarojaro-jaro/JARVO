@@ -328,7 +328,7 @@ def zapisz_wybor(stan: Path | str, dostawca: str, build_json: Path | str | None,
 
 def podlacz_klucz(klucz: str, *, home: Path | str, flota: dict, stan: Path | str, build_json: Path | str | None,
                   dostawca: str | None = None, kat=None, get: Callable[[str, dict], int] = _http_get,
-                  rozdaj: Callable[[Path], object] | None = None) -> dict:
+                  rozdaj: Callable[[Path, str], object] | None = None) -> dict:
     """Cały krok „Wklej klucz”: dostawca (wybrany z listy albo zgadnięty po przedrostku), sprawdzenie, zapis, rozdanie
     agentom, przełączenie floty, trwały wybór. `kat`: katalog dostawców (None = katalog()). Zwraca {dostawca, nazwa,
     profile}; błąd = BladMozgu(kod)."""
@@ -353,12 +353,16 @@ def podlacz_klucz(klucz: str, *, home: Path | str, flota: dict, stan: Path | str
         raise BladMozgu("brak_polaczenia")
     home = Path(home)
     z_floty = d["id"] in ((flota.get("modele") or {}).get("zestawy") or {})
+    # nowy klucz dostawcy, na którym flota już jest: tylko klucz (17.12: przełączenie na zestaw z fleet.yaml zabrało
+    # modele z jarvo.env i zapasowego u innego dostawcy, więc Jarvo bez kredytów u głównego padł od razu)
+    ten_sam = d["id"] == (flota.get("modele") or {}).get("domyslny")
     try:
         ustaw_zmienna(home / ".env", d["zmienna"], klucz)
         if rozdaj is not None:
-            rozdaj(home)
-        profile = przelacz(home, flota, d["id"], zestaw)
-        zapisz_wybor(stan, d["id"], build_json, None if z_floty else zestaw)
+            rozdaj(home, d["zmienna"])
+        profile = [] if ten_sam else przelacz(home, flota, d["id"], zestaw)
+        if not ten_sam:
+            zapisz_wybor(stan, d["id"], build_json, None if z_floty else zestaw)
     except BladMozgu:
         raise
     except Exception:

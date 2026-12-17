@@ -2725,12 +2725,13 @@ def _decyzje() -> list[dict]:
     return _cached("decyzje", 5.0, lambda: core.decisions(core.read_board(HOME / "kanban.db", time.time())))
 
 
-def _rozdaj_klucze(home: Path) -> None:
-    """Klucz wklejony w aplikacji od razu u wszystkich agentów (share_keys.sync; wątek wtyczki zrobiłby to za ~3 s)."""
+def _rozdaj_klucze(home: Path, zmienna: str = "") -> None:
+    """Klucz wklejony w aplikacji od razu u wszystkich agentów (share_keys.sync; wątek wtyczki zrobiłby to za ~3 s);
+    `zmienna` zastępuje też własne kopie agentów."""
     spec = importlib.util.spec_from_file_location("jarvo_share_keys_sync", _HERE / "share_keys.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    mod.sync(home)
+    mod.sync(home, frozenset({zmienna}) if zmienna else frozenset())
 
 
 # mózg z aplikacji (mozg.py): klucz API albo ChatGPT w pierwszym spotkaniu przełącza flotę; fleet.json czytany na

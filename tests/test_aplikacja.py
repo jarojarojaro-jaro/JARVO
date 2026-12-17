@@ -397,7 +397,7 @@ class SwiatApl(T.Swiat):
         self.m = m
         self.rozdane: list[Path] = []
         self.mozg = {"home": self.home, "flota": lambda: self.flota, "stan": self.jarvo / "state" / "dostawca-modeli.json",
-                     "build_json": None, "rozdaj": self.rozdane.append,
+                     "build_json": None, "rozdaj": lambda h, _z: self.rozdane.append(h),
                      "status": lambda _h, _d: {"polaczony": self.zalogowany}}
         app = FastAPI()
         router = APIRouter(route_class=T.M.ochrona.Trasa)

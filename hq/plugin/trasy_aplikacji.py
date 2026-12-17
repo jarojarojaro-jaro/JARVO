@@ -425,6 +425,8 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         kat = await asyncio.to_thread(m.mozg.katalog)
         dostawcy = [{"id": d["id"], "nazwa": d["nazwa"], "rejestracja": d.get("rejestracja") or ""}
                     for d in kat if m.mozg.zestaw_dla(flota, d) is not None]
+        # dostawca floty pierwszy na liście (17.12: właściciel szukał Command Code, bo lista i opis go nie pokazywały)
+        dostawcy.sort(key=lambda d: d["id"] != (flota.get("modele") or {}).get("domyslny"))
         znane = {d["id"] for d in dostawcy}
         return {"dostawcy": dostawcy, "przedrostki": [[p, i] for p, i in m.mozg.PRZEDROSTKI if i in znane]}
 

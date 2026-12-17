@@ -52,6 +52,12 @@ def test_agent_value_wins_and_edit_in_block_is_kept(tmp_path):
     sk.sync(h)
     assert env(h, "jarvo-web")["COMMANDCODE_API_KEY"][1] == "cc-web"
     assert env(h, "jarvo")["COMMANDCODE_API_KEY"][1] == "cc-2"
+    # klucz wklejony dla całej floty (aplikacja, --nadpisz) zastępuje własną kopię agenta, inne własne klucze zostają
+    (h / ".env").write_text("COMMANDCODE_API_KEY=cc-3\nFIREWORKS_API_KEY=root\n", encoding="utf-8")
+    sk.sync(h, frozenset({"COMMANDCODE_API_KEY"}))
+    assert env(h, "jarvo-web")["COMMANDCODE_API_KEY"][1] == "cc-3"
+    assert env(h, "jarvo")["COMMANDCODE_API_KEY"][1] == "cc-3"
+    assert env(h, "jarvo-web")["FIREWORKS_API_KEY"][1] == "own"
 
 
 def test_env_and_state_only_for_owner(tmp_path):
