@@ -823,6 +823,16 @@ def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = 
             dopisane = {p["id"]: cel for p in przebiegi
                         if (cel := ((wpisy_id.get(p.get("wpis_id") or "") or {}).get("dane") or {}).get("dopisane_do"))
                         and cel != p["id"]}
+            # Skrzynka sama włącza do tury także wiadomość z kolejki bez `dane.dopisane_do`.
+            # `wlaczony` potwierdza włączenie. Nie przypisuj zwykłej wiadomości na podstawie samego czasu.
+            aktualne = [p for p in przebiegi if p["stan"] in ("pracuje", "czeka_na_zgode", "zatrzymywanie")]
+            if len(aktualne) == 1:
+                cel = aktualne[0]
+                od = cel.get("przyjety_at") or cel["utworzony_at"]
+                for p in przebiegi:
+                    if (p["stan"] == "wlaczony" and p.get("agent") == cel.get("agent")
+                            and (p.get("zakonczony_at") or p["utworzony_at"]) >= od):
+                        dopisane.setdefault(p["id"], cel["id"])
             out["omp"] = pozycje_omp(r, os_, utajnij, tury, dopisane)
             ost = (os_.get("wpisy") or [{}])[-1]
             koniec = max((p["_i"] + 1 for p in out["omp"]), default=0)

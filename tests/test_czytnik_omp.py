@@ -258,7 +258,8 @@ def test_pozycje_tury_bez_wiadomosci_z_panelu_naleza_do_jej_przebiegu(tmp_path):
     assert [x["przebiegi"][0] for x in trwa] == ["p_stara", "p_tura", "p_tura", "p_tura", "p_tura"]
 
 
-def test_pozycje_po_dopisku_z_panelu_naleza_tez_do_tury(tmp_path):
+@pytest.mark.parametrize("dane", [{"dopisane_do": "p_tura"}, {}], ids=["panel", "skrzynka"])
+def test_pozycje_po_dopisku_z_panelu_naleza_tez_do_tury(tmp_path, dane):
     """17.12: panel po przeładowaniu nie ma w sklepie przebiegów dopisków (skończone, `wlaczony`), a pozycje po dopisku
     niosły tylko jego przebieg, więc dalsza praca trwającej tury Operatora stała na osi i drugi raz w odcinkach jej
     żywego dymka. Pozycje po dopisku z panelu (wpis z `dane.dopisane_do`) niosą też przebieg tury, do której go
@@ -281,7 +282,7 @@ def test_pozycje_po_dopisku_z_panelu_naleza_tez_do_tury(tmp_path):
     t = sc._czas("2026-12-17T20:41:00.000Z")
     wpisy_ = [{"id": "e1", "rodzaj": "wlasciciel", "utworzony_at": t + 1, "tekst": "sprawdź", "dane": {}},
               {"id": "e2", "rodzaj": "wlasciciel", "utworzony_at": t + 10, "tekst": "co z kontem?",
-               "dane": {"dopisane_do": "p_tura"}}]
+               "dane": dane}]
     przebiegi_ = [{"id": "p_tura", "wpis_id": "e1", "stan": "pracuje", "utworzony_at": t + 1},
                   {"id": "p_dopisek", "wpis_id": "e2", "stan": "wlaczony", "utworzony_at": t + 10}]
 
@@ -297,6 +298,11 @@ def test_pozycje_po_dopisku_z_panelu_naleza_tez_do_tury(tmp_path):
         ("e2", None, None, False),
         ("o:s:op:a2", "p_dopisek", ["p_tura", "p_dopisek"], True),       # odpowiedź na dopisek: wiadomość z turą
         ("o:s:op:a2:k", "p_dopisek", ["p_tura", "p_dopisek"], False)]
+    if not dane:
+        # Ten sam dopisek po rozpoczęciu następnej pracy nie może przesunąć jej nagłówka.
+        przebiegi_[0].update(id="p_nowa", przyjety_at=t + 20)
+        poz = sc.os_watku(Db(), None, "w", omp_os=lambda r: cz.os_sesji(p))["pozycje"]
+        assert poz[-1]["przebiegi"] == ["p_dopisek"]
 
 
 def test_tresc_linkow_nie_w_dymku_wlasciciela():
