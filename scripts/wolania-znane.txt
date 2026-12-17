@@ -270,6 +270,7 @@ delenv
 delitem
 deliver_challenge
 detach
+difference
 difference_update
 discard
 disk_usage
@@ -446,6 +447,7 @@ input_value
 integers
 interp
 intersection
+intersection_update
 ioctl
 ip_address
 ip_network
