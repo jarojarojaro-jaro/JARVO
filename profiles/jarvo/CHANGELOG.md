@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Pierwsze użycie rozpoznawania mowy pobiera Parakeet z dostępnej rewizji z tymi samymi sumami wszystkich pięciu plików.
 - Aktualizacja zachowuje klucz dostawcy wybrany w panelu „Mózg floty” także wtedy, gdy instalator ma inną kopię.
 - Ustawienia › Użycie pokazują osobno limity konta omp, gdy dla tego samego dostawcy konto floty nie podaje liczb.
 - Komputer widzi i klika okno 3-D Secure banku w ramce płatności (opcje z ukrytym polem wyboru, ramka w ramce z innego procesu) i podpowiada, że kod przychodzi mailem na agentjarvo od SolCard.

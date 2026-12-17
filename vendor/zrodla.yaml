@@ -636,8 +636,8 @@ zrodla:
   parakeet-tdt-onnx:
     repo: https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
     status: do-wdrozenia
-    przejrzane: 8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce
-    notatka: "CC-BY-4.0 (model NVIDIA nvidia/parakeet-tdt-0.6b-v3; eksport ONNX i int8 zrobił autor onnx-asr, istupakov, kod eksportu w karcie): rozpoznawanie mowy jarvo-stt. Rewizja = main od 2026-02-17 (wagi z 2025-08-16, commit b9f397ca). Przegląd 2026-10-24: pliki, które bierze onnx-asr 0.12.0 dla quantization=int8 (resolver.py i models/nemo.py w tagu v0.12.0 = b9e0ce0a): config.json, encoder-model.int8.onnx (6139d2fa…), decoder_joint-model.int8.onnx (eea7483e…), vocab.txt; nemo128.onnx z repo nieużywany (preprocesor jest w kole onnx-asr). sha256 LFS z paths-info i X-Linked-Etag zgodne z własnym liczeniem, małe pliki zgodne z SHA-1 blobu; same wagi i tekst, bez kodu. CC-BY: atrybucja NVIDIA i opis zmiany (eksport, int8) w docs/SOURCES.md i w README.md obok modelu. Obraz pobiera dziś bez rewizji (V05); natywnie modele.parakeet przy pierwszym użyciu"
+    przejrzane: 96a516af41686ac16739edcdf3f3292d8cab5789
+    notatka: "CC-BY-4.0 (model NVIDIA nvidia/parakeet-tdt-0.6b-v3; eksport ONNX i int8 zrobił autor onnx-asr, istupakov, kod eksportu w karcie): rozpoznawanie mowy jarvo-stt. Po zmianie historii repo 17.12.2026 wybrano rewizję z identycznymi sumami pięciu plików. Przegląd 2026-10-24: pliki, które bierze onnx-asr 0.12.0 dla quantization=int8 (resolver.py i models/nemo.py w tagu v0.12.0 = b9e0ce0a): config.json, encoder-model.int8.onnx (6139d2fa…), decoder_joint-model.int8.onnx (eea7483e…), vocab.txt; nemo128.onnx z repo nieużywany (preprocesor jest w kole onnx-asr). sha256 LFS z paths-info i X-Linked-Etag zgodne z własnym liczeniem, małe pliki zgodne z SHA-1 blobu; same wagi i tekst, bez kodu. CC-BY: atrybucja NVIDIA i opis zmiany (eksport, int8) w docs/SOURCES.md i w README.md obok modelu. Obraz pobiera dziś bez rewizji (V05); natywnie modele.parakeet przy pierwszym użyciu"
   silero-vad-onnx:
     repo: https://huggingface.co/istupakov/silero-vad-onnx
     status: do-wdrozenia

@@ -996,7 +996,7 @@ Każde przechodzi przegląd z docs/SOURCES.md i trafia do vendor/zrodla.yaml. Pl
 | conda-forge pango (tylko jeśli zostaje WeasyPrint) | 1.58.2 | LGPL-2.0-or-later | 5 platform | https://anaconda.org/conda-forge/pango |
 | Fonty: Inter, DejaVu, Noto Sans, Noto Color Emoji | 4.1; 2.37; 2.015; 2.051 | OFL-1.1; licencja Bitstream/DejaVu; OFL; OFL | dane, wszystkie systemy | https://github.com/rsms/inter/releases/tag/v4.1 |
 | Matcha-TTS-PL (nowa nazwa repo) | rewizja 93744740ae645648c003abb09e8c617d9c5e34cd | CC BY-SA 4.0 | model | https://huggingface.co/machinekind/Matcha-TTS-PL |
-| Parakeet TDT 0.6B v3 ONNX | rewizja 8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce | CC-BY-4.0 | model | https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx |
+| Parakeet TDT 0.6B v3 ONNX | rewizja 96a516af41686ac16739edcdf3f3292d8cab5789 | CC-BY-4.0 | model | https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx |
 | Silero VAD ONNX | rewizja b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6 | MIT | model | https://huggingface.co/istupakov/silero-vad-onnx |
 | Paradee-8M (pin commitu) | 8f34b01ef8adcb0bec470b89bf2fd62a7b2369e6 | Apache-2.0 | model | https://huggingface.co/sahilmahendrakar/Paradee-8M-v1.0 |
 | onnxruntime | 1.31.0 (Intel: 1.23.2) | MIT | win_amd64, win_arm64, macOS arm64 14+, manylinux; 1.23.2 dla macOS x86_64 | https://pypi.org/project/onnxruntime/1.31.0/#files |
