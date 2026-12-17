@@ -329,6 +329,43 @@ def dzis() -> str:
     return os.environ.get("WIEDZA_DZIS") or dt.date.today().isoformat()
 
 
+# brak kredytów u dostawcy zadania (Command Code 17.12: HTTP 400 „insufficient credits”): Hermes przechodzi na zapasowego
+# tylko przy 402 albo treści płatności na 403/404/429, więc 400 kończył wyciąg i kompilację błędem
+ZNAKI_BRAKU_KREDYTOW = ("insufficient credits", "insufficient funds", "out of credits", "no usable credits",
+                        "payment required", "balance_depleted", "purchase more credits")
+
+
+def brak_kredytow(blad: BaseException) -> bool:
+    tekst = str(blad).lower()
+    return getattr(blad, "status_code", None) == 402 or any(z in tekst for z in ZNAKI_BRAKU_KREDYTOW)
+
+
+def zadanie_z_zapasem(task: str, **kw) -> Any:
+    """call_llm Hermesa dla zadania pomocniczego `task`; przy braku kredytów u jego dostawcy po kolei modele zapasowe
+    profilu (`fallback_providers` config.yaml, ten sam łańcuch co rozmowa) z limitem czasu tego zadania."""
+    from agent.auxiliary_client import call_llm
+    try:
+        return call_llm(task=task, **kw)
+    except Exception as e:                                 # noqa: BLE001  klasę błędu daje dostawca
+        if not brak_kredytow(e):
+            raise
+        ostatni = e
+    from hermes_cli.config import load_config_readonly
+    cfg = load_config_readonly()
+    glowny = str(((cfg.get("auxiliary") or {}).get(task) or {}).get("provider") or "")
+    for wpis in cfg.get("fallback_providers") or []:
+        dostawca, model = str((wpis or {}).get("provider") or ""), str((wpis or {}).get("model") or "")
+        if not dostawca or not model or dostawca == glowny:
+            continue
+        try:
+            return call_llm(task=task, provider=dostawca, model=model, **kw)
+        except Exception as e:                             # noqa: BLE001
+            if not brak_kredytow(e):
+                raise
+            ostatni = e
+    raise ostatni
+
+
 def zamien_plik(zrodlo: str | Path, cel: str | Path) -> None:
     """os.replace, ponawiane przez ok. 2 s, gdy na Windows plik trzyma inny program (Obsidian, antywirus, indeksowanie:
     WinError 5, 32, 33). Na POSIX takiego błędu nie ma, więc to zwykłe os.replace."""

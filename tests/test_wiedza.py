@@ -1243,3 +1243,36 @@ def test_nadrabianie_kluczy_przerwane_nie_traci_zrobionych(tmp_path, monkeypatch
     prompty.clear()
     przerwij.clear()
     assert w.main(argv) == 0 and prompty == ["A3"] and len(w.czytaj_klucze(sk)) == 3
+
+
+def test_zadanie_bez_kredytow_idzie_do_zapasowego_dostawcy(monkeypatch):
+    """Command Code 17.12 odpowiadał 400 „insufficient credits”: wyciąg i kompilacja idą do zapasowego z config.yaml,
+    a inny błąd (np. zły format prośby) nie przeskakuje do zapasowego."""
+    class Blad(Exception):
+        def __init__(self, tekst, status):
+            super().__init__(tekst)
+            self.status_code = status
+
+    wolania = []
+
+    def call_llm(task=None, provider=None, model=None, **kw):
+        wolania.append(provider)
+        if provider is None:
+            raise Blad("Error code: 400 - You have insufficient credits to make this request.", 400)
+        return {"provider": provider, "model": model}
+
+    cfg = {"auxiliary": {"jarvo_wiedza": {"provider": "commandcode"}},
+           "fallback_providers": [{"provider": "commandcode", "model": "deepseek/deepseek-v4-flash"},
+                                  {"provider": "numes", "model": "deepseek/deepseek-v4.1-flash:free"}]}
+    monkeypatch.setitem(sys.modules, "agent.auxiliary_client", types.SimpleNamespace(call_llm=call_llm))
+    monkeypatch.setitem(sys.modules, "hermes_cli.config", types.SimpleNamespace(load_config_readonly=lambda: cfg))
+    assert w.zadanie_z_zapasem("jarvo_wiedza", messages=[]) == {"provider": "numes",
+                                                                "model": "deepseek/deepseek-v4.1-flash:free"}
+    assert wolania == [None, "numes"]
+
+    def zly_format(task=None, provider=None, model=None, **kw):
+        raise Blad("Error code: 400 - invalid message format", 400)
+
+    monkeypatch.setitem(sys.modules, "agent.auxiliary_client", types.SimpleNamespace(call_llm=zly_format))
+    with pytest.raises(Blad, match="invalid message format"):
+        w.zadanie_z_zapasem("jarvo_wiedza", messages=[])

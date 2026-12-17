@@ -1070,12 +1070,13 @@ def model_hermes(max_tokens: int = 2000) -> Callable[[str, str], str]:
     """Główny model przez zadanie pomocnicze Hermesa `jarvo_wiedza` (wymaga środowiska Hermesa: HERMES_HOME profilu, /opt/hermes).
     Wywołanie idzie z hakiem postępu Hermesa, więc odpowiedź przychodzi strumieniem, a limit czasu zadania liczy ciszę
     dostawcy (zawieszone połączenie), nie czas całej odpowiedzi: odpowiedź, która się pisze, nie jest ucinana."""
-    from agent.auxiliary_client import aux_progress_hook, call_llm
+    from agent.auxiliary_client import aux_progress_hook
+    zadanie = _lib().zadanie_z_zapasem                 # tu, nie w f: wątki fali widziałyby moduł w trakcie ładowania
 
     def f(system: str, user: str) -> str:
         with aux_progress_hook(lambda: None):          # hak w wątku wywołania (szkice fali idą z osobnych wątków)
-            resp = call_llm(task="jarvo_wiedza", messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-                            max_tokens=max_tokens, temperature=0.1)
+            resp = zadanie("jarvo_wiedza", messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+                           max_tokens=max_tokens, temperature=0.1)
         try:
             ch = (resp["choices"] if isinstance(resp, dict) else resp.choices)[0]
             msg = ch["message"] if isinstance(ch, dict) else ch.message

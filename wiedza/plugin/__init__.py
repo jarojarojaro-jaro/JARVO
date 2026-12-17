@@ -399,10 +399,11 @@ def _tresc_odpowiedzi(resp: Any) -> str:
 def wywolaj_model(system: str, user: str, max_tokens: int = 1200) -> str:
     """Główny model przez zadanie pomocnicze Hermesa (auxiliary.jarvo_wiedza); testy podmieniają tę funkcję. Z hakiem
     postępu odpowiedź przychodzi strumieniem, a limit czasu zadania liczy ciszę dostawcy, nie czas całej odpowiedzi."""
-    from agent.auxiliary_client import aux_progress_hook, call_llm   # lazy: ciężki import, a testy go nie mają
+    from agent.auxiliary_client import aux_progress_hook   # lazy: ciężki import, a testy go nie mają
     with aux_progress_hook(lambda: None):
-        resp = call_llm(task=ZADANIE_AUX, messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-                        max_tokens=max_tokens, temperature=0.2)
+        resp = _lib().zadanie_z_zapasem(ZADANIE_AUX, messages=[{"role": "system", "content": system},
+                                                              {"role": "user", "content": user}],
+                                        max_tokens=max_tokens, temperature=0.2)
     return _tresc_odpowiedzi(resp)
 
 
@@ -1596,6 +1597,7 @@ class SkarbiecProvider(MemoryProvider):
         (człowiek nie musi pisać /new). Kompilację skrzynki odpala hak tiku dyspozytora (tik_kompilacji), nie ten wątek."""
         while not self._stop.wait(60):
             try:
+                self._sprawdz_pamiec()     # zapis pamięci z przeglądu w tle Hermesa (bg-review) omija on_memory_write
                 self._obieg_ciszy()
             except Exception as e:
                 logger.warning("jarvo-wiedza: pętla ciszy: %s", e)
