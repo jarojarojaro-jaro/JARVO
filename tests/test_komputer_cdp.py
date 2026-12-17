@@ -1548,6 +1548,82 @@ def test_karta_z_sejfu_wpisana_bez_klikniecia_zgody(przegl, wejscie, monkeypatch
         k.zamknij()
 
 
+def test_okno_3ds_banku_w_ramce_ramki_platnosci_czytelne_i_klikalne(przegl, wejscie):
+    """17.12 płatność ElevenLabs przez Stripe kartą SolCard: okno 3-D Secure banku (UQPAY) to ramka z trzeciej witryny
+    w ramce płatności z innej witryny, a tryby to własne kółka wyboru nad ukrytymi <input type=radio>. Migawka
+    pokazywała przy wyborze trybu samo `list item „”` (tekst etykiety pola, którego nie ma w drzewie, wypadał), klik
+    każdym elementem ramki banku kończył się „nie da się ustalić położenia ramki elementu” (właściciela ramki
+    sterownik szukał na stronie, a jest w ramce płatności), a martwe sesje ramek z ramek zostawały w karcie. Przez
+    wejście z zasadami: opcja z tekstem i zaznaczeniem, Next, pole kodu, kod i Submit elementami z migawki, rada
+    3-D Secure w wyniku migawki, w widoku wtyczki i w obserwacji paczki; pole wyboru 0×0 i przykryte swoją etykietą
+    zaznacza klik w etykietę (na samej stronie banku przykryte etykietą pole znikało z migawki jako zasłonięte); po
+    wyjściu ze strony w karcie zostaje tylko nowa ramka, a zwykły checkout jest bez rady."""
+    st, _, _ = przegl
+    email = "Get One-Time Passcode sent to my email: ***xyz@gmail.com"
+    nr = otworz(st, "https://sklep.jarvo.test/platnosc_3ds.html")
+    cel = {"window_id": nr}
+    k = Mcp(wejscie)
+
+    def patrz() -> tuple[dict, dict]:
+        w = k.narzedzie("get_window_state", {**cel, "include_screenshot": False})
+        assert not w["isError"], w
+        return w, {e["label"]: e for e in w["structuredContent"]["elements"] if e.get("label")}
+
+    def okno_banku(adres: str = "") -> None:
+        if adres:
+            assert not k.narzedzie("navigate", {**cel, "url": adres})["isError"]
+        assert st.wywolaj("wait_for", {**cel, "text": "Select an authentication mode"}, {})["structuredContent"]["ok"]
+
+    try:
+        okno_banku()
+        assert len(st.okno(nr).ramki) == 2, "ramka płatności i okno banku w niej to dwa osobne procesy"
+        w, el = patrz()
+        sc = w["structuredContent"]
+        assert el[email]["role"] == "label" and el["Get One-Time Passcode sent to my phone: ***789"]["role"] == "label"
+        assert el["Next"]["role"] == "link" and el["Cancel"]["role"] == "link", sorted(el)
+        assert sc["warning"] == sterownik_cdp.RADA_3DS and w["content"][-1]["text"] == sterownik_cdp.RADA_3DS
+        assert sterownik_cdp.RADA_3DS in _wtyczka()._opis_migawki(sc)
+        w = k.narzedzie("click", {**cel, "element_token": el[email]["element_token"]})
+        assert w["structuredContent"]["effect"] == "confirmed", w
+        assert [x["cel"] for x in wejscie.dziennik.ostatnie if x["narzedzie"] == "click"] == [f"label „{email}”"]
+        _, el = patrz()
+        assert "checked" in el[email].get("states", ()), el[email]
+        w = k.narzedzie("click", {**cel, "element_token": el["Next"]["element_token"]})
+        assert w["structuredContent"]["effect"] == "confirmed" and "entry „One-Time Passcode”" in w["content"][0][
+            "text"], w
+        _, el = patrz()
+        assert "We sent a One-Time Passcode to your email ***xyz@gmail.com." in el and el["Submit"]["role"] == \
+            "push button", sorted(el)
+        w = k.narzedzie("type_text", {**cel, "element_token": el["One-Time Passcode"]["element_token"],
+                                      "text": "123456"})
+        assert w["structuredContent"]["effect"] == "confirmed", w
+        w = k.narzedzie("run_steps", {**cel, "steps": [{"click": {"element_token": el["Submit"]["element_token"]}}],
+                                      "observe": True})
+        sc = w["structuredContent"]
+        assert not w["isError"] and "status bar „Transaction verified”" in sc["steps"][0]["message"], sc
+        assert sc["observation"]["warning"] == sterownik_cdp.RADA_3DS and sterownik_cdp.RADA_3DS in w["content"][0][
+            "text"]
+        for adres in ("https://sklep.jarvo.test/platnosc_3ds.html?wybor=zero",
+                      "https://sklep.jarvo.test/platnosc_3ds.html?wybor=pod",
+                      "https://jarvo-bank.test/3ds_bank.html?wybor=pod"):
+            okno_banku(adres)
+            _, el = patrz()
+            assert el[email]["role"] == "radio button", (adres, sorted(el))
+            w = k.narzedzie("click", {**cel, "element_token": el[email]["element_token"]})
+            assert w["structuredContent"]["effect"] == "confirmed", (adres, w)
+            assert "checked" in patrz()[1][email].get("states", ()), adres
+        assert not k.narzedzie("navigate", {**cel, "url": "https://sklep.jarvo.test/checkout.html"})["isError"]
+        for _ in range(20):
+            if len(st.okno(nr).ramki) == 1:
+                break
+            time.sleep(0.25)
+        assert len(st.okno(nr).ramki) == 1, "martwa sesja okna banku została w karcie"
+        w, el = patrz()
+        assert "Card number" in el and "warning" not in w["structuredContent"], w["structuredContent"].get("warning")
+    finally:
+        k.zamknij()
+
+
 def test_ten_sam_ciag_z_przejsciem_to_juz_bylo_a_potem_odmowa(przegl, wejscie):
     """8.12 pracownik 3 razy z rzędu: navigate higgsfield.ai → klik „Account menu” → navigate…, bez sygnału od
     Komputera. Trzecie powtórzenie ciągu z przejściem pod adres dostaje „to już było”, piąte odmowę `petla`."""

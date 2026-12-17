@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Transaction Verification</title>
+<style>
+body{font:14px sans-serif;margin:0;padding:16px;color:#222}
+header{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding-bottom:8px}
+ul{list-style:none;padding:0} li{position:relative;border:1px solid #ccc;border-radius:6px;margin:8px 0;padding:10px}
+li label{display:block;position:relative;padding-left:26px;cursor:pointer}
+li label::before{content:"";position:absolute;left:0;top:1px;width:14px;height:14px;border:1px solid #555;border-radius:50%}
+li input:checked + label::before{background:#1a5}
+.ukryte input{display:none}
+.zero input{position:absolute;opacity:0;width:0;height:0;margin:0}
+.pod input{position:absolute;left:10px;top:11px;width:16px;height:16px;margin:0;opacity:0}
+.przyciski a,.przyciski button{display:inline-block;padding:8px 18px;border:0;border-radius:4px;text-decoration:none;margin-right:8px}
+#next,#submit{background:#1a5;color:#fff} #cancel{background:#eee;color:#333}
+</style></head><body>
+<header><b>SECURE CHECKOUT</b><span>UQPAY</span><span>VISA</span></header>
+<div id="krok1">
+<h2>Transaction Verification</h2>
+<p>Select an authentication mode</p>
+<!-- jak okno banku 17.12: własne kółka wyboru zamiast widocznych <input type=radio> (?wybor=ukryte|zero|pod) -->
+<ul id="tryby">
+<li><input type="radio" name="tryb" id="tryb-sms" value="sms"><label for="tryb-sms">Get One-Time Passcode sent to my phone: ***789</label></li>
+<li><input type="radio" name="tryb" id="tryb-email" value="email"><label for="tryb-email">Get One-Time Passcode sent to my email: ***xyz@gmail.com</label></li>
+</ul>
+<p class="przyciski"><a href="#" id="next">Next</a><a href="#" id="cancel">Cancel</a></p>
+<p><a href="#">help?</a></p>
+</div>
+<div id="krok2" hidden>
+<h2>Transaction Verification</h2>
+<p id="wyslany"></p>
+<label>One-Time Passcode <input id="kod" name="otp" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></label>
+<p class="przyciski"><button type="button" id="submit">Submit</button><a href="#" id="resend">Resend code</a></p>
+</div>
+<p id="wynik" role="status"></p>
+<script>
+const wynik = document.getElementById("wynik");
+document.getElementById("tryby").className = new URLSearchParams(location.search).get("wybor") || "ukryte";
+document.getElementById("next").addEventListener("click", e => {
+  e.preventDefault();
+  const t = document.querySelector("input[name=tryb]:checked");
+  if (!t) { wynik.textContent = "Please select an authentication mode"; return; }
+  document.getElementById("wyslany").textContent = t.value === "email"
+    ? "We sent a One-Time Passcode to your email ***xyz@gmail.com." : "We sent a One-Time Passcode to your phone ***789.";
+  document.getElementById("krok1").hidden = true; document.getElementById("krok2").hidden = false; wynik.textContent = "";
+});
+document.getElementById("cancel").addEventListener("click", e => { e.preventDefault(); wynik.textContent = "Cancelled"; });
+document.getElementById("submit").addEventListener("click", () => {
+  wynik.textContent = document.getElementById("kod").value === "123456" ? "Transaction verified" : "Wrong code";
+});
+</script></body></html>

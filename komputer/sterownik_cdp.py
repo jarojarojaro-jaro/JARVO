@@ -9,18 +9,22 @@ karty), pid = proces przeglądarki, aplikacja nazywa się „Chromium” (zasady
 Role z drzewa dostępności Chromium (Accessibility.getFullAXTree) zamieniamy na słownik zasad (role AT-SPI z kontenera:
 `push button`, `entry`, `password text`, `form`, `document web`…), a pole hasła rozpoznajemy po atrybucie `type`
 z DOMSnapshot (w drzewie dostępności to zwykły `textbox`). Ramki z tej samej domeny i ramki z innych procesów (OOPIF,
-np. formularz płatności w ramce) trafiają do jednej migawki z przesunięciem do układu okna. Kolejność migawki:
-najpierw okna i warstwy nad treścią (`dialog`, `modal`, `position: fixed/sticky`: banery), potem elementy w widoku,
-na końcu reszta ze stanem `offscreen`. Numery nadaje kolejność drzewa z warstwami na początku, więc nie zależą od
-przewinięcia; element, którego środek przykrywa inny element, w migawce się nie pokazuje.
+np. formularz płatności w ramce, także ramka w takiej ramce: okno 3-D Secure banku w ramce płatności) trafiają do
+jednej migawki z przesunięciem do układu okna. Kolejność migawki: najpierw okna i warstwy nad treścią (`dialog`,
+`modal`, `position: fixed/sticky`: banery), potem elementy w widoku, na końcu reszta ze stanem `offscreen`. Numery
+nadaje kolejność drzewa z warstwami na początku, więc nie zależą od przewinięcia; element, którego środek przykrywa inny
+element, w migawce się nie pokazuje. Etykieta pola, którego w drzewie nie ma (ukryty <input type=radio> pod własnym
+kółkiem wyboru), jest elementem `label` ze swoim tekstem. Przy oknie 3-D Secure banku migawka ma radę dla agenta
+(`warning` i osobny blok tekstu, RADA_3DS).
 
 Dla twardych zasad (wejscie_natywne.KontekstCDP) sterownik opisuje element na żywo: rola, nazwa, atrybuty HTML,
 przodkowie, czy pole leży w formularzu i jakie ma on przyciski (Accessibility.queryAXTree), element w punkcie
 (DOM.getNodeForLocation w układzie dokumentu, czyli punkt okna plus przewinięcie, bez warstw z
 `pointer-events: none`: prawdziwe trafienie silnika strony) i pole z fokusem (document.activeElement w odizolowanym
 świecie, przez ramki i shadow DOM). Klik elementem trafia w środek jego widocznej części tylko wtedy, gdy w tym
-punkcie leży ten element albo jego potomek; przykryty element sterownik przewija na środek widoku i sprawdza jeszcze
-cztery punkty, a dopiero potem odmawia (`element_przesloniety` z `zasloniety_przez`: baner albo okienko).
+punkcie leży ten element albo jego potomek (pole wyboru: także jego etykieta, a pole wyboru bez widocznego obszaru
+klikamy w etykietę); przykryty element sterownik przewija na środek widoku i sprawdza jeszcze cztery punkty, a dopiero
+potem odmawia (`element_przesloniety` z `zasloniety_przez`: baner albo okienko).
 
 Po działaniu sterownik czeka, aż strona się uspokoi (koniec ładowania, CISZA s bez zmian w DOM, najwyżej
 CZEKANIE_MAKS s), i porównuje drzewo z drzewem sprzed działania: paragon `zmiana +A -R; adres; nowe: …` daje
@@ -119,6 +123,15 @@ POLA_KARTY = (
                                                 re.I)),
     ("imie", re.compile(r"^cc-name$"), re.compile(r"card.?holder|name.?on.?card|billing.?name|w[łl]a[śs]ciciel", re.I)),
 )
+# Okno 3-D Secure banku po kliknięciu płatności (17.12 ElevenLabs przez Stripe: wybór trybu „Get One-Time Passcode
+# sent to my email”, potem kod z maila). Wyzwanie EMV 3DS jest zawsze w ramce (Stripe: ramka js.stripe.com, w niej
+# ramka banku), więc liczy się taki napis w ramce albo napis samej ramki. Migawka ma wtedy radę dla agenta tym samym
+# kształtem co dopiski wejścia przy płatności: `warning` i osobny blok tekstu.
+WZOR_3DS = re.compile(r"transaction verification|one[- ]?time pass(?:code|word)|\b3-?d ?secure\b|verified by visa"
+                      r"|visa secure|mastercard (?:identity|id) check|securecode", re.I)
+RADA_3DS = ("Na stronie płatności jest okno 3-D Secure banku: wybierz kod jednorazowy mailem, kod przychodzi w ciągu "
+            "minuty na agentjarvo@gmail.com od SolCard w mailu „Transaction Confirmation” (adres pokazany w oknie "
+            "banku nie ma znaczenia) i trzeba go wpisać w ciągu 2 minut.")
 STAN_WAZNY = 2.0                   # s: tyle drzewo okna służy za stan sprzed działania (dalej nowe przed działaniem)
 PARAGON_WIERSZE = 10               # nowych elementów w paragonie
 STANY_PARAGONU = ("checked", "expanded", "selected", "disabled")   # stany, których zmiana to efekt działania
@@ -169,9 +182,12 @@ MAKS_WOLNYCH = 2                   # kart po zakończonych zadaniach agenta, kt�
 MAKS_KART_PRZYWRACANYCH = 8        # kart ze stroną zapisywanych przed restartem usługi i otwieranych po nim
 MAKS_TEKST_WLASCICIELA = 4000
 MAKS_PLIKOW = 10
-# strona testowa (usługa z --strona-testowa): dwie witryny, żeby ramka płatności była z innego procesu (OOPIF)
-DOMENA_TESTOWA = re.compile(r"^https://(?:(?:[a-z0-9-]+\.)*jarvo\.test|jarvo-platnosci\.test)(?::\d+)?/", re.I)
-WZORCE_TESTOWE = ("https://*.jarvo.test/*", "https://jarvo.test/*", "https://jarvo-platnosci.test/*")
+# strona testowa (usługa z --strona-testowa): trzy witryny, żeby ramka płatności była z innego procesu (OOPIF), a okno
+# 3-D Secure banku w niej z jeszcze innego (ramka z innego procesu w ramce z innego procesu)
+DOMENA_TESTOWA = re.compile(r"^https://(?:(?:[a-z0-9-]+\.)*jarvo\.test|jarvo-platnosci\.test|jarvo-bank\.test)"
+                            r"(?::\d+)?/", re.I)
+WZORCE_TESTOWE = ("https://*.jarvo.test/*", "https://jarvo.test/*", "https://jarvo-platnosci.test/*",
+                  "https://jarvo-bank.test/*")
 SCHEMATY_ZAKAZANE = ("file:", "chrome:", "chrome-untrusted:", "devtools:", "view-source:", "chrome-extension:",
                      "chrome-search:", "edge:")
 INSTRUKCJE = ("Przeglądarka Jarva (Chromium) sterowana przez CDP: okno to karta przeglądarki, elementy z drzewa "
@@ -264,6 +280,7 @@ JS_OPIS = """function(){
     autocomplete: a('autocomplete'), placeholder: a('placeholder'), edytowalny: !!e.isContentEditable,
     wieloliniowy: t === 'textarea' || (!!e.isContentEditable && t !== 'input'), plik: t === 'input' && a('type').toLowerCase() === 'file',
     formularz: !!f, wartosc: ('value' in e && t !== 'button') ? String(e.value).slice(0, 200) : null,
+    tekst: t === 'label' ? String(e.innerText || '').slice(0, 300) : '',
     adres: String((e.ownerDocument && e.ownerDocument.URL) || '').split(/[?#]/)[0].slice(0, 300)};
 }"""
 JS_FORMULARZ = "function(){ return this.form || (this.closest && this.closest('form')) || null; }"
@@ -273,8 +290,21 @@ JS_FOKUS = """function(){
   if (!e || e === document.body || e === document.documentElement) return null;
   return e;
 }"""
-JS_ZAWIERA = """function(h){ for (let n = h, i = 0; n && i < 4096; i++) { if (n === this) return true;
-  n = n.parentNode || (n.host || null); } return false; }"""
+# Trafienie w pseudoelement (::before, ::after: kółko wyboru, ikona przycisku) to CSSPseudoElement bez parentNode;
+# kliknięcie dostaje jego element (`element`), więc od niego idziemy w górę.
+JS_ZAWIERA = """function(h){ for (let n = h && h.element && !h.nodeType ? h.element : h, i = 0; n && i < 4096; i++) {
+  if (n === this) return true; n = n.parentNode || (n.host || null); } return false; }"""
+# Pole wyboru (radio, checkbox) pod własnym kółkiem albo kwadratem strony: <input> ukryty, 0×0 albo przykryty swoją
+# etykietą. Klik w etykietę zaznacza pole, więc trafienie w nią to trafienie w pole, a pole bez widocznego obszaru
+# klikamy w jego widoczną etykietę.
+JS_ZAWIERA_Z_ETYKIETA = """function(h){ const cele = [this];
+  if (this.type === 'radio' || this.type === 'checkbox') cele.push(...Array.from(this.labels || []));
+  for (let n = h && h.element && !h.nodeType ? h.element : h, i = 0; n && i < 4096; i++) {
+    if (cele.includes(n)) return true; n = n.parentNode || (n.host || null); } return false; }"""
+JS_ETYKIETA = """function(){ if (this.type !== 'radio' && this.type !== 'checkbox') return null;
+  for (const e of Array.from(this.labels || [])) { const r = e.getBoundingClientRect();
+    if (r.width >= 1 && r.height >= 1) return e; }
+  return null; }"""
 JS_WARTOSC = """function(v){
   const e = this, t = (e.tagName || '').toLowerCase();
   if (t === 'select') {
@@ -316,7 +346,7 @@ JS_PASUJE_WZORZEC = """function(v){
   }
 }"""
 JS_NA_SRODEK = "function(){ this.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'}); }"
-JS_ZASLONA = """function(){ const e = this.nodeType === 1 ? this : this.parentElement;
+JS_ZASLONA = """function(){ const e = this.nodeType === 1 ? this : (this.element || this.parentElement);
   return e ? {tag: (e.tagName || '').toLowerCase(), tekst: String(e.innerText || '').slice(0, 200)} : null; }"""
 # Zmiany DOM od założenia obserwatora (odizolowany świat: strona go nie widzi): czas ciszy w ms i liczba zmian;
 # `nowy` = pierwszy odczyt w tym dokumencie (po przejściu na nową stronę)
@@ -656,7 +686,7 @@ class Sterownik:
         self._lock = threading.RLock()
         self._okna: dict[int, Okno] = {}
         self._po_celu: dict[str, int] = {}
-        self._sesje_ramek: dict[str, tuple[int, str]] = {}   # sesja ramki OOPIF -> (nr okna, frameId)
+        self._sesje_ramek: dict[str, tuple[int, str, str]] = {}   # sesja ramki OOPIF -> (nr okna, frameId, rodzic)
         self._nr = 0
         self._aktywne: int | None = None
         self._aktywne_wl: dict[Any, int] = {}       # zadanie agenta (klucz od wejścia) -> jego aktywna karta
@@ -886,7 +916,7 @@ class Sterownik:
                 okno = self._okno_sesji(rodzic)
                 if okno is not None:
                     okno.ramki[str(info.get("targetId"))] = sesja
-                    self._sesje_ramek[sesja] = (okno.nr, str(info.get("targetId")))
+                    self._sesje_ramek[sesja] = (okno.nr, str(info.get("targetId")), rodzic)
         elif typ not in ("page",):
             threading.Thread(target=self._pusc, args=(sesja,), daemon=True).start()   # workery: tylko wznowić
             return
@@ -920,16 +950,26 @@ class Sterownik:
             pass
 
     def _odlaczony(self, sesja: str | None) -> None:
+        """Koniec sesji karty albo ramki z innego procesu. Ramki w odłączonej ramce (okno 3-D Secure banku w ramce
+        płatności) i ramki zamkniętej karty odchodzą razem z nią: Chrome nie odłącza ich osobno, bo sesji, przez którą
+        by to zgłosił, już nie ma, a ich martwe sesje zostawały w karcie (każda migawka pytała je na próżno, a po
+        MAKS_RAMEK takich nowe ramki wypadały z migawki)."""
         with self._lock:
             if sesja in self._sesje_ramek:
-                nr, ramka = self._sesje_ramek.pop(sesja)
-                if nr in self._okna:
-                    self._okna[nr].ramki.pop(ramka, None)
+                odchodza = [sesja]
+                while odchodza:
+                    s = odchodza.pop()
+                    nr, ramka, _ = self._sesje_ramek.pop(s)
+                    if nr in self._okna:
+                        self._okna[nr].ramki.pop(ramka, None)
+                    odchodza += [d for d, (_, _, rodzic) in self._sesje_ramek.items() if rodzic == s]
                 return
             for nr, okno in list(self._okna.items()):
                 if okno.sesja == sesja:
                     del self._okna[nr]
                     self._po_celu.pop(okno.target_id, None)
+                    for s in [s for s, (n, _, _) in self._sesje_ramek.items() if n == nr]:
+                        del self._sesje_ramek[s]
                     if self._aktywne == nr:
                         self._aktywne = max(self._okna, default=None)
                     wl = okno.wlasciciel
@@ -1287,8 +1327,9 @@ class Sterownik:
 
     def _snapshot(self, sesja: str) -> dict:
         """DOMSnapshot sesji: backendNodeId -> {"bounds", "doc", "tag", "atr", "style", "zawartosc", "rodzic"};
-        dokumenty z przewinięciem. `rodzic` korzenia dokumentu ramki to jej właściciel (iframe), więc po rodzicach
-        da się przejść z ramki do strony. Styl: obramowanie i dopełnienie (przesunięcie ramki) i `position`."""
+        dokumenty z przewinięciem i `zaznaczone` (zaznaczone pola radio i checkbox). `rodzic` korzenia dokumentu ramki
+        to jej właściciel (iframe), więc po rodzicach da się przejść z ramki do strony. Styl: obramowanie i dopełnienie
+        (przesunięcie ramki) i `position`."""
         s = self.b.wyslij("DOMSnapshot.captureSnapshot", {
             "computedStyles": ["border-left-width", "border-top-width", "padding-left", "padding-top", "position"],
             "includeDOMRects": True}, sesja)
@@ -1296,12 +1337,13 @@ class Sterownik:
 
         def napis(i):
             return napisy[i] if isinstance(i, int) and 0 <= i < len(napisy) else ""
-        wezly, dokumenty, korzenie = {}, [], []
+        wezly, dokumenty, korzenie, zaznaczone = {}, [], [], set()
         for di, d in enumerate(s.get("documents") or []):
             n = d.get("nodes") or {}
             backend = n.get("backendNodeId") or []
             rodzice = n.get("parentIndex") or []
             korzenie.append(backend[0] if backend else None)
+            zaznaczone.update(backend[i] for i in (n.get("inputChecked") or {}).get("index") or [] if i < len(backend))
             nazwy = n.get("nodeName") or []
             atrybuty = n.get("attributes") or []
             zawartosc = dict(zip((n.get("contentDocumentIndex") or {}).get("index") or [],
@@ -1330,7 +1372,7 @@ class Sterownik:
             j = w["zawartosc"]
             if j is not None and j < len(korzenie) and korzenie[j] in wezly:
                 wezly[korzenie[j]]["rodzic"] = bid
-        return {"wezly": wezly, "dokumenty": dokumenty}
+        return {"wezly": wezly, "dokumenty": dokumenty, "zaznaczone": zaznaczone}
 
     @staticmethod
     def _px(tekst: str) -> float:
@@ -1475,9 +1517,43 @@ class Sterownik:
                 przyklejone[(sesja, b)] = wynik
             return wynik
 
-        def tekst_dzieci(wezel: dict, po_id: dict, glebokosc: int = 0) -> str:
-            """Tekst akapitu, nagłówka albo komórki bez nazwy; bez etykiet pól (<label>: to już nazwa pola)."""
+        nazwy_pol: dict[str, list[str]] = {}          # frameId -> nazwy pól w drzewie ramki (małymi literami)
+
+        def nazwa_pola(ramka: str, po_id: dict, tekst: str) -> bool:
+            """Czy tekst etykiety jest nazwą pola z drzewa ramki (albo jej częścią): wtedy etykieta to nazwa pola."""
+            if ramka not in nazwy_pol:
+                nazwy_pol[ramka] = [_napis((n.get("name") or {}).get("value")).casefold() for n in po_id.values()
+                                    if not n.get("ignored")
+                                    and rola_zasad(str((n.get("role") or {}).get("value") or "")) in INTERAKTYWNE]
+            szukany = tekst.casefold()
+            return any(szukany in n for n in nazwy_pol[ramka])
+
+        def etykieta_zaznaczona(sesja: str, bid: int | None) -> bool:
+            """Pole wyboru etykiety `bid` jest zaznaczone: pole z jej `for` albo, bez `for`, pole w etykiecie."""
+            s = snapy.get(sesja) or {}
+            wezly = s.get("wezly") or {}
+            w = wezly.get(bid) or {}
+            dla = (w.get("atr") or {}).get("for")
+            for z in s.get("zaznaczone") or ():
+                wz = wezly.get(z) or {}
+                if dla:
+                    if wz.get("doc") == w.get("doc") and (wz.get("atr") or {}).get("id") == dla:
+                        return True
+                    continue
+                p = wz.get("rodzic")
+                for _ in range(64):
+                    if p is None:
+                        break
+                    if p == bid:
+                        return True
+                    p = (wezly.get(p) or {}).get("rodzic")
+            return False
+
+        def tekst_dzieci(wezel: dict, po_id: dict, sesja: str, glebokosc: int = 0) -> str:
+            """Tekst akapitu, nagłówka albo komórki bez nazwy; bez etykiet pól (<label>: to już nazwa pola, także
+            etykieta pominięta w drzewie, której tekst Chromium pokazuje po kliknięciu jej pola)."""
             czesci = []
+            wezly = snapy.get(sesja, {}).get("wezly", {})
             for cid in wezel.get("childIds") or []:
                 d = po_id.get(cid)
                 if not d:
@@ -1485,8 +1561,9 @@ class Sterownik:
                 r = str((d.get("role") or {}).get("value") or "").lower()
                 if r == "statictext":
                     czesci.append(str((d.get("name") or {}).get("value") or ""))
-                elif glebokosc < 3 and r in POMIJANE and r != "labeltext":
-                    czesci.append(tekst_dzieci(d, po_id, glebokosc + 1))
+                elif glebokosc < 3 and r in POMIJANE and r != "labeltext" and not (
+                        d.get("ignored") and (wezly.get(d.get("backendDOMNodeId")) or {}).get("tag") == "label"):
+                    czesci.append(tekst_dzieci(d, po_id, sesja, glebokosc + 1))
             return " ".join(c for c in czesci if c.strip())
 
         def przejdz(sesja: str, ramka: str, wezel: dict, po_id: dict, rodzic: int | None, glebokosc: int,
@@ -1506,12 +1583,21 @@ class Sterownik:
             nakladka = (nakladka or r_low in ("dialog", "alertdialog") or wlasnosci.get("modal") is True
                         or przyklejony(sesja, bid))
             pominiety = wezel.get("ignored") or r_low in POMIJANE
+            etykieta = False
+            if r_low == "labeltext" and not wezel.get("ignored") and not nazwa:
+                # etykieta pola, którego nie ma w drzewie (ukryty <input type=radio> pod własnym kółkiem wyboru, jak
+                # lista trybów w oknie 3-D Secure banku): jej tekst nie jest nazwą żadnego pola, więc zostaje
+                # elementem z tym tekstem, w który da się kliknąć (klik w etykietę zaznacza pole), ze stanem
+                # `checked` jej pola
+                tekst = _napis(tekst_dzieci(wezel, po_id, sesja))
+                if tekst and not nazwa_pola(ramka, po_id, tekst):
+                    pominiety, nazwa, etykieta = False, tekst, True
             if r_low == "statictext":
                 # tekst etykiety pola (<label>) jest już nazwą pola; tekst przycisku, linku i akapitu w ich nazwie
                 pominiety = (rola_rodzica in INTERAKTYWNE or rola_rodzica in TEKSTOWE or not nazwa
                              or surowy_rodzic == "labeltext")
             if not pominiety and not nazwa and rola in TEKSTOWE:
-                nazwa = _napis(tekst_dzieci(wezel, po_id))
+                nazwa = _napis(tekst_dzieci(wezel, po_id, sesja))
                 if not nazwa and not wezel.get("childIds"):
                     pominiety = True                     # pusty akapit albo komórka
             if not pominiety and rola not in INTERAKTYWNE and rola not in TEKSTOWE and rola not in (
@@ -1538,7 +1624,7 @@ class Sterownik:
                     el["value"] = self._bez_karty(str(wartosc))[:200]
                 stany = [k for k in ("focused", "disabled", "required", "readonly", "expanded", "selected",
                                      "modal") if wlasnosci.get(k) is True]
-                if wlasnosci.get("checked") in ("true", "mixed", True):
+                if wlasnosci.get("checked") in ("true", "mixed", True) or etykieta and etykieta_zaznaczona(sesja, bid):
                     stany.append("checked")
                 if wlasnosci.get("multiline") is True:
                     stany.append("multi-line")
@@ -1634,10 +1720,26 @@ class Sterownik:
                 bid = (wezly.get(bid) or {}).get("rodzic")
             return wynik
 
+        def etykieta_wyboru(wezly: dict, bid: int, pod: set, nad: set) -> bool:
+            """Trafiony węzeł (`nad`: on i jego przodkowie) leży w etykiecie pola wyboru `bid` (`pod`: pole i jego
+            przodkowie), czyli w <label for> pola albo w <label> wokół niego: własne kółko wyboru nad ukrytym polem,
+            a klik w etykietę zaznacza pole."""
+            w = wezly.get(bid) or {}
+            atr = w.get("atr") or {}
+            if w.get("tag") != "input" or str(atr.get("type") or "").lower() not in ("radio", "checkbox"):
+                return False
+            for p in nad:
+                e = wezly.get(p) or {}
+                if e.get("tag") == "label" and (p in pod or atr.get("id") and e.get("doc") == w.get("doc")
+                                                and (e.get("atr") or {}).get("for") == atr["id"]):
+                    return True
+            return False
+
         def przykryty(wezly: dict, bid: int, tbid: int | None) -> bool:
             if tbid is None or tbid not in wezly:
                 return False
-            return bid not in przodkowie(wezly, tbid) and tbid not in przodkowie(wezly, bid)
+            pod, nad = przodkowie(wezly, bid), przodkowie(wezly, tbid)
+            return bid not in nad and tbid not in pod and not etykieta_wyboru(wezly, bid, pod, nad)
 
         pierwsze, drugie, wynik = [], [], set()
         for i in kandydaci:
@@ -1914,6 +2016,8 @@ class Sterownik:
             elementy = wszystkie[:maks]
             mapa = {el["element_index"]: pelna[el["element_index"]] for el in elementy}
             sc.update(offscreen_count=info["poza"], covered_count=info["zasloniete"])
+            if self._okno_3ds(okno, wszystkie, pelna):
+                sc["warning"] = RADA_3DS
         wybor = okno.wybor_wlasciciela
         if wybor and time.monotonic() - wybor["czas"] < 300:
             sc["file_chooser"] = {"mode": wybor.get("tryb"),
@@ -1926,7 +2030,21 @@ class Sterownik:
         tresc.append({"type": "text", "text": "\n".join(linie)})
         if zrzut and not okno.dialog:
             tresc.append({"type": "image", "data": dane, "mimeType": "image/png"})
+        if sc.get("warning"):
+            tresc.append({"type": "text", "text": sc["warning"]})
         return {"content": tresc, "structuredContent": sc, "isError": False}
+
+    @staticmethod
+    def _okno_3ds(okno: Okno, elementy: list[dict], mapa: dict) -> bool:
+        """Okno 3-D Secure banku w karcie: napis WZOR_3DS na elemencie w ramce albo na samej ramce (iframe, dokument
+        ramki); poza ramkami to tylko napis strony (np. znaczek „3D Secure” pod formularzem karty)."""
+        for el in elementy:
+            cel = mapa.get(el["element_index"]) or ("pasek", None, None)
+            w_ramce = el["role"] in ("internal frame", "document frame") or (
+                cel[0] not in ("pasek", "dialog") and cel[2] not in (None, okno.target_id))
+            if w_ramce and WZOR_3DS.search(str(el.get("label") or "")):
+                return True
+        return False
 
     # ------------------------------------------------------------------ paragon po działaniu
 
@@ -2076,13 +2194,16 @@ class Sterownik:
     # ------------------------------------------------------------------ opis elementu dla zasad
 
     def _ax_wezla(self, sesja: str, bid: int) -> tuple[dict | None, list[dict]]:
-        """Węzeł dostępności elementu (pierwszy nieignorowany od niego w górę) i jego przodkowie."""
+        """Węzeł dostępności elementu (pierwszy nieignorowany od niego w górę) i jego przodkowie. Etykieta, która
+        w drzewie jest (migawka pokazuje ją jako `label`, gdy jej pola tam nie ma), to sam element."""
         wezly = self.b.wyslij("Accessibility.getPartialAXTree", {"backendNodeId": bid, "fetchRelatives": True},
                               sesja).get("nodes") or []
         po_id = {n["nodeId"]: n for n in wezly}
         wezel = next((n for n in wezly if n.get("backendDOMNodeId") == bid), None)
-        while wezel is not None and (wezel.get("ignored") or str((wezel.get("role") or {}).get("value") or "").lower()
-                                     in POMIJANE):
+        etykieta = wezel is not None and not wezel.get("ignored") and str(
+            (wezel.get("role") or {}).get("value") or "").lower() == "labeltext"
+        while not etykieta and wezel is not None and (
+                wezel.get("ignored") or str((wezel.get("role") or {}).get("value") or "").lower() in POMIJANE):
             wezel = po_id.get(wezel.get("parentId"))
         przodkowie, p = [], po_id.get(wezel.get("parentId")) if wezel else None
         while p is not None and len(przodkowie) < 8:
@@ -2099,9 +2220,12 @@ class Sterownik:
             obiekt = self._obiekt(okno, sesja, bid, ramka)
             dom = self._js(sesja, obiekt, JS_OPIS) or {}
             rola_cdp = str(((wezel or {}).get("role") or {}).get("value") or dom.get("tag") or "")
+            nazwa = _napis(((wezel or {}).get("name") or {}).get("value"))
+            if not nazwa and rola_cdp.lower() == "labeltext":
+                nazwa = _napis(dom.get("tekst"))           # etykieta (w drzewie bez nazwy): jej tekst jak w migawce
             el: dict[str, Any] = {
                 "rola": rola_zasad(rola_cdp, str(dom.get("typ") or "")),
-                "nazwa": _napis(((wezel or {}).get("name") or {}).get("value")),
+                "nazwa": nazwa,
                 "atrybuty": {k: v for k, v in (("tag", dom.get("tag")), ("html-input-name", dom.get("nazwa")),
                                                ("text-input-type", dom.get("typ")),
                                                ("autocomplete", dom.get("autocomplete")),
@@ -2533,25 +2657,55 @@ class Sterownik:
                                                      "nakładka strony; zamknij je albo zrób get_window_state",
                              zasloniety_przez=opis)
 
+    def _poczatek_ramki(self, okno: Okno, sesja: str) -> tuple[float, float]:
+        """Lewy górny róg obszaru sesji (strona albo ramka z innego procesu) w układzie okna, w pikselach CSS: suma
+        rogów treści właścicieli (iframe), każdy w sesji swojego rodzica, aż do strony. Okno 3-D Secure banku w ramce
+        płatności z innej witryny ma właściciela w ramce płatności, a nie na stronie."""
+        dx = dy = 0.0
+        for _ in range(MAKS_RAMEK):
+            if sesja == okno.sesja:
+                return dx, dy
+            with self._lock:
+                wpis = self._sesje_ramek.get(sesja)
+            if wpis is None:
+                break
+            _, fid, rodzic = wpis
+            try:
+                wl = self.b.wyslij("DOM.getFrameOwner", {"frameId": fid}, rodzic, czas=5)
+                pud = self.b.wyslij("DOM.getBoxModel", {"backendNodeId": wl["backendNodeId"]}, rodzic,
+                                    czas=5)["model"]["content"]
+            except (cdp.BladCDP, KeyError):
+                break
+            dx, dy, sesja = dx + pud[0], dy + pud[1], rodzic
+        raise BladSterownika("cel", "nie da się ustalić położenia ramki elementu")
+
     def _punkt_elementu(self, okno: Okno, cel: tuple, wiecej: bool) -> tuple[tuple | None, bool, tuple | None]:
         """(punkt, widoczny, zasłona): pierwszy punkt widocznej części elementu (środek, z `wiecej` jeszcze cztery
         punkty w ćwiartkach), w którym kliknięcie dostanie ten element; zasłona = trafienie w pierwszym punkcie,
-        gdy żaden nie pasuje."""
+        gdy żaden nie pasuje. Pole wyboru bez widocznego obszaru (ukryte pod własnym kółkiem strony) bierze punkty
+        swojej widocznej etykiety (JS_ETYKIETA)."""
         sesja, bid, ramka = cel
         try:
             quady = self.b.wyslij("DOM.getContentQuads", {"backendNodeId": bid}, sesja).get("quads") or []
         except cdp.BladCDP:
             raise BladSterownika("stale", "element zniknął ze strony; zrób get_window_state") from None
-        dx = dy = 0.0
-        if sesja != okno.sesja:                        # ramka z innego procesu: przesunięcie jej właściciela
-            fid = next((f for f, s in okno.ramki.items() if s == sesja), None)
-            try:
-                wl = self.b.wyslij("DOM.getFrameOwner", {"frameId": fid}, okno.sesja, czas=5)
-                pud = self.b.wyslij("DOM.getBoxModel", {"backendNodeId": wl["backendNodeId"]}, okno.sesja,
-                                    czas=5)["model"]["content"]
-                dx, dy = pud[0], pud[1]
-            except (cdp.BladCDP, KeyError):
-                raise BladSterownika("cel", "nie da się ustalić położenia ramki elementu") from None
+        dx, dy = self._poczatek_ramki(okno, sesja)
+        wynik = self._punkt_w_quadach(okno, cel, quady, dx, dy, wiecej)
+        if wynik[1]:
+            return wynik
+        try:
+            etykieta = self._js(sesja, self._obiekt(okno, sesja, bid, ramka), JS_ETYKIETA, wartosc=False)
+            if not etykieta.get("objectId"):
+                return wynik
+            ebid = self.b.wyslij("DOM.describeNode", {"objectId": etykieta["objectId"]}, sesja)["node"]["backendNodeId"]
+            quady = self.b.wyslij("DOM.getContentQuads", {"backendNodeId": ebid}, sesja).get("quads") or []
+        except (cdp.BladCDP, BladSterownika, KeyError):
+            return wynik
+        return self._punkt_w_quadach(okno, cel, quady, dx, dy, wiecej)
+
+    def _punkt_w_quadach(self, okno: Okno, cel: tuple, quady: list, dx: float, dy: float,
+                         wiecej: bool) -> tuple[tuple | None, bool, tuple | None]:
+        """_punkt_elementu na prostokątach `quady` sesji celu przesuniętych o (dx, dy) do układu okna."""
         sz, wy = okno.rozmiar
         for q in quady:
             xs, ys = [q[i] + dx for i in (0, 2, 4, 6)], [q[i] + dy for i in (1, 3, 5, 7)]
@@ -2566,7 +2720,7 @@ class Sterownik:
             zaslona = None
             for i, (x, y) in enumerate(punkty):
                 trafienie = self._trafienie(okno, x, y)
-                if trafienie is not None and self._zawiera(okno, cel, trafienie):
+                if trafienie is not None and self._zawiera(okno, cel, trafienie, etykiety=True):
                     return (x, y), True, None
                 if i == 0:
                     zaslona = trafienie
@@ -2615,8 +2769,9 @@ class Sterownik:
                 pass
         return opis
 
-    def _zawiera(self, okno: Okno, cel: tuple, trafienie: tuple) -> bool:
-        """Czy trafiony węzeł to cel albo jego potomek (także w shadow DOM)."""
+    def _zawiera(self, okno: Okno, cel: tuple, trafienie: tuple, etykiety: bool = False) -> bool:
+        """Czy trafiony węzeł to cel albo jego potomek (także w shadow DOM); z `etykiety` także etykieta celu, gdy cel
+        to pole wyboru (JS_ZAWIERA_Z_ETYKIETA)."""
         sesja, bid, ramka = cel
         ts, tbid, tramka = trafienie
         if ts != sesja:
@@ -2627,7 +2782,7 @@ class Sterownik:
             return False                                 # inny dokument: nie potomek
         try:
             a, b = self._obiekt(okno, sesja, bid, ramka), self._obiekt(okno, sesja, tbid, tramka or ramka)
-            return bool(self._js(sesja, a, JS_ZAWIERA, {"objectId": b}))
+            return bool(self._js(sesja, a, JS_ZAWIERA_Z_ETYKIETA if etykiety else JS_ZAWIERA, {"objectId": b}))
         except (cdp.BladCDP, BladSterownika):
             return False
 
@@ -4212,7 +4367,7 @@ class Sterownik:
                         el["new"] = True
                 sc["observation"] = {"ok": True, "elements": elementy, **{k: osc[k] for k in (
                     "snapshot_id", "window_id", "title", "url", "element_count", "offscreen_count", "covered_count",
-                    "dialog", "file_chooser", "screenshot_error") if k in osc}}
+                    "dialog", "file_chooser", "screenshot_error", "warning") if k in osc}}
                 if baza is not None and nr == nr_paczki:
                     sc["observation"]["new_count"] = len(nowe)
                 tytul_obs = self._bez_hasla(str(osc.get("title") or ""))
@@ -4221,6 +4376,8 @@ class Sterownik:
                              f"{osc.get('snapshot_id')}" + (f"; nowe od stanu sprzed paczki (*): {len(nowe)}"
                                                            if "new_count" in sc["observation"] else ""))
                 linie += self._linie_migawki(tytul_obs, elementy, nowe)
+                if osc.get("warning"):
+                    linie.append(str(osc["warning"]))
                 obrazy = [c for c in w.get("content") or [] if isinstance(c, dict) and c.get("type") == "image"]
         return {"content": [{"type": "text", "text": "\n".join([naglowek, *linie])}, *obrazy],
                 "structuredContent": sc, "isError": zatrzymany is not None}

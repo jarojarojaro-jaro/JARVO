@@ -612,6 +612,8 @@ def _opis_migawki(sc: Dict[str, Any]) -> List[str]:
         naglowek.append("strona czeka na okno JavaScript (dialog): OK albo Anuluj")
     if sc.get("file_chooser"):
         naglowek.append("strona czeka na wybór pliku: robi go właściciel")
+    if sc.get("warning"):                             # rada sterownika przy stronie (okno 3-D Secure banku)
+        naglowek.append(str(sc["warning"]))
     return naglowek + _drzewo(elementy)
 
 
