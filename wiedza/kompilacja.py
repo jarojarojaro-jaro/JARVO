@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import importlib.util
 import json
 import os
@@ -1095,6 +1096,11 @@ def model_profilu(profil: str, max_tokens: int = 2000) -> Callable[[str, str], s
     hermes_src = os.environ.get("HERMES_SRC") or "/opt/hermes"
     if hermes_src not in sys.path and Path(hermes_src).is_dir():
         sys.path.insert(0, hermes_src)
+    # klucze dostawców z `key_env` (np. Numes: NUMES_API_KEY) są tylko w .env profilu, a proces dostaje środowisko bez
+    # sekretów (wiedza_cli._proces_z_modelem); 17.12 kompilacja na Numes padła na 401, Command Code bez kredytów
+    with contextlib.suppress(ImportError):
+        from hermes_cli.env_loader import load_hermes_dotenv
+        load_hermes_dotenv(hermes_home=Path(os.environ["HERMES_HOME"]) if os.environ.get("HERMES_HOME") else None)
     return model_hermes(max_tokens)
 
 
