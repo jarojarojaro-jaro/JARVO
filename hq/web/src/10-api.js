@@ -156,7 +156,7 @@ Object.assign(api, {
     usun: (id, { trwale = false, praca } = {}) => zadanie("DELETE", `/rozmowy/${kodujUrl(id)}${zapytanieUrl({ trwale: trwale ? 1 : 0, praca })}`),
     przywroc: (id) => zadanie("POST", `/rozmowy/${kodujUrl(id)}/przywroc`),
     przeczytane: (id, doAt) => zadanie("POST", `/rozmowy/${kodujUrl(id)}/przeczytane`, { do_at: doAt }),
-    // kliknięcie właściciela pod prośbą agenta [[zgoda-platnosc: …]]: {kwota, odbiorca} → {zgoda}
+    // Serwer zapisuje zgodę i zleca pracę dla wskazanej wiadomości agenta.
     zgodaPlatnosci: (id, prosba) => zadanie("POST", `/rozmowy/${kodujUrl(id)}/zgoda-platnosci`, prosba),
     os: (id, p) => zadanie("GET", `/rozmowy/${kodujUrl(id)}/os${zapytanieUrl(p)}`),   // {przed, po, limit}
     krok: (id, ref, p) => zadanie("GET", `/rozmowy/${kodujUrl(id)}/krok${zapytanieUrl({ ref, ...p })}`),   // {wiecej}

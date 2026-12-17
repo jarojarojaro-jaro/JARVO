@@ -82,7 +82,7 @@ def test_brak_okien_floty_nie_ukrywa_osobnego_konta_omp(monkeypatch):
     l = limity.Limity(flota=lambda: [flota], opcjonalne=())
     monkeypatch.setattr(l, "_omp", lambda: [omp, flota])
     wynik = l.pobierz()
-    assert wynik["konta"] == [flota, {**omp, "nazwa": "Command Code (omp)"}]
+    assert wynik["konta"] == [{**flota, "nazwa": "Command Code (Hermes)"}, {**omp, "nazwa": "Command Code (omp)"}]
     assert wynik["dostawcy"] == []  # pasek Jarva nie może dostać limitu innego konta
 
 

@@ -165,6 +165,7 @@ class ZgodaBody(_Model):
 
 
 class ZgodaPlatnosciBody(_Model):
+    pozycja: str = Field(..., min_length=1, max_length=512)
     kwota: str = Field(..., min_length=1, max_length=120)   # jak PROSBA_PLATNOSCI w komputer/zgoda_karty.py
     odbiorca: str = Field(..., min_length=4, max_length=253)
 
@@ -1016,7 +1017,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         płatność (komputer/zgoda_karty.py). Zgodę dostaje tylko prośba, która naprawdę stoi w wiadomości agenta
         w tej rozmowie; jedna prośba to najwyżej jedna zgoda."""
         sil = s()
-        await watek_lub_404(sil, wid)
+        w = await watek_lub_404(sil, wid, kosz=False)
         body = await czytaj_cialo(request, ZgodaPlatnosciBody)
         zk = zgoda_karty()
         chce = {"kwota": " ".join(body.kwota.split()), "odbiorca": body.odbiorca.strip().lower()}
@@ -1026,19 +1027,48 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                                       etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik,
                                       omp_os=lambda r: omp_os(sil, r))
             poz = next((x for x in reversed(os_["pozycje"]) if x.get("rodzaj") == "agent"
-                        and zk.prosba_platnosci(x.get("tekst")) == chce), None)
-            if poz is None:
+                        and x.get("id") == body.pozycja), None)
+            if poz is None or zk.prosba_platnosci(poz.get("tekst")) != chce:
                 return None
-            zrodlo = f"{wid}:{poz.get('id')}"
-            byla = zk.zgoda_ze_zrodla(sil.home, zrodlo)
-            return byla or zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=zrodlo)
+            try:
+                return zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=f"{wid}:{body.pozycja}")
+            except (OSError, ValueError) as e:
+                raise BladTrasy(409, "zapis_zgody", "Nie można potwierdzić zapisu zgody. Nie ponawiaj płatności.",
+                                "Cannot confirm approval storage. Do not retry the payment.") from e
 
         zgoda = await asyncio.to_thread(zapisz)
         if zgoda is None:
             raise BladTrasy(404, "brak_prosby", "W tej rozmowie nie ma takiej prośby agenta o zgodę na płatność.",
                             "There is no such payment request from the agent in this conversation.")
-        log(f"jarvo-hq: zgoda na płatność {zgoda['id']} ({zgoda['odbiorca']})")
-        return {"zgoda": {k: zgoda.get(k) for k in ("id", "kwota", "odbiorca", "wazna_do", "uzyta_at")}}
+        # Zerwanie połączenia po zapisie zgody: ponowienie trafia do tego samego wpisu i przebiegu.
+        async def przekaz():
+            sprawdz_watek(sil.db.watek(wid), kosz=False)
+            wynik = powtorka(sil, wid, zgoda["id"])
+            if wynik and wynik["przebiegi"]:
+                return wynik
+            if not zgoda.get("zlecenie") or zgoda["uzyta_at"] is not None or zgoda["wazna_do"] <= time.time():
+                raise BladTrasy(409, "zgoda_nieaktywna", "Zgoda użyta lub wygasła. Sprawdź wynik zakupu.",
+                                "Approval used or expired. Check the purchase status.")
+            msg = WyslijBody(klucz=zgoda["id"], tekst=f"Zgoda na płatność kliknięta w panelu: "
+                             f"{zgoda['kwota']}, {zgoda['odbiorca']}.")
+            adresat = adresat_rozmowcy(sil, w)
+            prz = przygotuj_wysylke(msg, w.get("koordynator") or "jarvo", adresat, czat=bool(w.get("czat")))
+            if wynik is None:
+                return await _wyslij_na_silniku(sil, wid, msg, prz)
+            # Awaria po INSERT wpisu i przed INSERT przebiegu. Odtwarzamy tylko brakujące zlecenie.
+            wpis = wynik["wpis"]
+            if wpis["tekst"] == msg.tekst and wpis["adresaci"] == prz["adresaci"] and len(prz["adresaci"]) == 1:
+                p = sil.rejestr.zlec(watek_id=wid, wpis_id=wpis["id"], agent=prz["adresaci"][0],
+                                      prosba=msg.tekst, czat=bool(prz["czat"]))
+                wynik["przebiegi"] = [p]
+            return wynik
+
+        wynik = await sil.wykonaj(jednorazowo(("wpis", wid, zgoda["id"]), przekaz))
+        if not wynik["przebiegi"]:
+            raise BladTrasy(409, "brak_pracy", "Zgoda zapisana, ale nie ma zadania. Sprawdź rozmowę przed zakupem.",
+                            "Approval saved but no run was created. Check the conversation before purchasing.")
+        return {"zgoda": {k: zgoda.get(k) for k in ("id", "kwota", "odbiorca", "wazna_do", "uzyta_at")},
+                "wpis": wynik["wpis"]["id"], "przebiegi": [p["id"] for p in wynik["przebiegi"]]}
 
     @trasa("GET", "/rozmowy/{wid}/krok")
     @obsluga

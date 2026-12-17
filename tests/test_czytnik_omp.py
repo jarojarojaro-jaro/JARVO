@@ -258,6 +258,47 @@ def test_pozycje_tury_bez_wiadomosci_z_panelu_naleza_do_jej_przebiegu(tmp_path):
     assert [x["przebiegi"][0] for x in trwa] == ["p_stara", "p_tura", "p_tura", "p_tura", "p_tura"]
 
 
+def test_pozycje_po_dopisku_z_panelu_naleza_tez_do_tury(tmp_path):
+    """17.12: panel po przeładowaniu nie ma w sklepie przebiegów dopisków (skończone, `wlaczony`), a pozycje po dopisku
+    niosły tylko jego przebieg, więc dalsza praca trwającej tury Operatora stała na osi i drugi raz w odcinkach jej
+    żywego dymka. Pozycje po dopisku z panelu (wpis z `dane.dopisane_do`) niosą też przebieg tury, do której go
+    dopisano, jak w turze bez wiadomości z panelu."""
+    sc = load_script("hq/plugin/scalanie.py", "jarvo_test_czytnik_omp_scalanie_dopisane")
+
+    def o(i, rodzic, rola, tresc, sek):
+        return {"type": "message", "id": i, "parentId": rodzic, "timestamp": f"2026-12-17T20:41:{sek:02d}.000Z",
+                "message": {"role": rola, "content": tresc}}
+    p = tmp_path / "2026_s4.jsonl"
+    zapisz(p, [
+        {"type": "session", "version": 3, "id": "s4", "timestamp": "t", "cwd": "/tmp"},
+        o("u1", None, "user", [{"type": "text", "text": "Wstęp.\n\n[Panel · op · 21:41 · #p_tura · wiadomość 1/1]\nsprawdź"}], 1),
+        o("a1", "u1", "assistant", [{"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}], 5),
+        o("u2", "a1", "user", [{"type": "text", "text": f"{cz.WSTEP_DOPISKU}\n\n"
+                                                        "[Panel · op · 21:42 · #p_dopisek · wiadomość 1/1]\nco z kontem?"}], 10),
+        o("a2", "u2", "assistant", [{"type": "text", "text": "Konto ma plan."},
+                                    {"type": "toolCall", "id": "c2", "name": "bash", "arguments": {"command": "ls"}}], 15),
+    ])
+    t = sc._czas("2026-12-17T20:41:00.000Z")
+    wpisy_ = [{"id": "e1", "rodzaj": "wlasciciel", "utworzony_at": t + 1, "tekst": "sprawdź", "dane": {}},
+              {"id": "e2", "rodzaj": "wlasciciel", "utworzony_at": t + 10, "tekst": "co z kontem?",
+               "dane": {"dopisane_do": "p_tura"}}]
+    przebiegi_ = [{"id": "p_tura", "wpis_id": "e1", "stan": "pracuje", "utworzony_at": t + 1},
+                  {"id": "p_dopisek", "wpis_id": "e2", "stan": "wlaczony", "utworzony_at": t + 10}]
+
+    class Db:
+        watek = staticmethod(lambda wid: {"zaplecze": "omp"})
+        wpisy = staticmethod(lambda wid, limit=0: wpisy_)
+        przebiegi_watku = staticmethod(lambda wid: [dict(x) for x in przebiegi_])
+        rozmowca_watku = staticmethod(lambda wid: {"klucz": "s:op"})
+
+    poz = sc.os_watku(Db(), None, "w", omp_os=lambda r: cz.os_sesji(p))["pozycje"]
+    assert [(x["id"], x["przebieg_id"], x.get("przebiegi"), bool(x.get("oddane"))) for x in poz] == [
+        ("e1", None, None, False), ("o:s:op:a1", "p_tura", ["p_tura"], False),
+        ("e2", None, None, False),
+        ("o:s:op:a2", "p_dopisek", ["p_tura", "p_dopisek"], True),       # odpowiedź na dopisek: wiadomość z turą
+        ("o:s:op:a2:k", "p_dopisek", ["p_tura", "p_dopisek"], False)]
+
+
 def test_tresc_linkow_nie_w_dymku_wlasciciela():
     """20.11: panel pokazywał w dymku właściciela całą treść pobraną spod linku (i błąd pobierania), choć wysłał
     tylko link z dopiskiem. Dopisek skrzynki to kontekst dla modelu; załączniki po nim zostają."""

@@ -671,6 +671,9 @@ class Limity:
                 if d.get("okna"):
                     dostawcy.append(d)
             elif d["id"] in bez_okien and d.get("okna"):
+                for i, konto in enumerate(flota):
+                    if konto["id"] == d["id"]:
+                        konta[i] = {**konto, "nazwa": f'{konto["nazwa"]} (Hermes)'}
                 konta.append({**d, "nazwa": f'{d["nazwa"]} (omp)'})
         return dostawcy, konta
 

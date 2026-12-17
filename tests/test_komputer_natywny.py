@@ -352,7 +352,14 @@ def test_platnosc_tylko_po_kliknieciu_wlasciciela(usluga):
                 k.zamknij()
             assert w.get("isError") and w["structuredContent"]["consent_category"] == "platnosc", (karta, w)
             assert "[[zgoda-platnosc:" in json.dumps(w, ensure_ascii=False)             # rada: poproś o kliknięcie
-        zgoda = zgoda_karty.zapisz_zgode_platnosci(dane, "129 zł", "sklep.example", zrodlo="w_1:m_1")
+        zgoda_karty.zapisz_zgode_platnosci(dane, "129 zł", "sklep.example", zrodlo="w_1:obca")
+        k = Klient(usluga.root, karta="t_linia")
+        try:
+            assert _zaplac(k)["isError"]
+        finally:
+            k.zamknij()
+        zgoda = zgoda_karty.zapisz_zgode_platnosci(dane, "129 zł", "jarvo.test", zrodlo="w_1:m_1")
+        zgoda_karty.zapisz_zgode_platnosci(dane, "129 zł", "drugi.example", zrodlo="w_1:druga")
         k = Klient(usluga.root, karta="t_linia")
         try:
             w = _zaplac(k)
@@ -361,7 +368,8 @@ def test_platnosc_tylko_po_kliknieciu_wlasciciela(usluga):
         assert not w.get("isError"), w
         wpisy = [x for x in usluga.wejscie.dziennik.ostatnie if x.get("narzedzie") == "click"]
         assert any(x.get("zgoda") == "platnosc" for x in wpisy)
-        zapis = json.loads(plik.read_text(encoding="utf-8"))["zgody"][0]
+        zapis = zgoda_karty.zgoda_ze_zrodla(dane, "w_1:m_1")
+        assert zgoda_karty.zgoda_ze_zrodla(dane, "w_1:druga")["uzyta_at"] is None
         assert zapis["id"] == zgoda["id"] and zapis["uzyta_at"] and zapis["uzyta_przez"] == "t_linia"
         assert zapis["wazna_do"] <= zapis["uzyta_at"] + zgoda_karty.DOKONCZENIE_PLATNOSCI_S
     finally:
@@ -373,7 +381,7 @@ def test_karta_tylko_jako_pierwsza_wiadomosc(usluga):
     zapisuje się na sesję, nie na podane później zadanie."""
     dane = usluga.root / "dane"
     plik = dane / "jarvo" / "state" / "zgody-platnosci.json"
-    zgoda_karty.zapisz_zgode_platnosci(dane, "129 zł", "sklep.example", zrodlo="w_1:m_2")
+    zgoda_karty.zapisz_zgode_platnosci(dane, "129 zł", "jarvo.test", zrodlo="w_1:m_2")
     k = Klient(usluga.root)
     try:
         k.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t"}})

@@ -133,11 +133,10 @@ function PasekNaZywo({ przebiegi, watek }) {
   // sama prośba o zgodę: karta w wątku mówi wszystko, pasek by ją powtarzał (Esc Esc dalej zatrzymuje)
   if (!przebiegi.length || przebiegi.every((x) => x.stan === "czeka_na_zgode")) return null;
   const gen = !postepCzytania && zywy ? Os.postepGenerowania({ ...zywy, kroki: zywy.wykonuje ? [{ czas_ms: null }] : [] }, teraz) : null;
-  const trwa = !!(krok && krok.czas_ms == null), det = krok ? Os.szczegolKroku(krok, true) : "";
-  const krokEl = krok && html`<b>${czasownik(krok)}</b>${det}`;
+  const trwa = !!(krok && krok.czas_ms == null);
+  const krokEl = krok && html`<b>${czasownik(krok)}</b>`;
   const tekstPaska = trwa ? (krok.generuje && gen ? html`${krokEl} · ${gen}` : krokEl) : (postepCzytania || gen || krokEl || stanPracy(p));
-  const tytulPaska = trwa ? `${czasownik(krok)}${det}${krok.generuje && gen ? ` · ${gen}` : ""}`
-    : (postepCzytania || gen || (krok && krok.detail ? `${czasownik(krok)} ${krok.detail}` : undefined));
+  const tytulPaska = trwa ? czasownik(krok) : postepCzytania || gen || undefined;
   const od = p.przyjety_at || p.utworzony_at;
   const zatrzymuje = stop || przebiegi.every((x) => x.stan === "zatrzymywanie");
   const zatrzymaj = async () => { setStop(true); try { await akcje.zatrzymaj(watek); } finally { setStop(false); } };

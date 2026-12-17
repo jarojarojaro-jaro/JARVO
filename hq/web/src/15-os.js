@@ -295,7 +295,9 @@ const Os = (() => {
   // ------------------------------------------------------------------------------------------- widok osi
   // Pozycje do pokazania: w trybie Prosty kolejne grupy kroków jednego agenta sklejone w jedną, a kroki tuż przed
   // odpowiedzią tego agenta (ten sam przebieg) dołączone do niej (`kroki` pozycji agenta); pozycje trwającej
-  // tury (w_toku) przebiegu z dymkiem schowane, bo pokazuje je żywy dymek ({rodzaj: "zywy", przebieg}). Trwająca praca
+  // tury (w_toku) przebiegu z dymkiem schowane, bo pokazuje je żywy dymek ({rodzaj: "zywy", przebieg}). Wiadomość
+  // oddana w trakcie tury (`oddane`) dzieli ją po kolei: pozycje tury do ostatniej takiej wiadomości stoją na osi (kroki
+  // sprzed niej nad nią, jak po końcu tury), a dymek pod nią pokazuje tylko dalszą pracę. Trwająca praca
   // to jeden dymek na agenta, zawsze na samym dole wątku (28.11 właściciel: „jeden wskaźnik pisania, zawsze na dole”);
   // przebieg, który bez treści czeka (kolejka, skrzynka sesji za trwającą turą, cudza tura), nie ma własnego dymka,
   // tylko linię „W kolejce” pod swoją wiadomością (`czekaWiadomosc`, 32-wiadomosc.js), a gdy agent nie ma innej pracy,
@@ -332,9 +334,20 @@ const Os = (() => {
         && !maOdpowiedz(p))));
     const ukryte = new Set(zywe.map((p) => p.id));
     // trwająca tura z dymkiem: jej pozycje pokazuje dymek. Hermes znaczy je `w_toku`, oś sesji omp nie (plik sesji nie
-    // wie o przebiegu), więc tura omp w toku stała dwa razy: dymek „Kernel 17:21” i ta sama odpowiedź na osi (20.11)
+    // wie o przebiegu), więc tura omp w toku stała dwa razy: dymek „Kernel 17:21” i ta sama odpowiedź na osi (20.11).
+    // Pozycje do ostatniej wiadomości oddanej w trakcie tury (`oddanie`) zostają na osi: 17.12 właściciel (zrzut 21:49)
+    // widział wiadomość z 21:44 nad blokiem „21:41 Operator, 20 kroków”, a pod nią dalej pisał się tekst
     const trwajace = zywe.filter((p) => !KONCOWE.has(p.stan));
-    const wDymku = (x) => (x.w_toku && ukryte.has(x.przebieg_id)) || trwajace.some((p) => jego(x, p));
+    const oddanie = new Map();             // przebieg → [indeks w `pozycje`, pozycja] ostatniej wiadomości oddanej
+    pozycje.forEach((x, i) => {
+      if (x.rodzaj === "agent" && x.oddane) for (const p of trwajace) if (jego(x, p)) oddanie.set(p.id, [i, x]);
+    });
+    const wDymku = (x, i) => {
+      const tura = trwajace.find((p) => jego(x, p));
+      if (!tura) return x.w_toku && ukryte.has(x.przebieg_id);
+      const koniec = oddanie.get(tura.id);
+      return !koniec || i > koniec[0];
+    };
     const stop = new Map(lista.filter((p) => p.stan === "zatrzymane" && !ponowione.has(p.id) && !ukryte.has(p.id)).map((p) => [p.id, p]));
     // budzenia kart z tego wątku: stan pokazuje karta pracy, więc pośrednie (oddana do oceny, ponowienia) znikają,
     // a ostatnie „completed” każdej karty to wiadomość „<agent> · skończone” (rodzaj `koniec`)
@@ -354,13 +367,14 @@ const Os = (() => {
       }
     }
     const out = [];
-    for (const x of pozycje) {
+    for (let i = 0; i < pozycje.length; i++) {
+      const x = pozycje[i];
       if (x.rodzaj === "kompresja" && kompresjeKomend.some(([od, doo]) => (x.ts || 0) >= od && (x.ts || 0) <= doo)) continue;
       // karta pracy z trwającej tury stoi od razu pod żywym dymkiem; reszta tury jest w dymku. Wiadomość oddana
       // w trakcie pracy (`oddane`: `jarvo oddaj`, odpowiedź na dopisek, odpowiedź kończąca turę sesji, która pracuje
       // dalej) stoi na osi od razu, ze swoją godziną (9.12: sesja „pracowała sama” od 16:56 i odpowiedzi z 17:12 nie
-      // było widać)
-      if (wDymku(x) && !(x.rodzaj === "agent" && x.oddane) && !(x.rodzaj === "przekazanie" && x.karta && x.karta.task_id)) continue;
+      // było widać), a z nią kroki i komentarze tury sprzed niej (`wDymku`)
+      if (wDymku(x, i) && !(x.rodzaj === "agent" && x.oddane) && !(x.rodzaj === "przekazanie" && x.karta && x.karta.task_id)) continue;
       if (x.rodzaj === "budzenie" && x.budzenie && karty.has(x.budzenie.task_id)) {
         if (ostatniKoniec.get(x.budzenie.task_id) === x.id) out.push({ ...x, rodzaj: "koniec" });
         continue;
@@ -403,7 +417,8 @@ const Os = (() => {
     }
     for (const o of oczekujaceWidoczne(pozycje, oczekujace)) out.push({ rodzaj: "wlasciciel", id: `o:${o.klucz}`, ts: o.ts, tekst: o.tekst, oczekuje: o });
     // dopiski do trwającej tury tną jej dymek (`ciecia`): odcinek j stoi pod swoją kotwicą (wpis tury, potem kolejne
-    // dopiski), jak na osi po końcu tury; żywy jest tylko ostatni
+    // dopiski), jak na osi po końcu tury; żywy jest tylko ostatni. Po wiadomości oddanej w trakcie tury pierwszą
+    // kotwicą jest ona: wcześniejsze odcinki stoją już na osi jako pozycje tury
     const wybrane = new Map();             // agent → przebieg z dymkiem trwającej pracy
     const ranga = (p) => (!czeka(p) ? 0 : p.stan === "kolejka" ? 2 : 1);
     for (const p of zywe) {
@@ -437,26 +452,39 @@ const Os = (() => {
       else wstaw(kotwica, z, p.zakonczony_at || Infinity);
     };
     for (const p of pokazane) {
-      const ciecia = (p.ciecia || []).filter((c) => out.some((x) => x.id === c.wpis));
-      if (ciecia.length) {
-        const kotwice = [p.wpis_id, ...ciecia.map((c) => c.wpis)];
-        const tekst = p.tekst || "", kroki = p.kroki || [];
-        kotwice.forEach((kotwica, j) => {
-          const od = j ? ciecia[j - 1] : null, d = ciecia[j] || null, ostatni = j === ciecia.length;
-          const pocz = od ? Math.min(od.tekst, tekst.length) : 0;
-          // ostatni odcinek trwającej tury: dymek bierze tekst i kroki od `od` / `odTs` z przebiegu w sklepie (żywe)
-          const odcinek = {
-            tekst: tekst.slice(pocz, d ? Math.min(d.tekst, tekst.length) : tekst.length), od: pocz, odTs: od ? od.ts : null,
-            kroki: kroki.filter((k) => (!od || (k.ts || 0) >= od.ts) && (!d || (k.ts || 0) < d.ts)),
-            ostatni,
-          };
-          const z = { rodzaj: "zywy", id: `z:${p.id}:${j}`, przebieg: p, odcinek };
-          if (ostatni) dymek(p, z, kotwica);
-          else if (odcinek.tekst.trim() || odcinek.kroki.length) (kotwica ? wstaw(kotwica, z) : przedWpisem(d.wpis, z));
-        });
+      const tekst = p.tekst || "", kroki = p.kroki || [], o = oddanie.get(p.id);
+      const gdzie = (id) => out.findIndex((x) => x.id === id);
+      let ciecia = (p.ciecia || []).filter((c) => out.some((x) => x.id === c.wpis));
+      // początki odcinków (`od` null = start tury) i ich kotwice
+      let starty = [null, ...ciecia], kotwice = [p.wpis_id, ...ciecia.map((c) => c.wpis)];
+      const iO = o ? gdzie(o[1].id) : -1;
+      if (iO >= 0) {
+        const przed = ciecia.filter((c) => gdzie(c.wpis) < iO);
+        ciecia = ciecia.filter((c) => gdzie(c.wpis) > iO);
+        const pocz = przed.length ? Math.min(przed[przed.length - 1].tekst, tekst.length) : 0;
+        // tekst za wiadomością: nad dalszym dopiskiem z granic szkieletu (sprzed ostatniego cięcia), w ostatnim
+        // odcinku liczy go dymek z granic przebiegu w sklepie (`oddane`, od `pocz`)
+        const od = ciecia.length ? zaOddaniem(p.granice, o[1].ts, pocz, Math.min(ciecia[0].tekst, tekst.length)) : pocz;
+        starty = [{ tekst: od, ts: o[1].ts, oddane: true }, ...ciecia];
+        kotwice = [o[1].id, ...ciecia.map((c) => c.wpis)];
+      }
+      if (!starty[0] && kotwice.length === 1) {
+        dymek(p, { rodzaj: "zywy", id: `z:${p.id}`, przebieg: p }, p.wpis_id);
         continue;
       }
-      dymek(p, { rodzaj: "zywy", id: `z:${p.id}`, przebieg: p }, p.wpis_id);
+      kotwice.forEach((kotwica, j) => {
+        const od = starty[j], d = starty[j + 1] || null, ostatni = j === kotwice.length - 1;
+        const pocz = od ? Math.min(od.tekst, tekst.length) : 0;
+        // ostatni odcinek trwającej tury: dymek bierze tekst i kroki od `od` / `odTs` z przebiegu w sklepie (żywe)
+        const odcinek = {
+          tekst: tekst.slice(pocz, d ? Math.min(d.tekst, tekst.length) : tekst.length), od: pocz, odTs: od ? od.ts : null,
+          kroki: kroki.filter((k) => (!od || (k.ts || 0) >= od.ts) && (!d || (k.ts || 0) < d.ts)),
+          ostatni, ...(od && od.oddane ? { oddane: true } : {}),
+        };
+        const z = { rodzaj: "zywy", id: kotwice.length > 1 ? `z:${p.id}:${j}` : `z:${p.id}`, przebieg: p, odcinek };
+        if (ostatni) dymek(p, z, kotwica);
+        else if (odcinek.tekst.trim() || odcinek.kroki.length) (kotwica ? wstaw(kotwica, z) : przedWpisem(d.wpis, z));
+      });
     }
     // trwająca praca na samym dole (po kolei od startu), nad kartami pracy swojej tury (karta stoi od razu pod dymkiem)
     naDole.sort((a, b) => start(a.przebieg) - start(b.przebieg));
@@ -471,7 +499,8 @@ const Os = (() => {
   // Szkielet przebiegu dla Os.widok w wątku (31-watek.js): bez tekstu i kroków, które zmienia każda delta, więc oś
   // (Os.widok, Os.stabilny, Watek) nie liczy się na nowo przy każdym tokenie; żywy dymek czyta przebieg ze sklepu po id
   // (32-wiadomosc.js). Widok potrzebuje z tekstu i kroków tylko: czy są (znacznik), tekstu skończonego przebiegu (ta
-  // sama tura omp partią) i części sprzed ostatniego cięcia dopiskiem (odcinki nad dopiskami, już się nie zmieniają).
+  // sama tura omp partią) i części sprzed ostatniego cięcia dopiskiem, z granicami tekstu (odcinki nad dopiskami, także
+  // zaczęte wiadomością oddaną w trakcie tury; już się nie zmieniają).
   const ZNAK_KROKU = Object.freeze({ ts: Infinity, znacznik: true });
   const ZMIENNE = new Set(["tekst", "kroki", "granice", "komentarze", "podagenci", "postep", "ostatnie_zdarzenie_at", "_kursor"]);
   function szkielet(p) {
@@ -484,6 +513,7 @@ const Os = (() => {
     for (const k of Object.keys(p)) if (!ZMIENNE.has(k)) out[k] = p[k];
     out.tekst = tekst.slice(0, t0) + (tekst.length > t0 ? "…" : "");
     out.kroki = st.length < kroki.length ? st.concat([ZNAK_KROKU]) : st;
+    if (c.length) out.granice = (p.granice || []).filter((g) => g[1] < ts0);
     return out;
   }
   const rowneTablice = (a, b) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
@@ -527,6 +557,14 @@ const Os = (() => {
     let g = 0;
     for (const x of granice || []) if (x[0] - od > 0 && x[0] - od <= dl && x[0] - od > g) g = x[0] - od;
     return g;
+  }
+  // początek dalszej pracy w tekście przebiegu (nie wcześniej niż `od`) po wiadomości oddanej w trakcie tury, która na
+  // osi ma czas `ts`: granica startu narzędzia tuż za jej tekstem (skrzynka omp pisze tekst wiadomości, a jej narzędzie
+  // rusza kilka ms po czasie wpisu w pliku sesji). Bez takiej granicy (start narzędzia jeszcze nie doszedł) `dl`, czyli
+  // koniec tekstu: wiadomość stoi już na osi, więc dymek pod nią nie pisze jej drugi raz
+  function zaOddaniem(granice, ts, od, dl) {
+    for (const g of granice || []) if (g[0] >= od && g[1] >= ts) return Math.min(g[0], dl);
+    return dl;
   }
   // Dymek trwającej tury jak wiadomość na osi po jej końcu (28.11 „po chwili przeskok”): tekst sprzed kolejnych narzędzi
   // (granice z serwera: [indeks w tekście przebiegu, ts narzędzia]) to komentarze w krokach, w treści zostaje tylko tekst
@@ -747,11 +785,11 @@ const Os = (() => {
     return [T("krok.deleg_tlo", { n: ile }), ...cele.map((c, i) => `${i + 1}. ${c.length > 240 ? `${c.slice(0, 239)}…` : c}`)].join("\n");
   }
   const GEN_PLIK = new Set(["write_file", "read_file", "patch"]);
-  function szczegolKroku(k, wielo = false) {
+  function szczegolKroku(k) {
     if (!k) return "";
     if (k.detail) return ` ${k.detail}`;
     if (k.generuje) return GEN_PLIK.has(k.narzedzie) ? ` ${T("krok.gen_plik")}` : k.narzedzie === "browser_navigate" ? ` ${T("krok.gen_strona")}` : "…";
-    return wielo ? "…" : "";
+    return "";
   }
   function tekstTokenow(g) {
     const ile = formatLiczbe(g.tokeny), n = Number(g.tps) || 0;
@@ -786,7 +824,7 @@ const Os = (() => {
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie,
-    podzialDymka, ostatniaGranica, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
+    podzialDymka, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };
 })();
 

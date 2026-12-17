@@ -1344,15 +1344,12 @@ innych kanałów etap 6.
   nie ma pustego dymka agenta, tylko linię „Czeka w kolejce” (powód i przyciski kolejki) pod sobą (28.11: przy Kernelu
   w pracy każda dosłana wiadomość miała pusty dymek „Kernel ▪▪▪”). Stan, czas
   i **Zatrzymaj** pokazuje raz pasek nad kompozytorem; pod dymkiem zostaje tylko to, czego pasek nie mówi („trwa
-  dłużej niż zwykle”, „Zatrzymane · Ponów”). Kroki: w trakcie tury lista otwarta jak w terminalu omp, ale rozwinięty
-  jest tylko bieżący krok (myśl, która właśnie się pisze, albo narzędzie z wyjściem na żywo); każdy skończony krok to
-  jedna linia (godzina, narzędzie albo „myślę”, skrót) rozwijana stuknięciem, a widać ostatnie 6 linii, reszta pod
-  „Pokaż wcześniejsze” (28.11 właściciel: „po każdym kroku ma się zwijać”). Po turze w trybie Prosty jedna linia
-  „12 kroków · 2:05” do rozwinięcia, bez licznika błędów narzędzi (błędny krok widać na rozwiniętej liście),
-  w Szczegółach lista z podglądem wyników i liczba błędów (`ustawienia.szczegoly`). Każdy krok z adresem rozwija
-  się osobno jak w terminalu: myśl, polecenie i argumenty, diff, wynik z **Pokaż więcej** (`GET /rozmowy/<id>/krok`);
-  kroki żywego dymka rozwijają się, gdy tura stanie na osi (strumień bramy i plik tury omp nie niosą wpisu
-  z wywołaniem; do tego czasu krok pokazuje nazwę i intencję, myśl i komentarz swój tekst). Błąd tury
+  dłużej niż zwykle”, „Zatrzymane · Ponów”). Wiadomość w trakcie pracy stoi pod wcześniejszymi krokami,
+  a dalsza praca pod wiadomością. Widać ostatnie 6 linii, reszta pod „Pokaż wcześniejsze”.
+  W obu trybach narzędzie pokazuje nazwę, a polecenie, kod i wynik dopiero po rozwinięciu.
+  Widoczny na bieżąco opis myślenia po zakończeniu zwija się w jeden wiersz.
+  Po turze w trybie Prosty lista jest zwinięta, w Szczegółach otwarta z liczbą błędów.
+  Pełne dane zapisanego kroku pobiera `GET /rozmowy/<id>/krok`. Błąd tury
   jednym zdaniem po polsku z wielkiej litery (`blad.komunikat` z przebiegu: znana przyczyna, np. „Model przestał
   odpowiadać”, inaczej „Praca się nie udała”), surowy komunikat zwinięty pod **Szczegóły** (`blad.szczegoly`),
   przyciski **Ponów** (`POST /przebiegi/<id>/ponow`) i, gdy to wina klucza albo modelu, Klucze/Modele. Karta błędu

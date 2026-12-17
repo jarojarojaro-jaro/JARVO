@@ -84,6 +84,41 @@ def test_zgoda_na_platnosc_tylko_z_klikniecia_wlasciciela(tmp_path, monkeypatch)
     assert zgoda_karty.zgoda_platnosci_z_otoczenia()["odbiorca"] == "home.pl"
 
 
+def test_rownolegle_zgody_i_jedno_uzycie(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def zapisz(i):
+        return zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 zł", f"sklep{i}.example", zrodlo=f"w:m{i}")
+
+    with ThreadPoolExecutor(2) as pula:
+        a, b, c = pula.map(zapisz, (1, 2, 1))
+        assert a == c and a["id"] != b["id"]
+        assert zgoda_karty.zgoda_platnosci(tmp_path, "checkout.stripe.com") is None
+        assert zgoda_karty.zgoda_platnosci(tmp_path, "sklep2.example") == b
+        assert sorted(pula.map(lambda _: zgoda_karty.zuzyj_zgode_platnosci(tmp_path, a["id"]), range(2))) == [False, True]
+    assert not zgoda_karty.zuzyj_zgode_platnosci(tmp_path, b["id"], teraz=b["wazna_do"])
+    assert zapisz(2)["wazna_do"] == b["wazna_do"]
+
+
+def test_uszkodzona_historia_nie_daje_zgody_i_nie_znika(tmp_path):
+    plik = tmp_path / zgoda_karty.PLIK_PLATNOSCI
+    plik.parent.mkdir(parents=True)
+    plik.write_text('{"zgody": [', encoding="utf-8")
+    assert zgoda_karty.zgoda_platnosci(tmp_path) is None
+    with pytest.raises(ValueError):
+        zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 zł", "a.pl", zrodlo="w:m")
+    assert plik.read_text(encoding="utf-8") == '{"zgody": ['
+
+
+@pytest.mark.parametrize("kwota,cel,odmowa", [
+    ("5,33 zł", "Zapłać 5.30 PLN", False), ("5,33 zł", "Zapłać 5,34 zł", True),
+    ("14,76 USD", "Pay $14.76", False), ("14,76 USD", "Pay €14.76", True),
+    ("0,00 USD dziś (kredyt $250)", "Pay $1", True),
+])
+def test_kwota_na_przycisku(kwota, cel, odmowa):
+    assert zgoda_karty.przekracza_zgode(kwota, cel) is odmowa
+
+
 def _baza(sciezka, karty: dict) -> None:
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(sciezka)

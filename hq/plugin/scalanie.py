@@ -507,7 +507,8 @@ def _czas(v: Any) -> float:
 
 
 def pozycje_omp(r: Mapping, os_: Mapping, utajnij: Callable[[str], str] | None = None,
-                tury: Iterable[tuple[float, float | None, str]] = ()) -> list[dict]:
+                tury: Iterable[tuple[float, float | None, str]] = (),
+                dopisane: Mapping[str, str] | None = None) -> list[dict]:
     """Oś sesji omp (czytnik_omp.os_sesji) jako pozycje osi: wiadomości spoza panelu = dymek właściciela ze źródłem
     (📱 telegram, ⌨ terminal; z panelu pokazuje je wpis), asystent = `agent`, narzędzia = `kroki` z nazwą, intencją
     i adresem `ref` (argumenty i wyniki dopiero na żądanie, czytnik_omp.szczegoly), kompresja = `kompresja`.
@@ -516,7 +517,11 @@ def pozycje_omp(r: Mapping, os_: Mapping, utajnij: Callable[[str], str] | None =
     przebiegu znika, gdy oś ma już odpowiedź z pliku sesji (bez dubla). `tury`: tury bez wiadomości z panelu
     (`przebiegi.Rejestr.tura_omp`) jako (start, koniec albo None, id przebiegu); plik sesji nie zaczyna ich wpisem
     użytkownika z kluczem, więc pozycje z czasu takiej tury należą do jej przebiegu (żywy dymek je chowa, a po końcu
-    nie doklejają się do odpowiedzi poprzedniej tury), a dopiski z panelu w jej trakcie zostają ostatnim przebiegiem."""
+    nie doklejają się do odpowiedzi poprzedniej tury), a dopiski z panelu w jej trakcie zostają ostatnim przebiegiem.
+    `dopisane`: przebieg dopisku z panelu → przebieg tury, do której go dopisano (wpis z `dane.dopisane_do`); pozycje
+    po dopisku niosą w `przebiegi` także przebieg tej tury, jak w turze bez wiadomości z panelu. Panel po przeładowaniu
+    nie ma w sklepie przebiegów dopisków (skończone, `wlaczony`), więc bez tego dalsza praca trwającej tury stała na osi
+    i drugi raz w odcinkach jej żywego dymka."""
     out, agent, tura, tura_ts = [], r["klucz"], [], 0.0
     tla = sorted(tury, key=lambda t: t[0])
     starty = [t[0] for t in tla]
@@ -530,6 +535,8 @@ def pozycje_omp(r: Mapping, os_: Mapping, utajnij: Callable[[str], str] | None =
             wsp["silnik"] = " ".join(x for x in (str(e["silnik"]), str(e.get("model") or "")) if x)
         if typ == "uzytkownik":
             tura, tura_ts = [str(k) for k in e.get("klucze") or []], wsp["ts"]
+            if dopisane:
+                tura = list(dict.fromkeys([*(dopisane[k] for k in tura if k in dopisane), *tura]))
             bloki = e.get("bloki") or [{"zrodlo": e.get("zrodlo"), "tekst": e.get("tekst")}]
             for j, b in enumerate(bloki):
                 if b.get("zrodlo") in ("panel", "limit"):  # panel ma osobny wpis, pobudka nie pochodzi od właściciela
@@ -541,7 +548,7 @@ def pozycje_omp(r: Mapping, os_: Mapping, utajnij: Callable[[str], str] | None =
         nr = bisect.bisect_right(starty, wsp["ts"]) - 1
         if nr >= 0 and (tla[nr][1] is None or wsp["ts"] <= tla[nr][1]):
             dopiski = tura if tura_ts >= tla[nr][0] else []
-            wsp.update(przebieg_id=(dopiski or [tla[nr][2]])[-1], przebiegi=[tla[nr][2], *dopiski])
+            wsp.update(przebieg_id=(dopiski or [tla[nr][2]])[-1], przebiegi=list(dict.fromkeys([tla[nr][2], *dopiski])))
         elif tura:
             wsp.update(przebieg_id=tura[-1], przebiegi=tura)
         if typ == "asystent":
@@ -812,7 +819,11 @@ def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = 
             tury = [(float(p.get("przyjety_at") or p["utworzony_at"]), None if p["aktywny"] else p.get("zakonczony_at"),
                      p["id"]) for p in przebiegi if str(p.get("lancuch_id") or "").startswith("tura:")
                     and p.get("zrodlo") == "system" and not p.get("wpis_id")]
-            out["omp"] = pozycje_omp(r, os_, utajnij, tury)
+            # dopiski z panelu do trwającej tury: wpis z `dane.dopisane_do` (ten sam związek co celWpisu w 15-os.js)
+            dopisane = {p["id"]: cel for p in przebiegi
+                        if (cel := ((wpisy_id.get(p.get("wpis_id") or "") or {}).get("dane") or {}).get("dopisane_do"))
+                        and cel != p["id"]}
+            out["omp"] = pozycje_omp(r, os_, utajnij, tury, dopisane)
             ost = (os_.get("wpisy") or [{}])[-1]
             koniec = max((p["_i"] + 1 for p in out["omp"]), default=0)
             # otwarta grupa kroków na końcu (tura w toku) rośnie w miejscu: `?po=` przynosi ją jeszcze raz

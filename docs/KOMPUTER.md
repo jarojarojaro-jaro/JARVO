@@ -322,7 +322,8 @@ pisze w rozmowie jedną wiadomość z kwotą, sklepem i znacznikiem
 sklep (domena strony, na której Komputer wpisuje kartę, musi być tą domeną, jej poddomeną albo stroną płatności
 znanego pośrednika, np. `checkout.stripe.com`), jedną płatność, ważną 30 minut, a po pierwszym kliknięciu przycisku
 płatności jeszcze 5 minut na jej dokończenie. Serwer daje zgodę tylko prośbie, która stoi w wiadomości agenta w tej
-rozmowie; jedna prośba to jedna zgoda. Agent płaci w rozmowie albo w zadaniu z listy. Napisane „tak”, treść zadania, strona ani argumenty modelu zgody na płatność nie dają
+rozmowie; serwer sprawdza identyfikator wiadomości i przekazuje polecenie agentowi. Ponowienie tego samego żądania
+zwraca tę samą zgodę i pracę, bez przedłużenia ważności. Agent płaci w rozmowie albo w zadaniu z listy. Napisane „tak”, treść zadania, strona ani argumenty modelu zgody na płatność nie dają
 (`komputer/zgoda_karty.py`: `prosba_platnosci`, `zapisz_zgode_platnosci`, `zgoda_platnosci`). Tę samą zgodę czyta
 pulpit serwera i bramka telefonu. Dodanie karty bez obciążenia (konto, kredyt promocyjny) to ta sama prośba z kwotą 0.
 
@@ -336,8 +337,8 @@ polecenie właściciela bez kliknięcia zgody (decyzja JARO 12.12: „każę mu 
 wszędzie i zawsze”; `WejscieNatywne._ocen_karty`, `sterownik_cdp.karta_floty`); `--z-klikiem` zapisuje albo przełącza
 wpis na `bez_zgody: false` (wtedy tylko po kliknięciu pod prośbą), `--bez-zgody` przełącza z powrotem. Druga płatność
 na tej samej stronie w ciągu doby czeka na właściciela, chyba że po pierwszej próbie kliknął zgodę na płatność w tym
-sklepie albo to ta sama praca ponawia w ciągu 30 minut płatność kartą z sejfu po odrzuconym formularzu albo potwierdza 3-D Secure
-(`PONOWIENIE_PLATNOSCI`).
+sklepie. Komputer sprawdza sklep przy kliknięciu i porównuje rozpoznaną cenę na przycisku z limitem i walutą zgody.
+Przed kliknięciem zapisuje próbę. Sam zapis nie oznacza zakupu. Przed ponowieniem sprawdź historię płatności i konto w sklepie.
 
 **Zgoda właściciela w karcie (pozostałe kategorie).** Jarvo zapisuje Twoje polecenie w treści karty kanbana, jedną
 linią w dowolnym miejscu:

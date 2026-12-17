@@ -1473,7 +1473,7 @@ def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(p
         wpisy = json.dumps(list(wejscie.dziennik.ostatnie), ensure_ascii=False)
         assert "4242" not in wpisy and "karta z sejfu „testowa”" in wpisy
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
-        assert not w["isError"] and "Płatność wysłana i zapisana" in json.dumps(w, ensure_ascii=False), w
+        assert not w["isError"] and "Zapisano próbę płatności" in json.dumps(w, ensure_ascii=False), w
         assert js(st, nr, "document.getElementById('wynik').textContent") == "Płatność wysłana"
         uzyta = zgoda_karty.zgoda_ze_zrodla(wejscie.kanban, "w_1:m_2")
         assert uzyta["id"] == zgoda["id"] and uzyta["uzyta_przez"] == "t_test"               # jedna płatność na zgodę
@@ -1519,31 +1519,20 @@ def test_karta_z_sejfu_wpisana_bez_klikniecia_zgody(przegl, wejscie, monkeypatch
         assert wejscie.karta_bez_klikania(None, "https://sklep.jarvo.test/") is False
         # przycisk płatności po karcie z sejfu też bez kliknięcia (12.12 Docker: „Subscribe” czekał na właściciela)
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
-        assert not w["isError"] and "Płatność wysłana i zapisana" in json.dumps(w, ensure_ascii=False), w
+        assert not w["isError"] and "Zapisano próbę płatności" in json.dumps(w, ensure_ascii=False), w
         assert wejscie._platnosci()[-1]["z_sejfu"] is True                  # stan-jarva: płatność na polecenie, nie bez zgody
         js(st, nr, "document.getElementById('wynik').textContent = ''")
-        # ta sama praca ponawia płatność po odrzuconym formularzu (12.12 Docker: brak e-maila, potem adresu): idzie
+        # Samo powtórzenie w tej samej pracy nie jest dowodem odrzucenia próby.
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
-        assert not w["isError"] and "Płatność wysłana i zapisana" in json.dumps(w, ensure_ascii=False), w
-        # łańcuch ponowień ma limit kliknięć (12.12 przegląd: pętla ponowień mogła płacić bez końca)
-        monkeypatch.setattr(wejscie_natywne, "PONOWIENIA_MAKS", 2)
-        js(st, nr, "document.getElementById('wynik').textContent = ''")
-        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
-        assert (w["structuredContent"]["decision"], w["structuredContent"]["rule"]) == ("czlowiek", "platnosc_byla"), w
-        monkeypatch.setattr(wejscie_natywne, "PONOWIENIA_MAKS", 5)
-        # pół godziny od pierwszej próby to już nie ponowienie: druga płatność na tej stronie czeka na właściciela
-        wpisy = wejscie._platnosci()
-        for x in wpisy:
-            x["t"] -= wejscie_natywne.PONOWIENIE_PLATNOSCI + 60
-        wpisy[-1]["t"] += 120                          # ostatnia próba świeża, pierwsza sprzed pół godziny
-        wejscie._plik_platnosci.write_text(json.dumps(wpisy), encoding="utf-8")
-        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
-        assert (w["structuredContent"]["decision"], w["structuredContent"]["rule"]) == ("czlowiek", "platnosc_byla"), w
-        # właściciel kliknął zgodę po tamtej próbie: druga idzie
+        assert w["structuredContent"]["rule"] == "platnosc_byla", w
         wejscie.kanban = tmp_path / "dane"
         zgoda_karty.zapisz_zgode_platnosci(wejscie.kanban, "0 USD", "jarvo.test", zrodlo="w_9:m_9")
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
-        assert not w["isError"] and "Płatność wysłana i zapisana" in json.dumps(w, ensure_ascii=False), w
+        assert w["structuredContent"]["rule"] == "platnosc_kwota", w
+        assert js(st, nr, "document.getElementById('wynik').textContent") == ""
+        zgoda_karty.zapisz_zgode_platnosci(wejscie.kanban, "14,76 USD", "jarvo.test", zrodlo="w_9:m_10")
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
+        assert not w["isError"] and "Zapisano próbę płatności" in json.dumps(w, ensure_ascii=False), w
     finally:
         k.zamknij()
 

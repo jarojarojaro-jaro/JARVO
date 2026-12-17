@@ -857,7 +857,10 @@ def test_zgoda_na_platnosc_tylko_dla_prosby_agenta_z_tej_rozmowy(swiat):
     swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
     inna = swiat.nowy("@teste2ea co słychać")["watek"]["id"]
     adres = f"{P}/rozmowy/{wid}/zgoda-platnosci"
-    prosba = {"kwota": "14,76 USD", "odbiorca": "higgsfield.ai"}
+    os_ = swiat.k.get(f"{P}/rozmowy/{wid}/os").json()["pozycje"]
+    poz = next(x["id"] for x in os_ if x["rodzaj"] == "agent" and "[[zgoda-platnosc:" in x["tekst"])
+    prosba = {"kwota": "14,76 USD", "odbiorca": "higgsfield.ai", "pozycja": poz}
+    assert swiat.k.post(adres, json={**prosba, "pozycja": "inna"}).status_code == 404
     for zla in ({**prosba, "kwota": "1476 USD"}, {**prosba, "odbiorca": "zly.example"}):
         assert swiat.k.post(adres, json=zla).status_code == 404, zla       # takiej prośby agent nie napisał
     assert swiat.k.post(f"{P}/rozmowy/{inna}/zgoda-platnosci", json=prosba).status_code == 404   # nie w tej rozmowie
@@ -868,9 +871,40 @@ def test_zgoda_na_platnosc_tylko_dla_prosby_agenta_z_tej_rozmowy(swiat):
     assert zgoda["kwota"] == "14,76 USD" and zgoda["odbiorca"] == "higgsfield.ai"
     zk = sys.modules["jarvo_zgoda_karty"]
     assert zk.zgoda_platnosci(dom, "https://higgsfield.ai/pricing")["id"] == zgoda["id"]
-    assert swiat.k.post(adres, json=prosba).json()["zgoda"]["id"] == zgoda["id"]      # drugie kliknięcie: ta sama zgoda
+    assert len(r.json()["przebiegi"]) == 1
+    swiat.do_stanu(r.json()["przebiegi"][0], "gotowe")
+    swiat.restart()
+    assert swiat.k.post(adres, json=prosba).json() == r.json()
+    os_ = swiat.k.get(f"{P}/rozmowy/{wid}/os").json()["pozycje"]
+    assert [x["tekst"] for x in os_ if x["rodzaj"] == "wlasciciel" and x["tekst"].startswith("Zgoda na")] == [
+        "Zgoda na płatność kliknięta w panelu: 14,76 USD, higgsfield.ai."]
     assert swiat.k.post(adres, json=prosba, headers={"sec-fetch-site": "cross-site"}).status_code == 403
     assert len(json.loads((dom / "jarvo" / "state" / "zgody-platnosci.json").read_text(encoding="utf-8"))["zgody"]) == 1
+
+
+def test_zgoda_po_przerwaniu_miedzy_wpisem_i_przebiegiem(swiat):
+    out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
+    wid = out["watek"]["id"]
+    swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+    os_ = swiat.k.get(f"{P}/rozmowy/{wid}/os").json()["pozycje"]
+    poz = next(x["id"] for x in os_ if x["rodzaj"] == "agent")
+    zk = T.trasy.zgoda_karty()
+    zgoda = zk.zapisz_zgode_platnosci(swiat.home, "5 PLN", "sklep.test", zrodlo=f"{wid}:{poz}")
+    wpis = swiat.sil.db.dodaj_wpis(wid, rodzaj="wlasciciel", klucz=zgoda["id"], adresaci=["jarvo"],
+                                    tekst="Zgoda na płatność kliknięta w panelu: 5 PLN, sklep.test.")
+    swiat.restart()
+
+    async def dwuklik():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=swiat.k.app), base_url="http://test",
+                                     headers={"X-Jarvo-Request": "1"}) as k:
+            return await asyncio.gather(*(k.post(f"{P}/rozmowy/{wid}/zgoda-platnosci",
+                json={"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"}) for _ in range(2)))
+
+    a, b = asyncio.run(dwuklik())
+    assert a.status_code == b.status_code == 200, (a.text, b.text)
+    assert a.json() == b.json() and a.json()["wpis"] == wpis["id"]
+    prace = [p for p in swiat.sil.db.przebiegi_watku(wid) if p["wpis_id"] == wpis["id"]]
+    assert len(prace) == 1 and prace[0]["id"] == a.json()["przebiegi"][0]
 
 
 def test_zgoda_na_platnosc_z_dluga_kwota(swiat):
@@ -881,6 +915,8 @@ def test_zgoda_na_platnosc_z_dluga_kwota(swiat):
     out = swiat.nowy(f"@teste2ea [[zgoda-platnosc: {kwota} | a.pl]]")
     wid = out["watek"]["id"]
     swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
-    r = swiat.k.post(f"{P}/rozmowy/{wid}/zgoda-platnosci", json={"kwota": kwota, "odbiorca": "a.pl"})
+    os_ = swiat.k.get(f"{P}/rozmowy/{wid}/os").json()["pozycje"]
+    poz = next(x["id"] for x in os_ if x["rodzaj"] == "agent" and "[[zgoda-platnosc:" in x["tekst"])
+    r = swiat.k.post(f"{P}/rozmowy/{wid}/zgoda-platnosci", json={"kwota": kwota, "odbiorca": "a.pl", "pozycja": poz})
     assert r.status_code == 200, r.text
     assert r.json()["zgoda"]["kwota"] == kwota

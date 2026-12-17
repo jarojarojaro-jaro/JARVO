@@ -1843,7 +1843,7 @@ test("Os.podzialDymka: dymek w trakcie tury układa się jak odpowiedź na osi p
   eq(osDopisek.map((x) => [x.id, x.ts]), [["w1", 0], ["a2", 7000], ["a3", 7300]]);
   // 9.12: sesja „pracowała sama” od 16:56 (zadania w tle budziły ją bez przerwy), więc odpowiedź z 17:12 i wiadomość
   // z `jarvo oddaj` stały schowane w dymku trwającej pracy. Wiadomość `oddane` z trwającego przebiegu stoi na osi
-  // od razu, nad dymkiem; kroki i komentarze tej pracy zostają w dymku
+  // od razu, nad dymkiem; kroki sprzed niej idą do niej (17.12), dalsze kroki i komentarze zostają w dymku
   const wTrakcie = Os.widok([{ id: "w1", rodzaj: "wlasciciel", ts: 0 },
     { id: "k1", rodzaj: "kroki", ts: 10, agent: "op", przebieg_id: "p9", kroki: [{ ts: 10, narzedzie: "bash" }] },
     { id: "a1", rodzaj: "agent", ts: 20, agent: "op", przebieg_id: "p9", tekst: "Skończona sprawa.", oddane: true },
@@ -1854,6 +1854,59 @@ test("Os.podzialDymka: dymek w trakcie tury układa się jak odpowiedź na osi p
   let s = { przebiegi: { p1: { id: "p1", tekst: "Sprawdzam.", kroki: [], komentarze: [] } } };
   s = Os.zastosujZdarzenie(s, "przebieg.narzedzie", { id: "p1", faza: "start", krok: { ts: 5, narzedzie: "bash" }, granica: [10, 5] }, "e.2");
   eq(s.przebiegi.p1.granice, [[10, 5]]);
+});
+
+test("Os.widok: wiadomość oddana w trakcie tury stoi pod krokami sprzed niej, dalsza praca pod nią (17.12)", () => {
+  // 17.12 właściciel (zrzut 21:49): wiadomość Operatora z 21:44 stała nad blokiem „21:41 Operator, 20 kroków”, a pod
+  // nią dalej pisał się tekst. Kroki tury sprzed wiadomości stoją nad nią, kroki i żywa praca po niej pod nią.
+  const t = (hms) => ts(`2026-12-17T${hms}`);
+  const krok = (hms, narzedzie) => ({ ts: t(hms), narzedzie });
+  const omp = (id, hms, reszta) => ({ id, ts: t(hms), agent: "s:op", przebieg_id: "p1", przebiegi: ["p1"], ...reszta });
+  const e1 = { id: "e1", rodzaj: "wlasciciel", ts: t("21:41:00") };
+  // oś pliku sesji omp: kroki 21:41 i 21:42, wiadomość z `jarvo oddaj` 21:44 (jej narzędzie tuż za nią), kroki 21:45
+  const os = [e1, omp("k1", "21:41:10", { rodzaj: "kroki", kroki: [krok("21:41:10", "bash")] }),
+    omp("k2", "21:42:00", { rodzaj: "kroki", kroki: [krok("21:42:00", "read")] }),
+    omp("a1", "21:44:00", { rodzaj: "agent", tekst: "Dwie rzeczy.", oddane: true }),
+    omp("a1:k", "21:44:00", { rodzaj: "kroki", kroki: [krok("21:44:00.005", "bash"), krok("21:45:00", "edit")] })];
+  // przebieg tury: wiadomość oddana w tekście ([[oddaj]]), granica startu jej narzędzia kilka ms po czasie wpisu osi
+  const tekst = "Sprawdzam klucz.\n\n[[oddaj]] Dwie rzeczy.\n\nPoprawiam test.\n\nPiszę";
+  const g = [tekst.indexOf("\n\n[[oddaj]]"), tekst.indexOf("Poprawiam"), tekst.indexOf("\n\nPiszę")];
+  const p1 = { id: "p1", wpis_id: "e1", agent: "s:op", watek_id: "w1", stan: "pracuje", przyjety_at: t("21:41:00"), tekst,
+    kroki: [krok("21:41:10", "bash"), krok("21:42:00", "read"), krok("21:44:00.005", "bash"), krok("21:45:00", "edit")],
+    granice: [[g[0], t("21:41:10")], [g[1], t("21:44:00.005")], [g[2], t("21:45:00")]] };
+  // tak rysuje odcinek ZywyDymek (32-wiadomosc.js): ostatni po wiadomości oddanej bierze tekst od granicy tuż za nią
+  const dymek = (p, o) => {
+    const od = o.ostatni && o.oddane ? Os.zaOddaniem(p.granice, o.odTs, o.od, p.tekst.length) : o.od;
+    const kroki = o.ostatni ? p.kroki.filter((k) => k.ts >= o.odTs) : o.kroki;
+    const d = Os.podzialDymka(o.ostatni ? p.tekst.slice(od) : o.tekst, kroki, p.granice, od, o.odTs != null && !o.oddane);
+    return [d.kroki.map((k) => k.komentarz || k.narzedzie), d.tekst.trim()];
+  };
+  const v = Os.widok(os, Os.szkielety({ p1 }, "w1"));
+  eq(v.map((x) => x.id), ["e1", "a1", "z:p1"]);
+  eq(v[1].kroki.map((k) => k.narzedzie), ["bash", "read"]);                       // kroki 21:41–21:42 nad wiadomością
+  const kolejne = [...os, omp("a3", "21:45:10", { rodzaj: "agent", tekst: "Kolejny wynik.", oddane: true })];
+  for (const szczegoly of [true, false]) {
+    const teraz = Os.widok(kolejne.map((x) => ({ ...x, w_toku: x.rodzaj === "kroki" })), [p1], { szczegoly });
+    eq(teraz.flatMap((x) => [...(x.kroki || []).map((k) => k.narzedzie), x.id].filter((n) => !n.startsWith("k"))),
+      ["e1", "bash", "read", "a1", "bash", "edit", "a3", "z:p1"]);
+    eq(teraz.at(-1).odcinek.odTs, t("21:45:10"));
+  }
+  eq([v[2].odcinek.odTs, v[2].odcinek.oddane, v[2].odcinek.ostatni], [t("21:44:00"), true, true]);
+  eq(dymek(p1, v[2].odcinek), [["bash", "Poprawiam test.", "edit"], "Piszę"]);    // pod nią tylko praca od 21:44
+  // tura skończona: ta sama kolejność z osi (kroki 21:41–21:42, wiadomość 21:44, kroki 21:45 przy odpowiedzi)
+  const koniec = omp("a2", "21:46:00", { rodzaj: "agent", tekst: "Gotowe." });
+  const po = Os.widok([...os, koniec], [{ ...p1, stan: "gotowe", tekst: "Gotowe." }]);
+  eq(po.map((x) => [x.id, (x.kroki || []).map((k) => k.narzedzie)]), [["e1", []], ["a1", ["bash", "read"]], ["a2", ["bash", "edit"]]]);
+  // dopisek właściciela 21:45:30 po wiadomości (cięcie dymka): praca między nimi stoi pod wiadomością, dalsza pod
+  // dopiskiem
+  const e2 = { id: "e2", rodzaj: "wlasciciel", ts: t("21:45:30"), wpis: { id: "e2", utworzony_at: t("21:45:30"), dane: { dopisane_do: "p1" } } };
+  const p3 = { ...p1, tekst: `${tekst} dalej.`, kroki: p1.kroki.concat([krok("21:46:00", "write")]),
+    ciecia: [{ wpis: "e2", tekst: g[2], ts: t("21:45:30") }] };
+  const w = Os.widok([...os, e2, omp("k3", "21:46:00", { rodzaj: "kroki", kroki: [krok("21:46:00", "write")] })], Os.szkielety({ p1: p3 }, "w1"));
+  eq(w.map((x) => x.id), ["e1", "a1", "z:p1:0", "e2", "z:p1:1"]);
+  eq([w[2].odcinek.oddane, w[2].odcinek.ostatni, !!w[4].odcinek.oddane, w[4].odcinek.odTs], [true, false, false, t("21:45:30")]);
+  eq(dymek(p3, w[2].odcinek), [["bash", "Poprawiam test.", "edit"], ""]);
+  eq(dymek(p3, w[4].odcinek), [["write"], "Piszę dalej."]);
 });
 
 // ------------------------------------------------------------------------------------------------ pisanie na żywo (28.11)
