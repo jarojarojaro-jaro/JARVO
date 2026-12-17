@@ -86,6 +86,19 @@ def test_brak_okien_floty_nie_ukrywa_osobnego_konta_omp(monkeypatch):
     assert wynik["dostawcy"] == []  # pasek Jarva nie może dostać limitu innego konta
 
 
+def test_plan_po_zapisie_klucza_bez_okien_nie_pochodzi_z_omp(tmp_path, monkeypatch):
+    monkeypatch.setenv("COMMANDCODE_API_KEY", "stary")
+    monkeypatch.setattr(limity, "_cc_get", lambda path, key: (
+        {"data": {"planId": "individual-goat"}} if key == "nowy" and path.endswith("subscriptions") else {}))
+    l = limity.Limity(flota=lambda: limity.z_floty(tmp_path, lambda p: ("commandcode", ""), konto=lambda d: None),
+                      opcjonalne=())
+    monkeypatch.setattr(l, "_omp", lambda: [{"id": "commandcode", "plan": "PRO", "okna": []}])
+    assert l.pobierz()["plany"] == {"hermes": {}, "omp": {"commandcode": "PRO"}}
+    (tmp_path / ".env").write_text("COMMANDCODE_API_KEY=nowy\n")
+    l.po_zapisie()
+    assert l.pobierz()["plany"] == {"hermes": {"commandcode": "GOAT"}, "omp": {"commandcode": "PRO"}}
+
+
 def test_konto_chatgpt_zalogowane_w_panelu_ma_okna_w_pasku(tmp_path, monkeypatch):
     """30.11, pierwsza osoba spoza nas: mózg podłączony logowaniem ChatGPT, a pasek limitów pusty, bo flota znała tylko
     Command Code. Okna Session i Weekly z Hermesa idą jako 5 h i 7 dni; dostawca bez limitów albo błąd daje konto bez

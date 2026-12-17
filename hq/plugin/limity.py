@@ -118,18 +118,18 @@ def z_raportow(dane: dict, wszystkie: bool = False) -> list[dict]:
 
 
 def wartosc_zmiennej(profil: Path, nazwa: str) -> str | None:
-    """Wartość zmiennej ze środowiska albo z `.env` profilu (tylko dla zapytania do dostawcy, nigdzie nie wychodzi)."""
-    if (os.environ.get(nazwa) or "").strip():
-        return os.environ[nazwa].strip()
+    """Profil po zapisie w panelu jest nowszy niż środowisko odziedziczone przy starcie procesu."""
     try:
         linie = (Path(profil) / ".env").read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        linie = ()
     except OSError:
         return None
     for linia in linie:
         m = re.match(rf"\s*(?:export\s+)?{re.escape(nazwa)}\s*=\s*(.*)$", linia)
         if m and m.group(1).strip().strip("'\"").strip():
             return m.group(1).strip().strip("'\"").strip()
-    return None
+    return os.environ.get(nazwa, "").strip() or None
 
 
 def _cc_get(sciezka: str, klucz: str) -> dict:
@@ -140,7 +140,7 @@ def _cc_get(sciezka: str, klucz: str) -> dict:
 
 
 def z_commandcode(kredyty: dict, subskrypcja: dict | None) -> dict | None:
-    """Odpowiedzi Command Code → dostawca z oknami 5 h i tygodnia (used / cap); bez okien = None."""
+    """Command Code podaje nazwę planu niezależnie od limitów."""
     okna = []
     for klucz, oid in CC_OKNA:
         o = ((kredyty or {}).get("windowLimits") or {}).get(klucz) or {}
@@ -148,9 +148,9 @@ def z_commandcode(kredyty: dict, subskrypcja: dict | None) -> dict | None:
         if procent is not None:
             reset = o.get("resetAt")
             okna.append({"id": oid, "procent": procent, "reset": reset / 1000 if isinstance(reset, (int, float)) else None})
-    if not okna:
-        return None
     plan = str(((subskrypcja or {}).get("data") or {}).get("planId") or "")
+    if not okna and not plan:
+        return None
     return {"id": "commandcode", "nazwa": NAZWY["commandcode"], "plan": plan.rsplit("-", 1)[-1].upper() or None, "okna": okna}
 
 
@@ -204,7 +204,7 @@ def z_floty(profil: Path, dostawca: Callable[[Path], tuple], konto: Callable = _
     try:
         kredyty = _cc_get("/alpha/billing/credits", klucz)
     except (OSError, ValueError):
-        return _bez_liczb("commandcode") + chatgpt
+        kredyty = {}
     try:
         subskrypcja = _cc_get("/alpha/billing/subscriptions", klucz)
     except (OSError, ValueError):
@@ -642,6 +642,7 @@ class Limity:
         self.opcjonalne = [WTle(f) for f in (OPCJONALNE if opcjonalne is None else opcjonalne)]
         self._lock = threading.Lock()
         self._wynik: dict | None = None
+        self._zmiana = self._odczyt = None
         self._kiedy = 0.0
 
     def _omp(self) -> list[dict]:
@@ -655,7 +656,11 @@ class Limity:
         except (OSError, subprocess.SubprocessError, ValueError):
             return []
 
-    def _zapytaj(self) -> tuple[list[dict], list[dict]]:
+    def po_zapisie(self) -> None:
+        # Zapis nie czeka na sieć. Odczyt rozpoczęty przed zmianą nie zapełni pamięci dla nowego konta.
+        self._zmiana = object()
+
+    def _zapytaj(self) -> tuple[list[dict], list[dict], dict]:
         """Dostawcy paska oraz wszystkie konta widoczne w Ustawieniach."""
         try:
             flota = self.flota() if self.flota else []
@@ -665,7 +670,8 @@ class Limity:
         bez_okien = ids.difference(d["id"] for d in flota if d.get("okna"))
         konta = list(flota)
         dostawcy = [d for d in flota if d.get("okna")]
-        for d in self._omp():
+        omp = self._omp()
+        for d in omp:
             if d["id"] not in ids:
                 konta.append(d)
                 if d.get("okna"):
@@ -675,20 +681,25 @@ class Limity:
                     if konto["id"] == d["id"]:
                         konta[i] = {**konto, "nazwa": f'{konto["nazwa"]} (Hermes)'}
                 konta.append({**d, "nazwa": f'{d["nazwa"]} (omp)'})
-        return dostawcy, konta
+        # Ten sam dostawca może mieć dwa różne konta, także gdy oba zwracają limity.
+        plany = {silnik: {d["id"]: d["plan"] for d in lista if d.get("plan")}
+                 for silnik, lista in (("hermes", flota), ("omp", omp))}
+        return dostawcy, konta, plany
 
     def pobierz(self, swieze: bool = False) -> dict:
         """`dostawcy`: konta floty i omp z oknami (pasek rozmowy, jak dotąd); `konta`: one i konta bez liczb, potem
         źródła opcjonalne (biegną od początku odpytania równolegle, czekanie najwyżej `czekaj_s`)."""
         with self._lock:
             teraz = time.time()
-            if self._wynik is None or teraz - self._kiedy >= (min(self.czas_s, SWIEZE_S) if swieze else self.czas_s):
+            zmiana = self._zmiana
+            if self._wynik is None or self._odczyt is not zmiana or teraz - self._kiedy >= (min(self.czas_s, SWIEZE_S) if swieze else self.czas_s):
                 do = time.monotonic() + self.czekaj_s
                 for z in self.opcjonalne:
                     z.uruchom(swieze)
-                dostawcy, konta = self._zapytaj()
+                dostawcy, konta, plany = self._zapytaj()
                 konta.extend(d for z in self.opcjonalne for d in z.wynik(do))
-                self._wynik = {"dostawcy": dostawcy, "konta": konta, "czas": teraz}
+                self._wynik = {"dostawcy": dostawcy, "konta": konta, "plany": plany, "czas": teraz}
+                self._odczyt = zmiana
                 self._kiedy = teraz
             return self._wynik
 

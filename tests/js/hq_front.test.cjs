@@ -1522,6 +1522,9 @@ test("Stopka: opcje raz na wątek (wspólne zapytanie w toku), błąd nie zostaj
   eq(z.modele.map((m) => m.biezacy), [false, true]);
   assert.strictEqual(z.wysilek, "high");
   assert.strictEqual(zLicznikiem(null, { model: "a" }), null);
+  const wspolny = { model: "ds", modele: [{ model: "ds", provider: "commandcode", biezacy: true },
+    { model: "ds", provider: "numes", biezacy: false }] };
+  eq(zLicznikiem(wspolny, { model: "ds", dostawca: "custom:numes" }).modele.map((m) => m.biezacy), [false, true]);
 })().catch((e) => { console.error(`BŁĄD: Stopka\n${e.stack}`); process.exit(1); }));
 
 test("Wybór modelu: na dole „Dodaj model” prowadzi do Ustawień › Model", () => {
@@ -2909,7 +2912,7 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym i stabiln
 
   // 3. ModelStartu renderuje pigułkę gdy wybrano model lokalny, nawet bez domyślnego o.model
   const stopkaSrc = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
-  const stany = [{ model: "", modele: [], zaplecze: "hermes" }, null];
+  const stany = [null, { model: "", modele: [], zaplecze: "hermes" }, null];
   let i = 0;
   const ctxS = vm.createContext({
     React: {}, Zasoby: { daj() {} },

@@ -12,7 +12,7 @@ Object.assign(SLOWNIK.pl, {
   "ust.rozmowcy": "Rozmówcy", "ust.rozmowcy_opis": "Stałe rozmowy z lewej kolumny.",
   "ust.model": "Model", "ust.model_opis": "Klucze dostawców i modele, na których pracują agenci.",
   "ust.mozg": "Mózg floty", "ust.mozg_opis": "Konto ChatGPT, klucz API dowolnego dostawcy albo własne narzędzie z subskrypcją. Cała flota przejdzie na wybrany model.",
-  "ust.mozg_gotowy": "Gotowe: flota pracuje teraz na {nazwa}.",
+  "ust.mozg_gotowy": "Zapisano dostawcę: {nazwa}",
   "ust.telegram": "Telegram", "ust.telegram_opis": "Tematy rozmówców w grupie Jarvo. Odpowiedź w temacie trafia do tej samej rozmowy co w panelu.",
   "ust.powiadomienia": "Powiadomienia", "ust.powiadomienia_opis": "Gdy rozmówca czeka na Ciebie albo kończy długą pracę.",
   "ust.dostep": "Dostęp", "ust.dostep_opis": "Panel w sieci prywatnej (Tailscale): adres i stan nasłuchu.",
@@ -62,7 +62,7 @@ Object.assign(SLOWNIK.en, {
   "ust.rozmowcy": "Partners", "ust.rozmowcy_opis": "Standing conversations from the left column.",
   "ust.model": "Model", "ust.model_opis": "Provider keys and the models the agents work on.",
   "ust.mozg": "Fleet brain", "ust.mozg_opis": "A ChatGPT account, an API key of any provider or your own tool with a subscription. The whole fleet moves to the chosen model.",
-  "ust.mozg_gotowy": "Done: the fleet now works on {nazwa}.",
+  "ust.mozg_gotowy": "Provider saved: {nazwa}",
   "ust.telegram": "Telegram", "ust.telegram_opis": "Partner topics in the Jarvo group. A reply in a topic lands in the same conversation as in the panel.",
   "ust.powiadomienia": "Notifications", "ust.powiadomienia_opis": "When a partner is waiting for you or finishes long work.",
   "ust.dostep": "Access", "ust.dostep_opis": "Panel on your private network (Tailscale): address and listener state.",
@@ -329,6 +329,32 @@ function SekcjaRozmowcy() {
 // Model: Klucze i Modele (osadzone strony Hermesa) i karta „Mózg floty” (ta sama co w pierwszym spotkaniu, pakiet
 // „poznajmy”: ChatGPT, klucz API dowolnego dostawcy Hermesa, własne narzędzie z subskrypcją); klasaBledu (15-os.js)
 // prowadzi tu z błędu klucza albo modelu
+function PotwierdzenieMozgu({ mozg, zmien, idz }) {
+  const ref = useRef(null);
+  const [plan, setPlan] = useState(null);
+  useEffect(() => {
+    ref.current.focus({ preventScroll: true });
+    ref.current.scrollIntoView({ block: "center" });
+    let trwa = true;
+    const id = mozg.dostawca === "commandcode-anthropic" ? "commandcode" : mozg.dostawca;
+    Zasoby.wez("limityPoZapisie")?.(null);
+    api.limity(true).then((r) => {
+      if (!trwa) return;
+      Zasoby.wez("limityPoZapisie")?.(r);
+      setPlan(r.plany?.hermes?.[id] || "");
+    }, () => { if (trwa) setPlan(""); });
+    return () => { trwa = false; };
+  }, [mozg]);
+  return html`<div class="j-sz-zapis" ref=${ref} tabIndex="-1">
+    <div role="status"><strong><${Ikona} n="check" r=${18}/>${T("ust.mozg_gotowy", { nazwa: mozg.nazwa })}</strong>
+      <p>${plan === null ? L("Sprawdzam plan Hermesa…", "Checking the Hermes plan…")
+        : plan ? L(`Plan Hermesa: ${plan}`, `Hermes plan: ${plan}`)
+        : L("Hermes: brak potwierdzenia planu. Zapis nie potwierdza dostępności kredytów.", "Hermes: plan unconfirmed. Saving does not confirm available credits.")}</p></div>
+    <div class="j-sz-akcje"><${Przycisk} maly onClick=${() => idz("uzycie")}>${L("Sprawdź użycie", "Check usage")}</${Przycisk}>
+      <${Przycisk} maly onClick=${zmien}>${L("Zmień dostawcę", "Change provider")}</${Przycisk}></div>
+  </div>`;
+}
+
 function SekcjaModel({ pod, idz, zamknij }) {
   const [mozg, setMozg] = useState(null);
   if (OSADZONE[pod]) {
@@ -345,7 +371,7 @@ function SekcjaModel({ pod, idz, zamknij }) {
     </div>
     <div class="j-karta" data-mozg-floty="">
       <${Wiersz} ikona="cpu" tytul=${T("ust.mozg")} opis=${T("ust.mozg_opis")}/>
-      ${mozg ? html`<p class="j-sz-uwaga" role="status">${T("ust.mozg_gotowy", { nazwa: mozg.nazwa })}</p>`
+      ${mozg ? html`<${PotwierdzenieMozgu} mozg=${mozg} zmien=${() => setMozg(null)} idz=${idz}/>`
         : html`<${Leniwy} pakiet="poznajmy" nazwa="KartaMozgu" bezLokalnego=${true} gotowe=${setMozg} zastepczy=${html`<${Spinner}/>`}/>`}
     </div>
     <div class="j-karta" data-model-lokalny-karta="">

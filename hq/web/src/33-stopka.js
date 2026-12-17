@@ -117,11 +117,14 @@ const ZEWNETRZNY_OPIS = () => L(
 
 // „Dodaj model”: w rozmowie z sesją omp (`onDodaj`) formularz klucza tej sesji (pakiet „kluczomp”, 33-klucz-omp.js),
 // inaczej sekcja Model w Ustawieniach (klucze floty Hermesa)
-function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null, onLokalny = null, onZamknij = null }) {
+function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLokalny = null, onZamknij = null }) {
   const [q, setQ] = useState("");
   const [potw, setPotw] = useState(null);
   const telefon = useTelefon();
   const biezacy = o.modele.find((m) => m.biezacy);
+  const grupa = biezacy && o.grupy.find((g) => g.slug === biezacy.grupa);
+  const konto = plany && plany[o.zaplecze || "hermes"];
+  const plan = grupa && konto && konto[slugLimitu(grupa.slug)];
   const [otwarte, setOtwarte] = useState(() => new Set([
     biezacy && biezacy.grupa,
     ...o.grupy.filter((g) => g.zalogowany !== false && g.rodzaj === "lokalny").map((g) => g.slug),
@@ -136,8 +139,10 @@ function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null, onLokalny = 
       const rodziny = new Map();
       for (const m of lista) { const r = rodzina(m.nazwa); if (!rodziny.has(r)) rodziny.set(r, []); rodziny.get(r).push(m); }
       const pozycja = (r) => { const i = KOLEJNOSC_RODZIN.indexOf(r); return i < 0 ? 99 : i; };
-      const posortowane = [...rodziny.entries()].sort((a, b) => pozycja(a[0]) - pozycja(b[0]) || a[0].localeCompare(b[0]))
-        .map(([r, ms]) => [r, ms.sort((a, b) => PO_NAZWIE.compare(b.nazwa, a.nazwa))]);
+      const pierwsza = biezacy && g.slug === biezacy.grupa ? rodzina(biezacy.nazwa) : null;
+      const posortowane = [...rodziny.entries()].sort((a, b) => (b[0] === pierwsza) - (a[0] === pierwsza)
+        || pozycja(a[0]) - pozycja(b[0]) || a[0].localeCompare(b[0]))
+        .map(([r, ms]) => [r, ms.sort((a, b) => (b === biezacy) - (a === biezacy) || PO_NAZWIE.compare(b.nazwa, a.nazwa))]);
       return { g, lista, rodziny: posortowane };
     }).filter((s) => s.lista.length);
   }, [o, fraza]);
@@ -154,13 +159,15 @@ function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null, onLokalny = 
     onWybierz(m);
   };
   return html`<div class="j-wm" ref=${ref} onKeyDown=${(e) => strzalki(e, ref.current, ".j-wm-m, .j-wm-g:not(.is-niezal)")}>
-    <div class="j-wys-g"><span class="j-wys-t">${L("Model", "Model")}</span>
-      ${biezacy && html`<span class="j-wys-teraz">${bezRodziny(biezacy.nazwa)}</span>`}</div>
+    <div class="j-wys-g j-wm-wybrany"><span class="j-wys-t">${L("Wybrany model", "Selected model")}</span>
+      <strong>${biezacy ? bezRodziny(biezacy.nazwa) : o.model}</strong>
+      ${grupa && html`<span>${grupa.nazwa} · ${o.zaplecze === "omp" ? "omp" : "Hermes"}${plan ? ` · ${plan}`
+        : grupa.rodzaj === "subskrypcja" ? L(" · plan niepotwierdzony", " · plan unconfirmed") : ""}</span>`}</div>
     ${dodatek}
     <label class="j-wm-szukaj"><${Ikona} n="search" r=${14}/>
       <input type="search" data-fokus=${telefon ? undefined : ""} value=${q} placeholder=${L("Szukaj modelu…", "Search models…")}
         aria-label=${L("Szukaj modelu", "Search models")} onInput=${(e) => setQ(e.currentTarget.value)}
-        onKeyDown=${(e) => { if (e.key === "Enter") { const s0 = sekcje[0], m = s0 && s0.lista[0]; if (m) klikModel(m, s0.g); } }}/></label>
+        onKeyDown=${(e) => { if (e.key === "Enter") { const s0 = sekcje[0]; if (s0) klikModel(s0.rodziny[0][1][0], s0.g); } }}/></label>
     ${potw && html`<div class="j-wm-potw" role="alertdialog" aria-label=${L("Potwierdzenie zewnętrznego agenta", "External agent confirmation")}>
       <p class="j-wm-potw-t">${L(`Przełączyć ${o.agent_nazwa || "agenta"} na ${bezRodziny(potw.m.nazwa)}?`, `Switch ${o.agent_nazwa || "agent"} to ${bezRodziny(potw.m.nazwa)}?`)}</p>
       <p class="j-wm-potw-o">${ZEWNETRZNY_OPIS()}</p>
@@ -179,7 +186,7 @@ function ModelWybor({ o, onWybierz, dodatek = null, onDodaj = null, onLokalny = 
             <span class=${cx("j-wm-rodzaj", g.rodzaj === "klucz" && "is-klucz", g.rodzaj === "lokalny" && "is-lokalny", zewn && "is-zewn")}>${zewn
               ? L("zewnętrzny agent", "external agent") : g.rodzaj === "klucz"
               ? L("klucz API · za tokeny", "API key · per token") : g.rodzaj === "lokalny" ? L("bez opłat", "free")
-              : L("subskrypcja", "subscription")}</span>
+              : g === grupa && plan ? plan : g === grupa ? L("wybrany", "selected") : L("subskrypcja", "subscription")}</span>
             <span class="j-rozpych"></span><span class="j-wm-ile">${lista.length}</span></button>
           ${rozw && zewn && html`<p class="j-wm-uwaga" role="note">${ZEWNETRZNY_OPIS()}</p>`}
           ${rozw && rodziny.map(([r, ms]) => html`<div key=${r} class="j-wm-rod">
@@ -355,7 +362,10 @@ function limityWczytaj(teraz) {
   if (!teraz && !LIMITY.brudne && Date.now() - LIMITY.t < LIMITY_CO_MS) return;
   const swieze = teraz === true || LIMITY.brudne;
   LIMITY.brudne = false;
-  LIMITY.w = (api.limity ? api.limity(swieze) : Promise.resolve(null)).then((x) => { LIMITY.d = (x && x.dostawcy) || []; LIMITY.t = Date.now(); },
+  const zmiana = LIMITY.zmiana;
+  LIMITY.w = (api.limity ? api.limity(swieze) : Promise.resolve(null)).then((x) => {
+    if (LIMITY.zmiana === zmiana) { LIMITY.d = x; LIMITY.t = Date.now(); }
+  },
     () => {}).finally(() => { LIMITY.w = null; LIMITY.sluchacze.forEach((f) => f()); if (LIMITY.brudne && !document.hidden) limityWczytaj(true); });
 }
 function limityPoTurze() {
@@ -393,7 +403,8 @@ function useLimity() {
   }, []);
   return d;
 }
-const kontoLimitu = (limity, dostawca) => (limity || []).find((x) => x.id === (String(dostawca || "").startsWith("commandcode") ? "commandcode" : dostawca));
+const slugLimitu = (d) => String(d || "").startsWith("commandcode") ? "commandcode" : d;
+const kontoLimitu = (limity, dostawca) => (limity?.dostawcy || []).find((x) => x.id === slugLimitu(dostawca));
 const poziomLimitu = (p) => (p >= 95 ? "is-blad" : p >= 80 ? "is-duzo" : "");
 
 function LimitWybor({ konto }) {
@@ -434,9 +445,14 @@ const podlaczLokalny = (adres) => zadanie("POST", "/app/lokalne", { adres }).the
 });
 // stan z licznika (zmiana z terminala albo przed chwilą z panelu) wygrywa z zapamiętanymi opcjami
 function zLicznikiem(o, d) {
-  if (!o || (o.model === d.model && o.wysilek === d.wysilek && o.fast === d.fast)) return o;
+  if (!o) return o;
+  const slug = (v) => String(v || "").replace(/^custom:/, "");
+  const pasuje = (m) => m.model === d.model && (!d.dostawca || slug(m.provider || m.grupa) === slug(d.dostawca));
+  const wybrany = o.modele.find((m) => m.biezacy && pasuje(m)) || o.modele.find(pasuje);
+  if (o.model === d.model && o.wysilek === d.wysilek && o.fast === d.fast
+      && o.modele.every((m) => !!m.biezacy === (m === wybrany))) return o;
   return { ...o, model: d.model, wysilek: d.wysilek, fast: d.fast,
-    modele: o.modele.map((m) => (m.biezacy === (m.model === d.model) ? m : { ...m, biezacy: m.model === d.model })) };
+    modele: o.modele.map((m) => (!!m.biezacy === (m === wybrany) ? m : { ...m, biezacy: m === wybrany })) };
 }
 // Model Local AI (llama-swap na serwerze GPU, jarvo/local_ai.py): Hermes podaje dostawcę `custom:local-ai` (albo
 // `local-ai`), omp model `local-ai/<id>`. Wynik: id modelu w llama-swap albo "" (inny dostawca)
@@ -554,7 +570,7 @@ function Stopka({ watek }) {
     const kotwica = e.currentTarget;
     if (menu && menu.kotwica === kotwica) { setMenu(null); return; }
     if (co === "fast") { kom(`/fast ${d.fast ? "off" : "on"}`); return; }
-    if (co === "limit") limityWczytaj(true);
+    if (co === "limit" || (co === "model" && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS)) limityWczytaj(true);
     if (co === "kontekst" || co === "limit" || co === "tryb") { setMenu({ co, kotwica }); return; }
     setMenu({ co, kotwica, o: opcjeZPamieci(watek) });
     opcjeWatku(watek).then((o) => setMenu((m) => (m && m.co === co && m.kotwica === kotwica && m.o !== o ? { ...m, o } : m)),
@@ -607,13 +623,13 @@ function Stopka({ watek }) {
     ${menu && menu.co === "limit" && konto && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${T("limity.etykieta")} klasa="is-limit">
       <${LimitWybor} konto=${konto}/></${Wysuwka}>`}
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
-      ${o ? html`<${ModelWybor} o=${o} onWybierz=${wybierz} onZamknij=${zamknij}
+      ${o ? html`<${ModelWybor} o=${o} plany=${limity?.plany} onWybierz=${wybierz} onZamknij=${zamknij}
           onDodaj=${o.sesja ? () => setMenu((m) => m && { ...m, co: "klucz" }) : null}
           onLokalny=${o.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}
           dodatek=${telefon && html`<button type="button" class="j-wm-wys" onClick=${() => setMenu((m) => m && { ...m, co: "wysilek" })}>
             <${Slupki} poziom=${d.wysilek}/><span>${L("Wysiłek myślenia", "Thinking effort")}</span><span class="j-rozpych"></span>
             <b>${nazwaWysilku(d.wysilek)}</b><${Ikona} n="right" r=${12}/></button>`}/>`
-        : wczytuje(L("Model", "Model"), krotkiModel(d.model))}</${Wysuwka}>`}
+        : wczytuje(L("Wybrany model", "Selected model"), [d.dostawca, krotkiModel(d.model)].filter(Boolean).join(" · "))}</${Wysuwka}>`}
     ${menu && menu.co === "klucz" && o && o.sesja && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Klucz API sesji", "Session API key")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="KluczOmp" sesja=${o.sesja} zastepczy=${wczytuje(L("Klucz API", "API key"), o.sesja.nazwa)}
         onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
@@ -646,6 +662,7 @@ const wyborStartu = (o, m) => (o.modele.some((x) => x.biezacy && tenModel(x, m))
 const listaStartu = (o, wybor) => (wybor ? { ...o, modele: o.modele.map((m) => ({ ...m, biezacy: tenModel(m, wybor) })) } : o);
 
 function ModelStartu({ agent }) {
+  const limity = useLimity();
   const [o, setO] = useState(null);
   const [menu, setMenu] = useState(null);              // {kotwica, co: "model"|"lokalny"}
   const wybor = useSklep((s) => s.model_startu || null);
@@ -671,7 +688,7 @@ function ModelStartu({ agent }) {
       aria-expanded=${String(!!menu)} title=${`${model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`}
       onClick=${(e) => setMenu(menu ? null : { kotwica: e.currentTarget, co: "model" })}>${krotkiModel(model)}</button></span><span class="j-rozpych"></span>
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
-      <${ModelWybor} o=${listaStartu(o, wybor)} onWybierz=${wybierz} onZamknij=${zamknij}
+      <${ModelWybor} o=${listaStartu(o, wybor)} plany=${limity?.plany} onWybierz=${wybierz} onZamknij=${zamknij}
         onLokalny=${o.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}/></${Wysuwka}>`}
     ${menu && menu.co === "lokalny" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Model na tym komputerze", "Model on this computer")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${wczytuje(L("Na tym komputerze", "On this computer"))}
@@ -685,4 +702,11 @@ function ModelStartu({ agent }) {
         onZapisano=${wczytaj}/></${Wysuwka}>`}`;
 }
 
-Zasoby.daj({ Stopka, ModelStartu });
+function limityPoZapisie(wynik) {
+  LIMITY.zmiana = {};
+  LIMITY.d = wynik;
+  LIMITY.t = wynik ? Date.now() : 0;
+  LIMITY.sluchacze.forEach((f) => f());
+  OPCJE.clear();
+}
+Zasoby.daj({ Stopka, ModelStartu, limityPoZapisie });

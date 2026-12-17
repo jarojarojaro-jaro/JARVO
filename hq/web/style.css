@@ -1219,6 +1219,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-sz-sub::after { content: ""; flex: 1; height: 1px; background: var(--j-linia); }
 .j-sz-tresc .j-karta { margin-top: 16px; }
 .j-sz-uwaga { font-size: 12.5px; color: var(--j-tekst-2); margin-top: 8px; max-width: 620px; }
+.j-sz-zapis { margin: 0 16px 16px; padding: 16px; border-left: 3px solid var(--j-akcent); background: var(--j-tlo-aktywne); }
+.j-sz-zapis strong { display: flex; align-items: center; gap: 8px; color: var(--j-tekst); overflow-wrap: anywhere; }
+.j-sz-zapis p { margin: 8px 0 12px; color: var(--j-tekst-2); font-size: 13px; }
 .j-sz-akcje { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
 .j-karta { background: var(--j-tlo-karta); box-shadow: inset 0 1px 0 var(--j-hi), inset 0 0 0 1px var(--j-linia); overflow: hidden; }
 .j-wybor { display: flex; gap: 2px; flex-wrap: wrap; max-width: 100%; }
@@ -2939,6 +2942,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-wys-teraz { margin-left: auto; font: 500 13px var(--j-font-ui); color: var(--j-tekst); }
 .j-wys.is-model { width: min(400px, calc(100vw - 16px)); max-height: min(72vh, 620px); }
 .j-wm { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.j-wm .j-wm-wybrany { flex-direction: column; gap: 4px; overflow-wrap: anywhere; font: 500 13px var(--j-font-ui); color: var(--j-tekst-2); }
+.j-wm-wybrany strong { color: var(--j-tekst); font-size: 15px; }
 .j-wm-szukaj { display: flex; align-items: center; gap: 8px; margin: 10px 12px 6px; padding: 0 10px; height: 34px; background: var(--j-wneka);
   box-shadow: inset 0 0 0 1px var(--j-linia); color: var(--j-tekst-3); }
 .j-wm-szukaj:focus-within { box-shadow: inset 0 0 0 1px var(--j-linia-mocna); }

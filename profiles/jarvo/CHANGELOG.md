@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Wybór modelu pokazuje najpierw wybrany model z dostawcą i planem, a Mózg floty po zapisie wyświetla potwierdzenie i odsyła do użycia.
+
 - Po odświeżeniu rozmowy Operatora i Kernela także automatyczne dopiski zachowują kolejność odpowiedzi i kroków trwającej pracy.
 - Audyt stron używa Lighthouse 13.9.0.
 - Wiadomości w trakcie pracy stoją po wcześniejszych krokach, komendy i wyniki rozwijasz pod nazwą narzędzia, a opis myślenia zwija się po zakończeniu.

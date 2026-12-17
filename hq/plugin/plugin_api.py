@@ -2732,6 +2732,8 @@ def _rozdaj_klucze(home: Path, zmienna: str = "") -> None:
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     mod.sync(home, frozenset({zmienna}) if zmienna else frozenset())
+    if zmienna:
+        _limity_panelu.po_zapisie()
 
 
 # mózg z aplikacji (mozg.py): klucz API albo ChatGPT w pierwszym spotkaniu przełącza flotę; fleet.json czytany na
@@ -2758,8 +2760,8 @@ roz.raporty.dolacz(router, archiwum=RAPORTY, hub=HUB, log=_log_hq)
 roz.os_floty.dolacz(router, plik=OS_FLOTY.plik, log=_log_hq)
 # limity planów modeli w pasku (limity.py, docs/HQ.md „Limity planów”): GET /limity z `omp usage --json`
 _limity = _load("jarvo_hq_limity", "limity.py")
-_limity.dolacz(router, limity=_limity.Limity(
-    flota=lambda: _limity.z_floty(HOME / "profiles" / "jarvo", roz.aplikacja.dostawca)), log=_log_hq)
+_limity_panelu = _limity.Limity(flota=lambda: _limity.z_floty(HOME / "profiles" / "jarvo", roz.aplikacja.dostawca))
+_limity.dolacz(router, limity=_limity_panelu, log=_log_hq)
 # Podgląd na żywo (podglad_zywo.py, docs/HQ.md „Podgląd na żywo”): telefony floty (scrcpy-server przez adb) i Komputer
 # Jarva jednym WebSocketem /podglad/ws z uwierzytelnieniem WebSocketów dashboardu; strumień tylko, gdy ktoś patrzy
 podglad_zywo = _load("jarvo_hq_podglad_zywo", "podglad_zywo.py")

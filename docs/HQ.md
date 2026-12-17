@@ -1208,6 +1208,7 @@ innych kanałów etap 6.
   urządzeniu (`localStorage` `jarvo.do.v1`: zwykła rozmowa albo agent, który dalej jest we flocie; × i Esc cofają
   wybór agenta do Jarva); świeża instalacja = Jarvo. `#/nowa/<agent>` (też „Napisz” u Jarva w Ustawieniach › Zespół)
   ustawia tego agenta bez zmiany pamięci; skrót nowej rozmowy bez zmian.
+- **Wybór modelu:** na górze widać wybrany model i dostawcę rozmowy, a plan pochodzi z właściwego konta Hermesa albo omp. Wybór nie potwierdza, że ostatnią odpowiedź obsłużył główny dostawca. Po zapisie w **Mózgu floty** można sprawdzić użycie lub zmienić dostawcę.
 - **Model na starcie** (1.12 właściciel: „chcę wysłać lokalnemu modelowi, a nie mogę wybrać”): na starcie i w `#/nowa`
   obok „Do:” pigułka modelu (`ModelStartu` w pakiecie „stopka”, ten sam `ModelWybor` i ta sama wysuwka co w stopce
   rozmowy; w rdzeniu tylko wejście `Leniwy`). Lista z `GET /opcje?agent=<koordynator>` (komendy.py: `Wykonawca.opcje`
