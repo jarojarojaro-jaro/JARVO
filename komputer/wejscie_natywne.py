@@ -537,7 +537,7 @@ class SesjaNatywna(wejscie.Sesja):
         byla = wpisy[-1] if wpisy else None
         swieza = self.wejscie.zgoda_platnosci(okno.url)
         if byla is not None and swieza is not None and float(swieza.get("utworzona") or 0) > float(byla.get("t") or 0):
-            byla = None             # właściciel kliknął zgodę już po tamtej próbie (12.12 Docker: pierwsza nie przeszła)
+            byla = None             # właściciel kliknął nową zgodę po tamtej próbie: ponowienie idzie bez niego
         zadanie = str(self.klucz_ekranu) if self.klucz_ekranu is not None else ""
         lancuch: list[dict] = []
         for x in reversed(wpisy):   # ostatnie próby tej pracy kartą z sejfu, bez przerwy innej pracy
@@ -554,8 +554,10 @@ class SesjaNatywna(wejscie.Sesja):
             etykieta = maskuj(przycisk[0]) if callable(maskuj) else przycisk[0]
             return zasady.Werdykt(zasady.CZLOWIEK, "platnosc_byla", f"na tej stronie płatności ({strona} "
                                   f"„{tytul[:60]}”) Komputer już kliknął płatność {kiedy}; mogła przejść. "
-                                  "Sprawdź historię karty płatniczej i konto w serwisie; drugą płatność w ciągu doby "
-                                  "robi właściciel", f"„{etykieta[:60]}”", {"kategoria": "platnosc"})
+                                  "Sprawdź historię karty płatniczej i konto w serwisie; gdy nie przeszła, poproś "
+                                  "właściciela o nową zgodę `[[zgoda-platnosc: <kwota> | <domena>]]` i po jej "
+                                  "kliknięciu ponów płatność sam, bez oddawania mu ekranu",
+                                  f"„{etykieta[:60]}”", {"kategoria": "platnosc"})
         self._platnosc = (strona, tytul)
         return None
 
