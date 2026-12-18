@@ -10,9 +10,8 @@ argumenty modelu:
    poprawnych linii się sumuje. Baza kanbana tylko do odczytu.
 2. Płatność (`platnosc`): tylko kliknięcie właściciela w panelu, zapisane w `<dane>/jarvo/state/zgody-platnosci.json`
    (zapisz_zgode_platnosci woła trasa panelu): kwota, jeden odbiorca (domena sklepu), jedna płatność, ważna
-   WAZNOSC_PLATNOSCI_S, a po pierwszym kliknięciu płatności jeszcze DOKONCZENIE_PLATNOSCI_S. Stronę płatności
-   u znanego pośrednika (POSREDNICY, np. checkout.stripe.com) zgoda obejmuje przy każdym sklepie. Linia w karcie płatności nie daje: 8.12 model wpisał ją sam trzy razy i zakup za 14,76 USD
-   trwał 2 godziny.
+   WAZNOSC_PLATNOSCI_S, a po pierwszym kliknięciu płatności jeszcze DOKONCZENIE_PLATNOSCI_S.
+   Domena wspólnej kasy nie identyfikuje sklepu. Linia w zadaniu nie daje zgody na płatność.
 """
 from __future__ import annotations
 
@@ -37,7 +36,7 @@ PLIK_PLATNOSCI = Path("jarvo") / "state" / "zgody-platnosci.json"
 ODBIORCA = re.compile(r"^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
 # prośba o zgodę na płatność w wiadomości agenta: [[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]
 PROSBA_PLATNOSCI = re.compile(r"\[\[zgoda-platnosc:\s*(?P<kwota>[^|\]\n]{1,120}?)\s*\|\s*(?P<odbiorca>[^|\]\s]{4,253})\s*\]\]")
-# strony płatności pośredników: sklep odsyła na nie z kwotą, więc zgoda na sklep obejmuje i je
+# U tych pośredników ten sam host obsługuje zamówienia różnych sklepów.
 POSREDNICY = ("checkout.stripe.com", "buy.stripe.com", "paypal.com", "pay.google.com", "secure.payu.com", "payu.com",
               "przelewy24.pl", "tpay.com", "paddle.com", "paddle.net", "lemonsqueezy.com", "gumroad.com", "paynow.pl",
               "dotpay.pl", "bluemedia.pl", "autopay.pl", "revolut.com", "klarna.com", "adyen.com", "checkout.com")
@@ -245,11 +244,15 @@ def _host(strona: str | None) -> str:
         return ""
 
 
-def obejmuje(odbiorca: str, strona: str | None) -> bool:
-    """Czy zgoda na sklep `odbiorca` obejmuje stronę `strona` (adres albo host): ta domena, jej poddomena albo strona
-    płatności znanego pośrednika."""
+def posrednik(strona: str | None) -> bool:
     host = _host(strona)
-    return any(host == d or host.endswith("." + d) for d in (odbiorca, *POSREDNICY) if d)
+    return any(host == d or host.endswith("." + d) for d in POSREDNICY)
+
+
+def obejmuje(odbiorca: str, strona: str | None) -> bool:
+    """Domena sklepu lub jej poddomena. Domena pośrednika nie jest dowodem tożsamości sprzedawcy."""
+    host = _host(strona)
+    return bool(odbiorca and (host == odbiorca or host.endswith("." + odbiorca)) and not posrednik(host))
 
 
 def zgoda_platnosci(dane: str | Path, strona: str | None = None, *, teraz: float | None = None) -> dict | None:
@@ -260,18 +263,10 @@ def zgoda_platnosci(dane: str | Path, strona: str | None = None, *, teraz: float
         zgody = _zgody_platnosci(dane)
     except (OSError, ValueError):
         return None
-    pasuje = None
     for z in reversed(zgody):
-        if not z["utworzona"] <= teraz < z["wazna_do"]:
-            continue
-        if strona and not obejmuje(str(z.get("odbiorca") or ""), strona):
-            continue
-        if not strona or not obejmuje("", strona):
+        if z["utworzona"] <= teraz < z["wazna_do"] and (strona is None or obejmuje(z["odbiorca"], strona)):
             return z
-        if pasuje is not None:
-            return None  # wspólny pośrednik nie rozstrzyga, której płatności dotyczy klik
-        pasuje = z
-    return pasuje
+    return None
 
 
 def zuzyj_zgode_platnosci(dane: str | Path, ident: str, *, kto: str = "", teraz: float | None = None) -> bool:

@@ -1516,6 +1516,7 @@ def test_karta_z_sejfu_wpisana_bez_klikniecia_zgody(przegl, wejscie, monkeypatch
         klucz = k.sesja.klucz_ekranu                  # karta wpisana tu nie płaci bez kliknięcia w innym serwisie
         assert wejscie.karta_bez_klikania(klucz, "https://pay.jarvo.test/x") is True
         assert wejscie.karta_bez_klikania(klucz, "https://inny-sklep.example/pay") is False
+        assert wejscie.karta_bez_klikania(klucz, "https://checkout.stripe.com/c/pay/drugi") is False
         assert wejscie.karta_bez_klikania(None, "https://sklep.jarvo.test/") is False
         # przycisk płatności po karcie z sejfu też bez kliknięcia (12.12 Docker: „Subscribe” czekał na właściciela)
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})

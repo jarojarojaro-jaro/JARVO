@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Sam adres wspólnej kasy nie pozwala wpisać danych płatniczych ani użyć zgody na zakup w innym sklepie.
+
 - Stop obejmuje przerwaną partię wiadomości także po restarcie skrzynki i nie zatrzymuje nowego zadania.
 
 - Po restarcie panel odzyskuje brakującą wiadomość z zatwierdzoną płatnością, a po nowszym wpisie pozostawia ją wstrzymaną.

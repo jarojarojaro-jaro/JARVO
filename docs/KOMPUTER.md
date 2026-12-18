@@ -319,8 +319,8 @@ wejścia (użytkownik `pulpit`, wznawiany przez `start.sh` po awarii, uruchamian
 pisze w rozmowie jedną wiadomość z kwotą, sklepem i znacznikiem
 `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`; panel pokazuje pod nią kwotę, sklep pytanie „Użyć karty i zapłacić?” z kwotą i sklepem oraz przyciskami „Tak, użyj karty” i „Nie” obok siebie (kwota do 120 znaków). Kliknięcie
 (`POST /rozmowy/{wid}/zgoda-platnosci`) zapisuje zgodę w `<dane>/jarvo/state/zgody-platnosci.json`: na ten jeden
-sklep (domena strony, na której Komputer wpisuje kartę, musi być tą domeną, jej poddomeną albo stroną płatności
-znanego pośrednika, np. `checkout.stripe.com`), jedną płatność, ważną 30 minut, a po pierwszym kliknięciu przycisku
+sklep (domena strony, na której Komputer wpisuje kartę, musi być tą domeną lub jej poddomeną),
+jedną płatność, ważną 30 minut, a po pierwszym kliknięciu przycisku
 płatności jeszcze 5 minut na jej dokończenie. Serwer daje zgodę tylko prośbie, która stoi w wiadomości agenta w tej
 rozmowie od mniej niż 30 minut; po tym czasie do nowej zgody potrzeba świeżej prośby agenta.
 Gdy zapis zgody udał się, ale zabrakło miejsca na wiadomość, przy starcie panel sprawdza ślad kliknięcia
@@ -330,6 +330,8 @@ Uszkodzony rejestr blokuje płatność i zapis kolejnych zgód. Ponowienie tego 
 zwraca tę samą zgodę i pracę, bez przedłużenia ważności. Agent płaci w rozmowie albo w zadaniu z listy. Napisane „tak”, treść zadania, strona ani argumenty modelu zgody na płatność nie dają
 (`komputer/zgoda_karty.py`: `prosba_platnosci`, `zapisz_zgode_platnosci`, `zgoda_platnosci`). Tę samą zgodę czyta
 pulpit serwera i bramka telefonu tylko wtedy, gdy mogą potwierdzić odbiorcę. Dodanie karty bez obciążenia (konto, kredyt promocyjny) to ta sama prośba z kwotą 0.
+Formularz w ramce na stronie sklepu może obsługiwać pośrednik. Na samodzielnej stronie wspólnej kasy,
+np. `checkout.stripe.com`, sam adres nie potwierdza sprzedawcy. Komputer nie przenosi tam zgody sklepu.
 Przy płatności ze zgodą panelu Komputer sprawdza adres HTTPS i kwotę z walutą na przycisku.
 Gdy ceny nie widać, nie da się jej odczytać albo przekracza zgodę, Komputer nie klika.
 

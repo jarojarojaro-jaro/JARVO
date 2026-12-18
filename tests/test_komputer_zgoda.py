@@ -66,7 +66,7 @@ def test_zgoda_na_platnosc_tylko_z_klikniecia_wlasciciela(tmp_path):
     assert zgoda_karty.zgoda_platnosci(dane) is None                                     # sama prośba: brak zgody
     z = zgoda_karty.zapisz_zgode_platnosci(dane, **prosba, zrodlo="w_1:m_1", teraz=1000.0)
     assert zgoda_karty.zgoda_platnosci(dane, "https://app.higgsfield.ai/pricing", teraz=1100.0)["id"] == z["id"]
-    assert zgoda_karty.zgoda_platnosci(dane, "https://checkout.stripe.com/c/pay/cs_live", teraz=1100.0)["id"] == z["id"]
+    assert zgoda_karty.zgoda_platnosci(dane, "https://checkout.stripe.com/c/pay/cs_live", teraz=1100.0) is None
     for obca in ("https://higgsfield.ai.zly.example/pay", "https://zlyhiggsfield.ai/", "https://stripe.com.zly.example/",
                  "https://obca.example?to=@higgsfield.ai", "https://obca.example#@higgsfield.ai",
                  "https://higgsfield.ai:8443/", "https://user@higgsfield.ai/", "https://[", "http://higgsfield.ai/"):
@@ -79,6 +79,14 @@ def test_zgoda_na_platnosc_tylko_z_klikniecia_wlasciciela(tmp_path):
     assert zgoda_karty.zgoda_ze_zrodla(dane, "w_1:m_1")["id"] == z["id"]                 # jedna prośba: jedna zgoda
     with pytest.raises(ValueError):
         zgoda_karty.zapisz_zgode_platnosci(dane, "5 USD", "nie domena", zrodlo="x")
+
+
+def test_wspolna_kasa_nie_jest_sprzedawca(tmp_path):
+    z = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "checkout.stripe.com", zrodlo="w:p")
+    for sklep in ("pierwszy", "drugi"):
+        assert zgoda_karty.zgoda_platnosci(tmp_path, f"https://checkout.stripe.com/c/pay/{sklep}") is None
+    assert zgoda_karty.zgoda_platnosci(tmp_path, "") is None
+    assert zgoda_karty.zgoda_ze_zrodla(tmp_path, "w:p") == z
 
 
 def test_rownolegle_zgody_i_jedno_uzycie(tmp_path):

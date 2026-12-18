@@ -504,10 +504,14 @@ class SesjaNatywna(wejscie.Sesja):
             return zasady.Werdykt(zasady.ODMOWA, "karta", f"w sejfie nie ma karty „{nazwa}”: zapisz ją z pliku sejfu "
                                   f"konfiguracji z jej danymi poleceniem `jarvo komputer karta {nazwa} --z-pliku "
                                   "<plik>` albo czterema liniami na wejście tego polecenia")
-        if s is not None and s.karta_floty(nazwa):            # polecenie właściciela wystarcza
-            return zasady.Werdykt(zasady.TAK, cel=f"karta z sejfu „{nazwa}” na polecenie właściciela")
         okno = s.okno(self._okno_dzialania(args)) if s is not None else None
-        if self.wejscie.zgoda_platnosci(okno.url if okno is not None else "brak-strony.invalid") is None:
+        adres = okno.url if okno is not None else ""
+        if not adres or not zgoda_karty.obejmuje(zasady_natywne.strona(adres), adres):
+            return zasady.Werdykt(zasady.ODMOWA, "platnosc_odbiorca",
+                                  "Nie potwierdzono sklepu. Sam adres pośrednika nie wystarcza. Nie wpisano danych.", cel)
+        if s.karta_floty(nazwa):
+            return zasady.Werdykt(zasady.TAK, cel=f"karta z sejfu „{nazwa}” na polecenie właściciela")
+        if self.wejscie.zgoda_platnosci(adres) is None:
             inna = self.wejscie.zgoda_platnosci()
             powod = (f"zgoda właściciela jest na płatność w {inna['odbiorca']}, a ta strona to "
                      f"{zasady_natywne.strona(okno.url) if okno is not None else '?'}" if inna
@@ -531,8 +535,10 @@ class SesjaNatywna(wejscie.Sesja):
             return None
         przycisk = zasady.przycisk_wrazliwy(self.ctx.cel("click", args))
         okno = s.okno(nr)
-        if not przycisk or przycisk[1] != "platnosc" or okno is None:
+        if not przycisk or przycisk[1] != "platnosc":
             return None
+        if okno is None or not okno.url or okno.url != self.ctx.adres_dzialania:
+            return zasady.Werdykt(zasady.ODMOWA, "platnosc_odbiorca", "Strona płatności uległa zmianie. Nie kliknięto.")
         if nazwa == "double_click":
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_podwojna", "Płatność wymaga pojedynczego kliknięcia.")
         swieza = self.ctx.zgoda_kliku
@@ -729,7 +735,7 @@ class WejscieNatywne:
 
     def oznacz_bez_klikania(self, klucz, strona: str) -> None:
         """Zadanie `klucz` wpisało kartę z sejfu na polecenie właściciela na stronie `strona`: przycisk płatności po
-        niej (ta strona, jej poddomeny i pośrednik płatności) też idzie bez kliknięcia (decyzja JARO 12.12), przez
+        niej (ta strona lub jej poddomeny) też idzie bez kliknięcia (decyzja JARO 12.12), przez
         OKNO_PLATNOSCI; płatność w innym serwisie dalej wymaga karty wpisanej tam albo zgody właściciela."""
         if klucz is None or not strona:
             return
