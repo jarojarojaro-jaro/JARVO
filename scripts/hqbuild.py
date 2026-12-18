@@ -120,6 +120,7 @@ PAKIETY = {
     # okno podglądu na żywo (dekoder H.264 WebCodecs, JPEG Komputera, stany, zakładki): po kliknięciu „Podgląd na
     # żywo”; w rdzeniu zostaje tylko wykrywanie urządzenia z kroku i przycisk (41-na-zywo.js)
     "podglad": {"pliki": ("42-podglad.js",), "zalezy": ()},
+    "krok": {"pliki": ("32-krok-szczegoly.js",), "zalezy": ()},
     # pasek podagentów sesji omp z listą (37-podagenci-pasek.js): gdy rozmówca ma podagentów; licznik w rdzeniu
     "podagenci": {"pliki": ("37-podagenci-pasek.js",), "zalezy": ()},
     # REACTOR (42-reaktor.js): kolumna z liczbami serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI
