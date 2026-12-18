@@ -285,11 +285,18 @@ def _sprawdz_eksport(pg, ekran):
 
 def nacisnij(pg, cdp, ramka, el, tel):
     pg.keyboard.press('Shift')  # modalność klawiatury dla :focus-visible
-    fokus = el.evaluate('e => przygotuj(e)')
+    pierwszy, fokus = el.evaluate("""e => [e.matches('.j-wczesniej')
+        ? e.closest('.j-os')?.querySelector('[data-wpis]')?.dataset.wpis : null, przygotuj(e)]""")
     # Po opuszczeniu wyszukiwarki zmienia się wysokość arkusza. Mierz dopiero docelową pozycję.
     el.wait_for_element_state('stable')
     pkt = el.evaluate('e => punktKlikniecia(e)')
     pkt['fokus'] = fokus
+    if pierwszy and pkt.get('stan') == 'poza widokiem':
+        # Przewinięcie może uruchomić doładowanie przed kliknięciem. Nowa wiadomość na końcu nie wystarcza.
+        ile = el.evaluate("""(e, id) => [...e.closest('.j-os').querySelectorAll('[data-wpis]')]
+            .findIndex(w => w.dataset.wpis === id)""", pierwszy)
+        if ile > 0:
+            return {'stan': 'doładowano przy przewijaniu', 'starsze': ile, 'fokus': fokus}
     if not pkt['dostepna']:
         return pkt
     x, y = pkt['x'], pkt['y']
@@ -679,6 +686,7 @@ def podsumuj(wynik, out):
                   bez_klikniecia=sum(k['stan'] == 'brak kliknięcia' for k in lista),
                   zasloniete=sum(k['stan'] == 'zasłonięta' for k in lista),
                   poza_widokiem=sum(k['stan'] == 'poza widokiem' for k in lista),
+                  doladowano=sum(k['stan'] == 'doładowano przy przewijaniu' for k in lista),
                   zniknely=sum(k['stan'] == 'zniknęła' for k in lista),
                   braki=sum('brak' in e for e in wynik['ekrany']), poza_zakresem=len(wynik.get('poza_zakresem', [])))
     wynik['liczby'] = liczby
