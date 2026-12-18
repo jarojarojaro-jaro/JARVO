@@ -64,6 +64,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 from . import paczka, silniki, straz_omp
@@ -380,6 +381,18 @@ def cel(w, m: dict) -> tuple[str, str]:
     if w.czat and w.watek:
         return w.czat, w.watek
     return str(m.get("chat_id") or ""), str(m.get("watek") or "")
+
+
+def _zajmij_wiadomosc(p: Path, blokady: ExitStack) -> bool:
+    """Wycofanie i przekazanie do modelu nie mogą jednocześnie wygrać na tym samym pliku."""
+    import fcntl
+
+    try:
+        f = blokady.enter_context(p.open("rb"))
+        fcntl.flock(f, fcntl.LOCK_EX)
+        return os.path.samefile(f.fileno(), p)
+    except FileNotFoundError:
+        return False
 
 
 def wczytaj(w) -> list[tuple[Path, dict]]:
@@ -808,6 +821,7 @@ class Tura:
         self.dopiski: dict[str, dict] = {}         # plik w nowe/ → {p, m, tekst, stan}
         # pliki w nowe/, które czekają na własną turę; te sprzed startu tury (np. ponad partię) nie są dopiskami
         self.pominiete: set[str] = {p.name for p in rdzen.czekajace(self.w)} if gdzie is not None else set()
+        self.blokady_dopiskow = ExitStack()
         self.przygotowane: queue.Queue = queue.Queue()
         self.po_kompresji: queue.Queue = queue.Queue()   # blok startowy po kompresji w tej turze (tekst do steera)
         self.odpowiedz = ""
@@ -1067,8 +1081,11 @@ class Tura:
             if not otwarta or self.zatrzymana is not None:
                 d["stan"] = "wrocil"
                 continue
-            d.update(tekst=tekst, stan="wyslany")
             img = obrazy_rpc(obrazy)
+            if not _zajmij_wiadomosc(d["p"], self.blokady_dopiskow):
+                d["stan"] = "wycofany"
+                continue
+            d.update(tekst=tekst, stan="wyslany")
             self.s.rpc.wyslij("steer", message=tekst, **({"images": img} if img else {}))
             log(self.w, f"tura {self.id}: dopisek {nazwa} wysłany jako steer")
         try:                                       # blok startowy po kompresji w trakcie tury (wątek z obsluz)
@@ -1367,7 +1384,7 @@ class Sesja:
         self.ruch = time.time()
 
     # ---- tury
-    def tura_z(self, wszystkie: list[tuple[Path, dict]]) -> None:
+    def tura_z(self, wszystkie: list[tuple[Path, dict]], blokady: ExitStack) -> None:
         gdzie = cel(self.w, wszystkie[0][1])
         partia = []
         ile = 0
@@ -1383,16 +1400,12 @@ class Sesja:
             return
         nazwa = self.silnik_tury()
         if nazwa != "omp":
-            return self.tura_obca(nazwa, partia, gdzie)
+            return self.tura_obca(nazwa, partia, gdzie, blokady)
         obce_do = len(rdzen.obce_tury(self.w))
         tresc, obrazy = prompt(self.w, partia, self.model, self.myslenie, self.fast)
         rpc = self.proces(tura=True)
-        zywe = [x for x in partia if x[0].exists()]
-        if not zywe:
-            return
-        if len(zywe) != len(partia):
-            partia = zywe
-            tresc, obrazy = prompt(self.w, partia, self.model, self.myslenie, self.fast)
+        if not all(_zajmij_wiadomosc(p, blokady) for p, _ in partia):
+            return  # kolejny obieg ułoży nowy prompt z pozostałych wiadomości
         t = Tura(self, partia, gdzie)
         t.obce_do = obce_do
         log(self.w, f"tura {t.id}: {sum(m.get('zrodlo') != 'limit' for _, m in partia)} wiadomości")
@@ -1410,7 +1423,7 @@ class Sesja:
             return "omp"
         return nazwa
 
-    def tura_obca(self, nazwa: str, partia: list[tuple[Path, dict]], gdzie: tuple[str, str]) -> None:
+    def tura_obca(self, nazwa: str, partia: list[tuple[Path, dict]], gdzie: tuple[str, str], blokady: ExitStack) -> None:
         """Tura na obcym silniku (proces jednej tury): pierwsza po omp dostaje paczkę przejęcia, kolejne wznawiają
         sesję natywną z silnik.json."""
         w = self.w
@@ -1421,17 +1434,13 @@ class Sesja:
         wznow = rdzen.silnik_skrzynki(w)["sesja_obca"]
         rpc = silniki.wybierz(w, nazwa)(w, wznow=wznow)
         tresc, _obrazy = prompt(w, list(partia), linia_silnika=rpc.linia_modelu())   # obrazy: ścieżki w tekście
-        zywe = [x for x in partia if x[0].exists()]
-        if not zywe:
-            return
-        if len(zywe) != len(partia):
-            partia = zywe
-            tresc, _obrazy = prompt(w, list(partia), linia_silnika=rpc.linia_modelu())
         if not wznow:
             try:
                 tresc = paczka.przejecie(w) + "\n\n" + tresc
             except Exception as e:                   # noqa: BLE001 (bez paczki tura i tak rusza)
                 log(w, f"paczka przejęcia: {type(e).__name__}: {str(e)[:300]}")
+        if not all(_zajmij_wiadomosc(p, blokady) for p, _ in partia):
+            return
         self.rpc = rpc
         t = Tura(self, list(partia), gdzie)
         log(w, f"tura {t.id} ({nazwa}{', wznowienie ' + wznow if wznow else ', paczka przejęcia'}): "
@@ -1462,7 +1471,7 @@ class Sesja:
     def prowadz(self, t: Tura) -> None:
         start = time.time()
         try:
-            with t.plik.open("a", encoding="utf-8") as f:
+            with t.blokady_dopiskow, t.plik.open("a", encoding="utf-8") as f:
                 t.f = f
                 try:
                     # stan dostaje turę dopiero pod tą obsługą: SIGTERM tuż po zapisie też kończy plik tury linią
@@ -1750,7 +1759,10 @@ class Sesja:
                 self.wznow_po_ostrzezeniu()
                 wszystkie = wczytaj(self.w)
                 if wszystkie:
-                    self.tura_z(wszystkie)
+                    with ExitStack() as blokady:
+                        self.tura_z(wszystkie, blokady)
+                        if self.tura is not None:
+                            self.prowadz(self.tura)
                     continue
                 if self.rpc is None:
                     return 0

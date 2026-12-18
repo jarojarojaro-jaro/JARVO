@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Skrzynka omp nie potwierdza wycofania wiadomości, którą już przekazuje modelowi.
+
 - Wiadomość zatrzymana przed startem w sesji omp pozostaje zatrzymana po restarcie i ponownej dostawie. Przycisk Ponów uruchamia ją jako nowe zadanie.
 
 - Spóźniony Stop w rozmowie omp nie zatrzymuje kolejnej pracy tej samej sesji.

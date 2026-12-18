@@ -1074,14 +1074,20 @@ def wycofaj(w: Wpis, klucz: str) -> bool:
     if p is None or not p.is_file():
         return False
     try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-        if not isinstance(d, dict) or d.get("wlaczony"):
-            return False
-        t = czytaj_stan(w).get("tura")
-        if isinstance(t, dict) and zyje(t.get("pid")) and klucz in (t.get("klucze") or []):
-            return False
-        w.wycofane.mkdir(exist_ok=True)
-        p.replace(w.wycofane / p.name)
+        with p.open(encoding="utf-8") as f:
+            if fcntl is None:
+                return False
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if not os.path.samefile(f.fileno(), p):
+                return False
+            d = json.load(f)
+            if not isinstance(d, dict) or d.get("wlaczony"):
+                return False
+            t = czytaj_stan(w).get("tura")
+            if isinstance(t, dict) and zyje(t.get("pid")) and klucz in (t.get("klucze") or []):
+                return False
+            w.wycofane.mkdir(exist_ok=True)
+            p.replace(w.wycofane / p.name)
     except (OSError, ValueError):
         return False
     return True

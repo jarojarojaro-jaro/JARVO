@@ -272,6 +272,23 @@ def test_limit_dotyczy_modelu_inny_model_wznawia_od_razu(w):
     assert not om.wycofaj(w, "k9")
 
 
+def test_wycofanie_po_wyslaniu_przed_zapisem_tury_nie_udaje_sukcesu(w, at, monkeypatch):
+    om.wyslij(w, "w toku", "k1")
+    wyslij = so.Rpc.wyslij
+    wycofania = []
+
+    def w_trakcie(self, typ, **pola):
+        ident = wyslij(self, typ, **pola)
+        if typ == "prompt":
+            wycofania.append(om.wycofaj(w, "k1"))
+        return ident
+
+    monkeypatch.setattr(so.Rpc, "wyslij", w_trakcie)
+    so.skrzynka(w, Telegram())
+    assert wycofania == [False]
+    assert om.przebieg(w, "k1")["stan"] == "gotowe"
+
+
 def test_stop_przed_startem_przetrwa_powtorna_dostawe_i_restart(w, at):
     (at / "tryb").write_text("ok")
     om.wyslij(w, "pierwotne polecenie", "k9")
@@ -733,8 +750,10 @@ def test_tura_bez_wiadomosci_wysyla_dopisek_jako_steer(w):
     s = type("S", (), {"w": w, "rpc": rpc})()
     t = so.Tura(s, [], None)
     om.dopisz(w, "dawaj, działaj", "k2")
-    t.pilnuj()
-    assert [typ for typ, _ in wyslane] == ["steer"] and "dawaj, działaj" in wyslane[0][1]["message"]
+    with t.blokady_dopiskow:
+        t.pilnuj()
+        assert [typ for typ, _ in wyslane] == ["steer"] and "dawaj, działaj" in wyslane[0][1]["message"]
+        assert not om.wycofaj(w, "k2")
 
 
 def test_niedostarczony_dopisek_wraca_jako_tura(w, at):
