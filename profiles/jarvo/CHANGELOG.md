@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- W prostym widoku dwie podobne wersje długiego raportu z jednej tury mają wspólną odpowiedź, wcześniejszą można rozwinąć.
+
 - Odpowiedź końcowa sesji pomija identyczny raport wysłany już w tej samej turze, zachowując nowy wynik.
 
 - „Nie” pod prośbą o płatność blokuje zgodę z drugiego okna również po restarcie.

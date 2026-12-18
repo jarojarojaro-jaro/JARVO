@@ -670,6 +670,20 @@ const Os = (() => {
   // odpowiedź, czas nagłówka = godzina tej odpowiedzi (9.12: wiadomość napisana o 16:00 w turze od 14:49 stała pod
   // godziną 14:49), pliki ze wszystkich; karty przekazane w turze stoją pod nią. Kroki po
   // ostatnim tekście (tura w toku) też idą do niej. Raport rutyny i Szczegóły zostają osobno. Zmienia `out` w miejscu.
+  // Dwa wydania długiego raportu w jednej turze. Nie kasuj wcześniejszych liczb ani nie łącz różnych decyzji.
+  function aktualizacjaRaportu(a, b) {
+    if (!a.oddane || !a.przebieg_id || !b || b.rodzaj !== "agent" || b.agent !== a.agent ||
+        b.przebieg_id !== a.przebieg_id || b.czeka_na_tak || a.pliki?.length || b.pliki?.length ||
+        !a.tekst || a.tekst.length < 400 || !b.tekst || b.tekst.length < 400 ||
+        a.tekst.includes("[[") || b.tekst.includes("[[") || a.tekst.includes("```") || b.tekst.includes("```")) return false;
+    const slowa = (t) => new Set(t.toLowerCase().match(/[\p{L}\d]{4,}|\d+/gu) || []);
+    const pierwsza = slowa(a.tekst), druga = slowa(b.tekst);
+    if (pierwsza.size < 25 || druga.size < 25) return false;
+    let wspolne = 0;
+    for (const s of pierwsza) if (druga.has(s)) wspolne++;
+    return wspolne >= pierwsza.size * 0.75 && wspolne >= druga.size * 0.5;
+  }
+
   function zlozTury(out) {
     const tura = (a, x) => a.agent === x.agent && (a.przebieg_id || null) === (x.przebieg_id || null);
     const komentarz = (a, ts) => (String(a.tekst || "").trim() ? [{ ts, komentarz: a.tekst }] : []);
@@ -677,6 +691,13 @@ const Os = (() => {
     while (i < out.length) {
       const a = out[i];
       if (a.rodzaj !== "agent" || a.czeka_na_tak) { i++; continue; }
+      if (aktualizacjaRaportu(a, out[i + 1])) {
+        const b = out[i + 1];
+        out.splice(i, 2, { ...b, poprzedniRaport: { tekst: a.tekst, ts: a.ts },
+          kroki: (a.kroki || []).concat(b.kroki || []) });
+        i++;
+        continue;
+      }
       let m = a, j = i + 1, tsTekstu = a.ts;
       const karty = [];
       // skończona sprawa oddana w trakcie tury (`oddane`, znacznik [[oddaj]]) zamyka swoją wiadomość: następne teksty

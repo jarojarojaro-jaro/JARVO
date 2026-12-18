@@ -1829,6 +1829,14 @@ test("Os.podzialDymka: dymek w trakcie tury układa się jak odpowiedź na osi p
     { id: "a3", rodzaj: "agent", ts: 30, agent: "op", przebieg_id: "p1", tekst: "Pi: arm64." }], []);
   eq(osOddane.map((x) => x.id), ["w1", "a1", "a3"]);
   eq(osOddane[1].tekst, "Plan dyktowania gotowy.");
+  const raport = Array.from({length: 55}, (_, i) => `pomiar${i} wynik ${i}`).join("\n");
+  const wczesny = {id: "a1", rodzaj: "agent", ts: 10, agent: "op", przebieg_id: "p1", tekst: raport, oddane: true};
+  const pelny = {...wczesny, id: "a2", ts: 30, tekst: raport.replace("wynik 5", "wynik 7") + "\nWniosek.", oddane: false};
+  const razem = Os.widok([wczesny, pelny], []);
+  eq(razem.map(x => x.tekst), [pelny.tekst]);
+  eq(razem[0].poprzedniRaport, {tekst: raport, ts: 10});
+  for (const zmiana of [{przebieg_id: "p2"}, {czeka_na_tak: true}, {agent: "gpu"}, {pliki: [{path: "a.mp4"}]}])
+    eq(Os.widok([wczesny, {...pelny, ...zmiana}], []).map(x => x.id), ["a1", "a2"]);
   eq(osOddane[2].kroki.map((x) => x.komentarz || x.narzedzie), ["task", "Sprawdzam Pi."]);
   // 9.12: w dwugodzinnej turze właściciel trzy razy dopytywał o to samo, bo odpowiedzi na dopiski stały w zwiniętych
   // krokach. Pierwszy tekst odcinka po dopisku to wiadomość z własną godziną, następne teksty zostają komentarzami;
