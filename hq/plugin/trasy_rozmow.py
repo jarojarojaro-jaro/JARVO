@@ -709,18 +709,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                         if powod:                   # agent pracuje, ale dopisać się nie da: czeka w kolejce z powodem
                             ostrzezenia.append(f"dopisz_niemozliwe:{powod}")
                         continue
-                    tekst_a = m.kontekst.prosba_wlasciciela(prosba, inni=[x for x in adresaci if x != a], nazwy=n)
-                    try:
-                        if cel.get("zaplecze") == "omp":
-                            dopisane[a] = await rej.dopisz_omp(cel["id"], tekst_a, media=[o["path"] for o in obrazy])
-                        else:
-                            dopisane[a] = await rej.dopisz(cel["id"], tekst_a)
-                    except przebiegi.Blad:
-                        ostrzezenia.append("dopisz_niemozliwe:odmowa")
-                    sprawdz_watek(db.watek(wid))    # usunięty na stałe w trakcie steera: 404 (w koszu: wpis zostaje)
-                cele = [q["dopisany_do"] for q in dopisane.values() if q.get("dopisany_do")]
-                if cele:
-                    dane["dopisane_do"] = cele[0]
+                    dopisane[a] = cel
+                sprawdz_watek(db.watek(wid), kosz=False)
             if body.odpowiedz_na and ochrona.WPIS_RE.fullmatch(body.odpowiedz_na):
                 dane["odpowiedz_na"] = body.odpowiedz_na
             if prz.get("czat"):                     # zwykła rozmowa: do modelu, bez roli koordynatora
@@ -736,29 +726,35 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                                                            dane={"typ": "dolaczyl", "agent": a}))
                         if watek.get("zaplecze") != "omp":
                             db.zapewnij_czlonka(wid, a)
-                        if a in dopisane:
-                            nowe.append(db.zmien_przebieg(dopisane[a]["id"], wpis_id=w["id"]))
-                            continue
                         tekst_a = m.kontekst.prosba_wlasciciela(prosba, inni=[x for x in adresaci if x != a], nazwy=n)
+                        lancuch = dopisane[a]["lancuch_id"] if a in dopisane else w["id"]
                         nowe.append(rej.zlec(watek_id=wid, wpis_id=w["id"], agent=a, prosba=tekst_a,
-                                             obrazy=obrazy, lancuch_id=w["id"], po_zapisie=do_ogloszenia,
+                                             obrazy=obrazy, lancuch_id=lancuch, po_zapisie=do_ogloszenia,
                                              nadzorowany=a != koordynator and not watek.get("czat"),
                                              czat=bool(prz.get("czat"))))
         except sqlite3.Error as e:
-            if not dopisane:
-                usun_obrazy(obrazy)
+            usun_obrazy(obrazy)
             raise BladTrasy(503, "zapis_wysylki", "Nie potwierdzono zapisu wiadomości. Sprawdź rozmowę.",
                             "Message storage was not confirmed. Check the conversation.") from e
         except BaseException:
-            if not dopisane:
-                usun_obrazy(obrazy)
+            usun_obrazy(obrazy)
             raise
         if w.get("powtorzony"):              # wyścig dwóch żądań z tym samym kluczem
             usun_obrazy(obrazy)
             return {"wpis": w, "przebiegi": [], "ostrzezenia": []}
         # Publikujemy dopiero po zatwierdzeniu całego zapisu.
-        if dane.get("dopisane_do"):
-            rej.zaznacz_ciecie(dane["dopisane_do"], w)
+        if dopisane:
+            for i, q in enumerate(nowe):
+                if q["agent"] in dopisane:
+                    nowe[i] = await rej.dopisz_zapisany(q, dopisane[q["agent"]])
+                    if nowe[i]["stan"] == "kolejka":
+                        ostrzezenia.append("dopisz_niemozliwe:odmowa")
+            cel_id = next((q["dopisany_do"] for q in nowe if q.get("dopisany_do")), None)
+            if cel_id:
+                dane["dopisane_do"] = cel_id
+                w = db.zmien_dane_wpisu(w["id"], dane) or w
+                rej.zaznacz_ciecie(cel_id, w)
+            do_ogloszenia = [q for q in nowe if q["stan"] == "kolejka"]
         hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)
         if blokada_floty:
             msg_pl = "Praca floty wymaga trybu pełnego (/tryb pelny) albo modelu w chmurze."
@@ -1440,20 +1436,26 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                     return next((q for q in db.przebiegi_watku(wid) if q.get("wpis_id") == jest["id"]), None) or p
             if not body.tekst.strip():
                 raise BladTrasy(422, "zle_dane", "Nie ma czego dopisać.", "There is nothing to add.")
-            q = await rej.dopisz(pid, body.tekst)
+            if p["stan"] not in ("pracuje", "czeka_na_ture", "przyjety") or not (p.get("run_id") or p.get("zaplecze") == "omp"):
+                raise BladTrasy(409, "nieaktywny", "Agent teraz nie pracuje.", "The agent is not working right now.")
             koord = (db.watek(wid) or {}).get("koordynator") or "jarvo"
             wpis = dict(rodzaj="wlasciciel", tekst=body.tekst, tresc=body.tekst, adresaci=[p["agent"]],
                         tryb="jarvo" if p["agent"] == koord else "bezposrednio", dane={"dopisane_do": pid})
-            w = db.dodaj_wpis(wid, **wpis, klucz=body.klucz)
-            if w.get("powtorzony"):     # klucz zajęła w trakcie steera inna wiadomość: steer już poszedł, wpis bez klucza
-                w = db.dodaj_wpis(wid, **wpis)
+            do_ogloszenia = []
+            with db.zapis_wysylki():
+                w = db.dodaj_wpis(wid, **wpis, klucz=body.klucz)
+                if w.get("powtorzony"):
+                    raise BladTrasy(409, "klucz_zajety", "Klucz innej wiadomości.", "Message key already in use.")
+                q = rej.zlec(watek_id=wid, wpis_id=w["id"], agent=p["agent"], rola=p["rola"],
+                             lancuch_id=p["lancuch_id"], prosba=body.tekst, po_zapisie=do_ogloszenia)
             rej.zaznacz_ciecie(pid, w)
             hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)
-            q = db.zmien_przebieg(q["id"], wpis_id=w["id"])
+            rej.oglos_zlecenia(wid, do_ogloszenia)
+            nowy_wpis.append(w["id"])
+            q = await rej.dopisz_zapisany(q, p)
             nowy = db.aktywnosc(wid, at=w["utworzony_at"], podglad=f"Ty: {body.tekst}")
             db.przeczytane(wid, w["utworzony_at"])
             hub.nadaj("watek.zmiana", {"watek": przebiegi.watek_krotki(db.watek(wid) or nowy)})
-            nowy_wpis.append(w["id"])
             return q
 
         def _biezacy(sil) -> dict:

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Dopisek zostaje w rozmowie przed wysłaniem do agenta, a utrata potwierdzenia nie powoduje drugiej wysyłki w ciemno.
+
 - Eksport bez rozmów w wybranym zakresie pokazuje informację i nie pobiera pustego pliku.
 
 - Po pracy w tle każdy wynik budzi agenta osobno, bez ponownego zlecenia po Stop i bez utraty powiadomienia przy błędzie zapisu.

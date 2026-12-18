@@ -2395,34 +2395,6 @@ class Rejestr:
         finally:
             self._stop_w_locie.discard(pid)
 
-    async def dopisz(self, pid: str, tekst: str, *, wpis_id: str | None = None) -> dict:
-        """Steer do trwającej tury `pid` (przebieg `pracuje`). Zwraca nowy przebieg `dopisany`. Wiersz powstaje przed
-        steerem (koniec tamtej tury w trakcie steera go widzi i rozstrzyga po `pending_steer`), steer odrzucony =
-        wiersz usunięty, bez śladu w strumieniu."""
-        p = self._wez(pid)
-        if p["stan"] not in ("pracuje", "czeka_na_ture", "przyjety") or not p.get("run_id"):
-            raise Blad(409, "nieaktywny", "Agent teraz nie pracuje, wiadomość może poczekać w kolejce.",
-                       "The agent is not working right now, the message can wait in the queue.")
-        q = self.db.dodaj_przebieg(watek_id=p["watek_id"], wpis_id=wpis_id, agent=p["agent"], rola=p.get("rola") or "rozmowa",
-                                   zrodlo="wlasciciel", lancuch_id=p["lancuch_id"], stan="dopisany", powod="",
-                                   dopisany_do=pid, payload={"prosba": tekst, "obrazy": []})
-        self._w_locie.add(q["id"])
-        try:
-            await self.brama.dopisz(self._profil_bramy(p), p["run_id"], tekst)
-        except BaseException as e:
-            self._w_locie.discard(q["id"])
-            self.db.usun_przebieg(q["id"])
-            if isinstance(e, self.BladBramy):
-                if e.kod in ("nieaktywny", "konflikt", "brak"):
-                    raise Blad(409, "nieaktywny", "Agent właśnie kończy, wiadomość może poczekać w kolejce.",
-                               "The agent is finishing, the message can wait in the queue.") from None
-                raise Blad(503, "brama", "Jarvo chwilowo nie odpowiada, spróbuj jeszcze raz.",
-                           "Jarvo is not responding right now, try again.") from None
-            raise
-        self._w_locie.discard(q["id"])
-        self.log(f"jarvo-hq: przebieg {q['id']} {q['agent']} —→dopisany (do {pid})")
-        return self._po_steerze(q)
-
     async def _auto_dopisz(self, p: Mapping) -> bool:
         """Dyspozytor: wiadomość właściciela czekająca na koniec tury członka (`zajety_agent`, np. sprzed wdrożenia
         albo odrzucona przez steer, bo tura dopiero ruszała) idzie do tej tury, gdy tylko przyjmuje ona dopiski
@@ -2497,6 +2469,17 @@ class Rejestr:
                 await self.brama.dopisz(self._profil_bramy(akt), akt["run_id"], tekst)
         except BaseException as e:
             self._w_locie.discard(pid)
+            if akt.get("zaplecze") != "omp" and (isinstance(e, asyncio.CancelledError)
+                                                 or isinstance(e, self.BladBramy) and e.dotarlo):
+                # Utrata odpowiedzi nie oznacza odmowy. Jak po restarcie, sprawdź ślad odbioru po końcu tury.
+                self._sprzed_startu.add(pid)
+                dz = self._dzienniki.get(akt["id"])
+                if dz and dz.dopisane.get(pid) == "wlaczony":
+                    dz.dopisane[pid] = "sprawdz"
+                wynik = self._po_steerze(q)
+                if isinstance(e, asyncio.CancelledError):
+                    raise
+                return wynik
             z_powrotem()
             if isinstance(e, Exception):            # odmowa bramy albo skrzynki; anulowanie zadania idzie dalej
                 raise Blad(409, "nieaktywny", "Agent właśnie kończy, wiadomość pójdzie normalnie.",
@@ -2556,39 +2539,15 @@ class Rejestr:
         except Exception:
             return False
 
-    async def dopisz_omp(self, pid: str, tekst: str, *, media: Iterable[str] = ()) -> dict:
-        """Dopisek do sesji omp (`omp_sesje.dopisz`, klucz = id nowego przebiegu): trwająca tura skrzynki dostaje go
-        jako `steer` (przebieg `dopisany`, potem `wlaczony` albo, gdy tura skończyła się przed nim, własna tura:
-        `przyjety` → `pracuje` → koniec; rozstrzyga `_omp_petla`); bez trwającej tury skrzynka kładzie go jak
-        zwykłą wiadomość (od razu `przyjety`). Wiersz powstaje przed zapisem do skrzynki; błąd zapisu = wiersz usunięty."""
-        p = self._wez(pid)
-        if p.get("zaplecze") != "omp" or p["stan"] not in ("przyjety", "pracuje"):
-            raise Blad(409, "nieaktywny", "Rozmówca teraz nie pracuje, wiadomość pójdzie normalnie.",
-                       "The partner is not working right now, the message will be sent normally.")
-        w = await self._w_tle(self._wpis_omp, p)
-        if w is None or getattr(w, "blad", ""):
-            raise Blad(409, "nieaktywny", "Rozmówca jest niedostępny.", "The partner is unavailable.")
-        q = self.db.dodaj_przebieg(watek_id=p["watek_id"], wpis_id=None, agent=p["agent"], rola="rozmowa",
-                                   zrodlo="wlasciciel", lancuch_id=p["lancuch_id"], stan="dopisany", powod="",
-                                   dopisany_do=pid, payload={"prosba": tekst, "obrazy": []}, zaplecze="omp")
+    async def dopisz_zapisany(self, q: dict, cel: dict) -> dict:
+        """Dopisek ma już wpis i klucz powtórki. Po odmowie pozostaje jednym zleceniem w kolejce."""
+        aktualny = self.db.przebieg(cel["id"])
+        if not aktualny or aktualny["stan"] not in ("przyjety", "pracuje", "czeka_na_ture"):
+            return self.db.przebieg(q["id"]) or q
         try:
-            lustro = bool((self.db.rozmowca_watku(p["watek_id"]) or {}).get("lustro", True))
-            wynik = await self._w_tle(lambda: self.omp.dopisz(w, tekst, q["id"], list(media), lustro=lustro))
-        except Exception as exc:
-            self.db.usun_przebieg(q["id"])
-            self.log(f"jarvo-hq: przebieg {q['id']}: dopisek do skrzynki {type(exc).__name__}")
-            raise Blad(503, "skrzynka", "Nie udało się położyć wiadomości w skrzynce sesji.",
-                       "Could not put the message into the session inbox.") from None
-        self.log(f"jarvo-hq: przebieg {q['id']} {q['agent']} —→dopisany (do {pid}, {wynik.get('tryb') or '?'})")
-        if wynik.get("tryb") == "kolejka":
-            teraz = self.zegar()
-            q = self._przejdz(q, "przyjety", powod="kolejka", dopisany_do=None, wyslany_at=teraz, przyjety_at=teraz)
-        else:
-            q = self.db.przebieg(q["id"]) or q
-            self._nadaj_stan(q)
-        self._status_watku(q["watek_id"])
-        self._sledz_omp(q["id"])
-        return q
+            return await self._dopisz_z_kolejki(q, aktualny, None)
+        except Blad:
+            return self.db.przebieg(q["id"]) or q
 
     def _po_steerze(self, q: Mapping) -> dict:
         """Steer przyjęty. Gdy tura celu skończyła się w trakcie (jej koniec pominął przebieg w locie), rozstrzyga od

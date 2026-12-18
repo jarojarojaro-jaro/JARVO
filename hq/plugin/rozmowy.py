@@ -1012,11 +1012,6 @@ class Rozmowy:
                 self._przesun_kursor(c, *kursor_budzenia)
         return self.przebieg(pid)
 
-    def usun_przebieg(self, pid: str) -> None:
-        """Wiersz przebiegu, który nigdy nie ruszył (steer odrzucony przez bramę): bez śladu."""
-        with self._tx() as c:
-            c.execute("DELETE FROM przebiegi WHERE id = ?", (pid,))
-
     def usun_nagrobki(self, agent: str) -> int:
         """Nagrobki sesji (`watek_id IS NULL`) jednego profilu: sprzątanie po usuniętym profilu (agenci testowi E2E)."""
         with self._tx() as c:

@@ -80,6 +80,30 @@ def test_dopisz_gdy_tura_konczy_sie_w_trakcie_steera(swiat):
     assert w["status"] != "pracuje" and not w["przebiegi_aktywne"]
 
 
+def test_dopisek_po_utracie_odpowiedzi_bramy_ma_jeden_zapis_i_jedno_doreczenie(swiat):
+    out = swiat.nowy("@teste2ea [wolno:2] zadanie")
+    wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "pracuje")
+    wyslij = swiat.sil.brama.dopisz
+    klucze = []
+
+    async def zerwij(agent, run_id, tekst):
+        wpis = swiat.sil.db.wpis_po_kluczu(wid, "dopis-1")
+        klucze.append(wpis["id"] if wpis else None)
+        await wyslij(agent, run_id, tekst)
+        raise M.brama.BladBramy("niedostepna", "ReadTimeout", dotarlo=True)
+
+    swiat.sil.brama.dopisz = zerwij
+    for _ in range(2):
+        r = swiat.wyslij(wid, "@teste2ea dodatkowe dane", klucz="dopis-1", tryb_kolejki="dopisz")
+        assert r.status_code == 202
+    assert klucze == [r.json()["wpis"]["id"]]
+    q, = r.json()["przebiegi"]
+    swiat.do_stanu(pid, "gotowe")
+    swiat.do_stanu(q["id"], "wlaczony")
+    assert len(swiat.brama.runs("test-e2e-a")) == 1
+
+
 def test_dopisz_ten_sam_klucz_jeden_steer(swiat):
     out = swiat.nowy("@teste2ea [wolno:3] strona")
     pid = out["przebiegi"][0]["id"]
