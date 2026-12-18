@@ -321,6 +321,7 @@ fft2
 fftfreq
 fileno
 filter_by
+filterwarnings
 finalize
 find_library
 find_spec
