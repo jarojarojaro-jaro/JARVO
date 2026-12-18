@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Nieczytelny zapis przypisań agentów wstrzymuje dostęp do skarbca i kompilację notatek.
+
 - Błędne przypisanie marki zatrzymuje zasiew, a szkic innej marki nie trafia do modelu ani nie zastępuje prawidłowej notatki agenta.
 
 - Wyszukiwanie szybciej rozpoznaje aliasy i uwzględnia zmiany notatek po aktualizacji indeksu przez inny proces.

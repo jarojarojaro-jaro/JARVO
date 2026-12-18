@@ -358,21 +358,9 @@ def _sciezki(hermes_home: str) -> tuple[Path, Path]:
             Path(os.environ.get("JARVO_STATE_DIR") or root / "jarvo" / "state"))
 
 
-def _meta_agentow(stan: Path) -> Dict[str, Any]:
-    """state/wiedza-agenci.json z zasiewu (hub, orzeczenia, krótka nazwa, `marka` agenta biznesowego); {} bez pliku."""
-    try:
-        meta = json.loads((stan / "wiedza-agenci.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return meta if isinstance(meta, dict) else {}
-
-
 def _marka(meta: Dict[str, Any], agent: str) -> str:
     """Marka agenta biznesowego (fleet.yaml `marka`, docs/WIEDZA.md „Agenci biznesowi”); pusto = agent widzi cały skarbiec."""
-    profil = meta.get(agent, {})
-    if not isinstance(profil, dict):
-        raise ValueError("Nieprawidłowy profil agenta w skarbcu.")
-    return _lib().sprawdz_marke(profil.get("marka"))
+    return _lib().sprawdz_marke(meta.get(agent, {}).get("marka"))
 
 
 def _poza_zakresem(rel: str, marka: str, zakres: tuple) -> str:
@@ -1033,8 +1021,10 @@ class SkarbiecProvider(MemoryProvider):
         self._kontekst = str(kwargs.get("agent_context") or "primary")
         self._platforma = str(kwargs.get("platform") or "")
         self._session_id = session_id or ""
-        self._skarbiec, self._stan = _sciezki(self._home)
-        self._meta = _meta_agentow(self._stan)
+        skarbiec, self._stan = _sciezki(self._home)
+        self._skarbiec = None
+        self._meta = _lib().meta_agentow(self._stan)
+        self._skarbiec = skarbiec
         self._sprawdz_pamiec()                              # start sesji: plik pamięci mógł się zmienić poza narzędziem
         if self._kontekst == "primary":
             _sprzatnij_bufory(self._stan)
@@ -1295,7 +1285,7 @@ class SkarbiecProvider(MemoryProvider):
         tej sesji, nie z initialize (11.11: `schemat` i `pobierz_link` nie były wystawione, „Unknown tool”). Agent
         biznesowy (marka z wiedza-agenci.json) dostaje opisy pól w swoim zakresie."""
         agent = self._agent if self._home else _profil(_hermes_home())
-        meta = self._meta if self._home else _meta_agentow(_sciezki(_hermes_home())[1])
+        meta = self._meta if self._home else _lib().meta_agentow(_sciezki(_hermes_home())[1])
         return self._narzedzia_skarbca(_marka(meta, agent), agent) + (_narzedzia_jarva() if agent in SCHEMAT_DLA else [])
 
     def _narzedzia_skarbca(self, marka: str = "", agent: str = "") -> List[Dict[str, Any]]:
@@ -1799,7 +1789,7 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
         if lib.zawiera_sekret(tresc):
             return
         lib.zapisz_szkic(sk, "projekt", f"Karta: {tytul[:60]}", tresc, f"karta {task_id}", agent, ["karta"], skad=f"kanban {board or ''} {run_id or ''}".strip(),
-                         marka=_marka(_meta_agentow(stan), agent))
+                         marka=_marka(lib.meta_agentow(stan), agent))
     except Exception as e:
         logger.debug("jarvo-wiedza: hak karty %s: %s", task_id, e)
 
@@ -2180,8 +2170,8 @@ def _poza_zakresem_marki(args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     home = _hermes_home()
     agent = _profil(home)
     skarbiec, stan = _sciezki(home)
-    meta = _meta_agentow(stan)
     try:
+        meta = _lib().meta_agentow(stan)
         marka = _marka(meta, agent)
     except ValueError as exc:
         return {"action": "block", "message": str(exc)}

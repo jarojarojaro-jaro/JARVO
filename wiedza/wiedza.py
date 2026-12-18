@@ -2770,13 +2770,23 @@ def sprawdz_wpisy(wpisy, limit: int, skaner=None) -> list[str]:
     return czyste
 
 
-def _agenci_meta(sk: "Skarbiec") -> dict:
-    """state/wiedza-agenci.json z ostatniego zasiewu (agent → hub, orzeczenia, short, marka); {} bez pliku."""
+def meta_agentow(stan: Path) -> dict:
+    """Brak zasiewu jest dozwolony. Nieczytelny zasiew nie oznacza braku ograniczeń marki."""
+    def bez_powtorzen(pary):
+        obiekt = dict(pary)
+        if len(obiekt) != len(pary):
+            raise ValueError("Powtórzone pole w przypisaniach agentów")
+        return obiekt
+
     try:
-        dane = json.loads((sk.stan / "wiedza-agenci.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        dane = json.loads((stan / "wiedza-agenci.json").read_text(encoding="utf-8"), object_pairs_hook=bez_powtorzen)
+    except FileNotFoundError:
         return {}
-    return dane if isinstance(dane, dict) else {}
+    except (OSError, ValueError) as exc:
+        raise ValueError("Nie można odczytać przypisań agentów w skarbcu.") from exc
+    if not isinstance(dane, dict) or not all(isinstance(m, dict) for m in dane.values()):
+        raise ValueError("Nieprawidłowe przypisania agentów w skarbcu.")
+    return dane
 
 
 def nazwy_agenta(agent: str, meta: dict | None = None) -> tuple[str, str, str]:
@@ -3041,7 +3051,7 @@ def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: s
         if not isinstance(stan.get(agent), dict):
             stan[agent] = {}
         moj = stan[agent]
-        meta = None if agent == PROFIL_TOZSAMOSCI else _agenci_meta(sk).get(agent)
+        meta = None if agent == PROFIL_TOZSAMOSCI else meta_agentow(sk.stan).get(agent)
         for cel in PLIKI_PAMIECI:
             try:
                 p = czytaj_pamiec(plik_pamieci(profil, cel))
@@ -3757,8 +3767,7 @@ def zasiej(sk: Skarbiec, fleet: dict | None, docs: Path | None, schema: Path | N
             archiwizuj(sk, sciezki, "agent wycofany z floty")
             raport["archiwum"] += sciezki
         (sk.stan).mkdir(parents=True, exist_ok=True)
-        (sk.stan / "wiedza-agenci.json").write_text(json.dumps(agenci_meta, ensure_ascii=False, indent=1), encoding="utf-8",
-                                                    newline="\n")
+        zapisz_atomowo(sk.stan / "wiedza-agenci.json", json.dumps(agenci_meta, ensure_ascii=False, indent=1))
         # skrypty, które naprawdę są w repo: lint wskazuje notatki floty odwołujące się do nieistniejących
         znane_skrypty = sorted({s for a in fleet.get("agents", []) for s in a.get("scripts", [])} | set(fleet.get("repo_scripts") or []))
         (sk.stan / "wiedza-kod.json").write_text(json.dumps({"skrypty": znane_skrypty}, ensure_ascii=False, indent=1), encoding="utf-8",
@@ -3928,11 +3937,8 @@ def adresat_orzeczenia(sk: "Skarbiec", kogo: str) -> tuple[str, str]:
     kogo = kogo.strip().lower()
     if kogo.startswith("marki/"):
         return "orzeczenia/marki/" + nazwa_pliku(kogo[6:]).replace(" ", "-"), kogo[6:]
-    try:
-        meta = json.loads((sk.stan / "wiedza-agenci.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        meta = {}
-    wpis = meta.get(kogo) or next((m for m in meta.values() if isinstance(m, dict) and kogo in (
+    meta = meta_agentow(sk.stan)
+    wpis = meta.get(kogo) or next((m for m in meta.values() if kogo in (
         str(m.get("short") or "").lower(), str(m.get("orzeczenia") or "").rsplit("/", 1)[-1])), None)
     if wpis and wpis.get("orzeczenia"):        # pełna nazwa profilu (jarvo-web) → plik po krótkiej nazwie
         return wpis["orzeczenia"], str(wpis.get("short") or kogo).lower()
@@ -4444,7 +4450,7 @@ def main(argv: list[str] | None = None) -> int:
         elif a.cmd == "ocena":
             try:
                 wektory = None if a.silnik == "slowa" else KlientWektorow(sk.stan)
-                meta = _agenci_meta(sk).get(a.agent) or {}
+                meta = meta_agentow(sk.stan).get(a.agent) or {}
                 r = ocena(ix, json.loads(Path(a.plik).read_text(encoding="utf-8")), limit=a.limit, wektory=wektory,
                           silnik=a.silnik, pomin_tozsamosc=a.agent or a.pomin_tozsamosc,
                           zakres=zakres_marki(str(meta.get("marka") or ""), a.agent, str(meta.get("orzeczenia") or "")) if a.agent else ())

@@ -125,6 +125,23 @@ def test_zasiew_niesie_marke_i_hub_marki(skarbiec):
     assert bledy == []
 
 
+@pytest.mark.parametrize("dane", ['{"jarvo-sklep":', '[]', '{"jarvo-sklep":null}',
+                                  '{"jarvo-sklep":{"marka":"sklep","marka":""}}'])
+def test_nieczytelne_przypisania_nie_daja_pelnego_dostepu(skarbiec, monkeypatch, dane):
+    root, sk = skarbiec
+    home = str(root / "profiles" / "jarvo-sklep")
+    monkeypatch.setenv("HERMES_HOME", home)
+    p = provider(root, "jarvo-sklep")
+    (sk.stan / "wiedza-agenci.json").write_text(dane, encoding="utf-8")
+    with pytest.raises(ValueError):
+        p.initialize("nowa", hermes_home=home)
+    assert "error" in szukaj(p)
+    assert not p.system_prompt_block()
+    assert pl.straznik(tool_name="read_file", args={"path": str(sk.root / "user/firma wlasciciela.md")})["action"] == "block"
+    with pytest.raises(ValueError):
+        k.Kompilacja(sk, _model([]))
+
+
 def test_bledna_marka_nie_otwiera_skarbca(skarbiec, monkeypatch):
     root, sk = skarbiec
     plik = sk.stan / "wiedza-agenci.json"

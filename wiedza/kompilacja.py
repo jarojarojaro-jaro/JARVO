@@ -230,14 +230,7 @@ class Kompilacja:
         self._awaria = ""                       # błąd wywołania modelu w tym przebiegu: koniec przebiegu, reszta czeka
         self._czasy: List[float] = []           # czasy wywołań modelu w tym przebiegu (s), także nieudanych
         self.wektory = None                     # KlientWektorow przy przebiegu (kandydaci po znaczeniu) albo None
-        self._agenci = self._wczytaj_agentow()
-
-    # ---- pomocnicze
-    def _wczytaj_agentow(self) -> Dict[str, dict]:
-        try:
-            return json.loads((self.sk.stan / "wiedza-agenci.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+        self._agenci = self.lib.meta_agentow(self.sk.stan)
 
     def szkice(self) -> List[Path]:
         """Szkice w kolejności zapisu; przy równym mtime (zegar NTFS tyka co ok. 16 ms) po nazwie, a nie w kolejności dysku."""
