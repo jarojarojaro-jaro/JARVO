@@ -823,6 +823,7 @@ class WejscieNatywne:
                           "z_sejfu": bool(z_sejfu), "zadanie": zadanie, "zgoda": zgoda["id"] if zgoda else None,
                           "stan": "wynik_nieznany"})
             zapisz_atomowo(self._plik_platnosci, json.dumps(wpisy, ensure_ascii=False), tryb=0o600)
+            zgoda_karty.utrwal_katalog(self._plik_platnosci)
         self.dziennik.zapisz({"narzedzie": "platnosc", "decyzja": "zapisana", "cel": f"{strona} „{tytul[:60]}”"})
 
     def proby_weryfikacji(self, klucz: tuple, strona: str) -> int:

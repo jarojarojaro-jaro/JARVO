@@ -224,6 +224,16 @@ def _zgody_platnosci(dane: str | Path) -> list[dict]:
     return d["zgody"]
 
 
+def utrwal_katalog(plik: Path) -> None:
+    """Po podmianie pliku decyzji lub próby utrwal również nowy wpis katalogu przed kliknięciem."""
+    if os.name == "posix":
+        katalog = os.open(plik.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(katalog)
+        finally:
+            os.close(katalog)
+
+
 def _zapisz_platnosci(dane: str | Path, zgody: list[dict]) -> None:
     plik = _plik_platnosci(dane)
     plik.parent.mkdir(parents=True, exist_ok=True)
@@ -234,12 +244,7 @@ def _zapisz_platnosci(dane: str | Path, zgody: list[dict]) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, plik)
-        if os.name == "posix":
-            katalog = os.open(plik.parent, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(katalog)
-            finally:
-                os.close(katalog)
+        utrwal_katalog(plik)
     except OSError:
         Path(tmp).unlink(missing_ok=True)
         raise

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Na Linuksie i macOS Komputer wstrzymuje kliknięcie płatności, jeśli system nie potwierdzi utrwalenia historii prób w katalogu.
+
 - Komputer porównuje kwoty z odstępami między grupami tysięcy i odrzuca błędne grupowanie cyfr.
 
 - Po Twojej kolejnej wiadomości stary przycisk zakupu w drugim oknie nie tworzy nowej zgody.

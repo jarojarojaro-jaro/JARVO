@@ -366,6 +366,21 @@ def test_historia_platnosci_przetrwa_kolejny_zapis_i_restart(tmp_path):
         inne.zapisz_platnosc("a.pl", "Plan")
 
 
+def test_awaria_utrwalenia_proby_nie_pozwala_na_ponowienie_po_restarcie(tmp_path, monkeypatch):
+    def awaria(plik):
+        raise OSError("Nie potwierdzono zapisu katalogu")
+
+    wej = wejscie_natywne.WejscieNatywne(tmp_path, "test")
+    with monkeypatch.context() as m:
+        m.setattr(wejscie_natywne.zgoda_karty, "utrwal_katalog", awaria)
+        with pytest.raises(OSError, match="zapisu katalogu"):
+            wej.zapisz_platnosc("sklep.test", "Plan")
+    po = wejscie_natywne.WejscieNatywne(tmp_path, "test")
+    with pytest.raises(ValueError, match="Istnieje już"):
+        po.zapisz_platnosc("sklep.test", "Ponownie")
+    assert len(po._platnosci()) == 1
+
+
 def test_nieznany_wynik_blokuje_powtorke_po_dobie_i_zmianie_tytulu(tmp_path):
     pierwsza = {"t": time.time() - 2 * 86400, "strona": "a.pl", "tytul": "Plan", "stan": "wynik_nieznany"}
     (tmp_path / "platnosci.json").write_text(json.dumps([pierwsza]), encoding="utf-8")
