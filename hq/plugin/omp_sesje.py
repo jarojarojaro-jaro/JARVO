@@ -1186,17 +1186,21 @@ def zatrzymaj(w: Wpis) -> bool:
     pid = tura.get("pid") if isinstance(tura, dict) else None
     if not pid or not zyje(pid) or not proces_tury(w, pid, str(tura.get("silnik") or "")):
         return False
+    ident = str(tura.get("id") or "").strip()
+    if not ident:
+        return False
+    cel = w.skrzynka / PLIK_ZATRZYMAJ
+    tmp = cel.with_name(f".{cel.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        # Po utracie procesu nie wolno wznawiać tej partii ani zatrzymywać kolejnej wiadomości.
+        with tmp.open("x", encoding="utf-8") as f:
+            json.dump({"id": ident, "pliki": tura.get("pliki", []), "klucze": tura.get("klucze", [])}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        tmp.replace(cel)
+    finally:
+        tmp.unlink(missing_ok=True)
     if proces_skrzynki(w, s) is not None:
-        ident = str(tura.get("id") or "").strip()
-        if not ident:
-            return False
-        cel = w.skrzynka / PLIK_ZATRZYMAJ
-        tmp = cel.with_name(f".{cel.name}.{secrets.token_hex(8)}.tmp")
-        try:
-            tmp.write_text(ident, encoding="utf-8")
-            tmp.replace(cel)
-        finally:
-            tmp.unlink(missing_ok=True)
         return True
     return sygnal(w, pid, signal.SIGTERM, "omp_sesje.zatrzymaj (Stop w panelu)",
                   f"Stop tury {tura.get('id') or '?'} z panelu, a skrzynki nie ma, więc nikt nie zrobi abortu")

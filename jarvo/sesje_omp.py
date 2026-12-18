@@ -405,6 +405,25 @@ def przenies(p: Path, m: dict, cel_kat: Path, **dodatki) -> None:
     p.unlink(missing_ok=True)
 
 
+def _prosba_stop(w) -> dict | None:
+    try:
+        return json.loads((w.skrzynka / rdzen.PLIK_ZATRZYMAJ).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+
+
+def _dokoncz_stop(w) -> None:
+    """Znacznik zostaje do rozliczenia plików, także gdy skrzynka przerwała się po wysłaniu abort."""
+    stop = _prosba_stop(w)
+    if stop is None:
+        return
+    ident = stop["id"]
+    for p, m in wczytaj(w):
+        if p.name in stop["pliki"] or m.get("klucz") in stop["klucze"] or m.get("wlaczony") == ident:
+            przenies(p, {k: v for k, v in m.items() if k != "wlaczony"}, w.zrobione, tura=ident, zatrzymana=ident)
+    (w.skrzynka / rdzen.PLIK_ZATRZYMAJ).unlink(missing_ok=True)
+
+
 def odzyskaj_polkniete(w, nazwy) -> list[str]:
     """Wiadomości czekające w czasie tury (`nazwy`), które ktoś przeniósł z `nowe/` do `zrobione/` bez odpowiedzi
     skrzynki (plik bez `tura` i `odpowiedz`), wracają do `nowe/` i ruszą jako następna tura. 21.11 i 23.11 Kernel
@@ -1008,17 +1027,10 @@ class Tura:
         """Co tik: prośba o stop z panelu, nowe dopiski do tury, steery gotowe do wysłania."""
         if self.koniec or self.s.rpc is None:
             return
-        prosba = self.w.skrzynka / rdzen.PLIK_ZATRZYMAJ
-        if prosba.exists():
-            try:
-                tura = prosba.read_text(encoding="utf-8").strip()
-            except OSError:
-                tura = ""
-            prosba.unlink(missing_ok=True)
-            if tura == self.id and self.zatrzymana is None:
-                self.zatrzymana = time.monotonic()
-                self.s.rpc.wyslij("abort_and_restore_queue")
-                log(self.w, f"tura {self.id}: stop z panelu")
+        if self.zatrzymana is None and (_prosba_stop(self.w) or {}).get("id") == self.id:
+            self.zatrzymana = time.monotonic()
+            self.s.rpc.wyslij("abort_and_restore_queue")
+            log(self.w, f"tura {self.id}: stop z panelu")
         if self.zatrzymana is not None:
             minelo = time.monotonic() - self.zatrzymana
             if self.sygnal_stop is None and minelo >= ZATRZYMAJ_S:
@@ -1446,6 +1458,7 @@ class Sesja:
                     # `koniec` (inaczej panel czekał na turę, której nikt już nie prowadził)
                     rdzen.zapisz_stan(self.w, tura={"id": t.id, "pid": self.rpc.pid if self.rpc else None,
                                                     "start": start, "klucze": t.klucze(), "sama": t.sama,
+                                                    "pliki": [p.name for p, _ in t.partia],
                                                     **t.znak_silnika()})
                     while not t.koniec:
                         if self.rpc is None:
@@ -1627,7 +1640,7 @@ class Sesja:
             for d in t.dopiski.values():
                 if d["stan"] != "wlaczony" and d["p"].exists():
                     przenies(d["p"], d["m"], w.zrobione, tura=t.id, zatrzymana=t.id)
-        if t.limit_do:
+        if t.limit_do and not t.zatrzymana:
             self.na_limicie(t, wszystkie, sekundy)
             return
         if not wszystkie:
@@ -1716,7 +1729,7 @@ class Sesja:
                 if self.zwolnij():
                     log(self.w, "terminal czeka na sesję: oddaję ją")
                     return 0
-                (self.w.skrzynka / rdzen.PLIK_ZATRZYMAJ).unlink(missing_ok=True)     # stop bez tury
+                _dokoncz_stop(self.w)
                 do = self.czekaj_na_limit()
                 if do:                                 # limit konta: proces zamknięty, wiadomości czekają w nowe/
                     if self.rpc is not None:

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Stop obejmuje przerwaną partię wiadomości także po restarcie skrzynki i nie zatrzymuje nowego zadania.
+
 - Po restarcie panel odzyskuje brakującą wiadomość z zatwierdzoną płatnością, a po nowszym wpisie pozostawia ją wstrzymaną.
 
 - Komputer sprawdza adres płatności i nie zatwierdza przyciskiem nieczytelnej ceny w ramach zgody z panelu.

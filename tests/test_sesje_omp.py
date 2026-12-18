@@ -1028,8 +1028,8 @@ def test_proces_padl(w, at):
     assert om.przebieg(w, "k2")["stan"] == "gotowe" and len(procesy(at)) == 2
 
 
-@pytest.mark.parametrize("po_zapisie_tury", [0.0, 1.0])
-def test_restart_skrzynki_w_trakcie_tury(w, at, tmp_path, po_zapisie_tury):
+@pytest.mark.parametrize("po_zapisie_tury,stop", [(0.0, False), (1.0, False), (1.0, True)])
+def test_restart_skrzynki_w_trakcie_tury(w, at, tmp_path, po_zapisie_tury, stop):
     """SIGTERM skrzynki w trakcie tury: plik tury kończy linia `koniec`, wiadomość zostaje w nowe/. Drugi wariant
     trzyma usługę 1 s tuż po zapisie tury w stan.json, czyli w chwili, w której panel już tę turę widzi (CI 30.11:
     bez linii `koniec`, bo zapis stanu stał przed obsługą przerwania)."""
@@ -1053,6 +1053,8 @@ def test_restart_skrzynki_w_trakcie_tury(w, at, tmp_path, po_zapisie_tury):
                and isinstance(om.czytaj_stan(w).get("tura"), dict), opis="tura usługi")
         omp = om.czytaj_stan(w)["rpc"]["pid"]
         tura = om.czytaj_stan(w)["tura"]["id"]
+        if stop:
+            assert om.zatrzymaj(w)
         usluga.send_signal(signal.SIGTERM)
         assert usluga.wait(20) == 128 + signal.SIGTERM
     finally:
@@ -1061,8 +1063,13 @@ def test_restart_skrzynki_w_trakcie_tury(w, at, tmp_path, po_zapisie_tury):
     zdarzenia, _ = om.ogon(w, tura)
     assert zdarzenia[-1]["typ"] == "koniec" and zdarzenia[-1]["ok"] is False
     (at / "tryb").write_text("ok")
+    if stop:
+        om.wyslij(w, "nowe zadanie", "k2")
     so.skrzynka(w, Telegram())
-    assert om.przebieg(w, "k1")["stan"] == "gotowe"
+    assert om.przebieg(w, "k1")["stan"] == ("zatrzymane" if stop else "gotowe")
+    if stop:
+        assert om.przebieg(w, "k2")["stan"] == "gotowe"
+        assert "długie" not in str(tury(at)[-1])
 
 
 def test_sierota_po_padnietej_skrzynce(w, at):
