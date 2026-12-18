@@ -622,7 +622,7 @@ class SesjaNatywna(wejscie.Sesja):
         if not zgoda and not z_sejfu:
             raise ValueError("Brak uprawnienia do płatności")
         if zgoda and not zgoda_karty.zuzyj_zgode_platnosci(
-                self.wejscie.kanban, zgoda["id"], kto=karta or f"sesja {self.nr}"):
+                self.wejscie.kanban, zgoda["id"], strona=self.ctx.adres_dzialania, kto=karta or f"sesja {self.nr}"):
             raise ValueError("Zgoda użyta lub wygasła")
         self.wejscie.zapisz_platnosc(strona, tytul, karta=karta, zgoda=zgoda,
                                      z_sejfu=z_sejfu,
@@ -776,16 +776,20 @@ class WejscieNatywne:
 
     @staticmethod
     def _ta_sama_proba(w: dict, strona: str, tytul: str, teraz: float) -> bool:
-        return (w["strona"] == strona and w["tytul"] == tytul[:120]
-                and teraz - w["t"] < PLATNOSC_ODSTEP)
+        if w["strona"] != strona:
+            return False
+        # Zmiana tytułu po przejściu do banku ani upływ doby nie są dowodem odmowy.
+        if w.get("stan") == "wynik_nieznany":
+            return True
+        return w["tytul"] == tytul[:120] and teraz - w["t"] < PLATNOSC_ODSTEP
 
     def poprzednia_platnosc(self, strona: str, tytul: str) -> dict | None:
-        """Ostatnia płatność kliknięta przez Komputer na tej stronie (domena i tytuł karty) w ciągu doby."""
+        """Ostatnia nierozliczona próba w sklepie lub zgodny historyczny wpis z ostatniej doby."""
         wpisy = self.platnosci_strony(strona, tytul)
         return wpisy[-1] if wpisy else None
 
     def platnosci_strony(self, strona: str, tytul: str) -> list[dict]:
-        """Płatności kliknięte przez Komputer na tej stronie (domena i tytuł karty) w ciągu doby, od najstarszej."""
+        """Nierozliczone próby i zgodne historyczne wpisy z ostatniej doby, od najstarszego."""
         with self._lock:
             teraz = time.time()
             return [w for w in self._platnosci() if self._ta_sama_proba(w, strona, tytul, teraz)]

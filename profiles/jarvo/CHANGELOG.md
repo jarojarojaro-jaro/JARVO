@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Komputer ponownie sprawdza ostatnią decyzję dla sklepu tuż przed kliknięciem, a po nieznanym wyniku blokuje samoczynną powtórkę również po dobie i zmianie tytułu strony.
+
 - Gdy Hermes i omp mają własne limity u tego samego dostawcy, Użycie pokazuje oba konta, a pasek rozmowy tylko właściwe.
 
 - Po zamknięciu podglądu telefonu lub pulpitu panel czeka na zakończenie pomocniczego procesu i odczytu jego wyjścia.

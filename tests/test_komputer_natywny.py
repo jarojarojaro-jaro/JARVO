@@ -348,6 +348,16 @@ def test_historia_platnosci_przetrwa_kolejny_zapis_i_restart(tmp_path):
         inne.zapisz_platnosc("a.pl", "Plan")
 
 
+def test_nieznany_wynik_blokuje_powtorke_po_dobie_i_zmianie_tytulu(tmp_path):
+    pierwsza = {"t": time.time() - 2 * 86400, "strona": "a.pl", "tytul": "Plan", "stan": "wynik_nieznany"}
+    (tmp_path / "platnosci.json").write_text(json.dumps([pierwsza]), encoding="utf-8")
+    wej = wejscie_natywne.WejscieNatywne(tmp_path, "test")
+    assert wej.poprzednia_platnosc("a.pl", "Powrót z banku") == pierwsza
+    with pytest.raises(ValueError, match="Istnieje już"):
+        wej.zapisz_platnosc("a.pl", "Inny tytuł")
+    wej.zapisz_platnosc("b.pl", "Plan")
+
+
 def test_dwie_uslugi_komputera_jedna_rezerwacja(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
 

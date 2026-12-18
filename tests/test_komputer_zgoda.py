@@ -113,6 +113,32 @@ def test_odmowa_nie_przywraca_starszej_zgody(tmp_path):
     assert not zgoda_karty.blokada_sejfu(tmp_path, "sklep.test")
 
 
+def test_nowsza_decyzja_po_odczycie_i_przed_kliknieciem(tmp_path):
+    def zapisz(nr, sklep="sklep.test", odmowa=False):
+        return zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", sklep, zrodlo=f"w:{nr}", adresat="jarvo",
+                                                  odmowa=odmowa)
+
+    stara = zapisz(1)
+    adres = "https://pay.sklep.test/kasa"
+    assert zgoda_karty.zgoda_platnosci(tmp_path, adres) == stara
+    zapisz(2, "pay.sklep.test", True)
+    assert not zgoda_karty.zuzyj_zgode_platnosci(tmp_path, stara["id"], strona=adres)
+    zapisz(3, odmowa=True)
+    assert not zgoda_karty.zgody_do_przekazania(tmp_path)
+    assert not zgoda_karty.zuzyj_zgode_platnosci(tmp_path, stara["id"])
+    nowa = zapisz(4)
+    assert not zgoda_karty.zuzyj_zgode_platnosci(tmp_path, nowa["id"], strona="inny.test")
+    assert zgoda_karty.zuzyj_zgode_platnosci(tmp_path, nowa["id"], strona=adres)
+
+
+def test_koniec_dokonczenia_nie_wznawia_starszej_zgody(tmp_path):
+    for nr in (1, 2):
+        z = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "sklep.test", zrodlo=f"w:{nr}", teraz=1000 + nr)
+    assert zgoda_karty.zuzyj_zgode_platnosci(tmp_path, z["id"], teraz=1003)
+    po = 1004 + zgoda_karty.DOKONCZENIE_PLATNOSCI_S
+    assert zgoda_karty.zgoda_platnosci(tmp_path, "sklep.test", teraz=po) is None
+
+
 def test_wspolna_kasa_nie_jest_sprzedawca(tmp_path):
     z = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "checkout.stripe.com", zrodlo="w:p")
     for sklep in ("pierwszy", "drugi"):

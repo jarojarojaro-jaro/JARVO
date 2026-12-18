@@ -240,7 +240,8 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
 def zgody_do_przekazania(dane: str | Path) -> list[dict]:
     """Tylko kliknięcia panelu ze wskazanym odbiorcą zadania, nigdy historyczne zgody bez adresata."""
     teraz = time.time()
-    return [z for z in _zgody_platnosci(dane) if z.get("zlecenie") and z.get("adresat")
+    ostatnie = {z["odbiorca"]: z for z in _zgody_platnosci(dane)}
+    return [z for z in ostatnie.values() if z.get("zlecenie") and z.get("adresat")
             and z["uzyta_at"] is None and z["utworzona"] <= teraz < z["wazna_do"]]
 
 
@@ -284,10 +285,8 @@ def zgoda_platnosci(dane: str | Path, strona: str | None = None, *, teraz: float
     for z in reversed(zgody):
         if strona is not None and not obejmuje(z["odbiorca"], strona):
             continue
-        if strona is not None and "odmowa_at" in z:
-            return None
-        if z["utworzona"] <= teraz < z["wazna_do"]:
-            return z
+        # Nowsza decyzja zastępuje wcześniejszą również po upływie czasu na dokończenie.
+        return z if z["utworzona"] <= teraz < z["wazna_do"] else None
     return None
 
 
@@ -303,7 +302,8 @@ def blokada_sejfu(dane: str | Path, adres: str) -> bool:
     return False
 
 
-def zuzyj_zgode_platnosci(dane: str | Path, ident: str, *, kto: str = "", teraz: float | None = None) -> bool:
+def zuzyj_zgode_platnosci(dane: str | Path, ident: str, *, strona: str | None = None, kto: str = "",
+                         teraz: float | None = None) -> bool:
     """Pierwsze kliknięcie płatności za tą zgodą (`kto`: zadanie albo sesja): zgoda gaśnie po DOKONCZENIE_PLATNOSCI_S
     (czas na dokończenie tej samej płatności), następna płatność to nowe kliknięcie właściciela. False: brak zgody
     albo już użyta."""
@@ -311,7 +311,17 @@ def zuzyj_zgode_platnosci(dane: str | Path, ident: str, *, kto: str = "", teraz:
         zgody = _zgody_platnosci(dane)
         teraz = time.time() if teraz is None else teraz
         for z in reversed(zgody):
-            if z["id"] == ident and z["uzyta_at"] is None and z["utworzona"] <= teraz < z["wazna_do"]:
+            if z["id"] != ident:
+                continue
+            adres = z["odbiorca"] if strona is None else strona
+            if not obejmuje(z["odbiorca"], adres):
+                return False
+            for nowsza in reversed(zgody):
+                if nowsza is z:
+                    break
+                if obejmuje(nowsza["odbiorca"], adres):
+                    return False
+            if z["uzyta_at"] is None and z["utworzona"] <= teraz < z["wazna_do"]:
                 z["uzyta_at"], z["uzyta_przez"] = round(teraz, 3), str(kto or "")[:80]
                 z["wazna_do"] = round(min(z["wazna_do"], teraz + DOKONCZENIE_PLATNOSCI_S), 3)
                 _zapisz_platnosci(dane, zgody)
