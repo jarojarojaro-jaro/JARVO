@@ -397,6 +397,42 @@ def test_zrodlo_skilli_pobrane_mimo_zerwanego_polaczenia_a_trwaly_blad_pokazuje_
     assert len(pobrania) == 3
 
 
+@pytest.mark.parametrize("etap", ["checkout", "read-tree"])
+def test_dociaganie_plikow_skilli_po_przerwie_w_dostepie_do_repo(tmp_path, monkeypatch, etap):
+    repo, rev = _repo_zrodla(tmp_path)
+    lock = {"sources": {"src": {"type": "git", "repo": repo.as_uri(), "rev": rev}},
+            "agents": {"x": [{"source": "src", "path": "skills/a"}]}}
+    cache = tmp_path / "cache"
+    if etap == "read-tree":
+        build.SourceResolver(lock, None, cache, {}).resolve("src")
+        lock["agents"]["x"].append({"source": "src", "path": "skills/b"})
+    git = build._git
+    przerwa = tmp_path / "chwilowo-niedostepne"
+    proby = []
+
+    def wykonaj(args, cwd=None):
+        if args[0] == etap:
+            if not proby:
+                repo.rename(przerwa)
+            proby.append(etap)
+        return git(args, cwd=cwd)
+
+    monkeypatch.setattr(build, "_git", wykonaj)
+    monkeypatch.setattr(build.time, "sleep", lambda _: przerwa.rename(repo))
+    katalog = build.SourceResolver(lock, None, cache, {}).resolve("src")
+    assert len(proby) == 2 and _git("rev-parse", "HEAD", cwd=katalog) == rev
+    for wpis in lock["agents"]["x"]:
+        assert (katalog / wpis["path"] / "SKILL.md").read_text() == wpis["path"][-1]
+    assert not (katalog / "assets").exists()
+
+
+def test_checkout_blad_lokalny_pokazuje_przyczyne_bez_ponawiania(tmp_path, monkeypatch):
+    repo, _ = _repo_zrodla(tmp_path)
+    monkeypatch.setattr(build.time, "sleep", lambda _: pytest.fail("nie ponawiaj lokalnego błędu"))
+    with pytest.raises(SystemExit, match=r"git checkout, kod \d+.*src @ 123 w 1 próbie: .+"):
+        build._git_z_sieci(["checkout", "--detach", "nieistniejacy"], repo, "src @ 123")
+
+
 def test_build_bez_zrodel_pomija_skille_i_roster(tmp_path):
     lock = {"sources": {"wideo": {"type": "git", "repo": "https://example.invalid/wideo", "rev": "a" * 40,
                                   "license": "MIT"}},

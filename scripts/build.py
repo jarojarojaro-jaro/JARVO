@@ -666,23 +666,24 @@ class SourceResolver:
         """Rzadki klon jednego commitu (opis przy ZNACZNIK_RZADKI); gotowy z tymi samymi wzorcami zostaje bez gita."""
         znacznik = path / ".git" / ZNACZNIK_RZADKI
         tresc = "".join(f"{w}\n" for w in wzorce) if wzorce else "*\n"
+        zrodlo = f"{spec['repo']} @ {spec['rev'][:12]}"
         if path.exists() and not znacznik.is_file():
             _usun_klon(path)                       # pełny klon starszej wersji buildu albo resztki przerwanego
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             _git(["init", "-q", str(path)])
             _git(["remote", "add", "origin", spec["repo"]], cwd=path)
-            _git_z_sieci(["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", spec["rev"]], path,
-                         f"{spec['repo']} @ {spec['rev'][:12]}")
+            _git_z_sieci(["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", spec["rev"]], path, zrodlo)
             if wzorce:
                 _git(["config", "core.sparseCheckout", "true"], cwd=path)
                 zapisz(path / ".git" / "info" / "sparse-checkout", tresc)
-            _git(["checkout", "-q", "FETCH_HEAD"], cwd=path)
+            # Przy blob:none także checkout pobiera pliki. Ponowienie dotyczy zawsze tego samego commitu.
+            _git_z_sieci(["checkout", "-q", "--detach", spec["rev"]], path, zrodlo)
         elif znacznik.read_text(encoding="utf-8") != tresc:
             _git(["config", "core.sparseCheckout", "true" if wzorce else "false"], cwd=path)
             if wzorce:                             # nowy skill z tego samego commitu: git dociąga jego pliki
                 zapisz(path / ".git" / "info" / "sparse-checkout", tresc)
-            _git(["read-tree", "-mu", "HEAD"], cwd=path)
+            _git_z_sieci(["read-tree", "-mu", "HEAD"], path, zrodlo)
         else:
             return
         zapisz(znacznik, tresc)
@@ -724,13 +725,18 @@ PRZERWY_POBRANIA_S = (2.0, 6.0)                    # przerwy między próbami po
 def _git_z_sieci(args: list[str], cwd: Path, co: str) -> str:
     """Polecenie gita, które idzie do sieci: zerwane połączenie mija, więc ponawiamy z przerwą; po ostatniej próbie
     build staje z odpowiedzią gita."""
-    for przerwa in (*PRZERWY_POBRANIA_S, None):
+    for proba, przerwa in enumerate((*PRZERWY_POBRANIA_S, None), 1):
         try:
             return _git(args, cwd=cwd)
         except subprocess.CalledProcessError as e:
-            if przerwa is None:
-                powod = (e.stderr or "").strip()[-400:] or f"kod {e.returncode}"
-                raise SystemExit(f"Nie pobrałem źródła {co} w {len(PRZERWY_POBRANIA_S) + 1} próbach: {powod}") from e
+            blad = (e.stderr or "").strip()
+            pobieranie = args[0] == "fetch" or re.search(
+                r"promisor remote|RPC failed|early EOF|connection (?:was )?(?:reset|closed)|timed out|"
+                r"could not resolve host|failed to connect|HTTP (?:429|5\d\d)\b", blad, re.I)
+            if przerwa is None or not pobieranie:
+                powod = blad[-400:] or f"kod {e.returncode}"
+                ile = "w 1 próbie" if proba == 1 else f"w {proba} próbach"
+                raise SystemExit(f"Nie pobrałem źródła (git {args[0]}, kod {e.returncode}) {co} {ile}: {powod}") from e
             time.sleep(przerwa)
     raise AssertionError("pętla prób kończy się wynikiem albo błędem")  # pragma: no cover
 

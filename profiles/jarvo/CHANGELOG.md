@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Instalator ponawia przerwane pobieranie plików umiejętności także po pobraniu listy zmian i podaje etap oraz przyczynę błędu Git.
+
 - Aktualizacja chroni zagnieżdżone umiejętności użytkownika, a Mózg zachowuje zatwierdzone wpisy pamięci przy automatycznej archiwizacji.
 - Diagnostyka wykrywa brak profilu i nieaktualne wektory, a test odtworzenia VPS wymaga kompletu baz ze spisu źródeł.
 
