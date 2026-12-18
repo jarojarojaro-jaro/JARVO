@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Panel odrzuca decyzje z powtórzonymi lub nieznanymi polami, zanim zapisze zgodę albo odmowę.
+
 - Panel wymaga domeny sprzedawcy przy zgodzie na płatność i ponownie sprawdza decyzję przed zleceniem zakupu.
 
 - Po odmowie płatności starsza prośba z innej rozmowy nie odblokuje zakupu w tym sklepie.

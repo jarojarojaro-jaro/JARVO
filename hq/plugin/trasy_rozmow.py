@@ -213,12 +213,16 @@ class PrzeczytaneBody(_Model):
     do_at: float = Field(..., ge=0, allow_inf_nan=False)
 
 
-class ZgodaBody(_Model):
+class _Decyzja(_Model):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ZgodaBody(_Decyzja):
     wybor: str = Field(..., min_length=1, max_length=40)
     request_id: str = Field(..., min_length=1, max_length=200)
 
 
-class ZgodaPlatnosciBody(_Model):
+class ZgodaPlatnosciBody(_Decyzja):
     pozycja: str = Field(..., min_length=1, max_length=512)
     kwota: str = Field(..., min_length=1, max_length=120)   # jak PROSBA_PLATNOSCI w komputer/zgoda_karty.py
     odbiorca: str = Field(..., min_length=4, max_length=253)
@@ -271,10 +275,18 @@ async def czytaj_cialo(request: Request, model: type[_Model], *, maks: int = CIA
         if len(dane) > maks:
             raise za_duze
     try:
+        if issubclass(model, _Decyzja):
+            # Parser domyślnie bierze ostatnią wartość powtórzonego pola, także przy sprzecznych decyzjach.
+            try:
+                decyzja = json.loads(dane.decode("utf-8"), object_pairs_hook=zgoda_karty().jednoznaczny_obiekt)
+            except (ValueError, RecursionError):
+                raise BladTrasy(422, "zle_dane", "Nie można jednoznacznie odczytać decyzji.",
+                                "Cannot read an unambiguous decision.") from None
+            return model.model_validate(decyzja)
         return model.model_validate_json(bytes(dane) or b"{}")
     except ValidationError as e:
         pierwszy = (e.errors() or [{}])[0]
-        pole = ".".join(str(x) for x in pierwszy.get("loc") or ())
+        pole = "" if pierwszy.get("type") == "extra_forbidden" else ".".join(str(x) for x in pierwszy.get("loc") or ())
         raise BladTrasy(422, "zle_dane", f"Niepoprawne dane ({pole or 'treść'}).", f"Invalid data ({pole or 'body'}).",
                         pole=pole) from None
 

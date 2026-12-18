@@ -972,6 +972,25 @@ def test_zgoda_na_platnosc_tylko_dla_prosby_agenta_z_tej_rozmowy(swiat):
     assert len(json.loads((dom / "jarvo" / "state" / "zgody-platnosci.json").read_text(encoding="utf-8"))["zgody"]) == 1
 
 
+def test_sprzeczne_pola_decyzji_nie_daja_zgody_ani_odmowy(swiat):
+    out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
+    wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "gotowe")
+    adres = f"{P}/rozmowy/{wid}"
+    poz = next(x["id"] for x in swiat.k.get(adres + "/os").json()["pozycje"] if x["rodzaj"] == "agent")
+    body = json.dumps({"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"})
+    headers = {"Content-Type": "application/json"}
+    for trasa, pole in (("zgoda", '"odmowa":true'), ("zgoda", '"kwota":"0 PLN"'),
+                        ("odmowa", '"odbiorca":"inny.test"')):
+        r = swiat.k.post(f"{adres}/{trasa}-platnosci", content="{" + pole + "," + body[1:], headers=headers)
+        assert r.status_code == 422 and r.json()["blad"]["kod"] == "zle_dane"
+    assert T.trasy.zgoda_karty().zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}") is None
+    assert len(swiat.sil.db.przebiegi_watku(wid)) == 1
+    r = swiat.k.post(f"{P}/przebiegi/{pid}/zgoda", headers=headers,
+                     content='{"wybor":"nie","wybor":"tak","request_id":"r"}')
+    assert r.status_code == 422 and r.json()["blad"]["kod"] == "zle_dane"
+
+
 def test_panel_nie_potwierdza_posrednika_jako_sklepu(swiat):
     out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | checkout.stripe.com]]")
     wid = out["watek"]["id"]
