@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Gdy druga wysłana wiadomość dostanie potwierdzenie przed pierwszą, czat zachowuje miejsce czytania.
+
 - Nieczytelny zapis przypisań agentów wstrzymuje dostęp do skarbca i kompilację notatek.
 
 - Błędne przypisanie marki zatrzymuje zasiew, a szkic innej marki nie trafia do modelu ani nie zastępuje prawidłowej notatki agenta.

@@ -2912,7 +2912,32 @@ test("tryb lekki: klucze i18n PL/EN oraz reduktor zTrybem i TrybWybor w stopce",
   assert.ok(JSON.stringify(w).includes("1,7 mld"), "wysuwka pokazuje powód trybu lekkiego");
 });
 
-test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym i stabilny klucz", () => {
+test("Wątek: przewija po wysłaniu, nie po potwierdzeniu ani powrocie do rozmowy", () => {
+  let ref, przewiniecia = 0;
+  const ctx = vm.createContext({
+    useRef: (v) => (ref ??= { current: v }),
+    React: { useLayoutEffect: (f) => f() },
+  });
+  vm.runInContext(fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8"), ctx, { filename: "31-watek.js" });
+  const pokaz = (lista) => ctx.usePrzewinPoWyslaniu(lista, () => { przewiniecia++; });
+  const a = { klucz: "a", stan: "wysylanie" }, b = { klucz: "b", stan: "wysylanie" };
+  pokaz([a]);                         // powrót do wątku z niepotwierdzoną wiadomością
+  pokaz([{ ...a }]);
+  assert.strictEqual(przewiniecia, 0);
+  pokaz([a, b]);
+  assert.strictEqual(przewiniecia, 1);
+  pokaz([a]);                         // b potwierdzona przed a
+  pokaz([]);
+  assert.strictEqual(przewiniecia, 1);
+  pokaz([a]);
+  pokaz([{ ...a, stan: "blad" }]);
+  assert.strictEqual(przewiniecia, 2);
+  pokaz([a]);                         // świadome ponowienie po błędzie
+  pokaz([]);
+  assert.strictEqual(przewiniecia, 3);
+});
+
+test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   // 1. BanerTrybu wymaga info.lokalny === true (nigdy nie pokazuje się na modelu chmurowym)
   const watekSrc = fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8");
   let stanSklepu = { tryby: { w1: { tryb: "lekki", lokalny: false, powod: "stary powod", ostrzezenie: "uwaga" } } };
@@ -2929,11 +2954,7 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym i stabiln
   stanSklepu = { tryby: { w1: { tryb: "lekki", lokalny: true, powod: "Tryb lekki", ostrzezenie: "" } } };
   assert.ok(ctxW.WT.BanerTrybu({ watek: "w1" }) !== null, "baner trybu widoczny dla lokalnego modelu");
 
-  // 2. Stabilny klucz optymistycznej i potwierdzonej wiadomości właściciela w 31-watek.js
-  assert.ok(watekSrc.includes("ostWl.oczekuje ? ostWl.oczekuje.klucz : ((ostWl.wpis && ostWl.wpis.klucz) || ostWl.id)"),
-    "ostatnia pozycja właściciela używa stabilnego klucza zamiast samego id");
-
-  // 3. ModelStartu renderuje pigułkę gdy wybrano model lokalny, nawet bez domyślnego o.model
+  // 2. ModelStartu renderuje pigułkę gdy wybrano model lokalny, nawet bez domyślnego o.model
   const stopkaSrc = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
   const stany = [null, { model: "", modele: [], zaplecze: "hermes" }, null];
   let i = 0;
