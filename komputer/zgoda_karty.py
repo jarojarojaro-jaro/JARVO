@@ -97,20 +97,20 @@ def _cena(m: re.Match) -> tuple[str, int]:
 
 
 def przekracza_zgode(kwota: str, etykieta: str) -> bool:
-    """Porównaj widoczne ceny z pierwszą kwotą prośby (dalszy opis może zawierać np. wartość kredytu)."""
+    """Jedna czytelna cena na przycisku, w granicach pierwszej kwoty prośby (dalej może być opis kredytu)."""
     limit = _CENA.match(kwota.strip())
     if not limit:
         return True
     waluta, maks = _cena(limit)
     # Nie wolno uznać samej końcówki „1 005 zł” za 5 zł ani przeoczyć drugiej, nieczytelnej ceny.
     etykieta = re.sub(r"(?<=\d)\s+(?=\d)", "", etykieta)
-    koniec = 0
-    for cena in _CENA.finditer(etykieta):
-        w, ile = _cena(cena)
-        if w != waluta or ile > maks or re.search(r"\d", etykieta[koniec:cena.start()]):
-            return True
-        koniec = cena.end()
-    return not koniec or bool(re.search(r"\d", etykieta[koniec:]))
+    cena = _CENA.search(etykieta)
+    if not cena:
+        return True
+    w, ile = _cena(cena)
+    # Dwie kwoty poniżej limitu mogą razem go przekroczyć. Nie zgadujemy sumy ani kosztu odnowienia.
+    return (w != waluta or ile > maks or bool(re.search(r"\d", etykieta[:cena.start()]))
+            or bool(re.search(r"\d", etykieta[cena.end():])))
 
 
 def _plik_platnosci(dane: str | Path) -> Path:

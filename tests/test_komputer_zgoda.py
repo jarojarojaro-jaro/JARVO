@@ -220,6 +220,8 @@ def test_uszkodzona_historia_nie_daje_zgody_i_nie_znika(tmp_path):
     ("0,00 USD dziś (kredyt $250)", "Pay $1", True),
     ("5 PLN", "Zapłać 1 005 zł", True), ("5 PLN", "Zapłać 1.005,00 PLN", True),
     ("5 PLN", "Zapłać 5 PLN i 12 CHF", True), ("5 PLN", "Zapłać", True),
+    ("5 PLN", "Zapłać 4 PLN + 2 PLN", True), ("5 USD", "Pay $1 now, then $5 monthly", True),
+    ("5 EUR", "Zapłać 3 € i 3 €", True), ("5 PLN", "Zapłać 5 zł", False),
     ("5 USD", "Pay $5.999", True), ("5 CHF (kredyt $250)", "Pay $8", True),
     ("1200 PLN", "Zapłać 1 199,99 PLN", False), ("0 USD dziś", "Pay USD 0.00", False),
 ])
