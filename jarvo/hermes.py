@@ -138,7 +138,7 @@ PRZERWA_NPM_S = 10.0                    # przed próbą n czekamy (n-1) × tyle
 # git clone, fetch i checkout kodu Hermesa przerwane przez sieć (14.12 natywnie macOS: „RPC failed; curl 28 Operation
 # too slow” przy klonie zatrzymało całą instalację) dostają kolejną próbę. Inne błędy gita kończą krok od razu.
 SIEC_GIT = re.compile(r"RPC failed|\bcurl \d+\b|early EOF|expected 'packfile'|unexpected disconnect|Could not resolve host|"
-                      r"Connection (?:reset|timed out|refused)|Operation timed out|returned error: 5\d\d|TLS connection", re.I)
+                      r"Connection (?:reset|timed out|refused)|Operation (?:timed out|too slow)|returned error: 5\d\d|TLS connection", re.I)
 PROBY_GIT = 3
 PRZERWA_GIT_S = 10.0                    # przed próbą n czekamy (n-1) × tyle
 # kod tej wersji Jarva (branding/ z łatkami dista); bez resolve(), jak instalator: krótka nazwa 8.3 zostaje ASCII

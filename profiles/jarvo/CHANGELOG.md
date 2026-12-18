@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Instalator ponawia pobieranie plików Hermesa, gdy Git przerwie transfer z powodu zbyt niskiej prędkości.
+
 - Przy ponownej próbie płatności Komputer podaje datę zapisu próby i przypomina o sprawdzeniu zamówienia oraz historii obciążeń.
 
 - Telefon przy potwierdzaniu dotknięcia rozpoznaje te same nazwy przycisków płatności co Komputer i pulpit, także z niewidocznymi znakami.

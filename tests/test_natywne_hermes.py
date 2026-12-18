@@ -541,6 +541,27 @@ def test_web_dist_bledy(atrapa, tmp_path, monkeypatch):
     assert not (checkout / hermes.ZNACZNIK_WEB).exists()
 
 
+def test_checkout_ponawia_pobranie_po_zastoju_bez_numeru_curl(atrapa, tmp_path, monkeypatch):
+    monkeypatch.setattr(hermes, "PRZERWA_GIT_S", 0.0)
+    wykonaj = hermes._strumien
+    proby = []
+
+    def strumien(argv, **kw):
+        if "checkout" in argv:
+            proby.append((kw["cwd"], argv[-1]))
+            if len(proby) == 1:
+                return 128, ["fatal: unable to access 'https://example.invalid/repo/': Operation too slow. "
+                             "Less than 1000 bytes/sec transferred the last 120 seconds",
+                             "fatal: could not fetch object from promisor remote"]
+        return wykonaj(argv, **kw)
+
+    monkeypatch.setattr(hermes, "_strumien", strumien)
+    checkout = atrapa.instaluj(_uklad(tmp_path), log=_cicho)
+    assert proby == [(checkout.with_name(checkout.name + ".new"), COMMIT)] * 2
+    assert sum("clone" in w["argv"] for w in atrapa.wpisy("git")) == 1
+    assert (checkout / hermes.ZNACZNIK).is_file()
+
+
 def test_git_clone_przerwany_przez_siec_probuje_znowu(atrapa, tmp_path, monkeypatch):
     # 14.12 natywnie macOS: „RPC failed; curl 28 Operation too slow” przy klonie Hermesa zatrzymał całą instalację
     monkeypatch.setattr(hermes, "PRZERWA_GIT_S", 0.0)
