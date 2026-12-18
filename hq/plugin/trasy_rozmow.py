@@ -1126,6 +1126,10 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                         and x.get("id") == body.pozycja), None)
             if poz is None or zk.prosba_platnosci(poz.get("tekst")) != chce:
                 return None
+            if not odmowa and zk.posrednik(chce["odbiorca"]):
+                raise BladTrasy(409, "brak_sprzedawcy",
+                                "To domena pośrednika płatności. Agent musi podać domenę sklepu. Nie udzielono zgody.",
+                                "This is a payment processor. Request a new approval with the merchant domain. No approval granted.")
             try:
                 # Sam plik zgód nie może po odtworzeniu kopii utworzyć polecenia w obcej bazie.
                 if not odmowa:
@@ -1158,13 +1162,15 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             return {"odmowa": True, "wpis": wynik["wpis"]["id"]}
         # Zerwanie połączenia po zapisie zgody: ponowienie trafia do tego samego wpisu i przebiegu.
         async def przekaz():
+            aktualna = await asyncio.to_thread(zk.zgoda_platnosci, sil.home, zgoda["odbiorca"])
             sprawdz_watek(sil.db.watek(wid), kosz=False)
             wynik = powtorka(sil, wid, zgoda["id"])
             if wynik and wynik["przebiegi"]:
                 return wynik
-            if not zgoda.get("zlecenie") or zgoda["uzyta_at"] is not None or zgoda["wazna_do"] <= time.time():
-                raise BladTrasy(409, "zgoda_nieaktywna", "Zgoda użyta lub wygasła. Sprawdź wynik zakupu.",
-                                "Approval used or expired. Check the purchase status.")
+            if (aktualna != zgoda or not zgoda.get("zlecenie") or zgoda["uzyta_at"] is not None
+                    or zgoda["wazna_do"] <= time.time()):
+                raise BladTrasy(409, "zgoda_nieaktywna", "Nie potwierdzono aktywnej zgody. Sprawdź wynik zakupu.",
+                                "No active approval confirmed. Check the purchase status.")
             msg = WyslijBody(klucz=zgoda["id"], tekst=_tekst_zgody(zgoda))
             aktualny = sil.db.watek(wid)
             adresat = adresat_rozmowcy(sil, aktualny) or aktualny.get("koordynator") or "jarvo"

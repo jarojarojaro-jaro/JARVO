@@ -972,6 +972,42 @@ def test_zgoda_na_platnosc_tylko_dla_prosby_agenta_z_tej_rozmowy(swiat):
     assert len(json.loads((dom / "jarvo" / "state" / "zgody-platnosci.json").read_text(encoding="utf-8"))["zgody"]) == 1
 
 
+def test_panel_nie_potwierdza_posrednika_jako_sklepu(swiat):
+    out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | checkout.stripe.com]]")
+    wid = out["watek"]["id"]
+    swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+    adres = f"{P}/rozmowy/{wid}"
+    poz = next(x["id"] for x in swiat.k.get(adres + "/os").json()["pozycje"] if x["rodzaj"] == "agent")
+    body = {"pozycja": poz, "kwota": "5 PLN", "odbiorca": "checkout.stripe.com"}
+    r = swiat.k.post(adres + "/zgoda-platnosci", json=body)
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "brak_sprzedawcy"
+    assert T.trasy.zgoda_karty().zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}") is None
+    assert len(swiat.sil.db.przebiegi_watku(wid)) == 1
+    assert swiat.k.post(adres + "/odmowa-platnosci", json=body).json()["odmowa"] is True
+
+
+def test_odmowa_po_zapisie_przed_przekazaniem_nie_uruchamia_zakupu(swiat, monkeypatch):
+    out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
+    wid = out["watek"]["id"]
+    swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+    adres = f"{P}/rozmowy/{wid}"
+    poz = next(x["id"] for x in swiat.k.get(adres + "/os").json()["pozycje"] if x["rodzaj"] == "agent")
+    zk = T.trasy.zgoda_karty()
+    zapisz = zk.zapisz_zgode_platnosci
+
+    def cofnij(*args, **kwargs):
+        z = zapisz(*args, **kwargs)
+        zapisz(*args, **{**kwargs, "odmowa": True})
+        return z
+
+    monkeypatch.setattr(zk, "zapisz_zgode_platnosci", cofnij)
+    r = swiat.k.post(adres + "/zgoda-platnosci", json={"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"})
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "zgoda_nieaktywna"
+    swiat.restart()
+    assert len(swiat.sil.db.przebiegi_watku(wid)) == 1
+    assert not swiat.brama.runs("jarvo")
+
+
 def test_odmowa_platnosci_blokuje_stary_przycisk_po_restarcie(swiat):
     out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
     wid = out["watek"]["id"]

@@ -285,7 +285,7 @@ def zgody_do_przekazania(dane: str | Path) -> list[dict]:
                 and z["utworzona"] <= teraz < z["wazna_do"]):
             continue
         # Nowsza decyzja sklepu obejmuje także jego poddomeny, również po restarcie.
-        if not any(sklep[i + 1:] in nowsze for i, znak in enumerate(sklep) if znak == "."):
+        if not posrednik(sklep) and not any(sklep[i + 1:] in nowsze for i, znak in enumerate(sklep) if znak == "."):
             do_przekazania.append(z)
     do_przekazania.reverse()
     return do_przekazania

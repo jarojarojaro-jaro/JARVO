@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Panel wymaga domeny sprzedawcy przy zgodzie na płatność i ponownie sprawdza decyzję przed zleceniem zakupu.
+
 - Po odmowie płatności starsza prośba z innej rozmowy nie odblokuje zakupu w tym sklepie.
 
 - Komputer nie zatwierdza płatności, gdy przy tej samej kwocie na przycisku widnieją sprzeczne oznaczenia waluty.

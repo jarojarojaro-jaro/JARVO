@@ -147,7 +147,8 @@ def test_koniec_dokonczenia_nie_wznawia_starszej_zgody(tmp_path):
 
 
 def test_wspolna_kasa_nie_jest_sprzedawca(tmp_path):
-    z = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "checkout.stripe.com", zrodlo="w:p")
+    z = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "checkout.stripe.com", zrodlo="w:p", adresat="jarvo")
+    assert not zgoda_karty.zgody_do_przekazania(tmp_path)
     for sklep in ("pierwszy", "drugi"):
         assert zgoda_karty.zgoda_platnosci(tmp_path, f"https://checkout.stripe.com/c/pay/{sklep}") is None
     assert zgoda_karty.zgoda_platnosci(tmp_path, "") is None
