@@ -67,7 +67,9 @@ def test_zgoda_na_platnosc_tylko_z_klikniecia_wlasciciela(tmp_path):
     z = zgoda_karty.zapisz_zgode_platnosci(dane, **prosba, zrodlo="w_1:m_1", teraz=1000.0)
     assert zgoda_karty.zgoda_platnosci(dane, "https://app.higgsfield.ai/pricing", teraz=1100.0)["id"] == z["id"]
     assert zgoda_karty.zgoda_platnosci(dane, "https://checkout.stripe.com/c/pay/cs_live", teraz=1100.0)["id"] == z["id"]
-    for obca in ("https://higgsfield.ai.zly.example/pay", "https://zlyhiggsfield.ai/", "https://stripe.com.zly.example/"):
+    for obca in ("https://higgsfield.ai.zly.example/pay", "https://zlyhiggsfield.ai/", "https://stripe.com.zly.example/",
+                 "https://obca.example?to=@higgsfield.ai", "https://obca.example#@higgsfield.ai",
+                 "https://higgsfield.ai:8443/", "https://user@higgsfield.ai/", "https://[", "http://higgsfield.ai/"):
         assert zgoda_karty.zgoda_platnosci(dane, obca, teraz=1100.0) is None
     assert zgoda_karty.zgoda_platnosci(dane, teraz=1000.0 + zgoda_karty.WAZNOSC_PLATNOSCI_S + 1) is None
     assert zgoda_karty.zuzyj_zgode_platnosci(dane, z["id"], kto="t_5b554892", teraz=1200.0) is True   # pierwszy klik płatności
@@ -150,6 +152,10 @@ def test_uszkodzona_historia_nie_daje_zgody_i_nie_znika(tmp_path):
     ("5,33 zł", "Zapłać 5.30 PLN", False), ("5,33 zł", "Zapłać 5,34 zł", True),
     ("14,76 USD", "Pay $14.76", False), ("14,76 USD", "Pay €14.76", True),
     ("0,00 USD dziś (kredyt $250)", "Pay $1", True),
+    ("5 PLN", "Zapłać 1 005 zł", True), ("5 PLN", "Zapłać 1.005,00 PLN", True),
+    ("5 PLN", "Zapłać 5 PLN i 12 CHF", True), ("5 PLN", "Zapłać", True),
+    ("5 USD", "Pay $5.999", True), ("5 CHF (kredyt $250)", "Pay $8", True),
+    ("1200 PLN", "Zapłać 1 199,99 PLN", False), ("0 USD dziś", "Pay USD 0.00", False),
 ])
 def test_kwota_na_przycisku(kwota, cel, odmowa):
     assert zgoda_karty.przekracza_zgode(kwota, cel) is odmowa

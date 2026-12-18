@@ -326,7 +326,9 @@ rozmowie od mniej niż 30 minut; po tym czasie do nowej zgody potrzeba świeżej
 Uszkodzony rejestr blokuje płatność i zapis kolejnych zgód. Ponowienie tego samego żądania
 zwraca tę samą zgodę i pracę, bez przedłużenia ważności. Agent płaci w rozmowie albo w zadaniu z listy. Napisane „tak”, treść zadania, strona ani argumenty modelu zgody na płatność nie dają
 (`komputer/zgoda_karty.py`: `prosba_platnosci`, `zapisz_zgode_platnosci`, `zgoda_platnosci`). Tę samą zgodę czyta
-pulpit serwera i bramka telefonu. Dodanie karty bez obciążenia (konto, kredyt promocyjny) to ta sama prośba z kwotą 0.
+pulpit serwera i bramka telefonu tylko wtedy, gdy mogą potwierdzić odbiorcę. Dodanie karty bez obciążenia (konto, kredyt promocyjny) to ta sama prośba z kwotą 0.
+Przy płatności ze zgodą panelu Komputer sprawdza adres HTTPS i kwotę z walutą na przycisku.
+Gdy ceny nie widać, nie da się jej odczytać albo przekracza zgodę, Komputer nie klika.
 
 **Karta w sejfie.** `fill_card` wpisuje kartę z `<dane>/jarvo/konfig/karty/<nazwa>.json`. Zapisuje ją Twoje
 `jarvo komputer karta <nazwa>` (wartości z ukrytego wejścia) albo, bez terminala, agent:

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Komputer sprawdza adres płatności i nie zatwierdza przyciskiem nieczytelnej ceny w ramach zgody z panelu.
+
 - Dopisek zostaje w rozmowie przed wysłaniem do agenta, a utrata potwierdzenia nie powoduje drugiej wysyłki w ciemno.
 
 - Eksport bez rozmów w wybranym zakresie pokazuje informację i nie pobiera pustego pliku.

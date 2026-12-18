@@ -27,6 +27,7 @@ import time
 import unicodedata
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 KATEGORIE = ("platnosc", "wysylka", "publikacja", "usuniecie_konta", "konto")
 Z_LINII = tuple(k for k in KATEGORIE if k != "platnosc")          # kategorie, które daje linia w karcie
@@ -84,8 +85,10 @@ def prosba_platnosci(tekst: str | None) -> dict | None:
     return {"kwota": kwota, "odbiorca": odbiorca}
 
 
-_CENA = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d{1,2})?)\s*(zł|PLN|USD|EUR|GBP|€|£|\$)(?!\w)"
-                   r"|(?<!\w)(USD|EUR|GBP|PLN|€|£|\$)\s*(\d+(?:[.,]\d{1,2})?)(?![\d.,])", re.I)
+_LICZBA = r"[0-9]{1,12}(?:[.,][0-9]{1,2})?"
+_WALUTA = r"zł|PLN|USD|EUR|GBP|€|£|\$"
+_CENA = re.compile(rf"(?<![\w.,])({_LICZBA})\s*({_WALUTA})(?!\w)"
+                   rf"|(?<!\w)({_WALUTA})\s*({_LICZBA})(?![\w.,])", re.I)
 
 
 def _cena(m: re.Match) -> tuple[str, int]:
@@ -96,15 +99,19 @@ def _cena(m: re.Match) -> tuple[str, int]:
 
 def przekracza_zgode(kwota: str, etykieta: str) -> bool:
     """Porównaj widoczne ceny z pierwszą kwotą prośby (dalszy opis może zawierać np. wartość kredytu)."""
-    limit = _CENA.search(kwota)
+    limit = _CENA.match(kwota.strip())
+    if not limit:
+        return True
+    waluta, maks = _cena(limit)
+    # Nie wolno uznać samej końcówki „1 005 zł” za 5 zł ani przeoczyć drugiej, nieczytelnej ceny.
+    etykieta = re.sub(r"(?<=\d)\s+(?=\d)", "", etykieta)
+    koniec = 0
     for cena in _CENA.finditer(etykieta):
-        if not limit:
-            return True
-        waluta, maks = _cena(limit)
         w, ile = _cena(cena)
-        if w != waluta or ile > maks:
+        if w != waluta or ile > maks or re.search(r"\d", etykieta[koniec:cena.start()]):
             return True
-    return False
+        koniec = cena.end()
+    return not koniec or bool(re.search(r"\d", etykieta[koniec:]))
 
 
 def _plik_platnosci(dane: str | Path) -> Path:
@@ -217,8 +224,16 @@ def zgoda_ze_zrodla(dane: str | Path, zrodlo: str) -> dict | None:
 
 
 def _host(strona: str | None) -> str:
-    h = re.sub(r"^[a-z][a-z0-9+.-]*://", "", str(strona or "").strip().lower()).split("/")[0].split("@")[-1].split(":")[0]
-    return h.removeprefix("www.")
+    adres = str(strona or "").strip().lower()
+    if ODBIORCA.fullmatch(adres):
+        return adres.removeprefix("www.")
+    try:
+        url = urlsplit(adres)
+        if url.scheme != "https" or url.username is not None or url.port not in (443, None):
+            return ""
+        return (url.hostname or "").removeprefix("www.")
+    except ValueError:
+        return ""
 
 
 def obejmuje(odbiorca: str, strona: str | None) -> bool:
