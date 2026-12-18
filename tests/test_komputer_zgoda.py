@@ -99,6 +99,13 @@ def test_cofniecie_tylko_przed_uzyciem(tmp_path, uzyta):
             zapisz(False)
 
 
+def test_cofniecie_po_korekcie_zegara(tmp_path):
+    z = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "a.pl", zrodlo="w:m", teraz=1000)
+    zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "a.pl", zrodlo="w:m", teraz=990, odmowa=True)
+    assert not zgoda_karty.zuzyj_zgode_platnosci(tmp_path, z["id"], teraz=1001)
+    assert zgoda_karty.blokada_sejfu(tmp_path, "a.pl")
+
+
 def test_odmowa_nie_przywraca_starszej_zgody(tmp_path):
     def decyzja(nr, odmowa=False):
         return zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "sklep.test", zrodlo=f"w:{nr}", odmowa=odmowa)
@@ -164,7 +171,8 @@ def test_rownolegle_zgody_i_jedno_uzycie(tmp_path):
 
 
 @pytest.mark.parametrize("zmiana", [{"wazna_do": float("nan")}, {"wazna_do": 3000}, {"kwota": None},
-                                    {"uzyta_at": "tak"}, {"odbiorca": ""}, {"utworzona": True}, {}])
+                                    {"uzyta_at": "tak"}, {"odbiorca": ""}, {"utworzona": True},
+                                    {"adresat": ["jarvo"]}, {"adresat": "  "}, {}])
 def test_niespojny_rejestr_blokuje_cala_operacje(tmp_path, zmiana):
     z = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 zł", "a.pl", zrodlo="w:m", teraz=1000)
     plik = tmp_path / zgoda_karty.PLIK_PLATNOSCI
@@ -175,6 +183,21 @@ def test_niespojny_rejestr_blokuje_cala_operacje(tmp_path, zmiana):
     with pytest.raises(ValueError):
         zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 zł", "b.pl", zrodlo="w:n")
     assert plik.read_text(encoding="utf-8") == zapis
+
+
+@pytest.mark.parametrize("stare,nowe", [
+    ('"wersja": 1', '"wersja": true'),
+    ('"kwota": "5 PLN"', '"kwota": "1 PLN", "kwota": "5 PLN"'),
+    ('"zgody":', '"zgody": [], "zgody":'),
+])
+def test_niejednoznaczna_zgoda_nie_trafia_do_realizacji(tmp_path, stare, nowe):
+    zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "a.pl", zrodlo="w:m", adresat="jarvo")
+    plik = tmp_path / zgoda_karty.PLIK_PLATNOSCI
+    plik.write_text(plik.read_text(encoding="utf-8").replace(stare, nowe), encoding="utf-8")
+    assert zgoda_karty.blokada_sejfu(tmp_path, "a.pl")
+    assert zgoda_karty.zgoda_platnosci(tmp_path, "a.pl") is None
+    with pytest.raises(ValueError):
+        zgoda_karty.zgody_do_przekazania(tmp_path)
 
 
 def test_przerwanie_zapisu_zgody(tmp_path, monkeypatch):

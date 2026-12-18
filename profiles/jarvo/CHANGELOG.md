@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Rejestr z powtórzonym polem lub uszkodzonym adresatem blokuje przekazanie zgody i użycie sejfu.
+
 - Komputer nie zatwierdzi na podstawie jednej kwoty przycisku z kilkoma cenami, nawet gdy każda z osobna mieści się w zgodzie.
 
 - Po awarii zapisu zadania ponowne kliknięcie starej zgody nie zleci zakupu, jeśli dla sklepu zapadła nowsza decyzja.

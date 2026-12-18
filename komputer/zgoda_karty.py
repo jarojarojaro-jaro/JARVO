@@ -135,13 +135,15 @@ def _poprawna_zgoda(z: dict) -> bool:
     if not isinstance(z, dict) or not all(isinstance(z.get(k), str) and z[k].strip()
                                           for k in ("id", "zrodlo", "kwota", "odbiorca")):
         return False
+    if "adresat" in z and (not isinstance(z["adresat"], str) or not z["adresat"].strip()):
+        return False
     start, koniec, uzyta = z.get("utworzona"), z.get("wazna_do"), z.get("uzyta_at")
     if not (_czas(start) and _czas(koniec) and start <= koniec <= round(start + WAZNOSC_PLATNOSCI_S, 3)
             and ODBIORCA.fullmatch(z["odbiorca"]) and len(z["kwota"]) <= 120 and re.search(r"\d", z["kwota"])
             and isinstance(z.get("uzyta_przez"), str) and isinstance(z.get("zlecenie", False), bool)):
         return False
     if "odmowa_at" in z:
-        return (_czas(z["odmowa_at"]) and koniec == start and uzyta is None
+        return (_czas(z["odmowa_at"]) and z["odmowa_at"] >= start and koniec == start and uzyta is None
                 and not z["uzyta_przez"] and z.get("zlecenie") is False)
     if koniec == start:
         return False
@@ -151,12 +153,19 @@ def _poprawna_zgoda(z: dict) -> bool:
             and koniec <= uzyta + DOKONCZENIE_PLATNOSCI_S + 0.001)
 
 
+def _jednoznaczny_obiekt(pary: list[tuple[str, object]]) -> dict:
+    wynik = dict(pary)
+    if len(wynik) != len(pary):
+        raise ValueError("Powtórzone pole w rejestrze zgód płatności")
+    return wynik
+
+
 def _zgody_platnosci(dane: str | Path) -> list[dict]:
     try:
-        d = json.loads(_plik_platnosci(dane).read_text(encoding="utf-8"))
+        d = json.loads(_plik_platnosci(dane).read_text(encoding="utf-8"), object_pairs_hook=_jednoznaczny_obiekt)
     except FileNotFoundError:
         return []
-    if not isinstance(d, dict) or d.get("wersja") != 1 or not isinstance(d.get("zgody"), list):
+    if not isinstance(d, dict) or type(d.get("wersja")) is not int or d["wersja"] != 1 or not isinstance(d.get("zgody"), list):
         raise ValueError("Niepoprawny rejestr zgód płatności")
     identyfikatory, zrodla = set(), set()
     for z in d["zgody"]:
@@ -221,7 +230,8 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
                     return z
                 if not odmowa or z["uzyta_at"] is not None:
                     raise RozstrzygnietaProsba
-                z.update(odmowa_at=teraz, wazna_do=z["utworzona"], zlecenie=False)
+                # Korekta zegara nie może uniemożliwić cofnięcia zgody.
+                z.update(odmowa_at=max(z["utworzona"], teraz), wazna_do=z["utworzona"], zlecenie=False)
                 _zapisz_platnosci(dane, zgody)
                 return z
             if z["odbiorca"] == odbiorca:
