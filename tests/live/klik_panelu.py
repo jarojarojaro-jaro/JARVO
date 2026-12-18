@@ -236,9 +236,14 @@ def nacisnij(pg, cdp, ramka, el, tel):
         if el.evaluate("e => e.matches('.thq-ed-vol')"):
             # Sam klik zatrzymuje propagację. Dopiero ruch zmienia poziom dźwięku.
             przed = el.get_attribute('title')
+            # Od dolnej krawędzi (cisza) przeciągaj w górę, od górnej w dół.
+            dy = el.evaluate("""e => {
+              const r = e.parentElement.getBoundingClientRect(), l = e.getBoundingClientRect();
+              return (l.top + l.bottom > r.top + r.bottom ? -1 : 1) * Math.max(8, r.height / 5);
+            }""")
             pg.mouse.down()
             try:
-                pg.mouse.move(x, y + 8, steps=4)
+                pg.mouse.move(x, y + dy, steps=4)
             finally:
                 pg.mouse.up()
             ramka.wait_for_function('([e, t]) => e.isConnected && e.title !== t',
