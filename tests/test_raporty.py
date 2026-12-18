@@ -133,6 +133,36 @@ def test_dzien_sasiedzi_i_kalendarz(arch):
     assert a.kalendarz(9_400, 9_600)["wpisy"][0]["blad"] is True
 
 
+@pytest.mark.parametrize("pusty", [True, False])
+def test_raport_po_chwilowym_braku_odczytu_bez_zmiany_katalogu(arch, monkeypatch, pusty):
+    a, dane, zegar = arch
+    tresc = _agent("Patrol", "jarvo-patrol", "Po awarii")
+    p = _zapisz(dane, "jarvo-patrol", "a", "" if pusty else tresc, 500)
+    _zapisz(dane, "jarvo-patrol", "b", _agent("Patrol", "jarvo-patrol", "Gotowy"), 600)
+    odczyt = type(p).read_text
+    wyslane = []
+
+    def otworz(plik, *args, **kwargs):
+        if plik == p and not pusty:
+            raise PermissionError("chwilowa blokada")
+        return odczyt(plik, *args, **kwargs)
+
+    def przekaz(raporty):
+        wyslane.extend(r["tekst"] for r in raporty)
+
+    with monkeypatch.context() as m:
+        m.setattr(type(p), "read_text", otworz)
+        a.runda(przekaz)
+    assert wyslane == ["Gotowy"]
+    if pusty:
+        p.write_text(tresc, encoding="utf-8")
+    zegar[0] += 31
+    a.runda(przekaz)
+    zegar[0] += 31
+    a.runda(przekaz)
+    assert wyslane == ["Gotowy", "Po awarii"]
+
+
 def test_runda_co_30_s_z_nowymi(arch):
     a, dane, zegar = arch
     _zapisz(dane, "jarvo-daily-brief", "b1", _agent("Poranny brief", "jarvo-daily-brief", "Brief"), 500)

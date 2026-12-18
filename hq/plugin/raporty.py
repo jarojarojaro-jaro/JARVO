@@ -518,12 +518,18 @@ class Archiwum:
                 ids = [f"{profil}/{kat.name}/{p.stem}" for p in pliki]
                 znane = {r[0] for r in db.execute(
                     f"SELECT id FROM widziane WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else set()
+                komplet = True
                 for p, rid in zip(pliki, ids):
                     if rid in znane:
                         continue
                     try:
                         tresc, ts = p.read_text(encoding="utf-8", errors="replace"), p.stat().st_mtime
                     except OSError:
+                        komplet = False
+                        continue
+                    if not tresc:
+                        # Utworzenie pliku zmienia mtime katalogu, późniejsze dopisanie treści już nie.
+                        komplet = False
                         continue
                     r = raport(tresc)
                     db.execute("INSERT OR IGNORE INTO widziane (id) VALUES (?)", (rid,))
@@ -537,7 +543,8 @@ class Archiwum:
                     db.execute("INSERT OR IGNORE INTO do_rozmow (id) VALUES (?)", (rid,))
                     nowe.append(wpis)
                 db.commit()
-                self._katalogi[str(kat)] = znak
+                if komplet:
+                    self._katalogi[str(kat)] = znak
         return nowe
 
     def runda(self, po_nowych: Callable[[list[dict]], object] | None = None) -> dict | None:

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Raport rutyny trafia do Aktualizacji i rozmowy także wtedy, gdy przy pierwszym odczycie plik był jeszcze pusty lub chwilowo niedostępny.
+
 - Mózg pokazuje odnośnik do przeglądu tylko wtedy, gdy prowadzi do innej notatki.
 
 - Tnij działa na zaznaczonym elemencie. Gdy wskaźnik jest poza nim lub zbyt blisko krawędzi, edytor podpowiada, gdzie go przesunąć.
