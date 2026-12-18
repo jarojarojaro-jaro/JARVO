@@ -90,7 +90,11 @@ START = r"""
     return fokus;
   };
   window.punktKlikniecia = e => {
+    if (!e.isConnected) return {dostepna:false,stan:'zniknęła'};
     const r = e.getBoundingClientRect();
+    if (!r.width || !r.height || r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight)
+      return {dostepna:false,stan:'poza widokiem'};
+    let przeszkoda = '';
     const x = (Math.max(0,r.left)+Math.min(innerWidth,r.right))/2;
     const y = (Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2;
     for (const [a,b] of [[x,y],[r.left+4,y],[r.right-4,y],[x,r.top+3],[x,r.bottom-3]]) {
@@ -100,8 +104,9 @@ START = r"""
         kontrolka = kontrolka.parentElement;
       if (kontrolka === e)
         return {x:a,y:b,dostepna:true};
+      if (!przeszkoda && t) przeszkoda = [t.localName,...t.classList].join('.').slice(0,120);
     }
-    return {dostepna:false};
+    return {dostepna:false,stan:'zasłonięta',przeszkoda};
   };
   window.mierz = e => {
     const przed = styl(e), stan = () => [e.isConnected,e.checked,e.value,e.open,e.ariaExpanded,e.ariaSelected,e.ariaPressed,
@@ -278,7 +283,7 @@ def nacisnij(pg, cdp, ramka, el, tel):
     pkt = el.evaluate('e => punktKlikniecia(e)')
     pkt['fokus'] = fokus
     if not pkt['dostepna']:
-        return {'stan': 'zasłonięta', 'fokus': pkt['fokus']}
+        return pkt
     x, y = pkt['x'], pkt['y']
     if ramka != pg.main_frame:
         box = ramka.frame_element().bounding_box()
@@ -662,6 +667,7 @@ def podsumuj(wynik, out):
                   bledy=len(bledy), male=sum(k['mala'] for k in lista), martwe=sum(k['stan'] == 'bez zmiany' for k in lista),
                   bez_klikniecia=sum(k['stan'] == 'brak kliknięcia' for k in lista),
                   zasloniete=sum(k['stan'] == 'zasłonięta' for k in lista),
+                  poza_widokiem=sum(k['stan'] == 'poza widokiem' for k in lista),
                   zniknely=sum(k['stan'] == 'zniknęła' for k in lista),
                   braki=sum('brak' in e for e in wynik['ekrany']), poza_zakresem=len(wynik.get('poza_zakresem', [])))
     wynik['liczby'] = liczby
