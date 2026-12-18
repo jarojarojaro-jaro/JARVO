@@ -233,23 +233,29 @@ def nacisnij(pg, cdp, ramka, el, tel):
         x, y = x + box['x'], y + box['y']
     if not tel:
         pg.mouse.move(x, y)
-        if el.evaluate("e => e.matches('.thq-ed-vol')"):
-            # Sam klik zatrzymuje propagację. Dopiero ruch zmienia poziom dźwięku.
-            przed = el.get_attribute('title')
-            # Od dolnej krawędzi (cisza) przeciągaj w górę, od górnej w dół.
-            dy = el.evaluate("""e => {
-              const r = e.parentElement.getBoundingClientRect(), l = e.getBoundingClientRect();
-              return (l.top + l.bottom > r.top + r.bottom ? -1 : 1) * Math.max(8, r.height / 5);
-            }""")
+    if el.evaluate("e => e.matches('.thq-ed-vol')"):
+        # Nieaktywna linia na telefonie ma pointer-events:none. Testujemy tylko dostępną linię.
+        przed = el.get_attribute('title')
+        dy = el.evaluate("""e => {
+          const r = e.parentElement.getBoundingClientRect(), l = e.getBoundingClientRect();
+          return (l.top + l.bottom > r.top + r.bottom ? -1 : 1) * Math.max(8, r.height / 5);
+        }""")
+        if tel:
+            cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+            try:
+                for i in range(1, 5):
+                    cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y + dy*i/4}]})
+            finally:
+                cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        else:
             pg.mouse.down()
             try:
                 pg.mouse.move(x, y + dy, steps=4)
             finally:
                 pg.mouse.up()
-            ramka.wait_for_function('([e, t]) => e.isConnected && e.title !== t',
-                                    arg=[el, przed], timeout=1500)
-            return {'stan': 'zmiana głośności', 'fokus': pkt['fokus'], 'ms': None,
-                    'przed': przed, 'poziom': el.get_attribute('title')}
+        ramka.wait_for_function('([e, t]) => e.isConnected && e.title !== t', arg=[el, przed], timeout=1500)
+        return {'stan': 'zmiana głośności', 'fokus': pkt['fokus'], 'ms': None,
+                'przed': przed, 'poziom': el.get_attribute('title')}
     el.evaluate('e => mierz(e)')
     if tel:
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
