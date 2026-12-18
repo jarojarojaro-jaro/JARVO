@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- W wyborze modelu można zwinąć i rozwinąć także jedynego dostawcę oraz grupy w wynikach wyszukiwania.
+
 - Użycie rozróżnia błąd pobierania danych Command Code od odpowiedzi bez limitów i zachowuje nazwę potwierdzonego planu.
 
 - Rejestr z powtórzonym polem lub uszkodzonym adresatem blokuje przekazanie zgody i użycie sejfu.

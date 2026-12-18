@@ -125,10 +125,8 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
   const grupa = biezacy && o.grupy.find((g) => g.slug === biezacy.grupa);
   const konto = plany && plany[o.zaplecze || "hermes"];
   const plan = grupa && konto && konto[slugLimitu(grupa.slug)];
-  const [otwarte, setOtwarte] = useState(() => new Set([
-    biezacy && biezacy.grupa,
-    ...o.grupy.filter((g) => g.zalogowany !== false && g.rodzaj === "lokalny").map((g) => g.slug),
-  ].filter(Boolean)));
+  const [otwarte, setOtwarte] = useState(() => new Map());
+  const [wyniki, setWyniki] = useState(() => new Map());
   const ref = useRef(null);
   const fraza = q.trim().toLowerCase();
   const sekcje = useMemo(() => {
@@ -150,7 +148,9 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
   // logowanie i klucze są pod „Dodaj model”)
   const niezalogowane = useMemo(() => o.grupy.filter((g) => g.zalogowany === false && g.biezacy
     && (!fraza || `${g.nazwa} ${g.slug}`.toLowerCase().includes(fraza))), [o, fraza]);
-  const przelacz = (slug) => setOtwarte((s) => { const n = new Set(s); n.has(slug) ? n.delete(slug) : n.add(slug); return n; });
+  const rozwinieta = (g) => fraza ? (wyniki.get(g.slug) ?? true)
+    : (otwarte.get(g.slug) ?? (g === grupa || g.rodzaj === "lokalny" || sekcje.length === 1));
+  const przelacz = (slug, rozwin) => (fraza ? setWyniki : setOtwarte)((s) => new Map(s).set(slug, rozwin));
   const idzDoModelu = () => { if (onZamknij) onZamknij(); Trasa.idz({ widok: "ustawienia", sekcja: "model" }); };
   const agentFloty = o.agent_floty !== false && o.zaplecze !== "omp";
   const klikModel = (m, g) => {
@@ -166,8 +166,8 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
     ${dodatek}
     <label class="j-wm-szukaj"><${Ikona} n="search" r=${14}/>
       <input type="search" data-fokus=${telefon ? undefined : ""} value=${q} placeholder=${L("Szukaj modelu…", "Search models…")}
-        aria-label=${L("Szukaj modelu", "Search models")} onInput=${(e) => setQ(e.currentTarget.value)}
-        onKeyDown=${(e) => { if (e.key === "Enter") { const s0 = sekcje[0]; if (s0) klikModel(s0.rodziny[0][1][0], s0.g); } }}/></label>
+        aria-label=${L("Szukaj modelu", "Search models")} onInput=${(e) => { setQ(e.currentTarget.value); if (wyniki.size) setWyniki(new Map()); }}
+        onKeyDown=${(e) => { if (e.key === "Enter") { const s0 = sekcje.find(({ g }) => rozwinieta(g)); if (s0) klikModel(s0.rodziny[0][1][0], s0.g); } }}/></label>
     ${potw && html`<div class="j-wm-potw" role="alertdialog" aria-label=${L("Potwierdzenie zewnętrznego agenta", "External agent confirmation")}>
       <p class="j-wm-potw-t">${L(`Przełączyć ${o.agent_nazwa || "agenta"} na ${bezRodziny(potw.m.nazwa)}?`, `Switch ${o.agent_nazwa || "agent"} to ${bezRodziny(potw.m.nazwa)}?`)}</p>
       <p class="j-wm-potw-o">${ZEWNETRZNY_OPIS()}</p>
@@ -178,10 +178,10 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
     </div>`}
     <div class="j-wm-lista">
       ${sekcje.map(({ g, lista, rodziny }) => {
-        const rozw = !!fraza || otwarte.has(g.slug) || sekcje.length === 1;
+        const rozw = rozwinieta(g);
         const zewn = czyZewnetrzny(g);
         return html`<section key=${g.slug} class=${cx("j-wm-sek", rozw && "is-rozw", zewn && "is-zewn")}>
-          <button type="button" class="j-wm-g" aria-expanded=${String(rozw)} onClick=${() => przelacz(g.slug)}>
+          <button type="button" class="j-wm-g" aria-expanded=${String(rozw)} onClick=${() => przelacz(g.slug, !rozw)}>
             <${Ikona} n="right" r=${12}/><span class="j-wm-gn">${g.nazwa}</span>
             <span class=${cx("j-wm-rodzaj", g.rodzaj === "klucz" && "is-klucz", g.rodzaj === "lokalny" && "is-lokalny", zewn && "is-zewn")}>${zewn
               ? L("zewnętrzny agent", "external agent") : g.rodzaj === "klucz"

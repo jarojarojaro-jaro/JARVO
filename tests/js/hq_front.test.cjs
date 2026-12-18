@@ -1580,6 +1580,18 @@ test("Wybór modelu: niezalogowany dostawca wyszarzony z Zaloguj, zewnętrzny AC
   eq(trasy, [{ widok: "ustawienia", sekcja: "model" }]);
   assert.ok(!w.some((x) => x.s.includes("j-wm-m") && x.v.includes("gpt-5.4")));
 
+  const modele = o.modele;
+  o.modele = modele.slice(0, 1);
+  const klikCC = () => rysuj().find((x) => x.s.includes("j-wm-g") && x.v.includes("Command Code")).v.find((f) => typeof f === "function")();
+  const widacCC = () => rysuj().some((x) => x.s.includes("j-wm-m") && x.v.includes("claude-opus-5"));
+  assert.ok(widacCC());
+  klikCC();
+  assert.ok(!widacCC());
+  klikCC();
+  assert.ok(widacCC());
+  o.modele = modele;
+  w = rysuj();
+
   // Rozwijamy agy-acp: widoczne ostrzeżenie o zewnętrznym agencie bez narzędzi floty
   const hdrAgy = w.find((x) => x.s.includes("j-wm-g") && x.v.includes("Antigravity (agy)"));
   hdrAgy.v.find((f) => typeof f === "function")();
