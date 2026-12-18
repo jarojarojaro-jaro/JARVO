@@ -273,10 +273,14 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
 
 def zgody_do_przekazania(dane: str | Path) -> list[dict]:
     """Tylko kliknięcia panelu ze wskazanym odbiorcą zadania, nigdy historyczne zgody bez adresata."""
-    teraz = time.time()
+    return aktywne_zgody(_zgody_platnosci(dane), time.time())
+
+
+def aktywne_zgody(zgody: list[dict], teraz: float) -> list[dict]:
+    """Wspólna ocena jednej migawki rejestru dla odzyskiwania i ostrzeżeń o terminie."""
     nowsze = set()
     do_przekazania = []
-    for z in reversed(_zgody_platnosci(dane)):
+    for z in reversed(zgody):
         sklep = z["odbiorca"]
         if sklep in nowsze:
             continue
