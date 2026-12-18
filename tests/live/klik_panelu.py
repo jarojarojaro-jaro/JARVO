@@ -577,8 +577,8 @@ def obchod(browser, root, out, wynik, tel):
                         k['stan'] = 'brak ramki'
                         continue
                     f = pg.frames[i]
-                    if stan == 'notatka':
-                        # Po powrocie z innej trasy pasek może być gotowy wcześniej niż linki notatki.
+                    if stan == 'notatka' or trasa.startswith('#/ustawienia'):
+                        # Po powrocie z innej trasy pasek może być gotowy wcześniej niż treść sekcji.
                         try:
                             el = f.wait_for_function('id => cel(id)', arg=k['id'], polling=100).as_element()
                         except PlaywrightTimeout:
@@ -598,6 +598,9 @@ def obchod(browser, root, out, wynik, tel):
                     try:
                         k.update(nacisnij(pg, cdp, f, el, tel))
                         sprawdz_powtorzenie(pg, cdp, f, el, tel, k)
+                        if trasa.startswith('#/ustawienia') and k['nazwa'] in ('Nowy agent', 'New agent'):
+                            f.locator('.j-agent-f input[required]').first.wait_for()
+                            k['formularz_agenta'] = True
                     finally:
                         el.dispose()
                     t0 = k.pop('puszczenie', None)
