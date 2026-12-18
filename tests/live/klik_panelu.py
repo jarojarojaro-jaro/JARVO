@@ -347,6 +347,17 @@ def nacisnij(pg, cdp, ramka, el, tel):
     return d
 
 
+def sprawdz_powtorzenie(pg, cdp, ramka, el, tel, k):
+    """Drugi wybór musi przywrócić fokus również wtedy, gdy treść szkicu już się zgadza."""
+    if not k.get('wpisano'):
+        return
+    drugi = nacisnij(pg, cdp, ramka, el, tel)
+    k['powtorka_szkicu'] = bool(drugi.get('ten_sam_szkic') and drugi.get('wpisano') and drugi['stan'] == 'ok')
+    k['powtorka_ms'] = drugi.get('ms')
+    if not k['powtorka_szkicu']:
+        k['bledy'].append('Ponowny wybór podpowiedzi nie potwierdził tego samego tekstu i fokusu')
+
+
 def ochrona(k):
     if k['wylaczona']:
         return 'wyłączona'
@@ -562,6 +573,7 @@ def obchod(browser, root, out, wynik, tel):
                         continue
                     try:
                         k.update(nacisnij(pg, cdp, f, el, tel))
+                        sprawdz_powtorzenie(pg, cdp, f, el, tel, k)
                     finally:
                         el.dispose()
                     t0 = k.pop('puszczenie', None)
@@ -687,6 +699,7 @@ def podsumuj(wynik, out):
                   zasloniete=sum(k['stan'] == 'zasłonięta' for k in lista),
                   poza_widokiem=sum(k['stan'] == 'poza widokiem' for k in lista),
                   doladowano=sum(k['stan'] == 'doładowano przy przewijaniu' for k in lista),
+                  powtorki_szkicu=sum(k.get('powtorka_szkicu') is True for k in lista),
                   zniknely=sum(k['stan'] == 'zniknęła' for k in lista),
                   braki=sum('brak' in e for e in wynik['ekrany']), poza_zakresem=len(wynik.get('poza_zakresem', [])))
     wynik['liczby'] = liczby
