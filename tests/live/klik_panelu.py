@@ -135,6 +135,13 @@ START = r"""
       attributeFilter:['class','hidden','open','aria-expanded','aria-checked','aria-selected','aria-pressed','aria-label','disabled']});
     const ctrl = new AbortController();
     const wez = (typ,fn) => addEventListener(typ,fn,{capture:true,once:true,signal:ctrl.signal});
+    const podpowiedz = e.matches('.j-podp-b');
+    let oczekiwany;
+    if (podpowiedz) wez('jarvo-kompozytor', ev => {
+      if (p.klik && ev.detail?.k === 'nowa') oczekiwany = ev.detail.tekst;
+    });
+    const wpisano = () => typeof oczekiwany === 'string' && !!oczekiwany.trim() &&
+      pole?.isConnected && pole.value === oczekiwany && document.activeElement === pole;
     wez('pointerdown', ev => { p.start = ev.timeStamp; });
     wez('click', ev => {
       // Chrome na dotyku potrafi przesunąć klik z wąskiej przerwy na klip lub przycisk.
@@ -146,7 +153,7 @@ START = r"""
     function klatka() {
       if (proba!==p) return;
       if (!p.klik && e.matches(':active') && styl(e)!==przed) p.nacisk = true;
-      if (p.klik && (zmiana || stan()!==s0 || pole?.value!==szkic ||
+      if (p.klik && (podpowiedz ? wpisano() : zmiana || stan()!==s0 || pole?.value!==szkic ||
           (wybor && pola.some((x,i) => x.checked!==wybor[i])))) {
         p.ms = Math.round(performance.now()-p.od);
         p.od_dotkniecia = Math.round(performance.now()-p.start);
@@ -158,6 +165,7 @@ START = r"""
       while (performance.now()-t < (p.ms===null ? 350 : 100)) await new Promise(requestAnimationFrame);
       mo.disconnect(); ctrl.abort(); proba = null;
       return {ms:p.ms,od_dotkniecia:p.od_dotkniecia,nacisk:p.nacisk,zadania:p.zadania,klik:p.klik,skok:+p.skok.toFixed(5),
+        wpisano:podpowiedz ? !!wpisano() : null, ten_sam_szkic:podpowiedz && oczekiwany===szkic,
         ponowny_wybor:zaznaczony && e.isConnected && e.matches('.thq-ed-item.is-sel'),
         audio_przed:dodajAudio ? audioOtwarte : null, audio_po:dodajAudio ? e.ariaPressed === 'true' : null,
         odznaczanie, inny_cel:!!p.innyCel, pozostalo:os && !!os.querySelector('.thq-ed-item.is-sel')};
@@ -557,6 +565,9 @@ def obchod(browser, root, out, wynik, tel):
                         k['ms'] = k['od_dotkniecia'] = None
                     elif system:
                         k['stan'] = ', '.join(system)
+                    elif k.get('wpisano') is False:
+                        k['stan'] = 'błąd próby'
+                        k['powod'] = 'Podpowiedź nie wstawiła właściwego tekstu lub nie ustawiła kursora w polu'
                     elif k.get('klik') and k.get('audio_przed') is not None:
                         if not k['audio_po']:
                             k['stan'] = 'błąd próby'
