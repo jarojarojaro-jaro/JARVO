@@ -199,8 +199,8 @@ def test_python_narzedzi_przezywa_aktualizacje(tmp_path):
 def test_zatrzymaj_tylko_omp_wpisu(w, tmp_path):
     obcy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     try:
-        om.zapisz_stan(w, tura={"id": "t", "pid": obcy.pid})
-        assert om.zatrzymaj(w) is False and obcy.poll() is None
+        om.zapisz_stan(w, tura={"id": "t", "pid": obcy.pid, "klucze": ["k1"]})
+        assert om.zatrzymaj(w, "k1") is False and obcy.poll() is None
     finally:
         obcy.kill()
         obcy.wait()
@@ -210,8 +210,10 @@ def test_zatrzymaj_tylko_omp_wpisu(w, tmp_path):
         koniec = time.time() + 10
         while not om.proces_tury(w, nasz.pid) and time.time() < koniec:
             time.sleep(0.01)
-        om.zapisz_stan(w, tura={"id": "t", "pid": nasz.pid})
-        assert om.zatrzymaj(w) is True
+        om.zapisz_stan(w, tura={"id": "t", "pid": nasz.pid, "klucze": ["k2", "k3"]})
+        assert not om.zatrzymaj(w, "k1") and nasz.poll() is None
+        assert not (w.skrzynka / om.PLIK_ZATRZYMAJ).exists()
+        assert om.zatrzymaj(w, "k3") is True
         assert nasz.wait(timeout=10) != 0
     finally:
         nasz.kill()

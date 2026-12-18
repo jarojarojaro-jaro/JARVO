@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Spóźniony Stop w rozmowie omp nie zatrzymuje kolejnej pracy tej samej sesji.
+
 - Po kliknięciu Stop panel od razu unieważnia oczekującą prośbę o zgodę na krok agenta.
 
 - Panel odrzuca decyzje z powtórzonymi lub nieznanymi polami, zanim zapisze zgodę albo odmowę.

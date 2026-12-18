@@ -1633,11 +1633,11 @@ class Rejestr:
                 return self.db.przebieg(p["id"]) or p
             # wyścig: tura mogła właśnie ruszyć zanim poller przestawił stan na `pracuje`
             st = await self._w_tle(self.omp.przebieg, w, p["id"]) if w is not None else {}
-            if st.get("stan") == "pracuje" and await self._w_tle(self.omp.zatrzymaj, w):
+            if st.get("stan") == "pracuje" and await self._w_tle(self.omp.zatrzymaj, w, p["id"]):
                 return self._przejdz(self.db.przebieg(p["id"]) or p, "zatrzymywanie", stop_lokalny=True)
             raise Blad(409, "w_skrzynce", "Wiadomość weszła już do tury sesji; zatrzymaj ją, gdy tura ruszy.",
                        "The message has already joined the session turn; stop it once the turn starts.")
-        if w is None or not await self._w_tle(self.omp.zatrzymaj, w):
+        if w is None or not await self._w_tle(self.omp.zatrzymaj, w, p["id"]):
             raise Blad(409, "nieaktywny", "Nie udało się zatrzymać tury sesji.", "Could not stop the session turn.")
         return self._przejdz(p, "zatrzymywanie", stop_lokalny=True)
 

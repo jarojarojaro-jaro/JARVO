@@ -57,7 +57,7 @@ Kontrakt dla panelu (CentrumUI; wszystko synchroniczne i szybkie, wołać w wąt
                                               (`blad` przy nieudanej; `ponowi`: wiadomości zostały w nowe/ i ruszą
                                               jeszcze raz; `zatrzymana`: Stop właściciela, nie błąd)
     rozmiar_tury(wpis, tura) -> int           rozmiar pliku tury (-1 = brak): tani `stat` przed odczytem ogona
-    zatrzymaj(wpis) -> bool                   abort bieżącej tury (prośba do skrzynki; bez skrzynki SIGTERM, tylko
+    zatrzymaj(wpis, klucz) -> bool            abort tury z daną wiadomością (prośba do skrzynki; bez skrzynki SIGTERM, tylko
                                               dla procesu omp z `--session-dir` wpisu)
     sygnal(wpis, pid, sygnał, kto, dlaczego)  każdy sygnał dla omp sesji: najpierw linia w sesja.log, potem os.kill;
                                               nadawca_sygnalu(wpis, pid, od) czyta ją z powrotem (None = z zewnątrz)
@@ -1178,12 +1178,15 @@ def proces_tury(w: Wpis, pid, silnik: str = "") -> bool:
     return "omp" in tekst and str(w.sesje) in argv and "--session-dir" in argv
 
 
-def zatrzymaj(w: Wpis) -> bool:
+def zatrzymaj(w: Wpis, klucz: str) -> bool:
     """Stop bieżącej tury: przy żywej skrzynce prośba `zatrzymaj` (skrzynka wysyła RPC `abort`, a gdy omp nie
     odpowie, SIGTERM); bez skrzynki SIGTERM, tylko dla procesu omp z `--session-dir` wpisu."""
     s = czytaj_stan(w)
     tura = s.get("tura") or {}
-    pid = tura.get("pid") if isinstance(tura, dict) else None
+    # Panel może nadal pokazywać poprzednią turę, choć ten sam proces RPC obsługuje już następną.
+    if not isinstance(tura, dict) or not isinstance(tura.get("klucze"), list) or klucz not in tura["klucze"]:
+        return False
+    pid = tura.get("pid")
     if not pid or not zyje(pid) or not proces_tury(w, pid, str(tura.get("silnik") or "")):
         return False
     ident = str(tura.get("id") or "").strip()

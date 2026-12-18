@@ -551,7 +551,9 @@ def test_stop_z_panelu(w, at):
     watek = w_tle(w, tg)
     czekaj(lambda: om.stan(w)["stan"] == "pracuje" and (at / "spi").exists(), opis="tura śpi")
     assert om.przebieg(w, "k1")["stan"] == "pracuje"
-    assert om.zatrzymaj(w) is True
+    assert not om.zatrzymaj(w, "poprzednia")
+    assert om.przebieg(w, "k1")["stan"] == "pracuje"
+    assert om.zatrzymaj(w, "k1") is True
     watek.join(20)
     assert not watek.is_alive()
     p = om.przebieg(w, "k1")
@@ -592,7 +594,7 @@ def test_stop_zawieszonego_procesu_bez_ponowienia(w, at):
     os.kill(pid, signal.SIGSTOP)
     try:
         start = time.monotonic()
-        assert om.zatrzymaj(w)
+        assert om.zatrzymaj(w, "k1")
         czekaj(lambda: not om.zyje(pid), czas=10, opis="zawieszony proces zakończony")
         assert time.monotonic() - start <= 10
         watek.join(5)
@@ -1080,7 +1082,7 @@ def test_restart_skrzynki_w_trakcie_tury(w, at, tmp_path, po_zapisie_tury, stop)
         omp = om.czytaj_stan(w)["rpc"]["pid"]
         tura = om.czytaj_stan(w)["tura"]["id"]
         if stop:
-            assert om.zatrzymaj(w)
+            assert om.zatrzymaj(w, "k1")
         usluga.send_signal(signal.SIGTERM)
         assert usluga.wait(20) == 128 + signal.SIGTERM
     finally:

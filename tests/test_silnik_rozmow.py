@@ -1308,7 +1308,7 @@ def test_przeglad_f_custom_local_ai_podmiana_i_stop_omp_wyscig(swiat, monkeypatc
     class _FakeOmp:
         def wycofaj(self, _w, _id): return False
         def przebieg(self, _w, _id): return {"stan": "pracuje"}
-        def zatrzymaj(self, _w): zatrzymane.append(True); return True
+        def zatrzymaj(self, _w, klucz): zatrzymane.append(klucz); return True
 
     monkeypatch.setattr(rej, "omp", _FakeOmp())
     monkeypatch.setattr(rej, "_wpis_omp", lambda _p: object())
@@ -1322,7 +1322,7 @@ def test_przeglad_f_custom_local_ai_podmiana_i_stop_omp_wyscig(swiat, monkeypatc
         return po
 
     po = na_petli(_stop_wyscig())
-    assert zatrzymane == [True] and po["stan"] == "zatrzymywanie"
+    assert zatrzymane == [po["id"]] and po["stan"] == "zatrzymywanie"
 
     # _koniec_ze_statusu_async woła sprawdz_dostawce poza wątkiem pętli zdarzeń
     import threading
