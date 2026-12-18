@@ -112,6 +112,8 @@ START = r"""
     const wybor = pola && pola.map(x => x.checked);
     const s0 = stan();
     const zaznaczony = e.matches('.thq-ed-item.is-sel');
+    const os = e.matches('.thq-ed-track.is-audio,.thq-ed-track.is-text') && e.closest('.thq-ed.is-mobile');
+    const odznaczanie = os ? !!os.querySelector('.thq-ed-item.is-sel') : null;
     const p = proba = {start:Infinity,ms:null,nacisk:false,zadania:[],skok:0,klik:false};
     let zmiana = false;
     const mo = new MutationObserver(rs => {
@@ -144,7 +146,8 @@ START = r"""
       while (performance.now()-t < (p.ms===null ? 350 : 100)) await new Promise(requestAnimationFrame);
       mo.disconnect(); ctrl.abort(); proba = null;
       return {ms:p.ms,od_dotkniecia:p.od_dotkniecia,nacisk:p.nacisk,zadania:p.zadania,klik:p.klik,skok:+p.skok.toFixed(5),
-        ponowny_wybor:zaznaczony && e.isConnected && e.matches('.thq-ed-item.is-sel')};
+        ponowny_wybor:zaznaczony && e.isConnected && e.matches('.thq-ed-item.is-sel'),
+        odznaczanie, pozostalo:os && !!os.querySelector('.thq-ed-item.is-sel')};
     };
   };
 })();
@@ -459,6 +462,13 @@ def obchod(browser, root, out, wynik, tel):
                         k['ms'] = k['od_dotkniecia'] = None
                     elif system:
                         k['stan'] = ', '.join(system)
+                    elif k.get('klik') and k.get('odznaczanie') is True and k['pozostalo']:
+                        k['stan'] = 'błąd próby'
+                        k['powod'] = 'Po dotknięciu tła element pozostał zaznaczony'
+                    elif k.get('klik') and k.get('odznaczanie') is False and not k['pozostalo']:
+                        # Ruch podglądu nie jest reakcją pustego toru na dotyk.
+                        k['stan'] = 'brak zaznaczenia do zdjęcia'
+                        k['ms'] = k['od_dotkniecia'] = None
                     elif k['stan'] == 'bez zmiany' and (k['wybrana'] or k.get('ponowny_wybor')):
                         k['stan'] = 'już wybrana'
                     if (k.get('ms') or 0) > 100 or bledy:
