@@ -236,6 +236,35 @@ def otworz(pg, trasa, stan):
         pg.locator('.j-ust').wait_for()
 
 
+def _sprawdz_eksport(pg, ekran):
+    """Kwadrat wyboru jest mniejszy od etykiety. Sprawdź obie części wiersza poza kwadratem."""
+    etykiety = pg.locator('label.j-eks-l')
+    pola = etykiety.locator('input[type=checkbox]')
+
+    def wybor():
+        return pola.evaluate_all('xs => xs.map(x => x.checked)')
+
+    pierwotny = wybor()
+    if not pierwotny or len(pierwotny) != etykiety.count():
+        ekran['bledy'].append('brak pól lub etykiet eksportu')
+        return
+    for i, zaznaczone in enumerate(pierwotny):
+        etykieta = etykiety.nth(i)
+        if not etykieta.evaluate('e => e.offsetWidth >= 44 && e.offsetHeight >= 44'):
+            ekran['bledy'].append(f'eksport: etykieta {i} poniżej 44 px')
+        etykieta.locator('b').tap(timeout=2000)
+        oczekiwany = pierwotny.copy()
+        oczekiwany[i] = not zaznaczone
+        if wybor() != oczekiwany:
+            ekran['bledy'].append(f'eksport: dotyk nazwy {i} nie zmienił wyłącznie jej pola')
+            return
+        etykieta.locator('small').tap(timeout=2000)
+        if wybor() != pierwotny:
+            ekran['bledy'].append(f'eksport: dotyk opisu {i} nie przywrócił wyboru')
+            return
+    ekran['etykiety_eksportu'] = len(pierwotny)
+
+
 def nacisnij(pg, cdp, ramka, el, tel):
     pg.keyboard.press('Shift')  # modalność klawiatury dla :focus-visible
     fokus = el.evaluate('e => przygotuj(e)')
@@ -415,6 +444,10 @@ def obchod(browser, root, out, wynik, tel):
                 r = widok.get('edytor', {})
                 if r.get('width', 0) < w-2 or r.get('height', 0) < h-2 or not any('app-edytor-' in a for a, _ in widok['arkusze']):
                     ekran['bledy'].append('edytor bez pełnego okna lub stylów')
+            if tel and trasa == '#/ustawienia/eksport':
+                _sprawdz_eksport(pg, ekran)
+                ekran['bledy'].extend(bledy)
+                bledy.clear()
             kontrolki = [(i, k) for i, f in enumerate(pg.frames) if i == 0 or f.frame_element().is_visible()
                          for k in f.evaluate('() => spis()')]
             ekran['kontrolki'] = len(kontrolki)
