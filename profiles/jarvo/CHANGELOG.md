@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Dopisek i podgląd rozmowy zapisują się razem, a ponowienie zwykłej wysyłki nie dostaje potwierdzenia innego dopisku o tej samej treści.
+
 - Po zamknięciu ostatniej sesji zadania Komputer nie przenosi uprawnienia do płatności na ponownie otwarty formularz.
 
 - Przy przypominaniu notatek Jarvo porównuje więcej wyników podobnych znaczeniowo i daje większą wagę pierwszym trafieniom.

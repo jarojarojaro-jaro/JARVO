@@ -680,7 +680,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         return {"obrazy": obrazy, "zalaczniki": zalaczniki, "adresaci": adresaci, "tresc": tresc,
                 "ostrzezenia": ostrzezenia, "czat": czat and not adresat and not wskazani, "wskazani": bool(wskazani)}
 
-    def odcisk(body: WyslijBody | NowyWatekBody) -> str:
+    def odcisk(body: WyslijBody | NowyWatekBody | DopiszBody) -> str:
         # Nie zapisuj ponownie treści obrazów. Klucz identyfikuje też adresatów, pliki i tryb wysyłki.
         return hashlib.sha256(body.model_dump_json().encode()).hexdigest()
 
@@ -1561,6 +1561,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
 
     async def _dopisz_trasa(pid: str, request: Request, nowy_wpis: list) -> dict:
         body = await czytaj_cialo(request, DopiszBody)
+        podpis = odcisk(body) if body.klucz and body.tekst else None
 
         async def _dopisz(sil, p: dict) -> dict:
             db, rej = sil.db, sil.rejestr
@@ -1568,7 +1569,9 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             if body.klucz:                                # powtórzone żądanie (po zerwanym połączeniu): bez steera
                 jest = db.wpis_po_kluczu(wid, body.klucz)
                 if jest is not None:
-                    if (jest.get("dane") or {}).get("dopisane_do") != pid or jest["tekst"] != body.tekst:
+                    dane = jest.get("dane") or {}
+                    if (dane.get("dopisane_do") != pid or jest["tekst"] != body.tekst
+                            or dane.get("odcisk_wysylki", podpis) != podpis):
                         raise BladTrasy(409, "klucz_zajety", "Ten klucz należy już do innej wiadomości.",
                                         "This key already belongs to another message.")
                     return next((q for q in db.przebiegi_watku(wid) if q.get("wpis_id") == jest["id"]), None) or p
@@ -1579,22 +1582,27 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             koord = (db.watek(wid) or {}).get("koordynator") or "jarvo"
             wpis = dict(rodzaj="wlasciciel", tekst=body.tekst, tresc=body.tekst, adresaci=[p["agent"]],
                         tryb="jarvo" if p["agent"] == koord else "bezposrednio", dane={"dopisane_do": pid})
+            if podpis:
+                wpis["dane"]["odcisk_wysylki"] = podpis
             do_ogloszenia = []
-            with db.zapis_wysylki():
-                w = db.dodaj_wpis(wid, **wpis, klucz=body.klucz)
-                if w.get("powtorzony"):
-                    raise BladTrasy(409, "klucz_zajety", "Klucz innej wiadomości.", "Message key already in use.")
-                q = rej.zlec(watek_id=wid, wpis_id=w["id"], agent=p["agent"], rola=p["rola"],
-                             lancuch_id=p["lancuch_id"], prosba=body.tekst, po_zapisie=do_ogloszenia)
+            try:
+                with db.zapis_wysylki():
+                    w = db.dodaj_wpis(wid, **wpis, klucz=body.klucz)
+                    if w.get("powtorzony"):
+                        raise BladTrasy(409, "klucz_zajety", "Klucz innej wiadomości.", "Message key already in use.")
+                    q = rej.zlec(watek_id=wid, wpis_id=w["id"], agent=p["agent"], rola=p["rola"],
+                                 lancuch_id=p["lancuch_id"], prosba=body.tekst, po_zapisie=do_ogloszenia)
+                    db.aktywnosc(wid, at=w["utworzony_at"], podglad=f"Ty: {body.tekst}")
+                    db.przeczytane(wid, w["utworzony_at"])
+            except sqlite3.Error as e:
+                raise BladTrasy(503, "zapis_wysylki", "Nie potwierdzono zapisu dopisku. Sprawdź rozmowę.",
+                                "Follow-up storage was not confirmed. Check the conversation.") from e
             rej.zaznacz_ciecie(pid, w)
             hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)
             rej.oglos_zlecenia(wid, do_ogloszenia)
             nowy_wpis.append(w["id"])
-            q = await rej.dopisz_zapisany(q, p)
-            nowy = db.aktywnosc(wid, at=w["utworzony_at"], podglad=f"Ty: {body.tekst}")
-            db.przeczytane(wid, w["utworzony_at"])
-            hub.nadaj("watek.zmiana", {"watek": przebiegi.watek_krotki(db.watek(wid) or nowy)})
-            return q
+            hub.nadaj("watek.zmiana", {"watek": przebiegi.watek_krotki(db.watek(wid))})
+            return await rej.dopisz_zapisany(q, p)
 
         def _biezacy(sil) -> dict:
             p = sil.db.przebieg(pid)

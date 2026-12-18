@@ -345,6 +345,46 @@ def test_dopisz_i_wiadomosc_z_tym_samym_kluczem_rownolegle(swiat):
     assert len([z for z in swiat.brama.dziennik if z["sciezka"].endswith("/steer")]) == 1
 
 
+@pytest.mark.parametrize("dopisek_pierwszy", [True, False])
+def test_identyczny_tekst_nie_zamienia_dopisku_w_nowa_wiadomosc(swiat, dopisek_pierwszy):
+    out = swiat.nowy("@teste2ea [wolno:4] w toku")
+    wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "pracuje")
+    dane = {"tekst": "uzupełnij", "klucz": "ten-sam-tekst"}
+    dopisek = (f"{P}/przebiegi/{pid}/dopisz", dane, 200)
+    wiadomosc = (f"{P}/rozmowy/{wid}/wiadomosci", dict(dane, adresaci=["test-e2e-a"], tryb_kolejki="dopisz"), 202)
+    a, b = (dopisek, wiadomosc) if dopisek_pierwszy else (wiadomosc, dopisek)
+    assert swiat.k.post(a[0], json=a[1]).status_code == a[2]
+    r = swiat.k.post(b[0], json=b[1])
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "klucz_zajety"
+    assert swiat.k.post(a[0], json=a[1]).status_code == a[2]
+    assert len([z for z in swiat.brama.dziennik if z["sciezka"].endswith("/steer")]) == 1
+
+
+def test_awaria_podgladu_wycofuje_dopisek_przed_przekazaniem(swiat, monkeypatch):
+    out = swiat.nowy("@teste2ea [wolno:4] w toku")
+    wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "pracuje")
+    db = swiat.sil.db
+    aktywnosc = db.aktywnosc
+
+    def zapisz(wid, **kwargs):
+        if kwargs.get("podglad") == "Ty: próba":
+            raise sqlite3.OperationalError("database or disk is full")
+        return aktywnosc(wid, **kwargs)
+
+    url = f"{P}/przebiegi/{pid}/dopisz"
+    dane = {"tekst": "próba", "klucz": "awaria-dopisku"}
+    with monkeypatch.context() as m:
+        m.setattr(db, "aktywnosc", zapisz)
+        r = swiat.k.post(url, json=dane)
+    assert r.status_code == 503 and r.json()["blad"]["kod"] == "zapis_wysylki"
+    assert db.wpis_po_kluczu(wid, dane["klucz"]) is None
+    assert not any(z["sciezka"].endswith("/steer") for z in swiat.brama.dziennik)
+    assert swiat.k.post(url, json=dane).status_code == 200
+    assert len([z for z in swiat.brama.dziennik if z["sciezka"].endswith("/steer")]) == 1
+
+
 def test_dopisz_w_koszu_to_409(swiat):
     out = swiat.nowy("@teste2ea [wolno:4] w toku")
     wid, a = out["watek"]["id"], out["przebiegi"][0]["id"]
