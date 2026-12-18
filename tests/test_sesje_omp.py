@@ -563,6 +563,25 @@ def test_stop_z_panelu(w, at):
     assert "zatrzymana przez właściciela" in (w.skrzynka / "sesja.log").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("tryb", ["ostrzezenie", "przed_aktualizacja", "limit", "inna_tura"])
+def test_stop_przed_odnowa_konta_po_restarcie(w, at, tryb):
+    w.katalogi()
+    minelo = time.time() - so.LIMIT_ZAPAS_S - 10
+    if tryb == "limit":
+        om.zapisz_stan(w, limit={"do": minelo, "tura": "t1"})
+    else:
+        om.zapisz_stan(w, wznow_o=minelo, wznow_tura={"ostrzezenie": "t1", "inna_tura": "t2"}.get(tryb))
+    om.zapisz_atomowo(w.skrzynka / om.PLIK_ZATRZYMAJ, {"id": "t1", "klucze": ["k1"], "pliki": []})
+    (at / "tryb").write_text("ok")
+    so.skrzynka(w, Telegram())
+    assert not (w.skrzynka / om.PLIK_ZATRZYMAJ).exists()
+    if tryb == "inna_tura":
+        assert len(tury(at)) == 1 and "Próba wznowienia" in tury(at)[0]["message"]
+    else:
+        assert not tury(at) and not om.czekajace(w)
+        assert not om.czytaj_stan(w).get("wznow_o") and not om.czytaj_stan(w).get("limit")
+
+
 def test_stop_zawieszonego_procesu_bez_ponowienia(w, at):
     (at / "tryb").write_text("spi")
     om.wyslij(w, "długie", "k1")

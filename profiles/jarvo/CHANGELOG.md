@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Stop usuwa też zaplanowane wznowienie tej tury po odnowieniu limitu konta, również po restarcie.
+
 - Nieudane wpisanie danych z sejfu nie odblokowuje płatności. Po udanym wpisaniu uprawnienie zostaje przy tym samym oknie i adresie.
 
 - Komputer ponownie sprawdza ostatnią decyzję dla sklepu tuż przed kliknięciem, a po nieznanym wyniku blokuje samoczynną powtórkę również po dobie i zmianie tytułu strony.

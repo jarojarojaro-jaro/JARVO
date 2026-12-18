@@ -418,6 +418,14 @@ def _dokoncz_stop(w) -> None:
     if stop is None:
         return
     ident = stop["id"]
+    stan = rdzen.czytaj_stan(w)
+    zmiany = {}
+    if stan.get("wznow_o") is not None and stan.get("wznow_tura") in (None, ident):
+        zmiany.update(wznow_o=None, wznow_tura=None)
+    if (stan.get("limit") or {}).get("tura") == ident:
+        zmiany["limit"] = None
+    if zmiany:
+        rdzen.zapisz_stan(w, **zmiany)
     for p, m in wczytaj(w):
         if p.name in stop["pliki"] or m.get("klucz") in stop["klucze"] or m.get("wlaczony") == ident:
             przenies(p, {k: v for k, v in m.items() if k != "wlaczony"}, w.zrobione, tura=ident, zatrzymana=ident)
@@ -1508,7 +1516,7 @@ class Sesja:
                                                                    okno=okno, godz=_kiedy(u["reset"], teraz)))
         # 29.11: sesja zakończyła turę na ostrzeżenie, a po odnowieniu nikt jej nie obudził (limit nie padł, więc nie było
         # pauzy): po odnowieniu okna skrzynka sama daje wiadomość wznowienia (wznow_po_ostrzezeniu)
-        rdzen.zapisz_stan(self.w, wznow_o=max(u["reset"], teraz) + LIMIT_ZAPAS_S)
+        rdzen.zapisz_stan(self.w, wznow_o=max(u["reset"], teraz) + LIMIT_ZAPAS_S, wznow_tura=t.id)
         log(self.w, f"tura {t.id}: limit konta {u['procent']}%, polecenie zabezpieczenia pracy "
                     f"(odnowienie {godzina(u['reset'])})")
 
@@ -1521,7 +1529,7 @@ class Sesja:
                 rdzen.zapisz_stan(self.w, wznow_o=reset + LIMIT_ZAPAS_S)
                 return
             self.wiadomosc_wznowienia()
-            rdzen.zapisz_stan(self.w, wznow_o=None)
+            rdzen.zapisz_stan(self.w, wznow_o=None, wznow_tura=None)
             log(self.w, "próba wznowienia po ostrzeżeniu o limicie")
 
     def wiadomosc_wznowienia(self, tekst: str | None = None) -> None:
@@ -1542,7 +1550,7 @@ class Sesja:
             if p.exists() and "wlaczony" in m:
                 rdzen.zapisz_atomowo(p, {k: v for k, v in m.items() if k != "wlaczony"})
         wybrany = model_tury(w)
-        rdzen.zapisz_stan(w, wznow_o=None, limit={"do": t.limit_do, "od": time.time(), "tura": t.id,
+        rdzen.zapisz_stan(w, wznow_o=None, wznow_tura=None, limit={"do": t.limit_do, "od": time.time(), "tura": t.id,
                                                   "model": wybrany or self.model, "wybrany": wybrany})
         log(w, f"tura {t.id}: limit konta po {sekundy} s, wiadomości czekają do {godzina(t.limit_do)}")
         gdzie = t.gdzie or getattr(self, "ostatnie_gdzie", None)
@@ -1601,7 +1609,7 @@ class Sesja:
                 return reset + LIMIT_ZAPAS_S
             self.wiadomosc_wznowienia()
             log(self.w, "próba wznowienia po limicie konta")
-        rdzen.zapisz_stan(self.w, limit=None, wznow_o=None)
+        rdzen.zapisz_stan(self.w, limit=None, wznow_o=None, wznow_tura=None)
         return None
 
     def oddaj(self, t: Tura, tekst: str) -> None:
