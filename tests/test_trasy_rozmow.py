@@ -1061,6 +1061,23 @@ def test_zgoda_na_platnosc_tylko_dla_prosby_agenta_z_tej_rozmowy(swiat):
     assert len(json.loads((dom / "jarvo" / "state" / "zgody-platnosci.json").read_text(encoding="utf-8"))["zgody"]) == 1
 
 
+@pytest.mark.parametrize("drugi", ["a.pl", "b.pl"])
+def test_dwie_prosby_w_jednym_wpisie_nie_upowazniaja_do_zakupu(swiat, drugi):
+    tekst = f"[[zgoda-platnosc: 5 USD | a.pl]] [[zgoda-platnosc: 5 USD | {drugi}]]"
+    out = swiat.nowy("@teste2ea " + tekst)
+    wid = out["watek"]["id"]
+    swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+    adres = f"{P}/rozmowy/{wid}"
+    poz = next(x for x in swiat.k.get(adres + "/os").json()["pozycje"] if x["rodzaj"] == "agent")
+    assert tekst in poz["tekst"]
+    for sklep in {"a.pl", drugi}:
+        r = swiat.k.post(adres + "/zgoda-platnosci", json={"pozycja": poz["id"], "kwota": "5 USD", "odbiorca": sklep})
+        assert r.status_code == 404 and r.json()["blad"]["kod"] == "brak_prosby"
+    swiat.restart()
+    assert T.trasy.zgoda_karty().zgoda_platnosci(swiat.home) is None
+    assert not swiat.brama.runs("jarvo")
+
+
 def test_sprzeczne_pola_decyzji_nie_daja_zgody_ani_odmowy(swiat):
     out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
     wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
