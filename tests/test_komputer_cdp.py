@@ -83,7 +83,7 @@ def ocen(ctx, nazwa, args):
 @pytest.fixture(scope="module")
 def przegl():
     katalog = Path(tempfile.mkdtemp(prefix="jkc"))
-    proxy = filtr.Proxy(port=wolny_port())
+    proxy = filtr.Proxy()
     proxy.start()
     profil, pobrane = katalog / "profil", katalog / "pobrane"
     przegladarka.przygotuj_profil(profil, pobrane)
@@ -1514,10 +1514,14 @@ def test_karta_z_sejfu_wpisana_bez_klikniecia_zgody(przegl, wejscie, monkeypatch
         assert "karta z sejfu „floty” na polecenie właściciela" in json.dumps(list(wejscie.dziennik.ostatnie),
                                                                                ensure_ascii=False)
         klucz = k.sesja.klucz_ekranu                  # karta wpisana tu nie płaci bez kliknięcia w innym serwisie
-        assert wejscie.karta_bez_klikania(klucz, "https://pay.jarvo.test/x") is True
-        assert wejscie.karta_bez_klikania(klucz, "https://inny-sklep.example/pay") is False
-        assert wejscie.karta_bez_klikania(klucz, "https://checkout.stripe.com/c/pay/drugi") is False
-        assert wejscie.karta_bez_klikania(None, "https://sklep.jarvo.test/") is False
+        adres = "https://sklep.jarvo.test/checkout.html"
+        assert wejscie.karta_bez_klikania(klucz, nr, adres)
+        assert not wejscie.karta_bez_klikania(klucz, nr + 1, adres)
+        assert not wejscie.karta_bez_klikania(klucz, nr, adres + "?inne")
+        assert not wejscie.karta_bez_klikania(klucz, nr, "https://pay.jarvo.test/x")
+        assert not wejscie.karta_bez_klikania(klucz, nr, "https://inny-sklep.example/pay")
+        assert not wejscie.karta_bez_klikania(klucz, nr, "https://checkout.stripe.com/c/pay/drugi")
+        assert not wejscie.karta_bez_klikania(None, nr, adres)
         # przycisk płatności po karcie z sejfu też bez kliknięcia (12.12 Docker: „Subscribe” czekał na właściciela)
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         assert not w["isError"] and "Zapisano próbę płatności" in json.dumps(w, ensure_ascii=False), w
@@ -1534,6 +1538,28 @@ def test_karta_z_sejfu_wpisana_bez_klikniecia_zgody(przegl, wejscie, monkeypatch
         zgoda_karty.zapisz_zgode_platnosci(wejscie.kanban, "14,76 USD", "jarvo.test", zrodlo="w_9:m_10")
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         assert not w["isError"] and "Zapisano próbę płatności" in json.dumps(w, ensure_ascii=False), w
+    finally:
+        k.zamknij()
+
+
+@pytest.mark.parametrize("paczka", [True, False])
+def test_blad_wpisania_z_sejfu_nie_uprawnia_do_klikniecia(przegl, wejscie, monkeypatch, tmp_path, paczka):
+    st, _, _ = przegl
+    (tmp_path / "floty.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31",
+                                                     "cvc": "123", "imie": ""}), encoding="utf-8")
+    monkeypatch.setattr(st, "sejf_kart", tmp_path)
+    adres = "https://sklep.jarvo.test/checkout.html"
+    nr = otworz(st, adres)
+    k = Mcp(wejscie)
+    try:
+        js(st, nr, "document.querySelectorAll('iframe,input').forEach(e=>e.remove())")
+        w = (k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "floty"}}]}) if paczka
+             else k.narzedzie("fill_card", {"window_id": nr, "card": "floty"}))
+        assert w["isError"] and "pola numeru" in json.dumps(w, ensure_ascii=False)
+        assert not wejscie.karta_bez_klikania(k.sesja.klucz_ekranu, nr, adres)
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
+        assert w["structuredContent"]["decision"] == "czlowiek"
+        assert not wejscie._platnosci()
     finally:
         k.zamknij()
 

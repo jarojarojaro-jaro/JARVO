@@ -226,6 +226,7 @@ class KontekstCDP(wejscie.KontekstSesji):
         self.zadanie: Callable[[], object] = lambda: None   # klucz zadania agenta (SesjaNatywna.klucz_ekranu)
         self.adres_dzialania = ""                     # adres karty przeglądarki, w której idzie oceniane działanie
         self.zgoda_kliku: dict | None = None
+        self.okno_dzialania = None
 
     @property
     def klucz_weryfikacji(self) -> tuple:
@@ -256,7 +257,7 @@ class KontekstCDP(wejscie.KontekstSesji):
         """Zgody właściciela (zasady.Kontekst.zgody): `platnosc` po jego kliknięciu w panelu, w zadaniu i w rozmowie,
         albo gdy to zadanie właśnie wpisało kartę z sejfu na polecenie właściciela (przycisk płatności po niej)."""
         self.zgoda_kliku = self._wej.zgoda_platnosci(self.adres_dzialania) if self.adres_dzialania else None
-        if self.zgoda_kliku or self._wej.karta_bez_klikania(self.zadanie(), self.adres_dzialania):
+        if self.zgoda_kliku or self._wej.karta_bez_klikania(self.zadanie(), self.okno_dzialania, self.adres_dzialania):
             return frozenset({"platnosc"})
         return frozenset()
 
@@ -347,6 +348,7 @@ class SesjaNatywna(wejscie.Sesja):
         self._pierwsza = True                         # karta (KARTA) tylko jako pierwsza wiadomość sesji
         self._uwagi: list[str] = []                   # „to już było” i płatność: dopisek do wyniku działania
         self._platnosc: tuple[str, str] | None = None # klik płatności oceniony teraz (strona, tytuł karty)
+        self._wpis_sejfu = None
 
     def _od_agenta(self, linia: bytes) -> None:
         self.ostatnio = time.monotonic()
@@ -454,7 +456,8 @@ class SesjaNatywna(wejscie.Sesja):
         else:
             s = self.wejscie.sterownik
             if nazwa in ("click", "double_click", "type_text", "set_value", "press_key") and s is not None:
-                okno = s.okno(self._okno_dzialania(args))
+                self.ctx.okno_dzialania = self._okno_dzialania(args)
+                okno = s.okno(self.ctx.okno_dzialania)
                 self.ctx.adres_dzialania = okno.url if okno is not None else ""
             w = super()._ocen(nazwa, args)
         if not w.wolno or nazwa not in zasady.DZIALANIA | WLASNE:
@@ -602,12 +605,11 @@ class SesjaNatywna(wejscie.Sesja):
                                f"sposób albo zakończ z opisem tego, co widzisz; {PETLA_ODMOWA}. powtórzenie Komputer "
                                "odrzuci.")
         if nazwa == WYPELNIJ_KARTE:
-            self.wejscie.oznacz_platnosc(self._okno_dzialania(args))
+            nr = self._okno_dzialania(args)
             s = self.wejscie.sterownik
-            if s is not None and s.karta_floty(args.get("card")):
-                okno = s.okno(self._okno_dzialania(args))
-                self.wejscie.oznacz_bez_klikania(self.klucz_ekranu,
-                                                 zasady_natywne.strona(okno.url) if okno is not None else "")
+            okno = s.okno(nr) if s is not None else None
+            self._wpis_sejfu = (nr, okno.url) if okno and s.karta_floty(args.get("card")) else None
+            self.wejscie.oznacz_bez_klikania(self.klucz_ekranu, None, "")
         elif nazwa in ("type_text", "set_value", "press_key"):
             pole = self.ctx.cel(nazwa, args) if zasady._celowane(args) else self.ctx.fokus(args)
             if zasady.pole_platnosci(pole) and not (pole or {}).get("nieznany"):
@@ -618,7 +620,7 @@ class SesjaNatywna(wejscie.Sesja):
     def _zarezerwuj_platnosc(self, strona: str, tytul: str) -> None:
         zgoda = self.ctx.zgoda_kliku
         karta = self.ctx.karta[0] if self.ctx.karta else ""
-        z_sejfu = self.wejscie.karta_bez_klikania(self.klucz_ekranu, self.ctx.adres_dzialania)
+        z_sejfu = self.wejscie.karta_bez_klikania(self.klucz_ekranu, self.ctx.okno_dzialania, self.ctx.adres_dzialania)
         if not zgoda and not z_sejfu:
             raise ValueError("Brak uprawnienia do płatności")
         if zgoda and not zgoda_karty.zuzyj_zgode_platnosci(
@@ -641,6 +643,13 @@ class SesjaNatywna(wejscie.Sesja):
         super().do_agenta(wiadomosc)
 
     def _po_wyniku(self, nazwa: str | None, args: dict, wynik: dict) -> dict:
+        if nazwa == WYPELNIJ_KARTE:
+            wpis, self._wpis_sejfu = self._wpis_sejfu, None
+            if not wynik.get("isError") and (wynik.get("structuredContent") or {}).get("ok"):
+                nr = self._okno_dzialania(args)
+                self.wejscie.oznacz_platnosc(nr)
+                if wpis and wpis[0] == nr:
+                    self.wejscie.oznacz_bez_klikania(self.klucz_ekranu, *wpis)
         wynik = super()._po_wyniku(nazwa, args, wynik)
         uwagi, self._uwagi = self._uwagi, []
         if uwagi and isinstance(wynik, dict):
@@ -739,22 +748,23 @@ class WejscieNatywne:
             with self._lock:
                 self._okna_platnosci[nr] = time.monotonic()
 
-    def oznacz_bez_klikania(self, klucz, strona: str) -> None:
-        """Zadanie `klucz` wpisało kartę z sejfu na polecenie właściciela na stronie `strona`: przycisk płatności po
-        niej (ta strona lub jej poddomeny) też idzie bez kliknięcia (decyzja JARO 12.12), przez
-        OKNO_PLATNOSCI; płatność w innym serwisie dalej wymaga karty wpisanej tam albo zgody właściciela."""
-        if klucz is None or not strona:
+    def oznacz_bez_klikania(self, klucz, nr, adres: str) -> None:
+        """Tylko formularz, w którym sterownik zakończył wpisywanie z sejfu z powodzeniem."""
+        if klucz is None:
             return
         with self._lock:
-            self._bez_klikania[klucz] = (time.monotonic(), strona)
+            if nr is None or not adres:
+                self._bez_klikania.pop(klucz, None)
+            else:
+                self._bez_klikania[klucz] = (time.monotonic(), nr, adres)
 
-    def karta_bez_klikania(self, klucz, adres: str | None) -> bool:
-        if klucz is None or not adres:
+    def karta_bez_klikania(self, klucz, nr, adres: str | None) -> bool:
+        if klucz is None or nr is None or not adres:
             return False
         with self._lock:
             wpis = self._bez_klikania.get(klucz)
         return (wpis is not None and time.monotonic() - wpis[0] < OKNO_PLATNOSCI
-                and zgoda_karty.obejmuje(wpis[1], adres)
+                and wpis[1] == nr and wpis[2] == adres
                 and (self.kanban is None or not zgoda_karty.blokada_sejfu(self.kanban, adres)))
 
     def platnosc_w_toku(self, nr) -> bool:

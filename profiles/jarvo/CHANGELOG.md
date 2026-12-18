@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Nieudane wpisanie danych z sejfu nie odblokowuje płatności. Po udanym wpisaniu uprawnienie zostaje przy tym samym oknie i adresie.
+
 - Komputer ponownie sprawdza ostatnią decyzję dla sklepu tuż przed kliknięciem, a po nieznanym wyniku blokuje samoczynną powtórkę również po dobie i zmianie tytułu strony.
 
 - Gdy Hermes i omp mają własne limity u tego samego dostawcy, Użycie pokazuje oba konta, a pasek rozmowy tylko właściwe.
