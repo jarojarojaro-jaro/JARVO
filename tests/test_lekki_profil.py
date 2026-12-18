@@ -506,7 +506,7 @@ def test_przebiegi_tryb_lekki_sesja_ponowienie_i_scalanie(tmp_path):
     asyncio.run(_run())
 
 
-def test_komenda_tryb_i_blokada_wzmianki_w_lekkim(tmp_path):
+def test_komenda_tryb_i_blokada_wzmianki_w_lekkim(tmp_path, monkeypatch):
     rozmowy = _zaladuj_plugin("rozmowy")
     przebiegi = _zaladuj_plugin("przebiegi")
     komendy = _zaladuj_plugin("komendy")
@@ -603,12 +603,25 @@ def test_komenda_tryb_i_blokada_wzmianki_w_lekkim(tmp_path):
             return await client.post(f"/rozmowy/{w['id']}/wiadomosci",
                                      json={"tekst": "@web sprawdź ceny", "klucz": "k_web_1", "tryb_kolejki": "czekaj"})
 
-    resp = asyncio.run(wzmianka())
-    assert resp.status_code == 202, resp.text
-    dane = resp.json()
-    assert dane["przebiegi"] == []
+    dodaj = db.dodaj_wpis
+
+    def brak_miejsca(*args, **kwargs):
+        if kwargs["rodzaj"] == "system":
+            raise sqlite3.OperationalError("database or disk is full")
+        return dodaj(*args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(db, "dodaj_wpis", brak_miejsca)
+        resp = asyncio.run(wzmianka())
+    assert resp.status_code == 503 and resp.json()["blad"]["kod"] == "zapis_wysylki"
+    assert not db.wpisy(w["id"])
+    for _ in range(2):
+        resp = asyncio.run(wzmianka())
+        assert resp.status_code == 202, resp.text
+        assert resp.json()["przebiegi"] == []
     wpisy = db.wpisy(w["id"])
-    assert any((x.get("dane") or {}).get("typ") == "tryb_flota" and "trybu pełnego" in x["tekst"] for x in wpisy)
+    assert [x["rodzaj"] for x in wpisy] == ["wlasciciel", "system"]
+    assert wpisy[1]["dane"]["typ"] == "tryb_flota" and "trybu pełnego" in wpisy[1]["tekst"]
 
 
 @pytest.mark.skipif(not HERMES_DIR.is_dir(), reason="brak lokalnego checkoutu Hermesa")

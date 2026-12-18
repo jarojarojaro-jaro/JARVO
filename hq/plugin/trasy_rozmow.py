@@ -806,7 +806,14 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             with db.zapis_wysylki():
                 w = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=body.tekst, tresc=tresc, adresaci=adresaci, tryb=tryb,
                                   zalaczniki=prz["zalaczniki"], obrazy=obrazy, dane=dane, klucz=body.klucz)
-                if not w.get("powtorzony") and not blokada_floty:
+                if blokada_floty and not w.get("powtorzony"):
+                    msg_pl = "Praca floty wymaga trybu pełnego (/tryb pelny) albo modelu w chmurze."
+                    msg_en = "Fleet work requires full mode (/tryb pelny) or a cloud model."
+                    odmowa = db.dodaj_wpis(wid, rodzaj="system", tekst=msg_pl,
+                                            dane={"typ": "tryb_flota", "komunikat": msg_pl, "komunikat_en": msg_en})
+                    db.aktywnosc(wid, at=odmowa["utworzony_at"], podglad=msg_pl)
+                    db.przeczytane(wid, odmowa["utworzony_at"])
+                elif not w.get("powtorzony"):
                     for a in adresaci:
                         if przed and a not in przed:
                             dolaczyli.append(db.dodaj_wpis(wid, rodzaj="system", tekst=f"Dołącza: {n.get(a, a)}",
@@ -844,15 +851,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             do_ogloszenia = [q for q in nowe if q["stan"] == "kolejka"]
         hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)
         if blokada_floty:
-            msg_pl = "Praca floty wymaga trybu pełnego (/tryb pelny) albo modelu w chmurze."
-            msg_en = "Fleet work requires full mode (/tryb pelny) or a cloud model."
-            s_ = db.dodaj_wpis(wid, rodzaj="system", tekst=msg_pl,
-                               dane={"typ": "tryb_flota", "komunikat": msg_pl, "komunikat_en": msg_en})
-            hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": s_}, watek_id=wid)
-            nowy = db.aktywnosc(wid, at=s_["utworzony_at"], podglad=msg_pl)
-            db.przeczytane(wid, s_["utworzony_at"])
-            nowy = db.watek(wid) or nowy
-            hub.nadaj("watek.zmiana", {"watek": przebiegi.watek_krotki(nowy)})
+            hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": odmowa}, watek_id=wid)
+            hub.nadaj("watek.zmiana", {"watek": przebiegi.watek_krotki(db.watek(wid))})
             return {"wpis": w, "przebiegi": [], "ostrzezenia": ostrzezenia, "_nowy": True}
         for s_ in dolaczyli:
             hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": s_}, watek_id=wid)

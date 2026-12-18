@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- W trybie lekkim wiadomość do specjalisty i wyjaśnienie blokady zapisują się razem, także przy ponowieniu po awarii.
+
 - Gdy czytasz starszą odpowiedź, dopiski z innych urządzeń i automatyczne powiadomienia zostawiają Cię w tym samym miejscu.
 - Jarvo rozpoznaje swoją nazwę, produkt i markę jarvo.pl bez wyszukiwania w pamięci.
 
