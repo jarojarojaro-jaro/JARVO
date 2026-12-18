@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Stop wskazuje konkretną turę sesji i kończy jej zawieszony proces także wtedy, gdy nie odpowiada na łagodne przerwanie.
+
 - Komputer zachowuje historię prób płatności po upływie doby i rezerwuje tę samą próbę tylko raz także przy równoczesnej pracy dwóch usług.
 
 - Pulpit i zadania na telefonie nie przenoszą zgody na zakup na nierozpoznane zamówienie.

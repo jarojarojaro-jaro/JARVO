@@ -78,7 +78,8 @@ PODAGENCI_SPRAWDZ_S = 60.0   # proces bez tury, a podagenci pracują: następne 
 TIK_S = 0.25                 # co tyle skrzynka patrzy w nowe/, komendy/ i prośby, czekając na zdarzenia omp
 SCALANIE_S = 0.05            # delty tekstu i myślenia sklejane w jedną linię pliku tury (panel czyta ogon co 0,05 s)
 WYJSCIE_S = 0.3              # wyjście narzędzia w trakcie najwyżej co tyle; ostatnie czekające idzie po odstępie
-ZATRZYMAJ_S = 15.0           # abort bez końca tury przez tyle sekund → SIGTERM dla omp
+ZATRZYMAJ_S = 5.0            # czas na zapis po abort
+ZATRZYMAJ_FORCE_S = 8.0      # zapas do 10 s na odczyt końca procesu i aktualizację panelu
 # 1.12: omp Kernela dostał w turze SIGTERM spoza skrzynki (test repo z atrapą tej samej sesji), wiadomość właściciela
 # poszła do bledy/ bez odpowiedzi. Tura przerwana sygnałem (nie Stop właściciela) rusza jeszcze raz tyle razy
 PRZERWANIA_PONOW = 1
@@ -795,7 +796,7 @@ class Tura:
         self.wysylka: threading.Thread | None = None   # ostatnia wysyłka oddanego tekstu (kolejność, koniec tury czeka)
         self.lustro = False                        # „🖥 prośba” poszła już do Telegrama (przy pierwszym oddanym tekście)
         self.limit_do: float | None = None         # tura padła na limicie konta: wznowienie po tym czasie
-        self.sigterm = False                       # skrzynka wysłała SIGTERM po Stopie, na który omp nie odpowiedział
+        self.sygnal_stop = None
         self.przerwanie: str | None = None         # omp skończył się w turze sygnałem, nie po Stopie: jakim i od kogo
         self.blad, self.kod = "", 0
         self.koniec = False
@@ -1014,14 +1015,20 @@ class Tura:
             except OSError:
                 tura = ""
             prosba.unlink(missing_ok=True)
-            if tura in ("", self.id) and self.zatrzymana is None:
-                self.zatrzymana = time.time()
+            if tura == self.id and self.zatrzymana is None:
+                self.zatrzymana = time.monotonic()
                 self.s.rpc.wyslij("abort_and_restore_queue")
                 log(self.w, f"tura {self.id}: stop z panelu")
-        if self.zatrzymana and not self.sigterm and time.time() - self.zatrzymana > ZATRZYMAJ_S:
-            self.sigterm = True
-            self.s.rpc.sygnal(signal.SIGTERM, "sesje_omp.Tura.pilnuj",
-                              f"Stop tury {self.id} z panelu: omp nie kończy jej {ZATRZYMAJ_S:.0f} s po abort")
+        if self.zatrzymana is not None:
+            minelo = time.monotonic() - self.zatrzymana
+            if self.sygnal_stop is None and minelo >= ZATRZYMAJ_S:
+                self.sygnal_stop = signal.SIGTERM
+                self.s.rpc.sygnal(signal.SIGTERM, "sesje_omp.Tura.pilnuj",
+                                  f"Stop tury {self.id}: brak końca {minelo:.1f} s po abort")
+            elif self.sygnal_stop == signal.SIGTERM and minelo >= ZATRZYMAJ_FORCE_S:
+                self.sygnal_stop = signal.SIGKILL
+                self.s.rpc.sygnal(signal.SIGKILL, "sesje_omp.Tura.pilnuj",
+                                  f"Stop tury {self.id}: brak końca po SIGTERM, {minelo:.1f} s po abort")
         otwarta = self.wynik is None or self.sama
         if otwarta and self.zatrzymana is None and getattr(self.s.rpc, "dopiski", True):
             self._zbierz_dopiski()

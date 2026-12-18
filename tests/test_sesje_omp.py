@@ -554,6 +554,28 @@ def test_stop_z_panelu(w, at):
     assert "zatrzymana przez właściciela" in (w.skrzynka / "sesja.log").read_text(encoding="utf-8")
 
 
+def test_stop_zawieszonego_procesu_bez_ponowienia(w, at):
+    (at / "tryb").write_text("spi")
+    om.wyslij(w, "długie", "k1")
+    watek = w_tle(w)
+    czekaj(lambda: (at / "spi").exists() and om.stan(w)["stan"] == "pracuje", opis="proces gotowy")
+    pid = int((at / "spi").read_text())
+    assert pid == om.czytaj_stan(w)["rpc"]["pid"]
+    os.kill(pid, signal.SIGSTOP)
+    try:
+        start = time.monotonic()
+        assert om.zatrzymaj(w)
+        czekaj(lambda: not om.zyje(pid), czas=10, opis="zawieszony proces zakończony")
+        assert time.monotonic() - start <= 10
+        watek.join(5)
+        assert not watek.is_alive()
+        assert om.przebieg(w, "k1")["stan"] == "zatrzymane"
+        assert not list(w.nowe.glob("*.json")) and len(tury(at)) == 1
+    finally:
+        if watek.is_alive() and om.zyje(pid):
+            os.kill(pid, signal.SIGCONT)
+
+
 def _przerwij_z_zewnatrz(w, at, tg):
     """Tura śpi w atrapie omp, a test (obcy proces, nie skrzynka) wysyła jej SIGTERM, jak 1.12 bieg testów Kernelowi."""
     watek = w_tle(w, tg)

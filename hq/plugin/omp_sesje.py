@@ -1187,7 +1187,16 @@ def zatrzymaj(w: Wpis) -> bool:
     if not pid or not zyje(pid) or not proces_tury(w, pid, str(tura.get("silnik") or "")):
         return False
     if proces_skrzynki(w, s) is not None:
-        (w.skrzynka / PLIK_ZATRZYMAJ).write_text(str(tura.get("id") or ""), encoding="utf-8")
+        ident = str(tura.get("id") or "").strip()
+        if not ident:
+            return False
+        cel = w.skrzynka / PLIK_ZATRZYMAJ
+        tmp = cel.with_name(f".{cel.name}.{secrets.token_hex(8)}.tmp")
+        try:
+            tmp.write_text(ident, encoding="utf-8")
+            tmp.replace(cel)
+        finally:
+            tmp.unlink(missing_ok=True)
         return True
     return sygnal(w, pid, signal.SIGTERM, "omp_sesje.zatrzymaj (Stop w panelu)",
                   f"Stop tury {tura.get('id') or '?'} z panelu, a skrzynki nie ma, więc nikt nie zrobi abortu")
