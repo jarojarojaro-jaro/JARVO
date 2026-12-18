@@ -125,14 +125,22 @@ def _okres_platnosci(tekst: str) -> str | None:
     return okres
 
 
+def _bez_separatorow_tysiecy(tekst: str) -> str:
+    """Usuwaj odstępy tylko z pełnych grup tysięcy, nigdy z dwóch odrębnych liczb."""
+    return re.sub(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)",
+                  lambda m: "".join(m[0].split()), tekst)
+
+
 def niezgodna_platnosc(kwota: str, etykieta: str) -> bool:
     """Kwota bieżącego obciążenia musi zgadzać się co do grosza. Dalej może być opis kredytu."""
-    zgoda = _CENA.match(kwota.strip())
-    if not zgoda:
+    # Przy walucie przed liczbą „USD 1 000” nie może dać zgody na 1 USD.
+    kwota = _bez_separatorow_tysiecy(kwota.strip())
+    zgoda = _CENA.match(kwota)
+    if not zgoda or (zgoda[3] and kwota[zgoda.end():].lstrip()[:1].isdigit()):
         return True
     waluta, uzgodniono = _cena(zgoda)
     # Nie wolno uznać samej końcówki „1 005 zł” za 5 zł ani przeoczyć drugiej, nieczytelnej ceny.
-    etykieta = re.sub(r"(?<=\d)\s+(?=\d)", "", etykieta)
+    etykieta = _bez_separatorow_tysiecy(etykieta)
     cena = _CENA.search(etykieta)
     if not cena:
         return True

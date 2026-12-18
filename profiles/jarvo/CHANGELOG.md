@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Komputer porównuje kwoty z odstępami między grupami tysięcy i odrzuca błędne grupowanie cyfr.
+
 - Po Twojej kolejnej wiadomości stary przycisk zakupu w drugim oknie nie tworzy nowej zgody.
 
 - Panel przyjmuje tylko jedną prośbę o płatność w wiadomości, żeby kliknięcie jednoznacznie wskazywało zakup.
