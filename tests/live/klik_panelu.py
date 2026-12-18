@@ -86,6 +86,9 @@ START = r"""
     const fokus = e.matches(':focus') && (przed !== wyglad(e) ||
       (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth)>0 && s.outlineColor !== 'transparent'));
     if (e.matches(':focus')) e.blur();
+    return fokus;
+  };
+  window.punktKlikniecia = e => {
     const r = e.getBoundingClientRect();
     const x = (Math.max(0,r.left)+Math.min(innerWidth,r.right))/2;
     const y = (Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2;
@@ -93,9 +96,9 @@ START = r"""
       const t = document.elementFromPoint(a,b);
       const kontrolka = t?.closest(selektor);
       if (e.contains(t) && (!kontrolka || kontrolka===e || !e.contains(kontrolka)))
-        return {fokus,x:a,y:b,dostepna:true};
+        return {x:a,y:b,dostepna:true};
     }
-    return {fokus,dostepna:false};
+    return {dostepna:false};
   };
   window.mierz = e => {
     const przed = styl(e), stan = () => [e.isConnected,e.checked,e.value,e.open,e.ariaExpanded,e.ariaSelected,e.ariaPressed,
@@ -224,7 +227,11 @@ def otworz(pg, trasa, stan):
 
 def nacisnij(pg, cdp, ramka, el, tel):
     pg.keyboard.press('Shift')  # modalność klawiatury dla :focus-visible
-    pkt = el.evaluate('e => przygotuj(e)')
+    fokus = el.evaluate('e => przygotuj(e)')
+    # Po opuszczeniu wyszukiwarki zmienia się wysokość arkusza. Mierz dopiero docelową pozycję.
+    el.wait_for_element_state('stable')
+    pkt = el.evaluate('e => punktKlikniecia(e)')
+    pkt['fokus'] = fokus
     if not pkt['dostepna']:
         return {'stan': 'zasłonięta', 'fokus': pkt['fokus']}
     x, y = pkt['x'], pkt['y']

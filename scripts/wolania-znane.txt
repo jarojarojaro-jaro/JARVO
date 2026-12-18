@@ -746,6 +746,7 @@ uuid4
 valid_signals
 virtual_memory
 wait_closed
+wait_for_element_state
 wait_for_selector
 wait_for_url
 waitpid
