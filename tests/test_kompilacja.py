@@ -111,12 +111,13 @@ def test_dwa_szkice_fali_aktualizuja_te_sama_notatke_bez_utraty_faktu(sk, monkey
     dostaje decyzję od nowa na treści po zapisie pierwszego, więc notatka ma oba fakty, a nie tylko ostatni."""
     import re
     monkeypatch.setattr(k, "ROWNOLEGLE", 2)
-    szkic(sk, "fakt", "Audyt strony: axe", "Fakt A. Axe sprawdza kontrast.", zrodlo="karta t_40")
-    szkic(sk, "fakt", "Audyt strony: linkinator", "Fakt B. Linkinator sprawdza obrazy.", zrodlo="karta t_41")
+    szkic(sk, "fakt", "Audyt strony: axe", "Axe sprawdza kontrast.", zrodlo="karta t_40")
+    szkic(sk, "fakt", "Audyt strony: linkinator", "Linkinator sprawdza obrazy.", zrodlo="karta t_41")
 
     def model(system, user):
-        wlasny = re.search(r"Fakt [AB]\.", user.split("ORZECZENIA")[0]).group(0)
-        widziane = re.findall(r"Fakt [AB]\.", user.split("KANDYDACI")[1])        # treść kandydata w prompcie
+        fakt = r"(?:Axe sprawdza kontrast|Linkinator sprawdza obrazy)\."
+        wlasny = re.search(fakt, user.split("ORZECZENIA")[0]).group(0)
+        widziane = re.findall(fakt, user.split("KANDYDACI")[1])                  # treść kandydata w prompcie
         tresc = " ".join(sorted({wlasny, *widziane})) + " Audyt strony to Lighthouse, axe i linkinator."
         return json.dumps({"wyniki": [{"decyzja": "aktualizacja", "sciezka": "pojecia/audyt strony", "typ": "pojecie",
                                        "tytul": "Audyt strony", "streszczenie": "Audyt strony to Lighthouse, axe i linkinator.",
@@ -124,7 +125,7 @@ def test_dwa_szkice_fali_aktualizuja_te_sama_notatke_bez_utraty_faktu(sk, monkey
     r = k.Kompilacja(sk, model).uruchom()
     assert r["aktualizacje"] == 2 and r["ponowione"] == 1 and r["bledy"] == 0
     tresc = sk.wczytaj("pojecia/audyt strony").tresc
-    assert "Fakt A." in tresc and "Fakt B." in tresc
+    assert tresc.count("Axe sprawdza kontrast.") == 1 and tresc.count("Linkinator sprawdza obrazy.") == 1
 
 
 def test_nowsza_wersja_szkicu_zastepuje_starsza_w_jednej_fali(sk, monkeypatch):
@@ -149,7 +150,7 @@ def test_nowsza_wersja_szkicu_zastepuje_starsza_w_jednej_fali(sk, monkeypatch):
 def test_nowa_wersja_wlasnej_notatki_zastepuje_tresc_bez_scalania(sk):
     """Szkic tego samego agenta z tego samego źródła pod tytułem jego notatki = jej nowa wersja: treść ze szkicu, nawet
     gdy model scalił starą treść albo uznał szkic za duplikat (15.11 wracały słowa usunięte przez poprawkę). Szkic
-    z innego źródła idzie zwykłą drogą (model scala, SCHEMA zasada 4)."""
+    z innego źródła idzie zwykłą drogą (kod dopisuje jego nowe zdania, SCHEMA zasada 4)."""
     cel = "agenci/jarvo-web/lightpanda nie renderuje three.js"
     scalona = {"decyzja": "aktualizacja", "sciezka": cel, "typ": "fakt", "tytul": "Lightpanda nie renderuje three.js",
                "streszczenie": "Zrzuty stron z WebGL robimy Chromium.", "powod": "scalone"}
@@ -165,7 +166,86 @@ def test_nowa_wersja_wlasnej_notatki_zastepuje_tresc_bez_scalania(sk):
     assert r["odrzucone"] == 1 and r["aktualizacje"] == 0                 # ta sama treść: bez zapisu
     szkic(sk, "fakt", "Lightpanda nie renderuje three.js", "Lightpanda 0.9 renderuje WebGL.", zrodlo="karta t_77")
     r = k.Kompilacja(sk, model_z([{"wyniki": [{**scalona, "tresc": "Zrzuty robimy Chromium 158. Lightpanda 0.9 renderuje WebGL."}]}])).uruchom()
-    assert "Chromium 158. Lightpanda 0.9" in sk.wczytaj(cel).tresc         # inne źródło: scalenie modelu jak dotąd
+    tresc = sk.wczytaj(cel).tresc                                          # inne źródło: nowe zdanie dopisane z datą
+    assert tresc.count("Zrzuty robimy Chromium 158.") == 1 and "2026-09-30: Lightpanda 0.9 renderuje WebGL." in tresc
+
+
+def _notatka_z_trescia(sk, cel, **fm):
+    front = {"typ": "projekt", "tagi": ["test"], "utworzono": "2026-09-01", "zmieniono": "2026-09-10", "status": "aktualna",
+             "zrodlo": "karta t_1", **fm}
+    sk.zapisz_plik(cel, w.sklej(front, "# Sklep klienta\n\n**Sklep klienta stoi na WooCommerce 9.4.**\n\n"
+                                       "Budżet reklam to 1200 zł miesięcznie. Nie dodajemy metod płatności bez zgody "
+                                       "właściciela. Hosting kończy się 2026-11-30.\n\n## Powiązane\n- [[pojecia/_hub-pojecia]]\n"))
+
+
+def test_aktualizacja_dopisuje_nowe_zdania_i_nie_usuwa_starych(sk):
+    """15.12: model pisał notatkę od nowa w 50 do 150 słowach i ze 179 aktualizacji od 15.11 w 155 zgubił szczegóły
+    (824 z 1654 liczb i dat). Aktualizacja dopisuje tylko zdania, których w notatce nie ma, z dniem szkicu; dotychczasowa
+    treść i streszczenie zostają, choćby model oddał notatkę przepisaną bez nich. Szkic bez nowych zdań niczego
+    nie zapisuje."""
+    cel = "projekty/sklep klienta"
+    _notatka_z_trescia(sk, cel)
+    wynik = {"decyzja": "aktualizacja", "sciezka": cel, "typ": "projekt", "tytul": "Sklep", "powod": "nowy fakt",
+             "streszczenie": "Sklep klienta ma nowy motyw.", "tresc": "Budżet reklam to 1200 zł miesięcznie. Motyw Storefront wszedł 2026-09-28."}
+    szkic(sk, "projekt", "Sklep klienta motyw", "Motyw Storefront wszedł 2026-09-28.", zrodlo="karta t_60")
+    r = k.Kompilacja(sk, model_z([{"wyniki": [wynik]}])).uruchom()
+    n = sk.wczytaj(cel)
+    assert r["aktualizacje"] == 1 and n.tytul == "Sklep klienta" and n.streszczenie == "Sklep klienta stoi na WooCommerce 9.4."
+    for stare in ("Budżet reklam to 1200 zł miesięcznie.", "Nie dodajemy metod płatności bez zgody właściciela.",
+                  "Hosting kończy się 2026-11-30."):
+        assert n.tresc.count(stare) == 1
+    assert "2026-09-30: Motyw Storefront wszedł 2026-09-28." in n.tresc
+    # zdanie o części tematu streszczenia to dopisek, nie korekta (15.12 próba: „Do bazy i skarbca trafiają tylko te adresy
+    # publiczne” zastąpiło streszczenie o portfelach floty)
+    szkic(sk, "projekt", "Sklep klienta wtyczki", "Sklep klienta stoi na 14 wtyczkach.", zrodlo="karta t_66")
+    k.Kompilacja(sk, model_z([{"wyniki": [wynik | {"tresc": "Sklep klienta stoi na 14 wtyczkach."}]}])).uruchom()
+    n = sk.wczytaj(cel)
+    assert n.streszczenie == "Sklep klienta stoi na WooCommerce 9.4." and "Sklep klienta stoi na 14 wtyczkach." in n.tresc
+    szkic(sk, "projekt", "Sklep klienta domena", "Domena sklepu to sklep.example od 2026-09-29.", zrodlo="karta t_65")
+    k.Kompilacja(sk, model_z([{"wyniki": [wynik | {"tresc": "2026-09-29: Domena sklepu to sklep.example."}]}])).uruchom()
+    assert "\n\n2026-09-29: Domena sklepu to sklep.example." in sk.wczytaj(cel).tresc     # data modelu, bez drugiej daty przed nią
+    przed = (sk.root / f"{cel}.md").read_text(encoding="utf-8")
+    szkic(sk, "projekt", "Sklep klienta budżet", "Budżet reklam to 1200 zł miesięcznie.", zrodlo="karta t_61")
+    r = k.Kompilacja(sk, model_z([{"wyniki": [wynik | {"tresc": "Budżet reklam to 1200 zł miesięcznie."}]}])).uruchom()
+    assert (r["aktualizacje"], r["odrzucone"]) == (0, 1) and (sk.root / f"{cel}.md").read_text(encoding="utf-8") == przed
+
+
+def test_streszczenie_zmienia_tylko_korekta_ze_szkicu_nie_starszego_niz_notatka(sk):
+    """Korekta (`koryguje`) daje notatce nowe streszczenie, a dawne zostaje w treści. Wyciąg starej rozmowy nadrobiony
+    później (dzień w nazwie źródła sprzed ostatniej zmiany notatki) streszczenia nie zmienia, choćby model oznaczył
+    korektę: 14.12 nadrobione rozmowy z 27.11 do 9.12 wpisały dawny stan jako obecny w 5 notatkach."""
+    cel = "projekty/sklep klienta"
+    _notatka_z_trescia(sk, cel)
+    wynik = {"decyzja": "aktualizacja", "sciezka": cel, "typ": "projekt", "tytul": "Sklep klienta", "koryguje": True, "powod": "zmiana"}
+    szkic(sk, "projekt", "Sklep klienta platforma", "Sklep klienta stoi na Shopify.",
+          zrodlo="zrodla/rozmowy/2026-09-05-jarvo-web-sklep")
+    k.Kompilacja(sk, model_z([{"wyniki": [wynik | {"streszczenie": "Sklep klienta stoi na Shopify.",
+                                                   "tresc": "Sklep klienta stoi na Shopify."}]}])).uruchom()
+    n = sk.wczytaj(cel)
+    assert n.streszczenie == "Sklep klienta stoi na WooCommerce 9.4." and "2026-09-05: Sklep klienta stoi na Shopify." in n.tresc
+    szkic(sk, "projekt", "Sklep klienta budżet", "Budżet reklam to 2000 zł miesięcznie od 2026-10-01.", zrodlo="karta t_62")
+    k.Kompilacja(sk, model_z([{"wyniki": [wynik | {"streszczenie": "Budżet reklam sklepu klienta to 2000 zł miesięcznie od 2026-10-01.",
+                                                   "tresc": "Właściciel podniósł budżet reklam do 2000 zł miesięcznie od 2026-10-01."}]}])).uruchom()
+    n = sk.wczytaj(cel)
+    assert n.streszczenie == "Budżet reklam sklepu klienta to 2000 zł miesięcznie od 2026-10-01."
+    assert "Sklep klienta stoi na WooCommerce 9.4." in w.GEN_RE.sub("", n.tresc).split("**", 2)[2]     # dawne streszczenie w treści
+    assert "Budżet reklam to 1200 zł miesięcznie." in n.tresc and "2026-09-30: Właściciel podniósł budżet" in n.tresc
+
+
+def test_dopisek_nie_zamyka_sprzecznosci(sk):
+    """Notatka ze sprzecznością do rozstrzygnięcia zostaje sprzeczna po zwykłym dopisku (blok sprzeczności zostaje
+    w treści); zamyka ją dopiero korekta."""
+    cel = "projekty/sklep klienta"
+    _notatka_z_trescia(sk, cel, status="sprzeczna")
+    wynik = {"decyzja": "aktualizacja", "sciezka": cel, "typ": "projekt", "tytul": "Sklep klienta", "powod": "nowy fakt",
+             "streszczenie": "Sklep klienta stoi na WooCommerce 9.4.", "tresc": "Motyw Storefront wszedł 2026-09-28."}
+    szkic(sk, "projekt", "Sklep klienta motyw", "Motyw Storefront wszedł 2026-09-28.", zrodlo="karta t_63")
+    k.Kompilacja(sk, model_z([{"wyniki": [wynik]}])).uruchom()
+    assert sk.wczytaj(cel).fm["status"] == "sprzeczna"
+    szkic(sk, "projekt", "Sklep klienta platforma", "Właściciel potwierdził 2026-09-29: sklep stoi na WooCommerce 9.6.", zrodlo="karta t_64")
+    k.Kompilacja(sk, model_z([{"wyniki": [wynik | {"koryguje": True, "streszczenie": "Sklep klienta stoi na WooCommerce 9.6 (potwierdzone 2026-09-29).",
+                                                   "tresc": "Właściciel potwierdził 2026-09-29: sklep stoi na WooCommerce 9.6."}]}])).uruchom()
+    assert sk.wczytaj(cel).fm["status"] == "aktualna"
 
 
 @pytest.mark.parametrize("decyzja", ["aktualizacja", "sprzecznosc"])
@@ -593,6 +673,8 @@ def test_decyzja_wlasciciela_aktualizuje_zamiast_sprzecznosci(sk):
 
 @pytest.mark.parametrize("stare,nowe", [
     ("Limit 3 zadań.", "Limit 5 zadań."),
+    ("Wysyłka przez magazyn A.", "Wysyłka przez magazyn B."),
+    ("Wariant A.", "Wariant B."),
     ("Termin odbioru paczek w magazynie to 2026-10-12.", "Termin odbioru paczek w magazynie to 2026-10-15."),
     ("Wolno publikować cennik.", "Nie wolno publikować cennika."),
     ("Nie wolno publikować cennika.", "Wolno publikować cennik."),

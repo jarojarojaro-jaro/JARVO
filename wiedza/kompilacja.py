@@ -653,9 +653,10 @@ class Kompilacja:
         return re.split(r"(?<=[.!?])\s+", " ".join(tekst.split()))
 
     def nowe_zdania(self, n, tresc: str) -> List[str]:
-        """Znane zdanie ma co najmniej 80% wspólnych rdzeni oraz te same liczby i przeczenia w tej samej kolejności."""
+        """Oprócz rdzeni porównaj liczby, przeczenia i jednoliterowe oznaczenia pomijane przez _rdzenie."""
         def szczegoly(z):
-            return re.findall(r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?:nie|nigdy|bez|brak)\b", z.lower())
+            return [m.lower() for m in re.findall(
+                r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?i:nie|nigdy|bez|brak)\b|\b[A-Z]\b", z)]
 
         # Datę dopisku dodaje kompilator, nie jest częścią faktu o podmiocie.
         body = re.sub(r"^\d{4}-\d{2}-\d{2}: ", "", self.tresc_wlasciwa(n), flags=re.M)

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Przy aktualizacji notatki Jarvo rozróżnia warianty oznaczone pojedynczą literą, np. magazyn A i magazyn B.
+
 - Pod odpowiedzią zobaczysz, dlaczego panel wybrał model lokalny albo że brama nie podała powodu zmiany.
 
 - Gdy druga wysłana wiadomość dostanie potwierdzenie przed pierwszą, czat zachowuje miejsce czytania.
