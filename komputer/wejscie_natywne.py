@@ -545,7 +545,7 @@ class SesjaNatywna(wejscie.Sesja):
         if nazwa == "double_click":
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_podwojna", "Płatność wymaga pojedynczego kliknięcia.")
         swieza = self.ctx.zgoda_kliku
-        if swieza and zgoda_karty.przekracza_zgode(swieza["kwota"], przycisk[0]):
+        if swieza and zgoda_karty.niezgodna_platnosc(swieza["kwota"], przycisk[0]):
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_kwota",
                                   "Nie potwierdzono kwoty, waluty lub okresu płatności na przycisku. Nie kliknięto.")
         strona = zasady_natywne.strona(okno.url)

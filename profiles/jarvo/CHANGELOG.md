@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Komputer wymaga na przycisku dokładnie zatwierdzonej kwoty, również gdy cena spadła.
+
 - Instalator ponawia pobieranie plików Hermesa, gdy Git przerwie transfer z powodu zbyt niskiej prędkości.
 
 - Przy ponownej próbie płatności Komputer podaje datę zapisu próby i przypomina o sprawdzeniu zamówienia oraz historii obciążeń.

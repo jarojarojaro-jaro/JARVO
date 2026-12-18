@@ -1536,6 +1536,11 @@ def test_karta_z_sejfu_wpisana_bez_klikniecia_zgody(przegl, wejscie, monkeypatch
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         assert w["structuredContent"]["rule"] == "platnosc_kwota", w
         assert js(st, nr, "document.getElementById('wynik').textContent") == ""
+        wyzsza = zgoda_karty.zapisz_zgode_platnosci(wejscie.kanban, "14,77 USD", "jarvo.test", zrodlo="w_9:inna")
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
+        assert w["structuredContent"]["rule"] == "platnosc_kwota", w
+        assert js(st, nr, "document.getElementById('wynik').textContent") == ""
+        assert zgoda_karty.zgoda_ze_zrodla(wejscie.kanban, wyzsza["zrodlo"])["uzyta_at"] is None
         zgoda_karty.zapisz_zgode_platnosci(wejscie.kanban, "14,76 USD", "jarvo.test", zrodlo="w_9:m_10")
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         assert not w["isError"] and "Zapisano próbę płatności" in json.dumps(w, ensure_ascii=False), w

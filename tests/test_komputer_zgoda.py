@@ -293,7 +293,8 @@ def test_uszkodzona_historia_nie_daje_zgody_i_nie_znika(tmp_path):
 
 
 @pytest.mark.parametrize("kwota,cel,odmowa", [
-    ("5,33 zł", "Zapłać 5.30 PLN", False), ("5,33 zł", "Zapłać 5,34 zł", True),
+    ("5,33 zł", "Zapłać 5.30 PLN", True), ("5,33 zł", "Zapłać 5,34 zł", True),
+    ("5,33 zł", "Zapłać 5.33 PLN", False), ("5 USD", "Pay $0", True),
     ("14,76 USD", "Pay $14.76", False), ("14,76 USD", "Pay €14.76", True),
     ("0,00 USD dziś (kredyt $250)", "Pay $1", True),
     ("5 PLN", "Zapłać 1 005 zł", True), ("5 PLN", "Zapłać 1.005,00 PLN", True),
@@ -301,7 +302,8 @@ def test_uszkodzona_historia_nie_daje_zgody_i_nie_znika(tmp_path):
     ("5 PLN", "Zapłać 4 PLN + 2 PLN", True), ("5 USD", "Pay $1 now, then $5 monthly", True),
     ("5 EUR", "Zapłać 3 € i 3 €", True), ("5 PLN", "Zapłać 5 zł", False),
     ("5 USD", "Pay $5.999", True), ("5 CHF (kredyt $250)", "Pay $8", True),
-    ("1200 PLN", "Zapłać 1 199,99 PLN", False), ("0 USD dziś", "Pay USD 0.00", False),
+    ("1200 PLN", "Zapłać 1 199,99 PLN", True), ("0 USD dziś", "Pay USD 0.00", False),
+    ("1200 PLN", "Zapłać 1 200,00 PLN", False),
     ("5 USD", "Pay USD 5 EUR", True), ("5 USD", "Pay EUR $5", True),
     ("5 PLN", "Zapłać 5 zł / €", True), ("5 EUR", "Pay €5 GBP", True),
     ("5 USD", "Pay USD $5", False), ("5 USD", "Pay $5 USD", False),
@@ -314,7 +316,7 @@ def test_uszkodzona_historia_nie_daje_zgody_i_nie_znika(tmp_path):
     ("5 USD", "Pay $5 quarterly", True), ("5 USD monthly", "Subscribe $5/mo", False),
 ])
 def test_kwota_na_przycisku(kwota, cel, odmowa):
-    assert zgoda_karty.przekracza_zgode(kwota, cel) is odmowa
+    assert zgoda_karty.niezgodna_platnosc(kwota, cel) is odmowa
 
 
 def _baza(sciezka, karty: dict) -> None:

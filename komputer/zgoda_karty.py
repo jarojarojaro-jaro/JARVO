@@ -124,20 +124,19 @@ def _okres_platnosci(tekst: str) -> str | None:
     return okres
 
 
-def przekracza_zgode(kwota: str, etykieta: str) -> bool:
-    """Jedna czytelna cena na przycisku, w granicach pierwszej kwoty prośby (dalej może być opis kredytu)."""
-    limit = _CENA.match(kwota.strip())
-    if not limit:
+def niezgodna_platnosc(kwota: str, etykieta: str) -> bool:
+    """Kwota bieżącego obciążenia musi zgadzać się co do grosza. Dalej może być opis kredytu."""
+    zgoda = _CENA.match(kwota.strip())
+    if not zgoda:
         return True
-    waluta, maks = _cena(limit)
+    waluta, uzgodniono = _cena(zgoda)
     # Nie wolno uznać samej końcówki „1 005 zł” za 5 zł ani przeoczyć drugiej, nieczytelnej ceny.
     etykieta = re.sub(r"(?<=\d)\s+(?=\d)", "", etykieta)
     cena = _CENA.search(etykieta)
     if not cena:
         return True
     w, ile = _cena(cena)
-    # Dwie kwoty poniżej limitu mogą razem go przekroczyć. Nie zgadujemy sumy ani kosztu odnowienia.
-    if w != waluta or ile > maks:
+    if w != waluta or ile != uzgodniono:
         return True
     okres = _okres_platnosci(kwota)
     if okres is None or okres != _okres_platnosci(etykieta):
