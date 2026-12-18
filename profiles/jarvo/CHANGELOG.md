@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Przy wyborze „Zatrzymaj pracę” panel nie ukrywa rozmowy po błędzie Stop i wskazuje powiązane zadania do odwołania na Osi floty.
+
 - Gdy agent osiągnie limit kroków bez odpowiedzi, panel podaje liczbę kroków z całej obserwowanej tury i raz prosi o dokończenie na podstawie zapisanych wyników.
 
 - Po Stop spóźniony wynik bramy nie uruchamia kolejnej tury. Same kroki bez odpowiedzi nie wystarczą do oznaczenia rozmowy jako gotowej.

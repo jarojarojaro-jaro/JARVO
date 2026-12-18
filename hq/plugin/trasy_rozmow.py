@@ -958,8 +958,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
     def praca_trwa(sil, wid: str) -> dict | None:
         akt = [p for p in sil.db.przebiegi_watku(wid, aktywne=True)
                if p["stan"] not in ("kolejka", "dopisany") and p.get("zrodlo") != "nadzor"]
-        karty = [k for k in sil.db.karty_watku(wid) if (k.get("ostatni_stan") or "") in ("running", "ready", "todo",
-                                                                                           "blocked", "review")]
+        karty = [k for k in sil.db.karty_watku(wid) if k.get("ostatni_stan") in core.OPEN]
         if not akt and not karty:
             return None
         return {"przebiegi": [{"id": p["id"], "agent": p["agent"], "stan": p["stan"]} for p in akt],
@@ -974,6 +973,11 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         if trwa is not None and praca is None:
             raise BladTrasy(409, "praca_trwa", "W tej rozmowie trwa praca: zatrzymać ją czy zostawić?",
                             "Work is running in this conversation: stop it or leave it?", **trwa)
+        if trwa and trwa["karty"] and praca == "zatrzymaj":
+            raise BladTrasy(409, "zadania_w_toku",
+                            "Najpierw odwołaj powiązane zadania na Osi floty. Rozmowa pozostaje na miejscu.",
+                            "Cancel linked tasks on the fleet timeline first. The conversation has not been moved.",
+                            karty=trwa["karty"])
         for p in db.przebiegi_watku(wid, aktywne=True):
             if p["stan"] == "kolejka" or (p["stan"] == "dopisany" and praca != "zostaw"):
                 await rej.anuluj(p["id"], dopisany=True)
@@ -984,7 +988,9 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 try:
                     await rej.stop(p["id"])
                 except przebiegi.Blad:
-                    pass
+                    aktualny = db.przebieg(p["id"])
+                    if aktualny and aktualny["stan"] not in przebiegi.STANY_KONCOWE:
+                        raise
         else:
             w = db.dodaj_wpis(wid, rodzaj="system", tekst="Praca zostawiona", dane={"typ": "praca_zostawiona"})
             hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)

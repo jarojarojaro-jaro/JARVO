@@ -313,6 +313,40 @@ def test_archiwum_bez_wyboru_nie_rusza_kolejki(swiat):
     assert swiat.k.get(f"{P}/rozmowy/{wid}").json()["watek"]["archiwum"] == 0
 
 
+@pytest.mark.parametrize("kosz", [False, True])
+def test_blad_stop_nie_ukrywa_aktywnej_rozmowy(swiat, monkeypatch, kosz):
+    out = swiat.nowy("@teste2ea [czekaj] zadanie")
+    wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "przyjety")
+
+    async def odrzucony(_pid):
+        raise M.przebiegi.Blad(409, "nieaktywny", "Nie udało się zatrzymać tury.")
+
+    monkeypatch.setattr(swiat.sil.rejestr, "stop", odrzucony)
+    adres = f"{P}/rozmowy/{wid}"
+    r = (swiat.k.delete(adres + "?praca=zatrzymaj") if kosz else
+         swiat.k.patch(adres, json={"archiwum": True, "praca": "zatrzymaj"}))
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "nieaktywny"
+    w = swiat.sil.db.watek(wid)
+    assert not w["archiwum"] and not w["usuniety_at"]
+
+
+@pytest.mark.parametrize("stan", ["scheduled", "triage", "running"])
+def test_archiwum_nie_obiecuje_zatrzymania_zadania_floty(swiat, stan):
+    wid = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Termin"}).json()["watek"]["id"]
+    db = swiat.sil.db
+    db.przypnij_karte("t_0000abcd", wid, "jarvo")
+    db.zmien_karte("t_0000abcd", stan=stan)
+    adres = f"{P}/rozmowy/{wid}"
+    r = swiat.k.patch(adres, json={"archiwum": True})
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "praca_trwa"
+    r = swiat.k.patch(adres, json={"archiwum": True, "praca": "zatrzymaj"})
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "zadania_w_toku"
+    assert not db.watek(wid)["archiwum"]
+    r = swiat.k.patch(adres, json={"archiwum": True, "praca": "zostaw"})
+    assert r.status_code == 200 and db.watek(wid)["archiwum"]
+
+
 def test_anulowanie_kolejki_wysyla_koniec(swiat):
     out = swiat.nowy("@teste2ea [wolno:3] w toku")
     wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
