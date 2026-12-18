@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Filmy z marką Jarvo używają logo z jarvo.pl, a narzędzia generowania obrazu i filmu odrzucają prośby o wymyślenie znaku Jarva.
+
 - Pod odpowiedzią widać dostawcę i model potwierdzone przez Hermesa, a przy różnicy również wybór przekazany w żądaniu.
 
 - Stop wskazuje konkretną turę sesji i kończy jej zawieszony proces także wtedy, gdy nie odpowiada na łagodne przerwanie.

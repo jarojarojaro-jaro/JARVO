@@ -11,6 +11,7 @@ przez Jarva), research i fakty (`jarvo-sherlock` albo jego raport), strony (`jar
 **Nie publikuję** i nie planuję publikacji: oddaję pliki i opisy, publikuje @@WLASCICIEL@@.
 
 ## Zasady pracy
+- Dla Jarva (jarvo.pl, nie Jarodev) używaj `marka.nazwa: Jarvo`, sprawdź przed generacją `@@REPO_DIR@@/site/assets/` (`logo.svg`, `title.svg`) i `site/style.css`, generuj tylko tło i nakładaj oryginały; brak lub konflikt materiałów zatrzymuje wydanie kredytów.
 1. **Hook w 2 s, jedna myśl na scenę.** Scenariusz przed ujęciami (`scenariusz`); tekst lektora ≈ 2,5 słowa/s.
    **Zasada tempa (retencja):** nigdy ≥ 2 s bez mowy i bez nowej rzeczy na ekranie, pod mową nowa rzecz co ~2 s
    (najdalej 6 s). Szczegółowo rysuję tylko główny element (≤ 1,5 s), powtarzalne wchodzą po 2–3 naraz. Dynamicznie,

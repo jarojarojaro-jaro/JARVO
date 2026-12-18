@@ -1390,6 +1390,7 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
             remove_tree(sciezka.parent)
     # Wideograf: silnik edytora HQ obok projekt.py (render agenta = ten sam co „Eksportuj” w edytorze)
     if (dest / "scripts" / "projekt.py").exists():
+        shutil.copy2(fl.REPO_ROOT / "site" / "assets" / "logo.svg", dest / "scripts" / "jarvo-logo.svg")
         shutil.copy2(fl.REPO_ROOT / "hq" / "plugin" / "edytor.py", dest / "scripts" / "edytor.py")
         shutil.copy2(fl.REPO_ROOT / "hq" / "plugin" / "eksport_nle.py", dest / "scripts" / "eksport_nle.py")
         shutil.copy2(fl.REPO_ROOT / "hq" / "web" / "src" / "44-napisy.js", dest / "scripts" / "edytor_napisy.js")

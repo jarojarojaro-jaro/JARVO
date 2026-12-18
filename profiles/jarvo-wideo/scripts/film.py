@@ -164,6 +164,26 @@ def photo_warnings(i: int, path: Path, ruch: str, fmts: list[str]) -> list[str]:
     return out
 
 
+def _logo_marki(plan: dict, plan_dir: Path) -> Path | None:
+    marka = plan.get("marka") or {}
+    nazwa = str(marka.get("nazwa") or "").strip().casefold()
+    podane = resolve(marka["logo"], plan_dir) if marka.get("logo") else None
+    if nazwa not in ("jarvo", "jarvo.pl", "www.jarvo.pl"):
+        if podane and not podane.is_file():
+            raise ValueError(f"marka.logo nie istnieje: {podane}")
+        return podane
+    # W profilu z buildu plik pochodzi z tego samego wydania co skrypt. W repo czytamy źródło landingu.
+    logo = _HERE / "jarvo-logo.svg"
+    if _HERE.parent.name == "jarvo-wideo" and _HERE.parent.parent.name == "profiles" and not logo.exists():
+        logo = _HERE.parents[2] / "site" / "assets" / "logo.svg"
+    if not logo.is_file() or not logo.stat().st_size:
+        raise ValueError("Brak znaku JARVO z jarvo.pl w tym wydaniu. Wstrzymaj generację.")
+    if podane and (not podane.is_file() or podane.stat().st_size != logo.stat().st_size
+                   or podane.read_bytes() != logo.read_bytes()):
+        raise ValueError("marka.logo nie jest oryginalnym znakiem JARVO z jarvo.pl")
+    return logo
+
+
 def check_plan(plan: dict, plan_dir: Path) -> dict:
     """Błędy blokujące render + ostrzeżenia redakcyjne + szacunek długości (bez syntezy mowy)."""
     errors, warns = [], []
@@ -223,9 +243,10 @@ def check_plan(plan: dict, plan_dir: Path) -> dict:
     mus = plan.get("muzyka") or {}
     if isinstance(mus, dict) and mus.get("plik") not in (None, "", "brak", "losowa") and not resolve(mus["plik"], plan_dir).exists():
         errors.append(f"muzyka.plik nie istnieje: {mus['plik']}")
-    logo = (plan.get("marka") or {}).get("logo")
-    if logo and not resolve(logo, plan_dir).exists():
-        errors.append(f"marka.logo nie istnieje: {logo}")
+    try:
+        _logo_marki(plan, plan_dir)
+    except (OSError, ValueError) as exc:
+        errors.append(str(exc))
     total += TAIL
     for f in fmts:
         if total > PLATFORM_MAX.get(f, 600):
@@ -233,8 +254,8 @@ def check_plan(plan: dict, plan_dir: Path) -> dict:
     try:
         names = variant_names(plan)
         for n in names[1:]:
-            variant_plan(plan, n)
-    except SystemExit as exc:
+            _logo_marki(variant_plan(plan, n), plan_dir)
+    except (SystemExit, OSError, ValueError) as exc:
         errors.append(str(exc))
         names = []
     return {"ok": not errors, "bledy": errors, "ostrzezenia": warns, "szacunek_s": round(total, 1),
@@ -477,6 +498,7 @@ def dlugosci_bez_lektora(scenes: list[dict]) -> list[float]:
 
 def render_variant(plan: dict, name: str, suffix: str, fmts: list[str], draft: bool, outdir: Path, plan_dir: Path) -> dict:
     t0 = time.time()
+    logo = _logo_marki(plan, plan_dir)
     scenes = plan["sceny"]
     slug = wl.slugify(plan.get("slug") or plan.get("tytul") or "film")
     target = outdir / slug
@@ -524,7 +546,6 @@ def render_variant(plan: dict, name: str, suffix: str, fmts: list[str], draft: b
     mcfg = plan.get("muzyka") if isinstance(plan.get("muzyka"), dict) else {}
     music_vol = float(mcfg.get("glosnosc", 0.14 if voice else 0.8))
     marka = plan.get("marka") or {}
-    logo = resolve(marka["logo"], plan_dir) if marka.get("logo") else None
     font_file = (plan.get("napisy") or {}).get("font_plik")
     if font_file:
         (build / "fonts").mkdir(exist_ok=True)

@@ -12,6 +12,7 @@ Poza zakresem: strony (`jarvo-web`), filmy, montaż, lektor i napisy (`jarvo-wid
 optymalizacja, wyniki (`jarvo-ads`; robię dla nich kreacje na brief).
 
 ## Zasady pracy
+- Dla Jarva (jarvo.pl, nie Jarodev) przed generacją sprawdź w `@@REPO_DIR@@` oryginalne `site/assets/logo.svg`, `site/assets/title.svg` i `site/style.css`, generuj tylko tło i nakładaj oryginały; bez zgodnych źródeł nie wydawaj kredytów.
 1. **Marka jest prawem:** kolory, fonty, logo, ton z `@@KNOWLEDGE_DIR@@/brands/<marka>/`. Przed skillami marketingowymi
    kopiuję `product-marketing.md` z kitu do `.agents/product-marketing.md` w workspace.
 2. **Format przed kreacją:** najpierw platforma, wymiary, długość, limity znaków (`formaty-platform`), potem pomysł.

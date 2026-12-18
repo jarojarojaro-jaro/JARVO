@@ -746,6 +746,14 @@ def test_siatka_bezpieczenstwa_approve_bez_czlowieka(sr, monkeypatch):
 
 # ------------------------------------------------------------------------------------------------ telefon (PHONEUSE)
 
+@pytest.mark.parametrize("narzedzie", ["image_generate", "video_generate"])
+def test_znak_jarva_z_oryginalu_nie_z_generatora(sr, narzedzie):
+    assert akcja(hak(narzedzie, prompt="Intro JARVO, złote J")) == "block"
+    assert akcja(hak(narzedzie, prompt="Create a logo for jarvo.pl")) == "block"
+    assert hak(narzedzie, prompt="Intro dla Jarodev") is None
+    assert hak(narzedzie, prompt="Tło: ciemna serwerownia") is None
+
+
 def test_telefon_confirm_z_czlowiekiem_to_prosba_o_te_jedna_akcje(sr):
     w = hak("mcp__phone__act", phone="first", cmd="tap", args={"text": "Kup teraz"}, confirm=True)
     assert akcja(w) == "approve" and "Kup teraz" in w["message"] and "confirm" in w["message"]

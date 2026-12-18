@@ -36,7 +36,7 @@ na FFmpeg i darmowym lektorze (domyślnie lokalny Matcha, głos syntetyczny; Edg
 | temat, cel, odbiorca, CTA | tak | cel i CTA z karty; brak → rozsądna domyślna nazwana w RAPORT |
 | platforma / format | tak | 9:16 dla TikTok/Reels/Shorts (domyślnie) |
 | długość | nie | 20–40 s |
-| marka (kit), logo, font | nie | `@@KNOWLEDGE_DIR@@/brands/<marka>/`; bez kitu: neutralnie |
+| marka (kit), logo, font | dla marki tak | `@@KNOWLEDGE_DIR@@/brands/<marka>/`; `marka.nazwa: Jarvo` nakłada oryginalny znak jarvo.pl i sprawdza jego zgodność w każdym wariancie |
 | materiały użytkownika (📎) | nie | stock → AI → plansze |
 | głos, muzyka, warianty | nie | Marek, bez muzyki (albo „losowa” z biblioteki), 1 wariant |
 

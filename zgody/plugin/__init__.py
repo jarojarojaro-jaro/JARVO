@@ -4723,6 +4723,12 @@ def _decyzja(tool_name: str, args: Dict[str, Any], task_id: str) -> Optional[Dic
     if yolo and (tool_name in NARZEDZIA_EKRANU or tool_name.startswith(f"mcp__{TELEFON}__")):
         return _blok("tryb pełny (YOLO) nie obejmuje ekranu ani telefonu: Komputer Jarva i telefon działałyby wtedy "
                      "bez ograniczeń. Uruchom czat bez --yolo albo wpisz /yolo, żeby je wyłączyć.")
+    if tool_name in ("image_generate", "video_generate"):
+        prompt = str(args.get("prompt") or "")
+        if re.search(r"\bjarvo\b", prompt, re.I) and re.search(
+                r"\b(?:logo\w*|logotyp\w*|wordmark|znak\w*|napis\w*|brand\w*|intro|typo(?:graphy|grafia))\b", prompt, re.I):
+            return _blok("Nie generuj znaku ani napisu Jarva. Przygotuj samo tło bez oznaczeń marki, "
+                         "potem nałóż oryginały z jarvo.pl: site/assets/logo.svg i title.svg.")
     if tool_name in TELEFON_POTWIERDZENIA:
         return _telefon(tool_name, args)
     if tool_name in TEKSTY_KANBANA:

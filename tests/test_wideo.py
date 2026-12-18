@@ -100,6 +100,23 @@ def plan_base(tmp_path):
             "warianty": [{"nazwa": "B", "lektor": {"glos": "pl-PL-MarekNeural"}, "sceny": {"1": {"tekst": "Inny hook."}}}]}
 
 
+def test_jarvo_znak_z_wydania_i_konflikt_w_wariancie(tmp_path, monkeypatch):
+    plan = plan_base(tmp_path)
+    plan["marka"] = {"nazwa": "JARVO.PL"}
+    oryginal = REPO / "site/assets/logo.svg"
+    assert film._logo_marki(plan, tmp_path).read_bytes() == oryginal.read_bytes()
+    obcy = tmp_path / "logo.svg"
+    obcy.write_text("<svg><text fill='gold'>J</text></svg>", encoding="utf-8")
+    plan["warianty"][0]["marka"] = {"logo": str(obcy)}
+    assert not film.check_plan(plan, tmp_path)["ok"]
+    plan["marka"]["nazwa"] = "Jarodev"
+    assert film.check_plan(plan, tmp_path)["ok"]
+    assert film._logo_marki(plan, tmp_path) is None
+    monkeypatch.setattr(film, "_HERE", tmp_path)
+    plan.update(marka={"nazwa": "Jarvo"}, warianty=[])
+    assert not film.check_plan(plan, tmp_path)["ok"]
+
+
 def test_check_plan_ok_and_variants(tmp_path):
     plan = plan_base(tmp_path)
     rep = film.check_plan(plan, tmp_path)
@@ -359,6 +376,22 @@ def test_platform_specs_in_sync_with_skill_reference():
 
 
 # ------------------------------------------------------------------ render end-to-end (bez sieci: bez lektora)
+
+@needs_ffmpeg
+def test_render_jarvo_znak_w_kadrze(tmp_path, monkeypatch):
+    monkeypatch.setenv("JARVO_WIDEO_CACHE", str(tmp_path / "cache"))
+    monkeypatch.chdir(tmp_path)
+    plan = {"tytul": "Intro", "marka": {"nazwa": "Jarvo"}, "formaty": ["16:9"],
+            "lektor": False, "napisy": {"styl": "brak"}, "muzyka": {"plik": "brak"},
+            "sceny": [{"czas": 2, "ujecie": {"kolor": "#10131C"}}]}
+    (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    assert film.main(["render", "plan.json", "--szkic", "--out", "out"]) == 0
+    mp4, = (tmp_path / "out").rglob("*.mp4")
+    piksele = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-ss", "1", "-i", str(mp4),
+                                      "-frames:v", "1", "-vf", "crop=iw/4:ih/4:iw*3/4:0",
+                                      "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+    assert sum(r > 140 and g < 95 and b < 120 for r, g, b in zip(piksele[::3], piksele[1::3], piksele[2::3])) > 10
+
 
 @needs_ffmpeg
 def test_render_draft_end_to_end_passes_qa(tmp_path, monkeypatch):
