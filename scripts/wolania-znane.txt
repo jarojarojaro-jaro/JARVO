@@ -79,6 +79,7 @@ MockTransport
 ModuleType
 NamedTemporaryFile
 OpenKey
+OperationalError
 POINTER
 PdfDocument
 PdfImage
