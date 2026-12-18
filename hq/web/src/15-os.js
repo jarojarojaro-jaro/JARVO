@@ -595,8 +595,9 @@ const Os = (() => {
   const PROSBA_PLATNOSCI = /\[\[zgoda-platnosc:\s*([^|\]\n]{1,120}?)\s*\|\s*([^|\]\s]{4,253})\s*\]\]/;
   const DOMENA = /^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
   function prosbaPlatnosci(tekst) {
-    const m = PROSBA_PLATNOSCI.exec(String(tekst || ""));
-    if (!m) return null;
+    const t = String(tekst || "");
+    const m = PROSBA_PLATNOSCI.exec(t);
+    if (!m || t.indexOf("[[zgoda-platnosc:") !== t.lastIndexOf("[[zgoda-platnosc:")) return null;
     const odbiorca = m[2].trim().toLowerCase().replace(/^www\./, ""), kwota = m[1].split(/\s+/).filter(Boolean).join(" ");
     return DOMENA.test(odbiorca) && /\d/.test(kwota) ? { kwota, odbiorca } : null;
   }

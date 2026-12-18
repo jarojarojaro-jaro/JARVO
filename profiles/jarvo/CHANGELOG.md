@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Panel przyjmuje tylko jedną prośbę o płatność w wiadomości, żeby kliknięcie jednoznacznie wskazywało zakup.
+
 - Przy starcie panel ponownie sprawdza, czy zgoda na zakup jest nadal ważna i niewykorzystana, zanim odtworzy zlecenie.
 
 - Komputer wymaga na przycisku dokładnie zatwierdzonej kwoty, również gdy cena spadła.

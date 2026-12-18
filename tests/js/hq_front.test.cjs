@@ -93,6 +93,8 @@ test("Os.prosbaPlatnosci: prośba agenta o zgodę na płatność, tak samo jak n
   assert.strictEqual(Os.prosbaPlatnosci("[[zgoda-platnosc: 0,00 USD dziś (obciążenie dopiero po wyczerpaniu $250 kredytu) | docker.com]]").odbiorca,
     "docker.com");
   for (const zla of ["[[zgoda-platnosc: dużo | higgsfield.ai]]", "[[zgoda-platnosc: 5 USD | sklep]]",
+    "[[zgoda-platnosc: 5 USD | a.pl]] [[zgoda-platnosc: 5 USD | b.pl]]",
+    "[[zgoda-platnosc: 5 USD | a.pl]] [[zgoda-platnosc: 5 USD | a.pl]]",
     "[[zgoda-platnosc: 5 USD]]", "zgoda-platnosc: 5 USD | a.pl", "", null]) assert.strictEqual(Os.prosbaPlatnosci(zla), null);
   assert.strictEqual("Plan Lite. [[zgoda-platnosc: 5 USD | a.pl]] Dalej.".replace(Os.PROSBA_PLATNOSCI_G, "").trim(), "Plan Lite.  Dalej.");
 });

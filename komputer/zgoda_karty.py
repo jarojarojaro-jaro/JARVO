@@ -74,8 +74,9 @@ def zgoda_z_tresci(body: str | None) -> frozenset[str]:
 def prosba_platnosci(tekst: str | None) -> dict | None:
     """{kwota, odbiorca} z prośby `[[zgoda-platnosc: …]]` w wiadomości agenta; None bez poprawnej prośby (kwota
     z cyfrą, odbiorca musi być domeną, np. `higgsfield.ai`)."""
+    # Decyzja jest przypisana do wiadomości, nie do numeru znacznika w tekście.
     m = PROSBA_PLATNOSCI.search(tekst or "")
-    if not m:
+    if not m or tekst.count("[[zgoda-platnosc:") != 1:
         return None
     odbiorca = m["odbiorca"].strip().lower().removeprefix("www.")
     kwota = " ".join(m["kwota"].split())

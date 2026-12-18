@@ -60,6 +60,8 @@ def test_zgoda_na_platnosc_tylko_z_klikniecia_wlasciciela(tmp_path):
     prosba = zgoda_karty.prosba_platnosci("Kupuję plan Lite. [[zgoda-platnosc: 14,76  USD | www.Higgsfield.ai]]")
     assert prosba == {"kwota": "14,76 USD", "odbiorca": "higgsfield.ai"}
     for zla in ("[[zgoda-platnosc: dużo | higgsfield.ai]]", "[[zgoda-platnosc: 5 USD | sklep]]",
+                "[[zgoda-platnosc: 5 USD | a.pl]] [[zgoda-platnosc: 5 USD | b.pl]]",
+                "[[zgoda-platnosc: 5 USD | a.pl]] [[zgoda-platnosc: 5 USD | a.pl]]",
                 "[[zgoda-platnosc: 5 USD]]", "zgoda-platnosc: 5 USD | a.pl", None):
         assert zgoda_karty.prosba_platnosci(zla) is None
     dane = tmp_path / "dane"
