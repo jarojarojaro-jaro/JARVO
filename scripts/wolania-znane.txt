@@ -293,6 +293,7 @@ endswith
 ensure_future
 enter_context
 enumerate
+evaluate_all
 evaluate_handle
 event_main
 exec_module
