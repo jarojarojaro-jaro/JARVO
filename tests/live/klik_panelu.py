@@ -530,7 +530,10 @@ def obchod(browser, root, out, wynik, tel):
             def kolejnosc(para):
                 i, k = para
                 zamyka = any(x in k['klasa'] for x in ('j-poz-pomin', 'j-zwin', 'j-menu-btn', 'j-mozg-x', 'j-got-b'))
-                return (k['nazwa'] in ('Zamknij edytor', 'Close the editor'), zamyka or k['eksport'],
+                # Wyciszenie i wyodrębnienie zmieniają opis klipu i linii głośności. Sprawdź je przed tymi akcjami.
+                tor = k['klasa'] in ('thq-ed-item', 'thq-ed-vol') and 'dB' in k['nazwa']
+                return (not tor, tor and k['klasa'] == 'thq-ed-vol',
+                        k['nazwa'] in ('Zamknij edytor', 'Close the editor'), zamyka or k['eksport'],
                         k['klasa'] in ('j-inne', 'j-r-zwin') or 'j-podp-x' in k['klasa'],
                         k['nawigacja'], k['nazwa'] == 'Gotowe', not k['karta'], k['typ'] == 'a',
                         k['klasa'] == 'j-sz-p', -i)
