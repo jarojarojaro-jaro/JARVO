@@ -843,6 +843,8 @@ class WejscieNatywne:
         with self._lock:
             ostatnia = not any(s is not sesja and s.klucz_ekranu == sesja.klucz_ekranu for s in self.sesje)
             if ostatnia:
+                # Po wznowieniu zadanie może odzyskać ten sam numer okna i adres, ale już inny formularz.
+                self._bez_klikania.pop(sesja.klucz_ekranu, None)
                 self.ekran.zwolnij(sesja.klucz_ekranu)   # ostatnia sesja grupy ekranu: ekran wolny od razu
             if sesja in self.sesje:
                 self.sesje.discard(sesja)

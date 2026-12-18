@@ -334,6 +334,24 @@ def _zaplac(k: Klient) -> dict:
     return k.narzedzie("click", {"pid": PID, "window_id": 3, "element_token": el["Zapłać 129 zł"]["element_token"]})
 
 
+def test_wznowienie_zadania_nie_dziedziczy_uprawnienia_do_formularza(tmp_path):
+    wej = wejscie_natywne.WejscieNatywne(tmp_path, "test")
+    nr, adres = 3, "https://sklep.test/checkout"
+    pierwsza = wejscie_natywne.SesjaNatywna(None, wej)
+    druga = wejscie_natywne.SesjaNatywna(None, wej)
+    grupa = json.dumps({"jsonrpc": "2.0", "method": "notifications/jarvo/grupa", "params": {"grupa": "a" * 32}}).encode()
+    pierwsza._od_agenta(grupa)
+    druga._od_agenta(grupa)
+    klucz = pierwsza.klucz_ekranu
+    assert druga.klucz_ekranu == klucz
+    wej.sesje.update((pierwsza, druga))
+    wej.oznacz_bez_klikania(klucz, nr, adres)
+    wej.koniec_sesji(pierwsza)
+    assert wej.karta_bez_klikania(klucz, nr, adres)
+    wej.koniec_sesji(druga)
+    assert not wej.karta_bez_klikania(klucz, nr, adres)
+
+
 def test_historia_platnosci_przetrwa_kolejny_zapis_i_restart(tmp_path):
     dom = tmp_path / "komputer"
     dom.mkdir()
