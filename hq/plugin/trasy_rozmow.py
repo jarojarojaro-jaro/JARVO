@@ -1209,10 +1209,12 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         sil = s()
         q = request.query_params
         lista = lambda k: {x.strip() for x in (q.get(k) or "").split(",") if x.strip()}   # noqa: E731
-        watki = await asyncio.to_thread(watki_eksportu, sil.db, rozmowcy=lista("rozmowcy"), agenci=lista("agenci"),
-                                        pozostale=q.get("pozostale") == "1")
+        osoby, profile, reszta = lista("rozmowcy"), lista("agenci"), q.get("pozostale") == "1"
+        if not (osoby or profile or reszta):
+            raise BladTrasy(422, "pusto", "Wybierz rozmowy do eksportu.", "Select conversations to export.")
+        watki = await asyncio.to_thread(watki_eksportu, sil.db, rozmowcy=osoby, agenci=profile, pozostale=reszta)
         if not watki:
-            raise BladTrasy(422, "pusto", "W tym wyborze nie ma rozmów do eksportu.", "This selection has no conversations to export.")
+            return Response(status_code=204, headers={"Cache-Control": "no-store"})
         if len(watki) == 1:
             return plik_md(watki[0], await asyncio.to_thread(md_watku, sil, watki[0]))
         plik_zip, rozmiar = await asyncio.to_thread(archiwum_eksportu, sil, watki)

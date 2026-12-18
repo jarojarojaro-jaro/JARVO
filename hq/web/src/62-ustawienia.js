@@ -545,14 +545,21 @@ function SekcjaEksport() {
   const [wybor, setWybor] = useState(null);         // null = wszyscy (lista mogła jeszcze nie przyjść)
   const [pozostale, setPozostale] = useState(true);
   const [trwa, setTrwa] = useState(false);
+  const [bezRozmow, setBezRozmow] = useState(false);
+  useEffect(() => { setBezRozmow(false); }, [wybor, pozostale]);
   const wybrane = wybor || new Set(pozycje.map((p) => p.klucz));
   const zmien = (k, v) => { const n = new Set(wybrane); if (v) n.add(k); else n.delete(k); setWybor(n); };
   const tylkoJarvo = () => { setWybor(new Set(pozycje.filter((p) => p.jarvo).map((p) => p.klucz))); setPozostale(false); };
   const pusto = !pozostale && !pozycje.some((p) => wybrane.has(p.klucz));
   const pobierz = async () => {
     setTrwa(true);
-    try { const r = await api.rozmowy.eksportWielu(zapytanieEksportu(wybrane, pozostale)); pobierzBlob(r.blob, r.nazwa); } catch (e) { akcje._blad(e); }
-    setTrwa(false);
+    setBezRozmow(false);
+    try {
+      const r = await api.rozmowy.eksportWielu(zapytanieEksportu(wybrane, pozostale));
+      if (r) pobierzBlob(r.blob, r.nazwa);
+      else setBezRozmow(true);
+    } catch (e) { akcje._blad(e); }
+    finally { setTrwa(false); }
   };
   const pole = (klucz, wl, onZmien, tytul, opis) => html`<li key=${klucz}><label class="j-eks-l">
     <input type="checkbox" checked=${wl} onChange=${(e) => onZmien(e.currentTarget.checked)}/><span><b>${tytul}</b><small>${opis}</small></span></label></li>`;
@@ -565,7 +572,9 @@ function SekcjaEksport() {
       ${pole("pozostale", pozostale, setPozostale, T("eks.pozostale"), T("eks.pozostale_opis"))}</ul>
     <div class="j-sz-akcje"><${Przycisk} rodzaj="mocny" ikona="dl" data-akcja="pobierz" disabled=${trwa || pusto} onClick=${pobierz}>
       ${T(trwa ? "eks.trwa" : "eks.pobierz")}</${Przycisk}></div>
-    <p class="j-sz-uwaga" role="status">${T(pusto ? "eks.nic" : "eks.wynik")}</p>`;
+    <p class="j-sz-uwaga" role="status">${bezRozmow
+      ? L("W tym wyborze nie ma rozmów do pobrania.", "There are no conversations to download for this selection.")
+      : T(pusto ? "eks.nic" : "eks.wynik")}</p>`;
 }
 
 function Ustawienia({ trasa }) {

@@ -1768,6 +1768,7 @@ W Ustawieniach › Rozmówcy przycisk „Nowy agent” prowadzi do tego formular
   i w archiwum), skróty **Tylko Jarvo** (rozmówca albo agent `kind: orchestrator`; zdejmuje też pozostałe rozmowy)
   i **Wszyscy**, pole **Także pozostałe rozmowy** (zwykłe rozmowy spoza stałych rozmówców, także z Archiwum).
   **Pobierz** = jedno pobranie `GET /eksport/rozmowy` (sekcja 2e): jedna rozmowa to plik `.md`, więcej to ZIP.
+  Gdy zaznaczeni rozmówcy nie mają rozmów, panel pokazuje informację bez pobierania pliku (204).
 - Obie sekcje mają układ pozostałych (szeroko w kolumnie treści, na telefonie jedna kolumna i wiersze 48 px), teksty
   PL i EN, kod i style w pakiecie „ustawienia” (w rdzeniu tylko wspólne pobieranie pliku `plikApi` w `10-api.js`),
   natywne pola wyboru i przyciski (Tab, Spacja, Enter), stan („Sprawdzam konta…”, „Przygotowuję plik…”) w

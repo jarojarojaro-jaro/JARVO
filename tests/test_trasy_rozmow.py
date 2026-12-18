@@ -718,7 +718,7 @@ def test_eksport_wielu_rozmow(swiat):
     r = swiat.k.get(url, params={"pozostale": "1"})
     assert r.headers["content-type"].startswith("text/markdown") and "pierwsza prośba" in r.text
     r = swiat.k.get(url, params={"agenci": "test-e2e-b"})
-    assert r.status_code == 422 and r.json()["blad"]["kod"] == "pusto"
+    assert r.status_code == 204 and not r.content and "content-disposition" not in r.headers
     assert swiat.k.get(url).status_code == 422
     for skad in ("same-site", "cross-site"):
         r = swiat.k.get(url, params={"pozostale": "1"}, headers={"sec-fetch-site": skad})

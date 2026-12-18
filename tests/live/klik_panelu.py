@@ -320,7 +320,8 @@ def obchod(browser, root, out, wynik, tel):
               edytor:document.querySelector('.thq-ed')?.getBoundingClientRect().toJSON()})""")
             widok = ekran['widok']
             # oś floty w dniu bez zadań (czysta instalacja po północy) pokazuje sam nagłówek dnia i jedno zdanie
-            if widok['tekst'] < (30 if trasa.startswith('#/app/') or trasa in ('#/mozg', '#/os') else 80) or widok['nadmiar'] > 2:
+            krotki = trasa.startswith('#/app/') or trasa.partition('?')[0] in ('#/mozg', '#/os')
+            if widok['tekst'] < (30 if krotki else 80) or widok['nadmiar'] > 2:
                 ekran['bledy'].append('pusty ekran lub przelewanie w bok')
             if any(n < (301 if 'app-edytor-' in a else 5) for a, n in widok['arkusze']):
                 ekran['bledy'].append('niepełny arkusz')

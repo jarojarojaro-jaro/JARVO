@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Eksport bez rozmów w wybranym zakresie pokazuje informację i nie pobiera pustego pliku.
+
 - Po pracy w tle każdy wynik budzi agenta osobno, bez ponownego zlecenia po Stop i bez utraty powiadomienia przy błędzie zapisu.
 
 - Migracja zachowuje pominiętą bazę wraz z dziennikiem SQLite i nie usuwa starej bazy przed zapisaniem nowej.

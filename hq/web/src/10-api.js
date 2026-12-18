@@ -143,6 +143,7 @@ async function plikApi(sciezka, zapas) {
   let r;
   try { r = await fetch(`${basePath()}${API_ROOT}${sciezka}`, { credentials: "include", cache: "no-store", headers: authHeaders() }); } catch (_) { throw new BladApi(0, null); }
   if (!r.ok) { let d = null; try { d = await r.json(); } catch (_) { /* nie-JSON */ } if (r.status === 401) naLogowanie(); throw new BladApi(r.status, d); }
+  if (r.status === 204) return null;
   const m = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "");
   return { blob: await r.blob(), nazwa: m ? m[1] : zapas };
 }
