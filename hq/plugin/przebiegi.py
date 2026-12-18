@@ -2428,9 +2428,9 @@ class Rejestr:
         if akt is None or (q.get("rola") or "rozmowa") != "rozmowa":
             pl, en = POWODY_DOPISKU.get(powod) or POWODY_DOPISKU[""]
             raise Blad(409, "nieaktywny", pl, en, powod=powod or "wolny")
-        return await self._dopisz_z_kolejki(q, akt, klucz)
+        return await self._dopisz_z_kolejki(q, akt, klucz, recznie=True)
 
-    async def _dopisz_z_kolejki(self, q: Mapping, akt: Mapping, klucz: str | None) -> dict:
+    async def _dopisz_z_kolejki(self, q: Mapping, akt: Mapping, klucz: str | None, *, recznie: bool = False) -> dict:
         """Wiadomość z kolejki do trwającej tury `akt`. Przebieg idzie do `dopisany` przed steerem (dyspozytor nie wyśle
         go w tym czasie drugi raz) z `payload.klucz_dopisz` (powtórzone żądanie dostaje ten sam przebieg); steer
         odrzucony = wraca do kolejki z tym samym powodem, a gdy cel w tym czasie zatrzymano, jako `wstrzymane` (jak
@@ -2440,9 +2440,11 @@ class Rejestr:
         q = self.db.przebieg(pid)
         if q is None or q["stan"] != "kolejka":
             raise Blad(409, "nieaktywny", "Ta wiadomość już nie czeka w kolejce.", "This message is no longer queued.")
+        powod = q.get("powod") or "start"
+        if powod in TRZYMANE and not recznie:
+            raise Blad(409, "nieaktywny", "Wiadomość wstrzymana.", "Message on hold.")
         payload = dict(q.get("payload") or {})
         tekst = payload.get("prosba") or ""
-        powod = q.get("powod") or "start"
         q = self._przejdz(q, "dopisany", dopisany_do=akt["id"],
                           **({"payload": {**payload, "klucz_dopisz": klucz}} if klucz else {}))
         if q["stan"] != "dopisany":
@@ -2469,8 +2471,9 @@ class Rejestr:
                 await self.brama.dopisz(self._profil_bramy(akt), akt["run_id"], tekst)
         except BaseException as e:
             self._w_locie.discard(pid)
-            if akt.get("zaplecze") != "omp" and (isinstance(e, asyncio.CancelledError)
-                                                 or isinstance(e, self.BladBramy) and e.dotarlo):
+            niepewne = isinstance(e, self.BladBramy) and (
+                e.dotarlo or e.status in (200, 201, 202, 408) or (e.status or 0) >= 500)
+            if akt.get("zaplecze") != "omp" and (isinstance(e, asyncio.CancelledError) or niepewne):
                 # Utrata odpowiedzi nie oznacza odmowy. Jak po restarcie, sprawdź ślad odbioru po końcu tury.
                 self._sprzed_startu.add(pid)
                 dz = self._dzienniki.get(akt["id"])

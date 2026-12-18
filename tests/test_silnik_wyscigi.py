@@ -80,7 +80,8 @@ def test_dopisz_gdy_tura_konczy_sie_w_trakcie_steera(swiat):
     assert w["status"] != "pracuje" and not w["przebiegi_aktywne"]
 
 
-def test_dopisek_po_utracie_odpowiedzi_bramy_ma_jeden_zapis_i_jedno_doreczenie(swiat):
+@pytest.mark.parametrize("status", [None, 200, 504])
+def test_dopisek_po_utracie_odpowiedzi_bramy_ma_jeden_zapis_i_jedno_doreczenie(swiat, status):
     out = swiat.nowy("@teste2ea [wolno:2] zadanie")
     wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
     swiat.do_stanu(pid, "pracuje")
@@ -91,7 +92,7 @@ def test_dopisek_po_utracie_odpowiedzi_bramy_ma_jeden_zapis_i_jedno_doreczenie(s
         wpis = swiat.sil.db.wpis_po_kluczu(wid, "dopis-1")
         klucze.append(wpis["id"] if wpis else None)
         await wyslij(agent, run_id, tekst)
-        raise M.brama.BladBramy("niedostepna", "ReadTimeout", dotarlo=True)
+        raise M.brama.BladBramy("odrzucone" if status == 200 else "niedostepna", status=status, dotarlo=status is None)
 
     swiat.sil.brama.dopisz = zerwij
     for _ in range(2):
@@ -613,6 +614,24 @@ def test_stop_po_dostarczonym_steerze_wlacza_go(swiat):
     assert swiat.k.post(f"{P}/przebiegi/{pid}/stop").status_code == 202
     swiat.do_stanu(pid, "zatrzymane")
     assert swiat.do_stanu(q, "wlaczony", "kolejka")["stan"] == "wlaczony"     # wiersz `steer` jest w state.db
+
+
+def test_automat_nie_dopisuje_po_wstrzymaniu_w_trakcie_sondy(swiat, monkeypatch):
+    out = swiat.nowy("@teste2ea [wolno:4] pierwsza")
+    wid, pid = out["watek"]["id"], out["przebiegi"][0]["id"]
+    cel = swiat.do_stanu(pid, "pracuje")
+    q = swiat.wyslij(wid, "@teste2ea druga").json()["przebiegi"][0]
+    rej = swiat.sil.rejestr
+
+    async def sonda(*args, **kwargs):
+        rej._przejdz(q, "kolejka", powod="wstrzymane")
+        return cel, ""
+
+    monkeypatch.setattr(rej, "do_dopisania", sonda)
+    monkeypatch.setattr(rej, "auto_dopisek", True)
+    assert not na_silniku(swiat, rej._auto_dopisz(q))
+    assert swiat.p(q["id"])["powod"] == "wstrzymane"
+    assert not any(z["sciezka"].endswith("/steer") for z in swiat.brama.dziennik)
 
 
 def test_dopisz_z_kolejki_odrzucony_po_stopie_zostaje_wstrzymany(swiat):

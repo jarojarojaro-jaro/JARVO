@@ -571,7 +571,7 @@ def test_komenda_tryb_i_blokada_wzmianki_w_lekkim(tmp_path):
 
     # Wzmianka @web w trybie lekkim nie uruchamia specjalisty i odpowiada 1 zdaniem
     from fastapi import APIRouter
-    from fastapi.testclient import TestClient
+    from httpx import ASGITransport, AsyncClient
     from fastapi import FastAPI
 
     router = APIRouter()
@@ -596,10 +596,15 @@ def test_komenda_tryb_i_blokada_wzmianki_w_lekkim(tmp_path):
     trasy_rozmow.dolacz(router, m=moduly, silnik=lambda: sil, hub=hub, agenci=AgenciAtrapa(), inbox=tmp_path / "inbox")
     app = FastAPI()
     app.include_router(router)
-    client = TestClient(app)
-    resp = client.post(f"/rozmowy/{w['id']}/wiadomosci",
-                       json={"tekst": "@web sprawdź ceny", "klucz": "k_web_1", "tryb_kolejki": "czekaj"})
-    assert resp.status_code == 202
+
+    async def wzmianka():
+        # Atrapa wykonuje korutynę bez przełączenia na wątek silnika, więc żądanie musi iść z wątku bazy.
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            return await client.post(f"/rozmowy/{w['id']}/wiadomosci",
+                                     json={"tekst": "@web sprawdź ceny", "klucz": "k_web_1", "tryb_kolejki": "czekaj"})
+
+    resp = asyncio.run(wzmianka())
+    assert resp.status_code == 202, resp.text
     dane = resp.json()
     assert dane["przebiegi"] == []
     wpisy = db.wpisy(w["id"])
