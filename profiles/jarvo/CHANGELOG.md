@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Przy ponownej próbie płatności Komputer podaje datę zapisu próby i przypomina o sprawdzeniu zamówienia oraz historii obciążeń.
+
 - Telefon przy potwierdzaniu dotknięcia rozpoznaje te same nazwy przycisków płatności co Komputer i pulpit, także z niewidocznymi znakami.
 
 - Komputer porównuje okres płatności podany na przycisku z okresem w zgodzie na zakup.

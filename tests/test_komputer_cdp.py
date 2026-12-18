@@ -1482,7 +1482,8 @@ def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(p
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         sc = w["structuredContent"]
         assert (sc["decision"], sc["rule"]) == ("czlowiek", "platnosc_byla"), sc
-        assert "historię karty" in sc["steps"][0]["message"]
+        komunikat = sc["steps"][0]["message"]
+        assert "historię karty" in komunikat and "Wynik nieznany" in komunikat and "Nie ponawiaj" in komunikat
         assert js(st, nr, "document.getElementById('wynik').textContent") == ""
     finally:
         k.zamknij()

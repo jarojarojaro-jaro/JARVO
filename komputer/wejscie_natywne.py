@@ -558,13 +558,17 @@ class SesjaNatywna(wejscie.Sesja):
         if byla and swieza and swieza["utworzona"] > byla["t"] and swieza["uzyta_at"] is None:
             byla = None
         if byla is not None:
-            kiedy = datetime.fromtimestamp(byla["t"]).strftime("%d.%m %H:%M")
+            try:
+                kiedy = datetime.fromtimestamp(byla["t"]).strftime("%d.%m.%Y %H:%M")
+            except (OSError, OverflowError, ValueError):
+                return zasady.Werdykt(zasady.ODMOWA, "platnosc_odczyt", "Nieprawidłowa data poprzedniej próby płatności.")
             etykieta = maskuj(przycisk[0]) if callable(maskuj) else przycisk[0]
-            return zasady.Werdykt(zasady.CZLOWIEK, "platnosc_byla", f"na tej stronie płatności ({strona} "
-                                  f"„{tytul[:60]}”) Komputer już kliknął płatność {kiedy}; mogła przejść. "
-                                  "Sprawdź historię karty płatniczej i konto w serwisie; gdy nie przeszła, poproś "
-                                  "właściciela o nową zgodę `[[zgoda-platnosc: <kwota> | <domena>]]` i po jej "
-                                  "kliknięciu ponów płatność sam, bez oddawania mu ekranu",
+            return zasady.Werdykt(zasady.CZLOWIEK, "platnosc_byla",
+                                  f"Zapisano próbę płatności w {strona} ({kiedy}). Wynik nieznany. "
+                                  "Sprawdź historię karty płatniczej i zamówienie w serwisie. "
+                                  "Nie ponawiaj przy braku potwierdzenia lub oczekiwaniu na bank. "
+                                  "Dopiero po potwierdzonej odmowie poproś właściciela o nową zgodę "
+                                  "`[[zgoda-platnosc: <kwota> | <domena>]]`.",
                                   f"„{etykieta[:60]}”", {"kategoria": "platnosc"})
         self._platnosc = (strona, tytul)
         return None
