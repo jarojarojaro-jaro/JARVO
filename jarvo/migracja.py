@@ -229,7 +229,8 @@ def sekretny(rel: str) -> bool:
     """Plik z kluczami albo logowaniem (bez nich robimy próbę, f3 p.7): auth.json, .env i skarbce kluczy Hermesa
     (SEKRETNE), poświadczenia gita, npm i pip, katalogi .ssh i .gnupg, logowanie gh i dockera."""
     p = PurePosixPath(rel)
-    if p.name in SEKRETNE or p.name in SEKRETNE_INNE or any(c in SEKRETNE_KATALOGI for c in p.parts):
+    if (p.name in SEKRETNE or p.name in SEKRETNE_INNE or p.name.endswith((".env", ".token"))
+            or any(c in SEKRETNE_KATALOGI for c in p.parts)):
         return True
     return any(rel == s or rel.endswith("/" + s) for s in SEKRETNE_SCIEZKI)
 
@@ -1032,22 +1033,24 @@ def rozpakuj(kopia: Path, cel: Path, *, mapa: Mapa | None, bez_sekretow: bool = 
     wynik: dict[str, Any] = {"pliki": 0, "bajty": 0, "katalogi": 0, "dowiazania": 0, "pominiete_sekrety": 0,
                              "problemy": [], "pominiete_dowiazania": []}
     cel.mkdir(parents=True, exist_ok=True)
+    def pomin(rel: str) -> bool:
+        if rel in pomijaj:
+            return True
+        if bez_sekretow and sekretny(rel):
+            wynik["pominiete_sekrety"] += 1
+            return True
+        return False
+
+    for baza in tuple(pomijaj):
+        if baza.endswith(".db"):
+            pomijaj.update(baza + s for s in SIDECARY)
     with tarfile.open(kopia, "r:", encoding="utf-8", errors="surrogateescape") as t:
-        czlonkowie = [m for m in t.getmembers() if m.name.startswith("dane/")]
-        for m in czlonkowie:
-            if m.isreg() and m.name.endswith(".db"):
-                for s in ("", *SIDECARY):
-                    p = _w_srodku(cel, m.name[5:] + s)
-                    if p.is_file() or p.is_symlink():
-                        _usun(p)
+        czlonkowie = [m for m in t.getmembers() if m.name.startswith("dane/") and not pomin(m.name[5:])]
+        # Najpierw baza, potem WAL z tej samej kopii, niezależnie od kolejności plików w archiwum.
+        czlonkowie.sort(key=lambda m: m.name.endswith(BOCZNE_BAZ))
         linki, twarde = [], []
         for m in czlonkowie:
             rel = m.name[5:]
-            if rel in pomijaj:
-                continue
-            if bez_sekretow and sekretny(rel):
-                wynik["pominiete_sekrety"] += 1
-                continue
             if m.isdir():
                 os.makedirs(_dlugi(_w_srodku(cel, rel)), exist_ok=True)
                 wynik["katalogi"] += 1
@@ -1058,9 +1061,16 @@ def rozpakuj(kopia: Path, cel: Path, *, mapa: Mapa | None, bez_sekretow: bool = 
             elif m.isreg():
                 zrodlo = t.extractfile(m)
                 _zapisz_z_tar(zrodlo, _w_srodku(cel, rel), m)
+                if rel.endswith(".db"):
+                    for s in SIDECARY:
+                        p = _w_srodku(cel, rel + s)
+                        if rel + s not in pomijaj and (p.is_file() or p.is_symlink()):
+                            _usun(p)
                 wynik["pliki"] += 1
                 wynik["bajty"] += m.size
     for rel, cel_rel in twarde:
+        if pomin(cel_rel):
+            continue
         z, do = _w_srodku(cel, cel_rel), _w_srodku(cel, rel)
         if z.is_file():
             do.parent.mkdir(parents=True, exist_ok=True)
@@ -2602,7 +2612,7 @@ class Migracja:
             shutil.rmtree(katalog, ignore_errors=True)
         try:
             rozpakuj(self.plik_kopii, katalog, mapa=None, bez_sekretow=True, junction=WINDOWS, pomijaj=NATYWNE_ZOSTAJA)
-            sekrety = [p for p in _pliki(katalog) if p.name in SEKRETNE]
+            sekrety = [p for p in _pliki(katalog) if sekretny(p.relative_to(katalog).as_posix())]
             if sekrety:
                 raise BladMigracji("próba: w katalogu próby są pliki z sekretami (błąd filtra), przerywam")
             przed = liczby_danych(katalog)

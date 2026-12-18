@@ -654,6 +654,31 @@ def test_projekty_duplikaty_po_mapie(tmp_path):
     assert _wartosc(db, "SELECT root FROM discovered_repos") == [("/opt/database/obce",)]
 
 
+def test_odtwarzanie_pomija_baze_z_wal_i_zachowuje_stara_przy_bledzie(tmp_path, monkeypatch):
+    cel = tmp_path / "cel"
+    cel.mkdir()
+    kopia = tmp_path / "dane.tar"
+    with tarfile.open(kopia, "w") as tar:
+        for nazwa in ("projekt.db-wal", "projekt.db"):
+            (cel / nazwa).write_bytes(b"stare")
+            wpis = tarfile.TarInfo("dane/" + nazwa)
+            wpis.size = 4
+            tar.addfile(wpis, io.BytesIO(b"nowe"))
+    mig.rozpakuj(kopia, cel, mapa=None, pomijaj=["projekt.db"])
+    assert (cel / "projekt.db").read_bytes() == (cel / "projekt.db-wal").read_bytes() == b"stare"
+
+    def brak_miejsca(*args):
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr(mig.shutil, "copyfileobj", brak_miejsca)
+        with pytest.raises(OSError):
+            mig.rozpakuj(kopia, cel, mapa=None)
+    assert (cel / "projekt.db").read_bytes() == (cel / "projekt.db-wal").read_bytes() == b"stare"
+    mig.rozpakuj(kopia, cel, mapa=None)
+    assert (cel / "projekt.db").read_bytes() == (cel / "projekt.db-wal").read_bytes() == b"nowe"
+
+
 def test_rozmowy_tylko_w_wal_przechodza_razem_z_wal(tmp_path):
     """Kopia bez -wal zgubiłaby ostatnie rozmowy (f2): spis ma oba pliki, a po rozpakowaniu wpis jest w bazie."""
     d = tmp_path / "stare"

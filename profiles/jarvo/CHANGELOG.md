@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Migracja zachowuje pominiętą bazę wraz z dziennikiem SQLite i nie usuwa starej bazy przed zapisaniem nowej.
+
 - Narzędzia do optymalizacji SVG i sprawdzania linków używają poprawionych wersji css-what i glob.
 
 - Filmy z marką Jarvo używają logo z jarvo.pl, a narzędzia generowania obrazu i filmu odrzucają prośby o wymyślenie znaku Jarva.
