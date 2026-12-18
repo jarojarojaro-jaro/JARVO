@@ -308,6 +308,8 @@ class Silnik:
             self.rozmowcy.synchronizuj()
         except Exception as exc:                    # zła konfiguracja nie zatrzymuje silnika; pętla spróbuje znowu
             self.log(f"jarvo-hq: rozmówcy: {type(exc).__name__}")
+        if getattr(m, "odzyskaj_zgody", None):
+            m.odzyskaj_zgody(self)
         await self.rejestr.uruchom()
         petla_rozmowcow = asyncio.get_running_loop().create_task(self._petla_rozmowcow())
         if self.z_obserwatorem:

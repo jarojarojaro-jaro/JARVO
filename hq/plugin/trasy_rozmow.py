@@ -108,6 +108,60 @@ def zgoda_karty():
 
 # ----------------------------------------------------------------------------------------------- modele treści
 
+def _tekst_zgody(zgoda: dict) -> str:
+    return f"Zgoda na płatność kliknięta w panelu: {zgoda['kwota']}, {zgoda['odbiorca']}."
+
+
+def _slad_klikniecia(zrodlo: str, adresat: str, kwota: str, odbiorca: str) -> str:
+    dane = json.dumps([zrodlo, adresat, kwota, odbiorca]).encode()
+    return "klik_platnosci:" + hashlib.sha256(dane).hexdigest()
+
+
+def odzyskaj_zgody(sil) -> None:
+    """Po awarii pomiędzy zapisem zgody i transakcją wiadomości odzyskaj tylko brakującą wiadomość."""
+    db = sil.db
+    try:
+        zgody = zgoda_karty().zgody_do_przekazania(sil.home)
+    except (OSError, ValueError) as exc:
+        sil.log(f"jarvo-hq: nie można odczytać zgód płatności: {type(exc).__name__}")
+        return
+    for z in zgody:
+        wid, _, poz = z["zrodlo"].partition(":")
+        w = db.watek(wid)
+        if not poz or not w or w.get("usuniety_at") or w.get("archiwum"):
+            continue
+        slad = _slad_klikniecia(z["zrodlo"], z["adresat"], z["kwota"], z["odbiorca"])
+        if not db.meta(slad) or db.wpis_po_kluczu(wid, z["id"]):
+            continue
+        agent = w.get("koordynator") or "jarvo"
+        if w.get("rozmowca"):
+            r = db.rozmowca(w["rozmowca"])
+            if not r or r.get("usuniety_at"):
+                continue
+            agent = r["cel"] if r["zaplecze"] == "hermes" else r["klucz"]
+        if agent != z["adresat"] or z["wazna_do"] <= time.time():
+            continue
+        tekst = _tekst_zgody(z)
+        nowe = []
+        with db.zapis_wysylki():
+            pozniejsze = db.wpisy(wid, po_at=z["utworzona"], limit=1)
+            wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=tekst, tresc=tekst, adresaci=[agent],
+                                  klucz=z["id"], at=z["utworzona"])
+            if wpis.get("powtorzony"):
+                continue
+            db.usun_meta(slad)
+            if w.get("zaplecze") != "omp":
+                db.zapewnij_czlonka(wid, agent)
+            q = sil.rejestr.zlec(watek_id=wid, wpis_id=wpis["id"], agent=agent, prosba=tekst,
+                                  lancuch_id=wpis["id"], czat=bool(w.get("czat")), po_zapisie=nowe)
+            # Późniejsze zdarzenie mogło zmienić decyzję. Odtwórz wpis, ale nie uruchamiaj go w ciemno.
+            if pozniejsze:
+                db.zmien_przebieg(q["id"], powod="wstrzymane")
+            else:
+                db.aktywnosc(wid, at=wpis["utworzony_at"], podglad=f"Ty: {tekst}")
+        sil.log(f"jarvo-hq: odzyskano przekazanie zgody {q['id']}, wstrzymane={bool(pozniejsze)}")
+
+
 class _Model(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -1026,6 +1080,9 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         body = await czytaj_cialo(request, ZgodaPlatnosciBody)
         zk = zgoda_karty()
         chce = {"kwota": " ".join(body.kwota.split()), "odbiorca": body.odbiorca.strip().lower()}
+        odbiorca_pracy = adresat_rozmowcy(sil, w) or w.get("koordynator") or "jarvo"
+        zrodlo = f"{wid}:{body.pozycja}"
+        slad = _slad_klikniecia(zrodlo, odbiorca_pracy, **chce)
 
         def zapisz() -> dict | None:
             os_ = m.scalanie.os_watku(sil.db, sil.czytnik, wid, limit=m.scalanie.LIMIT_MAKS, budzenia=m.budzenia,
@@ -1036,12 +1093,15 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             if poz is None or zk.prosba_platnosci(poz.get("tekst")) != chce:
                 return None
             try:
-                return zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=f"{wid}:{body.pozycja}",
-                                                  prosba_at=poz.get("ts") or 0)
+                # Sam plik zgód nie może po odtworzeniu kopii utworzyć polecenia w obcej bazie.
+                sil.db.ustaw_meta(slad, "1")
+                return zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=zrodlo,
+                                                  prosba_at=poz.get("ts") or 0, adresat=odbiorca_pracy)
             except zk.NieaktualnaProsba as e:
+                sil.db.usun_meta(slad)
                 raise BladTrasy(409, "stara_prosba", "Prośba wygasła. Poproś agenta o aktualną kwotę i sklep.",
                                 "Request expired. Ask the agent to confirm the current amount and merchant.") from e
-            except (OSError, ValueError) as e:
+            except (OSError, ValueError, sqlite3.Error) as e:
                 raise BladTrasy(409, "zapis_zgody", "Nie można potwierdzić zapisu zgody. Nie ponawiaj płatności.",
                                 "Cannot confirm approval storage. Do not retry the payment.") from e
 
@@ -1058,10 +1118,13 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             if not zgoda.get("zlecenie") or zgoda["uzyta_at"] is not None or zgoda["wazna_do"] <= time.time():
                 raise BladTrasy(409, "zgoda_nieaktywna", "Zgoda użyta lub wygasła. Sprawdź wynik zakupu.",
                                 "Approval used or expired. Check the purchase status.")
-            msg = WyslijBody(klucz=zgoda["id"], tekst=f"Zgoda na płatność kliknięta w panelu: "
-                             f"{zgoda['kwota']}, {zgoda['odbiorca']}.")
-            adresat = adresat_rozmowcy(sil, w)
-            prz = przygotuj_wysylke(msg, w.get("koordynator") or "jarvo", adresat, czat=bool(w.get("czat")))
+            msg = WyslijBody(klucz=zgoda["id"], tekst=_tekst_zgody(zgoda))
+            aktualny = sil.db.watek(wid)
+            adresat = adresat_rozmowcy(sil, aktualny) or aktualny.get("koordynator") or "jarvo"
+            if adresat != zgoda.get("adresat", odbiorca_pracy):
+                raise BladTrasy(409, "inny_adresat", "Zmienił się adresat zadania.", "The recipient has changed.")
+            prz = przygotuj_wysylke(msg, aktualny.get("koordynator") or "jarvo", adresat)
+            prz["czat"] = bool(aktualny.get("czat") and not aktualny.get("rozmowca"))
             if wynik is None:
                 return await _wyslij_na_silniku(sil, wid, msg, prz)
             # Awaria po INSERT wpisu i przed INSERT przebiegu. Odtwarzamy tylko brakujące zlecenie.
@@ -1076,6 +1139,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         if not wynik["przebiegi"]:
             raise BladTrasy(409, "brak_pracy", "Zgoda zapisana, ale nie ma zadania. Sprawdź rozmowę przed zakupem.",
                             "Approval saved but no run was created. Check the conversation before purchasing.")
+        sil.db.usun_meta(slad)
         return {"zgoda": {k: zgoda.get(k) for k in ("id", "kwota", "odbiorca", "wazna_do", "uzyta_at")},
                 "wpis": wynik["wpis"]["id"], "przebiegi": [p["id"] for p in wynik["przebiegi"]]}
 

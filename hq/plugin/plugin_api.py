@@ -2618,6 +2618,7 @@ for _nazwa in ("agenci", "rozmowy", "czytnik", "kontekst", "wzmianki", "budzenia
                "komendy", "klucze_omp", "lokalne", "reaktor_lokalny"):
     setattr(roz, _nazwa, _load(f"jarvo_hq_{_nazwa}", f"{_nazwa}.py"))
 trasy_rozmow = _load("jarvo_hq_trasy_rozmow", "trasy_rozmow.py")
+roz.odzyskaj_zgody = trasy_rozmow.odzyskaj_zgody
 trasy_aplikacji = _load("jarvo_hq_trasy_aplikacji", "trasy_aplikacji.py")
 # kanał Aktualizacje (raporty.py): archiwum raportów rutyn z cron/output profili, zbiera je pętla silnika
 RAPORTY = roz.raporty.Archiwum(HOME, core.JARVO_DIR / "state" / "raporty.db", utajnij=ochrona.utajnij)

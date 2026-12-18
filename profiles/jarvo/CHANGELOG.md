@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po restarcie panel odzyskuje brakującą wiadomość z zatwierdzoną płatnością, a po nowszym wpisie pozostawia ją wstrzymaną.
+
 - Komputer sprawdza adres płatności i nie zatwierdza przyciskiem nieczytelnej ceny w ramach zgody z panelu.
 
 - Dopisek zostaje w rozmowie przed wysłaniem do agenta, a utrata potwierdzenia nie powoduje drugiej wysyłki w ciemno.

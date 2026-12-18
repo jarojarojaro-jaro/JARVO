@@ -189,7 +189,7 @@ class NieaktualnaProsba(ValueError):
 
 
 def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodlo: str,
-                           teraz: float | None = None, prosba_at: float | None = None) -> dict:
+                           teraz: float | None = None, prosba_at: float | None = None, adresat: str = "") -> dict:
     """Zgoda właściciela na jedną płatność (woła tylko trasa panelu po jego kliknięciu; `zrodlo`: rozmowa i wiadomość
     z prośbą). ValueError, gdy odbiorca nie jest domeną."""
     odbiorca = str(odbiorca or "").strip().lower().removeprefix("www.")
@@ -211,11 +211,20 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
         zgoda = {"id": "zp_" + secrets.token_hex(8), "kwota": kwota, "odbiorca": odbiorca,
                  "zrodlo": zrodlo, "utworzona": teraz, "zlecenie": True,
                  "wazna_do": round(teraz + WAZNOSC_PLATNOSCI_S, 3), "uzyta_at": None, "uzyta_przez": ""}
+        if adresat:
+            zgoda["adresat"] = adresat
         if not _poprawna_zgoda(zgoda):
             raise ValueError("Niepoprawne dane zgody na płatność")
         zgody.append(zgoda)
         _zapisz_platnosci(dane, zgody)
         return zgoda
+
+
+def zgody_do_przekazania(dane: str | Path) -> list[dict]:
+    """Tylko kliknięcia panelu ze wskazanym odbiorcą zadania, nigdy historyczne zgody bez adresata."""
+    teraz = time.time()
+    return [z for z in _zgody_platnosci(dane) if z.get("zlecenie") and z.get("adresat")
+            and z["uzyta_at"] is None and z["utworzona"] <= teraz < z["wazna_do"]]
 
 
 def zgoda_ze_zrodla(dane: str | Path, zrodlo: str) -> dict | None:
