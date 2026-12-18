@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Wyszukiwanie szybciej rozpoznaje aliasy i uwzględnia zmiany notatek po aktualizacji indeksu przez inny proces.
+
 - Gdy telefon przerwie przeciąganie w edytorze filmu, następny dotyk nie przestawia poprzedniego elementu.
 
 - Po przerwie w przekazywaniu zgody późniejszy wpis w rozmowie wstrzymuje zakup także po korekcie zegara.

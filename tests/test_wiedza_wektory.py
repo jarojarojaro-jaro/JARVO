@@ -147,6 +147,25 @@ def test_aliasy_rozszerzaja_pytanie_takze_w_odmianie(sk):
         ix.zamknij()
 
 
+def test_alias_po_aktualizacji_z_innego_polaczenia(sk):
+    czytelnik = w.Indeks(sk)
+    pisarz = w.Indeks(sk)
+    try:
+        czytelnik.odswiez()
+        pytanie = "co lubi szefowa?"
+        assert czytelnik.rozszerz(pytanie) == pytanie + " Ola Wrona"
+        notatka(sk, "user/ola wrona", "Ola Wrona", "Ola Wrona prowadzi pracownię.", typ="podmiot",
+                aliasy="OW, szef pracowni")
+        pisarz.odswiez()
+        assert czytelnik.rozszerz(pytanie) == pytanie
+        assert czytelnik.rozszerz("OW") == "OW Ola Wrona"
+        assert czytelnik.rozszerz("szefa pracowni") == "szefa pracowni Ola Wrona"
+        assert czytelnik.rozszerz("szefa kuchni") == "szefa kuchni"
+    finally:
+        pisarz.zamknij()
+        czytelnik.zamknij()
+
+
 def test_alias_ogolny_nie_rozszerza_pytania(sk):
     """9.12: osiem notatek o właścicielu miało alias „JARO”, więc każde pytanie ze słowem JARO dostawało pięć ich
     tytułów, a te notatki zajmowały pierwszą piątkę przypomnień niezależnie od pytania. Alias wpisany w więcej niż

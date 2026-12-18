@@ -1353,7 +1353,9 @@ class Indeks:
         wersja = self.db.execute("SELECT wartosc FROM meta WHERE klucz = 'wersja'").fetchone()
         self._przebuduj = wersja is None or wersja[0] != WERSJA_INDEKSU      # indeks sprzed aliasów: raz od nowa
         self.silnik = "slowa"                   # silnik ostatniego szukaj(): hybryda | wektory | slowa (dziennik przypomnień)
-        self._rozszerzone: dict[tuple, str] = {}    # (pytanie, zakres) → wynik rozszerz(); czyści go odswiez()
+        self._rozszerzone: dict[tuple, str] = {}
+        self._wersja_aliasow = None
+        self._aliasy: list[tuple[str, list[str], str, str]] = []
         self._klucze: tuple[str, dict[str, str]] = ("", {})   # (podpis pliku kluczy, ścieżka → tekst kluczy)
 
     def zamknij(self) -> None:
@@ -1469,7 +1471,9 @@ class Indeks:
             if nowe or zmienione or usuniete or pelny or not 0 <= teraz - self._odswiezono() < INDEKS_SWIEZY_S / 2:
                 self.db.execute("INSERT OR REPLACE INTO meta VALUES ('odswiezono', ?)", (f"{teraz:.3f}",))
         self._przebuduj = False
-        self._rozszerzone.clear()                        # aliasy mogły się zmienić
+        self._rozszerzone.clear()
+        if pelny or nowe or zmienione or usuniete:
+            self._wersja_aliasow = None
         return {"pliki": len(pliki), "nowe": nowe, "zmienione": zmienione, "usuniete": len(usuniete)}
 
     def odswiez_przed_tura(self) -> dict | None:
@@ -1598,6 +1602,17 @@ class Indeks:
         zajmowały pierwszą piątkę przypomnień (trafność 19 z 30 zamiast 29 z 30). Alias w tabeli jest już znormalizowany
         (aliasy_notatki), więc najpierw tani test frazy, a tytuł normalizowany tylko dla trafionych. Wynik zapamiętany
         w obiekcie dla (pytanie, zakres): przypomnienie woła rozszerz dwa razy (wektory i słowa), odswiez() go czyści."""
+        # Inny proces może odświeżyć indeks, a odswiez_przed_tura pominie własny przegląd.
+        wersja = self.db.execute("PRAGMA data_version").fetchone()[0]
+        if self._wersja_aliasow != wersja:
+            wiersze = self.db.execute("SELECT alias, tytul, sciezka FROM aliasy ORDER BY sciezka, alias").fetchall()
+            ile: dict[str, int] = {}
+            for alias, _, _ in wiersze:  # aliasy_notatki usuwa powtórzenia w obrębie jednej notatki
+                ile[alias] = ile.get(alias, 0) + 1
+            self._aliasy = [(alias[:4].partition(" ")[0], alias.split(), tytul, sciezka)
+                            for alias, tytul, sciezka in wiersze if ile[alias] <= MAX_NOTATEK_ALIASU]
+            self._wersja_aliasow = wersja
+            self._rozszerzone.clear()
         klucz = (q, tuple(zakres))
         if klucz in self._rozszerzone:
             return self._rozszerzone[klucz]
@@ -1605,12 +1620,10 @@ class Indeks:
         dopiski: list[str] = []
         if slowa:
             w_pytaniu = " ".join(slowa)
-            wiersze = self.db.execute("SELECT alias, tytul, sciezka FROM aliasy ORDER BY sciezka, alias").fetchall()
-            ile: dict[str, set] = {}
-            for alias, _tytul, sciezka in wiersze:
-                ile.setdefault(alias, set()).add(sciezka)
-            for alias, tytul, sciezka in wiersze:
-                if (len(ile[alias]) > MAX_NOTATEK_ALIASU or not _ma_fraze(slowa, alias.split()) or tytul in dopiski
+            # _ma_fraze wymaga co najmniej czterech zgodnych liter albo całego krótszego słowa.
+            poczatki = {slowo[:4] for slowo in slowa}
+            for poczatek, fraza, tytul, sciezka in self._aliasy:
+                if (poczatek not in poczatki or not _ma_fraze(slowa, fraza) or tytul in dopiski
                         or " ".join(_slowa_lista(tytul)) in w_pytaniu or not w_zakresie(sciezka, zakres)):
                     continue
                 dopiski.append(tytul)
