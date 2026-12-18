@@ -79,6 +79,8 @@ START = r"""
       else proba.skok += x.value; // także hadRecentInput: właśnie takie przeskoki nas interesują
     }
   }).observe({type:typ});
+  window.kluczeOsi = e => [...e.closest('.j-os').querySelectorAll(':scope > [data-wpis], :scope > [data-pozycja]')]
+    .map(w => w.hasAttribute('data-wpis') ? 'w:' + w.dataset.wpis : 'p:' + w.dataset.pozycja);
   window.przygotuj = e => {
     e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
     const przed = wyglad(e);
@@ -286,15 +288,14 @@ def _sprawdz_eksport(pg, ekran):
 def nacisnij(pg, cdp, ramka, el, tel):
     pg.keyboard.press('Shift')  # modalność klawiatury dla :focus-visible
     pierwszy, fokus = el.evaluate("""e => [e.matches('.j-wczesniej')
-        ? e.closest('.j-os')?.querySelector('[data-wpis]')?.dataset.wpis : null, przygotuj(e)]""")
+        ? kluczeOsi(e)[0] : null, przygotuj(e)]""")
     # Po opuszczeniu wyszukiwarki zmienia się wysokość arkusza. Mierz dopiero docelową pozycję.
     el.wait_for_element_state('stable')
     pkt = el.evaluate('e => punktKlikniecia(e)')
     pkt['fokus'] = fokus
     if pierwszy and pkt.get('stan') == 'poza widokiem':
         # Przewinięcie może uruchomić doładowanie przed kliknięciem. Nowa wiadomość na końcu nie wystarcza.
-        ile = el.evaluate("""(e, id) => [...e.closest('.j-os').querySelectorAll('[data-wpis]')]
-            .findIndex(w => w.dataset.wpis === id)""", pierwszy)
+        ile = el.evaluate('(e, id) => kluczeOsi(e).indexOf(id)', pierwszy)
         if ile > 0:
             return {'stan': 'doładowano przy przewijaniu', 'starsze': ile, 'fokus': fokus}
     if not pkt['dostepna']:
