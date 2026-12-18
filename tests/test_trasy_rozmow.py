@@ -292,6 +292,29 @@ def test_dopisz_z_kluczem_innej_wiadomosci_to_409(swiat):
     assert not [z for z in swiat.brama.dziennik if z["sciezka"].endswith("/steer")]
 
 
+def test_rozne_dopiski_z_jednym_kluczem_nie_dostaja_tego_samego_potwierdzenia(swiat):
+    out = swiat.nowy("@teste2ea [wolno:4] w toku")
+    pid = out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "pracuje")
+    url = f"{P}/przebiegi/{pid}/dopisz"
+    dane = [{"tekst": t, "klucz": "ten-sam-dopisek"} for t in ("pierwszy", "drugi")]
+
+    async def go():
+        async with _klient(swiat) as k:
+            return await asyncio.gather(*(k.post(url, json=d) for d in dane))
+
+    odpowiedzi = asyncio.run(go())
+    assert sorted(r.status_code for r in odpowiedzi) == [200, 409]
+    for d, r in zip(dane, odpowiedzi):
+        ponownie = swiat.k.post(url, json=d)
+        assert ponownie.status_code == r.status_code
+        if r.status_code == 409:
+            assert ponownie.json()["blad"]["kod"] == "klucz_zajety"
+        else:
+            assert ponownie.json()["przebieg"]["id"] == r.json()["przebieg"]["id"]
+    assert len([z for z in swiat.brama.dziennik if z["sciezka"].endswith("/steer")]) == 1
+
+
 def test_dopisz_i_wiadomosc_z_tym_samym_kluczem_rownolegle(swiat):
     """Ten sam klucz w wiadomości i w dopisz naraz: każda trasa dostaje odpowiedź swojego kształtu (bez 500)."""
     out = swiat.nowy("@teste2ea [wolno:4] w toku")

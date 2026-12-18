@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Różne dopiski wysłane równocześnie z tym samym identyfikatorem nie dostają potwierdzenia cudzej treści.
+
 - Przy ponowieniu wysyłki panel zgłasza konflikt, jeśli ten sam identyfikator dotyczy innej treści, plików, adresatów, trybu lub wyboru modelu przy zakładaniu rozmowy.
 
 - Raport rutyny trafia do Aktualizacji i rozmowy także wtedy, gdy przy pierwszym odczycie plik był jeszcze pusty lub chwilowo niedostępny.

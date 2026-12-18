@@ -383,7 +383,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
     core, ochrona, przebiegi = m.hq_core, m.ochrona, m.przebiegi
     inbox = Path(inbox)
     tempo: dict[str, deque] = {}
-    w_drodze: dict[tuple, asyncio.Future] = {}        # (rodzaj, wątek, klucz) w trakcie zapisu; tylko na pętli silnika
+    w_drodze: dict[tuple, tuple[asyncio.Future, tuple | None]] = {}  # tylko na pętli silnika
     sciezki: list[str] = []
 
     def trasa(metoda: str, sciezka: str, **kw):
@@ -419,16 +419,20 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             raise BladTrasy(403, "csrf", "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.",
                             "Read refused: the request did not come from the Jarvo dashboard.")
 
-    async def jednorazowo(klucz: tuple | None, fn: Callable[[], Any]):
+    async def jednorazowo(klucz: tuple | None, fn: Callable[[], Any], *, dopisek: tuple | None = None):
         """Na pętli silnika: drugie żądanie z tym samym (wątek, klucz), gdy pierwsze jest w drodze, czeka na jego
         wynik zamiast robić to samo drugi raz (steer, wysyłka). Bez klucza = zwykłe wywołanie."""
         if klucz is None:
             return await fn()
         jest = w_drodze.get(klucz)
         if jest is not None:
-            return await asyncio.shield(jest)
+            oczekujacy, cel = jest
+            if cel != dopisek:
+                raise BladTrasy(409, "klucz_zajety", "Ten klucz należy już do innego dopisku.",
+                                "This key already belongs to another follow-up.")
+            return await asyncio.shield(oczekujacy)
         f = asyncio.get_running_loop().create_future()
-        w_drodze[klucz] = f
+        w_drodze[klucz] = f, dopisek
         try:
             wynik = await fn()
         except Exception as e:
@@ -1540,7 +1544,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             if body.klucz:                                # powtórzone żądanie (po zerwanym połączeniu): bez steera
                 jest = db.wpis_po_kluczu(wid, body.klucz)
                 if jest is not None:
-                    if (jest.get("dane") or {}).get("dopisane_do") != pid:
+                    if (jest.get("dane") or {}).get("dopisane_do") != pid or jest["tekst"] != body.tekst:
                         raise BladTrasy(409, "klucz_zajety", "Ten klucz należy już do innej wiadomości.",
                                         "This key already belongs to another message.")
                     return next((q for q in db.przebiegi_watku(wid) if q.get("wpis_id") == jest["id"]), None) or p
@@ -1586,7 +1590,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             p = _biezacy(sil)
             sprawdz_watek(sil.db.watek(p["watek_id"]), kosz=False)
             klucz = ("dopisz", p["watek_id"], body.klucz) if body.klucz else None
-            return await jednorazowo(klucz, lambda: _dopisz_albo_kolejka(sil))
+            return await jednorazowo(klucz, lambda: _dopisz_albo_kolejka(sil), dopisek=(pid, body.tekst))
 
         return await akcja(pid, _r)
 
