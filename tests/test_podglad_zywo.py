@@ -26,6 +26,9 @@ import pytest
 
 from conftest import REPO
 
+# Niedomknięte procesy zgłasza destruktor, czasem dopiero podczas kolejnego testu WebSocket.
+pytestmark = pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
+
 
 def zaladuj(nazwa: str, plik: str):
     spec = importlib.util.spec_from_file_location(nazwa, REPO / "hq" / "plugin" / plik)
@@ -491,6 +494,15 @@ def test_iphone_w_podgladzie_zrzutami(tmp_path, monkeypatch):
     (tmp_path / "body.py").write_text(BODY_ATRAPA)
     monkeypatch.setenv("ATRAPA_RODZAJ", "ios")
     t = pz.Telefony(tools=tmp_path, python=sys.executable, dom=str(tmp_path), stan_phoneuse=tmp_path)
+    procesy = []
+    start = asyncio.create_subprocess_exec
+
+    async def zapamietaj(*args, **kwargs):
+        proc = await start(*args, **kwargs)
+        procesy.append(proc)
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", zapamietaj)
     p = pz.Podglad(telefony=t, narzedzia=lambda: (_ for _ in ()).throw(AssertionError("scrcpy dla iPhone")),
                    czujnik_ekranu=False, wygaszenie=60)
 
@@ -505,6 +517,8 @@ def test_iphone_w_podgladzie_zrzutami(tmp_path, monkeypatch):
         # asyncio.run anuluje wszystkie niedokończone zadania. Nie przerywaj drugi raz sprzątania rur.
         with pytest.raises(asyncio.CancelledError):
             await zadanie
+        assert procesy and all(proc.returncode is not None and proc.stdout.at_eof() and proc.stderr.at_eof()
+                               for proc in procesy)
         return wiad
     wiad = asyncio.run(proba())
     assert json.loads(wiad[0])["typ"] == "stan" and json.loads(wiad[1])["typ"] == "klatka"
