@@ -532,6 +532,9 @@ def obchod(browser, root, out, wynik, tel):
                 zamyka = any(x in k['klasa'] for x in ('j-poz-pomin', 'j-zwin', 'j-menu-btn', 'j-mozg-x', 'j-got-b'))
                 # Wyciszenie i wyodrębnienie zmieniają opis klipu i linii głośności. Sprawdź je przed tymi akcjami.
                 tor = k['klasa'] in ('thq-ed-item', 'thq-ed-vol') and 'dB' in k['nazwa']
+                # Kliknięcie nagłówka zwija grupę i usuwa jej modele z drzewa.
+                if stan == 'model':
+                    return (k['klasa'] == 'j-wm-g', -i)
                 return (not tor, tor and k['klasa'] == 'thq-ed-vol',
                         k['nazwa'] in ('Zamknij edytor', 'Close the editor'), zamyka or k['eksport'],
                         k['klasa'] in ('j-inne', 'j-r-zwin') or 'j-podp-x' in k['klasa'],
