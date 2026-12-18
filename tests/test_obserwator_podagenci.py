@@ -4,8 +4,13 @@ podagentów bez budzenia modelu, więc Jarvo nie wrócił z raportem, a właści
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import sqlite3
+
 from types import SimpleNamespace
+
+import pytest
 
 from conftest import load_script
 
@@ -23,6 +28,9 @@ class Db:
     def przebiegi_watku(self, wid):
         return [p for p in self.przebiegi if p["watek_id"] == wid]
 
+    def zapis_wysylki(self):
+        return contextlib.nullcontext()
+
     def dodaj_wpis(self, wid, **pola):
         w = {"id": f"e{len(self.wpisy)}", "watek_id": wid, **pola}
         self.wpisy.append(w)
@@ -34,8 +42,11 @@ class Rejestr:
         self.zlecone = []
 
     def zlec(self, **pola):
-        self.zlecone.append(pola)
-        return {"id": f"p{len(self.zlecone)}"}
+        pola.pop("po_zapisie").append(pola)
+        return pola
+
+    def oglos_zlecenia(self, wid, nowe):
+        self.zlecone.extend(nowe)
 
 
 def _manifest(home, did, stany):
@@ -52,6 +63,54 @@ def _obserwator(tmp_path, przebiegi):
     o = obserwator.Obserwator(db=db, czytnik=None, rejestr=rej, hub=hub, agenci=None, home=tmp_path,
                               jarvo_dir=tmp_path / "jarvo")
     return o, db, rej
+
+
+@pytest.mark.parametrize("stan,stop", [("zatrzymane", False), ("anulowane", False), ("przerwane", True)])
+def test_stop_nie_budzi_po_zakonczeniu_delegacji(tmp_path, stan, stop):
+    _manifest(tmp_path, "deleg_123456", ["completed"])
+    o, db, rej = _obserwator(tmp_path, [{"stan": stan, "stop_lokalny": stop, "agent": "jarvo",
+                                        "watek_id": "w1", "id": "p1", "kroki": ["deleg_123456"]}])
+    asyncio.run(o._podagenci(100))
+    assert not db.wpisy and not rej.zlecone
+
+
+def test_awaria_zapisu_budzenia_i_restart_obserwatora(tmp_path, monkeypatch):
+    rz = load_script("hq/plugin/rozmowy.py", "test_budzenie_db")
+    pr = load_script("hq/plugin/przebiegi.py", "test_budzenie_przebiegi")
+    db = rz.Rozmowy(tmp_path / "rozmowy.db")
+    try:
+        db.migruj()
+        wid = db.utworz_watek()["id"]
+        db.dodaj_przebieg(watek_id=wid, agent="jarvo", stan="gotowe", zakonczony_at=90.0,
+                          lancuch_id="l1", kroki=["deleg_123456", "deleg_654321"])
+        for did in ("deleg_123456", "deleg_654321"):
+            _manifest(tmp_path, did, ["completed"])
+        hub = SimpleNamespace(nadaj=lambda *a, **k: None)
+        rej = pr.Rejestr(db, None, hub, czytnik=None, agenci=None, kontekst=None, scalanie=None,
+                         cialo=None, cialo_sha=None, blad_bramy=Exception)
+
+        def nowy():
+            return obserwator.Obserwator(db=db, czytnik=None, rejestr=rej, hub=hub, agenci=None,
+                                         home=tmp_path, jarvo_dir=tmp_path / "jarvo")
+
+        def awaria(**kw):
+            raise sqlite3.OperationalError("disk full")
+
+        o = nowy()
+        with monkeypatch.context() as m:
+            m.setattr(db, "dodaj_przebieg", awaria)
+            with pytest.raises(sqlite3.OperationalError):
+                asyncio.run(o._podagenci(100))
+        assert not db.wpisy(wid)
+        asyncio.run(o._podagenci(200))
+        asyncio.run(nowy()._podagenci(300))
+        wpisy = {w["id"]: w["dane"]["delegacja"] for w in db.wpisy(wid)}
+        prace = db.przebiegi_aktywne()
+        assert len(wpisy) == len(prace) == 2
+        assert {wpisy[p["wpis_id"]] for p in prace} == {"deleg_123456", "deleg_654321"}
+        assert all(wpisy[p["wpis_id"]] in p["payload"]["prosba"] for p in prace)
+    finally:
+        db.zamknij()
 
 
 def test_podagenci_budza_agenta_raz_po_koncu_wszystkich(tmp_path):

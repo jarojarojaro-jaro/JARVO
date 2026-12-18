@@ -348,7 +348,7 @@ class Obserwator:
         self.cykl_ms = 0
         self.bledy = 0
         self._podagenci_at = 0.0
-        self._obudzone: set[str] = set()
+        self._obudzone: set[tuple[str, str]] = set()
         self._budzenia_syg: tuple | None = None
         self._budzenia_ponow_at = 0.0
         self._budzenia_blad_do = 0.0
@@ -474,24 +474,38 @@ class Obserwator:
             return
         self._podagenci_at = teraz
         for p in self.db.przebiegi_z_podagentami(teraz - PODAGENCI_OKNO_S):
+            if p.get("stop_lokalny") or p.get("stan") in ("zatrzymane", "anulowane"):
+                continue
             for did in sorted(set(DELEGACJA.findall(json.dumps(p.get("kroki") or [], ensure_ascii=False)))):
-                if did in self._obudzone:
+                cel = (p["agent"], did)
+                if cel in self._obudzone:
                     continue
                 d = stan_delegacji(self.home / "profiles" / p["agent"] / "cache" / "delegation" / "live" / did)
                 if d is None or not d["koniec"]:
                     continue
-                self._obudzone.add(did)
-                pozniej = [q for q in self.db.przebiegi_watku(p["watek_id"])
-                           if q["agent"] == p["agent"] and q["id"] != p["id"] and float(q.get("utworzony_at") or 0) >= d["mtime"]]
-                if pozniej:                                  # agent pracował już po końcu podagentów: wynik ma
+                if any(q["agent"] == p["agent"] and q["id"] != p["id"]
+                       and float(q.get("utworzony_at") or 0) >= d["mtime"]
+                       and q.get("zrodlo") != "system"
+                       and q.get("stan") not in ("blad", "przerwane", "zgubione")
+                       for q in self.db.przebiegi_watku(p["watek_id"])):
+                    self._obudzone.add(cel)
                     continue
-                w = self.db.dodaj_wpis(p["watek_id"], rodzaj="system",
-                                       tekst=(f"Podagenci przerwani restartem: {d['gotowe']} z {d['razem']} skończonych"
-                                              if d["przerwana"] else f"Podagenci skończyli: {d['gotowe']} z {d['razem']}"),
-                                       dane={"typ": "podagenci", "agent": p["agent"], "delegacja": did})
-                self.hub.nadaj("watek.wpis", {"watek_id": p["watek_id"], "wpis": w}, watek_id=p["watek_id"])
-                self.rejestr.zlec(watek_id=p["watek_id"], wpis_id=w["id"], agent=p["agent"], zrodlo="system",
-                                  prosba=tekst_budzenia_podagentow(d), lancuch_id=p.get("lancuch_id"))
+                wid = p["watek_id"]
+                tekst = (f"Podagenci przerwani restartem: {d['gotowe']} z {d['razem']} skończonych"
+                         if d["przerwana"] else f"Podagenci skończyli: {d['gotowe']} z {d['razem']}")
+                prosba = tekst_budzenia_podagentow(d)
+                nowe = []
+                with self.db.zapis_wysylki():
+                    w = self.db.dodaj_wpis(wid, rodzaj="system", klucz=f"podagenci:{p['agent']}:{did}",
+                                           tekst=tekst, dane={"typ": "podagenci", "agent": p["agent"], "delegacja": did})
+                    if not w.get("powtorzony"):
+                        self.rejestr.zlec(watek_id=wid, wpis_id=w["id"], agent=p["agent"], zrodlo="system",
+                                          prosba=prosba, lancuch_id=p.get("lancuch_id"), po_zapisie=nowe)
+                self._obudzone.add(cel)
+                if w.get("powtorzony"):
+                    continue
+                self.hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)
+                self.rejestr.oglos_zlecenia(wid, nowe)
                 self.log(f"jarvo-hq: podagenci {did} skończyli: budzę {p['agent']} w {p['watek_id']}")
 
     # ------------------------------------------------------------------------------------------- profile

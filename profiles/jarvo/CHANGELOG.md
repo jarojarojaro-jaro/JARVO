@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po pracy w tle każdy wynik budzi agenta osobno, bez ponownego zlecenia po Stop i bez utraty powiadomienia przy błędzie zapisu.
+
 - Migracja zachowuje pominiętą bazę wraz z dziennikiem SQLite i nie usuwa starej bazy przed zapisaniem nowej.
 
 - Narzędzia do optymalizacji SVG i sprawdzania linków używają poprawionych wersji css-what i glob.
