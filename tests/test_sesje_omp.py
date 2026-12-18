@@ -453,6 +453,15 @@ def test_oddaj_poleceniem_dochodzi_gdy_tekst_trafia_do_rozumowania(w, at):
     assert p["stan"] == "gotowe" and p["odpowiedz"] == "Pierwsza sprawa gotowa.\n\nGotowe, zrobione."
 
 
+def test_odbiorca_i_historia_dostaja_tylko_nowy_wynik_po_oddaniu(w, at):
+    (at / "tryb").write_text("oddaj_poleceniem")
+    om.wyslij(w, "dwie sprawy [powtorka]", "k1")
+    tg = Telegram()
+    so.skrzynka(w, tg)
+    assert [t for t, *_ in tg.wyslane][-2:] == ["Kernel\n\nPierwsza sprawa gotowa.", "Kernel\n\nDrugi wynik: 123."]
+    assert om.przebieg(w, "k1")["odpowiedz"] == "Pierwsza sprawa gotowa.\n\nDrugi wynik: 123."
+
+
 def test_blad_tury(w, at):
     (at / "tryb").write_text("blad")
     om.wyslij(w, "x", "k1")

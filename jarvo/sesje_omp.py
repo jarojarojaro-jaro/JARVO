@@ -812,6 +812,7 @@ class Tura:
         self.zatrzymana: float | None = None
         self.blad_modelu = ""                     # errorMessage odpowiedzi modelu (np. 429 limitu konta)
         self.oddane: list[str] = []                # teksty z [[oddaj]]: wysłane w trakcie tury, poza odpowiedzią końcową
+        self.od_dopisku = 0
         self.wysylka: threading.Thread | None = None   # ostatnia wysyłka oddanego tekstu (kolejność, koniec tury czeka)
         self.lustro = False                        # „🖥 prośba” poszła już do Telegrama (przy pierwszym oddanym tekście)
         self.limit_do: float | None = None         # tura padła na limicie konta: wznowienie po tym czasie
@@ -962,8 +963,10 @@ class Tura:
                 # odpowiedź = wszystkie teksty po ostatnim narzędziu: 23.11 Kernel napisał pełne podsumowanie linków,
                 # dostał dopisek i dopisał jedno zdanie o nim; właściciel dostał tylko to zdanie (140 znaków)
                 self.koncowe.append(tekst)
-                self.odpowiedz = "\n\n".join(self.koncowe)
+                oddane = self.oddane[self.od_dopisku:] if self.od_dopisku else self.oddane
+                self.odpowiedz = czytnik.bez_powtorki("\n\n".join(self.koncowe), oddane)
             elif m.get("role") == "user":
+                self.od_dopisku = len(self.oddane)
                 for nazwa, d in self.dopiski.items():
                     if d["stan"] == "wyslany" and d["tekst"].strip() == tekst:
                         self.wlacz(nazwa)

@@ -109,6 +109,27 @@ def test_odpowiedz_na_dopisek_w_trakcie_tury_to_osobna_wiadomosc(tmp_path):
     assert cz.os_sesji(p)["wpisy"] == cz.os_sesji(p)["wpisy"]                # drugi odczyt z pamięci czytnika: to samo
 
 
+@pytest.mark.parametrize("final,oczekiwane", [
+    ("Wynik: 17.", []),
+    ("Wynik: 17.\n\nDrugi: 20.", ["Drugi: 20."]),
+    ("Wynik: 18.", ["Wynik: 18."]),
+    ("Wynik: 17. [[czeka-na-tak]]", ["Wynik: 17."]),
+])
+def test_powtorzenie_raportu_po_oddaniu_nie_gubi_zmian_i_kolejnej_tury(tmp_path, final, oczekiwane):
+    p = tmp_path / "os.jsonl"
+    zapisz(p, [{"type": "session", "version": 3, "id": "s", "timestamp": "t", "cwd": "/tmp"},
+               msg("u", None, "user", [{"type": "text", "text": "wynik?"}]),
+               msg("a", "u", "assistant", [{"type": "toolCall", "id": "c", "name": "bash",
+                                           "arguments": {"command": "jarvo oddaj 'Wynik: 17.'"}}]),
+               msg("b", "a", "assistant", [{"type": "text", "text": final}]),
+               msg("v", "b", "user", [{"type": "text", "text": "powtórz"}]),
+               msg("c", "v", "assistant", [{"type": "text", "text": "Wynik: 17."}])])
+    odpowiedzi = [w for w in cz.os_sesji(p)["wpisy"] if w["typ"] == "asystent"]
+    assert [w["tekst"] for w in odpowiedzi] == ["Wynik: 17.", *oczekiwane, "Wynik: 17."]
+    if "[[czeka-na-tak]]" in final:
+        assert odpowiedzi[1]["czeka_na_tak"]
+
+
 def test_wiadomosc_poleceniem_jarvo_oddaj_jest_na_osi(tmp_path):
     """9.12: tekst do właściciela pisany przed narzędziem lądował w pliku sesji jako blok `thinking` i nie było go
     w rozmowie. Wywołanie `jarvo oddaj <<'EOF'` daje na osi osobną wiadomość z treścią polecenia; zwykłe polecenia

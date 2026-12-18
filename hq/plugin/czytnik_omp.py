@@ -522,6 +522,22 @@ def szczegoly(plik: Path | str, wpis: str, wywolanie: str) -> dict | None:
     return out
 
 
+def bez_powtorki(tekst: str, oddane: list[str]) -> str:
+    """Usuń wyłącznie cały, już wysłany komunikat z początku odpowiedzi. Zmienione liczby i decyzje zostają."""
+    if not oddane or "[[" in tekst or "```" in tekst:
+        return tekst
+    reszta = tekst.strip()
+    for wiadomosc in oddane:
+        wyslane = wiadomosc.strip()
+        if not wyslane:
+            continue
+        if reszta == wyslane:
+            return ""
+        if reszta.startswith(wyslane + "\n\n"):
+            reszta = reszta[len(wyslane):].lstrip("\n")
+    return reszta
+
+
 def os_sesji(plik: Path | str | None, ostatnie: int = 200, obce=()) -> dict:
     # `obce`: lista wpisów z obce.jsonl (omp_sesje.obce_tury); wtedy n = 1000 × nr, wpis obcy 1000 × kotwica + 2 + k
     wynik = {"wpisy": [], "pelny": False, "sesja": None, "blad": None}
@@ -543,11 +559,22 @@ def os_sesji(plik: Path | str | None, ostatnie: int = 200, obce=()) -> dict:
     galaz.reverse()
     wpisy: list[dict] = []
     po_dopisku = False
+    oddane = []
     for nr, w in enumerate(galaz):                # kompresja: narzędzia pod rząd → jeden wpis „kroki”
         kroki = list(w.pop("kroki", []))         # kopia: lista w pamięci czytnika zostaje nietknięta
         if w["typ"] == "uzytkownik":
+            oddane.clear()
             po_dopisku = bool(w.pop("dopisek", False))
-        elif w["typ"] == "asystent" and po_dopisku:
+        elif w["typ"] == "asystent" and w.get("oddane"):
+            oddane.append(w["tekst"])
+            po_dopisku = False
+        elif w["typ"] == "asystent" and not kroki and oddane:
+            if not w.get("czeka_na_tak"):
+                w["tekst"] = bez_powtorki(w["tekst"], oddane)
+            oddane.clear()
+            if not w["tekst"] and not w.get("czeka_na_tak"):
+                continue
+        if w["typ"] == "asystent" and po_dopisku:
             w["oddane"], po_dopisku = True, False     # odpowiedź na dopisek: osobna wiadomość jak [[oddaj]]
         elif w["typ"] == "asystent" and not kroki and nr < len(galaz) - 1:
             # odpowiedź kończąca turę, po której sesja pracuje dalej (kolejna tura bez ciszy, praca po wyniku zadania

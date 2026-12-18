@@ -154,6 +154,8 @@ def tura(id_, prompt):
         e(type="message_update", assistantMessageEvent={"type": "toolcall_delta", "contentIndex": 1, "delta": "SEKRET"})
     e(type="message_end", message={"role": "toolResult", "content": [{"type": "text", "text": "SEKRET"}]})
     odp = "Plan: restart bramy. [[czeka-na-tak]]" if "[plan]" in (prompt or "") else "Gotowe, zrobione."
+    if t == "oddaj_poleceniem" and "[powtorka]" in (prompt or ""):
+        odp = "Pierwsza sprawa gotowa.\n\nDrugi wynik: 123."
     if dopiski:
         odp += f" Dopiski: {len(dopiski)}."
     stan["odpowiedzi"] += 1

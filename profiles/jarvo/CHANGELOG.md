@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Odpowiedź końcowa sesji pomija identyczny raport wysłany już w tej samej turze, zachowując nowy wynik.
+
 - „Nie” pod prośbą o płatność blokuje zgodę z drugiego okna również po restarcie.
 
 - Sam adres wspólnej kasy nie pozwala wpisać danych płatniczych ani użyć zgody na zakup w innym sklepie.
