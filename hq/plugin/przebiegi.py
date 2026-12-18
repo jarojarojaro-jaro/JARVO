@@ -1086,7 +1086,7 @@ class Rejestr:
              rola: str = "rozmowa", zrodlo: str = "wlasciciel", autor: dict | None = None, lancuch_id: str | None = None,
              lancuch_zrodlo: str = "wpis", nadzorowany: bool = False, tekst: str | None = None,
              ponowienie_z: str | None = None, hop: int = 0, czat: bool = False,
-             kursor_budzenia: tuple[str, str, int] | None = None) -> dict:
+             kursor_budzenia: tuple[str, str, int] | None = None, po_zapisie: list[dict] | None = None) -> dict:
         """Nowy przebieg w `kolejka(start)`. `prosba` = treść dla agenta z liniami 📎 (bez bloku kontekstu: ten
         powstaje, gdy przebieg wychodzi z kolejki). `tekst` podany = treść stała, bez bloku (kontynuacja Ponów,
         budzenie kanbana). `czat`: tura zwykłej rozmowy (instrukcja CZAT, bez roli koordynatora)."""
@@ -1102,11 +1102,19 @@ class Rejestr:
                                    agent=agent, rola=rola, zrodlo=zrodlo,
                                    lancuch_id=lancuch_id, lancuch_zrodlo=lancuch_zrodlo, autor=autor, payload=payload,
                                    nadzorowany=nadzorowany, ponowienie_z=ponowienie_z, hop=hop, zaplecze=zaplecze, **pola)
-        self.log(f"jarvo-hq: przebieg {p['id']} {agent} —→kolejka(start)")
-        self._nadaj_stan(p)
+        if po_zapisie is not None:
+            po_zapisie.append(p)
+        else:
+            self.oglos_zlecenia(watek_id, (p,))
+        return p
+
+    def oglos_zlecenia(self, watek_id: str, zlecenia: Iterable[dict]) -> None:
+        """Panel i dyspozytor widzą tylko zatwierdzone zlecenia."""
+        for p in zlecenia:
+            self.log(f"jarvo-hq: przebieg {p['id']} {p['agent']} —→kolejka(start)")
+            self._nadaj_stan(p)
         self._status_watku(watek_id)
         self._budz()
-        return p
 
     async def anuluj(self, pid: str, *, dopisany: bool = False) -> dict:
         """Wiadomość z kolejki (i z `dopisany`, gdy `dopisany`: porządek przed archiwum albo koszem) → `anulowane`."""

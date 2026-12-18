@@ -377,6 +377,31 @@ def _watki(swiat) -> list[str]:
         return [r[0] for r in c.execute("SELECT id FROM watki")]
 
 
+def test_awaria_drugiego_adresata_i_ponowienie_po_restarcie(swiat, monkeypatch):
+    wid = swiat.k.post(f"{P}/rozmowy", json={}).json()["watek"]["id"]
+    tekst = "@teste2ea @teste2eb razem"
+    db = swiat.sil.db
+    dodaj = db.dodaj_przebieg
+
+    def awaria(**pola):
+        if pola["agent"] == "test-e2e-b":
+            raise sqlite3.OperationalError("database or disk is full")
+        return dodaj(**pola)
+
+    with monkeypatch.context() as m:
+        m.setattr(db, "dodaj_przebieg", awaria)
+        r = swiat.wyslij(wid, tekst, klucz="dwa-cele")
+    assert r.status_code == 503 and r.json()["blad"]["kod"] == "zapis_wysylki"
+    assert not db.wpisy(wid) and not db.przebiegi_watku(wid)
+    swiat.restart()
+    for _ in range(2):
+        r = swiat.wyslij(wid, tekst, klucz="dwa-cele")
+        assert r.status_code == 202 and len(r.json()["przebiegi"]) == 2
+    for p in r.json()["przebiegi"]:
+        swiat.do_stanu(p["id"], "gotowe")
+    assert len(swiat.brama.runs("test-e2e-a")) == len(swiat.brama.runs("test-e2e-b")) == 1
+
+
 def test_nowa_rozmowa_ten_sam_klucz_jeden_watek(swiat):
     """`POST /rozmowy` powtórzone po zerwanym połączeniu (i dwa naraz): jeden wątek, jeden wpis, jedna tura agenta.
     Powtórki nie zużywają tempa (ani wątków, ani wysyłek)."""

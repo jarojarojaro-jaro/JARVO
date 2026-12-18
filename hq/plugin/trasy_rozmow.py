@@ -692,6 +692,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 if isinstance(st_tryb, dict) and st_tryb.get("tryb") == "lekki":
                     blokada_floty = True
         obrazy = await asyncio.to_thread(zapisz_obrazy, prz["obrazy"]) if prz["obrazy"] else []
+        dopisane: dict[str, dict] = {}
         try:
             if obrazy:                      # zapis obrazów oddał pętlę: DELETE wątku mógł przyjść w tym czasie
                 sprawdz_watek(db.watek(wid), kosz=False)
@@ -701,7 +702,6 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             n = nazwy()
             przed = {c["agent"] for c in db.czlonkowie(wid, rola="rozmowa")}
             dane: dict[str, Any] = {}
-            dopisane: dict[str, dict] = {}          # adresat → przebieg dopisku do jego trwającej pracy
             if body.tryb_kolejki == "dopisz" and not blokada_floty:
                 for a in adresaci:
                     cel, powod = await rej.do_dopisania(wid, a)
@@ -725,15 +725,38 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 dane["odpowiedz_na"] = body.odpowiedz_na
             if prz.get("czat"):                     # zwykła rozmowa: do modelu, bez roli koordynatora
                 dane["czat"] = True
-            w = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=body.tekst, tresc=tresc, adresaci=adresaci, tryb=tryb,
-                              zalaczniki=prz["zalaczniki"], obrazy=obrazy, dane=dane, klucz=body.klucz)
+            nowe, do_ogloszenia, dolaczyli = [], [], []
+            with db.zapis_wysylki():
+                w = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=body.tekst, tresc=tresc, adresaci=adresaci, tryb=tryb,
+                                  zalaczniki=prz["zalaczniki"], obrazy=obrazy, dane=dane, klucz=body.klucz)
+                if not w.get("powtorzony") and not blokada_floty:
+                    for a in adresaci:
+                        if przed and a not in przed:
+                            dolaczyli.append(db.dodaj_wpis(wid, rodzaj="system", tekst=f"Dołącza: {n.get(a, a)}",
+                                                           dane={"typ": "dolaczyl", "agent": a}))
+                        if watek.get("zaplecze") != "omp":
+                            db.zapewnij_czlonka(wid, a)
+                        if a in dopisane:
+                            nowe.append(db.zmien_przebieg(dopisane[a]["id"], wpis_id=w["id"]))
+                            continue
+                        tekst_a = m.kontekst.prosba_wlasciciela(prosba, inni=[x for x in adresaci if x != a], nazwy=n)
+                        nowe.append(rej.zlec(watek_id=wid, wpis_id=w["id"], agent=a, prosba=tekst_a,
+                                             obrazy=obrazy, lancuch_id=w["id"], po_zapisie=do_ogloszenia,
+                                             nadzorowany=a != koordynator and not watek.get("czat"),
+                                             czat=bool(prz.get("czat"))))
+        except sqlite3.Error as e:
+            if not dopisane:
+                usun_obrazy(obrazy)
+            raise BladTrasy(503, "zapis_wysylki", "Nie potwierdzono zapisu wiadomości. Sprawdź rozmowę.",
+                            "Message storage was not confirmed. Check the conversation.") from e
         except BaseException:
-            usun_obrazy(obrazy)                 # wiadomość nie powstała: jej obrazy nie zostają w inboxie
+            if not dopisane:
+                usun_obrazy(obrazy)
             raise
         if w.get("powtorzony"):              # wyścig dwóch żądań z tym samym kluczem
             usun_obrazy(obrazy)
             return {"wpis": w, "przebiegi": [], "ostrzezenia": []}
-        # dalej bez `await`: nic nie wejdzie między wpis a zlecenia (DELETE wątku czeka na swoją kolej na pętli)
+        # Publikujemy dopiero po zatwierdzeniu całego zapisu.
         if dane.get("dopisane_do"):
             rej.zaznacz_ciecie(dane["dopisane_do"], w)
         hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)
@@ -748,25 +771,10 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             nowy = db.watek(wid) or nowy
             hub.nadaj("watek.zmiana", {"watek": przebiegi.watek_krotki(nowy)})
             return {"wpis": w, "przebiegi": [], "ostrzezenia": ostrzezenia, "_nowy": True}
-        if przed:
-            for a in adresaci:
-                if a not in przed:
-                    s_ = db.dodaj_wpis(wid, rodzaj="system", tekst=f"Dołącza: {n.get(a, a)}",
-                                       dane={"typ": "dolaczyl", "agent": a})
-                    hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": s_}, watek_id=wid)
-        if watek.get("zaplecze") != "omp":      # sesja omp nie ma członków Hermesa (oś z pliku sesji)
-            for a in adresaci:
-                db.zapewnij_czlonka(wid, a)
-        nowe: list[dict] = []
-        for a in adresaci:
-            if a in dopisane:
-                nowe.append(db.zmien_przebieg(dopisane[a]["id"], wpis_id=w["id"]))
-                continue
-            tekst_a = m.kontekst.prosba_wlasciciela(prosba, inni=[x for x in adresaci if x != a], nazwy=n)
-            nowe.append(rej.zlec(watek_id=wid, wpis_id=w["id"], agent=a, prosba=tekst_a,
-                                 obrazy=[{"path": o["path"], "mime": o["mime"]} for o in obrazy],
-                                 lancuch_id=w["id"], nadzorowany=a != koordynator and not watek.get("czat"),
-                                 czat=bool(prz.get("czat"))))
+        for s_ in dolaczyli:
+            hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": s_}, watek_id=wid)
+        if do_ogloszenia:
+            rej.oglos_zlecenia(wid, do_ogloszenia)
         if not watek.get("tytul") and watek.get("tytul_zrodlo", "auto") == "auto":
             tytul = m.rozmowy.tytul_z_tresci(tresc, obrazy=len(obrazy), at=w["utworzony_at"])
             if tytul:
@@ -830,8 +838,9 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                         out = await wyslij_na_silniku(sil, w["id"], body.wiadomosc, prz)
                     except BaseException:
                         # utworzenie i pierwsza wysyłka razem: bez pustego wątku na liście (ponowienie założy nowy)
-                        sil.db.usun(w["id"], trwale=True)
-                        hub.nadaj("watek.usuniety", {"id": w["id"], "trwale": True})
+                        if not sil.db.wpis_po_kluczu(w["id"], body.wiadomosc.klucz):
+                            sil.db.usun(w["id"], trwale=True)
+                            hub.nadaj("watek.usuniety", {"id": w["id"], "trwale": True})
                         raise
                 w = sil.db.watek(w["id"])
                 hub.nadaj("watek.zmiana", {"watek": przebiegi.watek_krotki(w)})

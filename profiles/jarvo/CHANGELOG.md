@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Panel zapisuje zwykłą wiadomość i zadania wszystkich adresatów razem, więc awaria zapisu nie zostawia częściowej wysyłki.
+
 - Prośbę o płatność można zatwierdzić przez 30 minut, a niespójny zapis zgód blokuje płatność.
 
 - Wybór modelu pokazuje najpierw wybrany model z dostawcą i planem, a Mózg floty po zapisie wyświetla potwierdzenie i odsyła do użycia.

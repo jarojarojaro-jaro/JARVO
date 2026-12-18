@@ -448,10 +448,21 @@ class Rozmowy:
             self._conn.close()
 
     @contextmanager
+    def zapis_wysylki(self) -> Iterator[None]:
+        """Wpis i zlecenia wszystkich adresatów. Tylko synchronicznie na pętli silnika, bez await."""
+        if threading.get_ident() != self._watek or self._w_transakcji():
+            raise RuntimeError("Wysyłka wymaga osobnej transakcji na wątku silnika")
+        with self._tx():
+            yield
+
+    @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
-        """Jedna transakcja zapisu (BEGIN IMMEDIATE): całość albo nic."""
+        """Zapisy wewnątrz wysyłki dołączają do jej transakcji. Wyjątek wycofuje całą wysyłkę."""
         with self._blokada:
             c = self._conn
+            if self._w_transakcji():
+                yield c
+                return
             c.execute("BEGIN IMMEDIATE")
             try:
                 yield c
