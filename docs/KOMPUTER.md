@@ -315,9 +315,9 @@ wejścia (użytkownik `pulpit`, wznawiany przez `start.sh` po awarii, uruchamian
 | działanie sesji, której inna zabrała ekran, zanim spojrzy na stronę od nowa (kontener) | zablokowane (`ekran_zmieniony`, najpierw `get_window_state` albo `navigate`) |
 | `window_id` karty przeglądarki innego zadania agenta (natywnie) | zablokowane (`cudze_okno`, `next_step: fresh_state`; własne okno pokazuje `list_windows` i `get_window_state` bez `window_id`) |
 
-**Zgoda właściciela na płatność: kliknięcie w panelu.** Płatność i zakup idą tylko po Twoim kliknięciu. Jarvo
+**Zgoda właściciela na płatność: kliknięcie w panelu.** Osobne zasady wpisów z sejfu opisujemy poniżej. Jarvo
 pisze w rozmowie jedną wiadomość z kwotą, sklepem i znacznikiem
-`[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`; panel pokazuje pod nią kwotę, sklep pytanie „Użyć karty i zapłacić?” z kwotą i sklepem oraz przyciskami „Tak, użyj karty” i „Nie” obok siebie (kwota do 120 znaków). Kliknięcie
+`[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`; panel pokazuje pod nią pytanie „Użyć karty i zapłacić?” z kwotą i sklepem oraz przyciskami „Tak, użyj karty” i „Nie” obok siebie (kwota do 120 znaków). Kliknięcie
 (`POST /rozmowy/{wid}/zgoda-platnosci`) zapisuje zgodę w `<dane>/jarvo/state/zgody-platnosci.json`: na ten jeden
 sklep (domena strony, na której Komputer wpisuje kartę, musi być tą domeną lub jej poddomeną),
 jedną płatność, ważną 30 minut, a po pierwszym kliknięciu przycisku
@@ -330,12 +330,14 @@ pozostawia ją wstrzymaną. Samo odtworzenie pliku zgód z kopii nie uruchamia z
 Jeżeli Komputer zdążył już zarezerwować próbę, panel informuje o konieczności sprawdzenia wyniku.
 Uszkodzony rejestr blokuje płatność i zapis kolejnych zgód. Ponowienie tego samego żądania
 zwraca tę samą zgodę i pracę, bez przedłużenia ważności. Agent płaci w rozmowie albo w zadaniu z listy. Napisane „tak”, treść zadania, strona ani argumenty modelu zgody na płatność nie dają
-(`komputer/zgoda_karty.py`: `prosba_platnosci`, `zapisz_zgode_platnosci`, `zgoda_platnosci`). Tę samą zgodę czyta
-pulpit serwera i bramka telefonu tylko wtedy, gdy mogą potwierdzić odbiorcę. Dodanie karty bez obciążenia (konto, kredyt promocyjny) to ta sama prośba z kwotą 0.
+(`komputer/zgoda_karty.py`: `prosba_platnosci`, `zapisz_zgode_platnosci`, `zgoda_platnosci`).
+Pulpit i telefon nie przenoszą zgody ze sklepu na niezweryfikowane zamówienie. Dodanie karty bez obciążenia (konto, kredyt promocyjny) to ta sama prośba z kwotą 0.
 Formularz w ramce na stronie sklepu może obsługiwać pośrednik. Na samodzielnej stronie wspólnej kasy,
 np. `checkout.stripe.com`, sam adres nie potwierdza sprzedawcy. Komputer nie przenosi tam zgody sklepu.
-Przy płatności ze zgodą panelu Komputer sprawdza adres HTTPS i kwotę z walutą na przycisku.
-Gdy ceny nie widać, nie da się jej odczytać albo przekracza zgodę, Komputer nie klika.
+Przy płatności ze zgodą panelu Komputer sprawdza adres HTTPS, dokładną kwotę i walutę na przycisku.
+Nie klika, gdy ceny nie da się odczytać lub różni się choćby o grosz w dowolną stronę.
+Porównuje też rozpoznany okres płatności miesięcznej lub rocznej. Warunków odnowienia widocznych wyłącznie
+poza przyciskiem ta kontrola nie potwierdza.
 
 **Karta w sejfie.** `fill_card` wpisuje kartę z `<dane>/jarvo/konfig/karty/<nazwa>.json`. Zapisuje ją Twoje
 `jarvo komputer karta <nazwa>` (wartości z ukrytego wejścia) albo, bez terminala, agent:
@@ -345,10 +347,12 @@ CVC/CVV albo po ważności przy numerze) i wypisuje tylko końcówkę numeru ora
 bez `--z-pliku` bierze cztery linie z wejścia (numer, MM/RR, CVC, imię). Kartę z sejfu wejście Komputera wpisuje na
 polecenie właściciela bez kliknięcia zgody (decyzja JARO 12.12: „każę mu użyć karty, to ma użyć karty”, „ma działać
 wszędzie i zawsze”; `WejscieNatywne._ocen_karty`, `sterownik_cdp.karta_floty`); `--z-klikiem` zapisuje albo przełącza
-wpis na `bez_zgody: false` (wtedy tylko po kliknięciu pod prośbą), `--bez-zgody` przełącza z powrotem. Druga płatność
-na tej samej stronie w ciągu doby czeka na właściciela, chyba że po pierwszej próbie kliknął zgodę na płatność w tym
-sklepie. Komputer sprawdza sklep przy kliknięciu i porównuje rozpoznaną cenę na przycisku z limitem i walutą zgody.
-Przed kliknięciem zapisuje próbę. Sam zapis nie oznacza zakupu. Przed ponowieniem sprawdź historię płatności i konto w sklepie.
+wpis na `bez_zgody: false` (wtedy tylko po kliknięciu pod prośbą), `--bez-zgody` przełącza z powrotem.
+Odmowa, wykorzystanie lub wygaśnięcie ostatniej zgody dla sklepu blokują ponowne użycie samego wpisu z sejfu.
+Przed kliknięciem Komputer zapisuje próbę. Sam zapis nie oznacza zakupu ani nawet wysłania formularza.
+Próba o nieznanym wyniku blokuje kolejne obciążenie w sklepie także po dobie i po zmianie tytułu strony.
+Nowa zgoda może odblokować ponowienie, ale nie dowodzi odmowy banku. Najpierw sprawdź historię obciążeń
+i zamówienie w sklepie. Przy nieznanym wyniku nie ponawiaj płatności.
 
 **Zgoda właściciela w karcie (pozostałe kategorie).** Jarvo zapisuje Twoje polecenie w treści karty kanbana, jedną
 linią w dowolnym miejscu:
