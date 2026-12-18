@@ -164,11 +164,14 @@ def photo_warnings(i: int, path: Path, ruch: str, fmts: list[str]) -> list[str]:
     return out
 
 
+def _marka_jarvo(marka: dict) -> bool:
+    return str(marka.get("nazwa") or "").strip().casefold() in ("jarvo", "jarvo.pl", "www.jarvo.pl")
+
+
 def _logo_marki(plan: dict, plan_dir: Path) -> Path | None:
     marka = plan.get("marka") or {}
-    nazwa = str(marka.get("nazwa") or "").strip().casefold()
     podane = resolve(marka["logo"], plan_dir) if marka.get("logo") else None
-    if nazwa not in ("jarvo", "jarvo.pl", "www.jarvo.pl"):
+    if not _marka_jarvo(marka):
         if podane and not podane.is_file():
             raise ValueError(f"marka.logo nie istnieje: {podane}")
         return podane
@@ -426,7 +429,8 @@ def mix_audio(voice: Path | None, music: Path | None, music_vol: float, total: f
 
 
 def assemble(clips: list[Path], durs: list[float], total: float, w: int, h: int, build: Path, out: Path,
-             audio: Path, ass: Path | None, logo: Path | None, logo_pos: str, fade: bool, draft: bool) -> None:
+             audio: Path, ass: Path | None, logo: Path | None, logo_pos: str, fade: bool, draft: bool, *,
+             znak_jarvo: bool = False) -> None:
     kod = wl.ed.koder_wideo(30 if draft else 20, "ultrafast" if draft else "medium")
     inputs: list[str] = [*kod.wejscie]
     for c in clips:   # dekoder H.264 domyślnie bierze wątki (i bufory klatek) ze wszystkich rdzeni: 1 wątek na scenę
@@ -455,12 +459,25 @@ def assemble(clips: list[Path], durs: list[float], total: float, w: int, h: int,
         vlast = "[vs]"
     idx = n
     if logo:
+        if znak_jarvo:
+            # Bez wymiarów wejścia librsvg umieszcza znak z viewBox 1030×260 na płótnie 100×100.
+            inputs += ["-width", "1030", "-height", "260", "-keep_ar", "0"]
         inputs += ["-i", str(logo)]
-        lw = wl.even(min(w, h) * 0.16)
+        lw = wl.even(min(w, h) * (0.28 if znak_jarvo else 0.16))
         mx, my = wl.even(w * 0.05), wl.even(h * (0.11 if h > w else 0.06))   # 9:16: pod górnym paskiem aplikacji
         pos = {"gora-prawo": f"W-w-{mx}:{my}", "gora-lewo": f"{mx}:{my}", "dol-prawo": f"W-w-{mx}:H-h-{my}",
                "dol-lewo": f"{mx}:H-h-{my}"}.get(logo_pos, f"W-w-{mx}:{my}")
-        fc.append(f"[{idx}:v]scale={lw}:-1[lg];{vlast}[lg]overlay={pos}[vl]")
+        if znak_jarvo:
+            # Jasne litery oryginalnego SVG potrzebują ciemnego podkładu także na białym nagraniu.
+            margines = wl.even(lw * 0.06)
+            lh = wl.even(lw * 260 / 1030)
+            x = mx if logo_pos in ("gora-lewo", "dol-lewo") else w - lw - mx
+            y = h - lh - my if logo_pos in ("dol-lewo", "dol-prawo") else my
+            fc.append(f"{vlast}drawbox=x={x - margines}:y={y - margines}:w={lw + 2 * margines}:"
+                      f"h={lh + 2 * margines}:color=0x10131C:t=fill[pole]")
+            vlast = "[pole]"
+        fc.append(f"[{idx}:v]scale={lw}:-1[lg]")
+        fc.append(f"{vlast}[lg]overlay={pos}[vl]")
         vlast = "[vl]"
         idx += 1
     fc.append(f"{vlast}{kod.obraz(wl.TV_RANGE)}[vout]")
@@ -579,7 +596,8 @@ def render_variant(plan: dict, name: str, suffix: str, fmts: list[str], draft: b
             ass.write_text(wl.build_ass(w, h, words, style, titles, fps=wl.FPS, ciecia=ciecia), encoding="utf-8")
         out = target / f"{slug}{suffix}-{wl.fmt_slug(fmt)}{'-szkic' if draft else ''}.mp4"
         log(f"▶ {fmt}: montaż → {out}")
-        assemble(clips, durs, total, w, h, build, out, audio, ass, logo, marka.get("pozycja", "gora-prawo"), fade, draft)
+        assemble(clips, durs, total, w, h, build, out, audio, ass, logo, marka.get("pozycja", "gora-prawo"), fade, draft,
+                 znak_jarvo=_marka_jarvo(marka))
         info = {"plik": out.as_posix(), "rozdzielczosc": f"{w}x{h}", "sek": round(wl.duration(out), 2),
                 "mb": round(out.stat().st_size / 1048576, 2)}
         if not draft:

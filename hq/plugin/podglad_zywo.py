@@ -494,8 +494,10 @@ class Telefony:
         try:
             out, err = await asyncio.wait_for(proc.communicate(), 20.0)
         except asyncio.TimeoutError:
-            proc.kill()
             raise BladZrodla("PhoneUse nie odpowiedział w 20 s") from None
+        finally:
+            if proc.returncode is None:
+                await _zakoncz_proces(proc)
         if proc.returncode != 0:
             raise Niedostepny("PhoneUse nie podał telefonów: " + err.decode("utf-8", "replace").strip()[-200:])
         try:
@@ -538,14 +540,29 @@ class Telefony:
 
 # ---------------------------------------------------------------------------------------------- źródła
 
+async def _zakoncz_proces(proc, czytnik: asyncio.Task | None = None) -> None:
+    """Przed zamknięciem pętli odbierz koniec procesu i obu rur, również przy anulowaniu podglądu."""
+    if proc.returncode is None:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+    if czytnik is not None:
+        czytnik.cancel()
+        await asyncio.gather(czytnik, return_exceptions=True)
+    await proc.communicate()
+
+
 async def _uruchom(*argv: str, czas: float = 30.0) -> str:
     proc = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
                                                 stderr=asyncio.subprocess.PIPE)
     try:
         out, err = await asyncio.wait_for(proc.communicate(), czas)
     except asyncio.TimeoutError:
-        proc.kill()
         raise BladZrodla(f"{Path(argv[0]).name} {argv[3] if len(argv) > 3 else ''}: brak odpowiedzi w {czas:g} s") from None
+    finally:
+        if proc.returncode is None:
+            await _zakoncz_proces(proc)
     if proc.returncode != 0:
         raise BladZrodla((err or out).decode("utf-8", "replace").strip()[-200:] or f"kod {proc.returncode}")
     return out.decode("utf-8", "replace")
@@ -556,11 +573,11 @@ async def zrodlo_scrcpy(adb: str, serial: str, serwer: Path, *, opcje: tuple[str
     """Obraz telefonu `serial` ze scrcpy-server (docstring modułu); zdarzenia jak ParserScrcpy."""
     yield ("stan", "laczy", "")
     scid = random.randrange(1, 1 << 31)
+    rozmiar = Path(serwer).stat().st_size
     port = int((await _uruchom(adb, "-s", serial, "forward", "tcp:0", f"localabstract:scrcpy_{scid:08x}")).strip())
     # plik serwera na telefonie (nazwa z wersją) zostaje między sesjami: jedno `adb shell` sprawdza rozmiar i od razu
     # uruchamia serwer; push (ok. 0,9 s przez Tailscale) tylko, gdy pliku nie ma albo ma inny rozmiar, a po nim jedno
     # `adb shell` usuwa starsze wersje (USUN_STARE_SERWERY)
-    rozmiar = Path(serwer).stat().st_size
     polecenie = (f'if [ "$(stat -c %s {NA_TELEFONIE} 2>/dev/null)" = "{rozmiar}" ]; then CLASSPATH={NA_TELEFONIE} '
                  f"exec app_process / com.genymobile.scrcpy.Server {SCRCPY_WERSJA} scid={scid:08x} {' '.join(opcje)}; "
                  f"else echo {BRAK_SERWERA}; fi")
@@ -598,7 +615,8 @@ async def zrodlo_scrcpy(adb: str, serial: str, serwer: Path, *, opcje: tuple[str
             if czytnik is not None:
                 break
             if proba == 0 and BRAK_SERWERA in ogon:
-                await proc.wait()
+                await _zakoncz_proces(proc, bledy)
+                proc = bledy = None
                 ogon.clear()
                 await _uruchom(adb, "-s", serial, "push", str(serwer), NA_TELEFONIE, czas=60.0)
                 await _uruchom(adb, "-s", serial, "shell", USUN_STARE_SERWERY)
@@ -615,10 +633,8 @@ async def zrodlo_scrcpy(adb: str, serial: str, serwer: Path, *, opcje: tuple[str
     finally:
         if pisarz is not None:
             pisarz.close()
-        if proc is not None and proc.returncode is None:
-            proc.kill()
-        if bledy is not None:
-            bledy.cancel()
+        if proc is not None:
+            await _zakoncz_proces(proc, bledy)
         try:
             await _uruchom(adb, "-s", serial, "forward", "--remove", f"tcp:{port}", czas=5.0)
         except (BladZrodla, OSError):
@@ -741,9 +757,7 @@ async def zrodlo_zrzutow_telefonu(telefony: "Telefony", nazwa: str, *, co_ile: f
                                         ogon, czytnik, (3,)):
             yield ev
     finally:
-        czytnik.cancel()
-        if proc.returncode is None:
-            proc.kill()
+        await _zakoncz_proces(proc, czytnik)
 
 
 # zrzuty pulpitu Pythonem systemu (Gdk i Pillow, jak pulpit/plugin/silnik.py): JPEG tylko po zmianie obrazu;
@@ -840,9 +854,7 @@ async def zrodlo_pulpitu(pulpit: Pulpit, *, klatki: float = KLATKI_PULPITU, maks
                                         ogon, czytnik, (3, 4)):
             yield ev
     finally:
-        czytnik.cancel()
-        if proc.returncode is None:
-            proc.kill()
+        await _zakoncz_proces(proc, czytnik)
 
 
 # ---------------------------------------------------------------------------------------------- całość

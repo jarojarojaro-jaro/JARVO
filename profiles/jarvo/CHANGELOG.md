@@ -2,6 +2,10 @@
 
 ## Niewydane
 
+- Po zamknięciu podglądu telefonu lub pulpitu panel czeka na zakończenie pomocniczego procesu i odczytu jego wyjścia.
+
+- Jarvo pilnuje znaku także przy wpisywaniu opisu do generatora w przeglądarce, a montaż zachowuje kontrast napisu na jasnym filmie.
+
 - Raport zapisany w Aktualizacjach wraca do rozmowy po awarii zapisu, bez podwójnego powiadomienia.
 
 - W prostym widoku dwie podobne wersje długiego raportu z jednej tury mają wspólną odpowiedź, wcześniejszą można rozwinąć.

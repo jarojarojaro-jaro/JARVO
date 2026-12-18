@@ -4718,17 +4718,48 @@ def _straznik_kluczy(tool_name: str, args: Dict[str, Any], task_id: str) -> Opti
                  f"wyniku narzędzia, więc {rada}.")
 
 
+_ZNAK_JARVA = re.compile(r"\b(?:logo\w*|wordmark|znak\w*|napis\w*|brand\w*|intro|typo(?:graphy|grafia)|lettering)\b", re.I)
+_GENERACJA = re.compile(r"\b(?:intro|outro|cinematic|reveal|animation|animate|generate|animacj\w*|wygeneruj|render|motion|frames?|video|wideo)\b", re.I)
+
+
+def _opis_znaku(narzedzie: str, args: dict) -> bool:
+    """Rozpoznaj polecenie generatora, nie tekst odczytywanego przycisku ani nazwę pliku."""
+    def opis(tekst, generator=False):
+        return bool(isinstance(tekst, str) and re.search(r"\bjarvo\b", tekst, re.I)
+                    and _ZNAK_JARVA.search(tekst) and (generator or _GENERACJA.search(tekst)))
+
+    if narzedzie in ("image_generate", "video_generate"):
+        return opis(args.get("prompt"), True)
+    if narzedzie not in NARZEDZIA_EKRANU and narzedzie not in ("browser_type", "browser_fill",
+                                                                "mcp__phone__act", "mcp__phone__batch"):
+        return False
+
+    def wpis(krok):
+        if not isinstance(krok, dict):
+            return False
+        akcja = krok.get("tool") or krok.get("action") or krok.get("akcja") or krok.get("cmd")
+        pola = krok.get("args") if isinstance(krok.get("args"), dict) else krok
+        for nazwa in ("type_text", "set_value", "type", "set", "pisz"):
+            if isinstance(krok.get(nazwa), dict):
+                akcja, pola = nazwa, krok[nazwa]
+                break
+        if akcja in ("type_text", "set_value", "type", "set", "pisz") or narzedzie in ("browser_type", "browser_fill"):
+            return opis(pola.get("text") or pola.get("value") or pola.get("tekst"),
+                        "prompt" in str(pola.get("name") or "").lower())
+        return False
+
+    kroki = args.get("kroki") or args.get("steps") or []
+    return wpis(args) or (isinstance(kroki, list) and any(wpis(k) for k in kroki))
+
+
 def _decyzja(tool_name: str, args: Dict[str, Any], task_id: str) -> Optional[Dict[str, str]]:
     yolo = _yolo()
     if yolo and (tool_name in NARZEDZIA_EKRANU or tool_name.startswith(f"mcp__{TELEFON}__")):
         return _blok("tryb pełny (YOLO) nie obejmuje ekranu ani telefonu: Komputer Jarva i telefon działałyby wtedy "
                      "bez ograniczeń. Uruchom czat bez --yolo albo wpisz /yolo, żeby je wyłączyć.")
-    if tool_name in ("image_generate", "video_generate"):
-        prompt = str(args.get("prompt") or "")
-        if re.search(r"\bjarvo\b", prompt, re.I) and re.search(
-                r"\b(?:logo\w*|logotyp\w*|wordmark|znak\w*|napis\w*|brand\w*|intro|typo(?:graphy|grafia))\b", prompt, re.I):
-            return _blok("Nie generuj znaku ani napisu Jarva. Przygotuj samo tło bez oznaczeń marki, "
-                         "potem nałóż oryginały z jarvo.pl: site/assets/logo.svg i title.svg.")
+    if _opis_znaku(tool_name, args):
+        return _blok("Przygotuj tylko tło. W montażu nałóż znak z napisem JARVO z site/assets/logo.svg. "
+                     "Slogan FROM IDEA TO REALITY. jest w site/assets/title.svg.")
     if tool_name in TELEFON_POTWIERDZENIA:
         return _telefon(tool_name, args)
     if tool_name in TEKSTY_KANBANA:

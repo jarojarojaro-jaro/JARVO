@@ -366,6 +366,32 @@ def _pomocnik(kod: str):
     return pz._proces(sys.executable, "-c", kod, env=dict(os.environ))
 
 
+def test_zamkniecie_podgladu_odbiera_proces_i_obie_rury(tmp_path, monkeypatch):
+    (tmp_path / "body.py").write_text(BODY_ATRAPA)
+    monkeypatch.setenv("ATRAPA_DOBRYCH", "100")
+    t = pz.Telefony(tools=tmp_path, python=sys.executable, dom=str(tmp_path), stan_phoneuse=tmp_path)
+    procesy = []
+    start = pz._proces
+
+    async def zapamietaj(*args, **kwargs):
+        p = await start(*args, **kwargs)
+        procesy.append(p)
+        return p
+
+    monkeypatch.setattr(pz, "_proces", zapamietaj)
+
+    async def proba():
+        zrodlo = pz.zrodlo_zrzutow_telefonu(t, "first", co_ile=0.1)
+        assert (await anext(zrodlo))[0] == "stan"
+        assert (await anext(zrodlo))[0] == "jpeg"
+        proc, _, czytnik = procesy[0]
+        await zrodlo.aclose()
+        assert proc.returncode is not None and czytnik.done()
+        assert proc.stdout.at_eof() and proc.stderr.at_eof()
+
+    asyncio.run(proba())
+
+
 def test_klatki_procesu_pomocnika_i_koniec_slowami():
     ramki = "import struct, sys\n" + "".join(
         f"sys.stdout.buffer.write(struct.pack('>IHH', 4, 1920, 1080) + b'jpg{i}')\n" for i in range(2))

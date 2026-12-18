@@ -378,12 +378,13 @@ def test_platform_specs_in_sync_with_skill_reference():
 # ------------------------------------------------------------------ render end-to-end (bez sieci: bez lektora)
 
 @needs_ffmpeg
-def test_render_jarvo_znak_w_kadrze(tmp_path, monkeypatch):
+@pytest.mark.parametrize("tlo", ["#10131C", "#FFFFFF"])
+def test_render_jarvo_znak_w_kadrze(tmp_path, monkeypatch, tlo):
     monkeypatch.setenv("JARVO_WIDEO_CACHE", str(tmp_path / "cache"))
     monkeypatch.chdir(tmp_path)
     plan = {"tytul": "Intro", "marka": {"nazwa": "Jarvo"}, "formaty": ["16:9"],
             "lektor": False, "napisy": {"styl": "brak"}, "muzyka": {"plik": "brak"},
-            "sceny": [{"czas": 2, "ujecie": {"kolor": "#10131C"}}]}
+            "sceny": [{"czas": 2, "ujecie": {"kolor": tlo}}]}
     (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
     assert film.main(["render", "plan.json", "--szkic", "--out", "out"]) == 0
     mp4, = (tmp_path / "out").rglob("*.mp4")
@@ -391,6 +392,11 @@ def test_render_jarvo_znak_w_kadrze(tmp_path, monkeypatch):
                                       "-frames:v", "1", "-vf", "crop=iw/4:ih/4:iw*3/4:0",
                                       "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
     assert sum(r > 140 and g < 95 and b < 120 for r, g, b in zip(piksele[::3], piksele[1::3], piksele[2::3])) > 10
+    # Tylko obszar liter, bez maskotki. Każde tło ma zachować i jasny napis, i ciemny kontrast.
+    napis = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-ss", "1.5", "-i", str(mp4),
+                                    "-frames:v", "1", "-vf", "crop=iw*0.06:ih*0.035:iw*0.878:ih*0.072",
+                                    "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+    assert sum(p < 80 for p in napis) > 50 and sum(p > 180 for p in napis) > 50
 
 
 @needs_ffmpeg

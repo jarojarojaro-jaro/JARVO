@@ -754,6 +754,24 @@ def test_znak_jarva_z_oryginalu_nie_z_generatora(sr, narzedzie):
     assert hak(narzedzie, prompt="Tło: ciemna serwerownia") is None
 
 
+@pytest.mark.parametrize("narzedzie,pola", [
+    ("komputer", {"akcja": "kroki", "kroki": [{"click": {"text": "Start"}}, {"type_text": {"text": "JARVO intro"}}]}),
+    ("komputer", {"akcja": "kroki", "kroki": [{"tool": "set_value", "args": {"name": "Prompt", "value": "JARVO logo"}}]}),
+    ("computer_use", {"action": "type", "text": "Cinematic gold logo reveal for Jarvo"}),
+    ("browser_type", {"text": "JARVO animated logo reveal"}),
+    ("pulpit", {"akcja": "pisz", "tekst": "Animacja znaku jarvo.pl"}),
+    ("mcp__phone__batch", {"phone": "first", "steps": [{"cmd": "type", "args": {"text": "Jarvo intro"}}]}),
+])
+def test_znak_jarva_wpisywany_do_generatora(sr, narzedzie, pola):
+    assert akcja(hak(narzedzie, **pola)) == "block"
+
+
+def test_jarvo_zwykle_wyszukanie_i_jarodev_nie_sa_promptem_logo(sr):
+    for krok in ({"click": {"text": "JARVO intro"}}, {"type_text": {"text": "jarvo.pl logo", "name": "Szukaj"}},
+                 {"set_value": {"value": "Jarodev intro"}}):
+        assert hak("komputer", akcja="kroki", kroki=[krok]) is None
+
+
 def test_telefon_confirm_z_czlowiekiem_to_prosba_o_te_jedna_akcje(sr):
     w = hak("mcp__phone__act", phone="first", cmd="tap", args={"text": "Kup teraz"}, confirm=True)
     assert akcja(w) == "approve" and "Kup teraz" in w["message"] and "confirm" in w["message"]
