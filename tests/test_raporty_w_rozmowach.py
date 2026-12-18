@@ -146,6 +146,33 @@ def test_telegram_wylaczony_w_configu_bramy(tmp_path):
     assert r.telegram_wlaczony(tmp_path)
 
 
+def test_awaria_licznika_i_restart_po_zapisie_do_aktualizacji(swiat, monkeypatch):
+    import sqlite3
+    from concurrent.futures import ThreadPoolExecutor
+
+    dane, db, s, arch, zegar = (swiat[k] for k in ("dane", "db", "s", "arch", "zegar"))
+    wid = _watek(db, "f:jarvo-sklep")
+    _zapisz(dane, "jarvo-sklep", "limit", "pierwszy", _skrypt("Limit", "Zostało 5%"), zegar[0])
+
+    def awaria(*args, **kwargs):
+        raise sqlite3.OperationalError("disk full")
+
+    with ThreadPoolExecutor(max_workers=1) as pula:
+        with monkeypatch.context() as m:
+            m.setattr(db, "aktywnosc", awaria)
+            with pytest.raises(sqlite3.OperationalError):
+                pula.submit(arch.runda, s.raporty).result()
+        assert not db.wpisy(wid) and db.watek(wid)["nieprzeczytane"] == 0
+        assert len(arch.lista()["raporty"]) == 1
+        nowy = rp.Archiwum(dane, arch.plik, zegar=lambda: zegar[0])
+        assert pula.submit(nowy.runda, s.raporty).result() is None
+        assert db.watek(wid)["nieprzeczytane"] == 1
+        assert [x["tekst"] for x in db.wpisy(wid)] == ["Zostało 5%"]
+        zegar[0] += 60
+        pula.submit(nowy.runda, s.raporty).result()
+        assert db.watek(wid)["nieprzeczytane"] == 1 and len(db.wpisy(wid)) == 1
+
+
 def test_bez_telegrama_raport_koordynatora_w_jego_watku(swiat):
     """30.11: po wyłączeniu Telegrama poranny brief Jarva (deliver local) nie miał lustra w temacie General i nie trafił
     do jego wątku w panelu; bez Telegrama raport koordynatora idzie do wątku jak u specjalisty."""

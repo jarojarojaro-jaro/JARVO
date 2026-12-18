@@ -450,12 +450,14 @@ class Silnik:
         if zmiany:
             self.hub.nadaj("flota.os", {"zadania": zmiany})
 
-    def _raporty_do_rozmow(self, raporty: list[dict]) -> None:
+    def _raporty_do_rozmow(self, raporty: list[dict]) -> bool:
         """Raport rozmówcy bez lustra Hermesa do jego wątku; błąd nie wstrzymuje kanału Aktualizacje."""
         try:
             self.rozmowcy.raporty(raporty)
+            return True
         except Exception as exc:
             self.log(f"jarvo-hq: raporty w rozmowach: {type(exc).__name__}")
+            return False
 
     def zamknij(self, czekaj: float = 5.0) -> None:
         """Koniec wątku i jego połączeń (testy); w dashboardzie wątek kończy się z procesem."""

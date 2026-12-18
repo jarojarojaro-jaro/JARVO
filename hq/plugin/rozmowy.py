@@ -409,6 +409,7 @@ class Rozmowy:
         self.zegar = zegar
         self._blokada = threading.RLock()
         self._watek = threading.get_ident()
+        self._pisze: int | None = None
         self.sciezka.parent.mkdir(parents=True, exist_ok=True)
         _plik_0600(self.sciezka)            # treści właściciela: plik od początku 0600 (sqlite nie zmienia trybu)
         self._conn = self._polacz()
@@ -464,6 +465,7 @@ class Rozmowy:
                 yield c
                 return
             c.execute("BEGIN IMMEDIATE")
+            self._pisze = threading.get_ident()
             try:
                 yield c
                 c.execute("COMMIT")
@@ -472,10 +474,12 @@ class Rozmowy:
                 if c.in_transaction:
                     c.execute("ROLLBACK")
                 raise
+            finally:
+                self._pisze = None
 
     @contextmanager
     def _odczyt(self) -> Iterator[sqlite3.Connection]:
-        if threading.get_ident() == self._watek:
+        if threading.get_ident() == self._watek or self._w_transakcji():
             with self._blokada:
                 yield self._conn
             return
@@ -500,7 +504,7 @@ class Rozmowy:
     # ---- migracje
     def _w_transakcji(self) -> bool:
         """Czy bieżący wątek ma otwartą, niezatwierdzoną transakcję na połączeniu piszącym."""
-        return threading.get_ident() == self._watek and self._conn.in_transaction
+        return self._pisze == threading.get_ident()
 
     def wersja_danych(self) -> tuple[int, int, int, int, int] | None:
         """Znak zmiany zawartości bazy: i-węzeł pliku, `PRAGMA data_version` na stałym połączeniu tylko do odczytu
@@ -922,6 +926,15 @@ class Rozmowy:
                 raise
             return {**jest, "powtorzony": True}
         return {**self.wpis(eid), "powtorzony": False}
+
+    def dodaj_raport(self, wid: str, *, klucz: str, tekst: str, dane: dict, at: float,
+                     podglad: str, otwarty: bool) -> dict | None:
+        """Raport i licznik są jednym zapisem, także na wątku zbierającym raporty."""
+        with self._tx():
+            wpis = self.dodaj_wpis(wid, rodzaj="system", tekst=tekst, klucz=klucz, at=at, dane=dane)
+            if wpis.get("powtorzony"):
+                return None
+            return self.aktywnosc(wid, at=at, nieprzeczytane_plus=0 if otwarty else 1, podglad=podglad)
 
     def wpis(self, eid: str) -> dict | None:
         with self._odczyt() as c:

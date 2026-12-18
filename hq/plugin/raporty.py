@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS raporty (
   tekst TEXT NOT NULL, blad INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS raporty_ts ON raporty (ts DESC);
 CREATE TABLE IF NOT EXISTS widziane (id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS do_rozmow (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS stan (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL);
 """
 
@@ -533,6 +534,7 @@ class Archiwum:
                             "tekst": tekst, "blad": r["blad"], "streszczenie": _zapis_streszczenia(tekst, r["blad"])}
                     db.execute("INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie) "
                                "VALUES (:id, :profil, :rodzaj, :nazwa, :ts, :tekst, :blad, :streszczenie)", wpis)
+                    db.execute("INSERT OR IGNORE INTO do_rozmow (id) VALUES (?)", (rid,))
                     nowe.append(wpis)
                 db.commit()
                 self._katalogi[str(kat)] = znak
@@ -546,10 +548,17 @@ class Archiwum:
             return None
         self._runda_at = teraz
         nowe = self.zbierz()
+        if po_nowych is not None:
+            # Awaria między archiwum i rozmową: powtarzamy tylko niepotwierdzone wpisy, także po restarcie.
+            with self._lock:
+                oczekujace = [dict(r) for r in self._baza().execute(
+                    "SELECT r.id, r.profil, r.rodzaj, r.nazwa, r.ts, r.tekst, r.blad "
+                    "FROM do_rozmow d JOIN raporty r ON r.id=d.id ORDER BY r.ts")]
+            if oczekujace and po_nowych(oczekujace) is not False:
+                with self._lock, self._baza() as db:
+                    db.executemany("DELETE FROM do_rozmow WHERE id=?", ((r["id"],) for r in oczekujace))
         if not nowe:
             return None
-        if po_nowych is not None:
-            po_nowych(nowe)
         return {"nieprzeczytane": self.licznik()["nieprzeczytane"],
                 "nowe": [{"id": r["id"], "rodzaj": r["rodzaj"], "nazwa": nazwa_raportu(r["profil"], r["rodzaj"]),
                           "ts": r["ts"]} for r in nowe]}

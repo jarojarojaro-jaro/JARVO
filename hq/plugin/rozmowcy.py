@@ -221,21 +221,17 @@ class Serwis:
             ostatni = self.db.wpisy(wid, limit=1)            # czas rośnie z `seq`: oś scala wpisy po czasie
             at = max([float(rap["ts"])] + [float(w["utworzony_at"]) for w in ostatni])
             profil, zadanie, stem = str(rap["id"]).split("/", 2)
-            w = self.db.dodaj_wpis(wid, rodzaj="system", tekst=tekst, klucz=f"raport:{rap['id']}", at=at,
-                                   dane={"typ": "rutyna", "agent": r["cel"], "nazwa": rap["nazwa"],
-                                         "blad": bool(rap.get("blad")),
-                                         "plik": str(self.dane / "profiles" / profil / "cron" / "output" / zadanie
-                                                     / f"{stem}.md")})
-            if w.get("powtorzony"):
+            w = self.db.dodaj_raport(
+                wid, tekst=tekst, klucz=f"raport:{rap['id']}", at=at, otwarty=wid in self.hub.subskrybowane_watki(),
+                podglad=f"{r['nazwa']} · {rap['nazwa']}: {' '.join(tekst.split())[:120]}",
+                dane={"typ": "rutyna", "agent": r["cel"], "nazwa": rap["nazwa"], "blad": bool(rap.get("blad")),
+                      "plik": str(self.dane / "profiles" / profil / "cron" / "output" / zadanie / f"{stem}.md")})
+            if not w:
                 continue
             dodane += 1
             self.hub.nadaj("watek.os", {"watek_id": wid, "agent": r["cel"]}, watek_id=wid)
-            otwarty = wid in self.hub.subskrybowane_watki()
-            w_ = self.db.aktywnosc(wid, at=at, nieprzeczytane_plus=0 if otwarty else 1,
-                                   podglad=f"{r['nazwa']} · {rap['nazwa']}: {' '.join(tekst.split())[:120]}")
-            if w_:
-                self.hub.nadaj("watek.zmiana", {"watek": {k_: w_.get(k_) for k_ in (
-                    "id", "aktywnosc_at", "nieprzeczytane", "status", "podglad")}})
+            self.hub.nadaj("watek.zmiana", {"watek": {k: w.get(k) for k in (
+                "id", "aktywnosc_at", "nieprzeczytane", "status", "podglad")}})
         if dodane:
             self.log(f"jarvo-hq: raporty rutyn w wątkach rozmówców: {dodane}")
         return dodane

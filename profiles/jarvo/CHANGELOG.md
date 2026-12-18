@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Raport zapisany w Aktualizacjach wraca do rozmowy po awarii zapisu, bez podwójnego powiadomienia.
+
 - W prostym widoku dwie podobne wersje długiego raportu z jednej tury mają wspólną odpowiedź, wcześniejszą można rozwinąć.
 
 - Odpowiedź końcowa sesji pomija identyczny raport wysłany już w tej samej turze, zachowując nowy wynik.
