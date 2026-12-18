@@ -308,8 +308,11 @@ def test_dopisz_i_wiadomosc_z_tym_samym_kluczem_rownolegle(swiat):
                 k.post(f"{P}/przebiegi/{a}/dopisz", json={"tekst": "dopisek", "klucz": "kS1"}))
 
     w, d = asyncio.run(go())
-    assert w.status_code == 202 and "wpis" in w.json(), w.text
-    assert d.status_code in (200, 409) and ("przebieg" in d.json() or d.json()["blad"]["kod"] == "klucz_zajety")
+    assert (w.status_code, d.status_code) in ((202, 409), (409, 200)), (w.text, d.text)
+    wygrana, konflikt = (w, d) if w.status_code == 202 else (d, w)
+    assert ("wpis" if wygrana is w else "przebieg") in wygrana.json()
+    assert konflikt.json()["blad"]["kod"] == "klucz_zajety"
+    assert len([z for z in swiat.brama.dziennik if z["sciezka"].endswith("/steer")]) == 1
 
 
 def test_dopisz_w_koszu_to_409(swiat):
@@ -400,6 +403,26 @@ def test_awaria_drugiego_adresata_i_ponowienie_po_restarcie(swiat, monkeypatch):
     for p in r.json()["przebiegi"]:
         swiat.do_stanu(p["id"], "gotowe")
     assert len(swiat.brama.runs("test-e2e-a")) == len(swiat.brama.runs("test-e2e-b")) == 1
+
+
+@pytest.mark.parametrize("nowa", [True, False])
+def test_jeden_klucz_dwa_rozne_polecenia_po_restarcie(swiat, nowa):
+    url = f"{P}/rozmowy"
+    if not nowa:
+        url += "/" + swiat.nowy("@teste2ea start")["watek"]["id"] + "/wiadomosci"
+
+    def wyslij(**zmiany):
+        msg = {"tekst": "@teste2ea pierwsza", "klucz": "ten-sam-klucz", **zmiany}
+        return swiat.k.post(url, json={"wiadomosc": msg} if nowa else msg)
+
+    pierwsza = wyslij()
+    assert pierwsza.status_code in (201, 202)
+    swiat.restart()
+    for zmiana in ({"tekst": "@teste2ea druga"}, {"adresaci": ["teste2eb"]}, {"tryb_kolejki": "dopisz"},
+                   {"zalaczniki": ["inny.pdf"]}, {"obrazy": [{"nazwa": "inny.png", "dane": "abc"}]}):
+        r = wyslij(**zmiana)
+        assert r.status_code == 409 and r.json()["blad"]["kod"] == "klucz_zajety"
+    assert wyslij().json()["wpis"]["id"] == pierwsza.json()["wpis"]["id"]
 
 
 def test_nowa_rozmowa_ten_sam_klucz_jeden_watek(swiat):

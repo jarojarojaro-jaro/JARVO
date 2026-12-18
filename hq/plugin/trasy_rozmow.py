@@ -664,10 +664,25 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         return {"obrazy": obrazy, "zalaczniki": zalaczniki, "adresaci": adresaci, "tresc": tresc,
                 "ostrzezenia": ostrzezenia, "czat": czat and not adresat and not wskazani, "wskazani": bool(wskazani)}
 
+    def odcisk(body: WyslijBody) -> str:
+        # Nie zapisuj ponownie treści obrazów. Klucz identyfikuje też adresatów, pliki i tryb wysyłki.
+        return hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+
+    def sprawdz_powtorke(wynik, body: WyslijBody, podpis: str) -> None:
+        wpis = wynik["wpis"]
+        stary = (wpis.get("dane") or {}).get("odcisk_wysylki")
+        zgodny = stary == podpis if stary else wpis["tekst"] == body.tekst
+        if not zgodny:
+            raise BladTrasy(409, "klucz_zajety", "Pod tym kluczem zapisano inną wiadomość.",
+                            "A different message was saved with this key.")
+
     async def wyslij_na_silniku(sil, wid: str, body: WyslijBody, prz: dict) -> dict:
         """Zapis wpisu i przebiegów (na wątku silnika). Ten sam `klucz` = ta sama odpowiedź, bez drugiej wysyłki
         (także gdy pierwsze żądanie jeszcze trwa). `_nowy` (zdejmuje trasa) = powstał nowy wpis."""
-        return await jednorazowo(("wpis", wid, body.klucz), lambda: _wyslij_na_silniku(sil, wid, body, prz))
+        wynik = await jednorazowo(("wpis", wid, body.klucz), lambda: _wyslij_na_silniku(sil, wid, body, prz))
+        if "odcisk" in prz:
+            sprawdz_powtorke(wynik, body, prz["odcisk"])
+        return wynik
 
     def powtorka(sil, wid: str, klucz: str | None) -> dict | None:
         if not klucz:
@@ -756,6 +771,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             n = nazwy()
             przed = {c["agent"] for c in db.czlonkowie(wid, rola="rozmowa")}
             dane: dict[str, Any] = {}
+            if "odcisk" in prz:
+                dane["odcisk_wysylki"] = prz["odcisk"]
             if body.tryb_kolejki == "dopisz" and not blokada_floty:
                 for a in adresaci:
                     cel, powod = await rej.do_dopisania(wid, a)
@@ -866,8 +883,10 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                                 "This agent cannot lead a conversation.")
             if body.wiadomosc:
                 rez_wpis = sprawdz_tempo(request)
+                podpis = await asyncio.to_thread(odcisk, body.wiadomosc)
                 jest = await asyncio.to_thread(powtorka_watku, sil, body.wiadomosc.klucz)
                 if jest is not None:                # powtórzone żądanie: ten sam wątek, bez walidacji i tempa
+                    sprawdz_powtorke(jest, body.wiadomosc, podpis)
                     return JSONResponse(jest, status_code=201)
             prz = (await asyncio.to_thread(przygotuj_wysylke, body.wiadomosc, koord, czat=body.czat)
                    if body.wiadomosc else None)
@@ -885,6 +904,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 out: dict[str, Any] = {}
                 if prz is not None:
                     try:
+                        prz["odcisk"] = podpis
                         out = await wyslij_na_silniku(sil, w["id"], body.wiadomosc, prz)
                     except BaseException:
                         # utworzenie i pierwsza wysyłka razem: bez pustego wątku na liście (ponowienie założy nowy)
@@ -899,6 +919,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             # dwa żądania z tym samym kluczem naraz: drugie czeka na wynik pierwszego (jeden wątek, jedna wysyłka)
             klucz = ("watek", body.wiadomosc.klucz) if body.wiadomosc else None
             wynik = await sil.wykonaj(jednorazowo(klucz, _r))
+            if body.wiadomosc:
+                sprawdz_powtorke(wynik, body.wiadomosc, podpis)
             nowy_watek = bool(wynik.pop("_nowy_watek", False))
             nowy_wpis = bool(wynik.pop("_nowy", False))
             return JSONResponse(wynik, status_code=201)
@@ -1380,12 +1402,15 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         nowy = False
         try:
             body = await czytaj_cialo(request, WyslijBody, maks=CIALO_WYSYLKI_MAKS)
+            podpis = await asyncio.to_thread(odcisk, body)
             jest = await asyncio.to_thread(powtorka, sil, wid, body.klucz)
             if jest is not None:                    # powtórzone żądanie: zapisana odpowiedź, bez walidacji i tempa
+                sprawdz_powtorke(jest, body, podpis)
                 return JSONResponse(jest, status_code=202)
             adresat = await asyncio.to_thread(adresat_rozmowcy, sil, w)
             prz = await asyncio.to_thread(przygotuj_wysylke, body, w.get("koordynator") or "jarvo", adresat,
                                           czat=bool(w.get("czat")))
+            prz["odcisk"] = podpis
             wynik = await sil.wykonaj(wyslij_na_silniku(sil, wid, body, prz))
             nowy = bool(wynik.pop("_nowy", False))
             return JSONResponse(wynik, status_code=202)

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Przy ponowieniu wysyłki panel zgłasza konflikt, jeśli ten sam identyfikator dotyczy innej treści, plików, adresatów lub trybu.
+
 - Raport rutyny trafia do Aktualizacji i rozmowy także wtedy, gdy przy pierwszym odczycie plik był jeszcze pusty lub chwilowo niedostępny.
 
 - Mózg pokazuje odnośnik do przeglądu tylko wtedy, gdy prowadzi do innej notatki.

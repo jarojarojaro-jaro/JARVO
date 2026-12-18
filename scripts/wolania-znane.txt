@@ -528,6 +528,7 @@ mkfifo
 mkstemp
 mktemp
 model_dump
+model_dump_json
 model_validate_json
 module_from_spec
 monotonic_ns
