@@ -86,6 +86,22 @@ def test_wektory_przyrostowo_i_pelne_przeliczenie_przy_innym_modelu(sk, monkeypa
         ix.zamknij()
 
 
+def test_sekcje_nie_maskuja_brakujacego_wektora(sk):
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        ix.odswiez_wektory(AtrapaWektorow())
+        n = len(_szukane(ix))
+        with ix.db:
+            ix.db.execute("INSERT INTO sekcje(sciezka,rodzic,mtime,rozmiar) VALUES ('pojecia/kopie stron#termin','pojecia/kopie stron',1,10)")
+            ix.db.execute("INSERT INTO wektory SELECT 'pojecia/kopie stron#termin',hash,model,wektor,1,10 FROM wektory LIMIT 1")
+            ix.db.execute("DELETE FROM wektory WHERE sciezka='pojecia/kopie stron'")
+        assert w.pokrycie_wektorow(ix.db, MODEL) == (n, n + 1)
+        assert w.pokrycie_wektorow(ix.db, 'inny') == (0, n + 1)
+    finally:
+        ix.zamknij()
+
+
 def test_szukanie_wektorami_i_powrot_do_slow(sk):
     ix = w.Indeks(sk)
     try:

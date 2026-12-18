@@ -671,23 +671,6 @@ def sprawdz_brame(u: Uklad, ot) -> dict:
                   "jarvo status; jarvo logs brama")
 
 
-def _liczby_wektorow(stan: Path, model: str, poza: tuple[str, ...]) -> tuple[int, int]:
-    """(wektorów modelu `model`, notatek w wyszukiwaniu) z state/wiedza.db, tylko do odczytu; (0, 0) bez bazy. `poza`:
-    foldery bez wektorów (wiedza.POZA_WYSZUKIWANIEM: źródła, szkice, archiwum)."""
-    try:
-        db = sqlite3.connect((stan / "wiedza.db").as_uri() + "?mode=ro", uri=True, timeout=2)
-    except sqlite3.Error:
-        return 0, 0
-    try:
-        notatek = sum(1 for (s,) in db.execute("SELECT sciezka FROM pliki") if not s.startswith(poza))
-        wektorow = db.execute("SELECT count(*) FROM wektory WHERE model = ?", (model,)).fetchone()[0] if model else 0
-        return wektorow, notatek
-    except sqlite3.Error:                                # indeks sprzed wektorów albo pusty
-        return 0, 0
-    finally:
-        db.close()
-
-
 def sprawdz_wektory(u: Uklad, ot) -> dict:
     """Model e5-small (narzedzia.json), usługa `wektory` nadzorcy (stan i /zdrowie z tokenem ze state/wektory.json)
     i wektory notatek w indeksie. Bez nich przypomnienia działają słowami, więc najwyżej uwaga; lekka instalacja bez
@@ -720,8 +703,15 @@ def sprawdz_wektory(u: Uklad, ot) -> dict:
         opis = f"usługa {usluga.get('stan') or 'nie działa'}" + (f" ({usluga['powod']})" if usluga.get("powod") else "")
         return _wynik(nazwa, "uwaga", f"{opis}; {klient.blad or 'brak odpowiedzi'}: przypomnienia szukają słowami",
                       "jarvo logs wektory; jarvo status")
-    wektorow, notatek = _liczby_wektorow(stan_skarbca(u), klient.model, lib.POZA_WYSZUKIWANIEM)
-    opis = f"{klient.model}, usługa działa (PID {zdrowie.get('pid')}), wektory: {wektorow}/{notatek} notatek"
+    try:
+        uri = (stan_skarbca(u) / "wiedza.db").as_uri() + "?mode=ro"
+        with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=2)) as db:
+            wektorow, notatek = lib.pokrycie_wektorow(db, klient.model)
+    except sqlite3.Error:
+        return _wynik(nazwa, "uwaga", "nie można odczytać indeksu wektorów", "jarvo wiedza indeksuj")
+    if not notatek or not klient.model:
+        return _wynik(nazwa, "uwaga", "pusty indeks lub nieznany model wektorów", "jarvo wiedza indeksuj")
+    opis = f"{klient.model}, usługa działa (PID {zdrowie.get('pid')}), wektory: {wektorow}/{notatek} wpisów z sekcjami"
     if wektorow < notatek:
         return _wynik(nazwa, "uwaga", opis + " (część notatek szukana tylko słowami)",
                       "jarvo wiedza indeksuj (osadza brakujące; robi to też każda kompilacja i start usługi)")

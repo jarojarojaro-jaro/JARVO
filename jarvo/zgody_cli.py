@@ -59,7 +59,7 @@ for imie, dom in domy:
     lacze = os.path.islink(wt) or getattr(os.path, "isjunction", lambda _p: False)(wt)   # Windows: junction
     od = os.lstat(wt).st_mtime if lacze else None
     wynik.append({"profil": imie, "wlaczona": isinstance(wl, list) and nazwa in [str(x) for x in wl],
-                  "jest": (wt / "plugin.yaml").is_file(), "wtyczka_od": od, "blad": blad})
+                  "jest": (wt / "plugin.yaml").is_file() and (wt / "__init__.py").is_file(), "wtyczka_od": od, "blad": blad})
 print(json.dumps(wynik))
 """
 
@@ -164,9 +164,9 @@ def skanuj_ladowanie(u: Uklad, start: float, *, strefa: dt.tzinfo | None = None)
     for imie, dom in _domy_bramy(u):
         log = dom / "logs" / "errors.log"
         kopia = dom / "logs" / "errors.log.1"
-        if not log.is_file():            # profil bez errors.log nie zapisał żadnego błędu, więc i błędu ładowania
-            continue
         ma_kopie = kopia.exists()
+        if not log.is_file() and not ma_kopie:
+            continue
         czesci: list[tuple[str, dt.tzinfo]] = []
         niepelny = False
         obciety_caly = False
@@ -243,13 +243,20 @@ def profile(u: Uklad, uruchom: Callable | None = None) -> list[dict] | str:
 
 def sprawdzenie(u: Uklad, *, uruchom: Callable | None = None, flota_agenci: list[str] | None = None,
                 start: float | None = ...) -> dict:
-    """Jeden wiersz doctora: wtyczka zgód w każdym profilu i w hoście, widziana przez działającą bramę."""
+    """Instalacja i konfiguracja wtyczki. To nie jest potwierdzenie załadowania w procesie bramy."""
     if not (u.dane / "config.yaml").is_file():
         return _wynik("uwaga", "nie sprawdzone (brak <dane>/config.yaml: Jarvo nie jest zainstalowane)")
     stan = profile(u, uruchom)
     if isinstance(stan, str):
         return _wynik("uwaga", f"nie sprawdzone ({stan})", "Uruchom instalację ponownie.")
-    floty = set(flota.agenci_buildu(u) if flota_agenci is None else flota_agenci) | {"host"}
+    oczekiwane = flota.agenci_buildu(u) if flota_agenci is None else flota_agenci
+    if flota_agenci is None and not oczekiwane:
+        return _wynik("uwaga", "nie można ustalić listy profili floty z BUILD.json", "Sprawdź instalację floty.")
+    floty = set(oczekiwane) | {"host"}
+    brakujace = floty - {p.get("profil") for p in stan if isinstance(p, dict)} - {lekki_profil.PROFIL}
+    if brakujace:
+        return _wynik("blad", "brak profilu lub konfiguracji: " + ", ".join(sorted(brakujace)),
+                      "Sprawdź instalację profili i ich config.yaml.")
     start = start_bramy(u) if start is ... else start
     bez_floty, bez_innych, po_starcie = [], [], []
     for p in stan:
@@ -273,4 +280,4 @@ def sprawdzenie(u: Uklad, *, uruchom: Callable | None = None, flota_agenci: list
                       "Usuń taki profil albo skopiuj do niego wtyczkę z <dane>/plugins i włącz ją w jego config.yaml; "
                       "potem jarvo serwis --restart brama.")
     profili = sum(1 for p in stan if isinstance(p, dict) and p.get("profil") not in ("host", lekki_profil.PROFIL))
-    return _wynik("ok", f"host i {profili} profili z {NAZWA}" + ("" if start is None else "; brama je widzi"))
+    return _wynik("ok", f"host i {profili} profili z {NAZWA}: pliki i konfiguracja")

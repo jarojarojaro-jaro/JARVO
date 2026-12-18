@@ -371,19 +371,25 @@ def test_nieudane_odchudzanie_ponawiane_w_kolejnej_turze(dane, monkeypatch):
     assert (profil / lib.ARCHIWUM_PAMIECI).exists()
 
 
-def test_put_pamieci_zwraca_stan_po_odchudzaniu(dane):
-    """PUT pamięci z Mózgu po odchudzeniu w synchronizacji zwraca końcową wersję, listę wpisów i zapisuje ją w LOG."""
+def test_mozg_zachowuje_zatwierdzone_wpisy_po_przekroczeniu_progu(dane):
     sk, d, profil = dane["sk"], dane["dane"], dane["profil"]
     panel = pm.Panel(sk.root, sk.stan, repo=dane["tmp"] / "repo", dane=d)
-    g = panel.pamiec()
-    wpisy = [f"Wpis panelu {i}: " + "p" * 38 for i in range(5)]                    # 287 z 300 znaków -> zawór zdejmie 2
-    r = panel.zapisz_pamiec("memory", wpisy, g["memory"]["wersja"])
-    na_dysku = w.stan_pamieci(profil, "memory")
-    assert r["wpisy"] == wpisy[2:] and r["wersja"] == na_dysku["wersja"] and r["uzyte"] == na_dysku["uzyte"]
-    assert "wpisów 2 → 3" in (sk.root / "LOG.md").read_text(encoding="utf-8")
-    # kolejny PUT z otrzymaną wersją przechodzi bez fałszywego 409
-    r2 = panel.zapisz_pamiec("memory", [*r["wpisy"], "Nowy krótki"], r["wersja"])
-    assert len(r2["wpisy"]) == 4
+    (profil / "config.yaml").write_text("memory:\n  memory_char_limit: 6000\n", encoding="utf-8")
+    stare = [f"{i:02d}" + "a" * 331 for i in range(16)]
+    wpisy = [*stare, "b" * 226]
+    r = panel.zapisz_pamiec("memory", wpisy, panel.pamiec()["memory"]["wersja"])
+    assert r["uzyte"] == 5602 and r["wpisy"] == wpisy
+    w.synchronizuj_pamiec(sk, profil, "jarvo")
+    assert w.stan_pamieci(profil, "memory")["wpisy"] == wpisy
+    assert all(x in sk.wczytaj(r["notatka"]).tresc for x in wpisy)
+    assert "wpisów 2 → 17" in (sk.root / "LOG.md").read_text(encoding="utf-8")
+    r2 = panel.zapisz_pamiec("memory", [*wpisy, "Nowy krótki"], r["wersja"])
+    plik = profil / "memories" / "MEMORY.md"
+    with plik.open("a", encoding="utf-8") as f:
+        f.write("\n§\nNowy fakt Hermesa")
+    w.synchronizuj_pamiec(sk, profil, "jarvo")
+    assert panel.pamiec()["memory"]["wpisy"] == [*r2["wpisy"], "Nowy fakt Hermesa"]
+    assert not (profil / w.ARCHIWUM_PAMIECI).exists()
 
 
 def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):

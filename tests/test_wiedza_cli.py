@@ -347,6 +347,17 @@ def test_wektory_w_diagnozie(inst, capsys):
         assert r["stan"] == "ok" and "wektory: 0/" not in r["opis"], r
         assert wc.polecenie_wiedza_status(u, _a(json=False), [], ot) == 0
         assert f"usługa: działa ({MODEL})" in capsys.readouterr().out
+        ix = w.Indeks(w.Skarbiec(wc.skarbiec(u), wc.stan_skarbca(u)))
+        try:
+            with ix.db:
+                ix.db.execute("UPDATE wektory SET mtime=mtime-1")
+            assert wc.sprawdz_wektory(u, ot)["stan"] == "uwaga"
+            with ix.db:
+                ix.db.execute("DROP TABLE wektory")
+            wynik = wc.sprawdz_wektory(u, ot)
+            assert wynik["stan"] == "uwaga" and "nie można odczytać" in wynik["opis"]
+        finally:
+            ix.zamknij()
     assert wc.polecenie_wiedza_indeksuj(u, _a(pelny=False), [], ot) == 0               # bez usługi: bez błędu
     assert "usługa wektorów nie działa" in capsys.readouterr().out
 

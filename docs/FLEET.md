@@ -205,6 +205,8 @@ agent”) albo prosi o to Jarva, który woła `jarvo agent nowy --nazwa … --ro
   podagenci, jak `jarvo update`), potem pod zamkiem aktualizacji robi build i instalację floty z restartem bramy i panelu.
   Stan dla panelu: `<dane>/jarvo/state/agenci-wdrozenie.json` (`czeka`, `wdraza`, `gotowe`, `blad`).
   Gotowość wymaga potwierdzenia profili przez instalator. Nowe zgłoszenie w trakcie budowy czeka na następne wdrożenie.
+  Aktualizacja zachowuje katalog wycofanej umiejętności, jeśli zawiera prywatną lub nadal używaną umiejętność. Bez źródła nie usuwa niczego.
+  `jarvo doctor` porównuje profile z listą z budowy. Obecność plików i konfiguracji nie jest potwierdzeniem uruchomienia wtyczki w bramie.
 - **Build**: `jarvo/flota.py` podaje katalog w `JARVO_AGENCI`, `fleetlib.wlasni_agenci` robi z wpisu aktywnego
   specjalistę z `telegram_topic` = slug (stała rozmowa w lewej kolumnie, skarbiec `agenci/<agent>/`, katalog roboczy,
   wiersz w tabeli „komu oddać”), a `build.py` dokłada brakujące pliki profilu z `shared/templates/agent-wlasny/`

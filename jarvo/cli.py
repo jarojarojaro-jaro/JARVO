@@ -1255,7 +1255,7 @@ def zbierz_diagnoze(u: Uklad, ot: Otoczenie) -> dict:
               sprawdz_git(u, ot)]
     if _zainstalowane(u):                       # lekka instalacja: brak dodatku to informacja (jarvo dodatki)
         wyniki.append(_dodatki().sprawdzenie(u))
-    if (u.dane / "profiles").is_dir():          # skarbiec, rutyny i Telegram mają sens dopiero z flotą (K08)
+    if (u.dane / "profiles").is_dir() or (u.build / "BUILD.json").is_file():
         from . import wiedza_cli, zgody_cli
         wyniki += wiedza_cli.sprawdzenia(u, ot)
         wyniki.append(zgody_cli.sprawdzenie(u))  # wtyczka zgód w każdym profilu bramy (sekcja d, Z39)

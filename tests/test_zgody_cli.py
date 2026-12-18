@@ -22,6 +22,7 @@ def _profil(dom: Path, *, wlaczona=True, jest=True):
     if jest:
         (dom / "plugins" / zc.NAZWA).mkdir(parents=True, exist_ok=True)
         (dom / "plugins" / zc.NAZWA / "plugin.yaml").write_text("name: jarvo-zgody\n", encoding="utf-8")
+        (dom / "plugins" / zc.NAZWA / "__init__.py").write_text("# plugin", encoding="utf-8")
 
 
 @pytest.fixture
@@ -37,6 +38,26 @@ def u(tmp_path, monkeypatch):
 def test_wszystkie_profile_z_wtyczka(u):
     w = zc.sprawdzenie(u, flota_agenci=["jarvo", "jarvo-web"], start=None)
     assert w["stan"] == "ok" and "host i 2 profili" in w["opis"]
+
+
+def test_doctor_wymaga_kazdego_profilu_i_kodu_wtyczki(u):
+    u.build.mkdir(parents=True, exist_ok=True)
+    (u.build / "BUILD.json").write_text(json.dumps({"agents": [{"agent": "jarvo"}, {"agent": "jarvo-web"}]}))
+    web = u.dane / "profiles" / "jarvo-web"
+    web.rename(u.dane / "odlozony")
+    wynik = zc.sprawdzenie(u, start=None)
+    assert wynik["stan"] == "blad" and "jarvo-web" in wynik["opis"]
+    (u.dane / "odlozony").rename(web)
+    (web / "plugins" / zc.NAZWA / "__init__.py").unlink()
+    assert zc.sprawdzenie(u, start=None)["stan"] == "blad"
+
+
+def test_sam_obrocony_log_nie_ukrywa_bledu(u):
+    _log_bledow(u.dane, ["2026-12-12 03:17:28,925 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-zgody': timeout"])
+    log = u.dane / "logs/errors.log"
+    log.rename(log.with_name("errors.log.1"))
+    wynik = zc.sprawdzenie_ladowania(u, start=1)
+    assert wynik["stan"] == "uwaga" and "jarvo-zgody" in wynik["opis"]
 
 
 def test_profil_floty_bez_wtyczki_to_blad(u):

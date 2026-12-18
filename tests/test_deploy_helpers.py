@@ -153,6 +153,22 @@ def test_prune_removes_only_managed_skills_missing_from_build(tmp_path):
     assert agent_made.exists() and hidden.exists()
 
 
+def test_prune_chroni_podkatalogi_i_niepelne_zrodlo(tmp_path):
+    build, profile = tmp_path / "build", tmp_path / "profile"
+    old = skill(profile, "vendor/stary", vendored=True)
+    prywatny = skill(old, "moj")
+    plik = prywatny / "notatki.txt"
+    plik.write_text("własne", encoding="utf-8")
+    obecny = skill(old, "obecny", vendored=True)
+    zbedny = skill(profile, "vendor/inny", vendored=True)
+    assert prune_skills.main([str(build), str(profile)]) != 0 and zbedny.exists()
+    build.mkdir()
+    assert prune_skills.main([str(build), str(profile)]) == 0 and zbedny.exists()
+    skill(build, "vendor/stary/obecny", vendored=True)
+    assert prune_skills.main([str(build), str(profile)]) == 0
+    assert plik.read_text(encoding="utf-8") == "własne" and obecny.exists() and not zbedny.exists()
+
+
 # ------------------------------------------------------------------ check-pins
 
 def test_version_range_check():

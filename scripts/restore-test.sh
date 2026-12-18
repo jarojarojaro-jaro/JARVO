@@ -7,13 +7,14 @@ set -a; source "$RESTIC_ENV"; set +a
 TMP="$(mktemp -d /srv/jarvo/backups/restore-XXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
-restic restore latest --tag jarvo --target "$TMP" >/dev/null
-ok=1
-check() { if eval "$2"; then echo "  ✓ $1"; else echo "  ✗ $1"; ok=0; fi; }
-check "config hosta" "test -s \"$TMP/srv/jarvo/data/hermes/config.yaml\""
-check "profile agentów" "ls \"$TMP/srv/jarvo/data/hermes/profiles\" | grep -q jarvo"
-check "dziennik misji" "test -f \"$TMP/srv/jarvo/data/hermes/jarvo/missions/INDEX.md\""
-for db in $(find "$TMP/srv/jarvo/backups/stage/sqlite" -name '*.db' 2>/dev/null); do
-  check "sqlite $(basename "$db")" "sqlite3 \"$db\" 'PRAGMA integrity_check;' | grep -q '^ok$'"
-done
-[[ $ok -eq 1 ]] && echo "✅ $(date -Is) test odtworzenia OK" || { echo "✗ $(date -Is) test odtworzenia NIEUDANY"; exit 1; }
+restic restore latest --tag jarvo --target "$TMP" --verify >/dev/null
+DANE="$TMP/srv/jarvo/data/hermes"
+[[ -s "$DANE/config.yaml" && -s "$DANE/profiles/jarvo/config.yaml" && -f "$DANE/jarvo/missions/INDEX.md" ]] || {
+  echo "Brak konfiguracji hosta, profilu Jarva lub dziennika misji" >&2
+  exit 1
+}
+shopt -s nullglob
+runs=("$TMP"/srv/jarvo/backups/stage/run-*)
+[[ ${#runs[@]} == 1 ]] || { echo "Brak jednoznacznego spisu baz dla tej kopii" >&2; exit 1; }
+python3 -I "$(dirname "$0")/kopia_sqlite.py" sprawdz "${runs[0]}"
+echo "$(date -Is) test odtworzenia OK"

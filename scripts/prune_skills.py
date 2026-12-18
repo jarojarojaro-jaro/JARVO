@@ -24,26 +24,45 @@ def managed(skill_dir: Path) -> bool:
     return any(k in head for k in ("\n  jarvo:", "\njarvo:", "\n  tars:", "\ntars:"))  # tars: instalacje sprzed zmiany nazwy
 
 
+def _pliki(root: Path):
+    for p in root.iterdir():
+        if p.is_symlink() or getattr(p, "is_junction", lambda: False)():
+            yield p
+        elif p.is_dir():
+            yield from _pliki(p)
+        else:
+            yield p
+
+
 def main(argv: list[str]) -> int:
     build_root, profile_root = Path(argv[0]), Path(argv[1])
     dry = "--dry-run" in argv
     if not profile_root.exists():
         return 0
+    if not build_root.is_dir() or build_root.is_symlink() or profile_root.is_symlink():
+        print("Pominięto porządki: brak pewnego katalogu źródła lub profilu.", file=sys.stderr)
+        return 1
+    # Najpierw pełny spis. rglob może przemilczeć błąd odczytu podkatalogu.
+    def spis(root):
+        return {p.parent.relative_to(root) for p in _pliki(root) if p.name == "SKILL.md"}
+
+    zrodla = spis(build_root)
+    if not zrodla:
+        return 0
+    usun = []
+    chronione = set()
+    for rel in sorted(spis(profile_root), key=lambda p: len(p.parts), reverse=True):
+        katalog = profile_root / rel
+        if (not rel.parts or rel in chronione or rel in zrodla or any(p.startswith(".") for p in rel.parts)
+                or (katalog / "SKILL.md").is_symlink() or not managed(katalog)):
+            chronione.update(rel.parents)
+        else:
+            usun.append(rel)
     removed = []
-    # lista z góry: kasowanie katalogów w trakcie rglob wywraca iterację
-    for skill_md in sorted(profile_root.rglob("SKILL.md")):
-        skill_dir = skill_md.parent
-        if not skill_md.exists():   # leżał w katalogu skasowanym wcześniej w tej pętli
-            continue
-        rel = skill_dir.relative_to(profile_root)
-        if any(p.startswith(".") for p in rel.parts):
-            continue
-        if not managed(skill_dir):
-            continue
-        if not (build_root / rel / "SKILL.md").exists():
-            removed.append(rel.as_posix())           # w komunikacie z „/” także na Windows
-            if not dry:
-                shutil.rmtree(skill_dir)
+    for rel in usun:
+        removed.append(rel.as_posix())
+        if not dry:
+            shutil.rmtree(profile_root / rel)
     if removed:
         print(("[dry-run] " if dry else "") + f"usunięte skille spoza buildu: {', '.join(sorted(removed))}")
     return 0

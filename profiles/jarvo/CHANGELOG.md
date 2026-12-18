@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Aktualizacja chroni zagnieżdżone umiejętności użytkownika, a Mózg zachowuje zatwierdzone wpisy pamięci przy automatycznej archiwizacji.
+- Diagnostyka wykrywa brak profilu i nieaktualne wektory, a test odtworzenia VPS wymaga kompletu baz ze spisu źródeł.
+
 - Ponownie wydana decyzja obowiązuje także po uchyleniu tego samego dnia, a korekta notatki może przywrócić wcześniejsze ustalenie.
 - Płatne narzędzia generowania obrazu i filmu wymagają sprawnego licznika, a gotowość nowego agenta wymaga potwierdzenia instalacji profilu.
 

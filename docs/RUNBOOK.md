@@ -306,7 +306,7 @@ sudo crontab -e
 ```
 
 Bazy SQLite (`state.db` i `kanban.db` profili, rozmowy aplikacji `jarvo/state/rozmowy.db`) `backup.sh` kopiuje przez
-`sqlite3 .backup`, bez zatrzymywania floty; zwykłe `cp` samego pliku gubi zapisy, które są jeszcze w `-wal`. Ręczna
+`sqlite3.Connection.backup()` w Pythonie 3, bez zatrzymywania floty. W `backups/stage/run-*/` są `bazy.json` i katalog `sqlite/` ze ścieżkami względem `data/hermes/`. Test porównuje spis, sumy plików i integralność baz oraz odczytuje rozmowy, jeśli były w kopii. Stare kopie bez spisu wymagają ręcznej kontroli. Ręczna
 kopia rozmów (`umask 077`, bo kopia ma treść rozmów i nie może być czytelna dla innych):
 `(umask 077; sqlite3 /srv/jarvo/data/hermes/jarvo/state/rozmowy.db ".backup '/srv/jarvo/backups/rozmowy.db'")`.
 Obok leżą kopie sprzed migracji schematu (`rozmowy.db.bak-v<wersja>`, dwie ostatnie) i `agenci.json` (agenci testowi

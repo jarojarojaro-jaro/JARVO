@@ -212,12 +212,12 @@ zmodyfikowanych wersji). Szczegóły: [TOOLBOX.md](TOOLBOX.md#polityka-licencji)
 ## 6. Backupy
 
 - **Co:** `data/hermes` (profile, pamięć, sesje, misje, wiedza, workspace’y bez cache i `node_modules`),
-  bazy SQLite (`state.db`, `kanban.db`…) jako spójne kopie online (`sqlite3 .backup`), `compose/` i `secrets/`.
+  bazy SQLite (`state.db`, `kanban.db`…) jako spójne kopie online z Pythonem 3, `compose/` i `secrets/`.
   Dumpy Postgresa dojdą razem z Honcho/Postiz. Skrypt: `scripts/backup.sh`.
 - **Czym:** restic → magazyn S3-kompatybilny poza VPS (inny dostawca albo region).
 - **Kiedy:** co noc, retencja 7 dziennych / 4 tygodniowe / 12 miesięcznych.
 - **Test odtworzenia:** raz w miesiącu `scripts/restore-test.sh` odtwarza ostatni snapshot do katalogu
-  tymczasowego i sprawdza kluczowe pliki (wynik w logu). Backup, którego nikt nie odtworzył, nie jest backupem.
+  tymczasowego i sprawdza kluczowe pliki, kompletność względem spisu z chwili kopii, sumy i integralność baz. Brak spisu lub zero baz oznacza brak potwierdzenia, nie sukces. To test danych, nie uruchomienia usług.
 
 ---
 

@@ -1821,7 +1821,7 @@ class Indeks:
                 for (s, h, m, n, _t), v in zip(paczka, wektory):
                     self.db.execute("INSERT OR REPLACE INTO wektory VALUES (?,?,?,?,?,?)", (s, h, model, wektor_do_bajtow(v), m, n))
             wynik["nowe"] += len(paczka)
-        wynik["wektorow"] = self.db.execute("SELECT count(*) FROM wektory WHERE model = ?", (model,)).fetchone()[0]
+        wynik["wektorow"], wynik["notatek"] = pokrycie_wektorow(self.db, model)
         return wynik
 
     def notatki(self) -> list[sqlite3.Row]:
@@ -2870,6 +2870,11 @@ def zapisz_pamiec(profil: str | Path, cel: str, wpisy, wersja: str, skaner=None,
             raise BladPamieci("zmieniona", "pamięć zmieniła się w międzyczasie (agent albo inne okno); wczytaj ponownie",
                               409, aktualna=stan_pamieci(profil, cel, meta))
         tresc = SEPARATOR_PAMIECI.join(czyste)
+        # Właściciel zatwierdził tę listę w Mózgu. Zawór pod tym samym zamkiem nie przenosi jej do archiwum.
+        ochrona = plik.with_suffix(".mozg.json")
+        skroty = [_skrot_wpisu(w) for w in czyste]
+        if not ochrona.exists() or teraz["wpisy"] != czyste:
+            zapisz_atomowo(ochrona, json.dumps(skroty))
         # bajty jak z zapisu tekstowego (_zapisz_jak_hermes): na Windows koniec linii to CRLF
         if not plik.exists() or plik.read_bytes() != tresc.replace("\n", os.linesep).encode("utf-8"):
             _zapisz_jak_hermes(plik, tresc)
@@ -3021,12 +3026,21 @@ def _odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> tuple
             wpisy = czytaj_pamiec(plik)["wpisy"]
             if len(SEPARATOR_PAMIECI.join(wpisy)) <= pelna:
                 return [], None, False
+            try:
+                zapis = json.loads(plik.with_suffix(".mozg.json").read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                zapis = []
+            if not isinstance(zapis, list) or not all(isinstance(s, str) and re.fullmatch(r"[0-9a-f]{64}", s) for s in zapis):
+                return [], None, True
+            chronione = set(zapis)
             zostaja, zdjete = list(wpisy), []
-            for w in wpisy:
-                if len(SEPARATOR_PAMIECI.join(zostaja)) <= po or len(zostaja) <= 1:
+            uzyte = len(SEPARATOR_PAMIECI.join(wpisy))
+            for w in wpisy[:-1]:
+                if uzyte <= po:
                     break
-                if w in znane and not zawiera_sekret(w):
+                if w in znane and (not chronione or _skrot_wpisu(w) not in chronione) and not zawiera_sekret(w):
                     zostaja.remove(w)
+                    uzyte -= len(w) + len(SEPARATOR_PAMIECI)
                     zdjete.append(w)
             if not zdjete:
                 return [], None, False
@@ -4272,13 +4286,26 @@ def status(sk: Skarbiec, ix: Indeks) -> dict:
             "klucze": stan_kluczy(ix)}
 
 
+def pokrycie_wektorow(db: sqlite3.Connection, model: str) -> tuple[int, int]:
+    """Aktualne osadzenia / wszystkie wyszukiwane wpisy, także sekcje. Bez modelu liczymy dowolny."""
+    zapytanie = """SELECT w.sciezka, v.sciezka IS NOT NULL FROM wpisy w LEFT JOIN wektory v
+                   ON v.sciezka=w.sciezka AND v.mtime=w.mtime AND v.rozmiar=w.rozmiar
+                   AND (?='' OR v.model=?) AND length(v.wektor)>0"""
+    aktualne = razem = 0
+    for sciezka, pasuje in db.execute(zapytanie, (model, model)):
+        if not sciezka.startswith(POZA_WYSZUKIWANIEM):
+            razem += 1
+            aktualne += pasuje
+    return aktualne, razem
+
+
 def stan_wektorow(sk: Skarbiec, ix: Indeks) -> dict:
     """Wektory w indeksie wg modelu i usługa (state/wektory.json, bez zapytania do niej): dla statusu i doctora."""
     klient = KlientWektorow(sk.stan)
     modele = {r[0]: r[1] for r in ix.db.execute("SELECT model, count(*) FROM wektory GROUP BY model")}
-    notatek = sum(1 for r in ix.db.execute("SELECT sciezka FROM pliki") if not r[0].startswith(POZA_WYSZUKIWANIEM))
+    aktualne, notatek = pokrycie_wektorow(ix.db, klient.model or "")
     return {"usluga": klient.dostepny, "model": klient.model, "powod": "" if klient.dostepny else klient.blad,
-            "modele": modele, "wektorow": modele.get(klient.model, 0) if klient.model else sum(modele.values()),
+            "modele": modele, "wektorow": aktualne,
             "notatek": notatek}
 
 

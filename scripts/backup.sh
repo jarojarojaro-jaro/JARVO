@@ -12,21 +12,22 @@ set -a; source "$RESTIC_ENV"; set +a
 
 DATA=/srv/jarvo/data
 STAGE=/srv/jarvo/backups/stage
+umask 077
 mkdir -p "$STAGE"
-rm -rf "${STAGE:?}"/*
-
+exec 9>"$STAGE.lock"
+flock -n 9 || { echo "Kopia już trwa" >&2; exit 1; }
+RUN=$(mktemp -d "$STAGE/run-XXXXXXXX")
+trap 'rm -r -- "$RUN"' EXIT
+SCRIPT=$(cd "$(dirname "$0")" && pwd)
 echo "▶ $(date -Is) spójne kopie baz SQLite"
-# kopie online (bez zatrzymywania gatewaya): .backup gwarantuje spójność przy WAL
-find "$DATA/hermes" -name '*.db' -type f -size +0 | while read -r db; do
-  rel="${db#$DATA/hermes/}"
-  mkdir -p "$STAGE/sqlite/$(dirname "$rel")"
-  sqlite3 "$db" ".backup '$STAGE/sqlite/$rel'"
-done
+python3 -I "$SCRIPT/kopia_sqlite.py" przygotuj "$DATA/hermes" "$RUN"
+python3 -I "$SCRIPT/kopia_sqlite.py" sprawdz "$RUN"
 
 echo "▶ restic backup"
 restic snapshots >/dev/null 2>&1 || restic init
 restic backup \
   --tag jarvo \
+  --exclude "$STAGE/sqlite" \
   --exclude "$DATA/hermes/**/*.db" --exclude "$DATA/hermes/**/*.db-wal" --exclude "$DATA/hermes/**/*.db-shm" \
   --exclude "$DATA/hermes/**/cache" --exclude "$DATA/hermes/**/*_cache" --exclude "$DATA/hermes/**/node_modules" \
   --exclude "$DATA/hermes/jarvo/workspaces/**/node_modules" --exclude "$DATA/hermes/**/browser_screenshots" \
