@@ -19,6 +19,8 @@
     "three": "0.187.0"
   },
   "overrides": {
+    "css-what": "8.1.0",
+    "glob": "14.0.6",
     "dembrandt": {
       "playwright-core": "$playwright-core"
     }

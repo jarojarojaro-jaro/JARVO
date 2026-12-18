@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Narzędzia do optymalizacji SVG i sprawdzania linków używają poprawionych wersji css-what i glob.
+
 - Filmy z marką Jarvo używają logo z jarvo.pl, a narzędzia generowania obrazu i filmu odrzucają prośby o wymyślenie znaku Jarva.
 
 - Pod odpowiedzią widać dostawcę i model potwierdzone przez Hermesa, a przy różnicy również wybór przekazany w żądaniu.
