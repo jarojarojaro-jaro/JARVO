@@ -358,6 +358,22 @@ def test_nieznany_wynik_blokuje_powtorke_po_dobie_i_zmianie_tytulu(tmp_path):
     wej.zapisz_platnosc("b.pl", "Plan")
 
 
+@pytest.mark.parametrize("pola", [
+    '"stan":null', '"stan":"nieznany_status"', '"stan":"wynik_nieznany","stan":null',
+    '"stan":"wynik_nieznany","strona":"b.pl"',
+])
+def test_niejednoznaczna_historia_nie_pozwala_na_kolejna_platnosc(tmp_path, pola):
+    plik = tmp_path / "platnosci.json"
+    historia = '[{"t":1,"strona":"a.pl","tytul":"Plan",' + pola + '}]'
+    plik.write_text(historia, encoding="utf-8")
+    wej = wejscie_natywne.WejscieNatywne(tmp_path, "test")
+    with pytest.raises(ValueError):
+        wej.poprzednia_platnosc("a.pl", "Powrót z banku")
+    with pytest.raises(ValueError):
+        wej.zapisz_platnosc("a.pl", "Powrót z banku")
+    assert plik.read_text(encoding="utf-8") == historia
+
+
 def test_dwie_uslugi_komputera_jedna_rezerwacja(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
 

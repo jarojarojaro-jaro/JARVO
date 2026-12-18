@@ -153,16 +153,16 @@ def _poprawna_zgoda(z: dict) -> bool:
             and koniec <= uzyta + DOKONCZENIE_PLATNOSCI_S + 0.001)
 
 
-def _jednoznaczny_obiekt(pary: list[tuple[str, object]]) -> dict:
+def jednoznaczny_obiekt(pary: list[tuple[str, object]]) -> dict:
     wynik = dict(pary)
     if len(wynik) != len(pary):
-        raise ValueError("Powtórzone pole w rejestrze zgód płatności")
+        raise ValueError("Powtórzone pole w rejestrze płatności")
     return wynik
 
 
 def _zgody_platnosci(dane: str | Path) -> list[dict]:
     try:
-        d = json.loads(_plik_platnosci(dane).read_text(encoding="utf-8"), object_pairs_hook=_jednoznaczny_obiekt)
+        d = json.loads(_plik_platnosci(dane).read_text(encoding="utf-8"), object_pairs_hook=jednoznaczny_obiekt)
     except FileNotFoundError:
         return []
     if not isinstance(d, dict) or type(d.get("wersja")) is not int or d["wersja"] != 1 or not isinstance(d.get("zgody"), list):

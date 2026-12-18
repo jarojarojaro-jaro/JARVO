@@ -76,9 +76,7 @@ PETLA_OSTRZEZENIE = 3
 PETLA_ODMOWA = 5
 MAKS_CYKL = 6                     # działań w jednym powtarzanym ciągu
 # Płatność idempotentna: klik przycisku płatności w karcie, w której wpisano dane karty (pole karty albo fill_card),
-# Komputer zapisuje w `<dane>/jarvo/komputer/platnosci.json` (strona i tytuł, bez kwot i danych karty). Druga
-# płatność na tej samej stronie w ciągu PLATNOSC_ODSTEP s robi właściciel: wcześniejsza mogła przejść (8.12 zakup
-# Higgsfield przeszedł o 16:17, a kolejne karty kanbana od 16:30 próbowały kupić go znowu).
+# Komputer zapisuje w `<dane>/jarvo/komputer/platnosci.json`. Odstęp dotyczy tylko dawnych wpisów bez stanu.
 PLATNOSC_ODSTEP = 24 * 3600.0
 OKNO_PLATNOSCI = 3600.0           # s: tyle karta przeglądarki z wpisanymi danymi karty liczy się jako płatność w toku
 WYPELNIJ_KARTE = "fill_card"
@@ -531,8 +529,7 @@ class SesjaNatywna(wejscie.Sesja):
         return cel[0]["okno"][1] if cel else self.ctx._nr_okna(args)
 
     def _druga_platnosc(self, nazwa: str, args: dict) -> zasady.Werdykt | None:
-        """Klik przycisku płatności w karcie z wpisanymi danymi karty: druga płatność na tej stronie w ciągu
-        PLATNOSC_ODSTEP s to krok właściciela; pierwsza zostaje zapamiętana w `_zapisz`."""
+        """Przy nierozliczonej próbie ponowienie wymaga nowej zgody. Rezerwacja następuje w `_zapisz`."""
         s = self.wejscie.sterownik
         if nazwa not in ("click", "double_click") or s is None or not zasady._celowane(args):
             return None
@@ -774,12 +771,14 @@ class WejscieNatywne:
 
     def _platnosci(self) -> list[dict]:
         try:
-            wpisy = json.loads(self._plik_platnosci.read_text(encoding="utf-8"))
+            wpisy = json.loads(self._plik_platnosci.read_text(encoding="utf-8"),
+                               object_pairs_hook=zgoda_karty.jednoznaczny_obiekt)
         except FileNotFoundError:
             return []
         if not isinstance(wpisy, list) or not all(
                 isinstance(w, dict) and type(w.get("t")) in (int, float) and 0 < w["t"] < 1e12
                 and isinstance(w.get("strona"), str) and w["strona"] and isinstance(w.get("tytul"), str)
+                and ("stan" not in w or w["stan"] == "wynik_nieznany")
                 for w in wpisy):
             raise ValueError("Niepoprawna historia prób płatności")
         return wpisy
