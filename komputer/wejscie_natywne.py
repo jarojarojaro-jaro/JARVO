@@ -547,7 +547,7 @@ class SesjaNatywna(wejscie.Sesja):
         swieza = self.ctx.zgoda_kliku
         if swieza and zgoda_karty.przekracza_zgode(swieza["kwota"], przycisk[0]):
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_kwota",
-                                  "Nie potwierdzono kwoty i waluty na przycisku w granicach zgody. Nie kliknięto.")
+                                  "Nie potwierdzono kwoty, waluty lub okresu płatności na przycisku. Nie kliknięto.")
         strona = zasady_natywne.strona(okno.url)
         maskuj = getattr(s, "_bez_hasla", None)
         tytul = maskuj(okno.tytul) if callable(maskuj) else okno.tytul

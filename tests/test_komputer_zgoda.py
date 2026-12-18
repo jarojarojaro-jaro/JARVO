@@ -305,6 +305,13 @@ def test_uszkodzona_historia_nie_daje_zgody_i_nie_znika(tmp_path):
     ("5 USD", "Pay USD 5 EUR", True), ("5 USD", "Pay EUR $5", True),
     ("5 PLN", "Zapłać 5 zł / €", True), ("5 EUR", "Pay €5 GBP", True),
     ("5 USD", "Pay USD $5", False), ("5 USD", "Pay $5 USD", False),
+    ("5 USD", "Pay $5 monthly", True), ("5 PLN", "Zapłać 5 zł/mies.", True),
+    ("5 USD miesięcznie", "Pay $5/year", True), ("5 USD rocznie", "Pay $5", True),
+    ("5 PLN miesięcznie", "Zapłać 5 zł co miesiąc", False), ("5 USD rocznie", "Pay $5 annually", False),
+    ("5 USD", "Subscribe $5", True), ("5 USD", "Pay $5 weekly", True),
+    ("5 USD miesięcznie", "Pay $5 monthly or annually", True),
+    ("5 USD miesięcznie", "Pay $5 monthly then weekly", True),
+    ("5 USD", "Pay $5 quarterly", True), ("5 USD monthly", "Subscribe $5/mo", False),
 ])
 def test_kwota_na_przycisku(kwota, cel, odmowa):
     assert zgoda_karty.przekracza_zgode(kwota, cel) is odmowa

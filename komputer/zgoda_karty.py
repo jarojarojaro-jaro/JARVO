@@ -100,6 +100,30 @@ def _cena(m: re.Match) -> tuple[str, int]:
     return _SKROTY_WALUT.get(waluta, waluta), int(liczba) * 100 + int(grosze.ljust(2, "0"))
 
 
+_OKRESY = {
+    "miesiac": re.compile(r"\b(?:monthly|per month|every month|miesięcznie|co miesiąc)\b|/\s*(?:mo|month|mies|miesiąc)\b"),
+    "rok": re.compile(r"\b(?:yearly|annually|per year|every year|rocznie|co rok)\b|/\s*(?:yr|year|rok)\b"),
+}
+_NIEZNANY_OKRES = re.compile(r"\b(?:weekly|daily|quarterly|biweekly|bimonthly|semiannual\w*|fortnightly|"
+                              r"tygodniowo|dziennie|kwartalnie|półrocznie|every|co|per)\b|/")
+_SUBSKRYPCJA = re.compile(r"\b(?:subskry\w*|subscr\w*|odnawi\w*|renew\w*|recurring|cykliczn\w*)\b")
+
+
+def _okres_platnosci(tekst: str) -> str | None:
+    """Pusty wynik: bez oznaczenia cyklu. None: cykl nieznany albo sprzeczny."""
+    tekst = " ".join(tekst.lower().split())
+    okres = ""
+    for nazwa, wzorzec in _OKRESY.items():
+        tekst, liczba = wzorzec.subn(" ", tekst)
+        if liczba:
+            if okres or liczba > 1:
+                return None
+            okres = nazwa
+    if _NIEZNANY_OKRES.search(tekst) or (not okres and _SUBSKRYPCJA.search(tekst)):
+        return None
+    return okres
+
+
 def przekracza_zgode(kwota: str, etykieta: str) -> bool:
     """Jedna czytelna cena na przycisku, w granicach pierwszej kwoty prośby (dalej może być opis kredytu)."""
     limit = _CENA.match(kwota.strip())
@@ -114,6 +138,9 @@ def przekracza_zgode(kwota: str, etykieta: str) -> bool:
     w, ile = _cena(cena)
     # Dwie kwoty poniżej limitu mogą razem go przekroczyć. Nie zgadujemy sumy ani kosztu odnowienia.
     if w != waluta or ile > maks:
+        return True
+    okres = _okres_platnosci(kwota)
+    if okres is None or okres != _okres_platnosci(etykieta):
         return True
     # „USD $5” potwierdza walutę, „EUR $5” jej przeczy. Nie pomijaj oznaczenia poza dopasowaną ceną.
     for poczatek, koniec in ((0, cena.start()), (cena.end(), len(etykieta))):

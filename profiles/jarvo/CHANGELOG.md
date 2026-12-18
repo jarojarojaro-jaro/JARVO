@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Komputer porównuje okres płatności podany na przycisku z okresem w zgodzie na zakup.
+
 - Po wykorzystaniu lub wygaśnięciu zgody na zakup Komputer nie pozwala ponownie zapłacić w tym sklepie na podstawie samego wpisu z sejfu.
 
 - Przy aktualizacji notatki Jarvo rozróżnia warianty oznaczone pojedynczą literą, np. magazyn A i magazyn B.
