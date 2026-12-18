@@ -111,6 +111,8 @@ START = r"""
     const pola = e.matches('[data-akcja]') && [...document.querySelectorAll('.j-eks input')];
     const wybor = pola && pola.map(x => x.checked);
     const s0 = stan();
+    const dodajAudio = e.matches('.thq-ed-track.is-audio .thq-ed-add');
+    const audioOtwarte = dodajAudio && e.ariaPressed === 'true';
     const zaznaczony = e.matches('.thq-ed-item.is-sel');
     const os = e.matches('.thq-ed-track.is-audio,.thq-ed-track.is-text') && e.closest('.thq-ed.is-mobile');
     const odznaczanie = os ? !!os.querySelector('.thq-ed-item.is-sel') : null;
@@ -147,6 +149,7 @@ START = r"""
       mo.disconnect(); ctrl.abort(); proba = null;
       return {ms:p.ms,od_dotkniecia:p.od_dotkniecia,nacisk:p.nacisk,zadania:p.zadania,klik:p.klik,skok:+p.skok.toFixed(5),
         ponowny_wybor:zaznaczony && e.isConnected && e.matches('.thq-ed-item.is-sel'),
+        audio_przed:dodajAudio ? audioOtwarte : null, audio_po:dodajAudio ? e.ariaPressed === 'true' : null,
         odznaczanie, pozostalo:os && !!os.querySelector('.thq-ed-item.is-sel')};
     };
   };
@@ -325,6 +328,17 @@ def proba_ciecia(pg):
     klipy.nth(1).wait_for()
     if klipy.count() != 2 or napisy.count() != 1:
         return 'cięcie obrazu naruszyło napis lub liczbę klipów'
+    pg.locator('.thq-ed-item.is-clip.is-sel').wait_for()
+    tor = pg.locator('.thq-ed-track.is-audio')
+    punkt = tor.evaluate('e => punktKlikniecia(e)')
+    if not punkt['dostepna']:
+        return 'brak dostępnego tła ścieżki audio do odznaczenia klipu'
+    pg.touchscreen.tap(punkt['x'], punkt['y'])
+    pg.locator('.thq-ed-item.is-sel').wait_for(state='detached')
+    audio = tor.locator('.thq-ed-add')
+    audio.tap()
+    pg.locator('.thq-ed-track.is-audio .thq-ed-add[aria-pressed=true]').wait_for()
+    pg.locator('.thq-ed-sheet').wait_for()
     return None
 
 
@@ -462,6 +476,13 @@ def obchod(browser, root, out, wynik, tel):
                         k['ms'] = k['od_dotkniecia'] = None
                     elif system:
                         k['stan'] = ', '.join(system)
+                    elif k.get('klik') and k.get('audio_przed') is not None:
+                        if not k['audio_po']:
+                            k['stan'] = 'błąd próby'
+                            k['powod'] = 'Dodaj audio nie otworzyło narzędzi dźwięku'
+                        elif k['audio_przed']:
+                            k['stan'] = 'już wybrana'
+                            k['ms'] = k['od_dotkniecia'] = None
                     elif k.get('klik') and k.get('odznaczanie') is True and k['pozostalo']:
                         k['stan'] = 'błąd próby'
                         k['powod'] = 'Po dotknięciu tła element pozostał zaznaczony'
