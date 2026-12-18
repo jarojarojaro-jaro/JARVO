@@ -90,10 +90,14 @@ _CENA = re.compile(rf"(?<![\w.,])({_LICZBA})\s*({_WALUTA})(?!\w)"
                    rf"|(?<!\w)({_WALUTA})\s*({_LICZBA})(?![\w.,])", re.I)
 
 
+_INNA_CENA = re.compile(rf"\d|[€£$]|(?<!\w)(?:{_WALUTA})(?!\w)", re.I)
+_SKROTY_WALUT = {"ZŁ": "PLN", "€": "EUR", "£": "GBP", "$": "USD"}
+
+
 def _cena(m: re.Match) -> tuple[str, int]:
     waluta = (m[2] or m[3]).upper()
     liczba, _, grosze = (m[1] or m[4]).replace(",", ".").partition(".")
-    return {"ZŁ": "PLN", "€": "EUR", "£": "GBP", "$": "USD"}.get(waluta, waluta), int(liczba) * 100 + int(grosze.ljust(2, "0"))
+    return _SKROTY_WALUT.get(waluta, waluta), int(liczba) * 100 + int(grosze.ljust(2, "0"))
 
 
 def przekracza_zgode(kwota: str, etykieta: str) -> bool:
@@ -109,8 +113,15 @@ def przekracza_zgode(kwota: str, etykieta: str) -> bool:
         return True
     w, ile = _cena(cena)
     # Dwie kwoty poniżej limitu mogą razem go przekroczyć. Nie zgadujemy sumy ani kosztu odnowienia.
-    return (w != waluta or ile > maks or bool(re.search(r"\d", etykieta[:cena.start()]))
-            or bool(re.search(r"\d", etykieta[cena.end():])))
+    if w != waluta or ile > maks:
+        return True
+    # „USD $5” potwierdza walutę, „EUR $5” jej przeczy. Nie pomijaj oznaczenia poza dopasowaną ceną.
+    for poczatek, koniec in ((0, cena.start()), (cena.end(), len(etykieta))):
+        for znak in _INNA_CENA.finditer(etykieta, poczatek, koniec):
+            nazwa = znak[0].upper()
+            if _SKROTY_WALUT.get(nazwa, nazwa) != waluta:
+                return True
+    return False
 
 
 def _plik_platnosci(dane: str | Path) -> Path:
