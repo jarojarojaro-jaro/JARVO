@@ -1432,6 +1432,31 @@ async function etap3(browser) {
     return { pojawil_sie_ms: pojawilSieMs, tytul: "zmieniony na żywo", usuniecie: "znika na żywo" };
   });
 
+  await krok("4", "czytanie raportu: dopisek z API i odpowiedź nie przesuwają osi, strzałka wraca na dół", async () => {
+    const wid = await nowyW("czytanie raportu");
+    await page.click(`.j-wiersz-w[data-watek="${wid}"]`, { timeout: 5000 });
+    await page.waitForSelector(".j-os-pusto", { timeout: 10000 });
+    const wyslij = async (tekst) => {
+      const w = await apiT("POST", `/rozmowy/${wid}/wiadomosci`, { tekst, klucz: "e2e-" + los() + los() });
+      musi(w.s === 202, `wysyłka: ${w.s}`);
+      await page.waitForFunction((n) => document.querySelectorAll(".j-msg-ag:not(.is-zywy) .j-msg-t").length >= n,
+        tekst === "Dopisek" ? 2 : 1, { timeout: 60000 });
+    };
+    await wyslij("Raport z testów.\n".repeat(90));
+    const os = page.locator(".j-watek-s");
+    await os.evaluate((el) => { el.scrollTop = 320; });
+    await page.waitForSelector(".j-dodolu", { timeout: 5000 });
+    await wyslij("Dopisek");
+    const top = await os.evaluate((el) => el.scrollTop);
+    musi(Math.abs(top - 320) <= 1, `Po dopisku pozycja ${top} zamiast 320`);
+    await page.click(".j-dodolu", { timeout: 5000 });
+    await page.waitForFunction(() => {
+      const el = document.querySelector(".j-watek-s");
+      return el.scrollHeight - el.clientHeight - el.scrollTop <= 8;
+    }, null, { timeout: 5000 });
+    return { pozycja_po_dopisku: top };
+  });
+
   await krok("4", "wątek w widoku: wiadomość właściciela i odpowiedź atrapy na żywo, jedna odpowiedź po końcu przebiegu", async () => {
     const wid = await nowyW("etap 3 · wątek");
     await page.click(`.j-wiersz-w[data-watek="${wid}"]`, { timeout: 5000 });

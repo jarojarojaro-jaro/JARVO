@@ -163,15 +163,14 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     naDole.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
     setPokazDol(!naDole.current);
   }, [granica]);
-  // wiadomość właściciela przewija na dół: własna (oczekująca), z innego urządzenia i z API (nowa ostatnia pozycja
-  // właściciela po pierwszym ustawieniu osi); ten sam klucz optymistycznej i potwierdzonej nie przewija drugi raz
-  const ostWl = pozycje.findLast((x) => x.rodzaj === "wlasciciel");
-  const wl = ostWl ? (ostWl.oczekuje ? ostWl.oczekuje.klucz : ((ostWl.wpis && ostWl.wpis.klucz) || ostWl.id)) : null;
-  useEffect(() => {
-    if (granica === undefined) return;
-    if ("w" in pam.current && wl && wl !== pam.current.w) naDol(true);
-    pam.current.w = wl;
-  }, [wl, granica]);
+  // Tylko wysłanie z tego widoku przerywa czytanie. Oś zawiera też dopiski automatu,
+  // wiadomości z innych urządzeń i potwierdzenia, które mogą zmienić ostatni wpis właściciela.
+  const wysylana = oczekujace && oczekujace.at(-1);
+  const poprzedniaWysylka = useRef(wysylana);
+  React.useLayoutEffect(() => {
+    if (wysylana && wysylana.stan === "wysylanie" && wysylana !== poprzedniaWysylka.current) naDol(true);
+    poprzedniaWysylka.current = wysylana;
+  }, [wysylana]);
   // wcześniejsze: zapamiętana odległość od dołu, po dopisaniu na początku ta sama treść zostaje na miejscu
   const wczesniej = () => {
     const el = scroller.current, o = stanOsi.current;

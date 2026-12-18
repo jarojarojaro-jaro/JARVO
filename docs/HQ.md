@@ -1323,7 +1323,8 @@ innych kanałów etap 6.
   albo widoczna zostaje z paskiem.
 - **Wątek** (`31-watek.js`): oś czasu jako `role=log`, „Nowe od tąd” (stała granica z liczby nieprzeczytanych
   przy otwarciu, przewinięta na jedną trzecią wysokości), przyklejenie do dołu przy nowych treściach
-  (`ResizeObserver`) i **Przewiń na dół**, gdy czytasz wyżej; starsze wiadomości przewijaniem w górę albo
+  (`ResizeObserver`). Gdy czytasz wyżej, do końca przenosi Cię tylko **Przewiń na dół** albo wysłanie wiadomości
+  z tego widoku. Dopiski automatu i wiadomości z innych urządzeń nie przerywają czytania. Starsze wiadomości przewijaniem w górę albo
   przyciskiem, bez skoku pozycji. Odczyt (`POST /przeczytane`) idzie, gdy karta jest widoczna. Nagłówek: tytuł do
   zmiany w miejscu (Enter zapisuje, Esc wraca, pusty nie przechodzi) i menu (Zmień nazwę, Przypnij, Pokaż szczegóły
   pracy / Pokaż pracę prosto, Eksportuj (Markdown), Archiwizuj, Usuń). Komunikaty dla czytnika: najwyżej jeden na

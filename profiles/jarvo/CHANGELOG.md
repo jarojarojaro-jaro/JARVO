@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Gdy czytasz starszą odpowiedź, dopiski z innych urządzeń i automatyczne powiadomienia zostawiają Cię w tym samym miejscu.
+- Jarvo rozpoznaje swoją nazwę, produkt i markę jarvo.pl bez wyszukiwania w pamięci.
+
 - Stop w rozmowie omp działa też dla pracy rozpoczętej w tle i nie zatrzymuje jej następcy.
 
 - Przy wyborze „Zatrzymaj pracę” panel nie ukrywa rozmowy po błędzie Stop i wskazuje powiązane zadania do odwołania na Osi floty.
