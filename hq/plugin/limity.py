@@ -660,14 +660,13 @@ class Limity:
         # Zapis nie czeka na sieć. Odczyt rozpoczęty przed zmianą nie zapełni pamięci dla nowego konta.
         self._zmiana = object()
 
-    def _zapytaj(self) -> tuple[list[dict], list[dict], dict]:
+    def _zapytaj(self) -> tuple[list[dict], list[dict], dict, dict]:
         """Dostawcy paska oraz wszystkie konta widoczne w Ustawieniach."""
         try:
             flota = self.flota() if self.flota else []
         except Exception:                     # noqa: BLE001 - źródło pomocnicze: błąd = brak jego kont
             flota = []
         ids = {d["id"] for d in flota}
-        bez_okien = ids.difference(d["id"] for d in flota if d.get("okna"))
         konta = list(flota)
         dostawcy = [d for d in flota if d.get("okna")]
         omp = self._omp()
@@ -676,15 +675,16 @@ class Limity:
                 konta.append(d)
                 if d.get("okna"):
                     dostawcy.append(d)
-            elif d["id"] in bez_okien and d.get("okna"):
+            elif d.get("okna"):
                 for i, konto in enumerate(flota):
                     if konto["id"] == d["id"]:
                         konta[i] = {**konto, "nazwa": f'{konto["nazwa"]} (Hermes)'}
                 konta.append({**d, "nazwa": f'{d["nazwa"]} (omp)'})
         # Ten sam dostawca może mieć dwa różne konta, także gdy oba zwracają limity.
-        plany = {silnik: {d["id"]: d["plan"] for d in lista if d.get("plan")}
-                 for silnik, lista in (("hermes", flota), ("omp", omp))}
-        return dostawcy, konta, plany
+        zrodla = {"hermes": flota, "omp": omp}
+        plany = {s: {d["id"]: d["plan"] for d in lista if d.get("plan")} for s, lista in zrodla.items()}
+        paski = {s: [d for d in lista if d.get("okna")] for s, lista in zrodla.items()}
+        return dostawcy, konta, plany, paski
 
     def pobierz(self, swieze: bool = False) -> dict:
         """`dostawcy`: konta floty i omp z oknami (pasek rozmowy, jak dotąd); `konta`: one i konta bez liczb, potem
@@ -696,9 +696,9 @@ class Limity:
                 do = time.monotonic() + self.czekaj_s
                 for z in self.opcjonalne:
                     z.uruchom(swieze)
-                dostawcy, konta, plany = self._zapytaj()
+                dostawcy, konta, plany, paski = self._zapytaj()
                 konta.extend(d for z in self.opcjonalne for d in z.wynik(do))
-                self._wynik = {"dostawcy": dostawcy, "konta": konta, "plany": plany, "czas": teraz}
+                self._wynik = {"dostawcy": dostawcy, "konta": konta, "plany": plany, "paski": paski, "czas": teraz}
                 self._odczyt = zmiana
                 self._kiedy = teraz
             return self._wynik

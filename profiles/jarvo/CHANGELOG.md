@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Gdy Hermes i omp mają własne limity u tego samego dostawcy, Użycie pokazuje oba konta, a pasek rozmowy tylko właściwe.
+
 - Po zamknięciu podglądu telefonu lub pulpitu panel czeka na zakończenie pomocniczego procesu i odczytu jego wyjścia.
 
 - Jarvo pilnuje znaku także przy wpisywaniu opisu do generatora w przeglądarce, a montaż zachowuje kontrast napisu na jasnym filmie.

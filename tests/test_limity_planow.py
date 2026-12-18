@@ -76,6 +76,17 @@ def test_konto_floty_command_code_zamiast_konta_z_omp(monkeypatch):
     assert wynik["dostawcy"] == [cc]                    # pasek rozmowy: tylko konta z oknami, jak dotąd
 
 
+def test_dwa_konta_z_limitami_tego_samego_dostawcy(monkeypatch):
+    hermes = {"id": "commandcode", "nazwa": "Command Code", "plan": "GOAT", "okna": [{"id": "7d", "procent": 95}]}
+    omp = {**hermes, "plan": "PRO", "okna": [{"id": "7d", "procent": 3}]}
+    l = limity.Limity(flota=lambda: [hermes], opcjonalne=())
+    monkeypatch.setattr(l, "_omp", lambda: [omp])
+    wynik = l.pobierz()
+    assert wynik["paski"] == {"hermes": [hermes], "omp": [omp]}
+    assert [(k["nazwa"], k["okna"][0]["procent"]) for k in wynik["konta"]] == [
+        ("Command Code (Hermes)", 95), ("Command Code (omp)", 3)]
+
+
 def test_brak_okien_floty_nie_ukrywa_osobnego_konta_omp(monkeypatch):
     flota = {"id": "commandcode", "nazwa": "Command Code", "plan": None, "okna": []}
     omp = {**flota, "konto": "ja…@example.org", "okna": [{"id": "5h", "procent": 1.9, "reset": None}]}
@@ -84,6 +95,7 @@ def test_brak_okien_floty_nie_ukrywa_osobnego_konta_omp(monkeypatch):
     wynik = l.pobierz()
     assert wynik["konta"] == [{**flota, "nazwa": "Command Code (Hermes)"}, {**omp, "nazwa": "Command Code (omp)"}]
     assert wynik["dostawcy"] == []  # pasek Jarva nie może dostać limitu innego konta
+    assert wynik["paski"] == {"hermes": [], "omp": [omp]}
 
 
 def test_plan_po_zapisie_klucza_bez_okien_nie_pochodzi_z_omp(tmp_path, monkeypatch):

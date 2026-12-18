@@ -404,7 +404,7 @@ function useLimity() {
   return d;
 }
 const slugLimitu = (d) => String(d || "").startsWith("commandcode") ? "commandcode" : d;
-const kontoLimitu = (limity, dostawca) => (limity?.dostawcy || []).find((x) => x.id === slugLimitu(dostawca));
+const kontoLimitu = (limity, d) => limity?.paski?.[d.zaplecze === "omp" ? "omp" : "hermes"]?.find((x) => x.id === slugLimitu(d.dostawca));
 const poziomLimitu = (p) => (p >= 95 ? "is-blad" : p >= 80 ? "is-duzo" : "");
 
 function LimitWybor({ konto }) {
@@ -577,7 +577,7 @@ function Stopka({ watek }) {
       (er) => { setMenu((m) => (m && m.co === co && !m.o ? null : m)); akcje._blad(er); });
   };
   const zaj = d.okno ? Math.round(d.procent) : null;
-  const konto = kontoLimitu(limity, d.dostawca);
+  const konto = kontoLimitu(limity, d);
   const dymek = `${L("Kontekst", "Context")}: ${d.szacunek ? "≈" : ""}${krotko(d.kontekst)}${d.okno ? ` / ${krotko(d.okno)} (${zaj}%)` : ""}`;
   // dotknięcie pigułki (pointerdown przed „click”) już pyta o opcje, jeśli pamięć jest pusta albo stara
   const pig = (co, tresc, tip, klasa) => html`<button type="button" class=${cx("j-pig", klasa, menu && menu.co === co && "is-otw")} title=${tip}
