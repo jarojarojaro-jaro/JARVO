@@ -837,6 +837,17 @@ def test_telefon_nie_przenosi_zgody_na_inne_zamowienie(sr, monkeypatch):
         assert akcja(hak("mcp__phone__act", cmd="tap", confirm=True, args=cel)) == "block"
 
 
+@pytest.mark.parametrize("etykieta", ["Wesprzyj", "Confirm payment", "Donate", "Dodaj kartę", "Ｐａｙ", "Za\u200bpłać"])
+def test_telefon_nie_zatwierdza_przyciskow_platnosci_komputera(sr, monkeypatch, etykieta):
+    ustaw_tryb(monkeypatch, "auto")
+    w = hak("mcp__phone__act", cmd="tap", args={"text": etykieta}, confirm=True)
+    assert akcja(w) == "approve"
+    bez_czlowieka(sr, monkeypatch, "kanban")
+    monkeypatch.setattr(z, "_zgoda_karty_kanbana", lambda: True)
+    kroki = [{"cmd": "tap", "text": "Dalej"}, {"cmd": "tap", "text": etykieta, "confirm": True}]
+    assert akcja(hak("mcp__phone__batch", steps=kroki)) == "block"
+
+
 def test_telefon_confirm_pod_yolo_block(sr, monkeypatch):
     monkeypatch.setattr(z, "_yolo", lambda: True)                    # YOLO zatwierdziłoby prośbę bez człowieka
     assert akcja(hak("mcp__phone__act", cmd="enter", confirm=True)) == "block"

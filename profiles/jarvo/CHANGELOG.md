@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Telefon przy potwierdzaniu dotknięcia rozpoznaje te same nazwy przycisków płatności co Komputer i pulpit, także z niewidocznymi znakami.
+
 - Komputer porównuje okres płatności podany na przycisku z okresem w zgodzie na zakup.
 
 - Po wykorzystaniu lub wygaśnięciu zgody na zakup Komputer nie pozwala ponownie zapłacić w tym sklepie na podstawie samego wpisu z sejfu.

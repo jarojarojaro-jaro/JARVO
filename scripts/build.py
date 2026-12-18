@@ -1732,6 +1732,7 @@ def main(argv: list[str] | None = None) -> int:
         shutil.copytree(fl.REPO_ROOT / "zgody" / "plugin", zp, ignore=COPY_IGNORE)
         # Bramka telefonu odczytuje z zadania tylko zgody na czynności niepłatne.
         shutil.copy2(fl.REPO_ROOT / "komputer" / "zgoda_karty.py", zp / "zgoda_karty.py")
+        shutil.copy2(fl.REPO_ROOT / "infra" / "komputer" / "zasady.py", zp / "zasady.py")
         # prywatny numer właściciela podają tylko agenci z `prywatny_numer: true`; reszcie floty wtyczka go blokuje
         z_numerem = [a.name for a in fleet.active() if a.prywatny_numer]
         fl.write_json(zp / PRYWATNY_NUMER_PLIK, {"profile": z_numerem})

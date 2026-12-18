@@ -3751,18 +3751,7 @@ def _z_potwierdzeniem(x: Any, glebokosc: int = 0) -> bool:
 def _zgoda_karty_kanbana() -> bool:
     """Zgoda na czynność niepłatną z zadania. Brak odczytu oznacza brak zgody."""
     try:
-        nazwa = "jarvo_zgoda_karty"
-        zk = sys.modules.get(nazwa)
-        if zk is None:
-            plik = next((p for p in (_HERE / "zgoda_karty.py", _HERE.parent.parent / "komputer" / "zgoda_karty.py")
-                         if p.is_file()), None)
-            if plik is None:
-                return False
-            import importlib.util
-            spec = importlib.util.spec_from_file_location(nazwa, plik)
-            zk = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(zk)
-            sys.modules[nazwa] = zk
+        zk = _wczytaj_obok("zgoda_karty", "komputer")
         karta = os.environ.get("HERMES_KANBAN_TASK", "").strip()
         return bool(karta and zk.zgoda_z_tresci(zk.tresc_karty(karta)))
     except Exception:
@@ -3779,6 +3768,10 @@ def _telefon(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     akcja = _poczatek(opis, 240)
     bez_czl = bez_czlowieka()
     wrazliwa = PLATNOSC.search(opis)
+    try:
+        zasady = _wczytaj_obok("zasady", "infra/komputer")
+    except (ImportError, OSError, SyntaxError):
+        return _blok("Nie można sprawdzić zasad płatności telefonu. Nie potwierdzono akcji.")
     # Numer wiersza, współrzędne i Enter nie mówią, jaki przycisk naprawdę zostanie wciśnięty.
     def jawny_cel(k):
         if not isinstance(k, dict) or k.get("cmd") != "tap":
@@ -3786,7 +3779,8 @@ def _telefon(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
         cel = k.get("args", k)
         return (isinstance(cel, dict) and isinstance(cel.get("text"), str) and bool(cel["text"].strip())
                 and not any(p in k or p in cel for p in ("index", "x", "y"))
-                and (cel is k or "text" not in k))
+                and (cel is k or "text" not in k)
+                and not zasady.kategoria(cel["text"]))
 
     kroki = args.get("steps") if tool_name.endswith("__batch") else [args]
     jawne = isinstance(kroki, list) and bool(kroki) and all(map(jawny_cel, kroki))
@@ -4018,7 +4012,7 @@ def _straznik_rutyn(args: Dict[str, Any]) -> Optional[Dict[str, str]]:
 # (source w tym samym poleceniu, --env-file, ssh -i, git, gh, adb, skrypty, które same czytają swoje klucze), ale ich
 # nie czyta, nie kopiuje poza sejf i nie wysyła. Lista miejsc poufnych i maskowanie wyników: klucze.py.
 
-def _wczytaj_obok(nazwa: str) -> Any:
+def _wczytaj_obok(nazwa: str, katalog_repo: str = "") -> Any:
     """Moduł z katalogu wtyczki: jako część pakietu (Hermes) albo z pliku (testy wczytują __init__.py po ścieżce)."""
     if __package__:
         try:
@@ -4028,10 +4022,17 @@ def _wczytaj_obok(nazwa: str) -> Any:
     pelna = f"jarvo_zgody_{nazwa}"
     if pelna in sys.modules:
         return sys.modules[pelna]
-    spec = importlib.util.spec_from_file_location(pelna, _HERE / f"{nazwa}.py")
+    plik = _HERE / f"{nazwa}.py"
+    if katalog_repo and not plik.is_file() and _HERE.parent.name == "zgody":
+        plik = _HERE.parent.parent / katalog_repo / plik.name
+    spec = importlib.util.spec_from_file_location(pelna, plik)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[pelna] = mod
-    spec.loader.exec_module(mod)
+    try:
+        spec.loader.exec_module(mod)
+    except Exception:
+        sys.modules.pop(pelna, None)
+        raise
     return mod
 
 
