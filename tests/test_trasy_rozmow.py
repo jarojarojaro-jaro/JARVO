@@ -425,6 +425,18 @@ def test_jeden_klucz_dwa_rozne_polecenia_po_restarcie(swiat, nowa):
     assert wyslij().json()["wpis"]["id"] == pierwsza.json()["wpis"]["id"]
 
 
+def test_nowa_rozmowa_powtorzenie_nie_zmienia_modelu_ani_trybu(swiat):
+    url = f"{P}/rozmowy"
+    body = {"wiadomosc": {"tekst": "@teste2ea pierwsza", "klucz": "wybor-startu"}}
+    r = swiat.k.post(url, json=body)
+    assert r.status_code == 201
+    for zmiana in ({"czat": True}, {"model": {"model": "inny", "provider": "inny"}}):
+        konflikt = swiat.k.post(url, json={**body, **zmiana})
+        assert konflikt.status_code == 409 and konflikt.json()["blad"]["kod"] == "klucz_zajety"
+    assert swiat.k.post(url, json=body).json()["watek"]["id"] == r.json()["watek"]["id"]
+    assert len(_watki(swiat)) == 1
+
+
 def test_nowa_rozmowa_ten_sam_klucz_jeden_watek(swiat):
     """`POST /rozmowy` powtórzone po zerwanym połączeniu (i dwa naraz): jeden wątek, jeden wpis, jedna tura agenta.
     Powtórki nie zużywają tempa (ani wątków, ani wysyłek)."""

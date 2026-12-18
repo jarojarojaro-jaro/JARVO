@@ -664,7 +664,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         return {"obrazy": obrazy, "zalaczniki": zalaczniki, "adresaci": adresaci, "tresc": tresc,
                 "ostrzezenia": ostrzezenia, "czat": czat and not adresat and not wskazani, "wskazani": bool(wskazani)}
 
-    def odcisk(body: WyslijBody) -> str:
+    def odcisk(body: WyslijBody | NowyWatekBody) -> str:
         # Nie zapisuj ponownie treści obrazów. Klucz identyfikuje też adresatów, pliki i tryb wysyłki.
         return hashlib.sha256(body.model_dump_json().encode()).hexdigest()
 
@@ -883,7 +883,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                                 "This agent cannot lead a conversation.")
             if body.wiadomosc:
                 rez_wpis = sprawdz_tempo(request)
-                podpis = await asyncio.to_thread(odcisk, body.wiadomosc)
+                podpis = await asyncio.to_thread(odcisk, body)
                 jest = await asyncio.to_thread(powtorka_watku, sil, body.wiadomosc.klucz)
                 if jest is not None:                # powtórzone żądanie: ten sam wątek, bez walidacji i tempa
                     sprawdz_powtorke(jest, body.wiadomosc, podpis)
