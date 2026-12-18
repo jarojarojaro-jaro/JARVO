@@ -806,6 +806,21 @@ function EdFontSiatka({ pozycje, aktywny, onWybierz }) {
   })}</div>`;
 }
 
+// Przerwanie gestu przez system nie daje pointerup. Następny dotyk nie może zmieniać poprzedniego elementu.
+function edGest({ pointerId }, ruch, koniec) {
+  const kontroler = new AbortController();
+  const opcje = { signal: kontroler.signal };
+  const zakoncz = (ev) => {
+    if (ev.type !== "blur" && ev.pointerId !== pointerId) return;
+    kontroler.abort();
+    if (koniec) koniec(ev);
+  };
+  window.addEventListener("pointermove", (ev) => { if (ev.pointerId === pointerId) ruch(ev); }, opcje);
+  window.addEventListener("pointerup", zakoncz, opcje);
+  window.addEventListener("pointercancel", zakoncz, opcje);
+  window.addEventListener("blur", zakoncz, opcje);
+}
+
 function VideoEditor({ path, onClose }) {
   const openFile = React.useContext(FileCtx);
   const [info, setInfo] = useState(null);
@@ -1242,8 +1257,8 @@ function VideoEditor({ path, onClose }) {
     const a = at(e);
     setShot({ a, b: a });
     const move = (ev) => setShot((x) => x && { ...x, b: at(ev) });
-    const up = async (ev) => {
-      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+    edGest(e, move, async (ev) => {
+      if (ev.type !== "pointerup") { setShot(null); return; }
       const b = at(ev);
       setShot({ a, b, busy: true });
       const base = { text: "", reply: "", busy: false };
@@ -1254,9 +1269,7 @@ function VideoEditor({ path, onClose }) {
         setAsk((x) => ({ ...(x || base), error: err.message || String(err) }));
       }
       setShot(null);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    });
   }
   function addNote(text, img, at) {
     const n = { id: edId("n"), t: Math.round((at ?? tRef.current) * 100) / 100, text: String(text || "").trim(), img: img || null, done: false };
@@ -1698,9 +1711,7 @@ function VideoEditor({ path, onClose }) {
       if (Math.abs(ny - 0.5) < 0.015) ny = 0.5;
       upd("text", hit.id, { x: nx, y: ny }, true);
     };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); H.commit(); };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    edGest(e, move, () => H.commit());
   }
 
   // blok typografii pod kursorem (przód nad tyłem): zaznaczenie i przeciąganie kotwicy, przyciąganie do środka
@@ -1720,9 +1731,7 @@ function VideoEditor({ path, onClose }) {
       if (Math.abs(ny - 0.5) < 0.015) ny = 0.5;
       typoUpd(hit.id, { x: +nx.toFixed(4), y: +ny.toFixed(4) }, true);
     };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); H.commit(); };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    edGest(e, move, () => H.commit());
   }
 
   // ---------------------------------------------------------------- oś czasu: przeciąganie
@@ -1745,9 +1754,7 @@ function VideoEditor({ path, onClose }) {
     player.stop();
     const x0 = e.clientX;
     const move = (ev) => onMove((ev.clientX - x0) / pps, ev);
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); H.commit(); setDragIdx(null); };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    edGest(e, move, () => { H.commit(); setDragIdx(null); });
   }
   const [dragIdx, setDragIdx] = useState(null);
   function clipDown(e, s, i, edge) {
@@ -1825,9 +1832,7 @@ function VideoEditor({ path, onClose }) {
       const v = posVol(clamp(p0 + (y0 - ev.clientY) / hgt, 0, 1));
       upd(type, item.id, type === "clip" ? { volume: v, muted: false } : { volume: v }, true);
     };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); H.commit(); };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    edGest(e, move, () => H.commit());
   }
   // zanik na osi: przyciemniony trójkąt nad linią narastania i wyciszania (d = długość elementu na osi)
   const fadeMarks = (item, d) => {
@@ -1843,9 +1848,7 @@ function VideoEditor({ path, onClose }) {
     const at = (ev) => clamp((ev.clientX - r.left + tlRef.current.scrollLeft - pad) / pps, 0, total);
     player.seek(at(e));
     const move = (ev) => player.seek(at(ev));
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    edGest(e, move);
   }
   const fitZoom = () => {
     const w = (tlRef.current && tlRef.current.clientWidth) || 800;

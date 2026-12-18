@@ -300,15 +300,7 @@ function kolorCiagnij(e, el, onMove, onEnd) {
   e.preventDefault();
   const r = el.getBoundingClientRect();
   const ruch = (ev) => onMove((ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height);
-  const koniec = () => {
-    window.removeEventListener("pointermove", ruch);
-    window.removeEventListener("pointerup", koniec);
-    window.removeEventListener("pointercancel", koniec);
-    if (onEnd) onEnd();
-  };
-  window.addEventListener("pointermove", ruch);
-  window.addEventListener("pointerup", koniec);
-  window.addEventListener("pointercancel", koniec);
+  edGest(e, ruch, onEnd && (() => onEnd()));
   ruch(e);
 }
 

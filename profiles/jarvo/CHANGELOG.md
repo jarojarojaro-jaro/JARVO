@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Gdy telefon przerwie przeciąganie w edytorze filmu, następny dotyk nie przestawia poprzedniego elementu.
+
 - Po przerwie w przekazywaniu zgody późniejszy wpis w rozmowie wstrzymuje zakup także po korekcie zegara.
 
 - Przy błędzie zapisu podglądu agent nie rusza z wiadomością, a błąd zapisu wybranego modelu nie zostawia pustej rozmowy.

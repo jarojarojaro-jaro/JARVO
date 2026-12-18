@@ -340,6 +340,32 @@ def ochrona(k):
     return None
 
 
+def proba_przerwania_gestu(pg, cdp):
+    """Przerwanie regulacji głośności przez telefon musi zakończyć gest przed następnym dotykiem."""
+    klip = pg.locator('.thq-ed-item.is-clip').first
+    klip.tap(timeout=20000)
+    linia = klip.locator('.thq-ed-vol')
+    r = linia.bounding_box()
+    x, y = r['x'] + r['width'] / 2, r['y'] + r['height'] / 2
+    przed = linia.get_attribute('title')
+
+    def przesun(x, y, dy, koniec):
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+        try:
+            cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y + dy}]})
+        finally:
+            cdp.send('Input.dispatchTouchEvent', {'type': koniec, 'touchPoints': []})
+
+    przesun(x, y, 12, 'touchCancel')
+    pg.wait_for_function('([e, t]) => e.title !== t', arg=[linia.element_handle(), przed])
+    po = linia.get_attribute('title')
+    przesun(30, 95, 80, 'touchEnd')
+    pg.evaluate('() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => ok())))')
+    if linia.get_attribute('title') != po:
+        return 'po anulowaniu gestu kolejny dotyk nadal zmienia głośność'
+    return None
+
+
 def proba_ciecia(pg):
     """Nowy klip 25 fps. Napis zaczyna się w klatce 15, wskaźnik wraca do klatki 5."""
     nav = pg.locator('.thq-ed-nav')
@@ -581,6 +607,11 @@ def obchod(browser, root, out, wynik, tel):
             pg.locator('.thq-ed').wait_for(state='detached')
             pg.goto(os.environ['PANEL'] + film(root, f'ciecie-{int(time.time())}'), timeout=30000)
             problem = proba_ciecia(pg)
+            if not problem:
+                otworz(pg, ROZMOWA, '')
+                pg.locator('.thq-ed').wait_for(state='detached')
+                pg.goto(os.environ['PANEL'] + film(root, f'gest-{int(time.time())}'), timeout=30000)
+                problem = proba_przerwania_gestu(pg, cdp)
         except Error as e:
             problem = str(e).splitlines()[0][:160]
         wynik['ciecie'] = [*bledy, *([problem] if problem else [])]

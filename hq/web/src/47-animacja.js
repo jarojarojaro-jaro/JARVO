@@ -23,8 +23,7 @@ function AnCurve({ value, onChange }) {
       const y = Math.min(y1, Math.max(y0, y1 - ((ev.clientY - box.top) / box.height * S - pad) / (S - 2 * pad) * (y1 - y0)));
       const n = v.slice(); n[k] = Math.round(x * 100) / 100; n[k + 1] = Math.round(y * 100) / 100; onChange(n, true);
     };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); onChange(null, false); };
-    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+    edGest(e, move, () => onChange(null, false));
   };
   return html`<div class="thq-an-curve">
     <svg ref=${ref} viewBox=${`0 0 ${S} ${S}`} width=${S} height=${S} role="img" aria-label=${`cubic-bezier(${v.join(", ")})`}>
