@@ -1168,6 +1168,22 @@ def test_po_odmowie_starsza_prosba_z_innej_rozmowy_nie_uruchamia_zakupu(swiat):
     assert len(swiat.sil.db.przebiegi_watku(stara.rsplit("/", 1)[1])) == 1
 
 
+def test_nowsza_wiadomosc_przed_pierwszym_kliknieciem_uniewaznia_stary_przycisk(swiat):
+    out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
+    wid = out["watek"]["id"]
+    swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+    adres = f"{P}/rozmowy/{wid}"
+    poz = next(x["id"] for x in swiat.k.get(adres + "/os").json()["pozycje"] if x["rodzaj"] == "agent")
+    swiat.sil.db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Wstrzymaj zakup")
+    body = {"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"}
+    r = swiat.k.post(adres + "/zgoda-platnosci", json=body)
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "stara_prosba"
+    swiat.restart()
+    assert T.trasy.zgoda_karty().zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}") is None
+    assert not swiat.brama.runs("jarvo")
+    assert swiat.k.post(adres + "/odmowa-platnosci", json=body).json()["odmowa"] is True
+
+
 def test_panel_odrzuca_stara_prosbe_przed_zapisem(swiat, monkeypatch):
     out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
     wid = out["watek"]["id"]

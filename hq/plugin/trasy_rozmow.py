@@ -1152,9 +1152,15 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             os_ = m.scalanie.os_watku(sil.db, sil.czytnik, wid, limit=m.scalanie.LIMIT_MAKS, budzenia=m.budzenia,
                                       etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik,
                                       omp_os=lambda r: omp_os(sil, r))
-            poz = next((x for x in reversed(os_["pozycje"]) if x.get("rodzaj") == "agent"
-                        and x.get("id") == body.pozycja), None)
-            if poz is None or zk.prosba_platnosci(poz.get("tekst")) != chce:
+            nowsza_wiadomosc = False
+            for poz in reversed(os_["pozycje"]):
+                if poz.get("rodzaj") == "agent" and poz.get("id") == body.pozycja:
+                    break
+                if poz.get("rodzaj") == "wlasciciel":
+                    nowsza_wiadomosc = True
+            else:
+                return None
+            if zk.prosba_platnosci(poz.get("tekst")) != chce:
                 return None
             if not odmowa and zk.posrednik(chce["odbiorca"]):
                 raise BladTrasy(409, "brak_sprzedawcy",
@@ -1163,6 +1169,10 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             try:
                 # Sam plik zgód nie może po odtworzeniu kopii utworzyć polecenia w obcej bazie.
                 if not odmowa:
+                    # Stare okno może nadal pokazywać przycisk po nowszej wiadomości właściciela.
+                    # Ponowienie zapisanego kliknięcia musi jednak zwrócić dotychczasowy wynik.
+                    if nowsza_wiadomosc and zk.zgoda_ze_zrodla(sil.home, zrodlo) is None:
+                        raise zk.NieaktualnaProsba("Po prośbie wpłynęła wiadomość właściciela")
                     sil.db.zapamietaj_koniec_watku(wid, slad)
                 return zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=zrodlo, odmowa=odmowa,
                                                   prosba_at=poz.get("ts") or 0, adresat=odbiorca_pracy)
