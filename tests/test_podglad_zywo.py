@@ -499,9 +499,12 @@ def test_iphone_w_podgladzie_zrzutami(tmp_path, monkeypatch):
         a = pz.Widz()
         s.dolacz(a)
         wiad = await _zbierz(a, 3)                     # stan, opis klatki, JPEG
+        zadanie = s._zadanie
         s.odlacz(a)
-        s.widzowie.clear()
         s.zatrzymaj()
+        # asyncio.run anuluje wszystkie niedokończone zadania. Nie przerywaj drugi raz sprzątania rur.
+        with pytest.raises(asyncio.CancelledError):
+            await zadanie
         return wiad
     wiad = asyncio.run(proba())
     assert json.loads(wiad[0])["typ"] == "stan" and json.loads(wiad[1])["typ"] == "klatka"

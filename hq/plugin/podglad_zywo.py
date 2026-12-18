@@ -333,7 +333,9 @@ class Strumien:
             self._stop = asyncio.get_running_loop().call_later(self.wygaszenie, self.zatrzymaj)
 
     def zatrzymaj(self) -> None:
-        self._stop = None
+        if self._stop is not None:
+            self._stop.cancel()
+            self._stop = None
         if self.widzowie:
             return
         for z in (self._zadanie, self._czujnik):

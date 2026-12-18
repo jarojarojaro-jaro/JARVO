@@ -822,13 +822,11 @@ def test_licznik_z_biezacej_galezi(w, at):
     assert lic["kontekst"] == 578830 and lic["kompresja"] is None
 
 
-def test_odpowiedz_tury_to_wszystkie_teksty_po_ostatnim_narzedziu():
+def test_odpowiedz_tury_to_wszystkie_teksty_po_ostatnim_narzedziu(w):
     """23.11: Kernel napisał podsumowanie 13 linków, w tej chwili doszedł dopisek, dopisał zdanie o nim i właściciel
     dostał tylko to zdanie. Odpowiedź tury = wszystkie teksty po ostatnim wywołaniu narzędzia; komentarz przy
     wywołaniu narzędzia („Meanwhile…”) nie jest odpowiedzią."""
-    t = so.Tura.__new__(so.Tura)
-    t.koncowe, t.odpowiedz, t.dopiski, t.f, t.wynik, t.cisza, t.koniec, t.prompt_id, t.usuwane = \
-        [], "", {}, None, None, False, False, None, {}
+    t = so.Tura(so.Sesja(w, Telegram()), [], (w.czat, w.watek))
     asystent = lambda tekst, narzedzie=False: {"type": "message_end", "message": {"role": "assistant", "content":  # noqa: E731
         [{"type": "text", "text": tekst}] + ([{"type": "toolCall", "id": "c", "name": "bash"}] if narzedzie else [])}}
     for e in (asystent("Meanwhile wiersz w rejestrze.", True),
@@ -838,7 +836,7 @@ def test_odpowiedz_tury_to_wszystkie_teksty_po_ostatnim_narzedziu():
               asystent("Punkt 14 zapisany, commit 92be3f2.")):
         t.zdarzenie(e)
     assert t.odpowiedz == "Podsumowanie: 1. Strata… 13. Multi-Branch.\n\nPunkt 14 zapisany, commit 92be3f2."
-    t.prompt_id, t.s = "p1", None
+    t.prompt_id = "p1"
     t.zdarzenie({"type": "prompt_result", "id": "p1", "sessionSettled": False})   # zadanie Gemini dalej w tle
     assert t.koniec                                     # odpowiedź idzie od razu, nie po zadaniu w tle
 
