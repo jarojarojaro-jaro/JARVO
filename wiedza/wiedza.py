@@ -247,6 +247,10 @@ MAX_ZDAN = 8                      # zdań długiego pytania (pierwsze; każde to
 MIN_SLOW_ZDANIA = 3               # krótszy kawałek długiego pytania (nagłówek, „Tak.”) nie dostaje wektora
 WEKTOROW_W_RANKINGU = 30
 RRF_K = 60                        # miejsce na liście → punkty 1 / (k + pozycja) (Reciprocal Rank Fusion)
+# Hybryda: szersza lista znajduje wspólne trafienia BM25 i wektorów, mniejsze k premiuje czołówkę.
+# Na kopiach przed i po aktualizacjach sprawdzamy osobno pytania rzeczowe i potoczne.
+WEKTOROW_HYBRYDY = 60
+RRF_K_HYBRYDY = 30
 SILNIKI = ("wektory", "hybryda", "slowa")
 # wybór pomiarem `wiedza.py ocena`: na żywym skarbcu 10.12.2026 (909 notatek, 56 pytań z trzech zestawów właściciela)
 # hybryda trafia 38, wektory 34; na zestawie syntetycznym tests/data/wiedza-ocena.json (33 pytania) hybryda 32/33,
@@ -1649,7 +1653,10 @@ class Indeks:
         notatki z zakresu, już w zapytaniu (BM25 z warunkiem SQL, wektory przefiltrowane), więc wyników jest do `limit`.
         Archiwum (notatki wycofane i zastąpione) tylko z `folder="archiwum"`: link i stara ścieżka prowadzą do następcy."""
         silnik = silnik if silnik in SILNIKI else SILNIK
-        wek = self.szukaj_wektorami(wektory, q, zakres=zakres) if wektory is not None and silnik != "slowa" else None
+        wek = None
+        if wektory is not None and silnik != "slowa":
+            n = WEKTOROW_HYBRYDY if silnik == "hybryda" else WEKTOROW_W_RANKINGU
+            wek = self.szukaj_wektorami(wektory, q, n=n, zakres=zakres)
         self.silnik = silnik if wek is not None else "slowa"
         kolumny = "p.sciezka, p.tytul, p.streszczenie, p.typ, p.status, p.folder, p.agent, p.zmieniono"
         podzielone = {r[0] for r in self.db.execute("SELECT DISTINCT rodzic FROM sekcje")}
@@ -1693,7 +1700,7 @@ class Indeks:
             else:
                 for lista in ([r["sciezka"] for r, _w in bm], lista_wek):
                     for poz, s in enumerate(lista):
-                        wynik[s] = wynik.get(s, 0.0) + 1.0 / (RRF_K + poz)
+                        wynik[s] = wynik.get(s, 0.0) + 1.0 / (RRF_K_HYBRYDY + poz)
             ranking = [(meta[s], round(wynik[s], 5)) for s in sorted(wynik, key=lambda s: (-wynik[s], s))]
         out, widziane = [], set()
         for r, punkty in ranking:

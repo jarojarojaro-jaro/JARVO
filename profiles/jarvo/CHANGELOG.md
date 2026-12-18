@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Przy przypominaniu notatek Jarvo porównuje więcej wyników podobnych znaczeniowo i daje większą wagę pierwszym trafieniom.
+
 - Instalacja korzysta z uv 0.14.0, Node.js 26.15.1, Pandoc 3.15 i dembrandt 0.49.0.
 
 - W trybie lekkim wiadomość do specjalisty i wyjaśnienie blokady zapisują się razem, także przy ponowieniu po awarii.
