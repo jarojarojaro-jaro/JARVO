@@ -287,6 +287,32 @@ def ochrona(k):
     return None
 
 
+def proba_ciecia(pg):
+    """Nowy klip 25 fps. Napis zaczyna się w klatce 15, wskaźnik wraca do klatki 5."""
+    nav = pg.locator('.thq-ed-nav')
+    klipy = pg.locator('.thq-ed-item.is-clip')
+    napisy = pg.locator('.thq-ed-item.is-text')
+    klipy.first.wait_for(timeout=20000)
+    for _ in range(15):
+        pg.keyboard.press('ArrowRight')
+    nav.get_by_text('Tekst', exact=True).tap()
+    napisy.first.wait_for()
+    pg.locator('.thq-ed-sheet header button').tap()
+    for _ in range(10):
+        pg.keyboard.press('ArrowLeft')
+    nav.get_by_text('Tnij', exact=True).tap()
+    pg.locator('.thq-ed-banner').filter(has_text='Przesuń wskaźnik').wait_for()
+    if klipy.count() != 1 or napisy.count() != 1:
+        return 'próba cięcia przed napisem zmieniła oś'
+    nav.locator('.thq-ed-back').tap()
+    nav.get_by_text('Edytuj', exact=True).tap()
+    nav.get_by_text('Tnij', exact=True).tap()
+    klipy.nth(1).wait_for()
+    if klipy.count() != 2 or napisy.count() != 1:
+        return 'cięcie obrazu naruszyło napis lub liczbę klipów'
+    return None
+
+
 def obchod(browser, root, out, wynik, tel):
     from playwright.sync_api import Error, TimeoutError as PlaywrightTimeout
     tryb = 'tel' if tel else 'pc'
@@ -456,6 +482,15 @@ def obchod(browser, root, out, wynik, tel):
         finally:
             ekran['bledy'].extend(bledy)
             bledy.clear()
+    if tel:
+        try:
+            otworz(pg, ROZMOWA, '')
+            pg.locator('.thq-ed').wait_for(state='detached')
+            pg.goto(os.environ['PANEL'] + film(root, f'ciecie-{int(time.time())}'), timeout=30000)
+            problem = proba_ciecia(pg)
+        except Error as e:
+            problem = str(e).splitlines()[0][:160]
+        wynik['ciecie'] = [*bledy, *([problem] if problem else [])]
     kontekst.close()
 
 
@@ -466,7 +501,7 @@ def za_mala(k):
 
 def bramka(wynik):
     """Próg osobno dla obu ekranów, również gdy nie ma ani jednej próbki."""
-    problemy = []
+    problemy = [f'tel: cięcie: {blad}' for blad in wynik.get('ciecie', [])]
     for tryb in ('pc', 'tel'):
         ekrany = [e for e in wynik['ekrany'] if e['tryb'] == tryb]
         lista = [k for k in wynik['kontrolki'] if k['tryb'] == tryb]
