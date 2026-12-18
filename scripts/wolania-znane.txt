@@ -284,6 +284,7 @@ dup2
 edges
 effect_noise
 einsum
+element_handle
 ellipse
 enable_padding
 enable_truncation
