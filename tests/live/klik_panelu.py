@@ -131,7 +131,12 @@ START = r"""
     const ctrl = new AbortController();
     const wez = (typ,fn) => addEventListener(typ,fn,{capture:true,once:true,signal:ctrl.signal});
     wez('pointerdown', ev => { p.start = ev.timeStamp; });
-    wez('click', ev => { p.klik = e.contains(ev.target); p.od = ev.timeStamp; });
+    wez('click', ev => {
+      // Chrome na dotyku potrafi przesunąć klik z wąskiej przerwy na klip lub przycisk.
+      p.innyCel = !!os && e.contains(ev.target) && ev.target !== e;
+      p.klik = !p.innyCel && e.contains(ev.target);
+      p.od = ev.timeStamp;
+    });
     if (formularz) wez('invalid', ev => { if (p.klik && formularz.contains(ev.target)) zmiana = true; });
     function klatka() {
       if (proba!==p) return;
@@ -150,7 +155,7 @@ START = r"""
       return {ms:p.ms,od_dotkniecia:p.od_dotkniecia,nacisk:p.nacisk,zadania:p.zadania,klik:p.klik,skok:+p.skok.toFixed(5),
         ponowny_wybor:zaznaczony && e.isConnected && e.matches('.thq-ed-item.is-sel'),
         audio_przed:dodajAudio ? audioOtwarte : null, audio_po:dodajAudio ? e.ariaPressed === 'true' : null,
-        odznaczanie, pozostalo:os && !!os.querySelector('.thq-ed-item.is-sel')};
+        odznaczanie, inny_cel:!!p.innyCel, pozostalo:os && !!os.querySelector('.thq-ed-item.is-sel')};
     };
   };
 })();
@@ -317,7 +322,8 @@ def nacisnij(pg, cdp, ramka, el, tel):
     d = ramka.evaluate('() => koniec()')
     d['fokus'] = pkt['fokus']
     d['puszczenie'] = puszczenie
-    d['stan'] = ('brak kliknięcia' if not d['klik'] else 'bez zmiany' if d['ms'] is None else 'ok')
+    d['stan'] = ('dotyk przesunięty na element toru' if d['inny_cel'] else 'brak kliknięcia' if not d['klik']
+                 else 'bez zmiany' if d['ms'] is None else 'ok')
     return d
 
 
@@ -358,12 +364,23 @@ def proba_ciecia(pg):
     if klipy.count() != 2 or napisy.count() != 1:
         return 'cięcie obrazu naruszyło napis lub liczbę klipów'
     pg.locator('.thq-ed-item.is-clip.is-sel').wait_for()
-    tor = pg.locator('.thq-ed-track.is-audio')
-    punkt = tor.evaluate('e => punktKlikniecia(e)')
-    if not punkt['dostepna']:
-        return 'brak dostępnego tła ścieżki audio do odznaczenia klipu'
-    pg.touchscreen.tap(punkt['x'], punkt['y'])
-    pg.locator('.thq-ed-item.is-sel').wait_for(state='detached')
+    for rodzaj in ('text', 'audio'):
+        tor = pg.locator('.thq-ed-track.is-' + rodzaj)
+        punkt = tor.evaluate('e => punktKlikniecia(e)')
+        if not punkt['dostepna']:
+            return f'brak dostępnego tła ścieżki {rodzaj} do odznaczenia klipu'
+        tor.evaluate('e => mierz(e)')
+        pg.touchscreen.tap(punkt['x'], punkt['y'])
+        wynik = pg.evaluate('() => koniec()')
+        if not wynik['klik'] or not wynik['odznaczanie'] or wynik['pozostalo']:
+            return f'tło ścieżki {rodzaj}: nie potwierdzono trafienia i odznaczenia klipu'
+        if rodzaj == 'text':
+            klipy.nth(1).tap()
+            pg.locator('.thq-ed-item.is-clip.is-sel').wait_for()
+            # Przycisk „Dodaj audio” podąża za wskaźnikiem. W klatce 5 zostawia tylko 13 px tła.
+            for _ in range(15):
+                pg.keyboard.press('ArrowRight')
+            tor.element_handle().wait_for_element_state('stable')
     audio = tor.locator('.thq-ed-add')
     audio.tap()
     pg.locator('.thq-ed-track.is-audio .thq-ed-add[aria-pressed=true]').wait_for()
