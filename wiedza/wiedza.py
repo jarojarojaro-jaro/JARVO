@@ -2121,6 +2121,42 @@ def tozsamosc_obca(sciezka: str, agent: str, slowa_pytania: set[str]) -> bool:
     return not any(n and n <= slowa_pytania for n in nazwy)
 
 
+def _ustaw_przypomnienia(ix: Indeks, q: str, wyniki: list[dict]) -> None:
+    """Dopasowanie do krótkiego kontekstu notatki rozstrzyga między kandydatami hybrydy."""
+    if len(wyniki) < 2 or ix._przebuduj:
+        return
+
+    def rdzenie(tekst: str) -> set[str]:
+        return {bez_ogonkow(w)[:5] for w in Indeks.slowa(tekst)}
+
+    pytanie = {bez_ogonkow(w)[:5] for w in ix.slowa(q)[:MAX_SLOW_OCENIANYCH]}
+    if not pytanie:
+        return
+    # Tylko kandydaci już dopuszczeni w zakresie agenta. Bez pełnego odczytu pliku kluczy przed turą.
+    sciezki = [t["sciezka"] for t in wyniki]
+    # FTS5 nie utożsamia ł z l. Zawęź odczyt prefiksem do pierwszej takiej litery,
+    # a pełne dopasowanie sprawdź na znormalizowanych słowach.
+    prefiksy = set()
+    for slowo in pytanie:
+        poczatek, litera, _ = slowo.partition("l")
+        if litera:
+            prefiksy.update((poczatek + "l", poczatek + "ł"))
+        else:
+            prefiksy.add(slowo)
+    zap = " OR ".join(f'"{p}"*' for p in prefiksy if p.strip("_"))
+    klucze = dict(ix.db.execute(
+        f"SELECT sciezka, klucze FROM fts WHERE fts MATCH ? AND sciezka IN ({','.join('?' * len(sciezki))})",
+        (f"klucze : ({zap})", *sciezki))) if zap else {}
+    for t in wyniki:
+        tytul = pytanie & rdzenie(t["tytul"])
+        trafione = tytul | (pytanie & rdzenie(t["streszczenie"]))
+        if t["sciezka"] in klucze:
+            trafione.update(pytanie & rdzenie(klucze[t["sciezka"]]))
+        # Każde słowo liczy się raz, w tytule podwójnie. Powtórzenie nie podbija pozycji.
+        t["wynik"] *= 1 + (len(tytul) + len(trafione)) / len(pytanie)
+    wyniki.sort(key=lambda t: t["wynik"], reverse=True)
+
+
 def notatki_przypomnienia(ix: Indeks, q: str, limit: int = 5, wektory=None, silnik: str | None = None, zakres=(),
                           pomin_tozsamosc: bool | str = False) -> list[dict]:
     """Notatki „może się przydać” przed turą (wtyczka jarvo-wiedza) i w `ocena`: wyszukiwanie (Indeks.szukaj: wektory,
@@ -2134,7 +2170,10 @@ def notatki_przypomnienia(ix: Indeks, q: str, limit: int = 5, wektory=None, siln
     slowa = _slowa_ascii(q)
     agent = PROFIL_TOZSAMOSCI if pomin_tozsamosc is True else str(pomin_tozsamosc or "")
     out = []
-    for t in ix.szukaj(q, limit=limit + 16, wektory=wektory, silnik=silnik, zakres=zakres):
+    wyniki = ix.szukaj(q, limit=limit + 16, wektory=wektory, silnik=silnik, zakres=zakres)
+    if ix.silnik == "hybryda":
+        _ustaw_przypomnienia(ix, q, wyniki)
+    for t in wyniki:
         if t["typ"] == "orzeczenia" or (agent and t["typ"] == "tozsamosc" and tozsamosc_w_prompcie(t["sciezka"], agent)):
             continue
         if t["sciezka"].startswith("briefy/"):          # archiwum porannych briefów: dziennik dnia, nie wiedza do tury

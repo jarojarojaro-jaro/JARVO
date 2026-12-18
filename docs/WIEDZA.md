@@ -554,6 +554,10 @@ jak dotąd. Wynik rozszerzany o 1 krok po
 linkach z hubów (notatka o marce X pociąga orzeczenia marki X). Karpathy: przy ~100 źródłach i setkach stron wystarczy INDEX
 i wyszukiwarka tekstowa; second-brain-os: „no vector database until you need one”. Hermes szuka tak samo w sesjach (FTS5).
 
+Przed turą wyszukiwarka hybrydowa ponownie porządkuje znalezione notatki według pokrycia słów pytania w tytule,
+streszczeniu i kluczach. Tytuł ma większą wagę, a wielokrotne użycie tego samego słowa nie daje dodatkowych punktów.
+Ta zmiana kolejności dotyczy przypomnień i ich oceny, nie wyszukiwania przy scalaniu notatek.
+
 **Klucze notatek (od 2026-12-14).** Notatka ma w `<skarbiec>/.klucze.json` pytania, którymi właściciel mógłby o nią zapytać
 swoim językiem, i słowa, których w niej nie ma (`{"ścieżka bez .md": {"pytania": […], "slowa": […]}}`, posortowany po
 ścieżce, do 6 pytań po 200 znaków i 10 słów albo fraz po 60, wpis z sekretem odrzucony; plik z kropką, więc przegląd

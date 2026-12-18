@@ -114,6 +114,29 @@ def test_szukanie_wektorami_i_powrot_do_slow(sk):
         ix.zamknij()
 
 
+def test_przypomnienie_odroznia_temat_od_wzmianki_po_zmianie_kluczy(sk):
+    notatka(sk, "projekty/atlas", "Atlas", "Archiwum zdjęć.", "Atlas " * 20)
+    notatka(sk, "projekty/katalog", "Katalog", "Spis zleceń.", "Atlas " * 40)
+    ix = w.Indeks(sk)
+    try:
+        a = AtrapaWektorow()
+        ix.odswiez()
+        ix.odswiez_wektory(a)
+
+        def pierwsza():
+            return w.notatki_przypomnienia(ix, "Atlas wysylka paczkomat kurier", limit=1, wektory=a)[0]["sciezka"]
+
+        assert pierwsza() == "projekty/atlas"
+        w.zapisz_klucze(sk, {"projekty/katalog": {"pytania": ["Atlas wysyłka paczkomat kurier"], "slowa": []}})
+        ix.odswiez()
+        assert pierwsza() == "projekty/katalog"
+        w.zapisz_klucze(sk, {"projekty/katalog": None})
+        ix.odswiez()
+        assert pierwsza() == "projekty/atlas"
+    finally:
+        ix.zamknij()
+
+
 def test_aliasy_rozszerzaja_pytanie_takze_w_odmianie(sk):
     ix = w.Indeks(sk)
     try:

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Przypomnienia przed rozmową uwzględniają, ile różnych słów pytania pasuje do tytułu, streszczenia i kluczy notatki.
+
 - Komputer wymaga pojedynczego kliknięcia przy płatności, żeby sprawdzić cenę i zapisać próbę także po zgodzie w panelu.
 
 - Na Linuksie i macOS Komputer wstrzymuje kliknięcie płatności, jeśli system nie potwierdzi utrwalenia historii prób w katalogu.
