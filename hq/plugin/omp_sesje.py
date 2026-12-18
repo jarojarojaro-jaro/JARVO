@@ -26,7 +26,7 @@ i pokazuje jego wyjście (Markdown); argumentów z panelu polecenie nie dostaje.
 `wiedza` i `tozsamosc`: mózg sesji jak u Jarva (przypomnienie przed turą, linki od właściciela w rejestrze, graf Mózgu,
 stała część promptu z SOUL, ZASADY i rdzenia mapy); opis pól i obiegu: jarvo/mozg_sesji.py.
 
-Układ skrzynki: `nowe/` (czeka), `zrobione/`, `bledy/`, `tura/<tura>.jsonl` (strumień tury), `sesja.lock` (flock:
+Układ skrzynki: `nowe/` (czeka), `wycofane/` (Stop przed startem), `zrobione/`, `bledy/`, `tura/<tura>.jsonl` (strumień tury), `sesja.lock` (flock:
 skrzynka i terminal), `stan.json` (`tura {id, pid, start, klucze, sama}` (`sama`: omp ruszył sam, bez wiadomości,
 np. po wyniku zadania w tle), `rpc {pid, skrzynka, od}` (proces `omp --mode rpc` skrzynki), `terminal {pid, od}`,
 `powiadomiono`), `komendy/<klucz>.json` i `komendy/zrobione/` (komendy panelu, np.
@@ -154,7 +154,7 @@ class Wpis:
     blad: str = ""
 
     def __getattr__(self, nazwa):                 # katalogi skrzynki: w.nowe, w.zrobione, w.bledy, w.tura, w.komendy
-        if nazwa in ("nowe", "zrobione", "bledy", "tura", "komendy") and self.skrzynka is not None:
+        if nazwa in ("nowe", "zrobione", "bledy", "wycofane", "tura", "komendy") and self.skrzynka is not None:
             return self.skrzynka / nazwa
         raise AttributeError(nazwa)
 
@@ -1032,7 +1032,7 @@ def _plik_klucza(klucz: str) -> str:
 
 
 def _znajdz(w: Wpis, nazwa: str) -> tuple[str, Path] | None:
-    for gdzie in ("nowe", "zrobione", "bledy"):
+    for gdzie in ("nowe", "zrobione", "bledy", "wycofane"):
         p = getattr(w, gdzie) / nazwa
         if p.exists():
             return gdzie, p
@@ -1067,8 +1067,8 @@ def _tura_trwa(w: Wpis) -> bool:
 
 
 def wycofaj(w: Wpis, klucz: str) -> bool:
-    """Stop wiadomości, która jeszcze czeka w `nowe/` (skrzynka na limicie, poprzednia tura w toku): plik znika
-    i wiadomość nie ruszy. False, gdy już weszła do tury (`wlaczony` albo klucz w `stan.json -> tura.klucze`)
+    """Stop przed startem przenosi wiadomość do `wycofane/`, żeby ponowna dostawa nie uruchomiła jej po awarii.
+    False, gdy już weszła do tury (`wlaczony` albo klucz w `stan.json -> tura.klucze`)
     albo jej tam nie ma."""
     p = w.nowe / _plik_klucza(klucz) if w.skrzynka is not None else None
     if p is None or not p.is_file():
@@ -1080,7 +1080,8 @@ def wycofaj(w: Wpis, klucz: str) -> bool:
         t = czytaj_stan(w).get("tura")
         if isinstance(t, dict) and zyje(t.get("pid")) and klucz in (t.get("klucze") or []):
             return False
-        p.unlink()
+        w.wycofane.mkdir(exist_ok=True)
+        p.replace(w.wycofane / p.name)
     except (OSError, ValueError):
         return False
     return True
@@ -1105,6 +1106,8 @@ def przebieg(w: Wpis, klucz: str) -> dict:
     if not znal:
         return wynik
     gdzie, p = znal
+    if gdzie == "wycofane":
+        return {**wynik, "stan": "zatrzymane"}
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
         d = d if isinstance(d, dict) else {}
@@ -1210,7 +1213,7 @@ def zatrzymaj(w: Wpis, klucz: str) -> bool:
 
 
 def ponow(w: Wpis, klucz: str) -> dict:
-    """Ta sama wiadomość jeszcze raz (z `bledy/` albo `zrobione/`) jako nowa wiadomość w `nowe/`."""
+    """Jawne ponowienie zakończonej lub wycofanej wiadomości pod nowym kluczem."""
     znal = _znajdz(w, _plik_klucza(klucz))
     if not znal:
         raise ValueError("nie ma takiej wiadomości")

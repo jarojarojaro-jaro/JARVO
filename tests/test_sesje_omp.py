@@ -272,6 +272,21 @@ def test_limit_dotyczy_modelu_inny_model_wznawia_od_razu(w):
     assert not om.wycofaj(w, "k9")
 
 
+def test_stop_przed_startem_przetrwa_powtorna_dostawe_i_restart(w, at):
+    (at / "tryb").write_text("ok")
+    om.wyslij(w, "pierwotne polecenie", "k9")
+    assert om.wycofaj(w, "k9")
+    assert not om.wyslij(w, "pierwotne polecenie", "k9")["nowy"]
+    so.skrzynka(w, Telegram())
+    assert not tury(at) and om.przebieg(w, "k9")["stan"] == "zatrzymane"
+    ponowienie = om.ponow(w, "k9")
+    assert ponowienie["klucz"] != "k9"
+    so.skrzynka(w, Telegram())
+    assert len(tury(at)) == 1 and "pierwotne polecenie" in tury(at)[0]["message"]
+    assert om.przebieg(w, "k9")["stan"] == "zatrzymane"
+    assert om.przebieg(w, ponowienie["klucz"])["stan"] == "gotowe"
+
+
 def test_wycofaj_odmawia_w_trwajacej_turze_i_wyscig_wczytaj(w, monkeypatch):
     """Przegląd F: `wycofaj` nie kasuje pliku wiadomości, która już weszła do zwykłej tury (bez `wlaczony`,
     obecna w `stan.json -> tura.klucze`), nie rzuca TypeError przy złym JSON, a `wczytaj` przeżywa wyścig
