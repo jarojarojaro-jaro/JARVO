@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po kliknięciu Stop panel od razu unieważnia oczekującą prośbę o zgodę na krok agenta.
+
 - Panel odrzuca decyzje z powtórzonymi lub nieznanymi polami, zanim zapisze zgodę albo odmowę.
 
 - Panel wymaga domeny sprzedawcy przy zgodzie na płatność i ponownie sprawdza decyzję przed zleceniem zakupu.

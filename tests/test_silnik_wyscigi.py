@@ -377,6 +377,24 @@ def test_limit_domyslny_z_rdzeni():
 
 # ----------------------------------------------------------------------------------------------- zgody
 
+def test_stop_uniewaznia_zgode_przed_odpowiedzia_bramy(swiat):
+    pid = swiat.nowy("@teste2ea [zgoda] test")["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "czeka_na_zgode")
+    rid = swiat.p(pid)["zgoda"]["request_id"]
+    wszedl, pusc, _ = blokada(swiat, swiat.sil.brama, "stop")
+    stop = asyncio.run_coroutine_threadsafe(swiat.sil.rejestr.stop(pid), swiat.sil.loop)
+    try:
+        assert wszedl.wait(5)
+        r = swiat.k.post(f"{P}/przebiegi/{pid}/zgoda", json={"wybor": "once", "request_id": rid})
+        assert r.status_code == 409 and r.json()["blad"]["kod"] == "nieaktywny"
+        assert not swiat.p(pid).get("zgoda")
+        assert swiat.brama.przebiegi[swiat.p(pid)["run_id"]].status == "waiting_for_approval"
+    finally:
+        pusc.set()
+        stop.result(timeout=5)
+    swiat.do_stanu(pid, "zatrzymane")
+
+
 def test_odpowiedz_na_zgode_nie_kasuje_nowszej_prosby(swiat):
     pid = swiat.nowy("@teste2ea [zgoda] usuń pliki")["przebiegi"][0]["id"]
     swiat.do_stanu(pid, "czeka_na_zgode")

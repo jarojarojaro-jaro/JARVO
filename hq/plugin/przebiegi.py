@@ -937,6 +937,8 @@ class Rejestr:
             return biezacy
         zm: dict[str, Any] = dict(pola)
         zm["stan"] = stan
+        if stan == "zatrzymywanie" and biezacy.get("zgoda"):
+            zm["zgoda"] = None
         if powod is not None:
             zm["powod"] = powod
         elif stan != stary:
@@ -2259,7 +2261,10 @@ class Rejestr:
         z = p.get("zgoda") or {}
         wygasla = Blad(409, "zgoda_wygasla", "Czas minął: polecenie nie zostało wykonane.",
                        "Time is up: the command did not run.")
-        if not z or z.get("request_id") != request_id or p["stan"] in STANY_KONCOWE:
+        if p["stan"] == "zatrzymywanie" or p.get("stop_lokalny"):
+            raise Blad(409, "nieaktywny", "Pracę zatrzymano lub trwa jej zatrzymywanie. Nie przekazano decyzji.",
+                       "The run has stopped or is stopping. The decision was not forwarded.")
+        if p["stan"] != "czeka_na_zgode" or z.get("request_id") != request_id:
             raise wygasla
         if z.get("wygasla") or self.zegar() >= float(z.get("wygasa_at") or 0):
             if not z.get("wygasla"):
