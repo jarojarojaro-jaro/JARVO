@@ -523,7 +523,8 @@ def test_limit_krokow_hermesa_z_liczbami_mowi_limit(swiat):
     assert swiat.p(pid)["blad"]["komunikat"] == "Skończył się limit kroków"
 
 
-def test_tura_bez_odpowiedzi_po_krokach_mowi_dalej_i_prosi_agenta_raz(swiat):
+@pytest.mark.parametrize("status", ["failed", "completed"])
+def test_tura_bez_odpowiedzi_po_krokach_mowi_dalej_i_prosi_agenta_raz(swiat, status):
     """16.12 17:46: tura Jarva po 200 wywołaniach modelu skończyła się z „unknown”, bez odpowiedzi, po 402 krokach.
     Panel mówi, po ilu krokach, i sam prosi agenta o odpowiedź krótką kontynuacją, raz (ponowienie już nie)."""
     rej = swiat.sil.rejestr
@@ -545,7 +546,7 @@ def test_tura_bez_odpowiedzi_po_krokach_mowi_dalej_i_prosi_agenta_raz(swiat):
             rej._zdarzenie(p["id"], {"event": "tool.started", "tool": "terminal", "preview": "ls"})
         rej.zlec = _zlec
         try:
-            rej._koniec_ze_statusu(p, {"status": "failed", "turn_exit_reason": "unknown"})
+            rej._koniec_ze_statusu(p, {"status": status, "turn_exit_reason": "unknown"})
             await asyncio.sleep(0.1)
         finally:
             rej.zlec = zlec
@@ -557,6 +558,30 @@ def test_tura_bez_odpowiedzi_po_krokach_mowi_dalej_i_prosi_agenta_raz(swiat):
     assert wyslane == [M.przebiegi.KONTYNUACJA_BEZ_ODPOWIEDZI.format(kroki=3)]
     na_petli(_tura("l_kroki_2", ponowienie_z=p1["id"]))          # sama prośba też bez odpowiedzi: bez drugiej
     assert len(wyslane) == 1
+
+
+@pytest.mark.parametrize("wynik", [
+    {"status": "completed", "output": "Przewijam w dół, gdzie powinien być status."},
+    {"status": "failed", "turn_exit_reason": "unknown"},
+    {"status": "failed", "error": "deadlock detected by _ModuleLock"},
+])
+def test_spozniony_wynik_po_stop_nie_uruchamia_kolejnej_tury(swiat, wynik):
+    rej = swiat.sil.rejestr
+    wid = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Stop"}).json()["watek"]["id"]
+
+    async def zakoncz():
+        p = rej.zlec(watek_id=wid, wpis_id=None, agent="jarvo", prosba="sprawdź status", lancuch_id="l_stop")
+        p = rej._przejdz(p, "wysylanie", sesja_id="s_stop")
+        p = rej._przejdz(p, "pracuje", run_id="run_stop")
+        if not wynik.get("error"):
+            rej._zdarzenie(p["id"], {"event": "tool.started", "tool": "terminal"})
+        rej._przejdz(p, "zatrzymywanie", stop_lokalny=True)
+        rej._koniec_ze_statusu(p, wynik)
+        await asyncio.sleep(0)
+        return rej.db.przebiegi_watku(wid)
+
+    przebiegi = asyncio.run_coroutine_threadsafe(zakoncz(), swiat.sil.loop).result(5)
+    assert len(przebiegi) == 1 and przebiegi[0]["stop_lokalny"]
 
 
 def test_ponow_bez_zapisanej_tury_wysyla_calosc(swiat):

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po Stop spóźniony wynik bramy nie uruchamia kolejnej tury. Same kroki bez odpowiedzi nie wystarczą do oznaczenia rozmowy jako gotowej.
+
 - Skrzynka omp nie potwierdza wycofania wiadomości, którą już przekazuje modelowi.
 
 - Wiadomość zatrzymana przed startem w sesji omp pozostaje zatrzymana po restarcie i ponownej dostawie. Przycisk Ponów uruchamia ją jako nowe zadanie.

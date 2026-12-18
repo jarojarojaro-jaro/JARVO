@@ -2809,6 +2809,15 @@ class Rejestr:
                             st_dost = None
         self._koniec_ze_statusu(p, st, st_dost=st_dost)
 
+    @staticmethod
+    def _bez_odpowiedzi(kroki: int, powod: str | None) -> dict:
+        return {"kod": "bez_odpowiedzi", "kroki": kroki,
+                "komunikat": f"Tura skończyła się po {kroki} krokach bez odpowiedzi. Napisz „dalej”, "
+                             "a agent dokończy od miejsca, w którym stanął.",
+                "komunikat_en": f"The turn ended after {kroki} steps without a reply. Send “continue” "
+                                "and the agent picks up where it stopped.",
+                "szczegoly": str(powod or ""), "powod_hermesa": powod}
+
     def _koniec_ze_statusu(self, p: Mapping | None, st: Mapping, *, st_dost: Any = _NIEZNANE) -> None:
         if p is None:
             return
@@ -2836,12 +2845,7 @@ class Rejestr:
             elif klucz in PRZYCZYNY:
                 blad = {"kod": "model", "komunikat": przyczyna(klucz), "szczegoly": surowy}
             elif klucz in ("", "unknown") and kroki and not surowy and not dz_b.tekst.strip():
-                blad = {"kod": "bez_odpowiedzi", "kroki": kroki,
-                        "komunikat": f"Tura skończyła się po {kroki} krokach bez odpowiedzi. Napisz „dalej”, "
-                                     "a agent dokończy od miejsca, w którym stanął.",
-                        "komunikat_en": f"The turn ended after {kroki} steps without a reply. Send “continue” "
-                                        "and the agent picks up where it stopped.",
-                        "szczegoly": " · ".join(x for x in (str(powod or ""), surowy) if x)}
+                blad = self._bez_odpowiedzi(kroki, powod)
             else:
                 blad = {"kod": "model", "komunikat": "Praca się nie udała", "komunikat_en": "The work failed",
                         "szczegoly": " · ".join(x for x in (str(powod or ""), surowy) if x)}
@@ -2858,14 +2862,17 @@ class Rejestr:
             dz.ustaw_wynik(wynik)
         # 10.12: tura zakończona `completed` bez żadnej odpowiedzi, kroków ani wpisu w state.db nie może zniknąć po cichu
         # (świeża instalacja bez logowania albo pusty wynik dostawcy): pokazujemy błąd z przyciskiem do Ustawienia › Model.
-        if stan == "gotowe" and not dz.tekst.strip() and not dz.kroki and p.get("zrodlo") != "nadzor" and not _czy_budzenie(p):
+        if stan == "gotowe" and not dz.tekst.strip() and p.get("zrodlo") != "nadzor" and not _czy_budzenie(p):
             jest_w_sesji = False
             if p.get("user_msg_id") and self.czytnik is not None:
                 try:
                     jest_w_sesji = bool(self.czytnik.odpowiedz_po(self._profil_bramy(p), self._rodowod(p), int(p["user_msg_id"])))
                 except Exception:
                     jest_w_sesji = False
-            if not jest_w_sesji:
+            if not jest_w_sesji and dz.kroki:
+                stan = "blad"
+                blad = self._bez_odpowiedzi(len(dz.kroki), st.get("turn_exit_reason"))
+            elif not jest_w_sesji:
                 surowy = self.utajnij(str(st.get("error") or ""))[:300]
                 powod = st.get("turn_exit_reason")
                 dost = self._dostawca_przebiegu(p)
@@ -2896,6 +2903,8 @@ class Rejestr:
         if wykonawca:
             uzycie = {**(uzycie if isinstance(uzycie, Mapping) else {}), "wykonawca": wykonawca}
         self._koniec(p, stan, blad=blad, pending=st.get("pending_steer") or "", uzycie=uzycie)
+        if p.get("stop_lokalny") or p["stan"] == "zatrzymywanie":
+            return  # Spóźniony wynik bramy nie uprawnia do automatycznego ponowienia.
         if stan == "blad" and (blad or {}).get("kod") == "bez_odpowiedzi" and not p.get("ponowienie_z") \
                 and not tura_tla(p):
             self.log(f"jarvo-hq: przebieg {p['id']}: koniec po krokach bez odpowiedzi, proszę agenta o odpowiedź")
@@ -2933,9 +2942,11 @@ class Rejestr:
             pola["uzycie"] = uzycie
         if blad:
             pola["blad"] = blad
-        z = (self.db.przebieg(pid) or p).get("zgoda")
-        if z and not (z or {}).get("wygasla"):
+        p = self.db.przebieg(pid) or p
+        z = p.get("zgoda")
+        if z and not z.get("wygasla"):
             pola["zgoda"] = None
+        zatrzymywany = p["stan"] == "zatrzymywanie" or p.get("stop_lokalny")
         p = self._przejdz(p, stan, **pola)
         if p["stan"] != stan:
             return
@@ -2960,7 +2971,7 @@ class Rejestr:
         self._stop_ponowiony.discard(pid)
         self._auto_proby.pop(pid, None)
         self._dopisane_po(p, stan, pending)
-        if stan == "gotowe" and dz is not None and not (p.get("payload") or {}).get("czat"):
+        if stan == "gotowe" and dz is not None and not zatrzymywany and not (p.get("payload") or {}).get("czat"):
             self._dokoncz_zapowiedz(p, dz.tekst) or self._dokoncz_liste(p, dz.tekst)
         if p.get("zrodlo") != "nadzor" and stan not in ("anulowane", "wlaczony") and self._liczy_aktywnosc(p):
             self._aktywnosc_po(p, stan, dz)
