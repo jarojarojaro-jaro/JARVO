@@ -691,6 +691,7 @@ function MozgWidok() {
   if (kat && grupa && kat.grupy.length > 1) okruszki.push([grupa.nazwa, href({ o: "" })]);
   const wGrupie = grupa && kat.grupy.length > 1, tytKat = kat && (wGrupie ? grupa.nazwa : nazwaKat(kat));
   const hub = wGrupie ? grupa.hub : kat ? kat.hub : mapa && mapa.korzen;
+  const link = hub && hub.id !== s.o && hrefNotatki(hub.id);
   const pusto = !!wid && wid.pusty && z.rodzaj === "skarbiec";
   const przelaczWbud = () => { Pamiec.daj(MOZG_WBUD, !wbud || null); setWbud(!wbud); };
 
@@ -727,9 +728,9 @@ function MozgWidok() {
         <${MozgWstecz} w=${wstecz} sama=${wstecz && wstecz.napis === tytKat}/>
         <h2 ref=${naglowek} tabIndex="-1">${tytKat} <span>${wGrupie ? grupa.ile : kat.ile}</span></h2>
         ${kat.opis && !wGrupie && html`<p class="j-mozg-opis">${L(kat.opis, kat.opis_en || kat.opis)}</p>`}
-        ${hub && html`<a class="j-mozg-przeglad" href=${hrefNotatki(hub.id)}>${L("Przegląd tej części", "Overview of this part")} →</a>`}
+        ${link && html`<a class="j-mozg-przeglad" href=${link}>${L("Przegląd tej części", "Overview of this part")} →</a>`}
       </div>`}
-      ${!kat && hub && html`<a class="j-mozg-naj" href=${hrefNotatki(hub.id)}>${L("Najważniejsze", "Key points")} →</a>`}
+      ${!kat && link && html`<a class="j-mozg-naj" href=${link}>${L("Najważniejsze", "Key points")} →</a>`}
       ${!kat && !szukam && wid && (pusto || wid.wbudowane > 0) && html`<div class="j-mozg-dol">
         ${pusto && html`<p class="j-mozg-pusto">${L("Mózg rośnie z rozmów: pierwsze notatki o Tobie, markach i projektach powstają po pierwszym spotkaniu i pierwszej sesji.",
           "The brain grows from your talks: the first notes about you, your brands and projects appear after the first meeting and the first session.")}</p>`}
