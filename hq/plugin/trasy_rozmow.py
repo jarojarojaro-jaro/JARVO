@@ -826,6 +826,12 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                                              obrazy=obrazy, lancuch_id=lancuch, po_zapisie=do_ogloszenia,
                                              nadzorowany=a != koordynator and not watek.get("czat"),
                                              czat=bool(prz.get("czat"))))
+                    if not watek.get("tytul") and watek.get("tytul_zrodlo", "auto") == "auto":
+                        tytul = m.rozmowy.tytul_z_tresci(tresc, obrazy=len(obrazy), at=w["utworzony_at"])
+                        if tytul:
+                            db.zmien(wid, tytul=tytul, tytul_zrodlo="auto")
+                    db.aktywnosc(wid, at=w["utworzony_at"], podglad=f"Ty: {tresc or (obrazy and 'obraz') or 'plik'}")
+                    db.przeczytane(wid, w["utworzony_at"])
         except sqlite3.Error as e:
             usun_obrazy(obrazy)
             raise BladTrasy(503, "zapis_wysylki", "Nie potwierdzono zapisu wiadomości. Sprawdź rozmowę.",
@@ -858,14 +864,10 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": s_}, watek_id=wid)
         if do_ogloszenia:
             rej.oglos_zlecenia(wid, do_ogloszenia)
-        if not watek.get("tytul") and watek.get("tytul_zrodlo", "auto") == "auto":
-            tytul = m.rozmowy.tytul_z_tresci(tresc, obrazy=len(obrazy), at=w["utworzony_at"])
-            if tytul:
-                db.zmien(wid, tytul=tytul, tytul_zrodlo="auto")
-        nowy = db.aktywnosc(wid, at=w["utworzony_at"], podglad=f"Ty: {tresc or (obrazy and 'obraz') or 'plik'}")
-        db.przeczytane(wid, w["utworzony_at"])
-        nowy = db.watek(wid) or nowy
-        hub.nadaj("watek.zmiana", {"watek": przebiegi.watek_krotki(nowy)})
+        # W czasie przekazania dopisku mogła już przyjść odpowiedź albo zostać usunięta rozmowa.
+        nowy = db.watek(wid)
+        if nowy:
+            hub.nadaj("watek.zmiana", {"watek": przebiegi.watek_krotki(nowy)})
         return {"wpis": w, "przebiegi": [rej.widok(p, tekst=False) for p in nowe], "ostrzezenia": ostrzezenia,
                 "_nowy": True}
 
@@ -913,10 +915,15 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                     if jest is not None:
                         return jest
                 cel = await model_startu(sil, koord, body.model) if body.model else None
-                w = sil.db.utworz_watek(tytul=" ".join(body.tytul.split()), koordynator=koord, czat=body.czat,
-                                        tytul_zrodlo="wlasciciel" if body.tytul.strip() else None)
-                if cel:                             # jak `/model` w rozmowie, zanim pierwsza tura wyjdzie z kolejki
-                    sil.db.ustaw_model_czlonka(w["id"], koord, cel)
+                try:
+                    with sil.db.zapis_wysylki():
+                        w = sil.db.utworz_watek(tytul=" ".join(body.tytul.split()), koordynator=koord, czat=body.czat,
+                                                tytul_zrodlo="wlasciciel" if body.tytul.strip() else None)
+                        if cel:
+                            sil.db.ustaw_model_czlonka(w["id"], koord, cel)
+                except sqlite3.Error as e:
+                    raise BladTrasy(503, "zapis_wysylki", "Nie potwierdzono zapisu rozmowy. Sprawdź listę rozmów.",
+                                    "Conversation storage was not confirmed. Check the conversation list.") from e
                 out: dict[str, Any] = {}
                 if prz is not None:
                     try:

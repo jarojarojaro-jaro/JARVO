@@ -450,6 +450,37 @@ def _watki(swiat) -> list[str]:
         return [r[0] for r in c.execute("SELECT id FROM watki")]
 
 
+@pytest.mark.parametrize("nowa", [True, False])
+def test_awaria_podgladu_nie_uruchamia_wysylki(swiat, monkeypatch, nowa):
+    wid = None if nowa else swiat.k.post(f"{P}/rozmowy", json={}).json()["watek"]["id"]
+    przed = _watki(swiat)
+    dane = {"tekst": "@teste2ea test zapisu", "klucz": "podglad-awaria"}
+    url = f"{P}/rozmowy" if nowa else f"{P}/rozmowy/{wid}/wiadomosci"
+    body = {"wiadomosc": dane} if nowa else dane
+    db = swiat.sil.db
+    aktywnosc = db.aktywnosc
+
+    def zapisz(wid, **kwargs):
+        if (kwargs.get("podglad") or "").startswith("Ty:"):
+            raise sqlite3.OperationalError("database or disk is full")
+        return aktywnosc(wid, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(db, "aktywnosc", zapisz)
+        r = swiat.k.post(url, json=body)
+    assert r.status_code == 503 and r.json()["blad"]["kod"] == "zapis_wysylki"
+    assert _watki(swiat) == przed
+    if wid:
+        assert not db.wpisy(wid) and not db.przebiegi_watku(wid) and not db.watek(wid)["tytul"]
+    assert not swiat.brama.runs()
+    swiat.restart()
+    for _ in range(2):
+        r = swiat.k.post(url, json=body)
+        assert r.status_code == (201 if nowa else 202)
+    swiat.do_stanu(r.json()["przebiegi"][0]["id"], "gotowe")
+    assert len(swiat.brama.runs("test-e2e-a")) == 1
+
+
 def test_awaria_drugiego_adresata_i_ponowienie_po_restarcie(swiat, monkeypatch):
     wid = swiat.k.post(f"{P}/rozmowy", json={}).json()["watek"]["id"]
     tekst = "@teste2ea @teste2eb razem"
@@ -931,6 +962,24 @@ def test_zwykla_rozmowa_bez_roli_koordynatora(swiat):
     [czat_md] = [x for x in tresci.values() if "zwykła rozmowa ·" in x.splitlines()[2]]
     assert czat_md.count("**Zwykła rozmowa** ·") == 3 and "**Jarvo** ·" in czat_md
     assert all("**Zwykła rozmowa**" not in x for x in tresci.values() if x is not czat_md)
+
+
+def test_awaria_zapisu_modelu_nie_zostawia_pustej_rozmowy(swiat, monkeypatch):
+    przed = _watki(swiat)
+
+    def awaria(*args):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    body = {"model": {"model": "qwen3.8-27b", "provider": "local-ai"},
+            "wiadomosc": {"tekst": "Ile to dwa plus dwa?", "klucz": "awaria-modelu"}}
+    with monkeypatch.context() as m:
+        m.setattr(swiat.sil.db, "ustaw_model_czlonka", awaria)
+        r = swiat.k.post(f"{P}/rozmowy", json=body)
+    assert r.status_code == 503 and r.json()["blad"]["kod"] == "zapis_wysylki"
+    assert _watki(swiat) == przed and not swiat.brama.runs()
+    r = swiat.k.post(f"{P}/rozmowy", json=body)
+    assert r.status_code == 201
+    assert swiat.sil.db.model_czlonka(r.json()["watek"]["id"], "jarvo") == body["model"]
 
 
 def test_nowa_rozmowa_z_modelem_ze_startu(swiat):

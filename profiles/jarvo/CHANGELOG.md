@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Przy błędzie zapisu podglądu agent nie rusza z wiadomością, a błąd zapisu wybranego modelu nie zostawia pustej rozmowy.
+
 - Dopisek i podgląd rozmowy zapisują się razem, a ponowienie zwykłej wysyłki nie dostaje potwierdzenia innego dopisku o tej samej treści.
 
 - Po zamknięciu ostatniej sesji zadania Komputer nie przenosi uprawnienia do płatności na ponownie otwarty formularz.
