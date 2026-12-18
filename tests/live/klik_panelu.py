@@ -643,7 +643,8 @@ def bramka(wynik):
         if bledy:
             problemy.append(f'{tryb}: liczba błędów: {bledy}')
         for k in lista:
-            if k['stan'] in ('błąd próby', 'brak ramki'):
+            if k['stan'] in ('błąd próby', 'brak ramki', 'bez zmiany') or (
+                    k['stan'] == 'brak kliknięcia' and (k['przycisk'] or k.get('odznaczanie') is True)):
                 problemy.append(f"{tryb}: {k['ekran']} {k['nazwa']}: {k['stan']}")
             if k['przycisk'] and za_mala(k):
                 problemy.append(f"tel: {k['ekran']} {k['nazwa']} poniżej 44 px")
@@ -659,6 +660,9 @@ def podsumuj(wynik, out):
     liczby = dict(kontrolki=len(lista), zmierzone=len(czasy), mediana=statistics.median(czasy) if czasy else None,
                   p95=czasy[math.ceil(.95 * len(czasy))-1] if czasy else None, ponad100=sum(t > 100 for t in czasy),
                   bledy=len(bledy), male=sum(k['mala'] for k in lista), martwe=sum(k['stan'] == 'bez zmiany' for k in lista),
+                  bez_klikniecia=sum(k['stan'] == 'brak kliknięcia' for k in lista),
+                  zasloniete=sum(k['stan'] == 'zasłonięta' for k in lista),
+                  zniknely=sum(k['stan'] == 'zniknęła' for k in lista),
                   braki=sum('brak' in e for e in wynik['ekrany']), poza_zakresem=len(wynik.get('poza_zakresem', [])))
     wynik['liczby'] = liczby
     wynik['problemy'] = bramka(wynik)

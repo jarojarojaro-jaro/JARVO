@@ -67,6 +67,16 @@ def test_bramka_klikniec_osobno_dla_telefonu_i_komputera():
     wynik["ekrany"][-1]["ekran"] = "edytor:0"
     assert any("edytor:0" in p for p in klik.bramka(wynik))
     wynik["ekrany"].pop()
+    wynik["kontrolki"][-2]["ms"] = 100
+    tel.update(stan="brak kliknięcia", ms=None)
+    assert klik.bramka(wynik) == ["tel: kalendarz 19: brak kliknięcia"]
+    tel.update(przycisk=False, odznaczanie=False)
+    assert not klik.bramka(wynik)
+    tel["odznaczanie"] = True
+    assert klik.bramka(wynik) == ["tel: kalendarz 19: brak kliknięcia"]
+    tel.update(stan="bez zmiany", przycisk=True)
+    assert klik.bramka(wynik) == ["tel: kalendarz 19: bez zmiany"]
+    tel["stan"] = "ok"
     for k in wynik["kontrolki"][-9:]:
         k["ms"] = None
     assert klik.bramka(wynik) == ["tel: tylko 11/20 czasów"]
