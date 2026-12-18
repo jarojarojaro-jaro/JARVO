@@ -291,22 +291,6 @@ def _baza_z_otoczenia() -> Path | None:
     return sciezka_kanbana(k, os.environ.get("HERMES_KANBAN_BOARD"))
 
 
-def dane_z_otoczenia() -> Path | None:
-    """Korzeń danych Hermesa (`<dane>`) z otoczenia pracownika: HERMES_KANBAN_HOME albo HERMES_HOME (profilu:
-    dwa katalogi wyżej). None bez żadnej z tych zmiennych."""
-    korzen = os.environ.get("HERMES_KANBAN_HOME", "").strip() or os.environ.get("HERMES_HOME", "").strip()
-    if not korzen:
-        return None
-    k = Path(korzen).expanduser()
-    return k.parent.parent if k.parent.name == "profiles" else k
-
-
-def zgoda_platnosci_z_otoczenia() -> dict | None:
-    """Ważna zgoda właściciela na płatność dla procesu Hermesa (dane z otoczenia); None bez danych albo bez zgody."""
-    dane = dane_z_otoczenia()
-    return zgoda_platnosci(dane) if dane is not None else None
-
-
 def tresc_karty(task_id: str, baza: str | Path | None = None) -> str | None:
     """Treść (`tasks.body`) karty `task_id` z kanban.db otwartej tylko do odczytu; `baza` None: z otoczenia
     pracownika Hermesa. None: zły numer, brak bazy, karty albo błąd odczytu."""

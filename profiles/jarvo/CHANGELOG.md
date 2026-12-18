@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Pulpit i zadania na telefonie nie przenoszą zgody na zakup na nierozpoznane zamówienie.
+
 - Panel zapisuje zwykłą wiadomość i zadania wszystkich adresatów razem, więc awaria zapisu nie zostawia częściowej wysyłki.
 
 - Prośbę o płatność można zatwierdzić przez 30 minut, a niespójny zapis zgód blokuje płatność.

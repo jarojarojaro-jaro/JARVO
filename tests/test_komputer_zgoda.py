@@ -53,7 +53,7 @@ def test_kilka_linii_sie_sumuje_a_zla_nie_psuje_dobrej():
     assert zgoda_z_tresci(tresc) == frozenset({"publikacja"})
 
 
-def test_zgoda_na_platnosc_tylko_z_klikniecia_wlasciciela(tmp_path, monkeypatch):
+def test_zgoda_na_platnosc_tylko_z_klikniecia_wlasciciela(tmp_path):
     """8.12: zgodę na zakup za 14,76 USD model wpisał do zadania sam (linia „ZGODA WŁAŚCICIELA: platnosc”), trzy razy,
     a zakup trwał 2 godziny. Płatność daje tylko zgoda zapisana po kliknięciu właściciela w panelu: na jeden sklep,
     jedną płatność i 30 minut; prośba agenta sama niczego nie daje."""
@@ -77,11 +77,6 @@ def test_zgoda_na_platnosc_tylko_z_klikniecia_wlasciciela(tmp_path, monkeypatch)
     assert zgoda_karty.zgoda_ze_zrodla(dane, "w_1:m_1")["id"] == z["id"]                 # jedna prośba: jedna zgoda
     with pytest.raises(ValueError):
         zgoda_karty.zapisz_zgode_platnosci(dane, "5 USD", "nie domena", zrodlo="x")
-    # proces Hermesa (pulpit, wtyczka zgód): zgoda z danych z otoczenia
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "inne" / "profiles" / "jarvo"))
-    assert zgoda_karty.zgoda_platnosci_z_otoczenia() is None
-    zgoda_karty.zapisz_zgode_platnosci(tmp_path / "inne", "49 zł", "home.pl", zrodlo="w_1:m_2")
-    assert zgoda_karty.zgoda_platnosci_z_otoczenia()["odbiorca"] == "home.pl"
 
 
 def test_rownolegle_zgody_i_jedno_uzycie(tmp_path):

@@ -18,7 +18,7 @@ wynik jest tekstem ze ścieżką zrzutu).
   kroki        do 20 działań w jednym wywołaniu z paragonem po każdym; `zobacz_po` dokłada zrzut na końcu.
 
 Twarde zasady (płatności, terminale, okno Komputera Jarva, skróty systemowe) sprawdza silnik przed działaniem.
-build.py kopiuje wtyczkę do plugins/jarvo-pulpit razem z infra/komputer/zasady.py i komputer/zgoda_karty.py,
+build.py kopiuje wtyczkę do plugins/jarvo-pulpit razem z infra/komputer/zasady.py,
 install_fleet.py dowiązuje ją w profilach z `pulpit: true` (build dokłada im toolset `pulpit`).
 """
 from __future__ import annotations

@@ -16,7 +16,7 @@ Współrzędne: jedna przestrzeń, obraz całego ekranu pomniejszony do SZER_OBR
 x,y z obrazu albo z listy elementów i tak samo je podaje, silnik przelicza na piksele ekranu.
 
 Twarde zasady (infra/komputer/zasady.py, te same co Komputer Jarva): kliknięcie przycisku płatności i pisanie w pole
-karty albo numeru karty tylko po zgodzie na płatność klikniętej przez właściciela w panelu (komputer/zgoda_karty.py),
+karty albo numeru karty wymagają przejścia do Komputera Jarva z rozpoznanym sklepem,
 sekret w tekście zawsze odmowa; bez terminali, okna uruchamiania poleceń, menedżera zadań i okna Komputera Jarva
 (tam działa narzędzie `komputer`), bez skrótów, które wylogowują, blokują ekran albo otwierają terminal.
 """
@@ -113,32 +113,22 @@ def _modul(nazwa: str, *sciezki: Path):
 
 
 ZASADY = _modul("jarvo_pulpit_zasady", TU / "zasady.py", TU.parent.parent / "infra" / "komputer" / "zasady.py")
-ZGODA = _modul("jarvo_pulpit_zgoda", TU / "zgoda_karty.py", TU.parent.parent / "komputer" / "zgoda_karty.py")
 
 
-def zgoda_platnosci() -> bool:
-    """Ważna zgoda właściciela na płatność, kliknięta w panelu (komputer/zgoda_karty.py)."""
-    try:
-        return ZGODA.zgoda_platnosci_z_otoczenia() is not None
-    except Exception:  # noqa: BLE001 - nieczytelna zgoda to brak zgody
-        return False
-
-
-def sprawdz_klik(el: Optional[dict], zgoda=zgoda_platnosci) -> None:
-    """Przycisk albo link płatności (cel i przodkowie z rolą działania) tylko ze zgodą `platnosc`."""
+def sprawdz_klik(el: Optional[dict]) -> None:
+    """Drzewo pulpitu nie potwierdza domeny sprzedawcy ani zamówienia."""
     w = ZASADY.przycisk_wrazliwy(el)
-    if w and not zgoda():
-        raise Odmowa(f"płatność („{w[0][:60]}”): tylko po zgodzie na płatność, którą właściciel klika w panelu; "
-                     "przygotuj wszystko do tego kroku i poproś JARO o zgodę albo o kliknięcie (VNC)")
+    if w:
+        raise Odmowa(f"płatność („{w[0][:60]}”): pulpit nie potwierdza sklepu i kwoty. Użyj Komputera Jarva.")
 
 
-def sprawdz_pisanie(tekst: str, pole: Optional[dict], zgoda=zgoda_platnosci) -> None:
+def sprawdz_pisanie(tekst: str, pole: Optional[dict]) -> None:
     if ZASADY.SEKRETY.search(tekst):
         raise Odmowa("w tekście jest klucz albo token: sekretów nie wpisujesz na ekranie")
+    sprawdz_klik(pole)
     powod = ZASADY.pole_platnosci(pole) if pole else None
-    if (powod or ZASADY.numery_kart(tekst)) and not zgoda():
-        raise Odmowa(f"dane karty ({powod or 'numer karty w tekście'}): tylko po zgodzie na płatność, którą "
-                     "właściciel klika w panelu")
+    if powod or ZASADY.numery_kart(tekst):
+        raise Odmowa(f"dane karty ({powod or 'numer karty w tekście'}): użyj Komputera Jarva z rozpoznanym sklepem")
 
 
 def skrot(kombinacja: str) -> Tuple[List[str], List[str]]:
@@ -951,7 +941,7 @@ class Silnik:
         razy = a.get("razy", 1)
         razy = razy if isinstance(razy, int) and not isinstance(razy, bool) and 1 <= razy <= 50 else 1
         self._pilnuj_okna()
-        if k and k[0] in ("Return", "KP_Enter") and not mody:
+        if k and k[0] in ("Return", "KP_Enter", "space"):
             acc = self.p.fokus()
             if acc is not None:
                 sprawdz_klik(self.p.opis_dla_zasad(acc))
@@ -981,10 +971,13 @@ class Silnik:
         return {"ok": True, "tekst": self._paragon(przed, f"przewinięte {kier} ×{ile}")}
 
     def przeciagnij(self, a: dict) -> dict:
-        sx, sy, e1, _ = self._cel(a, "numer", "xy")
-        tx, ty, e2, _ = self._cel(a, "do_numer", "do_xy")
+        sx, sy, _, start = self._cel(a, "numer", "xy")
+        tx, ty, _, koniec = self._cel(a, "do_numer", "do_xy")
         self._pilnuj_okna(sx, sy)
         self._pilnuj_okna(tx, ty)
+        for cel in (start, koniec):
+            if cel is not None:
+                sprawdz_klik(self.p.opis_dla_zasad(cel))
         przed = self._przed()
         self.p.x.przeciagnij((sx, sy), (tx, ty))
         return {"ok": True, "tekst": self._paragon(przed, f"przeciągnięte {self.p.na_obraz(sx, sy)} → {self.p.na_obraz(tx, ty)}")}

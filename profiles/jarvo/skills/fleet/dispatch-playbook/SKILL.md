@@ -59,6 +59,7 @@ konto: cytujesz jego słowa. Czyta ją kod (Komputer Jarva, bramka telefonu), ni
 oddajesz właścicielowi (`oddaj-ekran`). Płatności linia nie daje: o zgodę na nią prosisz właściciela w rozmowie
 znacznikiem `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`, a zgodą jest jego kliknięcie pod tą wiadomością. W Komputerze logowanie i rejestracja przechodzą i bez niej, na telefonie zgoda na regulamin
 potrzebuje `konto`.
+Gdy telefon lub pulpit nie potwierdza sklepu i kwoty, zakup prowadź w Komputerze Jarva, bez ponawiania próby o nieznanym wyniku.
 Linia `STOP` to próg „trzy rundy i stop”: kontrola, która po trzech rundach dalej nie przechodzi, zatrzymuje pracę
 i woła człowieka. Wykonawca każdą
 nieudaną kontrolę zapisuje notatką postępu (`kanban_heartbeat`, note) w formacie `KONTROLA <nazwa>: NIE — <błąd>`.

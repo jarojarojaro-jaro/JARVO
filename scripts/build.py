@@ -1725,13 +1725,11 @@ def main(argv: list[str] | None = None) -> int:
         # pulpit serwera (docs/PULPIT.md): silnik w Pythonie systemu z tymi samymi twardymi zasadami co Komputer
         shutil.copytree(fl.REPO_ROOT / "pulpit" / "plugin", pp, ignore=COPY_IGNORE)
         shutil.copy2(fl.REPO_ROOT / "infra" / "komputer" / "zasady.py", pp / "zasady.py")
-        shutil.copy2(fl.REPO_ROOT / "komputer" / "zgoda_karty.py", pp / "zgoda_karty.py")
         wtyczki.append(PULPIT_PLUGIN)
         print(f"✓ plugins/{PULPIT_PLUGIN}: agenci z pulpitem: {', '.join(a.name for a in fleet.active() if a.pulpit) or 'brak'}")
     if uklad.natywny:
         shutil.copytree(fl.REPO_ROOT / "zgody" / "plugin", zp, ignore=COPY_IGNORE)
-        # zgoda właściciela (linia ZGODA WŁAŚCICIELA w karcie, płatność po kliknięciu w panelu): ten sam moduł co
-        # wejście Komputera, dla bramki telefonu
+        # Bramka telefonu odczytuje z zadania tylko zgody na czynności niepłatne.
         shutil.copy2(fl.REPO_ROOT / "komputer" / "zgoda_karty.py", zp / "zgoda_karty.py")
         # prywatny numer właściciela podają tylko agenci z `prywatny_numer: true`; reszcie floty wtyczka go blokuje
         z_numerem = [a.name for a in fleet.active() if a.prywatny_numer]

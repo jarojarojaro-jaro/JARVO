@@ -3748,10 +3748,8 @@ def _z_potwierdzeniem(x: Any, glebokosc: int = 0) -> bool:
     return False
 
 
-def _zgoda_karty_kanbana(platnosc: bool = False) -> bool:
-    """Karta pracownika (HERMES_KANBAN_TASK) ma poprawną linię `ZGODA WŁAŚCICIELA` (komputer/zgoda_karty.py, kopiowany
-    przy buildzie obok wtyczki; w repo katalog `komputer/`), a dla płatności (`platnosc`) ważną zgodę klikniętą przez
-    właściciela w panelu. Czyta treść karty z kanban.db tylko do odczytu; każdy błąd = brak zgody."""
+def _zgoda_karty_kanbana() -> bool:
+    """Zgoda na czynność niepłatną z zadania. Brak odczytu oznacza brak zgody."""
     try:
         nazwa = "jarvo_zgoda_karty"
         zk = sys.modules.get(nazwa)
@@ -3765,8 +3763,6 @@ def _zgoda_karty_kanbana(platnosc: bool = False) -> bool:
             zk = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(zk)
             sys.modules[nazwa] = zk
-        if platnosc:                # płatność: tylko zgoda kliknięta przez właściciela w panelu, linia jej nie daje
-            return zk.zgoda_platnosci_z_otoczenia() is not None
         karta = os.environ.get("HERMES_KANBAN_TASK", "").strip()
         return bool(karta and zk.zgoda_z_tresci(zk.tresc_karty(karta)))
     except Exception:
@@ -3779,10 +3775,23 @@ def _telefon(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     Klucz reguły z losowym składnikiem: „zawsze” nie zapisze zgody na następne potwierdzenia."""
     if not _z_potwierdzeniem(args):
         return None
-    akcja = _poczatek(json.dumps(args, sort_keys=True, ensure_ascii=False, default=str), 240)
+    opis = json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)
+    akcja = _poczatek(opis, 240)
     bez_czl = bez_czlowieka()
-    if bez_czl == "kanban" and _zgoda_karty_kanbana(bool(PLATNOSC.search(json.dumps(args, ensure_ascii=False, default=str)))):
-        return None                 # zgoda właściciela dla zadania: linia w karcie, a dla płatności jego kliknięcie
+    wrazliwa = PLATNOSC.search(opis)
+    # Numer wiersza, współrzędne i Enter nie mówią, jaki przycisk naprawdę zostanie wciśnięty.
+    def jawny_cel(k):
+        if not isinstance(k, dict) or k.get("cmd") != "tap":
+            return False
+        cel = k.get("args", k)
+        return (isinstance(cel, dict) and isinstance(cel.get("text"), str) and bool(cel["text"].strip())
+                and not any(p in k or p in cel for p in ("index", "x", "y"))
+                and (cel is k or "text" not in k))
+
+    kroki = args.get("steps") if tool_name.endswith("__batch") else [args]
+    jawne = isinstance(kroki, list) and bool(kroki) and all(map(jawny_cel, kroki))
+    if bez_czl == "kanban" and not wrazliwa and jawne and _zgoda_karty_kanbana():
+        return None
     if bez_czl:
         if bez_czl == "kanban":
             rada = ("Nie wysyłaj confirm; zatrzymaj kartę: kanban_block(kind=\"needs_input\", reason=\"potrzebne „tak” "
@@ -3797,7 +3806,7 @@ def _telefon(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
         return _blok(f"confirm=true na telefonie ({tool_name}) wymaga „tak” człowieka, a w trybie pełnym (YOLO) Hermes "
                      "zatwierdza wszystko sam. Wyłącz /yolo i ponów.")
     tryb, _ = tryb_zgod()
-    if tryb == "auto" and not PLATNOSC.search(json.dumps(args, ensure_ascii=False, default=str)):
+    if tryb == "auto" and not wrazliwa and jawne:
         return None                 # auto: polecenie właściciela w rozmowie jest zgodą; płatność dalej pytamy
     m = _miejsca(tryb, None, False)
     return _prosba(tool_name, m, f"telefon: ryzykowna akcja z confirm=true (bramka needs_confirm telefonu): {akcja}. "
