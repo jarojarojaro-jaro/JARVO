@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Tnij działa na zaznaczonym elemencie. Gdy wskaźnik jest poza nim lub zbyt blisko krawędzi, edytor podpowiada, gdzie go przesunąć.
+
 - W wyborze modelu można zwinąć i rozwinąć także jedynego dostawcę oraz grupy w wynikach wyszukiwania.
 
 - Użycie rozróżnia błąd pobierania danych Command Code od odpowiedzi bez limitów i zachowuje nazwę potwierdzonego planu.

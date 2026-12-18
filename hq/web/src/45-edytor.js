@@ -920,6 +920,12 @@ function VideoEditor({ path, onClose }) {
   const dirtyRef = useRef(false);
   const [conflict, setConflict] = useState(null);
   const [toast, setToast] = useState("");
+  const [cutHint, setCutHint] = useState(false);
+  useEffect(() => {
+    if (!cutHint) return;
+    const timer = setTimeout(() => setCutHint(false), 3500);
+    return () => clearTimeout(timer);
+  }, [cutHint]);
   async function reloadProject(who, msg) {
     const d = await api.editInfo(path);
     const proj = await prepare(d);
@@ -1416,24 +1422,31 @@ function VideoEditor({ path, onClose }) {
   function split() {
     if (!p) return;
     const now = tRef.current;
-    if (sel && sel.type === "typo" && selItem && now >= selItem.start && now <= selItem.end) { typoPodziel(selItem, now); return; }   // w bloku tnie tylko blok
+    setCutHint(false);
+    if (sel && sel.type === "typo") {
+      if (!selItem || now < selItem.start || now > selItem.end || !typoPodziel(selItem, now)) setCutHint(true);
+      return;
+    }
     if (sel && sel.type === "text") {
-      const x = p.texts.find((y) => y.id === sel.id);
+      const x = selItem;
       if (x && now > x.start + ED_MIN && now < x.end - ED_MIN) {
         H.apply((P) => ({ ...P, texts: P.texts.flatMap((y) => (y.id === x.id ? [{ ...y, end: now }, { ...y, id: edId("t"), start: now }] : [y])) }));
         return;
       }
+      return setCutHint(true);
     }
     if (sel && sel.type === "audio") {
-      const m = p.audio.find((y) => y.id === sel.id);
+      const m = selItem;
       const cut = m && m.in + (now - m.start);
       if (m && cut > m.in + ED_MIN && cut < m.out - ED_MIN) {
         H.apply((P) => ({ ...P, audio: P.audio.flatMap((y) => (y.id === m.id ? [{ ...y, out: cut }, { ...y, id: edId("a"), in: cut, start: now }] : [y])) }));
         return;
       }
+      return setCutHint(true);
     }
-    const s = segs.find((x) => now > x.start + ED_MIN / 2 && now < x.end - ED_MIN / 2);
-    if (!s) return;
+    const s = segs.find((x) => (sel?.type !== "clip" || x.c.id === sel.id)
+      && now > x.start + ED_MIN / 2 && now < x.end - ED_MIN / 2);
+    if (!s) return setCutHint(true);
     const cut = s.c.in + (now - s.start) * (s.c.speed || 1);
     const right = { ...s.c, id: edId("c"), in: cut };
     H.apply((P) => ({ ...P, clips: P.clips.flatMap((c) => (c.id === s.c.id ? [{ ...c, out: cut, transition: undefined }, right] : [c])) }));
@@ -2788,6 +2801,7 @@ function VideoEditor({ path, onClose }) {
         : L("Projekt zmienił się poza edytorem.", "The project changed outside the editor.")}</span>
       <button type="button" class="thq-ed-btn is-main" onClick=${() => reloadProject(conflict.kto)}>${L("Wczytaj jego wersję", "Load theirs")}</button>
       <button type="button" class="thq-ed-btn" onClick=${keepMine}>${L("Zostaw moją", "Keep mine")}</button></div>`
+    : cutHint ? html`<div class="thq-ed-banner" role="status"><span>${L("Przesuń wskaźnik do środka elementu, który chcesz przeciąć.", "Move the playhead inside the item you want to split.")}</span></div>`
     : toast ? html`<div class="thq-ed-banner is-ok" role="status">${ED_ICON.check}<span>${toast}</span></div>` : null;
   // menu „Do programu montażowego” leży w tym samym miejscu: prośba czeka pod nim (bez utraty treści), Agent je zamyka
   const askBox = ask && !shot && !nleOn && html`<${AskAgent} ask=${ask} setAsk=${setAsk} path=${path} saveNow=${saveNow} time=${tRef.current} sel=${sel && selItem ? { ...sel, item: selItem } : null}
