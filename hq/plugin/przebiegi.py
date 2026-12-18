@@ -261,8 +261,9 @@ OKNO_SHA = 2.0
 KONTYNUACJA = "Poprzednia tura nie dokończyła się ({powod}). Odpowiedz jeszcze raz na moją ostatnią wiadomość."
 # tura po krokach bez żadnej odpowiedzi (16.12 17:46: limit 200 wywołań, Hermes skończył bez tekstu): panel sam prosi
 # agenta o odpowiedź, raz, żeby właściciel nie został z ciszą
-KONTYNUACJA_BEZ_ODPOWIEDZI = ("Poprzednia tura skończyła się po {kroki} krokach bez odpowiedzi do mnie. Napisz krótko, "
-                              "co zrobiłeś, co zostało i czy kontynuujesz; dokończ, jeśli zostało niewiele.")
+KONTYNUACJA_BEZ_ODPOWIEDZI = ("Poprzednia tura skończyła się po {kroki} krokach bez odpowiedzi. Sprawdź zapisane "
+                              "wyniki i dokończ zlecenie w granicach udzielonej zgody, bez powtarzania operacji "
+                              "o nieznanym skutku. Podaj dowód wyniku albo konkretną blokadę.")
 # zwykła rozmowa (1.12 właściciel: „czasami chcę coś po prostu napisać, niekoniecznie do agenta”): tura profilu
 # koordynatora jak zwykły czat z modelem. Brama Hermesa nie ma tury bez promptu profilu ani bez jego narzędzi, więc
 # tryb to ta instrukcja i brak części koordynatora w bloku (wzmianka @jarvo w tej rozmowie wraca do pełnej roli)
@@ -682,6 +683,7 @@ class Dziennik:
         self.oczekuje = ""
         self.po_narzedziu = False
         self.kroki: deque[dict] = deque(maxlen=50)
+        self.liczba_krokow = 0
         self.otwarte: dict[str, deque[dict]] = {}
         self.zdarzenia: deque[dict] = deque(maxlen=500)
         self.ostatnie_at: float | None = None
@@ -715,6 +717,10 @@ class Dziennik:
     @property
     def tekst(self) -> str:
         return self._tekst.getvalue()
+
+    def dodaj_krok(self, krok: dict) -> None:
+        self.kroki.append(krok)
+        self.liczba_krokow += 1
 
     def ustaw_wynik(self, wynik: str) -> None:
         self._tekst.seek(0)
@@ -1975,7 +1981,7 @@ class Rejestr:
             dz.kid += 1
             krok["kid"] = f"t{dz.kid}"
             krok["generuje"] = True
-            dz.kroki.append(krok)
+            dz.dodaj_krok(krok)
             dz.generowane.setdefault(krok["narzedzie"], deque()).append(krok)
             dane: dict[str, Any] = {"faza": "start", "krok": dict(krok)}
             self._wyslij_delte(pid)
@@ -2005,7 +2011,7 @@ class Rejestr:
                 self._nadaj(p, "przebieg.narzedzie", {"faza": "zmiana", "krok": dict(krok)})
             else:
                 krok = nowy
-                dz.kroki.append(krok)
+                dz.dodaj_krok(krok)
                 dz.otwarte.setdefault(krok["narzedzie"], deque()).append(krok)
                 dane = {"faza": "start", "krok": dict(krok)}
                 self._wyslij_delte(pid)
@@ -2022,7 +2028,7 @@ class Rejestr:
             krok = kolejka.popleft() if kolejka else None
             if krok is None:
                 krok = self._krok(ev)
-                dz.kroki.append(krok)
+                dz.dodaj_krok(krok)
             try:
                 krok["czas_ms"] = int(round(float(ev.get("duration") or 0) * 1000))
             except (TypeError, ValueError):
@@ -2069,7 +2075,7 @@ class Rejestr:
             krok = {"ts": dz.ostatnie_at, "narzedzie": "petla", "verb": "przerwał", "verb_en": "stopped",
                     "detail": "pętlę powtórzeń modelu", "czas_ms": 0, "blad": True, "kid": f"t{dz.kid}",
                     "podglad": (self.utajnij(probka) if self.utajnij else probka)[-PODGLAD_MAKS:]}
-            dz.kroki.append(krok)
+            dz.dodaj_krok(krok)
             self._nadaj(p, "przebieg.narzedzie", {"faza": "start", "krok": dict(krok)})
         elif typ == "run.steered":
             self._nadaj(p, "przebieg.komentarz", {"tekst": "", "typ": "dopisano", "przyjete": bool(ev.get("accepted", True))})
@@ -2188,7 +2194,7 @@ class Rejestr:
         if trwa:
             krok["trwa"] = True
             dz.mysl = krok
-        dz.kroki.append(krok)
+        dz.dodaj_krok(krok)
         self._nadaj(p, "przebieg.narzedzie", {"faza": "start", "krok": dict(krok)})
         return krok
 
@@ -2839,9 +2845,15 @@ class Rejestr:
             # z „unknown” i bez odpowiedzi, a właściciel dostał samo „Praca się nie udała”
             klucz = re.sub(r"\(.*", "", str(powod or ""))
             dz_b = self.dziennik(p["id"])
-            kroki = len(dz_b.kroki)
+            kroki = dz_b.liczba_krokow
             if b_auth is not None:
                 blad = b_auth
+            elif (klucz in ("max_iterations", "max_iterations_reached", "iteration_budget", "iteration_budget_exhausted")
+                  and kroki and not dz_b.tekst.strip() and not str(st.get("output") or "").strip()
+                  and p.get("zrodlo") == "wlasciciel" and not _czy_budzenie(p)):
+                blad = self._bez_odpowiedzi(kroki, powod)
+                blad["komunikat"] = f"{przyczyna(klucz)}. Brak odpowiedzi po {kroki} krokach."
+                blad["komunikat_en"] = f"Step limit reached. No reply after {kroki} steps."
             elif klucz in PRZYCZYNY:
                 blad = {"kod": "model", "komunikat": przyczyna(klucz), "szczegoly": surowy}
             elif klucz in ("", "unknown") and kroki and not surowy and not dz_b.tekst.strip():
@@ -2871,7 +2883,7 @@ class Rejestr:
                     jest_w_sesji = False
             if not jest_w_sesji and dz.kroki:
                 stan = "blad"
-                blad = self._bez_odpowiedzi(len(dz.kroki), st.get("turn_exit_reason"))
+                blad = self._bez_odpowiedzi(dz.liczba_krokow, st.get("turn_exit_reason"))
             elif not jest_w_sesji:
                 surowy = self.utajnij(str(st.get("error") or ""))[:300]
                 powod = st.get("turn_exit_reason")

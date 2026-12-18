@@ -523,8 +523,11 @@ def test_limit_krokow_hermesa_z_liczbami_mowi_limit(swiat):
     assert swiat.p(pid)["blad"]["komunikat"] == "Skończył się limit kroków"
 
 
-@pytest.mark.parametrize("status", ["failed", "completed"])
-def test_tura_bez_odpowiedzi_po_krokach_mowi_dalej_i_prosi_agenta_raz(swiat, status):
+@pytest.mark.parametrize("status,powod,kroki", [
+    ("failed", "unknown", 3), ("completed", "unknown", 3),
+    ("failed", "max_iterations_reached(200/200)", 200),
+])
+def test_tura_bez_odpowiedzi_po_krokach_prosi_agenta_raz(swiat, status, powod, kroki):
     """16.12 17:46: tura Jarva po 200 wywołaniach modelu skończyła się z „unknown”, bez odpowiedzi, po 402 krokach.
     Panel mówi, po ilu krokach, i sam prosi agenta o odpowiedź krótką kontynuacją, raz (ponowienie już nie)."""
     rej = swiat.sil.rejestr
@@ -542,11 +545,11 @@ def test_tura_bez_odpowiedzi_po_krokach_mowi_dalej_i_prosi_agenta_raz(swiat, sta
                      ponowienie_z=ponowienie_z)
         p = rej._przejdz(p, "wysylanie", sesja_id=f"s_{lancuch}", wyslany_at=rej.zegar(), payload_sha=lancuch)
         p = rej._przejdz(p, "pracuje", run_id=f"run_{lancuch}")
-        for _ in range(3):
+        for _ in range(kroki):
             rej._zdarzenie(p["id"], {"event": "tool.started", "tool": "terminal", "preview": "ls"})
         rej.zlec = _zlec
         try:
-            rej._koniec_ze_statusu(p, {"status": status, "turn_exit_reason": "unknown"})
+            rej._koniec_ze_statusu(p, {"status": status, "turn_exit_reason": powod})
             await asyncio.sleep(0.1)
         finally:
             rej.zlec = zlec
@@ -554,8 +557,12 @@ def test_tura_bez_odpowiedzi_po_krokach_mowi_dalej_i_prosi_agenta_raz(swiat, sta
 
     p1 = na_petli(_tura("l_kroki_1"))
     b = p1["blad"]
-    assert b["komunikat"].startswith("Tura skończyła się po 3 krokach bez odpowiedzi") and "dalej" in b["komunikat"]
-    assert wyslane == [M.przebiegi.KONTYNUACJA_BEZ_ODPOWIEDZI.format(kroki=3)]
+    assert b["kroki"] == kroki and b["powod_hermesa"] == powod
+    if powod == "unknown":
+        assert b["komunikat"].startswith("Tura skończyła się po 3 krokach bez odpowiedzi")
+    else:
+        assert "limit kroków" in b["komunikat"] and "200" in b["komunikat"]
+    assert wyslane == [M.przebiegi.KONTYNUACJA_BEZ_ODPOWIEDZI.format(kroki=kroki)]
     na_petli(_tura("l_kroki_2", ponowienie_z=p1["id"]))          # sama prośba też bez odpowiedzi: bez drugiej
     assert len(wyslane) == 1
 
@@ -564,6 +571,7 @@ def test_tura_bez_odpowiedzi_po_krokach_mowi_dalej_i_prosi_agenta_raz(swiat, sta
     {"status": "completed", "output": "Przewijam w dół, gdzie powinien być status."},
     {"status": "failed", "turn_exit_reason": "unknown"},
     {"status": "failed", "error": "deadlock detected by _ModuleLock"},
+    {"status": "failed", "turn_exit_reason": "max_iterations_reached(200/200)"},
 ])
 def test_spozniony_wynik_po_stop_nie_uruchamia_kolejnej_tury(swiat, wynik):
     rej = swiat.sil.rejestr
