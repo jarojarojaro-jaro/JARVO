@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po awarii zapisu zadania ponowne kliknięcie starej zgody nie zleci zakupu, jeśli dla sklepu zapadła nowsza decyzja.
+
 - Stop usuwa też zaplanowane wznowienie tej tury po odnowieniu limitu konta, również po restarcie.
 
 - Nieudane wpisanie danych z sejfu nie odblokowuje płatności. Po udanym wpisaniu uprawnienie zostaje przy tym samym oknie i adresie.

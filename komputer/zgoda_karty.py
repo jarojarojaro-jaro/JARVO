@@ -210,8 +210,11 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
     with _blokada(dane):
         zgody = _zgody_platnosci(dane)
         teraz = time.time() if teraz is None else teraz
+        nowsza_decyzja = False
         for z in reversed(zgody):
             if z["zrodlo"] == zrodlo:
+                if nowsza_decyzja:
+                    raise NieaktualnaProsba("Sklep ma już nowszą decyzję właściciela")
                 if (z["kwota"], z["odbiorca"]) != (kwota, odbiorca):
                     raise ValueError("Zmieniła się kwota lub odbiorca prośby")
                 if odmowa == ("odmowa_at" in z):
@@ -221,6 +224,8 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
                 z.update(odmowa_at=teraz, wazna_do=z["utworzona"], zlecenie=False)
                 _zapisz_platnosci(dane, zgody)
                 return z
+            if z["odbiorca"] == odbiorca:
+                nowsza_decyzja = True
         if prosba_at is not None and not (_czas(prosba_at) and 0 <= teraz - prosba_at < WAZNOSC_PLATNOSCI_S):
             raise NieaktualnaProsba("Prośba o zgodę nie jest już aktualna")
         zgoda = {"id": "zp_" + secrets.token_hex(8), "kwota": kwota, "odbiorca": odbiorca,

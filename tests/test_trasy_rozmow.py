@@ -970,6 +970,31 @@ def test_zgoda_po_awarii_przed_wpisem_bez_drugiego_klikniecia(swiat, monkeypatch
     assert len(swiat.brama.runs("jarvo")) == (0 if pozniejszy_wpis else 1)
 
 
+def test_powtorzenie_po_awarii_i_nowszej_odmowie_nie_zleca_zakupu(swiat, monkeypatch):
+    out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
+    wid = out["watek"]["id"]
+    swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+    os_ = swiat.k.get(f"{P}/rozmowy/{wid}/os").json()["pozycje"]
+    poz = next(x["id"] for x in os_ if x["rodzaj"] == "agent")
+    adres = f"{P}/rozmowy/{wid}/zgoda-platnosci"
+    body = {"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"}
+
+    def awaria(**pola):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with monkeypatch.context() as m:
+        m.setattr(swiat.sil.db, "dodaj_przebieg", awaria)
+        assert swiat.k.post(adres, json=body).status_code == 503
+    zk = T.trasy.zgoda_karty()
+    zgoda = zk.zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}")
+    zk.zapisz_zgode_platnosci(swiat.home, "5 PLN", "sklep.test", zrodlo=f"{wid}:druga", odmowa=True)
+    swiat.restart()
+    r = swiat.k.post(adres, json=body)
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "stara_prosba"
+    assert not swiat.sil.db.wpis_po_kluczu(wid, zgoda["id"])
+    assert not swiat.brama.runs("jarvo")
+
+
 def test_sam_rejestr_zgod_bez_klikniecia_w_bazie_nie_wznawia_pracy(swiat):
     wid = swiat.k.post(f"{P}/rozmowy", json={}).json()["watek"]["id"]
     T.trasy.zgoda_karty().zapisz_zgode_platnosci(swiat.home, "5 PLN", "sklep.test",
