@@ -37,6 +37,7 @@ Object.assign(SLOWNIK.pl, {
   "ust.paleta": "Paleta", "ust.paleta_opis": "Fosfor to monochromatyczny terminal z 1982 roku: jeden kolor na ciemnym tle.",
   "ust.uzycie": "Użycie", "ust.uzycie_opis": "Podłączone konta modeli i ile limitu już zużyły.",
   "uz.wczytuje": "Sprawdzam konta…", "uz.sprawdzone": "Stan z {godzina}", "uz.bez_liczb": "Podłączone, dostawca nie podaje zużycia.", "uz.nie_dziala": "Konto nie działa: {powod}.",
+  "uz.blad_odczytu": "Nie udało się odczytać zużycia ({powod}). Odśwież, aby sprawdzić ponownie.",
   "uz.zalogowany": "Zalogowany, model {model}. Dostawca nie podaje zużycia.", "uz.brak": "Nie widzę podłączonego konta modelu. Podłączysz je w sekcji Model.",
   "uz.blad": "Nie udało się sprawdzić kont. Spróbuj odświeżyć.", "uz.uwaga": "Pasek limitu pod rozmową pokazuje konto, na którym pracuje ten rozmówca.",
   "ust.eksport": "Eksport", "ust.eksport_opis": "Rozmowy do pobrania jako pliki Markdown.",
@@ -87,6 +88,7 @@ Object.assign(SLOWNIK.en, {
   "ust.paleta": "Palette", "ust.paleta_opis": "Phosphor is a monochrome 1982 terminal: one colour on a dark background.",
   "ust.uzycie": "Usage", "ust.uzycie_opis": "Connected model accounts and how much of their limit is used.",
   "uz.wczytuje": "Checking accounts…", "uz.sprawdzone": "As of {godzina}", "uz.bez_liczb": "Connected, the provider does not report usage.", "uz.nie_dziala": "This account is not working: {powod}.",
+  "uz.blad_odczytu": "Could not read usage ({powod}). Refresh to check again.",
   "uz.zalogowany": "Signed in, model {model}. The provider does not report usage.", "uz.brak": "No connected model account. Connect one in the Model section.",
   "uz.blad": "Could not check the accounts. Try refreshing.", "uz.uwaga": "The limit bar under a conversation shows the account that partner works on.",
   "ust.eksport": "Export", "ust.eksport_opis": "Conversations to download as Markdown files.",
@@ -492,8 +494,9 @@ const poziomUzycia = (p) => (p >= 95 ? "is-blad" : p >= 80 ? "is-duzo" : "");
 function wierszeUzycia(d) {
   return ((d && (d.konta || d.dostawcy)) || []).map((k) => ({
     nazwa: k.nazwa || k.id, szczegol: [k.plan, k.konto].filter(Boolean).join(" · "),
-    bez: k.blad ? T("uz.nie_dziala", { powod: k.blad }) : (k.okna || []).length ? "" : T(k.model ? "uz.zalogowany" : "uz.bez_liczb", { model: k.model }),
-    blad: !!k.blad,
+    bez: k.blad ? T("uz.nie_dziala", { powod: k.blad }) : k.blad_odczytu ? T("uz.blad_odczytu", { powod: k.blad_odczytu })
+      : (k.okna || []).length ? "" : T(k.model ? "uz.zalogowany" : "uz.bez_liczb", { model: k.model }),
+    blad: !!(k.blad || k.blad_odczytu),
     okna: (k.okna || []).map((o) => ({ id: o.id, p: Math.round(o.procent), poziom: poziomUzycia(o.procent), etykieta: T(`limity.${o.id}_pelna`),
       reset: o.reset ? T("limity.reset", { kiedy: `${Czas.data(o.reset)}, ${Czas.godzina(o.reset)}` }) : "" })),
   }));

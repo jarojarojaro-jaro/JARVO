@@ -37,6 +37,7 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -201,15 +202,23 @@ def z_floty(profil: Path, dostawca: Callable[[Path], tuple], konto: Callable = _
     klucz = wartosc_zmiennej(profil, "COMMANDCODE_API_KEY")
     if not klucz:
         return chatgpt
+    problem = None
     try:
         kredyty = _cc_get("/alpha/billing/credits", klucz)
+    except urllib.error.HTTPError as exc:
+        problem = "HTTP " + str(exc.code)
+        kredyty = {}
     except (OSError, ValueError):
+        problem = "API"
         kredyty = {}
     try:
         subskrypcja = _cc_get("/alpha/billing/subscriptions", klucz)
     except (OSError, ValueError):
         subskrypcja = None
-    return [z_commandcode(kredyty, subskrypcja) or _bez_liczb("commandcode")[0]] + chatgpt
+    cc = z_commandcode(kredyty, subskrypcja) or _bez_liczb("commandcode")[0]
+    if problem:
+        cc["blad_odczytu"] = problem
+    return [cc] + chatgpt
 
 
 # ----------------------------------------------------------------------------------------------- źródła opcjonalne

@@ -2184,10 +2184,13 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     assert.strictEqual(w[1].okna[0].poziom, "is-duzo");
     eq(U.wierszeUzycia({ dostawcy: [d.konta[0]] }).map((k) => k.nazwa), ["Command Code"]);    // serwer bez `konta`
     eq(U.wierszeUzycia(null), []);
+    const awaria = { konta: [{ id: "commandcode", plan: "GOAT", blad_odczytu: "HTTP 401" }] };
+    assert.strictEqual(U.wierszeUzycia(awaria)[0].bez, "Nie udało się odczytać zużycia (HTTP 401). Odśwież, aby sprawdzić ponownie.");
     T.wymus = "en";
     eq(U.wierszeUzycia(d).slice(2).map((k) => k.bez), ["Signed in, model grok-4.7. The provider does not report usage.",
       "Connected, the provider does not report usage.", "This account is not working: Google wymaga weryfikacji konta."]);
     assert.strictEqual(U.wierszeUzycia(d)[0].okna[0].etykieta, "5 hours");
+    assert.strictEqual(U.wierszeUzycia(awaria)[0].bez, "Could not read usage (HTTP 401). Refresh to check again.");
     // teksty obu sekcji: nazwa i opis w obu językach, bez myślników i słów spoza słownika aplikacji
     for (const jezyk of ["pl", "en"]) {
       for (const k of Object.keys(SLOWNIK[jezyk]).filter((x) => /^(uz|eks)\.|^ust\.(uzycie|eksport)/.test(x))) {

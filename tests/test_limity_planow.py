@@ -98,6 +98,21 @@ def test_brak_okien_floty_nie_ukrywa_osobnego_konta_omp(monkeypatch):
     assert wynik["paski"] == {"hermes": [], "omp": [omp]}
 
 
+@pytest.mark.parametrize("blad,opis", [(TimeoutError("prywatny opis"), "API"),
+                                        (ValueError("zła odpowiedź"), "API"),
+                                        (limity.urllib.error.HTTPError("url", 401, "opis", {}, None), "HTTP 401")])
+def test_awaria_odczytu_zuzycia_nie_oznacza_braku_limitow(tmp_path, monkeypatch, blad, opis):
+    def pobierz(path, key):
+        if path.endswith("credits"):
+            raise blad
+        return {"data": {"planId": "individual-goat"}}
+
+    monkeypatch.setattr(limity, "wartosc_zmiennej", lambda *_: "test")
+    monkeypatch.setattr(limity, "_cc_get", pobierz)
+    cc, = limity.z_floty(tmp_path, lambda p: ("commandcode", ""), konto=lambda d: None)
+    assert cc == {"id": "commandcode", "nazwa": "Command Code", "plan": "GOAT", "okna": [], "blad_odczytu": opis}
+
+
 def test_plan_po_zapisie_klucza_bez_okien_nie_pochodzi_z_omp(tmp_path, monkeypatch):
     monkeypatch.setenv("COMMANDCODE_API_KEY", "stary")
     monkeypatch.setattr(limity, "_cc_get", lambda path, key: (

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Użycie rozróżnia błąd pobierania danych Command Code od odpowiedzi bez limitów i zachowuje nazwę potwierdzonego planu.
+
 - Rejestr z powtórzonym polem lub uszkodzonym adresatem blokuje przekazanie zgody i użycie sejfu.
 
 - Komputer nie zatwierdzi na podstawie jednej kwoty przycisku z kilkoma cenami, nawet gdy każda z osobna mieści się w zgodzie.
