@@ -286,6 +286,9 @@ z jednym średnim skillem. Dla porównania MEMORY.md+USER.md to dziś do ~1400 t
 
 ### 4a. Agenci biznesowi (zakres marki)
 
+Nieprawidłowa nazwa marki zatrzymuje zasiew przed zmianą skarbca. Szkic z marką sprzeczną z profilem
+agenta trafia do odrzuconych bez wysłania treści do modelu.
+
 Agent z polem `marka: <slug>` w `fleet.yaml` (np. `jarvo-sklep`, `marka: sklep`) to „odnoga” Jarva dla jednego biznesu:
 ze skarbca widzi tylko to, co dotyczy tego biznesu. Chodzi o skupienie i trafność (agent od marki A nie dostaje
 przypomnień o projektach marki B), nie o tajność: wszyscy agenci działają jako ten sam użytkownik systemu. Jarvo, operator

@@ -89,12 +89,15 @@ OBJASNIENIE_KLUCZY = ('"pytania" (3 do 5) to wiadomości, którymi właściciel 
 SYSTEM = """Jesteś kompilatorem skarbca wiedzy floty agentów Jarvo: jedynym, kto pisze notatki. Dostajesz jeden szkic i istniejące
 notatki-kandydatów. Zasady skarbca:
 - jedna notatka = jeden fakt, decyzja, lekcja albo rzecz; 50–150 słów; tytuł, jak się go mówi; pierwsze zdanie = streszczenie;
-- aktualizuj zamiast dublować: ten sam temat co kandydat = "aktualizacja" tej ścieżki (podajesz pełną, scaloną treść); zanim
-  dasz "nowa", sprawdź kandydatów: notatka o tym samym albo prawie tym samym tytule/temacie w tym samym folderze =
-  "aktualizacja" (szkic wnosi coś nowego) albo "odrzuc" (nie wnosi);
+- aktualizuj zamiast dublować: ten sam temat co kandydat = "aktualizacja" tej ścieżki; w "tresc" podajesz tylko zdania, które
+  szkic wnosi ponad kandydata (każde zrozumiałe osobno, z liczbami, nazwami i datami), a kompilator dopisuje je z datą do
+  notatki i niczego z niej nie usuwa; zanim dasz "nowa", sprawdź kandydatów: notatka o tym samym albo prawie tym samym
+  tytule/temacie w tym samym folderze = "aktualizacja" (szkic wnosi coś nowego) albo "odrzuc" (nie wnosi);
+- "koryguje": true tylko przy "aktualizacja", gdy szkic zmienia stan opisany w streszczeniu kandydata (nowsza decyzja, nowa
+  wartość tej samej rzeczy): "streszczenie" mówi wtedy nowy stan z datą; bez korekty powtarzasz streszczenie kandydata;
 - decyzja właściciela (szkic z rozmowy z nim, wpis jego pamięci, orzeczenie) nowsza niż notatka-kandydat (pole "zmieniono"),
-  która mówi co innego = "aktualizacja": przepisz notatkę na nową decyzję z jej datą (dawną w jednym zdaniu „Wcześniej: …”),
-  a NIE "sprzecznosc"; to samo, gdy szkic powtarza orzeczenie z listy ORZECZENIA;
+  która mówi co innego = "aktualizacja" z "koryguje": true, a NIE "sprzecznosc"; to samo, gdy szkic powtarza orzeczenie
+  z listy ORZECZENIA;
 - "sprzecznosc" tylko przy nierozstrzygniętej różnicy między źródłami (np. dwie strony podają inne liczby, nie wiadomo, które
   nowsze ani pewniejsze) i gdy żadne orzeczenie jej nie rozstrzyga (obie wersje zostają, rozstrzyga człowiek);
 - orzeczenia właściciela są wiążące: szkic sprzeczny z orzeczeniem nowszym niż szkic = "odrzuc" (albo zapis zgodny z orzeczeniem);
@@ -127,7 +130,8 @@ Klucze notatki (każdy wynik poza "odrzuc"): """ + OBJASNIENIE_KLUCZY + """
 Odpowiadasz WYŁĄCZNIE JSON bez komentarzy:
 {"wyniki": [{"decyzja": "nowa|aktualizacja|sprzecznosc|odrzuc", "sciezka": "folder/tytuł jak się mówi (nowa) albo ścieżka kandydata",
   "typ": "fakt|decyzja|lekcja|podmiot|pojecie|projekt|rozmowa|blad", "tytul": "…", "streszczenie": "jedno zdanie",
-  "tresc": "50–150 słów", "tagi": ["…"], "linki": ["ścieżka z listy", "…"], "wazne_do": "RRRR-MM-DD albo null", "aliasy": ["…"],
+  "tresc": "50–150 słów (aktualizacja: tylko nowe zdania)", "koryguje": false, "tagi": ["…"], "linki": ["ścieżka z listy", "…"],
+  "wazne_do": "RRRR-MM-DD albo null", "aliasy": ["…"],
   "o_wlascicielu": false, "o_agencie": false, "sygnatury": ["tylko typ blad"], "pytania": ["…"], "slowa": ["…"],
   "powod": "jedno zdanie"}]}"""
 # nadrabianie kluczy istniejących notatek (`wiedza.py klucze`, wiedza.nadrob_klucze): tytuł, folder i początek treści
@@ -277,8 +281,12 @@ class Kompilacja:
     def marka(self, szkic: dict) -> str:
         """Marka szkicu: pole `marka` szkicu albo marka jego agenta z wiedza-agenci.json (szkic z karty, lustro sprzed
         pola); pusto = zwykły szkic."""
-        m = szkic.get("marka") or (self._agenci.get(szkic.get("agent") or "") or {}).get("marka") or ""
-        return m if self.lib.MARKA_RE.fullmatch(m) else ""
+        profil = self._agenci.get(szkic.get("agent") or "", {})
+        przypisana = self.lib.sprawdz_marke(profil.get("marka"))
+        podana = self.lib.sprawdz_marke(szkic.get("marka"))
+        if przypisana and podana and przypisana != podana:
+            raise ValueError("Marka szkicu nie zgadza się z profilem agenta")
+        return przypisana or podana
 
     def zakres(self, szkic: dict) -> tuple:
         """Co widzi agent marki (kandydaci, linki): zakres_marki; pusta krotka = cały skarbiec."""
@@ -585,7 +593,7 @@ class Kompilacja:
     def _klucz_wersji(self, szkic: dict) -> tuple:
         """Ta sama notatka u tego samego autora: agent, tytuł (bez ogonków, małymi), źródło i sesja szkicu."""
         tytul = " ".join(self.lib.bez_ogonkow(szkic["tytul"]).lower().split())
-        return (szkic.get("agent") or "", tytul, szkic.get("zrodlo") or "", szkic.get("skad") or "")
+        return (szkic.get("agent") or "", self.marka(szkic), tytul, szkic.get("zrodlo") or "", szkic.get("skad") or "")
 
     def zastapione(self, szkice: List[Path]) -> Dict[Path, str]:
         """Starsze szkice, które nowszy szkic tego samego autora zastępuje (`_klucz_wersji`): {plik: nazwa nowszego}.
@@ -640,7 +648,7 @@ class Kompilacja:
         return {"decyzja": "aktualizacja", "sciezka": cel, "tytul": n.tytul, "typ": n.typ,
                 "streszczenie": model.get("streszczenie") or n.streszczenie or n.tytul, "tresc": tresc,
                 "tagi": model.get("tagi") or [], "linki": model.get("linki") or [],
-                "pytania": model.get("pytania") or [], "slowa": model.get("slowa") or [],
+                "pytania": model.get("pytania") or [], "slowa": model.get("slowa") or [], "zastap": True,
                 "powod": "nowa wersja własnej notatki agenta (to samo źródło): treść ze szkicu, bez scalania"}
 
     def tresc_wlasciwa(self, n) -> str:
@@ -666,19 +674,55 @@ class Kompilacja:
                 out.append(z)
         return out
 
-    def _dopisz_zdania(self, n, nowe: List[str], data: str = "") -> tuple:
-        """Tylko nowe zdanie o tym samym temacie co jedno ze zdań streszczenia jest korektą."""
-        opis = n.streszczenie
+    def data_szkicu(self, szkic: dict) -> str:
+        """Dzień, z którego pochodzi wiedza szkicu: data w nazwie pliku źródła (wyciąg rozmowy nadrobiony później niesie
+        dzień rozmowy), inaczej dzień utworzenia szkicu, inaczej dziś."""
+        for pole in (str(szkic.get("zrodlo") or "").rsplit("/", 1)[-1], str(szkic.get("utworzono") or "")):
+            m = self.lib.DATA_RE.match(pole[:10])
+            if m:
+                return pole[:10]
+        return self.lib.dzis()
+
+    def _dawny(self, szkic: dict, n) -> bool:
+        """Szkic niesie stan starszy niż ostatnia zmiana notatki (nadrobiona stara rozmowa)."""
+        return self.data_szkicu(szkic) < str(n.fm.get("zmieniono") or n.fm.get("utworzono") or "")[:10]
+
+    def _dopisz_zdania(self, n, nowe: List[str], data: str = "", *, opis: str = "", dawny: bool = False) -> tuple:
+        """Nowe zdania na końcu treści; dotychczasowa treść zostaje w całości. Streszczenie zmienia tylko korekta:
+        streszczenie z `opis` albo nowe zdanie, które jest wariantem zdania streszczenia (dwie trzecie wspólnych rdzeni
+        w obie strony; zdanie o części tematu to dopisek); dawne streszczenie zostaje w treści. Szkic starszy niż
+        notatka (`dawny`) streszczenia nie zmienia."""
+        stary = n.streszczenie
         tresc = self.tresc_wlasciwa(n)
-        tematy = [self._rdzenie(z) for z in self._zdania(opis)]
-        for zdanie in nowe:
-            rdzenie = self._rdzenie(zdanie)
-            if rdzenie and any(2 * len(rdzenie & temat) >= len(rdzenie) for temat in tematy):
-                if opis not in tresc:
-                    tresc = opis + "\n\n" + tresc
-                opis = zdanie
-                break
-        return opis, tresc.rstrip() + "\n\n" + data + " ".join(nowe)
+        if not dawny and not opis:
+            tematy = [self._rdzenie(z) for z in self._zdania(stary)]
+            for zdanie in nowe:
+                rdzenie = self._rdzenie(zdanie)
+                if any(temat and 3 * len(rdzenie & temat) >= 2 * max(len(rdzenie), len(temat)) for temat in tematy):
+                    opis = zdanie
+                    break
+        if dawny or not opis:
+            opis = stary
+        elif stary and stary not in tresc:
+            tresc = "Wcześniej: " + stary + "\n\n" + tresc
+        dopisek = " ".join(nowe)
+        if re.match(r"\d{4}-\d{2}-\d{2}: ", dopisek):                # model sam zaczął od daty
+            data = ""
+        return opis, (tresc.rstrip() + "\n\n" + data + dopisek).strip()
+
+    def _scal_aktualizacje(self, stara, szkic: dict, wynik: dict, streszczenie: str) -> Optional[tuple]:
+        """Aktualizacja z decyzji modelu: do notatki dochodzą tylko zdania, których w niej nie ma, z dniem szkicu;
+        (streszczenie, treść) albo None, gdy szkic nic nie wnosi. 15.12: model pisał notatkę od nowa i ze 179 aktualizacji
+        od 15.11 w 155 zgubił szczegóły (824 z 1654 liczb i dat)."""
+        dawny = self._dawny(szkic, stara)
+        koryguje = wynik.get("koryguje") is True and not dawny
+        opis = streszczenie if koryguje and self.nowe_zdania(stara, streszczenie) else ""
+        nowe = self.nowe_zdania(stara, bez_ramy(str(wynik.get("tresc") or "")) or streszczenie)
+        if not nowe and opis:
+            nowe = self.nowe_zdania(stara, opis)
+        if not nowe:
+            return None
+        return self._dopisz_zdania(stara, nowe, f"{self.data_szkicu(szkic)}: ", opis=opis, dawny=dawny)
 
     def _zapisz_klucze(self, rel: str, wynik: dict, nowa: bool) -> None:
         """Klucze notatki z wyniku modelu (pola "pytania" i "slowa") do pliku kluczy skarbca, zaraz po zapisie notatki
@@ -741,6 +785,7 @@ class Kompilacja:
         if decyzja in ("aktualizacja", "sprzecznosc") and (not cel_istnieje or cel_hub):
             decyzja = "nowa"                                         # brak celu albo cel chroniony = nowa notatka
         zakres = self.zakres(szkic)                                  # agent marki: linki tylko do jego zakresu
+        dopisane = bool(wynik.get("zastap"))                         # treść gotowa: nowa wersja własnej notatki agenta
         if decyzja == "nowa":
             sciezka = self.sciezka_nowej(wynik, szkic)
             if self.wlasny_format(sciezka):                          # tytuł jak plik brand kitu („BRAND”): obok, nie w miejsce
@@ -754,9 +799,10 @@ class Kompilacja:
                 if not nowe_zdania:
                     self.raport["odrzucone"] += 1
                     return f"odrzucony (już w notatce podmiotu [[{podmiot}]])"
-                decyzja, cel = "aktualizacja", podmiot
+                decyzja, cel, dopisane = "aktualizacja", podmiot, True
                 tytul, typ = stara_p.tytul, stara_p.typ or "podmiot"
-                streszczenie, tresc = self._dopisz_zdania(stara_p, nowe_zdania, f"{lib.dzis()}: ")
+                streszczenie, tresc = self._dopisz_zdania(stara_p, nowe_zdania, f"{self.data_szkicu(szkic)}: ",
+                                                          dawny=self._dawny(szkic, stara_p))
                 powod = f"fakt o podmiocie dopisany do jego notatki; {powod}".rstrip("; ")
             elif not sciezka.startswith("rozmowy/") and (bliska := self.bliska_notatka(sciezka)):
                 stara_b = self.sk.wczytaj(bliska)                     # prawie ten sam tytuł w tym folderze: bez drugiej notatki
@@ -764,10 +810,10 @@ class Kompilacja:
                 if not nowe_zdania:
                     self.raport["odrzucone"] += 1
                     return f"odrzucony (duplikat [[{bliska}]])"
-                decyzja, cel = "aktualizacja", bliska
+                decyzja, cel, dopisane = "aktualizacja", bliska, True
                 tytul = stara_b.tytul
                 typ = stara_b.typ if stara_b.typ in lib.TYPY else typ
-                streszczenie, tresc = self._dopisz_zdania(stara_b, nowe_zdania)
+                streszczenie, tresc = self._dopisz_zdania(stara_b, nowe_zdania, dawny=self._dawny(szkic, stara_b))
                 powod = f"prawie ten sam tytuł co istniejąca notatka, dopisane nowe zdania; {powod}".rstrip("; ")
         if decyzja == "nowa":
             linki = self.linki(wynik, sciezka, kandydaci, zakres=zakres)
@@ -790,6 +836,13 @@ class Kompilacja:
             self._dotkniete += 1
             return f"nowa notatka [[{sciezka}]] ({powod})"
         stara = self.sk.wczytaj(cel)
+        if decyzja == "aktualizacja" and not dopisane:
+            scalone = self._scal_aktualizacje(stara, szkic, wynik, streszczenie)
+            if scalone is None and szkic["typ"] != "blad":           # ten sam błąd zgłoszony znowu liczy wystąpienie
+                self.raport["odrzucone"] += 1
+                return f"odrzucony (nic nowego ponad [[{cel}]])"
+            tytul = stara.tytul
+            streszczenie, tresc = scalone or (stara.streszczenie, self.tresc_wlasciwa(stara))
         fm = dict(stara.fm)
         fm["zmieniono"] = lib.dzis()
         zrodla = [z.strip() for z in str(fm.get("zrodlo") or "").split(";") if z.strip()]
@@ -800,7 +853,8 @@ class Kompilacja:
         stare_linki = [self.sk.rozwiaz(c, znane, zbior) or c for c, _e, auto in stara.linki if not auto]
         if decyzja == "aktualizacja":
             fm["typ"] = typ if typ != "rozmowa" or stara.typ == "rozmowa" else stara.typ
-            fm["status"] = "aktualna"
+            if stara.fm.get("status") != "sprzeczna" or wynik.get("koryguje") is True or wynik.get("zastap"):
+                fm["status"] = "aktualna"                            # dopisek nie zamyka sprzeczności, korekta tak
             if tagi:
                 fm["tagi"] = list(dict.fromkeys(list(stara.fm.get("tagi") or []) + tagi))[:10] if isinstance(stara.fm.get("tagi"), list) else tagi
             if aliasy and (fm.get("typ") == "podmiot" or cel.startswith("user/")):
@@ -851,6 +905,7 @@ class Kompilacja:
 
     def _wczytaj_szkic(self, p: Path) -> dict:
         fm, body = self.lib.podziel(p.read_text(encoding="utf-8", errors="replace"))
+        self.marka(fm)  # przed deduplikacją i pobraniem jakichkolwiek kandydatów
         tresc = re.sub(r"^# .*\n", "", body, count=1).strip()
         return {"plik": p.name, "typ": str(fm.get("typ") or "fakt"), "tytul": str(fm.get("tytul") or p.stem), "tresc": tresc,
                 "zrodlo": str(fm.get("zrodlo") or ""), "agent": str(fm.get("agent") or ""), "skad": str(fm.get("skad") or ""),

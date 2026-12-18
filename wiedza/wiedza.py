@@ -860,10 +860,19 @@ def wytnij_sekcje(n: "Notatka", sekcja: str) -> "Notatka | None":
 
 # ------------------------------------------------------------------------------------------------ notatka
 
+def sprawdz_marke(marka: object) -> str:
+    """Brak przypisania to pełny zakres. Uszkodzone przypisanie nie może go nadawać."""
+    if marka is None or marka == "":
+        return ""
+    if not isinstance(marka, str) or not MARKA_RE.fullmatch(marka):
+        raise ValueError("Nieprawidłowa marka agenta. Sprawdź przypisanie marki w konfiguracji floty.")
+    return marka
+
+
 def zakres_marki(marka: str, agent: str = "", orzeczenia: str = "") -> tuple[str, ...]:
     """Ścieżki skarbca widoczne dla agenta biznesowego (fleet.yaml `marka`): katalogi z „/” na końcu, pliki orzeczeń bez
-    `.md`. Brak marki (albo marka spoza [a-z0-9-]) = pusta krotka: agent widzi cały skarbiec."""
-    if not marka or not MARKA_RE.fullmatch(marka):
+    `.md`. Brak marki = pusta krotka: agent widzi cały skarbiec."""
+    if not sprawdz_marke(marka):
         return ()
     z = [f"brands/{marka}/", *([f"agenci/{agent}/"] if agent else []), *WSPOLNE_DLA_MAREK,
          *([orzeczenia] if orzeczenia else []), f"orzeczenia/marki/{marka}", "orzeczenia/wszyscy"]
@@ -3634,6 +3643,8 @@ def zasiej(sk: Skarbiec, fleet: dict | None, docs: Path | None, schema: Path | N
     spoza floty: cały katalog i jego orzeczenia do archiwum), skille, kopia repo, księga błędów, tożsamość Jarva
     (`tozsamosc`: build/wiedza/tozsamosc) i lustra pamięci profili floty (`profile`: <dane>/profiles), LOG i punkt
     zapisu git. Część ręczna hubów i bloki STRESZCZENIE zostają; bloki GEN odświeżane zawsze."""
+    for a in (fleet or {}).get("agents", []):
+        sprawdz_marke(a.get("marka"))
     sk.root.mkdir(parents=True, exist_ok=True)
     for f in FOLDERY:
         (sk.root / f).mkdir(parents=True, exist_ok=True)
@@ -3666,8 +3677,7 @@ def zasiej(sk: Skarbiec, fleet: dict | None, docs: Path | None, schema: Path | N
             opis = " ".join(a.get("description", "").split())
             agenci_meta[a["name"]] = {"hub": rel, "orzeczenia": orz, "short": a.get("short") or krotki, "title": a.get("title", ""),
                                       "opis": opis}
-            marka = str(a.get("marka") or "").strip()
-            marka = marka if MARKA_RE.fullmatch(marka) else ""
+            marka = a.get("marka") or ""
             if marka:                          # agent biznesowy: zakres skarbca (zakres_marki) czytają wtyczka i kompilacja
                 agenci_meta[a["name"]]["marka"] = marka
             if not sk.istnieje(rel):

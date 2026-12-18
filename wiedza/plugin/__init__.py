@@ -369,8 +369,10 @@ def _meta_agentow(stan: Path) -> Dict[str, Any]:
 
 def _marka(meta: Dict[str, Any], agent: str) -> str:
     """Marka agenta biznesowego (fleet.yaml `marka`, docs/WIEDZA.md „Agenci biznesowi”); pusto = agent widzi cały skarbiec."""
-    m = (meta.get(agent) or {}).get("marka") if isinstance(meta.get(agent), dict) else ""
-    return m if isinstance(m, str) and _lib().MARKA_RE.fullmatch(m) else ""
+    profil = meta.get(agent, {})
+    if not isinstance(profil, dict):
+        raise ValueError("Nieprawidłowy profil agenta w skarbcu.")
+    return _lib().sprawdz_marke(profil.get("marka"))
 
 
 def _poza_zakresem(rel: str, marka: str, zakres: tuple) -> str:
@@ -2179,7 +2181,10 @@ def _poza_zakresem_marki(args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     agent = _profil(home)
     skarbiec, stan = _sciezki(home)
     meta = _meta_agentow(stan)
-    marka = _marka(meta, agent)
+    try:
+        marka = _marka(meta, agent)
+    except ValueError as exc:
+        return {"action": "block", "message": str(exc)}
     if not marka:
         return None
     zakres = _lib().zakres_marki(marka, agent, (meta.get(agent) or {}).get("orzeczenia") or f"orzeczenia/{agent}")

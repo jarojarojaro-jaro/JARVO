@@ -114,13 +114,41 @@ def test_zasiew_niesie_marke_i_hub_marki(skarbiec):
     assert "marka:" not in sk.wczytaj("agenci/jarvo-web/_hub-web").tresc
     assert sk.istnieje("orzeczenia/marki/sklep")
     assert w.zakres_marki("sklep", "jarvo-sklep", "orzeczenia/sklep") == ZAKRES
-    assert w.zakres_marki("") == () and w.zakres_marki("../x") == ()
+    assert w.zakres_marki("") == ()
+    with pytest.raises(ValueError, match="marka"):
+        w.zakres_marki("../x")
     ix = w.Indeks(sk)
     try:
         bledy = [b for b in w.lint(sk, ix)["bledy"] if "sklep" in b]
     finally:
         ix.zamknij()
     assert bledy == []
+
+
+def test_bledna_marka_nie_otwiera_skarbca(skarbiec, monkeypatch):
+    root, sk = skarbiec
+    plik = sk.stan / "wiedza-agenci.json"
+    przed = plik.read_bytes()
+    with pytest.raises(ValueError, match="marka"):
+        w.zasiej(sk, {"agents": [dict(FLEET["agents"][-1], marka="../x")]}, None, None)
+    assert plik.read_bytes() == przed
+    meta = json.loads(przed)
+    meta["jarvo-sklep"]["marka"] = "../x"
+    plik.write_text(json.dumps(meta), encoding="utf-8")
+    monkeypatch.setenv("HERMES_HOME", str(root / "profiles" / "jarvo-sklep"))
+    blok = pl.straznik(tool_name="read_file", args={"path": str(sk.root / "user/firma wlasciciela.md")})
+    assert blok["action"] == "block"
+    assert "error" in szukaj(provider(root, "jarvo-sklep"))
+
+
+@pytest.mark.parametrize("obca", ["enigmalabz", "../x"])
+def test_szkic_z_obca_marka_nie_trafia_do_modelu(skarbiec, obca):
+    _, sk = skarbiec
+    w.zapisz_szkic(sk, "fakt", "Oferta", "Oferta na stronę internetową", "rozmowa", "jarvo-sklep", [],
+                   skad="test", marka=obca)
+    model = _model([])
+    wynik = k.Kompilacja(sk, model).uruchom()
+    assert wynik["odrzucone"] == 1 and not model.prompty and not wynik["notatki"]
 
 
 def test_szukaj_tylko_w_zakresie_marki(skarbiec):

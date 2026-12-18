@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Błędne przypisanie marki zatrzymuje zasiew, a szkic innej marki nie trafia do modelu ani nie zastępuje prawidłowej notatki agenta.
+
 - Wyszukiwanie szybciej rozpoznaje aliasy i uwzględnia zmiany notatek po aktualizacji indeksu przez inny proces.
 
 - Gdy telefon przerwie przeciąganie w edytorze filmu, następny dotyk nie przestawia poprzedniego elementu.
