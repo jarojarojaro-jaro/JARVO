@@ -229,6 +229,10 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
         d = {"ts": float(m["ts"]), "agent": agent, "rola": rola, "przebieg_id": biezacy["id"] if biezacy else None,
              "w_toku": w_toku, "_i": idx}
         # tura zwykłej rozmowy (wpis `dane.czat`): panel podpisuje ją „Zwykła rozmowa”, nie nazwą agenta
+        if biezacy and m.get("rola") == "assistant":
+            uzycie = biezacy.get("uzycie")
+            if isinstance(uzycie, dict) and uzycie.get("wykonawca"):
+                d["wykonawca"] = uzycie["wykonawca"]
         if biezacy and ((wpisy_id.get(biezacy.get("wpis_id") or "") or {}).get("dane") or {}).get("czat"):
             d["czat"] = True
         return d

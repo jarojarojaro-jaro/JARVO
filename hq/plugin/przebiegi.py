@@ -350,7 +350,7 @@ def blad_za_duzej_rozmowy(surowy: str, powod: str | None = None) -> dict | None:
 _DOSTAWCY_NAZWY = {
     "openai-codex": "ChatGPT", "anthropic": "Claude", "anthropic-api": "Anthropic API",
     "openrouter": "OpenRouter", "openai": "OpenAI API", "openai-api": "OpenAI API",
-    "commandcode": "Command Code", "deepseek": "DeepSeek API", "gemini": "Gemini API",
+    "commandcode": "Command Code", "numes": "Numes", "deepseek": "DeepSeek API", "gemini": "Gemini API",
     "google": "Gemini API", "xai": "xAI API", "xai-oauth": "xAI Grok", "nous": "Nous Portal",
     "qwen-oauth": "Qwen", "minimax-oauth": "MiniMax", "local-ai": "Local AI",
     "agy-acp": "Antigravity (agy)", "omp-acp": "omp", "copilot-acp": "GitHub Copilot",
@@ -377,6 +377,29 @@ _DOSTAWCA_W_BLEDZIE = (
     ("gemini", re.compile(r"\bgemini\b", re.I)),
     ("openai", re.compile(r"\bopenai\b", re.I)),
 )
+
+
+def _wykonawca(runtime: Any) -> dict | None:
+    """Hermes /v1/runs: tylko faktycznie obsłużona para, nigdy echo żądania ani surowa konfiguracja."""
+    if not isinstance(runtime, Mapping):
+        return None
+    def para(d):
+        if not isinstance(d, Mapping):
+            return None
+        dost, model = d.get("provider"), d.get("model")
+        if not (isinstance(dost, str) and re.fullmatch(r"[\w.:-]{1,80}", dost)
+                and isinstance(model, str) and re.fullmatch(r"[\w./:+@-]{1,200}", model)):
+            return None
+        return _nazwa_dostawcy(dost.lower().removeprefix("custom:")), model
+
+    wynik = para(runtime)
+    if not wynik:
+        return None
+    wybrany = para(runtime.get("requested"))
+    dane = {"dostawca": wynik[0], "model": wynik[1]}
+    if wybrany and wybrany != wynik:
+        dane["wybrano"] = " · ".join(wybrany)
+    return dane
 
 
 def _nazwa_dostawcy(slug: str) -> str:
@@ -2901,7 +2924,11 @@ class Rejestr:
                     **({"szczegoly": surowy} if surowy else {}),
                 }
         # Hermes dokłada `pending_steer` tylko, gdy coś zostało: brak pola przy statusie bramy = nic nie wróciło
-        self._koniec(p, stan, blad=blad, pending=st.get("pending_steer") or "", uzycie=st.get("usage"))
+        uzycie = st.get("usage")
+        wykonawca = _wykonawca(st.get("runtime")) if stan == "gotowe" else None
+        if wykonawca:
+            uzycie = {**(uzycie if isinstance(uzycie, Mapping) else {}), "wykonawca": wykonawca}
+        self._koniec(p, stan, blad=blad, pending=st.get("pending_steer") or "", uzycie=uzycie)
         if stan == "blad" and (blad or {}).get("kod") == "bez_odpowiedzi" and not p.get("ponowienie_z") \
                 and not tura_tla(p):
             self.log(f"jarvo-hq: przebieg {p['id']}: koniec po krokach bez odpowiedzi, proszę agenta o odpowiedź")

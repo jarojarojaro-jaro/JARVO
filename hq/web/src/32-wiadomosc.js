@@ -218,6 +218,10 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
     ${x.przebieg_id && ctx.watek && (x.kroki || []).some((k) => k.narzedzie === "delegate_task") && html`<${Leniwy} pakiet="podglad"
       nazwa="PodagenciLinia" watek=${ctx.watek} pidy=${x.przebiegi || [x.przebieg_id]}/>`}
     ${tak && (platnosc ? html`<${ZgodaPlatnosci} prosba=${platnosc} pozycja=${x.id} tak=${tak} ctx=${ctx}/>` : html`<${TakNie} tak=${tak} ctx=${ctx}/>`)}
+    ${ostatniaPrzebiegu && x.wykonawca && html`<p class="j-msg-meta j-wykonawca">
+      ${L("Odpowiedź", "Answered by")}: ${x.wykonawca.dostawca} · ${x.wykonawca.model}
+      ${x.wykonawca.wybrano && html`<span>${L("Wybrano", "Selected")}: ${x.wykonawca.wybrano}</span>`}
+    </p>`}
     ${ostatniaPrzebiegu && x.przebieg_id && html`<${ZgodaPoKoncu} pid=${x.przebieg_id} ctx=${ctx}/>`}
     ${ostatniaPrzebiegu && x.przebieg_id && ctx.rozmowca && html`<${LustroNie} pid=${x.przebieg_id}/>`}
     ${x.zatrzymany && html`<${MetaPrzebiegu} p=${x.zatrzymany}/>`}

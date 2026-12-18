@@ -1553,6 +1553,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   background: var(--j-stal), var(--j-tlo-karta); box-shadow: inset 0 1px 0 var(--j-hi), inset 2px 0 0 var(--a, var(--j-akcent)); }
 .j-msg-ag.is-zywy > .j-msg-t { box-shadow: inset 0 1px 0 var(--j-hi), inset 2px 0 0 var(--j-praca); }
 .j-msg-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; margin-top: 8px; font-size: 12.5px; color: var(--j-tekst-2); }
+.j-wykonawca { display: block; overflow-wrap: anywhere; }
+.j-wykonawca span { display: block; }
 .j-msg-czas { font-variant-numeric: tabular-nums; }
 .j-msg-akcje { display: flex; align-items: center; gap: 2px; margin: 4px 0 0 -8px; min-height: 30px; opacity: 0; transition: opacity .16s; }
 /* z myszą: akcje nie rezerwują wiersza, pojawiają się w odstępie pod wiadomością (na dotyku zostają w wierszu) */

@@ -1116,6 +1116,26 @@ def test_przebiegi_osi_te_same_co_pelne_i_swieze_po_zmianie(tmp_path):
     assert bez_payload(b) == bez_payload(db.przebiegi_watku(w["id"]))
 
 
+def test_odbiorca_widzi_wykonawce_po_zmianie_dostawcy_i_restarcie(swiat, monkeypatch):
+    koniec = swiat.brama._koniec
+
+    def wynik(p, status, **pola):
+        koniec(p, status, **pola, runtime={"provider": "custom:numes", "model": "deepseek/flash:free",
+               "requested": {"provider": "commandcode", "model": "deepseek/flash"}, "inne": "prywatne"})
+
+    monkeypatch.setattr(swiat.brama, "_koniec", wynik)
+    out = swiat.nowy("@teste2ea oblicz")
+    pid = out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "gotowe")
+    swiat.restart()
+    assert swiat.p(pid)["uzycie"]["input_tokens"] == 1
+    os_ = swiat.k.get(f"{P}/rozmowy/{out['watek']['id']}/os").json()["pozycje"]
+    odpowiedz = next(x for x in os_ if x["rodzaj"] == "agent" and x["przebieg_id"] == pid)
+    assert odpowiedz["wykonawca"] == {"dostawca": "Numes", "model": "deepseek/flash:free",
+                                       "wybrano": "Command Code · deepseek/flash"}
+    assert all("wykonawca" not in x for x in os_ if x["rodzaj"] == "wlasciciel")
+
+
 def test_pusta_odpowiedz_completed_zawsze_konczy_sie_bledem_na_osi(swiat, monkeypatch):
     """Zadanie A2: gdy Hermes kończy turę statusem `completed` bez żadnej odpowiedzi, kroków ani wpisu w `state.db`
     (np. świeża instalacja bez zalogowanego dostawcy), przebieg nigdy nie znika jako `gotowe`, tylko kończy się

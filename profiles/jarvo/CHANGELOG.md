@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Pod odpowiedzią widać dostawcę i model potwierdzone przez Hermesa, a przy różnicy również wybór przekazany w żądaniu.
+
 - Stop wskazuje konkretną turę sesji i kończy jej zawieszony proces także wtedy, gdy nie odpowiada na łagodne przerwanie.
 
 - Komputer zachowuje historię prób płatności po upływie doby i rezerwuje tę samą próbę tylko raz także przy równoczesnej pracy dwóch usług.
