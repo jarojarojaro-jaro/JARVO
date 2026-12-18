@@ -960,9 +960,9 @@ Każde przechodzi przegląd z docs/SOURCES.md i trafia do vendor/zrodla.yaml. Pl
 | Nazwa | Wersja | Licencja | Platformy | Adres |
 |---|---|---|---|---|
 | Hermes Agent (pin natywny) | v2026.9.24 = 0.21.5 = f97608f (zrodla.yaml ma dziś przejrzany 7157422…) | MIT | Tier 1: Windows x64 i arm64, macOS arm64, Linux x64 i arm64; macOS Intel „Unsupported” | https://github.com/NousResearch/hermes-agent/releases/tag/v2026.9.24 |
-| uv | 0.13.17 (wcześniej 0.13.15) | MIT lub Apache-2.0 | 6 platform, .sha256 przy każdym pliku | https://github.com/astral-sh/uv/releases/tag/0.13.17 |
+| uv | 0.14.0 | MIT lub Apache-2.0 | 6 platform, .sha256 przy każdym pliku | https://github.com/astral-sh/uv/releases/tag/0.14.0 |
 | python-build-standalone | 20261021: CPython 3.13.17 i 3.12.15, SQLite 3.53.1 | PSF + MPL-2.0 (skrypty) + biblioteki w paczce | 6 platform, SHA256SUMS | https://github.com/astral-sh/python-build-standalone/releases/tag/20261021 |
-| Node.js | 26.15.0 | MIT | win x64 i arm64, darwin arm64 i x64, linux x64 i arm64; SHASUMS256 + GPG | https://nodejs.org/dist/v26.15.0/ |
+| Node.js | 26.15.1 | MIT | win x64 i arm64, darwin arm64 i x64, linux x64 i arm64; SHASUMS256 + GPG | https://nodejs.org/dist/v26.15.1/ |
 | Git for Windows (pełne tar.bz2) | 2.56.1.windows.2 | GPL-2.0-only + komponenty MSYS2 | Windows x64 (ucrt64) i arm64 (clangarm64); sumy = digesty GitHuba | https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2 |
 | ripgrep | 16.0.0 | MIT lub Unlicense | 6 platform, .sha256 | https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0 |
 | Chrome for Testing: headless shell (skrypty) | 158.0.8127.36 (pod rewizją Playwrighta 1243) | BSD-3 Chromium + warunki Google (chrome://terms; sprawdzone) | win64, mac-arm64, linux64, linux-arm64; bez sha256 u źródła | https://googlechromelabs.github.io/chrome-for-testing/ |
@@ -975,7 +975,7 @@ Każde przechodzi przegląd z docs/SOURCES.md i trafia do vendor/zrodla.yaml. Pl
 | Lightpanda (pliki z wydania) | 1.0.9 | AGPL-3.0 | Linux x86_64 i aarch64, macOS x86_64 i aarch64; bez Windows; digesty GitHub | https://github.com/lightpanda-io/browser/releases/tag/1.0.9 |
 | Camoufox (paczki Windows i macOS) | 159.0-beta.49 | MPL-2.0 + fonty na różnych licencjach | win x86_64 i i686, mac arm64 i x86_64, lin x86_64 i arm64 | https://github.com/daijro/camoucat/releases/tag/v159.0-beta.49 |
 | agent-browser (pojedyncze binarki z wydania) | 0.45.1 | Apache-2.0 | darwin arm64 i x64, linux x64 i arm64 (+musl), win32-x64; bez win32-arm64 | https://github.com/vercel-labs/agent-browser/releases/tag/v0.45.1 |
-| pandoc | 3.14 | GPL-2.0-or-later | Windows x86_64, macOS arm64 i x86_64, Linux amd64 i arm64 | https://github.com/jgm/pandoc/releases/tag/3.12.1 |
+| pandoc | 3.15 | GPL-2.0-or-later | Windows x86_64, macOS arm64 i x86_64, Linux amd64 i arm64 | https://github.com/jgm/pandoc/releases/tag/3.15 |
 | qpdf | 12.4.3 | Apache-2.0 | msvc64, msvc-arm64, macOS arm64 i x86_64, Linux x86_64 i aarch64; .sha256 + sigstore | https://github.com/qpdf/qpdf/releases/tag/v12.4.3 |
 | ExifTool | 13.69 | jak Perl (Artistic lub GPL) | Windows zip z Perlem, tar.gz | https://exiftool.org/checksums.txt |
 | conda-forge exiftool (zapas, nieużywany: macOS i Linux biorą paczkę Perla na Perlu systemu) | 13.59 z Perlem 5.44 | GPL-1.0-or-later | win-64, osx-64, osx-arm64, linux-64, linux-aarch64 | https://anaconda.org/conda-forge/exiftool |

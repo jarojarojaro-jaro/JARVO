@@ -39,24 +39,24 @@ plan() { printf '  (na sucho) %s\n' "$*"; }
 die() { printf 'JARVO: %s\n' "$*" >&2; exit 1; }
 
 # plik <platforma> <nazwa>: ustawia U (adres), S (sha256), P (ile katalogów zdjąć), K (katalog wersji), F (format)
-# z vendor/natywne.lock.json: uv 0.13.17, python313 3.13.17+20261021
+# z vendor/natywne.lock.json: uv 0.14.0, python313 3.13.17+20261021
 plik() {
   case "$1:$2" in
-    macos-arm64:uv) K=0.13.17; P=1; F=tar.gz
-      U='https://github.com/astral-sh/uv/releases/download/0.13.17/uv-aarch64-apple-darwin.tar.gz'
-      S=12d7e5283a4107716389940d8b7b9eff3e5e8152edf3cf51b26d3a7b6736b4ab ;;
+    macos-arm64:uv) K=0.14.0; P=1; F=tar.gz
+      U='https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-apple-darwin.tar.gz'
+      S=9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1 ;;
     macos-arm64:python313) K=3.13.17; P=1; F=tar.gz
       U='https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.13.17%2B20261021-aarch64-apple-darwin-install_only_stripped.tar.gz'
       S=8dc60610a82f1e73be7faf964383e02520f95f6e39592a5c37c3809f5a7b798e ;;
-    linux-x64:uv) K=0.13.17; P=1; F=tar.gz
-      U='https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-unknown-linux-gnu.tar.gz'
-      S=aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c ;;
+    linux-x64:uv) K=0.14.0; P=1; F=tar.gz
+      U='https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz'
+      S=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9 ;;
     linux-x64:python313) K=3.13.17; P=1; F=tar.gz
       U='https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.13.17%2B20261021-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz'
       S=f829adc9d888e76c8801b4799ed444188d35239fcae3a9808a99ec5cb0d8d92c ;;
-    linux-arm64:uv) K=0.13.17; P=1; F=tar.gz
-      U='https://github.com/astral-sh/uv/releases/download/0.13.17/uv-aarch64-unknown-linux-gnu.tar.gz'
-      S=2eefc2d3869caf3d37b709ac7c06b5edf41fedae286a0c0d98f62ee20f8980b4 ;;
+    linux-arm64:uv) K=0.14.0; P=1; F=tar.gz
+      U='https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-gnu.tar.gz'
+      S=8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef ;;
     linux-arm64:python313) K=3.13.17; P=1; F=tar.gz
       U='https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.13.17%2B20261021-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz'
       S=c6857c65b996701a5da104cbb49b35249c0c026dc0664239b04f7156aa88326a ;;

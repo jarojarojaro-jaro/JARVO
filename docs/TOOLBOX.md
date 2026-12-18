@@ -265,7 +265,7 @@ z nazwiskami skrypt tylko wskazuje.
 | FFmpeg (z obrazu Hermesa) | wideo, audio, GIF, SVG → PNG; H.264 z MOV do MP4 samym przepakowaniem | LGPL/GPL | n/d | skrypt |
 | [Ghostscript](https://www.ghostscript.com) (z OCRmyPDF) | PDF → obrazy stron, tekst, mniejszy PDF | AGPL-3.0 (osobny program) | 2026-09 | CLI |
 | [qpdf](https://github.com/qpdf/qpdf) (natywnie 12.4.3: zip z wydania, [`vendor/natywne.yaml`](../vendor/natywne.yaml); przegląd 2026-10-24) | łączenie PDF, liczba stron, przepisanie PDF po usunięciu metadanych | Apache-2.0 | 2026-09 | CLI |
-| [Pandoc](https://github.com/jgm/pandoc) (natywnie 3.14: zip lub tar.gz z wydania; przegląd 2026-10-24) | DOCX, ODT, Markdown, HTML, EPUB, RTF między sobą (filtr Lua bez plików z dysku i z sieci; natywnie z `--data-dir`, bez katalogu danych pandoca właściciela) | GPL-2.0-or-later | 2026-10 | CLI |
+| [Pandoc](https://github.com/jgm/pandoc) (natywnie 3.15: zip lub tar.gz z wydania; przegląd 2026-10-24) | DOCX, ODT, Markdown, HTML, EPUB, RTF między sobą (filtr Lua bez plików z dysku i z sieci; natywnie z `--data-dir`, bez katalogu danych pandoca właściciela) | GPL-2.0-or-later | 2026-10 | CLI |
 | [ExifTool](https://exiftool.org) (w obrazie Jarva; natywnie 13.69: Windows zip z Perlem jako `exiftool.exe`, macOS i Linux paczka Perla, `EXIFTOOL_HOME`; przegląd 2026-10-24) | metadane: odczyt, usuwanie ze zdjęć bez przekodowania (piksele, profil kolorów i obrót zostają) i z PDF, kontrola wyniku każdej zamiany | GPL/Artistic (jak Perl) | 2026-05 | CLI |
 | Chromium (z obrazu) | HTML → PDF (serwer druku tylko z katalogu dokumentu, bez sieci) | BSD | n/d | CLI |
 | [LibreOffice](https://www.libreoffice.org) | Excel, PowerPoint, stare .doc/.xls/.ppt, CSV ↔ XLSX (dodatek `office`) | MPL-2.0 | 2026-09 | CLI |
@@ -542,9 +542,9 @@ natywny ma mniej funkcji.
 
 | Narzędzie | Wersja | Windows x64 | Windows arm64 | macOS arm64 | Linux x64 i arm64 | Kiedy | Wynik |
 |---|---|---|---|---|---|---|---|
-| uv | 0.13.17 | zip | zip arm64 | tar.gz | tar.gz | instalacja | sumy z `.sha256` |
+| uv | 0.14.0 | zip | zip arm64 | tar.gz | tar.gz | instalacja | sumy z `.sha256` |
 | Python (python-build-standalone 20261021) | 3.13.17, 3.12.15 | tar.gz | x64 w emulacji | tar.gz | tar.gz | instalacja | SQLite 3.53.1 bez błędu WAL-reset |
-| Node.js | 26.15.0 | zip | x64 w emulacji | tar.gz | tar.xz | instalacja | `SHASUMS256.txt` z podpisem GPG; `npm_config_update_notifier=false` |
+| Node.js | 26.15.1 | zip | x64 w emulacji | tar.gz | tar.xz | instalacja | `SHASUMS256.txt` z podpisem GPG; `npm_config_update_notifier=false` |
 | Git for Windows | 2.56.1.windows.2 | tar.bz2 (ucrt64) | tar.bz2 (clangarm64) | brak: git z systemu | brak: git z systemu | instalacja | `git --version`, `ls-remote` po https i Git Bash 5.3 na Windows 11; `GIT_CONFIG_NOSYSTEM=1` |
 | ripgrep | 16.0.0 | zip | x64 w emulacji | tar.gz | tar.gz (musl) | instalacja | PCRE2 10.46 w binarce |
 | jq | 1.8.2 | `jq.exe` | `jq.exe` arm64 | plik | plik | instalacja | atestacja SLSA; kod floty go nie używa |
@@ -557,7 +557,7 @@ natywny ma mniej funkcji.
 | FFmpeg (BtbN, gpl) | 9.1 | zip | x64 w emulacji (winarm64 bez libvpx) | brak: build Riedla | tar.xz | instalacja | filtry i kodery floty na Windows 11; libass na Windows potrzebuje `fontsdir` |
 | FFmpeg i ffprobe (Martin Riedl) | 9.1 | brak: BtbN | brak: BtbN | dwa zipy, Developer ID | brak: BtbN | instalacja | bez vidstab i librsvg |
 | Fonty Inter i DejaVu | 4.1, 2.37 | zip | ten sam zip | ten sam zip | ten sam zip | instalacja | `JARVO_FONTY_INTER`, `JARVO_FONTY_DEJAVU` |
-| pandoc | 3.14 | zip | x64 w emulacji | zip (od macOS 15) | tar.gz | instalacja | Authenticode SignPath; natywnie z `--data-dir` |
+| pandoc | 3.15 | zip | x64 w emulacji | zip (od macOS 15) | tar.gz | instalacja | Authenticode SignPath; natywnie z `--data-dir` |
 | qpdf | 12.4.3 | zip | zip arm64 | zip (od macOS 15) | zip (glibc 2.34+) | instalacja | lista sum z podpisem PGP; dowiązania `lib/libqpdf.*` |
 | ExifTool | 13.69 | zip z Perlem | x64 w emulacji | tar.gz na Perlu systemu | tar.gz na Perlu systemu | instalacja | `exiftool.exe` po zmianie nazwy; `EXIFTOOL_HOME` |
 | pixi (tylko Tesseract) | 0.87.0 | zip | zip arm64 (`--platform win-64`) | tar.gz | tar.gz (musl) | instalacja | projekt [`vendor/pixi/tesseract`](../vendor/pixi/tesseract/pixi.toml); `PIXI_NO_TELEMETRY=1` |
