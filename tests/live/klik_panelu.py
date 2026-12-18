@@ -44,7 +44,8 @@ START = r"""
       const r = e.getBoundingClientRect();
       if (!r.width || !r.height) continue;
       const typ = e.localName, klasa = [...e.classList].filter(x => !x.startsWith('is-')).join('.');
-      const nazwa = (e.ariaLabel || e.title || e.placeholder || e.innerText || e.getAttribute('role') || typ)
+      const tor = e.matches('.thq-ed-track') ? [...e.classList].find(x => x.startsWith('is-')) : null;
+      const nazwa = (e.ariaLabel || e.title || e.placeholder || (tor && `Tło toru: ${tor}`) || e.innerText || e.getAttribute('role') || typ)
         .trim().replace(/\s+/g,' ').slice(0,90);
       const staly = e.closest('[data-podpowiedz]')?.dataset.podpowiedz ||
         (e.matches('.j-mozg-wstecz,.j-pig-tryb,.j-pig-k,.j-pig-l') ? klasa : null);
@@ -94,8 +95,10 @@ START = r"""
     const y = (Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2;
     for (const [a,b] of [[x,y],[r.left+4,y],[r.right-4,y],[x,r.top+3],[x,r.bottom-3]]) {
       const t = document.elementFromPoint(a,b);
-      const kontrolka = t?.closest(selektor);
-      if (e.contains(t) && (!kontrolka || kontrolka===e || !e.contains(kontrolka)))
+      let kontrolka = t;
+      while (kontrolka && kontrolka !== e && !kontrolka.matches(selektor) && !kontrolka.onclick && !kliki.has(kontrolka))
+        kontrolka = kontrolka.parentElement;
+      if (kontrolka === e)
         return {x:a,y:b,dostepna:true};
     }
     return {dostepna:false};
@@ -108,6 +111,7 @@ START = r"""
     const pola = e.matches('[data-akcja]') && [...document.querySelectorAll('.j-eks input')];
     const wybor = pola && pola.map(x => x.checked);
     const s0 = stan();
+    const zaznaczony = e.matches('.thq-ed-item.is-sel');
     const p = proba = {start:Infinity,ms:null,nacisk:false,zadania:[],skok:0,klik:false};
     let zmiana = false;
     const mo = new MutationObserver(rs => {
@@ -139,7 +143,8 @@ START = r"""
       const t = performance.now();
       while (performance.now()-t < (p.ms===null ? 350 : 100)) await new Promise(requestAnimationFrame);
       mo.disconnect(); ctrl.abort(); proba = null;
-      return {ms:p.ms,od_dotkniecia:p.od_dotkniecia,nacisk:p.nacisk,zadania:p.zadania,klik:p.klik,skok:+p.skok.toFixed(5)};
+      return {ms:p.ms,od_dotkniecia:p.od_dotkniecia,nacisk:p.nacisk,zadania:p.zadania,klik:p.klik,skok:+p.skok.toFixed(5),
+        ponowny_wybor:zaznaczony && e.isConnected && e.matches('.thq-ed-item.is-sel')};
     };
   };
 })();
@@ -454,7 +459,7 @@ def obchod(browser, root, out, wynik, tel):
                         k['ms'] = k['od_dotkniecia'] = None
                     elif system:
                         k['stan'] = ', '.join(system)
-                    elif k['stan'] == 'bez zmiany' and k['wybrana']:
+                    elif k['stan'] == 'bez zmiany' and (k['wybrana'] or k.get('ponowny_wybor')):
                         k['stan'] = 'już wybrana'
                     if (k.get('ms') or 0) > 100 or bledy:
                         k['po'] = f'po-{len(wynik["kontrolki"])}.jpg'
