@@ -334,6 +334,42 @@ def _zaplac(k: Klient) -> dict:
     return k.narzedzie("click", {"pid": PID, "window_id": 3, "element_token": el["Zapłać 129 zł"]["element_token"]})
 
 
+def test_historia_platnosci_przetrwa_kolejny_zapis_i_restart(tmp_path):
+    dom = tmp_path / "komputer"
+    dom.mkdir()
+    stara = {"t": time.time() - 2 * 86400, "strona": "a.pl", "tytul": "Plan"}
+    (dom / "platnosci.json").write_text(json.dumps([stara]), encoding="utf-8")
+    wej = wejscie_natywne.WejscieNatywne(dom, "test")
+    assert wej.poprzednia_platnosc("a.pl", "Plan") is None
+    wej.zapisz_platnosc("a.pl", "Plan")
+    inne = wejscie_natywne.WejscieNatywne(dom, "test")
+    assert inne._platnosci() == [stara, inne.poprzednia_platnosc("a.pl", "Plan")]
+    with pytest.raises(ValueError, match="Istnieje już"):
+        inne.zapisz_platnosc("a.pl", "Plan")
+
+
+def test_dwie_uslugi_komputera_jedna_rezerwacja(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    bariera = threading.Barrier(2)
+
+    def rezerwuj(nr):
+        wej = wejscie_natywne.WejscieNatywne(tmp_path, "test")
+        bariera.wait(timeout=5)
+        try:
+            wej.zapisz_platnosc("a.pl", "Plan", zadanie=str(nr))
+        except ValueError as e:
+            assert "Istnieje już" in str(e)
+            return False
+        return True
+
+    with ThreadPoolExecutor(2) as pula:
+        wyniki = list(pula.map(rezerwuj, (0, 1)))
+    assert sorted(wyniki) == [False, True]
+    wpis, = json.loads((tmp_path / "platnosci.json").read_text(encoding="utf-8"))
+    assert wpis["zadanie"] == str(wyniki.index(True)) and wpis["stan"] == "wynik_nieznany"
+
+
 def test_platnosc_tylko_po_kliknieciu_wlasciciela(usluga):
     """8.12: zgodę na zakup model wpisał do zadania sam linią „ZGODA WŁAŚCICIELA: płatność”. Klik płatności przechodzi
     tylko po zgodzie klikniętej przez właściciela w panelu (`<dane>/jarvo/state/zgody-platnosci.json`), w zadaniu

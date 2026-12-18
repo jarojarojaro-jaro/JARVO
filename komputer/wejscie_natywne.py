@@ -753,11 +753,17 @@ class WejscieNatywne:
             wpisy = json.loads(self._plik_platnosci.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return []
-        if not isinstance(wpisy, list) or not all(isinstance(w, dict) and isinstance(w.get("t"), (int, float))
-                                                  and "strona" in w and "tytul" in w for w in wpisy):
+        if not isinstance(wpisy, list) or not all(
+                isinstance(w, dict) and type(w.get("t")) in (int, float) and 0 < w["t"] < 1e12
+                and isinstance(w.get("strona"), str) and w["strona"] and isinstance(w.get("tytul"), str)
+                for w in wpisy):
             raise ValueError("Niepoprawna historia prób płatności")
-        teraz = time.time()
-        return [w for w in wpisy if teraz - w["t"] < PLATNOSC_ODSTEP]
+        return wpisy
+
+    @staticmethod
+    def _ta_sama_proba(w: dict, strona: str, tytul: str, teraz: float) -> bool:
+        return (w["strona"] == strona and w["tytul"] == tytul[:120]
+                and teraz - w["t"] < PLATNOSC_ODSTEP)
 
     def poprzednia_platnosc(self, strona: str, tytul: str) -> dict | None:
         """Ostatnia płatność kliknięta przez Komputer na tej stronie (domena i tytuł karty) w ciągu doby."""
@@ -767,18 +773,22 @@ class WejscieNatywne:
     def platnosci_strony(self, strona: str, tytul: str) -> list[dict]:
         """Płatności kliknięte przez Komputer na tej stronie (domena i tytuł karty) w ciągu doby, od najstarszej."""
         with self._lock:
-            return [w for w in self._platnosci() if w.get("strona") == strona and w.get("tytul") == tytul[:120]]
+            teraz = time.time()
+            return [w for w in self._platnosci() if self._ta_sama_proba(w, strona, tytul, teraz)]
 
     def zapisz_platnosc(self, strona: str, tytul: str, karta: str = "", z_sejfu: bool = False,
                         zadanie: str = "", zgoda: dict | None = None) -> None:
         """Trwała rezerwacja przed wywołaniem sterownika. Dwie sesje mogły równolegle przejść ocenę."""
-        from jarvo.przenosne import zapisz_atomowo
-        with self._lock:
+        from jarvo.przenosne import Zamek, zapisz_atomowo
+        if not strona:
+            raise ValueError("Brak strony płatności")
+        with self._lock, Zamek(self._plik_platnosci.with_suffix(".lock")):
             wpisy = self._platnosci()
-            if any(x["strona"] == strona and x["tytul"] == tytul[:120] and
-                   (not zgoda or x["t"] >= zgoda["utworzona"]) for x in wpisy):
+            teraz = time.time()
+            if any(self._ta_sama_proba(x, strona, tytul, teraz) and
+                   (not zgoda or x["t"] >= zgoda["utworzona"]) for x in reversed(wpisy)):
                 raise ValueError("Istnieje już próba tej płatności")
-            wpisy.append({"t": time.time(), "strona": strona, "tytul": tytul[:120], "karta": karta,
+            wpisy.append({"t": teraz, "strona": strona, "tytul": tytul[:120], "karta": karta,
                           "z_sejfu": bool(z_sejfu), "zadanie": zadanie, "zgoda": zgoda["id"] if zgoda else None,
                           "stan": "wynik_nieznany"})
             zapisz_atomowo(self._plik_platnosci, json.dumps(wpisy, ensure_ascii=False), tryb=0o600)

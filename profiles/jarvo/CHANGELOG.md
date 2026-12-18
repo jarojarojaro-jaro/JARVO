@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Komputer zachowuje historię prób płatności po upływie doby i rezerwuje tę samą próbę tylko raz także przy równoczesnej pracy dwóch usług.
+
 - Pulpit i zadania na telefonie nie przenoszą zgody na zakup na nierozpoznane zamówienie.
 
 - Panel zapisuje zwykłą wiadomość i zadania wszystkich adresatów razem, więc awaria zapisu nie zostawia częściowej wysyłki.
