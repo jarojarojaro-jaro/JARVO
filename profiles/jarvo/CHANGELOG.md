@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Stop w rozmowie omp działa też dla pracy rozpoczętej w tle i nie zatrzymuje jej następcy.
+
 - Przy wyborze „Zatrzymaj pracę” panel nie ukrywa rozmowy po błędzie Stop i wskazuje powiązane zadania do odwołania na Osi floty.
 
 - Gdy agent osiągnie limit kroków bez odpowiedzi, panel podaje liczbę kroków z całej obserwowanej tury i raz prosi o dokończenie na podstawie zapisanych wyników.

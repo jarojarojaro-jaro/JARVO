@@ -57,8 +57,8 @@ Kontrakt dla panelu (CentrumUI; wszystko synchroniczne i szybkie, wołać w wąt
                                               (`blad` przy nieudanej; `ponowi`: wiadomości zostały w nowe/ i ruszą
                                               jeszcze raz; `zatrzymana`: Stop właściciela, nie błąd)
     rozmiar_tury(wpis, tura) -> int           rozmiar pliku tury (-1 = brak): tani `stat` przed odczytem ogona
-    zatrzymaj(wpis, klucz) -> bool            abort tury z daną wiadomością (prośba do skrzynki; bez skrzynki SIGTERM, tylko
-                                              dla procesu omp z `--session-dir` wpisu)
+    zatrzymaj(wpis, klucz) -> bool            abort tury zawierającej wiadomość panelu
+    zatrzymaj(wpis, id_tury=…) -> bool        abort wskazanej tury bez wiadomości panelu
     sygnal(wpis, pid, sygnał, kto, dlaczego)  każdy sygnał dla omp sesji: najpierw linia w sesja.log, potem os.kill;
                                               nadawca_sygnalu(wpis, pid, od) czyta ją z powrotem (None = z zewnątrz)
     ponow(wpis, klucz) -> dict                ta sama wiadomość jeszcze raz do `nowe/` (nowy klucz `<klucz>-p<n>`)
@@ -1187,19 +1187,24 @@ def proces_tury(w: Wpis, pid, silnik: str = "") -> bool:
     return "omp" in tekst and str(w.sesje) in argv and "--session-dir" in argv
 
 
-def zatrzymaj(w: Wpis, klucz: str) -> bool:
+def zatrzymaj(w: Wpis, klucz: str | None = None, *, id_tury: str | None = None) -> bool:
     """Stop bieżącej tury: przy żywej skrzynce prośba `zatrzymaj` (skrzynka wysyła RPC `abort`, a gdy omp nie
     odpowie, SIGTERM); bez skrzynki SIGTERM, tylko dla procesu omp z `--session-dir` wpisu."""
     s = czytaj_stan(w)
     tura = s.get("tura") or {}
     # Panel może nadal pokazywać poprzednią turę, choć ten sam proces RPC obsługuje już następną.
-    if not isinstance(tura, dict) or not isinstance(tura.get("klucze"), list) or klucz not in tura["klucze"]:
-        return False
-    pid = tura.get("pid")
-    if not pid or not zyje(pid) or not proces_tury(w, pid, str(tura.get("silnik") or "")):
+    if not isinstance(tura, dict) or not isinstance(tura.get("klucze"), list):
         return False
     ident = str(tura.get("id") or "").strip()
     if not ident:
+        return False
+    if id_tury is not None:
+        if klucz is not None or id_tury != ident:
+            return False
+    elif not klucz or klucz not in tura["klucze"]:
+        return False
+    pid = tura.get("pid")
+    if not pid or not zyje(pid) or not proces_tury(w, pid, str(tura.get("silnik") or "")):
         return False
     cel = w.skrzynka / PLIK_ZATRZYMAJ
     tmp = cel.with_name(f".{cel.name}.{secrets.token_hex(8)}.tmp")

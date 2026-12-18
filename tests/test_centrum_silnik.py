@@ -671,20 +671,23 @@ def test_omp_tura_bez_wiadomosci_stop_i_przerwanie(c, monkeypatch):
     """Stop w rozmowie zatrzymuje też turę, którą omp zaczął sam (`zatrzymane`, bez „Ponów”); nieudana tura kończy
     przebieg błędem z komunikatem skrzynki, a tura bez linii `koniec` (skrzynka padła) po chwili jest `przerwane`."""
     om = M.omp_sesje
-    zatrzymane = []
-    monkeypatch.setattr(om, "zatrzymaj", lambda w: zatrzymane.append(w.klucz) or True)
+    monkeypatch.setattr(om, "proces_tury", lambda w, pid, silnik: pid == os.getpid())
     monkeypatch.setattr(M.przebiegi, "OMP_BRAK_S", 0.3)
     wid = c.wid("s:op")
     t1 = "20261130-130000-aaaaaa"
     w, _ = _tura_bez_wiadomosci(c, "op", t1, [{"typ": "delta", "tekst": "Pracuję"}])
     p = _przebieg_tury(c, wid, t1)
     r = c.k.post(f"{P}/przebiegi/{p['id']}/stop")
-    assert r.status_code == 202 and r.json()["przebieg"]["stan"] == "zatrzymywanie" and zatrzymane == ["op"]
+    assert r.status_code == 202 and r.json()["przebieg"]["stan"] == "zatrzymywanie"
+    znacznik = w.skrzynka / om.PLIK_ZATRZYMAJ
+    assert json.loads(znacznik.read_text(encoding="utf-8"))["id"] == t1
     _koniec_tury(c, w, t1, ok=False, kod=1, odpowiedz="", blad="zatrzymana (stop z panelu)")
     c.do_stanu(p["id"], "zatrzymane", czas=5)
     t2 = "20261130-130100-bbbbbb"
     w, _ = _tura_bez_wiadomosci(c, "op", t2, [{"typ": "delta", "tekst": "Próbuję"}])
     p = _przebieg_tury(c, wid, t2)
+    assert not om.zatrzymaj(w, id_tury=t1)
+    assert json.loads(znacznik.read_text(encoding="utf-8"))["id"] == t1
     _koniec_tury(c, w, t2, ok=False, kod=1, odpowiedz="", blad="model niedostępny")
     assert c.do_stanu(p["id"], "blad", czas=5)["blad"]["komunikat"] == "model niedostępny"
     t3 = "20261130-130200-cccccc"
