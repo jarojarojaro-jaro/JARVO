@@ -166,7 +166,7 @@ SCHEMAT: Dict[str, Any] = {
         "akcja=stan: czy działa, czy jest pauza i dlaczego. "
         "akcja=dziennik: ostatnie decyzje twardych zasad. "
         "akcja=oddaj: oddajesz ekran właścicielowi z prośbą (np. „zaloguj się do panelu sklepu”, „kliknij Zapłać”): "
-        "Komputer staje, dopóki właściciel go nie wznowi; potem patrz od nowa. Wznowić możesz tylko poprosić. "
+        "Ta rozmowa czeka na wznowienie przez właściciela; inne zadanie prowadź w osobnej sesji po sprawdzeniu stan. "
         "Ścieżki (powtarzalne przejścia, np. logowanie, wyszukanie z filtrem): akcja=sciezki (lista z parametrami i "
         "nagranie tej rozmowy) → akcja=odtworz (nazwa, parametry: cała ścieżka jednym wywołaniem, zasady na każdym "
         "kroku; krok, który nie pasuje, wraca z widokiem strony: zrób go sam przez kroki, potem odtworz z `od`, a "
@@ -1022,10 +1022,11 @@ def obsluz(args: Dict[str, Any], **kontekst: Any) -> str:
                 _porzuc(klucz, c)
                 return f"BŁĄD komputer: {e}. {powod or WYLACZONY}"
     if akcja == "stan":
-        odp = _ster({"polecenie": "stan"})
+        pytanie = {"polecenie": "stan", "rozmowa": rozmowa_sesji(kontekst.get("session_id"))}
+        odp = _ster(pytanie)
         if not odp.get("ok") and natywnie():
             powod = _obudz()
-            odp = _ster({"polecenie": "stan"}) if not powod else {**odp, "blad": powod}
+            odp = _ster(pytanie) if not powod else {**odp, "blad": powod}
         wynik = _stan(odp)
     elif akcja == "dziennik":
         n = args.get("n", 20)
@@ -1038,9 +1039,10 @@ def obsluz(args: Dict[str, Any], **kontekst: Any) -> str:
             return json.dumps({"ok": False, "blad": "oddaj: napisz w `prosba`, co właściciel ma zrobić w oknie "
                                                    "Komputera (np. „kliknij Zapłać 129 zł i daj znać”)"},
                               ensure_ascii=False)
-        wynik = _stan(_ster({"polecenie": "pauza", "powod": prosba}))
+        wynik = _stan(_ster({"polecenie": "pauza", "powod": prosba,
+                             "rozmowa": rozmowa_sesji(kontekst.get("session_id"))}))
         if wynik.get("ok"):
-            wynik["dalej"] = ("Komputer stoi i czeka na właściciela. Powiedz mu dokładnie, co ma zrobić (to samo, co w prośbie), "
+            wynik["dalej"] = ("To zadanie czeka na właściciela. Powiedz mu dokładnie, co ma zrobić (to samo, co w prośbie), "
                               "zakończ swoją część albo zablokuj kartę z tym powodem. Po wznowieniu zacznij od nowego "
                               "odczytu strony (patrz albo capture).")
             if wynik.get("kto_wstrzymal") == "właściciel":

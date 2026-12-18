@@ -91,6 +91,22 @@ def _utworz_pracujacy(db, rej, *, czat=False, model=None, t=100.0):
     return w["id"], p["id"]
 
 
+def test_komentarz_nie_zastepuje_odpowiedzi(tmp_path):
+    _, db, _, rej = _rejestr(tmp_path, zegar=lambda: 100.0, dostawca="openai-codex")
+
+    async def scenariusz():
+        for wynik, stan in (("Raport gotowy.", "gotowe"), ("", "blad")):
+            wid, pid = _utworz_pracujacy(db, rej)
+            rej._zdarzenie(pid, {"event": "message.delta", "delta": "Sprawdzam."})
+            rej._zdarzenie(pid, {"event": "message.interim", "text": "Sprawdzam.", "already_streamed": True})
+            rej._zdarzenie(pid, {"event": "run.completed", "output": wynik})
+            assert db.przebieg(pid)["stan"] == stan
+            if wynik:
+                assert db.watek(wid)["podglad"].endswith(wynik)
+
+    asyncio.run(scenariusz())
+
+
 def test_mysl_hermesa_od_razu_z_migawka_przycieciem_i_utajnianiem(tmp_path):
     """Krok „myślę” od pierwszej paczki, tekst do ostatniej spacji przed zakładką (12.12 przegląd: klucz rozcięty
     między paczki nie wychodzi jawnie), dalsze delty po migawce dokładnie raz, reszta przy zamknięciu kroku."""

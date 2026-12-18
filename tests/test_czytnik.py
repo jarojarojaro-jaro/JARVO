@@ -40,6 +40,22 @@ OCZEKIWANE_INDEKS = [
 ]
 
 
+def test_wynik_dotyczy_jednej_tury(baza):
+    with sqlite3.connect(baza) as db:
+        def wpis(rola, tekst, rodzaj=None, calls=None, meta=None):
+            return db.execute("INSERT INTO messages (session_id,role,content,display_kind,tool_calls,display_metadata,"
+                              "timestamp) VALUES ('s-pusta',?,?,?,?,?,100)", (rola, tekst, rodzaj, calls, meta)).lastrowid
+        start = wpis("user", "Pierwsze")
+        wpis("assistant", "Sprawdzam", calls="[{}]")
+        wpis("assistant", "Ukryty", "hidden")
+        wpis("assistant", "Tylko model", meta='{"model_only":true}')
+        drugie = wpis("user", "Drugie")
+        wpis("user", "Dodatek", "steer")
+        wpis("assistant", "Wynik")
+    assert not cz.odpowiedz_po(baza, ["s-pusta"], start)
+    assert cz.odpowiedz_po(baza, ["s-pusta"], drugie)
+
+
 def test_sesja_z_indeksem_wyswietlania(baza):
     wiersze = cz.czytaj_zapasowo(baza, "s-indeks")
     assert _skrot(wiersze) == OCZEKIWANE_INDEKS

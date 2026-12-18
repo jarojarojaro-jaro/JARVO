@@ -3418,10 +3418,29 @@ def _hashe_prywatnych() -> frozenset:
                                                        "sha256_9"))
 
 
+def _telefon_odbiorcy(args: Dict[str, Any]) -> bool:
+    """Jeden numer w nazwanym polu Komputera, bez wysłania formularza ani dodatkowego kroku."""
+    kroki = args.get("kroki")
+    if args.get("akcja") != "kroki" or not isinstance(kroki, list) or len(kroki) != 1:
+        return False
+    krok = kroki[0]
+    if not isinstance(krok, dict) or set(krok) != {"type_text"}:
+        return False
+    pole = krok["type_text"]
+    if not isinstance(pole, dict) or set(pole) != {"name", "text"}:
+        return False
+    nazwa = str(pole["name"]).strip(" *:").casefold()
+    return (nazwa in {"numer telefonu", "telefon", "telefon odbiorcy", "numer telefonu odbiorcy",
+                      "phone number", "phone", "mobile phone", "recipient phone number"}
+            and bool(re.fullmatch(r"(?:(?:\+|00)?48[ .-]?)?\d(?:[ .-]?\d){8}", str(pole["text"])))
+            and bez_czlowieka() is None)
+
+
 def _prywatny_numer(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     if tool_name not in NARZEDZIA_TEKSTU and not tool_name.startswith(f"mcp__{TELEFON}__"):
         return None
-    if _profil(_hermes_home()) in _lista_z_pliku(PROFILE_NUMERU, "profile"):
+    profil = _profil(_hermes_home())
+    if profil in _lista_z_pliku(PROFILE_NUMERU, "profile"):
         return None
     hashe = _hashe_prywatnych()
     if not hashe:
@@ -3430,6 +3449,11 @@ def _prywatny_numer(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, 
     for mm in _CIAG_CYFR.finditer(tekst):
         cyfry = re.sub(r"\D", "", mm.group(0))
         if len(cyfry) >= 9 and hashlib.sha256(cyfry[-9:].encode()).hexdigest() in hashe:
+            if profil == "jarvo" and tool_name == "komputer":
+                if _telefon_odbiorcy(args):
+                    return None
+                return _blok("Do dostawy zleconej przez właściciela w rozmowie użyj osobnego kroku type_text "
+                             "z name równym nazwie pola telefonu odbiorcy i text z samym numerem, bez Enter.")
             logger.warning("jarvo-zgody: zablokowany prywatny numer JARO (%s)", tool_name)
             return _blok("To prywatny numer JARO: podają go tylko agenci, którym JARO na to pozwolił (fleet.yaml "
                          "`prywatny_numer`); numer telefonu floty bierzesz ze spisu fleet/telefony.md.")

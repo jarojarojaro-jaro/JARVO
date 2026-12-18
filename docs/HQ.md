@@ -1350,7 +1350,7 @@ innych kanałów etap 6.
   a dalsza praca pod wiadomością. Widać ostatnie 6 linii, reszta pod „Pokaż wcześniejsze”.
   W obu trybach narzędzie pokazuje nazwę, a polecenie, kod i wynik dopiero po rozwinięciu.
   Widoczny na bieżąco opis myślenia po zakończeniu zwija się w jeden wiersz.
-  Po turze w trybie Prosty lista jest zwinięta, w Szczegółach otwarta z liczbą błędów.
+  Po turze w obu trybach lista jest zwinięta, a w Szczegółach liczba błędów jest widoczna w podsumowaniu.
   Pełne dane zapisanego kroku pobiera `GET /rozmowy/<id>/krok`. Błąd tury
   jednym zdaniem po polsku z wielkiej litery (`blad.komunikat` z przebiegu: znana przyczyna, np. „Model przestał
   odpowiadać”, inaczej „Praca się nie udała”), surowy komunikat zwinięty pod **Szczegóły** (`blad.szczegoly`),

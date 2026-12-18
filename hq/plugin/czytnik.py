@@ -1004,12 +1004,8 @@ def nasz_wiersz(state_db: Path | str, sesje: list[str], sha: str, od_ts: float) 
 
 
 def odpowiedz_po(state_db: Path | str, sesje: list[str], po_id: int) -> bool:
-    """Czy po wierszu `po_id` jest odpowiedź asystenta z tekstem (przebieg „tylko z osi czasu”)."""
-    if not sesje:
-        return False
-    with _odczyt(state_db) as conn:
-        return conn.execute(f"SELECT 1 FROM messages WHERE session_id IN ({_w(sesje)}) AND id > ? AND role = 'assistant' "
-                            f"AND COALESCE(content, '') != '' LIMIT 1", (*sesje, po_id)).fetchone() is not None
+    """Czy ta tura ma widoczną odpowiedź, także po długiej serii narzędzi."""
+    return bool(_tekst_tury(state_db, sesje, po_id, -1, z_bledem=False))
 
 
 def wiadomosci_po(state_db: Path | str, sesje: list[str], po_id: int) -> list[tuple[str, str]]:
@@ -1047,20 +1043,31 @@ def wiadomosci_po(state_db: Path | str, sesje: list[str], po_id: int) -> list[tu
 def odpowiedz_tury(state_db: Path | str, sesje: list[str], po_id: int, maks: int = 400) -> str:
     """Ostatni tekst asystenta bez `tool_calls` w turze, która zaczęła się wierszem użytkownika `po_id`: do
     następnego wiersza użytkownika innego niż dopisek (`steer`) i najwyżej `maks` wierszy (wynik wpisu osi floty)."""
+    return _tekst_tury(state_db, sesje, po_id, maks, z_bledem=True)
+
+
+def _tekst_tury(state_db, sesje, po_id, maks, *, z_bledem: bool) -> str:
     if not sesje or po_id <= 0:
         return ""
-    with _odczyt(state_db) as conn:
-        rows = conn.execute(f"SELECT role, content, tool_calls, display_kind FROM messages WHERE session_id IN "
-                            f"({_w(sesje)}) AND id > ? AND role IN ('assistant', 'user'){_WIDOCZNE} ORDER BY id LIMIT ?",
-                            (*sesje, po_id, maks)).fetchall()
     wynik = ""
-    for r in rows:
-        if r["role"] == "user":
-            if str(r["display_kind"] or "") != "steer":
-                break
-            continue
-        if not _json(r["tool_calls"], None) and str(r["display_kind"] or "") in ("", "failed_turn"):
-            wynik = _tresc_wiersza(r["content"]).strip() or wynik
+    with _odczyt(state_db) as conn:
+        rows = conn.execute(f"SELECT role, content, tool_calls, display_kind, display_metadata FROM messages "
+                            f"WHERE session_id IN ({_w(sesje)}) AND id > ? AND role IN ('assistant', 'user')"
+                            f"{_WIDOCZNE} ORDER BY id LIMIT ?", (*sesje, po_id, maks))
+        for r in rows:
+            if (_meta(r["display_metadata"]) or {}).get("model_only"):
+                continue
+            rodzaj = r["display_kind"] or ""
+            if r["role"] == "user":
+                if rodzaj != "steer":
+                    break
+                continue
+            if rodzaj == "failed_turn" and not z_bledem:
+                return ""
+            if rodzaj in ("", "failed_turn") and not _json(r["tool_calls"], None):
+                tekst = _tresc_wiersza(r["content"]).strip()
+                if tekst and tekst != "[SILENT]":
+                    wynik = tekst
     return wynik
 
 

@@ -57,7 +57,9 @@ Zawsze, w każdym trybie:
   narzędzia telefonu wtyczka zostawia Hermesowi. Pod YOLO
   każdy profil ma zablokowany telefon tak jak `computer_use` i `komputer` (od 14.11; wcześniej tylko `jarvo`).
 - prywatny numer właściciela (sumy SHA-256 ostatnich 9 cyfr w `<dane>/jarvo/konfig/prywatne-numery.json`) w tekście
-  narzędzi i telefonu = blokada w każdym trybie, także pod YOLO; wpisują go tylko agenci z `prywatny_numer: true`
+  narzędzi i telefonu = blokada także pod YOLO. W rozmowie Jarvo może wpisać sam numer jednym krokiem `type_text`
+  z nazwą pola telefonu w Komputerze. To ograniczenie formy, nie weryfikacja sklepu ani celu przez strażnika.
+  Pełne uprawnienie mają agenci z `prywatny_numer: true`
   we `fleet.yaml` (build zapisuje ich listę w `plugins/jarvo-zgody/prywatny-numer.json`; publiczna flota nie ma
   takiego agenta, dodaje go nakładka prywatna, [docs/FLEET.md](../docs/FLEET.md#agenci-biznesowi)).
 

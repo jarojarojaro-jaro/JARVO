@@ -1959,6 +1959,8 @@ class Rejestr:
                 p = self._do_pracy(p)
                 self._nadaj(p, "przebieg.komentarz", {"tekst": str(ev.get("text") or ""), "typ": "interim"})
             dz.komentarz = str(ev.get("text") or "").strip() or dz.komentarz
+            if ev.get("already_streamed") and dz.komentarz and dz.tekst.rstrip().endswith(dz.komentarz):
+                dz.od_znaku = len(dz.tekst)
         elif typ == "reasoning.delta":                # myślenie Hermesa na żywo (wtyczka jarvo-sesje): krok „myślę”
             p = self._do_pracy(p)
             surowy = str(ev.get("delta") or "") if p.get("zrodlo") != "nadzor" else ""
@@ -2877,11 +2879,16 @@ class Rejestr:
             return
         dz = self.dziennik(p["id"])
         wynik = st.get("output")
-        if isinstance(wynik, str) and wynik and (p.get("odlaczony") or not dz.tekst):
-            dz.ustaw_wynik(wynik)
+        odpowiedz = dz.tekst[dz.od_znaku:].strip()
+        if isinstance(wynik, str) and wynik.strip() and (p.get("odlaczony") or not odpowiedz):
+            if dz.od_znaku and not p.get("odlaczony") and not wynik.startswith(dz.tekst):
+                dz.dopisz("\n\n" + wynik)
+            else:
+                dz.ustaw_wynik(wynik)
+            odpowiedz = wynik.strip()
         # 10.12: tura zakończona `completed` bez żadnej odpowiedzi, kroków ani wpisu w state.db nie może zniknąć po cichu
         # (świeża instalacja bez logowania albo pusty wynik dostawcy): pokazujemy błąd z przyciskiem do Ustawienia › Model.
-        if stan == "gotowe" and not dz.tekst.strip() and p.get("zrodlo") != "nadzor" and not _czy_budzenie(p):
+        if stan == "gotowe" and not odpowiedz and p.get("zrodlo") != "nadzor" and not _czy_budzenie(p):
             jest_w_sesji = False
             if p.get("user_msg_id") and self.czytnik is not None:
                 try:

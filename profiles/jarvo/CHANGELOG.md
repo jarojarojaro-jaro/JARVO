@@ -2,6 +2,11 @@
 
 ## Niewydane
 
+- Jarvo ma sprawdzać usługę i model osobno dla każdego etapu oraz zachować gotową część przy blokadzie kolejnego etapu.
+
+- Historia rozmowy zwija kroki także w Szczegółach, przekazuje dopiski pozostałym uczestnikom i rozpoznaje odpowiedź właściwej tury.
+- Jarvo może wpisać telefon odbiorcy w rozmowie, a oddanie okna w natywnym Komputerze pozwala kontynuować osobne zadanie w innym oknie.
+
 - Przypomnienia przed rozmową uwzględniają, ile różnych słów pytania pasuje do tytułu, streszczenia i kluczy notatki.
 
 - Komputer wymaga pojedynczego kliknięcia przy płatności, żeby sprawdzić cenę i zapisać próbę także po zgodzie w panelu.

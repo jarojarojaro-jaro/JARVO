@@ -195,13 +195,20 @@ class EkranNatywny(wejscie.Ekran):
         return {"kto": str(stan.get("kto") or "wlasciciel"), "od": str(stan.get("od") or ""),
                 "powod": wejscie.czysty_powod(stan.get("powod"))}
 
-    def ustaw_pauze(self, tak: bool, powod: str = "", kto: str = "wlasciciel") -> None:
+    def wstrzymane_dla(self, rozmowa) -> bool:
+        pauza = self.pauza
+        return bool(pauza and (not rozmowa or not pauza.get("rozmowa") or pauza["rozmowa"] == rozmowa))
+
+    def ustaw_pauze(self, tak: bool, powod: str = "", kto: str = "wlasciciel", rozmowa: str = "") -> None:
         if tak:
             stan = {"kto": kto, "od": datetime.now(timezone.utc).isoformat(), "powod": wejscie.czysty_powod(powod)}
             self.plik_pauzy.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.plik_pauzy.with_name(self.plik_pauzy.name + ".tmp")
             tmp.write_text(json.dumps(stan, ensure_ascii=False) + "\n", encoding="utf-8")
             os.replace(tmp, self.plik_pauzy)
+            # Po restarcie nie mamy już mapy właścicieli okien, więc zapisana pauza jest globalna.
+            if kto == "flota" and rozmowa:
+                stan["rozmowa"] = rozmowa
             self.pauza = stan
         else:
             try:
@@ -225,6 +232,11 @@ class KontekstCDP(wejscie.KontekstSesji):
         self.adres_dzialania = ""                     # adres karty przeglądarki, w której idzie oceniane działanie
         self.zgoda_kliku: dict | None = None
         self.okno_dzialania = None
+
+    @property
+    def wstrzymane(self) -> bool:
+        klucz = self.zadanie()
+        return self.ekran.wstrzymane_dla(klucz[3] if isinstance(klucz, tuple) and len(klucz) == 4 else None)
 
     @property
     def klucz_weryfikacji(self) -> tuple:
@@ -931,17 +943,26 @@ class WejscieNatywne:
         if co == "pauza":
             # pauza od floty to prośba Jarva do właściciela; pauzy właściciela flota nie nadpisze swoją
             kto = "wlasciciel" if wlasciciel else "flota"
-            if not (kto == "flota" and self.ekran.pauza and self.ekran.pauza["kto"] == "wlasciciel"):
-                self.ekran.ustaw_pauze(True, polecenie.get("powod", ""), kto)
+            with self._lock:
+                rozmowa = polecenie.get("rozmowa")
+                if not isinstance(rozmowa, str) or not any(s.rozmowa == rozmowa for s in self.sesje):
+                    rozmowa = ""
+                if kto == "flota" and self.ekran.pauza:
+                    if not self.ekran.wstrzymane_dla(rozmowa):
+                        return {"ok": False, "blad": "Inna rozmowa już czeka na przejęcie. Nie oddano okna."}
+                else:
+                    self.ekran.ustaw_pauze(True, polecenie.get("powod", ""), kto, rozmowa)
             self.dziennik.zapisz({"narzedzie": "ster", "decyzja": "pauza", "kto": kto})
             return self.stan()
         if co == "wznow":
-            self.ekran.ustaw_pauze(False)
+            with self._lock:
+                self.ekran.ustaw_pauze(False)
             self.dziennik.zapisz({"narzedzie": "ster", "decyzja": "wznow"})
             return self.stan()
         if co == "przejmij":
             # prośbę Jarva (pauza floty) przejęcie zastępuje: teraz ekran ma właściciel, a wraca „Oddaj” (wznow)
-            self.ekran.ustaw_pauze(True, POWOD_PRZEJECIA, "wlasciciel")
+            with self._lock:
+                self.ekran.ustaw_pauze(True, POWOD_PRZEJECIA, "wlasciciel")
             self.dziennik.zapisz({"narzedzie": "ster", "decyzja": "przejmij", "kto": "wlasciciel"})
             return self.stan()
         if co == "klatka":
@@ -950,6 +971,10 @@ class WejscieNatywne:
             return self._wejscie_wlasciciela(polecenie)
         if co == "stan":
             odp = self.stan()
+            if not wlasciciel and not self.ekran.wstrzymane_dla(polecenie.get("rozmowa")):
+                odp["wstrzymane"] = False
+                odp.pop("pauza", None)
+                odp.pop("przejete", None)
             try:
                 odp["usluga"] = self.polecenie_uslugi("stan", polecenie)
             except Exception:  # noqa: BLE001 - stan usługi to dodatek; stan wejścia odpowiada zawsze

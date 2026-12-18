@@ -133,6 +133,20 @@ def test_prywatny_numer_tylko_agenci_z_pozwoleniem(straz, monkeypatch, profil, w
     assert (w is None) if wolno else (zablokowane(w) and "fleet/telefony.md" in w["message"])
 
 
+def test_numer_odbiorcy_w_rozmowie_bez_wyslania(straz, monkeypatch):
+    monkeypatch.setattr(z, "_hashe_prywatnych", lambda: {hashlib.sha256(NUMER_TESTOWY.encode()).hexdigest()})
+    monkeypatch.setattr(z, "_ktos_odpowie", lambda: True)
+    def wpisz(nazwa="Numer telefonu", tekst=NUMER_TESTOWY, dodatkowe=()):
+        return hak("komputer", akcja="kroki", kroki=[{"type_text": {"name": nazwa, "text": tekst}}, *dodatkowe])
+    assert wpisz() is None
+    assert wpisz("Telefon odbiorcy", "+48 600 100 200") is None
+    assert zablokowane(wpisz("Wiadomość"))
+    assert zablokowane(wpisz(tekst=NUMER_TESTOWY + "\n"))
+    assert zablokowane(wpisz(dodatkowe=[{"click": {"text": "Dalej"}}]))
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
+    assert zablokowane(wpisz())
+
+
 def test_mapa_z_telefon_json(tmp_path, monkeypatch):
     home = tmp_path / "root" / "dane" / "profiles" / "jarvo"
     home.mkdir(parents=True)

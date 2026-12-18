@@ -414,6 +414,9 @@ sterownik posłałoby klawisze tam, gdzie nikt nie patrzył. Okno na wierzch (`b
 przestawia tylko człowiek (zgoda w Hermesie przy każdym użyciu albo sam w Ekranie HQ). Zmierzone na żywo
 19.10.2026; drogę i wynik każdego działania sterownik zwraca w `delivery` i `verdict`.
 
+Natywnie `oddaj` z rozpoznanej rozmowy zatrzymuje jej działania. Inna rozmowa pracuje w swoim oknie.
+Pauza właściciela, przejęcie ekranu, brak identyfikacji i restart wejścia wstrzymują wszystkie zadania.
+
 **Pauza i dziennik** (`ster.sock`, polecenia JSON w jednej linii: `stan`, `pauza`, `wznow`, `dziennik`). Pauzę
 włączy każdy, kto widzi gniazdo (flota, HQ w K4); zdjąć ją może tylko właściciel: wejście sprawdza nadawcę
 (`SO_PEERCRED`) i przepuszcza tylko proces pulpitu albo root w kontenerze Komputera, czyli `jarvo komputer wznow`.

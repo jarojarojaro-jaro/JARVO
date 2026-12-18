@@ -66,6 +66,14 @@ def wpis(i, rodzaj="wlasciciel", tekst="", ts=None, **kw):
             "tekst": tekst, "tryb": kw.pop("tryb", None), "zalaczniki": [], **kw}
 
 
+def test_dopisek_trafia_do_pozostalych_bez_powtorki_u_adresata():
+    kt = load_script("hq/plugin/kontekst.py", "jarvo_test_scalanie_kontekst")
+    w = wpis(1, tekst="Zmień kolor na zielony", adresaci=["web"], dane={"dopisane_do": "p_1"})
+    poz = sc.pozycje_kontekstu(Baza([w]), Czytnik({}), WID)
+    assert [p["tekst"] for p in kt.przegapione(poz, agent="jarvo")] == [w["tekst"]]
+    assert not kt.przegapione(poz, agent="web")
+
+
 def przebieg(pid, stan="gotowe", **kw):
     return {"id": pid, "agent": "web", "rola": "rozmowa", "stan": stan, "wyslany_at": 100.0, "user_msg_id": None,
             "payload_sha": None, "payload": {}, "dopisany_do": None, "kroki": [], "wpis_id": None, **kw}

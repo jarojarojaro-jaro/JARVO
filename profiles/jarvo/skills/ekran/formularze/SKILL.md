@@ -24,6 +24,8 @@ kliknięciu zgody na płatność przez właściciela; bez tego wejście zatrzyma
 (`formularz_wrazliwy`).
 
 ## Przed wypełnieniem
+Przed „Kup” i prośbą o zgodę sprawdź konto, zaloguj się osobnym wejściem sklepu i wróć do oferty.
+Do zleconej dostawy wpisz podany albo znany numer odbiorcy sam, osobnym krokiem `type_text` z `name` równym nazwie pola telefonu i `text` z samym numerem, bez Enter.
 1. Dane tylko z karty albo od właściciela. Czego brakuje, nie zmyślasz: pytasz właściciela w rozmowie albo
    zostawiasz pole puste i piszesz w raporcie.
 2. `komputer` `patrz` (w kontenerze `capture` `mode: ax`): lista pól (rola `entry`, `combo box`, `check box`,

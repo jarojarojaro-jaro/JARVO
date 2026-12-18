@@ -352,8 +352,8 @@ function KodKroku({ k, zywy }) {
 // (zwykle odzyskane potknięcia, a czerwone „2 błędy” pod odpowiedzią wyglądało jak awaria; błąd widać na liście kroków);
 // Otwarta lista nie rozwija narzędzi. Tylko bieżący opis myślenia jest widoczny automatycznie.
 const Kroki = React.memo(function KrokiW({ kroki, szczegoly, zywe, watek }) {
-  const [otwarte, setOtwarte] = useState(!!(szczegoly || zywe));
-  useEffect(() => setOtwarte(!!(szczegoly || zywe)), [szczegoly, zywe]);
+  const [otwarte, setOtwarte] = useState(!!zywe);
+  useEffect(() => setOtwarte(!!zywe), [zywe]);
   const id = useIdJarvo();
   const s = Os.krokiPodsumowanie(kroki);
   if (!s.n) return kroki.length ? html`<div class=${cx("j-kroki", zywe && "is-zywe")}>

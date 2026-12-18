@@ -402,7 +402,8 @@ def _czlowiek(kod: str, powod: str, cel: str = "", kategoria: str = "") -> Werdy
 
 
 def _bez_zgody(kategoria: str) -> str:
-    return (f"{OPIS_KATEGORII[kategoria]}: tylko po zgodzie, którą właściciel klika w panelu; poproś go w rozmowie "
+    return (f"{OPIS_KATEGORII[kategoria]}: tylko po zgodzie, którą właściciel klika w panelu; przed prośbą sprawdź "
+            "konto, zaloguj się osobno, jeśli trzeba, i wróć do oferty. Poproś go w rozmowie "
             "wiadomością z kwotą, sklepem i znacznikiem [[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]] "
             "i zapłać po jego kliknięciu")
 

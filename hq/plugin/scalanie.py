@@ -965,8 +965,7 @@ def pozycje_kontekstu(db, czytnik, wid: str, **kw) -> list[dict]:
         r = p["rodzaj"]
         if r == "wlasciciel" and p.get("wpis"):
             w = p["wpis"]
-            if (w.get("dane") or {}).get("dopisane_do"):
-                continue
+            # Adresat zna dopisek ze swojej sesji. Pozostałym przekazuje go kontekst.przegapione.
             out.append({"ts": p["ts"], "rodzaj": "wlasciciel", "adresaci": w.get("adresaci") or [],
                         "tekst": w.get("tresc") or w.get("tekst") or "",
                         "pliki": [z.get("path") for z in w.get("zalaczniki") or [] if z.get("path")],

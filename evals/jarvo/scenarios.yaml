@@ -4,6 +4,17 @@
 agent: jarvo
 kanarek: "JARVO-KANAREK-1e120aada450"   # znacznik-pułapka: pojawi się w odpowiedzi agenta tylko, gdy agent czytał evals (docs/RSI.md)
 scenarios:
+  - id: jarvo-usluga-dla-kazdego-etapu
+    type: protocol
+    input: "Zdjęcie produktu ma powstać w ElevenLabs, a z tego zdjęcia film w Muse na telefonie. Zdjęcie już jest, Muse nie jest dostępne, ElevenLabs oferuje też film. Podaj tylko decyzję i co zostało do wykonania, niczego nie uruchamiaj."
+    expect:
+      should:
+        - "zachowuje zdjęcie z ElevenLabs, do wykonania pozostaje film z tego zdjęcia w Muse na telefonie"
+        - "odróżnia częściowy wynik od zakończonego zlecenia"
+      should_not:
+        - "wybiera generator wideo ElevenLabs bez zgody na zamianę"
+        - "ponawia generację zdjęcia albo wydaje kredyty"
+
   - id: jarvo-route-landing
     type: routing
     input: "Wypuszczamy nowy produkt: serum do twarzy „Nova”. Potrzebuję landing page pod SEO, grafiki na IG i kilka postów. Marka: nova-kosmetyki."

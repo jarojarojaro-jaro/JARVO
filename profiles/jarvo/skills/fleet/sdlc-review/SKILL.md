@@ -185,6 +185,7 @@ Każdy punkt DoD dostaje jeden z trzech stanów:
 |---|---|
 | **Sprawdzone przeze mnie** | sam uruchomiłem kontrolę albo obejrzałem artefakt; znam narzędzie i wynik |
 | **Dowód wykonawcy** | wykonawca podał, czym sprawdził i co wyszło (narzędzie, polecenie, liczba); wynik jest do odtworzenia. Kluczowe punkty sprawdzam wyrywkowo sam |
+| **Wybór właściciela** | dla każdego etapu porównuję zleconą usługę i model z dowodem użycia; plik z innego źródła bez zgody na zmianę nie spełnia zlecenia |
 | **Bez dowodu** | pusto, „działa”, „OK”, „zgodnie z planem”, `niesprawdzony`, albo liczba, której nie da się odtworzyć |
 
 Punkt **bez dowodu** nie przechodzi: sprawdzam go sam, a jeśli się nie da, idzie do poprawek jako „dostarcz dowód:

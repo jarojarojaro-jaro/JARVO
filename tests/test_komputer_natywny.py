@@ -1085,6 +1085,27 @@ def test_dwie_rozmowy_panelu_jednej_bramy_w_osobnych_oknach(usluga, pracownicy):
     assert not [w for w in usluga.wejscie.dziennik.ostatnie if w.get("zasada") == "zajete"]
 
 
+def test_oddanie_rozmowy_nie_blokuje_innego_okna(usluga, monkeypatch):
+    monkeypatch.delenv("JARVO_KOMPUTER_GNIAZDO", raising=False)
+    monkeypatch.setenv("JARVO_ROOT", str(usluga.root))
+    w = _wtyczka()
+    monkeypatch.setenv("JARVO_KOMPUTER_ROZMOWA", w.rozmowa_sesji("zakup"))
+    a = Klient(usluga.root, grupa="a" * 32)
+    monkeypatch.setenv("JARVO_KOMPUTER_ROZMOWA", w.rozmowa_sesji("film"))
+    b = Klient(usluga.root, grupa="a" * 32)
+    try:
+        assert not _patrz(a).get("isError") and not _patrz(b).get("isError")
+        assert json.loads(w.obsluz({"akcja": "oddaj", "prosba": "Sprawdź koszyk"}, session_id="zakup"))["wstrzymane"]
+        assert not json.loads(w.obsluz({"akcja": "stan"}, session_id="film"))["wstrzymane"]
+        assert _klik(a)["structuredContent"]["code"] == "wstrzymane"
+        assert not _klik(b).get("isError") and _okno(a) != _okno(b)
+        usluga.wejscie.polecenie({"polecenie": "pauza", "token": usluga.token})
+        assert _klik(b)["structuredContent"]["code"] == "wstrzymane"
+    finally:
+        a.zamknij()
+        b.zamknij()
+
+
 def test_pauza_wstrzymuje_kazde_zadanie_a_patrzec_wolno(usluga):
     """Skill oddaj-ekran: karta prosi właściciela o krok (pauza od floty) i czeka. Przy pauzie żadne zadanie nie
     działa, ale każde patrzy na swoje okno; po wznowieniu obie karty działają dalej, każda w swoim oknie."""

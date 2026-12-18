@@ -23,9 +23,10 @@ kartę dla siebie (assignee `jarvo`), żeby rozmowa była wolna.
 
 ## Start
 1. `komputer` akcja `stan` (Komputer, który nie działa, wstaje przy tym sam). `dziala: false` → napisz właścicielowi powód z odpowiedzi (np. brak Google Chrome albo wyłączył go właściciel) i zakończ.
-   `wstrzymane: true` → nic nie klikaj, powiedz, kto i dlaczego wstrzymał (`pauza`), i czekaj.
+   `wstrzymane: true` → zostaw oddane okno właścicielowi; przy pauzie od floty niezależne polecenie wykonaj we własnym zadaniu w osobnej sesji, przy pauzie właściciela czekaj.
    `drzewo_dostepnosci: false` → elementy tylko ze zrzutu (`computer_use` `capture` `som`), punkty klikasz ostrożnie.
 2. Plan w `todo`: kroki, które da się sprawdzić na ekranie („w wynikach widać 20 ofert”), nie „kliknij 3 razy”.
+   Przy kilku usługach wpisz przy każdym wyniku zleconą usługę i dowód wykonania, przekaż plik do następnej usługi i przed generacją porównaj ją z planem.
 3. Przed powtarzalną ścieżką (logowanie, wyszukanie z filtrem, ulubione, panel, formularz) sprawdź `komputer` `sciezki`
    i przejdź ją `odtworz` z parametrami, a po udanej nowej ścieżce zapisz ją `zapisz_sciezke` z nazwą celu i parametrami,
    które się zmieniają (krok, który przy odtworzeniu nie pasuje, robisz sam przez `kroki` i dajesz `odtworz` z `od`).
