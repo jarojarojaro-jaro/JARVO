@@ -227,6 +227,43 @@ def test_stara_prosba_nie_daje_nowej_zgody(tmp_path):
     assert zgoda_karty.zgoda_platnosci(tmp_path, teraz=koniec - 2) is None
 
 
+@pytest.mark.parametrize("sklep", ["a.pl", "sklep.a.pl"])
+def test_wczesniejsza_prosba_nie_cofa_pozniejszej_odmowy(tmp_path, sklep):
+    zapisz = zgoda_karty.zapisz_zgode_platnosci
+    zapisz(tmp_path, "5 PLN", "a.pl", zrodlo="w:m", teraz=1000, prosba_at=999)
+    zapisz(tmp_path, "5 PLN", "a.pl", zrodlo="w:m", teraz=1010, odmowa=True)
+    for t in (1005, 1010):
+        with pytest.raises(zgoda_karty.NieaktualnaProsba):
+            zapisz(tmp_path, "4 PLN", sklep, zrodlo="w:n", teraz=1011, prosba_at=t)
+    assert zgoda_karty.blokada_sejfu(tmp_path, sklep)
+    assert zgoda_karty.zgoda_ze_zrodla(tmp_path, "w:n") is None
+    zapisz(tmp_path, "4 PLN", "inna.pl", zrodlo="w:inna", teraz=1011, prosba_at=1005)
+    nowa = zapisz(tmp_path, "4 PLN", sklep, zrodlo="w:nowa", teraz=1012, prosba_at=1011)
+    assert zgoda_karty.zgoda_platnosci(tmp_path, sklep, teraz=1013) == nowa
+
+
+def test_odmowa_sklepu_wyklucza_odzyskanie_zgody_poddomeny(tmp_path):
+    zapisz = zgoda_karty.zapisz_zgode_platnosci
+    zapisz(tmp_path, "5 PLN", "sklep.a.pl", zrodlo="w:m", adresat="jarvo")
+    inna = zapisz(tmp_path, "5 PLN", "inna.pl", zrodlo="w:i", adresat="jarvo")
+    zapisz(tmp_path, "5 PLN", "a.pl", zrodlo="w:n", odmowa=True)
+    assert zgoda_karty.zgody_do_przekazania(tmp_path) == [inna]
+    with pytest.raises(zgoda_karty.NieaktualnaProsba):
+        zapisz(tmp_path, "5 PLN", "sklep.a.pl", zrodlo="w:m", adresat="jarvo")
+
+
+def test_odmowa_bez_pola_uzycia_nie_pozwala_na_kolejna_zgode(tmp_path):
+    zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "a.pl", zrodlo="w:m", odmowa=True)
+    plik = tmp_path / zgoda_karty.PLIK_PLATNOSCI
+    dane = json.loads(plik.read_text(encoding="utf-8"))
+    del dane["zgody"][0]["uzyta_at"]
+    uszkodzony = json.dumps(dane)
+    plik.write_text(uszkodzony, encoding="utf-8")
+    with pytest.raises(ValueError):
+        zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "a.pl", zrodlo="w:n")
+    assert plik.read_text(encoding="utf-8") == uszkodzony
+
+
 def test_uszkodzona_historia_nie_daje_zgody_i_nie_znika(tmp_path):
     plik = tmp_path / zgoda_karty.PLIK_PLATNOSCI
     plik.parent.mkdir(parents=True)

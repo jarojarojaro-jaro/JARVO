@@ -989,6 +989,24 @@ def test_odmowa_platnosci_blokuje_stary_przycisk_po_restarcie(swiat):
     assert len(swiat.sil.db.przebiegi_watku(wid)) == 2
 
 
+def test_po_odmowie_starsza_prosba_z_innej_rozmowy_nie_uruchamia_zakupu(swiat):
+    def prosba(kwota):
+        out = swiat.nowy(f"@teste2ea [[zgoda-platnosc: {kwota} | sklep.test]]")
+        swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+        adres = f"{P}/rozmowy/{out['watek']['id']}"
+        poz = next(x["id"] for x in swiat.k.get(adres + "/os").json()["pozycje"] if x["rodzaj"] == "agent")
+        return adres, {"pozycja": poz, "kwota": kwota, "odbiorca": "sklep.test"}
+
+    stara, a = prosba("5 PLN")
+    nowa, b = prosba("6 PLN")
+    assert swiat.k.post(nowa + "/odmowa-platnosci", json=b).status_code == 200
+    swiat.restart()
+    r = swiat.k.post(stara + "/zgoda-platnosci", json=a)
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "stara_prosba"
+    assert T.trasy.zgoda_karty().blokada_sejfu(swiat.home, "sklep.test")
+    assert len(swiat.sil.db.przebiegi_watku(stara.rsplit("/", 1)[1])) == 1
+
+
 def test_panel_odrzuca_stara_prosbe_przed_zapisem(swiat, monkeypatch):
     out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
     wid = out["watek"]["id"]

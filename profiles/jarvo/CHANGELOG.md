@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po odmowie płatności starsza prośba z innej rozmowy nie odblokuje zakupu w tym sklepie.
+
 - Komputer nie zatwierdza płatności, gdy przy tej samej kwocie na przycisku widnieją sprzeczne oznaczenia waluty.
 
 - Komputer wstrzymuje płatność, jeśli historia prób zawiera powtórzone pole lub nierozpoznany stan.

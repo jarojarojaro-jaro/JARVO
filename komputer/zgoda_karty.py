@@ -153,13 +153,15 @@ def _poprawna_zgoda(z: dict) -> bool:
             and ODBIORCA.fullmatch(z["odbiorca"]) and len(z["kwota"]) <= 120 and re.search(r"\d", z["kwota"])
             and isinstance(z.get("uzyta_przez"), str) and isinstance(z.get("zlecenie", False), bool)):
         return False
+    if "uzyta_at" not in z:
+        return False
     if "odmowa_at" in z:
         return (_czas(z["odmowa_at"]) and z["odmowa_at"] >= start and koniec == start and uzyta is None
                 and not z["uzyta_przez"] and z.get("zlecenie") is False)
     if koniec == start:
         return False
     if uzyta is None:
-        return "uzyta_at" in z and not z["uzyta_przez"]
+        return not z["uzyta_przez"]
     return (_czas(uzyta) and round(start, 3) <= uzyta <= koniec
             and koniec <= uzyta + DOKONCZENIE_PLATNOSCI_S + 0.001)
 
@@ -231,6 +233,7 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
         zgody = _zgody_platnosci(dane)
         teraz = time.time() if teraz is None else teraz
         nowsza_decyzja = False
+        ostatnia_odmowa = None
         for z in reversed(zgody):
             if z["zrodlo"] == zrodlo:
                 if nowsza_decyzja:
@@ -245,10 +248,15 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
                 z.update(odmowa_at=max(z["utworzona"], teraz), wazna_do=z["utworzona"], zlecenie=False)
                 _zapisz_platnosci(dane, zgody)
                 return z
-            if z["odbiorca"] == odbiorca:
+            if z["odbiorca"] == odbiorca or odbiorca.endswith("." + z["odbiorca"]):
                 nowsza_decyzja = True
+                if "odmowa_at" in z:
+                    ostatnia_odmowa = max(ostatnia_odmowa or 0, z["odmowa_at"])
         if prosba_at is not None and not (_czas(prosba_at) and 0 <= teraz - prosba_at < WAZNOSC_PLATNOSCI_S):
             raise NieaktualnaProsba("Prośba o zgodę nie jest już aktualna")
+        # Inna wiadomość, której właściciel jeszcze nie kliknął, nie ma wpisu w rejestrze.
+        if not odmowa and prosba_at is not None and ostatnia_odmowa is not None and prosba_at <= ostatnia_odmowa:
+            raise NieaktualnaProsba("Prośba pochodzi sprzed odmowy płatności")
         zgoda = {"id": "zp_" + secrets.token_hex(8), "kwota": kwota, "odbiorca": odbiorca,
                  "zrodlo": zrodlo, "utworzona": teraz, "zlecenie": True,
                  "wazna_do": round(teraz + WAZNOSC_PLATNOSCI_S, 3), "uzyta_at": None, "uzyta_przez": ""}
@@ -266,9 +274,21 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
 def zgody_do_przekazania(dane: str | Path) -> list[dict]:
     """Tylko kliknięcia panelu ze wskazanym odbiorcą zadania, nigdy historyczne zgody bez adresata."""
     teraz = time.time()
-    ostatnie = {z["odbiorca"]: z for z in _zgody_platnosci(dane)}
-    return [z for z in ostatnie.values() if z.get("zlecenie") and z.get("adresat")
-            and z["uzyta_at"] is None and z["utworzona"] <= teraz < z["wazna_do"]]
+    nowsze = set()
+    do_przekazania = []
+    for z in reversed(_zgody_platnosci(dane)):
+        sklep = z["odbiorca"]
+        if sklep in nowsze:
+            continue
+        nowsze.add(sklep)
+        if not (z.get("zlecenie") and z.get("adresat") and z["uzyta_at"] is None
+                and z["utworzona"] <= teraz < z["wazna_do"]):
+            continue
+        # Nowsza decyzja sklepu obejmuje także jego poddomeny, również po restarcie.
+        if not any(sklep[i + 1:] in nowsze for i, znak in enumerate(sklep) if znak == "."):
+            do_przekazania.append(z)
+    do_przekazania.reverse()
+    return do_przekazania
 
 
 def zgoda_ze_zrodla(dane: str | Path, zrodlo: str) -> dict | None:
