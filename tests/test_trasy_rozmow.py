@@ -275,8 +275,15 @@ def test_dopisz_z_kolejki_powtorka_z_kluczem(swiat):
     swiat.do_stanu(a, "pracuje")
     q = swiat.wyslij(wid, "@teste2ea druga").json()["przebiegi"][0]["id"]
     T.czekaj(lambda: swiat.p(q)["powod"] == "zajety_agent")
-    r1 = swiat.k.post(f"{P}/przebiegi/{q}/dopisz", json={"tekst": "x", "klucz": "kq1"})
-    r2 = swiat.k.post(f"{P}/przebiegi/{q}/dopisz", json={"tekst": "x", "klucz": "kq1"})     # po zerwaniu
+    url = f"{P}/przebiegi/{q}/dopisz"
+    dodatkowy = {"tekst": "zmieniam polecenie", "klucz": "kq1"}
+    assert swiat.k.post(url, json=dodatkowy).status_code == 409
+    assert swiat.p(q)["stan"] == "kolejka"
+    assert not any(z["sciezka"].endswith("/steer") for z in swiat.brama.dziennik)
+    r1 = swiat.k.post(url, json={"tekst": "", "klucz": "kq1"})
+    konflikt = swiat.k.post(url, json=dodatkowy)
+    assert konflikt.status_code == 409 and konflikt.json()["blad"]["kod"] == "klucz_zajety"
+    r2 = swiat.k.post(url, json={"klucz": "kq1"})     # po zerwaniu
     assert r1.status_code == 200 and r2.status_code == 200, (r1.text, r2.text)
     assert r1.json()["przebieg"]["id"] == r2.json()["przebieg"]["id"] == q
     assert len([z for z in swiat.brama.dziennik if z["sciezka"].endswith("/steer")]) == 1

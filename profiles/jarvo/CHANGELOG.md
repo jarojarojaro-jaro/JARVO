@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Przy przekazywaniu wiadomości z kolejki panel zgłasza konflikt, jeśli żądanie zawiera dodatkowy tekst, którego agent nie dostałby.
+
 - Różne dopiski wysłane równocześnie z tym samym identyfikatorem nie dostają potwierdzenia cudzej treści.
 
 - Przy ponowieniu wysyłki panel zgłasza konflikt, jeśli ten sam identyfikator dotyczy innej treści, plików, adresatów, trybu lub wyboru modelu przy zakładaniu rozmowy.

@@ -1580,9 +1580,12 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
 
         async def _dopisz_albo_kolejka(sil) -> dict:
             p = _biezacy(sil)                             # na nowo: mogliśmy czekać na żądanie z tym samym kluczem
-            if body.klucz and (p.get("payload") or {}).get("klucz_dopisz") == body.klucz:
-                return p                                  # powtórka „Dopisz” wiadomości z kolejki: ten sam przebieg
-            if p["stan"] == "kolejka":                    # wiadomość w kolejce: dopisz ją do trwającej pracy
+            powtorka = body.klucz and (p.get("payload") or {}).get("klucz_dopisz") == body.klucz
+            if powtorka or p["stan"] == "kolejka":
+                if body.tekst:
+                    raise BladTrasy(409, "klucz_zajety" if powtorka else "nieaktywny",
+                                    "Wiadomość z kolejki można przekazać tylko bez dodatkowej treści.",
+                                    "A queued message can only be forwarded without additional text.")
                 return await sil.rejestr.dopisz_kolejke(pid, klucz=body.klucz)
             return await _dopisz(sil, p)
 
