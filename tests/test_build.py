@@ -421,11 +421,13 @@ HERMES_SRC = os.environ.get("JARVO_TEST_HERMES_SRC")
 
 
 @pytest.mark.skipif(not HERMES_SRC, reason="ustaw JARVO_TEST_HERMES_SRC, aby zbudować crona przez API Hermesa")
-def test_full_orchestrator_build_with_cron(tmp_path, monkeypatch):
+@pytest.mark.parametrize("telegram,cel", [(False, "local"), (True, "telegram:111111111")])
+def test_full_orchestrator_build_with_cron(tmp_path, monkeypatch, telegram, cel):
     env_file = tmp_path / "jarvo.env"
-    env_file.write_text("TELEGRAM_OWNER_ID=111111111\n", encoding="utf-8")
+    opcja = "JARVO_TELEGRAM=1\n" if telegram else ""
+    env_file.write_text(opcja + "TELEGRAM_OWNER_ID=111111111\n", encoding="utf-8")
     for key in list(os.environ):
-        if key.startswith("TELEGRAM_"):
+        if key == "JARVO_TELEGRAM" or key.startswith("TELEGRAM_"):
             monkeypatch.delenv(key)
     rc = build.main(["--hermes-src", HERMES_SRC, "--out", str(tmp_path / "out"), "--agent", "jarvo",
                      "--env-file", str(env_file)])
@@ -434,7 +436,7 @@ def test_full_orchestrator_build_with_cron(tmp_path, monkeypatch):
     jobs = jobs["jobs"] if isinstance(jobs, dict) else jobs
     ids = {j["id"] for j in jobs}
     assert ids == {"jarvo-patrol", "jarvo-daily-brief", "jarvo-weekly-review", "jarvo-knowledge-freshness", "jarvo-new-versions"}
-    assert all(j.get("deliver") == "telegram:111111111" for j in jobs)
+    assert all(j.get("deliver") == cel for j in jobs)
     # wiadomość każdej rutyny trafia też do historii rozmowy właściciela („1 ok, 2 nie” bez cytatu; jobs.yaml, 18.11)
     assert all(j.get("attach_to_session") is True for j in jobs)
     manifest = json.loads((tmp_path / "out/BUILD.json").read_text(encoding="utf-8"))
