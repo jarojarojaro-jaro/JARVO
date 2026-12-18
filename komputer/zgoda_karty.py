@@ -341,14 +341,14 @@ def zgoda_platnosci(dane: str | Path, strona: str | None = None, *, teraz: float
 
 
 def blokada_sejfu(dane: str | Path, adres: str) -> bool:
-    """Po odmowie w sklepie potrzebna jest nowa zgoda. Błąd odczytu nie może odblokować wpisania danych."""
+    """Sejf nie może przywrócić uprawnienia po odmowie, użyciu lub wygaśnięciu decyzji dla sklepu."""
     try:
         zgody = _zgody_platnosci(dane)
     except (OSError, ValueError):
         return True
     for z in reversed(zgody):
         if obejmuje(z["odbiorca"], adres):
-            return "odmowa_at" in z
+            return z["uzyta_at"] is not None or not z["utworzona"] <= time.time() < z["wazna_do"]
     return False
 
 

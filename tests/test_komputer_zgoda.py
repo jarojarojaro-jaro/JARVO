@@ -120,6 +120,23 @@ def test_odmowa_nie_przywraca_starszej_zgody(tmp_path):
     assert not zgoda_karty.blokada_sejfu(tmp_path, "sklep.test")
 
 
+def test_sejf_nie_przywraca_wygaslej_ani_zuzytej_zgody(tmp_path, monkeypatch):
+    adres = "https://pay.sklep.test/kasa"
+    teraz = 1000
+    monkeypatch.setattr(zgoda_karty.time, "time", lambda: teraz)
+    zapisz = zgoda_karty.zapisz_zgode_platnosci
+    pierwsza = zapisz(tmp_path, "5 PLN", "sklep.test", zrodlo="w:1")
+    teraz = pierwsza["wazna_do"] - 1
+    assert not zgoda_karty.blokada_sejfu(tmp_path, adres)
+    teraz += 1
+    assert zgoda_karty.blokada_sejfu(tmp_path, adres)
+    druga = zapisz(tmp_path, "5 PLN", "sklep.test", zrodlo="w:2")
+    assert not zgoda_karty.blokada_sejfu(tmp_path, adres)
+    assert zgoda_karty.zuzyj_zgode_platnosci(tmp_path, druga["id"], strona=adres)
+    assert zgoda_karty.blokada_sejfu(tmp_path, adres)
+    assert not zgoda_karty.blokada_sejfu(tmp_path, "inny.test")
+
+
 def test_nowsza_decyzja_po_odczycie_i_przed_kliknieciem(tmp_path):
     def zapisz(nr, sklep="sklep.test", odmowa=False):
         return zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", sklep, zrodlo=f"w:{nr}", adresat="jarvo",

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po wykorzystaniu lub wygaśnięciu zgody na zakup Komputer nie pozwala ponownie zapłacić w tym sklepie na podstawie samego wpisu z sejfu.
+
 - Przy aktualizacji notatki Jarvo rozróżnia warianty oznaczone pojedynczą literą, np. magazyn A i magazyn B.
 
 - Pod odpowiedzią zobaczysz, dlaczego panel wybrał model lokalny albo że brama nie podała powodu zmiany.

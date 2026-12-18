@@ -513,7 +513,7 @@ class SesjaNatywna(wejscie.Sesja):
         if s.karta_floty(nazwa):
             if self.wejscie.kanban is not None and zgoda_karty.blokada_sejfu(self.wejscie.kanban, adres):
                 return zasady.Werdykt(zasady.ODMOWA, "platnosc_wstrzymana",
-                                      "Odmowa właściciela lub nieczytelny zapis decyzji. Nie wpisano danych.", cel)
+                                      "Decyzja nie pozwala na kolejną płatność albo nie można jej odczytać. Nie wpisano danych.", cel)
             return zasady.Werdykt(zasady.TAK, cel=f"karta z sejfu „{nazwa}” na polecenie właściciela")
         if self.wejscie.zgoda_platnosci(adres) is None:
             inna = self.wejscie.zgoda_platnosci()
