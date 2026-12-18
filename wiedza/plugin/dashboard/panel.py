@@ -268,7 +268,7 @@ class Panel:
         agent = str(profil or "").strip() or self.lib.PROFIL_TOZSAMOSCI
         meta = None
         if agent != self.lib.PROFIL_TOZSAMOSCI:
-            flota = self.lib._agenci_meta(self.sk)
+            flota = self.lib.meta_agentow(self.sk.stan)
             if agent not in flota or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", agent):
                 raise ValueError(f"`{agent[:64]}` nie jest agentem floty")
             meta = flota[agent]
