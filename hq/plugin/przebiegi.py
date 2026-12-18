@@ -1660,8 +1660,11 @@ class Rejestr:
             if not p.get("cialo_sha"):
                 if (p.get("rola") or "rozmowa") == "rozmowa":
                     model = wybor_czlonka(self.db, p["watek_id"], p["agent"])
-                    if (p.get("payload") or {}).get("model") != model:
-                        p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model})
+                    if (p.get("payload") or {}).get("model") != model or (p.get("payload") or {}).get("zmiana_modelu"):
+                        pay = dict(p.get("payload") or {})
+                        pay.pop("zmiana_modelu", None)
+                        pay["model"] = model
+                        p = self.db.zmien_przebieg(pid, payload=pay)
                 # 8.12: gdy tura trafia na dostawcę bez logowania/klucza/serwera, a podpięty serwer lokalny działa
                 # i użytkownik nie wybrał innego dostawcy wprost, kierujemy turę na model lokalny.
                 if self.sprawdz_dostawce is not None:
@@ -1677,7 +1680,8 @@ class Rejestr:
                                 zast = await self._w_tle(self.model_lokalny)
                             if isinstance(zast, Mapping) and zast.get("provider") and zast.get("model"):
                                 model = {**(model or {}), "provider": str(zast["provider"]), "model": str(zast["model"])}
-                                p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model})
+                                p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model,
+                                                                         "zmiana_modelu": "dostawca_niedostepny"})
                             else:
                                 self._koniec(p, "blad", blad=(
                                     blad_serwera_lokalnego("", dost, **self._lokalny_kontekst(p)) if czy_lokalny(dost)
@@ -1691,7 +1695,8 @@ class Rejestr:
                     zast = await self._w_tle(self.model_lokalny, wybrany_m)
                     if isinstance(zast, Mapping) and zast.get("model") and str(zast["model"]) != wybrany_m:
                         model = {**(model or {}), "provider": "local-ai", "model": str(zast["model"])}
-                        p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model})
+                        p = self.db.zmien_przebieg(pid, payload={**(p.get("payload") or {}), "model": model,
+                                                                 "zmiana_modelu": "lokalny_niedostepny"})
                         if (p.get("rola") or "rozmowa") == "rozmowa":
                             self.db.ustaw_model_czlonka(p["watek_id"], p["agent"], model)
                 # Decyzja trybu (lekki / pełny): tylko rozmowa z koordynatorem Jarvo (nie karty, specjaliści, nadzór)
@@ -2915,6 +2920,10 @@ class Rejestr:
         uzycie = st.get("usage")
         wykonawca = _wykonawca(st.get("runtime")) if stan == "gotowe" else None
         if wykonawca:
+            # Decyzja panelu dotyczy tylko modelu, do którego wysłał turę. Brama mogła wybrać jeszcze inny.
+            pay = p.get("payload") or {}
+            if pay.get("zmiana_modelu") and _wykonawca(pay.get("model")) == wykonawca:
+                wykonawca["powod"] = pay["zmiana_modelu"]
             uzycie = {**(uzycie if isinstance(uzycie, Mapping) else {}), "wykonawca": wykonawca}
         self._koniec(p, stan, blad=blad, pending=st.get("pending_steer") or "", uzycie=uzycie)
         if p.get("stop_lokalny") or p["stan"] == "zatrzymywanie":

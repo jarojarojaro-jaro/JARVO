@@ -1241,6 +1241,32 @@ def test_blad_startu_hermesa_bez_skutkow_ponawia_ture_raz(swiat, monkeypatch):
     assert ponowione == [p1["id"]]
 
 
+@pytest.mark.parametrize("druga_zmiana", [False, True])
+def test_powod_przelaczenia_tylko_dla_potwierdzonego_modelu(swiat, monkeypatch, druga_zmiana):
+    rej = swiat.sil.rejestr
+    monkeypatch.setattr(rej, "dostawca_profilu", lambda _a: "openai-codex")
+    monkeypatch.setattr(rej, "sprawdz_dostawce", lambda _a, d: {"dziala": d == "local-ai"})
+    lokalny = {"provider": "local-ai", "model": "qwen3-4b"}
+    monkeypatch.setattr(rej, "model_lokalny", lambda _chciany="": lokalny)
+    zakoncz = swiat.brama._koniec
+
+    def wynik(p, status, **pola):
+        runtime = {"provider": "custom:numes", "model": "deepseek/flash:free"} if druga_zmiana else lokalny
+        zakoncz(p, status, **pola, runtime={**runtime, "requested": lokalny})
+
+    monkeypatch.setattr(swiat.brama, "_koniec", wynik)
+    out = swiat.nowy("@teste2ea oblicz")
+    pid = out["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "gotowe")
+    swiat.restart()
+    os_ = swiat.k.get(f"{P}/rozmowy/{out['watek']['id']}/os").json()["pozycje"]
+    kto = next(x["wykonawca"] for x in os_ if x["rodzaj"] == "agent" and x["przebieg_id"] == pid)
+    if druga_zmiana:
+        assert kto["dostawca"] == "Numes" and "powod" not in kto
+    else:
+        assert kto["model"] == "qwen3-4b" and kto["powod"] == "dostawca_niedostepny"
+
+
 def test_wysylka_kieruje_na_podlaczony_model_lokalny_gdy_glowny_nie_zalogowany(swiat, monkeypatch):
     """Zadanie A2: gdy główny dostawca profilu (`openai-codex`) nie jest zalogowany, a podpięty lokalny model działa
     i użytkownik nie wybrał innego dostawcy wprost, `_wyslij` kieruje turę na `local-ai` zamiast zrywać ją błędem."""

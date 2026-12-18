@@ -217,7 +217,10 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
     ${tak && (platnosc ? html`<${ZgodaPlatnosci} prosba=${platnosc} pozycja=${x.id} tak=${tak} ctx=${ctx}/>` : html`<${TakNie} tak=${tak} ctx=${ctx}/>`)}
     ${ostatniaPrzebiegu && x.wykonawca && html`<p class="j-msg-meta j-wykonawca">
       ${L("Odpowiedź", "Answered by")}: ${x.wykonawca.dostawca} · ${x.wykonawca.model}
-      ${x.wykonawca.wybrano && html`<span>${L("Wybrano", "Selected")}: ${x.wykonawca.wybrano}</span>`}
+      ${x.wykonawca.wybrano && html`<span>${L("Wybrano", "Selected")}: ${x.wykonawca.wybrano}</span>
+        <span>${L("Brama nie podała powodu zmiany.", "The gateway did not report a reason for the change.")}</span>`}
+      ${x.wykonawca.powod === "dostawca_niedostepny" && html`<span>${L("Główny dostawca profilu był niedostępny.", "The profile’s main provider was unavailable.")}</span>`}
+      ${x.wykonawca.powod === "lokalny_niedostepny" && html`<span>${L("Serwer lokalny nie miał wybranego modelu.", "The local server did not have the selected model.")}</span>`}
     </p>`}
     ${ostatniaPrzebiegu && x.przebieg_id && html`<${ZgodaPoKoncu} pid=${x.przebieg_id} ctx=${ctx}/>`}
     ${ostatniaPrzebiegu && x.przebieg_id && ctx.rozmowca && html`<${LustroNie} pid=${x.przebieg_id}/>`}
