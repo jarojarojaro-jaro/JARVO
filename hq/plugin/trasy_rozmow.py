@@ -121,7 +121,8 @@ def odzyskaj_zgody(sil) -> None:
     """Po awarii pomiędzy zapisem zgody i transakcją wiadomości odzyskaj tylko brakującą wiadomość."""
     db = sil.db
     try:
-        zgody = zgoda_karty().zgody_do_przekazania(sil.home)
+        zk = zgoda_karty()
+        zgody = zk.zgody_do_przekazania(sil.home)
     except (OSError, ValueError) as exc:
         sil.log(f"jarvo-hq: nie można odczytać zgód płatności: {type(exc).__name__}")
         return
@@ -140,11 +141,14 @@ def odzyskaj_zgody(sil) -> None:
             if not r or r.get("usuniety_at"):
                 continue
             agent = r["cel"] if r["zaplecze"] == "hermes" else r["klucz"]
-        if agent != z["adresat"] or z["wazna_do"] <= time.time():
+        if agent != z["adresat"]:
             continue
         tekst = _tekst_zgody(z)
         nowe = []
         with db.zapis_wysylki():
+            # Decyzja mogła zostać cofnięta lub użyta od czasu odczytu listy przy starcie.
+            if zk.zgoda_platnosci(sil.home, z["odbiorca"]) != z:
+                continue
             pozniejsze = not db.ten_sam_koniec_watku(wid, koniec)
             wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=tekst, tresc=tekst, adresaci=[agent],
                                   klucz=z["id"], at=z["utworzona"])

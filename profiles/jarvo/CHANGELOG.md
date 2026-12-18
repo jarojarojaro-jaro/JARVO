@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Przy starcie panel ponownie sprawdza, czy zgoda na zakup jest nadal ważna i niewykorzystana, zanim odtworzy zlecenie.
+
 - Komputer wymaga na przycisku dokładnie zatwierdzonej kwoty, również gdy cena spadła.
 
 - Instalator ponawia pobieranie plików Hermesa, gdy Git przerwie transfer z powodu zbyt niskiej prędkości.

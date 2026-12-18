@@ -1226,6 +1226,32 @@ def test_powtorzenie_po_awarii_i_nowszej_odmowie_nie_zleca_zakupu(swiat, monkeyp
     assert not swiat.brama.runs("jarvo")
 
 
+@pytest.mark.parametrize("decyzja", ["odmowa", "uzycie"])
+def test_odzyskanie_nie_zleca_zakupu_po_zmianie_decyzji_w_trakcie_startu(swiat, monkeypatch, decyzja):
+    wid = swiat.k.post(f"{P}/rozmowy", json={}).json()["watek"]["id"]
+    zk = T.trasy.zgoda_karty()
+    zrodlo = f"{wid}:m1"
+    slad = T.trasy._slad_klikniecia(zrodlo, "jarvo", "5 PLN", "sklep.test")
+    swiat.sil.db.zapamietaj_koniec_watku(wid, slad)
+    z = zk.zapisz_zgode_platnosci(swiat.home, "5 PLN", "sklep.test", zrodlo=zrodlo, adresat="jarvo")
+    pobierz = zk.zgody_do_przekazania
+
+    def odczyt(dom):
+        lista = pobierz(dom)
+        assert lista == [z]
+        if decyzja == "odmowa":
+            zk.zapisz_zgode_platnosci(dom, "5 PLN", "sklep.test", zrodlo=zrodlo, odmowa=True)
+        else:
+            assert zk.zuzyj_zgode_platnosci(dom, z["id"])
+        return lista
+
+    monkeypatch.setattr(zk, "zgody_do_przekazania", odczyt)
+    swiat.restart()
+    assert not pobierz(swiat.home)
+    assert not swiat.sil.db.wpis_po_kluczu(wid, z["id"])
+    assert not swiat.sil.db.przebiegi_watku(wid)
+
+
 def test_sam_rejestr_zgod_bez_klikniecia_w_bazie_nie_wznawia_pracy(swiat):
     wid = swiat.k.post(f"{P}/rozmowy", json={}).json()["watek"]["id"]
     T.trasy.zgoda_karty().zapisz_zgode_platnosci(swiat.home, "5 PLN", "sklep.test",
