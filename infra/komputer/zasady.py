@@ -388,7 +388,9 @@ def pole_platnosci(el: Optional[dict]) -> Optional[str]:
 def _skrot(klawisze: list) -> tuple:
     norm = []
     for k in klawisze:
-        k = str(k).strip().lower()
+        k = str(k)
+        if k not in (" ", "\n", "\r"):
+            k = k.strip().lower()
         norm.append(MODYFIKATORY.get(k, k))
     mod = sorted(k for k in norm if k in {"ctrl", "shift", "alt", "super"})
     reszta = [k for k in norm if k not in {"ctrl", "shift", "alt", "super"}]

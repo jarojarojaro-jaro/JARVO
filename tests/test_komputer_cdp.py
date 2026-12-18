@@ -1472,6 +1472,13 @@ def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(p
         assert el["CVC"]["value"] == "123"
         wpisy = json.dumps(list(wejscie.dziennik.ostatnie), ensure_ascii=False)
         assert "4242" not in wpisy and "karta z sejfu „testowa”" in wpisy
+        for klawisz in ("Return", "space", " "):
+            js(st, nr, "Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Zapłać')).focus()")
+            w = k.narzedzie("press_key", {"pid": st.pid, "window_id": nr, "key": klawisz,
+                                          "delivery_mode": "foreground"})
+            assert w["structuredContent"]["rule"] == "platnosc_klik", w
+            assert js(st, nr, "document.getElementById('wynik').textContent") == ""
+        assert zgoda_karty.zgoda_ze_zrodla(wejscie.kanban, zgoda["zrodlo"])["uzyta_at"] is None
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
         assert not w["isError"] and "Zapisano próbę płatności" in json.dumps(w, ensure_ascii=False), w
         assert js(st, nr, "document.getElementById('wynik').textContent") == "Płatność wysłana"

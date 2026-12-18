@@ -317,6 +317,27 @@ def _sesja(wej, karta=None):
     return s, a
 
 
+@pytest.mark.parametrize("narzedzie,argumenty", [
+    ("press_key", {"key": "Return"}), ("press_key", {"key": "\r"}),
+    ("hotkey", {"keys": ["ctrl", "Enter"]}), ("type_text", {"text": "adres\n"}),
+])
+def test_zgoda_nie_wysyla_formularza_skrotem(tmp_path, narzedzie, argumenty):
+    wej = wejscie_natywne.WejscieNatywne(tmp_path, "test")
+    s, klient = _sesja(wej)
+    with klient, s.gniazdo:
+        pole = el("textbox", "E-mail", w_formularzu=True, formularz=[el("button", "Zapłać 5 PLN")])
+        s.ctx = Ctx(fokus=pole, zgody={"platnosc"})
+        w = s._ocen_zasad(narzedzie, {**PISZ, **argumenty})
+        assert w.kod == "platnosc_klik" and not w.wolno
+        assert s._ocen_zasad("type_text", {**PISZ, "text": "kontakt@example.org"}).wolno
+        s.ctx = Ctx(fokus=el("button", "Zapłać 5 PLN"), zgody={"platnosc"})
+        assert s._ocen_zasad("type_text", {**PISZ, "text": " "}).kod == "platnosc_klik"
+        s.ctx = Ctx(cel=el("StaticText", "5 PLN", przodkowie=[el("button", "Zapłać")]), zgody={"platnosc"})
+        assert s._ocen_zasad("type_text", {**KLIK, "text": " "}).kod == "platnosc_klik"
+        s.ctx = Ctx(cel=el("textbox", "Kod BLIK"), zgody={"platnosc"})
+        assert s._ocen_zasad("type_text", {**KLIK, "text": "123456"}).wolno
+
+
 def test_proba_liczona_na_karte_dopiero_po_ostatecznym_werdykcie(tmp_path):
     """Próba liczy się po wszystkich zasadach (odmowa `element_zmieniony` jej nie zjada) i na kartę: druga sesja
     tej samej karty (16.11: sesje 9 i 11) nie dostaje drugiego kliknięcia; inna karta i sesja bez karty tak."""

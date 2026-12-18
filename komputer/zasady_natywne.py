@@ -140,6 +140,11 @@ def _skrot(args: dict, nazwa: str) -> tuple:
     return zasady._skrot([k for k in klawisze if k])
 
 
+def odmowa_skrotu_platnosci() -> zasady.Werdykt:
+    return zasady.Werdykt(zasady.ODMOWA, "platnosc_klik",
+                          "Płatność wymaga pojedynczego kliknięcia w przycisk z ceną. Nie wysłano formularza.")
+
+
 def _okno_js(el: Optional[dict]) -> Optional[zasady.Werdykt]:
     d = (el or {}).get("dialog")
     if not d or not d.get("akceptuje"):
@@ -212,6 +217,11 @@ def ocen(nazwa: str, args: Optional[dict], ctx) -> Optional[zasady.Werdykt]:
         el = ctx.cel(nazwa, args) if celowane else ctx.fokus(args)
         if el and not el.get("nieznany"):
             tekst = str(args.get("text") or "")
+            if zasady._rola(el) in zasady.ROLE_DZIALANIA and zasady.przycisk_wrazliwy(el):
+                return odmowa_skrotu_platnosci()
+            if celowane and any(zasady._rola(p) in zasady.ROLE_DZIALANIA and zasady.przycisk_wrazliwy(p)
+                                for p in (el.get("przodkowie") or [])[:4]):
+                return odmowa_skrotu_platnosci()
             if el.get("dialog") and ("\n" in tekst or "\r" in tekst):
                 zly = _okno_js({**el, "dialog": {**el["dialog"], "akceptuje": True}})
                 if zly:

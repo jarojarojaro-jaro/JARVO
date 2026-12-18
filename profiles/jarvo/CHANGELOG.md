@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Komputer wymaga pojedynczego kliknięcia przy płatności, żeby sprawdzić cenę i zapisać próbę także po zgodzie w panelu.
+
 - Na Linuksie i macOS Komputer wstrzymuje kliknięcie płatności, jeśli system nie potwierdzi utrwalenia historii prób w katalogu.
 
 - Komputer porównuje kwoty z odstępami między grupami tysięcy i odrzuca błędne grupowanie cyfr.

@@ -478,7 +478,14 @@ class SesjaNatywna(wejscie.Sesja):
             except Exception as e:  # noqa: BLE001 - błąd zasady to odmowa, nigdy przepuszczenie
                 log(f"sesja {self.nr}: błąd zasady natywnej dla {nazwa}: {e!r}")
                 return zasady.Werdykt(zasady.ODMOWA, "blad_zasady", "wewnętrzny błąd zasad; działanie wstrzymane")
-            return w if w is not None else super()._ocen_zasad(nazwa, args)
+            if w is not None:
+                return w
+            w = super()._ocen_zasad(nazwa, args)
+            # Tylko klik przechodzi przez kontrolę ceny i trwałą rezerwację próby.
+            if w.wolno and w.dane.get("zgoda") == "platnosc" and nazwa not in ("click", "double_click", "set_value"):
+                if nazwa != "type_text" or any(c in str(args.get("text") or "") for c in "\r\n"):
+                    return zasady_natywne.odmowa_skrotu_platnosci()
+            return w
         finally:
             zasady.przywroc_maske_hasel(token)
 

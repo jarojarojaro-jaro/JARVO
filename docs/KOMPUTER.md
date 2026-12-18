@@ -335,6 +335,7 @@ Pulpit i telefon nie przenoszą zgody ze sklepu na niezweryfikowane zamówienie.
 Formularz w ramce na stronie sklepu może obsługiwać pośrednik. Na samodzielnej stronie wspólnej kasy,
 np. `checkout.stripe.com`, sam adres nie potwierdza sprzedawcy. Komputer nie przenosi tam zgody sklepu.
 Przy płatności ze zgodą panelu Komputer sprawdza adres HTTPS, dokładną kwotę i walutę na przycisku.
+Płatność zatwierdza pojedynczym kliknięciem przycisku z ceną. Enter i spacja nie służą do zatwierdzania zakupu.
 Nie klika, gdy ceny nie da się odczytać lub różni się choćby o grosz w dowolną stronę.
 Porównuje też rozpoznany okres płatności miesięcznej lub rocznej. Warunków odnowienia widocznych wyłącznie
 poza przyciskiem ta kontrola nie potwierdza.
