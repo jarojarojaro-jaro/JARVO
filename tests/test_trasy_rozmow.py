@@ -882,6 +882,21 @@ def test_zgoda_na_platnosc_tylko_dla_prosby_agenta_z_tej_rozmowy(swiat):
     assert len(json.loads((dom / "jarvo" / "state" / "zgody-platnosci.json").read_text(encoding="utf-8"))["zgody"]) == 1
 
 
+def test_panel_odrzuca_stara_prosbe_przed_zapisem(swiat, monkeypatch):
+    out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
+    wid = out["watek"]["id"]
+    swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+    os_ = swiat.k.get(f"{P}/rozmowy/{wid}/os").json()["pozycje"]
+    poz = next(x["id"] for x in os_ if x["rodzaj"] == "agent")
+    zk = T.trasy.zgoda_karty()
+    monkeypatch.setattr(zk, "WAZNOSC_PLATNOSCI_S", 0)
+    r = swiat.k.post(f"{P}/rozmowy/{wid}/zgoda-platnosci",
+                     json={"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"})
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "stara_prosba", r.text
+    assert not (swiat.home / zk.PLIK_PLATNOSCI).exists()
+    assert len(swiat.sil.db.przebiegi_watku(wid)) == 1
+
+
 def test_zgoda_po_przerwaniu_miedzy_wpisem_i_przebiegiem(swiat):
     out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
     wid = out["watek"]["id"]

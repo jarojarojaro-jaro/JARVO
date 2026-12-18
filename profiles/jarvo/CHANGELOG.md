@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Prośbę o płatność można zatwierdzić przez 30 minut, a niespójny zapis zgód blokuje płatność.
+
 - Wybór modelu pokazuje najpierw wybrany model z dostawcą i planem, a Mózg floty po zapisie wyświetla potwierdzenie i odsyła do użycia.
 
 - Po odświeżeniu rozmowy Operatora i Kernela także automatyczne dopiski zachowują kolejność odpowiedzi i kroków trwającej pracy.

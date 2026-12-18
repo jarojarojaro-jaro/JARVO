@@ -100,6 +100,47 @@ def test_rownolegle_zgody_i_jedno_uzycie(tmp_path):
     assert zapisz(2)["wazna_do"] == b["wazna_do"]
 
 
+@pytest.mark.parametrize("zmiana", [{"wazna_do": float("nan")}, {"wazna_do": 3000}, {"kwota": None},
+                                    {"uzyta_at": "tak"}, {"odbiorca": ""}, {"utworzona": True}, {}])
+def test_niespojny_rejestr_blokuje_cala_operacje(tmp_path, zmiana):
+    z = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 zł", "a.pl", zrodlo="w:m", teraz=1000)
+    plik = tmp_path / zgoda_karty.PLIK_PLATNOSCI
+    historia = [{**z, **zmiana}] if zmiana else [z, z]
+    zapis = json.dumps({"wersja": 1, "zgody": historia})
+    plik.write_text(zapis, encoding="utf-8")
+    assert zgoda_karty.zgoda_platnosci(tmp_path, "a.pl", teraz=1001) is None
+    with pytest.raises(ValueError):
+        zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 zł", "b.pl", zrodlo="w:n")
+    assert plik.read_text(encoding="utf-8") == zapis
+
+
+def test_przerwanie_zapisu_zgody(tmp_path, monkeypatch):
+    def brak_miejsca(*args):
+        raise OSError(28, "No space left on device")
+
+    z = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 zł", "a.pl", zrodlo="w:m")
+    with monkeypatch.context() as m:
+        m.setattr(zgoda_karty.os, "replace", brak_miejsca)
+        with pytest.raises(OSError):
+            zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 zł", "b.pl", zrodlo="w:n")
+    assert zgoda_karty.zgoda_ze_zrodla(tmp_path, "w:n") is None
+    assert zgoda_karty.zgoda_platnosci(tmp_path, "a.pl") == z
+
+
+def test_stara_prosba_nie_daje_nowej_zgody(tmp_path):
+    def klik(zrodlo, teraz):
+        return zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 zł", "a.pl", zrodlo=zrodlo,
+                                                   teraz=teraz, prosba_at=1000)
+
+    koniec = 1000 + zgoda_karty.WAZNOSC_PLATNOSCI_S
+    z = klik("w:m", koniec - 1)
+    assert klik("w:m", koniec + 3600) == z
+    with pytest.raises(zgoda_karty.NieaktualnaProsba):
+        klik("w:n", koniec)
+    assert zgoda_karty.zgoda_ze_zrodla(tmp_path, "w:n") is None
+    assert zgoda_karty.zgoda_platnosci(tmp_path, teraz=koniec - 2) is None
+
+
 def test_uszkodzona_historia_nie_daje_zgody_i_nie_znika(tmp_path):
     plik = tmp_path / zgoda_karty.PLIK_PLATNOSCI
     plik.parent.mkdir(parents=True)

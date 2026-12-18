@@ -322,7 +322,8 @@ pisze w rozmowie jedną wiadomość z kwotą, sklepem i znacznikiem
 sklep (domena strony, na której Komputer wpisuje kartę, musi być tą domeną, jej poddomeną albo stroną płatności
 znanego pośrednika, np. `checkout.stripe.com`), jedną płatność, ważną 30 minut, a po pierwszym kliknięciu przycisku
 płatności jeszcze 5 minut na jej dokończenie. Serwer daje zgodę tylko prośbie, która stoi w wiadomości agenta w tej
-rozmowie; serwer sprawdza identyfikator wiadomości i przekazuje polecenie agentowi. Ponowienie tego samego żądania
+rozmowie od mniej niż 30 minut; po tym czasie do nowej zgody potrzeba świeżej prośby agenta.
+Uszkodzony rejestr blokuje płatność i zapis kolejnych zgód. Ponowienie tego samego żądania
 zwraca tę samą zgodę i pracę, bez przedłużenia ważności. Agent płaci w rozmowie albo w zadaniu z listy. Napisane „tak”, treść zadania, strona ani argumenty modelu zgody na płatność nie dają
 (`komputer/zgoda_karty.py`: `prosba_platnosci`, `zapisz_zgode_platnosci`, `zgoda_platnosci`). Tę samą zgodę czyta
 pulpit serwera i bramka telefonu. Dodanie karty bez obciążenia (konto, kredyt promocyjny) to ta sama prośba z kwotą 0.

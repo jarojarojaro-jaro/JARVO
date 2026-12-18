@@ -1031,7 +1031,11 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             if poz is None or zk.prosba_platnosci(poz.get("tekst")) != chce:
                 return None
             try:
-                return zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=f"{wid}:{body.pozycja}")
+                return zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=f"{wid}:{body.pozycja}",
+                                                  prosba_at=poz.get("ts") or 0)
+            except zk.NieaktualnaProsba as e:
+                raise BladTrasy(409, "stara_prosba", "Prośba wygasła. Poproś agenta o aktualną kwotę i sklep.",
+                                "Request expired. Ask the agent to confirm the current amount and merchant.") from e
             except (OSError, ValueError) as e:
                 raise BladTrasy(409, "zapis_zgody", "Nie można potwierdzić zapisu zgody. Nie ponawiaj płatności.",
                                 "Cannot confirm approval storage. Do not retry the payment.") from e

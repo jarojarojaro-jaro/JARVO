@@ -121,14 +121,38 @@ def _blokada(dane: str | Path):
     return Zamek(plik)
 
 
+def _czas(t: object) -> bool:
+    return type(t) in (int, float) and 0 <= t < 1e12
+
+
+def _poprawna_zgoda(z: dict) -> bool:
+    if not isinstance(z, dict) or not all(isinstance(z.get(k), str) and z[k].strip()
+                                          for k in ("id", "zrodlo", "kwota", "odbiorca")):
+        return False
+    start, koniec, uzyta = z.get("utworzona"), z.get("wazna_do"), z.get("uzyta_at")
+    if not (_czas(start) and _czas(koniec) and start < koniec <= round(start + WAZNOSC_PLATNOSCI_S, 3)
+            and ODBIORCA.fullmatch(z["odbiorca"]) and len(z["kwota"]) <= 120 and re.search(r"\d", z["kwota"])
+            and isinstance(z.get("uzyta_przez"), str) and isinstance(z.get("zlecenie", False), bool)):
+        return False
+    if uzyta is None:
+        return "uzyta_at" in z and not z["uzyta_przez"]
+    return (_czas(uzyta) and round(start, 3) <= uzyta <= koniec
+            and koniec <= uzyta + DOKONCZENIE_PLATNOSCI_S + 0.001)
+
+
 def _zgody_platnosci(dane: str | Path) -> list[dict]:
     try:
         d = json.loads(_plik_platnosci(dane).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return []
-    if not isinstance(d, dict) or d.get("wersja") != 1 or not isinstance(d.get("zgody"), list) or not all(
-            isinstance(z, dict) and z.get("id") and z.get("zrodlo") for z in d["zgody"]):
+    if not isinstance(d, dict) or d.get("wersja") != 1 or not isinstance(d.get("zgody"), list):
         raise ValueError("Niepoprawny rejestr zgód płatności")
+    identyfikatory, zrodla = set(), set()
+    for z in d["zgody"]:
+        if not _poprawna_zgoda(z) or z["id"] in identyfikatory or z["zrodlo"] in zrodla:
+            raise ValueError("Niepoprawna lub powtórzona zgoda na płatność")
+        identyfikatory.add(z["id"])
+        zrodla.add(z["zrodlo"])
     return d["zgody"]
 
 
@@ -142,13 +166,23 @@ def _zapisz_platnosci(dane: str | Path, zgody: list[dict]) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, plik)
+        if os.name == "posix":
+            katalog = os.open(plik.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(katalog)
+            finally:
+                os.close(katalog)
     except OSError:
         Path(tmp).unlink(missing_ok=True)
         raise
 
 
+class NieaktualnaProsba(ValueError):
+    """Przekroczony czas na pierwsze zatwierdzenie prośby."""
+
+
 def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodlo: str,
-                           teraz: float | None = None) -> dict:
+                           teraz: float | None = None, prosba_at: float | None = None) -> dict:
     """Zgoda właściciela na jedną płatność (woła tylko trasa panelu po jego kliknięciu; `zrodlo`: rozmowa i wiadomość
     z prośbą). ValueError, gdy odbiorca nie jest domeną."""
     odbiorca = str(odbiorca or "").strip().lower().removeprefix("www.")
@@ -165,9 +199,13 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
                     raise ValueError("Zmieniła się kwota lub odbiorca prośby")
                 return z
         teraz = time.time() if teraz is None else teraz
+        if prosba_at is not None and not (_czas(prosba_at) and 0 <= teraz - prosba_at < WAZNOSC_PLATNOSCI_S):
+            raise NieaktualnaProsba("Prośba o zgodę nie jest już aktualna")
         zgoda = {"id": "zp_" + secrets.token_hex(8), "kwota": kwota, "odbiorca": odbiorca,
                  "zrodlo": zrodlo, "utworzona": teraz, "zlecenie": True,
                  "wazna_do": round(teraz + WAZNOSC_PLATNOSCI_S, 3), "uzyta_at": None, "uzyta_przez": ""}
+        if not _poprawna_zgoda(zgoda):
+            raise ValueError("Niepoprawne dane zgody na płatność")
         zgody.append(zgoda)
         _zapisz_platnosci(dane, zgody)
         return zgoda
@@ -200,7 +238,7 @@ def zgoda_platnosci(dane: str | Path, strona: str | None = None, *, teraz: float
         return None
     pasuje = None
     for z in reversed(zgody):
-        if not isinstance(z.get("wazna_do"), (int, float)) or z["wazna_do"] <= teraz:
+        if not z["utworzona"] <= teraz < z["wazna_do"]:
             continue
         if strona and not obejmuje(str(z.get("odbiorca") or ""), strona):
             continue
@@ -220,7 +258,7 @@ def zuzyj_zgode_platnosci(dane: str | Path, ident: str, *, kto: str = "", teraz:
         zgody = _zgody_platnosci(dane)
         teraz = time.time() if teraz is None else teraz
         for z in reversed(zgody):
-            if z["id"] == ident and z.get("uzyta_at") is None and z["wazna_do"] > teraz:
+            if z["id"] == ident and z["uzyta_at"] is None and z["utworzona"] <= teraz < z["wazna_do"]:
                 z["uzyta_at"], z["uzyta_przez"] = round(teraz, 3), str(kto or "")[:80]
                 z["wazna_do"] = round(min(z["wazna_do"], teraz + DOKONCZENIE_PLATNOSCI_S), 3)
                 _zapisz_platnosci(dane, zgody)
