@@ -118,8 +118,12 @@ START = r"""
     const pola = e.matches('[data-akcja]') && [...document.querySelectorAll('.j-eks input')];
     const wybor = pola && pola.map(x => x.checked);
     const s0 = stan();
-    const dodajAudio = e.matches('.thq-ed-track.is-audio .thq-ed-add');
-    const audioOtwarte = dodajAudio && e.ariaPressed === 'true';
+    const torAudio = e.matches('.thq-ed-track.is-audio :is(.thq-ed-add,.thq-ed-lane)') && e.closest('.thq-ed');
+    const widacAudio = () => {
+      const menu = torAudio.querySelector('.thq-ed-audio');
+      return !!menu && widac(menu);
+    };
+    const audioOtwarte = torAudio ? widacAudio() : null;
     const zaznaczony = e.matches('.thq-ed-item.is-sel');
     const os = e.matches('.thq-ed-track.is-audio,.thq-ed-track.is-text') && e.closest('.thq-ed.is-mobile');
     const odznaczanie = os ? !!os.querySelector('.thq-ed-item.is-sel') : null;
@@ -169,7 +173,7 @@ START = r"""
       return {ms:p.ms,od_dotkniecia:p.od_dotkniecia,nacisk:p.nacisk,zadania:p.zadania,klik:p.klik,skok:+p.skok.toFixed(5),
         wpisano:podpowiedz ? !!wpisano() : null, ten_sam_szkic:podpowiedz && oczekiwany===szkic,
         ponowny_wybor:zaznaczony && e.isConnected && e.matches('.thq-ed-item.is-sel'),
-        audio_przed:dodajAudio ? audioOtwarte : null, audio_po:dodajAudio ? e.ariaPressed === 'true' : null,
+        audio_przed:audioOtwarte, audio_po:torAudio ? widacAudio() : null,
         odznaczanie, inny_cel:!!p.innyCel, pozostalo:os && !!os.querySelector('.thq-ed-item.is-sel')};
     };
   };
@@ -442,7 +446,9 @@ def proba_ciecia(pg):
     audio = tor.locator('.thq-ed-add')
     audio.tap()
     pg.locator('.thq-ed-track.is-audio .thq-ed-add[aria-pressed=true]').wait_for()
-    pg.locator('.thq-ed-sheet').wait_for()
+    pg.locator('.thq-ed-sheet .thq-ed-audio').wait_for()
+    tor.locator('.thq-ed-lane').tap()
+    pg.locator('.thq-ed-sheet .thq-ed-audio').wait_for()
     return None
 
 
@@ -597,7 +603,7 @@ def obchod(browser, root, out, wynik, tel):
                     elif k.get('klik') and k.get('audio_przed') is not None:
                         if not k['audio_po']:
                             k['stan'] = 'błąd próby'
-                            k['powod'] = 'Dodaj audio nie otworzyło narzędzi dźwięku'
+                            k['powod'] = 'Po kliknięciu nie widać narzędzi dźwięku'
                         elif k['audio_przed']:
                             k['stan'] = 'już wybrana'
                             k['ms'] = k['od_dotkniecia'] = None
