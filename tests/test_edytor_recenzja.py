@@ -214,7 +214,8 @@ def test_reguly_dzialaja_we_wszystkich_filmach_bez_dubli(tmp_path: Path, monkeyp
                                           lambda t, zr: w.dodaj_orzeczenie_raz(sk, "jarvo-wideo", t, zr))["regula"])
     assert [(r["film"], r["skarbiec"]) for r in wyniki] == [(1, 1), (2, 2), (1, 3)]
     (linia,) = w.linie_orzeczen(sk, "orzeczenia/jarvo-wideo")
-    assert "Odrzucone w edytorze HQ: kadr „pion bez pasów”: zostaw pasy (×3). (źródło: edytor HQ, film film.mp4)" in linia
+    assert "Odrzucone w edytorze HQ: kadr „pion bez pasów”: zostaw pasy (×3). (źródło: edytor HQ, film film.mp4;" in linia
+    assert linia.rsplit("; zapis=", 1)[-1].removesuffix(")").isdigit()
     assert (a.parent / ed.RECENZJA_REGULY).read_text(encoding="utf-8").count("zostaw pasy (×2)") == 1
     # inna decyzja to nowa linia; błąd skarbca nie cofa decyzji, reguła zostaje przy filmie
     projekt.main(["tnij", str(b), "c1", "--w", "2", "--powod", "oddech"])

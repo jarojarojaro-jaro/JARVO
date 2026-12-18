@@ -148,7 +148,11 @@ def nowy(u: Uklad, nazwa: str, rola: str, instrukcja: str = "", *, zegar: Callab
 def stan(u: Uklad) -> dict:
     """Ostatnie wdrożenie: {stan: czeka|wdraza|gotowe|blad, agenci, at, opis} albo {} (nic nie zlecono)."""
     d = srodowisko.wczytaj_json(u.jarvo_dane / STAN)
-    return d if isinstance(d, dict) else {}
+    if not isinstance(d, dict):
+        return {}
+    if d.get("stan") == "gotowe" and prosba(u):
+        return {**d, "stan": "czeka", "opis": "czeka na kolejny przebieg wdrożenia"}
+    return d
 
 
 def _zapisz_stan(u: Uklad, **pola) -> dict:
@@ -211,6 +215,20 @@ def wdroz(u: Uklad, ot, *, log: Callable[[str], None] = print, czekaj: Callable[
     try:
         _zapisz_stan(u, stan="wdraza", opis="")
         wynik = wiedza_cli.wdroz_flote(u, ot, log=log)
+        # Lista właściciela może urosnąć podczas budowy. Potwierdzeniem jest raport instalatora.
+        zainstalowani = set(wynik["agenci"])
+        nazwy = [a["name"] for a in lista(u) if a.get("name")]
+        gotowi = [n for n in nazwy if n in zainstalowani]
+        if prosba(u):
+            _zapisz_stan(u, stan="czeka", agenci=gotowi, opis="czeka na kolejny przebieg wdrożenia")
+            log("Nowe zgłoszenie czeka na kolejne wdrożenie.")
+            return 0
+        if len(gotowi) != len(nazwy):
+            opis = "Instalacja pominęła: " + ", ".join(n for n in nazwy if n not in zainstalowani)
+            _zapisz_stan(u, stan="blad", agenci=gotowi, opis=opis)
+            log(opis)
+            return 1
+        _zapisz_stan(u, stan="gotowe", agenci=gotowi, opis="")
     except Exception as e:                    # noqa: BLE001 - błąd idzie do panelu i terminala, flota działa dalej
         opis = f"{type(e).__name__}: {str(e)[-400:]}"
         _zapisz_stan(u, stan="blad", opis=opis)
@@ -218,8 +236,6 @@ def wdroz(u: Uklad, ot, *, log: Callable[[str], None] = print, czekaj: Callable[
         return 1
     finally:
         zamek.__exit__(None, None, None)
-    nazwy = [a.get("name") for a in lista(u)]
-    _zapisz_stan(u, stan="gotowe", agenci=nazwy, opis="")
     log(f"Gotowe: agenci właściciela we flocie ({', '.join(nazwy) or 'brak'}); "
         f"zrestartowane: {', '.join(wynik.get('zrestartowane') or []) or 'nic'}.")
     return 0

@@ -190,6 +190,35 @@ def test_orzeczenie_dopisane_w_sesji_przed_tura_i_w_nowej_instancji(srodowisko):
     assert r.startswith("## Orzeczenia (wiążące)") and "innerHTML" in r and "Lighthouse mobile" in r
 
 
+@pytest.mark.parametrize("kogo", ["wszyscy", "jarvo-web"])
+def test_przywrocenie_po_uchyleniu_tego_samego_dnia(srodowisko, kogo):
+    _, home, sk, p = srodowisko
+    p.system_prompt_block()
+    w.dodaj_orzeczenie(sk, kogo, "Orzeczenie z 2026-09-30 „Odpowiadaj po polsku” jest uchylone", "rozmowa")
+    assert "jest uchylone" in p.prefetch("Jaki język?")
+    p.on_turn_start(2, "Odpowiadaj po polsku")
+    odp = p._orzeczenie(sk, dict(kogo="wszyscy", cytat="Odpowiadaj po polsku", tresc="Odpowiadaj po polsku"))
+    assert "error" not in odp
+    q = pl.SkarbiecProvider()
+    q.initialize("sesja-123", hermes_home=str(home), platform="api_server", agent_context="primary")
+    for blok in (p.prefetch("Jaki język?"), q.prefetch("Jaki język?"), q.system_prompt_block()):
+        assert "Odpowiadaj po polsku." in blok and "jest uchylone" not in blok
+    linie = k.Kompilacja(sk, None).orzeczenia({"agent": "jarvo-web"})
+    assert [l for l in linie if "Odpowiadaj po polsku" in l] == [odp["orzeczenie"]]
+
+
+def test_stare_identyczne_linie_po_uchyleniu(srodowisko):
+    _, _, sk, _ = srodowisko
+    rel = "orzeczenia/wszyscy"
+    wpis = "- 2026-09-30 · [wszyscy] Termin w środę. (źródło: rozmowa)"
+    uchyl = "- 2026-09-30 · [wszyscy] Orzeczenie z 2026-09-30 „Termin w środę” jest uchylone."
+    with sk.plik(rel).open("a", encoding="utf-8") as f:
+        f.write(f"\n{wpis}\n{uchyl}\n{wpis}\n")
+    assert w.orzeczenia_w_mocy(sk, [(rel, 60)])[0].count(wpis) == 1
+    nowa, ile = w.dodaj_orzeczenie_raz(sk, "wszyscy", "Termin w środę", "rozmowa")
+    assert ile == 2 and w.linie_orzeczen(sk, rel)[-3:] == [wpis, uchyl, nowa]
+
+
 def test_uchylone_orzeczenie_nie_trafia_do_promptu(srodowisko):
     """orzeczenia/marki/enigmalabz.md 14.11: orzeczenie i jego uchylenie szły razem w każdym przypomnieniu. Uchylone
     (data + cytowany początek treści) i samo uchylenie odpadają; obowiązuje nowsza linia. Uchylenie dopisane po
@@ -755,6 +784,34 @@ def test_straznik_limit_generacji_na_karte(tmp_path, monkeypatch):
     assert pl.straznik(tool_name="video_generate", args={}) is None                           # licznik na kartę
     stan = json.loads((tmp_path / "state" / "generacje-ai.json").read_text(encoding="utf-8"))
     assert stan == {"t_film": {"video_generate": 2, "image_generate": 1}, "t_inna": {"video_generate": 1}}
+
+
+@pytest.mark.parametrize("narzedzie", ["video_generate", "image_generate"])
+@pytest.mark.parametrize("awaria", ["zamek", "json", "liczba", "zamiana", "fsync", "katalog"])
+def test_generacja_zatrzymana_bez_rezerwacji(tmp_path, monkeypatch, narzedzie, awaria):
+    stan = tmp_path / "stan"
+    monkeypatch.setenv("JARVO_STATE_DIR", str(stan))
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "film")
+    if awaria == "katalog":
+        stan.write_text("zajęte", encoding="utf-8")
+    else:
+        stan.mkdir()
+    plik = stan / "generacje-ai.json"
+    def blad(*args):
+        raise OSError("brak miejsca")
+    if awaria == "zamek":
+        monkeypatch.setattr(pl, "_sprobuj_zamek", lambda f: None)
+    elif awaria == "json":
+        plik.write_text("{", encoding="utf-8")
+    elif awaria == "liczba":
+        plik.write_text(json.dumps({"film": {narzedzie: -1}}), encoding="utf-8")
+    elif awaria == "zamiana":
+        monkeypatch.setattr(pl, "_zamien", blad)
+    elif awaria == "fsync":
+        monkeypatch.setattr(pl.os, "fsync", blad)
+    assert pl.straznik(tool_name=narzedzie, args={})["action"] == "block"
+    if awaria == "json":
+        assert plik.read_text(encoding="utf-8") == "{"
 
 
 def test_straznik_dopisuje_recenzenta_do_oddania(tmp_path, monkeypatch):

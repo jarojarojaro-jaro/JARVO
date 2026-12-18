@@ -108,7 +108,7 @@ def test_wdrozenie_czeka_na_koniec_pracy_i_mowi_panelowi(u, monkeypatch):
     monkeypatch.setattr(aktualizacja, "karty_w_toku", lambda _u: praca.pop(0) if praca else [])
     wdrozenia = []
     monkeypatch.setattr(wiedza_cli, "wdroz_flote",
-                        lambda _u, _ot, log: wdrozenia.append(1) or {"zrestartowane": ["brama"]})
+                        lambda _u, _ot, log: wdrozenia.append(1) or {"agenci": ["jarvo-futuredoze"], "zrestartowane": ["brama"]})
     stany, logi = [], []
     czekaj = lambda s: stany.append(agenci.stan(u).get("stan"))  # noqa: E731
     assert agenci.wdroz(u, None, log=logi.append, czekaj=czekaj) == 0
@@ -120,6 +120,26 @@ def test_wdrozenie_czeka_na_koniec_pracy_i_mowi_panelowi(u, monkeypatch):
     monkeypatch.setattr(wiedza_cli, "wdroz_flote", pada)
     assert agenci.wdroz(u, None, log=logi.append, czekaj=czekaj) == 1
     assert agenci.stan(u)["stan"] == "blad" and "build floty" in agenci.stan(u)["opis"]
+
+
+def test_dopisany_podczas_budowy_czeka_na_swoje_wdrozenie(u, monkeypatch):
+    from jarvo import aktualizacja, wiedza_cli
+    monkeypatch.setattr(aktualizacja, "karty_w_toku", lambda u: [])
+    a = agenci.nowy(u, "Alfa", "pierwsza firma")["name"]
+    def instaluj(u, ot, log):
+        agenci.nowy(u, "Beta", "druga firma")
+        agenci.zlec_wdrozenie(u)
+        return {"agenci": ["jarvo", a]}
+    monkeypatch.setattr(wiedza_cli, "wdroz_flote", instaluj)
+    assert agenci.wdroz(u, None) == 0
+    assert agenci.stan(u)["stan"] == "czeka" and agenci.stan(u)["agenci"] == [a]
+    assert agenci.wez_prosbe(u)
+    monkeypatch.setattr(wiedza_cli, "wdroz_flote", lambda *a, **kw: {"agenci": ["jarvo-alfa"]})
+    assert agenci.wdroz(u, None) == 1
+    assert agenci.stan(u)["stan"] == "blad" and "jarvo-beta" in agenci.stan(u)["opis"]
+    monkeypatch.setattr(wiedza_cli, "wdroz_flote", lambda *a, **kw: {"agenci": ["jarvo-alfa", "jarvo-beta"]})
+    assert agenci.wdroz(u, None) == 0
+    assert agenci.stan(u)["stan"] == "gotowe" and agenci.stan(u)["agenci"] == [a, "jarvo-beta"]
 
 
 def test_wdrozenie_nie_restartuje_po_bledzie_kontroli_ani_uplywie_czasu(u, monkeypatch):

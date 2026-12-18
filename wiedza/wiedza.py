@@ -3929,25 +3929,44 @@ def linie_orzeczen(sk: "Skarbiec", rel: str) -> list[str]:
     return [l.rstrip() for l in p.read_text(encoding="utf-8", errors="replace").splitlines() if l.startswith("- ") and " · [" in l]
 
 
-def uchylenia_orzeczen(linie: list[str]) -> dict[str, list[str]]:
-    """Linia uchylająca → linie, które uchyla (ta sama data, treść zawiera cytowany początek). Uchylenie, które nie
-    trafia w żadną linię (literówka w cytacie), nie jest tu liczone i zostaje w prompcie jak zwykłe orzeczenie."""
-    rdzen = lambda t: " ".join(re.findall(r"\w+", bez_ogonkow(t)))        # noqa: E731
+_ZAPIS_ORZECZENIA = re.compile(r"; zapis=(\d+)\)$")
+
+
+def _uchylone_pozycje(linie: list[str]) -> dict[int, list[int]]:
+    """Pozycje, nie treść: dwie identyczne linie mogą leżeć po różnych stronach uchylenia."""
+    def rdzen(t):
+        return " ".join(re.findall(r"\w+", bez_ogonkow(t)))
+
     rozbite = []
-    for l in linie:
-        m = LINIA_ORZECZENIA_RE.match(ZRODLO_ORZECZENIA_RE.sub("", l))
-        rozbite.append((l, m.group(1), m.group(2)) if m else (l, "", ""))
-    wynik: dict[str, list[str]] = {}
-    for l, _data, tresc in rozbite:
+    for linia in linie:
+        m = LINIA_ORZECZENIA_RE.match(ZRODLO_ORZECZENIA_RE.sub("", linia))
+        czas = _ZAPIS_ORZECZENIA.search(linia)
+        rozbite.append((m[1], m[2], int(czas[1]) if czas else 0, linia.partition("] ")[0]) if m else ("", "", 0, ""))
+    wynik = {}
+    for i, (data, tresc, czas, plik) in enumerate(rozbite):
         if not UCHYLENIE_RE.search(tresc):
             continue
-        cele: list[str] = []
+        cele = []
         for data_celu, cytat in CEL_UCHYLENIA_RE.findall(tresc):
             r = rdzen(cytat)
-            cele += [k for k, d, t in rozbite if k != l and k not in cele and d == data_celu and r and r in rdzen(t)]
+            if not r or data_celu > data:
+                continue
+            for j, (d, t, kiedy, zrodlo) in enumerate(rozbite):
+                if d != data_celu or j == i or j in cele:
+                    continue
+                # Kolejność w pliku jest wiążąca. Między plikami znamy czas nowych zapisów,
+                # dla dawnych par bez godziny zachowujemy dotychczasowe dopasowanie.
+                if d == data and (j > i if plik == zrodlo else kiedy > czas):
+                    continue
+                if r in rdzen(t):
+                    cele.append(j)
         if cele:
-            wynik[l] = cele
+            wynik[i] = cele
     return wynik
+
+
+def uchylenia_orzeczen(linie: list[str]) -> dict[str, list[str]]:
+    return {linie[i]: [linie[j] for j in cele] for i, cele in _uchylone_pozycje(linie).items()}
 
 
 def orzeczenia_w_mocy(sk: "Skarbiec", pliki: list[tuple]) -> tuple[list[str], dict[str, list[str]], dict[str, int]]:
@@ -3957,12 +3976,16 @@ def orzeczenia_w_mocy(sk: "Skarbiec", pliki: list[tuple]) -> tuple[list[str], di
     liczy tylko obowiązujące. Linia ponad limit to korekta właściciela, która przestała działać: `pominięte` idzie do
     logu i do kontroli stanu, żeby nie ginęła po cichu (9.12: przy limicie 20 trzy orzeczenia Jarva nie dochodziły)."""
     z_plikow = [(rel, linie_orzeczen(sk, rel), limit) for rel, limit in pliki]
-    uchylenia = uchylenia_orzeczen([l for _rel, linie, _ in z_plikow for l in linie])
-    odpada = set(uchylenia) | {c for cele in uchylenia.values() for c in cele}
+    wszystkie = [l for _rel, linie, _ in z_plikow for l in linie]
+    pozycje = _uchylone_pozycje(wszystkie)
+    uchylenia = {wszystkie[i]: [wszystkie[j] for j in cele] for i, cele in pozycje.items()}
+    odpada = set(pozycje) | {c for cele in pozycje.values() for c in cele}
+    offset = 0
     wynik: list[str] = []
     pominiete: dict[str, int] = {}
     for rel, linie, limit in z_plikow:
-        w_mocy = [l for l in linie if l not in odpada]
+        w_mocy = [l for i, l in enumerate(linie, offset) if i not in odpada]
+        offset += len(linie)
         if len(w_mocy) > limit:
             pominiete[rel] = len(w_mocy) - limit
         wynik += w_mocy[-limit:]
@@ -3995,7 +4018,7 @@ def dodaj_orzeczenie(sk: Skarbiec, kogo: str, tresc: str, zrodlo: str) -> str:
     if sekret:
         raise ValueError(f"orzeczenie zawiera sekret ({sekret})")
     rel, etykieta = adresat_orzeczenia(sk, kogo)
-    linia = f"- {dzis()} · [{etykieta}] {tresc.rstrip('.')}. (źródło: {' '.join(zrodlo.split()) or 'człowiek'})"
+    skad = " ".join(zrodlo.split()) or "człowiek"
     # odczyt, dopisanie i zapis pod jednym zamkiem: panel i agent (albo dwie sesje) naraz nie gubią sobie linii
     with zamek_pliku(sk.stan / ZAMEK_ORZECZEN, 10.0) as wzieta:
         if not wzieta:
@@ -4006,6 +4029,7 @@ def dodaj_orzeczenie(sk: Skarbiec, kogo: str, tresc: str, zrodlo: str) -> str:
                                       f"## Powiązane\n- hub: [[orzeczenia/_hub-orzeczenia|Orzeczenia]]\n\n## Linie\n"))
         fm, body = podziel(sk.plik(rel).read_text(encoding="utf-8"))
         fm["zmieniono"] = dzis()
+        linia = f"- {fm['zmieniono']} · [{etykieta}] {tresc.rstrip('.')}. (źródło: {skad}; zapis={time.time_ns()})"
         sk.zapisz_plik(rel, sklej(fm, body.rstrip("\n") + "\n" + linia + "\n"))
         sk.dopisz_log("orzeczenie", f"{rel}: {tresc[:80]}")
     sk.punkt_zapisu(f"orzeczenie: {etykieta}")
@@ -4027,11 +4051,11 @@ def dodaj_orzeczenie_raz(sk: Skarbiec, kogo: str, tresc: str, zrodlo: str) -> tu
         if not wzieta:
             raise ValueError("plik orzeczeń zajęty przez inny zapis, orzeczenie niezapisane: ponów")
         linie = linie_orzeczen(sk, rel)
-        uchylenia = uchylenia_orzeczen(linie)
+        uchylenia = _uchylone_pozycje(linie)
         odpada = set(uchylenia) | {c for cele in uchylenia.values() for c in cele}
-        for stara in linie:
+        for i, stara in enumerate(linie):
             m = LINIA_ORZECZENIA_RE.match(ZRODLO_ORZECZENIA_RE.sub("", stara))
-            if stara in odpada or not m or rdzen(m.group(2)) != klucz:
+            if i in odpada or not m or rdzen(m.group(2)) != klucz:
                 continue
             tr = m.group(2).strip().rstrip(".")
             ile = int(POWTORZENIA_RE.search(tr).group(1)) + 1 if POWTORZENIA_RE.search(tr) else 2
@@ -4039,7 +4063,10 @@ def dodaj_orzeczenie_raz(sk: Skarbiec, kogo: str, tresc: str, zrodlo: str) -> tu
             nowa = f"{stara[:m.start(2)]}{POWTORZENIA_RE.sub('', tr)} (×{ile}).{zr.group(0) if zr else ''}"
             fm, body = podziel(sk.plik(rel).read_text(encoding="utf-8"))
             fm["zmieniono"] = dzis()
-            sk.zapisz_plik(rel, sklej(fm, "\n".join(nowa if l.rstrip() == stara else l for l in body.split("\n"))))
+            wiersze = body.split("\n")
+            indeksy = [j for j, l in enumerate(wiersze) if l.startswith("- ") and " · [" in l]
+            wiersze[indeksy[i]] = nowa
+            sk.zapisz_plik(rel, sklej(fm, "\n".join(wiersze)))
             sk.dopisz_log("orzeczenie", f"{rel}: ×{ile} {tresc[:70]}")
             break
         else:

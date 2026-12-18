@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Ponownie wydana decyzja obowiązuje także po uchyleniu tego samego dnia, a korekta notatki może przywrócić wcześniejsze ustalenie.
+- Płatne narzędzia generowania obrazu i filmu wymagają sprawnego licznika, a gotowość nowego agenta wymaga potwierdzenia instalacji profilu.
+
 - Jarvo ma sprawdzać usługę i model osobno dla każdego etapu oraz zachować gotową część przy blokadzie kolejnego etapu.
 
 - Historia rozmowy zwija kroki także w Szczegółach, przekazuje dopiski pozostałym uczestnikom i rozpoznaje odpowiedź właściwej tury.

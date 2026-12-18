@@ -75,7 +75,7 @@ def test_lint_cache_rulings_remark_inbox_log(panel, monkeypatch):
     pliki = {p["kogo"]: p for p in panel.rulings()}
     assert pliki["web"]["linie"][0].startswith("2026-09-30 · [web] Nie używaj innerHTML") and "wszyscy" in pliki
     r = panel.add_ruling("marki/Acme", "Przyciski zaokrąglone")
-    assert r["orzeczenie"].startswith("- 2026-09-30 · [acme] Przyciski zaokrąglone. (źródło: człowiek, zakładka Wiedza)")
+    assert r["orzeczenie"].startswith("- 2026-09-30 · [acme] Przyciski zaokrąglone. (źródło: człowiek, zakładka Wiedza;")
     assert "marki/acme" in {p["kogo"] for p in panel.rulings()}
     with pytest.raises(ValueError):
         panel.add_ruling("web", "x" * 500)

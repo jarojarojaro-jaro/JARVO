@@ -232,6 +232,28 @@ def test_streszczenie_zmienia_tylko_korekta_ze_szkicu_nie_starszego_niz_notatka(
     assert "Budżet reklam to 1200 zł miesięcznie." in n.tresc and "2026-09-30: Właściciel podniósł budżet" in n.tresc
 
 
+@pytest.mark.parametrize("a,b", [("Termin wysyłki to poniedziałek.", "Termin wysyłki to wtorek."),
+                                 ("Budżet wynosi 50 zł.", "Budżet wynosi 90 zł.")])
+def test_powrot_do_dawnej_decyzji_nie_jest_duplikatem(sk, a, b):
+    cel = "projekty/ustalenia"
+    notatka(sk, cel, "Ustalenia", a, typ="projekt")
+
+    def zmien(tekst, zrodlo, korekta=True):
+        szkic(sk, "projekt", "Ustalenia", tekst, zrodlo=zrodlo)
+        wynik = dict(decyzja="aktualizacja", sciezka=cel, typ="projekt", tytul="Ustalenia",
+                     koryguje=korekta, tresc=tekst, streszczenie=tekst, powod="decyzja")
+        return k.Kompilacja(sk, model_z([{"wyniki": [wynik]}])).uruchom()["aktualizacje"]
+
+    assert zmien(b, "rozmowa 1") == 1
+    assert zmien(a, "zrodla/rozmowy/2026-09-10-archiwum") == 0
+    assert zmien(a, "cytat", False) == 0
+    assert sk.wczytaj(cel).streszczenie == b
+    assert zmien(a, "rozmowa 2") == 1
+    n = sk.wczytaj(cel)
+    assert n.streszczenie == a and b in n.tresc
+    assert zmien(a, "powtórka") == 0
+
+
 def test_dopisek_nie_zamyka_sprzecznosci(sk):
     """Notatka ze sprzecznością do rozstrzygnięcia zostaje sprzeczna po zwykłym dopisku (blok sprzeczności zostaje
     w treści); zamyka ją dopiero korekta."""

@@ -652,14 +652,14 @@ class Kompilacja:
     def _zdania(tekst: str) -> List[str]:
         return re.split(r"(?<=[.!?])\s+", " ".join(tekst.split()))
 
-    def nowe_zdania(self, n, tresc: str) -> List[str]:
+    def nowe_zdania(self, n, tresc: str, *, tylko_biezace: bool = False) -> List[str]:
         """Oprócz rdzeni porównaj liczby, przeczenia i jednoliterowe oznaczenia pomijane przez _rdzenie."""
         def szczegoly(z):
             return [m.lower() for m in re.findall(
                 r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?i:nie|nigdy|bez|brak)\b|\b[A-Z]\b", z)]
 
         # Datę dopisku dodaje kompilator, nie jest częścią faktu o podmiocie.
-        body = re.sub(r"^\d{4}-\d{2}-\d{2}: ", "", self.tresc_wlasciwa(n), flags=re.M)
+        body = "" if tylko_biezace else re.sub(r"^\d{4}-\d{2}-\d{2}: ", "", self.tresc_wlasciwa(n), flags=re.M)
         stare = [(szczegoly(z), self._rdzenie(z)) for z in self._zdania(n.streszczenie) + self._zdania(body) if z]
         out = []
         for z in self._zdania(tresc):
@@ -710,10 +710,11 @@ class Kompilacja:
         od 15.11 w 155 zgubił szczegóły (824 z 1654 liczb i dat)."""
         dawny = self._dawny(szkic, stara)
         koryguje = wynik.get("koryguje") is True and not dawny
-        opis = streszczenie if koryguje and self.nowe_zdania(stara, streszczenie) else ""
+        # Powrót do historycznego stanu jest zmianą, ale tylko z nowej, jawnej korekty.
+        opis = streszczenie if koryguje and self.nowe_zdania(stara, streszczenie, tylko_biezace=True) else ""
         nowe = self.nowe_zdania(stara, bez_ramy(str(wynik.get("tresc") or "")) or streszczenie)
         if not nowe and opis:
-            nowe = self.nowe_zdania(stara, opis)
+            nowe = [opis]
         if not nowe:
             return None
         return self._dopisz_zdania(stara, nowe, f"{self.data_szkicu(szkic)}: ", opis=opis, dawny=dawny)

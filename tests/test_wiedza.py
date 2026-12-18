@@ -318,7 +318,7 @@ def test_szkic_i_odmowy(skarbiec, capsys):
 def test_orzeczenie_mapuje_profil_i_zapisuje_punkt(skarbiec):
     sk = skarbiec
     linia = w.dodaj_orzeczenie(sk, "jarvo-web", "W stronach użytkownika nie używaj innerHTML", "rozmowa HQ, karta t_3a1")
-    assert linia == "- 2026-09-30 · [web] W stronach użytkownika nie używaj innerHTML. (źródło: rozmowa HQ, karta t_3a1)"
+    assert linia.startswith("- 2026-09-30 · [web] W stronach użytkownika nie używaj innerHTML. (źródło: rozmowa HQ, karta t_3a1;")
     assert linia in (sk.root / "orzeczenia/web.md").read_text(encoding="utf-8")
     w.dodaj_orzeczenie(sk, "wszyscy", "Odpowiadaj po polsku.", "człowiek")
     assert "[wszyscy] Odpowiadaj po polsku." in (sk.root / "orzeczenia/wszyscy.md").read_text(encoding="utf-8")

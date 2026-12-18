@@ -1258,9 +1258,12 @@ class SkarbiecProvider(MemoryProvider):
         if w_prompcie is None:
             czesci = ["## Orzeczenia (wiążące)"] + orzeczenia if orzeczenia else []
         else:
-            nowe = [l for l in orzeczenia if _odcisk(l) not in w_prompcie]
-            nowe += [u for u, cele in uchylenia.items()
-                     if _odcisk(u) not in w_prompcie and any(_odcisk(c) in w_prompcie for c in cele)]
+            # Ta sama treść wróciła po uchyleniu. Stary prompt i historia mogą zawierać obie wersje.
+            uchylone = {c for cele in uchylenia.values() for c in cele}
+            aktywne = set(orzeczenia)
+            nowe = [u for u, cele in uchylenia.items()
+                    if _odcisk(u) not in w_prompcie and any(c not in aktywne and _odcisk(c) in w_prompcie for c in cele)]
+            nowe.extend(l for l in orzeczenia if l in uchylone or _odcisk(l) not in w_prompcie)
             czesci = ["## Nowe orzeczenia (wiążące od tej tury)"] + nowe if nowe else []
         # Notatki: całe linie do MAX_PRZYPOMNIENIA (bez cięcia w pół słowa), bez tytułu, gdy powtarza ścieżkę, bez
         # Arsenału (indeks stoi w prompcie).
@@ -1437,7 +1440,17 @@ class SkarbiecProvider(MemoryProvider):
                              f"(`marki/{marka}`); orzeczenia dla całej floty i innych marek zapisuje Jarvo"}
         linia = _lib().dodaj_orzeczenie(sk, kogo, str(args.get("tresc") or ""), f"rozmowa {self._platforma or 'czat'} {self._session_id[:8]}, cytat: „{cytat[:120]}”")
         self._cache = ("", 0.0, "")
-        return {"orzeczenie": linia, "info": "zapisane; obowiązuje od następnej tury w każdej rozmowie"}
+        lib = _lib()
+        rel, _ = lib.adresat_orzeczenia(sk, kogo)
+        pliki = [(rel, MAX_ORZECZEN_MARKI if rel.startswith("orzeczenia/marki/") else MAX_ORZECZEN)]
+        if rel != "orzeczenia/wszyscy":
+            pliki.append(("orzeczenia/wszyscy", MAX_ORZECZEN))
+        aktywne, uchylenia, _ = lib.orzeczenia_w_mocy(sk, pliki)
+        if linia in uchylenia:
+            return {"orzeczenie": linia, "info": "zapisano uchylenie wcześniejszych orzeczeń"}
+        if linia not in aktywne:
+            return {"orzeczenie": linia, "error": "zapisano, ale nie potwierdzono obowiązywania u adresata"}
+        return {"orzeczenie": linia, "info": "zapisane; obowiązuje u adresata od następnej tury"}
 
     # ---- zbieranie: lustro pamięci, tury, wyciągi
     def _sprawdz_pamiec(self, wymus: bool = False) -> None:
@@ -1988,23 +2001,31 @@ def _limit_generacji(tool_name: str, task_id: str, session_id: str) -> Optional[
     plik = stan / "generacje-ai.json"
     with _generacje_lock, _zamek(stan / "generacje-ai.lock") as wzieta:
         if not wzieta:
-            logger.debug("jarvo-wiedza: licznik generacji bez blokady międzyprocesowej (%s)", stan)
+            raise OSError("brak blokady licznika generacji")
         try:
-            liczniki = json.loads(plik.read_text(encoding="utf-8")) if plik.exists() else {}
-        except (OSError, ValueError):
+            liczniki = json.loads(plik.read_text(encoding="utf-8"))
+        except FileNotFoundError:
             liczniki = {}
-        n = int((liczniki.get(klucz) or {}).get(tool_name, 0))
+        n = liczniki.get(klucz, {}).get(tool_name, 0)
+        if type(n) is not int or n < 0:
+            raise ValueError("uszkodzony licznik generacji")
         if n >= limit:
             return {"action": "approve", "rule_key": f"jarvo-generacje-{tool_name}",
                     "message": f"Limit płatnej generacji na kartę wyczerpany ({tool_name}: {n}/{limit}). Kolejna to wydatek "
                                "(A2): potrzebna zgoda człowieka. Bez niej zgłoś blokadę z liczbą generacji, której potrzebujesz."}
         liczniki.setdefault(klucz, {})[tool_name] = n + 1
-        try:
-            tmp = plik.with_name(plik.name + ".tmp")
-            tmp.write_text(json.dumps(liczniki, ensure_ascii=False), encoding="utf-8", newline="\n")
-            _zamien(tmp, plik)
-        except OSError as e:
-            logger.debug("jarvo-wiedza: licznik generacji: %s", e)
+        tmp = plik.with_name(plik.name + ".tmp")
+        with tmp.open("w", encoding="utf-8", newline="\n") as f:
+            json.dump(liczniki, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        _zamien(tmp, plik)
+        if os.name == "posix":
+            fd = os.open(stan, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
     return None
 
 
@@ -2222,6 +2243,10 @@ def straznik(tool_name: str = "", args: Optional[Dict[str, Any]] = None, task_id
         elif tool_name in ("write_file", "patch"):
             return _poza_zakresem_marki(args) or _zapis_w_skarbcu(args)
     except Exception as e:                       # strażnik nie może zatrzymać zwykłej pracy własnym błędem
+        if tool_name in LIMITY_GENERACJI:
+            logger.warning("jarvo-wiedza: rezerwacja %s: %s", tool_name, type(e).__name__)
+            return {"action": "block", "message": "Nie potwierdzono zapisu limitu generacji. Nie uruchomiono narzędzia. "
+                    "Sprawdź blokadę, miejsce i licznik generacji przed ponowieniem."}
         logger.debug("jarvo-wiedza: strażnik %s: %s", tool_name, e)
     return None
 
