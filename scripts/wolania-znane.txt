@@ -199,6 +199,7 @@ asarray
 ascontiguousarray
 astimezone
 astype
+at_eof
 at_level
 atan2
 b64decode
