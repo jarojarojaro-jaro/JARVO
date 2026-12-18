@@ -156,25 +156,20 @@ function ZgodaPlatnosci({ prosba, pozycja, tak, ctx }) {
   if (tak !== "czeka") {
     return html`<p class="j-tak-po" data-tak-po=""><${Ikona} n="check" r=${14}/><span>${T("tak.odpowiedziano", { tekst: tak })}</span></p>`;
   }
-  const opis = `${prosba.kwota}, ${prosba.odbiorca}`;
-  const zgoda = async () => {
+  const decyzja = async (wyslij) => {
     setStan("wysyla");
     try {
-      await api.rozmowy.zgodaPlatnosci(ctx.watek, { ...prosba, pozycja });
+      await wyslij(ctx.watek, { ...prosba, pozycja });
       setStan(null);
     } catch (e) { setStan({ blad: (e && e.message) || T("plat.blad") }); }
-  };
-  const odmowa = async () => {
-    setStan("wysyla");
-    try { await akcje.wyslij({ watek: ctx.watek, tekst: T("plat.odmowa", { opis }), koordynator: ctx.koordynator }); } finally { setStan(null); }
   };
   const wysyla = stan === "wysyla";
   return html`<div class="j-tak" role="group" aria-label=${T("plat.etykieta")} data-zgoda-platnosci=${prosba.odbiorca}>
     <p class="j-tak-t">${T("plat.tytul")}</p>
     <dl class="j-tak-dl"><dt>${T("plat.kwota")}</dt><dd>${prosba.kwota}</dd><dt>${T("plat.sklep")}</dt><dd>${prosba.odbiorca}</dd></dl>
     <div class="j-tak-b">
-      <${Przycisk} rodzaj="mocny" ikona="check" disabled=${wysyla} data-tak="platnosc" onClick=${zgoda}>${T("plat.tak")}</${Przycisk}>
-      <${Przycisk} disabled=${wysyla} data-tak="nie" onClick=${odmowa}>${T("tak.nie")}</${Przycisk}>
+      <${Przycisk} rodzaj="mocny" ikona="check" disabled=${wysyla} data-tak="platnosc" onClick=${() => decyzja(api.rozmowy.zgodaPlatnosci)}>${T("plat.tak")}</${Przycisk}>
+      <${Przycisk} disabled=${wysyla} data-tak="nie" onClick=${() => decyzja(api.rozmowy.odmowaPlatnosci)}>${T("tak.nie")}</${Przycisk}>
     </div>
     <p class="j-tak-u">${T("plat.uwaga")}</p>
     ${stan && stan.blad && html`<p class="j-tak-blad" role="alert">${stan.blad}</p>`}</div>`;

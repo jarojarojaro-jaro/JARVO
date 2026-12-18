@@ -81,6 +81,38 @@ def test_zgoda_na_platnosc_tylko_z_klikniecia_wlasciciela(tmp_path):
         zgoda_karty.zapisz_zgode_platnosci(dane, "5 USD", "nie domena", zrodlo="x")
 
 
+@pytest.mark.parametrize("uzyta", [False, True])
+def test_cofniecie_tylko_przed_uzyciem(tmp_path, uzyta):
+    def zapisz(odmowa):
+        return zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "sklep.test", zrodlo="w:p", odmowa=odmowa)
+
+    z = zapisz(False)
+    if uzyta:
+        assert zgoda_karty.zuzyj_zgode_platnosci(tmp_path, z["id"])
+        with pytest.raises(zgoda_karty.RozstrzygnietaProsba):
+            zapisz(True)
+    else:
+        zapisz(True)
+        assert not zgoda_karty.zuzyj_zgode_platnosci(tmp_path, z["id"])
+        assert zgoda_karty.zgoda_platnosci(tmp_path, "sklep.test") is None
+        with pytest.raises(zgoda_karty.RozstrzygnietaProsba):
+            zapisz(False)
+
+
+def test_odmowa_nie_przywraca_starszej_zgody(tmp_path):
+    def decyzja(nr, odmowa=False):
+        return zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "sklep.test", zrodlo=f"w:{nr}", odmowa=odmowa)
+
+    decyzja(1)
+    decyzja(2, True)
+    assert zgoda_karty.zgoda_platnosci(tmp_path, "sklep.test") is None
+    assert zgoda_karty.blokada_sejfu(tmp_path, "sklep.test")
+    assert not zgoda_karty.blokada_sejfu(tmp_path, "inny.test")
+    nowa = decyzja(3)
+    assert zgoda_karty.zgoda_platnosci(tmp_path, "sklep.test") == nowa
+    assert not zgoda_karty.blokada_sejfu(tmp_path, "sklep.test")
+
+
 def test_wspolna_kasa_nie_jest_sprzedawca(tmp_path):
     z = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "checkout.stripe.com", zrodlo="w:p")
     for sklep in ("pierwszy", "drugi"):

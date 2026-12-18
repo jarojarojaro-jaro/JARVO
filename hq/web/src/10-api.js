@@ -159,6 +159,7 @@ Object.assign(api, {
     przeczytane: (id, doAt) => zadanie("POST", `/rozmowy/${kodujUrl(id)}/przeczytane`, { do_at: doAt }),
     // Serwer zapisuje zgodę i zleca pracę dla wskazanej wiadomości agenta.
     zgodaPlatnosci: (id, prosba) => zadanie("POST", `/rozmowy/${kodujUrl(id)}/zgoda-platnosci`, prosba),
+    odmowaPlatnosci: (id, prosba) => zadanie("POST", `/rozmowy/${kodujUrl(id)}/odmowa-platnosci`, prosba),
     os: (id, p) => zadanie("GET", `/rozmowy/${kodujUrl(id)}/os${zapytanieUrl(p)}`),   // {przed, po, limit}
     krok: (id, ref, p) => zadanie("GET", `/rozmowy/${kodujUrl(id)}/krok${zapytanieUrl({ ref, ...p })}`),   // {wiecej}
     wyslij: (id, cialo) => zadanie("POST", `/rozmowy/${kodujUrl(id)}/wiadomosci`, cialo, { ponawiaj: true }),

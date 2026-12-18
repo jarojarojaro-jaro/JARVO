@@ -136,9 +136,14 @@ def _poprawna_zgoda(z: dict) -> bool:
                                           for k in ("id", "zrodlo", "kwota", "odbiorca")):
         return False
     start, koniec, uzyta = z.get("utworzona"), z.get("wazna_do"), z.get("uzyta_at")
-    if not (_czas(start) and _czas(koniec) and start < koniec <= round(start + WAZNOSC_PLATNOSCI_S, 3)
+    if not (_czas(start) and _czas(koniec) and start <= koniec <= round(start + WAZNOSC_PLATNOSCI_S, 3)
             and ODBIORCA.fullmatch(z["odbiorca"]) and len(z["kwota"]) <= 120 and re.search(r"\d", z["kwota"])
             and isinstance(z.get("uzyta_przez"), str) and isinstance(z.get("zlecenie", False), bool)):
+        return False
+    if "odmowa_at" in z:
+        return (_czas(z["odmowa_at"]) and koniec == start and uzyta is None
+                and not z["uzyta_przez"] and z.get("zlecenie") is False)
+    if koniec == start:
         return False
     if uzyta is None:
         return "uzyta_at" in z and not z["uzyta_przez"]
@@ -183,12 +188,17 @@ def _zapisz_platnosci(dane: str | Path, zgody: list[dict]) -> None:
         raise
 
 
+class RozstrzygnietaProsba(ValueError):
+    """Odmowy nie można zmienić w zgodę, a wykorzystanej zgody nie można już cofnąć."""
+
+
 class NieaktualnaProsba(ValueError):
     """Przekroczony czas na pierwsze zatwierdzenie prośby."""
 
 
 def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodlo: str,
-                           teraz: float | None = None, prosba_at: float | None = None, adresat: str = "") -> dict:
+                           teraz: float | None = None, prosba_at: float | None = None, adresat: str = "",
+                           odmowa: bool = False) -> dict:
     """Zgoda właściciela na jedną płatność (woła tylko trasa panelu po jego kliknięciu; `zrodlo`: rozmowa i wiadomość
     z prośbą). ValueError, gdy odbiorca nie jest domeną."""
     odbiorca = str(odbiorca or "").strip().lower().removeprefix("www.")
@@ -199,12 +209,18 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
         raise ValueError("Brak źródła lub nieprawidłowa kwota zgody")
     with _blokada(dane):
         zgody = _zgody_platnosci(dane)
+        teraz = time.time() if teraz is None else teraz
         for z in reversed(zgody):
             if z["zrodlo"] == zrodlo:
                 if (z["kwota"], z["odbiorca"]) != (kwota, odbiorca):
                     raise ValueError("Zmieniła się kwota lub odbiorca prośby")
+                if odmowa == ("odmowa_at" in z):
+                    return z
+                if not odmowa or z["uzyta_at"] is not None:
+                    raise RozstrzygnietaProsba
+                z.update(odmowa_at=teraz, wazna_do=z["utworzona"], zlecenie=False)
+                _zapisz_platnosci(dane, zgody)
                 return z
-        teraz = time.time() if teraz is None else teraz
         if prosba_at is not None and not (_czas(prosba_at) and 0 <= teraz - prosba_at < WAZNOSC_PLATNOSCI_S):
             raise NieaktualnaProsba("Prośba o zgodę nie jest już aktualna")
         zgoda = {"id": "zp_" + secrets.token_hex(8), "kwota": kwota, "odbiorca": odbiorca,
@@ -212,6 +228,8 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
                  "wazna_do": round(teraz + WAZNOSC_PLATNOSCI_S, 3), "uzyta_at": None, "uzyta_przez": ""}
         if adresat:
             zgoda["adresat"] = adresat
+        if odmowa:
+            zgoda.update(odmowa_at=teraz, wazna_do=teraz, zlecenie=False)
         if not _poprawna_zgoda(zgoda):
             raise ValueError("Niepoprawne dane zgody na płatność")
         zgody.append(zgoda)
@@ -264,9 +282,25 @@ def zgoda_platnosci(dane: str | Path, strona: str | None = None, *, teraz: float
     except (OSError, ValueError):
         return None
     for z in reversed(zgody):
-        if z["utworzona"] <= teraz < z["wazna_do"] and (strona is None or obejmuje(z["odbiorca"], strona)):
+        if strona is not None and not obejmuje(z["odbiorca"], strona):
+            continue
+        if strona is not None and "odmowa_at" in z:
+            return None
+        if z["utworzona"] <= teraz < z["wazna_do"]:
             return z
     return None
+
+
+def blokada_sejfu(dane: str | Path, adres: str) -> bool:
+    """Po odmowie w sklepie potrzebna jest nowa zgoda. Błąd odczytu nie może odblokować wpisania danych."""
+    try:
+        zgody = _zgody_platnosci(dane)
+    except (OSError, ValueError):
+        return True
+    for z in reversed(zgody):
+        if obejmuje(z["odbiorca"], adres):
+            return "odmowa_at" in z
+    return False
 
 
 def zuzyj_zgode_platnosci(dane: str | Path, ident: str, *, kto: str = "", teraz: float | None = None) -> bool:

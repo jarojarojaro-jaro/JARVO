@@ -510,6 +510,9 @@ class SesjaNatywna(wejscie.Sesja):
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_odbiorca",
                                   "Nie potwierdzono sklepu. Sam adres pośrednika nie wystarcza. Nie wpisano danych.", cel)
         if s.karta_floty(nazwa):
+            if self.wejscie.kanban is not None and zgoda_karty.blokada_sejfu(self.wejscie.kanban, adres):
+                return zasady.Werdykt(zasady.ODMOWA, "platnosc_wstrzymana",
+                                      "Odmowa właściciela lub nieczytelny zapis decyzji. Nie wpisano danych.", cel)
             return zasady.Werdykt(zasady.TAK, cel=f"karta z sejfu „{nazwa}” na polecenie właściciela")
         if self.wejscie.zgoda_platnosci(adres) is None:
             inna = self.wejscie.zgoda_platnosci()
@@ -615,11 +618,14 @@ class SesjaNatywna(wejscie.Sesja):
     def _zarezerwuj_platnosc(self, strona: str, tytul: str) -> None:
         zgoda = self.ctx.zgoda_kliku
         karta = self.ctx.karta[0] if self.ctx.karta else ""
+        z_sejfu = self.wejscie.karta_bez_klikania(self.klucz_ekranu, self.ctx.adres_dzialania)
+        if not zgoda and not z_sejfu:
+            raise ValueError("Brak uprawnienia do płatności")
         if zgoda and not zgoda_karty.zuzyj_zgode_platnosci(
                 self.wejscie.kanban, zgoda["id"], kto=karta or f"sesja {self.nr}"):
             raise ValueError("Zgoda użyta lub wygasła")
         self.wejscie.zapisz_platnosc(strona, tytul, karta=karta, zgoda=zgoda,
-                                     z_sejfu=self.wejscie.karta_bez_klikania(self.klucz_ekranu, self.ctx.adres_dzialania),
+                                     z_sejfu=z_sejfu,
                                      zadanie=str(self.klucz_ekranu) if self.klucz_ekranu is not None else "")
 
     def do_agenta(self, wiadomosc: dict) -> None:
@@ -748,7 +754,8 @@ class WejscieNatywne:
         with self._lock:
             wpis = self._bez_klikania.get(klucz)
         return (wpis is not None and time.monotonic() - wpis[0] < OKNO_PLATNOSCI
-                and zgoda_karty.obejmuje(wpis[1], adres))
+                and zgoda_karty.obejmuje(wpis[1], adres)
+                and (self.kanban is None or not zgoda_karty.blokada_sejfu(self.kanban, adres)))
 
     def platnosc_w_toku(self, nr) -> bool:
         with self._lock:

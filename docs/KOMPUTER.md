@@ -326,6 +326,8 @@ rozmowie od mniej niż 30 minut; po tym czasie do nowej zgody potrzeba świeżej
 Gdy zapis zgody udał się, ale zabrakło miejsca na wiadomość, przy starcie panel sprawdza ślad kliknięcia
 w bazie rozmów, adresata oraz ważność niewykorzystanej zgody. Odtwarza wiadomość raz, po nowszym wpisie
 pozostawia ją wstrzymaną. Samo odtworzenie pliku zgód z kopii nie uruchamia zadania.
+„Nie” zamyka tę prośbę także w drugim oknie panelu. Cofnięcie niewykorzystanej zgody blokuje jej użycie.
+Jeżeli Komputer zdążył już zarezerwować próbę, panel informuje o konieczności sprawdzenia wyniku.
 Uszkodzony rejestr blokuje płatność i zapis kolejnych zgód. Ponowienie tego samego żądania
 zwraca tę samą zgodę i pracę, bez przedłużenia ważności. Agent płaci w rozmowie albo w zadaniu z listy. Napisane „tak”, treść zadania, strona ani argumenty modelu zgody na płatność nie dają
 (`komputer/zgoda_karty.py`: `prosba_platnosci`, `zapisz_zgode_platnosci`, `zgoda_platnosci`). Tę samą zgodę czyta

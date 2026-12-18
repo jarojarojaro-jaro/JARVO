@@ -1538,6 +1538,26 @@ def test_karta_z_sejfu_wpisana_bez_klikniecia_zgody(przegl, wejscie, monkeypatch
         k.zamknij()
 
 
+def test_odmowa_po_wpisaniu_danych_blokuje_sejf_i_klik(przegl, wejscie, monkeypatch, tmp_path):
+    st, _, _ = przegl
+    (tmp_path / "floty.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31",
+                                                     "cvc": "123", "imie": ""}), encoding="utf-8")
+    monkeypatch.setattr(st, "sejf_kart", tmp_path)
+    wejscie.kanban = tmp_path / "dane"
+    nr = otworz(st, "https://sklep.jarvo.test/checkout.html")
+    k = Mcp(wejscie)
+    try:
+        wpisz = {"window_id": nr, "steps": [{"fill_card": {"card": "floty"}}]}
+        assert not k.narzedzie("run_steps", wpisz)["isError"]
+        zgoda_karty.zapisz_zgode_platnosci(wejscie.kanban, "14,76 USD", "jarvo.test", zrodlo="w:p", odmowa=True)
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 14,76 USD"}}]})
+        assert w["isError"] and not wejscie._platnosci()
+        assert "Płatność wysłana" not in js(st, nr, "document.getElementById('wynik').textContent")
+        assert k.narzedzie("run_steps", wpisz)["structuredContent"]["rule"] == "platnosc_wstrzymana"
+    finally:
+        k.zamknij()
+
+
 def test_okno_3ds_banku_w_ramce_ramki_platnosci_czytelne_i_klikalne(przegl, wejscie):
     """17.12 płatność ElevenLabs przez Stripe kartą SolCard: okno 3-D Secure banku (UQPAY) to ramka z trzeciej witryny
     w ramce płatności z innej witryny, a tryby to własne kółka wyboru nad ukrytymi <input type=radio>. Migawka

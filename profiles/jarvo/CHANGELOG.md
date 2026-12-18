@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- „Nie” pod prośbą o płatność blokuje zgodę z drugiego okna również po restarcie.
+
 - Sam adres wspólnej kasy nie pozwala wpisać danych płatniczych ani użyć zgody na zakup w innym sklepie.
 
 - Stop obejmuje przerwaną partię wiadomości także po restarcie skrzynki i nie zatrzymuje nowego zadania.

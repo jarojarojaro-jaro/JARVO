@@ -1069,9 +1069,17 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             raise BladTrasy(422, "zly_kursor", "Zły kursor osi czasu.", "Bad timeline cursor.")
         return Response(tresc, media_type="application/json")
 
+    @trasa("POST", "/rozmowy/{wid}/odmowa-platnosci")
+    @obsluga
+    async def odmowa_platnosci(wid: str, request: Request):
+        return await decyzja_platnosci(wid, request, odmowa=True)
+
     @trasa("POST", "/rozmowy/{wid}/zgoda-platnosci")
     @obsluga
     async def zgoda_platnosci(wid: str, request: Request):
+        return await decyzja_platnosci(wid, request, odmowa=False)
+
+    async def decyzja_platnosci(wid: str, request: Request, *, odmowa: bool):
         """Kliknięcie właściciela pod prośbą agenta `[[zgoda-platnosc: kwota | domena]]`: jedyna droga zgody na
         płatność (komputer/zgoda_karty.py). Zgodę dostaje tylko prośba, która naprawdę stoi w wiadomości agenta
         w tej rozmowie; jedna prośba to najwyżej jedna zgoda."""
@@ -1094,9 +1102,15 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 return None
             try:
                 # Sam plik zgód nie może po odtworzeniu kopii utworzyć polecenia w obcej bazie.
-                sil.db.ustaw_meta(slad, "1")
-                return zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=zrodlo,
+                if not odmowa:
+                    sil.db.ustaw_meta(slad, "1")
+                return zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=zrodlo, odmowa=odmowa,
                                                   prosba_at=poz.get("ts") or 0, adresat=odbiorca_pracy)
+            except zk.RozstrzygnietaProsba as e:
+                sil.db.usun_meta(slad)
+                raise BladTrasy(409, "rozstrzygnieta_prosba",
+                                "Zgoda została już użyta. Sprawdź wynik płatności." if odmowa else "Ta prośba została odrzucona.",
+                                "Approval already used. Check payment status." if odmowa else "This request was declined.") from e
             except zk.NieaktualnaProsba as e:
                 sil.db.usun_meta(slad)
                 raise BladTrasy(409, "stara_prosba", "Prośba wygasła. Poproś agenta o aktualną kwotę i sklep.",
@@ -1109,6 +1123,13 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         if zgoda is None:
             raise BladTrasy(404, "brak_prosby", "W tej rozmowie nie ma takiej prośby agenta o zgodę na płatność.",
                             "There is no such payment request from the agent in this conversation.")
+        if odmowa:
+            sil.db.usun_meta(slad)
+            msg = WyslijBody(klucz="nie_" + zgoda["id"],
+                             tekst=f"Nie zgadzam się na płatność: {zgoda['kwota']}, {zgoda['odbiorca']}.")
+            prz = przygotuj_wysylke(msg, w.get("koordynator") or "jarvo", odbiorca_pracy)
+            wynik = await sil.wykonaj(wyslij_na_silniku(sil, wid, msg, prz))
+            return {"odmowa": True, "wpis": wynik["wpis"]["id"]}
         # Zerwanie połączenia po zapisie zgody: ponowienie trafia do tego samego wpisu i przebiegu.
         async def przekaz():
             sprawdz_watek(sil.db.watek(wid), kosz=False)
