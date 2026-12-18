@@ -541,7 +541,10 @@ def obchod(browser, root, out, wynik, tel):
                 # Kliknięcie nagłówka zwija grupę i usuwa jej modele z drzewa.
                 if stan == 'model':
                     return (k['klasa'] == 'j-wm-g', -i)
-                return (not tor, tor and k['klasa'] == 'thq-ed-vol',
+                # Po dodaniu pierwszego dźwięku znika przycisk pustego toru. Gdy menu jest już otwarte,
+                # sprawdź ponowne wejście przed dodawaniem efektów, bez przełączania innych narzędzi.
+                pusty_tor = k['klasa'] == 'thq-ed-add' and k['wybrana']
+                return (not pusty_tor, not tor, tor and k['klasa'] == 'thq-ed-vol',
                         k['nazwa'] in ('Zamknij edytor', 'Close the editor'), zamyka or k['eksport'],
                         k['klasa'] in ('j-inne', 'j-r-zwin') or 'j-podp-x' in k['klasa'],
                         k['nawigacja'], k['nazwa'] == 'Gotowe', not k['karta'], k['typ'] == 'a',
