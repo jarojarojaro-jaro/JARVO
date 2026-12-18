@@ -60,8 +60,10 @@ def test_bramka_klikniec_osobno_dla_telefonu_i_komputera():
     tel["bledy"].append("HTTP 502")
     assert klik.bramka(wynik) == ["tel: liczba błędów: 1"]
     tel["bledy"].clear()
-    wynik["ekrany"].append(dict(tryb="tel", ekran="podagenci", brak="brak danych", bledy=[]))
+    wynik["poza_zakresem"] = ["pc: brak rozmów z podagentami"]
     assert not klik.bramka(wynik)
+    wynik["ekrany"].append(dict(tryb="tel", ekran="podagenci", brak="timeout", bledy=[]))
+    assert any("podagenci" in p for p in klik.bramka(wynik))
     wynik["ekrany"][-1]["ekran"] = "edytor:0"
     assert any("edytor:0" in p for p in klik.bramka(wynik))
     wynik["ekrany"].pop()

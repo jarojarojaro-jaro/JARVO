@@ -145,15 +145,16 @@ START = r"""
 
 def trasy(pg, root):
     osoby = pg.evaluate("""async () => {
-      const r = await fetch('/api/plugins/jarvo-hq/rozmowcy',{headers:{'X-Jarvo-Request':'1',
+      const r = await fetch('/api/plugins/jarvo-hq/app',{headers:{'X-Jarvo-Request':'1',
         'X-Hermes-Session-Token':window.__HERMES_SESSION_TOKEN__}});
-      if (!r.ok) throw Error('rozmowcy: '+r.status);
-      const d = await r.json(); return (d.rozmowcy || d).map(x=>x.klucz).filter(Boolean);
+      if (!r.ok) throw Error('app: '+r.status);
+      const d = await r.json(); return d.rozmowcy.filter(x=>x.klucz).map(x=>[x.klucz,!!x.podagenci?.length]);
     }""")
     aplikacje = sorted(p.parent.parent.name for p in (root / 'dane/profiles').glob('*/app/app.json'))
-    return (['#/', '#/nowa'] + ['#/o/' + k for k in osoby] + ['#/mozg', '#/aktualizacje',
+    lista = (['#/', '#/nowa'] + ['#/o/' + k for k, _ in osoby] + ['#/mozg', '#/aktualizacje',
             time.strftime('#/aktualizacje/%Y-%m-%d'), '#/os', '#/os?q=jarvo', '#/ustawienia']
             + ['#/ustawienia/' + s for s in SEKCJE] + ['#/app/' + a for a in aplikacje])
+    return lista, ['#/o/' + k for k, ma in osoby if ma]
 
 
 def film(root, nazwa):
@@ -283,12 +284,19 @@ def obchod(browser, root, out, wynik, tel):
     pg.on('download', lambda _: system.append('pobieranie'))
     pg.on('popup', lambda p: (system.append('nowe okno'), p.close()))
     pg.goto(os.environ['PANEL'] + '#/', timeout=30000)
-    lista = trasy(pg, root)
+    lista, z_podagentami = trasy(pg, root)
     film_url = film(root, f'klik-{tryb}-{int(time.time())}')
     ekrany = [('#/', 'spotkanie')] + [(t, '') for t in lista]
     ekrany += [(ROZMOWA, 'menu'), ('#/nowa', 'model'), ('#/nowa', 'Do'), ('#/nowa', 'tekst'),
-               ('#/nowa', 'załącznik'), (ROZMOWA, 'licznik'), ('#/o/s:gpu' if '#/o/s:gpu' in lista else ROZMOWA, 'Reaktor'),
-               (ROZMOWA, 'podagenci'), ('#/mozg', 'notatka'), ('#/aktualizacje', 'odpowiedź')]
+               ('#/nowa', 'załącznik'), (ROZMOWA, 'licznik')]
+    if not tel:
+        ekrany.append(('#/o/s:gpu' if '#/o/s:gpu' in lista else ROZMOWA, 'Reaktor'))
+    else:
+        wynik.setdefault('poza_zakresem', []).append('tel: Reaktor ukryty do 1100 px')
+    if not z_podagentami:
+        wynik.setdefault('poza_zakresem', []).append(f'{tryb}: brak rozmów z podagentami')
+    ekrany += [(trasa, 'podagenci') for trasa in z_podagentami]
+    ekrany += [('#/mozg', 'notatka'), ('#/aktualizacje', 'odpowiedź')]
     if tel:
         ekrany += [(ROZMOWA, 'pasek'), ('#/os', 'kalendarz')]
     ekrany += [(film_url, f'edytor:{i}') for i in range(6 if tel else 5)]
@@ -447,8 +455,6 @@ def bramka(wynik):
             if p95 > 100:
                 problemy.append(f'{tryb}: p95 {p95} ms > 100 ms')
         for e in ekrany:
-            if 'brak' in e and (e['ekran'] == 'podagenci' or (tryb == 'tel' and e['ekran'] == 'Reaktor')):
-                continue
             if 'brak' in e or not e.get('kontrolki'):
                 problemy.append(f"{tryb}: brak widoku lub kontrolek: {e['ekran']}")
         bledy = sum(len(x['bledy']) for x in ekrany + lista)
@@ -471,13 +477,14 @@ def podsumuj(wynik, out):
     liczby = dict(kontrolki=len(lista), zmierzone=len(czasy), mediana=statistics.median(czasy) if czasy else None,
                   p95=czasy[math.ceil(.95 * len(czasy))-1] if czasy else None, ponad100=sum(t > 100 for t in czasy),
                   bledy=len(bledy), male=sum(k['mala'] for k in lista), martwe=sum(k['stan'] == 'bez zmiany' for k in lista),
-                  braki=sum('brak' in e for e in wynik['ekrany']))
+                  braki=sum('brak' in e for e in wynik['ekrany']), poza_zakresem=len(wynik.get('poza_zakresem', [])))
     wynik['liczby'] = liczby
     wynik['problemy'] = bramka(wynik)
     print(wynik['wersja'], liczby, flush=True)
     (out / 'wynik.json').write_text(json.dumps(wynik, ensure_ascii=False, indent=1), encoding='utf-8')
     linie = ['# Obchód ' + wynik['wersja'], '', ', '.join(f'{a}: {b}' for a, b in liczby.items()), '',
              '## Bramka', *['* ' + p for p in wynik['problemy']], '',
+             '## Poza zakresem próby', *['* ' + p for p in wynik.get('poza_zakresem', [])], '',
              '## Błędy', *[f"* {k['tryb']} {k['ekran']}: {b}" for k, b in bledy], '', '## Brak danych',
              *[f"* {e['tryb']} {e['ekran']}: {e['brak']}" for e in wynik['ekrany'] if 'brak' in e], '',
              '## Kontrolki od najwolniejszej', '',
