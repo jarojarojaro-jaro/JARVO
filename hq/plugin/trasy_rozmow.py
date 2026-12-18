@@ -131,7 +131,8 @@ def odzyskaj_zgody(sil) -> None:
         if not poz or not w or w.get("usuniety_at") or w.get("archiwum"):
             continue
         slad = _slad_klikniecia(z["zrodlo"], z["adresat"], z["kwota"], z["odbiorca"])
-        if not db.meta(slad) or db.wpis_po_kluczu(wid, z["id"]):
+        koniec = db.meta(slad)
+        if not koniec or db.wpis_po_kluczu(wid, z["id"]):
             continue
         agent = w.get("koordynator") or "jarvo"
         if w.get("rozmowca"):
@@ -144,7 +145,7 @@ def odzyskaj_zgody(sil) -> None:
         tekst = _tekst_zgody(z)
         nowe = []
         with db.zapis_wysylki():
-            pozniejsze = db.wpisy(wid, po_at=z["utworzona"], limit=1)
+            pozniejsze = not db.ten_sam_koniec_watku(wid, koniec)
             wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=tekst, tresc=tekst, adresaci=[agent],
                                   klucz=z["id"], at=z["utworzona"])
             if wpis.get("powtorzony"):
@@ -1158,7 +1159,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             try:
                 # Sam plik zgód nie może po odtworzeniu kopii utworzyć polecenia w obcej bazie.
                 if not odmowa:
-                    sil.db.ustaw_meta(slad, "1")
+                    sil.db.zapamietaj_koniec_watku(wid, slad)
                 return zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=zrodlo, odmowa=odmowa,
                                                   prosba_at=poz.get("ts") or 0, adresat=odbiorca_pracy)
             except zk.RozstrzygnietaProsba as e:
@@ -1204,6 +1205,9 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             prz = przygotuj_wysylke(msg, aktualny.get("koordynator") or "jarvo", adresat)
             prz["czat"] = bool(aktualny.get("czat") and not aktualny.get("rozmowca"))
             if wynik is None:
+                if not sil.db.ten_sam_koniec_watku(wid, sil.db.meta(slad) or ""):
+                    raise BladTrasy(409, "zmiana_rozmowy", "Po kliknięciu zmieniła się rozmowa. Nie przekazano zakupu.",
+                                    "The conversation changed after approval. Purchase not forwarded.")
                 return await _wyslij_na_silniku(sil, wid, msg, prz)
             # Awaria po INSERT wpisu i przed INSERT przebiegu. Odtwarzamy tylko brakujące zlecenie.
             wpis = wynik["wpis"]

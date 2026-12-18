@@ -1166,7 +1166,7 @@ def test_panel_odrzuca_stara_prosbe_przed_zapisem(swiat, monkeypatch):
     assert len(swiat.sil.db.przebiegi_watku(wid)) == 1
 
 
-@pytest.mark.parametrize("pozniejszy_wpis", [False, True])
+@pytest.mark.parametrize("pozniejszy_wpis", [None, 0, -60, 1])
 def test_zgoda_po_awarii_przed_wpisem_bez_drugiego_klikniecia(swiat, monkeypatch, pozniejszy_wpis):
     out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
     wid = out["watek"]["id"]
@@ -1184,17 +1184,21 @@ def test_zgoda_po_awarii_przed_wpisem_bez_drugiego_klikniecia(swiat, monkeypatch
         assert r.status_code == 503
     z = T.trasy.zgoda_karty().zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}")
     assert not swiat.sil.db.wpis_po_kluczu(wid, z["id"])
-    if pozniejszy_wpis:
-        swiat.sil.db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Wstrzymaj zakup")
+    if pozniejszy_wpis is not None:
+        swiat.sil.db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Wstrzymaj zakup", at=z["utworzona"] + pozniejszy_wpis)
+        r = swiat.k.post(f"{P}/rozmowy/{wid}/zgoda-platnosci",
+                         json={"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"})
+        assert r.status_code == 409 and r.json()["blad"]["kod"] == "zmiana_rozmowy"
+        assert not swiat.brama.runs("jarvo")
     swiat.restart()
     wpis = swiat.sil.db.wpis_po_kluczu(wid, z["id"])
     q, = [p for p in swiat.sil.db.przebiegi_watku(wid) if p["wpis_id"] == wpis["id"]]
-    if pozniejszy_wpis:
+    if pozniejszy_wpis is not None:
         assert (q["stan"], q["powod"]) == ("kolejka", "wstrzymane")
     else:
         swiat.do_stanu(q["id"], "gotowe")
     swiat.restart()
-    assert len(swiat.brama.runs("jarvo")) == (0 if pozniejszy_wpis else 1)
+    assert len(swiat.brama.runs("jarvo")) == (0 if pozniejszy_wpis is not None else 1)
 
 
 def test_powtorzenie_po_awarii_i_nowszej_odmowie_nie_zleca_zakupu(swiat, monkeypatch):

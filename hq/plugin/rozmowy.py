@@ -1200,6 +1200,18 @@ class Rozmowy:
         with self._tx() as c:
             self._zapisz_meta(c, klucz, wartosc)
 
+    def zapamietaj_koniec_watku(self, wid: str, klucz: str) -> None:
+        """Punkt odniesienia pierwszego kliknięcia. Ponowienie nie przesuwa go za późniejszy wpis."""
+        with self._tx() as c:
+            c.execute("INSERT OR IGNORE INTO meta (klucz, wartosc) SELECT ?, 'wpis:' || COALESCE("
+                      "(SELECT id FROM wpisy WHERE watek_id = ? ORDER BY seq DESC LIMIT 1), '')", (klucz, wid))
+
+    def ten_sam_koniec_watku(self, wid: str, slad: str) -> bool:
+        """Starszy ślad bez identyfikatora nie dowodzi, że decyzja pozostała aktualna."""
+        with self._odczyt() as c:
+            r = c.execute("SELECT id FROM wpisy WHERE watek_id = ? ORDER BY seq DESC LIMIT 1", (wid,)).fetchone()
+        return slad == "wpis:" + (r[0] if r else "")
+
     def _przesun_kursor(self, c: sqlite3.Connection, meta: str, klucz: str, numer: int) -> None:
         # Pod BEGIN IMMEDIATE także drugi obserwator widzi ostatni zatwierdzony kursor.
         r = c.execute("SELECT wartosc FROM meta WHERE klucz=?", (meta,)).fetchone()
