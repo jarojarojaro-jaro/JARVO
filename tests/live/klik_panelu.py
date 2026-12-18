@@ -577,7 +577,15 @@ def obchod(browser, root, out, wynik, tel):
                         k['stan'] = 'brak ramki'
                         continue
                     f = pg.frames[i]
-                    el = f.evaluate_handle('id => cel(id)', k['id']).as_element()
+                    if stan == 'notatka':
+                        # Po powrocie z innej trasy pasek może być gotowy wcześniej niż linki notatki.
+                        try:
+                            el = f.wait_for_function('id => cel(id)', arg=k['id'], polling=100).as_element()
+                        except PlaywrightTimeout:
+                            k['stan'] = 'zniknęła'
+                            continue
+                    else:
+                        el = f.evaluate_handle('id => cel(id)', k['id']).as_element()
                     if el is None and stan.startswith('edytor:'):
                         otworz(pg, ROZMOWA, '')
                         pg.wait_for_timeout(240)
