@@ -233,6 +233,18 @@ def nacisnij(pg, cdp, ramka, el, tel):
         x, y = x + box['x'], y + box['y']
     if not tel:
         pg.mouse.move(x, y)
+        if el.evaluate("e => e.matches('.thq-ed-vol')"):
+            # Sam klik zatrzymuje propagację. Dopiero ruch zmienia poziom dźwięku.
+            przed = el.get_attribute('title')
+            pg.mouse.down()
+            try:
+                pg.mouse.move(x, y + 8, steps=4)
+            finally:
+                pg.mouse.up()
+            ramka.wait_for_function('([e, t]) => e.isConnected && e.title !== t',
+                                    arg=[el, przed], timeout=1500)
+            return {'stan': 'zmiana głośności', 'fokus': pkt['fokus'], 'ms': None,
+                    'przed': przed, 'poziom': el.get_attribute('title')}
     el.evaluate('e => mierz(e)')
     if tel:
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
