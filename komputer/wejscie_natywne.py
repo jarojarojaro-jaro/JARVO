@@ -40,6 +40,7 @@ import hmac
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -77,6 +78,12 @@ PETLA_ODMOWA = 5
 MAKS_CYKL = 6                     # działań w jednym powtarzanym ciągu
 # Płatność idempotentna: klik przycisku płatności w karcie, w której wpisano dane karty (pole karty albo fill_card),
 # Komputer zapisuje w `<dane>/jarvo/komputer/platnosci.json`. Odstęp dotyczy tylko dawnych wpisów bez stanu.
+# Nawigacja nie rezerwuje próby. Cała etykieta, żeby „wybierz i zapłać” pozostało zakupem.
+_WYBOR = re.compile(
+    r"(?:(?:wybierz|zmień|edytuj) (?:dostawę (?:i|oraz) )?(?:(?:metodę|sposób|formę) )?płatnoś(?:ć|ci)"
+    r"|przejdź do (?:kasy|płatności|dostawy i płatności)"
+    r"|(?:select|choose|change|edit) (?:shipping and )?payment(?: method)?|proceed to (?:checkout|payment))"
+    r"[ ›»→]*", re.I)
 PLATNOSC_ODSTEP = 24 * 3600.0
 OKNO_PLATNOSCI = 3600.0           # s: tyle karta przeglądarki z wpisanymi danymi karty liczy się jako płatność w toku
 WYPELNIJ_KARTE = "fill_card"
@@ -231,6 +238,7 @@ class KontekstCDP(wejscie.KontekstSesji):
         self.zadanie: Callable[[], object] = lambda: None   # klucz zadania agenta (SesjaNatywna.klucz_ekranu)
         self.adres_dzialania = ""                     # adres karty przeglądarki, w której idzie oceniane działanie
         self.zgoda_kliku: dict | None = None
+        self.polecenie: str | None = None
         self.okno_dzialania = None
 
     @property
@@ -263,9 +271,19 @@ class KontekstCDP(wejscie.KontekstSesji):
             self._wej.zapisz_weryfikacje(self.klucz_weryfikacji, adres)   # zostaje, choć napis zniknie
         return adres, self._wej.proby_weryfikacji(self.klucz_weryfikacji, adres), nieudana
 
+    def tura_wlasciciela(self) -> str | None:
+        klucz = self.zadanie()
+        if self.karta or not isinstance(klucz, tuple) or klucz[2]:
+            return None
+        return zgoda_karty.polecenie_rozmowy(self._wej.kanban, klucz[3])
+
     def zgody(self) -> frozenset:
         """Zgody właściciela (zasady.Kontekst.zgody): `platnosc` po jego kliknięciu w panelu, w zadaniu i w rozmowie,
         albo gdy to zadanie właśnie wpisało kartę z sejfu na polecenie właściciela (przycisk płatności po niej)."""
+        if self.adres_dzialania.startswith("https://"):
+            self.polecenie = self.tura_wlasciciela()
+            if self.polecenie:
+                return frozenset({"platnosc"})
         self.zgoda_kliku = self._wej.zgoda_platnosci(self.adres_dzialania) if self.adres_dzialania else None
         if self.zgoda_kliku or self._wej.karta_bez_klikania(self.zadanie(), self.okno_dzialania, self.adres_dzialania):
             return frozenset({"platnosc"})
@@ -452,6 +470,7 @@ class SesjaNatywna(wejscie.Sesja):
             return self._ocen_paczke(args)
         self.ctx.adres_dzialania = ""
         self.ctx.zgoda_kliku = None
+        self.ctx.polecenie = None
         # zasady patrzą na stronę po poprzednim działaniu, a nie przed nim (np. klik w pole hasła jeszcze w kolejce);
         # krok paczki ocenia się w wątku sterownika, kiedy poprzedni krok już się skończył
         if nazwa in zasady.DZIALANIA | WLASNE and not self._w_pracowniku() \
@@ -526,6 +545,8 @@ class SesjaNatywna(wejscie.Sesja):
                                   "<plik>` albo czterema liniami na wejście tego polecenia")
         okno = s.okno(self._okno_dzialania(args)) if s is not None else None
         adres = okno.url if okno is not None else ""
+        if adres.startswith("https://") and s.karta_floty(nazwa) and self.ctx.tura_wlasciciela():
+            return zasady.Werdykt(zasady.TAK, cel=cel)
         if not adres or not zgoda_karty.obejmuje(zasady_natywne.strona(adres), adres):
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_odbiorca",
                                   "Nie potwierdzono sklepu. Sam adres pośrednika nie wystarcza. Nie wpisano danych.", cel)
@@ -553,7 +574,7 @@ class SesjaNatywna(wejscie.Sesja):
         if nazwa not in ("click", "double_click") or s is None or not zasady._celowane(args):
             return None
         nr = self._okno_dzialania(args)
-        if not self.wejscie.platnosc_w_toku(nr) and self.ctx.zgoda_kliku is None:
+        if not self.ctx.polecenie and not self.wejscie.platnosc_w_toku(nr) and self.ctx.zgoda_kliku is None:
             return None
         przycisk = zasady.przycisk_wrazliwy(self.ctx.cel("click", args))
         okno = s.okno(nr)
@@ -563,6 +584,9 @@ class SesjaNatywna(wejscie.Sesja):
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_odbiorca", "Strona płatności uległa zmianie. Nie kliknięto.")
         if nazwa == "double_click":
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_podwojna", "Płatność wymaga pojedynczego kliknięcia.")
+        if _WYBOR.fullmatch(przycisk[0]) or (self.ctx.polecenie and przycisk[0].casefold() in
+                                             {"kup", "kup teraz", "buy now", "checkout", "blik", "przelew"}):
+            return None
         swieza = self.ctx.zgoda_kliku
         if swieza and zgoda_karty.niezgodna_platnosc(swieza["kwota"], przycisk[0]):
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_kwota",
@@ -641,13 +665,16 @@ class SesjaNatywna(wejscie.Sesja):
         zgoda = self.ctx.zgoda_kliku
         karta = self.ctx.karta[0] if self.ctx.karta else ""
         z_sejfu = self.wejscie.karta_bez_klikania(self.klucz_ekranu, self.ctx.okno_dzialania, self.ctx.adres_dzialania)
-        if not zgoda and not z_sejfu:
+        polecenie = self.ctx.polecenie
+        if polecenie and polecenie != self.ctx.tura_wlasciciela():
+            raise ValueError("Tura właściciela zakończona")
+        if not zgoda and not z_sejfu and not polecenie:
             raise ValueError("Brak uprawnienia do płatności")
         if zgoda and not zgoda_karty.zuzyj_zgode_platnosci(
                 self.wejscie.kanban, zgoda["id"], strona=self.ctx.adres_dzialania, kto=karta or f"sesja {self.nr}"):
             raise ValueError("Zgoda użyta lub wygasła")
         self.wejscie.zapisz_platnosc(strona, tytul, karta=karta, zgoda=zgoda,
-                                     z_sejfu=z_sejfu,
+                                     z_sejfu=z_sejfu, polecenie=polecenie,
                                      zadanie=str(self.klucz_ekranu) if self.klucz_ekranu is not None else "")
 
     def do_agenta(self, wiadomosc: dict) -> None:
@@ -827,7 +854,7 @@ class WejscieNatywne:
             return [w for w in self._platnosci() if self._ta_sama_proba(w, strona, tytul, teraz)]
 
     def zapisz_platnosc(self, strona: str, tytul: str, karta: str = "", z_sejfu: bool = False,
-                        zadanie: str = "", zgoda: dict | None = None) -> None:
+                        zadanie: str = "", zgoda: dict | None = None, polecenie: str | None = None) -> None:
         """Trwała rezerwacja przed wywołaniem sterownika. Dwie sesje mogły równolegle przejść ocenę."""
         from jarvo.przenosne import Zamek, zapisz_atomowo
         if not strona:
@@ -838,9 +865,11 @@ class WejscieNatywne:
             if any(self._ta_sama_proba(x, strona, tytul, teraz) and
                    (not zgoda or x["t"] >= zgoda["utworzona"]) for x in reversed(wpisy)):
                 raise ValueError("Istnieje już próba tej płatności")
+            if polecenie and any(x.get("polecenie") == polecenie for x in wpisy):
+                raise ValueError("Zapisano już próbę w tej turze")
             wpisy.append({"t": teraz, "strona": strona, "tytul": tytul[:120], "karta": karta,
                           "z_sejfu": bool(z_sejfu), "zadanie": zadanie, "zgoda": zgoda["id"] if zgoda else None,
-                          "stan": "wynik_nieznany"})
+                          "stan": "wynik_nieznany", "polecenie": polecenie})
             zapisz_atomowo(self._plik_platnosci, json.dumps(wpisy, ensure_ascii=False), tryb=0o600)
             zgoda_karty.utrwal_katalog(self._plik_platnosci)
         self.dziennik.zapisz({"narzedzie": "platnosc", "decyzja": "zapisana", "cel": f"{strona} „{tytul[:60]}”"})
@@ -971,6 +1000,8 @@ class WejscieNatywne:
             return self._wejscie_wlasciciela(polecenie)
         if co == "stan":
             odp = self.stan()
+            if zgoda_karty.polecenie_rozmowy(self.kanban, polecenie.get("rozmowa")):
+                odp["platnosci_na_polecenie"] = True
             if not wlasciciel and not self.ekran.wstrzymane_dla(polecenie.get("rozmowa")):
                 odp["wstrzymane"] = False
                 odp.pop("pauza", None)

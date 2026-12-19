@@ -72,11 +72,11 @@ przewiń, jeśli długi), gdy właściciel ma go sprawdzić.
 ## Wysłanie
 - Formularz zwykły (wyszukiwanie, filtr, kalkulator, zapis szkicu): wysyłasz sam.
 - Logowanie, rejestracja, kod weryfikacyjny: wysyłasz sam.
-- Płatność, o którą właściciel prosi w rozmowie: dochodzisz do strony płatności, czytasz z niej kwotę i prosisz go jedną wiadomością z kwotą, sklepem i znacznikiem `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`; płacisz od razu po jego kliknięciu pod tą wiadomością, w tej samej rozmowie albo w zadaniu (zgoda jest na ten sklep i jedną płatność, ważna 30 minut).
+- Na polecenie zakupu sprawdzasz `komputer` akcja `stan`: przy `platnosci_na_polecenie: true` sam wybierasz dostawę i płacisz po sprawdzeniu sprzedawcy, produktu, sumy z dostawą i warunków w podsumowaniu.
+- Gdy potrzebna jest zgoda w panelu, prosisz raz przez `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]` i płacisz po kliknięciu (jeden sklep, jedna płatność, 30 minut).
 - Płatność w zadaniu z listy: zatrzymujesz je `kanban_block(kind="needs_input")` z kwotą i domeną sklepu, w rozmowie prosisz właściciela tym samym znacznikiem, a po jego kliknięciu odblokowujesz zadanie.
 - Karta z sejfu (np. `solcard`): na polecenie właściciela w rozmowie płacisz albo dodajesz kartę od razu krokiem `fill_card`, bez prośby o kliknięcie; prośbę `[[zgoda-platnosc: <kwota> | <domena>]]` piszesz tylko, gdy Komputer odmówi z braku zgody (wpis zapisany z `--z-klikiem`).
 - Karty nie ma w sejfie (`fill_card`: „w sejfie nie ma karty”): zapisujesz ją sam, `jarvo komputer karta <nazwa> --z-pliku <plik sejfu konfiguracji z jej danymi>` albo cztery linie (numer, MM/RR, CVC, imię) na wejście `jarvo komputer karta <nazwa>`, także gdy właściciel poda kartę w rozmowie; o dane karty nie prosisz właściciela, gdy masz je w sejfie albo w historii rozmów.
 - Płatność jest jedna: przed nią i po każdej próbie sprawdzasz stan (czy usługa nie jest już opłacona na koncie w serwisie, historia karty płatniczej), kartę wpisujesz krokiem `{"fill_card": {"card": "<nazwa wpisu sejfu>"}}` (numeru nie czytasz ze zrzutu i nie wpisujesz sam), a raport „nie przeszło” bez sprawdzenia historii karty jest niedozwolony.
-- Wysyłka wiadomości i publikacja: tylko z linią `ZGODA WŁAŚCICIELA` w karcie, płatność i zakup: tylko po kliknięciu
-  zgody na płatność; bez tego `oddaj-ekran` z prośbą „sprawdź formularz X i kliknij Y”, a w raporcie lista wpisanych
+- Wysyłka wiadomości i publikacja: tylko z linią `ZGODA WŁAŚCICIELA` w karcie; bez tego `oddaj-ekran` z prośbą „sprawdź formularz X i kliknij Y”, a w raporcie lista wpisanych
   pól (bez haseł i kodów).

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Komputer rozróżnia wybór dostawy od zapłaty, a w opcjonalnym trybie płatności na polecenie Jarvo sam sprawdza zamówienie i płaci w bezpośredniej rozmowie.
+
 - Podgląd Komputera i telefonu pozostaje otwarty między krokami i podczas oczekiwania na zgodę, a odliczanie zaczyna się po zakończeniu pracy w rozmowie.
 
 - Instalator ponawia przerwane pobieranie plików umiejętności także po pobraniu listy zmian i podaje etap oraz przyczynę błędu Git.

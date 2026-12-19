@@ -1429,6 +1429,56 @@ def test_fill_password_wyscig_nieczytelny_wpis_i_bezpieczenstwo(przegl, monkeypa
     assert st._domena_hasla("https://www.ElevenLabs.io:443/sign-up?a=1") == "elevenlabs.io"
 
 
+def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path):
+    from hq.plugin.rozmowy import Rozmowy
+
+    st, _, _ = przegl
+    wejscie.kanban = tmp_path
+    db = Rozmowy(tmp_path / "jarvo/state/rozmowy.db")
+    db.migruj()
+    wid = db.utworz_watek()["id"]
+    wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Kup plan Lite")
+    p = db.dodaj_przebieg(watek_id=wid, wpis_id=wpis["id"], agent="jarvo", sesja_id="zakup", stan="pracuje")
+    wt = _wtyczka()
+    rozmowa = wt.rozmowa_sesji("zakup")
+    k = Mcp(wejscie, {"grupa": "test-zakup-0123456789", "rozmowa": rozmowa})
+    try:
+        nr = otworz(st, "https://sklep.jarvo.test/checkout.html")
+        wybor = "WYBIERZ DOSTAWĘ I PŁATNOŚĆ"
+        js(st, nr, f"""document.querySelector('#zaplac').textContent='Zapłać';
+            document.querySelector('h1').insertAdjacentHTML('afterend',
+            '<button onclick="this.textContent=123">{wybor}</button><button>Kup teraz</button><button>BLIK</button>')""")
+
+        def klik(tekst):
+            return k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": tekst}}]})
+
+        assert klik("Zapłać")["isError"]
+        tryb = tmp_path / "jarvo/konfig/platnosci-na-polecenie"
+        tryb.parent.mkdir()
+        tryb.touch()
+        assert wt._stan(wejscie.polecenie({"polecenie": "stan", "rozmowa": rozmowa}))["platnosci_na_polecenie"]
+        assert not zgoda_karty.polecenie_rozmowy(tmp_path, wt.rozmowa_sesji("inna"))
+        db.zmien_przebieg(p["id"], stop_lokalny=1)
+        assert not zgoda_karty.polecenie_rozmowy(tmp_path, rozmowa)
+        db.zmien_przebieg(p["id"], stop_lokalny=0, zrodlo="system")
+        assert not zgoda_karty.polecenie_rozmowy(tmp_path, rozmowa)
+        db.zmien_przebieg(p["id"], zrodlo="wlasciciel")
+        assert not klik("Kup teraz")["isError"]
+        assert not klik(wybor)["isError"]
+        assert js(st, nr, "document.querySelector('button').textContent") == "123"
+        assert not klik("BLIK")["isError"]
+        assert not wejscie._platnosci()
+        assert not klik("Zapłać")["isError"]
+        assert js(st, nr, "document.getElementById('wynik').textContent") == "Płatność wysłana"
+        assert klik("Zapłać")["structuredContent"]["rule"] == "platnosc_byla"
+        assert [x["polecenie"] for x in wejscie._platnosci()] == [p["id"]]
+        db.zmien_przebieg(p["id"], stan="gotowe")
+        assert klik("Zapłać")["structuredContent"]["decision"] == "czlowiek"
+    finally:
+        k.zamknij()
+        db.zamknij()
+
+
 def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(przegl, wejscie, monkeypatch, tmp_path):
     """fill_card: karta z sejfu po nazwie wpisu w polach karty w ramce z innej witryny (jak Stripe), bez numeru
     w wyniku; bez zgody `platnosc` krok właściciela i pola puste. Klik płatności po wpisaniu karty zostaje zapisany,
@@ -1456,6 +1506,11 @@ def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(p
         assert not el["Card number"].get("value"), "zgoda na inny sklep: nic nie wpisane"
         zgoda_karty.zuzyj_zgode_platnosci(wejscie.kanban, inna["id"], teraz=1.0)              # tamta wygasła
         zgoda = zgoda_karty.zapisz_zgode_platnosci(wejscie.kanban, "14,76 USD", "jarvo.test", zrodlo="w_1:m_2")
+        wybor = "WYBIERZ DOSTAWĘ I PŁATNOŚĆ"
+        js(st, nr, f"document.querySelector('h1').insertAdjacentHTML('afterend','<button>{wybor}</button>')")
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": wybor}}]})
+        assert not w["isError"] and not wejscie._platnosci(), w
+        assert zgoda_karty.zgoda_ze_zrodla(wejscie.kanban, zgoda["zrodlo"])["uzyta_at"] is None
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "testowa"}}]})
         calosc = json.dumps(w, ensure_ascii=False)
         assert not w["isError"], json.dumps(w["structuredContent"]["steps"], ensure_ascii=False)

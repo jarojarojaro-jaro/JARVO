@@ -273,6 +273,8 @@ def _stan(odp: Dict[str, Any]) -> Dict[str, Any]:
         return odp
     wynik = {"ok": True, "dziala": True, "wstrzymane": bool(odp.get("wstrzymane")), "sesje": odp.get("sesje"),
              "drzewo_dostepnosci": bool(odp.get("atspi"))}
+    if odp.get("platnosci_na_polecenie"):
+        wynik["platnosci_na_polecenie"] = True
     if odp.get("pauza"):
         wynik["pauza"] = odp["pauza"].get("opis") or ""
         wynik["kto_wstrzymal"] = "Jarvo (czeka na właściciela)" if odp["pauza"].get("kto") == "flota" else "właściciel"

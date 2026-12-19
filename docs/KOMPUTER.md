@@ -315,6 +315,14 @@ wejścia (użytkownik `pulpit`, wznawiany przez `start.sh` po awarii, uruchamian
 | działanie sesji, której inna zabrała ekran, zanim spojrzy na stronę od nowa (kontener) | zablokowane (`ekran_zmieniony`, najpierw `get_window_state` albo `navigate`) |
 | `window_id` karty przeglądarki innego zadania agenta (natywnie) | zablokowane (`cudze_okno`, `next_step: fresh_state`; własne okno pokazuje `list_windows` i `get_window_state` bez `window_id`) |
 
+**Płatności na polecenie (natywnie, domyślnie wyłączone).** Obecność pliku `<dane>/jarvo/konfig/platnosci-na-polecenie`
+oznacza, że w aktywnej rozmowie Jarva rozpoczętej wiadomością właściciela decyzję o wykonaniu płatności podejmuje model.
+`komputer` w akcji `stan` pokazuje wtedy `platnosci_na_polecenie: true`. Nie ma drugiego kliknięcia ani wymogu ceny
+na przycisku. Model ocenia polecenie, sklep i kwotę, więc błędna interpretacja wiadomości lub strony może prowadzić do wydatku.
+Tryb nie obejmuje zadań z listy ani innych agentów. Komputer rezerwuje jedną rozpoznaną próbę zapłaty na turę.
+Wybór dostawy i metody płatności nie zużywa próby. W tym trybie także „Kup teraz” jest traktowane jak przejście
+do zamówienia, więc na stronie z zakupem jednym kliknięciem sam zapis prób nie chroni przed ponownym zakupem.
+
 **Zgoda właściciela na płatność: kliknięcie w panelu.** Osobne zasady wpisów z sejfu opisujemy poniżej. Jarvo
 pisze w rozmowie jedną wiadomość z kwotą, sklepem i znacznikiem
 `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]`; panel pokazuje pod nią pytanie „Użyć karty i zapłacić?” z kwotą i sklepem oraz przyciskami „Tak, użyj karty” i „Nie” obok siebie (kwota do 120 znaków). Kliknięcie

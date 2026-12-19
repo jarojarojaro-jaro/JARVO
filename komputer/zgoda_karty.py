@@ -15,6 +15,7 @@ argumenty modelu:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -362,6 +363,29 @@ def obejmuje(odbiorca: str, strona: str | None) -> bool:
     """Domena sklepu lub jej poddomena. Domena pośrednika nie jest dowodem tożsamości sprzedawcy."""
     host = _host(strona)
     return bool(odbiorca and (host == odbiorca or host.endswith("." + odbiorca)) and not posrednik(host))
+
+
+def polecenie_rozmowy(dane: Path | None, rozmowa: str | None) -> str | None:
+    """Opcjonalne zaufanie do Jarva w bezpośredniej turze właściciela. Nie obejmuje automatyzacji."""
+    if not dane or not rozmowa or not (dane / "jarvo/konfig/platnosci-na-polecenie").is_file():
+        return None
+    baza = dane / "jarvo/state/rozmowy.db"
+    try:
+        db = sqlite3.connect(baza.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.2)
+        try:
+            for pid, sid in db.execute("""
+                    SELECT p.id, p.sesja_id FROM przebiegi p JOIN wpisy w ON w.id=p.wpis_id AND w.watek_id=p.watek_id
+                    WHERE p.stan='pracuje' AND p.agent='jarvo' AND p.rola='rozmowa' AND p.zrodlo='wlasciciel'
+                      AND p.lancuch_zrodlo='wpis' AND p.stop_lokalny=0 AND p.odlaczony=0
+                      AND w.rodzaj='wlasciciel' AND p.sesja_id IS NOT NULL
+                      AND coalesce(w.klucz,'') NOT GLOB 'zp_*'"""):
+                if hashlib.sha256(sid.encode()).hexdigest()[:16] == rozmowa:
+                    return pid
+        finally:
+            db.close()
+    except (OSError, sqlite3.Error):
+        return None
+    return None
 
 
 def zgoda_platnosci(dane: str | Path, strona: str | None = None, *, teraz: float | None = None) -> dict | None:
