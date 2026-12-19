@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Wysunięcie okna Komputera na wierzch nie zatrzymuje płatności pytaniem do właściciela.
 - „Dokończ płatność” w zamówieniu przenosi do kasy i nie zużywa jedynej próby zapłaty.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.

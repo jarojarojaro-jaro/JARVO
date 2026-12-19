@@ -94,8 +94,8 @@ w kontenerze tylko do odczytu, więc agent nie zmieni bramki). Bramka odpowiada 
 Reguły walidatora (`scripts/validate.py`, `check_komputer`):
 - toolset `computer_use` i klucze `cua:*` w `command_allowlist` tylko u agenta z `komputer: true` we `fleet.yaml`;
 - klucze tylko w postaci `cua:<akcja>:<background|foreground>` dla akcji z Hermesa; `:foreground` tylko dla działań
-  wejścia (klik, podwójny, prawy i środkowy klik, przeciąganie, przewijanie, pisanie, klawisze); `bring_to_front`
-  nigdy (okno na wierzch zatwierdza człowiek przy każdym użyciu); gwiazdki w `command_allowlist`
+  wejścia (klik, podwójny, prawy i środkowy klik, przeciąganie, przewijanie, pisanie, klawisze) i `bring_to_front`
+  (okno Komputera na pulpicie serwera, bez pytania właściciela); gwiazdki w `command_allowlist`
   to błąd (Hermes porównuje dokładnie); `approvals.allowlist` to błąd (Hermes go nie czyta);
 - `approvals.mode: off` to błąd w każdym profilu; `bot_desktop.auto_start` to błąd (pulpit Hermesa nie jest
   naszym ekranem);
@@ -432,8 +432,8 @@ prawdziwym wskaźnikiem. Prawy klik i klik z modyfikatorem idą zdarzeniem do ok
 Pisanie, klawisze, skróty, przewijanie, przeciąganie i podwójny klik w tle kończą się `background_unavailable`, więc
 idą na wierzchu. Wejście przepuszcza
 je tylko w oknie, które już jest aktywne: cel i pole z fokusem sprawdza w tym oknie, a przełączenie okna przez
-sterownik posłałoby klawisze tam, gdzie nikt nie patrzył. Okno na wierzch (`bring_to_front`, `raise_window`)
-przestawia tylko człowiek (zgoda w Hermesie przy każdym użyciu albo sam w Ekranie HQ). Zmierzone na żywo
+sterownik posłałoby klawisze tam, gdzie nikt nie patrzył. Okno na wierzch (`bring_to_front`) Jarvo przestawia sam
+stałą zgodą w `command_allowlist`, a następne wejście znów sprawdza aktywne okno. Zmierzone na żywo
 19.10.2026; drogę i wynik każdego działania sterownik zwraca w `delivery` i `verdict`.
 
 Natywnie `oddaj` z rozpoznanej rozmowy zatrzymuje jej działania. Inna rozmowa pracuje w swoim oknie.

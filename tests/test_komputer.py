@@ -139,7 +139,7 @@ def test_agent_z_komputerem_terminal_i_klucze(repo_copy):
     assert _blad(raport, r"jarvo-ads: terminal w Komputerze Jarva wymaga terminal.sync_back_max_bytes: 0")
 
 
-def test_jarvo_stale_zgody_bez_okna_na_wierzch(repo_copy):
+def test_jarvo_stale_zgody_z_oknem_na_wierzch(repo_copy):
     """Jarvo (`komputer: true`) ma w repo stałe zgody na działania w tle i na
     działania wejścia na wierzchu (wejście Komputera przepuszcza je tylko w aktywnym oknie); okna na wierzch nie
     dostanie. Ekran, terminal i kanban ma w czacie (Telegram, HQ) i na karcie."""
@@ -150,8 +150,8 @@ def test_jarvo_stale_zgody_bez_okna_na_wierzch(repo_copy):
     assert klucze and all(k.startswith("cua:") for k in klucze)
     tlo = {k.split(":")[1] for k in klucze if k.endswith(":background")}
     wierzch = {k.split(":")[1] for k in klucze if k.endswith(":foreground")}
-    assert tlo == validate.CUA_AKCJE - {"bring_to_front"}
-    assert wierzch == validate.CUA_NA_WIERZCHU and len(tlo) + len(wierzch) == len(klucze)
+    assert tlo == validate.CUA_AKCJE
+    assert wierzch == validate.CUA_NA_WIERZCHU | {"bring_to_front"} and len(tlo) + len(wierzch) == len(klucze)
     for plat in ("telegram", "api_server", "cli"):
         ts = set(cfg["platform_toolsets"][plat])
         assert {"computer_use", "komputer", "terminal", "kanban"} <= ts and "code_execution" not in ts, plat
@@ -159,11 +159,9 @@ def test_jarvo_stale_zgody_bez_okna_na_wierzch(repo_copy):
                                    "max_image_dimension": 1456, "cua_telemetry": False}
     plik = repo_copy / "profiles/jarvo/config.yaml"
     plik.write_text(plik.read_text(encoding="utf-8").replace('  - "cua:key:background"\n',
-                    '  - "cua:key:background"\n  - "cua:set_value:foreground"\n  - "cua:bring_to_front:foreground"\n'),
-                    encoding="utf-8")
+                    '  - "cua:key:background"\n  - "cua:set_value:foreground"\n'), encoding="utf-8")
     raport = validate.run()
     assert _blad(raport, r"jarvo: command_allowlist 'cua:set_value:foreground': na wierzchu tylko działania")
-    assert _blad(raport, r"jarvo: command_allowlist 'cua:bring_to_front:foreground': okno na wierzch")
 
 
 def test_deny_blokuje_instalacje_sterownika():

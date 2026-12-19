@@ -82,7 +82,7 @@ computer_use:
 # Stałe zgody na Komputerze Jarva (klucze dokładne, bez gwiazdek): działania w tle i działania wejścia na wierzchu.
 # Na pulpicie X11 Komputera pisanie, klawisze, przewijanie, przeciąganie i podwójny klik działają tylko na wierzchu,
 # a wejście Komputera przepuszcza je tylko w oknie, które już jest aktywne (docs/KOMPUTER.md §6). Okno na wierzch
-# (`bring_to_front`, `raise_window`) zawsze zatwierdza człowiek. Płatność, wysyłkę i publikację zatrzymuje wejście
+# (`bring_to_front`) dotyczy tylko okna Komputera na pulpicie serwera. Płatność, wysyłkę i publikację zatrzymuje wejście
 # Komputera, a nie ta lista. Bez człowieka (kanban, cron) wszystko spoza listy kończy się odmową.
 command_allowlist:
   - "cua:click:background"
@@ -103,6 +103,8 @@ command_allowlist:
   - "cua:scroll:foreground"
   - "cua:type:foreground"
   - "cua:key:foreground"
+  - "cua:bring_to_front:background"
+  - "cua:bring_to_front:foreground"
 
 # Przeglądarka: wbudowane narzędzia browser_* przez agent-browser z silnikiem Lightpanda (~30 MB RAM
 # na sesję zamiast ~300 MB Chromium). Zrzuty ekranu i strony, których Lightpanda nie obsłuży,
