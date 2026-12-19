@@ -1460,7 +1460,7 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
     k = Mcp(wejscie, {"grupa": "test-zakup-0123456789", "rozmowa": rozmowa})
     try:
         nr = otworz(st, "https://sklep.jarvo.test/checkout.html")
-        wybor = "WYBIERZ DOSTAWĘ I PŁATNOŚĆ"
+        wybor = "DOKOŃCZ PŁATNOŚĆ"
         js(st, nr, f"""document.querySelector('#zaplac').textContent='Zapłać';
             document.querySelector('h1').insertAdjacentHTML('afterend',
             '<button onclick="this.textContent=123">{wybor}</button><button>Kup teraz</button><button>BLIK</button>')""")

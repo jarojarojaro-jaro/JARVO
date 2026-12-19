@@ -81,7 +81,8 @@ MAKS_CYKL = 6                     # działań w jednym powtarzanym ciągu
 # Nawigacja nie rezerwuje próby. Cała etykieta, żeby „wybierz i zapłać” pozostało zakupem.
 _WYBOR = re.compile(
     r"(?:(?:wybierz|zmień|edytuj) (?:dostawę (?:i|oraz) )?(?:(?:metodę|sposób|formę) )?płatnoś(?:ć|ci)"
-    r"|przejdź do (?:kasy|płatności|dostawy i płatności)"
+    r"|przejdź do (?:kasy|płatności|dostawy i płatności)|dokończ (?:płatność|zakup|zamówienie)|opłać zamówienie"
+    r"|(?:complete|continue to) (?:payment|checkout)"
     r"|(?:select|choose|change|edit) (?:shipping and )?payment(?: method)?|proceed to (?:checkout|payment))"
     r"[ ›»→]*", re.I)
 PLATNOSC_ODSTEP = 24 * 3600.0
