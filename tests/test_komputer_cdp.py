@@ -1652,6 +1652,53 @@ def test_odmowa_po_wpisaniu_danych_blokuje_sejf_i_klik(przegl, wejscie, monkeypa
         k.zamknij()
 
 
+def test_gmail_przed_wpisaniem_karty(przegl, wejscie, monkeypatch, tmp_path):
+    st, _, _ = przegl
+    sejf = tmp_path / "karty"
+    sejf.mkdir()
+    (sejf / "test.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31",
+                                                "cvc": "123", "imie": ""}), encoding="utf-8")
+    (tmp_path / "gmail-3ds.json").write_text('{"test":"test@example.org"}', encoding="utf-8")
+    monkeypatch.setattr(st, "sejf_kart", sejf)
+    monkeypatch.setattr(sterownik_cdp, "GMAIL", "https://poczta.jarvo.test/")
+    (tmp_path / "mail").mkdir()
+    strona = tmp_path / "mail/index.html"
+    strona.write_text('<title>Inbox - test@example.org - Gmail</title><div role="main">Inbox</div>', encoding="utf-8")
+    nr = otworz(st, "https://sklep.jarvo.test/checkout.html")
+    monkeypatch.setattr(st, "strona_testowa", tmp_path)
+    k = Mcp(wejscie)
+    try:
+        args = {"window_id": nr, "steps": [{"fill_card": {"card": "test"}}]}
+        w = k.narzedzie("run_steps", args)
+        assert not w["isError"] and "Gmail do 3-D Secure gotowy" in json.dumps(w, ensure_ascii=False), w
+        poczta, = [o for o in st.okna() if o.wlasciciel == k.sesja.klucz_ekranu and o.nr != nr]
+        assert st.aktywne_okno(k.sesja.klucz_ekranu) == nr
+        assert st._poczta_3ds(st.okno(nr), "test") is poczta
+        assert not st._gmail_gotowy(poczta, "inne@example.org")
+        monkeypatch.setattr(st, "strona_testowa", STRONA)
+        assert not k.narzedzie("navigate", {"window_id": nr, "url": "https://sklep.jarvo.test/platnosc_3ds.html"})["isError"]
+        assert st.wywolaj("wait_for", {"window_id": nr, "text": "Select an authentication mode"}, {})["structuredContent"]["ok"]
+        sc = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["structuredContent"]
+        assert sc["gmail_3ds"] == poczta.nr
+        from types import SimpleNamespace
+        wt = _wtyczka()
+        c = SimpleNamespace(poczta_3ds=None, nagranie=[])
+        monkeypatch.setitem(wt._KLIENCI, "s1", c)
+        wt._zapamietaj_migawke(c, sc)
+        gmail = {"cmd": "open", "args": {"package": "com.google.android.gm"}}
+        for tool, args in (("mcp__phone__act", gmail), ("mcp__phone__ping", {"phone": "second"})):
+            rada = wt._poczta_zamiast_telefonu(tool, args, session_id="s1")
+            assert rada["action"] == "block" and f"okno={poczta.nr}" in rada["message"]
+            assert wt._poczta_zamiast_telefonu(tool, args, session_id="s2") is None
+        wt._zapamietaj_migawke(c, {"window_id": nr, "snapshot_id": "po"})
+        assert wt._poczta_zamiast_telefonu("mcp__phone__ping", {}, session_id="s1") is None
+        js(st, poczta.nr, "document.querySelector('div').remove()")
+        assert not st._gmail_gotowy(poczta, "test@example.org")
+        assert not wejscie._platnosci()
+    finally:
+        k.zamknij()
+
+
 def test_okno_3ds_banku_w_ramce_ramki_platnosci_czytelne_i_klikalne(przegl, wejscie):
     """17.12 płatność ElevenLabs przez Stripe kartą SolCard: okno 3-D Secure banku (UQPAY) to ramka z trzeciej witryny
     w ramce płatności z innej witryny, a tryby to własne kółka wyboru nad ukrytymi <input type=radio>. Migawka

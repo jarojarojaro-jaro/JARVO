@@ -415,6 +415,16 @@ test("Os.widok: karty pod wiadomością, która je zapowiada; w trwającej turze
   eq(Os.widok([wpis, kroki(1, true), karta(2, true), karta(3, true)], [zywy]).map((x) => x.id), ["e1", "z:r1", "p2", "p3"]);
 });
 
+test("Dopisek: od razu wiadomo na które urządzenie agent czeka, po wyniku komunikat znika", () => {
+  const tel = { ts: 1, narzedzie: "mcp__phone__ping", args: { phone: "second" }, czas_ms: null };
+  const p = { stan: "pracuje", kroki: [tel, { komentarz: "tekst" }] };
+  assert.match(Os.odpowiedzNaDopisek(p), /second/);
+  assert.strictEqual(Os.odpowiedzNaDopisek({ ...p, stan: "zatrzymane" }), "");
+  tel.czas_ms = 0;
+  assert.strictEqual(Os.odpowiedzNaDopisek(p), "");
+  p.kroki.push({ narzedzie: "terminal", czas_ms: null });
+  assert.match(Os.odpowiedzNaDopisek(p), /terminal/);
+});
 test("Os.widok: trwająca praca pod ostatnim dopiskiem właściciela, nie wyżej w wątku", () => {
   // 24.11: dopisek do trwającej tury stał pod dymkiem, a praca szła dalej nad nim i wyglądało, że agent go nie widzi
   const e1 = { id: "e1", rodzaj: "wlasciciel", ts: 0 };

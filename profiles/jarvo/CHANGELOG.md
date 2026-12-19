@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Podczas oczekiwania na narzędzie panel odpowiada na dopisek informacją o trwającym kroku, a Komputer przed wpisaniem danych płatniczych sprawdza przypisaną skrzynkę Gmail do 3-D Secure.
+
 - W wąskim podglądzie urządzenia mają osobny rząd, więc „Przejmij” i „Na żywo” nie zasłaniają ikon.
 
 - Komputer rozróżnia wybór dostawy od zapłaty, a w opcjonalnym trybie płatności na polecenie Jarvo sam sprawdza zamówienie i płaci w bezpośredniej rozmowie.

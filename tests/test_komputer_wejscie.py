@@ -568,6 +568,9 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
         def register_tool(self, **kw):
             narzedzia.append(kw)
 
+        def register_hook(self, nazwa, fn):
+            assert nazwa == "pre_tool_call"
+
     monkeypatch.setenv("JARVO_KOMPUTER_GRUPA", "g" * 32)                       # klucz rodzica (brama Hermesa)
     pl.register(Ctx())
     klucz = os.environ["JARVO_KOMPUTER_GRUPA"]                                # własny klucz procesu, stały

@@ -931,7 +931,7 @@ cb.cua_driver_child_env, tool._get_backend = cua_driver_child_env, _get_backend
 pakiet.cua_backend, pakiet.tool, tools.computer_use = cb, tool, pakiet
 sys.modules.update({"tools": tools, "tools.computer_use": pakiet, "tools.computer_use.cua_backend": cb,
                     "tools.computer_use.tool": tool})
-m.register(type("Ctx", (), {"register_tool": lambda self, **kw: None})())   # Hermes ładuje wtyczki na starcie
+m.register(type("Ctx", (), {"register_tool": lambda self, **kw: None, "register_hook": lambda self, *a: None})())
 for linia in sys.stdin:
     polecenie = json.loads(linia)
     sesja = polecenie.pop("sesja", "rozmowa")

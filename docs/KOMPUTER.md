@@ -348,6 +348,10 @@ Nie klika, gdy ceny nie da się odczytać lub różni się choćby o grosz w dow
 Porównuje też rozpoznany okres płatności miesięcznej lub rocznej. Warunków odnowienia widocznych wyłącznie
 poza przyciskiem ta kontrola nie potwierdza.
 
+**Poczta do 3-D Secure.** W `<dane>/jarvo/konfig/gmail-3ds.json` można przypisać nazwie wpisu adres Gmail,
+np. `{"solcard":"agent@example.org"}`. Przed wpisaniem danych Komputer sprawdza konto i widok poczty w osobnym
+oknie tej samej rozmowy. Gdy nie potwierdzi dostępu, zwraca przyczynę przed wpisaniem danych. Nie przechowuje kodu.
+
 **Karta w sejfie.** `fill_card` wpisuje kartę z `<dane>/jarvo/konfig/karty/<nazwa>.json`. Zapisuje ją Twoje
 `jarvo komputer karta <nazwa>` (wartości z ukrytego wejścia) albo, bez terminala, agent:
 `jarvo komputer karta <nazwa> --z-pliku <plik w konfig/>` bierze z pliku sejfu konfiguracji (KLUCZ=wartość albo JSON)

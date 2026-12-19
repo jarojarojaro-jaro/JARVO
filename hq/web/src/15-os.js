@@ -842,10 +842,20 @@ const Os = (() => {
     return n >= 1000 ? T("przebieg.czyta_rozmowe", { ile: formatLiczbe(Math.round(n / 1000)) }) : T("przebieg.czyta_mysli");
   }
 
+  // Dopisek dzieli dymek, ale narzędzie sprzed podziału może nadal blokować odpowiedź.
+  function odpowiedzNaDopisek(p) {
+    if (!p || p.stan !== "pracuje") return "";
+    const k = (p.kroki || []).findLast((x) => x.narzedzie && x.komentarz == null && !x.generuje && x.czas_ms == null);
+    if (!k) return "";
+    const telefon = k.args && k.args.phone;
+    return k.narzedzie.startsWith("mcp__phone_") ? T("msg.czeka_telefon", { cel: telefon ? ` (${telefon})` : "" })
+      : T("msg.czeka_narzedzie", { nazwa: (isPL() ? k.verb : k.verb_en) || k.narzedzie });
+  }
+
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
-    szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie,
+    szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
     podzialDymka, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };
 })();

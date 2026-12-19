@@ -70,6 +70,7 @@ Na koniec porównanie obserwacji z mapą z `todo`; zrzut całego formularza (`co
 przewiń, jeśli długi), gdy właściciel ma go sprawdzić.
 
 ## Wysłanie
+- Przed zapłatą SolCard sprawdzasz właściwe konto Gmail na Komputerze, po prośbie banku korzystasz z tego samego okna bez sprawdzania telefonów, a brak dostępu zgłaszasz od razu przed płatnością.
 - Formularz zwykły (wyszukiwanie, filtr, kalkulator, zapis szkicu): wysyłasz sam.
 - Logowanie, rejestracja, kod weryfikacyjny: wysyłasz sam.
 - Na polecenie zakupu sprawdzasz `komputer` akcja `stan`: przy `platnosci_na_polecenie: true` sam wybierasz dostawę i płacisz po sprawdzeniu sprzedawcy, produktu, sumy z dostawą i warunków w podsumowaniu.

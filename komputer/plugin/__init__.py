@@ -436,6 +436,7 @@ class _Klient:
         self.lock = threading.Lock()                  # jedno wywołanie naraz (kroki oceniają stronę po poprzednich)
         self.ostatnio = time.monotonic()
         self.migawka: Optional[str] = None            # snapshot_id ostatniego `patrz` albo obserwacji `kroki`
+        self.poczta_3ds: Optional[tuple] = None
         self.elementy: Dict[int, Dict[str, Any]] = {} # rola i napis elementów tej migawki (cel numerem → napisem)
         self.adres = ""                               # adres karty po ostatnim kroku (migawka albo paragon)
         self.nagranie: List[Dict[str, Any]] = []      # udane kroki rozmowy do zapisu ścieżki (sciezki.py)
@@ -655,6 +656,10 @@ def _adres_z_paragonu(tekst: Any) -> str:
 
 def _zapamietaj_migawke(c: _Klient, sc: Dict[str, Any]) -> None:
     c.migawka = sc["snapshot_id"]
+    if sc.get("gmail_3ds"):
+        c.poczta_3ds = (sc["gmail_3ds"], sc["window_id"], time.monotonic() + 120)
+    elif c.poczta_3ds and sc.get("window_id") == c.poczta_3ds[1]:
+        c.poczta_3ds = None
     c.elementy = {e["element_index"]: {"role": e.get("role"), "label": e.get("label")}
                   for e in sc.get("elements") or [] if isinstance(e, dict) and isinstance(e.get("element_index"), int)}
     if sc.get("url"):
@@ -1055,7 +1060,25 @@ def obsluz(args: Dict[str, Any], **kontekst: Any) -> str:
     return json.dumps(wynik, ensure_ascii=False)
 
 
+def _poczta_zamiast_telefonu(tool_name="", args=None, session_id="", **_):
+    """Przy wyzwaniu banku nie trać okna czasowego na szukanie Gmaila na telefonach."""
+    if not session_id or tool_name not in ("mcp__phone__ping", "mcp__phone__act"):
+        return None
+    if tool_name.endswith("__act"):
+        a = args or {}
+        if a.get("cmd") != "open" or (a.get("args") or a).get("package") != "com.google.android.gm":
+            return None
+    with _KLIENCI_LOCK:
+        c = _KLIENCI.get(str(session_id))
+        poczta = c.poczta_3ds if c else None
+    if not poczta or time.monotonic() >= poczta[2]:
+        return None
+    return {"action": "block", "message": f"Telefon pominięty. Gmail jest w Komputerze w oknie {poczta[0]}. "
+            f"Użyj komputer akcja=patrz okno={poczta[0]}, po odczycie wróć do banku w oknie {poczta[1]}."}
+
+
 def register(ctx) -> None:
+    ctx.register_hook("pre_tool_call", _poczta_zamiast_telefonu)
     grupa_ekranu()                    # przed pierwszym computer_use: jego bramki dziedziczą klucz z otoczenia
     zwiaz_computer_use()              # i rozmowę swojej sesji Hermesa (okno Komputera na rozmowę)
     ponawiaj_po_zamknieciu()          # po restarcie Komputera computer_use łączy się od nowa zamiast „Connection closed”

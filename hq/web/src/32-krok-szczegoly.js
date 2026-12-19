@@ -1,6 +1,25 @@
 // Rozwinięty krok (jak w terminalu): myśl tuż przed wywołaniem, argumenty (polecenie, plik, wzorzec…), diff edycji
 // i wynik przycięty z „Pokaż więcej” (sufit serwera). Dane z GET /rozmowy/{id}/krok dopiero po kliknięciu (oś ich nie
 // niesie); krok z wynikiem zostaje w pamięci karty, krok w toku pyta serwer przy każdym rozwinięciu.
+Object.assign(SLOWNIK.pl, {
+  "krok.wynik": "Wynik", "krok.zmiana": "Zmiana", "krok.pusty": "(pusty wynik)",
+  "krok.w_toku": "Wynik jeszcze nie przyszedł: krok trwa.", "krok.poufny": "Wynik ukryty: krok dotyka pliku z poświadczeniami.",
+  "krok.wiecej": "Pokaż więcej", "krok.sufit": "Dalej przycięte: całość jest w sesji agenta.", "krok.kod": "kod {n}",
+  "krok.linie": { one: "{n} linia", few: "{n} linie", many: "{n} linii", other: "{n} linii" },
+  "krok.a_polecenie": "Polecenie", "krok.a_plik": "Plik", "krok.a_pliki": "Pliki", "krok.a_wzorzec": "Wzorzec",
+  "krok.a_zapytanie": "Zapytanie", "krok.a_adres": "Adres", "krok.a_tresc": "Treść", "krok.a_kod": "Kod",
+  "krok.a_zmiany": "Zmiany", "krok.a_wejscie": "Wejście", "krok.a_tytul": "Tytuł", "krok.a_jezyk": "Język",
+});
+Object.assign(SLOWNIK.en, {
+  "krok.wynik": "Result", "krok.zmiana": "Change", "krok.pusty": "(empty result)",
+  "krok.w_toku": "No result yet: the step is still running.", "krok.poufny": "Result hidden: the step touches a credentials file.",
+  "krok.wiecej": "Show more", "krok.sufit": "Still trimmed: the full output is in the agent's session.", "krok.kod": "exit {n}",
+  "krok.linie": { one: "{n} line", other: "{n} lines" },
+  "krok.a_polecenie": "Command", "krok.a_plik": "File", "krok.a_pliki": "Files", "krok.a_wzorzec": "Pattern",
+  "krok.a_zapytanie": "Query", "krok.a_adres": "URL", "krok.a_tresc": "Content", "krok.a_kod": "Code",
+  "krok.a_zmiany": "Edits", "krok.a_wejscie": "Input", "krok.a_tytul": "Title", "krok.a_jezyk": "Language",
+});
+
 const krokiPamiec = new Map();
 const KROKI_PAMIEC_MAKS = 100;
 const ARGUMENTY_KROKU = { command: "polecenie", cmd: "polecenie", path: "plik", file_path: "plik", paths: "pliki",

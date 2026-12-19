@@ -129,9 +129,10 @@ POLA_KARTY = (
 # kształtem co dopiski wejścia przy płatności: `warning` i osobny blok tekstu.
 WZOR_3DS = re.compile(r"transaction verification|one[- ]?time pass(?:code|word)|\b3-?d ?secure\b|verified by visa"
                       r"|visa secure|mastercard (?:identity|id) check|securecode", re.I)
-RADA_3DS = ("Na stronie płatności jest okno 3-D Secure banku: wybierz kod jednorazowy mailem, kod przychodzi w ciągu "
-            "minuty na agentjarvo@gmail.com od SolCard w mailu „Transaction Confirmation” (adres pokazany w oknie "
-            "banku nie ma znaczenia) i trzeba go wpisać w ciągu 2 minut.")
+GMAIL = "https://mail.google.com/"
+RADA_3DS = ("Bank wymaga 3-D Secure. Przy kodzie e-mail użyj przygotowanego okna Gmail w Komputerze, "
+            "bez telefonu. Dla SolCard sprawdź najnowszy mail „Transaction Confirmation” dla tej transakcji "
+            "i wpisz kod w oknie banku w ciągu 2 minut. Nie podawaj kodu w rozmowie.")
 STAN_WAZNY = 2.0                   # s: tyle drzewo okna służy za stan sprzed działania (dalej nowe przed działaniem)
 PARAGON_WIERSZE = 10               # nowych elementów w paragonie
 STANY_PARAGONU = ("checked", "expanded", "selected", "disabled")   # stany, których zmiana to efekt działania
@@ -634,6 +635,7 @@ class Okno:
         self.nr, self.target_id, self.sesja = nr, target_id, sesja
         self.tytul = self.url = ""
         self.dialog: dict | None = None
+        self.gmail_3ds: int | None = None
         self.wybor_pliku: dict | None = None        # wybór pliku otwarty przez ostatnie działanie agenta
         self.wybor_wlasciciela: dict | None = None  # ostatni wybór pliku (sesja, węzeł): wypełnia go właściciel
         self.fokus_oceniony: tuple | None = None    # (element z fokusem, czas) z ostatniej oceny zasad
@@ -2018,6 +2020,10 @@ class Sterownik:
             sc.update(offscreen_count=info["poza"], covered_count=info["zasloniete"])
             if self._okno_3ds(okno, wszystkie, pelna):
                 sc["warning"] = RADA_3DS
+                gmail = self.okno(okno.gmail_3ds)
+                if gmail and gmail.wlasciciel == okno.wlasciciel and gmail.url.startswith(GMAIL):
+                    sc["gmail_3ds"] = gmail.nr
+                    sc["warning"] += f" Gmail: okno {gmail.nr}. Po odczycie wróć do okna {okno.nr}."
         wybor = okno.wybor_wlasciciela
         if wybor and time.monotonic() - wybor["czas"] < 300:
             sc["file_chooser"] = {"mode": wybor.get("tryb"),
@@ -3153,6 +3159,63 @@ class Sterownik:
             return UKRYTA_KARTA
         return self._bez_hasla(bez_numeru_karty(wartosc))
 
+    def _gmail_gotowy(self, okno: Okno, adres: str) -> bool:
+        """Sprawdź pochodzenie, konto i widok skrzynki bez pobierania treści wiadomości."""
+        if okno.dialog:
+            return False
+        try:
+            ctx = self._swiat(okno, okno.sesja)
+            wynik = self.b.wyslij("Runtime.evaluate", {
+                "expression": """[location.origin + '/', document.title, !!document.querySelector('[role=main]')]""",
+                "contextId": ctx, "returnByValue": True}, okno.sesja, czas=2)
+            origin, tytul, widok = wynik["result"]["value"]
+        except (cdp.BladCDP, KeyError, TypeError, ValueError):
+            okno.swiaty.clear()
+            return False
+        return origin == GMAIL and widok and adres in tytul.casefold().split(" - ")
+
+    def _poczta_3ds(self, sklep: Okno, nazwa: str) -> Okno | None:
+        plik = self.sejf_kart.parent / "gmail-3ds.json"
+        try:
+            adres = json.loads(plik.read_text(encoding="utf-8")).get(nazwa)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, AttributeError) as e:
+            raise BladSterownika("poczta_3ds", "Nie można odczytać ustawień poczty 3-D Secure.") from e
+        if adres is None:
+            return None
+        if not isinstance(adres, str) or not re.fullmatch(r"[^@\s]+@[^@\s]+", adres):
+            raise BladSterownika("poczta_3ds", "Niepoprawny adres poczty 3-D Secure.")
+        adres = adres.casefold()
+        wl = sklep.wlasciciel
+        for o in self.okna():
+            if o is not sklep and o.wlasciciel == wl and o.url.startswith(GMAIL) and self._gmail_gotowy(o, adres):
+                return o
+        poczta = self._nowa_karta(nowe_okno=wl is not None)
+        if poczta is None:
+            raise BladSterownika("poczta_3ds", "Nie otwarto osobnego okna Gmail. Nie wpisano karty.")
+        if wl is not None:
+            with self._lock:
+                self._przypisz(poczta, wl)
+        try:
+            self.b.wyslij("Page.navigate", {"url": GMAIL + "mail/?authuser=" + quote(adres) + "#inbox"},
+                          poczta.sesja, czas=CZAS_NAWIGACJI)
+            koniec = time.monotonic() + 15
+            while time.monotonic() < koniec:
+                if self._gmail_gotowy(poczta, adres):
+                    return poczta
+                if poczta.url.startswith("https://accounts.google.com/") or not self.okno(poczta.nr):
+                    break
+                time.sleep(0.25)
+            raise BladSterownika("poczta_3ds", f"Nie potwierdzono skrzynki Gmail w oknie {poczta.nr}. "
+                                "Sprawdź tam logowanie przed płatnością. Nie wpisano karty, nie używaj telefonu.")
+        finally:
+            self._na_wierzch(sklep)
+            with self._lock:
+                if wl is not None:
+                    self._przypisz(sklep, wl)
+                self._aktywne = sklep.nr
+
     def fill_card(self, args: dict) -> dict:
         """Karta z sejfu w polach karty strony: klik w pole jak ręką, fokus sprawdzony, stara treść zaznaczona
         i zastąpiona, znak po znaku (Stripe formatuje numer na każde zdarzenie input). Wartości nie ma w wyniku
@@ -3161,6 +3224,10 @@ class Sterownik:
         if okno.dialog:
             return _blad("cel", "strona czeka na okno JavaScript: najpierw OK albo Anuluj (zrób get_window_state)")
         nazwa = args.get("card")
+        adres_sklepu = okno.url
+        poczta = self._poczta_3ds(okno, nazwa) if self.karta_w_sejfie(nazwa) else None
+        if poczta and (okno.url != adres_sklepu or okno.dialog or self.okno(okno.nr) is not okno):
+            return _blad("poczta_3ds", "Strona zmieniła się podczas sprawdzania Gmail. Nie wpisano karty.")
         karta = self._karta_z_sejfu(nazwa)
         pola = self._pola_karty(okno)
         if "numer" not in pola:
@@ -3190,6 +3257,9 @@ class Sterownik:
         brak = [opisy[r] for r in ("waznosc", "cvc") if r not in pola]
         tekst = (f"karta „{nazwa}” (końcówka {karta['numer'][-4:]}) wpisana z sejfu: {', '.join(wpisane)}"
                  + (f"; na stronie nie znalazłem pola: {', '.join(brak)}" if brak else ""))
+        okno.gmail_3ds = poczta.nr if poczta else None
+        if poczta:
+            tekst += f"; Gmail do 3-D Secure gotowy w oknie {poczta.nr}, sklep w oknie {okno.nr}. Nie używaj telefonu."
         return self._po_dzialaniu(okno, tekst, str(args.get("delivery_mode") or "background"))
 
     @staticmethod
@@ -4367,7 +4437,7 @@ class Sterownik:
                         el["new"] = True
                 sc["observation"] = {"ok": True, "elements": elementy, **{k: osc[k] for k in (
                     "snapshot_id", "window_id", "title", "url", "element_count", "offscreen_count", "covered_count",
-                    "dialog", "file_chooser", "screenshot_error", "warning") if k in osc}}
+                    "dialog", "file_chooser", "screenshot_error", "warning", "gmail_3ds") if k in osc}}
                 if baza is not None and nr == nr_paczki:
                     sc["observation"]["new_count"] = len(nowe)
                 tytul_obs = self._bez_hasla(str(osc.get("title") or ""))
