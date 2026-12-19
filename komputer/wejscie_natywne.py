@@ -598,6 +598,9 @@ class SesjaNatywna(wejscie.Sesja):
             byla = self.wejscie.poprzednia_platnosc(strona, tytul)
         except (OSError, ValueError):
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_odczyt", "Nie można odczytać historii prób płatności.")
+        if byla and self.ctx.polecenie and byla.get("polecenie") != self.ctx.polecenie:
+            # Historia domeny operatora obejmuje też inne zakupy. Unikalność polecenia sprawdza zapis pod blokadą.
+            byla = None
         if byla and swieza and swieza["utworzona"] > byla["t"] and swieza["uzyta_at"] is None:
             byla = None
         if byla is not None:
@@ -668,6 +671,9 @@ class SesjaNatywna(wejscie.Sesja):
         polecenie = self.ctx.polecenie
         if polecenie and polecenie != self.ctx.tura_wlasciciela():
             raise ValueError("Tura właściciela zakończona")
+        if polecenie and polecenie.startswith("zp_"):
+            if not zgoda_karty.zuzyj_zgode_platnosci(self.wejscie.kanban, polecenie, kto=karta or f"sesja {self.nr}"):
+                raise ValueError("Zgoda użyta lub wygasła")
         if not zgoda and not z_sejfu and not polecenie:
             raise ValueError("Brak uprawnienia do płatności")
         if zgoda and not zgoda_karty.zuzyj_zgode_platnosci(
@@ -862,7 +868,7 @@ class WejscieNatywne:
         with self._lock, Zamek(self._plik_platnosci.with_suffix(".lock")):
             wpisy = self._platnosci()
             teraz = time.time()
-            if any(self._ta_sama_proba(x, strona, tytul, teraz) and
+            if not polecenie and any(self._ta_sama_proba(x, strona, tytul, teraz) and
                    (not zgoda or x["t"] >= zgoda["utworzona"]) for x in reversed(wpisy)):
                 raise ValueError("Istnieje już próba tej płatności")
             if polecenie and any(x.get("polecenie") == polecenie for x in wpisy):

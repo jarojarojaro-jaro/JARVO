@@ -320,6 +320,9 @@ oznacza, że w aktywnej rozmowie Jarva rozpoczętej wiadomością właściciela 
 `komputer` w akcji `stan` pokazuje wtedy `platnosci_na_polecenie: true`. Nie ma drugiego kliknięcia ani wymogu ceny
 na przycisku. Model ocenia polecenie, sklep i kwotę, więc błędna interpretacja wiadomości lub strony może prowadzić do wydatku.
 Tryb nie obejmuje zadań z listy ani innych agentów. Komputer rezerwuje jedną rozpoznaną próbę zapłaty na turę.
+Tryb działa na kolejnych stronach HTTPS, również po przejściu do pośrednika i w turze z aktywnego potwierdzenia w tej rozmowie.
+Historia innych poleceń na tej samej domenie nie blokuje zakupu. Przed nowym poleceniem sprawdź stan poprzedniego zamówienia:
+nowa wiadomość może uruchomić kolejne obciążenie. Zasady zgody na domenę poniżej dotyczą trybu standardowego.
 Wybór dostawy i metody płatności nie zużywa próby. W tym trybie także „Kup teraz” jest traktowane jak przejście
 do zamówienia, więc na stronie z zakupem jednym kliknięciem sam zapis prób nie chroni przed ponownym zakupem.
 

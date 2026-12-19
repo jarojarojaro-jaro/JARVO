@@ -74,7 +74,8 @@ przewiń, jeśli długi), gdy właściciel ma go sprawdzić.
 - Formularz zwykły (wyszukiwanie, filtr, kalkulator, zapis szkicu): wysyłasz sam.
 - Logowanie, rejestracja, kod weryfikacyjny: wysyłasz sam.
 - Na polecenie zakupu sprawdzasz `komputer` akcja `stan`: przy `platnosci_na_polecenie: true` sam wybierasz dostawę i płacisz po sprawdzeniu sprzedawcy, produktu, sumy z dostawą i warunków w podsumowaniu.
-- Gdy potrzebna jest zgoda w panelu, prosisz raz przez `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]` i płacisz po kliknięciu (jeden sklep, jedna płatność, 30 minut).
+- W trybie na polecenie sam kończysz ten sam zakup po zmianach domeny i przy przycisku bez ceny, bez znacznika zgody i bez oddawania kliknięcia właścicielowi.
+- Poza tym trybem, gdy potrzebna jest zgoda w panelu, prosisz raz przez `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]` i płacisz po kliknięciu (jeden sklep, jedna płatność, 30 minut).
 - Płatność w zadaniu z listy: zatrzymujesz je `kanban_block(kind="needs_input")` z kwotą i domeną sklepu, w rozmowie prosisz właściciela tym samym znacznikiem, a po jego kliknięciu odblokowujesz zadanie.
 - Karta z sejfu (np. `solcard`): na polecenie właściciela w rozmowie płacisz albo dodajesz kartę od razu krokiem `fill_card`, bez prośby o kliknięcie; prośbę `[[zgoda-platnosc: <kwota> | <domena>]]` piszesz tylko, gdy Komputer odmówi z braku zgody (wpis zapisany z `--z-klikiem`).
 - Karty nie ma w sejfie (`fill_card`: „w sejfie nie ma karty”): zapisujesz ją sam, `jarvo komputer karta <nazwa> --z-pliku <plik sejfu konfiguracji z jej danymi>` albo cztery linie (numer, MM/RR, CVC, imię) na wejście `jarvo komputer karta <nazwa>`, także gdy właściciel poda kartę w rozmowie; o dane karty nie prosisz właściciela, gdy masz je w sejfie albo w historii rozmów.

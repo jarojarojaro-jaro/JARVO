@@ -1429,7 +1429,8 @@ def test_fill_password_wyscig_nieczytelny_wpis_i_bezpieczenstwo(przegl, monkeypa
     assert st._domena_hasla("https://www.ElevenLabs.io:443/sign-up?a=1") == "elevenlabs.io"
 
 
-def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path):
+@pytest.mark.parametrize("potwierdzenie", [False, True])
+def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie, monkeypatch):
     from hq.plugin.rozmowy import Rozmowy
 
     st, _, _ = przegl
@@ -1437,7 +1438,11 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path):
     db = Rozmowy(tmp_path / "jarvo/state/rozmowy.db")
     db.migruj()
     wid = db.utworz_watek()["id"]
-    wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Kup plan Lite")
+    klucz = None
+    if potwierdzenie:
+        klucz = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "14,76 USD", "sklep.jarvo.test",
+                                                   zrodlo=wid + ":zakup", adresat="jarvo")["id"]
+    wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Kup plan Lite", klucz=klucz)
     p = db.dodaj_przebieg(watek_id=wid, wpis_id=wpis["id"], agent="jarvo", sesja_id="zakup", stan="pracuje")
     wt = _wtyczka()
     rozmowa = wt.rozmowa_sesji("zakup")
@@ -1466,12 +1471,21 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path):
         assert not klik("Kup teraz")["isError"]
         assert not klik(wybor)["isError"]
         assert js(st, nr, "document.querySelector('button').textContent") == "123"
-        assert not klik("BLIK")["isError"]
         assert not wejscie._platnosci()
+        monkeypatch.setattr(zgoda_karty, "POSREDNICY", (*zgoda_karty.POSREDNICY, "jarvo-platnosci.test"))
+        wejscie.zapisz_platnosc("jarvo-platnosci.test", "Inne zamówienie", polecenie="poprzednie")
+        js(st, nr, """document.querySelectorAll('button')[2].onclick=()=>{
+            location.href='https://jarvo-platnosci.test/checkout.html'}; true""")
+        assert not klik("BLIK")["isError"]
+        assert st.wywolaj("wait_for", {"window_id": nr, "text": "14,76 USD"}, {})["structuredContent"]["ok"]
+        assert st.okno(nr).url == "https://jarvo-platnosci.test/checkout.html"
+        js(st, nr, "document.querySelector('#zaplac').textContent='Zapłać'")
         assert not klik("Zapłać")["isError"]
         assert js(st, nr, "document.getElementById('wynik').textContent") == "Płatność wysłana"
-        assert klik("Zapłać")["structuredContent"]["rule"] == "platnosc_byla"
-        assert [x["polecenie"] for x in wejscie._platnosci()] == [p["id"]]
+        assert klik("Zapłać")["isError"]
+        assert [x["polecenie"] for x in wejscie._platnosci()] == ["poprzednie", klucz or p["id"]]
+        if klucz:
+            assert zgoda_karty.zgoda_ze_zrodla(tmp_path, wid + ":zakup")["uzyta_at"] is not None
         db.zmien_przebieg(p["id"], stan="gotowe")
         assert klik("Zapłać")["structuredContent"]["decision"] == "czlowiek"
     finally:

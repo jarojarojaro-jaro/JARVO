@@ -373,14 +373,23 @@ def polecenie_rozmowy(dane: Path | None, rozmowa: str | None) -> str | None:
     try:
         db = sqlite3.connect(baza.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.2)
         try:
-            for pid, sid in db.execute("""
-                    SELECT p.id, p.sesja_id FROM przebiegi p JOIN wpisy w ON w.id=p.wpis_id AND w.watek_id=p.watek_id
+            for pid, sid, klucz, wid in db.execute("""
+                    SELECT p.id, p.sesja_id, coalesce(w.klucz,''), p.watek_id
+                    FROM przebiegi p JOIN wpisy w ON w.id=p.wpis_id AND w.watek_id=p.watek_id
                     WHERE p.stan='pracuje' AND p.agent='jarvo' AND p.rola='rozmowa' AND p.zrodlo='wlasciciel'
                       AND p.lancuch_zrodlo='wpis' AND p.stop_lokalny=0 AND p.odlaczony=0
                       AND w.rodzaj='wlasciciel' AND p.sesja_id IS NOT NULL
-                      AND coalesce(w.klucz,'') NOT GLOB 'zp_*'"""):
-                if hashlib.sha256(sid.encode()).hexdigest()[:16] == rozmowa:
-                    return pid
+                      AND coalesce(w.klucz,'') NOT GLOB 'nie_zp_*'"""):
+                if hashlib.sha256(sid.encode()).hexdigest()[:16] != rozmowa:
+                    continue
+                if klucz.startswith("zp_"):
+                    # Kontynuacja z panelu należy do tego samego zakupu również po przekierowaniu.
+                    z = zgoda_platnosci(dane)
+                    if not (z and z["id"] == klucz and z["zrodlo"].startswith(wid + ":")
+                            and z.get("adresat") == "jarvo" and z["uzyta_at"] is None):
+                        return None
+                    return klucz
+                return pid
         finally:
             db.close()
     except (OSError, sqlite3.Error):
