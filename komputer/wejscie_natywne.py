@@ -85,6 +85,7 @@ _WYBOR = re.compile(
     r"|(?:complete|continue to) (?:payment|checkout)"
     r"|(?:select|choose|change|edit) (?:shipping and )?payment(?: method)?|proceed to (?:checkout|payment))"
     r"[ ›»→]*", re.I)
+_POTWIERDZENIE = re.compile(r"(?:potwierdź|potwierdzam) (?:płatność|zapłatę)|confirm (?:the )?payment", re.I)
 PLATNOSC_ODSTEP = 24 * 3600.0
 OKNO_PLATNOSCI = 3600.0           # s: tyle karta przeglądarki z wpisanymi danymi karty liczy się jako płatność w toku
 WYPELNIJ_KARTE = "fill_card"
@@ -611,6 +612,9 @@ class SesjaNatywna(wejscie.Sesja):
             byla = None
         if byla and swieza and swieza["utworzona"] > byla["t"] and swieza["uzyta_at"] is None:
             byla = None
+        if byla and self.ctx.polecenie and byla.get("polecenie") == self.ctx.polecenie \
+                and _POTWIERDZENIE.fullmatch(przycisk[0].strip()):
+            return None     # ta sama płatność w tej turze: potwierdzenie CVV po 3-D Secure, nie nowa zapłata
         if byla is not None:
             try:
                 kiedy = datetime.fromtimestamp(byla["t"]).strftime("%d.%m.%Y %H:%M")

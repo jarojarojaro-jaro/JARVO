@@ -887,7 +887,7 @@ def test_wait_for_tekst_po_chwili_zniknienie_adres_i_czysty_limit(przegl, wejsci
         w = k.narzedzie("wait_for", {"window_id": nr, "text": "Gotowe po chwili", "gone": True, "timeout_ms": 300})
         assert w["structuredContent"]["code"] == "czas_minal" and "nadal jest" in w["structuredContent"]["message"]
         w = k.narzedzie("wait_for", {"window_id": nr, "url": "https://sklep.jarvo.test/*.html"})
-        assert not w["isError"], w
+        assert not w["isError"], w["content"][0]["text"]
         assert k.narzedzie("wait_for", {"window_id": nr})["structuredContent"]["code"] == "warunek"
         js(st, nr, "setTimeout(() => { const b = document.createElement('button'); b.textContent = 'Późny przycisk';"
                    " b.onclick = () => wynik('Kliknięto późny'); document.body.prepend(b); }, 1000); 1")
@@ -1499,6 +1499,17 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
             assert not klik("Potwierdź płatność")["isError"]
             assert js(st, nr, "document.activeElement.autocomplete") == "one-time-code"
         assert klik("Zapłać")["isError"]
+        if not potwierdzenie:       # po 3-D Secure Allegro pyta o samo CVV i „Potwierdź płatność”: ta sama płatność
+            (tmp_path / "floty.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31",
+                                                             "cvc": "123", "imie": ""}), encoding="utf-8")
+            monkeypatch.setattr(st, "sejf_kart", tmp_path)
+            js(st, nr, """document.body.innerHTML='<label>CVV (trzycyfrowy kod na odwrocie karty)<input id="c">'
+                + '</label><button onclick="this.textContent=1">Potwierdź płatność</button><button>Zapłać</button>'""")
+            w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "floty"}}]})
+            assert not w["isError"] and js(st, nr, "document.getElementById('c').value") == "123", w["content"][0]["text"]
+            w = klik("Potwierdź płatność")
+            assert not w["isError"] and js(st, nr, "document.querySelector('button').textContent") == "1", \
+                w["content"][0]["text"]
         assert [x["polecenie"] for x in wejscie._platnosci()] == ["poprzednie", klucz or p["id"]]
         if klucz:
             assert zgoda_karty.zgoda_ze_zrodla(tmp_path, wid + ":zakup")["uzyta_at"] is not None
@@ -1814,7 +1825,7 @@ def test_okno_3ds_banku_w_ramce_ramki_platnosci_czytelne_i_klikalne(przegl, wejs
 
     def patrz() -> tuple[dict, dict]:
         w = k.narzedzie("get_window_state", {**cel, "include_screenshot": False})
-        assert not w["isError"], w
+        assert not w["isError"], w["content"][0]["text"]
         return w, {e["label"]: e for e in w["structuredContent"]["elements"] if e.get("label")}
 
     def okno_banku(adres: str = "") -> None:

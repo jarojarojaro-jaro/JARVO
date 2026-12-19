@@ -3238,7 +3238,7 @@ class Sterownik:
             return _blad("poczta_3ds", "Strona zmieniła się podczas sprawdzania Gmail. Nie wpisano karty.")
         karta = self._karta_z_sejfu(nazwa)
         pola = self._pola_karty(okno)
-        if "numer" not in pola:
+        if "numer" not in pola and set(pola) != {"cvc"}:     # samo CVC: sklep potwierdza zapisaną kartę po 3-D Secure
             return _blad("pola_karty", "na stronie nie ma pola numeru karty (może jest w okienku albo pod przyciskiem "
                                        "„Karta”); otwórz formularz karty i spróbuj znowu")
         okno.pasek = None
@@ -3264,7 +3264,7 @@ class Sterownik:
             wpisane.append(opisy[rodzaj])
         brak = [opisy[r] for r in ("waznosc", "cvc") if r not in pola]
         tekst = (f"karta „{nazwa}” (końcówka {karta['numer'][-4:]}) wpisana z sejfu: {', '.join(wpisane)}"
-                 + (f"; na stronie nie znalazłem pola: {', '.join(brak)}" if brak else ""))
+                 + (f"; na stronie nie znalazłem pola: {', '.join(brak)}" if brak and "numer" in pola else ""))
         okno.gmail_3ds = poczta.nr if poczta else None
         if poczta:
             tekst += f"; Gmail do 3-D Secure gotowy w oknie {poczta.nr}, sklep w oknie {okno.nr}. Nie używaj telefonu."
