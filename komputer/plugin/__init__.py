@@ -87,7 +87,7 @@ KROK_SCHEMAT = {"type": "object", "minProperties": 1, "maxProperties": 1, "addit
         ("wait_for", "{\"text\": \"Wyniki\", \"timeout_ms\": 10000} (także \"gone\": true albo \"url\")"),
         ("fill_card", "{\"card\": \"solcard\"}: karta z sejfu w polach karty"),
         ("fill_password", "{\"login\": \"jan@x.pl\"}: hasło konta z sejfu"))}}
-CZASY = {"patrz": 60.0, "idz": 60.0, "czekaj": 45.0, "kroki": 150.0, "odtworz": 150.0}   # s na odpowiedź wejścia
+CZASY = {"patrz": 60.0, "idz": 60.0, "czekaj": 45.0, "kroki": 150.0, "odtworz": 150.0, "autoryzacja": 45.0}
 MAKS_POKAZ_NAGRANIA = 20                  # wpisów nagrania rozmowy w akcja=sciezki
 DOMYSLNIE_ELEMENTOW = 150
 MAKS_ELEMENTOW = 400
@@ -162,6 +162,8 @@ SCHEMAT: Dict[str, Any] = {
         "w jednym wywołaniu: klik, pisanie, klawisz, przewijanie, przejście, czekanie; cel numerem z ostatniego "
         "patrz albo napisem; zasady sprawdzają każdy krok, paczka staje na pierwszym, który robi właściciel) → "
         "odczyt z `obserwuj: true` albo patrz. akcja=czekaj: tekst, jego zniknięcie albo adres (do 30 s). "
+        "3D Secure SolCard: akcja=autoryzacja (okno banku) wybiera e-mail, czeka na nową wiadomość i zwraca "
+        "numery pól banku bez zrzutów. Użyj raz przy wyborze metody, nie klikaj ponownie Zapłać. "
         "computer_use tylko do zrzutu (canvas, wygląd, dowód kroku). "
         "akcja=stan: czy działa, czy jest pauza i dlaczego. "
         "akcja=dziennik: ostatnie decyzje twardych zasad. "
@@ -176,7 +178,7 @@ SCHEMAT: Dict[str, Any] = {
         "type": "object",
         "properties": {
             "akcja": {"type": "string", "enum": ["stan", "dziennik", "oddaj", "idz", "patrz", "kroki", "czekaj",
-                                                 "sciezki", "zapisz_sciezke", "odtworz"]},
+                                                 "sciezki", "zapisz_sciezke", "odtworz", "autoryzacja"]},
             "prosba": {"type": "string", "description": (
                 "Dla akcja=oddaj: co właściciel ma zrobić w oknie Komputera (VNC do pulpitu serwera, Tailscale), "
                 "jednym zdaniem (gdzie i co kliknąć). "
@@ -657,7 +659,9 @@ def _adres_z_paragonu(tekst: Any) -> str:
 def _zapamietaj_migawke(c: _Klient, sc: Dict[str, Any]) -> None:
     c.migawka = sc["snapshot_id"]
     if sc.get("gmail_3ds"):
-        c.poczta_3ds = (sc["gmail_3ds"], sc["window_id"], time.monotonic() + 120)
+        para = (sc["gmail_3ds"], sc["window_id"])
+        if not c.poczta_3ds or c.poczta_3ds[:2] != para:
+            c.poczta_3ds = (*para, time.monotonic() + 120)
     elif c.poczta_3ds and sc.get("window_id") == c.poczta_3ds[1]:
         c.poczta_3ds = None
     c.elementy = {e["element_index"]: {"role": e.get("role"), "label": e.get("label")}
@@ -916,10 +920,89 @@ def _odtworz(args: Dict[str, Any], c: _Klient, cel: Dict[str, Any]) -> str:
     return "\n".join(linie + (["widok strony:", *widok] if widok else []))
 
 
+_GMAIL = "https://mail.google.com/mail/"
+
+
+def _autoryzacja(c: _Klient, okno: Optional[int], *, po_kliku=False) -> str:
+    """Jedna runda modelu od wyboru kanału do nowej wiadomości. Bez odczytu kodu i bez ponawiania kliknięć."""
+    koniec = time.monotonic() + CZASY["autoryzacja"]
+
+    def stan(nr):
+        w = c.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False},
+                        max(1, koniec - time.monotonic()))
+        return {} if w.get("isError") else w.get("structuredContent") or {}
+
+    def wiadomosci(sc):
+        return [e for e in sc.get("elements", []) if e["role"] == "table row"
+                and "transaction confirmation" in str(e.get("label")).casefold()
+                and "solcard" in str(e.get("label")).casefold()]
+
+    bank = stan(okno) if okno else {}
+    if po_kliku:
+        # Bank dołącza ramkę asynchronicznie. Nie powtarzaj zapłaty ani wyboru metody.
+        do_wyboru = min(koniec, time.monotonic() + 15)
+        while bank and time.monotonic() < do_wyboru:
+            if bank.get("gmail_3ds") and any(e["role"] in ("entry", "password text", "radio button", "label")
+                                            and e["element_index"] for e in bank["elements"]):
+                break
+            if bank.get("dialog") or bank.get("warning") and not bank.get("gmail_3ds"):
+                break
+            time.sleep(0.5)
+            bank = stan(okno)
+        if not bank.get("gmail_3ds"):
+            return "Nie wykryto wyboru 3D Secure. Sprawdź wynik w sklepie i u wydawcy, nie ponawiaj płatności."
+    gmail = bank.get("gmail_3ds")
+    if not gmail or bank.get("window_id") != okno:
+        return "Brak aktywnego wyboru 3D Secure z przygotowaną pocztą. Sprawdź stan banku, nie ponawiaj płatności."
+    elementy = bank["elements"]
+    email = [e for e in elementy if e["role"] in ("label", "radio button")
+             and re.search(r"one.time passcode sent to my email", str(e.get("label")), re.I)]
+    dalej = [e for e in elementy if e["role"] in ("link", "push button") and e.get("label") == "Next"]
+    if len(email) != 1 or len(dalej) != 1:
+        _zapamietaj_migawke(c, bank)
+        return "Nie wysłano ponownie kodu. Stan banku:\n" + "\n".join(_opis_migawki(bank))
+    poczta = stan(gmail)
+    if not poczta.get("url", "").startswith(_GMAIL) or poczta["url"].partition("#")[2] != "inbox":
+        return f"Przed wysłaniem kodu otwórz Odebrane w oknie {gmail}. Nie kliknięto Next."
+    stare = {e["label"] for e in wiadomosci(poczta)}
+    cele = dalej if "checked" in email[0].get("states", []) else email + dalej
+    w = c.narzedzie("run_steps", {"window_id": okno, "snapshot_id": bank["snapshot_id"],
+                    "steps": [{"click": {"element_index": e["element_index"]}} for e in cele]},
+                    max(1, koniec - time.monotonic()))
+    if w.get("isError"):
+        return _blad(w)
+    _zapamietaj_migawke(c, bank)
+    while time.monotonic() < koniec:
+        poczta = stan(gmail)
+        if not poczta.get("url", "").startswith(_GMAIL) or poczta["url"].partition("#")[2] != "inbox":
+            break
+        nowe = [e for e in wiadomosci(poczta) if e["label"] not in stare]
+        if len(nowe) > 1:
+            break
+        if nowe:
+            bank = stan(okno)
+            if bank.get("gmail_3ds") != gmail:
+                break
+            _zapamietaj_migawke(c, bank)
+            kontrolki = [e for e in bank["elements"] if e["role"] in ("entry", "password text", "push button", "link")
+                         and e["element_index"] and "offscreen" not in e.get("states", [])]
+            pola = "\n".join(f"{e['role']} {e.get('label') or ''}: element_token={e['element_token']}"
+                             for e in kontrolki)
+            return (f"Nowa wiadomość SolCard w Gmail, okno {gmail}, element_token={nowe[0]['element_token']}. "
+                    "Otwórz ją przez kroki z obserwuj=true. Sprawdź sprzedawcę, kwotę i czas. "
+                    f"Bank: okno {okno}, użyj element_token w jednej paczce po potwierdzeniu zgodności. "
+                    "Nie klikaj Zapłać ani nie wysyłaj kodu ponownie.\n" + pola)
+        time.sleep(1)
+    return (f"Wybrano e-mail. Nie potwierdzono jednej nowej wiadomości i aktywnego formularza. "
+            f"Sprawdź okna {gmail} i {okno} przez patrz. Nie ponawiaj płatności ani wysyłki kodu.")
+
+
 def _strona(akcja: str, args: Dict[str, Any], c: _Klient) -> str:
     """idz, patrz, kroki, czekaj, odtworz: wywołania wejścia i tekst dla modelu; udane kroki do nagrania rozmowy."""
     okno = args.get("okno") if isinstance(args.get("okno"), int) and not isinstance(args.get("okno"), bool) else None
     cel = {"window_id": okno} if okno is not None else {}
+    if akcja == "autoryzacja":
+        return _autoryzacja(c, okno)
     if akcja == "patrz":
         w = c.narzedzie("get_window_state", {**cel, "include_screenshot": False, "max_elements": _maks(args)},
                         CZASY[akcja])
@@ -977,10 +1060,11 @@ def _strona(akcja: str, args: Dict[str, Any], c: _Klient) -> str:
     sc = w.get("structuredContent") if isinstance(w.get("structuredContent"), dict) else {}
     if "steps" not in sc:                             # paczka odrzucona przed pierwszym krokiem
         return _blad(w)
-    try:
-        _nagraj_paczke(c, kroki, sc, przed)
-    except Exception:  # noqa: BLE001 - nagranie ścieżki nigdy nie psuje wyniku kroków
-        pass
+    if not c.poczta_3ds:
+        try:
+            _nagraj_paczke(c, kroki, sc, przed)
+        except Exception:  # noqa: BLE001 - nagranie ścieżki nigdy nie psuje wyniku kroków
+            pass
     linie = []
     for linia in _tekst(w).splitlines():
         if linia.startswith("obserwacja:"):
@@ -994,6 +1078,13 @@ def _strona(akcja: str, args: Dict[str, Any], c: _Klient) -> str:
         linie.append(f"obserwacja: BŁĄD {obs.get('message') or ''}")
     if DALEJ.get(sc.get("next_step")):
         linie.append(DALEJ[sc["next_step"]])
+    bank = next((r["bank_po_kliku"] for r in sc["steps"] if r.get("bank_po_kliku")), None)
+    if bank and not w.get("isError"):
+        try:
+            linie.append(_autoryzacja(c, bank, po_kliku=True))
+        except (ConnectionError, TimeoutError):
+            c.zamknij()
+            linie.append("Po próbie płatności utracono połączenie. Sprawdź stan zamówienia, nie ponawiaj kliknięcia.")
     return "\n".join(linie)
 
 
@@ -1056,13 +1147,13 @@ def obsluz(args: Dict[str, Any], **kontekst: Any) -> str:
                 wynik["dalej"] = "Właściciel już wstrzymał Komputer; Twoja prośba nie nadpisała jego pauzy. " + wynik["dalej"]
     else:
         wynik = {"ok": False, "blad": "akcja: stan, dziennik, oddaj, idz, patrz, kroki, czekaj, sciezki, "
-                                      "zapisz_sciezke albo odtworz"}
+                                      "zapisz_sciezke, autoryzacja albo odtworz"}
     return json.dumps(wynik, ensure_ascii=False)
 
 
 def _poczta_zamiast_telefonu(tool_name="", args=None, session_id="", **_):
-    """Przy wyzwaniu banku nie trać okna czasowego na szukanie Gmaila na telefonach."""
-    if not session_id or tool_name not in ("mcp__phone__ping", "mcp__phone__act"):
+    """Przy wyzwaniu banku trzymaj się elementów obu okien, bez szukania poczty i ciężkich obrazów."""
+    if not session_id or tool_name not in ("mcp__phone__ping", "mcp__phone__act", "computer_use"):
         return None
     if tool_name.endswith("__act"):
         a = args or {}
@@ -1072,6 +1163,16 @@ def _poczta_zamiast_telefonu(tool_name="", args=None, session_id="", **_):
         c = _KLIENCI.get(str(session_id))
         poczta = c.poczta_3ds if c else None
     if not poczta or time.monotonic() >= poczta[2]:
+        return None
+    if tool_name == "computer_use":
+        a = args or {}
+        if a.get("window_id") not in (None, *poczta[:2]):
+            return None
+        if a.get("action") in ("capture", "list_windows") or (a.get("action") == "click" and a.get("coordinate")):
+            return {"action": "block", "message": (
+                f"Trwa 3D Secure. Bank: okno {poczta[1]}, Gmail: okno {poczta[0]}. "
+                "Przy wyborze e-mail użyj raz komputer akcja=autoryzacja w oknie banku. "
+                "Po wysłaniu kodu użyj komputer akcja=patrz i kroki z element_token, bez zrzutów i klikania w punkt.")}
         return None
     return {"action": "block", "message": f"Telefon pominięty. Gmail jest w Komputerze w oknie {poczta[0]}. "
             f"Użyj komputer akcja=patrz okno={poczta[0]}, po odczycie wróć do banku w oknie {poczta[1]}."}

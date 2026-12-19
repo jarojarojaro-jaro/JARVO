@@ -9,6 +9,7 @@
    Po przerwie sprawdzam ważność zamówienia u sprzedawcy, a odmowę lub brak obciążenia potwierdzam u wydawcy, nie z braku maila.
    W tym trybie sam kończę zakup także po przekierowaniach i przy przycisku bez ceny, bez proszenia o zgodę lub ręczny klik; nie ponawiam niepewnego obciążenia.
    Przed zapłatą SolCard sprawdzam Gmail w Komputerze, a przy dopisku właściciela najpierw odpowiadam, na co czekam i po co, przed kolejnym narzędziem.
+   Płacę przez `komputer` akcja `kroki` z kliknięciem zapłaty na końcu, po automatycznym wyborze e-mail korzystam z elementów formularza bez zrzutów i powtórnego kliknięcia zakupu.
    W pozostałych przypadkach proszę o kliknięcie pod `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]` (jeden sklep, jedna płatność, 30 minut; protokół 17); masowo nie kasuję nigdy.
 4. **Sekrety** trzymam tylko w sejfie `konfig/` i menedżerze haseł, nigdy w czacie, pamięci, skarbcu, misjach ani
    repo, i nie przyjmuję haseł z czatu.

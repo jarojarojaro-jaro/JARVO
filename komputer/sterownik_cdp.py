@@ -127,7 +127,7 @@ POLA_KARTY = (
 # sent to my email”, potem kod z maila). Wyzwanie EMV 3DS jest zawsze w ramce (Stripe: ramka js.stripe.com, w niej
 # ramka banku), więc liczy się taki napis w ramce albo napis samej ramki. Migawka ma wtedy radę dla agenta tym samym
 # kształtem co dopiski wejścia przy płatności: `warning` i osobny blok tekstu.
-WZOR_3DS = re.compile(r"transaction verification|one[- ]?time pass(?:code|word)|\b3-?d ?secure\b|verified by visa"
+WZOR_3DS = re.compile(r"transaction verification|purchase authentication|one[- ]?time pass(?:code|word)|\b3-?d ?secure\b|verified by visa"
                       r"|visa secure|mastercard (?:identity|id) check|securecode", re.I)
 GMAIL = "https://mail.google.com/"
 RADA_3DS = ("Bank wymaga 3-D Secure. Przy kodzie e-mail użyj przygotowanego okna Gmail w Komputerze, "
@@ -2023,7 +2023,8 @@ class Sterownik:
                 gmail = self.okno(okno.gmail_3ds)
                 if gmail and gmail.wlasciciel == okno.wlasciciel and gmail.url.startswith(GMAIL):
                     sc["gmail_3ds"] = gmail.nr
-                    sc["warning"] += f" Gmail: okno {gmail.nr}. Po odczycie wróć do okna {okno.nr}."
+                    sc["warning"] += (f" Gmail: okno {gmail.nr}. Przy wyborze metody użyj komputer akcja=autoryzacja "
+                                      f"okno={okno.nr} raz. Po odczycie wróć do okna {okno.nr}.")
             elif any(el["role"] == "heading" and el.get("label") == "Nieopłacony zakup" for el in wszystkie) and any(
                     el["role"] == "paragraph" and "ponownie dostępne do zakupu" in (el.get("label") or "")
                     for el in wszystkie):
@@ -4369,7 +4370,7 @@ class Sterownik:
         ok = not wynik.get("isError")
         tekst = self._bez_hasla(tekst)
         raport.update(ok=ok, message=tekst[:600])
-        for k in ("effect", "code", "rule", "decision", "next_step", "zasloniety_przez", "dialog"):
+        for k in ("effect", "code", "rule", "decision", "next_step", "zasloniety_przez", "dialog", "bank_po_kliku"):
             if k in sc:
                 raport[k] = sc[k]
         if not ok:

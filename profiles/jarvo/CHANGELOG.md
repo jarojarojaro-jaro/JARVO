@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
+
 - Komputer rozpoznaje zamówienie ponownie wystawione po braku płatności i pozwala otworzyć w Gmailu wiadomość z tematem o płatności.
 
 - W trybie płatności na polecenie Jarvo sam przechodzi do kasy pośrednika i zatwierdza zakup także przy przycisku bez ceny.

@@ -354,6 +354,13 @@ poza przyciskiem ta kontrola nie potwierdza.
 **Poczta do 3-D Secure.** W `<dane>/jarvo/konfig/gmail-3ds.json` można przypisać nazwie wpisu adres Gmail,
 np. `{"solcard":"agent@example.org"}`. Przed wpisaniem danych Komputer sprawdza konto i widok poczty w osobnym
 oknie tej samej rozmowy. Gdy nie potwierdzi dostępu, zwraca przyczynę przed wpisaniem danych. Nie przechowuje kodu.
+Po kliknięciu płatności przez `komputer` akcja `kroki` z przygotowanym Gmailem skrypt czeka do 15 sekund
+na wybór metody w tym oknie. Gdy wybór pojawi się później, służy do tego `autoryzacja` z numerem `okno` banku.
+Skrypt wybiera e-mail i w ramach wspólnego limitu szuka nowego
+wiersza „Transaction Confirmation” w otwartych Odebranych przez maksymalnie 45 sekund. Zwraca wskazanie
+wiadomości i kontrolek banku, nie zatwierdza płatności. Przed potwierdzeniem trzeba porównać sklep, kwotę i czas.
+Przez pierwsze 120 sekund w tych oknach Jarvo używa elementów strony, bez zrzutów i klikania we współrzędne.
+Odczyt tego samego wyzwania nie przedłuża tego czasu. Kroki autoryzacji nie trafiają do nagrania ścieżki.
 
 **Karta w sejfie.** `fill_card` wpisuje kartę z `<dane>/jarvo/konfig/karty/<nazwa>.json`. Zapisuje ją Twoje
 `jarvo komputer karta <nazwa>` (wartości z ukrytego wejścia) albo, bez terminala, agent:

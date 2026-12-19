@@ -1493,6 +1493,11 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
         js(st, nr, "document.querySelector('#zaplac').textContent='Zapłać'")
         assert not klik("Zapłać")["isError"]
         assert js(st, nr, "document.getElementById('wynik').textContent") == "Płatność wysłana"
+        if not potwierdzenie:
+            js(st, nr, """document.body.insertAdjacentHTML('afterbegin',
+                '<input autocomplete="one-time-code" aria-label="Potwierdź płatność">')""")
+            assert not klik("Potwierdź płatność")["isError"]
+            assert js(st, nr, "document.activeElement.autocomplete") == "one-time-code"
         assert klik("Zapłać")["isError"]
         assert [x["polecenie"] for x in wejscie._platnosci()] == ["poprzednie", klucz or p["id"]]
         if klucz:
@@ -1715,11 +1720,78 @@ def test_gmail_przed_wpisaniem_karty(przegl, wejscie, monkeypatch, tmp_path):
             rada = wt._poczta_zamiast_telefonu(tool, args, session_id="s1")
             assert rada["action"] == "block" and f"okno={poczta.nr}" in rada["message"]
             assert wt._poczta_zamiast_telefonu(tool, args, session_id="s2") is None
+        termin = c.poczta_3ds[2]
+        wt._zapamietaj_migawke(c, sc)
+        assert c.poczta_3ds[2] == termin
+        for akcja in ({"action": "capture"}, {"action": "list_windows"},
+                      {"action": "click", "window_id": nr, "coordinate": [30, 30]}):
+            assert wt._poczta_zamiast_telefonu("computer_use", akcja, session_id="s1")["action"] == "block"
+        assert wt._poczta_zamiast_telefonu("computer_use", {"action": "capture", "window_id": -1},
+                                           session_id="s1") is None
+        c.poczta_3ds = (poczta.nr, nr, time.monotonic() - 1)
+        assert wt._poczta_zamiast_telefonu("computer_use", {"action": "capture"}, session_id="s1") is None
         wt._zapamietaj_migawke(c, {"window_id": nr, "snapshot_id": "po"})
         assert wt._poczta_zamiast_telefonu("mcp__phone__ping", {}, session_id="s1") is None
         js(st, poczta.nr, "document.querySelector('div').remove()")
         assert not st._gmail_gotowy(poczta, "test@example.org")
         assert not wejscie._platnosci()
+    finally:
+        k.zamknij()
+
+
+def test_autoryzacja_jedna_runda_bez_starej_wiadomosci(przegl, wejscie, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    st, _, _ = przegl
+    wt = _wtyczka()
+    sklep = otworz(st, "https://sklep.jarvo.test/checkout.html")
+    js(st, sklep, """document.querySelector('#zaplac').onclick=()=>{
+        location.href='/platnosc_3ds.html'}; true""")
+    wejscie.kanban = tmp_path
+    zgoda_karty.zapisz_zgode_platnosci(tmp_path, "14,76 USD", "sklep.jarvo.test", zrodlo="w:p")
+    poczta = otworz(st, "https://poczta.jarvo.test/checkout.html#inbox")
+    monkeypatch.setattr(sterownik_cdp, "GMAIL", "https://poczta.jarvo.test/")
+    monkeypatch.setattr(wt, "_GMAIL", "https://poczta.jarvo.test/")
+    k = Mcp(wejscie)
+    try:
+        for nr in (sklep, poczta):
+            assert not k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["isError"]
+        sejf = tmp_path / "karty"
+        sejf.mkdir()
+        (sejf / "test.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31",
+                                                    "cvc": "123", "imie": ""}), encoding="utf-8")
+        (tmp_path / "gmail-3ds.json").write_text('{"test":"test@example.org"}', encoding="utf-8")
+        monkeypatch.setattr(st, "sejf_kart", sejf)
+        js(st, poczta, """document.title='Inbox - test@example.org - Gmail';
+            document.body.innerHTML='<main role="main"><table role="grid"><tbody><tr role="row" aria-label="SolCard Transaction Confirmation stara"><td>stara</td></tr></tbody></table></main>'""")
+        assert migawka(st, poczta)[1]["SolCard Transaction Confirmation stara"]["role"] == "table row"
+        monkeypatch.setitem(wt.CZASY, "autoryzacja", 10.0)
+
+        def wywolaj(nazwa, args, czas):
+            wynik = k.narzedzie(nazwa, args)
+            if nazwa == "run_steps" and not wynik["isError"] and any(
+                    "element_index" in krok.get("click", {}) for krok in args["steps"]):
+                assert "One-Time Passcode" in migawka(st, sklep)[1]
+                js(st, poczta, """document.querySelector('tbody').insertAdjacentHTML('afterbegin',
+                   '<tr role="row" aria-label="SolCard Transaction Confirmation nowa" onclick="document.title=123"><td>nowa</td></tr>')""")
+            return wynik
+        c = SimpleNamespace(narzedzie=wywolaj, poczta_3ds=None, nagranie=[], migawka=None, elementy={}, adres="")
+        assert "Brak aktywnego" in wt._strona("autoryzacja", {"okno": poczta}, c)
+        wynik = wt._strona("kroki", {"okno": sklep, "kroki": [
+            {"fill_card": {"card": "test"}}, {"click": {"text": "Zapłać 14,76 USD"}}]}, c)
+        assert "Gmail do 3-D Secure gotowy" in wynik, wynik
+        assert "Nowa wiadomość" in wynik and "One-Time Passcode" in wynik and "Submit" in wynik, wynik
+        token = wynik.split("element_token=")[1].split(". ")[0]
+        mail = wt._strona("kroki", {"okno": poczta, "kroki": [{"click": {"element_token": token}}],
+                                    "obserwuj": True}, c)
+        assert "1/1 kroków ok" in mail and js(st, poczta, "document.title") == "123"
+        pola = dict(linia.split(": element_token=") for linia in wynik.splitlines() if ": element_token=" in linia)
+        odpowiedz = wt._strona("kroki", {"okno": sklep, "kroki": [
+            {"type_text": {"element_token": pola["entry One-Time Passcode"], "text": "123456"}},
+            {"click": {"element_token": pola["push button Submit"]}}], "obserwuj": True}, c)
+        assert "2/2 kroków ok" in odpowiedz and "Transaction verified" in odpowiedz
+        assert "123456" not in str(c.nagranie)
+        assert "Nie wysłano ponownie" in wt._strona("autoryzacja", {"okno": sklep}, c)
+        assert len(wejscie._platnosci()) == 1
     finally:
         k.zamknij()
 

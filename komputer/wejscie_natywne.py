@@ -376,6 +376,7 @@ class SesjaNatywna(wejscie.Sesja):
         self._pierwsza = True                         # karta (KARTA) tylko jako pierwsza wiadomość sesji
         self._uwagi: list[str] = []                   # „to już było” i płatność: dopisek do wyniku działania
         self._platnosc: tuple[str, str] | None = None # klik płatności oceniony teraz (strona, tytuł karty)
+        self._bank_po_kliku = None
         self._wpis_sejfu = None
 
     def _od_agenta(self, linia: bytes) -> None:
@@ -576,12 +577,18 @@ class SesjaNatywna(wejscie.Sesja):
         nr = self._okno_dzialania(args)
         if not self.ctx.polecenie and not self.wejscie.platnosc_w_toku(nr) and self.ctx.zgoda_kliku is None:
             return None
-        przycisk = zasady.przycisk_wrazliwy(self.ctx.cel("click", args))
+        cel = self.ctx.cel("click", args)
+        przycisk = zasady.przycisk_wrazliwy(cel)
         okno = s.okno(nr)
         if not przycisk or przycisk[1] != "platnosc":
             return None
         if okno is None or not okno.url or okno.url != self.ctx.adres_dzialania:
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_odbiorca", "Strona płatności uległa zmianie. Nie kliknięto.")
+        # Fokus w polu kodu nie wysyła formularza, nawet jeśli jego etykieta zawiera „płatność”.
+        if (cel.get("rola") in ("entry", "password text")
+                and cel.get("atrybuty", {}).get("autocomplete") == "one-time-code"
+                and not any(p.get("rola") in zasady.ROLE_DZIALANIA for p in cel.get("przodkowie", []))):
+            return None
         if nazwa == "double_click":
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_podwojna", "Płatność wymaga pojedynczego kliknięcia.")
         if _WYBOR.fullmatch(przycisk[0]) or (self.ctx.polecenie and przycisk[0].casefold() in
@@ -662,6 +669,9 @@ class SesjaNatywna(wejscie.Sesja):
             if zasady.pole_platnosci(pole) and not (pole or {}).get("nieznany"):
                 self.wejscie.oznacz_platnosc(self._okno_dzialania(args))
         if platnosc is not None:
+            okno = s.okno(self.ctx.okno_dzialania)
+            if okno and getattr(okno, "gmail_3ds", None):
+                self._bank_po_kliku = okno.nr
             self._uwagi.append("Zapisano próbę płatności. Wynik nieznany. Sprawdź historię płatności i konto w serwisie.")
 
     def _zarezerwuj_platnosc(self, strona: str, tytul: str) -> None:
@@ -704,6 +714,10 @@ class SesjaNatywna(wejscie.Sesja):
                 if wpis and wpis[0] == nr:
                     self.wejscie.oznacz_bez_klikania(self.klucz_ekranu, *wpis)
         wynik = super()._po_wyniku(nazwa, args, wynik)
+        if nazwa == "click":
+            bank, self._bank_po_kliku = self._bank_po_kliku, None
+            if bank is not None and not wynik.get("isError") and isinstance(wynik.get("structuredContent"), dict):
+                wynik["structuredContent"]["bank_po_kliku"] = bank
         uwagi, self._uwagi = self._uwagi, []
         if uwagi and isinstance(wynik, dict):
             tekst = " ".join(uwagi)
