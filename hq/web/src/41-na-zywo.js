@@ -38,6 +38,14 @@ const NaZywo = (() => {
   const ustaw = (z) => { stan = { ...stan, ...z }; sluchacze.forEach((f) => f(stan)); };
   return {
     urzadzenie, teraz, rowne, stan: () => stan, ustaw,
+    trwa: (przebiegi, wid) => {
+      if (!wid) return false;
+      for (const id in przebiegi) {
+        const p = przebiegi[id];
+        if (p.watek_id === wid && Os.DO_ZATRZYMANIA.has(p.stan)) return true;
+      }
+      return false;
+    },
     // wątek rozmowy na ekranie: z trasy rozmowy albo rozmówcy (lewa kolumna), null poza rozmową
     watekTrasy: (s, t) => t.watek || (t.rozmowca && ((s.rozmowcy || []).find((r) => r.klucz === t.rozmowca) || {}).watek_id) || null,
     // ostatnie urządzenie w krokach przebiegu: przycisk stoi w pasku od pierwszego kroku na urządzeniu, nie skacze

@@ -1625,7 +1625,7 @@ test("Wybór modelu: niezalogowany dostawca wyszarzony z Zaloguj, zewnętrzny AC
 // ------------------------------------------------------------------------------------------------ podgląd na żywo
 // rdzeń (41-na-zywo.js): urządzenie z kroku i przycisk; pakiet „podglad” (42-podglad.js): czyste funkcje okna
 const NA_ZYWO = (() => {
-  const ctx = vm.createContext({ React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
+  const ctx = vm.createContext({ Os, React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
     T: (k, p) => (p ? `${k}:${JSON.stringify(p)}` : k), L: (pl) => pl, useState: (v) => [typeof v === "function" ? v() : v, () => {}],
     useEffect: () => {}, useRef: (v) => ({ current: v }), useSklep: () => null, Leniwy: () => null, Ikona: () => null, Zasoby: { daj(o) { ctx.Z = o; } },
     Czas: { trwanie: (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` },
@@ -1664,6 +1664,21 @@ test("Podgląd na żywo: urządzenie z bieżącego kroku (telefon z argumentem p
   // rozmowa na ekranie: z trasy rozmowy albo rozmówcy z lewej kolumny
   const w = NA_ZYWO.NaZywo.watekTrasy, s = { rozmowcy: [{ klucz: "s:gpu", watek_id: "w_k" }] };
   eq([w(s, { widok: "watek", watek: "w_j" }), w(s, { widok: "rozmowca", rozmowca: "s:gpu" }), w(s, { widok: "start" })], ["w_j", "w_k", null]);
+});
+test("Podgląd: terminal i oczekiwanie nie kończą pracy, obca rozmowa nie przedłuża podglądu", () => {
+  const { NaZywo } = NA_ZYWO;
+  for (const narzedzie of ["komputer", "mcp__phone__act"]) {
+    const p = { id: "p", watek_id: "a", stan: "pracuje", kroki: [{ narzedzie, ts: 1 }, { narzedzie: "terminal", ts: 60 }] };
+    const przebiegi = { p, obcy: { watek_id: "b", stan: "pracuje" } };
+    assert.strictEqual(NaZywo.teraz([p], "a"), null);
+    assert.ok(NaZywo.trwa(przebiegi, "a"));
+    p.stan = "czeka_na_zgode";
+    assert.ok(NaZywo.trwa(przebiegi, "a"));
+    p.stan = "gotowe";
+    assert.strictEqual(NaZywo.trwa(przebiegi, "a"), false);
+    przebiegi.dopisek = { watek_id: "a", stan: "przyjety" };
+    assert.ok(NaZywo.trwa(przebiegi, "a"));
+  }
 });
 test("Podgląd na żywo: przycisk tylko przy urządzeniu, z nazwą; stoi od kroku na urządzeniu; drugi klik zamyka", () => {
   const { NaZywo, PrzyciskNaZywo } = NA_ZYWO;

@@ -218,7 +218,8 @@ function PodgladOkno({ stan, biezacy, wid }) {
   const [pelny, setPelny] = useState(false);
   const [kregi, setKregi] = useState([]);
   const [koniecAt, setKoniecAt] = useState(null);
-  const byl = useRef(!!biezacy);
+  const trwa = useSklep((x) => NaZywo.trwa(x.przebiegi, wid));
+  const byl = useRef(trwa);
   useEffect(() => {
     const p = pol.current = new PolaczeniePodgladu(canvas.current, (z) => {
       if (z.klatka === false) p.maKlatke = false;
@@ -228,7 +229,7 @@ function PodgladOkno({ stan, biezacy, wid }) {
   }, []);
   useEffect(() => { if (stan.u) { setU(stan.u); setZaAgentem(true); } }, [stan.od]);
   // urządzenie agenta: z kroku, a telefon bez argumentu phone: pliki .busy PhoneUse (serwer), przydział agenta
-  const agentU = biezacy ? biezacy.u || s.agent || (s.przydzialy || {})[biezacy.agent] || null : s.agent || null;
+  const agentU = biezacy ? biezacy.u || s.agent || (s.przydzialy || {})[biezacy.agent] || null : null;
   useEffect(() => { if (zaAgentem && agentU && agentU !== u) setU(agentU); }, [zaAgentem, agentU]);
   useEffect(() => { if (pol.current) pol.current.patrz(u); }, [u]);
   const widac = s.u || u;
@@ -243,12 +244,12 @@ function PodgladOkno({ stan, biezacy, wid }) {
     const t = setTimeout(() => setKregi((x) => x.filter((y) => y !== k)), 900);
     return () => clearTimeout(t);
   }, [biezacy && biezacy.krok]);
-  // „Skończył N s temu”: ostatnia klatka przyciemniona, po 30 s okno samo się chowa
+  // Krok wybiera ekran, ale dopiero koniec pracy w rozmowie uruchamia odliczanie.
   useEffect(() => {
-    if (biezacy) { byl.current = true; setKoniecAt(null); } else if (byl.current) setKoniecAt(Date.now() / 1000);
-  }, [!!biezacy]);
+    if (trwa) { byl.current = true; setKoniecAt(null); } else if (byl.current) setKoniecAt(Date.now() / 1000);
+  }, [trwa]);
   const teraz = useTeraz(1000, koniecAt != null);
-  const koniecS = koniecAt != null ? Math.max(0, Math.round(teraz - koniecAt)) : null;
+  const koniecS = !trwa && koniecAt != null ? Math.max(0, Math.floor(teraz - koniecAt)) : null;
   useEffect(() => { if (koniecS != null && koniecS >= 30) NaZywo.zamknij(); }, [koniecS]);
   // panel po prawej obok rozmowy (rozmowa robi mu miejsce), szerokość z uchwytu na lewej krawędzi
   React.useLayoutEffect(() => {

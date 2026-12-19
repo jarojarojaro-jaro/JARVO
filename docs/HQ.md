@@ -2139,8 +2139,9 @@ zamiast JSON-a wyniku (`Os.wynikDelegacji`).
   w rogu (stuknięcie = pełny ekran, zrzucenie w dół = zamknij); w nagłówku małe ikony urządzeń (telefon z numerem,
   glob = przeglądarka Komputera, monitor = pulpit serwera, kropka przy urządzeniu agenta) i pinezka „Za agentem”,
   pod nim nazwa i ruch agenta albo tytuł strony (pulpit: kto na nim pracuje, z zamka narzędzia); znak NA ŻYWO (bez
-  liczby ms), krąg stuknięcia, stany słowami (łączę, ekran wygaszony, poza siecią, skończył N s temu; po 30 s okno
-  się chowa). Obraz telefonu (H.264, WebCodecs) działa tylko po https: `jarvo panel siec https on` (rozdział 2g).
+  liczby ms), krąg stuknięcia, stany słowami (łączę, ekran wygaszony, poza siecią, skończył N s temu).
+  Podgląd pozostaje otwarty między krokami i podczas oczekiwania na zgodę. Chowa się 30 s po zakończeniu pracy w rozmowie.
+  Obraz telefonu (H.264, WebCodecs) działa tylko po https: `jarvo panel siec https on` (rozdział 2g).
   Ustawienia › Powiadomienia: „Otwieraj podgląd sam” (localStorage, domyślnie włączone od 25.11). Okno należy do otwartej
   rozmowy: przejście do innej rozmowy je zamyka, a „sam” i „Za agentem” patrzą tylko na przebiegi tej rozmowy.
 - **Dziennik działań** pod obrazem (wzór dashboardu agent-browser): agent, zadanie (pierwsza linia wiadomości, od

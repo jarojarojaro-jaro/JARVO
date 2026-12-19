@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Podgląd Komputera i telefonu pozostaje otwarty między krokami i podczas oczekiwania na zgodę, a odliczanie zaczyna się po zakończeniu pracy w rozmowie.
+
 - Instalator ponawia przerwane pobieranie plików umiejętności także po pobraniu listy zmian i podaje etap oraz przyczynę błędu Git.
 
 - Aktualizacja chroni zagnieżdżone umiejętności użytkownika, a Mózg zachowuje zatwierdzone wpisy pamięci przy automatycznej archiwizacji.
