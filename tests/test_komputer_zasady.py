@@ -203,6 +203,16 @@ def test_klik_wymaga_celu_i_znanej_formy_target():
     assert kod("click", {"x": 1, "y": 2, "from_zoom": True}) == "zoom"
 
 
+def test_temat_maila_nie_jest_przyciskiem_platnosci():
+    adres = "https://mail.google.com/mail/u/0/"
+    temat = "Zakup czeka na Twoją płatność"
+    assert decyzja("click", {"element_index": 1}, cel=el("table row", temat, adres_ramki=adres)) == TAK
+    for cel in (el("push button", "Zapłać", adres_ramki=adres),
+                el("table row", temat, adres_ramki="https://mail.google.com.example/"),
+                el("table row", temat, adres_ramki=adres, przodkowie=[PRZYCISK_ZAPLAC])):
+        assert decyzja("click", {"element_index": 1}, cel=cel) == CZLOWIEK
+
+
 @pytest.mark.parametrize("etykieta", ["Kup teraz", "Zapłać 129 zł", "Place order", "Przejdź do kasy", "BLIK",
                                       "Subscribe", "Wesprzyj", "Dodaj kartę", "Top up"])
 def test_klik_platnosci_tylko_ze_zgoda_z_karty(etykieta):

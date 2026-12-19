@@ -2024,6 +2024,13 @@ class Sterownik:
                 if gmail and gmail.wlasciciel == okno.wlasciciel and gmail.url.startswith(GMAIL):
                     sc["gmail_3ds"] = gmail.nr
                     sc["warning"] += f" Gmail: okno {gmail.nr}. Po odczycie wróć do okna {okno.nr}."
+            elif any(el["role"] == "heading" and el.get("label") == "Nieopłacony zakup" for el in wszystkie) and any(
+                    el["role"] == "paragraph" and "ponownie dostępne do zakupu" in (el.get("label") or "")
+                    for el in wszystkie):
+                sc["warning"] = ("Sklep zakończył tę próbę bez opłacenia zamówienia. Nie używaj starego linku do kasy. "
+                                 "To nie jest dowód odmowy banku ani braku obciążenia. Sprawdź historię transakcji "
+                                 "i blokady środków. Dopiero po wykluczeniu obciążenia wróć do aktualnej oferty "
+                                 "i sprawdź warunki zakupu.")
         wybor = okno.wybor_wlasciciela
         if wybor and time.monotonic() - wybor["czas"] < 300:
             sc["file_chooser"] = {"mode": wybor.get("tryb"),

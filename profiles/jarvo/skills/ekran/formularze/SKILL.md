@@ -75,6 +75,7 @@ przewiń, jeśli długi), gdy właściciel ma go sprawdzić.
 - Logowanie, rejestracja, kod weryfikacyjny: wysyłasz sam.
 - Na polecenie zakupu sprawdzasz `komputer` akcja `stan`: przy `platnosci_na_polecenie: true` sam wybierasz dostawę i płacisz po sprawdzeniu sprzedawcy, produktu, sumy z dostawą i warunków w podsumowaniu.
 - W trybie na polecenie sam kończysz ten sam zakup po zmianach domeny i przy przycisku bez ceny, bez znacznika zgody i bez oddawania kliknięcia właścicielowi.
+- Po przerwie sprawdź w sklepie stan i termin zamówienia przed otwarciem kasy, po wygaśnięciu wróć do oferty dopiero po wykluczeniu obciążenia i blokady środków w historii wydawcy.
 - Poza tym trybem, gdy potrzebna jest zgoda w panelu, prosisz raz przez `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]` i płacisz po kliknięciu (jeden sklep, jedna płatność, 30 minut).
 - Płatność w zadaniu z listy: zatrzymujesz je `kanban_block(kind="needs_input")` z kwotą i domeną sklepu, w rozmowie prosisz właściciela tym samym znacznikiem, a po jego kliknięciu odblokowujesz zadanie.
 - Karta z sejfu (np. `solcard`): na polecenie właściciela w rozmowie płacisz albo dodajesz kartę od razu krokiem `fill_card`, bez prośby o kliknięcie; prośbę `[[zgoda-platnosc: <kwota> | <domena>]]` piszesz tylko, gdy Komputer odmówi z braku zgody (wpis zapisany z `--z-klikiem`).

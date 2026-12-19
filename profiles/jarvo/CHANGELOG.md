@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Komputer rozpoznaje zamówienie ponownie wystawione po braku płatności i pozwala otworzyć w Gmailu wiadomość z tematem o płatności.
+
 - W trybie płatności na polecenie Jarvo sam przechodzi do kasy pośrednika i zatwierdza zakup także przy przycisku bez ceny.
 
 - W prawym górnym rogu podglądu urządzeń jest tylko przycisk zamykania.

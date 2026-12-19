@@ -1429,6 +1429,17 @@ def test_fill_password_wyscig_nieczytelny_wpis_i_bezpieczenstwo(przegl, monkeypa
     assert st._domena_hasla("https://www.ElevenLabs.io:443/sign-up?a=1") == "elevenlabs.io"
 
 
+def test_nieoplacony_zakup_wymaga_sprawdzenia_stanu(przegl):
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/checkout.html")
+    js(st, nr, "document.body.innerHTML='<h1>Nieopłacony zakup</h1><p>Masz 20 minut na płatność</p>'")
+    assert not migawka(st, nr)[0].get("warning")
+    js(st, nr, "document.querySelector('p').textContent='Zamówienie jest ponownie dostępne do zakupu.'")
+    sc, _ = migawka(st, nr)
+    assert "Nie używaj starego linku" in sc["warning"]
+    assert "blokady środków" in " ".join(_wtyczka()._opis_migawki(sc))
+
+
 @pytest.mark.parametrize("potwierdzenie", [False, True])
 def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie, monkeypatch):
     from hq.plugin.rozmowy import Rozmowy

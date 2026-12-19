@@ -361,7 +361,11 @@ def przycisk_wrazliwy(el: Optional[dict]) -> Optional[tuple[str, str]]:
     przodkowie z rolą działania."""
     if not el:
         return None
-    kandydaci = [el] + [p for p in (el.get("przodkowie") or [])[:4] if _rola(p) in ROLE_DZIALANIA]
+    # Wiersz skrzynki ma w nazwie temat i fragment maila, nie etykietę akcji.
+    wiersz_poczty = (_rola(el) == "table row" and el.get("adres_ramki", "").startswith("https://mail.google.com/"))
+    kandydaci = [p for p in (el.get("przodkowie") or [])[:4] if _rola(p) in ROLE_DZIALANIA]
+    if not wiersz_poczty:
+        kandydaci.insert(0, el)
     for p in kandydaci:
         kat = kategoria(_etykieta(p))
         if kat:
