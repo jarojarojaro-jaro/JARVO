@@ -220,7 +220,7 @@ def sprawdz(adres: str, klucz: str = "", czas: float = CZAS_SPRAWDZENIA_S) -> di
 _MOE_NAZWA_RE = re.compile(r"(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*b[-_ ]+a(\d+(?:[.,]\d+)?)\s*b(?![a-z0-9])", re.I)
 _MOE_AKTYWNE_RE = re.compile(r"(?<![a-z0-9])a(\d+(?:[.,]\d+)?)\s*b(?![a-z0-9])", re.I)
 _MOE_RAZY_RE = re.compile(r"(?<![a-z0-9])(\d+)\s*x\s*(\d+(?:[.,]\d+)?)\s*b(?![a-z0-9])", re.I)
-_MYSLNIK_B_RE = re.compile(r"(?<![a-z0-9])(\d+)-(\d+)\s*b(?![a-z0-9])", re.I)
+_MYSLNIK_B_RE = re.compile(r"(?<![a-z0-9.,])(\d+)-(\d+)\s*b(?![a-z0-9])", re.I)
 _ROZMIAR_B_RE = re.compile(r"(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*b(?![a-z0-9])", re.I)
 _ROZMIAR_M_RE = re.compile(r"(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*m(?![a-z0-9])", re.I)
 

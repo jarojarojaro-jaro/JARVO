@@ -183,6 +183,7 @@ def test_metadane_gguf_rozmiar_i_moe(tmp_path):
     ("qwen4-35b-a3b", 35.0, 3.0),
     ("Qwen3-235B-A22B-Instruct", 235.0, 22.0),
     ("Mixtral-8x7B-Instruct", 56.0, 14.0),
+    ("muse-glimmer-1.5-30b", 30.0, 30.0),
     ("moj-tajny-model", None, None),
 ])
 def test_parsuj_parametry_z_nazwy(nazwa, cal, akt):
