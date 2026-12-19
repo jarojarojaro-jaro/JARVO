@@ -1498,8 +1498,9 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
                 '<input autocomplete="one-time-code" aria-label="Potwierdź płatność">')""")
             assert not klik("Potwierdź płatność")["isError"]
             assert js(st, nr, "document.activeElement.autocomplete") == "one-time-code"
-        assert klik("Zapłać")["isError"]
-        if not potwierdzenie:       # po 3-D Secure Allegro pyta o samo CVV i „Potwierdź płatność”: ta sama płatność
+        # decyzja JARO 19.12: na jego polecenie żadnej blokady, tylko zapis; kliknięta zgoda z panelu jest jednorazowa
+        assert klik("Zapłać")["isError"] is bool(potwierdzenie)
+        if not potwierdzenie:       # po 3-D Secure Allegro pyta o samo CVV i „Potwierdź płatność”
             (tmp_path / "floty.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31",
                                                              "cvc": "123", "imie": ""}), encoding="utf-8")
             monkeypatch.setattr(st, "sejf_kart", tmp_path)
@@ -1510,7 +1511,9 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
             w = klik("Potwierdź płatność")
             assert not w["isError"] and js(st, nr, "document.querySelector('button').textContent") == "1", \
                 w["content"][0]["text"]
-        assert [x["polecenie"] for x in wejscie._platnosci()] == ["poprzednie", klucz or p["id"]]
+        polecenia = [x["polecenie"] for x in wejscie._platnosci()]
+        assert polecenia[0] == "poprzednie" and set(polecenia[1:]) == {klucz or p["id"]}
+        assert len(polecenia) == (2 if potwierdzenie else 5)
         if klucz:
             assert zgoda_karty.zgoda_ze_zrodla(tmp_path, wid + ":zakup")["uzyta_at"] is not None
         db.zmien_przebieg(p["id"], stan="gotowe")

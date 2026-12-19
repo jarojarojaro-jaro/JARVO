@@ -319,12 +319,12 @@ wejścia (użytkownik `pulpit`, wznawiany przez `start.sh` po awarii, uruchamian
 oznacza, że w aktywnej rozmowie Jarva rozpoczętej wiadomością właściciela decyzję o wykonaniu płatności podejmuje model.
 `komputer` w akcji `stan` pokazuje wtedy `platnosci_na_polecenie: true`. Nie ma drugiego kliknięcia ani wymogu ceny
 na przycisku. Model ocenia polecenie, sklep i kwotę, więc błędna interpretacja wiadomości lub strony może prowadzić do wydatku.
-Tryb nie obejmuje zadań z listy ani innych agentów. Komputer rezerwuje jedną rozpoznaną próbę zapłaty na turę.
+Tryb nie obejmuje zadań z listy ani innych agentów. Komputer nie blokuje w tej turze żadnego kliknięcia płatności
+(kolejna próba, CVV i potwierdzenie po 3-D Secure, kwota, strona), tylko zapisuje każdą próbę w historii (decyzja JARO 19.12).
 Tryb działa na kolejnych stronach HTTPS, również po przejściu do pośrednika i w turze z aktywnego potwierdzenia w tej rozmowie.
 Historia innych poleceń na tej samej domenie nie blokuje zakupu. Przed nowym poleceniem sprawdź stan poprzedniego zamówienia:
 nowa wiadomość może uruchomić kolejne obciążenie. Zasady zgody na domenę poniżej dotyczą trybu standardowego.
-Wybór dostawy i metody płatności nie zużywa próby. W tym trybie także „Kup teraz” jest traktowane jak przejście
-do zamówienia, więc na stronie z zakupem jednym kliknięciem sam zapis prób nie chroni przed ponownym zakupem.
+Wybór dostawy i metody płatności oraz „Kup teraz” nie trafiają do historii prób.
 
 **Zgoda właściciela na płatność: kliknięcie w panelu.** Osobne zasady wpisów z sejfu opisujemy poniżej. Jarvo
 pisze w rozmowie jedną wiadomość z kwotą, sklepem i znacznikiem

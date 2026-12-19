@@ -584,6 +584,13 @@ class SesjaNatywna(wejscie.Sesja):
         okno = s.okno(nr)
         if not przycisk or przycisk[1] != "platnosc":
             return None
+        if self.ctx.polecenie and okno is not None:
+            # Decyzja JARO 19.12: na jego polecenie zakupu Komputer nie blokuje żadnego kliknięcia płatności
+            # (kolejna próba, kwota, strona); przejście do kasy przechodzi bez wpisu, zapłata tylko z zapisem w historii.
+            if not (_WYBOR.fullmatch(przycisk[0]) or przycisk[0].casefold() in
+                    {"kup", "kup teraz", "buy now", "checkout", "blik", "przelew"}):
+                self._platnosc = (zasady_natywne.strona(okno.url), okno.tytul)
+            return None
         if okno is None or not okno.url or okno.url != self.ctx.adres_dzialania:
             return zasady.Werdykt(zasady.ODMOWA, "platnosc_odbiorca", "Strona płatności uległa zmianie. Nie kliknięto.")
         # Fokus w polu kodu nie wysyła formularza, nawet jeśli jego etykieta zawiera „płatność”.
@@ -890,8 +897,6 @@ class WejscieNatywne:
             if not polecenie and any(self._ta_sama_proba(x, strona, tytul, teraz) and
                    (not zgoda or x["t"] >= zgoda["utworzona"]) for x in reversed(wpisy)):
                 raise ValueError("Istnieje już próba tej płatności")
-            if polecenie and any(x.get("polecenie") == polecenie for x in wpisy):
-                raise ValueError("Zapisano już próbę w tej turze")
             wpisy.append({"t": teraz, "strona": strona, "tytul": tytul[:120], "karta": karta,
                           "z_sejfu": bool(z_sejfu), "zadanie": zadanie, "zgoda": zgoda["id"] if zgoda else None,
                           "stan": "wynik_nieznany", "polecenie": polecenie})

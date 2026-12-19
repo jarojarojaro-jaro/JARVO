@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Na polecenie właściciela Komputer nie zatrzymuje żadnego kliknięcia płatności, a CVV po 3-D Secure wpisuje z sejfu.
 - Wysunięcie okna Komputera na wierzch nie zatrzymuje płatności pytaniem do właściciela.
 - „Dokończ płatność” w zamówieniu przenosi do kasy i nie zużywa jedynej próby zapłaty.
 
