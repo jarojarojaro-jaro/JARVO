@@ -3234,7 +3234,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-pz-ruch b { font-weight: 600; color: var(--j-tekst); }
 .j-pz-z { flex: 1 0 max-content; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 @container podglad (max-width: 520px) {
-  .j-pz-z { flex-basis: 100%; justify-content: space-between; }
+  .j-pz-z, .j-pz-n { order: -2; flex: 1 1 calc(100% - 54px); min-width: 0; }
+  .j-pz-zamknij { order: -1; flex: 0 0 44px; }
   .j-pz-z button { flex: 1; min-height: 44px; }
   .j-pz-g .j-btn { min-height: 44px; min-width: 44px; }
   .j-pz-zywo { margin-right: auto; }
@@ -3245,7 +3246,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-pz-z button[aria-pressed="true"] { background: var(--j-tlo-3); color: var(--j-tekst); box-shadow: inset 0 -2px 0 var(--j-praca); }
 .j-pz-nr { align-self: flex-end; margin-bottom: 7px; }
 .j-pz-tu { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--j-praca); }
-.j-pz-kreska { width: 1px; height: 18px; margin: 0 4px; background: var(--j-rowek); }
 .j-pz-ekran { position: relative; flex: 1 1 auto; min-height: 0; display: flex !important; align-items: center; justify-content: center; overflow: hidden; background: var(--j-wneka, #000) !important; }
 .j-pz.is-bok .j-pz-ekran { padding: 12px; }
 /* kadr ma rozmiar z kadrObrazu (42-podglad.js): obraz wpisany w pole, ramka telefonu wokół, kręgi liczone względem obrazu */

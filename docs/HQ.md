@@ -2137,13 +2137,13 @@ zamiast JSON-a wyniku (`Os.wynikDelegacji`).
 - **Okno** (pakiet `podglad`, `42-podglad.js`): ≥ 900 px panel obok rozmowy po prawej (rozmowa się zwęża,
   szerokość z uchwytu na lewej krawędzi, 320 px do 70% okna, zapamiętana w localStorage), wężej pływający podgląd
   w rogu (stuknięcie = pełny ekran, zrzucenie w dół = zamknij); w nagłówku małe ikony urządzeń (telefon z numerem,
-  glob = przeglądarka Komputera, monitor = pulpit serwera, kropka przy urządzeniu agenta) i pinezka „Za agentem”,
+  glob = przeglądarka Komputera, monitor = pulpit serwera, kropka przy urządzeniu agenta) i przycisk zamykania,
   pod nim nazwa i ruch agenta albo tytuł strony (pulpit: kto na nim pracuje, z zamka narzędzia); znak NA ŻYWO (bez
   liczby ms), krąg stuknięcia, stany słowami (łączę, ekran wygaszony, poza siecią, skończył N s temu).
   Podgląd pozostaje otwarty między krokami i podczas oczekiwania na zgodę. Chowa się 30 s po zakończeniu pracy w rozmowie.
   Obraz telefonu (H.264, WebCodecs) działa tylko po https: `jarvo panel siec https on` (rozdział 2g).
   Ustawienia › Powiadomienia: „Otwieraj podgląd sam” (localStorage, domyślnie włączone od 25.11). Okno należy do otwartej
-  rozmowy: przejście do innej rozmowy je zamyka, a „sam” i „Za agentem” patrzą tylko na przebiegi tej rozmowy.
+  rozmowy: przejście do innej rozmowy je zamyka. Podgląd śledzi urządzenie agenta do ręcznego wyboru urządzenia.
 - **Dziennik działań** pod obrazem (wzór dashboardu agent-browser): agent, zadanie (pierwsza linia wiadomości, od
   której tura ruszyła), nazwa rozmowy i ostatnie 12 kroków: godzina z sekundami, ikona urządzenia, narzędzie i cel,
   wynik (czas kroku, „trwa”, „błąd”). Kroki pracujących przebiegów idą na żywo ze sklepu, a gdy nikt nie pracuje,

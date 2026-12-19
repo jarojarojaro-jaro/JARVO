@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- W prawym górnym rogu podglądu urządzeń jest tylko przycisk zamykania.
+
 - Podczas oczekiwania na narzędzie panel odpowiada na dopisek informacją o trwającym kroku, a Komputer przed wpisaniem danych płatniczych sprawdza przypisaną skrzynkę Gmail do 3-D Secure.
 
 - W wąskim podglądzie urządzenia mają osobny rząd, więc „Przejmij” i „Na żywo” nie zasłaniają ikon.

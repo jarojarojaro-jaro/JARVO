@@ -4,8 +4,8 @@
 // telefonu przez createImageBitmap. Na komputerze (≥ 900 px) panel po prawej stronie rozmowy z dziennikiem działań
 // agenta pod obrazem, na telefonie pływający podgląd w rogu (przeciąganie palcem, stuknięcie = pełny ekran, zrzucenie
 // w dół = zamknij). Stany zawsze słowami, nigdy czarny ekran; znak NA ŻYWO bez liczby ms (24.11 właściciel: liczba
-// myliła); krótki okrąg w miejscu stuknięcia agenta; zakładki urządzeń z kropką przy tym, na którym agent pracuje,
-// i „Za agentem”. „Przejmij” daje właścicielowi klik, kółko i klawiaturę w Komputerze; schowana karta panelu nie
+// myliła); krótki okrąg w miejscu stuknięcia agenta; zakładki urządzeń z kropką przy tym, na którym agent pracuje.
+// „Przejmij” daje właścicielowi klik, kółko i klawiaturę w Komputerze; schowana karta panelu nie
 // patrzy (serwer gasi strumień, zero kosztu).
 
 // SPS z konfiguracji H.264 (Annex B): pierwsza jednostka NAL typu 7, bez kodu startu
@@ -342,15 +342,12 @@ function PodgladOkno({ stan, biezacy, wid }) {
             <${Ikona} n=${ikonaUrzadzenia(id)} r=${16}/>${id !== "komputer" && id !== "pulpit" && html`<span class="j-pz-nr">${nrTelefonu(id) || ""}</span>`}
             ${id === agentU && biezacy && html`<span class="j-pz-tu" aria-hidden="true"></span>`}<${Podpowiedz} tekst=${opis}/></button>`;
         })}
-        <span class="j-pz-kreska" aria-hidden="true"></span>
-        <button type="button" class="j-ma-tip" aria-pressed=${String(zaAgentem)} aria-label=${L("Za agentem", "Follow agent")}
-          onClick=${() => setZaAgentem(!zaAgentem)}><${Ikona} n="pin" r=${16}/><${Podpowiedz} tekst=${L("Za agentem: przełączam sam na urządzenie, na którym pracuje", "Follow agent: switch to the device it works on")}/></button>
       </nav>` : html`<b class="j-pz-n">${nazwa}</b>`}
       ${widac === "komputer" && s.komputerJest && (szeroki || pelny) && html`<${Przycisk} maly rodzaj=${s.przejete ? "mocny" : "cichy"} klasa="j-pz-przejmij"
         aria-pressed=${String(!!s.przejete)} onClick=${przejmij}>${s.przejete ? L("Oddaj", "Hand back") : L("Przejmij", "Take over")}</${Przycisk}>`}
       ${naZywo && html`<span class="j-pz-zywo" role="status"><span class="j-na-zywo-k" aria-hidden="true"></span>${L("NA ŻYWO", "LIVE")}</span>`}
       ${pelny && !szeroki && html`<${Przycisk} maly rodzaj="cichy" ikona="down" etykieta=${L("Mniejszy podgląd", "Smaller view")} onClick=${() => setPelny(false)}/>`}
-      <${Przycisk} maly rodzaj="cichy" ikona="x" etykieta=${L("Zamknij podgląd", "Close live view")} onClick=${() => NaZywo.zamknij()}/>
+      <${Przycisk} maly rodzaj="cichy" klasa="j-pz-zamknij" ikona="x" etykieta=${L("Zamknij podgląd", "Close live view")} onClick=${() => NaZywo.zamknij()}/>
     </header>
     ${(szeroki || pelny) && html`<p class=${cx("j-pz-ruch", steruje && "is-ty")} title=${podpis}>${steruje
       ? html`<b>${L("Sterujesz Ty", "You are in control")}</b> · ${s.bladSteru || L("klik, kółko i klawiatura idą do Komputera, agent czeka do „Oddaj”", "clicks, wheel and keys go to the Computer, the agent waits for Hand back")}`
