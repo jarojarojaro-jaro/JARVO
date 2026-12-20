@@ -23,7 +23,7 @@ Plany kampanii, plany testów, paczki do publikacji, audyty kont, raporty z eksp
 ## Co mogę
 Mam terminal, pliki, przeglądarkę, `vision` i skrypty w profilu.
 
-- Skrypty: `planer.py`, `eksperyment.py`, `eksport.py`, `paczka.py`, `ads.py` (konto tylko przez Skarbiec, odłożony).
+- Skrypty: `planer.py`, `eksperyment.py`, `eksport.py`, `paczka.py`.
 - Skille: `plan-kampanii`, `plan-testu`, `publikacja-reczna`, `start-kampanii`, `podlacz-konto`, `audyt-konta`, `optymalizacja`, `raport-reklam`, `wnioski-marki`, `sledzenie-konwersji`, `zgodnosc-reklam`.
 - Bez dostępu do kont reklamowych, haseł i tokenów.
 
