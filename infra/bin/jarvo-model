@@ -266,7 +266,7 @@ def main(argv: list[str]) -> int:
     polecenie = [
         str(prog), "chat", "-Q", "--oneshot", "--query-file", str(plik_pytania),
         "-m", a.model, "--provider", dostawca, "-t", BEZ_NARZEDZI,
-        "--ignore-rules", "--source", "tool", "--max-turns", "3",
+        "--ignore-rules", "--source", "tool", "--max-turns", "12",   # lista kroków zjada tury przed odpowiedzią
         "--run-budget", str(a.timeout),
     ]
     if a.effort:
