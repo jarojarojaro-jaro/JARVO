@@ -13,8 +13,8 @@ Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobi
 
 ## Moduł do testów
 
-Jedno polecenie z katalogu `rust/`, w otoczeniu z [maturin](https://www.maturin.rs) (np. w venv repo:
-`pip install "maturin>=1.16,<2"`):
+Jedno polecenie z katalogu `rust/`, w aktywnym venv z [maturin](https://www.maturin.rs)
+(`pip install "maturin>=1.16,<2"`; `maturin develop` wymaga venv, a `--skip-install` nie instaluje niczego do niego):
 
 ```
 maturin develop --release --skip-install -m jarvo-py/Cargo.toml
