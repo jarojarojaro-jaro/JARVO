@@ -65,13 +65,24 @@ fn katalog_kodu() -> PathBuf {
 /// korzenia bez tworzenia czegokolwiek.
 fn uklad(env: &impl Otoczenie) -> Result<Uklad, Blad> {
     match sciezki::uklad(env) {
-        Err(Blad::Komunikat { rodzaj: Rodzaj::Uklad, tekst }) => {
+        Err(Blad::Komunikat {
+            rodzaj: Rodzaj::Uklad,
+            tekst,
+        }) => {
             let root = sciezki::korzen(env)?;
             if root.exists() {
                 return Err(Blad::komunikat(Rodzaj::Uklad, tekst));
             }
             let w = |n: &str| root.join(n);
-            Ok(Uklad::z_pol([root.clone(), w("program"), w("dane"), w("stan"), w("logi"), w("cache"), w("build")]))
+            Ok(Uklad::z_pol([
+                root.clone(),
+                w("program"),
+                w("dane"),
+                w("stan"),
+                w("logi"),
+                w("cache"),
+                w("build"),
+            ]))
         }
         wynik => wynik,
     }
@@ -83,7 +94,10 @@ fn wypisz(tekst: &OsStr) {
     let bajty = std::os::unix::ffi::OsStrExt::as_bytes(tekst).to_vec();
     #[cfg(windows)]
     let bajty = tekst.to_string_lossy().into_owned().into_bytes();
-    let _ = wyjscie.write_all(&bajty).and_then(|()| wyjscie.write_all(b"\n")).and_then(|()| wyjscie.flush());
+    let _ = wyjscie
+        .write_all(&bajty)
+        .and_then(|()| wyjscie.write_all(b"\n"))
+        .and_then(|()| wyjscie.flush());
 }
 
 fn awaria(a: &Awaria) -> ExitCode {
@@ -95,10 +109,14 @@ fn main() -> ExitCode {
     let argumenty: Vec<OsString> = std::env::args_os().skip(1).collect();
     let (korzen, reszta) = zdejmij_korzen(&argumenty);
     if !matches!(reszta, [p] if p == "version" || p == "wersja" || p == "--wersja") {
-        eprintln!("jarvo: ta binarka zna tylko polecenie `version` (też `wersja`, `--wersja`); reszta: python -m jarvo");
+        eprintln!(
+            "jarvo: ta binarka zna tylko polecenie `version` (też `wersja`, `--wersja`); reszta: python -m jarvo"
+        );
         return ExitCode::from(2);
     }
-    let korzen = korzen.filter(|k| !k.is_empty()).or_else(|| Proces.zmienna("JARVO_ROOT"));
+    let korzen = korzen
+        .filter(|k| !k.is_empty())
+        .or_else(|| Proces.zmienna("JARVO_ROOT"));
     let korzen = match korzen.map(|k| system::abspath(&system::rozwin_dom_os(&k))).transpose() {
         Ok(k) => k.map(PathBuf::into_os_string),
         Err(e) => return awaria(&Awaria::z_bledu(&Blad::bez_sciezki(e))),
@@ -106,7 +124,11 @@ fn main() -> ExitCode {
     let env = ZKorzeniem(korzen);
     let u = match uklad(&env) {
         Ok(u) => u,
-        Err(e @ Blad::Komunikat { rodzaj: Rodzaj::Uklad, .. }) => {
+        Err(
+            e @ Blad::Komunikat {
+                rodzaj: Rodzaj::Uklad, ..
+            },
+        ) => {
             eprintln!("BŁĄD: {e}");
             return ExitCode::FAILURE;
         }

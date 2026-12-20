@@ -18,9 +18,9 @@ use windows_sys::Win32::Foundation::{ERROR_SUCCESS, HANDLE, INVALID_HANDLE_VALUE
 use windows_sys::Win32::Globalization::{LCMAP_LOWERCASE, LCMapStringEx, LOCALE_NAME_INVARIANT};
 use windows_sys::Win32::Storage::FileSystem::{
     DeleteFileW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, FileAttributeTagInfo, FindClose, FindFirstFileW, GetFileAttributesExW,
-    GetFileAttributesW, GetFileExInfoStandard, GetFileInformationByHandleEx, GetShortPathNameW, INVALID_FILE_ATTRIBUTES,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, FileAttributeTagInfo, FindClose, FindFirstFileW, GetFileAttributesExW, GetFileAttributesW,
+    GetFileExInfoStandard, GetFileInformationByHandleEx, GetShortPathNameW, INVALID_FILE_ATTRIBUTES,
     LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx, MOVEFILE_REPLACE_EXISTING, MoveFileExW,
     RemoveDirectoryW, UnlockFileEx, WIN32_FILE_ATTRIBUTE_DATA, WIN32_FIND_DATAW,
 };
@@ -43,7 +43,11 @@ fn szeroki(s: &OsStr) -> Vec<u16> {
 }
 
 fn wynik(ok: i32) -> io::Result<()> {
-    if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    if ok == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 /// Krótka nazwa 8.3 istniejącej ścieżki (`GetShortPathNameW`); `None`, gdy system jej nie podał.
@@ -57,7 +61,10 @@ pub fn krotka_nazwa(p: &Path) -> Option<PathBuf> {
 
 /// `ntpath.normcase`: `/` na `\` i małe litery niezależne od języka (`LCMapStringEx`, `LOCALE_NAME_INVARIANT`).
 pub fn normcase(s: &OsStr) -> OsString {
-    let zrodlo: Vec<u16> = s.encode_wide().map(|z| if z == u16::from(b'/') { u16::from(b'\\') } else { z }).collect();
+    let zrodlo: Vec<u16> = s
+        .encode_wide()
+        .map(|z| if z == u16::from(b'/') { u16::from(b'\\') } else { z })
+        .collect();
     if zrodlo.is_empty() {
         return OsString::new();
     }
@@ -82,7 +89,18 @@ pub fn normcase(s: &OsStr) -> OsString {
     let m = if n > 0 { mapuj(cel.as_mut_ptr(), n) } else { 0 };
     if m <= 0 {
         // LCMapStringEx nie zawodzi dla poprawnych napisów; wtedy chociaż małe litery ASCII
-        return OsString::from_wide(&zrodlo.iter().map(|&z| if z < 128 { u16::from((z as u8).to_ascii_lowercase()) } else { z }).collect::<Vec<_>>());
+        return OsString::from_wide(
+            &zrodlo
+                .iter()
+                .map(|&z| {
+                    if z < 128 {
+                        u16::from((z as u8).to_ascii_lowercase())
+                    } else {
+                        z
+                    }
+                })
+                .collect::<Vec<_>>(),
+        );
     }
     cel.truncate(m as usize);
     OsString::from_wide(&cel)
@@ -95,7 +113,15 @@ pub fn wartosc_rejestru(klucz: &str, nazwa: &str) -> Option<String> {
     let mut rozmiar: u32 = 0;
     // SAFETY: napisy zakończone zerem; pierwsze wywołanie tylko pyta o rozmiar.
     let kod = unsafe {
-        RegGetValueW(HKEY_LOCAL_MACHINE, klucz.as_ptr(), nazwa.as_ptr(), RRF_RT_REG_SZ, ptr::null_mut(), ptr::null_mut(), &mut rozmiar)
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            klucz.as_ptr(),
+            nazwa.as_ptr(),
+            RRF_RT_REG_SZ,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut rozmiar,
+        )
     };
     if kod != ERROR_SUCCESS || rozmiar == 0 {
         return None;
@@ -173,9 +199,16 @@ pub fn znacznik_reparse(p: &Path) -> Option<u32> {
     let Ok(plik) = plik else {
         // jak os.lstat: bez dostępu do uchwytu dane z wpisu katalogu
         let dane = wpis_katalogu(p).ok()?;
-        return Some(if dane.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 { dane.dwReserved0 } else { 0 });
+        return Some(if dane.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            dane.dwReserved0
+        } else {
+            0
+        });
     };
-    let mut info = FILE_ATTRIBUTE_TAG_INFO { FileAttributes: 0, ReparseTag: 0 };
+    let mut info = FILE_ATTRIBUTE_TAG_INFO {
+        FileAttributes: 0,
+        ReparseTag: 0,
+    };
     // SAFETY: otwarty uchwyt, struktura o rozmiarze podanym funkcji.
     let ok = unsafe {
         GetFileInformationByHandleEx(
@@ -188,7 +221,11 @@ pub fn znacznik_reparse(p: &Path) -> Option<u32> {
     if ok == 0 {
         return None;
     }
-    Some(if info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 { info.ReparseTag } else { 0 })
+    Some(if info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        info.ReparseTag
+    } else {
+        0
+    })
 }
 
 /// `os.path.islink`: dowiązanie symboliczne (nie junction).
@@ -207,15 +244,28 @@ pub fn usun_plik(p: &Path) -> io::Result<()> {
     // SAFETY: zera to poprawna wartość tej struktury z liczb.
     let mut info: WIN32_FILE_ATTRIBUTE_DATA = unsafe { mem::zeroed() };
     // SAFETY: napis zakończony zerem, struktura dla GetFileExInfoStandard.
-    let jest = unsafe { GetFileAttributesExW(w.as_ptr(), GetFileExInfoStandard, (&mut info as *mut WIN32_FILE_ATTRIBUTE_DATA).cast::<c_void>()) } != 0;
+    let jest = unsafe {
+        GetFileAttributesExW(
+            w.as_ptr(),
+            GetFileExInfoStandard,
+            (&mut info as *mut WIN32_FILE_ATTRIBUTE_DATA).cast::<c_void>(),
+        )
+    } != 0;
     let katalog = info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0;
     let reparse = info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0;
     let dowiazanie_katalogu = jest
         && katalog
         && reparse
-        && wpis_katalogu(p).is_ok_and(|d| d.dwReserved0 == IO_REPARSE_TAG_SYMLINK || d.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT);
+        && wpis_katalogu(p)
+            .is_ok_and(|d| d.dwReserved0 == IO_REPARSE_TAG_SYMLINK || d.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT);
     // SAFETY: napis zakończony zerem.
-    wynik(unsafe { if dowiazanie_katalogu { RemoveDirectoryW(w.as_ptr()) } else { DeleteFileW(w.as_ptr()) } })
+    wynik(unsafe {
+        if dowiazanie_katalogu {
+            RemoveDirectoryW(w.as_ptr())
+        } else {
+            DeleteFileW(w.as_ptr())
+        }
+    })
 }
 
 /// `os.replace`: `MoveFileExW` z `MOVEFILE_REPLACE_EXISTING`.
@@ -285,7 +335,16 @@ fn nakladka() -> OVERLAPPED {
 pub fn zablokuj(plik: &File) -> io::Result<()> {
     let mut o = nakladka();
     // SAFETY: otwarty uchwyt pliku, struktura OVERLAPPED z przesunięciem 0.
-    wynik(unsafe { LockFileEx(plik.as_raw_handle(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &mut o) })
+    wynik(unsafe {
+        LockFileEx(
+            plik.as_raw_handle(),
+            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+            0,
+            1,
+            0,
+            &mut o,
+        )
+    })
 }
 
 /// Zwolnienie blokady pierwszego bajtu (`msvcrt.locking(fd, LK_UNLCK, 1)`).
@@ -349,7 +408,11 @@ fn czytaj_dowiazania(mut sciezka: Vec<u8>) -> io::Result<Vec<u8>> {
 fn sciezka_koncowa_luzna(mut sciezka: Vec<u8>) -> io::Result<Vec<u8>> {
     const DOZWOLONE: [i32; 16] = [1, 2, 3, 5, 21, 32, 50, 53, 65, 67, 87, 123, 161, 1005, 1920, 1921];
     let dolacz = |s: &[u8], ogon: &[u8]| -> Vec<u8> {
-        if s.last() == Some(&b'\\') || ogon.is_empty() { [s, ogon].concat() } else { [s, b"\\", ogon].concat() }
+        if s.last() == Some(&b'\\') || ogon.is_empty() {
+            [s, ogon].concat()
+        } else {
+            [s, b"\\", ogon].concat()
+        }
     };
     let mut ogon: Vec<u8> = Vec::new();
     while !sciezka.is_empty() {
@@ -369,7 +432,11 @@ fn sciezka_koncowa_luzna(mut sciezka: Vec<u8>) -> io::Result<Vec<u8>> {
         let (glowa, nazwa) = if numer.is_some_and(|k| [1, 5, 32, 50, 87, 1920, 1921].contains(&k)) {
             match wpis_katalogu(&z_bajtow_sciezki(sciezka.clone())) {
                 Ok(dane) => {
-                    let n = dane.cFileName.iter().position(|&z| z == 0).unwrap_or(dane.cFileName.len());
+                    let n = dane
+                        .cFileName
+                        .iter()
+                        .position(|&z| z == 0)
+                        .unwrap_or(dane.cFileName.len());
                     let nazwa = bajty(&OsString::from_wide(&dane.cFileName[..n])).to_vec();
                     (nt::split(&sciezka).0, nazwa)
                 }

@@ -74,7 +74,10 @@ pub fn split(p: &[u8]) -> (Vec<u8>, Vec<u8>) {
 /// `str(PurePosixPath(p))`: bez `.` i pustych elementów, `..` zostaje, `//` na początku też.
 pub fn pathlib(p: &[u8]) -> Vec<u8> {
     let (korzen, reszta) = splitroot(p);
-    let czesci: Vec<&[u8]> = reszta.split(|&b| b == SEP).filter(|c| !c.is_empty() && *c != b".").collect();
+    let czesci: Vec<&[u8]> = reszta
+        .split(|&b| b == SEP)
+        .filter(|c| !c.is_empty() && *c != b".")
+        .collect();
     let mut wynik = korzen.to_vec();
     wynik.extend(czesci.join(&SEP));
     if wynik.is_empty() { b".".to_vec() } else { wynik }

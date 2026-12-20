@@ -61,7 +61,10 @@ enum Rodzina {
 
 /// Rodzina systemu z `sys.platform` (domyślnie tego).
 fn rodzina(system: Option<&str>) -> Rodzina {
-    let s = system.filter(|s| !s.is_empty()).unwrap_or(system::SYS_PLATFORM).to_lowercase();
+    let s = system
+        .filter(|s| !s.is_empty())
+        .unwrap_or(system::SYS_PLATFORM)
+        .to_lowercase();
     if s.starts_with("win") || s == "nt" {
         Rodzina::Windows
     } else if s == "darwin" {
@@ -104,7 +107,10 @@ pub fn kandydaci<E: From<Blad>>(
         }
         Rodzina::Windows => {
             let pierwsza = |nazwy: [&str; 2], domyslna: &str| {
-                nazwy.iter().find_map(|n| env.zmienna(n)).unwrap_or_else(|| OsString::from(domyslna))
+                nazwy
+                    .iter()
+                    .find_map(|n| env.zmienna(n))
+                    .unwrap_or_else(|| OsString::from(domyslna))
             };
             let katalogi = [
                 pierwsza(["ProgramFiles", "PROGRAMFILES"], "C:\\Program Files"),
@@ -135,7 +141,11 @@ pub fn znajdz<E: From<Blad>>(
     istnieje: &mut dyn FnMut(&OsStr) -> Result<bool, E>,
     dom: Option<&OsStr>,
 ) -> Result<Option<OsString>, E> {
-    if let Some(proba) = env.zmienna(ZMIENNA_PROBY).map(|w| system::py_strip_os(&w)).filter(|w| !w.is_empty()) {
+    if let Some(proba) = env
+        .zmienna(ZMIENNA_PROBY)
+        .map(|w| system::py_strip_os(&w))
+        .filter(|w| !w.is_empty())
+    {
         return Ok(if istnieje(&proba)? { Some(proba) } else { None });
     }
     for kandydat in kandydaci(env, system, ktory, dom)? {
@@ -156,8 +166,15 @@ pub fn brak(system: Option<&str>, maszyna: Option<&str>) -> String {
     if rodzina(system) != Rodzina::Linux {
         return format!("Brak Google Chrome: zainstaluj go ze strony {STRONA} i uruchom polecenie jeszcze raz.");
     }
-    let m = maszyna.filter(|m| !m.is_empty()).map_or_else(system::maszyna, str::to_owned).to_lowercase();
-    let arch = if m == "arm64" || m == "aarch64" || m.starts_with("armv8") { "arm64" } else { "amd64" };
+    let m = maszyna
+        .filter(|m| !m.is_empty())
+        .map_or_else(system::maszyna, str::to_owned)
+        .to_lowercase();
+    let arch = if m == "arm64" || m == "aarch64" || m.starts_with("armv8") {
+        "arm64"
+    } else {
+        "amd64"
+    };
     format!(
         "Brak Google Chrome: zainstaluj go poleceniem `wget -O /tmp/chrome.deb {} && sudo apt install -y \
          /tmp/chrome.deb` i uruchom polecenie jeszcze raz.",
@@ -364,12 +381,27 @@ mod testy {
     #[test]
     fn kolejnosc_linux() {
         let k = kandydaci(&env(&[("PATH", "/usr/bin")]), Some("linux"), &mut which_systemu, None).unwrap();
-        assert_eq!(lista(k), ["/usr/bin/google-chrome-stable", "/usr/bin/google-chrome", "/opt/google/chrome/chrome"]);
+        assert_eq!(
+            lista(k),
+            [
+                "/usr/bin/google-chrome-stable",
+                "/usr/bin/google-chrome",
+                "/opt/google/chrome/chrome"
+            ]
+        );
         let znajdz_z = |jest_: &[&str]| {
-            znajdz(&env(&[]), Some("linux"), &mut which_systemu, &mut jest(jest_), None).unwrap().map(|p| p.to_string_lossy().into_owned())
+            znajdz(&env(&[]), Some("linux"), &mut which_systemu, &mut jest(jest_), None)
+                .unwrap()
+                .map(|p| p.to_string_lossy().into_owned())
         };
-        assert_eq!(znajdz_z(&["/usr/bin/google-chrome", "/opt/google/chrome/chrome"]).as_deref(), Some("/usr/bin/google-chrome"));
-        assert_eq!(znajdz_z(&["/opt/google/chrome/chrome"]).as_deref(), Some("/opt/google/chrome/chrome"));
+        assert_eq!(
+            znajdz_z(&["/usr/bin/google-chrome", "/opt/google/chrome/chrome"]).as_deref(),
+            Some("/usr/bin/google-chrome")
+        );
+        assert_eq!(
+            znajdz_z(&["/opt/google/chrome/chrome"]).as_deref(),
+            Some("/opt/google/chrome/chrome")
+        );
         assert_eq!(znajdz_z(&[]), None);
         // which dostaje PATH z otoczenia, także pusty
         let mut sciezki = Vec::new();
@@ -383,7 +415,13 @@ mod testy {
 
     #[test]
     fn kolejnosc_macos_i_windows() {
-        let mac = kandydaci(&env(&[]), Some("darwin"), &mut which_systemu, Some(OsStr::new("/Users/jaro"))).unwrap();
+        let mac = kandydaci(
+            &env(&[]),
+            Some("darwin"),
+            &mut which_systemu,
+            Some(OsStr::new("/Users/jaro")),
+        )
+        .unwrap();
         let mac = lista(mac);
         assert_eq!(
             mac,
@@ -400,7 +438,11 @@ mod testy {
             Some(OsStr::new("/Users/jaro/")),
         );
         assert_eq!(znaleziony.unwrap(), Some(OsString::from(&mac[1])));
-        let e = env(&[("ProgramFiles", "D:\\PF"), ("ProgramFiles(x86)", "D:\\PF86\\"), ("LOCALAPPDATA", "C:\\Users\\j\\AppData\\Local")]);
+        let e = env(&[
+            ("ProgramFiles", "D:\\PF"),
+            ("ProgramFiles(x86)", "D:\\PF86\\"),
+            ("LOCALAPPDATA", "C:\\Users\\j\\AppData\\Local"),
+        ]);
         let win = lista(kandydaci(&e, Some("win32"), &mut which_systemu, None).unwrap());
         assert_eq!(
             win,
@@ -410,11 +452,23 @@ mod testy {
                 "C:\\Users\\j\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe"
             ]
         );
-        let znaleziony =
-            znajdz(&e, Some("win32"), &mut which_systemu, &mut jest(&[win[2].as_str(), win[1].as_str()]), None).unwrap();
+        let znaleziony = znajdz(
+            &e,
+            Some("win32"),
+            &mut which_systemu,
+            &mut jest(&[win[2].as_str(), win[1].as_str()]),
+            None,
+        )
+        .unwrap();
         assert_eq!(znaleziony, Some(OsString::from(&win[1])));
         let domyslne = lista(kandydaci(&env(&[]), Some("win32"), &mut which_systemu, None).unwrap());
-        assert_eq!(domyslne, ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"]);
+        assert_eq!(
+            domyslne,
+            [
+                "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+                "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"
+            ]
+        );
     }
 
     #[test]
@@ -424,11 +478,23 @@ mod testy {
         fs::write(&prog, b"").unwrap();
         let prog_s = prog.to_string_lossy().into_owned();
         let mut zawsze = |_: &OsStr| -> Wynik<bool> { Ok(true) };
-        let w = znajdz(&env(&[(ZMIENNA_PROBY, prog_s.as_str())]), Some("linux"), &mut which_systemu, &mut zawsze, None);
+        let w = znajdz(
+            &env(&[(ZMIENNA_PROBY, prog_s.as_str())]),
+            Some("linux"),
+            &mut which_systemu,
+            &mut zawsze,
+            None,
+        );
         assert_eq!(w.unwrap(), Some(prog.clone().into_os_string()));
         let nie_ma = t.sciezka().join("nie-ma").to_string_lossy().into_owned();
         let mut systemowy = jest(&["/opt/google/chrome/chrome"]); // Chrome w systemie jest, próba nie
-        let w = znajdz(&env(&[(ZMIENNA_PROBY, nie_ma.as_str())]), Some("linux"), &mut which_systemu, &mut systemowy, None);
+        let w = znajdz(
+            &env(&[(ZMIENNA_PROBY, nie_ma.as_str())]),
+            Some("linux"),
+            &mut which_systemu,
+            &mut systemowy,
+            None,
+        );
         assert_eq!(w.unwrap(), None);
         let mut nic = |_: &str, _: Option<&OsStr>| -> Wynik<Option<OsString>> { Ok(None) };
         let w = znajdz(&env(&[]), Some("linux"), &mut nic, &mut systemowy, None).unwrap();
@@ -447,10 +513,19 @@ mod testy {
             assert!(z.contains("&& sudo apt install -y /tmp/chrome.deb") && !z.contains('—') && !z.contains('–'));
         }
         for system in ["darwin", "win32"] {
-            assert!(brak(Some(system), None).contains("https://www.google.com/chrome") && !brak(Some(system), None).contains("apt"));
+            assert!(
+                brak(Some(system), None).contains("https://www.google.com/chrome")
+                    && !brak(Some(system), None).contains("apt")
+            );
         }
         let floty = env_floty(Some(OsStr::new("/c")));
-        assert_eq!(floty, ZMIENNE_FLOTY.iter().map(|z| (*z, OsString::from("/c"))).collect::<Vec<_>>());
+        assert_eq!(
+            floty,
+            ZMIENNE_FLOTY
+                .iter()
+                .map(|z| (*z, OsString::from("/c")))
+                .collect::<Vec<_>>()
+        );
         let bez = env_floty(None);
         assert_eq!(bez.iter().map(|(z, _)| *z).collect::<Vec<_>>(), [ZMIENNA_BRAKU]);
         assert_eq!(bez[0].1, OsString::from(brak(None, None)));
@@ -460,14 +535,20 @@ mod testy {
     fn wersja_i_marka() {
         let t = Katalog::nowy();
         let tmp = t.sciezka();
-        let w = wersja(tmp.join("chrome-komputer/158.0.8127.36/chrome-linux64/chrome").as_os_str());
+        let w = wersja(
+            tmp.join("chrome-komputer/158.0.8127.36/chrome-linux64/chrome")
+                .as_os_str(),
+        );
         assert_eq!(w.as_deref(), Some("158.0.8127.36"));
         let app = tmp.join("Google").join("Chrome").join("Application");
         fs::create_dir_all(app.join("157.0.1.2")).unwrap();
         fs::create_dir_all(app.join("158.0.8127.88")).unwrap();
         fs::create_dir_all(app.join("158.0.8127.9")).unwrap();
         fs::write(app.join("chrome.exe"), b"").unwrap();
-        assert_eq!(wersja(app.join("chrome.exe").as_os_str()).as_deref(), Some("158.0.8127.88"));
+        assert_eq!(
+            wersja(app.join("chrome.exe").as_os_str()).as_deref(),
+            Some("158.0.8127.88")
+        );
         assert!(markowy(app.join("chrome.exe").as_os_str()).unwrap());
         let opt = tmp.join("opt").join("chrome");
         fs::create_dir_all(&opt).unwrap();
@@ -475,9 +556,16 @@ mod testy {
         assert!(!markowy(opt.join("chrome").as_os_str()).unwrap());
         fs::write(opt.join("CHROME_VERSION_EXTRA"), "stable\n").unwrap();
         assert!(markowy(opt.join("chrome").as_os_str()).unwrap());
-        let cft = tmp.join("chrome-mac-arm64").join("Google Chrome for Testing.app").join("Contents");
+        let cft = tmp
+            .join("chrome-mac-arm64")
+            .join("Google Chrome for Testing.app")
+            .join("Contents");
         assert!(!markowy(cft.as_os_str()).unwrap());
-        let mac = tmp.join("Google Chrome.app").join("Contents").join("MacOS").join("Google Chrome");
+        let mac = tmp
+            .join("Google Chrome.app")
+            .join("Contents")
+            .join("MacOS")
+            .join("Google Chrome");
         assert!(markowy(mac.as_os_str()).unwrap());
     }
 
@@ -492,8 +580,14 @@ mod testy {
              <key>CFBundleShortVersionString</key>\n\t<string>158.0.8127.88</string>",
         )
         .unwrap();
-        assert_eq!(wersja(contents.join("MacOS").join("Google Chrome").as_os_str()).as_deref(), Some("158.0.8127.88"));
-        assert_eq!(wersja_w_tekscie("Google Chrome 158.0.8127.88 \n").as_deref(), Some("158.0.8127.88"));
+        assert_eq!(
+            wersja(contents.join("MacOS").join("Google Chrome").as_os_str()).as_deref(),
+            Some("158.0.8127.88")
+        );
+        assert_eq!(
+            wersja_w_tekscie("Google Chrome 158.0.8127.88 \n").as_deref(),
+            Some("158.0.8127.88")
+        );
         assert_eq!(wersja_w_tekscie("1.2.3.4.5").as_deref(), Some("1.2.3.4"));
         assert_eq!(wersja_w_tekscie("x 1.2.3 y"), None);
         assert_eq!(wersja_w_sciezce("/a/1.2.3.4.5/b"), None);

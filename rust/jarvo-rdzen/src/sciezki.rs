@@ -32,13 +32,25 @@ pub const MACOS: bool = cfg!(target_os = "macos");
 pub const LINUX: bool = cfg!(target_os = "linux");
 
 /// Klucze platform z manifestu (vendor/zrodla.yaml, pole `pliki`).
-pub const PLATFORMY: [&str; 5] = ["windows-x64", "windows-arm64", "macos-arm64", "linux-x64", "linux-arm64"];
+pub const PLATFORMY: [&str; 5] = [
+    "windows-x64",
+    "windows-arm64",
+    "macos-arm64",
+    "linux-x64",
+    "linux-arm64",
+];
 
 /// Klucz rejestru Windows z architekturą procesora (jak w bootstrapie install.ps1).
 pub const KLUCZ_ARCHITEKTURY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
 
 /// Zmienne otoczenia, z których korzystają `uklad` i `korzen`.
-pub const ZMIENNE_UKLADU: [&str; 5] = ["JARVO_ROOT", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"];
+pub const ZMIENNE_UKLADU: [&str; 5] = [
+    "JARVO_ROOT",
+    "LOCALAPPDATA",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "XDG_CACHE_HOME",
+];
 
 /// Zmienne otoczenia, z których korzysta `nakladka`.
 pub const ZMIENNE_NAKLADKI: [&str; 1] = ["JARVO_NAKLADKA"];
@@ -54,15 +66,25 @@ pub fn maszyna_windows() -> String {
             return wartosc;
         }
     }
-    std::env::var("PROCESSOR_ARCHITEW6432").ok().filter(|w| !w.is_empty()).unwrap_or_else(system::maszyna)
+    std::env::var("PROCESSOR_ARCHITEW6432")
+        .ok()
+        .filter(|w| !w.is_empty())
+        .unwrap_or_else(system::maszyna)
 }
 
 /// Klucz platformy z manifestu dla systemu (`sys.platform`, domyślnie ten) i architektury (domyślnie ta).
 /// macOS Intel nie jest wspierany (decyzja I06).
 pub fn platforma(system: Option<&str>, maszyna: Option<&str>) -> Result<String, Blad> {
-    let system = system.filter(|s| !s.is_empty()).unwrap_or(system::SYS_PLATFORM).to_lowercase();
+    let system = system
+        .filter(|s| !s.is_empty())
+        .unwrap_or(system::SYS_PLATFORM)
+        .to_lowercase();
     let windows = system.starts_with("win") || system == "nt";
-    let z_rejestru = if maszyna.is_none() && windows && WINDOWS { Some(maszyna_windows()) } else { None };
+    let z_rejestru = if maszyna.is_none() && windows && WINDOWS {
+        Some(maszyna_windows())
+    } else {
+        None
+    };
     let maszyna = z_rejestru
         .as_deref()
         .or(maszyna)
@@ -130,7 +152,9 @@ pub fn korzen(env: &impl Otoczenie) -> Result<PathBuf, Blad> {
 /// Ta sama ścieżka po `os.path.abspath` i `os.path.normcase`.
 fn ta_sama(a: &Path, b: &Path) -> Result<bool, Blad> {
     let pelna = |p: &Path| {
-        system::abspath(p.as_os_str()).map(|a| system::normcase(a.as_os_str())).map_err(Blad::bez_sciezki)
+        system::abspath(p.as_os_str())
+            .map(|a| system::normcase(a.as_os_str()))
+            .map_err(Blad::bez_sciezki)
     };
     Ok(pelna(a)? == pelna(b)?)
 }
@@ -171,12 +195,28 @@ impl Uklad {
 
     /// Układ z pól w kolejności `POLA`.
     pub fn z_pol([root, program, dane, stan, logi, cache, build]: [PathBuf; 7]) -> Self {
-        Uklad { root, program, dane, stan, logi, cache, build }
+        Uklad {
+            root,
+            program,
+            dane,
+            stan,
+            logi,
+            cache,
+            build,
+        }
     }
 
     /// Pola w kolejności `POLA`.
     pub fn pola(&self) -> [&Path; 7] {
-        [&self.root, &self.program, &self.dane, &self.stan, &self.logi, &self.cache, &self.build]
+        [
+            &self.root,
+            &self.program,
+            &self.dane,
+            &self.stan,
+            &self.logi,
+            &self.cache,
+            &self.build,
+        ]
     }
 
     /// `<dane>/jarvo`: skarbiec, misje, katalogi robocze, skrzynka, modele, konfiguracja Jarva.
@@ -192,7 +232,11 @@ impl Uklad {
     /// Katalog z poleceniem `jarvo` w PATH właściciela (Windows: jarvo.cmd w `<root>\bin`; macOS i Linux:
     /// ~/.local/bin).
     pub fn bin_wlasciciela(&self) -> Result<PathBuf, Blad> {
-        if WINDOWS { Ok(self.root.join("bin")) } else { Ok(system::dom()?.join(".local").join("bin")) }
+        if WINDOWS {
+            Ok(self.root.join("bin"))
+        } else {
+            Ok(system::dom()?.join(".local").join("bin"))
+        }
     }
 
     /// `<root>/nakladka`: miejsce nakładki prywatnej (klon prywatnego repo agentów), gdy nie ma JARVO_NAKLADKA.
@@ -222,7 +266,9 @@ pub fn uklad(env: &impl Otoczenie) -> Result<Uklad, Blad> {
         // procesy Jarva mają XDG_CACHE_HOME=<cache>/xdg (srodowisko.py, cache narzędzi floty): instalator wołany
         // z nich (aktualizacja z panelu) liczy ten sam <cache>, a nie <cache>/xdg/jarvo
         let cache = match env.zmienna("XDG_CACHE_HOME").map(|x| system::pathlib(&x)) {
-            Some(xdg) if system::nazwa(&xdg) == "xdg" && xdg.parent().map(system::nazwa) == Some(OsStr::new("jarvo")) => {
+            Some(xdg)
+                if system::nazwa(&xdg) == "xdg" && xdg.parent().map(system::nazwa) == Some(OsStr::new("jarvo")) =>
+            {
                 xdg.parent().map(Path::to_path_buf).unwrap_or(xdg)
             }
             Some(xdg) => xdg.join("jarvo"),
@@ -230,7 +276,15 @@ pub fn uklad(env: &impl Otoczenie) -> Result<Uklad, Blad> {
         };
         (stan_xdg.join("jarvo").join("logi"), cache)
     };
-    if env.zmienna("JARVO_ROOT").is_some() && !ta_sama(&root, &korzen(&Bez { otoczenie: env, nazwa: "JARVO_ROOT" })?)? {
+    if env.zmienna("JARVO_ROOT").is_some()
+        && !ta_sama(
+            &root,
+            &korzen(&Bez {
+                otoczenie: env,
+                nazwa: "JARVO_ROOT",
+            })?,
+        )?
+    {
         (logi, cache) = (root.join("logi"), root.join("cache"));
     }
     let mut program = root.join("program");
@@ -266,7 +320,11 @@ pub fn uklad(env: &impl Otoczenie) -> Result<Uklad, Blad> {
 /// Nakładka prywatna tej instalacji: JARVO_NAKLADKA (gdy ustawione, także nieistniejąca: build zgłosi błąd),
 /// inaczej `<root>/nakladka`, gdy istnieje; `None` = flota bez nakładki.
 pub fn nakladka(u: &Uklad, env: &impl Otoczenie) -> Result<Option<PathBuf>, Blad> {
-    if let Some(wartosc) = env.zmienna("JARVO_NAKLADKA").map(|w| system::py_strip_os(&w)).filter(|w| !w.is_empty()) {
+    if let Some(wartosc) = env
+        .zmienna("JARVO_NAKLADKA")
+        .map(|w| system::py_strip_os(&w))
+        .filter(|w| !w.is_empty())
+    {
         return system::rozwin_dom(&wartosc).map(Some);
     }
     let domyslna = u.nakladka_domyslna();
@@ -325,7 +383,11 @@ mod testy {
         let t = Katalog::nowy();
         let tmp = t.sciezka();
         let (xd, xs, xc) = (tmp.join("xd"), tmp.join("xs"), tmp.join("xc"));
-        let xdg = [("XDG_DATA_HOME", xd.as_path()), ("XDG_STATE_HOME", xs.as_path()), ("XDG_CACHE_HOME", xc.as_path())];
+        let xdg = [
+            ("XDG_DATA_HOME", xd.as_path()),
+            ("XDG_STATE_HOME", xs.as_path()),
+            ("XDG_CACHE_HOME", xc.as_path()),
+        ];
         let u = uklad(&env(&xdg)).unwrap();
         if MACOS {
             assert!(u.root == system::dom().unwrap().join(".jarvo") && u.logi == u.root.join("logi"));
@@ -352,7 +414,10 @@ mod testy {
         assert_eq!(nakladka(&u, &env(&[])).unwrap(), None);
         let inna = t.sciezka().join("inna");
         assert_eq!(nakladka(&u, &env(&[("JARVO_NAKLADKA", &inna)])).unwrap(), Some(inna));
-        assert_eq!(nakladka(&u, &slownik([("JARVO_NAKLADKA", OsStr::new("  "))])).unwrap(), None);
+        assert_eq!(
+            nakladka(&u, &slownik([("JARVO_NAKLADKA", OsStr::new("  "))])).unwrap(),
+            None
+        );
         std::fs::create_dir_all(u.nakladka_domyslna()).unwrap();
         assert_eq!(nakladka(&u, &env(&[])).unwrap(), Some(u.nakladka_domyslna()));
     }
@@ -368,7 +433,11 @@ mod testy {
     fn platforma_windows_z_rejestru_a_nie_z_procesu() {
         let prawdziwa = system::windows::wartosc_rejestru(KLUCZ_ARCHITEKTURY, "PROCESSOR_ARCHITECTURE").unwrap();
         assert_eq!(maszyna_windows(), prawdziwa);
-        let oczekiwana = if prawdziwa.eq_ignore_ascii_case("ARM64") { "windows-arm64" } else { "windows-x64" };
+        let oczekiwana = if prawdziwa.eq_ignore_ascii_case("ARM64") {
+            "windows-arm64"
+        } else {
+            "windows-x64"
+        };
         assert_eq!(platforma(None, None).unwrap(), oczekiwana);
         assert_eq!(platforma(Some("win32"), Some("ARM64")).unwrap(), "windows-arm64");
     }

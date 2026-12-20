@@ -27,7 +27,10 @@ fn szukaj<'py>(which: Option<&Bound<'py, PyAny>>) -> Box<Szukaj<'py>> {
             if !wynik.is_truthy().map_err(BladWywolania)? {
                 return Ok(None);
             }
-            wynik.extract::<std::path::PathBuf>().map(|p| Some(p.into_os_string())).map_err(BladWywolania)
+            wynik
+                .extract::<std::path::PathBuf>()
+                .map(|p| Some(p.into_os_string()))
+                .map_err(BladWywolania)
         }),
         None => Box::new(|nazwa, path| Ok(system::ktory(OsStr::new(nazwa), path))),
     }
@@ -70,7 +73,14 @@ fn znajdz(
     let env = otoczenie(py, env, &rdzen::ZMIENNE, false)?;
     let dom = prawdziwy_napis(dom)?;
     let mut sprawdz = self::istnieje(istnieje);
-    rdzen::znajdz(&env, system.as_deref(), &mut *szukaj(which), &mut *sprawdz, dom.as_deref()).map_err(|e| e.0)
+    rdzen::znajdz(
+        &env,
+        system.as_deref(),
+        &mut *szukaj(which),
+        &mut *sprawdz,
+        dom.as_deref(),
+    )
+    .map_err(|e| e.0)
 }
 
 /// Jedno zdanie dla właściciela, gdy Google Chrome nie ma: polecenie instalacji (Linux) albo strona Google.
@@ -97,7 +107,9 @@ fn env_floty<'py>(py: Python<'py>, program: Option<&Bound<'py, PyAny>>) -> PyRes
 #[pyfunction]
 #[pyo3(signature = (program))]
 fn wersja(py: Python<'_>, program: Option<&Bound<'_, PyAny>>) -> PyResult<Option<String>> {
-    let Some(program) = prawdziwa_sciezka(program)? else { return Ok(None) };
+    let Some(program) = prawdziwa_sciezka(program)? else {
+        return Ok(None);
+    };
     Ok(py.detach(|| rdzen::wersja(program.as_os_str())))
 }
 
@@ -106,7 +118,9 @@ fn wersja(py: Python<'_>, program: Option<&Bound<'_, PyAny>>) -> PyResult<Option
 #[pyfunction]
 #[pyo3(signature = (program))]
 fn markowy(py: Python<'_>, program: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
-    let Some(program) = prawdziwa_sciezka(program)? else { return Ok(false) };
+    let Some(program) = prawdziwa_sciezka(program)? else {
+        return Ok(false);
+    };
     py_wynik(py, rdzen::markowy(program.as_os_str()))
 }
 

@@ -41,34 +41,62 @@ pub enum Rodzaj {
 pub enum Blad {
     /// Błąd systemu (`OSError` z errno albo kodem Windows); podklasę (`FileNotFoundError`, `PermissionError`…)
     /// wybiera ten kod, jak w Pythonie. Ścieżki jak `filename` i `filename2` wyjątku.
-    System { zrodlo: io::Error, sciezka: Option<PathBuf>, sciezka2: Option<PathBuf> },
+    System {
+        zrodlo: io::Error,
+        sciezka: Option<PathBuf>,
+        sciezka2: Option<PathBuf>,
+    },
     /// Wyjątek z komunikatem modułu.
     Komunikat { rodzaj: Rodzaj, tekst: String },
     /// `UnicodeDecodeError` dekodera `utf-8`: bajty podane dekoderowi, zakres złych bajtów i powód jak w Pythonie.
-    Utf8 { bajty: Vec<u8>, start: usize, koniec: usize, powod: &'static str },
+    Utf8 {
+        bajty: Vec<u8>,
+        start: usize,
+        koniec: usize,
+        powod: &'static str,
+    },
     /// `json.JSONDecodeError`: komunikat parsera, dokument i pozycja (znak) błędu.
-    Json { komunikat: String, dokument: String, pozycja: usize },
+    Json {
+        komunikat: String,
+        dokument: String,
+        pozycja: usize,
+    },
 }
 
 impl Blad {
     /// Błąd systemu przy operacji na jednej ścieżce.
     pub fn systemu(zrodlo: io::Error, sciezka: &Path) -> Self {
-        Blad::System { zrodlo, sciezka: Some(sciezka.to_path_buf()), sciezka2: None }
+        Blad::System {
+            zrodlo,
+            sciezka: Some(sciezka.to_path_buf()),
+            sciezka2: None,
+        }
     }
 
     /// Błąd systemu przy operacji na dwóch ścieżkach (zmiana nazwy, dowiązanie).
     pub fn systemu2(zrodlo: io::Error, sciezka: &Path, sciezka2: &Path) -> Self {
-        Blad::System { zrodlo, sciezka: Some(sciezka.to_path_buf()), sciezka2: Some(sciezka2.to_path_buf()) }
+        Blad::System {
+            zrodlo,
+            sciezka: Some(sciezka.to_path_buf()),
+            sciezka2: Some(sciezka2.to_path_buf()),
+        }
     }
 
     /// Błąd systemu bez ścieżki (zapis, synchronizacja deskryptora).
     pub fn bez_sciezki(zrodlo: io::Error) -> Self {
-        Blad::System { zrodlo, sciezka: None, sciezka2: None }
+        Blad::System {
+            zrodlo,
+            sciezka: None,
+            sciezka2: None,
+        }
     }
 
     /// Wyjątek z komunikatem.
     pub fn komunikat(rodzaj: Rodzaj, tekst: impl Into<String>) -> Self {
-        Blad::Komunikat { rodzaj, tekst: tekst.into() }
+        Blad::Komunikat {
+            rodzaj,
+            tekst: tekst.into(),
+        }
     }
 
     /// Błąd dekodowania UTF-8 jak `bytes.decode("utf-8")` w Pythonie (zakres i powód tego samego dekodera).
@@ -79,7 +107,12 @@ impl Blad {
             Some(ile) if (0xC2..=0xF4).contains(&bajty[start]) => (start + ile, "invalid continuation byte"),
             Some(ile) => (start + ile, "invalid start byte"),
         };
-        Blad::Utf8 { bajty: bajty.to_vec(), start, koniec, powod }
+        Blad::Utf8 {
+            bajty: bajty.to_vec(),
+            start,
+            koniec,
+            powod,
+        }
     }
 
     /// Błąd systemu, z którego powstał wariant `System`.
@@ -95,7 +128,11 @@ impl fmt::Display for Blad {
     /// Tekst jak `str(wyjątek)` w Pythonie (bez nazwy klasy).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Blad::System { zrodlo, sciezka, sciezka2 } => {
+            Blad::System {
+                zrodlo,
+                sciezka,
+                sciezka2,
+            } => {
                 match zrodlo.raw_os_error() {
                     Some(kod) if cfg!(windows) => write!(f, "[WinError {kod}] {}", system::opis_bledu(kod))?,
                     Some(kod) => write!(f, "[Errno {kod}] {}", system::opis_bledu(kod))?,
@@ -109,16 +146,36 @@ impl fmt::Display for Blad {
                 }
                 Ok(())
             }
-            Blad::Komunikat { rodzaj: Rodzaj::BrakKlucza, tekst } => f.write_str(&system::repr_napisu(tekst)),
+            Blad::Komunikat {
+                rodzaj: Rodzaj::BrakKlucza,
+                tekst,
+            } => f.write_str(&system::repr_napisu(tekst)),
             Blad::Komunikat { tekst, .. } => f.write_str(tekst),
-            Blad::Utf8 { bajty, start, koniec, powod } => {
+            Blad::Utf8 {
+                bajty,
+                start,
+                koniec,
+                powod,
+            } => {
                 if koniec - start == 1 {
-                    write!(f, "'utf-8' codec can't decode byte 0x{:02x} in position {start}: {powod}", bajty[*start])
+                    write!(
+                        f,
+                        "'utf-8' codec can't decode byte 0x{:02x} in position {start}: {powod}",
+                        bajty[*start]
+                    )
                 } else {
-                    write!(f, "'utf-8' codec can't decode bytes in position {start}-{}: {powod}", koniec - 1)
+                    write!(
+                        f,
+                        "'utf-8' codec can't decode bytes in position {start}-{}: {powod}",
+                        koniec - 1
+                    )
                 }
             }
-            Blad::Json { komunikat, dokument, pozycja } => {
+            Blad::Json {
+                komunikat,
+                dokument,
+                pozycja,
+            } => {
                 let przed: String = dokument.chars().take(*pozycja).collect();
                 let wiersz = przed.matches('\n').count() + 1;
                 let kolumna = przed.chars().rev().take_while(|&z| z != '\n').count() + 1;
@@ -142,16 +199,28 @@ mod testy {
     fn utf8_jak_dekoder_pythona() {
         // b"ab\xff".decode() -> invalid start byte w pozycji 2
         let b = utf8(b"ab\xff");
-        assert_eq!(b.to_string(), "'utf-8' codec can't decode byte 0xff in position 2: invalid start byte");
+        assert_eq!(
+            b.to_string(),
+            "'utf-8' codec can't decode byte 0xff in position 2: invalid start byte"
+        );
         // b"\xe2\x82(".decode() -> bajty 0-1, invalid continuation byte
         let b = utf8(b"\xe2\x82(");
-        assert_eq!(b.to_string(), "'utf-8' codec can't decode bytes in position 0-1: invalid continuation byte");
+        assert_eq!(
+            b.to_string(),
+            "'utf-8' codec can't decode bytes in position 0-1: invalid continuation byte"
+        );
         // b"a\xe2\x82".decode() -> unexpected end of data
         let b = utf8(b"a\xe2\x82");
-        assert_eq!(b.to_string(), "'utf-8' codec can't decode bytes in position 1-2: unexpected end of data");
+        assert_eq!(
+            b.to_string(),
+            "'utf-8' codec can't decode bytes in position 1-2: unexpected end of data"
+        );
         // zakodowany surogat: Python mówi invalid continuation byte w pozycji 0
         let b = utf8(b"\xed\xa0\x80");
-        assert_eq!(b.to_string(), "'utf-8' codec can't decode byte 0xed in position 0: invalid continuation byte");
+        assert_eq!(
+            b.to_string(),
+            "'utf-8' codec can't decode byte 0xed in position 0: invalid continuation byte"
+        );
     }
 
     #[test]
@@ -162,7 +231,11 @@ mod testy {
 
     #[test]
     fn blad_json_z_wierszem_i_kolumna() {
-        let b = Blad::Json { komunikat: "Expecting value".into(), dokument: "{\n  x".into(), pozycja: 4 };
+        let b = Blad::Json {
+            komunikat: "Expecting value".into(),
+            dokument: "{\n  x".into(),
+            pozycja: 4,
+        };
         assert_eq!(b.to_string(), "Expecting value: line 2 column 3 (char 4)");
     }
 }

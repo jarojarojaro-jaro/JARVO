@@ -37,13 +37,18 @@ impl Awaria {
             Blad::System { zrodlo, .. } if system::odmowa_dostepu(zrodlo) => "PermissionError",
             Blad::System { .. } => "OSError",
         };
-        Awaria { klasa, komunikat: blad.to_string() }
+        Awaria {
+            klasa,
+            komunikat: blad.to_string(),
+        }
     }
 }
 
 /// `srodowisko.wczytaj_json`: słownik z pliku JSON (utf-8-sig), `{}` przy braku pliku, złym JSON albo innym typie.
 fn wczytaj_json(p: &Path) -> serde_json::Map<String, Value> {
-    let Ok(tekst) = czytaj_tekst(p, Kodowanie::Utf8Sig, 10) else { return serde_json::Map::new() };
+    let Ok(tekst) = czytaj_tekst(p, Kodowanie::Utf8Sig, 10) else {
+        return serde_json::Map::new();
+    };
     match serde_json::from_str(&tekst) {
         Ok(Value::Object(mapa)) => mapa,
         _ => serde_json::Map::new(),
@@ -57,7 +62,11 @@ pub fn katalog_aplikacji(program: &Path, kod: &Path) -> Result<PathBuf, Awaria> 
     match biezace.get("app") {
         Some(Value::String(app)) if !app.is_empty() => {
             let app = system::pathlib(app.as_ref());
-            Ok(if app.join("jarvo").join("start.py").is_file() { app } else { kod.to_path_buf() })
+            Ok(if app.join("jarvo").join("start.py").is_file() {
+                app
+            } else {
+                kod.to_path_buf()
+            })
         }
         Some(inne) if manifest::prawdziwa(inne) => Err(Awaria {
             klasa: "TypeError",
@@ -81,7 +90,9 @@ fn tekst_pliku(p: &Path) -> Result<Option<String>, Awaria> {
 
 /// `str.splitlines()` po uniwersalnych końcach linii.
 fn linie(s: &str) -> impl Iterator<Item = &str> {
-    s.split(['\n', '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2028}', '\u{2029}'])
+    s.split([
+        '\n', '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2028}', '\u{2029}',
+    ])
 }
 
 fn szesnastkowy(s: &str, dlugosci: std::ops::RangeInclusive<usize>) -> bool {
@@ -93,15 +104,21 @@ fn szesnastkowy(s: &str, dlugosci: std::ops::RangeInclusive<usize>) -> bool {
 pub fn head_gita(katalog: &Path) -> Result<Option<String>, Awaria> {
     let mut git = katalog.join(".git");
     if git.is_file() {
-        let Some(wskazanie) = tekst_pliku(&git)? else { return Ok(None) };
+        let Some(wskazanie) = tekst_pliku(&git)? else {
+            return Ok(None);
+        };
         let wskazanie = system::py_strip(&wskazanie);
-        let Some(gdzie) = wskazanie.strip_prefix("gitdir:") else { return Ok(None) };
+        let Some(gdzie) = wskazanie.strip_prefix("gitdir:") else {
+            return Ok(None);
+        };
         git = match system::realpath(katalog.join(system::py_strip(gdzie)).as_os_str()) {
             Ok(g) => g,
             Err(_) => return Ok(None),
         };
     }
-    let Some(head) = tekst_pliku(&git.join("HEAD"))? else { return Ok(None) };
+    let Some(head) = tekst_pliku(&git.join("HEAD"))? else {
+        return Ok(None);
+    };
     let head = system::py_strip(&head);
     let Some(odwolanie) = head.strip_prefix("ref:") else {
         return Ok(szesnastkowy(head, 40..=40).then(|| head.to_owned()));
@@ -109,7 +126,9 @@ pub fn head_gita(katalog: &Path) -> Result<Option<String>, Awaria> {
     let odwolanie = system::py_strip(odwolanie);
     let mut bazy = vec![git.clone()];
     if git.join("commondir").is_file() {
-        let Some(wspolny) = tekst_pliku(&git.join("commondir"))? else { return Ok(None) };
+        let Some(wspolny) = tekst_pliku(&git.join("commondir"))? else {
+            return Ok(None);
+        };
         match system::realpath(git.join(system::py_strip(&wspolny)).as_os_str()) {
             Ok(w) => bazy.push(w),
             Err(_) => return Ok(None),
@@ -118,13 +137,17 @@ pub fn head_gita(katalog: &Path) -> Result<Option<String>, Awaria> {
     for baza in bazy {
         let plik = baza.join(odwolanie);
         if plik.is_file() {
-            let Some(sha) = tekst_pliku(&plik)? else { return Ok(None) };
+            let Some(sha) = tekst_pliku(&plik)? else {
+                return Ok(None);
+            };
             let sha = system::py_strip(&sha);
             return Ok((!sha.is_empty()).then(|| sha.to_owned()));
         }
         let spakowane = baza.join("packed-refs");
         if spakowane.is_file() {
-            let Some(tekst) = tekst_pliku(&spakowane)? else { return Ok(None) };
+            let Some(tekst) = tekst_pliku(&spakowane)? else {
+                return Ok(None);
+            };
             for linia in linie(&tekst) {
                 let czesci: Vec<&str> = system::py_split(linia).collect();
                 if let [sha, nazwa] = czesci[..] {
@@ -145,14 +168,23 @@ pub fn wersja_aplikacji(app: &Path) -> Result<String, Awaria> {
         Some(sha) => sha,
         None => head_gita(app)?.unwrap_or_default(),
     };
-    Ok(if szesnastkowy(&sha, 7..=40) { sha[..12.min(sha.len())].to_owned() } else { "dev".to_owned() })
+    Ok(if szesnastkowy(&sha, 7..=40) {
+        sha[..12.min(sha.len())].to_owned()
+    } else {
+        "dev".to_owned()
+    })
 }
 
 /// Opis przypiętego Hermesa: `Hermes <wersja> (<tag>, <7 znaków commitu>)`, bez manifestu `Hermes: brak manifestu`.
 pub fn opis_hermesa(app: &Path) -> Result<String, Awaria> {
     let pin = match manifest::hermes(app) {
         Ok(pin) => pin,
-        Err(e @ Blad::Komunikat { rodzaj: jarvo_rdzen::Rodzaj::ZlyTyp, .. }) => return Err(Awaria::z_bledu(&e)),
+        Err(
+            e @ Blad::Komunikat {
+                rodzaj: jarvo_rdzen::Rodzaj::ZlyTyp,
+                ..
+            },
+        ) => return Err(Awaria::z_bledu(&e)),
         // OSError, ValueError (zły JSON, zły UTF-8) i KeyError: brak manifestu
         Err(_) => return Ok("Hermes: brak manifestu".to_owned()),
     };
@@ -162,7 +194,10 @@ pub fn opis_hermesa(app: &Path) -> Result<String, Awaria> {
             komunikat: format!("'{}' object has no attribute 'get'", typ_pythona(&pin)),
         });
     };
-    let pole = |nazwa: &str| pin.get(nazwa).map_or_else(|| "None".to_owned(), manifest::tekst_pythona);
+    let pole = |nazwa: &str| {
+        pin.get(nazwa)
+            .map_or_else(|| "None".to_owned(), manifest::tekst_pythona)
+    };
     let commit: String = pole("commit").chars().take(7).collect();
     Ok(format!("Hermes {} ({}, {commit})", pole("wersja"), pole("tag")))
 }
@@ -202,9 +237,17 @@ mod testy {
         let g = tmp.join("galaz");
         fs::create_dir_all(g.join(".git").join("refs").join("heads")).unwrap();
         fs::write(g.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
-        fs::write(g.join(".git").join("packed-refs"), format!("# pack-refs\n{} refs/heads/main\n", "b".repeat(40))).unwrap();
+        fs::write(
+            g.join(".git").join("packed-refs"),
+            format!("# pack-refs\n{} refs/heads/main\n", "b".repeat(40)),
+        )
+        .unwrap();
         assert_eq!(head_gita(&g).unwrap(), Some("b".repeat(40)));
-        fs::write(g.join(".git").join("refs").join("heads").join("main"), format!("{}\n", "c".repeat(40))).unwrap();
+        fs::write(
+            g.join(".git").join("refs").join("heads").join("main"),
+            format!("{}\n", "c".repeat(40)),
+        )
+        .unwrap();
         assert_eq!(head_gita(&g).unwrap(), Some("c".repeat(40)));
         // git worktree: .git to plik, refs we wspólnym katalogu
         let w = tmp.join("worktree");
@@ -230,7 +273,11 @@ mod testy {
         let (program, kod, app) = (t.0.join("program"), t.0.join("kod"), t.0.join("app"));
         fs::create_dir_all(&program).unwrap();
         assert_eq!(katalog_aplikacji(&program, &kod).unwrap(), kod);
-        fs::write(program.join("current.json"), format!("\u{feff}{{\"app\": \"{}/\"}}", app.display())).unwrap();
+        fs::write(
+            program.join("current.json"),
+            format!("\u{feff}{{\"app\": \"{}/\"}}", app.display()),
+        )
+        .unwrap();
         assert_eq!(katalog_aplikacji(&program, &kod).unwrap(), kod); // bez jarvo/start.py w app
         fs::create_dir_all(app.join("jarvo")).unwrap();
         fs::write(app.join("jarvo").join("start.py"), "").unwrap();
@@ -247,7 +294,11 @@ mod testy {
         assert_eq!(opis_hermesa(&t.0).unwrap(), "Hermes: brak manifestu");
         fs::create_dir_all(t.0.join("vendor")).unwrap();
         let lock = t.0.join("vendor").join("natywne.lock.json");
-        fs::write(&lock, format!("{{\"hermes\": {{\"wersja\": \"1.0.8\", \"tag\": \"v1.0.8\", \"commit\": \"{PIN}\"}}}}")).unwrap();
+        fs::write(
+            &lock,
+            format!("{{\"hermes\": {{\"wersja\": \"1.0.8\", \"tag\": \"v1.0.8\", \"commit\": \"{PIN}\"}}}}"),
+        )
+        .unwrap();
         assert_eq!(opis_hermesa(&t.0).unwrap(), "Hermes 1.0.8 (v1.0.8, a6a7059)");
         fs::write(&lock, "{\"hermes\": {\"wersja\": 1.0}}").unwrap();
         assert_eq!(opis_hermesa(&t.0).unwrap(), "Hermes 1.0 (None, None)");

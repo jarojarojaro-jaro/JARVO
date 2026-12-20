@@ -20,16 +20,27 @@ pub fn splitroot(p: &[u8]) -> (&[u8], &[u8], &[u8]) {
         if p.get(1).is_some_and(|&b| jest_sep(b)) {
             // UNC \\serwer\udział albo \\?\UNC\serwer\udział, urządzenie \\.\urządzenie albo \\?\urządzenie
             let unc = p.len() >= 8
-                && p[..8].iter().map(|&b| if b == b'/' { b'\\' } else { b.to_ascii_uppercase() }).eq(*b"\\\\?\\UNC\\");
+                && p[..8]
+                    .iter()
+                    .map(|&b| if b == b'/' { b'\\' } else { b.to_ascii_uppercase() })
+                    .eq(*b"\\\\?\\UNC\\");
             let start = if unc { 8 } else { 2 };
-            let Some(i) = znajdz_sep(p, start) else { return (p, pusty, pusty) };
-            let Some(j) = znajdz_sep(p, i + 1) else { return (p, pusty, pusty) };
+            let Some(i) = znajdz_sep(p, start) else {
+                return (p, pusty, pusty);
+            };
+            let Some(j) = znajdz_sep(p, i + 1) else {
+                return (p, pusty, pusty);
+            };
             (&p[..j], &p[j..j + 1], &p[j + 1..])
         } else {
             (pusty, &p[..1], &p[1..])
         }
     } else if p.get(1) == Some(&b':') {
-        if p.get(2).is_some_and(|&b| jest_sep(b)) { (&p[..2], &p[2..3], &p[3..]) } else { (&p[..2], pusty, &p[2..]) }
+        if p.get(2).is_some_and(|&b| jest_sep(b)) {
+            (&p[..2], &p[2..3], &p[3..])
+        } else {
+            (&p[..2], pusty, &p[2..])
+        }
     } else {
         (pusty, pusty, p)
     }
@@ -75,7 +86,11 @@ pub fn join(a: &[u8], b: &[u8]) -> Vec<u8> {
     let (dysk_b, korzen_b, sciezka_b) = splitroot(b);
     if !korzen_b.is_empty() {
         // druga ścieżka bezwzględna
-        let dysk = if !dysk_b.is_empty() || dysk_a.is_empty() { dysk_b } else { dysk_a };
+        let dysk = if !dysk_b.is_empty() || dysk_a.is_empty() {
+            dysk_b
+        } else {
+            dysk_a
+        };
         zloz(dysk, korzen_b, sciezka_b)
     } else if !dysk_b.is_empty() && !dysk_b.eq_ignore_ascii_case(dysk_a) {
         // inny dysk: pierwsza ścieżka odpada
@@ -130,7 +145,10 @@ pub fn pathlib(p: &[u8]) -> Vec<u8> {
             korzen = vec![SEP];
         }
     }
-    let ogon: Vec<&[u8]> = reszta.split(|&b| b == SEP).filter(|c| !c.is_empty() && *c != b".").collect();
+    let ogon: Vec<&[u8]> = reszta
+        .split(|&b| b == SEP)
+        .filter(|c| !c.is_empty() && *c != b".")
+        .collect();
     let mut wynik = if !dysk.is_empty() || !korzen.is_empty() {
         [dysk, &korzen, &ogon.join(&SEP)].concat()
     } else if ogon.first().is_some_and(|c| !splitroot(c).0.is_empty()) {
@@ -180,7 +198,11 @@ pub fn absolute(p: &[u8], biezacy: &[u8], biezacy_dysku: impl Fn(&[u8]) -> Vec<u
         let (dysk_biezacego, _, _) = splitroot(biezacy);
         return pathlib(&[dysk_biezacego, korzen, reszta].concat());
     }
-    let baza = if dysk.is_empty() { biezacy.to_vec() } else { biezacy_dysku(dysk) };
+    let baza = if dysk.is_empty() {
+        biezacy.to_vec()
+    } else {
+        biezacy_dysku(dysk)
+    };
     if p == b"." || reszta.is_empty() {
         return baza;
     }
@@ -199,7 +221,10 @@ mod testy {
     fn splitroot_jak_ntpath() {
         assert_eq!(splitroot(b"C:\\Windows"), (&b"C:"[..], &b"\\"[..], &b"Windows"[..]));
         assert_eq!(splitroot(b"C:Windows"), (&b"C:"[..], &b""[..], &b"Windows"[..]));
-        assert_eq!(splitroot(b"\\\\serwer\\udzial\\x"), (&b"\\\\serwer\\udzial"[..], &b"\\"[..], &b"x"[..]));
+        assert_eq!(
+            splitroot(b"\\\\serwer\\udzial\\x"),
+            (&b"\\\\serwer\\udzial"[..], &b"\\"[..], &b"x"[..])
+        );
         assert_eq!(splitroot(b"//?/UNC/s/u/x"), (&b"//?/UNC/s/u"[..], &b"/"[..], &b"x"[..]));
         assert_eq!(splitroot(b"\\Windows"), (&b""[..], &b"\\"[..], &b"Windows"[..]));
         assert_eq!(splitroot(b"\\\\serwer"), (&b"\\\\serwer"[..], &b""[..], &b""[..]));

@@ -71,7 +71,11 @@ impl Wartosc for WartoscPy<'_> {
 
     fn pobierz(&self, klucz: &str) -> PyResult<Option<Self>> {
         let wartosc = self.0.call_method1("get", (klucz,))?;
-        Ok(if wartosc.is_none() { None } else { Some(WartoscPy(wartosc)) })
+        Ok(if wartosc.is_none() {
+            None
+        } else {
+            Some(WartoscPy(wartosc))
+        })
     }
 
     fn prawdziwa(&self) -> PyResult<bool> {

@@ -66,7 +66,13 @@ impl UkladRdzen {
     fn katalogi<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyList>> {
         let py = slf.py();
         let katalogi = uklad_z(slf.as_any())?.katalogi();
-        PyList::new(py, katalogi.iter().map(|k| sciezka_py(py, k)).collect::<PyResult<Vec<_>>>()?)
+        PyList::new(
+            py,
+            katalogi
+                .iter()
+                .map(|k| sciezka_py(py, k))
+                .collect::<PyResult<Vec<_>>>()?,
+        )
     }
 }
 
@@ -76,7 +82,9 @@ pub fn uklad_z(obiekt: &Bound<'_, PyAny>) -> PyResult<Uklad> {
     for nazwa in Uklad::POLA {
         pola.push(sciezka_z(&obiekt.getattr(nazwa)?)?);
     }
-    let pola: [PathBuf; 7] = pola.try_into().map_err(|_| PyRuntimeError::new_err("Uklad: zła liczba pól"))?;
+    let pola: [PathBuf; 7] = pola
+        .try_into()
+        .map_err(|_| PyRuntimeError::new_err("Uklad: zła liczba pól"))?;
     Ok(Uklad::z_pol(pola))
 }
 
@@ -86,7 +94,9 @@ fn uklad_py<'py>(py: Python<'py>, u: &Uklad) -> PyResult<Bound<'py, PyAny>> {
     for (nazwa, wartosc) in Uklad::POLA.iter().zip(u.pola()) {
         nazwane.set_item(nazwa, sciezka_py(py, wartosc)?)?;
     }
-    let klasa = UKLAD.get(py).ok_or_else(|| PyRuntimeError::new_err("jarvo_rdzen.sciezki bez klasy Uklad"))?;
+    let klasa = UKLAD
+        .get(py)
+        .ok_or_else(|| PyRuntimeError::new_err("jarvo_rdzen.sciezki bez klasy Uklad"))?;
     klasa.bind(py).call((), Some(&nazwane))
 }
 
@@ -138,7 +148,11 @@ fn uklad<'py>(py: Python<'py>, env: Option<&Bound<'py, PyAny>>) -> PyResult<Boun
 /// inaczej <root>/nakladka, gdy istnieje; None = flota bez nakładki.
 #[pyfunction]
 #[pyo3(signature = (u, env=None))]
-fn nakladka<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, env: Option<&Bound<'py, PyAny>>) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn nakladka<'py>(
+    py: Python<'py>,
+    u: &Bound<'py, PyAny>,
+    env: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
     let env = otoczenie(py, env, &rdzen::ZMIENNE_NAKLADKI, false)?;
     let wynik = py_wynik(py, rdzen::nakladka(&uklad_z(u)?, &env))?;
     wynik.map(|p| sciezka_py(py, &p)).transpose()
@@ -158,7 +172,9 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let opcje = PyDict::new(py);
     opcje.set_item("bases", (py.get_type::<UkladRdzen>(),))?;
     opcje.set_item("frozen", true)?;
-    let klasa = py.import("dataclasses")?.call_method("make_dataclass", ("Uklad", pola), Some(&opcje))?;
+    let klasa = py
+        .import("dataclasses")?
+        .call_method("make_dataclass", ("Uklad", pola), Some(&opcje))?;
     klasa.setattr("__module__", "jarvo.sciezki")?;
     let klasa: Bound<'_, PyType> = klasa.cast_into()?;
     m.add("Uklad", &klasa)?;

@@ -89,7 +89,11 @@ pub fn py_lower(s: &str) -> String {
 
 /// `repr(napis)` jak w Pythonie: cudzysłów pojedynczy, chyba że napis ma `'` bez `"`, znaki sterujące jako ucieczki.
 pub fn repr_napisu(s: &str) -> String {
-    let cudzyslow = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+    let cudzyslow = if s.contains('\'') && !s.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
     let mut wynik = String::with_capacity(s.len() + 2);
     wynik.push(cudzyslow);
     for z in s.chars() {
@@ -102,7 +106,11 @@ pub fn repr_napisu(s: &str) -> String {
                 wynik.push('\\');
                 wynik.push(z);
             }
-            z if z.is_control() || z == '\u{2028}' || z == '\u{2029}' || (z != ' ' && py_isspace(z) && !z.is_ascii()) => {
+            z if z.is_control()
+                || z == '\u{2028}'
+                || z == '\u{2029}'
+                || (z != ' ' && py_isspace(z) && !z.is_ascii()) =>
+            {
                 let k = u32::from(z);
                 if k < 0x100 {
                     wynik.push_str(&format!("\\x{k:02x}"));
@@ -237,9 +245,17 @@ fn realpath_posix(p: &OsStr) -> io::Result<PathBuf> {
         Rozwiazane,
     }
     let nazwa = bajty(p);
-    let mut reszta: Vec<Element> = nazwa.split(|&b| b == b'/').rev().map(|c| Element::Czesc(c.to_vec())).collect();
+    let mut reszta: Vec<Element> = nazwa
+        .split(|&b| b == b'/')
+        .rev()
+        .map(|c| Element::Czesc(c.to_vec()))
+        .collect();
     let mut do_zrobienia = reszta.len();
-    let mut wynik: Vec<u8> = if nazwa.starts_with(b"/") { b"/".to_vec() } else { biezacy()? };
+    let mut wynik: Vec<u8> = if nazwa.starts_with(b"/") {
+        b"/".to_vec()
+    } else {
+        biezacy()?
+    };
     let mut widziane: HashMap<Vec<u8>, Option<Vec<u8>>> = HashMap::new();
     while do_zrobienia > 0 {
         let Some(element) = reszta.pop() else { break };
@@ -264,7 +280,11 @@ fn realpath_posix(p: &OsStr) -> io::Result<PathBuf> {
             }
             continue;
         }
-        let nowa = if wynik == b"/" { [&b"/"[..], &czesc].concat() } else { [&wynik[..], b"/", &czesc].concat() };
+        let nowa = if wynik == b"/" {
+            [&b"/"[..], &czesc].concat()
+        } else {
+            [&wynik[..], b"/", &czesc].concat()
+        };
         let nowa_sciezka = sciezka(nowa.clone());
         let jest_dowiazaniem = fs::symlink_metadata(&nowa_sciezka).is_ok_and(|m| m.file_type().is_symlink());
         if !jest_dowiazaniem {
@@ -287,7 +307,11 @@ fn realpath_posix(p: &OsStr) -> io::Result<PathBuf> {
         widziane.insert(nowa.clone(), None);
         reszta.push(Element::Czesc(nowa));
         reszta.push(Element::Rozwiazane);
-        let czesci: Vec<Element> = cel.split(|&b| b == b'/').rev().map(|c| Element::Czesc(c.to_vec())).collect();
+        let czesci: Vec<Element> = cel
+            .split(|&b| b == b'/')
+            .rev()
+            .map(|c| Element::Czesc(c.to_vec()))
+            .collect();
         do_zrobienia += czesci.len();
         reszta.extend(czesci);
     }
@@ -334,7 +358,9 @@ pub fn rozwin_dom_os(p: &OsStr) -> OsString {
     }
     #[cfg(windows)]
     {
-        z_bajtow(nt::expanduser(bajty(p), |n| std::env::var_os(n).map(|w| bajty(&w).to_vec())))
+        z_bajtow(nt::expanduser(bajty(p), |n| {
+            std::env::var_os(n).map(|w| bajty(&w).to_vec())
+        }))
     }
 }
 
@@ -343,7 +369,10 @@ pub fn rozwin_dom(p: &OsStr) -> Result<PathBuf, Blad> {
     let p = os_path::pathlib(bajty(p));
     let pierwszy_koniec = p.iter().position(|&b| os_path::jest_sep(b)).unwrap_or(p.len());
     #[cfg(windows)]
-    let bez_dysku = { let (d, k, _) = nt::splitroot(&p); d.is_empty() && k.is_empty() };
+    let bez_dysku = {
+        let (d, k, _) = nt::splitroot(&p);
+        d.is_empty() && k.is_empty()
+    };
     #[cfg(unix)]
     let bez_dysku = !posix::isabs(&p);
     if !bez_dysku || p.first() != Some(&b'~') {
@@ -353,7 +382,9 @@ pub fn rozwin_dom(p: &OsStr) -> Result<PathBuf, Blad> {
     if bajty(&dom).first() == Some(&b'~') {
         return Err(Blad::komunikat(Rodzaj::BrakDomu, "Could not determine home directory."));
     }
-    Ok(sciezka(os_path::pathlib(&[bajty(&dom), &p[pierwszy_koniec..]].concat())))
+    Ok(sciezka(os_path::pathlib(
+        &[bajty(&dom), &p[pierwszy_koniec..]].concat(),
+    )))
 }
 
 /// `Path.home()`.
@@ -382,7 +413,9 @@ pub fn maszyna() -> String {
             return m.to_owned();
         }
         let env = |n: &str| std::env::var(n).ok().filter(|w| !w.is_empty());
-        env("PROCESSOR_ARCHITEW6432").or_else(|| env("PROCESSOR_ARCHITECTURE")).unwrap_or_default()
+        env("PROCESSOR_ARCHITEW6432")
+            .or_else(|| env("PROCESSOR_ARCHITECTURE"))
+            .unwrap_or_default()
     }
 }
 
@@ -408,7 +441,9 @@ fn domyslny_path() -> Vec<u8> {
 /// Czy plik nadaje się do uruchomienia (`os.path.exists`, `os.access(X_OK)` i nie katalog).
 fn uruchamialny(p: &[u8]) -> bool {
     let sciezka = sciezka(p.to_vec());
-    let Ok(dane) = std::fs::metadata(&sciezka) else { return false };
+    let Ok(dane) = std::fs::metadata(&sciezka) else {
+        return false;
+    };
     if dane.is_dir() {
         return false;
     }
@@ -475,9 +510,10 @@ fn z_katalogiem_biezacym(katalogi: Vec<Vec<u8>>, _nazwa: &[u8]) -> Vec<Vec<u8>> 
 fn pliki_programu(nazwa: Vec<u8>) -> Vec<Vec<u8>> {
     #[cfg(windows)]
     {
-        let zrodlo = std::env::var_os("PATHEXT")
-            .filter(|w| !w.is_empty())
-            .map_or_else(|| b".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC".to_vec(), |w| bajty(&w).to_vec());
+        let zrodlo = std::env::var_os("PATHEXT").filter(|w| !w.is_empty()).map_or_else(
+            || b".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC".to_vec(),
+            |w| bajty(&w).to_vec(),
+        );
         let rozszerzenia: Vec<Vec<u8>> = zrodlo
             .split(|&b| b == b';')
             .filter(|r| !r.is_empty())
@@ -577,13 +613,22 @@ mod testy {
         std::fs::write(k.join("bez-x"), "").unwrap();
         std::fs::create_dir(k.join("katalog")).unwrap();
         let lista = OsString::from(format!("/nie/ma:{}", k.display()));
-        assert_eq!(ktory("prog".as_ref(), Some(&lista)), Some(program.clone().into_os_string()));
+        assert_eq!(
+            ktory("prog".as_ref(), Some(&lista)),
+            Some(program.clone().into_os_string())
+        );
         assert_eq!(ktory("bez-x".as_ref(), Some(&lista)), None);
         assert_eq!(ktory("katalog".as_ref(), Some(&lista)), None);
         assert_eq!(ktory("prog".as_ref(), Some("".as_ref())), None);
-        assert_eq!(ktory(program.as_os_str(), Some("".as_ref())), Some(program.clone().into_os_string()));
+        assert_eq!(
+            ktory(program.as_os_str(), Some("".as_ref())),
+            Some(program.clone().into_os_string())
+        );
         let z_ukosnikiem = OsString::from(format!("{}/", k.display()));
-        assert_eq!(ktory("prog".as_ref(), Some(&z_ukosnikiem)), Some(program.into_os_string()));
+        assert_eq!(
+            ktory("prog".as_ref(), Some(&z_ukosnikiem)),
+            Some(program.into_os_string())
+        );
     }
 
     #[cfg(unix)]
@@ -602,7 +647,16 @@ mod testy {
         assert_eq!(rozwin_dom("/a/~".as_ref()).unwrap(), PathBuf::from("/a/~"));
         assert_eq!(rozwin_dom("x/~".as_ref()).unwrap(), PathBuf::from("x/~"));
         let blad = rozwin_dom("~uzytkownik-ktorego-nie-ma-123/x".as_ref()).unwrap_err();
-        assert!(matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::BrakDomu, .. }));
-        assert_eq!(rozwin_dom_os("~uzytkownik-ktorego-nie-ma-123/x".as_ref()), "~uzytkownik-ktorego-nie-ma-123/x");
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::BrakDomu,
+                ..
+            }
+        ));
+        assert_eq!(
+            rozwin_dom_os("~uzytkownik-ktorego-nie-ma-123/x".as_ref()),
+            "~uzytkownik-ktorego-nie-ma-123/x"
+        );
     }
 }

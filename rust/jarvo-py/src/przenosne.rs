@@ -35,7 +35,13 @@ fn bajty_tresci(tresc: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
 /// Zapis całego pliku naraz: czytelnik widzi starą albo nową treść, nigdy połowę. Tekst w UTF-8 z LF.
 #[pyfunction]
 #[pyo3(signature = (cel, tresc, tryb=None, proby=20))]
-fn zapisz_atomowo(py: Python<'_>, cel: &Bound<'_, PyAny>, tresc: &Bound<'_, PyAny>, tryb: Option<u32>, proby: i64) -> PyResult<()> {
+fn zapisz_atomowo(
+    py: Python<'_>,
+    cel: &Bound<'_, PyAny>,
+    tresc: &Bound<'_, PyAny>,
+    tryb: Option<u32>,
+    proby: i64,
+) -> PyResult<()> {
     let cel = sciezka_z(cel)?;
     let dane = bajty_tresci(tresc)?;
     let wynik = py.detach(|| rdzen::zapisz_atomowo(&cel, &dane, tryb, proby));
@@ -47,7 +53,12 @@ fn zapisz_atomowo(py: Python<'_>, cel: &Bound<'_, PyAny>, tresc: &Bound<'_, PyAn
 /// pójdzie dalej.
 #[pyfunction]
 #[pyo3(signature = (p, kodowanie="utf-8", proby=10))]
-fn czytaj_tekst<'py>(py: Python<'py>, p: &Bound<'py, PyAny>, kodowanie: &str, proby: i64) -> PyResult<Bound<'py, PyString>> {
+fn czytaj_tekst<'py>(
+    py: Python<'py>,
+    p: &Bound<'py, PyAny>,
+    kodowanie: &str,
+    proby: i64,
+) -> PyResult<Bound<'py, PyString>> {
     let p = sciezka_z(p)?;
     let dane = py_wynik(py, py.detach(|| rdzen::czytaj(&p, proby)))?;
     let kodowanie = CString::new(kodowanie).map_err(|_| PyValueError::new_err("embedded null character"))?;
@@ -82,7 +93,12 @@ impl Zamek {
     fn new(py: Python<'_>, sciezka: &Bound<'_, PyAny>, czekaj: Py<PyAny>) -> PyResult<Self> {
         let sciezka = py.import("pathlib")?.getattr("Path")?.call1((sciezka,))?;
         let rdzen = rdzen::Zamek::new(&sciezka_z(&sciezka)?, czekaj.bind(py).is_truthy()?);
-        Ok(Zamek { sciezka: sciezka.unbind(), czekaj, rdzen, blokada: Mutex::new(None) })
+        Ok(Zamek {
+            sciezka: sciezka.unbind(),
+            czekaj,
+            rdzen,
+            blokada: Mutex::new(None),
+        })
     }
 
     /// Plik zamka (`pathlib.Path`).
@@ -153,7 +169,10 @@ fn program(nazwa: &Bound<'_, PyAny>, sciezka: Option<&Bound<'_, PyAny>>) -> PyRe
         Some(s) if !s.is_none() => Some(sciezka_z(s)?),
         _ => None,
     };
-    Ok(rdzen::program(nazwa.as_os_str(), sciezka.as_deref().map(|s| s.as_os_str())))
+    Ok(rdzen::program(
+        nazwa.as_os_str(),
+        sciezka.as_deref().map(|s| s.as_os_str()),
+    ))
 }
 
 /// creationflags procesu w tle: na Windows bez okna konsoli i we własnej grupie (Ctrl+C rodzica go nie zabija).

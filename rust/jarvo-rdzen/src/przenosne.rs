@@ -30,7 +30,12 @@ pub const FLAGI_TLA_WINDOWS: u32 = 0x0800_0000 | 0x0000_0200;
 
 /// Ponawia `proba` przy odmowie dostępu na Windows (antywirus, indeksowanie, czytelnik w chwili podmiany), z przerwą
 /// `krok * numer próby`; na innych systemach i przy innych błędach oddaje wynik od razu. `None`: zero prób.
-fn ponawiaj<T>(proby: i64, krok: Duration, windows: bool, mut proba: impl FnMut() -> io::Result<T>) -> Option<io::Result<T>> {
+fn ponawiaj<T>(
+    proby: i64,
+    krok: Duration,
+    windows: bool,
+    mut proba: impl FnMut() -> io::Result<T>,
+) -> Option<io::Result<T>> {
     for i in 0..proby {
         match proba() {
             Err(e) if windows && system::odmowa_dostepu(&e) && i < proby - 1 => {
@@ -102,7 +107,11 @@ fn synchronizuj(plik: &File) -> io::Result<()> {
     {
         use std::os::unix::io::AsRawFd;
         // SAFETY: deskryptor otwartego pliku.
-        if unsafe { libc::fsync(plik.as_raw_fd()) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+        if unsafe { libc::fsync(plik.as_raw_fd()) } == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
     }
     #[cfg(windows)]
     {
@@ -152,7 +161,10 @@ fn plik_tymczasowy(katalog: &Path, nazwa: &OsStr) -> Result<(File, PathBuf), Bla
             Err(e) => return Err(Blad::systemu(e, &sciezka)),
         }
     }
-    Err(Blad::komunikat(Rodzaj::PlikIstnieje, "[Errno 17] No usable temporary file name found"))
+    Err(Blad::komunikat(
+        Rodzaj::PlikIstnieje,
+        "[Errno 17] No usable temporary file name found",
+    ))
 }
 
 /// Zapis całego pliku naraz: czytelnik widzi starą albo nową treść, nigdy połowę. Plik tymczasowy obok celu ma
@@ -215,7 +227,11 @@ pub enum Kodowanie {
 
 /// Uniwersalne końce linii trybu tekstowego Pythona: `\r\n` i `\r` jako `\n`.
 pub fn nowe_linie(s: &str) -> Cow<'_, str> {
-    if s.contains('\r') { Cow::Owned(s.replace("\r\n", "\n").replace('\r', "\n")) } else { Cow::Borrowed(s) }
+    if s.contains('\r') {
+        Cow::Owned(s.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        Cow::Borrowed(s)
+    }
 }
 
 /// Cały plik jako tekst, jak `Path.read_text(encoding=...)`: dekodowanie ścisłe, uniwersalne końce linii.
@@ -246,7 +262,10 @@ pub struct Blokada {
 impl Zamek {
     /// Zamek na pliku `sciezka`; `czekaj = false`: zajęty zamek to od razu błąd.
     pub fn new(sciezka: &Path, czekaj: bool) -> Self {
-        Zamek { sciezka: system::pathlib(sciezka.as_os_str()), czekaj }
+        Zamek {
+            sciezka: system::pathlib(sciezka.as_os_str()),
+            czekaj,
+        }
     }
 
     pub fn sciezka(&self) -> &Path {
@@ -345,9 +364,16 @@ pub fn chron(sciezka: &Path, katalog: Option<bool>) -> Result<(), Blad> {
         use std::os::windows::process::CommandExt;
         let zmienna = |n: &str| std::env::var(n).ok().filter(|w| !w.is_empty()).unwrap_or_default();
         let (uzytkownik, domena) = (zmienna("USERNAME"), zmienna("USERDOMAIN"));
-        let kto = if !domena.is_empty() && !uzytkownik.is_empty() { format!("{domena}\\{uzytkownik}") } else { uzytkownik };
+        let kto = if !domena.is_empty() && !uzytkownik.is_empty() {
+            format!("{domena}\\{uzytkownik}")
+        } else {
+            uzytkownik
+        };
         if kto.is_empty() {
-            return Err(Blad::komunikat(Rodzaj::System, "nie wiem, kim jest bieżący użytkownik (brak USERNAME)"));
+            return Err(Blad::komunikat(
+                Rodzaj::System,
+                "nie wiem, kim jest bieżący użytkownik (brak USERNAME)",
+            ));
         }
         let prawo = if katalog { "(OI)(CI)F" } else { "F" };
         let wynik = std::process::Command::new("icacls")
@@ -361,10 +387,17 @@ pub fn chron(sciezka: &Path, katalog: Option<bool>) -> Result<(), Blad> {
         if wynik.status.success() {
             return Ok(());
         }
-        let wyjscie = if wynik.stderr.is_empty() { &wynik.stdout } else { &wynik.stderr };
+        let wyjscie = if wynik.stderr.is_empty() {
+            &wynik.stdout
+        } else {
+            &wynik.stderr
+        };
         let tekst = String::from_utf8_lossy(wyjscie);
         let tekst: String = system::py_strip(&nowe_linie(&tekst)).chars().take(200).collect();
-        Err(Blad::komunikat(Rodzaj::System, format!("icacls {}: {tekst}", p.display())))
+        Err(Blad::komunikat(
+            Rodzaj::System,
+            format!("icacls {}: {tekst}", p.display()),
+        ))
     }
 }
 
@@ -426,7 +459,11 @@ pub fn usun_dowiazanie(p: &Path) -> Result<(), Blad> {
     if !jest_dowiazaniem(p) {
         return Ok(());
     }
-    let wynik = if przez_rmdir(WINDOWS, || p.is_dir(), || jest_junction(p)) { fs::remove_dir(p) } else { usun_plik(p) };
+    let wynik = if przez_rmdir(WINDOWS, || p.is_dir(), || jest_junction(p)) {
+        fs::remove_dir(p)
+    } else {
+        usun_plik(p)
+    };
     wynik.map_err(|e| Blad::systemu(e, p))
 }
 
@@ -441,7 +478,10 @@ pub fn ustaw_dowiazanie(link: &Path, cel: &Path) -> Result<bool, Blad> {
     let link = system::absolute(link.as_os_str()).map_err(Blad::bez_sciezki)?;
     let cel = system::absolute(cel.as_os_str()).map_err(Blad::bez_sciezki)?;
     if !cel.is_dir() {
-        return Err(Blad::komunikat(Rodzaj::BrakPliku, format!("nie ma katalogu {}", cel.display())));
+        return Err(Blad::komunikat(
+            Rodzaj::BrakPliku,
+            format!("nie ma katalogu {}", cel.display()),
+        ));
     }
     if let Some(teraz) = cel_dowiazania(&link)? {
         let prawdziwy = system::realpath(cel.as_os_str()).map_err(Blad::bez_sciezki)?;
@@ -459,7 +499,10 @@ pub fn ustaw_dowiazanie(link: &Path, cel: &Path) -> Result<bool, Blad> {
     if nazwa.is_empty() {
         let klasa = if WINDOWS { "WindowsPath" } else { "PosixPath" };
         let repr = system::repr_napisu(&link.to_string_lossy());
-        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, format!("{klasa}({repr}) has an empty name")));
+        return Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            format!("{klasa}({repr}) has an empty name"),
+        ));
     }
     let katalog = rodzic(&link);
     let obok = |koncowka: &str| {
@@ -473,7 +516,11 @@ pub fn ustaw_dowiazanie(link: &Path, cel: &Path) -> Result<bool, Blad> {
     utworz_katalogi(&katalog)?; // kod spoza <program>/app (instalacja z checkoutu)
     #[cfg(unix)]
     {
-        let tresc: &Path = if rodzic(&cel) == katalog { Path::new(system::nazwa(&cel)) } else { &cel };
+        let tresc: &Path = if rodzic(&cel) == katalog {
+            Path::new(system::nazwa(&cel))
+        } else {
+            &cel
+        };
         std::os::unix::fs::symlink(tresc, &nowy).map_err(|e| Blad::systemu2(e, tresc, &nowy))?;
         zamien(&nowy, &link).map_err(|e| Blad::systemu2(e, &nowy, &link))?;
         Ok(true)
@@ -531,11 +578,24 @@ mod testy {
         let blokada = Zamek::new(&zamek, true).zajmij(&mut bez_przerwania).unwrap();
         let drugi = Zamek::new(&zamek, false).zajmij(&mut bez_przerwania).unwrap_err();
         #[cfg(unix)]
-        assert_eq!(drugi.zrodlo_systemu().and_then(io::Error::raw_os_error), Some(libc::EWOULDBLOCK));
+        assert_eq!(
+            drugi.zrodlo_systemu().and_then(io::Error::raw_os_error),
+            Some(libc::EWOULDBLOCK)
+        );
         #[cfg(windows)]
-        assert!(matches!(drugi, Blad::Komunikat { rodzaj: Rodzaj::Zajety, .. }));
+        assert!(matches!(
+            drugi,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::Zajety,
+                ..
+            }
+        ));
         blokada.zwolnij().unwrap();
-        Zamek::new(&zamek, false).zajmij(&mut bez_przerwania).unwrap().zwolnij().unwrap();
+        Zamek::new(&zamek, false)
+            .zajmij(&mut bez_przerwania)
+            .unwrap()
+            .zwolnij()
+            .unwrap();
     }
 
     #[cfg(unix)]
@@ -600,11 +660,27 @@ mod testy {
         fs::write(&p, b"\xef\xbb\xbf{\r\n\"a\": 1\r}").unwrap();
         assert_eq!(czytaj_tekst(&p, Kodowanie::Utf8Sig, 10).unwrap(), "{\n\"a\": 1\n}");
         assert_eq!(czytaj_tekst(&p, Kodowanie::Utf8, 10).unwrap(), "\u{feff}{\n\"a\": 1\n}");
-        assert!(matches!(czytaj(&p, 0), Err(Blad::Komunikat { rodzaj: Rodzaj::Nieosiagalne, .. })));
+        assert!(matches!(
+            czytaj(&p, 0),
+            Err(Blad::Komunikat {
+                rodzaj: Rodzaj::Nieosiagalne,
+                ..
+            })
+        ));
         let brak = czytaj(&t.sciezka().join("nie-ma"), 10).unwrap_err();
-        assert_eq!(brak.zrodlo_systemu().map(io::Error::kind), Some(io::ErrorKind::NotFound));
+        assert_eq!(
+            brak.zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::NotFound)
+        );
         fs::write(&p, b"a\xff").unwrap();
-        assert!(matches!(czytaj_tekst(&p, Kodowanie::Utf8, 10), Err(Blad::Utf8 { start: 1, koniec: 2, .. })));
+        assert!(matches!(
+            czytaj_tekst(&p, Kodowanie::Utf8, 10),
+            Err(Blad::Utf8 {
+                start: 1,
+                koniec: 2,
+                ..
+            })
+        ));
     }
 
     #[cfg(unix)]
@@ -679,8 +755,22 @@ mod testy {
         usun_dowiazanie(&kod).unwrap(); // brak wpisu to nic
         fs::create_dir(&kod).unwrap();
         let blad = ustaw_dowiazanie(&kod, &stara).unwrap_err();
-        assert!(matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::PlikIstnieje, .. }) && kod.is_dir());
+        assert!(
+            matches!(
+                blad,
+                Blad::Komunikat {
+                    rodzaj: Rodzaj::PlikIstnieje,
+                    ..
+                }
+            ) && kod.is_dir()
+        );
         let blad = ustaw_dowiazanie(&app.join("x"), &t.sciezka().join("nie-ma")).unwrap_err();
-        assert!(matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::BrakPliku, .. }));
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::BrakPliku,
+                ..
+            }
+        ));
     }
 }

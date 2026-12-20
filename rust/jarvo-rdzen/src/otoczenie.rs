@@ -41,7 +41,11 @@ pub struct Bez<'a, O: ?Sized> {
 
 impl<O: Otoczenie + ?Sized> Otoczenie for Bez<'_, O> {
     fn surowa(&self, nazwa: &str) -> Option<OsString> {
-        if nazwa == self.nazwa { None } else { self.otoczenie.surowa(nazwa) }
+        if nazwa == self.nazwa {
+            None
+        } else {
+            self.otoczenie.surowa(nazwa)
+        }
     }
 }
 
@@ -61,7 +65,10 @@ mod testy {
         assert_eq!(env.surowa("A"), Some(OsString::new()));
         assert_eq!(env.zmienna("B"), Some(OsString::from("x")));
         assert_eq!(env.zmienna("C"), None);
-        let bez = Bez { otoczenie: &env, nazwa: "B" };
+        let bez = Bez {
+            otoczenie: &env,
+            nazwa: "B",
+        };
         assert_eq!(bez.zmienna("B"), None);
         assert_eq!(bez.surowa("A"), Some(OsString::new()));
     }

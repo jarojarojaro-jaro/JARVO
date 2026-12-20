@@ -35,7 +35,11 @@ pub fn podmodul<'py>(
 /// Wyjątek Pythona z błędu rdzenia: ta sama klasa i te same argumenty, co rzucał moduł w Pythonie.
 pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
     match blad {
-        Blad::System { zrodlo, sciezka, sciezka2 } => wyjatek_systemu(zrodlo, sciezka, sciezka2),
+        Blad::System {
+            zrodlo,
+            sciezka,
+            sciezka2,
+        } => wyjatek_systemu(zrodlo, sciezka, sciezka2),
         Blad::Komunikat { rodzaj, tekst } => match rodzaj {
             Rodzaj::System => PyOSError::new_err(tekst),
             Rodzaj::BrakPliku => PyFileNotFoundError::new_err(tekst),
@@ -50,14 +54,23 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             Rodzaj::Uklad => crate::sciezki::BladUkladu::new_err(tekst),
             Rodzaj::BrakNarzedzia => crate::manifest::BrakNarzedzia::new_err(tekst),
         },
-        Blad::Utf8 { bajty, start, koniec, powod } => {
+        Blad::Utf8 {
+            bajty,
+            start,
+            koniec,
+            powod,
+        } => {
             let powod = CString::new(powod).unwrap_or_default();
             match PyUnicodeDecodeError::new(py, c"utf-8", &bajty, start..koniec, &powod) {
                 Ok(w) => PyErr::from_value(w.into_any()),
                 Err(e) => e,
             }
         }
-        Blad::Json { komunikat, dokument, pozycja } => {
+        Blad::Json {
+            komunikat,
+            dokument,
+            pozycja,
+        } => {
             let wyjatek = py
                 .import("json")
                 .and_then(|json| json.getattr("JSONDecodeError"))
@@ -79,7 +92,10 @@ fn wyjatek_systemu(zrodlo: io::Error, sciezka: Option<PathBuf>, sciezka2: Option
         }
         return PyOSError::new_err(zrodlo.to_string());
     };
-    let (sciezka, sciezka2) = (sciezka.map(PathBuf::into_os_string), sciezka2.map(PathBuf::into_os_string));
+    let (sciezka, sciezka2) = (
+        sciezka.map(PathBuf::into_os_string),
+        sciezka2.map(PathBuf::into_os_string),
+    );
     let opis = system::opis_bledu(kod);
     if cfg!(windows) {
         PyOSError::new_err((0, opis, sciezka, kod, sciezka2))
@@ -142,14 +158,22 @@ pub fn otoczenie(
         Some(e) if !e.is_none() => e.clone(),
         _ => py.import("os")?.getattr("environ")?,
     };
-    let zrodlo = if jak_slownik { py.get_type::<PyDict>().call1((zrodlo,))? } else { zrodlo };
+    let zrodlo = if jak_slownik {
+        py.get_type::<PyDict>().call1((zrodlo,))?
+    } else {
+        zrodlo
+    };
     let mut mapa = HashMap::new();
     for &nazwa in nazwy {
         let wartosc = zrodlo.call_method1("get", (nazwa,))?;
         if wartosc.is_none() {
             continue;
         }
-        let tekst = if wartosc.is_truthy()? { sciezka_z(&wartosc)?.into_os_string() } else { OsString::new() };
+        let tekst = if wartosc.is_truthy()? {
+            sciezka_z(&wartosc)?.into_os_string()
+        } else {
+            OsString::new()
+        };
         mapa.insert(nazwa.to_owned(), tekst);
     }
     Ok(mapa)
@@ -167,7 +191,9 @@ pub fn z_json<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
             _ => py.None().into_bound(py),
         },
         Value::String(s) => PyString::new(py, s).into_any(),
-        Value::Array(lista) => PyList::new(py, lista.iter().map(|x| z_json(py, x)).collect::<PyResult<Vec<_>>>()?)?.into_any(),
+        Value::Array(lista) => {
+            PyList::new(py, lista.iter().map(|x| z_json(py, x)).collect::<PyResult<Vec<_>>>()?)?.into_any()
+        }
         Value::Object(mapa) => {
             let slownik = PyDict::new(py);
             for (k, x) in mapa {

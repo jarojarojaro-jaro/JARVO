@@ -69,8 +69,16 @@ fn repr_float(x: f64) -> String {
         };
         format!("{znak}{liczba}")
     } else {
-        let mantysa = if cyfry.len() > 1 { format!("{}.{}", &cyfry[..1], &cyfry[1..]) } else { cyfry };
-        format!("{znak}{mantysa}e{}{:02}", if wykladnik < 0 { '-' } else { '+' }, wykladnik.unsigned_abs())
+        let mantysa = if cyfry.len() > 1 {
+            format!("{}.{}", &cyfry[..1], &cyfry[1..])
+        } else {
+            cyfry
+        };
+        format!(
+            "{znak}{mantysa}e{}{:02}",
+            if wykladnik < 0 { '-' } else { '+' },
+            wykladnik.unsigned_abs()
+        )
     }
 }
 
@@ -96,7 +104,10 @@ pub fn tekst_pythona(v: &Value) -> String {
         Value::Array(a) => format!("[{}]", a.iter().map(repr_wartosci).collect::<Vec<_>>().join(", ")),
         Value::Object(o) => format!(
             "{{{}}}",
-            o.iter().map(|(k, v)| format!("{}: {}", system::repr_napisu(k), repr_wartosci(v))).collect::<Vec<_>>().join(", ")
+            o.iter()
+                .map(|(k, v)| format!("{}: {}", system::repr_napisu(k), repr_wartosci(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
     }
 }
@@ -104,12 +115,21 @@ pub fn tekst_pythona(v: &Value) -> String {
 /// `x[klucz]` z Pythona na wartości z `json.loads`.
 fn element(dane: Value, klucz: &str) -> Result<Value, Blad> {
     match dane {
-        Value::Object(mut mapa) => {
-            mapa.remove(klucz).ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz))
-        }
-        Value::Array(_) => Err(Blad::komunikat(Rodzaj::ZlyTyp, "list indices must be integers or slices, not str")),
-        Value::String(_) => Err(Blad::komunikat(Rodzaj::ZlyTyp, "string indices must be integers, not 'str'")),
-        inne => Err(Blad::komunikat(Rodzaj::ZlyTyp, format!("'{}' object is not subscriptable", typ_pythona(&inne)))),
+        Value::Object(mut mapa) => mapa
+            .remove(klucz)
+            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz)),
+        Value::Array(_) => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            "list indices must be integers or slices, not str",
+        )),
+        Value::String(_) => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            "string indices must be integers, not 'str'",
+        )),
+        inne => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            format!("'{}' object is not subscriptable", typ_pythona(&inne)),
+        )),
     }
 }
 
@@ -126,8 +146,12 @@ fn slownik(dane: Value) -> Result<Map<String, Value>, Blad> {
 
 /// Pozycja znaku błędu parsera z wiersza i kolumny (bajtów) w tekście.
 fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
-    let poczatek_wiersza: usize =
-        tekst.split_inclusive('\n').take(wiersz.saturating_sub(1)).map(str::len).sum::<usize>().min(tekst.len());
+    let poczatek_wiersza: usize = tekst
+        .split_inclusive('\n')
+        .take(wiersz.saturating_sub(1))
+        .map(str::len)
+        .sum::<usize>()
+        .min(tekst.len());
     let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
     while !tekst.is_char_boundary(bajt) {
         bajt -= 1;
@@ -150,8 +174,14 @@ fn dokument(app: &Path) -> Result<Value, Blad> {
     }
     serde_json::from_str(&tekst).map_err(|e| {
         let pelny = e.to_string();
-        let komunikat = pelny.strip_suffix(&format!(" at line {} column {}", e.line(), e.column())).unwrap_or(&pelny);
-        Blad::Json { komunikat: komunikat.to_owned(), pozycja: pozycja_bledu(&tekst, e.line(), e.column()), dokument: tekst.to_string() }
+        let komunikat = pelny
+            .strip_suffix(&format!(" at line {} column {}", e.line(), e.column()))
+            .unwrap_or(&pelny);
+        Blad::Json {
+            komunikat: komunikat.to_owned(),
+            pozycja: pozycja_bledu(&tekst, e.line(), e.column()),
+            dokument: tekst.to_string(),
+        }
     })
 }
 
@@ -164,9 +194,13 @@ pub fn wczytaj(app: &Path) -> Result<Value, Blad> {
         _ => false,
     };
     if !wersja_1 {
-        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "natywne.lock.json: nieznana wersja formatu"));
+        return Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            "natywne.lock.json: nieznana wersja formatu",
+        ));
     }
-    mapa.remove("narzedzia").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "narzedzia"))
+    mapa.remove("narzedzia")
+        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "narzedzia"))
 }
 
 /// Przypięcie Hermesa: {"repo", "tag", "commit", "wersja", "dodatki"} (jedno miejsce: vendor/natywne.yaml).
@@ -177,7 +211,10 @@ pub fn hermes(app: &Path) -> Result<Value, Blad> {
 /// Sekcja dokumentu albo `{}`, gdy jej nie ma albo jest pusta (`.get(nazwa) or {}`).
 fn sekcja(app: &Path, nazwa: &str) -> Result<Value, Blad> {
     let mut mapa = slownik(dokument(app)?)?;
-    Ok(mapa.remove(nazwa).filter(prawdziwa).unwrap_or_else(|| Value::Object(Map::new())))
+    Ok(mapa
+        .remove(nazwa)
+        .filter(prawdziwa)
+        .unwrap_or_else(|| Value::Object(Map::new())))
 }
 
 /// Modele niezależne od platformy: {nazwa: {"rewizja", "katalog", "kiedy", "pliki": [{"cel", "url", "sha256",
@@ -319,7 +356,10 @@ mod testy {
         for nazwa in ["uv", "python313", "python312"] {
             for platforma in PLATFORMY {
                 let p = plik(&n, nazwa, platforma).unwrap();
-                assert!(p["url"].as_str().unwrap().starts_with("https://"), "{nazwa} {platforma}");
+                assert!(
+                    p["url"].as_str().unwrap().starts_with("https://"),
+                    "{nazwa} {platforma}"
+                );
                 assert_eq!(p["sha256"].as_str().unwrap().len(), 64);
             }
         }
@@ -337,7 +377,11 @@ mod testy {
 
     #[test]
     fn sekcje_modeli_venvow_i_lekkiej_instalacji() {
-        for sekcja in [modele(&repo()).unwrap(), venvy(&repo()).unwrap(), lekka(&repo()).unwrap()] {
+        for sekcja in [
+            modele(&repo()).unwrap(),
+            venvy(&repo()).unwrap(),
+            lekka(&repo()).unwrap(),
+        ] {
             assert!(sekcja.as_object().is_some_and(|m| !m.is_empty()));
         }
         let t = app_z_lockiem(br#"{"version": 1, "narzedzia": {}, "modele": null, "venvy": []}"#);
@@ -353,28 +397,49 @@ mod testy {
             "bez": {"wersja": 3, "pliki": {"linux-x64": {"brak": "nie wydaje wersji na Linuksa"}}},
             "pusty": {}
         });
-        assert_eq!(plik(&n, "ok", "linux-x64").unwrap(), json!({"url": "https://x/a.tar.gz"}));
+        assert_eq!(
+            plik(&n, "ok", "linux-x64").unwrap(),
+            json!({"url": "https://x/a.tar.gz"})
+        );
         assert_eq!(brak(plik(&n, "nie-ma", "linux-x64")), "nie-ma: nie ma w manifeście");
         assert_eq!(brak(plik(&n, "ok", "windows-x64")), "ok: brak pliku dla windows-x64");
         assert_eq!(brak(plik(&n, "ok", "macos-arm64")), "ok: brak pliku dla macos-arm64");
         assert_eq!(brak(plik(&n, "pusty", "linux-x64")), "pusty: brak pliku dla linux-x64");
-        assert_eq!(brak(plik(&n, "bez", "linux-x64")), "bez na linux-x64: nie wydaje wersji na Linuksa");
+        assert_eq!(
+            brak(plik(&n, "bez", "linux-x64")),
+            "bez na linux-x64: nie wydaje wersji na Linuksa"
+        );
         assert_eq!(wersja(&n, "ok").unwrap(), "1.2");
         assert_eq!(wersja(&n, "bez").unwrap(), "3");
-        assert!(matches!(wersja(&n, "nie-ma"), Err(Blad::Komunikat { rodzaj: Rodzaj::BrakKlucza, .. })));
+        assert!(matches!(
+            wersja(&n, "nie-ma"),
+            Err(Blad::Komunikat {
+                rodzaj: Rodzaj::BrakKlucza,
+                ..
+            })
+        ));
         assert!(matches!(plik(&json!({"x": [1]}), "x", "a"), Err(BladPliku::Wartosc(_))));
     }
 
     #[test]
     fn bledy_dokumentu_jak_w_pythonie() {
         let t = app_z_lockiem(br#"{"version": 2, "narzedzia": {}}"#);
-        assert_eq!(wczytaj(t.sciezka()).unwrap_err().to_string(), "natywne.lock.json: nieznana wersja formatu");
+        assert_eq!(
+            wczytaj(t.sciezka()).unwrap_err().to_string(),
+            "natywne.lock.json: nieznana wersja formatu"
+        );
         let t = app_z_lockiem(br#"{"version": 1.0, "hermes": {"tag": "v1"}}"#);
         assert_eq!(wczytaj(t.sciezka()).unwrap_err().to_string(), "'narzedzia'");
         assert_eq!(hermes(t.sciezka()).unwrap(), json!({"tag": "v1"}));
         let t = app_z_lockiem(b"[1]");
-        assert_eq!(hermes(t.sciezka()).unwrap_err().to_string(), "list indices must be integers or slices, not str");
-        assert_eq!(modele(t.sciezka()).unwrap_err().to_string(), "'list' object has no attribute 'get'");
+        assert_eq!(
+            hermes(t.sciezka()).unwrap_err().to_string(),
+            "list indices must be integers or slices, not str"
+        );
+        assert_eq!(
+            modele(t.sciezka()).unwrap_err().to_string(),
+            "'list' object has no attribute 'get'"
+        );
         let t = app_z_lockiem(b"\xef\xbb\xbf{}");
         assert!(matches!(hermes(t.sciezka()), Err(Blad::Json { pozycja: 0, .. })));
         let t = app_z_lockiem(b"{\n  \"a\": x}");
@@ -382,7 +447,10 @@ mod testy {
         let t = app_z_lockiem(b"{\"a\": \"\xff\"}");
         assert!(matches!(hermes(t.sciezka()), Err(Blad::Utf8 { start: 7, .. })));
         let brak_pliku = hermes(&t.sciezka().join("nie-ma")).unwrap_err();
-        assert_eq!(brak_pliku.zrodlo_systemu().map(std::io::Error::kind), Some(std::io::ErrorKind::NotFound));
+        assert_eq!(
+            brak_pliku.zrodlo_systemu().map(std::io::Error::kind),
+            Some(std::io::ErrorKind::NotFound)
+        );
     }
 
     #[test]
@@ -405,6 +473,9 @@ mod testy {
         assert_eq!(tekst_pythona(&json!(-123.25)), "-123.25");
         assert_eq!(tekst_pythona(&json!("a'b")), "a'b");
         assert_eq!(tekst_pythona(&json!(["x", 1, null])), "['x', 1, None]");
-        assert_eq!(tekst_pythona(&json!({"k": "v", "n": [true]})), "{'k': 'v', 'n': [True]}");
+        assert_eq!(
+            tekst_pythona(&json!({"k": "v", "n": [true]})),
+            "{'k': 'v', 'n': [True]}"
+        );
     }
 }
