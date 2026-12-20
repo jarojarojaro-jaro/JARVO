@@ -3837,7 +3837,7 @@ def zasiej(sk: Skarbiec, fleet: dict | None, docs: Path | None, schema: Path | N
                                                    "## Powiązane\n- hub: [[orzeczenia/_hub-orzeczenia|Orzeczenia]]\n\n## Linie\n"))
     if not sk.istnieje("fleet/lekcje"):
         sk.zapisz_plik("fleet/lekcje", sklej(_hub_frontmatter("lekcja", "przegląd tygodnia (skill fleet-improvement)"),
-                                             "# Księga lekcji floty\n\n**Obserwacje z recenzji sędziego: jedna linia = jedna sprawdzalna reguła z licznikiem potwierdzeń.**\n\n"
+                                             "# Księga lekcji floty\n\n**Obserwacje z pracy floty: jedna linia = jedna sprawdzalna reguła z licznikiem potwierdzeń.**\n\n"
                                              "## Powiązane\n- hub: [[agenci/_hub-agenci|Agenci]]\n"))
     raport["bledy"] = zasiej_bledy(sk, bledy)            # księga błędów z repo: nowe notatki, istniejących nie rusza
     if docs and docs.is_dir():

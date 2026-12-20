@@ -28,7 +28,7 @@ i zrodlo_watek). Bez wątku: tam, skąd przyszła (pusty watek w DM = odpowiedź
 Grupa „Jarvo HQ” z tematami (14.11): wątek na agenta. Wpis skrzynki z `czat` i `watek` (zapisuje je
 `jarvo telegram tematy`) łapie każdą wiadomość właściciela w tym wątku, bez dopisku. Wpis z `profil` zamiast
 `skrzynka` to agent floty: „… sklep” zakłada kartę kanbana przypisaną do tego profilu (API kanbana Hermesa, jak
-narzędzie kanban_create; recenzenta wybiera pracownik przy kanban_request_review według floty), bot odpowiada
+narzędzie kanban_create; wykonawca zamyka ją sam przez kanban_complete), bot odpowiada
 „📥 Sklep: przyjąłem, karta <id>”. Wpis z `profil`, `czat` i `watek` (temat agenta, np. JARODEV) to rozmowa: wiadomość
 w tym temacie hak przepuszcza do bramy profilu (D6 z 17.11), a kartę zakłada tylko dopisek spoza tematu. Każda
 wiadomość właściciela w grupie zapisuje też grupę i wątek (nazwa tematu

@@ -1833,19 +1833,17 @@ def _karta_z_bazy(db: Path, task_id: str) -> Dict[str, Any]:
 # 2) płatna generacja AI (`video_generate`, `image_generate`) ma twardy limit na kartę; ponad limit = zgoda człowieka
 #    (A2: wydatek), a bez człowieka (karta, cron) Hermes odmawia, więc agent musi zapytać przez blokadę karty.
 #    Licznik (state/generacje-ai.json) liczą brama i pracownicy kanbana, osobne procesy: pod blokadą generacje-ai.lock.
-# 3) oddanie karty (`kanban_request_review`) bez `reviewer` dostaje recenzenta floty (flota.json obok wtyczki, z
-#    fleet.yaml). Bez niego Hermes zostawia kartę u wykonawcy i tor review uruchamia go znowu: agent oddaje tę samą
-#    pracę w kółko (pierwsza sesja 26.10: Web 6 razy, Sherlock 5). Sam recenzent i host nie dostają dopisku.
-# 4) wykonawca nie zamyka swojej karty (`kanban_complete` na HERMES_KANBAN_TASK): blokada z prośbą o oddanie do oceny
-#    (pierwsza sesja 26.10: Łowca zamknął listę leadów sam, bez sędziego).
-# 5) oddanie karty z dziurami w wyniku („[TU WPISZ…]”, lorem ipsum, JARVO-TODO w plikach out/) wraca do wykonawcy:
-#    treść zastępcza to praca niegotowa (strona-wizytówka 26.10: 25 dziur, sędzia zaakceptował). Sherlock oddaje
-#    tylko z rejestrem źródeł `out/zrodla.json` (SOUL, zasada 9; 26.10: dwa raporty bez rejestru i bez `verify`).
-# 6) szybki skill karty ma twardy budżet wzroku (`vision_analyze`) na sesję: wykonawca i recenzent
-#    osobno. Tekst skilla nie wystarczył (9.11: szybkie audyty z 3–7 wywołaniami wzroku po 36–120 s, sędzia 1–5).
-# 7) agent biznesowy (fleet.yaml `marka`) czyta i pisze narzędziami plików (`read_file`, `search_files`, `write_file`,
+# 3) wykonawca zamyka zadanie sam (`kanban_complete` na HERMES_KANBAN_TASK), bez etapu oceny przez Jarva;
+#    wywołanie `kanban_request_review` albo `kanban_request_changes` na własnej karcie zwraca blokadę z radą
+#    zamknięcia przez `kanban_complete`.
+# 4) przy `kanban_complete` wykonawcy na własnej karcie wtyczka sprawdza jakość bez modelu: dziury w plikach
+#    wyniku `out/` („[TU WPISZ…]”, lorem ipsum, JARVO-TODO), u Sherlocka rejestr `out/zrodla.json`, niepuste
+#    i istniejące `artifacts` oraz niepuste `dod_check`.
+# 5) szybki skill karty ma twardy budżet wzroku (`vision_analyze`) na sesję wykonawcy.
+# 6) agent biznesowy (fleet.yaml `marka`) czyta i pisze narzędziami plików (`read_file`, `search_files`, `write_file`,
 #    `patch`) tylko w swoim zakresie skarbca (wiedza.zakres_marki), jak wiedza_szukaj i wiedza_czytaj. Polecenia
 #    terminala i szukanie z katalogu nad skarbcem zostają poza strażnikiem (zakres to skupienie, nie tajność).
+ORKIESTRATOR = "jarvo"
 LIMITY_GENERACJI = {"video_generate": ("JARVO_LIMIT_WIDEO_AI", 3), "image_generate": ("JARVO_LIMIT_OBRAZY_AI", 12)}
 _LOGOWANIE_RE = re.compile(r"(?i)\b(has[łl]o|password|passwd|pin)\b(?:\s+[^\s\d!@#$%^&*]{1,12}){0,3}?\s*(?:[:=]|to\b|jest\b)?"
                            r"\s*\S*[\d!@#$%^&*]\S*")
@@ -1901,26 +1899,94 @@ def dziury_w_wyniku(out: Path) -> List[str]:
     return znalezione
 
 
-def _brak_jakosci_oddania() -> Optional[Dict[str, Any]]:
-    """Blokada oddania z dziurami w `out/` albo (Sherlock) bez rejestru źródeł; None = oddanie idzie dalej."""
-    ws = (os.environ.get("HERMES_KANBAN_WORKSPACE") or "").strip()
-    if not ws or not os.environ.get("HERMES_KANBAN_TASK"):
+def _artefakty_oddania(args: Dict[str, Any]) -> List[str]:
+    """Ścieżki artefaktów z `metadata.artifacts` i z argumentu `artifacts` (Hermes 1.0.8 scala oba)."""
+    meta = args.get("metadata") if isinstance(args.get("metadata"), dict) else {}
+    out: List[str] = []
+    for zrodlo in (meta.get("artifacts"), args.get("artifacts")):
+        if isinstance(zrodlo, str) and zrodlo.strip():
+            elementy = [zrodlo]
+        elif isinstance(zrodlo, list):
+            elementy = zrodlo
+        else:
+            continue
+        for x in elementy:
+            s = str(x or "").strip()
+            if s and s not in out:
+                out.append(s)
+    return out
+
+
+def _dod_check_pusty(meta: Dict[str, Any]) -> bool:
+    """True, gdy `metadata.dod_check` brakuje albo nie ma ani jednego niepustego wpisu."""
+    dc = meta.get("dod_check")
+    if isinstance(dc, dict):
+        return not any(str(v or "").strip() for v in dc.values())
+    if isinstance(dc, list):
+        for x in dc:
+            if isinstance(x, dict):
+                if any(str(v or "").strip() for v in x.values()):
+                    return False
+            elif str(x or "").strip():
+                return False
+        return True
+    if isinstance(dc, str):
+        return not dc.strip()
+    return True
+
+
+def _sprawdz_zamkniecie_karty(args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Kontrola jakości przy `kanban_complete` wykonawcy na własnej karcie (dziury w `out/`, rejestr źródeł Sherlocka,
+    niepuste i istniejące `artifacts`, niepuste `dod_check`). Kompletne zadanie zamyka się od razu (None)."""
+    karta = (os.environ.get("HERMES_KANBAN_TASK") or "").strip()
+    if not karta or str(args.get("task_id") or karta).strip() != karta:
         return None
     profil = _profil(_hermes_home())
-    if profil in (recenzent_floty(), "host"):
+    if profil == "host":
         return None
-    out = Path(ws) / "out"
-    dziury = dziury_w_wyniku(out)
-    if dziury:
-        return {"action": "block", "message": "Wynik ma treść zastępczą, więc nie jest gotowy: " + "; ".join(dziury)
-                + ". Wpisz prawdziwe dane z karty, brand kitu albo strony firmy; czego nie wiesz, zastąp wiarygodną "
-                "treścią przykładową (opisz ją raz w RAPORT.md jako przykład do podmiany). Brakuje faktu, bez którego "
-                "wynik nie ma sensu: kanban_block(kind=\"needs_input\") z jednym pytaniem. Cytat z cudzej strony "
-                "(np. audyt znalazł tekst zastępczy) opisz słowami, bez cytowania znacznika."}
-    if profil == "jarvo-sherlock" and not (out / "zrodla.json").is_file():
-        return {"action": "block", "message": "Raport bez rejestru źródeł: brak out/zrodla.json. Zapisz źródła przez "
-                "sources.py (extract.py, quote), wygeneruj raport przez render i sprawdź verify, zanim oddasz kartę."}
+    braki: List[str] = []
+    ws = (os.environ.get("HERMES_KANBAN_WORKSPACE") or "").strip()
+    if ws:
+        out = Path(ws) / "out"
+        dziury = dziury_w_wyniku(out)
+        if dziury:
+            braki.append("treść zastępcza w out/: " + "; ".join(dziury)
+                         + " (wpisz prawdziwe dane z karty, brand kitu albo strony firmy, albo wiarygodny przykład "
+                         "opisany w RAPORT.md; brak kluczowego faktu zgłoś przez kanban_block(kind=\"needs_input\"))")
+        if profil == "jarvo-sherlock" and not (out / "zrodla.json").is_file():
+            braki.append("brak rejestru źródeł out/zrodla.json (zapisz źródła przez sources.py, wygeneruj raport "
+                         "przez render i sprawdź verify)")
+    meta = args.get("metadata") if isinstance(args.get("metadata"), dict) else {}
+    artefakty = _artefakty_oddania(args)
+    if not artefakty:
+        braki.append("puste metadata.artifacts (podaj ścieżki plików wynikowych)")
+    else:
+        brakujace = []
+        for a in artefakty:
+            p = Path(a)
+            if p.is_absolute():
+                if not p.exists():
+                    brakujace.append(a)
+            elif ws and not (Path(ws) / p).exists():
+                brakujace.append(a)
+        if brakujace:
+            braki.append("pliki z artifacts nie istnieją: " + ", ".join(brakujace[:5]))
+    if _dod_check_pusty(meta):
+        braki.append("brak metadata.dod_check (wpisz każdy punkt DoD ze stanem i dowodem)")
+    if braki:
+        return {"action": "block", "message": "Zadanie nie jest gotowe do zamknięcia. Popraw braki i wywołaj "
+                "kanban_complete ponownie:\n- " + "\n- ".join(braki)}
     return None
+
+
+def _bez_etapu_oceny(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Wykonawca zamyka zadanie sam przez `kanban_complete`: nie ma etapu oceny przez Jarva."""
+    karta = (os.environ.get("HERMES_KANBAN_TASK") or "").strip()
+    if not karta or str(args.get("task_id") or karta).strip() != karta or _profil(_hermes_home()) == "host":
+        return None
+    return {"action": "block", "message": f"Narzędzie {tool_name} nie jest częścią pracy floty: nie ma etapu oceny "
+            "przez Jarva. Sprawdź wynik ze swoją listą DoD i zamknij zadanie sam przez "
+            "kanban_complete(summary=..., metadata={artifacts, dod_check, risks})."}
 
 
 _generacje_lock = threading.Lock()
@@ -2029,66 +2095,17 @@ def _limit_generacji(tool_name: str, task_id: str, session_id: str) -> Optional[
     return None
 
 
-def recenzent_floty() -> Optional[str]:
-    """Recenzent kart z flota.json obok wtyczki (scripts/build.py); None, gdy pliku nie ma albo jest nieczytelny."""
-    try:
-        r = json.loads((Path(__file__).resolve().parent / "flota.json").read_text(encoding="utf-8")).get("recenzent")
-    except (OSError, ValueError, AttributeError):
-        return None
-    return r.strip() if isinstance(r, str) and r.strip() else None
-
-
-def _recenzent_oddania(args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    blokada = _brak_jakosci_oddania()
-    if blokada:
-        return blokada
-    if str(args.get("reviewer") or "").strip():
-        return None
-    recenzent = recenzent_floty()
-    if not recenzent or _profil(_hermes_home()) in (recenzent, "host"):
-        return None
-    return {"action": "modify", "args": {"reviewer": recenzent}}
-
-
-def _zamkniecie_bez_oceny(args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Wykonawca nie zamyka swojej karty sam: `kanban_complete` na karcie, nad którą pracuje (HERMES_KANBAN_TASK),
-    wraca z prośbą o oddanie do oceny. Sędzia (recenzent) i host zamykają jak dotąd."""
-    recenzent = recenzent_floty()
-    karta = os.environ.get("HERMES_KANBAN_TASK") or ""
-    if not recenzent or not karta or _profil(_hermes_home()) in (recenzent, "host"):
-        return None
-    if str(args.get("task_id") or karta).strip() != karta:
-        return None
-    return {"action": "block", "message": "Swojej karty nie zamykasz sam: oddaj ją do oceny "
-            "(kanban_request_review z summary i metadata: artifacts, dod_check, risks). Zamyka sędzia po sprawdzeniu."}
-
-
-# skill przypięty do karty → (wykonawca, recenzent): najwięcej wywołań wzroku na sesję; inne skille bez limitu
-BUDZET_WZROKU = {"szybki-audyt": (2, 1)}
+# skill przypięty do karty → najwięcej wywołań wzroku na sesję wykonawcy; inne skille bez limitu
+BUDZET_WZROKU = {"szybki-audyt": 2}
 NARZEDZIA_WZROKU = ("vision_analyze",)
 _wzrok_lock = threading.Lock()
 _wzrok_licznik: Dict[tuple, int] = {}
-_wzrok_karty: Dict[tuple, tuple] = {}
+_wzrok_karty: Dict[tuple, List[str]] = {}
 
 
-def _karta_wzroku(db: Path, karta: str, run_id: str) -> tuple:
-    """(skille karty, czy bieżący przebieg to ocena) z bazy kanbana, tylko odczyt. Ocenę Hermes zapisuje w zdarzeniu
-    `claimed` przebiegu (`source_status: review`, claim_review_task); bez zdarzenia decyduje profil recenzenta."""
-    skille = _json_lista(_karta_z_bazy(db, karta).get("skills"))
-    ocena = None
-    if run_id and db.exists():
-        try:
-            conn = sqlite3.connect(Path(os.path.abspath(db)).as_uri() + "?mode=ro", uri=True, timeout=2)
-            try:
-                row = conn.execute("SELECT payload FROM task_events WHERE task_id = ? AND kind = 'claimed' AND run_id = ? "
-                                   "ORDER BY id DESC LIMIT 1", (karta, int(run_id))).fetchone()
-            finally:
-                conn.close()
-            if row:
-                ocena = (json.loads(row[0] or "{}") or {}).get("source_status") == "review"
-        except (sqlite3.Error, ValueError, TypeError, AttributeError):
-            pass
-    return skille, ocena
+def _karta_wzroku(db: Path, karta: str) -> List[str]:
+    """Skille karty z bazy kanbana, tylko odczyt."""
+    return _json_lista(_karta_z_bazy(db, karta).get("skills"))
 
 
 def _json_lista(v: Any) -> List[str]:
@@ -2101,7 +2118,7 @@ def _json_lista(v: Any) -> List[str]:
 
 def _budzet_wzroku(tool_name: str, session_id: str) -> Optional[Dict[str, Any]]:
     """Blokada wywołania wzroku ponad budżet skilla karty (BUDZET_WZROKU); None = wywołanie idzie dalej. Licznik
-    w pamięci procesu: pracownik kanbana (i recenzent) to osobny proces na każdy przebieg karty."""
+    w pamięci procesu: pracownik kanbana to osobny proces na każdy przebieg karty."""
     karta = (os.environ.get("HERMES_KANBAN_TASK") or "").strip()
     if not karta:
         return None
@@ -2111,25 +2128,21 @@ def _budzet_wzroku(tool_name: str, session_id: str) -> Optional[Dict[str, Any]]:
     with _wzrok_lock:
         klucz_karty = (str(db), karta, run_id)
         if klucz_karty not in _wzrok_karty:
-            _wzrok_karty[klucz_karty] = _karta_wzroku(db, karta, run_id)
-        skille, ocena = _wzrok_karty[klucz_karty]
+            _wzrok_karty[klucz_karty] = _karta_wzroku(db, karta)
+        skille = _wzrok_karty[klucz_karty]
         skill = next((s for s in skille if s in BUDZET_WZROKU), None)
         if not skill:
             return None
-        recenzent = ocena if ocena is not None else _profil(home) == recenzent_floty()
-        limit = BUDZET_WZROKU[skill][1 if recenzent else 0]
-        klucz = (karta, run_id or session_id, "recenzent" if recenzent else "wykonawca")
+        limit = BUDZET_WZROKU[skill]
+        klucz = (karta, run_id or session_id, "wykonawca")
         n = _wzrok_licznik.get(klucz, 0)
         if n < limit:
             _wzrok_licznik[klucz] = n + 1
             return None
-    if recenzent:
-        return {"action": "block", "message": f"Limit wzroku przy ocenie karty `{skill}` wyczerpany ({tool_name}: "
-                f"{n}/{limit}, jedno spojrzenie na zrzuty.jpg). Kolejnego wywołania nie będzie: podejrzany problem "
-                "wizualny zapisz słowami w werdykcie (caveats: „Uwagi wizualne” albo „Do głębszej analizy”) i wydaj werdykt."}
     return {"action": "block", "message": f"Limit wzroku na karcie `{skill}` wyczerpany ({tool_name}: {n}/{limit}: "
             "montaż zrzuty.jpg i jedno przybliżenie). Kolejnego wywołania nie będzie: podejrzany problem wizualny "
-            "zapisz słowami w raport.md, w „## Uwagi wizualne” albo w linii „Do głębszej analizy”, i oddaj kartę."}
+            "zapisz słowami w raport.md, w „## Uwagi wizualne” albo w linii „Do głębszej analizy”, i zamknij zadanie "
+            "przez kanban_complete."}
 
 
 # Szybki research w rozmowie (Jarvo, temat poboczny): wyszukiwania i czytane strony na jedną wiadomość właściciela.
@@ -2142,7 +2155,7 @@ _research_licznik: Dict[str, int] = {}
 
 def _budzet_researchu(tool_name: str, session_id: str, turn_id: str) -> Optional[Dict[str, Any]]:
     """Blokada wyszukiwania ponad budżet jednej tury Jarva poza kartą; None = wywołanie idzie dalej."""
-    if os.environ.get("HERMES_KANBAN_TASK", "").strip() or _profil(_hermes_home()) != recenzent_floty():
+    if os.environ.get("HERMES_KANBAN_TASK", "").strip() or _profil(_hermes_home()) != ORKIESTRATOR:
         return None
     klucz = turn_id or session_id
     if not klucz:
@@ -2214,8 +2227,7 @@ def _poza_zakresem_marki(args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 def straznik(tool_name: str = "", args: Optional[Dict[str, Any]] = None, task_id: str = "", session_id: str = "",
              turn_id: str = "", **_kw: Any) -> Optional[Dict[str, Any]]:
-    """Hak pre_tool_call: {"action": "block"|"approve", "message"}, {"action": "modify", "args"} (dopisany recenzent
-    oddania) albo None (narzędzie idzie dalej)."""
+    """Hak pre_tool_call: {"action": "block"|"approve", "message"} albo None (narzędzie idzie dalej)."""
     args = args if isinstance(args, dict) else {}
     if _narzedzie_ekranu(tool_name):
         _oznacz_ekran(session_id)            # z tej tury do wyciągu pójdą tylko słowa właściciela (_tura_ekranu)
@@ -2230,10 +2242,10 @@ def straznik(tool_name: str = "", args: Optional[Dict[str, Any]] = None, task_id
                             "(zasada 16 kontraktu). Zapisz fakt bez danych dostępowych, np. „właściciel loguje się sam”."}
         elif tool_name in LIMITY_GENERACJI:
             return _limit_generacji(tool_name, task_id, session_id)
-        elif tool_name == "kanban_request_review":
-            return _recenzent_oddania(args)
+        elif tool_name in ("kanban_request_review", "kanban_request_changes"):
+            return _bez_etapu_oceny(tool_name, args)
         elif tool_name == "kanban_complete":
-            return _zamkniecie_bez_oceny(args)
+            return _sprawdz_zamkniecie_karty(args)
         elif tool_name in NARZEDZIA_WZROKU:
             return _budzet_wzroku(tool_name, session_id)
         elif tool_name in NARZEDZIA_RESEARCHU:

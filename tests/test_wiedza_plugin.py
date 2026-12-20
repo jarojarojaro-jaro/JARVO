@@ -814,105 +814,114 @@ def test_generacja_zatrzymana_bez_rezerwacji(tmp_path, monkeypatch, narzedzie, a
         assert plik.read_text(encoding="utf-8") == "{"
 
 
-def test_straznik_dopisuje_recenzenta_do_oddania(tmp_path, monkeypatch):
-    """Pierwsza sesja 26.10: Web i Sherlock oddawali karty bez reviewer=, więc Hermes zostawiał je u nich i tor review
-    uruchamiał ich znowu (Web 6 razy). Strażnik dopisuje recenzenta floty z flota.json; podany zostaje bez zmian."""
-    monkeypatch.setattr(pl, "recenzent_floty", lambda: "jarvo")
+def test_straznik_odradza_etap_oceny_na_wlasnej_karcie(tmp_path, monkeypatch):
+    """Wykonawca zamyka zadanie sam przez kanban_complete: request_review i request_changes na własnej karcie
+    dostają blokadę z radą zamknięcia przez kanban_complete."""
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-web"))
-    oddanie = {"summary": "Audyt gotowy", "metadata": {"artifacts": ["out/audyt.md"]}}
-    assert pl.straznik(tool_name="kanban_request_review", args=oddanie) == {"action": "modify", "args": {"reviewer": "jarvo"}}
-    assert pl.straznik(tool_name="kanban_request_review", args={**oddanie, "reviewer": " "})["args"] == {"reviewer": "jarvo"}
-    assert pl.straznik(tool_name="kanban_request_review", args={**oddanie, "reviewer": "jarvo-sherlock"}) is None
-    assert pl.straznik(tool_name="kanban_complete", args=oddanie) is None
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo"))      # sam recenzent: bez dopisku
-    assert pl.straznik(tool_name="kanban_request_review", args=oddanie) is None
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_06f3c3fc")
+    for narzedzie in ("kanban_request_review", "kanban_request_changes"):
+        w = pl.straznik(tool_name=narzedzie, args={"summary": "Audyt gotowy"})
+        assert w["action"] == "block" and "kanban_complete" in w["message"] and narzedzie in w["message"]
+        assert pl.straznik(tool_name=narzedzie, args={"task_id": "t_inna0000"}) is None
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "dom"))                       # host (poza profilem floty)
-    assert pl.straznik(tool_name="kanban_request_review", args=oddanie) is None
-    monkeypatch.setattr(pl, "recenzent_floty", lambda: None)                       # bez flota.json: jak dawniej
+    assert pl.straznik(tool_name="kanban_request_review", args={"summary": "x"}) is None
+    monkeypatch.delenv("HERMES_KANBAN_TASK")                                       # poza kartą
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-web"))
-    assert pl.straznik(tool_name="kanban_request_review", args=oddanie) is None
+    assert pl.straznik(tool_name="kanban_request_review", args={"summary": "x"}) is None
 
 
-def test_straznik_wykonawca_nie_zamyka_swojej_karty(tmp_path, monkeypatch):
-    """Pierwsza sesja 26.10: Łowca zamknął kartę sam (kanban_complete), więc nikt nie sprawdził listy leadów."""
-    monkeypatch.setattr(pl, "recenzent_floty", lambda: "jarvo")
+def test_straznik_zamkniecie_kompletnego_zadania_i_braki_metadanych(tmp_path, monkeypatch):
+    """Kompletne zadanie z istniejącymi artefaktami i dod_check zamyka się od razu; puste artifacts, nieistniejący
+    artefakt albo brak dod_check wracają z listą braków."""
+    ws = tmp_path / "karta"
+    (ws / "out").mkdir(parents=True)
+    (ws / "out" / "raport.md").write_text("Gotowy raport z liczbami.", encoding="utf-8")
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-lowca"))
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_06f3c3fc")
-    for args in ({"summary": "10 firm"}, {"task_id": "t_06f3c3fc", "summary": "10 firm"}):
-        w = pl.straznik(tool_name="kanban_complete", args=args)
-        assert w["action"] == "block" and "kanban_request_review" in w["message"]
-    assert pl.straznik(tool_name="kanban_complete", args={"task_id": "t_inna0000"}) is None     # cudza karta (podkarta)
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo"))                    # sędzia zamyka
-    assert pl.straznik(tool_name="kanban_complete", args={"summary": "Zatwierdzam"}) is None
-    monkeypatch.delenv("HERMES_KANBAN_TASK")                                                  # Jarvo w czacie
-    assert pl.straznik(tool_name="kanban_complete", args={"task_id": "t_06f3c3fc"}) is None
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-lowca"))             # poza kartą
-    assert pl.straznik(tool_name="kanban_complete", args={"task_id": "t_06f3c3fc"}) is None
+    monkeypatch.setenv("HERMES_KANBAN_WORKSPACE", str(ws))
+
+    komplet = {"summary": "10 firm z kontaktem",
+               "metadata": {"artifacts": ["out/raport.md"],
+                            "dod_check": ["1. lista firm: spełniony, 10 wierszy w out/raport.md"],
+                            "risks": []}}
+    assert pl.straznik(tool_name="kanban_complete", args=komplet) is None
+    # Hermes 1.0.8 dopuszcza top-level artifacts: też przechodzi
+    assert pl.straznik(tool_name="kanban_complete", args={
+        "summary": "10 firm", "artifacts": [str(ws / "out" / "raport.md")],
+        "metadata": {"dod_check": {"1": "spełniony: 10 wierszy"}}}) is None
+
+    # brak artifacts i dod_check → jedna odmowa z listą obu braków
+    w = pl.straznik(tool_name="kanban_complete", args={"summary": "10 firm"})
+    assert w["action"] == "block" and "metadata.artifacts" in w["message"] and "metadata.dod_check" in w["message"]
+
+    # nieistniejący artefakt → odmowa ze ścieżką
+    w2 = pl.straznik(tool_name="kanban_complete", args={
+        "summary": "10 firm", "metadata": {"artifacts": ["out/brak.csv"], "dod_check": ["1: spełniony, plik"]}})
+    assert w2["action"] == "block" and "out/brak.csv" in w2["message"]
+
+    # cudza karta, brak HERMES_KANBAN_TASK (np. Jarvo w czacie) i profil host: bez blokady
+    assert pl.straznik(tool_name="kanban_complete", args={"task_id": "t_inna0000", "summary": "ok"}) is None
+    monkeypatch.delenv("HERMES_KANBAN_TASK")
+    assert pl.straznik(tool_name="kanban_complete", args={"task_id": "t_06f3c3fc", "summary": "ok"}) is None
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_06f3c3fc")
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "dom"))
+    assert pl.straznik(tool_name="kanban_complete", args={"summary": "ok"}) is None
 
 
-def test_straznik_oddanie_z_dziurami_wraca_do_wykonawcy(tmp_path, monkeypatch):
-    """Strona-wizytówka 26.10: 25× „[TU WPISZ…]” w index.html i sędzia zaakceptował. Oddanie z treścią zastępczą
-    w pliku wyniku wraca do wykonawcy; RAPORT.md (opis pracy), JSON narzędzi i out/strony (cudze teksty) się nie liczą."""
-    monkeypatch.setattr(pl, "recenzent_floty", lambda: "jarvo")
+def test_straznik_zamkniecie_z_dziurami_wraca_do_wykonawcy(tmp_path, monkeypatch):
+    """Zamknięcie z treścią zastępczą w pliku wyniku wraca do wykonawcy; RAPORT.md (opis pracy), JSON narzędzi
+    i out/strony (cudze teksty) się nie liczą."""
     ws = tmp_path / "karta"
     (ws / "out" / "strony").mkdir(parents=True)
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-web"))
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_dfde9ecf")
     monkeypatch.setenv("HERMES_KANBAN_WORKSPACE", str(ws))
-    oddanie = {"summary": "Strona gotowa"}
     (ws / "out" / "index.html").write_text("<h1>Salon Ania</h1><p>Tel. 600 100 200</p>", encoding="utf-8")
     (ws / "out" / "RAPORT.md").write_text("Sprawdziłem: 0 wystąpień [TU WPISZ.", encoding="utf-8")
     (ws / "out" / "lighthouse.json").write_text('{"tekst": "lorem ipsum"}', encoding="utf-8")
     (ws / "out" / "strony" / "1.txt").write_text("Lorem ipsum z cudzej strony", encoding="utf-8")
-    assert pl.straznik(tool_name="kanban_request_review", args=oddanie) == {"action": "modify", "args": {"reviewer": "jarvo"}}
+    oddanie = {"summary": "Strona gotowa",
+               "metadata": {"artifacts": ["out/index.html"], "dod_check": ["1: spełniony, 200 OK"], "risks": []}}
+    assert pl.straznik(tool_name="kanban_complete", args=oddanie) is None
     (ws / "out" / "index.html").write_text("<h1>[TU WPISZ: imię]</h1>", encoding="utf-8")
-    w = pl.straznik(tool_name="kanban_request_review", args={**oddanie, "reviewer": "jarvo"})
+    w = pl.straznik(tool_name="kanban_complete", args=oddanie)
     assert w["action"] == "block" and "index.html: [TU WPISZ" in w["message"] and "needs_input" in w["message"]
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo"))       # sędzia nie jest sprawdzany
-    assert pl.straznik(tool_name="kanban_request_review", args=oddanie) is None
 
 
-def test_straznik_sherlock_oddaje_tylko_z_rejestrem_zrodel(tmp_path, monkeypatch):
-    """Pierwsza sesja 26.10: Sherlock oddał konkurencję bez sources.py i zrodla.json (zasada 9 SOUL tylko na papierze)."""
-    monkeypatch.setattr(pl, "recenzent_floty", lambda: "jarvo")
+def test_straznik_sherlock_zamyka_tylko_z_rejestrem_zrodel(tmp_path, monkeypatch):
+    """Sherlock zamyka kartę tylko z rejestrem źródeł out/zrodla.json."""
     ws = tmp_path / "karta"
     (ws / "out").mkdir(parents=True)
     (ws / "out" / "konkurencja.md").write_text("3 konkurentów [1][2]", encoding="utf-8")
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-sherlock"))
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_2d67cf6c")
     monkeypatch.setenv("HERMES_KANBAN_WORKSPACE", str(ws))
-    w = pl.straznik(tool_name="kanban_request_review", args={"summary": "Konkurencja"})
+    oddanie = {"summary": "Konkurencja",
+               "metadata": {"artifacts": ["out/konkurencja.md"], "dod_check": ["1: spełniony, verify OK"]}}
+    w = pl.straznik(tool_name="kanban_complete", args=oddanie)
     assert w["action"] == "block" and "zrodla.json" in w["message"]
     (ws / "out" / "zrodla.json").write_text('{"zrodla": []}', encoding="utf-8")
-    assert pl.straznik(tool_name="kanban_request_review", args={"summary": "Konkurencja"})["action"] == "modify"
+    assert pl.straznik(tool_name="kanban_complete", args=oddanie) is None
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-web"))   # inni agenci bez rejestru
     (ws / "out" / "zrodla.json").unlink()
-    assert pl.straznik(tool_name="kanban_request_review", args={"summary": "Audyt"})["action"] == "modify"
+    assert pl.straznik(tool_name="kanban_complete", args=oddanie) is None
 
 
-def _baza_kart(db: Path, karty: dict, ocena: dict = None) -> None:
-    """kanban.db jak Hermesa: karty {id: skills} i zdarzenia `claimed` przebiegów {(id, run): source_status}."""
+def _baza_kart(db: Path, karty: dict) -> None:
+    """kanban.db jak Hermesa: karty {id: skills}."""
     db.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db)
     conn.execute("CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, body TEXT, skills TEXT, status TEXT)")
-    conn.execute("CREATE TABLE task_events(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, run_id INTEGER, kind TEXT, "
-                 "payload TEXT, created_at INTEGER)")
     for tid, skille in karty.items():
         conn.execute("INSERT INTO tasks VALUES (?, 'Audyt', '', ?, 'running')", (tid, json.dumps(skille) if skille is not None else None))
-    for (tid, run), zrodlo in (ocena or {}).items():
-        conn.execute("INSERT INTO task_events(task_id, run_id, kind, payload, created_at) VALUES (?, ?, 'claimed', ?, 0)",
-                     (tid, run, json.dumps({"source_status": zrodlo})))
     conn.commit()
     conn.close()
 
 
 def test_straznik_budzet_wzroku_szybkiego_audytu(tmp_path, monkeypatch):
-    """9.11: szybkie audyty Webu z 3–7 wywołaniami wzroku (36–120 s każde), sędzia 1–5 na kartę, choć skill mówi
-    o jednym. Karta ze skillem szybki-audyt: wykonawca 2 (montaż i jedno przybliżenie), recenzent 1; inne bez limitu."""
+    """Karta ze skillem szybki-audyt: wykonawca ma limit 2 wywołań wzroku (montaż i jedno przybliżenie); inne bez limitu."""
     db = tmp_path / "kanban.db"
-    _baza_kart(db, {"t_szybki": ["szybki-audyt"], "t_pelny": ["audyt-strony"], "t_bez": None},
-               {("t_szybki", 1): "ready", ("t_szybki", 2): "review"})
-    monkeypatch.setattr(pl, "recenzent_floty", lambda: "jarvo")
+    _baza_kart(db, {"t_szybki": ["szybki-audyt"], "t_pelny": ["audyt-strony"], "t_bez": None})
     monkeypatch.setenv("HERMES_KANBAN_DB", str(db))
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-web"))
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_szybki")
@@ -921,18 +930,8 @@ def test_straznik_budzet_wzroku_szybkiego_audytu(tmp_path, monkeypatch):
     assert pl.straznik(tool_name="vision_analyze", args={"image_url": "out/zrzuty/1440.png"}) is None
     w = pl.straznik(tool_name="vision_analyze", args={"image_url": "out/zrzuty/390.png"})
     assert w["action"] == "block" and "2/2" in w["message"] and "Uwagi wizualne" in w["message"]
-    assert "Do głębszej analizy" in w["message"] and "oddaj kartę" in w["message"]
+    assert "Do głębszej analizy" in w["message"] and "kanban_complete" in w["message"]
     assert pl.straznik(tool_name="web_search", args={}) is None                  # inne narzędzia bez zmian
-    # ocena tej karty (Hermes: claimed z source_status=review): recenzent 1 wywołanie
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo"))
-    monkeypatch.setenv("HERMES_KANBAN_RUN_ID", "2")
-    assert pl.straznik(tool_name="vision_analyze", args={"image_url": "out/zrzuty.jpg"}) is None
-    w = pl.straznik(tool_name="vision_analyze", args={"image_url": "out/zrzuty/390.png"})
-    assert w["action"] == "block" and "1/1" in w["message"] and "werdykt" in w["message"]
-    # ocena bez zdarzenia w bazie: rolę daje profil recenzenta floty
-    monkeypatch.setenv("HERMES_KANBAN_RUN_ID", "3")
-    assert pl.straznik(tool_name="vision_analyze", args={}) is None
-    assert pl.straznik(tool_name="vision_analyze", args={})["action"] == "block"
     # karta bez szybkiego skilla i rozmowa poza kartą: nigdy blokady
     for karta in ("t_pelny", "t_bez", "t_brak"):
         monkeypatch.setenv("HERMES_KANBAN_TASK", karta)
@@ -946,9 +945,7 @@ def test_straznik_budzet_wzroku_szybkiego_audytu(tmp_path, monkeypatch):
 
 
 def test_straznik_budzet_researchu_w_rozmowie(tmp_path, monkeypatch):
-    """12.11: „szybki research” w rozmowie poszedł 7 min i ok. 45 wyszukiwań i stron. Jarvo poza kartą: 12 na turę;
-    nowa wiadomość właściciela (nowy turn_id) to nowy budżet; karta i inni agenci bez limitu."""
-    monkeypatch.setattr(pl, "recenzent_floty", lambda: "jarvo")
+    """Jarvo poza kartą: 12 wywołań wyszukiwania i stron na turę; nowa wiadomość właściciela (turn_id) to nowy budżet."""
     monkeypatch.delenv("HERMES_KANBAN_TASK", raising=False)
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo"))
     for i in range(pl.BUDZET_RESEARCHU_W_ROZMOWIE):
@@ -965,17 +962,6 @@ def test_straznik_budzet_researchu_w_rozmowie(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-sherlock"))   # specjalista w rozmowie
     for _ in range(pl.BUDZET_RESEARCHU_W_ROZMOWIE + 1):
         assert pl.straznik(tool_name="web_extract", args={}, session_id="s3", turn_id="s3:t1") is None
-
-
-def test_recenzent_floty_z_pliku_wtyczki(tmp_path, monkeypatch):
-    sys.path.insert(0, str(REPO / "scripts"))
-    import build
-    out = build.build_wiedza_plugin(tmp_path / "jarvo-wiedza", "jarvo")
-    assert json.loads((out / "flota.json").read_text(encoding="utf-8")) == {"recenzent": "jarvo"}
-    monkeypatch.setattr(pl, "__file__", str(out / "__init__.py"))
-    assert pl.recenzent_floty() == "jarvo"
-    (out / "flota.json").write_text("{zepsuty", encoding="utf-8")
-    assert pl.recenzent_floty() is None
 
 
 def test_licznik_generacji_pod_blokada_miedzyprocesowa(tmp_path, monkeypatch):

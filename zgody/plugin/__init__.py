@@ -3811,14 +3811,9 @@ def _telefon(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
                    "Zgoda = Twoje „tak” dla tej jednej akcji.", f"{akcja}\n{os.urandom(8).hex()}")
 
 
-# Werdykt na karcie (zakończenie, oddanie do oceny, poprawki, blokada) w trakcie pracy albo oceny wydaje tylko
-# pracownik karty (tor review: osobny pracownik-sędzia). 12.11 Jarvo w czacie z właścicielem, budzony zdarzeniami
-# tablicy (Hermes subskrybuje czat przy kanban_create w trybie notify+wake), oceniał te same karty co tor review:
-# sprzeczne werdykty, wycofania i godzina wiadomości na Telegramie.
-# Wyjątek: kanban_block karty `running` z rozmowy to zatrzymanie, nie ocena. 16.11 22:35 wtyczka go odmówiła
-# (karta t_87d11e3a), a Jarvo zabił pracownika poleceniem kill i dyspozytor trzy razy uruchamiał kartę od nowa.
-# Komentarz z rozmowy nie zatrzyma karty Jarva: pracownik pomija komentarze własnego profilu
-# (tools/kanban_tools.py:574-612), a po blokadzie z rozmowy pracownika zamyka dyspozytor (reap_terminal_workers).
+# Zmianę stanu karty w toku (zakończenie, blokada, żądanie zmian) wydaje tylko pracownik karty.
+# Wyjątek: kanban_block karty `running` z rozmowy zatrzymuje pracownika (dyspozytor go zamyka przez
+# reap_terminal_workers). Komentarz z rozmowy nie zatrzymuje karty własnego profilu.
 WERDYKTY_KART = frozenset({"kanban_complete", "kanban_request_review", "kanban_request_changes", "kanban_block"})
 KARTA_W_TOKU = frozenset({"running", "review"})
 
@@ -3837,7 +3832,7 @@ def _status_karty(tid: str, tablica: Optional[str]) -> Optional[str]:
 
 
 def _werdykt_z_rozmowy(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
-    """Rozmowa (bez HERMES_KANBAN_TASK) nie wydaje werdyktu na karcie, nad którą pracuje albo którą ocenia pracownik."""
+    """Rozmowa (bez HERMES_KANBAN_TASK) nie zamyka ani nie zmienia karty w toku: robi to jej pracownik."""
     if os.environ.get("HERMES_KANBAN_TASK", "").strip():
         return None
     tid = str(args.get("task_id") or "").strip()
@@ -3846,8 +3841,8 @@ def _werdykt_z_rozmowy(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[st
     status = _status_karty(tid, str(args.get("board") or "").strip() or None)
     if status not in KARTA_W_TOKU or (tool_name == "kanban_block" and status == "running"):
         return None       # zatrzymanie karty w pracy z powodem: pracownika zamknie dyspozytor
-    return _blok(f"karta {tid} jest w toku ({status}): pracuje nad nią albo ocenia ją pracownik karty (tor review). "
-                 "Werdykt wydaje tylko on, rozmowa nie ocenia kart. Zdarzenie tablicy w rozmowie przemilcz ([SILENT]); "
+    return _blok(f"karta {tid} jest w toku ({status}): pracuje nad nią pracownik karty. "
+                 "Zadanie zamyka wykonawca, rozmowa nie zamyka kart w toku. Zdarzenie tablicy w rozmowie przemilcz ([SILENT]); "
                  "uwagę właściciela do karty przekaż przez kanban_comment, a kartę w pracy (running) zatrzymasz "
                  "przez kanban_block z powodem.")
 

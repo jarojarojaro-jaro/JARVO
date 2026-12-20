@@ -189,9 +189,9 @@ z rzędu. Teraz, w każdym trybie (z człowiekiem, na karcie, w rutynie i pod YO
 
 Rada w blokadzie: na karcie `kanban_block(kind="needs_input", reason="…")` albo `kanban_complete(summary="…")`;
 w rozmowie `kanban_block(task_id="<karta>", reason="…")`, po którym pracownika zamyka sam dyspozytor
-(`reap_terminal_workers`). Dlatego rozmowa może zrobić `kanban_block` na karcie `running` (zatrzymanie, nie ocena;
-komentarz z rozmowy nie dociera do pracownika karty tego samego profilu). Werdykty na kartach w toku dalej wydaje
-tylko pracownik. Własne procesy (nagrywanie, serwer, `kill %1`, `kill -0`) wolno zatrzymać jak dotąd.
+(`reap_terminal_workers`). Dlatego rozmowa może zrobić `kanban_block` na karcie `running` (zatrzymanie;
+komentarz z rozmowy nie dociera do pracownika karty tego samego profilu). Kartę w toku zamyka wyłącznie jej
+pracownik. Własne procesy (nagrywanie, serwer, `kill %1`, `kill -0`) wolno zatrzymać jak dotąd.
 
 ## Decyzja właściciela tylko z cytatem
 
