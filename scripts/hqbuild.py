@@ -59,7 +59,7 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 # lokalny REACTOR: dziennik llama-server i /slots na Linux/macOS/Windows (bez /proc)
                 "reaktor_lokalny.py",
                 # rozmówcy panelu (centrum 1b): sesja tematu Telegrama, lustro panel → temat, stałe wątki i stan
-                "tematy.py", "lustro.py", "rozmowcy.py",
+                "rozmowcy.py",
                 # źródła Mózgu (docs/HQ.md „Mózg”): skarbiec Jarva i grafy z konfig/mozg.json
                 "mozg_zrodla.py",
                 # kanał Aktualizacje (docs/HQ.md „Aktualizacje”): archiwum raportów rutyn z cron/output profili
@@ -435,7 +435,7 @@ def fleet_json(fleet: fl.Fleet | None = None) -> dict:
             "handle": a.handle, "aliasy": a.aliasy,   # uchwyt @… i złożone aliasy wzmianki (hq/plugin/wzmianki.py)
             "description": a.description, "model_tier": a.model_tier, "model": fleet.model_agenta(a)[1],
             "delegation_tier": a.delegation_tier,
-            "autonomy_max": a.autonomy_max, "telegram_topic": a.telegram_topic,
+            "autonomy_max": a.autonomy_max, "wlasny": bool(a.wlasny), "marka": a.marka or "",
             "skills": sorted(fl.skill_names(a.dir / "skills").keys()),
             "vendored": len(fl.skille_z_locka(lock, a.name)),
             "personality": personality(soul),

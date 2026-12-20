@@ -358,18 +358,6 @@ def podagenci_pracuja(w, teraz: float | None = None) -> bool:
         return False
 
 
-def telegram(tekst: str, czat: str, watek: str) -> bool:
-    """`jarvo telegram wyslij` (token zna tylko to polecenie); bez czatu = dom Jarva. Kod 3 = Telegram wyłączony
-    (wiedza_cli.KOD_WYLACZONY): nic do wysłania, odpowiedź jest w panelu."""
-    gdzie = (["--czat", czat] if czat else []) + (["--watek", watek] if watek else [])
-    try:
-        r = subprocess.run([sys.executable, "-X", "utf8", "-m", "jarvo", "telegram", "wyslij", *gdzie], input=tekst,
-                           text=True, capture_output=True, cwd=_REPO, timeout=120)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return r.returncode in (0, 3)
-
-
 def polecenie(w, *reszta: str, tura: bool = False) -> list[str]:
     """`omp` w sesji wpisu; skrzynka (`tura=True`) bierze model wybrany w panelu (`/model`, omp_sesje)."""
     arg = rdzen.argumenty_tury(w) if tura else w.omp_arg
@@ -1196,13 +1184,11 @@ class Sesja:
     (`zamykaj_bezczynna_min`, inaczej BEZCZYNNA_S) albo prośby terminalu (`zwolnij`); bez procesu i bez pracy
     skrzynka kończy się i zwalnia blokadę."""
 
-    def __init__(self, w, wyslij=telegram):
+    def __init__(self, w, wyslij=None):
         def tg(tekst: str, czat: str, watek: str) -> bool:
-            ok = wyslij(tekst, czat, watek)
-            if ok is False:
-                log(w, f"Telegram: nie wysłałem wiadomości ({czat or 'dom Jarva'}, wątek {watek or '-'}), "
-                       f"początek: {' '.join(tekst.split())[:80]}")
-            return ok
+            if wyslij is None:
+                return False
+            return bool(wyslij(tekst, czat, watek))
         self.w, self.tg = w, tg
         self.rpc: Rpc | None = None
         self.tura: Tura | None = None
@@ -1938,7 +1924,7 @@ def zamknij_bezczynna(w, dlaczego: str) -> bool:
     return False
 
 
-def _zajeta(w, wyslij=telegram) -> int:
+def _zajeta(w, wyslij=None) -> int:
     """Sesja zajęta: terminal w tle (tmux bez ekranu, bez ruchu W_TLE_S) zamknięty od razu, bezczynny terminal po
     `zamykaj_bezczynna_min` (gdy wpis tak chce), inaczej jedno powiadomienie po 2 min.
     Blokadę trzyma działająca skrzynka (proces RPC): nic, ona weźmie wiadomości sama."""
@@ -1959,13 +1945,15 @@ def _zajeta(w, wyslij=telegram) -> int:
     if w.zamykaj_bezczynna_min and bezczynna > w.zamykaj_bezczynna_min * 60 and rdzen.blokada_zajeta(w) \
             and zamknij_bezczynna(w, f"terminal bez ruchu {round(bezczynna / 60)} min, w skrzynce czeka {n}"):
         log(w, f"terminal bez ruchu {round(bezczynna / 60)} min: zamknięty, w skrzynce {n}")
-        wyslij(f"{w.nazwa}: sesja w terminalu stała bez ruchu {round(bezczynna / 60)} min i blokowała {n} "
-               "wiadomość(i). Zamknąłem ją (rozmowa zapisana) i biorę wiadomości.", w.czat, w.watek)
+        if wyslij is not None:
+            wyslij(f"{w.nazwa}: sesja w terminalu stała bez ruchu {round(bezczynna / 60)} min i blokowała {n} "
+                   "wiadomość(i). Zamknąłem ją (rozmowa zapisana) i biorę wiadomości.", w.czat, w.watek)
         return skrzynka(w, wyslij)
     najstarsza = min((p.stat().st_mtime for p in pliki), default=time.time())
     if time.time() - najstarsza > CZEKA_POWIADOM and not rdzen.czytaj_stan(w).get("powiadomiono"):
-        if wyslij(f"⏳ {w.nazwa}: sesja jest otwarta w terminalu, {n} wiadomość(i) czeka. Zamknij sesję, a skrzynka "
-                  "ruszy sama.", w.czat, w.watek):
+        if wyslij is not None and wyslij(
+                f"⏳ {w.nazwa}: sesja jest otwarta w terminalu, {n} wiadomość(i) czeka. Zamknij sesję, a skrzynka "
+                "ruszy sama.", w.czat, w.watek):
             rdzen.zapisz_stan(w, powiadomiono=time.time())
     return 0
 
@@ -1986,7 +1974,7 @@ def wez_blokade(blok) -> bool:
     return False
 
 
-def skrzynka(w, wyslij=telegram) -> int:
+def skrzynka(w, wyslij=None) -> int:
     import fcntl
     w.katalogi()
     st = rdzen.czytaj_stan(w)

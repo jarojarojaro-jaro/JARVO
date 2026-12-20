@@ -8,8 +8,7 @@
 # Token ROUTINE_DELIVER (scripts/build.py) = `local`: Hermes zapisuje raport w cron/output/<id>/, panel dodaje go do
 # kanału „Aktualizacje” i do rozmowy Jarva (hq/plugin/raporty.py, rozmowcy.raporty), więc odpowiedź „1 ok, 2 nie”
 # bez cytowania jest zrozumiała. Patrol (1.12) idzie do rozmowy tylko linią „Do decyzji: …” (rozmowcy.TYLKO_DECYZJE),
-# cały raport zostaje w Aktualizacjach. Z opcją Telegrama (JARVO_TELEGRAM=1, docs/RUNBOOK.md §3) token wskazuje wątek Jarva
-# w grupie i temat UPDATES, a `attach_to_session: true` dopisuje wiadomość rutyny do historii tej rozmowy.
+# cały raport zostaje w Aktualizacjach.
 
 jobs:
   - id: jarvo-patrol

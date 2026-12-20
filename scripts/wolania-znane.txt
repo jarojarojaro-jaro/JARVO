@@ -258,6 +258,7 @@ create_future
 create_session
 create_string_buffer
 create_subprocess_exec
+create_task
 create_unicode_buffer
 crop
 cumsum
@@ -686,6 +687,7 @@ sign
 simplefilter
 sin
 sizeof
+skip
 skipif
 socketpair
 solids

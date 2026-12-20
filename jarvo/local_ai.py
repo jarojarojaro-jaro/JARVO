@@ -1,5 +1,5 @@
 """`jarvo local-ai on|off|status`: własne modele właściciela (serwer zgodny z OpenAI, np. llama-swap na karcie GPU)
-jako dostawca „Local AI” w wyborze modelu Jarva i agentów (panel, /model w Telegramie).
+jako dostawca „Local AI” w wyborze modelu Jarva i agentów (panel).
 
 29.11 właściciel: modele z 7900 XTX (jaroserverai, przez tunel SSH na 127.0.0.1:18080) były w wyborze sesji omp,
 a w rozmowie z Jarvem nie. Hermes czyta dostawców z `providers:` w config.yaml profilu, więc ten moduł:

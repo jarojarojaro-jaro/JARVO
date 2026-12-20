@@ -328,7 +328,7 @@ shared/protocol/kontrakt-zlecenia.md   # protokół (wklejany do SOUL)
 shared/calibration/<rodzina>.md        # kalibracja pod model (za protokołem)
 shared/security/deny.yaml              # wspólne zakazy → approvals.deny
 shared/skills/                         # wspólne skille własne (np. graf-kodu), przypisywane w locku
-fleet.yaml (wpis agenta)               # kind, handle (+ aliasy), rola (+ en.rola), model_tier, autonomy_max, telegram_topic, hq_room, pin_skills, description, oddaj_gdy; opcjonalnie komputer, marka (agent biznesowy)
+fleet.yaml (wpis agenta)               # kind, handle (+ aliasy), rola (+ en.rola), model_tier, autonomy_max, hq_room, pin_skills, description, oddaj_gdy; opcjonalnie komputer, marka (agent biznesowy)
 ```
 
 Build (`scripts/build.py`) dokłada do kopii profilu: `profile.yaml` (opis z `fleet.yaml` do routingu kanbana),

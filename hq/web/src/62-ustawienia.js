@@ -1,7 +1,7 @@
 // Strona Ustawień (centrum §2.4, docs/HQ.md „Aplikacja”): #/ustawienia[/<sekcja>[/<pod>]], wejście kołem zębatym,
-// Ctrl/⌘+, i pozycją pod rozmówcami. Sekcje: Rozmówcy (kafle; z Telegramem także lustro), Model (Klucze i Modele jako
-// osadzone strony Hermesa), Użycie (konta modeli i ich limity), Telegram (tematy, tylko odczyt; sekcja tylko przy
-// włączonym Telegramie), Powiadomienia, Dostęp (panel w sieci, tylko odczyt), Wygląd (motyw i palety Fosforu), Język,
+// Ctrl/⌘+, i pozycją pod rozmówcami. Sekcje: Rozmówcy (kafle), Model (Klucze i Modele jako
+// osadzone strony Hermesa), Użycie (konta modeli i ich limity), Powiadomienia, Dostęp (panel w sieci, tylko odczyt),
+// Wygląd (motyw i palety Fosforu), Język,
 // Zespół, Eksport (rozmowy do pobrania) i System (aktualizacja, wylogowanie, klasyczny panel, wersja, skróty).
 // Szeroko: nawigacja z lewej i treść; na telefonie (390 px) lista sekcji, potem sekcja z „Wróć”.
 
@@ -13,7 +13,6 @@ Object.assign(SLOWNIK.pl, {
   "ust.model": "Model", "ust.model_opis": "Klucze dostawców i modele, na których pracują agenci.",
   "ust.mozg": "Mózg floty", "ust.mozg_opis": "Konto ChatGPT, klucz API dowolnego dostawcy albo własne narzędzie z subskrypcją. Cała flota przejdzie na wybrany model.",
   "ust.mozg_gotowy": "Zapisano dostawcę: {nazwa}",
-  "ust.telegram": "Telegram", "ust.telegram_opis": "Tematy rozmówców w grupie Jarvo. Odpowiedź w temacie trafia do tej samej rozmowy co w panelu.",
   "ust.powiadomienia": "Powiadomienia", "ust.powiadomienia_opis": "Gdy rozmówca czeka na Ciebie albo kończy długą pracę.",
   "ust.dostep": "Dostęp", "ust.dostep_opis": "Panel w sieci prywatnej (Tailscale): adres i stan nasłuchu.",
   "ust.wyglad": "Wygląd", "ust.wyglad_opis": "Motyw i paleta kolorów panelu na tym urządzeniu.",
@@ -21,10 +20,6 @@ Object.assign(SLOWNIK.pl, {
   "ust.zespol": "Zespół", "ust.zespol_opis": "Kto co robi i jak pisać do agenta wprost.",
   "ust.system": "System", "ust.system_opis": "Aktualizacja, konto, klasyczny panel, wersja i skróty.",
   "ust.zaplecze_omp": "terminal (omp)", "ust.zaplecze_hermes": "Hermes",
-  "ust.temat_jest": "temat w Telegramie ✓", "ust.temat_brak": "bez tematu w Telegramie",
-  "ust.lustro": "Lustro", "ust.lustro_dla": "Lustro do Telegrama: {nazwa}",
-  "ust.lustro_opis": "Każdy rozmówca ma swój temat w Telegramie. Lustro wł.: wiadomości z panelu i odpowiedzi pojawiają się też w temacie Telegrama. Telegram zawsze trafia do panelu.",
-  "ust.lustro_wl": "lustro wł.", "ust.lustro_wyl": "lustro wył.", "ust.lustro_zmien": "Zmień lustro",
   "ust.powiadomienia_przegladarki": "Powiadomienia przeglądarki",
   "ust.zgoda_default": "Przeglądarka zapyta o zgodę po włączeniu.", "ust.zgoda_granted": "Zgoda przeglądarki jest.",
   "ust.zgoda_denied": "Przeglądarka blokuje powiadomienia. Zezwól w ustawieniach strony.", "ust.zgoda_brak": "Ta przeglądarka nie ma powiadomień.",
@@ -64,7 +59,6 @@ Object.assign(SLOWNIK.en, {
   "ust.model": "Model", "ust.model_opis": "Provider keys and the models the agents work on.",
   "ust.mozg": "Fleet brain", "ust.mozg_opis": "A ChatGPT account, an API key of any provider or your own tool with a subscription. The whole fleet moves to the chosen model.",
   "ust.mozg_gotowy": "Provider saved: {nazwa}",
-  "ust.telegram": "Telegram", "ust.telegram_opis": "Partner topics in the Jarvo group. A reply in a topic lands in the same conversation as in the panel.",
   "ust.powiadomienia": "Notifications", "ust.powiadomienia_opis": "When a partner is waiting for you or finishes long work.",
   "ust.dostep": "Access", "ust.dostep_opis": "Panel on your private network (Tailscale): address and listener state.",
   "ust.wyglad": "Appearance", "ust.wyglad_opis": "Theme and colour palette of the panel on this device.",
@@ -72,10 +66,6 @@ Object.assign(SLOWNIK.en, {
   "ust.zespol": "Team", "ust.zespol_opis": "Who does what and how to write to an agent directly.",
   "ust.system": "System", "ust.system_opis": "Update, account, classic panel, version and shortcuts.",
   "ust.zaplecze_omp": "terminal (omp)", "ust.zaplecze_hermes": "Hermes",
-  "ust.temat_jest": "Telegram topic ✓", "ust.temat_brak": "no Telegram topic",
-  "ust.lustro": "Mirror", "ust.lustro_dla": "Mirror to Telegram: {nazwa}",
-  "ust.lustro_opis": "Each partner has a Telegram topic. Mirror on: panel messages and replies also appear in the Telegram topic. Telegram always reaches the panel.",
-  "ust.lustro_wl": "mirror on", "ust.lustro_wyl": "mirror off", "ust.lustro_zmien": "Change mirror",
   "ust.powiadomienia_przegladarki": "Browser notifications",
   "ust.zgoda_default": "The browser will ask for permission when you turn this on.", "ust.zgoda_granted": "The browser allows notifications.",
   "ust.zgoda_denied": "The browser blocks notifications. Allow them in the site settings.", "ust.zgoda_brak": "This browser has no notifications.",
@@ -114,7 +104,6 @@ const SEKCJE_USTAWIEN = [
   { id: "rozmowcy", ikona: "msg" },
   { id: "model", ikona: "cpu" },
   { id: "uzycie", ikona: "bolt" },
-  { id: "telegram", ikona: "tg" },
   { id: "powiadomienia", ikona: "alert" },
   { id: "dostep", ikona: "globe" },
   { id: "wyglad", ikona: "palette" },
@@ -305,14 +294,10 @@ function Przelacznik({ wl, etykieta, onZmien, ...reszta }) {
 
 const Naglowek = ({ id }) => html`<h3 tabindex="-1">${T(`ust.${id}`)}</h3><p class="j-sz-lead">${T(`ust.${id}_opis`)}</p>`;
 
-// Telegram włączony w bramie = któryś rozmówca ma temat (rozmowcy.py czyści tematy bez platforms.telegram.enabled)
-const maTelegram = (s) => (s.rozmowcy || []).some((r) => r.temat);
-
-// Rozmówcy: kafel na rozmówcę (stan, zaplecze); z Telegramem także temat i lustro panel → Telegram (PATCH /rozmowcy/<klucz>)
+// Rozmówcy: kafel na rozmówcę (stan, zaplecze)
 function SekcjaRozmowcy() {
   const rozmowcy = useSklep((s) => s.rozmowcy) || [];
   const wlasni = useSklep((s) => !!(s.funkcje && s.funkcje.agenci_wlasni));
-  const tg = maTelegram({ rozmowcy });
   return html`<${Naglowek} id="rozmowcy"/>
     ${wlasni && html`<div><${Przycisk} maly ikona="plus" onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: "zespol" })}>
       ${T("agent.dodaj")}</${Przycisk}></div>`}
@@ -320,12 +305,7 @@ function SekcjaRozmowcy() {
       <li key=${r.klucz} class=${cx("j-ust-kafel", `is-${stanRozmowcy(r)}`)} data-rozmowca=${r.klucz}>
         <a class="j-ust-kafel-t" href=${Trasa.zbuduj({ widok: "rozmowca", rozmowca: r.klucz })}>
           <b>${nazwaRozmowcy(r)}</b><small>${slowoStanu(r)} · ${r.zaplecze === "omp" ? T("ust.zaplecze_omp") : T("ust.zaplecze_hermes")}</small></a>
-        ${tg && html`<span class="j-ust-kafel-tg">${r.temat ? T("ust.temat_jest") : T("ust.temat_brak")}</span>
-        <label class="j-ust-kafel-l"><span>${T("ust.lustro")}</span>
-          <${Przelacznik} wl=${r.lustro} etykieta=${T("ust.lustro_dla", { nazwa: nazwaRozmowcy(r) })}
-            onZmien=${(v) => akcje.zmienRozmowce(r.klucz, { lustro: v })}/></label>`}
-      </li>`)}</ul>`}
-    ${tg && html`<p class="j-sz-uwaga">${T("ust.lustro_opis")}</p>`}`;
+      </li>`)}</ul>`}`;
 }
 
 // Model: Klucze i Modele (osadzone strony Hermesa) i karta „Mózg floty” (ta sama co w pierwszym spotkaniu, pakiet
@@ -386,16 +366,6 @@ function SekcjaModel({ pod, idz, zamknij }) {
           Komunikaty.pokaz(L(`Wybrano model ${m.nazwa || m.model} na nową rozmowę.`, `Selected ${m.nazwa || m.model} for a new conversation.`));
         }}/>
     </div>`;
-}
-
-// Telegram (tylko odczyt): każdy rozmówca ma swój temat w grupie Jarvo; lustro zmienia się w sekcji Rozmówcy
-function SekcjaTelegram({ idz }) {
-  const rozmowcy = useSklep((s) => s.rozmowcy) || [];
-  return html`<${Naglowek} id="telegram"/>
-    <div class="j-karta">${rozmowcy.map((r) => html`<${Wiersz} key=${r.klucz} ikona="tg" tytul=${nazwaRozmowcy(r)}
-      opis=${`${r.temat ? T("ust.temat_jest") : T("ust.temat_brak")} · ${T(r.lustro ? "ust.lustro_wl" : "ust.lustro_wyl")}`}/>`)}
-    </div>
-    <div class="j-sz-akcje"><${Przycisk} maly onClick=${() => idz("rozmowcy")}>${T("ust.lustro_zmien")}</${Przycisk}></div>`;
 }
 
 // Powiadomienia: dźwięk i powiadomienia przeglądarki („czeka na Ciebie”, koniec długiej pracy; 30-pasek.js)
@@ -581,8 +551,7 @@ function SekcjaEksport() {
 }
 
 function Ustawienia({ trasa }) {
-  const tg = useSklep(maTelegram);
-  const sekcje = SEKCJE_USTAWIEN.filter((s) => s.id !== "telegram" || tg);
+  const sekcje = SEKCJE_USTAWIEN;
   const sekcja = sekcje.some((s) => s.id === trasa.sekcja) ? trasa.sekcja : null;   // null: lista (telefon)
   const aktywna = sekcja || "rozmowcy";
   const waski = useWaskiEkran();
@@ -607,7 +576,6 @@ function Ustawienia({ trasa }) {
     rozmowcy: html`<${SekcjaRozmowcy}/>`,
     model: html`<${SekcjaModel} pod=${trasa.pod} idz=${idz} zamknij=${() => idz("model")}/>`,
     uzycie: html`<${SekcjaUzycie}/>`,
-    telegram: html`<${SekcjaTelegram} idz=${idz}/>`,
     powiadomienia: html`<${SekcjaPowiadomienia}/>`,
     dostep: html`<${SekcjaDostep}/>`,
     wyglad: html`<${SekcjaWyglad}/>`,

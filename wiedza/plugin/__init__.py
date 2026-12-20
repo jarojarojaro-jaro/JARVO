@@ -158,15 +158,6 @@ def _linki():
 # (plugins/plugin_loader.py: load_plugin_module, `setattr(mod, sub_name, sub_mod)`), więc `register()` oddałby
 # Hermesowi moduł zamiast funkcji. Do 18.11 tak było z `cisza_tablicy` i `ksiega_bledow`: oba haki rzucały
 # „'module' object is not callable” (Hermes loguje to raz, potem DEBUG). Pilnuje tego test_haki_po_ladowaniu_jak_hermes.
-def cisza_po_narzedziu(**kwargs) -> None:
-    """Hak `post_tool_call`: karta założona z Telegrama budzi Jarva bez surowego komunikatu Hermesa, a karta z DM
-    budzi go w jego domu, temacie General grupy Jarvo HQ (cisza_tablicy.py)."""
-    try:
-        _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").po_narzedziu(**kwargs)
-    except Exception as e:
-        logger.warning("jarvo-wiedza: cisza tablicy niedostępna: %s", e)
-
-
 def blokada_przed_tura(**kwargs) -> Optional[Dict[str, Any]]:
     """Hak `pre_llm_call`: budzenie o karcie z `needs_input` przypomina, że trzeba napisać do właściciela."""
     try:
@@ -2280,10 +2271,6 @@ def register(ctx) -> None:
         ctx.register_hook("pre_tool_call", straznik)
     except Exception as e:
         logger.debug("jarvo-wiedza: strażnik narzędzi nie zarejestrowany: %s", e)
-    try:
-        ctx.register_hook("post_tool_call", cisza_po_narzedziu)
-    except Exception as e:
-        logger.debug("jarvo-wiedza: cisza tablicy nie zarejestrowana: %s", e)
     for hak, funkcja in (("pre_llm_call", blokada_przed_tura), ("pre_llm_call", odpowiedz_na_brief),
                          ("pre_llm_call", teraz_we_flocie), ("transform_llm_output", blokada_bez_ciszy)):
         try:

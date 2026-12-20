@@ -21,7 +21,6 @@ skills:
 
 platform_toolsets:
   cli: [web, browser, file, terminal, delegation, memory, skills, todo, vision, session_search]
-  telegram: [web, browser, file, terminal, delegation, memory, skills, todo, vision, session_search, clarify]
   api_server: [web, browser, file, terminal, delegation, memory, skills, todo, vision, session_search]
   cron: [web, file, terminal, memory, skills]
 

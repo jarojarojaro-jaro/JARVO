@@ -51,15 +51,10 @@ tts:
       voice_compatible: true
       timeout: 180
 
-# Telegram: bez „⚠️ Hermes is shutting down…” przy każdej aktualizacji Jarva (12.11 właściciel dostał to o 03:24,
-# przy `jarvo update` w nocy, gdy nic nie robił); rozmowy w toku nadzorca i tak wznawia sam.
+# Brama Hermesa nie uruchamia adaptera Telegrama (kanałem floty jest wyłącznie panel HQ).
 platforms:
   telegram:
-    reply_to_mode: first
-    gateway_restart_notification: false
-    # wiadomości wysłane w trakcie restartu bramy (wdrożenie, reboot) brama odbiera po starcie; Hermes domyślnie je
-    # wyrzuca (14.11 trzy restarty po ok. 30 s; decyzja właściciela: „ma nie gubić wiadomości”)
-    drop_pending_on_cold_boot: false
+    enabled: false
 
 approvals:
   mode: smart
@@ -81,7 +76,6 @@ memory:
 
 platform_toolsets:
   cli: [kanban, file, terminal, skills]
-  telegram: [clarify]
 
 # Branding terminala: skórka Jarvo (branding/skin-jarvo.yaml)
 display:

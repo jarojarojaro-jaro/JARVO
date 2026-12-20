@@ -62,7 +62,7 @@ const OBRAZ_DATA = /^data:image\/(png|jpeg|gif|webp);base64,/;
 // ------------------------------------------------------------------------------------------------- właściciel
 // odznaka źródła w rozmowie z rozmówcą (centrum §2.1): „z Telegrama”, „z terminala” (etykieta mono nad treścią; godzina
 // stoi na osi rozmowy); wiadomość z panelu jest zwykłą wiadomością i odznaki nie ma
-const ZRODLA_OBCE = new Set(["telegram", "terminal"]);
+const ZRODLA_OBCE = new Set(["terminal"]);
 function Zrodlo({ zrodlo }) {
   if (!ZRODLA_OBCE.has(zrodlo)) return null;
   return html`<span class="j-zrodlo" data-zrodlo=${zrodlo}>${T(`zrodlo.${zrodlo}`)}</span>`;
@@ -192,12 +192,6 @@ function TakNie({ tak, ctx }) {
     </div></div>`;
 }
 
-// lustro do Telegrama nie doszło (lustro.py: 3 próby): znacznik pod odpowiedzią
-function LustroNie({ pid }) {
-  const nie = useSklep((s) => !!(s.przebiegi[pid] && s.przebiegi[pid].lustro_nie));
-  return nie ? html`<p class="j-msg-meta is-lustro" role="note"><span aria-hidden="true">📱</span><span>${T("lustro.nie_doszlo")}</span></p>` : null;
-}
-
 function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
   const pomin = useMemo(() => new Set((x.pliki || []).map((p) => p.path)), [x.pliki]);
   const bezposrednio = x.tryb === "bezposrednio" && x.agent !== ctx.koordynator && !ctx.rozmowca;
@@ -223,7 +217,6 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
       ${x.wykonawca.powod === "lokalny_niedostepny" && html`<span>${L("Serwer lokalny nie miał wybranego modelu.", "The local server did not have the selected model.")}</span>`}
     </p>`}
     ${ostatniaPrzebiegu && x.przebieg_id && html`<${ZgodaPoKoncu} pid=${x.przebieg_id} ctx=${ctx}/>`}
-    ${ostatniaPrzebiegu && x.przebieg_id && ctx.rozmowca && html`<${LustroNie} pid=${x.przebieg_id}/>`}
     ${x.zatrzymany && html`<${MetaPrzebiegu} p=${x.zatrzymany}/>`}
     <${AkcjeWiadomosci} tekst=${tekst} agent=${ctx.rozmowca ? null : x.agent} watek=${ctx.watek} koordynator=${ctx.koordynator}/>
   </article>`;

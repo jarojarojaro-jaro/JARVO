@@ -16,7 +16,7 @@ nowy profil powstawał tylko przez `scripts/new-agent.py` w repo albo w prywatne
         lista co `jarvo update`), pod zamkiem aktualizacji; stan w `<dane>/jarvo/state/agenci-wdrozenie.json`.
 
 Build (scripts/build.py, fleetlib.wlasni_agenci z JARVO_AGENCI, które ustawia jarvo/flota.py) robi z wpisu
-specjalistę z własną rozmową w panelu (`telegram_topic` = slug), skarbcem `agenci/<agent>/` i katalogiem roboczym;
+specjalistę z własną rozmową w panelu, skarbcem `agenci/<agent>/` i katalogiem roboczym;
 config, distribution i reszta profilu przychodzą z szablonu repo (`shared/templates/agent-wlasny/`). Sama biblioteka
 standardowa: moduł czyta też panel (Python Hermesa) i Jarvo z terminala.
 """
@@ -133,7 +133,7 @@ def nowy(u: Uklad, nazwa: str, rola: str, instrukcja: str = "", *, zegar: Callab
         raise BladAgenta(f"Agent o nazwie „{nazwa}” już jest we flocie. Wybierz inną nazwę.",
                          f"An agent named “{nazwa}” is already in the fleet. Pick another name.", "zajete")
     wpis = {"name": imie, "title": nazwa, "hq_short": nazwa, "hq_label": nazwa, "handle": uchwyt, "rola": rola,
-            "description": rola, "oddaj_gdy": rola, "telegram_topic": s, "model_tier": "strong",
+            "description": rola, "oddaj_gdy": rola, "model_tier": "strong",
             "delegation_tier": "fast", "autonomy_max": "A1", "hq_room": "office",
             "en": {"title": nazwa, "rola": rola, "description": rola},
             "utworzony": time.strftime("%Y-%m-%d %H:%M", time.localtime(zegar()))}

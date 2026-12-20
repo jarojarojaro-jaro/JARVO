@@ -869,7 +869,7 @@ class Rejestr:
         out["nadzor_zgoda"] = ({"stan": p["nadzor_zgoda"], "przez": p.get("nadzor_zgoda_przez")}
                                if p.get("nadzor_zgoda") else None)
         out["dlugo"] = p["id"] in self._dlugo
-        out["lustro_nie"] = '"nie_doszlo"' in str(p.get("lustro") or "")     # „nie doszło do Telegrama” (lustro.py)
+        out["lustro_nie"] = False
         out["tryb"] = str((p.get("payload") or {}).get("tryb") or "pelny")
         out["ostatnie_zdarzenie_at"] = (dz.ostatnie_at if dz and dz.ostatnie_at else p.get("ostatnie_zdarzenie_at"))
         out["postep"] = dict(dz.postep) if dz and dz.postep else None
@@ -1295,40 +1295,14 @@ class Rejestr:
             return sid
         czl = self.db.czlonek(wid, agent, rola)
         if czl and czl.get("sesja_id"):
-            tip = czl.get("sesja_tip") or czl["sesja_id"]
-            if not self._sesja_z_innego_kanalu(wid, agent, rola, tip):
-                return tip
-            # Hermes 1.0 przyjmuje turę z panelu tylko w sesji założonej przez API (inaczej `permission_denied`):
-            # sesja tematu Telegrama zostaje w rodowodzie do czytania, a panel pisze do własnej
-            baza = f"jarvo_r_{agent}" if watek.get("rozmowca") else f"jarvo_{wid}_{agent}"
-            sid = f"{baza}_n{os.urandom(3).hex()}"
-            await self.brama.utworz_sesje(agent, sid, f"Jarvo · {tytul} · {nazwa} · sesja panelu {sid[-6:]}")
-            self.db.ustaw_sesje(wid, agent, sid, rola=rola, powod="rotacja", rodzic=tip)
-            await self.przypnij(agent, sid)
-            return sid
+            return czl.get("sesja_tip") or czl["sesja_id"]
         sid = f"jarvo_{wid}_{'nadzor' if rola == 'nadzor' else agent}"
         if watek.get("rozmowca") and rola == "rozmowa":
-            sid = f"jarvo_r_{agent}"                 # temat bez sesji bramy: stała sesja panelu (centrum D5)
+            sid = f"jarvo_r_{agent}"                 # stała sesja panelu (centrum D5)
         await self.brama.utworz_sesje(agent, sid, f"Jarvo · {tytul} · {nazwa}{' · nadzór' if rola == 'nadzor' else ''}")
         self.db.ustaw_sesje(wid, agent, sid, rola=rola, powod="start")
         await self.przypnij(agent, sid)
         return sid
-
-    def _sesja_z_innego_kanalu(self, wid: str, agent: str, rola: str, tip: str) -> bool:
-        """Sesja `tip` pochodzi z tematu Telegrama (przejęta przez rozmowcy.sesje_tematow albo jej kontynuacja po
-        kompresji lub `/new` w temacie), a nie z panelu. Sesje panelu mają id `jarvo_…`."""
-        sesje = {s["sesja_id"]: s for s in self.db.sesje_watku(wid, agent=agent, rola=rola)}
-        widziane: set[str] = set()
-        while tip in sesje and tip not in widziane:
-            widziane.add(tip)
-            s = sesje[tip]
-            if s["powod"] == "przejecie":
-                return True
-            if s["powod"] == "kompresja" and s.get("rodzic_id"):
-                tip = s["rodzic_id"]
-                continue
-            return s["powod"] == "rotacja" and not tip.startswith("jarvo_")
-        return False
 
     async def nowa_sesja(self, wid: str, agent: str) -> str | None:
         """`/new` w panelu (komendy.py): nowa sesja Hermesa członka jako `rotacja` w rodowodzie (oś czyta dalej starą,
@@ -3014,8 +2988,8 @@ class Rejestr:
         if self.po_koncu is not None:
             try:
                 self.po_koncu(p, stan, dz.tekst if dz is not None else "")
-            except Exception as exc:                     # lustro to dodatek: koniec przebiegu idzie dalej
-                self.log(f"jarvo-hq: przebieg {pid}: lustro {type(exc).__name__}")
+            except Exception as exc:
+                self.log(f"jarvo-hq: przebieg {pid}: po_koncu {type(exc).__name__}")
         if dz is not None:
             dz.koniec_at = self.zegar()
         for t in (self._odpytywane.pop(pid, None),):

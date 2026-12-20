@@ -291,14 +291,12 @@ class Silnik:
             wybierz_tryb=self._wybierz_tryb,
             zapewnij_lekki=self._zapewnij_lekki,
             metryki_lokalne=self.lokalne.metryki_generowania if self.lokalne is not None else None, **kw)
-        # centrum (krok 1b/1d): rozmówcy (stałe wątki, sesja tematu, stan), lustro do Telegrama, zaplecze omp
+        # centrum (krok 1b/1d): rozmówcy (stałe wątki, stan), zaplecze omp
         omp = getattr(m, "omp_sesje", None)
         self.rejestr.omp, self.rejestr.omp_dane = omp, self.home
-        self.lustro = m.lustro.Lustro(self.db, self.home, self.hub, log=self.log)
-        self.rejestr.po_koncu = self.lustro.po_koncu
         self.rejestr.po_zmianie = self._po_zmianie_przebiegu
         self.rozmowcy = m.rozmowcy.Serwis(db=self.db, agenci=self.agenci, hub=self.hub, dane=self.home,
-                                          tematy=m.tematy, omp=omp, czytnik=self.czytnik,
+                                          omp=omp, czytnik=self.czytnik,
                                           czytnik_omp=getattr(m, "czytnik_omp", None), log=self.log)
         # podagenci sesji omp rozmówców (podagenci_omp.py): tik w czujniku omp, zmiana = zdarzenie `rozmowca.podagenci`
         if getattr(m, "podagenci_omp", None) is not None and omp is not None:
@@ -369,7 +367,7 @@ class Silnik:
                 self._budzenie_pelne = False
                 if pelna:
                     pelna_at = start
-                for zadanie in ((self.rozmowcy.stany, self.lustro.runda, self._raporty, self._os_floty) if pelna
+                for zadanie in ((self.rozmowcy.stany, self._raporty, self._os_floty) if pelna
                                 else (lambda: self.rozmowcy.stany(tylko_omp=tylko_omp),)):
                     try:
                         await asyncio.to_thread(zadanie)

@@ -21,8 +21,8 @@ Object.assign(SLOWNIK.pl, {
   "osf.od": "od {godz}", "osf.chwila": "<1 min", "osf.min": "{n} min", "osf.godz": "{h} h {m} min",
   "osf.z_telefon": "telefon {nazwa}", "osf.z_komputer": "komputer", "osf.z_pulpit": "pulpit", "osf.rutyna": "rutyna", "osf.wlasciciel": "Ty",
   "osf.rodzaj": "Rodzaj", "osf.r_panel": "rozmowa w panelu", "osf.r_karta": "karta", "osf.r_rutyna": "rutyna",
-  "osf.r_telegram": "Telegram", "osf.r_omp": "sesja terminala (omp)",
-  "osf.kanal": "Kanał", "osf.k_panel": "panel", "osf.k_telegram": "Telegram", "osf.k_lista": "lista zadań",
+  "osf.r_omp": "sesja terminala (omp)",
+  "osf.kanal": "Kanał", "osf.k_panel": "panel", "osf.k_lista": "lista zadań",
   "osf.k_cron": "harmonogram (cron)", "osf.k_terminal": "terminal",
   "osf.start": "Start", "osf.koniec": "Koniec", "osf.wywolania": "Wywołania", "osf.urzadzenia": "Urządzenia",
   "osf.prompt": "Prompt", "osf.wynik": "Wynik", "osf.brak_wyniku": "Jeszcze bez wyniku.", "osf.otworz": "Otwórz rozmowę",
@@ -50,8 +50,8 @@ Object.assign(SLOWNIK.en, {
   "osf.od": "since {godz}", "osf.chwila": "<1 min", "osf.min": "{n} min", "osf.godz": "{h} h {m} min",
   "osf.z_telefon": "phone {nazwa}", "osf.z_komputer": "computer", "osf.z_pulpit": "desktop", "osf.rutyna": "routine", "osf.wlasciciel": "You",
   "osf.rodzaj": "Kind", "osf.r_panel": "panel conversation", "osf.r_karta": "card", "osf.r_rutyna": "routine",
-  "osf.r_telegram": "Telegram", "osf.r_omp": "terminal session (omp)",
-  "osf.kanal": "Channel", "osf.k_panel": "panel", "osf.k_telegram": "Telegram", "osf.k_lista": "task list",
+  "osf.r_omp": "terminal session (omp)",
+  "osf.kanal": "Channel", "osf.k_panel": "panel", "osf.k_lista": "task list",
   "osf.k_cron": "schedule (cron)", "osf.k_terminal": "terminal",
   "osf.start": "Start", "osf.koniec": "End", "osf.wywolania": "Calls", "osf.urzadzenia": "Devices",
   "osf.prompt": "Prompt", "osf.wynik": "Result", "osf.brak_wyniku": "No result yet.", "osf.otworz": "Open conversation",
@@ -85,8 +85,8 @@ const osfApi = {
 // stan wpisu → klasa etykiety `.j-st` (kolory stanów rozmówców: czerwień pracy, pomarańczowe pulsujące pytanie)
 const OSF_STANY = { w_toku: "pracuje", pytanie: "czeka", gotowe: "wolny", przerwane: "przerwane", blad: "blad" };
 const OSF_ZASOBY = ["telefon", "komputer", "pulpit"];
-const OSF_KANALY = ["panel", "telegram", "lista", "cron", "terminal"];
-const OSF_RODZAJE = ["panel", "karta", "rutyna", "telegram", "omp"];
+const OSF_KANALY = ["panel", "lista", "cron", "terminal"];
+const OSF_RODZAJE = ["panel", "karta", "rutyna", "omp"];
 const osfAktywny = (w) => w.stan === "w_toku" || w.stan === "pytanie";
 // rutyna nie ma startu: jej chwilą jest koniec
 const osfStart = (w) => w.start_at || w.koniec_at || 0;

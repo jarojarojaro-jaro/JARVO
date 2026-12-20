@@ -542,7 +542,7 @@ class Zbieracz:
             self._runda_wersje = {}
             db = self._baza()
             for nazwa, zrodlo in (("przebiegi", self._przebiegi), ("karty", self._karty), ("rutyny", self._rutyny),
-                                  ("omp", self._omp), ("telegram", self._telegram), ("zasoby", self._zasoby)):
+                                  ("omp", self._omp), ("zasoby", self._zasoby)):
                 self._do_zatwierdzenia = []
                 try:
                     zrodlo(teraz)
@@ -853,67 +853,6 @@ class Zbieracz:
             self._zapisz({**stary, "zasoby": _json(stary["zasoby"], []), "stan": "przerwane", "koniec_at": teraz},
                          stary, stary_znany=True)
         return aktywny_pid, ma_start
-
-    # ---- tury Telegrama (Hermes)
-    def _telegram(self, teraz: float) -> None:
-        if self.czytnik is None or self.agenci is None:
-            return
-        ma_state_db = callable(getattr(self.czytnik, "state_db", None))
-        pop_tg: dict[str, tuple[Any, list[dict]]] = self._stan_zrodel.get("telegram") or {}
-        nowe_tg: dict[str, tuple[Any, list[dict]]] = {}
-        trwa = set()
-        zmiana_listy = False
-        for agent in list(self.agenci()):
-            if ma_state_db:
-                try:
-                    sciezka = self.czytnik.state_db(agent)
-                except ValueError:
-                    continue
-                wersja = self._wersja_state_db(sciezka)
-                pop = pop_tg.get(agent)
-                if pop is not None and pop[0] == wersja:
-                    # state.db bez zmian: wygaśnięcie dzierżawy (do <= teraz) nadal przeliczane co rundę
-                    dzierzawy = [d for d in pop[1] if float(d.get("do") or 0) > teraz]
-                    nowe_tg[agent] = (wersja, dzierzawy)
-                    for d in dzierzawy:
-                        trwa.add(f"t:{agent}:{d['sesja_id']}:{int(d.get('od') or 0)}")
-                    continue
-                zmiana_listy = True
-                surowe = [d for d in (self.czytnik.dzierzawy_profilu(agent, teraz) or [])
-                          if d.get("platforma") == "telegram"] if wersja is not None else []
-                nowe_tg[agent] = (wersja, surowe)
-            else:
-                zmiana_listy = True
-                surowe = [d for d in (self.czytnik.dzierzawy_profilu(agent, teraz) or [])
-                          if d.get("platforma") == "telegram"]
-            for d in surowe:
-                id_ = f"t:{agent}:{d['sesja_id']}:{int(d.get('od') or 0)}"
-                trwa.add(id_)
-                if self._stary(id_) is not None:
-                    continue
-                tresc, _rodzaj = self.czytnik.ostatni_uzytkownika(agent, [d["sesja_id"]])
-                self._ustaw_znak(f"tg:{id_}", self.czytnik.stan_sesji(agent, [d["sesja_id"]]).get("max_id", 0))
-                self._zapisz(self._wpis(id_=id_, rodzaj="telegram", agent=agent, zlecil="JARO", kanal="telegram",
-                                        prompt=tresc, stan="w_toku", start_at=d.get("od") or teraz,
-                                        klucz=f"sesja:{d['sesja_id']}"))
-        pop_otwarte = self._stan_zrodel.get("telegram_otwarte")
-        if ma_state_db and not zmiana_listy and pop_otwarte is not None and pop_otwarte <= trwa:
-            self._do_zatwierdzenia.append(("telegram", nowe_tg))
-            return
-        zostalo = set()
-        for stary in self._otwarte("t:"):
-            if stary["id"] in trwa:
-                zostalo.add(stary["id"])
-                continue
-            _, agent, sesja, _od = stary["id"].split(":", 3)
-            po_id = int(self._znak(f"tg:{stary['id']}", "0") or 0)
-            wynik = self._tekst(self.czytnik.odpowiedz_tury(agent, [sesja], po_id))
-            self._zapisz({**stary, "zasoby": _json(stary["zasoby"], []), "stan": "gotowe", "koniec_at": teraz,
-                          "wynik": skrot_wyniku(wynik), "wynik_pelny": wynik}, stary, stary_znany=True)
-            self._usun_znak(f"tg:{stary['id']}")
-        if ma_state_db:
-            self._do_zatwierdzenia.append(("telegram", nowe_tg))
-            self._do_zatwierdzenia.append(("telegram_otwarte", frozenset(zostalo)))
 
     # ---- zasoby
     def _zasoby(self, teraz: float) -> None:

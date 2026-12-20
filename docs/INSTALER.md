@@ -40,7 +40,7 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
 - Polecenia: `jarvo` (rozmowa w terminalu, jak `jarvo chat`), `jarvo panel` (w sieci Tailscale: `jarvo panel siec
   on|off|status|wyloguj` i `jarvo panel klucz`, [HQ.md §2g](HQ.md#2g-panel-w-sieci-tailscale)), `jarvo status`, `jarvo doctor`, `jarvo up`,
   `jarvo down` (serwis stoi do `jarvo up`), `jarvo logs`, `jarvo autostart on|off|status`, `jarvo chat` (profil `jarvo`,
-  `--profil`, `--tryb pytaj|projekt|pelny`), `jarvo wiedza`, `jarvo rutyny`, `jarvo telegram`, `jarvo komputer`
+  `--profil`, `--tryb pytaj|projekt|pelny`), `jarvo wiedza`, `jarvo rutyny`, `jarvo komputer`
   (Komputer Jarva), `jarvo android`, `jarvo telefon`
   (`on --phoneuse KATALOG`, `off`, `status`: telefon przez serwer MCP PHONEUSE dla Jarva, wszystkie narzędzia;
   docs/MOBILE.md), `jarvo version`, `jarvo help` oraz:

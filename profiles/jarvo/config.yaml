@@ -38,11 +38,10 @@ skills:
 web:
   search_backend: searxng         # SEARXNG_URL ustawia docker-compose (własny SearXNG)
 
-# Czat (Telegram, HQ) i pracownik karty (cli): ekran, terminal i kanban; Jarvo robi sam pracę na ekranie,
+# Czat (HQ) i pracownik karty (cli): ekran, terminal i kanban; Jarvo robi sam pracę na ekranie,
 # na telefonie, konta i terminal (decyzja właściciela 2026-11-14), pracę dziedzinową dają specjaliści.
 platform_toolsets:
-  telegram: [kanban, memory, file, terminal, computer_use, komputer, web, vision, session_search, clarify, todo, skills, cronjob, delegation]
-  api_server: [kanban, memory, file, terminal, computer_use, komputer, web, vision, session_search, todo, skills, cronjob, delegation]   # czat Jarvo HQ: jak Telegram, bez clarify (API go nie obsługuje)
+  api_server: [kanban, memory, file, terminal, computer_use, komputer, web, vision, session_search, todo, skills, cronjob, delegation]
   cli: [kanban, memory, file, terminal, computer_use, komputer, web, browser, vision, session_search, todo, skills, cronjob, delegation]
   cron: [kanban, memory, file, skills, session_search]
 
@@ -60,12 +59,6 @@ platform_hints:
       pliku z miniaturą obrazu, a `![opis](<pełna ścieżka>)` wstawia obraz w tekst. Pliku spoza tych katalogów
       aplikacja nie otworzy, więc
       najpierw kopiuję go do workspaces.
-  telegram:
-    replace: >-
-      Rozmawiam na Telegramie. Markdown zamienia się w formatowanie (pogrubienie, kursywa, `kod`, bloki kodu,
-      linki), ale tabel nie ma, więc dane podaję listą albo liniami z etykietą. Plik wysyłam linią
-      `MEDIA:<pełna ścieżka>` samą w linii: obraz przychodzi jako zdjęcie, .mp4 jako film, reszta jako dokument,
-      a dźwięk z linią `[[audio_as_voice]]` jako wiadomość głosowa.
 
 terminal:
   backend: local
@@ -143,20 +136,9 @@ security:
 kanban:
   auto_subscribe_on_create: true
 
-# Branding terminala: skórka Jarvo (branding/skin-jarvo.yaml). Telegram: bez osobnych komunikatów pośrednich („Sprawdzam…”
-# przy każdym kroku; 12.11 w jednej rozmowie poszło ich ok. 110), ale z jednym dymkiem postępu edytowanym na żywo
-# (każdy krok i narzędzie z podglądem) i z rozumowaniem w odpowiedzi: właściciel 14.11 widział tylko „typing” przez minuty.
+# Branding terminala: skórka Jarvo (branding/skin-jarvo.yaml).
 display:
   skin: jarvo
-  platforms:
-    telegram:
-      interim_assistant_messages: false
-      tool_progress: all
-      tool_progress_grouping: accumulate
-      tool_preview_length: 80
-      show_reasoning: true
-      reasoning_style: blockquote
-      long_running_notifications: false     # „⌛ Working — 3 min”: dymek postępu pokazuje to samo na żywo
-# odpowiedź pisze się na żywo (Telegram: natywne szkice), zamiast przyjść w całości po minucie
+# odpowiedź pisze się na żywo, zamiast przyjść w całości po minucie
 streaming:
   enabled: true

@@ -35,7 +35,7 @@ OBCE = ("HERMES_HOME", "HERMES_GATEWAY_LOCK_DIR", "PYTHONHOME", "PYTHONPATH", "V
         "TIRITH_ENABLED", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL",
         "RIPGREP_CONFIG_PATH", "JARVO_HERMES_BIN")
 # zmienne otoczenia, które wyglądają na sekrety właściciela (klucze, tokeny, agent ssh), też nie przechodzą: flota dostaje
-# swoje klucze z .env Jarva (mózg, Telegram), a nie z powłoki właściciela; wyjątki to zmienne pulpitu bez sekretu
+# swoje klucze z .env Jarva (mózg), a nie z powłoki właściciela; wyjątki to zmienne pulpitu bez sekretu
 POTRZEBNE_MIMO_NAZWY = ("XAUTHORITY",)
 # srodowisko.json: część Jarva po przedrostku albo nazwie, do tego każdy klucz `env` narzędzi z narzedzia.json
 PRZEDROSTKI_PLIKU = ("HERMES_", "JARVO_", "PYTHON", "UV_", "PLAYWRIGHT_", "PUPPETEER_", "npm_config_", "PIP_", "HF_",

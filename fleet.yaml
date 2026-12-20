@@ -4,7 +4,7 @@
 #   - profile.yaml każdego agenta (opis → routing kanbana),
 #   - skill `roster` Jarva (kto istnieje, co umie, jakie skille przypinać do kart),
 #   - model w config.yaml (z poziomu `model_tier`),
-#   - config hosta (trasy Telegrama `gateway.profile_routes`).
+#   - config hosta (ustawienia bramy).
 #
 # Szczegóły ról: docs/FLEET.md · anatomia agenta: docs/PROFILE-SPEC.md · Boss: docs/BOSS.md
 # Poziomy autonomii: A0 odczyt, A1 szkice we własnym workspace, A2 po zgodzie człowieka, A3 nigdy.
@@ -92,7 +92,6 @@ agents:
     model_tier: frontier
     delegation_tier: fast
     autonomy_max: A1
-    telegram_topic: general       # wątek ogólny grupy „Jarvo HQ” + Twój DM; specjaliści pracują przez Jarva (16.11), wątek pod własnym uchwytem tylko z decyzji właściciela
     hq_room: bridge    # pokój w Jarvo HQ (GUI): bridge|study|devlab|atelier|filmstudio|workshop|office|radar|apps|control
     hq_label: "Mostek dowodzenia"
     hq_short: "Jarvo"
@@ -323,4 +322,4 @@ infra:
   uslugi_planowane:
     skarbiec: "strażnik budżetu reklam, docs/ADS.md faza 1"
   hermes_image: nousresearch/hermes-agent:v1.0.8@sha256:9e2becbb852d515be0261ae813bffbfc5bd0389446e90e7518f93b4d58be90a0   # = ARG w infra/Dockerfile
-  channels: [telegram, cli, desktop]
+  channels: [cli, desktop]

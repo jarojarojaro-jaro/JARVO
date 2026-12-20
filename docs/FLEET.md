@@ -109,9 +109,8 @@ Mechanizm:
   tylko ten telefon, [MOBILE.md](MOBILE.md)) i opcjonalnie Komputer Jarva (`komputer: true`, przeglądarka wspólna
   z Jarvem, natywnie własne okno na zadanie, w kontenerze jedna sesja steruje naraz, [KOMPUTER.md](KOMPUTER.md) §7);
   pod YOLO ekran i telefon są zablokowane w każdym profilu;
-- rozmowa z agentem w panelu (rozmówca z `telegram_topic` we `fleet.yaml`, `@uchwyt`); rutyny z
-  `deliver: "@@AGENT_DELIVER@@"` piszą w rozmowie agenta w panelu; z opcją Telegrama
-  ([RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq)) także wątek agenta w grupie i DM z dopiskiem (np. „sklep”);
+- rozmowa z agentem w panelu (rozmówca: koordynator, agent prywatny albo biznesowy, `@uchwyt`); rutyny z
+  `deliver: "@@AGENT_DELIVER@@"` piszą w rozmowie agenta w panelu;
 - sekcja „Agenci biznesowi” w porannym briefie i przeglądzie tygodnia Jarva (lejek, szkice do zgody, rutyny, telefon,
   brand kit). Wysyła i publikuje tylko za „tak” właściciela;
 - obieg mózgu jak u Jarva (22.11, [PROFILE-SPEC.md §1](PROFILE-SPEC.md), [WIEDZA.md §2a](WIEDZA.md)): `SOUL.md` to postać
@@ -208,7 +207,7 @@ agent”) albo prosi o to Jarva, który woła `jarvo agent nowy --nazwa … --ro
   Aktualizacja zachowuje katalog wycofanej umiejętności, jeśli zawiera prywatną lub nadal używaną umiejętność. Bez źródła nie usuwa niczego.
   `jarvo doctor` porównuje profile z listą z budowy. Obecność plików i konfiguracji nie jest potwierdzeniem uruchomienia wtyczki w bramie.
 - **Build**: `jarvo/flota.py` podaje katalog w `JARVO_AGENCI`, `fleetlib.wlasni_agenci` robi z wpisu aktywnego
-  specjalistę z `telegram_topic` = slug (stała rozmowa w lewej kolumnie, skarbiec `agenci/<agent>/`, katalog roboczy,
+  specjalistę z własną rozmową w panelu (stała rozmowa w lewej kolumnie, skarbiec `agenci/<agent>/`, katalog roboczy,
   wiersz w tabeli „komu oddać”), a `build.py` dokłada brakujące pliki profilu z `shared/templates/agent-wlasny/`
   (config, distribution) i protokół floty. Zły wpis wypada z ostrzeżeniem, build floty idzie dalej.
 - Usunięcie: wpis z `fleet.yaml` i `jarvo agent wdroz`; dane profilu w `<dane>/profiles` zostają.

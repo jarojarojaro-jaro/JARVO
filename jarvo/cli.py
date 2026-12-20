@@ -183,7 +183,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("akcja", choices=("on", "off", "status"), metavar="on|off|status")
     s.set_defaults(funkcja=polecenie_autostart)
 
-    from . import wiedza_cli                # skarbiec, rutyny, Telegram (etap E7): jarvo wiedza|rutyny|telegram
+    from . import wiedza_cli                # skarbiec i rutyny (etap E7): jarvo wiedza|rutyny
     wiedza_cli.dodaj_polecenia(sub)
     from . import android                   # telefon testowy Twórcy aplikacji (etap E11): jarvo android status|on|off|ekran
     android.dodaj_polecenia(sub)
