@@ -257,9 +257,8 @@ def test_dockerfile_hygiene():
     assert "UV_NO_CACHE=1" in code                       # cache uv (~1,9 GB) nie trafia do warstw
     assert not re.search(r"chmod\s+-R\b", code)          # chmod -R kopiuje cały katalog do nowej warstwy
     assert "install-browser" not in code                 # bez drugiej Chromium dla dembrandta
-    # Playwright pobiera przeglądarki bez sprawdzania sumy: obraz bierze tylko tę z obrazu Hermesa (sprawdza rewizję)
+    # Playwright pobiera przeglądarki bez sprawdzania sumy: obraz bierze tylko tę z obrazu Hermesa
     assert not re.search(r"cli\.js install|playwright install", code)
-    assert "chromium_headless_shell-$rev" in code and "INSTALLATION_COMPLETE" in code
     assert "LIGHTPANDA_IMAGE" not in code and "/usr/local/bin/agent-browser" not in code \
         and "node_modules/.bin/agent-browser" not in code
 
@@ -395,3 +394,27 @@ def test_merge_host_config_carries_stt_and_kanban_caps(tmp_path):
     out = fl.load_yaml(target)
     assert out["kanban"] == {"dispatch_in_gateway": True, "max_in_progress": 3, "max_in_progress_per_profile": 2}
     assert out["stt"]["provider"] == "local_command" and out["stt"]["enabled"] is True
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="skrypt powłoki obrazu Linux")
+def test_playwright_w_obrazie_dostaje_dowiazanie_do_chromium_zamiast_pobierania(tmp_path):
+    """Hermes 1.0.8 ma w obrazie pełny Chromium z pm, a Playwright szuka przeglądarki swojej rewizji: skrypt stawia
+    dowiązanie w miejscu, którego Playwright szuka, i ponawia polecenie; gdy przeglądarka dalej nie rusza, kod 1."""
+    skrypt = REPO / "infra" / "playwright_chromium.sh"
+    chromium = tmp_path / "chromium"
+    chromium.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    chromium.chmod(0o755)
+    szukana = tmp_path / "pw" / "chromium_headless_shell-1243" / "chrome-headless-shell-linux64" / "chrome-headless-shell"
+    polecenie = tmp_path / "start.sh"
+    polecenie.write_text(f"#!/bin/sh\n[ -x '{szukana}' ] && {{ echo 'Chromium OK'; exit 0; }}\n"
+                         f"echo \"browserType.launch: Executable doesn't exist at {szukana}\" >&2; exit 1\n", encoding="utf-8")
+    polecenie.chmod(0o755)
+    env = {**os.environ, "CHROMIUM": str(chromium)}
+    w = subprocess.run(["sh", str(skrypt), str(polecenie)], env=env, capture_output=True, text=True)
+    assert w.returncode == 0 and "Chromium OK" in w.stdout, w.stderr
+    assert szukana.resolve() == chromium.resolve() and (szukana.parent.parent / "INSTALLATION_COMPLETE").is_file()
+    zly = tmp_path / "zly.sh"
+    zly.write_text("#!/bin/sh\necho 'inny błąd' >&2; exit 3\n", encoding="utf-8")
+    zly.chmod(0o755)
+    w = subprocess.run(["sh", str(skrypt), str(zly)], env=env, capture_output=True, text=True)
+    assert w.returncode == 1 and "inny błąd" in w.stderr

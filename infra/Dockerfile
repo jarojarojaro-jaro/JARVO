@@ -41,18 +41,10 @@ RUN set -e; extras=" $(echo "$JARVO_EXTRAS" | tr ',' ' ') "; \
     rm -rf /var/lib/apt/lists/*
 
 # --- przeglądarki
-# 1) Chromium: jedna, z obrazu Hermesa (chrome-headless-shell Playwrighta). Służy do browser_exec,
-#    renderowania, PDF, zrzutów, Lighthouse i axe. Układ zależy od wersji obrazu: nowsze zapisują ścieżkę
-#    w /etc/hermes/agent-browser-executable-path, starsze (≤ 0.21.x) mają chrome-headless-shell w $PLAYWRIGHT_BROWSERS_PATH.
-RUN set -e; p=""; \
-    if [ -s /etc/hermes/agent-browser-executable-path ]; then p="$(cat /etc/hermes/agent-browser-executable-path)"; fi; \
-    if [ -z "$p" ] || [ ! -x "$p" ]; then p="$(command -v chromium || true)"; fi; \
-    if [ -z "$p" ]; then \
-      p="$(find "${PLAYWRIGHT_BROWSERS_PATH:-/opt/hermes/.playwright}" /opt/hermes/tools -type f \
-            \( -name chrome -o -name chromium -o -name chrome-headless-shell -o -name headless_shell \) \
-            -perm -u+x 2>/dev/null | sort | tail -1)"; \
-    fi; \
-    [ -n "$p" ] || { echo "Nie znaleziono Chromium w obrazie Hermesa" >&2; exit 1; }; \
+# 1) Chromium: jedna, z obrazu Hermesa (pełny Chromium przypięty przez jego menedżer pm, ścieżka w
+#    /etc/hermes/chromium-executable-path). Służy do browser_exec, renderowania, PDF, zrzutów, Lighthouse i axe.
+RUN set -e; p="$(cat /etc/hermes/chromium-executable-path 2>/dev/null || true)"; \
+    [ -n "$p" ] && [ -x "$p" ] || { echo "Obraz Hermesa nie podaje Chromium w /etc/hermes/chromium-executable-path" >&2; exit 1; }; \
     ln -sf "$p" /usr/local/bin/chromium && echo "chromium -> $p"
 
 ENV CHROME_PATH=/usr/local/bin/chromium \
@@ -66,17 +58,12 @@ ENV ORT_DISABLE_TELEMETRY=1
 #     ten sam lock co w instalacji natywnej, infra/node/node_floty.py; playwright-core dembrandta ujednolicony
 #     przez "overrides" z wersją, której Chromium jest już w obrazie → bez dociągania drugiej przeglądarki)
 COPY infra/node/package.json infra/node/package-lock.json /opt/jarvo/node/
+COPY --chmod=755 infra/playwright_chromium.sh /opt/jarvo/bin/playwright_chromium.sh
 RUN set -e; cd /opt/jarvo/node && \
     npm ci --omit=dev --no-audit --no-fund && \
-    # jedna Chromium dla wszystkich: playwright-core musi trafić w rewizję chrome-headless-shell z obrazu Hermesa
-    # (v2026.9.24: rewizja 1243 dla amd64 i arm64), a /usr/local/bin/chromium wskazywać tę samą binarkę.
-    # Bez dociągania: Playwright nie sprawdza sumy pobranej przeglądarki, więc brak tej rewizji zatrzymuje build
-    # (wtedy przypnij playwright-core do wersji przeglądarki z obrazu Hermesa)
-    rev="$(node -p "JSON.parse(require('fs').readFileSync('node_modules/playwright-core/browsers.json', 'utf8')).browsers.find(b => b.name === 'chromium-headless-shell').revision")" && \
-    hs="${PLAYWRIGHT_BROWSERS_PATH:-/opt/hermes/.playwright}/chromium_headless_shell-$rev" && \
-    { [ -f "$hs/INSTALLATION_COMPLETE" ] || { echo "Brak $hs: obraz Hermesa nie ma chrome-headless-shell rewizji $rev, której oczekuje playwright-core" >&2; exit 1; }; } && \
-    case "$(readlink -f /usr/local/bin/chromium)" in "$hs"/*) ;; *) echo "/usr/local/bin/chromium nie wskazuje $hs" >&2; exit 1;; esac && \
-    node -e "require('playwright-core').chromium.launch().then(b => b.close()).then(() => console.log('playwright-core → Chromium OK'))" && \
+    # jedna Chromium dla wszystkich: playwright-core szuka przeglądarki swojej rewizji w PLAYWRIGHT_BROWSERS_PATH,
+    # więc dostaje tam dowiązanie do Chromium z obrazu Hermesa; build staje, gdy ta para wersji nie działa
+    /opt/jarvo/bin/playwright_chromium.sh node -e "require('playwright-core').chromium.launch().then(b => b.close()).then(() => console.log('playwright-core → Chromium OK'))" && \
     npm cache clean --force && rm -rf /root/.npm/_cacache
 # HyperFrames (wideo z HTML + GSAP): render przez Chromium z obrazu (bez tego hyperframes ściąga własny
 # chrome-headless-shell i pada bez unzip); bez telemetrii (PostHog) i bez sprawdzania nowszej wersji (przy tym
@@ -303,14 +290,14 @@ RUN set -e; d=/opt/jarvo/models/matcha-pl; mkdir -p "$d/meski" "$d/damski" && \
     /opt/jarvo/bin/jarvo-tts --sprawdz pl-PL-Matcha-Meski pl-PL-Matcha-Damski
 
 # --- claude-seo: runtime skryptów dla skilli SEO (ten sam commit co w vendor/skills.lock.yaml).
-# Playwright przypięty do wersji, której Chromium jest w obrazie (requirements-claude-seo.txt).
+# Playwright z requirements-claude-seo.txt uruchamia Chromium z obrazu przez dowiązanie w PLAYWRIGHT_BROWSERS_PATH.
 RUN set -e; git init -q /opt/jarvo/vendor/claude-seo && cd /opt/jarvo/vendor/claude-seo && \
     git remote add origin https://github.com/AgriciDaniel/claude-seo && \
     git fetch -q --depth 1 origin "$CLAUDE_SEO_REV" && git checkout -q FETCH_HEAD && rm -rf .git && \
     uv venv /opt/jarvo/venvs/claude-seo --python 3.12 && \
     VIRTUAL_ENV=/opt/jarvo/venvs/claude-seo uv pip install -r requirements.txt \
       -c /opt/jarvo/python/requirements-claude-seo.txt && \
-    /opt/jarvo/venvs/claude-seo/bin/python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop(); print('claude-seo playwright → Chromium OK')"
+    /opt/jarvo/bin/playwright_chromium.sh /opt/jarvo/venvs/claude-seo/bin/python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop(); print('claude-seo playwright → Chromium OK')"
 ENV CLAUDE_PLUGIN_ROOT=/opt/jarvo/vendor/claude-seo
 ENV CLAUDE_SEO_PYTHON=/opt/jarvo/venvs/claude-seo/bin/python
 
