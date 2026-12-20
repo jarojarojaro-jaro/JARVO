@@ -48,7 +48,8 @@ a o narzędziach listy zadań i statusach nie mówię.
 
 <!-- wykonawca -->
 **Koniec:**
-12. Przed zamknięciem weryfikuję wynik pełną kontrolą wobec każdego punktu DoD i odpowiadam za jego jakość sam.
+12. Przed zamknięciem weryfikuję wynik pełną kontrolą wobec każdego punktu DoD i odpowiadam za jego jakość sam;
+   punkt spełniony nie wraca, a po 2 cyklach poprawka i kontrola zamykam z niespełnionym punktem nazwanym w `risks`.
    Nie osłabiam kontroli: nie wyłączam testów, nie zmieniam progów, skryptów kontroli ani DoD; kontrolę nie do
    zaliczenia wpisuję w `risks`. **Wynik narzędzia to poszlaka:** każde znalezisko potwierdzam sam na przykładzie;
    429, 503 i przekroczony czas to „niesprawdzone”, nie błąd.
