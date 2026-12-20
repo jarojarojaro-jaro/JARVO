@@ -644,13 +644,12 @@ k=5; samowiedza: 30 pytań Jarva o sobie, `samowiedza.json`, wzorzec = sekcja ma
 Odświeżenie indeksu bez zmian 52,9 → 9,7 ms, `wiedza czytaj` 0,25 ms. Mapa jako jedna notatka (bez sekcji) trafia w 6 z 30
 pytań o Jarva (wektory, trafienie = cała mapa), w sekcjach w 17 z 30: stąd podział.
 
-## 8. Zakładka „Wiedza” w dashboardzie i Obsidian
+## 8. API skarbca dla widoku Mózg i Obsidian
 
-Nowa zakładka w menu dashboardu Hermesa (`/wiedza`, obok zakładki Jarvo), druga wtyczka dashboardu obok Jarvo HQ, budowana tym samym
-sposobem (`scripts/build.py` → `build/plugins/jarvo-wiedza/dashboard/`, sklejone `wiedza/web/src/*.js` + htm tym samym
-pakowaczem co HQ, bez kroku budowania po stronie serwera; `install-fleet.sh` kopiuje i włącza). Jedna wtyczka `jarvo-wiedza`
-ma obie części: `plugin.yaml` + `__init__.py` (dostawca pamięci, narzędzia, hak kanbana) i `dashboard/` (manifest, trasy
-`plugin_api.py`, logika `panel.py`, pakiet `dist/`).
+Wtyczka `jarvo-wiedza` ma część agenta (`plugin.yaml` + `__init__.py`: dostawca pamięci, narzędzia, hak kanbana)
+oraz część API dla widoku Mózg w panelu HQ (`dashboard/`: `manifest.json`, trasy `plugin_api.py`, logika `panel.py`).
+Trasy pod `/api/plugins/jarvo-wiedza/`: `GET /note`, `GET /graph`, `GET /search`, `POST /remark`, `GET /pamiec`
+i `PUT /pamiec/{memory|user}`.
 
 Co widać:
 - **Graf** (canvas, własny układ sił, bez bibliotek; wspólny `shared/web/graf.js`, ten sam co Mózg aplikacji HQ, docs/HQ.md), z wyglądu jak graf Obsidiana: kropka = notatka podpisana
@@ -844,7 +843,5 @@ Wpisy do [SOURCES.md](SOURCES.md) i [TOOLBOX.md](TOOLBOX.md) dojdą z etapem, w 
 | `scripts/wiedza-kompiluj.sh` | ręczna kompilacja w kontenerze (profil `jarvo`, jego `auxiliary.jarvo_wiedza`) |
 | `tests/test_kompilacja.py` | testy kompilacji z podstawionym modelem |
 | `tests/test_wiedza_marki.py` | zakres agenta biznesowego (§4a): szukanie, czytanie, przypomnienia, szkice, orzeczenia, strażnik, kompilacja |
-| `wiedza/plugin/dashboard/{manifest.json,plugin_api.py,panel.py}` | zakładka „Wiedza”: manifest (`/wiedza`), trasy FastAPI, logika bez FastAPI |
-| `wiedza/web/src/*.js`, `wiedza/web/style.css` | frontend zakładki (podstawy i klient API, Markdown, graf, widoki, aplikacja) i style `.twz-*` |
-| `branding/i18n/pl.json` (`plugin_jarvo-wiedza`) | polska etykieta zakładki w menu |
-| `tests/test_wiedza_panel.py` | testy logiki zakładki |
+| `wiedza/plugin/dashboard/{manifest.json,plugin_api.py,panel.py}` | API skarbca dla widoku Mózg w panelu HQ: manifest, trasy FastAPI, logika bez FastAPI |
+| `tests/test_wiedza_panel.py` | testy logiki API skarbca |

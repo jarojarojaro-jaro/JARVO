@@ -77,7 +77,7 @@ GRAF_WSPOLNY = fl.REPO_ROOT / "shared" / "web" / "graf.js"
 def bundle_js(src_dir: Path | None = None, naglowek: str = "Jarvo HQ: plugin dashboardu Hermesa. Plik generowany przez scripts/hqbuild.py z hq/web/src/.",
               wspolne: tuple[Path, ...] | None = None) -> str:
     """Jedno IIFE z htm, plikami `wspolne` (np. shared/web/graf.js) i src/*.js (w kolejności nazw); ten sam pakowacz
-    służy zakładce „Wiedza” (wiedza/web/src, z grafem wspólnym). Bez `src_dir` = aplikacja HQ."""
+    bez `src_dir` = aplikacja HQ."""
     wspolne = wspolne or ()
     src_dir = src_dir or HQ / "web" / "src"
     htm = (HQ / "web" / "vendor" / "htm.umd.js").read_text(encoding="utf-8").strip()

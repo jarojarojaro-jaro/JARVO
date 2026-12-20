@@ -916,16 +916,9 @@ def build_wiedza_plugin(out: Path) -> Path:
     shutil.copytree(fl.REPO_ROOT / "wiedza" / "plugin", out, ignore=COPY_IGNORE)
     shutil.copy2(fl.REPO_ROOT / "wiedza" / "wiedza.py", out / "wiedza.py")
     shutil.copy2(fl.REPO_ROOT / "wiedza" / "kompilacja.py", out / "kompilacja.py")
-    # zakładka „Wiedza” w dashboardzie: manifest + trasy + logika już skopiowane z wiedza/plugin/dashboard; tu pakiet JS i style
-    import hqbuild
+    # API skarbca dla widoku Mózg w panelu HQ: manifest + trasy + logika już skopiowane z wiedza/plugin/dashboard
     dash = out / "dashboard"
-    (dash / "dist").mkdir(parents=True, exist_ok=True)
-    # graf rysuje wspólny shared/web/graf.js (ten sam kod co Mózg aplikacji HQ)
-    zapisz(dash / "dist" / "index.js", hqbuild.bundle_js(fl.REPO_ROOT / "wiedza" / "web" / "src",
-                                                          "Jarvo Wiedza: zakładka dashboardu Hermesa. Plik generowany przez scripts/build.py z wiedza/web/src/.",
-                                                          wspolne=(hqbuild.GRAF_WSPOLNY,)))
-    shutil.copy2(fl.REPO_ROOT / "wiedza" / "web" / "style.css", dash / "dist" / "style.css")
-    shutil.copy2(fl.REPO_ROOT / "hq" / "web" / "vendor" / "LICENSE-htm", dash / "dist" / "LICENSE-htm")
+    dash.mkdir(parents=True, exist_ok=True)
     # ochrona zapisu (CSRF): ten sam plik co w jarvo-hq, żeby obie wtyczki miały jedne reguły (tests/test_csrf.py)
     shutil.copy2(fl.REPO_ROOT / "hq" / "plugin" / "ochrona.py", dash / "ochrona.py")
     return out

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Wtyczka `jarvo-wiedza` udostępnia po stronie serwera wyłącznie trasy używane przez widok Mózg w panelu HQ (`note`, `graph`, `search`, `remark`, `pamiec`).
 - Jedynym kanałem floty jest panel HQ, brama Hermesa wyłącza adapter Telegrama, a rozmówcy panelu (koordynator, agenci prywatni i biznesowi oraz sesje omp) działają bez tematów i lustra Telegrama.
 - Instalacja natywna nie zawiera modułu migracji ze starej instalacji Docker i WSL ani workflow `migracja.yml`.
 - Komputer Jarva działa na własnej przeglądarce przez CDP bez funkcji sterowania pulpitem właściciela i bez pakietu `cua-driver` w manifeście natywnym.

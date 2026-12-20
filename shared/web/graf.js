@@ -1,6 +1,6 @@
 // Wspólny graf wiedzy (docs/HQ.md „Mózg”, docs/WIEDZA.md): ten sam plik dołącza build do zakładki Wiedza
 // (scripts/build.py) i do pakietu „mozg” aplikacji HQ (scripts/hqbuild.py). Canvas, własny układ sił, bez bibliotek
-// i bez Reacta: utworzGraf(canvas, opcje) zwraca sterownik, a otoczka widoku (wiedza/web/src/30-graph.js,
+// i bez Reacta: utworzGraf(canvas, opcje) zwraca sterownik, a otoczka widoku (Mózg w panelu HQ,
 // hq/web/src/63-mozg.js) podaje dane i kolory.
 //
 // - Dane: {wezly: [{id, tytul, krotki, folder, hub, we, typ, status, zmieniono}], linki: [{z, do, auto}]}.

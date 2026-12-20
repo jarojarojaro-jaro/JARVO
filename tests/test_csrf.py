@@ -164,7 +164,7 @@ def test_kazda_trasa_zapisu_hq(monkeypatch):
 def test_kazda_trasa_zapisu_wiedza(tmp_path, monkeypatch):
     api = _api_wiedza(tmp_path, monkeypatch)
     zapis = _sprawdz_router(api, "jarvo-wiedza")
-    assert {t.path for t in zapis} == {"/rulings", "/remark", "/compile", "/reindex", "/pamiec/{cel}"}
+    assert {t.path for t in zapis} == {"/remark", "/pamiec/{cel}"}
 
 
 def test_odczyty_hq_bez_skutkow(monkeypatch):
@@ -253,8 +253,7 @@ def test_odczyty_wiedzy_bez_skutkow(tmp_path, monkeypatch):
     reindeks) to POST, a pamięć z Mózgu to PUT."""
     api = _api_wiedza(tmp_path, monkeypatch)
     get = {t.path for t in _trasy(api.router) if "GET" in t.methods}
-    assert get == {"/overview", "/tree", "/note", "/graph", "/search", "/inbox", "/log", "/recall", "/lint",
-                   "/rulings", "/compile", "/pamiec"}
+    assert get == {"/note", "/graph", "/search", "/pamiec"}
 
 
 def test_ochrona_przezywa_include_router(monkeypatch):
@@ -338,9 +337,7 @@ def test_wiedza_put_pamieci_403_bez_naglowka(tmp_path, monkeypatch):
 
 
 def test_front_wysyla_naglowek():
-    """Panel HQ i zakładka Wiedza wysyłają X-Jarvo-Request: 1."""
+    """Panel HQ wysyła X-Jarvo-Request: 1."""
     api_js = (REPO / "hq" / "web" / "src" / "10-api.js").read_text(encoding="utf-8")
     assert '"X-Jarvo-Request": "1"' in api_js
     assert api_js.count("SDK.fetchJSON(") == 1           # tylko w jsonFetch: każde zapytanie JSON z nagłówkiem
-    wiedza_js = (REPO / "wiedza" / "web" / "src" / "00-base.js").read_text(encoding="utf-8")
-    assert '"X-Jarvo-Request": "1"' in wiedza_js

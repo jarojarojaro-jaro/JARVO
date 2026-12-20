@@ -1,9 +1,8 @@
-"""Zakładka „Wiedza” i Mózg: trasy backendu wtyczki dashboardu Hermesa (montowane pod /api/plugins/jarvo-wiedza/).
+"""API skarbca wiedzy dla widoku Mózg w panelu HQ (montowane pod /api/plugins/jarvo-wiedza/).
 
 Działa w procesie dashboardu (za jego logowaniem). Logika w panel.py (bez FastAPI), skarbiec przez wiedza.py obok.
-Odczyt: overview, tree, note, graph, search, inbox, log, lint, rulings, pamiec. Zapis tylko: POST rulings (orzeczenie od
-człowieka), POST remark (uwaga do notatki = szkic), POST compile (kompilacja jako osobny proces), POST reindex, PUT
-pamiec/{memory|user}?profil= (wpisy pamięci agenta floty, domyślnie Jarva: plik Hermesa, potem lustro w skarbcu). Każdy zapis przechodzi
+Odczyt: note, graph, search, pamiec. Zapis tylko: POST remark (uwaga do notatki = szkic), PUT pamiec/{memory|user}?profil=
+(wpisy pamięci agenta floty, domyślnie Jarva: plik Hermesa, potem lustro w skarbcu). Każdy zapis przechodzi
 ochrona.wymagaj_zapisu (ten sam plik co w jarvo-hq): tylko z panelu albo z nagłówkiem X-Jarvo-Request: 1.
 """
 from __future__ import annotations
@@ -82,16 +81,6 @@ async def _w(fn, *args):
         raise _blad(e)
 
 
-@router.get("/overview")
-async def overview():
-    return await _w(PANEL.overview)
-
-
-@router.get("/tree")
-async def tree():
-    return await _w(PANEL.tree)
-
-
 @router.get("/note")
 async def note(path: str):
     return await _w(PANEL.note, path)
@@ -107,56 +96,10 @@ async def search(q: str, folder: str = "", limit: int = 12):
     return {"wyniki": await _w(PANEL.search, q, folder or None, limit)}
 
 
-@router.get("/inbox")
-async def inbox():
-    return await _w(PANEL.inbox)
-
-
-@router.get("/log")
-async def log(n: int = 40):
-    return {"wpisy": await _w(PANEL.log, max(1, min(n, 200)))}
-
-
-@router.get("/recall")
-async def recall(n: int = 60):
-    return {"wpisy": await _w(PANEL.recall_log, n)}
-
-
-@router.get("/lint")
-async def lint(refresh: int = 0):
-    return await _w(PANEL.lint, bool(refresh))
-
-
-@router.get("/rulings")
-async def rulings():
-    return {"pliki": await _w(PANEL.rulings)}
-
-
-@router.post("/rulings")
-async def add_ruling(request: Request):
-    body = await request.json()
-    return await _w(PANEL.add_ruling, str(body.get("kogo") or "wszyscy"), str(body.get("tresc") or ""), str(body.get("zrodlo") or ""))
-
-
 @router.post("/remark")
 async def add_remark(request: Request):
     body = await request.json()
     return await _w(PANEL.add_remark, str(body.get("path") or ""), str(body.get("uwaga") or ""))
-
-
-@router.post("/compile")
-async def compile_start():
-    return await _w(PANEL.compile_start)
-
-
-@router.get("/compile")
-async def compile_status():
-    return await _w(PANEL.compile_status)
-
-
-@router.post("/reindex")
-async def reindex():
-    return await _w(PANEL.reindex)
 
 
 @router.get("/pamiec")

@@ -7,7 +7,7 @@ rozmową: rozmowy po lewej, ustawienia w szufladzie z prawej, bez menu Hermesa (
 Piszesz do Jarva; `@uchwyt` na początku wiadomości kieruje ją wprost do agenta (jedna wiadomość, bez karty). W kodzie
 i ścieżkach zostaje nazwa „HQ” (`hq/`, wtyczka `jarvo-hq`).
 Obok jest zakładka **WIEDZA** (`/wiedza`): skarbiec wiedzy floty z grafem notatek, orzeczeniami i skrzynką szkiców
-(osobna wtyczka `jarvo-wiedza`, opis w [WIEDZA.md §8](WIEDZA.md#8-zakładka-wiedza-w-dashboardzie-i-obsidian)).
+(osobna wtyczka `jarvo-wiedza`, opis w [WIEDZA.md §8](WIEDZA.md#8-api-skarbca-dla-widoku-mózg-i-obsidian)).
 
 ---
 
