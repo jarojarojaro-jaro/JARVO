@@ -223,7 +223,7 @@ CREATE TABLE migracje (wersja INTEGER PRIMARY KEY, at REAL NOT NULL);
 
 # Migracja 2 (centrum, krok 1b): rozmówcy. Wątek rozmówcy to zwykły wątek z `rozmowca = <klucz>` (unikalny; CHECK
 # na `rodzaj` zostaje bez zmian, bo SQLite nie zmienia CHECK bez przebudowy tabeli). `zaplecze` wątku i przebiegu:
-# hermes albo omp. `lustro_at`: kopia do tematu Telegrama poszła (jedna na przebieg).
+# hermes albo omp. `lustro_at` i `lustro`: historyczne kolumny schematu, zostają dla istniejących baz.
 MIGRACJA_2 = """
 ALTER TABLE watki ADD COLUMN rozmowca TEXT;
 ALTER TABLE watki ADD COLUMN zaplecze TEXT NOT NULL DEFAULT 'hermes' CHECK (zaplecze IN ('hermes','omp'));

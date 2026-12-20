@@ -7,11 +7,11 @@ Stany (nazwy dokładnie jak w `przebiegi.stan`): `kolejka` (powód `start` | `za
 `wlaczony`. `odlaczony` to flaga (strumień zgubiony, odpytujemy stan co 2 s), nie stan.
 
 - **Dyspozytor** (budzony przy zleceniu, końcu przebiegu, zmianie state.db, co 2 s): FIFO; jeden aktywny przebieg
-  na sesję członka (`zajety_agent`); sesja zajęta cudzą turą (budzenie, Telegram, inny klient) = przebieg czeka
+  na sesję członka (`zajety_agent`); sesja zajęta cudzą turą (budzenie, inny klient) = przebieg czeka
   lokalnie w `kolejka(tura)` i nie zajmuje miejsca w bramie; limit globalny `JARVO_HQ_MAX_PRZEBIEGOW` (domyślnie
   liczba procesorów + 1, najwyżej 8: tury `/v1/runs`, budzenia z kanbana, zakładanie i przypinanie sesji oraz
-  streszczenia kompresji dzielą domyślną pulę wątków bramy `min(32, cpu + 4)`, trzy wątki zostają wolne; tury
-  Telegrama i porządki bramy mają własne pule) liczy stany od `wysylanie` do `zatrzymywanie`. `wstrzymane`
+  streszczenia kompresji dzielą domyślną pulę wątków bramy `min(32, cpu + 4)`, trzy wątki zostają wolne; porządki
+  bramy i inne kanały mają własne pule) liczy stany od `wysylanie` do `zatrzymywanie`. `wstrzymane`
   i `misja` zdejmuje tylko „Wyślij teraz” (runda nie nadpisze ich starym wierszem); przebieg wątku w koszu
   dyspozytor anuluje. Przy pierwszej próbie: blok kontekstu z wątku takiego, jaki jest teraz,
   `payload.tekst` i `payload_sha`, `widzial_at` członka; sesja członka (deterministyczne id `jarvo_<wątek>_<agent>`)
@@ -55,8 +55,8 @@ Stany (nazwy dokładnie jak w `przebiegi.stan`): `kolejka` (powód `start` | `za
   „Wyślij teraz do trwającej pracy” (`dopisz_kolejke`, Hermes i omp, także `wstrzymane`) robi to z wiadomością
   z kolejki; odmowa = 409 ze zdaniem z `POWODY_DOPISKU`. Dyspozytor sam (`_auto_dopisz`) dopisuje czekające wiadomości
   właściciela (`zajety_agent`) do tury członka, gdy tylko ta pracuje (jedna próba na parę wiadomość, tura).
-  Tura sesji omp bez przebiegu panelu (omp ruszył sam po wyniku zadania w tle albo wiadomość przyszła z Telegrama,
-  budzika): `tura_omp` zakłada przebieg `pracuje` bez wpisu właściciela (`zrodlo: system`, `lancuch_id: tura:<id>`,
+  Tura sesji omp bez przebiegu panelu (omp ruszył sam po wyniku zadania w tle albo wiadomość przyszła spoza panelu,
+  np. z budzika): `tura_omp` zakłada przebieg `pracuje` bez wpisu właściciela (`zrodlo: system`, `lancuch_id: tura:<id>`,
   w widoku `tlo: {tura, sama}`), który tylko śledzi plik tury (`_omp_petla_tury`). Rozmowa ma wtedy żywy dymek
   z krokami, czas od startu tury i Stop, a `do_dopisania` wskazuje go wiadomości właściciela jak każdą trwającą pracę.
 - **Zwykła rozmowa** (wątek `czat`, docs/HQ.md „Zwykła rozmowa”): wiadomość bez wzmianki to przebieg koordynatora
@@ -1395,7 +1395,7 @@ class Rejestr:
             payload = p.get("payload") or {}
             tekst = payload.get("tekst") or payload.get("prosba") or ""
             media = [str(o["path"]) for o in payload.get("obrazy") or [] if o.get("path")]
-            # zawsze jako dopisek (steer): tura sesji zaczęta poza panelem (budzik, Telegram, zadanie w tle) bierze
+            # zawsze jako dopisek (steer): tura sesji zaczęta poza panelem (budzik, zadanie w tle, inny kanał) bierze
             # wiadomość od razu, a bez tury skrzynka traktuje ją jak zwykłą (26.11: Kernel w turze 1,5 h, wiadomość
             # właściciela czekała w kolejce)
             await self._w_tle(lambda: self.omp.dopisz(w, tekst, pid, media))
@@ -1421,7 +1421,7 @@ class Rejestr:
 
     def tura_omp(self, *, watek_id: str, agent: str, tura: Mapping) -> dict | None:
         """Trwająca tura sesji omp (`omp_sesje.stan`: `tura {id, start, klucze, sama}`), której nie prowadzi żaden
-        przebieg panelu: omp ruszył sam (wynik zadania w tle) albo wiadomość przyszła z Telegrama czy budzika. Zakłada
+        przebieg panelu: omp ruszył sam (wynik zadania w tle) albo wiadomość przyszła spoza panelu czy z budzika. Zakłada
         przebieg `pracuje` bez wpisu właściciela, z czasem od startu tury, który śledzi jej plik do linii `koniec`
         (30.11 właściciel: nagłówek mówił „pracuje”, a rozmowa nie miała kroków, kółka ani czasu). Jeden na turę
         (`lancuch_id`); None = turę prowadzi przebieg panelu (jej `klucze`) albo już ją śledzimy."""
@@ -1477,8 +1477,8 @@ class Rejestr:
     async def _omp_petla(self, pid: str) -> None:
         """Przebieg omp do końca: stan skrzynki (`omp.przebieg`, wpis, gorące pola) najwyżej co OMP_ODSTEP_S, a gdy
         tura jest znana, `stat` pliku tury co OMP_SZYBKO_S i ogon przy każdym przyroście (delty partii idą od razu).
-        Linia `koniec` kończy przebieg bez czekania, aż skrzynka przeniesie wiadomość (stara skrzynka robiła to po
-        lustrze do Telegrama); stan skrzynki to zapas (np. linia `koniec` bez `blad` ze starej skrzynki)."""
+        Linia `koniec` kończy przebieg bez czekania, aż skrzynka przeniesie wiadomość; stan skrzynki to zapas (np. linia
+        `koniec` bez `blad` ze starej skrzynki)."""
         tura, od, rozmiar, w = None, 0, -1, None
         stan_at, brak_od = 0.0, None
         dz = self.dziennik(pid)
@@ -2466,7 +2466,7 @@ class Rejestr:
             raise Blad(409, "nieaktywny", "Ta wiadomość już nie czeka w kolejce.", "This message is no longer queued.")
         akt, powod = await self.do_dopisania(q["watek_id"], q["agent"])
         if akt is None and not powod and q.get("powod") == "tura":
-            powod = "inny_kanal"                    # sesję członka trzyma cudza tura (budzenie, Telegram, terminal)
+            powod = "inny_kanal"                    # sesję członka trzyma cudza tura (budzenie, terminal, inny kanał)
         if akt is None or (q.get("rola") or "rozmowa") != "rozmowa":
             pl, en = POWODY_DOPISKU.get(powod) or POWODY_DOPISKU[""]
             raise Blad(409, "nieaktywny", pl, en, powod=powod or "wolny")

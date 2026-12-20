@@ -7,7 +7,7 @@ w telefon `first`), a JARO, co flota zrobiła dziś.
   `jarvo flota os` i hak „Teraz we flocie” (wiedza/plugin/flota_teraz.py) czytają ją tylko do odczytu. `klucz` wpisu
   (`sesja:<id>`, `karta:<id>`) jak u strażnika telefonu: po nim zasoby i rozróżnienie sesji jednego profilu w haku.
 - **Źródła** (agenci niczego nie dopisują): przebiegi panelu (`rozmowy.db`), karty (`kanban.db`), rutyny (`raporty.db`),
-  sesje omp (`<skrzynka>/zrobione|bledy/*.json` spoza panelu i tura w toku ze `stan.json`), tury Telegrama Hermesa
+  sesje omp (`<skrzynka>/zrobione|bledy/*.json` spoza panelu i tura w toku ze `stan.json`), obce tury Hermesa
   (dzierżawy tur w state.db przez czytnik panelu, tylko od wdrożenia) i zasoby z `<stan>/telefon-zadania.json`
   (strażnik telefonu w zgody/plugin). Brak źródła = pomija je. Tury zwykłej rozmowy panelu (`czat` w payloadzie albo
   we wpisie) nie są zadaniami: nie trafiają do osi ani do haka „Teraz we flocie”.
@@ -116,7 +116,7 @@ CREATE INDEX IF NOT EXISTS zadania_stan ON zadania(stan);
 CREATE TABLE IF NOT EXISTS stan (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL);
 """
 # 28.11 (Main): test OLX i SMS Jarva to były dwie sesje tego samego profilu `jarvo`; hak rozróżnia zadania po kluczu
-# strażnika telefonu (zgody/plugin `_klucz_zadania`): `sesja:<session_id>` (przebieg, tura Telegrama) albo
+# strażnika telefonu (zgody/plugin `_klucz_zadania`): `sesja:<session_id>` (przebieg, obca tura) albo
 # `karta:<task_id>`; omp i rutyny bez klucza. Baza sprzed tej zmiany dostaje kolumnę przy otwarciu.
 INDEKS_KLUCZA = "CREATE INDEX IF NOT EXISTS zadania_klucz ON zadania(klucz)"
 
@@ -348,7 +348,7 @@ def _tylko_wlasciciel(sciezka: Path) -> None:
 
 class Zbieracz:
     """Zbiera wpisy osi ze źródeł (wołać z jednego wątku naraz: `runda` z pętli silnika). `czytnik`: czytnik.Czytnik
-    panelu (tury Telegrama, odpowiedź Hermesa), `omp`: moduł omp_sesje, `agenci()`: profile Hermesa floty."""
+    panelu (obce tury, odpowiedź Hermesa), `omp`: moduł omp_sesje, `agenci()`: profile Hermesa floty."""
 
     def __init__(self, plik: Path | str, *, dane: Path | str, rozmowy_db: Path | str, kanban_db: Path | str,
                  raporty_db: Path | str, telefony: Path | str, omp=None, czytnik=None,

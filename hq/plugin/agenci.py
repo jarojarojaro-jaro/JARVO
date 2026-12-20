@@ -51,7 +51,7 @@ def z_floty(dane: object) -> list[dict]:
             "emoji": a.get("emoji") or "", "rodzaj": a.get("kind") or "", "opis": a.get("description") or "",
             "opis_en": en.get("description") or "", "rola": a.get("rola") or "", "rola_en": en.get("rola") or "",
             "pokoj": a.get("room") or "", "model": a.get("model") or "", "autonomia": a.get("autonomy_max") or "",
-            "marka": a.get("marka") or "", "wlasny": bool(a.get("wlasny")), "rozmowca": bool(a.get("rozmowca")),
+            "marka": a.get("marka") or "", "wlasny": bool(a.get("wlasny")),
             "temat_tg": None, "test": False, "stan": "aktywny",
         })
     return out
@@ -82,12 +82,12 @@ def testowi(dane: object, zajete: set[str]) -> list[dict]:
 
 
 def rozmowcy_floty(lista: list[dict]) -> list[dict]:
-    """Rozmówcy z floty i nakładki: koordynator (`jarvo`), agenci prywatni (`wlasny`), agenci biznesowi (`marka`)
-    oraz oznaczeni `rozmowca`. Koordynator stoi na miejscu 1, pozostali od 10 w kolejności floty."""
+    """Rozmówcy z floty i nakładki: koordynator (`jarvo`), agenci prywatni (`wlasny`) i agenci biznesowi (`marka`).
+    Koordynator stoi na miejscu 1, pozostali od 10 w kolejności floty."""
     out = []
     kandydaci = [x for x in lista if not x.get("test")
                  and (x.get("name") == "jarvo" or x.get("rodzaj") == "orchestrator"
-                      or x.get("wlasny") or x.get("marka") or x.get("rozmowca"))]
+                      or x.get("wlasny") or x.get("marka"))]
     for i, a in enumerate(kandydaci):
         jest_koord = a.get("name") == "jarvo" or a.get("rodzaj") == "orchestrator"
         out.append({"klucz": f"f:{a['name']}", "zrodlo": "flota", "zaplecze": "hermes", "profil": a["name"],

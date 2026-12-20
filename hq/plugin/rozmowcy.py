@@ -175,7 +175,7 @@ class Serwis:
             return {"stan": "pracuje"}
         if przebiegi:
             return {"stan": "kolejka", "czeka": len(przebiegi)}
-        # tura z tematu Telegrama (nie z panelu): ta sama sesja jest trzymana przez bramę = pracuje (stan niezależny
+        # obca tura spoza panelu: ta sama sesja jest trzymana przez bramę = pracuje (stan niezależny
         # od kanału, z którego przyszło zlecenie)
         if self.czytnik is not None and r.get("watek_id"):
             rodowod = [s["sesja_id"] for s in self.db.sesje_watku(r["watek_id"], agent=r["cel"])]
@@ -263,7 +263,7 @@ class Serwis:
     def stany(self, tylko_omp: bool = False) -> list[dict]:
         """Jedna runda stanów (wątek tła silnika: co 2 s i po budzeniu); zmiany idą zdarzeniem `rozmowca.stan`.
         `tylko_omp`: budzenie samym czujnikiem plików omp (krok tury, koniec tury) liczy tylko rozmówców omp; stan
-        rozmówców Hermesa zmienia przebieg (on budzi pełną rundę) albo dzierżawa tury z Telegrama (runda co 2 s)."""
+        rozmówców Hermesa zmienia przebieg (on budzi pełną rundę) albo dzierżawa obcej tury (runda co 2 s)."""
         teraz = self.zegar()
         if teraz - self._sync_at >= SYNCHRONIZUJ_S:
             self.synchronizuj()
@@ -297,7 +297,7 @@ class Serwis:
         return zmienione
 
     def _os_omp(self, r: dict, w) -> None:
-        """Plik sesji omp urósł (tura z Telegrama, terminala albo panelu, także każdy krok narzędzia): oś wątku na żywo
+        """Plik sesji omp urósł (tura z terminala, panelu albo innego kanału, także każdy krok narzędzia): oś wątku na żywo
         (`watek.os`). Aktywność i nieprzeczytane tylko o nowe odpowiedzi kończące turę spoza panelu
         (`czytnik_omp.odpowiedzi`; turę z panelu liczy koniec przebiegu), więc tura z dwudziestoma krokami to jedna
         wiadomość. Pierwszy odczyt po starcie i nowy plik sesji (inna ścieżka albo i-węzeł) tylko zapamiętują stan."""

@@ -41,7 +41,7 @@ RESTARTY = (2.0, 4.0, 8.0)
 RAPORTY_WSTECZ_S = 86400.0       # po starcie: raporty rutyn tej doby do wątków rozmówców (rozmowcy.raporty)
 DZIENNIK_MAKS = 2 * 1024 * 1024
 DZIENNIK_KOPIE = 4
-RUNDA_PELNA_S = 2.0              # lustro, raporty, oś floty i runda stanów bez budzenia
+RUNDA_PELNA_S = 2.0              # raporty, oś floty i runda stanów bez budzenia
 RUNDA_MIN_S = 0.15               # najwyżej jedna runda stanów rozmówców na tyle (budzenia w serii)
 CZUJNIK_OMP_S = 0.15             # `stat` plików skrzynek i sesji omp w pętli silnika (zmiana = runda stanów od razu)
 
@@ -195,7 +195,7 @@ class Silnik:
         self.start_at = time.time()
         self.loop: asyncio.AbstractEventLoop | None = None
         self.watek: threading.Thread | None = None
-        self.db = self.brama = self.rejestr = self.obserwator = self.czytnik = self.rozmowcy = self.lustro = None
+        self.db = self.brama = self.rejestr = self.obserwator = self.czytnik = self.rozmowcy = None
         self._gotowy = threading.Event()
         self._koniec: asyncio.Event | None = None
         self._budzik_rozmowcow: asyncio.Event | None = None
@@ -351,7 +351,7 @@ class Silnik:
         """Stan rozmówców (`rozmowca.stan`) i oś omp (`watek.os`): runda co 2 s i od razu po budzeniu (zmiana stanu
         przebiegu w wątku rozmówcy, zmiana plików omp z czujnika), najwyżej jedna na RUNDA_MIN_S. Budzenie samym
         czujnikiem omp liczy tylko rozmówców omp (krok tury omp nie zmienia stanu Hermesa, a ich sondy state.db były
-        większością kosztu rundy). Co 2 s także sesje tematów, zaległe lustro do Telegrama, nowe raporty rutyn
+        większością kosztu rundy). Co 2 s także nowe raporty rutyn
         (archiwum Aktualizacji zbiera co 30 s, nowe idą zdarzeniem `raporty.nowe` i do wątków rozmówców:
         `rozmowcy.raporty`) i oś zadań floty (zbiera co 5 s, zmienione wpisy idą zdarzeniem `flota.os`), wszystko
         w wątku tła. Po rundzie stanów trwająca tura sesji omp bez wiadomości z panelu dostaje przebieg (`_tury_omp`)."""
@@ -389,7 +389,7 @@ class Silnik:
 
     def _tury_omp(self) -> None:
         """Trwające tury sesji omp z ostatniej rundy stanów: tura, której nie prowadzi przebieg panelu (omp ruszył sam,
-        wiadomość z Telegrama), dostaje przebieg śledzący jej plik (`Rejestr.tura_omp`), więc rozmowa pokazuje kroki
+        wiadomość spoza panelu), dostaje przebieg śledzący jej plik (`Rejestr.tura_omp`), więc rozmowa pokazuje kroki
         i czas na żywo. Na pętli silnika (rejestr)."""
         for t in self.rozmowcy.tury_omp():
             try:
@@ -409,7 +409,7 @@ class Silnik:
 
     async def _czujnik_omp(self) -> None:
         """Co CZUJNIK_OMP_S sam `stat` plików omp rozmówców (`Serwis.sygnatura_omp`); zmiana budzi rundę stanów
-        rozmówców omp, więc koniec tury z Telegrama, terminala albo panelu i każdy krok w pliku sesji są w panelu bez
+        rozmówców omp, więc koniec tury z terminala albo panelu i każdy krok w pliku sesji są w panelu bez
         czekania 2 s. Tik biegnie wprost w pętli silnika (kilkanaście `stat`): wątek puli na każdy tik budził
         procesor 13 razy na sekundę także w spoczynku."""
         poprzednia = None
