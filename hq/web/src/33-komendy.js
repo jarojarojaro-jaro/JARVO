@@ -106,7 +106,7 @@ function KartaKomendy({ x = null, dane = null, watek = null, onZamknij = null })
   const [trwa, setTrwa] = useState(null);
   const wybor = Array.isArray(d.wybor) ? d.wybor : [];
   const tekst = (isPL() ? d.wynik : d.wynik_en || d.wynik) || "";
-  // w rozmowie przycisk modelu od razu go wybiera (jak wybór w Telegramie), poza nią wstawia komendę do kompozytora
+  // w rozmowie przycisk modelu od razu go wybiera, poza nią wstawia komendę do kompozytora
   const wybierz = async (w) => {
     const komenda = Komendy.komendaModelu(w);
     if (!watek) { akcje.doKompozytora("nowa", { tekst: `${komenda} --global`, fokus: true }); return; }

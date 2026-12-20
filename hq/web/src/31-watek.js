@@ -281,7 +281,7 @@ function BanerTrybu({ watek }) {
 }
 
 // nagłówek rozmowy z rozmówcą: znak agenta ze stanem, nazwa w kroju nagłówków, opis, z prawej sygnał stanu (kwadrat
-// i słowo, czerwień = pracuje) i „wspólna rozmowa” z kanałami jednej historii, gdy poza panelem jest Telegram albo terminal
+// i słowo, czerwień = pracuje) i „wspólna rozmowa” z kanałami jednej historii, gdy poza panelem jest terminal
 function NaglowekRozmowcy({ klucz }) {
   const r = useSklep((s) => s.rozmowcy.find((x) => x.klucz === klucz));
   // agent z aplikacją z własną stroną (manifest `strona`): z rozmowy wraca się do niej przyciskiem w nagłówku

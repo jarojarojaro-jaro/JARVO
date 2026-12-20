@@ -434,7 +434,7 @@ async function toPng(blob) {
   return new Promise((ok, bad) => c.toBlob((b) => (b ? ok(b) : bad(new Error("PNG"))), "image/png"));
 }
 
-// Obraz do schowka: wklejasz go potem w Telegramie, mailu, innym czacie (jak „Kopiuj obraz” w przeglądarce).
+// Obraz do schowka: wklejasz go potem w mailu albo innym czacie (jak „Kopiuj obraz” w przeglądarce).
 async function copyImage(file) {
   if (!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem && window.isSecureContext)) {
     throw new Error(L("Kopiowanie obrazu działa na localhost albo https. Użyj „Pobierz”.", "Copying images needs localhost or https. Use “Download”."));

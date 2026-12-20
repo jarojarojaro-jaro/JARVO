@@ -60,7 +60,7 @@ const AkcjeWiadomosci = React.memo(function AkcjeWiadomosciW({ tekst, agent, wat
 const OBRAZ_DATA = /^data:image\/(png|jpeg|gif|webp);base64,/;
 
 // ------------------------------------------------------------------------------------------------- właściciel
-// odznaka źródła w rozmowie z rozmówcą (centrum §2.1): „z Telegrama”, „z terminala” (etykieta mono nad treścią; godzina
+// odznaka źródła w rozmowie z rozmówcą (centrum §2.1): „z terminala” (etykieta mono nad treścią; godzina
 // stoi na osi rozmowy); wiadomość z panelu jest zwykłą wiadomością i odznaki nie ma
 const ZRODLA_OBCE = new Set(["terminal"]);
 function Zrodlo({ zrodlo }) {
