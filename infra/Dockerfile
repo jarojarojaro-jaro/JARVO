@@ -40,6 +40,11 @@ RUN set -e; extras=" $(echo "$JARVO_EXTRAS" | tr ',' ' ') "; \
     apt-get -o Acquire::Retries=3 install -y --no-install-recommends $pkgs && \
     rm -rf /var/lib/apt/lists/*
 
+# --- uv z magazynu narzędzi obrazu Hermesa (jego menedżer pm; obraz nie wystawia uv w PATH)
+RUN set -e; uv="$(cd /opt/hermes && python3 -c 'from pm import installed_package; print(installed_package("uv").binary)')"; \
+    [ -x "$uv" ] || { echo "Obraz Hermesa nie ma uv w magazynie narzędzi pm" >&2; exit 1; }; \
+    ln -sf "$uv" /usr/local/bin/uv && uv --version
+
 # --- przeglądarki
 # 1) Chromium: jedna, z obrazu Hermesa (pełny Chromium przypięty przez jego menedżer pm, ścieżka w
 #    /etc/hermes/chromium-executable-path). Służy do browser_exec, renderowania, PDF, zrzutów, Lighthouse i axe.
