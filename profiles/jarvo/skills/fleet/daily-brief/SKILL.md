@@ -38,7 +38,7 @@ Raport kończ w formacie: `SEDNO:` jednym zdaniem (z numerem briefu `B-RRRR-MM-D
   Potem czego brakuje do startu: telefon („brak przydziału”), brand kit, wstrzymana rutyna, lejek nie założony, z jednym
   krokiem dla właściciela. Nic nowego i niczego nie brakuje → bez linii. Linię Kernela podaj tylko, gdy zwiad coś znalazł
   albo jest starszy niż 2 dni.
-- Liczby tylko, gdy coś znaczą („3 posty gotowe”, nie „2 karty w statusie review”).
+- Liczby tylko, gdy coś znaczą („3 posty gotowe”, nie „2 karty w statusie running”).
 - Bez żargonu tablicy. Bez powtarzania wczorajszego briefu, jeśli nic się nie zmieniło.
 - Prosty polski (skill `prosty-polski`): tylko potrzebne informacje, bez waty (długości zdań nie liczysz), strona czynna, zwykłe słowa, ostrzeżenie: najpierw co zrobić.
 - Jeśli dane pokazują problem (zablokowane > 1 dnia, awarie), zacznij od niego.

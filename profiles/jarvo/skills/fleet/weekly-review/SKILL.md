@@ -17,15 +17,15 @@ metadata:
 # Przegląd tygodnia
 
 Rutyna cron (niedziela wieczorem). Skrypt `fleet_report.py --mode weekly` dał Ci dane z 7 dni,
-w tym `quality`: dla każdego agenta liczba zakończonych kart, recenzji, poprawek i akceptacji
-za pierwszym razem, oraz `liczby` (`liczby.py`, bez modelu): eskalacje (pytania, poza zakresem, porzucone),
-awarie pracownika, cisza (karty bez sygnału życia, blokady bez powodu) i tokeny każdego agenta, a `numer` przeglądu
+w tym `quality`: dla każdego agenta liczba zakończonych kart, oraz `liczby` (`liczby.py`, bez modelu): eskalacje
+(pytania, poza zakresem, porzucone), awarie pracownika, cisza (karty bez sygnału życia, blokady bez powodu)
+i tokeny każdego agenta, a `numer` przeglądu
 (`T-RRRR-Wtt`) idzie do nagłówka wiadomości; po wysłaniu skrypt `briefy.py` zapisze przegląd w `@@KNOWLEDGE_DIR@@/briefy/`.
 
 ## Co przygotować
 1. **Wynik tygodnia:** zamknięte misje (efekty, nie karty), co utknęło i dlaczego.
-2. **Jakość agentów:** akceptacja za 1. razem = `first_pass / done`. Poniżej 60% → przejrzyj
-   komentarze sędziego z tych kart (`kanban_show`) i znajdź **powtarzający się** wzorzec błędu.
+2. **Jakość agentów:** sprawdź zakończone zadania, blokady, awarie i powtarzające się uwagi właściciela; przy
+   powtarzającym się wzorcu błędu przygotuj wpis do księgi lekcji.
 3. **Wnioski → księga lekcji → propozycje** (skill `fleet-improvement`): nowe obserwacje dopisz do
    `@@KNOWLEDGE_DIR@@/fleet/lekcje.md`. `lekcje` z danych (`lekcje.py`, 0 tokenów) mówi resztę: `przeterminowane`
    usuń z księgi, propozycje (maks. 3) tylko z `gotowe`, każda z dowodem (które karty, jaki błąd). Dla `wdrozone`

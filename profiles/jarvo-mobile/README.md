@@ -11,4 +11,4 @@ Aplikacje mobilne dla małych firm od pomysłu do sklepu. Projekt, proces i gran
 | `templates/ci/jarvo-ios.yml` | workflow GitHub Actions `macos-26`: aplikacja w Expo Go albo build Release w symulatorze, zrzuty jasny / ciemny / duża czcionka, logi |
 | `templates/expo-jarvo/` | szablon aplikacji: Expo SDK 57, expo-router, ekrany Więcej / Kontakt / Prywatność / Usuń konto, stany ekranów, pasek braku sieci, granica błędów, paleta WCAG, EAS (`preview` APK, `production`), AGENTS.md |
 | `templates/moduly/` | moduły dokładane przez `aplikacja.py ustaw` według profilu zgodności: `powiadomienia` (przypomnienia lokalne: zgoda w chwili użycia, ekran `/przypomnienia`, kanał Androida) |
-| `quality/rubric.md` | rubryka sędziego |
+| `quality/rubric.md` | rubryka jakości (samokontrola i evals) |

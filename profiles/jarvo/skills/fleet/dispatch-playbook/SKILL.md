@@ -117,10 +117,8 @@ przerabiania treści).
 
 | Zdarzenie | Twoja reakcja |
 |---|---|
-| `review_requested` | nic: recenzję robi tor review. Odpowiedź: `[SILENT]` |
-| `changes_requested` (ocena odesłała do poprawki) | nic: wykonawca poprawia, tor review oceni ponownie. Odpowiedź: `[SILENT]`. Nie oceniasz karty drugi raz w rozmowie (SOUL, zasada 12) |
 | `completed` karty pośredniej | zaktualizuj tabelę w MISSION.md. Odpowiedź: `[SILENT]` |
-| `completed` ostatniej karty misji (zwykle „złożenie”) | zamknij misję i wyślij raport końcowy (`mission-ledger`) |
+| `completed` ostatniej karty misji (zwykle „złożenie”) | odbierz wynik zamkniętego zadania, zamknij misję i wyślij raport końcowy (`mission-ledger`) |
 | `blocked` po odmowie zabezpieczenia terminala (komunikat radzi inną drogę) | to instrukcja, nie decyzja: `kanban_comment` z radą z komunikatu (skrypt do pliku i uruchomienie po ścieżce), potem `kanban_unblock`. Odpowiedź: `[SILENT]`; właściciela o to nie pytasz |
 | `blocked` z `needs_input` | dodaj do kolejki decyzji i wyślij zbiorcze pytanie (`decision-queue`) |
 | `blocked` z `capability` | przenieś: `kanban_create` dla właściwego agenta (ta sama treść + uwaga wykonawcy), potem `kanban_comment` na starej karcie („przeniesione do <nowa>”) i `kanban_complete(task_id=<stara>, summary="Przeniesione do <nowa>: <powód>")`. Nikt nie pasuje → zapytaj użytkownika |
@@ -136,7 +134,7 @@ pracownika: dyspozytor uznaje to za awarię i uruchamia kartę od nowa (16.11 t_
 `jarvo-zgody` takie polecenie blokuje. `kill` wolno tylko na proces, który sam uruchomiłeś (nagrywanie, serwer).
 
 ## Typowe błędy
-- Karta bez DoD → recenzja nie ma wobec czego oceniać. Zawsze mierzalne DoD.
+- Karta bez DoD → wykonawca nie ma wobec czego sprawdzić wyniku przed zamknięciem. Zawsze mierzalne DoD.
 - Dwie równoległe karty wymyślające tę samą rzecz → zdecyduj wcześniej.
 - Karta dla nieistniejącego agenta → dispatcher jej nie wykona. Tylko nazwy z rosteru.
 - `scratch` workspace dla wyników misji → pliki znikną po akceptacji. Używaj `dir` w katalogu misji.

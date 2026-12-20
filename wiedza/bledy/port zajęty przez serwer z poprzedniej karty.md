@@ -16,7 +16,7 @@ wystapienia: 2
 
 **Przyczyna:** proces puszczony w tle przeżywa przebieg karty i trzyma port, pamięć i CPU, dopóki go ktoś nie zatrzyma (sprzątanie floty robi to dopiero kilka minut po końcu przebiegu).
 
-**Jak poprawnie:** serwer podglądu i inne długie procesy uruchamiasz narzędziem `process` (albo zapisujesz PID) i zatrzymujesz przed `kanban_request_review` albo `kanban_complete`. Przy „Address already in use” najpierw sprawdzasz, czy port trzyma Twój proces z tej karty (`process` list, `lsof -i :<port>`), i zatrzymujesz tylko jego; inaczej bierzesz inny wolny port. Nie zabijasz cudzych procesów ani pracownika karty.
+**Jak poprawnie:** serwer podglądu i inne długie procesy uruchamiasz narzędziem `process` (albo zapisujesz PID) i zatrzymujesz przed `kanban_complete`. Przy „Address already in use” najpierw sprawdzasz, czy port trzyma Twój proces z tej karty (`process` list, `lsof -i :<port>`), i zatrzymujesz tylko jego; inaczej bierzesz inny wolny port. Nie zabijasz cudzych procesów ani pracownika karty.
 
 ## Powiązane
 - hub: [[bledy/_hub-bledy|Księga błędów]]

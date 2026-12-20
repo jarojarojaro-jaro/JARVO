@@ -89,7 +89,7 @@ Oddajesz razem:
 - **sprzeczności**: kto twierdzi co, z numerami obu stron,
 - **luki**: czego nie potwierdziłeś (`[niezweryfikowane]` i sekcja „Luki i ograniczenia”),
 - **wynik sprawdzenia**: linia `info:` z `verify` w sekcji „Metoda” raportu i w `metadata.dod_check`,
-- pliki `out/zrodla.json` i `out/strony/` w `metadata.artifacts`, żeby sędzia mógł sprawdzić cytaty.
+- pliki `out/zrodla.json` i `out/strony/` w `metadata.artifacts`, żeby cytaty dało się odtworzyć.
 
 ## Pułapki
 

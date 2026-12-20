@@ -25,7 +25,7 @@ metadata:
 **Strony właściciela na jego hostingu** (każda ma prywatne repo `<konto właściciela>/<domena>`, `main` = strona na żywo) **nie
 wdrażasz sam.** Twoja część: zmiana na gałęzi repo strony (strona z builda: wpisy z `z_buildu` w `.strona.json`
 podmieniasz zawartością `build/`, reszta repo bez zmian), podgląd w `<dane>/jarvo/workspaces/podglad/<domena>/`
-(zawartość repo bez `.git`, `.github`, `.gitignore`, `.strona.json`) i `kanban_request_review`. Wgrywa tylko Jarvo
+(zawartość repo bez `.git`, `.github`, `.gitignore`, `.strona.json`) i `kanban_complete`. Wgrywa tylko Jarvo
 (skill `wgrywanie-stron`) po zgodzie właściciela; na hosting się nie łączysz (ssh, rsync, FTP). Procedura niżej dotyczy
 innych celów (GitHub Pages, Cloudflare Pages, Netlify).
 

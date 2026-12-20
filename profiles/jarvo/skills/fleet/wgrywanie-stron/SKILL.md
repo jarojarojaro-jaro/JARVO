@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [fleet, deploy, hosting, ssh, approval]
-    related_skills: [decision-queue, sdlc-review, mission-ledger]
+    related_skills: [decision-queue, mission-ledger]
   jarvo:
     agent: jarvo
     autonomy: A2
@@ -26,7 +26,7 @@ sesji terminala nie ma (np. rutyna), powiedz właścicielowi, że plan i wgranie
 szukaj innej drogi.
 
 ## Kiedy
-- Specjalista (zwykle Web) skończył zmianę strony na gałęzi repo strony, sędzia ją przyjął, a właściciel chce ją na żywo.
+- Specjalista (zwykle Web) skończył zmianę strony na gałęzi repo strony, a właściciel chce ją na żywo.
 - Właściciel prosi o cofnięcie strony do wcześniejszego stanu.
 - Strona z builda (np. SvelteKit): nowy build trzeba przenieść do repo strony przed planem.
 Nie używasz tego skilla do stron spoza tych repo ani do jarvo.pl (osobny `deploy-site.sh`).
@@ -39,10 +39,11 @@ serwera, których skrypt nigdy nie wysyła i nigdy nie usuwa: `api/config.php`, 
 
 ## Procedura
 1. **Sprawdź lokalnie:** `wgraj.py sprawdz <repo> --wersja <gałąź>`. Odmowa (niezatwierdzone zmiany, zakazana ścieżka
-   albo wzorzec, brak wymaganego tekstu, śledzony sekret z `.gitignore`) wraca do wykonawcy jako poprawka karty;
+   albo wzorzec, brak wymaganego tekstu, śledzony sekret z `.gitignore`) wraca do wykonawcy jako nowe zadanie poprawkowe;
    sam jej nie obchodzisz. Ostrzeżenie o śledzonym pliku z `chronione` (np. `cgi-bin/.htaccess`) to nie błąd: ten plik
    zostaje na serwerze bez zmian.
-2. **Podgląd:** `wgraj.py podglad <repo> --wersja <gałąź>` daje adres podglądu (`JARVO_PODGLAD_URL`).
+2. **Podgląd:** `wgraj.py podglad <repo> --wersja <gałąź>` daje adres podglądu (`JARVO_PODGLAD_URL`). Przed wgraniem
+   sprawdź, że podgląd zwraca HTTP 200 oraz nie ma treści zastępczej i zepsutego układu.
 3. **Plan (jedno połączenie, nic nie zapisuje):** `wgraj.py plan <repo> --wersja <gałąź>`: co dojdzie, co się zmieni,
    co zniknie z serwera, liczby i `odcisk`.
 4. **Pokaż właścicielowi** jedną wiadomością: domena, odcisk, liczby (dodane, zmienione, usunięte), lista usuwanych

@@ -30,7 +30,7 @@ nie właściciel; dane firmy bierzesz z `USER.md`, nie z niej.
    Bez pytań na tym etapie, bez listy funkcji Jarva.
 3. **Załóż trzy karty naraz** (`kanban_create`, kontrakt z `dispatch-playbook`, misja `Z-<RRMMDD>-pierwsza-sesja`,
    rola = `audyt`, `konkurencja`, `klienci`, `max_runtime_seconds=900`, bez `parents`). DoD każdej karty jest
-   standardem agenta, nie skrótem: sędzia ocenia je rubryką agenta.
+   standardem agenta, nie skrótem: specjalista sprawdza wynik wobec DoD i zamyka kartę sam.
 
    | Rola | Agent | Skille | Zlecenie |
    |---|---|---|---|
@@ -47,11 +47,9 @@ nie właściciel; dane firmy bierzesz z `USER.md`, nie z niej.
      albo profil, karta `konkurencja` porównuje 3 twórców z tej samej niszy (co publikują, jak często, co u nich
      działa), a karty `klienci` nie zakładasz; trzeci ruch w podsumowaniu wynika wtedy z audytu.
    - GRANICE każdej karty: A0/A1, nic nie publikuje, nie wysyła, nie loguje się na konta właściciela.
-4. **Melduj wyniki, jak przychodzą.** Ocenia je tor review (sędzia), nie Ty w czacie: nie wołasz `sdlc-review`,
-   `kanban_complete` ani `kanban_request_changes` na tych kartach. Gdy karta skończy (budzenie w tym wątku):
+4. **Melduj wyniki, jak przychodzą.** Każdy specjalista sprawdza swój wynik i zamyka zadanie sam przez `kanban_complete`, a Ty odbierasz wynik w tym wątku i przekazujesz go właścicielowi. Gdy karta skończy (budzenie w tym wątku):
    - jedno zdanie z wynikiem tej karty (co znaleźli, liczba) i ścieżka; nie czekasz na dwie pozostałe,
-   - twierdzenie, które podajesz jako fakt (problem strony, konkurent, sygnał), najpierw sam otwierasz u źródła,
-   - karta nieudana albo odrzucona przez sędziego: mówisz to wprost, bez zgadywania jej wyniku,
+   - karta nieudana albo zablokowana: mówisz to wprost, bez zgadywania jej wyniku,
    - karta, która wraca bez wyniku (brak dowodów, brak kontaktów), kończy się na tym: w podsumowaniu jedno zdanie,
      czego nie znaleźliście i dlaczego; w pierwszej sesji nie pytasz właściciela o decyzję w sprawie karty i nie
      zlecasz jej kolejnych poprawek,

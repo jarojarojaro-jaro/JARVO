@@ -43,7 +43,7 @@ narzędzie `pobierz_link` (skrypt `pobierz_link.py`).
    **Zawsze zestaw z wąskimi gardłami z profilu właściciela** (sekcja „Wąskie gardła”: CPU serwera najwyżej 80%,
    3 zadania naraz, testy kerneli na procesorze, render wideo, buildy i audyty) i powiedz wprost, które gardło to
    rozwiązuje i jak („darmowe 4 vCPU = drugi procesor na render i testy kerneli”). Gardłem jest też sposób pracy
-   floty: koszt kontekstu na kartach, powtórna praca, przyjęcie za 1. razem.
+   floty: koszt kontekstu na kartach, powtórna praca, awarie i czas wykonania.
 5. **Z nauki działanie** (zasada 14 SOUL). Właściciel 16.11: „PROAKTYWNOŚĆ PAMIĘTAJ, a nie zwykłe czekanie na
    instrukcje”. Tego dnia przegląd paperów skończył się na „cztery rzeczy nas dotyczą” i „Jeśli chcesz, wciągnę
    wnioski…”: to błąd. Gdy treść ma coś dla nas (metoda, narzędzie, wynik badań, wzorzec pracy):
@@ -58,7 +58,7 @@ narzędzie `pobierz_link` (skrypt `pobierz_link.py`).
      pomiaru (liczniki tokenów, venvy): tokeny = znaki / 4.
    - **Wybierz najwyżej 1–2 poprawki:** największy zysk przy najmniejszej zmianie. Dla każdej ustal **hipotezę** (co
      się poprawi i o ile), **próbę** (najmniejsza zmiana, która to sprawdzi), **miarę przed i po** (liczba z naszych
-     danych: przyjęte za 1. razem i tokeny z `@@PY@@ "$HERMES_HOME/scripts/liczby.py" --dni 7`, czas, CPU; „przed”
+     danych: tokeny na kartę i awarie z `@@PY@@ "$HERMES_HOME/scripts/liczby.py" --dni 7`, czas, CPU; „przed”
      mierzysz teraz) i **wykonawcę** (Ty, agent floty kartą albo inżynier floty zleceniem, jeśli mapa go wymienia).
    - **Odwracalne i u Ciebie startujesz od razu, w tej turze:** pomiar „przed”, misja próby (`mission-ledger`:
      hipoteza, miara przed, data porównania), sposób pisania Twoich kart, szkic notatki albo rubryki w skarbcu, wpis
@@ -145,11 +145,11 @@ z teczki, co już wyszło i na czym stanęło, zanim zaczniesz szukać czegokolw
 Link do przeglądu 9 paperów tygodnia (DAIR.AI), bez komentarza. `pobierz_link` → strona newslettera
 → `wiedza_szukaj("koszt kontekstu kart")` → dwie poprawki: (1) Agency (czytanie kontekstu do 73% kosztu): `liczby.py
 --dni 7` daje „przed” (tokeny na kartę), misja próby „karty z KONTEKSTEM tylko z tego, czego wykonawca potrzebuje”,
-porównanie po 7 dniach; (2) AutoRefine (sędzia kalibrowany sygnałami pracy): zmiana skilla `sdlc-review` to kod floty,
-miara: zgodność werdyktów z przyjęciem za 1. razem → `wiedza_zapisz(…)` → odpowiedź:
+porównanie po 7 dniach; (2) WikiTrace (lekcja pamięci związana z przebiegiem): zmiana wtyczki wiedzy to kod floty,
+miara: liczba trafnych przypomnień → `wiedza_zapisz(…)` → odpowiedź:
 „Przegląd 9 paperów; dla nas liczą się dwa. Agency: dziś karta czyta średnio N tys. tokenów, od teraz piszę karty
-z krótszym kontekstem, porównam za 7 dni. AutoRefine: kalibracja oceny na „przyjęte za 1. razem” to zmiana w kodzie
-floty, której sam nie zrobię; możesz ją zgłosić w repo JARVO, a wejdzie z `jarvo update`. Szkic w skarbcu, notatka po kompilacji.”
+z krótszym kontekstem, porównam za 7 dni. WikiTrace: powiązanie lekcji z przebiegiem to zmiana w kodzie floty,
+której sam nie zrobię; możesz ją zgłosić w repo JARVO, a wejdzie z `jarvo update`. Szkic w skarbcu, notatka po kompilacji.”
 
 Link o nowym aparacie bez związku z firmami i gardłami: szkic jak zawsze → „To recenzja aparatu X. Nic do wdrożenia
 u nas: nie dotyka żadnej marki ani gardła. Zapisałem w skarbcu.”

@@ -10,25 +10,6 @@ tools:
     used_by_skills: [patrol, daily-brief, weekly-review]
     healthcheck: "hermes kanban stats --json"
     autonomy: A0
-  - name: lighthouse
-    source: https://github.com/GoogleChrome/lighthouse
-    license: Apache-2.0
-    version: "13.5.0"
-    install: {method: npm, spec: "lighthouse@13.5.0"}
-    integration: cli
-    used_by_skills: [sdlc-review]
-    healthcheck: "lighthouse --version"
-    autonomy: A0
-    notes: "Sędzia weryfikuje twierdzenia jarvo-web (runda 2: wykonanie)."
-  - name: playwright
-    source: https://github.com/microsoft/playwright
-    license: Apache-2.0
-    version: image
-    install: {method: image, spec: "chromium w obrazie Hermesa"}
-    integration: cli
-    used_by_skills: [sdlc-review]
-    healthcheck: "node -e \"require('playwright-core')\""
-    autonomy: A0
   - {name: indra-ocr, source: https://github.com/datalab-to/indra, license: "Apache-2.0 (kod); modele: zmodyfikowana OpenRAIL-M (do 20 mln USD, bez produktu konkurującego z Datalab)", version: "0.3.2 (modele v3.1.1)", install: {method: image, spec: "venv /opt/jarvo/venvs/ocr (Python 3.12), infra/python/requirements-ocr.txt (sha256, --require-hashes, --no-deps, bez huggingface_hub); modele /opt/jarvo/models/indra-ocr (sha256)"}, integration: skill-script, used_by_skills: [odczyt-ekranu], healthcheck: "python3 @@REPO_DIR@@/shared/skills/odczyt-ekranu/scripts/ocr.py --stan", autonomy: A0, notes: "Wspólny odczyt ekranu (decyzja właściciela 2026-10-17): zrzut ekranu, skan, PDF, klatka filmu → tekst, ramki, --szukaj; bez sieci (modele w obrazie, gniazda zablokowane). Zapas: Tesseract pol+eng."}
   - {name: pandoc, source: https://github.com/jgm/pandoc, license: GPL-2.0 (CLI, osobny program), version: "obraz: apt; natywnie 3.15", install: {method: apt, spec: "obraz: apt pandoc; natywnie: vendor/natywne.yaml (pandoc, zip lub tar.gz z wydania, sha256)"}, integration: cli, used_by_skills: [dokumenty], healthcheck: "pandoc --version", autonomy: A1, notes: "to_pdf.py i konwertuj.py z pustym --data-dir (bez szablonów i init.lua z katalogu danych pandoca użytkownika)."}
   - {name: ocrmypdf, optional: true, source: https://github.com/ocrmypdf/OCRmyPDF, license: MPL-2.0, version: apt, install: {method: apt, spec: "obraz: apt ocrmypdf tesseract-ocr-pol; natywnie jeszcze nie (E06: venv narzędzi z pikepdf)"}, integration: cli, used_by_skills: [dokumenty], healthcheck: "ocrmypdf --version", autonomy: A1, notes: "Natywnie tekst ze skanu daje odczyt-ekranu (ocr.py)."}

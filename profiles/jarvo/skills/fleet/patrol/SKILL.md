@@ -29,7 +29,7 @@ tylko wtedy, gdy są nowe sygnały; ich lista jest w kontekście tej tury (sekcj
 | `blocked` bez rodzaju / `transient` | `kanban_show`: przejściowe (limit API, timeout) → `kanban_unblock`; inaczej → decyzja albo przeniesienie |
 | `triage` | ustal przyczynę z historii karty. Popraw kontrakt (komentarz z doprecyzowaniem) i `kanban_unblock`, albo eskaluj |
 | `ready_stale` | kilka kart naraz = dispatcher/gateway nie działa → **pilny komunikat** do użytkownika („flota stoi, sprawdź serwer”) |
-| `review_stale` | recenzja nie ruszyła: `kanban_show`; jeśli sędzia padł, `kanban_comment` + informacja w raporcie; przy powtórce eskalacja |
+| `review_stale` | stara karta w statusie `review`: `kanban_show`, ustal stan i zamknij albo odblokuj, a przy niejasności eskaluj |
 | `running_long` | `kanban_show`: widać heartbeaty → zostaw; cisza → komentarz z pytaniem o status; przy powtórce eskalacja |
 | `check_loop` | karta pracuje >5 min, a trzy kolejne notatki postępu mówią o tym samym niepowodzeniu kontroli: **od razu** `kanban_block` (rodzaj `needs_input`), bez czekania na właściciela i bez ponawiania. Powód = dowód z sygnału: nazwa kontroli, trzy godziny notatek, ostatni błąd. Potem jedna wiadomość do właściciela, czego potrzeba |
 | `mission_ready` | zamknij misję i wyślij raport końcowy (`mission-ledger`) |

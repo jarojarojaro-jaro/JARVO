@@ -35,7 +35,7 @@ BIERNA = re.compile(r"\bzosta(?:ł|ła|ło|ły|li|nie|ną|wać|ć)\s+\w+(?:ny|na
 RZECZOWNIK = re.compile(r"^\w{4,}(?:nia|niu|nie|cia|ciu|cie|ości|ość)$", re.I)
 LISTA = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
 POMIJAJ = ("```", "|", "#", ">")
-POMIJANE_ZRODLA = {"kanban", "cli", "tui"}          # pracownik i sędzia na tablicy, terminal: nie do właściciela
+POMIJANE_ZRODLA = {"kanban", "cli", "tui"}          # pracownik na tablicy, terminal: nie do właściciela
 
 
 def slownik(md: Path = SLOWNIK_MD) -> list[tuple[re.Pattern, str, str]]:

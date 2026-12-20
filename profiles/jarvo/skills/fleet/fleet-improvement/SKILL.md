@@ -1,13 +1,13 @@
 ---
 name: fleet-improvement
-description: "Ulepszanie floty: lekcje z recenzji i księga błędów."
+description: "Ulepszanie floty: lekcje z pracy i księga błędów."
 version: 1.5.0
 author: Jarvo
 license: MIT
 metadata:
   hermes:
     tags: [fleet, improvement, retro, skills]
-    related_skills: [writing-for-agents, weekly-review, sdlc-review]
+    related_skills: [writing-for-agents, weekly-review]
   jarvo:
     agent: jarvo
     autonomy: A2
@@ -20,9 +20,8 @@ Flota uczy się na własnych błędach, ale **repo jest źródłem prawdy**. Ule
 „na żywo” w profilach, tylko proponowane, zatwierdzane i wdrażane z repo.
 
 ## Źródła sygnałów
-- komentarze sędziego z poprzednich rund (`changes_requested`): powtarzające się wzorce,
-- akceptacja za 1. razem < 60% (przegląd tygodnia),
-- eskalacje po 3 rundach, blokady `capability` (luka w zakresie floty),
+- uwagi i korekty właściciela po odbiorze wyników oraz powtarzające się braki z `kontrakt.py`,
+- blokady `capability` (luka w zakresie floty), awarie i porzucone zadania z przeglądu tygodnia,
 - skille, które agenci sami utworzyli albo poprawili: czekają w poczekalni (`poczekalnia.py lista`, niżej), a te, które
   ominęły poczekalnię, pokazuje `harvest-skills.sh` (różnice względem repo),
 - wynik evals ze stagingu (`evals` w przeglądzie tygodnia): spadek po wdrożeniu to sygnał, nie wyrok.
@@ -31,7 +30,7 @@ Nauka z zewnątrz (link, paper) to nie lekcja z błędu: próba z miarą rusza o
 bez czekania na 3 potwierdzenia; do księgi trafia dopiero jej wynik, z liczbami przed i po.
 
 ## Księga błędów (`bledy/`): błąd narzędzia albo pracy
-Księga lekcji (niżej) to reguły z recenzji sędziego. Błędy narzędzi i pracy (odmowa, blokada strony, limit, zła droga)
+Księga lekcji (niżej) to reguły jakości z pracy floty. Błędy narzędzi i pracy (odmowa, blokada strony, limit, zła droga)
 mają w skarbcu osobną księgę: `@@KNOWLEDGE_DIR@@/bledy/`, jedna notatka na rodzaj błędu (sygnatury, objaw, przyczyna,
 jak poprawnie, licznik wystąpień). Wtyczka skarbca sama dopisuje pod wynikiem narzędzia z sygnaturą notatki
 „[księga błędów] To już było: … → jak poprawnie: …”.
@@ -70,7 +69,7 @@ pola rozdzielone „ · ”: tak czyta je `lekcje.py` (0 tokenów).
 ## Format propozycji
 ```
 Propozycja dla <agent>: <co zmienić: SOUL / skill X / DoD w szablonie karty / nowy skill>
-Dowód: <karty i cytaty z uwag sędziego; liczba potwierdzeń z księgi lekcji>
+Dowód: <karty, uwagi właściciela albo braki z raportu; liczba potwierdzeń z księgi lekcji>
 Zmiana: <konkretny tekst albo reguła do dodania>
 Ryzyko: <co może się pogorszyć>
 ```

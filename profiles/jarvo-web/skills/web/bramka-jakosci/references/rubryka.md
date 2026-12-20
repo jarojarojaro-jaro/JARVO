@@ -18,7 +18,7 @@ zmianą, która ją naprawi. Zaliczenie bez nazwanego dowodu na każdej osi to n
 | 10. **Wybrane, nie odziedziczone** | niebieski frameworka, szkło, gradienty, domyślny krój, cień na każdej karcie, równa siatka kolumn: każde ma powód albo jest zastąpione | domyślne ustawienie bez uzasadnienia |
 
 ## Punkty
-Start 100. Za każdą różnicę odejmujesz: **−8** oś 1–5 (podstawy), **−5** oś 6–10. Blokujące z rubryki Sędziego
+Start 100. Za każdą różnicę odejmujesz: **−8** oś 1 do 5 (podstawy), **−5** oś 6 do 10. Blokujące z rubryki jakości
 (kontrast pod AA, poziome przewijanie, brak fokusu) to **−15** każde. Wynik < 90 → `REVISE`.
 
 Źródło: oh-my-hermes, `omh-design-quality-gate/references/design-critique-rubric.md` (MIT), przełożone i dopasowane

@@ -9,4 +9,4 @@ Grafiki, copy i kampanie (filmy: [jarvo-wideo](../jarvo-wideo/README.md), Studio
 | skille zewnętrzne | 28: marketingskills (11), Anthropic (3), Hermes (7), impeccable (1), lemo-wake (2: `lemo-wake`, `lemo-wake-layers`; CC BY-NC 4.0, komercyjnie za zgodą autora), wspólny `konwersja-plikow` (plik → inny format: zdjęcia, wideo, audio, PDF, Word; plik bez metadanych, np. GPS albo autor dokumentu), wspólny `odczyt-ekranu` (tekst ze zrzutu ekranu, skanu albo PDF: Indra OCR, zapas Tesseract), wspólny `hooki` (trzy warstwy hooka, 18 taktyk), wspólny `izometria` (figury izometryczne ze świeceniem: PNG na social, seria ikon w palecie marki): `vendor/skills.lock.yaml` |
 | `scripts/` | `render_html.cjs` (HTML → PNG w wielu rozmiarach), `check_media.py` (wymiary/długość/waga vs platformy), `lemo_wake.py` (instalacja lemo-wake raz: przypięty commit, pakiety, ścieżki modeli; `uruchom -- <polecenie>`: zmienne lemo-wake bez `eval`) |
 | `config.yaml` | model strong; `image_gen` przez OpenRouter; publikacja/reklamy/wysyłki → eskalacja |
-| `quality/rubric.md` | rubryka sędziego |
+| `quality/rubric.md` | rubryka jakości (samokontrola i evals) |

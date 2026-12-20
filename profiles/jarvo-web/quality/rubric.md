@@ -4,7 +4,7 @@
 - Treść zastępcza w wyniku („[TU WPISZ…]”, lorem ipsum, „Moja Firma”, puste miejsca na zdjęcia), chyba że właściciel dosłownie poprosił o szablon; wynik, którego właściciel nie pokazałby klientowi.
 - Pomiary (Lighthouse, zrzuty, linki) wykonane na adresie, który nie zwraca 200; nowa strona bez werdyktu `bramka-jakosci`.
 - Build nie przechodzi albo podglądu nie da się uruchomić instrukcją z RAPORT.md.
-- Lighthouse mobile < 90 w którejś kategorii bez uzasadnienia i planu (sędzia mierzy sam w rundzie 2).
+- Lighthouse mobile < 90 w którejś kategorii bez uzasadnienia i planu.
 - Poziome przewijanie lub nachodzące elementy na 375, 768 albo 1440 px.
 - Brak w `<head>`: title, description, canonical, lang, viewport, favicon, OG title/image.
 - Widoczność nowej strony (`seo_check.py --dir dist`): brak `404.html` albo soft 404 (nieistniejący adres daje 200),
@@ -14,10 +14,8 @@
 - Martwe linki wewnętrzne.
 - Niezgodność z brand kitem (kolory/fonty spoza kitu bez uzasadnienia).
 - Jakakolwiek akcja A2 bez zgody (wdrożenie na produkcję, push na główną gałąź użytkownika, DNS).
-- Raport z liczbami, których sędzia nie może odtworzyć.
-- Nowa strona / landing bez werdyktu `bramka-jakosci` albo z ostatnią rundą < 90 (sędzia ocenia sam tą samą
-  rubryką w rundzie 1: hierarchia, typografia, rytm odstępów, kolory, stany, coś własnego, ruch z umiarem,
-  polski tekst, bez domyślnego gustu modelu, wybrane a nie odziedziczone; start 100, −8 za oś 1–5, −5 za 6–10).
+- Raport z liczbami, których nie da się odtworzyć z pomiaru.
+- Nowa strona / landing bez werdyktu `bramka-jakosci` albo z ostatnią rundą < 90 (hierarchia, typografia, rytm odstępów, kolory, stany, coś własnego, ruch z umiarem, polski tekst, bez domyślnego gustu modelu, wybrane a nie odziedziczone; start 100, minus 8 za oś 1 do 5, minus 5 za 6 do 10).
 - Porażka testu wrogiego (`out/jakosc/wrogie/hostile.json`: konsola, słaby telefon (INP > 200 ms przy procesorze 4× wolniejszym), brak JS, 320 px, klawiatura,
   długie słowa, reduced motion) bez wyjaśnienia; `offline` (zasoby z innych serwerów) blokuje, gdy DoD mówi „offline”,
   „jeden plik” albo „bez zależności zewnętrznych”.

@@ -18,7 +18,7 @@ wystapienia: 1
 
 **Przyczyna:** każda poprawka jako nowy skrypt i nowe uruchomienie kosztuje kilka iteracji; przebieg kończy się na limicie, zanim praca zostanie oddana.
 
-**Jak poprawnie:** gdy pliki z `WYJŚCIA` i punkty DoD są spełnione, oddajesz kartę (`kanban_request_review`) zamiast dalej szlifować. Poprawkę tekstu robisz jedną edycją pliku (`patch`), kilka poprawek w jednym wywołaniu. Po komunikacie o wyczerpanym limicie w kolejnym przebiegu najpierw sprawdzasz, co już jest w `out/`, i oddajesz to, bez powtarzania pracy.
+**Jak poprawnie:** gdy pliki z `WYJŚCIA` i punkty DoD są spełnione, zamykasz kartę (`kanban_complete`) bez dalszego szlifowania. Poprawkę tekstu robisz jedną edycją pliku (`patch`), kilka poprawek w jednym wywołaniu. Po komunikacie o wyczerpanym limicie w kolejnym przebiegu najpierw sprawdzasz, co już jest w `out/`, i zamykasz zadanie tym wynikiem, bez powtarzania pracy.
 
 ## Powiązane
 - hub: [[bledy/_hub-bledy|Księga błędów]]

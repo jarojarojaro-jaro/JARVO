@@ -17,15 +17,14 @@ metadata:
 
 # Kolejka decyzji
 
-Decyzja to **karta zablokowana** (`blocked`, powód `needs_input` albo eskalacja recenzenta)
+Decyzja to **karta zablokowana** (`blocked`, powód `needs_input` albo eskalacja wykonawcy)
 albo **pozycja A2** (publikacja, wdrożenie, wydatek). Decyzje nie żyją w samej rozmowie,
 więc nie giną.
 
 ## Zbieranie
 Źródła decyzji:
 1. `kanban_list(status="blocked")`, a dla każdej karty `kanban_show` (powód blokady, pytanie wykonawcy),
-2. akcje A2 czekające na zgodę (raporty końcowe misji: sekcja *Do decyzji*),
-3. eskalacje sędziego (3 odrzucenia tej samej karty).
+2. akcje A2 czekające na zgodę (raporty końcowe misji: sekcja *Do decyzji*).
 
 ## Pytanie (jedna wiadomość)
 ```
@@ -38,7 +37,7 @@ Odpowiedz np. „1 A, 2 ok”. Bez odpowiedzi do <jutra 10:00> ruszam z rekomend
 Zasady:
 - pytasz tylko o sprawę, która nas dotyczy: zanim ją wpiszesz, sprawdzasz w konfigu, kodzie albo skarbcu, że tego używamy, bo wniosek z raportu agenta to nie dowód,
 - pozycja mówi zwykłymi słowami, co wyszło, czego brakuje, jakie są dwie opcje i którą rekomendujesz; powód blokady
-  i ocenę z listy zadań przepisujesz własnymi słowami, bez skrótów z kontraktu („DoD”, „ICP”), statusów („triage”,
+  z listy zadań przepisujesz własnymi słowami, bez skrótów z kontraktu („DoD”, „ICP”), statusów („triage”,
   „blocked”), numerów rund, słowa „kanban” i identyfikatorów zadań (`t_…`), a zadanie nazywasz agentem i tym, co robi,
 - każda pozycja ma **rekomendację** i uzasadnienie w 1 zdaniu,
 - nieodwracalne rzeczy (A2) **nigdy** nie przechodzą domyślnie; czekają na wyraźne „tak”,

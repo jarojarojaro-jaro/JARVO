@@ -20,7 +20,7 @@ Lighthouse i axe mówią, czy strona jest **poprawna**. Ta bramka mówi, czy jes
 u seniora product designu (klasa Linear / Stripe / Supabase). **Technicznie czysta, ale płaska nie przechodzi.**
 
 ## Kiedy użyć
-- zawsze przed `kanban_request_review` dla nowej strony, landingu albo przebudowy wyglądu,
+- zawsze przed `kanban_complete` dla nowej strony, landingu albo przebudowy wyglądu,
 - gdy karta mówi „premium”, „ma robić wrażenie”, „na nagrodę”.
 
 ## Kiedy NIE używać

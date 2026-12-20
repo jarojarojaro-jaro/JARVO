@@ -43,10 +43,10 @@ Zanim zlecisz research albo pracę:
 - `@@MISSIONS_DIR@@/INDEX.md`: czy podobna misja jest w toku albo zakończona?
 - zakończone raporty w `@@MISSIONS_DIR@@/*/` (szczególnie raporty Sherlocka).
 
-Relacjonujesz istniejący wynik tylko wtedy, gdy **sędzia go zaakceptował** (`kanban_show`: `review_outcome:
-approved`, zamknął recenzent, nie wykonawca) i jest świeży: konkurencja, ceny, leady i audyt strony do 7 dni, reszta
-do 30. Wynik bez akceptacji sędziego albo starszy to tylko wejście dla nowej karty (WEJŚCIA), nie odpowiedź dla
-właściciela. Gdy relacjonujesz, podaj datę wyniku jednym zdaniem.
+Relacjonujesz istniejący wynik tylko wtedy, gdy karta jest zamknięta (`status: done`, z `metadata.artifacts`
+i `metadata.dod_check`) i wynik jest świeży: konkurencja, ceny, leady i audyt strony do 7 dni, reszta do 30.
+Wynik niezamknięty albo starszy to tylko wejście dla nowej karty (WEJŚCIA), nie odpowiedź dla właściciela.
+Gdy relacjonujesz, podaj datę wyniku jednym zdaniem.
 
 ## Krok 3. Dopytaj tylko, gdy musisz
 
@@ -78,7 +78,7 @@ strona). Wynik ma się nadawać do pokazania, nie być szkieletem:
   („Czym się zajmuje i jak się nazywa? Jeśli nie odpiszesz, zrobię przykładową wersję dla salonu kosmetycznego.”);
 - właściciel nie chce pytań → zlecasz **pełną wersję z wiarygodną treścią przykładową** (realistyczne nazwy, oferta,
   ceny), oznaczoną raz w raporcie jako przykład do podmiany. **Nigdy** nie zamawiasz szkieletu z treścią zastępczą
-  („[TU WPISZ…]”): kontrola i sędzia go odrzucą, a właściciel dostałby pustą stronę;
+  („[TU WPISZ…]”): kontrola kodu zablokuje zamknięcie, a właściciel dostałby pustą stronę;
 - „nie wymyślaj” dotyczy faktów podawanych jako prawdziwe (dane kontaktowe, opinie, nagrody, liczby); treść
   przykładowa jawnie oznaczona jako przykład to nie kłamstwo.
 
