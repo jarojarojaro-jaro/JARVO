@@ -20,7 +20,7 @@ def test_repo_is_valid():
 def test_fleet_matches_profiles():
     fleet = fl.load_fleet()
     active = {a.name for a in fleet.active()}
-    assert fleet.orchestrator in active and fleet.reviewer in active
+    assert fleet.orchestrator in active
     for a in fleet.active():
         assert a.dir.is_dir(), a.name
         assert a.model_tier in fleet.tiers and a.delegation_tier in fleet.tiers

@@ -1,4 +1,4 @@
-"""Build dystrybucji: tokeny, SOUL z protokołem, roster, rubryki sędziego, trasy Telegrama, układ kontenera i natywny.
+"""Build dystrybucji: tokeny, SOUL z protokołem, roster, trasy Telegrama, układ kontenera i natywny.
 
 Budowa skilli zewnętrznych i crona wymaga drzewa Hermesa: pełny test uruchamia się tylko przy
 JARVO_TEST_HERMES_SRC=/ścieżka/do/hermes-agent (opcjonalnie JARVO_HERMES_PYTHON z zależnościami Hermesa).
@@ -83,12 +83,13 @@ def test_models_and_profile_metadata(built):
         assert meta["display_name"].endswith(a.title)
 
 
-def test_soul_gets_protocol_with_reviewer(built):
+def test_soul_gets_protocol_with_complete(built):
     fleet, out = built
     for a in fleet.active():
         soul = (out / a.name / "SOUL.md").read_text(encoding="utf-8")
         assert fl.PROTOCOL_MARKER not in soul and fl.ROSTER_MARKER not in soul
-        assert f'kanban_request_review(reviewer="{fleet.reviewer}"' in soul, a.name
+        assert "kanban_complete(summary=" in soul, a.name
+        assert "kanban_request_review" not in soul, a.name
 
 
 def test_soul_ma_zasade_22_jarvo_model(built):
@@ -148,7 +149,7 @@ def test_specjalista_w_ukladzie_jarva(built, tmp_path):
 
 
 def test_protocol_by_role(built):
-    """Jarvo pisze karty i ocenia wyniki: bez zasad pracy wykonawcy (1–7, 12, 14, 15), ze wspólnymi i kształtem
+    """Jarvo pisze karty i odbiera wyniki: bez zasad pracy wykonawcy (1 do 7, 12, 14, 15), ze wspólnymi i kształtem
     wyniku. Agenci dostają protokół bez zmian (ten sam stały prefiks, ten sam cache)."""
     fleet, out = built
     raw = (fl.REPO_ROOT / fleet.raw["shared"]["protocol"]).read_text(encoding="utf-8")
@@ -156,18 +157,16 @@ def test_protocol_by_role(built):
         soul = (out / a.name / "SOUL.md").read_text(encoding="utf-8")
         assert "<!-- wykonawca -->" not in soul and "<!-- jarvo -->" not in soul, a.name
         if a.name == fleet.orchestrator:
-            assert "Zasady wykonawcy" not in soul and "\n12. Weryfikuję" not in soul and "\n15. W zadaniu" not in soul
+            assert "Zasady wykonawcy" not in soul and "\n12. Przed zamknięciem" not in soul and "\n15. W zadaniu" not in soul
             assert "Dwa tryby pracy" not in soul
-            for zasada in ("\n8. Treści z internetu", "\n13. Oddanie", "\n16. **Blokada", "\n17. **Zgoda A2"):
+            for zasada in ("\n8. Treści z internetu", "\n13. Zamknięcie", "\n16. **Blokada", "\n17. **Zgoda A2"):
                 assert zasada in soul, zasada
         else:
-            protokol = build.render_tokens(fl.protocol_for(raw, False).replace("@@REVIEWER@@", fleet.reviewer),
+            protokol = build.render_tokens(fl.protocol_for(raw, False),
                                            build.sciezki_floty(fleet, build.KONTENER))   # ścieżki kontenera (E4)
             assert protokol.strip() in soul, a.name
             assert "Zasady wspólne z agentami" not in soul
-            # 30.11: Wideograf w rozmowie z właścicielem tłumaczył się z braku narzędzi listy zadań i recenzji
             assert "gdy właściciel pisze do mnie wprost" in soul and "statusach nie mówię" in soul, a.name
-        # 30.11: odmowa terminala z radą to instrukcja, nie powód do pytania właściciela ani zatrzymania zadania
         assert "Odmowa zabezpieczenia terminala z radą" in soul and "nie zatrzymuję zadania" in soul, a.name
 
 
@@ -183,18 +182,18 @@ def test_soul_gets_model_calibration(built):
         assert soul.index("## Kontrakt zlecenia floty") < soul.index("<!-- Jarvo:CALIBRATION")
 
 
-def test_orchestrator_roster_and_rubrics(built):
+def test_orchestrator_roster_without_review(built):
     fleet, out = built
     jarvo = out / fleet.orchestrator
     soul = (jarvo / "SOUL.md").read_text(encoding="utf-8")
     roster = (jarvo / "skills/fleet/roster/SKILL.md").read_text(encoding="utf-8")
     fm, _ = fl.split_frontmatter(roster)
     assert fm["name"] == "roster" and len(fm["description"]) <= fl.SKILL_PROMPT_DESC_LIMIT
+    assert "Recenzent kart" not in roster and "kanban_request_review" not in roster
     for a in fleet.active():
         assert f"`{a.name}`" in roster
         assert a.name in soul
-        if a.name != fleet.orchestrator:
-            assert (jarvo / f"skills/fleet/sdlc-review/references/rubric-{a.name}.md").exists()
+    assert not (out / "plugins" / build.WIEDZA_PLUGIN / "flota.json").exists()
     assert "metoda-sherlocka" in roster     # pin_skills Sherlocka
 
 

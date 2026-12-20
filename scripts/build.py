@@ -31,7 +31,7 @@ Kroki dla każdego aktywnego agenta z fleet.yaml:
      zatrzymuje build; wspólne skille Jarva (shared/skills) dostają tokeny jak skille własne; klony źródeł w --cache
      są rzadkie (jeden commit, tylko katalogi skilli z locka i licencje), klony spoza locka build usuwa, a źródła
      z --bez-zrodla (lekka instalacja) pomija,
-  6. dla Jarva: skill `roster` i rubryki sędziego generowane z fleet.yaml i quality/rubric.md,
+  6. dla Jarva: skill `roster` generowany z fleet.yaml,
   7. cron/jobs.yaml → cron/jobs.json (przez API crona Hermesa, stałe ID zadań).
 
 Nakładka prywatna (JARVO_NAKLADKA, docs/FLEET.md „Agenci biznesowi”): jej agenci (fleet.yaml, profiles/, evals/,
@@ -69,7 +69,7 @@ COPY_IGNORE = shutil.ignore_patterns(
 
 CATEGORY_DESCRIPTIONS = {
     # kategorie własne
-    "fleet": "Dowodzenie flotą Jarvo: przyjmowanie zleceń, misje, karty, ocena, decyzje, patrol, raporty.",
+    "fleet": "Dowodzenie flotą Jarvo: przyjmowanie zleceń, misje, karty, decyzje, patrol, raporty.",
     "sherlock": "Metoda śledcza: wieloźródłowy research, weryfikacja faktów, raporty z cytatami.",
     "web": "Workflowy Web Senior Deva: brand z URL, audyty, nowe strony, landingi, favicony, obrazy, wdrożenia.",
     "studio": "Workflowy Studio: pakiety kampanii, grafiki social, filmy z kodu, generacja AI, formaty, copy PL, publikacja.",
@@ -583,7 +583,6 @@ def base_tokens(fleet: fl.Fleet, agent: fl.Agent, runtime_build_dir: str, env: d
         **sciezki_floty(fleet, u),
         "AGENT": agent.name,
         **fl.tokeny_wlasciciela(fleet),       # @@WLASCICIEL@@…: tożsamość właściciela z nakładki (repo jest publiczne)
-        "REVIEWER": fleet.reviewer,
         "ORCHESTRATOR": fleet.orchestrator,
         # cel dostarczania rutyn Jarva: jego dom (temat General grupy Jarvo HQ, bez grupy DM właściciela)
         "HOME_DELIVER": home_deliver,
@@ -904,8 +903,6 @@ def render_roster_skill(fleet: fl.Fleet, bez_zrodel=()) -> str:
         lines.append(f"| `{a.name}` | {a.emoji} {a.title} | {a.description} | {a.model_tier} | {a.autonomy_max} |")
     lines += [
         "",
-        f"Recenzent kart: `{fleet.reviewer}` (snajperzy wołają `kanban_request_review(reviewer=\"{fleet.reviewer}\")`).",
-        "",
         "## Skille, które warto przypinać do kart (`kanban_create(skills=[...])`)",
         "",
         "Nazwy muszą istnieć w profilu wykonawcy. Poniższe listy są generowane z repo.",
@@ -952,17 +949,14 @@ def glos_floty() -> dict | None:
     return fl.load_yaml(fl.REPO_ROOT / "profiles" / "_host" / "config.yaml").get("tts")
 
 
-def build_wiedza_plugin(out: Path, recenzent: str | None = None) -> Path:
+def build_wiedza_plugin(out: Path) -> Path:
     """Wtyczka skarbca (wiedza/plugin + wiedza.py obok): install-fleet.sh kopiuje ją do <dane>/plugins/ i dowiązuje
-    w każdym profilu (dostawcy pamięci są szukani w <HERMES_HOME profilu>/plugins/). `recenzent` (fleet.yaml) trafia
-    do flota.json obok: strażnik dopisuje go do oddania karty, gdy agent go pominie."""
+    w każdym profilu (dostawcy pamięci są szukani w <HERMES_HOME profilu>/plugins/)."""
     if out.exists():
         remove_tree(out)
     shutil.copytree(fl.REPO_ROOT / "wiedza" / "plugin", out, ignore=COPY_IGNORE)
     shutil.copy2(fl.REPO_ROOT / "wiedza" / "wiedza.py", out / "wiedza.py")
     shutil.copy2(fl.REPO_ROOT / "wiedza" / "kompilacja.py", out / "kompilacja.py")
-    if recenzent:
-        fl.write_json(out / "flota.json", {"recenzent": recenzent})
     # zakładka „Wiedza” w dashboardzie: manifest + trasy + logika już skopiowane z wiedza/plugin/dashboard; tu pakiet JS i style
     import hqbuild
     dash = out / "dashboard"
@@ -1220,14 +1214,6 @@ def render_handoff_table(fleet: fl.Fleet, agent: fl.Agent) -> str:
         rows.append(f"| {a.oddaj_gdy or a.description} | `{a.name}` ({a.emoji} {a.title}) |")
     rows.append(f"| kilka etapów, kilku agentów, decyzje po drodze | `{fleet.orchestrator}` (misja) |")
     return "\n".join(rows)
-
-
-def copy_rubrics(fleet: fl.Fleet, review_skill_refs: Path) -> None:
-    review_skill_refs.mkdir(parents=True, exist_ok=True)
-    for a in fleet.active():
-        rubric = a.dir / "quality" / "rubric.md"
-        if rubric.exists():
-            shutil.copy2(rubric, review_skill_refs / f"rubric-{a.name}.md")
 
 
 def remove_tree(path: Path) -> None:
@@ -1538,12 +1524,11 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
             tekst = tekst.replace(fl.ODDAJ_MARKER, render_handoff_table(fleet, agent))
         zapisz(md, render_tokens(tekst, tokens))
 
-    # Jarvo: roster + rubryki
+    # Jarvo: roster
     if agent.name == fleet.orchestrator:
         roster = dest / "skills" / "fleet" / "roster" / "SKILL.md"
         roster.parent.mkdir(parents=True, exist_ok=True)
         zapisz(roster, render_roster_skill(fleet, getattr(resolver, "pomin", ())))
-        copy_rubrics(fleet, dest / "skills" / "fleet" / "sdlc-review" / "references")
 
     # skille zewnętrzne (wspólne skille Jarva z tokenami jak własne)
     vendor_skills(agent.name, dest / "skills", lock, resolver, report, straznik, tokens)
@@ -1682,7 +1667,7 @@ def main(argv: list[str] | None = None) -> int:
     fl.write_json(out / "wiedza" / "fleet.json", dane_wiedzy)
     n_repo = repo_do_skarbca(fleet, out / "wiedza" / "repo", dane_wiedzy)
     n_toz = tozsamosc_do_skarbca(fleet, out / "wiedza" / "tozsamosc", lambda a: base_tokens(fleet, a, uklad.build, env, uklad))
-    build_wiedza_plugin(out / "plugins" / WIEDZA_PLUGIN, fleet.reviewer)
+    build_wiedza_plugin(out / "plugins" / WIEDZA_PLUGIN)
     print(f"✓ skarbiec wiedzy: wiedza/fleet.json, wiedza/repo ({n_repo} plików), wiedza/tozsamosc ({n_toz} plików), "
           f"plugins/{WIEDZA_PLUGIN}")
     # Komputer Jarva (docs/KOMPUTER.md §7): wtyczka z narzędziem `komputer`; install-fleet.sh dowiązuje ją tam, gdzie włączona

@@ -326,10 +326,6 @@ class Fleet:
         return self.raw["orchestrator"]
 
     @property
-    def reviewer(self) -> str:
-        return self.raw.get("reviewer", self.raw["orchestrator"])
-
-    @property
     def tiers(self) -> dict[str, str]:
         return self.raw["models"]["tiers"]
 
@@ -759,8 +755,8 @@ _ROLA_RE = re.compile(r"<!-- (wykonawca|jarvo) -->\n(.*?)<!-- /\1 -->\n", re.S)
 
 
 def protocol_for(text: str, orchestrator: bool) -> str:
-    """Protokół floty dla roli: bloki `<!-- wykonawca -->…<!-- /wykonawca -->` (jak pracować nad kartą i ją oddać)
-    dostają tylko agenci, `<!-- jarvo -->…` tylko Jarvo. Jarvo pisze karty i ocenia wyniki, więc dostaje kształt
+    """Protokół floty dla roli: bloki `<!-- wykonawca -->…<!-- /wykonawca -->` (jak pracować nad kartą i ją zamknąć)
+    dostają tylko agenci, `<!-- jarvo -->…` tylko Jarvo. Jarvo pisze karty i odbiera wyniki, więc dostaje kształt
     karty i wyniku oraz zasady wspólne; tekst agentów jest taki sam jak bez znaczników."""
     rola = "jarvo" if orchestrator else "wykonawca"
     return _ROLA_RE.sub(lambda m: m.group(2) if m.group(1) == rola else "", text)

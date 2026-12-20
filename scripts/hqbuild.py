@@ -447,7 +447,7 @@ def fleet_json(fleet: fl.Fleet | None = None) -> dict:
     m = fleet.raw["models"]
     zestawy = {m["provider"]: dict(m["tiers"]), **{k: dict(v) for k, v in (m.get("presets") or {}).items()}}
     zapasowe = {k: dict(v) for k, v in (m.get("fallback") or {}).items() if isinstance(v, dict)}
-    return {"orchestrator": fleet.orchestrator, "reviewer": fleet.reviewer, "agents": agents,
+    return {"orchestrator": fleet.orchestrator, "agents": agents,
             "modele": {"domyslny": m["provider"], "zestawy": zestawy, "zapasowe": zapasowe}}
 
 

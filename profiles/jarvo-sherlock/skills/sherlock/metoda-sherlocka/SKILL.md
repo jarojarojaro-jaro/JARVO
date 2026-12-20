@@ -87,7 +87,7 @@ Skill `raport-sledztwa`. Zasady syntezy:
 ## Faza 6. Oddanie
 Blok źródeł i sprawdzenie: `sources.py render --replace-in out/RAPORT.md`, potem
 `sources.py verify out/RAPORT.md --min-coverage 0.5` (z `--dowody`, gdy karta prosi o weryfikację) aż do „cytowania OK”.
-Samokontrola DoD → `kanban_request_review(reviewer="@@REVIEWER@@", …)` zgodnie z protokołem floty.
+Samokontrola DoD i zamknięcie zadania przez `kanban_complete(summary=…, metadata=…)` zgodnie z protokołem floty.
 `metadata.artifacts`: `out/RAPORT.md`, `out/zrodla.json`, `out/strony/`; `metadata.dod_check`: każdy punkt DoD z dowodem,
 w tym linia `info:` z `verify`.
 

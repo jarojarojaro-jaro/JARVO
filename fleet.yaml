@@ -3,7 +3,6 @@
 # scripts/build.py czyta ten plik i generuje:
 #   - profile.yaml każdego agenta (opis → routing kanbana),
 #   - skill `roster` Jarva (kto istnieje, co umie, jakie skille przypinać do kart),
-#   - rubryki sędziego (skill `sdlc-review` Jarva) z profiles/<agent>/quality/rubric.md,
 #   - model w config.yaml (z poziomu `model_tier`),
 #   - config hosta (trasy Telegrama `gateway.profile_routes`).
 #
@@ -13,7 +12,6 @@
 version: 2
 
 orchestrator: jarvo
-reviewer: jarvo            # recenzent kart: snajperzy wołają kanban_request_review(reviewer=<to>)
 
 # Dostawca modeli i modele na poziomach. Domyślnie openai-codex (logowanie ChatGPT); inny dostawca bez edycji repo:
 # w compose/jarvo.env ustaw JARVO_MODEL_PROVIDER=<nazwa zestawu z `presets`> (klucz dostawcy dodaj
@@ -88,7 +86,7 @@ agents:
     emoji: "🛰️"
     description: >-
       Szef floty. Przyjmuje zlecenia, zakłada misje, rozbija je na karty kanbana dla
-      specjalistów, ocenia wyniki według Definition of Done i raportuje. Wgrywa strony właściciela
+      specjalistów, odbiera wyniki zamkniętych zadań i raportuje właścicielowi. Wgrywa strony właściciela
       na hosting tylko za jego zgodą. Pracę na ekranie (Komputer Jarva), na telefonie właściciela,
       konta i terminal robi sam; pracy dziedzinowej specjalistów nie wykonuje.
     model_tier: frontier
@@ -102,10 +100,10 @@ agents:
     handle: jarvo            # @uchwyt w rozmowie aplikacji: ASCII, unikalny (aliasy: nazwa profilu, hq_short bez polskich znaków)
     en:
       title: "Jarvo: fleet lead"
-      rola: "runs the conversation and checks results"
+      rola: "runs the conversation and delivers results"
       hq_label: "Command bridge"
       description: >-
-        The fleet lead. Takes requests, opens missions, splits them into kanban cards for the specialists, reviews results against the Definition of Done and reports. Does screen work (Jarvo's Computer), the owner's phone, accounts and the terminal himself; does no domain work of the specialists.
+        The fleet lead. Takes requests, opens missions, splits them into kanban cards for the specialists, receives completed results and reports to the owner. Does screen work (Jarvo's Computer), the owner's phone, accounts and the terminal himself; does no domain work of the specialists.
     komputer: true      # computer_use i narzędzie `komputer` na Komputerze Jarva, wtyczka jarvo-komputer (docs/KOMPUTER.md)
     pulpit: true        # narzędzie `pulpit`: programy z oknami na ekranie serwera :0 (GIMP, LibreOffice, edytor HQ), wtyczka jarvo-pulpit (docs/PULPIT.md)
     status: active

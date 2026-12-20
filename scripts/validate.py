@@ -96,9 +96,8 @@ def check_fleet(fleet: fl.Fleet, r: Report) -> None:
     if len(names) != len(set(names)):
         r.err("fleet.yaml: zduplikowane nazwy agentów")
     active = {a.name for a in fleet.active()}
-    for key in ("orchestrator", "reviewer"):
-        if fleet.raw.get(key, fleet.orchestrator) not in active:
-            r.err(f"fleet.yaml: {key} nie jest aktywnym agentem")
+    if fleet.orchestrator not in active:
+        r.err("fleet.yaml: orchestrator nie jest aktywnym agentem")
     for a in fleet.agents:
         if a.kind not in fl.AGENT_KINDS:
             r.err(f"{a.name}: nieznany kind {a.kind!r}")
