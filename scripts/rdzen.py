@@ -2,17 +2,22 @@
 """Moduł natywny jarvo_rdzen (rust/README.md): skrót treści rust/, pobranie z wydania GitHuba, budowa lokalna.
 
     python scripts/rdzen.py skrot                skrót SHA-256 treści rust/ (klucz paczki)
-    python scripts/rdzen.py pobierz              moduł tej platformy z wydania rdzen-<skrót12>, suma z SUMY.txt
+    python scripts/rdzen.py pobierz [--czekaj S] moduł tej platformy z wydania rdzen-<skrót12>, suma z SUMY.txt;
+                                                 --czekaj: brak wydania to ponowna próba co 30 s przez S sekund (CI
+                                                 czeka na workflow rdzen, który buduje wydanie z tego samego pushu)
     python scripts/rdzen.py zbuduj [-- ARG ...]  budowa lokalna (cargo i maturin); ARG idą do `maturin build`
     python scripts/rdzen.py zapewnij             moduł jest i pasuje do skrótu: nic; inaczej pobierz, a gdy wydania
                                                  nie ma i jest cargo, zbuduj
     --app KATALOG                                drzewo aplikacji (domyślnie katalog nad scripts/)
+    --platforma P (pobierz, zapewnij)            moduł innej platformy niż ten Python, tylko z wydania (serwer
+                                                 z Dockerem: Linux kontenera, także na hoście z macOS)
 
 Moduł leży w pakiecie: `jarvo/jarvo_rdzen.abi3.so` (Windows `jarvo/jarvo_rdzen.pyd`), obok `jarvo/jarvo_rdzen.skrot`
-ze skrótem, z którego powstał (oba ignorowane przez git). Skrót to SHA-256 listy wierszy `<sha256 pliku>  <ścieżka>`
-posortowanej po ścieżce, dla śledzonych plików pod rust/: w checkoucie gita `git ls-files`, w drzewie z archiwum
-wersji wszystkie pliki poza rust/target/ (archiwum ma dokładnie pliki śledzone). Commit, który nie rusza rust/,
-używa więc tej samej paczki. Wydania buduje i publikuje .github/workflows/rdzen.yml.
+ze skrótem, z którego powstał, i jego platformą w drugim wierszu (oba ignorowane przez git). Skrót to SHA-256 listy
+wierszy `<sha256 pliku>  <ścieżka>` posortowanej po ścieżce, dla śledzonych plików pod rust/: w checkoucie gita
+`git ls-files`, w drzewie z archiwum wersji wszystkie pliki poza rust/target/ (archiwum ma dokładnie pliki
+śledzone). Commit, który nie rusza rust/, używa więc tej samej paczki. Wydania buduje i publikuje
+.github/workflows/rdzen.yml.
 
 Sama biblioteka standardowa (Python od 3.8, także systemowy Python serwera z Dockerem), bez importu jarvo.*: działa,
 zanim moduł istnieje (bootstrap, aktualizacja, jarvo/start.py, scripts/deploy.sh, CI).
@@ -49,6 +54,7 @@ WYDANIA = f"https://github.com/{REPO_GH}/releases/download"
 PLATFORMY = ("windows-x64", "windows-arm64", "macos-arm64", "linux-x64", "linux-arm64")   # jak jarvo.sciezki.PLATFORMY
 SUMY = "SUMY.txt"
 PROBY = 3
+CO_ILE_CZEKAJ_S = 30
 CZAS_S = 60
 RADA_BUDOWY = ('zainstaluj Rusta (https://rustup.rs) i maturin (python -m pip install "maturin>=1.16,<2"), wtedy '
                "moduł zbuduje się na miejscu")
@@ -202,22 +208,24 @@ def _zapisz_atomowo(cel: Path, dane: bytes, tryb: int) -> None:
         raise
 
 
-def poloz(app: Path, dane: bytes, skrot_rust: str) -> None:
-    """Moduł i jego skrót w jarvo/, każdy atomowo; skrót po module (urwane w środku = pobranie od nowa)."""
+def poloz(app: Path, dane: bytes, skrot_rust: str, plat: str) -> None:
+    """Moduł platformy `plat` i plik skrótu (wiersz skrótu, wiersz platformy) w jarvo/, każdy atomowo; skrót po
+    module (urwane w środku = pobranie od nowa)."""
+    modul = plik_modulu(app, plat.startswith("windows"))
     try:
-        _zapisz_atomowo(plik_modulu(app), dane, 0o755)
-        _zapisz_atomowo(plik_skrotu(app), (skrot_rust + "\n").encode("utf-8"), 0o644)
+        _zapisz_atomowo(modul, dane, 0o755)
+        _zapisz_atomowo(plik_skrotu(app), f"{skrot_rust}\n{plat}\n".encode("utf-8"), 0o644)
     except PermissionError as e:
-        raise BladRdzenia(f"nie podmienię {plik_modulu(app)} ({e}): moduł jest w użyciu (zamknij procesy Jarva "
-                          "z tego katalogu) albo katalog jest tylko do odczytu") from None
+        raise BladRdzenia(f"nie podmienię {modul} ({e}): moduł jest w użyciu (zamknij procesy Jarva z tego "
+                          "katalogu) albo katalog jest tylko do odczytu") from None
 
 
 def pobierz(app: Path, skrot_rust: str | None = None, env: Mapping[str, str] = os.environ,
-            log: Callable[[str], None] = print) -> None:
-    """Moduł tej platformy z wydania rdzen-<skrót12>; suma pliku musi się zgadzać z SUMY.txt, inaczej stary plik
-    zostaje bez zmian."""
+            log: Callable[[str], None] = print, plat: str | None = None) -> None:
+    """Moduł platformy `plat` (domyślnie tego Pythona) z wydania rdzen-<skrót12>; suma pliku musi się zgadzać
+    z SUMY.txt, inaczej stary plik zostaje bez zmian."""
     skrot_rust = skrot_rust or skrot(app)
-    plat, wydanie = platforma(), nazwa_wydania(skrot_rust)
+    plat, wydanie = plat or platforma(), nazwa_wydania(skrot_rust)
     paczka = nazwa_paczki(plat)
     try:
         adresy, accept, klucz = _adresy(wydanie, [SUMY, paczka], env)
@@ -236,8 +244,8 @@ def pobierz(app: Path, skrot_rust: str | None = None, env: Mapping[str, str] = o
     if suma(dane) != sumy_wydania[paczka]:
         raise BladRdzenia(f"suma {paczka} z wydania {wydanie} się nie zgadza (plik {suma(dane)[:16]}…, {SUMY} "
                           f"{sumy_wydania[paczka][:16]}…): moduł zostaje bez zmian. Spróbuj jeszcze raz.")
-    poloz(app, dane, skrot_rust)
-    log(f"moduł jarvo_rdzen: {plik_modulu(app)} ({len(dane)} B, suma zgodna)")
+    poloz(app, dane, skrot_rust, plat)
+    log(f"moduł jarvo_rdzen: {plik_modulu(app, plat.startswith('windows'))} ({len(dane)} B, {plat}, suma zgodna)")
 
 
 def _cargo() -> str | None:
@@ -285,29 +293,47 @@ def zbuduj(app: Path, argumenty: list[str] | None = None, log: Callable[[str], N
             dane = kolo.read(czlon)
     if skrot(app) != skrot_rust:
         raise BladRdzenia("rust/ zmienił się w trakcie budowy: uruchom polecenie jeszcze raz")
-    poloz(app, dane, skrot_rust)
+    poloz(app, dane, skrot_rust, platforma())
     log(f"moduł jarvo_rdzen: {plik_modulu(app)} ({len(dane)} B, zbudowany lokalnie)")
 
 
-def aktualny(app: Path, skrot_rust: str | None = None) -> bool:
-    """Moduł jest, a jego skrót pasuje do rust/ tego drzewa."""
-    return plik_modulu(app).is_file() and _czytaj(plik_skrotu(app)) == (skrot_rust or skrot(app))
+def zapisany(app: Path) -> tuple[str | None, str | None]:
+    """Skrót i platforma z jarvo/jarvo_rdzen.skrot (None, gdy pliku albo wiersza brak)."""
+    wiersze = (_czytaj(plik_skrotu(app)) or "").split()
+    return (wiersze[0] if wiersze else None), (wiersze[1] if len(wiersze) > 1 else None)
 
 
-def zapewnij(app: Path, env: Mapping[str, str] = os.environ, log: Callable[[str], None] = print) -> str:
-    """Moduł zgodny z rust/: „aktualny”, „pobrany” albo „zbudowany”; inaczej BladRdzenia z nazwą wydania i radą."""
+def aktualny(app: Path, skrot_rust: str | None = None, plat: str | None = None) -> bool:
+    """Moduł platformy `plat` (domyślnie tego Pythona) jest, a jego skrót pasuje do rust/ tego drzewa."""
+    plat = plat or platforma()
+    return plik_modulu(app, plat.startswith("windows")).is_file() and \
+        zapisany(app) == (skrot_rust or skrot(app), plat)
+
+
+def zapewnij(app: Path, env: Mapping[str, str] = os.environ, log: Callable[[str], None] = print,
+             plat: str | None = None) -> str:
+    """Moduł zgodny z rust/: „aktualny”, „pobrany” albo „zbudowany”; inaczej BladRdzenia z nazwą wydania i radą.
+    Inna platforma niż ten Python (`plat`, np. Linux kontenera na hoście z Dockerem) tylko z wydania."""
     skrot_rust = skrot(app)
-    if aktualny(app, skrot_rust):
-        log(f"moduł jarvo_rdzen: aktualny ({nazwa_wydania(skrot_rust)})")
+    if plat is None:
+        plat, obca = platforma(), False
+    else:
+        try:
+            obca = plat != platforma()
+        except BladRdzenia:
+            obca = True
+    if aktualny(app, skrot_rust, plat):
+        log(f"moduł jarvo_rdzen: aktualny ({nazwa_wydania(skrot_rust)}, {plat})")
         return "aktualny"
     try:
-        pobierz(app, skrot_rust, env, log)
+        pobierz(app, skrot_rust, env, log, plat)
         return "pobrany"
     except BrakWydania as e:
-        if not _cargo():
+        if obca or not _cargo():
+            rada = "" if obca else f"; albo {RADA_BUDOWY}"
             raise BladRdzenia(f"{e}. Rada: poczekaj, aż GitHub Actions (workflow rdzen) opublikuje wydanie "
                               f"{nazwa_wydania(skrot_rust)} (kilkanaście minut po pushu), i uruchom polecenie "
-                              f"jeszcze raz; albo {RADA_BUDOWY}.") from None
+                              f"jeszcze raz{rada}.") from None
         log(f"{e}: jest cargo, więc buduję lokalnie")
     zbuduj(app, log=log)
     return "zbudowany"
@@ -321,10 +347,15 @@ def main(argv: list[str] | None = None) -> int:
                                  description="Moduł natywny jarvo_rdzen: skrót, pobranie, budowa (rust/README.md).")
     pod = ap.add_subparsers(dest="polecenie", required=True)
     pod.add_parser("skrot", parents=[wspolne], help="skrót SHA-256 treści rust/")
-    pod.add_parser("pobierz", parents=[wspolne], help="moduł z wydania rdzen-<skrót12> dla tej platformy")
+    pb = pod.add_parser("pobierz", parents=[wspolne], help="moduł z wydania rdzen-<skrót12> dla tej platformy")
+    pb.add_argument("--czekaj", type=float, default=0.0, metavar="S",
+                    help="brak wydania: ponawiaj co 30 s przez S sekund")
+    pb.add_argument("--platforma", choices=PLATFORMY, help="moduł dla innej platformy niż ten Python")
     zb = pod.add_parser("zbuduj", parents=[wspolne], help="budowa lokalna (cargo i maturin)")
     zb.add_argument("maturin", nargs=argparse.REMAINDER, help="argumenty dla maturin build (po --)")
-    pod.add_parser("zapewnij", parents=[wspolne], help="aktualny: nic; inaczej pobierz albo zbuduj")
+    za = pod.add_parser("zapewnij", parents=[wspolne], help="aktualny: nic; inaczej pobierz albo zbuduj")
+    za.add_argument("--platforma", choices=PLATFORMY,
+                    help="moduł dla innej platformy niż ten Python (tylko z wydania), np. Linux kontenera")
     a = ap.parse_args(argv)
     app = getattr(a, "app", None) or domyslna_aplikacja()
 
@@ -335,11 +366,20 @@ def main(argv: list[str] | None = None) -> int:
         if a.polecenie == "skrot":
             print(skrot(app))
         elif a.polecenie == "pobierz":
-            pobierz(app, log=log)
+            koniec = time.monotonic() + a.czekaj
+            while True:
+                try:
+                    pobierz(app, log=log, plat=a.platforma)
+                    break
+                except BrakWydania as e:
+                    if time.monotonic() + CO_ILE_CZEKAJ_S > koniec:
+                        raise
+                    log(f"{e}: czekam {CO_ILE_CZEKAJ_S} s na wydanie (workflow rdzen)")
+                    time.sleep(CO_ILE_CZEKAJ_S)
         elif a.polecenie == "zbuduj":
             zbuduj(app, a.maturin[1:] if a.maturin[:1] == ["--"] else a.maturin, log=log)
         else:
-            zapewnij(app, log=log)
+            zapewnij(app, log=log, plat=a.platforma)
     except BladRdzenia as e:
         print(f"BŁĄD: {e}", file=sys.stderr, flush=True)
         return 1

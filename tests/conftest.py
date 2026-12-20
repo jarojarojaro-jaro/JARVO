@@ -32,6 +32,20 @@ os.environ.setdefault("JARVO_WIDEO_KODER", "cpu")
 # ustawiają JARVO_NAKLADKA same (tests/test_nakladka.py)
 os.environ.pop("JARVO_NAKLADKA", None)
 
+
+def pytest_sessionstart(session):
+    """Moduł natywny jarvo_rdzen (rust/README.md) zgodny z rust/: bez niego pakiet jarvo się nie importuje, a moduł
+    z innego rust/ testowałby stary kod. Jeden czytelny błąd na starcie zamiast tysięcy błędów importu."""
+    import rdzen
+    try:
+        if rdzen.aktualny(REPO):
+            return
+        stan = "nieaktualny (zbudowany z innego rust/)" if rdzen.plik_modulu(REPO).is_file() else "brak"
+    except rdzen.BladRdzenia as e:
+        stan = str(e)
+    pytest.exit(f"moduł natywny jarvo_rdzen: {stan}; zbuduj moduł: python scripts/rdzen.py zapewnij", returncode=4)
+
+
 WINDOWS = os.name == "nt"
 LINUX = sys.platform.startswith("linux")
 ZNACZNIKI = {

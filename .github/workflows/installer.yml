@@ -45,9 +45,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # moduł natywny jarvo_rdzen (rust/README.md): wydanie GitHuba tego rust/ albo budowa na runnerze (cargo jest
+      # w obrazie, maturin z pip); bez niego pytest kończy się na starcie (tests/conftest.py)
       - name: Testy instalatora (pytest, shellcheck)
         run: |
-          pip install -q -r requirements-dev.txt
+          pip install -q -r requirements-dev.txt "maturin>=1.16,<2"
+          python scripts/rdzen.py zapewnij
           python -m pytest -q tests/test_installer.py
       - name: Miejsce na dysku (obraz floty ~6 GB w Dockerze w kontenerze)
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /

@@ -54,8 +54,9 @@ SECRET_PATTERNS = [
     (re.compile(r"AKIA[0-9A-Z]{16}"), "klucz AWS"),
     (re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"), "klucz prywatny"),
 ]
-# .claude: lokalny katalog Claude Code (robocze kopie agentów w worktrees), nie należy do repo;
-SKIP_DIRS = {".git", ".claude", "build", "node_modules", "__pycache__", ".pytest_cache"}
+# .claude: lokalny katalog Claude Code (robocze kopie agentów w worktrees), nie należy do repo; target: wynik cargo
+# w rust/ (rust/.gitignore)
+SKIP_DIRS = {".git", ".claude", "build", "node_modules", "__pycache__", ".pytest_cache", "target"}
 
 
 def _pominiety(path: Path, root: Path | None = None) -> bool:
@@ -725,6 +726,19 @@ def check_scripts(r: Report, root: Path | None = None) -> None:
         r.warn(f"składnia {bez_basha} skryptów .sh niesprawdzona: brak basha (na Windows potrzebny Git Bash)")
 
 
+def check_rdzen(r: Report) -> None:
+    """Moduł natywny jarvo_rdzen (rust/README.md): skrót w jarvo/jarvo_rdzen.skrot, gdy plik jest, to skrót
+    dzisiejszego rust/ (inaczej moduł jest ze starego kodu Rusta)."""
+    import rdzen
+    zapisany, _ = rdzen.zapisany(fl.REPO_ROOT)
+    if zapisany is None:
+        return
+    teraz = rdzen.skrot(fl.REPO_ROOT)
+    if zapisany != teraz:
+        r.err(f"jarvo/jarvo_rdzen.skrot: moduł natywny z innego rust/ (skrót {zapisany[:12]}, dziś {teraz[:12]}): "
+              "python scripts/rdzen.py zapewnij")
+
+
 def check_secrets(r: Report, root: Path | None = None) -> None:
     for path in sorted((root or fl.REPO_ROOT).rglob("*")):
         if _pominiety(path, root) or not path.is_file() or path.stat().st_size > 2_000_000:
@@ -1159,6 +1173,7 @@ def run(nakladka: Path | None = None) -> Report:
     check_changelog_zwiezly(r)
     check_docs(publiczna, r)
     check_scripts(r)
+    check_rdzen(r)
     check_wolania(r)
     check_secrets(r)
     if fleet.nakladka:

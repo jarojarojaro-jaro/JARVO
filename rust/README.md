@@ -11,17 +11,31 @@ samym re-eksportem z modułu natywnego (te same nazwy, sygnatury, typy zwracane 
 
 Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobiera ją sam), zależności `Cargo.lock`.
 
-## Moduł do testów
+## Moduł w repo i w instalacji
 
-Jedno polecenie z katalogu `rust/`, w aktywnym venv z [maturin](https://www.maturin.rs)
-(`pip install "maturin>=1.16,<2"`; `maturin develop` wymaga venv, a `--skip-install` nie instaluje niczego do niego):
+Jedno polecenie z korzenia repo (sama biblioteka standardowa Pythona):
 
 ```
-maturin develop --release --skip-install -m jarvo-py/Cargo.toml
+python scripts/rdzen.py zapewnij
 ```
 
-Moduł trafia do `jarvo/` obok plików pakietu, więc `python -m pytest` w korzeniu repo (każdy Python od 3.11) go
-importuje, tak samo skrypty floty, które ładują pakiet `jarvo` po ścieżce. Po zmianie w Ruście to samo polecenie.
+Moduł zgodny z `rust/` zostaje; inaczej przychodzi z wydania GitHuba `rdzen-<skrót12>` (plik tej platformy, suma
+z `SUMY.txt`), a gdy wydania nie ma i jest `cargo`, buduje się na miejscu przez [maturin](https://www.maturin.rs)
+(`python -m pip install "maturin>=1.16,<2"`). Moduł trafia do `jarvo/` obok plików pakietu (`jarvo_rdzen.abi3.so`,
+Windows `jarvo_rdzen.pyd`), a obok niego `jarvo/jarvo_rdzen.skrot` ze skrótem i platformą; oba ignoruje git.
+`pytest` bez zgodnego modułu kończy się od razu tą radą (`tests/conftest.py`), a `scripts/validate.py` zgłasza
+moduł z innego `rust/`.
+
+Skrót (`python scripts/rdzen.py skrot`) to SHA-256 listy `<sha256 pliku>  <ścieżka>` śledzonych plików pod `rust/`,
+liczony tak samo z checkoutu i z archiwum wersji: commit, który nie rusza `rust/`, używa tej samej paczki. Wydanie
+buduje [`rdzen.yml`](../.github/workflows/rdzen.yml) przy pushu na `main` albo `rust` ze zmianą w `rust/`:
+na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`) moduł i binarka,
+`cargo test`, import modułu, potem pliki `jarvo_rdzen-<platforma>.<so|pyd>`, `jarvo-<platforma>[.exe]` i `SUMY.txt`.
+
+`zapewnij` wołają: bootstrap (`jarvo/bootstrap/install.sh`, `install.ps1`) na nowym kodzie przed instalatorem,
+`jarvo update` na kodzie nowej wersji przed jej instalatorem (błąd = koniec bez przełączenia), `jarvo/start.py`, gdy
+modułu brak (tak przechodzi na wersję z Rustem także aktualizacja ze starej wersji), `scripts/deploy.sh` serwera
+z Dockerem (moduł dla Linuksa kontenera) i workflow testów. Binarki `jarvo` instalator jeszcze nie używa.
 
 ## Kontrole
 

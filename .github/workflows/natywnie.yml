@@ -34,6 +34,8 @@ on:
     branches: [main]
     paths:
       - "jarvo/**"
+      - "rust/**"
+      - "scripts/rdzen.py"
       - "vendor/natywne*"
       - "infra/python/natywne/**"
       - "tests/live/natywnie_*.py"
@@ -166,6 +168,13 @@ jobs:
           sudo apt install -y /tmp/chrome.deb
           command -v google-chrome-stable
           dpkg-query -W google-chrome-stable
+
+      # Moduł natywny jarvo_rdzen (rust/README.md): bootstrap pobiera go z wydania rdzen-<skrót12> tego kodu, które
+      # buduje workflow rdzen (zmiana rust/ startuje go tym samym pushem), więc czekamy na wydanie; moduł w checkoucie
+      # potrzebują też skrypty tests/live (import pakietu jarvo) i pytest w kroku dokumentów
+      - name: Moduł natywny jarvo_rdzen (wydanie tego kodu)
+        timeout-minutes: 55
+        run: python scripts/rdzen.py pobierz --czekaj 3000
 
       - name: Migawka komputera przed instalacją
         run: python -X utf8 -B tests/live/natywnie_e2e.py migawka --wyjscie "$RUNNER_TEMP/natywnie-artefakty/migawka-przed.json"

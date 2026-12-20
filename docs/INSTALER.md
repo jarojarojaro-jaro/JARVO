@@ -396,6 +396,13 @@ Instalator klonuje gałąź `main`, `JARVO_BRANCH=…` wybiera inną; przy prywa
 - **Obraz gotowy do pobrania** (decyzja I3): GitHub Actions buduje `jarvo-hermes` dla `amd64` i `arm64`
   i publikuje w GHCR; instalator pobiera obraz zamiast budować (kilkanaście minut → 2–3 minuty,
   bez 8 GB RAM potrzebnych do budowy). Lokalna budowa zostaje jako `JARVO_BUILD_IMAGE=1`.
+- **Moduł natywny `jarvo_rdzen`** (część Jarva w Ruście, [rust/README.md](../rust/README.md)): pakiet `jarvo` bez
+  niego się nie importuje, a archiwum kodu z GitHuba go nie ma. `python scripts/rdzen.py zapewnij` kładzie go w
+  `<app>/jarvo/` z wydania GitHuba `rdzen-<skrót12>` (skrót treści `rust/`) po sprawdzeniu sumy z `SUMY.txt`;
+  wołają to bootstrap natywny przed instalatorem, `jarvo update` na nowej wersji przed jej instalatorem (błąd =
+  stara wersja działa dalej), `jarvo/start.py`, gdy modułu brak (przejście ze starej wersji), i `scripts/deploy.sh`
+  serwera z Dockerem (moduł dla Linuksa kontenera w repo na hoście). Bez wydania i z Rustem na komputerze moduł
+  buduje się na miejscu.
 
 ## 4. Etapy
 

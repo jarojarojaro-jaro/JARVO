@@ -14,6 +14,7 @@
 #      przed rozpakowaniem, tar; znacznik .jarvo-suma jak w jarvo/pobieracz.py, więc instalator w Pythonie
 #      niczego nie pobiera drugi raz,
 #   3. kod Jarva: ref ($JARVO_REF albo gałąź stabilna) -> SHA przez API GitHuba, archiwum commitu do <root>/program/app/<sha12>,
+#      potem moduł natywny jarvo_rdzen tego kodu: python3 <app>/scripts/rdzen.py zapewnij (wydanie GitHuba z sumą),
 #   4. python3 -I -X utf8 <app>/jarvo/start.py instaluj: dalej instalator w Pythonie (jarvo/instalator.py), już bez
 #      JARVO_TOKEN w otoczeniu (klucz był potrzebny tylko do pobrania kodu).
 #
@@ -214,6 +215,21 @@ kod() {   # kod Jarva z commitu $SHA do $PROGRAM/app/<sha12> (bez .git); ustawia
   rm -f "$arch"
 }
 
+# Moduł natywny jarvo_rdzen nowego kodu (rust/README.md): wydanie GitHuba rdzen-<skrót12> z sumą, zanim cokolwiek
+# zaimportuje pakiet jarvo. Jeszcze z kluczem prywatnej kopii w otoczeniu (tylko do nagłówka API GitHuba). Kod sprzed
+# modułu (stary JARVO_REF) nie ma scripts/rdzen.py: nic do zrobienia.
+rdzen() {
+  local py="$PY_KAT/bin/python3"
+  if [ "$DRY" = 1 ]; then
+    plan "$py -I -X utf8 $APP/scripts/rdzen.py zapewnij"
+    return 0
+  fi
+  [ -f "$APP/scripts/rdzen.py" ] || return 0
+  say "moduł natywny Jarva (jarvo_rdzen)"
+  "$py" -I -X utf8 "$APP/scripts/rdzen.py" zapewnij \
+    || die "Nie ma modułu natywnego Jarva (opis wyżej). Uruchom polecenie ponownie za kilka minut."
+}
+
 instalator() {   # python -I -X utf8 <app>/jarvo/start.py instaluj [opcje]
   local py="$PY_KAT/bin/python3"
   set -- -I -X utf8 "$APP/jarvo/start.py" instaluj ${1+"$@"}
@@ -260,6 +276,7 @@ main() {
   PY_KAT="$KAT"
   wersja
   kod
+  rdzen
   instalator ${1+"$@"}
   if [ "$DRY" = 1 ] || [ "$KOD" = 3 ]; then return 0; fi     # 3: stara flota pracuje dalej (opis wyżej)
   if [ "${JARVO_BEZ_PATH:-}" = 1 ]; then

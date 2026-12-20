@@ -16,7 +16,9 @@
         2. kod nowej wersji do `<program>/app/<sha12>` obok starej: archiwum codeload jak w bootstrapie (prywatna kopia:
            `tarball` przez API), rozpakowane bezpiecznie (jarvo/pobieracz.rozpakuj) do `<sha12>.new`, potem zmiana
            nazwy; `.jarvo-wersja` (pełny SHA) i `.jarvo-ref`. Urwane pobieranie (także IncompleteRead) ponawiamy
-           3 razy, a uszkodzone archiwum pobieramy jeszcze raz,
+           3 razy, a uszkodzone archiwum pobieramy jeszcze raz; wersja z modułem natywnym (rust/README.md) dostaje go
+           od razu: `scripts/rdzen.py zapewnij` tej wersji (wydanie GitHuba `rdzen-<skrót12>` z sumą), a błąd kończy
+           przebieg przed instalatorem, więc nic się nie przełącza,
         3. instalator NOWEJ wersji (`python -I -u -X utf8 <nowa>/jarvo/start.py instaluj` z opcjami tej instalacji:
            --bez-path, gdy polecenie nie trafiło do PATH, --bez-autostartu, gdy autostart jest wyłączony,
            --bez-startu, gdy serwis nie działał): narzędzia i venvy po sumach, Hermes przy zmianie pinu, front,
@@ -127,6 +129,7 @@ MAGAZYN = MAGAZYN_KLUCZA                      # nazwa klucza GitHuba w magazynie
 PLIK_KLUCZA = Path("konfig") / "github-token"  # w <dane>/jarvo: zapas na Linuksie bez libsecret (plik 0600)
 CZAS_INSTALATORA = 3600.0                     # s; JARVO_UPDATE_TIMEOUT
 CZAS_DOCTORA = 600.0
+CZAS_RDZENIA = 1800.0                         # s na moduł natywny nowej wersji (pobranie albo budowa lokalna)
 CZAS_ROZGRZEWKI = 120.0                       # s, przez które regresja doctora może być rozgrzewką usług
 CO_ILE_ROZGRZEWKA = 10.0
 CO_ILE_SPRAWDZAC = 3600                       # s; JARVO_UPDATE_CHECK
@@ -1224,6 +1227,13 @@ class _Aktualizacja:
                 raise BladAktualizacji("Po sprawdzeniu ruszyła nowa praca. Ponów aktualizację po jej zakończeniu.")
         except BladAktualizacji as e:
             return self._nieudana(str(e), stara, opcje, migawka, wycofaj=False)
+        rdzen = nowa / "scripts" / "rdzen.py"
+        if rdzen.is_file():                   # wersje z modułem natywnym (rust/README.md); starsze go nie mają
+            self.log(f"[Moduł natywny wersji {zdalna[:12]}]")
+            kod = self._rdzen(nowa, rdzen)
+            if kod != 0:
+                return self._nieudana(f"moduł natywny jarvo_rdzen nowej wersji (scripts/rdzen.py zapewnij zakończył "
+                                      f"się kodem {kod}, opis wyżej)", stara, opcje, migawka, wycofaj=False)
         self.log(f"[Instalator wersji {zdalna[:12]}]")
         kod = self._instalator(nowa, opcje)
         if kod != 0:
@@ -1268,6 +1278,20 @@ class _Aktualizacja:
         if kod == 124:
             self.podlog(f"BŁĄD: instalator nie skończył w {int(czas)} s")
         return kod
+
+    def _rdzen(self, app: Path, skrypt: Path) -> int:
+        """`scripts/rdzen.py zapewnij` NOWEJ wersji, zanim cokolwiek zaimportuje z niej jarvo.sciezki: moduł jarvo_rdzen
+        z wydania GitHuba z sumą (albo budowa, gdy wydania nie ma, a jest cargo). Prywatna kopia repo: klucz tylko
+        w otoczeniu tego jednego procesu, który daje go wyłącznie do nagłówka API GitHuba."""
+        env = dict(self._env())
+        if self.klucz:
+            env["JARVO_TOKEN"] = self.klucz
+        argv = [str(instalator.python_jarva(self.u)), "-I", "-u", "-X", "utf8", str(skrypt), "zapewnij"]
+        try:
+            return self.z.strumien(argv, env=env, cwd=app, log=self.podlog, czas=CZAS_RDZENIA)
+        except OSError as e:
+            self.podlog(f"BŁĄD: scripts/rdzen.py się nie uruchomił ({e})")
+            return 126
 
     def _doctor(self, app: Path, kiedy: str) -> dict | None:
         kod, tekst = self.z.przechwyc(self._argv(app, "doctor", "--json"), env=self._env(), cwd=app,

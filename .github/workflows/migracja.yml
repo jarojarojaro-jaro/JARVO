@@ -132,6 +132,12 @@ jobs:
           sudo chown 10000:10000 "$R-wal" "$R-shm"          # pliki jak z kontenera (uid hermes)
           sudo test -s "$R-wal"
 
+      # moduł natywny jarvo_rdzen (rust/README.md) z wydania tego kodu (workflow rdzen): jarvo.migracja w kroku 4
+      # importuje pakiet z checkoutu, a bootstrap w kroku 5 pobiera to samo wydanie
+      - name: Moduł natywny jarvo_rdzen (wydanie tego kodu)
+        timeout-minutes: 55
+        run: python3 scripts/rdzen.py pobierz --czekaj 3000
+
       - name: 4/8 Manifest starych danych (filtr kopii)
         run: |
           set -euxo pipefail

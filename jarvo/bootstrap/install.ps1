@@ -14,7 +14,8 @@
 #      w Pythonie niczego nie pobiera drugi raz,
 #   3. kod Jarva: ref ($env:JARVO_REF albo galaz stabilna) -> SHA przez API GitHuba, archiwum tego commitu do
 #      <root>\program\app\<sha12> (nowa wersja obok starej), rozpakowane Pythonem z kroku 2 (nazwy plikow w UTF-8;
-#      tar.exe czyta je w stronie kodowej systemu i psul polskie litery w nazwach notatek skarbca),
+#      tar.exe czyta je w stronie kodowej systemu i psul polskie litery w nazwach notatek skarbca), potem modul
+#      natywny jarvo_rdzen tego kodu: python <app>\scripts\rdzen.py zapewnij (wydanie GitHuba z suma),
 #   4. python -I -X utf8 <app>\jarvo\start.py instaluj: dalej instalator w Pythonie (jarvo/instalator.py), juz bez
 #      JARVO_TOKEN w otoczeniu (klucz byl potrzebny tylko do pobrania kodu).
 # Drugie uruchomienie niczego nie psuje: sprawdzone pliki zostaja, gotowe kroki sa pomijane.
@@ -324,6 +325,20 @@
     }
   }
 
+  # Modul natywny jarvo_rdzen nowego kodu (rust/README.md): wydanie GitHuba rdzen-<skrot12> z suma, zanim cokolwiek
+  # zaimportuje pakiet jarvo. Jeszcze z kluczem prywatnej kopii w otoczeniu (tylko do naglowka API GitHuba).
+  # Kod sprzed modulu (stary JARVO_REF) nie ma scripts\rdzen.py: nic do zrobienia.
+  function JarvoRdzen([string]$Python, [string]$App) {
+    $skrypt = Join-Path $App 'scripts\rdzen.py'
+    if ($JarvoNaSucho) {
+      JarvoPlan "$Python -I -X utf8 $skrypt zapewnij"
+      return
+    }
+    if (-not (Test-Path -LiteralPath $skrypt)) { return }
+    JarvoKrok 'modul natywny Jarva (jarvo_rdzen)'
+    JarvoProgram $Python @('-I', '-X', 'utf8', $skrypt, 'zapewnij') 'nie ma modulu natywnego Jarva (opis wyzej); uruchom polecenie ponownie za kilka minut'
+  }
+
   function JarvoInstaluj {
     JarvoKrok 'Jarvo natywnie: instalacja bez WSL i bez Dockera'
     $platforma = JarvoPlatforma (JarvoArchitektura)
@@ -343,6 +358,7 @@
     if (-not $sha) { $sha = 'SHA-z-' + ($ref -replace '[^\w.-]', '_') }     # tylko na sucho: SHA zna dopiero API
     $app = Join-Path $program ('app\' + $sha.Substring(0, [math]::Min(12, $sha.Length)))
     JarvoKod $sha $app $pobrane $python $ref
+    JarvoRdzen $python $app
     $argumenty = @('-I', '-X', 'utf8', (Join-Path $app 'jarvo\start.py'), 'instaluj')
     if ($env:JARVO_NO_AUTOSTART -eq '1') { $argumenty += '--bez-autostartu' }
     if ($env:JARVO_WEB_LOKALNIE -eq '1') { $argumenty += '--web-lokalnie' }

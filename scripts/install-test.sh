@@ -65,7 +65,14 @@ SRC="$L/install-test/repo"
 log "Repo testowe z drzewa roboczego ($BRANCH): $SRC"
 rm -rf "$SRC"; mkdir -p "$SRC"
 git -C "$ROOT" ls-files -co --exclude-standard -z | tar -C "$ROOT" --null -T - -cf - | tar -C "$SRC" -xf -
+# moduł natywny jarvo_rdzen z tego drzewa (python scripts/rdzen.py zapewnij przed testem) wchodzi do commitu repo
+# testowego: wydania rdzen-<skrót12> dla niezacommitowanego rust/ nie ma, a kontener nie ma Rusta
+for f in jarvo/jarvo_rdzen.abi3.so jarvo/jarvo_rdzen.skrot; do
+  [[ -f "$ROOT/$f" ]] || fail "Brak $f: najpierw python scripts/rdzen.py zapewnij"
+  cp "$ROOT/$f" "$SRC/$f"
+done
 git -C "$SRC" init -q -b main                 # instalator domyślnie klonuje main
+git -C "$SRC" add -f jarvo/jarvo_rdzen.abi3.so jarvo/jarvo_rdzen.skrot
 git -C "$SRC" -c user.name=test -c user.email=test@example.invalid add -A
 git -C "$SRC" -c user.name=test -c user.email=test@example.invalid commit -q -m "drzewo robocze do testu instalatora"
 

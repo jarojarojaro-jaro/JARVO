@@ -102,6 +102,18 @@ if [[ $PULL -eq 1 ]]; then
   fi
 fi
 
+# moduł natywny jarvo_rdzen (rust/README.md) w repo na hoście: kontenery czytają repo z montowania tylko do odczytu
+# (/opt/jarvo/repo), a pakiet jarvo bez modułu się nie importuje (walidacja, build, jarvo-stt, bramka komputera).
+# Wydanie GitHuba z sumą dla tego rust/ i Linuksa kontenera (ta sama architektura co host, także Colima na Macu);
+# błąd zatrzymuje wdrożenie przed restartem floty.
+log "Moduł natywny jarvo_rdzen"
+case "$(uname -m)" in
+  aarch64|arm64) rdzen_platforma=linux-arm64 ;;
+  *) rdzen_platforma=linux-x64 ;;
+esac
+python3 "$ROOT/scripts/rdzen.py" zapewnij --platforma "$rdzen_platforma" \
+  || fail "Brak modułu natywnego jarvo_rdzen (opis wyżej). Uruchom wdrożenie ponownie za kilka minut."
+
 if [[ $NOBUILD -eq 1 ]]; then
   REBUILD=0
   docker image inspect jarvo-hermes:local >/dev/null 2>&1 || fail "Brak obrazu jarvo-hermes:local (--no-build wymaga gotowego obrazu)."
