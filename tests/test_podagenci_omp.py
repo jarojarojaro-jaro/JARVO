@@ -279,3 +279,41 @@ def test_model_i_poziom_myslenia_podagenta(tmp_path):
     os.utime(p, (T0 + 1, T0 + 1))
     assert k.tik(T0 + 3) is True
     assert {w["nazwa"]: w for w in k.lista()}["Stary"]["model"] == "openai/gpt-6"
+
+
+def test_pomocnik_z_innego_narzedzia_stoi_na_liscie_podagentow(tmp_path):
+    """20.12 właściciel nie widział w panelu, że Gemini pracuje dla Operatora: wpis `w-tle` z polem `pomocnik` jest na
+    tej samej liście co podagenci omp, a znika, gdy kończy się jego proces albo wpis."""
+    import json
+    import os
+
+    from hq.plugin import omp_sesje
+    sesje, skrzynka = tmp_path / "sesje", tmp_path / "skrzynka"
+    (skrzynka / "w-tle").mkdir(parents=True)
+    sesje.mkdir()
+    plik = sesje / "2026-12-20T10-00-00-000Z_01a1df72-2c8b.jsonl"
+    plik.write_text("{}\n")
+    katalog = sesje / plik.name[:-6]
+    katalog.mkdir()
+    w = SimpleNamespace(klucz="op", sesje=sesje, sesja="01a1df72-2c8b", blad="", skrzynka=skrzynka)
+    hub, czas = Hub(), [time.time()]
+    cz = po.Czujnik(hub, lambda: {"op": w}, lambda _w: plik, proc=None, zegar=lambda: czas[0],
+                    pomocnicy=omp_sesje.pomocnicy)
+    assert cz.tik() == []
+    wpis = skrzynka / "w-tle" / f"{os.getpid()}.json"
+    wpis.write_text(json.dumps({"pid": os.getpid(), "opis": "Neon: przegląd", "od": 1797780000,
+                                "pomocnik": {"nazwa": "Neon: przegląd", "model": "gemini-4-neon", "poziom": "high",
+                                             "narzedzie": "agy"}}), encoding="utf-8")
+    (skrzynka / "w-tle" / "1.json").write_text(json.dumps({"pid": os.getpid(), "opis": "czujka testów", "od": 1}))
+    assert cz.tik() == []                                           # skrzynka czytana co POMOCNICY_S, nie co tik
+    czas[0] += po.POMOCNICY_S + 0.1
+    dopisz(nowy(katalog, "RustCzesc1", czas[0] - 10), linia("narzedzie", czas[0], nazwa="bash"))
+    (z,) = cz.tik()
+    assert [(p["nazwa"], p["stan"], p.get("model"), p.get("poziom"), p["narzedzie"]) for p in z["podagenci"]] == [
+        ("RustCzesc1", "pracuje", None, None, "bash"), ("Neon: przegląd", "pracuje", "gemini-4-neon", "high", "agy")]
+    assert omp_sesje.w_tle(w) and len(omp_sesje.w_tle(w)) == 2      # stan „w tle” rozmówcy dalej liczy oba wpisy
+    wpis.unlink()
+    czas[0] += po.POMOCNICY_S + 0.1
+    (z,) = cz.tik()
+    assert [p["nazwa"] for p in z["podagenci"]] == ["RustCzesc1"]
+    cz.zamknij()

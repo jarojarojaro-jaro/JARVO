@@ -36,6 +36,9 @@ Kontrakt dla panelu:
                                                zdarzenie `rozmowca.podagenci` {klucz, podagenci, at}; woła go czujnik
                                                silnika co 0,15 s (silnik._czujnik_omp)
     Czujnik.stan(klucz) -> dict               {podagenci, podagenci_at} do GET /app i GET /rozmowcy (rozmowcy.lista)
+
+Pomocnicy z innych narzędzi (model uruchomiony poleceniem spoza omp, np. Gemini przez agy) stoją na tej samej liście:
+`Czujnik(pomocnicy=omp_sesje.pomocnicy)` dokleja wpisy `<skrzynka>/w-tle/<pid>.json` z polem `pomocnik`.
 """
 from __future__ import annotations
 
@@ -53,6 +56,7 @@ from typing import Callable
 GORACE_S = 600.0            # pracuje albo transkrypt ruszony w tylu sekundach: `stat` w każdym tiku
 ZIMNE_OBIEG_S = 1.0         # pozostałe transkrypty: kawałek na tik, cały katalog w tym czasie (wznowiony stary podagent)
 PO_KONCU_S = 20.0           # skończony podagent zostaje na liście („gotowe”) tyle sekund
+POMOCNICY_S = 2.0           # pomocnicy z innych narzędzi (wpisy w-tle skrzynki): odczyt co tyle sekund
 STARY_S = 6 * 3600.0        # przy pierwszym spojrzeniu ogon czytany tylko w transkryptach ruszonych w tym czasie
 CISZA_S = 120.0             # pracuje, a transkrypt stoi tyle: czy proces omp jeszcze trzyma plik
 SPRAWDZ_S = 60.0            # sprawdzenie procesów najwyżej raz na tyle (na katalog)
@@ -571,9 +575,12 @@ class Czujnik:
     """Podagenci sesji wszystkich rozmówców omp; `tik` woła czujnik silnika (wątek tła, co 0,15 s)."""
 
     def __init__(self, hub, wpisy: Callable[[], dict], plik_sesji: Callable, *, zegar: Callable[[], float] = time.time,
-                 proc: Path | str | None = "/proc", log: Callable[[str], None] | None = None):
+                 proc: Path | str | None = "/proc", log: Callable[[str], None] | None = None,
+                 pomocnicy: Callable | None = None):
         self.hub, self.wpisy, self.plik_sesji, self.zegar, self.proc = hub, wpisy, plik_sesji, zegar, proc
         self.log = log or (lambda _m: None)
+        self.pomocnicy = pomocnicy               # omp_sesje.pomocnicy: modele z innych narzędzi na tej samej liście
+        self._pomocnicy: dict[str, tuple[float, list[dict]]] = {}   # klucz → (kiedy czytane, lista)
         self._katalogi: dict[str, Katalog] = {}
         self._pliki: dict[str, tuple] = {}       # klucz → (sygnatura katalogu sesji, katalog podagentów)
         self._stan: dict[str, dict] = {}         # klucz → {podagenci, podagenci_at} (odczyt z innych wątków)
@@ -603,24 +610,40 @@ class Czujnik:
             widziane.add(klucz)
             katalog = self._katalog(klucz, w)
             k = self._katalogi.get(klucz)
-            if katalog is None:
-                if k is not None:
-                    self._katalogi.pop(klucz).zamknij()
-                    zdarzenia.append(self._nadaj(klucz, [], teraz))
-                continue
-            if k is None or k.katalog != katalog:
-                if k is not None:
-                    k.zamknij()
-                k = self._katalogi[klucz] = Katalog(katalog, proc=self.proc)
             try:
-                if k.tik(teraz) or klucz not in self._stan:
-                    zdarzenia.append(self._nadaj(klucz, k.lista(), teraz))
+                inni, zmiana = self._inni(klucz, w, teraz)
+                if katalog is None:
+                    if k is not None:
+                        self._katalogi.pop(klucz).zamknij()
+                        zmiana = True
+                    if zmiana:
+                        zdarzenia.append(self._nadaj(klucz, inni, teraz))
+                    continue
+                if k is None or k.katalog != katalog:
+                    if k is not None:
+                        k.zamknij()
+                    k = self._katalogi[klucz] = Katalog(katalog, proc=self.proc)
+                if k.tik(teraz) or zmiana or klucz not in self._stan:
+                    zdarzenia.append(self._nadaj(klucz, k.lista() + inni, teraz))
             except Exception as exc:                # podagenci to dodatek: nigdy nie psują czujnika rozmówców
                 self.log(f"jarvo-hq: podagenci omp: {type(exc).__name__}")
-        for klucz in [k for k in self._katalogi if k not in widziane]:
-            self._katalogi.pop(klucz).zamknij()
+        for klucz in [k for k in set(self._katalogi) | set(self._pomocnicy) if k not in widziane]:
+            if klucz in self._katalogi:
+                self._katalogi.pop(klucz).zamknij()
+            self._pomocnicy.pop(klucz, None)
             zdarzenia.append(self._nadaj(klucz, [], teraz))
         return [z for z in zdarzenia if z is not None]
+
+    def _inni(self, klucz: str, w, teraz: float) -> tuple[list[dict], bool]:
+        """(pomocnicy z innych narzędzi, czy lista się zmieniła); skrzynka czytana najwyżej co POMOCNICY_S."""
+        if self.pomocnicy is None:
+            return [], False
+        kiedy, lista = self._pomocnicy.get(klucz, (0.0, []))
+        if teraz - kiedy < POMOCNICY_S:
+            return lista, False
+        nowa = self.pomocnicy(w)
+        self._pomocnicy[klucz] = (teraz, nowa)
+        return nowa, nowa != lista
 
     def zamknij(self) -> None:
         for k in self._katalogi.values():

@@ -5,6 +5,8 @@
 - Agenci pracują w przeglądarce narzędziem `browser_exec` na Google Chrome z trwałym profilem agenta, także w zadaniach z listy i rutynach; kod przeglądarki przechodzi przez strażnika zgód.
 - Panel w sieci przyjmuje klucz jednorazowy sam, a złe klucze z jednego adresu ogranicza do 10 na minutę.
 - Rutyny ze skryptem uruchamiają go na Pythonie środowiska Hermesa, do którego instalacja prowadzi dowiązaniem `venv` w katalogu Hermesa.
+- Pasek podagentów Operatora i Kernela pokazuje też pomocników uruchomionych innym narzędziem, z modelem i poziomem myślenia.
+- Obraz dla VPS bierze Chromium z obrazu Hermesa 1.0.8.
 - Rozmowa, której sesja pochodzi z tematu Telegrama, dostaje w panelu własną sesję Hermesa, a sesja tematu zostaje w historii rozmowy.
 - Ustawienia › Użycie pokazują jedną subskrypcję jednym wierszem, także gdy korzystają z niej i Hermes, i omp.
 - `/compact` w rozmowie Kernela i Operatora kończy się wynikiem także wtedy, gdy odpowiedź omp jest większa niż 1 MiB.

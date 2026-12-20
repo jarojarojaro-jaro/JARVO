@@ -2113,6 +2113,13 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   szukanie i strony notatek działają.
 - **Telefon (≤ 700 px kontenera):** mapa na cały ekran, szukanie i karta poziomu węższe, strona notatki na cały
   ekran; przeciąganie przesuwa, dwa palce przybliżają.
+### Podagenci omp i pomocnicy z innych narzędzi
+
+Rozmówca omp (Operator, Kernel) pokazuje w pasku podagentów sesji omp (`podagenci_omp.py`, transkrypty w katalogu
+sesji) oraz pomocników uruchomionych innym narzędziem (np. Gemini przez agy). Pomocnika zgłasza wpis
+`<skrzynka>/w-tle/<pid>.json` z polem `pomocnik` `{"nazwa", "model", "poziom", "narzedzie"}` (`omp_sesje.pomocnicy`);
+stoi na liście jako „pracuje”, dopóki żyje proces wpisu. Skrzynka jest czytana co 2 s.
+
 ### Podagenci w tle (delegate_task)
 
 Pod wiadomością agenta, który zlecił podagentów, stoi lista w szerokości kolumny rozmowy (`42-podglad.js`

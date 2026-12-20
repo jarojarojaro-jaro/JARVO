@@ -1023,6 +1023,32 @@ def w_tle(w: Wpis) -> list[dict]:
     return out
 
 
+def pomocnicy(w: Wpis) -> list[dict]:
+    """Pomocnicy sesji z innych narzędzi (model uruchomiony poleceniem spoza omp): wpis `w-tle` z polem
+    `pomocnik` `{"nazwa", "model", "poziom", "narzedzie"}`. Ten sam kształt co podagent omp (podagenci_omp
+    `Podagent.widok`), więc panel pokazuje ich na jednej liście; żyją tak długo jak proces wpisu."""
+    if w.skrzynka is None or not (k := w.skrzynka / "w-tle").is_dir():
+        return []
+    out = []
+    for p in sorted(k.glob("*.json")):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        pom = d.get("pomocnik") if isinstance(d, dict) else None
+        if not isinstance(pom, dict) or not zyje(d.get("pid")):
+            continue
+        widok = {"nazwa": str(pom.get("nazwa") or d.get("opis") or "pomocnik")[:60], "stan": "pracuje",
+                 "faza": "narzedzie", "narzedzie": str(pom.get("narzedzie") or "")[:40],
+                 "od": d.get("od") if isinstance(d.get("od"), (int, float)) else None, "koniec": None}
+        if pom.get("model"):
+            widok["model"] = str(pom["model"])[:80]
+            if pom.get("poziom"):
+                widok["poziom"] = str(pom["poziom"])[:20]
+        out.append(widok)
+    return sorted(out, key=lambda x: (x["od"] or 0, x["nazwa"]))
+
+
 # ---------------------------------------------------------------- skrzynka: wysyłka, przebieg, ogon
 
 def _plik_klucza(klucz: str) -> str:
