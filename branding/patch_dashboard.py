@@ -271,8 +271,8 @@ LOGIN_TEXTS = [
     (r'type="submit">Sign in</button>', 'type="submit">Zaloguj</button>', "przycisk"),
     (r"'Invalid username or password\.'", "'Zły użytkownik albo hasło.'", "błąd hasła"),
     (r"'Network error\. Please try again\.'", "'Błąd sieci. Spróbuj ponownie.'", "błąd sieci"),
-    (r"<title>Sign-in unavailable — Jarvo</title>", "<title>Logowanie niedostępne — Jarvo</title>", "tytuł (brak metod)"),
-    (r"<h1>Sign-in unavailable</h1>", "<h1>Logowanie niedostępne</h1>", "nagłówek (brak metod)"),
+    (r'title="Sign-in unavailable — Hermes Agent"', 'title="Logowanie niedostępne — Jarvo"', "tytuł (brak metod)"),
+    (r'heading="Sign-in unavailable"', 'heading="Logowanie niedostępne"', "nagłówek (brak metod)"),
 ]
 LOGIN_CSS = """
   /* ---- Jarvo: biel i czerwień, fonty i linie CRT motywu Fosfor (branding/patch_dashboard.py) ---- */
@@ -383,21 +383,25 @@ def patch_login(login: Path, brand: Path) -> None:
     if "---- Jarvo: strona tytułowa logowania" in text:
         print("  · logowanie: strona tytułowa (już jest)")
         return
-    head, sep, tail = text.partition("_EMPTY_HTML = ")
-    # szablon logowania: własny CSS i <body> (strona tytułowa, branding/logowanie); formularz i skrypt hasła Hermesa
-    # zostają ({provider_buttons}, {password_script}), więc logowanie hasłem działa jak dotąd
-    t0 = head.index("_LOGIN_HTML_TEMPLATE")
-    szablon = head[t0:]
-    if len(re.findall(r"<style>.*?</style>", szablon, flags=re.S)) < 1 or szablon.count("<body>") != 1:
+    # Hermes 1.0: dwa szablony w pliku. `_LOGIN_HTML_TEMPLATE` (str.format, klamry CSS podwojone) dostaje własny CSS
+    # i <body> strony tytułowej (branding/logowanie); formularz i skrypt hasła Hermesa zostają ({provider_buttons},
+    # {password_script}). `_NOTICE_HTML_TEMPLATE` (strony bez logowania, klamry pojedyncze) dostaje styl Fosforu.
+    m = re.search(r'_LOGIN_HTML_TEMPLATE = """\\\n(.*?)\n"""\n', text, flags=re.S)
+    n = re.search(r'_NOTICE_HTML_TEMPLATE = """\\\n(.*?)\n"""\n', text, flags=re.S)
+    if m is None or n is None:
+        stop("strona logowania: brak _LOGIN_HTML_TEMPLATE albo _NOTICE_HTML_TEMPLATE (zmień branding/patch_dashboard.py)")
+    szablon, notka = m.group(1), n.group(1)
+    if len(re.findall(r"<style>.*?</style>", szablon, flags=re.S)) != 1 or szablon.count("<body>") != 1 \
+            or notka.count("</style>") != 1:
         stop("strona logowania: szablon Hermesa bez <style> albo <body> (zmień branding/patch_dashboard.py)")
-    szablon = re.sub(r"<style>.*?</style>", lambda m: "<style>\n" + css + "</style>", szablon, count=1, flags=re.S)
-    szablon = re.sub(r"<body>.*?</body>", lambda m: body, szablon, count=1, flags=re.S)
+    szablon = re.sub(r"<style>.*?</style>", lambda _m: "<style>\n" + css + "</style>", szablon, count=1, flags=re.S)
+    szablon = re.sub(r"<body>.*?</body>", lambda _m: body, szablon, count=1, flags=re.S)
     if "{provider_buttons}" not in szablon or "{password_script}" not in szablon:
         stop("strona logowania: po podmianie brak {provider_buttons} albo {password_script}")
-    head = head[:t0] + szablon
-    # strona „brak metod logowania”: dawny styl Fosforu (zwykły CSS, klamry pojedyncze)
-    tail = tail.replace("</style>", LOGIN_CSS.replace("@@FONTS@@", login_fonts_css(brand)) + "</style>", 1)
-    login.write_text(head + sep + tail, encoding="utf-8", newline="\n")
+    notka = notka.replace("</style>", LOGIN_CSS.replace("@@FONTS@@", login_fonts_css(brand)) + "</style>", 1)
+    text = text[:n.start(1)] + notka + text[n.end(1):]            # najpierw późniejszy szablon: pozycje wcześniejszego stoją
+    text = text[:m.start(1)] + szablon + text[m.end(1):]
+    login.write_text(text, encoding="utf-8", newline="\n")
     print("  ✓ logowanie: strona tytułowa i styl strony bez metod: 2")
 
 

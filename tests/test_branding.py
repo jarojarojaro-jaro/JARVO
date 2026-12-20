@@ -300,12 +300,23 @@ _LOGIN_HTML_TEMPLATE = \"\"\"\\
 </main>{password_script}</body></html>
 \"\"\"
 
-_EMPTY_HTML = \"\"\"\\
-<html lang="en"><head><title>Sign-in unavailable — Jarvo</title>
+_NOTICE_HTML_TEMPLATE = \"\"\"\\
+<html lang="en"><head><title>{title}</title>
 <style>
   :root { --midground: #ffac02; }
-</style></head><body><h1>Sign-in unavailable</h1></body></html>
+</style></head><body><h1>{heading}</h1>{body}</body></html>
 \"\"\"
+
+
+def _render_notice_html(*, title, heading, body):
+    return _NOTICE_HTML_TEMPLATE.replace("{title}", title).replace("{heading}", heading).replace("{body}", body)
+
+
+_EMPTY_HTML = _render_notice_html(
+    title="Sign-in unavailable — Hermes Agent",
+    heading="Sign-in unavailable",
+    body="<p>no providers</p>",
+)
 
 
 def _password_form(plabel):
@@ -347,3 +358,4 @@ def test_login_page_gets_jarvo_brand_polish_and_fonts(tmp_path):
     assert '<body class="j">' in html and 'class="j-robot"' in html and "{{" not in html and "@@" not in html
     assert html.index('<div class="form-title">') < html.index("<!--hasło-->") < html.index("klucz=([A-Za-z0-9-]")
     assert "--midground: #D4213D;" in ns["_EMPTY_HTML"] and "{{" not in ns["_EMPTY_HTML"]
+    assert "<title>Logowanie niedostępne — Jarvo</title>" in ns["_EMPTY_HTML"] and "<h1>Logowanie niedostępne</h1>" in ns["_EMPTY_HTML"]
