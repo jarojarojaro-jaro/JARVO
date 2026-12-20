@@ -611,11 +611,8 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   przy otwieraniu Jarva” z **Odśwież** i **Otwórz klasyczny panel** (`/sessions`), a powłoka Hermesa wraca.
 - **Aplikacja.** Pakiet eksportuje `window.__JARVO_APP__ = { App: AppJarvo }`. Aplikacja sama stawia na `<html>`
   `data-jarvo-app` (powłoka Hermesa schowana, aplikacja na cały ekran) i `data-jarvo-gotowe`, a `data-jarvo-wstepnie`
-  zdejmuje po 200 ms (sekcja 2f). Klucze, Modele i wylogowanie są w szufladzie ustawień aplikacji. Widżet aktualizacji
-  (`95-update.js`) jest w pakiecie: pozycja „⬆ Aktualizacja” pojawia się w menu Hermesa na innych stronach, gdy
-  zakładka Jarvo raz wczytała się w tej karcie; po aktualizacji pokazuje „Odśwież stronę” i sama już nie odświeża
-  (szkic albo praca w toku by przepadły). W aplikacji aktualizacja jest w Ustawieniach › System (sekcja 2f); pełny
-  widżet w szufladzie i usunięcie `95-update.js` z menu Hermesa to etap 5.
+  zdejmuje po 200 ms (sekcja 2f). Klucze, Modele i wylogowanie są w szufladzie ustawień aplikacji. Aktualizacja
+  jest w Ustawieniach › System (sekcja 2f).
 - **Tab i czytnik ekranu w aplikacji.** Przy `data-jarvo-app` skrypt powłoki daje atrybut `inert` wszystkiemu poza
   korzeniem aplikacji (element z `data-jarvo-korzen`): rodzeństwu każdego przodka korzenia aż do `<body>`, także temu,
   co Hermes dołoży później (banery, okna). Elementy pod warstwą aplikacji nie łapią więc fokusu Tab ani czytnika
