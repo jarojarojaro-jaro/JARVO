@@ -1466,7 +1466,11 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
             '<button onclick="this.textContent=123">{wybor}</button><button>Kup teraz</button><button>BLIK</button>')""")
 
         def klik(tekst):
-            return k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": tekst}}]})
+            for _ in range(3):      # strona kasy przerysowuje przycisk: po „strona zmieniła się” agent klika ponownie
+                w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": tekst}}]})
+                if not (w["isError"] and "strona zmieniła się" in w["content"][0]["text"]):
+                    break
+            return w
 
         assert klik("Zapłać")["isError"]
         tryb = tmp_path / "jarvo/konfig/platnosci-na-polecenie"
