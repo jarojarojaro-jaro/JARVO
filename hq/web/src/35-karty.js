@@ -1,14 +1,12 @@
 // Karty pracy w wątku (docs/HQ.md „Karty pracy”): przekazanie Jarva (pozycja `przekazanie` z `karta.task_id`) to
-// żywa karta agenta: awatar, zadanie, etap (czeka → pracuje → gotowe; dla starych kart z historii oceny także ocena),
-// co robi teraz, czas, a po rozwinięciu przebieg pracy (GET /karty/{id}). Koniec karty (budzenie „completed”) to
-// wiadomość „<agent> · skończone” z tym, co zrobił i plikami (w starych kartach z historii też z oceną). Stan z
-// GET /karty?id=… co 4 s, dopóki któraś karta w wątku pracuje i karta przeglądarki jest widoczna, oraz od razu po
-// każdej zmianie osi (budzenie z tablicy).
+// żywa karta agenta: awatar, zadanie, etap (czeka → pracuje → gotowe), co robi teraz, czas, a po rozwinięciu
+// przebieg pracy (GET /karty/{id}). Koniec karty (budzenie „completed”) to wiadomość
+// „<agent> · skończone” z tym, co zrobił, plikami i werdyktem Jarva. Stan z GET /karty?id=… co 4 s, dopóki któraś karta
+// w wątku pracuje i karta przeglądarki jest widoczna, oraz od razu po każdej zmianie osi (budzenie z tablicy).
 
 const KARTY_CO_MS = 4000;
 const KARTY_KONCOWE = new Set(["gotowe", "porzucona"]);
 const ETAPY_PASKA = ["czeka", "pracuje", "gotowe"];
-const ETAPY_PASKA_OCENA = ["czeka", "pracuje", "ocena", "gotowe"];
 const MISJA_W_TYTULE = /^\s*\[[^\]]{1,60}\]\s*/;
 
 // ścieżka w opisie kroku skrócona do dwóch ostatnich członów („…/audyt/out.md”), bez korzenia danych na całą linię;
@@ -16,11 +14,8 @@ const MISJA_W_TYTULE = /^\s*\[[^\]]{1,60}\]\s*/;
 const SCIEZKA_W_KROKU = /(?<![:\w/\\])(?:[A-Za-z]:)?[\\/](?:[^\s\\/"']+[\\/])+([^\s\\/"']+[\\/][^\s\\/"']+)/g;
 const sciezkiKroku = (t) => String(t || "").replace(SCIEZKA_W_KROKU, "…/$1");
 const tytulKarty = (t) => String(t || "").replace(MISJA_W_TYTULE, "") || T("karta.bez_tytulu");
-// stare karty z historią oceny zachowują krok „Ocena”; nowe karty idą prosto: czeka → pracuje → gotowe
-const maOcene = (k) => !!(k && (k.ocena || k.etap === "do_oceny" || k.etap === "ocena" || k.etap === "poprawki"));
-const krokPaska = (etap, zOcena) => (zOcena
-  ? { czeka: 0, pracuje: 1, poprawki: 1, zablokowana: 1, porzucona: 1, do_oceny: 2, ocena: 2, gotowe: 3 }
-  : { czeka: 0, pracuje: 1, poprawki: 1, zablokowana: 1, porzucona: 1, gotowe: 2 })[etap] ?? 0;
+// etap na pasku: zablokowana i porzucona zostają przy pracy; etapy oceny mają tylko stare karty z historii
+const krokPaska = (etap) => ({ czeka: 0, gotowe: 2 }[etap] ?? 1);
 
 // stan kart wątku w sklepie (`karty`: id → karta); odpytywanie tylko widocznych i niezakończonych
 function useKartyWatku(watek, ids) {
@@ -61,11 +56,10 @@ function CzasKarty({ k }) {
 
 const opisEtapu = (k) => T(`karta.e_${k.etap}`, { agent: nazwaAgenta(k.agent), sedzia: nazwaAgenta(k.przypisany || "jarvo") });
 
-function PasekEtapow({ k }) {
-  const etap = k.etap, zOcena = maOcene(k), etapy = zOcena ? ETAPY_PASKA_OCENA : ETAPY_PASKA;
-  const n = krokPaska(etap, zOcena), zle = etap === "zablokowana" || etap === "porzucona";
+function PasekEtapow({ etap }) {
+  const n = krokPaska(etap), zle = etap === "zablokowana" || etap === "porzucona";
   return html`<ol class="j-karta-pasek" aria-label=${T("karta.etapy")}>
-    ${etapy.map((e, i) => html`<li key=${e} class=${cx(i < n && "is-za", i === n && "is-teraz", i === n && zle && "is-zle")}
+    ${ETAPY_PASKA.map((e, i) => html`<li key=${e} class=${cx(i < n && "is-za", i === n && "is-teraz", i === n && zle && "is-zle")}
       aria-current=${i === n ? "step" : undefined}><span>${T(`karta.p_${e}`)}</span></li>`)}</ol>`;
 }
 
@@ -160,7 +154,7 @@ function KartaPracy({ x, ctx }) {
       </div>
       <span class="j-karta-etap"><span>${opisEtapu(karta)}</span><${CzasKarty} k=${karta}/></span>
     </header>
-    <${PasekEtapow} k=${karta}/>
+    <${PasekEtapow} etap=${karta.etap}/>
     <${TerazKarty} k=${karta}/>
     ${karta.etap === "gotowe" && (x.koniec_nizej
       ? karta.podsumowanie && html`<p class="j-karta-skrot">${karta.podsumowanie.split(/(?<=[.!?])\s/)[0]}</p>`
