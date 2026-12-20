@@ -33,7 +33,6 @@ if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
 
 WERSJA = "0.38.0"                       # cua-driver-rs (trycua/cua, tag cua-driver-rs-v0.38.0 = commit 85e2b131)
-COMMIT = "85e2b1318bd77ccf3cfa88ccdf875a4bb7eaed19"
 
 # sha256 programu sterownika po rozpakowaniu archiwum z wydania (przegląd 2026-10-25: suma archiwum z SHA256SUMS
 # = digest GitHuba = własne liczenie, a program policzony z archiwum). Inny plik = odmowa, także przy dobrej sumie
@@ -76,7 +75,6 @@ ZAKAZANE_NARZEDZIA = (
 # set_config tylko z tym kluczem i wartością z profilu (Hermes: computer_use.max_image_dimension)
 KONFIGURACJA = {"max_image_dimension": 1456}
 
-CZAS_DOMYSLNY = 30 * 60                 # s
 CZAS_MIN = 60
 CZAS_MAKS = 8 * 60 * 60                 # sterownik przyjmuje do 24 h; na ekranie właściciela najwyżej 8 h
 BEZCZYNNOSC = 10 * 60                   # idle_timeout sterownika: bez działań przez 10 min ręce gasną same

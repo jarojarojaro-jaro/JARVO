@@ -55,7 +55,6 @@ UCIECZKI = {"0": "\0", "a": "\x07", "b": "\x08", "t": "\x09", "n": "\x0a", "v": 
             "P": " "}
 KODY = {"x": 2, "u": 4, "U": 8}
 # tools/approval_context.py
-TRYBY = ("manual", "smart", "off")
 ZATWIERDZA_SAM = frozenset({"approve", "off", "allow", "yes"})
 TRYBY_BEZ_CZLOWIEKA = ("cron_mode", "single_query_mode", "unattended_mode")
 CUA = re.compile(r"cua(?::|\\x3a|\\u003a|\\U0000003a)[^\s'\",\]}#]*", re.I)

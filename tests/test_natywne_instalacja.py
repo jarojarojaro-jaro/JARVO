@@ -1106,7 +1106,8 @@ def test_punkty_montowania_linuksa_i_macos_tylko_z_ochrona_dostepu():
             "tmpfs /tmp tmpfs rw 0 0\n"
             "server:/eksport /mnt/nfs nfs4 rw 0 0\n"
             "dane/jarvo /tank zfs rw,xattr 0 0\n")
-    assert instalator.punkty_linux(proc) == ["/", "/media/ola/Dysk Dane", "/mnt/dane", "/tank"]
+    assert [x.punkt for x in instalator.woluminy_linux(proc) if instalator.polecany(x, "linux")] == [
+        "/", "/media/ola/Dysk Dane", "/mnt/dane", "/tank"]
     w = {x.punkt: x for x in instalator.woluminy_linux(proc)}
     assert w["/media/ola/Dysk Dane"].typ == "ext4" and "nosuid" in w["/media/ola/Dysk Dane"].opcje
     mount = ("/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)\n"
@@ -1119,7 +1120,8 @@ def test_punkty_montowania_linuksa_i_macos_tylko_z_ochrona_dostepu():
              "/dev/disk8s2 on /Volumes/Stary (hfs, local, journaled)\n"
              "/dev/disk9s1 on /Volumes/KARTA (msdos, local, nodev, nosuid)\n"
              "//ola@nas/wspolne on /Volumes/wspolne (smbfs, nodev, nosuid, mounted by ola)\n")
-    assert instalator.punkty_macos(mount) == ["/Volumes/Projekty", "/Volumes/Stary"]
+    assert [x.punkt for x in instalator.woluminy_macos(mount) if instalator.polecany(x, "macos")] == [
+        "/Volumes/Projekty", "/Volumes/Stary"]
     w = {x.punkt: x for x in instalator.woluminy_macos(mount)}
     assert w["/Volumes/Dane"].typ == "apfs" and "noowners" in w["/Volumes/Dane"].opcje
     assert "/System/Volumes/Data/home" not in w                             # urządzenie ze spacją (autofs)

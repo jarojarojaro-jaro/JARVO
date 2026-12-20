@@ -762,10 +762,6 @@ def protocol_for(text: str, orchestrator: bool) -> str:
     return _ROLA_RE.sub(lambda m: m.group(2) if m.group(1) == rola else "", text)
 
 
-def approx_tokens(text: str) -> int:
-    return int(len(text) / 3.5) + 1
-
-
 def kopiuj_kroje_izometrii(scripts: Path) -> None:
     """Krój figur obok iso.py (`<skill>/scripts/kroje/`): strona figur bez Google Fonts, z polskimi znakami."""
     kroje = scripts / "kroje"

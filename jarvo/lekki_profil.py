@@ -30,13 +30,7 @@ PROFIL = "jarvo-lekki"
 WTYCZKA_STYLU = "jarvo-styl"
 # Hermes daje wtyczce 10 s na import i register(), a spóźnioną pomija do restartu bramy; 120 s mieści start pod obciążeniem
 CZAS_LADOWANIA_WTYCZKI_S = 120
-WERSJA_SESJI = "v1"
 MAKS_TOKENOW_ODPOWIEDZI = 1024
-EXTRA_BODY: dict[str, Any] = {
-    "max_tokens": MAKS_TOKENOW_ODPOWIEDZI,
-    "chat_template_kwargs": {"enable_thinking": False},
-    "reasoning_budget": 0,
-}
 
 SOUL = """\
 # Jarvo (tryb lekki)

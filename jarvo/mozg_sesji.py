@@ -77,7 +77,6 @@ DZIENNIK_MAX_B = 2_000_000
 BLOKADA = ".linki.lock"
 LINKI_Z = ("telegram", "panel", "terminal")
 KANALY = {"telegram": "Telegram", "panel": "panel", "terminal": "terminal"}   # kanał w wierszu rejestru
-TRACKING = re.compile(r"^(utm_\w+|s|t|a|si|ref|ref_src|fbclid|igshid|feature)$")
 
 
 def _modul(nazwa: str, plik: Path):

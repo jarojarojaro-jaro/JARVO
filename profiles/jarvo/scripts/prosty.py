@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sqlite3
 import sys
@@ -30,7 +29,6 @@ SLOWNIK_MD = Path(__file__).resolve().parent.parent / "skills" / "fleet" / "pros
 # skróty z kropką, które nie kończą zdania
 SKROTY = re.compile(r"\b(np|m\.in|tj|itd|itp|ok|godz|zł|tzw|wg|ul|nr|ds|r|s|min|tys|mln|mld|pkt|str|ang|por|dot|jw|ww)\.", re.I)
 KONIEC = re.compile(r"(?<=[.!?…])\s+(?=\S)")
-SLOWO = re.compile(r"[\w@#/:.\-–]*\w[\w@#/:.\-–]*", re.U)
 BIERNA = re.compile(r"\bzosta(?:ł|ła|ło|ły|li|nie|ną|wać|ć)\s+\w+(?:ny|na|ne|ni|ty|ta|te|ci|ony|ona|one|eni)\b", re.I)
 RZECZOWNIK = re.compile(r"^\w{4,}(?:nia|niu|nie|cia|ciu|cie|ości|ość)$", re.I)
 LISTA = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")

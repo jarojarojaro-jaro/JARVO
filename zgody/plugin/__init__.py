@@ -712,7 +712,6 @@ class _Miejsca:
     tryb: str                                   # pytaj | projekt (pełny ocenia się jak projekt)
     bez_czl: Optional[str]                      # None albo klucz KONTEKSTY
     yolo: bool
-    profil: str
     folder: Optional[str] = None
     folder_k: Optional[str] = None
     karta: Optional[str] = None
@@ -756,7 +755,7 @@ def _folder_projektu(karta: Optional[str]) -> Optional[str]:
 def _miejsca(tryb: str, bez_czl: Optional[str], yolo: bool) -> _Miejsca:
     home = _hermes_home()
     root = _korzen_danych(home)
-    m = _Miejsca(tryb=tryb if tryb in ("pytaj", "auto") else "projekt", bez_czl=bez_czl, yolo=yolo, profil=_profil(home))
+    m = _Miejsca(tryb=tryb if tryb in ("pytaj", "auto") else "projekt", bez_czl=bez_czl, yolo=yolo)
     ws = os.environ.get("HERMES_KANBAN_WORKSPACE", "").strip()
     if ws and os.path.isabs(_z_msys(ws)):
         m.karta = _realna(ws, None)

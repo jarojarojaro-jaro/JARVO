@@ -43,7 +43,6 @@ class Timemap:
         for (a0, b0), (a1, b1) in zip(p, p[1:]):
             if a0 <= t <= a1:
                 return b0 + (t - a0) * (b1 - b0) / (a1 - a0)
-        return t
 
 
 PROXY = r"""const ANCH = __ANCH__;
@@ -57,7 +56,6 @@ PROXY = r"""const ANCH = __ANCH__;
           const a = ANCH[i], b = ANCH[i + 1];
           if (t >= a[0] && t <= b[0]) return a[1] + ((t - a[0]) * (b[1] - a[1])) / (b[0] - a[0]);
         }
-        return t;
       };
       const _tl = gsap.timeline({ paused: true });
       const _fx = (v) => (v && typeof v.duration === "number" ? Object.assign({}, v, { duration: v.duration * DS }) : v);

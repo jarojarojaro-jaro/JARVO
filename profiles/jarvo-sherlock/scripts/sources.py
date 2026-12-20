@@ -171,12 +171,6 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def plik_tekstu(path: Path, entry: dict[str, Any]) -> Path | None:
-    """Zapisany tekst strony (ścieżka względem katalogu rejestru)."""
-    rel = entry.get("tekst")
-    return path.parent / rel if rel else None
-
-
 def _zapisz_tekst(path: Path, entry: dict[str, Any], text: str) -> None:
     rel = f"strony/{entry['id']}.txt"
     (path.parent / "strony").mkdir(parents=True, exist_ok=True)

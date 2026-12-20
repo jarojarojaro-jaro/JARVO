@@ -61,7 +61,6 @@ ZMIENNE = {"narzedzia": "JARVO_TOOLS_PYTHON", "ocr": "JARVO_OCR_PYTHON", "claude
            "mgaudio": "JARVO_MGAUDIO_PYTHON", "lemo-wake": "JARVO_LEMO_WAKE_PYTHON",
            "docling": "JARVO_DOCLING_PYTHON", "mlx-lm": "JARVO_MLX_PYTHON"}
 W_PATH = ("narzedzia",)                  # programy tego venvu w PATH procesów floty (jak /opt/jarvo/venv/bin)
-CZAS_UV = 3600                           # s na jedno polecenie uv (pierwsza instalacja pobiera 150–400 MB kół)
 CZAS_SPRZATANIA = 120                    # s na `uv cache clean` (czeka, gdy cache trzyma inny proces uv)
 WZOR = "windows-x64"                     # platforma, na której zmierzono venv_mb
 WSP_VENVU = 4.5                          # venv bez venv_mb: pobrane koła × tyle (zmierzone 2,7–4,5 na Windows 11 x64)
@@ -287,7 +286,3 @@ def sprawdz(py: Path, kod: str = "import sys; print(sys.version.split()[0])", cz
     except (OSError, subprocess.SubprocessError):
         return ""
     return w.stdout.strip() if w.returncode == 0 else ""
-
-
-if __name__ == "__main__":                                   # pragma: no cover - moduł biblioteki
-    sys.exit("jarvo/venvy.py to moduł instalatora (jarvo instaluj)")

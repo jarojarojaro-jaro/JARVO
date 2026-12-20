@@ -333,7 +333,3 @@ def venv(u: Uklad, nazwa: str, *, app: Path | None = None, log: Callable[[str], 
                              f"({getattr(e, 'strerror', None) or e}): sprawdź miejsce na dysku i uprawnienia, potem "
                              "spróbuj jeszcze raz") from None
     return spis
-
-
-if __name__ == "__main__":                                   # pragma: no cover - moduł biblioteki
-    sys.exit("jarvo/przy_uzyciu.py to moduł Jarva (jarvo android, cad.py, manimgx)")

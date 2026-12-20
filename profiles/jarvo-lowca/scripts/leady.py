@@ -187,12 +187,6 @@ def ocena_icp(firma: dict, sygnaly: list[dict], icp: dict) -> tuple[float, list[
     return (0.5 if niesprawdzone else 1.0), niesprawdzone
 
 
-def dopasowanie(firma: dict, sygnaly: list[dict], icp: dict) -> float | None:
-    """0–1 (część sprawdzalnych kryteriów ICP, które firma spełnia); None = wykluczona. Szczegóły: ocena_icp."""
-    wynik = ocena_icp(firma, sygnaly, icp)
-    return None if wynik is None else wynik[0]
-
-
 def swiezosc(s: dict, icp: dict, dzis: dt.date) -> float:
     waga, okno = icp["_sygnaly"].get(s["typ"], icp["_sygnaly"]["inne"])
     try:

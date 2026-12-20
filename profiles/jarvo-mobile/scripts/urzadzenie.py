@@ -345,7 +345,6 @@ CZYTAJ = {
     "dane": lambda a: _ustawienie(a, "settings get global mobile_data", ("0", "1")),
     "demo_zgoda": lambda a: _ustawienie(a, "settings get global sysui_demo_allowed", ("0", "1", "null")),
 }
-USTAWIENIA = (*CZYTAJ, "demo", "uprawnienie")
 
 
 def polecenia_przywrocenia(ustawienie: str, wartosc: str) -> list[str]:

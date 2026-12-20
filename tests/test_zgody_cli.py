@@ -152,7 +152,7 @@ def test_brama_bez_wtyczki_po_starcie_to_uwaga(u):
     _log_bledow(u.dane, ["2026-12-12 03:18:00,571 WARNING hermes_cli.plugins: Failed to load plugin 'discord-platform': "
                          "dictionary changed size during iteration"])
     _log_bledow(u.dane / "profiles" / "jarvo-web", [])
-    assert zc.niezaladowane(u, start) == [("jarvo", "jarvo-komputer")]
+    assert zc.skanuj_ladowanie(u, start)[0] == [("jarvo", "jarvo-komputer")]
     # wpis sprzed startu działającej bramy (poprzedni start) nie liczy się, brama z pełnymi logami bez błędów jest ok
     assert zc.sprawdzenie_ladowania(u, start=start + 3600)["stan"] == "ok"
     assert zc.sprawdzenie_ladowania(u, start=None)["stan"] == "ok"
@@ -187,7 +187,7 @@ def test_ladowanie_ocenia_tylko_dzialajaca_brame_i_nie_daje_bledu(u):
     _log_bledow(u.dane / "profiles" / "jarvo-lekki", [
         "2026-12-12 03:17:28,925 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-zgody': timeout"])
     start = time.mktime(time.strptime("2026-12-12 03:17:00", "%Y-%m-%d %H:%M:%S"))
-    assert zc.niezaladowane(u, start) == []
+    assert zc.skanuj_ladowanie(u, start)[0] == []
     # błąd w logu aktywnego profilu (może pochodzić z innego wywołania Hermesa): tylko uwaga, nie cofa aktualizacji
     _log_bledow(u.dane / "profiles" / "jarvo", [
         "2026-12-12 03:17:28,925 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-komputer': timeout"])
@@ -220,7 +220,7 @@ def test_ladowanie_rotacja_duzy_log_formaty_i_brak_dowodu(u, monkeypatch):
         "2026-12-12 03:17:05,100 WARNING [sesja-1] hermes_cli.plugins: Failed to load plugin 'jarvo-zgody': timeout",
         *([wypelniacz] * 550),
     ])
-    assert ("jarvo", "jarvo-zgody") in zc.niezaladowane(u, start)
+    assert ("jarvo", "jarvo-zgody") in zc.skanuj_ladowanie(u, start)[0]
     # błąd zrotowany do errors.log.1 oraz pozostałe komunikaty Hermesa (skipped, not loaded, has no register())
     (u.dane / "profiles" / "jarvo-web" / "logs" / "errors.log.1").write_text(
         "2026-12-12 03:16:00,000 INFO hermes_cli.plugins: start\n"
@@ -229,7 +229,7 @@ def test_ladowanie_rotacja_duzy_log_formaty_i_brak_dowodu(u, monkeypatch):
         "2026-12-12 03:17:12,400 WARNING hermes_cli.plugins: Plugin 'jarvo-styl' has no register() function\n",
         encoding="utf-8",
     )
-    wyn = zc.niezaladowane(u, start)
+    wyn = zc.skanuj_ladowanie(u, start)[0]
     for wtyczka in ("jarvo-komputer", "jarvo-wiedza", "jarvo-styl"):
         assert ("jarvo-web", wtyczka) in wyn
     # gdy rotacja nadpisała wpisy ze startu (errors.log.1 zaczyna się po starcie bramy, bez błędów): uwaga
@@ -257,7 +257,7 @@ def test_ladowanie_rozna_strefa_czasu_bramy_i_doctora(u, monkeypatch):
         _log_bledow(u.dane / "profiles" / "jarvo", [
             "2026-12-13 10:01:05,123 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-komputer': timeout"])
         os.utime(u.dane / "profiles" / "jarvo" / "logs" / "errors.log", (wpis_utc, wpis_utc))
-        assert zc.niezaladowane(u, start_utc) == [("jarvo", "jarvo-komputer")]
+        assert zc.skanuj_ladowanie(u, start_utc)[0] == [("jarvo", "jarvo-komputer")]
 
         # 2. Poprzednia brama w UTC+1 (wpis 10:55:00 CET = 09:55:00 UTC), doctor w UTC przy starcie 10:00 UTC
         monkeypatch.setenv("TZ", "UTC")
@@ -267,7 +267,7 @@ def test_ladowanie_rozna_strefa_czasu_bramy_i_doctora(u, monkeypatch):
         _log_bledow(u.dane / "profiles" / "jarvo", [
             "2026-12-13 10:55:00,000 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-zgody': timeout"])
         os.utime(u.dane / "profiles" / "jarvo" / "logs" / "errors.log", (przed_utc, przed_utc))
-        assert zc.niezaladowane(u, start_utc) == []
+        assert zc.skanuj_ladowanie(u, start_utc)[0] == []
 
         # 3. Milisekundy i tolerancja 1 s: 09:59:58,999 poza tolerancją, 09:59:59,500 w tolerancji
         t_blisko = dt.datetime(2026, 12, 13, 9, 59, 59, 500000, tzinfo=dt.timezone.utc).timestamp()
@@ -276,7 +276,7 @@ def test_ladowanie_rozna_strefa_czasu_bramy_i_doctora(u, monkeypatch):
             "2026-12-13 09:59:59,500 WARNING hermes_cli.plugins: Failed to load plugin 'jarvo-wiedza': granica",
         ])
         os.utime(u.dane / "profiles" / "jarvo" / "logs" / "errors.log", (t_blisko, t_blisko))
-        assert zc.niezaladowane(u, start_utc) == [("jarvo", "jarvo-wiedza")]
+        assert zc.skanuj_ladowanie(u, start_utc)[0] == [("jarvo", "jarvo-wiedza")]
     finally:
         if stary_tz is None:
             monkeypatch.delenv("TZ", raising=False)
