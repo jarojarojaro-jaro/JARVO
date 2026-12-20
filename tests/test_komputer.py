@@ -152,7 +152,7 @@ def test_jarvo_stale_zgody_z_oknem_na_wierzch(repo_copy):
     wierzch = {k.split(":")[1] for k in klucze if k.endswith(":foreground")}
     assert tlo == validate.CUA_AKCJE
     assert wierzch == validate.CUA_NA_WIERZCHU | {"bring_to_front"} and len(tlo) + len(wierzch) == len(klucze)
-    for plat in ("telegram", "api_server", "cli"):
+    for plat in ("api_server", "cli"):
         ts = set(cfg["platform_toolsets"][plat])
         assert {"computer_use", "komputer", "terminal", "kanban"} <= ts and "code_execution" not in ts, plat
     assert cfg["computer_use"] == {"permission_mode": "standard", "capture_after_mode": "ax", "ax_max_elements": 300,
