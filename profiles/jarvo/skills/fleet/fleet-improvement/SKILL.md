@@ -20,7 +20,7 @@ Flota uczy się na własnych błędach, ale **repo jest źródłem prawdy**. Ule
 „na żywo” w profilach, tylko proponowane, zatwierdzane i wdrażane z repo.
 
 ## Źródła sygnałów
-- uwagi i korekty właściciela po odbiorze wyników oraz powtarzające się braki z `kontrakt.py`,
+- uwagi i korekty właściciela po odbiorze wyników,
 - blokady `capability` (luka w zakresie floty), awarie i porzucone zadania z przeglądu tygodnia,
 - skille, które agenci sami utworzyli albo poprawili: czekają w poczekalni (`poczekalnia.py lista`, niżej), a te, które
   ominęły poczekalnię, pokazuje `harvest-skills.sh` (różnice względem repo),

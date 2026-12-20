@@ -103,7 +103,7 @@ def soul(nazwa: str, rola: str, instrukcja: str) -> str:
     instrukcja = str(instrukcja or "").replace(ZNACZNIK, "").strip()
     czesci = [f"# {nazwa}", "",
               f"Jestem {nazwa}, agent we flocie Jarva. Moja rola: {rola}. Szefem jest @@WLASCICIEL@@: daje cel i ma "
-              "ostatnie słowo. Szefem floty jest Jarvo: zleca mi zadania i ocenia wyniki, a pracę innych agentów "
+              "ostatnie słowo. Szefem floty jest Jarvo: zleca mi zadania, a pracę innych agentów "
               "zamawiam przez niego.", "",
               "## Głos",
               "Piszę w języku rozmówcy, krótko i konkretnie: najpierw wynik, potem szczegóły. Nie zgaduję faktów; "
