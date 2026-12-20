@@ -3,7 +3,6 @@
 //                          urządzenia, także „Zwykła rozmowa”; na świeżej instalacji Jarvo)
 //   #/o/<rozmówca>         stała rozmowa z rozmówcą (klucz f:<profil> albo s:<wpis>, centrum §4)
 //   #/r/<watek>            wątek          #/r/<watek>/m/<pozycja>    wątek przewinięty do pozycji
-//   #/s/<profil>/<sesja>   obca sesja (tylko odczyt)
 //   #/mozg                 Mózg Jarva (pakiet „mozg” na żądanie)
 //   #/aktualizacje[/<dzień RRRR-MM-DD>][/<rodzaj>]   Aktualizacje: Historia (raporty dnia z kalendarzem,
 //                          domyślnie najnowszy dzień z raportami), filtr = agent albo jarvo-daily-brief; stare adresy
