@@ -13,8 +13,8 @@
 
 Jarvo to **prywatny asystent AI zbudowany na Hermes Agent (Nous Research)**: na zewnątrz jeden
 asystent, a w środku **flota wyspecjalizowanych agentów („snajperów”)** prowadzona przez **Jarva**
-(szef floty). Ty gadasz z Jarvem (albo z konkretnym specjalistą), a on rozdziela pracę, ocenia
-wyniki i oddaje jeden sprawdzony rezultat. Działa natywnie na Twoim komputerze (bez Dockera) i niczego nie zapomina.
+(szef floty). Ty gadasz z Jarvem (albo z konkretnym specjalistą), a on rozdziela pracę, odbiera
+wyniki zamkniętych zadań i oddaje jeden rezultat. Działa natywnie na Twoim komputerze (bez Dockera) i niczego nie zapomina.
 
 **Kluczowa zasada:** nie forkujemy Hermesa. Repo jest jedynym źródłem prawdy: w instalacji (`~/.local/share/jarvo`)
 nic nie edytujemy ręcznie. Płatności i zakupy tylko za zgodą człowieka; resztę pracy (logowanie, wysyłka, publikacja,
@@ -34,8 +34,9 @@ Inspiracja: firstmate. Rozmawiasz z jednym agentem, a on prowadzi załogę.
   i konwersje, prototypy i złożenie pakietu końcowego misji robi sam (skille `warsztat/`). Jako szef robi cztery rzeczy:
   1. **intake** — rozumie, czego chcesz, dopytuje tylko o prawdziwe decyzje,
   2. **dispatch** — rozbija cel na karty kanbana i przypisuje snajperom,
-  3. **judge** — każdy wynik wraca w statusie `review`; Jarvo ocenia go według rubryki agenta:
-     akceptuje (`complete`) albo odsyła do poprawki (`request_changes`),
+  3. **samodzielne zamknięcie** — specjalista sprawdza wynik wobec DoD i zamyka kartę przez `kanban_complete`
+     (jakość pilnuje wykonawca i strażnik wtyczki `jarvo-wiedza`),
+  4. **raport** — Jarvo odbiera wynik zamkniętego zadania i przekazuje go właścicielowi,
   4. **raport** — oddaje Ci jeden, sprawdzony wynik.
 - **Bezpośredni kontakt zostaje** — z każdym snajperem pogadasz osobno, ale praca wieloetapowa
   zawsze idzie przez szefa.
@@ -63,11 +64,11 @@ Każdy agent to osobna **dystrybucja Hermesa**: `SOUL.md` (osobowość + zasady)
 Jarvo i 7 specjalistów) i profil hosta `profiles/_host/`. Prywatna nakładka właściciela
 (`<root>/nakladka`, §2a°°) dokłada swoich agentów; na komputerze właściciela to `jarvo-jarodev`, `jarvo-translator`
 i dwóch jego własnych specjalistów, razem 12 profili w `<dane>/profiles/`. Liczba skilli w tabeli = pliki `SKILL.md` w `profiles/<agent>/skills/`
-(Jarvo: 17 `fleet/` + 5 `ekran/` + 1 `social/` + 4 `warsztat/`; roster i skille zewnętrzne dochodzą przy buildzie).
+(Jarvo: 16 `fleet/` + 5 `ekran/` + 1 `social/` + 4 `warsztat/`; roster i skille zewnętrzne dochodzą przy buildzie).
 
 | Agent | Rola | Uchwyt | Pokój HQ | Rozmowa w panelu | Skille |
 |---|---|---|---|---|---|
-| 🛰️ `jarvo` | **Prawa ręka właściciela i szef floty** — intake, misje, karty, ocena wyników, raporty, patrol, szybkie sprawy, dokumenty i konwersje, prototypy, złożenie pakietu końcowego misji, listy do wyboru (produkty i oferty z wielu sklepów, sprawdzone `lista.py`), wgrywanie stron właściciela na hosting, skrzynka linków (link od właściciela → ocena i szkic w skarbcu), kopalnia pomysłów (w briefie jedna rzecz warta zbudowania), komentarze na X z telefonów na polecenie; sam pracuje na ekranie Komputera Jarva (computer use) i na telefonie właściciela (PHONEUSE), zakłada konta, loguje się, wysyła i publikuje; płatność tylko po zgodzie klikniętej przez właściciela w panelu | `@jarvo` | Mostek dowodzenia (`bridge`) | general | 27 |
+| 🛰️ `jarvo` | **Prawa ręka właściciela i szef floty** — intake, misje, karty, odbiór wyników, raporty, patrol, szybkie sprawy, dokumenty i konwersje, prototypy, złożenie pakietu końcowego misji, listy do wyboru (produkty i oferty z wielu sklepów, sprawdzone `lista.py`), wgrywanie stron właściciela na hosting, skrzynka linków (link od właściciela → ocena i szkic w skarbcu), kopalnia pomysłów (w briefie jedna rzecz warta zbudowania), komentarze na X z telefonów na polecenie; sam pracuje na ekranie Komputera Jarva (computer use) i na telefonie właściciela (PHONEUSE), zakłada konta, loguje się, wysyła i publikuje; płatność tylko po zgodzie klikniętej przez właściciela w panelu | `@jarvo` | Mostek dowodzenia (`bridge`) | general | 26 |
 | 🔎 `jarvo-sherlock` | **Researcher-detektyw** — szybki research (domyślnie 10–15 min, raport na jedną stronę), pełne śledztwo na zamówienie, weryfikacja faktów, raporty z cytatami z rejestru źródeł sprawdzanymi przed oddaniem, transkrypcja filmu z linku | `@sherlock` | Gabinet śledczy (`study`) | — (przez Jarva) | 9 |
 | 🌐 `jarvo-web` | **Web Senior Dev** — strony/landingi (z inspiracjami z branży: Inspo + własna baza), SEO techniczne, bezpieczeństwo aplikacji, wydajność, wdrożenie | `@web` | Pracownia webowa (`devlab`) | — (przez Jarva) | 12 |
 | 🎬 `jarvo-studio` | **Marketing i kreacja** — grafiki social, obrazy AI, żywe obrazy (pętla 5 s, warstwy PSD), copy PL, kampanie, kalendarze | `@studio` | Atelier kreatywne (`atelier`) | — (przez Jarva) | 7 |
@@ -237,17 +238,17 @@ Ty (panel Jarvo / `jarvo chat`; Telegram to opcja)
       └─ rozmowy KERNEL, OPERATOR → skrzynka sesji omp (sesje.json), nie Jarvo
 jarvo: intake → MISSION.md → karty kanban (CEL, DoD, GRANICE, WYJŚCIA)
      → snajperzy pracują w swoich workspace'ach
-     → kanban_request_review → jarvo sędziuje (rubryka agenta)
-     → poprawki albo akceptacja → raport efektów
+     → samokontrola DoD + strażnik wtyczki → kanban_complete
+     → Jarvo odbiera wynik → raport efektów
 patrol co 30 min (skrypt bez modelu; budzi Jarva tylko przy anomaliach)
 nowe wersje poniedziałek 07:15, brief 07:50, przegląd tygodnia niedziela 18:50 (cron/jobs.yaml, `jarvo rutyny status`)
 ```
 
 **Kontrakt zlecenia** (`shared/protocol/kontrakt-zlecenia.md`) jest wstrzykiwany do każdego SOUL (Jarvo dostaje
-tylko kształt karty i wyniku oraz zasady wspólne, bez zasad pracy wykonawcy: ~670 tokenów mniej na wywołanie).
-Definiuje strukturę karty (CEL, Definition of Done, WYJŚCIA, GRANICE) i 17 zasad wykonawcy,
-m.in. echo celu, jedna weryfikacja bez osłabiania kontroli, stany dowodu, poprawki po recenzji z prawem
-do sprzeciwu popartego dowodem, **reguła 16: „Blokada to koniec, nie zagadka”** (blokada kończy próbę;
+tylko kształt karty i wyniku oraz zasady wspólne, bez zasad pracy wykonawcy).
+Definiuje strukturę karty (CEL, Definition of Done, WYJŚCIA, GRANICE) i zasady wykonawcy,
+m.in. echo celu, samodzielną pełną weryfikację bez osłabiania kontroli, stany dowodu, samodzielne zamknięcie
+przez `kanban_complete`, **reguła 16: „Blokada to koniec, nie zagadka”** (blokada kończy próbę;
 agent nie szuka obejścia, nie zmienia własnej konfiguracji, nie przyjmuje haseł z czatu, nie loguje się
 w cudze konta, nie obchodzi wykrywania automatu; jedyny wyjątek zapisany w SOUL Łowcy i Sherlocka: raz czytają
 odrzuconą stronę publiczną zapasową przeglądarką Camoufox, skill `ostrozna-przegladarka`, a jej odmowa to koniec; odmowa

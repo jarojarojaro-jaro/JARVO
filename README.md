@@ -2,12 +2,12 @@
 
 Prywatny asystent AI zbudowany na [Hermes Agent](https://github.com/NousResearch/hermes-agent)
 (Nous Research). Na zewnątrz jeden agent, a w środku flota wyspecjalizowanych profili („snajperów”)
-prowadzona przez **Jarva**, szefa floty. Jarvo przyjmuje zlecenia, rozdziela je, ocenia wyniki,
+prowadzona przez **Jarva**, szefa floty. Jarvo przyjmuje zlecenia, rozdziela je, odbiera wyniki,
 pilnuje terminów i niczego nie zapomina. Z każdym specjalistą można też rozmawiać bezpośrednio.
 
 | Agent | Rola |
 |---|---|
-| 🛰️ `jarvo` | Jarvo, szef floty: przyjmuje zlecenia, planuje misje, rozdziela karty, ocenia, raportuje, patroluje; sam robi szybkie sprawy, dokumenty i konwersje, prototypy i składa pakiet końcowy misji; sam pracuje na ekranie Komputera Jarva i na Twoim telefonie (klik, formularze, konta), płatność i wysyłka tylko z Twoją zgodą |
+| 🛰️ `jarvo` | Jarvo, szef floty: przyjmuje zlecenia, planuje misje, rozdziela karty, odbiera wyniki, raportuje, patroluje; sam robi szybkie sprawy, dokumenty i konwersje, prototypy i składa pakiet końcowy misji; sam pracuje na ekranie Komputera Jarva i na Twoim telefonie (klik, formularze, konta), płatność i wysyłka tylko z Twoją zgodą |
 | 🔎 `jarvo-sherlock` | detektyw researchu: wiele źródeł, weryfikacja faktów, raporty z cytatami |
 | 🌐 `jarvo-web` | Web Senior Dev: brand z URL, inspiracje z branży (Inspo), audyty, strony i landingi, SEO, favicony, obrazy |
 | 🎬 `jarvo-studio` | marketing i kreacja: grafiki social, obrazy AI (OpenRouter), copy PL, kampanie |
@@ -119,7 +119,7 @@ sekrety, `scripts/deploy.sh --first-run`, test, rutyny, backupy). Cała flota mi
 | Dokument | O czym |
 |---|---|
 | [PLAN.md](docs/PLAN.md) | wizja, architektura, roadmapa, decyzje |
-| [BOSS.md](docs/BOSS.md) | jak Jarvo trzyma wszystko w kupie: misje, kolejka decyzji, patrol, sędziowanie, eskalacje |
+| [BOSS.md](docs/BOSS.md) | jak Jarvo trzyma wszystko w kupie: misje, kolejka decyzji, patrol, eskalacje |
 | [FLEET.md](docs/FLEET.md) | specyfikacja agentów floty v1 |
 | [PROFILE-SPEC.md](docs/PROFILE-SPEC.md) | anatomia agenta: 10 warstw, kontrakt zlecenia, Definition of Ready |
 | [TOOLBOX.md](docs/TOOLBOX.md) | narzędzia open-source per agent i stan instalacji w obrazie |
@@ -147,7 +147,7 @@ Ty (panel Jarvo / `jarvo chat`; Telegram to opcja, docs/RUNBOOK.md §3)
  └─ gateway Hermesa (multipleks profili) ─┬─ rozmowa z Jarvem → jarvo (szef floty)
                                           └─ @uchwyt albo rozmówca agenta → snajper
 jarvo: intake → MISSION.md → karty kanban (CEL, DoD, GRANICE) → snajperzy pracują w swoich katalogach
-    → kanban_request_review → jarvo sędziuje (rubryka agenta) → poprawki albo akceptacja → raport efektów
+    → samokontrola DoD + kontrola kodu → kanban_complete → raport efektów Jarva
 patrol co 30 min (skrypt bez modelu; budzi Jarva tylko przy anomaliach), brief rano, przegląd tygodnia
 ```
 

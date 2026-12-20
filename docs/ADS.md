@@ -283,7 +283,7 @@ Instalują się **wstrzymane**; same włączają się tylko rutyny Jarva ([BOSS.
 | **Web** | piksel, Conversions API, UTM i baner zgód na stronach docelowych (karta od ads) | ⬜ (brak workflowu w profilu Web) |
 | **Sherlock** | benchmarki branży, reklamy konkurencji (Biblioteka reklam Meta) na potrzeby planu | bez zmian w profilu: zwykłe zlecenie researchu |
 
-Sędzia (Jarvo) dostaje rubrykę `jarvo-ads` (jest: `profiles/jarvo-ads/quality/rubric.md`): plan ma hipotezę i jedną zmienną, planer mocy uruchomiony, koperta zgodna z kartą,
+Rubryka jakości `jarvo-ads` (`profiles/jarvo-ads/quality/rubric.md`, samokontrola i evals): plan ma hipotezę i jedną zmienną, planer mocy uruchomiony, koperta zgodna z kartą,
 raport z P(najlepszy) i uczciwym „remisem”, wnioski zapisane z dowodem, zero akcji A2 bez identyfikatora zgody w dzienniku.
 
 ---

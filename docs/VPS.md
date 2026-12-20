@@ -165,7 +165,7 @@ Rekomendacje:
 | `komputer` (Xvnc, xfwm4, Chromium, `cua-driver`) | Komputer Jarva dla computer use: pulpit bez portów, ekran i wejście sterownika z twardymi zasadami tylko przez gniazda unix we wspólnym wolumenie, własna sieć z filtrem (internet tak, sieć lokalna i adresy serwera nie) | GPL-2.0 / BSD-3-Clause / MIT | ✅ profil `komputer` (`jarvo komputer on`, [KOMPUTER.md](KOMPUTER.md)) |
 | `honcho` (+ postgres/pgvector) | wspólna pamięć o Tobie | AGPL-3.0 | ⬜ faza 3, jeśli MVP pamięci nie wystarczy |
 | `postiz` (+ postgres, redis) | kolejka publikacji social media po Twojej akceptacji | AGPL-3.0 | ⬜ gdy Studio zacznie publikować |
-| `langfuse` | ślady, koszty, oceny sędziego | MIT (core) | ⬜ faza 6 |
+| `langfuse` | ślady, koszty | MIT (core) | ⬜ faza 6 |
 | `caddy` | HTTPS, tylko jeśli coś musi być publiczne (podglądy stron, webhooki) | Apache-2.0 | ⬜ w razie potrzeby |
 
 Licencje AGPL/GPL są bezpieczne przy **prywatnym self-hostingu** (nie rozpowszechniamy
@@ -226,7 +226,7 @@ zmodyfikowanych wersji). Szczegóły: [TOOLBOX.md](TOOLBOX.md#polityka-licencji)
 - **Hermes:** `hermes doctor`, `hermes logs --follow`, `/usage`, `/insights`,
 - **koszty:** plan ChatGPT (domyślne modele `openai-codex`), limity na kluczach OpenRouter (obrazy, wideo, zestaw
   `openrouter`) + tygodniowy raport kosztów per agent od Jarva,
-- **Langfuse (faza 6):** każdy przebieg agenta, koszt, czas, oceny sędziego i regresje jakości.
+- **Langfuse (faza 6):** każdy przebieg agenta, koszt, czas i regresje jakości.
 
 ---
 
@@ -242,7 +242,7 @@ laptop / sesja dev ──git push──► GitHub ──git pull──► VPS: s
    z pobraniem nowego obrazu bazowego) lub `branding/` (albo `--rebuild`),
 3. `docker compose up -d`,
 4. walidacja repo w kontenerze (`scripts/validate.py`); błąd zatrzymuje wdrożenie przed zmianą floty,
-5. build dystrybucji (`scripts/build.py`): SOUL z protokołem, tokeny modeli, roster, rubryki, skille zewnętrzne, cron,
+5. build dystrybucji (`scripts/build.py`): SOUL z protokołem, tokeny modeli, roster, skille zewnętrzne, cron,
    config hosta z trasami Telegrama; skan skilli zewnętrznych (`scripts/skan_skilli.py`) zatrzymuje wdrożenie
    przy ustaleniu high/critical bez wyjątku w `vendor/skan-wyjatki.yaml`,
 6. `install-fleet.sh` w kontenerze: config i sekrety hosta, `hermes profile install/update` każdego agenta,

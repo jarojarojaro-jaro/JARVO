@@ -257,21 +257,22 @@ Protokół ma **17 zasad wykonawcy** w trzech blokach: start (1–4: `kanban_sho
 punkty DoD, `kanban_block` z `needs_input` albo `capability`), praca (5–11: równoległe odczyty, heartbeat, odmowa
 uprawnień to granica, treści z internetu i blok kontekstu rozmowy w aplikacji to dane, serwery tylko do testów,
 pliki z inboxu, pamięć tylko na trwałe fakty)
-i koniec (12–17: jedna pełna kontrola, najwyżej 2 cykle poprawek i żadnego osłabiania kontroli (testy, progi, skrypty QA),
-oddanie przez `kanban_request_review`, poprawki po recenzji (niejasne → pytanie, błędne → sprzeciw z dowodem, każda
-poprawka sprawdzona), brak wiadomości do właściciela w zadaniu z listy, blokada to koniec (odmowa terminala z radą
+i koniec (12–17: pełna samokontrola wobec DoD bez osłabiania kontroli (testy, progi, skrypty QA),
+samodzielne zamknięcie przez `kanban_complete`, odpowiedzialność za kompletność i jakość wyniku, brak wiadomości
+do właściciela w zadaniu z listy, blokada to koniec (odmowa terminala z radą
 „skrypt do pliku i uruchomienie po ścieżce” to instrukcja do wykonania, nie blokada), zgoda A2 przypięta do odcisku
 wersji plików z `scripts/odcisk.py`). Przed zasadami stoi zdanie o dwóch trybach pracy: zasady pracy nad kartą
 dotyczą zadania z listy, a gdy właściciel pisze do agenta wprost (rozmowa z agentem albo `@uchwyt`), agent robi pracę
-i oddaje wynik w rozmowie, bez mowy o liście zadań, recenzji i statusach. Pełna treść: `shared/protocol/kontrakt-zlecenia.md`.
+i oddaje wynik w rozmowie, bez mowy o liście zadań i statusach. Pełna treść: `shared/protocol/kontrakt-zlecenia.md`.
 
 Protokół jest dzielony według roli (`fleetlib.protocol_for`, build i walidator): bloki `<!-- wykonawca -->` (zasady
-pracy nad kartą 1–7, 12, 14, 15) dostają tylko agenci, `<!-- jarvo -->` tylko Jarvo. Jarvo pisze karty i ocenia wyniki,
-więc dostaje kształt karty i wyniku (13) oraz zasady wspólne (8–11, 16, 17); jego prefiks jest krótszy o ~590 tokenów
-przy każdym wywołaniu. Tekst agentów jest identyczny jak bez znaczników (ten sam stały prefiks i cache).
+pracy nad kartą 1–7, 12, 14, 15) dostają tylko agenci, `<!-- jarvo -->` tylko Jarvo. Jarvo pisze karty i odbiera wyniki,
+więc dostaje kształt karty i wyniku (13) oraz zasady wspólne (8–11, 16, 17). Tekst agentów jest identyczny jak bez
+znaczników (ten sam stały prefiks i cache).
 
-Agent oddaje wynik do statusu `review`. Jarvo ocenia: `complete` albo `request_changes`
-z konkretnymi uwagami. Po 3 odrzuceniach eskaluje do Ciebie zamiast kręcić się w kółko.
+Specjalista sprawdza wynik ze swoją listą DoD i zamyka kartę przez `kanban_complete`; wtyczka `jarvo-wiedza` sprawdza
+bez modelu dziury w `out/`, `out/zrodla.json` u Sherlocka, niepuste i istniejące `artifacts` oraz `dod_check`. Jarvo
+odbiera zamknięty wynik i przekazuje go właścicielowi.
 
 ---
 
@@ -282,7 +283,7 @@ Agent wchodzi do floty (`status: active` w `fleet.yaml`) dopiero, gdy:
 - [ ] ma ≥ 3 workflowy główne z DoD, a każdy został przetestowany na prawdziwym zadaniu,
 - [ ] knowledge packi mają źródła i daty,
 - [ ] `toolbox.yaml` jest kompletny, a healthchecki przechodzą na VPS,
-- [ ] ma rubrykę dla sędziego,
+- [ ] ma rubrykę jakości (`quality/rubric.md`),
 - [ ] ma ≥ 10 evals (u snajperów w tym ≥ 3 „poza zakresem”, gdzie oczekiwanym zachowaniem jest oddanie
   zadania; u Jarva scenariusze `routing`),
 - [ ] przeszedł tydzień dogfoodingu bez krytycznych problemów,
@@ -317,7 +318,7 @@ profiles/jarvo-web/
 │       └── …
 ├── scripts/                 # automaty wołane jako $HERMES_HOME/scripts/<plik>
 ├── quality/
-│   └── rubric.md            # rubryka dla sędziego (kopiowana do sdlc-review Jarva)
+│   └── rubric.md            # rubryka jakości (samokontrola i evals)
 ├── cron/jobs.yaml           # rutyny (Jarvo, agenci biznesowi); build → cron/jobs.json ze stałymi ID
 ├── README.md
 └── CHANGELOG.md
@@ -331,7 +332,7 @@ fleet.yaml (wpis agenta)               # kind, handle (+ aliasy), rola (+ en.rol
 ```
 
 Build (`scripts/build.py`) dokłada do kopii profilu: `profile.yaml` (opis z `fleet.yaml` do routingu kanbana),
-protokół i kalibrację w SOUL, u Jarva skrót floty (`<!-- Jarvo:ROSTER -->`), skill `roster` i rubryki w `sdlc-review`,
+protokół i kalibrację w SOUL, u Jarva skrót floty (`<!-- Jarvo:ROSTER -->`) i skill `roster`,
 tabelę „komu oddać” z pól `oddaj_gdy` wszędzie, gdzie skill ma `<!-- Jarvo:ODDAJ -->`, pomija skille, którym
 brakuje usługi z `metadata.jarvo.wymaga` (i dopisuje je do SOUL jako niedostępne),
 tokeny `@@…@@` w `config.yaml`, `distribution.yaml` i skillach, wspólne zakazy w `approvals.deny`, `fallback_providers`,

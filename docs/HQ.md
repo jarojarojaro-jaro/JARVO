@@ -997,8 +997,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   | `GET /eksport/rozmowy?rozmowcy=<klucz>,…&agenci=<profil>,…&pozostale=1` | Ustawienia › Eksport: stałe rozmowy wybranych rozmówców, zwykłe rozmowy z wybranymi agentami (członkowie wątku) i przy `pozostale=1` wszystkie zwykłe rozmowy (z Archiwum, bez kosza), każda raz. Jedna rozmowa = ten sam plik `.md` co wyżej; więcej = `rozmowy-jarvo-<RRRR-MM-DD>.zip` z plikiem `.md` na rozmowę (`rozmowa-<tytuł ASCII>.md`, powtórka z `-2`, `-3`: nazwy bezpieczne na Windows), składany w pliku tymczasowym na dysku i wysyłany kawałkami po 64 KB; pusty wybór = 422 `pusto`, odczyt tylko z panelu (`Sec-Fetch-Site`) |
   | `GET /agenci` | agenci aplikacji: nazwa, uchwyt, aliasy wzmianek, opis (z `JARVO_E2E=1` także testowi); źródło listy „Do:” i podpowiedzi `@` |
   | `GET /przebiegi/<id>`, `POST …/stop`, `…/anuluj`, `…/wyslij-teraz`, `…/zgoda {wybor, request_id}`, `…/dopisz {tekst, klucz?}`, `…/ponow` | przebieg i sterowanie nim |
-  | `GET /karty?id=t_a,t_b` | karty pracy wątku (`hq/plugin/karty.py`, najwyżej 40): `etap` (`czeka`, `pracuje`, `do_oceny`, `ocena`, `poprawki`, `zablokowana`, `gotowe`, `porzucona`), `agent` (wykonawca, nie sędzia, któremu karta przeszła), `od`/`koniec`, `notatka` (heartbeat), `teraz` (ostatni krok sesji pracownika), `podsumowanie` (co zrobił wykonawca), `ocena` (werdykt sędziego), `pliki` (artefakty), `proby`, `powod` (blokada); teksty przez `ochrona.utajnij` |
-  | `GET /karty/<id>` | to samo i `przebieg`: kroki i wypowiedzi z sesji kanbana wykonawcy i sędziego (najwyżej 80 najnowszych); sesję przebiegu wiąże profil, źródło `kanban` i czas startu |
+  | `GET /karty?id=t_a,t_b` | karty pracy wątku (`hq/plugin/karty.py`, najwyżej 40): `etap` (`czeka`, `pracuje`, `zablokowana`, `gotowe`, `porzucona`, a dla starych zadań z historii także `do_oceny`, `ocena`, `poprawki`), `agent` (wykonawca), `od`/`koniec`, `notatka` (heartbeat), `teraz` (ostatni krok sesji pracownika), `podsumowanie` (co zrobił wykonawca), `ocena` (werdykt sędziego dla starych kart z historii), `pliki` (artefakty), `proby`, `powod` (blokada); teksty przez `ochrona.utajnij` |
+  | `GET /karty/<id>` | to samo i `przebieg`: kroki i wypowiedzi z sesji kanbana wykonawcy (a dla starych kart z historii także sędziego; najwyżej 80 najnowszych); sesję przebiegu wiąże profil, źródło `kanban` i czas startu |
   | `GET /strumien`, `POST /strumien/<klient>/subskrypcje` | SSE (wyżej) |
 
   Limity wysyłki: tekst 32 000 znaków, dopisek 4000, do 8 załączników (ścieżki przez `safe_path`) i 4 obrazów
@@ -1090,11 +1090,9 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
 
 - **Karty pracy w wątku** (`hq/web/src/35-karty.js`): przekazanie Jarva (`przekazanie` z `task_id`) to żywa karta
   agenta zamiast linii „Przekazanie: …”: awatar wykonawcy, zadanie bez prefiksu misji, etap z czasem pracy, pasek
-  Start → Praca → Ocena → Gotowe, linia „co teraz” (ostatni krok sesji pracownika albo notatka) i po kliknięciu
-  „Zobacz, jak pracuje …” przebieg pracy wykonawcy i sędziego. Budzenia tych kart nie mają już własnych linii
-  („Karta … · oddana do oceny” powtarzała się przy każdym oddaniu): stan pokazuje karta, a ostatnie `completed` karty
-  to wiadomość `koniec` („<agent> · skończone”: co zrobił, pliki z artefaktów jako zwarta siatka do 6 i „+N”, ocena
-  sędziego); karta bez takiej wiadomości pokazuje ten wynik sama. Karty stoją pod wiadomością agenta, która je
+  Start → Praca → Gotowe (dla starych kart z historii oceny: Start → Praca → Ocena → Gotowe), linia „co teraz” (ostatni krok sesji pracownika albo notatka) i po kliknięciu
+  „Zobacz, jak pracuje …” przebieg pracy wykonawcy (dla starych kart z historii także sędziego). Budzenia tych kart nie mają już własnych linii:
+  stan pokazuje karta, a ostatnie `completed` karty to wiadomość `koniec` („<agent> · skończone”: co zrobił, pliki z artefaktów jako zwarta siatka do 6 i „+N”, a w starych kartach z historii też ocena); karta bez takiej wiadomości pokazuje ten wynik sama. Karty stoją pod wiadomością agenta, która je
   zapowiada, a w trwającej turze od razu pod żywym dymkiem (nie dopiero po końcu tury). Stan z `GET /karty`
   co 4 s, dopóki któraś karta wątku nie jest gotowa, i od razu po `watek.os`; w ukrytej karcie przeglądarki bez
   odpytywania.

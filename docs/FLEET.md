@@ -20,7 +20,7 @@ każdego agenta są w [TOOLBOX.md](TOOLBOX.md), a infrastruktura w [VPS.md](VPS.
 | `jarvo-lowca` | [SOUL](../profiles/jarvo-lowca/SOUL.md) | [7 w `skills/lowca/`](../profiles/jarvo-lowca/skills/lowca) | 3 (wspólne `konwersja-plikow`, `odczyt-ekranu` i `ostrozna-przegladarka`) | krs, ceidg, przetargi, strona, leady, zrodlo | [16](../evals/jarvo-lowca/scenarios.yaml) |
 | `jarvo-mobile` | [SOUL](../profiles/jarvo-mobile/SOUL.md) | [10 w `skills/mobile/`](../profiles/jarvo-mobile/skills/mobile) | 23 (Expo, React Native, ASO; wspólne `konwersja-plikow`, `odczyt-ekranu` i `warsztat-3d`; `vendor/skills.lock.yaml`) | audyt_mobilny, decyzja, zgodnosc, aplikacja, ikony, zrzuty, wrogie, urzadzenie, ios_ci, bramka, sklep_check, pakiet, kadry, wydanie, odrzucenie, ze_strony, utrzymanie, paczki (+ mobile_lib, szablon `expo-jarvo`, workflow iOS) | [34](../evals/jarvo-mobile/scenarios.yaml) |
 
-Mechanika szefa (misje, kolejka decyzji, patrol, sędziowanie): [BOSS.md](BOSS.md).
+Mechanika szefa (misje, kolejka decyzji, patrol, eskalacje): [BOSS.md](BOSS.md).
 
 Legenda przy skillach:
 - **[H]**: skill, który już istnieje w Hermesie (`skills/` albo `optional-skills/`) i tylko go instalujemy w profilu,
@@ -29,7 +29,7 @@ Legenda przy skillach:
 
 | Profil | Rola | Typ | Maks. autonomia bez zgody |
 |---|---|---|---|
-| `jarvo` | Jarvo, szef floty: przyjmuje zlecenia, rozdziela, ocenia, raportuje; sam pracuje na ekranie Komputera Jarva i na telefonie właściciela | orkiestrator | A2 poza płatnością (tworzy karty, ocenia, klika w tle i pisze w aktywnym oknie, wgrywa strony na hosting, wysyła, publikuje i usuwa konto; płatność tylko po zgodzie klikniętej przez właściciela w panelu; okno na wierzch = człowiek) |
+| `jarvo` | Jarvo, szef floty: przyjmuje zlecenia, rozdziela, odbiera wyniki, raportuje; sam pracuje na ekranie Komputera Jarva i na telefonie właściciela | orkiestrator | A2 poza płatnością (tworzy karty, odbiera wyniki, klika w tle i pisze w aktywnym oknie, wgrywa strony na hosting, wysyła, publikuje i usuwa konto; płatność tylko po zgodzie klikniętej przez właściciela w panelu; okno na wierzch = człowiek) |
 | `jarvo-web` | Web Senior Dev: strony od faviconu po SEO | snajper | A2 poza płatnością (buduje i wdraża na produkcję; płatne usługi = zgoda) |
 | `jarvo-sherlock` | Researcher-detektyw: znajduje i weryfikuje | snajper | A1 (czyta, pisze raporty) |
 | `jarvo-studio` | Marketing i kreacja: grafiki, copy, kampanie, social media | snajper | A2 poza płatnością (tworzy i publikuje; reklamy płatne = zgoda) |
@@ -216,16 +216,14 @@ agent”) albo prosi o to Jarva, który woła `jarvo agent nowy --nazwa … --ro
 ## `jarvo`: szef floty
 
 **Misja:** jedyny punkt kontaktu do większych zadań. Rozumie, czego chcesz, rozdziela
-pracę, sprawdza ją i oddaje Ci gotowy, zweryfikowany wynik.
+pracę, odbiera wyniki zamkniętych zadań i oddaje Ci gotowy rezultat.
 
 **Robi:**
 - intake: doprecyzowuje cel i kryteria sukcesu, dopytuje tylko o prawdziwe decyzje; przy mglistym dużym celu
   `wywiad` (jedno pytanie naraz z gotowymi odpowiedziami, najwyżej 6, potem brief),
 - dispatch: tworzy karty kanbana z celem, kontekstem i **Definition of Done**,
   przypisuje je właściwemu agentowi i łączy zależnościami,
-- judge: ocenia każdy wynik według DoD z karty i rubryki danego agenta:
-  `complete` albo `request_changes` z konkretnymi uwagami,
-- raport: jedno podsumowanie z linkami do wyników, ryzykami i decyzjami do podjęcia,
+- raport: odbiera zamknięte wyniki specjalistów i daje jedno podsumowanie z linkami do wyników, ryzykami i decyzjami do podjęcia,
 - wgrywanie stron właściciela na hosting (`wgrywanie-stron`, `wgraj.py`): plan z odciskiem, wgranie tego odcisku
   na Twoje polecenie z kopią na serwerze i weryfikacją sumami, cofnięcie do tagu,
 - skrzynka linków (`skrzynka-linkow`, narzędzie `pobierz_link`, `pobierz_link.py`): wpis X, film YouTube albo strona
@@ -256,8 +254,7 @@ pracę, sprawdza ją i oddaje Ci gotowy, zweryfikowany wynik.
 | Duże cele (np. „wypuść nowy produkt”) | rozbicie na kilka kart, np. sherlock → web + studio → złożenie (karta Jarva, `zlozenie-pakietu`) |
 
 **Skille:** [T] `intake`, `wywiad`, `dispatch-playbook` (jak pisać karty z DoD, typowe przepływy),
-`mission-ledger` (dziennik misji i raport końcowy), `decision-queue`, `sdlc-review` (sędzia; rubryki agentów
-`references/rubric-<agent>.md` generowane z ich `quality/rubric.md`), `patrol`, `daily-brief`, `weekly-review`,
+`mission-ledger` (dziennik misji i raport końcowy), `decision-queue`, `patrol`, `daily-brief`, `weekly-review`,
 `onboarding-interview`, `fleet-improvement`, `wgrywanie-stron` (strony właściciela na hosting po SSH: plan,
 odcisk, wgranie z kopią i weryfikacją sumami, cofnięcie; `wgraj.py`), `skrzynka-linkow` (link od właściciela:
 pobranie narzędziem `pobierz_link`, ocena, szkic w skarbcu zawsze, z nauki próba albo zlecenie; `pobierz_link.py`), `kopalnia-pomyslow` (w porannym
@@ -338,8 +335,7 @@ z branży klienta (katalog Inspo albo własna baza w skarbcu) i zapisuje, co z n
 - [T] `szybki-audyt`: pierwszy audyt strony, podstawy w kilka minut: `szybki_audyt.py` na lokalnej kopii (title
   i description, H1/H2, alt, waga i format obrazów, waga strony głównej, przewijanie w bok na 390 i 1440 px,
   indeksowanie, Open Graph, martwe linki wewnętrzne), raport na stronę z 5 najważniejszymi poprawkami, jedno
-  spojrzenie na montaż zrzutów (1600 px); sędzia ocenia go w jednej lekkiej rundzie. Twardy limit wzroku na
-  kartę (strażnik `jarvo-wiedza`): wykonawca 2 wywołania, sędzia 1
+  spojrzenie na montaż zrzutów (1600 px). Twardy limit wzroku na kartę (strażnik `jarvo-wiedza`): wykonawca 2 wywołania
 - [T] `audyt-strony` (głęboki, tylko na prośbę właściciela): Lighthouse, dostępność (axe), SEO, obrazy i responsywność (zrzuty na kilku
   szerokościach), wynik jako raport z priorytetami; aplikacja z bazą i API: lista wydajności backendu (11 punktów:
   indeksy, polityki RLS, N+1, stronicowanie, praca w tle, region serwera przy bazie, cache, strumień odpowiedzi AI)
@@ -366,7 +362,7 @@ z branży klienta (katalog Inspo albo własna baza w skarbcu) i zapisuje, co z n
 Playwright, sharp, favicons, dembrandt (wyciąganie brandu), linkinator, html-validate; MCP `inspo` (katalog stron
 Inspo, lokalnie po stdio, włączony w `config.yaml`, startuje przy pierwszym użyciu), MCP `context7` zaplanowany. Pełna lista: [TOOLBOX.md](TOOLBOX.md#jarvo-web-web-senior-dev).
 
-**Rubryka sędziego (DoD):** strona buduje się bez błędów, Lighthouse ≥ 90 we wszystkich
+**Rubryka jakości (DoD):** strona buduje się bez błędów, Lighthouse ≥ 90 we wszystkich
 kategoriach (albo uzasadnienie), komplet faviconów i meta, poprawne zrzuty mobile i desktop,
 zgodność z brand kitem.
 
@@ -380,8 +376,7 @@ zgodność z brand kitem.
 składa całość i **weryfikuje**, co jest prawdą.
 
 **Szybki research (domyślny, [T] `szybki-research`, 12.11):** 10–15 minut, ok. 20 wywołań, raport na jedną stronę
-(odpowiedź, 3–7 ustaleń z cytatami, rekomendacja, luki), bez podagentów; ocena Jarva w jednej rundzie, poprawki tylko
-za błąd faktu, który zmienia rekomendację. Pełna metoda poniżej tylko na zamówienie „pełny” albo „głęboki” research.
+(odpowiedź, 3–7 ustaleń z cytatami, rekomendacja, luki), bez podagentów. Pełna metoda poniżej tylko na zamówienie „pełny” albo „głęboki” research.
 
 **Metoda Sherlocka (pełne śledztwo na zamówienie, [T] `metoda-sherlocka`):**
 1. Rozbicie pytania na hipotezy i wątki.
@@ -413,7 +408,7 @@ z tekstami stron i cytatami-dowodami (`sources.py`, `out/zrodla.json`), archiwum
 (`sources.py --archive`: HTML i tekst; ArchiveBox jako opcjonalny sidecar w planach), delegowanie wątków.
 Pełna lista: [TOOLBOX.md](TOOLBOX.md#jarvo-sherlock-researcher-detektyw).
 
-**Rubryka sędziego (DoD):** każde kluczowe twierdzenie ma źródło, podany poziom pewności,
+**Rubryka jakości (DoD):** każde kluczowe twierdzenie ma źródło, podany poziom pewności,
 sprzeczności wypisane, daty źródeł podane, jasna odpowiedź na pierwotne pytanie.
 
 **Nie robi:** stron, grafik ani treści promocyjnych. Tylko dowody i wnioski.
@@ -450,7 +445,7 @@ Pełna lista: [TOOLBOX.md](TOOLBOX.md#jarvo-studio-marketing-i-kreacja).
 - [T] `formaty-platform` (specyfikacje i szablony), [T] `grafika-social` (szablony HTML do PNG w brand kicie),
   [T] `pakiet-kampanii` (posty + grafiki + brief wideo + kalendarz), [T] `generacja-ai` (obrazy), [T] `copy-pl` (+ sito AI-izmów), [T] `zywy-obraz` (pętla 5 s i warstwy PSD z lemo-wake), [T] `publikacja`
 
-**Rubryka sędziego (DoD):** właściwe formaty i wymiary dla platformy, zgodność z brand kitem,
+**Rubryka jakości (DoD):** właściwe formaty i wymiary dla platformy, zgodność z brand kitem,
 tekst bez „AI-izmów”, pliki gotowe do publikacji, przy kampanii z filmem: brief dla Wideografa.
 
 **Zasada:** **nie publikuje sam.** Przygotowuje pakiet do publikacji, a publikacja wymaga Twojej zgody.
@@ -606,5 +601,4 @@ i `templates/ci/jarvo-ios.yml`.
 8. Ekran (computer use na Komputerze Jarva, po kanale z twardymi zasadami, etapy K0–K3 w [KOMPUTER.md](KOMPUTER.md)): najpierw osobny agent, od 2026-11-14 robi to sam `jarvo`.
 
 Pierwszy wspólny test floty: **„wypuść landing nowego produktu”**. Sherlock robi research
-i słowa kluczowe, web buduje stronę, studio przygotowuje grafiki i posty, Jarvo składa
-wszystko w pakiet i ocenia każdy etap.
+i słowa kluczowe, web buduje stronę, studio przygotowuje grafiki i posty, każdy specjalista sprawdza swój wynik i zamyka kartę, a Jarvo składa wszystko w pakiet końcowy.

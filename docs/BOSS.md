@@ -1,12 +1,11 @@
 # Jarvo jako Boss: jak to wszystko się spina
 
 Ten dokument opisuje **mechanikę dowodzenia**: jak Jarvo przyjmuje zlecenia, rozdziela je,
-pilnuje, ocenia, pamięta i raportuje. Każdy mechanizm jest oparty na prymitywie, który
+pilnuje, pamięta i raportuje. Każdy mechanizm jest oparty na prymitywie, który
 **naprawdę istnieje w Hermesie**. Sprawdziłem to w kodzie (`hermes-agent@48ac948`, 2026-09-26),
 więc nic tu nie jest „do dopisania w rdzeniu”.
 
-Inspiracje: kontrakt pierwszego oficera z [firstmate](https://github.com/kunchenguid/firstmate)
-(MIT) i skill `sdlc-review` z Hermesa (MIT).
+Inspiracja: kontrakt pierwszego oficera z [firstmate](https://github.com/kunchenguid/firstmate) (MIT).
 
 ---
 
@@ -19,7 +18,7 @@ stanu „w rozmowie”, tylko w trzech trwałych miejscach:
 
 | Co | Gdzie | Kto pisze |
 |---|---|---|
-| **Praca** (zadania, statusy, przekazania, oceny) | tablica kanban Hermesa (`kanban.db`) | Jarvo, agenci, dispatcher |
+| **Praca** (zadania, statusy, przekazania, wyniki) | tablica kanban Hermesa (`kanban.db`) | Jarvo, agenci, dispatcher |
 | **Misje** (Twoja intencja, decyzje, plan, raport końcowy) | `/opt/data/jarvo/missions/<ID>/MISSION.md` + `INDEX.md` | Jarvo |
 | **Wiedza o Tobie i zasady stałe** | pamięć profilu `jarvo` (`MEMORY.md`, `USER.md`) + profil użytkownika | Jarvo |
 
@@ -36,7 +35,7 @@ Dzięki temu po każdym restarcie, kompresji czy nowej rozmowie Jarvo odtwarza p
   ┌──────────────┐  kanban_create (karty z kontraktem)   ┌───────────────────┐
   │ jarvo (czat)  │ ─────────────────────────────────────► │  dispatcher (gw)   │
   │  Boss        │ ◄── notify+wake: completed / blocked / │  co 30 s spawnuje  │
-  └──────┬───────┘     review_requested / gave_up         │  pracowników       │
+  └──────┬───────┘     gave_up                            │  pracowników       │
          │ patrol (cron + skrypt, 0 tokenów gdy cisza)     └────────┬──────────┘
          │                                                          │ hermes -p <agent> chat -q
          ▼                                                          ▼
@@ -44,31 +43,22 @@ Dzięki temu po każdym restarcie, kompresji czy nowej rozmowie Jarvo odtwarza p
                                                    jarvo-wideo / jarvo-ads / jarvo-lowca /
                                                    jarvo-mobile /
                                                    jarvo (ekran, dokumenty, złożenie, długie)
-                                                            │ kanban_request_review(reviewer="jarvo")
+                                                            │ samokontrola DoD + strażnik wtyczki
                                                             ▼
-                                                   jarvo (pracownik-sędzia, lane "review")
-                                                   skill sdlc-review (nasza wersja z rubrykami)
-                                                   → kanban_complete  albo  kanban_request_changes
+                                                   kanban_complete (zamyka sam wykonawca)
 ```
 
 - **`jarvo` w czacie (Boss):** przyjmuje zlecenie, zakłada misję, tworzy karty, odbiera
-  zdarzenia, prowadzi kolejkę decyzji, raportuje. Sam pracuje na ekranie Komputera Jarva i na telefonie
+  zdarzenia i wyniki zamkniętych zadań, prowadzi kolejkę decyzji, raportuje. Sam pracuje na ekranie Komputera Jarva i na telefonie
   właściciela; dłuższą pracę na ekranie (więcej niż kilka minut) daje na kartę przypisaną do siebie
   (toolsety: kanban, memory, file, web, session_search, clarify, todo, skills, cronjob, computer_use, komputer,
-  terminal; w HQ bez clarify).
-- **`jarvo` jako pracownik-sędzia:** kiedy snajper odda kartę do recenzji, dispatcher uruchamia
-  profil `jarvo` w torze „review” z wymuszonym skillem `sdlc-review`. Nasza wersja tego skilla
-  (w profilu `jarvo`) zastępuje wbudowaną i zawiera rubryki każdego agenta. Pracownik ma
-  platformę CLI, a więc terminal, przeglądarkę i pliki, żeby **samemu zweryfikować** wynik
-  (uruchomić Lighthouse, otworzyć źródła, sprawdzić wymiary grafik). Nigdy nie edytuje wyniku.
-- **Snajperzy:** dostają kartę, pracują w swoim katalogu misji, na końcu wołają
-  `kanban_request_review(reviewer="jarvo")` z samokontrolą wobec DoD. Gdy agent pominie `reviewer`, dopisuje go
-  strażnik wtyczki `jarvo-wiedza` (docs/WIEDZA.md): bez niego Hermes zostawiał kartę u wykonawcy, a tor review
-  uruchamiał go znowu, więc nikt niezależny nie sprawdzał wyniku. Ten sam strażnik nie pozwala wykonawcy zamknąć
-  własnej karty (`kanban_complete`): zamyka sędzia po ocenie. Nie przyjmie też oddania z treścią zastępczą w `out/`
-  („[TU WPISZ…]”, lorem ipsum, `JARVO-TODO`), a od Sherlocka bez rejestru źródeł `out/zrodla.json`. Sędzia ocenia
-  wynik rubryką i testem wartości („czy właściciel pokazałby to klientowi”, `sdlc-review` krok 4c), a wynik
-  wizualny tylko po obejrzeniu go narzędziem vision.
+  terminal; w HQ bez clarify). Nie sprawdza i nie poprawia pracy specjalistów.
+- **Snajperzy:** dostają kartę, pracują w swoim katalogu misji, sprawdzają wynik wobec DoD i zamykają zadanie sami
+  przez `kanban_complete(summary=…, metadata={artifacts, dod_check, risks})`. Strażnik wtyczki `jarvo-wiedza`
+  (docs/WIEDZA.md) przy `kanban_complete` na własnej karcie sprawdza bez dodatkowego modelu: dziury w `out/`
+  („[TU WPISZ…]”, lorem ipsum, `JARVO-TODO`), u Sherlocka rejestr źródeł `out/zrodla.json`, niepuste i istniejące
+  `artifacts` oraz niepuste `dod_check`. Wywołania `kanban_request_review` i `kanban_request_changes` na własnej
+  karcie dostają blokadę z radą zamknięcia przez `kanban_complete`.
 - **Host (`default`):** profil techniczny. Trzyma token bota, uruchamia gateway (multipleks
   wszystkich profili), dispatcher kanbana i trasy `profile_routes`. Nie rozmawia z Tobą.
 
@@ -120,25 +110,20 @@ Snajper pracuje według swojego SOUL i skilli. Protokół (wspólny, wklejany do
 - przy długiej pracy wysyła `kanban_heartbeat`,
 - brakuje mu informacji → `kanban_block(kind="needs_input", reason=…)` z konkretnym pytaniem,
 - zadanie poza zakresem → `kanban_block(kind="capability", reason=…)` z sugestią, kto powinien je dostać,
-- koniec → `kanban_request_review(reviewer="jarvo", summary=…, metadata={artifacts, dod_check, …})`.
+- koniec → samokontrola wobec DoD i `kanban_complete(summary=…, metadata={artifacts, dod_check, risks, …})`.
 
-### 3.4 Ocena (Judge)
+### 3.4 Kontrola bez modelu i odbiór wyniku
 
-Pracownik-sędzia `jarvo` (skill `sdlc-review`, wersja Jarvo):
-1. puszcza linter kontraktu `kontrakt.py` (bez modelu: sekcje karty, artefakty na dysku, `dod_check` punkt w punkt
-   z DoD, każdy ze stanem i dowodem), potem czyta kartę, DoD i przekazanie (`kanban_show`),
-2. ładuje **rubrykę agenta** (`references/rubric-<agent>.md`),
-3. zmienia perspektywę w kolejnych rundach: **1: artefakt** (czyta wynik „na zimno”),
-   **2: wykonanie** (uruchamia i sprawdza sam), **3+: kontrakt** (audyt wobec oryginalnego DoD
-   i poprzednich uwag; uwaga odparta przez wykonawcę dowodem jest zamknięta, osłabiona kontrola to błąd blokujący),
-4. werdykt: `kanban_complete` (akceptacja z listą sprawdzeń) albo komentarz z numerowanymi
-   uwagami + `kanban_request_changes` (wraca do tego samego snajpera), albo `kanban_block`
-   (potrzebna Twoja decyzja),
-5. **po 3 odrzuceniach tej samej karty eskaluje do Ciebie** zamiast kręcić się w kółko.
+Jakości pilnuje sam specjalista (swoja lista DoD i rubryka `quality/rubric.md`) oraz kod bez dodatkowego
+uruchomienia modelu:
+1. wtyczka `jarvo-wiedza` przy `kanban_complete` na własnej karcie sprawdza dziury w `out/`, `out/zrodla.json` u Sherlocka,
+   niepuste i istniejące `artifacts` oraz `dod_check`,
+2. linter kontraktu `kontrakt.py` potrafi bez modelu sprawdzić sekcje karty, artefakty i `dod_check` z przebiegu `completed`,
+3. zamknięta karta budzi Jarva zdarzeniem `completed`, a Jarvo odbiera wynik i przekazuje go właścicielowi.
 
 ### 3.5 Zamknięcie misji
 
-Gdy karta „Złożenie” zostanie zaakceptowana (albo jedyna karta misji), Jarvo w czacie dostaje
+Gdy karta „Złożenie” zostanie zamknięta (albo jedyna karta misji), Jarvo w czacie dostaje
 zdarzenie `completed`:
 1. aktualizuje `MISSION.md` (status, artefakty, decyzje, koszty jeśli znane),
 2. wysyła **jeden raport końcowy** według formatu z sekcji 6,
@@ -151,8 +136,8 @@ zdarzenie `completed`:
 
 | Mechanizm | Jak działa | Koszt |
 |---|---|---|
-| **Wake po zdarzeniu** | karty tworzone z czatu są subskrybowane w trybie `notify+wake`: `completed`, `blocked`, `gave_up`, `crashed`, `timed_out`, `review_requested`, `changes_requested`, `block_loop_detected` budzą Jarva w tym samym czacie | tura modelu tylko przy zdarzeniu |
-| **Cisza, gdy nic do powiedzenia** | Jarvo odpowiada `[SILENT]` na rutynowe zdarzenia (oddanie do oceny, odesłanie do poprawki, zakończenie karty pośredniej). **W rozmowie nie ocenia kart** (SOUL, zasada 12): werdykt wydaje tylko pracownik toru review, a wtyczka `jarvo-zgody` blokuje w rozmowie `kanban_complete`, `kanban_request_review` i `kanban_request_changes` na karcie `running` albo `review` oraz `kanban_block` na karcie `review` (12.11: ocena w czacie i w torze review dała sprzeczne werdykty). Kartę w pracy (`running`) rozmowa zatrzymuje przez `kanban_block` z powodem, nigdy `kill` pracownika (16.11: dyspozytor uruchamiał kartę od nowa; wtyczka blokuje takie `kill`). Telegram bez komunikatów pośrednich (`display.platforms.telegram.interim_assistant_messages: false`) | brak wiadomości |
+| **Wake po zdarzeniu** | karty tworzone z czatu są subskrybowane w trybie `notify+wake`: `completed`, `blocked`, `gave_up`, `crashed`, `timed_out`, `block_loop_detected` budzą Jarva w tym samym czacie | tura modelu tylko przy zdarzeniu |
+| **Cisza, gdy nic do powiedzenia** | Jarvo odpowiada `[SILENT]` na pośrednie zdarzenia (zakończenie karty pośredniej). Rozmowa nie zamyka kart w toku: wtyczka `jarvo-zgody` blokuje w rozmowie zamknięcie karty w statusie `running` lub `review`. Kartę w pracy (`running`) rozmowa zatrzymuje przez `kanban_block` z powodem, nigdy `kill` pracownika (wtyczka blokuje takie `kill`). Telegram bez komunikatów pośrednich (`display.platforms.telegram.interim_assistant_messages: false`) | brak wiadomości |
 | **Patrol** (cron co 30 min) | skrypt `patrol.py` czyta tablicę **bez modelu**: zablokowane karty bez eskalacji, karty w `triage`, recenzje wiszące za długo, gotowe karty, których nikt nie podjął (dispatcher padł?), misje z wszystkimi kartami `done`, ale bez raportu, karty z przekroczonym czasem, ostrzeżenia diagnostyki kanbana Hermesa, karty z INDEX-u, których nie ma na tablicy. Ta sama anomalia budzi Jarva najwyżej co 12 h (wtedy płytkie myślenie: dane zebrał skrypt). Brak nowych anomalii = `{"wakeAgent": false}`, czyli 0 tokenów. Raport idzie do kanału Aktualizacje; do rozmowy z Jarvem trafia tylko jego linia „Do decyzji: …” (jedno proste zdanie, tylko przy nowej decyzji, `rozmowcy.TYLKO_DECYZJE`) | 0 zł w ciszy |
 | **Circuit breakers Hermesa** | `failure_limit` (2), limit naruszeń protokołu (3), wykrywanie pętli blokad → `triage`, reclaim martwych pracowników | wbudowane |
 | **Poranny brief** (cron codziennie 07:50) | co w toku, co czeka na Twoją decyzję, co skończone wczoraj, co zaplanowane; sekcja „Agenci biznesowi” (skrypt `fleet_report.py` bez modelu, też w przeglądzie tygodnia): na każdego agenta z `marka` liczby lejka (statusy, nowe w 24 h i 7 dni, szkice czekające na Twoją zgodę), wstrzymane rutyny, przydzielony telefon i brand kit `brands/<marka>/BRAND.md`, plus linia ostatniego zwiadu zewnętrznej sesji Kernel, jeśli jest jej `stan.json` (`JARVO_KERNEL_STAN`, domyślnie `~/kernel/stan.json`); brak danych = jedna linia, co brakuje; szkice czekające na Twoją zgodę budzą brief także w cichy dzień; wiadomość trafia też do historii rozmowy z Jarvem (`attach_to_session`, tak samo patrol i przegląd tygodnia), więc odpowiadasz zwykłą wiadomością „1 ok, 2 nie, …” | najwyżej 1 tura w dzień roboczy, płytkie myślenie (dane zebrał skrypt); pusty dzień = 0 tokenów |
@@ -357,8 +342,7 @@ albo robi zadanie sam (szybkie i przekrojowe) z adnotacją „poza snajperami”
 Stan według [PLAN.md §6](PLAN.md#6-roadmapa): ✅ sprawdzone lokalnie · 🟡 zakodowane, czeka na test na VPS
 z prawdziwymi modelami.
 
-- 🟡 snajper → `kanban_request_review(reviewer="jarvo")` → pracownik `jarvo` z naszym `sdlc-review` → werdykt,
-- 🟡 `request_changes` wraca do tego samego snajpera, a re-review trafia znowu do `jarvo`,
+- 🟡 snajper → samokontrola DoD + strażnik wtyczki → `kanban_complete` → Jarvo odbiera wynik,
 - 🟡 rozmowa z `jarvo` dostaje wake po zdarzeniach i potrafi odpowiedzieć `[SILENT]`,
 - ✅ patrol: skrypt bez anomalii nie budzi modelu (prawdziwa tablica, cron z bramką skryptu);
   🟡 z anomalią budzi i dostarcza wiadomość,
