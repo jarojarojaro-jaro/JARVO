@@ -41,7 +41,7 @@ RUN set -e; extras=" $(echo "$JARVO_EXTRAS" | tr ',' ' ') "; \
     rm -rf /var/lib/apt/lists/*
 
 # --- uv z magazynu narzędzi obrazu Hermesa (jego menedżer pm; obraz nie wystawia uv w PATH)
-RUN set -e; uv="$(cd /opt/hermes && python3 -c 'from pm import installed_package; print(installed_package("uv").binary)')"; \
+RUN set -e; uv="$(cd /opt/hermes && python3 -c 'from pm.install import uv_launcher; print(uv_launcher("uv") or "")')"; \
     [ -x "$uv" ] || { echo "Obraz Hermesa nie ma uv w magazynie narzędzi pm" >&2; exit 1; }; \
     ln -sf "$uv" /usr/local/bin/uv && uv --version
 
