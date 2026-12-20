@@ -3161,7 +3161,7 @@ function AskAgent({ ask, setAsk, path, saveNow, time, sel, onOpen, notes, addNot
       <button type="button" class="thq-ed-btn is-main" disabled=${!canSend} onClick=${send}>${ask.busy ? "…"
         : open.length ? L(`Wyślij (${open.length} ${plForma(open.length, ["uwaga", "uwagi", "uwag"])})`, `Send (${open.length} note${open.length === 1 ? "" : "s"})`) : L("Wyślij", "Send")}</button>
     </div>
-    ${(ask.reply || ask.busy) && html`<div class="thq-ed-reply"><${Markdown} text=${ask.reply || L("Wideograf pracuje…", "Working…")}/></div>`}
+    ${(ask.reply || ask.busy) && html`<div class="thq-ed-reply"><${TrescMd} tekst=${ask.reply || L("Wideograf pracuje…", "Working…")} zywy=${ask.busy}/></div>`}
     ${ask.error && html`<p class="thq-ed-bad">${ask.error}</p>`}
     ${vids.map((v) => html`<button key=${v} type="button" class="thq-ed-btn" onClick=${() => onOpen(fileFromPath(v))}>${ED_ICON.film}${Sciezki.nazwa(v)}</button>`)}
   </div>`;
