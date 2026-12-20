@@ -701,8 +701,7 @@ mod testy {
     #[test]
     fn flagi_procesu_w_tle() {
         // CREATE_NO_WINDOW i CREATE_NEW_PROCESS_GROUP, bez DETACHED_PROCESS (wyklucza się z CREATE_NO_WINDOW)
-        assert!(FLAGI_TLA_WINDOWS & 0x0800_0000 != 0 && FLAGI_TLA_WINDOWS & 0x0000_0200 != 0);
-        assert_eq!(FLAGI_TLA_WINDOWS & 0x0000_0008, 0);
+        assert_eq!(FLAGI_TLA_WINDOWS, 0x0800_0000 | 0x0000_0200);
         assert_eq!(flagi_tla(), if WINDOWS { FLAGI_TLA_WINDOWS } else { 0 });
     }
 

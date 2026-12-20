@@ -9,7 +9,7 @@ use jarvo_rdzen::przenosne::{self as rdzen, Blokada};
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyByteArray, PyBytes, PyString, PyTuple};
+use pyo3::types::{PyBool, PyByteArray, PyBytes, PyString, PyTuple};
 
 use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, wyjatek};
 
@@ -73,7 +73,7 @@ fn czytaj_tekst<'py>(
 
 /// Domyślne `czekaj` (Pythonowe `True`).
 fn prawda() -> Py<PyAny> {
-    Python::attach(|py| py.True().to_owned().into_any().unbind())
+    Python::attach(|py| PyBool::new(py, true).to_owned().into_any().unbind())
 }
 
 /// Blokada wyłączna na pliku `sciezka` (tworzony, gdy brak). `with Zamek(p):` czeka; `Zamek(p, czekaj=False)`

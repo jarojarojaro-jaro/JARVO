@@ -289,10 +289,10 @@ pub fn uklad(env: &impl Otoczenie) -> Result<Uklad, Blad> {
     }
     let mut program = root.join("program");
     if WINDOWS && !system::ascii(program.as_os_str()) {
-        if root.exists() {
-            if let Some(krotka) = krotka_sciezka(&root) {
-                program = krotka.join("program");
-            }
+        if root.exists()
+            && let Some(krotka) = krotka_sciezka(&root)
+        {
+            program = krotka.join("program");
         }
         if !system::ascii(program.as_os_str()) {
             return Err(Blad::komunikat(

@@ -74,12 +74,15 @@ fn rodzina(system: Option<&str>) -> Rodzina {
     }
 }
 
+/// Szukanie programu `(nazwa, path)` jak `shutil.which`: ścieżka albo `None`, błąd z wywołania Pythona.
+pub type Ktory<'a, E> = dyn FnMut(&str, Option<&OsStr>) -> Result<Option<OsString>, E> + 'a;
+
 /// Miejsca Google Chrome stable dla systemu, w kolejności szukania (bez zmiennej próby). `ktory(nazwa, path)`
 /// szuka programu jak `shutil.which` (domyślnie `system::ktory`), `dom` zastępuje katalog domowy dla macOS.
 pub fn kandydaci<E: From<Blad>>(
     env: &impl Otoczenie,
     system: Option<&str>,
-    ktory: &mut dyn FnMut(&str, Option<&OsStr>) -> Result<Option<OsString>, E>,
+    ktory: &mut Ktory<'_, E>,
     dom: Option<&OsStr>,
 ) -> Result<Vec<OsString>, E> {
     match rodzina(system) {
@@ -137,7 +140,7 @@ pub fn kandydaci<E: From<Blad>>(
 pub fn znajdz<E: From<Blad>>(
     env: &impl Otoczenie,
     system: Option<&str>,
-    ktory: &mut dyn FnMut(&str, Option<&OsStr>) -> Result<Option<OsString>, E>,
+    ktory: &mut Ktory<'_, E>,
     istnieje: &mut dyn FnMut(&OsStr) -> Result<bool, E>,
     dom: Option<&OsStr>,
 ) -> Result<Option<OsString>, E> {

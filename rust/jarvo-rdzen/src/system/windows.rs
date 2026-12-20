@@ -424,10 +424,10 @@ fn sciezka_koncowa_luzna(mut sciezka: Vec<u8>) -> io::Result<Vec<u8>> {
         if !numer.is_some_and(|k| DOZWOLONE.contains(&k)) {
             return Err(blad);
         }
-        if let Ok(nowa) = czytaj_dowiazania(sciezka.clone()) {
-            if nowa != sciezka {
-                return Ok(dolacz(&nowa, &ogon));
-            }
+        if let Ok(nowa) = czytaj_dowiazania(sciezka.clone())
+            && nowa != sciezka
+        {
+            return Ok(dolacz(&nowa, &ogon));
         }
         let (glowa, nazwa) = if numer.is_some_and(|k| [1, 5, 32, 50, 87, 1920, 1921].contains(&k)) {
             match wpis_katalogu(&z_bajtow_sciezki(sciezka.clone())) {

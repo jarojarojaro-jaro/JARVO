@@ -130,6 +130,11 @@ mod testy {
     }
 
     #[test]
+    fn separator_tylko_ukosnik() {
+        assert!(jest_sep(b'/') && !jest_sep(b'\\') && !jest_sep(b'a'));
+    }
+
+    #[test]
     fn normpath_jak_posixpath() {
         assert_eq!(s(normpath(b"")), ".");
         assert_eq!(s(normpath(b"/a//b/./c/../d/")), "/a/b/d");
