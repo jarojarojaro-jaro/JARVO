@@ -214,7 +214,9 @@ class EkranNatywny(wejscie.Ekran):
 
     def ustaw_pauze(self, tak: bool, powod: str = "", kto: str = "wlasciciel", rozmowa: str = "") -> None:
         if tak:
-            stan = {"kto": kto, "od": datetime.now(timezone.utc).isoformat(), "powod": wejscie.czysty_powod(powod)}
+            # time.time(), ten sam zegar co czas wiadomości w rozmowy.db (na Windows datetime.now bywa o kilkanaście ms starszy)
+            stan = {"kto": kto, "od": datetime.fromtimestamp(time.time(), timezone.utc).isoformat(),
+                    "powod": wejscie.czysty_powod(powod)}
             self.plik_pauzy.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.plik_pauzy.with_name(self.plik_pauzy.name + ".tmp")
             tmp.write_text(json.dumps(stan, ensure_ascii=False) + "\n", encoding="utf-8")
