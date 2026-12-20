@@ -492,6 +492,35 @@ def test_karta_tylko_jako_pierwsza_wiadomosc(usluga):
         plik.unlink(missing_ok=True)
 
 
+def test_nowa_wiadomosc_wlasciciela_zdejmuje_prosbe_jarva_o_przejecie(usluga):
+    """18.12 Jarvo oddał okno właścicielowi, a jego następne polecenie stanęło na „Komputer wstrzymany, kliknij
+    Wznów”: wiadomość właściciela napisana po oddaniu okna zdejmuje pauzę floty, przejęcia przez właściciela nie."""
+    import hashlib
+    from hq.plugin.rozmowy import Rozmowy
+
+    db = Rozmowy(usluga.root / "dane/jarvo/state/rozmowy.db")
+    db.migruj()
+    wid = db.utworz_watek()["id"]
+    wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Kup telefon")
+    p = db.dodaj_przebieg(watek_id=wid, wpis_id=wpis["id"], agent="jarvo", sesja_id="zakup", stan="pracuje")
+    rozmowa = hashlib.sha256(b"zakup").hexdigest()[:16]
+    w = usluga.wejscie
+    stan = lambda: w.polecenie({"polecenie": "stan", "rozmowa": rozmowa})["wstrzymane"]
+    assert w.polecenie({"polecenie": "pauza", "powod": "Kliknij Zapłać"})["pauza"]["kto"] == "flota"
+    assert stan() is True                                           # wiadomość sprzed oddania okna nie wznawia
+    assert w.polecenie({"polecenie": "stan", "rozmowa": "inna"})["wstrzymane"] is True
+    db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Zrób teraz zdjęcie w ElevenLabs")
+    assert stan() is False and w.ekran.pauza is None
+    w.polecenie({"polecenie": "przejmij", "token": usluga.token})
+    db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="i jeszcze jedno")
+    assert w.polecenie({"polecenie": "stan", "rozmowa": rozmowa, "token": usluga.token})["wstrzymane"] is True
+    w.polecenie({"polecenie": "wznow", "token": usluga.token})
+    w.polecenie({"polecenie": "pauza", "powod": "Kliknij Zapłać"})
+    db.zmien_przebieg(p["id"], stan="gotowe")                       # bez trwającej tury właściciela pauza zostaje
+    db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="nowa")
+    assert stan() is True
+
+
 def test_ster_pauza_wznowienie_tylko_z_tokenem(usluga):
     adres = kanal.adres(usluga.root, "ster")
     assert kanal.zapytaj(adres, {"polecenie": "stan"})["ok"]

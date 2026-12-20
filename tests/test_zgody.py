@@ -1593,6 +1593,16 @@ def test_auto_platnosc_jedyna_prosba(sr, smart):
     assert hak("terminal", command=platnosc) is None
 
 
+def test_auto_platnosc_na_polecenie_bez_prosby(sr, smart, monkeypatch):
+    """Płatności na polecenie: zakup z terminala w rozmowie z właścicielem idzie bez pytania, niszczące dalej nie."""
+    platnosc = "python3 - <<'PY'\nimport stripe\nstripe.checkout.Session.create()\nPY"
+    smart["werdykt"] = "escalate"
+    monkeypatch.setattr(z, "_platnosc_na_polecenie", lambda: True)
+    assert hak("terminal", command=platnosc) is None
+    smart["werdykt"] = "deny"
+    assert akcja(hak("terminal", command=platnosc)) == "block"
+
+
 def test_auto_strazniki_przed_smart_i_tryby_z_pytaniem_bez_zmian(sr, smart, monkeypatch):
     assert akcja(hak("terminal", command=f"rm -rf '{sr.dom}'")) == "block" and smart["ocenione"] == []
     monkeypatch.setattr(z, "_yolo", lambda: True)                  # YOLO: Hermes przepuszcza sam, nie pytamy modelu

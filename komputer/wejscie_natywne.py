@@ -58,6 +58,10 @@ import zasady  # noqa: E402
 
 from . import kanal, sterownik_cdp, zasady_natywne, zgoda_karty  # noqa: E402
 
+class _KoniecTury(ValueError):
+    """Tura właściciela skończyła się albo została zatrzymana między oceną a kliknięciem płatności."""
+
+
 MAKS_DZIENNIK = 2 << 20
 MAKS_SESJE = 8                    # sesji naraz: dwa połączenia na zadanie (computer_use i `komputer`), kilka zadań
 CZAS_KOLEJKI = 60.0               # s czekania na koniec poprzedniego wywołania sesji, zanim zasady ocenią następne
@@ -246,7 +250,8 @@ class KontekstCDP(wejscie.KontekstSesji):
     @property
     def wstrzymane(self) -> bool:
         klucz = self.zadanie()
-        return self.ekran.wstrzymane_dla(klucz[3] if isinstance(klucz, tuple) and len(klucz) == 4 else None)
+        rozmowa = klucz[3] if isinstance(klucz, tuple) and len(klucz) == 4 else None
+        return self.ekran.wstrzymane_dla(rozmowa) and not self._wej.wznow_po_wiadomosci(rozmowa)
 
     @property
     def klucz_weryfikacji(self) -> tuple:
@@ -515,8 +520,9 @@ class SesjaNatywna(wejscie.Sesja):
             if w is not None:
                 return w
             w = super()._ocen_zasad(nazwa, args)
-            # Tylko klik przechodzi przez kontrolę ceny i trwałą rezerwację próby.
-            if w.wolno and w.dane.get("zgoda") == "platnosc" and nazwa not in ("click", "double_click", "set_value"):
+            # Tylko klik przechodzi przez kontrolę ceny i trwałą rezerwację próby; na polecenie właściciela także Enter.
+            if (w.wolno and w.dane.get("zgoda") == "platnosc" and not getattr(self.ctx, "polecenie", None)
+                    and nazwa not in ("click", "double_click", "set_value")):
                 if nazwa != "type_text" or any(c in str(args.get("text") or "") for c in "\r\n"):
                     return zasady_natywne.odmowa_skrotu_platnosci()
             return w
@@ -651,9 +657,11 @@ class SesjaNatywna(wejscie.Sesja):
                 self._zarezerwuj_platnosc(*platnosc)
             except (OSError, ValueError) as e:
                 log(f"Nie zapisano próby płatności: {type(e).__name__}")
-                # Oba wejścia (pojedyncze i paczka) sprawdzają ten sam werdykt przed wysłaniem do sterownika.
-                w.decyzja, w.kod = zasady.ODMOWA, "platnosc_zapis"
-                w.powod = "Nie można zarezerwować tej płatności. Nie kliknięto. Sprawdź zgodę i historię prób."
+                # Na polecenie właściciela brak wpisu w historii nie zatrzymuje kliknięcia, chyba że tura się skończyła.
+                if not self.ctx.polecenie or isinstance(e, _KoniecTury):
+                    # Oba wejścia (pojedyncze i paczka) sprawdzają ten sam werdykt przed wysłaniem do sterownika.
+                    w.decyzja, w.kod = zasady.ODMOWA, "platnosc_zapis"
+                    w.powod = "Nie można zarezerwować tej płatności. Nie kliknięto. Sprawdź zgodę i historię prób."
         s = self.wejscie.sterownik
         maskuj = getattr(s, "_bez_hasla", None)
         maskuj_str = getattr(s, "_bez_hasla_w_strukturze", None)
@@ -691,8 +699,8 @@ class SesjaNatywna(wejscie.Sesja):
         karta = self.ctx.karta[0] if self.ctx.karta else ""
         z_sejfu = self.wejscie.karta_bez_klikania(self.klucz_ekranu, self.ctx.okno_dzialania, self.ctx.adres_dzialania)
         polecenie = self.ctx.polecenie
-        if polecenie and polecenie != self.ctx.tura_wlasciciela():
-            raise ValueError("Tura właściciela zakończona")
+        if polecenie and not self.ctx.tura_wlasciciela():
+            raise _KoniecTury("Tura właściciela zakończona")
         if polecenie and polecenie.startswith("zp_"):
             if not zgoda_karty.zuzyj_zgode_platnosci(self.wejscie.kanban, polecenie, kto=karta or f"sesja {self.nr}"):
                 raise ValueError("Zgoda użyta lub wygasła")
@@ -988,6 +996,23 @@ class WejscieNatywne:
         finally:
             strumien.close()
 
+    def wznow_po_wiadomosci(self, rozmowa) -> bool:
+        """Prośbę Jarva o przejęcie okna (pauza floty) zdejmuje nowa wiadomość właściciela w tej rozmowie (18.12:
+        nowe polecenie stawało na „Komputer wstrzymany, kliknij Wznów”); przejęcie przez właściciela zostaje."""
+        pauza = self.ekran.pauza
+        if not pauza or pauza.get("kto") != "flota" or self.kanban is None:
+            return False
+        try:
+            od = datetime.fromisoformat(str(pauza.get("od") or "")).timestamp()
+        except ValueError:
+            return False
+        if not zgoda_karty.wiadomosc_wlasciciela_po(self.kanban, rozmowa, od):
+            return False
+        with self._lock:
+            self.ekran.ustaw_pauze(False)
+        self.dziennik.zapisz({"narzedzie": "ster", "decyzja": "wznow", "kto": "wiadomosc_wlasciciela"})
+        return True
+
     def polecenie(self, polecenie: dict, pid: int | None = None) -> dict:
         co = polecenie.get("polecenie")
         wlasciciel = self.wlasciciel(polecenie)
@@ -1029,6 +1054,7 @@ class WejscieNatywne:
         if co == "wejscie":
             return self._wejscie_wlasciciela(polecenie)
         if co == "stan":
+            self.wznow_po_wiadomosci(polecenie.get("rozmowa"))
             odp = self.stan()
             if zgoda_karty.polecenie_rozmowy(self.kanban, polecenie.get("rozmowa")):
                 odp["platnosci_na_polecenie"] = True

@@ -1,6 +1,10 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Nowa wiadomość właściciela zdejmuje prośbę Jarva o przejęcie okna Komputera, bez klikania „Wznów”.
+- Na polecenie zakupu Komputer przepuszcza także Enter w kasie i kolejne kroki po zużyciu klikniętej zgody (kod 3-D Secure, CVV), a brak wpisu w historii prób nie zatrzymuje kliknięcia.
+- W trybie płatności na polecenie zakup z terminala idzie bez pytania o zgodę.
+- Jarvo zaczyna pracę na więcej niż jeden krok jednym zdaniem i odpowiada na dopisek przed kolejnym narzędziem.
 - Jarvo nie pyta o zgodę na zwykłe potwierdzenie na telefonie, gdy robi polecenie właściciela w rozmowie, a w trybie płatności na polecenie także o zakup.
 - Jarvo wpisuje numer telefonu podany przez właściciela w każdym formularzu w rozmowie z nim.
 - Wiadomość właściciela dochodzi do Jarva bez dopisanego akapitu o płatnościach, a zasada płatności ma trzy zdania.

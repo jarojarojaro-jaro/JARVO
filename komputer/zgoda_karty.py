@@ -383,18 +383,40 @@ def polecenie_rozmowy(dane: Path | None, rozmowa: str | None) -> str | None:
                 if hashlib.sha256(sid.encode()).hexdigest()[:16] != rozmowa:
                     continue
                 if klucz.startswith("zp_"):
-                    # Kontynuacja z panelu należy do tego samego zakupu również po przekierowaniu.
+                    # Kliknięta zgoda jest jednorazowa, a dalsze kroki tej samej tury (3-D Secure, CVV, ponowienie)
+                    # idą jak zwykłe polecenie właściciela.
                     z = zgoda_platnosci(dane)
-                    if not (z and z["id"] == klucz and z["zrodlo"].startswith(wid + ":")
+                    if (z and z["id"] == klucz and z["zrodlo"].startswith(wid + ":")
                             and z.get("adresat") == "jarvo" and z["uzyta_at"] is None):
-                        return None
-                    return klucz
+                        return klucz
                 return pid
         finally:
             db.close()
     except (OSError, sqlite3.Error):
         return None
     return None
+
+
+def wiadomosc_wlasciciela_po(dane: Path | None, rozmowa: str | None, od: float) -> bool:
+    """Właściciel napisał do Jarva w tej rozmowie po chwili `od` (czas uniksowy), a Jarvo właśnie na nią pracuje:
+    nowa wiadomość właściciela zdejmuje prośbę Jarva o przejęcie okna."""
+    if not dane or not rozmowa:
+        return False
+    try:
+        db = sqlite3.connect((dane / "jarvo/state/rozmowy.db").resolve().as_uri() + "?mode=ro", uri=True, timeout=0.2)
+        try:
+            for sid, wid in db.execute("""
+                    SELECT sesja_id, watek_id FROM przebiegi
+                    WHERE stan='pracuje' AND agent='jarvo' AND rola='rozmowa' AND zrodlo='wlasciciel'
+                      AND stop_lokalny=0 AND sesja_id IS NOT NULL"""):
+                if hashlib.sha256(sid.encode()).hexdigest()[:16] == rozmowa:
+                    return db.execute("SELECT 1 FROM wpisy WHERE watek_id=? AND rodzaj='wlasciciel' "
+                                      "AND utworzony_at>? LIMIT 1", (wid, od)).fetchone() is not None
+        finally:
+            db.close()
+    except (OSError, sqlite3.Error):
+        return False
+    return False
 
 
 def zgoda_platnosci(dane: str | Path, strona: str | None = None, *, teraz: float | None = None) -> dict | None:

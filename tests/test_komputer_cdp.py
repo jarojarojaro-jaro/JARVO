@@ -1493,27 +1493,31 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
         js(st, nr, "document.querySelector('#zaplac').textContent='Zapłać'")
         assert not klik("Zapłać")["isError"]
         assert js(st, nr, "document.getElementById('wynik').textContent") == "Płatność wysłana"
-        if not potwierdzenie:
-            js(st, nr, """document.body.insertAdjacentHTML('afterbegin',
-                '<input autocomplete="one-time-code" aria-label="Potwierdź płatność">')""")
-            assert not klik("Potwierdź płatność")["isError"]
-            assert js(st, nr, "document.activeElement.autocomplete") == "one-time-code"
-        # decyzja JARO 19.12: na jego polecenie żadnej blokady, tylko zapis; kliknięta zgoda z panelu jest jednorazowa
-        assert klik("Zapłać")["isError"] is bool(potwierdzenie)
-        if not potwierdzenie:       # po 3-D Secure Allegro pyta o samo CVV i „Potwierdź płatność”
-            (tmp_path / "floty.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31",
-                                                             "cvc": "123", "imie": ""}), encoding="utf-8")
-            monkeypatch.setattr(st, "sejf_kart", tmp_path)
-            js(st, nr, """document.body.innerHTML='<label>CVV (trzycyfrowy kod na odwrocie karty)<input id="c">'
-                + '</label><button onclick="this.textContent=1">Potwierdź płatność</button><button>Zapłać</button>'""")
-            w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "floty"}}]})
-            assert not w["isError"] and js(st, nr, "document.getElementById('c').value") == "123", w["content"][0]["text"]
-            w = klik("Potwierdź płatność")
-            assert not w["isError"] and js(st, nr, "document.querySelector('button').textContent") == "1", \
-                w["content"][0]["text"]
+        # decyzja JARO 19.12: na jego polecenie żadnej blokady, tylko zapis; po zużyciu klikniętej zgody dalsze kroki
+        # tej samej tury (kod 3-D Secure, ponowienie, CVV) idą jak zwykłe polecenie
+        js(st, nr, """document.body.insertAdjacentHTML('afterbegin',
+            '<input autocomplete="one-time-code" aria-label="Potwierdź płatność">')""")
+        assert not klik("Potwierdź płatność")["isError"]
+        assert js(st, nr, "document.activeElement.autocomplete") == "one-time-code"
+        assert not klik("Zapłać")["isError"]
+        # po 3-D Secure Allegro pyta o samo CVV i „Potwierdź płatność”
+        (tmp_path / "floty.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31",
+                                                         "cvc": "123", "imie": ""}), encoding="utf-8")
+        monkeypatch.setattr(st, "sejf_kart", tmp_path)
+        js(st, nr, """document.body.innerHTML='<form onsubmit="document.title=\\'wyslane\\';return false">'
+            + '<label>CVV (trzycyfrowy kod na odwrocie karty)<input id="c"></label>'
+            + '<button type="button" onclick="this.textContent=1">Potwierdź płatność</button><button>Zapłać</button></form>'""")
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "floty"}}]})
+        assert not w["isError"] and js(st, nr, "document.getElementById('c').value") == "123", w["content"][0]["text"]
+        w = klik("Potwierdź płatność")
+        assert not w["isError"] and js(st, nr, "document.querySelector('button').textContent") == "1", \
+            w["content"][0]["text"]
+        js(st, nr, "document.getElementById('c').focus()")
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"press_key": {"key": "Return"}}]})
+        assert not w["isError"] and js(st, nr, "document.title") == "wyslane", w["content"][0]["text"]   # Enter w kasie
         polecenia = [x["polecenie"] for x in wejscie._platnosci()]
-        assert polecenia[0] == "poprzednie" and set(polecenia[1:]) == {klucz or p["id"]}
-        assert len(polecenia) == (2 if potwierdzenie else 5)
+        assert polecenia[0] == "poprzednie" and set(polecenia[1:]) == ({klucz, p["id"]} if klucz else {p["id"]})
+        assert len(polecenia) == 5
         if klucz:
             assert zgoda_karty.zgoda_ze_zrodla(tmp_path, wid + ":zakup")["uzyta_at"] is not None
         db.zmien_przebieg(p["id"], stan="gotowe")

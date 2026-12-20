@@ -41,7 +41,7 @@ na pulpicie serwera, gdzie okno Komputera Jarva jest widoczne.
 2. `komputer` akcja `oddaj`, `prosba`: jedno zdanie, gdzie i co kliknąć, bez haseł i danych osobowych.
    Dobrze: „Przez VNC na pulpicie serwera kliknij obrazki w CAPTCHA na proton.me i daj znać”. „Sprawdź koszyk
    (2 produkty, 318 zł) i kliknij Zapłać”. Źle: „Coś się zablokowało”.
-3. Oddane zadanie wznawia tylko właściciel; niezależną pracę wykonaj w osobnej sesji po sprawdzeniu jej stanu.
+3. Okno wraca do Ciebie, gdy właściciel kliknie „Oddaj” albo napisze do Ciebie nową wiadomość.
 4. Karta kanbana: `kanban_block` z tym samym zdaniem i `screenshot_path`. Rozmowa w panelu: napisz prośbę
    i dołącz zrzut linią `MEDIA:<pełna ścieżka>`.
 5. Po wznowieniu: najpierw `capture` (właściciel mógł zmienić ekran), dopiero potem dalsza praca.

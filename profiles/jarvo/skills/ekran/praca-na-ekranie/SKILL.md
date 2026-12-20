@@ -23,7 +23,7 @@ kartę dla siebie (assignee `jarvo`), żeby rozmowa była wolna.
 
 ## Start
 1. `komputer` akcja `stan` (Komputer, który nie działa, wstaje przy tym sam). `dziala: false` → napisz właścicielowi powód z odpowiedzi (np. brak Google Chrome albo wyłączył go właściciel) i zakończ.
-   `wstrzymane: true` → zostaw oddane okno właścicielowi; przy pauzie od floty niezależne polecenie wykonaj we własnym zadaniu w osobnej sesji, przy pauzie właściciela czekaj.
+   `wstrzymane: true` → ekran czeka na właściciela (`pauza` mówi, kto i dlaczego): nic nie klikaj i napisz mu to jednym zdaniem.
    `drzewo_dostepnosci: false` → elementy tylko ze zrzutu (`computer_use` `capture` `som`), punkty klikasz ostrożnie.
 2. Plan w `todo`: kroki, które da się sprawdzić na ekranie („w wynikach widać 20 ofert”), nie „kliknij 3 razy”.
    Przy kilku usługach wpisz przy każdym wyniku zleconą usługę i dowód wykonania, przekaż plik do następnej usługi i przed generacją porównaj ją z planem.

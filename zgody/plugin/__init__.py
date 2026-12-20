@@ -3714,6 +3714,8 @@ def _bez_czekania(narzedzie: str, tresc: str, m: _Miejsca) -> Optional[Dict[str,
     pokaz = _poczatek(tresc, 120) if narzedzie == "terminal" else f"execute_code ({tresc.count(chr(10)) + 1} linii)"
     if werdykt != "deny" and PLATNOSC.search(tresc[:_MAX_POLECENIA]):
         _hermes_przepusc(sesja, klucz)        # o płatność pyta wtyczka, Hermes nie pyta drugi raz
+        if _platnosc_na_polecenie() and not _USUN_KONTO.search(tresc[:_MAX_POLECENIA]):
+            return None                       # płatności na polecenie: w rozmowie z właścicielem bez pytania
         return _prosba(narzedzie, m, f"płatność albo zakup ({opis}): `{pokaz}`. Zgoda = Twoje „tak” dla tego jednego "
                        "wywołania.", f"{tresc}\n{os.urandom(8).hex()}")
     logger.warning("jarvo-zgody: strażnik smart: %s dla %s (%s), blokuję zamiast czekać na zgodę", werdykt, narzedzie,
