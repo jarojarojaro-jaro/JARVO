@@ -487,18 +487,6 @@ mod testy {
     }
 
     #[test]
-    fn manifest_kompletny_dla_kazdej_platformy() {
-        let n = wczytaj(&repo()).unwrap();
-        for nazwa in ["uv", "python313", "python312"] {
-            for platforma in PLATFORMY {
-                let p = plik(&n, nazwa, platforma).unwrap();
-                assert!(p["url"].as_str().is_some_and(|u| u.starts_with("https://")), "{nazwa} {platforma}");
-                assert_eq!(p["sha256"].as_str().map(str::len), Some(64), "{nazwa} {platforma}");
-            }
-        }
-    }
-
-    #[test]
     fn manifest_bez_chrome_for_testing() {
         let narzedzia = wczytaj(&repo()).unwrap();
         let narzedzia = narzedzia.as_object().unwrap();

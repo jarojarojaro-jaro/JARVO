@@ -643,7 +643,10 @@ mod testy {
         {
             use std::os::unix::ffi::OsStrExt;
             // bajt spoza UTF-8 (surrogateescape w Pythonie) zostaje, odstępy z obu stron znikają
-            assert_eq!(py_strip_os(OsStr::from_bytes(b" \xff/a\x0b")), OsStr::from_bytes(b"\xff/a"));
+            assert_eq!(
+                py_strip_os(OsStr::from_bytes(b" \xff/a\x0b")),
+                OsStr::from_bytes(b"\xff/a")
+            );
             assert_eq!(pathlib(OsStr::new("a//b/./c/")), PathBuf::from("a/b/c"));
             assert_eq!(normpath(OsStr::new("/a/./b/../c//")), PathBuf::from("/a/c"));
             assert_eq!(normcase(OsStr::new("/A/b")), OsString::from("/A/b"));
