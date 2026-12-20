@@ -180,8 +180,6 @@ const Poznanie = {
   // jedna linia: bez znaków sterujących, spacje złączone, przycięta
   pole(s, maks = 80) { return String(s || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, maks).trim(); },
   imie(s) { return Poznanie.pole(s, 40).replace(/[.,;:!?]+$/, ""); },
-  // „a”, „a i b”, „a, b i c”
-  wyliczenie(lista, i) { return lista.length < 2 ? lista.join("") : `${lista.slice(0, -1).join(", ")} ${i} ${lista[lista.length - 1]}`; },
   // rosnące zdanie: kawałki {t} (zwykły tekst) i {t, notka} (podkreślone, z notką pod spodem)
   zdanie(d, pl = true) {
     const W = pl ? { hej: "Cześć, jestem ", firma: "Mam firmę ", zaj: "Zajmuję się: ", linki: "Znajdziesz mnie tu: ", cele: "Zależy mi na: ", i: "i" }

@@ -82,7 +82,7 @@ const akcje = {
       akcje.ustawRozmowcow(a.rozmowcy);
       akcje.ustawAgentow(a.agenci);
       sklep.ustaw((s) => ({ ...s, gotowosc: a.gotowosc || null,
-        aktualizacja: a.aktualizacja || null, decyzje: { liczba: a.decyzje || 0 }, funkcje: a.funkcje || {},
+        aktualizacja: a.aktualizacja || null, funkcje: a.funkcje || {},
         wersja: a.wersja || null, blad_aplikacji: false, dostep: a.dostep || null, aplikacje: a.aplikacje || [],
         raporty: { ...s.raporty, nieprzeczytane: (a.raporty && a.raporty.nieprzeczytane) || 0 } }));
       aplWyprzedz(a.aplikacje);              // strony aplikacji agentów do pamięci w bezczynności (17-aplikacje-pamiec.js)

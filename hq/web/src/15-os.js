@@ -21,7 +21,6 @@ const Os = (() => {
   // ------------------------------------------------------------------------------------------- lista wątków
   const FILTRY = {
     rozmowy: (w) => !w.usuniety_at && !w.archiwum && w.rodzaj !== "test",
-    przypiete: (w) => !w.usuniety_at && !w.archiwum && !!w.przypiety,
     archiwum: (w) => !w.usuniety_at && !!w.archiwum,
     kosz: (w) => !!w.usuniety_at,
   };
@@ -282,7 +281,6 @@ const Os = (() => {
       }
       case "hello": return { ...s, wersja: d.wersja || s.wersja, silnik: d.silnik || s.silnik };
       case "aktualizacja": return { ...s, aktualizacja: d };
-      case "decyzje.zmiana": return { ...s, decyzje: { ...s.decyzje, liczba: d.liczba || 0 } };
       // Aktualizacje: nowy raport podbija `wersja` (otwarty widok wczytuje się na nowo), licznik z innej karty; po
       // oznaczeniu karty Przeglądu dnia (`przeglad`) też `wersja`: telefon i komputer pokazują tę samą kolejkę
       case "raporty.nowe": return { ...s, raporty: { nieprzeczytane: d.nieprzeczytane || 0, wersja: s.raporty.wersja + 1 } };

@@ -94,6 +94,5 @@ const api = {
   addRuling: (kogo, tresc) => post("/rulings", { kogo, tresc, zrodlo: "człowiek, zakładka Wiedza" }),
   remark: (path, uwaga) => post("/remark", { path, uwaga }),
   compile: () => post("/compile"),
-  compileStatus: () => SDK.fetchJSON(`${API_ROOT}/compile`),
   reindex: () => post("/reindex"),
 };

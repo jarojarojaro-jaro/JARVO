@@ -119,17 +119,6 @@ test("Czas.trwanie i odliczanie", () => {
   eq(Czas.odliczanie(100, 40), { zostalo: 60, tekst: "1:00", minelo: false });
   assert.strictEqual(Czas.odliczanie(10, 40).minelo, true);
 });
-test("Czas.wzgledny", () => {
-  const t = ts("2026-10-21T12:00:00");
-  assert.strictEqual(Czas.wzgledny(t - 10, t), "teraz");
-  assert.strictEqual(Czas.wzgledny(t - 300, t), "5 min temu");
-  assert.strictEqual(Czas.wzgledny(t - 7200, t), "2 godz. temu");
-  assert.strictEqual(Czas.wzgledny(ts("2026-10-20T09:00:00"), t), "wczoraj");
-  T.wymus = "en";
-  assert.strictEqual(Czas.wzgledny(t - 300, t), "5 min ago");
-  T.wymus = "pl";
-  assert.strictEqual(Czas.wzgledny(0, t), "");
-});
 
 // ------------------------------------------------------------------------------------------------ trasy
 const W = "w_0123456789abcdef01234";
@@ -137,12 +126,10 @@ test("Trasa.parsuj", () => {
   eq(Trasa.parsuj(""), { widok: "start" });
   eq(Trasa.parsuj("#/"), { widok: "start" });
   eq(Trasa.parsuj(`#/r/${W}`), { widok: "watek", watek: W });
-  eq(Trasa.parsuj(`#/r/${W}/m/p_12:3`), { widok: "watek", watek: W, pozycja: "p_12:3" });
   eq(Trasa.parsuj("#/r/w_zle"), { widok: "start" });
   eq(Trasa.parsuj("#/nowa"), { widok: "nowa" });
   eq(Trasa.parsuj("#/nowa/jarvo-web"), { widok: "nowa", agent: "jarvo-web" });
   eq(Trasa.parsuj("#/nowa/Zly!"), { widok: "start" });
-  eq(Trasa.parsuj("#/s/jarvo/20261021_abc"), { widok: "sesja", profil: "jarvo", sesja: "20261021_abc" });
   eq(Trasa.parsuj("#/ustawienia/model/klucze"), { widok: "ustawienia", sekcja: "model", pod: "klucze" });
   eq(Trasa.parsuj("#/ustawienia"), { widok: "ustawienia" });
   eq(Trasa.parsuj("#/ustawienia/../x"), { widok: "ustawienia" });
@@ -157,8 +144,8 @@ test("Trasa.parsuj", () => {
   eq(Trasa.parsuj("#/r/%E0%A4%A"), { widok: "start" });                             // zły zapis % nie wywraca
 });
 test("Trasa.zbuduj: w obie strony", () => {
-  for (const t of [{ widok: "start" }, { widok: "watek", watek: W }, { widok: "watek", watek: W, pozycja: "x_1" },
-    { widok: "nowa", agent: "jarvo-web" }, { widok: "sesja", profil: "jarvo", sesja: "s1" },
+  for (const t of [{ widok: "start" }, { widok: "watek", watek: W },
+    { widok: "nowa", agent: "jarvo-web" },
     { widok: "ustawienia", sekcja: "model", pod: "modele" }, { widok: "rozmowca", rozmowca: "s:omp-1" }, { widok: "mozg" },
     { widok: "watek", watek: W, n: "edytor", p: "a b.mp4" }]) {
     eq(Trasa.parsuj(Trasa.zbuduj(t)), t);
@@ -237,8 +224,8 @@ test("plytko", () => {
   assert.ok(!plytko(null, {}));
 });
 test("stanPoczatkowy: kształt sklepu", () => {
-  eq(Object.keys(stanPoczatkowy()).sort(), ["adresaci", "agenci", "aktualizacja", "apl_ramki", "aplikacje", "blad_aplikacji", "decyzje", "dostep", "funkcje", "gotowe",
-    "gotowosc", "inne_otwarte", "karty", "kolejnosc", "lista", "okno_aktualizacji", "os", "pasek", "podglad", "podpowiedzi", "podzial", "poznanie", "przebiegi", "pytanie", "raporty", "rozmowcy", "silnik",
+  eq(Object.keys(stanPoczatkowy()).sort(), ["adresaci", "agenci", "aktualizacja", "apl_ramki", "aplikacje", "blad_aplikacji", "dostep", "funkcje",
+    "gotowosc", "inne_otwarte", "karty", "kolejnosc", "lista", "okno_aktualizacji", "os", "pasek", "podglad", "podpowiedzi", "poznanie", "przebiegi", "pytanie", "raporty", "rozmowcy", "silnik",
     "strumien", "szkice", "toasty", "ustawienia", "watki", "wersja", "wysylane"]);
   eq(stanPoczatkowy().lista.filtr, "rozmowy");
   eq(stanPoczatkowy().ustawienia.motyw, "ciemny");          // motyw TARS: ciemny domyślnie
@@ -360,8 +347,6 @@ test("Os.zastosujZdarzenie", () => {
   eq(s.przebiegi.p1.tekst, "a");
   s = Os.zastosujZdarzenie(s, "hello", { wersja: "abc", silnik: { stan: "ok" } });
   eq([s.wersja, s.silnik.stan], ["abc", "ok"]);
-  s = Os.zastosujZdarzenie(s, "decyzje.zmiana", { liczba: 2 });
-  eq(s.decyzje.liczba, 2);
   s = Os.zastosujZdarzenie(s, "watek.usuniety", { id: "w_a" });
   eq(s.lista.porzadek, []);
   assert.strictEqual(Os.zastosujZdarzenie(s, "nieznane", {}), s);

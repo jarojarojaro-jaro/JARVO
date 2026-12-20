@@ -874,7 +874,7 @@ function VideoEditor({ path, onClose }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, [!!info, mobile]);
-  const stageRef = useRef(null), overlayRef = useRef(null), tlRef = useRef(null), headRef = useRef(null), timeRef = useRef(null);
+  const overlayRef = useRef(null), tlRef = useRef(null), headRef = useRef(null), timeRef = useRef(null);
   const kameraRef = useRef(null);   // warstwy wideo pod wirtualną kamerą typografii (film na głębokości osoby)
   const tRef = useRef(0);
   const me = useRef({});
@@ -2682,7 +2682,7 @@ function VideoEditor({ path, onClose }) {
 
   // ---- wspólne elementy: scena, oś czasu
   const stage = html`<div class="thq-ed-fit" ref=${wrapRef}>
-    <div class="thq-ed-stage" ref=${stageRef} style=${stageSize}>
+    <div class="thq-ed-stage" style=${stageSize}>
       <div class="thq-ed-kamera" ref=${kameraRef}>
       ${[0, 1].map((k) => html`<div key=${k} ref=${player.layers[k]} class="thq-ed-layer">
         <canvas ref=${player.blurs[k]} class="thq-ed-blur" aria-hidden="true"></canvas>

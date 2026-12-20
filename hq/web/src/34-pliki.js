@@ -49,7 +49,7 @@ function akcjePliku(plik, host, uwaga) {
   const p = [
     { id: "podglad", ikona: "ext", tekst: T("plik.podglad"), akcja: () => akcje.podglad(plik) },
     { id: "pobierz", ikona: "dl", tekst: T("plik.pobierz"), akcja: wykonaj(() => downloadFile(plik)) },
-    { id: "kopiuj", ikona: "copy", tekst: host.explorer ? T("plik.kopiuj_sciezke") : T("plik.kopiuj_sciezke"),
+    { id: "kopiuj", ikona: "copy", tekst: T("plik.kopiuj_sciezke"),
       akcja: wykonaj(() => copyText(hostPathOf(plik.path, host)), T("plik.skopiowano")) },
   ];
   if (plik.kind === "html") p.unshift({ id: "odpal", ikona: "play", tekst: T("plik.odpal"), akcja: wykonaj(() => openSite(plik.path)) });

@@ -433,7 +433,7 @@ function AplikacjaJarvo() {
 
   // pierwsze spotkanie na całym ekranie: same pytania, bez paska rozmów i górnej belki; samo z siebie tylko na starcie,
   // bo #/nowa to jawne otwarcie rozmowy (Ustawienia › „Rozmawiaj z tym modelem”, „Nowa rozmowa”)
-  if (!["watek", "sesja", "ustawienia", "rozmowca", "aktualizacje", "os", "app"].includes(trasa.widok) && (poznanie === "trwa" || poznanie === "mozg" || (trasa.widok !== "nowa" && poznanieOtwarte(got)))) {
+  if (!["watek", "ustawienia", "rozmowca", "aktualizacje", "os", "app"].includes(trasa.widok) && (poznanie === "trwa" || poznanie === "mozg" || (trasa.widok !== "nowa" && poznanieOtwarte(got)))) {
     return html`<div class="jarvo-app" data-jarvo-korzen="" data-motyw=${motyw} data-paleta=${paleta} lang=${isPL() ? "pl" : "en"} ref=${korzen}>
       <main class="j-poz-ekran" data-region="glowna" tabIndex="-1" aria-label=${T("poz.etykieta")}>
         <${Leniwy} pakiet="poznajmy" nazwa="Poznajmy" key=${poznanie === "mozg" ? "mozg" : "poz"} poczatek=${poznanie === "mozg" ? "mozg" : "witaj"}
@@ -447,7 +447,6 @@ function AplikacjaJarvo() {
   let widok;
   if (trasa.widok === "watek") widok = html`<${ZReaktorem} key=${trasa.watek} watekId=${trasa.watek}/>`;
   else if (trasa.widok === "rozmowca") widok = html`<${WidokRozmowcy} klucz=${trasa.rozmowca}/>`;
-  else if (trasa.widok === "sesja") widok = html`<${Pusto} ikona="msg" tytul=${T("sesja.wkrotce")}/>`;
   else if (trasa.widok === "mozg") widok = html`<${WidokMozgu}/>`;
   else if (trasa.widok === "aktualizacje") widok = html`<${Leniwy} pakiet="raporty" nazwa="Aktualizacje" trasa=${trasa} zastepczy=${zastepczy}/>`;
   else if (trasa.widok === "os") widok = html`<${Leniwy} pakiet="osfloty" nazwa="OsFloty" trasa=${trasa} zastepczy=${zastepczy}/>`;
