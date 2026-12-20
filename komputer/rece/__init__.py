@@ -33,6 +33,7 @@ if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
 
 WERSJA = "0.38.0"                       # cua-driver-rs (trycua/cua, tag cua-driver-rs-v0.38.0 = commit 85e2b131)
+COMMIT = "85e2b1318bd77ccf3cfa88ccdf875a4bb7eaed19"
 
 # sha256 programu sterownika po rozpakowaniu archiwum z wydania (przegląd 2026-10-25: suma archiwum z SHA256SUMS
 # = digest GitHuba = własne liczenie, a program policzony z archiwum). Inny plik = odmowa, także przy dobrej sumie
