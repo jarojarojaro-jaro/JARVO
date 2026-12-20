@@ -28,7 +28,7 @@ from pathlib import Path
 import atrapy
 
 KOD = r'''
-import datetime, json, os, sys, threading, time, uuid
+import base64, datetime, json, os, sys, threading, time, uuid
 from pathlib import Path
 k = Path(os.environ["ATRAPA_OMP"])
 a = sys.argv[1:]
@@ -47,8 +47,21 @@ stan = {"kolejka": [], "abort": threading.Event(), "tura": None, "odpowiedzi": 0
 
 
 def e(**z):
+    """Ramka jak w omp: ponad 1 MiB idzie w kawałkach `rpc_chunk` (protokół 2), a w protokole 1 odpowiedź zamienia
+    się na błąd transportu."""
+    linia = json.dumps(z)
     with zamek:
-        print(json.dumps(z), flush=True)
+        if len(linia) <= 1024 * 1024:
+            print(linia, flush=True)
+        elif stan.get("protokol") == 2:
+            dane = linia.encode()
+            czesci = [dane[i:i + 256 * 1024] for i in range(0, len(dane), 256 * 1024)]
+            for i, cz in enumerate(czesci):
+                print(json.dumps(dict(type="rpc_chunk", chunkId="rpc-1", index=i, count=len(czesci),
+                                      byteLength=len(dane), data=base64.b64encode(cz).decode())), flush=True)
+        else:
+            print(json.dumps(dict(id=z.get("id"), type="response", command=z.get("command"), success=False,
+                                  error="RPC response exceeded the transport limit")), flush=True)
 
 
 def tryb():
@@ -230,9 +243,14 @@ for linia in sys.stdin:
         else:
             e(type="manual_compaction_start")
             stan["kontekst"] = 1200
-            wynik = {"summary": "streszczenie", "firstKeptEntryId": "x", "tokensBefore": 5000, "details": {}}
+            duzy = (k / "compact_duzy").exists()       # odpowiedź ponad limit jednej ramki (1 MiB)
+            wynik = {"summary": "streszczenie" * (120000 if duzy else 1), "firstKeptEntryId": "x",
+                     "tokensBefore": 5000, "details": {}}
             e(type="manual_compaction_end", aborted=False, result=wynik)
             odpowiedz(c, data=wynik)
+    elif typ == "negotiate_protocol":
+        stan["protokol"] = c.get("protocolVersion")
+        odpowiedz(c, data={"protocolVersion": 2})
     elif typ == "extension_ui_response":
         pass
     else:

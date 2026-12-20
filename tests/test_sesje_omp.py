@@ -794,6 +794,13 @@ def test_compact_i_licznik(w, at):
     so.skrzynka(w, Telegram())
     wk = om.wynik_komendy(w, "c2")
     assert wk["stan"] == "blad" and "Nothing to compact" in wk["blad"]
+    # 20.12 Kernel: odpowiedź compact ponad 1 MiB wracała jako błąd transportu, choć kontekst był skompresowany
+    (at / "compact_blad").unlink()
+    (at / "compact_duzy").write_text("")
+    om.komenda(w, "compact", "", "c4")
+    so.skrzynka(w, Telegram())
+    wk = om.wynik_komendy(w, "c4")
+    assert wk["stan"] == "gotowe" and wk["kompresja"]["przed"] == 5000, wk
     with pytest.raises(ValueError):
         om.komenda(w, "reboot", "", "c3")
     assert om.wynik_komendy(w, "nie-ma")["stan"] == "brak"

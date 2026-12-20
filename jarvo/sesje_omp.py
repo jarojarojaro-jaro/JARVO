@@ -727,15 +727,29 @@ class Rpc:
         self.zdarzenia: queue.Queue = queue.Queue()
         self._stderr: collections.deque[str] = collections.deque(maxlen=40)
         self._n = 0
+        # protokół 2: ramka ponad 1 MiB przychodzi w kawałkach `rpc_chunk`; w protokole 1 omp podmienia taką odpowiedź
+        # na błąd „RPC response exceeded the transport limit”, choć komenda (np. compact) się wykonała
+        self.ramka({"id": "j0", "type": "negotiate_protocol", "protocolVersion": 2})
         threading.Thread(target=self._czytaj, daemon=True).start()
         self._watek_bledow = threading.Thread(target=self._czytaj_bledy, daemon=True)
         self._watek_bledow.start()
 
     def _czytaj(self) -> None:
+        kawalki: list[bytes] = []                   # ramka w częściach: omp wysyła je kolejno, bez przeplatania
         for linia in self.proc.stdout:
             try:
                 e = json.loads(linia)
-            except ValueError:
+                if isinstance(e, dict) and e.get("type") == "rpc_chunk":
+                    if e["index"] != len(kawalki):
+                        kawalki = []
+                        continue
+                    kawalki.append(base64.b64decode(e["data"]))
+                    if len(kawalki) < e["count"]:
+                        continue
+                    calosc, kawalki = b"".join(kawalki), []
+                    e = json.loads(calosc)
+            except (ValueError, KeyError, TypeError):
+                kawalki = []
                 continue
             if isinstance(e, dict):
                 self.zdarzenia.put(e)
