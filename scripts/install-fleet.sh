@@ -40,8 +40,6 @@ fi
 for f in "$SECRETS"/*.env; do
   [[ -e "$f" && ! -r "$f" ]] && { echo "✗ $f nieczytelny (uprawnienia): sudo chgrp 10000 $f && sudo chmod 640 $f"; exit 1; }
 done
-# migracja danych i profili sprzed zmiany nazwy (TARS → Jarvo): sesje i pamięć przechodzą z profilem
-$PY "$REPO/scripts/migrate_jarvo.py" container --data "$DATA" || echo "  ! migracja Jarvo z ostrzeżeniami (patrz wyżej)"
 AGENTS=$($PY -c "import json;print(' '.join(a['agent'] for a in json.load(open('$BUILD/BUILD.json'))['agents']))")
 
 # 1. katalogi floty i szablony wiedzy

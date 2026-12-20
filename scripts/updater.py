@@ -190,7 +190,7 @@ def main(argv: list[str]) -> int:
         ROOT = Path(args.repo).resolve()
     state: dict = {"mode": args.mode, "state": "idle", "updater_pid": os.getpid(), "auto": AUTO_UPDATE}
     try:  # po samorestarcie (niżej): stan „done” zostaje, żeby dashboard sam się odświeżył
-        state.update(json.loads(os.environ.pop("JARVO_UPDATER_STATE", "") or os.environ.pop("TARS_UPDATER_STATE", "") or "{}"), updater_pid=os.getpid())
+        state.update(json.loads(os.environ.pop("JARVO_UPDATER_STATE", "") or "{}"), updater_pid=os.getpid())
     except ValueError:
         pass
     me = Path(__file__).resolve()

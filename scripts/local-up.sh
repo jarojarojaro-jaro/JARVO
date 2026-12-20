@@ -19,11 +19,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 L="${JARVO_LOCAL:-$HOME/jarvo-local}"
 SUDO=; [[ $(id -u) -eq 0 ]] || SUDO=sudo
-# instalacja sprzed zmiany nazwy (~/tars-local): przeniesienie, env, stare kontenery w dół
-OLD_L="${TARS_LOCAL:-$HOME/tars-local}"
-if [[ -d "$OLD_L/compose" && ! -e "$L" && "$(basename "$OLD_L")" == "tars-local" && "$(basename "$L")" == "jarvo-local" ]]; then
-  python3 "$ROOT/scripts/migrate_jarvo.py" host --compose "$OLD_L/compose" >/dev/null
-fi
 # macOS (BSD) i Linux (GNU) różnią się stat, sed -i i setsid
 owner() { stat -c %u "$1" 2>/dev/null || stat -f %u "$1"; }
 sedi() { if sed --version >/dev/null 2>&1; then sed -i "$@"; else sed -i '' "$@"; fi; }

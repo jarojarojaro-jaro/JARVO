@@ -14,12 +14,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# stary pomocnik aktualizacji (sprzed zmiany nazwy) podaje TARS_*: przyjmujemy i migrujemy
-COMPOSE_DIR="${JARVO_COMPOSE_DIR:-${TARS_COMPOSE_DIR:-/srv/jarvo/compose}}"
-JARVO_BUILD="${JARVO_BUILD:-${TARS_BUILD:-}}"
-# migracja instalacji TARS → Jarvo (katalogi, env, stare kontenery); idempotentna
-eval "$(python3 "$(dirname "${BASH_SOURCE[0]}")/migrate_jarvo.py" host --compose "$COMPOSE_DIR" ${JARVO_BUILD:+--build "$JARVO_BUILD"})"
-COMPOSE_DIR="$JARVO_COMPOSE_DIR"; [[ -n "$JARVO_BUILD" ]] || unset JARVO_BUILD
+COMPOSE_DIR="${JARVO_COMPOSE_DIR:-/srv/jarvo/compose}"
 COMPOSE=(docker compose -f "$ROOT/infra/docker-compose.yml" --env-file "$COMPOSE_DIR/.env")
 PULL=1; REBUILD=0; PULLBASE=0; NOBUILD=0; FIRST=0; RESUME_CRON=0; PROFILES=()
 for arg in "$@"; do
