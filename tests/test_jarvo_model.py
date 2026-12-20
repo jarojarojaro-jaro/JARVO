@@ -36,7 +36,7 @@ def _zapisz_skrypt(sciezka: Path, tresc: str) -> None:
 @pytest.fixture
 def instalacja(tmp_path):
     """<program>/current.json z Hermesem, którego `hermes chat` zapisuje argumenty, treść --query-file i env."""
-    venv = tmp_path / "hermes" / ".venv" / "bin"
+    venv = tmp_path / "hermes" / "venv" / "bin"
     venv.mkdir(parents=True)
     _zapisz_skrypt(
         venv / "hermes",

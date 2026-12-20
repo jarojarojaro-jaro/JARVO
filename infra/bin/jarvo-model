@@ -98,11 +98,13 @@ def _kw_uruchomienia(timeout: float) -> dict:
 
 
 def _para_z_venvu(katalog_hermesa: Path, *, nt: bool) -> tuple[Path, Path] | None:
-    bin_ = katalog_hermesa / ".venv" / ("Scripts" if nt else "bin")
+    # Hermes 1.0: środowisko stawia jego menedżer, a instalacja Jarva dowiązuje je jako `<hermes>/venv`
     exe = ".exe" if nt else ""
-    prog = bin_ / f"hermes{exe}"
-    if not prog.is_file():
+    bin_ = next((b for b in (katalog_hermesa / v / ("Scripts" if nt else "bin") for v in ("venv", ".venv"))
+                 if (b / f"hermes{exe}").is_file()), None)
+    if bin_ is None:
         return None
+    prog = bin_ / f"hermes{exe}"
     py = bin_ / f"python{exe}"
     if not py.is_file() and not nt and (bin_ / "python3").is_file():
         py = bin_ / "python3"

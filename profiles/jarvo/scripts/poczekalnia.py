@@ -177,10 +177,12 @@ print(json.dumps(res, ensure_ascii=False))
 
 
 def python_hermesa(src: str) -> str:
-    """Python z venvu Hermesa (POSIX: .venv/bin/python, Windows: .venv\\Scripts\\python.exe), inaczej bieżący."""
-    for py in (Path(src) / ".venv" / "bin" / "python", Path(src) / ".venv" / "Scripts" / "python.exe"):
-        if py.exists():
-            return str(py)
+    """Python środowiska Hermesa (`venv` w Hermesie 1.0, `.venv` w starszym; POSIX bin/python, Windows
+    Scripts\\python.exe), inaczej bieżący."""
+    for venv in ("venv", ".venv"):
+        for py in (Path(src) / venv / "bin" / "python", Path(src) / venv / "Scripts" / "python.exe"):
+            if py.exists():
+                return str(py)
     return sys.executable
 
 
