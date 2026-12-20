@@ -462,6 +462,54 @@ mod testy {
     }
 
     #[test]
+    fn typ_i_prawdziwosc_jak_w_pythonie() {
+        for (v, typ, prawda) in [
+            (json!(null), "NoneType", false),
+            (json!(true), "bool", true),
+            (json!(false), "bool", false),
+            (json!(0), "int", false),
+            (json!(7), "int", true),
+            (json!(0.0), "float", false),
+            (json!(1.5), "float", true),
+            (json!(""), "str", false),
+            (json!("a"), "str", true),
+            (json!([]), "list", false),
+            (json!([0]), "list", true),
+            (json!({}), "dict", false),
+            (json!({"a": 1}), "dict", true),
+        ] {
+            assert_eq!((typ_pythona(&v), prawdziwa(&v)), (typ, prawda), "{v}");
+        }
+        assert_eq!(
+            sciezka_locka(Path::new("/app")),
+            Path::new("/app").join("vendor").join("natywne.lock.json")
+        );
+    }
+
+    #[test]
+    fn manifest_kompletny_dla_kazdej_platformy() {
+        let n = wczytaj(&repo()).unwrap();
+        for nazwa in ["uv", "python313", "python312"] {
+            for platforma in PLATFORMY {
+                let p = plik(&n, nazwa, platforma).unwrap();
+                assert!(p["url"].as_str().is_some_and(|u| u.starts_with("https://")), "{nazwa} {platforma}");
+                assert_eq!(p["sha256"].as_str().map(str::len), Some(64), "{nazwa} {platforma}");
+            }
+        }
+    }
+
+    #[test]
+    fn manifest_bez_chrome_for_testing() {
+        let narzedzia = wczytaj(&repo()).unwrap();
+        let narzedzia = narzedzia.as_object().unwrap();
+        assert!(!narzedzia.contains_key("chrome-headless-shell") && !narzedzia.contains_key("chrome-komputer"));
+        let lekka = serde_json::to_string(&lekka(&repo()).unwrap()).unwrap();
+        assert!(!lekka.replace("Google Chrome", "").contains("chrome"));
+        let caly = fs::read_to_string(sciezka_locka(&repo())).unwrap();
+        assert!(!caly.contains("chrome-for-testing-public") && !caly.contains("CHROME_PATH"));
+    }
+
+    #[test]
     fn tekst_jak_str_w_pythonie() {
         assert_eq!(tekst_pythona(&json!(null)), "None");
         assert_eq!(tekst_pythona(&json!(true)), "True");

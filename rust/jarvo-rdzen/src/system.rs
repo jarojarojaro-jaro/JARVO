@@ -82,11 +82,6 @@ pub fn py_split(s: &str) -> impl Iterator<Item = &str> {
     s.split(py_isspace).filter(|c| !c.is_empty())
 }
 
-/// `str.lower()` (pełne odwzorowanie Unicode, jak w Pythonie).
-pub fn py_lower(s: &str) -> String {
-    s.to_lowercase()
-}
-
 /// `repr(napis)` jak w Pythonie: cudzysłów pojedynczy, chyba że napis ma `'` bez `"`, znaki sterujące jako ucieczki.
 pub fn repr_napisu(s: &str) -> String {
     let cudzyslow = if s.contains('\'') && !s.contains('"') {
@@ -639,6 +634,38 @@ mod testy {
         assert_eq!(abspath("x/./y".as_ref()).unwrap(), cwd.join("x/y"));
         assert_eq!(absolute("/a/../b/".as_ref()).unwrap(), PathBuf::from("/a/../b"));
         assert_eq!(absolute("x/../y".as_ref()).unwrap(), cwd.join("x/../y"));
+    }
+
+    #[test]
+    fn drobne_pomocnicze_jak_w_pythonie() {
+        assert_eq!(py_strip_os(OsStr::new(" \t/a b\n\x1c")), OsString::from("/a b"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            // bajt spoza UTF-8 (surrogateescape w Pythonie) zostaje, odstępy z obu stron znikają
+            assert_eq!(py_strip_os(OsStr::from_bytes(b" \xff/a\x0b")), OsStr::from_bytes(b"\xff/a"));
+            assert_eq!(pathlib(OsStr::new("a//b/./c/")), PathBuf::from("a/b/c"));
+            assert_eq!(normpath(OsStr::new("/a/./b/../c//")), PathBuf::from("/a/c"));
+            assert_eq!(normcase(OsStr::new("/A/b")), OsString::from("/A/b"));
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(pathlib(OsStr::new("C:/a//b/./c/")), PathBuf::from(r"C:\a\b\c"));
+            assert_eq!(normpath(OsStr::new("C:/a/./b/../c//")), PathBuf::from(r"C:\a\c"));
+            assert_eq!(normcase(OsStr::new("C:/A/b")), OsString::from(r"c:\a\b"));
+        }
+        assert!(ascii(OsStr::new("/home/jarvo")) && !ascii(OsStr::new("/home/użytkownik")));
+        assert_eq!(nazwa(Path::new("/a/b.txt")), "b.txt");
+        assert_eq!(nazwa(Path::new("/")), "");
+    }
+
+    #[test]
+    fn katalog_domowy_i_maszyna() {
+        assert_eq!(dom().unwrap(), rozwin_dom(OsStr::new("~")).unwrap());
+        let m = maszyna();
+        assert!(!m.is_empty());
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        assert_eq!(m, "x86_64");
     }
 
     #[cfg(unix)]

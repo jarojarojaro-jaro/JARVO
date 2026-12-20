@@ -149,11 +149,11 @@ pub fn head_gita(katalog: &Path) -> Result<Option<String>, Awaria> {
                 return Ok(None);
             };
             for linia in linie(&tekst) {
-                let czesci: Vec<&str> = system::py_split(linia).collect();
-                if let [sha, nazwa] = czesci[..] {
-                    if nazwa == odwolanie {
-                        return Ok(Some(sha.to_owned()));
-                    }
+                let mut czesci = system::py_split(linia);
+                if let (Some(sha), Some(nazwa), None) = (czesci.next(), czesci.next(), czesci.next())
+                    && nazwa == odwolanie
+                {
+                    return Ok(Some(sha.to_owned()));
                 }
             }
         }

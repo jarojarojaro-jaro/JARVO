@@ -224,6 +224,20 @@ mod testy {
     }
 
     #[test]
+    fn blad_systemu_jak_str_oserror() {
+        let brak = || io::Error::from_raw_os_error(2);
+        let opis = system::opis_bledu(2);
+        let przedrostek = if cfg!(windows) { "[WinError 2]" } else { "[Errno 2]" };
+        let b = Blad::systemu(brak(), Path::new("/a"));
+        assert_eq!(b.to_string(), format!("{przedrostek} {opis}: '/a'"));
+        assert_eq!(b.zrodlo_systemu().map(io::Error::kind), Some(io::ErrorKind::NotFound));
+        let b = Blad::systemu2(brak(), Path::new("/a"), Path::new("/b"));
+        assert_eq!(b.to_string(), format!("{przedrostek} {opis}: '/a' -> '/b'"));
+        assert_eq!(Blad::bez_sciezki(brak()).to_string(), format!("{przedrostek} {opis}"));
+        assert!(Blad::komunikat(Rodzaj::ZlaWartosc, "x").zrodlo_systemu().is_none());
+    }
+
+    #[test]
     fn komunikat_klucza_jak_key_error() {
         let b = Blad::komunikat(Rodzaj::BrakKlucza, "hermes");
         assert_eq!(b.to_string(), "'hermes'");

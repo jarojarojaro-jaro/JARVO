@@ -422,6 +422,20 @@ mod testy {
         assert_eq!(nakladka(&u, &env(&[])).unwrap(), Some(u.nakladka_domyslna()));
     }
 
+    #[test]
+    fn uklad_z_pol_w_kolejnosci_pola() {
+        let pola = Uklad::POLA.map(|n| PathBuf::from("/x").join(n));
+        let u = Uklad::z_pol(pola.clone());
+        assert_eq!(u.pola(), pola.each_ref().map(PathBuf::as_path));
+        assert_eq!((&u.root, &u.build), (&PathBuf::from("/x/root"), &PathBuf::from("/x/build")));
+        let bin = u.bin_wlasciciela().unwrap();
+        if WINDOWS {
+            assert_eq!(bin, pola[0].join("bin"));
+        } else {
+            assert_eq!(bin, system::dom().unwrap().join(".local").join("bin"));
+        }
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn krotka_sciezka_poza_windows_bez_zmian() {

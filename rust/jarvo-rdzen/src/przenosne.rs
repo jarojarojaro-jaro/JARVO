@@ -714,6 +714,15 @@ mod testy {
         assert!(!przez_rmdir(false, || true, || true));
     }
 
+    #[test]
+    fn nowe_linie_jak_tryb_tekstowy() {
+        assert_eq!(nowe_linie("a\r\nb\rc\n\r\n"), "a\nb\nc\n\n");
+        assert!(matches!(nowe_linie("bez powrotu\n"), Cow::Borrowed("bez powrotu\n")));
+        let t = Katalog::nowy();
+        assert!(Zamek::new(&t.sciezka().join("z"), true).czekaj());
+        assert!(!Zamek::new(&t.sciezka().join("z"), false).czekaj());
+    }
+
     #[cfg(unix)]
     #[test]
     fn program_z_podanej_sciezki() {
