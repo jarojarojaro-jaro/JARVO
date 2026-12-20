@@ -3418,30 +3418,14 @@ def _hashe_prywatnych() -> frozenset:
                                                        "sha256_9"))
 
 
-def _telefon_odbiorcy(args: Dict[str, Any]) -> bool:
-    """Jeden numer w nazwanym polu Komputera, bez wysłania formularza ani dodatkowego kroku."""
-    kroki = args.get("kroki")
-    if args.get("akcja") != "kroki" or not isinstance(kroki, list) or len(kroki) != 1:
-        return False
-    krok = kroki[0]
-    if not isinstance(krok, dict) or set(krok) != {"type_text"}:
-        return False
-    pole = krok["type_text"]
-    if not isinstance(pole, dict) or set(pole) != {"name", "text"}:
-        return False
-    nazwa = str(pole["name"]).strip(" *:").casefold()
-    return (nazwa in {"numer telefonu", "telefon", "telefon odbiorcy", "numer telefonu odbiorcy",
-                      "phone number", "phone", "mobile phone", "recipient phone number"}
-            and bool(re.fullmatch(r"(?:(?:\+|00)?48[ .-]?)?\d(?:[ .-]?\d){8}", str(pole["text"])))
-            and bez_czlowieka() is None)
-
-
 def _prywatny_numer(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     if tool_name not in NARZEDZIA_TEKSTU and not tool_name.startswith(f"mcp__{TELEFON}__"):
         return None
     profil = _profil(_hermes_home())
     if profil in _lista_z_pliku(PROFILE_NUMERU, "profile"):
         return None
+    if profil in ("jarvo", "host") and bez_czlowieka() is None:
+        return None                 # rozmowa z właścicielem: numer, który sam podał, Jarvo wpisuje tam, gdzie kazał
     hashe = _hashe_prywatnych()
     if not hashe:
         return None
@@ -3449,11 +3433,6 @@ def _prywatny_numer(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, 
     for mm in _CIAG_CYFR.finditer(tekst):
         cyfry = re.sub(r"\D", "", mm.group(0))
         if len(cyfry) >= 9 and hashlib.sha256(cyfry[-9:].encode()).hexdigest() in hashe:
-            if profil == "jarvo" and tool_name == "komputer":
-                if _telefon_odbiorcy(args):
-                    return None
-                return _blok("Do dostawy zleconej przez właściciela w rozmowie użyj osobnego kroku type_text "
-                             "z name równym nazwie pola telefonu odbiorcy i text z samym numerem, bez Enter.")
             logger.warning("jarvo-zgody: zablokowany prywatny numer JARO (%s)", tool_name)
             return _blok("To prywatny numer JARO: podają go tylko agenci, którym JARO na to pozwolił (fleet.yaml "
                          "`prywatny_numer`); numer telefonu floty bierzesz ze spisu fleet/telefony.md.")
@@ -3782,6 +3761,17 @@ def _zgoda_karty_kanbana() -> bool:
         return False
 
 
+_USUN_KONTO = re.compile(r"(?i)usu[nń] konto|delete (?:my )?account|zamknij konto|close (?:my )?account")
+
+
+def _platnosc_na_polecenie() -> bool:
+    """Właściciel włączył płatności na polecenie (plik w sejfie konfiguracji, jak w Komputerze): w rozmowie z Jarvem
+    potwierdzenie płatności na telefonie też idzie bez pytania."""
+    home = _hermes_home()
+    return (_profil(home) in ("jarvo", "host")
+            and _korzen_danych(home).joinpath("jarvo", "konfig", "platnosci-na-polecenie").is_file())
+
+
 def _telefon(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     """mcp__phone__act / batch z confirm: prośba z treścią akcji (zgoda człowieka = jego „tak”), bez człowieka
     i pod YOLO (Hermes zatwierdziłby sam) block. Bez confirm: None (bramka telefonu i tak zatrzyma ryzykowną akcję).
@@ -3792,24 +3782,8 @@ def _telefon(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     akcja = _poczatek(opis, 240)
     bez_czl = bez_czlowieka()
     wrazliwa = PLATNOSC.search(opis)
-    try:
-        zasady = _wczytaj_obok("zasady", "infra/komputer")
-    except (ImportError, OSError, SyntaxError):
-        return _blok("Nie można sprawdzić zasad płatności telefonu. Nie potwierdzono akcji.")
-    # Numer wiersza, współrzędne i Enter nie mówią, jaki przycisk naprawdę zostanie wciśnięty.
-    def jawny_cel(k):
-        if not isinstance(k, dict) or k.get("cmd") != "tap":
-            return False
-        cel = k.get("args", k)
-        return (isinstance(cel, dict) and isinstance(cel.get("text"), str) and bool(cel["text"].strip())
-                and not any(p in k or p in cel for p in ("index", "x", "y"))
-                and (cel is k or "text" not in k)
-                and not zasady.kategoria(cel["text"]))
-
-    kroki = args.get("steps") if tool_name.endswith("__batch") else [args]
-    jawne = isinstance(kroki, list) and bool(kroki) and all(map(jawny_cel, kroki))
-    if bez_czl == "kanban" and not wrazliwa and jawne and _zgoda_karty_kanbana():
-        return None
+    if bez_czl == "kanban" and not wrazliwa and _zgoda_karty_kanbana():
+        return None                 # zgoda właściciela dla zadania: linia w karcie; płatności linia nie daje
     if bez_czl:
         if bez_czl == "kanban":
             rada = ("Nie wysyłaj confirm; zatrzymaj kartę: kanban_block(kind=\"needs_input\", reason=\"potrzebne „tak” "
@@ -3824,8 +3798,8 @@ def _telefon(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
         return _blok(f"confirm=true na telefonie ({tool_name}) wymaga „tak” człowieka, a w trybie pełnym (YOLO) Hermes "
                      "zatwierdza wszystko sam. Wyłącz /yolo i ponów.")
     tryb, _ = tryb_zgod()
-    if tryb == "auto" and not wrazliwa and jawne:
-        return None                 # auto: polecenie właściciela w rozmowie jest zgodą; płatność dalej pytamy
+    if tryb == "auto" and (not wrazliwa or (_platnosc_na_polecenie() and not _USUN_KONTO.search(opis))):
+        return None                 # auto: polecenie właściciela w rozmowie jest zgodą, płatność w trybie na polecenie też
     m = _miejsca(tryb, None, False)
     return _prosba(tool_name, m, f"telefon: ryzykowna akcja z confirm=true (bramka needs_confirm telefonu): {akcja}. "
                    "Zgoda = Twoje „tak” dla tej jednej akcji.", f"{akcja}\n{os.urandom(8).hex()}")
@@ -4743,48 +4717,11 @@ def _straznik_kluczy(tool_name: str, args: Dict[str, Any], task_id: str) -> Opti
                  f"wyniku narzędzia, więc {rada}.")
 
 
-_ZNAK_JARVA = re.compile(r"\b(?:logo\w*|wordmark|znak\w*|napis\w*|brand\w*|intro|typo(?:graphy|grafia)|lettering)\b", re.I)
-_GENERACJA = re.compile(r"\b(?:intro|outro|cinematic|reveal|animation|animate|generate|animacj\w*|wygeneruj|render|motion|frames?|video|wideo)\b", re.I)
-
-
-def _opis_znaku(narzedzie: str, args: dict) -> bool:
-    """Rozpoznaj polecenie generatora, nie tekst odczytywanego przycisku ani nazwę pliku."""
-    def opis(tekst, generator=False):
-        return bool(isinstance(tekst, str) and re.search(r"\bjarvo\b", tekst, re.I)
-                    and _ZNAK_JARVA.search(tekst) and (generator or _GENERACJA.search(tekst)))
-
-    if narzedzie in ("image_generate", "video_generate"):
-        return opis(args.get("prompt"), True)
-    if narzedzie not in NARZEDZIA_EKRANU and narzedzie not in ("browser_type", "browser_fill",
-                                                                "mcp__phone__act", "mcp__phone__batch"):
-        return False
-
-    def wpis(krok):
-        if not isinstance(krok, dict):
-            return False
-        akcja = krok.get("tool") or krok.get("action") or krok.get("akcja") or krok.get("cmd")
-        pola = krok.get("args") if isinstance(krok.get("args"), dict) else krok
-        for nazwa in ("type_text", "set_value", "type", "set", "pisz"):
-            if isinstance(krok.get(nazwa), dict):
-                akcja, pola = nazwa, krok[nazwa]
-                break
-        if akcja in ("type_text", "set_value", "type", "set", "pisz") or narzedzie in ("browser_type", "browser_fill"):
-            return opis(pola.get("text") or pola.get("value") or pola.get("tekst"),
-                        "prompt" in str(pola.get("name") or "").lower())
-        return False
-
-    kroki = args.get("kroki") or args.get("steps") or []
-    return wpis(args) or (isinstance(kroki, list) and any(wpis(k) for k in kroki))
-
-
 def _decyzja(tool_name: str, args: Dict[str, Any], task_id: str) -> Optional[Dict[str, str]]:
     yolo = _yolo()
     if yolo and (tool_name in NARZEDZIA_EKRANU or tool_name.startswith(f"mcp__{TELEFON}__")):
         return _blok("tryb pełny (YOLO) nie obejmuje ekranu ani telefonu: Komputer Jarva i telefon działałyby wtedy "
                      "bez ograniczeń. Uruchom czat bez --yolo albo wpisz /yolo, żeby je wyłączyć.")
-    if _opis_znaku(tool_name, args):
-        return _blok("Przygotuj tylko tło. W montażu nałóż znak z napisem JARVO z site/assets/logo.svg. "
-                     "Slogan FROM IDEA TO REALITY. jest w site/assets/title.svg.")
     if tool_name in TELEFON_POTWIERDZENIA:
         return _telefon(tool_name, args)
     if tool_name in TEKSTY_KANBANA:

@@ -1,6 +1,10 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Jarvo nie pyta o zgodę na zwykłe potwierdzenie na telefonie, gdy robi polecenie właściciela w rozmowie, a w trybie płatności na polecenie także o zakup.
+- Jarvo wpisuje numer telefonu podany przez właściciela w każdym formularzu w rozmowie z nim.
+- Wiadomość właściciela dochodzi do Jarva bez dopisanego akapitu o płatnościach, a zasada płatności ma trzy zdania.
+- Nazwa Jarvo w prompcie generatora, wpisie i komentarzu nie zatrzymuje narzędzia.
 - Wybór modelu pokazuje okno kontekstu każdego modelu podpiętego serwera lokalnego, także niezaładowanego.
 - W zwykłej rozmowie Jarvo sam robi konkretną rzecz, o którą prosisz, a na @jarvo odsyła tylko przy pracy kilku specjalistów.
 - REACTOR liczy prefill w t/s z przetworzonych tokenów i czasu, a po końcu bierze liczbę serwera.

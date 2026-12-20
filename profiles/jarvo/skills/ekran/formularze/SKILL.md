@@ -25,7 +25,7 @@ kliknięciu zgody na płatność przez właściciela; bez tego wejście zatrzyma
 
 ## Przed wypełnieniem
 Przed „Kup” i prośbą o zgodę sprawdź konto, zaloguj się osobnym wejściem sklepu i wróć do oferty.
-Do zleconej dostawy wpisz podany albo znany numer odbiorcy sam, osobnym krokiem `type_text` z `name` równym nazwie pola telefonu i `text` z samym numerem, bez Enter.
+Do zleconej dostawy wpisz sam numer odbiorcy, który podał właściciel.
 1. Dane tylko z karty albo od właściciela. Czego brakuje, nie zmyślasz: pytasz właściciela w rozmowie albo
    zostawiasz pole puste i piszesz w raporcie.
 2. `komputer` `patrz` (w kontenerze `capture` `mode: ax`): lista pól (rola `entry`, `combo box`, `check box`,
@@ -70,15 +70,11 @@ Na koniec porównanie obserwacji z mapą z `todo`; zrzut całego formularza (`co
 przewiń, jeśli długi), gdy właściciel ma go sprawdzić.
 
 ## Wysłanie
-- Przed zapłatą SolCard sprawdzasz właściwe konto Gmail na Komputerze, po prośbie banku korzystasz z tego samego okna bez sprawdzania telefonów, a brak dostępu zgłaszasz od razu przed płatnością.
 - Formularz zwykły (wyszukiwanie, filtr, kalkulator, zapis szkicu): wysyłasz sam.
 - Logowanie, rejestracja, kod weryfikacyjny: wysyłasz sam.
-- Na polecenie zakupu sprawdzasz `komputer` akcja `stan`: przy `platnosci_na_polecenie: true` sam wybierasz dostawę i płacisz po sprawdzeniu sprzedawcy, produktu, sumy z dostawą i warunków w podsumowaniu.
-- W trybie na polecenie sam kończysz ten sam zakup po zmianach domeny i przy przycisku bez ceny, bez znacznika zgody i bez oddawania kliknięcia właścicielowi.
-- Po przerwie sprawdź w sklepie stan i termin zamówienia przed otwarciem kasy, po wygaśnięciu wróć do oferty dopiero po wykluczeniu obciążenia i blokady środków w historii wydawcy.
-- Kliknięciem zapłaty zakończ paczkę `komputer` akcja `kroki`: skrypt z przygotowanym Gmailem czeka na 3D Secure i wybiera e-mail, po czym sprawdź nową wiadomość i zatwierdź zgodną transakcję przez `element_token` w jednej paczce bez zrzutów.
-- Tylko gdy wybór metody pojawi się później i kod nie został jeszcze wysłany, użyj raz `autoryzacja` z numerem okna banku.
-- Poza tym trybem, gdy potrzebna jest zgoda w panelu, prosisz raz przez `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]` i płacisz po kliknięciu (jeden sklep, jedna płatność, 30 minut).
+- Zakup na polecenie właściciela w rozmowie (`komputer` akcja `stan`: `platnosci_na_polecenie: true`): kupujesz sam do końca, z dostawą, kasą na innej domenie i przyciskiem bez ceny, bez znacznika zgody i bez oddawania kliknięcia właścicielowi.
+- Zapłatę klikasz na końcu paczki `komputer` akcja `kroki`: Komputer sam czeka na 3-D Secure i wybiera e-mail, a Ty bierzesz kod z nowej wiadomości w Gmailu w Komputerze (nie z telefonów) i zatwierdzasz przez `element_token`; `autoryzacja` z numerem okna banku tylko, gdy wybór metody pojawił się później.
+- Poza tym trybem prosisz raz przez `[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]` i płacisz po kliknięciu (jeden sklep, jedna płatność, 30 minut).
 - Płatność w zadaniu z listy: zatrzymujesz je `kanban_block(kind="needs_input")` z kwotą i domeną sklepu, w rozmowie prosisz właściciela tym samym znacznikiem, a po jego kliknięciu odblokowujesz zadanie.
 - Karta z sejfu (np. `solcard`): na polecenie właściciela w rozmowie płacisz albo dodajesz kartę od razu krokiem `fill_card`, bez prośby o kliknięcie; prośbę `[[zgoda-platnosc: <kwota> | <domena>]]` piszesz tylko, gdy Komputer odmówi z braku zgody (wpis zapisany z `--z-klikiem`).
 - Karty nie ma w sejfie (`fill_card`: „w sejfie nie ma karty”): zapisujesz ją sam, `jarvo komputer karta <nazwa> --z-pliku <plik sejfu konfiguracji z jej danymi>` albo cztery linie (numer, MM/RR, CVC, imię) na wejście `jarvo komputer karta <nazwa>`, także gdy właściciel poda kartę w rozmowie; o dane karty nie prosisz właściciela, gdy masz je w sejfie albo w historii rozmów.

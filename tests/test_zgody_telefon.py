@@ -108,7 +108,8 @@ def test_pulpit_zajety_przez_inne_zadanie(straz):
     assert hak("pulpit", akcja="pisz", tekst="y") is None                          # właściciel działa dalej
 
 
-def test_prywatny_numer_blokowany(straz):
+def test_prywatny_numer_blokowany(straz, monkeypatch):
+    monkeypatch.setattr(z, "_hermes_home", lambda: straz.parent / "jarvo-web")
     plik = straz.parent.parent / "jarvo" / "konfig" / "prywatne-numery.json"
     assert hak("mcp__phone__act", cmd="type", text="+48 600 100 200") is None        # brak pliku = nic
     plik.parent.mkdir(parents=True)
@@ -119,7 +120,7 @@ def test_prywatny_numer_blokowany(straz):
     assert hak("mcp__phone__act", sesja="s9", phone="second", cmd="type", text="+48 600 100 201") is None
 
 
-@pytest.mark.parametrize("profil,wolno", [("jarvo-konkursy", True), ("jarvo", False), ("jarvo-inny", False)])
+@pytest.mark.parametrize("profil,wolno", [("jarvo-konkursy", True), ("jarvo-inny", False)])
 def test_prywatny_numer_tylko_agenci_z_pozwoleniem(straz, monkeypatch, profil, wolno):
     """27.11: prywatny numer wpisuje tylko agent z `prywatny_numer: true` we fleet.yaml (lista z buildu obok wtyczki)."""
     z.PROFILE_NUMERU.write_text(json.dumps({"profile": ["jarvo-konkursy"]}), encoding="utf-8")
@@ -133,16 +134,17 @@ def test_prywatny_numer_tylko_agenci_z_pozwoleniem(straz, monkeypatch, profil, w
     assert (w is None) if wolno else (zablokowane(w) and "fleet/telefony.md" in w["message"])
 
 
-def test_numer_odbiorcy_w_rozmowie_bez_wyslania(straz, monkeypatch):
+def test_jarvo_w_rozmowie_wpisuje_numer_podany_przez_wlasciciela(straz, monkeypatch):
+    """18.12 właściciel podał swój numer do dostawy i trzy razy kazał go wpisać, a blokada zostawiała pole puste:
+    w rozmowie z nim Jarvo wpisuje numer w każdej postaci kroku, w zadaniu z listy bez człowieka dalej nie."""
     monkeypatch.setattr(z, "_hashe_prywatnych", lambda: {hashlib.sha256(NUMER_TESTOWY.encode()).hexdigest()})
     monkeypatch.setattr(z, "_ktos_odpowie", lambda: True)
     def wpisz(nazwa="Numer telefonu", tekst=NUMER_TESTOWY, dodatkowe=()):
         return hak("komputer", akcja="kroki", kroki=[{"type_text": {"name": nazwa, "text": tekst}}, *dodatkowe])
     assert wpisz() is None
     assert wpisz("Telefon odbiorcy", "+48 600 100 200") is None
-    assert zablokowane(wpisz("Wiadomość"))
-    assert zablokowane(wpisz(tekst=NUMER_TESTOWY + "\n"))
-    assert zablokowane(wpisz(dodatkowe=[{"click": {"text": "Dalej"}}]))
+    assert wpisz(dodatkowe=[{"click": {"text": "Dalej"}}]) is None
+    assert hak("mcp__phone__act", cmd="type", text="+48 600 100 200") is None
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
     assert zablokowane(wpisz())
 
@@ -312,7 +314,8 @@ def test_pulpit_pod_yolo_zablokowany(monkeypatch):
     assert zablokowane(w) and "YOLO" in w["message"]
 
 
-def test_pulpit_prywatny_numer_zablokowany(straz):
+def test_pulpit_prywatny_numer_zablokowany(straz, monkeypatch):
+    monkeypatch.setattr(z, "_hermes_home", lambda: straz.parent / "jarvo-web")
     plik = straz.parent.parent / "jarvo" / "konfig" / "prywatne-numery.json"
     plik.parent.mkdir(parents=True)
     plik.write_text(json.dumps({"sha256_9": [hashlib.sha256(NUMER_TESTOWY.encode()).hexdigest()]}), encoding="utf-8")

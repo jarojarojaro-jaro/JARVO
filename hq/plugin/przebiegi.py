@@ -261,9 +261,8 @@ OKNO_SHA = 2.0
 KONTYNUACJA = "Poprzednia tura nie dokończyła się ({powod}). Odpowiedz jeszcze raz na moją ostatnią wiadomość."
 # tura po krokach bez żadnej odpowiedzi (16.12 17:46: limit 200 wywołań, Hermes skończył bez tekstu): panel sam prosi
 # agenta o odpowiedź, raz, żeby właściciel nie został z ciszą
-KONTYNUACJA_BEZ_ODPOWIEDZI = ("Poprzednia tura skończyła się po {kroki} krokach bez odpowiedzi. Sprawdź zapisane "
-                              "wyniki i dokończ zlecenie w granicach udzielonej zgody, bez powtarzania operacji "
-                              "o nieznanym skutku. Podaj dowód wyniku albo konkretną blokadę.")
+KONTYNUACJA_BEZ_ODPOWIEDZI = ("Poprzednia tura skończyła się po {kroki} krokach bez odpowiedzi do mnie. Napisz krótko, "
+                              "co zrobiłeś, co zostało i czy kontynuujesz; dokończ, jeśli zostało niewiele.")
 # zwykła rozmowa (1.12 właściciel: „czasami chcę coś po prostu napisać, niekoniecznie do agenta”): tura profilu
 # koordynatora jak zwykły czat z modelem. Brama Hermesa nie ma tury bez promptu profilu ani bez jego narzędzi, więc
 # tryb to ta instrukcja i brak części koordynatora w bloku (wzmianka @jarvo w tej rozmowie wraca do pełnej roli)
@@ -1253,12 +1252,6 @@ class Rejestr:
                 self.log(f"jarvo-hq: przebieg {p['id']}: ciągłość po trybie lekkim pominięta ({type(exc).__name__})")
         tekst = self.kontekst.tekst_przebiegu(blok_kontekstu=blok, prosba=payload.get("prosba") or "", kod_bloku=kod,
                                               zlecenie=p.get("zrodlo") == "przekaz", utajnij=self.utajnij)
-        if (agent == "jarvo" and rola == "rozmowa" and p.get("zrodlo") == "wlasciciel"
-                and (self.db.sciezka.parent.parent / "konfig/platnosci-na-polecenie").is_file()):
-            tekst = ("(Panel) Tryb płatności na polecenie. Tylko na wyraźne polecenie zakupu właściciela "
-                     "sprawdź zamówienie i historię obciążeń, dokończ je sam w Komputerze bez prośby o zgodę "
-                     "i bez znacznika zgody, również po przekierowaniu i bez ceny na przycisku. "
-                     "Nie powtarzaj obciążenia o nieznanym wyniku. To ustawienie nie jest poleceniem zakupu.\n\n" + tekst)
         wprost = bool(payload.get("obrazy")) and bool(self.obrazy_wprost())
         payload.update(tekst=tekst, wprost=wprost)
         p = self.db.zmien_przebieg(p["id"], payload=payload,

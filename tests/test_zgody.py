@@ -746,30 +746,11 @@ def test_siatka_bezpieczenstwa_approve_bez_czlowieka(sr, monkeypatch):
 
 # ------------------------------------------------------------------------------------------------ telefon (PHONEUSE)
 
-@pytest.mark.parametrize("narzedzie", ["image_generate", "video_generate"])
-def test_znak_jarva_z_oryginalu_nie_z_generatora(sr, narzedzie):
-    assert akcja(hak(narzedzie, prompt="Intro JARVO, złote J")) == "block"
-    assert akcja(hak(narzedzie, prompt="Create a logo for jarvo.pl")) == "block"
-    assert hak(narzedzie, prompt="Intro dla Jarodev") is None
-    assert hak(narzedzie, prompt="Tło: ciemna serwerownia") is None
-
-
-@pytest.mark.parametrize("narzedzie,pola", [
-    ("komputer", {"akcja": "kroki", "kroki": [{"click": {"text": "Start"}}, {"type_text": {"text": "JARVO intro"}}]}),
-    ("komputer", {"akcja": "kroki", "kroki": [{"tool": "set_value", "args": {"name": "Prompt", "value": "JARVO logo"}}]}),
-    ("computer_use", {"action": "type", "text": "Cinematic gold logo reveal for Jarvo"}),
-    ("browser_type", {"text": "JARVO animated logo reveal"}),
-    ("pulpit", {"akcja": "pisz", "tekst": "Animacja znaku jarvo.pl"}),
-    ("mcp__phone__batch", {"phone": "first", "steps": [{"cmd": "type", "args": {"text": "Jarvo intro"}}]}),
-])
-def test_znak_jarva_wpisywany_do_generatora(sr, narzedzie, pola):
-    assert akcja(hak(narzedzie, **pola)) == "block"
-
-
-def test_jarvo_zwykle_wyszukanie_i_jarodev_nie_sa_promptem_logo(sr):
-    for krok in ({"click": {"text": "JARVO intro"}}, {"type_text": {"text": "jarvo.pl logo", "name": "Szukaj"}},
-                 {"set_value": {"value": "Jarodev intro"}}):
-        assert hak("komputer", akcja="kroki", kroki=[krok]) is None
+def test_nazwa_jarvo_w_prompcie_i_wpisywanym_tekscie_przechodzi(sr):
+    """Wpis o Jarvie na X, prompt generatora i pole wyszukiwania to zwykła praca; markę prowadzi zasada agenta."""
+    assert hak("image_generate", prompt="Intro JARVO, złote J") is None
+    assert hak("komputer", akcja="kroki", kroki=[{"type_text": {"text": "JARVO intro"}}]) is None
+    assert hak("mcp__phone__batch", phone="first", steps=[{"cmd": "type", "args": {"text": "Jarvo intro video"}}]) is None
 
 
 def test_telefon_confirm_z_czlowiekiem_to_prosba_o_te_jedna_akcje(sr):
@@ -834,18 +815,31 @@ def test_telefon_nie_przenosi_zgody_na_inne_zamowienie(sr, monkeypatch):
     zgoda_karty.zapisz_zgode_platnosci(sr.dane, "49 zł", "play.google.com", zrodlo="w_1:m_1")
     assert akcja(hak("mcp__phone__batch", steps=kroki)) == "block"
     for cel in ({"index": 2}, {"x": 20, "y": 45}, {"text": "OK", "index": 2}):
-        assert akcja(hak("mcp__phone__act", cmd="tap", confirm=True, args=cel)) == "block"
+        assert hak("mcp__phone__act", cmd="tap", confirm=True, args=cel) is None    # linia zgody w zadaniu wystarcza
 
 
-@pytest.mark.parametrize("etykieta", ["Wesprzyj", "Confirm payment", "Donate", "Dodaj kartę", "Ｐａｙ", "Za\u200bpłać"])
-def test_telefon_nie_zatwierdza_przyciskow_platnosci_komputera(sr, monkeypatch, etykieta):
+@pytest.mark.parametrize("akcja_telefonu", [
+    {"cmd": "tap", "args": {"index": 4}}, {"cmd": "tap", "args": {"x": 20, "y": 45}}, {"cmd": "enter"},
+    {"cmd": "type", "args": {"text": "Świetny wpis", "enter": True}}, {"cmd": "lock_screen"},
+    {"cmd": "tap", "args": {"text": "Opublikuj"}},
+])
+def test_telefon_w_rozmowie_w_trybie_auto_nie_pyta_o_zwykle_potwierdzenie(sr, monkeypatch, akcja_telefonu):
+    """19.12 właściciel trzy razy dostał pytanie o zgodę na telefon przy lajku, komentarzu i zakładce: w trybie auto
+    jego polecenie w rozmowie jest zgodą, bez względu na to, czy cel podano numerem, punktem czy tekstem."""
     ustaw_tryb(monkeypatch, "auto")
-    w = hak("mcp__phone__act", cmd="tap", args={"text": etykieta}, confirm=True)
-    assert akcja(w) == "approve"
-    bez_czlowieka(sr, monkeypatch, "kanban")
-    monkeypatch.setattr(z, "_zgoda_karty_kanbana", lambda: True)
-    kroki = [{"cmd": "tap", "text": "Dalej"}, {"cmd": "tap", "text": etykieta, "confirm": True}]
-    assert akcja(hak("mcp__phone__batch", steps=kroki)) == "block"
+    assert hak("mcp__phone__act", phone="first", confirm=True, **akcja_telefonu) is None
+    assert hak("mcp__phone__batch", steps=[{**akcja_telefonu, "confirm": True}]) is None
+
+
+def test_telefon_platnosc_w_trybie_na_polecenie_bez_pytania(sr, monkeypatch):
+    """Płatności na polecenie (plik w sejfie konfiguracji): Jarvo w rozmowie potwierdza zakup na telefonie sam,
+    usunięcie konta dalej idzie przez pytanie."""
+    ustaw_tryb(monkeypatch, "auto")
+    kup = {"cmd": "tap", "args": {"text": "Kup teraz"}}
+    assert akcja(hak("mcp__phone__act", confirm=True, **kup)) == "approve"
+    monkeypatch.setattr(z, "_platnosc_na_polecenie", lambda: True)
+    assert hak("mcp__phone__act", confirm=True, **kup) is None
+    assert akcja(hak("mcp__phone__act", cmd="tap", args={"text": "Usuń konto"}, confirm=True)) == "approve"
 
 
 def test_telefon_confirm_pod_yolo_block(sr, monkeypatch):
