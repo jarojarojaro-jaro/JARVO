@@ -43,7 +43,6 @@ RENDER_JS = HERE / "cad_render.cjs"
 RENDER_PY = HERE / "cad_render.py"
 CAD_PYTHON = "/opt/jarvo/venvs/cad/bin/python"
 THREE_KONTENER = "/opt/jarvo/node/node_modules/three"
-PRZEGLADARKA_KONTENER = Path("/etc/hermes/agent-browser-executable-path")
 FORMATY = ("step", "stl", "glb", "3mf")
 # gęstość w g/cm³ (masa w raporcie: szacunek dla 100% wypełnienia; wydruk z wypełnieniem 15–20% waży mniej)
 MATERIALY = {"pla": 1.24, "petg": 1.27, "abs": 1.04, "asa": 1.07, "tpu": 1.21, "nylon": 1.14,
@@ -279,8 +278,6 @@ def przegladarka() -> str | None:
             sciezka = None
         if sciezka:
             return sciezka
-    if PRZEGLADARKA_KONTENER.is_file():
-        return PRZEGLADARKA_KONTENER.read_text(encoding="utf-8").strip() or None
     return None
 
 

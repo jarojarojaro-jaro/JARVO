@@ -745,52 +745,6 @@ def polecenie_hasla(u: Uklad, a, _ot) -> int:
     return 0
 
 
-def przenies_z_kontenera(u: Uklad, dom_pulpitu: Path) -> dict:
-    """Migracja Komputera z kontenera (J16, wołana przez `jarvo migruj`, etap E12): z kopii katalogu domowego
-    pulpitu (wolumen `jarvo-komputer-dom`, /home/pulpit) bierze pobrane pliki (`Pobrane/`, bez programów), dziennik
-    decyzji (`.jarvo/dziennik.jsonl` i `.1`) i stan pauzy (`.jarvo/pauza`). Profilu przeglądarki nie przenosi:
-    właściciel loguje się od nowa (inny Chromium, inne szyfrowanie haseł i ciasteczek). Drugi przebieg niczego nie
-    dubluje. Wynik: {"pobrane": n, "odrzucone": n, "dziennik": wiersze, "pauza": bool}."""
-    k, przegl = katalogi(u), _przegladarka()
-    dom = Path(dom_pulpitu)
-    wynik = {"pobrane": 0, "odrzucone": 0, "dziennik": 0, "pauza": False}
-    zrodlo = dom / "Pobrane"
-    if zrodlo.is_dir():
-        k["pobrane"].mkdir(parents=True, exist_ok=True)
-        for p in sorted(zrodlo.iterdir()):
-            if not p.is_file() or p.is_symlink():
-                continue
-            if przegl.wykonywalny(p.name):
-                wynik["odrzucone"] += 1
-                continue
-            cel = k["pobrane"] / przegl.czysta_nazwa(p.name)
-            if cel.exists() and cel.stat().st_size == p.stat().st_size:
-                continue                                  # już przeniesiony
-            shutil.copy2(p, k["pobrane"] / przegl.bezpieczna_nazwa(p.name, k["pobrane"]))
-            wynik["pobrane"] += 1
-    stare = [dom / ".jarvo" / "dziennik.jsonl.1", dom / ".jarvo" / "dziennik.jsonl"]
-    wiersze = []
-    for p in stare:
-        try:
-            wiersze += [w for w in p.read_text(encoding="utf-8", errors="replace").splitlines() if w.strip()]
-        except OSError:
-            pass
-    if wiersze:
-        k["dziennik"].parent.mkdir(parents=True, exist_ok=True)
-        obecne = set(k["dziennik"].read_text(encoding="utf-8").splitlines()) if k["dziennik"].is_file() else set()
-        nowe = [w for w in wiersze if w not in obecne]
-        if nowe:
-            with open(k["dziennik"], "a", encoding="utf-8") as f:
-                f.write("".join(w + "\n" for w in nowe))
-        wynik["dziennik"] = len(nowe)
-    pauza = dom / ".jarvo" / "pauza"
-    if pauza.is_file() and not k["pauza"].exists():
-        k["pauza"].parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(pauza, k["pauza"])
-        wynik["pauza"] = True
-    return wynik
-
-
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="jarvo komputer", description="Komputer Jarva: przeglądarka Jarva "
                                 "(osobny profil, filtr ruchu, twarde zasady).")

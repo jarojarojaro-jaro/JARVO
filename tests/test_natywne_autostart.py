@@ -262,7 +262,6 @@ def host(monkeypatch, tmp_path):
     for nazwa in XDG:                                   # środowisko usługi nie zależy od powłoki, w której biegną testy
         monkeypatch.delenv(nazwa, raising=False)
     h = Host(tmp_path / "dom")
-    monkeypatch.setattr(autostart, "KATALOG_LINGER", str(h.katalog_lingera))
     return h
 
 
@@ -453,15 +452,13 @@ def test_cofnij_od_konca_filtr_i_bledy_zostaja(u, host):
     dom = host.dom
     zmiany_hosta.zapisz_plik(u, dom / "a.txt", "a")
     autostart.wlacz(u, ARGV_POSIX, host, system="linux", dom=dom, log=None)
-    autostart.wlacz_linger(u, host, log=None)
     with open(zmiany_hosta.sciezka(u), "a", encoding="utf-8") as f:     # wpis z przyszłej wersji Jarva
         f.write(json.dumps({"czas": "2027-01-01T00:00:00+01:00", "rodzaj": "nowy-rodzaj", "szczegoly": {}}) + "\n")
     tylko_plik = zmiany_hosta.cofnij(u, host, rodzaje={"plik"}, log=None)
     assert [r["rodzaj"] for r in tylko_plik] == ["plik"] and not (dom / "a.txt").exists()
     raport = zmiany_hosta.cofnij(u, host, log=None)
-    assert [(r["rodzaj"], r["wynik"]) for r in raport] == [("nowy-rodzaj", "blad"), ("linger", "cofniete"),
-                                                         ("autostart-linux", "cofniete")]
-    assert not host.linger and not host.aktywne
+    assert [(r["rodzaj"], r["wynik"]) for r in raport] == [("nowy-rodzaj", "blad"), ("autostart-linux", "cofniete")]
+    assert not host.aktywne
     assert [w["rodzaj"] for w in zmiany_hosta.wpisy(u)] == ["nowy-rodzaj"]      # do następnej próby
 
 
@@ -1091,57 +1088,6 @@ def test_linux_katalog_jednostek_wedlug_menedzera(u, host, monkeypatch, tmp_path
     host.env_menedzera = {"XDG_CONFIG_HOME": str(tmp_path / "konfig-menedzera")}
     w = autostart.wlacz(u, ARGV_POSIX, host, system="linux", dom=dom, log=None)
     assert w["plik"] == str(host.konfig / nazwa) and nazwa in host.wlaczone
-
-
-def test_linger_tylko_na_wyrazne_zyczenie(u, host):
-    """Wpis w dzienniku dopiero po udanym enable-linger, z odciskiem pliku lingera, a wylacz_linger go usuwa:
-    odinstalowanie nie wyłączy lingera, który właściciel włączył sam (przed Jarvem, po nim albo od nowa po tym,
-    jak wyłączył nasz poza Jarvem)."""
-    assert not autostart.wylacz_linger(u, host, log=None)                    # Jarvo go nie włączał
-    host.ustaw_linger(True)                                                  # właściciel włączył go sam
-    assert not autostart.wlacz_linger(u, host, log=None) and zmiany_hosta.wpisy(u) == []
-    assert not autostart.wylacz_linger(u, host, log=None) and host.linger
-    host.ustaw_linger(False)
-    host.odmowa_linger = True                                                # polkit odmawia: bez wpisu
-    with pytest.raises(autostart.BladAutostartu, match="sudo loginctl enable-linger ola"):
-        autostart.wlacz_linger(u, host, log=None)
-    assert zmiany_hosta.wpisy(u) == [] and not host.linger
-    host.odmowa_linger = False
-    assert autostart.wlacz_linger(u, host, log=None) and host.linger
-    odcisk = autostart._odcisk_lingera("ola")
-    assert odcisk and [(x["rodzaj"], x["szczegoly"]) for x in zmiany_hosta.wpisy(u)] == [
-        ("linger", {"uzytkownik": "ola", "odcisk": odcisk})]
-    assert ("loginctl", "enable-linger") in host.kroki()
-    assert autostart.wylacz_linger(u, host, log=None) and not host.linger
-    assert zmiany_hosta.wpisy(u) == []                                       # wpis znika razem z naszą zmianą
-    host.ustaw_linger(True)                                                  # potem właściciel włącza go sam
-    assert zmiany_hosta.cofnij(u, host, log=None) == [] and host.linger      # odinstalowanie go nie rusza
-    host.ustaw_linger(False)
-    assert autostart.wlacz_linger(u, host, log=None)
-    host.ustaw_linger(False)                                                 # ktoś wyłączył nasz linger sam
-    assert autostart.wylacz_linger(u, host, log=None) is False and zmiany_hosta.wpisy(u) == []
-    # nasz linger wyłączony poza Jarvem (loginctl), a potem włączony od nowa przez właściciela: inny plik, nie nasz
-    assert autostart.wlacz_linger(u, host, log=None)
-    host.ustaw_linger(False)
-    host.ustaw_linger(True)
-    assert [(x["rodzaj"], x["wynik"]) for x in zmiany_hosta.cofnij(u, host, log=None)] == [("linger", "nie-nasze")]
-    assert host.linger and zmiany_hosta.wpisy(u) == []
-    host.ustaw_linger(False)
-    assert autostart.wlacz_linger(u, host, log=None)
-    host.ustaw_linger(False)
-    host.ustaw_linger(True)
-    host.polecenia.clear()
-    assert autostart.wylacz_linger(u, host, log=None) is False and host.linger and zmiany_hosta.wpisy(u) == []
-    assert ("loginctl", "disable-linger") not in host.kroki()
-    # nasz linger dalej włączony: cofnięcie go wyłącza
-    host.ustaw_linger(False)
-    assert autostart.wlacz_linger(u, host, log=None)
-    assert [x["wynik"] for x in zmiany_hosta.cofnij(u, host, log=None)] == ["cofniete"] and not host.linger
-    # pliku lingera nie było przy włączaniu (wpis bez odcisku): cofnięcie wyłącza włączony linger jak dotąd
-    assert autostart._odcisk_lingera("nikt") is None
-    host.ustaw_linger(True)
-    zmiany_hosta.dopisz(u, "linger", uzytkownik="ola", odcisk=None)
-    assert [x["wynik"] for x in zmiany_hosta.cofnij(u, host, log=None)] == ["cofniete"] and not host.linger
 
 
 # ---------------------------------------------------------------- prawdziwy system (tylko CI i odczyt)

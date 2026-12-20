@@ -32,9 +32,6 @@ function playwright() {
 function browserPath(z) {
   if (z && z.chrome && fs.existsSync(z.chrome)) return z.chrome;
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
-  const f = '/etc/hermes/agent-browser-executable-path';
-  const sciezka = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : '';
-  if (sciezka) return sciezka;
   throw new Error(process.env.JARVO_CHROME_BRAK || 'Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.');
 }
 
