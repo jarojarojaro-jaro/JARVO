@@ -28,7 +28,7 @@ WYSILKI = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 MAKS_PLIK = 200_000                # znaków jednego pliku dołączonego do pytania
 CZAS_S = 1800                      # najdłuższa odpowiedź (model myślący na wysokim wysiłku)
 POZIOMY = 6                        # szukanie <program>/current.json w górę (także z <program>/app/<rev>/infra/bin)
-BEZ_NARZEDZI = "none"              # nazwa zestawu narzędzi, którego nie ma: rozmowa bez narzędzi
+BEZ_NARZEDZI = "todo"              # najmniejszy zestaw Hermesa (sama lista kroków): rozmowa bez narzędzi z efektem
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _SESSION_ID = re.compile(r"^session_id:\s+\S+$")
 # zmienne sesji/kanbana rodzica, których pomocnicze zapytanie nie powinno dziedziczyć
