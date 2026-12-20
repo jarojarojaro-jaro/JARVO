@@ -6,7 +6,7 @@
 
 Natywnie (domyślnie) sprawdza skrypty floty tak, jak wołają je agenci na zainstalowanym korzeniu (--korzen, JARVO_ROOT
 albo domyślny katalog systemu, jak polecenie jarvo): kopie z profilu jarvo w `<dane>/profiles/jarvo` (skille
-`pliki/konwersja-plikow` i `pliki/odczyt-ekranu`, skrypty `to_pdf.py` i `pack.py`), uruchamiane Pythonem skryptów
+`pliki/konwersja-plikow` i `pliki/odczyt-ekranu`, skrypt `pack.py`), uruchamiane Pythonem skryptów
 floty (@@PY@@ = Python venvu narzędzi z `<stan>/narzedzia.json`) w środowisku procesów Jarva (jarvo/srodowisko.py: PATH
 z bin-floty i programami z instalacji, CHROME_PATH, JARVO_OCR_PYTHON, JARVO_TOOLS_PYTHON, TESSDATA_PREFIX…). Pliki
 próby leżą w `<dane>/jarvo/workspaces/test-dokumenty-<czas>/Michał Żółć/`.
@@ -26,7 +26,6 @@ Punkty:
   2. md → pdf (pandoc + Chromium) z polskim tekstem i tabelą; ten PDF → txt (PDFium) ma „Zażółć gęślą jaźń”
   3. docx → pdf: DOCX z pandoca, potem PDF trasą pandoc → Chromium (bez LibreOffice), a z LibreOffice jego trasą;
      tekst PDF z polskimi znakami
-  4. to_pdf.py (jarvo): md → pdf i docx → pdf
   5. metadane zdjęcia w „Michał Żółć”: JPG z GPS i telefonem (exiftool), `--metadane` je pokazuje, `--usun-metadane`
      daje plik bez nich (sprawdzone też samym exiftoolem), a zamiana PNG → JPG (Pillow) wychodzi bez metadanych
   6. PDF: qpdf --linearize i --check-linearization, `--polacz` (liczba stron), PDF → PNG stron (PDFium); mniejszy PDF
@@ -143,7 +142,6 @@ class Srodowisko:
     chrome: str | None
     konwertuj: Path
     ocr: Path
-    to_pdf: Path
     pack: Path
 
     def program(self, nazwa: str) -> str | None:
@@ -202,9 +200,8 @@ class Instalacja(Srodowisko):
         profil = self.u.dane / "profiles" / "jarvo"
         self.konwertuj = profil / "skills" / "pliki" / "konwersja-plikow" / "scripts" / "konwertuj.py"
         self.ocr = profil / "skills" / "pliki" / "odczyt-ekranu" / "scripts" / "ocr.py"
-        self.to_pdf = profil / "scripts" / "to_pdf.py"
         self.pack = profil / "scripts" / "pack.py"
-        for p in (self.konwertuj, self.ocr, self.to_pdf, self.pack):
+        for p in (self.konwertuj, self.ocr, self.pack):
             musi(p.is_file(), f"brak {p}: flota nie jest zainstalowana (krok „Flota” instalatora)")
         self.chrome = self.env.get("CHROME_PATH")
         self.port = int(str(os.environ.get("JARVO_PANEL_PORT") or srodowisko.wczytaj_json(
@@ -245,7 +242,6 @@ class Obraz(Srodowisko):
         musi(self.py, "brak python3 w PATH (obraz Jarva: PATH=/opt/hermes/bin:/opt/hermes/.venv/bin:$PATH)")
         self.konwertuj = REPO / "shared" / "skills" / "konwersja-plikow" / "scripts" / "konwertuj.py"
         self.ocr = REPO / "shared" / "skills" / "odczyt-ekranu" / "scripts" / "ocr.py"
-        self.to_pdf = REPO / "profiles" / "jarvo" / "scripts" / "to_pdf.py"
         self.pack = REPO / "profiles" / "jarvo" / "scripts" / "pack.py"
         self.chrome = self.env.get("CHROME_PATH") or self.program("chromium")
         self.port = None
@@ -379,21 +375,6 @@ def p3_docx_pdf(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     meta = i.json(i.konwertuj, str(docx), "--metadane", cwd=kat)
     ctx["docx"] = docx
     return {"trasa": w["trasa"], "libreoffice": bool(ctx.get("libreoffice")), "metadane_docx": sorted(meta["wrazliwe"])}
-
-
-def p4_to_pdf(i: Srodowisko, kat: Path, ctx: dict) -> dict:
-    wyniki = {}
-    md = kat / "raport_ż.md"
-    md.write_text(MARKDOWN, encoding="utf-8")
-    zrodla = [md] + ([ctx["docx"]] if ctx.get("docx") else [])
-    for src in zrodla:
-        cel = kat / "to_pdf" / f"{src.stem}.pdf"
-        r = i.skrypt(i.to_pdf, str(src), str(cel), cwd=kat)
-        musi(cel.is_file() and cel.read_bytes()[:5] == b"%PDF-" and r.stdout.startswith("PDF: "),
-             f"to_pdf.py {src.name}: {r.stdout.strip()[:200]}")
-        musi(POLSKI in _tekst_pdf(i, cel, kat), f"to_pdf.py {src.name}: PDF bez polskiego tekstu")
-        wyniki[src.name] = cel.stat().st_size
-    return {"pdf": wyniki}
 
 
 def _obraz_ffmpeg(i: Srodowisko, cel: Path, kat: Path, rozmiar: str = "640x480") -> Path:
@@ -593,12 +574,12 @@ def p11_pytest(i: Srodowisko, kat: Path, ctx: dict) -> dict:
 
 
 PUNKTY = [(1, "programy z instalacji i silniki", p1_programy), (2, "md → pdf z polskim tekstem", p2_md_pdf),
-          (3, "docx → pdf (pandoc + Chromium albo LibreOffice)", p3_docx_pdf), (4, "to_pdf.py jarvo", p4_to_pdf),
+          (3, "docx → pdf (pandoc + Chromium albo LibreOffice)", p3_docx_pdf),
           (5, "metadane zdjęcia (exiftool) i Pillow", p5_metadane), (6, "qpdf, PDFium i mniejszy PDF", p6_pdf),
           (7, "OCR: zrzut, faktura_październik.png, PDF", p7_ocr), (8, "pack.py jarvo", p8_pack),
           (10, "SVG → PNG (FFmpeg albo Chromium)", p10_svg),
           (11, "pytest test_konwertuj i test_ocr w środowisku Jarva", p11_pytest)]
-DOMYSLNE = {1, 2, 3, 4, 5, 6, 7, 8, 10}       # punkt 11 tylko na życzenie (--pytest albo --punkty 11)
+DOMYSLNE = {1, 2, 3, 5, 6, 7, 8, 10}       # punkt 11 tylko na życzenie (--pytest albo --punkty 11)
 
 
 def _sprzatnij(sciezki_: list[Path], skrzynka: Path | None = None) -> list[str]:

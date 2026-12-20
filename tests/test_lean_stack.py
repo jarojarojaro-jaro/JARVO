@@ -1,4 +1,4 @@
-"""Lekki stos pod VPS 8 GB: jarvo-stt (napisy), to_pdf (bez Gotenberga), budżet RAM compose, higiena obrazu."""
+"""Lekki stos pod VPS 8 GB: jarvo-stt (napisy), budżet RAM compose, higiena obrazu."""
 
 from __future__ import annotations
 
@@ -150,63 +150,6 @@ def test_stt_wyjscie_w_utf8_takze_bez_trybu_utf8(tmp_path):
     assert r.returncode == 2
     blad = r.stderr.decode("utf-8")
     assert "Brak pliku" in blad and "nagranie_październik.ogg" in blad
-
-
-# ------------------------------------------------------------------ to_pdf
-
-@pytest.fixture
-def to_pdf(monkeypatch):
-    mod = load_script("profiles/jarvo/scripts/to_pdf.py")
-    calls: list[list[str]] = []
-
-    def fake_run(cmd, **kw):
-        calls.append([str(c) for c in cmd])
-        if cmd[0] == "pandoc":
-            Path(cmd[cmd.index("-o") + 1]).write_text("<html><head></head><body>x</body></html>", encoding="utf-8")
-        for c in cmd:
-            if str(c).startswith("--print-to-pdf="):
-                Path(str(c).split("=", 1)[1]).write_bytes(b"%PDF-1.7")
-        if "--convert-to" in cmd:
-            src = Path(cmd[-1])
-            (Path(cmd[cmd.index("--outdir") + 1]) / (src.stem + ".pdf")).write_bytes(b"%PDF-1.7")
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(mod.subprocess, "run", fake_run)
-    monkeypatch.setattr(mod, "chromium", lambda: "/usr/local/bin/chromium")
-    return mod, calls
-
-
-def test_to_pdf_markdown_goes_pandoc_then_chromium(to_pdf, tmp_path, monkeypatch):
-    mod, calls = to_pdf
-    monkeypatch.setattr(mod, "soffice", lambda: None)
-    src = tmp_path / "raport.md"
-    src.write_text("# Raport", encoding="utf-8")
-    assert mod.main([str(src), str(tmp_path / "out" / "raport.pdf")]) == 0
-    assert calls[0][0] == "pandoc" and "--embed-resources" in calls[0]
-    assert calls[1][0] == "/usr/local/bin/chromium" and "--no-pdf-header-footer" in calls[1]
-    assert (tmp_path / "out" / "raport.pdf").read_bytes().startswith(b"%PDF")
-
-
-def test_to_pdf_docx_prefers_libreoffice_and_falls_back_to_pandoc(to_pdf, tmp_path, monkeypatch):
-    mod, calls = to_pdf
-    src = tmp_path / "umowa.docx"
-    src.write_bytes(b"PK")
-    monkeypatch.setattr(mod, "soffice", lambda: "/usr/bin/soffice")
-    mod.main([str(src), str(tmp_path / "a.pdf")])
-    assert calls[-1][0] == "/usr/bin/soffice"
-    calls.clear()
-    monkeypatch.setattr(mod, "soffice", lambda: None)
-    mod.main([str(src), str(tmp_path / "b.pdf")])
-    assert [c[0] for c in calls] == ["pandoc", "/usr/local/bin/chromium"]
-
-
-def test_to_pdf_spreadsheet_without_libreoffice_explains_extra(to_pdf, tmp_path, monkeypatch):
-    mod, _ = to_pdf
-    monkeypatch.setattr(mod, "soffice", lambda: None)
-    src = tmp_path / "budzet.xlsx"
-    src.write_bytes(b"PK")
-    with pytest.raises(SystemExit, match="JARVO_EXTRAS=\"office\""):
-        mod.main([str(src), str(tmp_path / "b.pdf")])
 
 
 # ------------------------------------------------------------------ compose: budżet 8 GB
