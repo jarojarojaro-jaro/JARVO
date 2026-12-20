@@ -1,6 +1,6 @@
 """Pliki .github/workflows/*.yml, które GitHub odrzuca w całości ("workflow file issue": przebieg czerwony bez
 żadnego zadania, nawet gdy plik ma tylko workflow_dispatch). Najczęstsza przyczyna: kontekst wyrażenia użyty tam,
-gdzie GitHub go nie udostępnia (migracja.yml miał ${{ runner.temp }} w env zadania)."""
+gdzie GitHub go nie udostępnia."""
 from __future__ import annotations
 
 import re

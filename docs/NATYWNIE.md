@@ -6,8 +6,7 @@ commit `f97608f178d1ffeca59860195ab7da295f7c8e5f`.
 **Cel właściciela.** Jarvo instaluje się jednym poleceniem i działa natywnie na Windows, macOS i Linuksie: bez Dockera,
 bez WSL i bez kontenera na drodze użytkownika, z każdą funkcją, którą ma dziś. Ten dokument to mapa „co dziś robi
 kontener → czym to zastępujemy”, architektura, etapy, ryzyka i decyzje. **Od etapu E13 (2026-10-25) README i
-INSTALER.md podają instalację natywną** (`jarvo/bootstrap/install.ps1`, `install.sh`); stara instalacja z Dockerem
-jest wykrywana i przenoszona tym samym poleceniem (`jarvo migruj` za zgodą). Kod w `jarvo/`.
+INSTALER.md podają instalację natywną** (`jarvo/bootstrap/install.ps1`, `install.sh`). Kod w `jarvo/`.
 Stan etapów prowadzimy w sekcji (g) i w roadmapie [PLAN.md](PLAN.md); dzisiejszą instalację opisuje [INSTALER.md](INSTALER.md).
 
 **Skąd to jest.** Rozpoznanie z 2026-10-24 objęło 14 przeglądów: obraz, paczki, usługi, instalator, Hermes (CLI i usługi),
@@ -324,7 +323,7 @@ Ma działać wszystko, co działa dziś: czat w terminalu z trybami zgód, pierw
 
 | Element | Dziś | Windows | macOS | Linux | Uwagi |
 |---|---|---|---|---|---|
-| **L01** Bootstrap Windows (install.ps1) | WSL2 (UAC, restart, RunOnce), import Ubuntu, sudoers NOPASSWD, systemd, Docker w WSL, Jarvo.vbs | `jarvo/bootstrap/install.ps1` (PS 5.1, ASCII, bez BOM): uv i Python 3.13 z sumami wpisanymi w skrypt (te same co w locku, pilnuje test), kod Jarva z GitHuba (ref → SHA przez API), potem `python -I -X utf8 <app>\jarvo\start.py instaluj` bez JARVO_TOKEN; bez admina i bez restartu | nie dotyczy | nie dotyczy | przy starej instalacji z WSL w `%LOCALAPPDATA%\Jarvo` stawia natywną obok (`Jarvo-natywnie`), a instalator przenosi dane (`jarvo migruj` za zgodą); od E13 adres z README |
+| **L01** Bootstrap Windows (install.ps1) | WSL2 (UAC, restart, RunOnce), import Ubuntu, sudoers NOPASSWD, systemd, Docker w WSL, Jarvo.vbs | `jarvo/bootstrap/install.ps1` (PS 5.1, ASCII, bez BOM): uv i Python 3.13 z sumami wpisanymi w skrypt (te same co w locku, pilnuje test), kod Jarva z GitHuba (ref → SHA przez API), potem `python -I -X utf8 <app>\jarvo\start.py instaluj` bez JARVO_TOKEN; bez admina i bez restartu | nie dotyczy | nie dotyczy | przy starej instalacji z WSL w `%LOCALAPPDATA%\Jarvo` stawia natywną obok (`Jarvo-natywnie`); od E13 adres z README |
 | **L02** Bootstrap Linux i macOS (install.sh) | pakiety systemowe, Docker z get.docker.com, Homebrew + Colima, grupa docker | nie dotyczy | `jarvo/bootstrap/install.sh` (bash 3.2): curl + `shasum -a 256` dla uv i Pythona 3.13, dalej instalator w Pythonie; bez Homebrew; git z systemu (CLT) | bash: curl + sha256sum; sudo tylko na biblioteki Chromium | Mac z Intelem i `curl … \| sh` (dash): jasna odmowa |
 | **L03** Manifest i pobieracz | sumy tylko w Dockerfile | `vendor/natywne.yaml` (przegląd w `vendor/zrodla.yaml`) → `natywne.lock.json` (`scripts/natywne.py generuj`); `jarvo/pobieracz.py` ze stdlib: pasek postępu, wznawianie, sha256 przed rozpakowaniem, katalogi wersji, dowiązania z archiwów, `usun` i `zmien_nazwe` | to samo | to samo | lustro dla plików, które znikają u źródła (I21) |
 | **L04** pixi (dostęp do conda-forge) | nieużywane | pixi 0.83.0 (BSD-3, .sha256, Authenticode) tylko dla Tesseracta: projekt `vendor/pixi/tesseract` (pixi.toml, pixi.lock, .pixi/config.toml bez skryptów post-link i detektorów pakietów wirtualnych z kanału) | tesseract | tesseract (pixi statyczny musl) | PIXI_NO_TELEMETRY=1 i PIXI_NO_CONFIG=1; binarkę bierzemy sami, bez skryptu instalacyjnego i bez `pixi self-update`; rattler w wersji z poprawkami CVE-2026 |

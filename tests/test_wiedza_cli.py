@@ -527,12 +527,10 @@ def test_reczne_wylaczenie_rutyn_zostaje_po_starcie_i_aktualizacji(inst):
 
 def test_stan_istniejacej_instalacji_zostaje_po_aktualizacji(inst):
     """Istniejąca instalacja zachowuje swój stan: rutyny działają (z zapisem albo bez), właściciel wstrzymał je sam
-    po tym, jak biegły, wstrzymała je migracja, włączyła je kiedyś próbna wiadomość. Wstrzymane od instalacji przy
-    podłączonym mózgu włączają się przy pierwszym starcie po aktualizacji."""
-    from jarvo import migracja
+    po tym, jak biegły, albo włączyła je kiedyś próbna wiadomość. Wstrzymane od instalacji przy podłączonym mózgu
+    włączają się przy pierwszym starcie po aktualizacji."""
     u, ot = inst
     wolane = []
-    assert migracja.POWOD_RUTYN.startswith(wc.POWOD_MIGRACJI)
 
     def nic(**jobs):
         _jobs(u, **jobs)
@@ -542,7 +540,6 @@ def test_stan_istniejacej_instalacji_zostaje_po_aktualizacji(inst):
         assert wolane == [] and _zapis_rutyn(u) == przed
     nic(wlaczone=True)                                                    # działają, bez zapisu (hermes cron resume)
     nic(biegla=True)                                                      # biegły, potem wstrzymane w Hermesie
-    nic(powod=migracja.POWOD_RUTYN)                                       # czekają na jarvo migruj --wznow-rutyny
     (wc.stan_skarbca(u) / "rutyny.json").write_text(json.dumps(
         {"wlaczone": True, "reczne": False, "powod": "próbna wiadomość Telegram"}), encoding="utf-8")
     nic()                                                                 # włączone kiedyś próbną wiadomością

@@ -80,7 +80,6 @@ from jarvo.sciezki import LINUX, WINDOWS, Uklad  # noqa: E402
 PROFIL = "jarvo"                                       # profil z rutynami i modelem kompilacji (zadanie jarvo_wiedza)
 RUTYNY = ("jarvo-patrol", "jarvo-daily-brief", "jarvo-weekly-review", "jarvo-knowledge-freshness")   # zapas bez jobs.yaml
 POWOD_MOZGU = "mózg podłączony"                        # `powod` w rutyny.json po włączeniu przez automat
-POWOD_MIGRACJI = "jarvo migruj"                        # początek paused_reason z migracja.POWOD_RUTYN (--wznow-rutyny)
 # stan modelu profilu tą samą miarą co panel (hq/plugin/aplikacja.py stan_modelu), liczony Pythonem Hermesa
 SKRYPT_MOZGU = ("import importlib.util, json, sys\n"
                 "s = importlib.util.spec_from_file_location('jarvo_hq_aplikacja', sys.argv[1])\n"
@@ -934,10 +933,9 @@ def rutyny_dzialaja(u: Uklad) -> bool:
 
 def rutyny_czekaja(u: Uklad) -> bool:
     """Czy rutyny Jarva czekają na mózg: są zainstalowane, żadna nie działa i żadna jeszcze nie biegła, nie ma zapisu
-    decyzji w state/rutyny.json (ani właściciela, ani automatu) i żadnej nie wstrzymała migracja (ta czeka na
-    `jarvo migruj --wznow-rutyny`). Same odczyty plików."""
+    decyzji w state/rutyny.json (ani właściciela, ani automatu). Same odczyty plików."""
     jest = [r for r in stan_rutyn(u)["lista"] if r.get("jest")]
-    if not jest or any(r["wlaczona"] or r["biegla"] or str(r["powod"]).startswith(POWOD_MIGRACJI) for r in jest):
+    if not jest or any(r["wlaczona"] or r["biegla"] for r in jest):
         return False
     return "wlaczone" not in _json(stan_skarbca(u) / "rutyny.json")
 

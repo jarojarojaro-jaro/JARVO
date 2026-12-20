@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Instalacja natywna nie zawiera modułu migracji ze starej instalacji Docker i WSL ani workflow `migracja.yml`.
 - Komputer Jarva działa na własnej przeglądarce przez CDP bez funkcji sterowania pulpitem właściciela i bez pakietu `cua-driver` w manifeście natywnym.
 - Specjalista sam sprawdza wynik ze swoją listą DoD i zamyka zadanie przez `kanban_complete` pod kontrolą wtyczki `jarvo-wiedza`, a Jarvo odbiera zamknięty wynik i przekazuje go właścicielowi.
 - Silnik Jarva to Hermes 1.0.8, instalowany jego własnym menedżerem razem z Pythonem, Node i ffmpeg; lekka instalacja zajmuje 3,3 GB.

@@ -127,15 +127,11 @@ def test_node_z_manifestu(kroki):
     tekst = (REPO / "vendor" / "natywne.yaml").read_text(encoding="utf-8")
     m = re.search(r"^  node:\n(?:    .*\n)*?    wersja:\s*\"?([0-9.]+)\"?", tekst, re.M)
     assert m, "vendor/natywne.yaml bez wersji node"
-    migracja = yaml.safe_load(WORKFLOW.with_name("migracja.yml").read_text(encoding="utf-8"))
-    kroki_migracji = (k for job in migracja["jobs"].values() for k in job.get("steps", []))
-    for nazwa, kroki_ci in (("natywnie", kroki), ("migracja", kroki_migracji)):
-        ustawienia = [k["with"] for k in kroki_ci if str(k.get("uses", "")).startswith("actions/setup-node@")]
-        assert ustawienia, nazwa
-        for node in ustawienia:
-            assert str(node["node-version"]) == m.group(1), nazwa
-            if nazwa == "natywnie":
-                assert node["package-manager-cache"] is False
+    ustawienia = [k["with"] for k in kroki if str(k.get("uses", "")).startswith("actions/setup-node@")]
+    assert ustawienia, "natywnie"
+    for node in ustawienia:
+        assert str(node["node-version"]) == m.group(1), "natywnie"
+        assert node["package-manager-cache"] is False
 
 
 # ---------------------------------------------------------------- workflow: instalacja i sekrety

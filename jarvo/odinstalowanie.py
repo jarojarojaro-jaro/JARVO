@@ -33,9 +33,9 @@ Kolejność (c4):
      ponowna instalacja w tym samym korzeniu przed wylogowaniem zostaje nietknięta,
   8. skan śladów (katalogi, polecenie jarvo, PATH użytkownika, blok w pliku startowym, autostart, wpis „Aplikacje”,
      klucz GitHuba, procesy, wpisy dziennika z błędem) i raport: co zostaje celowo (dane bez --all, Python tego
-     polecenia do chwili jego końca, stara instalacja z WSL albo Dockerem do migracji E12, obce pliki w korzeniu,
+     polecenia do chwili jego końca, stara instalacja z WSL albo Dockerem obok, obce pliki w korzeniu,
      wspólny klucz GitHuba), a co jest śladem do usunięcia ręcznie (wtedy kod 1). Stara instalacja: tylko informacja,
-     sprzątanie osobnym pytaniem w migracji (f).
+     właściciel usuwa ją ręcznie.
 
 Pytania idą na stderr (przy --json stdout ma sam raport JSON). Wszystko, co dotyka komputera poza plikami (procesy,
 pytania, polecenia systemu, rejestr, magazyn kluczy, proces w tle), idzie przez `Zaplecze` i instalator.Otoczenie,
@@ -63,8 +63,6 @@ from typing import Any, Callable
 from . import instalator, sciezki, zmiany_hosta
 from .instalator import Otoczenie
 from .sciezki import LINUX, MACOS, WINDOWS, Uklad
-
-KATALOG_MIGRACJI = "migracja"            # <root>/migracja: kopia i raport jarvo migruj (migracja.KATALOG)
 
 KLUCZ_APLIKACJI = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
 KLUCZ_RUNONCE = r"Software\Microsoft\Windows\CurrentVersion\RunOnce"
@@ -890,18 +888,10 @@ def skan_sladow(u: Uklad, ot: Otoczenie, z: Zaplecze, *, dane_zostaja: bool, na_
                                          "je jarvo uninstall --all albo ręcznie")
         else:
             slad("katalog", f"dane: {u.dane}", usun)
-    kopia = u.root / KATALOG_MIGRACJI
-    if kopia.exists():
-        if dane_zostaja:
-            zostaje("kopia migracji", str(kopia), "bez --all zostaje kopia danych starej instalacji (do jarvo migruj "
-                                                  "--wycofaj); usunie ją jarvo uninstall --all albo jarvo migruj --sprzatanie")
-        else:
-            slad("katalog", f"kopia migracji: {kopia}", usun)
     if u.root.is_dir():
         try:
             obce = sorted(e.name for e in os.scandir(u.root)
-                          if e.name not in ("program", "dane", "stan", "logi", "cache", "build", "bin",
-                                            KATALOG_MIGRACJI))
+                          if e.name not in ("program", "dane", "stan", "logi", "cache", "build", "bin"))
         except OSError:
             obce = []
         if obce:
@@ -961,8 +951,7 @@ def skan_sladow(u: Uklad, ot: Otoczenie, z: Zaplecze, *, dane_zostaja: bool, na_
         slad("dziennik", opis, "Cofnij tę zmianę ręcznie (opis wyżej).")
     stara = stara_instalacja(u, ot.env)
     if stara:
-        zostaje("stara instalacja", stara, "sprzątanie starej instalacji to osobny krok migracji (jarvo migruj, etap "
-                                           "E12)")
+        zostaje("stara instalacja", stara, "stara instalacja z Dockerem lub WSL nie jest usuwana automatycznie")
     return {"slady": slady, "celowo": celowo}
 
 
@@ -1281,7 +1270,7 @@ class _Odinstalowanie:
                 self.na_pozniej.append(u.root / "bin")     # cmd.exe dokończy jarvo.cmd po końcu tego procesu
         cele = [u.program, u.stan, u.root / "bin", u.build, u.logi, u.cache]
         if self.usun_dane:
-            cele += [u.dane, u.root / KATALOG_MIGRACJI]          # kopia migracji ma dane i sekrety starej floty
+            cele += [u.dane]
         with contextlib.suppress(OSError):
             cele += [Path(e.path) for e in os.scandir(u.root) if e.name.startswith(".doctor-")]
         for cel in cele:

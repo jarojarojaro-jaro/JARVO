@@ -26,7 +26,7 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
 - Zmienne (opcjonalne): `JARVO_ROOT` (katalog instalacji, np. inny dysk; względny i z `~` zamieniany na pełną ścieżkę),
   `JARVO_REF` (gałąź, tag albo pełny SHA; domyślnie gałąź `stabilna`), `JARVO_TOKEN` (klucz do prywatnej kopii repo: tylko w nagłówku do
   api.github.com, instalator w Pythonie go nie dostaje), `JARVO_YES=1` (zgoda na przeniesienie danych starej
-  instalacji bez pytań), `JARVO_MIGRACJA=nie` (bez propozycji przeniesienia: próby obok starej floty),
+  instalacji bez pytań),
   `JARVO_NO_AUTOSTART=1`, `JARVO_WEB_LOKALNIE=1` (front panelu od nowa), `JARVO_BEZ_PATH=1` (polecenie `jarvo` tylko
   w `<root>/bin`), `JARVO_LEKKA=1` (lekka instalacja: sam rdzeń, niżej „Lekka instalacja”), `JARVO_DODATKI` (dodatki
   lekkiej instalacji od razu, np. `ocr,lektor`), `JARVO_DRY_RUN=1` (sam plan; w install.ps1 razem z `JARVO_FAKE_ARCH`).
@@ -49,23 +49,12 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
     flota widzi wersję przez stałe ścieżki `<program>/app/current` i `<program>/venvs/narzedzia` (dowiązanie, na
     Windows junction), przełączane razem z current.json i cofane przy powrocie, więc prompty i skille się nie zmieniają;
     zmienne JARVO_UPDATE_TIMEOUT (3600 s), JARVO_UPDATE_ROZGRZEWKA (120 s), JARVO_UPDATE_CHECK (3600 s, pomocnik);
-  - `jarvo uninstall` (`--all` z danymi i z kopią migracji `<root>/migracja` po pytaniu, `--yes` bez pytań, `--json`; bez `--all` dane i kopia migracji zostają);
-  - `jarvo migruj`: przeniesienie danych ze starej instalacji z Dockerem i WSL (docs/NATYWNIE.md, sekcja f).
+  - `jarvo uninstall` (`--all` z danymi po pytaniu, `--yes` bez pytań, `--json`; bez `--all` dane zostają).
 - Linux: polecenie `jarvo` działa w nowym terminalu dopiero po ponownym zalogowaniu (terminal w GNOME i KDE nie czyta
   `~/.profile`). Windows: Windows Terminal daje nowym kartom zmienne z chwili swojego startu, więc po instalacji
   zamknij wszystkie jego okna albo w otwartym oknie PowerShella wpisz
   `$env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')`
   (podpowiada to też `jarvo doctor`); pełna ścieżka `<korzeń>in\jarvo.cmd` działa zawsze.
-- **Stara instalacja z Dockerem albo WSL** (jarvo/migracja.py `wykryj`, tylko odczyt, bez startu WSL i Dockera): to samo
-  polecenie instaluje wersję natywną bez startu, autostartu i polecenia `jarvo`, potem przenosi dane (`jarvo migruj
-  --bez-startu`: rozbrojenie starej floty, kopia z sumą, próba bez sekretów, import, flota; pytanie o zgodę przed każdą
-  zmianą, `JARVO_YES=1` = zgoda), a dopiero wtedy zapisuje polecenie `jarvo`, autostart i uruchamia serwis. Nigdy dwie
-  floty naraz (jeden token Telegrama to jedna brama). Bez zgody instalator kończy się kodem 3: stara flota pracuje dalej,
-  wersja natywna stoi, a ponowne polecenie instalacji rusza przeniesienie od pierwszego niezrobionego etapu. Na Windowsie
-  stara instalacja zajmuje `%LOCALAPPDATA%\Jarvo` (dysk WSL w `wsl\`), więc bootstrap stawia natywną obok, w
-  `%LOCALAPPDATA%\Jarvo-natywnie` (uprawnienia starego katalogu bez zmian), a migracja podmienia stare `jarvo.cmd` na
-  polecenie tej instalacji. Po zakończonej migracji (`<stan>/migracja.json`) stara instalacja niczego już nie blokuje;
-  usuwa ją dopiero `jarvo migruj --sprzatanie` po okresie przejściowym.
 - Stara droga z Dockerem (sekcje niżej: `install.sh`, `install.ps1`, `bin/jarvo` w katalogu głównym repo) zostaje do
   usunięcia w następnym kroku etapu E13; serwer (VPS) dalej działa na obrazie (RUNBOOK.md).
 

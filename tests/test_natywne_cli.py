@@ -37,8 +37,6 @@ from conftest import REPO, WINDOWS, uruchom_bash
 sys.path.insert(0, str(REPO))
 from jarvo import cli, instalator, pobieracz, sciezki, srodowisko  # noqa: E402
 
-WYKRYJ_STARA = instalator.wykryj_stara      # prawdziwa: conftest podmienia ją w każdym teście na „nie ma”
-
 PS1 = REPO / "jarvo" / "bootstrap" / "install.ps1"
 SH = REPO / "jarvo" / "bootstrap" / "install.sh"
 LOCK = json.loads((REPO / "vendor" / "natywne.lock.json").read_text(encoding="utf-8"))
@@ -663,7 +661,7 @@ def test_pomoc_po_polsku_i_argparse_bez_trwalej_zmiany(capsys, bez_zmian_procesu
     assert cli.main(["--help"]) == 0
     out = capsys.readouterr().out
     for slowo in ("użycie: jarvo", "opcje:", "--korzen", "instaluj", "serwis", "up", "down", "status", "panel",
-                  "chat", "logs", "autostart", "doctor", "version", "help", "update", "uninstall", "migruj",
+                  "chat", "logs", "autostart", "doctor", "version", "help", "update", "uninstall",
                   "komputer", "android"):
         assert slowo in out
     assert cli.main(["autostart", "wlacz"]) == 2
@@ -706,9 +704,9 @@ def http_panelu(u: sciezki.Uklad, warunek=lambda: True, **pola):
     return zapytaj
 
 
-def test_komputer_i_migruj_przekazuja_argumenty(tmp_path, capsys):
-    """`jarvo komputer …` idzie do jarvo/komputer.py, `jarvo migruj …` do jarvo/migracja.py:
-    argumenty bez zmian (także nieznane parserowi jarvo), kod wyjścia modułu; brak modułu = 1."""
+def test_komputer_przekazuje_argumenty(tmp_path, capsys):
+    """`jarvo komputer …` idzie do jarvo/komputer.py: argumenty bez zmian (także nieznane parserowi jarvo),
+    kod wyjścia modułu; brak modułu = 1."""
     wywolania = []
 
     class Komputer:
@@ -717,20 +715,12 @@ def test_komputer_i_migruj_przekazuja_argumenty(tmp_path, capsys):
             wywolania.append(("komputer", argv, u is not None, ot is not None))
             return 3
 
-    class Migracja:
-        @staticmethod
-        def main(argv, *, uklad=None, otoczenie=None):
-            wywolania.append(("migruj", argv, str(uklad.root)))
-            return 0
-    ot = _ot(tmp_path, moduly={"komputer": Komputer, "migracja": Migracja})
+    ot = _ot(tmp_path, moduly={"komputer": Komputer})
     assert cli.main(["komputer", "on", "--w-tle"], otoczenie=ot) == 3
-    assert cli.main(["migruj", "--tak", "--katalog", str(tmp_path / "k")], otoczenie=ot) == 0
-    assert wywolania == [("komputer", ["on", "--w-tle"], True, True),
-                         ("migruj", ["--tak", "--katalog", str(tmp_path / "k")], str(tmp_path / "j"))]
+    assert wywolania == [("komputer", ["on", "--w-tle"], True, True)]
     assert cli.main(["komputer", "status"], otoczenie=_ot(tmp_path)) == 1
     assert "brak modułu Komputera" in capsys.readouterr().err
-    assert cli.main(["migruj"], otoczenie=_ot(tmp_path)) == 1
-    assert cli.W_BUDOWIE == {}                       # update, uninstall i migruj działają
+    assert cli.W_BUDOWIE == {}                       # update i uninstall działają
 
 
 def test_version_i_help(tmp_path, capsys):
@@ -1885,10 +1875,6 @@ def test_korzen_musi_byc_osobnym_katalogiem(tmp_path, stanowisko):
     (zdjecia / "wakacje.jpg").unlink()
     assert instalator.korzen_nieosobny(uklad(zdjecia)) is None
     assert instalator.korzen_nieosobny(uklad(tmp_path / "nie-ma")) is None
-    # kopia `jarvo migruj` w korzeniu to katalog Jarva: aktualizacja po migracji nie może jej uznać za obcy plik
-    from jarvo import migracja
-    (zdjecia / migracja.KATALOG / "kopia-zapasowa").mkdir(parents=True)
-    assert instalator.korzen_nieosobny(uklad(zdjecia)) is None
     # nakładka prywatna (klon repo agentów w <root>/nakladka) też jest Jarva: 15.11 `jarvo update` odmawiało
     (zdjecia / uklad(zdjecia).nakladka_domyslna.name / "profiles").mkdir(parents=True)
     assert instalator.korzen_nieosobny(uklad(zdjecia)) is None
@@ -1992,99 +1978,11 @@ def test_instaluj_odmawia_przy_starej_instalacji(tmp_path, stanowisko):
         stare = s["dom"] / ".local" / "bin" / "jarvo"
         stare.parent.mkdir(parents=True)
         stare.write_text("#!/bin/sh\nexec docker exec jarvo-hermes hermes\n", encoding="utf-8")
-    assert _instaluj(s, _aplikacja(tmp_path, s["adres"], s["www"])) == 1     # stara wykryta przez sciezke, bez
-    log = "\n".join(s["log"])                                                  # migracji (JARVO_MIGRACJA=nie)
-    assert "BŁĄD w kroku „Sprawdzenie komputera”" in log and "JARVO_MIGRACJA=nie" in log
+    assert _instaluj(s, _aplikacja(tmp_path, s["adres"], s["www"])) == 1
+    log = "\n".join(s["log"])
+    assert "BŁĄD w kroku „Sprawdzenie komputera”" in log
     assert ("JARVO_ROOT" if WINDOWS else "JARVO_BEZ_PATH=1") in log
     assert not (u.program / "narzedzia").exists() and not s["zmiany"].lista and not s["rejestr"].zapisy
-
-
-class AtrapaMigracji:
-    """jarvo/migracja.py dla instalatora: main(argv, uklad=, otoczenie=) z kodem i zapisem wywołań."""
-    def __init__(self, kod: int, po=None):
-        self.kod, self.po, self.wywolania = kod, po, []
-
-    def main(self, argv, *, uklad, otoczenie):
-        self.wywolania.append(list(argv))
-        if self.po:
-            self.po(uklad)
-        return self.kod
-
-
-def _stara(s, u) -> None:
-    """Ślad starej instalacji jak u ludzi: macOS i Linux polecenie ~/.local/bin/jarvo starej floty. Na Windows stara
-    zostaje w %LOCALAPPDATA%\\Jarvo, a bootstrap stawia tę obok (Jarvo-natywnie), więc w korzeniu nie ma nic."""
-    if not WINDOWS:
-        stare = s["dom"] / ".local" / "bin" / "jarvo"
-        stare.parent.mkdir(parents=True, exist_ok=True)
-        stare.write_text("#!/bin/sh\nexec docker exec jarvo-hermes hermes\n", encoding="utf-8")
-
-
-def test_instaluj_ze_stara_instalacja_przenosi_dane_przed_startem(tmp_path, stanowisko, monkeypatch):
-    s, u = stanowisko, stanowisko["u"]
-    _stara(s, u)
-    monkeypatch.setattr(instalator.Path, "home", staticmethod(lambda: s["dom"]))
-
-    def po(uklad):                     # jak migracja: stare polecenie usunięte (U4), stan zakończony
-        if not WINDOWS:
-            (s["dom"] / ".local" / "bin" / "jarvo").unlink()
-        uklad.stan.mkdir(parents=True, exist_ok=True)
-        (uklad.stan / "migracja.json").write_text(json.dumps({"zakonczona": "2026-10-25T10:00:00"}), encoding="utf-8")
-    s["moduly"]["migracja"] = m = AtrapaMigracji(0, po)
-    s["env"]["JARVO_YES"] = "1"
-    app = _aplikacja(tmp_path, s["adres"], s["www"])
-    s["log"].clear()
-    kod = instalator.instaluj(u, app, log=s["log"].append, otoczenie=s["otoczenie"](stara=lambda uu, ot: "stara"))
-    log = "\n".join(s["log"])
-    assert kod == 0, log
-    assert m.wywolania == [["--bez-startu", "--z-instalatora", "--tak"]]
-    kroki = [m.group(1) for w in s["log"] if (m := re.match(r"\[[#-]+\] +\d+/\d+  (.+)$", w))]
-    assert kroki.index("Przeniesienie ze starej instalacji") == kroki.index("Środowisko procesów") + 1
-    assert kroki.index("Polecenie jarvo") > kroki.index("Przeniesienie ze starej instalacji")
-    assert s["nadzorca"].dziala and "Panel:" in log
-    assert instalator.obca_instalacja(u, s["dom"]) is None and instalator.migracja_zakonczona(u)
-
-
-def test_instaluj_bez_zgody_na_przeniesienie_kod_3_i_stara_flota_zostaje(tmp_path, stanowisko, monkeypatch):
-    s, u = stanowisko, stanowisko["u"]
-    _stara(s, u)
-    monkeypatch.setattr(instalator.Path, "home", staticmethod(lambda: s["dom"]))
-    s["moduly"]["migracja"] = m = AtrapaMigracji(3)
-    app = _aplikacja(tmp_path, s["adres"], s["www"])
-    s["log"].clear()
-    kod = instalator.instaluj(u, app, log=s["log"].append, otoczenie=s["otoczenie"](stara=lambda uu, ot: "stara"))
-    log = "\n".join(s["log"])
-    assert kod == 3 and m.wywolania == [["--bez-startu", "--z-instalatora"]]
-    assert "stara flota pracuje dalej" in log and "uruchom to samo polecenie instalacji" in log
-    assert not s["nadzorca"].dziala and not s["w_tle"] and not s["autostart"].wywolania
-    assert (u.program / "current.json").is_file()                             # wersja natywna gotowa, stoi
-    if not WINDOWS:
-        assert "docker exec" in (s["dom"] / ".local" / "bin" / "jarvo").read_text(encoding="utf-8")
-    s["moduly"]["migracja"] = AtrapaMigracji(1)
-    s["log"].clear()
-    assert instalator.instaluj(u, app, log=s["log"].append,
-                               otoczenie=s["otoczenie"](stara=lambda uu, ot: "stara")) == 1
-    assert "przeniesienie danych przerwane" in "\n".join(s["log"])
-
-
-def test_wykryj_stara_po_migracji_i_z_jarvo_migracja_nie(tmp_path):
-    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
-    wykrycie = type("W", (), {"jest": True})()
-    migracja = type("M", (), {"SystemMigracji": lambda self=None, env=None: None,
-                              "wykryj": staticmethod(lambda s, uu: wykrycie)})
-    ot = instalator.Otoczenie(modul=lambda n: migracja, env={})
-    prawdziwa = WYKRYJ_STARA
-    assert prawdziwa(u, ot) is wykrycie
-    assert prawdziwa(u, instalator.Otoczenie(modul=lambda n: migracja, env={"JARVO_MIGRACJA": "nie"})) is None
-    wykrycie.jest = False
-    assert prawdziwa(u, ot) is None
-    wykrycie.jest = True
-    u.stan.mkdir(parents=True)
-    (u.stan / "migracja.json").write_text(json.dumps({"zakonczona": "2026-10-25", "wycofana": None}), encoding="utf-8")
-    assert prawdziwa(u, ot) is None
-    (u.stan / "migracja.json").write_text(json.dumps({"zakonczona": "2026-10-25", "wycofana": "2026-10-26"}),
-                                          encoding="utf-8")
-    assert prawdziwa(u, ot) is wykrycie
 
 
 def test_instaluj_bez_gita_i_bez_startu(tmp_path, stanowisko):

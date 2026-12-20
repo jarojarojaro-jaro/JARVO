@@ -3,8 +3,7 @@
 #
 #   irm https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/install.ps1 | iex   (albo jarvo.pl/install.ps1)
 #
-# Stara instalacja z WSL i Dockerem jest wykrywana i przenoszona (jarvo migruj, zgoda przed kazda zmiana); opis
-# w docs/INSTALER.md. Zmienne jak w bootstrapie (JARVO_ROOT, JARVO_REF, JARVO_TOKEN, JARVO_YES, ...).
+# Opis w docs/INSTALER.md. Zmienne jak w bootstrapie (JARVO_ROOT, JARVO_REF, JARVO_TOKEN, JARVO_YES, ...).
 # Plik tylko ASCII i bez BOM (Windows PowerShell 5.1 czyta skrypt bez BOM w stronie kodowej ANSI).
 
 & {

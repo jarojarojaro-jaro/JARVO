@@ -205,9 +205,6 @@ def _parser() -> argparse.ArgumentParser:
     s = sub.add_parser("komputer", add_help=False, help="Komputer Jarva: przeglądarka Jarva (on, off, status, …)",
                        description="Argumenty idą do jarvo/komputer.py (jarvo komputer --help).")
     s.set_defaults(funkcja=polecenie_komputer)
-    s = sub.add_parser("migruj", add_help=False, help="przeniesienie danych ze starej instalacji z Dockerem i WSL",
-                       description="Argumenty idą do jarvo/migracja.py (jarvo migruj --help; docs/NATYWNIE.md, sekcja f).")
-    s.set_defaults(funkcja=polecenie_migruj)
 
     s = sub.add_parser("doctor", help="diagnoza instalacji z radą przy każdym wyniku")
     s.add_argument("--json", action="store_true", help="wynik w JSON (CI)")
@@ -507,17 +504,6 @@ def polecenie_komputer(u: Uklad, _a, reszta, ot: Otoczenie) -> int:
             return int(komputer.main(reszta, u=u, ot=ot) or 0)
     except SystemExit as e:                       # --help i złe argumenty z argparse Komputera
         return e.code if isinstance(e.code, int) else (0 if e.code is None else 2)
-
-
-def polecenie_migruj(u: Uklad, _a, reszta, ot: Otoczenie) -> int:
-    """`jarvo migruj …` (jarvo/migracja.py): dane starej instalacji z Dockerem i WSL do tej instalacji (sekcja f)."""
-    try:
-        migracja = ot.modul("migracja")
-    except ImportError as e:
-        print(f"BŁĄD: brak modułu migracji ({e}). Uruchom polecenie instalacji ponownie.", file=sys.stderr)
-        return 1
-    with _po_polsku():
-        return int(migracja.main(list(reszta), uklad=u, otoczenie=ot) or 0)
 
 
 def polecenie_w_budowie(_u: Uklad, a, _reszta, _ot: Otoczenie) -> int:
@@ -1141,9 +1127,7 @@ def sprawdz_polecenie(u: Uklad, ot: Otoczenie) -> dict:
                       "z --bez-path zawsze pełną ścieżką.")
     if all(Path(znalezione).resolve() != p.resolve() for p in nasze):
         return _wynik("polecenie jarvo", "uwaga", f"w PATH najpierw jest {znalezione}, a nie {nasze[0]}",
-                      "To zwykle polecenie starej instalacji (Docker, WSL) albo innej kopii Jarva: przeniesienie "
-                      "starej instalacji robi polecenie instalacji albo `jarvo migruj`; inaczej uruchamiaj tę "
-                      "pełną ścieżką.")
+                      "To polecenie innej kopii Jarva: uruchom tę pełną ścieżką albo usuń starszy wpis z PATH.")
     return _wynik("polecenie jarvo", "ok", znalezione)
 
 

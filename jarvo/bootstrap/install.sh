@@ -8,8 +8,7 @@
 # (tests/test_natywne_cli.py pilnuje zgodności). Kroki jak w install.ps1:
 #   1. platforma: macOS arm64 (Mac z Intelem: odmowa, decyzja I06; Terminal pod Rosettą nie myli wykrycia), Linux
 #      x64 i arm64 z glibc; korzeń: $JARVO_ROOT albo ~/.jarvo (macOS), ${XDG_DATA_HOME:-~/.local/share}/jarvo
-#      (Linux), jak jarvo/sciezki.py; stara instalacja z Dockerem: instalator w Pythonie przenosi jej dane
-#      (jarvo migruj, zgoda przed każdą zmianą) przed startem; bez zgody kod 3 = stara flota pracuje dalej,
+#      (Linux), jak jarvo/sciezki.py,
 #   2. uv i Python do <root>/program/narzedzia/<nazwa>/<wersja>: curl -fL#, suma (sha256sum albo shasum -a 256)
 #      przed rozpakowaniem, tar; znacznik .jarvo-suma jak w jarvo/pobieracz.py, więc instalator w Pythonie
 #      niczego nie pobiera drugi raz,
