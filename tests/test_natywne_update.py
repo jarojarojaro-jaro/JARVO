@@ -624,6 +624,61 @@ def test_nowa_wersja_obok_starej_instalator_doctor_i_sprzatanie(tmp_path):
     assert not (u.stan / "aktualizacja.lock").exists() or not aktualizacja.trwa(u)
 
 
+def _kod_z_rdzeniem(katalog: Path, sha: str) -> Path:
+    """Kod wersji z modułem natywnym: ma scripts/rdzen.py (rust/README.md)."""
+    _kod(katalog, sha)
+    (katalog / "scripts").mkdir()
+    (katalog / "scripts" / "rdzen.py").write_text("# atrapa\n", encoding="utf-8")
+    return katalog
+
+
+class ZRdzeniem:
+    """Atrapa `Zaplecze.strumien`: `scripts/rdzen.py zapewnij` z danym kodem, reszta do atrapy instalatora."""
+
+    def __init__(self, instalator: Instalator, kod: int):
+        self.instalator, self.kod, self.wywolania = instalator, kod, []
+
+    def __call__(self, argv, *, env, cwd, log, czas=None):
+        argv = [str(a) for a in argv]
+        if argv[5].endswith("rdzen.py"):
+            self.wywolania.append({"argv": argv, "env": dict(env),
+                                   "przed_instalatorem": not self.instalator.wywolania})
+            log("moduł jarvo_rdzen: pobieram" if self.kod == 0 else "BŁĄD: brak wydania rdzen-0123456789ab")
+            return self.kod
+        return self.instalator(argv, env=env, cwd=cwd, log=log, czas=czas)
+
+
+def test_blad_modulu_natywnego_nie_przelacza_wersji(tmp_path):
+    """Wersja z modułem natywnym: `scripts/rdzen.py zapewnij` NOWEJ wersji przed jej instalatorem. Błąd pobrania
+    kończy przebieg bez instalatora i bez powrotu: current.json bez zmian, działa dalej stara wersja."""
+    u, _ = _instalacja(tmp_path)
+    inst = Instalator(u)
+    strumien = ZRdzeniem(inst, kod=1)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod_z_rdzeniem(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    przed = (u.program / "current.json").read_bytes()
+    kod, raport, log = _aktualizuj(u, ot, _zaplecze(strumien=strumien, przechwyc=Doctor()))
+    assert kod == 1 and raport["wynik"] == "blad", log
+    nowa = u.program / "app" / SHA_NOWA[:12]
+    assert [w["argv"][5:] for w in strumien.wywolania] == [[str(nowa / "scripts" / "rdzen.py"), "zapewnij"]]
+    assert not inst.wywolania and (u.program / "current.json").read_bytes() == przed
+    assert "moduł natywny jarvo_rdzen nowej wersji" in log and "nic się nie przełączyło" in log
+    assert "brak wydania rdzen-0123456789ab" in log
+
+
+def test_modul_natywny_przed_instalatorem_nowej_wersji(tmp_path):
+    u, _ = _instalacja(tmp_path)
+    inst = Instalator(u)
+    strumien = ZRdzeniem(inst, kod=0)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod_z_rdzeniem(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    kod, raport, log = _aktualizuj(u, ot, _zaplecze(strumien=strumien, przechwyc=Doctor()))
+    assert kod == 0 and raport["wynik"] == "zaktualizowano", log
+    assert len(strumien.wywolania) == 1 and strumien.wywolania[0]["przed_instalatorem"]
+    assert "JARVO_TOKEN" not in strumien.wywolania[0]["env"]                    # publiczne repo: bez klucza
+    assert inst.aplikacje() == [SHA_NOWA[:12]]
+
+
 def test_opcje_instalatora_jak_przy_instalacji(tmp_path):
     """PATH w dzienniku, włączony autostart i działający serwis: instalator nowej wersji bez --bez-* (zmieni PATH,
     autostart i uruchomi serwis od nowa jak przy instalacji)."""
