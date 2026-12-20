@@ -202,10 +202,8 @@ def _parser() -> argparse.ArgumentParser:
     from . import agenci                    # agenci właściciela: jarvo agent nowy|lista|wdroz (docs/FLEET.md)
     agenci.dodaj_polecenia(sub)
 
-    s = sub.add_parser("komputer", add_help=False, help="Komputer Jarva: przeglądarka Jarva (on, off, status, …) "
-                       "i ręce na Twoim ekranie (komputer rece on|off|status)",
-                       description="Argumenty idą do jarvo/komputer.py (jarvo komputer --help), po słowie rece do "
-                       "jarvo/rece.py (jarvo komputer rece --help).")
+    s = sub.add_parser("komputer", add_help=False, help="Komputer Jarva: przeglądarka Jarva (on, off, status, …)",
+                       description="Argumenty idą do jarvo/komputer.py (jarvo komputer --help).")
     s.set_defaults(funkcja=polecenie_komputer)
     s = sub.add_parser("migruj", add_help=False, help="przeniesienie danych ze starej instalacji z Dockerem i WSL",
                        description="Argumenty idą do jarvo/migracja.py (jarvo migruj --help; docs/NATYWNIE.md, sekcja f).")
@@ -497,13 +495,9 @@ def polecenie_uninstall(u: Uklad, a, _reszta, ot: Otoczenie) -> int:
 
 
 def polecenie_komputer(u: Uklad, _a, reszta, ot: Otoczenie) -> int:
-    """`jarvo komputer …` (jarvo/komputer.py) i `jarvo komputer rece …` (jarvo/rece.py, ekran właściciela K6)."""
+    """`jarvo komputer …` (jarvo/komputer.py)."""
     reszta = list(reszta)
     try:
-        if reszta[:1] == ["rece"]:
-            rece = ot.modul("rece")
-            with _po_polsku():                    # pomoc i błędy argparse po polsku, jak w samym jarvo
-                return int(rece.main(reszta[1:], env=dict(ot.env)) or 0)
         komputer = ot.modul("komputer")
     except ImportError as e:
         print(f"BŁĄD: brak modułu Komputera ({e}). Uruchom polecenie instalacji ponownie.", file=sys.stderr)

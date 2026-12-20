@@ -266,6 +266,26 @@ def srodowisko(u: Uklad, baza: dict | None = None, *, biez: dict | None = None,
     return env
 
 
+ZNACZNIKI_FLOTY = ("HERMES_GATEWAY_LOCK_DIR", "HERMES_WRITE_SAFE_ROOT", "JARVO_DATA_DIR", "JARVO_KNOWLEDGE_DIR",
+                   "HERMES_KANBAN_TASK", "HERMES_KANBAN_WORKSPACE", "HERMES_CRON_SESSION",
+                   "HERMES_SINGLE_QUERY_SESSION")
+
+
+def proces_floty(env: dict, dane: Path) -> str | None:
+    """Zmienna, po której widać, że polecenie wywołał proces Jarva (agent z terminalem, rutyna, karta kanbana),
+    a nie właściciel w swoim terminalu. Prywatny Hermes właściciela (inny HERMES_HOME) nie przeszkadza."""
+    for nazwa in ZNACZNIKI_FLOTY:
+        if str(env.get(nazwa) or "").strip():
+            return nazwa
+    dom = str(env.get("HERMES_HOME") or "").strip()
+    if dom:
+        d = os.path.normcase(os.path.abspath(dom))
+        k = os.path.normcase(os.path.abspath(dane))
+        if d == k or d.startswith(k.rstrip("\\/") + os.sep):
+            return "HERMES_HOME"
+    return None
+
+
 def zapisz(u: Uklad, env: dict[str, str], *, narz: dict | None = None, build: dict | None = None) -> Path:
     """`<stan>/srodowisko.json` bez sekretów (ścieżki i przełączniki): część Jarva (PRZEDROSTKI_PLIKU, NAZWY_PLIKU),
     każdy klucz `env` narzędzi z `narz` (domyślnie narzedzia.json), np. GIT_CONFIG_NOSYSTEM, EXIFTOOL_HOME,

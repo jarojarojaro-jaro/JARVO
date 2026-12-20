@@ -421,8 +421,8 @@ def test_manimgx_pyta_tylko_w_terminalu_wlasciciela(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(MG, "przy_uzyciu", lambda env: (_atrapa_przy_uzyciu(venv, zlecone), u))
     monkeypatch.setattr(MG, "uruchom", lambda program, args, env: 0)
     monkeypatch.setattr(MG.sys, "stdin", Tty(odpowiedz))
-    from jarvo import rece
-    for z in (*rece.ZNACZNIKI_FLOTY, "HERMES_HOME"):
+    from jarvo import srodowisko
+    for z in (*srodowisko.ZNACZNIKI_FLOTY, "HERMES_HOME"):
         monkeypatch.delenv(z, raising=False)
     if flota:
         monkeypatch.setenv(flota, "karta-1")

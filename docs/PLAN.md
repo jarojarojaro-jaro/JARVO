@@ -245,8 +245,7 @@ z prawdziwymi modelami i Telegramem · ⬜ do zrobienia.
   `jarvo komputer on`), kanał z twardymi zasadami (płatność, wysyłka i publikacja tylko ze zgodą właściciela w karcie,
   karty i kody = człowiek); na ekranie i telefonie pracuje sam Jarvo (5 skilli ekranu, 2 ataki red teamu; osobny agent
   ekranu usunięty 2026-11-14): etapy K0–K3 gotowe;
-  K6 (Ręce: Twój komputer z Linuksem, macOS albo Windows, `jarvo komputer rece on`, profil rąk `jarvo-ekran`) w kodzie,
-  przed pierwszą próbą na żywo z prawdziwym sterownikiem; K4 (Ekran w HQ: podgląd, Przejmij, Oddaj, Zatrzymaj) i K5
+  K4 (Ekran w HQ: podgląd, Przejmij, Oddaj, Zatrzymaj) i K5
   (terminal i serwery) w kolejce.
 - 🟡 Dopracowanie słabszych agentów (Łowca, Ads, Sherlock, Studio) i audyt zgodności (cookies, zgody, Omnibus)
   jako skill Weba: plan w [ROZWOJ-FLOTY.md](ROZWOJ-FLOTY.md); naprawy z §3 (ocena leadów, tabela „komu oddać”, martwe ścieżki Ads)

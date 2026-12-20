@@ -99,7 +99,7 @@ _PLATNOSC = (
     r"donate", r"add (?:a )?(?:payment|card)", r"proceed to (?:checkout|payment)", r"top ?up",
 )
 # usunięcie konta, publikacja, wysyłka, logowanie, rejestracja i zgody na dostęp (OAuth): Komputer robi je sam,
-# a Ręce Jarva (komputer/rece/bramka.py) i okna JavaScript zostawiają je właścicielowi (WRAZLIWE)
+# a okna JavaScript zostawiają je właścicielowi (WRAZLIWE)
 _USUNIECIE_KONTA = (r"usu[nń] konto", r"delete (?:my )?account", r"zamknij konto", r"close (?:my )?account")
 _PUBLIKACJA = (r"opublikuj", r"publikuj", r"publish", r"post", r"tweet", r"udost[eę]pnij", r"share")
 _WYSYLKA = (r"wy[sś]lij", r"prze[sś]lij", r"send", r"submit")

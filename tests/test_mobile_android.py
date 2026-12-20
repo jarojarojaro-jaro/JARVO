@@ -23,7 +23,7 @@ import pytest
 from conftest import REPO, load_script
 
 sys.path.insert(0, str(REPO))
-from jarvo import android, przy_uzyciu, rece, sciezki, zmiany_hosta  # noqa: E402
+from jarvo import android, przy_uzyciu, sciezki, srodowisko, zmiany_hosta  # noqa: E402
 
 ur = load_script("profiles/jarvo-mobile/scripts/urzadzenie.py", "urzadzenie_natywnie")
 zywo = load_script("tests/live/natywnie_telefon_3d.py", "natywnie_telefon_3d_test")
@@ -106,7 +106,7 @@ def inst(tmp_path, monkeypatch):
     adb = atrapy.program(tmp_path / "pt", "adb", ATRAPA_ADB)
     log = tmp_path / "adb.jsonl"
     klucze = tmp_path / "dom" / ".android"                     # katalog klucza adb na koncie (atrapa)
-    for z in (*rece.ZNACZNIKI_FLOTY, "HERMES_HOME", "JARVO_ANDROID_ADB", "JARVO_ADB"):
+    for z in (*srodowisko.ZNACZNIKI_FLOTY, "HERMES_HOME", "JARVO_ANDROID_ADB", "JARVO_ADB"):
         monkeypatch.delenv(z, raising=False)
     monkeypatch.setenv("JARVO_ROOT", str(root))
     monkeypatch.setenv("ATRAPA_LOG", str(log))
@@ -192,7 +192,7 @@ def test_licencja_pytanie_flaga_i_zapamietanie(inst):
                                      "HERMES_CRON_SESSION"])
 def test_licencje_on_i_ekran_tylko_wlasciciel(inst, monkeypatch, capsys, zmienna):
     """Proces Jarva (terminal agenta ma JARVO_REPO i Pythona) nie akceptuje licencji Google za właściciela, nie
-    włącza telefonu dla floty i nie otwiera okna na jego ekranie: odmowa jak w jarvo/rece.py (proces_floty)."""
+    włącza telefonu dla floty i nie otwiera okna na jego ekranie: odmowa jak w jarvo/srodowisko.py (proces_floty)."""
     monkeypatch.setenv(zmienna, str(inst.u.dane))
     monkeypatch.setattr(android, "adb", lambda _u: None)
     pobrania = []

@@ -981,7 +981,7 @@ def aktywne_tury(u: Uklad) -> int:
 
 def czekaj_na_tury(u: Uklad, log: Callable[[str], None] = print, limit: float = CZAS_TUR,
                    czekaj: Callable[[float], None] = time.sleep, zegar: Callable[[], float] = time.monotonic) -> int:
-    """Przed każdym restartem bramy poza instalatorem (`jarvo telefon`, `jarvo komputer rece`, `jarvo telegram`):
+    """Przed każdym restartem bramy poza instalatorem (`jarvo telefon`, `jarvo telegram`):
     czeka, aż brama nie ma odpowiedzi w toku, najdłużej `limit` s. 20.11 `jarvo telefon przydziel` zrestartował bramę
     w trakcie testu Jarva („Operation interrupted”), bo czekanie było tylko w instalatorze. Zwraca liczbę odpowiedzi,
     które restart i tak przerwie (0 = wolne); własna tura wołającego agenta (HERMES_HOME) się nie liczy."""

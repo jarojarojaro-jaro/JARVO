@@ -8,7 +8,7 @@ przychodzi z dodatkiem obrazu `manim` (JARVO_EXTRAS). Natywnie venv `manimgx` z 
 instaluje jarvo/przy_uzyciu.py, z postępem na stderr (ok. 85 MB pobrania na Windows, 64 MB na macOS, ok. 230 MB na
 dysku; próba na Windows 11: 12 s), ale dopiero za zgodą (docs/NATYWNIE.md c3 pkt 9: „z paskiem i pytaniem”): w
 terminalu właściciela pierwsze wywołanie pyta „Pobrać teraz? [t/N]”, a proces floty (agent, rutyna, karta kanbana;
-znaczniki jak w jarvo/rece.py) albo wywołanie bez terminala dostaje kod 127 z tym, ile pobierze i jak zainstalować:
+znaczniki jak w jarvo/srodowisko.py) albo wywołanie bez terminala dostaje kod 127 z tym, ile pobierze i jak zainstalować:
 agent pyta właściciela w rozmowie i za jego zgodą woła `manimgx --jarvo-zainstaluj`. Także `--version` przed
 instalacją niczego nie pobiera. Potem program przekazuje argumenty do `Scripts\\manimgx.exe` (macOS i Linux:
 bin/manimgx) venvu, z MANIMGX_CACHE_DIR w `<dane>/jarvo/cache/manimgx` (układy tekstu i kroje, jak
@@ -199,7 +199,7 @@ def stan(env: dict) -> dict:
 
 def zgoda_w_terminalu(env: dict, blad: BladManimgx, wejscie=None, wyjscie=None) -> bool:
     """Pytanie przed pobraniem (c3 pkt 9), tylko w terminalu właściciela. Bez terminala albo w procesie floty (agent,
-    rutyna, karta kanbana: jarvo/rece.py proces_floty) bez pytania: wtedy pyta agent w rozmowie i woła
+    rutyna, karta kanbana: jarvo/srodowisko.py proces_floty) bez pytania: wtedy pyta agent w rozmowie i woła
     `manimgx --jarvo-zainstaluj`."""
     wejscie = sys.stdin if wejscie is None else wejscie
     wyjscie = sys.stderr if wyjscie is None else wyjscie
@@ -207,7 +207,7 @@ def zgoda_w_terminalu(env: dict, blad: BladManimgx, wejscie=None, wyjscie=None) 
     if pu is None or u is None or not pu.terminal(wejscie):    # NUL na Windows też „isatty”: tylko prawdziwa konsola
         return False
     try:
-        flota = importlib.import_module("jarvo.rece").proces_floty(env, u.dane)
+        flota = importlib.import_module("jarvo.srodowisko").proces_floty(env, u.dane)
     except (ImportError, AttributeError):
         return False                              # bez znaczników floty nie wiemy, kto pyta: bez pytania
     if flota is not None:

@@ -533,7 +533,6 @@ natywny ma mniej funkcji.
 | pixi (tylko Tesseract) | 0.87.0 | zip | zip arm64 (`--platform win-64`) | tar.gz | tar.gz (musl) | instalacja | projekt [`vendor/pixi/tesseract`](../vendor/pixi/tesseract/pixi.toml); `PIXI_NO_TELEMETRY=1` |
 | scrcpy | 5.1 | zip | zip arm64 | tar.gz | x64 tar.gz, arm64 brak | przy użyciu | `SHA256SUMS.txt` z podpisem GPG |
 | Android platform-tools (adb) | r37.0.3 | zip (x86, podpis Google) | ten sam zip w emulacji | zip (universal) | x64 zip, arm64 brak | przy użyciu | `usun` bez sqlite3, mke2fs, make_f2fs, etc1tool, hprof-conv; `ADB_MDNS=0`; `adb version` i `fastboot --version` po `usun`: Windows 11 (r37.0.1), Linux (r37.0.3) |
-| cua-driver-rs (ręce, K6) | 0.38.0 | zip, Authenticode Cua AI | zip arm64, Authenticode | tar.gz (CuaDriver.app, Developer ID) | tar.gz (X11 albo XWayland) | przy użyciu | `jarvo komputer rece on`; bez pracownika UIAccess; tylko przez bramkę rąk |
 
 Tesseract 5.5.3 przychodzi z conda-forge przez [`vendor/pixi/tesseract`](../vendor/pixi/tesseract/pixi.toml):
 - `pixi.lock` ma 31–37 paczek na platformę i sumę każdej z nich;

@@ -823,63 +823,6 @@ narzedzia:
       linux-arm64:
         brak: "Google nie wydaje platform-tools na Linux arm64 (paczka linux ma tylko binarki x86_64); adb z pakietu systemu, jeśli właściciel go ma (np. apt install adb), doctor to pokazuje"
 
-  # ── Komputer: ręce na ekranie właściciela (K6; docs/NATYWNIE.md J14, J15, I19) ─────────────────────────────────────
-  # cua-driver-rs 0.38.0 (Cua AI, Inc.; tag cua-driver-rs-v0.38.0 = commit 85e2b131, wydanie 2026-10-21 z workflow
-  # cd-rust-cua-driver.yml), przegląd 2026-10-25. Sumy archiwów z SHA256SUMS wydania = digesty GitHuba = własne liczenie
-  # strumieniowe; programy po rozpakowaniu przypięte sumą w komputer/rece/__init__.py (PROGRAMY), bramka sprawdza je przed
-  # każdym uruchomieniem. Windows: Authenticode „Cua AI, Inc.” (Microsoft ID Verified CS AOC CA 04, znacznik czasu
-  # Microsoftu; WinVerifyTrust w bramce); macOS: CuaDriver.app universal (Developer ID Cua AI, Inc. YCK386LBJ7, minos
-  # 13.0), do /Applications kopiuje ją właściciel; Linux: X11 albo XWayland (libX11, libXi, libxkbcommon, glibc >= 2.30).
-  # `usun`: pracownik UIAccess (uiAccess=true omija UIPI, czyli sięga do okien administratora; 0.38.0 go nie uruchamia),
-  # biblioteka SDK, moduł Node, nagłówek C, narzędzie motywów kursora i pomocnik GNOME (rozszerzenie powłoki); na macOS
-  # goła binarka (od 0.36 nie działa) i pliki obok aplikacji, sama CuaDriver.app zostaje cała (podpis). Bez `bin`
-  # i `env`: sterownika nie ma w PATH procesów floty, a otoczenie (telemetria i sprawdzanie aktualizacji wyłączone)
-  # ustawia bramka. Pobiera go `jarvo komputer rece on`.
-  cua-driver:
-    zrodlo: cua
-    wersja: "0.38.0"
-    licencja: MIT (Cua AI, Inc.) + części MIT z THIRD_PARTY_NOTICES.md (trope-cua, Interface-Agent, yabai, QuickJS-ng, rquickjs, T3 Code)
-    rola: "sterownik ekranu właściciela dla rąk Jarva (komputer/rece): tylko przez bramkę, z podpisaną zgodą, w trybie bounded"
-    kiedy: przy-uzyciu
-    pliki:
-      windows-x64:
-        url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.38.0/cua-driver-rs-0.38.0-windows-x86_64.zip
-        sha256: 997f20114ad3db227a854e1e5a886234f76405b155f4af70605d4b7ca4a436a1
-        rozmiar: 35894668
-        format: zip
-        usun_poziom: 1
-        usun: &cua-usun-win [cua-driver-uia.exe, cua-cursor-theme.exe, cua_driver_sdk.dll, cua_driver_node_runtime.node,
-                             cua_driver_abi.h]
-      windows-arm64:
-        url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.38.0/cua-driver-rs-0.38.0-windows-arm64.zip
-        sha256: c442872360cbb819e288b9f30daa7e3d2693d5945495d1400bcd90af5bd16402
-        rozmiar: 33686209
-        format: zip
-        usun_poziom: 1
-        usun: *cua-usun-win
-      macos-arm64:
-        url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.38.0/cua-driver-rs-0.38.0-darwin-universal.tar.gz
-        sha256: 121cf20cafd2cfa69dd720e8967350c6406b22e558be6889de7a1ae3343b6d4b
-        rozmiar: 85040507
-        format: tar.gz
-        usun_poziom: 1
-        usun: [cua-driver, cua-cursor-theme, libcua_driver_sdk.dylib, cua_driver_node_runtime.node, cua_driver_abi.h]
-      linux-x64:
-        url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.38.0/cua-driver-rs-0.38.0-linux-x86_64.tar.gz
-        sha256: a305cbd531f94d6413c5db300c33df68e3adbe8b92b9604cf8e645c5f6cb1fa3
-        rozmiar: 37188638
-        format: tar.gz
-        usun_poziom: 1
-        usun: &cua-usun-linux [cua-cursor-theme, libcua_driver_sdk.so, cua_driver_node_runtime.node, cua_driver_abi.h,
-                               wayland-helper]
-      linux-arm64:
-        url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.38.0/cua-driver-rs-0.38.0-linux-arm64.tar.gz
-        sha256: ed8a51125ade8807c7717c3dde13d62bd31e6275e6b5e2446cf018d0b01d93b3
-        rozmiar: 36675638
-        format: tar.gz
-        usun_poziom: 1
-        usun: *cua-usun-linux
-
   # ── Pulpit agentów: programy z oknami na ekranie serwera (docs/PULPIT.md, narzędzie `pulpit`) ──────────────────────
   # Kdenlive 26.08.3 (KDE; tag v26.08.3 = commit 73f290d5) i Inkscape 1.4.4 (tag INKSCAPE_1_4_4 = commit dcaf3e7d):
   # AppImage x86_64 bez sudo, przegląd 2026-11-27. Suma Kdenlive = plik .sha256 z download.kde.org = własne liczenie,

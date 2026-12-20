@@ -24,7 +24,7 @@ import yaml
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
-from jarvo import android, rece, sciezki, telefon  # noqa: E402
+from jarvo import android, sciezki, srodowisko, telefon  # noqa: E402
 
 PROFILE = ("jarvo",)
 CONFIG = "model:\n  default: x\nmcp_servers: {}\n"
@@ -46,7 +46,7 @@ def inst(tmp_path, monkeypatch):
     (phoneuse / "tools" / "phone_mcp.py").write_text("# atrapa\n", encoding="utf-8")
     python = atrapy.program(tmp_path / "venv", "python", 'print("2.3.0")\n')
     adb = tmp_path / "pt" / "adb"
-    for z in (*rece.ZNACZNIKI_FLOTY, "HERMES_HOME"):
+    for z in (*srodowisko.ZNACZNIKI_FLOTY, "HERMES_HOME"):
         monkeypatch.delenv(z, raising=False)
     restarty: list = []
     dom = tmp_path / "dom właściciela"                                 # prawdziwy katalog domowy (~/.phoneuse)
