@@ -352,14 +352,14 @@ class Zbieracz:
 
     def __init__(self, plik: Path | str, *, dane: Path | str, rozmowy_db: Path | str, kanban_db: Path | str,
                  raporty_db: Path | str, telefony: Path | str, omp=None, czytnik=None,
-                 agenci: Callable[[], Iterable[str]] | None = None, dom: Path | str | None = None,
+                 dom: Path | str | None = None,
                  utajnij: Callable[[str], str] | None = None, zegar: Callable[[], float] = time.time,
                  log: Callable[[str], None] | None = None):
         self.plik = Path(plik)
         self.dane = Path(dane)
         self.rozmowy_db, self.kanban_db, self.raporty_db = Path(rozmowy_db), Path(kanban_db), Path(raporty_db)
         self.telefony = Path(telefony)
-        self.omp, self.czytnik, self.agenci = omp, czytnik, agenci
+        self.omp, self.czytnik = omp, czytnik
         self.dom = Path(dom) if dom else None
         self.utajnij = utajnij or (lambda t: t)
         self.zegar = zegar
@@ -456,13 +456,6 @@ class Zbieracz:
             wynik = (None, None)
         self._runda_wersje[sciezka] = wynik
         return wynik
-
-    def _wersja_state_db(self, sciezka: Path) -> tuple | None:
-        """Wersja state.db profilu (korzysta z `_wersje` czytnika, żeby nie trzymać drugiego stałego połączenia)."""
-        wersje = getattr(self.czytnik, "_wersje", None)
-        if wersje is not None:
-            return wersje.wersja(sciezka)
-        return self._zrodlo_db(sciezka)[0]
 
     def _znak(self, klucz: str, domyslny: str = "") -> str:
         r = self._baza().execute("SELECT wartosc FROM stan WHERE klucz = ?", (klucz,)).fetchone()

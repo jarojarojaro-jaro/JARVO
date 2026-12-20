@@ -41,9 +41,9 @@ Kontrakt dla panelu (CentrumUI; wszystko synchroniczne i szybkie, wołać w wąt
     stan(wpis) -> dict                        {stan: pracuje|terminal|kolejka|wolny|offline, czeka, najstarsza_s,
                                                tura, terminal_od, proces_od, powod}; dzierżawa omp w pamięci 2 s;
                                               terminal w tmux bez ekranu i bez ruchu W_TLE_S = wolny („terminal w tle”)
-    wyslij(wpis, tekst, klucz, media=(), lustro=True) -> dict
+    wyslij(wpis, tekst, klucz, media=()) -> dict
                                               {plik, nowy}; ten sam `klucz` = ten sam plik (idempotencja)
-    dopisz(wpis, tekst, klucz, media=(), lustro=True) -> dict
+    dopisz(wpis, tekst, klucz, media=()) -> dict
                                               {plik, nowy, tryb: steer|kolejka}: w trakcie tury skrzynka wysyła ją do
                                               tury jako steer (jak Enter w terminalu omp), bez tury = zwykła wiadomość
     przebieg(wpis, klucz) -> dict             {stan: kolejka|pracuje|wlaczony|gotowe|zatrzymane|blad|brak, terminal,
@@ -1065,7 +1065,7 @@ def _znajdz(w: Wpis, nazwa: str) -> tuple[str, Path] | None:
     return None
 
 
-def wyslij(w: Wpis, tekst: str, klucz: str, media=(), lustro: bool = True, **dodatki) -> dict:
+def wyslij(w: Wpis, tekst: str, klucz: str, media=(), **dodatki) -> dict:
     """Wiadomość z panelu do `nowe/` (zapis atomowy). Ścieżki `media` (obrazy z inbox/) trafiają do pola `media`."""
     if w.blad or w.skrzynka is None:
         raise ValueError(w.blad or "wpis bez skrzynki")
@@ -1077,7 +1077,7 @@ def wyslij(w: Wpis, tekst: str, klucz: str, media=(), lustro: bool = True, **dod
     plik = w.nowe / nazwa
     zapisz_atomowo(plik, {"dopisek": w.klucz, "nazwa": w.nazwa, "tekst": str(tekst or ""),
                           "media": [str(m) for m in media], "czas": time.strftime("%Y-%m-%d %H:%M:%S"),
-                          "zrodlo": "panel", "klucz": klucz, "lustro": bool(lustro),
+                          "zrodlo": "panel", "klucz": klucz,
                           "chat_id": w.czat, "watek": w.watek, "odpowiedz_na": "", **dodatki})
     return {"plik": str(plik), "nowy": True}
 
@@ -1119,11 +1119,11 @@ def wycofaj(w: Wpis, klucz: str) -> bool:
     return True
 
 
-def dopisz(w: Wpis, tekst: str, klucz: str, media=(), lustro: bool = True) -> dict:
+def dopisz(w: Wpis, tekst: str, klucz: str, media=()) -> dict:
     """Wiadomość, którą skrzynka w trakcie tury wysyła do niej jako steer (`steer: true` w `nowe/`); bez tury = zwykła
     wiadomość. `tryb` mówi, co było w chwili zapisu: tura mogła się skończyć tuż potem, wtedy wiadomość rusza jako
     własna tura i przebieg() pokaże kolejka, pracuje, gotowe zamiast wlaczony; tura starej skrzynki = `kolejka`."""
-    r = wyslij(w, tekst, klucz, media, lustro, steer=True)
+    r = wyslij(w, tekst, klucz, media, steer=True)
     return {**r, "tryb": "steer" if _tura_trwa(w) else "kolejka"}
 
 
@@ -1262,7 +1262,7 @@ def ponow(w: Wpis, klucz: str) -> dict:
     while _znajdz(w, _plik_klucza(f"{baza}-p{n}")):
         n += 1
     nowy = f"{baza}-p{n}"
-    r = wyslij(w, d.get("tekst") or "", nowy, d.get("media") or [], bool(d.get("lustro", True)))
+    r = wyslij(w, d.get("tekst") or "", nowy, d.get("media") or [])
     return {**r, "klucz": nowy}
 
 

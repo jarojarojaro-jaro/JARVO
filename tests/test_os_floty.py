@@ -156,7 +156,7 @@ def swiat(tmp_path):
     cz = Czytnik()
     z = OS.Zbieracz(state / "os-floty.db", dane=dane, rozmowy_db=state / "rozmowy.db", kanban_db=dane / "kanban.db",
                     raporty_db=state / "raporty.db", telefony=telefony, omp=OMP, czytnik=cz,
-                    agenci=lambda: ["jarvo", "jarvo-lowca", "jarvo-web"], dom=tmp_path,
+                    dom=tmp_path,
                     utajnij=lambda t: str(t).replace("sk-tajny", "[ukryte]"), zegar=lambda: zegar[0])
     yield types.SimpleNamespace(z=z, dane=dane, state=state, sk=sk, telefony=telefony, zegar=zegar, cz=cz,
                                 plik=state / "os-floty.db")
@@ -278,7 +278,7 @@ def test_omp_tura_zgubiona_konczy_wpis(swiat):
 def test_brak_zrodel_nie_przeszkadza(tmp_path):
     z = OS.Zbieracz(tmp_path / "os.db", dane=tmp_path / "brak", rozmowy_db=tmp_path / "brak.db",
                     kanban_db=tmp_path / "brak2.db", raporty_db=tmp_path / "brak3.db", telefony=tmp_path / "t.json",
-                    omp=OMP, czytnik=None, agenci=None, dom=tmp_path)
+                    omp=OMP, czytnik=None, dom=tmp_path)
     assert z.zbierz() == []
     assert OS.lista(tmp_path / "os.db", "2026-11-28")["zadania"] == []
     assert OS.lista(tmp_path / "nie-ma.db", "2026-11-28") == {"dzien": "2026-11-28", "dni": [], "zadania": []}
@@ -619,7 +619,7 @@ def _zbieracz_z_czytnikiem(swiat, tmp_path):
     z = OS.Zbieracz(swiat.state / "os-spoczynek.db", dane=swiat.dane, rozmowy_db=swiat.state / "rozmowy.db",
                     kanban_db=swiat.dane / "kanban.db", raporty_db=swiat.state / "raporty.db",
                     telefony=swiat.telefony, omp=OMP, czytnik=czyt,
-                    agenci=lambda: ["jarvo", "jarvo-lowca", "jarvo-web"], dom=tmp_path,
+                    dom=tmp_path,
                     utajnij=lambda t: str(t).replace("sk-tajny", "[ukryte]"), zegar=lambda: swiat.zegar[0])
     return z, czyt, cz_mod, sdb
 

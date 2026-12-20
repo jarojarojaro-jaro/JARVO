@@ -106,7 +106,7 @@ class Db:
 def test_os_omp_tura_z_dwudziestoma_krokami_daje_jedna_nieprzeczytana(tmp_path):
     p = plik_sesji(tmp_path)
     hub, db = Hub(), Db()
-    s = rozmowcy.Serwis(db=db, agenci=None, hub=hub, dane=tmp_path, tematy=None,
+    s = rozmowcy.Serwis(db=db, agenci=None, hub=hub, dane=tmp_path,
                         omp=SimpleNamespace(plik_sesji=lambda w: p), czytnik_omp=cz_omp)
     r = {"klucz": "s:op", "watek_id": "w1"}
     s._os_omp(r, None)                                      # pierwszy odczyt: tylko stan
@@ -123,7 +123,7 @@ def test_os_omp_nowy_plik_sesji_nie_liczy_calej_historii(tmp_path):
     p = plik_sesji(tmp_path)
     tura(p, None, TG, "stara")
     db, cel = Db(), {"p": tmp_path / "brak.jsonl"}
-    s = rozmowcy.Serwis(db=db, agenci=None, hub=Hub(), dane=tmp_path, tematy=None,
+    s = rozmowcy.Serwis(db=db, agenci=None, hub=Hub(), dane=tmp_path,
                         omp=SimpleNamespace(plik_sesji=lambda w: cel["p"]), czytnik_omp=cz_omp)
     r = {"klucz": "s:op", "watek_id": "w1"}
     s._os_omp(r, None)

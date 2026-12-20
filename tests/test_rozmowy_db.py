@@ -494,10 +494,10 @@ def test_rozmowcy_watki_idempotentnie_i_archiwum(db):
     assert db.watek(wid["f:jarvo-jarodev"])["archiwum"] is False
 
 
-def test_rozmowca_lustro_kolejnosc_stan(db, zegar):
+def test_rozmowca_kolejnosc_stan(db, zegar):
     db.zsynchronizuj_rozmowcow(ROZMOWCY)
-    r = db.zmien_rozmowce("f:jarvo", lustro=False, kolejnosc=50)
-    assert r["lustro"] is False and [x["klucz"] for x in db.rozmowcy()][-1] == "f:jarvo"
+    r = db.zmien_rozmowce("f:jarvo", kolejnosc=50)
+    assert r["kolejnosc_wlasna"] == 50 and [x["klucz"] for x in db.rozmowcy()][-1] == "f:jarvo"
     od = db.zmien_rozmowce("s:op", stan="terminal")["stan_od"]
     assert db.zmien_rozmowce("s:op", stan="terminal")["stan_od"] == od        # ten sam stan: czas od bez zmian
 

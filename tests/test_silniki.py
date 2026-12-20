@@ -366,7 +366,7 @@ def test_omp_grok_omp_w_skrzynce(w):
     (a,) = wywolania(w)
     assert "Przejmujesz rozmowę" in a["prompt"] and "uruchom date i oddaj wynik" in a["prompt"]
     assert "-r" not in a["argv"] and "[Silnik tej tury: Grok Build" in a["prompt"]
-    assert ("Kernel\n\nGotowe.", "", "") in tg.wyslane and om.czytaj_stan(w)["rpc"] is None
+    assert tg.wyslane == [] and om.czytaj_stan(w)["rpc"] is None
     om.wyslij(w, "a teraz?", "k2")                             # druga tura serii: wznowienie, bez paczki
     assert so.skrzynka(w, tg) == 0
     b = wywolania(w)[1]

@@ -221,7 +221,7 @@ def test_czterech_rozmowcow_w_kolejnosci_i_app(c):
     assert [x["nazwa"] for x in r] == ["Operator", "Jarvo", "Kernel", "Jarodev"]
     assert [x["klucz"] for x in r] == ["s:op", "f:jarvo", "s:gpu", "f:jarvo-jarodev"]
     jarvo, op = r[1], r[0]
-    assert jarvo["zaplecze"] == "hermes" and jarvo["temat"] is False and jarvo["lustro"] is False
+    assert jarvo["zaplecze"] == "hermes" and jarvo["temat"] is False
     assert op["zaplecze"] == "omp" and op["potwierdzenia"] is True and op["opis"] == "Operator opis"
     assert all(x["watek_id"] for x in r)
     czekaj(lambda: all(x["stan"] == "wolny" for x in c.rozmowcy().values()), opis="stan wolny u wszystkich")
@@ -231,10 +231,10 @@ def test_czterech_rozmowcow_w_kolejnosci_i_app(c):
     assert c.k.delete(f"{P}/rozmowy/{jarvo['watek_id']}").status_code == 409
     assert c.k.patch(f"{P}/rozmowy/{jarvo['watek_id']}", json={"archiwum": True}).status_code == 409
     # PATCH /rozmowcy: kolejność, zdarzenie rozmowcy.lista
-    z = c.k.patch(f"{P}/rozmowcy/f:jarvo", json={"lustro": False}).json()["rozmowca"]
-    assert z["lustro"] is False and c.ramki("rozmowcy.lista")
-    assert c.k.patch(f"{P}/rozmowcy/f:nie", json={"lustro": False}).status_code == 404
-    assert c.k.patch(f"{P}/rozmowcy/..", json={"lustro": False}).status_code == 404
+    z = c.k.patch(f"{P}/rozmowcy/f:jarvo", json={"kolejnosc": 50}).json()["rozmowca"]
+    assert z["kolejnosc"] == 50 and c.ramki("rozmowcy.lista")
+    assert c.k.patch(f"{P}/rozmowcy/f:nie", json={"kolejnosc": 50}).status_code == 404
+    assert c.k.patch(f"{P}/rozmowcy/..", json={"kolejnosc": 50}).status_code == 404
 
 
 def test_hermes_sesja_z_innego_kanalu(c):
@@ -349,13 +349,13 @@ def test_omp_enter_w_trakcie_tury_dopisuje(c, monkeypatch):
     om = M.omp_sesje
     stany, dopiski = {}, []
 
-    def wyslij(w, tekst, klucz, media=(), lustro=True):
+    def wyslij(w, tekst, klucz, media=()):
         stany[klucz] = {"stan": "pracuje", "tura": "t1"}
         return {"nowy": True}
 
-    def dopisz(w, tekst, klucz, media=(), lustro=True):
+    def dopisz(w, tekst, klucz, media=()):
         if not stany:                       # bez tury: panel kładzie dopisek, skrzynka bierze go jak zwykłą wiadomość
-            return wyslij(w, tekst, klucz, media, lustro)
+            return wyslij(w, tekst, klucz, media)
         tryb = "kolejka" if "osobno" in tekst else "steer"
         dopiski.append((tekst, tryb))
         stany[klucz] = {"stan": "wlaczony", "tura": "t1"} if tryb == "steer" else {"stan": "kolejka"}
@@ -410,7 +410,7 @@ def test_omp_koniec_z_pliku_tury_bez_czekania_na_skrzynke(c, monkeypatch):
     stany: dict[str, dict] = {}
     tury: dict[str, str] = {}
 
-    def dopisz(w, tekst, klucz, media=(), lustro=True):
+    def dopisz(w, tekst, klucz, media=()):
         stany[klucz] = {"stan": "pracuje", "tura": next(v for k, v in tury.items() if k in tekst)}
         return {"nowy": True, "tryb": "kolejka"}
 
@@ -426,7 +426,7 @@ def test_omp_koniec_z_pliku_tury_bez_czekania_na_skrzynke(c, monkeypatch):
         c.do_stanu(pid, "pracuje")
         czekaj(lambda: "".join(d["tekst"] for d in c.ramki("przebieg.delta") if d["id"] == pid)
                == "".join(z["tekst"] for z in linie), opis="delty z ogona")
-        stany[pid] = {"stan": "kolejka", "terminal": False}       # tura skończona, wiadomość czeka na lustro
+        stany[pid] = {"stan": "kolejka", "terminal": False}
         t0 = time.time()
         with (w.tura / f"{tid}.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps(koniec) + "\n")
@@ -583,7 +583,7 @@ def test_omp_wiadomosc_w_trakcie_tury_bez_przebiegu_dopisuje_sie_albo_czeka_za_n
     om = M.omp_sesje
     stany, tryby = {}, {}
 
-    def dopisz(w, tekst, klucz, media=(), lustro=True):
+    def dopisz(w, tekst, klucz, media=()):
         stany[klucz] = {"stan": "kolejka"} if "osobno" in tekst else {"stan": "wlaczony", "tura": tid}
         tryby[klucz] = tekst
         return {"nowy": True, "tryb": "steer"}

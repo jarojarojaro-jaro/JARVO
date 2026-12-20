@@ -200,7 +200,7 @@ Object.assign(api, {
   // rozmówcy (centrum §1): lista ze stanem i PATCH lustra albo kolejności (jedyna trasa zapisu Ustawień)
   rozmowcy: {
     lista: () => zadanie("GET", "/rozmowcy"),
-    zmien: (klucz, zmiana) => zadanie("PATCH", `/rozmowcy/${kodujUrl(klucz)}`, zmiana),   // {lustro?, kolejnosc?}
+    zmien: (klucz, zmiana) => zadanie("PATCH", `/rozmowcy/${kodujUrl(klucz)}`, zmiana),   // {kolejnosc?}
   },
   // limity planów modeli w pasku (limity.py)
   limity: (swieze) => zadanie("GET", swieze ? "/limity?swieze=1" : "/limity"),

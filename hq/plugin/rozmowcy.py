@@ -69,7 +69,7 @@ def do_rozmowy(rap: Mapping) -> str:
 
 
 class Serwis:
-    def __init__(self, *, db, agenci, hub, dane: Path | str, tematy=None, omp=None, czytnik=None, czytnik_omp=None,
+    def __init__(self, *, db, agenci, hub, dane: Path | str, omp=None, czytnik=None, czytnik_omp=None,
                  log: Callable[[str], None] | None = None, zegar: Callable[[], float] = time.time):
         self.db, self.agenci, self.hub = db, agenci, hub
         self.dane = Path(dane)
@@ -122,7 +122,7 @@ class Serwis:
             out.append({"klucz": r["klucz"], "nazwa": r["nazwa"], "nazwa_en": r["nazwa_en"] or r["nazwa"],
                         "opis": k.get("opis", ""), "opis_en": k.get("opis_en", ""), "zaplecze": r["zaplecze"],
                         "cel": r["cel"], "pokoj": k.get("pokoj", ""), "temat": False,
-                        "lustro": False, "kolejnosc": r["kolejnosc_wlasna"] if r["kolejnosc_wlasna"] is not None
+                        "kolejnosc": r["kolejnosc_wlasna"] if r["kolejnosc_wlasna"] is not None
                         else r["kolejnosc"], "potwierdzenia": bool(k.get("potwierdzenia")), "watek_id": r.get("watek_id"),
                         "stan": r["stan"], "stan_od": r.get("stan_od"), "czeka": st.get("czeka", 0),
                         "powod": st.get("powod") or k.get("blad") or "", "terminal_od": st.get("terminal_od"),

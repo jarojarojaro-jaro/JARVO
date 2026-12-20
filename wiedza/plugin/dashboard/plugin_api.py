@@ -62,7 +62,7 @@ HOME = panel_mod.korzen_danych(_hermes_home())
 JARVO_DIR = Path(os.environ.get("JARVO_DATA_DIR", str(HOME / "jarvo")))
 PANEL = panel_mod.Panel(os.environ.get("JARVO_KNOWLEDGE_DIR") or JARVO_DIR / "knowledge",
                         os.environ.get("JARVO_STATE_DIR") or JARVO_DIR / "state",
-                        os.environ.get("JARVO_REPO_DIR", "/opt/jarvo/repo"), dane=HOME)
+                        dane=HOME)
 router = APIRouter(route_class=ochrona.Trasa)   # każda trasa POST: ochrona.wymagaj_zapisu
 
 

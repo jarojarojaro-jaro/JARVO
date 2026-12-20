@@ -2630,7 +2630,7 @@ AGENCI = roz.agenci.Agenci(FLEET_FILE, core.JARVO_DIR / "state" / "agenci.json")
 OS_FLOTY = roz.os_floty.Zbieracz(
     core.JARVO_DIR / "state" / "os-floty.db", dane=HOME, rozmowy_db=core.JARVO_DIR / "state" / "rozmowy.db",
     kanban_db=HOME / "kanban.db", raporty_db=core.JARVO_DIR / "state" / "raporty.db",
-    telefony=HOME.parent / "stan" / "telefon-zadania.json", omp=roz.omp_sesje, agenci=AGENCI.nazwy,
+    telefony=HOME.parent / "stan" / "telefon-zadania.json", omp=roz.omp_sesje,
     utajnij=ochrona.utajnij, log=_dziennik_hq.info)
 
 

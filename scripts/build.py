@@ -118,11 +118,6 @@ def read_env_file(path: Path | None) -> dict[str, str]:
     return env
 
 
-def telegram_wlaczony(_env: dict[str, str]) -> bool:
-    """Kanałem floty jest wyłącznie panel: adapter Telegrama jest zawsze wyłączony."""
-    return False
-
-
 def bez_telegrama(env: dict[str, str]) -> dict[str, str]:
     """Środowisko buildu bez zmiennych TELEGRAM_*."""
     return {k: v for k, v in env.items() if not k.startswith("TELEGRAM_")}

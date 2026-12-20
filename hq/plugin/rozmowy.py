@@ -786,12 +786,9 @@ class Rozmowy:
                                 dane={"typ": "rozmowca_usuniety"}, klucz=f"usuniety:{klucz}:{int(teraz)}")
         return {"nowe": nowe, "usuniete": [k for k, _w in usuniete]}
 
-    def zmien_rozmowce(self, klucz: str, *, lustro: bool | None = None, kolejnosc: int | None = None,
+    def zmien_rozmowce(self, klucz: str, *, kolejnosc: int | None = None,
                        stan: str | None = None) -> dict | None:
         sql, arg = [], []
-        if lustro is not None:
-            sql.append("lustro = ?")
-            arg.append(int(bool(lustro)))
         if kolejnosc is not None:
             sql.append("kolejnosc_wlasna = ?")
             arg.append(int(kolejnosc))

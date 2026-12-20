@@ -316,8 +316,7 @@
     $klucz = $env:JARVO_TOKEN
     Remove-Item -LiteralPath 'Env:JARVO_TOKEN' -ErrorAction SilentlyContinue
     try {
-      # kod 3: gotowe bez przeniesienia danych starej instalacji (brak zgody), to nie blad
-      JarvoProgram $Python $Argumenty 'instalator Jarva zakonczyl sie bledem (opis wyzej)' @(0, 3)
+      JarvoProgram $Python $Argumenty 'instalator Jarva zakonczyl sie bledem (opis wyzej)'
     } finally {
       if ($klucz) { $env:JARVO_TOKEN = $klucz }
     }
@@ -351,7 +350,6 @@
       return
     }
     JarvoUruchomInstalator $python $argumenty
-    if ($LASTEXITCODE -eq 3) { return }        # stara flota pracuje dalej; instalator napisal, co dalej
     $bin = Join-Path $korzen 'bin'
     if ($env:JARVO_BEZ_PATH -eq '1') {
       JarvoKrok "Gotowe. Polecenie: $bin\jarvo.cmd (PATH bez zmian: JARVO_BEZ_PATH=1), np. $bin\jarvo.cmd panel."

@@ -70,15 +70,10 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 "limity.py",
                 # podgląd na żywo telefonów floty i Komputera Jarva (docs/HQ.md „Podgląd na żywo”): WebSocket z obrazem
                 "podglad_zywo.py")
-# wspólny graf wiedzy (canvas, układ sił): zakładka Wiedza (Mózg aplikacji HQ ma od 22.11 własną mapę-neuron)
-GRAF_WSPOLNY = fl.REPO_ROOT / "shared" / "web" / "graf.js"
 
 
-def bundle_js(src_dir: Path | None = None, naglowek: str = "Jarvo HQ: plugin dashboardu Hermesa. Plik generowany przez scripts/hqbuild.py z hq/web/src/.",
-              wspolne: tuple[Path, ...] | None = None) -> str:
-    """Jedno IIFE z htm, plikami `wspolne` (np. shared/web/graf.js) i src/*.js (w kolejności nazw); ten sam pakowacz
-    bez `src_dir` = aplikacja HQ."""
-    wspolne = wspolne or ()
+def bundle_js(src_dir: Path | None = None, naglowek: str = "Jarvo HQ: plugin dashboardu Hermesa. Plik generowany przez scripts/hqbuild.py z hq/web/src/.") -> str:
+    """Jedno IIFE z htm i src/*.js (w kolejności nazw); bez `src_dir` = aplikacja HQ."""
     src_dir = src_dir or HQ / "web" / "src"
     htm = (HQ / "web" / "vendor" / "htm.umd.js").read_text(encoding="utf-8").strip()
     parts = [
@@ -90,7 +85,7 @@ def bundle_js(src_dir: Path | None = None, naglowek: str = "Jarvo HQ: plugin das
         "return module.exports; })();",
         '"use strict";',
     ]
-    for src in [*wspolne, *sorted(src_dir.glob("*.js"))]:
+    for src in sorted(src_dir.glob("*.js")):
         parts.append(f"\n// ---- {src.name}\n" + src.read_text(encoding="utf-8"))
     parts.append("})();")
     return "\n".join(parts) + "\n"
@@ -132,8 +127,8 @@ PAKIETY = {
 # 6 KB): części, grupy, szukanie w treści, [[linki]] i skupiska w grafie, a od 20.11 tożsamość Jarva, edytor pamięci
 # (GET/PUT /pamiec), „Wstecz”, „Najważniejsze” ze streszczeń hubów i spis sekcji, wszystko PL i EN (ok. 18 KB); 21 KB
 # od 22.11: wejście jako sieć SVG (MozgSiec) zamiast osobnego pakietu „kosmos” (−4,2 KB gzip w sumie); od 22.11
-# wieczorem cały Mózg to jedna mapa-neuron w WebGL (63-mozg-neuron.js) i strona notatki zamiast listy i grafu canvas
-# (shared/web/graf.js, 6,5 KB gzip, został tylko w zakładce Wiedza): 25 KB (ok. 24 KB: renderer WebGL z układem,
+# wieczorem cały Mózg to jedna mapa-neuron w WebGL (63-mozg-neuron.js) i strona notatki:
+# 25 KB (ok. 24 KB: renderer WebGL z układem,
 # włóknami, impulsami i kamerą ok. 6 KB, strona notatki z „Edytuj”); pakiet idzie tylko po wejściu w Mózg. Rdzeń
 # 100 KB (20.11, było 95 KB): rozwijane kroki i komendy po „/” w kompozytorze
 # (oba muszą działać od pierwszej rozmowy). Mózg 26 KB od 27.11: nagłówek notatki bez podwójnych napisów.

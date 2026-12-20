@@ -411,7 +411,7 @@ def test_bootstrap_ps1_instalator_bez_jarvo_token(tmp_path):
     zakończeniu, także po błędzie instalatora."""
     atrapa = tmp_path / "python.cmd"
     atrapa.write_text("@if defined JARVO_TOKEN (echo TOKEN-JEST) else (echo TOKEN-BRAK)\r\n@echo ARGV=%*\r\n"
-                      "@if \"%1\"==\"blad\" exit /b 1\r\n@if \"%1\"==\"bez-zgody\" exit /b 3\r\n", encoding="ascii",
+                      "@if \"%1\"==\"blad\" exit /b 1\r\n@if \"%1\"==\"blad3\" exit /b 3\r\n", encoding="ascii",
                       newline="")
     wstep = _PS_FUNKCJE.format(skrypt=PS1)
     r = _ps(wstep + "$env:JARVO_TOKEN = 'tajny-klucz-0123456789'\n"
@@ -419,9 +419,9 @@ def test_bootstrap_ps1_instalator_bez_jarvo_token(tmp_path):
             "'PO=' + $env:JARVO_TOKEN\n"
             f"try {{ JarvoUruchomInstalator '{atrapa}' @('blad') }} catch {{ 'BLAD=' + $_.Exception.Message }}\n"
             "'PO2=' + $env:JARVO_TOKEN\n"
-            f"JarvoUruchomInstalator '{atrapa}' @('bez-zgody'); 'KOD3=' + $LASTEXITCODE\n")
+            f"try {{ JarvoUruchomInstalator '{atrapa}' @('blad3') }} catch {{ 'BLAD3=' + $_.Exception.Message }}\n")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "KOD3=3" in r.stdout                  # bez zgody na przeniesienie starej instalacji: nie błąd
+    assert "BLAD3=JARVO: instalator Jarva zakonczyl sie bledem" in r.stdout
     assert r.stdout.count("TOKEN-BRAK") == 3 and "TOKEN-JEST" not in r.stdout and "tajny" not in r.stdout.split("PO=")[0]
     assert "ARGV=instaluj --bez-path" in r.stdout
     assert "PO=tajny-klucz-0123456789" in r.stdout and "PO2=tajny-klucz-0123456789" in r.stdout
@@ -487,13 +487,12 @@ def test_bootstrap_sh_instalator_bez_jarvo_token(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "TOKEN=BRAK" in r.stdout and "tajny" not in r.stdout + r.stderr
     assert "ARGV=-I -X utf8 /x/app/jarvo/start.py instaluj --bez-startu" in r.stdout
-    # kod 3 (bez zgody na przeniesienie starej instalacji) to nie błąd, inny kod tak
-    for kod, oczekiwany in ((3, 0), (1, 1)):
+    for kod in (3, 1):
         atrapa.write_text(f"#!/usr/bin/env bash\nexit {kod}\n", encoding="utf-8", newline="\n")
         r = _sh(f'source "{_msys(SH)}"\nPY_KAT="{_msys(py_kat)}"; APP=/x/app; DRY=0\n'
                 'instalator\necho "KOD=$KOD"\n')
-        assert r.returncode == oczekiwany, r.stdout + r.stderr
-        assert (f"KOD={kod}" in r.stdout) == (kod == 3) and ("błędem" in r.stderr) == (kod == 1)
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "KOD=" not in r.stdout and "błędem" in r.stderr
 
 
 @pytest.mark.wymaga_bash

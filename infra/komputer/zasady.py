@@ -114,19 +114,11 @@ KATEGORIE = ("platnosc",)
 OPIS_KATEGORII = {"platnosc": "płatność, zakup, subskrypcja, darowizna, karta"}
 WZORCE_KATEGORII = {"platnosc": _wzorce(*_PLATNOSC)}
 
-# Ręce Jarva (ekran właściciela) i okna JavaScript: wszystko powyżej, także logowanie, zostawia właścicielowi.
+# Okna JavaScript: wszystko powyżej, także logowanie, zostawia właścicielowi.
 WRAZLIWE = _wzorce(*_PLATNOSC, *_LOGOWANIE, *_WYSYLKA, *_PUBLIKACJA, *_USUNIECIE_KONTA)
 # krótkie zgody, groźne tylko jako cała etykieta (ekran zgody OAuth); „Zezwól na wszystkie” to baner ciasteczek
 WRAZLIWE_CALE = re.compile(r"^\s*(?:allow|allow access|zezw[oó]l|zezw[oó]l na dost[eę]p|grant access)\s*$", re.I)
 
-# Ręce Jarva: pola, do których agent nie pisze (hasła, karty, kody jednorazowe, PIN, tokeny).
-POLE_WRAZLIWE = _wzorce(
-    r"has[lł]o", r"password", r"passwd", r"pass(?:code|phrase)", r"pin", r"karta", r"karty", r"card",
-    r"cc-?(?:number|num|csc|exp)", r"cardnumber", r"cvv2?", r"cvc", r"csc", r"blik", r"otp", r"2fa",
-    r"two.?factor", r"one.?time", r"verification code", r"security code", r"token",
-    r"kod (?:bezpiecze[nń]stwa|cvv|cvc|blik|sms|weryfikacyjny|jednorazowy|autoryzacyjny|potwierdzaj[aą]cy|"
-    r"z aplikacji|dost[eę]pu)",
-)
 # Komputer Jarva: pola płatności (karta, CVV, BLIK) tylko ze zgodą `platnosc`; hasła i kody agent wpisuje sam.
 POLE_PLATNOSCI = _wzorce(
     r"karta", r"karty", r"card", r"cc-?(?:number|num|csc|exp|name)", r"cardnumber", r"cvv2?", r"cvc", r"csc",

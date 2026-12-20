@@ -1,6 +1,5 @@
 """Mózg aplikacji (docs/HQ.md „Mózg”): źródła z konfig/mozg.json, graf i pełna treść notatek z pliku
-(hq/plugin/mozg_zrodla.py), trasy GET /mozg/zrodla, /mozg/<klucz> i /mozg/<klucz>/notatka, wspólny graf zakładki Wiedza
-shared/web/graf.js w node albo bun (800+ węzłów płynnie, Barnes-Hut, sterownik na atrapie canvasa), części, szukanie
+(hq/plugin/mozg_zrodla.py), trasy GET /mozg/zrodla, /mozg/<klucz> i /mozg/<klucz>/notatka, części, szukanie
 i układ mapy-neuronu w 63-mozg.js / 63-mozg-neuron.js."""
 from __future__ import annotations
 
@@ -14,7 +13,6 @@ from conftest import REPO, load_script
 
 MZ = load_script("hq/plugin/mozg_zrodla.py", "jarvo_test_mozg_zrodla")
 NODE = shutil.which("node") or shutil.which("bun")
-GRAF_JS = REPO / "shared" / "web" / "graf.js"
 
 
 def _graf_operatora(tmp_path, n=3):
@@ -134,86 +132,9 @@ def test_pelna_tresc_notatki_tylko_z_katalogu_zrodla(klient, tmp_path):
 
 
 def test_publiczny_kod_bez_prywatnych_sciezek():
-    for p in (REPO / "hq" / "plugin" / "mozg_zrodla.py", REPO / "hq" / "web" / "src" / "63-mozg.js", REPO / "hq" / "web" / "src" / "63-mozg-neuron.js", GRAF_JS):
+    for p in (REPO / "hq" / "plugin" / "mozg_zrodla.py", REPO / "hq" / "web" / "src" / "63-mozg.js", REPO / "hq" / "web" / "src" / "63-mozg-neuron.js"):
         t = p.read_text(encoding="utf-8")
         assert "~/mozg" not in t and "/home/" not in t and ":8091" not in t
-
-
-ATRAPA = r"""
-const zdarzenia = {};
-global.window = { devicePixelRatio: 1 };
-global.performance = { now: () => Number(process.hrtime.bigint()) / 1e6 };
-let klatki = [];
-global.requestAnimationFrame = (f) => { klatki.push(f); return klatki.length; };
-global.cancelAnimationFrame = () => {};
-const ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : () => {}), set: (o, k, v) => { o[k] = v; return true; } });
-const canvas = { clientWidth: 390, clientHeight: 700, width: 0, height: 0, style: {}, getContext: () => ctx,
-  getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 700 }),
-  addEventListener: (n, f) => { zdarzenia[n] = f; }, removeEventListener: (n) => { delete zdarzenia[n]; } };
-%s
-const N = Number(process.argv[2]);
-const wezly = [], linki = [];
-for (let i = 0; i < N; i++) wezly.push({ id: `f${i %% 7}/n${i}`, folder: `f${i %% 7}`, hub: i < 7, we: i %% 5 });
-for (let i = 7; i < N; i++) { linki.push({ z: `f${i %% 7}/n${i %% 7}`, do: `f${i %% 7}/n${i}` }); if (i %% 3 === 0) linki.push({ z: `f${i %% 7}/n${i}`, do: `f${(i - 3) %% 7}/n${i - 3}`, auto: true }); }
-// skupiska (Mózg): grupa = folder i przybita etykieta każdej grupy
-const SKUPISKA = process.argv[3] === "skupiska";
-if (SKUPISKA) { for (const q of wezly) q.grupa = q.folder; for (let i = 0; i < 7; i++) wezly.push({ id: `@f${i}`, grupa: `f${i}`, stale: true, r: 15 }); }
-const otwarte = [];
-const g = utworzGraf(canvas, { kolor: () => "#888", motyw: () => ({}), otworz: (id) => otwarte.push(id) });
-const liczby = g.dane({ wezly, linki }, {});
-// klatki: każda liczy układ w budżecie 10 ms i rysuje; mierzymy czas procesora wątku każdej klatki, nie zegar ścienny:
-// na InstaBox przy -n 4 na 4 vCPU sąsiednie testy zabierały procesor i zegar dawał 76 ms przy 1200 węzłach (11.12)
-const cpu = process.threadCpuUsage ? () => process.threadCpuUsage() : () => process.cpuUsage();
-const ms = (a) => { const b = cpu(); return (b.user - a.user + b.system - a.system) / 1000; };
-let n = 0; const czasy = [];
-while (klatki.length && n < 400) { const f = klatki.shift(); const t0 = cpu(); f(); czasy.push(ms(t0)); n++; }
-czasy.sort((a, b) => b - a);
-const maks = czasy[0] || 0, druga = czasy[1] || 0;
-const [v, sim] = g.stan(), s = { ...v, alpha: sim.alpha, wezly: sim.nodes }, czeka = klatki.length;
-// klik w węzeł otwiera notatkę (świat → ekran: środek płótna + przesunięcie)
-const w = s.wezly[10], x = 195 + s.x + w.x * s.k, y = 350 + s.y + w.y * s.k;
-zdarzenia.pointerdown({ pointerId: 1, clientX: x, clientY: y }); zdarzenia.pointerup({ pointerId: 1, clientX: x, clientY: y });
-// dwa palce: rozsunięcie przybliża
-zdarzenia.pointerdown({ pointerId: 2, clientX: 100, clientY: 300 }); zdarzenia.pointerdown({ pointerId: 3, clientX: 200, clientY: 300 });
-zdarzenia.pointermove({ pointerId: 3, clientX: 300, clientY: 300 });
-const k2 = g.stan()[0].k;
-zdarzenia.pointerup({ pointerId: 2 }); zdarzenia.pointerup({ pointerId: 3 });
-g.zniszcz();
-// skupiska: zasięg węzłów każdej grupy od jej kotwicy; dwa skupiska nie nachodzą na siebie
-const zasieg = sim.grupy.map((gr) => Math.max(0, ...gr.nodes.filter((q) => !q.stale).map((q) => Math.hypot(q.x - gr.x, q.y - gr.y))));
-let nachodza = 0;
-sim.grupy.forEach((a, i) => sim.grupy.forEach((b, j) => { if (i < j && Math.hypot(a.x - b.x, a.y - b.y) < zasieg[i] + zasieg[j]) nachodza++; }));
-console.log(JSON.stringify({ liczby, maks, druga, klatki: n, spokoj: s.alpha <= 0.003, czeka, otwarte, k: s.k, k2,
-  skonczone: s.wezly.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y)), zdarzenia: Object.keys(zdarzenia).length,
-  grupy: sim.grupy.length, nachodza, mosty: sim.mosty.length, przybite: s.wezly.filter((q) => q.stale).every((q) => q.x === q.g.x && q.y === q.g.y) }));
-"""
-
-
-@pytest.mark.skipif(not NODE, reason="brak node")
-@pytest.mark.parametrize("n,tryb", [(120, ""), (1200, ""), (1200, "skupiska")])
-def test_graf_plynny_i_zasypia(tmp_path, n, tryb):
-    skrypt = tmp_path / "g.js"
-    skrypt.write_text(ATRAPA % GRAF_JS.read_text(encoding="utf-8"), encoding="utf-8")
-    r = subprocess.run([NODE, str(skrypt), str(n), tryb], capture_output=True, text=True, encoding="utf-8", timeout=120)
-    assert r.returncode == 0, r.stderr
-    w = json.loads(r.stdout)
-    assert w["liczby"]["wezly"] == n + (7 if tryb else 0) and w["liczby"]["linki"] > n
-    assert w["skonczone"] and w["spokoj"], w
-    # płynnie: klatka mieści się w ~16 ms (budżet układu 10 ms + rysowanie) z zapasem na wolną maszynę CI, a próg ma
-    # druga najdłuższa klatka, bo jedna pauza JIT albo GC runnera (CI 1.12: 80,5 ms przy 6 klatkach) to nie regresja
-    # płynności; najdłuższa ma tylko twardy sufit
-    # 11.12 InstaBox pod pełnym obciążeniem (3 maszyny po 4 procesy): 48,7 ms czasu procesora wątku; regresja
-    # (np. kwadratowy układ sił) daje setki ms, więc próg 80 ms dalej ją łapie
-    assert w["druga"] < 80 and w["maks"] < 250, w
-    # uspokojony graf nie zamawia kolejnych klatek (bateria telefonu)
-    assert w["czeka"] == 0 and w["klatki"] < 400
-    assert w["otwarte"] == [f"f3/n10"] and w["k2"] > w["k"] * 1.5
-    assert w["zdarzenia"] == 0
-    if tryb:
-        # 7 skupisk rozłącznych, etykiety w kotwicach, linki między folderami jako mosty (każda para sąsiadów)
-        assert w["grupy"] == 7 and w["nachodza"] == 0 and w["przybite"] and w["mosty"] == 7, w
-    else:
-        assert w["grupy"] == 1 and w["mosty"] == 0
 
 
 WIDOK = r"""
