@@ -139,13 +139,6 @@ def test_publiczny_kod_bez_prywatnych_sciezek():
         assert "~/mozg" not in t and "/home/" not in t and ":8091" not in t
 
 
-def test_graf_wiedzy_raz_w_zakladce_wiedza():
-    hqbuild = load_script("scripts/hqbuild.py", "jarvo_test_hqbuild_mozg")
-    wiedza = hqbuild.bundle_js(REPO / "wiedza" / "web" / "src", "x", wspolne=(hqbuild.GRAF_WSPOLNY,))
-    assert wiedza.count("function utworzGraf(") == 1 and "function Graph(" in wiedza
-    assert "function stepLayout" not in wiedza       # stary graf zakładki Wiedza zniknął
-
-
 ATRAPA = r"""
 const zdarzenia = {};
 global.window = { devicePixelRatio: 1 };

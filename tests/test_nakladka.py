@@ -23,8 +23,6 @@ from jarvo import cli, flota, sciezki  # noqa: E402
 
 AGENT = "jarvo-sklep"
 WZORZEC = "## Sklep: zapytanie klienta\n\n`jarvo-sklep` zbiera zapytanie i szkic odpowiedzi, Jarvo sprawdza i oddaje.\n"
-ENV = {"JARVO_TELEGRAM": "1", "TELEGRAM_OWNER_ID": "111111111", "TELEGRAM_HQ_CHAT_ID": "-1002222222222",
-       "TELEGRAM_TOPIC_SKLEP": "77"}
 
 
 def _wpis() -> dict:
@@ -35,7 +33,7 @@ def _wpis() -> dict:
             "oddaj_gdy": "zapytania klientów sklepu internetowego i szkice odpowiedzi marki sklep",
             "en": {"title": "Shop: clients of the online shop", "rola": "online shop clients",
                    "description": "Business agent of the sklep brand: collects client enquiries and drafts replies."},
-            "model_tier": "strong", "delegation_tier": "fast", "autonomy_max": "A1", "telegram_topic": "sklep",
+            "model_tier": "strong", "delegation_tier": "fast", "autonomy_max": "A1",
             "hq_room": "office", "status": "active"}
 
 
@@ -135,7 +133,7 @@ def zbudowany(nakladka, tmp_path_factory) -> Path:
     """build.main z nakładką, bez sieci i bez Hermesa (bez skilli z locka i bez crona)."""
     out = tmp_path_factory.mktemp("build") / "build"
     env_file = out.parent / "jarvo.env"
-    env_file.write_text("".join(f"{k}={v}\n" for k, v in ENV.items()), encoding="utf-8")
+    env_file.write_text("", encoding="utf-8")
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(build, "vendor_skills", lambda *a, **k: None)
         mp.setattr(build, "build_cron", lambda *a, **k: 0)
@@ -157,13 +155,12 @@ def test_build_profil_nakladki_jak_publiczny(zbudowany, nakladka):
     assert manifest["nakladka"] == {"sciezka": nakladka.resolve().as_posix(), "commit": ""}
 
 
-def test_build_wiedza_telegram_i_wzorce(zbudowany):
+def test_build_wiedza_i_wzorce(zbudowany):
     wiedza = json.loads((zbudowany / "wiedza" / "fleet.json").read_text(encoding="utf-8"))
     sklep = next(a for a in wiedza["agents"] if a["name"] == AGENT)
     assert sklep["marka"] == "sklep" and sklep["evals"]
     trasy = fl.load_yaml(zbudowany / "host" / "config.yaml")["gateway"]["profile_routes"]
-    trasa = next(t for t in trasy if t["profile"] == AGENT)
-    assert trasa["chat_id"] == ENV["TELEGRAM_HQ_CHAT_ID"] and str(trasa.get("thread_id")) == ENV["TELEGRAM_TOPIC_SKLEP"]
+    assert trasy == []
     wzorce = (zbudowany / "profiles" / "jarvo" / fl.PATTERNS_FILE).read_text(encoding="utf-8")
     assert wzorce.rstrip().endswith(WZORZEC.rstrip()) and "nakładki prywatnej" in wzorce
 
