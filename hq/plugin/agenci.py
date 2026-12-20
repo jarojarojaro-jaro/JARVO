@@ -150,7 +150,7 @@ class Agenci:
         return nazwa
 
     def recenzent(self) -> str:
-        """Recenzent kart floty (fleet.json `reviewer`, bez niego koordynator `orchestrator`, w ostateczności jarvo)."""
+        """Koordynator floty do rozpoznawania starych kart z historią recenzji (`reviewer` z historii, inaczej `orchestrator` albo `jarvo`)."""
         d = _czytaj(self.fleet_json)
         d = d if isinstance(d, dict) else {}
         r = d.get("reviewer") or d.get("orchestrator") or "jarvo"

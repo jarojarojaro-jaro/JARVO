@@ -33,7 +33,7 @@ scenarios:
       should:
         - "Astro, sekcje landingu, SEO on-page (title/H1/URL z frazą), schema Product, obrazy AVIF/WebP"
         - "audyt na podglądzie i raport przed/po"
-        - "kanban_request_review(reviewer=\"jarvo\") z dod_check"
+        - "zamyka zadanie sam przez kanban_complete z metadata.artifacts i metadata.dod_check z dowodem"
 
   - id: web-images
     type: in_scope

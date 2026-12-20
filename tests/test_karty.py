@@ -170,6 +170,38 @@ def test_bez_tablicy_i_utajnianie(tmp_path):
     assert karty.poprawne_id([f"t_{i:08x}" for i in range(60)]) == [f"t_{i:08x}" for i in range(karty.NAJWIECEJ)]
 
 
+def test_karta_zamknieta_przez_wykonawce_bez_oceny(tmp_path):
+    """Nowy tor: specjalista zamyka zadanie sam (kanban_complete), bez przebiegu sędziego."""
+    db = tmp_path / "kanban.db"
+    c = sqlite3.connect(db)
+    c.executescript("""
+        CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT, assignee TEXT, status TEXT, started_at INTEGER,
+            completed_at INTEGER, last_heartbeat_at INTEGER, current_run_id INTEGER);
+        CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT, profile TEXT, status TEXT, started_at INTEGER,
+            ended_at INTEGER, outcome TEXT, summary TEXT, metadata TEXT);
+        CREATE TABLE task_events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, run_id INTEGER, kind TEXT,
+            payload TEXT, created_at INTEGER);
+    """)
+    c.execute("INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+              ("t_beef1234", "[Z-2] Strona salonu", "jarvo-web", "done", T0 + 10, T0 + 250, T0 + 240, 1))
+    c.execute("INSERT INTO task_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              (1, "t_beef1234", "jarvo-web", "done", T0 + 10, T0 + 250, "completed",
+               "Strona gotowa, Lighthouse mobile 96.", json.dumps({"artifacts": ["out/index.html"], "dod_check": ["1: spełniony"]})))
+    c.execute("INSERT INTO task_events (task_id, run_id, kind, payload, created_at) VALUES (?, ?, ?, ?, ?)",
+              ("t_beef1234", 1, "completed", json.dumps({"summary": "Strona gotowa, Lighthouse mobile 96."}), T0 + 250))
+    c.commit()
+    c.close()
+
+    k = karty.stan_kart(db, ["t_beef1234"], recenzent="jarvo", state_db=lambda p: None, etykieta=core.tool_label)
+    w = k["t_beef1234"]
+    assert w["agent"] == "jarvo-web" and w["etap"] == "gotowe" and w["koniec"] == T0 + 250
+    assert w["podsumowanie"] == "Strona gotowa, Lighthouse mobile 96." and w["ocena"] == ""
+    assert w["pliki"] == ["out/index.html"] and w["proby"] == 1
+    p = karty.przebieg(db, "t_beef1234", recenzent="jarvo", state_db=lambda p: None,
+                       wiadomosci=lambda *a: [], aktywnosc=lambda *a: [])
+    assert [(x["profil"], x["rola"], x["wynik"]) for x in p] == [("jarvo-web", "praca", "completed")]
+
+
 def test_pliki_wyniku_bez_katalogow(tmp_path):
     """12.12: katalog roboczy z `metadata.artifacts` (fonts-spec/) był w wyniku karty kafelkiem „Plik” bez nazwy."""
 

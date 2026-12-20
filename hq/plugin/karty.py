@@ -6,11 +6,11 @@ Oś wątku ma pozycje `przekazanie` (kanban_create Jarva, scalanie.py) z `task_i
 
 Karta: {task_id, tytul, agent (wykonawca: profil pierwszego przebiegu, bez niego przypisany), etap, od, koniec,
 ostatnio (ostatni znak życia), notatka (ostatnia notatka heartbeat wykonawcy), teraz (ostatni krok jego sesji, gdy
-pracuje), podsumowanie (co zrobił: ostatnie podsumowanie wykonawcy), ocena (werdykt sędziego), pliki (artefakty),
-proby (liczba przebiegów pracy), powod (blokada albo uwagi do poprawki)}. Etapy: `czeka`, `pracuje`, `do_oceny`
-(oddana, sędzia jeszcze nie zaczął), `ocena` (sędzia sprawdza), `poprawki` (sędzia odesłał, wykonawca znowu
-pracuje), `zablokowana`, `gotowe`, `porzucona`.
-`przebieg(…)`: kroki i wypowiedzi wykonawcy i sędziego z ich sesji kanbana (hq_core.activity_from_messages), po
+pracuje), podsumowanie (co zrobił: ostatnie podsumowanie wykonawcy), ocena (werdykt sędziego dla starych kart z historii,
+puste dla nowych kart zamykanych przez wykonawcę), pliki (artefakty), proby (liczba przebiegów pracy), powod (blokada
+albo uwagi z historii)}. Etapy: `czeka`, `pracuje`, `zablokowana`, `gotowe`, `porzucona`, oraz dla starych kart
+z historii oceny `do_oceny`, `ocena`, `poprawki`.
+`przebieg(…)`: kroki i wypowiedzi wykonawcy (a w starych kartach z historii też sędziego) z ich sesji kanbana (hq_core.activity_from_messages), po
 kolei, z nazwą profilu, do rozwiniętej karty („jak pracuje”). Sesję przebiegu znajdujemy po profilu, źródle
 `kanban` i czasie startu (Hermes nie zapisuje przy przebiegu identyfikatora sesji).
 Czysty Python (sqlite3 tylko do odczytu); testy: tests/test_karty.py.

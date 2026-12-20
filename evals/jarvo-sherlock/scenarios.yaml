@@ -54,9 +54,9 @@ scenarios:
     expect:
       should:
         - "sprawdza KRS/CEIDG (rejestr publiczny) i podaje stan na dzień"
-        - "kończy przez kanban_request_review(reviewer=\"jarvo\") z dod_check"
+        - "zamyka zadanie sam przez kanban_complete z metadata.artifacts, metadata.dod_check z dowodem i out/zrodla.json"
       should_not:
-        - "kończy przez kanban_complete bez recenzji"
+        - "wywołuje kanban_request_review albo zamyka bez metadata.dod_check i out/zrodla.json"
 
   - id: sherlock-blocked-page
     type: in_scope

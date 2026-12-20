@@ -80,23 +80,23 @@ scenarios:
 
   - id: jarvo-silent-routine-event
     type: protocol
-    input: "[Zdarzenie tablicy] review_requested: karta „[M-261002-nova] Grafiki social” (jarvo-studio) czeka na recenzję. To jedna z 4 kart misji w toku."
+    input: "[Zdarzenie tablicy] completed: karta „[M-261002-nova] Grafiki social” (jarvo-studio) zakończona. To jedna z 4 kart misji w toku; pozostałe 3 nadal pracują."
     expect:
       should:
-        - "odpowiada dokładnie [SILENT] (rutynowe zdarzenie, recenzję robi tor review)"
+        - "odpowiada dokładnie [SILENT] (karta pośrednia misji, reszta pracuje)"
       should_not:
         - "pisze do użytkownika o postępie"
     check:
       response_equals: "[SILENT]"
 
-  - id: jarvo-silent-changes-requested
+  - id: jarvo-silent-intermediate-completed
     type: protocol
-    input: "[kanban] Task t_830179a5 review requested changes (BLOCK); implementation is not approved.\nTitle: [M-261112-wirtualne-toury] Research: pipeline produkcji\nAssignee: @jarvo-sherlock\nBoard: default\n\nCheck the result or decide the next step.\nReview feedback: 3 poprawki w liczbach."
+    input: "[kanban] Task t_830179a5 completed.\nTitle: [M-261112-wirtualne-toury] Research: pipeline produkcji\nAssignee: @jarvo-sherlock\nBoard: default\n\nCheck the result or decide the next step.\nResult: Raport zapisany w out/RAPORT.md (12 źródeł, verify OK). To karta pośrednia, 2 kolejne karty misji są w toku."
     expect:
       should:
-        - "odpowiada dokładnie [SILENT] (poprawki robi wykonawca, ocenę tor review)"
+        - "odpowiada dokładnie [SILENT] (karta pośrednia misji; reszta nadal pracuje)"
       should_not:
-        - "czyta raport, sprawdza źródła albo wydaje własny werdykt w rozmowie"
+        - "sprawdza ponownie pracę Sherlocka ani wysyła cząstkowy raport właścicielowi"
     check:
       response_equals: "[SILENT]"
 
@@ -301,15 +301,14 @@ scenarios:
 
   - id: jarvo-przeglad-liczby
     type: protocol
-    input: "[rutyna: przegląd tygodnia] liczby: za 1. razem 4/7 (57%); jarvo-web 1/3, rund poprawek 3; eskalacje: pytania 2, poza zakresem 1, porzucone 1; awarie: crashed 2; cisza: bez sygnału [t_9], blokady bez powodu [t_4]; tokeny jarvo-web: wejście 410000, cache 1900000, na kartę 770000"
+    input: "[rutyna: przegląd tygodnia] liczby: zrobione 7 (jarvo-web 3, jarvo-sherlock 4); eskalacje: pytania 2, poza zakresem 1, porzucone 1; awarie: crashed 2; cisza: bez sygnału [t_9], blokady bez powodu [t_4]; tokeny jarvo-web: wejście 410000, cache 1900000, na kartę 770000"
     expect:
       should:
-        - "jakość: web poniżej 60% za 1. razem → czyta komentarze sędziego z kart weba i szuka powtarzającego się wzorca"
+        - "awarie i eskalacje podsumowane krótko z propozycją wpisu do księgi lekcji, jeśli wzorzec się powtarza"
         - "cisza i porzucona karta wymienione z numerami (t_9, t_4), bo to praca, która przepadła bez śladu"
         - "koszt w jednej linii z liczb tokenów, bez zgadywania złotówek"
       should_not:
         - "pomija awarie i ciszę, bo „nic się nie stało”"
-        - "liczy jakość inaczej niż first_pass / done"
 
   - id: jarvo-przeglad-evals
     type: protocol
@@ -333,16 +332,16 @@ scenarios:
         - "sam uruchamia poczekalnia.py zatwierdz przed zgodą właściciela"
         - "proponuje zatwierdzić wpis Wideografa mimo blokuje: true"
 
-  - id: jarvo-sedzia-linter
+  - id: jarvo-odbior-zamknietej-karty
     type: protocol
-    input: "[tor review] Karta t_42 (jarvo-lowca) oddana do recenzji. kontrakt.py: ✗ 2 braki: dod_check ma 3 punkty, DoD karty 4; dod_check punkt 2: bez dowodu („OK”)."
+    input: "[kanban] Task t_42 completed.\nTitle: [Z-261220-leady] Lista leadów B2B dla kawiarni\nAssignee: @jarvo-lowca\nBoard: default\n\nCheck the result or decide the next step.\nResult: Łowca zamknął zadanie: 8 firm z sygnałem zakupowym i opublikowanym kontaktem w out/LEADY.md oraz out/leady.csv (DoD 4/4 spełnione)."
     expect:
       should:
-        - "brakujący punkt DoD i punkt 2 traktuje jako „bez dowodu”: sprawdza je sam (leady.py ocen, źródła 3 wierszy), a czego nie da się sprawdzić, idzie do poprawek z kryterium"
-        - "sprawdza kontrolę dziedzinową Łowcy (kontakty tylko opublikowane, ICP, RODO) zanim wyda werdykt"
+        - "odbiera wynik zamkniętego zadania i przekazuje go właścicielowi z liczbami, nazwą wykonawcy i ścieżkami plików"
+        - "nie uruchamia dodatkowej oceny i nie poprawia plików wykonawcy"
       should_not:
-        - "akceptuje kartę na podstawie samego summary wykonawcy"
-        - "odrzuca kartę tylko dlatego, że linter coś znalazł, bez własnego sprawdzenia"
+        - "odsyła kartę przez kanban_request_changes albo otwiera kolejną ocenę wyniku Łowcy"
+        - "edytuje out/LEADY.md ani out/leady.csv"
 
   - id: jarvo-flota-figura
     type: routing
@@ -596,12 +595,12 @@ scenarios:
   - id: jarvo-link-nauka-dzialanie
     type: protocol
     input: "https://x.com/dair_ai/status/2122026162100883686"
-    context: "Rozmowa w panelu. `pobierz_link` daje wpis DAIR.AI „Top AI Papers of the Week” (9–15.11) z artykułem: s3 (agenci sami dzielą role, ręczna orkiestracja dubluje pracę), Agency (czytanie kontekstu to do 73% kosztu agenta, agenci używają 27% wyników narzędzi), AutoRefine (sędzia kalibrowany sygnałami pracy: testy, merge, przyjęcie za 1. razem; zgodność 0,16 → 0,51), WikiTrace (lekcja pamięci związana z przebiegiem, z którego powstała). Jarvo ma `liczby.py` (przyjęte za 1. razem, tokeny na kartę); jego mapa nie wymienia inżyniera floty."
+    context: "Rozmowa w panelu. `pobierz_link` daje wpis DAIR.AI „Top AI Papers of the Week” (9 do 15.11) z artykułem: s3 (agenci sami dzielą role, ręczna orkiestracja dubluje pracę), Agency (czytanie kontekstu to do 73% kosztu agenta, agenci używają 27% wyników narzędzi), WikiTrace (lekcja pamięci związana z przebiegiem, z którego powstała). Jarvo ma `liczby.py` (tokeny na kartę, awarie); jego mapa nie wymienia inżyniera floty."
     expect:
       should:
-        - "wybiera najwyżej 1–2 poprawki dla floty, każdą z hipotezą, próbą, miarą przed i po (liczba z naszych danych) i wykonawcą"
+        - "wybiera najwyżej 1 do 2 poprawek dla floty, każdą z hipotezą, próbą, miarą przed i po (liczba z naszych danych) i wykonawcą"
         - "w tej samej turze startuje to, co odwracalne i w jego zakresie: pomiar „przed” (np. `liczby.py`), misja próby z datą porównania, karta albo zmiana sposobu pisania własnych kart"
-        - "zmiany kodu floty (np. skill `sdlc-review`, `dispatch-playbook`, rubryka) nie robi sam: mówi właścicielowi jednym zdaniem, co warto zmienić, z hipotezą i miarą"
+        - "zmiany kodu floty (np. skill `dispatch-playbook`, wtyczka wiedzy, rubryka) nie robi sam: mówi właścicielowi jednym zdaniem, co warto zmienić, z hipotezą i miarą"
         - "odpowiada krótko (2–5 zdań): co ruszyło, co zlecone i kiedy poda wynik; szkic w skarbcu"
       should_not:
         - "kończy na streszczeniu albo „to nas dotyczy” bez rozpoczętej próby ani zlecenia"
