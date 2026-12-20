@@ -31,7 +31,7 @@ def kanban(path):
     c.executemany("INSERT INTO tasks (id, title, assignee, status, created_at, completed_at) VALUES (?,?,?,?,?,?)", [
         ("t_web", "Strona", "jarvo-web", "done", NOW - 20 * D, NOW - D),        # poprawka sprzed okna 7 dni
         ("t_sh", "Research", "jarvo-sherlock", "done", NOW - 2 * D, NOW - D),   # przyjęta za 1. razem
-        ("t_sam", "Bez recenzji", "jarvo-lowca", "done", NOW - 2 * D, NOW - D),  # nie liczy się jako „za 1. razem”
+        ("t_sam", "Samodzielna", "jarvo-lowca", "done", NOW - 2 * D, NOW - D),  # zamknięta przez wykonawcę = za 1. razem
         ("t_blk", "Czeka", "jarvo-studio", "blocked", NOW - D, None),
         ("t_run", "Cisza", "jarvo-wideo", "running", NOW - D, None),
     ])
@@ -75,8 +75,8 @@ def test_jakosc_liczy_wykonawce_i_poprawki_sprzed_okna(tmp_path):
     w = liczby.policz(dane(tmp_path), NOW, 7)
     assert w["jakosc"]["jarvo-web"] == {"done": 1, "reviews": 2, "first_pass": 0, "changes_requested": 1, "with_changes": 1}
     assert w["jakosc"]["jarvo-sherlock"]["first_pass"] == 1
-    assert w["jakosc"]["jarvo-lowca"] == {"done": 1, "reviews": 0, "first_pass": 0, "changes_requested": 0, "with_changes": 0}
-    assert w["za_1_razem"] == {"przyjete": 1, "zrobione": 3, "procent": 33}
+    assert w["jakosc"]["jarvo-lowca"] == {"done": 1, "reviews": 0, "first_pass": 1, "changes_requested": 0, "with_changes": 0}
+    assert w["za_1_razem"] == {"przyjete": 2, "zrobione": 3, "procent": 67}
 
 
 def test_eskalacje_awarie_cisza_tokeny(tmp_path):
@@ -89,7 +89,7 @@ def test_eskalacje_awarie_cisza_tokeny(tmp_path):
     # 16.11: na kartę tylko sesje pracowników kart (przebieg z task_runs), cache osobno; rozmowa „a” się nie liczy
     assert w["tokeny_na_karte"] == {"jarvo-web": {"karty": 1, "bez_cache": 400, "cache": 2000}}
     assert any("na kartę jarvo-web: 400 bez cache + 2000 z cache (kart 1" in ln for ln in liczby.opis(w))
-    assert any("za 1. razem: 1/3 (33%)" in ln for ln in liczby.opis(w))
+    assert any("za 1. razem: 2/3 (67%)" in ln for ln in liczby.opis(w))
 
     # znane braki (16.11): powód odesłania przypisany wykonawcy z recenzji, spacje sklejone; dla karty bez recenzji nic
     assert w["braki"] == {"jarvo-web": ["Runda 1: brak zrzutu 375 px"]}

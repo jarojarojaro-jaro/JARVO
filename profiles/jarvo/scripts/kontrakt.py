@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Linter kontraktu karty bez modelu (krok 1 sędziego): kształt zlecenia i przekazania wykonawcy.
+"""Linter kontraktu karty bez modelu: kształt zlecenia i zamknięcia wykonawcy.
 
     python3 kontrakt.py <id karty>            # czyta `hermes kanban show <id> --json`
     python3 kontrakt.py --plik show.json      # to samo z zapisanego JSON (testy)
 
 Sprawdza (shared/protocol/kontrakt-zlecenia.md): sześć sekcji karty (CEL, KONTEKST, WEJŚCIA, DoD, WYJŚCIA, GRANICE);
-w ostatnim przekazaniu `metadata.artifacts` istnieją na dysku, `metadata.dod_check` ma tyle punktów co DoD, każdy ze
-stanem (spełniony / niespełniony / niesprawdzony) i dowodem innym niż „działa”, „OK”, „zgodnie z planem”; są klucze
-`risks` i `decisions_needed`. Braki to punkty „bez dowodu” do kroku 4a, nie werdykt: sędzia dalej sprawdza sam.
+w ostatnim zakończonym przebiegu (`completed`) `metadata.artifacts` istnieją na dysku, `metadata.dod_check` ma tyle
+punktów co DoD, każdy ze stanem (spełniony / niespełniony / niesprawdzony) i dowodem innym niż „działa”, „OK”,
+„zgodnie z planem”; są klucze `risks` i `decisions_needed`.
 Kod: 0 = bez braków, 1 = braki, 2 = karty nie da się odczytać. Ostatnia linia wyjścia to JSON.
 """
 
@@ -76,10 +76,10 @@ def sprawdz(show: dict) -> dict:
         if not any(ln.strip() for ln in sek.get(nazwa, [])):
             braki.append(f"karta bez sekcji {nazwa}")
     n_dod = punkty_dod(sek.get("DoD", []))
-    runy = [r for r in show.get("runs") or [] if r.get("outcome") == "review_requested"]
+    runy = [r for r in show.get("runs") or [] if r.get("outcome") == "completed"]
     meta = (runy[-1].get("metadata") if runy else None) or {}
     if not runy:
-        braki.append("brak przekazania do recenzji (kanban_request_review)")
+        braki.append("brak zakończonego przebiegu wykonawcy (kanban_complete)")
     else:
         ws = Path(task.get("workspace_path") or ".")
         artefakty = meta.get("artifacts") or []
@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     if w["ok"]:
         print(f"✓ kontrakt karty {w['id']}: sekcje, artefakty i dod_check ({w['dod_punktow']} pkt) w porządku")
     else:
-        print(f"✗ kontrakt karty {w['id']}: {len(w['braki'])} braków (do kroku 4a jako „bez dowodu”)")
+        print(f"✗ kontrakt karty {w['id']}: {len(w['braki'])} braków")
         for b in w["braki"]:
             print(f"- {b}")
     print(json.dumps(w, ensure_ascii=False))

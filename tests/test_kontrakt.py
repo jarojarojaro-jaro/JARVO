@@ -19,12 +19,12 @@ BODY = """**CEL:** Landing dla kawiarni
 """
 
 
-def show(tmp_path, dod_check, artifacts=("out/index.html",), body=BODY, extra=None):
+def show(tmp_path, dod_check, artifacts=("out/index.html",), body=BODY, extra=None, outcome="completed"):
     (tmp_path / "out").mkdir(exist_ok=True)
     (tmp_path / "out" / "index.html").write_text("x", encoding="utf-8")
     meta = {"artifacts": list(artifacts), "dod_check": dod_check, "risks": [], "decisions_needed": [], **(extra or {})}
     return {"task": {"id": "t_1", "body": body, "workspace_path": str(tmp_path)},
-            "runs": [{"outcome": "review_requested", "metadata": meta}]}
+            "runs": [{"outcome": outcome, "metadata": meta}]}
 
 
 def test_dobre_przekazanie(tmp_path):
@@ -49,7 +49,10 @@ def test_karta_bez_sekcji_i_bez_przekazania(tmp_path):
     s["task"]["body"] = "Zrób landing, szybko."
     s["runs"] = []
     w = k.sprawdz(s)
-    assert "karta bez sekcji DoD" in w["braki"] and "brak przekazania do recenzji (kanban_request_review)" in w["braki"]
+    assert "karta bez sekcji DoD" in w["braki"] and "brak zakończonego przebiegu wykonawcy (kanban_complete)" in w["braki"]
+    # przebieg review_requested nie wystarcza: kontrakt liczy z przebiegu completed
+    w_rev = k.sprawdz(show(tmp_path, {"1": "spełniony: 93", "2": "spełniony: zrzuty OK"}, outcome="review_requested"))
+    assert w_rev["ok"] is False and "brak zakończonego przebiegu wykonawcy (kanban_complete)" in w_rev["braki"]
 
 
 def test_cli_z_pliku(tmp_path, capsys):

@@ -4,8 +4,9 @@
     python3 liczby.py [--dni 7] [--dane /opt/data] [--json]
 
 Jedna definicja dla przeglądu tygodnia (fleet_report.py) i Jarvo HQ (hqbuild kopiuje ten plik do pluginu):
-karta przyjęta za 1. razem = zakończona, oddana do recenzji i bez żadnego `changes_requested`; liczy się
-wykonawcy (payload.implementer z recenzji), nie temu, kto ją akurat trzyma. Tokeny to suma sesji profilu
+karta zakończona za 1. razem = zakończona bez żadnego `changes_requested` (zarówno nowa zamykana samodzielnie przez
+wykonawcę, jak i stara z historii recenzji); liczy się wykonawcy (`payload.implementer` z historii albo `assignee`),
+nie temu, kto ją akurat trzyma. Tokeny to suma sesji profilu
 w oknie; „na kartę” liczy tylko sesje pracowników kart (start w oknie startu przebiegu z `task_runs`), bez cache
 osobno i cache osobno. Złotówek tu nie liczymy (zależą od dostawcy i cennika, a na planie ChatGPT to zużycie limitu).
 Ostatnia linia wyjścia to JSON.
@@ -53,7 +54,7 @@ def jakosc(karty: list[dict], zdarzenia: dict[str, list[dict]]) -> dict[str, dic
         s["reviews"] += len(rec)
         s["changes_requested"] += rundy
         s["with_changes"] += rundy > 0
-        s["first_pass"] += bool(rec) and rundy == 0
+        s["first_pass"] += rundy == 0
     return out
 
 
@@ -86,9 +87,7 @@ BRAKI_DNI, BRAKI_ILE = 30, 5
 
 
 def braki(conn: sqlite3.Connection, teraz: float) -> dict[str, list[str]]:
-    """Znane braki wykonawców: powody ostatnich odesłań do poprawek (`changes_requested.reason`, 30 dni, do 5 na agenta,
-    od najnowszego). Wykonawca = implementer z poprzedzającego `review_requested` tej karty. Czyta je Jarvo przy pisaniu
-    karty (punkt KONTEKSTU „znane braki”) i sędzia przed werdyktem (16.11, zlecenie Jarva: tylko 2/11 kart za 1. razem)."""
+    """Znane braki wykonawców z historii odesłań (`changes_requested.reason`, 30 dni, do 5 na agenta, od najnowszego)."""
     out: dict[str, list[str]] = {}
     kto: dict[str, str] = {}
     for r in conn.execute("SELECT task_id, kind, payload FROM task_events WHERE kind IN ('review_requested', "
