@@ -1295,7 +1295,15 @@ class Rejestr:
             return sid
         czl = self.db.czlonek(wid, agent, rola)
         if czl and czl.get("sesja_id"):
-            return czl.get("sesja_tip") or czl["sesja_id"]
+            tip = czl.get("sesja_tip") or czl["sesja_id"]
+            if not self._sesja_z_innego_kanalu(wid, agent, rola, tip):
+                return tip
+            baza = f"jarvo_r_{agent}" if watek.get("rozmowca") else f"jarvo_{wid}_{agent}"
+            sid = f"{baza}_n{os.urandom(3).hex()}"
+            await self.brama.utworz_sesje(agent, sid, f"Jarvo · {tytul} · {nazwa} · sesja panelu {sid[-6:]}")
+            self.db.ustaw_sesje(wid, agent, sid, rola=rola, powod="rotacja", rodzic=tip)
+            await self.przypnij(agent, sid)
+            return sid
         sid = f"jarvo_{wid}_{'nadzor' if rola == 'nadzor' else agent}"
         if watek.get("rozmowca") and rola == "rozmowa":
             sid = f"jarvo_r_{agent}"                 # stała sesja panelu (centrum D5)
@@ -1303,6 +1311,21 @@ class Rejestr:
         self.db.ustaw_sesje(wid, agent, sid, rola=rola, powod="start")
         await self.przypnij(agent, sid)
         return sid
+
+    def _sesja_z_innego_kanalu(self, wid: str, agent: str, rola: str, tip: str) -> bool:
+        """Chroni przed zapisem do sesji spoza panelu."""
+        sesje = {s["sesja_id"]: s for s in self.db.sesje_watku(wid, agent=agent, rola=rola)}
+        widziane: set[str] = set()
+        while tip in sesje and tip not in widziane:
+            widziane.add(tip)
+            s = sesje[tip]
+            if s["powod"] == "przejecie":
+                return True
+            if s["powod"] == "kompresja" and s.get("rodzic_id"):
+                tip = s["rodzic_id"]
+                continue
+            return s["powod"] == "rotacja" and not tip.startswith("jarvo_")
+        return False
 
     async def nowa_sesja(self, wid: str, agent: str) -> str | None:
         """`/new` w panelu (komendy.py): nowa sesja Hermesa członka jako `rotacja` w rodowodzie (oś czyta dalej starą,

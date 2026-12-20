@@ -237,6 +237,34 @@ def test_czterech_rozmowcow_w_kolejnosci_i_app(c):
     assert c.k.patch(f"{P}/rozmowcy/..", json={"lustro": False}).status_code == 404
 
 
+def test_hermes_sesja_z_innego_kanalu(c):
+    wid = c.wid("f:jarvo-jarodev")
+    c.sil.db.ustaw_sesje(wid, "jarvo-jarodev", "tg-dev-1", powod="przejecie")
+    pid = c.wyslij("f:jarvo-jarodev", "a z panelu: wdrażamy?")["przebiegi"][0]["id"]
+    p = c.do_stanu(pid, "gotowe")
+    sesja_panelu = p["sesja_id"]
+    assert sesja_panelu.startswith("jarvo_r_jarvo-jarodev_n") and p["agent"] == "jarvo-jarodev"
+    assert [x["sesja_id"] for x in c.sil.db.sesje_watku(c.wid("f:jarvo-jarodev"), agent="jarvo-jarodev")] \
+        == ["tg-dev-1", sesja_panelu]
+    os_ = c.os("f:jarvo-jarodev")
+    assert len(_wlasciciel(os_, "a z panelu: wdrażamy?")) == 1 and len(_agent(os_, "Odpowiedź: a z panelu")) == 1
+    assert c.brama.runs("jarvo-jarodev")[-1]["cialo"]["input"] == "a z panelu: wdrażamy?"
+    c.sil.db.ustaw_sesje(wid, "jarvo-jarodev", "tg-dev-2", powod="rotacja", rodzic="tg-dev-1")
+    pid = c.wyslij("f:jarvo-jarodev", "po resecie")["przebiegi"][0]["id"]
+    po = c.do_stanu(pid, "gotowe")["sesja_id"]
+    assert po.startswith("jarvo_r_jarvo-jarodev_n") and po != sesja_panelu
+    pid = c.wyslij("f:jarvo-jarodev", "druga po resecie")["przebiegi"][0]["id"]
+    assert c.do_stanu(pid, "gotowe")["sesja_id"] == po
+
+
+def test_hermes_kompresja_sesji_z_innego_kanalu(c):
+    wid = c.wid("f:jarvo-jarodev")
+    c.sil.db.ustaw_sesje(wid, "jarvo-jarodev", "obca", powod="przejecie")
+    c.sil.db.ustaw_sesje(wid, "jarvo-jarodev", "skrot", powod="kompresja", rodzic="obca")
+    pid = c.wyslij("f:jarvo-jarodev", "po kompresji")["przebiegi"][0]["id"]
+    assert c.do_stanu(pid, "gotowe")["sesja_id"].startswith("jarvo_r_jarvo-jarodev_n")
+
+
 def test_hermes_sesja_panelu_dla_rozmowcy(c):
     pid = c.wyslij("f:jarvo", "pierwsza z panelu")["przebiegi"][0]["id"]
     assert c.do_stanu(pid, "gotowe")["sesja_id"] == "jarvo_r_jarvo"
