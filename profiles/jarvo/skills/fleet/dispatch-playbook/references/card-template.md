@@ -48,5 +48,5 @@ wykonawca czyta kartę w każdej turze. Znane braki bierzesz z `liczby.py --json
 | „10 firm” | „do 10 firm z sygnałem ≤ 30 dni i opublikowanym kontaktem; podaj, ile odpadło” |
 | „szkielet z treścią zastępczą” | „pełna strona z treścią z USER.md i strony firmy; czego brak, to treść przykładowa oznaczona w RAPORT.md” |
 
-Nigdy nie pisz w karcie „treść zastępcza”, „[TU WPISZ…]” ani „szkielet” jako wyniku: strażnik zablokuje oddanie
+Nigdy nie pisz w karcie „treść zastępcza”, „[TU WPISZ…]” ani „szkielet” jako wyniku: kontrola zablokuje oddanie
 z takimi znacznikami w `out/`, a sędzia odrzuci wynik, którego właściciel nie pokaże klientowi.

@@ -242,7 +242,7 @@ def odswiez(k: Path) -> dict:
         if _teraz() - float(st.get("t") or s["start_ts"]) > MARTWY:
             _zabij(st.get("ffmpeg"))
             _zabij(st.get("pid"))
-            zakoncz_segment(k, s["nr"], "nieudany", "strażnik nagrania nie odpowiada")
+            zakoncz_segment(k, s["nr"], "nieudany", "nadzór nagrania nie odpowiada")
             stan = wczytaj(k)
     return stan
 
@@ -424,7 +424,7 @@ def pilnuj(k: Path, nr: int) -> dict:
         try:
             status, powod, kroki, ostatni_krok = _ocena(k, nr, s, p, log, plik_logu)
         except Exception as e:                 # awaria strażnika: segment nieudany, ffmpeg nie zostaje bez nadzoru
-            status, powod, kroki, ostatni_krok = "nieudany", f"strażnik: {type(e).__name__}: {e}"[:300], 0, None
+            status, powod, kroki, ostatni_krok = "nieudany", f"nadzór nagrania: {type(e).__name__}: {e}"[:300], 0, None
         finally:
             _zamknij_ffmpeg(p)
     return zakoncz_segment(k, nr, status, powod, ostatni_krok=ostatni_krok, kroki=kroki)

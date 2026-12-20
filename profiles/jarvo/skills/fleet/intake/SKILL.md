@@ -78,7 +78,7 @@ strona). Wynik ma się nadawać do pokazania, nie być szkieletem:
   („Czym się zajmuje i jak się nazywa? Jeśli nie odpiszesz, zrobię przykładową wersję dla salonu kosmetycznego.”);
 - właściciel nie chce pytań → zlecasz **pełną wersję z wiarygodną treścią przykładową** (realistyczne nazwy, oferta,
   ceny), oznaczoną raz w raporcie jako przykład do podmiany. **Nigdy** nie zamawiasz szkieletu z treścią zastępczą
-  („[TU WPISZ…]”): strażnik i sędzia go odrzucą, a właściciel dostałby pustą stronę;
+  („[TU WPISZ…]”): kontrola i sędzia go odrzucą, a właściciel dostałby pustą stronę;
 - „nie wymyślaj” dotyczy faktów podawanych jako prawdziwe (dane kontaktowe, opinie, nagrody, liczby); treść
   przykładowa jawnie oznaczona jako przykład to nie kłamstwo.
 

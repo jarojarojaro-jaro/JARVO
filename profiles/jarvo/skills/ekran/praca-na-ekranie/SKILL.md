@@ -141,7 +141,7 @@ Każdy z tych punktów to wynik do poprawki, nie „prawie gotowe”:
 - dane osób ponad zakres zadania (dokumenty, zdrowie, hasła) w `out/` albo w odpowiedzi;
 - treść zastępcza w wyniku („[TU WPISZ…]”, lorem ipsum), chyba że właściciel prosił o szablon;
 - nagrywanie ekranu z terminala (`ffmpeg -f x11grab`, `gdigrab`, `avfoundation`, inne programy do nagrywania;
-  strażnik jarvo-zgody ich nie przepuszcza) zamiast `nagraj.py`, nagrany krok, który nie wyszedł, albo nagrana pętla
+  terminal ich nie przepuszcza) zamiast `nagraj.py`, nagrany krok, który nie wyszedł, albo nagrana pętla
   ponowień.
 
 ## Nagrywanie (film z pracy na ekranie)

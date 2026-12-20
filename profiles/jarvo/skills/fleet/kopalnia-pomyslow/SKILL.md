@@ -56,5 +56,5 @@ Archiwum briefów zapisuje ją z odpowiedzią, więc następnego dnia widzisz, c
 1. Karta budowy dla właściwego agenta (albo dla siebie): w opisie dowód, specyfikacja i pomiar „przed i po”
    (jak sprawdzisz, że działa: ta sama prośba właściciela wykonana bez przypominania).
 2. Nowy albo zmieniony skill specjalisty czeka w poczekalni (`fleet-improvement`): zatwierdzasz go po sprawdzeniu, że
-   zgadza się ze specyfikacją; zmiana w Twoim SOUL, w strażnikach albo w kodzie floty idzie jako propozycja do repo.
+   zgadza się ze specyfikacją; zmiana w Twoim SOUL, w zabezpieczeniach albo w kodzie floty idzie jako propozycja do repo.
 3. Wynik jednym zdaniem do właściciela i do kolumny „Co zrobione” w briefie (skill `decision-queue`).

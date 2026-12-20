@@ -74,6 +74,11 @@ _PRZYMIOTNIK = {"ta": "to", "ona": "ono", "moja": "moje", "twoja": "twoje", "nas
 _PLATNOSC = re.compile(r"\b(?:sald[oaue]|doładow\w*|sejf\w*|płatnoś\w*|numer\w*|visa|mastercard|solcard|revolut|przedpłacon\w*)\b"
                        r"|(?:\b|(?<=\d))(?:USD|zł)\b", re.I)
 _GRANICA_FRAZY = re.compile(r"(?<=[!?;|.,])(?!\d)")    # przecinek w kwocie 23,75 USD nie kończy frazy
+# 19.12 w odpowiedziach o zakupie stało „zadanie SolCard jest wpisana” i „masz zadanie przy sobie”: gdy cała odpowiedź
+# jest o płatności, „karta” zostaje, a zmienia się tylko we frazie, która wprost mówi o zadaniu z listy
+_ROZMOWA_O_PLATNOSCI = re.compile(r"\b(?:cv[vc]|3-?d ?secure|3ds|bank\w*|zapła[tc]\w*|zakup\w*|kup(?:i[łćl]\w*|ion\w*|uj\w*)?|"
+                                  r"sklep\w*|transakcj\w*|obciąż\w*|declin\w*|wydawc\w*|stripe|checkout|blik)\b", re.I)
+_FRAZA_O_ZADANIU = re.compile(r"\bt_?[0-9a-f]{4,}\b|\bocen\w*|\bw toku\b|\bkanban\w*|\bspecjalist\w*|\blist\w+ zadań\b", re.I)
 
 
 def _jak(wzor: str, slowo: str) -> str:
@@ -98,6 +103,7 @@ def bez_karty(tekst: str) -> str:
     if not tekst or not re.search(r"(?i)\bkar(t|ci)", tekst):
         return tekst
     wyjscie, w_kodzie = [], False
+    o_platnosci = bool(_ROZMOWA_O_PLATNOSCI.search(tekst) or _PLATNOSC.search(tekst))
     for w in tekst.split("\n"):
         if w.lstrip().startswith("```"):
             w_kodzie = not w_kodzie
@@ -109,9 +115,9 @@ def bez_karty(tekst: str) -> str:
         czesci = _KOD.split(w)
         for i in range(0, len(czesci), 2):
             fragment = czesci[i]
-            if _PLATNOSC.search(fragment):
-                czesci[i] = "".join(f if _PLATNOSC.search(f) else _SLOWO_KARTA.sub(_karta, f)
-                                    for f in _GRANICA_FRAZY.split(fragment))
+            if o_platnosci:
+                czesci[i] = "".join(_SLOWO_KARTA.sub(_karta, f) if _FRAZA_O_ZADANIU.search(f) and not _PLATNOSC.search(f)
+                                    else f for f in _GRANICA_FRAZY.split(fragment))
             else:
                 czesci[i] = _SLOWO_KARTA.sub(_karta, fragment)
         wyjscie.append("".join(czesci))

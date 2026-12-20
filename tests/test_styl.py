@@ -55,6 +55,15 @@ def test_brief_z_20_11_bez_myslnikow():
     ("Jak w karcie Łowcy.", "Jak w zadaniu Łowcy."),
     ("Karta graficzna Intela koduje, płacę kartą kredytową.", "Karta graficzna Intela koduje, płacę kartą kredytową."),
     ("Plik `karta.md` i https://x.pl/karta zostają.", "Plik `karta.md` i https://x.pl/karta zostają."),
+    # 19.12: odpowiedzi o zakupie z „zadaniem” zamiast karty płatniczej
+    ("Karta SolCard jest wpisana. Nie ponawiam tej samej karty, bo dwie próby mają wynik nieznany.",
+     "Karta SolCard jest wpisana. Nie ponawiam tej samej karty, bo dwie próby mają wynik nieznany."),
+    ("W oknie banku wpisz CVV i potwierdź, że masz kartę przy sobie.",
+     "W oknie banku wpisz CVV i potwierdź, że masz kartę przy sobie."),
+    ("Transakcja Allegro ma status DECLINED. Po tych odmowach karta ma decline rate 50%.",
+     "Transakcja Allegro ma status DECLINED. Po tych odmowach karta ma decline rate 50%."),
+    ("Zakup nie przeszedł, bo karta ma limit. Karta t_9e43ab jest w toku.",
+     "Zakup nie przeszedł, bo karta ma limit. Zadanie t_9e43ab jest w toku."),
 ])
 def test_bez_karty(przed, po):
     assert st.bez_karty(przed) == po

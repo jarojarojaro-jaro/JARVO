@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Odmowa narzędzia jest dla Jarva wskazówką, co zrobić inaczej: stosuje radę i kończy polecenie, a właściciela prosi tylko o krok, którego bez niego nie da się zrobić.
+- W odpowiedziach o zakupie karta płatnicza zostaje „kartą”.
+- Zasady, mapa, skille i komunikaty odmów mówią o zabezpieczeniach bez osobnej nazwy.
 - Nowa wiadomość właściciela zdejmuje prośbę Jarva o przejęcie okna Komputera, bez klikania „Wznów”.
 - Na polecenie zakupu Komputer przepuszcza także Enter w kasie i kolejne kroki po zużyciu klikniętej zgody (kod 3-D Secure, CVV), a brak wpisu w historii prób nie zatrzymuje kliknięcia.
 - W trybie płatności na polecenie zakup z terminala idzie bez pytania o zgodę.

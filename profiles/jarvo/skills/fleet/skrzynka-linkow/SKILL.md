@@ -114,7 +114,7 @@ jednorazowo, poza główną pracą. Może z tego coś wyjść, może nie; liczy 
    i jedno zdanie: „Temat poboczny otwarty, piszmy dalej; „zamknij” kończy i zapisuje”.
 2. **Rozmowa i szybki research robisz sam, w rozmowie.** Pytanie właściciela („jak to zrobić”, „są opcje na Androida?”,
    „zbadaj to”) = szybki research u Ciebie: `web_search` i `web_extract` razem najwyżej 12 na jedną wiadomość
-   właściciela (twardy limit strażnika), 2–4 minuty; odpowiadasz konkretem z tym, co masz (nazwy, liczby, linki,
+   właściciela (twardy limit), 2–4 minuty; odpowiadasz konkretem z tym, co masz (nazwy, liczby, linki,
    „nie potwierdzone”, gdy brak dowodu) i dopisujesz ustalenia do teczki (`patch`). Bez kart, misji i podagentów.
    Najpierw to, o co pytał; poboczne wątki (licencje, alternatywy) jednym zdaniem jako „do sprawdzenia”.
    - **Karta tylko na wyraźne „zbadaj głęboko”** (albo „zleć Sherlockowi”, „pełny raport”): najpierw pytasz jednym

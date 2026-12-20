@@ -259,7 +259,7 @@ OPISY_TRYBOW = {
     "projekt": "zapisy i proste polecenia plikowe w folderze projektu bez pytania, poza nim pytam",
     "auto": "bez pytania: polecenia, zapisy, kod, procesy i rutyny, także w chronionych miejscach; pytam tylko o "
             "płatność albo zakup; masowe kasowanie, usuwanie danych Jarva, config.yaml i kod floty blokuję od razu, "
-            "a to, o co Hermes zapytałby człowieka, rozstrzygam od razu jego strażnikiem smart",
+            "a to, o co Hermes zapytałby człowieka, rozstrzygam od razu jego oceną polecenia",
     "pelny": "Hermes sam zatwierdza prośby (YOLO, tylko ta sesja)",
 }
 
@@ -3721,10 +3721,10 @@ def _bez_czekania(narzedzie: str, tresc: str, m: _Miejsca) -> Optional[Dict[str,
     logger.warning("jarvo-zgody: strażnik smart: %s dla %s (%s), blokuję zamiast czekać na zgodę", werdykt, narzedzie,
                    _maskuj(pokaz))
     if werdykt == "deny":
-        return _blok(f"strażnik smart uznał `{pokaz}` za niszczące ({opis}), więc nie uruchamiam tego, tylko zrób to "
+        return _blok(f"zabezpieczenie terminala uznało `{pokaz}` za niszczące ({opis}), więc nie uruchamiam tego, tylko zrób to "
                      "bezpieczniej (jawne ścieżki w katalogu roboczym, `git stash` zamiast reset --hard, kopia przed "
                      f"zmianą) albo poproś właściciela jednym zdaniem, żeby zrobił to sam.{BEZ_ZGODY}")
-    return _blok(f"strażnik smart nie ocenił `{pokaz}` ({opis}), a w trybie auto nic nie czeka na zgodę poza płatnością, "
+    return _blok(f"zabezpieczenie terminala nie oceniło `{pokaz}` ({opis}), a w trybie auto nic nie czeka na zgodę poza płatnością, "
                  "więc rozbij to na prostsze kroki (skrypt zapisz do pliku i uruchom go po ścieżce), a płatność albo "
                  f"zakup opisz właścicielowi jednym zdaniem.{BEZ_ZGODY}")
 
