@@ -295,7 +295,7 @@ def test_przeglad_oznaczenia_i_licznik_kart(arch, monkeypatch):
     assert R.nazwa_raportu("jarvo-hacker", "hacker-terminy") == "HACKER"
     assert R.nazwa_raportu("jarvo-stevejobs", "stevejobs-raport") == "STEVEJOBS"
     assert R.nazwa_raportu("jarvo-bigshort", "b56a7a0ecfd5") == "BIGSHORT"
-    assert R.nazwa_raportu("jarvo-scientist", "scientist-raport") == "SCIENTIST"
+    assert R.nazwa_raportu("jarvo-trader", "trader-raport") == "TRADER"
     assert R.nazwa_raportu("jarvo", "jarvo-daily-brief") == "PORANNY BRIEF"
     brief, workout = p["karty"]
     assert a.oznacz([r["id"] for r in brief["raporty"]], "gotowe") == {"nieprzeczytane": 1, "oznaczone": 1}

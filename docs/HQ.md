@@ -1908,7 +1908,7 @@ prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju p
   karty (`nieprzeczytane > 0`), u góry Historii pojawia się wyraźny pasek „N nowych do przejrzenia · Przejrzyj”, który
   otwiera przegląd po kolei; bez nowych raportów nie ma żadnego przeglądu, a po przejrzeniu ostatniej karty wraca
   Historia. Nazwy kart, filtrów i rutyn to wyłącznie nazwy agentów wersalikami (`HACKER`, `STEVEJOBS`, `WORKOUT`,
-  `BIGSHORT`, `SCIENTIST`…), a u Jarva `PORANNY BRIEF` dla porannego briefu i `JARVO` dla pozostałych rutyn.
+  `BIGSHORT`, `TRADER`…), a u Jarva `PORANNY BRIEF` dla porannego briefu i `JARVO` dla pozostałych rutyn.
   W Przeglądzie jedna karta = agent (profil) z paskiem postępu, akcjami „Odpowiedz” (pole pod kartą, wysyłka z cytatem
   do rozmowy agenta), „Pomiń” i „Gotowe” (zapisane na serwerze: kolumna `przeglad`, toast „Cofnij”, odświeżenie innych
   urządzeń zdarzeniem `raporty.licznik` z `przeglad: true`); rutyny kontrolne (`WEWNETRZNE`) bez problemu i pytania

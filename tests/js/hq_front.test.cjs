@@ -1052,9 +1052,9 @@ test("Przegląd dnia: kolejka kart z postępem, oznaczone od razu znikają, kart
   // tytuły i nazwy: wyłącznie nazwy agentów wersalikami, u Jarva PORANNY BRIEF
   eq([M.tytulKartyDnia(brief), M.tytulKartyDnia(workout), M.tytulKartyDnia(hacker),
       M.nazwaRaportu("jarvo-stevejobs", "stevejobs-raport"), M.nazwaRaportu("jarvo-bigshort", "b56a7a0ecfd5"),
-      M.nazwaRaportu("jarvo-scientist", "scientist-raport"), M.nazwaRaportu("jarvo", "jarvo-daily-brief"),
+      M.nazwaRaportu("jarvo-trader", "trader-raport"), M.nazwaRaportu("jarvo", "jarvo-daily-brief"),
       M.nazwaRaportu("jarvo", "jarvo-patrol")],
-    ["PORANNY BRIEF", "WORKOUT", "HACKER", "STEVEJOBS", "BIGSHORT", "SCIENTIST", "PORANNY BRIEF", "JARVO"]);
+    ["PORANNY BRIEF", "WORKOUT", "HACKER", "STEVEJOBS", "BIGSHORT", "TRADER", "PORANNY BRIEF", "JARVO"]);
 });
 
 // ------------------------------------------------------------------------------------------------ oś floty
