@@ -1349,9 +1349,14 @@ class Wykonawca:
             # 12.12: Kernel dodał model do serwera, a lista Hermesa (pamięć podręczna do 1 h) go nie miała, więc
             # właściciel nie mógł go wybrać; podpięty serwer pytamy wprost (1,5 s) i dokładamy brakujące modele
             znane = {x["model"] for x in modele if x["grupa"] == LOKALNY}
+            z_serwera = sprawdz_podl()
+            # 19.12 Kernel: Hermes zna okno tylko modelu załadowanego; llama-swap podaje je dla wszystkich
+            for x in modele:
+                if x["grupa"] == LOKALNY and not x.get("okno"):
+                    x["okno"] = int((z_serwera.get(x["model"]) or {}).get("context_length") or 0)
             out += [{"model": mm, "provider": LOKALNY, "grupa": LOKALNY, "nazwa": nazwa_lokalna(mm),
                      "okno": int((meta or {}).get("context_length") or 0), "myslenie": False, "biezacy": False}
-                    for mm, meta in sprawdz_podl().items() if mm not in znane]
+                    for mm, meta in z_serwera.items() if mm not in znane]
         for s in serwery:
             nazwa = (f"Na tym komputerze · {s['nazwa']}", "lokalny")
             if ma_wiersz and s["adres"].rstrip("/") == podpiety:

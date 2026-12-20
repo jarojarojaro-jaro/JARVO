@@ -1261,6 +1261,13 @@ test("REACTOR: decode średni i prefill z odczytów monitora (rTempa)", () => {
   eq([a.dec.n0, a.dec.sr], [3, 90]);
   a = krok(a, 116, { phase: "idle", last_eval: 118.4 });
   eq([a.dec.zywy, a.dec.sr], [false, 118.4]);
+  // 19.12 Kernel: bez `pp` t/s z przetworzonych tokenów i czasu fazy, po końcu `prefill_tps` z `/_meter`
+  a = przebieg([[200, { phase: "prefill", prefill_n: 0 }], [200.25, { phase: "prefill", prefill_n: 300 }], [201, { phase: "prefill", prefill_n: 1500 }]]);
+  eq([a.pre.zywy, a.pre.tps, a.pre.n], [true, 1500, 1500]);   // 0,25 s to za mało na pomiar, 1500 tok / 1 s
+  a = krok(a, 201.5, { phase: "idle", prefill_tps: 1234.5 });
+  eq([a.pre.zywy, a.pre.tps], [false, 1234.5]);
+  a = przebieg([[300, { phase: "prefill", prefill_n: 0 }], [302, { phase: "prefill", prefill_n: 3000 }], [302.5, { phase: "idle" }]]);
+  eq([a.pre.zywy, a.pre.tps], [false, 1500]);                 // bez liczby serwera: 3000 tok / 2 s
   // braki: bez pól liczby są puste (panel pisze „–”), pusty odczyt nie wywraca liczenia
   a = przebieg([[5, { phase: "decode" }], [6, { phase: "decode", tok: null, n_gen: "x" }]]);
   eq([a.dec.sr, a.dec.n], [null, null]);

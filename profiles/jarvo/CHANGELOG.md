@@ -1,6 +1,10 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Wybór modelu pokazuje okno kontekstu każdego modelu podpiętego serwera lokalnego, także niezaładowanego.
+- W zwykłej rozmowie Jarvo sam robi konkretną rzecz, o którą prosisz, a na @jarvo odsyła tylko przy pracy kilku specjalistów.
+- REACTOR liczy prefill w t/s z przetworzonych tokenów i czasu, a po końcu bierze liczbę serwera.
+- W wąskiej rozmowie obok podglądu „Zatrzymaj” zostaje w pasku, a wysiłek myślenia nie jest ucinany.
 - Na polecenie właściciela Komputer nie zatrzymuje żadnego kliknięcia płatności, a CVV po 3-D Secure wpisuje z sejfu.
 - Wysunięcie okna Komputera na wierzch nie zatrzymuje płatności pytaniem do właściciela.
 - „Dokończ płatność” w zamówieniu przenosi do kasy i nie zużywa jedynej próby zapłaty.

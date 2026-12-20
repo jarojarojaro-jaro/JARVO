@@ -269,8 +269,9 @@ KONTYNUACJA_BEZ_ODPOWIEDZI = ("Poprzednia tura skończyła się po {kroki} kroka
 # tryb to ta instrukcja i brak części koordynatora w bloku (wzmianka @jarvo w tej rozmowie wraca do pełnej roli)
 CZAT = ("Tryb: zwykła rozmowa. Właściciel pisze tu jak w zwykłym czacie z modelem, nie zleca pracy floty. Odpowiadaj "
         "sam i wprost, z historii tej rozmowy i załączników. Nie zlecaj zadań specjalistom, nie zakładaj kart ani misji, "
-        "nie prowadź listy zadań, nie pisz raportów ani ocen. Narzędzi używaj tylko do tego, o co właściciel wprost prosi "
-        "(np. przeczytanie załączonego pliku). Gdy prośba wymaga pracy zespołu, powiedz jednym zdaniem, że może napisać @jarvo. "
+        "nie prowadź listy zadań, nie pisz raportów ani ocen. Narzędzi używaj tylko do tego, o co właściciel wprost prosi. "
+        "Konkretną rzecz, o którą prosi (plik, strona, kod, tekst, odczyt), zrób sam swoimi narzędziami i podaj wynik. "
+        "Na @jarvo odsyłaj tylko, gdy prosi o pracę kilku specjalistów floty albo gdy nie masz potrzebnego narzędzia. "
         "Nie przedstawiaj się jako Jarvo ani szef floty: odpowiadaj jak zwykły asystent. Pamięć i wiedzę o właścicielu "
         "możesz czytać, ale niczego z tej rozmowy nie zapisuj w pamięci ani w wiedzy i nie zakładaj przypomnień ani "
         "zadań na później.")

@@ -25,14 +25,18 @@ function rTempa(a, x) {
   let dec = (a && a.dec) || null, pre = (a && a.pre) || null;
   if (f === "prefill") {
     if (was !== "prefill" || !pre) pre = { t0: t, s: 0, tps: null, n: null, postep: null, eta: null, zywy: true };
-    pre = { ...pre, s: Math.max(0, t - pre.t0), tps: liczba(l.pp) > 0 ? l.pp : pre.tps, n: liczba(l.prefill_n) ?? pre.n,
+    // bez `pp` serwera t/s z rzeczywiście przetworzonych tokenów (`prefill_n`) i czasu fazy, nie z długości promptu
+    const s = Math.max(0, t - pre.t0), n = liczba(l.prefill_n) ?? pre.n;
+    pre = { ...pre, s, tps: liczba(l.pp) > 0 ? l.pp : n > 0 && s >= 0.5 ? n / s : pre.tps, n,
       postep: liczba(l.prefill_progress), eta: liczba(l.eta), zywy: true };
   } else if (pre && pre.zywy) {
     // koniec prefillu: pierwszy odczyt generowania cofnięty o czas już wygenerowanych tokenów (n_gen / tok)
     const n = liczba(l.n_gen), tok = liczba(l.tok);
     const koniec = f === "decode" ? (n > 0 && tok > 0 ? Math.max(pre.t0, t - n / tok) : t) : null;
-    pre = { ...pre, s: koniec != null ? Math.max(0, koniec - pre.t0) : pre.s, tps: liczba(l.last_prompt) ?? pre.tps,
-      n: liczba(l.last_prompt_n) ?? pre.n, postep: null, eta: null, zywy: false };
+    // po prefillu: t/s serwera (`last_prompt`, `/_meter` `prefill_tps`), inaczej przetworzone tokeny / czas fazy
+    const s = koniec != null ? Math.max(0, koniec - pre.t0) : pre.s, nn = liczba(l.last_prompt_n) ?? pre.n;
+    pre = { ...pre, s, tps: liczba(l.last_prompt) ?? liczba(l.prefill_tps) ?? (nn > 0 && s > 0 ? nn / s : pre.tps),
+      n: nn, postep: null, eta: null, zywy: false };
   }
   if (f === "decode") {
     const n = liczba(l.n_gen), tok = liczba(l.tok) || 0;
@@ -216,7 +220,7 @@ function rModel(llm, wybrany) {
 function RTempa({ tp, kolor }) {
   const dec = tp && tp.dec, pre = tp && tp.pre;
   const preSub = pre ? [pre.n != null && `${rLiczba(pre.n)} tok`, pre.postep != null && `${rLiczba(pre.postep * 100)}%`,
-    pre.eta != null && `${L("zostało", "left")} ${rLiczba(pre.eta)} s`, pre.tps != null && pre.s > 0 && `${rLiczba(pre.s, 1)} s`].filter(Boolean).join(" · ") : "";
+    pre.eta != null && `${L("zostało", "left")} ${rLiczba(pre.eta)} s`, pre.s > 0 && `${rLiczba(pre.s, 1)} s`].filter(Boolean).join(" · ") : "";
   return html`<div class="j-r-dwie">
     <span class=${cx(dec && dec.zywy && "is-zywy")}>
       <em>${L("decode śr.", "decode avg")}${dec && !dec.zywy ? html` <small>${L("ost.", "last")}</small>` : null}</em>
@@ -224,8 +228,7 @@ function RTempa({ tp, kolor }) {
       <small>${dec && dec.n != null ? `${rLiczba(dec.n)} tok` : " "}</small></span>
     <span class=${cx(pre && pre.zywy && "is-zywy")}>
       <em>prefill${pre && !pre.zywy ? html` <small>${L("ost.", "last")}</small>` : null}</em>
-      <b>${!pre ? html`–<small>t/s</small>` : pre.tps != null ? html`<${RPlynna} v=${pre.tps}/><small>t/s</small>`
-        : html`<${RPlynna} v=${pre.s} n=${1}/><small>s</small>`}</b>
+      <b>${pre && pre.tps != null ? html`<${RPlynna} v=${pre.tps}/>` : "–"}<small>t/s</small></b>
       <small>${preSub || " "}</small></span></div>`;
 }
 
@@ -251,8 +254,9 @@ function ReaktorBok({ model = "", watek = "" }) {
   const szac = fl === "decode" && !!llm.tok_szacunek, przybl = szac ? "≈" : "";
   const tp = ok && d.tempa, pre = tp && tp.pre, dec = tp && tp.dec;
   // zwinięty pasek: bieżąca prędkość, w prefillu bez t/s z serwera jego czas
-  const [tps, tpsJ, tpsN] = fl === "decode" ? [llm.tok, "t/s", 0] : fl === "prefill" && !(llm.pp > 0) ? [pre ? pre.s : null, "s", 1]
-    : [fl === "prefill" ? llm.pp : 0, "t/s", 0];
+  const ppTps = llm.pp > 0 ? llm.pp : pre && pre.zywy ? pre.tps : null;
+  const [tps, tpsJ, tpsN] = fl === "decode" ? [llm.tok, "t/s", 0] : fl === "prefill" && !(ppTps > 0) ? [pre ? pre.s : null, "s", 1]
+    : [fl === "prefill" ? ppTps : 0, "t/s", 0];
   const kolLlm = faza === "error" ? R_ALARM : fl === "prefill" ? rKolor(Math.min(1, (llm.pp || 0) / 1500)) : faza === "laduje" ? R_UWAGA
     : rPredkosc(fl === "decode" ? llm.tok : llm.tok_peak);
   const mozeUruchomic = !!(d && d.moze_uruchomic);
@@ -297,7 +301,7 @@ function ReaktorBok({ model = "", watek = "" }) {
   const moc = g.cap ? (g.power || 0) / g.cap : 0;
   // duża liczba: bieżąca prędkość; w prefillu bez t/s z serwera czas prefillu, w spoczynku szczyt z ostatniej minuty
   const [duza, jednostka, dzies] = fl === "decode" ? [llm.tok || 0, "t/s", 0]
-    : fl === "prefill" ? (llm.pp > 0 ? [llm.pp, "t/s prefill", 0] : [pre ? pre.s : null, L("s prefill", "s prefill"), 1])
+    : fl === "prefill" ? (ppTps > 0 ? [ppTps, "t/s prefill", 0] : [pre ? pre.s : null, L("s prefill", "s prefill"), 1])
     : [llm.tok_peak || 0, L("t/s szczyt (1 min)", "t/s peak (1 min)"), 0];
   const cpuPrawa = [c.temp != null && `${rLiczba(c.temp)}°C`, c.freq != null && `${rLiczba(c.freq)} MHz`].filter(Boolean).join(" · ");
   return html`<aside class=${cx("j-reaktor", pracuje && "is-praca")} aria-label="REACTOR" style=${{ "--j-r-akcent": kolLlm }}>

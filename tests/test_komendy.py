@@ -766,7 +766,7 @@ def test_model_dodany_do_podpietego_serwera_widac_od_razu():
         async def opcje_modeli(self, _agent, odswiez=False):
             return {"providers": [
                 {"slug": "local-ai", "name": "Local AI", "authenticated": True,
-                 "api_url": "http://127.0.0.1:18080/v1", "models": ["qwen3.8-27b"]},
+                 "api_url": "http://127.0.0.1:18080/v1", "models": ["qwen3.8-27b", "muse-glimmer-1.5-30b"]},
             ], "model": "qwen3.8-27b", "provider": "local-ai"}
 
     class _Lokalne:
@@ -777,7 +777,8 @@ def test_model_dodany_do_podpietego_serwera_widac_od_razu():
             return {"wlaczony": True, "adres": "http://127.0.0.1:18080/v1"}
 
         def sprawdz_podlaczony(self):
-            return {"qwen3.8-27b": {"context_length": 131072}, "qwen4-sc117": {"context_length": 450560}}
+            return {"qwen3.8-27b": {"context_length": 131072}, "qwen4-sc117": {"context_length": 450560},
+                    "muse-glimmer-1.5-30b": {"context_length": 500000}}
 
     class _Sil:
         brama = _Brama()
@@ -787,7 +788,9 @@ def test_model_dodany_do_podpietego_serwera_widac_od_razu():
                       sprawdz_dostawce=lambda _p, s, _w=None: {"dziala": True, "sposob": "lokalny", "zewnetrzny": False})
     o = asyncio.run(wyk.opcje(K.Kontekst(sil=_Sil(), watek=None, agent="jarvo", nazwa="Jarvo", zaplecze="hermes")))
     lok = [(x["model"], x["okno"]) for x in o["modele"] if x["grupa"] == "local-ai"]
-    assert sorted(m for m, _ in lok) == ["qwen3.8-27b", "qwen4-sc117"] and ("qwen4-sc117", 450560) in lok
+    assert sorted(m for m, _ in lok) == ["muse-glimmer-1.5-30b", "qwen3.8-27b", "qwen4-sc117"]
+    # 19.12 Kernel: model niezaładowany też pokazuje okno z serwera
+    assert ("qwen4-sc117", 450560) in lok and ("muse-glimmer-1.5-30b", 500000) in lok
 
 
 def test_dostawcy_odkrywani_omp_z_models_yml(tmp_path):
