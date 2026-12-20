@@ -158,7 +158,7 @@ const Os = (() => {
     const id = typ === "przebieg.stan" ? d.przebieg && d.przebieg.id : d.id;
     if (!id) return przebiegi;
     const p = przebiegi[id];
-    if (typ !== "przebieg.stan" && typ !== "przebieg.koniec" && typ !== "przebieg.nadzor" && !swiezy(p, kursor)) return przebiegi;
+    if (typ !== "przebieg.stan" && typ !== "przebieg.koniec" && !swiezy(p, kursor)) return przebiegi;
     const b = p || { ...pusty(id), watek_id: d.watek_id, agent: d.agent };
     // postęp z ciszy znika przy każdym zdarzeniu; tempo z własnego strumienia tury (`strumien`) zostaje do następnego
     const zywy = { ostatnie_zdarzenie_at: d.ostatnie_at || Date.now() / 1000, postep: b.postep && b.postep.strumien ? b.postep : null };
@@ -178,7 +178,6 @@ const Os = (() => {
       // wygasła prośba zostaje w `zgoda_wygasla` także po końcu przebiegu („Czas minął” + „Poproś ponownie”)
       case "przebieg.zgoda": n = { ...b, zgoda: d.zgoda, ...(d.zgoda && d.zgoda.wygasla ? { zgoda_wygasla: d.zgoda } : {}) }; break;
       case "przebieg.koniec": n = { ...b, stan: d.stan, blad: d.blad || null, postep: null }; break;
-      case "przebieg.nadzor": n = { ...b, nadzor: d.nadzor, nadzor_zgoda: d.nadzor_zgoda }; break;
       default: return przebiegi;
     }
     return { ...przebiegi, [id]: n };

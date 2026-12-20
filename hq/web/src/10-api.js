@@ -178,7 +178,6 @@ Object.assign(api, {
     zgoda: (id, wybor, requestId) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/zgoda`, { wybor, request_id: requestId }),
     dopisz: (id, tekst, klucz) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/dopisz`, { tekst, klucz }, { ponawiaj: !!klucz }),
     ponow: (id) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/ponow`),
-    nadzor: (id) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/nadzor`),
   },
   // komendy po „/” (komendy.py): katalog rozmowy {zaplecze, agent, nazwa, komendy} i wykonanie {wynik, wpis}
   komendy: {

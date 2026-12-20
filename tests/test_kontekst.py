@@ -1,4 +1,4 @@
-"""Blok kontekstu rozmowy, prośba, zlecenie od Jarva i raport nadzoru (hq/plugin/kontekst.py) na wektorach
+"""Blok kontekstu rozmowy, prośba i zlecenie od Jarva (hq/plugin/kontekst.py) na wektorach
 tests/data/kontekst.json: dokładny format, kod bloku w znacznikach, jedna linia na wpis, podróbki znaczników
 zneutralizowane, limity, sekrety ukryte. Fałszywy klucz składamy tutaj (validate.py nie przepuszcza dosłownego)."""
 import json
@@ -35,14 +35,8 @@ def _seria_kontekstu(s):
              "tekst": (f"{tekst} {i + 1} " + "bla " * s["dlugosc"])[:s["dlugosc"]]} for i in range(s["razy"])]
 
 
-def _seria_raportu(s):
-    return [{"agent": s["agent"], "stan": "gotowe", "ts": s["od"] + i * s["krok"], "czas_s": 130, "kroki": 14,
-             "skad": "wprost od właściciela", "prosba": s["prosba"], "wynik": s["wynik"],
-             "pliki": ["/opt/data/jarvo/workspaces/jarvo-web/kruszynka/out/index.html"]} for i in range(s["razy"])]
-
-
 def wykonaj(funkcja: str, w: dict) -> dict:
-    """Uruchamia wektor; zwraca {tekst, blok?, pozycje?}."""
+    """Uruchamia wektor; zwraca {tekst, blok?}."""
     w = rozwin(w)
     nazwy = {**DANE["nazwy"], **w.pop("nazwy", {})}
     wsp = dict(nazwy=nazwy, teraz=DANE["teraz"], utajnij=ochrona.utajnij)
@@ -51,16 +45,9 @@ def wykonaj(funkcja: str, w: dict) -> dict:
         b = kt.blok(pozycje, agent=w["agent"], rola=w.get("rola", "rozmowa"), widzial_at=w["widzial_at"],
                     wpis_id=w.get("wpis_id"), tytul=w["tytul"], kod_bloku=DANE["kod"], koordynator=w.get("koordynator"),
                     **wsp)
-        prosba = kt.prosba_wlasciciela(w["prosba"], inni=w.get("inni", ()), odpowiedz_na=w.get("odpowiedz_na"),
-                                       nazwy=nazwy)
+        prosba = kt.prosba_wlasciciela(w["prosba"], inni=w.get("inni", ()), nazwy=nazwy)
         return {"blok": b, "tekst": kt.tekst_przebiegu(blok_kontekstu=b, prosba=prosba, kod_bloku=DANE["kod"],
                                                        zlecenie=w.get("zlecenie", False), utajnij=ochrona.utajnij)}
-    if funkcja == "raport":
-        pozycje = w["pozycje"] if "pozycje" in w else _seria_raportu(w["pozycje_seria"])
-        return kt.raport_nadzoru(pozycje, tytul=w["tytul"], kod_bloku=DANE["kod"], lancuch=w.get("lancuch"),
-                                 zgoda=w.get("zgoda", False), **wsp)
-    if funkcja == "dalej":
-        return {"tekst": kt.linia_dalej(**w, **wsp)}
     raise ValueError(funkcja)
 
 
@@ -89,16 +76,10 @@ def test_wektory(wektor, wariant):
         assert all(len(l) <= spr["wpis_maks"] for l in wynik["blok"].splitlines() if l.startswith("— "))
     if spr.get("jeden_znacznik_konca"):
         assert tekst.count("[koniec kontekstu") == 1 and f"[koniec kontekstu {DANE['kod']}]" in tekst
-    if "pozycji" in spr:
-        assert len(wynik["pozycje"]) == spr["pozycji"] and len(re.findall(r"^\d\. ", tekst, re.M)) == spr["pozycji"]
-    if "raport_maks" in spr:
-        assert len(tekst) <= spr["raport_maks"]
-    if spr.get("jeden_znacznik_raportu"):
-        assert tekst.count("[koniec raportu") == 1 and f"[koniec raportu {DANE['kod']}]" in tekst
 
 
 def test_wszystkie_wektory_ze_specyfikacji_sa():
-    assert {v["nr"] for v in DANE["wektory"]} >= set(range(1, 17))
+    assert {v["nr"] for v in DANE["wektory"]} >= {1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 15, 16}
     assert "sk-ant-" not in (REPO / "tests" / "data" / "kontekst.json").read_text(encoding="utf-8")
 
 
@@ -127,7 +108,6 @@ def test_przytnij_na_granicy_slowa():
     assert kt.przytnij("ala ma kota", 20) == "ala ma kota"
     assert kt.przytnij("ala ma kota i psa", 10) == "ala ma…"
     assert len(kt.przytnij("x" * 50, 10)) == 10
-    assert kt.koniec_tekstu("ala ma kota i psa", 9) == "…i psa"
 
 
 def test_payload_sha_po_projekcji_trwalej():

@@ -335,8 +335,9 @@ def test_blad_stop_nie_ukrywa_aktywnej_rozmowy(swiat, monkeypatch, kosz):
 def test_archiwum_nie_obiecuje_zatrzymania_zadania_floty(swiat, stan):
     wid = swiat.k.post(f"{P}/rozmowy", json={"tytul": "Termin"}).json()["watek"]["id"]
     db = swiat.sil.db
-    db.przypnij_karte("t_0000abcd", wid, "jarvo")
-    db.zmien_karte("t_0000abcd", stan=stan)
+    with db._tx() as c:
+        c.execute("INSERT INTO karty (task_id, watek_id, agent_zrodlo, utworzona_at, ostatni_stan) VALUES (?, ?, ?, ?, ?)",
+                  ("t_0000abcd", wid, "jarvo", db.zegar(), stan))
     adres = f"{P}/rozmowy/{wid}"
     r = swiat.k.patch(adres, json={"archiwum": True})
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "praca_trwa"

@@ -41,8 +41,6 @@ KLUCZ_TTL = 60.0
 CIALO_MAX = 9_500_000              # brama odrzuca > 10 000 000 bajtów (MAX_REQUEST_BYTES); zapas na nagłówki
 CZAS = httpx.Timeout(15.0, connect=3.0)
 CZAS_ZDARZEN = httpx.Timeout(15.0, connect=3.0, read=30.0)     # keepalive co 10 s: 30 s ciszy = brama zawieszona
-AUTOR_NADZOR = {"id": "bot:jarvo-app", "name": "Aplikacja Jarvo · nadzór", "is_bot": True}
-AUTOR_JARVO = {"id": "bot:jarvo", "name": "Jarvo", "is_bot": True}
 
 
 class BladBramy(Exception):

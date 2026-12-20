@@ -665,8 +665,7 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   - `przebiegi`: jedna tura agenta zlecona przez aplikację (jedno `POST /v1/runs`): stan (`kolejka` → `wysylanie` →
     … → `gotowe`/`blad`/`zatrzymane`/…), łańcuch (`lancuch_id`, `hop`, `przekaz_z`), nadzór Jarva, `idem`
     (`jarvo-<id>`), skrót ciała i `payload` (zerowany po 90 dniach);
-  - `przekazy` (przekazania i pytania między agentami, idempotentne po kluczu), `karty` (karty kanbana wątku)
-    i `blokady_kart`, `meta` (ustawienia silnika), `migracje` (dziennik).
+  - `karty` (karty kanbana wątku), `meta` (ustawienia silnika), `migracje` (dziennik).
 
   Migracje są numerowane (`PRAGMA user_version`, dziś 3: cały schemat, rozmówcy, zwykła rozmowa; każda w jednej transakcji). Przed przejściem
   na nową wersję powstaje kopia `rozmowy.db.bak-v<stara>` (`sqlite3 .backup`, zostają dwie ostatnie); nieudana
@@ -674,7 +673,7 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   tytule bez polskich znaków i wielkości liter, kursor `<ts>:<id>` (przypięte: `p:<ts>:<id>`); wątki testowe (`test`)
   nie trafiają na listy. Nowa aktywność wyjmuje wątek z archiwum. Kosz: po 30 dniach wątek znika na stałe
   (`sprzataj`, raz dziennie); sesje Hermesa nigdy nie są usuwane, a rodowód sesji i karty zostają jako nagrobki
-  (`watek_id = NULL`), przypięte sesje silnik wtedy odpina. Blokada karty znika 30 dni po jej końcu.
+  (`watek_id = NULL`), przypięte sesje silnik wtedy odpina.
   **Szkice** wiadomości nie mają tabeli na serwerze: trzyma je przeglądarka (`localStorage`, na wątek).
 - **Import starych rozmów Bazy.** `migruj_hq_sessions` czyta `/opt/data/jarvo/state/hq-sessions.json`
   (`{agent: id sesji}`) przy każdym starcie silnika i robi z każdej sesji wątek `import` (tytuł „Rozmowa z <agent>
