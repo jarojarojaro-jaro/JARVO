@@ -81,8 +81,8 @@ ENV HYPERFRAMES_BROWSER_PATH=/usr/local/bin/chromium \
 RUN set -e; g="$(npm prefix -g)/bin"; mkdir -p "$g" && \
     for b in hyperframes hyperframes-localize-fonts; do ln -sf "/opt/jarvo/node/node_modules/.bin/$b" "$g/$b"; done && \
     v="$(node -p "require('/opt/jarvo/node/node_modules/hyperframes/package.json').version")" && \
-    test "$(hyperframes --version)" = "$v" && \
-    cd /tmp && test "$(npx --yes=false hyperframes --version)" = "$v" && echo "hyperframes $v: jedna kopia (PATH i npx)"
+    test "$("$g/hyperframes" --version)" = "$v" && \
+    cd /tmp && test "$(npx --yes=false hyperframes --version)" = "$v" && echo "hyperframes $v: jedna kopia (globalny bin i npx)"
 ENV NODE_PATH=/opt/jarvo/node/node_modules
 ENV PATH="/opt/jarvo/bin:/opt/jarvo/node/node_modules/.bin:${PATH}:/opt/jarvo/venv/bin"
 
