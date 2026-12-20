@@ -527,6 +527,7 @@ def pozycje_omp(r: Mapping, os_: Mapping, utajnij: Callable[[str], str] | None =
     nie ma w sklepie przebiegów dopisków (skończone, `wlaczony`), więc bez tego dalsza praca trwającej tury stała na osi
     i drugi raz w odcinkach jej żywego dymka."""
     out, agent, tura, tura_ts = [], r["klucz"], [], 0.0
+    slowo = _obok("hq_core").tool_label           # krok słowem („czeka na pracę w tle”), nie nazwą narzędzia sesji
     tla = sorted(tury, key=lambda t: t[0])
     starty = [t[0] for t in tla]
     for i, e in enumerate(os_.get("wpisy") or []):
@@ -560,8 +561,8 @@ def pozycje_omp(r: Mapping, os_: Mapping, utajnij: Callable[[str], str] | None =
                                 **({"oddane": True} if e.get("oddane") else {}), **wsp))
         elif typ == "kroki":
             out.append(_pozycja(rodzaj="kroki", kroki=[
-                {"ts": wsp["ts"], "narzedzie": str(k.get("nazwa") or "?"), "verb": str(k.get("nazwa") or "?"),
-                 "verb_en": str(k.get("nazwa") or "?"), "detail": _intencja(str(k.get("intencja") or ""), utajnij),
+                {"ts": wsp["ts"], "narzedzie": str(k.get("nazwa") or "?"), "verb": (e_ := slowo(str(k.get("nazwa") or "?")))["verb"],
+                 "verb_en": e_["verb_en"], "detail": _intencja(str(k.get("intencja") or ""), utajnij),
                  "czas_ms": None,
                  "blad": False, "podglad": "", "ref": ref_kroku("o", k.get("wpis"), k.get("id")),
                  **({"args": dict(k["args"])} if isinstance(k.get("args"), dict) else {})}

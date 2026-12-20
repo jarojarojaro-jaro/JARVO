@@ -189,6 +189,11 @@ TOOL_LABELS = {
     "kanban_request_review": ("review", "oddaje do oceny"), "kanban_request_changes": ("review", "odsyła do poprawki"),
     "kanban_list": ("card", "przegląda tablicę"), "kanban_show": ("card", "czyta kartę"),
     "cronjob": ("clock", "ustawia rutynę"),
+    # narzędzia sesji omp (Operator, Kernel): sesja podaje samą nazwę (20.12 właściciel: „jest wait, rozwijam i nic nie ma”)
+    "bash": ("terminal", "terminal"), "read": ("file", "czyta"), "edit": ("write", "poprawia plik"),
+    "ast_edit": ("write", "poprawia plik"), "write": ("write", "pisze plik"), "grep": ("search", "szuka w plikach"),
+    "glob": ("search", "szuka plików"), "eval": ("terminal", "uruchamia kod"), "task": ("team", "zleca podagentowi"),
+    "wait": ("clock", "czeka na pracę w tle"),
 }
 
 
@@ -205,6 +210,9 @@ TOOL_VERBS_EN = {
     "kanban_complete": "closing card", "kanban_block": "blocking card", "kanban_request_review": "sending for review",
     "kanban_request_changes": "requesting changes", "kanban_list": "checking the board", "kanban_show": "reading card",
     "cronjob": "setting a routine",
+    "bash": "terminal", "read": "reading", "edit": "editing a file", "ast_edit": "editing a file", "write": "writing a file",
+    "grep": "searching files", "glob": "finding files", "eval": "running code", "task": "delegating to a subagent",
+    "wait": "waiting for background work",
 }
 
 

@@ -240,7 +240,7 @@ jarvo: intake → MISSION.md → karty kanban (CEL, DoD, GRANICE, WYJŚCIA)
      → kanban_request_review → jarvo sędziuje (rubryka agenta)
      → poprawki albo akceptacja → raport efektów
 patrol co 30 min (skrypt bez modelu; budzi Jarva tylko przy anomaliach)
-nowe wersje 07:15, brief 07:50, przegląd tygodnia niedziela 18:50 (cron/jobs.yaml, `jarvo rutyny status`)
+nowe wersje poniedziałek 07:15, brief 07:50, przegląd tygodnia niedziela 18:50 (cron/jobs.yaml, `jarvo rutyny status`)
 ```
 
 **Kontrakt zlecenia** (`shared/protocol/kontrakt-zlecenia.md`) jest wstrzykiwany do każdego SOUL (Jarvo dostaje

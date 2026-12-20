@@ -43,7 +43,7 @@ SOURCEFORGE = re.compile(r"^https://downloads\.sourceforge\.net/project/")
 CFT_STABLE = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json"
 NODE_INDEX = "https://nodejs.org/dist/index.json"
 NPM = "https://registry.npmjs.org/{}/latest"
-PO_CO = ("decyzja właściciela 16.11: nowe wersje bierzemy od razu, bez testów porównawczych (sprawdził je producent); "
+PO_CO = ("decyzja właściciela: nowe wersje bierzemy raz w tygodniu, bez testów porównawczych (sprawdził je producent); "
          "zostają automatyczne testy repo i sumy pobrań")
 # paczki npm, których wersja idzie za Chromium obrazu Hermesa (rewizja chrome-headless-shell z browsers.json musi być
 # w obrazie, infra/Dockerfile): rosną razem z Hermesem, więc samo nowe wydanie nie jest zleceniem (2.12: 1.65.2 chce

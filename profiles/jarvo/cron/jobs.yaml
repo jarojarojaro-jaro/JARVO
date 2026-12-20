@@ -61,8 +61,8 @@ jobs:
 
   - id: jarvo-new-versions
     name: "JARVO"
-    schedule: "15 7 * * *"
-    # nowsze wydania przypiętych programów → jedno zlecenie w pliku zleceń inżyniera floty (0 tokenów); instalacja bez
+    schedule: "15 7 * * 1"
+    # raz w tygodniu, w poniedziałek: nowsze wydania przypiętych programów → jedno zlecenie w pliku zleceń inżyniera floty (0 tokenów); instalacja bez
     # tego pliku: skrypt nic nie robi, nowe wersje przynosi `jarvo update`; wyjście puste = cisza
     script: nowe_wersje.py
     no_agent: true

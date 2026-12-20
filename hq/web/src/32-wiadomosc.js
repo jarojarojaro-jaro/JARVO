@@ -291,6 +291,7 @@ const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szcz
         <p class="j-krok-sz-h">${Os.szczegolKroku(k)}${szczegoly && k.czas_ms > 0 ? ` · ${Czas.trwanie(k.czas_ms / 1000)}` : ""}</p>
         ${k.kod && html`<${KodKroku} k=${k} zywy=${trwa}/>`}
         ${k.podglad && html`<${PodgladKroku} tekst=${(k.narzedzie === "delegate_task" && Os.wynikDelegacji(k.podglad)) || k.podglad}/>`}
+        ${trwa && k.narzedzie === "wait" && html`<p class="j-krok-sz-n">${T("krok.czeka_tlo")}</p>`}
       </div>`)}</li>`;
 });
 
