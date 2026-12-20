@@ -1005,7 +1005,9 @@ class WejscieNatywne:
         if not pauza or pauza.get("kto") != "flota" or self.kanban is None:
             return False
         try:
-            od = datetime.fromisoformat(str(pauza.get("od") or "")).timestamp()
+            # zapis `od` zaokrągla czas do mikrosekundy, także w dół: wiadomość z tego samego tyknięcia zegara
+            # (Windows: co ok. 15 ms) wyglądałaby na późniejszą niż pauza
+            od = datetime.fromisoformat(str(pauza.get("od") or "")).timestamp() + 1e-6
         except ValueError:
             return False
         if not zgoda_karty.wiadomosc_wlasciciela_po(self.kanban, rozmowa, od):
