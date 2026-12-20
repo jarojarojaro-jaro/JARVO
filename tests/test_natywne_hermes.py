@@ -360,8 +360,20 @@ def test_zainstaluj_checkout_srodowisko_z_pm_a_drugi_przebieg_nic_nie_robi(atrap
                              log=logi.append) == checkout
     assert atrapa.wpisy() == [] and "już zainstalowany" in logi[-1]
 
+    # rutyny Hermesa biorą Pythona z <checkout>/venv: dowiązanie do środowiska ze znacznika, także w instalacji,
+    # która go nie miała (gotowa instalacja dostaje je przy następnym przebiegu)
+    if os.name != "nt":
+        venv = Path(json.loads((checkout / hermes.ZNACZNIK).read_text(encoding="utf-8"))["srodowisko"])
+        assert (checkout / "venv").is_symlink() and (checkout / "venv").resolve() == venv.resolve()
+        (checkout / "venv").unlink()
+        hermes.zainstaluj(u, PIN, git=tmp_path / "nie-ma-gita", python=sys.executable, log=logi.append)
+        assert (checkout / "venv").resolve() == venv.resolve()
+
     # inne dodatki w pinie: tylko pieczęć i kroki pm, bez nowego klonu
     atrapa.instaluj(u, dict(PIN, dodatki=["all", "messaging", "otlp"]))
+    if os.name != "nt":                                       # nowe środowisko: dowiązanie idzie za znacznikiem
+        nowe = Path(json.loads((checkout / hermes.ZNACZNIK).read_text(encoding="utf-8"))["srodowisko"])
+        assert (checkout / "venv").resolve() == nowe.resolve()
     assert [w["argv"][:3] for w in atrapa.wpisy("pm")] == [["install", "--without", "chromium"],
                                                           ["install", "--extra", "messaging"]]
     assert atrapa.wpisy("pm")[-1]["argv"][-2:] == ["--extra", "otlp"]

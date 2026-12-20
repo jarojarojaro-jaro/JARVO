@@ -657,6 +657,28 @@ def _usun_zbedne_srodowiska(checkout: Path, venv: Path, log) -> None:
         log(f"Hermes: usunięte zbędne środowisko pm {katalog.name} ({mb:.0f} MB)")
 
 
+def _dowiaz_srodowisko(checkout: Path, log) -> None:
+    """`<checkout>/venv` wskazuje środowisko ze znacznika. Proces Hermesa z nazwanym katalogiem stanu
+    (HERMES_INSTALL_STATE_DIR) nie czyta zapisu pm o wybranym środowisku i bierze `<checkout>/venv`
+    (pm.environments.selected_venv): stamtąd rutyny crona uruchamiają swój skrypt (`dependency environment
+    interpreter is missing` bez dowiązania). Windows wybiera Pythona rutyn inaczej, więc brak prawa do dowiązań
+    nie zatrzymuje instalacji."""
+    venv = srodowisko.wczytaj_json(checkout / ZNACZNIK).get("srodowisko")
+    if not isinstance(venv, str) or not venv:
+        return
+    link = checkout / "venv"
+    try:
+        if link.is_symlink():
+            if Path(os.readlink(link)) == Path(venv):
+                return
+            link.unlink()
+        elif link.exists():
+            return                                            # własne środowisko w checkoucie: zostaje
+        link.symlink_to(venv, target_is_directory=True)
+    except OSError as e:
+        log(f"Hermes: bez dowiązania {link} ({e}); rutyny ze skryptem mogą nie znaleźć Pythona środowiska")
+
+
 def _gotowy(checkout: Path, commit: str, dodatki: list[str]) -> bool:
     """Znacznik z tym commitem i dodatkami oraz Python środowiska na miejscu. Python, który uruchamiał pm, nie ma
     znaczenia: środowisko stoi na Pythonie ze sklepu pm."""
@@ -698,6 +720,7 @@ def zainstaluj(u: Uklad, pin: dict, *, git, python, log: Callable[[str], None] =
     python = _program(python, "python")
     docelowy = katalog_checkoutu(u, commit)
     if _gotowy(docelowy, commit, dodatki):
+        _dowiaz_srodowisko(docelowy, log)                     # instalacja sprzed dowiązania dostaje je tutaj
         log(f"Hermes {tag} ({commit[:12]}): już zainstalowany w {docelowy}")
         return docelowy
     git = _program(git, "git")
@@ -710,6 +733,7 @@ def zainstaluj(u: Uklad, pin: dict, *, git, python, log: Callable[[str], None] =
             "commit": commit, "tag": pin.get("tag"), "wersja": pin.get("wersja"), "repo": _bez_sekretow(repo),
             "dodatki": dodatki, "python": python, "srodowisko": str(venv), "zainstalowano": _teraz(),
         }, ensure_ascii=False, indent=2) + "\n")
+        _dowiaz_srodowisko(docelowy, log)
     log(f"Hermes {tag} ({commit[:12]}): gotowy w {docelowy}")
     return docelowy
 
