@@ -87,6 +87,19 @@ def test_dwa_konta_z_limitami_tego_samego_dostawcy(monkeypatch):
         ("Command Code (Hermes)", 95), ("Command Code (omp)", 3)]
 
 
+def test_ta_sama_subskrypcja_z_hermesa_i_omp_to_jeden_wiersz(monkeypatch):
+    """20.12 właściciel: „czemu limity pokazują się podwójnie, skoro to jedna subskrypcja”."""
+    okna = [{"id": "5h", "procent": 1.3, "reset": 1_797_767_429.9}, {"id": "7d", "procent": 14.0, "reset": 1_798_324_049.0}]
+    hermes = {"id": "openai-codex", "nazwa": "ChatGPT", "plan": "Prolite", "okna": okna}
+    omp = {"id": "openai-codex", "nazwa": "ChatGPT", "plan": None, "konto": "ja…@example.org",
+           "okna": [{**okna[0]}, {**okna[1], "reset": 1_798_324_050.0}]}
+    l = limity.Limity(flota=lambda: [hermes], opcjonalne=())
+    monkeypatch.setattr(l, "_omp", lambda: [omp])
+    wynik = l.pobierz()
+    assert [(k["nazwa"], k["plan"], k.get("konto")) for k in wynik["konta"]] == [("ChatGPT", "Prolite", "ja…@example.org")]
+    assert wynik["paski"] == {"hermes": [hermes], "omp": [omp]}
+
+
 def test_brak_okien_floty_nie_ukrywa_osobnego_konta_omp(monkeypatch):
     flota = {"id": "commandcode", "nazwa": "Command Code", "plan": None, "okna": []}
     omp = {**flota, "konto": "ja…@example.org", "okna": [{"id": "5h", "procent": 1.9, "reset": None}]}

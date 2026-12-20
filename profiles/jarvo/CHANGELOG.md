@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Ustawienia › Użycie pokazują jedną subskrypcję jednym wierszem, także gdy korzystają z niej i Hermes, i omp.
 - `/compact` w rozmowie Kernela i Operatora kończy się wynikiem także wtedy, gdy odpowiedź omp jest większa niż 1 MiB.
 - Nowe wersje: Lightpanda 1.0.10, HyperFrames 0.10.49, Lighthouse 13.9.1.
 - Rutyna „Nowe wersje” sprawdza wydania raz w tygodniu, w poniedziałek o 7:15.

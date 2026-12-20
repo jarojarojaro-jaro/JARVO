@@ -641,6 +641,21 @@ class WTle:
 OPCJONALNE = (z_groka, z_agy)
 
 
+def _te_same_okna(a: list[dict], b: list[dict]) -> bool:
+    """Czy dwa odczyty limitów to to samo konto: te same okna, zużycie do 1 punktu i odnowa do 2 minut (źródła
+    pytają dostawcę w różnych chwilach)."""
+    if not a or {o["id"] for o in a} != {o["id"] for o in b}:
+        return False
+    drugie = {o["id"]: o for o in b}
+    for o in a:
+        p, r = drugie[o["id"]], o.get("reset")
+        if abs(float(o.get("procent") or 0) - float(p.get("procent") or 0)) > 1.0:
+            return False
+        if (r is None) != (p.get("reset") is None) or (r is not None and abs(r - p["reset"]) > 120):
+            return False
+    return True
+
+
 class Limity:
     """Ostatnia odpowiedź źródeł w pamięci; jedno odpytanie naraz (równoległe karty czekają na ten sam wynik)."""
 
@@ -685,9 +700,12 @@ class Limity:
                 if d.get("okna"):
                     dostawcy.append(d)
             elif d.get("okna"):
-                for i, konto in enumerate(flota):
-                    if konto["id"] == d["id"]:
-                        konta[i] = {**konto, "nazwa": f'{konto["nazwa"]} (Hermes)'}
+                i = next(i for i, konto in enumerate(flota) if konto["id"] == d["id"])
+                if _te_same_okna(flota[i].get("okna") or [], d["okna"]):
+                    # jedna subskrypcja widziana z dwóch stron: jeden wiersz, z planem i kontem z tego, kto je zna
+                    konta[i] = {**d, **{k: v for k, v in flota[i].items() if v is not None}}
+                    continue
+                konta[i] = {**flota[i], "nazwa": f'{flota[i]["nazwa"]} (Hermes)'}
                 konta.append({**d, "nazwa": f'{d["nazwa"]} (omp)'})
         # Ten sam dostawca może mieć dwa różne konta, także gdy oba zwracają limity.
         zrodla = {"hermes": flota, "omp": omp}
