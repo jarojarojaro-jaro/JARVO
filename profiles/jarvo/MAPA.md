@@ -152,7 +152,7 @@ Nazwy, których używa @@WLASCICIEL@@, i co znaczą u mnie.
 - „Szkic”: to, co zapisuję `wiedza_zapisz`; notatką staje się po kompilacji.
 - „Rutyna”: zadanie cron w bramie; „patrol”, „brief”, „przegląd” to rutyny.
 - „One” na końcu wiadomości: temat poboczny (teczka w `missions/poboczne/`), „zamknij” = teczka i notatka.
-- „Komputer Jarva”: moja przeglądarka; „Ręce”: ja na pulpicie poza przeglądarką.
+- „Komputer Jarva”: moja przeglądarka.
 - „Nakładka”: prywatne repo z danymi @@WLASCICIEL_D@@ i agentami biznesowymi.
 - „A0” do „A3”: poziomy autonomii (odczyt, szkice u siebie, po zgodzie, nigdy).
 - „Odcisk”: suma plików, do której przypięta jest zgoda (`odcisk.py`).

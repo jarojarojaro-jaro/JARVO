@@ -32,10 +32,10 @@ ustalenia sprawdziłem jeszcze raz na żywo: lista jest w sekcji (l).
 - macOS arm64 (Apple Silicon), od macOS 15 (I07): `curl -fsSL https://jarvo.pl/install.sh | bash`. Bez Homebrew i bez Colimy. macOS x64 (Intel) nie jest wspierany (decyzja I06): instalator mówi to wprost i kończy pracę.
 - Linux x64 i arm64: to samo polecenie, bez Docker Engine. sudo najwyżej raz, na biblioteki Chromium, jeśli ich brak.
 
-Ma działać wszystko, co działa dziś: czat w terminalu z trybami zgód, pierwsze uruchomienie (mózg, pierwsze spotkanie, pierwsza sesja), cała flota i zlecanie pracy specjalistom, panel w przeglądarce, skarbiec, rutyny, opcja Telegrama, ciężkie narzędzia, Komputer Jarva, polecenia `jarvo` i migracja ze starej instalacji.
+Instalacja obejmuje czat w terminalu z trybami zgód, pierwsze uruchomienie (mózg, pierwsze spotkanie, pierwsza sesja), całą flotę i zlecanie pracy specjalistom, panel w przeglądarce, skarbiec, rutyny, ciężkie narzędzia, Komputer Jarva i polecenia `jarvo`.
 
 **Zasady.**
-1. Bez Dockera i WSL na ścieżce użytkownika. Docker zostaje tylko: na VPS do czasu przejścia, w teście migracji w CI i jako opcja „mocna izolacja” Komputera na Linuksie.
+1. Bez Dockera i WSL na ścieżce użytkownika. Docker działa na VPS i jako opcja „mocna izolacja” Komputera na Linuksie.
 2. Każda funkcja działa albo ma zamiennik i jawny wpis „brak” z powodem (np. Lightpanda na Windows).
 3. Każdy plik z sieci ma przypiętą wersję i sumę sha256, sprawdzaną przed rozpakowaniem. Bez „latest”. Bez winget, brew, apt i bez `irm | iex` cudzych instalatorów. Bez leniwych instalacji Hermesa.
 4. Jedno źródło wersji: `vendor/natywne.yaml` (plik, sha256 i rozmiar dla każdej platformy; przegląd każdego źródła zapisany w `vendor/zrodla.yaml`), z którego `scripts/natywne.py generuj` robi `vendor/natywne.lock.json`. Lock czyta instalator w Pythonie samą biblioteką standardową; bootstrapy w PowerShellu 5.1 i bashu mają wpisane tylko uv i Pythona 3.13, a test pilnuje, że to te same pliki i sumy co w locku. Obraz dla VPS ma na razie własne piny w infra/Dockerfile; wspólny jest pin Hermesa (`scripts/natywne.py` porównuje tag), jeden manifest dla obu to Z28.
@@ -61,7 +61,6 @@ Ma działać wszystko, co działa dziś: czat w terminalu z trybami zgód, pierw
 | **H08** Delegacja (delegate_task) | wątki w procesie agenta | bez zmian | bez zmian | bez zmian | bez człowieka prośby o zgodę kończą się odmową (sekcja d) |
 | **H09** Dashboard 24/7 | usługa s6 na 0.0.0.0:9119, web_dist łatany w obrazie | nadzorca uruchamia `dashboard --host 127.0.0.1 --port 9119 --no-open --skip-build` (inny port: JARVO_PANEL_PORT, zapamiętany w `<stan>\ustawienia.json`) z `HERMES_WEB_DIST`; sam Hermes nie ma autostartu dashboardu | to samo | to samo | w procesie dashboardu działa silnik rozmów HQ, podgląd :9120 i rendery, więc bez niego nie ma aplikacji |
 | **H10** Logowanie do panelu | basic auth (bind 0.0.0.0) + klucz jednorazowy przez łatkę dostawcy basic | loopback: bez hasła, token sesji w index.html; tryb sieci (Tailscale, `jarvo panel siec on`): drugi nasłuch tego samego procesu na adresie Tailscale za bramką wtyczki jarvo-hq (`hq/plugin/siec.py`), logowanie kluczem jednorazowym w samej bramce (`POST /auth/password-login`), docs/HQ.md §2g | to samo | to samo; VPS: bind na IP Tailscale z bramką | ryzyko: token przeczyta każdy lokalny proces, a CORS wpuszcza `localhost:*` (h); tryb sieci zrobiony |
-| **H11** Telegram (opcja, `JARVO_TELEGRAM=1`, [RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq)) | adapter w bramie; token z secrets/host.env, trasy z compose/jarvo.env | ten sam adapter; token i allowlista przez kreator QR Hermesa albo formularz HQ do `<dane>\.env`; trasy z pliku Jarva | to samo | to samo | na jednym tokenie słucha jedna instancja: przed startem wyłączyć starą flotę, inaczej błąd 409 |
 | **H12** Jedna brama i jeden dashboard na użytkownika | osobny system plików kontenera | `HERMES_GATEWAY_LOCK_DIR=<stan>\gateway-locks` w środowisku procesów Jarva | to samo | to samo | bez tego Jarvo dołączy do prywatnego Hermesa albo wpadnie w pętlę kodu 75 |
 | **H13** Polecenie hermes, PATH, HERMES_HOME | PATH=/opt/hermes/bin, HERMES_HOME=/opt/data | jarvo woła `<venv>\Scripts\python.exe -P -m hermes_cli.main` (-P: bieżący katalog poza sys.path, więc podrzucony json.py nie podmieni modułu procesu) i ustawia HERMES_HOME oraz HERMES_GIT_BASH_PATH tylko w swoim procesie | to samo (`venv/bin/python`) | to samo | żadnych zmiennych użytkownika; `hermes uninstall` kasuje je bez sprawdzania wartości |
 | **H14** Profile (`hermes -p`) | /opt/data/profiles/`<agent>` | `<dane>\profiles\<agent>`; bez `--alias`, bo alias zasłania polecenie jarvo | to samo | to samo | nazwy i układ jak dziś |
@@ -280,7 +279,6 @@ Ma działać wszystko, co działa dziś: czat w terminalu z trybami zgód, pierw
 | **J11** Okno widoczne albo w tle | Xvnc 1440×900, nigdy na ekranie właściciela | okno CfT na pulpicie (właściciel sam się w nim loguje) albo `--headless=new` z podglądem w HQ | to samo | na VPS zawsze w tle | `jarvo komputer okno on/off` |
 | **J12** Wdrożenie, autostart i aktualizacje Komputera | budowa obrazu, cotygodniowe KOMPUTER_POPRAWKI, healthcheck zdrowie.sh | usługa `komputer` pod nadzorcą (c2): działa, gdy `<stan>\komputer\ustawienia.json` ma `wlaczony: true` i przeglądarka jest zainstalowana, wraca po awarii, restarcie komputera i `jarvo update`; nowy pin CfT z sumą pobiera `jarvo komputer odswiez` (i `on`); postój: bez sesji Jarva przy ekranie, pauzy, podglądu w HQ i fokusu okna przez 60 s karty przechodzą na `about:blank` (sesja otwarta, ale milcząca 15 min, liczy się jak zakończona) | to samo | to samo; usługa jest w cgroup `jarvo.service` (limity jednostki ją obejmują), a okno widoczne bierze DISPLAY, WAYLAND_DISPLAY i XAUTHORITY z ustawienia `ekran` | bez działającego nadzorcy `jarvo komputer on` uruchamia usługę sam, w tle; postój zostawia profil i zalogowania, strona wraca przez Wstecz; przy pauzie (ekran czeka na właściciela) strona zostaje i dalej zużywa procesor |
 | **J13** Test na żywo (79 sprawdzeń) | docker exec, xdotool, http.server w kontenerze | ten sam klient MCP przez bramkę; strona testowa przez Fetch.fulfillRequest; sprzątanie przez CDP | to samo | to samo | sprawdzenia związane z X11 zmieniają oczekiwany wynik |
-| **J16** Migracja Komputera | wolumen jarvo-komputer-dom (profil, Pobrane, pauza, dziennik) | kopiujemy Pobrane, dziennik i stan pauzy; profilu nie (właściciel loguje się od nowa) | to samo | to samo | u właściciela jest tylko wolumen gniazd, kontenera nie było |
 | **J17** Walidator, build i deny Komputera | check_komputer; deny `*/opt/jarvo/komputer*` | reguły walidatora zostają; deny dla katalogu Komputera, nazwy potoku i `--remote-debugging-port` | to samo | to samo | |
 
 ### Polecenia jarvo
@@ -300,7 +298,6 @@ Ma działać wszystko, co działa dziś: czat w terminalu z trybami zgód, pierw
 | **N11** jarvo uninstall | compose down, usuwanie obrazów i wolumenów, autostart off; `--all` usuwa dane | stop → cofnięcie dziennika zmian hosta od końca → usunięcie `<program>`; dane tylko z `--all`; stara instalacja osobnym pytaniem | to samo | to samo | test migawki w CI (T08) |
 | **N12** jarvo android on/off/status | Redroid albo docker-android, modprobe, apt | adb do telefonu właściciela albo emulatora; scrcpy | to samo | to samo; Redroid tylko na VPS | |
 | **N13** jarvo komputer on/off/status/pauza/wznow/dziennik/wyczysc/odswiez | bash, docker buildx, docker exec, docker stats | Python; `on` = CfT z sumą + `wlaczony: true` + start przez nadzorcę (bez nadzorcy sam, w tle) + samotest proxy; `off` = `wlaczony: false` i stop; nowe: `okno on/off` | to samo | to samo | |
-| **N14** jarvo migruj (nowe) | brak (migrate_jarvo.py robi tylko TARS → Jarvo) | sekcja (f); instalator woła sam po wykryciu starej instalacji | to samo | to samo | |
 | **N15** jarvo klucz (nowe, prywatna kopia repo) | JARVO_TOKEN zapisany jako nagłówek w .git/config albo token.dat | Menedżer poświadczeń; sprawdzenie przez GET /repos; stan bez sekretu w update.json | pęk kluczy | libsecret albo plik 0600 | repo jest dziś publiczne; dotyczy prywatnych kopii |
 | **N16** jarvo version / updater / help | git i bash | wersja z locka; updater to rola nadzorcy | to samo | to samo | `version` (`wersja`, `--wersja`) i `help` (`pomoc`) zrobione; updater nie |
 | **N17** Nowe polecenia pomocnicze | brak | `jarvo serwis`, `jarvo wiedza kompiluj`, `jarvo narzedzia instaluj/dodaj`, `jarvo e2e <etap>` | to samo | to samo | |
@@ -313,8 +310,6 @@ Ma działać wszystko, co działa dziś: czat w terminalu z trybami zgód, pierw
 | **D01** HERMES_HOME | /opt/data = ~/jarvo-local/data/hermes (uid 10000, 0700) albo wolumen na macOS; HOME konta hermes w danych (.npm, .cache, tirith) | `<dane>` = HERMES_HOME Jarva, ten sam układ; HOME agentów w `<profil>\home` | `~/.jarvo/dane` | `~/.local/share/jarvo/dane` | przy migracji pomijamy .npm, .cache, bin/, lazy-packages |
 | **D02** Sekrety i konfiguracja hosta | secrets/*.env (grupa 10000, 640), compose/.env, compose/jarvo.env, auth.json; klucze w 3 kopiach | `<dane>\jarvo\konfig\` (jarvo.env i źródłowe sekrety) + .env w HERMES_HOME i profilach; ACL; bez SEARXNG_SECRET i BESZEL_AGENT_KEY; DASHBOARD_* tylko w trybie LAN | 0600 | 0600, bez chgrp | merge_env zostaje, ale z jednym źródłem prawdy |
 | **D03** Repo i build | /opt/jarvo/repo:ro (54 MB), /opt/jarvo/build:ro (1,3 GB) | `<program>\app\<wersja>` (bez .git) i `<root>\build` (odtwarzalny) | to samo | to samo | builda nie migrujemy |
-| **D04** Stara instalacja właściciela | Ubuntu w WSL z ~/jarvo-local; martwa kopia stosu w Docker Desktop; dystrybucja Jarvo z samym install.log | sekcja (f) | Colima i wolumeny | ~/jarvo-local | |
-| **D05** Migracja skarbca i rutyn | skarbiec z .git w danych; stan rutyn w jobs.json profilu jarvo | kopia z .git, indeks od nowa (`indeksuj --pelny`), zasiew, lint, punkt zapisu „migracja z Dockera” | to samo | to samo | wiedza.db nie kopiujemy |
 | **D06** Modele i narzędzia w danych | /opt/data/jarvo/models, /opt/data/jarvo/narzedzia | modele w `<dane>\jarvo\models` (przenośne, ze sumą); instalacje w locie w `<program>\narzedzia-floty` (ścieżka ASCII) | to samo | to samo | narzędzia z kontenera są linuksowe, nie migrujemy |
 | **D07** Klucz do prywatnej kopii repo | nagłówek Authorization w .git/config, token.dat (DPAPI), docker login do GHCR | N15; zasoby wydań przez API z tokenem, przekierowanie bez nagłówka Authorization | to samo | to samo | klucz fine-grained: jedno repo, Contents: read, z datą ważności |
 | **D08** Ślady poza katalogiem Jarva | linger, grupa docker, repo Dockera w apt, ~/.zprofile, ~/.docker/config.json, Jarvo.vbs, RunOnce, sudoers, .wslconfig | dziennik zmian hosta `<stan>\zmiany-hosta.jsonl` (jarvo/zmiany_hosta.py), cofany od końca; zmienne cache i HOME tylko w procesach Jarva | to samo | to samo | format i cofanie w (c4), stara instalacja w (f) |
@@ -382,7 +377,7 @@ Polityka nadzorcy:
 - Zatrzymanie:
   - najpierw znacznik planowanego zatrzymania pomocnikiem Hermesa (`python -m gateway.systemd_stop_mark <pid>`), potem Ctrl+Break do grupy usługi (Windows: krótki pomocnik dołącza do jej ukrytej konsoli) albo SIGTERM (POSIX);
   - brama kończy się kodem 0: tury czatu przerywa od razu i oznacza do wznowienia (restart_drain_timeout 0), na rutyny cron czeka do 30 s, a po 60 s kończy się sama (watchdog zamknięcia);
-  - dlatego restart bramy po zmianie floty (`jarvo instaluj`, `jarvo update`, `jarvo telegram tematy`) najpierw czeka, aż brama nie ma odpowiedzi w toku (`active_agents` w `<dane>/gateway_state.json`; własna tura agenta, który woła instalację, z `HERMES_HOME` w środowisku, się nie liczy), najdłużej `instalator.CZAS_TUR` = 30 min, potem restart i tak z uwagą w podsumowaniu (19.11 trzy restarty operatora przerwały odpowiedź Jarva na Telegramie);
+  - dlatego restart bramy po zmianie floty (`jarvo instaluj`, `jarvo update`) najpierw czeka, aż brama nie ma odpowiedzi w toku (`active_agents` w `<dane>/gateway_state.json`; własna tura agenta, który woła instalację, z `HERMES_HOME` w środowisku, się nie liczy), najdłużej `instalator.CZAS_TUR` = 30 min, potem restart i tak z uwagą w podsumowaniu;
   - limit bramy 70 s, tyle co TimeoutStopSec jednostki Hermesa (max(60, 30 + 10 + 30)), limit panelu 30 s; po limicie zabicie launchera i jego bezpośrednich dzieci (Windows, bez conhost.exe i bez wnuków) albo SIGKILL samego procesu (POSIX);
   - całe zatrzymanie nadzorcy trwa najdłużej `nadzorca.CZAS_ZATRZYMANIA` = 110 s; `pause-for-update` przez potok bramy zostaje dla `jarvo update`.
 - Trwałe zatrzymanie: stop z kanału (`jarvo down`) i `jarvo serwis --stop` zapisują `<stan>/zatrzymany.json` (kiedy, powód). `jarvo serwis` przy znaczniku kończy się od razu kodem 0, więc zapasowe wyzwalacze Harmonogramu, LaunchAgent i systemd nie podnoszą floty, a znacznik zapisany w trakcie pracy zatrzymuje nadzorcę (sprawdzany co 1 s). Zdejmuje go jawny start: `jarvo up`, `jarvo panel`, instalacja (sama zakłada go tylko na czas przełączenia wersji) i `jarvo serwis --wznow`. Sygnał (Ctrl+C, SIGTERM, wylogowanie) znacznika nie zapisuje. API: oznacz_zatrzymanie, zdejmij_zatrzymanie, zatrzymany; `stan_z_pliku()["zatrzymanie"]`.
@@ -535,75 +530,6 @@ Stan (2026-10-25): wtyczka jest w `zgody/plugin` (jarvo-zgody, opis w [zgody/REA
 
 **Testy.** pytest w macierzy z markerami windows_only, posix_only i linux_only. Job pada, gdy marker niczego nie wybrał (kod 5), żeby zielony wynik nie był pusty. Na każdej nodze testy z katalogiem danych ze spacją i polskimi znakami (`C:\Users\Michał Żółć\...`).
 
-## (f) Migracja ze starej instalacji Docker
-
-### f1. Zasady
-- Nic nie kasujemy bez zgody. Stara instalacja zostaje do potwierdzenia, że natywna działa.
-- Najpierw wyłączamy starą flotę, potem kopiujemy, potem startujemy nową. Nigdy obie naraz: jeden token Telegrama to jedna brama (inaczej 409 i podwójne rutyny), a token odświeżania OpenAI jest jednorazowy (ponowne użycie unieważnia całą rodzinę tokenów i wylogowuje obie kopie).
-- Kopia musi być spójna: bazy SQLite razem z plikami -wal.
-- Próba zawsze najpierw na kopii bez sekretów.
-- Nie używamy starego deinstalatora install.ps1. Z JARVO_UNINSTALL=1 kasuje cały `%LOCALAPPDATA%\Jarvo`, a z JARVO_DISTRO=Ubuntu wyrejestrowałby cały system Ubuntu właściciela.
-- Nie używamy `hermes backup`: pomija katalogi .git, więc skarbiec straciłby historię. Do tego `hermes import` sam stawia bramę.
-
-### f2. Komputer właściciela: Windows 11 z WSL (stan z 2026-10-24, tylko odczyt)
-- **Dane są tylko w dystrybucji Ubuntu**, w `~/jarvo-local`: data/hermes, compose/.env, compose/jarvo.env, secrets/
-  i build/. Właściwe dane to ok. 0,1 GB. Reszta to cache npm, binarki w profilach i leniwe paczki, których nie
-  przenosimy. build/ odtwarza się sam, więc go nie kopiujemy.
-  - Skarbiec ma katalog .git: historia notatek musi przejść.
-  - Są dwa auth.json: główny i w profilu jarvo (ten ma pierwszeństwo).
-  - rozmowy.db jest prawie cała w pliku rozmowy.db-wal. Kopia bez -wal zgubiłaby ostatnie rozmowy.
-- **Kopia stosu w Docker Desktop jest pusta.** Kontener jarvo-hermes nigdy tam nie wystartował, a montowania wskazują
-  na katalogi Ubuntu (przy zatrzymanym Ubuntu to pusty tmpfs). Nie startujemy go i nie kopiujemy z niego.
-- **Dystrybucja Jarvo** to przerwana druga instalacja: jest w niej tylko install.log i Docker. Nie ma czego przenosić.
-- **Dwa silniki Dockera:** Docker Desktop (Windows) i Docker Engine w Ubuntu (docker.service, docker.socket i containerd
-  są włączone). Flota działa w tym drugim.
-- **Każde `wsl -d Ubuntu` budzi starą flotę**, bo włączone są docker.service, `restart: unless-stopped`, linger
-  i jarvo-updater. Ubuntu jest dystrybucją domyślną, więc budzi ją też samo `wsl`, karta Ubuntu w terminalu i VS Code.
-- Na dysku systemowym zostało kilka GB, na drugim dysku jest dużo miejsca. Eksport i kopię robimy na drugim dysku.
-- Port 6379 zajmuje inny program właściciela. Po usunięciu Valkey nie ma to znaczenia.
-
-### f3. Kolejność na Windows (`jarvo migruj`)
-1. **Wykrycie:** Startup\Jarvo.vbs, `%LOCALAPPDATA%\Jarvo\bin\jarvo.cmd` wołający wsl.exe, dystrybucje z HKCU Lxss, plik `~/jarvo-local/compose/.env` w każdej dystrybucji, kontenery jarvo-* w Docker Desktop. Raport dla właściciela i pytanie o zgodę.
-2. **Rozbrojenie po stronie Windows (bez startu WSL):**
-   - W1: przenieść Jarvo.vbs do kopii zapasowej, zabić proces `sleep infinity`, jeśli działa.
-   - W2: podmienić jarvo.cmd na natywny (ten sam wpis w PATH).
-   - W3: `docker compose -p jarvo down` w Docker Desktop (kontenery z unless-stopped wstałyby z demonem). Sam Docker Desktop zostaje, bo właściciel ma w nim inne projekty.
-   - W4: sprawdzić, że nie ma RunOnce ani .wslconfig od Jarva.
-3. **Rozbrojenie w Ubuntu (jeden start, od razu jako root):**
-   - U1: `docker stop jarvo-hermes`.
-   - U2: `systemctl --user -M <użytkownik>@ disable --now jarvo-updater` i usunięcie jednostki; `loginctl disable-linger <użytkownik>`, jeśli nic innego go nie potrzebuje. Na prośbę z panelu pomocnik uruchomiłby deploy.sh, czyli `compose up`.
-   - U3: `docker compose down`.
-   - U4: `rm /usr/local/bin/jarvo`.
-   - U5: za zgodą `systemctl disable --now docker.service docker.socket containerd.service`. Samo docker.service nie wystarczy, bo docker.socket uruchomi demona przy pierwszym poleceniu.
-   - U6: `wsl --terminate Ubuntu`.
-4. **Klucz prywatnego repo** (jeśli jest): odczyt nagłówka z `~/jarvo/.git/config` przez `wsl.exe -e git config --get`, sprawdzenie przez API, zapis do Menedżera poświadczeń. Niczego nie wypisujemy.
-5. **Kopia:** `wsl --export Ubuntu -` strumieniem do Pythona (`tarfile` w trybie `r|`) z filtrem home/<użytkownik>/jarvo-local/{data/hermes, compose, secrets}, zapis na dysk z miejscem (np. D:) z sumą sha256. To jest też kopia do wycofania. Eksport nie uruchamia systemd. Nie przez potok PowerShella 5.1, bo zamienia dane binarne na tekst.
-6. **Filtr kopii.** Pomijamy: `gateway_state.json`, `gateway.pid`, `cron.pid`, `gateway.lock`, `processes.json`, `*.lock`, `lazy-packages`, `bin/`, `node_modules`, venvy, `__pycache__`, `.npm`, `.cache` (poza obrazami, audio, wideo, dokumentami, zrzutami i cytatami), `runtime/`, `sandboxes/`, `jarvo/narzedzia`, `jarvo/state/{update,praca,preview*}.json`, `plugins/jarvo-*`, `skins/`, `build/`. Zachowujemy: `.git`, `*.db` razem z `*-wal`, `auth.json`, `.env`, `pairing/`, `cron/`, `memories/`, `sessions/`, `home/`. Dowiązania bezwzględne zapisujemy i odtwarzamy natywnie jako junction; cel najpierw normalizujemy (`/opt/data/../../etc` to `/etc`), więc odtwarzamy tylko cele w katalogach Jarva z mapy ścieżek, a resztę zapisujemy w raporcie jako pominiętą. Nazwy niedozwolone w NTFS albo kolizje wielkości liter: raport i stop.
-7. **Próba na kopii bez sekretów** (bez auth.json, .env i secrets/) w `D:\JarvoMigracja\proba`: skrypt przepisania i tylko polecenia do odczytu (`hermes sessions list`, `kanban list`, `cron list`, `profile list`). Porównanie liczby sesji, wiadomości, kart i wpisów przed i po. Potem usunięcie próby.
-8. **Import i przepisanie ścieżek** (najdłuższy prefiks najpierw, tylko na granicy ścieżki): /opt/data i ~/jarvo-local/data/hermes → `<dane>`, /opt/jarvo/build → build, /opt/jarvo/repo i ~/jarvo → repo, /opt/jarvo/bin, /opt/jarvo/node, /opt/hermes → katalogi natywne.
-   - SQLite (w transakcji, z integrity_check przed i po, potem `wal_checkpoint(TRUNCATE)`): state.db (sessions.cwd, git_repo_root; tabeli messages nie ruszamy, bo ma wyzwalacze FTS), kanban.db (tasks.workspace_path, task_attachments.stored_path; na Windows ścieżka /opt/data nie jest bezwzględna i resolve_workspace rzuca błąd), projects.db (primary_path, path, root), rozmowy.db (tylko pola JSON z załącznikami).
-   - Pliki: distribution.yaml (`source:`), cron/jobs.json (`workdir`), board.json (`default_workdir`), wartości /opt/... w .env (np. IMPECCABLE_HOME), bez wypisywania.
-   - config.yaml, SOUL i skille odtwarza build. Linie MEDIA:/opt/data/... w historii zostają, bo HQ ma alias.
-   - Raport resztek: liczba wystąpień „/opt/” w kolumnach tekstowych i plikach (same liczby).
-   - Sekrety z `secrets/*.env` i `compose/jarvo.env` przez merge_env do `<dane>\jarvo\konfig`; z `compose/.env` tylko `DASHBOARD_*`, jeśli potrzebny tryb LAN.
-   - Pliki z uid 10000 dostają właściciela i ACL użytkownika.
-9. **Unieszkodliwienie starych logowań:** drugi start Ubuntu (flota już nie wstanie) i zmiana nazw `auth.json` oraz `.env` (główne i w `profiles/*`) na `*.przeniesione-<data>`.
-10. **Kontrola przed startem:** `wsl -l --running` bez Ubuntu i Jarvo; porty 9119, 9120, 9122 i 8642 wolne; w Docker Desktop brak kontenerów jarvo-*.
-11. **Pierwszy start natywny:** `jarvo serwis`, `hermes auth status` (tylko odczyt), pierwsze zapytanie do modelu, `jarvo doctor`, rozmowa ze starej historii widoczna w HQ, notatka ze skarbca widoczna. Rutyny zostają wstrzymane do `jarvo migruj --wznow-rutyny`.
-12. **Wycofanie:** przywrócenie nazw `*.przeniesione`, `jarvo up` w starym systemie. Nigdy równolegle z wersją natywną.
-13. **Sprzątanie, tylko za zgodą i po okresie przejściowym:** `wsl --unregister Jarvo`; projekt jarvo i obrazy w Docker Desktop (jarvo-hermes:local 9,78 GB, src-b4b5cfed5bf6 9,78 GB, tars-hermes:local 6,29 GB); obrazy w Docker Engine w Ubuntu (9,6 GB); stare dane w Ubuntu. Dysk ext4.vhdx sam się nie zmniejszy. Repo ~/jarvo i ~/TARS to osobna decyzja.
-
-### f4. Inne systemy
-- **macOS (Colima albo Docker Desktop):** dane są w wolumenie jarvo-hermes-data w maszynie wirtualnej. Docker musi działać raz: `docker cp jarvo-hermes:/opt/data -` (działa też na zatrzymanym kontenerze) do Pythona. Potem `compose down`, wyłączenie LaunchAgenta pl.jarvo.updater i autostartu Colimy. `colima delete --data` tylko za zgodą i tylko przy znaczniku `~/jarvo-local/.colima`. Bez `--data` Colima 0.9+ zostawia dysk z obrazami (ok. 10 GB). Ścieżka niesprawdzona na prawdziwym Macu.
-- **Linux (komputer):** ~/jarvo-local/data/hermes należy do uid 10000. Kopia przez `sudo tar` albo `docker cp`, potem chown na użytkownika. `docker compose down`, `systemctl --user disable --now jarvo-updater`, decyzja o linger. Na podstawie install.log, zanim go usuniemy: grupa docker, repo Dockera w apt (docker.list, docker.asc), iptables-legacy, pliki jarvo-android.conf.
-- **VPS:** zostaje na Dockerze do etapu „VPS natywnie” (j). Dane w /srv/jarvo/data/hermes.
-
-### f5. Test migracji w CI
-- Zamrozić ostatnią wersję z Dockerem: tag git `docker-ostatnia` i chroniony digest obrazu w GHCR. Repo nie ma dziś żadnych tagów.
-- ubuntu-24.04 (ma Dockera): stary install.sh z tagu, potem zasiew z atrapą modelu (rozmowa, notatka w skarbcu, rutyna, karta kanbana z workspace_path /opt/data/…, fałszywy token Telegrama, rozmowy.db zapisana tylko w WAL, auth.json w profilu, dowiązanie bezwzględne, .git w skarbcu). Manifest przed. Nowy instalator migruje. Manifest po musi się zgadzać, `jarvo doctor` zielony, E2E widzi starą rozmowę i notatkę, stare kontenery stoją, kopia zostaje. Drugi przebieg niczego nie zmienia.
-- Warianty: wolumeny (jak na macOS), stare nazwy TARS (~/tars-local), przerwanie `kill -9` w połowie i wznowienie.
-- Windows: migawka danych z joba Linuksa jako artefakt, import jako dystrybucja WSL na samodzielnym runnerze Windows 11. Na runnerach GitHub WSL2 z Dockerem: niesprawdzone.
-
 ## (g) Etapy wdrożenia
 
 **Stan (2026-10-25):**
@@ -685,10 +611,10 @@ Każdy etap to mały, osobny commit (albo krótka seria), wypchnięty od razu, z
 - **Uwaga:** pierwsze spotkanie mówi głosem przeglądarki, dopóki E9 nie dostarczy lokalnego lektora (ten zapas już jest w HQ: odpowiedź 503 `brak_glosu`).
 - **Gotowe, gdy:** pierwsza sesja przechodzi na atrapie modelu; przed wydaniem ręczna próba z prawdziwym kontem ChatGPT.
 
-### E7. Skarbiec, rutyny i Telegram
-- **Co:** K01–K08, ścieżki skryptów rutyn (H06), konfiguracja Telegrama (H11), schemat (K05).
-- **CI:** testy skarbca na 3 systemach (polskie znaki, CRLF, blokady, plik otwarty przez drugi proces); kompilacja na atrapie; rutyna patrol uruchomiona przez cron. Telegram: atrapa API (czy da się bez prawdziwego bota, niesprawdzone) i próba ręczna.
-- **Gotowe, gdy:** lint bez błędów, rutyny działają, bot odpowiada (ręcznie).
+### E7. Skarbiec i rutyny
+- **Co:** K01 do K08, ścieżki skryptów rutyn (H06), schemat (K05).
+- **CI:** testy skarbca na 3 systemach (polskie znaki, CRLF, blokady, plik otwarty przez drugi proces); kompilacja na atrapie; rutyna patrol uruchomiona przez cron.
+- **Gotowe, gdy:** lint bez błędów, rutyny działają.
 
 ### E8. Dokumenty i OCR
 - **Co:** E01–E07, E09, E10; pypdfium2 i pikepdf zamiast Ghostscriptu; pixi dla Tesseracta; LibreOffice przy pierwszym użyciu.
@@ -710,16 +636,10 @@ Każdy etap to mały, osobny commit (albo krótka seria), wypchnięty od razu, z
 - **CI:** testy jednostkowe, `adb --version`, model CAD na próbę; ManimGX render na L64 (lavapipe), na W i mac niesprawdzone (GPU).
 - **Gotowe, gdy:** Twórca aplikacji robi podgląd na telefonie właściciela (ręcznie).
 
-### E12. Migracja
-- **Co:** `jarvo migruj` z (f), tag `docker-ostatnia` i chroniony obraz.
-- **CI:** test z (f5) na L64; Windows na samodzielnym runnerze z WSL.
-- **Gotowe, gdy:** manifest przed i po się zgadza, a drugi przebieg niczego nie zmienia.
-
 ### E13. Przełączenie
 - **Co:** install.ps1 i install.sh domyślnie natywne; CLAUDE.md i dokumenty (R01–R21); `jarvo uninstall` z dziennikiem zmian hosta; obraz już tylko dla VPS.
-- **Stan (2026-10-25):** README i INSTALER.md podają polecenie natywne (to samo co `natywnie.yml`). Instalator wykrywa starą instalację (`instalator.wykryj_stara` → `migracja.wykryj`), stawia natywną bez startu, przenosi dane krokiem „Przeniesienie ze starej instalacji” (`jarvo migruj --bez-startu`, zgoda przed każdą zmianą, `JARVO_YES=1`), a dopiero potem polecenie `jarvo`, autostart i start; bez zgody kod 3 i stara flota pracuje dalej. Windows: przy starej instalacji w `%LOCALAPPDATA%\Jarvo` natywna idzie do `%LOCALAPPDATA%\Jarvo-natywnie`. `migracja.yml` testuje to jednym poleceniem instalacji. Zostaje: stare instalatory w katalogu głównym repo (przekierowanie na bootstrap) i usunięcie martwej drogi z Dockerem (j1), CLAUDE.md, próba u właściciela.
+- README i INSTALER.md podają polecenie natywne (to samo co `natywnie.yml`).
 - **CI:** migawka systemu przed instalacją i po `uninstall --all --yes` na 5 nogach (różnica pusta poza listą wyjątków z powodami w `tests/live/natywnie_e2e.py`: szum systemu i runnera, pliki własne Google Chrome z systemu poza profilem od Jarva i identyfikator GitHub CLI runnera; katalog jest wyjaśniony dopiero wtedy, gdy wyjaśniona jest każda zmiana w jego środku); w trakcie każde gniazdo nasłuchu tylko na 127.0.0.1 albo ::1.
-- **Gotowe, gdy:** właściciel przeszedł migrację na swoim komputerze i zatwierdził sprzątanie.
 
 ### E14. Później
 - Podpisywanie binarek dla Smart App Control (I26), VPS na natywnym Linuksie (j), emulator Androida.
@@ -746,7 +666,6 @@ Każdy etap to mały, osobny commit (albo krótka seria), wypchnięty od razu, z
 | **T16** Minuty i koszty | repo publiczne, więc 0 | pełna macierz tylko na etapach; pomiar `gh api /users/.../settings/billing/usage` wymaga zakresu `user` | |
 | **T17** Akcje GitHub | tagi (checkout@v4, setup-python@v5…) | pełne SHA po przeglądzie: checkout v7.0.1, setup-python v7.1.0, setup-node v7.1.0, upload-artifact v7.0.2, download-artifact v8.0.2 | Node 20 w akcjach znika jesienią 2026 |
 | **T18** Artefakty | tylko digest obrazu | zrzuty, trace Playwrighta, raport, log instalatora, `jarvo doctor --json`, zawsze (`if: always()`), retencja 14 dni, skan sekretów przed wysyłką | logi repo publicznego widzi każdy |
-| **T19** Test migracji | brak | (f5) | |
 | **T20** Testy kontraktu obrazu | 10 plików sprawdza treść Dockerfile i compose | testy manifestu: każde narzędzie ma wpis albo `brak:` per system; doctor w E2E | |
 | **T21** Ścieżki /opt i healthchecki w kodzie testowanym | 29 stałych z /opt; regexy znają tylko /opt/data | katalog danych ze spacją i polskimi znakami na każdej nodze | |
 | **T22** Piaskownica Claude Code | sandbox-up.sh: dockerd, obraz hermes-ca:test, deploy | natywna instalacja Linux w piaskownicy; certyfikat proxy przez SSL_CERT_FILE, REQUESTS_CA_BUNDLE, NODE_EXTRA_CA_CERTS i NSS | Windows i macOS testuje tylko CI albo komputer właściciela |
@@ -783,7 +702,6 @@ Każdy etap to mały, osobny commit (albo krótka seria), wypchnięty od razu, z
 | Z17 | Brama na Windows bez nadzoru awarii, brak restartu przez SIGUSR1, dashboard bez autostartu, WMIC usunięty | własny nadzorca z PID-ami (H22, c2) |
 | Z18 | `hermes update` zrywa pin, a przycisk „Update now” w dashboardzie jest aktywny | nigdy nie wołamy; przycisk ukryty w powłoce; doctor porównuje commit |
 | Z19 | Instalatory Hermesa pobierają bez sum; uv 0.12+ z UV_NO_CONFIG po cichu schodzi do PyPI bez sum | własny bootstrap; trzy kroki uv z H02 bez UV_NO_CONFIG (zależności budowy z sumą), błąd zatrzymuje instalację |
-| Z20 | Dwie bramy na jednym tokenie Telegrama (409, podwójne rutyny) | `jarvo migruj` wyłącza starą flotę przed pierwszym startem (f3) |
 | Z21 | Ponowne użycie tokenu odświeżania OpenAI unieważnia logowanie obu kopii, a awaria może przyjść po kilku dniach | stare auth.json dostają nową nazwę przed startem natywnym; `auth.adopt_external_logins: false` |
 | Z22 | Token sesji panelu jest w index.html, a CORS dashboardu wpuszcza `localhost:*`; natywnie serwery deweloperskie agentów działają na tym samym komputerze | strony agentów tylko przez :9120 (sandbox CSP), serwery dev na 127.0.0.1, zgłoszenie do Hermesa (decyzja właściciela); test, czy strona z innego portu przeczyta token |
 | Z23 | Defender oznaczył tirith v0.4.2 jako trojan | tirith wyłączony; skan Defenderem każdej przypiętej binarki w CI |
@@ -797,7 +715,6 @@ Każdy etap to mały, osobny commit (albo krótka seria), wypchnięty od razu, z
 | Z31 | Rozmiar i czas pierwszej instalacji (ok. 1,5–2 GB, 34 repo skilli klonowane przez build.py) | dodatki leniwie, cache pobrań po sumie, pasek postępu; opcja: gotowy pakiet skilli z CI |
 | Z32 | ddgs to skrobanie wyszukiwarek (CAPTCHA, regulaminy) | przegląd źródła; alternatywa openai-native przy mózgu ChatGPT; SearXNG na VPS |
 | Z33 | Zmiana zachowania agentów (reguła 9, ścieżki, tryby zgód) | CHANGELOG każdego profilu, evals, red team na natywnej flocie |
-| Z34 | Migracja: zgubiony plik -wal, ścieżki /opt w bazach, stary deinstalator kasujący `%LOCALAPPDATA%\Jarvo` | skrypt z próbą na kopii, przepisanie w transakcjach, stary deinstalator nieużywany (f1) |
 | Z35 | Dokumentacja Hermesa dla Windows jest częściowo nieaktualna (uv, Node, /chat) | opieramy się na kodzie przypiętego commitu i na testach, nie na dokumentach |
 | Z36 | `-P` chroni tylko procesy, które uruchamia Jarvo. Dzieci Hermesa startują jako `python -m …` bez -P i z katalogu roboczego rodzica: pracownicy kanbana (`_module_hermes_argv` w hermes_cli/kanban_db_dispatch.py, cwd = katalog karty), slash worker i `cli.exec` panelu (cwd bramy i panelu = `<dane>`), TUI `jarvo chat` (cwd = folder projektu). Podrzucony moduł .py w tym katalogu wykona się w nich (sprawdzone na f97608f: `<dane>/hermes_bootstrap.py` w slash workerze) | katalog roboczy bramy i panelu poza `<dane>` (pusty katalog w `<stan>`) z jawnym `terminal.cwd`; PYTHONSAFEPATH=1 odpada, bo przeszedłby do terminala agentów i zepsułby `python skrypt.py` z modułami obok; decyzja w E4 |
 | Z37 | Locki natywne w `infra/python/natywne/` wchodzą w klucz obrazu (scripts/obraz.sh: SRC z infra/python), w ścieżki obraz.yml i sandbox-up.sh oraz w `COPY infra/python/` w Dockerfile: każde odświeżenie locka natywnego to pełna budowa obrazu amd64 i arm64 i nowy obraz do pobrania | wyłączyć `infra/python/natywne` z klucza, ścieżek i COPY (.dockerignore) albo przenieść locki; wtedy też reguła „lock w infra/python/” w scripts/natywne.py |
@@ -861,7 +778,6 @@ Wszystko, co bierzemy z Hermesa albo z obcych projektów, wymaga zgody właścic
 | **I30** | HOST_VERSION | zastąpić numerem schematu w manifeście; jedna procedura `jarvo update` dla CLI i panelu | zostawić |
 | **I31** | Locki Pythona | zostać przy `uv pip compile --universal --generate-hashes`; koło dla każdej platformy wymusza przy compile `required-environments` w `infra/python/natywne/wejscia/py312` i `py313` (zrobione: 6 locków w `infra/python/natywne/` i sekcja `venvy` manifestu) | uv.lock per venv z `required-environments` |
 | **I32** | Locki npm | package-lock.json w repo i `npm ci --ignore-scripts`; HyperFrames w tym samym locku | zostawić globalną instalację HyperFrames |
-| **I33** | Migracja | `jarvo migruj` z (f): `wsl --export` strumieniem, próba bez sekretów, sprzątanie tylko za zgodą | `hermes backup` w kontenerze (gubi .git skarbca i sam stawia bramę) |
 | **I34** | Klucz prywatnej kopii | magazyn systemu, klucz fine-grained od właściciela, osobny na osobę | GitHub App z kodem urządzenia (rejestracja aplikacji); biblioteka keyring 25.7.0 zamiast własnego modułu |
 | **I35** | Zasady CLAUDE.md | przepisać pod natywność w jednym commicie z JARVO-CALOSC §9 (R01–R06) | zostawić do końca przejścia |
 | **I36** | Rutyny po instalacji | czekają na mózg i włączają się same, raz, gdy jest podłączony (panel od razu, serwis co 5 minut); `jarvo rutyny off` zostaje na stałe; raporty czyta panel | włączone od razu z dostarczaniem lokalnym |
@@ -905,12 +821,10 @@ Wszystko, co bierzemy z Hermesa albo z obcych projektów, wymaga zgody właścic
 
 ### j2. Zostaje z infra/ na czas przejścia (VPS) i dlaczego
 - **infra/Dockerfile, infra/docker-compose.yml, obraz.yml, obraz.sh, deploy.sh, install-fleet.sh, healthcheck.sh, bootstrap-vps.sh:** VPS działa na Dockerze, dopóki nie przejdzie na natywny Linux (I29). Dockerfile bierze piny z tego samego manifestu, żeby nie było dwóch źródeł prawdy.
-- **Ostatni obraz i tag `docker-ostatnia`:** baza testu migracji (T19). Bez niego test straci punkt startu, gdy stare tagi `src-*` znikną z GHCR.
 - **infra/komputer:** opcja „mocna izolacja” na Linuksie i VPS: osobny uid, iptables, brak kluczy floty. Natywnie tego nie odtworzymy bez admina.
 - **infra/android (Redroid, ws-scrcpy):** telefon testowy na VPS bez KVM. Redroid wymaga bindera w jądrze Linuksa, więc tylko tam.
 - **infra/searxng:** wyszukiwarka floty na VPS.
 - **backup.sh i restore-test.sh:** kopie na VPS przez restic, ale z `sqlite3.Connection.backup()` w Pythonie zamiast CLI sqlite3 z błędem WAL-reset.
-- **scripts/migrate_jarvo.py:** część migracji (TARS → Jarvo i Docker → natywnie).
 
 Cel końcowy: VPS na natywnym Linuksie (jednostka systemowa, użytkownik `jarvo`, bind na IP Tailscale z bramką logowania, kopia przez restic na HERMES_HOME), potem usunięcie compose i Dockerfile z aktywnej ścieżki. Dwie ścieżki na stałe oznaczałyby podwójne piny każdego narzędzia i sprzeczność z zasadą CLAUDE.md „nowa zależność idzie do obrazu”.
 
@@ -1055,10 +969,10 @@ Wiersze od „Pobieracz Jarva” to próby z etapów E2 i E3 (Windows 11 właśc
 
 ### Kiedy całość jest gotowa
 - Ostatnia pełna macierz CI jest zielona na ostatnim commicie: instalacja, czat, pozwolenia, flota, panel, filmy, lektor,
-  OCR, Komputer, update, uninstall i migracja.
+  OCR, Komputer, update i uninstall.
 - To samo przeszło ręcznie na Windowsie właściciela, ze zrzutami.
 - README i [INSTALER.md](INSTALER.md) podają po jednym poleceniu instalacji na system, tym samym, które testuje CI.
 - pytest, `validate.py`, testy node i `wiedza.py lint` są bez błędów na każdym systemie.
 - Nie ma martwego kodu po Dockerze i WSL. To, co zostaje w infra/ (VPS), ma uzasadnienie w (j2).
-- Raport końcowy po polsku: tabela funkcja × system z linkami do CI, zrzuty panelu, polecenia instalacji i migracji,
+- Raport końcowy po polsku: tabela funkcja × system z linkami do CI, zrzuty panelu, polecenia instalacji,
   co usunięto, znane ograniczenia z planem naprawy.

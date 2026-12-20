@@ -272,7 +272,6 @@ z [SOURCES.md](SOURCES.md#1-platforma). Rollback: poprzedni tag repo + `deploy.s
 
 | Kanał | Jak |
 |---|---|
-| Telegram (opcja, [RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq)) | grupa „Jarvo HQ” z wątkami per agent (routing `profile_routes`), plus DM z Jarvem |
 | Terminal | SSH przez Tailscale → `docker exec -it -u hermes jarvo-hermes hermes -p jarvo-web chat` (alias `jarvo-web`) |
 | Desktop | aplikacja Hermes Desktop połączona ze zdalnym backendem przez Tailscale: Bot Mode, czat grupowy floty |
 | Dashboard | panel web Hermesa (profile, skille, cron, kanban) tylko przez Tailscale |

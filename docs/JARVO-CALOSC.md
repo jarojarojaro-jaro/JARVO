@@ -81,8 +81,6 @@ i dwóch jego własnych specjalistów, razem 12 profili w `<dane>/profiles/`. Li
 i Operator przez skrzynkę), raporty rutyn w rozmowie agenta i w kanale „Aktualizacje”. Specjaliści z repo własnej
 rozmowy nie mają: pracują przez Jarva (`@uchwyt` kieruje do nich jedną wiadomość). Wiadomość do sesji omp wrzuca też
 ręcznie `profiles/jarvo/scripts/wrzuc_do_kernel.py <id>:<tekst>` (domyślnie Kernel, `--sesja <klucz>` inna).
-Telegram (jeden bot, grupa z tematami na rozmówców) to opcja włączana `JARVO_TELEGRAM=1`:
-[RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq).
 
 ### 2a°. Jarvo przy ekranie i telefonie — szczegóły (najnowszy)
 Od 2026-11-14 Jarvo sam pracuje na ekranie (etap K3 z [KOMPUTER.md](KOMPUTER.md)); osobnego agenta ekranu nie ma:
@@ -231,7 +229,7 @@ z osi filmu, efekty w tych samych chwilach, −14 LUFS i kontrola słyszalności
 ## 3. Jak to jest spięte (przepływ)
 
 ```
-Ty (panel Jarvo / `jarvo chat`; Telegram to opcja)
+Ty (panel Jarvo / `jarvo chat`)
  └─ brama Hermesa (multipleks profili)
       ├─ rozmowa z Jarvem → jarvo (szef floty)
       ├─ rozmowy JARODEV, TRANSLATOR → agenci z nakładki
@@ -326,8 +324,7 @@ dashboardu: wątki w `/opt/data/jarvo/state/rozmowy.db`, tury agentów przez `/v
 dopiskiem, stopem i ponowieniem, strumień zdarzeń SSE z wznowieniem od kursora, oś czasu scalona z sesji Hermesa,
 `praca.json` (ostrzeżenie `install-fleet.sh` przed restartem bramy w trakcie pracy) i dziennik
 `/opt/data/logs/jarvo-hq.log` bez treści rozmów ([HQ.md §2d–2e](HQ.md#2e-rozmowy-silnik-przebiegi-strumień-trasy)).
-Obok niej zakładka **Wiedza** (`/wiedza`, wtyczka `jarvo-wiedza`): graf skarbca wiedzy, foldery i notatki, szukanie, orzeczenia
-z formularzem, skrzynka szkiców z kompilacją, lint, dziennik ([WIEDZA.md](WIEDZA.md)).
+Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA.md](WIEDZA.md)).
 
 ---
 
@@ -417,7 +414,7 @@ nagłówki `curl -sI https://jarvo.pl | grep -i -E "strict-transport|content-sec
 |---|---|
 | `fleet.yaml` | rejestr floty: agenci, modele, rozmówcy panelu (koordynator, agenci prywatni i biznesowi), wspólne katalogi |
 | `profiles/<agent>/` | każdy agent jako dystrybucja Hermesa (SOUL, config, skille, skrypty, rubryka, toolbox) |
-| `profiles/_host/` | profil hosta: gateway z multipleksacją, dispatcher kanbana, trasy opcji Telegrama |
+| `profiles/_host/` | profil hosta: gateway z multipleksacją, dispatcher kanbana |
 | `shared/protocol/` | kontrakt zlecenia (17 zasad) wstrzykiwany do każdego SOUL |
 | `shared/security/deny.yaml` | reguły blokad dla całej floty |
 | `shared/skills/` | skille wspólne (`graf-kodu`; `transkrypcja-filmu`: link do filmu → tekst mowy; `hooki`: trzy warstwy hooka, 18 taktyk; `izometria`: figury izometryczne ze świeceniem na stronę, PNG i film; `warsztat-3d`: model 3D z kodu build123d → STEP, STL, GLB, 3MF, podgląd PNG i film obrotu; `konwersja-plikow`: plik → inny format albo bez metadanych u każdego agenta; `odczyt-ekranu`: tekst ze zrzutu ekranu, skanu, PDF albo klatki filmu (Indra OCR, zapas Tesseract) u każdego agenta; `ostrozna-przegladarka`: zapasowa przeglądarka Camoufox Łowcy i Sherlocka po odmowie strony) |
@@ -449,7 +446,7 @@ nagłówki `curl -sI https://jarvo.pl | grep -i -E "strict-transport|content-sec
 agentów), PROFILE-SPEC (anatomia agenta: 10 warstw), TOOLBOX (narzędzia open-source), VPS (infra),
 HQ (dashboard), ADS (projekt agenta reklam + Skarbiec), LEADY (Łowca leadów), KLIPY (clipmaker),
 WIEDZA (skarbiec wiedzy: drugi mózg floty, projekt do akceptacji), RUNBOOK (wdrożenie krok po kroku), INSTALER (plan instalatora jednym poleceniem na trzy systemy), NATYWNIE (plan przejścia na instalację natywną bez Dockera i WSL), ROZWOJ-FLOTY (plan dopracowania agentów), MOBILE (projekt Twórcy aplikacji),
-KOMPUTER (computer use i server use: Komputer Jarva, Jarvo przy ekranie, Ekran w HQ, Ręce; etapy K0–K6),
+KOMPUTER (computer use i server use: Komputer Jarva, Jarvo przy ekranie, Ekran w HQ),
 SOURCES (licencje).
 
 ---
@@ -536,10 +533,10 @@ bezpieczeństwo web, landing jarvo.pl z nagłówkami.
    u każdego agenta, [WIEDZA.md](WIEDZA.md) §4). Ten sam hak trzyma limit płatnej generacji AI na kartę.
 3. **Skarbiec wiedzy (drugi mózg floty), projekt w [WIEDZA.md](WIEDZA.md) (zbudowany 2026-09-30, etapy 1–6 z 7:
    skarbiec zasiewany przy wdrożeniu, `wiedza.py`, wtyczka `jarvo-wiedza` u każdego agenta, kompilacja `kompilacja.py`,
-   zakładka „Wiedza”, synteza w przeglądzie tygodnia, red team, evals; **na VPS zostaje pierwsza kompilacja z modelem**):** jeden folder
+   widok Mózg, synteza w przeglądzie tygodnia, red team, evals; **na VPS zostaje pierwsza kompilacja z modelem**):** jeden folder
    notatek Markdown z linkami (`knowledge/`), wzorzec LLM Wiki Karpathy'ego; wtyczka Hermesa `jarvo-wiedza` jako dostawca
    pamięci (przypomnienia przed turą, wyciąg po sesji i przed kompresją, 4 narzędzia), kompilacja głównym modelem (jeden
-   piszący), orzeczenia z Twoich korekt, lint, punkty zapisu git, zakładka „Wiedza” z grafem w dashboardzie.
+   piszący), orzeczenia z Twoich korekt, lint, punkty zapisu git, graf w widoku Mózg.
 4. **Pętla samodoskonalenia (RSI), plan w [RSI.md](RSI.md) (zgoda właściciela 2026-10-13):** flota poprawia własne
    skille i prompty bez uczenia wag, z pomiarem, bramkami i Twoją zgodą na każdą zmianę. R0 pomiar ✅ 2026-10-13:
    runner evals z sędzią innej rodziny modeli (`fleet.yaml` → `evals.judges`), powtórzeniami, zbiorem odłożonym,
@@ -557,10 +554,10 @@ bezpieczeństwo web, landing jarvo.pl z nagłówkami.
    dokumentów”. Do decyzji: zakres (który agent najpierw) + model do indeksowania.
 6. **Jarvo natywnie (kierunek od 2026-10-24), plan w [NATYWNIE.md](NATYWNIE.md):** Jarvo bez Dockera i WSL na Windows,
    macOS i Linuksie, z każdą funkcją (czat w terminalu ze zgodami jak w Claude Code, flota, panel, skarbiec, rutyny,
-   Telegram, filmy, lektor, OCR, Komputer Jarva, migracja ze starej instalacji). Hermes z przypiętego commitu przez uv,
+   filmy, lektor, OCR, Komputer Jarva). Hermes z przypiętego commitu przez uv,
    narzędzia z wydań u źródła z sumą sha256, własny nadzorca procesów. Etapy E0–E14; decyzje właściciela z 2026-10-24 w planie (bez macOS Intel, minimum macOS 15, domyślne zgody „projekt”,
-   wyszukiwarka: najlepsza dostępna). Stan 2026-10-25 (NATYWNIE § g): instalacja natywna jest domyślna (E13), z migracją
-   starej instalacji tym samym poleceniem. W kodzie są: manifest z 25 narzędziami, 10 modelami i 9 venvami, pobieracz,
+   wyszukiwarka: najlepsza dostępna). Instalacja natywna jest domyślna (E13).
+   W kodzie są: manifest z 25 narzędziami, 10 modelami i 9 venvami, pobieracz,
    Hermes z przypięcia, nadzorca `jarvo serwis`, autostart, dziennik zmian hosta, polecenie `jarvo`, instalator
    i bootstrap `jarvo/bootstrap/install.ps1|sh`, wtyczka zgód `zgody/`; CI `natywnie.yml` instaluje poleceniem z README
    na Windows x64 i arm64, macOS arm64 i Linuksie x64 i arm64. Po instalacji: `jarvo` (rozmowa), `jarvo panel`,

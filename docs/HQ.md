@@ -6,7 +6,7 @@ adresy prowadzą tam same (sekcja [2c](#2c-powłoka-jarvo-osadzanie-zasoby)). Od
 rozmową: rozmowy po lewej, ustawienia w szufladzie z prawej, bez menu Hermesa (sekcja [2f](#2f-aplikacja-rozmowa-pasek-szuflada)).
 Piszesz do Jarva; `@uchwyt` na początku wiadomości kieruje ją wprost do agenta (jedna wiadomość, bez karty). W kodzie
 i ścieżkach zostaje nazwa „HQ” (`hq/`, wtyczka `jarvo-hq`).
-Obok jest zakładka **WIEDZA** (`/wiedza`): skarbiec wiedzy floty z grafem notatek, orzeczeniami i skrzynką szkiców
+Widok **Mózg** w panelu pokazuje graf skarbca wiedzy floty, notatki i pamięć agentów
 (osobna wtyczka `jarvo-wiedza`, opis w [WIEDZA.md §8](WIEDZA.md#8-api-skarbca-dla-widoku-mózg-i-obsidian)).
 
 ---
@@ -885,9 +885,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     po Stopie), bez czekania na przeniesienie wiadomości; nieudana bez `blad` (stara skrzynka, sprzątanie po
     padniętej) albo z `ponowi` (restart skrzynki, wiadomości ruszą znowu) i brak wiadomości przez 10 s rozstrzyga
     stan skrzynki. Skrzynka (`jarvo/sesje_omp.py`, `po_turze`) przenosi wiadomości tury do `zrobione/` albo `bledy/`
-    przed lustrem do Telegrama, więc stan rozmówcy mówi „wolny” od razu, a Telegram to kanał boczny. Tura, której
-    nie zaczęła wiadomość z panelu (omp ruszył sam po wyniku zadania w tle: `sama` w stan.json; wiadomość z Telegrama,
-    budzik), też ma przebieg: po rundzie stanów `Rejestr.tura_omp` zakłada go w stanie `pracuje` bez wpisu
+    po zakończeniu tury. Tura rozpoczęta poza panelem (wynik zadania w tle, budzik) też ma przebieg:
+    po rundzie stanów `Rejestr.tura_omp` zakłada go w stanie `pracuje` bez wpisu
     właściciela (`zrodlo: system`, `lancuch_id: tura:<id>`, czas od startu tury, w widoku `tlo: {tura, sama}`),
     a `_omp_petla_tury` czyta ogon jej pliku do linii `koniec` (bez niej i bez tury w stan.json przez 10 s =
     `przerwane`). Rozmowa ma więc żywy dymek z krokami, pasek z czasem i Stop, wiadomość właściciela dopisuje się
@@ -1964,16 +1963,10 @@ prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju p
   `React.memo`, nazwy dni i formaty dat z pamięci.
 - **Raport w rozmowie**: raport rutyny (cel `local`, zapis w `cron/output/`) silnik wpisuje do wątku rozmówcy
   (`rozmowcy.raporty`, niżej); oś (`scalanie.py`, rodzaj `rutyna`) pokazuje go jako wiadomość agenta ze znacznikiem
-  „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”. Z opcją Telegrama rutyna
-  z `attach_to_session` wpisuje raport do sesji tematu agenta jako `[Cron delivery: <rutyna>]`, a temat UPDATES
-  dostaje kopię (`ROUTINE_DELIVER`, `docs/BOSS.md`). Patrol floty (`rozmowcy.TYLKO_DECYZJE`) zostaje w Aktualizacjach,
+  „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”.
+  Patrol floty (`rozmowcy.TYLKO_DECYZJE`) zostaje w Aktualizacjach,
   a do rozmowy z Jarvem idzie tylko jego linia „Do decyzji: …”; bez niej raport patrolu do rozmowy nie trafia.
-- **Temat bez sesji** (25.11): lustro Hermesa szuka trasy bramy tematu; temat, w którym nikt jeszcze nie
-  pisał, jej nie ma, więc raport nie trafia do żadnej sesji. Wtedy silnik (`rozmowcy.raporty`, przy każdym nowym
-  raporcie archiwum i po starcie dla raportów z ostatniej doby) wpisuje raport rozmówcy floty (bez koordynatora) do
-  jego wątku: wpis systemu `{typ: rutyna, agent, nazwa, plik}` z kluczem `raport:<id>` (raz), na osi ta sama pozycja
-  `rutyna`, z `watek.os`, podglądem i nieprzeczytanymi. Temat z trasą (sesja w tym wątku albo jeszcze w żadnym)
-  zostaje lustru Hermesa, bez dubla. Agent dostaje raport w bloku kontekstu jako linię systemu ze ścieżką pliku.
+  Agent dostaje raport w bloku kontekstu jako linię systemu ze ścieżką pliku.
 
 ### Mózg (`#/mozg`)
 
@@ -1991,7 +1984,7 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   i `hq/web/src/63-mozg-neuron.js` (układ `neuronUklad`, trasy włókien `neuronTrasa`, rysowanie `utworzNeuron`:
   WebGL bez bibliotek, napisy w Canvas 2D). Testy: `tests/js/hq_front.test.cjs` i `tests/test_mozg_zrodla.py` (układ
   w node albo bun). Style w `hq/web/style.css` w bloku `/* @@pakiet mozg */`. Budżet pakietu: 25 KB gzip po
-  minifikacji (22.11: ok. 24 KB; wspólny graf `shared/web/graf.js` został tylko w zakładce Wiedza).
+  minifikacji (22.11: ok. 24 KB).
 - **Wiedza wbudowana.** Graf oznacza `wbudowana: true` notatki, które instalacja dostaje z repo (docs/WIEDZA.md
   „Wiedza wbudowana w grafie”: kopia dokumentacji `zrodla/jarvo-repo/`, węzły skilli, zasiane i nietknięte notatki
   księgi błędów). Mózg domyślnie ich nie pokazuje i nie liczy (`mozgFiltr`): mapa, liczba notatek i połączeń

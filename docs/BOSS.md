@@ -29,7 +29,7 @@ Dzięki temu po każdym restarcie, kompresji czy nowej rozmowie Jarvo odtwarza p
 ## 2. Role i topologia
 
 ```
-  Ty (panel Jarvo / terminal; Telegram to opcja, RUNBOOK.md §3)
+  Ty (panel Jarvo / terminal)
         │
         ▼
   ┌──────────────┐  kanban_create (karty z kontraktem)   ┌───────────────────┐
@@ -158,11 +158,6 @@ a panel dodaje go do rozmowy tego agenta i do kanału „Aktualizacje” (`hq/pl
 `docs/HQ.md`), więc odpowiedź „1 ok, 2 nie” w rozmowie Jarvo rozumie bez cytowania. Specjaliści bez własnej rozmowy
 wyniki oddają przez Jarva. Wyniki zadań i blokady `needs_input` Jarvo zgłasza w rozmowie w panelu.
 
-Z opcją Telegrama ([RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq)) te same tokeny wskazują wątek
-agenta w grupie (`telegram:<TELEGRAM_HQ_CHAT_ID>:<wątek>`, Jarvo: General jako wątek 1 i kopia w temacie UPDATES),
-`attach_to_session` dopisuje raport do historii tej rozmowy, a subskrypcję zadania założonego z DM wtyczka
-`cisza_tablicy.py` przenosi do tematu Jarva (`TELEGRAM_HOME_CHANNEL`).
-
 ---
 
 ## 5. Kolejka decyzji
@@ -181,7 +176,7 @@ Dzięki temu nie ginie.
   zapisuje w `MISSION.md` (sekcja *Decyzje*).
 - Nieodpowiedziane decyzje wracają w porannym briefie z dawnym numerem („(z B-2026-11-12/3)”). Nigdy nie znikają same.
 - **Archiwum briefów:** brief ma numer `B-RRRR-MM-DD`, decyzja `B-…/n`, przegląd tygodnia `T-RRRR-Wtt`. Skrypt `briefy.py`
-  (nadzorca co minutę, 0 tokenów) zapisuje każdy wysłany brief w skarbcu (`briefy/<numer>`, zakładka Wiedza i graf):
+  (nadzorca co minutę, 0 tokenów) zapisuje każdy wysłany brief w skarbcu (`briefy/<numer>`, graf w widoku Mózg):
   treść i tabela decyzji, w której Jarvo wypełnia Twoją odpowiedź, datę i to, co z nią zrobił. Trwałe ustalenia idą dalej
   do skarbca jako notatki `decyzja` ze źródłem „brief B-…/n”, a przegląd tygodnia liczy briefy, odpowiedzi i zaległe.
 
@@ -214,21 +209,13 @@ Przejęte z kontraktu firstmate i dostosowane do nas:
   rozmawiasz, ile chcesz (pracę Jarvo zleca jako misję `[poboczna]`), a „zamknij” kończy: Jarvo zapisuje teczkę
   `missions/poboczne/…` (ustalenia, wynik, ocena, jak odtworzyć) i jedną notatkę `projekty/` z tagiem `poboczny`;
   potem `/new` czyści rozmowę.
-  **Sesje zewnętrzne (dopisek, np. „gpu”):** wiadomość zakończona słowem z `<dane>/jarvo/konfig/sesje.json` nie idzie
-  do Jarva, tylko do skrzynki innej sesji agenta (u nas: sesja Kernel o silniku inferencji, omp na serwerze). Bot
-  potwierdza „📥 Kernel: przyjąłem”, a odpowiedź sesji przychodzi z jej procesu (`jarvo telegram wyslij` na `chat_id`
-  i `watek` z pliku). Sesja z wątkiem w grupie (`czat` i `watek`, zapisuje je `jarvo telegram tematy`) odpowiada zawsze
-  w swoim temacie, także na „… gpu” z DM (wtedy potwierdzenie w DM dodaje „Odpowiedź w temacie KERNEL.”). Przechwytuje
-  wtyczka `jarvo-sesje` w hoście i w każdym profilu (`sesje/plugin/__init__.py`, hak `pre_gateway_dispatch` od startu
-  bramy, także gdy Jarvo jest w trakcie tury) tylko wiadomości od dozwolonych osób; awaria haka oddaje wiadomość Jarvowi.
-  Format pliku: `{"gpu": {"nazwa": "Kernel", "skrzynka": "/ścieżka/skrzynki", "czat": "-100…", "watek": "11"}}`.
   **Sesja omp jako rozmówca panelu** (wpis z blokiem `panel`, `zaplecze: "omp"`): sesję prowadzi tylko
   `jarvo sesja <klucz> skrzynka` (jeden proces `omp --session-dir <sesje> --resume <sesja> <omp_arg…> --mode rpc
   --no-ui`, jak sesja terminala) albo `jarvo sesja <klucz> terminal`; oba biorą blokadę `<skrzynka>/sesja.lock` i pytają
   omp o dzierżawę (`omp session lease --json`), więc sesja nigdy się nie odgałęzia. Zajęta sesja = wiadomości czekają,
   po 2 min jedno powiadomienie, po wyjściu z terminala skrzynka rusza sama. Panel pisze do `nowe/` (`zrodlo: "panel"`,
   `klucz`), czyta `stan.json`, `tura/<tura>.jsonl` (tekst, nazwa i intencja narzędzia; nigdy wyniki ani argumenty)
-  i plik sesji. Wiadomość panelu z `steer` (dopisek) i wiadomość z Telegrama w trakcie tury idą do niej jako steer
+  i plik sesji. Dopisek z panelu w trakcie tury trafia do niej jako `steer`
   (niedostarczony wraca jako następna tura); `/compact` z panelu idzie przez `komendy/` (w trakcie tury czeka na jej
   koniec); zużycie (model, kontekst i % okna, tokeny, cache, koszt) skrzynka zapisuje na bieżąco w `licznik.json`.
   Proces omp bez pracy przez `zamykaj_bezczynna_min` (domyślnie 5 min) kończy się i zwalnia sesję; terminal, który
