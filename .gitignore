@@ -6,6 +6,9 @@ __pycache__/
 .pytest_cache/
 node_modules/
 
+# moduł natywny jarvo_rdzen zbudowany z rust/ (rust/README.md); wynik cargo: rust/.gitignore
+/jarvo/jarvo_rdzen*
+
 # sekrety: w repo tylko szablony *.example
 .env
 *.env

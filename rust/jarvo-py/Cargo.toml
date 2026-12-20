@@ -1,0 +1,25 @@
+[package]
+name = "jarvo-py"
+description = "Moduł natywny Pythona jarvo_rdzen (PyO3, stabilne ABI od Pythona 3.11) z logiką jarvo-rdzen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "jarvo_rdzen"
+crate-type = ["cdylib"]
+# moduł sprawdza pytest (rust/README.md); bez libpython nie da się zbudować programu testów Rusta
+test = false
+doctest = false
+
+[dependencies]
+jarvo-rdzen.workspace = true
+pyo3.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+pyo3-build-config.workspace = true
+
+[lints]
+workspace = true

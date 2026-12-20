@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import platform
 import re
 import stat
 import subprocess
@@ -90,7 +91,7 @@ def test_platforma_windows_z_rejestru_a_nie_z_procesu(monkeypatch):
         prawdziwa = str(winreg.QueryValueEx(k, "PROCESSOR_ARCHITECTURE")[0])
     for udawana in ("AMD64", "ARM64", "x86"):
         monkeypatch.setenv("PROCESSOR_ARCHITECTURE", udawana)
-        monkeypatch.setattr(sciezki.platform, "machine", lambda u=udawana: u)
+        monkeypatch.setattr(platform, "machine", lambda u=udawana: u)
         assert sciezki.maszyna_windows() == prawdziwa
         assert sciezki.platforma() == ("windows-arm64" if prawdziwa.upper() == "ARM64" else "windows-x64")
     assert sciezki.platforma("win32", "ARM64") == "windows-arm64"           # jawna maszyna wygrywa (testy, CI)
@@ -530,27 +531,19 @@ def test_zapisz_atomowo_i_zamek(tmp_path):
     assert wynik.stdout.strip() == "wolny"
 
 
-def test_odczyt_w_trakcie_podmiany_pliku(tmp_path, monkeypatch):
+@pytest.mark.posix_only
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root czyta plik bez prawa odczytu")
+def test_odczyt_w_trakcie_podmiany_pliku(tmp_path):
     """Windows: otwarcie pliku w chwili os.replace z innego procesu daje chwilową odmowę dostępu (CI: komunikat
-    „już działa” bez pid, bo odczyt nadzorca.json zwrócił {}); czytaj_tekst i wczytaj_json próbują ponownie."""
+    „już działa” bez pid, bo odczyt nadzorca.json zwrócił {}); czytaj_tekst i wczytaj_json próbują ponownie.
+    Ponawianie (Windows: trzy próby i treść, POSIX: jedna próba) sprawdza test Rusta
+    przenosne::testy::odczyt_w_trakcie_podmiany_pliku; tu prawdziwa odmowa dostępu na POSIX."""
     p = tmp_path / "nadzorca.json"
     przenosne.zapisz_atomowo(p, '{"nadzorca": {"pid": 7}}\n')
-    prawdziwy, proby = Path.read_text, []
-
-    def chwilowo_zajety(self, *a, **kw):
-        proby.append(1)
-        if len(proby) < 3:
-            raise PermissionError(13, "Odmowa dostępu")
-        return prawdziwy(self, *a, **kw)
-    monkeypatch.setattr(Path, "read_text", chwilowo_zajety)
-    if os.name == "nt":
-        assert srodowisko.wczytaj_json(p) == {"nadzorca": {"pid": 7}} and len(proby) == 3
-    else:                                          # POSIX: rename nie blokuje czytelników, błąd dostępu jest prawdziwy
-        with pytest.raises(PermissionError):
-            przenosne.czytaj_tekst(p)
-        assert len(proby) == 1
-    proby.clear()
-    monkeypatch.setattr(Path, "read_text", lambda self, *a, **kw: (_ for _ in ()).throw(PermissionError(13, "x")))
+    assert srodowisko.wczytaj_json(p) == {"nadzorca": {"pid": 7}}
+    p.chmod(0)
+    with pytest.raises(PermissionError):           # POSIX: rename nie blokuje czytelników, błąd dostępu jest prawdziwy
+        przenosne.czytaj_tekst(p)
     assert srodowisko.wczytaj_json(p) == {}                              # trwała odmowa: jak brak pliku
 
 

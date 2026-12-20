@@ -179,13 +179,13 @@ def test_czuwanie_padniety_caffeinate_i_brak_binarki(monkeypatch):
     assert c2._zwolnienie is None
 
 
-def test_czuwanie_windows_watek_i_uszkodzony_junction(monkeypatch, tmp_path):
-    """Windows: wątek czuwania ustawia SetThreadExecutionState przez WinDLL (DWORD) i wznawia się po zatrzymaniu;
-    przenosne._usun_dowiazanie na Windows usuwa złamany junction przez os.rmdir zamiast os.unlink."""
+def test_czuwanie_windows_watek_i_uszkodzony_junction(monkeypatch):
+    """Windows: wątek czuwania ustawia SetThreadExecutionState przez WinDLL (DWORD) i wznawia się po zatrzymaniu.
+    Złamany junction na Windows (usuwany przez os.rmdir zamiast os.unlink) sprawdza test Rusta
+    przenosne::testy::zlamany_junction_na_windows_usuwany_jak_katalog."""
     import ctypes
     import threading
     import time
-    from jarvo import przenosne
 
     m = _czuwanie_mod()
     wywolania = []
@@ -218,19 +218,6 @@ def test_czuwanie_windows_watek_i_uszkodzony_junction(monkeypatch, tmp_path):
     c.zwolnij()
     assert zdarzenie.wait(2.0)
     assert wywolania[-1] == m._ES_CONTINUOUS
-
-    # przenosne._usun_dowiazanie na Windows ze złamanym junctionem (isdir=False, isjunction=True) -> rmdir
-    usuniety = []
-    cel = tmp_path / "zlamany_junction"
-    with monkeypatch.context() as mp:
-        mp.setattr(przenosne, "WINDOWS", True)
-        mp.setattr(przenosne.os.path, "islink", lambda p: False)
-        mp.setattr(przenosne.os.path, "isjunction", lambda p: True, raising=False)
-        mp.setattr(przenosne.os.path, "isdir", lambda p: False)
-        mp.setattr(przenosne.os, "rmdir", lambda p: usuniety.append(("rmdir", str(p))))
-        mp.setattr(przenosne.os, "unlink", lambda p: usuniety.append(("unlink", str(p))))
-        przenosne._usun_dowiazanie(cel)
-    assert usuniety == [("rmdir", str(cel))]
 
 
 def test_rutyny_na_macu_czekaja_na_pelne_wybudzenie():

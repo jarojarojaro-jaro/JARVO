@@ -1,0 +1,17 @@
+//! Rdzeń Jarva w Ruście: logika bez Pythona, wspólna dla modułu natywnego `jarvo_rdzen` (skrzynia `jarvo-py`)
+//! i binarki `jarvo`. Moduły odpowiadają plikom pakietu `jarvo/` z Pythona o tych samych nazwach; ich pliki `.py`
+//! tylko re-eksportują nazwy z modułu natywnego (plan: `rust/README.md`).
+
+pub mod blad;
+pub mod chrome;
+pub mod manifest;
+pub mod otoczenie;
+pub mod przenosne;
+pub mod sciezki;
+pub mod system;
+
+pub use blad::{Blad, Rodzaj};
+pub use otoczenie::Otoczenie;
+
+#[cfg(test)]
+mod testowe;

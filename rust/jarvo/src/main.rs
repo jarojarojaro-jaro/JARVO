@@ -1,0 +1,161 @@
+//! Polecenie `jarvo` w Ruście. Część 1: tylko `jarvo version` (też `wersja` i `--wersja`, z `--korzen KATALOG` na
+//! początku jak w launcherze instalacji spod JARVO_ROOT), z tym samym wynikiem co
+//! `python -I -X utf8 jarvo/start.py version` dla tego samego układu katalogów. Reszta poleceń zostaje w Pythonie.
+
+mod wersja;
+
+use std::ffi::{OsStr, OsString};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use jarvo_rdzen::otoczenie::{Otoczenie, Proces};
+use jarvo_rdzen::sciezki::{self, Uklad};
+use jarvo_rdzen::{Blad, Rodzaj, system};
+
+use crate::wersja::Awaria;
+
+/// Otoczenie procesu z korzeniem z `--korzen` albo JARVO_ROOT jako ścieżką bezwzględną (`_ustal_korzen` z cli.py).
+struct ZKorzeniem(Option<OsString>);
+
+impl Otoczenie for ZKorzeniem {
+    fn surowa(&self, nazwa: &str) -> Option<OsString> {
+        match (&self.0, nazwa) {
+            (Some(korzen), "JARVO_ROOT") => Some(korzen.clone()),
+            _ => Proces.surowa(nazwa),
+        }
+    }
+}
+
+/// `--korzen KATALOG` albo `--korzen=KATALOG` na początku argumentów.
+fn zdejmij_korzen(argumenty: &[OsString]) -> (Option<OsString>, &[OsString]) {
+    match argumenty {
+        [flaga, korzen, reszta @ ..] if flaga == "--korzen" => (Some(korzen.clone()), reszta),
+        [pierwszy, reszta @ ..] => match pierwszy.to_str().and_then(|a| a.strip_prefix("--korzen=")) {
+            Some(korzen) => (Some(OsString::from(korzen)), reszta),
+            None => (None, argumenty),
+        },
+        [] => (None, argumenty),
+    }
+}
+
+/// Katalog kodu Jarva, z którego działa ta binarka (jak `instalator.APP`): najbliższy katalog nad nią z
+/// jarvo/start.py, ścieżką z argv[0] bez rozwiązywania dowiązań (jak `os.path.abspath(__file__)`).
+fn katalog_kodu() -> PathBuf {
+    let argv0 = std::env::args_os().next().unwrap_or_default();
+    let z_argv = if Path::new(&argv0).components().count() > 1 {
+        Some(argv0)
+    } else {
+        system::ktory(&argv0, None)
+    };
+    let program = z_argv
+        .and_then(|p| system::abspath(&p).ok())
+        .or_else(|| std::env::current_exe().ok())
+        .unwrap_or_default();
+    program
+        .ancestors()
+        .skip(1)
+        .find(|k| k.join("jarvo").join("start.py").is_file())
+        .or_else(|| program.parent())
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
+}
+
+/// `cli._uklad` dla `version`: przy korzeniu z polskimi znakami, którego jeszcze nie ma (Windows), układ z samego
+/// korzenia bez tworzenia czegokolwiek.
+fn uklad(env: &impl Otoczenie) -> Result<Uklad, Blad> {
+    match sciezki::uklad(env) {
+        Err(Blad::Komunikat { rodzaj: Rodzaj::Uklad, tekst }) => {
+            let root = sciezki::korzen(env)?;
+            if root.exists() {
+                return Err(Blad::komunikat(Rodzaj::Uklad, tekst));
+            }
+            let w = |n: &str| root.join(n);
+            Ok(Uklad::z_pol([root.clone(), w("program"), w("dane"), w("stan"), w("logi"), w("cache"), w("build")]))
+        }
+        wynik => wynik,
+    }
+}
+
+fn wypisz(tekst: &OsStr) {
+    let mut wyjscie = std::io::stdout().lock();
+    #[cfg(unix)]
+    let bajty = std::os::unix::ffi::OsStrExt::as_bytes(tekst).to_vec();
+    #[cfg(windows)]
+    let bajty = tekst.to_string_lossy().into_owned().into_bytes();
+    let _ = wyjscie.write_all(&bajty).and_then(|()| wyjscie.write_all(b"\n")).and_then(|()| wyjscie.flush());
+}
+
+fn awaria(a: &Awaria) -> ExitCode {
+    eprintln!("BŁĄD: {}: {} (pełny ślad: JARVO_DEBUG=1)", a.klasa, a.komunikat);
+    ExitCode::FAILURE
+}
+
+fn main() -> ExitCode {
+    let argumenty: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let (korzen, reszta) = zdejmij_korzen(&argumenty);
+    if !matches!(reszta, [p] if p == "version" || p == "wersja" || p == "--wersja") {
+        eprintln!("jarvo: ta binarka zna tylko polecenie `version` (też `wersja`, `--wersja`); reszta: python -m jarvo");
+        return ExitCode::from(2);
+    }
+    let korzen = korzen.filter(|k| !k.is_empty()).or_else(|| Proces.zmienna("JARVO_ROOT"));
+    let korzen = match korzen.map(|k| system::abspath(&system::rozwin_dom_os(&k))).transpose() {
+        Ok(k) => k.map(PathBuf::into_os_string),
+        Err(e) => return awaria(&Awaria::z_bledu(&Blad::bez_sciezki(e))),
+    };
+    let env = ZKorzeniem(korzen);
+    let u = match uklad(&env) {
+        Ok(u) => u,
+        Err(e @ Blad::Komunikat { rodzaj: Rodzaj::Uklad, .. }) => {
+            eprintln!("BŁĄD: {e}");
+            return ExitCode::FAILURE;
+        }
+        Err(e) => return awaria(&Awaria::z_bledu(&e)),
+    };
+    let wiersz = (|| -> Result<OsString, Awaria> {
+        let app = wersja::katalog_aplikacji(&u.program, &katalog_kodu())?;
+        let hermes = wersja::opis_hermesa(&app)?;
+        let numer = wersja::wersja_aplikacji(&app)?;
+        let mut wiersz = OsString::from(format!("Jarvo {numer} ("));
+        wiersz.push(app.as_os_str());
+        wiersz.push(format!("); {hermes}"));
+        Ok(wiersz)
+    })();
+    match wiersz {
+        Ok(w) => {
+            wypisz(&w);
+            ExitCode::SUCCESS
+        }
+        Err(a) => awaria(&a),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    fn argumenty(a: &[&str]) -> Vec<OsString> {
+        a.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn korzen_z_argumentow_jak_w_cli() {
+        let a = argumenty(&["--korzen", "/r", "version"]);
+        assert_eq!(zdejmij_korzen(&a), (Some(OsString::from("/r")), &a[2..]));
+        let a = argumenty(&["--korzen=/r", "--wersja"]);
+        assert_eq!(zdejmij_korzen(&a), (Some(OsString::from("/r")), &a[1..]));
+        let a = argumenty(&["version", "--korzen", "/r"]);
+        assert_eq!(zdejmij_korzen(&a), (None, &a[..]));
+        let a = argumenty(&["--korzen"]);
+        assert_eq!(zdejmij_korzen(&a), (None, &a[..]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn korzen_zastepuje_jarvo_root_z_otoczenia() {
+        let env = ZKorzeniem(Some(OsString::from("/inny")));
+        assert_eq!(env.zmienna("JARVO_ROOT"), Some(OsString::from("/inny")));
+        let u = uklad(&env).unwrap();
+        assert_eq!(u.program, PathBuf::from("/inny/program"));
+    }
+}

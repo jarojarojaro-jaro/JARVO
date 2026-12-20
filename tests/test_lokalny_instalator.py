@@ -1698,7 +1698,9 @@ def test_windows_uruchom_proces_bez_detached_zamyka_log_i_odporne_zakoncz(tmp_pa
             zlapane["kw"] = kw
 
     monkeypatch.setattr(li.os, "name", "nt")
-    monkeypatch.setattr(przenosne, "WINDOWS", True)
+    # flagi Windows z przenosne.flagi_tla (CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP); ich wartość na Windows
+    # sprawdza test Rusta przenosne::testy::flagi_procesu_w_tle
+    monkeypatch.setattr(przenosne, "flagi_tla", lambda: 0x08000000 | 0x00000200)
     monkeypatch.setattr(li.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
     monkeypatch.setattr(li.subprocess, "DETACHED_PROCESS", 0x00000008, raising=False)
     monkeypatch.setattr(li.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200, raising=False)
