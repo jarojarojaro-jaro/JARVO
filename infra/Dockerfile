@@ -31,9 +31,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
 #     adb: Twórca aplikacji steruje telefonem testowym (profil compose „android”, ~3 MB);
 #     libgtk-3-0t64: biblioteka, bez której Firefox (Camoufox) nie startuje nawet bez okna (~60 MB); dbus-x11 spełnia
 #     zależność dconf od magistrali sesji bez dbus-user-session, który ciągnąłby systemd
+#     libgl1: libGL.so.1 dla jądra CAD (OCP w venv cad); obraz Hermesa 1.0.8 go nie ma
 RUN set -e; extras=" $(echo "$JARVO_EXTRAS" | tr ',' ' ') "; \
     pkgs="pandoc qpdf ocrmypdf tesseract-ocr tesseract-ocr-pol tesseract-ocr-eng \
-          libimage-exiftool-perl jq sqlite3 adb libgtk-3-0t64 dbus-x11 \
+          libimage-exiftool-perl jq sqlite3 adb libgtk-3-0t64 dbus-x11 libgl1 \
           fonts-dejavu fonts-noto-core fonts-noto-color-emoji fonts-inter"; \
     case "$extras" in *" office "*) pkgs="$pkgs libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui";; esac; \
     apt-get -o Acquire::Retries=3 update && \
