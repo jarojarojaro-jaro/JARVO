@@ -176,7 +176,9 @@ class Serwis:
             tip = czl.get("sesja_tip") or czl.get("sesja_id")
             if tip == sid or self.db.watek_sesji(agent, sid):
                 continue
-            rotacja = bool(tip and s.get("prev_session_id") == tip)
+            # poprzednia sesja tematu jest w rodowodzie tego wątku (panel pisze do własnej sesji, więc nie musi być ostatnia)
+            poprzednia = s.get("prev_session_id")
+            rotacja = bool(tip and poprzednia and (poprzednia == tip or (self.db.watek_sesji(agent, poprzednia) or ("",))[0] == wid))
             try:
                 self.db.ustaw_sesje(wid, agent, sid, powod="rotacja" if rotacja else "przejecie", rodzic=tip)
             except ValueError:

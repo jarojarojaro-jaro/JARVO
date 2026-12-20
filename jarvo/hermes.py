@@ -554,6 +554,10 @@ def _env_pm(checkout: Path) -> dict[str, str]:
     _ustaw(env, "HERMES_HOME", str(dom_pm(checkout)))
     _ustaw(env, "PYTHONUTF8", "1")                      # wyjście pm w UTF-8 także na Windows (konsola cp1252)
     _ustaw(env, "PYTHONIOENCODING", "utf-8")
+    if WINDOWS:
+        # pm woła pnpm i uv: ich zamki i cache z %LOCALAPPDATA% (pnpm-dir-locks, pnpm-store-operation-locks)
+        # zostawały po odinstalowaniu, więc leżą w katalogu Hermesa
+        _ustaw(env, "LOCALAPPDATA", str(dom_pm(checkout) / "localappdata"))
     return env
 
 

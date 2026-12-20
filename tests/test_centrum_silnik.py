@@ -251,10 +251,14 @@ def test_hermes_telegram_do_panelu_i_panel_do_telegrama(c):
     assert moja["zrodlo"] == "telegram" and moja["agent"] is None
     assert len(_agent(os_, "Build zielony.")) == 1 and not any(x["rodzaj"] == "obca" for x in os_)
     assert c.tg_api.wyslane == []                         # Telegram → panel nie wraca do Telegrama
-    # 2. panel → Telegram: ta sama sesja tematu, lustro „🖥 prośba” + odpowiedź, jeden raz
+    # 2. panel → Telegram: panel pisze do własnej sesji (Hermes 1.0 odrzuca turę API w sesji z Telegrama), sesja
+    #    tematu zostaje w rodowodzie; lustro „🖥 prośba” + odpowiedź, jeden raz
     pid = c.wyslij("f:jarvo-jarodev", "a z panelu: wdrażamy?")["przebiegi"][0]["id"]
     p = c.do_stanu(pid, "gotowe")
-    assert p["sesja_id"] == "tg-dev-1" and p["agent"] == "jarvo-jarodev"
+    sesja_panelu = p["sesja_id"]
+    assert sesja_panelu.startswith("jarvo_r_jarvo-jarodev_n") and p["agent"] == "jarvo-jarodev"
+    assert [x["sesja_id"] for x in c.sil.db.sesje_watku(c.wid("f:jarvo-jarodev"), agent="jarvo-jarodev")] \
+        == ["tg-dev-1", sesja_panelu]
     czekaj(lambda: len(c.tg_api.wyslane) >= 2, opis="lustro w temacie")
     time.sleep(2.5)                                        # następna runda pętli rozmówców nie wysyła drugi raz
     assert c.tg_api.teksty() == ["🖥 a z panelu: wdrażamy?", "Odpowiedź: a z panelu: wdrażamy?"]
@@ -274,7 +278,10 @@ def test_hermes_telegram_do_panelu_i_panel_do_telegrama(c):
     czekaj(lambda: any(x["rodzaj"] == "system" and "Nowa sesja" in (x.get("tekst") or "") for x in c.os("f:jarvo-jarodev")),
            opis="linia Nowa sesja")
     pid = c.wyslij("f:jarvo-jarodev", "po resecie")["przebiegi"][0]["id"]
-    assert c.do_stanu(pid, "gotowe")["sesja_id"] == "tg-dev-2"
+    po = c.do_stanu(pid, "gotowe")["sesja_id"]
+    assert po.startswith("jarvo_r_jarvo-jarodev_n") and po != sesja_panelu
+    pid = c.wyslij("f:jarvo-jarodev", "druga po resecie")["przebiegi"][0]["id"]
+    assert c.do_stanu(pid, "gotowe")["sesja_id"] == po                # bez nowej sesji przy każdej wiadomości
 
 
 def test_hermes_temat_bez_sesji_zaczyna_sesje_panelu(c):
