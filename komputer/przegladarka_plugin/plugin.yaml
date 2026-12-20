@@ -1,8 +1,7 @@
 name: jarvo-przegladarka
-version: 0.2.0
-description: "Wyniki browser_* Hermesa po polsku i bez ostrzeżeń o planie Browserbase: nawigacja rozpoznaje blokadę antybotową po treści strony i podaje drogę floty (telefon, potem kanban_block), a klik, klawisz i Wstecz zwracają widok strony po ustaleniu (hak transform_tool_result). Narzędzie browser_vault_new_login (toolset browser): nowe konto agenta z hasłem, które tworzy i trzyma sejf Hermesa."
+version: 0.3.0
+description: "Narzędzie browser_vault_new_login (toolset browser): nowe konto agenta z hasłem, które tworzy i trzyma sejf Hermesa, wpisywane w formularz rejestracji kanałem browser_vault bez pokazywania hasła modelowi."
 author: "Jarvo fleet"
 kind: standalone
-provides_hooks: [transform_tool_result]
 provides_tools:
   - browser_vault_new_login

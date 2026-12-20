@@ -260,36 +260,8 @@ def test_dockerfile_hygiene():
     # Playwright pobiera przeglądarki bez sprawdzania sumy: obraz bierze tylko tę z obrazu Hermesa (sprawdza rewizję)
     assert not re.search(r"cli\.js install|playwright install", code)
     assert "chromium_headless_shell-$rev" in code and "INSTALLATION_COMPLETE" in code
-    assert "AGENT_BROWSER_EXECUTABLE_PATH" not in code   # przejąłby też silnik lightpanda
-    assert re.search(r"LIGHTPANDA_IMAGE=lightpanda/browser:[\d.]+@sha256:[0-9a-f]{64}", code)
-    assert "LIGHTPANDA_DISABLE_TELEMETRY=1" in code       # Lightpanda bez telemetrii i raportów awarii
-
-
-def test_lightpanda_version_in_docs_matches_image_pin():
-    docker = (REPO / "infra" / "Dockerfile").read_text(encoding="utf-8")
-    pin = re.search(r"^ARG LIGHTPANDA_IMAGE=lightpanda/browser:([\d.]+)@", docker, re.M).group(1)
-    sources = (REPO / "docs" / "SOURCES.md").read_text(encoding="utf-8")
-    assert f"(https://github.com/lightpanda-io/browser) {pin} |" in sources
-    toolbox = yaml.safe_load((REPO / "profiles" / "jarvo-sherlock" / "toolbox.yaml").read_text(encoding="utf-8"))
-    lp = next(t for t in toolbox["tools"] if t["name"] == "lightpanda")
-    assert str(lp["version"]) == pin
-
-
-def test_browser_versions_in_docs_match_pins_and_source_registry():
-    """Wersja w SOURCES.md = pin w obrazie, a commit przy niej = przejrzane w vendor/zrodla.yaml (spis nie opisuje
-    innej wersji niż ta, którą flota naprawdę ma)."""
-    docker = (REPO / "infra" / "Dockerfile").read_text(encoding="utf-8")
-    pkg = json.loads((REPO / "infra" / "node" / "package.json").read_text(encoding="utf-8"))
-    sources = (REPO / "docs" / "SOURCES.md").read_text(encoding="utf-8")
-    zrodla = yaml.safe_load((REPO / "vendor" / "zrodla.yaml").read_text(encoding="utf-8"))["zrodla"]
-    piny = {"browser": ("https://github.com/lightpanda-io/browser",
-                        re.search(r"^ARG LIGHTPANDA_IMAGE=lightpanda/browser:([\d.]+)@", docker, re.M).group(1)),
-            "agent-browser": ("https://github.com/vercel-labs/agent-browser", pkg["dependencies"]["agent-browser"])}
-    for nazwa, (repo, pin) in piny.items():
-        wiersz = re.search(rf"^\| \[[^]]+\]\({re.escape(repo)}\) ([\d.]+) \|.*?commit `([0-9a-f]{{7,40}})`", sources, re.M)
-        assert wiersz, nazwa
-        assert wiersz.group(1) == pin, nazwa
-        assert zrodla[nazwa]["repo"] == repo and zrodla[nazwa]["przejrzane"].startswith(wiersz.group(2)), nazwa
+    assert "LIGHTPANDA_IMAGE" not in code and "/usr/local/bin/agent-browser" not in code \
+        and "node_modules/.bin/agent-browser" not in code
 
 
 def test_monitoring_and_phone_open_no_host_ports_or_phone_home():
@@ -389,8 +361,7 @@ def test_node_tools_drop_heavy_packages_and_share_chromium():
     import json
     pkg = json.loads((REPO / "infra" / "node" / "package.json").read_text(encoding="utf-8"))
     deps = pkg["dependencies"]
-    assert "@unlighthouse/cli" not in deps and "critical" not in deps
-    assert "agent-browser" in deps
+    assert "@unlighthouse/cli" not in deps and "critical" not in deps and "agent-browser" not in deps
     assert pkg["overrides"]["dembrandt"]["playwright-core"] == "$playwright-core"
 
 
@@ -399,8 +370,8 @@ def test_node_tools_drop_heavy_packages_and_share_chromium():
 def test_profiles_use_local_chrome_and_local_stt():
     for agent in ["jarvo", "jarvo-sherlock", "jarvo-web", "jarvo-studio", "jarvo-wideo"]:
         cfg = yaml.safe_load((REPO / "profiles" / agent / "config.yaml").read_text(encoding="utf-8"))
-        assert cfg["browser"]["engine"] == "chrome", agent
-        assert cfg["browser"]["backend"] == "off", agent      # string, nie bool (YAML 1.1: off → False)
+        assert cfg["browser"]["engine"] == "auto", agent
+        assert "backend" not in cfg["browser"], agent
         assert cfg["stt"]["provider"] == "local_command", agent
         assert cfg["delegation"]["max_concurrent_children"] <= 3, agent
     host = yaml.safe_load((REPO / "profiles" / "_host" / "config.yaml").read_text(encoding="utf-8"))

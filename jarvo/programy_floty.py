@@ -179,7 +179,18 @@ def uruchom_program(nazwa: str, argv: list[str]) -> int:
         signal.signal(signal.SIGINT, stary)
 
 
+def bez_obcego_pythona() -> None:
+    """Zdejmuje PYTHONPATH i PYTHONHOME wołającego z otoczenia i z sys.path tego procesu (jak `_sh` w bin_floty.py;
+    na Windows program startuje trampoliną bez skryptu sh, więc robi to tutaj): Hermes 1.0 wskazuje nimi paczki
+    własnego Pythona, a programy floty i ich procesy potomne mają swoje."""
+    obce = {os.path.normcase(os.path.abspath(p)) for p in os.environ.pop("PYTHONPATH", "").split(os.pathsep) if p}
+    os.environ.pop("PYTHONHOME", None)
+    if obce:
+        sys.path[:] = [p for p in sys.path if os.path.normcase(os.path.abspath(p or os.curdir)) not in obce]
+
+
 def uruchom(nazwa: str, argv: list[str] | None = None) -> int:
+    bez_obcego_pythona()
     argv = list(sys.argv[1:] if argv is None else argv)
     if nazwa in SKRYPTY:
         return uruchom_skrypt(nazwa, argv)

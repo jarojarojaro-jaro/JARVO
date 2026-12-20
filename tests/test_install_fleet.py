@@ -444,26 +444,35 @@ def test_zrodlo_dystrybucji_idzie_za_buildem(tmp_path):
 
 
 BAZA_SESJI = r'''
-import json, sys
+import contextlib, json, sqlite3, sys
 from pathlib import Path
-from hermes_state import SessionDB
-db = SessionDB(Path(sys.argv[1]))
 if sys.argv[2:] == ["zasiej"]:
-    for sid in ("s-1", "s-2", "s-koniec"):
-        db.create_session(sid, "api_server")
-        db.update_system_prompt(sid, "stary SOUL")
-    db.end_session("s-koniec", "user_exit")
-print(json.dumps({sid: (db.get_session(sid) or {}).get("system_prompt") for sid in ("s-1", "s-2", "s-koniec")}))
-db.close()
+    from persistence.conversation.sessions import NewSession
+    from persistence_assembly import open_persistence, profile_scope
+    with open_persistence(profile_scope(home=Path(sys.argv[1]).parent)) as magazyn:
+        for sid in ("s-1", "s-2", "s-koniec"):
+            magazyn.sessions.create(NewSession(session_id=sid, source="api_server", system_prompt="stary SOUL"))
+        magazyn.sessions.end("s-koniec", "user_exit")
+with contextlib.closing(sqlite3.connect(sys.argv[1])) as db:
+    print(json.dumps(dict(db.execute(
+        "SELECT s.id, COALESCE(p.prompt, s.system_prompt) FROM sessions s "
+        "LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash WHERE s.id IN ('s-1', 's-2', 's-koniec')"))))
 '''
 
 
 def _python_hermesa() -> str | None:
-    """Python z venvu Hermesa (HERMES_SRC albo instalacja natywna): prawdziwy SessionDB w teście promptu."""
-    for src in [os.environ.get("HERMES_SRC") or "", "/opt/hermes",
-                *sorted(glob.glob(os.path.expanduser("~/.local/share/jarvo/program/hermes/*")))]:
-        py = Path(src) / ".venv" / "bin" / "python"
-        if src and (Path(src) / "hermes_state.py").is_file() and py.is_file():
+    """Python środowiska Hermesa (JARVO_HERMES_PYTHON obok JARVO_TEST_HERMES_SRC albo instalacja natywna): prawdziwy
+    magazyn sesji w teście promptu."""
+    src, py = os.environ.get("JARVO_TEST_HERMES_SRC"), os.environ.get("JARVO_HERMES_PYTHON")
+    if src and py and Path(py).is_file():
+        return py
+    for src in ["/opt/hermes", *sorted(glob.glob(os.path.expanduser("~/.local/share/jarvo/program/hermes/*")))]:
+        try:                                     # instalacja natywna: środowisko pm ze znacznika checkoutu
+            venv = json.loads((Path(src) / ".jarvo-hermes.json").read_text(encoding="utf-8")).get("srodowisko")
+        except (OSError, ValueError):
+            venv = None
+        py = Path(venv or Path(src) / ".venv") / "bin" / "python"
+        if (Path(src) / "persistence").is_dir() and py.is_file():       # magazyn sesji Hermesa 1.0
             return str(py)
     return None
 

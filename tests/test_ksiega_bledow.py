@@ -201,7 +201,7 @@ def test_sukces_bez_dopisku_a_czytanie_tresci_nie_przypomina(sk):
     assert dopisek(sk, "read_file", "notatka: We couldn't verify you're human") == ""
     assert dopisek(sk, "wiedza_czytaj", "We couldn't verify you're human", status="error") == ""
     # notatka z polem `narzedzia`: kod odmowy `zajete` tylko w wyniku Komputera; „zajęte” z ogonkiem to nie kod
-    assert dopisek(sk, "browser_navigate", '{"odmowa": "zajete"}') == ""
+    assert dopisek(sk, "browser_exec", '{"odmowa": "zajete"}') == ""
     assert "Ekran Komputera zajęty" in dopisek(sk, "komputer", '{"odmowa": "zajete", "powod": "ekran ma karta t_1"}')
     assert dopisek(sk, "komputer", "Wszystkie miejsca zajęte", sesja="s3") == ""
 
@@ -217,7 +217,7 @@ def test_blad_bez_notatki_prosi_o_zapis_raz(sk):
 def test_najwyzej_dwie_notatki_i_ograniczona_dlugosc(sk):
     dlugi = ("x" * 200_000 + " We couldn't verify you're human · This browser or app may not be secure · "
              "API rate limit exceeded · Iteration budget exhausted")
-    d = dopisek(sk, "browser_navigate", dlugi, status="error")
+    d = dopisek(sk, "browser_exec", dlugi, status="error")
     assert d.count("To już było:") == kb.MAX_TRAFIEN
     assert len(d) <= kb.MAX_ZNAKOW_BLOKU + len(kb.NAGLOWEK) + kb.MAX_TRAFIEN
 
@@ -230,14 +230,14 @@ def test_wynik_json_z_ucieczkami_unicode(sk):
 
 def test_nowa_notatka_w_ksiedze_widoczna_bez_restartu(sk, monkeypatch):
     monkeypatch.setattr(kb, "KONTROLA_S", 0.0)
-    assert dopisek(sk, "browser_navigate", "ERR_SSL_PROTOCOL_ERROR") == ""
+    assert dopisek(sk, "browser_exec", "ERR_SSL_PROTOCOL_ERROR") == ""
     sk.zapisz_plik("bledy/certyfikat strony nieważny", w.sklej(
         {"typ": "blad", "tagi": ["x"], "utworzono": "2026-11-17", "zmieniono": "2026-11-17", "status": "aktualna",
          "zrodlo": "test", "sygnatury": ["ERR_SSL_PROTOCOL_ERROR"], "wystapienia": 1},
         "# Certyfikat strony nieważny\n\n**Strona bez ważnego certyfikatu.**\n\nObjaw: błąd SSL.\n\n"
         "Jak poprawnie: sprawdź adres http i zgłoś właścicielowi strony.\n"))
     time.sleep(0.01)
-    assert "Certyfikat strony nieważny" in dopisek(sk, "browser_navigate", "net::ERR_SSL_PROTOCOL_ERROR")
+    assert "Certyfikat strony nieważny" in dopisek(sk, "browser_exec", "net::ERR_SSL_PROTOCOL_ERROR")
 
 
 # ------------------------------------------------------------------------------------------------ szkic i kompilacja

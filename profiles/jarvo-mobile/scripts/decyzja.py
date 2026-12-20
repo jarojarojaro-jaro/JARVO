@@ -238,7 +238,10 @@ def main(argv: list[str] | None = None) -> int:
         for k, (opis, wsp, uwaga) in FUNKCJE.items():
             print(f"{k:22} {opis}  [{', '.join(f'{r}:{v}' for r, v in wsp.items())}]" + (f"  ({uwaga})" if uwaga else ""))
         return 0
-    import yaml
+    try:
+        import hermes_yaml as yaml          # Python Hermesa 1.0: ruamel; PyYAML-a w jego środowisku nie ma
+    except ImportError:
+        import yaml
     p = yaml.safe_load(Path(args.potrzeby).read_text(encoding="utf-8")) or {}
     w = ocen(p)
     md = raport_md(w)

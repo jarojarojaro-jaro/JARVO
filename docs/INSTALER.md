@@ -89,8 +89,8 @@ Zmienna stoi przed `bash`, nie przed `curl` (inaczej dostaje ją tylko curl). Do
 prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybranego profilu).
 
 - **Rdzeń:** Hermes z venvem (brama, Telegram, kanban, panel HQ, skarbiec wiedzy), Python 3.13 (polecenie `jarvo`,
-  nadzorca), uv, git z systemu, Node.js (budowa frontu panelu), ripgrep, jq, Lightpanda i agent-browser (przeglądanie
-  stron przez agentów). Flota buduje się z wszystkimi agentami i wszystkimi ich skillami (Jarvo dla każdego to cała
+  nadzorca), uv, git z systemu, Node.js (budowa frontu panelu), ripgrep i jq. Przeglądanie stron przez agentów
+  (`browser_exec`) działa na Google Chrome z systemu (`jarvo/chrome.py`). Flota buduje się z wszystkimi agentami i wszystkimi ich skillami (Jarvo dla każdego to cała
   flota bez dodatków właściciela); dodatki dokładają tylko programy, venvy i modele. Mechanizm `zrodla_skilli`
   (`build.py --bez-zrodla`) zostaje, ale żaden dodatek dziś go nie używa.
 - **W obu profilach od 2026-11-29:** źródła skilli floty w `~/.cache/jarvo/build` to rzadkie klony jednego commitu (tylko
@@ -116,9 +116,9 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 | `dokumenty` | pandoc, qpdf, exiftool (konwersje dokumentów, PDF, metadane: Jarvo, Sherlock, Konwerter HQ) | narzędzia `pandoc`, `qpdf`, `exiftool` | ok. 0,15 GB |
 | `media` | wideo i render: Wideograf, Studio, edytor HQ, zrzuty i PDF stron Weba, HyperFrames, Lighthouse, inspo-mcp | ffmpeg, ffmpeg-playwright, fonty Inter, DejaVu i Noto, narzędzia npm floty; przeglądarka to Google Chrome z systemu (`jarvo/chrome.py`, nie pobieramy go) | ok. 1,3 GB |
 
-**Google Chrome z systemu.** Komputer Jarva i cała praca na pikselach (zrzuty, PDF, HyperFrames, Lighthouse, rendery
-3D, silnik chrome agent-browsera) biorą Google Chrome stable zainstalowany w systemie (`jarvo/chrome.py`); Jarvo go
-nie pobiera. Gdy go nie ma, instalator na końcu, `jarvo doctor` i `jarvo komputer on` podają jedno zdanie
+**Google Chrome z systemu.** Komputer Jarva, przeglądarka agentów (`browser_exec` Hermesa, `browser.executable_path`)
+i cała praca na pikselach (zrzuty, PDF, HyperFrames, Lighthouse, rendery 3D) biorą Google Chrome stable zainstalowany
+w systemie (`jarvo/chrome.py`); Jarvo go nie pobiera. Gdy go nie ma, instalator na końcu, `jarvo doctor` i `jarvo komputer on` podają jedno zdanie
 z poleceniem: Linux `wget -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
 && sudo apt install -y /tmp/chrome.deb` (arm64: `_arm64.deb`), macOS i Windows https://www.google.com/chrome.
 Dawne kopie Chrome for Testing (`narzedzia/chrome-headless-shell` 283 MB, `chrome-komputer` 413 MB) usuwa sprzątanie
@@ -141,10 +141,8 @@ Dawne kopie Chrome for Testing (`narzedzia/chrome-headless-shell` 283 MB, `chrom
 | `program/app/<sha>` | 44 MB na wersję (tu 3 wersje: 133 MB) | bootstrap, `jarvo update` | polecenie jarvo, nadzorca, flota | rdzeń |
 | `program/web-dist` | 3 MB | krok „Front panelu” | panel HQ | rdzeń |
 | `narzedzia/node` | 230 MB (w tym include 67) | `node` | budowa frontu panelu (npm), narzędzia npm floty, MCP z Node | rdzeń |
-| `narzedzia/python313` | 112 MB | `python313` (bootstrap) | polecenie jarvo, nadzorca, Hermes (.venv), nakładka agent-browsera | rdzeń |
-| `narzedzia/lightpanda` | 75 MB | `lightpanda` | przeglądarka agentów (Hermes browser_*) | rdzeń |
+| `narzedzia/python313` | 112 MB | `python313` (bootstrap) | polecenie jarvo, nadzorca, Hermes (.venv), `manimgx` | rdzeń |
 | `narzedzia/uv` | 37 MB | `uv` (bootstrap) | instalator (Hermes, venvy) | rdzeń |
-| `narzedzia/agent-browser` | 20 MB | `agent-browser` | przeglądanie stron przez agentów | rdzeń |
 | `narzedzia/ripgrep`, `narzedzia/jq` | 6 MB, 2 MB | `ripgrep`, `jq` | search_files Hermesa, skille (Łowca, Mobile, Wideograf), HQ | rdzeń |
 | `narzedzia/python312` | 111 MB | `python312` | Python venvów `narzedzia`, `ocr`, `claude-seo` | dodatek |
 | `venvs/narzedzia-*` | 814 MB | venv `narzedzia` | jarvo-tts, jarvo-stt, wektory skarbca, trafilatura i yt-dlp (Jarvo, Sherlock), konwertuj.py (pikepdf), Camoufox | `narzedzia`, `lektor` |
@@ -170,19 +168,19 @@ Dawne kopie Chrome for Testing (`narzedzia/chrome-headless-shell` 283 MB, `chrom
 
 | Część | MB | Skąd liczba |
 |---|---|---|
-| narzędzia rdzenia (Python 3.13 112, Node.js 230, Lightpanda 75, uv 37, agent-browser 20, ripgrep 6, jq 2) | 482 | `du` pełnej instalacji |
+| narzędzia rdzenia (Python 3.13 112, Node.js 230, uv 37, ripgrep 6, jq 2) | 387 | `du` pełnej instalacji |
 | Hermes bez .git, website i tests (z .venv 403) | 579 | 900 minus 238 (.git), 29 (website) i 54 (tests) z `du` |
 | kod Jarva jednej wersji i front panelu | 48 | `du` (44 i 3) |
 | `<root>/build` lekkiej floty | 74 | build lekki do katalogu próbnego |
 | profile floty w `<dane>` | ok. 150 | stała FLOTA_MB (kopie profili z buildu i wtyczki) |
 | źródła skilli (rzadkie, bez `media` i `seo`) | 37 | `du` cache próbnego |
-| **razem** | **ok. 1370 (1,37 GB)** | po sprzątaniu (cache uv i npm usunięte) |
+| **razem** | **ok. 1275 (1,28 GB)** | po sprzątaniu (cache uv i npm usunięte) |
 
 Szacunek instalatora z manifestu (`potrzebne_miejsce`, stałe z zapasem, `jarvo doctor` przed instalacją) to dla
-lekkiej 1,5 GB po sprzątaniu i 2,3 GB w szczycie instalacji (pełna: 5,9 GB i 9,4 GB). Do tego dochodzą dane, które
+lekkiej 3,3 GB po sprzątaniu i 5,5 GB w szczycie instalacji (pełna: 7,2 GB i 11,8 GB). Do tego dochodzą dane, które
 rosną w pracy (sesje, skarbiec, logi), a `jarvo update` trzyma obok poprzednią wersję kodu i Hermesa, dopóki jej nie
 sprzątnie. Pobranie dla linux-arm64: archiwa narzędzi rdzenia 176 MB z manifestu (pełna 591 MB, do tego koła venvów
-469 MB, modele 495 MB, Tesseract i paczki npm floty), koła Hermesa ok. 0,35 GB, paczki npm frontu ok. 0,3 GB
+469 MB, modele 495 MB, Tesseract i paczki npm floty), Hermes z narzędziami swojego menedżera ok. 1,5 GB, paczki frontu ok. 0,8 GB
 i rzadkie klony źródeł skilli ok. 40 MB (szacunek).
 
 ---

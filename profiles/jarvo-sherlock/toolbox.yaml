@@ -30,26 +30,6 @@ tools:
     autonomy: A0
     optional: true           # tylko z JARVO_EXTRAS="docling"
     notes: "Ciężki (modele ML, ~1–2 GB). Instalowany w obrazie tylko z JARVO_EXTRAS=\"docling\"."
-  - name: lightpanda
-    source: https://github.com/lightpanda-io/browser
-    license: AGPL-3.0 (niezmodyfikowana binarka, osobny program)
-    version: "1.0.10"
-    install: {method: image, spec: "obraz: COPY z lightpanda/browser (infra/Dockerfile); natywnie: plik z wydania (vendor/natywne.yaml), na Windows brak wydania"}
-    integration: hermes-browser-engine
-    used_by_skills: [metoda-sherlocka, blocked-page-recovery]
-    healthcheck: "lightpanda version"
-    autonomy: A0
-    notes: "Silnik browser_* (browser.engine: lightpanda, ~30 MB RAM na sesję). Zrzuty i trudne strony: Hermes sam przełącza na Chromium. Czysty tekst strony bez przeglądarki: `lightpanda fetch --dump markdown <url>`. Od 1.0.0 CORS jak w Chromium; telemetria wyłączona (`LIGHTPANDA_DISABLE_TELEMETRY`, w obrazie i w manifeście). Windows: Lightpanda nie ma wydania, build wpisuje silnik chrome, a strony z JavaScriptem czyta browser_*."
-  - name: agent-browser
-    source: https://github.com/vercel-labs/agent-browser
-    license: Apache-2.0
-    version: see-infra
-    install: {method: npm, spec: agent-browser}
-    integration: hermes-browser-driver
-    used_by_skills: [metoda-sherlocka, blocked-page-recovery]
-    healthcheck: "agent-browser --version"
-    autonomy: A0
-    notes: "Za nakładką Jarva bez serwera podglądu: obraz infra/bin/agent-browser, natywnie infra/bin/agent_browser.py w bin-floty (binarka z manifestu)."
   - name: camoufox
     source: https://github.com/daijro/camoucat
     license: MPL-2.0 (przeglądarka, niezmodyfikowana binarka), MIT (biblioteka camoufox)
@@ -59,7 +39,7 @@ tools:
     used_by_skills: [ostrozna-przegladarka, metoda-sherlocka]
     healthcheck: "python3 @@REPO_DIR@@/shared/skills/ostrozna-przegladarka/scripts/ostrozna.py --sprawdz"
     autonomy: A1
-    notes: "Zapasowa przeglądarka tylko po odmowie zwykłej (extract.py albo browser_* z 403/429, „Just a moment…”, captcha; archiwum z blocked-page-recovery nie wystarcza): `ostrozna.py <url>`. Jedna naraz, ~0,8 GB RAM, 20 s odstępu i 30 stron domeny na dobę, robots.txt, bez klikania captchy i logowania; jej odmowa = blokada. Serwisy za Cloudflare zwykle odmawiają dalej."
+    notes: "Zapasowa przeglądarka tylko po odmowie zwykłej (extract.py albo browser_exec z 403/429, „Just a moment…”, captcha; archiwum z blocked-page-recovery nie wystarcza): `ostrozna.py <url>`. Jedna naraz, ~0,8 GB RAM, 20 s odstępu i 30 stron domeny na dobę, robots.txt, bez klikania captchy i logowania; jej odmowa = blokada. Serwisy za Cloudflare zwykle odmawiają dalej."
   - name: exiftool
     source: https://github.com/exiftool/exiftool
     license: GPL-3.0 (CLI, osobny program)
@@ -79,7 +59,7 @@ sidecars:
     url_env: SEARXNG_URL
     healthcheck: "curl -fsS \"$SEARXNG_URL/search?q=test&format=json\" >/dev/null"
 
-hermes_skills: [blocked-page-recovery, searxng-search, duckduckgo-search, scrapling, arxiv, youtube-content, reddit-reading, rss-feeds, blogwatcher, competitor-news-monitor, domain-intel, osint-investigation]
+hermes_skills: [blocked-page-recovery, scrapling, arxiv, youtube-content, reddit-reading, rss-feeds, blogwatcher, competitor-news-monitor, domain-intel, osint-investigation]
 hermes_plugins: [openalex]   # opcjonalnie: `hermes -p jarvo-sherlock plugins install <nazwa>`
 mcp_servers: []
 env_requires: [OPENROUTER_API_KEY]

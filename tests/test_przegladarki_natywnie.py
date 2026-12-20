@@ -19,19 +19,19 @@ from conftest import load_script
 AUDIT = load_script("profiles/jarvo-web/scripts/audit.py", "audit")       # brand_extract.py importuje go jako `audit`
 BRAND = load_script("profiles/jarvo-web/scripts/brand_extract.py")
 FANOUT = load_script("profiles/jarvo-sherlock/scripts/search_fanout.py")
-AB = load_script("infra/bin/agent_browser.py", "agent_browser_przegladarki")
+MANIMGX = load_script("jarvo/manimgx.py", "manimgx_przegladarki")
 WINDOWS = os.name == "nt"
 PYTHON_BAZOWY = Path(sys.base_prefix) / "python.exe" if WINDOWS else Path(sys.executable)
 
 
 def program(katalog: Path, nazwa: str, kod: str) -> Path:
-    """Atrapa jak prawdziwy program: na Windows .exe (launcher z agent_browser.program), bo .cmd przepuszcza argumenty
+    """Atrapa jak prawdziwy program: na Windows .exe (launcher z manimgx.program), bo .cmd przepuszcza argumenty
     przez cmd.exe (adres z „&” to tam dwa polecenia); na POSIX atrapy.program."""
     if not WINDOWS:
         return atrapy.program(katalog, nazwa, kod)
     katalog.mkdir(parents=True, exist_ok=True)
     try:
-        dane = AB.program(PYTHON_BAZOWY, kod.encode("utf-8"), opis="# atrapa")
+        dane = MANIMGX.program(PYTHON_BAZOWY, kod.encode("utf-8"), opis="# atrapa")
     except FileNotFoundError as e:
         pytest.skip(str(e))
     (katalog / f"{nazwa}.exe").write_bytes(dane)

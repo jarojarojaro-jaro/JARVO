@@ -1,10 +1,12 @@
 """Czytnik sesji Hermesa do osi czasu wątku: wiersze jednej sesji z state.db profilu, tylko do odczytu.
 
-- **Główna droga: projekcja Hermesa.** `SessionDB(<state.db>, read_only=True).get_messages(sid,
-  include_compacted=True)` i `hermes_cli.web_routers.sessions._project_for_display(rows, home=<profil>)`, czyli
-  to samo, co robi `GET /api/sessions/{id}/messages` dashboardu Hermesa: kolejność po id / `display_order` (nigdy
-  po czasie), jedna pozycja na pokolenie kompresji, bez wierszy `model_only`, streszczenia kompresji rzutowane,
-  nieoznaczone nieudane tury jako `failed_turn`. `read_only=True`: Hermes nie dopisuje `display_order` (brak zapisu).
+- **Główna droga: projekcja Hermesa.** `persistence_assembly.open_persistence_reader(<state.db>)` i
+  `store.messages.read_transcript(sid, TranscriptRead(view=TranscriptView.DISPLAY))` (`as_wire_row()`) oraz
+  `hermes_cli.web_routers.sessions._project_for_display(rows, home=<profil>)`, czyli to samo, co robi
+  `GET /api/sessions/{id}/messages` dashboardu Hermesa: kolejność po id / `display_order` (nigdy po czasie),
+  jedna pozycja na pokolenie kompresji i `message_uid`, bez wierszy `model_only`, streszczenia kompresji
+  rzutowane, nieoznaczone nieudane tury jako `failed_turn`. `open_persistence_reader`: tylko do odczytu,
+  nigdy nie tworzy, nie migruje i nie dopisuje `display_order` (brak zapisu).
 - **Zapasowo: surowy SQL tylko do odczytu** (`file:…?mode=ro` z `Path.as_uri()`), gdy Hermesa nie da się
   zaimportować albo jego odczyt się wyłożył. Te same reguły z kolumn: wiersze widoczne (`active = 1 OR
   compacted = 1`) bez `model_only`; przy pełnym indeksie wyświetlania grupy po `display_order` z wierszem
@@ -34,7 +36,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
-PREFIKS_JSON = "\x00json:"                    # hermes_state.SessionDB._CONTENT_JSON_PREFIX (treść listowa)
+PREFIKS_JSON = "\x00json:"                    # persistence.conversation.messages.CONTENT_JSON_PREFIX (treść listowa)
 PRZEDROSTKI_STRESZCZENIA = ("[CONTEXT COMPACTION — ", "[CONTEXT SUMMARY]:")
 GRANICA_SCALENIA = "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]"
 # Kontekst tury (pamięć i `pre_llm_call`) Hermes dopisuje wiadomości z obrazami jako ostatnią część tekstu i utrwala
@@ -45,6 +47,10 @@ KONIEC_STRESZCZENIA = "--- END OF CONTEXT SUMMARY — respond to the message bel
 NIEUDANA_TURA = (                             # agent/turn_failure_copy.py: dokładny tekst, wtedy `failed_turn`
     "Your request was not processed. Send it again if you still want me to carry it out.",
     "This turn did not complete. Some actions may already have run; verify their effects before resending.",
+    "An automated delivery was interrupted and was not run again. Some actions may already have run; verify their effects.",
+    "Hermes restarted before it finished your last message, so that request was stopped and will not be run again. "
+    "It may have partly run: check what it did before you send it again. The conversation is not paused, so your next "
+    "message runs normally.",
 )
 BRAK_SESJI = "brak_sesji"
 PROFIL_RE = re.compile(r"^[a-z0-9-]+$")
@@ -68,7 +74,7 @@ class SchematZmieniony(RuntimeError):
 # ----------------------------------------------------------------------------------------------- wspólne
 
 def uri_tylko_odczyt(state_db: Path | str) -> str:
-    """`file:` URI z `mode=ro`; `as_uri()` koduje `?` i `#` w ścieżce (jak hermes_state_holders.read_only_db_uri)."""
+    """`file:` URI z `mode=ro`; `as_uri()` koduje `?` i `#` w ścieżce (jak sqlite_support.read_only_db_uri)."""
     return Path(state_db).resolve().as_uri() + "?mode=ro"
 
 
@@ -239,7 +245,7 @@ def tekst_tresci(content: Any) -> str:
 
 
 def _dekoduj_tresc(raw: Any) -> Any:
-    """Dekoduje treść listową zapisaną z `PREFIKS_JSON` (jak `SessionDB._decode_content`)."""
+    """Dekoduje treść listową zapisaną z `PREFIKS_JSON` (jak `_decode_content` w magazynie SQLite Hermesa)."""
     if isinstance(raw, str) and raw.startswith(PREFIKS_JSON):
         return _json(raw[len(PREFIKS_JSON):], raw)
     return raw
@@ -302,6 +308,18 @@ def _meta(raw: Any) -> dict | None:
     return m if isinstance(m, dict) else None
 
 
+def rodzaj_wiersza(rola: str, display_kind: Any, meta: dict | None) -> str | None:
+    """`display_kind` wiersza albo None dla zwykłej wiadomości. Hermes 1.0 zapisuje każdą prośbę przyjętą przez
+    `/v1/runs` jako `internal_notification` z `display_metadata.submission_id` = identyfikator przebiegu (`run_…`;
+    gateway/session_ingress.py: `event.internal = True` dla wejścia API), a to jest wiadomość rozmowy, nie komunikat
+    Hermesa: bez tej reguły prośba z panelu stałaby na osi jako „Komunikat systemowy”, a odpowiedź osobno."""
+    rodzaj = str(display_kind) if display_kind else None
+    if (rola == "user" and rodzaj == "internal_notification"
+            and str((meta or {}).get("submission_id") or "").startswith("run_")):
+        return None
+    return rodzaj
+
+
 def normalizuj(m: dict, sesja_id: str) -> dict:
     """Wiadomość po projekcji (Hermesa albo zapasowej) → pozycja czytnika o stałych polach."""
     tool_calls = m.get("tool_calls")
@@ -327,18 +345,13 @@ def normalizuj(m: dict, sesja_id: str) -> dict:
         "tool_call_id": m.get("tool_call_id"),
         "tool_name": m.get("tool_name"),
         "ts": ts,
-        "rodzaj": m.get("display_kind") or None,
+        "rodzaj": rodzaj_wiersza(rola, m.get("display_kind"), _meta(m.get("display_metadata"))),
         "meta": _meta(m.get("display_metadata")),
         "podsumowanie": podsumowanie,
         "aktywny": bool(m.get("active", 1)),
         "skompaktowany": bool(m.get("compacted", 0)),
         "klucz": hashlib.sha256(f"{rola}|{ts!r}|{tresc}".encode("utf-8", "surrogatepass")).hexdigest()[:16],
     }
-
-
-def _sesja_istnieje(state_db: Path | str, sesja_id: str) -> bool:
-    with _odczyt(state_db) as conn:
-        return conn.execute("SELECT 1 FROM sessions WHERE id = ?", (sesja_id,)).fetchone() is not None
 
 
 # ----------------------------------------------------------------------------------------------- droga zapasowa
@@ -354,7 +367,7 @@ def _skrot_tozsamosci(r: sqlite3.Row) -> bytes:
 
 def _skroty_tozsamosci_wiersza(r: sqlite3.Row, *, hermes: bool) -> list[bytes]:
     """Skróty tożsamości widocznego wiersza bez indeksu; w trybie Hermesa dla nośnika kompresji obejmuje też
-    rozpakowaną treść użytkownika (SessionDB._display_dedupe_key) albo znacznik czasu dla treści listowej."""
+    rozpakowaną treść użytkownika (`_display_dedupe_key`) albo znacznik czasu dla treści listowej."""
     out = [_skrot_tozsamosci(r)]
     surowa = r["content"]
     tresc = _dekoduj_tresc(surowa) if hermes else surowa
@@ -387,7 +400,7 @@ def _wiersze_widoku(conn: sqlite3.Connection, sesja_id: str,
     if kolumny is None:
         kolumny = {r[1] for r in conn.execute("PRAGMA table_info(messages)")}
     indeks = _ma_pelny_indeks(conn, sesja_id, kolumny)
-    if indeks:     # jak SessionDB._display_rows_from_conn: grupa display_order, w niej (active, id) najwyższe
+    if indeks:     # jak `_display_rows_from_conn`: grupa display_order, w niej (active, id) najwyższe
         return conn.execute(
             f"""WITH page AS (SELECT display_order FROM messages WHERE session_id = ?{_WIDOCZNE}{_BEZ_MODEL_ONLY}
                               GROUP BY display_order)
@@ -397,7 +410,7 @@ def _wiersze_widoku(conn: sqlite3.Connection, sesja_id: str,
                       AND (candidate.active = 1 OR candidate.compacted = 1){_BEZ_MODEL_ONLY}
                     ORDER BY candidate.active DESC, candidate.id DESC LIMIT 1)
                 ORDER BY page.display_order ASC""", (sesja_id, sesja_id)).fetchall()
-    # stara sesja bez indeksu (jak SessionDB._legacy_display_page): tożsamość, kolejność pierwszego wystąpienia
+    # stara sesja bez indeksu (jak `_legacy_display_page`): tożsamość, kolejność pierwszego wystąpienia
     wybrane: dict[tuple, sqlite3.Row] = {}
     for r in conn.execute("SELECT * FROM messages WHERE session_id = ?" + _WIDOCZNE + " ORDER BY id ASC", (sesja_id,)):
         if (_meta(r["display_metadata"]) or {}).get("model_only"):
@@ -410,7 +423,7 @@ def _wiersze_widoku(conn: sqlite3.Connection, sesja_id: str,
 
 
 def _jak_hermes(r: sqlite3.Row) -> dict:
-    """Wiersz jak SessionDB._row_to_message_dict (treść i tool_calls zdekodowane, flaga streszczenia)."""
+    """Wiersz jak `TranscriptRow.as_wire_row` (treść i tool_calls zdekodowane, flaga streszczenia)."""
     m = {k: r[k] for k in r.keys() if k not in ("display_identity", "display_order")}
     if m.pop("_compressed_summary", 0):
         m["_compressed_summary"] = True
@@ -458,10 +471,11 @@ def czytaj_zapasowo(state_db: Path | str, sesja_id: str) -> list[dict] | None:
 # ----------------------------------------------------------------------------------------------- droga Hermesa
 
 def _hermes():
-    """(SessionDB, _project_for_display) albo ImportError (poza obrazem Hermesa)."""
-    from hermes_state import SessionDB                                       # noqa: PLC0415
-    from hermes_cli.web_routers.sessions import _project_for_display        # noqa: PLC0415
-    return SessionDB, _project_for_display
+    """(open_persistence_reader, TranscriptRead, TranscriptView, _project_for_display) albo ImportError."""
+    from persistence_assembly import open_persistence_reader                        # noqa: PLC0415
+    from persistence.conversation.messages import TranscriptRead, TranscriptView    # noqa: PLC0415
+    from hermes_cli.web_routers.sessions import _project_for_display                # noqa: PLC0415
+    return open_persistence_reader, TranscriptRead, TranscriptView, _project_for_display
 
 
 def hermes_dostepny() -> bool:
@@ -472,16 +486,22 @@ def hermes_dostepny() -> bool:
     return True
 
 
+def _wiersze_hermesa(open_reader, TranscriptRead, TranscriptView, state_db: Path | str, sesja_id: str,
+                     *, sprawdz_sesje: bool = False) -> list[dict] | None:
+    """Wiersze widoku `DISPLAY` jednej sesji z `open_persistence_reader` (tylko odczyt, bez zapisu)."""
+    with open_reader(Path(state_db), record_init_error=False) as store:
+        if sprawdz_sesje and store.sessions.get(sesja_id) is None:
+            return None
+        wiersze = store.messages.read_transcript(sesja_id, TranscriptRead(view=TranscriptView.DISPLAY))
+        return [w.as_wire_row() for w in wiersze]
+
+
 def czytaj_hermes(state_db: Path | str, sesja_id: str, home: Path | str | None = None) -> list[dict] | None:
-    """Pozycje sesji przez projekcję Hermesa (SessionDB tylko do odczytu); None = sesji nie ma."""
-    SessionDB, projekcja = _hermes()
-    if not _sesja_istnieje(state_db, sesja_id):
+    """Pozycje sesji przez projekcję Hermesa (`open_persistence_reader`, tylko do odczytu); None = sesji nie ma."""
+    open_reader, TranscriptRead, TranscriptView, projekcja = _hermes()
+    wiersze = _wiersze_hermesa(open_reader, TranscriptRead, TranscriptView, state_db, sesja_id, sprawdz_sesje=True)
+    if wiersze is None:
         return None
-    db = SessionDB(Path(state_db), read_only=True)
-    try:
-        wiersze = db.get_messages(sesja_id, include_compacted=True)
-    finally:
-        db.close()
     return [normalizuj(m, sesja_id) for m in projekcja(wiersze, home=home)]
 
 
@@ -490,7 +510,10 @@ def czytaj_hermes(state_db: Path | str, sesja_id: str, home: Path | str | None =
 # OCTET_LENGTH (SQLite >= 3.43) czyta długość z nagłówka rekordu bez dekodowania UTF-8 treści.
 _DLUGOSC_SQL = "OCTET_LENGTH" if sqlite3.sqlite_version_info >= (3, 43, 0) else "LENGTH"
 _AGREGAT_ORDER_BY = sqlite3.sqlite_version_info >= (3, 44, 0)
-_ODCISK_DODATKI = ("display_kind", "display_metadata", "reasoning", "reasoning_content", "codex_message_items")
+_ODCISK_DODATKI = (
+    "display_kind", "display_metadata", "reasoning", "reasoning_content", "codex_message_items",
+    "message_uid", "absorbed_message_uids",
+)
 _SQL_ODCISK_CACHE: dict[tuple[frozenset[str], bool], tuple[str, str, str]] = {}
 
 
@@ -581,9 +604,11 @@ def _odcisk_caly(conn: sqlite3.Connection, sesja_id: str, kolumny: frozenset[str
     return odcisk, int(r[0])
 
 
-def _dopisz_nowe(nowe: list[sqlite3.Row], stary: dict, *, hermes: bool) -> tuple[list[sqlite3.Row], int, set[bytes] | None] | None:
+def _dopisz_nowe(
+    nowe: list[sqlite3.Row], stary: dict, *, hermes: bool
+) -> tuple[list[sqlite3.Row], int, set[bytes] | None, set[str] | None] | None:
     """Sprawdza, czy nowe wiersze (`id > max_id`) są czystym dopiskiem na koniec sesji. Zwraca (widoczne do
-    dodania, nowe max_order, nowe tożsamości) albo None, gdy potrzebny jest pełny odczyt."""
+    dodania, nowe max_order, nowe tożsamości, nowe message_uid) albo None, gdy potrzebny jest pełny odczyt."""
     do_dodania: list[sqlite3.Row] = []
     indeks = stary["indeks"]
     max_order = stary["max_order"]
@@ -591,8 +616,22 @@ def _dopisz_nowe(nowe: list[sqlite3.Row], stary: dict, *, hermes: bool) -> tuple
     stare_toz: set[bytes] = stary["tozsamosci"] or set()
     kolumny = stary["kolumny"]
     ma_codex = "codex_message_items" in kolumny
+    ma_uid = hermes and "message_uid" in kolumny
+    ma_abs = hermes and "absorbed_message_uids" in kolumny
+    stare_uids: set[str] = stary.get("uids") or set()
+    nowe_uids: set[str] | None = set() if ma_uid else None
 
     for r in nowe:
+        if ma_abs:
+            abs_uids = r["absorbed_message_uids"]
+            if abs_uids and abs_uids != "[]":
+                return None
+        if ma_uid:
+            uid = r["message_uid"]
+            if uid:
+                if uid in stare_uids or uid in nowe_uids:
+                    return None
+                nowe_uids.add(uid)
         if not (r["active"] == 1 or r["compacted"] == 1):
             continue
         if indeks:
@@ -620,11 +659,12 @@ def _dopisz_nowe(nowe: list[sqlite3.Row], stary: dict, *, hermes: bool) -> tuple
             if ma_codex and r["codex_message_items"]:
                 return None
         do_dodania.append(r)
-    return do_dodania, max_order, nowe_toz
+    return do_dodania, max_order, nowe_toz, nowe_uids
 
 
 def _stan_sesji(sesja_id: str, tryb: str, kolumny: frozenset[str], ma_trigger: bool, indeks: bool, max_id: int,
-                max_order: int, odcisk: bytes, tozsamosci: set[bytes] | None, pozycje: list[dict]) -> dict:
+                max_order: int, odcisk: bytes, tozsamosci: set[bytes] | None, pozycje: list[dict],
+                *, uids: set[str] | None = None) -> dict:
     return {
         "sesja_id": sesja_id,
         "tryb": tryb,
@@ -635,6 +675,7 @@ def _stan_sesji(sesja_id: str, tryb: str, kolumny: frozenset[str], ma_trigger: b
         "max_order": max_order,
         "odcisk": odcisk,
         "tozsamosci": tozsamosci,
+        "uids": uids,
         "pozycje": pozycje,
     }
 
@@ -645,7 +686,7 @@ def czytaj_przyrostowo(state_db: Path | str, sesja_id: str, stary: dict | None =
     `id > max_id`; pełny odczyt robi przy pierwszym czytaniu albo zmianie w istniejących wierszach. None = brak sesji."""
     tryb = "hermes" if hermes else "zapasowy"
     if hermes:
-        SessionDB, projekcja = _hermes()
+        open_reader, TranscriptRead, TranscriptView, projekcja = _hermes()
 
     with _odczyt(state_db) as conn:
         if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (sesja_id,)).fetchone() is None:
@@ -675,12 +716,15 @@ def czytaj_przyrostowo(state_db: Path | str, sesja_id: str, stary: dict | None =
                         ).fetchall()
                         wynik_dopisku = _dopisz_nowe(nowe_wiersze, stary, hermes=hermes)
                         if wynik_dopisku is not None:
-                            do_dodania, max_order, nowe_toz = wynik_dopisku
+                            do_dodania, max_order, nowe_toz, nowe_uids = wynik_dopisku
                             s_nowy = conn.execute(sql_po, (sesja_id, stary_max)).fetchone()[0]
                             _, odcisk_nowy = _hasz_odcisku(s_stary, s_nowy)
+                            uids = ((stary["uids"] | nowe_uids)
+                                    if (stary.get("uids") is not None and nowe_uids is not None) else stary.get("uids"))
                             if not do_dodania:
                                 nowy_stan = _stan_sesji(sesja_id, tryb, kolumny, ma_trigger, stary["indeks"], nowy_max,
-                                                        max_order, odcisk_nowy, stary["tozsamosci"], stary["pozycje"])
+                                                        max_order, odcisk_nowy, stary["tozsamosci"], stary["pozycje"],
+                                                        uids=uids)
                                 return stary["pozycje"], nowy_stan, "bez_zmian"
                             if hermes:
                                 zrzut = list(projekcja([_jak_hermes(r) for r in do_dodania], home=home))
@@ -690,7 +734,7 @@ def czytaj_przyrostowo(state_db: Path | str, sesja_id: str, stary: dict | None =
                             pozycje = [*stary["pozycje"], *nowe_poz]
                             toz = (stary["tozsamosci"] | nowe_toz) if nowe_toz is not None else None
                             nowy_stan = _stan_sesji(sesja_id, tryb, kolumny, ma_trigger, stary["indeks"], nowy_max,
-                                                    max_order, odcisk_nowy, toz, pozycje)
+                                                    max_order, odcisk_nowy, toz, pozycje, uids=uids)
                             return pozycje, nowy_stan, "przyrost"
 
             # Pełny odczyt (pierwszy raz, zmiana w miejscu, kompresja lub utrata indeksu)
@@ -704,7 +748,7 @@ def czytaj_przyrostowo(state_db: Path | str, sesja_id: str, stary: dict | None =
                 stan = _stan_sesji(sesja_id, tryb, kolumny, ma_trigger, indeks, max_id, max_order, odcisk, toz, pozycje)
                 return pozycje, stan, "pelny"
 
-            # Metadane dla pełnego odczytu drogi Hermesa zebrane z tej samej migawki przed SessionDB
+            # Metadane dla pełnego odczytu drogi Hermesa zebrane z tej samej migawki przed open_persistence_reader
             if indeks:
                 r_max = conn.execute(
                     "SELECT COALESCE(MAX(display_order), 0) FROM messages WHERE session_id = ?"
@@ -716,19 +760,23 @@ def czytaj_przyrostowo(state_db: Path | str, sesja_id: str, stary: dict | None =
                 max_order = 0
                 toz = {s for r in _wiersze_widoku(conn, sesja_id, kolumny_set)
                        for s in _skroty_tozsamosci_wiersza(r, hermes=True)}
+            uids = ({
+                r[0] for r in conn.execute(
+                    "SELECT DISTINCT message_uid FROM messages WHERE session_id = ? "
+                    "AND message_uid IS NOT NULL AND message_uid != ''", (sesja_id,)
+                )
+            } if "message_uid" in kolumny_set else None)
         finally:
             conn.execute("ROLLBACK")
 
-    # Pełny odczyt drogą Hermesa poza transakcją _odczyt (SessionDB otwiera własne połączenie ro)
-    db = SessionDB(Path(state_db), read_only=True)
-    try:
-        wiersze = db.get_messages(sesja_id, include_compacted=True)
-    finally:
-        db.close()
+    # Pełny odczyt drogą Hermesa poza transakcją _odczyt (open_persistence_reader otwiera własne połączenie ro)
+    wiersze = _wiersze_hermesa(open_reader, TranscriptRead, TranscriptView, state_db, sesja_id, sprawdz_sesje=True)
+    if wiersze is None:
+        return None, None, "brak"
     pozycje = [normalizuj(m, sesja_id) for m in projekcja(wiersze, home=home)]
-    # Gdy między migawką a SessionDB dopisano nowsze wiersze, nie zapisujemy mylnego odcisku (następny odczyt wyrówna)
+    # Gdy między migawką a odczytem Hermesa dopisano nowsze wiersze, nie zapisujemy mylnego odcisku (następny odczyt wyrówna)
     max_z_hermesa = max((p["id"] for p in pozycje), default=0)
-    stan = (_stan_sesji(sesja_id, tryb, kolumny, ma_trigger, indeks, max_id, max_order, odcisk, toz, pozycje)
+    stan = (_stan_sesji(sesja_id, tryb, kolumny, ma_trigger, indeks, max_id, max_order, odcisk, toz, pozycje, uids=uids)
             if max_z_hermesa <= max_id else None)
     return pozycje, stan, "pelny"
 
@@ -1022,10 +1070,11 @@ def wiadomosci_po(state_db: Path | str, sesje: list[str], po_id: int) -> list[tu
                             f"{_WIDOCZNE} ORDER BY id", (*sesje, po_id)).fetchall()
         out, pozycje = [], set()
         for r in rows:
-            rodzaj = str(r["display_kind"] or "")
+            meta = _meta(r["display_metadata"]) or {}
+            rodzaj = rodzaj_wiersza(r["role"], r["display_kind"], meta) or ""
             if r["role"] == "assistant" and (rodzaj not in ("", "failed_turn") or _json(r["tool_calls"], None)):
                 continue
-            if (r["role"] == "user" and rodzaj) or (_meta(r["display_metadata"]) or {}).get("model_only"):
+            if (r["role"] == "user" and rodzaj) or meta.get("model_only"):
                 continue
             tekst = _tresc_wiersza(r["content"], r["role"] == "user").strip()
             if not tekst:
@@ -1118,9 +1167,12 @@ def ostatni_uzytkownika(state_db: Path | str, sesje: list[str]) -> tuple[str, st
     if not sesje:
         return "", ""
     with _odczyt(state_db) as conn:
-        r = conn.execute(f"SELECT content, display_kind FROM messages WHERE session_id IN ({_w(sesje)}) "
-                         f"AND role = 'user' ORDER BY id DESC LIMIT 1", sesje).fetchone()
-    return (_tresc_wiersza(r["content"], True), str(r["display_kind"] or "")) if r else ("", "")
+        r = conn.execute(f"SELECT content, display_kind, display_metadata FROM messages "
+                         f"WHERE session_id IN ({_w(sesje)}) AND role = 'user' ORDER BY id DESC LIMIT 1",
+                         sesje).fetchone()
+    if not r:
+        return "", ""
+    return _tresc_wiersza(r["content"], True), rodzaj_wiersza("user", r["display_kind"], _meta(r["display_metadata"])) or ""
 
 
 STEER_OTWARCIE = "[OUT-OF-BAND USER MESSAGE"          # agent/prompt_builder.py STEER_MARKER_OPEN (początek)

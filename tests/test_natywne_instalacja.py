@@ -89,7 +89,7 @@ def test_narzedzia_instalacji_z_manifestu_w_kolejnosci(platforma):
     assert "camoufox" not in nazwy and "scrcpy" not in nazwy     # kiedy: przy-uzyciu
     for n in nazwy:                                              # każde ma plik dla platformy (bez `brak`)
         assert "url" in manifest.plik(narz, n, platforma)
-    assert ("lightpanda" in nazwy) is (not platforma.startswith("windows"))
+    assert not {"lightpanda", "agent-browser"} & set(nazwy)
     assert ("ffmpeg-macos" in nazwy) is (platforma == "macos-arm64")
     assert {"pixi", "pandoc", "qpdf", "exiftool", "ripgrep", "jq"} <= set(nazwy)
     assert not {"chrome-headless-shell", "chrome-komputer"} & set(nazwy)     # Google Chrome z systemu (jarvo/chrome.py)
@@ -401,6 +401,23 @@ def _instalacja_programow(tmp_path: Path) -> Path:
         "PATH": str(program / "bin-floty")}), encoding="utf-8")
     (program / "bin-floty").mkdir()
     return program
+
+
+def test_program_floty_bez_paczek_pythona_wolajacego(tmp_path, monkeypatch):
+    """Hermes 1.0 ustawia w swoim procesie PYTHONPATH na paczki własnego Pythona 3.14: program floty wołany z panelu
+    (jarvo-tts z głosem angielskim) importował z nich pydantic_core i kończył błędem. Skrypt sh zdejmuje PYTHONPATH
+    i PYTHONHOME przed startem Pythona, a dyspozytor (Windows: start bez sh) z otoczenia i z sys.path."""
+    sh = bin_floty._sh("/x/venv/bin/python", "/x/jarvo_programy_floty.py", "jarvo-tts").decode()
+    linie = sh.splitlines()
+    assert linie[0] == "#!/bin/sh" and linie.index("unset PYTHONPATH PYTHONHOME") < next(
+        i for i, w in enumerate(linie) if w.startswith("exec "))
+    obce, swoje = tmp_path / "hermes" / "site-packages", tmp_path / "swoje"
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(obce), str(tmp_path / "hermes")]))
+    monkeypatch.setenv("PYTHONHOME", str(tmp_path / "hermes"))
+    monkeypatch.setattr(sys, "path", [str(swoje), str(obce), str(tmp_path / "hermes"), ""])
+    programy_floty.bez_obcego_pythona()
+    assert "PYTHONPATH" not in os.environ and "PYTHONHOME" not in os.environ
+    assert sys.path == [str(swoje), ""]
 
 
 def test_wejscie_programow_floty_uruchamia_skrypt_aktywnej_wersji(tmp_path, monkeypatch):
@@ -930,7 +947,8 @@ def test_potrzebne_miejsce_z_manifestu_tylko_brakujace_czesci(tmp_path):
     assert not [k for k in LOCK["hermes"] if "miejsce" in k]
     assert instalator.rozpakowane({"rozmiar": 64 * MB, "format": "tar.xz", "rozpakowane": 570 * MB}) == 570 * MB
     assert instalator.rozpakowane({"rozmiar": 64 * MB, "format": "tar.xz"}) == int(64 * MB * 4.5)
-    assert _mb(p, "Hermes") == (h["checkout"],) * 2 and _mb(p, "cache uv Hermesa") == (h["cache_uv"], 0)
+    assert _mb(p, "Hermes (checkout") == (h["checkout"],) * 2 and _mb(p, "pliki pobrane") == (h["pobrane"], 0)
+    assert _mb(p, "narzędzia Hermesa") == (h["sklep"],) * 2 and _mb(p, "sklep pnpm") == (h["sklep_pnpm"], 0)
     assert _mb(p, "node_modules frontu") == (h["node_modules"], 0) and _mb(p, "front panelu") == (h["front"],) * 2
     assert _mb(p, "źródła skilli") == (f["zrodla"],) * 2 and _mb(p, "build floty") == (f["build"],) * 2
     assert _mb(p, "profile floty") == (f["profile"],) * 2
@@ -961,11 +979,11 @@ def test_potrzebne_miejsce_z_manifestu_tylko_brakujace_czesci(tmp_path):
     (u.dane / "profiles").mkdir()
     p = instalator.potrzebne_miejsce(u, app, "linux-x64")
     assert [x.opis for x in p] == ["archiwa narzędzi (2)", "narzędzia (2)", "node_modules frontu",
-                                   "front panelu i cache npm"]             # front tego pinu jeszcze niezbudowany
+                                   "sklep pnpm frontu", "front panelu"]    # front tego pinu jeszcze niezbudowany
     (checkout / hermes.ZNACZNIK_WEB).write_text(json.dumps({"commit": tc.PIN}), encoding="utf-8")
     assert [x.opis for x in instalator.potrzebne_miejsce(u, app, "linux-x64")] == ["archiwa narzędzi (2)",
                                                                                    "narzędzia (2)"]
-    assert len(instalator.potrzebne_miejsce(u, app, "linux-x64", wszystko=True)) == 14   # jak na pustym dysku
+    assert len(instalator.potrzebne_miejsce(u, app, "linux-x64", wszystko=True)) == 16   # jak na pustym dysku
     assert instalator.miejsce_przy_uzyciu(app, "linux-x64") == int(100 * MB * 3.0) + int(50 * venvy.WSP_VENVU * MB) \
         + 30 * MB
 
@@ -979,7 +997,8 @@ def test_potrzeba_prawdziwego_manifestu_na_kazdej_platformie(tmp_path, platforma
                                                                               instalator.gb(zostaje))
     assert {p.opis.split(" (")[0] for p in potrzeby} == {
         "archiwa narzędzi", "narzędzia", "venvy", "cache uv venvów", "modele", "cache pixi", "Tesseract", "Hermes",
-        "cache uv Hermesa", "node_modules frontu", "front panelu i cache npm", "narzędzia npm floty",
+        "pliki pobrane przez menedżer Hermesa", "narzędzia Hermesa", "node_modules frontu", "sklep pnpm frontu",
+        "front panelu", "narzędzia npm floty",
         "cache npm narzędzi floty", "źródła skilli floty", "build floty", "profile floty"}
     assert not u.root.exists()                                              # liczenie niczego nie zakłada
 
@@ -1385,10 +1404,10 @@ def test_front_bez_node_modules_po_budowie_a_zrodla_web_zostaja(atrapa, tmp_path
     u = th._uklad(tmp_path)
     checkout = atrapa.instaluj(u)
     logi: list[str] = []
-    dist = hermes.web_dist(u, checkout, npm=atrapa.npm, log=logi.append, jarva=False)
+    dist = hermes.web_dist(u, checkout, log=logi.append, jarva=False)
     assert (dist / "index.html").is_file()
     assert json.loads((checkout / hermes.ZNACZNIK_WEB).read_text(encoding="utf-8"))["commit"] == th.COMMIT
-    assert not (checkout / "node_modules").exists()                       # npm ci atrapy zakłada je w korzeniu
+    assert not (checkout / "node_modules").exists()                       # pnpm install atrapy zakłada je w korzeniu
     assert any(x.startswith("Hermes: usunięte node_modules (") for x in logi)
     # node_modules z instalacji sprzed sprzątania, z junction workspace'u (node_modules/web → web): znika bez
     # budowy, a źródła web zostają
@@ -1398,47 +1417,49 @@ def test_front_bez_node_modules_po_budowie_a_zrodla_web_zostaja(atrapa, tmp_path
     _dowiazanie_katalogu(checkout / "web", checkout / "node_modules" / "web")
     atrapa.wyczysc()
     logi.clear()
-    assert hermes.web_dist(u, checkout, npm=tmp_path / "nie-ma-npm", log=logi.append, jarva=False) == dist
+    assert hermes.web_dist(u, checkout, log=logi.append, jarva=False) == dist
     assert atrapa.wpisy() == [] and not (checkout / "node_modules").exists()
     assert not (checkout / "web" / "node_modules").exists() and (checkout / "web" / "package.json").is_file()
     assert any(x.startswith("Hermes: usunięte web/node_modules (") for x in logi)
     logi.clear()
-    hermes.web_dist(u, checkout, npm=tmp_path / "nie-ma-npm", log=logi.append, jarva=False)
+    hermes.web_dist(u, checkout, log=logi.append, jarva=False)
     assert not [x for x in logi if "usunięte" in x]
 
 
 def test_front_przy_drugim_instalatorze_bez_czekania_i_z_latkami_jarva(atrapa, tmp_path, monkeypatch):
     u = th._uklad(tmp_path)
     checkout = atrapa.instaluj(u)
-    dist = hermes.web_dist(u, checkout, npm=atrapa.npm, log=lambda _t: None, jarva=False)
+    dist = hermes.web_dist(u, checkout, log=lambda _t: None, jarva=False)
     # resztki node_modules przy gotowym froncie, a hermes.lock trzyma drugi instalator: zostają, bez czekania
     (checkout / "node_modules" / "react").mkdir(parents=True)
     logi: list[str] = []
     with _zamki_drugiego_procesu(u.stan / "hermes.lock"):
-        assert hermes.web_dist(u, checkout, npm=tmp_path / "nie-ma-npm", log=logi.append, jarva=False) == dist
+        assert hermes.web_dist(u, checkout, log=logi.append, jarva=False) == dist
     assert (checkout / "node_modules" / "react").is_dir()
     assert "Hermes: node_modules zostają do następnego przebiegu (drugi instalator właśnie używa checkoutu)" in logi
     # front zbudował drugi instalator, gdy ten czekał na zamek: wynik to i tak kopia z łatkami Jarva, nie goły dist
     latane = tmp_path / "web-dist-z-latkami"
     monkeypatch.setattr(hermes, "dist_jarva", lambda u_, d, log=print, **kw: latane if d == dist else None)
     sprawdzil = threading.Event()
-    prawdziwy = hermes._program
+    prawdziwy = hermes._web_gotowy
 
-    def program(sciezka, nazwa):                     # web_dist sprawdził znacznik i szuka npm, zaraz weźmie zamek
-        sprawdzil.set()
-        return prawdziwy(sciezka, nazwa)
-    monkeypatch.setattr(hermes, "_program", program)
+    def gotowy(*a):                                  # web_dist sprawdził znacznik (brak), zaraz weźmie zamek
+        wynik = prawdziwy(*a)
+        if not wynik:
+            sprawdzil.set()
+        return wynik
+    monkeypatch.setattr(hermes, "_web_gotowy", gotowy)
     (checkout / hermes.ZNACZNIK_WEB).unlink()
     atrapa.wyczysc()
     wynik: list = []
     with _zamki_drugiego_procesu(u.stan / "hermes.lock"):
-        watek = threading.Thread(target=lambda: wynik.append(hermes.web_dist(u, checkout, npm=atrapa.npm,
+        watek = threading.Thread(target=lambda: wynik.append(hermes.web_dist(u, checkout,
                                                                              log=lambda _t: None)))
         watek.start()
         assert sprawdzil.wait(30)
         (checkout / hermes.ZNACZNIK_WEB).write_text(json.dumps({"commit": th.COMMIT}), encoding="utf-8")
     watek.join(60)
-    assert wynik == [latane] and atrapa.wpisy("npm") == []
+    assert wynik == [latane] and atrapa.wpisy("pnpm") == []
 
 
 def test_venvy_miejsce_z_manifestu():
@@ -1671,8 +1692,8 @@ def test_narzedzia_npm_floty_tylko_z_lockiem_i_npm_z_manifestu(tmp_path, stanowi
 
 
 def test_programy_floty_maja_manimgx_z_kodu_tej_wersji(tmp_path, stanowisko):
-    """Krok „Programy floty”: `manimgx` (jarvo/manimgx.py tej wersji, M04) w bin-floty dla Pythona 3.13 z instalacji,
-    obok nakładki agent-browsera; program działa (`--jarvo-stan` bez ManimGX: JSON, kod 0), a drugi raz niczego nie
+    """Krok „Programy floty”: `manimgx` (jarvo/manimgx.py tej wersji, M04) w bin-floty dla Pythona 3.13 z instalacji;
+    program działa (`--jarvo-stan` bez ManimGX: JSON, kod 0), a drugi raz niczego nie
     zapisuje. Bez Pythona 3.13 albo bez jarvo/manimgx.py w kodzie wersji: bez programu."""
     s = stanowisko
     inst = instalator._Instalacja(s["u"], REPO, s["otoczenie"](), s["log"].append, autostart=False, web_lokalnie=False,

@@ -22,7 +22,7 @@ To jedyny wyjątek od zasady 16 kontraktu (zapisany w SOUL Łowcy i Sherlocka) i
 ## Kiedy
 Tylko gdy zwykła droga już odmówiła na tej stronie:
 - `extract.py`, `strona.py` albo `lowca_lib` zgłosiły blokadę (kod 3, „odmówił (403/429)”),
-- `browser_*` (Lightpanda albo Chromium) pokazał „Just a moment…”, „Human Verification”, „Verify you are human”,
+- `browser_exec` (zasada 24 kontraktu) pokazał „Just a moment…”, „Human Verification”, „Verify you are human”,
   „Access denied”, captchę albo kod 403/429.
 
 Nigdy domyślnie, nigdy „na zapas” i nigdy do API rejestrów (KRS, CEIDG, BZP, TED: ich odmowa zostaje blokadą).
@@ -52,7 +52,7 @@ Kody: 0 strona przeczytana, 1 błąd (sieć, 404, brak Camoufoxa na tym komputer
   w `risks`, a strona zostaje blokadą.
 
 ## Granice (pilnuje ich skrypt)
-- jedna strona na wywołanie; jedna przeglądarka naraz na tym komputerze (~0,8 GB RAM, zwykła ~0,03–0,3 GB),
+- jedna strona na wywołanie; jedna przeglądarka naraz na tym komputerze (~0,8 GB RAM, Chrome ok. 0,3 GB),
 - co najmniej 20 s między stronami jednej domeny, najwyżej 30 stron domeny na dobę; nie przeglądasz katalogu strona
   po stronie: do wielu rekordów służy API albo rozpoznanie źródła (`rozpoznanie-zrodla`) i decyzja człowieka,
 - robots.txt czytany tą samą przeglądarką: zakaz albo robots.txt niedostępny = blokada,

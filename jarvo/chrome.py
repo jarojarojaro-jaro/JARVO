@@ -1,9 +1,10 @@
 """Google Chrome stable z systemu: jedyna przeglądarka Chromium Jarva natywnie (decyzja właściciela 29.11).
 
-Komputer (okno albo `--headless=new`, własny profil, CDP po potoku) i cała praca na pikselach (zrzuty, PDF, HyperFrames,
-Puppeteer, Playwright, Lighthouse, rendery 3D, silnik chrome agent-browsera) biorą Chrome zainstalowany w systemie jak
-u człowieka: aktualizuje się sam (Linux: repo apt Google, Windows i macOS: aktualizator Google), Jarvo go nie pobiera
-i nie przypina. Agenci czytający strony zostają na Lightpandzie, zapas antybot na Camoufoksie.
+Komputer (okno albo `--headless=new`, własny profil, CDP po potoku), przeglądarka agentów (`browser_exec` Hermesa,
+`browser.executable_path`) i cała praca na pikselach (zrzuty, PDF, HyperFrames, Puppeteer, Playwright, Lighthouse,
+rendery 3D) biorą Chrome zainstalowany w systemie jak u człowieka: aktualizuje się sam (Linux: repo apt Google,
+Windows i macOS: aktualizator Google), Jarvo go nie pobiera i nie przypina. Zapas po odmowie strony zostaje na
+Camoufoksie.
 
 Kolejność szukania (`kandydaci`):
   zmienna próby JARVO_CHROME_PROBA (testy i próby; plik, którego nie ma, znaczy „brak Chrome”, bez szukania dalej),

@@ -919,10 +919,9 @@ def test_straznik_budzet_wzroku_szybkiego_audytu(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_KANBAN_RUN_ID", "1")
     assert pl.straznik(tool_name="vision_analyze", args={"image_url": "out/zrzuty.jpg"}) is None
     assert pl.straznik(tool_name="vision_analyze", args={"image_url": "out/zrzuty/1440.png"}) is None
-    for narzedzie in ("vision_analyze", "browser_vision"):                       # wspólny budżet obu narzędzi
-        w = pl.straznik(tool_name=narzedzie, args={"image_url": "out/zrzuty/390.png"})
-        assert w["action"] == "block" and "2/2" in w["message"] and "Uwagi wizualne" in w["message"]
-        assert "Do głębszej analizy" in w["message"] and "oddaj kartę" in w["message"]
+    w = pl.straznik(tool_name="vision_analyze", args={"image_url": "out/zrzuty/390.png"})
+    assert w["action"] == "block" and "2/2" in w["message"] and "Uwagi wizualne" in w["message"]
+    assert "Do głębszej analizy" in w["message"] and "oddaj kartę" in w["message"]
     assert pl.straznik(tool_name="web_search", args={}) is None                  # inne narzędzia bez zmian
     # ocena tej karty (Hermes: claimed z source_status=review): recenzent 1 wywołanie
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo"))
@@ -933,7 +932,7 @@ def test_straznik_budzet_wzroku_szybkiego_audytu(tmp_path, monkeypatch):
     # ocena bez zdarzenia w bazie: rolę daje profil recenzenta floty
     monkeypatch.setenv("HERMES_KANBAN_RUN_ID", "3")
     assert pl.straznik(tool_name="vision_analyze", args={}) is None
-    assert pl.straznik(tool_name="browser_vision", args={})["action"] == "block"
+    assert pl.straznik(tool_name="vision_analyze", args={})["action"] == "block"
     # karta bez szybkiego skilla i rozmowa poza kartą: nigdy blokady
     for karta in ("t_pelny", "t_bez", "t_brak"):
         monkeypatch.setenv("HERMES_KANBAN_TASK", karta)

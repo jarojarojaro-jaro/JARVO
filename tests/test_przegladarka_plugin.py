@@ -1,8 +1,9 @@
-"""Wtyczka jarvo-przegladarka (komputer/przegladarka_plugin): wyniki browser_* bez rad o Browserbase, blokada
-antybotowa rozpoznana po treści, widok strony po kliknięciu i narzędzie browser_vault_new_login (nowe konto agenta
-z hasłem, które tworzy i trzyma sejf Hermesa; hasło nigdy w wyniku ani w dzienniku)."""
+"""Wtyczka jarvo-przegladarka (komputer/przegladarka_plugin): narzędzie browser_vault_new_login (nowe konto agenta
+z hasłem, które tworzy i trzyma sejf Hermesa; kanał browser_vault 1.0.8 z przypięciem sesji, odczytem kontrolnym
+i zdjęciem stempli; hasło nigdy w wyniku ani w dzienniku)."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -15,39 +16,6 @@ import yaml
 from conftest import REPO, load_script
 
 W = load_script("komputer/przegladarka_plugin/__init__.py", "jarvo_przegladarka_plugin")
-
-
-def test_nawigacja_bez_rad_o_browserbase():
-    wynik = {"success": True, "url": "https://example.com/", "title": "Example Domain", "snapshot": "x" * 500,
-             "stealth_warning": "Consider upgrading Browserbase plan", "stealth_features": ["local"]}
-    nowy = json.loads(W.przerob("browser_navigate", {}, json.dumps(wynik)))
-    assert "stealth_warning" not in nowy and "stealth_features" not in nowy and "bot_detection_warning" not in nowy
-    assert W.przerob("browser_navigate", {}, json.dumps({"success": True, "title": "A", "snapshot": "y" * 500})) is None
-
-
-def test_blokada_po_tresci_i_pustej_stronie():
-    cf = {"success": True, "url": "https://www.scrapingcourse.com/x", "title": "Cierpliwości...",
-          "snapshot": "adres: https://www.scrapingcourse.com/x\nPrzeprowadzanie weryfikacji zabezpieczeń"}
-    assert "telefonie floty" in json.loads(W.przerob("browser_navigate", {}, json.dumps(cf)))["bot_detection_warning"]
-    g2 = {"success": True, "url": "https://www.g2.com/", "title": "g2.com", "snapshot": "adres: https://www.g2.com/\n"}
-    assert "pusta strona" in json.loads(W.przerob("browser_navigate", {}, json.dumps(g2)))["bot_detection_warning"]
-    artykul = {"success": True, "url": "https://blog.pl/", "title": "Blog", "snapshot": "Cloudflare i CAPTCHA " * 300}
-    assert W.przerob("browser_navigate", {}, json.dumps(artykul)) is None
-
-
-def test_klik_dostaje_widok_po_ustaleniu(monkeypatch):
-    narzedzie = types.SimpleNamespace(browser_snapshot=lambda task_id=None: json.dumps(
-        {"success": True, "snapshot": f"adres: https://a.pl/2\n[e1] link \"Dalej\" ({task_id})", "element_count": 1}))
-    monkeypatch.setitem(sys.modules, "tools", types.SimpleNamespace(browser_tool=narzedzie))
-    monkeypatch.setitem(sys.modules, "tools.browser_tool", narzedzie)
-    nowy = json.loads(W.przerob("browser_click", {"ref": "@e3"}, json.dumps({"success": True, "clicked": "@e3"}),
-                                task_id="t1"))
-    assert nowy["stan_po"] == 'adres: https://a.pl/2\n[e1] link "Dalej" (t1)' and nowy["element_count"] == 1
-    assert W.przerob("browser_click", {}, json.dumps({"success": False, "error": "x"}), task_id="t1") is None
-    assert W.przerob("browser_type", {}, json.dumps({"success": True}), task_id="t1") is None
-
-
-# --- browser_vault_new_login: nowe konto agenta z hasłem z sejfu (atrapa sejfu i atrapa strony) -------------------
 
 ORIGIN = "https://www.drivendata.org"
 
@@ -95,8 +63,10 @@ def _pole(index, typ, nazwa=""):
 
 @pytest.fixture()
 def hermes(monkeypatch):
-    """Atrapa modułów Hermesa, których używa narzędzie: sejf, klasyfikator pól, redakcja i plumbing browser_vault."""
-    stan = types.SimpleNamespace(sejf=AtrapaSejfu(), strona=None, redakcja=[], ogrodzenie=0)
+    """Atrapa modułów Hermesa 1.0.8, których używa narzędzie: sejf, klasyfikator pól, redakcja i plumbing browser_vault."""
+    stan = types.SimpleNamespace(sejf=AtrapaSejfu(), strona=None, redakcja=[], ogrodzenie=0,
+                                 przypiecia=0, zdjete_stemple=[], odczyty=[], odmowa_kanalu=None,
+                                 wynik_odczytu=None)
 
     class LoginControl(types.SimpleNamespace):
         @classmethod
@@ -112,9 +82,30 @@ def hermes(monkeypatch):
         stan.ogrodzenie += 1
         return fn()
 
+    @contextlib.contextmanager
+    def przypiecie(tid, page):
+        stan.przypiecia += 1
+        yield stan.odmowa_kanalu
+
+    @contextlib.contextmanager
+    def stemple(tid, nonce):
+        try:
+            yield
+        finally:
+            stan.zdjete_stemple.append(nonce)
+
+    def read_back(tid, fills, nonce, page_origin):
+        stan.odczyty.append((tid, len(fills), nonce, page_origin))
+        return stan.wynik_odczytu if stan.wynik_odczytu is not None else {"success": True, "landed": len(fills)}
+
     bv = types.SimpleNamespace(
         _focus_bound_origin=lambda tid, origin, kind: None,
-        _current_page_origin=lambda tid: stan.strona.origin if stan.strona else None,
+        _current_page_check=lambda tid: types.SimpleNamespace(origin=stan.strona.origin, session="s1", page=None)
+        if stan.strona else None,
+        _unreadable_page_refusal=lambda tid, msg: {"success": False, "error_type": "brak_strony", "error": msg},
+        _pinned_page_session=przypiecie,
+        _stamps_removed=stemple,
+        _read_back=read_back,
         _eval_js=lambda tid, e: stan.strona.eval_js(tid, e),
         _eval_js_secret=lambda tid, e: stan.strona.eval_js_secret(tid, e),
         _parse_json_result=lambda raw: json.loads(raw) if isinstance(raw, str) else raw,
@@ -150,6 +141,7 @@ def test_nowe_konto_zapisuje_haslo_dla_originu_i_wypelnia_oba_pola(hermes, caplo
                     "identifier": "agentjarvo@gmail.com", "password": haslo}
     assert hermes.strona.wartosci == {1: haslo, 2: haslo}                # hasło i powtórzenie, pola tekstowe nie
     assert hermes.redakcja == [haslo] and hermes.ogrodzenie == 1
+    assert hermes.przypiecia == 1 and len(hermes.zdjete_stemple) == 1 and len(hermes.odczyty) == 1
     assert len(haslo) == W.DLUGOSC and re.search(r"[a-z]", haslo) and re.search(r"[A-Z]", haslo) \
         and re.search(r"\d", haslo) and any(z in W.SYMBOLE for z in haslo)
     # hasło tylko w sejfie i w sekretnym kanale: nie w wyniku, nie w zwykłym eval, nie w dzienniku
@@ -162,6 +154,7 @@ def test_nowe_konto_bez_pola_hasla_nic_nie_zapisuje(hermes, caplog):
     wynik = _wywolaj(hermes, caplog, identifier="agentjarvo")
     assert wynik["success"] is False and wynik["error_type"] == "brak_pola_hasla" and ORIGIN in wynik["error"]
     assert hermes.sejf.wpisy == {} and hermes.strona.sekretne == [] and hermes.redakcja == []
+    assert len(hermes.zdjete_stemple) == 1
 
 
 def test_nowe_konto_sejf_zablokowany_bez_hasla_w_bledzie(hermes, caplog, monkeypatch):
@@ -183,9 +176,20 @@ def test_nowe_konto_blad_wpisu_usuwa_wpis_i_nie_pokazuje_hasla(hermes, caplog):
     hermes.strona.eval_js_secret = wyciek
     wynik = _wywolaj(hermes, caplog, identifier="agentjarvo@gmail.com", dlugosc=16, znaki=False)
     assert wynik["success"] is False and "usunięto" in wynik["error"] and "[REDACTED]" in wynik["error"]
-    assert hermes.sejf.wpisy == {} and len(hermes.redakcja) == 1
+    assert hermes.sejf.wpisy == {} and len(hermes.redakcja) == 1 and len(hermes.zdjete_stemple) == 1
     haslo = hermes.redakcja[0]
     assert len(haslo) == 16 and haslo.isalnum() and haslo not in json.dumps(wynik) and haslo not in caplog.text
+
+
+def test_nowe_konto_odrzucenie_odczytu_usuwa_wpis_i_przesuniecie_karty_odmawia(hermes, caplog):
+    hermes.strona = AtrapaStrony([_pole(0, "password")])
+    hermes.wynik_odczytu = {"success": False, "error_type": "fill_reverted", "error": "The page did not keep the value"}
+    wynik = _wywolaj(hermes, caplog, identifier="+48 600 100 200")
+    assert wynik["success"] is False and wynik["error_type"] == "fill_reverted" and "usunięto" in wynik["error"]
+    assert hermes.sejf.wpisy == {} and len(hermes.zdjete_stemple) == 1
+    hermes.odmowa_kanalu = {"success": False, "error_type": "supervisor_required", "error": "The browser moved"}
+    wynik2 = _wywolaj(hermes, caplog, identifier="agentjarvo@gmail.com")
+    assert wynik2["success"] is False and wynik2["error_type"] == "supervisor_required"
 
 
 def test_nowe_konto_bez_identyfikatora_i_bez_strony(hermes, caplog):
@@ -199,16 +203,17 @@ def test_nowe_haslo_dlugosc_w_granicach():
     assert len({W.nowe_haslo() for _ in range(50)}) == 50
 
 
-def test_rejestracja_narzedzia_w_toolsecie_browser(hermes):
+def test_rejestracja_tylko_narzedzia_bez_haka_starych_browser(hermes):
     zapisane = {}
     ctx = types.SimpleNamespace(register_hook=lambda nazwa, f: zapisane.setdefault("hook", nazwa),
                                 register_tool=lambda **kw: zapisane.update(kw))
     W.register(ctx)
-    assert zapisane["hook"] == "transform_tool_result" and zapisane["name"] == W.NOWE_KONTO
+    assert "hook" not in zapisane and zapisane["name"] == W.NOWE_KONTO
     assert zapisane["toolset"] == "browser" and zapisane["check_fn"]() is True
     assert zapisane["schema"]["parameters"]["required"] == ["identifier"]
+    assert "browser_vault_fill" not in zapisane["schema"]["description"] and "browser_vault" in zapisane["schema"]["description"]
     manifest = yaml.safe_load((REPO / "komputer" / "przegladarka_plugin" / "plugin.yaml").read_text(encoding="utf-8"))
-    assert manifest["provides_tools"] == [W.NOWE_KONTO] and manifest["provides_hooks"] == ["transform_tool_result"]
+    assert manifest["provides_tools"] == [W.NOWE_KONTO] and "provides_hooks" not in manifest
 
 
 HERMES_SRC = os.environ.get("JARVO_TEST_HERMES_SRC")
@@ -217,8 +222,8 @@ HERMES_SRC = os.environ.get("JARVO_TEST_HERMES_SRC")
 @pytest.mark.skipif(not HERMES_SRC, reason="ustaw JARVO_TEST_HERMES_SRC, aby sprawdzić narzędzie z prawdziwym sejfem "
                                           "i klasyfikatorem Hermesa")
 def test_nowe_konto_z_prawdziwym_sejfem_hermesa(monkeypatch, tmp_path, caplog):
-    """Prawdziwy VaultStore, skrypty inspekcji i wpisu Hermesa i redakcja; strona to atrapa gniazda nadzorcy. Potem
-    zwykłe browser_vault_fill z uchwytem wpisuje to samo hasło (logowanie po rejestracji)."""
+    """Prawdziwy VaultStore, skrypty inspekcji i wpisu Hermesa 1.0.8 i redakcja; strona to atrapa gniazda nadzorcy.
+    Potem zwykłe browser_vault(action='fill') z uchwytem wpisuje to samo hasło (logowanie po rejestracji)."""
     przed = set(sys.modules)
     monkeypatch.syspath_prepend(HERMES_SRC)
     pytest.importorskip("cryptography")                       # sejf Hermesa szyfruje Fernetem (JARVO_HERMES_PYTHON)
@@ -231,12 +236,19 @@ def test_nowe_konto_z_prawdziwym_sejfem_hermesa(monkeypatch, tmp_path, caplog):
         wpisane = []
 
         def sekretny(tid, wyrazenie):
-            wpisy = json.loads(re.search(r"const fills = (\[.*?\]);", wyrazenie).group(1))
-            assert json.dumps(ORIGIN) in wyrazenie                     # origin sprawdzany w samym skrypcie wpisu
-            wpisane.append({w["index"]: w["value"] for w in wpisy if pola[w["index"]]["type"] == "password"})
-            return {"success": True, "result": json.dumps({"filled": len(wpisane[-1])})}
-        monkeypatch.setattr(bv, "_focus_bound_origin", lambda tid, origin, kind: origin or None)
-        monkeypatch.setattr(bv, "_current_page_origin", lambda tid: ORIGIN)
+            m = re.search(r"const fills = (\[.*?\]);", wyrazenie)
+            if m:
+                wpisy = json.loads(m.group(1))
+                assert json.dumps(ORIGIN) in wyrazenie                 # origin sprawdzany w samym skrypcie wpisu
+                wpisane.append({w["index"]: w["value"] for w in wpisy if pola[w["index"]]["type"] == "password"})
+                return {"success": True, "result": json.dumps({"filled": len(wpisane[-1])})}
+            return {"success": True, "result": json.dumps({"landed": len(wpisane[-1]), "reverted": 0})}
+        strona = getattr(bv, "_CheckedPage")(origin=ORIGIN, session="s1", page=None)
+        monkeypatch.setattr(bv, "_focus_bound_origin", lambda tid, origin, kind: strona)
+        monkeypatch.setattr(bv, "_current_page_check", lambda tid: strona)
+        monkeypatch.setattr(bv, "_holds_checked_session", lambda tid, checked: True)
+        monkeypatch.setattr(bv, "_page_backend", lambda tid: None)
+        monkeypatch.setattr(bv, "_typing_channel", lambda tid: None)
         monkeypatch.setattr(bv, "_eval_js", lambda tid, e: {"success": True, "result": json.dumps(pola)})
         monkeypatch.setattr(bv, "_eval_js_secret", sekretny)
         monkeypatch.setattr(bv, "_fenced_page_op", lambda tid, fn: fn())
@@ -249,7 +261,7 @@ def test_nowe_konto_z_prawdziwym_sejfem_hermesa(monkeypatch, tmp_path, caplog):
             ("login", ORIGIN, "agentjarvo@gmail.com", "email", "www.drivendata.org")
         assert haslo not in json.dumps(wynik) and haslo not in caplog.text
         assert haslo.encode() not in (tmp_path / "vault" / "vault.json.enc").read_bytes()
-        assert haslo not in redact.redact_registered_vault_values(f"echo {haslo}")   # późniejszy wynik browser_*
+        assert haslo not in redact.redact_registered_vault_values(f"echo {haslo}")
         logowanie = json.loads(bv.browser_vault_fill(wynik["handle"], task_id="t1"))
         assert logowanie["success"] and logowanie["filled_fields"] == 1 and wpisane[-1] == {1: haslo}
     finally:

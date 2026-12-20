@@ -24,8 +24,6 @@ obserwowalność przez Langfuse w `plugins/observability/`.
 | [Lighthouse](https://github.com/GoogleChrome/lighthouse) | audyt wydajności, SEO, dostępności, dobrych praktyk | Apache-2.0 | 2026-09 | CLI + skrypt |
 | [axe-core](https://github.com/dequelabs/axe-core) + [axe-core-npm](https://github.com/dequelabs/axe-core-npm) | audyt dostępności (WCAG) | MPL-2.0 | 2026-09 | CLI + skrypt |
 | [Playwright](https://github.com/microsoft/playwright) | zrzuty na wielu szerokościach, testy responsywności | Apache-2.0 | 2026-09 | skrypt |
-| [agent-browser](https://github.com/vercel-labs/agent-browser) | sterownik narzędzi `browser_*` Hermesa (natywna binarka Rust) | Apache-2.0 | 2026-10 | Hermes |
-| [Lightpanda](https://github.com/lightpanda-io/browser) | lekka przeglądarka headless dla agentów (~30 MB na sesję); Chromium tylko do renderu | AGPL-3.0 (osobny program) | 2026-10 | silnik `browser.engine` |
 | [sharp](https://github.com/lovell/sharp) | konwersja i kompresja obrazów (AVIF/WebP), warianty `srcset` | Apache-2.0 | 2026-09 | skrypt |
 | [favicons](https://github.com/itgalaxy/favicons) | komplet faviconów, ikon i manifestu z jednego pliku | MIT | 2026-09 | skrypt |
 | [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) | mapa dużego repo: kto woła funkcję, wpływ zmian (graf wywołań, lokalnie, bez klucza i tokenów) | MIT | 2026-09 | skill `graf-kodu` (tryb poleceń, pobierany przy pierwszym użyciu) |
@@ -59,7 +57,6 @@ własną przeglądarkę i ~0,3 GB; całą witrynę audytujemy `audit.sh` po kole
 |---|---|---|---|---|
 | [SearXNG](https://github.com/searxng/searxng) 2026.10.19-81371861f | własna metawyszukiwarka (70+ silników), bez kluczy i limitów; obraz przypięty wersją i digestem w `infra/docker-compose.yml` | AGPL-3.0 | 2026-10 | sidecar + dostawca `searxng` |
 | [trafilatura](https://github.com/adbar/trafilatura) | czysta treść artykułów, metadane, daty publikacji (`extract.py`) | Apache-2.0 | 2026-09 | skrypt |
-| [Lightpanda](https://github.com/lightpanda-io/browser) | strony z JS do Markdown bez Chromium: `lightpanda fetch --dump markdown <url>`; silnik `browser_*` | AGPL-3.0 (osobny program) | 2026-10 | CLI + Hermes |
 | [Camoufox](https://github.com/daijro/camoucat) 159.0-beta.49 + biblioteka `camoufox` 0.5.6 | zapasowa przeglądarka tylko po odmowie strony (`ostrozna.py`, wspólny skill `ostrozna-przegladarka`, [niżej](#łowca-i-sherlock-skill-ostrozna-przegladarka)) | MPL-2.0 (przeglądarka), MIT (biblioteka) | 2026-12 | skrypt |
 | [Scrapling](https://github.com/D4Vinci/Scrapling) | odporny scraping (skill [H] `scrapling`) | BSD-3 | 2026-09 | CLI |
 | [Docling](https://github.com/docling-project/docling) | PDF-y, raporty, tabele → Markdown | MIT | 2026-09 | skrypt |
@@ -72,7 +69,7 @@ Z Hermesa:
   Parallel. **Różne indeksy wyszukiwania dają niezależność źródeł**, co jest fundamentem weryfikacji krzyżowej,
 - **plugins:** `openalex` (literatura naukowa i cytowania), `storm-fusion-research` (panel
   perspektyw z sędzią, pasuje do metody Sherlocka), `web-defuddle` (ekstrakcja lokalna), `source-tray` (lista odwiedzonych źródeł),
-- **[H] skille:** `blocked-page-recovery`, `searxng-search`, `duckduckgo-search`,
+- **[H] skille:** `blocked-page-recovery`,
   `scrapling`, `arxiv`, `youtube-content`, `reddit-reading`, `rss-feeds`, `blogwatcher`,
   `competitor-news-monitor`, `domain-intel`, `osint-investigation`,
 - **MCP:** `wolfram` (weryfikacja liczb i obliczeń), `deepwiki`, `hugging_face`.
@@ -418,8 +415,8 @@ w ciągu 12 miesięcy albo świadomy wyjątek), przypięta wersja i healthcheck.
 |---|---|---|
 | obraz Hermesa | `/opt/hermes` | Python 3.13 Hermesa (Debian 13; nie ruszamy), Node, `uv`, ffmpeg/ffprobe, Chromium |
 | pakiety systemowe | apt | pandoc, qpdf, ocrmypdf + tesseract (pol, eng), exiftool, jq, sqlite3, adb, GTK 3 (dla Camoufoxa), fonty z polskimi znakami |
-| przeglądarki | `/usr/local/bin/lightpanda`, `/usr/local/bin/chromium` (`CHROME_PATH`), `/opt/jarvo/camoufox` | Lightpanda dla `browser_*` agentów (agent-browser); jedna Chromium z obrazu Hermesa dla zrzutów, PDF, Lighthouse, Playwright i dembrandta; Camoufox (Firefox) tylko dla `ostrozna.py` Łowcy i Sherlocka po odmowie strony |
-| narzędzia Node | `/opt/jarvo/node/node_modules` (`NODE_PATH`, `.bin` w `PATH`) | agent-browser, lighthouse, axe-core, playwright-core, sharp, svgo, favicons, linkinator, html-validate, dembrandt, inspo-mcp (serwer MCP Weba), three (podgląd warsztatu 3D) |
+| przeglądarki | `/usr/local/bin/chromium` (`CHROME_PATH`), `/opt/jarvo/camoufox` | jedna Chromium z obrazu Hermesa dla `browser_exec`, zrzutów, PDF, Lighthouse, Playwright i dembrandta; Camoufox (Firefox) tylko dla `ostrozna.py` Łowcy i Sherlocka po odmowie strony |
+| narzędzia Node | `/opt/jarvo/node/node_modules` (`NODE_PATH`, `.bin` w `PATH`) | lighthouse, axe-core, playwright-core, sharp, svgo, favicons, linkinator, html-validate, dembrandt, inspo-mcp (serwer MCP Weba), three (podgląd warsztatu 3D) |
 | narzędzia Pythona | venv `/opt/jarvo/venv` (Python 3.12, na końcu `PATH`) | trafilatura, yt-dlp, onnx-asr (Parakeet), misaki + spaCy `en_core_web_sm` (lektor Paradee), phonemizer + espeak-ng (`espeakng-loader`, fonemy lektorów), camoufox + Playwright 1.62 (sterownik na Node z obrazu); dodatki `JARVO_EXTRAS`: rembg, auto-editor, docling, manim |
 | warsztat 3D | venv `/opt/jarvo/venvs/cad` (Python 3.12) | build123d 0.13.0 na OpenCascade 8.0 (OCP), ~0,77 GB; koła z sumami sha256 ([`requirements-cad.txt`](../infra/python/requirements-cad.txt)), build kończy się próbną częścią (STEP, STL, GLB, 3MF) |
 | odczyt ekranu (OCR) | venv `/opt/jarvo/venvs/ocr` (Python 3.12), modele `/opt/jarvo/models/indra-ocr` | Indra OCR 0.3.2 (onnxruntime, opencv-headless, pypdfium2), ~0,25 GB + modele ONNX ~37 MB; koła z sumami sha256 ([`requirements-ocr.txt`](../infra/python/requirements-ocr.txt), bez `huggingface_hub`), modele z sumami sha256 z przypiętej rewizji, build kończy się próbnym odczytem bez sieci |
@@ -439,32 +436,7 @@ Zasady obrazu Hermesa, których pilnujemy (`make pins` sprawdza piny przed zmian
   której przeglądarka jest w obrazie Hermesa (chrome-headless-shell rewizji 1243, Chromium 153, na amd64 i arm64);
   Dockerfile sprawdza, że ta rewizja jest w obrazie, a `/usr/local/bin/chromium` wskazuje tę samą binarkę, i uruchamia
   ją testowo. Niczego nie dociąga: Playwright nie sprawdza sumy pobranej przeglądarki, więc brak rewizji zatrzymuje build,
-- `AGENT_BROWSER_EXECUTABLE_PATH` celowo nieustawione: agent-browser użyłby go też dla silnika lightpanda,
-- agent-browser bez serwera podglądu: demon agent-browsera (0.38.1 … 0.45.0) przy starcie każdej sesji otwiera
-  na 127.0.0.1 serwer WebSocket/HTTP bez hasła (obraz strony, polecenia z wynikami i wpisywanymi wartościami,
-  wstrzykiwanie myszy i klawiatury, zakładanie sesji), a strona otwarta w przeglądarce agenta mogłaby go znaleźć.
-  Zmienną ani flagą się go nie wyłączy. Nakładka [`/opt/jarvo/bin/agent-browser`](../infra/bin/agent-browser), pierwsza
-  w PATH (Hermes bierze ją dla `browser_*`, `/usr/local/bin/agent-browser` też na nią wskazuje), przed każdym
-  poleceniem wysyła `stream disable` z tymi samymi flagami globalnymi: nowy demon startuje bez serwera, zanim
-  otworzy stronę (~0,2 s przy starcie sesji, ~10 ms na kolejne polecenie). Gdy wyłączyć się nie da, polecenie nie
-  idzie dalej; `stream enable`, `dashboard` i `mcp` odrzuca. Zostaje rzadki przypadek demona uruchomionego od nowa
-  w trakcie jednego polecenia: ma serwer do następnego polecenia, które go wyłącza,
-- agent-browser: czytanie treści (pomiar 2026-11-16, 0.43.0, Chrome i Lightpanda, misja Z-261116-przegladarka-test).
-  Treść strony z cenami daje `agent-browser read <url>` albo, po `open`, samo `read` (strona po JavaScripcie). Snapshot
-  służy do klikania: `-i` zostawia same kontrolki (lokal360.pl/cennik: 1 cena z 49), a `-s <selektor>` bez takiego
-  elementu na stronie kończy się błędem `Selector 'main' did not match any element` na stderr i kodem 1, z pustym
-  wyjściem (x-kom.pl nie ma `<main>`). Nawet pełny `snapshot -c` w Chrome nie ma ceny produktu z x-kom.pl: sklep
-  trzyma ją w `aria-label` zwykłego `<span>` (agent-browser go pomija), a cyfry na ekranie ma pod `aria-hidden`. `read`:
-  x-kom.pl (Insta360 X5) 14 cen przy ok. 3 400 tokenach, lokal360.pl/cennik 49 cen przy 6 000, enigmalabz.com/en 2 800
-  (1–6% `--dump-dom`). Przycięcie snapshotu do `<main>` (a bez niego do `body`) bez `-i` daje mniej cen albo więcej
-  tokenów niż `read` (lokal360 w Chrome 14 cen z 49; x-kom cała strona: 10 000 tokenów w Chrome, 18 000
-  w Lightpandzie), więc trybu `snapshot --main` nie ma; nakładka dopisuje to do `snapshot --help`,
-- Lightpanda (1.0.0, przegląd 2026-10-11): obraz `lightpanda/browser` przypięty digestem indeksu (amd64 + arm64),
-  z niego tylko binarka po `strip` (74 MB). Lightpanda domyślnie wysyła telemetrię (identyfikator instalacji i liczniki
-  do `telemetry.lightpanda.io`) i raporty awarii (`curl` do `crash.lightpanda.io`); obraz ustawia
-  `LIGHTPANDA_DISABLE_TELEMETRY=1` (wyłącza oba) i `LIGHTPANDA_DISABLE_CORE_DUMP=1`, a Hermes przekazuje je
-  agent-browserowi. Sprawdzanie nowej wersji tylko na żądanie (`lightpanda version --check`). Od 1.0.0 CORS w `fetch`/XHR
-  jest wymuszany jak w Chromium,
+- przeglądarka agentów (`browser_exec`): Hermes 1.0.8 steruje przeglądarką przez `browser-harness` po CDP (w obrazie Chromium z obrazu, natywnie Google Chrome z systemu przez `browser.executable_path` z trwałym profilem `browser.user_data_dir` w `<dane>/profiles/<agent>/przegladarka/profil`),
 - bez cache instalatorów w warstwach (`UV_NO_CACHE`, `npm cache clean`) i bez `chmod -R` (kopiuje całe drzewo do nowej warstwy),
 - auto-editor (dodatek `media`) pobiera swoją binarkę przy budowie obrazu (w runtime katalog pakietów jest tylko do odczytu),
 - ManimGX (dodatek `manim`): osobny venv `/opt/jarvo/venvs/manimgx` na Pythonie 3.13 z obrazu Hermesa (Debian 13,
@@ -548,10 +520,8 @@ natywny ma mniej funkcji.
 | Git for Windows | 2.56.1.windows.2 | tar.bz2 (ucrt64) | tar.bz2 (clangarm64) | brak: git z systemu | brak: git z systemu | instalacja | `git --version`, `ls-remote` po https i Git Bash 5.3 na Windows 11; `GIT_CONFIG_NOSYSTEM=1` |
 | ripgrep | 16.0.0 | zip | x64 w emulacji | tar.gz | tar.gz (musl) | instalacja | PCRE2 10.46 w binarce |
 | jq | 1.8.2 | `jq.exe` | `jq.exe` arm64 | plik | plik | instalacja | atestacja SLSA; kod floty go nie używa |
-| Google Chrome (z systemu, poza manifestem) | stable | Program Files | Program Files | `/Applications` | `.deb` Google | właściciel | Komputer i piksele: zrzuty, PDF, HyperFrames, Lighthouse, 3D; na Windows silnik `browser_*`; `jarvo/chrome.py` |
+| Google Chrome (z systemu, poza manifestem) | stable | Program Files | Program Files | `/Applications` | `.deb` Google | właściciel | Komputer, `browser_exec` (`browser.executable_path`) i piksele: zrzuty, PDF, HyperFrames, Lighthouse, 3D; `jarvo/chrome.py` |
 | ffmpeg Playwrighta | 1011 | zip | x64 w emulacji | zip | zip | instalacja | LGPL, tylko VP8/WebM, PNG, MJPEG |
-| Lightpanda | 1.0.10 | brak: silnik `chrome` | brak: silnik `chrome` | plik | plik | instalacja | Linux = binarka z obrazu; telemetria wyłączona zmiennymi |
-| agent-browser | 0.45.1 | plik z wydania | x64 w emulacji | plik | plik | instalacja | te same bajty co w paczce npm platformy z atestacją |
 | Camoufox | 159.0-beta.49 | zip | x64 w emulacji | zip | zip, bez grup fontów macOS i Windows | przy użyciu | paczki Windows i macOS mają fonty wszystkich systemów (decyzja właściciela); 1,33–1,35 GB; repo, program i pliki wydania pod nazwą Camoucat |
 | Chrome for Testing (Komputer Jarva) | 158.0.8127.36 | zip | x64 w emulacji | zip | zip | przy użyciu | `jarvo komputer on`; CDP po potoku, ruch przez proxy filtrujące; 134/134 sprawdzeń Komputera na Windows 11 (na 157) |
 | FFmpeg (BtbN, gpl) | 9.1 | zip | x64 w emulacji (winarm64 bez libvpx) | brak: build Riedla | tar.xz | instalacja | filtry i kodery floty na Windows 11; libass na Windows potrzebuje `fontsdir` |

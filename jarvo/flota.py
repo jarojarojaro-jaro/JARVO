@@ -111,6 +111,7 @@ def _env(u: Uklad, env: dict, python: Path) -> dict[str, str]:
     obce = {o.upper() for o in srodowisko.OBCE}
     wynik = {str(k): str(v) for k, v in dict(env).items() if str(k).upper() not in obce}
     for klucz, wartosc in (("HERMES_HOME", str(u.dane)), ("JARVO_HERMES_PYTHON", str(python)),
+                           ("HERMES_INSTALL_STATE_DIR", str(srodowisko.stan_pm(u))),
                            ("PYTHONUTF8", "1"), ("PYTHONIOENCODING", "utf-8"), ("NO_COLOR", "1")):
         for k in [k for k in wynik if k.upper() == klucz.upper()]:
             del wynik[k]

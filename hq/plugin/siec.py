@@ -13,8 +13,8 @@ pętli zdarzeń serwer uvicorn na `<adres Tailscale>:<port panelu>`, który prze
   2. Bez sesji przechodzą tylko logowanie (`/login`, `/auth/password-login`, `/auth/logout`) i statyczne zasoby
      (strona HTML z nich = 404: brakujący plik w /fonts/ Hermes odsyła jako index.html SPA z tokenem sesji
      loopbacku); reszta: `/api/…` = 401 JSON, strona = 302 na `/login?next=…`, WebSocket = odmowa
-     przed przyjęciem. Sesja to ciasteczka Hermesa (`hermes_session_at`, `hermes_session_rt`), wydane przez trasę
-     `/auth/password-login` Hermesa i dostawcę `jarvo` (rejestr dostawców Hermesa, `register_global_provider`),
+     przed przyjęciem. Sesja to ciasteczka o nazwach Hermesa (`hermes_session_at`, `hermes_session_rt`), wydane
+     przez bramkę (`POST /auth/password-login`; dashboard Hermesa na 127.0.0.1 nie loguje ciasteczkami),
      podpisane HMAC sekretem z `<dane>/jarvo/konfig/panel-siec.sekret`. Dostęp 12 h, odświeżenie 30 dni
      (przesuwane przy każdym odświeżeniu, jak ciasteczko RT Hermesa), więc zalogowany Mac zostaje zalogowany.
   3. Zalogowane żądanie idzie do aplikacji Hermesa jak lokalne: Host i Origin = `127.0.0.1:<port>` (strażnik
@@ -29,9 +29,9 @@ Logowanie: `jarvo panel klucz` wydaje klucz JRV-XXXX-XXXX-XXXX (alfabet Crockfor
 pliki 600, jak dawny infra/bin/jarvo-klucz). Pierwsze użycie przenosi plik skrótu atomowo, więc klucz działa raz,
 także przy dwóch równoczesnych próbach. Stronę `GET /login` podaje sama bramka: `logowanie.html` z buildu wtyczki
 (scripts/hqbuild.py z branding/panel-siec/logowanie.html, wygląd jarvo.pl, jeden plik bez innych zasobów); wysyła
-klucz do `/auth/password-login` Hermesa (dostawca `jarvo`). Bez tego pliku idzie strona logowania Hermesa (każda
-nazwa użytkownika, hasło = klucz). Link `http://<adres>:<port>/login#klucz=…`: klucz jest w części po #, nie idzie
-do serwera z adresem; skrypt strony wpisuje go i wysyła.
+klucz do `/auth/password-login` bramki. Bez tego pliku idzie prosty formularz (PROSTE_LOGOWANIE). Link
+`http://<adres>:<port>/login#klucz=…`: klucz jest w części po #, nie idzie do serwera z adresem; skrypt strony
+wpisuje go i wysyła. Złe klucze: najwyżej PROBY_LOGOWANIA na minutę z jednego adresu, potem 429.
 `jarvo panel siec wyloguj` zmienia sekret: każda sesja traci ważność od razu (sekret czytamy przy zmianie pliku).
 
 Włączenie: `<dane>/jarvo/konfig/panel-siec.json` (`jarvo panel siec on|off|https`): {"wlaczony", "adres", "nazwa",
@@ -64,13 +64,13 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 USTAWIENIA = "panel-siec.json"          # <dane>/jarvo/konfig: {"wlaczony", "adres", "nazwa", "kiedy"}
 SEKRET = "panel-siec.sekret"            # <dane>/jarvo/konfig: 32 bajty hex, tylko właściciel
 KLUCZE = "wejscie"                      # <dane>/jarvo/wejscie/<sha256 klucza>: {"wygasa"}
 STAN = "panel-siec.json"                # <dane>/jarvo/state: stan nasłuchu z procesu panelu
-DOSTAWCA = "jarvo"                      # nazwa dostawcy logowania w rejestrze Hermesa
+DOSTAWCA = "jarvo"                      # wartość ciasteczka hermes_session_provider
 ZNAKI = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"     # Crockford: bez I, L, O, U
 WZOR_KLUCZA = re.compile(r"JRV(-[0-9A-HJKMNP-TV-Z]{4}){3}")
 NAJWIECEJ_KLUCZY = 5                    # tyle naraz ważnych kluczy
@@ -86,9 +86,21 @@ ZAMKNIECIE = 5                          # s: łagodne zamknięcie nasłuchu siec
 CIASTKO_AT, CIASTKO_RT, CIASTKO_DOSTAWCY = "hermes_session_at", "hermes_session_rt", "hermes_session_provider"
 PRZEDROSTKI = ("__Host-", "__Secure-", "")
 
-# bez sesji: strona logowania Hermesa i zasoby statyczne (te same co w bramce Hermesa, bez OAuth i /api/status:
+# bez sesji: logowanie bramki i zasoby statyczne (te same co w bramce Hermesa, bez OAuth i /api/status:
 # w trybie loopback /api/status pokazuje ścieżki instalacji)
 TRASY_LOGOWANIA = frozenset({"/login", "/auth/password-login", "/auth/logout"})
+PROBY_LOGOWANIA = 10                    # złych kluczy na minutę z jednego adresu
+PROSTE_LOGOWANIE = (
+    b'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+    b'<title>Jarvo</title></head><body><form data-provider="jarvo"><input name="password" placeholder="Klucz JRV-" '
+    b'autofocus><button>Wejd\xc5\xba</button><p></p></form><script>var f=document.forms[0];'
+    b'if(location.hash.indexOf("#klucz=")===0)f.password.value=decodeURIComponent(location.hash.slice(7));'
+    b'f.onsubmit=function(e){e.preventDefault();fetch("/auth/password-login",{method:"POST",'
+    b'headers:{"Content-Type":"application/json"},body:JSON.stringify({password:f.password.value,'
+    b'next:new URLSearchParams(location.search).get("next")||""})}).then(function(r){if(!r.ok){'
+    b'f.querySelector("p").textContent=r.status===429?"Za du\xc5\xbco pr\xc3\xb3b. Odczekaj chwil\xc4\x99.":'
+    b'"Klucz nie zadzia\xc5\x82a\xc5\x82.";return}return r.json().then(function(d){location.assign(d.next||"/")})})}'
+    b'</script></body></html>')
 PUBLICZNE = TRASY_LOGOWANIA | {"/favicon.ico", "/favicon.svg"}
 PUBLICZNE_PRZEDROSTKI = ("/assets/", "/fonts/", "/fonts-terminal/", "/ds-assets/")
 # kompresja w sieci (Bramka._gzip): typy tekstowe, od 1 KB do 8 MB, pliki /assets/ zapamiętane (najwyżej 64)
@@ -366,49 +378,6 @@ class Sesje:
         return None if t is None else self.nowa(str(t.get("kto") or "wlasciciel"))
 
 
-def dostawca_hermesa(sesje: Sesje):
-    """Dostawca `jarvo` dla rejestru logowania Hermesa (hermes_cli/dashboard_auth/base.py): hasłem jest klucz
-    jednorazowy, nazwa użytkownika bez znaczenia. Import Hermesa dopiero tutaj (proces dashboardu)."""
-    from hermes_cli.dashboard_auth.base import (DashboardAuthProvider, InvalidCredentialsError, RefreshExpiredError,
-                                                Session)
-
-    def _sesja(t: dict) -> Session:
-        return Session(user_id=t["kto"], email="", display_name="Właściciel", org_id="", provider=DOSTAWCA,
-                       expires_at=int(t["wygasa"]), access_token=t["at"], refresh_token=t["rt"])
-
-    class DostawcaJarva(DashboardAuthProvider):
-        name = DOSTAWCA
-        display_name = "Jarvo"
-        supports_password = True
-
-        def start_login(self, *, redirect_uri: str):
-            raise NotImplementedError("Jarvo: logowanie kluczem jednorazowym przez /auth/password-login")
-
-        def complete_login(self, *, code: str, state: str, code_verifier: str, redirect_uri: str):
-            raise NotImplementedError("Jarvo: logowanie kluczem jednorazowym przez /auth/password-login")
-
-        def complete_password_login(self, *, username: str, password: str):
-            t = sesje.zaloguj(password)
-            if t is None:
-                raise InvalidCredentialsError("klucz zły, zużyty albo wygasły")
-            return _sesja(t)
-
-        def verify_session(self, *, access_token: str):
-            t = sesje.sprawdz(access_token)
-            return None if t is None else _sesja(t)
-
-        def refresh_session(self, *, refresh_token: str):
-            t = sesje.odswiez(refresh_token)
-            if t is None:
-                raise RefreshExpiredError("sesja Jarva wygasła albo wylogowana")
-            return _sesja(t)
-
-        def revoke_session(self, *, refresh_token: str) -> None:
-            return None          # tokeny bez stanu: wylogowanie wszystkich = nowy sekret (jarvo panel siec wyloguj)
-
-    return DostawcaJarva()
-
-
 # ---------------------------------------------------------------------------------------------- bramka (ASGI)
 
 def nazwa_hosta(autorytet: str) -> str:
@@ -451,6 +420,13 @@ def _ciastko(c: dict[str, str], nazwa: str) -> str:
     return next((c[p + nazwa] for p in PRZEDROSTKI if c.get(p + nazwa)), "")
 
 
+def skasuj_ciastka() -> list[tuple[bytes, bytes]]:
+    """Set-Cookie kasujące sesję w każdym wariancie nazwy (z przedrostkiem tylko z Secure, inaczej przeglądarka
+    je odrzuca)."""
+    return [(b"set-cookie", f"{p}{n}=; HttpOnly; Max-Age=0; Path=/; SameSite=lax{'; Secure' if p else ''}".encode())
+            for n in (CIASTKO_AT, CIASTKO_RT, CIASTKO_DOSTAWCY) for p in PRZEDROSTKI]
+
+
 def ustaw_ciastka(sesja: dict) -> list[tuple[bytes, bytes]]:
     """Set-Cookie po odświeżeniu, w kształcie set_session_cookies Hermesa po HTTP (bez przedrostka, Path=/,
     HttpOnly, SameSite=lax)."""
@@ -470,7 +446,7 @@ def strona_logowania() -> bytes | None:
     try:
         return STRONA_LOGOWANIA.read_bytes()
     except OSError:
-        _log.warning("panel w sieci: brak %s, strona logowania Hermesa", STRONA_LOGOWANIA.name)
+        _log.warning("panel w sieci: brak %s, prosty formularz", STRONA_LOGOWANIA.name)
         return None
 
 
@@ -479,6 +455,90 @@ def ze_znacznikami(html: bytes) -> bytes:
     if b"apple-mobile-web-app-capable" in html:
         return html
     return re.sub(rb"(<head[^>]*>)", lambda m: m.group(1) + ZNACZNIKI_APLIKACJI, html, count=1, flags=re.I)
+
+
+_SKRYPT_STARTOWY = re.compile(rb"<script>(?=[^<]*window\.__HERMES_BASE_PATH__=)")
+
+
+def klucz_sesji() -> str | None:
+    """Klucz sesji dashboardu tego procesu (hermes_cli.web_server._SESSION_TOKEN) albo None poza Hermesem."""
+    try:
+        from hermes_cli import web_server  # noqa: PLC0415
+    except ImportError:
+        return None
+    return getattr(web_server, "_SESSION_TOKEN", None) or None
+
+
+def z_kluczem_sesji(html: bytes, klucz: str | None) -> bytes:
+    """Strona panelu z kluczem sesji w skrypcie startowym Hermesa (`window.__HERMES_SESSION_TOKEN__`), z którego front
+    Jarva bierze nagłówek X-Hermes-Session-Token (hq/web/src/10-api.js). Hermes 1.0 nie wpisuje go już do strony
+    dashboardu (hermes_cli/web_server_surface.py: `html_token` tylko dla nasłuchu bramy), więc dopisujemy go tam, gdzie
+    wpisywał go dotąd: klientowi z tego komputera (TokenLokalnie) i sesji zalogowanej w sieci (Bramka). Strona, która
+    klucz już ma albo nie ma skryptu startowego (logowanie), zostaje bez zmian."""
+    if not klucz or b"__HERMES_SESSION_TOKEN__" in html:
+        return html
+    wstawka = b"<script>window.__HERMES_SESSION_TOKEN__=" + json.dumps(klucz).replace("</", "<\\/").encode() + b";"
+    return _SKRYPT_STARTOWY.sub(lambda _m: wstawka, html, count=1)
+
+
+def przerob_html(send, przerob: Callable[[bytes], bytes]):
+    """`send` ASGI, w którym strona HTML (200, cała w pamięci) przechodzi przez `przerob`; reszta bez zmian i bez
+    buforowania."""
+    stan: dict = {}
+
+    async def wyslij(wiadomosc: dict) -> None:
+        if wiadomosc.get("type") == "http.response.start":
+            h = dict(wiadomosc.get("headers") or ())
+            if wiadomosc.get("status") == 200 and h.get(b"content-type", b"").startswith(b"text/html"):
+                stan["start"], stan["czesci"] = wiadomosc, []
+                return
+            await send(wiadomosc)
+            return
+        if "start" not in stan:
+            await send(wiadomosc)
+            return
+        stan["czesci"].append(wiadomosc.get("body") or b"")
+        if wiadomosc.get("more_body"):
+            return
+        tresc = przerob(b"".join(stan["czesci"]))
+        start = stan.pop("start")
+        naglowki = [(k, v) for k, v in start.get("headers") or () if k.lower() != b"content-length"]
+        await send({**start, "headers": naglowki + [(b"content-length", str(len(tresc)).encode())]})
+        await send({"type": "http.response.body", "body": tresc})
+    return wyslij
+
+
+class TokenLokalnie:
+    """ASGI w aplikacji Hermesa: strona HTML dla klienta z tego komputera (nasłuch 127.0.0.1) dostaje klucz sesji
+    (z_kluczem_sesji). Żądania z sieci przychodzą przez Bramkę z adresem klienta z sieci, więc tu nic nie dostają:
+    stronę zalogowanej sesji uzupełnia Bramka, a strony publiczne (logowanie) zostają bez klucza."""
+
+    def __init__(self, app, klucz: Callable[[], str | None] = klucz_sesji):
+        self.app, self.klucz = app, klucz
+
+    async def __call__(self, scope: dict, receive, send) -> None:
+        if (scope.get("type") != "http" or scope.get("method") != "GET"
+                or (scope.get("client") or ("",))[0] not in ("127.0.0.1", "::1")):
+            await self.app(scope, receive, send)
+            return
+        await self.app(scope, receive, przerob_html(send, lambda html: z_kluczem_sesji(html, self.klucz())))
+
+
+def podepnij_klucz_lokalnie(log: Callable[[str], None]) -> bool:
+    """Dokłada TokenLokalnie do aplikacji dashboardu (raz na proces, przed jej startem); False poza Hermesem."""
+    try:
+        app = _hermes_app()
+    except ImportError:
+        return False
+    if getattr(app.state, "jarvo_klucz_lokalnie", False):
+        return True
+    try:
+        app.add_middleware(TokenLokalnie)
+    except RuntimeError as e:                    # aplikacja już wystartowała (wtyczka wczytana po starcie)
+        log(f"panel: klucz sesji na stronie lokalnej niepodpięty ({e})")
+        return False
+    app.state.jarvo_klucz_lokalnie = True
+    return True
 
 
 def bezpieczny_next(sciezka: str, zapytanie: str) -> str:
@@ -499,6 +559,7 @@ class Bramka:
     def __init__(self, app, sesje: Sesje, hosty: set[str] | frozenset[str], lokalny: str, https: str = ""):
         self.app, self.sesje, self.lokalny, self.https = app, sesje, lokalny, https
         self.hosty = frozenset(h.lower() for h in hosty if h)
+        self._zle_klucze: dict[str, list[float]] = {}     # adres klienta -> czasy złych kluczy z ostatniej minuty
 
     # -- pomocnicze
     def _naglowek(self, scope: dict, nazwa: bytes) -> str:
@@ -506,6 +567,42 @@ class Bramka:
             if k == nazwa:
                 return v.decode("latin-1")
         return ""
+
+    async def _logowanie(self, scope: dict, receive, send) -> None:
+        """`POST /auth/password-login` {password, next}: klucz jednorazowy na ciasteczka sesji; odpowiedź w kształcie
+        trasy Hermesa ({"ok", "next"}; 401 zły klucz, 429 za dużo prób)."""
+        klient = str((scope.get("client") or ("",))[0])
+        teraz = time.monotonic()
+        proby = [t for t in self._zle_klucze.get(klient, ()) if teraz - t < 60]
+        if len(proby) >= PROBY_LOGOWANIA:
+            await self._json(send, 429, {"detail": "Za dużo prób logowania. Odczekaj chwilę."})
+            return
+        tresc = b""
+        while len(tresc) <= 8192:
+            w = await receive()
+            if w.get("type") != "http.request":
+                return
+            tresc += w.get("body") or b""
+            if not w.get("more_body"):
+                break
+        try:
+            dane = json.loads(tresc) if len(tresc) <= 8192 else None
+        except ValueError:
+            dane = None
+        if not isinstance(dane, dict):
+            await self._json(send, 400, {"detail": "Oczekiwany JSON z polem password"})
+            return
+        sesja = await asyncio.to_thread(self.sesje.zaloguj, str(dane.get("password") or ""))
+        if sesja is None:
+            if len(self._zle_klucze) > 1024:
+                self._zle_klucze.clear()
+            self._zle_klucze[klient] = [*proby, teraz]
+            await self._json(send, 401, {"detail": "Invalid credentials"})
+            return
+        nastepny = urlsplit(str(dane.get("next") or ""))
+        cel = bezpieczny_next(nastepny.path, nastepny.query) if not nastepny.netloc and not nastepny.scheme else ""
+        tresc = json.dumps({"ok": True, "next": cel or "/"}).encode()
+        await self._odpowiedz(send, 200, tresc, b"application/json; charset=utf-8", ustaw_ciastka(sesja))
 
     def _origin_dobry(self, origin: str) -> bool:
         if not origin:
@@ -621,15 +718,21 @@ class Bramka:
                 return
             await self._odpowiedz(wyslij, 200, tresc, rodzaj, [(b"cache-control", b"public, max-age=86400")])
             return
+        if sciezka in TRASY_LOGOWANIA:
+            metoda = scope.get("method")
+            if sciezka == "/login" and metoda in ("GET", "HEAD"):
+                await self._odpowiedz(wyslij, 200, ze_znacznikami(strona_logowania() or PROSTE_LOGOWANIE),
+                                      b"text/html; charset=utf-8")
+            elif sciezka == "/auth/password-login" and metoda == "POST":
+                await self._logowanie(scope, receive, send)
+            elif sciezka == "/auth/logout" and metoda in ("GET", "POST"):
+                await self._odpowiedz(send, 302, b"", b"text/plain; charset=utf-8",
+                                      [(b"location", b"/login"), *skasuj_ciastka()])
+            else:
+                await self._json(send, 405, {"detail": "Method Not Allowed"})
+            return
         if publiczna(sciezka):
-            if sciezka == "/login" and scope.get("method") == "GET":
-                strona = strona_logowania()
-                if strona is not None:
-                    await self._odpowiedz(wyslij, 200, ze_znacznikami(strona), b"text/html; charset=utf-8")
-                    return
-            elif sciezka not in TRASY_LOGOWANIA:
-                wyslij = self._bez_strony(wyslij)
-            await self.app(self._jak_lokalne(scope, klient_lokalny=False), receive, wyslij)
+            await self.app(self._jak_lokalne(scope, klient_lokalny=False), receive, self._bez_strony(wyslij))
             return
         sesja, nowa = self._sesja(scope, odswiez=True)
         if sesja is None:
@@ -641,29 +744,9 @@ class Bramka:
 
     @staticmethod
     def _html_aplikacji(send):
-        """Strona HTML panelu (200, cała w pamięci) dostaje znaczniki aplikacji na ekranie początkowym telefonu."""
-        stan: dict = {}
-
-        async def wyslij(wiadomosc: dict) -> None:
-            if wiadomosc.get("type") == "http.response.start":
-                h = dict(wiadomosc.get("headers") or ())
-                if wiadomosc.get("status") == 200 and h.get(b"content-type", b"").startswith(b"text/html"):
-                    stan["start"], stan["czesci"] = wiadomosc, []
-                    return
-                await send(wiadomosc)
-                return
-            if "start" not in stan:
-                await send(wiadomosc)
-                return
-            stan["czesci"].append(wiadomosc.get("body") or b"")
-            if wiadomosc.get("more_body"):
-                return
-            tresc = ze_znacznikami(b"".join(stan["czesci"]))
-            start = stan.pop("start")
-            naglowki = [(k, v) for k, v in start.get("headers") or () if k.lower() != b"content-length"]
-            await send({**start, "headers": naglowki + [(b"content-length", str(len(tresc)).encode())]})
-            await send({"type": "http.response.body", "body": tresc})
-        return wyslij
+        """Strona HTML panelu dla zalogowanej sesji: klucz sesji dashboardu (z_kluczem_sesji) i znaczniki aplikacji
+        na ekranie początkowym telefonu."""
+        return przerob_html(send, lambda html: ze_znacznikami(z_kluczem_sesji(html, klucz_sesji())))
 
     @staticmethod
     def _bez_strony(send):
@@ -825,12 +908,10 @@ async def _podglad(podglad: Callable[[str | None], None] | None, adres: str | No
 
 async def _petla(glowny, sc: Sciezki, log: Callable[[str], None],
                  podglad: Callable[[str | None], None] | None = None) -> None:
-    """Ustawienia co CO_ILE s: włączony = dostawca w rejestrze Hermesa i nasłuch; zmiana adresu, wyłączenie albo
-    koniec serwera głównego = zatrzymanie. Rejestr Hermesa jest wspólny dla procesu (register_global_provider)."""
-    from hermes_cli.dashboard_auth.registry import register_global_provider, unregister_global_provider
+    """Ustawienia co CO_ILE s: włączony = nasłuch; zmiana adresu, wyłączenie albo koniec serwera głównego =
+    zatrzymanie."""
     port = int(getattr(glowny.config, "port", 0) or 0)
     sesje = Sesje(sc)
-    dostawca = None
     nasluch: Nasluch | None = None
     cel: tuple | None = None
     ostatni_blad = ""
@@ -846,13 +927,7 @@ async def _petla(glowny, sc: Sciezki, log: Callable[[str], None],
                 nasluch, cel = None, None
                 log("panel w sieci: nasłuch zatrzymany")
                 _zapisz_stan(sc, nasluch=False, adres=u["adres"], port=port, blad=None)
-            if nowy_cel is None and dostawca is not None:
-                unregister_global_provider(DOSTAWCA, dostawca)
-                dostawca = None
             if nowy_cel is not None and nasluch is None:
-                if dostawca is None:
-                    dostawca = dostawca_hermesa(sesje)
-                    register_global_provider(dostawca)
                 adres, _, nazwa, https = nowy_cel
                 hosty = {adres.lower(), *([nazwa] if nazwa else [])}
                 try:
@@ -895,6 +970,7 @@ def zahacz(jarvo_dir: Path | str, log: Callable[[str], None] | None = None,
         return False
     Server = uvicorn.Server
     Server._jarvo_siec_konfig = (Sciezki(jarvo_dir), log or (lambda linia: _log.info("%s", linia)), podglad)
+    podepnij_klucz_lokalnie(Server._jarvo_siec_konfig[1])
     if getattr(Server.startup, "_jarvo_siec", False):
         return True
     oryginal = Server.startup

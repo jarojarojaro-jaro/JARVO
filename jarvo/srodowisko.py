@@ -143,9 +143,21 @@ def env_buildu(u: Uklad) -> dict[str, str]:
             and k not in ("PATH", "PATHEXT", "HERMES_HOME", *OBCE) and not k.startswith("PYTHON")}
 
 
+ZNACZNIK_HERMESA = ".jarvo-hermes.json"       # w checkoucie: commit, dodatki, Python i środowisko (jarvo/hermes.py)
+
+
+def stan_pm(u: Uklad) -> Path:
+    """Nazwany katalog stanu menedżera Hermesa dla procesów Jarva (HERMES_INSTALL_STATE_DIR)."""
+    return u.stan / "hermes-pm"
+
+
 def hermes_python(checkout: Path) -> Path:
-    """Python środowiska Hermesa w checkoucie (uv sync zakłada .venv w katalogu projektu)."""
-    return checkout / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
+    """Python środowiska Hermesa. Środowisko buduje menedżer Hermesa (pm) poza checkoutem, a instalacja zapisuje
+    jego katalog w znaczniku checkoutu (pole `srodowisko`); checkout sprzed pm (Hermes 0.21, do którego wraca
+    `jarvo update` przy błędzie) ma je w `.venv`."""
+    venv = wczytaj_json(Path(checkout) / ZNACZNIK_HERMESA).get("srodowisko")
+    baza = Path(venv) if isinstance(venv, str) and venv else Path(checkout) / ".venv"
+    return baza / ("Scripts/python.exe" if WINDOWS else "bin/python")
 
 
 PLIK_COMMITU_HERMESA = ".hermes_build_sha"    # commit checkoutu bez .git (jarvo/hermes.py, jak obraz Hermesa)
@@ -223,7 +235,12 @@ def srodowisko(u: Uklad, baza: dict | None = None, *, biez: dict | None = None,
     if biez.get("hermes"):
         checkout = Path(biez["hermes"])
         env["HERMES_SRC"] = str(checkout)
-        hermes = checkout / ".venv" / ("Scripts/hermes.exe" if WINDOWS else "bin/hermes")
+        # Hermes 1.0: proces z HERMES_HOME innym niż dom pm (u nas `<dane>`) sam dobudowuje sobie środowisko Pythona
+        # w `<HERMES_HOME>/installs` (panel przy starcie: dodatek web z sieci, ok. 0,5 GB) i przełącza się na nie.
+        # Nazwany katalog stanu mówi mu, że działa na Pythonie przygotowanym przez instalację: nie buduje, nie
+        # naprawia i nie wybiera innego środowiska (pm/environments.py named_install_state_dir), a zamki trzyma tutaj
+        env["HERMES_INSTALL_STATE_DIR"] = str(stan_pm(u))
+        hermes = hermes_python(checkout).with_name("hermes.exe" if WINDOWS else "hermes")
         if hermes.is_file():                       # skrypty floty wołają go zamiast `hermes` z PATH (F01, W16)
             env["JARVO_HERMES_BIN"] = str(hermes)
         else:

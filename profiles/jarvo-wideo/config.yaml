@@ -41,12 +41,9 @@ terminal:
   cwd: "@@WORKSPACES_DIR@@/jarvo-wideo"
   timeout: 1800                 # render i pobieranie ujęć trwają
 
-# Przeglądarka: wbudowane narzędzia browser_* przez agent-browser z silnikiem Lightpanda (~30 MB RAM
-# na sesję zamiast ~300 MB Chromium). Zrzuty ekranu i strony, których Lightpanda nie obsłuży,
-# Hermes sam przełącza na Chromium z obrazu.
+# Przeglądarka: browser_exec na Chrome (natywnie build ustawia executable_path i trwały user_data_dir profilu).
 browser:
-  backend: "off"                  # bez trybu Browser Use (uvx browser-use pobierany w locie)
-  engine: chrome                 # Chrome z trwałym profilem agenta (nakładka infra/bin/agent_browser.py)
+  engine: auto
   inactivity_timeout: 120
 
 # Wiadomości głosowe: Parakeet (jarvo-stt) uruchamiany na czas transkrypcji (HERMES_LOCAL_STT_COMMAND).

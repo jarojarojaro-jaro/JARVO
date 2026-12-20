@@ -139,14 +139,13 @@ DECYZJA = r"""
 import importlib.util, json, os, sys
 from pathlib import Path
 from hermes_cli.config import load_config
-from tools.computer_use.vision_routing import should_route_capture_to_aux_vision
-from tools.vision_tools import _accepts_tool_result_images
+from tools.vision_tools import _accepts_tool_result_images, _native_tool_result_images
 from agent.image_routing import decide_image_input_mode, _lookup_supports_vision
 from agent.vision_message_prep import VisionMessagePrepMixin
 from tools.tool_search import load_config as ts_config, should_activate
 cfg = load_config()
 p = "commandcode"
-wynik = {m: {"capture_aux": should_route_capture_to_aux_vision(p, m, cfg),
+wynik = {m: {"capture_aux": not _native_tool_result_images(p, m, cfg),
              "tool_result": _accepts_tool_result_images(p, m, cfg),
              "tryb": decide_image_input_mode(p, m, cfg), "obraz": _lookup_supports_vision(p, m, cfg)}
          for m in sys.argv[2:]}

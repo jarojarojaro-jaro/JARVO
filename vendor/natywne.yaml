@@ -39,10 +39,10 @@ version: 1
 # Obraz dla VPS (infra/Dockerfile, ARG HERMES_IMAGE) ma do etapu E13 ten sam tag: scripts/natywne.py porównuje.
 hermes:
   repo: https://github.com/NousResearch/hermes-agent
-  tag: v2026.9.24
-  commit: f97608f178d1ffeca59860195ab7da295f7c8e5f
-  wersja: 0.21.5
-  dodatki: [all, messaging, otlp, anthropic, bedrock, azure-identity, google-chat]
+  tag: v1.0.8
+  commit: a6a705983d77be85fa50121eb5f7768f4f6c321d
+  wersja: 1.0.8
+  dodatki: [all, messaging, otlp, anthropic, bedrock, azure-identity, google-chat, ddgs]
 
 narzedzia:
   uv:
@@ -328,12 +328,11 @@ narzedzia:
         bin: ["."]
 
   # ── Przeglądarki (C01–C07) ────────────────────────────────────────────────────────────────────────────────────────
-  # Google Chrome stable nie jest w manifeście (decyzja właściciela 29.11): Komputer, zrzuty, PDF, HyperFrames,
-  # Lighthouse, rendery 3D i silnik chrome agent-browsera biorą Chrome zainstalowany w systemie, który aktualizuje się
-  # sam (jarvo/chrome.py; bez niego `jarvo doctor`, `jarvo komputer on` i instalator mówią, jak go zainstalować).
-  # Chrome for Testing (chrome-headless-shell, chrome-komputer) wypadł; instalacje, które go mają, tracą go przy
-  # sprzątaniu `jarvo update` (instalator.spis_narzedzi zdejmuje wpisy spoza manifestu). Tu zostają Lightpanda
-  # (agenci czytający strony) i Camoufox (zapas antybot).
+  # Google Chrome stable nie jest w manifeście (decyzja właściciela 29.11): Komputer, przeglądarka agentów
+  # (browser_exec Hermesa przez browser.executable_path), zrzuty, PDF, HyperFrames, Lighthouse i rendery 3D biorą
+  # Chrome zainstalowany w systemie, który aktualizuje się sam (jarvo/chrome.py; bez niego `jarvo doctor`,
+  # `jarvo komputer on` i instalator mówią, jak go zainstalować). Tu zostają ffmpeg Playwrighta i Camoufox (zapas
+  # po odmowie strony).
 
   # ffmpeg Playwrighta rewizji 1011 (browsers.json playwright-core 1.63.0): nagrywanie stron (record_video w
   # demo_strony.py), układ PLAYWRIGHT_BROWSERS_PATH/ffmpeg-1011. FFmpeg n7.0.1 bez --enable-gpl (LGPL) z libvpx
@@ -366,89 +365,6 @@ narzedzia:
         sha256: 2628c03f05318ff812c8c9baaf207dea2ddf53e818c0dc936714b0fbe3afb009
         rozmiar: 1717234
         format: zip
-
-  # Lightpanda 1.0.10: pliki z wydania (Linux = bajt w bajt binarka /usr/bin/lightpanda z obrazu
-  # lightpanda/browser:1.0.10, który przypina infra/Dockerfile; tu bez strip). Telemetria i raporty awarii domyślnie
-  # włączone: wyłączają je zmienne niżej. Windows: żadne wydanie nie ma plików, silnik chrome (C06). Binarka ląduje
-  # jako `lightpanda` (nazwa_pliku), bo agent-browser szuka jej w PATH. macOS: LC_BUILD_VERSION minos 15.7.4
-  # (minimum Jarva: macOS 15; start na macOS 15 sprawdza natywnie.yml). Linux: glibc 2.35 (x64) i 2.38 (arm64).
-  lightpanda:
-    zrodlo: browser
-    wersja: "1.0.10"
-    licencja: AGPL-3.0
-    rola: "przeglądarka headless dla browser_* (agent-browser --engine lightpanda) i lightpanda fetch"
-    pliki:
-      windows-x64: &lp-brak
-        brak: "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.10)"
-        zamiast: "Google Chrome z systemu (silnik chrome agent-browsera, jarvo/chrome.py)"
-      windows-arm64: *lp-brak
-      macos-arm64:
-        url: https://github.com/lightpanda-io/browser/releases/download/1.0.10/lightpanda-aarch64-macos
-        sha256: b9d5c9ed8473f46e76e86fabe8fcb5d8b4e16311cfc300b455e39d20849ddb2e
-        rozmiar: 92351128
-        format: plik
-        nazwa_pliku: lightpanda
-        bin: ["."]
-        env: &lp-env
-          LIGHTPANDA_DISABLE_TELEMETRY: "1"
-          LIGHTPANDA_DISABLE_CORE_DUMP: "1"
-      linux-x64:
-        url: https://github.com/lightpanda-io/browser/releases/download/1.0.10/lightpanda-x86_64-linux
-        sha256: 72b2d02b9deddbd168e9aef5ee57636fd016585413d26f6d5846d48944343e82
-        rozmiar: 77882696
-        format: plik
-        nazwa_pliku: lightpanda
-        bin: ["."]
-        env: *lp-env
-      linux-arm64:
-        url: https://github.com/lightpanda-io/browser/releases/download/1.0.10/lightpanda-aarch64-linux
-        sha256: 3e48324f29e8894e37794f32d6169b8f5a69bbbeda4744389f8511f0ce6c1260
-        rozmiar: 75337800
-        format: plik
-        nazwa_pliku: lightpanda
-        bin: ["."]
-        env: *lp-env
-
-  # agent-browser 0.45.1: pojedyncza binarka platformy z wydania v0.45.1 (te same bajty co bin/agent-browser w paczce
-  # npm @agent-browser/cli-<platforma> 0.45.1 z atestacją; tag v0.45.1 = commit d0f0613). Bez postinstall i bez bin: nakładka
-  # Jarva woła binarkę przez JARVO_AGENT_BROWSER_BIN (bez serwera podglądu, bez `install` i `upgrade`, które
-  # pobierają bez sum). Format plik daje na POSIX tryb 755. Windows arm64: binarka x64 w emulacji, tak samo robi
-  # postinstall producenta (w wydaniu nie ma win32-arm64).
-  agent-browser:
-    zrodlo: agent-browser
-    wersja: "0.45.1"
-    licencja: Apache-2.0 (+ wbudowany axe-core MPL-2.0)
-    rola: "sterownik narzędzi browser_* Hermesa (natywna binarka Rust) za nakładką Jarva bez serwera podglądu"
-    pliki:
-      windows-x64: &ab-win64
-        url: https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-win32-x64.exe
-        sha256: a90d64f8b010b0fcba570b4835ccbf8e5b6ca3b0ac9bc325ecb03fa96b19fa29
-        rozmiar: 25354752
-        format: plik
-        env:
-          JARVO_AGENT_BROWSER_BIN: "{katalog}/agent-browser-win32-x64.exe"
-      windows-arm64: *ab-win64
-      macos-arm64:
-        url: https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-darwin-arm64
-        sha256: 2d066f18d715ef7e89eb5bd4026cd2a266e9532c9e1dcd07fe018bdf87183fc7
-        rozmiar: 22435504
-        format: plik
-        env:
-          JARVO_AGENT_BROWSER_BIN: "{katalog}/agent-browser-darwin-arm64"
-      linux-x64:
-        url: https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-linux-x64
-        sha256: 02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603
-        rozmiar: 26023056
-        format: plik
-        env:
-          JARVO_AGENT_BROWSER_BIN: "{katalog}/agent-browser-linux-x64"
-      linux-arm64:
-        url: https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-linux-arm64
-        sha256: dfb777dc8730ed24ddbb9f832265307d3027c302660a04bd6c83f60fc7dc78c3
-        rozmiar: 22664632
-        format: plik
-        env:
-          JARVO_AGENT_BROWSER_BIN: "{katalog}/agent-browser-linux-arm64"
 
   # Camoufox 159.0-beta.49 (sumy lin.* = infra/Dockerfile = digesty GitHuba): zapasowa przeglądarka ostrozna.py,
   # pobierana przy pierwszym użyciu (1,33–1,35 GB). JARVO_CAMOUFOX czyta ostrozna.py (executable_path biblioteki).
@@ -1706,8 +1622,8 @@ venvy:
     venv_mb: 341
 
 # Lekka instalacja (JARVO_LEKKA=1, docs/INSTALER.md „Lekka instalacja”): na małym komputerze (np. Raspberry Pi z kartą
-# microSD) tylko rdzeń: Hermes z venvem (przypięcie wyżej), Python 3.13, uv, git, Node.js dla frontu panelu, ripgrep, jq,
-# Lightpanda i agent-browser. Reszta wpisów `kiedy: instalacja` to dodatki: `jarvo dodatki <nazwa>` doinstaluje je bez
+# microSD) tylko rdzeń: Hermes z venvem (przypięcie wyżej), Python 3.13, uv, git, Node.js dla frontu panelu, ripgrep i jq.
+# Reszta wpisów `kiedy: instalacja` to dodatki: `jarvo dodatki <nazwa>` doinstaluje je bez
 # ponownej instalacji, a instalator i `jarvo update` pamiętają wybór w <stan>/ustawienia.json. Każdy wpis instalacji jest
 # w rdzeniu albo w co najmniej jednym dodatku (scripts/natywne.py sprawdza). Sekcje: narzedzia, venvy, modele, kroki
 # instalatora (tesseract: środowisko pixi z vendor/pixi/tesseract; node-floty: narzędzia npm floty z infra/node)
@@ -1716,7 +1632,7 @@ venvy:
 # (29.11 właściciel: Jarvo dla każdego to cała flota bez dodatków JARO), więc żaden dodatek ich dziś nie wycina.
 lekka:
   rdzen:
-    narzedzia: [uv, python313, git, node, ripgrep, jq, lightpanda, agent-browser]
+    narzedzia: [uv, python313, git, node, ripgrep, jq]
   dodatki:
     narzedzia:
       opis: "venv narzędzi floty: wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (głosówki), czytanie stron i filmów (trafilatura, yt-dlp), mniejsze PDF i zdjęcia HEIC"

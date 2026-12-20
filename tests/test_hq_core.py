@@ -149,7 +149,11 @@ def test_session_lookup_by_start_time(home):
 
 def test_tool_label_fallbacks():
     assert core.tool_label("kanban_foo_bar")["verb"] == "kanban: foo bar"
-    assert core.tool_label("browser_scroll")["icon"] == "browser"
+    b = core.tool_label("browser_exec", {"code": "# Szukam ceny produktu\nnew_tab('https://a.pl')"})
+    assert b["icon"] == "browser" and b["verb"] == "w przeglądarce" and b["detail"] == "Szukam ceny produktu"
+    assert core.tool_label("browser_vault")["verb"] == "sejf przeglądarki"
+    assert core.tool_label("browser_vault_new_login")["verb"] == "zakłada konto w sejfie"
+    assert core.tool_label("browser_cdp")["icon"] == "browser"
     long = core.tool_label("terminal", {"command": "x" * 500})
     assert len(long["detail"]) <= 140 and long["detail"].endswith("…")
     assert core.tool_label("web_search", "nie-json")["detail"] == "nie-json"

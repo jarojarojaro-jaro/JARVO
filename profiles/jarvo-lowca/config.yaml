@@ -35,10 +35,9 @@ terminal:
   # (multiplex_profiles), więc .env Łowcy nie trafia do środowiska procesu: bez tej listy ceidg.py nie zobaczy tokenu.
   env_passthrough: [CEIDG_TOKEN]
 
-# Przeglądarka: browser_* przez agent-browser (nakładka Jarva) z Lightpandą; Windows: engine chrome z buildu (C06).
+# Przeglądarka: browser_exec na Chrome (natywnie build ustawia executable_path i trwały user_data_dir profilu).
 browser:
-  backend: "off"
-  engine: chrome                 # Chrome z trwałym profilem agenta (nakładka infra/bin/agent_browser.py)
+  engine: auto
   inactivity_timeout: 120
 
 stt:

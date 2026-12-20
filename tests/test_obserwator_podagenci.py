@@ -187,7 +187,7 @@ def test_postep_i_wyrozniki_podagentow_z_dziennika_i_pelnych_celow(tmp_path):
         "=== Hermes subagent live transcript ===\ngoal: x\n========\n"
         "14:57:57 start    | Znajdź\n14:58:03 tool     | -> web_search(On Deck fellowship deadline 2027)\n"
         "14:58:04 result   | web_search ERROR 1.0s: {\"success\": false}\n"
-        "14:58:16 tool     | -> browser_navigate(https://antler.co/apply)\n14:58:17 resu", encoding="utf-8")
+        "14:58:16 tool     | -> browser_exec(https://antler.co/apply)\n14:58:17 resu", encoding="utf-8")
     (k / "task-1.log").write_text(
         "14:57:57 start    | x\n14:58:03 tool     | -> web_search(ETH fellowship)\n"
         "15:05:13 final    | status=completed duration=436.56s summary: **Zrobione:** 9 pozycji, raport FELLOWSHIPS.md\n"
@@ -195,12 +195,12 @@ def test_postep_i_wyrozniki_podagentow_z_dziennika_i_pelnych_celow(tmp_path):
     d = obserwator.stan_delegacji(k, start_bramy=0.0)
     z0, z1 = d["zadania"]
     assert (z0["etykieta"], z1["etykieta"]) == ("", "")                    # bez pełnych celów: identyczne
-    assert z0["czynnosc"] == "browser_navigate: https://antler.co/apply" and (z0["narzedzia"], z0["bledy"]) == (2, 1)
+    assert z0["czynnosc"] == "browser_exec: https://antler.co/apply" and (z0["narzedzia"], z0["bledy"]) == (2, 1)
     assert z0["czas_s"] is None and z0["wynik"] == ""
     assert z1["wynik"] == "Zrobione: 9 pozycji, raport FELLOWSHIPS.md" and z1["czas_s"] == 436.6
     assert d["start"] is not None
     with (k / "task-0.log").open("a", encoding="utf-8") as f:              # dopisana reszta linii: czytane od pozycji
-        f.write("lt   | browser_navigate ok 1s: {}\n14:59:00 think    | **Porównuję** terminy\n")
+        f.write("lt   | browser_exec ok 1s: {}\n14:59:00 think    | **Porównuję** terminy\n")
     assert obserwator.stan_delegacji(k, start_bramy=0.0)["zadania"][0]["czynnosc"] == "Porównuję terminy"
     (k / "jarvo-cele.json").write_text(json.dumps({"zadania": [
         {"cel": wspolny + "Pierwszy: startupy i VC, Y Combinator, Antler.", "kontekst": "c"},

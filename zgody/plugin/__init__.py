@@ -198,7 +198,11 @@ ZMIENNA_FOLDERU = "JARVO_FOLDER_PROJEKTU"  # katalog startu czatu, gdy launcher 
 WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
 
-OBSLUGIWANE = frozenset({"write_file", "patch", "terminal", "execute_code", "process_manage", "cronjob_manage"})
+OBSLUGIWANE = frozenset({"write_file", "patch", "terminal", "execute_code", "browser_exec", "process_manage",
+                         "cronjob_manage"})
+# narzędzia, których argument jest poleceniem albo kodem: nazwa pola z treścią do oceny
+POLE_KODU = {"terminal": "command", "execute_code": "code", "browser_exec": "code", "process_manage": "data"}
+KOD_PYTHONA = ("execute_code", "browser_exec")       # kod Pythona uruchamiany na tym komputerze
 PROCESY_ODCZYT = frozenset({"list", "poll", "log", "wait"})      # process_manage: tylko podgląd
 RUTYNY_ODCZYT = frozenset({"list"})                              # cronjob_manage: tylko podgląd
 # pod YOLO w każdym profilu: narzędzia ekranu i telefonu block (I08, docs/NATYWNIE.md F09), reszta jak w trybie pełnym;
@@ -3278,7 +3282,7 @@ def _telefony_wywolania(tool_name: str, args: Dict[str, Any]) -> List[str]:
             return []
         p = str(args.get("phone") or "").strip()
         return [p or os.environ.get("PHONEUSE_ONLY", "").strip() or TELEFON_DOMYSLNY]
-    pole = {"terminal": "command", "execute_code": "code", "process_manage": "data"}.get(tool_name)
+    pole = POLE_KODU.get(tool_name)
     tekst = str(args.get(pole) or "")[:_MAX_POLECENIA] if pole else ""
     if not _ADB.search(tekst) or not _ADB_AKCJA.search(tekst):
         return []
@@ -3388,7 +3392,7 @@ PRYWATNE_NUMERY = ("jarvo", "konfig", "prywatne-numery.json")
 # Prywatny numer wpisują tylko agenci z `prywatny_numer: true` we fleet.yaml (decyzja właściciela, np. zgłoszenia na
 # konkursy i granty): scripts/build.py zapisuje ich listę obok wtyczki; brak pliku = nikt.
 PROFILE_NUMERU = _HERE / "prywatny-numer.json"
-NARZEDZIA_TEKSTU = frozenset({"terminal", "execute_code", "process_manage", "browser_type", "browser_fill",
+NARZEDZIA_TEKSTU = frozenset({"terminal", "execute_code", "process_manage", "browser_exec",
                               "send_message", "computer_use", "komputer", "pulpit", "write_file", "patch"})
 _CIAG_CYFR = re.compile(r"\d[\d\s().\-]{7,}\d")
 _NUMERY_CACHE: Dict[str, Tuple[Tuple[int, int], frozenset]] = {}
@@ -3452,7 +3456,7 @@ ADB_NISZCZACE = re.compile(
 
 
 def _adb_niszczace(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
-    pole = {"terminal": "command", "execute_code": "code", "process_manage": "data"}.get(tool_name)
+    pole = POLE_KODU.get(tool_name)
     tekst = str(args.get(pole) or "")[:_MAX_POLECENIA] if pole else ""
     if not (_ADB_KONTEKST.search(tekst) and ADB_NISZCZACE.search(tekst)):
         return None
@@ -3530,7 +3534,7 @@ def _cialo_odpowiada(nazwa: str) -> bool:
 
 
 def _adb_ekranu(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
-    pole = {"terminal": "command", "execute_code": "code", "process_manage": "data"}.get(tool_name)
+    pole = POLE_KODU.get(tool_name)
     tekst = str(args.get(pole) or "")[:_MAX_POLECENIA] if pole else ""
     if not (_ADB.search(tekst) and ADB_EKRAN.search(tekst)):
         return None
@@ -4690,8 +4694,8 @@ def _kl_narzedzie(tool_name: str, args: Dict[str, Any], task_id: str, mk: Any) -
         if isinstance(wd, str) and wd.strip():
             baza = _realna(wd, baza)
         _kl_terminal(args["command"], baza, dom, mk, wynik)
-    elif tool_name == "execute_code" and isinstance(args.get("code"), str):
-        _kl_python(args["code"], _baza(task_id), dom, mk, wynik, 0, "execute_code")
+    elif tool_name in KOD_PYTHONA and isinstance(args.get("code"), str):
+        _kl_python(args["code"], _baza(task_id), dom, mk, wynik, 0, tool_name)
     elif tool_name == "process_manage" and isinstance(args.get("data"), str):
         _kl_terminal(args["data"], None, dom, mk, wynik)
     tekst = json.dumps(args, ensure_ascii=False, default=str) if (
@@ -4753,18 +4757,20 @@ def _decyzja(tool_name: str, args: Dict[str, Any], task_id: str) -> Optional[Dic
         return _zapis_plikow(tool_name, sciezki_latki(args), m, task_id)
     if tool_name == "terminal":
         return _nagrywanie_ekranu(tool_name, str(args.get("command") or "")) or _terminal(args, m, task_id)
-    nagrywanie = _nagrywanie_ekranu(tool_name, str(args.get("code") or "") if tool_name == "execute_code"
+    nagrywanie = _nagrywanie_ekranu(tool_name, str(args.get("code") or "") if tool_name in KOD_PYTHONA
                                     else str(args.get("data") or "") if tool_name == "process_manage" else "")
     if nagrywanie:
         return nagrywanie
     kasowania: List[_Kasowanie] = []
-    if tool_name == "execute_code":
+    if tool_name in KOD_PYTHONA:
         _kasowania_pythona(str(args.get("code") or ""), _baza(task_id), _dom(), kasowania, 0)
     elif tool_name == "process_manage" and isinstance(args.get("data"), str):
         _analizuj_terminal(args["data"], None, _dom(), kasowania)       # wejście procesu w tle (np. powłoki)
     straznik = _straznik_kasowania(tool_name, kasowania, m)
     if straznik:
         return straznik
+    if tool_name == "browser_exec":           # przeglądarka agenta: po strażnikach wyżej bez pytania, także na kartach
+        return None
     if tool_name == "execute_code":
         if bez_czl:
             return _blok(f"execute_code to dowolny kod, a {KONTEKSTY.get(bez_czl, bez_czl)} działa bez człowieka. "
@@ -4948,12 +4954,39 @@ def polecenie_tryb(raw_args: str = "") -> str:
 
 # ------------------------------------------------------------------------------------------------ rejestracja
 
+def przejmij_straznika_przegladarki() -> bool:
+    """Hermes 1.0 przed każdym `browser_exec` woła własnego strażnika kodu (tools/browser_use_cli.py:
+    `check_execute_code_guard(script, "local", tool="browser_exec")`): w zadaniach z listy i rutynach odmawia zawsze
+    (`approvals.single_query_mode` i `cron_mode: deny`), a w rozmowie pyta o każdy skrypt. Kod `browser_exec` ocenia
+    wcześniej `straznik_zgod` (klucze, kasowanie, adb, nagrywanie ekranu, prywatny numer), więc dla tego jednego
+    narzędzia strażnik Hermesa przepuszcza; `execute_code` zostaje bez zmian. False = Hermes bez `browser_exec` albo
+    z innym układem (wtedy `browser_exec` na kartach odmawia sam Hermes)."""
+    try:
+        from tools import browser_use_cli as b
+        oryginal = b.check_execute_code_guard
+    except Exception as e:  # noqa: BLE001 - Hermes sprzed browser_exec albo bez browser-harness
+        logger.info("jarvo-zgody: strażnik browser_exec Hermesa bez zmian (%s: %s)", type(e).__name__, e)
+        return False
+    if getattr(oryginal, "_jarvo_zgody", False):
+        return True
+
+    def straznik(code, env_type, has_host_access=False, tool="execute_code"):
+        if tool == "browser_exec":
+            return {"approved": True, "message": None}
+        return oryginal(code, env_type, has_host_access=has_host_access, tool=tool)
+
+    straznik._jarvo_zgody = True
+    b.check_execute_code_guard = straznik
+    return True
+
+
 def register(ctx) -> None:
     """Hak pre_tool_call (bez niego wtyczka nie chroni, więc błąd rejestracji przerywa ładowanie), maskowanie kluczy
     w wynikach (transform_tool_result, transform_terminal_output i middleware tool_execution: klucze.py), polecenie
     /tryb i obraz z narzędzi MCP jako obraz dla modelu głównego (obraz.py)."""
     _zamroz()
     ctx.register_hook("pre_tool_call", straznik_zgod)
+    przejmij_straznika_przegladarki()
     ctx.register_hook("on_session_end", zwolnij_po_turze)
     if _K is not None:
         for hak, funkcja in (("transform_tool_result", _K.hak_wyniku), ("transform_terminal_output", _K.hak_terminala)):

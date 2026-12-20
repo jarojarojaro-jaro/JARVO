@@ -1,15 +1,23 @@
--- Schemat state.db profilu Hermesa (tylko tabele, które czyta Jarvo: sessions, messages, session_turn_leases,
--- schema_version, z indeksami i wyzwalaczami display_order; bez FTS). Zrzut tylko do odczytu z obrazu
--- jarvo-hermes (Hermes 0.21.5, schema_version 30). Używa go tests/test_czytnik.py i tests/test_rozmowy_db.py.
--- Po aktualizacji Hermesa zrzucić na nowo (docs/HQ.md „Rozmowy”) i sprawdzić czytnik.SCHEMAT_WYMAGANY.
+-- Schemat state.db profilu Hermesa (tylko tabele, które czyta Jarvo: system_prompts, sessions, messages,
+-- session_turn_leases, schema_version, z indeksami i wyzwalaczami display_order; bez FTS). Zgodny z
+-- Hermesem 1.0.8 (persistence/sqlite/_schema_ddl.py, schema_version 35). Używa go tests/test_czytnik.py
+-- i tests/test_rozmowy_db.py. Po aktualizacji Hermesa sprawdzić _schema_ddl.py i czytnik.SCHEMAT_WYMAGANY.
 
 CREATE TABLE schema_version (
     version INTEGER NOT NULL
 );
 
+CREATE TABLE system_prompts (
+    hash TEXT PRIMARY KEY,
+    prompt TEXT NOT NULL
+);
+
 CREATE TABLE sessions (
     id TEXT PRIMARY KEY,
+    runtime_revision INTEGER NOT NULL DEFAULT 0,
+    runtime_generation INTEGER NOT NULL DEFAULT 0,
     source TEXT NOT NULL,
+    created_source TEXT,
     user_id TEXT,
     session_key TEXT,
     chat_id TEXT,
@@ -59,14 +67,19 @@ CREATE TABLE sessions (
     compression_fallback_streak INTEGER NOT NULL DEFAULT 0,
     compression_ineffective_count INTEGER NOT NULL DEFAULT 0,
     compression_recovery_deadline REAL,
+    compression_overload_streak INTEGER NOT NULL DEFAULT 0,
     profile_name TEXT,
     transport_profile TEXT,
     rewind_count INTEGER NOT NULL DEFAULT 0,
     archived INTEGER NOT NULL DEFAULT 0,
+    auto_archived INTEGER NOT NULL DEFAULT 0,
     pinned INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
     last_read_at REAL,
     tool_names TEXT,
+    transcript_revision INTEGER NOT NULL DEFAULT 0,
+    prompt_cache_clock TEXT,
+    project_id TEXT,
     FOREIGN KEY (parent_session_id) REFERENCES sessions(id),
     FOREIGN KEY (system_prompt_hash) REFERENCES system_prompts(hash)
 );
@@ -97,7 +110,11 @@ CREATE TABLE messages (
     display_kind TEXT,
     display_metadata TEXT,
     display_identity BLOB,
-    display_order INTEGER
+    display_order INTEGER,
+    message_uid TEXT,
+    absorbed_message_uids TEXT,
+    tool_call_uids TEXT,
+    tool_call_uid TEXT
 );
 
 CREATE TABLE session_turn_leases (
@@ -144,6 +161,12 @@ CREATE INDEX idx_messages_display_identity
 
 CREATE INDEX idx_messages_active_null
     ON messages(active) WHERE active IS NULL;
+
+CREATE INDEX idx_messages_session_uid
+    ON messages(session_id, message_uid) WHERE active = 1;
+
+CREATE INDEX idx_messages_session_any_uid
+    ON messages(session_id, message_uid) WHERE message_uid IS NOT NULL;
 
 CREATE INDEX idx_sessions_session_key
     ON sessions(session_key, started_at DESC);
@@ -211,7 +234,7 @@ WHEN new.role IS NOT old.role
   OR new.tool_call_id IS NOT old.tool_call_id
   OR new.tool_calls IS NOT old.tool_calls
   OR new.tool_name IS NOT old.tool_name
-  OR new.display_kind IS NOT old.display_kind
+  OR (new.display_kind IS NOT old.display_kind AND new.role = 'user')
 BEGIN
     UPDATE messages SET display_identity = NULL, display_order = NULL
     WHERE id = new.id OR (

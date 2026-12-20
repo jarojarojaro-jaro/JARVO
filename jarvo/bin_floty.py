@@ -103,8 +103,11 @@ def _zapisz_jesli_inne(cel: Path, tresc: bytes, wykonywalny: bool = False) -> bo
 
 
 def _sh(*argv: str) -> bytes:
-    """Skrypt sh: `exec <argv> "$@"` (sygnały i kod wyjścia idą wprost)."""
-    return (f"#!/bin/sh\n{ZNACZNIK_SH}\nexec {' '.join(shlex.quote(a) for a in argv)} \"$@\"\n").encode("utf-8")
+    """Skrypt sh: `exec <argv> "$@"` (sygnały i kod wyjścia idą wprost). Bez PYTHONPATH i PYTHONHOME wołającego:
+    Hermes 1.0 ustawia w swoim procesie PYTHONPATH na paczki własnego Pythona 3.14, a program floty ma inny Python
+    (z tamtymi paczkami pada na imporcie modułów skompilowanych, np. pydantic_core)."""
+    return (f"#!/bin/sh\n{ZNACZNIK_SH}\nunset PYTHONPATH PYTHONHOME\n"
+            f"exec {' '.join(shlex.quote(a) for a in argv)} \"$@\"\n").encode("utf-8")
 
 
 def trampolina(venv_python: Path, nazwa: str) -> Path:

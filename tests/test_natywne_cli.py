@@ -999,8 +999,8 @@ class AtrapaHermesa:
         self.blad_web: str | None = None
         self.blad_konfiguracji: str | None = None
 
-    def zainstaluj(self, u, pin, *, git, uv, python, log=print):
-        self.wywolania.append(("zainstaluj", pin["commit"], Path(git), Path(uv), Path(python)))
+    def zainstaluj(self, u, pin, *, git, python, log=print):
+        self.wywolania.append(("zainstaluj", pin["commit"], Path(git), Path(python)))
         checkout = u.program / "hermes" / pin["commit"][:12]
         (checkout / ".git").mkdir(parents=True, exist_ok=True)
         (checkout / ".git" / "HEAD").write_text(pin["commit"] + "\n", encoding="utf-8")
@@ -1010,7 +1010,7 @@ class AtrapaHermesa:
         log("checkout gotowy")
         return checkout
 
-    def web_dist(self, u, checkout, *, npm=None, log=print):
+    def web_dist(self, u, checkout, *, log=print):
         dist = checkout / "hermes_cli" / "web_dist"
         if (checkout / self.ZNACZNIK_WEB).is_file() and (dist / "index.html").is_file():
             self.wywolania.append(("web_dist", "gotowy", checkout.name))
@@ -1660,7 +1660,7 @@ def test_instaluj_na_atrapach_i_drugi_przebieg_niczego_nie_zmienia(tmp_path, sta
     assert json.loads((u.stan / "srodowisko.json").read_text(encoding="utf-8"))["HERMES_HOME"] == str(u.dane)
     h = s["hermes"].wywolania
     assert h[0][0] == "zainstaluj" and h[0][1] == PIN and h[0][2].name.startswith("git")
-    assert h[0][3].parent == u.program / "narzedzia" / "uv" / "0.12.13" and h[0][4].is_file()
+    assert h[0][3].is_file()
     assert ("web_dist", "buduje", PIN[:12]) in h
     assert ("konfiguracja", str(u.dane), "1", os.path.abspath(app)) in h      # środowisko NOWEJ wersji
     argv = s["autostart"].argv
@@ -1845,15 +1845,6 @@ def test_blad_autostartu_nie_przerywa_instalacji(tmp_path, stanowisko):
     assert "Uwaga: autostart nie działa (Brak usług systemd" in log and "Serwis uruchamiam bezpośrednio" in log
     assert "JARVO_NO_AUTOSTART=1" in log and "--bez-autostartu" in log
     assert len(s["w_tle"]) == 1 and "serwis uruchomiony w tle (PID 4242)" in log and "Panel: http" in log
-
-
-def test_brak_node_jasna_rada(tmp_path, stanowisko):
-    s, u = stanowisko, stanowisko["u"]
-    s["hermes"].blad_web = "Nie znalazłem programu npm."
-    assert _instaluj(s, _aplikacja(tmp_path, s["adres"], s["www"])) == 1
-    log = "\n".join(s["log"])
-    assert "BŁĄD w kroku „Front panelu”" in log and "Node.js 24 LTS" in log and "https://nodejs.org" in log
-    assert "jeszcze raz" in log and srodowisko.biezace(u) == {}                # current.json nie powstał
 
 
 def test_caly_korzen_tylko_dla_wlasciciela(tmp_path, stanowisko):

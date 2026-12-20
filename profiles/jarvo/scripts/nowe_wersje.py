@@ -29,7 +29,10 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-import yaml
+try:
+    import hermes_yaml as yaml          # Python Hermesa 1.0: ruamel; PyYAML-a w jego środowisku nie ma
+except ImportError:
+    import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _sciezki  # noqa: E402  (katalogi z HERMES_HOME, nie z /opt)

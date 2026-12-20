@@ -810,7 +810,7 @@ const Os = (() => {
   function szczegolKroku(k) {
     if (!k) return "";
     if (k.detail) return ` ${k.detail}`;
-    if (k.generuje) return GEN_PLIK.has(k.narzedzie) ? ` ${T("krok.gen_plik")}` : k.narzedzie === "browser_navigate" ? ` ${T("krok.gen_strona")}` : "…";
+    if (k.generuje) return GEN_PLIK.has(k.narzedzie) ? ` ${T("krok.gen_plik")}` : k.narzedzie === "browser_exec" ? ` ${T("krok.gen_strona")}` : "…";
     return "";
   }
   function tekstTokenow(g) {

@@ -9,9 +9,8 @@
 Wynik: build/
   profiles/<agent>/   dystrybucja gotowa do `hermes profile install` / `update`
   host/config.yaml    config profilu hosta (default): gateway, trasy Telegrama, kanban
-  host/srodowisko.json  (tylko natywnie) zmienne bramy z buildu: HERMES_LOCAL_STT_COMMAND, na Windows także
-                      AGENT_BROWSER_EXECUTABLE_PATH (Chromium silnika chrome)
-  plugins/            jarvo-hq, jarvo-wiedza, jarvo-komputer, jarvo-przegladarka (wyniki browser_* i browser_vault_new_login w każdym profilu,
+  host/srodowisko.json  (tylko natywnie) zmienne bramy z buildu: HERMES_LOCAL_STT_COMMAND
+  plugins/            jarvo-hq, jarvo-wiedza, jarvo-komputer, jarvo-przegladarka (browser_vault_new_login w każdym profilu,
                       komputer/przegladarka_plugin); natywnie także jarvo-zgody (tryby zgód, zgody/),
                       jarvo-sesje (skrzynki sesji zewnętrznych „… gpu”, sesje/; host i każdy profil) i jarvo-pulpit
                       (narzędzie `pulpit` na ekranie serwera, pulpit/; profile z `pulpit: true`)
@@ -151,7 +150,7 @@ class Uklad:
     py: str = "python3"                            # Python skryptów floty jako słowo polecenia (@@PY@@)
     dom: str = ""                                  # katalog domowy właściciela: zakazy w pisowni „~” (natywnie)
     node_modules: str = "/opt/jarvo/node/node_modules"   # narzędzia npm floty (infra/node): serwery MCP z Node
-    chrome: str = ""                               # natywnie: Chromium dla silnika chrome (AGENT_BROWSER_EXECUTABLE_PATH)
+    chrome: str = ""                               # natywnie: Google Chrome z systemu (browser.executable_path)
 
     @property
     def natywny(self) -> bool:
@@ -240,8 +239,7 @@ def uklad_z_argumentow(args: argparse.Namespace) -> Uklad:
     # Narzędzia npm i Chrome tej instalacji: jawnie z opcji, a przy budowie na tym komputerze ze środowiska procesów
     # Jarva (jarvo/flota.py woła build w nim: NODE_PATH z narzedzia.json, CHROME_PATH = Google Chrome z systemu,
     # jarvo/chrome.py; cudze NODE_PATH właściciela srodowisko.py odcina). Bez nich node_modules ma domyślne miejsce
-    # w <program>, a Chrome nie ma (wtedy build nie ustawia AGENT_BROWSER_EXECUTABLE_PATH; nakładka agent-browsera
-    # i tak bierze CHROME_PATH dla silnika chrome).
+    # w <program>, a Chrome nie ma (wtedy build nie ustawia browser.executable_path).
     na_tym = system == system_tego_komputera()
     node_modules = (args.node_modules or (os.environ.get("NODE_PATH", "").split(os.pathsep)[0] if na_tym else "")
                     or program + "/node-floty/node_modules")
@@ -274,8 +272,8 @@ def sciezki_floty(fleet: fl.Fleet, u: Uklad) -> dict[str, str]:
 def program(u: Uklad, nazwa: str) -> str:
     """Program floty z @@BIN_DIR@@ jako pierwsze słowo polecenia bramy. Kontener: goła ścieżka jak w obrazie.
     Natywnie pełna ścieżka (na Windows z .exe), z „/” i w cudzysłowie: HERMES_LOCAL_STT_COMMAND Hermes dzieli przez
-    shlex.split w trybie POSIX (tools/transcription_local.py:261-288), więc „\\” poza cudzysłowem znika, a spacja
-    rozcina ścieżkę; komendę TTS uruchamia powłoka (tools/tts_command_provider.py:153, na Windows cmd.exe). Klamry
+    shlex.split w trybie POSIX (speech/transcription/local.py), więc „\\” poza cudzysłowem znika, a spacja
+    rozcina ścieżkę; komendę TTS uruchamia powłoka (speech/command_provider.py, na Windows cmd.exe). Klamry
     podwajamy, bo obie komendy przechodzą przez str.format albo szablon {nazwa} Hermesa."""
     if not u.natywny:
         return f"{u.bin}/{nazwa}"
@@ -402,11 +400,11 @@ ZA_ZGODA = re.compile(r"format|wipe|disk|block device|boot|fork bomb|kill all|ba
 
 _WZORCE_SNIPPET = r"""
 import json
-from tools import approval_detection as d
+from approval.detection import patterns as d
 klucze = [opis for _, opis in d.DANGEROUS_PATTERNS]
 klucze += list(getattr(d, "_REMOVED_PATTERN_KEY_ALIASES", {}))      # python -c, python <<EOF (wzorce wykonania skryptu)
 klucze.append("shell command via -c/-lc flag")
-klucze.append("execute_code")      # bramka całego skryptu execute_code w bramie (tools/approval.py)
+klucze.append("execute_code")      # bramka całego skryptu execute_code w bramie (approval/gate.py)
 klucze += [f"arbitrary program execution via {n} {f}" for n, fl in getattr(d, "_READ_TOOL_EXEC_FLAGS", {}).items()
            for f in sorted(fl)]
 print(json.dumps(list(dict.fromkeys(klucze))))
@@ -427,7 +425,7 @@ def wzorce_z_gory(klucze: list[str]) -> list[str]:
 
 
 def klucze_wzorcow(hermes_src: Path | None) -> list[str]:
-    """Klucze groźnych wzorców terminala z tools/approval_detection.py Hermesa (`pattern_key` z „zawsze”)."""
+    """Klucze groźnych wzorców terminala z approval/detection/patterns.py Hermesa (`pattern_key` z „zawsze”)."""
     if hermes_src is None:
         return []
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(hermes_src), os.environ.get("PYTHONPATH", "")]))
@@ -435,7 +433,7 @@ def klucze_wzorcow(hermes_src: Path | None) -> list[str]:
     res = subprocess.run([python, "-c", _WZORCE_SNIPPET], env=env, capture_output=True, text=True, encoding="utf-8",
                          errors="replace")
     if res.returncode != 0:
-        raise SystemExit(f"Wzorce zgód Hermesa: nie czytam tools/approval_detection.py:\n{res.stderr}")
+        raise SystemExit(f"Wzorce zgód Hermesa: nie czytam approval/detection/patterns.py:\n{res.stderr}")
     return json.loads(res.stdout)
 
 
@@ -496,14 +494,17 @@ def ustaw_mcp(cfg: dict, u: Uklad) -> None:
             serwer["env"] = env
 
 
-def ustaw_natywnie(cfg: dict, fleet: fl.Fleet, u: Uklad, czat: bool) -> None:
+def ustaw_natywnie(cfg: dict, fleet: fl.Fleet, u: Uklad, czat: bool, agent: str = "") -> None:
     """Wartości profilu zależne od systemu w układzie natywnym (docs/NATYWNIE.md C06, U01, V11, F15, P06, (d))."""
     browser = cfg.get("browser")
-    if u.windows and isinstance(browser, dict) and browser.get("engine") == "lightpanda":
-        # Lightpanda nie ma wydania na Windows (Z01): Google Chrome z systemu (CHROME_PATH), który agent-browser
-        # dostaje przez AGENT_BROWSER_EXECUTABLE_PATH (host/srodowisko.json i nakładka agent_browser.py); macOS
-        # i Linux bez zmian (Lightpanda z manifestu, zapas Hermesa dla zrzutów: chromium w bin-floty)
-        browser["engine"] = "chrome"
+    if isinstance(browser, dict):
+        browser.pop("backend", None)
+        if browser.get("engine") == "lightpanda":
+            browser["engine"] = "auto"
+        if u.chrome:
+            browser["executable_path"] = u.chrome
+        browser["user_data_dir"] = (f"{u.dane.rstrip('/')}/profiles/{agent}/przegladarka/profil"
+                                    if agent else "przegladarka/profil")
     ustaw_mcp(cfg, u)
     web = cfg.get("web")
     if isinstance(web, dict) and str(web.get("search_backend", "")).lower() == "searxng":
@@ -936,7 +937,7 @@ ZGODY_PLUGIN = "jarvo-zgody"           # tryby zgód pytaj/projekt/pełny (zgody
 PRYWATNY_NUMER_PLIK = "prywatny-numer.json"   # obok wtyczki zgód: agenci z `prywatny_numer: true` (fleet.yaml)
 SESJE_PLUGIN = "jarvo-sesje"           # skrzynki sesji zewnętrznych (sesje/plugin): host i każdy profil, tylko natywnie
 PULPIT_PLUGIN = "jarvo-pulpit"         # narzędzie `pulpit` (pulpit/plugin) dla agentów z `pulpit: true`, tylko natywnie
-PRZEGLADARKA_PLUGIN = "jarvo-przegladarka"   # wyniki browser_* i browser_vault_new_login (komputer/przegladarka_plugin): każdy profil
+PRZEGLADARKA_PLUGIN = "jarvo-przegladarka"   # browser_vault_new_login (komputer/przegladarka_plugin): każdy profil
 DOSTAWCY_PLUGIN = "jarvo-dostawcy"     # dostawcy modeli agy-acp, omp-acp (dostawcy/plugin): host i każdy profil
 STYL_PLUGIN = "jarvo-styl"             # styl odpowiedzi profilu trybu lekkiego (styl/plugin + wiedza/plugin/styl.py)
 TOOLSET_PULPIT = "pulpit"
@@ -1304,8 +1305,7 @@ shutil.copy2(store, out)
 
 def build_host(fleet: fl.Fleet, out: Path, env: dict[str, str], uklad: Uklad | None = None) -> list[str]:
     """Config profilu hosta: gateway + multipleks + trasy Telegrama + dispatcher. Natywnie także program lektora
-    z instalacji, wtyczka zgód, ustawienia bezpieczeństwa i host/srodowisko.json (HERMES_LOCAL_STT_COMMAND bramy, na
-    Windows AGENT_BROWSER_EXECUTABLE_PATH)."""
+    z instalacji, wtyczka zgód, ustawienia bezpieczeństwa i host/srodowisko.json (HERMES_LOCAL_STT_COMMAND bramy)."""
     u = uklad or KONTENER
     notes: list[str] = []
     template = fl.REPO_ROOT / "profiles" / "_host" / "config.yaml"
@@ -1357,11 +1357,6 @@ def build_host(fleet: fl.Fleet, out: Path, env: dict[str, str], uklad: Uklad | N
     srodowisko = out / "srodowisko.json"
     if u.natywny:
         zmienne = {"HERMES_LOCAL_STT_COMMAND": polecenie_stt(u)}
-        if u.windows and u.chrome:
-            # silnik chrome w każdym profilu (Windows): Hermes pokazuje narzędzia browser_* tylko, gdy widzi Chromium
-            # (tools/browser_tool_install.py, _chromium_installed), a agent-browser bierze tę ścieżkę zamiast szukać
-            # Chrome w systemie. Na macOS i Linuksie nigdy: agent-browser użyłby jej także dla Lightpandy.
-            zmienne["AGENT_BROWSER_EXECUTABLE_PATH"] = str(PureWindowsPath(u.chrome))
         fl.write_json(srodowisko, zmienne)
     elif srodowisko.exists():
         srodowisko.unlink()                  # resztka buildu natywnego w tym samym katalogu
@@ -1510,7 +1505,7 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
                                               if k not in katalogi]
         naglowek = "# Wygenerowane przez scripts/build.py (tokeny, wspólne zakazy floty, skarbiec wiedzy, głos floty)."
         if u.natywny:
-            ustaw_natywnie(cfg, fleet, u, czat=agent.name == fleet.orchestrator)
+            ustaw_natywnie(cfg, fleet, u, czat=agent.name == fleet.orchestrator, agent=agent.name)
             naglowek += f"\n# Układ natywny ({u.system}): katalog danych {u.dane}."
             if agent.name == fleet.orchestrator:
                 z_gory = wzorce_z_gory(klucze_wzorcow(hermes_src))
@@ -1602,7 +1597,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="natywnie: narzędzia npm floty (infra/node) dla serwerów MCP z Node (domyślnie pierwszy katalog "
                          "NODE_PATH przy budowie na tym komputerze, inaczej <root>/program/node-floty/node_modules)")
     ap.add_argument("--chrome", default=None,
-                    help="natywnie: Google Chrome dla silnika chrome, AGENT_BROWSER_EXECUTABLE_PATH bramy na Windows "
+                    help="natywnie: Google Chrome z systemu dla browser.executable_path "
                          "(domyślnie CHROME_PATH przy budowie na tym komputerze)")
     ap.add_argument("--agent", action="append", default=[], help="buduj tylko wskazanych agentów")
     ap.add_argument("--bez-zrodla", action="append", default=[], metavar="ŹRÓDŁO",
@@ -1695,7 +1690,7 @@ def main(argv: list[str] | None = None) -> int:
     if kp.exists():
         remove_tree(kp)
     shutil.copytree(fl.REPO_ROOT / "komputer" / "plugin", kp, ignore=COPY_IGNORE)
-    # wyniki browser_* i nowe konto z sejfu (docs/KOMPUTER.md „Przeglądarka agentów floty”): każdy profil, w obu układach
+    # nowe konto agenta z sejfu (docs/KOMPUTER.md „Przeglądarka agentów floty”): każdy profil, w obu układach
     pr = out / "plugins" / PRZEGLADARKA_PLUGIN
     if pr.exists():
         remove_tree(pr)

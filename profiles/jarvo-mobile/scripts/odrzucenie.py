@@ -122,7 +122,10 @@ def wyuczone() -> list[dict]:
     p = plik_nauki()
     if not p.exists():
         return []
-    import yaml
+    try:
+        import hermes_yaml as yaml          # Python Hermesa 1.0: ruamel; PyYAML-a w jego środowisku nie ma
+    except ImportError:
+        import yaml
     return (yaml.safe_load(p.read_text(encoding="utf-8")) or {}).get("kontrole") or []
 
 
@@ -235,7 +238,10 @@ def naucz(wytyczna: str, opis: str, poprawka: str, wzorzec: str = "", gdzie: str
             raise SystemExit(f"wzorzec nie jest poprawnym wyrażeniem: {e}") from e
         if re.search(wzorzec, ""):
             raise SystemExit("wzorzec pasuje do pustego tekstu (zablokowałby każdą aplikację)")
-    import yaml
+    try:
+        import hermes_yaml as yaml          # Python Hermesa 1.0: ruamel; PyYAML-a w jego środowisku nie ma
+    except ImportError:
+        import yaml
     p = plik_nauki()
     p.parent.mkdir(parents=True, exist_ok=True)
     dane = (yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else None) or {"kontrole": []}

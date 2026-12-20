@@ -33,8 +33,7 @@ przywraca `on` i `off` (tym samym kodem urzadzenie.py z aktywnej wersji Jarva).
 Integracja z jarvo/cli.py jak jarvo/wiedza_cli.py: `dodaj_polecenia(sub)` dopisuje polecenie `android`,
 `sprawdzenia(u, ot)` daje wyniki dla `jarvo doctor` (telefon nie jest wymagany: brak platform-tools to „ok” z opisem).
 Moduł działa też sam: `python -I -X utf8 jarvo/android.py status`. Wyjście adb idzie do pliku, nie do potoku: serwer
-adb, który polecenie uruchamia w tle, dziedziczy uchwyty, więc potok nie dostałby końca (Windows), jak przy demonie
-agent-browsera. Log serwera adb idzie do `<logi>/adb.log` (ANDROID_ADB_LOG_PATH), a nie do katalogu tymczasowego
+adb, który polecenie uruchamia w tle, dziedziczy uchwyty, więc potok nie dostałby końca (Windows). Log serwera adb idzie do `<logi>/adb.log` (ANDROID_ADB_LOG_PATH), a nie do katalogu tymczasowego
 systemu. Na macOS i Linuksie serwer adb Jarva ma katalog domowy `<stan>/adb-dom` (adb bierze klucz z HOME), więc jego
 klucz i plik sparowanych telefonów leżą w katalogu Jarva, a klucz adb właściciela (~/.android/adbkey z katalogu konta,
 gdy jest) dostaje przez ADB_VENDOR_KEYS: telefon, który go zna, nie pyta o zgodę jeszcze raz. Na Windows adb bierze

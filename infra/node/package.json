@@ -4,7 +4,6 @@
   "description": "Narzędzia Node floty Jarvo: w obrazie /opt/jarvo/node, natywnie z package-lock.json obok (sumy integrity każdej paczki, `npm ci --ignore-scripts`, docs/NATYWNIE.md P02 i I32). Wersje przypięte i przejrzane przed dodaniem (docs/SOURCES.md); aktualizacja = PR, `make pins` i nowy lock (`npm install --package-lock-only --ignore-scripts`). playwright-core musi odpowiadać Chromium z obrazu Hermesa (Dockerfile to sprawdza) i chrome-headless-shell z vendor/natywne.yaml; hyperframes musi mieć polecenia i flagi skilli HyperFrames z vendor/skills.lock.yaml (tam powód, gdy tag skilli jest starszy od paczki).",
   "license": "MIT",
   "dependencies": {
-    "agent-browser": "0.45.1",
     "axe-core": "4.14.1",
     "dembrandt": "0.49.0",
     "favicons": "7.3.1",

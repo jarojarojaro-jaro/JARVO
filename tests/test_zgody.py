@@ -1184,6 +1184,55 @@ def test_repozytorium_w_srodku_kasowanego_katalogu(sr, monkeypatch):
     assert hak("terminal", command=f"rm -rf {q(sr.poza / 'klienci' / 'firma-x' / 'node_modules')}") is None
 
 
+PRZEGLADANIE = "# cena z karty produktu\nnew_tab('https://example.com')\nwait_for_load()\nprint(js('document.title'))\n"
+
+
+@pytest.mark.parametrize("tryb", TRYBY_PRACY)
+def test_browser_exec_bez_pytania_a_kasowanie_i_nagrywanie_blokowane(sr, monkeypatch, tryb):
+    """Przeglądarka agenta (Hermes 1.0: `browser_exec`, kod Pythona): zwykłe przeglądanie bez pytania w każdym
+    trybie, a kod, który kasuje masowo albo nagrywa ekran, zatrzymują te same strażniki co execute_code."""
+    drzewo(sr)
+    tryb_pracy(sr, monkeypatch, tryb)
+    assert hak("browser_exec", code=PRZEGLADANIE, session="zadanie") is None
+    w = hak("browser_exec", code=f"import shutil\nshutil.rmtree('{sr.dom.as_posix()}/dev')\n")
+    assert akcja(w) == "block" and "masowe kasowanie" in w["message"]
+    kod = "import subprocess\nsubprocess.run('ffmpeg -f x11grab -i :0 out.mp4', shell=True)\n"
+    assert akcja(hak("browser_exec", code=kod)) == akcja(hak("execute_code", code=kod)) == "block"
+
+
+@pytest.mark.parametrize("kontekst", ["kanban", "cron"])
+def test_browser_exec_bez_czlowieka_przeglada(sr, monkeypatch, kontekst):
+    """Zadanie z listy i rutyna pracują w przeglądarce bez człowieka (execute_code jest tam zablokowane)."""
+    bez_czlowieka(sr, monkeypatch, kontekst)
+    assert hak("browser_exec", code=PRZEGLADANIE, session="zadanie") is None
+    assert akcja(hak("execute_code", code="print(1)")) == "block"
+
+
+def test_straznik_kodu_hermesa_przepuszcza_tylko_browser_exec(monkeypatch):
+    """Hermes 1.0 w zadaniach z listy odmawia `browser_exec` własnym strażnikiem kodu: wtyczka przejmuje go dla tego
+    jednego narzędzia (kod ocenił już straznik_zgod), a execute_code dalej ocenia Hermes."""
+    wolania = []
+
+    def hermesa(code, env_type, has_host_access=False, tool="execute_code"):
+        wolania.append(tool)
+        return {"approved": False, "message": "BLOCKED"}
+
+    modul = types.ModuleType("tools.browser_use_cli")
+    modul.check_execute_code_guard = hermesa
+    pakiet = types.ModuleType("tools")
+    pakiet.browser_use_cli = modul
+    monkeypatch.setitem(sys.modules, "tools", pakiet)
+    monkeypatch.setitem(sys.modules, "tools.browser_use_cli", modul)
+    assert z.przejmij_straznika_przegladarki() is True and z.przejmij_straznika_przegladarki() is True   # raz
+    straznik = modul.check_execute_code_guard
+    assert straznik("print(1)", "local", tool="browser_exec") == {"approved": True, "message": None}
+    assert straznik("print(1)", "local", tool="execute_code")["approved"] is False
+    assert straznik("print(1)", "local")["approved"] is False and wolania == ["execute_code", "execute_code"]
+    monkeypatch.setitem(sys.modules, "tools.browser_use_cli", types.ModuleType("tools.browser_use_cli"))
+    pakiet.browser_use_cli = sys.modules["tools.browser_use_cli"]
+    assert z.przejmij_straznika_przegladarki() is False                # Hermes bez strażnika w tym module
+
+
 @pytest.mark.parametrize("tryb", TRYBY_PRACY)
 def test_execute_code_i_proces_w_tle_z_kasowaniem(sr, monkeypatch, tryb):
     drzewo(sr)
@@ -1720,7 +1769,7 @@ def test_flota_bez_bramki_plikow_instrukcji_hermesa():
 HERMES_SRC = os.environ.get("JARVO_TEST_HERMES_SRC")
 HERMES_PY = os.environ.get("JARVO_HERMES_PYTHON")
 ZGODY_SMART = ["rm -r katalogu w workspace", "find -name -delete w workspace", "pkill -9 -f chromium", "python3 -c",
-               "SQL DROP na bazie profilu"]
+               "SQL DROP na bazie profilu", "git reset --hard w klonie w temp"]
 
 
 @pytest.mark.skipif(not (HERMES_SRC and HERMES_PY),
@@ -1749,7 +1798,7 @@ def test_panel_hermesa_nic_nie_czeka(tmp_path, werdykt):
                       "nadpisanie pamięci > w danych Jarva", "git reset --hard w projekcie", "write_file ~/.ssh/config"):
         assert w[przypadek] == "blok", (przypadek, w)
     for przypadek in ("rm pliku w workspace", "nadpisanie pliku > w workspace", "dopisanie >> do .git/config projektu",
-                      "pkill -f chromium", "git reset --hard w klonie w temp", "write_file AGENTS.md w projekcie",
+                      "pkill -f chromium", "write_file AGENTS.md w projekcie",
                       "write_file pamięci w danych Jarva"):
         assert w[przypadek] == "przechodzi", (przypadek, w)
     for przypadek in ZGODY_SMART:

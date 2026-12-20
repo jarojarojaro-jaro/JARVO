@@ -6,25 +6,14 @@
 #
 # Zasady: entrypoint Hermesa bez zmian (s6 jako PID 1, zrzucenie uprawnień do użytkownika hermes),
 # dane w /opt/data (wolumen), repo i build montowane tylko do odczytu (/opt/jarvo/repo, /opt/jarvo/build).
-# Obraz celuje w VPS 8 GB RAM: jedna Chromium (ta z obrazu Hermesa) do renderowania i audytów,
-# Lightpanda do codziennego przeglądania, Camoufox (Firefox) tylko jako zapasowa przeglądarka po odmowie strony
+# Obraz celuje w VPS 8 GB RAM: jedna Chromium (ta z obrazu Hermesa) do browser_exec, renderowania i audytów,
+# Camoufox (Firefox) tylko jako zapasowa przeglądarka po odmowie strony
 # (jedna naraz, ~0,8 GB RAM na czas jednej strony), rozpoznawanie mowy uruchamiane na żądanie, bez cache
 # instalatorów w warstwach. Ciężkie, rzadko używane narzędzia są opcjonalne (JARVO_EXTRAS).
 # Wersja Hermesa przypięta tagiem i digestem: ten sam obraz bazowy w CI (gotowy obraz w GHCR) i u każdego.
 # Aktualizacja Hermesa = zmiana tej linii, domyślnej w infra/docker-compose.yml i fleet.yaml (test pilnuje zgodności),
 # a CI zbuduje nowy obraz floty. HERMES_IMAGE w compose/.env nadpisuje (wtedy obraz buduje się na miejscu).
-ARG HERMES_IMAGE=nousresearch/hermes-agent:v2026.9.24@sha256:fca358f12efd65bfaaca05884166f15c0e2788375ca30d77061ac1ebc96452b7
-# Lightpanda (AGPL-3.0, niezmodyfikowana binarka): przeglądarka headless dla narzędzi browser_* agentów.
-# Wersja przypięta digestem i przejrzana przed dodaniem (docs/SOURCES.md, „Przegląd przed dodaniem”).
-ARG LIGHTPANDA_IMAGE=lightpanda/browser:1.0.10@sha256:a7b937a96cbfd0ded1cdd4cb8e93f69a244ce210c92113da96b8cdba3ed61e0b
-
-FROM ${LIGHTPANDA_IMAGE} AS lightpanda
-
-# binarka z obrazu Lightpandy ma symbole debugowania (188 MB); po strip 74 MB
-FROM ${HERMES_IMAGE} AS lightpanda-strip
-USER root
-COPY --from=lightpanda /usr/bin/lightpanda /tmp/lightpanda
-RUN strip /tmp/lightpanda && /tmp/lightpanda version
+ARG HERMES_IMAGE=nousresearch/hermes-agent:v1.0.8@sha256:9e2becbb852d515be0261ae813bffbfc5bd0389446e90e7518f93b4d58be90a0
 
 FROM ${HERMES_IMAGE}
 
@@ -52,10 +41,9 @@ RUN set -e; extras=" $(echo "$JARVO_EXTRAS" | tr ',' ' ') "; \
     rm -rf /var/lib/apt/lists/*
 
 # --- przeglądarki
-# 1) Chromium: jedna, z obrazu Hermesa (chrome-headless-shell Playwrighta). Służy do renderowania,
-#    PDF, zrzutów, Lighthouse/axe i jako zapasowy silnik agent-browsera. Układ zależy od wersji obrazu:
-#    nowsze zapisują ścieżkę w /etc/hermes/agent-browser-executable-path, starsze (≤ 0.21.x) mają
-#    chrome-headless-shell w $PLAYWRIGHT_BROWSERS_PATH.
+# 1) Chromium: jedna, z obrazu Hermesa (chrome-headless-shell Playwrighta). Służy do browser_exec,
+#    renderowania, PDF, zrzutów, Lighthouse i axe. Układ zależy od wersji obrazu: nowsze zapisują ścieżkę
+#    w /etc/hermes/agent-browser-executable-path, starsze (≤ 0.21.x) mają chrome-headless-shell w $PLAYWRIGHT_BROWSERS_PATH.
 RUN set -e; p=""; \
     if [ -s /etc/hermes/agent-browser-executable-path ]; then p="$(cat /etc/hermes/agent-browser-executable-path)"; fi; \
     if [ -z "$p" ] || [ ! -x "$p" ]; then p="$(command -v chromium || true)"; fi; \
@@ -67,17 +55,7 @@ RUN set -e; p=""; \
     [ -n "$p" ] || { echo "Nie znaleziono Chromium w obrazie Hermesa" >&2; exit 1; }; \
     ln -sf "$p" /usr/local/bin/chromium && echo "chromium -> $p"
 
-# 2) Lightpanda: silnik agent-browsera dla browser_* (≈ 25–30 MB RAM na sesję zamiast ~300 MB Chromium);
-#    Hermes sam przełącza na Chromium przy zrzutach ekranu i stronach, których Lightpanda nie obsłuży.
-COPY --from=lightpanda-strip /tmp/lightpanda /usr/local/bin/lightpanda
-# Uwaga: bez AGENT_BROWSER_EXECUTABLE_PATH, bo agent-browser użyłby go także dla silnika lightpanda;
-# Chromium znajduje sam przez PATH (/usr/local/bin/chromium).
-# Lightpanda domyślnie wysyła telemetrię (identyfikator instalacji do telemetry.lightpanda.io) i raporty awarii
-# (curl do crash.lightpanda.io); LIGHTPANDA_DISABLE_TELEMETRY wyłącza oba. Bez zrzutów pamięci (core dump),
-# bo zawierałyby treść stron (tak samo robi oficjalny obraz). Hermes przekazuje te zmienne do agent-browsera.
-ENV LIGHTPANDA_DISABLE_TELEMETRY=1 \
-    LIGHTPANDA_DISABLE_CORE_DUMP=1 \
-    CHROME_PATH=/usr/local/bin/chromium \
+ENV CHROME_PATH=/usr/local/bin/chromium \
     PUPPETEER_SKIP_DOWNLOAD=1 \
     PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chromium
 # onnxruntime 1.29 (wektory skarbca, onnx-asr, OCR) wysyła telemetrię 1DS do mobile.events.data.microsoft.com
@@ -90,16 +68,6 @@ ENV ORT_DISABLE_TELEMETRY=1
 COPY infra/node/package.json infra/node/package-lock.json /opt/jarvo/node/
 RUN set -e; cd /opt/jarvo/node && \
     npm ci --omit=dev --no-audit --no-fund && \
-    # agent-browser (od 0.43): binarka tej platformy w paczce @agent-browser/cli-linux-<arch>-gnu; npm ci instaluje
-    # tylko paczkę pasującą do os/cpu/libc, więc w obrazie nie ma innych wariantów
-    case "$(uname -m)" in x86_64) ab=linux-x64-gnu;; aarch64) ab=linux-arm64-gnu;; *) ab=unknown;; esac && \
-    # bit wykonywania nadaje postinstall paczki, a ten jest zablokowany (allowScripts)
-    chmod 0755 node_modules/@agent-browser/cli-$ab/bin/agent-browser && \
-    # natywna binarka zamiast nakładki w Node (jak robi postinstall przy instalacji globalnej); na PATH pierwsza
-    # jest nakładka Jarva /opt/jarvo/bin/agent-browser (infra/bin: demon bez serwera podglądu), także w /usr/local/bin
-    ln -sf ../@agent-browser/cli-$ab/bin/agent-browser node_modules/.bin/agent-browser && \
-    ln -sf /opt/jarvo/bin/agent-browser /usr/local/bin/agent-browser && \
-    node_modules/.bin/agent-browser --version && \
     # jedna Chromium dla wszystkich: playwright-core musi trafić w rewizję chrome-headless-shell z obrazu Hermesa
     # (v2026.9.24: rewizja 1243 dla amd64 i arm64), a /usr/local/bin/chromium wskazywać tę samą binarkę.
     # Bez dociągania: Playwright nie sprawdza sumy pobranej przeglądarki, więc brak tej rewizji zatrzymuje build
@@ -273,8 +241,7 @@ RUN set -e; case "$(uname -m)" in x86_64) a=x86_64; s="$CAMOUFOX_SHA256_AMD64";;
     HOME="$t" /opt/jarvo/venv/bin/python -c "from camoufox.sync_api import Camoufox; from camoufox import DefaultAddons; c = Camoufox(executable_path='$d/camoucat-bin', ff_version=${CAMOUFOX_VERSION%%.*}, headless=True, os='linux', geoip=False, exclude_addons=[DefaultAddons.UBO], firefox_user_prefs={'media.gmp-manager.updateEnabled': False}, i_know_what_im_doing=True); b = c.__enter__(); p = b.new_page(); p.goto('data:text/html,<title>ok</title>'); assert p.title() == 'ok' and p.evaluate('navigator.webdriver') is False; c.__exit__(None, None, None); print('Camoufox OK')" && \
     rm -rf "$t"
 
-# --- skrypty floty w obrazie (jarvo-stt: rozpoznawanie mowy Parakeet dla Hermesa i napisów; jarvo-tts: lektor;
-#     agent-browser: nakładka, która wyłącza serwer podglądu demona przed pierwszym poleceniem)
+# --- skrypty floty w obrazie (jarvo-stt: rozpoznawanie mowy Parakeet dla Hermesa i napisów; jarvo-tts: lektor)
 COPY --chmod=0755 infra/bin/ /opt/jarvo/bin/
 # Wiadomości głosowe: Hermes woła jarvo-stt jako lokalną komendę STT (stt.provider: local_command).
 # Proces żyje tylko na czas transkrypcji; model (~0,65 GB) pobiera się raz do /opt/data/jarvo/models.

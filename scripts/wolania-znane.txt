@@ -166,6 +166,7 @@ add_done_callback
 add_header
 add_init_script
 add_marker
+add_middleware
 add_mutually_exclusive_group
 add_parser
 add_script_tag
@@ -242,6 +243,7 @@ combining
 communicate
 compare_digest
 compile
+complete_password_login
 concatenate
 conj
 copy_context

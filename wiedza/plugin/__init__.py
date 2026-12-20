@@ -1841,7 +1841,7 @@ def _karta_z_bazy(db: Path, task_id: str) -> Dict[str, Any]:
 # 5) oddanie karty z dziurami w wyniku („[TU WPISZ…]”, lorem ipsum, JARVO-TODO w plikach out/) wraca do wykonawcy:
 #    treść zastępcza to praca niegotowa (strona-wizytówka 26.10: 25 dziur, sędzia zaakceptował). Sherlock oddaje
 #    tylko z rejestrem źródeł `out/zrodla.json` (SOUL, zasada 9; 26.10: dwa raporty bez rejestru i bez `verify`).
-# 6) szybki skill karty ma twardy budżet wzroku (`vision_analyze`, `browser_vision`) na sesję: wykonawca i recenzent
+# 6) szybki skill karty ma twardy budżet wzroku (`vision_analyze`) na sesję: wykonawca i recenzent
 #    osobno. Tekst skilla nie wystarczył (9.11: szybkie audyty z 3–7 wywołaniami wzroku po 36–120 s, sędzia 1–5).
 # 7) agent biznesowy (fleet.yaml `marka`) czyta i pisze narzędziami plików (`read_file`, `search_files`, `write_file`,
 #    `patch`) tylko w swoim zakresie skarbca (wiedza.zakres_marki), jak wiedza_szukaj i wiedza_czytaj. Polecenia
@@ -2065,7 +2065,7 @@ def _zamkniecie_bez_oceny(args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 # skill przypięty do karty → (wykonawca, recenzent): najwięcej wywołań wzroku na sesję; inne skille bez limitu
 BUDZET_WZROKU = {"szybki-audyt": (2, 1)}
-NARZEDZIA_WZROKU = ("vision_analyze", "browser_vision")
+NARZEDZIA_WZROKU = ("vision_analyze",)
 _wzrok_lock = threading.Lock()
 _wzrok_licznik: Dict[tuple, int] = {}
 _wzrok_karty: Dict[tuple, tuple] = {}

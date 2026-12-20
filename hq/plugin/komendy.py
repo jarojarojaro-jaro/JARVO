@@ -472,7 +472,10 @@ def dostawcy_odkrywani_omp(plik: Path | None = None) -> list[str]:
     odświeża ich listę tylko przez `omp models refresh <dostawca>`."""
     plik = plik or _plik_models_yml()
     try:
-        import yaml  # noqa: PLC0415
+        try:
+            import hermes_yaml as yaml  # noqa: PLC0415  (Hermes 1.0: ruamel; PyYAML-a w jego środowisku nie ma)
+        except ImportError:
+            import yaml  # noqa: PLC0415
         dane = yaml.safe_load(plik.read_text(encoding="utf-8")) or {}
     except Exception:
         return []
@@ -622,21 +625,6 @@ def nazwa_lokalna(model: str) -> str:
     return s[:-5] if s.lower().endswith(".gguf") and len(s) > 5 else s
 
 
-def copilot_dziala() -> bool:
-    """Czy GitHub Copilot naprawdę przyjmuje token (11.12 Mac właściciela: Hermes brał z `gh auth token` stary token,
-    którego GitHub już nie przyjmował, i panel pokazywał Copilota jako zalogowanego). Wymiana tokenu na token Copilota
-    (Hermes trzyma jej wynik w pamięci procesu, także porażkę) odpowiada tylko kontom z dostępem do Copilota."""
-    try:
-        from hermes_cli.copilot_auth import exchange_copilot_token, resolve_copilot_token  # noqa: PLC0415
-        token, _zrodlo = resolve_copilot_token()
-        if not token:
-            return False
-        exchange_copilot_token(token, timeout=5.0)
-        return True
-    except Exception:
-        return False
-
-
 def sprawdz_dostawce_hermesa(profil: str, slug: str, wiersz: Mapping | None = None, *, lokalne=None) -> dict | None:
     """Czy dostawca `slug` w profilu `profil` naprawdę działa (OAuth z ważnym tokenem przez `hermes_cli.auth`,
     klucz API przez `get_auth_status` / `secret_scope`, serwer lokalny odpowiadający). Zwraca `{dziala, sposob,
@@ -689,8 +677,6 @@ def sprawdz_dostawce_hermesa(profil: str, slug: str, wiersz: Mapping | None = No
                 ok = bool(st.get("configured") or st.get("logged_in"))
                 return {"dziala": ok, "sposob": "zewnetrzny", "zewnetrzny": True}
             if reg is not None and typ == "api_key":
-                if s == "copilot":
-                    return {"dziala": copilot_dziala(), "sposob": "klucz", "zewnetrzny": False}
                 st = hermes_auth.get_auth_status(s) or {}
                 ok = bool(st.get("configured") or st.get("logged_in"))
                 if not ok and s == "anthropic":

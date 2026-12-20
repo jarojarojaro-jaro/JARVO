@@ -267,8 +267,8 @@ logowania) uruchamia nadzorcę `jarvo serwis` z procesami: brama, panel, Kompute
 Porty: 9119 panel, 8642 API bramy, 9120 podgląd HQ, 9122 ekran telefonu (gdy włączony). Panel z Maca albo telefonu
 przez Tailscale (`jarvo panel siec on`, logowanie kluczem `jarvo panel klucz`).
 
-**Narzędzia** (`vendor/natywne.yaml`, wersje w `jarvo status`): agent-browser, Chrome Komputera Jarva,
-chrome-headless-shell, Lightpanda, Camoufox (zapasowa przeglądarka Łowcy i Sherlocka po odmowie strony), FFmpeg,
+**Narzędzia** (`vendor/natywne.yaml`, wersje w `jarvo status`): Google Chrome z systemu (`jarvo/chrome.py`, Komputer Jarva i `browser_exec`),
+Camoufox (zapasowa przeglądarka Łowcy i Sherlocka po odmowie strony), FFmpeg,
 Node.js z paczkami floty, Python 3.12 i 3.13, uv, pandoc, qpdf, exiftool, jq, ripgrep, Tesseract (pixi), platform-tools
 (Android), modele lokalne: e5-small (wektory skarbca), Indra OCR, lektor Matcha PL i Paradee EN, fonty Noto.
 

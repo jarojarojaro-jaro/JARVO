@@ -28,40 +28,42 @@ WYWOLANIE = [{"id": "call_1", "type": "function", "function": {"name": "terminal
 
 
 def _tozsamosc(rola, tresc, ts, tool_call_id, tool_calls, tool_name) -> bytes:
-    """Jak SessionDB._display_identity(_display_dedupe_key(row)) dla zwykłych wierszy."""
+    """Jak `_display_identity(_display_dedupe_key(row))` w Hermesie dla zwykłych wierszy."""
     return hashlib.sha256(repr((rola, tresc, ts, tool_call_id, tool_calls, tool_name)).encode("utf-8")).digest()
 
 
 def _historia() -> list[dict]:
-    """(pokolenie 1: skompaktowane) + (pokolenie 2: aktywne). Ogon 5–6 skopiowany jako 8–9."""
+    """(pokolenie 1: skompaktowane) + (pokolenie 2: aktywne). Ogon 5–6 skopiowany jako 8–9 z tym samym message_uid."""
     tc = json.dumps(WYWOLANIE)
     g1 = dict(active=0, compacted=1)
     g2 = dict(active=1, compacted=0)
     return [
-        dict(role="user", content="Zrób stronę dla piekarni", timestamp=100.0, **g1),
-        dict(role="assistant", content="", tool_calls=tc, timestamp=101.0, **g1),
-        dict(role="tool", content="index.html", tool_call_id="call_1", tool_name="terminal", timestamp=102.0, **g1),
-        dict(role="assistant", content="Gotowe, strona jest.", timestamp=103.0, **g1),
-        dict(role="user", content="Dodaj stopkę", timestamp=104.0, **g1),
-        dict(role="assistant", content="Dodam stopkę.", timestamp=105.0, **g1),
-        dict(role="user", content=STRESZCZENIE, _compressed_summary=1, timestamp=106.0, **g2),
-        dict(role="user", content="Dodaj stopkę", timestamp=104.0, **g2),
-        dict(role="assistant", content="Dodam stopkę.", timestamp=105.0, **g2),
-        dict(role="user", content="Popraw to\n[screenshot]", timestamp=107.0, **g2),
+        dict(role="user", content="Zrób stronę dla piekarni", timestamp=100.0, message_uid="uid-01", **g1),
+        dict(role="assistant", content="", tool_calls=tc, timestamp=101.0, message_uid="uid-02", **g1),
+        dict(role="tool", content="index.html", tool_call_id="call_1", tool_name="terminal", timestamp=102.0,
+             message_uid="uid-03", **g1),
+        dict(role="assistant", content="Gotowe, strona jest.", timestamp=103.0, message_uid="uid-04", **g1),
+        dict(role="user", content="Dodaj stopkę", timestamp=104.0, message_uid="uid-05", **g1),
+        dict(role="assistant", content="Dodam stopkę.", timestamp=105.0, message_uid="uid-06", **g1),
+        dict(role="user", content=STRESZCZENIE, _compressed_summary=1, timestamp=106.0, message_uid="uid-07", **g2),
+        dict(role="user", content="Dodaj stopkę", timestamp=104.0, message_uid="uid-05", **g2),
+        dict(role="assistant", content="Dodam stopkę.", timestamp=105.0, message_uid="uid-06", **g2),
+        dict(role="user", content="Popraw to\n[screenshot]", timestamp=107.0, message_uid="uid-10", **g2),
         dict(role="assistant", content="(dla modelu)", display_metadata=json.dumps({"model_only": True}),
-             timestamp=108.0, **g2),
+             timestamp=108.0, message_uid="uid-11", **g2),
         dict(role="assistant", content="(podwójnie)", display_metadata=json.dumps(json.dumps({"model_only": True})),
-             timestamp=108.5, **g2),
-        dict(role="assistant", content=NIEUDANA, timestamp=109.0, **g2),
-        dict(role="user", content="dopisz NIP", display_kind="steer", timestamp=110.0, **g2),
+             timestamp=108.5, message_uid="uid-12", **g2),
+        dict(role="assistant", content=NIEUDANA, timestamp=109.0, message_uid="uid-13", **g2),
+        dict(role="user", content="dopisz NIP", display_kind="steer", timestamp=110.0, message_uid="uid-14", **g2),
         dict(role="user", content="Background task finished: raport.md", display_kind="async_delegation_complete",
-             timestamp=111.0, **g2),
-        dict(role="user", content=f"{NAGLOWEK}\nWcześniejsza wiadomość\n{GRANICA}\n{STRESZCZENIE}", timestamp=112.0, **g2),
+             timestamp=111.0, message_uid="uid-15", **g2),
+        dict(role="user", content=f"{NAGLOWEK}\nWcześniejsza wiadomość\n{GRANICA}\n{STRESZCZENIE}", timestamp=112.0,
+             message_uid="uid-16", **g2),
         dict(role="user", content=f"{STRESZCZENIE}\n{KONIEC}\nA teraz kolory?", _compressed_summary=1,
-             timestamp=113.0, **g2),
-        dict(role="assistant", content="cofnięte", timestamp=114.0, active=0, compacted=0),
+             timestamp=113.0, message_uid="uid-17", **g2),
+        dict(role="assistant", content="cofnięte", timestamp=114.0, active=0, compacted=0, message_uid="uid-18"),
         dict(role="assistant", content="Kolory zmienione.", display_metadata=json.dumps({"reactions": ["👍"]}),
-             timestamp=115.0, **g2),
+             timestamp=115.0, message_uid="uid-19", **g2),
     ]
 
 
@@ -82,7 +84,7 @@ def zbuduj(sciezka: Path | str, *, sesje_uzytkownika: dict[str, str] | None = No
     sciezka = Path(sciezka)
     conn = sqlite3.connect(sciezka)
     conn.executescript(SCHEMAT.read_text(encoding="utf-8"))
-    conn.execute("INSERT INTO schema_version (version) VALUES (30)")
+    conn.execute("INSERT INTO schema_version (version) VALUES (35)")
     for i, sid in enumerate(("s-indeks", "s-stara", "s-pusta")):
         conn.execute("INSERT INTO sessions (id, source, title, started_at, last_activity_at) VALUES (?, 'api_server', ?, ?, ?)",
                      (sid, f"Sesja {sid}", 90.0 + i, 120.0 + i))
@@ -91,8 +93,10 @@ def zbuduj(sciezka: Path | str, *, sesje_uzytkownika: dict[str, str] | None = No
     for j, (sid, tekst) in enumerate((sesje_uzytkownika or {}).items()):
         conn.execute("INSERT INTO sessions (id, source, title, started_at, last_activity_at) VALUES (?, 'api_server', ?, ?, ?)",
                      (sid, f"Baza {sid}", 1000.0 + j, 2000.0 + j))
-        _wstaw(conn, sid, [dict(role="user", content=tekst, timestamp=1000.5 + j, active=1, compacted=0),
-                           dict(role="assistant", content="ok", timestamp=1001.0 + j, active=1, compacted=0)], indeks=True)
+        _wstaw(conn, sid, [dict(role="user", content=tekst, timestamp=1000.5 + j, active=1, compacted=0,
+                                message_uid=f"uid-baza-{j}-u"),
+                           dict(role="assistant", content="ok", timestamp=1001.0 + j, active=1, compacted=0,
+                                message_uid=f"uid-baza-{j}-a")], indeks=True)
     conn.commit()
     conn.close()
     return sciezka

@@ -41,13 +41,13 @@ def test_manifest_kompletny_i_lock_aktualny():
             assert p["url"].startswith("https://") and len(p["sha256"]) == 64
 
 
-HERMES_OK = {"repo": "https://github.com/NousResearch/hermes-agent", "tag": "v2026.9.24", "wersja": "0.21.5",
-             "commit": "f97608f178d1ffeca59860195ab7da295f7c8e5f", "dodatki": ["all"]}
+HERMES_OK = {"repo": "https://github.com/NousResearch/hermes-agent", "tag": "v1.0.8", "wersja": "1.0.8",
+             "commit": "a6a705983d77be85fa50121eb5f7768f4f6c321d", "dodatki": ["all"]}
 
 
 def test_manifest_hermes_przypiety_w_jednym_miejscu():
     dane = natywne.wczytaj()
-    assert dane["hermes"]["commit"] == "f97608f178d1ffeca59860195ab7da295f7c8e5f"
+    assert dane["hermes"]["commit"] == "a6a705983d77be85fa50121eb5f7768f4f6c321d"
     assert manifest.hermes(REPO)["tag"] == dane["hermes"]["tag"]
     b = "\n".join(natywne.bledy({"version": 1, "hermes": {"repo": "http://x", "commit": "f97608f", "dodatki": "all"},
                                  "narzedzia": {}}))
@@ -186,10 +186,15 @@ def test_srodowisko_narzedzia_modele_i_zmienne_obce(tmp_path):
     assert zapis["INDRA_OCR_MODEL_DIR"] == env["INDRA_OCR_MODEL_DIR"] and "xauthority" not in zapis
     (modele / "tessdata-fast").mkdir(parents=True)
     (modele / "tessdata-fast" / "pol.traineddata").write_bytes(b"x")
-    bin_hermesa = checkout / ".venv" / ("Scripts/hermes.exe" if os.name == "nt" else "bin/hermes")
+    venv = tmp_path / "installs" / "klucz" / "environments" / "e1" / "venv"      # środowisko pm, poza checkoutem
+    checkout.mkdir(parents=True, exist_ok=True)
+    (checkout / srodowisko.ZNACZNIK_HERMESA).write_text(json.dumps({"srodowisko": str(venv)}), encoding="utf-8")
+    bin_hermesa = venv / ("Scripts/hermes.exe" if os.name == "nt" else "bin/hermes")
     bin_hermesa.parent.mkdir(parents=True)
     bin_hermesa.write_bytes(b"")
     env = srodowisko.srodowisko(u, baza, biez={"hermes": str(checkout)}, narz=narz)
+    # Hermes 1.0 nie dobudowuje własnego środowiska Pythona w <dane>/installs: działa na tym z instalacji
+    assert env["HERMES_INSTALL_STATE_DIR"] == str(u.stan / "hermes-pm")
     assert env["TESSDATA_PREFIX"] == str(modele / "tessdata-fast") and env["JARVO_HERMES_BIN"] == str(bin_hermesa)
     zapis = json.loads(srodowisko.zapisz(u, env, narz=narz).read_text(encoding="utf-8"))
     assert zapis["TESSDATA_PREFIX"] == env["TESSDATA_PREFIX"] and zapis["JARVO_HERMES_BIN"] == str(bin_hermesa)

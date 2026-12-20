@@ -14,7 +14,7 @@ z package.json paczki znalezionej w NODE_PATH, a nie przez nakładki z node_modu
 a cmd.exe rozbija adres z „&” na dwa polecenia. Chrome: CHROME_PATH (Google Chrome z systemu, jarvo/chrome.py;
 w obrazie także /etc/hermes/agent-browser-executable-path), bez niego zdanie z JARVO_CHROME_BRAK (jak zainstalować).
 `--no-sandbox` tylko tam, gdzie piaskownica Chromium nie ruszy: root, kontener, Linux
-z apparmor_restrict_unprivileged_userns=1 (jak Hermes, tools/browser_tool_session.py).
+z apparmor_restrict_unprivileged_userns=1 (jak Hermes, browser/launcher.py).
 """
 from __future__ import annotations
 

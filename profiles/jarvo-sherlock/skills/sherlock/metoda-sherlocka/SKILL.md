@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [research, investigation, verification, citations]
-    related_skills: [szybki-research, szybki-fakt, weryfikacja-faktow, raport-sledztwa, research-rynku, research-seo, cytowania, searxng-search, ostrozna-przegladarka]
+    related_skills: [szybki-research, szybki-fakt, weryfikacja-faktow, raport-sledztwa, research-rynku, research-seo, cytowania, ostrozna-przegladarka]
   jarvo:
     agent: jarvo-sherlock
     autonomy: A1

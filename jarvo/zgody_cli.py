@@ -44,7 +44,10 @@ TOLERANCJA_STARTU = 1.0      # s tolerancji dla zapisu startu bramy zaokrąglone
 SKRYPT = r"""
 import json, os, sys
 from pathlib import Path
-import yaml
+try:
+    import hermes_yaml as yaml          # Hermes 1.0: ruamel; PyYAML-a w jego środowisku nie ma
+except ImportError:
+    import yaml
 dane, nazwa = Path(sys.argv[1]), sys.argv[2]
 domy = [("host", dane)] + sorted((p.name, p) for p in (dane / "profiles").glob("*") if (p / "config.yaml").is_file())
 wynik = []

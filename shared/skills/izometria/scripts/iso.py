@@ -358,9 +358,12 @@ def wczytaj_flote(plik: Path) -> list[dict]:
         dane = json.loads(tekst)
     else:
         try:
-            import yaml
+            try:
+                import hermes_yaml as yaml      # Python Hermesa 1.0: ruamel; PyYAML-a w jego środowisku nie ma
+            except ImportError:
+                import yaml
         except ImportError as exc:
-            raise Blad("brak pyyaml (jest w Hermesie: uruchom pythonem z /opt/hermes/.venv)") from exc
+            raise Blad("brak parsera YAML: uruchom skrypt Pythonem floty albo Hermesa") from exc
         dane = yaml.safe_load(tekst)
     agenci = dane.get("agents") if isinstance(dane, dict) else dane
     if not isinstance(agenci, list) or not agenci:

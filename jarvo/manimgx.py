@@ -15,11 +15,11 @@ bin/manimgx) venvu, z MANIMGX_CACHE_DIR w `<dane>/jarvo/cache/manimgx` (układy 
 /opt/data/jarvo/cache/manimgx w obrazie), i zwraca jego kod wyjścia. Katalog pliku z `render -o` zakłada przed
 renderem (ManimGX sam tego nie robi).
 
-Program w `<program>/bin-floty` zakłada `zainstaluj(bin_floty, python)`, jak infra/bin/agent_browser.zainstaluj
-(krok „Programy floty” instalatora, Python 3.13 z instalacji): na Windows `manimgx.exe` = launcher distlib z koła
-pip tego Pythona, wiersz #! i ten moduł w zipie jako __main__.py; na macOS i Linuksie dwa wiersze sh i ten sam zip
-(agent_browser.program). Bez .cmd: cmd.exe przetwarzałby argumenty po swojemu. Program w zipie nie importuje pakietu
-jarvo z siebie: kod Jarva bierze z JARVO_REPO albo `<program>/current.json`. Sama biblioteka standardowa.
+Program w `<program>/bin-floty` zakłada `zainstaluj(bin_floty, python)` (krok „Programy floty” instalatora, Python
+3.13 z instalacji): na Windows `manimgx.exe` = launcher distlib z koła pip tego Pythona, wiersz #! i ten moduł w zipie
+jako __main__.py; na macOS i Linuksie dwa wiersze sh i ten sam zip (`program`). Bez .cmd: cmd.exe przetwarzałby
+argumenty po swojemu. Program w zipie nie importuje pakietu jarvo z siebie: kod Jarva bierze z JARVO_REPO albo
+`<program>/current.json`. Sama biblioteka standardowa.
 
     manimgx --version | inspect scena.py Scena | render scena.py Scena -r 1280x720 --fps 30 -o out/scena.mp4
     manimgx --jarvo-stan          # JSON: gdzie venv, czy gotowy, ile pobierze (bez instalacji i bez uruchamiania)
@@ -27,19 +27,24 @@ jarvo z siebie: kod Jarva bierze z JARVO_REPO albo `<program>/current.json`. Sam
 """
 from __future__ import annotations
 
+import glob
 import importlib
 import importlib.util
+import io
 import json
 import os
 import signal
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
 VENV = "manimgx"                                  # wpis venvy.manimgx w vendor/natywne.yaml
 VENV_KONTENER = Path("/opt/jarvo/venvs/manimgx")
 NAGLOWEK_SH = "# Jarvo: ManimGX (jarvo/manimgx.py); plik pisze instalacja Jarva, zmiany znikną"
+ARGUMENTY_PYTHONA = ("-I", "-S", "-X", "utf8")   # bez PYTHONPATH, site-packages i katalogu bieżącego; UTF-8 zawsze
+LAUNCHERY = {0x8664: "t64.exe", 0xAA64: "t64-arm.exe"}     # maszyna z nagłówka PE python.exe → launcher distlib
 
 
 class BladManimgx(RuntimeError):
@@ -266,27 +271,98 @@ def uruchom(program: Path, args: list[str], env: dict) -> int:
 
 # ------------------------------------------------------------------ program w bin-floty
 
-def _agent_browser():
-    """infra/bin/agent_browser.py tej wersji (launcher distlib, zapis programu): ten sam sposób budowy programu."""
-    app = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    spec = importlib.util.spec_from_file_location("jarvo_agent_browser_program",
-                                                  app / "infra" / "bin" / "agent_browser.py")
-    modul = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(modul)
-    return modul
+def _zip_kodu(kod: bytes) -> bytes:
+    """Zip z kodem jako __main__.py (stała data: ta sama treść daje te same bajty, drugi przebieg nic nie zmienia)."""
+    bufor = io.BytesIO()
+    with zipfile.ZipFile(bufor, "w") as z:
+        info = zipfile.ZipInfo("__main__.py", date_time=(1980, 1, 1, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_DEFLATED
+        info.external_attr = 0o644 << 16
+        z.writestr(info, kod)
+    return bufor.getvalue()
+
+
+def _maszyna_pe(exe: Path) -> int:
+    """Typ maszyny z nagłówka PE (0x8664 x64, 0xAA64 arm64): Windows arm64 bierze Pythona x64 w emulacji (I27)."""
+    with open(exe, "rb") as f:
+        dos = f.read(64)
+        if dos[:2] != b"MZ":
+            raise ValueError(f"{exe}: to nie jest program Windows")
+        f.seek(int.from_bytes(dos[60:64], "little"))
+        naglowek = f.read(6)
+    if naglowek[:4] != b"PE\0\0":
+        raise ValueError(f"{exe}: brak nagłówka PE")
+    return int.from_bytes(naglowek[4:6], "little")
+
+
+def launcher_windows(python: Path) -> bytes:
+    """Launcher distlib z koła pip, które Python ma w ensurepip (Lib/ensurepip/_bundled/pip-*.whl), dla maszyny tego
+    python.exe. Ten sam plik buduje każdy skrypt z `pip install` na Windows; przyszedł w archiwum Pythona z sumą."""
+    python = Path(python)
+    kola = sorted(glob.glob(str(python.parent / "Lib" / "ensurepip" / "_bundled" / "pip-*.whl")))
+    if not kola:
+        raise FileNotFoundError(f"{python.parent}: brak koła pip w Lib/ensurepip/_bundled (launcher programu)")
+    nazwa = LAUNCHERY.get(_maszyna_pe(python))
+    if nazwa is None:
+        raise ValueError(f"{python}: nieznany typ maszyny (launchery: x64, arm64)")
+    with zipfile.ZipFile(kola[-1]) as z:
+        return z.read(f"pip/_vendor/distlib/{nazwa}")
+
+
+def _sh(tekst: str) -> str:
+    return "'" + tekst.replace("'", "'\\''") + "'"
+
+
+def program(python: Path, kod: bytes, *, windows: bool = WINDOWS, opis: str = NAGLOWEK_SH) -> bytes:
+    """Bajty samodzielnego programu z kodu Pythona: nagłówek uruchamiający `python` z ARGUMENTY_PYTHONA na tym samym
+    pliku i zip z kodem jako __main__.py (Python uruchamia zip także z dopisanym z przodu nagłówkiem). Windows:
+    launcher distlib i wiersz #!; macOS i Linux: dwa wiersze sh."""
+    if windows:
+        if not str(python).isascii() or '"' in str(python):
+            raise ValueError(f"{python}: ścieżka Pythona programu musi być w ASCII (docs/NATYWNIE.md B13)")
+        wiersz = f'#!"{python}" {" ".join(ARGUMENTY_PYTHONA)}\r\n'.encode("ascii")
+        return launcher_windows(Path(python)) + wiersz + _zip_kodu(kod)
+    naglowek = f'#!/bin/sh\n{opis}\nexec {_sh(str(python))} {" ".join(ARGUMENTY_PYTHONA)} "$0" "$@"\n'
+    return naglowek.encode("utf-8") + _zip_kodu(kod)
+
+
+def _zapisz(cel: Path, tresc: bytes, tryb: int) -> bool:
+    """Zapis tylko przy innej treści, przez plik obok i os.replace. Na Windows działający program (otwarty .exe)
+    da się przemianować, ale nie nadpisać: stary odsuwamy na bok i sprzątamy przy następnej instalacji."""
+    if cel.is_file() and cel.read_bytes() == tresc:
+        return False
+    cel.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cel.with_name(f".{cel.name}.{os.getpid()}.nowy")
+    tmp.write_bytes(tresc)
+    if not WINDOWS:
+        os.chmod(tmp, tryb)
+    try:
+        os.replace(tmp, cel)
+    except PermissionError:
+        if not WINDOWS or not cel.exists():
+            tmp.unlink(missing_ok=True)
+            raise
+        os.replace(cel, cel.with_name(f".{cel.name}.{os.getpid()}.stary"))
+        os.replace(tmp, cel)
+    return True
 
 
 def tresc_programu(python: Path, *, windows: bool = WINDOWS) -> bytes:
-    return _agent_browser().program(python, Path(__file__).read_bytes(), windows=windows, opis=NAGLOWEK_SH)
+    return program(python, Path(__file__).read_bytes(), windows=windows, opis=NAGLOWEK_SH)
 
 
 def zainstaluj(bin_floty: Path, python: Path) -> list[Path]:
     """Program `manimgx` (Windows: manimgx.exe) w bin-floty dla Pythona `python` z instalacji (python313, bez venvu).
     Zwraca zmienione pliki; ta sama treść = bez zapisu (drugi przebieg instalacji niczego nie zmienia)."""
-    ab = _agent_browser()
-    cel = Path(bin_floty) / ("manimgx.exe" if WINDOWS else "manimgx")
-    tresc = ab.program(python, Path(__file__).read_bytes(), opis=NAGLOWEK_SH)
-    return [cel] if ab._zapisz(cel, tresc, 0o755) else []
+    bin_floty = Path(bin_floty)
+    for stary in bin_floty.glob(".*.stary"):
+        try:
+            stary.unlink()
+        except OSError:
+            pass
+    cel = bin_floty / ("manimgx.exe" if WINDOWS else "manimgx")
+    tresc = program(python, Path(__file__).read_bytes(), opis=NAGLOWEK_SH)
+    return [cel] if _zapisz(cel, tresc, 0o755) else []
 
 
 if __name__ == "__main__":

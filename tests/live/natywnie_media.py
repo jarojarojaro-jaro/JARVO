@@ -37,7 +37,7 @@ Punkty:
      oryginału; anulowanie dłuższego eksportu kończy ffmpeg i nie zostawia pliku ani pliku częściowego
   7. głos Jarva w aplikacji (hq/plugin/glos.py, POST /app/glos): polski męski i damski oraz angielski → WAV z panelu
   8. głos bramy (V11) kodem Hermesa z instalacji: głosówka „Próba Żółć/brama/głosówka_październik.wav” przez
-     HERMES_LOCAL_STT_COMMAND (shlex jak tools/transcription_local.py) → transkrypcja z „dzień”; odpowiedź głosem
+     HERMES_LOCAL_STT_COMMAND (shlex jak speech/transcription/local.py) → transkrypcja z „dzień”; odpowiedź głosem
      przez tts.providers.matcha z config.yaml (render_command_template i run_command_provider Hermesa) → WAV
   9. pozostałe narzędzia npm floty z NODE_PATH wpisu node-floty: `lighthouse --version` (13.9.1), grafika HTML Studia
      (render_html.cjs: playwright-core z NODE_PATH, Google Chrome z systemu, PNG w dokładnych wymiarach)
@@ -587,14 +587,17 @@ def punkt_glos_aplikacji(p: Proba) -> dict:
 
 
 # STT i TTS bramy kodem Hermesa z instalacji (V11): głosówka z Telegrama idzie przez HERMES_LOCAL_STT_COMMAND
-# (shlex, jak tools/transcription_local.py), odpowiedź głosem przez tts.providers.matcha (render_command_template
-# i run_command_provider z tools/tts_command_provider.py; na Windows przez cmd.exe)
+# (shlex, jak speech/transcription/local.py), odpowiedź głosem przez tts.providers.matcha (render_command_template
+# i run_command_provider ze speech/command_provider.py; na Windows przez cmd.exe)
 GLOS_BRAMY = r"""
 import json, os, sys, time
 from pathlib import Path
-import yaml
-from tools.transcription_local import _transcribe_local_command
-from tools.tts_command_provider import render_command_template, run_command_provider
+try:
+    import hermes_yaml as yaml
+except ImportError:
+    import yaml
+from speech.transcription.local import _transcribe_local_command
+from speech.command_provider import render_command_template, run_command_provider
 wav, kat = Path(sys.argv[1]), Path(sys.argv[2])
 t0 = time.monotonic()
 stt = _transcribe_local_command(str(wav), "base")

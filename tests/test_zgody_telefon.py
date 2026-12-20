@@ -116,7 +116,7 @@ def test_prywatny_numer_blokowany(straz, monkeypatch):
     plik.write_text(json.dumps({"sha256_9": [hashlib.sha256(NUMER_TESTOWY.encode()).hexdigest()]}), encoding="utf-8")
     w = hak("mcp__phone__act", cmd="type", text="+48 600 100 200")
     assert zablokowane(w) and "prywatny numer JARO" in w["message"]
-    assert zablokowane(hak("browser_type", text="0048-600.100(200)"))
+    assert zablokowane(hak("browser_exec", code='fill_input("#tel", "0048-600.100(200)")'))
     assert hak("mcp__phone__act", sesja="s9", phone="second", cmd="type", text="+48 600 100 201") is None
 
 
@@ -130,7 +130,7 @@ def test_prywatny_numer_tylko_agenci_z_pozwoleniem(straz, monkeypatch, profil, w
     plik = straz.parent.parent / "jarvo" / "konfig" / "prywatne-numery.json"
     plik.parent.mkdir(parents=True)
     plik.write_text(json.dumps({"sha256_9": [hashlib.sha256(NUMER_TESTOWY.encode()).hexdigest()]}), encoding="utf-8")
-    w = hak("browser_type", text="+48 600 100 200")
+    w = hak("browser_exec", code='fill_input("#tel", "+48 600 100 200")')
     assert (w is None) if wolno else (zablokowane(w) and "fleet/telefony.md" in w["message"])
 
 

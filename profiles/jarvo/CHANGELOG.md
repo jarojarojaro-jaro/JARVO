@@ -1,9 +1,12 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Silnik Jarva to Hermes 1.0.8, instalowany jego własnym menedżerem razem z Pythonem, Node i ffmpeg; lekka instalacja zajmuje 3,3 GB.
+- Agenci pracują w przeglądarce narzędziem `browser_exec` na Google Chrome z trwałym profilem agenta, także w zadaniach z listy i rutynach; kod przeglądarki przechodzi przez strażnika zgód.
+- Panel w sieci przyjmuje klucz jednorazowy sam, a złe klucze z jednego adresu ogranicza do 10 na minutę.
 - Ustawienia › Użycie pokazują jedną subskrypcję jednym wierszem, także gdy korzystają z niej i Hermes, i omp.
 - `/compact` w rozmowie Kernela i Operatora kończy się wynikiem także wtedy, gdy odpowiedź omp jest większa niż 1 MiB.
-- Nowe wersje: Lightpanda 1.0.10, HyperFrames 0.10.49, Lighthouse 13.9.1.
+- Nowe wersje: HyperFrames 0.10.49, Lighthouse 13.9.1.
 - Rutyna „Nowe wersje” sprawdza wydania raz w tygodniu, w poniedziałek o 7:15.
 - Kroki sesji Operatora i Kernela mają nazwy słowem („czeka na pracę w tle”, „uruchamia kod”), a rozwinięty krok w toku mówi, na co czeka.
 - Odmowa narzędzia jest dla Jarva wskazówką, co zrobić inaczej: stosuje radę i kończy polecenie, a właściciela prosi tylko o krok, którego bez niego nie da się zrobić.

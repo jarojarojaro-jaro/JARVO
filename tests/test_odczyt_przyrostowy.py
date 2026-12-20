@@ -1,5 +1,7 @@
 """Odczyt przyrostowy: czytnik (czytaj_przyrostowo, obie drogi) i wznowienie pozycji członka (scalanie._ogon).
 Każdy wynik jest porównany z odczytem bez pamięci."""
+from contextlib import contextmanager
+from enum import Enum
 import json
 import random
 import sqlite3
@@ -16,24 +18,69 @@ bz = load_script("hq/plugin/budzenia.py", "jarvo_test_przyrost_budzenia")
 WID = "w_" + "c" * 21
 
 
-class AtrapaDB:
-    """SessionDB do drogi Hermesa: wiersze jak droga zapasowa, projekcja = cz.projektuj."""
+class AtrapaView(Enum):
+    ACTIVE = "active"
+    DISPLAY = "display"
+    ALL = "all"
 
-    def __init__(self, sciezka, read_only=False):
-        self.sciezka = sciezka
 
-    def get_messages(self, sid, include_compacted=False):
-        with cz._odczyt(self.sciezka) as conn:
+class AtrapaRead:
+    def __init__(self, view=AtrapaView.ACTIVE):
+        self.view = view
+
+
+class AtrapaWiersz:
+    def __init__(self, slownik):
+        self._slownik = slownik
+
+    def as_wire_row(self):
+        return dict(self._slownik)
+
+
+def atrapa_hermesa(czytaj_wiersze=None, *, po_odczycie=None):
+    """Atrapa czwórki z `czytnik._hermes()` (interfejs `persistence_assembly.open_persistence_reader`)."""
+    def domyslne_wiersze(sciezka, sid):
+        with cz._odczyt(sciezka) as conn:
             return [cz._jak_hermes(r) for r in cz._wiersze_widoku(conn, sid)]
 
-    def close(self):
-        pass
+    fn = czytaj_wiersze or domyslne_wiersze
+
+    class _Sessions:
+        def __init__(self, sciezka):
+            self._sciezka = sciezka
+
+        def get(self, sid):
+            with cz._odczyt(self._sciezka) as conn:
+                r = conn.execute("SELECT id FROM sessions WHERE id = ?", (sid,)).fetchone()
+            return {"id": r["id"]} if r is not None else None
+
+    class _Messages:
+        def __init__(self, sciezka):
+            self._sciezka = sciezka
+
+        def read_transcript(self, sid, request=None):
+            assert request is not None and request.view is AtrapaView.DISPLAY
+            if po_odczycie is not None:
+                po_odczycie(sid)
+            return tuple(AtrapaWiersz(w) for w in fn(self._sciezka, sid))
+
+    class _Store:
+        def __init__(self, sciezka):
+            self.sessions = _Sessions(sciezka)
+            self.messages = _Messages(sciezka)
+
+    @contextmanager
+    def open_reader(target, *, record_init_error=True):
+        assert record_init_error is False
+        yield _Store(target)
+
+    return open_reader, AtrapaRead, AtrapaView, lambda rows, home=None: [cz.projektuj(m) for m in rows]
 
 
 @pytest.fixture(params=["zapasowy", "hermes"])
 def czytnik(request, tmp_path, monkeypatch):
     if request.param == "hermes":
-        monkeypatch.setattr(cz, "_hermes", lambda: (AtrapaDB, lambda rows, home=None: [cz.projektuj(m) for m in rows]))
+        monkeypatch.setattr(cz, "_hermes", atrapa_hermesa)
     (tmp_path / "web").mkdir()
     baza = stan_hermesa.zbuduj(tmp_path / "web" / "state.db")
     c = cz.Czytnik(tmp_path, lambda: ["web"], tryb=request.param)
@@ -128,15 +175,10 @@ def test_przyrost_nie_czyta_calych_starych_wierszy_z_sql(tmp_path, monkeypatch):
         c_zap.zamknij()
         cz.zamknij_pule()
 
-    # 2. Tryb hermes: przy dopisaniu i dla niezmienionej sesji nie wolno wywoływać pełnego get_messages
+    # 2. Tryb hermes: przy dopisaniu i dla niezmienionej sesji nie wolno wywoływać pełnego read_transcript
     wywolania_get = [0]
 
-    class LiczonaAtrapaDB(AtrapaDB):
-        def get_messages(self, sid, include_compacted=False):
-            wywolania_get[0] += 1
-            return super().get_messages(sid, include_compacted=include_compacted)
-
-    monkeypatch.setattr(cz, "_hermes", lambda: (LiczonaAtrapaDB, lambda rows, home=None: [cz.projektuj(m) for m in rows]))
+    monkeypatch.setattr(cz, "_hermes", lambda: atrapa_hermesa(po_odczycie=lambda _sid: wywolania_get.__setitem__(0, wywolania_get[0] + 1)))
     c_her = cz.Czytnik(tmp_path, lambda: ["web"], tryb="hermes")
     try:
         stare_h = c_her.sesja("web", "s-indeks")
@@ -261,36 +303,29 @@ def test_kontrprzyklad_backfill_display_identity_bez_zmiany_display_order(tmp_pa
 
 
 def test_kontrprzyklad_dopisz_kopie_nosnika_kompresji_w_starej_sesji_hermes(tmp_path, monkeypatch):
-    """W starej sesji bez indeksu SessionDB._display_dedupe_key liczy tożsamość nośnika kompresji z rozpakowanej
+    """W starej sesji bez indeksu `_display_dedupe_key` liczy tożsamość nośnika kompresji z rozpakowanej
     treści użytkownika; dopisanie zwykłej kopii tej treści musi wrócić do pełnego odczytu zamiast dublować wpis."""
-    class WiernaAtrapaDB:
-        def __init__(self, sciezka, read_only=False):
-            self.sciezka = sciezka
+    def wierne_wiersze(sciezka, sid):
+        with cz._odczyt(sciezka) as conn:
+            wybrane = {}
+            for r in conn.execute(
+                "SELECT * FROM messages WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id ASC",
+                (sid,),
+            ):
+                if (cz._meta(r["display_metadata"]) or {}).get("model_only"):
+                    continue
+                tresc = r["content"]
+                if r["role"] == "user" and (r["_compressed_summary"] or cz.czy_streszczenie(tresc)):
+                    widok = cz._bez_przekazania(tresc)
+                    if widok is not None:
+                        tresc = widok
+                k = (r["role"], tresc, r["timestamp"], r["tool_call_id"], r["tool_calls"], r["tool_name"])
+                jest = wybrane.get(k)
+                if jest is None or (r["active"], r["id"]) > (jest["active"], jest["id"]):
+                    wybrane[k] = r
+            return [cz._jak_hermes(r) for r in wybrane.values()]
 
-        def get_messages(self, sid, include_compacted=False):
-            with cz._odczyt(self.sciezka) as conn:
-                wybrane = {}
-                for r in conn.execute(
-                    "SELECT * FROM messages WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id ASC",
-                    (sid,),
-                ):
-                    if (cz._meta(r["display_metadata"]) or {}).get("model_only"):
-                        continue
-                    tresc = r["content"]
-                    if r["role"] == "user" and (r["_compressed_summary"] or cz.czy_streszczenie(tresc)):
-                        widok = cz._bez_przekazania(tresc)
-                        if widok is not None:
-                            tresc = widok
-                    k = (r["role"], tresc, r["timestamp"], r["tool_call_id"], r["tool_calls"], r["tool_name"])
-                    jest = wybrane.get(k)
-                    if jest is None or (r["active"], r["id"]) > (jest["active"], jest["id"]):
-                        wybrane[k] = r
-                return [cz._jak_hermes(r) for r in wybrane.values()]
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr(cz, "_hermes", lambda: (WiernaAtrapaDB, lambda rows, home=None: [cz.projektuj(m) for m in rows]))
+    monkeypatch.setattr(cz, "_hermes", lambda: atrapa_hermesa(wierne_wiersze))
     (tmp_path / "web").mkdir()
     baza = stan_hermesa.zbuduj(tmp_path / "web" / "state.db")
     c = cz.Czytnik(tmp_path, lambda: ["web"], tryb="hermes")
@@ -327,36 +362,29 @@ def test_kontrprzyklad_nosnik_kompresji_listowy_bez_flagi_w_starej_sesji_hermes(
                 return [{"type": "text", "text": przed}] if przed else None
         return None
 
-    class WiernaListowaAtrapaDB:
-        def __init__(self, sciezka, read_only=False):
-            self.sciezka = sciezka
+    def wierne_listowe_wiersze(sciezka, sid):
+        with cz._odczyt(sciezka) as conn:
+            wybrane = {}
+            for r in conn.execute(
+                "SELECT * FROM messages WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id ASC",
+                (sid,),
+            ):
+                if (cz._meta(r["display_metadata"]) or {}).get("model_only"):
+                    continue
+                surowa = r["content"]
+                dek = cz._dekoduj_tresc(surowa)
+                tresc_klucz = surowa
+                if r["role"] == "user" and (r["_compressed_summary"] or cz.czy_streszczenie(dek)):
+                    widok = rozpakuj_liste(dek)
+                    if widok is not None:
+                        tresc_klucz = cz.PREFIKS_JSON + json.dumps(widok)
+                k = (r["role"], tresc_klucz, r["timestamp"], r["tool_call_id"], r["tool_calls"], r["tool_name"])
+                jest = wybrane.get(k)
+                if jest is None or (r["active"], r["id"]) > (jest["active"], jest["id"]):
+                    wybrane[k] = r
+            return [cz._jak_hermes(r) for r in wybrane.values()]
 
-        def get_messages(self, sid, include_compacted=False):
-            with cz._odczyt(self.sciezka) as conn:
-                wybrane = {}
-                for r in conn.execute(
-                    "SELECT * FROM messages WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id ASC",
-                    (sid,),
-                ):
-                    if (cz._meta(r["display_metadata"]) or {}).get("model_only"):
-                        continue
-                    surowa = r["content"]
-                    dek = cz._dekoduj_tresc(surowa)
-                    tresc_klucz = surowa
-                    if r["role"] == "user" and (r["_compressed_summary"] or cz.czy_streszczenie(dek)):
-                        widok = rozpakuj_liste(dek)
-                        if widok is not None:
-                            tresc_klucz = cz.PREFIKS_JSON + json.dumps(widok)
-                    k = (r["role"], tresc_klucz, r["timestamp"], r["tool_call_id"], r["tool_calls"], r["tool_name"])
-                    jest = wybrane.get(k)
-                    if jest is None or (r["active"], r["id"]) > (jest["active"], jest["id"]):
-                        wybrane[k] = r
-                return [cz._jak_hermes(r) for r in wybrane.values()]
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr(cz, "_hermes", lambda: (WiernaListowaAtrapaDB, lambda rows, home=None: [cz.projektuj(m) for m in rows]))
+    monkeypatch.setattr(cz, "_hermes", lambda: atrapa_hermesa(wierne_listowe_wiersze))
     (tmp_path / "web").mkdir()
     baza = stan_hermesa.zbuduj(tmp_path / "web" / "state.db")
     try:
@@ -433,7 +461,7 @@ def test_wlasnosc_losowe_mutacje_zgodne_z_pelnym_odczytem(tmp_path, monkeypatch)
     """Test własności (ustalone ziarno): kilkaset losowych operacji (dopisywanie, zmiana flag, podmiana treści
     także tej samej długości i po odbudowie indeksu, zmiana metadanych/myśli/narzędzi, kasowanie, kompresja)
     na sesjach z indeksem i bez indeksu; po każdym kroku czytaj_przyrostowo(stan) == pełny odczyt bez stanu."""
-    monkeypatch.setattr(cz, "_hermes", lambda: (AtrapaDB, lambda rows, home=None: [cz.projektuj(m) for m in rows]))
+    monkeypatch.setattr(cz, "_hermes", atrapa_hermesa)
     (tmp_path / "web").mkdir()
     baza = stan_hermesa.zbuduj(tmp_path / "web" / "state.db")
     rng = random.Random(1312)
@@ -698,3 +726,53 @@ def test_scalanie_liczy_tylko_ogon(monkeypatch):
     czyt.dopisz(wiersz(10, "assistant", "I jeszcze to."))
     wynik, jak = liczone()
     assert jak == [True] and "I jeszcze to." in wynik
+
+
+def test_hermes_108_powtorzony_message_uid_i_absorbed_wymuszaja_pelny_odczyt(tmp_path, monkeypatch):
+    """W Hermesie 1.0.8 projekcja DISPLAY scala kopie o tym samym `message_uid` i pochłonięte wiersze
+    (`absorbed_message_uids`); dopisanie wiersza z istniejącym `message_uid`, niepustym `absorbed_message_uids`
+    albo zmiana tych kolumn w miejscu musi wymusić pełny odczyt przez `open_persistence_reader`."""
+    wywolania = [0]
+    monkeypatch.setattr(
+        cz, "_hermes",
+        lambda: atrapa_hermesa(po_odczycie=lambda _sid: wywolania.__setitem__(0, wywolania[0] + 1)),
+    )
+    (tmp_path / "web").mkdir()
+    baza = stan_hermesa.zbuduj(tmp_path / "web" / "state.db")
+    try:
+        poz0, stan, r0 = cz.czytaj_przyrostowo(baza, "s-indeks", None, hermes=True)
+        assert r0 == "pelny" and wywolania[0] == 1 and "uid-05" in stan["uids"]
+
+        # 1. Czysty dopisek z nowym message_uid -> przyrost bez pełnego read_transcript
+        wywolania[0] = 0
+        zapis(baza, "INSERT INTO messages (session_id, role, content, timestamp, active, compacted, "
+                    "display_identity, message_uid) VALUES ('s-indeks', 'assistant', 'świeży wpis', 200.0, 1, 0, "
+                    "X'aa01', 'uid-nowy-1')")
+        poz1, stan, r1 = cz.czytaj_przyrostowo(baza, "s-indeks", stan, hermes=True)
+        assert r1 == "przyrost" and wywolania[0] == 0 and len(poz1) == len(poz0) + 1
+        assert "uid-nowy-1" in stan["uids"]
+
+        # 2. Dopisek z powtórzonym message_uid (nawet z nowym display_order > max_order) -> pełny odczyt
+        wywolania[0] = 0
+        zapis(baza, "INSERT INTO messages (session_id, role, content, timestamp, active, compacted, "
+                    "display_identity, message_uid) VALUES ('s-indeks', 'assistant', 'kopia uid', 201.0, 1, 0, "
+                    "X'aa02', 'uid-nowy-1')")
+        poz2, stan, r2 = cz.czytaj_przyrostowo(baza, "s-indeks", stan, hermes=True)
+        assert r2 == "pelny" and wywolania[0] == 1 and poz2
+
+        # 3. Dopisek z niepustym absorbed_message_uids -> pełny odczyt
+        wywolania[0] = 0
+        zapis(baza, "INSERT INTO messages (session_id, role, content, timestamp, active, compacted, "
+                    "display_identity, message_uid, absorbed_message_uids) "
+                    "VALUES ('s-indeks', 'user', 'scalony', 202.0, 1, 0, X'aa03', 'uid-nowy-2', '[\"uid-01\"]')")
+        poz3, stan, r3 = cz.czytaj_przyrostowo(baza, "s-indeks", stan, hermes=True)
+        assert r3 == "pelny" and wywolania[0] == 1 and poz3
+
+        # 4. Zmiana message_uid w miejscu -> wykryta przez _ODCISK_DODATKI, pełny odczyt
+        wywolania[0] = 0
+        zapis(baza, "UPDATE messages SET message_uid = 'uid-zmieniony' WHERE session_id = 's-indeks' "
+                    "AND message_uid = 'uid-nowy-2'")
+        poz4, stan, r4 = cz.czytaj_przyrostowo(baza, "s-indeks", stan, hermes=True)
+        assert r4 == "pelny" and wywolania[0] == 1 and poz4
+    finally:
+        cz.zamknij_pule()

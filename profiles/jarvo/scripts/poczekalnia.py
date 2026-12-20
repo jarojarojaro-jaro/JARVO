@@ -87,7 +87,10 @@ def skanuj(payload: dict, skan=None) -> list[dict]:
 
 def _yaml(path: Path) -> dict:
     try:
-        import yaml
+        try:
+            import hermes_yaml as yaml          # Python Hermesa 1.0: ruamel; PyYAML-a w jego środowisku nie ma
+        except ImportError:
+            import yaml
         return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except Exception:
         return {}

@@ -313,8 +313,6 @@ agents:
     - {source: jarvo, path: shared/skills/transkrypcja-filmu, dest: media/transkrypcja-filmu}
     - {source: jarvo, path: shared/skills/ostrozna-przegladarka, dest: web/ostrozna-przegladarka}
     - {source: hermes, path: skills/web/blocked-page-recovery, dest: research/blocked-page-recovery}
-    - {source: hermes, path: optional-skills/research/searxng-search, dest: research/searxng-search}
-    - {source: hermes, path: optional-skills/research/duckduckgo-search, dest: research/duckduckgo-search}
     - {source: hermes, path: optional-skills/research/scrapling, dest: research/scrapling}
     - {source: hermes, path: skills/research/arxiv, dest: research/arxiv}
     - {source: hermes, path: skills/media/youtube-content, dest: research/youtube-content}
@@ -385,7 +383,7 @@ agents:
     - {source: anthropic-skills, path: skills/frontend-design, dest: design/frontend-design}
     - {source: anthropic-skills, path: skills/webapp-testing, dest: design/webapp-testing}
     - {source: hermes, path: skills/creative/popular-web-designs, dest: design/popular-web-designs}
-    - {source: hermes, path: skills/creative/design-md, dest: design/design-md}
+    - {source: hermes, path: optional-skills/creative/design-md, dest: design/design-md}
     - {source: hermes, path: skills/creative/claude-design, dest: design/claude-design}
     - {source: hermes, path: optional-skills/web-development/scrollcraft, dest: design/scrollcraft}
     - {source: hermes, path: optional-skills/web-development/publish-site, dest: deploy/publish-site}

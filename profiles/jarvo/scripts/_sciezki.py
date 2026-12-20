@@ -89,7 +89,7 @@ def build() -> Path:
 
 
 def hermes() -> str:
-    """Polecenie hermes pełną ścieżką: JARVO_HERMES_BIN (natywnie `<checkout>/.venv/Scripts/hermes.exe`) albo z PATH;
+    """Polecenie hermes pełną ścieżką: JARVO_HERMES_BIN (natywnie `hermes` ze środowiska Hermesa) albo z PATH;
     na Windows nakładka bywa plikiem .cmd, którego CreateProcess nie znajdzie po samej nazwie."""
     prog = os.environ.get("JARVO_HERMES_BIN") or "hermes"
     return shutil.which(prog) or prog

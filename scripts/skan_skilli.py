@@ -24,11 +24,11 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import hashlib
-import importlib.util
 import json
 import os
 import re
 import struct
+import subprocess
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -220,22 +220,29 @@ def skanuj_strukture(katalog: Path) -> list[Ustalenie]:
     return out
 
 
+_SKAN_HERMESA = r"""
+import json, sys
+from pathlib import Path
+from tools.skills_guard import scan_skill
+print(json.dumps([[f.pattern_id, f.severity, f.file, f.line, f.description, f.match]
+                  for f in scan_skill(Path(sys.argv[1]), source="community").findings]))
+"""
+
+
 def skanuj_hermesem(katalog: Path, hermes_src: Path | None) -> list[Ustalenie]:
-    """Skaner Hermesa (`tools/skills_guard.py`, tylko biblioteka standardowa): wczytany wprost z pliku."""
-    if not hermes_src:
+    """Skaner Hermesa (`tools/skills_guard.py`) w jego Pythonie (JARVO_HERMES_PYTHON), jak klucze wzorców w build.py:
+    skaner importuje inne moduły Hermesa, więc nie da się go wczytać z samego pliku."""
+    if not hermes_src or not (Path(hermes_src) / "tools" / "skills_guard.py").is_file():
         return []
-    plik = Path(hermes_src) / "tools" / "skills_guard.py"
-    if not plik.is_file():
-        return []
-    mod = sys.modules.get("_jarvo_skills_guard")
-    if mod is None:
-        spec = importlib.util.spec_from_file_location("_jarvo_skills_guard", plik)
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules["_jarvo_skills_guard"] = mod
-        spec.loader.exec_module(mod)
-    wynik = mod.scan_skill(katalog, source="community")
-    return [Ustalenie(f"hermes:{f.pattern_id}", f.severity, _z_ukosnikiem(f.file), f.line, f.description,
-                      (f.match or "")[:160]) for f in wynik.findings]
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(hermes_src), os.environ.get("PYTHONPATH", "")]),
+               PYTHONUTF8="1")
+    python = os.environ.get("JARVO_HERMES_PYTHON") or sys.executable
+    res = subprocess.run([python, "-c", _SKAN_HERMESA, str(katalog)], env=env, capture_output=True, text=True,
+                         encoding="utf-8", errors="replace")
+    if res.returncode != 0:
+        raise SystemExit(f"Skan skilli: skaner Hermesa nie ruszył ({katalog}):\n{res.stderr}")
+    return [Ustalenie(f"hermes:{wzor}", waga, _z_ukosnikiem(plik), linia, opis, (dowod or "")[:160])
+            for wzor, waga, plik, linia, opis, dowod in json.loads(res.stdout.strip().splitlines()[-1])]
 
 
 def _z_ukosnikiem(sciezka):

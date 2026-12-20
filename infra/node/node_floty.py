@@ -8,7 +8,7 @@ npm ma tylko dowiązanie do tej kopii HyperFrames, żeby `npx hyperframes` ze sk
 krok instalatora „Narzędzia npm floty” (jarvo/instalator.py) kopiuje package.json i package-lock.json tej wersji kodu
 do `<program>/node-floty/<12 znaków sumy locka>` i woła `npm ci --ignore-scripts --omit=dev` (npm i node z Node.js
 z manifestu, bez konfiguracji npm właściciela): same paczki z locka, każda z sumą integrity z registry.npmjs.org, bez
-skryptów instalacyjnych (agent-browser przychodzi z manifestu jako binarka, esbuild bierze program z paczki swojej
+skryptów instalacyjnych (esbuild bierze program z paczki swojej
 platformy). Znacznik `.jarvo-lock` z sumą locka mówi, że katalog jest gotowy: drugi przebieg z tym samym lockiem
 niczego nie robi, a nowy lock trafia do nowego katalogu obok (na
 Windows załadowanych plików .node nie da się nadpisać). `<program>/node-floty/node_modules` to stała ścieżka
@@ -38,7 +38,7 @@ Wpis dla `<stan>/narzedzia.json` (jarvo/srodowisko.py składa z niego środowisk
        rejestru najnowszą wersję; `npm install -g` agenta zostaje wtedy w katalogu Jarva, nie w profilu właściciela.
 Cache npm: `<root>/cache/npm-floty` (CACHE_NPM), osobno od cache frontu panelu (`<root>/cache/npm`, jarvo/hermes.py):
 po udanej instalacji instalator go usuwa, bo gotowy katalog wersji go nie potrzebuje. Sama biblioteka standardowa:
-moduł ładuje instalator po ścieżce, jak infra/bin/agent_browser.py.
+moduł ładuje instalator po ścieżce, jak jarvo/manimgx.py.
 """
 from __future__ import annotations
 

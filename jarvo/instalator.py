@@ -30,9 +30,10 @@ z paskiem i nazwą kroku:
       z Node.js z manifestu do `<program>/node-floty/<skrót locka>`: HyperFrames, Lighthouse, playwright-core, three,
       inspo-mcp…; wpis `node-floty` z NODE_PATH i node_modules/.bin, P02, I32),
    6. `<stan>/narzedzia.json` (narzędzia, venvy, modele, Tesseract, narzędzia npm), 7. wersja Jarva (kod tej wersji),
-   8. Hermes: checkout przypiętego commitu i `uv sync --locked` (jarvo/hermes.py, I02) gitem z manifestu (Windows),
-   9. front panelu zawsze z checkoutu bieżącego pinu npm-em z Node.js z manifestu (hermes.web_dist pomija gotowy;
-      `--web-lokalnie` buduje go od nowa); bez Node.js jasna rada,
+   8. Hermes: checkout przypiętego commitu i środowisko z jego menedżera pm (jarvo/hermes.py, I02) gitem z manifestu
+      (Windows),
+   9. front panelu zawsze z checkoutu bieżącego pinu, pnpm ze sklepu pm (hermes.web_dist pomija gotowy;
+      `--web-lokalnie` buduje go od nowa),
   10. bezpieczne ustawienia Hermesa (I13),
   11. klucz API bramy (H05): API_SERVER_KEY (secrets.token_hex(32)) i API_SERVER_PORT (JARVO_API_PORT, potem port
       już zapisany, inaczej 8642) w `<dane>/.env` tylko dla właściciela; bez klucza brama nie otwiera /v1/runs,
@@ -42,7 +43,7 @@ z paskiem i nazwą kroku:
       `<program>/app/current` i `<program>/venvs/narzedzia` (POSIX dowiązanie, Windows junction) na tę wersję,
       które flota podaje w promptach i skillach zamiast katalogów ze skrótem (srodowisko.uzgodnij_stale, M5),
   13. programy floty w `<program>/bin-floty` (jarvo/bin_floty.py: python3, jarvo-tts, jarvo-stt, jarvo-klucz,
-      tesseract; S01, F12; nakładka agent-browser i `manimgx`, który instaluje swój venv przy pierwszym wywołaniu,
+      tesseract; S01, F12; `manimgx`, który instaluje swój venv przy pierwszym wywołaniu,
       M04), tylko w PATH procesów Jarva,
   14. flota (jarvo/flota.py): build.py w układzie natywnym ze ścieżkami instalacji (--py = Python venvu narzędzi,
       --bin-dir = bin-floty, --hermes-src = checkout) i install_fleet.py; restart usług zleca krok „Serwis”,
@@ -68,7 +69,8 @@ z paskiem i nazwą kroku:
       odcisk wtyczek (flota.potwierdz_restart_panelu).
 
 Po udanym przebiegu sprzątanie (c3 pkt 11, Z31): pobrane archiwa (`<cache>/pobrane`), cache uv (`uv cache clean`),
-cache pixi, cache npm narzędzi floty (`<cache>/npm-floty`) i resztki starych wersji narzędzi; node_modules frontu
+cache pixi, cache npm narzędzi floty (`<cache>/npm-floty`), sklep pnpm frontu (`<cache>/pnpm`) i resztki starych
+wersji narzędzi; node_modules frontu
 Hermesa znika już zaraz po budowie (hermes.web_dist). Cache sprzątamy pod zamkami, które biorą instalatory (przy
 pierwszym użyciu, venvy, hermes, tesseract), bez czekania: drugi instalator, który właśnie z nich korzysta, zostawia je
 do następnego sprzątania; świeży plik innego procesu w `<cache>/pobrane` (np. pobieranie przeglądarki komputera Jarva
@@ -76,15 +78,14 @@ przy starcie usługi) też zostaje.
 Gotowe części mają znaczniki (suma narzędzia, venvu, modelu, Tesseracta, Hermesa, frontu), więc kolejny przebieg ich
 nie pobiera ani nie buduje i działa bez sieci. Kompromis: część uszkodzona albo usunięta ręcznie (np. venv bez
 znacznika, narzędzie bez katalogu) potrzebuje wtedy sieci, bo jej kół, paczek ani archiwów nie ma już w cache, a nowy
-lock przy aktualizacji pobiera koła od nowa. Zostają źródła skilli buildu (`<cache>/build`: aktualizacja buduje flotę)
-i cache npm (`--web-lokalnie` robi `npm ci` od nowa). Na końcu wiersz „Miejsce” z tym, ile zajmuje Jarvo i ile jest
+lock przy aktualizacji pobiera koła od nowa. Zostają źródła skilli buildu (`<cache>/build`: aktualizacja buduje flotę);
+`--web-lokalnie` pobiera paczki frontu od nowa. Na końcu wiersz „Miejsce” z tym, ile zajmuje Jarvo i ile jest
 wolnego (to samo pokazuje `jarvo doctor`).
 
 Lekka instalacja (JARVO_LEKKA=1, profil_instalacji, docs/INSTALER.md „Lekka instalacja”): kroki 3–5 i 13 biorą tylko
 rdzeń z sekcji `lekka` manifestu i wybrane dodatki (JARVO_DODATKI, `jarvo dodatki <nazwa>`, oraz dodatki, które już są
 w narzedzia.json); programy floty na POSIX dostają wtedy Pythona 3.13 Jarva zamiast venvu narzędzi, flota buduje się
-bez źródeł skilli niewybranych dodatków (`zrodla_skilli`, build.py --bez-zrodla), a sprzątanie usuwa też cache npm
-frontu. Wybór zostaje w `<stan>/ustawienia.json`, więc ponowna instalacja i `jarvo update` go trzymają.
+bez źródeł skilli niewybranych dodatków (`zrodla_skilli`, build.py --bez-zrodla). Wybór zostaje w `<stan>/ustawienia.json`, więc ponowna instalacja i `jarvo update` go trzymają.
 
 Każda zmiana poza katalogami Jarva idzie przez jarvo/zmiany_hosta.py (wpis w dzienniku przed zmianą, D08), żeby
 `jarvo uninstall` cofnął ją od końca. Przebieg jest idempotentny: drugi niczego nie zmienia (narzędzia ze zgodną
@@ -1327,21 +1328,6 @@ def obca_instalacja(u: Uklad, dom: Path | None = None, *, polecenie_w_domu: bool
     return None
 
 
-def rada_npm() -> str:
-    """Rada, gdy front panelu trzeba zbudować, a nie ma Node.js z npm (wymagania: `engines` w package.json Hermesa
-    f97608f: node ^22.22.0 || ^24.11.0 || >=26.0.0, npm <11.10.0 || >=11.17.0)."""
-    if WINDOWS:
-        skad = "instalator .msi albo wersja .zip z https://nodejs.org (bez uprawnień administratora: .zip)"
-    elif MACOS:
-        skad = "instalator .pkg z https://nodejs.org"
-    else:
-        skad = "menedżer pakietów (np. sudo apt install nodejs npm) albo https://nodejs.org"
-    return ("front panelu (strona w przeglądarce) budujemy na razie na tym komputerze z kodu Hermesa, a do tego "
-            "potrzebny jest Node.js z npm (gotowy front z wydania Jarva przyjdzie później, S12). Zainstaluj Node.js "
-            f"24 LTS (24.11+), 22.22+ albo 26+: {skad}. Potem uruchom polecenie instalacji jeszcze raz: gotowe kroki "
-            "zostaną pominięte.")
-
-
 def rada_autostartu(start: bool) -> str:
     """Rada, gdy autostartu nie da się włączyć (instalacja idzie dalej)."""
     teraz = "Serwis uruchamiam bezpośrednio. " if start else ""
@@ -1370,11 +1356,12 @@ ROZPAKOWANIE = {"zip": 3.0, "tar.gz": 3.0, "tgz": 3.0, "tar.xz": 4.5, "tar.bz2":
 # i dodatki), a przed instalacją nie ma skąd wziąć rozmiaru checkoutu ani .venv przypiętego commitu (uv.lock Hermesa
 # przychodzi dopiero z checkoutem). Po zmianie pinu Hermesa albo floty pilnuje ich test na żywo
 # tests/live/natywnie_miejsce.py (tryb sprawdz: każda część zmierzona na dysku nie większa niż jej szacunek z zapasem).
-# Hermes f97608f z dodatkami pinu: checkout 753 MB z .git bez blobów historii (235) i .venv (322) plus pliki .pyc, które
-# Python dopisze przy pracy (zostaje); od 2026-11-29 bez .git, website i tests (hermes.ODCHUDZANIE): 579 MB zmierzone
-# na Linuksie x64 (.venv 403 MB), szacunek 650; cache uv z kołami .venv (317 MB, znika po instalacji), node_modules
-# frontu (280 MB, znika zaraz po budowie), front: dist, kopia z łatkami Jarva i cache npm (72 MB, zostaje)
-HERMES_MB = {"checkout": 650, "cache_uv": 350, "node_modules": 300, "front": 80}
+# Hermes v1.0.8 (a6a70598) z dodatkami pinu, zmierzone 2026-12-20 na Linuksie x64: checkout bez .git, website i tests
+# 356 MB i środowisko pm w `<program>/hermes/installs` 823 MB (zostają); sklep narzędzi pm `<program>/hermes-store`
+# 1050 MB (Python, uv, node, pnpm, ffmpeg, ripgrep; zostaje); pliki, które pm pobiera do `<program>/hermes/cache`
+# (438 MB w szczycie, po instalacji 17); node_modules frontu (367 MB, znika zaraz po budowie); sklep pnpm frontu
+# w `<cache>/pnpm` (761 MB na Linuksie, 1100 MB na macOS; znika przy sprzątaniu); front: dist i kopia z łatkami Jarva (zostaje)
+HERMES_MB = {"checkout": 1350, "sklep": 1200, "pobrane": 500, "node_modules": 400, "sklep_pnpm": 1200, "front": 80}
 # flota: źródła skilli buildu w <cache>/build (zostają, bo aktualizacja buduje flotę), build w <root>/build i profile
 # z wtyczkami w <dane>. Źródła skilli: do 2026-11-28 pełne klony (2,1 GB na Linuksie i macOS, 0,9 GB na Windows),
 # od 2026-11-29 rzadkie (build.py SourceResolver: jeden commit, tylko katalogi skilli z locka i licencje): 84 MB
@@ -1455,7 +1442,7 @@ def rozpakowane(wpis: dict) -> int:
 
 
 def modul_kodu(plik: Path, nazwa: str) -> Any:
-    """Moduł z kodu wersji Jarva po ścieżce (infra/node/node_floty.py, jarvo/manimgx.py, infra/bin/agent_browser.py):
+    """Moduł z kodu wersji Jarva po ścieżce (infra/node/node_floty.py, jarvo/manimgx.py):
     bez dopisywania czegokolwiek do sys.path, tak jak instalator bierze kod instalowanej wersji."""
     spec = importlib.util.spec_from_file_location(nazwa, plik)
     modul = importlib.util.module_from_spec(spec)
@@ -1539,12 +1526,16 @@ def potrzebne_miejsce(u: Uklad, app: Path, platforma: str, *, wszystko: bool = F
         checkout = hermes.katalog_checkoutu(u, commit)
         jest = not wszystko and srodowisko.wczytaj_json(checkout / hermes.ZNACZNIK).get("commit") == commit
         if not jest:
-            wynik += [Potrzeba("Hermes (checkout i .venv)", u.program, int(mb["checkout"] * MB),
+            wynik += [Potrzeba("Hermes (checkout i środowisko)", u.program, int(mb["checkout"] * MB),
                                int(mb["checkout"] * MB)),
-                      Potrzeba("cache uv Hermesa", u.cache, int(mb["cache_uv"] * MB), 0)]
+                      Potrzeba("pliki pobrane przez menedżer Hermesa", u.program, int(mb["pobrane"] * MB), 0)]
+            if wszystko or not (u.program / "hermes-store").is_dir():
+                wynik.append(Potrzeba("narzędzia Hermesa (sklep pm)", u.program, int(mb["sklep"] * MB),
+                                      int(mb["sklep"] * MB)))
         if not jest or srodowisko.wczytaj_json(checkout / hermes.ZNACZNIK_WEB).get("commit") != commit:
             wynik += [Potrzeba("node_modules frontu", u.program, int(mb["node_modules"] * MB), 0),
-                      Potrzeba("front panelu i cache npm", u.program, int(mb["front"] * MB), int(mb["front"] * MB))]
+                      Potrzeba("sklep pnpm frontu", u.cache, int(mb["sklep_pnpm"] * MB), 0),
+                      Potrzeba("front panelu", u.program, int(mb["front"] * MB), int(mb["front"] * MB))]
     if (Path(app) / "fleet.yaml").is_file():
         if wszystko or not any((u.cache / "build").glob("*@*")):
             wynik.append(Potrzeba("źródła skilli floty", u.cache, FLOTA_MB["zrodla"] * MB, FLOTA_MB["zrodla"] * MB))
@@ -2147,7 +2138,7 @@ class _Instalacja:
         """Archiwa z <cache>/pobrane (sprzatnij_pobrane: archiwa tego przebiegu i pliki starsze niż SWIEZE_S, także
         niedokończone .czesc), cache uv (venvy.sprzatnij_cache), cache pixi (tesseract.sprzatnij_cache), cache npm
         narzędzi floty (`<cache>/npm-floty`: paczki z locka infra/node, które npm ci już rozpakował; nowy lock pobierze
-        je od nowa, jak koła uv) i katalogi `<wersja>.stary-*` narzędzi, które pobieracz zostawił przy zajętym pliku.
+        je od nowa, jak koła uv), sklep pnpm frontu (`<cache>/pnpm`) i katalogi `<wersja>.stary-*` narzędzi, które pobieracz zostawił przy zajętym pliku.
         Cache sprzątamy pod tymi samymi zamkami, które biorą instalatory (przy pierwszym użyciu, venvy, hermes,
         tesseract), bez czekania: drugi instalator, który właśnie z nich korzysta, zostawia je do następnego sprzątania.
         Zwolnione miejsce to pliki bez innych twardych dowiązań przed i po (rozmiar_katalogu wlasne=True: plik dzielony
@@ -2182,9 +2173,8 @@ class _Instalacja:
         if nf is not None:
             npm_floty = self.u.cache / nf.CACHE_NPM
             mierz("cache npm narzędzi floty", npm_floty, lambda: usun_drzewo(npm_floty), prog=1)
-        if self.profil.lekka:                            # mała karta: front gotowy, nowy pin pobierze paczki od nowa
-            npm_frontu = self.u.cache / "npm"
-            mierz("cache npm frontu", npm_frontu, lambda: self._pod_zamkiem("hermes.lock", npm_frontu))
+        pnpm = self.u.cache / "pnpm"                     # front gotowy, nowy pin pobierze paczki od nowa
+        mierz("sklep pnpm frontu", pnpm, lambda: self._pod_zamkiem("hermes.lock", pnpm))
         for stary in sorted((self.u.program / "narzedzia").glob("*/*.stary-*")):
             mierz(f"stara wersja {stary.parent.name}", stary, lambda s=stary: usun_drzewo(s), prog=1)
         razem = sum(z for _o, z in zwolnione)
@@ -2449,8 +2439,8 @@ class _Instalacja:
     def hermes(self) -> None:
         h = self.ot.modul("hermes")
         pin = manifest.hermes(self.app)
-        checkout = h.zainstaluj(self.u, pin, git=self._git(), uv=self._bin_narzedzia("uv"),
-                                python=self._bin_narzedzia("python313"), log=self.podlog)
+        checkout = h.zainstaluj(self.u, pin, git=self._git(), python=self._bin_narzedzia("python313"),
+                                log=self.podlog)
         self.checkout = Path(checkout)
         self.nowe["hermes"] = str(self.checkout)
 
@@ -2458,14 +2448,6 @@ class _Instalacja:
         if self.checkout is None:
             raise BladInstalacji("brak checkoutu Hermesa (krok „Hermes” się nie wykonał)")
         return self.checkout
-
-    def _jest_npm(self) -> bool:
-        """npm z Node Jarva (narzedzia.json) albo z PATH, jak szuka go hermes.web_dist."""
-        for nazwa in ("node", "nodejs"):
-            for k in (srodowisko.narzedzia(self.u).get(nazwa) or {}).get("bin") or []:
-                if any((Path(k) / n).is_file() for n in ("npm.cmd", "npm")):
-                    return True
-        return program_bezwzgledny(self.ot, "npm") is not None
 
     def front(self) -> None:
         # zawsze z checkoutu bieżącego pinu: hermes.web_dist pomija front zbudowany dla tego commitu (znacznik), więc
@@ -2475,14 +2457,7 @@ class _Instalacja:
         znacznik = getattr(h, "ZNACZNIK_WEB", None)
         if self.web_lokalnie and isinstance(znacznik, str):
             (checkout / znacznik).unlink(missing_ok=True)          # --web-lokalnie: budowa od nowa
-        npm = self._program_narzedzia("node", "npm")       # Node.js z manifestu, nie z PATH właściciela
-        try:
-            dist = h.web_dist(self.u, checkout, npm=str(npm) if npm else None, log=self.podlog)
-        except Exception as e:
-            if not npm and not self._jest_npm():
-                raise BladInstalacji(rada_npm()) from e
-            raise
-        self.nowe["web_dist"] = str(dist)
+        self.nowe["web_dist"] = str(h.web_dist(self.u, checkout, log=self.podlog))
 
     def _narz(self) -> dict:
         """narzedzia.json z dysku i wpisy z tego przebiegu (spis zapisuje krok „Spis narzędzi”)."""
@@ -2577,8 +2552,7 @@ class _Instalacja:
     def programy_floty(self) -> None:
         """bin-floty: python3, jarvo-tts, jarvo-stt, jarvo-klucz i tesseract (jarvo/bin_floty.py, S01, F12). Lekka
         instalacja bez venvu narzędzi dostaje je na POSIX z Pythonem 3.13 Jarva: jarvo-klucz działa, a jarvo-tts
-        i jarvo-stt mówią, który dodatek doinstalować (jarvo/programy_floty.py). Nakładka agent-browsera i manimgx
-        zawsze."""
+        i jarvo-stt mówią, który dodatek doinstalować (jarvo/programy_floty.py). `manimgx` zawsze."""
         narz = self._narz()
         venv = narz.get("venv-narzedzia")
         python = Path(venv["python"]) if isinstance(venv, dict) and venv.get("python") else None
@@ -2594,29 +2568,23 @@ class _Instalacja:
             zmiany = list(self.ot.modul("bin_floty").przygotuj(
                 self.u, venv_python=python, uv=self._bin_narzedzia("uv") if "uv" in self.narz else None,
                 tesseract=Path(tess) if tess else None, log=self.podlog) or [])
-        zmiany += self._agent_browser(narz) + self._manimgx()
+        zmiany += self._manimgx()
+        for nazwa in ("agent-browser.exe", "agent-browser"):
+            stary = self.u.bin_floty / nazwa
+            if stary.is_file():
+                stary.unlink()
+                zmiany.append(f"-{nazwa}")
         self.podlog(f"programy floty w {self.u.bin_floty}: " + ("zapisane" if zmiany else "bez zmian"))
         if zmiany:
             self.zmiany.append("programy floty")
 
-    def _agent_browser(self, narz: dict) -> list:
-        """Program `agent-browser` w bin-floty (nakładka Jarva z infra/bin/agent_browser.py tej wersji: wyłącza serwer
-        podglądu demona, C05) dla Pythona z instalacji; na macOS i Linuksie także `chromium` dla Google Chrome z systemu
-        (jarvo/chrome.py), a bez niego bez `chromium`."""
-        if not isinstance(narz.get("agent-browser"), dict):
-            return []
-        modul = modul_kodu(self.app / "infra" / "bin" / "agent_browser.py", "jarvo_agent_browser")
-        return [str(p) for p in modul.zainstaluj(self.u.bin_floty, self._bin_narzedzia("python313"),
-                                                 chrome=chrome.znajdz(self.ot.env))]
-
     def _manimgx(self) -> list:
-        """Program `manimgx` w bin-floty (jarvo/manimgx.py tej wersji, M04) dla Pythona 3.13 z instalacji, zbudowany
-        jak nakładka agent-browsera: pierwsze wywołanie instaluje venv `manimgx` z locka z sumami (przy pierwszym
-        użyciu, jarvo/przy_uzyciu.py), potem przekazuje argumenty do programu venvu. Skille Wideografa wołają
-        `manimgx inspect|render …` tak jak w obrazie z dodatkiem `manim`."""
+        """Program `manimgx` w bin-floty (jarvo/manimgx.py tej wersji, M04) dla Pythona 3.13 z instalacji: pierwsze
+        wywołanie instaluje venv `manimgx` z locka z sumami (przy pierwszym użyciu, jarvo/przy_uzyciu.py), potem
+        przekazuje argumenty do programu venvu. Skille Wideografa wołają `manimgx inspect|render …` tak jak w obrazie
+        z dodatkiem `manim`."""
         zrodlo = self.app / "jarvo" / "manimgx.py"
-        if not zrodlo.is_file() or "python313" not in self.narz \
-                or not (self.app / "infra" / "bin" / "agent_browser.py").is_file():
+        if not zrodlo.is_file() or "python313" not in self.narz:
             return []
         modul = modul_kodu(zrodlo, "jarvo_manimgx")
         return [str(p) for p in modul.zainstaluj(self.u.bin_floty, self._bin_narzedzia("python313"))]

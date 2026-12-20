@@ -1731,44 +1731,7 @@ def test_test_na_zywo_sprzatania_zna_stala_sciezke(tmp_path, monkeypatch):
     assert zywo.wersje_kodu(inny, inny.program / "app" / "aaa") == (["aaa", "current"], None)
 
 
-# ---------------------------------------------------------------- nowy Python przy tym samym pinie: katalogi obok
-
-def test_hermes_nowy_python_przy_tym_samym_pinie_obok(tmp_path, monkeypatch):
-    """Nowa wersja Jarva zmienia tylko Pythona: gotowy checkout zostaje (może z niego działać serwis), nowy powstaje
-    obok w `<commit12>-<skrót>` z frontem skopiowanym z gotowego; powrót do starego Pythona go odnajduje."""
-    import test_natywne_hermes as th
-    dziennik = tmp_path / "dziennik.jsonl"
-    monkeypatch.setenv("ATRAPA_DZIENNIK", str(dziennik))
-    for zmienna in ("ATRAPA_GIT_HEAD", "ATRAPA_GIT_KLON_BLAD", "ATRAPA_UV_BLAD", "ATRAPA_UV_SUMA", "ATRAPA_BUDOWA",
-                    "ATRAPA_NPM_BLAD", "NODE_ENV"):
-        monkeypatch.delenv(zmienna, raising=False)
-    atrapa = th.Atrapy(tmp_path / "bin", dziennik)
-    u = th._uklad(tmp_path)
-    stary_py, nowy_py = tmp_path / "py-3.13.17" / "python.exe", tmp_path / "py-3.13.18" / "python.exe"
-    for p in (stary_py, nowy_py):
-        p.parent.mkdir(parents=True)
-        p.write_bytes(b"")
-    stary = hermes.zainstaluj(u, th.PIN, git=atrapa.git, uv=atrapa.uv, python=stary_py, log=lambda t: None)
-    assert stary == u.program / "hermes" / th.COMMIT[:12]
-    dist = stary / "hermes_cli" / "web_dist"
-    dist.mkdir(parents=True)
-    (dist / "index.html").write_text("<!doctype html>", encoding="utf-8")
-    (stary / hermes.ZNACZNIK_WEB).write_text(json.dumps({"commit": th.COMMIT}), encoding="utf-8")
-    venv_starego = srodowisko.hermes_python(stary).read_bytes()
-    atrapa.wyczysc()
-    logi: list[str] = []
-    nowy = hermes.zainstaluj(u, th.PIN, git=atrapa.git, uv=atrapa.uv, python=nowy_py, log=logi.append)
-    assert nowy.parent == stary.parent and nowy.name == f"{th.COMMIT[:12]}-{hermes.skrot_srodowiska(nowy_py)}"
-    assert any("powstaje obok" in x for x in logi) and srodowisko.hermes_python(stary).read_bytes() == venv_starego
-    assert json.loads((stary / hermes.ZNACZNIK).read_text(encoding="utf-8"))["python"] == str(stary_py)
-    assert all(th._ta_sama(w["cwd"], nowy) for w in atrapa.wpisy("uv"))          # uv tylko w nowym katalogu
-    assert (nowy / "hermes_cli" / "web_dist" / "index.html").is_file()            # front bez npm
-    assert hermes.katalog_dla(u, th.COMMIT, th.PIN["dodatki"], nowy_py) == nowy
-    assert hermes.katalog_dla(u, th.COMMIT, th.PIN["dodatki"], stary_py) == stary  # powrót: gotowy stary
-    atrapa.wyczysc()
-    assert hermes.zainstaluj(u, th.PIN, git=atrapa.git, uv=atrapa.uv, python=nowy_py, log=lambda t: None) == nowy
-    assert atrapa.wpisy() == []                                                   # drugi przebieg: nic
-
+# ---------------------------------------------------------------- nowy Python przy tym samym locku: katalogi obok
 
 def test_venv_nowy_python_przy_tym_samym_locku_obok(tmp_path, monkeypatch):
     """Ten sam lock na nowym Pythonie: gotowy venv zostaje nietknięty (bez usuwania w miejscu), nowy w katalogu obok,

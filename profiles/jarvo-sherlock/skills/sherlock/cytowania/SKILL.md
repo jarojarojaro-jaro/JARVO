@@ -94,10 +94,7 @@ Oddajesz razem:
 ## Pułapki
 
 - Pomieszane numery subagentów: każdy wątek bez wspólnego `--rejestr` zaczyna od `[1]` we własnym katalogu.
-- Strona z JavaScriptem, z której `extract.py` nic nie wyciąga: `agent-browser open <url>`, potem
-  `agent-browser read > plik.txt` (tekst z cenami i tabelami; snapshot jest do klikania i gubi tekst) i
-  `agent-browser close`, albo, gdzie jest Lightpanda (Linux, macOS), `lightpanda fetch --dump markdown <url> > plik.txt`;
-  dołącz `add <url> --tekst plik.txt`.
+- Strona z JavaScriptem, z której `extract.py` nic nie wyciąga: przeczytaj treść przez `browser_exec` (zasada 24 kontraktu), zapisz wynik do pliku i dołącz przez `sources.py add <url> --tekst plik.txt`.
 - Ten sam artykuł pod kilkoma adresami (przedruki) to nadal jedno źródło. Przy liczeniu niezależnych źródeł
   patrz na domeny w linii `info:` z `verify`.
 - Blok „Źródła” poprawiony ręcznie: `verify` wykryje inny adres niż w rejestrze. Zawsze `render --replace-in`.

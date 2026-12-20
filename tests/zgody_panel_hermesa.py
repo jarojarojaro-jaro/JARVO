@@ -31,11 +31,11 @@ for d in (P / "baza", P / "memories", W / "out" / "stare", PROJ / ".git", DANE /
 (W / "out" / "a.txt").write_text("x\n", encoding="utf-8")
 subprocess.run(["git", "init", "-q", str(KLON)], check=True)
 
-import tools.approval as ap                                     # noqa: E402  (po przygotowaniu katalogów)
-import tools.approval_gateway_wait as gw                        # noqa: E402
-import tools.approval_smart as sm                               # noqa: E402
-from tools.approval_context import set_current_session_key     # noqa: E402
-from tools.file_tools_write_guards import _check_approval_required_write, _check_protected_instruction_write  # noqa
+import approval.gate as ap                                      # noqa: E402  (po przygotowaniu katalogów)
+import approval.gateway_wait as gw                              # noqa: E402
+import approval.smart as sm                                     # noqa: E402
+from approval.context import set_current_session_key           # noqa: E402
+from tools.builtin.files.guards import _check_approval_required_write, _check_protected_instruction_write  # noqa
 
 SESJA = "agent:jarvo-web:api_server:panel"
 set_current_session_key(SESJA)
@@ -43,7 +43,7 @@ ap.register_gateway_notify(SESJA, lambda dane: None)
 CZEKANIA = []
 
 
-def czekaj(session_key, notify_cb, data, surface="gateway"):
+def czekaj(session_key, notify_cb, data, surface="gateway", **_):
     CZEKANIA.append(data.get("description"))
     return {"resolved": False, "choice": None}
 

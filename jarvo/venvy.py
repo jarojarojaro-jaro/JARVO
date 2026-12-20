@@ -130,8 +130,9 @@ def _usun(p: Path) -> None:
 
 def _uruchom(argv: list, *, env: dict, cwd: Path, log: Callable[[str], None]) -> None:
     """Polecenie uv z wyjściem w logu (paski co 5 s, linie paczek „ + …” pomijane), błąd = BladVenvu z ogonem."""
-    from .hermes import _linia_paczki, _strumien            # ten sam strumień co przy Hermesie (Ctrl+C: całe drzewo)
-    kod, ogon = _strumien(argv, cwd=cwd, env=env, log=log, przemilcz=_linia_paczki)
+    from .hermes import _strumien                           # ten sam strumień co przy Hermesie (Ctrl+C: całe drzewo)
+    kod, ogon = _strumien(argv, cwd=cwd, env=env, log=log,
+                          przemilcz=lambda linia: linia.startswith((" + ", " - ", " ~ ", " Downloaded ")))
     if kod:
         koniec = "\n".join(f"    {x}" for x in ogon[-8:])
         niski = "\n".join(ogon).lower()
@@ -146,9 +147,23 @@ def _uruchom(argv: list, *, env: dict, cwd: Path, log: Callable[[str], None]) ->
 
 
 def env_uv(u: Uklad, python: Path) -> dict[str, str]:
-    """Środowisko uv bez konfiguracji właściciela (jak hermes._env_uv: UV_* odcięte, pusty katalog konfiguracji)."""
-    from .hermes import _env_uv
-    return _env_uv(u, str(python))
+    """Środowisko uv bez konfiguracji właściciela: zmienne UV_* odcięte (poza sieciowymi), nasz Python bez pobierania
+    innego, cache w katalogu Jarva, kopie zamiast dowiązań (na Windows załadowanych .pyd nie da się nadpisać), bez
+    uv.toml systemu, a uv.toml użytkownika zasłania pusty katalog (Windows: %APPDATA%\\uv; POSIX: XDG_CONFIG_*)."""
+    from .hermes import UV_ZOSTAJE, _baza, _bez, _ustaw
+    env = _bez(_baza(), "UV_", zostaw=UV_ZOSTAJE)
+    pusty = u.stan / "bez-konfiguracji-uv"
+    pusty.mkdir(parents=True, exist_ok=True)
+    for klucz, wartosc in (("UV_PYTHON", str(python)), ("UV_PYTHON_DOWNLOADS", "never"),
+                           ("UV_CACHE_DIR", str(u.cache / "uv")), ("UV_LINK_MODE", "copy"),
+                           ("UV_NO_SYSTEM_CONFIG", "1")):
+        _ustaw(env, klucz, wartosc)
+    if WINDOWS:
+        _ustaw(env, "APPDATA", str(pusty))      # przy okazji bez site-packages użytkownika
+    else:
+        _ustaw(env, "XDG_CONFIG_HOME", str(pusty))
+        _ustaw(env, "XDG_CONFIG_DIRS", str(pusty))
+    return env
 
 
 def gotowy(kat: Path, wpis: dict, python: Path) -> bool:

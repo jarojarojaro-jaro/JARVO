@@ -300,9 +300,13 @@ class KlientBramy:
         return self._json(await self._zadanie("POST", agent, f"/v1/runs/{_przebieg(run_id)}/stop", json_={}))
 
     async def zgoda(self, agent: str, run_id: str, wybor: str, request_id: str) -> dict:
-        """Odpowiedź na prośbę o zgodę; `request_id` zawsze (bez niego Hermes rozstrzyga NAJSTARSZĄ czekającą)."""
-        return self._json(await self._zadanie("POST", agent, f"/v1/runs/{_przebieg(run_id)}/approval",
-                                              json_={"choice": wybor, "request_id": request_id}))
+        """Odpowiedź na prośbę o zgodę: numer prośby i pokolenie wykonania przebiegu ze stanu bramy (Hermes 1.0
+        odrzuca odpowiedź bez pokolenia albo z pokoleniem, które już minęło)."""
+        pokolenie = (await self.stan(agent, run_id)).get("execution_generation")
+        cialo = {"choice": wybor, "request_id": request_id}
+        if isinstance(pokolenie, int):
+            cialo["execution_generation"] = pokolenie
+        return self._json(await self._zadanie("POST", agent, f"/v1/runs/{_przebieg(run_id)}/approval", json_=cialo))
 
     async def dopisz(self, agent: str, run_id: str, tekst: str) -> dict:
         return self._json(await self._zadanie("POST", agent, f"/v1/runs/{_przebieg(run_id)}/steer", json_={"input": tekst}))

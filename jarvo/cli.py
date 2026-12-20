@@ -1050,8 +1050,8 @@ def sprawdz_hermesa(u: Uklad, app: Path) -> dict:
                       f"({pin.get('tag', '?')})", "Uruchom instalację ponownie: zrobi checkout przypiętego commitu. "
                       "Nie używaj `hermes update` (ciągnie gałąź główną, H16).")
     if not srodowisko.hermes_python(checkout).is_file():
-        return _wynik("Hermes", "blad", f"{checkout}: brak środowiska .venv", "Uruchom instalację ponownie "
-                      "(uv sync --locked).")
+        return _wynik("Hermes", "blad", f"{checkout}: brak środowiska Hermesa "
+                      f"({srodowisko.hermes_python(checkout)})", "Uruchom instalację ponownie.")
     return _wynik("Hermes", "ok", f"{pin.get('wersja', '?')} ({head[:7]} = pin {pin.get('tag', '?')}) w {checkout}")
 
 

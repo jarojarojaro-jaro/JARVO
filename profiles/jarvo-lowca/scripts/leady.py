@@ -52,7 +52,10 @@ def wczytaj_icp(projekt: Path) -> dict:
     p = projekt / "ICP.yaml"
     if not p.is_file():
         raise SystemExit(f"brak {p}: najpierw skill profil-klienta")
-    import yaml
+    try:
+        import hermes_yaml as yaml          # Python Hermesa 1.0: ruamel; PyYAML-a w jego środowisku nie ma
+    except ImportError:
+        import yaml
 
     icp = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
     icp.setdefault("dopasowanie", {})

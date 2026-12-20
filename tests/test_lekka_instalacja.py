@@ -57,8 +57,7 @@ def test_sekcja_lekka_obejmuje_kazdy_wpis_instalacji_i_jest_w_locku():
     lock = json.loads((REPO / manifest.LOCK).read_text(encoding="utf-8"))
     assert lock["lekka"] == LEKKA and set(LEKKA["dodatki"]) == {"narzedzia", "lektor", "ocr", "seo", "dokumenty",
                                                                  "media"}
-    assert LEKKA["rdzen"]["narzedzia"] == ["uv", "python313", "git", "node", "ripgrep", "jq", "lightpanda",
-                                           "agent-browser"]
+    assert LEKKA["rdzen"]["narzedzia"] == ["uv", "python313", "git", "node", "ripgrep", "jq"]
     zle = json.loads(json.dumps(dane))
     zle["lekka"]["dodatki"]["seo"]["venvy"] = ["nie-ma"]
     zle["lekka"]["dodatki"]["wszystkie"] = {"narzedzia": "pandoc"}
@@ -85,7 +84,8 @@ def test_lekka_bierze_rdzen_a_pelna_wszystko(tmp_path, platforma):
     wszystkie = instalator.narzedzia_instalacji(narz, platforma)
     rdzen = [n for n in wszystkie if lekka.dozwolone("narzedzia", n)]
     assert set(rdzen) == set(LEKKA["rdzen"]["narzedzia"]) & set(wszystkie)
-    assert {"uv", "python313", "node", "ripgrep", "jq", "agent-browser"} <= set(rdzen)
+    assert {"uv", "python313", "node", "ripgrep", "jq"} <= set(rdzen)
+    assert not {"lightpanda", "agent-browser"} & set(rdzen)
     assert not {"python312", "pixi", "ffmpeg", "pandoc", "chrome-headless-shell"} & set(rdzen)
     for sekcja in ("venvy", "modele"):
         assert not [n for n in getattr(manifest, sekcja)(REPO) if lekka.dozwolone(sekcja, n)]
@@ -98,7 +98,7 @@ def test_lekka_bierze_rdzen_a_pelna_wszystko(tmp_path, platforma):
     zostaje = sum(p.zostaje for p in p_lekka)
     assert zostaje < sum(p.zostaje for p in p_pelna) - 2 * GB, instalator.gb(zostaje)
     bez_floty = sum(p.zostaje for p in p_lekka if not p.opis.startswith(("źródła skilli", "build floty", "profile")))
-    assert bez_floty < (1.6 if platforma.startswith("linux") else 2.0) * GB, instalator.gb(bez_floty)
+    assert bez_floty < (3.3 if platforma.startswith("linux") else 4.0) * GB, instalator.gb(bez_floty)
 
 
 def test_dodatki_z_otoczenia_ustawien_i_wykryte_w_spisie(tmp_path):

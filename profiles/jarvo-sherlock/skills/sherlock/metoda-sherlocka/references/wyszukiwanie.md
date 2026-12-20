@@ -7,15 +7,8 @@
   jedno zapytanie → wiele kategorii/języków, deduplikacja URL-i, JSON. Używaj przy szerokim rozpoznaniu. Działa
   z SearXNG albo DuckDuckGo (pole `wyszukiwarka` w wyniku); kod 2 „brak wyszukiwarki” = szukaj przez `web_search`.
 - `@@PY@@ "$HERMES_HOME/scripts/extract.py" <url>`: czysta treść strony + data publikacji + autor (trafilatura). Lepsze niż surowy HTML.
-- strona z JavaScriptem (SPA), gdy `extract.py` zwraca pusto: przeglądarka (`browser_navigate` i `browser_snapshot`);
-  na Linuksie i macOS także `lightpanda fetch --dump markdown <url>` (~30 MB RAM, bez Chromium; na Windows go nie ma).
-- ceny, cenniki, karty produktów: `agent-browser read <url>` (tekst strony z cenami, kilka tysięcy tokenów, także
-  na Windows); strona składana JavaScriptem: `agent-browser open <url>`, `agent-browser read`, `agent-browser close`.
-  Snapshot jest do klikania, nie do czytania: `-i` usuwa tekst (cennik lokal360.pl: 1 cena z 49), `-s main` na stronie
-  bez `<main>` (x-kom.pl) daje puste wyjście i błąd, a ceny x-kom.pl nie ma nawet w pełnym snapshocie Chrome.
-- przeglądarka (`browser_*`): klikanie, formularze wyszukiwania, tabele, zrzuty (silnik Lightpanda, Chromium przy
-  zrzutach; na Windows zawsze Chromium); logowanie **nie**.
-- skille: `searxng-search`, `duckduckgo-search` (inny indeks = niezależność), `scrapling`, `blocked-page-recovery`,
+- strona z JavaScriptem (SPA), cenniki, karty produktów, formularze wyszukiwania, tabele i zrzuty, gdy `extract.py` zwraca pusto: narzędzie `browser_exec` (zasada 24 kontraktu); logowanie **nie**.
+- skille: `scrapling`, `blocked-page-recovery`,
   `arxiv` (nauka), `youtube-content` (transkrypcje), `reddit-reading` (opinie użytkowników), `rss-feeds`.
 
 ## Strona odmówiła (403/429, „Just a moment…”, „Human Verification”, captcha)

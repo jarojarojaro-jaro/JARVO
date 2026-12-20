@@ -1,48 +1,39 @@
 """Hermes natywnie z przypięcia (docs/NATYWNIE.md: H01, H02, H03, H13, H16, H23, H24, I13; c3 punkt 5, c4).
 
-To, co w kontenerze robił obraz Hermesa, robimy sami, bez instalatorów Hermesa (scripts/install.ps1 i install.sh):
-tamte pobierają uv, Node i PortableGit bez sum, ustawiają HERMES_HOME i PATH użytkownika, a gdy `uv sync --locked`
-się nie uda, po cichu instalują z PyPI bez sum (H01, H02). Pin (repo, tag, commit, dodatki) jest w jednym miejscu:
-vendor/natywne.yaml, czytany przez `manifest.hermes(app)`.
+Hermesa stawiamy jego własnym menedżerem (`pm`, katalog pm/ w repo Hermesa; decyzja właściciela 20.12.2026), a nie
+jego instalatorami (scripts/install.ps1 i install.sh ustawiają HERMES_HOME i PATH użytkownika). Pin (repo, tag,
+commit, wersja, dodatki) jest w jednym miejscu: vendor/natywne.yaml, czytany przez `manifest.hermes(app)`.
 
 `zainstaluj`  `git clone --filter=blob:none --no-checkout` do `<program>/hermes/<commit[:12]>.new`, potem
               `git -c core.longpaths=true -c core.autocrlf=false checkout <commit>` i kontrola `rev-parse HEAD`;
               dopiero zgodny checkout dostaje nazwę `<commit[:12]>` (przerwany klon nie udaje gotowego), już bez .git,
-              website i tests (ODCHUDZANIE: commit w `.hermes_build_sha`, jak w obrazie Hermesa). Potem trzy
-              kroki uv (venv w `.venv`, H02), każdy plik z sumą:
-              1. `uv sync --locked --no-install-project --no-build --extra <dodatek>…`: zależności z uv.lock, same
-                 gotowe koła (paczka ze źródeł budowałaby się z zależnościami budowy z PyPI bez sum);
-              2. `uv pip install --no-config --require-hashes --no-deps --only-binary :all:` zależności budowy
-                 projektu z ZALEZNOSCI_BUDOWY. [build-system] w f97608f to setuptools==83.0.0 i wheel bez wersji,
-                 a uv.lock ich nie obejmuje, więc izolowana budowa brałaby je z PyPI bez sum (wheel w wersji z dnia
-                 instalacji). Wymaganie budowy spoza tej listy (albo inna wersja) zatrzymuje instalację;
-              3. `uv sync --locked --no-build-isolation --offline …`: edytowalna budowa hermes-agent w venvie z kroku
-                 2, bez sieci. Dokładny sync usuwa potem setuptools i wheel, jeśli zależności z locka ich nie
-                 wymagają (f97608f z dodatkami z pinu: usuwa oba; sprawdzone 2026-10-25 na Windows 11).
-              Środowisko uv: UV_PYTHON (nasz Python z PBS), UV_PYTHON_DOWNLOADS=never, UV_CACHE_DIR=<cache>/uv,
-              UV_LINK_MODE=copy (c4: na Windows załadowanych .pyd nie da się nadpisać) i UV_NO_SYSTEM_CONFIG=1
-              (uv.toml systemu: %SYSTEMDRIVE%\\ProgramData\\uv, który na Windows założy każde konto bez admina,
-              i /etc/uv). BEZ UV_NO_CONFIG: z nim uv nie czyta [tool.uv] z pyproject.toml Hermesa (m.in.
-              exclude-newer), więc lock nie pasuje (sprawdzone 2026-10-24 na f97608f: „The lockfile at `uv.lock`
-              needs to be updated”), a instalator Hermesa schodzi wtedy do PyPI bez sum. Zmienne UV_* z otoczenia
-              właściciela odcinamy (UV_NO_CONFIG, UV_INDEX_URL…), a uv.toml użytkownika zasłania pusty katalog: na
-              Windows uv 0.12.13 czyta go z %APPDATA%\\uv (sprawdzone 2026-10-24; XDG_CONFIG_HOME na Windows nie
-              działa), na POSIX z XDG_CONFIG_HOME i XDG_CONFIG_DIRS (c3 punkt 5). Błąd locka albo sumy kończy
-              instalację wyjątkiem, bez instalacji w zastępstwie. Znacznik `.jarvo-hermes.json` (commit, dodatki,
-              Python) sprawia, że drugi przebieg nic nie robi. Gotowego checkoutu dla innego Pythona (nowa wersja
-              Jarva zmienia tylko Pythona z manifestu) nie przebudowujemy w miejscu, bo może z niego działać serwis
-              poprzedniej wersji: nowy powstaje obok, w `<commit[:12]>-<8 znaków skrótu ścieżki Pythona>`
-              (katalog_dla), z frontem skopiowanym z gotowego (ten sam commit). Inne dodatki przy tym samym
-              Pythonie to same kroki uv w tym samym checkoucie.
-`web_dist`    Front dashboardu z web/: `npm ci --ignore-scripts --no-audit --no-fund --include=dev` (package-lock.json
-              z sumami integrity; --include=dev, bo odziedziczone NODE_ENV=production pomija tsc i vite, por.
-              hermes_cli/main_web_build.py:317) i `npm run build` do hermes_cli/web_dist, cache npm w <cache>/npm.
-              Po zbudowaniu node_modules (ok. 0,3 GB: korzeń checkoutu i web/, bo web jest workspace'em npm
-              z package-lock.json korzenia) znika pod zamkiem hermes.lock: znacznik ZNACZNIK_WEB sprawia, że kolejny
-              przebieg frontu nie buduje, a `--web-lokalnie` robi `npm ci` od nowa (z cache npm, który zostaje).
-              Resztki node_modules ze starszej wersji przy gotowym froncie usuwamy bez czekania na zamek (trzyma
-              go drugi instalator: zostają do następnego przebiegu). Gdy na zamek czekaliśmy, a front zbudował
-              w tym czasie drugi instalator, dostajemy i tak kopię z łatkami Jarva (dist_jarva), nie gołego dista.
+              website i tests (ODCHUDZANIE: commit w `.hermes_build_sha`, jak w obrazie Hermesa). Potem kroki pm
+              (_zaleznosci), każdy z otoczeniem bez zmiennych właściciela (_env_pm):
+              1. pieczęć `install-stamp.json` skryptem Hermesa (scripts/write_install_stamp.py): wersja i commit dla
+                 checkoutu bez .git, aktualizacje poza Hermesem (`--update-mechanism external`) i sklep narzędzi
+                 `<program>/hermes-store` (`--runtime-dir`), wspólny dla wersji Hermesa;
+              2. `<python> -m pm.cli install --without chromium --without cua-driver`: narzędzia (Python
+                 środowiska, uv, node, pnpm, ffmpeg, ripgrep) z sumami z pm/lock.json i zależności z uv.lock;
+                 przeglądarkę Jarvo ma z systemu (jarvo/chrome.py), sterownik pulpitu z manifestu;
+              3. `pm install --extra <dodatek>…` dla dodatków z pinu ([all] pm instaluje zawsze);
+              4. plik `jarvo_hermes.pth` w paczkach środowiska: checkout pierwszy w sys.path (bez niego Python
+                 środowiska importuje kopię kodu, z której pm je budował, bez pieczęci).
+              Dom pm to rodzic checkoutu (`HERMES_HOME=<program>/hermes`): stan w `installs/<klucz>/facts.json`,
+              środowisko w `installs/<klucz>/environments/<id>/venv`; proces Hermesa z HERMES_HOME danych Jarva
+              znajduje je przez rodzica checkoutu. Domu pm w checkoucie ani HERMES_INSTALL_STATE_DIR nie używamy
+              (doctor Hermesa: „install out of sync”). `python` z manifestu tylko uruchamia pm. Błąd sumy albo locka
+              kończy instalację wyjątkiem, bez instalacji w zastępstwie. Znacznik `.jarvo-hermes.json` (commit,
+              dodatki, Python uruchamiający pm, katalog środowiska) sprawia, że drugi przebieg nic nie robi, i z niego
+              bierze Pythona działający serwis (srodowisko.hermes_python). Inne dodatki przy tym samym commicie to
+              same kroki pm w tym samym checkoucie: pm buduje nowe środowisko obok, a znacznik zmienia się dopiero
+              po udanej budowie.
+`web_dist`    Front dashboardu z web/: node i pnpm ze sklepu pm (`pm env`), `pnpm install --frozen-lockfile
+              --filter web...` (pnpm-lock.yaml z sumami) i `pnpm --filter web build` do hermes_cli/web_dist; sklep
+              paczek i cache pnpm w `<cache>/pnpm`. Po zbudowaniu node_modules znikają pod zamkiem hermes.lock:
+              znacznik ZNACZNIK_WEB sprawia, że kolejny przebieg frontu nie buduje. Resztki node_modules przy gotowym
+              froncie usuwamy bez czekania na zamek (trzyma go drugi instalator: zostają do następnego przebiegu).
+              Gdy na zamek czekaliśmy, a front zbudował w tym czasie drugi instalator, dostajemy i tak kopię
+              z łatkami Jarva (dist_jarva), nie gołego dista.
               Potem `dist_jarva`: kopia w <program>/web-dist/<skrót> z łatkami Jarva (branding/patch_dashboard.py
               --web --natywnie: tytuł i marka, powłoka /jarvo z przekierowaniem z „/”, polski, bez przycisku
               „Update Hermes” i bez sprawdzania aktualizacji, H16) i to ją web_dist zwraca (HERMES_WEB_DIST panelu,
@@ -50,7 +41,7 @@ vendor/natywne.yaml, czytany przez `manifest.hermes(app)`.
               z treści dista i plików brandingu: nowa wersja Jarva albo Hermesa = nowy katalog obok, a stary zostaje
               dla działającego panelu do przełączenia current.json (c4). Łatka, która nie pasuje do dista (nowy układ
               plików Hermesa), to ostrzeżenie i front bez brandingu: ścisłe wzory zatrzymują CI (test E2E panelu),
-              nie instalację u właściciela (S12). Docelowo gotowy dist z łatkami zbuduje CI (I12, P05).
+              nie instalację u właściciela (S12).
 `konfiguracja_bezpieczna`  config.yaml w HERMES_HOME Jarva przez CLI Hermesa (`config get --json` i `config set`,
               hermes_cli/config.py:3479 i :3603). Klucze z f97608f (I13):
               - security.tirith_enabled: false (domyślne true, config_defaults.py:1753; czyta
@@ -82,16 +73,16 @@ vendor/natywne.yaml, czytany przez `manifest.hermes(app)`.
               przekierowałby zapis do profilu (hermes_cli/main.py:593). Klucz, którego dana wersja Hermesa nie zna,
               CLI zgłasza jako „Config key not set” (config.py:3626): tirith i home_mode wtedy pomijamy, a brak
               pozostałych zatrzymuje instalację (nowa wersja wymaga przeglądu, czym je zastąpiono).
-`wersja`, `argv_hermesa`  `<venv>/python -P -m hermes_cli.main …` (H13): bez polecenia `hermes` w PATH i bez zmiennych
+`wersja`, `argv_hermesa`  `<python środowiska pm> -P -m hermes_cli.main …` (H13): bez polecenia `hermes` w PATH i bez zmiennych
               użytkownika; HERMES_HOME tylko w środowisku procesu. `-P` (Python 3.11+): bieżący katalog nie trafia do
               sys.path, więc json.py podrzucony w katalogu roboczym (HERMES_HOME, do którego piszą agenci, albo folder
-              projektu `jarvo chat`) nie podmieni modułu; Hermes sam dokłada korzeń checkoutu
-              (hermes_cli/main.py:41-45), resztę daje instalacja edytowalna. Nigdy `hermes update` (H16).
+              projektu `jarvo chat`) nie podmieni modułu; korzeń checkoutu daje plik jarvo_hermes.pth. Nigdy
+              `hermes update` (H16).
 
-Programy (git, uv, npm) bierzemy tylko po pełnej ścieżce: podanej albo znalezionej w katalogach bezwzględnych z PATH
+Programy (git, python, pnpm) bierzemy tylko po pełnej ścieżce: podanej albo znalezionej w katalogach bezwzględnych z PATH
 lub z narzedzia.json, nigdy w bieżącym katalogu. Na Windows shutil.which (Python 3.12+) dokłada bieżący katalog przed
 każdą ścieżką, chyba że proces ma NoDefaultCurrentDirectoryInExePath: ustawiamy ją na czas szukania i w środowisku
-każdego wywołania (cmd.exe w npm i git też nie szuka wtedy w bieżącym katalogu). Programy uruchamiamy na Windows bez
+każdego wywołania (cmd.exe w pnpm i git też nie szuka wtedy w bieżącym katalogu). Programy uruchamiamy na Windows bez
 okna konsoli tylko wtedy, gdy sami jej nie mamy (pythonw, przycisk w panelu), żeby Ctrl+C docierało do nich z konsoli;
 na POSIX we własnej grupie procesów. Po przerwaniu albo limicie czasu zatrzymujemy całe drzewo procesów, zanim zwolnimy
 zamek hermes.lock.
@@ -108,10 +99,8 @@ import signal
 import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import time
-import tomllib
 import urllib.parse
 from collections import deque
 from datetime import datetime
@@ -121,20 +110,27 @@ from typing import Callable, Iterable
 from . import przenosne, srodowisko
 from .sciezki import WINDOWS, Uklad
 
-ZNACZNIK = ".jarvo-hermes.json"          # w checkoucie: commit, dodatki i Python zainstalowanego venvu
+ZNACZNIK = srodowisko.ZNACZNIK_HERMESA   # w checkoucie: commit, dodatki, Python uruchamiający pm i katalog środowiska
+PIECZEC = "install-stamp.json"           # w checkoucie: wersja i commit dla Hermesa bez .git (pisze jego skrypt)
+PLIK_PTH = "jarvo_hermes.pth"            # w paczkach środowiska: checkout pierwszy w sys.path (_dopisz_sciezke)
+# narzędzia pm, których Jarvo nie bierze: przeglądarkę ma z systemu (jarvo/chrome.py), sterownik pulpitu z manifestu
+BEZ_NARZEDZI_PM = ("chromium", "cua-driver")
+_STAN_PM = ("from pm.environments import install_state_dir; from pm.paths import repo_root; "
+            "print(install_state_dir(repo_root()))")
 ZNACZNIK_WEB = ".jarvo-web-dist.json"    # w checkoucie: commit, z którego zbudowano hermes_cli/web_dist
+_BEZ_WSPARCIA = re.compile(r"extras \[([^\]]*)\] are not supported by this Python/platform")
 # Checkout bez tego, czego Hermes w pracy nie czyta (jak obraz Hermesa, który nie ma .git): historia gita (.git, ok.
 # 0,24 GB), strona dokumentacji (website, 29 MB; czyta ją tylko `hermes update`, którego Jarvo nie woła, H16) i testy
 # Pythona (tests, 54 MB). Commit zostaje w `.hermes_build_sha`: z niego Hermes bierze wersję kodu (build_info.py),
-# a Jarvo kontrolę pinu (doctor, ponowny przebieg). Zostają tests-js i apps: to workspace'y npm z package.json
-# korzenia, bez nich `npm ci` frontu (także `--web-lokalnie`) nie przejdzie.
+# a Jarvo kontrolę pinu (doctor, ponowny przebieg). Zostają tests-js i apps: to workspace'y pnpm z package.json
+# korzenia, bez nich `pnpm install` frontu (także `--web-lokalnie`) nie przejdzie.
 ODCHUDZANIE = (".git", "website", "tests")
-# npm ci frontu przerwany przez sieć (2.12 natywnie macOS: EIDLETIMEOUT registry.npmjs.org po 7 min) dostaje kolejną
-# próbę; pobrane już paczki leżą w cache npm, więc następna idzie szybciej. Inne błędy npm kończą krok od razu.
-SIEC_NPM = re.compile(r"\b(EIDLETIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|"
-                      r"ENETUNREACH|EPIPE)\b|npm error network|socket hang up")
-PROBY_NPM = 3
-PRZERWA_NPM_S = 10.0                    # przed próbą n czekamy (n-1) × tyle
+# pnpm install frontu przerwany przez sieć (2.12 natywnie macOS: EIDLETIMEOUT registry.npmjs.org po 7 min) dostaje
+# kolejną próbę; pobrane już paczki leżą w sklepie pnpm, więc następna idzie szybciej. Inne błędy kończą krok od razu.
+SIEC_PNPM = re.compile(r"\b(EIDLETIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|"
+                       r"ENETUNREACH|EPIPE|ERR_PNPM_META_FETCH_FAIL|ERR_PNPM_FETCH_\w+)\b|socket hang up")
+PROBY_PNPM = 3
+PRZERWA_PNPM_S = 10.0                   # przed próbą n czekamy (n-1) × tyle
 # git clone, fetch i checkout kodu Hermesa przerwane przez sieć (14.12 natywnie macOS: „RPC failed; curl 28 Operation
 # too slow” przy klonie zatrzymało całą instalację) dostają kolejną próbę. Inne błędy gita kończą krok od razu.
 SIEC_GIT = re.compile(r"RPC failed|\bcurl \d+\b|early EOF|expected 'packfile'|unexpected disconnect|Could not resolve host|"
@@ -155,16 +151,6 @@ GIT_C = ("-c", "core.longpaths=true", "-c", "core.autocrlf=false", "-c", "gc.aut
 UV_ZOSTAJE = ("UV_NATIVE_TLS", "UV_HTTP_TIMEOUT")
 CZAS_CLI = 180                          # s na jedno wywołanie CLI Hermesa (config, --version)
 
-# Zależności budowy hermes-agent ([build-system] requires): nazwa → (wersja, sha256 koła py3-none-any z PyPI). Jedyne
-# paczki instalowane poza zależnościami z uv.lock: wheel nie ma tam wcale, a setuptools 83.0.0 jest z tą samą sumą,
-# ale tylko dla dodatków dev i voice. Sumy z PyPI JSON API, policzone też strumieniowo z pobranych kół 2026-10-25.
-# wheel 0.48.0 to najnowsze wydanie (2026-08-11); jego zależność packaging 26.0 jest zależnością główną Hermesa
-# w uv.lock, więc przychodzi w kroku 1. Do przeniesienia do vendor/natywne.yaml (koordynator).
-ZALEZNOSCI_BUDOWY = {
-    "setuptools": ("83.0.0", "29b23c360f22f414dc7336bb39178cc7bcbf6021ed2733cde173f09dba19abb3"),
-    "wheel": ("0.48.0", "3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab"),
-}
-
 # (klucz, wartość dla `config set`, wartość z `config get --json`, czy wymagany w każdej wersji); na Windows
 # dochodzi terminal.shell_init_files z plikiem profilu (_klucze_profilu)
 BEZPIECZNE = (
@@ -179,7 +165,6 @@ BEZPIECZNE = (
 _SHA = re.compile(r"[0-9a-f]{40}")
 _DODATEK = re.compile(r"[a-z0-9][a-z0-9._-]*")
 _PROFIL = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")      # jak hermes_cli/main.py (_PROFILE_NAME_RE)
-_WYMAGANIE = re.compile(r"(?P<nazwa>[A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:==\s*(?P<wersja>[A-Za-z0-9.+!_-]+))?")
 _POSTEP = re.compile(r"\d{1,3}%")
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")             # kolory i czyszczenie linii (vite, npm) poza logiem
 _URL_Z_HASLEM = re.compile(r"(\w+://)[^/\s@]+@")          # https://ktoś:token@… i https://token@…
@@ -205,48 +190,10 @@ def katalog_checkoutu(u: Uklad, commit: str) -> Path:
 
 
 def skrot_srodowiska(python, *reszta: str) -> str:
-    """8 znaków sha256 Pythona (ścieżka jak w _ta_sama) i reszty konfiguracji środowiska (dodatki, backend torch):
-    przyrostek katalogu obok gotowego (katalog_dla, venvy.katalog_dla)."""
+    """8 znaków sha256 Pythona (ścieżka jak w _ta_sama) i reszty konfiguracji środowiska (backend torch): przyrostek
+    katalogu venvu obok gotowego (venvy.katalog_dla)."""
     tekst = "\0".join([os.path.normcase(os.path.abspath(str(python))), *map(str, reszta)])
     return hashlib.sha256(tekst.encode("utf-8")).hexdigest()[:8]
-
-
-def katalog_dla(u: Uklad, commit: str, dodatki: list[str], python) -> Path:
-    """Checkout tego pinu dla tego Pythona: `<commit12>`, a gdy tam jest już gotowy checkout tego commitu dla innego
-    Pythona (np. nowa wersja Jarva zmienia tylko Pythona z manifestu), obok: `<commit12>-<skrot_srodowiska>`.
-    Gotowego nie przebudowujemy w miejscu: może z niego działać serwis poprzedniej wersji (na Windows załadowanych
-    .pyd i python.exe nie da się usunąć, na POSIX serwis straciłby venv na czas uv sync), a `jarvo update` wraca do
-    niego przy błędzie (c4); niepotrzebny sprząta potem `jarvo update`. Inne dodatki przy tym samym Pythonie to dalej
-    same kroki uv w tym samym checkoucie (uv sync tylko dokłada albo zdejmuje paczki)."""
-    baza = katalog_checkoutu(u, commit)
-    obok = baza.with_name(f"{baza.name}-{skrot_srodowiska(python)}")
-    if _gotowy(baza, commit, dodatki, python):
-        return baza
-    if _gotowy(obok, commit, dodatki, python):
-        return obok
-    z = srodowisko.wczytaj_json(baza / ZNACZNIK)
-    if (z.get("commit") == commit and srodowisko.hermes_python(baza).is_file()
-            and not _ta_sama(z.get("python"), python)):
-        return obok                       # gotowy dla innego Pythona: zostaje, jak jest
-    if srodowisko.wczytaj_json(obok / ZNACZNIK).get("commit") == commit:
-        return obok                       # obok na tym Pythonie, ale z innymi dodatkami: kroki uv w nim
-    return baza
-
-
-def _kopiuj_front(z: Path, do: Path, commit: str, log: Callable[[str], None]) -> None:
-    """Zbudowany front tego commitu (hermes_cli/web_dist i znacznik) z gotowego checkoutu do checkoutu obok: ten sam
-    commit = ten sam front, więc bez npm ci i bez sieci."""
-    dist = z / "hermes_cli" / "web_dist"
-    if not _web_gotowy(z, dist, commit) or _web_gotowy(do, do / "hermes_cli" / "web_dist", commit):
-        return
-    cel = do / "hermes_cli" / "web_dist"
-    if cel.exists():
-        _usun_drzewo(cel)
-    shutil.copytree(dist, cel)
-    _wyklucz(do, ZNACZNIK, ZNACZNIK_WEB)
-    przenosne.zapisz_atomowo(do / ZNACZNIK_WEB, json.dumps({"commit": commit, "zbudowano": _teraz(),
-                                                             "skopiowano_z": str(z)}, indent=2) + "\n")
-    log(f"Hermes: front dashboardu z {z.name} (ten sam commit)")
 
 
 # --- pomocnicze ---------------------------------------------------------------------------------------------------
@@ -587,82 +534,135 @@ def _checkout(repo: str, commit: str, docelowy: Path, *, git: str, log) -> None:
     _przenies(nowy, docelowy)
 
 
-# --- uv ---------------------------------------------------------------------------------------------------------
+# --- menedżer Hermesa (pm) ----------------------------------------------------------------------------------------
 
-def _env_uv(u: Uklad, python: str) -> dict[str, str]:
-    env = _bez(_baza(), "UV_", zostaw=UV_ZOSTAJE)
-    pusty = u.stan / "bez-konfiguracji-uv"      # zamiast uv.toml właściciela (zawsze pusty katalog)
-    pusty.mkdir(parents=True, exist_ok=True)
-    for klucz, wartosc in (("UV_PYTHON", python), ("UV_PYTHON_DOWNLOADS", "never"),
-                           ("UV_CACHE_DIR", str(u.cache / "uv")), ("UV_LINK_MODE", "copy"),
-                           ("UV_NO_SYSTEM_CONFIG", "1")):
-        _ustaw(env, klucz, wartosc)
-    if WINDOWS:
-        _ustaw(env, "APPDATA", str(pusty))      # %APPDATA%\uv\uv.toml; przy okazji bez site-packages użytkownika
-    else:
-        _ustaw(env, "XDG_CONFIG_HOME", str(pusty))
-        _ustaw(env, "XDG_CONFIG_DIRS", str(pusty))
+def dom_pm(checkout: Path) -> Path:
+    """Katalog stanu pm dla checkoutu: jego rodzic (`<program>/hermes`). pm trzyma tam `installs/<klucz>` ze
+    środowiskiem każdego checkoutu, a proces Hermesa z innym HERMES_HOME (dane Jarva) znajduje środowisko właśnie
+    przez rodzica checkoutu (pm/environments.py owning_home_root)."""
+    return Path(checkout).parent
+
+
+def sklep_pm(u: Uklad) -> Path:
+    """Sklep narzędzi pm (Python, uv, node, pnpm, ffmpeg, ripgrep), wspólny dla wersji Hermesa."""
+    return u.program / "hermes-store"
+
+
+def _env_pm(checkout: Path) -> dict[str, str]:
+    """Otoczenie pm: bez zmiennych właściciela, które przestawiłyby uv, npm, pnpm albo Hermesa; HERMES_HOME to dom pm."""
+    env = _bez(_baza(), "UV_", "HERMES_", "NPM_", "PNPM_", "PYTHON", zostaw=UV_ZOSTAJE)
+    _ustaw(env, "HERMES_HOME", str(dom_pm(checkout)))
+    _ustaw(env, "PYTHONUTF8", "1")                      # wyjście pm w UTF-8 także na Windows (konsola cp1252)
+    _ustaw(env, "PYTHONIOENCODING", "utf-8")
     return env
 
 
-def _nazwa_paczki(nazwa: str) -> str:
-    return re.sub(r"[-_.]+", "-", nazwa).lower()        # PEP 503
+def _pm(python: str, argumenty: list[str], *, opis: str, checkout: Path, env: dict, log) -> None:
+    kod, ogon = _strumien([python, "-m", "pm.cli", *argumenty], cwd=checkout, env=env, log=log)
+    if kod:
+        raise BladHermesa(f"Hermes: `{opis}` nie przeszedł (kod {kod}). Menedżer Hermesa sprawdza sumy z pm/lock.json "
+                          "i uv.lock i niczego nie instaluje w zastępstwie. Ostatnie linie:\n" + _koncowka(*ogon))
 
 
-def _wymagania_budowy(checkout: Path) -> list[str]:
-    """Linie `nazwa==wersja --hash=sha256:…` dla [build-system] requires z pyproject.toml checkoutu. Każde wymaganie
-    musi pasować do ZALEZNOSCI_BUDOWY (nazwa, a przy `==` także wersja); inne zatrzymuje instalację, bo budowałoby
-    się z paczek bez przeglądu i sumy. Brak [build-system] = setuptools (PEP 517)."""
+def _pieczec(checkout: Path, commit: str, wersja: str, *, python: str, sklep: Path, env: dict) -> None:
+    """`install-stamp.json` skryptem Hermesa (scripts/write_install_stamp.py): wersja i commit checkoutu bez .git,
+    aktualizacje poza Hermesem (`external`) i katalog sklepu narzędzi pm."""
+    if not re.fullmatch(r"\d+\.\d+\.\d+", wersja):
+        raise BladHermesa(f"Pin Hermesa: wersja ma postać X.Y.Z (jest {wersja!r}); trafia do install-stamp.json.")
+    w = _wywolaj([python, "-I", checkout / "scripts" / "write_install_stamp.py", "--output",
+                  checkout / PIECZEC, "--commit", commit, "--base-version", wersja, "--distance", "0",
+                  "--source", "jarvo", "--update-mechanism", "external", "--runtime-dir", sklep],
+                 env=env, cwd=checkout, opis="pieczęć instalacji Hermesa")
+    if w.returncode or not (checkout / PIECZEC).is_file():
+        raise BladHermesa(f"Hermes: pieczęć instalacji ({PIECZEC}) nie powstała (kod {w.returncode}):\n"
+                          + _koncowka(w.stdout, w.stderr))
+
+
+def _srodowisko_pm(checkout: Path, *, python: str, env: dict) -> Path:
+    """Katalog środowiska (venv), które pm zbudował dla tego checkoutu: z jego zapisu stanu."""
+    w = _wywolaj([python, "-c", _STAN_PM], env=env, cwd=checkout, opis="stan pm")
+    stan = Path((w.stdout.strip().splitlines() or [""])[-1])
+    venv = ((srodowisko.wczytaj_json(stan / "facts.json").get("packages") or {}).get("venv") or {}).get("environment")
+    if w.returncode or not venv:
+        raise BladHermesa(f"Hermes: pm skończył bez błędu, ale w {stan / 'facts.json'} nie ma środowiska:\n"
+                          + _koncowka(w.stdout, w.stderr))
+    return Path(venv)
+
+
+def _dopisz_sciezke(checkout: Path, venv_python: Path, env: dict) -> None:
+    """Plik .pth w środowisku: checkout pierwszy w sys.path. Bez niego Python środowiska importuje kopię kodu, z której
+    pm je budował (`workspace`, bez pieczęci), a z nim `python -P -m hermes_cli.main` działa bez PYTHONPATH."""
+    w = _wywolaj([venv_python, "-I", "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"], env=env,
+                 cwd=checkout, opis="katalog paczek środowiska Hermesa")
+    paczki = Path((w.stdout.strip().splitlines() or [""])[-1])
+    if w.returncode or not paczki.is_dir():
+        raise BladHermesa(f"Hermes: nie znalazłem katalogu paczek środowiska ({venv_python}):\n"
+                          + _koncowka(w.stdout, w.stderr))
+    przenosne.zapisz_atomowo(paczki / PLIK_PTH, f"import sys; sys.path.insert(0, {str(checkout)!r})\n")
+
+
+def _zaleznosci(u: Uklad, docelowy: Path, commit: str, wersja: str, dodatki: list[str], *, python: str, log) -> Path:
+    """Kroki pm z docstringu modułu; zwraca katalog środowiska (do znacznika)."""
+    env = _env_pm(docelowy)
+    _pieczec(docelowy, commit, wersja, python=python, sklep=sklep_pm(u), env=env)
+    log("Hermes: narzędzia i zależności menedżerem Hermesa (pm install; sumy z pm/lock.json i uv.lock)…")
+    _pm(python, ["install", *(x for n in BEZ_NARZEDZI_PM for x in ("--without", n))], opis="pm install",
+        checkout=docelowy, env=env, log=log)
+    reszta = [d for d in dodatki if d != "all"]                               # [all] pm instaluje zawsze
+    if reszta:
+        log(f"Hermes: dodatki ({', '.join(reszta)})…")
+        try:
+            _pm(python, ["install", *(x for d in reszta for x in ("--extra", d))], opis="pm install --extra",
+                checkout=docelowy, env=env, log=log)
+        except BladHermesa as e:
+            # dodatek bez paczek na ten system (google-chat na Windows ARM): pm odmawia całego polecenia i niczego
+            # nie zmienia, więc instalujemy pozostałe
+            m = _BEZ_WSPARCIA.search(str(e))
+            brak = {x.strip(" '\"") for x in m.group(1).split(",")} if m else set()
+            wspierane = [d for d in reszta if d not in brak]
+            if not brak or len(wspierane) == len(reszta):
+                raise
+            log(f"Hermes: dodatki bez paczek na ten system pominięte ({', '.join(sorted(brak & set(reszta)))})")
+            if wspierane:
+                _pm(python, ["install", *(x for d in wspierane for x in ("--extra", d))], opis="pm install --extra",
+                    checkout=docelowy, env=env, log=log)
+    venv = _srodowisko_pm(docelowy, python=python, env=env)
+    venv_python = venv / ("Scripts/python.exe" if WINDOWS else "bin/python")
+    if not venv_python.is_file():
+        raise BladHermesa(f"pm skończył bez błędu, ale nie ma {venv_python}.")
+    _dopisz_sciezke(docelowy, venv_python, env)
+    _usun_zbedne_srodowiska(docelowy, venv, log)
+    return venv
+
+
+def _usun_zbedne_srodowiska(checkout: Path, venv: Path, log) -> None:
+    """Środowiska pm tego checkoutu, których nikt nie użyje: każdy krok `pm install` buduje nowe obok (pierwsze bez
+    dodatków zostaje po drugim: ok. 0,5 GB). Zostają nowe i to ze znacznika (z niego może jeszcze działać serwis do
+    przełączenia wersji); plik zajęty zostawia katalog do następnej instalacji."""
+    stare = srodowisko.wczytaj_json(checkout / ZNACZNIK).get("srodowisko")
+    zostaja = {Path(venv).parent.resolve()} | ({Path(stare).parent.resolve()} if isinstance(stare, str) and stare else set())
     try:
-        dane = tomllib.loads((checkout / "pyproject.toml").read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        raise BladHermesa(f"{checkout}: nie czytam pyproject.toml ({e}).") from None
-    wymagania = (dane.get("build-system") or {}).get("requires")
-    if wymagania is None:
-        wymagania = ["setuptools"]
-    linie = []
-    for wymaganie in wymagania:
-        m = _WYMAGANIE.fullmatch(str(wymaganie).strip())
-        przypiete = ZALEZNOSCI_BUDOWY.get(_nazwa_paczki(m["nazwa"])) if m else None
-        if przypiete is None or (m["wersja"] and m["wersja"] != przypiete[0]):
-            raise BladHermesa(f"Hermes wymaga do budowy {str(wymaganie)!r}, a przypięte z sumą są tylko: "
-                              + ", ".join(f"{n}=={w}" for n, (w, _s) in ZALEZNOSCI_BUDOWY.items())
-                              + ". Nowa zależność budowy wymaga przeglądu (docs/SOURCES.md) i sumy w "
-                                "ZALEZNOSCI_BUDOWY; nie instaluję jej z PyPI bez sumy.")
-        linia = f"{_nazwa_paczki(m['nazwa'])}=={przypiete[0]} --hash=sha256:{przypiete[1]}"
-        if linia not in linie:
-            linie.append(linia)
-    return linie
+        katalogi = [k for k in Path(venv).parent.parent.iterdir() if k.is_dir() and not k.is_symlink()]
+    except OSError:
+        return
+    for katalog in katalogi:
+        if katalog.resolve() in zostaja:
+            continue
+        mb = _bajty(katalog) / 1e6
+        try:
+            _usun_drzewo(katalog)
+        except OSError as e:
+            log(f"Hermes: {katalog} zostaje do następnej instalacji ({e})")
+            continue
+        log(f"Hermes: usunięte zbędne środowisko pm {katalog.name} ({mb:.0f} MB)")
 
 
-def _linia_paczki(linia: str) -> bool:
-    return linia.startswith((" + ", " - ", " ~ ", " Downloaded "))
-
-
-def _powod_uv(krok: str, kod: int, ogon: list[str]) -> str:
-    tekst = "\n".join(ogon)
-    niski = tekst.lower()
-    if "needs to be updated" in niski or ("lockfile" in niski and "--locked" in niski):
-        powod = "uv.lock nie pasuje do pyproject.toml tego commitu"
-    elif "hash mismatch" in niski or ("hash" in niski and "does not match" in niski):
-        powod = "suma pliku z PyPI nie zgadza się z przypiętą"
-    elif ("wheel for the current platform" in niski or "no wheels with a matching platform" in niski
-          or "binary distribution" in niski):
-        powod = "w uv.lock nie ma gotowej paczki (koła) dla tego systemu, a ze źródeł nie buduję"
-    elif "no module named" in niski and ("setuptools" in niski or "wheel" in niski):
-        powod = "w venvie brak zależności budowy (setuptools, wheel)"
-    elif "offline" in niski or "network connectivity is disabled" in niski:
-        powod = "krok bez sieci chciał pobrać coś spoza uv.lock"
-    else:
-        powod = "uv zakończył się błędem"
-    return (f"Hermes: `{krok}` nie przeszedł (kod {kod}): {powod}. Nie instaluję niczego bez sum z uv.lock "
-            "(żadnej instalacji z PyPI w zastępstwie). Ostatnie linie:\n" + _koncowka(*ogon))
-
-
-def _gotowy(checkout: Path, commit: str, dodatki: list[str], python: str) -> bool:
+def _gotowy(checkout: Path, commit: str, dodatki: list[str]) -> bool:
+    """Znacznik z tym commitem i dodatkami oraz Python środowiska na miejscu. Python, który uruchamiał pm, nie ma
+    znaczenia: środowisko stoi na Pythonie ze sklepu pm."""
     z = srodowisko.wczytaj_json(checkout / ZNACZNIK)
     return (z.get("commit") == commit and sorted(z.get("dodatki") or []) == sorted(dodatki)
-            and _ta_sama(z.get("python"), python) and srodowisko.hermes_python(checkout).is_file())
+            and bool(z.get("srodowisko")) and srodowisko.hermes_python(checkout).is_file())
 
 
 def _pin(pin: dict) -> tuple[str, str, list[str], str]:
@@ -687,99 +687,64 @@ def _pin(pin: dict) -> tuple[str, str, list[str], str]:
     return commit, repo, list(dodatki), str(pin.get("tag") or commit[:12])
 
 
-def _uv(uv: str, argumenty: list[str], *, opis: str, checkout: Path, env: dict, log) -> None:
-    kod, ogon = _strumien([uv, *argumenty], cwd=checkout, env=env, log=log, przemilcz=_linia_paczki)
-    if kod:
-        raise BladHermesa(_powod_uv(opis, kod, ogon))
-
-
-def _zaleznosci(u: Uklad, docelowy: Path, dodatki: list[str], *, uv: str, python: str, log) -> list[str]:
-    """Trzy kroki uv z docstringu modułu; zwraca zainstalowane zależności budowy (do znacznika)."""
-    budowa = _wymagania_budowy(docelowy)          # przed pierwszym uv: zła zależność budowy = nic nie instalujemy
-    env = _env_uv(u, python)
-    extras = [x for d in dodatki for x in ("--extra", d)]
-    log(f"Hermes: zależności z uv.lock (uv sync --locked, same koła; dodatki: {', '.join(dodatki) or 'brak'})…")
-    _uv(uv, ["sync", "--locked", "--no-install-project", "--no-build", *extras], opis="uv sync --locked",
-        checkout=docelowy, env=env, log=log)
-    venv_python = srodowisko.hermes_python(docelowy)
-    if not venv_python.is_file():
-        raise BladHermesa(f"uv sync skończył się bez błędu, ale nie ma {venv_python}.")
-    log("Hermes: zależności budowy z przypiętymi sumami (" + ", ".join(x.split(" ", 1)[0] for x in budowa) + ")…")
-    fd, plik = tempfile.mkstemp(prefix="hermes-budowa-", suffix=".txt", dir=str(u.stan))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write("".join(f"{x}\n" for x in budowa))
-        _uv(uv, ["pip", "install", "--python", str(venv_python), "--no-config", "--require-hashes", "--no-deps",
-                 "--only-binary", ":all:", "-r", plik], opis="uv pip install --require-hashes",
-            checkout=docelowy, env=env, log=log)
-    finally:
-        Path(plik).unlink(missing_ok=True)
-    log("Hermes: budowa hermes-agent w venvie (uv sync --locked --no-build-isolation, bez sieci)…")
-    _uv(uv, ["sync", "--locked", "--no-build-isolation", "--offline", *extras],
-        opis="uv sync --locked --no-build-isolation", checkout=docelowy, env=env, log=log)
-    return [x.split(" ", 1)[0] for x in budowa]
-
-
-def zainstaluj(u: Uklad, pin: dict, *, git, uv, python, log: Callable[[str], None] = print) -> Path:
-    """Checkout przypiętego commitu Hermesa i zależności z uv.lock z dodatkami z pinu; zwraca katalog checkoutu.
-    `git`, `uv`, `python`: pełne ścieżki programów (albo nazwy szukane tylko w PATH). Gotowa instalacja (znacznik
-    z tym samym commitem, dodatkami i Pythonem) = bez żadnego wywołania. Każdy błąd to BladHermesa po polsku."""
+def zainstaluj(u: Uklad, pin: dict, *, git, python, log: Callable[[str], None] = print) -> Path:
+    """Checkout przypiętego commitu Hermesa i środowisko z jego menedżera (pm) z dodatkami z pinu; zwraca katalog
+    checkoutu. `git`, `python`: pełne ścieżki programów (albo nazwy szukane tylko w PATH); `python` tylko uruchamia
+    pm, który stawia własny Python środowiska. Gotowa instalacja (znacznik z tym samym commitem i dodatkami) = bez
+    żadnego wywołania. Inne dodatki przy tym samym commicie to same kroki pm w tym samym checkoucie: pm buduje nowe
+    środowisko obok dotychczasowego, a znacznik (z niego bierze Pythona działający serwis) zmienia się dopiero po
+    udanej budowie. Każdy błąd to BladHermesa po polsku."""
     commit, repo, dodatki, tag = _pin(pin)
     python = _program(python, "python")
-    docelowy = katalog_dla(u, commit, dodatki, python)
-    if _gotowy(docelowy, commit, dodatki, python):
+    docelowy = katalog_checkoutu(u, commit)
+    if _gotowy(docelowy, commit, dodatki):
         log(f"Hermes {tag} ({commit[:12]}): już zainstalowany w {docelowy}")
         return docelowy
-    git, uv = _program(git, "git"), _program(uv, "uv")
+    git = _program(git, "git")
     with przenosne.Zamek(u.stan / "hermes.lock"):
-        docelowy = katalog_dla(u, commit, dodatki, python)    # drugi instalator mógł skończyć, gdy czekaliśmy
-        if _gotowy(docelowy, commit, dodatki, python):
+        if _gotowy(docelowy, commit, dodatki):                # drugi instalator mógł skończyć, gdy czekaliśmy
             return docelowy
-        baza = katalog_checkoutu(u, commit)
-        if docelowy != baza and not docelowy.exists():
-            log(f"Hermes {tag} ({commit[:12]}): w {baza.name} jest gotowy dla innego Pythona, więc ten powstaje obok "
-                f"({docelowy.name}); tamten zostaje dla działającej wersji")
         _checkout(repo, commit, docelowy, git=git, log=log)
-        (docelowy / ZNACZNIK).unlink(missing_ok=True)
-        budowa = _zaleznosci(u, docelowy, dodatki, uv=uv, python=python, log=log)
-        if not srodowisko.hermes_python(docelowy).is_file():
-            raise BladHermesa(f"uv sync skończył się bez błędu, ale nie ma {srodowisko.hermes_python(docelowy)}.")
+        venv = _zaleznosci(u, docelowy, commit, str(pin.get("wersja") or ""), dodatki, python=python, log=log)
         przenosne.zapisz_atomowo(docelowy / ZNACZNIK, json.dumps({
             "commit": commit, "tag": pin.get("tag"), "wersja": pin.get("wersja"), "repo": _bez_sekretow(repo),
-            "dodatki": dodatki, "python": python, "budowa": budowa, "zainstalowano": _teraz(),
+            "dodatki": dodatki, "python": python, "srodowisko": str(venv), "zainstalowano": _teraz(),
         }, ensure_ascii=False, indent=2) + "\n")
-        if docelowy != baza:
-            try:
-                _kopiuj_front(baza, docelowy, commit, log)
-            except OSError as e:              # front zbuduje web_dist jak zwykle
-                log(f"Hermes: frontu z {baza.name} nie skopiowałem ({e}); zbuduję go od nowa")
     log(f"Hermes {tag} ({commit[:12]}): gotowy w {docelowy}")
     return docelowy
 
 
 # --- front dashboardu ---------------------------------------------------------------------------------------------
 
-def _znajdz_npm(u: Uklad) -> str | None:
-    """npm z Node Jarva (`<stan>/narzedzia.json`, wpis node), a gdy go nie ma, z PATH (droga dewelopera); nigdy
-    z bieżącego katalogu."""
-    narz = srodowisko.narzedzia(u)
-    for nazwa in ("node", "nodejs"):
-        wpis = narz.get(nazwa)
-        katalogi = [str(Path(k)) for k in (wpis.get("bin") or [])] if isinstance(wpis, dict) else []
-        znaleziony = _szukaj("npm", katalogi)
-        if znaleziony:
-            return znaleziony
-    return _szukaj("npm", _katalogi_path())
-
-
-def _env_npm(u: Uklad, npm: str) -> dict[str, str]:
-    env = {k: v for k, v in _baza().items() if k.upper() != "NODE_ENV"}
-    _ustaw(env, "npm_config_cache", str(u.cache / "npm"))
-    _ustaw(env, "npm_config_update_notifier", "false")
+def _env_pnpm(u: Uklad, checkout: Path) -> tuple[str, dict[str, str]]:
+    """(pnpm, otoczenie) z narzędzi pm tego checkoutu (`pm env`: node i pnpm ze sklepu pm, przypięte w pm/lock.json).
+    Sklep paczek i cache pnpm leżą w `<cache>/pnpm`, nie w katalogu domowym właściciela."""
+    python = srodowisko.hermes_python(checkout)
+    w = _wywolaj([python, "-m", "pm.cli", "env"], env=_env_pm(checkout), cwd=checkout, opis="pm env")
+    try:
+        zmienne = json.loads(w.stdout) if w.returncode == 0 else None
+    except ValueError:
+        zmienne = None
+    if not isinstance(zmienne, dict) or not isinstance(zmienne.get("PATH"), str):
+        raise BladHermesa("Hermes: `pm env` nie podał narzędzi do budowy frontu:\n" + _koncowka(w.stdout, w.stderr))
+    env = {k: v for k, v in _bez(_baza(), "NPM_", "PNPM_").items() if k.upper() != "NODE_ENV"}
+    stara = next((v for k, v in env.items() if k.upper() == "PATH"), "")
+    for klucz, wartosc in zmienne.items():
+        if isinstance(wartosc, str) and klucz.upper() != "PATH":
+            _ustaw(env, klucz, wartosc)
+    _ustaw(env, "PATH", os.pathsep.join([zmienne["PATH"], stara]).rstrip(os.pathsep))
+    for klucz, katalog in (("XDG_DATA_HOME", "dane"), ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "stan")):
+        _ustaw(env, klucz, str(u.cache / "pnpm" / katalog))
+    if WINDOWS:
+        # pnpm na Windows trzyma zamki sklepu w %LOCALAPPDATA% (pnpm-dir-locks, pnpm-store-operation-locks), które
+        # zostawały po odinstalowaniu: w katalogu Jarva
+        _ustaw(env, "LOCALAPPDATA", str(u.cache / "pnpm" / "localappdata"))
     _ustaw(env, "NO_COLOR", "1")
-    sciezka = next((v for k, v in env.items() if k.upper() == "PATH"), "")
-    _ustaw(env, "PATH", os.pathsep.join([str(Path(npm).parent), sciezka]).rstrip(os.pathsep))  # node obok npm
-    return env
+    _ustaw(env, "CI", "1")                              # bez pytań pnpm (np. o usunięcie node_modules)
+    pnpm = _szukaj("pnpm", _jawne(zmienne["PATH"].split(os.pathsep)))
+    if not pnpm:
+        raise BladHermesa("Hermes: w narzędziach pm nie ma pnpm (`pm env`: " + zmienne["PATH"] + ").")
+    return pnpm, env
 
 
 def _linia_vite(linia: str) -> bool:
@@ -829,10 +794,10 @@ def _usun_node_modules(checkout: Path, log: Callable[[str], None]) -> None:
         log(f"Hermes: usunięte {katalog.relative_to(checkout).as_posix()} ({mb:.0f} MB): front jest zbudowany")
 
 
-def web_dist(u: Uklad, checkout: Path, *, npm=None, log: Callable[[str], None] = print, jarva: bool = True) -> Path:
+def web_dist(u: Uklad, checkout: Path, *, log: Callable[[str], None] = print, jarva: bool = True) -> Path:
     """Buduje front dashboardu z `web/` do `hermes_cli/web_dist` i zwraca katalog dla HERMES_WEB_DIST panelu: kopię
     z łatkami Jarva (`dist_jarva`), a bez nich (`jarva=False` albo łatka nie pasuje) sam front Hermesa. Zbudowany
-    front dla tego commitu (znacznik) = bez wywołań npm."""
+    front dla tego commitu (znacznik) = bez wywołań pnpm."""
     checkout = Path(checkout)
     dist = checkout / "hermes_cli" / "web_dist"
     commit = srodowisko.wczytaj_json(checkout / ZNACZNIK).get("commit")
@@ -851,30 +816,31 @@ def web_dist(u: Uklad, checkout: Path, *, npm=None, log: Callable[[str], None] =
     web = checkout / "web"
     if not (web / "package.json").is_file():
         raise BladHermesa(f"{checkout}: brak web/package.json, nie ma z czego zbudować frontu.")
-    npm = _program(npm or _znajdz_npm(u), "npm")
     with contextlib.ExitStack() as zamek:
         zamek.enter_context(przenosne.Zamek(u.stan / "hermes.lock"))
         if _web_gotowy(checkout, dist, commit):         # drugi instalator zbudował front, gdy czekaliśmy
             zamek.close()                               # dist_jarva bierze ten sam zamek
             return dist_jarva(u, dist, log=log) if jarva else dist
         (checkout / ZNACZNIK_WEB).unlink(missing_ok=True)
-        env = _env_npm(u, npm)
-        log("Hermes: zależności frontu (npm ci z package-lock.json, bez skryptów instalacyjnych)…")
-        for proba in range(1, PROBY_NPM + 1):
-            kod, ogon = _strumien([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--include=dev"],
-                                  cwd=web, env=env, log=log)
-            if not kod or proba == PROBY_NPM or not any(SIEC_NPM.search(x) for x in ogon):
+        pnpm, env = _env_pnpm(u, checkout)
+        log("Hermes: zależności frontu (pnpm install z pnpm-lock.yaml, bez skryptów instalacyjnych)…")
+        for proba in range(1, PROBY_PNPM + 1):
+            kod, ogon = _strumien([pnpm, "install", "--frozen-lockfile", "--ignore-scripts", "--filter", "web...",
+                                   "--store-dir", u.cache / "pnpm" / "sklep"], cwd=checkout, env=env, log=log)
+            if not kod or proba == PROBY_PNPM or not any(SIEC_PNPM.search(x) for x in ogon):
                 break
-            log(f"Hermes: npm ci przerwany przez sieć, próba {proba + 1} z {PROBY_NPM} za {PRZERWA_NPM_S * proba:.0f} s…")
-            time.sleep(PRZERWA_NPM_S * proba)
+            log(f"Hermes: pnpm install przerwany przez sieć, próba {proba + 1} z {PROBY_PNPM} za "
+                f"{PRZERWA_PNPM_S * proba:.0f} s…")
+            time.sleep(PRZERWA_PNPM_S * proba)
         if kod:
-            raise BladHermesa(f"npm ci w {web} nie przeszedł (kod {kod}):\n" + _koncowka(*ogon))
-        log("Hermes: budowa frontu (npm run build)…")
-        kod, ogon = _strumien([npm, "run", "build"], cwd=web, env=env, log=log, przemilcz=_linia_vite)
+            raise BladHermesa(f"pnpm install w {checkout} nie przeszedł (kod {kod}):\n" + _koncowka(*ogon))
+        log("Hermes: budowa frontu (pnpm --filter web build)…")
+        kod, ogon = _strumien([pnpm, "--filter", "web", "build"], cwd=checkout, env=env, log=log,
+                              przemilcz=_linia_vite)
         if kod:
-            raise BladHermesa(f"npm run build w {web} nie przeszedł (kod {kod}):\n" + _koncowka(*ogon))
+            raise BladHermesa(f"pnpm --filter web build w {checkout} nie przeszedł (kod {kod}):\n" + _koncowka(*ogon))
         if not (dist / "index.html").is_file():
-            raise BladHermesa(f"npm run build skończył się bez błędu, ale nie ma {dist / 'index.html'}.")
+            raise BladHermesa(f"pnpm --filter web build skończył się bez błędu, ale nie ma {dist / 'index.html'}.")
         _wyklucz(checkout, ZNACZNIK, ZNACZNIK_WEB)
         przenosne.zapisz_atomowo(checkout / ZNACZNIK_WEB, json.dumps(
             {"commit": commit, "zbudowano": _teraz()}, indent=2) + "\n")
@@ -953,15 +919,19 @@ def dist_jarva(u: Uklad, dist: Path, *, brand: Path | None = None, log: Callable
 
 # --- konfiguracja ---------------------------------------------------------------------------------------------------
 
-def _env_cli(env: dict, hermes_home: str) -> dict[str, str]:
+def _env_cli(env: dict, hermes_home: str, u: Uklad | None = None) -> dict[str, str]:
     """Środowisko CLI Hermesa: `env` bez zmiennych obcych (inny Hermes, PYTHONPATH, PYTHONHOME…), HERMES_HOME
-    Jarva, wyjście w UTF-8 (chyba że wywołujący ustawił inaczej) i na Windows bez szukania w bieżącym katalogu."""
+    Jarva, wyjście w UTF-8 (chyba że wywołujący ustawił inaczej) i na Windows bez szukania w bieżącym katalogu.
+    Z `u` także nazwany katalog stanu pm (srodowisko.stan_pm): bez niego pierwsze polecenie Hermesa z HERMES_HOME
+    Jarva dobudowuje drugie środowisko Pythona w `<dane>/installs` (ok. 0,5 GB z sieci)."""
     obce = {o.upper() for o in srodowisko.OBCE}
     wynik = {str(k): str(v) for k, v in dict(env).items() if str(k).upper() not in obce}
     for klucz, wartosc in (("PYTHONUTF8", "1"), ("PYTHONIOENCODING", "utf-8")):
         if not any(k.upper() == klucz for k in wynik):
             wynik[klucz] = wartosc
     _ustaw(wynik, "HERMES_HOME", str(hermes_home))
+    if u is not None:
+        _ustaw(wynik, "HERMES_INSTALL_STATE_DIR", str(srodowisko.stan_pm(u)))
     if WINDOWS:
         _ustaw(wynik, _BEZ_CWD, "1")
     return wynik
@@ -1047,7 +1017,7 @@ def konfiguracja_bezpieczna(u: Uklad, checkout: Path, env: dict, log: Callable[[
     profili floty do ustawienia tak samo (I13: we wszystkich profilach). Wartość już zgodna = bez zapisu. Brak
     wymaganego klucza w tej wersji albo profilu = BladHermesa."""
     checkout = Path(checkout)
-    env = _env_cli(env, str(u.dane))
+    env = _env_cli(env, str(u.dane), u)
     u.dane.mkdir(parents=True, exist_ok=True)
     profile = list(profile)
     for p in profile:
@@ -1099,7 +1069,7 @@ def wersja(checkout: Path, env: dict, *, u: Uklad | None = None) -> str:
         if not dom or not korzen or not _ta_sama(dom, Path(korzen) / "dane"):
             raise BladHermesa("wersja(): HERMES_HOME spoza Jarva (ma być <JARVO_ROOT>/dane); użyj "
                               "srodowisko.srodowisko(u) albo podaj u=.")
-    w = _wywolaj(argv_hermesa(checkout, "-p", "default", "--version"), env=_env_cli(env, dom), cwd=Path(checkout),
+    w = _wywolaj(argv_hermesa(checkout, "-p", "default", "--version"), env=_env_cli(env, dom, u), cwd=Path(checkout),
                  opis="hermes --version")
     m = _WERSJA.search(w.stdout or "")
     if w.returncode or not m:

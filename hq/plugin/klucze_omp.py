@@ -237,7 +237,10 @@ def plan_models_yml(tekst: str, p: dict[str, str], modele: list[dict]) -> str | 
     """Nowa treść models.yml z dostawcą `p['omp']` (None = już jest taki sam). Dostawca o tej nazwie z innym
     `apiKey` albo adresem = BladKlucza 409 (nic nie nadpisujemy). Wstawka zaraz pod `providers:`, reszta pliku
     (komentarze, kolejność) zostaje; wynik musi się dać wczytać i mieć tego dostawcę."""
-    import yaml  # noqa: PLC0415  (PyYAML: środowisko Hermesa i testy)
+    try:
+        import hermes_yaml as yaml  # noqa: PLC0415  (Hermes 1.0: ruamel; PyYAML-a w jego środowisku nie ma)
+    except ImportError:
+        import yaml  # noqa: PLC0415  (testy i narzędzia poza Hermesem)
 
     try:
         dane = yaml.safe_load(tekst) if tekst.strip() else {}
@@ -276,7 +279,10 @@ def zmienne_dostawcow(models_yml: Path) -> dict[str, str]:
     """Dostawcy z models.yml, których `apiKey` to nazwa zmiennej środowiska: {dostawca: ZMIENNA}. Panel ukrywa ich
     modele w rozmowie, której sesja tej zmiennej nie ma (bez niej omp wysłałby samą nazwę jako klucz)."""
     try:
-        import yaml  # noqa: PLC0415
+        try:
+            import hermes_yaml as yaml  # noqa: PLC0415
+        except ImportError:
+            import yaml  # noqa: PLC0415
 
         dane = yaml.safe_load(models_yml.read_text(encoding="utf-8"))
     except Exception:

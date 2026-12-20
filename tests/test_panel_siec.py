@@ -4,7 +4,7 @@ loopback), kompresja, polecenia `jarvo panel siec …` i `jarvo panel klucz`, st
 
 Bez sieci i bez Hermesa: bramkę wołamy wprost jako ASGI z atrapą aplikacji, a dostawcę logowania z atrapą
 hermes_cli.dashboard_auth.base. Próba z prawdziwym Hermesem (loopback bez hasła obok trybu sieci) jest na końcu:
-tylko z JARVO_TEST_HERMES_SRC (checkout Hermesa z venvem .venv).
+tylko z JARVO_TEST_HERMES_SRC i JARVO_HERMES_PYTHON (checkout Hermesa i Python jego środowiska).
 """
 from __future__ import annotations
 
@@ -301,7 +301,52 @@ def test_strona_logowania_jarva_bez_hermesa(sc, strona):
     assert zasoby == {"/favicon.svg", "/jarvo-aplikacja.webmanifest", "/jarvo-ikona-180.png"}   # publiczne pliki
     status, h, spakowane = wolaj(bramka(sc), "/login", naglowki=[("accept-encoding", "gzip")])
     assert naglowek(h, b"content-encoding") == [b"gzip"] and gzip.decompress(spakowane) == s.ze_znacznikami(strona)
-    assert wolaj(bramka(sc, app), "/auth/password-login", metoda="POST")[0] == 200 and len(app.wolania) == 1
+
+
+def wyslij_klucz(b, kod, nastepny="/jarvo", klient="100.82.234.54"):
+    """POST /auth/password-login z treścią JSON: (status, nagłówki, JSON odpowiedzi)."""
+    tresc = json.dumps({"provider": "jarvo", "username": "klucz", "password": kod, "next": nastepny}).encode()
+    scope = {"type": "http", "method": "POST", "path": "/auth/password-login", "query_string": b"",
+             "headers": [(b"host", f"{ADRES}:{PORT}".encode())], "client": (klient, 51000), "server": (ADRES, PORT),
+             "scheme": "http"}
+    wyslane: list[dict] = []
+
+    async def receive():
+        return {"type": "http.request", "body": tresc, "more_body": False}
+
+    async def send(w):
+        wyslane.append(w)
+
+    asyncio.run(b(scope, receive, send))
+    return wyslane[0]["status"], wyslane[0]["headers"], json.loads(wyslane[1]["body"])
+
+
+def test_logowanie_kluczem_w_bramce(sc):
+    """Dashboard Hermesa na 127.0.0.1 nie loguje ciasteczkami, więc klucz przyjmuje bramka: ciasteczka sesji, klucz
+    działa raz, cel tylko jako ścieżka panelu, po PROBY_LOGOWANIA złych kluczach z adresu 429, wylogowanie kasuje."""
+    app = Aplikacja()
+    b = bramka(sc, app)
+    kod, _ = s.wydaj_klucz(sc)
+    status, h, odp = wyslij_klucz(b, kod)
+    assert status == 200 and odp == {"ok": True, "next": "/jarvo"}
+    ciastka = "; ".join(v.decode().split(";")[0] for v in naglowek(h, b"set-cookie"))
+    assert s.CIASTKO_AT in ciastka and s.CIASTKO_RT in ciastka
+    assert all(b"HttpOnly" in v for v in naglowek(h, b"set-cookie"))
+    assert wolaj(b, "/api/x", naglowki=[("cookie", ciastka)])[0] == 200
+    assert wyslij_klucz(b, kod)[0] == 401                                       # klucz działa raz
+    for cel in ("https://zly.example/", "//zly.example", "/api/x", "/login", ""):
+        kod, _ = s.wydaj_klucz(sc)
+        assert wyslij_klucz(b, kod, cel)[2]["next"] == "/", cel
+    assert wolaj(b, "/auth/password-login")[0] == 405
+    assert app.wolania and all(w["path"] == "/api/x" for w in app.wolania)      # Hermes nie widzi logowania
+    for _ in range(s.PROBY_LOGOWANIA - 1):
+        assert wyslij_klucz(b, "JRV-ZLY0-ZLY0-ZLY0")[0] == 401
+    kod, _ = s.wydaj_klucz(sc)
+    assert wyslij_klucz(b, kod)[0] == 429 and wyslij_klucz(b, kod, klient="100.99.219.95")[0] == 200
+    status, h, _ = wolaj(b, "/auth/logout", naglowki=[("cookie", ciastka)])
+    assert status == 302 and naglowek(h, b"location") == [b"/login"]
+    skasowane = naglowek(h, b"set-cookie")
+    assert len(skasowane) == 9 and all(b"Max-Age=0" in v for v in skasowane)
 
 
 def test_aplikacja_na_ekranie_telefonu(sc, tmp_path, monkeypatch):
@@ -331,11 +376,58 @@ async def _strona_z_head(self, scope, receive, send):
     await send({"type": "http.response.body", "body": tresc})
 
 
-def test_bez_pliku_strona_logowania_hermesa(sc, tmp_path, monkeypatch):
+STRONA_HERMESA_10 = (b'<html><head><title>Jarvo</title><script>window.__HERMES_DASHBOARD_EMBEDDED_CHAT__=false;'
+                     b'window.__HERMES_BASE_PATH__="";</script></head><body></body></html>')
+
+
+async def _strona_bez_klucza(self, scope, receive, send):
+    """Dashboard Hermesa 1.0: strona ze skryptem startowym bez klucza sesji; logowanie bez skryptu startowego."""
+    tresc = LOGOWANIE if scope["path"] == "/login" else STRONA_HERMESA_10
+    await send({"type": "http.response.start", "status": 200,
+                "headers": [(b"content-type", b"text/html"), (b"content-length", str(len(tresc)).encode())]})
+    await send({"type": "http.response.body", "body": tresc})
+
+
+def test_klucz_sesji_na_stronie_tylko_po_zalogowaniu_i_lokalnie(sc, monkeypatch):
+    """Hermes 1.0 nie wpisuje klucza sesji do strony dashboardu, a front Jarva bierze go ze strony: w sieci dostaje
+    go strona zalogowanej sesji, na tym komputerze klient z 127.0.0.1; logowanie i klient z sieci bez sesji nigdy."""
+    monkeypatch.setattr(Aplikacja, "__call__", _strona_bez_klucza)
+    monkeypatch.setattr(s, "klucz_sesji", lambda: 'tajny"</klucz')
+    wstawka = b'window.__HERMES_SESSION_TOKEN__="tajny\\"<\\/klucz";window.__HERMES_DASHBOARD_EMBEDDED_CHAT__=false;'
+    b = bramka(sc)
+    assert b"__HERMES_SESSION_TOKEN__" not in wolaj(b, "/login")[2]
+    _, ciastka = zalogowany(sc)
+    status, h, tresc = wolaj(b, "/jarvo", naglowki=[("cookie", ciastka)])
+    assert status == 200 and wstawka in tresc and tresc.count(b"__HERMES_SESSION_TOKEN__") == 1
+    assert naglowek(h, b"content-length") == [str(len(tresc)).encode()]
+    # nasłuch lokalny: aplikacja Hermesa owinięta TokenLokalnie
+    lokalnie = s.TokenLokalnie(Aplikacja(), klucz=lambda: "k1")
+
+    def strona(klient, sciezka="/jarvo", metoda="GET"):
+        wyslane: list[dict] = []
+
+        async def send(w):
+            wyslane.append(w)
+        scope = {"type": "http", "method": metoda, "path": sciezka, "query_string": b"", "headers": [],
+                 "client": klient, "server": ("127.0.0.1", PORT), "scheme": "http"}
+        asyncio.run(lokalnie(scope, None, send))
+        return b"".join(w.get("body", b"") for w in wyslane if w["type"] == "http.response.body")
+
+    assert b'window.__HERMES_SESSION_TOKEN__="k1";' in strona(("127.0.0.1", 50000))
+    assert b'window.__HERMES_SESSION_TOKEN__="k1";' in strona(("::1", 50000))
+    assert strona(("100.82.234.54", 51000)) == STRONA_HERMESA_10              # z sieci: tylko przez Bramkę
+    assert strona(("127.0.0.1", 50000), "/login") == LOGOWANIE                # bez skryptu startowego: bez zmian
+    # strona, która klucz już ma (Hermes sprzed 1.0), i brak klucza: bez zmian
+    z_kluczem = STRONA_HERMESA_10.replace(b"<script>", b"<script>window.__HERMES_SESSION_TOKEN__='t';")
+    assert s.z_kluczem_sesji(z_kluczem, "k1") == z_kluczem and s.z_kluczem_sesji(STRONA_HERMESA_10, None) == STRONA_HERMESA_10
+
+
+def test_bez_pliku_prosty_formularz(sc, tmp_path, monkeypatch):
     monkeypatch.setattr(s, "STRONA_LOGOWANIA", tmp_path / "brak.html")
     app = Aplikacja()
     status, _, tresc = wolaj(bramka(sc, app), "/login")
-    assert status == 200 and tresc == LOGOWANIE and [w["path"] for w in app.wolania] == ["/login"]
+    assert status == 200 and tresc == s.ze_znacznikami(s.PROSTE_LOGOWANIE) and app.wolania == []
+    assert b"/auth/password-login" in tresc and "Wejdź".encode() in tresc
 
 
 def test_bez_sesji_zadna_strona_spa_z_tokenem(sc):
@@ -360,59 +452,6 @@ def test_gzip_dla_plikow_a_strumien_bez_zmian(sc):
     assert naglowek(h, b"content-encoding") == [] and tresc == DUZY_JS
     status, h, tresc = wolaj(b, "/api/strumien", naglowki=[("cookie", ciastka), ("accept-encoding", "gzip")])
     assert status == 200 and naglowek(h, b"content-encoding") == [] and tresc.startswith(b"data: x")
-
-
-# ---------------------------------------------------------------- dostawca logowania Hermesa (atrapa base.py)
-
-@pytest.fixture
-def hermes_base(monkeypatch):
-    base = types.ModuleType("hermes_cli.dashboard_auth.base")
-
-    class DashboardAuthProvider:
-        pass
-
-    class InvalidCredentialsError(Exception):
-        pass
-
-    class RefreshExpiredError(Exception):
-        pass
-
-    @dataclass(frozen=True)
-    class Session:
-        user_id: str
-        email: str
-        display_name: str
-        org_id: str
-        provider: str
-        expires_at: int
-        access_token: str
-        refresh_token: str
-
-    for k, v in dict(DashboardAuthProvider=DashboardAuthProvider, InvalidCredentialsError=InvalidCredentialsError,
-                     RefreshExpiredError=RefreshExpiredError, Session=Session).items():
-        setattr(base, k, v)
-    for nazwa in ("hermes_cli", "hermes_cli.dashboard_auth"):
-        monkeypatch.setitem(sys.modules, nazwa, types.ModuleType(nazwa))
-    monkeypatch.setitem(sys.modules, "hermes_cli.dashboard_auth.base", base)
-    return base
-
-
-def test_dostawca_jarvo_dla_hermesa(sc, hermes_base):
-    d = s.dostawca_hermesa(s.Sesje(sc))
-    assert d.name == "jarvo" and d.supports_password is True
-    kod, _ = s.wydaj_klucz(sc)
-    sesja = d.complete_password_login(username="cokolwiek", password=kod)
-    assert sesja.provider == "jarvo" and sesja.access_token and sesja.refresh_token
-    with pytest.raises(hermes_base.InvalidCredentialsError):
-        d.complete_password_login(username="jarvo", password=kod)
-    assert d.verify_session(access_token=sesja.access_token).user_id == "wlasciciel"
-    assert d.verify_session(access_token="zly") is None
-    assert d.refresh_session(refresh_token=sesja.refresh_token).access_token
-    with pytest.raises(hermes_base.RefreshExpiredError):
-        d.refresh_session(refresh_token=sesja.access_token)
-    # ciasteczko od Hermesa (dostawca jarvo) otwiera bramkę: jeden format tokenów
-    status, _, _ = wolaj(bramka(sc), "/jarvo", naglowki=[("cookie", f"{s.CIASTKO_AT}={sesja.access_token}")])
-    assert status == 200
 
 
 # ---------------------------------------------------------------- polecenia jarvo panel …
@@ -556,13 +595,12 @@ spec = importlib.util.spec_from_file_location("siec", sys.argv[1]); s = importli
 spec.loader.exec_module(s)
 from starlette.testclient import TestClient
 from hermes_cli import web_server as ws
-from hermes_cli.dashboard_auth.registry import register_global_provider
 ws.app.state.bound_host = "127.0.0.1"; ws.app.state.auth_required = False
 ws.app.state.trusted_public_hosts = frozenset()
 sc = s.Sciezki(home / "jarvo"); s.nowy_sekret(sc)
-sesje = s.Sesje(sc); register_global_provider(s.dostawca_hermesa(sesje))
-wynik = {}
-lok = TestClient(ws.app, base_url="http://127.0.0.1:9119")
+sesje = s.Sesje(sc)
+wynik = {"podpiety": s.podepnij_klucz_lokalnie(print)}
+lok = TestClient(ws.app, base_url="http://127.0.0.1:9119", client=("127.0.0.1", 50000))
 wynik["loopback_status"] = lok.get("/api/status").status_code
 wynik["loopback_index_token"] = "__HERMES_SESSION_TOKEN__" in lok.get("/jarvo").text
 wynik["loopback_zly_host"] = lok.get("/api/status", headers={"host": "100.102.239.120:9119"}).status_code
@@ -571,7 +609,9 @@ siec = TestClient(b, base_url="http://100.102.239.120:9119", follow_redirects=Fa
 wynik["siec_zly_host"] = siec.get("/api/status", headers={"host": "evil.example:9119"}).status_code
 wynik["siec_bez_sesji"] = siec.get("/api/status").status_code
 wynik["siec_strona_bez_sesji"] = siec.get("/jarvo").status_code
-wynik["logowanie_formularz"] = 'data-provider="jarvo"' in siec.get("/login").text
+wynik["logowanie_formularz"] = "/auth/password-login" in siec.get("/login").text
+wynik["bez_sesji_bez_klucza"] = not any("__HERMES_SESSION_TOKEN__" in siec.get(p).text
+                                        for p in ("/login", "/fonts/nie-ma.woff2", "/assets/nie-ma.js"))
 kod, _ = s.wydaj_klucz(sc)
 r = siec.post("/auth/password-login", json={"provider": "jarvo", "username": "jarvo", "password": kod, "next": "/jarvo"})
 wynik["logowanie"] = [r.status_code, r.json().get("next")]
@@ -580,25 +620,28 @@ wynik["drugi_raz"] = siec.post("/auth/password-login", json={"provider": "jarvo"
 strona = siec.get("/jarvo")
 wynik["strona"] = [strona.status_code, "__HERMES_SESSION_TOKEN__" in strona.text]
 token = strona.text.split('__HERMES_SESSION_TOKEN__="')[1].split('"')[0]
-wynik["api_z_tokenem"] = siec.get("/api/sessions", headers={"X-Hermes-Session-Token": token}).status_code
+wynik["api_z_tokenem"] = [siec.get("/api/config", headers={"X-Hermes-Session-Token": token}).status_code,
+                          siec.get("/api/config").status_code]
 print(json.dumps(wynik))
 '''
 
 
-@pytest.mark.skipif(not HERMES_SRC, reason="ustaw JARVO_TEST_HERMES_SRC (checkout Hermesa z .venv), aby sprawdzić "
+@pytest.mark.skipif(not (HERMES_SRC and os.environ.get("JARVO_HERMES_PYTHON")),
+                    reason="ustaw JARVO_TEST_HERMES_SRC i JARVO_HERMES_PYTHON, aby sprawdzić "
                                            "bramkę na prawdziwym dashboardzie")
 def test_prawdziwy_hermes_loopback_bez_hasla_a_siec_z_kluczem(tmp_path):
-    python = Path(HERMES_SRC) / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    r = subprocess.run([str(python), "-c", PROBA_HERMESA, str(REPO / "hq" / "plugin" / "siec.py"),
+    r = subprocess.run([os.environ["JARVO_HERMES_PYTHON"], "-c", PROBA_HERMESA, str(REPO / "hq" / "plugin" / "siec.py"),
                         str(tmp_path / "dane")], capture_output=True, text=True, cwd=HERMES_SRC, timeout=300,
                        env={**os.environ, "PYTHONPATH": HERMES_SRC, "HERMES_HOME": str(tmp_path / "dane")})
     assert r.returncode == 0, r.stderr[-3000:]
     w = json.loads(r.stdout.strip().splitlines()[-1])
+    assert w["podpiety"] is True
     assert w["loopback_status"] == 200 and w["loopback_index_token"] is True      # loopback bez hasła jak dotąd
+    assert w["bez_sesji_bez_klucza"] is True                    # w sieci klucz sesji dopiero po zalogowaniu
     assert w["loopback_zly_host"] == 400 and w["siec_zly_host"] == 400
     assert w["siec_bez_sesji"] == 401 and w["siec_strona_bez_sesji"] == 302 and w["logowanie_formularz"] is True
     assert w["logowanie"] == [200, "/jarvo"] and w["drugi_raz"] == 401
-    assert w["strona"] == [200, True] and w["api_z_tokenem"] == 200
+    assert w["strona"] == [200, True] and w["api_z_tokenem"] == [200, 401]
 
 
 def test_proba_czyta_tresc_401_z_prawdziwego_http(tmp_path):

@@ -31,8 +31,7 @@ terminal:
   timeout: 300
 
 browser:
-  backend: "off"
-  engine: chrome
+  engine: auto
   inactivity_timeout: 120
 
 stt:

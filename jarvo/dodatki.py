@@ -1,7 +1,7 @@
 """Dodatki lekkiej instalacji: `jarvo dodatki [nazwa…|--wszystkie]` (docs/INSTALER.md „Lekka instalacja”).
 
 Lekka instalacja (JARVO_LEKKA=1 przy instalacji) ma tylko rdzeń z sekcji `lekka` manifestu (vendor/natywne.yaml):
-Hermesa z venvem, Pythona 3.13, uv, git, Node.js dla frontu panelu, ripgrep, jq, Lightpandę i agent-browsera. Dodatki
+Hermesa z venvem, Pythona 3.13, uv, git, Node.js dla frontu panelu, ripgrep i jq. Dodatki
 z tej sekcji (narzedzia, lektor, ocr, seo, dokumenty, media) doinstalowuje to polecenie bez ponownej instalacji:
 dopisuje je do JARVO_DODATKI i uruchamia instalator aktywnej wersji z opcjami tej instalacji (jak `jarvo update`:
 aktualizacja.opcje_instalacji), więc gotowe części zostają, nowe pobierają się z sumą z manifestu, a programy floty,

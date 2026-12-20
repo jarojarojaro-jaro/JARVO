@@ -75,8 +75,7 @@ RAM narzędzi zmierzony w kontenerze (szczyt, proces żyje tylko na czas zadania
 
 | Zadanie | RAM | Czas |
 |---|---|---|
-| przeglądanie przez Lightpandę (agent-browser, strona z ciężkim JS) | ~35 MB | 0,4 s |
-| to samo w Chromium (zrzuty ekranu, trudne strony) | ~100–250 MB | 0,9 s |
+| przeglądanie w Chromium (`browser_exec`: strony JS, zrzuty ekranu) | ~100–250 MB | 0,3–3,6 s |
 | Camoufox (`ostrozna.py`: robots.txt + 1 strona, tylko po odmowie zwykłej przeglądarki; jedna naraz) | ~0,8 GB (przeglądarka 0,55 + Playwright 0,25) | 10–25 s |
 | Lighthouse, 1 strona mobile | ~340 MB | 11 s |
 | transkrypcja Parakeet (36 s wideo → tekst/SRT, 2 wątki CPU) | ~1,1–1,3 GB | 10–12 s |
@@ -117,12 +116,11 @@ Co zmieniliśmy względem pierwszej wersji (9,5 GB obrazu, sidecary 5 GB, limit 
 - **Gotenberg** (LibreOffice + Chromium w osobnym kontenerze, 1,7 GB) → `to_pdf.py`: pandoc + Chromium z obrazu;
   LibreOffice tylko jako dodatek `office`.
 - **Crawl4AI** (drugi Chromium + Python, ~3 GB obrazu, do 3 GB RAM) → trafilatura (`extract.py`), `web_extract`
-  Hermesa i Lightpanda (`lightpanda fetch --dump markdown <url>`).
+  Hermesa i `browser_exec` na jednym wspólnym Chromium.
 - **faster-whisper** → **Parakeet TDT 0.6B v3** (int8, ONNX, 25 języków z polskim): lepszy polski,
   uruchamiany na żądanie jako komenda STT Hermesa, 0 MB w spoczynku.
-- **Chromium dla agentów → Lightpanda** (przeglądarka w Zig: ~30 MB na sesję, 3–5× mniej niż Chromium);
-  Chromium zostaje jeden, z obrazu Hermesa, do zrzutów, PDF i Lighthouse. Wyleciały dwie dodatkowe kopie
-  Chromium (dembrandt) i pakiety z własną przeglądarką (Unlighthouse, critical).
+- **Jedna przeglądarka Chromium** (z obrazu Hermesa, a natywnie Google Chrome z systemu) dla `browser_exec`,
+  zrzutów, PDF i Lighthouse; wyleciały dodatkowe kopie Chromium (dembrandt) i pakiety z własną przeglądarką (Unlighthouse, critical).
 - Obraz: bez cache instalatorów w warstwach (1,9 GB), bez `chmod -R` (duplikował 2,7 GB), bez bibliotek ML
   dembrandta dla nieużywanej flagi `--ai` (0,5 GB).
 

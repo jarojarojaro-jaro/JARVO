@@ -1,7 +1,8 @@
 """Hermes natywnie (jarvo/hermes.py; docs/NATYWNIE.md H01–H03, H13, H16, H23, H24, I13): checkout przypiętego
-commitu, zależności z uv.lock i zależności budowy z sumą (bez izolowanej budowy z PyPI), front dashboardu z npm
-i bezpieczna konfiguracja przez CLI Hermesa. git, uv i npm to atrapy (tests/atrapy.py); CLI Hermesa to atrapa pakietu
-hermes_cli w prawdziwym venvie, więc argv_hermesa() działa bez podmian (na Windows z launcherem venvu). Bez sieci."""
+commitu, pieczęć instalacji i środowisko z menedżera Hermesa (pm), front dashboardu z pnpm i bezpieczna konfiguracja
+przez CLI Hermesa. git i pnpm to atrapy (tests/atrapy.py), pm i skrypt pieczęci to atrapy w checkoucie, który
+zakłada atrapa gita; CLI Hermesa to atrapa pakietu hermes_cli w prawdziwym venvie, więc argv_hermesa() działa bez
+podmian (na Windows z launcherem venvu). Bez sieci."""
 from __future__ import annotations
 
 import json
@@ -19,16 +20,13 @@ import atrapy
 from conftest import REPO, uruchom_bash
 
 sys.path.insert(0, str(REPO))
-from jarvo import hermes, przenosne, sciezki, srodowisko  # noqa: E402
+from jarvo import hermes, sciezki, srodowisko  # noqa: E402
 
 WINDOWS = os.name == "nt"
-COMMIT = "f97608f178d1ffeca59860195ab7da295f7c8e5f"
-PIN = {"repo": "https://example.invalid/hermes-agent", "tag": "v2026.9.24", "commit": COMMIT, "wersja": "0.21.5",
+COMMIT = "a6a705983d77be85fa50121eb5f7768f4f6c321d"
+PIN = {"repo": "https://example.invalid/hermes-agent", "tag": "v1.0.8", "commit": COMMIT, "wersja": "1.0.8",
        "dodatki": ["all", "messaging"]}
 BEZ_CWD = "NoDefaultCurrentDirectoryInExePath"
-WYMAGANIA_BUDOWY = (
-    "setuptools==83.0.0 --hash=sha256:29b23c360f22f414dc7336bb39178cc7bcbf6021ed2733cde173f09dba19abb3\n"
-    "wheel==0.48.0 --hash=sha256:3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab\n")
 
 # wspólny początek atrap: każde wywołanie dopisuje argv, katalog i wybrane zmienne do dziennika JSONL
 DZIENNIK = r'''
@@ -37,8 +35,8 @@ from pathlib import Path
 
 def dziennik(program, **dodatki):
     env = {k.lower(): v for k, v in os.environ.items()
-           if k.upper().startswith(("UV_", "GIT_", "GCM_", "NPM_CONFIG_", "XDG_CONFIG", "APPDATA", "NODE_ENV",
-                                    "NO_COLOR", "NODEFAULTCURRENTDIRECTORYINEXEPATH")) or k.upper() == "PATH"}
+           if k.upper().startswith(("UV_", "GIT_", "GCM_", "NPM_CONFIG_", "XDG_", "NODE_ENV", "HERMES_", "PYTHON",
+                                    "NO_COLOR", "NODEFAULTCURRENTDIRECTORYINEXEPATH")) or k.upper() in ("PATH", "CI")}
     with open(os.environ["ATRAPA_DZIENNIK"], "a", encoding="utf-8") as f:
         f.write(json.dumps({"program": program, "argv": sys.argv[1:], "cwd": os.getcwd(), "env": env, **dodatki})
                 + "\n")
@@ -73,16 +71,15 @@ elif polecenie == "cat-file":
     print("commit")
 elif polecenie == "checkout":
     Path(".git", "HEAD_ATRAPY").write_text(os.environ.get("ATRAPA_GIT_HEAD") or reszta[-1], encoding="utf-8")
-    budowa = os.environ.get("ATRAPA_BUDOWA") or '["setuptools==83.0.0", "wheel"]'     # jak [build-system] f97608f
-    tresc = "[project]\nname = 'hermes-agent'\nversion = '0.21.5'\n"
-    if budowa != "brak":
-        tresc += f"\n[build-system]\nrequires = {budowa}\nbuild-backend = 'setuptools.build_meta'\n"
-    Path("pyproject.toml").write_text(tresc, encoding="utf-8")
+    Path("pyproject.toml").write_text("[project]\nname = 'hermes-agent'\nversion = '1.0.6'\n", encoding="utf-8")
     Path("web").mkdir(exist_ok=True)
     Path("web", "package.json").write_text("{}", encoding="utf-8")
     for plik in ("website/docs/index.md", "tests/test_a.py", "tests-js/package.json"):
         Path(plik).parent.mkdir(parents=True, exist_ok=True)
         Path(plik).write_text("x", encoding="utf-8")
+    for plik, tresc in json.loads(os.environ["ATRAPA_PLIKI_HERMESA"]).items():   # atrapy pm i skryptu pieczęci
+        Path(plik).parent.mkdir(parents=True, exist_ok=True)
+        Path(plik).write_text(tresc, encoding="utf-8")
 elif polecenie == "rev-parse":
     print(Path(".git", "HEAD_ATRAPY").read_text(encoding="utf-8"))
 elif polecenie == "fetch":
@@ -91,65 +88,82 @@ else:
     sys.exit("atrapa git: nie znam polecenia " + polecenie)
 '''
 
-# atrapa uv: sync bez projektu zakłada venv, pip install kładzie zależności budowy, sync z budową bez nich pada
-UV = DZIENNIK + r'''
-argv = sys.argv[1:]
-venv = Path(".venv")
-python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-if argv[:1] == ["sync"]:
-    dziennik("uv")
-    if os.environ.get("ATRAPA_UV_BLAD"):
-        print("Resolved 312 packages in 9ms", file=sys.stderr)
-        print("error: The lockfile at `uv.lock` needs to be updated, but `--locked` was provided. To update the "
-              "lockfile, run `uv lock`.", file=sys.stderr)
-        sys.exit(2)
-    if "--no-install-project" in argv:
-        python.parent.mkdir(parents=True, exist_ok=True)
-        python.write_bytes(b"")
-        print("Installed 2 packages in 5ms", file=sys.stderr)
-        print(" + aiohttp==3.14.3", file=sys.stderr)
-    elif not (venv / "atrapa-budowa.txt").is_file():
-        print("ModuleNotFoundError: No module named 'setuptools'", file=sys.stderr)
-        sys.exit(1)
-    else:
-        print(" + hermes-agent==0.21.5 (from file:///hermes-agent)", file=sys.stderr)
-        print(" - setuptools==83.0.0", file=sys.stderr)
-elif argv[:2] == ["pip", "install"]:
-    wymagania = Path(argv[argv.index("-r") + 1]).read_text(encoding="utf-8")
-    dziennik("uv", wymagania=wymagania)
-    if os.path.normcase(os.path.abspath(argv[argv.index("--python") + 1])) != os.path.normcase(os.path.abspath(python)):
-        sys.exit("atrapa uv: pip install tylko do venvu checkoutu")
-    if os.environ.get("ATRAPA_UV_SUMA"):
-        print("error: Hash mismatch for `wheel==0.48.0`", file=sys.stderr)
-        sys.exit(1)
-    (venv / "atrapa-budowa.txt").write_text(wymagania, encoding="utf-8")
-    print(" + setuptools==83.0.0", file=sys.stderr)
-else:
-    sys.exit("atrapa uv: nie znam " + " ".join(argv))
+# atrapa skryptu pieczęci Hermesa (scripts/write_install_stamp.py): zapisuje to, co dostała
+PIECZEC = DZIENNIK + r'''
+dziennik("pieczec")
+a = sys.argv[1:]
+pole = lambda nazwa: a[a.index(nazwa) + 1]
+Path(pole("--output")).write_text(json.dumps({"commit": pole("--commit"), "baseVersion": pole("--base-version"),
+                                              "source": pole("--source"), "updateMechanism": pole("--update-mechanism"),
+                                              "runtimeDir": pole("--runtime-dir")}), encoding="utf-8")
 '''
 
-NPM = DZIENNIK + r'''
-dziennik("npm")
+# atrapa pm (pakiet pm w checkoucie): install zakłada prawdziwy venv w <HERMES_HOME>/installs/<klucz> i zapisuje
+# facts.json jak pm, env podaje katalog atrapy pnpm
+PM_CLI = DZIENNIK + r'''
+import venv
+from pm.environments import install_state_dir
+from pm.paths import repo_root
+dziennik("pm")
 argv = sys.argv[1:]
-if os.environ.get("ATRAPA_NPM_BLAD"):
-    print("npm error code EBADENGINE", file=sys.stderr)
+stan = install_state_dir(repo_root())
+if argv[:1] == ["install"]:
+    if os.environ.get("ATRAPA_PM_BLAD"):
+        print("  → Installing Python dependencies…")
+        print("✗ venv: uv.lock hash mismatch for aiohttp — retry, or run `hermes pm doctor`", file=sys.stderr)
+        sys.exit(1)
+    bez = [x for x in os.environ.get("ATRAPA_PM_BEZ_WSPARCIA", "").split(",") if x and x in argv]
+    if bez:                                  # dodatek bez paczek na ten system: pm odmawia całego polecenia
+        print(f"✗ venv: extras {bez!r} are not supported by this Python/platform — choose a supported provider; "
+              "no dependency environment was changed", file=sys.stderr)
+        sys.exit(1)
+    srodowisko = stan / "environments" / "g1" / "venv"
+    if not (srodowisko / "pyvenv.cfg").is_file():
+        venv.create(srodowisko, with_pip=False, symlinks=os.name != "nt")
+    fakty = json.loads((stan / "facts.json").read_text(encoding="utf-8")) if (stan / "facts.json").is_file() else {}
+    dodatki = set(fakty.get("packages", {}).get("venv", {}).get("extras", ["all"]))
+    dodatki |= {argv[i + 1] for i, x in enumerate(argv) if x == "--extra"}
+    (stan / "facts.json").write_text(json.dumps({"packages": {"venv": {"environment": str(srodowisko),
+                                                                       "extras": sorted(dodatki)}}}), encoding="utf-8")
+    for procent in (12.0, 37.0, 81.0):
+        print(f"  pnpm: {procent}%  9.2 MiB / 24.9 MiB")
+    print("✓ venv")
+elif argv == ["env"]:
+    print(json.dumps({"PATH": os.environ["ATRAPA_PNPM_KATALOG"]}))
+else:
+    sys.exit("atrapa pm: nie znam " + " ".join(argv))
+'''
+PLIKI_HERMESA = {
+    "scripts/write_install_stamp.py": PIECZEC,
+    "pm/__init__.py": "",
+    "pm/cli.py": PM_CLI,
+    "pm/paths.py": "from pathlib import Path\n\ndef repo_root():\n    return Path(__file__).resolve().parent.parent\n",
+    "pm/environments.py": ("import os\nfrom pathlib import Path\n\ndef install_state_dir(root):\n"
+                           "    return Path(os.environ['HERMES_HOME']) / 'installs' / 'klucz'\n"),
+}
+
+PNPM = DZIENNIK + r'''
+dziennik("pnpm")
+argv = sys.argv[1:]
+if os.environ.get("ATRAPA_PNPM_BLAD"):
+    print("ERR_PNPM_UNSUPPORTED_ENGINE  Unsupported environment (bad pnpm and/or Node.js version)", file=sys.stderr)
     sys.exit(1)
-siec = os.environ.get("ATRAPA_NPM_SIEC")             # plik z liczbą npm ci, które jeszcze przerwie sieć
-if siec and argv[0] == "ci" and int(Path(siec).read_text()) > 0:
+siec = os.environ.get("ATRAPA_PNPM_SIEC")            # plik z liczbą pnpm install, które jeszcze przerwie sieć
+if siec and argv[0] == "install" and int(Path(siec).read_text()) > 0:
     Path(siec).write_text(str(int(Path(siec).read_text()) - 1))
-    print("npm error code EIDLETIMEOUT", file=sys.stderr)
-    print("npm error Idle timeout reached for host `registry.npmjs.org:443`", file=sys.stderr)
+    print("ERR_PNPM_META_FETCH_FAIL  GET https://registry.npmjs.org/vite: request failed, reason: EIDLETIMEOUT",
+          file=sys.stderr)
     sys.exit(1)
-if argv[0] == "ci":
-    Path("..", "node_modules").mkdir(exist_ok=True)
-elif argv[:2] == ["run", "build"]:
-    dist = Path("..", "hermes_cli", "web_dist")
+if argv[0] == "install":
+    Path("node_modules").mkdir(exist_ok=True)
+elif argv == ["--filter", "web", "build"]:
+    dist = Path("hermes_cli", "web_dist")
     dist.mkdir(parents=True, exist_ok=True)
     (dist / "index.html").write_text("<!doctype html>", encoding="utf-8")
     print("../hermes_cli/web_dist/assets/index-abc.js  12.30 kB")
     print("\x1b[32mbuilt in 4.03s\x1b[39m\x1b[2K")
 else:
-    sys.exit("atrapa npm: nie znam " + " ".join(argv))
+    sys.exit("atrapa pnpm: nie znam " + " ".join(argv))
 '''
 
 # atrapa CLI Hermesa (pakiet hermes_cli w venvie): -p <profil>, lepki active_profile, config get/set i --version
@@ -236,8 +250,7 @@ class Atrapy:
     def __init__(self, katalog: Path, dziennik: Path):
         self.katalog, self.dziennik = katalog, dziennik
         self.git = atrapy.program(katalog, "git", GIT)
-        self.uv = atrapy.program(katalog, "uv", UV)
-        self.npm = atrapy.program(katalog, "npm", NPM)
+        self.pnpm = atrapy.program(katalog, "pnpm", PNPM)
 
     def wpisy(self, program: str | None = None) -> list[dict]:
         if not self.dziennik.exists():
@@ -249,16 +262,18 @@ class Atrapy:
         self.dziennik.unlink(missing_ok=True)
 
     def instaluj(self, u: sciezki.Uklad, pin: dict = PIN, log=_cicho) -> Path:
-        return hermes.zainstaluj(u, pin, git=self.git, uv=self.uv, python=sys.executable, log=log)
+        return hermes.zainstaluj(u, pin, git=self.git, python=sys.executable, log=log)
 
 
 @pytest.fixture
 def atrapa(tmp_path, monkeypatch):
     dziennik = tmp_path / "dziennik.jsonl"
     monkeypatch.setenv("ATRAPA_DZIENNIK", str(dziennik))
-    for zmienna in ("ATRAPA_GIT_HEAD", "ATRAPA_GIT_KLON_BLAD", "ATRAPA_UV_BLAD", "ATRAPA_UV_SUMA", "ATRAPA_BUDOWA",
-                    "ATRAPA_NPM_BLAD", "ATRAPA_NPM_SIEC", "NODE_ENV"):
+    for zmienna in ("ATRAPA_GIT_HEAD", "ATRAPA_GIT_KLON_BLAD", "ATRAPA_PM_BLAD", "ATRAPA_PNPM_BLAD", "ATRAPA_PNPM_SIEC",
+                    "ATRAPA_PM_BEZ_WSPARCIA", "NODE_ENV"):
         monkeypatch.delenv(zmienna, raising=False)
+    monkeypatch.setenv("ATRAPA_PLIKI_HERMESA", json.dumps(PLIKI_HERMESA))
+    monkeypatch.setenv("ATRAPA_PNPM_KATALOG", str(tmp_path / "bin"))
     return Atrapy(tmp_path / "bin", dziennik)
 
 
@@ -268,12 +283,16 @@ def test_argv_hermesa_to_python_venvu_checkoutu_bez_biezacego_katalogu(tmp_path)
     assert hermes.katalog_checkoutu(_uklad(tmp_path), COMMIT) == _uklad(tmp_path).program / "hermes" / COMMIT[:12]
 
 
-def test_zainstaluj_checkout_zaleznosci_z_sumami_a_drugi_przebieg_nic_nie_robi(atrapa, tmp_path, monkeypatch):
-    # odziedziczone po właścicielu: UV_NO_CONFIG, indeks i UV_NO_SYSTEM_CONFIG=0 nie mogą dojść do uv, GIT_DIR nie
-    # może przekierować gita, względne wpisy PATH (bieżący katalog) nie przechodzą; UV_NATIVE_TLS dotyczy sieci
-    monkeypatch.setenv("UV_NO_CONFIG", "1")
+def test_zainstaluj_checkout_srodowisko_z_pm_a_drugi_przebieg_nic_nie_robi(atrapa, tmp_path, monkeypatch):
+    # odziedziczone po właścicielu: indeks uv, katalog i stan Hermesa, PYTHONPATH i rejestr npm nie mogą dojść do pm,
+    # GIT_DIR nie może przekierować gita, względne wpisy PATH (bieżący katalog) nie przechodzą; UV_NATIVE_TLS dotyczy
+    # sieci
     monkeypatch.setenv("UV_INDEX_URL", "https://zly.invalid/simple")
-    monkeypatch.setenv("UV_NO_SYSTEM_CONFIG", "0")
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "dane-wlasciciela"))
+    monkeypatch.setenv("HERMES_INSTALL_STATE_DIR", str(tmp_path / "obcy-stan"))
+    monkeypatch.setenv("HERMES_RUNTIME_DIR", str(tmp_path / "obcy-sklep"))
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "obce-moduly"))
+    monkeypatch.setenv("NPM_CONFIG_REGISTRY", "https://zly.invalid/npm")
     monkeypatch.setenv("UV_NATIVE_TLS", "1")
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "obce-repo"))
     monkeypatch.setenv("PATH", os.pathsep.join([".", "", "bin", os.environ.get("PATH", "")]))
@@ -296,78 +315,75 @@ def test_zainstaluj_checkout_zaleznosci_z_sumami_a_drugi_przebieg_nic_nie_robi(a
     assert any(w["argv"][-2:] == ["rev-parse", "HEAD"] for w in git)
     assert all(w["env"].get("git_terminal_prompt") == "0" and "git_dir" not in w["env"] for w in git)
 
-    sync, pip, budowa = atrapa.wpisy("uv")
-    extras = ["--extra", "all", "--extra", "messaging"]
-    assert sync["argv"] == ["sync", "--locked", "--no-install-project", "--no-build", *extras]   # same koła z locka
-    assert pip["argv"][:2] == ["pip", "install"] and pip["argv"][2] == "--python"
-    assert _ta_sama(pip["argv"][3], srodowisko.hermes_python(checkout))
-    assert pip["argv"][4:-1] == ["--no-config", "--require-hashes", "--no-deps", "--only-binary", ":all:", "-r"]
-    assert pip["wymagania"] == WYMAGANIA_BUDOWY and not Path(pip["argv"][-1]).exists()   # plik wymagań sprzątnięty
-    assert budowa["argv"] == ["sync", "--locked", "--no-build-isolation", "--offline", *extras]
-    for w in (sync, pip, budowa):
+    # pieczęć przed pm: wersja i commit checkoutu bez .git, aktualizacje poza Hermesem, sklep narzędzi w programie Jarva
+    [pieczec] = atrapa.wpisy("pieczec")
+    assert json.loads((checkout / "install-stamp.json").read_text(encoding="utf-8")) == {
+        "commit": COMMIT, "baseVersion": "1.0.8", "source": "jarvo", "updateMechanism": "external",
+        "runtimeDir": str(u.program / "hermes-store")}
+    podstawa, dodatki = atrapa.wpisy("pm")
+    assert podstawa["argv"] == ["install", "--without", "chromium", "--without", "cua-driver"]
+    assert dodatki["argv"] == ["install", "--extra", "messaging"]            # [all] pm instaluje zawsze
+    assert atrapa.wpisy().index(pieczec) < atrapa.wpisy().index(podstawa)
+    for w in (pieczec, podstawa, dodatki):
         assert _ta_sama(w["cwd"], checkout)
         env = w["env"]
-        assert _ta_sama(env["uv_python"], sys.executable) and env["uv_python_downloads"] == "never"
-        assert _ta_sama(env["uv_cache_dir"], u.cache / "uv") and env["uv_link_mode"] == "copy"
-        assert env["uv_no_system_config"] == "1"                          # bez uv.toml z ProgramData i /etc
-        assert "uv_no_config" not in env and "uv_index_url" not in env and env.get("uv_native_tls") == "1"
-        pusty = u.stan / "bez-konfiguracji-uv"                            # zamiast uv.toml właściciela
-        if WINDOWS:
-            assert _ta_sama(env["appdata"], pusty)
-        else:
-            assert _ta_sama(env["xdg_config_home"], pusty) and _ta_sama(env["xdg_config_dirs"], pusty)
-        assert pusty.is_dir() and not any(pusty.iterdir())
+        assert _ta_sama(env["hermes_home"], u.program / "hermes")            # dom pm: rodzic checkoutu
+        assert not {"hermes_install_state_dir", "hermes_runtime_dir", "pythonpath", "uv_index_url",
+                    "npm_config_registry"} & set(env) and env.get("uv_native_tls") == "1"
     for w in atrapa.wpisy():
         sciezka = w["env"]["path"].split(os.pathsep)
         assert all(Path(k).is_absolute() for k in sciezka if k)  and "" not in sciezka
         if WINDOWS:
             assert w["env"]["nodefaultcurrentdirectoryinexepath"] == "1"   # cmd.exe i which dzieci: bez cwd
-    assert not list(u.stan.glob("hermes-budowa-*"))
 
     znacznik = json.loads((checkout / hermes.ZNACZNIK).read_text(encoding="utf-8"))
     assert znacznik["commit"] == COMMIT and znacznik["dodatki"] == ["all", "messaging"]
-    assert znacznik["budowa"] == ["setuptools==83.0.0", "wheel==0.48.0"]
+    # środowisko poza checkoutem, w stanie pm; jego Python ma checkout pierwszy w sys.path (plik .pth)
+    venv = u.program / "hermes" / "installs" / "klucz" / "environments" / "g1" / "venv"
+    python = srodowisko.hermes_python(checkout)
+    assert _ta_sama(znacznik["srodowisko"], venv) and _ta_sama(python.parent.parent, venv) and python.is_file()
+    (checkout / "znak_checkoutu.py").write_text("X = 1\n", encoding="utf-8")
+    r = subprocess.run([str(python), "-I", "-c", "import sys, znak_checkoutu; print(sys.path[0])"], cwd=tmp_path,
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and _ta_sama(r.stdout.strip(), checkout), r.stderr
     # checkout bez .git, strony i testów Pythona (ODCHUDZANIE); commit w .hermes_build_sha, workspace'y npm zostają
     assert not {".git", "website", "tests"} & {p.name for p in checkout.iterdir()}
     assert (checkout / "tests-js" / "package.json").is_file() and (checkout / "web" / "package.json").is_file()
     assert (checkout / ".hermes_build_sha").read_text(encoding="utf-8") == COMMIT + "\n"
     assert srodowisko.commit_hermesa(checkout) == COMMIT
-    assert not [x for x in logi if "aiohttp==" in x] and "gotowy" in logi[-1]   # lista paczek nie zasypuje logu
+    assert "gotowy" in logi[-1] and len([x for x in logi if "MiB" in x]) == 2   # pasek postępu: linia na wywołanie pm
     assert BEZ_CWD not in os.environ                                           # przywrócone po szukaniu programów
 
-    # drugi przebieg: żadnego wywołania (gita i uv może już nawet nie być)
+    # drugi przebieg: żadnego wywołania (gita może już nawet nie być)
     atrapa.wyczysc()
-    assert hermes.zainstaluj(u, PIN, git=tmp_path / "nie-ma-gita", uv=tmp_path / "nie-ma-uv", python=sys.executable,
+    assert hermes.zainstaluj(u, PIN, git=tmp_path / "nie-ma-gita", python=sys.executable,
                              log=logi.append) == checkout
     assert atrapa.wpisy() == [] and "już zainstalowany" in logi[-1]
 
-    # inne dodatki w pinie: tylko kroki uv, bez nowego klonu
-    atrapa.instaluj(u, dict(PIN, dodatki=["all"]))
-    assert [w["argv"][:3] for w in atrapa.wpisy("uv")] == [["sync", "--locked", "--no-install-project"],
-                                                          ["pip", "install", "--python"],
-                                                          ["sync", "--locked", "--no-build-isolation"]]
-    assert atrapa.wpisy("uv")[-1]["argv"][-2:] == ["--extra", "all"]
+    # inne dodatki w pinie: tylko pieczęć i kroki pm, bez nowego klonu
+    atrapa.instaluj(u, dict(PIN, dodatki=["all", "messaging", "otlp"]))
+    assert [w["argv"][:3] for w in atrapa.wpisy("pm")] == [["install", "--without", "chromium"],
+                                                          ["install", "--extra", "messaging"]]
+    assert atrapa.wpisy("pm")[-1]["argv"][-2:] == ["--extra", "otlp"]
     assert not [w for w in atrapa.wpisy("git") if "clone" in w["argv"] or "checkout" in w["argv"]]
 
 
-def test_brak_build_system_to_sam_setuptools(atrapa, tmp_path, monkeypatch):
-    monkeypatch.setenv("ATRAPA_BUDOWA", "brak")                  # PEP 517: bez [build-system] buduje setuptools
-    atrapa.instaluj(_uklad(tmp_path))
-    [pip] = [w for w in atrapa.wpisy("uv") if w["argv"][:2] == ["pip", "install"]]
-    assert pip["wymagania"] == WYMAGANIA_BUDOWY.splitlines(keepends=True)[0]
+def test_inny_python_uruchamiajacy_pm_nie_buduje_od_nowa(atrapa, tmp_path):
+    """Nowa wersja Jarva zmienia Pythona z manifestu: środowisko Hermesa stoi na Pythonie ze sklepu pm, więc zostaje."""
+    u = _uklad(tmp_path)
+    checkout = atrapa.instaluj(u)
+    atrapa.wyczysc()
+    inny = tmp_path / "py-3.13.18" / ("python.exe" if WINDOWS else "python3")
+    inny.parent.mkdir()
+    inny.write_bytes(b"")
+    assert hermes.zainstaluj(u, PIN, git=atrapa.git, python=inny, log=_cicho) == checkout
+    assert atrapa.wpisy() == []
 
 
-@pytest.mark.parametrize("budowa, fragment", [
-    ('["hatchling"]', "'hatchling'"),
-    ('["setuptools==99.0.0", "wheel"]', "'setuptools==99.0.0'"),
-    ('["setuptools>=61", "wheel"]', "'setuptools>=61'"),
-])
-def test_zaleznosc_budowy_bez_przypietej_sumy_zatrzymuje_przed_uv(atrapa, tmp_path, monkeypatch, budowa, fragment):
-    monkeypatch.setenv("ATRAPA_BUDOWA", budowa)
-    with pytest.raises(hermes.BladHermesa, match=re.escape(fragment)) as blad:
-        atrapa.instaluj(_uklad(tmp_path))
-    assert "bez sumy" in str(blad.value) and "setuptools==83.0.0" in str(blad.value)
-    assert atrapa.wpisy("uv") == []
+def test_wersja_w_pinie_ma_postac_wydania(atrapa, tmp_path):
+    with pytest.raises(hermes.BladHermesa, match="X.Y.Z"):
+        atrapa.instaluj(_uklad(tmp_path), dict(PIN, wersja="v2026.9.24"))
+    assert atrapa.wpisy("pm") == [] and atrapa.wpisy("pieczec") == []
 
 
 def test_inny_head_niz_pin_zatrzymuje_instalacje(atrapa, tmp_path, monkeypatch):
@@ -375,7 +391,7 @@ def test_inny_head_niz_pin_zatrzymuje_instalacje(atrapa, tmp_path, monkeypatch):
     monkeypatch.setenv("ATRAPA_GIT_HEAD", "e" * 40)
     with pytest.raises(hermes.BladHermesa, match="nie instaluję kodu innego niż przypięty"):
         atrapa.instaluj(u)
-    assert not (u.program / "hermes" / COMMIT[:12]).exists() and atrapa.wpisy("uv") == []
+    assert not (u.program / "hermes" / COMMIT[:12]).exists() and atrapa.wpisy("pm") == []
     # istniejący katalog z innym commitem albo bez gita: błąd z poradą, bez poprawiania cudzych zmian
     docelowy = u.program / "hermes" / COMMIT[:12]
     (docelowy / ".git").mkdir(parents=True)
@@ -389,7 +405,7 @@ def test_inny_head_niz_pin_zatrzymuje_instalacje(atrapa, tmp_path, monkeypatch):
     (docelowy / ".hermes_build_sha").write_text("e" * 40 + "\n", encoding="utf-8")   # checkout bez .git, inny pin
     with pytest.raises(hermes.BladHermesa, match="ma commit eeeeeeeeeeee"):
         atrapa.instaluj(u)
-    assert atrapa.wpisy("uv") == []
+    assert atrapa.wpisy("pm") == []
 
 
 def test_przerwany_klon_usuniety_takze_z_plikami_tylko_do_odczytu(atrapa, tmp_path):
@@ -415,33 +431,39 @@ def test_resztki_klonu_trzymane_przez_inny_program_to_blad_z_porada(atrapa, tmp_
     assert atrapa.wpisy() == []
 
 
-def test_blad_locka_to_wyjatek_bez_obejscia_bez_sum(atrapa, tmp_path, monkeypatch):
+def test_blad_pm_to_wyjatek_bez_instalacji_w_zastepstwie(atrapa, tmp_path, monkeypatch):
     u = _uklad(tmp_path)
-    monkeypatch.setenv("ATRAPA_UV_BLAD", "lock")
+    monkeypatch.setenv("ATRAPA_PM_BLAD", "1")
     with pytest.raises(hermes.BladHermesa) as blad:
         atrapa.instaluj(u)
     tekst = str(blad.value)
-    assert "uv.lock nie pasuje" in tekst and "bez sum" in tekst and "needs to be updated" in tekst
-    assert [w["argv"][:2] for w in atrapa.wpisy("uv")] == [["sync", "--locked"]]   # jedna próba, nic w zastępstwie
+    assert "`pm install` nie przeszedł" in tekst and "hash mismatch" in tekst and "w zastępstwie" in tekst
+    assert [w["argv"][:1] for w in atrapa.wpisy("pm")] == [["install"]]            # jedna próba, nic w zastępstwie
     checkout = u.program / "hermes" / COMMIT[:12]
     assert checkout.is_dir() and not (checkout / hermes.ZNACZNIK).exists()
-    # po naprawie: ten sam checkout (bez klonu), kroki uv jeszcze raz
-    monkeypatch.delenv("ATRAPA_UV_BLAD")
+    # po naprawie: ten sam checkout (bez klonu), kroki pm jeszcze raz
+    monkeypatch.delenv("ATRAPA_PM_BLAD")
     atrapa.wyczysc()
     assert atrapa.instaluj(u) == checkout
-    assert not [w for w in atrapa.wpisy("git") if "clone" in w["argv"]] and len(atrapa.wpisy("uv")) == 3
+    assert not [w for w in atrapa.wpisy("git") if "clone" in w["argv"]] and len(atrapa.wpisy("pm")) == 2
     assert (checkout / hermes.ZNACZNIK).is_file()
 
 
-def test_zla_suma_zaleznosci_budowy_zatrzymuje_przed_budowa(atrapa, tmp_path, monkeypatch):
+def test_dodatek_bez_paczek_na_ten_system_jest_pomijany(atrapa, tmp_path, monkeypatch):
+    """Windows ARM (GitHub 20.12): pm odmawia `--extra google-chat` („not supported by this Python/platform”)
+    i niczego nie instaluje; instalacja bierze pozostałe dodatki i mówi, który pominęła."""
     u = _uklad(tmp_path)
-    monkeypatch.setenv("ATRAPA_UV_SUMA", "1")
-    with pytest.raises(hermes.BladHermesa, match="suma pliku z PyPI nie zgadza się") as blad:
-        atrapa.instaluj(u)
-    assert "uv pip install --require-hashes" in str(blad.value)
-    assert [w["argv"][:2] for w in atrapa.wpisy("uv")] == [["sync", "--locked"], ["pip", "install"]]
-    assert not (u.program / "hermes" / COMMIT[:12] / hermes.ZNACZNIK).exists()
-    assert not list(u.stan.glob("hermes-budowa-*"))
+    pin = {**PIN, "dodatki": ["all", "messaging", "google-chat", "ddgs"]}
+    monkeypatch.setenv("ATRAPA_PM_BEZ_WSPARCIA", "google-chat")
+    logi: list[str] = []
+    checkout = atrapa.instaluj(u, pin, log=logi.append)
+    dodatki = [[a for i, a in enumerate(w["argv"]) if i and w["argv"][i - 1] == "--extra"] for w in atrapa.wpisy("pm")
+               if "--extra" in w["argv"]]
+    assert dodatki == [["messaging", "google-chat", "ddgs"], ["messaging", "ddgs"]]
+    assert any("pominięte (google-chat)" in linia for linia in logi)
+    assert json.loads((checkout / hermes.ZNACZNIK).read_text(encoding="utf-8"))["dodatki"] == pin["dodatki"]
+    atrapa.wyczysc()
+    assert atrapa.instaluj(u, pin) == checkout and atrapa.wpisy() == []       # drugi przebieg nic nie robi
 
 
 def test_blad_klonu_w_komunikacie_i_token_w_adresie_maskowany(atrapa, tmp_path, monkeypatch):
@@ -449,7 +471,7 @@ def test_blad_klonu_w_komunikacie_i_token_w_adresie_maskowany(atrapa, tmp_path, 
     logi: list[str] = []
     with pytest.raises(hermes.BladHermesa, match="git clone") as blad:
         atrapa.instaluj(_uklad(tmp_path), log=logi.append)
-    assert "not found" in str(blad.value) and atrapa.wpisy("uv") == []
+    assert "not found" in str(blad.value) and atrapa.wpisy("pm") == []
     assert hermes._bez_sekretow("fatal: https://ktos:tajny-token@example.invalid/r") == \
         "fatal: https://***@example.invalid/r"
     assert hermes._bez_sekretow("https://ghp_tajnytoken@github.com/x/y") == "https://***@github.com/x/y"
@@ -481,63 +503,68 @@ def test_programy_tylko_po_pelnej_sciezce_nigdy_z_biezacego_katalogu(atrapa, tmp
     for path in (str(tmp_path / "pusto"), os.pathsep.join(["", ".", "Pobrane"])):   # względne wpisy = bieżący katalog
         monkeypatch.setenv("PATH", path)
         with pytest.raises(hermes.BladHermesa, match="Nie znalazłem programu git"):
-            hermes.zainstaluj(u, PIN, git="git", uv=atrapa.uv, python=sys.executable, log=_cicho)
+            hermes.zainstaluj(u, PIN, git="git", python=sys.executable, log=_cicho)
     # goła nazwa: program z katalogu bezwzględnego w PATH, nie z bieżącego
     monkeypatch.setenv("PATH", os.pathsep.join([".", str(atrapa.katalog)]))
     assert _ta_sama(hermes._program("git", "git"), atrapa.git)
     assert BEZ_CWD not in os.environ                                       # przywrócone po szukaniu
     with pytest.raises(hermes.BladHermesa, match="pełna ścieżka"):
-        hermes.zainstaluj(u, PIN, git=os.path.join("Pobrane", "git"), uv=atrapa.uv, python=sys.executable,
-                          log=_cicho)
-    with pytest.raises(hermes.BladHermesa, match="Nie znalazłem programu uv"):
-        hermes.zainstaluj(u, PIN, git=atrapa.git, uv=tmp_path / "brak" / "uv", python=sys.executable, log=_cicho)
+        hermes.zainstaluj(u, PIN, git=os.path.join("Pobrane", "git"), python=sys.executable, log=_cicho)
     assert atrapa.wpisy() == []
 
 
-def test_web_dist_npm_ci_build_i_drugi_przebieg(atrapa, tmp_path, monkeypatch):
+def test_web_dist_pnpm_install_build_i_drugi_przebieg(atrapa, tmp_path, monkeypatch):
     u = _uklad(tmp_path)
     checkout = atrapa.instaluj(u)
     monkeypatch.setenv("NODE_ENV", "production")          # pominęłoby tsc i vite z devDependencies
-    # npm z Node Jarva (<stan>/narzedzia.json), nie z PATH i nie podrzucony w bieżącym katalogu
-    przenosne.zapisz_atomowo(u.stan / "narzedzia.json",
-                             json.dumps({"node": {"wersja": "26.12.1", "bin": [str(atrapa.katalog)]}}))
+    monkeypatch.setenv("NPM_CONFIG_REGISTRY", "https://zly.invalid/npm")
+    # pnpm z narzędzi pm (`pm env`), nie z PATH właściciela i nie podrzucony w bieżącym katalogu
     pobrane = tmp_path / "Pobrane"
-    atrapy.program(pobrane, "npm", "import sys; sys.exit('podrzucony npm')")
+    atrapy.program(pobrane, "pnpm", "import sys; sys.exit('podrzucony pnpm')")
     monkeypatch.chdir(pobrane)
     monkeypatch.delenv(BEZ_CWD, raising=False)
     atrapa.wyczysc()
     logi: list[str] = []
-    dist = hermes.web_dist(u, checkout, log=logi.append)
+    dist = hermes.web_dist(u, checkout, jarva=False, log=logi.append)
     assert dist == checkout / "hermes_cli" / "web_dist" and (dist / "index.html").is_file()
-    npm = atrapa.wpisy("npm")
-    assert [w["argv"] for w in npm] == [["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--include=dev"],
-                                        ["run", "build"]]
-    assert all(_ta_sama(w["cwd"], checkout / "web") for w in npm)
-    assert all(_ta_sama(w["env"]["npm_config_cache"], u.cache / "npm") and "node_env" not in w["env"]
-               and w["env"].get("no_color") == "1" for w in npm)
+    [pm] = atrapa.wpisy("pm")
+    assert pm["argv"] == ["env"] and _ta_sama(pm["env"]["hermes_home"], u.program / "hermes")
+    pnpm = atrapa.wpisy("pnpm")
+    assert [w["argv"] for w in pnpm] == [
+        ["install", "--frozen-lockfile", "--ignore-scripts", "--filter", "web...", "--store-dir",
+         str(u.cache / "pnpm" / "sklep")],
+        ["--filter", "web", "build"]]
+    assert all(_ta_sama(w["cwd"], checkout) for w in pnpm)
+    for w in pnpm:
+        env = w["env"]
+        assert "node_env" not in env and "npm_config_registry" not in env
+        assert env.get("no_color") == "1" and env.get("ci") == "1"
+        assert _ta_sama(env["xdg_data_home"], u.cache / "pnpm" / "dane")          # nic w katalogu domowym właściciela
+        assert _ta_sama(env["path"].split(os.pathsep)[0], atrapa.katalog)        # narzędzia pm przed PATH właściciela
     if WINDOWS:
-        assert all(w["env"]["nodefaultcurrentdirectoryinexepath"] == "1" for w in npm)
+        assert all(w["env"]["nodefaultcurrentdirectoryinexepath"] == "1" for w in pnpm)
+    assert not (checkout / "node_modules").exists()                              # po budowie znika
     assert not [x for x in logi if "index-abc.js" in x]          # lista plików vite nie zasypuje logu
     assert "    built in 4.03s" in logi and not [x for x in logi if "\x1b" in x]   # bez kodów kolorów ANSI
     assert json.loads((checkout / hermes.ZNACZNIK_WEB).read_text(encoding="utf-8"))["commit"] == COMMIT
-    # drugi przebieg: bez npm (nawet gdy go nie ma)
+    # drugi przebieg: bez pnpm i bez pm
     atrapa.wyczysc()
-    assert hermes.web_dist(u, checkout, npm=tmp_path / "nie-ma-npm", log=logi.append) == dist
+    assert hermes.web_dist(u, checkout, jarva=False, log=logi.append) == dist
     assert atrapa.wpisy() == []
     # brak index.html (np. przerwana budowa) = budowa od nowa
     (dist / "index.html").unlink()
-    hermes.web_dist(u, checkout, npm=atrapa.npm, log=_cicho)
-    assert len(atrapa.wpisy("npm")) == 2
+    hermes.web_dist(u, checkout, jarva=False, log=_cicho)
+    assert len(atrapa.wpisy("pnpm")) == 2
 
 
 def test_web_dist_bledy(atrapa, tmp_path, monkeypatch):
     u = _uklad(tmp_path)
     with pytest.raises(hermes.BladHermesa, match="najpierw zainstaluj"):
-        hermes.web_dist(u, tmp_path / "pusty", npm=atrapa.npm)
+        hermes.web_dist(u, tmp_path / "pusty")
     checkout = atrapa.instaluj(u)
-    monkeypatch.setenv("ATRAPA_NPM_BLAD", "1")
-    with pytest.raises(hermes.BladHermesa, match="EBADENGINE"):
-        hermes.web_dist(u, checkout, npm=atrapa.npm, log=_cicho)
+    monkeypatch.setenv("ATRAPA_PNPM_BLAD", "1")
+    with pytest.raises(hermes.BladHermesa, match="ERR_PNPM_UNSUPPORTED_ENGINE"):
+        hermes.web_dist(u, checkout, log=_cicho)
     assert not (checkout / hermes.ZNACZNIK_WEB).exists()
 
 
@@ -599,32 +626,32 @@ def test_git_clone_przerwany_przez_siec_probuje_znowu(atrapa, tmp_path, monkeypa
     assert stan["klony"] == 1
 
 
-def test_web_dist_npm_ci_przerwany_przez_siec_probuje_znowu(atrapa, tmp_path, monkeypatch):
-    # 2.12 natywnie macOS: EIDLETIMEOUT registry.npmjs.org w npm ci frontu zatrzymał całą instalację
+def test_web_dist_pnpm_install_przerwany_przez_siec_probuje_znowu(atrapa, tmp_path, monkeypatch):
+    # 2.12 natywnie macOS: EIDLETIMEOUT registry.npmjs.org przy zależnościach frontu zatrzymał całą instalację
     u = _uklad(tmp_path)
     checkout = atrapa.instaluj(u)
-    monkeypatch.setattr(hermes, "PRZERWA_NPM_S", 0.0)
+    monkeypatch.setattr(hermes, "PRZERWA_PNPM_S", 0.0)
     licznik = tmp_path / "siec.txt"
-    monkeypatch.setenv("ATRAPA_NPM_SIEC", str(licznik))
+    monkeypatch.setenv("ATRAPA_PNPM_SIEC", str(licznik))
     licznik.write_text("2")
     atrapa.wyczysc()
     logi: list[str] = []
-    assert (hermes.web_dist(u, checkout, npm=atrapa.npm, log=logi.append) / "index.html").is_file()
-    assert [w["argv"][0] for w in atrapa.wpisy("npm")] == ["ci", "ci", "ci", "run"]
+    assert (hermes.web_dist(u, checkout, log=logi.append) / "index.html").is_file()
+    assert [w["argv"][0] for w in atrapa.wpisy("pnpm")] == ["install", "install", "install", "--filter"]
     assert len([x for x in logi if "przerwany przez sieć" in x]) == 2
-    # sieć pada przy każdej próbie: po PROBY_NPM próbach błąd z powodem, bez budowy
+    # sieć pada przy każdej próbie: po PROBY_PNPM próbach błąd z powodem, bez budowy
     (checkout / hermes.ZNACZNIK_WEB).unlink()
     licznik.write_text("9")
     atrapa.wyczysc()
     with pytest.raises(hermes.BladHermesa, match="EIDLETIMEOUT"):
-        hermes.web_dist(u, checkout, npm=atrapa.npm, log=_cicho)
-    assert [w["argv"][0] for w in atrapa.wpisy("npm")] == ["ci"] * hermes.PROBY_NPM
+        hermes.web_dist(u, checkout, log=_cicho)
+    assert [w["argv"][0] for w in atrapa.wpisy("pnpm")] == ["install"] * hermes.PROBY_PNPM
     # błąd, który nie jest siecią: jedna próba
-    monkeypatch.setenv("ATRAPA_NPM_BLAD", "1")
+    monkeypatch.setenv("ATRAPA_PNPM_BLAD", "1")
     atrapa.wyczysc()
-    with pytest.raises(hermes.BladHermesa, match="EBADENGINE"):
-        hermes.web_dist(u, checkout, npm=atrapa.npm, log=_cicho)
-    assert len(atrapa.wpisy("npm")) == 1
+    with pytest.raises(hermes.BladHermesa, match="ERR_PNPM_UNSUPPORTED_ENGINE"):
+        hermes.web_dist(u, checkout, log=_cicho)
+    assert len(atrapa.wpisy("pnpm")) == 1
 
 
 def test_przerwanie_zatrzymuje_cale_drzewo_procesow(tmp_path, monkeypatch):

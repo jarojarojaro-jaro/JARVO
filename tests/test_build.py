@@ -451,7 +451,7 @@ def test_wiedza_plugin_wiring(built, tmp_path):
         cfg = fl.load_yaml(out / agent.name / "config.yaml")
         assert cfg["memory"]["provider"] == "jarvo-wiedza", agent.name
         assert "jarvo-wiedza" in cfg["plugins"]["enabled"], agent.name
-        assert "jarvo-przegladarka" in cfg["plugins"]["enabled"], agent.name       # wyniki browser_* w każdym profilu
+        assert "jarvo-przegladarka" in cfg["plugins"]["enabled"], agent.name       # browser_vault_new_login w każdym profilu
         assert cfg["auxiliary"]["jarvo_wiedza"]["model"] == fleet.model_for("frontier"), agent.name
         assert cfg["auxiliary"]["jarvo_wiedza"]["timeout"] > 30, agent.name     # 30 s Hermesa nie starcza na kompilację
         # streszczanie i skarbiec przypięte do dostawcy floty: zmiana modelu rozmowy (`/model`) ich nie przenosi
@@ -704,9 +704,11 @@ def test_natywny_windows_sciezki_i_wartosci_per_system(natywny_win):
     for a in fleet.active():
         cfg, zrodlo = fl.load_yaml(profile / a.name / "config.yaml"), fl.load_yaml(a.dir / "config.yaml")
         assert cfg["terminal"]["cwd"] == f"{WIN_DANE}/jarvo/workspaces/{a.name}", a.name
-        # C06: Lightpanda nie ma wydania na Windows; U01/I14: bez wymuszonej wyszukiwarki (autodetekcja Hermesa)
-        if (zrodlo.get("browser") or {}).get("engine"):
-            assert cfg["browser"]["engine"] == "chrome", a.name
+        # C06: przeglądarka agentów na Google Chrome z systemu i trwały katalog profilu agenta; U01/I14: bez searxng
+        if isinstance(zrodlo.get("browser"), dict):
+            assert cfg["browser"]["engine"] == "auto" and "backend" not in cfg["browser"], a.name
+            assert cfg["browser"]["executable_path"] == WIN_CHROME, a.name
+            assert cfg["browser"]["user_data_dir"] == f"{WIN_DANE}/profiles/{a.name}/przegladarka/profil", a.name
         assert "search_backend" not in (cfg.get("web") or {}), a.name
         # W04: wtyczka zgód w każdym profilu; I08: profil czatu (orkiestrator) z approvals.mode manual
         assert build.ZGODY_PLUGIN in cfg["plugins"]["enabled"] and "jarvo-wiedza" in cfg["plugins"]["enabled"], a.name
@@ -739,9 +741,7 @@ def test_natywny_windows_sciezki_i_wartosci_per_system(natywny_win):
         assert (pamiec["memory_char_limit"], pamiec["user_char_limit"]) == (6000, 3000), a.name
     assert host["tts"]["providers"]["matcha"]["command"].startswith(f'"{WIN_PROGRAM}/bin-floty/jarvo-tts.exe" --plik ')
     stt = json.loads((natywny_win / "host" / "srodowisko.json").read_text(encoding="utf-8"))
-    # C06: silnik chrome każdego profilu dostaje Chromium z instalacji (ścieżka Windows, nie YAML: z „\”)
-    assert stt == {"HERMES_LOCAL_STT_COMMAND": f'"{WIN_PROGRAM}/bin-floty/jarvo-stt.exe" {build.STT_ARGUMENTY}',
-                   "AGENT_BROWSER_EXECUTABLE_PATH": str(PureWindowsPath(WIN_CHROME))}
+    assert stt == {"HERMES_LOCAL_STT_COMMAND": f'"{WIN_PROGRAM}/bin-floty/jarvo-stt.exe" {build.STT_ARGUMENTY}'}
     manifest = json.loads((natywny_win / "BUILD.json").read_text(encoding="utf-8"))
     assert manifest["plugins"][-2:] == [build.ZGODY_PLUGIN, build.SESJE_PLUGIN] and manifest["uklad"]["system"] == "windows"
     assert manifest["uklad"]["node_modules"] == f"{WIN_PROGRAM}/node-floty/node_modules"
@@ -795,18 +795,20 @@ def test_natywne_zakazy_w_kazdej_pisowni_sciezki_danych(natywny_win):
     assert _zakazany("rm -rf ~/appdata/local/jarvo/dane/profiles/jarvo", zakazy)      # bez wielkości liter
 
 
-def test_natywny_macos_i_linux_bez_exe_z_lightpanda(tmp_path):
-    """macOS i Linux natywnie: Lightpanda zostaje, programy bez .exe, zakazy bez pisowni Windows, ale z „~”."""
+def test_natywny_macos_i_linux_bez_exe_z_chrome_i_profilem(tmp_path):
+    """macOS i Linux natywnie: engine auto, executable_path i trwały user_data_dir profilu, programy bez .exe, zakazy z „~”."""
     fleet = fl.load_fleet()
     protocol = (fl.REPO_ROOT / fleet.raw["shared"]["protocol"]).read_text(encoding="utf-8")
     resolver = build.SourceResolver(EMPTY_LOCK, None, tmp_path / ".cache", {})
-    for system, dane, dom in (("macos", "/Users/michał/.jarvo/dane", "/Users/michał"),
-                              ("linux", "/home/ola/.local/share/jarvo/dane", "/home/ola")):
+    for system, dane, dom, chrome in (
+        ("macos", "/Users/michał/.jarvo/dane", "/Users/michał", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+        ("linux", "/home/ola/.local/share/jarvo/dane", "/home/ola", "/usr/bin/google-chrome-stable"),
+    ):
         program = dane.rsplit("/", 1)[0] + "/program"
         u = build.Uklad(nazwa="natywny", system=system, dane=dane, repo=program + "/app/1", build="/tmp/b",
                         narzedzia=program + "/narzedzia-floty", bin=program + "/bin-floty",
                         py=f"{program}/venvs/n/bin/python", dom=dom, node_modules=program + "/node-floty/node_modules",
-                        chrome=program + "/narzedzia/chrome-headless-shell/1/chrome-headless-shell-linux64/chrome")
+                        chrome=chrome)
         out = tmp_path / system
         out.mkdir()
         original = build.build_cron
@@ -818,10 +820,12 @@ def test_natywny_macos_i_linux_bez_exe_z_lightpanda(tmp_path):
         finally:
             build.build_cron = original
         cfg = fl.load_yaml(out / "jarvo-web" / "config.yaml")
-        assert cfg["browser"]["engine"] == "chrome" and "search_backend" not in (cfg.get("web") or {})
+        assert cfg["browser"]["engine"] == "auto" and "backend" not in cfg["browser"]
+        assert cfg["browser"]["executable_path"] == chrome
+        assert cfg["browser"]["user_data_dir"] == f"{dane}/profiles/jarvo-web/przegladarka/profil"
+        assert "search_backend" not in (cfg.get("web") or {})
         assert cfg["mcp_servers"]["inspo"]["args"] == [f"{program}/node-floty/node_modules/inspo-mcp/inspo-mcp.mjs",
                                                        "--stdio"]
-        # brama nie dostaje AGENT_BROWSER_EXECUTABLE_PATH: Chromium silnika chrome wybiera nakładka agent-browsera
         build.build_host(fleet, out / "host", ENV, u)
         assert set(json.loads((out / "host" / "srodowisko.json").read_text(encoding="utf-8"))) == \
             {"HERMES_LOCAL_STT_COMMAND"}

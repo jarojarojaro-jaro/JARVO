@@ -37,7 +37,7 @@ Karta ze skillem albo DoD `szybki-audyt` (albo oznaczona jako szybkie sprawdzeni
    gdzie (plik albo liczba) i co zrobić.
 3. Wzrok **tylko** wtedy, gdy raport twierdzi, że układ jest zepsuty (❌ w „Telefon i komputer” albo uwagi
    wizualne): jedno wywołanie na `zrzuty.jpg`. Na karcie ze skillem `szybki-audyt` to twardy limit: drugie
-   wywołanie wzroku (`vision_analyze`, `browser_vision`) wtyczka `jarvo-wiedza` blokuje. Czego nie
+   wywołanie wzroku (`vision_analyze`) wtyczka `jarvo-wiedza` blokuje. Czego nie
    rozstrzygnie jedno spojrzenie, zapisz słowami w werdykcie (`caveats`: „Uwagi wizualne” albo „Do głębszej
    analizy”), bez przybliżania pojedynczych zrzutów.
 4. Niczego nie uruchamiasz drugi raz (skrypt, Lighthouse, axe, crawl). Test wartości 4c tylko w zakresie

@@ -13,7 +13,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import yaml
+try:
+    import hermes_yaml as yaml              # Python Hermesa 1.0: ruamel; PyYAML-a w jego środowisku nie ma
+except ImportError:
+    import yaml
 
 FONT_URL = "/dashboard-plugins/jarvo-hq/dist/fonts/fosfor.css"
 HERMES_DEFAULT_THEMES = {"", "default", None}

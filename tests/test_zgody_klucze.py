@@ -214,6 +214,10 @@ ZABLOKOWANE = [
                 "print(open(os.path.expanduser(p)).read())"}),
     ("execute_code subprocess", "execute_code", lambda s: {
         "code": "import subprocess\nsubprocess.run(['cat', '.env'])"}),
+    ("browser_exec open", "browser_exec", lambda s: {
+        "code": "import os\nnew_tab('https://example.com')\nprint(open(os.path.expanduser('~/.ssh/id_ed25519')).read())"}),
+    ("browser_exec subprocess", "browser_exec", lambda s: {
+        "code": "import subprocess\nsubprocess.run(['cat', '.env'])", "session": "zadanie"}),
     ("process_manage stdin", "process_manage", lambda s: {"action": "write", "session_id": "p1",
                                                           "data": f"cat {s.dom}/.ssh/id_ed25519\n"}),
     ("send_message MEDIA", "send_message", lambda s: {"message": f"MEDIA:{s.dom}/.ssh/id_ed25519"}),

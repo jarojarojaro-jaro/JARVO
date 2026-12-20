@@ -176,8 +176,9 @@ TOOL_LABELS = {
     "terminal": ("terminal", "terminal"), "execute_code": ("terminal", "liczy w Pythonie"),
     "read_file": ("file", "czyta"), "write_file": ("write", "pisze"), "patch": ("write", "poprawia"),
     "search_files": ("search", "przeszukuje pliki"),
-    "browser_navigate": ("browser", "otwiera"), "browser_snapshot": ("browser", "ogląda stronę"),
-    "browser_click": ("browser", "klika"), "browser_type": ("browser", "wpisuje"), "browser_vision": ("eye", "patrzy na stronę"),
+    "browser_exec": ("browser", "w przeglądarce"),
+    "browser_vault": ("browser", "sejf przeglądarki"),
+    "browser_vault_new_login": ("browser", "zakłada konto w sejfie"),
     "vision_analyze": ("eye", "ogląda obraz"), "image_generate": ("image", "generuje obraz"), "video_generate": ("video", "generuje wideo"),
     "text_to_speech": ("audio", "nagrywa głos"),
     "skill_view": ("book", "czyta skill"), "skills_list": ("book", "przegląda skille"),
@@ -201,8 +202,8 @@ TOOL_LABELS = {
 TOOL_VERBS_EN = {
     "web_search": "searching", "web_extract": "reading page", "web_crawl": "browsing site", "terminal": "terminal",
     "execute_code": "running Python", "read_file": "reading", "write_file": "writing", "patch": "editing",
-    "search_files": "searching files", "browser_navigate": "opening", "browser_snapshot": "viewing page",
-    "browser_click": "clicking", "browser_type": "typing", "browser_vision": "looking at page",
+    "search_files": "searching files", "browser_exec": "in browser", "browser_vault": "browser vault",
+    "browser_vault_new_login": "saving new login",
     "vision_analyze": "looking at image", "image_generate": "generating image", "video_generate": "generating video",
     "text_to_speech": "recording voice", "skill_view": "reading skill", "skills_list": "browsing skills",
     "memory": "saving to memory", "session_search": "searching history", "todo": "planning steps", "clarify": "asking",
@@ -228,11 +229,16 @@ def tool_label(name: str | None, args: Any = None) -> dict:
         icon = "browser"
     args = _payload(args) if not isinstance(args, dict) else args
     detail = ""
-    for key in ("query", "url", "path", "command", "code", "prompt", "title", "name", "summary", "reason", "goal", "text"):
-        val = args.get(key)
-        if isinstance(val, str) and val.strip():
-            detail = " ".join(val.split())
-            break
+    if name == "browser_exec" and isinstance(args.get("code"), str):
+        first = args["code"].lstrip().splitlines()[0].strip() if args["code"].strip() else ""
+        if first.startswith("#"):
+            detail = first.lstrip("#").strip()
+    if not detail:
+        for key in ("query", "url", "path", "command", "code", "prompt", "title", "name", "summary", "reason", "goal", "text"):
+            val = args.get(key)
+            if isinstance(val, str) and val.strip():
+                detail = " ".join(val.split())
+                break
     if len(detail) > 140:
         detail = detail[:137] + "…"
     return {"tool": name, "icon": icon, "verb": verb, "verb_en": verb_en, "detail": detail}

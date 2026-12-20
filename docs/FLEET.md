@@ -394,7 +394,7 @@ za błąd faktu, który zmienia rekomendację. Pełna metoda poniżej tylko na z
 8. Raport: wnioski z poziomem pewności, a każde twierdzenie z cytatem i linkiem.
 
 **Skille:**
-- [H] `blocked-page-recovery`, `searxng-search`, `duckduckgo-search`,
+- [H] `blocked-page-recovery`,
   `scrapling`, `arxiv`, `youtube-content`, `reddit-reading`, `rss-feeds`,
   `blogwatcher`, `competitor-news-monitor`, `domain-intel`, `osint-investigation`
 - [Z] marketingskills `competitor-profiling`, `customer-research`; wspólny `transkrypcja-filmu` (`shared/skills/`):

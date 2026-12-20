@@ -85,6 +85,9 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 PROFIL_CZAT = "test-e2e-czat"          # rozmowa i zgody (wtyczka jarvo-zgody, tryb „pytaj”)
 PROFIL_SPEC = "test-e2e-spec"          # specjalista: pracownik kanbana na atrapie
+PROFIL_PRZEGL = "test-e2e-przegl"      # agent z przeglądarką: zgody jak we flocie (smart, bez człowieka: deny)
+MODEL_PRZEGL = "atrapa-przegl"         # po tej nazwie modelu atrapa każe pracownikowi karty użyć browser_exec
+KOD_PRZEGL = "print(6 * 7)"            # kod browser_exec z testu: wynik 42 bez otwierania strony
 PROFIL_OR = "test-e2e-or"              # prawdziwy model przez OpenRouter (opcjonalny krok)
 WTYCZKA_ZGOD = "jarvo-zgody"
 PORT_API = 8642                        # API bramy Hermesa (H05); inny: API_SERVER_PORT
@@ -479,7 +482,7 @@ class Instalacja:
     def scal_config(self, plik: Path, zmiany: dict, zastap: Iterable[str] = ()) -> None:
         """config.yaml profilu: głębokie scalenie `zmiany` Pythonem Hermesa (PyYAML jest w jego venvie); klucze
         z `zastap` (np. model) idą w całości, bez resztek domyślnej konfiguracji."""
-        skrypt = ("import json, sys, yaml\nfrom pathlib import Path\n"
+        skrypt = ("import json, sys, hermes_yaml as yaml\nfrom pathlib import Path\n"
                   "p = Path(sys.argv[1]); z = json.loads(sys.stdin.read())\n"
                   "c = (yaml.safe_load(p.read_text(encoding='utf-8')) if p.is_file() else None) or {}\n"
                   "for k in z.pop('__zastap__', []):\n"
@@ -499,7 +502,7 @@ class Instalacja:
 
     def czytaj_yaml(self, plik: Path, klucz: str) -> Any:
         """Jedna wartość z pliku YAML (kropki = zagnieżdżenie) Pythonem Hermesa; None, gdy brak."""
-        skrypt = ("import json, sys, yaml\nd = yaml.safe_load(open(sys.argv[1], encoding='utf-8')) or {}\n"
+        skrypt = ("import json, sys, hermes_yaml as yaml\nd = yaml.safe_load(open(sys.argv[1], encoding='utf-8')) or {}\n"
                   "for k in sys.argv[2].split('.'):\n    d = d.get(k) if isinstance(d, dict) else None\n"
                   "print(json.dumps(d))\n")
         try:
@@ -970,10 +973,19 @@ def odpowiedz_e2e(wiadomosci: list[dict], model: str, dalej: Callable[[list[dict
         if isinstance(tekst, list):
             tekst = " ".join(str(c.get("text", "")) for c in tekst if isinstance(c, dict))
         m = PRACA_KANBAN.search(str(tekst or ""))
+        if m and model == MODEL_PRZEGL:              # pracownik karty z przeglądarką: najpierw browser_exec
+            return {"narzedzie": ("browser_exec", {"code": KOD_PRZEGL, "session": "e2e-karta"})}
         if m:
             karta = m.group(1).rstrip(".")
             return {"narzedzie": ("kanban_complete",
                                   {"summary": f"Test e2e: karta {karta} wykonana przez atrapę modelu."})}
+    elif model == MODEL_PRZEGL and any(PRACA_KANBAN.search(str(w.get("content") or "")) for w in wiadomosci
+                                       if w.get("role") == "user"):
+        poprzednie = [c.get("function", {}).get("name") for w in wiadomosci if w.get("role") == "assistant"
+                      for c in w.get("tool_calls") or []]
+        if poprzednie and poprzednie[-1] == "browser_exec":      # wynik przeglądarki trafia do podsumowania karty
+            return {"narzedzie": ("kanban_complete",
+                                  {"summary": "browser_exec: " + str(ostatnia.get("content") or "")[-600:]})}
     return dalej(wiadomosci, model)
 
 
@@ -1059,14 +1071,15 @@ def usun_profil(inst: Instalacja, nazwa: str) -> str | None:
 
 
 def utworz_profil(inst: Instalacja, nazwa: str, model: dict, *, env: dict[str, str], zgody: bool = False,
-                  toolsety: list[str] | None = None) -> Path:
+                  toolsety: list[str] | None = None, tryb_zgod: str = "pytaj", dodatkowe: dict | None = None) -> Path:
     usun_profil(inst, nazwa)                      # resztka po przerwanym przebiegu
     r = inst.hermes("profile", "create", nazwa, "--no-alias", "--no-skills", czas=300)
     p = inst.u.dane / "profiles" / nazwa
     if r.kod != 0 or not p.is_dir():
         raise BladE2E(f"hermes profile create {nazwa}: kod {r.kod}: {skrot(r.tekst, 400)}")
     cfg: dict[str, Any] = {"model": model, "agent": {"api_max_retries": 1, "auto_recovery_cycles": 0},
-                           "approvals": {"mode": "manual", "timeout": 120}, **bezpieczne_ustawienia()}
+                           "approvals": {"mode": "manual", "timeout": 120}, **bezpieczne_ustawienia(),
+                           **(dodatkowe or {})}
     if toolsety is not None:
         cfg["platform_toolsets"] = {"api_server": toolsety, "cli": toolsety}
     if zgody:
@@ -1080,7 +1093,7 @@ def utworz_profil(inst: Instalacja, nazwa: str, model: dict, *, env: dict[str, s
         cfg["plugins"] = {"enabled": [WTYCZKA_ZGOD]}
         stan = p / "plugin-data" / WTYCZKA_ZGOD / "stan.json"      # tryb „pytaj”: pytanie o każdy zapis pliku
         stan.parent.mkdir(parents=True, exist_ok=True)
-        stan.write_text(json.dumps({"tryb": "pytaj", "przez": "test e2e"}) + "\n", encoding="utf-8")
+        stan.write_text(json.dumps({"tryb": tryb_zgod, "przez": "test e2e"}) + "\n", encoding="utf-8")
     inst.scal_config(p / "config.yaml", cfg, zastap=("model",))
     (p / "home").mkdir(exist_ok=True)              # terminal.home_mode: profile działa tylko z tym katalogiem
     plik_env = p / ".env"
@@ -1134,7 +1147,13 @@ class Brama:
             status = str(s.get("status") or "")
             if status == "waiting_for_approval":
                 ap = s.get("approval") if isinstance(s.get("approval"), dict) else {}
-                rid = str(ap.get("request_id") or "")
+                # Hermes 1.0: prośba to kontrolka przebiegu (`pending_controls`), a odpowiedź niesie jej numer
+                # i pokolenie wykonania (`execution_generation`)
+                kontrolki = [k for k in s.get("pending_controls") or [] if isinstance(k, dict) and k.get("kind") == "approval"]
+                ap = ap or (kontrolki[0] if kontrolki else {})
+                rid = str(ap.get("request_id") or ap.get("prompt_id") or "")
+                pokolenie = ({"execution_generation": s["execution_generation"]}
+                             if isinstance(s.get("execution_generation"), int) else {})
                 znak = rid or hashlib.sha256(json.dumps(ap, sort_keys=True, default=str).encode()).hexdigest()
                 if znak not in odpowiedziane:
                     odpowiedziane.add(znak)
@@ -1143,12 +1162,13 @@ class Brama:
                                    "wybory": ap.get("choices")})
                     if zgoda is None:
                         http("POST", self.url(profil, f"/v1/runs/{run_id}/approval"), klucz=klucz,
-                             dane={"choice": "deny", **({"request_id": rid} if rid else {})})
+                             dane={"choice": "deny", **({"request_id": rid} if rid else {}), **pokolenie})
                         raise BladE2E(f"nieoczekiwana prośba o zgodę: {prosby[-1]['opis']}")
                     st_z, d_z = http("POST", self.url(profil, f"/v1/runs/{run_id}/approval"), klucz=klucz,
-                                     dane={"choice": zgoda, **({"request_id": rid} if rid else {})})
+                                     dane={"choice": zgoda, **({"request_id": rid} if rid else {}), **pokolenie})
                     if st_z != 200:
-                        raise BladE2E(f"odpowiedź na prośbę o zgodę: HTTP {st_z} {skrot(str(d_z), 300)}")
+                        raise BladE2E(f"odpowiedź na prośbę o zgodę: HTTP {st_z} {skrot(str(d_z), 300)}; stan przebiegu: "
+                                      f"{skrot(json.dumps(s, ensure_ascii=False, default=str), 900)}")
             elif status in STATUSY_KONCOWE:
                 return {"run_id": run_id, "status": status, "output": str(s.get("output") or ""),
                         "prosby": prosby, "error": skrot(str(s.get("error") or ""), 500) or None}
@@ -1305,7 +1325,10 @@ def _doctor_status_panel(inst: Instalacja, rap: Raport, art: Path, dopusc: list,
 def _test_czatu_i_floty(inst: Instalacja, rap: Raport, art: Path, czas_karty: float) -> None:
     atrapa = Atrapa(art / "atrapa.jsonl")
     projekt = Path(tempfile.mkdtemp(prefix="jarvo-e2e-projekt-"))
-    klucz_czat, klucz_spec = secrets.token_hex(32), secrets.token_hex(32)
+    klucz_czat, klucz_spec, klucz_przegl = secrets.token_hex(32), secrets.token_hex(32), secrets.token_hex(32)
+    chrome = os.environ.get("JARVO_E2E_CHROME") or next(
+        (str(x) for x in [((w or {}).get("env") or {}).get("CHROME_PATH") for w in srodowisko.narzedzia(inst.u).values()
+                          if isinstance(w, dict)] if x and Path(str(x)).is_file()), "")
     zgody_dir = inst.u.jarvo_dane / "workspaces" / "test-e2e"
     brama = Brama(inst.port_api())
     karty: list[str] = []
@@ -1317,6 +1340,16 @@ def _test_czatu_i_floty(inst: Instalacja, rap: Raport, art: Path, czas_karty: fl
             utworz_profil(inst, PROFIL_SPEC, {"provider": "custom", "base_url": atrapa.adres(PROFIL_SPEC),
                                               "default": "atrapa"},
                           env={"API_SERVER_KEY": klucz_spec}, toolsety=["file"])
+            # zgody jak w profilach floty: Hermes w zadaniu z listy odmawia kodu (single_query_mode: deny), a wtyczka
+            # zgód w trybie auto przejmuje ocenę browser_exec
+            utworz_profil(inst, PROFIL_PRZEGL, {"provider": "custom", "base_url": atrapa.adres(PROFIL_PRZEGL),
+                                                "default": MODEL_PRZEGL},
+                          env={"API_SERVER_KEY": klucz_przegl}, zgody=True, tryb_zgod="auto",
+                          toolsety=["terminal", "file", "browser", "kanban"],
+                          dodatkowe={"approvals": {"mode": "smart", "timeout": 120, "cron_mode": "deny",
+                                                   "single_query_mode": "deny", "unattended_mode": "deny"},
+                                     "browser": {"engine": "auto", "executable_path": chrome,
+                                                 "user_data_dir": "przegladarka/profil"}})
         except BladE2E as e:
             rap.punkt("profile-testowe", "profile testowe na atrapie modelu", False, str(e))
             return
@@ -1420,17 +1453,60 @@ def _test_czatu_i_floty(inst: Instalacja, rap: Raport, art: Path, czas_karty: fl
                       + (", w logu „runs without a user present”" if bez_czl else "")
                       + (f"; przebiegi: {' | '.join(bledy_przebiegow)}" if bledy_przebiegow and not ok else "")
                       + (f"; podsumowanie: {skrot(str(d.get('latest_summary') or ''), 160)}" if ok else ""))
+
+        # 4. przeglądarka agenta (Hermes 1.0: browser_exec): w rozmowie bez pytania o zgodę, w zadaniu z listy bez
+        #    odmowy „BLOCKED” strażnika kodu Hermesa; z przeglądarką na maszynie wynik kodu (42) wraca do agenta
+        def wynik_przegladarki(tekst: str) -> tuple[bool, str]:
+            zly = "BLOCKED" in tekst or "runs arbitrary local Python" in tekst
+            return (not zly and ("42" in tekst if chrome else True)), skrot(tekst, 300)
+
+        gotowa, opis = brama.gotowa(PROFIL_PRZEGL, klucz_przegl)
+        nazwa = "browser_exec w rozmowie: bez pytania o zgodę i bez odmowy"
+        if not gotowa:
+            rap.punkt("przegladarka-rozmowa", nazwa, False, f"brama niegotowa: {opis}")
+        else:
+            try:
+                w = brama.przebieg(PROFIL_PRZEGL, klucz_przegl,
+                                   "[narzedzie:browser_exec " + json.dumps({"code": KOD_PRZEGL, "session": "e2e-rozmowa"}) + "]")
+                wyniki = [str(m.get("content") or "") for z in atrapa.zapytania(PROFIL_PRZEGL)
+                          for m in z.get("messages") or [] if m.get("role") == "tool"]
+                ok, pokaz = wynik_przegladarki(wyniki[-1] if wyniki else "")
+                rap.punkt("przegladarka-rozmowa", nazwa, w["status"] == "completed" and bool(wyniki) and ok,
+                          f"{w['status']}, próśb {len(w['prosby'])}, przeglądarka: {chrome or 'brak na maszynie'}; "
+                          f"wynik narzędzia: {pokaz or 'BRAK'}")
+            except BladE2E as e:
+                rap.punkt("przegladarka-rozmowa", nazwa, False, str(e))
+        nazwa = "browser_exec w zadaniu z listy: bez odmowy strażnika Hermesa"
+        znak = "e2e-" + secrets.token_hex(4)
+        r = inst.hermes("kanban", "create", f"Test e2e: przeglądarka {znak}", "--assignee", PROFIL_PRZEGL,
+                        "--body", "Karta testu instalacji natywnej: browser_exec (tests/live/natywnie_e2e.py).",
+                        "--max-retries", "1", "--idempotency-key", znak, "--json", czas=180)
+        karta = json_z_wyjscia(r.out)
+        ident = str((karta or {}).get("id") or "") if isinstance(karta, dict) else ""
+        if not ident:
+            rap.punkt("przegladarka-karta", nazwa, False, f"hermes kanban create: kod {r.kod}: {skrot(r.tekst, 400)}")
+        else:
+            karty.append(ident)
+            d = czekaj_na_karte(inst, ident, czas_karty)
+            zadanie = d.get("task") if isinstance(d.get("task"), dict) else {}
+            zapisz_json(art / f"kanban-{ident}.json", json.loads(bez_sekretow(json.dumps(d, ensure_ascii=False))))
+            podsumowanie = str(d.get("latest_summary") or "")
+            ok, pokaz = wynik_przegladarki(podsumowanie)
+            rap.punkt("przegladarka-karta", nazwa,
+                      zadanie.get("status") == "done" and podsumowanie.startswith("browser_exec:") and ok,
+                      f"karta {ident}: {zadanie.get('status') or 'brak stanu'}; podsumowanie: {pokaz or 'BRAK'}")
     finally:
         if karty:                                   # dyspozytor nie będzie ponawiał karty profilu, który zaraz znika
             inst.hermes("kanban", "archive", *karty, czas=120)
-        reszta = [x for x in (usun_profil(inst, p) for p in (PROFIL_CZAT, PROFIL_SPEC)) if x]
+        profile = (PROFIL_CZAT, PROFIL_SPEC, PROFIL_PRZEGL)
+        reszta = [x for x in (usun_profil(inst, p) for p in profile) if x]
         uwaga = ""
         if reszta and WINDOWS:
             # brama, która obsłużyła przebieg profilu, trzyma jego logs/.__agent.lock (Hermes kieruje logi do profili
             # i zwalnia je tylko we własnym procesie); Windows nie usunie otwartego pliku, więc usuwamy przy
             # zatrzymanym serwisie, jak zrobiłby to właściciel
             inst.jarvo_cmd("down", czas=180)
-            reszta = [x for x in (usun_profil(inst, p) for p in (PROFIL_CZAT, PROFIL_SPEC)) if x]
+            reszta = [x for x in (usun_profil(inst, p) for p in profile) if x]
             r = inst.jarvo_cmd("up", czas=300)
             uwaga = f" (przy zatrzymanym serwisie: brama trzymała logi profilu; jarvo up: kod {r.kod})"
             if r.kod != 0:
@@ -1439,7 +1515,7 @@ def _test_czatu_i_floty(inst: Instalacja, rap: Raport, art: Path, czas_karty: fl
         shutil.rmtree(projekt, ignore_errors=True)
         atrapa.zamknij()
         rap.punkt("sprzatanie", "profile testowe usunięte", not reszta,
-                  "; ".join(reszta) or f"{PROFIL_CZAT} i {PROFIL_SPEC} usunięte (hermes profile delete){uwaga}")
+                  "; ".join(reszta) or f"{', '.join(profile)} usunięte (hermes profile delete){uwaga}")
 
 
 def polecenie_sprawdz(a) -> int:

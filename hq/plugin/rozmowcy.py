@@ -77,7 +77,10 @@ def telegram_wlaczony(dane: Path) -> bool:
     """Brama łączy Telegram (`platforms.telegram.enabled` w `<dane>/config.yaml`; od 30.11 build wyłącza go bez
     JARVO_TELEGRAM=1): bez niego rozmówcy nie mają tematu Telegrama, a nagłówek nie pokazuje go we „wspólnej rozmowie”."""
     try:
-        import yaml
+        try:
+            import hermes_yaml as yaml          # Hermes 1.0: ruamel; PyYAML-a w jego środowisku nie ma
+        except ImportError:
+            import yaml
         cfg = yaml.safe_load((dane / "config.yaml").read_text(encoding="utf-8")) or {}
     except Exception:                                # brak albo zły config: jak Hermes, Telegram według tokenu
         return True

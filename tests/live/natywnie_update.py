@@ -149,8 +149,10 @@ def migawka_programu(u) -> dict[str, Any]:
     """Pliki `<program>` (rozmiar i czas zmiany, bez __pycache__ i .pyc: Python je dopisuje przy imporcie) i pliki
     stanu instalacji (treść), do sprawdzenia „ta sama wersja = nic”."""
     wpisy: dict[str, Any] = {}
+    # pliki robocze menedżera Hermesa: zamki pobierania i dziennik jego przebiegów
+    robocze = {os.path.join(u.program, "hermes", k) for k in ("cache", "logs")}
     for korzen, katalogi, pliki in os.walk(u.program):
-        katalogi[:] = [k for k in katalogi if k != "__pycache__"]
+        katalogi[:] = [k for k in katalogi if k != "__pycache__" and os.path.join(korzen, k) not in robocze]
         for p in pliki:
             if p.endswith(".pyc"):
                 continue

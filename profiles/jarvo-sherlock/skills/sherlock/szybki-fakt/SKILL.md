@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [research, facts, citations, lookup]
-    related_skills: [metoda-sherlocka, weryfikacja-faktow, cytowania, searxng-search]
+    related_skills: [metoda-sherlocka, weryfikacja-faktow, cytowania]
   jarvo:
     agent: jarvo-sherlock
     autonomy: A1

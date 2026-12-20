@@ -28,7 +28,7 @@ Budżet: ok. 6 wywołań narzędzi i 10 minut.
    `out/audyt.json`, `out/zrzuty/` i `out/zrzuty.jpg` (telefon 390 px i komputer 1440 px obok siebie, razem 1600 px).
 2. **Jedno** wywołanie wzroku na `out/zrzuty.jpg`. Coś wyraźnie zepsute (nakładające się elementy, ucięty
    tekst, pusty ekran)? Dopisz do `raport.md` sekcję `## Uwagi wizualne` z najwyżej 2 punktami. Nic → nic nie dopisujesz.
-   Twardy limit karty: **2 wywołania wzroku** (`vision_analyze` i `browser_vision` razem): montaż i najwyżej jedno
+   Twardy limit karty: **2 wywołania wzroku** (`vision_analyze`): montaż i najwyżej jedno
    przybliżenie (`out/zrzuty/390.png` albo `1440.png`), gdy montaż pokazuje podejrzany problem. Trzecie blokuje
    strażnik wtyczki `jarvo-wiedza`; czego nie rozstrzygniesz, zapisz słowami jako podejrzenie w „Uwagi wizualne”
    albo „Do głębszej analizy” i oddaj kartę.

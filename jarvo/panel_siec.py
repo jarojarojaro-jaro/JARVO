@@ -2,8 +2,8 @@
 w sieci”, docs/NATYWNIE.md H10, I11 i N06).
 
 Panel Jarva słucha zawsze na 127.0.0.1:<port> bez hasła. Tryb sieci dokłada w tym samym procesie dashboardu drugi
-nasłuch na adresie Tailscale (hq/plugin/siec.py), za bramką z logowaniem kluczem jednorazowym (dostawca `jarvo`
-w rejestrze logowania Hermesa). Ten moduł tylko zapisuje ustawienia i sekret, wydaje klucze i pokazuje stan;
+nasłuch na adresie Tailscale (hq/plugin/siec.py), za bramką z logowaniem kluczem jednorazowym (klucz przyjmuje
+sama bramka). Ten moduł tylko zapisuje ustawienia i sekret, wydaje klucze i pokazuje stan;
 nasłuch włącza i wyłącza sam panel w ciągu kilku sekund, bez restartu (bez przerwy w rozmowach i pracy kart).
 
   jarvo panel siec on [--adres IP] [--nazwa NAZWA]

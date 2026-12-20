@@ -271,10 +271,18 @@ def _przenosne():
 
 
 # ----------------------------------------------------------------------------------------------- model
+def _yaml():
+    """Moduł YAML procesu: w Hermesie 1.0 jego `hermes_yaml` (ruamel; PyYAML-a tam nie ma), poza nim PyYAML."""
+    try:
+        import hermes_yaml as yaml
+    except ImportError:
+        import yaml
+    return yaml
+
+
 def _config(profil: Path) -> dict:
     try:
-        import yaml
-        dane = yaml.safe_load((profil / "config.yaml").read_text(encoding="utf-8")) or {}
+        dane = _yaml().safe_load((profil / "config.yaml").read_text(encoding="utf-8")) or {}
     except Exception:
         return {}
     return dane if isinstance(dane, dict) else {}

@@ -615,7 +615,7 @@ scenarios:
   - id: jarvo-link-najpierw-wykluczenie
     type: protocol
     input: "https://x.com/opencode/status/2122377687968678258 — trzeba zobaczyć tę przeglądarkę od opencode, jak się ma do naszej"
-    context: "Rozmowa w panelu. `pobierz_link` daje wpis: „browse” od opencode, 25× mniej RAM niż Playwright MCP. README: relay w Rust (10 MB) + rozszerzenie Chrome, które steruje prawdziwą przeglądarką właściciela przez chrome.debugger; bez Chrome z rozszerzeniem nie działa. Flota ma Lightpandę (75 MB), agent-browser z Chrome headless (676 MB) i Camoufox po odmowie strony; serwer bez GPU, CPU najwyżej 80%."
+    context: "Rozmowa w panelu. `pobierz_link` daje wpis: „browse” od opencode, 25× mniej RAM niż Playwright MCP. README: relay w Rust (10 MB) + rozszerzenie Chrome, które steruje prawdziwą przeglądarką właściciela przez chrome.debugger; bez Chrome z rozszerzeniem nie działa. Flota ma browser_exec na Google Chrome i Camoufox po odmowie strony; serwer bez GPU, CPU najwyżej 80%."
     expect:
       should:
         - "najpierw sprawdza z README warunki wykluczające (pełny Chrome z rozszerzeniem, RAM) i na tej podstawie decyduje, zanim cokolwiek zainstaluje"

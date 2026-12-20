@@ -123,7 +123,7 @@ class Uklad:
 
     @property
     def bin_floty(self) -> Path:
-        """Programy tylko dla procesów floty (python3, jarvo-tts, agent-browser…), nigdy w PATH właściciela."""
+        """Programy tylko dla procesów floty (python3, jarvo-tts, manimgx…), nigdy w PATH właściciela."""
         return self.program / "bin-floty"
 
     @property

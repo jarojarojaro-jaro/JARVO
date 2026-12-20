@@ -2144,7 +2144,7 @@ zamiast JSON-a wyniku (`Os.wynikDelegacji`).
   Obraz telefonu (H.264, WebCodecs) działa tylko po https: `jarvo panel siec https on` (rozdział 2g).
   Ustawienia › Powiadomienia: „Otwieraj podgląd sam” (localStorage, domyślnie włączone od 25.11). Okno należy do otwartej
   rozmowy: przejście do innej rozmowy je zamyka. Podgląd śledzi urządzenie agenta do ręcznego wyboru urządzenia.
-- **Dziennik działań** pod obrazem (wzór dashboardu agent-browser): agent, zadanie (pierwsza linia wiadomości, od
+- **Dziennik działań** pod obrazem: agent, zadanie (pierwsza linia wiadomości, od
   której tura ruszyła), nazwa rozmowy i ostatnie 12 kroków: godzina z sekundami, ikona urządzenia, narzędzie i cel,
   wynik (czas kroku, „trwa”, „błąd”). Kroki pracujących przebiegów idą na żywo ze sklepu, a gdy nikt nie pracuje,
   zostaje ostatnia tura z osi rozmowy (`dziennikDzialan`).

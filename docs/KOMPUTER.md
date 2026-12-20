@@ -547,7 +547,7 @@ albo numer karty blokuje zapis. `odtworz` idzie tą samą drogą co `kroki`, wi�
 czekanie do 15 s przed następnym krokiem), na końcu tekst `sprawdz`; odmowę `element_zmieniony` (reklama dorysowana
 między celem a klikiem) ponawia do 5 razy z rosnącą przerwą. Krok, który nie pasuje, kończy odtworzenie z widokiem
 strony; agent robi go sam (`kroki`), a `odtworz` z `od` kończy ścieżkę i zapisuje poprawioną (kroki przed, kroki
-agenta, reszta; `naprawy` rośnie, skrót znika do następnego zapisu). Skrót (jak „saved flows” agent-browsera): gdy
+agenta, reszta; `naprawy` rośnie, skrót znika do następnego zapisu). Skrót (najpierw sam adres): gdy
 ścieżka kończy się pod adresem z wszystkimi parametrami (wyniki wyszukania z filtrem), każdy klik w niej zmienia adres,
 nic nie jest tajne i jest `sprawdz`, zapis dokłada ten adres ze znacznikami, a `odtworz` bez `od` idzie od razu pod
 niego i czeka na `sprawdz`; strona pod skrótem inna → cała ścieżka. Adres po kroku, który strona ustawia z opóźnieniem
@@ -737,26 +737,25 @@ tekstu, napisów z ekranu i adresów).
 
 ## 10. Przeglądarka agentów floty
 
-Agenci z toolsetem `browser` (każdy specjalista z przeglądarką, Jarvo w `cli`) pracują w przeglądarce Hermesa, nie na
+Agenci z toolsetem `browser` (każdy specjalista z przeglądarką, Jarvo w `cli`) pracują w przeglądarce Hermesa
+(`browser_exec`, na Google Chrome z systemu z trwałym katalogiem profilu `<HERMES_HOME>/przegladarka/profil`), nie na
 Komputerze Jarva. Wtyczka `jarvo-przegladarka` (`komputer/przegladarka_plugin`, włączona w każdym profilu przez
-`scripts/build.py`) daje im dwie rzeczy:
+`scripts/build.py`) daje im narzędzie do zakładania nowych kont agenta z sejfem haseł:
 
-- **Wyniki `browser_*` po polsku** (hak `transform_tool_result`): `browser_navigate` bez rad o planie Browserbase
-  i z rozpoznaniem blokady antybotowej po treści strony (droga floty: telefon, potem `kanban_block`), a `browser_click`,
-  `browser_press` i `browser_back` z widokiem strony po ustaleniu (`stan_po`).
 - **Nowe konto agenta z hasłem z sejfu**: narzędzie `browser_vault_new_login` (toolset `browser`, ta sama bramka
-  dostępności co `browser_vault_*` Hermesa). Na stronie rejestracji agent podaje `identifier` (e-mail albo login konta
+  dostępności co `browser_vault` Hermesa). Na stronie rejestracji agent podaje `identifier` (e-mail albo login konta
   agenta), opcjonalnie `label`, `dlugosc` (domyślnie 24, 12 do 64) i `znaki` (domyślnie tak: litery, cyfry i symbole
   `-_.!@#%+=`; `false` = tylko litery i cyfry). Narzędzie tworzy hasło (`secrets`), zapisuje je w lokalnym sejfie
   Hermesa profilu jako wpis `login` przypięty do originu strony (`identifier_type`, `identifier`, `password`) i wpisuje
-  je w każde widoczne pole hasła (hasło i powtórzenie) kanałem `browser_vault_fill`: inspekcja pól skryptem bez
-  sekretu, wpis tylko przez gniazdo CDP nadzorcy (nigdy przez argumenty CLI), z originem sprawdzonym w tym samym
-  skrypcie i bajtami hasła zgłoszonymi do redakcji wyników przeglądarki. Wynik to tylko `success`, `handle`, `origin`,
-  `identifier`, `wypelnione_pola` i `next`; hasło nie trafia do argumentów, wyniku, historii sesji, dziennika ani tekstu
-  błędu. Bez pola hasła na stronie nic nie jest zapisane, a wpis, którego strona nie przyjęła, jest usuwany. Później
-  agent loguje się zwykłym `browser_vault_fill` z uchwytem; dotąd `browser_vault_save_login` pytał właściciela o hasło
-  i w sesji bez okna (kanban, API) kończył się `prompt_unavailable`. Zasada dla agentów stoi w kontrakcie zlecenia
-  (`shared/protocol/kontrakt-zlecenia.md`, punkt 16).
+  je w każde widoczne pole hasła (hasło i powtórzenie) tym samym kanałem co `browser_vault` (`action="fill"`):
+  przypięcie do sprawdzonej karty (`_pinned_page_session`), inspekcja pól skryptem bez sekretu, wpis tylko przez
+  gniazdo CDP nadzorcy albo kanał wtyczki (nigdy przez argumenty CLI), z originem sprawdzonym w tym samym skrypcie,
+  weryfikacją odczytu (`_read_back`), zdjęciem stempli (`_stamps_removed`) i bajtami hasła zgłoszonymi do redakcji
+  wyników przeglądarki. Wynik to tylko `success`, `handle`, `origin`, `identifier`, `wypelnione_pola` i `next`; hasło
+  nie trafia do argumentów, wyniku, historii sesji, dziennika ani tekstu błędu. Bez pola hasła na stronie nic nie jest
+  zapisane, a wpis, którego strona nie przyjęła, jest usuwany. Później agent loguje się przez `browser_vault`
+  (`action="fill"`) z uchwytem z wyniku. Zasada dla agentów stoi w kontrakcie zlecenia
+  (`shared/protocol/kontrakt-zlecenia.md`, punkty 16 i 24).
 
 ## 11. Źródła
 

@@ -1662,7 +1662,7 @@ test("Podgląd na żywo: urządzenie z bieżącego kroku (telefon z argumentem p
   eq(u({ narzedzie: "pulpit", args: { cmd: "klik", x: 640, y: 360 } }), { rodzaj: "pulpit", u: "pulpit", punkt: { x: 640, y: 360 }, cmd: "klik" });
   eq(["komputer", "pulpit", "second"].map(NA_ZYWO.ikonaUrzadzenia), ["globe", "monitor", "phone"]);
   eq([NA_ZYWO.nazwaUrzadzenia("pulpit"), NA_ZYWO.nazwaUrzadzenia("komputer")], ["podglad.pulpit", "podglad.komputer"]);
-  for (const k of [{ narzedzie: "terminal", args: { phone: "first" } }, { narzedzie: "mcp__phone__list_phones" }, { narzedzie: "browser_click" },
+  for (const k of [{ narzedzie: "terminal", args: { phone: "first" } }, { narzedzie: "mcp__phone__list_phones" }, { narzedzie: "browser_exec" },
     { komentarz: "myśl", narzedzie: "mcp__phone__act" }, null]) assert.strictEqual(u(k), null, JSON.stringify(k));
   // bieżący krok: ostatni krok narzędzia pracującego przebiegu otwartej rozmowy, najnowszy z kilku; komentarze
   // pomijane; 24.11 właściciel: podgląd z rozmowy Jarva został w rozmowie Kernela, więc inne rozmowy się nie liczą
@@ -1994,7 +1994,7 @@ test("Os: krok pisania argumentów narzędzia (generuje) i postęp w pasku przy 
   eq(s.przebiegi.p1.kroki.length, 1);
   T.wymus = "pl";
   eq(Os.szczegolKroku(s.przebiegi.p1.kroki[0]), " plik…");
-  eq(Os.szczegolKroku({ narzedzie: "browser_navigate", detail: "", generuje: true }), " stronę…");
+  eq(Os.szczegolKroku({ narzedzie: "browser_exec", detail: "", generuje: true }), " stronę…");
   eq(Os.szczegolKroku({ narzedzie: "terminal", detail: "", generuje: true }), "…");
   // po 5 s ciszy przy generowaniu argumentów: pasek pokazuje tokeny i t/s dla modelu lokalnego
   z("przebieg.postep", { ostatnie_at: 101, postep: { lokalny: true, tokeny: 1240, tps: 48.2, cisza_s: 6 } }, "e.2");

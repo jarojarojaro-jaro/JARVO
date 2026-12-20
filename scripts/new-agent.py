@@ -202,10 +202,9 @@ terminal:
   cwd: "@@WORKSPACES_DIR@@/{name}"
   timeout: 600
 
-# Przeglądarka: browser_* przez agent-browser (nakładka Jarva) z Lightpandą; Windows: engine chrome z buildu (C06).
+# Przeglądarka: browser_exec na Chrome (natywnie build ustawia executable_path i trwały user_data_dir profilu).
 browser:
-  backend: "off"
-  engine: lightpanda
+  engine: auto
   inactivity_timeout: 120
 
 stt:

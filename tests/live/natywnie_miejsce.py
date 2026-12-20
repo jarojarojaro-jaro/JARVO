@@ -144,12 +144,12 @@ def zwolnione_w_logu(tekst: str) -> dict[str, int]:
     """Z ostatniego „Sprzątanie: zwolnione X GB (archiwa narzędzi A GB, cache uv B GB, …)” i ostatnich „Hermes:
     usunięte (web/)node_modules (N MB)” w dzienniku instalacji: {"razem", "archiwa narzędzi", "cache uv",
     "cache pixi", "node_modules"} w bajtach (brak wiersza = 0)."""
-    wynik = {"razem": 0, "archiwa narzędzi": 0, "cache uv": 0, "cache pixi": 0, "node_modules": 0}
+    wynik = {"razem": 0, "archiwa narzędzi": 0, "cache uv": 0, "cache pixi": 0, "sklep pnpm frontu": 0, "node_modules": 0}
     linie = [x for x in tekst.splitlines() if "Sprzątanie: zwolnione" in x]
     if linie:
         m = re.search(r"Sprzątanie: zwolnione ([\d,]+) GB", linie[-1])
         wynik["razem"] = _gb_z_logu(m.group(1)) if m else 0
-        for nazwa, ile in re.findall(r"(archiwa narzędzi|cache uv|cache pixi) ([\d,]+) GB", linie[-1]):
+        for nazwa, ile in re.findall(r"(archiwa narzędzi|cache uv|cache pixi|sklep pnpm frontu) ([\d,]+) GB", linie[-1]):
             wynik[nazwa] = _gb_z_logu(ile)
     node = re.findall(r"Hermes: usunięte ((?:web/)?node_modules) \((\d+) MB\)", tekst)
     ostatnie: dict[str, int] = {}
@@ -190,18 +190,22 @@ def czesci_w_szacunku(u: sciezki.Uklad, app: Path, platforma: str, biez: dict, p
     if jtesseract.projekt(app) is not None:
         dodaj("Tesseract", _rozmiar(jtesseract.katalog(u, app)))
     checkout = Path(str(biez.get("hermes") or ""))
-    dodaj("Hermes", _rozmiar(checkout) if checkout.name else 0)
+    dodaj("Hermes (checkout i środowisko)",
+          _rozmiar(checkout) + _rozmiar(checkout.parent / "installs") if checkout.name else 0)
+    if "narzędzia Hermesa (sklep pm)" in szac:
+        dodaj("narzędzia Hermesa (sklep pm)", _rozmiar(u.program / "hermes-store"))
     web = Path(str(biez.get("web_dist") or ""))
     front = _rozmiar(web) if web.name and not instalator._w_korzeniu(web, checkout) else 0
-    dodaj("front panelu i cache npm", front + _rozmiar(u.cache / "npm"))
+    dodaj("front panelu", front)
     dodaj("źródła skilli floty", sum(_rozmiar(z) for z in (u.cache / "build").glob("*@*")))
     dodaj("build floty", _rozmiar(u.build))
     dodaj("profile floty", _rozmiar(u.dane / "profiles"))
     if "archiwa narzędzi" in szac:
         dodaj("archiwa narzędzi", zwolnione["archiwa narzędzi"], szac["archiwa narzędzi"].szczyt)
-    uv = sum(szac[c].szczyt for c in ("cache uv venvów", "cache uv Hermesa") if c in szac)
-    if uv:
-        dodaj("cache uv (venvy i Hermes)", zwolnione["cache uv"], uv)
+    if "cache uv venvów" in szac:
+        dodaj("cache uv venvów", zwolnione["cache uv"], szac["cache uv venvów"].szczyt)
+    if "sklep pnpm frontu" in szac:
+        dodaj("sklep pnpm frontu", zwolnione["sklep pnpm frontu"], szac["sklep pnpm frontu"].szczyt)
     if "node_modules frontu" in szac:
         dodaj("node_modules frontu", zwolnione["node_modules"], szac["node_modules frontu"].szczyt)
     wynik = []

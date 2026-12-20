@@ -2658,15 +2658,20 @@ def czytaj_pamiec(plik: Path) -> dict:
 
 
 def _limity_pamieci_z_configu(profil: str | Path) -> dict[str, int] | None:
-    """Jawnie zapisane `memory.memory_char_limit` i `memory.user_char_limit` z `config.yaml` (parserem PyYAML
-    jak w Hermesie). Zwraca None przy błędzie odczytu, błędzie YAML albo braku PyYAML."""
+    """Jawnie zapisane `memory.memory_char_limit` i `memory.user_char_limit` z `config.yaml` (parserem Hermesa, poza
+    nim PyYAML). Zwraca None przy błędzie odczytu, błędzie YAML albo braku parsera."""
+    tekst_configu = Path(profil) / "config.yaml"
     try:
-        import yaml
+        try:
+            import hermes_yaml as yaml              # Hermes 1.0: ruamel; PyYAML-a w jego środowisku nie ma
+            wczytaj = yaml.safe_load
+        except ImportError:
+            import yaml                              # loader w C, gdy jest: 12 kB configu to 24 ms w czystym Pythonie
+            wczytaj = lambda t: yaml.load(t, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))  # noqa: E731
     except ImportError:
         return None
-    try:        # loader w C, gdy jest: config profilu to 12 kB i 24 ms w czystym Pythonie
-        dane = yaml.load((Path(profil) / "config.yaml").read_text(encoding="utf-8"),
-                         Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    try:
+        dane = wczytaj(tekst_configu.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return None
     if not isinstance(dane, dict):
