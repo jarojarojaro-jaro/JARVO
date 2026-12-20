@@ -8,7 +8,7 @@
 #
 # platformy: windows-x64, windows-arm64, macos-arm64, linux-x64, linux-arm64 (macOS Intel nie jest wspierany, I06).
 #   Windows arm64 bierze pliki x64 w emulacji (tylko Windows 11, I27), gdy nie ma natywnych albo brakuje im funkcji.
-#   macOS: minimum 15. pandoc 3.12.1 i qpdf 12.4.3 mają w LC_BUILD_VERSION minos 15.0, Lightpanda 1.0.9 minos 15.7.4
+#   macOS: minimum 15. pandoc 3.12.1 i qpdf 12.4.3 mają w LC_BUILD_VERSION minos 15.0, Lightpanda 1.0.10 minos 15.7.4
 #   (pandoc 3.15 i Lightpanda: uruchomienie na macOS 15 sprawdza natywnie.yml).
 # pliki.<platforma>: url (https), sha256, rozmiar (B), format (zip | tar.gz | tar.xz | tar.bz2 | plik),
 #   usun_poziom (ile katalogów zdjąć z początku ścieżek w archiwum), bin (katalogi do PATH procesów Jarva,
@@ -367,25 +367,25 @@ narzedzia:
         rozmiar: 1717234
         format: zip
 
-  # Lightpanda 1.0.9: pliki z wydania (Linux = bajt w bajt binarka /usr/bin/lightpanda z obrazu
-  # lightpanda/browser:1.0.9, który przypina infra/Dockerfile; tu bez strip). Telemetria i raporty awarii domyślnie
+  # Lightpanda 1.0.10: pliki z wydania (Linux = bajt w bajt binarka /usr/bin/lightpanda z obrazu
+  # lightpanda/browser:1.0.10, który przypina infra/Dockerfile; tu bez strip). Telemetria i raporty awarii domyślnie
   # włączone: wyłączają je zmienne niżej. Windows: żadne wydanie nie ma plików, silnik chrome (C06). Binarka ląduje
   # jako `lightpanda` (nazwa_pliku), bo agent-browser szuka jej w PATH. macOS: LC_BUILD_VERSION minos 15.7.4
   # (minimum Jarva: macOS 15; start na macOS 15 sprawdza natywnie.yml). Linux: glibc 2.35 (x64) i 2.38 (arm64).
   lightpanda:
     zrodlo: browser
-    wersja: "1.0.9"
+    wersja: "1.0.10"
     licencja: AGPL-3.0
     rola: "przeglądarka headless dla browser_* (agent-browser --engine lightpanda) i lightpanda fetch"
     pliki:
       windows-x64: &lp-brak
-        brak: "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.9)"
+        brak: "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.10)"
         zamiast: "Google Chrome z systemu (silnik chrome agent-browsera, jarvo/chrome.py)"
       windows-arm64: *lp-brak
       macos-arm64:
-        url: https://github.com/lightpanda-io/browser/releases/download/1.0.9/lightpanda-aarch64-macos
-        sha256: 89eae2ee0520f6b0c80519ba2fe3eb1395c52d80c1e41d6265cf3953943bf5a8
-        rozmiar: 92440600
+        url: https://github.com/lightpanda-io/browser/releases/download/1.0.10/lightpanda-aarch64-macos
+        sha256: b9d5c9ed8473f46e76e86fabe8fcb5d8b4e16311cfc300b455e39d20849ddb2e
+        rozmiar: 92351128
         format: plik
         nazwa_pliku: lightpanda
         bin: ["."]
@@ -393,17 +393,17 @@ narzedzia:
           LIGHTPANDA_DISABLE_TELEMETRY: "1"
           LIGHTPANDA_DISABLE_CORE_DUMP: "1"
       linux-x64:
-        url: https://github.com/lightpanda-io/browser/releases/download/1.0.9/lightpanda-x86_64-linux
-        sha256: 539417b087307056f3291b0792bfc4e50bec3cb408415b1fbc9af8ad66d58b06
-        rozmiar: 78091592
+        url: https://github.com/lightpanda-io/browser/releases/download/1.0.10/lightpanda-x86_64-linux
+        sha256: 72b2d02b9deddbd168e9aef5ee57636fd016585413d26f6d5846d48944343e82
+        rozmiar: 77882696
         format: plik
         nazwa_pliku: lightpanda
         bin: ["."]
         env: *lp-env
       linux-arm64:
-        url: https://github.com/lightpanda-io/browser/releases/download/1.0.9/lightpanda-aarch64-linux
-        sha256: af6c0a208abc64420b9d328e7eda5cf5da8e46d61862a74a4358b2368859a6b5
-        rozmiar: 75403336
+        url: https://github.com/lightpanda-io/browser/releases/download/1.0.10/lightpanda-aarch64-linux
+        sha256: 3e48324f29e8894e37794f32d6169b8f5a69bbbeda4744389f8511f0ce6c1260
+        rozmiar: 75337800
         format: plik
         nazwa_pliku: lightpanda
         bin: ["."]

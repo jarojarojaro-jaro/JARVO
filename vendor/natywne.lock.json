@@ -722,17 +722,17 @@
    }
   },
   "lightpanda": {
-   "wersja": "1.0.9",
+   "wersja": "1.0.10",
    "kiedy": "instalacja",
    "licencja": "AGPL-3.0",
    "zrodlo": "browser",
    "pliki": {
     "windows-x64": {
-     "brak": "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.9)",
+     "brak": "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.10)",
      "zamiast": "Google Chrome z systemu (silnik chrome agent-browsera, jarvo/chrome.py)"
     },
     "windows-arm64": {
-     "brak": "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.9)",
+     "brak": "Lightpanda nie wydaje plików na Windows (żadne wydanie do 1.0.10)",
      "zamiast": "Google Chrome z systemu (silnik chrome agent-browsera, jarvo/chrome.py)"
     },
     "macos-arm64": {
@@ -745,9 +745,9 @@
      },
      "format": "plik",
      "nazwa_pliku": "lightpanda",
-     "rozmiar": 92440600,
-     "sha256": "89eae2ee0520f6b0c80519ba2fe3eb1395c52d80c1e41d6265cf3953943bf5a8",
-     "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.9/lightpanda-aarch64-macos"
+     "rozmiar": 92351128,
+     "sha256": "b9d5c9ed8473f46e76e86fabe8fcb5d8b4e16311cfc300b455e39d20849ddb2e",
+     "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.10/lightpanda-aarch64-macos"
     },
     "linux-x64": {
      "bin": [
@@ -759,9 +759,9 @@
      },
      "format": "plik",
      "nazwa_pliku": "lightpanda",
-     "rozmiar": 78091592,
-     "sha256": "539417b087307056f3291b0792bfc4e50bec3cb408415b1fbc9af8ad66d58b06",
-     "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.9/lightpanda-x86_64-linux"
+     "rozmiar": 77882696,
+     "sha256": "72b2d02b9deddbd168e9aef5ee57636fd016585413d26f6d5846d48944343e82",
+     "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.10/lightpanda-x86_64-linux"
     },
     "linux-arm64": {
      "bin": [
@@ -773,9 +773,9 @@
      },
      "format": "plik",
      "nazwa_pliku": "lightpanda",
-     "rozmiar": 75403336,
-     "sha256": "af6c0a208abc64420b9d328e7eda5cf5da8e46d61862a74a4358b2368859a6b5",
-     "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.9/lightpanda-aarch64-linux"
+     "rozmiar": 75337800,
+     "sha256": "3e48324f29e8894e37794f32d6169b8f5a69bbbeda4744389f8511f0ce6c1260",
+     "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.10/lightpanda-aarch64-linux"
     }
    }
   },

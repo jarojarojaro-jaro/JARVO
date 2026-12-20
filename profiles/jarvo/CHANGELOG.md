@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Nowe wersje: Lightpanda 1.0.10, HyperFrames 0.10.49, Lighthouse 13.9.1.
+- Rutyna „Nowe wersje” sprawdza wydania raz w tygodniu, w poniedziałek o 7:15.
+- Kroki sesji Operatora i Kernela mają nazwy słowem („czeka na pracę w tle”, „uruchamia kod”), a rozwinięty krok w toku mówi, na co czeka.
 - Odmowa narzędzia jest dla Jarva wskazówką, co zrobić inaczej: stosuje radę i kończy polecenie, a właściciela prosi tylko o krok, którego bez niego nie da się zrobić.
 - W odpowiedziach o zakupie karta płatnicza zostaje „kartą”.
 - Zasady, mapa, skille i komunikaty odmów mówią o zabezpieczeniach bez osobnej nazwy.
