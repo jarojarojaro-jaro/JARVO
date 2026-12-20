@@ -75,10 +75,6 @@ STATUSY_EN = {
 }
 
 
-def czy_budzenie(tekst: str) -> bool:
-    return bool(WZOR.match(str(tekst or "")))
-
-
 def parsuj(tekst: str) -> dict | None:
     """{task_id, status, status_pl, status_en, ton, tytul, wykonawca, tablica, wynik?, uwagi?} albo None."""
     tekst = str(tekst or "")

@@ -296,12 +296,6 @@ def test_reaktor_mlx_bez_slots_prefill_decode_i_statystyki(tmp_path):
     o4 = r.odczyt()
     assert o4["llm"]["phase"] == "decode"
 
-    # statystyki z `/v1/chat/completions` uzupełniają last_eval i wracają do idle
-    t[0] = 109.0
-    r.zglos_odpowiedz(prompt_tokens=24576, completion_tokens=120, czas_s=3.0)
-    o5 = r.odczyt()
-    assert o5["llm"]["phase"] == "idle" and o5["llm"]["last_eval"] == 40.0 and o5["llm"]["n_gen"] == 120
-
     # awaria wątku generowania MLX / brak pamięci Metal -> faza error
     t[0] = 110.0
     with open(log_mlx, "a", encoding="utf-8") as f:

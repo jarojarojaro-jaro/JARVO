@@ -1249,23 +1249,6 @@ def zatrzymaj(w: Wpis, klucz: str | None = None, *, id_tury: str | None = None) 
                   f"Stop tury {tura.get('id') or '?'} z panelu, a skrzynki nie ma, więc nikt nie zrobi abortu")
 
 
-def ponow(w: Wpis, klucz: str) -> dict:
-    """Jawne ponowienie zakończonej lub wycofanej wiadomości pod nowym kluczem."""
-    znal = _znajdz(w, _plik_klucza(klucz))
-    if not znal:
-        raise ValueError("nie ma takiej wiadomości")
-    d = json.loads(znal[1].read_text(encoding="utf-8"))
-    if znal[0] == "nowe":
-        return {"plik": str(znal[1]), "nowy": False, "klucz": klucz}
-    baza = re.sub(r"-p\d+$", "", klucz)
-    n = 1
-    while _znajdz(w, _plik_klucza(f"{baza}-p{n}")):
-        n += 1
-    nowy = f"{baza}-p{n}"
-    r = wyslij(w, d.get("tekst") or "", nowy, d.get("media") or [], bool(d.get("lustro", True)))
-    return {**r, "klucz": nowy}
-
-
 def nowa_tura() -> str:
     return time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
 

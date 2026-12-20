@@ -3172,9 +3172,7 @@ class Rejestr:
 
     def _ze_statusu(self, p: dict, st: Mapping) -> None:
         s = str(st.get("status") or "")
-        if s in BRAMA_KONCOWE:
-            self._koniec_ze_statusu(p, st)
-        elif s == "waiting_for_approval":
+        if s == "waiting_for_approval":
             a = st.get("approval") or {}
             rid = str(a.get("request_id") or "")
             if rid and rid not in self._wygasle and (p.get("zgoda") or {}).get("request_id") != rid:

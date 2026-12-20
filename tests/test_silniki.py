@@ -323,7 +323,8 @@ def test_os_scalona_i_blok_powrotny(w):
     partia = [(Path("x"), {"tekst": "co zrobił?", "zrodlo": "panel", "klucz": "k9", "czas": "2026-12-10 10:05:00"})]
     tresc, _ = so.prompt(w, partia)
     assert tresc.index("<tury-innego-silnika>") < tresc.index("[Panel · gpu") and "→ bash: date" in tresc
-    assert czytnik.bez_obwiedni(tresc) == ("panel", "co zrobił?")
+    bloki = czytnik.bloki_obwiedni(tresc)
+    assert (bloki[0]["zrodlo"], "\n\n".join(b["tekst"] for b in bloki)) == ("panel", "co zrobił?")
     om.zapisz_silnik(w, omp_wie_do=len(obce))
     assert "<tury-innego-silnika>" not in so.prompt(w, partia)[0]
     assert "<tury-innego-silnika>" not in so.prompt(w, partia, linia_silnika="[Silnik tej tury: Grok Build]")[0]
