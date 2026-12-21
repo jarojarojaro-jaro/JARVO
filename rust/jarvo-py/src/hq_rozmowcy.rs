@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 
 use jarvo_rdzen::hq_rozmowcy as rdzen;
-use jarvo_rdzen::hq_rozmowcy::{BladOtoczenia, RaportDoDodania, Stat, SygKatalogu, SygKonfiguracji, SygPliku};
+use jarvo_rdzen::hq_rozmowcy::{
+    BladOtoczenia, Otoczenie, RaportDoDodania, Stat, SygKatalogu, SygKonfiguracji, SygPliku,
+};
 use pyo3::exceptions::{PyAttributeError, PyException, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -65,7 +67,7 @@ impl ObiektPy {
     }
 
     fn do_bound<'py>(&self, py: Python<'py>) -> Bound<'py, PyAny> {
-        self.0.bind(py).clone()
+        self.0.clone_ref(py).into_bound(py)
     }
 
     fn do_py(&self, py: Python<'_>) -> Py<PyAny> {
