@@ -31,9 +31,9 @@ pub fn wyjatek_floty(py: Python<'_>, blad: rdzen::BladFloty) -> PyErr {
 }
 
 /// Wywołanie rdzenia bez GIL; czekanie na zablokowaną bazę sprawdza sygnały Pythona (Ctrl+C daje KeyboardInterrupt).
-fn z_przerwaniem<T>(
+fn z_przerwaniem<T: Send>(
     py: Python<'_>,
-    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, rdzen::BladFloty>,
+    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, rdzen::BladFloty> + Send,
 ) -> PyResult<T> {
     let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| {
