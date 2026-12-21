@@ -265,25 +265,48 @@ fn bound_korzen(py: Python<'_>, k: &Kontekst, hermes_home: Option<&Bound<'_, PyA
     Ok(sciezka_py(py, &wynik)?.unbind())
 }
 
+fn skrypt_segment(py: Python<'_>, k: &Kontekst) -> PyResult<PathBuf> {
+    let v = z_slownika(py, &k.slownik, "SKRYPT")?;
+    sciezka_z(&v)
+}
+
 fn bound_skrypt(py: Python<'_>, k: &Kontekst, hermes_home: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
-    let hm = match hermes_home {
-        Some(o) if o.is_truthy()? => Some(sciezka_z(o)?),
-        _ => None,
-    };
-    let mut env = HashMap::new();
+    let mut kandydaci = Vec::new();
+    if let Some(o) = hermes_home
+        && o.is_truthy()?
+    {
+        let mut p = sciezka_z(o)?;
+        let nazwa = skrypt_segment(py, k)?;
+        p.push("scripts");
+        p.push(&nazwa);
+        kandydaci.push(system::pathlib(p.as_os_str()));
+    }
     let repo = env_get(py, k, "JARVO_REPO")?;
     if repo.is_truthy()? {
-        let repo_path = sciezka_z(&repo)?;
-        env.insert("JARVO_REPO".to_owned(), repo_path.into_os_string());
+        let repo_val = env_item(py, k, "JARVO_REPO")?;
+        let mut p = sciezka_z(&repo_val)?;
+        let nazwa = skrypt_segment(py, k)?;
+        p.push("profiles");
+        p.push("jarvo");
+        p.push("scripts");
+        p.push(&nazwa);
+        kandydaci.push(system::pathlib(p.as_os_str()));
     }
     let here_val = z_slownika(py, &k.slownik, "_HERE")?;
     let here = sciezka_z(&here_val)?;
-    let nazwa = tekst_wartosci(py, k, "SKRYPT")?;
-    let wynik = rdzen::skrypt_o_nazwie(&here, hm.as_deref(), &env, &nazwa);
-    match wynik {
-        Some(p) => Ok(sciezka_py(py, &p)?.unbind()),
-        None => Ok(py.None()),
+    let nazwa = skrypt_segment(py, k)?;
+    let mut p = rdzen::rodzic_pathlib(&rdzen::rodzic_pathlib(&here));
+    p.push("profiles");
+    p.push("jarvo");
+    p.push("scripts");
+    p.push(&nazwa);
+    kandydaci.push(system::pathlib(p.as_os_str()));
+    for kandydat in kandydaci {
+        if kandydat.is_file() {
+            return Ok(sciezka_py(py, &kandydat)?.unbind());
+        }
     }
+    Ok(py.None())
 }
 
 fn bound_python_narzedzi(py: Python<'_>, k: &Kontekst) -> PyResult<Py<PyAny>> {
@@ -354,17 +377,6 @@ fn bound_znane(
     urle_obj: &Bound<'_, PyAny>,
     hermes_home: &Bound<'_, PyAny>,
 ) -> PyResult<Py<PyAny>> {
-    let mut urle = Vec::new();
-    for element in urle_obj.try_iter()? {
-        let element = element?;
-        if element.cast::<PyString>().is_err() {
-            let typ = element.get_type().name()?.to_string_lossy().into_owned();
-            return Err(PyAttributeError::new_err(format!(
-                "'{typ}' object has no attribute 'strip'"
-            )));
-        }
-        urle.push(element.str()?.to_string_lossy().into_owned());
-    }
     let korzen_f = z_slownika(py, &k.slownik, "_korzen")?;
     let korzen_val = korzen_f.call1((hermes_home.clone(),))?;
     let korzen = sciezka_z(&korzen_val)?;
@@ -381,6 +393,17 @@ fn bound_znane(
     } else {
         system::pathlib(korzen_jarva.join("knowledge").as_os_str())
     };
+    let mut urle = Vec::new();
+    for element in urle_obj.try_iter()? {
+        let element = element?;
+        if element.cast::<PyString>().is_err() {
+            let typ = element.get_type().name()?.to_string_lossy().into_owned();
+            return Err(PyAttributeError::new_err(format!(
+                "'{typ}' object has no attribute 'strip'"
+            )));
+        }
+        urle.push(element.str()?.to_string_lossy().into_owned());
+    }
     let slownik = &k.slownik;
     let klucz = |url: &str| -> Result<String, BladZnane> {
         let f = z_slownika(py, slownik, "_klucz_linku").map_err(BladZnane::Python)?;

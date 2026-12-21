@@ -114,7 +114,7 @@ fn nazwa_path(p: &Path) -> String {
 }
 
 /// `Path(p).parent` z pathlib: `"."` dla samej nazwy i dla `.`, korzeń dla korzenia.
-fn rodzic_pathlib(p: &Path) -> PathBuf {
+pub fn rodzic_pathlib(p: &Path) -> PathBuf {
     let n = system::pathlib(p.as_os_str());
     let b = system::bajty(n.as_os_str());
     let sep = if WINDOWS { b'\\' } else { b'/' };
@@ -1484,5 +1484,69 @@ mod testy {
         let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wynik = uruchom_proces(&argv, &pelne, Duration::from_secs(1), &mut || Ok(()));
         assert!(matches!(wynik, Err(BladUruchomienia::Uruchomienie(_))));
+    }
+
+    #[test]
+    fn katalog_linkow_i_sciezki() {
+        let t = Katalog::nowy();
+        let baza = t.sciezka();
+        let katalog = katalog_linkow(&baza);
+        let oczekiwany = system::pathlib(
+            baza.join("jarvo")
+                .join("workspaces")
+                .join("jarvo")
+                .join("linki")
+                .as_os_str(),
+        );
+        assert_eq!(katalog, oczekiwany);
+        assert_eq!(
+            zlacz_sciezki(&baza, &["jarvo", "missions"]),
+            system::pathlib(baza.join("jarvo").join("missions").as_os_str())
+        );
+    }
+
+    #[test]
+    fn dumps_zwiezly_jak_json_dumps() {
+        let mut mapa = Map::new();
+        mapa.insert("a".to_owned(), Value::Number(1.into()));
+        mapa.insert("b".to_owned(), Value::String("ż".to_owned()));
+        assert_eq!(dumps_zwiezly(&Value::Object(mapa)), "{\"a\":1,\"b\":\"ż\"}");
+    }
+
+    #[test]
+    fn znane_z_uzywa_funkcji_klucza_i_statusu() {
+        let t = Katalog::nowy();
+        let misje = t.sciezka().join("missions");
+        let skarbiec = t.sciezka().join("knowledge");
+        let teczki = misje.join("poboczne");
+        fs::create_dir_all(&teczki).unwrap();
+        fs::write(
+            teczki.join("temat.md"),
+            "- **Status:** otwarty\nhttps://x.com/a/status/12345\n",
+        )
+        .unwrap();
+        let notatki = skarbiec.join("podmioty");
+        fs::create_dir_all(&notatki).unwrap();
+        fs::write(notatki.join("wpis.md"), "https://x.com/a/status/12345").unwrap();
+        let mut klucze = 0;
+        let mut statusy = 0;
+        let wynik = znane_z::<Blad, _, _>(
+            &["https://x.com/a/status/12345".to_owned()],
+            &misje,
+            &skarbiec,
+            |url| {
+                klucze += 1;
+                Ok(klucz_linku(url))
+            },
+            |tekst| {
+                statusy += 1;
+                Ok(status_z_teczki(tekst))
+            },
+        )
+        .unwrap();
+        assert_eq!(klucze, 1);
+        assert_eq!(statusy, 1);
+        assert_eq!(wynik[0]["teczki"][0]["status"], "otwarty");
+        assert_eq!(wynik[0]["notatki"][0], "podmioty/wpis");
     }
 }

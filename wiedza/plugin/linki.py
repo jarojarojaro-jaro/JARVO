@@ -3,6 +3,7 @@
 Re-eksport z modułu natywnego jarvo_rdzen. Logika: rust/jarvo-rdzen/src/wiedza_linki.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/wiedza_linki.rs, budowa modułu: rust/README.md.
 """
+from __future__ import annotations
 import os as _os, sys as _sys
 from pathlib import Path as _Path
 _app = _os.environ.get("JARVO_REPO")
