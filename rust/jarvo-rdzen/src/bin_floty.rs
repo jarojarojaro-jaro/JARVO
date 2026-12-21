@@ -517,7 +517,7 @@ where
             zmiany.push(format!("koło {MODUL}"));
         }
         for nazwa in &chce {
-            let zrodlo = trampolina(&venv_python, *nazwa, sasiedzi)?;
+            let zrodlo = trampolina(&venv_python, nazwa, sasiedzi)?;
             if !zrodlo.is_file() {
                 return Err(E::from(Blad::komunikat(
                     Rodzaj::Programy,
@@ -525,7 +525,7 @@ where
                 )));
             }
             let dane = fs::read(&zrodlo).map_err(|e| E::from(Blad::systemu(e, &zrodlo)))?;
-            let plik_nazwa = nazwa_pliku(*nazwa);
+            let plik_nazwa = nazwa_pliku(nazwa);
             if zapisz_jesli_inne(&zlacz(&bin_dir, &plik_nazwa), &dane, false).map_err(E::from)? {
                 zmiany.push(plik_nazwa);
             }
@@ -545,7 +545,7 @@ where
                 },
                 _ => skrypt_sh(&[tekst(&venv_python), tekst(&dyspozytor), (*nazwa).to_owned()]),
             };
-            if zapisz_jesli_inne(&zlacz(&bin_dir, *nazwa), &tresc, true).map_err(E::from)? {
+            if zapisz_jesli_inne(&zlacz(&bin_dir, nazwa), &tresc, true).map_err(E::from)? {
                 zmiany.push((*nazwa).to_owned());
             }
         }
@@ -597,6 +597,7 @@ pub fn sprawdz(u: &Uklad) -> Result<Vec<(String, bool)>, Blad> {
 
 #[cfg(test)]
 mod testy {
+    use std::cell::RefCell;
     use std::collections::HashMap;
 
     use super::*;
@@ -777,12 +778,13 @@ mod testy {
         let (nazwa, kolo) = zbuduj_kolo(&mut atrapa).unwrap();
         assert_eq!(nazwa, "jarvo_programy_floty-1.0-py3-none-any.whl");
         let (nazwa2, kolo2) = zbuduj_kolo(&mut atrapa).unwrap();
-        assert_eq!((nazwa, kolo), (nazwa2, kolo2));
+        assert_eq!(nazwa, nazwa2);
+        assert_eq!(kolo, kolo2);
         let wpisy = czytaj_zip(&kolo);
         let nazwy: Vec<&str> = wpisy.iter().map(|(n, _, _)| n.as_str()).collect();
         assert_eq!(
             nazwy,
-            [
+            vec![
                 "jarvo_programy_floty.py",
                 "jarvo_programy_floty-1.0.dist-info/METADATA",
                 "jarvo_programy_floty-1.0.dist-info/WHEEL",
@@ -903,9 +905,9 @@ mod testy {
         let venv_python = przygotuj_venv(&u);
         let uv = t.sciezka().join("uv");
         let mut atrapa = Atrapa::nowa();
-        let mut logi = Vec::new();
+        let logi = RefCell::new(Vec::new());
         let mut log = |tekst: &str| -> Result<(), Blad> {
-            logi.push(tekst.to_owned());
+            logi.borrow_mut().push(tekst.to_owned());
             Ok(())
         };
         assert!(zainstaluj_kolo(&u, &venv_python, &uv, &mut log, &mut atrapa).unwrap());
@@ -913,19 +915,24 @@ mod testy {
         let plik = u.cache.join("bin-floty").join(nazwa_kola);
         assert!(plik.is_file());
         assert_eq!(
-            logi,
-            [format!(
+            *logi.borrow(),
+            vec![format!(
                 "programy floty: koło {nazwa_kola} w venvie narzędzi (bez sieci)"
             )]
         );
-        assert_eq!(atrapa.wywolania_env, [venv_python.clone()]);
+        assert_eq!(atrapa.wywolania_env, vec![venv_python.clone()]);
         let (argv, cwd, env) = &atrapa.wywolania_strumien[0];
         assert_eq!(argv[0], tekst(&uv));
-        assert_eq!(&argv[1..4], ["pip", "install", "--no-config"]);
-        assert_eq!(argv[4], "--python");
+        assert_eq!(argv[1].as_str(), "pip");
+        assert_eq!(argv[2].as_str(), "install");
+        assert_eq!(argv[3].as_str(), "--no-config");
+        assert_eq!(argv[4].as_str(), "--python");
         assert_eq!(argv[5], tekst(&venv_python));
-        assert_eq!(&argv[6..10], ["--offline", "--no-index", "--no-deps", "--no-cache"]);
-        assert_eq!(argv[10], "--reinstall");
+        assert_eq!(argv[6].as_str(), "--offline");
+        assert_eq!(argv[7].as_str(), "--no-index");
+        assert_eq!(argv[8].as_str(), "--no-deps");
+        assert_eq!(argv[9].as_str(), "--no-cache");
+        assert_eq!(argv[10].as_str(), "--reinstall");
         assert_eq!(argv[11], tekst(&plik));
         assert_eq!(cwd, &u.stan);
         assert_eq!(env, &atrapa.env);
@@ -940,7 +947,7 @@ mod testy {
         }
         assert!(!zainstaluj_kolo(&u, &venv_python, &uv, &mut log, &mut atrapa).unwrap());
         assert_eq!(atrapa.wywolania_strumien.len(), 1);
-        assert_eq!(logi.len(), 1);
+        assert_eq!(logi.borrow().len(), 1);
     }
 
     #[test]
@@ -989,9 +996,9 @@ mod testy {
         fs::create_dir_all(tess.parent().unwrap()).unwrap();
         fs::write(&tess, b"").unwrap();
         let mut atrapa = Atrapa::nowa();
-        let mut logi = Vec::new();
+        let logi = RefCell::new(Vec::new());
         let mut log = |tekst: &str| -> Result<(), Blad> {
-            logi.push(tekst.to_owned());
+            logi.borrow_mut().push(tekst.to_owned());
             Ok(())
         };
         let zmiany = przygotuj(
@@ -1005,15 +1012,15 @@ mod testy {
         .unwrap();
         assert_eq!(
             zmiany,
-            [
-                "jarvo_programy_floty.py",
-                "python3",
-                "jarvo-tts",
-                "jarvo-stt",
-                "jarvo-klucz",
-                "jarvo-model",
-                "jarvo-ekran",
-                "tesseract",
+            vec![
+                "jarvo_programy_floty.py".to_owned(),
+                "python3".to_owned(),
+                "jarvo-tts".to_owned(),
+                "jarvo-stt".to_owned(),
+                "jarvo-klucz".to_owned(),
+                "jarvo-model".to_owned(),
+                "jarvo-ekran".to_owned(),
+                "tesseract".to_owned(),
             ]
         );
         let bin_dir = u.program.join("bin-floty");
@@ -1040,15 +1047,15 @@ mod testy {
         );
         use std::os::unix::fs::PermissionsExt;
         assert_ne!(fs::metadata(bin_dir.join("python3")).unwrap().permissions().mode() & 0o100, 0);
-        assert_eq!(logi.len(), 8);
+        assert_eq!(logi.borrow().len(), 8);
         assert_eq!(
             przygotuj(&u, &venv_python, None, Some(&tess), &mut log, &mut atrapa).unwrap(),
             Vec::<String>::new()
         );
-        assert_eq!(logi.len(), 8);
+        assert_eq!(logi.borrow().len(), 8);
         assert_eq!(
             przygotuj(&u, &venv_python, None, None, &mut log, &mut atrapa).unwrap(),
-            [format!("-{}", nazwa_pliku("tesseract"))]
+            vec![format!("-{}", nazwa_pliku("tesseract"))]
         );
         assert!(!bin_dir.join(nazwa_pliku("tesseract")).exists());
         let programy = sprawdz(&u).unwrap();
@@ -1067,7 +1074,7 @@ mod testy {
         match blad {
             Blad::Komunikat {
                 rodzaj: Rodzaj::Programy,
-                komunikat,
+                tekst: komunikat,
             } => assert_eq!(
                 komunikat,
                 format!(
@@ -1109,7 +1116,7 @@ mod testy {
         }
         let programy = sprawdz(&u).unwrap();
         let nazwy: Vec<&str> = programy.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(nazwy, WSZYSTKIE);
+        assert_eq!(nazwy, WSZYSTKIE.to_vec());
         let mapa: HashMap<&str, bool> = programy.iter().map(|(n, j)| (n.as_str(), *j)).collect();
         assert!(mapa["python3"]);
         assert_eq!(mapa["jarvo-tts"], WINDOWS);

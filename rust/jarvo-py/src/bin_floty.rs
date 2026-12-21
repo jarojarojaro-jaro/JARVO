@@ -79,10 +79,7 @@ struct SasiedziPy<'py> {
 
 impl rdzen::Sasiedzi<BladWywolania> for SasiedziPy<'_> {
     fn punkty_wejscia(&mut self) -> Result<Vec<(String, String)>, BladWywolania> {
-        let modul = self
-            .py
-            .import("jarvo.programy_floty")
-            .map_err(BladWywolania)?;
+        let modul = self.py.import("jarvo.programy_floty").map_err(BladWywolania)?;
         let punkty = modul.getattr("PUNKTY_WEJSCIA").map_err(BladWywolania)?;
         let pary = punkty.call_method0("items").map_err(BladWywolania)?;
         let mut wynik = Vec::new();
@@ -98,10 +95,7 @@ impl rdzen::Sasiedzi<BladWywolania> for SasiedziPy<'_> {
     }
 
     fn wejscie_programu(&mut self, nazwa: &str) -> Result<String, BladWywolania> {
-        let modul = self
-            .py
-            .import("jarvo.programy_floty")
-            .map_err(BladWywolania)?;
+        let modul = self.py.import("jarvo.programy_floty").map_err(BladWywolania)?;
         let mapa = modul.getattr("WEJSCIE_PROGRAMU").map_err(BladWywolania)?;
         let wartosc = mapa.get_item(nazwa).map_err(BladWywolania)?;
         Ok(wartosc.str().map_err(BladWywolania)?.to_string_lossy().into_owned())
