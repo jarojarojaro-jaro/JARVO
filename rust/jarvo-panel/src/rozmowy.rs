@@ -1,13 +1,15 @@
 //! Rozmowy aplikacji Jarvo w panelu Rusta: odczyt tras `GET /rozmowy`, `GET /rozmowy/{wid}`,
 //! `GET /przebiegi/{pid}`, `GET /agenci` i `GET /rozmowcy` z `hq/plugin/trasy_rozmow.py`.
-//! Baza `rozmowy.db` jest otwierana tylko do odczytu i dzielona przez router; `System` jest
-//! wykonaniem `hq_rozmowy::Otoczenie` w Ruście (bez Pythona). Rodzic dokłada prefiks, klucz panelu
-//! i globalny CSRF zapisu; tu jest odczyt tylko z tej strony i nagłówek `x-jarvo-silnik`.
+//! `System` jest wykonaniem `hq_rozmowy::Otoczenie` w Ruście (bez Pythona): połączenia SQLite do
+//! zapisu i odczytu, prawa 0600 i identyfikatory z `getrandom`. `baza` otwiera `rozmowy.db` dla
+//! zapisu i odczytu (tworzy plik 0600 i migruje), a router czyta bez tworzenia bazy i zmiany praw,
+//! gdy `JARVO_PANEL_OBSERWATOR` nie jest `1`. Rodzic dokłada prefiks, klucz panelu i globalny CSRF
+//! zapisu; tu jest odczyt tylko z tej strony i nagłówek `x-jarvo-silnik`.
 
-use std::ffi::OsStr;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -22,6 +24,7 @@ use jarvo_rdzen::hq_omp_sesje::{self, BrakZaleznosci};
 use jarvo_rdzen::hq_rozmowcy;
 use jarvo_rdzen::hq_rozmowcy::Zaleznosci as _;
 use jarvo_rdzen::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
+use jarvo_rdzen::przenosne;
 use jarvo_rdzen::system;
 use percent_encoding::percent_decode_str;
 use serde_json::{json, Map, Value};
@@ -37,8 +40,14 @@ const ZLY_FILTR_EN: &str = "Unknown filter.";
 const ZLY_KURSOR_PL: &str = "Zły kursor listy.";
 const ZLY_KURSOR_EN: &str = "Bad list cursor.";
 
-/// Wykonanie `hq_rozmowy::Otoczenie` w Ruście: połączenia SQLite tylko do odczytu, zegar
-/// systemowy i identyfikatory. Panel czyta bazę, więc niczego w niej nie tworzy ani nie zmienia.
+fn teraz_systemowy() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+/// Wykonanie `hq_rozmowy::Otoczenie` w Ruście: połączenia SQLite do zapisu i odczytu, zegar
+/// systemowy, identyfikatory z `getrandom` i przenośny tryb 0600.
 #[derive(Debug)]
 pub(crate) struct System;
 
@@ -47,32 +56,28 @@ impl hq_rozmowy::Otoczenie for System {
     type Blad = BladSqlite;
 
     fn polacz(&mut self, sciezka: &Path) -> Result<BazaSqlite, BladSqlite> {
-        let flagi = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let conn = rusqlite::Connection::open_with_flags(sciezka, flagi)?;
-        conn.busy_timeout(std::time::Duration::from_millis(5000))?;
-        Ok(BazaSqlite::z_polaczenia(conn))
+        BazaSqlite::nowa(sciezka)
     }
 
     fn zegar(&mut self) -> Result<f64, BladSqlite> {
-        Ok(SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0.0, |d| d.as_secs_f64()))
+        Ok(teraz_systemowy())
     }
 
     fn nowe_id(&mut self, prefiks: &str, teraz: f64) -> Result<String, BladSqlite> {
-        let mut x = teraz.to_bits() ^ (u64::from(std::process::id()) << 32);
-        x ^= x >> 33;
-        x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
-        x ^= x >> 33;
-        Ok(hq_rozmowy::nowe_id(prefiks, teraz, &format!("{:08x}", x as u32)))
+        let mut los = [0u8; 4];
+        getrandom::getrandom(&mut los)
+            .map_err(|e| Blad::bez_sciezki(io::Error::other(e.to_string())))?;
+        let [a, b, c, d] = los;
+        let los_hex = format!("{a:02x}{b:02x}{c:02x}{d:02x}");
+        Ok(hq_rozmowy::nowe_id(prefiks, teraz, &los_hex))
     }
 
     fn migracje(&mut self) -> Result<Vec<String>, BladSqlite> {
         Ok(hq_rozmowy::MIGRACJE.iter().map(|s| (*s).to_owned()).collect())
     }
 
-    fn tryb_0600(&mut self, _sciezka: &Path) -> Result<(), BladSqlite> {
-        Ok(())
+    fn tryb_0600(&mut self, sciezka: &Path) -> Result<(), BladSqlite> {
+        przenosne::chron(sciezka, Some(false)).map_err(BladSqlite::from)
     }
 
     fn czy_oserror(&self, blad: &BladSqlite) -> bool {
@@ -88,55 +93,60 @@ impl hq_rozmowy::Otoczenie for System {
     }
 }
 
-/// `core.HOME`: HERMES_HOME wykonawcy (`<root>/profiles/<agent>`) wskazuje na `<root>`.
-fn korzen(home: &Path) -> PathBuf {
-    if home.parent().and_then(Path::file_name) == Some(OsStr::new("profiles"))
-        && let Some(korzen) = home.parent().and_then(Path::parent)
-    {
-        return if korzen.as_os_str().is_empty() {
-            PathBuf::from(".")
-        } else {
-            korzen.to_path_buf()
-        };
-    }
-    home.to_path_buf()
-}
-
 /// `plugin_api.FLEET_FILE`: `fleet.json` leży w katalogu wtyczki panelu (`<dane>/plugins/jarvo-hq/dashboard`).
 fn fleet_file(home: &Path) -> PathBuf {
-    let standard = home
-        .join("plugins")
+    home.join("plugins")
         .join("jarvo-hq")
         .join("dashboard")
-        .join("fleet.json");
-    if standard.is_file() {
-        return standard;
-    }
-    if let Some(kandydat) = home.parent().map(|p| p.join("fleet.json"))
-        && kandydat.is_file()
-    {
-        return kandydat;
-    }
-    standard
+        .join("fleet.json")
 }
 
-/// Repozytorium rozmów tylko do odczytu: `JARVO_DATA_DIR/state/rozmowy.db` albo
-/// `<HOME>/jarvo/state/rozmowy.db`. Brak pliku nie tworzy bazy ani katalogów.
-pub(crate) fn baza(home: &Path) -> Result<Rozmowy<BazaSqlite>, BladSqlite> {
-    let home = korzen(home);
-    let jarvo_dir = hq_hq_core::jarvo_dir(&home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
-    let sciezka = jarvo_dir.join("state").join("rozmowy.db");
-    if !sciezka.is_file() {
-        let flagi = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        drop(rusqlite::Connection::open_with_flags(&sciezka, flagi)?);
-    }
+fn katalog_jarvo(home: &Path) -> PathBuf {
+    hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref())
+}
+
+fn agencja(home: &Path) -> (Agenci, bool) {
+    let agenci_json = katalog_jarvo(home).join("state").join("agenci.json");
+    let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
+    (Agenci::nowy(fleet_file(home), agenci_json), tryb)
+}
+
+fn sciezka_bazy(home: &Path) -> PathBuf {
+    katalog_jarvo(home).join("state").join("rozmowy.db")
+}
+
+fn otworz_rozmowy(sciezka: PathBuf, migruj: bool) -> Result<Rozmowy<BazaSqlite>, BladSqlite> {
     let mut ot = System;
-    let mut przerwanie = || Ok::<(), std::io::Error>(());
+    let mut przerwanie = || Ok::<(), io::Error>(());
     let mut k = hq_rozmowy::Kontekst {
         ot: &mut ot,
         przerwanie: &mut przerwanie,
     };
-    Rozmowy::<BazaSqlite>::nowy(sciezka, &mut k)
+    let db = Rozmowy::<BazaSqlite>::nowy(sciezka, &mut k)?;
+    if migruj {
+        db.migruj(&mut k)?;
+    }
+    Ok(db)
+}
+
+/// Wspólne repozytorium rozmów dla zapisu i odczytu: `JARVO_DATA_DIR/state/rozmowy.db` albo
+/// `<HOME>/jarvo/state/rozmowy.db`. Tworzy katalog i plik 0600, otwiera zapis i wykonuje migracje.
+pub(crate) fn baza(home: &Path) -> Result<Rozmowy<BazaSqlite>, BladSqlite> {
+    otworz_rozmowy(sciezka_bazy(home), true)
+}
+
+/// Odczyt istniejącej bazy bez tworzenia pliku, migracji i zmiany praw (router, gdy panel nie jest
+/// obserwatorem).
+fn baza_odczytu(home: &Path) -> Result<Rozmowy<BazaSqlite>, BladSqlite> {
+    let sciezka = sciezka_bazy(home);
+    if !sciezka.is_file() {
+        drop(jarvo_rdzen::fundament::sqlite::otworz_ro(&sciezka, Duration::ZERO)?);
+    }
+    otworz_rozmowy(sciezka, false)
+}
+
+fn czy_obserwator() -> bool {
+    std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1")
 }
 
 #[derive(Clone)]
@@ -144,6 +154,7 @@ struct Stan {
     home: Arc<PathBuf>,
     db: Arc<Mutex<Option<Arc<Rozmowy<BazaSqlite>>>>>,
     hub: crate::strumien::Hub,
+    obserwator: bool,
 }
 
 impl Stan {
@@ -152,20 +163,30 @@ impl Stan {
         if let Some(db) = g.as_ref() {
             return Ok(db.clone());
         }
-        let db = Arc::new(baza(self.home.as_path())?);
+        let db = Arc::new(if self.obserwator {
+            baza(self.home.as_path())?
+        } else {
+            baza_odczytu(self.home.as_path())?
+        });
         *g = Some(db.clone());
         Ok(db)
     }
 }
 
-/// Trasy rozmów bez prefiksu wtyczki; `home` to HERMES_HOME (korzeń danych).
+/// Trasy rozmów bez prefiksu wtyczki; `home` to już korzeń danych (HERMES_HOME po `korzen_danych` w main).
 pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> Router {
-    let home = korzen(&home);
-    let db = baza(&home).ok().map(Arc::new);
+    let obserwator = czy_obserwator();
+    let db = if obserwator {
+        baza(&home)
+    } else {
+        baza_odczytu(&home)
+    };
+    let db = db.ok().map(Arc::new);
     let stan = Stan {
         home: Arc::new(home),
         db: Arc::new(Mutex::new(db)),
         hub,
+        obserwator,
     };
     Router::new()
         .route("/rozmowy", get(lista_rozmow))
@@ -213,44 +234,41 @@ fn parametr<'a>(pary: &'a [(String, String)], nazwa: &str) -> Option<&'a str> {
 }
 
 #[derive(Debug)]
-enum Limit {
-    Wartosc(i64),
-    ZaDuza,
-}
-
-#[derive(Debug)]
 enum LimitBlad {
     Parsing,
     Size,
 }
 
-/// Pydantic v2: liczba całkowita z napisu (znak i cyfry ASCII, bez spacji i podkreśleń); zbyt
-/// duża wartość jest poprawna dla Pydantic, a wiązanie PyO3 daje wtedy 500 (przepełnienie i64).
-fn parsuj_limit(s: &str) -> Result<Limit, LimitBlad> {
-    let b = s.as_bytes();
+/// Pydantic v2: napis bez białych znaków na brzegach, opcjonalny znak, cyfry ASCII (bez podkreśleń);
+/// zbyt duża liczba jest poprawna i przycinana do 1..50 jak w trasie (0 daje 50).
+fn parsuj_limit(s: &str) -> Result<i64, LimitBlad> {
+    let t = s.trim();
+    if t.len() > 4300 {
+        return Err(LimitBlad::Size);
+    }
+    let b = t.as_bytes();
     let (neg, cyfry) = match b.first().copied() {
-        Some(b'-') => (true, &s[1..]),
-        Some(b'+') => (false, &s[1..]),
-        _ => (false, s),
+        Some(b'-') => (true, &t[1..]),
+        Some(b'+') => (false, &t[1..]),
+        _ => (false, t),
     };
     if cyfry.is_empty() || !cyfry.bytes().all(|c| c.is_ascii_digit()) {
         return Err(LimitBlad::Parsing);
     }
-    if cyfry.len() > 4300 {
-        return Err(LimitBlad::Size);
+    if cyfry.bytes().all(|c| c == b'0') {
+        return Ok(50);
     }
-    match cyfry.parse::<u128>() {
-        Ok(u) if !neg && u <= i64::MAX as u128 => Ok(Limit::Wartosc(u as i64)),
-        Ok(u) if neg && u <= (i64::MAX as u128) + 1 => {
-            let v = if u == (i64::MAX as u128) + 1 {
-                i64::MIN
-            } else {
-                -(u as i64)
-            };
-            Ok(Limit::Wartosc(v))
+    if neg {
+        return Ok(1);
+    }
+    let mut wartosc = 0i64;
+    for c in cyfry.bytes() {
+        wartosc = wartosc * 10 + i64::from(c - b'0');
+        if wartosc >= 50 {
+            return Ok(50);
         }
-        _ => Ok(Limit::ZaDuza),
     }
+    Ok(wartosc)
 }
 
 fn blad_pydantic(typ: &str, komunikat: &str, wartosc: &str) -> Response {
@@ -271,12 +289,12 @@ fn blad_pydantic(typ: &str, komunikat: &str, wartosc: &str) -> Response {
 }
 
 fn id_poprawny(s: &str, prefiks: &str) -> bool {
-    let b = s.as_bytes();
-    b.len() == prefiks.len() + 21
-        && b.starts_with(prefiks.as_bytes())
-        && b[prefiks.len()..]
-            .iter()
-            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+    s.strip_prefix(prefiks).is_some_and(|reszta| {
+        reszta.len() == 21
+            && reszta
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    })
 }
 
 fn parsuj_kursor(przed: &str) -> Option<hq_rozmowy::KursorListy> {
@@ -284,12 +302,12 @@ fn parsuj_kursor(przed: &str) -> Option<hq_rozmowy::KursorListy> {
         Some(r) => (1i64, r),
         None => (0i64, przed),
     };
-    let czesci: Vec<&str> = reszta.split(':').collect();
-    if czesci.len() != 2 {
+    let (ts, id) = reszta.split_once(':')?;
+    if id.contains(':') {
         return None;
     }
-    let ts = jarvo_rdzen::fundament::json::parsuj::<f64>(czesci[0])?;
-    hq_rozmowy::kursor_zweryfikuj(ts, czesci[1].to_owned(), strefa).ok()
+    let ts = jarvo_rdzen::fundament::json::parsuj::<f64>(ts)?;
+    hq_rozmowy::kursor_zweryfikuj(ts, id.to_owned(), strefa).ok()
 }
 
 fn kursor_tekst(kursor: Option<hq_rozmowy::KursorListy>) -> Value {
@@ -337,15 +355,16 @@ fn payload_get<'a>(p: &'a Map<String, Value>, klucz: &str) -> Option<&'a Value> 
 
 /// `przebiegi.tura_tla`: id tury sesji omp śledzonej przez przebieg albo pusty napis.
 fn tura_tla(p: &Map<String, Value>) -> String {
-    let lancuch = match p.get("lancuch_id") {
-        Some(Value::String(s)) if !s.is_empty() => s.clone(),
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    };
     let z_systemu = matches!(p.get("zrodlo"), Some(Value::String(s)) if s.as_str() == "system");
-    let ma_wpis = p.get("wpis_id").is_some_and(prawdziwa);
-    match lancuch.strip_prefix("tura:") {
-        Some(reszta) if z_systemu && !ma_wpis => reszta.to_owned(),
+    if !z_systemu || p.get("wpis_id").is_some_and(prawdziwa) {
+        return String::new();
+    }
+    match p.get("lancuch_id") {
+        Some(Value::String(s)) => s.strip_prefix("tura:").unwrap_or("").to_owned(),
+        Some(v) if prawdziwa(v) => {
+            let tekst = tekst_pythona(v);
+            tekst.strip_prefix("tura:").unwrap_or("").to_owned()
+        }
         _ => String::new(),
     }
 }
@@ -443,7 +462,7 @@ fn watek_pelny(
     baza: &BazaSqlite,
     w: &Map<String, Value>,
 ) -> Result<Map<String, Value>, BladSqlite> {
-    let wid = w.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+    let wid = w.get("id").and_then(Value::as_str).unwrap_or("");
     let mut out = watek_krotki(w);
     out.insert(
         "utworzony_at".to_owned(),
@@ -453,7 +472,7 @@ fn watek_pelny(
         "tytul_zrodlo".to_owned(),
         w.get("tytul_zrodlo").cloned().unwrap_or(Value::Null),
     );
-    let czlonkowie = db.czlonkowie(baza, &wid, Some("rozmowa"))?;
+    let czlonkowie = db.czlonkowie(baza, wid, Some("rozmowa"))?;
     let pelni: Vec<Value> = czlonkowie
         .iter()
         .map(|c| {
@@ -465,14 +484,14 @@ fn watek_pelny(
         })
         .collect();
     out.insert("czlonkowie_pelni".to_owned(), Value::Array(pelni));
-    let aktywne = db.przebiegi_watku(baza, &wid, true)?;
+    let aktywne = db.przebiegi_watku(baza, wid, true)?;
     let aktywne_val: Vec<Value> = aktywne
         .iter()
         .filter(|p| p.get("zrodlo").and_then(Value::as_str) != Some("nadzor"))
         .map(|p| Value::Object(widok_przebiegu(p, false, None)))
         .collect();
     out.insert("przebiegi_aktywne".to_owned(), Value::Array(aktywne_val));
-    let do_ponowienia = db.przebiegi_do_ponowienia(baza, &wid, 5)?;
+    let do_ponowienia = db.przebiegi_do_ponowienia(baza, wid, 5)?;
     let ponowienia_val: Vec<Value> = do_ponowienia
         .iter()
         .map(|p| Value::Object(widok_przebiegu(p, false, None)))
@@ -481,7 +500,7 @@ fn watek_pelny(
         "przebiegi_do_ponowienia".to_owned(),
         Value::Array(ponowienia_val),
     );
-    let karty = db.karty_watku(baza, &wid)?;
+    let karty = db.karty_watku(baza, wid)?;
     let karty_val: Vec<Value> = karty.into_iter().map(Value::Object).collect();
     out.insert("karty".to_owned(), Value::Array(karty_val));
     Ok(out)
@@ -569,9 +588,7 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
     type Wpis = hq_omp_sesje::Wpis;
 
     fn teraz(&mut self) -> Result<f64, BladZ> {
-        Ok(SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0.0, |d| d.as_secs_f64()))
+        Ok(teraz_systemowy())
     }
 
     fn log(&mut self, _tekst: &str) -> Result<(), BladZ> {
@@ -728,7 +745,7 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
     }
 
     fn omp_stan(&mut self, w: &hq_omp_sesje::Wpis) -> Result<Value, BladZ> {
-        let mut przerwanie = || Ok::<(), std::io::Error>(());
+        let mut przerwanie = || Ok::<(), io::Error>(());
         let teraz = self.start.elapsed().as_secs_f64();
         hq_omp_sesje::stan(w, teraz, &mut przerwanie, &BrakZaleznosci).map_err(BladZ::from)
     }
@@ -755,10 +772,7 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
 }
 
 fn lista_rozmowcow_sync(db: &Rozmowy<BazaSqlite>, home: &Path) -> Result<Vec<Value>, BladZ> {
-    let jarvo_dir = hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
-    let agenci_json = jarvo_dir.join("state").join("agenci.json");
-    let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
-    let agenci = Agenci::nowy(fleet_file(home), agenci_json);
+    let (agenci, tryb) = agencja(home);
     let mut z = ZaleznosciRust {
         db,
         agenci,
@@ -795,13 +809,13 @@ struct BladWewnetrzny;
 async fn lista_rozmow(State(stan): State<Stan>, request: Request) -> Response {
     let pary = pary_zapytania(request.uri().query());
     let limit = match parametr(&pary, "limit") {
-        None => Limit::Wartosc(50),
+        None => 50,
         Some(s) => match parsuj_limit(s) {
             Ok(v) => v,
             Err(LimitBlad::Parsing) => {
                 return blad_pydantic(
                     "int_parsing",
-                    "Input should be a valid integer, unable to parse string into integer",
+                    "Input should be a valid integer, unable to parse string as an integer",
                     s,
                 );
             }
@@ -820,18 +834,14 @@ async fn lista_rozmow(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
-    let filtr = parametr(&pary, "filtr").unwrap_or("rozmowy").to_owned();
-    if !matches!(filtr.as_str(), "rozmowy" | "przypiete" | "archiwum" | "kosz") {
+    let filtr = parametr(&pary, "filtr").unwrap_or("rozmowy");
+    if !matches!(filtr, "rozmowy" | "przypiete" | "archiwum" | "kosz") {
         return crate::blad(422, "zle_dane", ZLY_FILTR_PL, ZLY_FILTR_EN);
     }
+    let filtr = filtr.to_owned();
     let q: String = parametr(&pary, "q").unwrap_or("").chars().take(200).collect();
     let przed = parametr(&pary, "przed").unwrap_or("").to_owned();
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladListy> {
-        let limit_bazy = match limit {
-            Limit::Wartosc(0) => 50,
-            Limit::Wartosc(v) => v,
-            Limit::ZaDuza => return Err(BladListy::Wewnetrzny),
-        };
         let db = stan.wspolna_baza().map_err(|_| BladListy::Wewnetrzny)?;
         let baza = db.polaczenie();
         let przed_k = if przed.is_empty() {
@@ -840,7 +850,7 @@ async fn lista_rozmow(State(stan): State<Stan>, request: Request) -> Response {
             Some(parsuj_kursor(&przed).ok_or(BladListy::ZlyKursor)?)
         };
         let (watki, dalej) = db
-            .lista(baza, &filtr, &q, limit_bazy, przed_k)
+            .lista(baza, &filtr, &q, limit, przed_k)
             .map_err(|_| BladListy::Wewnetrzny)?;
         let mut mapa = Map::new();
         mapa.insert(
@@ -936,10 +946,7 @@ async fn lista_agentow(State(stan): State<Stan>, request: Request) -> Response {
     }
     let home = stan.home.clone();
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladWewnetrzny> {
-        let jarvo_dir = hq_hq_core::jarvo_dir(home.as_path(), std::env::var("JARVO_DATA_DIR").ok().as_deref());
-        let agenci_json = jarvo_dir.join("state").join("agenci.json");
-        let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
-        let mut agenci = Agenci::nowy(fleet_file(home.as_path()), agenci_json);
+        let (mut agenci, tryb) = agencja(home.as_path());
         let lista = agenci.lista(tryb).map_err(|_| BladWewnetrzny)?;
         let mut out = Map::new();
         out.insert("agenci".to_owned(), Value::Array(lista));
