@@ -1,115 +1,125 @@
 //! Karty pracy w wątku (docs/HQ.md „Rozmowy”, „Karty pracy”): stan przekazań Jarva na żywo z tablicy kanbana
 //! i z sesji pracowników. Czysty Rust (SQLite przez rusqlite tylko do odczytu); testy: tests/test_karty.py.
-
+use crate::blad::{Blad, Rodzaj};
+use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
+use crate::system;
+use rusqlite::types::{Type, ValueRef};
+use rusqlite::{Connection, ErrorCode, OpenFlags, Row, ToSql};
+use serde_json::{Map, Value};
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
-
-use rusqlite::types::{Type, ValueRef};
-use rusqlite::{Connection, ErrorCode, OpenFlags, Row, ToSql};
-use serde_json::{Map, Value};
-
-use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
-use crate::system;
-
 type Przerwanie<'a> = &'a mut dyn FnMut() -> io::Result<()>;
 type Etykieta<'a, E> = &'a mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, E>;
 type Sql<T> = Result<rusqlite::Result<T>, Blad>;
-
 pub const WZOR_ID: &str = r"^t_[0-9a-f]{4,32}$";
 pub const NAJWIECEJ: usize = 40;
 pub const OKNO_SESJI: f64 = 120.0;
 pub const KROKI_PRZEBIEGU: usize = 80;
 pub const PODSUMOWANIE_MAKS: usize = 1600;
 pub const NOTATKA_MAKS: usize = 400;
-
-const ISTOTNE: [&str; 8] = [
-    "review_requested", "changes_requested", "completed", "blocked", "gave_up", "unblocked", "crashed",
-    "timed_out",
-];
-
-/// `_json(raw)` dla napisu: obiekt JSON albo pusty słownik.
+const SQL_SESJI: &str = "SELECT id, title, started_at FROM sessions WHERE source = 'kanban' AND started_at >= ? AND started_at <= ? ORDER BY started_at";
+const SQL_KROKU: &str = "SELECT content, tool_calls, timestamp FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1";
+const SQL_TYTUL: &str = "SELECT title FROM tasks WHERE id = ?";
+const SQL_URUCH: &str = "SELECT * FROM task_runs WHERE task_id = ? ORDER BY id";
+const SQL_ZDARZEN: &str = "SELECT kind, payload, run_id, created_at FROM task_events WHERE task_id = ? ORDER BY id";
+#[rustfmt::skip]
+const ISTOTNE: [&str; 8] = ["review_requested", "changes_requested", "completed", "blocked", "gave_up", "unblocked", "crashed", "timed_out"];
 pub fn json(raw: &str) -> Map<String, Value> {
-    if raw.is_empty() { return Map::new(); }
-    match serde_json::from_str::<Value>(raw) { Ok(Value::Object(m)) => m, _ => Map::new() }
+    if raw.is_empty() {
+        return Map::new();
+    }
+    match serde_json::from_str::<Value>(raw) {
+        Ok(Value::Object(m)) => m,
+        _ => Map::new(),
+    }
 }
-
-/// `_przytnij(tekst, n)`: skraca tekst do n znaków z wielokropkiem; dla n <= NOTATKA_MAKS zwija białe znaki.
 pub fn przytnij(tekst: &str, n: i64) -> String {
-    let t = if n <= NOTATKA_MAKS as i64 {
-        system::py_split(tekst).collect::<Vec<_>>().join(" ")
-    } else {
-        system::py_strip(tekst).to_owned()
-    };
+    let mut t = system::py_split(tekst).collect::<Vec<_>>().join(" ");
+    if n > NOTATKA_MAKS as i64 {
+        t = system::py_strip(tekst).to_owned();
+    }
     let znaki: Vec<char> = t.chars().collect();
-    if znaki.len() as i64 <= n { return t; }
+    if znaki.len() as i64 <= n {
+        return t;
+    }
     let mut stop = n - 1;
-    if stop < 0 { stop += znaki.len() as i64; }
+    if stop < 0 {
+        stop += znaki.len() as i64;
+    }
     let end = if stop <= 0 { 0 } else { (stop as usize).min(znaki.len()) };
-    format!("{}…", znaki[..end].iter().collect::<String>().trim_end_matches(system::py_isspace))
+    let przed: String = znaki[..end].iter().collect();
+    format!("{}…", przed.trim_end_matches(system::py_isspace))
 }
-/// Identyfikatory kart z zapytania: tylko `t_<hex>`, bez powtórek, najwyżej NAJWIECEJ.
 pub fn poprawne_id<'a>(ids: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for i in ids {
         let t = system::py_strip(i);
-        let ok = t.strip_prefix("t_").is_some_and(|r| (4..=32).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        let ok = t.strip_prefix("t_").is_some_and(|r| {
+            (4..=32).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        });
         if ok && !out.iter().any(|x| x == t) {
             out.push(t.to_owned());
-            if out.len() == NAJWIECEJ { break; }
         }
     }
+    out.truncate(NAJWIECEJ);
     out
 }
 fn dodaj_plik(out: &mut Vec<String>, p: &str) {
     let s = system::py_strip(p);
-    if s.is_empty() || s.ends_with('/') || s.ends_with('\\') || out.iter().any(|x| x == s) || Path::new(s).is_dir() { return; }
+    if s.is_empty() || s.ends_with('/') || s.ends_with('\\') || out.iter().any(|x| x == s) || Path::new(s).is_dir() {
+        return;
+    }
     out.push(s.to_owned());
 }
-/// `_pliki(*metadane)`: ścieżki plików z pól `artifacts` w kolejności, bez katalogów i powtórek, najwyżej 12.
-pub fn pliki(metadane: &[Map<String, Value>]) -> Result<Vec<String>, Blad> {
+fn artefakty(m: &Map<String, Value>) -> Option<&Value> {
+    m.get("artifacts").filter(|v| prawdziwa(v))
+}
+fn nieiterowalne(v: &Value) -> Blad {
+    let tekst = format!("'{}' object is not iterable", typ_pythona(v));
+    Blad::komunikat(Rodzaj::ZlyTyp, tekst)
+}
+pub fn pliki<'a>(metadane: impl IntoIterator<Item = &'a Map<String, Value>>) -> Result<Vec<String>, Blad> {
     let mut out: Vec<String> = Vec::new();
-    for m in metadane {
-        let Some(artefakty) = m.get("artifacts").filter(|v| prawdziwa(v)) else { continue };
+    for artefakty in metadane.into_iter().filter_map(artefakty) {
         match artefakty {
-            Value::Array(lista) => lista.iter().filter_map(Value::as_str).for_each(|s| dodaj_plik(&mut out, s)),
+            Value::Array(lista) => {
+                for s in lista.iter().filter_map(Value::as_str) {
+                    dodaj_plik(&mut out, s);
+                }
+            }
             Value::String(s) => s.chars().for_each(|c| {
                 let mut b = [0u8; 4];
                 dodaj_plik(&mut out, c.encode_utf8(&mut b));
             }),
             Value::Object(mapa) => mapa.keys().for_each(|k| dodaj_plik(&mut out, k)),
-            inne => return Err(Blad::komunikat(Rodzaj::ZlyTyp, format!("'{}' object is not iterable", typ_pythona(inne)))),
+            inne => return Err(nieiterowalne(inne)),
         }
     }
     Ok(out.into_iter().take(12).collect())
 }
-/// `_etap(status, assignee, wykonawca, recenzent, ostatnie)`.
-pub fn etap(status: &str, assignee: &str, wykonawca: &str, recenzent: Option<&str>, ostatnie: Option<&str>) -> &'static str {
-    let zmiana = ostatnie == Some("changes_requested");
+pub fn etap(status: &str, assignee: &str, wykonawca: &str, rec: Option<&str>, ost: Option<&str>) -> &'static str {
+    let zmiana = ost == Some("changes_requested");
     match status {
         "done" | "archived" => "gotowe",
         "review" => "do_oceny",
-        "blocked" if ostatnie == Some("gave_up") => "porzucona",
+        "blocked" if ost == Some("gave_up") => "porzucona",
         "blocked" => "zablokowana",
-        "running" if recenzent.is_some_and(|r| !r.is_empty() && assignee == r && wykonawca != r) => "ocena",
+        "running" if rec.is_some_and(|r| !r.is_empty() && assignee == r && wykonawca != r) => "ocena",
         "running" if zmiana => "poprawki",
         "running" => "pracuje",
         _ if zmiana => "poprawki",
         _ => "czeka",
     }
 }
-
-/// Błąd wywołania zwrotnego albo rdzenia; `jest_sqlite` mówi, czy to `sqlite3.Error` z Pythona.
 pub trait BladKarty: From<Blad> {
     fn jest_sqlite(&self) -> bool {
         false
     }
 }
 impl BladKarty for Blad {}
-/// Połączenie z bazą SQLite otwarte tylko do odczytu.
 pub struct Baza {
     conn: Connection,
 }
@@ -141,10 +151,11 @@ fn wywolaj<T, E: BladKarty>(wynik: Result<T, E>) -> Result<Option<T>, E> {
     }
 }
 fn jest_zajete(e: &rusqlite::Error) -> bool {
-    matches!(e.sqlite_error_code(), Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked))
+    matches!(
+        e.sqlite_error_code(),
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+    )
 }
-/// Ponawia operację SQLite, gdy baza jest chwilowo zablokowana, najwyżej 2 s (timeout=2 w Pythonie).
-/// Czekanie jest przerywalne: `przerwanie` wołane co 10 ms, a jego błąd kończy czekanie (Ctrl+C).
 fn sql_z_ponowieniem<T>(mut operacja: impl FnMut() -> rusqlite::Result<T>, p: Przerwanie<'_>) -> Sql<T> {
     let poczatek = Instant::now();
     let limit = Duration::from_secs(2);
@@ -161,9 +172,10 @@ fn sql_z_ponowieniem<T>(mut operacja: impl FnMut() -> rusqlite::Result<T>, p: Pr
         }
     }
 }
-/// `Path(db)` otwarte tylko do odczytu; brak pliku albo błąd otwarcia to None.
 pub fn polacz(path: &Path, p: Przerwanie<'_>) -> Result<Option<Baza>, Blad> {
-    if !path.is_file() { return Ok(None); }
+    if !path.is_file() {
+        return Ok(None);
+    }
     let flagi = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let wynik = sql_z_ponowieniem(|| Connection::open_with_flags(path, flagi), p)?;
     Ok(wynik.ok().map(|conn| Baza { conn }))
@@ -188,113 +200,99 @@ fn wartosc_sql(row: &Row<'_>, k: &str) -> rusqlite::Result<Value> {
         ValueRef::Blob(b) => Value::Array(b.iter().map(|x| Value::from(*x)).collect()),
     })
 }
-fn pobierz<T>(conn: &Connection, sql: &str, parametry: &[&dyn ToSql], mapuj: impl Fn(&Row<'_>) -> rusqlite::Result<T>, p: Przerwanie<'_>) -> Sql<Vec<T>> {
-    sql_z_ponowieniem(|| {
-        let mut stmt = conn.prepare(sql)?;
-        let mut rows = stmt.query(parametry)?;
-        let mut wynik = Vec::new();
-        while let Some(row) = rows.next()? {
-            sprawdz_teksty(row)?;
-            wynik.push(mapuj(row)?);
-        }
-        Ok(wynik)
-    }, p)
+macro_rules! wiersze {
+    ($conn:expr, $sql:expr, $par:expr, $mapuj:expr, $p:expr) => {
+        sql_z_ponowieniem(
+            || {
+                let mut stmt = $conn.prepare($sql)?;
+                let mut rows = stmt.query($par)?;
+                let mut wynik = Vec::new();
+                while let Some(row) = rows.next()? {
+                    sprawdz_teksty(row)?;
+                    wynik.push($mapuj(row)?);
+                }
+                Ok(wynik)
+            },
+            $p,
+        )
+    };
 }
-struct Zadanie {
-    id: String,
-    tytul: Option<String>,
-    assignee: Option<String>,
-    status: Option<String>,
-    started_at: Value,
-    completed_at: Value,
-    last_heartbeat_at: Value,
-    current_run_id: Option<i64>,
+#[rustfmt::skip]
+struct Zadanie { id: String, tytul: Option<String>, assignee: Option<String>, status: Option<String>, started_at: Value, completed_at: Value, last_heartbeat_at: Value, current_run_id: Option<i64> }
+#[rustfmt::skip]
+struct Uruch { id: i64, profile: Option<String>, started_at: Value, ended_at: Value, outcome: Option<String>, summary: Option<String>, metadata: Map<String, Value> }
+#[rustfmt::skip]
+struct Zdarzenie { kind: Option<String>, payload: Option<String> }
+fn zadanie_z(row: &Row<'_>) -> rusqlite::Result<Zadanie> {
+    Ok(Zadanie {
+        id: row.get("id")?,
+        tytul: row.get("title")?,
+        assignee: row.get("assignee")?,
+        status: row.get("status")?,
+        started_at: wartosc_sql(row, "started_at")?,
+        completed_at: wartosc_sql(row, "completed_at")?,
+        last_heartbeat_at: wartosc_sql(row, "last_heartbeat_at")?,
+        current_run_id: row.get("current_run_id")?,
+    })
 }
-struct Uruch {
-    id: i64,
-    profile: Option<String>,
-    started_at: Value,
-    ended_at: Value,
-    outcome: Option<String>,
-    summary: Option<String>,
-    metadata: Option<String>,
+fn uruch_z(row: &Row<'_>) -> rusqlite::Result<Uruch> {
+    Ok(Uruch {
+        id: row.get("id")?,
+        profile: row.get("profile")?,
+        started_at: wartosc_sql(row, "started_at")?,
+        ended_at: wartosc_sql(row, "ended_at")?,
+        outcome: row.get("outcome")?,
+        summary: row.get("summary")?,
+        metadata: row
+            .get::<_, Option<String>>("metadata")?
+            .as_deref()
+            .map(json)
+            .unwrap_or_default(),
+    })
 }
-struct Zdarzenie {
-    kind: Option<String>,
-    payload: Option<String>,
+fn zdarzenie_z(row: &Row<'_>) -> rusqlite::Result<Zdarzenie> {
+    Ok(Zdarzenie {
+        kind: row.get("kind")?,
+        payload: row.get("payload")?,
+    })
 }
 fn zadania(conn: &Connection, ids: &[String], p: Przerwanie<'_>) -> Sql<Vec<Zadanie>> {
     let sql = format!("SELECT * FROM tasks WHERE id IN ({})", vec!["?"; ids.len()].join(","));
-    let parametry: Vec<&dyn ToSql> = ids.iter().map(|s| s as &dyn ToSql).collect();
-    pobierz(
-        conn,
-        &sql,
-        &parametry,
-        |row| {
-            Ok(Zadanie {
-                id: row.get("id")?,
-                tytul: row.get("title")?,
-                assignee: row.get("assignee")?,
-                status: row.get("status")?,
-                started_at: wartosc_sql(row, "started_at")?,
-                completed_at: wartosc_sql(row, "completed_at")?,
-                last_heartbeat_at: wartosc_sql(row, "last_heartbeat_at")?,
-                current_run_id: row.get("current_run_id")?,
-            })
-        },
-        p,
-    )
+    let par: Vec<&dyn ToSql> = ids.iter().map(|s| s as &dyn ToSql).collect();
+    wiersze!(conn, &sql, par.as_slice(), zadanie_z, p)
 }
 fn uruchomienia(conn: &Connection, tid: &str, p: Przerwanie<'_>) -> Sql<Vec<Uruch>> {
-    let parametry: [&dyn ToSql; 1] = [&tid];
-    pobierz(
-        conn,
-        "SELECT * FROM task_runs WHERE task_id = ? ORDER BY id",
-        &parametry,
-        |row| {
-            Ok(Uruch {
-                id: row.get("id")?,
-                profile: row.get("profile")?,
-                started_at: wartosc_sql(row, "started_at")?,
-                ended_at: wartosc_sql(row, "ended_at")?,
-                outcome: row.get("outcome")?,
-                summary: row.get("summary")?,
-                metadata: row.get("metadata")?,
-            })
-        },
-        p,
-    )
+    let par: [&dyn ToSql; 1] = [&tid];
+    wiersze!(conn, SQL_URUCH, par.as_slice(), uruch_z, p)
 }
 fn zdarzenia(conn: &Connection, tid: &str, p: Przerwanie<'_>) -> Sql<Vec<Zdarzenie>> {
-    let parametry: [&dyn ToSql; 1] = [&tid];
-    pobierz(
-        conn,
-        "SELECT kind, payload, run_id, created_at FROM task_events WHERE task_id = ? ORDER BY id",
-        &parametry,
-        |row| {
-            Ok(Zdarzenie {
-                kind: row.get("kind")?,
-                payload: row.get("payload")?,
-            })
-        },
-        p,
-    )
+    let par: [&dyn ToSql; 1] = [&tid];
+    wiersze!(conn, SQL_ZDARZEN, par.as_slice(), zdarzenie_z, p)
 }
 fn float_z_json(v: &Value) -> Result<f64, Blad> {
     match v {
         Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        Value::Number(n) => n.as_f64().ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "could not convert number to float")),
+        Value::Number(n) => n
+            .as_f64()
+            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "could not convert number to float")),
         Value::String(s) => system::py_strip(s).parse::<f64>().map_err(|_| {
-            Blad::komunikat(Rodzaj::ZlaWartosc, format!("could not convert string to float: {}", system::repr_napisu(s)))
+            Blad::komunikat(
+                Rodzaj::ZlaWartosc,
+                format!("could not convert string to float: {}", system::repr_napisu(s)),
+            )
         }),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!("float() argument must be a string or a real number, not '{}'", typ_pythona(inne)),
+            format!(
+                "float() argument must be a string or a real number, not '{}'",
+                typ_pythona(inne)
+            ),
         )),
     }
 }
 fn blad_atrybutu(v: &Value) -> Blad {
-    Blad::komunikat(Rodzaj::BrakAtrybutu, format!("'{}' object has no attribute 'get'", typ_pythona(v)))
+    let tekst = format!("'{}' object has no attribute 'get'", typ_pythona(v));
+    Blad::komunikat(Rodzaj::BrakAtrybutu, tekst)
 }
 fn profil_wykonawcy(runs: &[Uruch], recenzent: Option<&str>) -> Option<String> {
     runs.iter().find_map(|r| {
@@ -302,41 +300,70 @@ fn profil_wykonawcy(runs: &[Uruch], recenzent: Option<&str>) -> Option<String> {
         (!p.is_empty() && Some(p) != recenzent).then(|| p.to_owned())
     })
 }
+fn wykonawca_z(runs: &[Uruch], recenzent: Option<&str>, assignee: &str) -> String {
+    if let Some(w) = profil_wykonawcy(runs, recenzent) {
+        return w;
+    }
+    runs.first()
+        .and_then(|r| r.profile.as_deref())
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| assignee.to_owned())
+}
+fn ostatni_summary<'a>(runs: &[&'a Uruch]) -> Option<&'a str> {
+    runs.iter()
+        .rev()
+        .find_map(|r| r.summary.as_deref().filter(|s| !s.is_empty()))
+}
+fn prawdziwe<'a>(p: &'a Map<String, Value>, klucz: &str) -> Option<&'a Value> {
+    p.get(klucz).filter(|v| prawdziwa(v))
+}
 fn utajnij_mape<E: From<Blad>>(
     mapa: &Map<String, Value>,
     utajnij: &mut dyn FnMut(&str) -> Result<Value, E>,
 ) -> Result<Map<String, Value>, E> {
-    mapa.iter()
-        .map(|(k, v)| {
-            let v = match v {
-                Value::String(s) => utajnij(s)?,
-                inne => inne.clone(),
-            };
-            Ok((k.clone(), v))
-        })
-        .collect::<Result<Map<String, Value>, E>>()
+    let mut nowy = Map::new();
+    for (k, v) in mapa {
+        let v = match v {
+            Value::String(s) => utajnij(s)?,
+            inne => inne.clone(),
+        };
+        nowy.insert(k.clone(), v);
+    }
+    Ok(nowy)
 }
-/// Sesja kanbana profilu, która ruszyła razem z przebiegiem (najbliższa po starcie; tytuł karty wygrywa).
-pub fn sesja_przebiegu(
-    state_db: &Path, started_at: &Value, tytul: &str, p: Przerwanie<'_>,
-) -> Result<(Option<String>, Option<Baza>), Blad> {
-    let Some(baza) = polacz(state_db, p)? else { return Ok((None, None)) };
-    if !prawdziwa(started_at) { return Ok((None, Some(baza))); }
-    let start = float_z_json(started_at)?;
-    let parametry: [&dyn ToSql; 2] = [&(start - 5.0), &(start + OKNO_SESJI)];
-    let zapytanie = pobierz(
-        &baza.conn,
-        "SELECT id, title, started_at FROM sessions WHERE source = 'kanban' AND started_at >= ? AND started_at <= ? ORDER BY started_at",
-        &parametry,
-        |row| Ok((row.get::<_, String>("id")?, row.get::<_, Option<String>>("title")?)),
-        p,
-    )?;
-    let Ok(rows) = zapytanie else { return Ok((None, Some(baza))) };
+type Sesja = (Option<String>, Option<Baza>);
+fn sesja_z(row: &Row<'_>) -> rusqlite::Result<(String, Option<String>)> {
+    Ok((row.get("id")?, row.get::<_, Option<String>>("title")?))
+}
+fn krok_z(row: &Row<'_>) -> rusqlite::Result<(Option<String>, Option<String>, Value)> {
+    Ok((
+        row.get::<_, Option<String>>("content")?,
+        row.get::<_, Option<String>>("tool_calls")?,
+        wartosc_sql(row, "timestamp")?,
+    ))
+}
+fn tytul_z(row: &Row<'_>) -> rusqlite::Result<Option<String>> {
+    row.get("title")
+}
+pub fn sesja_przebiegu(db: &Path, start: &Value, tytul: &str, p: Przerwanie<'_>) -> Result<Sesja, Blad> {
+    let Some(baza) = polacz(db, p)? else {
+        return Ok((None, None));
+    };
+    if !prawdziwa(start) {
+        return Ok((None, Some(baza)));
+    }
+    let start = float_z_json(start)?;
+    let par: [&dyn ToSql; 2] = [&(start - 5.0), &(start + OKNO_SESJI)];
+    let rows = wiersze!(&baza.conn, SQL_SESJI, par.as_slice(), sesja_z, p)?.unwrap_or_default();
     let tytul_strip = system::py_strip(tytul);
-    let wybrany = rows.iter().find(|(_, t)| system::py_strip(t.as_deref().unwrap_or("")) == tytul_strip).or_else(|| rows.first()).map(|(id, _)| id.clone());
+    let wybrany = rows
+        .iter()
+        .find(|(_, t)| system::py_strip(t.as_deref().unwrap_or("")) == tytul_strip)
+        .or_else(|| rows.first())
+        .map(|(id, _)| id.clone());
     Ok((wybrany, Some(baza)))
 }
-/// Ostatni krok z wiersza wiadomości asystenta: wywołanie narzędzia przez `etykieta` albo tekst.
 pub fn ostatni_krok_z_wiersza<E: From<Blad>>(
     content: Option<&str>,
     tool_calls: Option<&str>,
@@ -351,14 +378,15 @@ pub fn ostatni_krok_z_wiersza<E: From<Blad>>(
             _ => None,
         })
         .unwrap_or_default();
-    for tc in wywolania.iter().rev() {
-        if !prawdziwa(tc) { continue; }
-        let Some(mapa) = tc.as_object() else { return Err(blad_atrybutu(tc).into()) };
+    for tc in wywolania.iter().rev().filter(|tc| prawdziwa(tc)) {
+        let mapa = tc.as_object().ok_or_else(|| blad_atrybutu(tc))?;
         let funkcja = match mapa.get("function") {
             Some(v) if prawdziwa(v) => v.as_object().ok_or_else(|| blad_atrybutu(v))?,
             _ => continue,
         };
-        let Some(name) = funkcja.get("name").filter(|v| prawdziwa(v)) else { continue };
+        let Some(name) = funkcja.get("name").filter(|v| prawdziwa(v)) else {
+            continue;
+        };
         let e = etykieta(name, funkcja.get("arguments"))?;
         return Ok(Some(serde_json::json!({
             "ts": timestamp, "verb": e.get("verb"), "verb_en": e.get("verb_en"),
@@ -367,38 +395,24 @@ pub fn ostatni_krok_z_wiersza<E: From<Blad>>(
         })));
     }
     let tekst = content.unwrap_or("");
-    if system::py_strip(tekst).is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(serde_json::json!({"ts": timestamp, "tekst": przytnij(tekst, 200)})))
+    Ok((!system::py_strip(tekst).is_empty())
+        .then(|| serde_json::json!({"ts": timestamp, "tekst": przytnij(tekst, 200)})))
 }
-/// `_ostatni_krok(conn, sesja, etykieta)`: ostatnia wiadomość asystenta z wywołaniem narzędzia albo tekstem.
 pub fn ostatni_krok<E: From<Blad>>(
     baza: &Baza,
     sesja: &str,
     etykieta: Etykieta<'_, E>,
     p: Przerwanie<'_>,
 ) -> Result<Option<Value>, E> {
-    let parametry: [&dyn ToSql; 1] = [&sesja];
-    let zapytanie = pobierz(
-        &baza.conn,
-        "SELECT content, tool_calls, timestamp FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1",
-        &parametry,
-        |row| {
-            Ok((
-                row.get::<_, Option<String>>("content")?,
-                row.get::<_, Option<String>>("tool_calls")?,
-                wartosc_sql(row, "timestamp")?,
-            ))
-        },
-        p,
-    )
-    .map_err(E::from)?;
-    let Ok(rows) = zapytanie else { return Ok(None) };
-    let Some((content, tool_calls, timestamp)) = rows.into_iter().next() else { return Ok(None) };
+    let par: [&dyn ToSql; 1] = [&sesja];
+    let rows = wiersze!(&baza.conn, SQL_KROKU, par.as_slice(), krok_z, p)
+        .map_err(E::from)?
+        .unwrap_or_default();
+    let Some((content, tool_calls, timestamp)) = rows.into_iter().next() else {
+        return Ok(None);
+    };
     ostatni_krok_z_wiersza(content.as_deref(), tool_calls.as_deref(), &timestamp, etykieta)
 }
-/// `stan_kart(kanban_db, ids, *, recenzent, state_db, etykieta, utajnij)`: {task_id: karta} dla kart na tablicy.
 pub fn stan_kart<E: BladKarty>(
     kanban_db: &Path,
     ids: &[String],
@@ -406,14 +420,18 @@ pub fn stan_kart<E: BladKarty>(
     p: Przerwanie<'_>,
 ) -> Result<Map<String, Value>, E> {
     let ids = poprawne_id(ids.iter().map(String::as_str));
-    let baza = if ids.is_empty() { None } else { polacz(kanban_db, p).map_err(E::from)? };
+    let baza = if ids.is_empty() {
+        None
+    } else {
+        polacz(kanban_db, p).map_err(E::from)?
+    };
     let Some(baza) = baza else { return Ok(Map::new()) };
     let conn = &baza.conn;
     let mut out = Map::new();
+    #[rustfmt::skip]
     macro_rules! albo_out { ($e:expr) => { match wywolaj($e)? { Some(v) => v, None => return Ok(out) } }; }
-    macro_rules! sql_albo_out {
-        ($e:expr) => { match $e { Ok(Ok(v)) => v, Ok(Err(_)) => return Ok(out), Err(e) => return Err(E::from(e)) } };
-    }
+    #[rustfmt::skip]
+    macro_rules! sql_albo_out { ($e:expr) => { match $e { Ok(Ok(v)) => v, Ok(Err(_)) => return Ok(out), Err(e) => return Err(E::from(e)) } }; }
     let lista_zadan = sql_albo_out!(zadania(conn, &ids, p));
     for t in lista_zadan {
         let tid = t.id.clone();
@@ -423,43 +441,50 @@ pub fn stan_kart<E: BladKarty>(
         let status = t.status.unwrap_or_default();
         let tytul = t.tytul.unwrap_or_default();
         let recenzent = zrodla.recenzent;
-        let wykonawca = profil_wykonawcy(&runs, recenzent)
-            .or_else(|| runs.first().and_then(|r| r.profile.as_deref()).filter(|p| !p.is_empty()).map(str::to_owned))
-            .unwrap_or_else(|| assignee.clone());
-        let prace: Vec<&Uruch> = runs.iter().filter(|r| r.profile.as_deref() == Some(wykonawca.as_str())).collect();
-        let sedzia: Vec<&Uruch> = recenzent.filter(|r| !r.is_empty()).map_or_else(Vec::new, |rec| {
-            runs.iter().filter(|r| r.profile.as_deref() == Some(rec) && wykonawca.as_str() != rec).collect()
-        });
-        let ostatnie = zdarzenia.iter().rev().find_map(|z| z.kind.as_deref().filter(|k| ISTOTNE.contains(k)));
+        let wykonawca = wykonawca_z(&runs, recenzent, &assignee);
+        let w = wykonawca.as_str();
+        let prace: Vec<&Uruch> = runs.iter().filter(|r| r.profile.as_deref() == Some(w)).collect();
+        let sedzia: Vec<&Uruch> = match recenzent.filter(|r| !r.is_empty()) {
+            Some(rec) => runs
+                .iter()
+                .filter(|r| r.profile.as_deref() == Some(rec) && w != rec)
+                .collect(),
+            None => Vec::new(),
+        };
+        let ostatnie = zdarzenia
+            .iter()
+            .rev()
+            .find_map(|z| z.kind.as_deref().filter(|k| ISTOTNE.contains(k)));
         let mut notatka = String::new();
         let mut powod = String::new();
         for z in &zdarzenia {
             let p = z.payload.as_deref().map(json).unwrap_or_default();
             if z.kind.as_deref() == Some("heartbeat")
-                && let Some(n) = p.get("note").filter(|v| prawdziwa(v))
+                && let Some(n) = prawdziwe(&p, "note")
             {
                 notatka = tekst_pythona(n);
             }
             if matches!(z.kind.as_deref(), Some("blocked" | "changes_requested" | "gave_up")) {
-                let powod_w = p.get("reason").filter(|v| prawdziwa(v)).or_else(|| p.get("summary").filter(|v| prawdziwa(v)));
-                if let Some(w) = powod_w {
+                if let Some(w) = prawdziwe(&p, "reason").or_else(|| prawdziwe(&p, "summary")) {
                     powod = tekst_pythona(w);
                 }
             }
         }
-        let podsumowanie = prace.iter().rev().find_map(|r| r.summary.as_deref().filter(|s| !s.is_empty())).unwrap_or("");
-        let ocena = sedzia.iter().rev().find_map(|r| r.summary.as_deref().filter(|s| !s.is_empty())).unwrap_or("");
-        let metadane: Vec<Map<String, Value>> = runs.iter().rev().map(|r| r.metadata.as_deref().map(json).unwrap_or_default()).collect();
-        let lista_plikow = pliki(&metadane).map_err(E::from)?;
+        let podsumowanie = ostatni_summary(&prace).unwrap_or("");
+        let ocena = ostatni_summary(&sedzia).unwrap_or("");
+        let lista_plikow = pliki(runs.iter().rev().map(|r| &r.metadata)).map_err(E::from)?;
         let etap_karty = etap(&status, &assignee, &wykonawca, recenzent, ostatnie);
         let notatka_out = albo_out!((zrodla.utajnij)(&przytnij(&notatka, NOTATKA_MAKS as i64)));
         let podsumowanie_out = albo_out!((zrodla.utajnij)(&przytnij(podsumowanie, PODSUMOWANIE_MAKS as i64)));
-        let ocena_out = if etap_karty == "gotowe" {
-            albo_out!((zrodla.utajnij)(&przytnij(ocena, NOTATKA_MAKS as i64)))
-        } else { Value::String(String::new()) };
+        let mut ocena_out = Value::String(String::new());
+        if etap_karty == "gotowe" {
+            ocena_out = albo_out!((zrodla.utajnij)(&przytnij(ocena, NOTATKA_MAKS as i64)));
+        }
         let powod_out = albo_out!((zrodla.utajnij)(&przytnij(&powod, NOTATKA_MAKS as i64)));
-        let agent = if wykonawca.is_empty() { assignee.as_str() } else { wykonawca.as_str() };
-        let koniec = if etap_karty == "gotowe" { t.completed_at.clone() } else { Value::Null };
+        let agent = [assignee.as_str(), wykonawca.as_str()][usize::from(wykonawca.is_empty())];
+        let koniec = (etap_karty == "gotowe")
+            .then(|| t.completed_at.clone())
+            .unwrap_or(Value::Null);
         let Value::Object(mut karta) = serde_json::json!({
             "task_id": &tid, "tytul": &tytul, "agent": agent, "przypisany": &assignee,
             "etap": etap_karty, "od": &t.started_at, "koniec": koniec, "ostatnio": &t.last_heartbeat_at,
@@ -469,8 +494,16 @@ pub fn stan_kart<E: BladKarty>(
             unreachable!()
         };
         if status == "running" && !runs.is_empty() {
-            let biezacy = runs.iter().find(|r| Some(r.id) == t.current_run_id).unwrap_or_else(|| runs.last().expect("runs niepuste"));
-            let profil = biezacy.profile.as_deref().filter(|p| !p.is_empty()).map(str::to_owned).unwrap_or_else(|| assignee.clone());
+            let biezacy = runs
+                .iter()
+                .find(|r| Some(r.id) == t.current_run_id)
+                .or_else(|| runs.last())
+                .expect("runs niepuste");
+            let profil = biezacy
+                .profile
+                .clone()
+                .filter(|p| !p.is_empty())
+                .unwrap_or_else(|| assignee.clone());
             if let Some(sciezka) = albo_out!((zrodla.state_db)(&profil)) {
                 let (sesja, sconn) = sesja_przebiegu(&sciezka, &biezacy.started_at, &tytul, p).map_err(E::from)?;
                 if let Some(sesja) = sesja.filter(|s| !s.is_empty())
@@ -490,32 +523,27 @@ pub fn stan_kart<E: BladKarty>(
     }
     Ok(out)
 }
-/// `przebieg(kanban_db, tid, *, recenzent, state_db, wiadomosci, aktywnosc, utajnij)`: przebieg pracy karty.
 pub fn przebieg<E: From<Blad>>(
     kanban_db: &Path,
     tid: &str,
     zrodla: &mut PrzebiegZrodla<'_, E>,
     p: Przerwanie<'_>,
 ) -> Result<Vec<Value>, E> {
-    if poprawne_id([tid]).is_empty() { return Ok(Vec::new()); }
-    let Some(baza) = polacz(kanban_db, p).map_err(E::from)? else { return Ok(Vec::new()) };
-    let parametry: [&dyn ToSql; 1] = [&tid];
+    if poprawne_id([tid]).is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(baza) = polacz(kanban_db, p).map_err(E::from)? else {
+        return Ok(Vec::new());
+    };
+    let par: [&dyn ToSql; 1] = [&tid];
     let (tytul, runs) = {
-        let zadanie = pobierz(
-            &baza.conn,
-            "SELECT title FROM tasks WHERE id = ?",
-            &parametry,
-            |row| row.get::<_, Option<String>>("title"),
-            p,
-        )
-        .map_err(E::from)?;
-        let Ok(rows) = zadanie else { return Ok(Vec::new()) };
-        let Some(tytul) = rows.into_iter().next() else { return Ok(Vec::new()) };
-        let runs = match uruchomienia(&baza.conn, tid, p) {
-            Ok(Ok(v)) => v,
-            Ok(Err(_)) => return Ok(Vec::new()),
-            Err(e) => return Err(E::from(e)),
+        let rows = wiersze!(&baza.conn, SQL_TYTUL, par.as_slice(), tytul_z, p)
+            .map_err(E::from)?
+            .unwrap_or_default();
+        let Some(tytul) = rows.into_iter().next() else {
+            return Ok(Vec::new());
         };
+        let runs = uruchomienia(&baza.conn, tid, p).map_err(E::from)?.unwrap_or_default();
         (tytul.unwrap_or_default(), runs)
     };
     drop(baza);
@@ -534,12 +562,9 @@ pub fn przebieg<E: From<Blad>>(
             if let Some(sesja) = sesja.filter(|s| !s.is_empty()) {
                 let wiadomosci = (zrodla.wiadomosci)(&sciezka, &sesja)?;
                 let aktywnosc = (zrodla.aktywnosc)(&wiadomosci)?;
-                let lista = match aktywnosc {
-                    Value::Array(lista) => lista,
-                    inne => return Err(Blad::komunikat(Rodzaj::ZlyTyp, format!("'{}' object is not iterable", typ_pythona(&inne))).into()),
-                };
+                let lista = aktywnosc.as_array().cloned().ok_or_else(|| nieiterowalne(&aktywnosc))?;
                 for k in lista {
-                    let Some(mapa) = k.as_object() else { return Err(blad_atrybutu(&k).into()) };
+                    let mapa = k.as_object().ok_or_else(|| blad_atrybutu(&k))?;
                     if mapa.get("kind").and_then(Value::as_str) == Some("brief") {
                         continue;
                     }
@@ -548,9 +573,9 @@ pub fn przebieg<E: From<Blad>>(
                 }
             }
         }
-        let ocena = recenzent
-            .filter(|r| !r.is_empty())
-            .is_some_and(|rec| r.profile.as_deref() == Some(rec) && wykonawca.as_deref().is_some_and(|w| !w.is_empty() && w != rec));
+        let ocena = recenzent.filter(|r| !r.is_empty()).is_some_and(|rec| {
+            r.profile.as_deref() == Some(rec) && wykonawca.as_deref().is_some_and(|w| !w.is_empty() && w != rec)
+        });
         let rola = if ocena { "ocena" } else { "praca" };
         out.push(serde_json::json!({
             "profil": &r.profile, "rola": rola, "od": &r.started_at, "koniec": &r.ended_at,
@@ -559,7 +584,12 @@ pub fn przebieg<E: From<Blad>>(
     }
     let mut zostalo = KROKI_PRZEBIEGU;
     for wpis in out.iter_mut().rev() {
-        let Some(kroki) = wpis.as_object_mut().and_then(|m| m.get_mut("kroki")).and_then(Value::as_array_mut) else { continue };
+        let Some(mapa) = wpis.as_object_mut() else {
+            continue;
+        };
+        let Some(kroki) = mapa.get_mut("kroki").and_then(Value::as_array_mut) else {
+            continue;
+        };
         if kroki.len() > zostalo {
             kroki.drain(..kroki.len() - zostalo);
         }
@@ -567,7 +597,6 @@ pub fn przebieg<E: From<Blad>>(
     }
     Ok(out)
 }
-
 #[cfg(test)]
 mod testy {
     use std::collections::HashMap;
@@ -587,7 +616,9 @@ mod testy {
     const LEADY: &str = "[Z-1] 10 firm";
 
     fn pole<'a>(v: &'a Value, k: &str) -> &'a Value {
-        v.as_object().and_then(|m| m.get(k)).unwrap_or_else(|| panic!("brak klucza {k} w {v}"))
+        v.as_object()
+            .and_then(|m| m.get(k))
+            .unwrap_or_else(|| panic!("brak klucza {k} w {v}"))
     }
 
     fn tekst(v: &Value) -> &str {
@@ -642,31 +673,158 @@ mod testy {
         )
         .unwrap();
         let zadania = [
-            ("t_e4911a62", AUDYT, "jarvo", "running", T0, Some(T0 + 10), None, Some(T0 + 200), Some(20), Option::<String>::None),
-            ("t_2d67cf6c", KONK, "jarvo", "done", T0, Some(T0 + 10), Some(T0 + 500), Some(T0 + 480), None, None),
-            ("t_06f3c3fc", LEADY, "jarvo-lowca", "running", T0, Some(T0 + 10), None, Some(T0 + 900), Some(19), None),
-            ("t_00000aaa", "[Z-1] Grafiki", "jarvo-studio", "blocked", T0, None, None, None, None, None),
-            ("t_00000bbb", "[Z-1] Stopka", "jarvo-web", "ready", T0, None, None, None, None, None),
+            (
+                "t_e4911a62",
+                AUDYT,
+                "jarvo",
+                "running",
+                T0,
+                Some(T0 + 10),
+                None,
+                Some(T0 + 200),
+                Some(20),
+                Option::<String>::None,
+            ),
+            (
+                "t_2d67cf6c",
+                KONK,
+                "jarvo",
+                "done",
+                T0,
+                Some(T0 + 10),
+                Some(T0 + 500),
+                Some(T0 + 480),
+                None,
+                None,
+            ),
+            (
+                "t_06f3c3fc",
+                LEADY,
+                "jarvo-lowca",
+                "running",
+                T0,
+                Some(T0 + 10),
+                None,
+                Some(T0 + 900),
+                Some(19),
+                None,
+            ),
+            (
+                "t_00000aaa",
+                "[Z-1] Grafiki",
+                "jarvo-studio",
+                "blocked",
+                T0,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),
+            (
+                "t_00000bbb",
+                "[Z-1] Stopka",
+                "jarvo-web",
+                "ready",
+                T0,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),
         ];
         for z in zadania {
-            conn.execute("INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)", params![z.0, z.1, z.2, z.3, z.4, z.5, z.6, z.7, z.8, z.9]).unwrap();
+            conn.execute(
+                "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)",
+                params![z.0, z.1, z.2, z.3, z.4, z.5, z.6, z.7, z.8, z.9],
+            )
+            .unwrap();
         }
         let uruchomienia = [
-            (17, "t_e4911a62", "jarvo-web", "review", T0 + 10, Some(T0 + 180), Some("review_requested"), Some("Audyt gotowy: 5 problemów."), Some(json!({"artifacts": ["D:/Jarvo/dane/jarvo/missions/Z-1/audyt/out/audyt.md"]}).to_string())),
+            (
+                17,
+                "t_e4911a62",
+                "jarvo-web",
+                "review",
+                T0 + 10,
+                Some(T0 + 180),
+                Some("review_requested"),
+                Some("Audyt gotowy: 5 problemów."),
+                Some(json!({"artifacts": ["D:/Jarvo/dane/jarvo/missions/Z-1/audyt/out/audyt.md"]}).to_string()),
+            ),
             (20, "t_e4911a62", "jarvo", "running", T0 + 190, None, None, None, None),
-            (18, "t_2d67cf6c", "jarvo-sherlock", "review", T0 + 10, Some(T0 + 300), Some("review_requested"), Some("3 konkurentów ze źródłami."), Some(json!({"artifacts": ["D:/x/konkurencja.md"]}).to_string())),
-            (21, "t_2d67cf6c", "jarvo", "done", T0 + 310, Some(T0 + 500), Some("completed"), Some("Recenzja: zatwierdzam, 3 źródła sprawdzone."), None),
-            (19, "t_06f3c3fc", "jarvo-lowca", "running", T0 + 10, None, None, None, None),
+            (
+                18,
+                "t_2d67cf6c",
+                "jarvo-sherlock",
+                "review",
+                T0 + 10,
+                Some(T0 + 300),
+                Some("review_requested"),
+                Some("3 konkurentów ze źródłami."),
+                Some(json!({"artifacts": ["D:/x/konkurencja.md"]}).to_string()),
+            ),
+            (
+                21,
+                "t_2d67cf6c",
+                "jarvo",
+                "done",
+                T0 + 310,
+                Some(T0 + 500),
+                Some("completed"),
+                Some("Recenzja: zatwierdzam, 3 źródła sprawdzone."),
+                None,
+            ),
+            (
+                19,
+                "t_06f3c3fc",
+                "jarvo-lowca",
+                "running",
+                T0 + 10,
+                None,
+                None,
+                None,
+                None,
+            ),
         ];
         for z in uruchomienia {
-            conn.execute("INSERT INTO task_runs VALUES (?,?,?,?,?,?,?,?,?)", params![z.0, z.1, z.2, z.3, z.4, z.5, z.6, z.7, z.8]).unwrap();
+            conn.execute(
+                "INSERT INTO task_runs VALUES (?,?,?,?,?,?,?,?,?)",
+                params![z.0, z.1, z.2, z.3, z.4, z.5, z.6, z.7, z.8],
+            )
+            .unwrap();
         }
         let zdarzenia = [
-            ("t_06f3c3fc", Some(19i64), "heartbeat", Some(json!({"note": "Rozumiem zlecenie: 10 firm z sygnałem zakupu."}).to_string()), T0 + 20),
+            (
+                "t_06f3c3fc",
+                Some(19i64),
+                "heartbeat",
+                Some(json!({"note": "Rozumiem zlecenie: 10 firm z sygnałem zakupu."}).to_string()),
+                T0 + 20,
+            ),
             ("t_06f3c3fc", Some(19i64), "heartbeat", None, T0 + 900),
-            ("t_e4911a62", Some(17i64), "review_requested", Some(json!({"summary": "Audyt gotowy", "reviewer": "jarvo"}).to_string()), T0 + 180),
-            ("t_2d67cf6c", Some(21i64), "completed", Some(json!({"summary": "Recenzja: zatwierdzam"}).to_string()), T0 + 500),
-            ("t_00000aaa", None, "blocked", Some(json!({"reason": "Potrzebne logo w SVG"}).to_string()), T0 + 50),
+            (
+                "t_e4911a62",
+                Some(17i64),
+                "review_requested",
+                Some(json!({"summary": "Audyt gotowy", "reviewer": "jarvo"}).to_string()),
+                T0 + 180,
+            ),
+            (
+                "t_2d67cf6c",
+                Some(21i64),
+                "completed",
+                Some(json!({"summary": "Recenzja: zatwierdzam"}).to_string()),
+                T0 + 500,
+            ),
+            (
+                "t_00000aaa",
+                None,
+                "blocked",
+                Some(json!({"reason": "Potrzebne logo w SVG"}).to_string()),
+                T0 + 50,
+            ),
         ];
         for (tid, run, kind, payload, created) in zdarzenia {
             conn.execute(
@@ -687,7 +845,11 @@ mod testy {
         )
         .unwrap();
         for (sid, tytul, start, wiadomosci) in wiersze {
-            conn.execute("INSERT INTO sessions VALUES (?, 'kanban', ?, ?)", params![sid, tytul, start]).unwrap();
+            conn.execute(
+                "INSERT INTO sessions VALUES (?, 'kanban', ?, ?)",
+                params![sid, tytul, start],
+            )
+            .unwrap();
             for m in wiadomosci {
                 let tool_calls = m.get("tool_calls").map(|v| v.to_string());
                 conn.execute(
@@ -714,21 +876,36 @@ mod testy {
         sesje_db(
             &profile.join("jarvo-lowca").join("state.db"),
             &[
-                ("s-stara", "[Z-0] inna karta", (T0 - 4000) as f64, vec![
-                    json!({"role": "assistant", "tool_calls": [wywolanie("web_search", json!({"query": "stare"}), "c1")], "ts": (T0 - 3995) as f64}),
-                ]),
-                ("s-lowca", LEADY, (T0 + 15) as f64, vec![
-                    json!({"role": "assistant", "tool_calls": [wywolanie("skill_view", json!({"name": "lista-leadow"}), "c1")], "ts": (T0 + 20) as f64}),
-                    json!({"role": "tool", "tool_call_id": "c1", "content": "{}", "ts": (T0 + 21) as f64}),
-                    json!({"role": "assistant", "content": "Zaczynam od przetargów.", "tool_calls": [wywolanie("terminal", json!({"command": "python przetargi.py bzp --od 2026-10-12 --szukaj AI"}), "c2")], "ts": (T0 + 22) as f64}),
-                ]),
+                (
+                    "s-stara",
+                    "[Z-0] inna karta",
+                    (T0 - 4000) as f64,
+                    vec![
+                        json!({"role": "assistant", "tool_calls": [wywolanie("web_search", json!({"query": "stare"}), "c1")], "ts": (T0 - 3995) as f64}),
+                    ],
+                ),
+                (
+                    "s-lowca",
+                    LEADY,
+                    (T0 + 15) as f64,
+                    vec![
+                        json!({"role": "assistant", "tool_calls": [wywolanie("skill_view", json!({"name": "lista-leadow"}), "c1")], "ts": (T0 + 20) as f64}),
+                        json!({"role": "tool", "tool_call_id": "c1", "content": "{}", "ts": (T0 + 21) as f64}),
+                        json!({"role": "assistant", "content": "Zaczynam od przetargów.", "tool_calls": [wywolanie("terminal", json!({"command": "python przetargi.py bzp --od 2026-10-12 --szukaj AI"}), "c2")], "ts": (T0 + 22) as f64}),
+                    ],
+                ),
             ],
         );
         sesje_db(
             &profile.join("jarvo").join("state.db"),
-            &[("s-sedzia", AUDYT, (T0 + 192) as f64, vec![
-                json!({"role": "assistant", "content": "Sprawdzam raport na zimno.", "tool_calls": [wywolanie("read_file", json!({"path": "out/audyt.md"}), "c1")], "ts": (T0 + 197) as f64}),
-            ])],
+            &[(
+                "s-sedzia",
+                AUDYT,
+                (T0 + 192) as f64,
+                vec![
+                    json!({"role": "assistant", "content": "Sprawdzam raport na zimno.", "tool_calls": [wywolanie("read_file", json!({"path": "out/audyt.md"}), "c1")], "ts": (T0 + 197) as f64}),
+                ],
+            )],
         );
         profile
     }
@@ -769,7 +946,11 @@ mod testy {
             let rola = mapa.get("role").and_then(Value::as_str).unwrap_or("");
             let ts = mapa.get("timestamp").cloned().unwrap_or(Value::Null);
             if rola == "assistant" {
-                if let Some(content) = mapa.get("content").and_then(Value::as_str).filter(|s| !system::py_strip(s).is_empty()) {
+                if let Some(content) = mapa
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .filter(|s| !system::py_strip(s).is_empty())
+                {
                     items.push(json!({"ts": ts.clone(), "kind": "say", "text": system::py_strip(content)}));
                 }
                 let calls = match mapa.get("tool_calls") {
@@ -780,7 +961,9 @@ mod testy {
                 if let Some(Value::Array(calls)) = calls {
                     for c in calls {
                         let Some(cmapa) = c.as_object() else { continue };
-                        let Some(fn_map) = cmapa.get("function").and_then(Value::as_object) else { continue };
+                        let Some(fn_map) = cmapa.get("function").and_then(Value::as_object) else {
+                            continue;
+                        };
                         let nazwa = fn_map.get("name").and_then(Value::as_str).unwrap_or("?");
                         let args = fn_map.get("arguments");
                         let mut item = Value::Object(etykieta_test(&Value::String(nazwa.to_owned()), args));
@@ -811,19 +994,45 @@ mod testy {
         let db = kanban_swiat(tk);
         let profile = stan_swiat(tk);
         let mut state_db = state_db_z(profile);
-        let mut etykieta = |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(etykieta_test(name, args)) };
-        let ids: Vec<String> = ["t_e4911a62", "t_2d67cf6c", "t_06f3c3fc", "t_00000aaa", "t_00000bbb", "t_nieznana1", "zle id", "t_e4911a62"]
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect();
-        let mut zrodla = StanZrodla { recenzent: Some("jarvo"), state_db: &mut state_db, etykieta: &mut etykieta, utajnij };
+        let mut etykieta =
+            |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(etykieta_test(name, args)) };
+        let ids: Vec<String> = [
+            "t_e4911a62",
+            "t_2d67cf6c",
+            "t_06f3c3fc",
+            "t_00000aaa",
+            "t_00000bbb",
+            "t_nieznana1",
+            "zle id",
+            "t_e4911a62",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        let mut zrodla = StanZrodla {
+            recenzent: Some("jarvo"),
+            state_db: &mut state_db,
+            etykieta: &mut etykieta,
+            utajnij,
+        };
         stan_kart::<Blad>(&db, &ids, &mut zrodla, &mut || Ok(())).unwrap()
     }
 
     #[test]
     fn poprawne_id_filtruje_i_skraca() {
-        let ids = [" t_abcd ", "t_ABCD", "t_abc", "t_abcd", "zle id", "t_abcd\n", "t_0123456789abcdef"];
-        assert_eq!(poprawne_id(ids), vec!["t_abcd".to_string(), "t_0123456789abcdef".to_string()]);
+        let ids = [
+            " t_abcd ",
+            "t_ABCD",
+            "t_abc",
+            "t_abcd",
+            "zle id",
+            "t_abcd\n",
+            "t_0123456789abcdef",
+        ];
+        assert_eq!(
+            poprawne_id(ids),
+            vec!["t_abcd".to_string(), "t_0123456789abcdef".to_string()]
+        );
         let wiele: Vec<String> = (0..60).map(|i| format!("t_{i:08x}")).collect();
         let wynik = poprawne_id(wiele.iter().map(String::as_str));
         assert_eq!(wynik.len(), NAJWIECEJ);
@@ -833,12 +1042,42 @@ mod testy {
 
     #[test]
     fn etapy_kart() {
-        assert_eq!(etap("review", "jarvo", "jarvo-web", Some("jarvo"), Some("review_requested")), "do_oceny");
-        assert_eq!(etap("running", "jarvo-web", "jarvo-web", Some("jarvo"), Some("changes_requested")), "poprawki");
-        assert_eq!(etap("ready", "jarvo-web", "jarvo-web", Some("jarvo"), Some("changes_requested")), "poprawki");
-        assert_eq!(etap("blocked", "jarvo-web", "jarvo-web", Some("jarvo"), Some("gave_up")), "porzucona");
-        assert_eq!(etap("blocked", "jarvo-web", "jarvo-web", Some("jarvo"), Some("blocked")), "zablokowana");
-        assert_eq!(etap("archived", "jarvo-web", "jarvo-web", Some("jarvo"), None), "gotowe");
+        assert_eq!(
+            etap("review", "jarvo", "jarvo-web", Some("jarvo"), Some("review_requested")),
+            "do_oceny"
+        );
+        assert_eq!(
+            etap(
+                "running",
+                "jarvo-web",
+                "jarvo-web",
+                Some("jarvo"),
+                Some("changes_requested")
+            ),
+            "poprawki"
+        );
+        assert_eq!(
+            etap(
+                "ready",
+                "jarvo-web",
+                "jarvo-web",
+                Some("jarvo"),
+                Some("changes_requested")
+            ),
+            "poprawki"
+        );
+        assert_eq!(
+            etap("blocked", "jarvo-web", "jarvo-web", Some("jarvo"), Some("gave_up")),
+            "porzucona"
+        );
+        assert_eq!(
+            etap("blocked", "jarvo-web", "jarvo-web", Some("jarvo"), Some("blocked")),
+            "zablokowana"
+        );
+        assert_eq!(
+            etap("archived", "jarvo-web", "jarvo-web", Some("jarvo"), None),
+            "gotowe"
+        );
         assert_eq!(etap("running", "jarvo", "jarvo", Some("jarvo"), None), "pracuje");
         assert_eq!(etap("running", "jarvo", "jarvo-web", Some("jarvo"), None), "ocena");
         assert_eq!(etap("running", "jarvo-web", "jarvo-web", Some(""), None), "pracuje");
@@ -853,11 +1092,20 @@ mod testy {
         fs::create_dir(&katalog).unwrap();
         let obraz = tk.sciezka().join("post.png");
         let meta = json!({"artifacts": [obraz.to_string_lossy(), format!("{}/", tk.sciezka().join("fonts-spec").display()), katalog.to_string_lossy(), obraz.to_string_lossy()]});
-        assert_eq!(pliki(&[meta.as_object().unwrap().clone()]).unwrap(), vec![obraz.to_string_lossy().into_owned()]);
+        assert_eq!(
+            pliki(&[meta.as_object().unwrap().clone()]).unwrap(),
+            vec![obraz.to_string_lossy().into_owned()]
+        );
         let puste = json!({"artifacts": null});
         assert!(pliki(&[puste.as_object().unwrap().clone()]).unwrap().is_empty());
         let zle = json!({"artifacts": 5});
-        assert!(matches!(pliki(&[zle.as_object().unwrap().clone()]), Err(Blad::Komunikat { rodzaj: Rodzaj::ZlyTyp, .. })));
+        assert!(matches!(
+            pliki(&[zle.as_object().unwrap().clone()]),
+            Err(Blad::Komunikat {
+                rodzaj: Rodzaj::ZlyTyp,
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -913,7 +1161,10 @@ mod testy {
         assert_eq!(pole(audyt, "podsumowanie"), &json!("Audyt gotowy: 5 problemów."));
         assert_eq!(pole(audyt, "proby"), &json!(1));
         assert_eq!(pole(audyt, "koniec"), &Value::Null);
-        assert_eq!(pole(audyt, "pliki"), &json!(["D:/Jarvo/dane/jarvo/missions/Z-1/audyt/out/audyt.md"]));
+        assert_eq!(
+            pole(audyt, "pliki"),
+            &json!(["D:/Jarvo/dane/jarvo/missions/Z-1/audyt/out/audyt.md"])
+        );
         assert_eq!(pole(audyt, "ocena"), &json!(""));
         assert_eq!(pole(pole(audyt, "teraz"), "verb"), &json!("czyta"));
         assert_eq!(pole(pole(audyt, "teraz"), "detail"), &json!("out/audyt.md"));
@@ -927,12 +1178,18 @@ mod testy {
         assert_eq!(pole(konk, "pliki"), &json!(["D:/x/konkurencja.md"]));
         let leady = wynik.get("t_06f3c3fc").unwrap();
         assert_eq!(pole(leady, "etap"), &json!("pracuje"));
-        assert_eq!(pole(leady, "notatka"), &json!("Rozumiem zlecenie: 10 firm z sygnałem zakupu."));
+        assert_eq!(
+            pole(leady, "notatka"),
+            &json!("Rozumiem zlecenie: 10 firm z sygnałem zakupu.")
+        );
         assert_eq!(pole(pole(leady, "teraz"), "verb"), &json!("terminal"));
         assert!(tekst(pole(pole(leady, "teraz"), "detail")).contains("przetargi.py bzp"));
         assert_eq!(pole(leady, "ostatnio"), &json!(T0 + 900));
         assert_eq!(pole(wynik.get("t_00000aaa").unwrap(), "etap"), &json!("zablokowana"));
-        assert_eq!(pole(wynik.get("t_00000aaa").unwrap(), "powod"), &json!("Potrzebne logo w SVG"));
+        assert_eq!(
+            pole(wynik.get("t_00000aaa").unwrap(), "powod"),
+            &json!("Potrzebne logo w SVG")
+        );
         assert_eq!(pole(wynik.get("t_00000bbb").unwrap(), "etap"), &json!("czeka"));
         assert_eq!(pole(wynik.get("t_00000bbb").unwrap(), "agent"), &json!("jarvo-web"));
     }
@@ -942,13 +1199,25 @@ mod testy {
         let tk = Katalog::nowy();
         let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t.replace("10 firm", "[ukryte]"))) };
         let wynik = stan_swiat_test(&tk, &mut utajnij);
-        assert_eq!(pole(wynik.get("t_06f3c3fc").unwrap(), "notatka"), &json!("Rozumiem zlecenie: [ukryte] z sygnałem zakupu."));
+        assert_eq!(
+            pole(wynik.get("t_06f3c3fc").unwrap(), "notatka"),
+            &json!("Rozumiem zlecenie: [ukryte] z sygnałem zakupu.")
+        );
         let db = kanban_brak(&tk);
         let mut state_db = |_: &str| -> Result<Option<PathBuf>, Blad> { Ok(None) };
         let mut etykieta = |_: &Value, _: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(Map::new()) };
         let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let mut zrodla = StanZrodla { recenzent: Some("jarvo"), state_db: &mut state_db, etykieta: &mut etykieta, utajnij: &mut utajnij };
-        assert!(stan_kart::<Blad>(&db, &["t_e4911a62".to_owned()], &mut zrodla, &mut || Ok(())).unwrap().is_empty());
+        let mut zrodla = StanZrodla {
+            recenzent: Some("jarvo"),
+            state_db: &mut state_db,
+            etykieta: &mut etykieta,
+            utajnij: &mut utajnij,
+        };
+        assert!(
+            stan_kart::<Blad>(&db, &["t_e4911a62".to_owned()], &mut zrodla, &mut || Ok(()))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     fn kanban_brak(tk: &Katalog) -> PathBuf {
@@ -971,30 +1240,63 @@ mod testy {
         .unwrap();
         conn.execute(
             "INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            params!["t_beef1234", "[Z-2] Strona salonu", "jarvo-web", "done", T0 + 10, T0 + 250, T0 + 240, 1],
+            params![
+                "t_beef1234",
+                "[Z-2] Strona salonu",
+                "jarvo-web",
+                "done",
+                T0 + 10,
+                T0 + 250,
+                T0 + 240,
+                1
+            ],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO task_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            params![1, "t_beef1234", "jarvo-web", "done", T0 + 10, T0 + 250, "completed", "Strona gotowa, Lighthouse mobile 96.", json!({"artifacts": ["out/index.html"], "dod_check": ["1: spełniony"]}).to_string()],
+            params![
+                1,
+                "t_beef1234",
+                "jarvo-web",
+                "done",
+                T0 + 10,
+                T0 + 250,
+                "completed",
+                "Strona gotowa, Lighthouse mobile 96.",
+                json!({"artifacts": ["out/index.html"], "dod_check": ["1: spełniony"]}).to_string()
+            ],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO task_events (task_id, run_id, kind, payload, created_at) VALUES (?, ?, ?, ?, ?)",
-            params!["t_beef1234", 1, "completed", json!({"summary": "Strona gotowa, Lighthouse mobile 96."}).to_string(), T0 + 250],
+            params![
+                "t_beef1234",
+                1,
+                "completed",
+                json!({"summary": "Strona gotowa, Lighthouse mobile 96."}).to_string(),
+                T0 + 250
+            ],
         )
         .unwrap();
         drop(conn);
         let mut state_db = |_: &str| -> Result<Option<PathBuf>, Blad> { Ok(None) };
         let mut etykieta = |_: &Value, _: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(Map::new()) };
         let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let mut zrodla = StanZrodla { recenzent: Some("jarvo"), state_db: &mut state_db, etykieta: &mut etykieta, utajnij: &mut utajnij };
+        let mut zrodla = StanZrodla {
+            recenzent: Some("jarvo"),
+            state_db: &mut state_db,
+            etykieta: &mut etykieta,
+            utajnij: &mut utajnij,
+        };
         let wynik = stan_kart::<Blad>(&db, &["t_beef1234".to_owned()], &mut zrodla, &mut || Ok(())).unwrap();
         let karta = wynik.get("t_beef1234").unwrap();
         assert_eq!(pole(karta, "agent"), &json!("jarvo-web"));
         assert_eq!(pole(karta, "etap"), &json!("gotowe"));
         assert_eq!(pole(karta, "koniec"), &json!(T0 + 250));
-        assert_eq!(pole(karta, "podsumowanie"), &json!("Strona gotowa, Lighthouse mobile 96."));
+        assert_eq!(
+            pole(karta, "podsumowanie"),
+            &json!("Strona gotowa, Lighthouse mobile 96.")
+        );
         assert_eq!(pole(karta, "ocena"), &json!(""));
         assert_eq!(pole(karta, "pliki"), &json!(["out/index.html"]));
         assert_eq!(pole(karta, "proby"), &json!(1));
@@ -1002,7 +1304,13 @@ mod testy {
         let mut wiadomosci = |_: &Path, _: &str| -> Result<Value, Blad> { Ok(Value::Array(Vec::new())) };
         let mut aktywnosc = |_: &Value| -> Result<Value, Blad> { Ok(Value::Array(Vec::new())) };
         let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let mut zrodla = PrzebiegZrodla { recenzent: Some("jarvo"), state_db: &mut state_db, wiadomosci: &mut wiadomosci, aktywnosc: &mut aktywnosc, utajnij: &mut utajnij };
+        let mut zrodla = PrzebiegZrodla {
+            recenzent: Some("jarvo"),
+            state_db: &mut state_db,
+            wiadomosci: &mut wiadomosci,
+            aktywnosc: &mut aktywnosc,
+            utajnij: &mut utajnij,
+        };
         let p = przebieg::<Blad>(&db, "t_beef1234", &mut zrodla, &mut || Ok(())).unwrap();
         assert_eq!(p.len(), 1);
         assert_eq!(pole(&p[0], "profil"), &json!("jarvo-web"));
@@ -1020,7 +1328,13 @@ mod testy {
         let mut aktywnosc = |lista: &Value| -> Result<Value, Blad> { aktywnosc_test(lista) };
         let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
         let p = {
-            let mut zrodla = PrzebiegZrodla { recenzent: Some("jarvo"), state_db: &mut state_db, wiadomosci: &mut wiadomosci, aktywnosc: &mut aktywnosc, utajnij: &mut utajnij };
+            let mut zrodla = PrzebiegZrodla {
+                recenzent: Some("jarvo"),
+                state_db: &mut state_db,
+                wiadomosci: &mut wiadomosci,
+                aktywnosc: &mut aktywnosc,
+                utajnij: &mut utajnij,
+            };
             przebieg::<Blad>(&db, "t_e4911a62", &mut zrodla, &mut || Ok(())).unwrap()
         };
         assert_eq!(p.len(), 2);
@@ -1038,7 +1352,13 @@ mod testy {
         let mut aktywnosc = |lista: &Value| -> Result<Value, Blad> { aktywnosc_test(lista) };
         let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
         let p = {
-            let mut zrodla = PrzebiegZrodla { recenzent: Some("jarvo"), state_db: &mut state_db, wiadomosci: &mut wiadomosci, aktywnosc: &mut aktywnosc, utajnij: &mut utajnij };
+            let mut zrodla = PrzebiegZrodla {
+                recenzent: Some("jarvo"),
+                state_db: &mut state_db,
+                wiadomosci: &mut wiadomosci,
+                aktywnosc: &mut aktywnosc,
+                utajnij: &mut utajnij,
+            };
             przebieg::<Blad>(&db, "t_06f3c3fc", &mut zrodla, &mut || Ok(())).unwrap()
         };
         let kroki = pole(&p[0], "kroki").as_array().unwrap();
@@ -1052,8 +1372,18 @@ mod testy {
         let mut wiadomosci = |_: &Path, _: &str| -> Result<Value, Blad> { Ok(Value::Array(Vec::new())) };
         let mut aktywnosc = |_: &Value| -> Result<Value, Blad> { Ok(Value::Array(Vec::new())) };
         let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let mut zrodla = PrzebiegZrodla { recenzent: Some("jarvo"), state_db: &mut state_db, wiadomosci: &mut wiadomosci, aktywnosc: &mut aktywnosc, utajnij: &mut utajnij };
-        assert!(przebieg::<Blad>(&db, "zle", &mut zrodla, &mut || Ok(())).unwrap().is_empty());
+        let mut zrodla = PrzebiegZrodla {
+            recenzent: Some("jarvo"),
+            state_db: &mut state_db,
+            wiadomosci: &mut wiadomosci,
+            aktywnosc: &mut aktywnosc,
+            utajnij: &mut utajnij,
+        };
+        assert!(
+            przebieg::<Blad>(&db, "zle", &mut zrodla, &mut || Ok(()))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1067,20 +1397,38 @@ mod testy {
                 ended_at INTEGER, outcome TEXT, summary TEXT, metadata TEXT);",
         )
         .unwrap();
-        conn.execute("INSERT INTO tasks VALUES ('t_abcd', 'Tytuł')", []).unwrap();
-        conn.execute("INSERT INTO task_runs VALUES (1, 't_abcd', 'jarvo-web', 'done', 10, 20, 'completed', 'ok', NULL)", []).unwrap();
+        conn.execute("INSERT INTO tasks VALUES ('t_abcd', 'Tytuł')", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO task_runs VALUES (1, 't_abcd', 'jarvo-web', 'done', 10, 20, 'completed', 'ok', NULL)",
+            [],
+        )
+        .unwrap();
         drop(conn);
         let state = tk.sciezka().join("state.db");
-        sesje_db(&state, &[("s1", "Tytuł", 15.0, vec![json!({"role": "assistant", "content": "x"})])]);
-        let mut state_db = move |profil: &str| -> Result<Option<PathBuf>, Blad> {
-            Ok((profil == "jarvo-web").then(|| state.clone()))
-        };
-        let mut wiadomosci = |_: &Path, _: &str| -> Result<Value, Blad> { Ok(Value::Array(vec![json!({"role": "assistant"})])) };
+        sesje_db(
+            &state,
+            &[("s1", "Tytuł", 15.0, vec![json!({"role": "assistant", "content": "x"})])],
+        );
+        let mut state_db =
+            move |profil: &str| -> Result<Option<PathBuf>, Blad> { Ok((profil == "jarvo-web").then(|| state.clone())) };
+        let mut wiadomosci =
+            |_: &Path, _: &str| -> Result<Value, Blad> { Ok(Value::Array(vec![json!({"role": "assistant"})])) };
         let mut aktywnosc = |_: &Value| -> Result<Value, Blad> {
-            Ok(Value::Array((0..100).map(|i| json!({"kind": "say", "text": format!("krok {i}")})).collect()))
+            Ok(Value::Array(
+                (0..100)
+                    .map(|i| json!({"kind": "say", "text": format!("krok {i}")}))
+                    .collect(),
+            ))
         };
         let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let mut zrodla = PrzebiegZrodla { recenzent: Some("jarvo"), state_db: &mut state_db, wiadomosci: &mut wiadomosci, aktywnosc: &mut aktywnosc, utajnij: &mut utajnij };
+        let mut zrodla = PrzebiegZrodla {
+            recenzent: Some("jarvo"),
+            state_db: &mut state_db,
+            wiadomosci: &mut wiadomosci,
+            aktywnosc: &mut aktywnosc,
+            utajnij: &mut utajnij,
+        };
         let p = przebieg::<Blad>(&db, "t_abcd", &mut zrodla, &mut || Ok(())).unwrap();
         let kroki = pole(&p[0], "kroki").as_array().unwrap();
         assert_eq!(kroki.len(), KROKI_PRZEBIEGU);
@@ -1101,7 +1449,13 @@ mod testy {
         let (sesja, baza) = sesja_przebiegu(&db, &json!(0), LEADY, &mut || Ok(())).unwrap();
         assert!(sesja.is_none() && baza.is_some());
         let blad = sesja_przebiegu(&db, &json!("abc"), LEADY, &mut || Ok(())).unwrap_err();
-        assert!(matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::ZlaWartosc, .. }));
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlaWartosc,
+                ..
+            }
+        ));
         let brak = sesja_przebiegu(&tk.sciezka().join("nie-ma.db"), &json!(T0), LEADY, &mut || Ok(())).unwrap();
         assert!(brak.0.is_none() && brak.1.is_none());
     }
@@ -1128,31 +1482,59 @@ mod testy {
         .unwrap();
         conn.execute(
             "INSERT INTO messages (session_id, role, content, tool_calls, timestamp) VALUES (?,?,?,?,?)",
-            params!["s1", "assistant", Option::<String>::None, json!([{"id": "c1", "function": {"name": "read_file", "arguments": "{\"path\": \"out/a.md\"}"}}]).to_string(), 12.5],
+            params![
+                "s1",
+                "assistant",
+                Option::<String>::None,
+                json!([{"id": "c1", "function": {"name": "read_file", "arguments": "{\"path\": \"out/a.md\"}"}}])
+                    .to_string(),
+                12.5
+            ],
         )
         .unwrap();
         drop(conn);
         let baza = polacz(&db, &mut || Ok(())).unwrap().unwrap();
-        let mut etykieta = |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(etykieta_test(name, args)) };
+        let mut etykieta =
+            |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(etykieta_test(name, args)) };
         let krok = ostatni_krok_helper(&baza, "s1", &mut etykieta);
         assert_eq!(pole(&krok, "verb"), &json!("czyta"));
         assert_eq!(pole(&krok, "detail"), &json!("out/a.md"));
         assert_eq!(pole(&krok, "ts"), &json!(12.5));
-        let mut etykieta = |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(etykieta_test(name, args)) };
-        let wywolanie_json = json!([{"function": {"name": "read_file", "arguments": "{\"path\": \"out/a.md\"}"}}]).to_string();
-        let krok = ostatni_krok_z_wiersza(None, Some(wywolanie_json.as_str()), &json!(10.5), &mut etykieta).unwrap().unwrap();
+        let mut etykieta =
+            |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(etykieta_test(name, args)) };
+        let wywolanie_json =
+            json!([{"function": {"name": "read_file", "arguments": "{\"path\": \"out/a.md\"}"}}]).to_string();
+        let krok = ostatni_krok_z_wiersza(None, Some(wywolanie_json.as_str()), &json!(10.5), &mut etykieta)
+            .unwrap()
+            .unwrap();
         assert_eq!(pole(&krok, "verb"), &json!("czyta"));
-        let tekst = ostatni_krok_z_wiersza(Some("  tekst   z  sesji "), None, &json!(11.5), &mut etykieta).unwrap().unwrap();
+        let tekst = ostatni_krok_z_wiersza(Some("  tekst   z  sesji "), None, &json!(11.5), &mut etykieta)
+            .unwrap()
+            .unwrap();
         assert_eq!(pole(&tekst, "tekst"), &json!("tekst z sesji"));
-        assert!(ostatni_krok_z_wiersza(Some("  "), None, &json!(1), &mut etykieta).unwrap().is_none());
+        assert!(
+            ostatni_krok_z_wiersza(Some("  "), None, &json!(1), &mut etykieta)
+                .unwrap()
+                .is_none()
+        );
         let blad = ostatni_krok_z_wiersza::<Blad>(Some(""), Some("[5]"), &json!(1), &mut etykieta).unwrap_err();
-        assert!(matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::BrakAtrybutu, .. }));
-        let tekst = ostatni_krok_z_wiersza(Some("x"), Some("zly json"), &json!(1), &mut etykieta).unwrap().unwrap();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::BrakAtrybutu,
+                ..
+            }
+        ));
+        let tekst = ostatni_krok_z_wiersza(Some("x"), Some("zly json"), &json!(1), &mut etykieta)
+            .unwrap()
+            .unwrap();
         assert_eq!(pole(&tekst, "tekst"), &json!("x"));
     }
 
     fn ostatni_krok_helper(baza: &Baza, sesja: &str, etykieta: Etykieta<'_, Blad>) -> Value {
-        ostatni_krok::<Blad>(baza, sesja, etykieta, &mut || Ok(())).unwrap().unwrap()
+        ostatni_krok::<Blad>(baza, sesja, etykieta, &mut || Ok(()))
+            .unwrap()
+            .unwrap()
     }
 
     #[test]
@@ -1188,15 +1570,30 @@ mod testy {
         let mut state_db = |_: &str| -> Result<Option<PathBuf>, Blad> { Ok(None) };
         let mut etykieta = |_: &Value, _: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(Map::new()) };
         let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let mut zrodla = StanZrodla { recenzent: Some("jarvo"), state_db: &mut state_db, etykieta: &mut etykieta, utajnij: &mut utajnij };
+        let mut zrodla = StanZrodla {
+            recenzent: Some("jarvo"),
+            state_db: &mut state_db,
+            etykieta: &mut etykieta,
+            utajnij: &mut utajnij,
+        };
         let wynik = stan_kart::<Blad>(&db, &["t_aaaa".to_owned()], &mut zrodla, &mut || Ok(())).unwrap();
         assert!(wynik.is_empty());
         let mut state_db = |_: &str| -> Result<Option<PathBuf>, Blad> { Ok(None) };
         let mut wiadomosci = |_: &Path, _: &str| -> Result<Value, Blad> { Ok(Value::Array(Vec::new())) };
         let mut aktywnosc = |_: &Value| -> Result<Value, Blad> { Ok(Value::Array(Vec::new())) };
         let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let mut zrodla = PrzebiegZrodla { recenzent: Some("jarvo"), state_db: &mut state_db, wiadomosci: &mut wiadomosci, aktywnosc: &mut aktywnosc, utajnij: &mut utajnij };
-        assert!(przebieg::<Blad>(&db, "t_bbbb", &mut zrodla, &mut || Ok(())).unwrap().is_empty());
+        let mut zrodla = PrzebiegZrodla {
+            recenzent: Some("jarvo"),
+            state_db: &mut state_db,
+            wiadomosci: &mut wiadomosci,
+            aktywnosc: &mut aktywnosc,
+            utajnij: &mut utajnij,
+        };
+        assert!(
+            przebieg::<Blad>(&db, "t_bbbb", &mut zrodla, &mut || Ok(()))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[derive(Debug)]
@@ -1224,7 +1621,12 @@ mod testy {
             if licznik > 3 { Err(BladSqlite) } else { Ok(json!("")) }
         };
         let ids = vec!["t_00000aaa".to_owned(), "t_00000bbb".to_owned()];
-        let mut zrodla = StanZrodla { recenzent: Some("jarvo"), state_db: &mut state_db, etykieta: &mut etykieta, utajnij: &mut utajnij };
+        let mut zrodla = StanZrodla {
+            recenzent: Some("jarvo"),
+            state_db: &mut state_db,
+            etykieta: &mut etykieta,
+            utajnij: &mut utajnij,
+        };
         let wynik = stan_kart::<BladSqlite>(&db, &ids, &mut zrodla, &mut || Ok(())).unwrap();
         assert_eq!(wynik.len(), 1);
     }
