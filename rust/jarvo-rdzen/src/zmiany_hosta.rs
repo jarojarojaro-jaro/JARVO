@@ -318,7 +318,7 @@ fn dekoduj_strone(dane: &[u8], strona: u32) -> Option<String> {
 }
 
 /// `uruchom_domyslnie(argv, czas)`: program bez okna konsoli, (kod, stdout razem ze stderr).
-/// Proces idzie przez `fundament::proces::wynik`: limit i przerwanie obejmują całe drzewo procesów,
+/// Proces idzie przez `fundament::proces::wynik_razem`: limit i przerwanie obejmują całe drzewo procesów,
 /// a błąd potoku sprząta potomków przy zamknięciu drzewa.
 pub fn uruchom_domyslnie(
     argv: &[String],
@@ -336,14 +336,8 @@ pub fn uruchom_domyslnie(
         limit_czasu(czas)
     };
     let mut przerwanie_b = || sprawdz_przerwanie(&mut *przerwanie);
-    let wynik = proces::wynik::<Blad>(&mut polecenie, limit, false, None, &mut przerwanie_b, &mut proces::spij)?;
-    match wynik {
-        Ok(Some(out)) => {
-            let kod = proces::kod(out.status);
-            let mut dane = out.stdout;
-            dane.extend_from_slice(&out.stderr);
-            Ok((kod, dekoduj(&dane)))
-        }
+    match proces::wynik_razem(&mut polecenie, limit, false, &mut przerwanie_b)? {
+        Ok(Some(out)) => Ok((proces::kod(out.status), dekoduj(&out.stdout))),
         Ok(None) => Ok((124, format!("{}: brak odpowiedzi po {:.0} s", argv[0], czas))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok((127, format!("nie ma programu {}", argv[0]))),
         Err(e) => {
@@ -1117,19 +1111,10 @@ pub fn cofnij_blok(p: &Path, znacznik: &str, sha: &str) -> Result<(String, Strin
     ))
 }
 
-/// `str.casefold()` w codziennym użyciu: polskie i łacińskie litery oraz kilka wyjątków pełnego składania.
+/// Pełne składanie wielkości liter jak `str.casefold()`, bez normalizacji ścieżki.
 pub fn casefold(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for z in s.chars() {
-        match z {
-            'ß' | 'ẞ' => out.push_str("ss"),
-            'ς' => out.push('σ'),
-            'ſ' => out.push('s'),
-            'İ' => out.push_str("i\u{307}"),
-            z => out.extend(z.to_lowercase()),
-        }
-    }
-    out
+    use caseless::Caseless;
+    s.chars().default_case_fold().collect()
 }
 
 /// Klucz porównania wpisu PATH (wielkość liter, ukośniki, cudzysłowy, końcowe backslashe).
