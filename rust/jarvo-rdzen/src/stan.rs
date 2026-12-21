@@ -308,7 +308,6 @@ struct Czas {
     dzien: u32,
     godzina: u32,
     minuta: u32,
-    sekunda: u32,
     /// 0 = poniedziałek, jak `time.struct_time.tm_wday` w Pythonie.
     wday: usize,
 }
@@ -368,7 +367,6 @@ fn czas_lokalny(sek: f64) -> Option<Czas> {
         dzien: tm.tm_mday as u32,
         godzina: tm.tm_hour as u32,
         minuta: tm.tm_min as u32,
-        sekunda: tm.tm_sec as u32,
         wday: ((tm.tm_wday + 6) % 7) as usize,
     })
 }
@@ -419,7 +417,6 @@ fn czas_lokalny(sek: f64) -> Option<Czas> {
         dzien: u32::from(local.wDay),
         godzina: u32::from(local.wHour),
         minuta: u32::from(local.wMinute),
-        sekunda: u32::from(local.wSecond),
         wday: (usize::from(local.wDayOfWeek) + 6) % 7,
     })
 }
@@ -439,7 +436,6 @@ fn czas_lokalny(sek: f64) -> Option<Czas> {
         dzien,
         godzina: (reszta / 3600) as u32,
         minuta: ((reszta % 3600) / 60) as u32,
-        sekunda: (reszta % 60) as u32,
         wday: (dni + 3).rem_euclid(7) as usize,
     })
 }
@@ -908,11 +904,17 @@ fn pole<'a>(pary: Option<&'a [(String, String)]>, klucz: &str) -> &'a str {
         .unwrap_or("")
 }
 
+#[derive(Debug, Clone)]
+struct WlasciwosciWpis {
+    nazwa: String,
+    pola: Vec<(String, String)>,
+}
+
 fn wlasciwosci<E: BladModulu>(
     wolaj: &mut Wolaj<'_, E>,
     jednostki: &[String],
     pola: &[&str],
-) -> Result<Vec<(String, Vec<(String, String)>)>, E> {
+) -> Result<Vec<WlasciwosciWpis>, E> {
     if jednostki.is_empty() {
         return Ok(Vec::new());
     }
@@ -929,7 +931,7 @@ fn wlasciwosci<E: BladModulu>(
         arg.push((*pole).to_owned());
     }
     let out = wolaj(&arg)?;
-    let mut wynik: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    let mut wynik: Vec<WlasciwosciWpis> = Vec::new();
     for blok in out.split("\n\n") {
         let mut pary: Vec<(String, String)> = Vec::new();
         for linia in tekst::linie(blok) {
@@ -944,18 +946,21 @@ fn wlasciwosci<E: BladModulu>(
         if let Some(id) = pary.iter().find(|(k, _)| k == "Id").map(|(_, v)| v.clone())
             && !id.is_empty()
         {
-            if let Some(pozycja) = wynik.iter().position(|(k, _)| k == &id) {
-                wynik[pozycja].1 = pary;
+            if let Some(pozycja) = wynik.iter().position(|wpis| wpis.nazwa == id) {
+                wynik[pozycja].pola = pary;
             } else {
-                wynik.push((id, pary));
+                wynik.push(WlasciwosciWpis { nazwa: id, pola: pary });
             }
         }
     }
     Ok(wynik)
 }
 
-fn znajdz<'a>(lista: &'a [(String, Vec<(String, String)>)], klucz: &str) -> Option<&'a [(String, String)]> {
-    lista.iter().find(|(k, _)| k == klucz).map(|(_, pary)| pary.as_slice())
+fn znajdz<'a>(lista: &'a [WlasciwosciWpis], klucz: &str) -> Option<&'a [(String, String)]> {
+    lista
+        .iter()
+        .find(|wpis| wpis.nazwa == klucz)
+        .map(|wpis| wpis.pola.as_slice())
 }
 
 /// Zadania cron Hermesa ze wszystkich profili (`<dane>/profiles/*/cron/jobs.json`).
@@ -1445,6 +1450,14 @@ struct Port {
     katalog: String,
 }
 
+struct GrupaPortow {
+    zasieg: String,
+    program: String,
+    usluga: String,
+    katalog: String,
+    numery: Vec<String>,
+}
+
 pub fn czesc_porty<E: BladModulu>(wolaj: &mut Wolaj<'_, E>) -> Result<Vec<String>, E> {
     let ss = wolaj(&lista_argow(&["ss", "-ltnpH"]))?;
     let mut porty: BTreeMap<u32, Port> = BTreeMap::new();
@@ -1502,7 +1515,7 @@ pub fn czesc_porty<E: BladModulu>(wolaj: &mut Wolaj<'_, E>) -> Result<Vec<String
     let opisy = wlasciwosci(wolaj, &uslugi, &["Description"])?;
     let dom = system::dom().map_err(E::z_rdzenia)?;
     let dom = tekst_sciezki(&dom);
-    let mut grupy: Vec<((String, String, String, String), Vec<String>)> = Vec::new();
+    let mut grupy: Vec<GrupaPortow> = Vec::new();
     for (port, x) in &porty {
         if x.pid == 0 {
             continue;
@@ -1520,25 +1533,31 @@ pub fn czesc_porty<E: BladModulu>(wolaj: &mut Wolaj<'_, E>) -> Result<Vec<String
         } else {
             x.katalog.replace(&dom, "~")
         };
-        let klucz = (
-            if x.lokalny {
-                "tylko ten komputer".to_owned()
-            } else {
-                "w sieci".to_owned()
-            },
-            x.program.clone(),
-            usluga,
-            katalog,
-        );
-        if let Some(pozycja) = grupy.iter().position(|(k, _)| k == &klucz) {
-            grupy[pozycja].1.push(port.to_string());
+        let zasieg = if x.lokalny { "tylko ten komputer" } else { "w sieci" };
+        if let Some(pozycja) = grupy
+            .iter()
+            .position(|g| g.zasieg == zasieg && g.program == x.program && g.usluga == usluga && g.katalog == katalog)
+        {
+            grupy[pozycja].numery.push(port.to_string());
         } else {
-            grupy.push((klucz, vec![port.to_string()]));
+            grupy.push(GrupaPortow {
+                zasieg: zasieg.to_owned(),
+                program: x.program.clone(),
+                usluga,
+                katalog,
+                numery: vec![port.to_string()],
+            });
         }
     }
     let mut w = Vec::new();
-    for ((zasieg, program, usluga, katalog), numery) in grupy {
-        let czesci = [numery.join(", "), zasieg, program, usluga, katalog];
+    for grupa in grupy {
+        let czesci = [
+            grupa.numery.join(", "),
+            grupa.zasieg,
+            grupa.program,
+            grupa.usluga,
+            grupa.katalog,
+        ];
         w.push(
             czesci
                 .into_iter()
@@ -1567,10 +1586,8 @@ fn pierwszy_komentarz(linia: &str) -> Option<String> {
         r
     } else if let Some(r) = bez_przodu.strip_prefix("\"\"\"") {
         r
-    } else if let Some(r) = bez_przodu.strip_prefix("//") {
-        r
     } else {
-        return None;
+        bez_przodu.strip_prefix("//")?
     };
     let reszta = reszta.trim_start_matches(system::py_isspace);
     let bez_konca = reszta.trim_end_matches(system::py_isspace);
@@ -1860,7 +1877,6 @@ pub fn raport<E, C: Czesci<E>>(u: &Uklad, tematy: &[String], teraz: f64, czesci:
         dzien: 1,
         godzina: 0,
         minuta: 0,
-        sekunda: 0,
         wday: 3,
     });
     let mut w = vec![format!(
@@ -1870,7 +1886,7 @@ pub fn raport<E, C: Czesci<E>>(u: &Uklad, tematy: &[String], teraz: f64, czesci:
         tekst_sciezki(&u.dane)
     )];
     let wybrane: Vec<&str> = if tematy.is_empty() {
-        TEMATY.iter().copied().collect()
+        TEMATY.to_vec()
     } else {
         tematy.iter().map(String::as_str).collect()
     };

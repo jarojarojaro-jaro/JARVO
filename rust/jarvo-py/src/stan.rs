@@ -450,7 +450,7 @@ fn katalog_polecen<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Boun
 
 #[pyfunction]
 fn czesc_polecenia(
-    py: Python<'_>,
+    _py: Python<'_>,
     u: &Bound<'_, PyAny>,
     _ot: &Bound<'_, PyAny>,
     _wolaj: &Bound<'_, PyAny>,
