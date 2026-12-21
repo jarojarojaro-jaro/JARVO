@@ -4,6 +4,7 @@ use std::path::Path;
 
 use jarvo_rdzen::local_ai::{self as rdzen, AkcjaArgumentu, Interfejs, ListaArg, PlanWynik, Wlaczenie};
 use jarvo_rdzen::sciezki::Uklad;
+use jarvo_rdzen::system;
 use pyo3::exceptions::{PyAttributeError, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyModule, PyString, PyTuple};
@@ -671,16 +672,11 @@ fn polecenie_zainstaluj(
     _ot: &Bound<'_, PyAny>,
 ) -> PyResult<i64> {
     let u_rdzen = uklad_z(u)?;
-    let modul = py.import("jarvo.local_ai")?;
-    let plik = modul.getattr("__file__")?;
-    let pathlib = py.import("pathlib")?;
-    let app_py = pathlib
-        .getattr("Path")?
-        .call1((plik,))?
-        .call_method0("resolve")?
-        .getattr("parent")?
-        .getattr("parent")?;
-    let app = sciezka_z(&app_py)?;
+    let modul = modul_local_ai(py).map_err(|e| e.0)?;
+    let plik = sciezka_z(&modul.getattr("__file__")?)?;
+    let plik = system::realpath(plik.as_os_str()).unwrap_or_else(|_| system::pathlib(plik.as_os_str()));
+    let katalog = plik.parent().unwrap_or(plik.as_path());
+    let app = system::pathlib(katalog.parent().unwrap_or(katalog).as_os_str());
     let mut i = InterfejsPy::z_ua(py, u, a);
     rdzen::polecenie_zainstaluj(&u_rdzen, &app, &mut i).map_err(|e| e.0)
 }
