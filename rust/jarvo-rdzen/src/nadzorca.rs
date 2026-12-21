@@ -6727,4 +6727,61 @@ mod testy {
         r.gotowa = false;
         assert_eq!(zrestartuj_brame_z(&u, &r).unwrap(), "nie_dziala");
     }
+
+    #[test]
+    fn parser_help_bledy_i_restart() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        let glowne = GlowneTest {
+            u,
+            polacz: Err(blad_nie_dziala("brak")),
+            wypisane: Mutex::new(Vec::new()),
+            uruchomione: Mutex::new(0),
+            klient: Mutex::new(None),
+        };
+        match parsuj_argumenty(&["--help".to_owned()], &glowne) {
+            WynikParsowania::Wyjscie { tekst, blad, kod } => {
+                assert!(!blad);
+                assert_eq!(kod, 0);
+                assert!(tekst.starts_with("usage: jarvo serwis"));
+                assert!(tekst.contains("--restart USLUGA"));
+            }
+            _ => panic!("oczekiwano pomocy"),
+        }
+        match parsuj_argumenty(&["-hx".to_owned()], &glowne) {
+            WynikParsowania::Wyjscie { blad, kod, .. } => {
+                assert!(!blad);
+                assert_eq!(kod, 0);
+            }
+            _ => panic!("oczekiwano pomocy"),
+        }
+        match parsuj_argumenty(&["--status".to_owned(), "--stop".to_owned()], &glowne) {
+            WynikParsowania::Wyjscie { tekst, blad, kod } => {
+                assert!(blad);
+                assert_eq!(kod, 2);
+                assert!(tekst.contains("argument --stop: not allowed with argument --status"));
+            }
+            _ => panic!("oczekiwano błędu"),
+        }
+        match parsuj_argumenty(&["--restart".to_owned()], &glowne) {
+            WynikParsowania::Wyjscie { tekst, blad, kod } => {
+                assert!(blad);
+                assert_eq!(kod, 2);
+                assert!(tekst.contains("argument --restart: expected one argument"));
+            }
+            _ => panic!("oczekiwano błędu"),
+        }
+        match parsuj_argumenty(&["--s".to_owned()], &glowne) {
+            WynikParsowania::Wyjscie { tekst, blad, kod } => {
+                assert!(blad);
+                assert_eq!(kod, 2);
+                assert!(tekst.contains("ambiguous option: --s could match --status, --stop"));
+            }
+            _ => panic!("oczekiwano błędu"),
+        }
+        match parsuj_argumenty(&["--restart=-5".to_owned()], &glowne) {
+            WynikParsowania::Akcja(Akcja::Restart(wartosc)) => assert_eq!(wartosc, "-5"),
+            _ => panic!("oczekiwano restartu"),
+        }
+    }
 }
