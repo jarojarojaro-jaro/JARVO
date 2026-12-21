@@ -547,10 +547,7 @@ impl Strumien {
     pub fn ustaw_timeout(&self, czas: Option<f64>) -> Result<(), Blad> {
         if let Some(wartosc) = czas {
             if wartosc.is_nan() {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    "Invalid value NaN (not a number)",
-                ));
+                return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Invalid value NaN (not a number)"));
             }
             if wartosc.is_infinite() {
                 return Err(Blad::komunikat(
@@ -800,10 +797,7 @@ impl Strumien {
 fn czas_polaczenia(czas: f64) -> Result<f64, Blad> {
     let timeout = if 0.05 > czas { 0.05 } else { czas };
     if timeout.is_nan() {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "Invalid value NaN (not a number)",
-        ));
+        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Invalid value NaN (not a number)"));
     }
     if timeout.is_infinite() {
         return Err(Blad::komunikat(
