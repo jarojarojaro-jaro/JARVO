@@ -363,7 +363,7 @@ fn zla_wartosc(tekst: impl Into<String>) -> BladHq {
     BladHq::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, tekst))
 }
 
-fn jako_map(v: &Value, metoda: &str) -> Result<&Map<String, Value>, BladHq> {
+fn jako_map<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, BladHq> {
     v.as_object().ok_or_else(|| atrybut(v, metoda))
 }
 
@@ -372,7 +372,7 @@ fn jako_lista(v: &Value) -> Result<&Vec<Value>, BladHq> {
         .ok_or_else(|| zly_typ(format!("'{}' object is not iterable", typ_pythona(v))))
 }
 
-fn wymagany(m: &Map<String, Value>, klucz: &str) -> Result<&Value, BladHq> {
+fn wymagany<'a>(m: &'a Map<String, Value>, klucz: &str) -> Result<&'a Value, BladHq> {
     m.get(klucz).ok_or_else(|| brak_klucza(klucz))
 }
 
