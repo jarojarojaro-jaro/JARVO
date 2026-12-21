@@ -3961,7 +3961,7 @@ impl Baza for BazaSqlite {
     fn zapytanie(&self, sql: &str, parametry: &[Wartosc]) -> Result<Wynik, BladSqlite> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(sql)?;
-        let kolumny: Vec<String> = stmt.column_names().map(|s| s.to_owned()).collect();
+        let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
         let params: Vec<SqlValue> = parametry.iter().map(BazaSqlite::z_sql).collect();
         let mut rows = stmt.query(rusqlite::params_from_iter(params))?;
         let mut wiersze = Vec::new();
@@ -4182,7 +4182,7 @@ mod testy {
         assert_eq!(wartosc_tekst(&Wartosc::Real(f64::NAN)), "nan");
         assert_eq!(repr_float(1e20), "1e+20");
         assert_eq!(repr_lista_napisow(&["a".into(), "b".into()]), "['a', 'b']");
-        assert_eq!(typ_json(&json!(null)), "NoneType");
+        assert_eq!(crate::fundament::json::typ_pythona(&json!(null)), "NoneType");
         assert_eq!(value_i64(&json!("12")).unwrap(), 12);
         assert!(value_i64(&json!("zle")).is_err());
         assert_eq!(kursor_zweryfikuj(1.0, "w_1".into(), 1).unwrap(), (1.0, "w_1".into(), 1));
@@ -4193,7 +4193,7 @@ mod testy {
         let nid = nowe_id("w", 1000.0, "deadbeef");
         assert!(nid.starts_with("w_") && nid.len() == 23 && nid.ends_with("deadbeef"));
         assert_eq!(
-            json_dumps(&json!({"b": "ż", "a": 1}), true, true, None),
+            crate::fundament::json::dumps(&json!({"b": "ż", "a": 1}), true, true, None),
             r#"{"a": 1, "b": "\u017c"}"#
         );
     }
