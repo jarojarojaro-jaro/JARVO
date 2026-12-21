@@ -573,7 +573,7 @@ fn _bez_sekretow(tekst: &str) -> String {
 fn _ustaw(env: &Bound<'_, PyAny>, klucz: &str, wartosc: &str) -> PyResult<()> {
     if rdzen::WINDOWS {
         let duzy = klucz.to_uppercase();
-        let klucze = env.try_iter()?.collect::<PyResult<Vec<_>>>()?;
+        let klucze: Vec<Bound<'_, PyAny>> = env.try_iter()?.collect::<PyResult<_>>()?;
         for k in klucze {
             if k.str()?.to_string_lossy().to_uppercase() == duzy {
                 env.del_item(k)?;

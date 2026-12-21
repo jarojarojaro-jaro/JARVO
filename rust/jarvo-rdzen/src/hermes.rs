@@ -11,7 +11,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, LazyLock, mpsc};
+use std::sync::{LazyLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -548,7 +548,7 @@ pub fn jawne(katalogi: &[String]) -> Vec<String> {
     for k in katalogi {
         let k = system::py_strip(k);
         let k = k.trim_matches('"');
-        if !k.is_empty() && system::isabs(OsStr::new(k)) && !wynik.iter().any(|x| x == k) {
+        if !k.is_empty() && system::isabs(OsStr::new(k)) && !wynik.iter().any(|x| x.as_str() == k) {
             wynik.push(k.to_owned());
         }
     }
@@ -616,7 +616,7 @@ pub fn szukaj(nazwa: &str, katalogi: &[String]) -> Result<Option<String>, Blad> 
     if !system::isabs(wynik.as_os_str()) {
         return Ok(None);
     }
-    let sciezka = PathBuf::from(&wynik);
+    let sciezka = PathBuf::from(wynik.as_os_str());
     let rodzic = rodzic_pathlib(&sciezka);
     for k in &jawne {
         if ta_sama(&rodzic, Path::new(k))? {
@@ -1249,7 +1249,7 @@ pub fn wyklucz(checkout: &Path, nazwy: &[&str]) -> Result<(), Blad> {
     let mut brak = Vec::new();
     for n in nazwy {
         let b = format!("/{n}");
-        if !linie.iter().any(|x| *x == b) {
+        if !linie.iter().any(|x| *x == b.as_str()) {
             brak.push(b);
         }
     }
@@ -2026,13 +2026,13 @@ pub fn pin(pin: &Map<String, Value>) -> Result<(String, String, Vec<String>, Str
 /// `zainstaluj`: checkout przypiętego commitu Hermesa i środowisko z jego menedżera (pm).
 pub fn zainstaluj<E: BladOperacji>(
     u: &Uklad,
-    pin: &Map<String, Value>,
+    pin_dane: &Map<String, Value>,
     git_arg: Option<&str>,
     python_arg: Option<&str>,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     op: &mut dyn Operacje<E>,
 ) -> Result<PathBuf, E> {
-    let (commit, repo, dodatki, tag) = pin(pin)?;
+    let (commit, repo, dodatki, tag) = pin(pin_dane)?;
     let python = program::<E>(python_arg, "python", &op.env_procesu()?)?;
     let docelowy = katalog_checkoutu(u, &commit);
     if gotowy(&docelowy, &commit, &dodatki, op)? {
@@ -2051,12 +2051,15 @@ pub fn zainstaluj<E: BladOperacji>(
             return Ok(docelowy);
         }
         checkout(&repo, &commit, &docelowy, &git, log, op)?;
-        let wersja = wartosc_str_or_empty(pin.get("wersja"));
+        let wersja = wartosc_str_or_empty(pin_dane.get("wersja"));
         let venv = zaleznosci(u, &docelowy, &commit, &wersja, &dodatki, &python, log, op)?;
         let mut mapa = Map::new();
         mapa.insert("commit".to_owned(), Value::String(commit.clone()));
-        mapa.insert("tag".to_owned(), pin.get("tag").cloned().unwrap_or(Value::Null));
-        mapa.insert("wersja".to_owned(), pin.get("wersja").cloned().unwrap_or(Value::Null));
+        mapa.insert("tag".to_owned(), pin_dane.get("tag").cloned().unwrap_or(Value::Null));
+        mapa.insert(
+            "wersja".to_owned(),
+            pin_dane.get("wersja").cloned().unwrap_or(Value::Null),
+        );
         mapa.insert("repo".to_owned(), Value::String(bez_sekretow(&repo)));
         mapa.insert(
             "dodatki".to_owned(),
@@ -2289,10 +2292,8 @@ pub fn web_dist<E: BladOperacji>(
         }
         let (pnpm, env) = env_pnpm(u, &checkout, op)?;
         log("Hermes: zależności frontu (pnpm install z pnpm-lock.yaml, bez skryptów instalacyjnych)…")?;
-        let mut kod = 0;
-        let mut ogon: Vec<String> = Vec::new();
         let mut proba = 1;
-        loop {
+        let (kod, ogon) = loop {
             let argv = vec![
                 pnpm.clone(),
                 "install".to_owned(),
@@ -2304,10 +2305,8 @@ pub fn web_dist<E: BladOperacji>(
                 tekst_sciezki(&dolacz(&dolacz(&u.cache, "pnpm"), "sklep")),
             ];
             let (k, o) = op.strumien(&argv, &checkout, &env, log, None)?;
-            kod = k;
-            ogon = o;
-            if kod == 0 || proba == PROBY_PNPM || !ogon.iter().any(|x| SIEC_PNPM.is_match(x)) {
-                break;
+            if k == 0 || proba == PROBY_PNPM || !o.iter().any(|x| SIEC_PNPM.is_match(x)) {
+                break (k, o);
             }
             let przerwa = op.przerwa_pnpm_s()?;
             let czekaj = przerwa * proba as f64;
@@ -2317,7 +2316,7 @@ pub fn web_dist<E: BladOperacji>(
             ))?;
             op.spij(czekaj)?;
             proba += 1;
-        }
+        };
         if kod != 0 {
             return Err(E::from(blad_hermes(format!(
                 "pnpm install w {} nie przeszedł (kod {kod}):\n{}",
@@ -2628,7 +2627,7 @@ pub fn przygotuj_powloke(u: &Uklad, profil: &str, dom: &Path) -> Result<PathBuf,
         "XDG_CONFIG_HOME",
         "CODEX_HOME",
     ] {
-        if let Some((_, sciezka)) = katalogi.iter().find(|(k, _)| k == nazwa) {
+        if let Some((_, sciezka)) = katalogi.iter().find(|(k, _)| k.as_str() == nazwa) {
             fs::create_dir_all(sciezka).map_err(|e| Blad::systemu(e, sciezka))?;
         }
     }
@@ -2968,7 +2967,7 @@ impl Operacje<Blad> for Zwykle {
                 None => false,
             })
         };
-        let mut pred_opt = if przemilcz.is_some() {
+        let pred_opt = if przemilcz.is_some() {
             Some(&mut pred as &mut dyn FnMut(&str) -> Result<bool, Blad>)
         } else {
             None
@@ -3050,5 +3049,1941 @@ impl Operacje<Blad> for Zwykle {
             Err(e) if zajety(&e) => Ok(None),
             Err(e) => Err(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use std::fs;
+    use std::io;
+    use std::path::Path;
+
+    use serde_json::json;
+    use serde_json::{Map, Value};
+
+    use super::*;
+    use crate::otoczenie::slownik;
+    use crate::sciezki;
+    use crate::testowe::Katalog;
+
+    const COMMIT: &str = "a6a705983d77be85fa50121eb5f7768f4f6c321d";
+
+    fn uklad_z(root: &Path) -> Uklad {
+        sciezki::uklad(&slownik([("JARVO_ROOT", root.as_os_str())])).unwrap()
+    }
+
+    fn env_pary(pary: &[(&str, &str)]) -> EnvMap {
+        let mut mapa = Map::new();
+        for (k, v) in pary {
+            mapa.insert((*k).to_owned(), Value::String((*v).to_owned()));
+        }
+        mapa
+    }
+
+    fn pin_dobry() -> Map<String, Value> {
+        let mut mapa = Map::new();
+        mapa.insert("repo".to_owned(), json!("https://example.invalid/hermes-agent"));
+        mapa.insert("tag".to_owned(), json!("v1.0.8"));
+        mapa.insert("commit".to_owned(), json!(COMMIT));
+        mapa.insert("wersja".to_owned(), json!("1.0.8"));
+        mapa.insert("dodatki".to_owned(), json!(["all", "messaging"]));
+        mapa
+    }
+
+    fn loguj(logi: &mut Vec<String>, linia: &str) -> Result<(), Blad> {
+        logi.push(linia.to_owned());
+        Ok(())
+    }
+
+    fn utworz_program(katalog: &Path, nazwa: &str, tresc: &str) -> PathBuf {
+        fs::create_dir_all(katalog).unwrap();
+        let plik = if cfg!(windows) {
+            katalog.join(format!("{nazwa}.cmd"))
+        } else {
+            katalog.join(nazwa)
+        };
+        fs::write(&plik, tresc).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&plik, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        plik
+    }
+
+    fn zamek_nic() -> impl FnMut() -> io::Result<()> {
+        || -> io::Result<()> { Ok(()) }
+    }
+
+    #[derive(Debug)]
+    struct OpProsty {
+        env: EnvMap,
+        app: PathBuf,
+        python: String,
+        hermes_python: Option<PathBuf>,
+        strumien_odp: VecDeque<Result<(i32, Vec<String>), Blad>>,
+        wywolaj_odp: VecDeque<Result<Wynik, Blad>>,
+        usun_blad: bool,
+        web_odp: VecDeque<bool>,
+        dist_zwrot: Option<PathBuf>,
+        strumien_wolania: Vec<Vec<String>>,
+        wywolaj_wolania: Vec<Vec<String>>,
+        usun_wolania: Vec<PathBuf>,
+        przerwa_git: f64,
+        przerwa_pnpm: f64,
+    }
+
+    impl OpProsty {
+        fn nowy() -> Self {
+            OpProsty {
+                env: Map::new(),
+                app: PathBuf::from("."),
+                python: "python".to_owned(),
+                hermes_python: None,
+                strumien_odp: VecDeque::new(),
+                wywolaj_odp: VecDeque::new(),
+                usun_blad: false,
+                web_odp: VecDeque::new(),
+                dist_zwrot: None,
+                strumien_wolania: Vec::new(),
+                wywolaj_wolania: Vec::new(),
+                usun_wolania: Vec::new(),
+                przerwa_git: 0.0,
+                przerwa_pnpm: 0.0,
+            }
+        }
+    }
+
+    impl Operacje<Blad> for OpProsty {
+        fn env_procesu(&mut self) -> Result<EnvMap, Blad> {
+            Ok(self.env.clone())
+        }
+
+        fn strumien(
+            &mut self,
+            argv: &[String],
+            _cwd: &Path,
+            _env: &EnvMap,
+            _log: &mut dyn FnMut(&str) -> Result<(), Blad>,
+            _przemilcz: Option<Przemilcz>,
+        ) -> Result<(i32, Vec<String>), Blad> {
+            self.strumien_wolania.push(argv.to_vec());
+            match self.strumien_odp.pop_front() {
+                Some(w) => w,
+                None => Ok((0, Vec::new())),
+            }
+        }
+
+        fn wywolaj(
+            &mut self,
+            argv: &[String],
+            _env: &EnvMap,
+            _cwd: &Path,
+            _opis: &str,
+            _czas: i64,
+        ) -> Result<Wynik, Blad> {
+            self.wywolaj_wolania.push(argv.to_vec());
+            match self.wywolaj_odp.pop_front() {
+                Some(w) => w,
+                None => Ok(Wynik {
+                    returncode: 0,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                }),
+            }
+        }
+
+        fn usun_drzewo(&mut self, p: &Path) -> Result<(), Blad> {
+            self.usun_wolania.push(p.to_path_buf());
+            if self.usun_blad {
+                return Err(Blad::systemu(io::Error::from_raw_os_error(32), p));
+            }
+            usun_drzewo(p)
+        }
+
+        fn web_gotowy(&mut self, checkout: &Path, dist: &Path, commit: &str) -> Result<bool, Blad> {
+            match self.web_odp.pop_front() {
+                Some(w) => Ok(w),
+                None => Ok(web_gotowy(checkout, dist, commit)),
+            }
+        }
+
+        fn dist_jarva(
+            &mut self,
+            _u: &Uklad,
+            dist: &Path,
+            _brand: Option<&Path>,
+            _log: &mut dyn FnMut(&str) -> Result<(), Blad>,
+        ) -> Result<PathBuf, Blad> {
+            Ok(self.dist_zwrot.clone().unwrap_or_else(|| dist.to_path_buf()))
+        }
+
+        fn ma_konsole(&mut self) -> Result<bool, Blad> {
+            Ok(false)
+        }
+
+        fn przerwa_git_s(&mut self) -> Result<f64, Blad> {
+            Ok(self.przerwa_git)
+        }
+
+        fn przerwa_pnpm_s(&mut self) -> Result<f64, Blad> {
+            Ok(self.przerwa_pnpm)
+        }
+
+        fn spij(&mut self, _sekundy: f64) -> Result<(), Blad> {
+            Ok(())
+        }
+
+        fn sprawdz_przerwanie(&mut self) -> Result<(), Blad> {
+            Ok(())
+        }
+
+        fn hermes_python(&mut self, checkout: &Path) -> Result<PathBuf, Blad> {
+            Ok(self
+                .hermes_python
+                .clone()
+                .unwrap_or_else(|| srodowisko::hermes_python(checkout)))
+        }
+
+        fn python(&mut self) -> Result<String, Blad> {
+            Ok(self.python.clone())
+        }
+
+        fn zajmij(&mut self, sciezka: &Path) -> Result<Blokada, Blad> {
+            Zamek::new(sciezka, true).zajmij(&mut zamek_nic())
+        }
+
+        fn sprobuj(&mut self, sciezka: &Path) -> Result<Option<Blokada>, Blad> {
+            match Zamek::new(sciezka, false).zajmij(&mut zamek_nic()) {
+                Ok(b) => Ok(Some(b)),
+                Err(e) if zajety(&e) => Ok(None),
+                Err(e) => Err(e),
+            }
+        }
+    }
+
+    #[derive(Debug)]
+    struct OpInstalacja {
+        env: EnvMap,
+        app: PathBuf,
+        python: String,
+        git: String,
+        git_head_po_checkout: Option<String>,
+        clone_siec: i32,
+        clone_blad: bool,
+        pm_blad: bool,
+        pm_bez_wsparcia: Option<String>,
+        usun_blad: bool,
+        pnpm_siec: i32,
+        pnpm_blad: bool,
+        patch_ok: bool,
+        pnpm_dir: PathBuf,
+        stan_pm: PathBuf,
+        purelib: PathBuf,
+        venv: PathBuf,
+        strumien_wolania: Vec<Vec<String>>,
+        wywolaj_wolania: Vec<Vec<String>>,
+        usun_wolania: Vec<PathBuf>,
+    }
+
+    impl OpInstalacja {
+        fn nowy(t: &Katalog) -> Self {
+            let k = t.sciezka();
+            let python = k.join("python");
+            fs::write(&python, b"").unwrap();
+            let git = k.join("git");
+            fs::write(&git, b"").unwrap();
+            let pnpm_dir = k.join("bin-pm");
+            utworz_program(&pnpm_dir, "pnpm", "");
+            let stan_pm = k.join("pm-state");
+            let venv = stan_pm
+                .join("installs")
+                .join("klucz")
+                .join("environments")
+                .join("g1")
+                .join("venv");
+            let purelib = venv.join("lib").join("site-packages");
+            let mut env = Map::new();
+            env.insert("PATH".to_owned(), json!("/usr/bin:/bin"));
+            OpInstalacja {
+                env,
+                app: k.join("app"),
+                python: tekst_sciezki(&python),
+                git: tekst_sciezki(&git),
+                git_head_po_checkout: None,
+                clone_siec: 0,
+                clone_blad: false,
+                pm_blad: false,
+                pm_bez_wsparcia: None,
+                usun_blad: false,
+                pnpm_siec: 0,
+                pnpm_blad: false,
+                patch_ok: true,
+                pnpm_dir,
+                stan_pm,
+                purelib,
+                venv,
+                strumien_wolania: Vec::new(),
+                wywolaj_wolania: Vec::new(),
+                usun_wolania: Vec::new(),
+            }
+        }
+    }
+
+    fn ustaw_plik(p: &Path, tresc: &str) {
+        if let Some(r) = p.parent() {
+            fs::create_dir_all(r).unwrap();
+        }
+        fs::write(p, tresc).unwrap();
+    }
+
+    impl Operacje<Blad> for OpInstalacja {
+        fn env_procesu(&mut self) -> Result<EnvMap, Blad> {
+            Ok(self.env.clone())
+        }
+
+        fn strumien(
+            &mut self,
+            argv: &[String],
+            cwd: &Path,
+            _env: &EnvMap,
+            log: &mut dyn FnMut(&str) -> Result<(), Blad>,
+            _przemilcz: Option<Przemilcz>,
+        ) -> Result<(i32, Vec<String>), Blad> {
+            self.strumien_wolania.push(argv.to_vec());
+            let pelne = argv.join(" ");
+            if pelne.contains("--natywnie") {
+                if !self.patch_ok {
+                    return Ok((1, vec!["blad latki: brak id app-sidebar".to_owned()]));
+                }
+                let nowy = argv
+                    .iter()
+                    .position(|a| a == "--web")
+                    .and_then(|i| argv.get(i + 1))
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| cwd.to_path_buf());
+                ustaw_plik(
+                    &nowy.join("index.html"),
+                    "<title>Jarvo</title><div id=\"jarvo-powloka\"></div>",
+                );
+                return Ok((0, vec!["✓ latka".to_owned()]));
+            }
+            if pelne.contains("pm.cli") {
+                if argv.iter().any(|a| a == "install") {
+                    if self.pm_blad {
+                        return Ok((
+                            1,
+                            vec![
+                                "  → Installing Python dependencies…".to_owned(),
+                                "✗ venv: uv.lock hash mismatch for aiohttp — retry".to_owned(),
+                            ],
+                        ));
+                    }
+                    if let Some(bez) = &self.pm_bez_wsparcia {
+                        let ma_extra = argv.windows(2).any(|w| w[0] == "--extra" && w[1] == *bez);
+                        if ma_extra {
+                            return Ok((
+                                1,
+                                vec![format!(
+                                    "✗ venv: extras ['{bez}'] are not supported by this Python/platform — choose a supported provider"
+                                )],
+                            ));
+                        }
+                    }
+                    let venv_python = if WINDOWS {
+                        self.venv.join("Scripts").join("python.exe")
+                    } else {
+                        self.venv.join("bin").join("python")
+                    };
+                    ustaw_plik(&venv_python, "");
+                    let fakty = serde_json::json!({
+                        "packages": {"venv": {"environment": tekst_sciezki(&self.venv)}}
+                    });
+                    ustaw_plik(
+                        &self.stan_pm.join("facts.json"),
+                        &serde_json::to_string(&fakty).unwrap(),
+                    );
+                    let _ = log("    pnpm: 12.0%  9.2 MiB / 24.9 MiB");
+                    return Ok((0, vec!["✓ venv".to_owned()]));
+                }
+                return Ok((0, Vec::new()));
+            }
+            if argv.iter().any(|a| a == "clone") {
+                if self.clone_blad {
+                    return Ok((128, vec!["fatal: repository not found".to_owned()]));
+                }
+                if self.clone_siec > 0 {
+                    self.clone_siec -= 1;
+                    if let Some(cel) = argv.last() {
+                        ustaw_plik(&Path::new(cel).join("resztka"), "x");
+                    }
+                    return Ok((
+                        128,
+                        vec![
+                            "error: RPC failed; curl 28 Operation too slow".to_owned(),
+                            "fatal: expected 'packfile'".to_owned(),
+                        ],
+                    ));
+                }
+                let cel = PathBuf::from(argv.last().unwrap());
+                ustaw_plik(
+                    &cel.join(".git").join("info").join("exclude"),
+                    "# git ls-files --others --exclude-from=.git/info/exclude\n",
+                );
+                ustaw_plik(&cel.join(".git").join("HEAD_ATRAPY"), &format!("{COMMIT}\n"));
+                return Ok((0, vec!["Receiving objects: 100% (10/10), done.".to_owned()]));
+            }
+            if argv.iter().any(|a| a == "checkout") {
+                let head = self.git_head_po_checkout.clone().unwrap_or_else(|| COMMIT.to_owned());
+                ustaw_plik(&cwd.join(".git").join("HEAD_ATRAPY"), &format!("{head}\n"));
+                ustaw_plik(&cwd.join("pyproject.toml"), "[project]\nname='hermes'\n");
+                ustaw_plik(&cwd.join("web").join("package.json"), "{}");
+                ustaw_plik(&cwd.join("website").join("docs").join("index.md"), "x");
+                ustaw_plik(&cwd.join("tests").join("test_a.py"), "x");
+                ustaw_plik(&cwd.join("tests-js").join("package.json"), "x");
+                return Ok((0, Vec::new()));
+            }
+            if argv.iter().any(|a| a == "fetch") {
+                return Ok((0, Vec::new()));
+            }
+            if pelne.contains("pnpm") || argv.iter().any(|a| a == "install") {
+                if argv.iter().any(|a| a == "install") {
+                    if self.pnpm_siec > 0 {
+                        self.pnpm_siec -= 1;
+                        return Ok((
+                            1,
+                            vec![
+                                "ERR_PNPM_META_FETCH_FAIL  GET https://registry.npmjs.org/vite: EIDLETIMEOUT"
+                                    .to_owned(),
+                            ],
+                        ));
+                    }
+                    if self.pnpm_blad {
+                        return Ok((
+                            1,
+                            vec!["ERR_PNPM_UNSUPPORTED_ENGINE  Unsupported environment".to_owned()],
+                        ));
+                    }
+                    fs::create_dir_all(cwd.join("node_modules")).unwrap();
+                    return Ok((0, Vec::new()));
+                }
+                if argv.iter().any(|a| a == "build") {
+                    ustaw_plik(
+                        &cwd.join("hermes_cli").join("web_dist").join("index.html"),
+                        "<!doctype html>",
+                    );
+                    let _ = log("    built in 4.03s");
+                    return Ok((0, Vec::new()));
+                }
+            }
+            Ok((0, Vec::new()))
+        }
+
+        fn wywolaj(
+            &mut self,
+            argv: &[String],
+            _env: &EnvMap,
+            cwd: &Path,
+            _opis: &str,
+            _czas: i64,
+        ) -> Result<Wynik, Blad> {
+            self.wywolaj_wolania.push(argv.to_vec());
+            let pelne = argv.join(" ");
+            if pelne.contains("rev-parse") {
+                let head = fs::read_to_string(cwd.join(".git").join("HEAD_ATRAPY")).unwrap_or_default();
+                return Ok(Wynik {
+                    returncode: 0,
+                    stdout: head,
+                    stderr: String::new(),
+                });
+            }
+            if pelne.contains("cat-file") {
+                return Ok(Wynik {
+                    returncode: 0,
+                    stdout: "commit\n".to_owned(),
+                    stderr: String::new(),
+                });
+            }
+            if pelne.contains("write_install_stamp.py") {
+                let pole = |nazwa: &str| {
+                    argv.iter()
+                        .position(|a| a == nazwa)
+                        .and_then(|i| argv.get(i + 1))
+                        .cloned()
+                        .unwrap_or_default()
+                };
+                let tresc = serde_json::json!({
+                    "commit": pole("--commit"),
+                    "baseVersion": pole("--base-version"),
+                    "source": pole("--source"),
+                    "updateMechanism": pole("--update-mechanism"),
+                    "runtimeDir": pole("--runtime-dir"),
+                });
+                ustaw_plik(
+                    &PathBuf::from(pole("--output")),
+                    &serde_json::to_string(&tresc).unwrap(),
+                );
+                return Ok(Wynik {
+                    returncode: 0,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                });
+            }
+            if argv.iter().any(|a| a == STAN_PM) {
+                return Ok(Wynik {
+                    returncode: 0,
+                    stdout: format!("{}\n", tekst_sciezki(&self.stan_pm)),
+                    stderr: String::new(),
+                });
+            }
+            if pelne.contains("sysconfig.get_paths") {
+                fs::create_dir_all(&self.purelib).unwrap();
+                return Ok(Wynik {
+                    returncode: 0,
+                    stdout: format!("{}\n", tekst_sciezki(&self.purelib)),
+                    stderr: String::new(),
+                });
+            }
+            if pelne.contains("pm.cli") && argv.iter().any(|a| a == "env") {
+                return Ok(Wynik {
+                    returncode: 0,
+                    stdout: format!(
+                        "{{\"PATH\": {}}}\n",
+                        serde_json::to_string(&tekst_sciezki(&self.pnpm_dir)).unwrap()
+                    ),
+                    stderr: String::new(),
+                });
+            }
+            if argv.iter().any(|a| a == "--version") {
+                return Ok(Wynik {
+                    returncode: 0,
+                    stdout: "Hermes Agent v0.21.5 (2026.9.24) · upstream 266a8731\n".to_owned(),
+                    stderr: String::new(),
+                });
+            }
+            Ok(Wynik {
+                returncode: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        }
+
+        fn usun_drzewo(&mut self, p: &Path) -> Result<(), Blad> {
+            self.usun_wolania.push(p.to_path_buf());
+            if self.usun_blad {
+                return Err(Blad::systemu(io::Error::from_raw_os_error(32), p));
+            }
+            usun_drzewo(p)
+        }
+
+        fn web_gotowy(&mut self, checkout: &Path, dist: &Path, commit: &str) -> Result<bool, Blad> {
+            Ok(web_gotowy(checkout, dist, commit))
+        }
+
+        fn dist_jarva(
+            &mut self,
+            _u: &Uklad,
+            dist: &Path,
+            _brand: Option<&Path>,
+            _log: &mut dyn FnMut(&str) -> Result<(), Blad>,
+        ) -> Result<PathBuf, Blad> {
+            Ok(dist.to_path_buf())
+        }
+
+        fn ma_konsole(&mut self) -> Result<bool, Blad> {
+            Ok(false)
+        }
+
+        fn przerwa_git_s(&mut self) -> Result<f64, Blad> {
+            Ok(0.0)
+        }
+
+        fn przerwa_pnpm_s(&mut self) -> Result<f64, Blad> {
+            Ok(0.0)
+        }
+
+        fn spij(&mut self, _sekundy: f64) -> Result<(), Blad> {
+            Ok(())
+        }
+
+        fn sprawdz_przerwanie(&mut self) -> Result<(), Blad> {
+            Ok(())
+        }
+
+        fn hermes_python(&mut self, checkout: &Path) -> Result<PathBuf, Blad> {
+            Ok(srodowisko::hermes_python(checkout))
+        }
+
+        fn python(&mut self) -> Result<String, Blad> {
+            Ok(self.python.clone())
+        }
+
+        fn zajmij(&mut self, sciezka: &Path) -> Result<Blokada, Blad> {
+            Zamek::new(sciezka, true).zajmij(&mut zamek_nic())
+        }
+
+        fn sprobuj(&mut self, sciezka: &Path) -> Result<Option<Blokada>, Blad> {
+            match Zamek::new(sciezka, false).zajmij(&mut zamek_nic()) {
+                Ok(b) => Ok(Some(b)),
+                Err(e) if zajety(&e) => Ok(None),
+                Err(e) => Err(e),
+            }
+        }
+    }
+
+    #[test]
+    fn argv_katalog_i_skrot_srodowiska() {
+        let t = Katalog::nowy();
+        let checkout = t.sciezka().join("h");
+        let python = srodowisko::hermes_python(&checkout);
+        assert_eq!(
+            argv_hermesa(&checkout, &["config".into(), "get".into(), "x".into()]),
+            vec![
+                tekst_sciezki(&python),
+                "-P".into(),
+                "-m".into(),
+                "hermes_cli.main".into(),
+                "config".into(),
+                "get".into(),
+                "x".into(),
+            ]
+        );
+        assert_eq!(
+            argv_hermesa_z_python(&python, &["--version".into()])[0],
+            tekst_sciezki(&python)
+        );
+        let u = uklad_z(&t.sciezka().join("j"));
+        assert_eq!(
+            katalog_checkoutu(&u, COMMIT),
+            u.program.join("hermes").join(&COMMIT[..12])
+        );
+        let a = skrot_srodowiska("python3", &["cpu".into()]).unwrap();
+        let b = skrot_srodowiska("python3", &["cpu".into()]).unwrap();
+        let c = skrot_srodowiska("python3", &["cuda".into()]).unwrap();
+        assert_eq!(a.len(), 8);
+        assert!(a.chars().all(|z| z.is_ascii_hexdigit()));
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+    }
+
+    #[test]
+    fn bez_sekretow_maskuje_haslo_i_token() {
+        assert_eq!(
+            bez_sekretow("fatal: https://ktos:tajny-token@example.invalid/r"),
+            "fatal: https://***@example.invalid/r"
+        );
+        assert_eq!(
+            bez_sekretow("https://ghp_tajnytoken@github.com/x/y"),
+            "https://***@github.com/x/y"
+        );
+    }
+
+    #[test]
+    fn ustaw_bez_jawne_katalogi_i_baza() {
+        let sep = if WINDOWS { ";" } else { ":" };
+        let path = format!(".{sep}{sep}bin{sep}/usr/bin");
+        let env = env_pary(&[
+            ("PATH", &path),
+            ("UV_INDEX_URL", "https://zly.invalid/simple"),
+            ("UV_NATIVE_TLS", "1"),
+            ("HERMES_HOME", "/prywatny"),
+            ("PYTHONPATH", "/obce"),
+            ("GIT_DIR", "/obce-repo"),
+            ("NPM_CONFIG_REGISTRY", "https://zly.invalid/npm"),
+            ("TA_ZMIENNA", "x"),
+        ]);
+        let b = baza(&env);
+        let m = b.as_object().unwrap();
+        assert!(!m.contains_key("UV_INDEX_URL"));
+        assert!(!m.contains_key("HERMES_HOME"));
+        assert!(!m.contains_key("PYTHONPATH"));
+        assert_eq!(m.get("UV_NATIVE_TLS").and_then(Value::as_str), Some("1"));
+        assert_eq!(m.get("PATH").and_then(Value::as_str), Some("/usr/bin"));
+        let bez_uv = bez(&b, &["UV_", "NPM_"], &UV_ZOSTAJE);
+        assert!(bez_uv.contains_key("UV_NATIVE_TLS"));
+        assert!(!bez_uv.contains_key("UV_INDEX_URL"));
+        assert!(!bez_uv.contains_key("NPM_CONFIG_REGISTRY"));
+        assert!(bez_uv.contains_key("GIT_DIR"));
+        assert_eq!(
+            jawne(&[
+                " \"/a\" ".into(),
+                "".into(),
+                ".".into(),
+                "bin".into(),
+                "/a".into(),
+                "/b".into(),
+            ]),
+            vec!["/a".to_owned(), "/b".to_owned()]
+        );
+        let mut e = env_pary(&[("A", "1")]);
+        ustaw(&mut e, "A", "2");
+        ustaw(&mut e, "B", "3");
+        assert_eq!(e.get("A").and_then(Value::as_str), Some("2"));
+        assert_eq!(e.get("B").and_then(Value::as_str), Some("3"));
+        let kp = katalogi_path(&env_pary(&[("PATH", &path)]));
+        if WINDOWS {
+            assert!(!kp.iter().any(|k| k == "bin" || k.is_empty()));
+        } else {
+            assert_eq!(kp, vec!["/usr/bin".to_owned()]);
+        }
+    }
+
+    #[test]
+    fn program_szukaj_i_ta_sama() {
+        let t = Katalog::nowy();
+        let bin = t.sciezka().join("bin");
+        let git = utworz_program(&bin, "git", "");
+        let env = env_pary(&[("PATH", &format!(".{}{bin}", if WINDOWS { ";" } else { ":" }))]);
+        let znaleziony = program::<Blad>(Some("git"), "git", &env).unwrap();
+        if cfg!(unix) {
+            assert_eq!(PathBuf::from(&znaleziony), git);
+            assert_eq!(
+                szukaj("git", &[".".into(), "bin".into(), tekst_sciezki(&bin)]).unwrap(),
+                Some(znaleziony)
+            );
+        }
+        let abs = program::<Blad>(Some(&tekst_sciezki(&git)), "git", &env).unwrap();
+        assert_eq!(abs, tekst_sciezki(&git));
+        let rel = program::<Blad>(Some("Pobrane/git"), "git", &env).unwrap_err();
+        assert!(rel.to_string().contains("pełna ścieżka"), "{rel}");
+        let brak = program::<Blad>(None, "git", &env_pary(&[("PATH", "")])).unwrap_err();
+        assert!(brak.to_string().contains("Nie znalazłem programu git"), "{brak}");
+        assert!(ta_sama(&git, &git).unwrap());
+        assert!(!ta_sama(Path::new(""), &git).unwrap());
+    }
+
+    #[test]
+    fn teraz_koncowka_uruchomienie_i_ma_konsole() {
+        let teraz_s = teraz();
+        assert!(teraz_s.len() >= 19 && teraz_s.contains('T'), "{teraz_s}");
+        assert_eq!(
+            uruchomienie(false),
+            if WINDOWS {
+                Uruchomienie::Windows(0x0800_0000)
+            } else {
+                Uruchomienie::Posix {
+                    start_new_session: true,
+                }
+            }
+        );
+        if WINDOWS {
+            assert_eq!(uruchomienie(true), Uruchomienie::Windows(0));
+        } else {
+            assert!(!ma_konsole());
+        }
+        let tekst = "pierwsza\nhttps://ktos:tajny@example.invalid/r\ntrzecia\n\nczwarta\n";
+        let k = koncowka(&[tekst], 2);
+        assert_eq!(k, "    trzecia\n    czwarta");
+        assert!(!k.contains("tajny"));
+        assert!(koncowka(&[tekst], 8).contains("    https://***@example.invalid/r"));
+    }
+
+    #[test]
+    fn usun_drzewo_przenies_i_wyklucz() {
+        let t = Katalog::nowy();
+        let katalog = t.sciezka().join("drzewo");
+        let plik = katalog.join("pack").join("pack-1.pack");
+        ustaw_plik(&plik, "PACK");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&plik, fs::Permissions::from_mode(0o400)).unwrap();
+        }
+        let cel = t.sciezka().join("cel");
+        ustaw_plik(&cel.join("zostaje.txt"), "x");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&cel, katalog.join("link")).unwrap();
+        usun_drzewo(&katalog).unwrap();
+        assert!(!katalog.exists());
+        assert!(cel.join("zostaje.txt").is_file());
+
+        let z = t.sciezka().join("stary");
+        let na = t.sciezka().join("nowy");
+        fs::create_dir_all(&z).unwrap();
+        przenies(&z, &na, 2).unwrap();
+        assert!(na.is_dir() && !z.exists());
+
+        let checkout = t.sciezka().join("checkout");
+        let exclude = checkout.join(".git").join("info").join("exclude");
+        ustaw_plik(&exclude, "# komentarz\n");
+        wyklucz(&checkout, &[ZNACZNIK, ZNACZNIK_WEB]).unwrap();
+        let tresc = fs::read_to_string(&exclude).unwrap();
+        assert_eq!(tresc, "# komentarz\n/.jarvo-hermes.json\n/.jarvo-web-dist.json\n");
+        wyklucz(&checkout, &[ZNACZNIK, ZNACZNIK_WEB]).unwrap();
+        assert_eq!(fs::read_to_string(&exclude).unwrap(), tresc);
+        wyklucz(&t.sciezka().join("bez-gita"), &[ZNACZNIK]).unwrap();
+    }
+
+    #[test]
+    fn env_git_env_pm_i_dom_pm() {
+        let t = Katalog::nowy();
+        let u = uklad_z(&t.sciezka().join("j"));
+        let checkout = t.sciezka().join("hermes").join("abc");
+        let env = env_pary(&[
+            ("PATH", "/usr/bin"),
+            ("GIT_DIR", "/obce"),
+            ("SSH_ASKPASS", "/ask"),
+            ("UV_INDEX_URL", "https://zly"),
+            ("UV_NATIVE_TLS", "1"),
+            ("HERMES_HOME", "/prywatny"),
+            ("NPM_CONFIG_REGISTRY", "https://zly"),
+            ("PYTHONPATH", "/obce"),
+        ]);
+        let eg = env_git(&checkout.parent().unwrap(), &env);
+        assert!(!eg.contains_key("GIT_DIR"));
+        assert!(!eg.contains_key("SSH_ASKPASS"));
+        assert_eq!(eg.get("GIT_TERMINAL_PROMPT").and_then(Value::as_str), Some("0"));
+        assert_eq!(eg.get("GCM_INTERACTIVE").and_then(Value::as_str), Some("never"));
+        assert_eq!(
+            eg.get("GIT_CEILING_DIRECTORIES").and_then(Value::as_str),
+            Some(tekst_sciezki(&checkout.parent().unwrap()).as_str())
+        );
+        assert_eq!(dom_pm(&checkout), checkout.parent().unwrap());
+        assert_eq!(sklep_pm(&u), u.program.join("hermes-store"));
+        let ep = env_pm(&checkout, &env);
+        assert_eq!(
+            ep.get("HERMES_HOME").and_then(Value::as_str),
+            Some(tekst_sciezki(&checkout.parent().unwrap()).as_str())
+        );
+        assert_eq!(ep.get("PYTHONUTF8").and_then(Value::as_str), Some("1"));
+        assert_eq!(ep.get("PYTHONIOENCODING").and_then(Value::as_str), Some("utf-8"));
+        assert_eq!(ep.get("UV_NATIVE_TLS").and_then(Value::as_str), Some("1"));
+        for zly in ["UV_INDEX_URL", "HERMES_HOME", "NPM_CONFIG_REGISTRY", "PYTHONPATH"] {
+            if zly != "HERMES_HOME" {
+                assert!(!ep.contains_key(zly), "{zly}");
+            }
+        }
+        assert!(ep.get("HERMES_HOME").is_some());
+    }
+
+    #[test]
+    fn pin_i_gotowy() {
+        let pin = pin_dobry();
+        let (commit, repo, dodatki, tag) = pin(&pin).unwrap();
+        assert_eq!(commit, COMMIT);
+        assert_eq!(repo, "https://example.invalid/hermes-agent");
+        assert_eq!(dodatki, vec!["all", "messaging"]);
+        assert_eq!(tag, "v1.0.8");
+        for (zmiana, fragment) in [
+            (json!({"commit": "f97608f"}), "pełnym SHA"),
+            (json!({"repo": "http://example.invalid/hermes-agent"}), "https"),
+            (
+                json!({"repo": "https://ktos:tajny-token@example.invalid/hermes-agent"}),
+                "bez loginu i tokenu",
+            ),
+            (
+                json!({"repo": "https://tajny-token@example.invalid/hermes-agent"}),
+                "bez loginu i tokenu",
+            ),
+            (json!({"dodatki": ["all", "--no-locked"]}), "extras"),
+            (json!({"dodatki": "all"}), "extras"),
+        ] {
+            let mut p = pin.clone();
+            for (k, v) in zmiana.as_object().unwrap() {
+                p.insert(k.clone(), v.clone());
+            }
+            let blad = pin(&p).unwrap_err().to_string();
+            assert!(blad.contains(fragment), "{blad}");
+            assert!(!blad.contains("tajny-token"));
+        }
+        let t = Katalog::nowy();
+        let checkout = t.sciezka().join("checkout");
+        let znacznik = json!({
+            "commit": COMMIT,
+            "dodatki": ["messaging", "all"],
+            "srodowisko": tekst_sciezki(&checkout.join("venv"))
+        });
+        ustaw_plik(&checkout.join(ZNACZNIK), &serde_json::to_string(&znacznik).unwrap());
+        let python = srodowisko::hermes_python(&checkout);
+        ustaw_plik(&python, "");
+        let mut op = OpProsty::nowy();
+        assert!(gotowy(&checkout, COMMIT, &["all".into(), "messaging".into()], &mut op).unwrap());
+        assert!(!gotowy(&checkout, COMMIT, &["all".into()], &mut op).unwrap());
+        assert!(
+            !gotowy(
+                &checkout,
+                "e".repeat(40).as_str(),
+                &["all".into(), "messaging".into()],
+                &mut op
+            )
+            .unwrap()
+        );
+        fs::remove_file(&python).unwrap();
+        assert!(!gotowy(&checkout, COMMIT, &["all".into(), "messaging".into()], &mut op).unwrap());
+    }
+
+    #[test]
+    fn srodowisko_pm_dopisz_sciezke_i_pieczec() {
+        let t = Katalog::nowy();
+        let u = uklad_z(&t.sciezka().join("j"));
+        let checkout = t.sciezka().join("checkout");
+        let stan = t.sciezka().join("stan-pm");
+        let venv = t.sciezka().join("venv");
+        let fakty = json!({"packages": {"venv": {"environment": tekst_sciezki(&venv)}}});
+        ustaw_plik(&stan.join("facts.json"), &serde_json::to_string(&fakty).unwrap());
+        let mut op = OpProsty::nowy();
+        op.wywolaj_odp.push_back(Ok(Wynik {
+            returncode: 0,
+            stdout: format!("{}\n", tekst_sciezki(&stan)),
+            stderr: String::new(),
+        }));
+        assert_eq!(
+            srodowisko_pm(&checkout, "python", &env_pary(&[]), &mut op).unwrap(),
+            venv
+        );
+        let mut op = OpProsty::nowy();
+        op.wywolaj_odp.push_back(Ok(Wynik {
+            returncode: 0,
+            stdout: "\n".into(),
+            stderr: String::new(),
+        }));
+        assert!(
+            srodowisko_pm(&checkout, "python", &env_pary(&[]), &mut op)
+                .unwrap_err()
+                .to_string()
+                .contains("nie ma środowiska")
+        );
+
+        let paczki = t.sciezka().join("site-packages");
+        fs::create_dir_all(&paczki).unwrap();
+        let mut op = OpProsty::nowy();
+        op.wywolaj_odp.push_back(Ok(Wynik {
+            returncode: 0,
+            stdout: format!("{}\n", tekst_sciezki(&paczki)),
+            stderr: String::new(),
+        }));
+        dopisz_sciezke(&checkout, &venv.join("bin").join("python"), &env_pary(&[]), &mut op).unwrap();
+        let pth = fs::read_to_string(paczki.join(PLIK_PTH)).unwrap();
+        assert_eq!(
+            pth,
+            format!(
+                "import sys; sys.path.insert(0, {})\n",
+                system::repr_napisu(&tekst_sciezki(&checkout))
+            )
+        );
+
+        let mut op = OpProsty::nowy();
+        let blad = pieczec(
+            &checkout,
+            COMMIT,
+            "v2026.9.24",
+            "python",
+            &sklep_pm(&u),
+            &env_pary(&[]),
+            &mut op,
+        )
+        .unwrap_err();
+        assert!(blad.to_string().contains("X.Y.Z"));
+        ustaw_plik(&checkout.join(PIECZEC), "{}");
+        let mut op = OpProsty::nowy();
+        op.wywolaj_odp.push_back(Ok(Wynik {
+            returncode: 0,
+            stdout: String::new(),
+            stderr: String::new(),
+        }));
+        pieczec(
+            &checkout,
+            COMMIT,
+            "1.0.8",
+            "python",
+            &sklep_pm(&u),
+            &env_pary(&[]),
+            &mut op,
+        )
+        .unwrap();
+        assert!(op.wywolaj_wolania[0].contains(&"--runtime-dir".to_owned()));
+    }
+
+    #[test]
+    fn zainstaluj_od_nowa_drugi_przebieg_i_dodatki() {
+        let t = Katalog::nowy();
+        let u = uklad_z(&t.sciezka().join("j"));
+        let mut op = OpInstalacja::nowy(&t);
+        let python = op.python.clone();
+        let git = op.git.clone();
+        let mut logi = Vec::new();
+        let checkout = {
+            let mut log_cb = |l: &str| loguj(&mut logi, l);
+            zainstaluj(&u, &pin_dobry(), Some(&git), Some(&python), &mut log_cb, &mut op).unwrap()
+        };
+        assert_eq!(checkout, u.program.join("hermes").join(&COMMIT[..12]));
+        assert!(checkout.is_dir());
+        assert!(
+            !checkout
+                .with_name(format!("{}.new", checkout.file_name().unwrap().to_string_lossy()))
+                .exists()
+        );
+        let znacznik: Value = serde_json::from_str(&fs::read_to_string(checkout.join(ZNACZNIK)).unwrap()).unwrap();
+        assert_eq!(znacznik["commit"], json!(COMMIT));
+        assert_eq!(znacznik["dodatki"], json!(["all", "messaging"]));
+        assert_eq!(znacznik["repo"], json!("https://example.invalid/hermes-agent"));
+        assert_eq!(
+            fs::read_to_string(checkout.join(".hermes_build_sha")).unwrap(),
+            format!("{COMMIT}\n")
+        );
+        assert!(!checkout.join(".git").exists());
+        assert!(!checkout.join("website").exists());
+        assert!(!checkout.join("tests").exists());
+        assert!(checkout.join("tests-js").join("package.json").is_file());
+        assert!(logi.last().unwrap().contains("gotowy"), "{logi:?}");
+        #[cfg(unix)]
+        assert!(checkout.join("venv").is_symlink());
+        let pm_wolania: Vec<Vec<String>> = op
+            .strumien_wolania
+            .iter()
+            .filter(|a| a.iter().any(|x| x == "pm.cli"))
+            .cloned()
+            .collect();
+        assert_eq!(pm_wolania.len(), 2);
+        assert_eq!(
+            &pm_wolania[0][3..],
+            &["install", "--without", "chromium", "--without", "cua-driver"]
+        );
+        assert_eq!(&pm_wolania[1][3..], &["install", "--extra", "messaging"]);
+        let clone = op
+            .strumien_wolania
+            .iter()
+            .filter(|a| a.iter().any(|x| x == "clone"))
+            .count();
+        assert_eq!(clone, 1);
+
+        op.strumien_wolania.clear();
+        op.wywolaj_wolania.clear();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        assert_eq!(
+            zainstaluj(&u, &pin_dobry(), None, Some(&python), &mut log_cb, &mut op).unwrap(),
+            checkout
+        );
+        assert!(op.strumien_wolania.is_empty() && op.wywolaj_wolania.is_empty());
+        assert!(logi.last().unwrap().contains("już zainstalowany"));
+
+        let mut pin2 = pin_dobry();
+        pin2.insert("dodatki".to_owned(), json!(["all", "messaging", "otlp"]));
+        op.strumien_wolania.clear();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        zainstaluj(&u, &pin2, Some(&git), Some(&python), &mut log_cb, &mut op).unwrap();
+        assert!(!op.strumien_wolania.iter().any(|a| a.iter().any(|x| x == "clone")));
+        assert!(
+            op.strumien_wolania
+                .iter()
+                .any(|a| a.windows(2).any(|w| w[0] == "--extra" && w[1] == "otlp"))
+        );
+    }
+
+    #[test]
+    fn zainstaluj_dodatek_bez_paczek_i_bledy() {
+        let t = Katalog::nowy();
+        let u = uklad_z(&t.sciezka().join("j"));
+        let mut op = OpInstalacja::nowy(&t);
+        op.pm_bez_wsparcia = Some("google-chat".to_owned());
+        let python = op.python.clone();
+        let git = op.git.clone();
+        let mut pin = pin_dobry();
+        pin.insert("dodatki".to_owned(), json!(["all", "messaging", "google-chat", "ddgs"]));
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let checkout = zainstaluj(&u, &pin, Some(&git), Some(&python), &mut log_cb, &mut op).unwrap();
+        assert!(logi.iter().any(|l| l.contains("pominięte (google-chat)")), "{logi:?}");
+        let extra_argv: Vec<Vec<String>> = op
+            .strumien_wolania
+            .iter()
+            .filter(|a| a.iter().any(|x| x == "--extra"))
+            .cloned()
+            .collect();
+        assert_eq!(extra_argv.len(), 2);
+        assert!(
+            extra_argv[0]
+                .windows(2)
+                .any(|w| w[0] == "--extra" && w[1] == "google-chat")
+        );
+        assert!(
+            !extra_argv[1]
+                .windows(2)
+                .any(|w| w[0] == "--extra" && w[1] == "google-chat")
+        );
+        assert!(checkout.join(ZNACZNIK).is_file());
+
+        let t2 = Katalog::nowy();
+        let u2 = uklad_z(&t2.sciezka().join("j"));
+        let mut op2 = OpInstalacja::nowy(&t2);
+        let git2 = op2.git.clone();
+        let python2 = op2.python.clone();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let mut zly = pin_dobry();
+        zly.insert("commit".to_owned(), json!("f97608f"));
+        let blad = zainstaluj(&u2, &zly, Some(&git2), Some(&python2), &mut log_cb, &mut op2).unwrap_err();
+        assert!(blad.to_string().contains("pełnym SHA"));
+        assert!(op2.strumien_wolania.is_empty() && op2.wywolaj_wolania.is_empty());
+
+        let mut op3 = OpInstalacja::nowy(&t2);
+        op3.pm_blad = true;
+        let python3 = op3.python.clone();
+        let git3 = op3.git.clone();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = zainstaluj(&u2, &pin_dobry(), Some(&git3), Some(&python3), &mut log_cb, &mut op3).unwrap_err();
+        let tekst = blad.to_string();
+        assert!(
+            tekst.contains("`pm install` nie przeszedł")
+                && tekst.contains("hash mismatch")
+                && tekst.contains("w zastępstwie"),
+            "{tekst}"
+        );
+        let docelowy = u2.program.join("hermes").join(&COMMIT[..12]);
+        assert!(docelowy.is_dir() && !docelowy.join(ZNACZNIK).exists());
+    }
+
+    #[test]
+    fn zainstaluj_resztki_klonu_i_zly_head_i_ponowienie() {
+        let t = Katalog::nowy();
+        let u = uklad_z(&t.sciezka().join("j"));
+        let nowy = u.program.join("hermes").join(format!("{}.new", &COMMIT[..12]));
+        fs::create_dir_all(&nowy).unwrap();
+        let mut op = OpInstalacja::nowy(&t);
+        op.usun_blad = true;
+        let python = op.python.clone();
+        let git = op.git.clone();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = zainstaluj(&u, &pin_dobry(), Some(&git), Some(&python), &mut log_cb, &mut op).unwrap_err();
+        assert!(blad.to_string().contains("resztki przerwanej instalacji"));
+        assert!(op.strumien_wolania.is_empty());
+
+        let t = Katalog::nowy();
+        let u = uklad_z(&t.sciezka().join("j"));
+        let mut op = OpInstalacja::nowy(&t);
+        op.git_head_po_checkout = Some("e".repeat(40));
+        let python = op.python.clone();
+        let git = op.git.clone();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = zainstaluj(&u, &pin_dobry(), Some(&git), Some(&python), &mut log_cb, &mut op).unwrap_err();
+        assert!(
+            blad.to_string().contains("nie instaluję kodu innego niż przypięty"),
+            "{blad}"
+        );
+        let docelowy = u.program.join("hermes").join(&COMMIT[..12]);
+        assert!(!docelowy.exists());
+
+        let t = Katalog::nowy();
+        let u = uklad_z(&t.sciezka().join("j"));
+        let mut op = OpInstalacja::nowy(&t);
+        op.clone_siec = 2;
+        let python = op.python.clone();
+        let git = op.git.clone();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let checkout = zainstaluj(&u, &pin_dobry(), Some(&git), Some(&python), &mut log_cb, &mut op).unwrap();
+        assert!(checkout.is_dir());
+        assert_eq!(
+            op.strumien_wolania
+                .iter()
+                .filter(|a| a.iter().any(|x| x == "clone"))
+                .count(),
+            3
+        );
+        assert_eq!(
+            logi.iter()
+                .filter(|l| l.contains("git clone przerwany przez sieć"))
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn checkout_istniejacy_z_inym_commitem_i_bez_gita() {
+        let t = Katalog::nowy();
+        let docelowy = t.sciezka().join("checkout");
+        fs::create_dir_all(docelowy.join(".git")).unwrap();
+        fs::write(
+            docelowy.join(".git").join("HEAD_ATRAPY"),
+            format!("{}\n", "e".repeat(40)),
+        )
+        .unwrap();
+        let mut op = OpInstalacja::nowy(&t);
+        let git = op.git.clone();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = checkout(
+            "https://example.invalid/hermes",
+            COMMIT,
+            &docelowy,
+            &git,
+            &mut log_cb,
+            &mut op,
+        )
+        .unwrap_err();
+        assert!(blad.to_string().contains("ma commit eeeeeeeeeeee"), "{blad}");
+        fs::remove_file(docelowy.join(".git").join("HEAD_ATRAPY")).unwrap();
+        fs::remove_dir(docelowy.join(".git")).unwrap();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = checkout(
+            "https://example.invalid/hermes",
+            COMMIT,
+            &docelowy,
+            &git,
+            &mut log_cb,
+            &mut op,
+        )
+        .unwrap_err();
+        assert!(blad.to_string().contains("nie jest checkoutem gita"), "{blad}");
+        ustaw_plik(&docelowy.join(".hermes_build_sha"), &format!("{}\n", "e".repeat(40)));
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = checkout(
+            "https://example.invalid/hermes",
+            COMMIT,
+            &docelowy,
+            &git,
+            &mut log_cb,
+            &mut op,
+        )
+        .unwrap_err();
+        assert!(blad.to_string().contains("ma commit eeeeeeeeeeee"), "{blad}");
+    }
+
+    #[test]
+    fn web_dist_pelny_ponowienie_i_bledy() {
+        let t = Katalog::nowy();
+        let u = uklad_z(&t.sciezka().join("j"));
+        let checkout = t.sciezka().join("checkout");
+        ustaw_plik(
+            &checkout.join(ZNACZNIK),
+            &format!("{{\"commit\": {}}}", serde_json::to_string(COMMIT).unwrap()),
+        );
+        ustaw_plik(&checkout.join("web").join("package.json"), "{}");
+        let mut op = OpInstalacja::nowy(&t);
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let dist = web_dist(&u, &checkout, &mut log_cb, false, &mut op).unwrap();
+        assert_eq!(dist, checkout.join("hermes_cli").join("web_dist"));
+        assert!(dist.join("index.html").is_file());
+        let marker: Value = serde_json::from_str(&fs::read_to_string(checkout.join(ZNACZNIK_WEB)).unwrap()).unwrap();
+        assert_eq!(marker["commit"], json!(COMMIT));
+        assert!(!checkout.join("node_modules").exists());
+        assert!(logi.iter().any(|l| l.contains("built in 4.03s")), "{logi:?}");
+        assert!(!logi.iter().any(|l| l.contains("index-abc.js")));
+        assert!(!logi.iter().any(|l| l.contains('\u{1b}')));
+
+        op.strumien_wolania.clear();
+        op.wywolaj_wolania.clear();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        assert_eq!(web_dist(&u, &checkout, &mut log_cb, false, &mut op).unwrap(), dist);
+        assert!(op.strumien_wolania.is_empty() && op.wywolaj_wolania.is_empty());
+
+        fs::remove_file(checkout.join(ZNACZNIK_WEB)).unwrap();
+        op.pnpm_siec = 2;
+        op.strumien_wolania.clear();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        web_dist(&u, &checkout, &mut log_cb, false, &mut op).unwrap();
+        let instalacje = op
+            .strumien_wolania
+            .iter()
+            .filter(|a| a.iter().any(|x| x == "install"))
+            .count();
+        assert_eq!(instalacje, 3);
+        assert_eq!(logi.iter().filter(|l| l.contains("przerwany przez sieć")).count(), 2);
+
+        fs::remove_file(checkout.join(ZNACZNIK_WEB)).unwrap();
+        op.pnpm_blad = true;
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = web_dist(&u, &checkout, &mut log_cb, false, &mut op).unwrap_err();
+        assert!(blad.to_string().contains("ERR_PNPM_UNSUPPORTED_ENGINE"), "{blad}");
+        assert!(!checkout.join(ZNACZNIK_WEB).exists());
+
+        let pusty = t.sciezka().join("pusty");
+        fs::create_dir_all(&pusty).unwrap();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = web_dist(&u, &pusty, &mut log_cb, false, &mut op).unwrap_err();
+        assert!(blad.to_string().contains("najpierw zainstaluj"), "{blad}");
+    }
+
+    #[test]
+    fn web_gotowy_bajty_linie_i_skrot_dista() {
+        assert!(linia_vite("assets/web_dist/index.js"));
+        assert!(linia_vite("assets\\web_dist\\index.js"));
+        assert!(!linia_vite("assets/index.js"));
+        assert!(linia_latki("  ✓ gotowe"));
+        assert!(linia_latki("· wiersz"));
+        assert!(!linia_latki("zwykly"));
+        let t = Katalog::nowy();
+        let checkout = t.sciezka().join("checkout");
+        ustaw_plik(
+            &checkout.join(ZNACZNIK_WEB),
+            &format!("{{\"commit\": {}}}", serde_json::to_string(COMMIT).unwrap()),
+        );
+        let dist = checkout.join("dist");
+        ustaw_plik(&dist.join("index.html"), "x");
+        assert!(web_gotowy(&checkout, &dist, COMMIT));
+        assert!(!web_gotowy(&checkout, &dist, "e"));
+
+        let drzewo = t.sciezka().join("drzewo");
+        ustaw_plik(&drzewo.join("a.bin"), "12345");
+        let zewnatrz = t.sciezka().join("zewnatrz");
+        ustaw_plik(&zewnatrz.join("b.bin"), "123456789");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&zewnatrz, drzewo.join("link")).unwrap();
+        assert_eq!(bajty(&drzewo), 5);
+
+        let brand = t.sciezka().join("brand");
+        for nazwa in PLIKI_BRANDINGU {
+            ustaw_plik(&sciezka_brand(&brand, nazwa), "x");
+        }
+        let a = skrot_dista(&dist, &brand).unwrap();
+        let b = skrot_dista(&dist, &brand).unwrap();
+        assert_eq!(a.len(), 64);
+        assert_eq!(a, b);
+        ustaw_plik(&dist.join("index.html"), "y");
+        let c = skrot_dista(&dist, &brand).unwrap();
+        assert_ne!(a, c);
+        ustaw_plik(&sciezka_brand(&brand, "powloka.js"), "zmiana");
+        let d = skrot_dista(&dist, &brand).unwrap();
+        assert_ne!(c, d);
+    }
+
+    #[test]
+    fn dist_jarva_latka_i_niepasujaca() {
+        let t = Katalog::nowy();
+        let u = uklad_z(&t.sciezka().join("j"));
+        let zrodlo = t.sciezka().join("dist");
+        ustaw_plik(&zrodlo.join("index.html"), "<title>Hermes</title>");
+        let brand = t.sciezka().join("brand");
+        ustaw_plik(&brand.join("patch_dashboard.py"), "pass");
+        let mut op = OpInstalacja::nowy(&t);
+        let app = op.app.clone();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let wynik = dist_jarva_core(&u, &zrodlo, Some(&brand), &app, &mut op, &mut log_cb).unwrap();
+        assert_eq!(wynik.parent(), Some(u.program.join("web-dist").as_path()));
+        assert_eq!(wynik.file_name().unwrap().to_string_lossy().len(), 16);
+        assert!(
+            fs::read_to_string(wynik.join("index.html"))
+                .unwrap()
+                .contains("jarvo-powloka")
+        );
+        let opis: Value = serde_json::from_str(
+            &fs::read_to_string(
+                u.program
+                    .join("web-dist")
+                    .join(format!("{}.json", wynik.file_name().unwrap().to_string_lossy())),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(opis["zrodlo"], json!(tekst_sciezki(&zrodlo)));
+        assert_eq!(opis["branding"], json!(tekst_sciezki(&brand)));
+        assert!(!wynik.join("opis.json").exists());
+        assert_eq!(
+            fs::read_to_string(zrodlo.join("index.html")).unwrap(),
+            "<title>Hermes</title>"
+        );
+
+        op.strumien_wolania.clear();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        assert_eq!(
+            dist_jarva_core(&u, &zrodlo, Some(&brand), &app, &mut op, &mut log_cb).unwrap(),
+            wynik
+        );
+        assert!(op.strumien_wolania.is_empty());
+        assert!(logi.last().unwrap().contains("już jest"));
+
+        fs::remove_dir_all(u.program.join("web-dist")).unwrap();
+        op.patch_ok = false;
+        let app = op.app.clone();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        assert_eq!(
+            dist_jarva_core(&u, &zrodlo, Some(&brand), &app, &mut op, &mut log_cb).unwrap(),
+            zrodlo
+        );
+        assert!(logi.iter().any(|l| l.contains("UWAGA") && l.contains("Update Hermes")));
+        let pusta = t.sciezka().join("brak-brandu");
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        assert_eq!(
+            dist_jarva_core(&u, &zrodlo, Some(&pusta), &app, &mut op, &mut log_cb).unwrap(),
+            zrodlo
+        );
+        assert!(logi.last().unwrap().contains("UWAGA"));
+    }
+
+    #[test]
+    fn env_cli_cytat_dom_windows_i_powloka() {
+        let t = Katalog::nowy();
+        let u = uklad_z(&t.sciezka().join("j"));
+        let env = env_pary(&[
+            ("PATH", "/usr/bin"),
+            ("HERMES_HOME", "/prywatny"),
+            ("PYTHONPATH", "/obce"),
+            ("PYTHONUTF8", "0"),
+            ("JARVO_ROOT", "/jarvo"),
+        ]);
+        let wynik = env_cli(&env, &tekst_sciezki(&u.dane), Some(&u));
+        assert_eq!(
+            wynik.get("HERMES_HOME").and_then(Value::as_str),
+            Some(tekst_sciezki(&u.dane).as_str())
+        );
+        assert!(!wynik.contains_key("PYTHONPATH"));
+        assert_eq!(wynik.get("PYTHONUTF8").and_then(Value::as_str), Some("0"));
+        assert_eq!(
+            wynik.get("HERMES_INSTALL_STATE_DIR").and_then(Value::as_str),
+            Some(tekst_sciezki(&srodowisko::stan_pm(&u)).as_str())
+        );
+        assert_eq!(cytat_bash("a'b"), "'a'\\''b'");
+        let dom = t.sciezka().join("home");
+        let katalogi = dom_windows(&dom);
+        let nazwy: Vec<&str> = katalogi.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(
+            nazwy,
+            [
+                "USERPROFILE",
+                "APPDATA",
+                "LOCALAPPDATA",
+                "XDG_CONFIG_HOME",
+                "GH_CONFIG_DIR",
+                "CODEX_HOME",
+                "NPM_CONFIG_USERCONFIG"
+            ]
+        );
+        let tresc = powloka_windows(&dom);
+        assert!(tresc.contains(&format!("export USERPROFILE='{}'\n", tekst_sciezki(&dom))));
+        assert!(tresc.contains(&format!("export CODEX_HOME='{}'\n", tekst_sciezki(&dom.join(".codex")))));
+        assert!(!tresc.contains('\r'));
+        let plik = przygotuj_powloke(&u, "default", &dom).unwrap();
+        assert!(plik.is_file());
+        let przed = fs::read_to_string(&plik).unwrap();
+        przygotuj_powloke(&u, "default", &dom).unwrap();
+        assert_eq!(fs::read_to_string(&plik).unwrap(), przed);
+        let klucze = klucze_profilu(&u, "default", &dom).unwrap();
+        if WINDOWS {
+            assert_eq!(klucze.len(), 7);
+            assert_eq!(klucze.last().unwrap().klucz, "terminal.shell_init_files");
+        } else {
+            assert_eq!(klucze.len(), 6);
+        }
+        assert!(klucze.iter().any(|k| k.klucz == "updates.check" && k.wymagany));
+    }
+
+    #[derive(Debug)]
+    struct OpKonfiguracja {
+        env: EnvMap,
+        app: PathBuf,
+        python: String,
+        hermes_python: PathBuf,
+        domyslne: Map<String, Value>,
+        brak: HashSet<String>,
+        wolania: Vec<Vec<String>>,
+    }
+
+    impl OpKonfiguracja {
+        fn nowy(t: &Katalog) -> Self {
+            let mut domyslne = Map::new();
+            domyslne.insert("security.tirith_enabled".into(), json!(true));
+            domyslne.insert("security.allow_lazy_installs".into(), json!(true));
+            domyslne.insert("auth.adopt_external_logins".into(), json!(true));
+            domyslne.insert("updates.check".into(), json!(true));
+            domyslne.insert("terminal.home_mode".into(), json!("auto"));
+            domyslne.insert("terminal.auto_source_bashrc".into(), json!(true));
+            domyslne.insert("terminal.shell_init_files".into(), json!([]));
+            let mut env = Map::new();
+            env.insert("PATH".into(), json!("/usr/bin"));
+            let python = t.sciezka().join("checkout").join(".venv").join("bin").join("python");
+            OpKonfiguracja {
+                env,
+                app: t.sciezka().join("app"),
+                python: tekst_sciezki(&python),
+                hermes_python: python,
+                domyslne,
+                brak: HashSet::new(),
+                wolania: Vec::new(),
+            }
+        }
+
+        fn plik(&self, env: &EnvMap, profil: &str) -> PathBuf {
+            let dom = env
+                .get("HERMES_HOME")
+                .and_then(Value::as_str)
+                .map(PathBuf::from)
+                .unwrap_or_default();
+            let home = if profil == "default" {
+                dom
+            } else {
+                dom.join("profiles").join(profil)
+            };
+            home.join("atrapa-config.json")
+        }
+    }
+
+    impl Operacje<Blad> for OpKonfiguracja {
+        fn env_procesu(&mut self) -> Result<EnvMap, Blad> {
+            Ok(self.env.clone())
+        }
+
+        fn strumien(
+            &mut self,
+            _argv: &[String],
+            _cwd: &Path,
+            _env: &EnvMap,
+            _log: &mut dyn FnMut(&str) -> Result<(), Blad>,
+            _przemilcz: Option<Przemilcz>,
+        ) -> Result<(i32, Vec<String>), Blad> {
+            Ok((0, Vec::new()))
+        }
+
+        fn wywolaj(
+            &mut self,
+            argv: &[String],
+            env: &EnvMap,
+            _cwd: &Path,
+            _opis: &str,
+            _czas: i64,
+        ) -> Result<Wynik, Blad> {
+            self.wolania.push(argv.to_vec());
+            let mut profil = "default".to_owned();
+            let mut reszta: Vec<String> = argv.clone();
+            if let Some(i) = reszta.iter().position(|a| a == "-p")
+                && let Some(p) = reszta.get(i + 1)
+            {
+                profil = p.clone();
+                reszta.drain(i..i + 2);
+            }
+            if reszta.iter().any(|a| a == "--version") {
+                let mut stan = Map::new();
+                let plik = self.plik(env, &profil);
+                if let Ok(tekst) = fs::read_to_string(&plik)
+                    && let Ok(Value::Object(m)) = serde_json::from_str::<Value>(&tekst)
+                {
+                    stan = m;
+                }
+                let mut wynik = String::from("Hermes Agent v0.21.5 (2026.9.24) · upstream 266a8731\n");
+                let updates = stan
+                    .get("updates.check")
+                    .cloned()
+                    .unwrap_or_else(|| self.domyslne.get("updates.check").cloned().unwrap_or(json!(true)));
+                if prawdziwa(&updates) {
+                    wynik.push_str("Update available: 3 commits behind — run 'hermes update'\n");
+                }
+                return Ok(Wynik {
+                    returncode: 0,
+                    stdout: wynik,
+                    stderr: String::new(),
+                });
+            }
+            let idx = reszta.iter().position(|a| a == "config");
+            let Some(idx) = idx else {
+                return Ok(Wynik {
+                    returncode: 0,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                });
+            };
+            let akcja = reszta.get(idx + 1).map(String::as_str).unwrap_or("");
+            let klucz = reszta.get(idx + 2).cloned().unwrap_or_default();
+            let plik = self.plik(env, &profil);
+            let mut stan = match fs::read_to_string(&plik)
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            {
+                Some(Value::Object(m)) => m,
+                _ => Map::new(),
+            };
+            if akcja == "get" {
+                if self.brak.contains(&klucz) || (!self.domyslne.contains_key(&klucz) && !stan.contains_key(&klucz)) {
+                    return Ok(Wynik {
+                        returncode: 1,
+                        stdout: String::new(),
+                        stderr: format!("Config key not set: {klucz}\n"),
+                    });
+                }
+                let wartosc = stan
+                    .get(&klucz)
+                    .cloned()
+                    .or_else(|| self.domyslne.get(&klucz).cloned())
+                    .unwrap_or(Value::Null);
+                return Ok(Wynik {
+                    returncode: 0,
+                    stdout: format!("{}\n", serde_json::to_string(&wartosc).unwrap()),
+                    stderr: String::new(),
+                });
+            }
+            if akcja == "set" {
+                let wartosc = reszta.get(idx + 3).cloned().unwrap_or_default();
+                let domyslna = self.domyslne.get(&klucz).cloned();
+                let nowa = match domyslna {
+                    Some(Value::Bool(_)) => match wartosc.to_lowercase().as_str() {
+                        "false" => Value::Bool(false),
+                        "true" => Value::Bool(true),
+                        _ => Value::String(wartosc.clone()),
+                    },
+                    Some(Value::Array(_)) if wartosc.trim_start().starts_with('[') => {
+                        serde_json::from_str::<Value>(&wartosc).unwrap_or(Value::String(wartosc.clone()))
+                    }
+                    _ => Value::String(wartosc.clone()),
+                };
+                stan.insert(klucz.clone(), nowa);
+                if let Some(r) = plik.parent() {
+                    fs::create_dir_all(r).unwrap();
+                }
+                ustaw_plik(&plik, &serde_json::to_string(&Value::Object(stan)).unwrap());
+                return Ok(Wynik {
+                    returncode: 0,
+                    stdout: format!("✓ Set {klucz} = {wartosc}\n"),
+                    stderr: String::new(),
+                });
+            }
+            Ok(Wynik {
+                returncode: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        }
+
+        fn usun_drzewo(&mut self, p: &Path) -> Result<(), Blad> {
+            usun_drzewo(p)
+        }
+
+        fn web_gotowy(&mut self, checkout: &Path, dist: &Path, commit: &str) -> Result<bool, Blad> {
+            Ok(web_gotowy(checkout, dist, commit))
+        }
+
+        fn dist_jarva(
+            &mut self,
+            _u: &Uklad,
+            dist: &Path,
+            _brand: Option<&Path>,
+            _log: &mut dyn FnMut(&str) -> Result<(), Blad>,
+        ) -> Result<PathBuf, Blad> {
+            Ok(dist.to_path_buf())
+        }
+
+        fn ma_konsole(&mut self) -> Result<bool, Blad> {
+            Ok(false)
+        }
+
+        fn przerwa_git_s(&mut self) -> Result<f64, Blad> {
+            Ok(0.0)
+        }
+
+        fn przerwa_pnpm_s(&mut self) -> Result<f64, Blad> {
+            Ok(0.0)
+        }
+
+        fn spij(&mut self, _sekundy: f64) -> Result<(), Blad> {
+            Ok(())
+        }
+
+        fn sprawdz_przerwanie(&mut self) -> Result<(), Blad> {
+            Ok(())
+        }
+
+        fn hermes_python(&mut self, _checkout: &Path) -> Result<PathBuf, Blad> {
+            Ok(self.hermes_python.clone())
+        }
+
+        fn python(&mut self) -> Result<String, Blad> {
+            Ok(self.python.clone())
+        }
+
+        fn zajmij(&mut self, sciezka: &Path) -> Result<Blokada, Blad> {
+            Zamek::new(sciezka, true).zajmij(&mut zamek_nic())
+        }
+
+        fn sprobuj(&mut self, sciezka: &Path) -> Result<Option<Blokada>, Blad> {
+            match Zamek::new(sciezka, false).zajmij(&mut zamek_nic()) {
+                Ok(b) => Ok(Some(b)),
+                Err(e) if zajety(&e) => Ok(None),
+                Err(e) => Err(e),
+            }
+        }
+    }
+
+    #[test]
+    fn konfiguracja_bezpieczna_i_wersja() {
+        let t = Katalog::nowy();
+        let u = uklad_z(&t.sciezka().join("j"));
+        fs::create_dir_all(&u.dane).unwrap();
+        let checkout = t.sciezka().join("checkout");
+        let mut op = OpKonfiguracja::nowy(&t);
+        let env = op.env.clone();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &[], &mut op).unwrap();
+        let config: Value =
+            serde_json::from_str(&fs::read_to_string(u.dane.join("atrapa-config.json")).unwrap()).unwrap();
+        assert_eq!(config["updates.check"], json!(false));
+        assert_eq!(config["security.tirith_enabled"], json!(false));
+        assert_eq!(config["terminal.home_mode"], json!("profile"));
+        assert_eq!(config["terminal.auto_source_bashrc"], json!(false));
+        assert!(u.dane.join("home").is_dir());
+        let ustawienia = if WINDOWS { 7 } else { 6 };
+        assert_eq!(
+            op.wolania
+                .iter()
+                .filter(|a| a.windows(2).any(|w| w[0] == "config" && w[1] == "set"))
+                .count(),
+            ustawienia
+        );
+
+        op.wolania.clear();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &[], &mut op).unwrap();
+        assert_eq!(
+            op.wolania
+                .iter()
+                .filter(|a| a.windows(2).any(|w| w[0] == "config" && w[1] == "set"))
+                .count(),
+            0
+        );
+
+        fs::create_dir_all(u.dane.join("profiles").join("jarvo")).unwrap();
+        op.brak.insert("terminal.home_mode".into());
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &["jarvo".into()], &mut op).unwrap();
+        assert!(logi.iter().any(|l| l.contains("nie dotyczy terminal.home_mode")));
+
+        op.brak.insert("updates.check".into());
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &[], &mut op).unwrap_err();
+        assert!(blad.to_string().contains("nie zna klucza updates.check"), "{blad}");
+        op.brak.clear();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &["../obcy".into()], &mut op).unwrap_err();
+        assert!(blad.to_string().contains("Zła nazwa profilu"), "{blad}");
+        let przed = op.wolania.len();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &["brak".into()], &mut op).unwrap_err();
+        assert!(blad.to_string().contains("Nie ma profilu brak"), "{blad}");
+        assert_eq!(op.wolania.len(), przed);
+
+        let env = env_pary(&[
+            ("HERMES_HOME", &tekst_sciezki(&u.dane)),
+            ("JARVO_ROOT", &tekst_sciezki(&u.root)),
+        ]);
+        let mut opw = OpKonfiguracja::nowy(&t);
+        assert_eq!(wersja(&checkout, &env, None, &mut opw).unwrap(), "0.21.5");
+        let zle = env_pary(&[("HERMES_HOME", "/prywatny"), ("JARVO_ROOT", &tekst_sciezki(&u.root))]);
+        let blad = wersja(&checkout, &zle, None, &mut opw).unwrap_err();
+        assert!(blad.to_string().contains("HERMES_HOME spoza Jarva"), "{blad}");
+        assert_eq!(wersja(&checkout, &zle, Some(&u), &mut opw).unwrap(), "0.21.5");
+    }
+
+    #[test]
+    fn env_pnpm_i_ustawienia() {
+        let t = Katalog::nowy();
+        let u = uklad_z(&t.sciezka().join("j"));
+        let checkout = t.sciezka().join("checkout");
+        let pnpm_dir = t.sciezka().join("pnpm-bin");
+        utworz_program(&pnpm_dir, "pnpm", "");
+        let mut op = OpProsty::nowy();
+        op.hermes_python = Some(t.sciezka().join("python"));
+        op.env = env_pary(&[
+            ("PATH", "/usr/bin"),
+            ("NODE_ENV", "production"),
+            ("NPM_CONFIG_REGISTRY", "https://zly"),
+        ]);
+        op.wywolaj_odp.push_back(Ok(Wynik {
+            returncode: 0,
+            stdout: format!(
+                "{{\"PATH\": {}}}\n",
+                serde_json::to_string(&tekst_sciezki(&pnpm_dir)).unwrap()
+            ),
+            stderr: String::new(),
+        }));
+        let (pnpm, env) = env_pnpm(&u, &checkout, &mut op).unwrap();
+        assert!(!pnpm.is_empty());
+        if cfg!(unix) {
+            assert_eq!(pnpm, tekst_sciezki(&utworz_program(&pnpm_dir, "pnpm", "")));
+        }
+        assert!(!env.contains_key("NODE_ENV"));
+        assert!(!env.contains_key("NPM_CONFIG_REGISTRY"));
+        assert_eq!(env.get("NO_COLOR").and_then(Value::as_str), Some("1"));
+        assert_eq!(env.get("CI").and_then(Value::as_str), Some("1"));
+        assert_eq!(
+            env.get("XDG_DATA_HOME").and_then(Value::as_str),
+            Some(tekst_sciezki(&u.cache.join("pnpm").join("dane")).as_str())
+        );
+        assert_eq!(
+            env.get("PATH")
+                .and_then(Value::as_str)
+                .unwrap()
+                .split(if WINDOWS { ';' } else { ':' })
+                .next(),
+            Some(tekst_sciezki(&pnpm_dir).as_str())
+        );
+        let mut op = OpProsty::nowy();
+        op.wywolaj_odp.push_back(Ok(Wynik {
+            returncode: 1,
+            stdout: String::new(),
+            stderr: "blad\n".into(),
+        }));
+        let blad = env_pnpm(&u, &checkout, &mut op).unwrap_err();
+        assert!(blad.to_string().contains("nie podał narzędzi"), "{blad}");
+        let mut op = OpProsty::nowy();
+        op.hermes_python = Some(t.sciezka().join("python"));
+        let pusty = t.sciezka().join("pusty-pm");
+        fs::create_dir_all(&pusty).unwrap();
+        op.wywolaj_odp.push_back(Ok(Wynik {
+            returncode: 0,
+            stdout: format!(
+                "{{\"PATH\": {}}}\n",
+                serde_json::to_string(&tekst_sciezki(&pusty)).unwrap()
+            ),
+            stderr: String::new(),
+        }));
+        let blad = env_pnpm(&u, &checkout, &mut op).unwrap_err();
+        assert!(blad.to_string().contains("nie ma pnpm"), "{blad}");
+    }
+
+    #[test]
+    fn zwykle_zamek_i_polecenia() {
+        let t = Katalog::nowy();
+        let p = t.sciezka().join("hermes.lock");
+        let mut op = Zwykle::nowy(t.sciezka().to_path_buf());
+        let b = op.zajmij(&p).unwrap();
+        let mut op2 = Zwykle::nowy(t.sciezka().to_path_buf());
+        assert!(op2.sprobuj(&p).unwrap().is_none());
+        drop(b);
+        let b2 = op2.sprobuj(&p).unwrap();
+        assert!(b2.is_some());
+        drop(b2);
+        assert!(op.env_procesu().unwrap().contains_key("PATH") || !WINDOWS);
+        let _ = op.python().unwrap();
+        assert!(!op.ma_konsole().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strumien_i_wywolaj_na_prawdziwych_procesach() {
+        let t = Katalog::nowy();
+        let argv: Vec<String> = [
+            "/bin/sh",
+            "-c",
+            "printf '\\033[32mzielony\\033[0m\\nweb_dist/x.js\\nkoniec\\n'",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let mut pred = |linia: &str| -> Result<bool, Blad> { Ok(linia_vite(linia)) };
+        let mut sprawdz = || -> Result<(), Blad> { Ok(()) };
+        let (kod, ogon) = strumien_z_predykatem(
+            &argv,
+            t.sciezka(),
+            &env_pary(&[]),
+            &mut log_cb,
+            Some(&mut pred),
+            false,
+            &mut sprawdz,
+        )
+        .unwrap();
+        assert_eq!(kod, 0);
+        assert_eq!(ogon.len(), 3);
+        assert_eq!(logi, vec!["    zielony".to_owned(), "    koniec".to_owned()]);
+
+        let argv: Vec<String> = ["/bin/sh", "-c", "printf out; printf err >&2; exit 3"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        let mut sprawdz = || -> Result<(), Blad> { Ok(()) };
+        let mut sen = |_s: f64| -> Result<(), Blad> { Ok(()) };
+        let w = wywolaj(
+            &argv,
+            &env_pary(&[]),
+            t.sciezka(),
+            "test",
+            5,
+            false,
+            &mut sprawdz,
+            &mut sen,
+        )
+        .unwrap();
+        assert_eq!((w.returncode, w.stdout.as_str(), w.stderr.as_str()), (3, "out", "err"));
+
+        let argv: Vec<String> = ["/bin/sh", "-c", "sleep 5"].iter().map(|s| (*s).to_owned()).collect();
+        let blad = wywolaj(
+            &argv,
+            &env_pary(&[]),
+            t.sciezka(),
+            "śpioch",
+            1,
+            false,
+            &mut sprawdz,
+            &mut sen,
+        )
+        .unwrap_err();
+        assert!(blad.to_string().contains("brak odpowiedzi po 1 s."), "{blad}");
+
+        let argv: Vec<String> = ["/nie-ma-programu".to_owned()];
+        let blad = strumien_z_predykatem(
+            &argv,
+            t.sciezka(),
+            &env_pary(&[]),
+            &mut log_cb,
+            None,
+            false,
+            &mut sprawdz,
+        )
+        .unwrap_err();
+        assert!(blad.to_string().contains("Nie uruchomię"), "{blad}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn przerwanie_zatrzymuje_cale_drzewo_procesow() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Katalog::nowy();
+        let puls = t.sciezka().join("puls.txt");
+        let skrypt = t.sciezka().join("spioch.sh");
+        let tresc = "#!/bin/sh\n(\nwhile true; do echo x > \"$1\"; sleep 0.05; done\n) &\necho start\nsleep 120\n";
+        fs::write(&skrypt, tresc).unwrap();
+        fs::set_permissions(&skrypt, fs::Permissions::from_mode(0o755)).unwrap();
+        let argv = vec![tekst_sciezki(&skrypt), tekst_sciezki(&puls)];
+        let mut przerwano = false;
+        let mut log_cb = |linia: &str| -> Result<(), Blad> {
+            if linia.contains("start") {
+                let koniec = Instant::now() + Duration::from_secs(5);
+                while !puls.exists() && Instant::now() < koniec {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                przerwano = true;
+                return Err(Blad::komunikat(Rodzaj::System, "przerwano"));
+            }
+            Ok(())
+        };
+        let mut sprawdz = || -> Result<(), Blad> { Ok(()) };
+        let wynik = strumien_z_predykatem(
+            &argv,
+            t.sciezka(),
+            &env_pary(&[]),
+            &mut log_cb,
+            None,
+            false,
+            &mut sprawdz,
+        );
+        assert!(wynik.is_err() && przerwano);
+        let koniec = Instant::now() + Duration::from_secs(2);
+        while !puls.exists() && Instant::now() < koniec {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(puls.exists());
+        thread::sleep(Duration::from_millis(300));
+        let przed = fs::read_to_string(&puls).unwrap_or_default();
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(fs::read_to_string(&puls).unwrap_or_default(), przed);
     }
 }
