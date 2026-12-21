@@ -161,10 +161,12 @@ fn zly_int(s: &str) -> Blad {
 /// `int(napis)` z Pythona: odstępy wokół, znak, cyfry i podkreślenia między cyframi.
 fn parsuj_int(s: &str) -> Result<i64, Blad> {
     let tekst = system::py_strip(s);
-    let (ujemna, cyfry) = match tekst.as_bytes().first() {
-        Some(b'+') => (false, &tekst[1..]),
-        Some(b'-') => (true, &tekst[1..]),
-        _ => (false, tekst),
+    let (ujemna, cyfry) = if let Some(reszta) = tekst.strip_prefix('+') {
+        (false, reszta)
+    } else if let Some(reszta) = tekst.strip_prefix('-') {
+        (true, reszta)
+    } else {
+        (false, tekst)
     };
     let mut wynik: i128 = 0;
     let mut poprzednia_cyfra = false;
@@ -347,10 +349,7 @@ pub fn kwalifikuje(model: &Value) -> Result<bool, Blad> {
     } else {
         Value::String("instalacja".to_owned())
     };
-    match wartosc {
-        Value::String(s) => Ok(s == "instalacja"),
-        _ => Ok(false),
-    }
+    Ok(matches!(wartosc, Value::String(s) if s == "instalacja"))
 }
 
 /// Nazwy modeli z `kiedy: instalacja` (bez pola: instalacja) w kolejności manifestu.
