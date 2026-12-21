@@ -174,13 +174,7 @@ struct Werdykt {
 impl Werdykt {
     #[new]
     #[pyo3(signature = (decyzja, kod="", powod="", cel="", dane=None))]
-    fn new(
-        decyzja: &str,
-        kod: &str,
-        powod: &str,
-        cel: &str,
-        dane: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<Self> {
+    fn new(decyzja: &str, kod: &str, powod: &str, cel: &str, dane: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
         let dane = match dane {
             Some(d) if !d.is_none() => wartosc_py(d)?,
             _ => Value::Object(Map::new()),

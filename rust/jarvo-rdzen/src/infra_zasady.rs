@@ -697,7 +697,9 @@ pub fn wieloliniowe(el: Option<&Value>) -> bool {
             }
         }
     }
-    tag == "textarea" || stany.contains("multi-line") || (stany.contains("editable") && !tag.is_empty() && tag != "input")
+    tag == "textarea"
+        || stany.contains("multi-line")
+        || (stany.contains("editable") && !tag.is_empty() && tag != "input")
 }
 
 pub fn w_formularzu(el: Option<&Value>) -> Option<bool> {
