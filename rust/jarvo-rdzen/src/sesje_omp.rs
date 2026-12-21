@@ -566,8 +566,8 @@ fn model_tury_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
 }
 
 fn cel_core<W: Swiat>(s: &W, w: &W::Obiekt, m: &Value) -> Result<(String, String), W::Blad> {
-    let czat = attr_string(s, w, "czat")?;
-    let watek = attr_string(s, w, "watek")?;
+    let czat = attr_opt_string(s, w, "czat")?.unwrap_or_default();
+    let watek = attr_opt_string(s, w, "watek")?.unwrap_or_default();
     if !czat.is_empty() && !watek.is_empty() {
         return Ok((czat, watek));
     }
@@ -2990,7 +2990,13 @@ fn pilnuj_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt) -> Resu
     Ok(())
 }
 
-fn zdarzenie_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt, e: Value) -> Result<(), W::Blad> {
+fn zdarzenie_locked<W: Swiat>(
+    sw: &W,
+    st: &mut TuraStan<W>,
+    ja: &W::Obiekt,
+    e: Value,
+    oddane_do_sesji: &mut Vec<String>,
+) -> Result<(), W::Blad> {
     let typ = get(&e, "type").and_then(Value::as_str).unwrap_or("");
     match typ {
         "message_update" => {
@@ -3027,7 +3033,7 @@ fn zdarzenie_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt, e: V
                     ]),
                 )?;
                 st.oddane.push(oddany.clone());
-                sw.sesja_oddaj(&st.s, ja, &oddany)?;
+                oddane_do_sesji.push(oddany);
             }
             let intent = str_or(get(&e, "intent"), "");
             let opis = czytnik_opis_kroku(sw, &nazwa, &args, &intent)?;
@@ -3105,7 +3111,7 @@ fn zdarzenie_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt, e: V
                 let czysty = strip_py(&tekst.replace(ZNACZNIK_ODDAJ, "")).to_owned();
                 if !czysty.is_empty() {
                     st.oddane.push(czysty.clone());
-                    sw.sesja_oddaj(&st.s, ja, &czysty)?;
+                    oddane_do_sesji.push(czysty);
                 }
                 if narzedzia {
                     st.koncowe.clear();
@@ -3306,8 +3312,17 @@ impl<W: Swiat> TuraRdzen<W> {
     }
 
     pub fn zdarzenie(&self, sw: &W, ja: &W::Obiekt, e: Value) -> Result<(), W::Blad> {
-        let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-        zdarzenie_locked(sw, &mut st, ja, e)
+        let mut oddane_do_sesji = Vec::new();
+        let (wynik, sesja) = {
+            let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
+            let wynik = zdarzenie_locked(sw, &mut st, ja, e, &mut oddane_do_sesji);
+            (wynik, st.s.clone())
+        };
+        wynik?;
+        for tekst in oddane_do_sesji {
+            sw.sesja_oddaj(&sesja, ja, &tekst)?;
+        }
+        Ok(())
     }
 
     pub fn pilnuj(&self, sw: &W, ja: &W::Obiekt) -> Result<(), W::Blad> {
