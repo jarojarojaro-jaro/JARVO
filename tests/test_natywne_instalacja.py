@@ -493,7 +493,7 @@ def test_ustawienia_profili_w_tym_samym_przebiegu_bez_zmian_drugi_raz(tmp_path):
     plik.write_text(json.dumps({"wszystkie": {"updates.check": False},
                                 "profile": {"jarvo": {"terminal.shell_init_files": ["C:/j/stan/powloka/jarvo.sh"]}}}),
                     encoding="utf-8")
-    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build), "--natywnie",
+    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build),
                                            "--bez-sekretow", "--ustawienia-profili", str(plik)])
     f = install_fleet.Flota(a, wypisz=lambda _t: None)
     config = dane / "profiles" / "jarvo" / "config.yaml"
@@ -553,7 +553,7 @@ def test_ustawienia_profili_z_telefonem_przezywaja_force_config(tmp_path, monkey
     # install_fleet.py po --force-config: wpis w config.yaml, drugi przebieg bez zapisu
     plik = tmp_path / "ustawienia.json"
     plik.write_text(json.dumps(ust), encoding="utf-8")
-    a = install_fleet.parser().parse_args(["--dane", str(u.dane), "--build", str(u.build), "--natywnie",
+    a = install_fleet.parser().parse_args(["--dane", str(u.dane), "--build", str(u.build),
                                            "--bez-sekretow", "--ustawienia-profili", str(plik)])
     f = install_fleet.Flota(a, wypisz=lambda _t: None)
     config = u.dane / "profiles" / "jarvo" / "config.yaml"
@@ -573,7 +573,7 @@ def test_profil_usunietego_agenta_idzie_do_kosza_bez_utraty_danych(tmp_path):
     """Stary katalog profilu usuniętego agenta (Operator, 2026-11-14) nie zostaje profilem bramy: instalacja
     przenosi go do profiles/.usuniete/<agent>-<data> z całą zawartością; agent z buildu i drugi przebieg bez zmian."""
     u = uklad(tmp_path / "Jarvo")
-    a = install_fleet.parser().parse_args(["--dane", str(u.dane), "--build", str(u.build), "--natywnie",
+    a = install_fleet.parser().parse_args(["--dane", str(u.dane), "--build", str(u.build),
                                            "--bez-sekretow"])
     f = install_fleet.Flota(a, wypisz=lambda _t: None)
     f.agenci = ["jarvo"]

@@ -9,7 +9,7 @@
      i reszta), o ile ta wersja build.py je zna (`build.py --help`). Opcja, której build.py nie zna, to ostrzeżenie
      w logu i w wyniku (`build.bez_opcji`): ten token zostaje w buildzie z wartością kontenerową.
   2. scripts/install_fleet.py tym samym Pythonem: --dane, --build, --repo (kod tej wersji), --narzedzia
-     `<program>/narzedzia-floty`, --hermes-python, --natywnie, --podsumowanie `<stan>/flota.json`; sekrety z
+     `<program>/narzedzia-floty`, --hermes-python, --podsumowanie `<stan>/flota.json`; sekrety z
      `<dane>/jarvo/konfig` (host.env i <agent>.env), gdy jest tam host.env, inaczej --bez-sekretow (klucze są
      wtedy od razu w .env w `<dane>`, a do agentów idą przez share_keys.py); --first-run przy pierwszej
      instalacji (bez profilu Jarva z distribution.yaml, albo `pierwsza=True`), --resume-cron z `wznow_rutyny`;
@@ -279,7 +279,7 @@ def argv_instalacji(u: Uklad, app: Path, python: Path, *, pierwsza: bool, wznow_
     sekrety = ["--sekrety", str(konfig)] if (konfig / "host.env").is_file() else ["--bez-sekretow"]
     return [str(python), "-P", str(Path(app) / "scripts" / "install_fleet.py"), "--dane", str(u.dane),
             "--build", str(u.build), "--repo", str(app), "--narzedzia", str(u.program / "narzedzia-floty"),
-            "--hermes-python", str(python), "--natywnie", "--podsumowanie", str(u.stan / "flota.json"), *sekrety,
+            "--hermes-python", str(python), "--podsumowanie", str(u.stan / "flota.json"), *sekrety,
             *(["--ustawienia-profili", str(ustawienia)] if ustawienia else []),
             *(["--first-run"] if pierwsza else []), *(["--resume-cron"] if wznow_rutyny else [])]
 

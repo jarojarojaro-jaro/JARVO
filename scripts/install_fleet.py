@@ -457,7 +457,7 @@ class Flota:
         self.narzedzia = (Path(a.narzedzia).absolute() if a.narzedzia
                           else sciezki.uklad().program / "narzedzia-floty")
         self.hermes_python = str(a.hermes_python or sys.executable)
-        self.pierwsza, self.wznow, self.natywnie = a.first_run, a.resume_cron, True
+        self.pierwsza, self.wznow = a.first_run, a.resume_cron
         self.czekaj_skarbiec = float(a.czekaj_na_skarbiec)
         self.plik_ustawien = Path(a.ustawienia_profili) if getattr(a, "ustawienia_profili", None) else None
         self._ustawienia: dict | None = None
@@ -1166,8 +1166,6 @@ def parser() -> argparse.ArgumentParser:
                     help="narzędzia floty instalowane w locie (domyślnie <program>/narzedzia-floty)")
     ap.add_argument("--hermes-python", default=None,
                     help="Python venvu Hermesa (domyślnie ten, który uruchamia skrypt)")
-    ap.add_argument("--natywnie", action="store_true", default=True,
-                    help="opcja zgodności: instalator działa zawsze w układzie natywnym (profile bez --alias, katalog <profil>/home)")
     ap.add_argument("--first-run", action="store_true",
                     help="pierwsza instalacja: model floty w hoście, tablica kanban")
     ap.add_argument("--resume-cron", action="store_true", help="wznawia rutyny Jarva")

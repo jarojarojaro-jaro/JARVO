@@ -1,6 +1,6 @@
 """Instalacja floty w Pythonie: scripts/install_fleet.py i jarvo/flota.py (docs/NATYWNIE.md S07, K02, H05, H27, E4).
 
-install_fleet.py biegnie jak natywnie (osobny proces, --natywnie, --bez-sekretow) na katalogu tymczasowym z atrapą
+install_fleet.py biegnie jako osobny proces (--bez-sekretow) na katalogu tymczasowym z atrapą
 Hermesa (tests/atrapy.py: `python -P -m hermes_cli.main …` z HERMES_HOME) i prawdziwym wiedza.py (zasiew, indeks,
 lint). Pierwszy przebieg instaluje profile (z kluczami configu zależnymi od instalacji z --ustawienia-profili, jak
 z jarvo/flota.py), klucze API, wtyczki z dowiązaniami i skarbiec; drugi niczego nie zmienia
@@ -162,7 +162,7 @@ def przebieg(swiat: dict, *dodatki: str) -> tuple[subprocess.CompletedProcess, d
     env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
     r = subprocess.run([sys.executable, str(SKRYPT), "--dane", str(swiat["dane"]), "--build", str(swiat["build"]),
                         "--repo", str(REPO), "--narzedzia", str(swiat["root"] / "narzedzia-floty"),
-                        "--hermes-python", str(swiat["hermes"]), "--natywnie", "--bez-sekretow",
+                        "--hermes-python", str(swiat["hermes"]), "--bez-sekretow",
                         "--podsumowanie", str(wynik), "--czekaj-na-skarbiec", "5",
                         "--ustawienia-profili", str(ustawienia), *dodatki],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=600)
@@ -330,7 +330,7 @@ def test_drugi_przebieg_niczego_nie_zmienia(dwa_przebiegi):
 def test_brak_buildu_to_blad_z_rada(tmp_path):
     hermes = atrapy.program(tmp_path / "venv", "python", ATRAPA_HERMESA)
     r = subprocess.run([sys.executable, str(SKRYPT), "--dane", str(tmp_path / "dane"), "--build",
-                        str(tmp_path / "pusty"), "--hermes-python", str(hermes), "--natywnie", "--bez-sekretow"],
+                        str(tmp_path / "pusty"), "--hermes-python", str(hermes), "--bez-sekretow"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     assert r.returncode == 1
     assert "BUILD.json: najpierw scripts/build.py" in r.stdout
@@ -339,7 +339,7 @@ def test_brak_buildu_to_blad_z_rada(tmp_path):
 # --- pojedyncze kroki (w tym procesie) ------------------------------------------------------------------------------
 
 def flota_na(dane: Path, build: Path, *dodatki: str) -> install_fleet.Flota:
-    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build), "--natywnie",
+    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build),
                                            "--bez-sekretow", *dodatki])
     return install_fleet.Flota(a, wypisz=lambda _t: None)
 
@@ -353,7 +353,7 @@ def test_klucz_dostawcy_z_pliku_konta_w_konfig_do_glownego_env(tmp_path):
     manifest["klucze_dostawcow"] = {"numes": {"key_env": "NUMES_API_KEY", "plik_klucza": "numes-konta/third.env"}}
     _pisz(build / "BUILD.json", json.dumps(manifest))
     _pisz(konfig / "host.env", "OPENROUTER_API_KEY=or-test\n")
-    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build), "--natywnie",
+    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build),
                                            "--sekrety", str(konfig)])
     f = install_fleet.Flota(a, wypisz=lambda _t: None)
     f.sprawdz()
@@ -610,7 +610,7 @@ def test_zainstaluj_flote_build_z_kontraktu_i_instalacja(instalacja):
     inst = json.loads((u.dane / "argv-instalacji.json").read_text(encoding="utf-8"))
     assert inst[inst.index("--repo") + 1] == str(app) and inst[inst.index("--build") + 1] == str(u.build)
     assert inst[inst.index("--narzedzia") + 1] == str(u.program / "narzedzia-floty")
-    assert {"--natywnie", "--bez-sekretow", "--first-run"} <= set(inst) and "--resume-cron" not in inst
+    assert {"--bez-sekretow", "--first-run"} <= set(inst) and "--resume-cron" not in inst
     assert wynik["agenci"] == ["jarvo"] and wynik["pierwsza"] is True
     assert wynik["build"]["opcje"] == {"DATA_DIR": "--dane", "PY": "--py"}
     assert wynik["build"]["bez_opcji"] == ["REPO_DIR", "TOOLS_DIR", "BIN_DIR"]
@@ -717,7 +717,7 @@ def test_argumenty_namespace_domyslne_z_ukladu_natywnego(tmp_path, monkeypatch):
     assert isinstance(a, argparse.Namespace)
     assert (a.dane, a.build, a.sekrety) == (str(u.dane), str(u.build), None)
     assert a.narzedzia == str(u.program / "narzedzia-floty")
-    assert a.natywnie and not a.bez_sekretow
+    assert not a.bez_sekretow
 
 
 def test_samodzielna_instalacja_profilu_bez_alias_i_z_home(tmp_path, monkeypatch):
@@ -730,7 +730,6 @@ def test_samodzielna_instalacja_profilu_bez_alias_i_z_home(tmp_path, monkeypatch
     u = sciezki.uklad()
     a = install_fleet.parser().parse_args([])
     f = install_fleet.Flota(a, wypisz=lambda _t: None)
-    assert f.natywnie is True
     assert f.narzedzia == (u.program / "narzedzia-floty").absolute()
 
     wywolania = []

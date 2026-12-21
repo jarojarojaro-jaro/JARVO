@@ -60,7 +60,7 @@ def test_wpis_modeli_z_kropka_i_ukosnikiem_trafia_do_configu(tmp_path):
     plik = tmp_path / "ustawienia.json"
     plik.write_text(json.dumps({"wszystkie": K, "profile": {}}), encoding="utf-8")
     a = install_fleet.parser().parse_args(["--dane", str(tmp_path / "dane"), "--build", str(tmp_path / "build"),
-                                           "--natywnie", "--bez-sekretow", "--ustawienia-profili", str(plik)])
+                                           "--bez-sekretow", "--ustawienia-profili", str(plik)])
     f = install_fleet.Flota(a, wypisz=lambda _t: None)
     config = tmp_path / "dane" / "profiles" / "jarvo" / "config.yaml"
     config.parent.mkdir(parents=True)
