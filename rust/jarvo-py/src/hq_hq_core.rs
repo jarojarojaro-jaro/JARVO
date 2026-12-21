@@ -99,30 +99,13 @@ fn lista_z<'py>(py: Python<'py>, lista: Vec<Value>) -> PyResult<Bound<'py, PyLis
     Ok(out)
 }
 
-fn sygnal(py: Python<'_>, blad: &mut Option<PyErr>) -> io::Result<()> {
-    match py.check_signals() {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            if blad.is_none() {
-                *blad = Some(e);
-            }
-            Err(io::Error::from(io::ErrorKind::Interrupted))
-        }
-    }
-}
-
 fn z_przerwaniem<T>(
     py: Python<'_>,
-    detach: bool,
     f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, BladHq>,
 ) -> PyResult<T> {
-    let mut blad = None;
-    let wynik = if detach {
-        py.detach(|| f(&mut || Python::attach(|py| sygnal(py, &mut blad))))
-    } else {
-        f(&mut || sygnal(py, &mut blad))
-    };
-    match (wynik, blad) {
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| f(&mut crate::wspolne::przerwanie_py(&mut przerwanie)));
+    match (wynik, przerwanie) {
         (Ok(v), _) => Ok(v),
         (Err(_), Some(e)) => Err(e),
         (Err(b), None) => Err(blad_hq_py(py, b)),
@@ -293,7 +276,7 @@ fn read_board<'py>(
     window_s: i64,
 ) -> PyResult<Bound<'py, PyAny>> {
     let p = sciezka_z(db_path)?;
-    let v = z_przerwaniem(py, true, |przerwanie| rdzen::read_board(&p, now, window_s, przerwanie))?;
+    let v = z_przerwaniem(py, |przerwanie| rdzen::read_board(&p, now, window_s, przerwanie))?;
     z_wartosc(py, &v)
 }
 
@@ -340,7 +323,7 @@ fn read_session_messages<'py>(
     limit: i64,
 ) -> PyResult<Bound<'py, PyTuple>> {
     let p = sciezka_z(state_db)?;
-    let (sid, wiersze) = z_przerwaniem(py, true, |przerwanie| {
+    let (sid, wiersze) = z_przerwaniem(py, |przerwanie| {
         rdzen::read_session_messages(&p, session_id, since, limit, przerwanie)
     })?;
     let sid_obj = sid.map_or_else(|| py.None().into_bound(py), |s| PyString::new(py, &s).into_any());
@@ -501,7 +484,7 @@ fn links_load<'py>(py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Bound<
 fn link_for(py: Python<'_>, path: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>, now: f64, ttl: f64) -> PyResult<String> {
     let p = sciezka_z(path)?;
     let r = sciezka_z(root)?;
-    let mut przerwanie = None;
+    let mut przerwanie: Option<PyErr> = None;
     let mut token = || -> Result<String, BladHq> {
         let s = modul_py(py, "secrets").map_err(zblad)?;
         s.getattr("token_urlsafe")
@@ -509,7 +492,7 @@ fn link_for(py: Python<'_>, path: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>, no
             .and_then(|w| w.extract::<String>())
             .map_err(zblad)
     };
-    let mut sygnal_cb = || sygnal(py, &mut przerwanie);
+    let mut sygnal_cb = crate::wspolne::przerwanie_py(&mut przerwanie);
     let wynik = rdzen::link_for(&p, &r, now, ttl, &mut token, &mut sygnal_cb);
     if let Some(e) = przerwanie {
         return Err(e);

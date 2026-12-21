@@ -18,14 +18,16 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
+use rusqlite::Connection;
 use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{Connection, OpenFlags};
 use serde_json::{Map, Number, Value};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
-use crate::mozg_sesji;
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::sciezka::{nazwa_path as nazwa_pathlib, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
+use crate::fundament::sqlite;
+use crate::fundament::tekst::linie as linie_pythona;
 use crate::przenosne::{self, Kodowanie};
 use crate::system;
 
@@ -284,10 +286,6 @@ fn str_python(v: &Value) -> String {
         Some(b) => repr_bajtow(&b),
         None => tekst_pythona(v),
     }
-}
-
-fn dumps_json(v: &Value) -> String {
-    mozg_sesji::json_dumps_pythona(v, true, false, None)
 }
 
 /// Rodzaj błędu SQLite tłumaczony w wiązaniu na klasę wyjątku sqlite3.
@@ -588,13 +586,10 @@ fn sql_z_ponowieniem<T>(
 }
 
 fn otworz_ro(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Connection, BladHq> {
-    let flagi = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let conn = sql_z_ponowieniem(
-        || Connection::open_with_flags(path, flagi).map_err(BladHq::from),
+    sql_z_ponowieniem(
+        || sqlite::otworz_ro(path, Duration::ZERO).map_err(BladHq::from),
         przerwanie,
-    )?;
-    conn.busy_timeout(Duration::ZERO).map_err(BladHq::from)?;
-    Ok(conn)
+    )
 }
 
 fn sql_nazwy(
@@ -667,37 +662,6 @@ fn czy_katalog(p: &Path) -> bool {
     fs::metadata(p).map(|m| m.is_dir()).unwrap_or(false)
 }
 
-fn zlacz(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
-}
-
-fn zlacz_wiele(p: &Path, elementy: &[&str]) -> PathBuf {
-    let mut wynik = system::pathlib(p.as_os_str());
-    for element in elementy {
-        wynik = zlacz(&wynik, element);
-    }
-    wynik
-}
-
-fn nazwa_pathlib(p: &Path) -> String {
-    let n = system::pathlib(p.as_os_str());
-    system::nazwa(&n).to_string_lossy().into_owned()
-}
-
-fn rodzic_pathlib(p: &Path) -> PathBuf {
-    let n = system::pathlib(p.as_os_str());
-    let s = n.to_string_lossy();
-    let sep = if cfg!(windows) { '\\' } else { '/' };
-    if s == "." || s.ends_with(sep) {
-        return n;
-    }
-    match n.parent() {
-        Some(par) if par.as_os_str().is_empty() => PathBuf::from("."),
-        Some(par) => system::pathlib(par.as_os_str()),
-        None => n,
-    }
-}
-
 fn przodkowie(p: &Path) -> Vec<PathBuf> {
     let mut wynik = Vec::new();
     let mut biezacy = system::pathlib(p.as_os_str());
@@ -710,10 +674,6 @@ fn przodkowie(p: &Path) -> Vec<PathBuf> {
         biezacy = rodzic;
     }
     wynik
-}
-
-fn tekst_sciezki(p: &Path) -> String {
-    system::pathlib(p.as_os_str()).to_string_lossy().into_owned()
 }
 
 fn as_posix(p: &Path) -> String {
@@ -1042,7 +1002,7 @@ pub fn tool_label(name: &str, args: &Value) -> Result<Value, BladHq> {
         let stripped = system::py_strip(code);
         let first = if !stripped.is_empty() {
             let lstripped = code.trim_start_matches(system::py_isspace);
-            let pierwsza = mozg_sesji::linie_pythona(lstripped).first().copied().unwrap_or("");
+            let pierwsza = linie_pythona(lstripped).first().copied().unwrap_or("");
             system::py_strip(pierwsza).to_owned()
         } else {
             String::new()
@@ -1183,7 +1143,7 @@ pub fn activity_from_messages(messages: &[Value], limit: i64) -> Result<Vec<Valu
                 inne if bajty_z_wartosci(inne).is_some() => {
                     return Err(zly_typ("Object of type bytes is not JSON serializable"));
                 }
-                inne => dumps_json(inne),
+                inne => dumps(inne, true, false, None),
             };
             let failed = wyglada_na_blad(&content);
             let status = if failed { "error" } else { "done" };
@@ -1308,7 +1268,7 @@ pub fn decisions(board: &Value) -> Result<Vec<Value>, BladHq> {
                     .map(str_python)
                     .unwrap_or_default();
                 let err_trim = system::py_strip(&err_str);
-                let linie = mozg_sesji::linie_pythona(err_trim);
+                let linie = linie_pythona(err_trim);
                 let ostatnia = linie.last().copied().unwrap_or("");
                 let reason: String = ostatnia.chars().take(300).collect();
                 let since = gm
@@ -1956,7 +1916,7 @@ pub fn link_for(
         }
         data = nowa;
     }
-    let tekst = dumps_json(&Value::Object(data));
+    let tekst = dumps(&Value::Object(data), true, false, None);
     przenosne::zapisz_atomowo(&p, tekst.as_bytes(), None, 40).map_err(BladHq::Rdzen)?;
     #[cfg(windows)]
     let _ = przenosne::chron(&p, Some(false));
