@@ -592,52 +592,61 @@ struct Kontekst<'py> {
     blad: RefCell<Option<PyErr>>,
 }
 
+fn wykryj_nadpisania(py: Python<'_>) -> PyResult<HashMap<&'static str, Py<PyAny>>> {
+    let mut nadpisania = HashMap::new();
+    let sys = py.import("sys")?;
+    let modules = sys.getattr("modules")?;
+    let modules = modules.cast::<PyDict>()?;
+    let natywny = py.import("jarvo.jarvo_rdzen.hq_omp_sesje")?;
+    let natywny_dict = natywny.dict();
+    let mut oryginaly: HashMap<&'static str, Py<PyAny>> = HashMap::new();
+    for nazwa in NAZWY_NADPISAN {
+        if let Some(v) = natywny_dict.get_item(nazwa)? {
+            oryginaly.insert(nazwa, v.unbind());
+        }
+    }
+    for (klucz, v) in modules.iter() {
+        let Ok(nazwa_mod) = klucz.extract::<String>() else {
+            continue;
+        };
+        if nazwa_mod == "jarvo.jarvo_rdzen.hq_omp_sesje" {
+            continue;
+        }
+        if !nazwa_mod.contains("omp_sesje") && !nazwa_mod.ends_with("_omp") {
+            continue;
+        }
+        let Ok(module) = v.cast::<PyModule>() else {
+            continue;
+        };
+        let Ok(plik) = module.getattr("__file__").and_then(|f| f.extract::<String>()) else {
+            continue;
+        };
+        if !plik.ends_with("omp_sesje.py") {
+            continue;
+        }
+        let d = module.dict();
+        for nazwa in NAZWY_NADPISAN {
+            let Some(oryg) = oryginaly.get(nazwa) else {
+                continue;
+            };
+            let Ok(Some(wart)) = d.get_item(nazwa) else {
+                continue;
+            };
+            if wart.as_ptr() != oryg.as_ptr() {
+                nadpisania.insert(nazwa, wart.unbind());
+            }
+        }
+    }
+    Ok(nadpisania)
+}
+
+fn ma_nadpisania(py: Python<'_>) -> PyResult<bool> {
+    Ok(!wykryj_nadpisania(py)?.is_empty())
+}
+
 impl<'py> Kontekst<'py> {
     fn nowy(py: Python<'py>, w_py: Option<Py<PyAny>>) -> PyResult<Self> {
-        let mut nadpisania = HashMap::new();
-        let sys = py.import("sys")?;
-        let modules = sys.getattr("modules")?;
-        let modules = modules.cast::<PyDict>()?;
-        let natywny = py.import("jarvo.jarvo_rdzen.hq_omp_sesje")?;
-        let natywny_dict = natywny.dict();
-        let mut oryginaly: HashMap<&'static str, Py<PyAny>> = HashMap::new();
-        for nazwa in NAZWY_NADPISAN {
-            if let Some(v) = natywny_dict.get_item(nazwa)? {
-                oryginaly.insert(nazwa, v.unbind());
-            }
-        }
-        for (klucz, v) in modules.iter() {
-            let Ok(nazwa_mod) = klucz.extract::<String>() else {
-                continue;
-            };
-            if nazwa_mod == "jarvo.jarvo_rdzen.hq_omp_sesje" {
-                continue;
-            }
-            if !nazwa_mod.contains("omp_sesje") && !nazwa_mod.ends_with("_omp") {
-                continue;
-            }
-            let Ok(module) = v.cast::<PyModule>() else {
-                continue;
-            };
-            let Ok(plik) = module.getattr("__file__").and_then(|f| f.extract::<String>()) else {
-                continue;
-            };
-            if !plik.ends_with("omp_sesje.py") {
-                continue;
-            }
-            let d = module.dict();
-            for nazwa in NAZWY_NADPISAN {
-                let Some(oryg) = oryginaly.get(nazwa) else {
-                    continue;
-                };
-                let Ok(Some(wart)) = d.get_item(nazwa) else {
-                    continue;
-                };
-                if wart.as_ptr() != oryg.as_ptr() {
-                    nadpisania.insert(nazwa, wart.unbind());
-                }
-            }
-        }
+        let nadpisania = wykryj_nadpisania(py)?;
         Ok(Kontekst {
             py,
             w_py,
@@ -1081,6 +1090,29 @@ fn z_kontekstem<'py, T>(
     }
 }
 
+fn z_bez_podmian<T, F>(py: Python<'_>, f: F) -> PyResult<T>
+where
+    T: Send,
+    F: FnOnce(&dyn Wywolania, Przerwanie<'_>) -> Result<T, Blad> + Send,
+{
+    let mut przerwanie_py: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        let z = rdzen::BrakZaleznosci;
+        let mut przerwanie = || {
+            Python::attach(|py| py.check_signals()).map_err(|e| {
+                przerwanie_py = Some(e);
+                io::Error::from(io::ErrorKind::Interrupted)
+            })
+        };
+        f(&z, &mut przerwanie)
+    });
+    match (wynik, przerwanie_py) {
+        (Ok(v), _) => Ok(v),
+        (Err(_), Some(e)) => Err(e),
+        (Err(b), None) => Err(wyjatek(py, b)),
+    }
+}
+
 fn wpis_rdzen(w: &Bound<'_, PyAny>) -> PyResult<WpisR> {
     let py = w.py();
     if let Ok(wpis) = w.cast::<WpisPy>() {
@@ -1357,6 +1389,9 @@ fn _slad_sesji<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'p
 fn dzierzawa(py: Python<'_>, w: &Bound<'_, PyAny>, pamiec: f64) -> PyResult<Option<bool>> {
     let rdzen_w = wpis_rdzen(w)?;
     let teraz = teraz_monotonic(py)?;
+    if !ma_nadpisania(py)? {
+        return z_bez_podmian(py, |z, p| rdzen::dzierzawa(&rdzen_w, pamiec, teraz, p, z));
+    }
     z_kontekstem(py, Some(w.clone().unbind()), |k, p| {
         rdzen::dzierzawa(&rdzen_w, pamiec, teraz, p, k)
     })
@@ -1474,6 +1509,9 @@ fn _rodzic(pid: i64) -> i64 {
 #[pyfunction]
 fn terminal_w_tle(py: Python<'_>, pid: &Bound<'_, PyAny>) -> PyResult<bool> {
     let pid_val = wartosc_py(pid)?;
+    if !ma_nadpisania(py)? {
+        return z_bez_podmian(py, |_z, p| rdzen::terminal_w_tle(&pid_val, p));
+    }
     z_kontekstem(py, None, |_k, p| rdzen::terminal_w_tle(&pid_val, p))
 }
 
@@ -1726,7 +1764,11 @@ fn proces_skrzynki<'py>(
 fn stan<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let teraz = teraz_monotonic(py)?;
-    let wynik = z_kontekstem(py, Some(w.clone().unbind()), |k, p| rdzen::stan(&rdzen_w, teraz, p, k))?;
+    let wynik = if ma_nadpisania(py)? {
+        z_kontekstem(py, Some(w.clone().unbind()), |k, p| rdzen::stan(&rdzen_w, teraz, p, k))?
+    } else {
+        z_bez_podmian(py, |z, p| rdzen::stan(&rdzen_w, teraz, p, z))?
+    };
     z_json(py, &wynik)
 }
 
@@ -1838,9 +1880,13 @@ fn przebieg<'py>(py: Python<'py>, w: &Bound<'py, PyAny>, klucz: &Bound<'py, PyAn
     let rdzen_w = wpis_rdzen(w)?;
     let klucz_s = str_or_empty(Some(klucz))?;
     let teraz = teraz_monotonic(py)?;
-    let wynik = z_kontekstem(py, Some(w.clone().unbind()), |k, p| {
-        rdzen::przebieg(&rdzen_w, &klucz_s, teraz, p, k)
-    })?;
+    let wynik = if ma_nadpisania(py)? {
+        z_kontekstem(py, Some(w.clone().unbind()), |k, p| {
+            rdzen::przebieg(&rdzen_w, &klucz_s, teraz, p, k)
+        })?
+    } else {
+        z_bez_podmian(py, |z, p| rdzen::przebieg(&rdzen_w, &klucz_s, teraz, p, z))?
+    };
     z_json(py, &wynik)
 }
 
@@ -1875,6 +1921,9 @@ fn proces_tury(py: Python<'_>, w: &Bound<'_, PyAny>, pid: &Bound<'_, PyAny>, sil
     let rdzen_w = wpis_rdzen(w)?;
     let pid_val = wartosc_py(pid)?;
     let silnik_s = silnik.unwrap_or("");
+    if !ma_nadpisania(py)? {
+        return z_bez_podmian(py, |_z, p| rdzen::proces_tury(&rdzen_w, &pid_val, silnik_s, p));
+    }
     z_kontekstem(py, Some(w.clone().unbind()), |_k, p| {
         rdzen::proces_tury(&rdzen_w, &pid_val, silnik_s, p)
     })
@@ -1933,9 +1982,13 @@ fn komenda<'py>(
     let nazwa_s = str_or_empty(Some(nazwa))?;
     let arg_val = wartosc_py(argumenty)?;
     let klucz_s = str_or_empty(Some(klucz))?;
-    let wynik = z_kontekstem(py, Some(w.clone().unbind()), |k, p| {
-        rdzen::komenda(&rdzen_w, &nazwa_s, &arg_val, &klucz_s, p, k)
-    })?;
+    let wynik = if ma_nadpisania(py)? {
+        z_kontekstem(py, Some(w.clone().unbind()), |k, p| {
+            rdzen::komenda(&rdzen_w, &nazwa_s, &arg_val, &klucz_s, p, k)
+        })?
+    } else {
+        z_bez_podmian(py, |z, p| rdzen::komenda(&rdzen_w, &nazwa_s, &arg_val, &klucz_s, p, z))?
+    };
     z_json(py, &wynik)
 }
 
