@@ -3543,8 +3543,7 @@ mod testy {
                 "pliki",
                 "przebieg_id",
                 "w_toku",
-                "rola",
-                "_i"
+                "rola"
             ]
         );
         assert!(poz.get("kroki").is_some_and(|k| k[0].get("_wynik").is_none()));
