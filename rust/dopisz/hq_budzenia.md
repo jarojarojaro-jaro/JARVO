@@ -9,8 +9,24 @@ mod hq_budzenia;
 * `hq/plugin/budzenia.py`: `jarvo.jarvo_rdzen.hq_budzenia`.
 
 ## rust/jarvo-rdzen/src/blad.rs
+    Sqlite,
+    SqliteZajety,
+    SqliteBaza,
+    SqliteIntegralnosc,
+    SqliteDane,
+    SqliteWewnetrzny,
+    SqliteInterfejs,
+    SqlitePamiec,
 
 ## rust/jarvo-py/src/wspolne.rs
+            Rodzaj::Sqlite => wyjatek_biblioteki(py, "sqlite3", "OperationalError", tekst),
+            Rodzaj::SqliteZajety => wyjatek_biblioteki(py, "sqlite3", "OperationalError", tekst),
+            Rodzaj::SqliteBaza => wyjatek_biblioteki(py, "sqlite3", "DatabaseError", tekst),
+            Rodzaj::SqliteIntegralnosc => wyjatek_biblioteki(py, "sqlite3", "IntegrityError", tekst),
+            Rodzaj::SqliteDane => wyjatek_biblioteki(py, "sqlite3", "DataError", tekst),
+            Rodzaj::SqliteWewnetrzny => wyjatek_biblioteki(py, "sqlite3", "InternalError", tekst),
+            Rodzaj::SqliteInterfejs => wyjatek_biblioteki(py, "sqlite3", "InterfaceError", tekst),
+            Rodzaj::SqlitePamiec => wyjatek_biblioteki(py, "builtins", "MemoryError", tekst),
 
 ## rust/Cargo.toml
 rusqlite = { version = "0.32", features = ["bundled"] }
