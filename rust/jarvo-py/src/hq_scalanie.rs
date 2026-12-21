@@ -71,9 +71,17 @@ fn odlozone<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     Ok(obj.bind(py).clone())
 }
 
+const REJESTR_MAKS: usize = 65_536;
+
 fn zarejestruj(py: Python<'_>, obj: &Bound<'_, PyAny>) -> u64 {
     let id = obj.as_ptr() as usize as u64;
     let mut mapa = REJESTR_ID.lock().unwrap_or_else(|e| e.into_inner());
+    if mapa.len() >= REJESTR_MAKS && !mapa.contains_key(&id) {
+        mapa.clear();
+        PAMIECI.podglady.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        PAMIECI.intencje.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        PAMIECI.czlonkowie.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
     mapa.entry(id).or_insert_with(|| obj.clone().unbind());
     let _ = py;
     id
