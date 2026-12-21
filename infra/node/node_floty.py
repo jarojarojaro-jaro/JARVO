@@ -12,33 +12,23 @@ if _app and _app not in _sys.path:
     _sys.path.append(_app)
 
 from jarvo.jarvo_rdzen.infra_node_floty import (ALIAS, BEZ_OKNA, CACHE_NPM, CMD_GLOBALNY, GLOBALNE, PLIKI,  # noqa: E402
-                                                PREFIX, PROBY_NPM, PRZERWA_NPM_S, SIEC_NPM, SPRAWDZ, ZNACZNIK,
+                                                PREFIX, PROBY_NPM, PRERWA_NPM_S, SIEC_NPM, SPRAWDZ, ZNACZNIK,
                                                 WINDOWS, BladNodeFloty, alias_biezacy, env_npm, gotowy,
                                                 katalog_wersji, prefix_npm, wpis)
-from jarvo.jarvo_rdzen.infra_node_floty import main as _main_natywny
-from jarvo.jarvo_rdzen.infra_node_floty import suma_locka as _suma_locka_natywna
-from jarvo.jarvo_rdzen.infra_node_floty import zainstaluj as _zainstaluj_natywny
+from jarvo.jarvo_rdzen.infra_node_floty import instancja as _instancja  # noqa: E402
 
-TU = _tu.parent
+TU = _Path(_os.path.abspath(__file__)).parent
 
 
-def suma_locka(katalog: "Path" = TU) -> "str":
-    """sha256 package-lock.json z LF (kopia z core.autocrlf=true miałaby CRLF i inną sumę)."""
-    return _suma_locka_natywna(katalog)
+def _przerwa_npm():
+    return PRERWA_NPM_S
 
 
-def zainstaluj(program: "Path", npm: "Path | str", *, cache: "Path", stan: "Path | None" = None,
-               bin_ffmpeg: "Iterable[Path]" = (), log: "Callable[[str], None]" = print) -> "tuple[dict, bool]":
-    """npm ci z locka tej wersji do `<program>/node-floty/<skrót>`; (wpis narzedzia.json, czy coś zainstalowano).
-    `cache` = `<root>/cache` (paczki npm w `npm-floty/`, klatki HyperFrames w `hyperframes/`, jego pamięć podręczna
-    w `hyperframes-cache/`), `stan` = katalog stanu instalacji (ustawienia HyperFrames w `hyperframes/`)."""
-    return _zainstaluj_natywny(program, npm, cache=cache, stan=stan, bin_ffmpeg=bin_ffmpeg, log=log,
-                               tu=TU, przerwa_npm_s=PRZERWA_NPM_S)
-
-
-def main(argv: "list[str] | None" = None) -> "int":
-    return _main_natywny(argv, tu=TU, przerwa_npm_s=PRZERWA_NPM_S)
-
+_i = _instancja(TU, _przerwa_npm)
+suma_locka = _i.suma_locka
+zainstaluj = _i.zainstaluj
+main = _i.main
+del _i
 
 if __name__ == "__main__":
     _sys.exit(main())
