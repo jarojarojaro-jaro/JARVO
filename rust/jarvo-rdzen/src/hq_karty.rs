@@ -543,7 +543,7 @@ fn parsuj_float_pythona(s: &str) -> Option<f64> {
 
 fn wyglada_na_float(s: &str) -> bool {
     let mut znaki = s.chars().peekable();
-    if matches!(znaki.peek(), Some('+' | '-')) {
+    if matches!(znaki.peek(), Some(&'+') | Some(&'-')) {
         znaki.next();
     }
     let mut cyfry = 0;
@@ -565,9 +565,9 @@ fn wyglada_na_float(s: &str) -> bool {
     if cyfry == 0 {
         return false;
     }
-    if matches!(znaki.peek(), Some('e' | 'E')) {
+    if matches!(znaki.peek(), Some(&'e') | Some(&'E')) {
         znaki.next();
-        if matches!(znaki.peek(), Some('+' | '-')) {
+        if matches!(znaki.peek(), Some(&'+') | Some(&'-')) {
             znaki.next();
         }
         let mut wykladnik = 0;
