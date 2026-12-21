@@ -14,17 +14,32 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from pathlib import Path
 
-ALIAS = "/opt/data"          # korzeń danych w kontenerze: ścieżki w starych rozmowach i projektach
+ALIAS = "/opt/data"          # alias ścieżek w starych rozmowach i projektach
 _DYSK = re.compile(r"^([A-Za-z]):(?:[\\/]|$)")
 _GIT_BASH = re.compile(r"^/([A-Za-z])(?=/|$)")
 
 
+def domyslne_dane() -> Path:
+    """Domyślny katalog danych w układzie natywnym (`<dane>`)."""
+    if os.environ.get("JARVO_ROOT"):
+        return Path(os.environ["JARVO_ROOT"]).expanduser() / "dane"
+    if os.name == "nt":
+        baza = os.environ.get("LOCALAPPDATA") or str(
+            Path(os.environ.get("USERPROFILE") or Path.home()) / "AppData" / "Local")
+        return Path(baza) / "Jarvo" / "dane"
+    if sys.platform == "darwin":
+        return Path.home() / ".jarvo" / "dane"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "jarvo" / "dane"
+
+
 def korzen_danych(home: str | None = None) -> Path:
-    """Korzeń danych Hermesa (HERMES_HOME, domyślnie /opt/data). Wykonawca karty działa z HERMES_HOME profilu
+    """Korzeń danych Hermesa (HERMES_HOME, domyślnie układ natywny). Wykonawca karty działa z HERMES_HOME profilu
     (`<korzeń>/profiles/<agent>`), a dane floty leżą w `<korzeń>/jarvo`."""
-    h = Path(os.environ.get("HERMES_HOME", ALIAS) if home is None else home)
+    raw = (os.environ.get("HERMES_HOME") or str(domyslne_dane())) if home is None else home
+    h = Path(raw)
     return h.parent.parent if h.parent.name == "profiles" else h
 
 

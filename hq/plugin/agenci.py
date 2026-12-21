@@ -1,5 +1,5 @@
 """Lista agentów aplikacji Jarvo: flota z fleet.json wtyczki (generowany z fleet.yaml przez hqbuild) i, tylko przy
-`JARVO_E2E=1`, agenci testowi z /opt/data/jarvo/state/agenci.json (wpisy `"test": true`, profile `test-e2e-*`
+`JARVO_E2E=1`, agenci testowi z `<dane>/jarvo/state/agenci.json` (wpisy `"test": true`, profile `test-e2e-*`
 zakładane i sprzątane przez test E2E). Własni agenci właściciela (`agenci.json` bez `test`) przyjdą w etapie 8;
 do tego czasu takie wpisy są pomijane.
 
@@ -10,14 +10,26 @@ mtime. Czysty Python; testy: tests/test_agenci.py.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Callable
 
-_H = Path(os.environ.get("HERMES_HOME", "/opt/data"))
-HOME = _H.parent.parent if _H.parent.name == "profiles" else _H
+
+def _sciezki():
+    mod = sys.modules.get("jarvo_hq_sciezki")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("jarvo_hq_sciezki", Path(__file__).with_name("sciezki.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["jarvo_hq_sciezki"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+HOME = _sciezki().korzen_danych()
 JARVO_DIR = Path(os.environ.get("JARVO_DATA_DIR", str(HOME / "jarvo")))
 AGENCI_JSON = JARVO_DIR / "state" / "agenci.json"
 FLEET_JSON = Path(__file__).with_name("fleet.json")

@@ -1,4 +1,4 @@
-"""Magazyn rozmów aplikacji Jarvo: /opt/data/jarvo/state/rozmowy.db (SQLite, tryb 0600, właściciel hermes).
+"""Magazyn rozmów aplikacji Jarvo: `<dane>/jarvo/state/rozmowy.db` (SQLite, tryb 0600).
 
 Wątki (rozmowy z paska bocznego), ich członkowie (agent + jego sesja Hermesa, tworzona leniwie), rodowód sesji
 (rotacje po kompresji, import, przejęcie), wpisy wątku (wiadomości właściciela i notatki systemu: tekstu agentów tu
@@ -30,8 +30,17 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
-_H = Path(os.environ.get("HERMES_HOME", "/opt/data"))
-HOME = _H.parent.parent if _H.parent.name == "profiles" else _H      # jak hq_core.HOME: korzeń danych Hermesa
+def _sciezki():
+    mod = sys.modules.get("jarvo_hq_sciezki")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("jarvo_hq_sciezki", Path(__file__).with_name("sciezki.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["jarvo_hq_sciezki"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+HOME = _sciezki().korzen_danych()      # jak hq_core.HOME: korzeń danych Hermesa
 JARVO_DIR = Path(os.environ.get("JARVO_DATA_DIR", str(HOME / "jarvo")))
 SCIEZKA = JARVO_DIR / "state" / "rozmowy.db"
 HQ_SESJE = JARVO_DIR / "state" / "hq-sessions.json"      # stare rozmowy Bazy: {agent: id sesji}

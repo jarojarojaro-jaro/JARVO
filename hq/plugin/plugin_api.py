@@ -253,8 +253,9 @@ def _wideo_skrypt(name: str) -> Path | None:
 
 def _earshot_dostepny() -> bool:
     """Czy w tej instalacji jest opcjonalny dodatek earshot (jak narzedzia.py i projekt.py)."""
-    root = Path(os.environ.get("JARVO_NARZEDZIA", "/opt/data/jarvo/narzedzia" if Path("/opt/data/jarvo").is_dir()
-                               else str(Path.home() / ".cache" / "jarvo-narzedzia")))
+    domyslny = (Path(os.environ["JARVO_ROOT"]).expanduser() / "program" / "narzedzia-floty"
+                if os.environ.get("JARVO_ROOT") else Path.home() / ".cache" / "jarvo-narzedzia")
+    root = Path(os.environ.get("JARVO_NARZEDZIA") or domyslny)
     py = root / "venv-earshot" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     return py.is_file() and (root / "earshot" / "earshot" / "forge" / "sfx.py").is_file()
 

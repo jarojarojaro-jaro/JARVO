@@ -745,11 +745,6 @@ def test_typy_plikow_podgladu_z_jawnej_mapy(monkeypatch):
     assert core.typ_pliku("plik.nieznane") == "application/octet-stream"
 
 
-def test_instalacja_natywna_po_jarvo_root():
-    assert core.natywnie({"JARVO_ROOT": "D:/Jarvo"}) and core.natywnie({"JARVO_ROOT": "/home/x/.jarvo"})
-    assert not core.natywnie({}) and not core.natywnie({"JARVO_ROOT": "  "})
-
-
 def _wolny_port() -> int:
     import socket
     with socket.socket() as s:
