@@ -530,7 +530,60 @@ fn parsuj_float_pythona(s: &str) -> Option<f64> {
     if do_parsowania.ends_with('.') {
         do_parsowania.push('0');
     }
-    do_parsowania.parse::<f64>().ok()
+    match do_parsowania.parse::<f64>() {
+        Ok(f) => Some(f),
+        Err(_) if wyglada_na_float(&do_parsowania) => Some(if do_parsowania.starts_with('-') {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        }),
+        Err(_) => None,
+    }
+}
+
+fn wyglada_na_float(s: &str) -> bool {
+    let mut znaki = s.chars().peekable();
+    if matches!(znaki.peek(), Some('+' | '-')) {
+        znaki.next();
+    }
+    let mut cyfry = 0;
+    let mut kropka = false;
+    while let Some(&z) = znaki.peek() {
+        match z {
+            '0'..='9' => {
+                cyfry += 1;
+                znaki.next();
+            }
+            '.' if !kropka => {
+                kropka = true;
+                znaki.next();
+            }
+            'e' | 'E' => break,
+            _ => return false,
+        }
+    }
+    if cyfry == 0 {
+        return false;
+    }
+    if matches!(znaki.peek(), Some('e' | 'E')) {
+        znaki.next();
+        if matches!(znaki.peek(), Some('+' | '-')) {
+            znaki.next();
+        }
+        let mut wykladnik = 0;
+        while let Some(&z) = znaki.peek() {
+            if z.is_ascii_digit() {
+                wykladnik += 1;
+                znaki.next();
+            } else {
+                return false;
+            }
+        }
+        if wykladnik == 0 {
+            return false;
+        }
+    }
+    znaki.next().is_none()
 }
 
 fn wartosc_z_ref(v: ValueRef<'_>) -> Wartosc {
@@ -876,7 +929,13 @@ impl ParserJson {
         }
         let tekst: String = self.znaki[start..self.i].iter().collect();
         if zmienna {
-            let f = tekst.parse::<f64>().map_err(|_| ())?;
+            let f = tekst.parse::<f64>().unwrap_or_else(|_| {
+                if tekst.starts_with('-') {
+                    f64::NEG_INFINITY
+                } else {
+                    f64::INFINITY
+                }
+            });
             Ok(Wartosc::Zmienna(f))
         } else {
             if tekst == "-0" || tekst == "0" {
@@ -1118,23 +1177,31 @@ impl ZbieraczPlikow {
         ZbieraczPlikow { out: Vec::new() }
     }
 
+    pub fn dodaj_gotowy<E: From<Blad>>(
+        &mut self,
+        s: &str,
+        is_dir: &mut dyn FnMut(&str) -> Result<bool, E>,
+    ) -> Result<(), E> {
+        if s.is_empty() || s.ends_with('/') || s.ends_with('\\') {
+            return Ok(());
+        }
+        if self.out.iter().any(|x| x == s) {
+            return Ok(());
+        }
+        if is_dir(s)? {
+            return Ok(());
+        }
+        self.out.push(s.to_owned());
+        Ok(())
+    }
+
     pub fn dodaj_tekst<E: From<Blad>>(
         &mut self,
         s: &str,
         is_dir: &mut dyn FnMut(&str) -> Result<bool, E>,
     ) -> Result<(), E> {
         let t = system::py_strip(s);
-        if t.is_empty() || t.ends_with('/') || t.ends_with('\\') {
-            return Ok(());
-        }
-        if self.out.iter().any(|x| x == t) {
-            return Ok(());
-        }
-        if is_dir(t)? {
-            return Ok(());
-        }
-        self.out.push(t.to_owned());
-        Ok(())
+        self.dodaj_gotowy(t, is_dir)
     }
 
     pub fn dodaj_artefakt<E: From<Blad>>(

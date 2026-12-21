@@ -6,7 +6,7 @@ use std::io;
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::hq_karty as rdzen;
 use jarvo_rdzen::hq_karty::{BladKarty, Slownik, Wartosc, ZbieraczPlikow};
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::{PyAttributeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyModule, PyString, PyTuple};
 
@@ -435,19 +435,22 @@ fn _pliki<'py>(py: Python<'py>, metadane: &Bound<'py, PyTuple>) -> PyResult<Vec<
                 continue;
             }
             let strip = p.call_method0("strip").map_err(|e| k.blad(e).do_pyerr())?;
+            if !strip.is_truthy().map_err(|e| k.blad(e).do_pyerr())? {
+                continue;
+            }
             let Ok(s) = strip.cast::<PyString>() else {
                 let typ = strip
                     .get_type()
                     .name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_else(|_| "object".to_owned());
-                return Err(PyTypeError::new_err(format!(
+                return Err(PyAttributeError::new_err(format!(
                     "'{}' object has no attribute 'endswith'",
                     typ
                 )));
             };
             let s = s.to_string_lossy().into_owned();
-            zbieracz.dodaj_tekst(&s, &mut is_dir).map_err(|e| e.do_pyerr())?;
+            zbieracz.dodaj_gotowy(&s, &mut is_dir).map_err(|e| e.do_pyerr())?;
         }
     }
     Ok(zbieracz.wynik())
@@ -610,13 +613,20 @@ fn stan_kart<'py>(
     etykieta: &Bound<'py, PyAny>,
     utajnij: Py<PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let k = Kontekst::nowy(py)?;
-    let sciezka_db = k.path.call1((kanban_db,))?;
-    let db = sciezka_z(&sciezka_db)?;
     let mut teksty = Vec::new();
     for i in ids.try_iter()? {
         teksty.push(napis_z_itemu(&i?)?);
     }
+    let ids = rdzen::poprawne_id(teksty.iter().map(String::as_str));
+    if ids.is_empty() {
+        return Ok(PyDict::new(py).into_any());
+    }
+    let k = Kontekst::nowy(py)?;
+    let sciezka_db = k.path.call1((kanban_db,))?;
+    if !sciezka_db.call_method0("is_file")?.is_truthy()? {
+        return Ok(PyDict::new(py).into_any());
+    }
+    let db = sciezka_z(&sciezka_db)?;
     let recenzent_w = k.konw.do_wartosci(recenzent)?;
     let mut state_cb = |profil: &Wartosc| -> Result<Option<rdzen::Sciezka>, BladPy> {
         let profil_py = k.konw.do_py(profil).map_err(|e| k.blad(e))?;
@@ -652,7 +662,7 @@ fn stan_kart<'py>(
             utajnij: &mut utajnij_cb,
             katalog: &mut katalog_cb,
         };
-        rdzen::stan_kart::<BladPy>(&db, &teksty, &mut zrodla, &mut sprawdz)
+        rdzen::stan_kart::<BladPy>(&db, &ids, &mut zrodla, &mut sprawdz)
     };
     let mapa = zakoncz(wynik, sygnaly)?;
     k.konw.do_py(&Wartosc::Slownik(mapa))
@@ -671,10 +681,16 @@ fn przebieg<'py>(
     utajnij: Py<PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = kanban_db.py();
+    let tid_tekst = napis_z_itemu(tid)?;
+    if rdzen::poprawne_id([tid_tekst.as_str()]).is_empty() {
+        return Konwersja::nowa(py).do_py(&Wartosc::Lista(Vec::new()));
+    }
     let k = Kontekst::nowy(py)?;
     let sciezka_db = k.path.call1((kanban_db,))?;
+    if !sciezka_db.call_method0("is_file")?.is_truthy()? {
+        return k.konw.do_py(&Wartosc::Lista(Vec::new()));
+    }
     let db = sciezka_z(&sciezka_db)?;
-    let tid_tekst = napis_z_itemu(tid)?;
     let recenzent_w = k.konw.do_wartosci(recenzent)?;
     let mut state_cb = |profil: &Wartosc| -> Result<Option<rdzen::Sciezka>, BladPy> {
         let profil_py = k.konw.do_py(profil).map_err(|e| k.blad(e))?;
