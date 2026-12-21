@@ -2146,10 +2146,7 @@ fn tylko_dopisek<K: PartialEq>(stara: &[SesjaCache<K>], linia: &Linia<K>) -> boo
     if s.wiersze.len() <= old.wiersze_id.len() {
         return false;
     }
-    old.wiersze_id
-        .iter()
-        .zip(s.wiersze_id.iter())
-        .all(|(a, b)| a == b)
+    old.wiersze_id.iter().zip(s.wiersze_id.iter()).all(|(a, b)| a == b)
 }
 
 fn apply_nadpisz(pozycje: &mut [Pozycja], nadpisz: Option<&Value>) {
@@ -2191,9 +2188,7 @@ fn ogon<C: Kontekst>(
                 && j.wpisy.as_slice() == wpisy_lista
                 && tylko_dopisek(&j.linia, linia)
         });
-    if mozliwy
-        && let Some(w) = w
-    {
+    if mozliwy && let Some(w) = w {
         let wejscie = CzlonekWejscie {
             agent,
             rola,
@@ -2287,9 +2282,7 @@ pub fn wydanie<C: Kontekst>(
             && j.przebiegi.as_slice() == przebiegi
             && j.wpisy.as_slice() == wpisy_lista
     });
-    if zgodny
-        && let Some(j) = stary.take()
-    {
+    if zgodny && let Some(j) = stary.take() {
         let wynik = (j.pozycje.clone(), j.inf.clone());
         {
             let mut guard = zablokuj(&pamieci.czlonkowie, c)?;
