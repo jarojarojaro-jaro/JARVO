@@ -9,6 +9,8 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+chrono = "0.4"
+getrandom = "0.2"
 bzip2 = "0.6"
 flate2 = "1"
 jarvo-rdzen = { path = "jarvo-rdzen" }

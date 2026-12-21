@@ -78,3 +78,19 @@ Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 * `scripts/odswiez_prompt.py`: `jarvo.jarvo_rdzen.scripts_odswiez_prompt`.
 * `scripts/prune_skills.py`: `jarvo.jarvo_rdzen.scripts_prune_skills`.
 * `shared/skills/graf-kodu/scripts/graf_kodu.py`: `jarvo.jarvo_rdzen.shared_graf_kodu`.
+
+* `hq/plugin/budzenia.py`: `jarvo.jarvo_rdzen.hq_budzenia`.
+* `hq/plugin/czytnik_omp.py`: `jarvo.jarvo_rdzen.hq_czytnik_omp`.
+* `hq/plugin/karty.py`: `jarvo.jarvo_rdzen.hq_karty`.
+* `hq/plugin/omp_sesje.py`: `jarvo.jarvo_rdzen.hq_omp_sesje`.
+* `hq/plugin/podagenci_omp.py`: `jarvo.jarvo_rdzen.hq_podagenci_omp`.
+* `hq/plugin/podpowiedzi.py`: `jarvo.jarvo_rdzen.hq_podpowiedzi`.
+* `hq/plugin/prace.py`: `jarvo.jarvo_rdzen.hq_prace`.
+* `hq/plugin/rozmowcy.py`: `jarvo.jarvo_rdzen.hq_rozmowcy`.
+* `hq/plugin/sciezki.py`: `jarvo.jarvo_rdzen.hq_sciezki`.
+* `hq/plugin/wzmianki.py`: `jarvo.jarvo_rdzen.hq_wzmianki`.
+* `hq/plugin/agenci.py`: `jarvo.jarvo_rdzen.hq_agenci`.
+* `hq/plugin/hq_core.py`: `jarvo.jarvo_rdzen.hq_hq_core`.
+* `hq/plugin/kontekst.py`: `jarvo.jarvo_rdzen.hq_kontekst`.
+* `hq/plugin/rozmowy.py`: `jarvo.jarvo_rdzen.hq_rozmowy`.
+* `hq/plugin/scalanie.py`: `jarvo.jarvo_rdzen.hq_scalanie`.
