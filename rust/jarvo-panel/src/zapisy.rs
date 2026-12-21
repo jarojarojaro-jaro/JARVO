@@ -205,6 +205,8 @@ struct Obraz {
     dane: String,
 }
 
+type ObrazDoZapisu = (String, Vec<u8>, &'static str);
+
 #[derive(Clone)]
 struct WyslijBody {
     tekst: String,
@@ -250,7 +252,7 @@ struct PrzeczytaneBody {
 }
 
 struct Przygotowana {
-    obrazy: Vec<(String, Vec<u8>, &'static str)>,
+    obrazy: Vec<ObrazDoZapisu>,
     zalaczniki: Vec<Map<String, Value>>,
     adresaci: Vec<String>,
     tresc: String,
@@ -1260,7 +1262,7 @@ fn rozszerzenie_obrazu(mime: &str) -> &'static str {
     }
 }
 
-fn obrazy_z(body: &WyslijBody) -> Result<Vec<(String, Vec<u8>, &'static str)>, Response> {
+fn obrazy_z(body: &WyslijBody) -> Result<Vec<ObrazDoZapisu>, Response> {
     if body.obrazy.len() > OBRAZY_MAKS {
         return Err(blad_dane(
             422,
@@ -1312,7 +1314,7 @@ fn usun_obrazy(obrazy: &[Map<String, Value>]) {
 }
 
 fn zapisz_obrazy(
-    obrazy: &[(String, Vec<u8>, &'static str)],
+    obrazy: &[ObrazDoZapisu],
     jarvo_dir: &Path,
 ) -> Result<Vec<Map<String, Value>>, BladAkcji> {
     let inbox = jarvo_dir.join("inbox");
@@ -2667,11 +2669,11 @@ fn wyslij_na_silniku(
         }
         let mut w_final = w;
         if !dopisane.is_empty() {
-            for i in 0..nowe.len() {
-                let agent = nowe[i].get("agent").and_then(Value::as_str).unwrap_or("").to_owned();
+            for q in &mut nowe {
+                let agent = q.get("agent").and_then(Value::as_str).unwrap_or("").to_owned();
                 if let Some(cel) = dopisane.get(&agent) {
-                    let nowy = dopisz_zapisany(db, &mut *k, &ctx.stan.hub, &nowe[i], cel, &mut ostrzezenia)?;
-                    nowe[i] = nowy;
+                    let nowy = dopisz_zapisany(db, &mut *k, &ctx.stan.hub, q, cel, &mut ostrzezenia)?;
+                    *q = nowy;
                 }
             }
             let cel_id = nowe
