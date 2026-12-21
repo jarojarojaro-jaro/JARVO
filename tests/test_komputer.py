@@ -9,6 +9,8 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -21,11 +23,20 @@ sys.path.insert(0, str(BRAMKA.parent))
 import jarvo_cua  # noqa: E402
 
 
-def uruchom(*args: str, root: str = "/nie/ma/takiego") -> subprocess.CompletedProcess:
-    env = {**os.environ, "JARVO_ROOT": root}
-    # -I pomija PYTHONUTF8: na Windows UTF-8 na wyjściu zapewnia sama bramka (wyjscie_utf8)
-    return subprocess.run([sys.executable, "-I", str(BRAMKA), *args], capture_output=True, text=True,
-                          encoding="utf-8", env=env, timeout=20)
+def uruchom(*args: str, root: str | Path | None = None) -> subprocess.CompletedProcess:
+    def _wykonaj(katalog: str) -> subprocess.CompletedProcess:
+        env = {**os.environ, "JARVO_ROOT": katalog}
+        # -I pomija PYTHONUTF8: na Windows UTF-8 na wyjściu zapewnia sama bramka (wyjscie_utf8)
+        return subprocess.run([sys.executable, "-I", str(BRAMKA), *args], capture_output=True, text=True,
+                              encoding="utf-8", env=env, timeout=20)
+
+    if root is not None:
+        return _wykonaj(str(root))
+    with tempfile.TemporaryDirectory() as tmp:
+        stan = Path(tmp) / "stan" / "komputer"
+        stan.mkdir(parents=True)
+        (stan / "ustawienia.json").write_text(json.dumps({"wlaczony": False}), encoding="utf-8")
+        return _wykonaj(tmp)
 
 
 def test_bramka_jest_wykonywalna():
@@ -60,9 +71,13 @@ def test_odmowa_aktualizacji_instalacji_i_trybu_bez_ograniczen():
         assert "wyłączone w bramce Jarvo" in r.stderr
 
 
-def test_bez_komputera_mcp_i_status_mowia_jak_wlaczyc():
+def test_bez_komputera_mcp_i_status_mowia_jak_wlaczyc(tmp_path):
+    root = tmp_path / "jarvo"
+    stan = root / "stan" / "komputer"
+    stan.mkdir(parents=True)
+    (stan / "ustawienia.json").write_text(json.dumps({"wlaczony": False}), encoding="utf-8")
     for czas, kod in (("mcp", jarvo_cua.KOD_BRAK_KOMPUTERA), ("status", 1)):
-        r = uruchom(czas)
+        r = uruchom(czas, root=root)
         assert r.returncode == kod and "jarvo komputer on" in r.stderr
 
 
