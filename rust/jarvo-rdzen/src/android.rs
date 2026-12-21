@@ -3442,6 +3442,10 @@ mod testy {
         ur2.przywrocone = vec!["rozmiar czcionki (było: 1.15)".to_owned()];
         ur2.nie = vec!["tryb ciemny (było: auto)".to_owned()];
         a.urzadzenie = Some(ur2);
+        plik(
+            &zlacz(&u.stan, PRZYWROCENIA),
+            &json!({"R58": [{"ustawienie": "font_scale", "wartosc": "1.15"}]}).to_string(),
+        );
         let widoczne_r58: HashSet<String> = HashSet::from(["R58".to_owned()]);
         let zostaly = przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], Some(&widoczne_r58)).unwrap();
         assert_eq!(zostaly, vec!["tryb ciemny (było: auto)".to_owned()]);
@@ -3456,8 +3460,15 @@ mod testy {
         assert_eq!(pierwszy_program, "/x/adb");
         let widoczne_b: HashSet<String> = HashSet::from(["B".to_owned()]);
         let zostaly = przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], Some(&widoczne_b)).unwrap();
-        assert!(zostaly.contains(&"rozmiar czcionki (było: 1.15)".to_owned()));
-        assert!(zostaly.contains(&"tryb ciemny (było: auto)".to_owned()));
+        assert_eq!(zostaly, vec!["rozmiar czcionki (było: 1.15)".to_owned()]);
+        plik(
+            &zlacz(&u.stan, PRZYWROCENIA),
+            &json!({
+                "R58": [{"ustawienie": "font_scale", "wartosc": "1.15"}],
+                "B": [{"ustawienie": "noc", "wartosc": "auto"}]
+            })
+            .to_string(),
+        );
         a.urzadzenie = None;
         let zostaly = przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], None).unwrap();
         assert_eq!(zostaly.len(), 2);
