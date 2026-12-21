@@ -375,7 +375,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
             .map_err(BladPy)
     }
 
-    fn items(&mut self, o: &Self::Obiekt) -> Result<Vec<(Self::Obiekt, Self::Obiekt)>, Self::Blad> {
+    fn items(&mut self, o: &Self::Obiekt) -> Result<rdzen::Pary<Self::Obiekt>, Self::Blad> {
         let items = o.do_bound(self.py).call_method0("items").map_err(BladPy)?;
         let mut wynik = Vec::new();
         for para in items.try_iter().map_err(BladPy)? {

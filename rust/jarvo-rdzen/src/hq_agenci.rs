@@ -77,6 +77,9 @@ pub fn e2e_z_wartosci(wartosc: Option<&str>) -> bool {
     wartosc == Some("1")
 }
 
+/// Pary klucz i wartości ze słownika (`dane.items()`).
+pub type Pary<O> = Vec<(O, O)>;
+
 /// Ścieżki modułu: `HOME`, `JARVO_DIR`, `AGENCI_JSON`, `FLEET_JSON`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sciezki {
@@ -167,7 +170,7 @@ pub trait Otoczenie: Sized {
     fn get(&mut self, o: &Self::Obiekt, klucz: &str, domyslny: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn get_opt(&mut self, o: &Self::Obiekt, klucz: &str) -> Result<Self::Obiekt, Self::Blad>;
     fn get_item(&mut self, o: &Self::Obiekt, klucz: &str) -> Result<Self::Obiekt, Self::Blad>;
-    fn items(&mut self, o: &Self::Obiekt) -> Result<Vec<(Self::Obiekt, Self::Obiekt)>, Self::Blad>;
+    fn items(&mut self, o: &Self::Obiekt) -> Result<Pary<Self::Obiekt>, Self::Blad>;
     fn iteruj(&mut self, o: &Self::Obiekt) -> Result<Vec<Self::Obiekt>, Self::Blad>;
     fn zawiera(&mut self, o: &Self::Obiekt, element: &Self::Obiekt) -> Result<bool, Self::Blad>;
     fn dodaj(&mut self, o: &mut Self::Obiekt, element: &Self::Obiekt) -> Result<(), Self::Blad>;
@@ -1150,7 +1153,7 @@ mod testy {
             }
         }
 
-        fn items(&mut self, o: &Self::Obiekt) -> Result<Vec<(Self::Obiekt, Self::Obiekt)>, Self::Blad> {
+        fn items(&mut self, o: &Self::Obiekt) -> Result<Pary<Self::Obiekt>, Self::Blad> {
             match o {
                 Value::Object(mapa) => Ok(mapa
                     .iter()
