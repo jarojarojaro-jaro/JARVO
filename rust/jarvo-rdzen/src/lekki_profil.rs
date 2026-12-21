@@ -545,12 +545,13 @@ pub fn konfig_dict<W: Wartosc, S: Sasiad<W>>(
     } else {
         W::napis("local-model")?
     };
-    let klucz = sasiad.klucz_local_ai()?;
+    let klucz_modelu = sasiad.klucz_local_ai()?;
+    let klucz_dostawcy = sasiad.klucz_local_ai()?;
     let wpis = wpis_local_ai(sasiad, &d, Some(&lista_dla_wpisu))?;
     let kat = as_posix(&katalog(u));
 
-    let model_wartosc = slownik_z(vec![("provider", W::napis(&klucz)?), ("default", model)])?;
-    let providers = slownik_z(vec![(klucz.as_str(), wpis)])?;
+    let model_wartosc = slownik_z(vec![("provider", W::napis(&klucz_modelu)?), ("default", model)])?;
+    let providers = slownik_z(vec![(klucz_dostawcy.as_str(), wpis)])?;
     let agent = slownik_z(vec![
         ("reasoning_effort", W::napis("none")?),
         ("max_turns", W::calkowita(4)?),
