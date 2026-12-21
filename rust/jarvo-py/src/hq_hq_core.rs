@@ -114,11 +114,7 @@ fn plik_ze_stanu(py: Python<'_>, stan: Option<&Bound<'_, PyDict>>) -> PyResult<P
 }
 
 /// Sąsiad wtyczki `jarvo_hq_<nazwa>` z `sys.modules` albo z pliku obok `__file__` wtyczki.
-fn modul_sasiada<'py>(
-    py: Python<'py>,
-    plik: Option<&Path>,
-    nazwa: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn modul_sasiada<'py>(py: Python<'py>, plik: Option<&Path>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     let klucz = format!("jarvo_hq_{nazwa}");
     let modules = py.import("sys")?.getattr("modules")?;
     let modul = modules.call_method1("get", (klucz.as_str(),))?;
@@ -160,10 +156,7 @@ fn home_obj<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
 }
 
 fn zmienna_env(py: Python<'_>, nazwa: &str) -> PyResult<Option<String>> {
-    let w = py
-        .import("os")?
-        .getattr("environ")?
-        .call_method1("get", (nazwa,))?;
+    let w = py.import("os")?.getattr("environ")?.call_method1("get", (nazwa,))?;
     if w.is_none() {
         Ok(None)
     } else {
@@ -201,12 +194,7 @@ fn na_dysk_cb(
     sciezka_z(&w).map_err(|e| zapamietaj(slot, e))
 }
 
-fn poufny_cb(
-    py: Python<'_>,
-    tekst: &str,
-    plik: Option<&Path>,
-    slot: &RefCell<Option<PyErr>>,
-) -> Result<bool, Blad> {
+fn poufny_cb(py: Python<'_>, tekst: &str, plik: Option<&Path>, slot: &RefCell<Option<PyErr>>) -> Result<bool, Blad> {
     let m = modul_sasiada(py, plik, "ochrona").map_err(|e| zapamietaj(slot, e))?;
     m.call_method1("poufny_krok", (tekst,))
         .and_then(|w| w.is_truthy())
@@ -344,12 +332,7 @@ impl KursorRo {
 #[pymethods]
 impl PolaczenieRo {
     #[pyo3(signature = (sql, parameters=domyslna_krotka()))]
-    fn execute<'py>(
-        &self,
-        py: Python<'py>,
-        sql: &str,
-        parameters: Py<PyAny>,
-    ) -> PyResult<Bound<'py, PyAny>> {
+    fn execute<'py>(&self, py: Python<'py>, sql: &str, parameters: Py<PyAny>) -> PyResult<Bound<'py, PyAny>> {
         let parametry = if parameters.bind(py).is_none() {
             Value::Null
         } else {
@@ -392,11 +375,7 @@ fn polacz_ro<'py>(py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Option<
     let p = sciezka_z(path)?;
     let conn = z_przerwaniem(py, |przerwanie| rdzen::PolaczenieRo::otworz(&p, przerwanie))?;
     match conn {
-        Some(c) => Ok(Some(
-            Py::new(py, PolaczenieRo { wewn: c })?
-                .into_bound(py)
-                .into_any(),
-        )),
+        Some(c) => Ok(Some(Py::new(py, PolaczenieRo { wewn: c })?.into_bound(py).into_any())),
         None => Ok(None),
     }
 }
@@ -427,8 +406,7 @@ fn tool_label<'py>(
         Some(a) => wartosc_py_hq(a)?,
         None => Value::Null,
     };
-    let wynik =
-        rdzen::tool_label_z(&wartosc_py_hq(name)?, &args_val).map_err(|b| wyjatek(py, b))?;
+    let wynik = rdzen::tool_label_z(&wartosc_py_hq(name)?, &args_val).map_err(|b| wyjatek(py, b))?;
     z_wartosc(py, &wynik)
 }
 
@@ -462,10 +440,7 @@ fn read_session_messages<'py>(
     let (sid, wiersze) = z_przerwaniem(py, |przerwanie| {
         rdzen::read_session_messages(&p, session_id, since, limit, przerwanie)
     })?;
-    let sid_obj = sid.map_or_else(
-        || py.None().into_bound(py),
-        |s| PyString::new(py, &s).into_any(),
-    );
+    let sid_obj = sid.map_or_else(|| py.None().into_bound(py), |s| PyString::new(py, &s).into_any());
     PyTuple::new(py, [sid_obj, lista_z(py, wiersze)?.into_any()])
 }
 
@@ -497,9 +472,7 @@ impl Roots {
     ) -> PyResult<Self> {
         let (dom_home, dom_jarvo) = match _stan {
             Some(stan) => {
-                let home = stan
-                    .get_item("HOME")?
-                    .ok_or_else(|| PyKeyError::new_err("HOME"))?;
+                let home = stan.get_item("HOME")?.ok_or_else(|| PyKeyError::new_err("HOME"))?;
                 let jarvo = stan
                     .get_item("JARVO_DIR")?
                     .ok_or_else(|| PyKeyError::new_err("JARVO_DIR"))?;
@@ -520,10 +493,7 @@ impl Roots {
         let lista = rdzen::allowed(&self.jarvo_dir).map_err(|b| wyjatek(py, b))?;
         PyList::new(
             py,
-            lista
-                .iter()
-                .map(|p| sciezka_py(py, p))
-                .collect::<PyResult<Vec<_>>>()?,
+            lista.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?,
         )
     }
 }
@@ -541,11 +511,9 @@ fn safe_path<'py>(
         return Ok(None);
     }
     let raw: String = raw.extract()?;
-    z_rootsami(py, roots, _stan, |na, al, po| {
-        rdzen::safe_path(&raw, na, al, po)
-    })?
-    .map(|p| sciezka_py(py, &p))
-    .transpose()
+    z_rootsami(py, roots, _stan, |na, al, po| rdzen::safe_path(&raw, na, al, po))?
+        .map(|p| sciezka_py(py, &p))
+        .transpose()
 }
 
 /// `_within(p, root)`: czy `p` leży leksykalnie pod `root`.
@@ -613,12 +581,10 @@ fn lib_file<'py>(
     malarz_root: Option<&Bound<'py, PyAny>>,
     _stan: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
-    let stan = _stan
-        .ok_or_else(|| PyRuntimeError::new_err("brak powiązania wtyczki: wywołaj powiaz_wtyczke(globals())"))?;
+    let stan =
+        _stan.ok_or_else(|| PyRuntimeError::new_err("brak powiązania wtyczki: wywołaj powiaz_wtyczke(globals())"))?;
     let pole = |nazwa: &str| -> PyResult<PathBuf> {
-        let w = stan
-            .get_item(nazwa)?
-            .ok_or_else(|| PyKeyError::new_err(nazwa))?;
+        let w = stan.get_item(nazwa)?.ok_or_else(|| PyKeyError::new_err(nazwa))?;
         sciezka_z(&w)
     };
     let lib = pole("LIB_ROOT")?;
@@ -664,11 +630,7 @@ fn compose_message(text: &Bound<'_, PyAny>, attachments: &Bound<'_, PyAny>) -> P
 
 /// `site_root(file, roots)`: katalog serwowany jako strona dla pliku.
 #[pyfunction]
-fn site_root<'py>(
-    py: Python<'py>,
-    file: &Bound<'py, PyAny>,
-    roots: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn site_root<'py>(py: Python<'py>, file: &Bound<'py, PyAny>, roots: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     sciezka_py(py, &rdzen::site_root(&sciezka_z(file)?, &allowed_do_listy(roots)?))
 }
 
@@ -681,22 +643,14 @@ fn links_load<'py>(py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Bound<
 /// `link_for(path, root, now, ttl)`: token linku podglądu (ten sam, póki ważny co najmniej pół terminu).
 #[pyfunction]
 #[pyo3(signature = (path, root, now, ttl=604800.0))]
-fn link_for(
-    py: Python<'_>,
-    path: &Bound<'_, PyAny>,
-    root: &Bound<'_, PyAny>,
-    now: f64,
-    ttl: f64,
-) -> PyResult<String> {
+fn link_for(py: Python<'_>, path: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>, now: f64, ttl: f64) -> PyResult<String> {
     let p = sciezka_z(path)?;
     let r = sciezka_z(root)?;
     let mut przerwanie: Option<PyErr> = None;
     let wyjatki: RefCell<Option<PyErr>> = RefCell::new(None);
     let wynik = {
         let mut token = || -> Result<String, Blad> {
-            let s = py
-                .import("secrets")
-                .map_err(|e| zapamietaj(&wyjatki, e))?;
+            let s = py.import("secrets").map_err(|e| zapamietaj(&wyjatki, e))?;
             s.getattr("token_urlsafe")
                 .and_then(|f| f.call1((18,)))
                 .and_then(|w| w.extract::<String>())
@@ -752,9 +706,7 @@ fn typ_pliku(py: Python<'_>, nazwa: &str) -> PyResult<String> {
     let wyjatki: RefCell<Option<PyErr>> = RefCell::new(None);
     let wynik = {
         let mut guess = |n: &str| -> Result<Option<String>, Blad> {
-            let m = py
-                .import("mimetypes")
-                .map_err(|e| zapamietaj(&wyjatki, e))?;
+            let m = py.import("mimetypes").map_err(|e| zapamietaj(&wyjatki, e))?;
             let p = m
                 .call_method1("guess_type", (n,))
                 .map_err(|e| zapamietaj(&wyjatki, e))?;
@@ -792,9 +744,7 @@ fn polecenie_folderu(
     let wyjatki: RefCell<Option<PyErr>> = RefCell::new(None);
     let wynik = {
         let mut env_get = |n: &str| -> Result<Option<String>, Blad> {
-            let w = env_obj
-                .call_method1("get", (n,))
-                .map_err(|e| zapamietaj(&wyjatki, e))?;
+            let w = env_obj.call_method1("get", (n,)).map_err(|e| zapamietaj(&wyjatki, e))?;
             tekst_prawdziwy(&w).map_err(|e| zapamietaj(&wyjatki, e))
         };
         let mut which_cb = |n: &str| -> Result<Option<String>, Blad> {

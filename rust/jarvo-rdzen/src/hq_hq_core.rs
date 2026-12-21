@@ -612,11 +612,15 @@ fn wiersz_do_map(row: &rusqlite::Row<'_>, kolumny: &[String]) -> Result<Map<Stri
     Ok(mapa)
 }
 
-fn parametry_sql(v: &Value) -> Result<(Vec<SqlValue>, Option<Vec<(String, SqlValue)>>), Blad> {
+enum ParametrySql {
+    Pozycyjne(Vec<SqlValue>),
+    Nazwane(Vec<(String, SqlValue)>),
+}
+
+fn parametry_sql(v: &Value) -> Result<ParametrySql, Blad> {
     match v {
-        Value::Array(lista) => Ok((
+        Value::Array(lista) => Ok(ParametrySql::Pozycyjne(
             lista.iter().map(wartosc_sql).collect::<Result<Vec<_>, _>>()?,
-            None,
         )),
         Value::Object(mapa) => {
             let pary = mapa
@@ -630,7 +634,7 @@ fn parametry_sql(v: &Value) -> Result<(Vec<SqlValue>, Option<Vec<(String, SqlVal
                     Ok((klucz, wartosc_sql(v)?))
                 })
                 .collect::<Result<Vec<_>, Blad>>()?;
-            Ok((Vec::new(), Some(pary)))
+            Ok(ParametrySql::Nazwane(pary))
         }
         _ => Err(zly_typ("parameters are of unsupported type")),
     }
@@ -649,18 +653,12 @@ impl fmt::Debug for PolaczenieRo {
 
 impl PolaczenieRo {
     /// Otwiera bazę tylko do odczytu; brak pliku to `None`.
-    pub fn otworz(
-        path: &Path,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<Option<Self>, Blad> {
+    pub fn otworz(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Option<Self>, Blad> {
         let p = system::pathlib(path.as_os_str());
         if !istnieje(&p) {
             return Ok(None);
         }
-        let conn = sql_z_ponowieniem(
-            || sqlite::otworz_ro(&p, Duration::ZERO).map_err(Blad::from),
-            przerwanie,
-        )?;
+        let conn = sql_z_ponowieniem(|| sqlite::otworz_ro(&p, Duration::ZERO).map_err(Blad::from), przerwanie)?;
         Ok(Some(Self {
             conn: Mutex::new(Some(conn)),
         }))
@@ -680,14 +678,14 @@ impl PolaczenieRo {
                 "Cannot operate on a closed database.",
             ));
         };
-        let (pozycyjne, nazwane) = parametry_sql(parametry)?;
+        let parametry = parametry_sql(parametry)?;
         sql_z_ponowieniem(
             || {
                 let mut stmt = conn.prepare(sql)?;
                 let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
                 let mut wynik = Vec::new();
-                match &nazwane {
-                    Some(pary) => {
+                match &parametry {
+                    ParametrySql::Nazwane(pary) => {
                         let refs: Vec<(&str, &dyn ToSql)> =
                             pary.iter().map(|(k, v)| (k.as_str(), v as &dyn ToSql)).collect();
                         let mut rows = stmt.query(refs.as_slice())?;
@@ -695,7 +693,7 @@ impl PolaczenieRo {
                             wynik.push(wiersz_do_map(row, &kolumny)?);
                         }
                     }
-                    None => {
+                    ParametrySql::Pozycyjne(pozycyjne) => {
                         let mut rows = stmt.query(rusqlite::params_from_iter(pozycyjne.iter()))?;
                         while let Some(row) = rows.next()? {
                             wynik.push(wiersz_do_map(row, &kolumny)?);
@@ -1918,8 +1916,7 @@ pub fn link_for(
     let tekst = dumps(&Value::Object(data), true, false, None);
     let tmp = with_suffix(&p, ".tmp")?;
     let mut plik = fs::File::create(&tmp).map_err(|e| Blad::systemu(e, &tmp))?;
-    plik.write_all(tekst.as_bytes())
-        .map_err(|e| Blad::systemu(e, &tmp))?;
+    plik.write_all(tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
     drop(plik);
     let mut proba = 0;
     loop {
@@ -1927,8 +1924,7 @@ pub fn link_for(
             Ok(()) => return Ok(nowy),
             Err(e)
                 if cfg!(windows)
-                    && (e.kind() == io::ErrorKind::PermissionDenied
-                        || matches!(e.raw_os_error(), Some(5 | 32)))
+                    && (e.kind() == io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(5 | 32)))
                     && proba + 1 < 40 =>
             {
                 proba += 1;
@@ -2495,9 +2491,7 @@ mod testy {
             }
         ));
         pol.zamknij();
-        let blad = pol
-            .zapytanie("SELECT 1", &json!([]), &mut bez)
-            .unwrap_err();
+        let blad = pol.zapytanie("SELECT 1", &json!([]), &mut bez).unwrap_err();
         assert!(matches!(
             blad,
             Blad::Komunikat {
