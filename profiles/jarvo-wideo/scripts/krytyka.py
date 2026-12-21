@@ -505,7 +505,7 @@ def ciecia(film: Path, katalog: Path, czasy: list[float] | None = None, projekt:
     try:
         import PIL  # noqa: F401
     except ImportError:
-        raise SystemExit("✗ brak Pillow: uruchom python3 z venv Hermesa (/opt/hermes/.venv/bin/python3)")
+        raise SystemExit("✗ brak Pillow: uruchom python3 z venv Hermesa")
     dl, fps = wl.duration(film), eval_fps(film)
     slowa, uwaga_filmu, info = [], None, None
     if not czasy and not projekt and film.with_name(f"{film.stem}.edycja.json").is_file():

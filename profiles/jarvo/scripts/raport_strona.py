@@ -136,8 +136,10 @@ def katalog_raportow() -> Path:
 
 
 def _jarvo_link() -> Path | None:
-    """`scripts/jarvo_link.py` z repo floty (kontener: /opt/jarvo/repo; repo: trzy katalogi wyżej)."""
-    for kandydat in (os.environ.get("JARVO_REPO", "/opt/jarvo/repo"), str(Path(__file__).resolve().parents[3])):
+    """`scripts/jarvo_link.py` z repo floty (JARVO_REPO albo repo trzy katalogi wyżej)."""
+    kandydaci = [os.environ["JARVO_REPO"]] if os.environ.get("JARVO_REPO") else []
+    kandydaci.append(str(Path(__file__).resolve().parents[3]))
+    for kandydat in kandydaci:
         p = Path(kandydat) / "scripts" / "jarvo_link.py"
         if p.is_file():
             return p

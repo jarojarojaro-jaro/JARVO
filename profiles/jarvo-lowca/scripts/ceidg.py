@@ -73,7 +73,7 @@ TEST_NIP = "5250000251"        # `sprawdz`: dowolny poprawny NIP; 200 albo 204 z
 GUID_RE = re.compile(r"^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$")
 PKD_RE = re.compile(r"^\d{4}[A-Z]$")
 GDZIE_TOKEN = ("Jarvo HQ: w lewym górnym rogu wybierz profil jarvo-lowca → Klucze → Własne klucze → Dodaj własny klucz, "
-               "nazwa CEIDG_TOKEN (albo /srv/jarvo/secrets/jarvo-lowca.env i wdrożenie). Token jest darmowy: dane.biznes.gov.pl, "
+               "nazwa CEIDG_TOKEN. Token jest darmowy: dane.biznes.gov.pl, "
                "kroki w docs/LEADY.md („Token CEIDG”).")
 ZGODA = ("e-mail i telefon z CEIDG to dane przedsiębiorcy (osoby fizycznej): informacja handlowa tymi kanałami wymaga jego "
          "wcześniejszej zgody (art. 398 PKE); nic nie zostało wysłane")

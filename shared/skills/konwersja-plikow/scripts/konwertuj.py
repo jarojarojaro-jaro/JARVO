@@ -63,9 +63,7 @@ WINDOWS = os.name == "nt"
 # programy bez okna konsoli: konwerter działa też w procesie panelu, który na Windows nie ma konsoli (każdy
 # program konsolowy otworzyłby wtedy własne okno)
 BEZ_OKNA = getattr(subprocess, "CREATE_NO_WINDOW", 0) if WINDOWS else 0
-# venv OCR w obrazie (pypdfium2, numpy, opencv); na Windows żadnej domyślnej ścieżki: `\opt\…` w głównym katalogu dysku
-# może założyć każdy zalogowany użytkownik, a CreateProcess uruchomi plik PE o nazwie `python` bez rozszerzenia
-OCR_PYTHON_OBRAZU = None if WINDOWS else "/opt/jarvo/venvs/ocr/bin/python"
+# venv OCR (JARVO_OCR_PYTHON) dla stron PDF, gdy nie ma pypdfium2 w tym procesie
 
 # --------------------------------------------------------------------------- formaty
 
@@ -759,13 +757,13 @@ def _ten_python(sciezka: str) -> bool:
 
 
 def python_pdfium() -> str | None:
-    """Python ze stronami PDF: "" = ten proces (pypdfium2 jest tutaj), ścieżka = Python venvu OCR (JARVO_OCR_PYTHON,
-    w obrazie /opt/jarvo/venvs/ocr: pypdfium2, numpy, OpenCV z locka), None = nie ma czym."""
+    """Python ze stronami PDF: "" = ten proces (pypdfium2 jest tutaj), ścieżka = Python venvu OCR (JARVO_OCR_PYTHON),
+    None = nie ma czym."""
     if _pdfium_tutaj():
         return ""
-    for k in (os.environ.get("JARVO_OCR_PYTHON"), OCR_PYTHON_OBRAZU):
-        if k and os.path.isfile(k) and not _ten_python(k):
-            return k
+    k = os.environ.get("JARVO_OCR_PYTHON")
+    if k and os.path.isfile(k) and not _ten_python(k):
+        return k
     return None
 
 
@@ -1411,10 +1409,7 @@ def trasa(z: str, na: str, opt: Opcje | None = None) -> list[tuple[str, str, str
 
 
 def rada_libreoffice() -> str:
-    """Skąd wziąć LibreOffice (dokończenie zdania „… wymagają LibreOffice: ”): w obrazie dodatek `office`, natywnie
-    zwykła instalacja na tym komputerze, którą Jarvo znajduje sam (bez zmiennych i bez restartu)."""
-    if not natywnie():
-        return "dodatek obrazu `office` (JARVO_EXTRAS)."
+    """Skąd wziąć LibreOffice (dokończenie zdania „… wymagają LibreOffice: ”)."""
     if any((p := program(n)) and ze_snapa(p) for n in ("soffice", "libreoffice")):
         return ("ten ze snapa nie widzi plików Jarva (piaskownica snapa), więc zainstaluj LibreOffice z pakietów "
                 "systemu (np. apt install libreoffice) albo z libreoffice.org.")

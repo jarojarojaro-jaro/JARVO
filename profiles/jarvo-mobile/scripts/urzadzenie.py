@@ -87,7 +87,7 @@ WLACZ = ("właściciel włącza go poleceniem `jarvo android on` (telefon z debu
 
 
 def korzen_natywny() -> Path | None:
-    """Korzeń instalacji natywnej Jarva (JARVO_ROOT z `program/current.json`); w kontenerze None."""
+    """Korzeń instalacji natywnej Jarva (JARVO_ROOT z `program/current.json`), albo None."""
     k = os.environ.get("JARVO_ROOT")
     return Path(k) if k and (Path(k) / "program" / "current.json").is_file() else None
 
@@ -160,11 +160,14 @@ def env_adb(korzen: Path) -> dict:
 
 
 def plik_przywrocen(korzen: Path | None) -> Path | None:
-    """Dziennik przywróceń: `<stan>/android-przywroc.json` instalacji natywnej, w kontenerze w `<dane Jarva>/state`;
+    """Dziennik przywróceń: `<stan>/android-przywroc.json`, albo `<JARVO_DATA_DIR>/state/android-przywroc.json`;
     None, gdy nie ma gdzie go zapisać (wtedy tylko w pamięci procesu)."""
     if korzen is not None:
         return korzen / "stan" / PLIK_PRZYWROCEN
-    stan = Path(os.environ.get("JARVO_DATA_DIR") or "/opt/data/jarvo") / "state"
+    dane = os.environ.get("JARVO_DATA_DIR")
+    if not dane:
+        return None
+    stan = Path(dane) / "state"
     return stan / PLIK_PRZYWROCEN if stan.is_dir() and os.access(stan, os.W_OK) else None
 
 

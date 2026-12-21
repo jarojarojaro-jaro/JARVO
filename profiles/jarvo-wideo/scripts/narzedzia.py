@@ -22,7 +22,7 @@ podawany stronom pod /_lib/silnikjava/, zmienne SILNIKJAVA, MALARZ, VOXEL).
 Zasady (VPS 8 GB, bez dubli):
 - przeglądarka: Chromium headless z obrazu Hermesa (PLAYWRIGHT_BROWSERS_PATH), nic nie pobieramy; wersja
   playwright (Node i Python) przypięta do tej przeglądarki (PW_VERSION),
-- pakiety npm i Python raz do /opt/data/jarvo/narzedzia (przeżywają restart), a nie w każdym projekcie,
+- pakiety npm i Python raz do JARVO_NARZEDZIA (przeżywają restart), a nie w każdym projekcie,
 - biblioteki z repo (lemo-opuscar, video-shotcraft, player Lottie) przypięte do commitów z vendor/skills.lock.yaml
   (bez samoczynnych aktualizacji; nowy commit w repo Jarva → `instaluj` przenosi istniejący klon na niego);
   video-shotcraft z indeksem kart galerii, bez jej filmów, edytora workbench i eksportu JianYing;
@@ -55,8 +55,7 @@ from pathlib import Path
 
 WINDOWS = os.name == "nt"
 
-ROOT = Path(os.environ.get("JARVO_NARZEDZIA", "/opt/data/jarvo/narzedzia" if Path("/opt/data/jarvo").is_dir()
-                           else str(Path.home() / ".cache" / "jarvo-narzedzia")))
+ROOT = Path(os.environ.get("JARVO_NARZEDZIA") or str(Path.home() / ".cache" / "jarvo-narzedzia"))
 NODE = ROOT / "node"                  # wspólne node_modules (playwright dla motion-broll, cache npm dla projektów)
 VENV = ROOT / "venv"                  # Python z numpy/pillow/playwright… dla skryptów narzędzi
 PW_VERSION = "1.63.0"                 # = chromium_headless_shell z obrazu Hermesa (Node i Python)
@@ -177,7 +176,7 @@ elif WINDOWS:
 
 
 def browsers_path() -> str:
-    return os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/hermes/.playwright")
+    return os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "")
 
 
 def venv_bin(venv: Path) -> Path:

@@ -62,7 +62,7 @@ def bez_piaskownicy(platforma: str | None = None) -> bool:
 
 
 def katalog_paczki(pakiet: str) -> Path | None:
-    """Katalog paczki npm floty z NODE_PATH (infra/node: w obrazie /opt/jarvo/node/node_modules)."""
+    """Katalog paczki npm floty z NODE_PATH."""
     for katalog in filter(None, os.environ.get("NODE_PATH", "").split(os.pathsep)):
         if (Path(katalog) / pakiet / "package.json").is_file():
             return Path(katalog) / pakiet

@@ -6,7 +6,7 @@ twarzy, a nie na niej, i klatka po klatce sylwetka do napisu „za osobą” (te
     maska.py opis <film> --chwile 1.2,3.4,…        # JSON: osoba i głowa w każdej chwili osi (0–1 kadru)
     maska.py klatki <film> --od 2.15 --do 3.68     # sylwetki klatek osi → <film>.maska/ (PNG z kanałem alfa)
 
-Działa Pythonem narzędzi z obrazu (/opt/jarvo/venv: onnxruntime + numpy); typografia.py woła go sam. Klatki osi
+Działa Pythonem narzędzi (JARVO_TOOLS_PYTHON: onnxruntime + numpy); typografia.py woła go sam. Klatki osi
 składa jak eksport (klip, czas źródła, dopasowanie kadru), w rozdzielczości modelu (dłuższy bok 512). Sylwetki leżą
 w `<film>.maska/` z `indeks.json` (klucz osi: zmiana klipów unieważnia maski; edytor HQ i eksport sprawdzają klucz).
 """
@@ -38,7 +38,10 @@ PROG = 0.5                # piksel należy do osoby, gdy alfa ≥ 0,5
 
 
 def katalog_modeli() -> Path:
-    return Path(os.environ.get("JARVO_MODELS_DIR", "/opt/data/jarvo/models")) / "modnet"
+    baza = (os.environ.get("JARVO_MODELS_DIR")
+            or (str(Path(os.environ["JARVO_DATA_DIR"]) / "models") if os.environ.get("JARVO_DATA_DIR") else None)
+            or str(Path.home() / ".cache" / "jarvo-wideo" / "models"))
+    return Path(baza) / "modnet"
 
 
 def model() -> Path:

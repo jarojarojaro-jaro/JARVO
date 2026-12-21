@@ -6,7 +6,7 @@
 
 Sprawdza: kontener i kodeki (H.264 + AAC, yuv420p, faststart, bez HDR), rozdzielczość i proporcje, fps, długość wobec
 platformy, głośność (LUFS zintegrowane, true peak i rozpiętość LRA), czarne klatki, zamrożony obraz, cisze w dźwięku.
-Kontrola klatek (wzorce za cinetic forensics, MIT; numpy z /opt/jarvo/venv, skrypt sam na niego przechodzi):
+Kontrola klatek (wzorce za cinetic forensics, MIT; numpy z JARVO_TOOLS_PYTHON, skrypt sam na niego przechodzi):
   duch        jedna klatka ze zwartą plamą, której nie ma w sąsiednich (zgubiony stan, zła klatka, słowo na 1 klatkę)  błąd
   zamrożenie  klatka powtórzona w środku ruchu (zmiana ≈ 0 albo ≤ 10% zmian obok)          błąd z --z-kodu, inaczej ostrzeżenie
   skok        zmiana w 1–2 klatkach ponad 2,5 × medianę ±4 klatek (kadr albo jeden z 9 regionów), której nie tłumaczy
@@ -569,9 +569,11 @@ def ciecia_z_argumentu(s: str | None) -> list[tuple[float, float]]:
 
 
 def wymagaj_numpy(skrypt: str) -> None:
-    """Python bez numpy (np. Hermesa): uruchomiony wprost skrypt rusza od nowa Pythonem narzędzi z obrazu."""
-    venv = Path("/opt/jarvo/venv/bin/python")
-    if (not numpy_jest() and venv.exists() and Path(sys.argv[0]).resolve() == Path(skrypt).resolve()
+    """Python bez numpy (np. Hermesa): uruchomiony wprost skrypt rusza od nowa Pythonem narzędzi (JARVO_TOOLS_PYTHON)."""
+    venv_s = os.environ.get("JARVO_TOOLS_PYTHON")
+    venv = Path(venv_s) if venv_s else None
+    if (not numpy_jest() and venv is not None and venv.exists()
+            and Path(sys.argv[0]).resolve() == Path(skrypt).resolve()
             and not os.environ.get("JARVO_QA_REEXEC")):
         os.environ["JARVO_QA_REEXEC"] = "1"
         import narzedzia as nz                  # noqa: PLC0415  (execv na POSIX, podproces na Windows)
@@ -754,7 +756,7 @@ def check(path: Path, platform: str | None, fmt: str | None, voiced: bool, arkus
             (errors if len(pops) > 3 else warns).append(
                 f"pojedyncze klatki inne niż sąsiednie ({len(pops)}×, s: {shown}): obejrzyj `html_wideo.py klatki --czasy` wokół tych chwil")
         warns.append("kontrola klatek (skoki, zamrożenia, duchy, drgania, pasy, szew pętli) pominięta: ten Python nie "
-                     "ma numpy; uruchom qa_wideo.py wprost (sam przejdzie na /opt/jarvo/venv)")
+                     "ma numpy; uruchom qa_wideo.py wprost z Pythonem narzędzi (JARVO_TOOLS_PYTHON)")
     if voiced:
         for s, e in an["cisze"]:
             if (e or dur) - s >= 2.0:

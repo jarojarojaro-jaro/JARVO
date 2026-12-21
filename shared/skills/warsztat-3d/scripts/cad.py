@@ -37,7 +37,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 MODEL_PY = HERE / "cad_model.py"
 RENDER_JS = HERE / "cad_render.cjs"
-CAD_PYTHON = "/opt/jarvo/venvs/cad/bin/python"
 FORMATY = ("step", "stl", "glb", "3mf")
 # gęstość w g/cm³ (masa w raporcie: szacunek dla 100% wypełnienia; wydruk z wypełnieniem 15–20% waży mniej)
 MATERIALY = {"pla": 1.24, "petg": 1.27, "abs": 1.04, "asa": 1.07, "tpu": 1.21, "nylon": 1.14,
@@ -104,11 +103,10 @@ def cad_python(instaluj: bool = True) -> str:
             return pu.venv(u, "cad", log=_log)["python"]
         except pu.BladPrzyUzyciu as e:
             raise Blad(f"silnik CAD: {e}") from None
-    for k in (os.environ.get("JARVO_CAD_PYTHON"), CAD_PYTHON):
-        if k and Path(k).exists():
-            return k
-    raise Blad("brak silnika CAD (venv /opt/jarvo/venvs/cad z obrazu Jarva; poza kontenerem: instalacja natywna "
-               "Jarva albo JARVO_CAD_PYTHON)")
+    k = os.environ.get("JARVO_CAD_PYTHON")
+    if k and Path(k).exists():
+        return k
+    raise Blad("brak silnika CAD (instalacja Jarva przy pierwszym użyciu albo JARVO_CAD_PYTHON)")
 
 
 def _formaty(s: str) -> list[str]:
@@ -286,7 +284,7 @@ def _uruchom_render(argv: list[str], zadanie: dict, limit: int, nazwa: str,
 def _node(zadanie: dict, limit: int = 900, node: str | None = None) -> dict:
     node = node or shutil.which("node")
     if not node:
-        raise Blad("brak node (w kontenerze Jarva jest w obrazie, natywnie w instalacji)")
+        raise Blad("brak node (zainstalowany przez Jarva albo w PATH)")
     chrome = przegladarka()
     if not chrome:
         raise Blad(f"brak przeglądarki do podglądu. {brak_chrome()}")
@@ -304,7 +302,7 @@ def render(zadanie: dict, limit: int = 900) -> dict:
                        "npm floty (krok instalacji „Narzędzia npm floty”, infra/node/package-lock.json). Zgłoś to "
                        "właścicielowi: polecenie instalacji Jarva uruchomione jeszcze raz (albo `jarvo update`) je "
                        "doinstaluje")
-        raise Blad("brak Node z three i playwright-core do podglądu (w obrazie /opt/jarvo/node, natywnie NODE_PATH)")
+        raise Blad("brak Node z three i playwright-core do podglądu (narzędzia npm floty, NODE_PATH)")
     return _node(zadanie, limit, node)
 
 
@@ -330,7 +328,7 @@ def obrot(glb: Path, out: Path, widok: dict, sekundy: float, fps: float) -> dict
         raise Blad("film obrotu ma pełne tło (MP4 nie ma przezroczystości): bez --przezroczyste")
     ffmpeg = program_ffmpeg()
     if not ffmpeg:
-        raise Blad("brak ffmpeg (w kontenerze Jarva jest w obrazie, natywnie w instalacji)")
+        raise Blad("brak ffmpeg (zainstalowany przez Jarva albo w PATH)")
     klatek = round(sekundy * fps)
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="cad-obrot-") as t:

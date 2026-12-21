@@ -422,7 +422,9 @@ def eksport(kat: Path, baza: str | None = None) -> Path:
 
 
 def _jarvo_link() -> list[str]:
-    for kandydat in (os.environ.get("JARVO_REPO", "/opt/jarvo/repo"), str(TU.parents[2])):
+    kandydaci = [os.environ["JARVO_REPO"]] if os.environ.get("JARVO_REPO") else []
+    kandydaci.append(str(TU.parents[2]))
+    for kandydat in kandydaci:
         p = Path(kandydat) / "scripts" / "jarvo_link.py"
         if p.exists():
             return [sys.executable, str(p)]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""iPhone bez Maca: testy i zrzuty aplikacji w symulatorze iOS na GitHub Actions (runner macos-26), sterowane z kontenera.
+"""iPhone bez Maca: testy i zrzuty aplikacji w symulatorze iOS na GitHub Actions (runner macos-26).
 
     ios_ci.py przygotuj <app>                                   # workflow .github/workflows/jarvo-ios.yml w repo aplikacji
     ios_ci.py wypchnij <app> --repo wlasciciel/nazwa             # kod na gałąź jarvo/ci repozytorium właściciela

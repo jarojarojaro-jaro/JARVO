@@ -6,7 +6,7 @@ skarbca po terminie `wazne_do` albo ze `status: do-sprawdzenia` (docs/WIEDZA.md)
 
 Cron uruchamia go jako zadanie bez agenta (no_agent): wyjście trafia do właściciela tak, jak jest, a puste
 wyjście to cisza. Ten sam próg co ostrzeżenie walidatora (fleetlib.SWIEZOSC_DNI). Domyślne katalogi z HERMES_HOME
-i JARVO_*_DIR (_sciezki.py), w kontenerze /opt/jarvo/build i /opt/data/jarvo/knowledge.
+i JARVO_*_DIR (_sciezki.py).
 """
 
 from __future__ import annotations

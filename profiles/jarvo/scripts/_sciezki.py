@@ -1,8 +1,8 @@
-"""Katalogi Jarva dla rutyn i raportów (docs/NATYWNIE.md H06, F01): ścieżki z HERMES_HOME, a nie /opt na sztywno.
+"""Katalogi Jarva dla rutyn i raportów (docs/NATYWNIE.md H06, F01): ścieżki z HERMES_HOME i zmiennych JARVO_*_DIR.
 
 Cron Hermesa uruchamia skrypt rutyny z HERMES_HOME profilu (`<dane>/profiles/jarvo`), więc `<dane>` leży dwa katalogi
-wyżej; JARVO_DATA_DIR to `<dane>/jarvo` (jarvo/srodowisko.py, HQ). Zmienne JARVO_*_DIR wygrywają (instalacja natywna
-i kontener je ustawiają). Bez HERMES_HOME i bez zmiennych: układ kontenera (/opt/data, /opt/jarvo/build).
+wyżej; JARVO_DATA_DIR to `<dane>/jarvo` (jarvo/srodowisko.py, HQ). Zmienne JARVO_*_DIR wygrywają. Bez HERMES_HOME
+i bez zmiennych: domyślny katalog instalacji natywnej.
 
 Moduł pomocniczy (nazwa z „_”): build.py nie liczy go jako skryptu agenta. Skrypty importują go po dopisaniu swojego
 katalogu do sys.path (cron i tak zaczyna od katalogu skryptu, testy ładują skrypt po ścieżce).
@@ -17,7 +17,12 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-KONTENER = Path("/opt/data")
+def _domyslne_dane() -> Path:
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Jarvo" / "dane"
+    if os.uname().sysname == "Darwin":
+        return Path.home() / ".jarvo" / "dane"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "jarvo" / "dane"
 
 
 def sesje_zwyklej_rozmowy(dane_: Path, conn: sqlite3.Connection | None = None) -> set[str]:
@@ -58,7 +63,7 @@ def dane() -> Path:
         p = Path(h)
         return p.parent.parent if p.parent.name == "profiles" else p
     j = os.environ.get("JARVO_DATA_DIR")
-    return Path(j).parent if j else KONTENER
+    return Path(j).parent if j else _domyslne_dane()
 
 
 def jarvo() -> Path:
@@ -79,13 +84,10 @@ def skarbiec() -> Path:
 
 
 def build() -> Path:
-    """Build floty: JARVO_BUILD_DIR, natywnie `<root>/build` obok `<root>/dane` (docs/NATYWNIE.md c1), w kontenerze
-    /opt/jarvo/build."""
+    """Build floty: JARVO_BUILD_DIR albo `<root>/build` obok `<root>/dane`."""
     if os.environ.get("JARVO_BUILD_DIR"):
         return Path(os.environ["JARVO_BUILD_DIR"])
-    d = dane()
-    obok = d.parent / "build"
-    return obok if d != KONTENER and d.name == "dane" and obok.is_dir() else Path("/opt/jarvo/build")
+    return dane().parent / "build"
 
 
 def hermes() -> str:
