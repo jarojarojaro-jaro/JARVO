@@ -5,6 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::flota as rdzen;
+use jarvo_rdzen::flota::{ZaleznosciFloty, ZaleznosciHermes, ZaleznosciProfili};
 use jarvo_rdzen::sciezki::{Uklad, WINDOWS};
 use jarvo_rdzen::system as sys;
 use pyo3::exceptions::PyRuntimeError;
@@ -189,20 +190,18 @@ impl ZaleznosciFlotyPy<'_> {
 
 impl ZaleznosciFloty<BladWywolania> for ZaleznosciFlotyPy<'_> {
     fn katalog_kodu(&mut self, _u: &Uklad) -> Result<PathBuf, BladWywolania> {
-        let wynik = bw(
-            self.modul
-                .getattr("katalog_kodu")
-                .and_then(|f| f.call1((self.u_py.clone(),))),
-        )?;
+        let wynik = bw(self
+            .modul
+            .getattr("katalog_kodu")
+            .and_then(|f| f.call1((self.u_py.clone(),))))?;
         bw(sciezka_z(&wynik))
     }
 
     fn python_hermesa(&mut self, _u: &Uklad) -> Result<(PathBuf, PathBuf), BladWywolania> {
-        let wynik = bw(
-            self.modul
-                .getattr("python_hermesa")
-                .and_then(|f| f.call1((self.u_py.clone(),))),
-        )?;
+        let wynik = bw(self
+            .modul
+            .getattr("python_hermesa")
+            .and_then(|f| f.call1((self.u_py.clone(),))))?;
         let checkout = bw(sciezka_z(&bw(wynik.get_item(0))?))?;
         let python = bw(sciezka_z(&bw(wynik.get_item(1))?))?;
         Ok((checkout, python))
@@ -210,21 +209,19 @@ impl ZaleznosciFloty<BladWywolania> for ZaleznosciFlotyPy<'_> {
 
     fn env_podprocesu(&mut self, _u: &Uklad, python: &Path) -> Result<Vec<(String, String)>, BladWywolania> {
         let python_py = bw(sciezka_py(self.py, python))?;
-        let wynik = bw(
-            self.modul
-                .getattr("_env")
-                .and_then(|f| f.call1((self.u_py.clone(), self.env_py.clone(), python_py))),
-        )?;
+        let wynik = bw(self
+            .modul
+            .getattr("_env")
+            .and_then(|f| f.call1((self.u_py.clone(), self.env_py.clone(), python_py))))?;
         bw(pary_env(&wynik))
     }
 
     fn python_floty(&mut self, _u: &Uklad, hermes_py: &Path) -> Result<PathBuf, BladWywolania> {
         let hermes_py = bw(sciezka_py(self.py, hermes_py))?;
-        let wynik = bw(
-            self.modul
-                .getattr("python_floty")
-                .and_then(|f| f.call1((self.u_py.clone(), hermes_py))),
-        )?;
+        let wynik = bw(self
+            .modul
+            .getattr("python_floty")
+            .and_then(|f| f.call1((self.u_py.clone(), hermes_py))))?;
         bw(sciezka_z(&wynik))
     }
 
@@ -242,11 +239,10 @@ impl ZaleznosciFloty<BladWywolania> for ZaleznosciFlotyPy<'_> {
         let python_py = bw(sciezka_py(self.py, python))?;
         let build_py_py = bw(sciezka_py(self.py, build_py))?;
         let cwd_py = bw(sciezka_py(self.py, cwd))?;
-        let wynik = bw(
-            self.modul
-                .getattr("opcje_buildu")
-                .and_then(|f| f.call1((python_py, build_py_py, env_dict, cwd_py))),
-        )?;
+        let wynik = bw(self
+            .modul
+            .getattr("opcje_buildu")
+            .and_then(|f| f.call1((python_py, build_py_py, env_dict, cwd_py))))?;
         let mut zbior = HashSet::new();
         for el in bw(wynik.try_iter())? {
             let el = bw(el)?;
@@ -269,16 +265,10 @@ impl ZaleznosciFloty<BladWywolania> for ZaleznosciFlotyPy<'_> {
         let checkout_py = bw(sciezka_py(self.py, checkout))?;
         let python_py = bw(sciezka_py(self.py, python))?;
         let py_floty_py = bw(sciezka_py(self.py, py_floty))?;
-        let wynik = bw(self.modul.getattr("argv_buildu").and_then(|f| {
-            f.call1((
-                self.u_py.clone(),
-                app_py,
-                checkout_py,
-                python_py,
-                py_floty_py,
-                znane_py,
-            ))
-        }))?;
+        let wynik = bw(self
+            .modul
+            .getattr("argv_buildu")
+            .and_then(|f| f.call1((self.u_py.clone(), app_py, checkout_py, python_py, py_floty_py, znane_py))))?;
         let argv = bw(lista_napisow(&bw(wynik.get_item(0))?))?;
         let uzyte = bw(pary_env(&bw(wynik.get_item(1))?))?;
         let brak = bw(lista_napisow(&bw(wynik.get_item(2))?))?;
@@ -286,31 +276,28 @@ impl ZaleznosciFloty<BladWywolania> for ZaleznosciFlotyPy<'_> {
     }
 
     fn pierwsza_instalacja(&mut self, _u: &Uklad) -> Result<bool, BladWywolania> {
-        let wynik = bw(
-            self.modul
-                .getattr("pierwsza_instalacja")
-                .and_then(|f| f.call1((self.u_py.clone(),)))
-                .and_then(|w| w.is_truthy()),
-        )?;
+        let wynik = bw(self
+            .modul
+            .getattr("pierwsza_instalacja")
+            .and_then(|f| f.call1((self.u_py.clone(),)))
+            .and_then(|w| w.is_truthy()))?;
         Ok(wynik)
     }
 
     fn agenci_buildu(&mut self, _u: &Uklad) -> Result<Vec<String>, BladWywolania> {
-        let wynik = bw(
-            self.modul
-                .getattr("agenci_buildu")
-                .and_then(|f| f.call1((self.u_py.clone(),))),
-        )?;
+        let wynik = bw(self
+            .modul
+            .getattr("agenci_buildu")
+            .and_then(|f| f.call1((self.u_py.clone(),))))?;
         bw(lista_napisow(&wynik))
     }
 
     fn ustawienia_profili(&mut self, _u: &Uklad, agenci: &[String]) -> Result<Value, BladWywolania> {
         let lista = bw(PyList::new(self.py, agenci.iter().map(|s| s.as_str())))?;
-        let wynik = bw(
-            self.modul
-                .getattr("ustawienia_profili")
-                .and_then(|f| f.call1((self.u_py.clone(), lista))),
-        )?;
+        let wynik = bw(self
+            .modul
+            .getattr("ustawienia_profili")
+            .and_then(|f| f.call1((self.u_py.clone(), lista))))?;
         bw(wartosc_py(&wynik))
     }
 
@@ -333,40 +320,35 @@ impl ZaleznosciFloty<BladWywolania> for ZaleznosciFlotyPy<'_> {
         bw(kwargs.set_item("ustawienia", ustawienia_py))?;
         let app_py = bw(sciezka_py(self.py, app))?;
         let python_py = bw(sciezka_py(self.py, python))?;
-        let wynik = bw(self.modul.getattr("argv_instalacji").and_then(|f| {
-            f.call((self.u_py.clone(), app_py, python_py), Some(&kwargs))
-        }))?;
+        let wynik = bw(self
+            .modul
+            .getattr("argv_instalacji")
+            .and_then(|f| f.call((self.u_py.clone(), app_py, python_py), Some(&kwargs))))?;
         bw(lista_napisow(&wynik))
     }
 
     fn przygotuj_powloki(&mut self, _u: &Uklad, agenci: &[String]) -> Result<(), BladWywolania> {
         let lista = bw(PyList::new(self.py, agenci.iter().map(|s| s.as_str())))?;
-        let _ = bw(
-            self.modul
-                .getattr("przygotuj_powloki")
-                .and_then(|f| f.call1((self.u_py.clone(), lista))),
-        )?;
+        let _ = bw(self
+            .modul
+            .getattr("przygotuj_powloki")
+            .and_then(|f| f.call1((self.u_py.clone(), lista))))?;
         Ok(())
     }
 
     fn wartosci_tokenow(&mut self, _u: &Uklad, app: &Path, py_path: &Path) -> Result<Value, BladWywolania> {
         let app_py = bw(sciezka_py(self.py, app))?;
         let py_py = bw(sciezka_py(self.py, py_path))?;
-        let wynik = bw(
-            self.modul
-                .getattr("wartosci_tokenow")
-                .and_then(|f| f.call1((self.u_py.clone(), app_py, py_py))),
-        )?;
+        let wynik = bw(self
+            .modul
+            .getattr("wartosci_tokenow")
+            .and_then(|f| f.call1((self.u_py.clone(), app_py, py_py))))?;
         bw(wartosc_py(&wynik))
     }
 
     fn lekki_profil_zapewnij(&mut self, _u: &Uklad) -> Result<Value, BladWywolania> {
         let modul = bw(self.py.import("jarvo.lekki_profil"))?;
-        let wynik = bw(
-            modul
-                .getattr("zapewnij")
-                .and_then(|f| f.call1((self.u_py.clone(),))),
-        )?;
+        let wynik = bw(modul.getattr("zapewnij").and_then(|f| f.call1((self.u_py.clone(),))))?;
         bw(wartosc_py(&wynik))
     }
 
@@ -402,21 +384,15 @@ impl ZaleznosciProfili<BladWywolania> for ProfiliPy<'_> {
 
     fn telefon_klucze_profili(&mut self, _u: &Uklad, _agenci: &[String]) -> Result<Value, BladWywolania> {
         let modul = bw(self.py.import("jarvo.telefon"))?;
-        let wynik = bw(
-            modul
-                .getattr("klucze_profili")
-                .and_then(|f| f.call1((self.u_py.clone(), self.agenci_py.clone()))),
-        )?;
+        let wynik = bw(modul
+            .getattr("klucze_profili")
+            .and_then(|f| f.call1((self.u_py.clone(), self.agenci_py.clone()))))?;
         bw(wartosc_slownika_items(&wynik))
     }
 
     fn local_ai_klucze(&mut self, _u: &Uklad) -> Result<Value, BladWywolania> {
         let modul = bw(self.py.import("jarvo.local_ai"))?;
-        let wynik = bw(
-            modul
-                .getattr("klucze")
-                .and_then(|f| f.call1((self.u_py.clone(),))),
-        )?;
+        let wynik = bw(modul.getattr("klucze").and_then(|f| f.call1((self.u_py.clone(),))))?;
         bw(wartosc_py(&wynik))
     }
 }
@@ -430,11 +406,10 @@ struct HermesPy<'py> {
 impl ZaleznosciHermes<BladWywolania> for HermesPy<'_> {
     fn przygotuj_powloke(&mut self, _u: &Uklad, agent: &str, dom: &Path) -> Result<(), BladWywolania> {
         let dom_py = bw(sciezka_py(self.py, dom))?;
-        let _ = bw(
-            self.modul
-                .getattr("_przygotuj_powloke")
-                .and_then(|f| f.call1((self.u_py.clone(), agent, dom_py))),
-        )?;
+        let _ = bw(self
+            .modul
+            .getattr("_przygotuj_powloke")
+            .and_then(|f| f.call1((self.u_py.clone(), agent, dom_py))))?;
         Ok(())
     }
 }
@@ -523,8 +498,7 @@ fn opcje_buildu<'py>(
             io::Error::from(io::ErrorKind::Interrupted)
         })
     };
-    let wynik =
-        rdzen::opcje_buildu::<BladWywolania>(&python, &build_py, &env, &cwd, &mut przerwanie);
+    let wynik = rdzen::opcje_buildu::<BladWywolania>(&python, &build_py, &env, &cwd, &mut przerwanie);
     drop(przerwanie);
     let znane = match (wynik, przerwanie_err) {
         (Err(_), Some(e)) => return Err(e),
@@ -573,11 +547,7 @@ fn python_floty<'py>(
 
 /// Kod Jarva widziany przez flotę (token @@REPO_DIR@@).
 #[pyfunction]
-fn kod_floty<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-    app: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn kod_floty<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, app: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
     let app = sciezka_z(app)?;
     let wynik = py_wynik(py, rdzen::kod_floty(&u, &app))?;
@@ -621,8 +591,7 @@ fn argv_buildu<'py>(
     let python = sciezka_z(python)?;
     let py_floty = sciezka_z(py_floty)?;
     let znane = zbior_napisow(znane)?;
-    let (argv, uzyte, brak) =
-        py_wynik(py, rdzen::argv_buildu(&u, &app, &checkout, &python, &py_floty, &znane))?;
+    let (argv, uzyte, brak) = py_wynik(py, rdzen::argv_buildu(&u, &app, &checkout, &python, &py_floty, &znane))?;
     let dykt = PyDict::new(py);
     for (k, v) in uzyte {
         dykt.set_item(k, v)?;
@@ -675,11 +644,7 @@ fn agenci_buildu(u: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
 
 /// `<stan>/powloka/<agent>.sh`: plik terminal.shell_init_files profilu na Windows.
 #[pyfunction]
-fn plik_powloki<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-    agent: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn plik_powloki<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, agent: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
     let agent = agent.str()?.to_string_lossy().into_owned();
     let wynik = rdzen::plik_powloki(&u, &agent);
@@ -703,8 +668,8 @@ fn ustawienia_profili<'py>(
         u_py: u.clone(),
         agenci_py,
     };
-    let wynik = rdzen::ustawienia_profili::<BladWywolania, _>(&u_rdzen, &agenci_lista, &mut zaleznosci)
-        .map_err(|e| e.0)?;
+    let wynik =
+        rdzen::ustawienia_profili::<BladWywolania, _>(&u_rdzen, &agenci_lista, &mut zaleznosci).map_err(|e| e.0)?;
     z_json(py, &wynik)
 }
 
@@ -722,8 +687,7 @@ fn przygotuj_powloki(py: Python<'_>, u: &Bound<'_, PyAny>, agenci: &Bound<'_, Py
         modul,
         u_py: u.clone(),
     };
-    rdzen::przygotuj_powloki::<BladWywolania, _>(&u_rdzen, &agenci_lista, &mut zaleznosci)
-        .map_err(|e| e.0)
+    rdzen::przygotuj_powloki::<BladWywolania, _>(&u_rdzen, &agenci_lista, &mut zaleznosci).map_err(|e| e.0)
 }
 
 /// Nakładka prywatna tej instalacji: JARVO_NAKLADKA albo `<root>/nakladka`; gdy jest repo git, najpierw pull.
@@ -752,8 +716,7 @@ fn nakladka_floty<'py>(
             io::Error::from(io::ErrorKind::Interrupted)
         })
     };
-    let wynik =
-        rdzen::nakladka_floty::<BladWywolania>(&u, &env, &mut log_fn, czas_pull, &mut przerwanie);
+    let wynik = rdzen::nakladka_floty::<BladWywolania>(&u, &env, &mut log_fn, czas_pull, &mut przerwanie);
     drop(przerwanie);
     let wynik = match (wynik, przerwanie_err) {
         (Err(_), Some(e)) => return Err(e),
@@ -842,11 +805,7 @@ fn uslugi_do_restartu(wynik: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
 
 /// Po restarcie panelu: zapis odcisku wtyczek, z którymi wstał (`<dane>/plugins/.odcisk-panelu`).
 #[pyfunction]
-fn potwierdz_restart_panelu(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    odcisk: &Bound<'_, PyAny>,
-) -> PyResult<bool> {
+fn potwierdz_restart_panelu(py: Python<'_>, u: &Bound<'_, PyAny>, odcisk: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u = uklad_z(u)?;
     let odcisk = if odcisk.is_truthy()? {
         odcisk.str()?.to_string_lossy().into_owned()
@@ -892,13 +851,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let mut opcje = Vec::new();
     for (token, nazwy) in rdzen::OPCJE_BUILDU {
         let wewn = PyTuple::new(py, nazwy.iter().copied())?;
-        let para = PyTuple::new(
-            py,
-            [
-                PyString::new(py, token).into_any(),
-                wewn.into_any(),
-            ],
-        )?;
+        let para = PyTuple::new(py, [PyString::new(py, token).into_any(), wewn.into_any()])?;
         opcje.push(para.into_any());
     }
     m.add("OPCJE_BUILDU", PyTuple::new(py, opcje)?)?;
