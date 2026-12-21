@@ -18,7 +18,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering as KolejnoscAtomowa};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -422,13 +422,7 @@ impl KluczJson {
     pub fn napis(&self) -> String {
         match self {
             KluczJson::Null => "null".to_owned(),
-            KluczJson::Logiczna(b) => {
-                if *b {
-                    "true".to_owned()
-                } else {
-                    "false".to_owned()
-                }
-            }
+            KluczJson::Logiczna(b) => (if *b { "true" } else { "false" }).to_owned(),
             KluczJson::Calkowita(s) => s.clone(),
             KluczJson::Zmiennoprzecinkowa(f) => napis_float(*f),
             KluczJson::Napis(s) => s.clone(),
@@ -446,10 +440,7 @@ impl KluczJson {
     }
 
     fn jest_liczba(&self) -> bool {
-        matches!(
-            self,
-            KluczJson::Logiczna(_) | KluczJson::Calkowita(_) | KluczJson::Zmiennoprzecinkowa(_)
-        )
+        matches!(self, KluczJson::Logiczna(_) | KluczJson::Calkowita(_) | KluczJson::Zmiennoprzecinkowa(_))
     }
 
     fn porownaj(&self, inny: &KluczJson) -> Result<Ordering, Blad> {
@@ -459,11 +450,7 @@ impl KluczJson {
             (a, b) if a.jest_liczba() && b.jest_liczba() => Ok(porownaj_liczby_kluczy(a, b)),
             (a, b) => Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
-                format!(
-                    "'<' not supported between instances of '{}' and '{}'",
-                    a.typ_pythona(),
-                    b.typ_pythona()
-                ),
+                format!("'<' not supported between instances of '{}' and '{}'", a.typ_pythona(), b.typ_pythona()),
             )),
         }
     }
@@ -515,10 +502,7 @@ impl Json {
                 } else if let Ok(u) = s.parse::<u64>() {
                     Value::Number(u.into())
                 } else {
-                    s.parse::<f64>()
-                        .ok()
-                        .and_then(Number::from_f64)
-                        .map_or(Value::Null, Value::Number)
+                    s.parse::<f64>().ok().and_then(Number::from_f64).map_or(Value::Null, Value::Number)
                 }
             }
             Json::Zmiennoprzecinkowa(f) => Number::from_f64(*f).map_or(Value::Null, Value::Number),
@@ -555,11 +539,7 @@ fn porownaj_calkowite(a: &str, b: &str) -> Ordering {
         return Ordering::Equal;
     }
     if ujemna_a != ujemna_b {
-        return if ujemna_a {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
+        return if ujemna_a { Ordering::Less } else { Ordering::Greater };
     }
     let wartosc = if cyfry_a.len() != cyfry_b.len() {
         cyfry_a.len().cmp(&cyfry_b.len())
@@ -631,31 +611,19 @@ fn porownaj_calkowita_float(calkowita: &str, f: f64) -> Ordering {
         if cyfry_c == "0" {
             return Ordering::Equal;
         }
-        return if ujemna_c {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
+        return if ujemna_c { Ordering::Less } else { Ordering::Greater };
     }
     let (ujemna_f, calosc_f, ulamek_f) = rozloz_float(f);
     if ujemna_c != ujemna_f {
-        return if ujemna_c {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
+        return if ujemna_c { Ordering::Less } else { Ordering::Greater };
     }
     let wartosc = if cyfry_c.len() != calosc_f.len() {
         cyfry_c.len().cmp(&calosc_f.len())
     } else {
         cyfry_c.as_bytes().cmp(calosc_f.as_bytes())
     };
-    let wynik = if wartosc == Ordering::Equal {
-        if ulamek_f {
-            Ordering::Less
-        } else {
-            Ordering::Equal
-        }
+    let wynik = if wartosc == Ordering::Equal && ulamek_f {
+        Ordering::Less
     } else {
         wartosc
     };
@@ -697,10 +665,7 @@ fn napis_float(x: f64) -> String {
             "Infinity".to_owned()
         }
     } else {
-        Number::from_f64(x).map_or_else(
-            || x.to_string(),
-            |n| manifest::tekst_pythona(&Value::Number(n)),
-        )
+        Number::from_f64(x).map_or_else(|| x.to_string(), |n| manifest::tekst_pythona(&Value::Number(n)))
     }
 }
 
@@ -722,13 +687,7 @@ fn escape_json(s: &str, out: &mut String) {
     out.push('"');
 }
 
-fn dumps_json(
-    v: &Json,
-    indent: Option<usize>,
-    sort_keys: bool,
-    poziom: usize,
-    out: &mut String,
-) -> Result<(), Blad> {
+fn dumps_json(v: &Json, indent: Option<usize>, sort_keys: bool, poziom: usize, out: &mut String) -> Result<(), Blad> {
     match v {
         Json::Null => out.push_str("null"),
         Json::Logiczna(b) => out.push_str(if *b { "true" } else { "false" }),
@@ -791,7 +750,7 @@ fn dumps_json(
                 }
                 if let Some(n) = indent {
                     out.push('\n');
-                    for _ in 0..(poziom_plus(poziom, n)) {
+                    for _ in 0..(poziom + 1) * n {
                         out.push(' ');
                     }
                 } else if i > 0 {
@@ -812,10 +771,6 @@ fn dumps_json(
         }
     }
     Ok(())
-}
-
-fn poziom_plus(poziom: usize, n: usize) -> usize {
-    (poziom + 1) * n
 }
 
 fn json_dumps(v: &Json, indent: Option<usize>, sort_keys: bool) -> Result<String, Blad> {
@@ -1063,9 +1018,7 @@ impl ParserJson {
                         return None;
                     }
                     let wartosc = self.wartosc(glebokosc + 1)?;
-                    let pozycja = wpisy.iter().position(
-                        |(k, _)| matches!(k, KluczJson::Napis(s) if s == &klucz),
-                    );
+                    let pozycja = wpisy.iter().position(|(k, _)| matches!(k, KluczJson::Napis(s) if s == &klucz));
                     if let Some(indeks) = pozycja {
                         wpisy[indeks].1 = wartosc;
                     } else {
@@ -1187,11 +1140,7 @@ fn lokalna_na_utc_windows(rok: i64, mies: i64, dzien: i64, godz: i64, min: i64, 
     if unsafe { TzSpecificLocalTimeToSystemTime(std::ptr::null(), &lokalny, &mut uniwersalny) } == 0 {
         return None;
     }
-    let dni = dni_od_1970(
-        uniwersalny.wYear as i64,
-        uniwersalny.wMonth as i64,
-        uniwersalny.wDay as i64,
-    );
+    let dni = dni_od_1970(uniwersalny.wYear as i64, uniwersalny.wMonth as i64, uniwersalny.wDay as i64);
     Some(
         dni * 86400
             + uniwersalny.wHour as i64 * 3600
@@ -1474,7 +1423,7 @@ impl Tymczasowy {
     fn nowy() -> io::Result<Self> {
         let katalog = std::env::temp_dir();
         for _ in 0..100 {
-            let numer = LICZNIK_TYMCZASOWY.fetch_add(1, Ordering::Relaxed);
+            let numer = LICZNIK_TYMCZASOWY.fetch_add(1, KolejnoscAtomowa::Relaxed);
             let nazwa = format!("jarvo-adb-{}-{numer}.tmp", std::process::id());
             let sciezka = katalog.join(nazwa);
             match OpenOptions::new()

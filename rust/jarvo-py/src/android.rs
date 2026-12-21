@@ -194,10 +194,7 @@ fn json_do_py<'py>(py: Python<'py>, v: &rdzen::Json) -> PyResult<Bound<'py, PyAn
         rdzen::Json::Napis(s) => PyString::new(py, s).into_any(),
         rdzen::Json::Lista(lista) => PyList::new(
             py,
-            lista
-                .iter()
-                .map(|x| json_do_py(py, x))
-                .collect::<PyResult<Vec<_>>>()?,
+            lista.iter().map(|x| json_do_py(py, x)).collect::<PyResult<Vec<_>>>()?,
         )?
         .into_any(),
         rdzen::Json::Slownik(wpisy) => {
