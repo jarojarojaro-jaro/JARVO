@@ -55,7 +55,7 @@ pub(crate) fn napis_rdzen_do_py<'py>(py: Python<'py>, s: &str) -> PyResult<Bound
         return Ok(PyString::new(py, s).into_any());
     }
     let bajty = rdzen::wtf8_z_napisu(s);
-    Ok(PyBytes::new(py, &bajty).call_method1("decode", ("utf-8", "surrogatepass"))?)
+    PyBytes::new(py, &bajty).call_method1("decode", ("utf-8", "surrogatepass"))
 }
 
 pub(crate) fn bajty_arg(obj: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
@@ -449,8 +449,7 @@ fn zapomnij(
         Some(d) => py_do_json(py, d.as_any(), "", true)?,
         None => Value::Object(Map::new()),
     };
-    let wynik = z_przerwaniem!(py, |cb| rdzen::zapomnij::<BladWywolania>(&u, &rodzaj, szczegoly, cb,))?;
-    Ok(wynik)
+    z_przerwaniem!(py, |cb| rdzen::zapomnij::<BladWywolania>(&u, &rodzaj, szczegoly, cb,))
 }
 
 /// Cofa zmiany z dziennika od końca, tylko tam, gdzie dalej jest nasza wartość.
@@ -475,10 +474,7 @@ fn cofnij<'py>(
     } else {
         None
     };
-    let filtr = match rodzaje.filter(|r| !r.is_none()) {
-        Some(r) => Some(r.clone().unbind()),
-        None => None,
-    };
+    let filtr = rodzaje.filter(|r| !r.is_none()).map(|r| r.clone().unbind());
     let mut filtr_cb = |rodzaj: &str| -> Result<bool, BladWywolania> {
         Python::attach(|py| {
             let obiekt = filtr.as_ref().unwrap().bind(py);
@@ -517,9 +513,9 @@ fn cofnij<'py>(
         })
     };
     let mut wykonaj_cb = |argv: &[String]| wykonaj_z_py(&wykonaj, argv);
-    let filtr_opt: Option<&mut dyn FnMut(&str) -> Result<bool, BladWywolania>> =
+    let filtr_opt: Option<&mut rdzen::FiltrRodzaju<'_, BladWywolania>> =
         if filtr.is_some() { Some(&mut filtr_cb) } else { None };
-    let log_opt: Option<&mut dyn FnMut(&str) -> Result<(), BladWywolania>> =
+    let log_opt: Option<&mut rdzen::Log<'_, BladWywolania>> =
         if log_obiekt.is_some() { Some(&mut log_cb) } else { None };
     let wynik = z_przerwaniem!(py, |cb| rdzen::cofnij::<BladWywolania>(
         &u,
@@ -551,14 +547,13 @@ fn _cofnij_jeden(
     let w = slownik_json(py, w)?;
     let rejestr_py = rejestr_z(py, rejestr, jarvo_rdzen::sciezki::WINDOWS)?.map(|obiekt| RejestrPy { obiekt });
     let mut wykonaj_cb = |argv: &[String]| wykonaj_z_py(&wykonaj, argv);
-    let wynik = rdzen::cofnij_jeden::<BladWywolania>(
+    rdzen::cofnij_jeden::<BladWywolania>(
         &u,
         &w,
         &mut wykonaj_cb,
         rejestr_py.as_ref().map(|r| r as &dyn rdzen::Rejestr<BladWywolania>),
     )
-    .map_err(|e| e.0)?;
-    Ok(wynik)
+    .map_err(|e| e.0)
 }
 
 /// `cel.relative_to(gora)` w zapisie POSIX z dozwolonymi ścieżkami.
@@ -627,10 +622,9 @@ fn zapisz_plik(
     let u = uklad_z(u)?;
     let sciezka = sciezka_z(sciezka)?;
     let dane = tresc_bajty(tresc)?;
-    let wynik = z_przerwaniem!(py, |cb| rdzen::zapisz_plik::<BladWywolania>(
+    z_przerwaniem!(py, |cb| rdzen::zapisz_plik::<BladWywolania>(
         &u, &sciezka, &dane, tryb, cb,
-    ))?;
-    Ok(wynik)
+    ))
 }
 
 /// Cofa plik zapisany przez Jarva, gdy ma naszą sumę.
@@ -688,10 +682,9 @@ fn dodaj_blok_rc(
     let tresc = napis_py_do_rdzen(tresc.str()?.as_any())?;
     let kody: Vec<u32> = znacznik.chars().map(|c| c as u32).collect();
     let znacznik = rdzen::napis_z_kodow(&kody);
-    let wynik = z_przerwaniem!(py, |cb| rdzen::dodaj_blok_rc::<BladWywolania>(
+    z_przerwaniem!(py, |cb| rdzen::dodaj_blok_rc::<BladWywolania>(
         &u, &sciezka, &tresc, &znacznik, cb,
-    ))?;
-    Ok(wynik)
+    ))
 }
 
 /// Cofa blok w pliku startowym powłoki, gdy ma naszą sumę.
@@ -758,7 +751,7 @@ impl Rejestr {
         let wynik = winreg.getattr("SetValueEx")?.call1((&k, nazwa, 0, typ, wartosc));
         let zamknij = winreg.getattr("CloseKey")?.call1((&k,));
         let _ = zamknij;
-        wynik?;
+        wynik.map(|_| ())?;
         Ok(())
     }
 
@@ -839,13 +832,12 @@ fn dodaj_do_path(
     let wartosc = napis_py_do_rdzen(katalog.str()?.as_any())?;
     let r = rejestr_z(py, rejestr, true)?;
     let rejestr_py = RejestrPy { obiekt: r.unwrap() };
-    let wynik = z_przerwaniem!(py, |cb| rdzen::dodaj_do_path::<BladWywolania>(
+    z_przerwaniem!(py, |cb| rdzen::dodaj_do_path::<BladWywolania>(
         &u,
         &wartosc,
         &rejestr_py,
         cb,
-    ))?;
-    Ok(wynik)
+    ))
 }
 
 /// Cofa wpis PATH użytkownika tylko wtedy, gdy jest to nasz wpis.
@@ -860,13 +852,12 @@ fn _cofnij_path(
     let wartosc = napis_py_do_rdzen(wartosc.str()?.as_any())?;
     let r = rejestr_z(py, rejestr, jarvo_rdzen::sciezki::WINDOWS)?;
     let rejestr_py = r.map(|obiekt| RejestrPy { obiekt });
-    let wynik = rdzen::cofnij_path::<BladWywolania>(
+    rdzen::cofnij_path::<BladWywolania>(
         &wartosc,
         rejestr_py.as_ref().map(|r| r as &dyn rdzen::Rejestr<BladWywolania>),
         srednik,
     )
-    .map_err(|e| e.0)?;
-    Ok(wynik)
+    .map_err(|e| e.0)
 }
 
 /// Wypełnia podmoduł `zmiany_hosta`.

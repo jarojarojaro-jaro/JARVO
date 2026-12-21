@@ -991,6 +991,7 @@ fn _linger(_py: Python<'_>, wykonaj: Py<PyAny>, kto: &Bound<'_, PyAny>) -> PyRes
 }
 
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (u, argv, wykonaj=None, *, start=true, system=None, dom=None, rejestr=None, env=None, log=domyslny_log_autostart()))]
 fn wlacz<'py>(
     py: Python<'py>,
@@ -1037,7 +1038,7 @@ fn wlacz<'py>(
     } else {
         rdzen::PRZERWA_LAUNCHCTL
     };
-    let log_opt_cb: Option<&mut dyn FnMut(&str) -> Result<(), BladWywolania>> =
+    let log_opt_cb: Option<&mut rdzen::Log<'_, BladWywolania>> =
         if log_obiekt.is_some() { Some(&mut log_cb) } else { None };
     let wynik = z_przerwaniem!(py, |p| rdzen::wlacz::<BladWywolania>(
         &u,
@@ -1058,6 +1059,7 @@ fn wlacz<'py>(
 }
 
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (u, wykonaj=None, *, system=None, dom=None, rejestr=None, env=None, log=domyslny_log_autostart()))]
 fn wylacz<'py>(
     py: Python<'py>,
@@ -1095,7 +1097,7 @@ fn wylacz<'py>(
         String::new()
     };
     let uid = if s == "macos" { uid_modul(py)? } else { 0 };
-    let log_opt_cb: Option<&mut dyn FnMut(&str) -> Result<(), BladWywolania>> =
+    let log_opt_cb: Option<&mut rdzen::Log<'_, BladWywolania>> =
         if log_obiekt.is_some() { Some(&mut log_cb) } else { None };
     let wynik = rdzen::wylacz::<BladWywolania>(
         &u,
@@ -1206,11 +1208,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .collect();
     let mut xdg_py = Vec::with_capacity(xdg.len());
     for (n, d) in xdg {
-        let mut elementy = Vec::with_capacity(1 + d.len());
-        elementy.push(PyString::new(py, &n));
-        for s in d {
-            elementy.push(PyString::new(py, &s));
-        }
+        let domyslne = PyTuple::new(py, d.into_iter().map(|s| PyString::new(py, &s)).collect::<Vec<_>>())?;
+        let elementy = [PyString::new(py, &n).into_any(), domyslne.into_any()];
         xdg_py.push(PyTuple::new(py, elementy)?);
     }
     m.add("XDG", PyTuple::new(py, xdg_py)?)?;
