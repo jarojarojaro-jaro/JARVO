@@ -526,9 +526,8 @@ def test_pobierz_kod_bez_start_py_to_blad_bez_resztek(tmp_path, github):
     assert not (cel / "resztka").exists() and (cel / "jarvo" / "start.py").is_file()
 
 
-def test_pobierz_kod_po_urwanym_strumieniu_ponawia(tmp_path, github, monkeypatch):
+def test_pobierz_kod_po_urwanym_strumieniu_ponawia(tmp_path, github):
     """codeload zamyka chunked przed końcem: http.client.IncompleteRead to nie OSError, a pobieranie i tak ponawia."""
-    monkeypatch.setattr(aktualizacja.time, "sleep", lambda _s: None)
     u, _ = _instalacja(tmp_path)
     github.archiwa[SHA_NOWA] = _archiwum(SHA_NOWA)
     github.urwij[SHA_NOWA] = 1
