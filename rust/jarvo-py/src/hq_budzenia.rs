@@ -136,7 +136,14 @@ fn formatuj_budzenie(
     let assignee = tekst_or_pusty(assignee.bind(py))?;
     let board = tekst_or_pusty(board.bind(py))?;
     let task_result = tekst_or_pusty(task_result.bind(py))?;
-    Ok(rdzen::formatuj_budzenie(&task_id, &zdarzenia, &title, &assignee, &board, &task_result))
+    Ok(rdzen::formatuj_budzenie(
+        &task_id,
+        &zdarzenia,
+        &title,
+        &assignee,
+        &board,
+        &task_result,
+    ))
 }
 
 fn kursory_z_py(kursory: Option<&Bound<'_, PyAny>>) -> PyResult<HashMap<String, i64>> {

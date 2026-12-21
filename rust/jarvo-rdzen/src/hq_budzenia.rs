@@ -26,8 +26,14 @@ pub const ZDARZENIA: [(&str, &str); 8] = [
     ("timed_out", "timed out; dispatcher will retry"),
     ("blocked", "blocked; needs attention"),
     ("review_requested", "handed off for review; the implementation is done"),
-    ("changes_requested", "review requested changes (BLOCK); implementation is not approved"),
-    ("block_loop_detected", "routed to triage after repeated blocks; orchestration attention needed"),
+    (
+        "changes_requested",
+        "review requested changes (BLOCK); implementation is not approved",
+    ),
+    (
+        "block_loop_detected",
+        "routed to triage after repeated blocks; orchestration attention needed",
+    ),
 ];
 
 pub const WZOR: &str = r"^\[kanban\] Task (\S+) (.+?)\.\nTitle: (.*)\nAssignee: @(\S+)\nBoard: (\S+)";
@@ -197,7 +203,7 @@ fn status_polski(status: &str) -> (&str, &'static str) {
 
 fn status_angielski(status: &str) -> &str {
     match STATUSY.iter().find(|(k, _, _)| *k == status) {
-        Some((_, _, en)) => *en,
+        Some((_, _, en)) => en,
         None => status,
     }
 }
@@ -425,7 +431,7 @@ fn napis_z_sql(wartosc: ValueRef<'_>, kolumna: &str) -> Result<String, BladBudze
     match wartosc {
         ValueRef::Null | ValueRef::Integer(0) => Ok(String::new()),
         ValueRef::Integer(i) => Ok(i.to_string()),
-        ValueRef::Real(f) if f == 0.0 => Ok(String::new()),
+        ValueRef::Real(0.0) => Ok(String::new()),
         ValueRef::Real(f) => Ok(format!("{f:?}")),
         ValueRef::Text(bajty) => std::str::from_utf8(bajty)
             .map(str::to_owned)
