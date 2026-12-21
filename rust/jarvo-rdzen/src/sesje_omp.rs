@@ -6536,3 +6536,64 @@ pub fn wez_blokade_fd(fd: i32, przerwanie: &mut dyn FnMut() -> io::Result<()>) -
 pub fn wez_blokade_fd(_fd: i32, _przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<bool, Blad> {
     Ok(true)
 }
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn koniec_limitu_i_godzina() {
+        let teraz = 1000.0;
+        assert_eq!(
+            koniec_limitu(
+                "429 {\"type\":\"rate_limit_error\"} retry-after-ms=8068000",
+                teraz,
+                None
+            ),
+            Some(teraz + 8068.0)
+        );
+        assert_eq!(koniec_limitu("rate_limit_error", teraz, Some(5000.0)), Some(5000.0));
+        assert_eq!(koniec_limitu("model niedostępny", teraz, None), None);
+        assert_eq!(godzina(0.0).len(), 5);
+        assert_eq!(_kiedy(0.0, 0.0), godzina(0.0));
+    }
+
+    #[test]
+    fn uzycie_z_raportu_wybiera_okno_blizej_progu() {
+        let dane = json!({"reports": [{"provider": "anthropic", "limits": [
+            {"scope": {"windowId": "5h"}, "window": {"resetsAt": 2_000_000}, "amount": {"usedFraction": 0.4}},
+            {"scope": {"windowId": "7d"}, "window": {"resetsAt": 9_000_000}, "amount": {"usedFraction": 0.95}}]}]});
+        let u = uzycie_z_raportu(&dane, "anthropic").unwrap();
+        assert_eq!(u.get("okno").and_then(Value::as_str), Some("7d"));
+        assert_eq!(u.get("procent").and_then(Value::as_f64), Some(95.0));
+        assert_eq!(u.get("reset").and_then(Value::as_f64), Some(9000.0));
+        assert_eq!(u.get("prog").and_then(Value::as_f64), Some(LIMIT_OSTRZEZ_TYDZIEN));
+        assert!(uzycie_z_raportu(&dane, "openai").is_none());
+    }
+
+    #[test]
+    fn krotki_model_i_dostawca() {
+        assert_eq!(krotki_model("anthropic/claude-opus-5-5"), "Opus 5.5");
+        assert_eq!(krotki_model("deepseek/deepseek-v4.1-flash"), "DS 4.1 Flash");
+        assert_eq!(dostawca_modelu("anthropic/claude-opus-5-5"), "anthropic");
+        assert_eq!(dostawca_modelu(""), "anthropic");
+    }
+
+    #[test]
+    fn tekst_wyniku_liczba_i_tys() {
+        assert_eq!(_tekst(&json!({"content": [{"type": "text", "text": " hej "}]})), "hej");
+        assert_eq!(_tekst_wyniku(&json!("wynik")), "wynik");
+        assert_eq!(_liczba(&json!(5)), 5);
+        assert_eq!(_liczba(&json!(true)), 0);
+        assert_eq!(tys(1_234_567), "1 234 567");
+    }
+
+    #[test]
+    fn odcisk_pusty_i_kod_nieaktualny_poza_instalacja() {
+        assert_eq!(odcisk(&[]), json!([]));
+        assert!(!kod_nieaktualny(std::path::Path::new(
+            "/nie-ma-takiego-katalogu/sesje_omp.py"
+        )));
+    }
+}

@@ -1389,9 +1389,14 @@ struct SesjaPy {
 
 impl SesjaPy {
     fn ja_py(&self, py: Python<'_>, fallback: &Bound<'_, PyAny>) -> PyObiekt {
-        let wrapper = self.wrapper.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let wrapper = self
+            .wrapper
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|obj| obj.clone_ref(py));
         match wrapper {
-            Some(obj) => PyObiekt(obj.clone_ref(py)),
+            Some(obj) => PyObiekt(obj),
             None => PyObiekt(fallback.clone().unbind()),
         }
     }
