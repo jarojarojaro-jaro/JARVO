@@ -148,7 +148,9 @@ def tura(id_, prompt):
     e(type="tool_execution_start", toolCallId="c1", toolName="bash", intent="Sprawdzam GPU", args={"command": "cat SEKRET"})
     e(type="tool_execution_end", toolCallId="c1", toolName="bash", isError=False, result={"content": [{"type": "text", "text": "SEKRET"}]})
     if t == "spi":
-        (k / "spi").write_text(str(os.getpid()))
+        # atomowo: test czeka na istnienie pliku i od razu czyta pid (21.12: pusty plik pod obciążeniem, int(''))
+        (k / "spi.tmp").write_text(str(os.getpid()))
+        os.replace(k / "spi.tmp", k / "spi")
         stan["abort"].wait(60)
     if t == "kompresja":                          # kompresja kontekstu w trakcie tury (omp: auto_compaction_end)
         e(type="auto_compaction_end", action="context-full", result={"tokensBefore": 5000}, aborted=False, willRetry=False)
