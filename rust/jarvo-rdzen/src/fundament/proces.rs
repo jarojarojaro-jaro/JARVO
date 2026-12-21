@@ -303,6 +303,18 @@ pub fn strumien<E: From<Blad>>(
     przemilcz: &mut dyn FnMut(&str) -> Result<bool, E>,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<(i32, Vec<String>), E> {
+    strumien_linii(cmd, konsola, log, przemilcz, przerwanie, true)
+}
+
+/// Budowa floty przekazuje każdy wiersz postępu, instalacja Hermesa ogranicza powtórki.
+pub fn strumien_linii<E: From<Blad>>(
+    cmd: &mut Command,
+    konsola: bool,
+    log: &mut dyn FnMut(&str) -> Result<(), E>,
+    przemilcz: &mut dyn FnMut(&str) -> Result<bool, E>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+    ogranicz_postep: bool,
+) -> Result<(i32, Vec<String>), E> {
     let (mut drzewo, odczyt) = Drzewo::start_razem(cmd, konsola).map_err(|e| blad_startu(cmd, e, None))?;
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || czytaj_linie(odczyt, tx));
@@ -342,7 +354,7 @@ pub fn strumien<E: From<Blad>>(
         if przemilcz(linia)? {
             continue;
         }
-        if POSTEP.is_match(linia) && !linia.contains("100%") {
+        if ogranicz_postep && POSTEP.is_match(linia) && !linia.contains("100%") {
             if postep.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
                 continue;
             }
