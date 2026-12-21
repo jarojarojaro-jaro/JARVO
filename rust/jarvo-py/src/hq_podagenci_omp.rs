@@ -724,10 +724,10 @@ impl rdzen::OtoczenieCzujnika for OtoczeniePy<'_, '_> {
         let py = self.py;
         let wb = w.bind(py);
         let blad = getattr_domyslnie(py, wb, "blad").map_err(|e| self.blad(e))?;
-        if let Some(v) = blad {
-            if v.is_truthy().map_err(|e| self.blad(e))? {
-                return Ok(true);
-            }
+        if let Some(v) = blad
+            && v.is_truthy().map_err(|e| self.blad(e))?
+        {
+            return Ok(true);
         }
         let sesje = getattr_domyslnie(py, wb, "sesje").map_err(|e| self.blad(e))?;
         match sesje {
@@ -845,7 +845,6 @@ impl CzujnikPy {
     #[new]
     #[pyo3(signature = (hub, wpisy, plik_sesji, *, zegar=domyslny_zegar(), proc=domyslny_proc(), log=None, pomocnicy=None))]
     fn new(
-        py: Python<'_>,
         hub: &Bound<'_, PyAny>,
         wpisy: &Bound<'_, PyAny>,
         plik_sesji: &Bound<'_, PyAny>,
@@ -854,6 +853,7 @@ impl CzujnikPy {
         log: Option<&Bound<'_, PyAny>>,
         pomocnicy: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
+        let py = hub.py();
         let linux = sys_linux(py)?;
         let log_obj = match log {
             Some(l) if l.is_truthy()? => l.clone().unbind(),
