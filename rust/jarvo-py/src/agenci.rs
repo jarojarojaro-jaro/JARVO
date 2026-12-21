@@ -271,7 +271,7 @@ impl rdzen::ZaleznosciWdrozenia for ZaleznosciPy {
     }
 
     fn teraz(&mut self) -> Result<f64, Self::Blad> {
-        Python::attach(|py| czas_teraz(py)).map_err(BladWywolania)
+        Python::attach(czas_teraz).map_err(BladWywolania)
     }
 
     fn zamek(&mut self) -> Result<String, Self::Blad> {
@@ -324,7 +324,7 @@ impl rdzen::Tlo for TloPy {
     }
 
     fn teraz(&mut self) -> Result<f64, Self::Blad> {
-        Python::attach(|py| czas_teraz(py)).map_err(BladWywolania)
+        Python::attach(czas_teraz).map_err(BladWywolania)
     }
 }
 
@@ -406,7 +406,7 @@ impl rdzen::SrodowiskoPolecenia for PoleceniaPy {
     }
 
     fn teraz(&mut self) -> Result<f64, Self::Blad> {
-        Python::attach(|py| czas_teraz(py)).map_err(BladWywolania)
+        Python::attach(czas_teraz).map_err(BladWywolania)
     }
 
     fn wdroz(&mut self, _u: &jarvo_rdzen::sciezki::Uklad) -> Result<i32, Self::Blad> {

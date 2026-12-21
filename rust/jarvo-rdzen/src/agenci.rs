@@ -1224,7 +1224,7 @@ mod testy {
             format!(
                 "{}{}",
                 NAGLOWEK,
-                json!({"agents": [{"name": "jarvo-a", "title": "A"}, "nie-dict", 3]}).to_string()
+                json!({"agents": [{"name": "jarvo-a", "title": "A"}, "nie-dict", 3]})
             ),
         )
         .unwrap();
@@ -1413,10 +1413,13 @@ mod testy {
         assert!(!wez_prosbe(&u));
     }
 
+    type WynikFlote = Result<WynikWdrozenia, BladFlote<BladTest>>;
+    type AkcjaFlote = Box<dyn FnMut(&Uklad) -> WynikFlote>;
+
     struct ZaleznosciTest {
         karty: VecDeque<Result<Vec<String>, BladTest>>,
-        flote: Option<Box<dyn FnMut(&Uklad) -> Result<WynikWdrozenia, BladFlote<BladTest>>>>,
-        wyniki_flote: VecDeque<Result<WynikWdrozenia, BladFlote<BladTest>>>,
+        flote: Option<AkcjaFlote>,
+        wyniki_flote: VecDeque<WynikFlote>,
         zegary: VecDeque<f64>,
         teraz: f64,
         czekaj: Vec<f64>,
@@ -1451,7 +1454,7 @@ mod testy {
             }
         }
 
-        fn wdroz_flote(&mut self, u: &Uklad) -> Result<WynikWdrozenia, BladFlote<Self::Blad>> {
+        fn wdroz_flote(&mut self, u: &Uklad) -> WynikFlote {
             self.wywolania_flote += 1;
             if let Some(akcja) = self.flote.as_mut() {
                 return akcja(u);
@@ -1624,6 +1627,11 @@ mod testy {
         z.karty.push_back(Ok(vec!["t_1 jarvo: trwa".to_owned()]));
         let mut przerwanie = || Err(io::Error::from(io::ErrorKind::Interrupted));
         assert!(wdroz(&u, &mut z, &mut przerwanie).is_err());
+        let mut z2 = ZaleznosciTest::nowe();
+        z2.wyniki_flote
+            .push_back(Err(BladFlote::Przerwanie(BladTest::Przerwanie)));
+        let mut bez_przerwania = || Ok(());
+        assert!(wdroz(&u, &mut z2, &mut bez_przerwania).is_err());
     }
 
     #[test]
@@ -1709,6 +1717,7 @@ mod testy {
         bledy: Vec<String>,
         hermes_home: Option<String>,
         teraz: f64,
+        teraz_bled: Option<String>,
         wdroz_wynik: i32,
         wdroz_licznik: usize,
     }
@@ -1721,6 +1730,7 @@ mod testy {
                 bledy: Vec::new(),
                 hermes_home: None,
                 teraz: 0.0,
+                teraz_bled: None,
                 wdroz_wynik: 0,
                 wdroz_licznik: 0,
             }
@@ -1759,7 +1769,10 @@ mod testy {
         }
 
         fn teraz(&mut self) -> Result<f64, Self::Blad> {
-            Ok(self.teraz)
+            match &self.teraz_bled {
+                Some(tekst) => Err(BladTest::OsError(tekst.clone())),
+                None => Ok(self.teraz),
+            }
         }
 
         fn wdroz(&mut self, _u: &Uklad) -> Result<i32, Self::Blad> {
@@ -1831,6 +1844,11 @@ mod testy {
         assert_eq!(kod, 2);
         assert!(z2.bledy[0].ends_with(" Nic nie zmieniłem."));
         assert!(!katalog(&u).join("fleet.yaml").exists());
+        let mut z3 = PolecenieTest::nowe();
+        z3.teraz_bled = Some("zegar".to_owned());
+        let kod = polecenie_nowy(&u, "Delta", "czwarta firma", None, "None", false, &mut z3).unwrap();
+        assert_eq!(kod, 2);
+        assert_eq!(z3.bledy[0], "Nie czytam instrukcji None (zegar). Nic nie zmieniłem.");
     }
 
     fn uruchom_liste(u: &Uklad, jako_json: bool) -> (i32, Vec<String>) {
