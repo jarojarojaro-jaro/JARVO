@@ -398,7 +398,7 @@ fn zapisz_ture(
 /// Moduł sesje_omp (sesje_omp.gości sąsiad dla paczki); import dopiero przy wywołaniu.
 #[pyfunction]
 fn _so(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    py.import("jarvo.sesje_omp")?.into_any().unbind()
+    Ok(py.import("jarvo.sesje_omp")?.into_any().unbind())
 }
 
 /// Wypełnia podmoduł `paczka`.
