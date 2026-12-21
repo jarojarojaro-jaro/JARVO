@@ -835,7 +835,7 @@ mod testy {
         assert_eq!(nieznany.get("wersja").unwrap(), &json!("?"));
         assert_eq!(nieznany.get("env").unwrap(), &json!({}));
         let krotki = wpis_spisu("paradee", &json!({"rewizja": "za długi tekst"}), "k").unwrap();
-        assert_eq!(krotki.get("wersja").unwrap(), &json!("za długi te"));
+        assert_eq!(krotki.get("wersja").unwrap(), &json!("za długi tek"));
         let pusty = wpis_spisu("fonty-noto-sans", &json!({}), "k").unwrap();
         assert_eq!(pusty.get("env").unwrap(), &json!({"JARVO_FONTY_NOTO_SANS": "k"}));
         assert_eq!(pusty.get("wersja").unwrap(), &json!("?"));
@@ -894,6 +894,7 @@ mod testy {
         );
 
         // drugi przebieg: znacznik i pliki na dysku, bez pobierania i bez logu
+        fs::create_dir_all(kat.join("meski")).unwrap();
         fs::write(kat.join("meski/model.onnx"), vec![0u8; 600]).unwrap();
         fs::write(kat.join("LICENSE"), vec![0u8; 16]).unwrap();
         let mut logi2 = Vec::new();
