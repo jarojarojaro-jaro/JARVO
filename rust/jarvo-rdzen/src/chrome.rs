@@ -19,12 +19,13 @@
 //! instalacji w `JARVO_CHROME_BRAK`: skrypty floty wypisują je zamiast własnego komunikatu.
 
 use std::ffi::{OsStr, OsString};
-use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
 
 use crate::blad::Blad;
+use crate::fundament::proces;
+use crate::fundament::sciezka::rodzic_pathlib as rodzic;
 use crate::otoczenie::Otoczenie;
 use crate::przenosne::nowe_linie;
 use crate::system;
@@ -257,51 +258,9 @@ fn przyrostek(p: &Path) -> String {
     }
 }
 
-/// Rodzic jak `Path.parent` (korzeń dla korzenia).
-fn rodzic(p: &Path) -> PathBuf {
-    match p.parent() {
-        Some(r) if !r.as_os_str().is_empty() => r.to_path_buf(),
-        Some(_) => PathBuf::from("."),
-        None => p.to_path_buf(),
-    }
-}
-
-/// Wyjście `program --version` (stdin dziedziczony, jak `subprocess.run(..., capture_output=True)`); `None` przy
-/// błędzie uruchomienia albo po `limit` (proces zabity).
 fn wyjscie_programu(program: &Path, limit: Duration) -> Option<String> {
-    let mut proces = Command::new(program)
-        .arg("--version")
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .ok()?;
-    let czytaj = |strumien: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut bajty = Vec::new();
-            if let Some(mut s) = strumien {
-                let _ = s.read_to_end(&mut bajty);
-            }
-            bajty
-        })
-    };
-    let wyjscie = czytaj(proces.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>));
-    let bledy = czytaj(proces.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>));
-    let koniec = Instant::now() + limit;
-    loop {
-        match proces.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < koniec => std::thread::sleep(Duration::from_millis(10)),
-            _ => {
-                let _ = proces.kill();
-                let _ = proces.wait();
-                return None;
-            }
-        }
-    }
-    let _ = bledy.join();
-    let bajty = wyjscie.join().ok()?;
-    Some(nowe_linie(&String::from_utf8_lossy(&bajty)).into_owned())
+    let wynik = proces::proba(Command::new(program).arg("--version"), limit).ok()??;
+    Some(proces::tekst(&wynik.stdout))
 }
 
 /// Pełna wersja Chrome (np. 158.0.8127.88): z katalogu wersji w ścieżce albo obok programu (Windows:
