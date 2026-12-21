@@ -457,7 +457,9 @@ fn nazwa_strefy(sek: f64) -> String {
     if unsafe { libc::localtime_r(&czas, &mut tm) }.is_null() {
         return String::new();
     }
-    let format = CString::new("%Z").unwrap_or_default();
+    let Ok(format) = CString::new("%Z") else {
+        return String::new();
+    };
     let mut bufor = [0u8; 64];
     // SAFETY: bufor i format są poprawne, strftime pisze do bufora.
     let n = unsafe { libc::strftime(bufor.as_mut_ptr().cast(), bufor.len(), format.as_ptr(), &tm) };
@@ -863,8 +865,29 @@ fn dysk(p: &Path) -> Option<(u64, u64)> {
     }
 }
 
+// SAFETY: `sysinfo` to funkcja libc Linuksa, której crate `libc` nie deklaruje.
+#[cfg(target_os = "linux")]
+unsafe extern "C" {
+    fn sysinfo(info: *mut libc::sysinfo) -> libc::c_int;
+}
+
 fn loadavg() -> Option<(f64, f64, f64)> {
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: zerowa struktura sysinfo jest poprawna przed wypełnieniem przez sysinfo.
+        let mut info: libc::sysinfo = unsafe { std::mem::zeroed() };
+        // SAFETY: sysinfo wypełnia podaną lokalną strukturę.
+        if unsafe { sysinfo(&mut info) } != 0 {
+            return None;
+        }
+        let skala = 65536.0;
+        Some((
+            info.loads[0] as f64 / skala,
+            info.loads[1] as f64 / skala,
+            info.loads[2] as f64 / skala,
+        ))
+    }
+    #[cfg(all(unix, not(target_os = "linux")))]
     {
         let mut obciazenia = [0f64; 3];
         // SAFETY: bufor ma miejsce na trzy wartości.
@@ -1692,11 +1715,10 @@ pub fn czesc_poczekalnia(u: &Uklad, teraz: f64) -> Result<Vec<String>, BladStan>
                         Value::Object(m) => m,
                         _ => Map::new(),
                     };
-                    let od_val = match pobierz(&mapa, "created_at") {
-                        Some(v) if prawdziwa(v) => v.clone(),
-                        _ => Value::from(0),
+                    let od = match pobierz(&mapa, "created_at") {
+                        Some(v) if prawdziwa(v) => float_json(v)?,
+                        _ => 0.0,
                     };
-                    let od = float_json(&od_val)?;
                     let subsystem = match pobierz(&mapa, "subsystem") {
                         Some(v) if prawdziwa(v) => tekst_pythona(v),
                         _ => podsystem.clone(),
@@ -1969,7 +1991,7 @@ mod testy {
                 std::thread::sleep(Duration::from_secs_f64(s));
                 Ok(())
             };
-            let out = wolaj_z_przerwaniem(
+            let out = wolaj_z_przerwaniem::<&'static str>(
                 &lista_argow(&["sh", "-c", "printf 'a\\r\\nb'"]),
                 5.0,
                 &mut bez,
@@ -1978,9 +2000,16 @@ mod testy {
             .unwrap();
             assert_eq!(out, "a\nb");
             let mut przerwij = || Err("przerwano");
-            let wynik = wolaj_z_przerwaniem(&lista_argow(&["sh", "-c", "sleep 5"]), 10.0, &mut przerwij, &mut sen);
+            let wynik = wolaj_z_przerwaniem::<&'static str>(
+                &lista_argow(&["sh", "-c", "sleep 5"]),
+                10.0,
+                &mut przerwij,
+                &mut sen,
+            );
             assert!(matches!(wynik, Err("przerwano")));
-            let out = wolaj_z_przerwaniem(&lista_argow(&["sh", "-c", "sleep 5"]), 0.02, &mut bez, &mut sen).unwrap();
+            let out =
+                wolaj_z_przerwaniem::<&'static str>(&lista_argow(&["sh", "-c", "sleep 5"]), 0.02, &mut bez, &mut sen)
+                    .unwrap();
             assert_eq!(out, "");
         }
     }
