@@ -1,21 +1,19 @@
 //! Wiązanie `jarvo.jarvo_rdzen.hq_scalanie`: oś czasu wątku (jarvo-rdzen `hq_scalanie`).
 
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use jarvo_rdzen::fundament::json::prawdziwa;
-use jarvo_rdzen::hq_scalanie::{
-    self as rdzen, BladCzytnika, CzlonekWejscie, Linia, Pamieci, PlikArg, Pliki, Pozycja, SesjaLinii, WpisyId,
+use jarvo_rdzen::hq_scalanie::{self as rdzen, BladCzytnika, Linia, Pamieci, PlikArg, Pozycja, SesjaLinii};
+use pyo3::exceptions::{
+    PyAttributeError, PyKeyboardInterrupt, PyKeyError, PyRuntimeError, PyTypeError, PyValueError,
 };
-use pyo3::exceptions::{PyAttributeError, PyKeyboardInterrupt, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyAny, PyBool, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use crate::wspolne::{BladWywolania, sciezka_py, wartosc_py, wyjatek, z_json};
+use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Oś czasu wątku (docs/HQ.md „Rozmowy”): wpisy aplikacji scalone z wierszami sesji \
                         członków, reguły pozycji, kursor, szczegóły kroku, widok kroku i pamięć pozycji; logika w \
@@ -71,42 +69,9 @@ impl Hash for KluczPy {
 }
 
 static PAMIECI: LazyLock<Pamieci<KluczPy>> = LazyLock::new(Pamieci::nowe);
-static ODLOZONE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
-fn plik_wtyczki(py: Python<'_>) -> PathBuf {
-    if let Ok(sys) = py.import("sys")
-        && let Ok(modules) = sys.getattr("modules")
-        && let Ok(d) = modules.cast::<PyDict>()
-    {
-        let mut kandydat: Option<PathBuf> = None;
-        for (nazwa, wartosc) in d.iter() {
-            let Ok(n) = nazwa.extract::<String>() else {
-                continue;
-            };
-            if n == "jarvo.jarvo_rdzen.hq_scalanie" {
-                continue;
-            }
-            if let Ok(f) = wartosc.getattr("__file__")
-                && let Ok(s) = f.extract::<String>()
-            {
-                let p = PathBuf::from(&s);
-                if p.file_name().and_then(|n| n.to_str()) != Some("scalanie.py") {
-                    continue;
-                }
-                if n == "jarvo_hq_scalanie" {
-                    return p;
-                }
-                kandydat = Some(p);
-            }
-        }
-        if let Some(p) = kandydat {
-            return p;
-        }
-    }
-    PathBuf::from("hq/plugin/scalanie.py")
-}
-
-fn modul_sasiada_z_plikiem(py: Python<'_>, plik: &Path, nazwa: &str) -> PyResult<Py<PyAny>> {
+/// Sąsiad wtyczki `jarvo_hq_<nazwa>` z `sys.modules` albo z pliku obok wtyczki przez `spec_from_file_location`.
+fn modul_sasiada(py: Python<'_>, plik: &Path, nazwa: &str) -> PyResult<Py<PyAny>> {
     let klucz = format!("jarvo_hq_{nazwa}");
     let sys = py.import("sys")?;
     let modules = sys.getattr("modules")?;
@@ -125,20 +90,6 @@ fn modul_sasiada_z_plikiem(py: Python<'_>, plik: &Path, nazwa: &str) -> PyResult
     Ok(modul.unbind())
 }
 
-fn modul_sasiada(py: Python<'_>, nazwa: &str) -> PyResult<Py<PyAny>> {
-    let klucz = format!("jarvo_hq_{nazwa}");
-    let sys = py.import("sys")?;
-    let modules = sys.getattr("modules")?;
-    let modules = modules.cast::<PyDict>()?;
-    if let Some(m) = modules.get_item(klucz.as_str())?
-        && !m.is_none()
-    {
-        return Ok(m.unbind());
-    }
-    let plik = plik_wtyczki(py);
-    modul_sasiada_z_plikiem(py, &plik, nazwa)
-}
-
 fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     if let Ok(s) = obj.cast::<PyString>() {
         Ok(s.to_string_lossy().into_owned())
@@ -149,14 +100,6 @@ fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
 
 fn tekst_obiektu(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(obj.str()?.to_string_lossy().into_owned())
-}
-
-fn str_or_pusty(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    if obj.is_truthy()? {
-        tekst_obiektu(obj)
-    } else {
-        Ok(String::new())
-    }
 }
 
 fn int_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<i64> {
@@ -183,22 +126,6 @@ fn lista_wartosci(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
     Ok(out)
 }
 
-fn pary_wartosci(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, Value)>> {
-    if let Ok(d) = obj.cast::<PyDict>() {
-        let mut out = Vec::with_capacity(d.len());
-        for (k, v) in d.iter() {
-            out.push((klucz_py(&k)?, wartosc_py(&v)?));
-        }
-        return Ok(out);
-    }
-    let mut out = Vec::new();
-    for el in obj.try_iter()? {
-        let el = el?;
-        out.push((klucz_py(&el.get_item(0)?)?, wartosc_py(&el.get_item(1)?)?));
-    }
-    Ok(out)
-}
-
 fn pary_napisow(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, String)>> {
     let mut out = Vec::new();
     for el in obj.call_method0("items")?.try_iter()? {
@@ -206,32 +133,6 @@ fn pary_napisow(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, String)>> {
         out.push((klucz_py(&el.get_item(0)?)?, tekst_obiektu(&el.get_item(1)?)?));
     }
     Ok(out)
-}
-
-fn wpisy_id_z_py(obj: &Bound<'_, PyAny>) -> PyResult<(Vec<Value>, HashMap<String, usize>)> {
-    let pary = pary_wartosci(obj)?;
-    let mut lista = Vec::with_capacity(pary.len());
-    let mut mapa = HashMap::new();
-    for (k, v) in pary {
-        let idx = lista.len();
-        lista.push(v);
-        mapa.insert(k, idx);
-    }
-    Ok((lista, mapa))
-}
-
-fn pozycja_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Pozycja> {
-    let d = obj.cast::<PyDict>()?;
-    let mut mapa = Map::new();
-    let mut krotka = false;
-    for (k, v) in d.iter() {
-        let klucz = klucz_py(&k)?;
-        if klucz == "pliki" && v.cast::<PyTuple>().is_ok() {
-            krotka = true;
-        }
-        mapa.insert(klucz, wartosc_py(&v)?);
-    }
-    Ok(Pozycja::z_mapy(mapa, krotka))
 }
 
 fn pozycja_do_py(py: Python<'_>, p: &Pozycja) -> PyResult<Py<PyAny>> {
@@ -265,10 +166,13 @@ fn linia_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Linia<KluczPy>> {
         let sesja_id = wartosc_py(&get_pole(py, &s, "sesja_id")?)?;
         let stan = wartosc_py(&get_pole(py, &s, "stan")?)?;
         let w_obj = get_pole(py, &s, "wiersze")?;
+        let mut wiersze_id = Vec::new();
         let (id_wierszy, wiersze) = if w_obj.is_truthy()? {
             let mut rows = Vec::new();
             for w in w_obj.try_iter()? {
-                rows.push(wartosc_py(&w?)?);
+                let w = w?;
+                wiersze_id.push(w.as_ptr() as usize);
+                rows.push(wartosc_py(&w)?);
             }
             if rows.is_empty() {
                 (None, Vec::new())
@@ -278,30 +182,25 @@ fn linia_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Linia<KluczPy>> {
         } else {
             (None, Vec::new())
         };
+        if wiersze.is_empty() {
+            wiersze_id.clear();
+        }
         sesje.push(SesjaLinii {
             sesja_id,
             stan,
             wiersze,
             id_wierszy,
+            wiersze_id,
         });
     }
     Ok(Linia { sesje })
 }
 
-fn plik_arg_parse(py: Python<'_>, obj: Option<&Bound<'_, PyAny>>) -> PyResult<(PlikArg, Option<Py<PyAny>>)> {
-    let Some(o) = obj else {
-        return Ok((PlikArg::Brak, None));
-    };
-    if o.is_none() {
-        return Ok((PlikArg::Brak, None));
+fn plik_arg_parse(obj: Option<&Bound<'_, PyAny>>) -> PyResult<(PlikArg, Option<Py<PyAny>>)> {
+    match obj {
+        Some(o) if !o.is_none() => Ok((PlikArg::Funkcja, Some(o.clone().unbind()))),
+        _ => Ok((PlikArg::Brak, None)),
     }
-    let sentinel = ODLOZONE
-        .get(py)
-        .ok_or_else(|| PyRuntimeError::new_err("brak _ODLOZONE"))?;
-    if o.as_ptr() == sentinel.bind(py).as_ptr() {
-        return Ok((PlikArg::Odlozone, None));
-    }
-    Ok((PlikArg::Funkcja, Some(o.clone().unbind())))
 }
 
 fn atrybut_jest_true(py: Python<'_>, obj: &Bound<'_, PyAny>, nazwa: &str) -> PyResult<bool> {
@@ -324,7 +223,9 @@ struct KontekstPy<'py> {
     omp_os: Option<Py<PyAny>>,
     klucze: [KluczPy; 3],
     linie_niezmienne: bool,
+    wiersze_niezmienne: bool,
     sciezka_re: Option<Py<PyAny>>,
+    plik_wtyczki: Option<PathBuf>,
 }
 
 impl<'py> KontekstPy<'py> {
@@ -342,8 +243,39 @@ impl<'py> KontekstPy<'py> {
             omp_os: None,
             klucze: [KluczPy::brak(), KluczPy::brak(), KluczPy::brak()],
             linie_niezmienne: false,
+            wiersze_niezmienne: false,
             sciezka_re: None,
+            plik_wtyczki: None,
         }
+    }
+
+    fn ustaw_stan(&mut self, stan: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+        let Some(s) = stan else {
+            return Ok(());
+        };
+        if s.is_none() {
+            return Ok(());
+        }
+        let d = s.cast::<PyDict>()?;
+        if let Some(f) = d.get_item("__file__")?
+            && !f.is_none()
+        {
+            self.plik_wtyczki = Some(sciezka_z(&f)?);
+        }
+        if let Some(re) = d.get_item("SCIEZKA_RE")?
+            && !re.is_none()
+        {
+            self.sciezka_re = Some(re.unbind());
+        }
+        Ok(())
+    }
+
+    fn sasiad(&self, nazwa: &str) -> PyResult<Py<PyAny>> {
+        let plik = self
+            .plik_wtyczki
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("hq/plugin/scalanie.py"));
+        modul_sasiada(self.py, &plik, nazwa)
     }
 
     fn ustaw_utajnij(&mut self, obj: Option<&Bound<'_, PyAny>>) {
@@ -398,11 +330,13 @@ impl<'py> KontekstPy<'py> {
                 self.czytnik = Some(o.clone().unbind());
                 self.klucze[0] = KluczPy::nowy(o);
                 self.linie_niezmienne = atrybut_jest_true(self.py, o, "linie_niezmienne")?;
+                self.wiersze_niezmienne = atrybut_jest_true(self.py, o, "wiersze_niezmienne")?;
             }
             _ => {
                 self.czytnik = None;
                 self.klucze[0] = KluczPy::brak();
                 self.linie_niezmienne = false;
+                self.wiersze_niezmienne = false;
             }
         }
         Ok(())
@@ -456,7 +390,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         let re = match &self.sciezka_re {
             Some(r) => r.bind(py).clone(),
             None => {
-                let modul = modul_sasiada(py, "sciezki")?;
+                let modul = self.sasiad("sciezki")?;
                 let m = modul.bind(py);
                 let korzen = m.getattr("korzen_danych")?.call0()?;
                 let wzorzec = m.getattr("wzorzec")?.call1((rdzen::WZOR_SCIEZKI, korzen))?;
@@ -563,7 +497,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
     }
 
     fn argumenty_urzadzenia(&mut self, nazwa: &str, args: &Value) -> Result<Option<Value>, Self::Blad> {
-        let modul = modul_sasiada(self.py, "czytnik_omp")?;
+        let modul = self.sasiad("czytnik_omp")?;
         let f = modul.bind(self.py).getattr("argumenty_urzadzenia")?;
         let wynik = f.call1((nazwa, z_json(self.py, args)?))?;
         if wynik.is_none() {
@@ -574,7 +508,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
     }
 
     fn tool_label(&mut self, nazwa: &str) -> Result<Value, Self::Blad> {
-        let modul = modul_sasiada(self.py, "hq_core")?;
+        let modul = self.sasiad("hq_core")?;
         let f = modul.bind(self.py).getattr("tool_label")?;
         let wynik = f.call1((nazwa,))?;
         Ok(wartosc_py(&wynik)?)
@@ -583,7 +517,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
     fn blad_tury(&mut self, tresc: &str) -> Result<Option<Value>, Self::Blad> {
         let py = self.py;
         let wynik = (|| -> PyResult<Option<Value>> {
-            let modul = modul_sasiada(py, "przebiegi")?;
+            let modul = self.sasiad("przebiegi")?;
             let f1 = modul.bind(py).getattr("blad_za_duzej_rozmowy")?;
             let a = f1.call1((tresc,))?;
             let b = if a.is_none() || !a.is_truthy()? {
@@ -712,6 +646,10 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         self.linie_niezmienne
     }
 
+    fn wiersze_niezmienne(&self) -> bool {
+        self.wiersze_niezmienne
+    }
+
     fn id_obiekty(&self) -> [Self::Klucz; 3] {
         self.klucze.clone()
     }
@@ -722,95 +660,6 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
 #[pyfunction]
 fn bez_ciszy(tekst: &str) -> String {
     rdzen::bez_ciszy(tekst)
-}
-
-#[pyfunction]
-fn _sha(tekst: &Bound<'_, PyAny>) -> PyResult<String> {
-    Ok(rdzen::sha_hex(&str_or_pusty(tekst)?))
-}
-
-#[pyfunction]
-fn _raz<'py>(
-    py: Python<'py>,
-    pamiec: &Bound<'py, PyAny>,
-    maks: &Bound<'py, PyAny>,
-    klucz: &Bound<'py, PyAny>,
-    licz: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let gotowe = pamiec.call_method1("get", (klucz,))?;
-    if !gotowe.is_none() {
-        return Ok(gotowe);
-    }
-    let len = py.import("builtins")?.getattr("len")?.call1((pamiec,))?;
-    let maks_i = int_py(py, maks)?;
-    let len_i = len.extract::<i64>()?;
-    if len_i >= maks_i {
-        let wynik = (|| -> PyResult<()> {
-            let iter = py.import("builtins")?.getattr("iter")?.call1((pamiec,))?;
-            let next = py.import("builtins")?.getattr("next")?.call1((iter, py.None()))?;
-            if !next.is_none() {
-                pamiec.call_method1("pop", (next, py.None()))?;
-            }
-            Ok(())
-        })();
-        if let Err(e) = wynik {
-            let stop = py.import("builtins")?.getattr("StopIteration")?;
-            let runtime = py.get_type::<PyRuntimeError>();
-            if !e.is_instance(py, &stop) && !e.is_instance(py, runtime.as_any()) {
-                return Err(e);
-            }
-        }
-    }
-    let nowe = licz.call0()?;
-    pamiec.set_item(klucz, &nowe)?;
-    Ok(nowe)
-}
-
-#[pyfunction]
-#[pyo3(signature = (tresc, utajnij))]
-fn _podglad(py: Python<'_>, tresc: &Bound<'_, PyAny>, utajnij: &Bound<'_, PyAny>) -> PyResult<String> {
-    let tekst = tekst_obiektu(tresc)?;
-    let mut c = KontekstPy::nowy(py);
-    c.ustaw_utajnij(Some(utajnij));
-    rdzen::podglad(&mut c, &PAMIECI, &tekst).map_err(|e| e.0)
-}
-
-#[pyfunction]
-#[pyo3(signature = (tekst, utajnij))]
-fn _intencja(py: Python<'_>, tekst: &Bound<'_, PyAny>, utajnij: &Bound<'_, PyAny>) -> PyResult<String> {
-    let s = tekst_obiektu(tekst)?;
-    let mut c = KontekstPy::nowy(py);
-    c.ustaw_utajnij(Some(utajnij));
-    rdzen::intencja(&mut c, &PAMIECI, &s).map_err(|e| e.0)
-}
-
-#[pyfunction]
-#[pyo3(signature = (nazwa, args=None))]
-fn _etykieta_domyslna<'py>(
-    py: Python<'py>,
-    nazwa: &Bound<'py, PyAny>,
-    args: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let _ = args;
-    let nazwa_s = if nazwa.is_truthy()? {
-        Some(tekst_obiektu(nazwa)?)
-    } else {
-        None
-    };
-    z_json(py, &rdzen::etykieta_domyslna(nazwa_s.as_deref()))
-}
-
-#[pyfunction]
-#[pyo3(name = "_args")]
-fn args_funkcja<'py>(py: Python<'py>, tc: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let d = wartosc_py(tc)?;
-    z_json(py, &rdzen::args(&d))
-}
-
-#[pyfunction]
-fn _nazwa_narzedzia(tc: &Bound<'_, PyAny>) -> PyResult<String> {
-    let d = wartosc_py(tc)?;
-    Ok(rdzen::nazwa_narzedzia(&d))
 }
 
 #[pyfunction]
@@ -854,170 +703,6 @@ fn dekoduj_kursor<'py>(py: Python<'py>, tekst: Option<&Bound<'py, PyAny>>) -> Py
     Ok(Some(d.into_any()))
 }
 
-#[pyfunction]
-#[pyo3(signature = (**pola))]
-fn _pozycja<'py>(py: Python<'py>, pola: Option<&Bound<'py, PyDict>>) -> PyResult<Bound<'py, PyAny>> {
-    let mut pary = Vec::new();
-    let mut krotka = false;
-    if let Some(d) = pola {
-        for (k, v) in d.iter() {
-            let klucz = klucz_py(&k)?;
-            if klucz == "pliki" && v.cast::<PyTuple>().is_ok() {
-                krotka = true;
-            }
-            pary.push((klucz, wartosc_py(&v)?));
-        }
-    }
-    let p = Pozycja::z_polami(pary, krotka);
-    Ok(pozycja_do_py(py, &p)?.into_bound(py))
-}
-
-#[pyfunction]
-fn _wpisy<'py>(py: Python<'py>, wpisy: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let lista = lista_wartosci(wpisy)?;
-    let mut c = KontekstPy::nowy(py);
-    let wynik = rdzen::wpisy(&mut c, &lista).map_err(|e| e.0)?;
-    Ok(lista_pozycji_do_py(py, wynik)?.into_bound(py))
-}
-
-#[pyfunction]
-#[pyo3(signature = (
-    agent,
-    rola,
-    linia,
-    przebiegi,
-    wpisy_id,
-    *,
-    import_,
-    budzenia,
-    etykieta,
-    utajnij,
-    plik,
-    czytnik,
-    zrodlo_obcej=None,
-    wznow=None,
-    slad=None
-))]
-#[allow(clippy::too_many_arguments)]
-fn _czlonek<'py>(
-    py: Python<'py>,
-    agent: &Bound<'py, PyAny>,
-    rola: &Bound<'py, PyAny>,
-    linia: &Bound<'py, PyAny>,
-    przebiegi: &Bound<'py, PyAny>,
-    wpisy_id: &Bound<'py, PyAny>,
-    import_: &Bound<'py, PyAny>,
-    budzenia: &Bound<'py, PyAny>,
-    etykieta: &Bound<'py, PyAny>,
-    utajnij: &Bound<'py, PyAny>,
-    plik: &Bound<'py, PyAny>,
-    czytnik: &Bound<'py, PyAny>,
-    zrodlo_obcej: Option<&Bound<'py, PyAny>>,
-    wznow: Option<&Bound<'py, PyAny>>,
-    slad: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let _ = (wznow, slad);
-    let agent_s = tekst_obiektu(agent)?;
-    let rola_s = tekst_obiektu(rola)?;
-    let linia_d = linia_z_py(linia)?;
-    let przebiegi_d = lista_wartosci(przebiegi)?;
-    let (wpisy_lista, mapa) = wpisy_id_z_py(wpisy_id)?;
-    let wpisy_ref = WpisyId {
-        lista: &wpisy_lista,
-        mapa,
-    };
-    let import_b = import_.is_truthy()?;
-    let zrodlo_s = match zrodlo_obcej {
-        Some(o) if !o.is_none() => Some(tekst_obiektu(o)?),
-        _ => None,
-    };
-    let (plik_arg, plik_callable) = plik_arg_parse(py, Some(plik))?;
-    let mut c = KontekstPy::nowy(py);
-    c.ustaw_budzenia(Some(budzenia));
-    c.ustaw_etykiete(Some(etykieta))?;
-    c.ustaw_utajnij(Some(utajnij));
-    c.ustaw_plik(plik_callable);
-    c.ustaw_czytnik(Some(czytnik))?;
-    let wejscie = CzlonekWejscie {
-        agent: &agent_s,
-        rola: &rola_s,
-        linia: &linia_d,
-        przebiegi: &przebiegi_d,
-        wpisy_id: &wpisy_ref,
-        import_: import_b,
-        zrodlo_obcej: zrodlo_s.as_deref(),
-        plik: plik_arg,
-    };
-    let (out, inf) = rdzen::czlonek(&mut c, wejscie).map_err(|e| e.0)?;
-    let out_py = lista_pozycji_do_py(py, out)?;
-    let inf_py = z_json(py, &inf)?;
-    Ok(PyTuple::new(py, [out_py.into_bound(py), inf_py])?.into_any())
-}
-
-#[pyfunction]
-fn _obok(py: Python<'_>, nazwa: &str) -> PyResult<Py<PyAny>> {
-    modul_sasiada(py, nazwa)
-}
-
-#[pyfunction]
-fn _sciezki(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    modul_sasiada(py, "sciezki")
-}
-
-#[pyfunction]
-fn _przebiegi(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    modul_sasiada(py, "przebiegi")
-}
-
-#[pyfunction]
-fn _czytnik_omp(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    modul_sasiada(py, "czytnik_omp")
-}
-
-#[pyfunction]
-fn _kandydaci<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let s = str_or_pusty(tekst)?;
-    let mut c = KontekstPy::nowy(py);
-    let lista = rdzen::kandydaci(&mut c, &s).map_err(|e| e.0)?;
-    Ok(PyTuple::new(py, lista)?.into_any())
-}
-
-#[pyfunction]
-fn _z_kandydatow<'py>(
-    py: Python<'py>,
-    sciezki: &Bound<'py, PyAny>,
-    plik: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let mut lista = Vec::new();
-    for el in sciezki.try_iter()? {
-        lista.push(tekst_obiektu(&el?)?);
-    }
-    let (plik_arg, plik_callable) = plik_arg_parse(py, Some(plik))?;
-    let mut c = KontekstPy::nowy(py);
-    c.ustaw_plik(plik_callable);
-    let wynik = rdzen::z_kandydatow(&mut c, &lista, plik_arg).map_err(|e| e.0)?;
-    z_json(py, &Value::Array(wynik))
-}
-
-#[pyfunction]
-fn _pliki<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>, plik: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let s = str_or_pusty(tekst)?;
-    let (plik_arg, plik_callable) = plik_arg_parse(py, Some(plik))?;
-    let mut c = KontekstPy::nowy(py);
-    c.ustaw_plik(plik_callable);
-    let wynik = rdzen::pliki(&mut c, &s, plik_arg).map_err(|e| e.0)?;
-    match wynik {
-        Pliki::Lista(items) => z_json(py, &Value::Array(items)),
-        Pliki::Krotka(items) => Ok(PyTuple::new(py, items)?.into_any()),
-    }
-}
-
-#[pyfunction]
-fn _czas(v: &Bound<'_, PyAny>) -> PyResult<f64> {
-    let d = wartosc_py(v)?;
-    Ok(rdzen::czas(&d))
-}
-
 fn domyslna_krotka() -> Py<PyAny> {
     Python::attach(|py| PyTuple::empty(py).into_any().unbind())
 }
@@ -1031,7 +716,7 @@ fn domyslne_false() -> Py<PyAny> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (r, os_, utajnij=None, tury=domyslna_krotka(), dopisane=None))]
+#[pyo3(signature = (r, os_, utajnij=None, tury=domyslna_krotka(), dopisane=None, *, _stan=None))]
 fn pozycje_omp<'py>(
     py: Python<'py>,
     r: &Bound<'py, PyAny>,
@@ -1039,6 +724,7 @@ fn pozycje_omp<'py>(
     utajnij: Option<&Bound<'py, PyAny>>,
     tury: Py<PyAny>,
     dopisane: Option<&Bound<'py, PyAny>>,
+    _stan: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let r_d = wartosc_py(r)?;
     let os_d = wartosc_py(os_)?;
@@ -1062,6 +748,7 @@ fn pozycje_omp<'py>(
         dopisane_d = pary_napisow(d)?;
     }
     let mut c = KontekstPy::nowy(py);
+    c.ustaw_stan(_stan)?;
     c.ustaw_utajnij(utajnij);
     let wynik = rdzen::pozycje_omp(&mut c, &PAMIECI, &r_d, &os_d, &tury_d, &dopisane_d).map_err(|e| e.0)?;
     Ok(lista_pozycji_do_py(py, wynik)?.into_bound(py))
@@ -1106,11 +793,6 @@ fn krok_hermesa<'py>(
 }
 
 #[pyfunction]
-fn _przytnij(tekst: &str, linie: i64, bajty: i64) -> (String, bool) {
-    rdzen::przytnij(tekst, linie, bajty)
-}
-
-#[pyfunction]
 #[pyo3(signature = (surowy, *, utajnij, poufny=None, wiecej=domyslne_false()))]
 fn widok_kroku<'py>(
     py: Python<'py>,
@@ -1125,106 +807,6 @@ fn widok_kroku<'py>(
     c.ustaw_poufny(poufny)?;
     let wynik = rdzen::widok_kroku(&mut c, &surowy_d, wiecej.bind(py).is_truthy()?).map_err(|e| e.0)?;
     z_json(py, &wynik)
-}
-
-#[pyfunction]
-fn _rozwiaz_pliki<'py>(
-    py: Python<'py>,
-    pliki: &Bound<'py, PyAny>,
-    plik: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let (pliki_d, krotka) = if pliki.cast::<PyTuple>().is_ok() {
-        (Value::Array(lista_wartosci(pliki)?), true)
-    } else {
-        (wartosc_py(pliki)?, false)
-    };
-    let (plik_arg, plik_callable) = plik_arg_parse(py, Some(plik))?;
-    let mut c = KontekstPy::nowy(py);
-    c.ustaw_plik(plik_callable);
-    let wynik = rdzen::rozwiaz_pliki(&mut c, &pliki_d, krotka, plik_arg).map_err(|e| e.0)?;
-    z_json(py, &Value::Array(wynik))
-}
-
-#[pyfunction]
-#[pyo3(signature = (
-    agent,
-    rola,
-    linia,
-    przebiegi,
-    wpisy_id,
-    *,
-    wid,
-    wpisy,
-    czytnik,
-    nadpisz=None,
-    **kw
-))]
-#[allow(clippy::too_many_arguments)]
-fn _wydanie<'py>(
-    py: Python<'py>,
-    agent: &Bound<'py, PyAny>,
-    rola: &Bound<'py, PyAny>,
-    linia: &Bound<'py, PyAny>,
-    przebiegi: &Bound<'py, PyAny>,
-    wpisy_id: &Bound<'py, PyAny>,
-    wid: &Bound<'py, PyAny>,
-    wpisy: &Bound<'py, PyAny>,
-    czytnik: &Bound<'py, PyAny>,
-    nadpisz: Option<&Bound<'py, PyAny>>,
-    kw: Option<&Bound<'py, PyDict>>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let agent_s = tekst_obiektu(agent)?;
-    let rola_s = tekst_obiektu(rola)?;
-    let wid_s = tekst_obiektu(wid)?;
-    let linia_d = linia_z_py(linia)?;
-    let przebiegi_d = lista_wartosci(przebiegi)?;
-    let wpisy_lista = lista_wartosci(wpisy)?;
-    let (wpisy_vals, mapa) = wpisy_id_z_py(wpisy_id)?;
-    let wpisy_ref = WpisyId {
-        lista: &wpisy_vals,
-        mapa,
-    };
-    let nadpisz_d = match nadpisz {
-        Some(o) if !o.is_none() && o.is_truthy()? => Some(wartosc_py(o)?),
-        _ => None,
-    };
-    let import_ = kw_pobierz(kw, "import_")?.is_some_and(|v| v.is_truthy().unwrap_or(false));
-    let zrodlo_s = match kw_pobierz(kw, "zrodlo_obcej")? {
-        Some(v) if !v.is_none() => Some(tekst_obiektu(&v)?),
-        _ => None,
-    };
-    let mut c = KontekstPy::nowy(py);
-    if let Some(b) = kw_pobierz(kw, "budzenia")?
-        && !b.is_none()
-    {
-        c.ustaw_budzenia(Some(&b));
-    }
-    if let Some(e) = kw_pobierz(kw, "etykieta")? {
-        c.ustaw_etykiete(Some(&e))?;
-    }
-    if let Some(u) = kw_pobierz(kw, "utajnij")? {
-        c.ustaw_utajnij(Some(&u));
-    }
-    c.ustaw_czytnik(Some(czytnik))?;
-    let wynik = rdzen::wydanie(
-        &mut c,
-        &PAMIECI,
-        &agent_s,
-        &rola_s,
-        &linia_d,
-        &przebiegi_d,
-        &wpisy_ref,
-        &wid_s,
-        &wpisy_lista,
-        nadpisz_d.as_ref(),
-        import_,
-        zrodlo_s.as_deref(),
-    )
-    .map_err(|e| e.0)?;
-    let (pozycje, inf) = wynik;
-    let out_py = lista_pozycji_do_py(py, pozycje)?;
-    let inf_py = z_json(py, &inf)?;
-    Ok(PyTuple::new(py, [out_py.into_bound(py), inf_py])?.into_any())
 }
 
 fn kw_pobierz<'py>(kw: Option<&Bound<'py, PyDict>>, nazwa: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
@@ -1243,6 +825,9 @@ fn zbuduj_kontekst_z_kw<'py>(
     let mut c = KontekstPy::nowy(py);
     c.ustaw_db(Some(db));
     c.ustaw_czytnik(Some(czytnik))?;
+    if let Some(s) = kw_pobierz(kw, "_stan")? {
+        c.ustaw_stan(Some(&s))?;
+    }
     if let Some(b) = kw_pobierz(kw, "budzenia")?
         && !b.is_none()
     {
@@ -1269,7 +854,8 @@ fn zbuduj_kontekst_z_kw<'py>(
     budzenia=None,
     etykieta=None,
     utajnij=None,
-    omp_os=None
+    omp_os=None,
+    _stan=None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn zrodla<'py>(
@@ -1281,11 +867,13 @@ fn zrodla<'py>(
     etykieta: Option<&Bound<'py, PyAny>>,
     utajnij: Option<&Bound<'py, PyAny>>,
     omp_os: Option<&Bound<'py, PyAny>>,
+    _stan: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let wid_s = tekst_obiektu(wid)?;
     let mut c = KontekstPy::nowy(py);
     c.ustaw_db(Some(db));
     c.ustaw_czytnik(Some(czytnik))?;
+    c.ustaw_stan(_stan)?;
     c.ustaw_budzenia(budzenia);
     c.ustaw_etykiete(etykieta)?;
     c.ustaw_utajnij(utajnij);
@@ -1356,10 +944,14 @@ fn os_watku<'py>(
     };
     let limit_norm = rdzen::normalizuj_limit(limit_i);
     let mut plik_obj: Option<Bound<'py, PyAny>> = None;
-    wyciagnij_kw(kw, &["budzenia", "etykieta", "utajnij", "omp_os"], &mut plik_obj)?;
+    wyciagnij_kw(
+        kw,
+        &["budzenia", "etykieta", "utajnij", "omp_os", "_stan"],
+        &mut plik_obj,
+    )?;
     let mut c = zbuduj_kontekst_z_kw(py, db, czytnik, kw)?;
     let (plik_arg, plik_callable) = match &plik_obj {
-        Some(o) => plik_arg_parse(py, Some(o))?,
+        Some(o) => plik_arg_parse(Some(o))?,
         None => (PlikArg::Brak, None),
     };
     c.ustaw_plik(plik_callable);
@@ -1396,10 +988,14 @@ fn pozycje_eksportu<'py>(
     let wid_s = tekst_obiektu(wid)?;
     let limit_i = int_py(py, limit)?;
     let mut plik_obj: Option<Bound<'py, PyAny>> = None;
-    wyciagnij_kw(kw, &["budzenia", "etykieta", "utajnij", "omp_os"], &mut plik_obj)?;
+    wyciagnij_kw(
+        kw,
+        &["budzenia", "etykieta", "utajnij", "omp_os", "_stan"],
+        &mut plik_obj,
+    )?;
     let mut c = zbuduj_kontekst_z_kw(py, db, czytnik, kw)?;
     let (plik_arg, plik_callable) = match &plik_obj {
-        Some(o) => plik_arg_parse(py, Some(o))?,
+        Some(o) => plik_arg_parse(Some(o))?,
         None => (PlikArg::Brak, None),
     };
     c.ustaw_plik(plik_callable);
@@ -1418,56 +1014,13 @@ fn pozycje_kontekstu<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let wid_s = tekst_obiektu(wid)?;
     let mut plik_obj: Option<Bound<'py, PyAny>> = None;
-    wyciagnij_kw(kw, &["budzenia", "etykieta", "utajnij", "omp_os"], &mut plik_obj)?;
+    wyciagnij_kw(
+        kw,
+        &["budzenia", "etykieta", "utajnij", "omp_os", "_stan"],
+        &mut plik_obj,
+    )?;
     let mut c = zbuduj_kontekst_z_kw(py, db, czytnik, kw)?;
     let wynik = rdzen::pozycje_kontekstu(&mut c, &PAMIECI, &wid_s).map_err(|e| e.0)?;
-    z_json(py, &Value::Array(wynik))
-}
-
-#[pyfunction]
-fn _scal<'py>(py: Python<'py>, zr: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let items = zr.call_method0("items")?;
-    let mut zr_d = Vec::new();
-    for para in items.try_iter()? {
-        let para = para?;
-        let k = klucz_py(&para.get_item(0)?)?;
-        let v = para.get_item(1)?;
-        let mut pozycje = Vec::new();
-        for el in v.try_iter()? {
-            pozycje.push(pozycja_z_py(&el?)?);
-        }
-        zr_d.push((k, pozycje));
-    }
-    let wynik = rdzen::scal_listy(&zr_d).map_err(|b| wyjatek(py, b))?;
-    let lista = PyList::empty(py);
-    for (k, p) in wynik {
-        lista.append(PyTuple::new(
-            py,
-            [PyString::new(py, &k).into_any(), pozycja_do_py(py, &p)?.into_bound(py)],
-        )?)?;
-    }
-    Ok(lista.into_any())
-}
-
-#[pyfunction]
-fn _gotowa_strona<'py>(
-    py: Python<'py>,
-    strona: &Bound<'py, PyAny>,
-    plik: &Bound<'py, PyAny>,
-    utajnij: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let mut strona_d = Vec::new();
-    for el in strona.try_iter()? {
-        let el = el?;
-        let k = klucz_py(&el.get_item(0)?)?;
-        let p = pozycja_z_py(&el.get_item(1)?)?;
-        strona_d.push((k, p));
-    }
-    let (plik_arg, plik_callable) = plik_arg_parse(py, Some(plik))?;
-    let mut c = KontekstPy::nowy(py);
-    c.ustaw_utajnij(Some(utajnij));
-    c.ustaw_plik(plik_callable);
-    let wynik = rdzen::gotowa_strona(&mut c, &PAMIECI, &strona_d, plik_arg).map_err(|e| e.0)?;
     z_json(py, &Value::Array(wynik))
 }
 
@@ -1485,36 +1038,35 @@ fn ostatnia_praca<'py>(
     }
 }
 
-#[pyclass(module = "jarvo.jarvo_rdzen.hq_scalanie")]
-struct PamiecWidok {
-    rodzaj: u8,
-}
-
-#[pymethods]
-impl PamiecWidok {
-    fn clear(&self) {
-        match self.rodzaj {
-            0 => PAMIECI.podglady.lock().unwrap_or_else(|e| e.into_inner()).clear(),
-            1 => PAMIECI.intencje.lock().unwrap_or_else(|e| e.into_inner()).clear(),
-            _ => PAMIECI.czlonkowie.lock().unwrap_or_else(|e| e.into_inner()).clear(),
-        }
+/// Wiąże moduł wtyczki z jego lokalnym `SCIEZKA_RE` i funkcjami stanowymi: `__file__` pochodzi
+/// z przekazanego słownika, a wzorzec zostaje w słowniku tej kopii (nie w module natywnym).
+#[pyfunction]
+fn powiaz_wtyczke(py: Python<'_>, globals: &Bound<'_, PyDict>) -> PyResult<()> {
+    let plik = globals
+        .get_item("__file__")?
+        .ok_or_else(|| PyKeyError::new_err("__file__"))?;
+    let plik = sciezka_z(&plik)?;
+    let sciezki = modul_sasiada(py, &plik, "sciezki")?;
+    let modul = sciezki.bind(py);
+    let re = modul
+        .getattr("wzorzec")?
+        .call1((rdzen::WZOR_SCIEZKI, modul.getattr("korzen_danych")?.call0()?))?;
+    globals.set_item("SCIEZKA_RE", &re)?;
+    let nasz = py.import("jarvo.jarvo_rdzen.hq_scalanie")?;
+    let partial = py.import("functools")?.getattr("partial")?;
+    let kwargs = PyDict::new(py);
+    kwargs.set_item("_stan", globals)?;
+    for nazwa in [
+        "zrodla",
+        "os_watku",
+        "pozycje_eksportu",
+        "pozycje_kontekstu",
+        "pozycje_omp",
+    ] {
+        let f = nasz.getattr(nazwa)?;
+        globals.set_item(nazwa, partial.call((f,), Some(&kwargs))?)?;
     }
-
-    fn __len__(&self) -> usize {
-        match self.rodzaj {
-            0 => PAMIECI.podglady.lock().unwrap_or_else(|e| e.into_inner()).len(),
-            1 => PAMIECI.intencje.lock().unwrap_or_else(|e| e.into_inner()).len(),
-            _ => PAMIECI.czlonkowie.lock().unwrap_or_else(|e| e.into_inner()).len(),
-        }
-    }
-
-    fn __repr__(&self) -> String {
-        match self.rodzaj {
-            0 => "_podglady".to_owned(),
-            1 => "_intencje".to_owned(),
-            _ => "_czlonkowie".to_owned(),
-        }
-    }
+    Ok(())
 }
 
 /// Wypełnia podmoduł `hq_scalanie`.
@@ -1541,11 +1093,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     m.add("SYSTEMOWE", systemowe)?;
     m.add("DOSTAWY", PyTuple::new(py, rdzen::DOSTAWY)?)?;
-    let refs = PyDict::new(py);
-    refs.set_item("o", re.call_method1("compile", (rdzen::WZOR_REF_O,))?)?;
-    refs.set_item("h", re.call_method1("compile", (rdzen::WZOR_REF_H,))?)?;
-    m.add("_REF", refs)?;
-    m.add("_ID_WYWOLANIA", rdzen::ID_WYWOLANIA)?;
     let widok = {
         let d = PyDict::new(py);
         for (pelne, tabela) in [(false, 0usize), (true, 1usize)] {
@@ -1567,59 +1114,19 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("UKRYTE_ARGUMENTY", ukryte)?;
     m.add("UKRYTE_POSWIADCZENIA", rdzen::UKRYTE_POSWIADCZENIA)?;
     m.add("PAMIEC_CZLONKOW", rdzen::PAMIEC_CZLONKOW)?;
-    let sentinel = py.import("builtins")?.getattr("object")?.call0()?;
-    m.add("_ODLOZONE", &sentinel)?;
-    let _ = ODLOZONE.set(py, sentinel.unbind());
-    m.add("_podglady", Py::new(py, PamiecWidok { rodzaj: 0 })?)?;
-    m.add("_intencje", Py::new(py, PamiecWidok { rodzaj: 1 })?)?;
-    m.add("_czlonkowie", Py::new(py, PamiecWidok { rodzaj: 2 })?)?;
-    m.add("_czlonkowie_blokada", py.import("threading")?.getattr("Lock")?.call0()?)?;
-    let dom = match (|| -> PyResult<Bound<'_, PyAny>> {
-        let sciezki = modul_sasiada(py, "sciezki")?;
-        let sciezki = sciezki.bind(py);
-        let wzorzec = sciezki.getattr("wzorzec")?;
-        let korzen = sciezki.getattr("korzen_danych")?.call0()?;
-        wzorzec.call1((rdzen::WZOR_SCIEZKI, korzen))
-    })() {
-        Ok(v) => v,
-        Err(_) => py.None().into_bound(py),
-    };
-    m.add("SCIEZKA_RE", dom)?;
     m.add_function(wrap_pyfunction!(bez_ciszy, m)?)?;
-    m.add_function(wrap_pyfunction!(_sha, m)?)?;
-    m.add_function(wrap_pyfunction!(_raz, m)?)?;
-    m.add_function(wrap_pyfunction!(_podglad, m)?)?;
-    m.add_function(wrap_pyfunction!(_intencja, m)?)?;
-    m.add_function(wrap_pyfunction!(_etykieta_domyslna, m)?)?;
-    m.add_function(wrap_pyfunction!(args_funkcja, m)?)?;
-    m.add_function(wrap_pyfunction!(_nazwa_narzedzia, m)?)?;
     m.add_function(wrap_pyfunction!(koduj_kursor, m)?)?;
     m.add_function(wrap_pyfunction!(dekoduj_kursor, m)?)?;
-    m.add_function(wrap_pyfunction!(_pozycja, m)?)?;
-    m.add_function(wrap_pyfunction!(_wpisy, m)?)?;
-    m.add_function(wrap_pyfunction!(_czlonek, m)?)?;
-    m.add_function(wrap_pyfunction!(_obok, m)?)?;
-    m.add_function(wrap_pyfunction!(_sciezki, m)?)?;
-    m.add_function(wrap_pyfunction!(_przebiegi, m)?)?;
-    m.add_function(wrap_pyfunction!(_czytnik_omp, m)?)?;
-    m.add_function(wrap_pyfunction!(_kandydaci, m)?)?;
-    m.add_function(wrap_pyfunction!(_z_kandydatow, m)?)?;
-    m.add_function(wrap_pyfunction!(_pliki, m)?)?;
-    m.add_function(wrap_pyfunction!(_czas, m)?)?;
     m.add_function(wrap_pyfunction!(pozycje_omp, m)?)?;
     m.add_function(wrap_pyfunction!(ref_kroku, m)?)?;
     m.add_function(wrap_pyfunction!(czytaj_ref, m)?)?;
     m.add_function(wrap_pyfunction!(krok_hermesa, m)?)?;
-    m.add_function(wrap_pyfunction!(_przytnij, m)?)?;
     m.add_function(wrap_pyfunction!(widok_kroku, m)?)?;
-    m.add_function(wrap_pyfunction!(_rozwiaz_pliki, m)?)?;
-    m.add_function(wrap_pyfunction!(_wydanie, m)?)?;
     m.add_function(wrap_pyfunction!(zrodla, m)?)?;
-    m.add_function(wrap_pyfunction!(_scal, m)?)?;
-    m.add_function(wrap_pyfunction!(_gotowa_strona, m)?)?;
     m.add_function(wrap_pyfunction!(os_watku, m)?)?;
     m.add_function(wrap_pyfunction!(pozycje_eksportu, m)?)?;
     m.add_function(wrap_pyfunction!(pozycje_kontekstu, m)?)?;
     m.add_function(wrap_pyfunction!(ostatnia_praca, m)?)?;
+    m.add_function(wrap_pyfunction!(powiaz_wtyczke, m)?)?;
     Ok(())
 }
