@@ -46,6 +46,10 @@ pub const KONTEKST_MIN: i64 = 65536;
 pub const LIMIT_STOPU_SERWERA: f64 = 20.0;
 pub const LIMIT_PROBY_ODPOWIEDZI_S: f64 = 60.0;
 pub const COOLDOWN_SAMONAPRAWY_S: f64 = 600.0;
+/// Po zwolnieniu zajętego portu czekamy, aż będzie wolny bez przerwy tyle sekund, zanim wystartuje nowy serwer.
+const PORT_WOLNY_STABILNY_S: f64 = 5.0;
+/// Najdłuższe czekanie na zwolnienie portu zajętego przez inny proces.
+const PORT_WOLNY_CZEKAJ_MAKS_S: f64 = 15.0;
 pub const OKNA: [i64; 3] = [262144, 131072, KONTEKST_MIN];
 
 const TYPY_KV: [(&str, f64); 3] = [("q4_0", 4.5 / 16.0), ("q8_0", 8.5 / 16.0), ("f16", 1.0)];
@@ -4661,11 +4665,7 @@ pub fn zatrzymaj_poprzedni_serwer<S: Swiat>(
             }
         }
         if minelo >= limit_s {
-            return Err(blad_i(
-                "port_zajety",
-                format!("Port {port_cel} na tym komputerze jest zajęty i nie udało się go zwolnić."),
-                format!("Port {port_cel} on this computer is busy and could not be freed."),
-            ));
+            return Err(BladL::Instalacji(blad_port_zajety(port_cel)));
         }
         spij(0.5, przerwanie)?;
     }
@@ -4992,6 +4992,93 @@ pub fn sprawdz_odpowiedz_serwera<S: Swiat>(
     }
 }
 
+fn blad_port_zajety(port: u16) -> BladInstalacji {
+    BladInstalacji::nowy(
+        "port_zajety",
+        format!("Port {port} na tym komputerze jest zajęty i nie udało się go zwolnić."),
+        format!("Port {port} on this computer is busy and could not be freed."),
+    )
+}
+
+/// Plik zamka portu w katalogu tymczasowym, wspólny dla procesów tego samego użytkownika.
+fn plik_zamka_portu(port: u16) -> PathBuf {
+    #[cfg(unix)]
+    let kto = {
+        // SAFETY: getuid tylko odczytuje identyfikator bieżącego użytkownika.
+        format!("-{}", unsafe { libc::getuid() })
+    };
+    #[cfg(not(unix))]
+    let kto = String::new();
+    std::env::temp_dir().join(format!("jarvo-port-{port}{kto}.lock"))
+}
+
+fn zajmij_zamek_raz(
+    zamek: &przenosne::Zamek,
+    przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
+) -> (Result<przenosne::Blokada, Blad>, bool) {
+    let mut przerwano = false;
+    let wynik = {
+        let mut io_przerwanie = || match przerwanie() {
+            Ok(()) => Ok(()),
+            Err(_) => {
+                przerwano = true;
+                Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "przerwano"))
+            }
+        };
+        zamek.zajmij(&mut io_przerwanie)
+    };
+    (wynik, przerwano)
+}
+
+fn zajmij_zamek_portu(
+    port: u16,
+    przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
+) -> Result<(przenosne::Blokada, bool), BladL> {
+    let sciezka = plik_zamka_portu(port);
+    let (szybki, przerwano) = zajmij_zamek_raz(&przenosne::Zamek::new(&sciezka, false), przerwanie);
+    match szybki {
+        Ok(blokada) => return Ok((blokada, false)),
+        Err(_) if przerwano => return Err(BladL::Przerwane),
+        Err(blad) if przenosne::zajety(&blad) => {}
+        Err(blad) => return Err(BladL::Rdzen(blad)),
+    }
+    let (wolny, przerwano) = zajmij_zamek_raz(&przenosne::Zamek::new(&sciezka, true), przerwanie);
+    match wolny {
+        Ok(blokada) => Ok((blokada, true)),
+        Err(_) if przerwano => Err(BladL::Przerwane),
+        Err(blad) => Err(BladL::Rdzen(blad)),
+    }
+}
+
+/// Czeka, aż port będzie wolny bez przerwy `stabilny_s` sekund, najwyżej `maks_s` sekund.
+fn czekaj_na_wolny_port<S: Swiat>(
+    swiat: &mut S,
+    host: &str,
+    port: u16,
+    stabilny_s: f64,
+    maks_s: f64,
+    przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
+) -> Result<bool, BladL> {
+    let start = Instant::now();
+    let mut wolny_od: Option<Instant> = None;
+    loop {
+        przerwanie()?;
+        if swiat.port_wolny(host, port)? {
+            let teraz = Instant::now();
+            let od = *wolny_od.get_or_insert(teraz);
+            if teraz.duration_since(od).as_secs_f64() >= stabilny_s {
+                return Ok(true);
+            }
+        } else {
+            wolny_od = None;
+        }
+        if start.elapsed().as_secs_f64() >= maks_s {
+            return Ok(false);
+        }
+        spij(0.1, przerwanie)?;
+    }
+}
+
 pub fn uruchom_z_doborem_okna<S: Swiat>(
     swiat: &mut S,
     u: &sciezki::Uklad,
@@ -5009,7 +5096,39 @@ pub fn uruchom_z_doborem_okna<S: Swiat>(
     if let Some(parent) = log_plik.parent() {
         fs::create_dir_all(parent).map_err(|e| BladL::Rdzen(Blad::systemu(e, parent)))?;
     }
-    for (i, k) in kandydaci.iter().enumerate() {
+    let mut i = 0;
+    while i < kandydaci.len() {
+        let k = &kandydaci[i];
+        if !swiat.port_wolny(HOST, PORT)? {
+            if !czekaj_na_wolny_port(
+                swiat,
+                HOST,
+                PORT,
+                PORT_WOLNY_STABILNY_S,
+                PORT_WOLNY_CZEKAJ_MAKS_S,
+                przerwanie,
+            )? {
+                return Err(BladL::Instalacji(blad_port_zajety(PORT)));
+            }
+        }
+        let (blokada, czekal) = zajmij_zamek_portu(PORT, przerwanie)?;
+        if czekal {
+            spij(0.2, przerwanie)?;
+        }
+        if !swiat.port_wolny(HOST, PORT)? {
+            drop(blokada);
+            if !czekaj_na_wolny_port(
+                swiat,
+                HOST,
+                PORT,
+                PORT_WOLNY_STABILNY_S,
+                PORT_WOLNY_CZEKAJ_MAKS_S,
+                przerwanie,
+            )? {
+                return Err(BladL::Instalacji(blad_port_zajety(PORT)));
+            }
+            continue;
+        }
         let mut parametry = baza.to_vec();
         parametry.extend(lista_napisow(get(k, "flagi")));
         let argv = polecenie_serwera(
@@ -5038,9 +5157,13 @@ pub fn uruchom_z_doborem_okna<S: Swiat>(
             Ok((argv, k.clone(), lista))
         })();
         match wynik {
-            Ok((argv, k, lista)) => return Ok((proc, argv, k, lista)),
+            Ok((argv, k, lista)) => {
+                drop(blokada);
+                return Ok((proc, argv, k, lista));
+            }
             Err(BladL::Instalacji(e)) => {
                 zakoncz_proces(Some(&mut proc), None, przerwanie)?;
+                drop(blokada);
                 if e.kod != "serwer_padl" && e.kod != "za_malo_pamieci" {
                     return Err(BladL::Instalacji(e));
                 }
@@ -5062,8 +5185,12 @@ pub fn uruchom_z_doborem_okna<S: Swiat>(
                         ),
                     ));
                 }
+                i += 1;
             }
-            Err(e) => return Err(e),
+            Err(e) => {
+                drop(blokada);
+                return Err(e);
+            }
         }
     }
     Err(blad_i(
