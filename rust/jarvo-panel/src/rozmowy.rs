@@ -17,7 +17,6 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_rdzen::hq_agenci::{self, Agenci};
 use jarvo_rdzen::hq_hq_core;
 use jarvo_rdzen::hq_omp_sesje::{self, BrakZaleznosci};
@@ -150,9 +149,8 @@ fn czy_obserwator() -> bool {
 
 #[derive(Clone)]
 struct Stan {
-    home: Arc<PathBuf>,
+    rej: crate::rejestr::Rejestr,
     db: Arc<Mutex<Option<Arc<Rozmowy<BazaSqlite>>>>>,
-    hub: crate::strumien::Hub,
     obserwator: bool,
 }
 
@@ -162,25 +160,26 @@ impl Stan {
         if let Some(db) = g.as_ref() {
             return Ok(db.clone());
         }
+        let home = self.rej.home().to_path_buf();
         let db = Arc::new(if self.obserwator {
-            baza(self.home.as_path())?
+            baza(&home)?
         } else {
-            baza_odczytu(self.home.as_path())?
+            baza_odczytu(&home)?
         });
         *g = Some(db.clone());
         Ok(db)
     }
 }
 
-/// Trasy rozmów bez prefiksu wtyczki; `home` to już korzeń danych (HERMES_HOME po `korzen_danych` w main).
-pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> Router {
+/// Trasy rozmów bez prefiksu wtyczki.
+pub(crate) fn router(rej: crate::rejestr::Rejestr) -> Router {
     let obserwator = czy_obserwator();
+    let home = rej.home().to_path_buf();
     let db = if obserwator { baza(&home) } else { baza_odczytu(&home) };
     let db = db.ok().map(Arc::new);
     let stan = Stan {
-        home: Arc::new(home),
+        rej,
         db: Arc::new(Mutex::new(db)),
-        hub,
         obserwator,
     };
     Router::new()
@@ -299,118 +298,12 @@ fn watek_krotki(w: &Map<String, Value>) -> Map<String, Value> {
     out
 }
 
-/// `(p.get("payload") or {}).get(klucz)` dla słownika payload z bazy.
-fn payload_get<'a>(p: &'a Map<String, Value>, klucz: &str) -> Option<&'a Value> {
-    match p.get("payload") {
-        Some(Value::Object(m)) if !m.is_empty() => m.get(klucz),
-        _ => None,
-    }
-}
-
-/// `przebiegi.tura_tla`: id tury sesji omp śledzonej przez przebieg albo pusty napis.
-fn tura_tla(p: &Map<String, Value>) -> String {
-    let z_systemu = matches!(p.get("zrodlo"), Some(Value::String(s)) if s.as_str() == "system");
-    if !z_systemu || p.get("wpis_id").is_some_and(prawdziwa) {
-        return String::new();
-    }
-    match p.get("lancuch_id") {
-        Some(Value::String(s)) => s.strip_prefix("tura:").unwrap_or("").to_owned(),
-        Some(v) if prawdziwa(v) => {
-            let tekst = tekst_pythona(v);
-            tekst.strip_prefix("tura:").unwrap_or("").to_owned()
-        }
-        _ => String::new(),
-    }
-}
-
-/// `Rejestr.widok(p, tekst=...)` z `przebiegi.py` bez dziennika w pamięci (panel czyta bazę):
-/// `tekst_dotad` jest puste, `kroki_dotad` bierze `kroki` z bazy, `seq` z `hub.kursor()`.
-fn widok_przebiegu(p: &Map<String, Value>, tekst: bool, hub: Option<&crate::strumien::Hub>) -> Map<String, Value> {
-    let mut out = Map::new();
-    for k in [
-        "id",
-        "watek_id",
-        "wpis_id",
-        "agent",
-        "rola",
-        "stan",
-        "powod",
-        "zrodlo",
-        "lancuch_id",
-        "lancuch_zrodlo",
-        "hop",
-        "przekaz_z",
-        "run_id",
-        "utworzony_at",
-        "przyjety_at",
-        "zakonczony_at",
-        "zgoda",
-        "blad",
-        "dopisany_do",
-        "ponowienie_z",
-        "proby",
-        "nastepna_proba_at",
-    ] {
-        out.insert(k.to_owned(), p.get(k).cloned().unwrap_or(Value::Null));
-    }
-    out.insert(
-        "odlaczony".to_owned(),
-        Value::Bool(p.get("odlaczony").is_some_and(prawdziwa)),
-    );
-    out.insert("dlugo".to_owned(), Value::Bool(false));
-    out.insert("lustro_nie".to_owned(), Value::Bool(false));
-    let tryb = payload_get(p, "tryb")
-        .filter(|v| prawdziwa(v))
-        .map(tekst_pythona)
-        .unwrap_or_else(|| "pelny".to_owned());
-    out.insert("tryb".to_owned(), Value::String(tryb));
-    out.insert(
-        "ostatnie_zdarzenie_at".to_owned(),
-        p.get("ostatnie_zdarzenie_at").cloned().unwrap_or(Value::Null),
-    );
-    out.insert("postep".to_owned(), Value::Null);
-    if tekst {
-        out.insert("tekst_dotad".to_owned(), Value::String(String::new()));
-        let kroki = match p.get("kroki") {
-            Some(Value::Array(a)) => Value::Array(a.clone()),
-            Some(Value::String(s)) if !s.is_empty() => {
-                Value::Array(s.chars().map(|c| Value::String(c.to_string())).collect())
-            }
-            Some(Value::Object(m)) if !m.is_empty() => {
-                Value::Array(m.keys().map(|k| Value::String(k.clone())).collect())
-            }
-            _ => Value::Array(Vec::new()),
-        };
-        out.insert("kroki_dotad".to_owned(), kroki);
-        out.insert("ciecia".to_owned(), Value::Array(Vec::new()));
-        out.insert("granice".to_owned(), Value::Array(Vec::new()));
-        let seq = hub.map_or_else(String::new, |h| h.kursor());
-        out.insert("seq".to_owned(), Value::String(seq));
-    }
-    let tura = tura_tla(p);
-    let tlo = if tura.is_empty() {
-        Value::Null
-    } else {
-        let mut m = Map::new();
-        m.insert("tura".to_owned(), Value::String(tura));
-        m.insert(
-            "sama".to_owned(),
-            Value::Bool(payload_get(p, "sama").is_some_and(prawdziwa)),
-        );
-        Value::Object(m)
-    };
-    out.insert("tlo".to_owned(), tlo);
-    if payload_get(p, "czat").is_some_and(prawdziwa) {
-        out.insert("czat".to_owned(), Value::Bool(true));
-    }
-    out
-}
-
 /// `watek_pelny`: WatekKrotki + członkowie z sesjami, aktywne przebiegi, nieudane do ponowienia i karty.
 fn watek_pelny(
     db: &Rozmowy<BazaSqlite>,
     baza: &BazaSqlite,
     w: &Map<String, Value>,
+    rej: &crate::rejestr::Rejestr,
 ) -> Result<Map<String, Value>, BladSqlite> {
     let wid = w.get("id").and_then(Value::as_str).unwrap_or("");
     let mut out = watek_krotki(w);
@@ -438,13 +331,13 @@ fn watek_pelny(
     let aktywne_val: Vec<Value> = aktywne
         .iter()
         .filter(|p| p.get("zrodlo").and_then(Value::as_str) != Some("nadzor"))
-        .map(|p| Value::Object(widok_przebiegu(p, false, None)))
+        .map(|p| Value::Object(rej.widok(p, false)))
         .collect();
     out.insert("przebiegi_aktywne".to_owned(), Value::Array(aktywne_val));
     let do_ponowienia = db.przebiegi_do_ponowienia(baza, wid, 5)?;
     let ponowienia_val: Vec<Value> = do_ponowienia
         .iter()
-        .map(|p| Value::Object(widok_przebiegu(p, false, None)))
+        .map(|p| Value::Object(rej.widok(p, false)))
         .collect();
     out.insert("przebiegi_do_ponowienia".to_owned(), Value::Array(ponowienia_val));
     let karty = db.karty_watku(baza, wid)?;
@@ -808,7 +701,7 @@ async fn rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     if !id_poprawny(&wid, "w_") {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
-    let seq = stan.hub.kursor();
+    let seq = stan.rej.hub().kursor();
     let wynik = tokio::task::spawn_blocking(move || -> Result<Option<Value>, BladWewnetrzny> {
         let db = stan.wspolna_baza().map_err(|_| BladWewnetrzny)?;
         let baza = db.polaczenie();
@@ -816,7 +709,7 @@ async fn rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         let Some(w) = w else {
             return Ok(None);
         };
-        let pelny = watek_pelny(db.as_ref(), baza, &w).map_err(|_| BladWewnetrzny)?;
+        let pelny = watek_pelny(db.as_ref(), baza, &w, &stan.rej).map_err(|_| BladWewnetrzny)?;
         let mut out = Map::new();
         out.insert("watek".to_owned(), Value::Object(pelny));
         out.insert("seq".to_owned(), Value::String(seq));
@@ -845,6 +738,7 @@ async fn przebieg(State(stan): State<Stan>, request: Request) -> Response {
     if !id_poprawny(&pid, "p_") {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
     }
+    let rej = stan.rej.clone();
     let wynik = tokio::task::spawn_blocking(move || -> Result<Option<Value>, BladWewnetrzny> {
         let db = stan.wspolna_baza().map_err(|_| BladWewnetrzny)?;
         let baza = db.polaczenie();
@@ -852,7 +746,7 @@ async fn przebieg(State(stan): State<Stan>, request: Request) -> Response {
         let Some(p) = p else {
             return Ok(None);
         };
-        let widok = widok_przebiegu(&p, true, Some(&stan.hub));
+        let widok = rej.widok(&p, true);
         let mut out = Map::new();
         out.insert("przebieg".to_owned(), Value::Object(widok));
         Ok(Some(Value::Object(out)))
@@ -869,7 +763,7 @@ async fn lista_agentow(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
         return odp;
     }
-    let home = stan.home.clone();
+    let home = stan.rej.home().to_path_buf();
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladWewnetrzny> {
         let (mut agenci, tryb) = agencja(home.as_path());
         let lista = agenci.lista(tryb).map_err(|_| BladWewnetrzny)?;
@@ -893,7 +787,7 @@ async fn lista_rozmowcow(State(stan): State<Stan>, request: Request) -> Response
     }
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladWewnetrzny> {
         let db = stan.wspolna_baza().map_err(|_| BladWewnetrzny)?;
-        let lista = lista_rozmowcow_sync(db.as_ref(), stan.home.as_path()).map_err(|_| BladWewnetrzny)?;
+        let lista = lista_rozmowcow_sync(db.as_ref(), stan.rej.home()).map_err(|_| BladWewnetrzny)?;
         let mut out = Map::new();
         out.insert("rozmowcy".to_owned(), Value::Array(lista));
         Ok(Value::Object(out))
