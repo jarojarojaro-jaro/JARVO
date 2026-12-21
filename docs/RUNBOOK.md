@@ -7,7 +7,7 @@ Szczegóły instalatora i manifestu narzędzi są w [INSTALER.md](INSTALER.md) i
 
 | Co | Po co | Uwagi |
 |---|---|---|
-| Komputer Linux, macOS albo Windows | instalacja natywna | bez Dockera (`jarvo/bootstrap/install.sh` albo `install.ps1`) |
+| Komputer Linux, macOS albo Windows | instalacja natywna | `jarvo/bootstrap/install.sh` albo `install.ps1` |
 | Konto ChatGPT (Codex) albo klucz API | modele floty | domyślnie `openai-codex` (`gpt-6-luna`); alternatywy (`openrouter`, `commandcode`, `commandcode-anthropic`) przez kartę **Mózg** w panelu |
 | Klucz Pexels / Pixabay (opcjonalnie) | ujęcia stock dla Wideografa | `PEXELS_API_KEY` / `PIXABAY_API_KEY` w ustawieniach panelu |
 | [Tailscale](https://tailscale.com) (opcjonalnie) | prywatny dostęp z telefonu | panel w sieci Tailscale z logowaniem kluczem jednorazowym ([HQ.md](HQ.md)) |

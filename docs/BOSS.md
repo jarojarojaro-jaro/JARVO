@@ -13,7 +13,7 @@ Inspiracja: kontrakt pierwszego oficera z [firstmate](https://github.com/kunchen
 
 > **Wszystko, co ważne, jest zapisane poza głową modelu.**
 
-Model zapomina: kompresja kontekstu, nowe sesje, restart kontenera. Dlatego Jarvo nie trzyma
+Model zapomina: kompresja kontekstu, nowe sesje, restart procesu. Dlatego Jarvo nie trzyma
 stanu „w rozmowie”, tylko w trzech trwałych miejscach:
 
 | Co | Gdzie | Kto pisze |
@@ -149,7 +149,7 @@ w pierwszym spotkaniu, a serwis sprawdza to minutę po starcie i potem co 5 minu
 już przy instalacji). Bez mózgu czekają. Wyłączasz je poleceniem `jarvo rutyny off` i wtedy zostają wyłączone, aż
 wpiszesz `jarvo rutyny on`; stan pokazuje `jarvo rutyny status`. Instalacja, na której rutyny już działają albo są
 wyłączone przez Ciebie, po `jarvo update` zachowuje swój stan
-(VPS z kontenerem: `scripts/install-fleet.sh --resume-cron` albo `hermes -p jarvo cron resume <id>`).
+(sterowanie z CLI: `jarvo rutyny on|off` albo `hermes -p jarvo cron resume <id>`).
 
 Raport rutyny trafia do panelu: cel `deliver` to `local` (`@@ROUTINE_DELIVER@@`, `@@AGENT_ROUTINE_DELIVER@@`
 i `@@AGENT_DELIVER@@` z `scripts/build.py`), Hermes zapisuje raport w `profiles/<profil>/cron/output/<rutyna>/`,
@@ -325,7 +325,7 @@ albo robi zadanie sam (szybkie i przekrojowe) z adnotacją „poza snajperami”
 
 ## 10. Co jest weryfikowane w fazie 0
 
-Stan według [PLAN.md §6](PLAN.md#6-roadmapa): ✅ sprawdzone lokalnie · 🟡 zakodowane, czeka na test na VPS
+Stan według [PLAN.md §6](PLAN.md#6-roadmapa): ✅ sprawdzone lokalnie · 🟡 zakodowane, czeka na test na żywo
 z prawdziwymi modelami.
 
 - 🟡 snajper → samokontrola DoD + strażnik wtyczki → `kanban_complete` → Jarvo odbiera wynik,

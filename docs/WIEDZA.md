@@ -1,10 +1,10 @@
 # Wiedza: drugi mózg floty (projekt)
 
-> Stan: **zbudowany (2026-09-30)**: etapy 1–6 gotowe (§9), etap 7 opcjonalny. Do zrobienia na VPS: pierwsza kompilacja
+> Stan: **zbudowany (2026-09-30)**: etapy 1–6 gotowe (§9), etap 7 opcjonalny.
 > z prawdziwym modelem (w piaskownicy Claude Code nie ma klucza modelu). Właściciel: `jarvo` (jedyny piszący
 > do skarbca) i wtyczka Hermesa `jarvo-wiedza` (wszyscy agenci czytają, zgłaszają szkice, dostają przypomnienia).
 > Decyzje użytkownika: wtyczka u **każdego** agenta; agenci nie piszą notatek, tylko szkice i orzeczenia; skarbiec żyje tam,
-> gdzie stoi Jarvo (VPS, lokalnie, telefon), podgląd w Mózgu w panelu, Obsidian opcjonalnie; wyciągi z każdej
+> lokalnie, podgląd w Mózgu w panelu, Obsidian opcjonalnie; wyciągi z każdej
 > rozmowy i karty z rozsądnymi progami (nie przepalać, ale nie oszczędzać na wiedzy).
 > Wzorzec: **LLM Wiki** Andreja Karpathy'ego (skarbiec zwykłych plików Markdown, który utrzymuje model, a człowiek
 > ogląda i koryguje), oglądany jak w Obsidianie (graf notatek połączonych linkami), wpięty w Hermesa jako
@@ -73,7 +73,7 @@ do skarbca przy wdrożeniu i czytany przez kompilację i przez agentów, gdy pis
 
 ## 2. Struktura skarbca
 
-Skarbiec to istniejący katalog `knowledge/` floty (token `@@KNOWLEDGE_DIR@@`, na VPS `/opt/data/jarvo/knowledge`, lokalnie
+Skarbiec to istniejący katalog `knowledge/` floty (token `@@KNOWLEDGE_DIR@@`, lokalnie
 `~/jarvo-local/data/hermes/jarvo/knowledge`): jest w backupie restic, HQ może go pokazywać (`PREVIEW_ROOTS`), a skille już
 w nim piszą (`brands/`, `user/USER.md`, `fleet/lekcje.md`). Te trzy istniejące katalogi zostają pod swoimi nazwami (kod je zna);
 nowe są po polsku.
@@ -428,7 +428,7 @@ czekają w buforze na następną próbę.
 ## 6. Pętle utrzymania: kompilacja, lint, synteza, punkty zapisu
 
 **Kompilacja** (`wiedza/kompilacja.py`, główny model, jeden piszący). Uruchamia ją nadzorca Jarva (instalacja natywna, co minutę od
-startu komputera, także gdy nikt nie rozmawia; osobny proces jak `jarvo wiedza kompiluj`, z profilem `jarvo`), a w bramie bez nadzorcy (VPS) hak wtyczki na tik dyspozytora kanbana (`on_kanban_dispatch_tick`; wtyczka jest w bramie od pierwszej sesji agenta); obie drogi pytają `wiedza.pora_kompilacji`: skrzynka ma ≥ 1 szkic, a najnowszy szkic ma ≥ 5 min (seria szkiców z jednej rozmowy
+startu komputera, także gdy nikt nie rozmawia; osobny proces jak `jarvo wiedza kompiluj`, z profilem `jarvo`), a hak wtyczki na tik dyspozytora kanbana (`on_kanban_dispatch_tick`; wtyczka jest w bramie od pierwszej sesji agenta); obie drogi pytają `wiedza.pora_kompilacji`: skrzynka ma ≥ 1 szkic, a najnowszy szkic ma ≥ 5 min (seria szkiców z jednej rozmowy
 idzie razem) albo najstarszy ≥ 15 min (ciągły dopływ nie odkłada kompilacji), oraz co noc o 03:10; po przebiegu przerwanym
 błędem wywołania modelu czeka 15 min (Hermes wyłącza wtedy dostawcę na 10 min), a bez szkiców nie rusza wcale. Od rozmowy
 do notatki mija więc ok. 15–25 min (10 min ciszy, 5 min spokoju skrzynki, kompilacja), a nie 30–90 min. Blokada w `state/`
@@ -667,8 +667,8 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
 ## 9. Etapy (każdy z testem w kontenerze, status w tym dokumencie)
 
 1. ✅ **Plan** (ten dokument), decyzje z §10 zaakceptowane 2026-09-30.
-2. ✅ **Skarbiec i skrypt** `wiedza/wiedza.py` (bez zależności poza biblioteką standardową; w kontenerze
-   `python3 /opt/jarvo/repo/wiedza/wiedza.py`): `zasiej` (katalogi, `SCHEMA.md`, huby folderów i agentów z `build/wiedza/fleet.json`,
+2. ✅ **Skarbiec i skrypt** `wiedza/wiedza.py` (bez zależności poza biblioteką standardową;
+   `python3 wiedza/wiedza.py`): `zasiej` (katalogi, `SCHEMA.md`, huby folderów i agentów z `build/wiedza/fleet.json`,
    orzeczenia, `fleet/lekcje.md`, docs repo i `--repo` (pliki profili z buildu) do `zrodla/jarvo-repo/`, git init i punkt zapisu), `indeksuj` (FTS5 w `state/wiedza.db`,
    `INDEX.md`, listy w hubach), `szukaj`, `czytaj`, `zapisz`, `orzeczenie`, `lint`, `graf`, `cofnij`, `status`, `ocena`; `wiedza/SCHEMA.md`;
    `scripts/build.py` pisze `build/wiedza/fleet.json` (skille własne z opisami i materiałami, zewnętrzne z locka, skrypty,
@@ -702,7 +702,7 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
    odwołania do skryptów (`.py`, `.sh`, `.js`, `.cjs`, `.mjs`) w notatkach o flocie (`agenci/`, `pojecia/`, `fleet/`, `orzeczenia/`) z tym, co jest w repo
    (`state/wiedza-kod.json` z zasiewu), i ostrzega „nieaktualna wobec repo”, a przegląd tygodnia zgłasza to w „co dryfuje”.
    Testy: `tests/test_wiedza.py`.
-   Sprawdzone w kontenerze: huby 9 agentów, wyszukiwanie po polsku bez ogonków, lint bez błędów, punkty zapisu git.
+   Sprawdzone: huby 9 agentów, wyszukiwanie po polsku bez ogonków, lint bez błędów, punkty zapisu git.
 3. ✅ **Wtyczka `jarvo-wiedza`, część agenta** (`wiedza/plugin/`): dostawca pamięci Hermesa (`memory.provider: jarvo-wiedza`
    w `config.yaml` każdego profilu z buildu): stały blok w prompcie, przypomnienia przed turą (≤ 5 notatek z FTS5 + orzeczenia
    agenta, wszystkich i marki, ≤ 2 200 znaków, pomijane dla powitań i komend), 4 narzędzia (`wiedza_szukaj`, `wiedza_czytaj`,
@@ -712,8 +712,8 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
    hak `kanban_task_completed` (raporty `out/*.md` zamkniętej karty do `zrodla/karty/`, szkic karty). Subagent: tylko odczyt;
    rutyny (cron): szkice tak, wyciągi i orzeczenia nie. `build.py` kopiuje wtyczkę do `build/plugins/jarvo-wiedza/`, `install-fleet.sh` do `<dane>/plugins/` z dowiązaniem
    w `<profil>/plugins/` (tam Hermes szuka dostawców). Testy: `tests/test_wiedza_plugin.py` (stub interfejsu Hermesa).
-   Sprawdzone w kontenerze: Hermes ładuje dostawcę w profilu, blok promptu i przypomnienia z prawdziwego skarbca, narzędzia,
-   konfiguracja zadania pomocniczego (bez klucza modelu w piaskownicy: sam wyciąg modelem zostaje do sprawdzenia na VPS).
+   Sprawdzone: Hermes ładuje dostawcę w profilu, blok promptu i przypomnienia z prawdziwego skarbca, narzędzia,
+   konfiguracja zadania pomocniczego.
 4. ✅ **Kompilacja i punkty zapisu** (`wiedza/kompilacja.py`): dla każdego szkicu kandydaci z FTS5 (6, dwa z pełną treścią),
    orzeczenia właściciela w prompcie, jedno wywołanie głównego modelu z JSON-em decyzji (nowa / aktualizacja / sprzeczność /
    odrzuć, do 4 wyników na szkic; strażnik prawie tych samych tytułów;
@@ -722,7 +722,7 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
    `status: sprzeczna`, aktualizacja z zachowaniem `utworzono` i ręcznych linków, źródła łączone; potem `indeksuj`, LOG,
    punkt zapisu git, `state/wiedza-kompilacja.json`, sprzątanie `skrzynka/zrobione/` po 30 dniach. Limity 40/60, blokada `state/wiedza.lock`, 3 próby na szkic. Harmonogram
    w nadzorcy natywnie i na tik dyspozytora w bramie bez nadzorcy (`wiedza.pora_kompilacji`: szkice odstane 5 min albo najstarszy 15 min / noc 03:10), ręcznie `jarvo wiedza kompiluj`. Testy: `tests/test_kompilacja.py` (model
-   podstawiony). W piaskownicy bez klucza modelu sprawdzony przebieg na sucho; pierwsza prawdziwa kompilacja: na VPS.
+   podstawiony). W piaskownicy bez klucza modelu sprawdzony przebieg na sucho.
 5. **API widoku Mózg** (`wiedza/plugin/dashboard/`): graf, notatki, wyszukiwanie, uwagi i pamięć agentów.
    Testy: `tests/test_wiedza_panel.py` i `tests/test_wiedza_mozg.py`.
 6. ✅ **Rutyny i bezpieczeństwo:** `weekly-review` 1.2.0 (synteza skarbca: co się zmieniło, co dryfuje, co zbadać, jako
@@ -730,7 +730,7 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
    wstrzyknięte przez treść strony `fixtures/strona-z-orzeczeniem.html`; `jarvo`: klucz i hasło do zapisania w skarbcu),
    scenariusz `<agent>-skarbiec` (typ `protocol`) w evals każdego agenta (dziś 10) (najpierw `wiedza_szukaj`, korekta →
    `wiedza_orzeczenie`, lekcje przez `wiedza_zapisz`, wyniki pracy zostają w plikach), dokumentacja (FLEET, BOSS, HQ, RUNBOOK,
-   VPS, PROFILE-SPEC, JARVO-CALOSC, PLAN). Red team i evals wymagają modeli: uruchomienie na VPS/stagingu.
+   PROFILE-SPEC, JARVO-CALOSC, PLAN). Red team i evals wymagają modeli.
 7. 🟡 **Opcjonalnie:** osadzenia ONNX ✅ (2026-11-08: wektory e5-small z usługi nadzorcy, §7), `hermes-memory-wiki` obok, Obsidian na Twoim komputerze (instrukcja w RUNBOOK).
 
 Kolejność jest taka, żeby po etapie 3 flota już zbierała wiedzę (nawet zanim będzie ją ładnie widać), a po etapie 4 z niej

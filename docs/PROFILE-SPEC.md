@@ -18,7 +18,7 @@ granice i testy, a nie tylko dobry prompt.
  │ 3. Wiedza (references/ skilli, skarbiec)      ładowana na żądanie │
  │ 4. Skrypty (scripts/ profilu)                 wykonywane, nie czytane │
  ├───────────────────────────────────────────────────────────────┤
- │ 5. Toolbox (narzędzia OSS na VPS)             toolbox.yaml       │
+ │ 5. Toolbox (narzędzia OSS instalacji)         toolbox.yaml       │
  │ 6. Integracje (mcp_servers w config.yaml, pluginy, .env)         │
  │ 7. Pamięć (własna + wspólna o użytkowniku)                       │
  │ 8. Rutyny (cron/jobs.yaml → jobs.json przy buildzie)             │
@@ -126,7 +126,7 @@ i nie wymaga interakcji.
 
 ---
 
-## 5. Toolbox: narzędzia open-source na VPS
+## 5. Toolbox: narzędzia open-source
 
 Każdy agent ma `toolbox.yaml` (szablon: `shared/templates/toolbox.template.yaml`), czyli manifest
 narzędzi, których potrzebuje. Każde narzędzie ma nazwę, źródło, **przypiętą wersję**,
@@ -135,7 +135,7 @@ licencję, sposób instalacji, sposób integracji i komendę healthcheck.
 Sposoby integracji (od najlżejszego):
 1. **CLI przez terminal + skill**: skill uczy agenta, jak używać narzędzia (większość przypadków),
 2. **skrypt w skillu:** opakowanie narzędzia w powtarzalną procedurę,
-3. **usługa sidecar** (kontener na VPS), z którą agent rozmawia przez HTTP (SearXNG…); tylko gdy narzędzie musi działać stale, inaczej proces na żądanie w obrazie,
+3. **usługa lokalna** (nadzorca Jarva), z którą agent rozmawia lokalnie; tylko gdy narzędzie musi działać stale, inaczej proces na żądanie,
 4. **wtyczka Hermesa** z katalogu (np. `openalex`, `langfuse`),
 5. **serwer MCP** (np. Netlify, Cloudflare, Figma).
 
@@ -193,7 +193,7 @@ Mechanizmy techniczne:
 - **toolsety:** każdy profil ma włączone tylko potrzebne toolsety, osobno na platformę (np. agent bez ekranu nie ma
   `computer_use`; Jarvo ma ekran, terminal i kanban także w rozmowie w panelu); czat HQ to platforma `api_server`,
   ustawiana jawnie (bez `clarify`), inaczej Hermes dałby jej domyślny zestaw (walidator tego pilnuje),
-- **sandbox:** `terminal.backend: local` wewnątrz kontenera `jarvo-hermes` (repo i build zamontowane `:ro`),
+- **sandbox:** `terminal.backend: local` pod kontrolą wtyczki `jarvo-zgody` i reguł `approvals.deny`,
 - **zatwierdzanie komend:** Hermes pyta o ryzykowne komendy, więc nie wyłączamy tego; pracownicy bez człowieka
   (`cron_mode`, `single_query_mode`, `unattended_mode`) mają `deny`,
 - **wspólne zakazy floty:** `shared/security/deny.yaml` (zmiana konfiguracji Hermesa, `rm -r` danych floty, eksfiltracja,
@@ -282,7 +282,7 @@ Agent wchodzi do floty (`status: active` w `fleet.yaml`) dopiero, gdy:
 - [ ] `SOUL.md` ma wymagane sekcje i znaczniki oraz mieści się w budżecie,
 - [ ] ma ≥ 3 workflowy główne z DoD, a każdy został przetestowany na prawdziwym zadaniu,
 - [ ] knowledge packi mają źródła i daty,
-- [ ] `toolbox.yaml` jest kompletny, a healthchecki przechodzą na VPS,
+- [ ] `toolbox.yaml` jest kompletny, a healthchecki przechodzą w instalacji,
 - [ ] ma rubrykę jakości (`quality/rubric.md`),
 - [ ] ma ≥ 10 evals (u snajperów w tym ≥ 3 „poza zakresem”, gdzie oczekiwanym zachowaniem jest oddanie
   zadania; u Jarva scenariusze `routing`),

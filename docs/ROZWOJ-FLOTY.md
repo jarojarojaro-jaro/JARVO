@@ -16,7 +16,7 @@ Z tego wynikają cztery reguły tego planu:
 - **Każdy agent dostaje jedną „sygnaturę”:** wynik, który można komuś pokazać i od razu sprawdzić.
 - **Kroki opisane tylko w prompcie zamieniamy na skrypty** tam, gdzie decyduje o jakości (sprawdzenia,
   limity, obliczenia). Model pisze i ocenia, skrypt liczy i weryfikuje.
-- **Bez nowych usług działających cały czas** na VPS 8 GB, chyba że pomiar pokaże, że się mieszczą.
+- **Bez nowych usług działających cały czas** przy 8 GB RAM, chyba że pomiar pokaże, że się mieszczą.
 - **Uprawnienia ogranicza klucz, nie prompt:** tokeny tylko do odczytu, poczta bez prawa wysyłki, wydatki
   i publikacje zawsze przez zgodę (A2).
 
@@ -119,7 +119,7 @@ raz. Działa, zanim ktokolwiek podłączy konto reklamowe.
 
 Uczciwie: modele marketing mix (Meridian, PyMC-Marketing, Robyn) potrzebują 2–3 lat danych tygodniowych
 i są za ciężkie; `eksperyment.py` i `planer.py` wystarczą małej firmie. Odrzucone: scrapowanie bibliotek
-reklam, płatne API scraperów, nieoficjalne MCP z tokenami do zapisu, klucze mogące wydawać pieniądze w kontenerze.
+reklam, płatne API scraperów, nieoficjalne MCP z tokenami do zapisu, klucze mogące wydawać pieniądze w profilu agenta.
 
 ### 5.3 Jarvo: „osobiste biuro”
 
@@ -164,7 +164,7 @@ w Wayback, datą i hashem, a skrypt potwierdza, że cytat naprawdę tam jest.
 | 4 | Statystyki z pochodzeniem | [GUS BDL](https://api.stat.gov.pl/Home/BdlApi) i Eurostat: wartość, zmienna, jednostka, rok i adres zapytania, które ją odtwarza | S–M |
 | 5 | Nauka i wcześniejsze fact-checki | skill `paper-lookup` z [scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills) (MIT, tylko ten jeden), wycofane publikacje z Crossref, Google Fact Check Tools | S |
 | 6 | `seo_fraz.py` i stan monitoringu | podpowiedzi wyszukiwarki i zrzut top 10 do `research-seo`; plik stanu między przebiegami `monitoring` | S–M |
-| 7 | (opcjonalnie) [changedetection.io](https://github.com/dgtlmoon/changedetection.io) | zmiany na stronach z diffem i kopią w Wayback; bez kontenera Chrome, po pomiarze RAM | M |
+| 7 | (opcjonalnie) [changedetection.io](https://github.com/dgtlmoon/changedetection.io) | zmiany na stronach z diffem i kopią w Wayback; po pomiarze RAM | M |
 
 Odrzucone: `mcp-wayback-machine` (licencja niekomercyjna), `waybackpy` (martwy od 2022), płatne odwrotne
 wyszukiwanie obrazów, pakiety OSINT profilujące ludzi, PyMuPDF (AGPL; zamiast niego pdfplumber).
@@ -183,9 +183,9 @@ zasobu, karuzela jako PDF dla LinkedIna i PNG dla Instagrama.
 | 4 | Biblioteka 8–10 szablonów | karuzela, PDF na LinkedIn, promocja, miniatura; sprawdzenie układu przy renderze (przepełnienie, minimalny font) | S–M |
 | 5 | Zasoby z licencją i oznaczenie AI | [Openverse](https://api.openverse.org/v1/) i Pexels (dźwięki z Openverse ma już Wideograf: `stock.py --typ dzwiek`); IPTC `DigitalSourceType=trainedAlgorithmicMedia` w obrazach AI (exiftool), bo od 2.08.2026 obowiązuje art. 50 AI Act | S |
 | 6 | (opcjonalnie) LanguageTool po polsku | własna instancja, 0,5–1 GB RAM: sieć na literówki i gramatykę, nie ocena stylu; tylko po pomiarze | M |
-| 7 | Publikacja | Postiz poza VPS (osobny mały serwer albo Postiz Cloud) albo eksport ICS/CSV do ręcznego importu | S |
+| 7 | Publikacja | Postiz jako zewnętrzna usługa (osobny mały serwer albo Postiz Cloud) albo eksport ICS/CSV do ręcznego importu | S |
 
-Odrzucone: pełny Postiz na VPS floty, Satori obok Chromium, Polotno (od 249 $/mies.), lokalne modele obrazów
+Odrzucone: pełny Postiz razem z flotą, Satori obok Chromium, Polotno (od 249 $/mies.), lokalne modele obrazów
 na CPU, kolejne paczki angielskich skilli marketingowych.
 
 ### 5.6 Web i Wideograf
@@ -275,7 +275,7 @@ więc dokładamy mu prawną część tego samego audytu:
 | E. Konta reklamowe | Skarbiec faza 1, MCP tylko do odczytu (5.2 #6–7) | ok. tydzień | Meta `ads_read`, Google rola „tylko odczyt” |
 
 Każdy etap kończy się tak jak dotąd: testy, evals, red team dla nowych wejść z sieci, wdrożenie i próba
-w działającym kontenerze, dokumentacja.
+w działającej instalacji, dokumentacja.
 
 ## 8. Decyzje dla Ciebie
 
@@ -284,8 +284,8 @@ w działającym kontenerze, dokumentacja.
 | R1 | Kolejność etapów z §7 | **Tak, jak w tabeli:** najpierw naprawy i rzeczy bez kont, potem Twoje konta |
 | R2 | Jakiej poczty i kalendarza używasz (Gmail/Google, Microsoft 365, inna)? | od tego zależy wybór serwera MCP w 5.3 |
 | R3 | Zadania: Todoist, Notion czy plik w skarbcu? | **plik w skarbcu**, jeśli nie używasz żadnej z tych aplikacji |
-| R5 | Postiz | **poza VPS** (Postiz Cloud albo mały osobny serwer) albo eksport ICS/CSV |
-| R6 | LanguageTool i changedetection.io | **dopiero po pomiarze RAM** na VPS |
+| R5 | Postiz | **usługa zewnętrzna** (Postiz Cloud albo mały osobny serwer) albo eksport ICS/CSV |
+| R6 | LanguageTool i changedetection.io | **dopiero po pomiarze RAM** |
 | R8 | Baza Konkurencyjności przez nieopisane API strony | **tak, ostrożnie:** małe tempo, a gdy przestanie działać, eksport listy projektów |
 
 ## 9. Źródła

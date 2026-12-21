@@ -14,7 +14,7 @@
 Jarvo to **prywatny asystent AI zbudowany na Hermes Agent (Nous Research)**: na zewnątrz jeden
 asystent, a w środku **flota wyspecjalizowanych agentów („snajperów”)** prowadzona przez **Jarva**
 (szef floty). Ty gadasz z Jarvem (albo z konkretnym specjalistą), a on rozdziela pracę, odbiera
-wyniki zamkniętych zadań i oddaje jeden rezultat. Działa natywnie na Twoim komputerze (bez Dockera) i niczego nie zapomina.
+wyniki zamkniętych zadań i oddaje jeden rezultat. Działa natywnie na Twoim komputerze i niczego nie zapomina.
 
 **Kluczowa zasada:** nie forkujemy Hermesa. Repo jest jedynym źródłem prawdy: w instalacji (`~/.local/share/jarvo`)
 nic nie edytujemy ręcznie. Płatności i zakupy tylko za zgodą człowieka; resztę pracy (logowanie, wysyłka, publikacja,
@@ -130,7 +130,7 @@ aplikacje partnerów oddzielone od aplikacji firmy). Etap 2: `nowa-aplikacja` i 
 expo-go`, ikony z logo albo inicjałów, zrzuty iPhone 17 Pro Max i Pixel w obu motywach z kontrolami). Etap 3:
 `bramka-aplikacji` (rubryka 10 osi, werdykt PASS / REVISE / BLOCK, testy wrogie: `wrogie.cjs` w przeglądarce,
 `urzadzenie.py` na Androidzie przez adb, `ios_ci.py` w symulatorze iOS na GitHub Actions) i telefon testowy floty
-(`jarvo android on`: emulator Google przy KVM albo Redroid przy binderze, ekran w HQ przez proxy `:9122` z tokenem).
+(`jarvo android on`: prawdziwy telefon przez USB/Wi-Fi, ekran w osobnym oknie scrcpy przez `jarvo android ekran`).
 Etap 4: `pakiet-do-sklepow` (`sklep_check.py`: 44 punkty z dowodem i numerem wytycznej, czyta konfigurację po wtyczkach,
 AAB, IPA, metadane, obrazy i adresy; `pakiet.py`: szkic karty, grafiki Google, zrzuty w wymiarach sklepów bez alfy
 i galeria w podglądzie HQ). Etap 5: `wydanie` (`wydanie.py`: plan i bramki, EAS Build, pobranie AAB i IPA z listą
@@ -256,7 +256,7 @@ pytania właściciela i bez zatrzymania zadania) i **reguła 17: zgoda A2 dotycz
 
 ## 4. Infrastruktura (natywnie)
 
-Od etapu E13 ([NATYWNIE.md](NATYWNIE.md)) Jarvo działa **natywnie, bez Dockera**, na komputerze właściciela
+Jarvo działa **natywnie** na komputerze właściciela
 (stan z `jarvo status`): katalog `~/.local/share/jarvo` z `program/` (wersje kodu, Hermes z przypiętego commitu,
 narzędzia z sumą sha256, venvy), `dane/` (HERMES_HOME: profile, skarbiec, misje, kanban), `build/` (build floty),
 `nakladka/` (prywatna nakładka) i `stan/`. Usługa `systemd --user` `jarvo.service` (autostart z linger, także bez
@@ -276,7 +276,7 @@ przez `reasoning_effort`). Presety alternatywne w `fleet.yaml` (`models.presets`
 Haiku 4.5), `commandcode` (DeepSeek/Kimi), `commandcode-anthropic` i inne. Fallback, gdy główny model odmówi.
 Dostawcę zmienia karta „Mózg” w panelu (`hq/plugin/mozg.py`: klucz albo logowanie ChatGPT, wybór w
 `<dane>/jarvo/state/dostawca-modeli.json`, build stosuje go przy każdej aktualizacji) albo `JARVO_MODEL_PROVIDER`
-(na VPS w `compose/jarvo.env`); modele pojedynczo `JARVO_MODEL_FRONTIER/STRONG/FAST` i `JARVO_MODEL_FALLBACK`
+(w pliku `konfig/jarvo.env`); modele pojedynczo `JARVO_MODEL_FRONTIER/STRONG/FAST` i `JARVO_MODEL_FALLBACK`
 (np. `commandcode` + `z-ai/glm-5.3-flash`, jak w `tests/test_model_provider.py`).
 
 ---
@@ -284,7 +284,7 @@ Dostawcę zmienia karta „Mózg” w panelu (`hq/plugin/mozg.py`: klucz albo lo
 ## 5. Aplikacja Jarvo (dashboard w przeglądarce)
 
 Przed dashboardem **strona logowania** jak strona tytułowa magazynu: winieta „Jarvo” z robotem CRT, dymek, wejście.
-Instalator i `jarvo open` otwierają ją z **kluczem jednorazowym** w adresie (15 min, jedno użycie, w kontenerze tylko
+Instalator i `jarvo open` otwierają ją z **kluczem jednorazowym** w adresie (15 min, jedno użycie, tylko
 skrót): klucz wpisuje się sam i użytkownik od razu jest w środku ([HQ.md §5](HQ.md#5-motyw-fosfor-wygląd-całego-dashboardu)).
 Przy pierwszym wejściu (w `USER.md` nie ma imienia) czeka **pierwsze spotkanie** na całym ekranie: robot Jarvo mówi lokalnym głosem
 (Matcha męski albo damski, „Zmień mój głos”), pyta bez modelu o imię, firmę, strony i konta oraz cele, a po lewej
@@ -336,7 +336,7 @@ Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA
   (`--password`, `password-stdin`), logowania w cudze konta (accounts.google.com, YouTube Studio,
   login.live.com, facebook.com/login), obchodzenia wykrywania automatu (`--user-agent`,
   `navigator.webdriver`, `xvfb-run`, `Xvfb`) i instalacji albo aktualizacji sterownika ekranu w locie
-  (`computer-use install`, `trycua/cua`, `cua-driver`, gniazda `/opt/jarvo/komputer`).
+  (`computer-use install`, `trycua/cua`, `cua-driver`, `@@JARVO_DIR@@/komputer`).
 - **Computer use** (`docs/KOMPUTER.md`): Hermes woła sterownik ekranu tylko przez bramkę `komputer/jarvo_cua.py`
   (`HERMES_CUA_DRIVER_CMD`), która odmawia aktualizacji, instalacji i trybu bez ograniczeń; walidator pozwala na
   `computer_use` i klucze `cua:*` tylko agentowi z `komputer: true` i zabrania `approvals.mode: off`.
@@ -421,7 +421,7 @@ nagłówki `curl -sI https://jarvo.pl | grep -i -E "strict-transport|content-sec
 | `evals/<agent>/` | scenariusze testów zachowań (w zakresie, poza zakresem, routing, protokół, bezpieczeństwo) |
 | `scripts/` | build, walidator, deploy, instalacja floty, backupy, evals (runner, pomiar `evalslib.py`, `evals-wyniki.py`), migracja, narzędzia |
 | `hq/` | aplikacja Jarvo, HQ (backend, frontend, demo) |
-| `infra/` | obraz jarvo-hermes, obraz Komputera Jarva (`infra/komputer`), docker-compose z sidecarami, szablony env; `infra/python/natywne/`: locki venvów instalacji natywnej z wejściami i opisem odtworzenia |
+| `infra/` | skrypty i dane wspólne instalacji natywnej: `infra/bin/`, `infra/node/`, `infra/komputer/` (rdzeń zasad i wejścia Komputera), `infra/python/` (locki venvów z wejściami i opisem odtworzenia) |
 | `knowledge/` | szablon brand kitu (`brands/_szablon`); szablon USER.md jest w skillu `onboarding-interview` Jarva |
 | `komputer/` | computer use: bramka sterownika ekranu `jarvo_cua.py` (`HERMES_CUA_DRIVER_CMD`), wtyczka Jarva `plugin/` (narzędzie `komputer`); projekt i etapy w [KOMPUTER.md](KOMPUTER.md) |
 | `pulpit/` | pulpit serwera dla agentów: wtyczka `plugin/` (narzędzie `pulpit`, zamek pulpitu) i silnik `plugin/silnik.py` w Pythonie systemu (AT-SPI, Wnck, Gdk, XTEST); projekt w [PULPIT.md](PULPIT.md) |
@@ -430,14 +430,14 @@ nagłówki `curl -sI https://jarvo.pl | grep -i -E "strict-transport|content-sec
 | `site/` | landing jarvo.pl |
 | `jarvo/` | Jarvo natywnie, w budowie ([NATYWNIE.md](NATYWNIE.md)): `sciezki.py` (katalogi i platforma na trzy systemy), `srodowisko.py` (zmienne procesów Jarva z narzędziami i modelami, bez sekretów i zmiennych obcych), `przenosne.py` (przenośne blokady, zapisy atomowe i ochrona dostępu), `manifest.py` (odczyt `vendor/natywne.lock.json`), `pobieracz.py` (pobieranie z sumą sha256, paskiem i wznawianiem, rozpakowanie z dowiązaniami, `usun` i `zmien_nazwe`), `hermes.py` (Hermes z przypięcia: checkout, uv z sumami także dla zależności budowy, front, bezpieczna konfiguracja), `nadzorca.py` (`jarvo serwis`: brama i panel Hermesa, Komputer Jarva, gdy jest włączony, restart, logi z rotacją, kanał sterowania, trwałe zatrzymanie, co 5 min zatrzymuje na Linuksie scope'y skończonych kart: `sprzatanie_kart.py`), `autostart.py` (zadanie Harmonogramu `Jarvo-<SID>`, LaunchAgent `pl.jarvo.nadzorca`, `jarvo.service` w systemd --user), `zmiany_hosta.py` (dziennik `<stan>/zmiany-hosta.jsonl`, cofany od końca przy odinstalowaniu), `cli.py` (polecenie `jarvo`: instaluj, serwis, up, down, status, panel, chat, logs, autostart, doctor, wiedza, rutyny, update, uninstall, komputer, android, version, help), `instalator.py` (`jarvo instaluj` z paskiem: kroki składane z manifestu, na Windows dziś 42), `aktualizacja.py` (`jarvo update`: nowa wersja z GitHuba obok starej w `<program>/app/<sha12>`, jej instalator, doctor z rozgrzewką, powrót przy błędzie, sprzątanie starych wersji, pomocnik przycisku w panelu), `odinstalowanie.py` (`jarvo uninstall`: stop, autostart off, cofnięcie dziennika zmian hosta, usunięcie katalogów, dane tylko z `--all`, skan śladów), `komputer.py` (Komputer Jarva: ustawienia, przeglądarka z pinu, start przez nadzorcę albo w tle), `android.py` (telefon testowy przez adb i scrcpy), `przy_uzyciu.py` i `manimgx.py` (narzędzia przy pierwszym użyciu), `wiedza_cli.py` (skarbiec i rutyny w `jarvo` i `doctor`), `zgody_cli.py` (doctor: wtyczka zgód w każdym profilu bramy), `start.py` (launcher `python -I -X utf8` dla polecenia i autostartu), `bootstrap/` (instalacja jednym poleceniem: `install.ps1` i `install.sh`, domyślna od etapu E13) |
 | `zgody/` | wtyczka zgód `jarvo-zgody` dla instalacji natywnej: tryby auto (domyślny), projekt, pytaj i pełny jak w Claude Code (hak `pre_tool_call`, polecenie `/tryb`) oraz strażnicy, którzy w każdym trybie, także z człowiekiem i pod YOLO, blokują masowe kasowanie i niszczenie danych, zabicie pracownika karty kanbana (`kill`, `pkill`, `killall`) i decyzję przypisaną właścicielowi bez jego cytatu i czasu; middleware `obraz.py` oddaje obraz z narzędzi MCP (np. `shot` telefonu) modelowi głównemu jako obraz; opis w `zgody/README.md`, budowa i instalacja we flocie w etapie E4 |
-| `install.sh`, `install.ps1`, `bin/jarvo` | `install.ps1` od etapu E13 przekierowuje na `jarvo/bootstrap/install.ps1` (instalacja natywna); `install.sh` i `bin/jarvo` to stara droga z Dockerem, dziś dla serwera (VPS) i starych instalacji (`install.sh` na macOS uruchamia instalację natywną, w WSL podaje polecenie PowerShella): dawniej instalator jednym poleceniem (Linux/WSL2: sam instaluje pakiety i Docker Engine; macOS: Homebrew, Colima, dane w wolumenach Dockera, LaunchAgent; Windows: WSL2 z restartem i dalszym ciągiem, własna dystrybucja `Jarvo`, Docker Engine w niej, autostart): repo do `~/jarvo`, gotowy obraz z GHCR, klucz dostępu do prywatnego repo (`JARVO_TOKEN`), polecenie `jarvo` (`up`, `status`, `update` = `git pull` + instalator, `uninstall`…); opis i plan w [INSTALER.md](INSTALER.md) |
+| `install.sh`, `install.ps1` | `install.ps1` przekierowuje na `jarvo/bootstrap/install.ps1` (instalacja natywna); `install.sh` na macOS uruchamia instalację natywną, w WSL podaje polecenie PowerShella |
 | `requirements-dev.txt` | zależności testów/walidacji (`make dev-deps`: pytest, pyyaml, shellcheck) |
 | `tests/`, `docs/` | testy pytest (w `tests/live/` test aplikacji w przeglądarce dla `scripts/jarvo-e2e.sh`), dokumentacja |
 
 **Dokumenty:** PLAN (wizja/architektura/roadmapa), BOSS (mechanika szefa floty), FLEET (specyfikacja
-agentów), PROFILE-SPEC (anatomia agenta: 10 warstw), TOOLBOX (narzędzia open-source), VPS (infra),
+agentów), PROFILE-SPEC (anatomia agenta: 10 warstw), TOOLBOX (narzędzia open-source),
 HQ (dashboard), ADS (projekt agenta reklam + Skarbiec), LEADY (Łowca leadów), KLIPY (clipmaker),
-WIEDZA (skarbiec wiedzy: drugi mózg floty, projekt do akceptacji), RUNBOOK (wdrożenie krok po kroku), INSTALER (plan instalatora jednym poleceniem na trzy systemy), NATYWNIE (plan przejścia na instalację natywną bez Dockera i WSL), ROZWOJ-FLOTY (plan dopracowania agentów), MOBILE (projekt Twórcy aplikacji),
+WIEDZA (skarbiec wiedzy: drugi mózg floty), RUNBOOK (obsługa instalacji natywnej), INSTALER (instalator jednym poleceniem na trzy systemy), NATYWNIE (architektura instalacji natywnej), ROZWOJ-FLOTY (plan dopracowania agentów), MOBILE (projekt Twórcy aplikacji),
 KOMPUTER (computer use i server use: Komputer Jarva, Jarvo przy ekranie, Ekran w HQ),
 SOURCES (licencje).
 
@@ -453,7 +453,7 @@ SOURCES (licencje).
   `PYTHONUTF8=1`). Na czystej maszynie najpierw `make dev-deps` (pytest, pyyaml i shellcheck z `requirements-dev.txt`).
 - **Instalacja natywna jednym poleceniem** (od etapu E13): nowa zależność do manifestu `vendor/natywne.yaml` (sumy na
   pięć platform, lock z `scripts/natywne.py generuj`), zmiany na komputerze tylko przez `jarvo/zmiany_hosta.py`, Hermes
-  przypięty w `vendor/natywne.yaml`; serwer (VPS) zostaje na obrazie (`infra/Dockerfile`).
+  przypięty w `vendor/natywne.yaml`.
 - **Po każdym dodaniu test na działającej instalacji natywnej**, nie tylko pytest: instalacja próbna w osobnym
   katalogu (`JARVO_ROOT`, bootstrap z `JARVO_REF` albo `jarvo --korzen <katalog> instaluj`; obok starej instalacji
   `jarvo doctor`, `jarvo status`, nowa funkcja użyta naprawdę, GUI przez panel
@@ -491,7 +491,7 @@ SOURCES (licencje).
   w kontenerze dostaje w `config.yaml` `model: {provider: custom, base_url: http://127.0.0.1:9199/v1, default: atrapa}`,
   więc całą drogę wiadomości (gateway, `/v1/runs`, czat w dashboardzie) da się sprawdzić bez prawdziwego modelu.
   Żaden profil w obrazie z niej nie korzysta.
-- **Silnik rozmów bez kontenera:** `tests/test_silnik_rozmow.py` uruchamia prawdziwy wątek silnika i trasy FastAPI
+- **Silnik rozmów:** `tests/test_silnik_rozmow.py` uruchamia prawdziwy wątek silnika i trasy FastAPI
   z atrapą bramy Hermesa `tests/atrapa_bramy.py` (`/v1/runs` z idempotencją, zdarzenia, zgody, steer jak w Hermesie:
   wiersz `steer` ze znacznikiem `[OUT-OF-BAND USER MESSAGE …]` i `pending_steer` jako jeden tekst, stop, dzierżawy
   tury, state.db ze schematem z obrazu); przeploty z przeglądu (Stop, dopisz, Ponów, 429, zgody, strumień) sprawdza

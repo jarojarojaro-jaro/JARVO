@@ -52,7 +52,7 @@ monitoring z bazą) za `superdesigndev/treg` `lead-signals` (Apache-2.0), przepi
 | CEIDG, API v3 Hurtowni danych (`dane.biznes.gov.pl/api/ceidg/v3`, `ceidg.py`) | jednoosobowe działalności (KRS ma spółki): nazwa firmy, NIP, REGON, status, data rozpoczęcia, miejscowość, PKD; telefon, e-mail i www, jeśli przedsiębiorca je podał | darmowy token właściciela (`CEIDG_TOKEN`, [niżej](#token-ceidg)); 1000 zapytań na godzinę | nowa działalność w PKD i miejscu z ICP (`ceidg-nowa-firma`); sam wpis (`ceidg-firma`) daje tylko PKD i kontakt |
 | TED (`api.ted.europa.eu/v3`) | ogłoszenia unijne (także PL), CPV, zamawiający | bez klucza | jw. powyżej progów UE |
 | Strona firmy (`strona.py`) | kontakt, zespół, kariera, technologia (CMS, sklep, analityka, piksele), odcisk strony; dane ukryte w HTML (schema.org JSON-LD, `__NEXT_DATA__`, Nuxt, RSC): nazwa, adres, telefon, e-mail, NIP | publiczna strona, `robots.txt`, uczciwy UA | technologia konkurenta albo brak narzędzia; rekrutacja; zmiana strony |
-| Wyszukiwarka (SearXNG floty) | oferty pracy, newsy, finansowanie, targi, wypowiedzi firm | narzędzie `web_search` | rekrutacja na rolę, inwestycja, ekspansja |
+| Wyszukiwarka Hermesa | oferty pracy, newsy, finansowanie, targi, wypowiedzi firm | narzędzie `web_search` | rekrutacja na rolę, inwestycja, ekspansja |
 | Biała lista VAT (`wl-api.mf.gov.pl`) | status VAT, NIP ↔ KRS | bez klucza; z części chmur odpowiada ochroną antybotową | weryfikacja firmy (opcjonalnie) |
 | REGON (BIR) | nowe podmioty dziennie (także spoza CEIDG i KRS), PKD | bezpłatny klucz użytkownika | poza pierwszą wersją |
 
@@ -87,7 +87,7 @@ Darmowy, jednorazowo, robi to właściciel (agent nie zakłada kont):
    kropkami (zaczyna się zwykle od `eyJ`). Nie przyszedł: Centrum Pomocy Biznes.gov.pl, temat „Hurtownia Danych CEIDG”.
 5. Skopiuj cały token, bez słowa „Bearer”. W Jarvo HQ w lewym górnym rogu wybierz profil `jarvo-lowca`, wejdź
    w **Klucze** → **Własne klucze** → **Dodaj własny klucz**, nazwa zmiennej `CEIDG_TOKEN`, wklej wartość, **Dodaj**.
-   Na serwerze możesz zamiast tego dopisać `CEIDG_TOKEN=…` do `/srv/jarvo/secrets/jarvo-lowca.env` i wdrożyć.
+   Możesz dopisać `CEIDG_TOKEN=…` do pliku sekretów agenta (`konfig/jarvo-lowca.env`).
 6. Sprawdź: napisz Łowcy „sprawdź token CEIDG” (uruchomi `ceidg.py sprawdz`). Ma odpowiedzieć „token działa”.
    Gdy kiedyś zgłosi „zły albo wygasły (401)”, wygeneruj nowy token tak samo i podmień wartość w Kluczach.
 
@@ -141,7 +141,7 @@ out/leady/<projekt>/
 
 1. ✅ Plan (ten dokument).
 2. ✅ Skrypty `krs.py`, `przetargi.py`, `strona.py`, `leady.py` (+ `lowca_lib.py`) z testami offline; sprawdzone
-   na żywych źródłach w kontenerze. e-Zamówienia odcina za kilka ciężkich zapytań z rzędu (strona „Dostęp
+   na żywych źródłach. e-Zamówienia odcina za kilka ciężkich zapytań z rzędu (strona „Dostęp
    zablokowany”): pauza 4 s na zapytanie, pełny dzień dzielony na województwa, blokada = stop. Pokój „Radar” w HQ.
 3. ✅ Profil `jarvo-lowca`: SOUL, 7 skilli, rubryka, 16 scenariuszy evals, dokumentacja floty; wzorzec misji „Leady”
    u Jarva; Łowca nie ma własnej rozmowy, pracuje przez Jarva.

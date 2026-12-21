@@ -13,7 +13,7 @@ Jarvo zostaje nadrzędny: z cudzych projektów bierzemy tylko wzorce i pliki na 
 - **Oś magnetyczna.** Cięcie, usunięcie i wstawienie przesuwają napisy, typografię, uwagi i audio (`remapTimes`
   = `edytor.remap_times`); nowa funkcja nie może tego zepsuć.
 - **Telefon i komputer.** Na telefonie panel od dołu po dotknięciu elementu, na komputerze panel „Ustawienia”.
-- Każdy krok: testy, dokumentacja (HQ.md, README i CHANGELOG Wideografa), wdrożenie i test w kontenerze, osobny commit.
+- Każdy krok: testy, dokumentacja (HQ.md, README i CHANGELOG Wideografa), osobny commit.
 
 ## Krok 1. Oś i cięcie
 

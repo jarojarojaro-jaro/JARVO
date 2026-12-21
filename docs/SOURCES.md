@@ -21,7 +21,7 @@ odczekaniu określonej liczby dni. Wydanie sprzed godziny i sprzed roku przechod
    zmiennych środowiska i sekretów, zaciemniony kod, dołączone binarki. Skille dodatkowo `scripts/skan_skilli.py`.
 4. **Zależności przechodnie:** co nowego wciąga i czy da się je przypiąć.
 5. **Próba na instalacji natywnej** (i w CI `natywnie.yml` na pięciu systemach): działa, gdzie się da także bez
-   sieci; ile zajmuje na dysku (dla VPS także w obrazie).
+   sieci; ile zajmuje na dysku.
 6. **Przypięcie:** dokładna wersja i suma (SHA-256, digest obrazu albo commit).
 7. **Zapis:** `vendor/zrodla.yaml` (przejrzany commit) i wpis tutaj albo w [TOOLBOX.md](TOOLBOX.md) z datą i wynikiem przeglądu.
 
@@ -35,7 +35,7 @@ instaluje dokładny pin bez względu na wiek, a z uv zwalniamy je w `narzedzia.p
 
 | Projekt | Rola | Licencja |
 |---|---|---|
-| [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research) | rdzeń: profile, kanban, cron, gateway, skille, obraz Docker | MIT |
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research) | rdzeń: profile, kanban, cron, gateway, skille | MIT |
 
 Hermesa nie forkujemy: używamy oficjalnego obrazu i rozszerzamy go na krawędziach (profile, skille, narzędzia).
 
@@ -125,7 +125,7 @@ Ustalenie high/critical zatrzymuje build, chyba że ktoś je przeczytał i dopis
 [`vendor/skan-wyjatki.yaml`](../vendor/skan-wyjatki.yaml) (z powodem). Wyjątek jest przypięty do commitu źródła,
 więc po zmianie `rev` w locku nowa wersja cudzego skilla przechodzi przegląd od nowa. Skille z obrazu Hermesa
 tylko raportujemy (Hermes instaluje je jako wbudowane). Ręczny skan kandydata przed dodaniem do locka:
-`python3 scripts/skan_skilli.py <katalog> --hermes-src /opt/hermes`.
+`python3 scripts/skan_skilli.py <katalog> --hermes-src <checkout>`.
 
 | Źródło | Commit | Licencja | Dla kogo |
 |---|---|---|---|
@@ -262,9 +262,9 @@ przekrojami modeli z klocków, bez użycia znaków towarowych ani zasobów produ
 | AGPL-3.0 (Lightpanda, opcjonalnie Postiz) | programy uruchamiamy bez modyfikacji (Lightpanda: plik z wydania 1.0.9 bez żadnych zmian), tylko prywatnie; zmieniona wersja udostępniana przez sieć innym wymagałaby publikacji źródeł |
 | CC-BY-SA-4.0 (getsentry `security-review`, Trail of Bits) | dołączamy **bez zmian**, z atrybucją i licencją przy skillu; tłumaczenie albo przeróbka byłaby adaptacją i musiałaby zostać na CC BY-SA, dlatego metodę Trail of Bits `insecure-defaults` przepisaliśmy własnymi regułami (`security_check.py`), bez kopiowania tekstu. Znaki towarowe (logo Trail of Bits, Sentry) nie są objęte licencją |
 | GPL-2.0 (TigerVNC, xfwm4, iptables w obrazie Komputera) | pakiety Debiana instalujemy bez zmian w obrazie budowanym u użytkownika (my obrazu Komputera nie rozpowszechniamy); źródła są w archiwum Debiana (`apt-get source`), licencje w `/usr/share/doc/<pakiet>/copyright` |
-| MPL-2.0 (Camoufox) | binarkę uruchamiamy bez zmian (w obrazie pomijamy tylko fonty: grupy macOS i Windows, fonty Adobe i Microsoftu z grup Linuksa i Iosevkę); obok niej `/opt/jarvo/camoufox/JARVO-ZRODLO.txt` wskazuje kod źródłowy (repo daijro/camoucat, tag wersji), licencje Firefoksa są w przeglądarce (`about:license`); natywnie paczkę pobiera instalator u źródła przy pierwszym użyciu, bez zmian poza usunięciem grup fontów macOS i Windows na Linuksie (czy pomijać fonty innych systemów na Windows i macOS, decyduje właściciel) |
+| MPL-2.0 (Camoufox) | paczkę pobiera instalator u źródła przy pierwszym użyciu, bez zmian poza usunięciem grup fontów macOS i Windows na Linuksie; licencje Firefoksa są w przeglądarce (`about:license`) |
 | GPL-3.0-or-later (koło ManimGX na Linuksa) | koło instalujemy z PyPI bez zmian (sumy sha256), tylko w dodatku `manim`, który użytkownik buduje u siebie; my go nie rozpowszechniamy (obraz z GHCR jest bez dodatków). Kod źródłowy: repo academa-labs/manimgx (tag wersji). Filmy to wynik programu: licencja koła ich nie obejmuje |
-| OpenRAIL-M, wersja Datalab (modele Indra OCR) | redystrybuujemy wagi w obrazie **bez zmian**, z `LICENSE` i kartą modelu obok (`/opt/jarvo/models/indra-ocr`, `JARVO-ZRODLO.txt`); warunki: przychód i finansowanie poniżej 20 mln USD, Jarvo nie konkuruje z Datalab (OCR ani parsowanie dokumentów jako usługa), ograniczenia użycia z licencji obowiązują każdego, komu dajemy obraz. Zmiana któregoś warunku = nowy przegląd, zanim obraz pójdzie dalej |
+| OpenRAIL-M, wersja Datalab (modele Indra OCR) | wagi pobierane z przypiętej rewizji i sumą bez zmian, z `LICENSE` i kartą modelu obok; warunki: przychód i finansowanie poniżej 20 mln USD, Jarvo nie konkuruje z Datalab (OCR ani parsowanie dokumentów jako usługa), ograniczenia użycia z licencji obowiązują każdego odbiorcę |
 | CC-BY-4.0 (model Parakeet) | uznanie autorstwa (NVIDIA) i opis zmiany (eksport ONNX i int8 zrobił istupakov) w tym pliku, karta modelu obok wag; model pobierany z Hugging Face (natywnie z przypiętej rewizji i sumą), nie redystrybuujemy go |
 | CC-BY-SA-4.0 (model Matcha-TTS-PL v2) | redystrybuujemy wagi w obrazie **bez zmian**, z `LICENSE`, `ATTRIBUTION.md` (źródła danych treningowych) i kartą modelu obok oraz atrybucją w tym pliku; port fonemizera (`jarvo_tts_matcha.py`) jest adaptacją, więc zostaje na CC BY-SA 4.0 z atrybucją w nagłówku (nasz normalizator `jarvo_tts_pl.py` to osobny plik). Mowa z modelu to głos syntetyczny: oznaczamy ją tak w opisie filmu i przy oddaniu klientowi, nie udajemy nią prawdziwej osoby |
 | GPL-2.0 i GPL-3.0 (instalacja natywna: Git for Windows, FFmpeg z BtbN i od Riedla, pandoc, espeak-ng w kole `espeakng-loader`, x264 w kołach ManimGX, części GPL w kole opencv dla macOS) | pliki pobiera instalator u źródła (wydania na GitHubie, serwer Riedla, PyPI) z przypiętą sumą i uruchamia bez zmian; my ich nie hostujemy, więc nie rozpowszechniamy i nie musimy udostępniać źródeł. Lustro w wydaniach Jarva (I21) by to zmieniło: trzeba by udostępnić odpowiadające źródła (FFmpeg w commicie buildu, skrypty budowy BtbN `6c9aec5` i Riedla `6a611e1` ze źródłami bibliotek, tag Git for Windows). Filmy i dokumenty to wynik programu: licencja ich nie obejmuje |

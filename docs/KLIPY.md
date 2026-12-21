@@ -14,7 +14,7 @@ napisy, tytuł, muzykę, a eksport robi nową wersję.
 ## 1. Przepływ
 
 ```
-  Ty: plik (czat HQ 📎) + „zrób rolki z tego”                   (link: transkrypcja-filmu pobiera; YouTube z VPS bywa blokowany)
+  Ty: plik (czat HQ 📎) + „zrób rolki z tego”                   (link: transkrypcja-filmu pobiera nagranie)
         │
         ▼
   ① klipy.py przygotuj <nagranie>            skrypt, 0 tokenów
@@ -105,7 +105,7 @@ Plik `skills/wideo/clipmaker/references/master-prompt.md`, czytany zawsze przed 
 
 ## 5. Ograniczenia i decyzje
 
-- **VPS 8 GB:** transkrypcja 1 h nagrania to ~6–12 min Parakeeta (jedna naraz, ~1,2 GB RAM); render rolki
+- **Zasoby (8 GB RAM):** transkrypcja 1 h nagrania to ~6–12 min Parakeeta (jedna naraz, ~1,2 GB RAM); render rolki
   30–60 s w ~0,5–1× czasu rzeczywistego. Rolki renderują się jedna po drugiej.
 - **Kadr na twarz** (od 2026-10-03, za openshorts): YuNet z OpenCV Zoo (MIT, 230 KB, ONNX na CPU, ~15 ms na
   klatkę) przez `twarze.py`; wynik w `<nagranie>.twarze.json`. Kadr jest stały w obrębie ujęcia (edytor nie ma
@@ -119,7 +119,7 @@ Plik `skills/wideo/clipmaker/references/master-prompt.md`, czytany zawsze przed 
 - **Prawa:** tylko materiał użytkownika albo z jego zgodą (jak w każdym montażu nagrań).
 - **Publikacja** rolek na platformy: poza zakresem (A2, osobna decyzja).
 
-## 6. Kolejność budowy (każdy krok: commit, testy, test w kontenerze i w zalogowanym edytorze HQ)
+## 6. Kolejność budowy (każdy krok: commit, testy, test w zalogowanym edytorze HQ)
 
 1. ✅ kadr `fx`/`fy`/`zoom` (eksport + podgląd + suwaki, `projekt.py kadr`),
 2. ✅ napisy karaoke (rysowanie, edycja, eksport jedną warstwą, `projekt.py napisy --karaoke` i `render`),

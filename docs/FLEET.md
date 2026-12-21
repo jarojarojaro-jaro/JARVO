@@ -107,7 +107,7 @@ Mechanizm:
   systemu. Jarvo i inżynier floty (jeśli instalacja go ma) wiedzą wszystko; agenci bez `marka` widzą całość;
 - jeden przydzielony telefon (`jarvo telefon przydziel <profil> <telefon>`, serwer `phone` z `PHONEUSE_ONLY`: widzi
   tylko ten telefon, [MOBILE.md](MOBILE.md)) i opcjonalnie Komputer Jarva (`komputer: true`, przeglądarka wspólna
-  z Jarvem, natywnie własne okno na zadanie, w kontenerze jedna sesja steruje naraz, [KOMPUTER.md](KOMPUTER.md) §7);
+  z Jarvem, każde zadanie ma własne okno, [KOMPUTER.md](KOMPUTER.md) §7);
   pod YOLO ekran i telefon są zablokowane w każdym profilu;
 - rozmowa z agentem w panelu (rozmówca: koordynator, agent prywatny albo biznesowy, `@uchwyt`); rutyny z
   `deliver: "@@AGENT_DELIVER@@"` piszą w rozmowie agenta w panelu;
@@ -273,7 +273,7 @@ ze stemplem „Lista sprawdzona: …”).
 `computer_use`, `komputer`, `terminal`; narzędzia `schemat` (SVG → PNG w rozmowie) i `pobierz_link` (skrzynka linków: skrypt profilu w venvie narzędzi) daje mu wtyczka `jarvo-wiedza` razem z narzędziami skarbca; w czacie HQ (`api_server`) to samo bez `clarify`. Pracownik-sędzia (CLI) ma dodatkowo `browser` i `vision` do weryfikacji wyników.
 Pracy dziedzinowej nie wykonuje (zasada SOUL, nie brak narzędzi).
 
-**Ekran i telefon.** Jarvo pracuje na ekranie Komputera Jarva: osobnego pulpitu z Chromium w kontenerze
+**Ekran i telefon.** Jarvo pracuje na ekranie Komputera Jarva (osobna przeglądarka pod kontrolą sterownika CDP,
 `jarvo-komputer`, który właściciel włącza poleceniem `jarvo komputer on` ([KOMPUTER.md](KOMPUTER.md)). Robi tak to,
 czego nie da się zrobić przez API ani `web_extract`: klika w panelach www i programach w przeglądarce, wypełnia
 formularze, przechodzi ścieżkę na stronie jak klient i mówi, gdzie się psuje, przepisuje dane z ekranu do pliku,
@@ -291,7 +291,7 @@ pauza z jednym zdaniem prośby, karta w `kanban_block`), a wznawia Komputer tylk
 z czatu nie przyjmuje. Stałe zgody Hermesa (`command_allowlist`) ma na działania w tle i na działania wejścia na
 wierzchu, nigdy na okno na wierzch (walidator odrzuca `bring_to_front`). Limit: 60 działań na kartę, po 3 nieudanych
 próbach zmienia drogę albo oddaje ekran. Natywnie każde zadanie (rozmowa albo karta) ma własne okno przeglądarki,
-a okno innego zadania to odmowa `cudze_okno`; w kontenerze ekran jest jeden: gdy pracuje już inna sesja, wejście
+a okno innego zadania to odmowa `cudze_okno`.
 zwraca `zajete` z czasem zwolnienia i miejscem w kolejce. Dłuższą pracę na ekranie (więcej niż kilka minut) Jarvo daje na kartę przypisaną do
 siebie, żeby czat był wolny. Sesja z narzędziem ekranu albo telefonu nie daje wyciągu do skarbca: to, co było na
 ekranie, nie trafia do wiedzy floty sam. Pod YOLO (tryb pełny) narzędzia ekranu i telefonu są zablokowane.
@@ -400,7 +400,7 @@ składa całość i **weryfikuje**, co jest prawdą.
   [T] `cytowania` (numer `[n]` z rejestru przy pobraniu strony, cytaty-dowody sprawdzane z tekstem strony,
   blok „Źródła” ze skryptu i `verify` raportu przed oddaniem; silnik przeniesiony z Hermesa `grounded-citations`)
 
-**Narzędzia:** wielu dostawców wyszukiwania naraz (własny SearXNG, Brave, Exa…), trafilatura i Lightpanda (strony z JS do Markdown),
+**Narzędzia:** wyszukiwanie Hermesa (Brave, Exa, ddgs), trafilatura i Lightpanda (strony z JS do Markdown),
 Camoufox tylko po odmowie strony (jedna próba, robots.txt, bez captchy; serwisy za Cloudflare zwykle odmawiają dalej),
 Docling (PDF-y, dodatek obrazu), yt-dlp (transkrypcje), OpenAlex (nauka, wtyczka opcjonalna), rejestr źródeł
 z tekstami stron i cytatami-dowodami (`sources.py`, `out/zrodla.json`), archiwum dowodów lokalnie
@@ -529,7 +529,7 @@ Meta Ads i Google Ads od planu kampanii po raport: plan, testy A/B/C, paczka do 
 do wyklikania, wnioski dla Studia i Wideografa. **Agent przygotowuje, Ty publikujesz:** `publikacja-reczna`
 (`paczka.py`) daje wszystko do wklejenia w Menedżerze reklam albo Google Ads, krok po kroku, z budżetem nie
 wyższym niż Twoja zgoda i datą końca; „Opublikuj” klikasz Ty. Agent nie ma dostępu do kont. Bezpośrednie połączenie
-przez **Skarbiec** (osobny kontener z tokenem, polityką i kodami zgody) jest odłożone; do tego czasu `podlacz-konto`,
+praca `jarvo-ads` odbywa się na eksportach CSV, paczkach do publikacji i statystyce (`planer.py`, `eksperyment.py`, `eksport.py`, `paczka.py`).
 `start-kampanii` i `optymalizacja` (`wymaga: [skarbiec]`) nie trafiają do profilu. Pełny projekt: [ADS.md](ADS.md).
 
 ---
@@ -564,7 +564,7 @@ wymagane przez sklepy (prywatność, kontakt, usuwanie konta, stany ekranów, br
 paleta z koloru marki z kontrastem WCAG AA, ikony, kontrole (typy, lint, wersje SDK, expo-doctor, zasady JARVO),
 podgląd w HQ ze zrzutami iPhone i Pixel w obu motywach oraz w Expo Go na telefonie właściciela (EAS Update, token
 robota jego organizacji). Testuje na telefonie testowym floty (`jarvo android on`: emulator Google przy KVM albo
-Redroid; ekran dla właściciela w HQ, przycisk 📱) i w symulatorze iOS w GitHub Actions. Przed sklepami składa pakiet
+podgląd na żywo w HQ, przycisk 📱) i w symulatorze iOS w GitHub Actions. Przed sklepami składa pakiet
 (karta pl-PL, grafiki, zrzuty w wymiarach sklepów bez alfy) i przepuszcza go przez `sklep_check.py`: 44 punkty
 z dowodem i numerem wytycznej, błąd automatyczny blokuje wysłanie. Konta Apple, Google i Expo zawsze właściciela.
 Wydanie robi na polecenie właściciela, z jego dosłownymi słowami (build, TestFlight, testy Google, karta), do recenzji wysyła właściciel;
