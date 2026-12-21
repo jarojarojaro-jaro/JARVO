@@ -346,7 +346,13 @@ fn zawin_uzycie(prog: &str) -> String {
     let wciecie = " ".repeat(7 + prog.chars().count() + 1);
     let mut linie = Vec::new();
     let mut linia = format!("usage: {prog}");
-    for token in ["[-h]", "[--host HOST]", "[--port PORT]", "[--dziennik PLIK]", "[--odpowiedzi PLIK]"] {
+    for token in [
+        "[-h]",
+        "[--host HOST]",
+        "[--port PORT]",
+        "[--dziennik PLIK]",
+        "[--odpowiedzi PLIK]",
+    ] {
         if linia.chars().count() + 1 + token.chars().count() <= szerokosc {
             linia.push(' ');
             linia.push_str(token);
@@ -367,7 +373,10 @@ fn pomoc_argumentow(prog: &str) -> String {
         ("--host HOST", ""),
         ("--port PORT", ""),
         ("--dziennik PLIK", "dopisuj każde ciało zapytania jako jedną linię JSON"),
-        ("--odpowiedzi PLIK", "JSON {fragment wiadomości: gotowa odpowiedź} (zrzuty ekranu)"),
+        (
+            "--odpowiedzi PLIK",
+            "JSON {fragment wiadomości: gotowa odpowiedź} (zrzuty ekranu)",
+        ),
     ];
     let szerokosc = 78usize;
     let maks = opcje.iter().map(|(o, _)| o.chars().count()).max().unwrap_or(0);
