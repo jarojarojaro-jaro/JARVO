@@ -193,9 +193,8 @@ fn shlex_quote(s: &str) -> String {
     if s.is_empty() {
         return "''".to_owned();
     }
-    let bezpieczny = |z: char| {
-        z.is_ascii_alphanumeric() || matches!(z, '_' | '@' | '%' | '+' | '=' | ':' | ',' | '.' | '/' | '-')
-    };
+    let bezpieczny =
+        |z: char| z.is_ascii_alphanumeric() || matches!(z, '_' | '@' | '%' | '+' | '=' | ':' | ',' | '.' | '/' | '-');
     if s.chars().all(bezpieczny) {
         return s.to_owned();
     }
@@ -430,9 +429,7 @@ where
     }
     let plik = zlacz_wiele(&system::pathlib(u.cache.as_os_str()), &["bin-floty", &nazwa]);
     zapisz_jesli_inne(&plik, &tresc, false).map_err(E::from)?;
-    log(&format!(
-        "programy floty: koło {nazwa} w venvie narzędzi (bez sieci)"
-    ))?;
+    log(&format!("programy floty: koło {nazwa} w venvie narzędzi (bez sieci)"))?;
     let env = sasiedzi.env_uv(&venv_python)?;
     let argv = vec![
         tekst(&uv),
@@ -451,13 +448,7 @@ where
     let cwd = system::pathlib(u.stan.as_os_str());
     let (kod, ogon) = sasiedzi.strumien(&argv, &cwd, &env)?;
     if kod != 0 {
-        let koncowka: Vec<String> = ogon
-            .iter()
-            .rev()
-            .take(6)
-            .rev()
-            .map(|x| format!("    {x}"))
-            .collect();
+        let koncowka: Vec<String> = ogon.iter().rev().take(6).rev().map(|x| format!("    {x}")).collect();
         return Err(E::from(Blad::komunikat(
             Rodzaj::Programy,
             format!(
@@ -506,9 +497,7 @@ where
         .collect();
     let mut zmiany: Vec<String> = Vec::new();
     if WINDOWS {
-        let uv_ok = uv
-            .map(|p| system::pathlib(p.as_os_str()))
-            .filter(|p| p.is_file());
+        let uv_ok = uv.map(|p| system::pathlib(p.as_os_str())).filter(|p| p.is_file());
         let Some(uv) = uv_ok else {
             return Err(E::from(Blad::komunikat(
                 Rodzaj::Programy,
@@ -755,10 +744,7 @@ mod testy {
 
     #[test]
     fn nazwa_pliku_i_stale() {
-        assert_eq!(
-            nazwa_pliku("python3"),
-            if WINDOWS { "python3.exe" } else { "python3" }
-        );
+        assert_eq!(nazwa_pliku("python3"), if WINDOWS { "python3.exe" } else { "python3" });
         assert_eq!(SKRYPTY.len(), 5);
         assert_eq!(NA_ZYWO[0], "python3");
         assert_eq!(WSZYSTKIE[WSZYSTKIE.len() - 1], "tesseract");
@@ -924,12 +910,8 @@ mod testy {
         let nazwa_kola = "jarvo_programy_floty-1.0-py3-none-any.whl";
         let plik = u.cache.join("bin-floty").join(nazwa_kola);
         assert!(plik.is_file());
-        assert_eq!(
-            *logi.borrow(),
-            vec![format!(
-                "programy floty: koło {nazwa_kola} w venvie narzędzi (bez sieci)"
-            )]
-        );
+        let komunikat = format!("programy floty: koło {nazwa_kola} w venvie narzędzi (bez sieci)");
+        assert_eq!(*logi.borrow(), vec![komunikat]);
         assert_eq!(atrapa.wywolania_env, vec![venv_python.clone()]);
         let wywolanie = &atrapa.wywolania_strumien[0];
         assert_eq!(wywolanie.argv[0], tekst(&uv));
@@ -947,8 +929,7 @@ mod testy {
         assert_eq!(wywolanie.cwd, u.stan);
         assert_eq!(wywolanie.env, atrapa.env);
         let znacznik = venv_python.parent().unwrap().parent().unwrap().join(ZNACZNIK);
-        let wpis: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&znacznik).unwrap()).unwrap();
+        let wpis: serde_json::Value = serde_json::from_str(&fs::read_to_string(&znacznik).unwrap()).unwrap();
         assert_eq!(wpis["kolo"], nazwa_kola);
         assert_eq!(wpis["sha256"], sha256_hex(&fs::read(&plik).unwrap()));
         for n in WSZYSTKIE {
