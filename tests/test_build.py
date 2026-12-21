@@ -159,7 +159,7 @@ def test_protocol_by_role(built):
                 assert zasada in soul, zasada
         else:
             protokol = build.render_tokens(fl.protocol_for(raw, False),
-                                           build.sciezki_floty(fleet, build.KONTENER))   # ścieżki kontenera (E4)
+                                           build.sciezki_floty(fleet, build.domyslny_uklad_budowy("/opt/jarvo/build")))
             assert protokol.strip() in soul, a.name
             assert "Zasady wspólne z agentami" not in soul
             assert "gdy właściciel pisze do mnie wprost" in soul and "statusach nie mówię" in soul, a.name
@@ -230,15 +230,15 @@ def _teksty_agentow(build_dir: Path) -> list[Path]:
             for p in sorted(build_dir.glob(wzor))]
 
 
-def test_build_bez_nakladki_odmienia_wlasciciela(kontener_main):
+def test_build_bez_nakladki_odmienia_wlasciciela(natywny_win):
     """30.11, instalacje u obcych osób: token @@WLASCICIEL@@ stał w każdym przypadku, więc publiczny build pisał
     „do właściciel”, „decyzja właściciel”. Formy mają własne tokeny (fl.WLASCICIEL_ODMIANA), a publiczny build nie
     zostawia mianownika po przyimku ani po rzeczowniku nadrzędnym i nie zostawia nieprzetworzonego tokenu."""
     zle = re.compile(r"(?<!\w)(do|od|bez|dla|u|decyzja|zgoda|zgody|zgodę|poprawek|poprawkę|polecenie|polecenia) "
                      r"właściciel\b|@@WLASCICIEL", re.I)
-    teksty = _teksty_agentow(kontener_main)
+    teksty = _teksty_agentow(natywny_win)
     assert len(teksty) > 50
-    znalezione = [f"{p.relative_to(kontener_main).as_posix()}: {m.group(0)}" for p in teksty
+    znalezione = [f"{p.relative_to(natywny_win).as_posix()}: {m.group(0)}" for p in teksty
                   for m in zle.finditer(p.read_text(encoding="utf-8"))]
     assert znalezione == []
     razem = "\n".join(p.read_text(encoding="utf-8") for p in teksty)
@@ -295,24 +295,24 @@ def test_host_bez_tras(tmp_path):
     assert build.base_tokens(fl.load_fleet(), jarvo, "/b", env)["ROUTINE_DELIVER"] == "local"
 
 
-def test_build_bez_jarvo_telegram_nie_zostawia_telegrama_agentom(kontener_main):
+def test_build_bez_jarvo_telegram_nie_zostawia_telegrama_agentom(natywny_win):
     """Cała flota zbudowana bez JARVO_TELEGRAM: zero tras, rutyny `local`, a teksty dla agentów (SOUL, MAPA, AGENTS,
     SKILL.md, prompty rutyn) nie wspominają Telegrama poza plikami z listy `straznik_kanalu.DOZWOLONE`."""
     import straznik_kanalu
     fleet = fl.load_fleet()
-    assert straznik_kanalu.trasy(kontener_main, fleet) == []
-    assert straznik_kanalu.teksty(kontener_main, fleet) == []
+    assert straznik_kanalu.trasy(natywny_win, fleet) == []
+    assert straznik_kanalu.teksty(natywny_win, fleet) == []
 
 
-def test_build_bez_nakladki_nie_zna_inzyniera_floty(kontener_main):
+def test_build_bez_nakladki_nie_zna_inzyniera_floty(natywny_win):
     """30.11, pierwsza instalacja u obcej osoby: Jarvo „zgłosił Operatorowi” sprawę, choć Operatora tam nie było.
     Publiczny build nie ma w tekstach dla agentów (SOUL, ZASADY, MAPA, AGENTS, SKILL.md, prompty rutyn) Operatora,
     Claude Code w roli inżyniera floty ani pliku DLA-CLAUDE.md; daje je dopiero MAPA.md z prywatnej nakładki."""
     import straznik_inzyniera
     fleet = fl.load_fleet()
-    assert straznik_inzyniera.teksty(kontener_main, fleet) == []
-    assert straznik_inzyniera.regula_nakladki(kontener_main, fleet) == []
-    prompt = (kontener_main / "profiles" / fleet.orchestrator / "SOUL.md").read_text(encoding="utf-8")
+    assert straznik_inzyniera.teksty(natywny_win, fleet) == []
+    assert straznik_inzyniera.regula_nakladki(natywny_win, fleet) == []
+    prompt = (natywny_win / "profiles" / fleet.orchestrator / "SOUL.md").read_text(encoding="utf-8")
     assert "inżynierowi floty, gdy moja mapa go wymienia" in prompt and "jednym zdaniem, czego nie mogę" in prompt
     assert "z pracą czekam tylko na potwierdzenie od" in prompt
 
@@ -371,7 +371,7 @@ def test_wiedza_plugin_wiring(built, tmp_path):
         assert cfg["auxiliary"]["jarvo_wiedza"]["provider"] == fleet.provider, agent.name
         # głos floty: Matcha przez jarvo-tts z profiles/_host/config.yaml (nie Edge)
         assert cfg["tts"]["provider"] == "matcha", agent.name
-        assert cfg["tts"]["providers"]["matcha"]["command"].startswith("/opt/jarvo/bin/jarvo-tts --plik {input_path}"), agent.name
+        assert cfg["tts"]["providers"]["matcha"]["command"].endswith('/bin-floty/jarvo-tts" --plik {input_path} -o {output_path} --glos {voice}'), agent.name
     plugin = build.build_wiedza_plugin(tmp_path / "plugins" / "jarvo-wiedza")
     for rel in ("plugin.yaml", "__init__.py", "wiedza.py", "kompilacja.py", "dashboard/manifest.json", "dashboard/plugin_api.py",
                 "dashboard/panel.py", "dashboard/ochrona.py"):
@@ -466,30 +466,7 @@ def test_repo_do_skarbca_zasady_zmiany_materialy_zrodla(built, tmp_path):
     assert "| [agency-agents](https://github.com/msitarzewski/agency-agents) | odlozone |" in zrodla
 
 
-def test_skills_without_required_service_are_left_out(built):
-    fleet, out = built
-    ads = out / "jarvo-ads"
-    zbudowane = set(fl.skill_names(ads / "skills"))
-    if "skarbiec" in fl.compose_services():          # gdy Skarbiec trafi do compose, skille wracają same
-        assert {"start-kampanii", "optymalizacja", "podlacz-konto"} <= zbudowane
-        return
-    assert not {"start-kampanii", "optymalizacja", "podlacz-konto"} & zbudowane
-    assert {"plan-kampanii", "audyt-konta", "raport-reklam"} <= zbudowane            # ścieżki z eksportem CSV zostają
-    soul = (ads / "SOUL.md").read_text(encoding="utf-8")
-    assert "Czego w tej instalacji nie zrobisz" in soul and "`start-kampanii`" in soul and "skarbiec (" in soul
-    roster = (out / "jarvo/skills/fleet/roster/SKILL.md").read_text(encoding="utf-8")
-    assert "`start-kampanii`" not in roster and "`plan-kampanii`" in roster
-    assert "Czego w tej instalacji" not in (out / "jarvo-web/SOUL.md").read_text(encoding="utf-8")
-
-
-def test_required_service_present_keeps_skills(tmp_path, monkeypatch):
-    monkeypatch.setattr(fl, "compose_services", lambda path=None: {"hermes", "skarbiec"})
-    a = next(x for x in fl.load_fleet().active() if x.name == "jarvo-ads")
-    ok, pominiete = fl.available_skills(a.dir / "skills")
-    assert not pominiete and "start-kampanii" in ok
-
-
-# ---------------------------------------------------------------- układ kontenera i natywny (docs/NATYWNIE.md S06)
+# ---------------------------------------------------------------- układ natywny (docs/NATYWNIE.md S06)
 
 WIN_DANE = "D:/JarvoTest/proba-build/Michał Żółć/dane"
 WIN_PROGRAM = "D:/JarvoTest/proba-build/Michał Żółć/program"
@@ -499,11 +476,6 @@ WIN_OPCJE = ["--uklad", "natywny", "--system", "windows", "--dane", WIN_DANE,
              "--repo-dir", f"{WIN_PROGRAM}/app/0123abcd",
              "--py", f"{WIN_PROGRAM}/venvs/narzedzia/Scripts/python.exe",
              "--node-modules", f"{WIN_PROGRAM}/node-floty/node_modules", "--chrome", WIN_CHROME]
-# dzisiejsze napisy kontenera: tokeny, polecenia bramy i zakazy w układzie kontenera muszą zostać bajt w bajt
-KONTENER_TOKENY = {"DATA_DIR": "/opt/data", "JARVO_DIR": "/opt/data/jarvo", "KNOWLEDGE_DIR": "/opt/data/jarvo/knowledge",
-                   "MISSIONS_DIR": "/opt/data/jarvo/missions", "WORKSPACES_DIR": "/opt/data/jarvo/workspaces",
-                   "INBOX_DIR": "/opt/data/jarvo/inbox", "REPO_DIR": "/opt/jarvo/repo", "BUILD_DIR": "/opt/jarvo/build",
-                   "TOOLS_DIR": "/opt/data/jarvo/narzedzia", "BIN_DIR": "/opt/jarvo/bin", "PY": "python3"}
 
 
 def _main_bez_zrodel(out, *opcje):
@@ -523,54 +495,16 @@ def natywny_win(tmp_path_factory):
     return _main_bez_zrodel(tmp_path_factory.mktemp("natywny") / "build", *WIN_OPCJE)
 
 
-@pytest.fixture(scope="module")
-def kontener_main(tmp_path_factory):
-    return _main_bez_zrodel(tmp_path_factory.mktemp("kontener") / "build")
-
-
 def _zakazany(polecenie: str, deny: list[str]) -> bool:
     """Dopasowanie jak w Hermesie (tools/approval_floors.py:23): fnmatch bez wielkości liter, surowe polecenie."""
     return any(fnmatch.fnmatchcase(polecenie.lower(), w.lower()) for w in deny)
 
 
-def test_tokeny_kontenera_jak_przed_ukladem_natywnym():
-    """Kontener działa bez zmian do etapu E13: ścieżki z fleet.yaml (względne do <dane>) dają w kontenerze te same
-    napisy co dawne /opt/data/…, a STT bramy ten sam szablon co ENV obrazu."""
+def test_katalogi_danych_wzgledne_do_dane():
+    """Ścieżki z fleet.yaml (względne do <dane>)."""
     fleet = fl.load_fleet()
-    jarvo = fleet.agent(fleet.orchestrator)
-    assert build.sciezki_floty(fleet, build.KONTENER) == KONTENER_TOKENY
-    tokeny = build.base_tokens(fleet, jarvo, "/opt/jarvo/build", ENV)
-    assert {k: tokeny[k] for k in KONTENER_TOKENY} == KONTENER_TOKENY
-    deny = ["*rm -*r* /opt/data", "*/opt/jarvo/komputer*"]
-    assert build.zakazy(deny, fleet, build.KONTENER) is deny
-    tts = fl.load_yaml(fl.REPO_ROOT / "profiles/_host/config.yaml")["tts"]["providers"]["matcha"]["command"]
-    assert build.polecenie_programu(tts, build.KONTENER) == tts
     for klucz in ("missions_dir", "workspaces_dir", "knowledge_dir", "jarvo_dir", "inbox_dir"):
         assert not str(fleet.raw["shared"][klucz]).startswith("/"), klucz        # F11: względne do <dane>
-
-
-def test_kontener_main_to_dawny_build_bez_wartosci_natywnych(built, kontener_main):
-    """Domyślny build (deploy.sh, kuznia.sh) daje te same profile co dawne wywołanie build_agent i nic z układu
-    natywnego: bez wtyczki zgód, bez host/srodowisko.json, wyszukiwarka i silnik przeglądarki jak w repo."""
-    _, legacy = built
-    nowe = kontener_main / "profiles"
-    pliki = sorted(p.relative_to(legacy).as_posix() for p in legacy.rglob("*") if p.is_file())
-    assert pliki == sorted(p.relative_to(nowe).as_posix() for p in nowe.rglob("*") if p.is_file())
-    assert all((legacy / r).read_bytes() == (nowe / r).read_bytes() for r in pliki)
-    assert not (kontener_main / "plugins" / build.ZGODY_PLUGIN).exists()
-    assert not (kontener_main / "host" / "srodowisko.json").exists()
-    manifest = json.loads((kontener_main / "BUILD.json").read_text(encoding="utf-8"))
-    assert manifest["plugins"] == ["jarvo-hq", "jarvo-wiedza", "jarvo-komputer", "jarvo-przegladarka"] and "uklad" not in manifest
-    host, szablon = (fl.load_yaml(kontener_main / "host" / "config.yaml"),
-                     fl.load_yaml(fl.REPO_ROOT / "profiles" / "_host" / "config.yaml"))
-    for klucz in ("plugins", "security", "auth", "terminal", "tts"):
-        assert host.get(klucz) == szablon.get(klucz), klucz
-    for a in fl.load_fleet().active():
-        zrodlo, cfg = fl.load_yaml(a.dir / "config.yaml"), fl.load_yaml(nowe / a.name / "config.yaml")
-        for klucz in ("web", "browser", "security", "auth"):
-            assert cfg.get(klucz) == zrodlo.get(klucz), (a.name, klucz)
-        assert set(cfg["terminal"]) == set(zrodlo["terminal"]), a.name
-        assert cfg["approvals"]["mode"] == zrodlo["approvals"]["mode"] and build.ZGODY_PLUGIN not in cfg["plugins"]["enabled"]
 
 
 def test_natywny_windows_parsuje_sie_bez_sciezek_obrazu(natywny_win):
@@ -670,7 +604,7 @@ def test_natywne_polecenia_stt_i_tts_jak_dzieli_je_hermes(natywny_win):
     tts = fl.load_yaml(natywny_win / "host" / "config.yaml")["tts"]["providers"]["matcha"]["command"]
     assert shlex.split(tts)[0] == f"{WIN_PROGRAM}/bin-floty/jarvo-tts.exe"
     # klamry w ścieżce programu nie psują szablonu Hermesa
-    u = build.Uklad(nazwa="natywny", system="windows", bin="D:/Jarvo {x}/bin-floty")
+    u = build.Uklad(system="windows", bin="D:/Jarvo {x}/bin-floty")
     assert build.polecenie_stt(u).format(input_path="a", output_dir="b", language="pl").startswith(
         '"D:/Jarvo {x}/bin-floty/jarvo-stt.exe" a ')
 
@@ -694,7 +628,7 @@ def test_natywne_zakazy_w_kazdej_pisowni_sciezki_danych(natywny_win):
     assert not any("/opt" in w for w in deny)
     assert {"*hermes config set*", "*webhook.site*", "* | sh"} <= set(deny)      # reszta zakazów bez zmian
     # katalog danych pod katalogiem domowym: także pisownia „~” (Hermes zwija tak HOME, approval_detection.py:550)
-    u = build.Uklad(nazwa="natywny", system="windows", dane="C:/Users/Michał Żółć/AppData/Local/Jarvo/dane",
+    u = build.Uklad(system="windows", dane="C:/Users/Michał Żółć/AppData/Local/Jarvo/dane",
                     dom="C:/Users/Michał Żółć")
     zakazy = build.zakazy(fl.load_yaml(fl.REPO_ROOT / "shared/security/deny.yaml")["deny"], fl.load_fleet(), u)
     assert _zakazany('rm -rf "~/AppData/Local/Jarvo/dane/jarvo"', zakazy)
@@ -711,7 +645,7 @@ def test_natywny_macos_i_linux_bez_exe_z_chrome_i_profilem(tmp_path):
         ("linux", "/home/ola/.local/share/jarvo/dane", "/home/ola", "/usr/bin/google-chrome-stable"),
     ):
         program = dane.rsplit("/", 1)[0] + "/program"
-        u = build.Uklad(nazwa="natywny", system=system, dane=dane, repo=program + "/app/1", build="/tmp/b",
+        u = build.Uklad(system=system, dane=dane, repo=program + "/app/1", build="/tmp/b",
                         narzedzia=program + "/narzedzia-floty", bin=program + "/bin-floty",
                         py=f"{program}/venvs/n/bin/python", dom=dom, node_modules=program + "/node-floty/node_modules",
                         chrome=chrome)
@@ -742,26 +676,19 @@ def test_natywny_macos_i_linux_bez_exe_z_chrome_i_profilem(tmp_path):
         assert fl.load_yaml(out / fleet.orchestrator / "config.yaml")["approvals"]["mode"] == "manual"
 
 
-def test_natywny_mcp_inspo_przez_node_ze_skryptem_paczki(natywny_win, kontener_main):
+def test_natywny_mcp_inspo_przez_node_ze_skryptem_paczki(natywny_win):
     """P06: serwer MCP inspo natywnie to `node <node_modules>/inspo-mcp/inspo-mcp.mjs --stdio` (bez .bin, na Windows
-    .cmd), certyfikaty z magazynu systemu zamiast pliku z Debiana; reszta wpisu bez zmian. Kontener bez zmian.
-    Cache inspo-mcp 0.2 w danych Jarva (domyślnie %LOCALAPPDATA% na Windows: ślad po odinstalowaniu, W64 14.11)."""
+    .cmd), certyfikaty z magazynu systemu; reszta wpisu bez zmian. Cache inspo-mcp 0.2 w danych Jarva (W64 14.11)."""
     zrodlo = fl.load_yaml(fl.REPO_ROOT / "profiles" / "jarvo-web" / "config.yaml")["mcp_servers"]["inspo"]
     inspo = fl.load_yaml(natywny_win / "profiles" / "jarvo-web" / "config.yaml")["mcp_servers"]["inspo"]
     assert inspo["command"] == "node"
     assert inspo["args"] == [f"{WIN_PROGRAM}/node-floty/node_modules/inspo-mcp/inspo-mcp.mjs", *zrodlo["args"]]
-    assert inspo["env"] == {**{k: v for k, v in zrodlo["env"].items() if k != "NODE_EXTRA_CA_CERTS"},
-                            "INSPO_CACHE_DIR": f"{WIN_DANE}/jarvo/cache/inspo-mcp", "NODE_USE_SYSTEM_CA": "1"}
+    assert inspo["env"] == {**zrodlo["env"], "INSPO_CACHE_DIR": f"{WIN_DANE}/jarvo/cache/inspo-mcp",
+                            "NODE_USE_SYSTEM_CA": "1"}
     assert {k: v for k, v in inspo.items() if k not in ("command", "args", "env")} == \
         {k: v for k, v in zrodlo.items() if k not in ("command", "args", "env")}
-    w_kontenerze = fl.load_yaml(kontener_main / "profiles" / "jarvo-web" / "config.yaml")["mcp_servers"]["inspo"]
-    assert w_kontenerze == {**zrodlo, "env": {**zrodlo["env"], "INSPO_CACHE_DIR": "/opt/data/jarvo/cache/inspo-mcp"}}
-    # program z node_modules obrazu bez odpowiednika natywnego: build staje, zamiast zostawić ścieżkę /opt
-    cfg = {"mcp_servers": {"inny": {"command": build.MCP_BIN_KONTENERA + "inny-mcp", "args": ["--stdio"]}}}
-    with pytest.raises(SystemExit, match="inny-mcp"):
-        build.ustaw_mcp(cfg, build.Uklad(nazwa="natywny", system="windows", node_modules="D:/n"))
     obcy = {"mcp_servers": {"zewn": {"command": "npx", "args": ["-y", "x"]}}}
-    build.ustaw_mcp(obcy, build.Uklad(nazwa="natywny", system="linux"))
+    build.ustaw_mcp(obcy, build.Uklad(system="linux"))
     assert obcy == {"mcp_servers": {"zewn": {"command": "npx", "args": ["-y", "x"]}}}
 
 
@@ -786,8 +713,6 @@ def test_natywny_node_modules_i_chrome_z_opcji_albo_srodowiska_jarva(tmp_path, m
     assert u.node_modules == build.sciezka_ukladu(nm, system, "n") and u.chrome == build.sciezka_ukladu(chrome, system, "c")
     u = uklad("--node-modules", str(tmp_path / "jawne"), "--chrome", str(tmp_path / "jawny"))
     assert u.node_modules.endswith("/jawne") and u.chrome.endswith("/jawny")
-    with pytest.raises(SystemExit, match="układu natywnego"):
-        build.uklad_z_argumentow(build_args("--node-modules", str(nm)))
 
 
 def build_args(*argv: str) -> "argparse.Namespace":
@@ -817,7 +742,7 @@ def test_sciezka_z_ukosnikiem_w_cudzyslowie_lamie_yaml_a_build_daje_ukosnik_w_pr
     sciezka = build.sciezka_ukladu(z_ukosnikiem, "windows", "dane")
     assert sciezka == WIN_DANE and fl.loads_yaml(f'cwd: "{sciezka}"') == {"cwd": WIN_DANE}
     fleet = fl.load_fleet()
-    u = build.Uklad(nazwa="natywny", system="windows", dane=sciezka)
+    u = build.Uklad(system="windows", dane=sciezka)
     tokeny = build.base_tokens(fleet, fleet.agent("jarvo-web"), "D:/b", ENV, u)
     cfg = fl.loads_yaml(build.render_tokens((fleet.agent("jarvo-web").dir / "config.yaml").read_text(encoding="utf-8"),
                                             tokeny))
@@ -838,7 +763,7 @@ def test_token_psujacy_yaml_zatrzymuje_build(tmp_path, monkeypatch):
     cfg = profile / "jarvo-ads" / "config.yaml"
     cfg.write_text(cfg.read_text(encoding="utf-8") + 'proba: "@@PY@@ x.py"\n', encoding="utf-8")
     monkeypatch.setattr(fl, "PROFILES_DIR", profile)
-    u = build.Uklad(nazwa="natywny", system="windows", dane=WIN_DANE, py='"C:/Py thon/python.exe"')
+    u = build.Uklad(system="windows", dane=WIN_DANE, py='"C:/Py thon/python.exe"')
     resolver = build.SourceResolver(EMPTY_LOCK, None, tmp_path / ".cache", {})
     protocol = (fl.REPO_ROOT / fleet.raw["shared"]["protocol"]).read_text(encoding="utf-8")
     (tmp_path / "out").mkdir()
@@ -852,7 +777,7 @@ def test_katalogi_danych_floty_musza_byc_wzgledne():
     for zle in ("/opt/data/jarvo/missions", "C:/dane/misje", "../misje", "jarvo//misje"):
         inna = dataclasses.replace(fleet, raw={**fleet.raw, "shared": {**fleet.raw["shared"], "missions_dir": zle}})
         with pytest.raises(SystemExit):
-            build.sciezki_floty(inna, build.KONTENER)
+            build.sciezki_floty(inna, build.domyslny_uklad_budowy("/tmp/b"))
 
 
 def test_wspolne_skille_jarva_dostaja_tokeny(tmp_path, monkeypatch):
@@ -868,7 +793,7 @@ def test_wspolne_skille_jarva_dostaja_tokeny(tmp_path, monkeypatch):
             "agents": {"a": [{"source": "jarvo", "path": "shared/skills/proba", "dest": "wspolne/proba"}]}}
     out = tmp_path / "skills"
     out.mkdir()
-    u = build.Uklad(nazwa="natywny", system="windows", repo="D:/app/1", py='"D:/Py thon/python.exe"')
+    u = build.Uklad(system="windows", repo="D:/app/1", py='"D:/Py thon/python.exe"')
     tokeny = build.sciezki_floty(fl.load_fleet(), u)
     build.vendor_skills("a", out, lock, build.SourceResolver(lock, None, tmp_path / "c", {}), [], None, tokeny)
     assert 'Uruchom: "D:/Py thon/python.exe" "D:/app/1/scripts/x.py"' in (out / "wspolne/proba/SKILL.md").read_text(
@@ -1025,7 +950,7 @@ def test_main_szuka_klucza_numesa_w_konfig_danych_i_zapisuje_go_w_build_json(tmp
     assert json.loads((out / "BUILD.json").read_text(encoding="utf-8"))["klucze_dostawcow"] == \
         {"numes": {"key_env": "NUMES_API_KEY", "plik_klucza": "numes-konta/third.env"}}
     assert fl.load_yaml(out / "profiles" / "jarvo-web" / "config.yaml")["providers"]["numes"]["key_env"] == "NUMES_API_KEY"
-    assert json.loads((_main_bez_zrodel(tmp_path / "bez") / "BUILD.json").read_text(encoding="utf-8"))[
+    assert json.loads((_main_bez_zrodel(tmp_path / "bez", "--dane", str(tmp_path / "dane2")) / "BUILD.json").read_text(encoding="utf-8"))[
         "klucze_dostawcow"] == {}
 
 

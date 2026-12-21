@@ -641,7 +641,6 @@ def test_update_teraz_przy_karcie_w_toku_czeka_na_koniec_pracy(tmp_path, monkeyp
     monkeypatch.setattr(api, "UPDATE_REQUEST", req)
     monkeypatch.setattr(api, "PRACA_FILE", tmp_path / "praca.json")
     monkeypatch.setattr(api, "HOME", tmp_path)
-    monkeypatch.setattr(api, "NATYWNIE", True)
     upd.write_text(json.dumps({"state": "idle", "behind": 1, "checked_at": time.time()}), encoding="utf-8")
     c = sqlite3.connect(tmp_path / "kanban.db")
     c.execute("CREATE TABLE tasks (id TEXT, title TEXT, assignee TEXT, status TEXT, started_at INTEGER)")
@@ -786,7 +785,7 @@ def test_podglad_natywnie_tylko_na_127_i_bez_proxy_ekranu(api_natywnie):
     najpierw ::1)."""
     import urllib.request
     api, dane, port = api_natywnie
-    assert api.NATYWNIE and api.PREVIEW_BIND == "127.0.0.1"
+    assert api.PREVIEW_BIND == "127.0.0.1"
     assert api._preview.server.server_address[0] == "127.0.0.1" and api._port_podgladu() == port
     info = json.loads((dane / "jarvo" / "state" / "preview.json").read_text(encoding="utf-8"))
     assert info["url"] == f"http://127.0.0.1:{port}" and info["port"] == port

@@ -22,9 +22,8 @@ Flota uczy się na własnych błędach, ale **repo jest źródłem prawdy**. Ule
 ## Źródła sygnałów
 - uwagi i korekty właściciela po odbiorze wyników,
 - blokady `capability` (luka w zakresie floty), awarie i porzucone zadania z przeglądu tygodnia,
-- skille, które agenci sami utworzyli albo poprawili: czekają w poczekalni (`poczekalnia.py lista`, niżej), a te, które
-  ominęły poczekalnię, pokazuje `harvest-skills.sh` (różnice względem repo),
-- wynik evals ze stagingu (`evals` w przeglądzie tygodnia): spadek po wdrożeniu to sygnał, nie wyrok.
+- skille, które agenci sami utworzyli albo poprawili: czekają w poczekalni (`poczekalnia.py lista`, niżej),
+- wynik evals (`evals` w przeglądzie tygodnia): spadek po wdrożeniu to sygnał, nie wyrok.
 
 Nauka z zewnątrz (link, paper) to nie lekcja z błędu: próba z miarą rusza od razu według `skrzynka-linkow` (krok 5),
 bez czekania na 3 potwierdzenia; do księgi trafia dopiero jej wynik, z liczbami przed i po.
@@ -84,25 +83,14 @@ co skille zewnętrzne, odcisk każdej wersji, wiek wpisu).
    `w rozmowie`), odcisk. Zgoda dotyczy tego odcisku.
 3. Po „ok” właściciela: `poczekalnia.py zatwierdz <agent> <id> --odcisk <odcisk>`; po „nie”:
    `poczekalnia.py odrzuc <agent> <id> --powod "…"`. Bez zgody nie zatwierdzasz niczego, także „drobnej poprawki”.
-4. Zatwierdzony skill działa na serwerze, ale repo jest źródłem prawdy: dopisz go do propozycji przeniesienia do repo
-   (`harvest-skills.sh` pokaże go jako nowy), inaczej zniknie przy przebudowie profilu.
+4. Zatwierdzony skill działa lokalnie, ale repo jest źródłem prawdy: dopisz go do propozycji przeniesienia do repo,
+   inaczej zniknie przy przebudowie profilu.
 - `brama_wylaczona` w liście = profil zapisuje skille z pominięciem poczekalni: zgłoś to właścicielowi od razu.
-
-## Kuźnia skilli (pomiar poprawki przed decyzją)
-Gdy propozycja dotyczy jednego skilla specjalisty, a agent ma evals, zaproponuj właścicielowi sprawdzenie jej w kuźni
-zamiast wdrażania na wiarę: `bash scripts/kuznia.sh --agent <agent> --skill <kategoria/skill> --proponuj` (albo
-`--kandydat` z Twoim tekstem) uruchamia na stagingu on, nie Ty; koszt ok. 2–5 $ za sędziego (docs/RSI.md §6).
-Kuźnia porównuje poprawkę z obecną wersją w evals i przepuszcza ją tylko przez komplet bramek.
-- Karta „Kuźnia: <agent> / <skill>, decyzja” czeka na właściciela w HQ (raport i patch w `@@JARVO_DIR@@/kuznia/<id>/`).
-  Po jego odpowiedzi: „ok” → wpis w księdze lekcji z odnośnikiem do raportu (`· kuźnia: <id>`) i przypomnienie, że
-  patch wchodzi do repo i wdrożenia jak każda zmiana; „nie” → powód w księdze. Patcha nie stosujesz sam.
-- Raport z werdyktem „odrzucony” albo „bez pomiaru” nie jest dowodem przeciw lekcji: mówi tylko, że ta poprawka
-  nie przeszła bramek.
 
 ## Wdrożenie (A2)
 1. Użytkownik zatwierdza propozycję.
 2. Zmiana trafia do repo Jarvo (profil agenta / skill) i przechodzi walidację (`make validate`).
-3. Wdrożenie: `scripts/deploy.sh` na serwerze (najpierw staging, jeśli skonfigurowany).
+3. Wdrożenie przez aktualizację instalacji (`jarvo update`).
 4. Nowe scenariusze testowe w `evals/<agent>/`, żeby błąd nie wrócił.
 5. W księdze lekcji dopisz `· wdrożone: <data> <commit>`: od tej chwili `lekcje.py` mierzy skutek zmiany.
 

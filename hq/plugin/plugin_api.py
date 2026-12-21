@@ -1675,11 +1675,8 @@ async def edit_ujecie(request: Request):
 # tokenem (wydaje go zalogowany dashboard albo agent przez scripts/jarvo_link.py; wspólny plik linków). Nagłówek CSP sandbox daje jej nieprzezroczyste
 # pochodzenie: skrypty strony działają, ale nie widzą sesji dashboardu i nie wyślą do niego ciasteczek.
 PREVIEW_PORT = int(os.environ.get("JARVO_PREVIEW_PORT", "9120"))
-# instalacja natywna (JARVO_ROOT od jarvo/srodowisko.py): wszystko tylko na 127.0.0.1 (docs/NATYWNIE.md W10)
-NATYWNIE = core.natywnie()
-# adres nasłuchu podglądu i proxy ekranu: w kontenerze wszystkie interfejsy (port wystawia compose na JARVO_BIND_IP),
-# natywnie i na Windows sam komputer: 0.0.0.0 otworzyłoby okno zapory i port w sieci lokalnej
-PREVIEW_BIND = os.environ.get("JARVO_PREVIEW_BIND") or ("127.0.0.1" if os.name == "nt" or NATYWNIE else "0.0.0.0")
+# adres nasłuchu podglądu: sam komputer (0.0.0.0 otworzyłoby okno zapory i port w sieci lokalnej)
+PREVIEW_BIND = os.environ.get("JARVO_PREVIEW_BIND") or "127.0.0.1"
 PREVIEW_CSP = ("sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads "
                "allow-popups-to-escape-sandbox")
 # stan wspólny dla ponownych importów pluginu (dashboard może przeładować pluginy w tym samym procesie)
@@ -1694,9 +1691,9 @@ def _port_podgladu() -> int:
 
 
 def _adres_podgladu() -> str:
-    """Adres serwera podglądu dla agentów (state/preview.json, scripts/jarvo_link.py): JARVO_PREVIEW_URL (compose: IP
-    z JARVO_BIND_IP), natywnie 127.0.0.1 (localhost bywa najpierw ::1, a serwer słucha tylko na IPv4)."""
-    return os.environ.get("JARVO_PREVIEW_URL") or f"http://{'127.0.0.1' if NATYWNIE else 'localhost'}:{_port_podgladu()}"
+    """Adres serwera podglądu dla agentów (state/preview.json, scripts/jarvo_link.py): 127.0.0.1 (localhost bywa najpierw
+    ::1, a serwer słucha tylko na IPv4)."""
+    return os.environ.get("JARVO_PREVIEW_URL") or f"http://127.0.0.1:{_port_podgladu()}"
 
 
 def _klasa_serwera(baza):
@@ -1780,7 +1777,7 @@ def _preview_handler():
                 return self._static(lib.read_bytes(), core.typ_pliku(lib.name), body)
             token, _, rel = path.lstrip("/").partition("/")
             root = core.link_root(core.LINKS_FILE, token, time.time())
-            if root is None or root == core.SCREEN_ROOT:
+            if root is None:
                 return self._fail(404, "Link wygasł albo jest błędny. Kliknij „▶ Odpal” w Jarvo HQ jeszcze raz. "
                                        "/ This link expired or is wrong: click “▶ Run” in Jarvo HQ again.")
             if not rel and not path.endswith("/"):
@@ -1823,8 +1820,7 @@ def _zapisz_info_podgladu() -> None:
         info.parent.mkdir(parents=True, exist_ok=True)
         tmp = info.with_suffix(".tmp")
         siec_srv = getattr(_preview, "siec", None)
-        dane = {"url": _adres_podgladu(), "port": _port_podgladu(),
-                "android_url": os.environ.get("JARVO_ANDROID_SCREEN_URL")}
+        dane = {"url": _adres_podgladu(), "port": _port_podgladu()}
         if siec_srv is not None:
             dane["url_siec"] = f"http://{siec_srv.server_address[0]}:{siec_srv.server_address[1]}"
         tmp.write_text(json.dumps(dane), encoding="utf-8")
@@ -2317,7 +2313,7 @@ def _update_state() -> dict:
         # pomocnik zniknął w trakcie (zamknięty WSL, restart, zawieszony deploy): nie udajemy, że trwa
         if not state["online"] and (state.get("state") == "updating" or state["pending"]):
             state["state"] = "stalled"
-    state["natywnie"] = NATYWNIE
+    state["natywnie"] = True
     if not state.get("online"):
         pl, en, polecenie = RADA_POMOCNIKA
         state["rada"] = {"komunikat": pl, "komunikat_en": en, "polecenie": polecenie}
@@ -2365,7 +2361,7 @@ async def update_request(request: Request):
     if state.get("state") == "updating":
         return _blad_update(409, "trwa", "Aktualizacja już trwa.", "An update is already running.")
     karty = []
-    if action == "update" and gdy == "teraz" and NATYWNIE:
+    if action == "update" and gdy == "teraz":
         karty = await asyncio.to_thread(roz.prace.karty_w_toku, HOME / "kanban.db")
         if karty:
             gdy = "wolne"
@@ -2565,7 +2561,7 @@ def _rozdaj_klucze(home: Path, zmienna: str = "") -> None:
 # nowo przy każdym wywołaniu (po aktualizacji floty ma nowe zestawy), wybór dla buildu w state/dostawca-modeli.json
 MOZG = {"home": HOME, "flota": lambda: json.loads(FLEET_FILE.read_text(encoding="utf-8")),
         "stan": core.JARVO_DIR / "state" / "dostawca-modeli.json",
-        "build_json": Path(os.environ.get("JARVO_BUILD_DIR") or "/opt/jarvo/build") / "BUILD.json",
+        "build_json": (Path(os.environ["JARVO_BUILD_DIR"]) / "BUILD.json" if os.environ.get("JARVO_BUILD_DIR") else None),
         "rozdaj": _rozdaj_klucze, "status": roz.aplikacja.status_hermesa}
 # aplikacje agentów (aplikacje_agentow.py, docs/HQ.md „Aplikacje agentów”): profil z app/app.json dostaje widok
 # #/app/<agent>; panel uruchamia tylko polecenia z manifestu, w katalogu roboczym agenta, z limitem czasu

@@ -1,25 +1,23 @@
 #!/usr/bin/env python3
 """Buduje gotowe dystrybucje profili Hermesa z tego repo.
 
-    python scripts/build.py --hermes-src /opt/hermes [--env-file /srv/jarvo/compose/jarvo.env]
-    python scripts/build.py --uklad natywny --dane <HERMES_HOME> --hermes-src <checkout Hermesa> --out <root>/build
+    python scripts/build.py --dane <HERMES_HOME> --hermes-src <checkout Hermesa> --out <root>/build
         [--repo-dir <kod Jarva>] [--bin-dir <program>/bin-floty] [--tools-dir <program>/narzedzia-floty] [--py <python>]
         [--system windows|macos|linux] [--node-modules <narzędzia npm>] [--chrome <Google Chrome z systemu>]
 
 Wynik: build/
   profiles/<agent>/   dystrybucja gotowa do `hermes profile install` / `update`
   host/config.yaml    config profilu hosta (default): gateway, kanban
-  host/srodowisko.json  (tylko natywnie) zmienne bramy z buildu: HERMES_LOCAL_STT_COMMAND
+  host/srodowisko.json  zmienne bramy z buildu: HERMES_LOCAL_STT_COMMAND
   plugins/            jarvo-hq, jarvo-wiedza, jarvo-komputer, jarvo-przegladarka (browser_vault_new_login w każdym profilu,
-                      komputer/przegladarka_plugin); natywnie także jarvo-zgody (tryby zgód, zgody/),
-                      jarvo-sesje (skrzynki sesji zewnętrznych „… gpu”, sesje/; host i każdy profil) i jarvo-pulpit
-                      (narzędzie `pulpit` na ekranie serwera, pulpit/; profile z `pulpit: true`)
-  BUILD.json          manifest (commit repo, źródła skilli, agenci; natywnie także układ i ścieżki)
+                      komputer/przegladarka_plugin), jarvo-zgody (tryby zgód, zgody/),
+                      jarvo-sesje (skrzynki sesji zewnętrznych „… gpu”, sesje/; host i każdy profil), jarvo-styl
+                      oraz jarvo-pulpit (narzędzie `pulpit` na ekranie serwera Linux, pulpit/; profile z `pulpit: true`)
+  BUILD.json          manifest (commit repo, źródła skilli, agenci, układ i ścieżki)
 
-Układ (`--uklad`, docs/NATYWNIE.md S06): `kontener` (domyślny) daje dzisiejsze ścieżki obrazu (/opt/data, /opt/jarvo/…),
-bajt w bajt jak przed układem natywnym; `natywny` bierze ścieżki instalacji (`--dane` i katalogi programu, zawsze z „/”)
-i wartości zależne od systemu: silnik przeglądarki, wyszukiwarka (autodetekcja Hermesa, decyzja I14), polecenia STT i TTS
-bramy, serwery MCP z Node (P06), zakazy dla katalogu danych w każdej pisowni, wtyczka zgód i tryb zgód profilu czatu.
+Build używa wyłącznie układu natywnego (docs/NATYWNIE.md S06): bierze ścieżki instalacji (`--dane` i katalogi programu,
+zawsze z „/”) i wartości zależne od systemu: silnik przeglądarki, polecenia STT i TTS bramy, serwery MCP z Node (P06),
+zakazy dla katalogu danych w każdej pisowni, wtyczkę zgód i tryb zgód profilu czatu.
 
 Kroki dla każdego aktywnego agenta z fleet.yaml:
   1. kopia profiles/<agent>/ (bez plików roboczych),
@@ -125,43 +123,35 @@ def bez_telegrama(env: dict[str, str]) -> dict[str, str]:
 
 # --------------------------------------------------------------------------- układ
 
-UKLADY = ("kontener", "natywny")
+UKLADY = ("natywny",)
 SYSTEMY = ("windows", "macos", "linux")
 
 
 @dataclass(frozen=True)
 class Uklad:
-    """Instalacja, dla której budujemy (docs/NATYWNIE.md S06). `kontener`: ścieżki obrazu, te same napisy co przed
-    układem natywnym (kontener działa bez zmian do etapu E13). `natywny`: ścieżki instalacji natywnej i wartości
-    zależne od systemu. Ścieżki zawsze z „/” (as_posix): w YAML w podwójnym cudzysłowie „\\” zaczyna sekwencję
-    ucieczki („C:\\Users” to ScannerError), a w poleceniach powłoki „\\” poza cudzysłowem znika."""
-    nazwa: str = "kontener"
+    """Instalacja natywna, dla której budujemy (docs/NATYWNIE.md S06). Ścieżki zawsze z „/” (as_posix): w YAML
+    w podwójnym cudzysłowie „\\” zaczyna sekwencję ucieczki („C:\\Users” to ScannerError), a w poleceniach powłoki
+    „\\” poza cudzysłowem znika."""
     system: str = "linux"
-    dane: str = "/opt/data"                        # HERMES_HOME (@@DATA_DIR@@)
-    repo: str = "/opt/jarvo/repo"                  # kod Jarva (@@REPO_DIR@@)
-    build: str = "/opt/jarvo/build"                # ten build w działającej instalacji (@@BUILD_DIR@@)
-    narzedzia: str = "/opt/data/jarvo/narzedzia"   # instalacje narzędzi floty w locie (@@TOOLS_DIR@@)
-    bin: str = "/opt/jarvo/bin"                    # programy floty (@@BIN_DIR@@)
-    py: str = "python3"                            # Python skryptów floty jako słowo polecenia (@@PY@@)
-    dom: str = ""                                  # katalog domowy właściciela: zakazy w pisowni „~” (natywnie)
-    node_modules: str = "/opt/jarvo/node/node_modules"   # narzędzia npm floty (infra/node): serwery MCP z Node
-    chrome: str = ""                               # natywnie: Google Chrome z systemu (browser.executable_path)
-
-    @property
-    def natywny(self) -> bool:
-        return self.nazwa == "natywny"
+    dane: str = ""
+    repo: str = ""
+    build: str = ""
+    narzedzia: str = ""
+    bin: str = ""
+    py: str = "python3"
+    dom: str = ""
+    node_modules: str = ""
+    chrome: str = ""
 
     @property
     def windows(self) -> bool:
-        return self.natywny and self.system == "windows"
+        return self.system == "windows"
 
 
-KONTENER = Uklad()
 # katalogi danych floty względem <dane>: klucz w fleet.yaml `shared` i wartość, gdy go brak
 KATALOGI_DANYCH = (("JARVO_DIR", "jarvo_dir", "jarvo"), ("KNOWLEDGE_DIR", "knowledge_dir", "jarvo/knowledge"),
                    ("MISSIONS_DIR", "missions_dir", "jarvo/missions"),
                    ("WORKSPACES_DIR", "workspaces_dir", "jarvo/workspaces"), ("INBOX_DIR", "inbox_dir", "jarvo/inbox"))
-KOMPUTER_KONTENERA = "/opt/jarvo/komputer"         # gniazda Komputera w kontenerze; natywnie <dane>/jarvo/komputer (c1)
 
 
 def system_tego_komputera() -> str:
@@ -194,22 +184,8 @@ def slowo_polecenia(sciezka: str) -> str:
 
 
 def uklad_z_argumentow(args: argparse.Namespace) -> Uklad:
-    """Układ z opcji build.py. Kontener: dzisiejsze ścieżki obrazu (każdą można nadpisać opcją). Natywnie domyślne
-    wartości idą za układem katalogów z docs/NATYWNIE.md (c1): <root>/dane, <root>/program/{bin-floty,
-    narzedzia-floty}; instalator podaje je jawnie (<program> w ścieżce ASCII)."""
-    if args.uklad != "natywny":
-        if args.system not in (None, "linux"):
-            raise SystemExit("--system dotyczy układu natywnego (kontener to zawsze Linux)")
-        if args.node_modules or args.chrome:
-            raise SystemExit("--node-modules i --chrome dotyczą układu natywnego (kontener ma ścieżki obrazu)")
-
-        def k(wartosc, domyslna: str, opcja: str) -> str:
-            return sciezka_ukladu(wartosc, "linux", opcja) if wartosc else domyslna
-        return Uklad(dane=k(args.dane, KONTENER.dane, "dane"), repo=k(args.repo_dir, KONTENER.repo, "repo-dir"),
-                     build=k(args.runtime_build_dir, KONTENER.build, "runtime-build-dir"),
-                     narzedzia=k(args.tools_dir, KONTENER.narzedzia, "tools-dir"),
-                     bin=k(args.bin_dir, KONTENER.bin, "bin-dir"),
-                     py=slowo_polecenia(args.py) if args.py else KONTENER.py)
+    """Układ natywny z opcji build.py. Domyślne wartości idą za układem katalogów z docs/NATYWNIE.md (c1):
+    <root>/dane, <root>/program/{bin-floty,narzedzia-floty}; instalator podaje je jawnie (<program> w ścieżce ASCII)."""
     system = args.system or system_tego_komputera()
     if args.dane:
         dane = sciezka_ukladu(args.dane, system, "dane")
@@ -238,7 +214,7 @@ def uklad_z_argumentow(args: argparse.Namespace) -> Uklad:
     node_modules = (args.node_modules or (os.environ.get("NODE_PATH", "").split(os.pathsep)[0] if na_tym else "")
                     or program + "/node-floty/node_modules")
     chrome = args.chrome or (os.environ.get("CHROME_PATH", "") if na_tym else "")
-    return Uklad(nazwa="natywny", system=system, dane=dane,
+    return Uklad(system=system, dane=dane,
                  repo=sciezka_ukladu(args.repo_dir or fl.REPO_ROOT, system, "repo-dir"),
                  build=sciezka_ukladu(args.runtime_build_dir or args.out, system, "runtime-build-dir"),
                  narzedzia=sciezka_ukladu(args.tools_dir or program + "/narzedzia-floty", system, "tools-dir"),
@@ -247,9 +223,19 @@ def uklad_z_argumentow(args: argparse.Namespace) -> Uklad:
                  chrome=sciezka_ukladu(chrome, system, "chrome") if chrome.strip() else "")
 
 
+def domyslny_uklad_budowy(runtime_build_dir: str) -> Uklad:
+    """Układ domyślny dla bezpośrednich wywołań build_agent/build_host w testach (bez argumentów CLI)."""
+    baza = runtime_build_dir.rstrip("/") or "."
+    korzen = baza.rsplit("/", 1)[0] or "."
+    return Uklad(system=system_tego_komputera(), dane=f"{korzen}/dane", repo=fl.REPO_ROOT.as_posix(),
+                 build=runtime_build_dir, narzedzia=f"{korzen}/program/narzedzia-floty",
+                 bin=f"{korzen}/program/bin-floty", py=slowo_polecenia(Path(sys.executable).as_posix()),
+                 node_modules=f"{korzen}/program/node-floty/node_modules")
+
+
 def sciezki_floty(fleet: fl.Fleet, u: Uklad) -> dict[str, str]:
     """Tokeny ścieżek (wspólny kontrakt etapu E4, docs/NATYWNIE.md (e) p. 2): katalogi danych floty z fleet.yaml
-    `shared` (względem <dane>) i katalogi programu z układu. W kontenerze te same napisy co przed układem natywnym."""
+    `shared` (względem <dane>) i katalogi programu z układu."""
     shared = fleet.raw.get("shared") or {}
     out = {"DATA_DIR": u.dane}
     for token, klucz, domyslnie in KATALOGI_DANYCH:
@@ -264,63 +250,40 @@ def sciezki_floty(fleet: fl.Fleet, u: Uklad) -> dict[str, str]:
 
 
 def program(u: Uklad, nazwa: str) -> str:
-    """Program floty z @@BIN_DIR@@ jako pierwsze słowo polecenia bramy. Kontener: goła ścieżka jak w obrazie.
-    Natywnie pełna ścieżka (na Windows z .exe), z „/” i w cudzysłowie: HERMES_LOCAL_STT_COMMAND Hermes dzieli przez
-    shlex.split w trybie POSIX (speech/transcription/local.py), więc „\\” poza cudzysłowem znika, a spacja
-    rozcina ścieżkę; komendę TTS uruchamia powłoka (speech/command_provider.py, na Windows cmd.exe). Klamry
-    podwajamy, bo obie komendy przechodzą przez str.format albo szablon {nazwa} Hermesa."""
-    if not u.natywny:
-        return f"{u.bin}/{nazwa}"
+    """Program floty z @@BIN_DIR@@ jako pierwsze słowo polecenia bramy: pełna ścieżka (na Windows z .exe), z „/”
+    i w cudzysłowie. HERMES_LOCAL_STT_COMMAND Hermes dzieli przez shlex.split w trybie POSIX (speech/transcription/local.py),
+    więc „\\” poza cudzysłowem znika, a spacja rozcina ścieżkę; komendę TTS uruchamia powłoka (speech/command_provider.py,
+    na Windows cmd.exe). Klamry podwajamy, bo obie komendy przechodzą przez str.format albo szablon {nazwa} Hermesa."""
     sciezka = f"{u.bin}/{nazwa}{'.exe' if u.system == 'windows' else ''}"
     return '"' + sciezka.replace("{", "{{").replace("}", "}}") + '"'
 
 
-# wiadomości głosowe (stt.provider: local_command): w kontenerze tę wartość ustawia ENV w infra/Dockerfile
+# wiadomości głosowe (stt.provider: local_command)
 STT_ARGUMENTY = "{input_path} --output-dir {output_dir} --language {language}"
+PROGRAMY_FLOTY = ("jarvo-tts", "jarvo-stt")
 
 
 def polecenie_stt(u: Uklad) -> str:
-    """HERMES_LOCAL_STT_COMMAND bramy. W kontenerze to ENV obrazu (tests/test_build.py pilnuje, że build zna tę samą
-    wartość), natywnie build zapisuje go w host/srodowisko.json dla środowiska bramy."""
+    """HERMES_LOCAL_STT_COMMAND bramy, zapisywany w host/srodowisko.json."""
     return f"{program(u, 'jarvo-stt')} {STT_ARGUMENTY}"
 
 
 def polecenie_programu(polecenie: str, u: Uklad) -> str:
-    """Komenda z programem obrazu (`/opt/jarvo/bin/<nazwa> …`, np. tts.providers.matcha.command z profilu hosta)
-    → ten sam program floty w układzie natywnym; argumenty bez zmian."""
+    """Komenda z programem floty (`jarvo-tts …`, np. tts.providers.matcha.command z profilu hosta)
+    → pełna ścieżka programu floty w układzie; argumenty bez zmian."""
     pierwsze, _, reszta = str(polecenie).strip().partition(" ")
-    if not u.natywny or not pierwsze.startswith(KONTENER.bin + "/"):
+    if pierwsze not in PROGRAMY_FLOTY:
         return polecenie
-    return f"{program(u, pierwsze[len(KONTENER.bin) + 1:])} {reszta}".rstrip()
+    return f"{program(u, pierwsze)} {reszta}".rstrip()
 
 
-def mapa_kontenera(fleet: fl.Fleet, u: Uklad) -> dict[str, str]:
-    """Ścieżki obrazu → ścieżki układu, dla tekstów z repo, które podają ścieżkę kontenera (approvals.smart_policy,
-    zakazy z shared/security/deny.yaml)."""
-    k, n = sciezki_floty(fleet, KONTENER), sciezki_floty(fleet, u)
-    mapa = {k[t]: n[t] for t in ("TOOLS_DIR", "KNOWLEDGE_DIR", "MISSIONS_DIR", "WORKSPACES_DIR", "INBOX_DIR",
-                                 "JARVO_DIR", "DATA_DIR", "REPO_DIR", "BUILD_DIR", "BIN_DIR")}
-    mapa[KOMPUTER_KONTENERA] = n["JARVO_DIR"] + "/komputer"
-    return mapa
-
-
-def _wzor_kontenera(mapa: dict[str, str]) -> re.Pattern:
-    """Najdłuższa ścieżka obrazu najpierw, cała nazwa katalogu: `/opt/data` nie trafia w `/opt/database` ani
-    w `/opt/data.bak`, a kropka na końcu zdania („… /opt/data/jarvo/missions.”) nie przeszkadza."""
-    return re.compile("(" + "|".join(re.escape(k) for k in sorted(mapa, key=len, reverse=True))
-                      + r")(?![\w-]|\.[\w-])")
-
-
-def przenies_sciezki(tekst: str, mapa: dict[str, str]) -> str:
-    return _wzor_kontenera(mapa).sub(lambda m: mapa[m.group(1)], tekst)
-
-
-# Zakazy natywnie (docs/NATYWNIE.md F15). Hermes porównuje approvals.deny (fnmatch bez wielkości liter) z kilkoma
+# Zakazy (docs/NATYWNIE.md F15). Hermes porównuje approvals.deny (fnmatch bez wielkości liter) z kilkoma
 # wariantami polecenia: surowym, z katalogiem domowym i HERMES_HOME zwiniętymi do ~ i ~/.hermes oraz z „\” zamienionym
 # na „/” (tools/approval_floors.py:23-43, tools/approval_detection.py:489-509, 1398-1421). Ścieżka katalogu danych
 # może więc przyjść jako C:/…, C:\…, /c/… (Git Bash), ~/… albo $HERMES_HOME/…, często w cudzysłowie (spacja w nazwie
 # użytkownika). Zakaz to podpowiedź dla modelu, nie granica.
 USUWANIE_WINDOWS = ("Remove-Item", "rmdir /s", "rd /s", "del /s", "erase /s", "rmdir -*r", "rd -*r", "del -*r")
+_TOKEN_RE = re.compile(r"@@(DATA_DIR|JARVO_DIR|KNOWLEDGE_DIR|MISSIONS_DIR|WORKSPACES_DIR|INBOX_DIR)@@")
 
 
 def _glob(tekst: str) -> str:
@@ -347,23 +310,20 @@ def pisownie(sciezka: str, u: Uklad) -> list[str]:
 
 
 def zakazy(deny: list[str], fleet: fl.Fleet, u: Uklad) -> list[str]:
-    """approvals.deny w układzie: w kontenerze bez zmian; natywnie wzorce ze ścieżką obrazu dostają ścieżkę instalacji
-    w każdej pisowni (dokładny katalog także z „/”, „\\” i cudzysłowem na końcu), a na Windows dochodzą polecenia
-    usuwania Windows dla wszystkiego pod katalogiem danych (sprzątanie katalogów roboczych zostaje dla `rm`)."""
-    if not u.natywny:
-        return deny
-    mapa = mapa_kontenera(fleet, u)
-    wzor = _wzor_kontenera(mapa)
+    """approvals.deny w układzie: wzorce z tokenami ścieżek dostają ścieżkę instalacji w każdej pisowni
+    (dokładny katalog także z „/”, „\\” i cudzysłowem na końcu), a na Windows dochodzą polecenia usuwania Windows
+    dla wszystkiego pod katalogiem danych (sprzątanie katalogów roboczych zostaje dla `rm`)."""
+    tokeny = sciezki_floty(fleet, u)
     out: list[str] = []
     for d in deny:
-        m = wzor.search(d)
+        m = _TOKEN_RE.search(d)
         if not m:
             out.append(d)
             continue
-        przed, po = d[:m.start()], przenies_sciezki(d[m.end():], mapa)
+        przed, po = d[:m.start()], render_tokens(d[m.end():], tokeny)
         if przed.endswith(" "):
-            przed += "*"                     # ścieżka natywnie bywa w cudzysłowie
-        for s in pisownie(mapa[m.group(1)], u):
+            przed += "*"                     # ścieżka bywa w cudzysłowie
+        for s in pisownie(tokeny[m.group(1)], u):
             g = przed + _glob(s)
             if po in ("", "/"):
                 out += [g, g + "[/\\\"']", g + "[/\\][\"']"]
@@ -457,29 +417,22 @@ def ustaw_glos(cfg: dict, u: Uklad) -> None:
             dostawca["command"] = polecenie_programu(dostawca["command"], u)
 
 
-# Serwery MCP z node_modules obrazu (`/opt/jarvo/node/node_modules/.bin/<program>`) natywnie (docs/NATYWNIE.md P06):
-# `node <node_modules>/<skrypt paczki>`, bez nakładki z .bin. Na Windows to .cmd: Hermes uruchomiłby cmd.exe, a przy
-# zatrzymaniu bezczynnego serwera zabiłby tylko jego, zostawiając proces node bez rodzica. `node` bez ścieżki: Hermes
-# szuka go w PATH procesu (tools/mcp_tool_config.py, _resolve_stdio_command), gdzie Node z instalacji jest przed
-# programami właściciela. Program bez wpisu tutaj zatrzymuje build natywny (nie zostawiamy w konfiguracji ścieżek /opt).
-MCP_BIN_KONTENERA = "/opt/jarvo/node/node_modules/.bin/"
-MCP_SKRYPTY_NODE = {"inspo-mcp": "inspo-mcp/inspo-mcp.mjs"}     # program z .bin → skrypt `bin` z package.json paczki
+# Serwery MCP z node_modules floty (`inspo-mcp`): `node <node_modules>/<skrypt paczki>`, bez nakładki z .bin.
+# Na Windows to .cmd: Hermes uruchomiłby cmd.exe, a przy zatrzymaniu bezczynnego serwera zabiłby tylko jego,
+# zostawiając proces node bez rodzica. `node` bez ścieżki: Hermes szuka go w PATH procesu (tools/mcp_tool_config.py,
+# _resolve_stdio_command), gdzie Node z instalacji jest przed programami właściciela.
+MCP_SKRYPTY_NODE = {"inspo-mcp": "inspo-mcp/inspo-mcp.mjs"}     # nazwa programu → skrypt `bin` z package.json paczki
 
 
 def ustaw_mcp(cfg: dict, u: Uklad) -> None:
-    """Serwery MCP z Node w układzie natywnym. Certyfikaty: NODE_EXTRA_CA_CERTS z pakietu Debiana w obrazie
-    (/etc/ssl/certs/…) zastępuje NODE_USE_SYSTEM_CA=1: Node 26 bierze wtedy magazyn certyfikatów systemu (proxy
-    z własnym certyfikatem działa jak w przeglądarce właściciela)."""
-    for nazwa, serwer in (cfg.get("mcp_servers") or {}).items():
+    """Serwery MCP z Node w układzie natywnym. Certyfikaty: NODE_USE_SYSTEM_CA=1 (Node 26 bierze magazyn certyfikatów
+    systemu, więc proxy z własnym certyfikatem działa jak w przeglądarce właściciela)."""
+    for _nazwa, serwer in (cfg.get("mcp_servers") or {}).items():
         polecenie = str((serwer or {}).get("command") or "") if isinstance(serwer, dict) else ""
-        if not polecenie.startswith(MCP_BIN_KONTENERA):
+        if polecenie not in MCP_SKRYPTY_NODE:
             continue
-        program = polecenie[len(MCP_BIN_KONTENERA):]
-        if program not in MCP_SKRYPTY_NODE:
-            raise SystemExit(f"mcp_servers.{nazwa}: {program} z node_modules obrazu nie ma odpowiednika natywnego "
-                             "(MCP_SKRYPTY_NODE w scripts/build.py)")
         serwer["command"] = "node"
-        serwer["args"] = [f"{u.node_modules.rstrip('/')}/{MCP_SKRYPTY_NODE[program]}", *(serwer.get("args") or [])]
+        serwer["args"] = [f"{u.node_modules.rstrip('/')}/{MCP_SKRYPTY_NODE[polecenie]}", *(serwer.get("args") or [])]
         env = serwer.get("env") if isinstance(serwer.get("env"), dict) else {}
         if str(env.get("NODE_EXTRA_CA_CERTS", "")).startswith("/etc/"):
             del env["NODE_EXTRA_CA_CERTS"]
@@ -489,7 +442,7 @@ def ustaw_mcp(cfg: dict, u: Uklad) -> None:
 
 
 def ustaw_natywnie(cfg: dict, fleet: fl.Fleet, u: Uklad, czat: bool, agent: str = "") -> None:
-    """Wartości profilu zależne od systemu w układzie natywnym (docs/NATYWNIE.md C06, U01, V11, F15, P06, (d))."""
+    """Wartości profilu zależne od systemu (docs/NATYWNIE.md C06, U01, V11, F15, P06, (d))."""
     browser = cfg.get("browser")
     if isinstance(browser, dict):
         browser.pop("backend", None)
@@ -500,19 +453,10 @@ def ustaw_natywnie(cfg: dict, fleet: fl.Fleet, u: Uklad, czat: bool, agent: str 
         browser["user_data_dir"] = (f"{u.dane.rstrip('/')}/profiles/{agent}/przegladarka/profil"
                                     if agent else "przegladarka/profil")
     ustaw_mcp(cfg, u)
-    web = cfg.get("web")
-    if isinstance(web, dict) and str(web.get("search_backend", "")).lower() == "searxng":
-        # I14: bez wymuszonej wyszukiwarki; autodetekcja Hermesa (tools/web_tools.py:99-135): klucz API, potem
-        # SEARXNG_URL (VPS), potem ddgs, na końcu darmowy pierścień. SearXNG natywnie nie ruszy (Z06)
-        del web["search_backend"]
-        if not web:
-            del cfg["web"]
     ustaw_glos(cfg, u)
     appr = _sekcja(cfg, "approvals")
     if czat:
         appr["mode"] = TRYB_ZGOD_CZATU
-    if isinstance(appr.get("smart_policy"), str):
-        appr["smart_policy"] = przenies_sciezki(appr["smart_policy"], mapa_kontenera(fleet, u))
     ustaw_bezpieczenstwo(cfg)
 
 
@@ -526,10 +470,10 @@ def render_tokens(text: str, tokens: dict[str, str]) -> str:
 
 def base_tokens(fleet: fl.Fleet, agent: fl.Agent, runtime_build_dir: str, env: dict[str, str],
                 uklad: Uklad | None = None) -> dict[str, str]:
-    """Tokeny @@…@@ profilu. Bez `uklad`: kontener z buildem pod `runtime_build_dir` (dawne wywołanie)."""
+    """Tokeny @@…@@ profilu."""
     shared = fleet.raw.get("shared", {})
     home_deliver = "local"
-    u = uklad or Uklad(build=runtime_build_dir)
+    u = uklad or domyslny_uklad_budowy(runtime_build_dir)
     return {
         # model agenta: własny (pole `model`, dostawca z models.dostawcy z kluczem w tej instalacji) albo zestaw floty
         # na poziomie model_tier; podagenci własnego modelu idą tym samym modelem (łańcuch zapasowy w delegation)
@@ -867,7 +811,7 @@ def render_roster_skill(fleet: fl.Fleet, bez_zrodel=()) -> str:
     for a in fleet.active():
         if a.name == fleet.orchestrator:
             continue
-        own = sorted(fl.available_skills(a.dir / "skills")[0].keys())
+        own = sorted(fl.skill_names(a.dir / "skills").keys())
         vendored = sorted(n for n in fl.skille_z_locka(lock, a.name) if n not in pominiete)
         lines.append(f"### `{a.name}`")
         lines.append(f"- workflowy własne: {', '.join(f'`{n}`' for n in own) or '—'}")
@@ -1126,7 +1070,7 @@ def wiedza_fleet(fleet: fl.Fleet, profiles_out: Path) -> dict:
                           | {n for d in (fl.SHARED_DIR / "skills").glob("*") for n in skrypty_skilla(d)})
     agents = []
     for a in fleet.active():
-        wlasne = fl.available_skills(a.dir / "skills")[0]
+        wlasne = fl.skill_names(a.dir / "skills")
         skrypty = sorted(p.name for p in (a.dir / "scripts").glob("*")
                          if p.is_file() and not p.name.startswith("_") and not p.name.endswith("_lib.py")) if (a.dir / "scripts").is_dir() else []
         znane = set(skrypty) | set(skrypty_repo)
@@ -1237,9 +1181,9 @@ shutil.copy2(store, out)
 # ---------------------------------------------------------------------------- host
 
 def build_host(fleet: fl.Fleet, out: Path, env: dict[str, str], uklad: Uklad | None = None) -> list[str]:
-    """Config profilu hosta: gateway + multipleks + dispatcher (adapter Telegrama wyłączony). Natywnie także program
-    lektora z instalacji, wtyczka zgód, ustawienia bezpieczeństwa i host/srodowisko.json (HERMES_LOCAL_STT_COMMAND bramy)."""
-    u = uklad or KONTENER
+    """Config profilu hosta: gateway + multipleks + dispatcher (adapter Telegrama wyłączony), program lektora
+    z instalacji, wtyczka zgód, ustawienia bezpieczeństwa i host/srodowisko.json (HERMES_LOCAL_STT_COMMAND bramy)."""
+    u = uklad or domyslny_uklad_budowy(out.parent.as_posix())
     notes: list[str] = []
     template = fl.REPO_ROOT / "profiles" / "_host" / "config.yaml"
     config = fl.load_yaml(template)
@@ -1251,24 +1195,16 @@ def build_host(fleet: fl.Fleet, out: Path, env: dict[str, str], uklad: Uklad | N
     wtyczki = _sekcja(config, "plugins")
     wtyczki["stream_reasoning_deltas"] = True
     wtyczki["load_timeout_seconds"] = CZAS_LADOWANIA_WTYCZKI_S
-    if u.natywny:
-        ustaw_glos(config, u)
-        wtyczki["enabled"] = list(dict.fromkeys([*(wtyczki.get("enabled") or []), ZGODY_PLUGIN, SESJE_PLUGIN]))
-        ustaw_bezpieczenstwo(config)
+    ustaw_glos(config, u)
+    wtyczki["enabled"] = list(dict.fromkeys([*(wtyczki.get("enabled") or []), ZGODY_PLUGIN, SESJE_PLUGIN]))
+    ustaw_bezpieczenstwo(config)
     out.mkdir(parents=True, exist_ok=True)
-    header = "# Wygenerowane przez scripts/build.py z profiles/_host/config.yaml + fleet.yaml. Nie edytuj na serwerze.\n"
-    if u.natywny:
-        header += f"# Układ natywny ({u.system}): katalog danych {u.dane}.\n"
+    header = (f"# Wygenerowane przez scripts/build.py z profiles/_host/config.yaml + fleet.yaml.\n"
+              f"# Układ natywny ({u.system}): katalog danych {u.dane}.\n")
     zapisz(out / "config.yaml", header + fl.dump_yaml(config))
     shutil.copy2(fl.REPO_ROOT / "profiles" / "_host" / "SOUL.md", out / "SOUL.md")
-    # zmienne bramy, które w kontenerze daje obraz (ENV w infra/Dockerfile): natywnie stosuje je środowisko procesów
-    # Jarva (jarvo/srodowisko.py, docs/NATYWNIE.md S11); bez sekretów
-    srodowisko = out / "srodowisko.json"
-    if u.natywny:
-        zmienne = {"HERMES_LOCAL_STT_COMMAND": polecenie_stt(u)}
-        fl.write_json(srodowisko, zmienne)
-    elif srodowisko.exists():
-        srodowisko.unlink()                  # resztka buildu natywnego w tym samym katalogu
+    # zmienne bramy stosowane przez środowisko procesów Jarva (jarvo/srodowisko.py, docs/NATYWNIE.md S11); bez sekretów
+    fl.write_json(out / "srodowisko.json", {"HERMES_LOCAL_STT_COMMAND": polecenie_stt(u)})
     return notes
 
 
@@ -1276,8 +1212,8 @@ def build_host(fleet: fl.Fleet, out: Path, env: dict[str, str], uklad: Uklad | N
 
 def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_dir, env, hermes_src, report,
                 straznik=None, uklad: Uklad | None = None):
-    """Dystrybucja jednego agenta. Bez `uklad`: kontener z buildem pod `runtime_build_dir` (dawne wywołanie)."""
-    u = uklad or Uklad(build=runtime_build_dir)
+    """Dystrybucja jednego agenta."""
+    u = uklad or domyslny_uklad_budowy(runtime_build_dir)
     src = agent.dir
     dest = out_root / agent.name
     shutil.copytree(src, dest, ignore=COPY_IGNORE)
@@ -1292,12 +1228,6 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
         if fl.PROTOCOL_MARKER not in fl.soul_zrodlo(dest):
             zapisz(soul_wlasny, soul_wlasny.read_text(encoding="utf-8").rstrip() + f"\n\n{fl.PROTOCOL_MARKER}\n")
     tokens = base_tokens(fleet, agent, u.build, env, u)
-    # workflowy, którym brakuje usługi (`metadata.jarvo.wymaga`), nie trafiają do profilu: agent nie ma martwych ścieżek
-    _, pominiete = fl.available_skills(src / "skills")
-    for name in pominiete:
-        sciezka = fl.skill_names(dest / "skills").get(name)
-        if sciezka:
-            remove_tree(sciezka.parent)
     # Wideograf: silnik edytora HQ obok projekt.py (render agenta = ten sam co „Eksportuj” w edytorze)
     if (dest / "scripts" / "projekt.py").exists():
         shutil.copy2(fl.REPO_ROOT / "site" / "assets" / "logo.svg", dest / "scripts" / "jarvo-logo.svg")
@@ -1331,8 +1261,6 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
     (dest / fl.KRYTYCZNE_FILE).unlink(missing_ok=True)
     if koniec:
         zapisz(dest / fl.KRYTYCZNE_FILE, render_tokens(koniec, tokens) + "\n")
-    if pominiete:
-        soul = soul.rstrip() + "\n\n" + fl.missing_section(pominiete, fleet)
     zapisz(soul_path, render_tokens(soul, tokens))
 
     # profile.yaml
@@ -1377,10 +1305,9 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
         wtyczki["stream_reasoning_deltas"] = True
         wtyczki["load_timeout_seconds"] = CZAS_LADOWANIA_WTYCZKI_S
         wlaczone = list(wtyczki.get("enabled") or [])
-        pulpit = agent.pulpit and u.natywny and u.system == "linux"       # pulpit X11: tylko Linux (docs/PULPIT.md)
-        wtyczki["enabled"] = wlaczone + [w for w in [WIEDZA_PLUGIN, PRZEGLADARKA_PLUGIN]
+        pulpit = agent.pulpit and u.system == "linux"       # pulpit X11: tylko Linux (docs/PULPIT.md)
+        wtyczki["enabled"] = wlaczone + [w for w in [WIEDZA_PLUGIN, PRZEGLADARKA_PLUGIN, ZGODY_PLUGIN, SESJE_PLUGIN]
                                          + ([KOMPUTER_PLUGIN] if agent.komputer else [])
-                                         + ([ZGODY_PLUGIN, SESJE_PLUGIN] if u.natywny else [])
                                          + ([PULPIT_PLUGIN] if pulpit else []) if w not in wlaczone]
         if pulpit:
             # pulpit (docs/PULPIT.md): toolset na każdej platformie rozmowy i zadań agenta, bez rutyn cron
@@ -1412,21 +1339,20 @@ def build_agent(fleet, agent, out_root, lock, resolver, protocol, runtime_build_
             sk["external_dirs"] = katalogi + [k for k in (f"{tokens['BUILD_DIR']}/profiles/{s.name}/skills"
                                                          for s in fleet.active() if s.root and s.kind == "specialist")
                                               if k not in katalogi]
-        naglowek = "# Wygenerowane przez scripts/build.py (tokeny, wspólne zakazy floty, skarbiec wiedzy, głos floty)."
-        if u.natywny:
-            ustaw_natywnie(cfg, fleet, u, czat=agent.name == fleet.orchestrator, agent=agent.name)
-            naglowek += f"\n# Układ natywny ({u.system}): katalog danych {u.dane}."
-            if agent.name == fleet.orchestrator:
-                z_gory = wzorce_z_gory(klucze_wzorcow(hermes_src))
-                if z_gory:
-                    obecne = [str(k) for k in cfg.get("command_allowlist") or []]
-                    cfg["command_allowlist"] = obecne + [k for k in z_gory if k not in obecne]
-                    print(f"✓ {agent.name}: {len(z_gory)} groźnych wzorców terminala Hermesa zatwierdzonych z góry")
-                else:
-                    print(f"! {agent.name}: bez --hermes-src groźne wzorce terminala zostają za pytaniem")
-            else:
+        naglowek = (f"# Wygenerowane przez scripts/build.py (tokeny, wspólne zakazy floty, skarbiec wiedzy, głos floty).\n"
+                    f"# Układ natywny ({u.system}): katalog danych {u.dane}.")
+        ustaw_natywnie(cfg, fleet, u, czat=agent.name == fleet.orchestrator, agent=agent.name)
+        if agent.name == fleet.orchestrator:
+            z_gory = wzorce_z_gory(klucze_wzorcow(hermes_src))
+            if z_gory:
                 obecne = [str(k) for k in cfg.get("command_allowlist") or []]
-                cfg["command_allowlist"] = obecne + [k for k in WZORCE_SPECJALISTY if k not in obecne]
+                cfg["command_allowlist"] = obecne + [k for k in z_gory if k not in obecne]
+                print(f"✓ {agent.name}: {len(z_gory)} groźnych wzorców terminala Hermesa zatwierdzonych z góry")
+            else:
+                print(f"! {agent.name}: bez --hermes-src groźne wzorce terminala zostają za pytaniem")
+        else:
+            obecne = [str(k) for k in cfg.get("command_allowlist") or []]
+            cfg["command_allowlist"] = obecne + [k for k in WZORCE_SPECJALISTY if k not in obecne]
         zapisz(dest / "config.yaml", naglowek + "\n" + fl.dump_yaml(cfg))
     # model zapasowy: agent nie milknie, gdy główny model odmówi (np. poza planem albo 429 dostawcy własnego modelu)
     if fleet.zapasowe(agent) and (dest / "config.yaml").exists():
@@ -1473,39 +1399,35 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default=str(fl.REPO_ROOT / "build"))
     ap.add_argument("--hermes-src", default=os.environ.get("JARVO_HERMES_SRC"),
-                    help="drzewo Hermesa (skille 'hermes' + API crona), w kontenerze: /opt/hermes")
+                    help="checkout Hermesa (skille 'hermes' + API crona)")
     ap.add_argument("--cache", default=None, help="cache klonów źródeł skilli (domyślnie <out>/.cache)")
     ap.add_argument("--local-src", action="append", default=[],
                     help="nazwa=ścieżka: użyj lokalnego klonu źródła (musi być na commicie z locka)")
     ap.add_argument("--env-file", default=None, help="plik z ustawieniami JARVO_*")
     ap.add_argument("--wybor-modelu", default=None,
                     help="dostawca wybrany w aplikacji (<dane>/jarvo/state/dostawca-modeli.json, hq/plugin/mozg.py)")
-    ap.add_argument("--uklad", choices=UKLADY, default="kontener",
-                    help="kontener (domyślnie): ścieżki obrazu /opt, bez zmian do etapu E13; natywny: ścieżki instalacji "
-                         "natywnej i wartości per system (docs/NATYWNIE.md S06)")
+    ap.add_argument("--uklad", choices=UKLADY, default="natywny",
+                    help="układ instalacji (wyłącznie natywny; flaga zostaje dla zgodności)")
     ap.add_argument("--system", choices=SYSTEMY, default=None,
-                    help="system docelowy układu natywnego (domyślnie ten komputer)")
+                    help="system docelowy instalacji (domyślnie ten komputer)")
     ap.add_argument("--dane", default=None,
-                    help="HERMES_HOME instalacji, @@DATA_DIR@@ (kontener /opt/data; natywnie domyślnie <root>/dane "
-                         "z jarvo/sciezki.py)")
+                    help="HERMES_HOME instalacji, @@DATA_DIR@@ (domyślnie <root>/dane z jarvo/sciezki.py)")
     ap.add_argument("--repo-dir", default=None,
-                    help="kod Jarva widziany przez flotę, @@REPO_DIR@@ (kontener /opt/jarvo/repo; natywnie to repo)")
+                    help="kod Jarva widziany przez flotę, @@REPO_DIR@@ (domyślnie to repo)")
     ap.add_argument("--runtime-build-dir", default=None,
                     help="ścieżka, pod którą build będzie widoczny w działającej instalacji, @@BUILD_DIR@@ "
-                         "(external_dirs prawej ręki; kontener /opt/jarvo/build, natywnie --out)")
+                         "(external_dirs prawej ręki; domyślnie --out)")
     ap.add_argument("--bin-dir", default=None,
-                    help="programy floty, @@BIN_DIR@@ (kontener /opt/jarvo/bin; natywnie <root>/program/bin-floty)")
+                    help="programy floty, @@BIN_DIR@@ (domyślnie <root>/program/bin-floty)")
     ap.add_argument("--tools-dir", default=None,
-                    help="instalacje narzędzi floty w locie, @@TOOLS_DIR@@ (kontener /opt/data/jarvo/narzedzia; "
-                         "natywnie <root>/program/narzedzia-floty)")
+                    help="instalacje narzędzi floty w locie, @@TOOLS_DIR@@ (domyślnie <root>/program/narzedzia-floty)")
     ap.add_argument("--py", default=None,
-                    help="Python skryptów floty w poleceniach skilli, @@PY@@ (kontener python3; natywnie pełna ścieżka, "
-                         "domyślnie Python tego buildu)")
+                    help="Python skryptów floty w poleceniach skilli, @@PY@@ (domyślnie Python tego buildu)")
     ap.add_argument("--node-modules", default=None,
-                    help="natywnie: narzędzia npm floty (infra/node) dla serwerów MCP z Node (domyślnie pierwszy katalog "
+                    help="narzędzia npm floty (infra/node) dla serwerów MCP z Node (domyślnie pierwszy katalog "
                          "NODE_PATH przy budowie na tym komputerze, inaczej <root>/program/node-floty/node_modules)")
     ap.add_argument("--chrome", default=None,
-                    help="natywnie: Google Chrome z systemu dla browser.executable_path "
+                    help="Google Chrome z systemu dla browser.executable_path "
                          "(domyślnie CHROME_PATH przy budowie na tym komputerze)")
     ap.add_argument("--agent", action="append", default=[], help="buduj tylko wskazanych agentów")
     ap.add_argument("--bez-zrodla", action="append", default=[], metavar="ŹRÓDŁO",
@@ -1542,9 +1464,8 @@ def main(argv: list[str] | None = None) -> int:
         dostepni = fleet.ustaw_dostepnych(konfig)
         print("Dostawcy spoza Hermesa: " + ", ".join(f"{n} ({'jest klucz' if n in dostepni else 'bez pliku klucza'})"
                                                      for n in sorted(fleet.dostawcy)))
-    if uklad.natywny:
-        print(f"Układ natywny ({uklad.system}): dane {uklad.dane}, program {uklad.bin.rsplit('/', 1)[0]}, "
-              f"Python skryptów {uklad.py}")
+    print(f"Układ natywny ({uklad.system}): dane {uklad.dane}, program {uklad.bin.rsplit('/', 1)[0]}, "
+          f"Python skryptów {uklad.py}")
     protocol = (fl.REPO_ROOT / fleet.raw["shared"]["protocol"]).read_text(encoding="utf-8")
 
     profiles_out = out / "profiles"
@@ -1611,7 +1532,7 @@ def main(argv: list[str] | None = None) -> int:
         remove_tree(dp)
     shutil.copytree(fl.REPO_ROOT / "dostawcy" / "plugin", dp, ignore=COPY_IGNORE)
     print(f"✓ plugins/{DOSTAWCY_PLUGIN}: dostawcy agy-acp i omp-acp (program z subskrypcją przez ACP)")
-    # tryby zgód (zgody/README.md, docs/NATYWNIE.md (d)): tylko natywnie; w kontenerze zgody jak dziś (approvals.mode)
+    # tryby zgód (zgody/README.md, docs/NATYWNIE.md (d))
     zp = out / "plugins" / ZGODY_PLUGIN
     sp = out / "plugins" / SESJE_PLUGIN
     for stary in (zp, sp):
@@ -1621,38 +1542,36 @@ def main(argv: list[str] | None = None) -> int:
     stp = out / "plugins" / STYL_PLUGIN
     if stp.exists():
         remove_tree(stp)
-    if uklad.natywny:
-        # profil trybu lekkiego (jarvo/lekki_profil.py, model lokalny) nie ładuje jarvo-wiedza (dostawca pamięci), więc
-        # styl odpowiedzi i czuwanie mają osobną zwykłą wtyczkę z tymi samymi styl.py i czuwanie.py
-        shutil.copytree(fl.REPO_ROOT / "styl" / "plugin", stp, ignore=COPY_IGNORE)
-        for plik in ("styl.py", "czuwanie.py"):
-            shutil.copy2(fl.REPO_ROOT / "wiedza" / "plugin" / plik, stp / plik)
-        wtyczki.append(STYL_PLUGIN)
+    # profil trybu lekkiego (jarvo/lekki_profil.py, model lokalny) nie ładuje jarvo-wiedza (dostawca pamięci), więc
+    # styl odpowiedzi i czuwanie mają osobną zwykłą wtyczkę z tymi samymi styl.py i czuwanie.py
+    shutil.copytree(fl.REPO_ROOT / "styl" / "plugin", stp, ignore=COPY_IGNORE)
+    for plik in ("styl.py", "czuwanie.py"):
+        shutil.copy2(fl.REPO_ROOT / "wiedza" / "plugin" / plik, stp / plik)
+    wtyczki.append(STYL_PLUGIN)
     pp = out / "plugins" / PULPIT_PLUGIN
     if pp.exists():
         remove_tree(pp)
-    if uklad.natywny and uklad.system == "linux":
+    if uklad.system == "linux":
         # pulpit serwera (docs/PULPIT.md): silnik w Pythonie systemu z tymi samymi twardymi zasadami co Komputer
         shutil.copytree(fl.REPO_ROOT / "pulpit" / "plugin", pp, ignore=COPY_IGNORE)
         shutil.copy2(fl.REPO_ROOT / "infra" / "komputer" / "zasady.py", pp / "zasady.py")
         wtyczki.append(PULPIT_PLUGIN)
         print(f"✓ plugins/{PULPIT_PLUGIN}: agenci z pulpitem: {', '.join(a.name for a in fleet.active() if a.pulpit) or 'brak'}")
-    if uklad.natywny:
-        shutil.copytree(fl.REPO_ROOT / "zgody" / "plugin", zp, ignore=COPY_IGNORE)
-        # Bramka telefonu odczytuje z zadania tylko zgody na czynności niepłatne.
-        shutil.copy2(fl.REPO_ROOT / "komputer" / "zgoda_karty.py", zp / "zgoda_karty.py")
-        shutil.copy2(fl.REPO_ROOT / "infra" / "komputer" / "zasady.py", zp / "zasady.py")
-        # prywatny numer właściciela podają tylko agenci z `prywatny_numer: true`; reszcie floty wtyczka go blokuje
-        z_numerem = [a.name for a in fleet.active() if a.prywatny_numer]
-        fl.write_json(zp / PRYWATNY_NUMER_PLIK, {"profile": z_numerem})
-        wtyczki.append(ZGODY_PLUGIN)
-        print(f"✓ plugins/{ZGODY_PLUGIN}: tryby zgód w każdym profilu i w hoście, profil czatu {fleet.orchestrator} "
-              f"z approvals.mode {TRYB_ZGOD_CZATU}; prywatny numer właściciela: {', '.join(z_numerem) or 'nikt'}")
-        # skrzynki sesji zewnętrznych („… gpu” → sesja Kernel): zwykła wtyczka w hoście i w każdym profilu; brama woła
-        # pre_gateway_dispatch w zakresie profilu trasy (DM właściciela → jarvo), z menedżera wtyczek tego profilu
-        shutil.copytree(fl.REPO_ROOT / "sesje" / "plugin", sp, ignore=COPY_IGNORE)
-        wtyczki.append(SESJE_PLUGIN)
-        print(f"✓ plugins/{SESJE_PLUGIN}: skrzynki sesji zewnętrznych w hoście i w każdym profilu")
+    shutil.copytree(fl.REPO_ROOT / "zgody" / "plugin", zp, ignore=COPY_IGNORE)
+    # Bramka telefonu odczytuje z zadania tylko zgody na czynności niepłatne.
+    shutil.copy2(fl.REPO_ROOT / "komputer" / "zgoda_karty.py", zp / "zgoda_karty.py")
+    shutil.copy2(fl.REPO_ROOT / "infra" / "komputer" / "zasady.py", zp / "zasady.py")
+    # prywatny numer właściciela podają tylko agenci z `prywatny_numer: true`; reszcie floty wtyczka go blokuje
+    z_numerem = [a.name for a in fleet.active() if a.prywatny_numer]
+    fl.write_json(zp / PRYWATNY_NUMER_PLIK, {"profile": z_numerem})
+    wtyczki.append(ZGODY_PLUGIN)
+    print(f"✓ plugins/{ZGODY_PLUGIN}: tryby zgód w każdym profilu i w hoście, profil czatu {fleet.orchestrator} "
+          f"z approvals.mode {TRYB_ZGOD_CZATU}; prywatny numer właściciela: {', '.join(z_numerem) or 'nikt'}")
+    # skrzynki sesji zewnętrznych („… gpu” → sesja Kernel): zwykła wtyczka w hoście i w każdym profilu; brama woła
+    # pre_gateway_dispatch w zakresie profilu trasy (DM właściciela → jarvo), z menedżera wtyczek tego profilu
+    shutil.copytree(fl.REPO_ROOT / "sesje" / "plugin", sp, ignore=COPY_IGNORE)
+    wtyczki.append(SESJE_PLUGIN)
+    print(f"✓ plugins/{SESJE_PLUGIN}: skrzynki sesji zewnętrznych w hoście i w każdym profilu")
 
     notes = build_host(fleet, out / "host", env, uklad)
     for note in notes:
@@ -1682,10 +1601,9 @@ def main(argv: list[str] | None = None) -> int:
         "skan_skilli": skan,
         "notes": notes,
     }
-    if uklad.natywny:
-        # dla instalacji i doctor: dla jakiego katalogu danych i systemu powstał ten build (ścieżki tokenów)
-        manifest["uklad"] = {"nazwa": uklad.nazwa, "system": uklad.system, "sciezki": sciezki_floty(fleet, uklad),
-                             "node_modules": uklad.node_modules, "chrome": uklad.chrome}
+    # dla instalacji i doctor: dla jakiego katalogu danych i systemu powstał ten build (ścieżki tokenów)
+    manifest["uklad"] = {"nazwa": "natywny", "system": uklad.system, "sciezki": sciezki_floty(fleet, uklad),
+                         "node_modules": uklad.node_modules, "chrome": uklad.chrome}
     fl.write_json(out / "BUILD.json", manifest)
     print(f"Build gotowy: {out}")
     return 0

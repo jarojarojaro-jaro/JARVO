@@ -700,8 +700,8 @@ narzedzia:
         env: *pixi-env
 
   # ── Mobile (F08, U05, I24) ────────────────────────────────────────────────────────────────────────────────────────
-  # scrcpy 5.1 (Genymobile, wydanie 2026-12-11): ekran telefonu w osobnym oknie zamiast ws-scrcpy za proxy :9122
-  # (I24, U05). Pliki z GitHub Actions (release.yml), SHA256SUMS.txt podpisany GPG autora, zgodny z digestami GitHuba.
+  # scrcpy 5.1 (Genymobile, wydanie 2026-12-11): ekran telefonu w osobnym oknie (I24, U05).
+  # Pliki z GitHub Actions (release.yml), SHA256SUMS.txt podpisany GPG autora, zgodny z digestami GitHuba.
   # W paczce adb identyczny z platform-tools r37.0.4 (Android SDK License: akceptacja właściciela przed pierwszym
   # pobraniem, stąd przy-uzyciu; jarvo android podaje scrcpy własny adb r37.0.3 przez ADB), FFmpeg 9.1 bez GPL,
   # SDL 3.4.22, libusb 1.0.30, dav1d 1.5.5. Bez Authenticode (Smart App Control go zablokuje, I26), na macOS tylko

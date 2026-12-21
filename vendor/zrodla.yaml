@@ -314,19 +314,7 @@ zrodla:
     repo: https://github.com/mrdoob/three.js
     status: uzywane
     przejrzane: 7e89746a687bb88271253698fa108b1dd59825d0
-    notatka: "three@0.187.0 (npm, gitHead r187): w obrazie (/opt/jarvo/node) do podglądu PNG i filmu obrotu warsztatu 3D (cad_render.cjs, strona z page.route bez sieci); ta sama wersja co /_lib/three Wideografa (narzedzia.py HTML_LIBS). MIT. Przegląd 2026-10-13"
-  # — usługi obok floty —
-  uptime-kuma:
-    repo: https://github.com/louislam/uptime-kuma
-    galaz: "2.5.X"
-    status: uzywane
-    przejrzane: 7ca4a3debd76443d8452da95d4040200a1479af4
-    notatka: "Uptime Kuma 2.5.6 (obraz louislam/uptime-kuma:2.5.6, digest indeksu 9912da7d…, ten sam co dotychczasowy tag 2; tag 2.5.6 = commit 7ca4a3d, gałąź wydań 2.5.X): monitoring dostępności, profil compose monitoring. MIT. Przegląd 2026-10-20: przy starcie i co 48 h pyta https://uptime.kuma.pet/version o nową wersję, dopóki w panelu nie wyłączy się „Show update if available” (zmiennej nie ma)"
-  beszel:
-    repo: https://github.com/henrygd/beszel
-    status: uzywane
-    przejrzane: ec96c134660c998f7eb044e349e3715b65733fe1
-    notatka: "Beszel 0.21.0 (obrazy henrygd/beszel i henrygd/beszel-agent 0.21.0, digesty indeksów 6b39a8b6… i f27b1aa2…; tag v0.21.0 = commit ec96c13): monitoring zasobów, profil compose monitoring. MIT. Przegląd 2026-10-20: hub pyta GitHuba o aktualizacje tylko z CHECK_UPDATES=true, heartbeat tylko z HEARTBEAT_URL (u nas żadnego); agent co godzinę pyta rejestry o każdy obraz kontenera bez digestu (u nas DOCKER_IMAGE_CHECK=false) i domyślnie słucha na porcie 45876 wszystkich interfejsów (u nas LISTEN na gnieździe unix wspólnym z hubem, wzór supplemental/docker/same-system). Wcześniej ruchomy tag latest"
+    notatka: "three@0.187.0 (npm, gitHead r187): podgląd PNG i film obrotu warsztatu 3D (cad_render.cjs, strona z page.route bez sieci); ta sama wersja co /_lib/three Wideografa (narzedzia.py HTML_LIBS). MIT. Przegląd 2026-10-13"
   # — metody i prompty (inspiracja, własny tekst) —
   claude-code-security-review:
     repo: https://github.com/anthropics/claude-code-security-review

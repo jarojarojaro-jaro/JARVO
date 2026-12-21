@@ -835,14 +835,3 @@ def test_pakiet_tryb_demo_wraca_po_bledzie_w_polowie(telefon, tmp_path, monkeypa
     p = po["polecenia"]
     assert p.index("am broadcast -a com.android.systemui.demo -e command exit") < \
         p.index("settings delete global sysui_demo_allowed")                       # przywrócenie od końca
-
-
-# ------------------------------------------------------------------ jarvo_link.py --android natywnie (I24)
-
-def test_jarvo_link_android_natywnie_bez_martwego_linku(inst, tmp_path):
-    env = {**os.environ, "HERMES_HOME": str(tmp_path / "dom"), "JARVO_ROOT": str(inst.root)}
-    r = subprocess.run([sys.executable, str(REPO / "scripts" / "jarvo_link.py"), "--android"], env=env,
-                       capture_output=True, text=True, encoding="utf-8", timeout=60)
-    assert r.returncode == 3 and r.stdout == ""
-    assert "I24" in r.stderr and "jarvo android ekran" in r.stderr
-    assert not (tmp_path / "dom" / "jarvo" / "state" / "preview-links.json").exists()   # żadnego tokenu

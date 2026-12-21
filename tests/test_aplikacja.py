@@ -440,7 +440,7 @@ def test_get_app_start_jednym_zapytaniem(swiat):
                              "profil_wlasciciela": True, "pierwsza_sesja": "", "rutyny": False, "historia": False}
     assert {x["name"] for x in a["agenci"]} >= {"jarvo", "test-e2e-a"}
     assert a["ustawienia"]["obrazy_max"] == 4 and a["ustawienia"]["limit_przebiegow"] == swiat.limit
-    assert set(a["funkcje"]) == {"obrazy_wprost", "komputer", "telefon", "agenci_wlasni", "glos", "e2e"}
+    assert set(a["funkcje"]) == {"obrazy_wprost", "komputer", "agenci_wlasni", "glos", "e2e"}
     assert a["funkcje"]["agenci_wlasni"] is True        # instalacja natywna: Nowy agent w Ustawieniach
     assert a["aktualizacja"]["state"] == "unknown"
     assert a["aplikacje"] == []                         # aplikacje agentów (aplikacje_agentow.py): bez nich pusta lista

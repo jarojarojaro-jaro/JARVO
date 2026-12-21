@@ -195,9 +195,7 @@ def zbudowany_prompt(fleet: fl.Fleet, a: fl.Agent, protocol: str) -> str:
     build 3 673). Z tego liczy budżet check_profile i pomiar przed/po zmianie promptu."""
     d, orch = a.dir, a.name == fleet.orchestrator
     calib = max((fl.calibration_section(f"{fam}-x", orch) for fam in CALIBRATION_FAMILIES), key=len)
-    _, pominiete = fl.available_skills(d / "skills")        # sekcja „Czego nie zrobisz” z buildu też jest w prefiksie
-    dopisek = "\n\n" + fl.missing_section(pominiete, fleet) if pominiete else ""
-    zbudowany = fl.soul_zrodlo(d).replace(fl.PROTOCOL_MARKER, f"{fl.protocol_for(protocol, orch)}\n\n{calib}") + dopisek
+    zbudowany = fl.soul_zrodlo(d).replace(fl.PROTOCOL_MARKER, f"{fl.protocol_for(protocol, orch)}\n\n{calib}")
     sciezki = fl.sciezki_mapy({k: "x" * DLUGOSC_SCIEZKI for k in SCIEZKI_MAPY}, a.name)
     if orch:
         zbudowany = zbudowany.replace(fl.ROSTER_MARKER, fl.render_roster_summary(fleet))
@@ -1009,8 +1007,6 @@ def check_docs(fleet: fl.Fleet, r: Report) -> None:
                               f"a tabela podaje {num.group()}")
 
 
-# polecenia, które działają tylko z daną usługą: skill, który ich używa, musi to zadeklarować (`metadata.jarvo.wymaga`)
-SERVICE_COMMANDS = {"skarbiec": r"ads\.py (?:szkic|koperta|pauza|budzet|stop)\b"}
 PATTERNS_FILE = fl.PATTERNS_FILE
 
 
@@ -1035,21 +1031,6 @@ def check_routing(fleet: fl.Fleet, r: Report) -> None:
             if a.kind == "specialist" and f"`{a.name}`" not in tekst:
                 gdzie = f"nakładka: {fl.NAKLADKA_WZORCE}" if a.root else PATTERNS_FILE
                 r.err(f"{a.name}: nie występuje w żadnym wzorcu misji Jarva ({gdzie})")
-
-
-def check_services(fleet: fl.Fleet, r: Report) -> None:
-    """`metadata.jarvo.wymaga` tylko ze znanych usług; polecenia zależne od usługi tylko w skillach, które ją deklarują."""
-    znane = fl.compose_services() | set(((fleet.raw.get("infra") or {}).get("uslugi_planowane") or {}).keys())
-    for a in fleet.active():
-        for name, path in fl.skill_names(a.dir / "skills").items():
-            fm, body = fl.read_skill(path)
-            wymaga = fl.skill_requires(fm)
-            for u in wymaga:
-                if u not in znane:
-                    r.err(f"{a.name}/{name}: wymaga nieznanej usługi {u!r} (ani w docker-compose, ani w infra.uslugi_planowane)")
-            for usluga, wzor in SERVICE_COMMANDS.items():
-                if re.search(wzor, body) and usluga not in wymaga:
-                    r.err(f"{a.name}/{name}: używa poleceń usługi {usluga!r}, ale nie deklaruje `wymaga: [{usluga}]`")
 
 
 def check_nakladka(fleet: fl.Fleet, r: Report) -> None:
@@ -1126,7 +1107,6 @@ def run(nakladka: Path | None = None) -> Report:
     if fleet.nakladka:
         check_nakladka(fleet, r)
     check_routing(fleet, r)
-    check_services(fleet, r)
     own: dict[str, set[str]] = {}
     tokeny_wlasciciela = set(fl.tokeny_wlasciciela(fleet))
     check_tokeny_wlasciciela("shared", fl.SHARED_DIR, tokeny_wlasciciela, r)

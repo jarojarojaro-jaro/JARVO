@@ -40,15 +40,15 @@ stt:
 
 # Inspo (Nutlope/inspo, MIT): katalog 832 prawdziwych stron (2320 podstron) jako inspiracja przed projektem,
 # skill inspiracje-stron. Pakiet z infra/node/package.json (inspo-mcp 0.2.0), lokalnie po stdio; hostowanego
-# endpointu nie używamy. Natywnie build.py wpisuje `node <node_modules>/inspo-mcp/inspo-mcp.mjs --stdio` (bez
-# nakładki z .bin, na Windows .cmd) i NODE_USE_SYSTEM_CA zamiast pliku certyfikatów z Debiana (NATYWNIE.md P06).
+# endpointu nie używamy. build.py wpisuje `node <node_modules>/inspo-mcp/inspo-mcp.mjs --stdio` (bez
+# nakładki z .bin, na Windows .cmd).
 # Katalog pobiera z CDN autorów przy starcie procesu (~2,3 MB, wektory w tle),
 # dlatego lazy: proces startuje przy pierwszym wywołaniu i znika po 15 min bezczynności (~220 MB RAM, gdy żyje).
 # Bez TOGETHER_API_KEY: wyszukiwanie leksykalne (zapytania po angielsku) + filtry. W schemacie modelu tylko
 # 6 narzędzi z tools.include (każde kosztuje tokeny przy każdym zapytaniu); profil serwera full, bo lite nie ma find_similar.
 mcp_servers:
   inspo:
-    command: /opt/jarvo/node/node_modules/.bin/inspo-mcp
+    command: inspo-mcp
     args: ["--stdio"]
     env:
       INSPO_PROFILE: "full"
@@ -57,9 +57,8 @@ mcp_servers:
       # inspo-mcp 0.2 trzyma katalog i wektory w cache systemu (%LOCALAPPDATA%\inspo-mcp na Windows, ~/.cache poza
       # nim; Hermes nie przekazuje XDG_CACHE_HOME): w danych Jarva, żeby odinstalowanie nie zostawiało śladów
       INSPO_CACHE_DIR: "@@JARVO_DIR@@/cache/inspo-mcp"
-      # Hermes przekazuje serwerowi stdio tylko PATH, HOME i kilka zmiennych: bez tego Node nie zna CA dodanych do systemu
-      # (proxy z własnym certyfikatem, piaskownica) i pobieranie katalogu kończy się SELF_SIGNED_CERT_IN_CHAIN
-      NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt"
+      # Node bierze magazyn certyfikatów systemu (proxy z własnym certyfikatem działa jak w przeglądarce właściciela)
+      NODE_USE_SYSTEM_CA: "1"
     lazy: true
     idle_timeout_seconds: 900
     connect_timeout: 60

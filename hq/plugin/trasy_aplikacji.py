@@ -236,7 +236,6 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
                            "zalaczniki_max": trasy.ZALACZNIKI_MAKS, "obrazy_max": trasy.OBRAZY_MAKS,
                            "obrazy_body_max": trasy.OBRAZY_BAJTY},
             "funkcje": {"obrazy_wprost": obrazy_wprost, "komputer": os.environ.get("JARVO_KOMPUTER") == "1",
-                        "telefon": bool(os.environ.get("JARVO_ANDROID_SCREEN_URL")),
                         "agenci_wlasni": bool(agenci_wlasni is not None and agenci_wlasni.dostepne),
                         "glos": bool(glos is not None and glos.dostepny()),
                         "e2e": os.environ.get("JARVO_E2E") == "1"},

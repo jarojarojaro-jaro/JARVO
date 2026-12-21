@@ -71,7 +71,7 @@ from .sciezki import MACOS, WINDOWS, BladUkladu, Uklad
 TRYBY = ("auto", "projekt", "pytaj", "pelny")   # sekcja (d); domyślny „auto” (decyzja właściciela 14.11, było I08)
 PROFIL = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")   # jak _PROFILE_NAME_RE w hermes_cli/main.py
 SQLITE_MIN = (3, 51, 3)                      # błąd WAL-reset naprawiony w 3.51.3 (hermes_state_wal.py)
-PORTY = (("panel", None), ("API bramy", None), ("podgląd HQ", 9120), ("ekran telefonu", 9122))
+PORTY = (("panel", None), ("API bramy", None), ("podgląd HQ", 9120))
 NASZE_PORTY = {"panel", "API bramy"}         # bez działającego serwisu muszą być wolne
 CZAS_STOPU = instalator.CZAS_STOPU
 Z_RESZTA = ("chat", "serwis", "komputer", "sesja")   # argumenty idą dalej (Hermes, nadzorca, Komputer, …)

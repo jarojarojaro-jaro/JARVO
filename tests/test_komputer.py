@@ -164,7 +164,7 @@ def test_jarvo_stale_zgody_z_oknem_na_wierzch(repo_copy):
 
 def test_deny_blokuje_instalacje_sterownika():
     deny = (REPO / "shared/security/deny.yaml").read_text(encoding="utf-8")
-    for wzor in ("*computer-use install*", "*trycua/cua*", "*cua-driver*", "*/opt/jarvo/komputer*"):
+    for wzor in ("*computer-use install*", "*trycua/cua*", "*cua-driver*", "*@@JARVO_DIR@@/komputer*"):
         assert f'"{wzor}"' in deny
 
 
