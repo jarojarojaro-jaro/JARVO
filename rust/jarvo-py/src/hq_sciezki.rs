@@ -37,7 +37,10 @@ fn korzen_danych<'py>(py: Python<'py>, home: Option<&Bound<'py, PyAny>>) -> PyRe
     };
     let env = otoczenie(py, None, &rdzen::ZMIENNE, false)?;
     let os_name = if cfg!(windows) { "nt" } else { "posix" };
-    let wynik = py_wynik(py, rdzen::korzen_danych(home.as_deref(), &env, os_name, system::SYS_PLATFORM))?;
+    let wynik = py_wynik(
+        py,
+        rdzen::korzen_danych(home.as_deref(), &env, os_name, system::SYS_PLATFORM),
+    )?;
     sciezka_py(py, &wynik)
 }
 

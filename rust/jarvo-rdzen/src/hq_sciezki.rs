@@ -11,7 +11,7 @@
 //! tests/test_kontekst.py, tests/test_scalanie.py.
 
 use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::blad::Blad;
 use crate::otoczenie::Otoczenie;
@@ -27,7 +27,13 @@ pub const WZOR_DYSKU: &str = r"^([A-Za-z]):(?:[\\/]|$)";
 pub const WZOR_GIT_BASH: &str = r"^/([A-Za-z])(?=/|$)";
 
 /// Zmienne otoczenia, z których korzystają `domyslne_dane` i `korzen_danych`.
-pub const ZMIENNE: [&str; 5] = ["HERMES_HOME", "JARVO_ROOT", "LOCALAPPDATA", "USERPROFILE", "XDG_DATA_HOME"];
+pub const ZMIENNE: [&str; 5] = [
+    "HERMES_HOME",
+    "JARVO_ROOT",
+    "LOCALAPPDATA",
+    "USERPROFILE",
+    "XDG_DATA_HOME",
+];
 
 /// `re.match` wzoru `^([A-Za-z]):(?:[\\/]|$)` na bajtach, z `$` przed końcową nową linią.
 fn dysk_match(b: &[u8]) -> bool {
@@ -70,7 +76,11 @@ pub fn jako_tekst(korzen: &OsStr) -> OsString {
         }
     };
     let koniec = s.iter().rposition(|&z| z != b'/').map_or(0, |i| i + 1);
-    if koniec == 0 { OsString::from("/") } else { system::z_bajtow(s[..koniec].to_vec()) }
+    if koniec == 0 {
+        OsString::from("/")
+    } else {
+        system::z_bajtow(s[..koniec].to_vec())
+    }
 }
 
 /// Czy korzeń ma literę dysku.
@@ -161,7 +171,11 @@ pub fn na_dysk(raw: &OsStr, korzen: &OsStr) -> OsString {
     {
         let mut wynik = vec![litera.to_ascii_uppercase(), b':'];
         let reszta = &s[2..];
-        if reszta.is_empty() { wynik.push(b'/'); } else { wynik.extend_from_slice(reszta); }
+        if reszta.is_empty() {
+            wynik.push(b'/');
+        } else {
+            wynik.extend_from_slice(reszta);
+        }
         return system::z_bajtow(wynik);
     }
     raw.to_os_string()
@@ -258,7 +272,10 @@ mod testy {
             system::pathlib(dom.join(".jarvo").join("dane").as_os_str())
         );
         let env = slownik([("HERMES_HOME", OsStr::new("/x/dane/profiles/jarvo"))]);
-        assert_eq!(korzen_danych(None, &env, "posix", "linux").unwrap(), PathBuf::from("/x/dane"));
+        assert_eq!(
+            korzen_danych(None, &env, "posix", "linux").unwrap(),
+            PathBuf::from("/x/dane")
+        );
         assert_eq!(
             korzen_danych(Some(OsStr::new("profiles/jarvo")), &puste, "posix", "linux").unwrap(),
             PathBuf::from(".")
