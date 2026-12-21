@@ -767,7 +767,8 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn sys_executable(&self) -> Result<String, Blad> {
         self.py(|py| {
-            Ok(py.import("sys")?
+            Ok(py
+                .import("sys")?
                 .getattr("executable")?
                 .str()?
                 .to_string_lossy()
@@ -777,7 +778,8 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn sqlite_wersja(&self) -> Result<String, Blad> {
         self.py(|py| {
-            Ok(py.import("sqlite3")?
+            Ok(py
+                .import("sqlite3")?
                 .getattr("sqlite_version")?
                 .str()?
                 .to_string_lossy()
@@ -1015,7 +1017,8 @@ impl rdzen::Zaplecze for ZapleczePy {
         self.py(|py| {
             let lista = PyList::new(py, argv.iter().map(String::as_str))?;
             let plik = lista.get_item(0)?;
-            py.import("os")?.call_method1("execvpe", (plik, lista, z_json(py, env)?))?;
+            py.import("os")?
+                .call_method1("execvpe", (plik, lista, z_json(py, env)?))?;
             Ok(())
         })
     }
