@@ -345,7 +345,7 @@ fn wolaj(py: Python<'_>, argv: &Bound<'_, PyAny>, czas: f64) -> PyResult<String>
         }
         Ok(())
     };
-    rdzen::wolaj_z_przerwaniem(&lista, czas, &mut przerwanie, &mut sen).map_err(|e| e.0)
+    rdzen::wolaj_z_przerwaniem::<BladWywolania>(&lista, czas, &mut przerwanie, &mut sen).map_err(|e| e.0)
 }
 
 /// Pora względem dziś: „dziś 14:00”, „jutro 07:50”, dalej dzień tygodnia i data.
