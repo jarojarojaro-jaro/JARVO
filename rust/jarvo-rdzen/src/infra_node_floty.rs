@@ -1407,7 +1407,10 @@ mod testy {
         let mut logi = Vec::new();
         let wynik = uruchom_main(&["--help".to_owned()], &tu, &mut wypisane, &mut logi).unwrap();
         assert_eq!(wynik, WynikMain::SystemExit(0));
-        assert!(wypisane.last().unwrap().1.contains(OPIS));
+        let pomoc = &wypisane.last().unwrap().1;
+        assert!(pomoc.starts_with("usage: node_floty.py"));
+        assert!(pomoc.contains("Narzędzia npm floty natywnie"));
+        assert!(pomoc.contains("--ffmpeg FFMPEG"));
         assert!(!wypisane.last().unwrap().0);
         wypisane.clear();
         let wynik = uruchom_main(&["x".to_owned()], &tu, &mut wypisane, &mut logi).unwrap();
