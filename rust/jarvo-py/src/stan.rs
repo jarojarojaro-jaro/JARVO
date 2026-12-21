@@ -121,7 +121,7 @@ fn przechwyc_wyjscie<'py, T>(py: Python<'py>, f: impl FnOnce() -> PyResult<T>) -
     let bufor = io.call_method0("StringIO")?;
     let ctx_out = contextlib.call_method1("redirect_stdout", (bufor.clone(),))?;
     let ctx_err = contextlib.call_method1("redirect_stderr", (bufor.clone(),))?;
-    ctx_out.call_method0("__enter__")?;
+    let _ = ctx_out.call_method0("__enter__")?;
     if let Err(e) = ctx_err.call_method0("__enter__") {
         let _ = ctx_out.call_method1("__exit__", (py.None(), py.None(), py.None()));
         return Err(e);
@@ -363,7 +363,7 @@ fn czesc_serwis(
     let u_rdzen = uklad_z(u)?;
     let ot_py = ot.clone().unbind();
     let mut zaleznosci = ZaleznosciPy::nowy(py, u);
-    rdzen::czesc_serwis(&u_rdzen, &ot_py, &mut zaleznosci).map_err(|e| e.0)
+    rdzen::czesc_serwis::<BladWywolania, _>(&u_rdzen, &ot_py, &mut zaleznosci).map_err(|e| e.0)
 }
 
 #[pyfunction]
@@ -380,7 +380,7 @@ fn zegary_systemu(
 ) -> PyResult<Vec<String>> {
     let funkcja = wolaj_.clone().unbind();
     let mut wolaj_fn = |argv: &[String]| wywolaj_wolaj(py, &funkcja, argv);
-    rdzen::zegary_systemu(&mut wolaj_fn, teraz).map_err(|e| e.0)
+    rdzen::zegary_systemu::<BladWywolania>(&mut wolaj_fn, teraz).map_err(|e| e.0)
 }
 
 #[pyfunction]
@@ -394,7 +394,7 @@ fn czesc_rutyny(
     let u_rdzen = uklad_z(u)?;
     let funkcja = wolaj_.clone().unbind();
     let mut wolaj_fn = |argv: &[String]| wywolaj_wolaj(py, &funkcja, argv);
-    rdzen::czesc_rutyny(&u_rdzen, &mut wolaj_fn, teraz).map_err(|e| e.0)
+    rdzen::czesc_rutyny::<BladWywolania>(&u_rdzen, &mut wolaj_fn, teraz).map_err(|e| e.0)
 }
 
 #[pyfunction]
@@ -408,7 +408,7 @@ fn czesc_wiedza(
     let u_rdzen = uklad_z(u)?;
     let ot_py = ot.clone().unbind();
     let mut zaleznosci = ZaleznosciPy::nowy(py, u);
-    rdzen::czesc_wiedza(&u_rdzen, &ot_py, &mut zaleznosci).map_err(|e| e.0)
+    rdzen::czesc_wiedza::<BladWywolania, _>(&u_rdzen, &ot_py, &mut zaleznosci).map_err(|e| e.0)
 }
 
 #[pyfunction]
@@ -434,7 +434,7 @@ fn czesc_sprzet(
     let u_rdzen = uklad_z(u)?;
     let funkcja = wolaj_.clone().unbind();
     let mut wolaj_fn = |argv: &[String]| wywolaj_wolaj(py, &funkcja, argv);
-    rdzen::czesc_sprzet(&u_rdzen, &mut wolaj_fn).map_err(|e| e.0)
+    rdzen::czesc_sprzet::<BladWywolania>(&u_rdzen, &mut wolaj_fn).map_err(|e| e.0)
 }
 
 #[pyfunction]
@@ -447,7 +447,7 @@ fn czesc_porty(
 ) -> PyResult<Vec<String>> {
     let funkcja = wolaj_.clone().unbind();
     let mut wolaj_fn = |argv: &[String]| wywolaj_wolaj(py, &funkcja, argv);
-    rdzen::czesc_porty(&mut wolaj_fn).map_err(|e| e.0)
+    rdzen::czesc_porty::<BladWywolania>(&mut wolaj_fn).map_err(|e| e.0)
 }
 
 #[pyfunction]
@@ -503,7 +503,7 @@ fn czesc_telefony(
     let u_rdzen = uklad_z(u)?;
     let ot_py = ot.clone().unbind();
     let mut zaleznosci = ZaleznosciPy::nowy(py, u);
-    rdzen::czesc_telefony(&u_rdzen, &ot_py, &mut zaleznosci).map_err(|e| e.0)
+    rdzen::czesc_telefony::<BladWywolania, _>(&u_rdzen, &ot_py, &mut zaleznosci).map_err(|e| e.0)
 }
 
 #[pyfunction]
@@ -531,7 +531,7 @@ fn raport(
         wolaj_py: wolaj_,
         teraz,
     };
-    rdzen::raport(&u_rdzen, &lista_tematow, teraz, &mut czesci).map_err(|e| e.0)
+    rdzen::raport::<BladWywolania, _>(&u_rdzen, &lista_tematow, teraz, &mut czesci).map_err(|e| e.0)
 }
 
 #[pyfunction]
@@ -552,12 +552,15 @@ fn polecenie_stan(
     let wybor = rdzen::wybierz_tematy(&casefold);
     let druk = py.import("builtins")?.getattr("print")?;
     if !wybor.zle.is_empty() {
-        druk.call1((rdzen::komunikat_tematow(&wybor.zle),))?;
+        let _ = druk.call1((rdzen::komunikat_tematow(&wybor.zle),))?;
     }
     let raport_fn = funkcja_z_modulu(py, "raport")?;
-    let tematy_py = PyTuple::new(py, wybor.tematy.iter().map(|s| PyString::new(py, s)))?;
+    let tematy_py = PyTuple::new(
+        py,
+        wybor.tematy.iter().map(|s| PyString::new(py, s.as_str())),
+    )?;
     let wynik = raport_fn.call1((u.clone(), ot.clone(), tematy_py))?;
-    druk.call1((wynik,))?;
+    let _ = druk.call1((wynik,))?;
     Ok(0)
 }
 
@@ -582,10 +585,10 @@ fn dodaj_polecenia(py: Python<'_>, sub: &Bound<'_, PyAny>) -> PyResult<()> {
         "help",
         format!("części do pokazania: {}", rdzen::TEMATY.join(", ")),
     )?;
-    s.call_method("add_argument", ("tematy",), Some(&kwargs))?;
+    let _ = s.call_method("add_argument", ("tematy",), Some(&kwargs))?;
     let kwargs = PyDict::new(py);
     kwargs.set_item("funkcja", funkcja_z_modulu(py, "polecenie_stan")?)?;
-    s.call_method("set_defaults", (), Some(&kwargs))?;
+    let _ = s.call_method("set_defaults", (), Some(&kwargs))?;
     Ok(())
 }
 
@@ -638,7 +641,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let czesci = PyDict::new(py);
     for (temat, tytul, zrodlo) in rdzen::OPISY_CZESCI {
         let nazwa = format!("czesc_{temat}");
-        let funkcja = m.getattr(&nazwa)?;
+        let funkcja = m.getattr(nazwa.as_str())?;
         czesci.set_item(temat, (tytul, zrodlo, funkcja))?;
     }
     m.add("CZESCI", czesci)?;

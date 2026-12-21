@@ -1676,7 +1676,7 @@ pub fn czesc_poczekalnia(u: &Uklad, teraz: f64) -> Result<Vec<String>, BladStan>
                         Some(v) if prawdziwa(v) => tekst_pythona(v),
                         _ => podsystem.clone(),
                     };
-                    let stem = Path::new(&nazwa_pliku)
+                    let stem = Path::new(nazwa_pliku.as_str())
                         .file_stem()
                         .map(|s| s.to_string_lossy().into_owned())
                         .unwrap_or_default();
@@ -2074,7 +2074,13 @@ mod testy {
             t.sciezka().join("cache"),
             t.sciezka().join("build"),
         ]);
-        let r = raport(&u, &["blad".to_owned(), "pusty".to_owned()], 0.0, &mut CzesciTest).unwrap();
+        let r = raport::<String, _>(
+            &u,
+            &["blad".to_owned(), "pusty".to_owned()],
+            0.0,
+            &mut CzesciTest,
+        )
+        .unwrap();
         assert!(r.contains("## blad: tytuł (źródło: źródło)"));
         assert!(r.contains("(nie udało się odczytać: ZeroDivisionError: division by zero)"));
         assert!(r.contains("## pusty: tytuł (źródło: źródło)\n(pusto)"));
