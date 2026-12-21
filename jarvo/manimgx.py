@@ -10,37 +10,24 @@ import sys
 
 
 def _zladuj_rdzen():
-    try:
-        from .jarvo_rdzen import manimgx as rdzen
-        return rdzen
-    except ImportError:
-        pass
-    try:
-        from jarvo.jarvo_rdzen import manimgx as rdzen
-        return rdzen
-    except ImportError:
-        pass
     import importlib
     import os
     katalog_pliku = os.path.dirname(os.path.abspath(__file__))
-    if os.path.isdir(katalog_pliku) and any(
-            os.path.isfile(os.path.join(katalog_pliku, nazwa))
-            for nazwa in ("jarvo_rdzen.abi3.so", "jarvo_rdzen.pyd")):
-        rodzic = os.path.dirname(katalog_pliku)
-        if rodzic not in sys.path:
-            sys.path.insert(0, rodzic)
+    if os.path.isdir(katalog_pliku):
+        katalogi = [katalog_pliku]
+        if os.path.isfile(os.path.join(katalog_pliku, "__init__.py")):
+            katalogi.append(os.path.dirname(katalog_pliku))
+        for katalog in katalogi:
+            if katalog not in sys.path:
+                sys.path.insert(0, katalog)
         try:
-            from jarvo.jarvo_rdzen import manimgx as rdzen
-            return rdzen
+            return importlib.import_module("jarvo.jarvo_rdzen.manimgx")
         except ImportError:
             pass
-    kandydaci = [katalog_pliku]
     if sys.argv and sys.argv[0]:
-        kandydaci.append(os.path.dirname(os.path.abspath(sys.argv[0])))
-    for katalog in kandydaci:
-        if katalog and os.path.isdir(katalog) and katalog not in sys.path:
+        katalog = os.path.dirname(os.path.abspath(sys.argv[0]))
+        if os.path.isdir(katalog) and katalog not in sys.path:
             sys.path.insert(0, katalog)
-    import jarvo_rdzen
     return importlib.import_module("jarvo_rdzen.manimgx")
 
 
