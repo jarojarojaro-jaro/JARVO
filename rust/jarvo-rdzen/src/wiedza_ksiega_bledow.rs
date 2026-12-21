@@ -1096,7 +1096,14 @@ mod testy {
             ""
         );
         assert_eq!(
-            dopisek_test(&mut zrodlo, "web_search", "Wyniki: 3 strony o kawie", "ok", "s1", &skarbiec),
+            dopisek_test(
+                &mut zrodlo,
+                "web_search",
+                "Wyniki: 3 strony o kawie",
+                "ok",
+                "s1",
+                &skarbiec
+            ),
             ""
         );
         assert_eq!(
@@ -1122,7 +1129,14 @@ mod testy {
             ""
         );
         assert_eq!(
-            dopisek_test(&mut zrodlo, "browser_exec", r#"{"odmowa": "zajete"}"#, "ok", "s1", &skarbiec),
+            dopisek_test(
+                &mut zrodlo,
+                "browser_exec",
+                r#"{"odmowa": "zajete"}"#,
+                "ok",
+                "s1",
+                &skarbiec
+            ),
             ""
         );
         let d = dopisek_test(
@@ -1135,7 +1149,14 @@ mod testy {
         );
         assert!(d.contains("Ekran Komputera zajęty przez inną kartę"));
         assert_eq!(
-            dopisek_test(&mut zrodlo, "komputer", "Wszystkie miejsca zajęte", "ok", "s3", &skarbiec),
+            dopisek_test(
+                &mut zrodlo,
+                "komputer",
+                "Wszystkie miejsca zajęte",
+                "ok",
+                "s3",
+                &skarbiec
+            ),
             ""
         );
     }
@@ -1172,14 +1193,7 @@ mod testy {
                 .contains("Tego błędu nie ma")
         );
         assert_eq!(
-            dopisek_test(
-                &mut zrodlo,
-                "terminal",
-                r#"{"output": "ok"}"#,
-                "ok",
-                "s10",
-                &skarbiec
-            ),
+            dopisek_test(&mut zrodlo, "terminal", r#"{"output": "ok"}"#, "ok", "s10", &skarbiec),
             ""
         );
     }
@@ -1213,19 +1227,13 @@ mod testy {
         let skarbiec = t.sciezka().join("skarbiec");
         fs::create_dir_all(&skarbiec).unwrap();
         let mut zrodlo = ZrodloTest::nowy(vec![turnstile()]);
-        assert_eq!(
-            dopisek_test(&mut zrodlo, "", "x", "error", "s1", &skarbiec),
-            ""
-        );
+        assert_eq!(dopisek_test(&mut zrodlo, "", "x", "error", "s1", &skarbiec), "");
         assert_eq!(
             dopisek_test(&mut zrodlo, "wiedza_czytaj", "x", "error", "s1", &skarbiec),
             ""
         );
         let brak = t.sciezka().join("nie-ma");
-        assert_eq!(
-            dopisek_test(&mut zrodlo, "komputer", "x", "error", "s1", &brak),
-            ""
-        );
+        assert_eq!(dopisek_test(&mut zrodlo, "komputer", "x", "error", "s1", &brak), "");
     }
 
     #[test]

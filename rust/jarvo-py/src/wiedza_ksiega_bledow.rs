@@ -302,8 +302,7 @@ fn wpisy_impl(
             .map_err(BladWywolania)?;
         Ok(ListaPy { obj: lista.unbind() })
     };
-    let (lista, nowy_cache, zmiana) =
-        rdzen::wpisy_ze_zmiana(cache, teraz, rdzen::KONTROLA_S, policz_stempel, zaladuj)?;
+    let (lista, nowy_cache, zmiana) = rdzen::wpisy_ze_zmiana(cache, teraz, rdzen::KONTROLA_S, policz_stempel, zaladuj)?;
     match zmiana {
         ZmianaWpisow::Brak => {}
         ZmianaWpisow::Stempel => {
@@ -668,15 +667,7 @@ impl<'py> ZrodloWpisow for DopisekPy<'py> {
     fn policz(&mut self, _stan: &Path, rel: &str) -> Result<i64, BladWywolania> {
         let py = self.lib.py();
         let rel_py = PyString::new(py, rel).into_any();
-        let wynik = policz_impl(
-            py,
-            &self.k,
-            &self.lib,
-            &self.stan,
-            &rel_py,
-            &self.zamek,
-            &self.zamien,
-        )?;
+        let wynik = policz_impl(py, &self.k, &self.lib, &self.stan, &rel_py, &self.zamek, &self.zamien)?;
         match wynik {
             Some(n) => Ok(n),
             None => Err(BladWywolania(PyTypeError::new_err(
@@ -721,11 +712,7 @@ fn bound_policz<'py>(
     }
 }
 
-fn bound_dopisek<'py>(
-    py: Python<'py>,
-    k: &Arc<Stan>,
-    wejscie: WejscieDopiska,
-) -> PyResult<Py<PyAny>> {
+fn bound_dopisek<'py>(py: Python<'py>, k: &Arc<Stan>, wejscie: WejscieDopiska) -> PyResult<Py<PyAny>> {
     let narzedzie_obj = wejscie.narzedzie.bind(py);
     if !narzedzie_obj.is_truthy()? {
         return Ok(tekst_py(py, ""));
