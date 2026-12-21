@@ -102,9 +102,9 @@ fn klasyfikuj(py: Python<'_>, err: PyErr) -> W {
     let wyj = err.value(py).is_instance_of::<PyException>();
     let w = wywolanie(py, err);
     match (akt, wyj) {
-        (true, _) => W::Aktualizacji(w),
-        (false, true) => W::Wyjatek(w),
-        _ => W::Przerwanie(w),
+        (true, _) => W::Aktualizacji(Box::new(w)),
+        (false, true) => W::Wyjatek(Box::new(w)),
+        _ => W::Przerwanie(Box::new(w)),
     }
 }
 
@@ -112,8 +112,8 @@ fn podziel_flote(py: Python<'_>, err: PyErr) -> F {
     let wyj = err.value(py).is_instance_of::<PyException>();
     let w = wywolanie(py, err);
     match wyj {
-        true => F::Wyjatek(w),
-        false => F::Przerwanie(w),
+        true => F::Wyjatek(Box::new(w)),
+        false => F::Przerwanie(Box::new(w)),
     }
 }
 
