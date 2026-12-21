@@ -133,7 +133,7 @@ fn zakoncz<T>(wynik: Result<T, BladWywolania>, sygnaly: Sygnaly) -> PyResult<T> 
 }
 
 /// Połączenie SQLite z rdzenia (dla prywatnych funkcji modułu).
-#[pyclass(module = "jarvo.jarvo_rdzen.hq_karty", name = "_Polaczenie")]
+#[pyclass(module = "jarvo.jarvo_rdzen.hq_karty", name = "_Polaczenie", unsendable)]
 struct Polaczenie {
     baza: Option<rdzen::Baza>,
 }
