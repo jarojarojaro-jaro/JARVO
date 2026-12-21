@@ -23,8 +23,8 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
+use crate::fundament::json::tekst_pythona;
 use crate::fundament::proces;
-use crate::manifest::tekst_pythona;
 use crate::otoczenie::{Bez, Otoczenie as OtoczenieRdzenia, Proces as OtoczenieProcesu};
 use crate::sciezki::{self, Uklad};
 pub use crate::sciezki::{LINUX, MACOS, WINDOWS};
@@ -98,6 +98,10 @@ fn typ_bledu(blad: &Blad) -> String {
             Rodzaj::BrakAtrybutu => "AttributeError",
             Rodzaj::Uklad => "BladUkladu",
             Rodzaj::BrakNarzedzia => "BrakNarzedzia",
+            Rodzaj::Venv => "BladVenvu",
+            Rodzaj::Pobieranie => "BladPobierania",
+            Rodzaj::BadZip => "BadZipFile",
+            Rodzaj::Tar => "ReadError",
             Rodzaj::Tesseract => "BladTesseracta",
             Rodzaj::Hermes => "BladHermesa",
         }
@@ -1097,14 +1101,14 @@ fn procesy_windows() -> Vec<Proces> {
     // SAFETY: migawka jest poprawnym uchwytem.
     let mut jest = unsafe { win::Process32FirstW(migawka, &mut wpis) };
     while jest != 0 {
-            let nazwa = {
-                let koniec = wpis
-                    .sz_exe_file
-                    .iter()
-                    .position(|&z| z == 0)
-                    .unwrap_or(wpis.sz_exe_file.len());
-                napis_z_utf16(&wpis.sz_exe_file[..koniec])
-            };
+        let nazwa = {
+            let koniec = wpis
+                .sz_exe_file
+                .iter()
+                .position(|&z| z == 0)
+                .unwrap_or(wpis.sz_exe_file.len());
+            napis_z_utf16(&wpis.sz_exe_file[..koniec])
+        };
         wpisy.push((wpis.th32_process_id as i32, wpis.th32_parent_process_id as i32, nazwa));
         // SAFETY: ten sam uchwyt migawki.
         jest = unsafe { win::Process32NextW(migawka, &mut wpis) };
@@ -1172,7 +1176,7 @@ fn procesy_linux() -> Vec<Proces> {
         if !nazwa.chars().all(|z| z.is_ascii_digit()) {
             continue;
         }
-        let katalog = PathBuf::from("/proc").join(&nazwa_os);
+        let katalog = PathBuf::from("/proc").join(Path::new(&nazwa_os));
         let Ok(meta) = fs::metadata(&katalog) else {
             continue;
         };
@@ -1553,9 +1557,7 @@ pub fn postaci(p: &Path) -> Vec<String> {
         .map(|x| tekst_sciezki(&x))
         .unwrap_or_else(|_| tekst_sciezki(p));
     let mut kandydaci = vec![abspath.clone(), realpath];
-    if WINDOWS
-        && let Some(krotka) = sciezki::krotka_sciezka(&sciezka_z_tekstu(&abspath))
-    {
+    if WINDOWS && let Some(krotka) = sciezki::krotka_sciezka(&sciezka_z_tekstu(&abspath)) {
         kandydaci.push(tekst_sciezki(&krotka));
     }
     for mut x in kandydaci {
@@ -1907,7 +1909,7 @@ pub fn usun_drzewo_z(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<bool, BladOd> {
     let zostaw: HashSet<String> = pomin.iter().map(|x| klucz(x)).collect();
-    let dluga_sciezka = PathBuf::from(dluga(p));
+    let dluga_sciezka = sciezka_z_tekstu(&dluga(p));
     usun_drzewo_wew(&dluga_sciezka, bledy, &zostaw, przerwanie)
 }
 
@@ -2456,7 +2458,10 @@ fn stara_instalacja_z(
     if WINDOWS {
         let baza = match env {
             Some(m) => match m.get("LOCALAPPDATA").filter(|v| prawda_value(v)) {
-                Some(v) => system::pathlib(OsStr::new(&tekst_pythona(v))),
+                Some(v) => {
+                    let p = sciezka_z_tekstu(&tekst_pythona(v));
+                    system::pathlib(p.as_os_str())
+                }
                 None => dom.join("AppData").join("Local"),
             },
             None => match std::env::var_os("LOCALAPPDATA").filter(|w| !w.is_empty()) {
@@ -2466,10 +2471,7 @@ fn stara_instalacja_z(
         };
         let wsl = baza.join("Jarvo").join("wsl");
         if wsl.is_dir() {
-            return Ok(Some(format!(
-                "stara instalacja Jarvo z WSL ({})",
-                tekst_sciezki(&wsl)
-            )));
+            return Ok(Some(format!("stara instalacja Jarvo z WSL ({})", tekst_sciezki(&wsl))));
         }
         let cmd = u.root.join("bin").join("jarvo.cmd");
         if cmd.is_file() {
@@ -2703,12 +2705,7 @@ fn skan_sladow_z(
                 "usunie go proces sprzątający zaraz po zakończeniu tego polecenia (Python tego polecenia i jarvo.cmd są w użyciu do jego końca)",
             );
         } else {
-            slad(
-                &mut slady,
-                "katalog",
-                format!("{nazwa}: {}", tekst_sciezki(k)),
-                &usun,
-            );
+            slad(&mut slady, "katalog", format!("{nazwa}: {}", tekst_sciezki(k)), &usun);
         }
     }
     if u.dane.exists() {
@@ -3577,11 +3574,9 @@ impl<'a> Przebieg<'a> {
             self.stan.na_pozniej.push(python);
         }
         if WINDOWS {
-            let ma_cmd = self
-                .stan
-                .lista
-                .iter()
-                .any(|p| self.stan.pomin.contains(&p.pid) && klucz(&sciezka_z_tekstu(&p.program)).ends_with("\\cmd.exe"));
+            let ma_cmd = self.stan.lista.iter().any(|p| {
+                self.stan.pomin.contains(&p.pid) && klucz(&sciezka_z_tekstu(&p.program)).ends_with("\\cmd.exe")
+            });
             if ma_cmd {
                 self.stan.na_pozniej.push(u.root.join("bin"));
             }
@@ -3644,11 +3639,7 @@ impl<'a> Przebieg<'a> {
                 self.podlog(&format!("usunięty {}", tekst_sciezki(&cel)))?;
             } else if !pozniej.is_empty() && bledy.is_empty() {
                 self.raport_usuniete_push(tekst_sciezki(&cel));
-                let lista = pozniej
-                    .iter()
-                    .map(|p| tekst_sciezki(p))
-                    .collect::<Vec<_>>()
-                    .join(", ");
+                let lista = pozniej.iter().map(|p| tekst_sciezki(p)).collect::<Vec<_>>().join(", ");
                 self.podlog(&format!(
                     "usunięty {} (poza {lista}: usunie go proces sprzątający)",
                     tekst_sciezki(&cel)

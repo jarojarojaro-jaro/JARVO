@@ -337,10 +337,7 @@ fn env_z_py(obj: Option<&Bound<'_, PyAny>>) -> PyResult<Map<String, Value>> {
         _ => {
             let mut mapa = Map::new();
             for (k, v) in std::env::vars_os() {
-                mapa.insert(
-                    rdzen::tekst_z_os(&k),
-                    Value::String(rdzen::tekst_z_os(&v)),
-                );
+                mapa.insert(rdzen::tekst_z_os(&k), Value::String(rdzen::tekst_z_os(&v)));
             }
             Ok(mapa)
         }
@@ -382,10 +379,7 @@ fn zaplecze_albo_domyslne<'py>(py: Python<'py>, z: Option<&Bound<'py, PyAny>>) -
     }
 }
 
-fn log_albo_domyslny<'py>(
-    log: Option<&Bound<'py, PyAny>>,
-    domyslny: Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn log_albo_domyslny<'py>(log: Option<&Bound<'py, PyAny>>, domyslny: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     match log {
         Some(l) if l.is_truthy()? => Ok(l.clone()),
         _ => Ok(domyslny),
@@ -505,10 +499,9 @@ impl ZapleczeRdzen for PyZaplecze {
             let kw = PyDict::new(py);
             match cwd {
                 Some(p) => {
-                    let cwd_py = napis_rdzen_do_py(py, &rdzen::tekst_sciezki(p))
-                        .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                    kw.set_item("cwd", cwd_py)
-                        .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                    let cwd_py =
+                        napis_rdzen_do_py(py, &rdzen::tekst_sciezki(p)).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                    kw.set_item("cwd", cwd_py).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 }
                 None => kw.set_item("cwd", py.None()).map_err(|e| wywolanie_z_pyerr(py, e))?,
             }
@@ -931,9 +924,7 @@ impl Sasiedzi for SasiedziPy {
                     } else {
                         let tuple = r.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e.into()))?;
                         let wartosc = tuple.get_item(0).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                        Ok(Some(
-                            napis_py_do_rdzen(&wartosc).map_err(|e| wywolanie_z_pyerr(py, e))?,
-                        ))
+                        Ok(Some(napis_py_do_rdzen(&wartosc).map_err(|e| wywolanie_z_pyerr(py, e))?))
                     }
                 }
                 Err(e) if e.is_instance_of::<PyOSError>(py) => Ok(None),
@@ -1482,11 +1473,12 @@ fn skrypt_sprzatania<'py>(
 }
 
 #[pyfunction]
-fn argv_sprzatania<'py>(py: Python<'py>, skrypt: &str) -> PyResult<Vec<Bound<'py, PyAny>>> {
-    rdzen::argv_sprzatania(skrypt)
+fn argv_sprzatania<'py>(py: Python<'py>, skrypt: &str) -> PyResult<Bound<'py, PyList>> {
+    let elementy: Vec<Bound<'py, PyAny>> = rdzen::argv_sprzatania(skrypt)
         .iter()
         .map(|s| napis_rdzen_do_py(py, s))
-        .collect()
+        .collect::<PyResult<_>>()?;
+    PyList::new(py, elementy)
 }
 
 #[pyfunction]
