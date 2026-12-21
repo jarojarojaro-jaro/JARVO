@@ -329,15 +329,7 @@ pub fn przyrostek(u: &Uklad, env: &HashMap<String, OsString>) -> Result<String, 
 }
 
 fn casefold(s: &str) -> String {
-    let mut out = String::new();
-    for z in s.chars() {
-        match z {
-            'ß' => out.push_str("ss"),
-            'ς' => out.push('σ'),
-            z => out.extend(z.to_lowercase()),
-        }
-    }
-    out
+    zmiany_hosta::casefold(s)
 }
 
 fn sid_podobny(s: &str) -> bool {
@@ -1754,17 +1746,28 @@ pub fn plik_agenta(dom: Option<&Path>, etykieta: &str) -> Result<PathBuf, Blad> 
     ))
 }
 
-fn plist_escape(s: &str) -> String {
-    escape_xml_tekst(s)
+fn plist_escape(s: &str) -> Result<String, Blad> {
+    let kody = zmiany_hosta::kody_z_napisu(s);
+    if kody
+        .iter()
+        .any(|&k| k <= 0x08 || k == 0x0b || k == 0x0c || (0x0e..=0x1f).contains(&k))
+    {
+        return Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            "strings can't contain control characters; use bytes instead",
+        ));
+    }
+    let s = s.replace("\r\n", "\n").replace('\r', "\n");
+    Ok(escape_xml_tekst(&s))
 }
 
-fn plist_serializuj(v: &Value, poziom: usize, out: &mut String) {
+fn plist_serializuj(v: &Value, poziom: usize, out: &mut String) -> Result<(), Blad> {
     let wciecie = "\t".repeat(poziom);
     match v {
         Value::String(s) => {
             out.push_str(&wciecie);
             out.push_str("<string>");
-            out.push_str(&plist_escape(s));
+            out.push_str(&plist_escape(s)?);
             out.push_str("</string>");
         }
         Value::Bool(b) => {
@@ -1781,12 +1784,12 @@ fn plist_serializuj(v: &Value, poziom: usize, out: &mut String) {
             if lista.is_empty() {
                 out.push_str(&wciecie);
                 out.push_str("<array/>");
-                return;
+                return Ok(());
             }
             out.push_str(&wciecie);
             out.push_str("<array>\n");
             for x in lista {
-                plist_serializuj(x, poziom + 1, out);
+                plist_serializuj(x, poziom + 1, out)?;
                 out.push('\n');
             }
             out.push_str(&wciecie);
@@ -1796,16 +1799,16 @@ fn plist_serializuj(v: &Value, poziom: usize, out: &mut String) {
             if mapa.is_empty() {
                 out.push_str(&wciecie);
                 out.push_str("<dict/>");
-                return;
+                return Ok(());
             }
             out.push_str(&wciecie);
             out.push_str("<dict>\n");
             for (k, x) in mapa {
                 out.push_str(&"\t".repeat(poziom + 1));
                 out.push_str("<key>");
-                out.push_str(&plist_escape(k));
+                out.push_str(&plist_escape(k)?);
                 out.push_str("</key>\n");
-                plist_serializuj(x, poziom + 1, out);
+                plist_serializuj(x, poziom + 1, out)?;
                 out.push('\n');
             }
             out.push_str(&wciecie);
@@ -1816,6 +1819,7 @@ fn plist_serializuj(v: &Value, poziom: usize, out: &mut String) {
             out.push_str("<string></string>");
         }
     }
+    Ok(())
 }
 
 /// `plist_agenta`: LaunchAgent nadzorcy w formacie plist XML.
@@ -1853,9 +1857,9 @@ pub fn plist_agenta(
         "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n",
     );
     out.push_str("<plist version=\"1.0\">\n");
-    plist_serializuj(&Value::Object(dane), 0, &mut out);
+    plist_serializuj(&Value::Object(dane), 0, &mut out)?;
     out.push_str("\n</plist>\n");
-    Ok(out.into_bytes())
+    zmiany_hosta::napis_do_utf8(&out)
 }
 
 fn spij(sekundy: f64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
@@ -1947,7 +1951,7 @@ fn plist_label(dane: &[u8]) -> Option<String> {
     while i + 1 < dict.children.len() {
         let klucz = &dict.children[i];
         let wartosc = &dict.children[i + 1];
-        if klucz.tag == "key" && system::py_strip(&klucz.text) == "Label" && wartosc.tag == "string" {
+        if klucz.tag == "key" && klucz.text == "Label" && wartosc.tag == "string" {
             return Some(wartosc.text.clone());
         }
         i += 2;
@@ -2120,12 +2124,15 @@ pub fn macos_stan<E: From<Blad>>(
         let mut pid = None;
         for linia in linie_py(&wyj) {
             let s = system::py_strip(linia);
-            if let Some(reszta) = s.strip_prefix("state =") {
-                stan = Some(system::py_strip(reszta).to_owned());
-            } else if let Some(reszta) = s.strip_prefix("pid =") {
-                let t = system::py_strip(reszta);
-                if !t.is_empty() && t.chars().all(|z| z.is_ascii_digit()) {
-                    pid = t.parse::<i64>().ok();
+            if let Some(reszta) = s.strip_prefix("state = ") {
+                let wartosc: String = reszta.chars().take_while(|z| !system::py_isspace(*z)).collect();
+                if !wartosc.is_empty() {
+                    stan = Some(wartosc);
+                }
+            } else if let Some(reszta) = s.strip_prefix("pid = ") {
+                let cyfry: String = reszta.chars().take_while(|z| z.is_ascii_digit()).collect();
+                if !cyfry.is_empty() {
+                    pid = cyfry.parse::<i64>().ok();
                 }
             }
         }
@@ -2442,9 +2449,11 @@ pub fn linux_wlacz<E: From<Blad>>(
         Value::String(zmiany_hosta::sha_napisu(&tresc).map_err(E::from)?),
     );
     zmiany_hosta::dopisz::<E>(u, "autostart-linux", Value::Object(szczegoly), przerwanie)?;
-    let rowny = plik.is_file() && fs::read(&plik).map_err(|e| E::from(Blad::systemu(e, &plik)))? == tresc.as_bytes();
+    let tresc_bajty = zmiany_hosta::napis_do_utf8(&tresc).map_err(E::from)?;
+    let rowny = plik.is_file()
+        && fs::read(&plik).map_err(|e| E::from(Blad::systemu(e, &plik)))?.as_slice() == tresc_bajty.as_slice();
     if !rowny {
-        przenosne::zapisz_atomowo(&plik, tresc.as_bytes(), Some(0o644), 20).map_err(E::from)?;
+        przenosne::zapisz_atomowo(&plik, &tresc_bajty, Some(0o644), 20).map_err(E::from)?;
         wynik.insert("zmieniony".to_owned(), Value::Bool(true));
         let (kod, wyj) = wykonaj(&[systemctl(), "--user".into(), "daemon-reload".into()])?;
         if kod != 0 {
@@ -2636,36 +2645,52 @@ pub fn cofnij_linux<E: From<Blad>>(s: &Value, wykonaj: &mut Wykonaj<'_, E>) -> R
     ))
 }
 
-/// `_uzytkownik_posix`: nazwa bieżącego użytkownika POSIX.
-pub fn uzytkownik_posix() -> String {
+fn uzytkownik_posix_fallback(env: &dyn Fn(&str) -> Option<String>) -> Result<String, Blad> {
+    for nazwa in ["LOGNAME", "USER", "LNAME", "USERNAME"] {
+        if let Some(v) = env(nazwa)
+            && !v.is_empty()
+        {
+            return Ok(v);
+        }
+    }
+    Err(Blad::komunikat(
+        Rodzaj::System,
+        "No username set in the environment",
+    ))
+}
+
+/// `_uzytkownik_posix`: nazwa bieżącego użytkownika POSIX (pwd, potem getpass.getuser z Pythona 3.13).
+pub fn uzytkownik_posix() -> Result<String, Blad> {
     #[cfg(unix)]
     {
         // SAFETY: getuid nie przyjmuje wskaźników i zawsze zwraca identyfikator.
         let uid = unsafe { libc::getuid() };
-        // SAFETY: zera to poprawna wartość struktury passwd przed wypełnieniem.
-        let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-        let mut bufor: Vec<libc::c_char> = vec![0; 4096];
-        let mut wynik: *mut libc::passwd = std::ptr::null_mut();
-        // SAFETY: getpwuid_r dostaje poprawne wskaźniki na strukturę, bufor i wynik.
-        let kod = unsafe { libc::getpwuid_r(uid, &mut pwd, bufor.as_mut_ptr(), bufor.len(), &mut wynik) };
-        if kod == 0 && !wynik.is_null() && !pwd.pw_name.is_null() {
-            // SAFETY: pw_name wskazuje napis zakończony zerem w buforze, który jeszcze żyje.
-            let nazwa = unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) };
-            if let Ok(s) = nazwa.to_str()
-                && !s.is_empty()
-            {
-                return s.to_owned();
+        let mut rozmiar = 4096usize;
+        loop {
+            // SAFETY: zera to poprawna wartość struktury passwd przed wypełnieniem.
+            let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+            let mut bufor: Vec<libc::c_char> = vec![0; rozmiar];
+            let mut wynik: *mut libc::passwd = std::ptr::null_mut();
+            // SAFETY: getpwuid_r dostaje poprawne wskaźniki na strukturę, bufor i wynik.
+            let kod = unsafe { libc::getpwuid_r(uid, &mut pwd, bufor.as_mut_ptr(), bufor.len(), &mut wynik) };
+            if kod == libc::ERANGE && rozmiar < (1 << 20) {
+                rozmiar *= 2;
+                continue;
             }
+            if kod == 0 && !wynik.is_null() && !pwd.pw_name.is_null() {
+                // SAFETY: pw_name wskazuje napis zakończony zerem w buforze, który jeszcze żyje.
+                let nazwa = unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) };
+                let s = zmiany_hosta::napis_z_surrogateescape(nazwa.to_bytes());
+                if !s.is_empty() {
+                    return Ok(s);
+                }
+            }
+            break;
         }
     }
-    for nazwa in ["LOGNAME", "USER", "LNAME", "USERNAME"] {
-        if let Ok(v) = std::env::var(nazwa)
-            && !v.is_empty()
-        {
-            return v;
-        }
-    }
-    String::new()
+    uzytkownik_posix_fallback(&|nazwa| {
+        std::env::var_os(nazwa).map(|v| zmiany_hosta::tekst_z_os(&v))
+    })
 }
 
 /// `_linger`: czy użytkownik ma włączony linger.
@@ -2795,10 +2820,21 @@ pub fn stan<E: From<Blad>>(
 
 /// Cofnięcie jednego wpisu autostartu z dziennika.
 pub fn cofnij_wpis<E: From<Blad>>(
+    u: &Uklad,
+    wpis: &Value,
+    wykonaj: &mut Wykonaj<'_, E>,
+    rejestr: Option<&dyn Rejestr<E>>,
+) -> Result<(String, String), E> {
+    cofnij_wpis_z_uid(u, wpis, wykonaj, rejestr, uid())
+}
+
+/// `cofnij_wpis` z jawnym uid dla autostartu macOS (monkeypatch `_uid` w module autostart).
+pub fn cofnij_wpis_z_uid<E: From<Blad>>(
     _u: &Uklad,
     wpis: &Value,
     wykonaj: &mut Wykonaj<'_, E>,
     rejestr: Option<&dyn Rejestr<E>>,
+    uid: i64,
 ) -> Result<(String, String), E> {
     let rodzaj = pole_napis(wpis, "rodzaj").map_err(E::from)?;
     let s = pole(wpis, "szczegoly").map_err(E::from)?;
@@ -2806,7 +2842,7 @@ pub fn cofnij_wpis<E: From<Blad>>(
         return cofnij_windows(s, wykonaj, rejestr);
     }
     if rodzaj == "autostart-macos" {
-        return cofnij_macos(s, wykonaj, uid());
+        return cofnij_macos(s, wykonaj, uid);
     }
     if rodzaj == "autostart-linux" {
         return cofnij_linux(s, wykonaj);
@@ -4330,8 +4366,290 @@ mod testy {
         assert_eq!(wy["usuniety"], true);
         assert!(!host.aktywne.borrow().contains(&nazwa_jednostki(&u, &env).unwrap()));
         #[cfg(unix)]
-        assert!(!uzytkownik_posix().is_empty());
+        assert!(!uzytkownik_posix().unwrap().is_empty());
         #[cfg(not(unix))]
         let _ = uzytkownik_posix();
+    }
+
+    #[test]
+    fn pelny_casefold_i_nazwy() {
+        assert_eq!(zmiany_hosta::casefold("ẞßﬁςİ"), "ssssfiσi\u{307}");
+        assert_eq!(zmiany_hosta::casefold("zażółć"), "zażółć");
+        assert_eq!(konto_w_nazwie("ẞ").unwrap(), "konto-a31fe965");
+        assert_eq!(konto_w_nazwie("ẞﬁ").unwrap(), "konto-7b0a22fa");
+        let u = Uklad {
+            root: PathBuf::from("/tmp/ẞ"),
+            program: PathBuf::from("/tmp/ﬁ"),
+            dane: PathBuf::from("/tmp/dane"),
+            stan: PathBuf::from("/tmp/stan"),
+            logi: PathBuf::from("/tmp/logi"),
+            cache: PathBuf::from("/tmp/cache"),
+            build: PathBuf::from("/tmp/build"),
+        };
+        assert!(run_nasz("/TMP/SS/x", &u));
+        assert!(run_nasz("/TMP/FI/x", &u));
+        assert!(!run_nasz("/TMP/INNY/x", &u));
+    }
+
+    #[test]
+    fn xml_bajt_w_bajt_jak_elementtree() {
+        let argv = vec![
+            r"C:\Program Files\Jarvo\python\pythonw.exe".to_owned(),
+            "-I".to_owned(),
+            "-X".to_owned(),
+            "utf8".to_owned(),
+            r"C:\Jarvo\app\1.0\jarvo\start.py".to_owned(),
+            "serwis".to_owned(),
+            "z \"cudzysłowem\"".to_owned(),
+            "ukośnik\\".to_owned(),
+        ];
+        let oczekiwany = r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Author>Jarvo</Author>
+    <Description>Jarvo: nadzorca procesów (jarvo serwis) po zalogowaniu i po awarii. [jarvo-autostart] odcisk=abc</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>S-1-5-21-1111111111-2222222222-3333333333-1001</UserId>
+      <Delay>PT15S</Delay>
+    </LogonTrigger>
+    <SessionStateChangeTrigger>
+      <Enabled>true</Enabled>
+      <UserId>S-1-5-21-1111111111-2222222222-3333333333-1001</UserId>
+      <StateChange>SessionUnlock</StateChange>
+    </SessionStateChangeTrigger>
+    <TimeTrigger>
+      <Enabled>true</Enabled>
+      <StartBoundary>2026-01-01T00:00:00</StartBoundary>
+      <Repetition>
+        <Interval>PT5M</Interval>
+        <StopAtDurationEnd>false</StopAtDurationEnd>
+      </Repetition>
+    </TimeTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>S-1-5-21-1111111111-2222222222-3333333333-1001</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>5</Priority>
+    <RestartOnFailure>
+      <Interval>PT1M</Interval>
+      <Count>999</Count>
+    </RestartOnFailure>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>C:\Program Files\Jarvo\python\pythonw.exe</Command>
+      <Arguments>-I -X utf8 C:\Jarvo\app\1.0\jarvo\start.py serwis "z \"cudzysłowem\"" ukośnik\</Arguments>
+      <WorkingDirectory>C:\Jarvo</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"#;
+        assert_eq!(
+            xml(&argv, SID, Some(Path::new(r"C:\Jarvo")), true, "abc"),
+            oczekiwany
+        );
+        let bez_odcisku = xml(&argv, SID, Some(Path::new(r"C:\Jarvo")), true, "");
+        let odcisk = zmiany_hosta::sha_napisu(&bez_odcisku).unwrap()[..12].to_owned();
+        let pelny = oczekiwany.replace("odcisk=abc", &format!("odcisk={odcisk}"));
+        let mut oczekiwane_bajty = vec![0xff, 0xfe];
+        for u in pelny.encode_utf16() {
+            oczekiwane_bajty.extend_from_slice(&u.to_le_bytes());
+        }
+        assert_eq!(
+            xml_zadania(&argv, SID, Some(Path::new(r"C:\Jarvo")), true).unwrap(),
+            oczekiwane_bajty
+        );
+        assert_eq!(
+            xml_i_odcisk(&argv, SID, Some(Path::new(r"C:\Jarvo")), true).unwrap().1,
+            odcisk
+        );
+    }
+
+    #[test]
+    fn plist_bajt_w_bajt_jak_plistlib() {
+        let u = Uklad {
+            root: PathBuf::from("/tmp/jarvo"),
+            program: PathBuf::from("/tmp/jarvo/program"),
+            dane: PathBuf::from("/tmp/jarvo/dane"),
+            stan: PathBuf::from("/tmp/jarvo/stan"),
+            logi: PathBuf::from("/tmp/jarvo/logi"),
+            cache: PathBuf::from("/tmp/jarvo/cache"),
+            build: PathBuf::from("/tmp/jarvo/build"),
+        };
+        let argv = argv_posix();
+        let oczekiwany = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>pl.jarvo.nadzorca</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/jarvo/program/python/bin/python3</string>
+		<string>-I</string>
+		<string>-X</string>
+		<string>utf8</string>
+		<string>/opt/jarvo/program/app/1.0/jarvo/start.py</string>
+		<string>serwis</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>/tmp/jarvo</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>ExitTimeOut</key>
+	<integer>45</integer>
+	<key>StandardOutPath</key>
+	<string>/tmp/jarvo/logi/autostart.log</string>
+	<key>StandardErrorPath</key>
+	<string>/tmp/jarvo/logi/autostart.log</string>
+</dict>
+</plist>
+"#;
+        assert_eq!(
+            String::from_utf8(plist_agenta(&argv, &u, ETYKIETA, None).unwrap()).unwrap(),
+            oczekiwany
+        );
+        let zmienne = vec![
+            ("JARVO_ROOT".to_owned(), "/tmp/jarvo".to_owned()),
+            ("XDG_CONFIG_HOME".to_owned(), "/Users/ola/.config".to_owned()),
+        ];
+        let z_zmiennymi = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>pl.jarvo.nadzorca</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/jarvo/program/python/bin/python3</string>
+		<string>-I</string>
+		<string>-X</string>
+		<string>utf8</string>
+		<string>/opt/jarvo/program/app/1.0/jarvo/start.py</string>
+		<string>serwis</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>/tmp/jarvo</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>ExitTimeOut</key>
+	<integer>45</integer>
+	<key>StandardOutPath</key>
+	<string>/tmp/jarvo/logi/autostart.log</string>
+	<key>StandardErrorPath</key>
+	<string>/tmp/jarvo/logi/autostart.log</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>JARVO_ROOT</key>
+		<string>/tmp/jarvo</string>
+		<key>XDG_CONFIG_HOME</key>
+		<string>/Users/ola/.config</string>
+	</dict>
+</dict>
+</plist>
+"#;
+        assert_eq!(
+            String::from_utf8(plist_agenta(&argv, &u, ETYKIETA, Some(&zmienne)).unwrap()).unwrap(),
+            z_zmiennymi
+        );
+        let cr = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>a
+b
+c	"&amp;&lt;&gt;</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/jarvo/program/python/bin/python3</string>
+		<string>-I</string>
+		<string>-X</string>
+		<string>utf8</string>
+		<string>/opt/jarvo/program/app/1.0/jarvo/start.py</string>
+		<string>serwis</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>/tmp/jarvo</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>ExitTimeOut</key>
+	<integer>45</integer>
+	<key>StandardOutPath</key>
+	<string>/tmp/jarvo/logi/autostart.log</string>
+	<key>StandardErrorPath</key>
+	<string>/tmp/jarvo/logi/autostart.log</string>
+</dict>
+</plist>
+"#;
+        assert_eq!(
+            String::from_utf8(plist_agenta(&argv, &u, "a\r\nb\rc\t\"&<>", None).unwrap()).unwrap(),
+            cr
+        );
+        let mut zly = u;
+        zly.logi = PathBuf::from("/tmp/jarvo/logi\x01");
+        assert!(
+            plist_agenta(&argv, &zly, ETYKIETA, None)
+                .unwrap_err()
+                .to_string()
+                .contains("control characters")
+        );
+    }
+
+    #[test]
+    fn uzytkownik_posix_zapas_z_otoczenia_i_blad() {
+        let logname = uzytkownik_posix_fallback(&|n| (n == "LOGNAME").then(|| "ola".to_owned())).unwrap();
+        assert_eq!(logname, "ola");
+        let user = uzytkownik_posix_fallback(&|n| (n == "USER").then(|| "jan".to_owned())).unwrap();
+        assert_eq!(user, "jan");
+        let pusty = uzytkownik_posix_fallback(&|_| Some(String::new()));
+        assert!(pusty.unwrap_err().to_string().contains("No username set in the environment"));
+        let brak = uzytkownik_posix_fallback(&|_| None);
+        assert!(brak.is_err());
     }
 }

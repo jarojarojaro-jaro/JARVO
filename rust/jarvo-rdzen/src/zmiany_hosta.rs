@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona};
+use crate::manifest::prawdziwa;
 use crate::przenosne::{self, Zamek};
 use crate::sciezki::{Uklad, WINDOWS};
 use crate::system;
@@ -498,7 +498,46 @@ fn dekoduj_strone(dane: &[u8], strona: u32) -> Option<String> {
     String::from_utf16(&bufor).ok()
 }
 
+fn pisarz_strumienia(pisarz: std::io::PipeWriter) -> io::Result<std::process::Stdio> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsFd;
+        let owned = pisarz.as_fd().try_clone_to_owned()?;
+        Ok(std::process::Stdio::from(std::fs::File::from(owned)))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsHandle;
+        let owned = pisarz.as_handle().try_clone_to_owned()?;
+        Ok(std::process::Stdio::from(std::fs::File::from(owned)))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = pisarz;
+        Err(io::Error::new(io::ErrorKind::Unsupported, "brak strumieni"))
+    }
+}
+
+fn czytnik_strumienia(czytnik: std::io::PipeReader) -> io::Result<std::fs::File> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsFd;
+        Ok(std::fs::File::from(czytnik.as_fd().try_clone_to_owned()?))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsHandle;
+        Ok(std::fs::File::from(czytnik.as_handle().try_clone_to_owned()?))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = czytnik;
+        Err(io::Error::new(io::ErrorKind::Unsupported, "brak strumieni"))
+    }
+}
+
 /// `uruchom_domyslnie(argv, czas)`: program bez okna konsoli, (kod, stdout razem ze stderr).
+/// Stderr idzie do tego samego potoku co stdout, więc bajty przeplatają się jak w `subprocess.run(stderr=STDOUT)`.
 /// Czekanie jest przerywalne przez `przerwanie` (Ctrl+C w Pythonie).
 pub fn uruchom_domyslnie(
     argv: &[String],
@@ -506,97 +545,162 @@ pub fn uruchom_domyslnie(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(i32, String), Blad> {
     use std::process::{Command, Stdio};
+    use std::sync::mpsc;
     if argv.is_empty() {
         return Ok((126, "nie ma programu ".to_owned()));
     }
-    let mut polecenie = Command::new(&argv[0]);
-    polecenie.args(&argv[1..]);
-    polecenie.stdin(Stdio::null());
-    polecenie.stdout(Stdio::piped());
-    polecenie.stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        polecenie.creation_flags(0x0800_0000);
-    }
-    let mut proces = match polecenie.spawn() {
-        Ok(p) => p,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            return Ok((127, format!("nie ma programu {}", argv[0])));
+    let (czytnik, pisarz) = std::io::pipe().map_err(Blad::bez_sciezki)?;
+    let pisarz2 = pisarz.try_clone().map_err(Blad::bez_sciezki)?;
+    let stdout = pisarz_strumienia(pisarz).map_err(Blad::bez_sciezki)?;
+    let stderr = pisarz_strumienia(pisarz2).map_err(Blad::bez_sciezki)?;
+    let mut proces = {
+        let mut polecenie = Command::new(&argv[0]);
+        polecenie.args(&argv[1..]);
+        polecenie.stdin(Stdio::null());
+        polecenie.stdout(stdout);
+        polecenie.stderr(stderr);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            polecenie.creation_flags(0x0800_0000);
         }
-        Err(e) => {
-            let opis = Blad::systemu(e, Path::new(&argv[0])).to_string();
-            return Ok((126, format!("{}: {opis}", argv[0])));
+        match polecenie.spawn() {
+            Ok(p) => p,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Ok((127, format!("nie ma programu {}", argv[0])));
+            }
+            Err(e) => {
+                let opis = Blad::systemu(e, Path::new(&argv[0])).to_string();
+                return Ok((126, format!("{}: {opis}", argv[0])));
+            }
         }
     };
-    let stdout = proces.stdout.take();
-    let stderr = proces.stderr.take();
-    let watek_out = thread::spawn(move || {
+    let mut czytnik = czytnik_strumienia(czytnik).map_err(Blad::bez_sciezki)?;
+    let (nadawca, odbiorca) = mpsc::channel();
+    let _watek = thread::spawn(move || {
         let mut dane = Vec::new();
-        if let Some(mut s) = stdout {
-            let _ = io::Read::read_to_end(&mut s, &mut dane);
-        }
-        dane
-    });
-    let watek_err = thread::spawn(move || {
-        let mut dane = Vec::new();
-        if let Some(mut s) = stderr {
-            let _ = io::Read::read_to_end(&mut s, &mut dane);
-        }
-        dane
+        let wynik = io::Read::read_to_end(&mut czytnik, &mut dane).map(|_| dane);
+        let _ = nadawca.send(wynik);
     });
     let start = Instant::now();
-    let limit = if czas.is_finite() && czas >= 0.0 {
-        Some(Duration::from_secs_f64(czas))
+    let limit = if czas.is_finite() {
+        Some(Duration::from_secs_f64(czas.max(0.0)))
     } else {
         None
     };
-    let status = loop {
-        match proces.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => {
-                if let Some(limit) = limit
-                    && start.elapsed() >= limit
-                {
+    let mut status: Option<std::process::ExitStatus> = None;
+    let mut dane: Option<Vec<u8>> = None;
+    let mut blad_odczytu: Option<io::Error> = None;
+    loop {
+        if status.is_none() {
+            match proces.try_wait() {
+                Ok(Some(st)) => status = Some(st),
+                Ok(None) => {}
+                Err(e) => {
                     let _ = proces.kill();
                     let _ = proces.wait();
-                    let _ = watek_out.join();
-                    let _ = watek_err.join();
-                    return Ok((124, format!("{}: brak odpowiedzi po {:.0} s", argv[0], czas)));
-                }
-                if let Err(e) = przerwanie() {
-                    let _ = proces.kill();
-                    let _ = proces.wait();
-                    let _ = watek_out.join();
-                    let _ = watek_err.join();
                     return Err(Blad::bez_sciezki(e));
                 }
-                thread::sleep(Duration::from_millis(5));
-            }
-            Err(e) => {
-                let _ = proces.kill();
-                let _ = proces.wait();
-                let _ = watek_out.join();
-                let _ = watek_err.join();
-                return Err(Blad::bez_sciezki(e));
             }
         }
-    };
-    let out = watek_out.join().unwrap_or_default();
-    let err = watek_err.join().unwrap_or_default();
-    let mut dane = out;
-    dane.extend(err);
+        if dane.is_none() && blad_odczytu.is_none() {
+            match odbiorca.try_recv() {
+                Ok(Ok(d)) => dane = Some(d),
+                Ok(Err(e)) => blad_odczytu = Some(e),
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    if dane.is_none() {
+                        dane = Some(Vec::new());
+                    }
+                }
+            }
+        }
+        if status.is_some() && (dane.is_some() || blad_odczytu.is_some()) {
+            break;
+        }
+        if let Some(limit) = limit
+            && start.elapsed() >= limit
+        {
+            if status.is_none() {
+                let _ = proces.kill();
+                let _ = proces.wait();
+            }
+            return Ok((124, format!("{}: brak odpowiedzi po {:.0} s", argv[0], czas)));
+        }
+        if let Err(e) = przerwanie() {
+            if status.is_none() {
+                let _ = proces.kill();
+                let _ = proces.wait();
+            }
+            return Err(Blad::bez_sciezki(e));
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    if let Some(e) = blad_odczytu {
+        return Err(Blad::bez_sciezki(e));
+    }
     let kod = status.map_or(-1, kod_wyjscia);
-    Ok((kod, dekoduj(&dane)))
+    Ok((kod, dekoduj(&dane.unwrap_or_default())))
 }
 
-/// Polecenie czasu jako `json.dumps(w, ensure_ascii=False)` (albo z ensure_ascii=True przy samotnym surrogacie).
-fn czy_ma_surrogaty(v: &Value) -> bool {
-    match v {
-        Value::String(s) => kody_z_napisu(s).iter().any(|&k| (0xd800..=0xdfff).contains(&k)),
-        Value::Array(a) => a.iter().any(czy_ma_surrogaty),
-        Value::Object(m) => m.values().any(czy_ma_surrogaty),
+/// Wartość do zapisu jak `json.dumps` z Pythona: zachowuje typ liczby i kolejność kluczy.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WartoscJson {
+    /// `None`.
+    Null,
+    /// `True` / `False`.
+    Bool(bool),
+    /// Liczba całkowita jako zapis dziesiętny (dowolna wielkość, jak `int` w Pythonie).
+    Int(String),
+    /// Liczba zmiennoprzecinkowa.
+    Float(f64),
+    /// Napis w postaci rdzenia (z samotnymi surrogatami).
+    Str(String),
+    /// Lista albo krotka.
+    Array(Vec<WartoscJson>),
+    /// Słownik z zachowaną kolejnością par (klucze już jako napisy).
+    Object(Vec<(String, WartoscJson)>),
+}
+
+fn ma_surrogaty_wartosc(w: &WartoscJson) -> bool {
+    match w {
+        WartoscJson::Str(s) => kody_z_napisu(s).iter().any(|&k| (0xd800..=0xdfff).contains(&k)),
+        WartoscJson::Array(lista) => lista.iter().any(ma_surrogaty_wartosc),
+        WartoscJson::Object(mapa) => mapa.iter().any(|(k, v)| {
+            kody_z_napisu(k).iter().any(|&kod| (0xd800..=0xdfff).contains(&kod)) || ma_surrogaty_wartosc(v)
+        }),
         _ => false,
+    }
+}
+
+fn wartosc_json_z_value(v: &Value) -> WartoscJson {
+    match v {
+        Value::Null => WartoscJson::Null,
+        Value::Bool(b) => WartoscJson::Bool(*b),
+        Value::Number(n) if n.is_f64() => WartoscJson::Float(n.as_f64().unwrap_or(0.0)),
+        Value::Number(n) => WartoscJson::Int(n.to_string()),
+        Value::String(s) => WartoscJson::Str(s.clone()),
+        Value::Array(lista) => WartoscJson::Array(lista.iter().map(wartosc_json_z_value).collect()),
+        Value::Object(mapa) => {
+            WartoscJson::Object(mapa.iter().map(|(k, x)| (k.clone(), wartosc_json_z_value(x))).collect())
+        }
+    }
+}
+
+/// Zapis liczby zmiennoprzecinkowej jak `json.dumps` (`repr`, `NaN`, `Infinity`, `-Infinity`).
+pub fn liczba_json(f: f64) -> String {
+    if f.is_nan() {
+        return "NaN".to_owned();
+    }
+    if f == f64::INFINITY {
+        return "Infinity".to_owned();
+    }
+    if f == f64::NEG_INFINITY {
+        return "-Infinity".to_owned();
+    }
+    match serde_json::Number::from_f64(f) {
+        Some(n) => crate::manifest::tekst_pythona(&Value::Number(n)),
+        None => "null".to_owned(),
     }
 }
 
@@ -636,23 +740,24 @@ fn napis_json(s: &str, ascii: bool, out: &mut String) {
     out.push('"');
 }
 
-fn dumps_json(v: &Value, ascii: bool, out: &mut String) {
-    match v {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(_) => out.push_str(&tekst_pythona(v)),
-        Value::String(s) => napis_json(s, ascii, out),
-        Value::Array(lista) => {
+fn dumps_wartosc(w: &WartoscJson, ascii: bool, out: &mut String) {
+    match w {
+        WartoscJson::Null => out.push_str("null"),
+        WartoscJson::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        WartoscJson::Int(s) => out.push_str(s),
+        WartoscJson::Float(f) => out.push_str(&liczba_json(*f)),
+        WartoscJson::Str(s) => napis_json(s, ascii, out),
+        WartoscJson::Array(lista) => {
             out.push('[');
             for (i, x) in lista.iter().enumerate() {
                 if i > 0 {
                     out.push_str(", ");
                 }
-                dumps_json(x, ascii, out);
+                dumps_wartosc(x, ascii, out);
             }
             out.push(']');
         }
-        Value::Object(mapa) => {
+        WartoscJson::Object(mapa) => {
             out.push('{');
             for (i, (k, x)) in mapa.iter().enumerate() {
                 if i > 0 {
@@ -660,20 +765,25 @@ fn dumps_json(v: &Value, ascii: bool, out: &mut String) {
                 }
                 napis_json(k, ascii, out);
                 out.push_str(": ");
-                dumps_json(x, ascii, out);
+                dumps_wartosc(x, ascii, out);
             }
             out.push('}');
         }
     }
 }
 
-/// `_wiersz(w)`: `json.dumps(w, ensure_ascii=False) + "\n"`, z ucieczkami przy samotnym surrogacie.
-pub fn wiersz_json(w: &Value) -> String {
-    let ascii = czy_ma_surrogaty(w);
+/// `json.dumps(w, ensure_ascii=False) + "\n"` z fallbackiem `ensure_ascii=True` przy samotnym surrogacie.
+pub fn wiersz_json_wartosc(w: &WartoscJson) -> String {
+    let ascii = ma_surrogaty_wartosc(w);
     let mut out = String::new();
-    dumps_json(w, ascii, &mut out);
+    dumps_wartosc(w, ascii, &mut out);
     out.push('\n');
     out
+}
+
+/// `_wiersz(w)`: `json.dumps(w, ensure_ascii=False) + "\n"`, z ucieczkami przy samotnym surrogacie.
+pub fn wiersz_json(w: &Value) -> String {
+    wiersz_json_wartosc(&wartosc_json_z_value(w))
 }
 
 fn hex4(znaki: &[char], i: usize) -> Option<u32> {
@@ -804,6 +914,11 @@ pub fn zapisz_liste(u: &Uklad, lista: &[Value]) -> Result<(), Blad> {
     for w in lista {
         tekst.push_str(&wiersz_json(w));
     }
+    przenosne::zapisz_atomowo(&sciezka(u), tekst.as_bytes(), None, 20)
+}
+
+/// Zapisuje gotowy tekst dziennika atomowo (`zapisz_atomowo(sciezka(u), tekst)`).
+pub fn zapisz_tekst(u: &Uklad, tekst: &str) -> Result<(), Blad> {
     przenosne::zapisz_atomowo(&sciezka(u), tekst.as_bytes(), None, 20)
 }
 
@@ -954,9 +1069,14 @@ fn pole_napis<'a>(v: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
 }
 
 fn dozwolone_z_value(v: Option<&Value>) -> Result<Vec<String>, Blad> {
+    let Some(v) = v else {
+        return Ok(Vec::new());
+    };
+    if !prawdziwa(v) {
+        return Ok(Vec::new());
+    }
     match v {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(lista)) => lista
+        Value::Array(lista) => lista
             .iter()
             .map(|x| match x {
                 Value::String(s) => Ok(s.clone()),
@@ -966,8 +1086,9 @@ fn dozwolone_z_value(v: Option<&Value>) -> Result<Vec<String>, Blad> {
                 )),
             })
             .collect(),
-        Some(Value::String(s)) => Ok(s.chars().map(|z| z.to_string()).collect()),
-        Some(inne) => Err(Blad::komunikat(
+        Value::String(s) => Ok(s.chars().map(|z| z.to_string()).collect()),
+        Value::Object(mapa) => Ok(mapa.keys().cloned().collect()),
+        inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
             format!("'{}' object is not iterable", crate::manifest::typ_pythona(inne)),
         )),
@@ -979,11 +1100,39 @@ fn dozwolone_z_value(v: Option<&Value>) -> Result<Vec<String>, Blad> {
 pub fn cofnij<E: From<Blad>>(
     u: &Uklad,
     wykonaj: &mut Wykonaj<'_, E>,
+    filtr: Option<&mut FiltrRodzaju<'_, E>>,
+    rejestr: Option<&dyn Rejestr<E>>,
+    log: Option<&mut Log<'_, E>>,
+    na_opis: &mut dyn FnMut(&E) -> String,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Vec<Value>, E> {
+    let mut lapaj = |_: &E| true;
+    cofnij_z_opcjami(
+        u,
+        wykonaj,
+        filtr,
+        rejestr,
+        log,
+        na_opis,
+        &mut lapaj,
+        przerwanie,
+        None,
+    )
+}
+
+/// `cofnij` z filtrem wyjątków (Python łapie tylko `Exception`, nie `BaseException`), własnym uid dla
+/// autostartu macOS (monkeypatch `_uid` w module autostart) i przerwaniem czekania.
+#[allow(clippy::too_many_arguments)]
+pub fn cofnij_z_opcjami<E: From<Blad>>(
+    u: &Uklad,
+    wykonaj: &mut Wykonaj<'_, E>,
     mut filtr: Option<&mut FiltrRodzaju<'_, E>>,
     rejestr: Option<&dyn Rejestr<E>>,
     mut log: Option<&mut Log<'_, E>>,
     na_opis: &mut dyn FnMut(&E) -> String,
+    lapaj: &mut dyn FnMut(&E) -> bool,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    uid: Option<i64>,
 ) -> Result<Vec<Value>, E> {
     let mut raport = Vec::new();
     let blokada = Zamek::new(&zamek(u), true).zajmij(przerwanie).map_err(E::from)?;
@@ -998,9 +1147,14 @@ pub fn cofnij<E: From<Blad>>(
                 continue;
             }
         }
-        let wynik_opis = match cofnij_jeden(u, w, wykonaj, rejestr) {
+        let wynik_opis = match cofnij_jeden_z_uid(u, w, wykonaj, rejestr, uid) {
             Ok(wynik) => wynik,
-            Err(e) => ("blad".to_owned(), format!("{rodzaj}: {}", na_opis(&e))),
+            Err(e) => {
+                if !lapaj(&e) {
+                    return Err(e);
+                }
+                ("blad".to_owned(), format!("{rodzaj}: {}", na_opis(&e)))
+            }
         };
         let (wynik, opis) = wynik_opis;
         if wynik == "blad" || wynik == "pominiete" {
@@ -1038,6 +1192,17 @@ pub fn cofnij_jeden<E: From<Blad>>(
     wykonaj: &mut Wykonaj<'_, E>,
     rejestr: Option<&dyn Rejestr<E>>,
 ) -> Result<(String, String), E> {
+    cofnij_jeden_z_uid(u, w, wykonaj, rejestr, None)
+}
+
+/// `cofnij_jeden` z uid dla autostartu macOS (`None`: bieżący uid z `autostart::uid`).
+pub fn cofnij_jeden_z_uid<E: From<Blad>>(
+    u: &Uklad,
+    w: &Value,
+    wykonaj: &mut Wykonaj<'_, E>,
+    rejestr: Option<&dyn Rejestr<E>>,
+    uid: Option<i64>,
+) -> Result<(String, String), E> {
     let rodzaj = pole_napis(w, "rodzaj").map_err(E::from)?;
     let s = pole(w, "szczegoly").map_err(E::from)?;
     if rodzaj == "plik" {
@@ -1062,7 +1227,8 @@ pub fn cofnij_jeden<E: From<Blad>>(
         return cofnij_path(wartosc, rejestr, srednik);
     }
     if AUTOSTART.contains(&rodzaj) {
-        return crate::autostart::cofnij_wpis::<E>(u, w, wykonaj, rejestr);
+        let uid = uid.unwrap_or_else(crate::autostart::uid);
+        return crate::autostart::cofnij_wpis_z_uid::<E>(u, w, wykonaj, rejestr, uid);
     }
     Ok((
         "blad".to_owned(),
@@ -1389,7 +1555,7 @@ pub fn dodaj_blok_rc<E: From<Blad>>(
     let mut p = system::pathlib(sciezka.as_os_str());
     if p.is_symlink() {
         p = system::pathlib(
-            fs::canonicalize(&p)
+            system::realpath(p.as_os_str())
                 .map_err(|e| E::from(Blad::systemu(e, &p)))?
                 .as_os_str(),
         );
@@ -1478,16 +1644,326 @@ pub fn cofnij_blok(p: &Path, znacznik: &str, sha: &str) -> Result<(String, Strin
     ))
 }
 
-fn casefold(s: &str) -> String {
-    let mut out = String::new();
-    for z in s.chars() {
-        match z {
-            'ß' => out.push_str("ss"),
-            'ς' => out.push('σ'),
-            z => out.extend(z.to_lowercase()),
+// Znaki, dla których `str.casefold()` w Pythonie różni się od małych liter (pełne składanie Unicode).
+// Pozostałe znaki mają jednoznakowe małe litery, więc wystarcza `char::to_lowercase()`.
+const CASEFOLD_WYJATKI: &[(u32, &str)] = &[
+    (0x00B5, "μ"),
+    (0x00DF, "ss"),
+    (0x0130, "i\u{307}"),
+    (0x0149, "ʼn"),
+    (0x017F, "s"),
+    (0x01F0, "ǰ"),
+    (0x0345, "ι"),
+    (0x0390, "ΐ"),
+    (0x03B0, "ΰ"),
+    (0x03C2, "σ"),
+    (0x03D0, "β"),
+    (0x03D1, "θ"),
+    (0x03D5, "φ"),
+    (0x03D6, "π"),
+    (0x03F0, "κ"),
+    (0x03F1, "ρ"),
+    (0x03F5, "ε"),
+    (0x0587, "եւ"),
+    (0x13A0, "Ꭰ"),
+    (0x13A1, "Ꭱ"),
+    (0x13A2, "Ꭲ"),
+    (0x13A3, "Ꭳ"),
+    (0x13A4, "Ꭴ"),
+    (0x13A5, "Ꭵ"),
+    (0x13A6, "Ꭶ"),
+    (0x13A7, "Ꭷ"),
+    (0x13A8, "Ꭸ"),
+    (0x13A9, "Ꭹ"),
+    (0x13AA, "Ꭺ"),
+    (0x13AB, "Ꭻ"),
+    (0x13AC, "Ꭼ"),
+    (0x13AD, "Ꭽ"),
+    (0x13AE, "Ꭾ"),
+    (0x13AF, "Ꭿ"),
+    (0x13B0, "Ꮀ"),
+    (0x13B1, "Ꮁ"),
+    (0x13B2, "Ꮂ"),
+    (0x13B3, "Ꮃ"),
+    (0x13B4, "Ꮄ"),
+    (0x13B5, "Ꮅ"),
+    (0x13B6, "Ꮆ"),
+    (0x13B7, "Ꮇ"),
+    (0x13B8, "Ꮈ"),
+    (0x13B9, "Ꮉ"),
+    (0x13BA, "Ꮊ"),
+    (0x13BB, "Ꮋ"),
+    (0x13BC, "Ꮌ"),
+    (0x13BD, "Ꮍ"),
+    (0x13BE, "Ꮎ"),
+    (0x13BF, "Ꮏ"),
+    (0x13C0, "Ꮐ"),
+    (0x13C1, "Ꮑ"),
+    (0x13C2, "Ꮒ"),
+    (0x13C3, "Ꮓ"),
+    (0x13C4, "Ꮔ"),
+    (0x13C5, "Ꮕ"),
+    (0x13C6, "Ꮖ"),
+    (0x13C7, "Ꮗ"),
+    (0x13C8, "Ꮘ"),
+    (0x13C9, "Ꮙ"),
+    (0x13CA, "Ꮚ"),
+    (0x13CB, "Ꮛ"),
+    (0x13CC, "Ꮜ"),
+    (0x13CD, "Ꮝ"),
+    (0x13CE, "Ꮞ"),
+    (0x13CF, "Ꮟ"),
+    (0x13D0, "Ꮠ"),
+    (0x13D1, "Ꮡ"),
+    (0x13D2, "Ꮢ"),
+    (0x13D3, "Ꮣ"),
+    (0x13D4, "Ꮤ"),
+    (0x13D5, "Ꮥ"),
+    (0x13D6, "Ꮦ"),
+    (0x13D7, "Ꮧ"),
+    (0x13D8, "Ꮨ"),
+    (0x13D9, "Ꮩ"),
+    (0x13DA, "Ꮪ"),
+    (0x13DB, "Ꮫ"),
+    (0x13DC, "Ꮬ"),
+    (0x13DD, "Ꮭ"),
+    (0x13DE, "Ꮮ"),
+    (0x13DF, "Ꮯ"),
+    (0x13E0, "Ꮰ"),
+    (0x13E1, "Ꮱ"),
+    (0x13E2, "Ꮲ"),
+    (0x13E3, "Ꮳ"),
+    (0x13E4, "Ꮴ"),
+    (0x13E5, "Ꮵ"),
+    (0x13E6, "Ꮶ"),
+    (0x13E7, "Ꮷ"),
+    (0x13E8, "Ꮸ"),
+    (0x13E9, "Ꮹ"),
+    (0x13EA, "Ꮺ"),
+    (0x13EB, "Ꮻ"),
+    (0x13EC, "Ꮼ"),
+    (0x13ED, "Ꮽ"),
+    (0x13EE, "Ꮾ"),
+    (0x13EF, "Ꮿ"),
+    (0x13F0, "Ᏸ"),
+    (0x13F1, "Ᏹ"),
+    (0x13F2, "Ᏺ"),
+    (0x13F3, "Ᏻ"),
+    (0x13F4, "Ᏼ"),
+    (0x13F5, "Ᏽ"),
+    (0x13F8, "Ᏸ"),
+    (0x13F9, "Ᏹ"),
+    (0x13FA, "Ᏺ"),
+    (0x13FB, "Ᏻ"),
+    (0x13FC, "Ᏼ"),
+    (0x13FD, "Ᏽ"),
+    (0x1C80, "в"),
+    (0x1C81, "д"),
+    (0x1C82, "о"),
+    (0x1C83, "с"),
+    (0x1C84, "т"),
+    (0x1C85, "т"),
+    (0x1C86, "ъ"),
+    (0x1C87, "ѣ"),
+    (0x1C88, "ꙋ"),
+    (0x1E96, "ẖ"),
+    (0x1E97, "ẗ"),
+    (0x1E98, "ẘ"),
+    (0x1E99, "ẙ"),
+    (0x1E9A, "aʾ"),
+    (0x1E9B, "ṡ"),
+    (0x1E9E, "ss"),
+    (0x1F50, "ὐ"),
+    (0x1F52, "ὒ"),
+    (0x1F54, "ὔ"),
+    (0x1F56, "ὖ"),
+    (0x1F80, "ἀι"),
+    (0x1F81, "ἁι"),
+    (0x1F82, "ἂι"),
+    (0x1F83, "ἃι"),
+    (0x1F84, "ἄι"),
+    (0x1F85, "ἅι"),
+    (0x1F86, "ἆι"),
+    (0x1F87, "ἇι"),
+    (0x1F88, "ἀι"),
+    (0x1F89, "ἁι"),
+    (0x1F8A, "ἂι"),
+    (0x1F8B, "ἃι"),
+    (0x1F8C, "ἄι"),
+    (0x1F8D, "ἅι"),
+    (0x1F8E, "ἆι"),
+    (0x1F8F, "ἇι"),
+    (0x1F90, "ἠι"),
+    (0x1F91, "ἡι"),
+    (0x1F92, "ἢι"),
+    (0x1F93, "ἣι"),
+    (0x1F94, "ἤι"),
+    (0x1F95, "ἥι"),
+    (0x1F96, "ἦι"),
+    (0x1F97, "ἧι"),
+    (0x1F98, "ἠι"),
+    (0x1F99, "ἡι"),
+    (0x1F9A, "ἢι"),
+    (0x1F9B, "ἣι"),
+    (0x1F9C, "ἤι"),
+    (0x1F9D, "ἥι"),
+    (0x1F9E, "ἦι"),
+    (0x1F9F, "ἧι"),
+    (0x1FA0, "ὠι"),
+    (0x1FA1, "ὡι"),
+    (0x1FA2, "ὢι"),
+    (0x1FA3, "ὣι"),
+    (0x1FA4, "ὤι"),
+    (0x1FA5, "ὥι"),
+    (0x1FA6, "ὦι"),
+    (0x1FA7, "ὧι"),
+    (0x1FA8, "ὠι"),
+    (0x1FA9, "ὡι"),
+    (0x1FAA, "ὢι"),
+    (0x1FAB, "ὣι"),
+    (0x1FAC, "ὤι"),
+    (0x1FAD, "ὥι"),
+    (0x1FAE, "ὦι"),
+    (0x1FAF, "ὧι"),
+    (0x1FB2, "ὰι"),
+    (0x1FB3, "αι"),
+    (0x1FB4, "άι"),
+    (0x1FB6, "ᾶ"),
+    (0x1FB7, "ᾶι"),
+    (0x1FBC, "αι"),
+    (0x1FBE, "ι"),
+    (0x1FC2, "ὴι"),
+    (0x1FC3, "ηι"),
+    (0x1FC4, "ήι"),
+    (0x1FC6, "ῆ"),
+    (0x1FC7, "ῆι"),
+    (0x1FCC, "ηι"),
+    (0x1FD2, "ῒ"),
+    (0x1FD3, "ΐ"),
+    (0x1FD6, "ῖ"),
+    (0x1FD7, "ῗ"),
+    (0x1FE2, "ῢ"),
+    (0x1FE3, "ΰ"),
+    (0x1FE4, "ῤ"),
+    (0x1FE6, "ῦ"),
+    (0x1FE7, "ῧ"),
+    (0x1FF2, "ὼι"),
+    (0x1FF3, "ωι"),
+    (0x1FF4, "ώι"),
+    (0x1FF6, "ῶ"),
+    (0x1FF7, "ῶι"),
+    (0x1FFC, "ωι"),
+    (0xAB70, "Ꭰ"),
+    (0xAB71, "Ꭱ"),
+    (0xAB72, "Ꭲ"),
+    (0xAB73, "Ꭳ"),
+    (0xAB74, "Ꭴ"),
+    (0xAB75, "Ꭵ"),
+    (0xAB76, "Ꭶ"),
+    (0xAB77, "Ꭷ"),
+    (0xAB78, "Ꭸ"),
+    (0xAB79, "Ꭹ"),
+    (0xAB7A, "Ꭺ"),
+    (0xAB7B, "Ꭻ"),
+    (0xAB7C, "Ꭼ"),
+    (0xAB7D, "Ꭽ"),
+    (0xAB7E, "Ꭾ"),
+    (0xAB7F, "Ꭿ"),
+    (0xAB80, "Ꮀ"),
+    (0xAB81, "Ꮁ"),
+    (0xAB82, "Ꮂ"),
+    (0xAB83, "Ꮃ"),
+    (0xAB84, "Ꮄ"),
+    (0xAB85, "Ꮅ"),
+    (0xAB86, "Ꮆ"),
+    (0xAB87, "Ꮇ"),
+    (0xAB88, "Ꮈ"),
+    (0xAB89, "Ꮉ"),
+    (0xAB8A, "Ꮊ"),
+    (0xAB8B, "Ꮋ"),
+    (0xAB8C, "Ꮌ"),
+    (0xAB8D, "Ꮍ"),
+    (0xAB8E, "Ꮎ"),
+    (0xAB8F, "Ꮏ"),
+    (0xAB90, "Ꮐ"),
+    (0xAB91, "Ꮑ"),
+    (0xAB92, "Ꮒ"),
+    (0xAB93, "Ꮓ"),
+    (0xAB94, "Ꮔ"),
+    (0xAB95, "Ꮕ"),
+    (0xAB96, "Ꮖ"),
+    (0xAB97, "Ꮗ"),
+    (0xAB98, "Ꮘ"),
+    (0xAB99, "Ꮙ"),
+    (0xAB9A, "Ꮚ"),
+    (0xAB9B, "Ꮛ"),
+    (0xAB9C, "Ꮜ"),
+    (0xAB9D, "Ꮝ"),
+    (0xAB9E, "Ꮞ"),
+    (0xAB9F, "Ꮟ"),
+    (0xABA0, "Ꮠ"),
+    (0xABA1, "Ꮡ"),
+    (0xABA2, "Ꮢ"),
+    (0xABA3, "Ꮣ"),
+    (0xABA4, "Ꮤ"),
+    (0xABA5, "Ꮥ"),
+    (0xABA6, "Ꮦ"),
+    (0xABA7, "Ꮧ"),
+    (0xABA8, "Ꮨ"),
+    (0xABA9, "Ꮩ"),
+    (0xABAA, "Ꮪ"),
+    (0xABAB, "Ꮫ"),
+    (0xABAC, "Ꮬ"),
+    (0xABAD, "Ꮭ"),
+    (0xABAE, "Ꮮ"),
+    (0xABAF, "Ꮯ"),
+    (0xABB0, "Ꮰ"),
+    (0xABB1, "Ꮱ"),
+    (0xABB2, "Ꮲ"),
+    (0xABB3, "Ꮳ"),
+    (0xABB4, "Ꮴ"),
+    (0xABB5, "Ꮵ"),
+    (0xABB6, "Ꮶ"),
+    (0xABB7, "Ꮷ"),
+    (0xABB8, "Ꮸ"),
+    (0xABB9, "Ꮹ"),
+    (0xABBA, "Ꮺ"),
+    (0xABBB, "Ꮻ"),
+    (0xABBC, "Ꮼ"),
+    (0xABBD, "Ꮽ"),
+    (0xABBE, "Ꮾ"),
+    (0xABBF, "Ꮿ"),
+    (0xFB00, "ff"),
+    (0xFB01, "fi"),
+    (0xFB02, "fl"),
+    (0xFB03, "ffi"),
+    (0xFB04, "ffl"),
+    (0xFB05, "st"),
+    (0xFB06, "st"),
+    (0xFB13, "մն"),
+    (0xFB14, "մե"),
+    (0xFB15, "մի"),
+    (0xFB16, "վն"),
+    (0xFB17, "մխ"),
+];
+
+/// `str.casefold()` z Pythona: pełne składanie małych liter (także rozszerzenia na wiele znaków).
+pub fn casefold(s: &str) -> String {
+    let mut kody = Vec::with_capacity(s.len());
+    for kod in kody_z_napisu(s) {
+        if let Ok(i) = CASEFOLD_WYJATKI.binary_search_by_key(&kod, |(k, _)| *k) {
+            for z in CASEFOLD_WYJATKI[i].1.chars() {
+                kody.push(z as u32);
+            }
+        } else if let Some(z) = char::from_u32(kod) {
+            for l in z.to_lowercase() {
+                kody.push(l as u32);
+            }
+        } else {
+            kody.push(kod);
         }
     }
-    out
+    napis_z_kodow(&kody)
 }
 
 /// Klucz porównania wpisu PATH (wielkość liter, ukośniki, cudzysłowy, końcowe backslashe).
@@ -2398,5 +2874,171 @@ mod testy {
         assert_eq!(r.czytaj(ENV, "Path").unwrap().unwrap().0, r"C:\a");
         #[cfg(not(windows))]
         assert_eq!(cofnij_path::<Blad>("C:\\a", None, false).unwrap().0, "pominiete");
+    }
+
+    #[test]
+    fn pelny_casefold_i_klucz_path() {
+        assert_eq!(casefold("ẞßﬁςİ"), "ssssfiσi\u{307}");
+        assert_eq!(casefold("zażółć"), "zażółć");
+        assert_eq!(klucz_path(" \"C:/ẞ/ﬁ/\" "), "c:\\ss\\fi");
+        assert_eq!(dozwolone_z_value(Some(&Value::Bool(false))).unwrap(), Vec::<String>::new());
+        let mapa = obiekt(&[("a", Value::Number(1.into())), ("b", Value::Number(2.into()))]);
+        assert_eq!(dozwolone_z_value(Some(&mapa)).unwrap(), vec!["a".to_owned(), "b".to_owned()]);
+    }
+
+    #[test]
+    fn wiersz_json_wartosci_python() {
+        let w = WartoscJson::Object(vec![
+            (
+                "a".to_owned(),
+                WartoscJson::Array(vec![
+                    WartoscJson::Int("1".to_owned()),
+                    WartoscJson::Str("x".to_owned()),
+                    WartoscJson::Null,
+                    WartoscJson::Bool(true),
+                    WartoscJson::Bool(false),
+                    WartoscJson::Float(1.5),
+                    WartoscJson::Float(1e16),
+                ]),
+            ),
+            (
+                "b".to_owned(),
+                WartoscJson::Str("zażółć\u{2028}\u{7f}\u{1}".to_owned()),
+            ),
+            ("c".to_owned(), WartoscJson::Object(Vec::new())),
+        ]);
+        assert_eq!(
+            wiersz_json_wartosc(&w),
+            "{\"a\": [1, \"x\", null, true, false, 1.5, 1e+16], \"b\": \"zażółć\u{2028}\u{7f}\\u0001\", \"c\": {}}\n"
+        );
+        assert_eq!(wiersz_json_wartosc(&WartoscJson::Float(f64::NAN)), "NaN\n");
+        assert_eq!(wiersz_json_wartosc(&WartoscJson::Float(f64::INFINITY)), "Infinity\n");
+        assert_eq!(wiersz_json_wartosc(&WartoscJson::Float(f64::NEG_INFINITY)), "-Infinity\n");
+        assert_eq!(wiersz_json_wartosc(&WartoscJson::Float(-0.0)), "-0.0\n");
+        assert_eq!(
+            wiersz_json_wartosc(&WartoscJson::Int("123456789012345678901234567890".to_owned())),
+            "123456789012345678901234567890\n"
+        );
+        let sur = napis_z_kodow(&[0xdcff]);
+        assert_eq!(
+            wiersz_json_wartosc(&WartoscJson::Object(vec![("s".to_owned(), WartoscJson::Str(sur))])),
+            "{\"s\": \"\\udcff\"}\n"
+        );
+    }
+
+    #[test]
+    fn uruchom_domyslnie_przeplatanie_czas_i_przerwanie() {
+        #[cfg(unix)]
+        {
+            let mut p = brak_przerwania();
+            let argv = vec![
+                "sh".to_owned(),
+                "-c".to_owned(),
+                "printf A; printf B >&2; printf C".to_owned(),
+            ];
+            let (kod, wyj) = uruchom_domyslnie(&argv, 5.0, &mut p).unwrap();
+            assert_eq!(kod, 0);
+            assert_eq!(wyj, "ABC");
+            let argv = vec!["sh".to_owned(), "-c".to_owned(), "sleep 2".to_owned()];
+            let (kod, wyj) = uruchom_domyslnie(&argv, 0.05, &mut p).unwrap();
+            assert_eq!(kod, 124);
+            assert!(wyj.starts_with("sh: brak odpowiedzi po 0 s"), "{wyj}");
+            let mut liczba = 0;
+            let mut przerwij = || {
+                liczba += 1;
+                if liczba >= 2 {
+                    Err(io::Error::new(io::ErrorKind::Interrupted, "stop"))
+                } else {
+                    Ok(())
+                }
+            };
+            let argv = vec!["sh".to_owned(), "-c".to_owned(), "sleep 2".to_owned()];
+            assert!(uruchom_domyslnie(&argv, 5.0, &mut przerwij).is_err());
+        }
+    }
+
+    #[test]
+    fn cofnij_z_opcjami_uid_i_lapaj() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let dom = t.sciezka().join("dom");
+        fs::create_dir_all(&dom).unwrap();
+        let plik = dom.join("a.plist");
+        fs::write(&plik, b"tresc").unwrap();
+        let sha = sha_bajtow(b"tresc");
+        let wpis = obiekt(&[
+            ("czas", napis("2026-01-01T00:00:00+00:00")),
+            ("rodzaj", napis("autostart-macos")),
+            (
+                "szczegoly",
+                obiekt(&[
+                    ("etykieta", napis("et")),
+                    ("sciezka", napis(&tekst(&plik))),
+                    ("sha256", napis(&sha)),
+                ]),
+            ),
+        ]);
+        zapisz_liste(&u, std::slice::from_ref(&wpis)).unwrap();
+        let mut p = brak_przerwania();
+        let mut wywolania = Vec::new();
+        let mut wykonaj = |a: &[String]| -> Result<(i32, String), Blad> {
+            wywolania.push(a.to_vec());
+            Ok((0, String::new()))
+        };
+        let mut na_opis = |e: &Blad| format!("Blad: {e}");
+        let mut lapaj = |_: &Blad| true;
+        let r = cofnij_z_opcjami::<Blad>(
+            &u,
+            &mut wykonaj,
+            None,
+            None,
+            None,
+            &mut na_opis,
+            &mut lapaj,
+            &mut p,
+            Some(777),
+        )
+        .unwrap();
+        drop(wykonaj);
+        assert_eq!(r[0]["wynik"], "cofniete");
+        assert!(wywolania.iter().any(|a| a.iter().any(|x| x == "gui/777/et")));
+        assert!(!plik.exists());
+        fs::write(&plik, b"tresc").unwrap();
+        zapisz_liste(&u, std::slice::from_ref(&wpis)).unwrap();
+        let mut blad_wykonaj =
+            |_: &[String]| -> Result<(i32, String), Blad> { Err(Blad::komunikat(Rodzaj::ZlaWartosc, "bum")) };
+        let mut lapaj_nie = |_: &Blad| false;
+        assert!(
+            cofnij_z_opcjami::<Blad>(
+                &u,
+                &mut blad_wykonaj,
+                None,
+                None,
+                None,
+                &mut na_opis,
+                &mut lapaj_nie,
+                &mut p,
+                Some(777),
+            )
+            .is_err()
+        );
+        assert!(plik.exists());
+        assert_eq!(wpisy(&u).unwrap().len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dodaj_blok_rc_rozwiazuje_zlamane_dowiazanie() {
+        use std::os::unix::fs::symlink;
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let cel = t.sciezka().join("cel-rc");
+        let link = t.sciezka().join("link-rc");
+        symlink(&cel, &link).unwrap();
+        let mut p = brak_przerwania();
+        assert!(dodaj_blok_rc::<Blad>(&u, &link, "export X=1", "jarvo", &mut p).unwrap());
+        assert!(cel.is_file());
+        assert!(czytaj_rc(&cel).unwrap().contains("export X=1"));
+        assert!(link.is_symlink());
     }
 }
