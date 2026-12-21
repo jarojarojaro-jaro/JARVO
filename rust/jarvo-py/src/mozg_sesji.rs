@@ -58,11 +58,7 @@ impl KonfigRdzen {
     }
 }
 
-fn konfig_instancja<'py>(
-    py: Python<'py>,
-    klasa: &Bound<'py, PyType>,
-    k: &Konfig,
-) -> PyResult<Bound<'py, PyAny>> {
+fn konfig_instancja<'py>(py: Python<'py>, klasa: &Bound<'py, PyType>, k: &Konfig) -> PyResult<Bound<'py, PyAny>> {
     let kw = PyDict::new(py);
     kw.set_item("katalog", sciezka_py(py, &k.katalog)?)?;
     kw.set_item("stan", sciezka_py(py, &k.stan)?)?;
@@ -71,10 +67,7 @@ fn konfig_instancja<'py>(
         "pierwszenstwo",
         PyTuple::new(py, k.pierwszenstwo.iter().map(String::as_str))?,
     )?;
-    kw.set_item(
-        "w_prompcie",
-        PyTuple::new(py, k.w_prompcie.iter().map(String::as_str))?,
-    )?;
+    kw.set_item("w_prompcie", PyTuple::new(py, k.w_prompcie.iter().map(String::as_str))?)?;
     kw.set_item("ranking", PyList::new(py, k.ranking.iter().map(String::as_str))?)?;
     kw.set_item("ranking_prefiks", k.ranking_prefiks.as_str())?;
     kw.set_item("notatek", k.notatek)?;
@@ -137,11 +130,7 @@ fn konfig_arg(obiekt: &Bound<'_, PyAny>) -> PyResult<Konfig> {
     let pierwszenstwo = napisy_iterowalne(&obiekt.getattr("pierwszenstwo")?)?;
     let w_prompcie = napisy_iterowalne(&obiekt.getattr("w_prompcie")?)?;
     let ranking = napisy_iterowalne(&obiekt.getattr("ranking")?)?;
-    let ranking_prefiks = obiekt
-        .getattr("ranking_prefiks")?
-        .str()?
-        .to_string_lossy()
-        .into_owned();
+    let ranking_prefiks = obiekt.getattr("ranking_prefiks")?.str()?.to_string_lossy().into_owned();
     let notatek = obiekt.getattr("notatek")?.extract::<i64>()?;
     let znakow = obiekt.getattr("znakow")?.extract::<i64>()?;
     let wektory_czas_s = obiekt.getattr("wektory_czas_s")?.extract::<f64>()?;
@@ -169,7 +158,6 @@ fn konfig_arg(obiekt: &Bound<'_, PyAny>) -> PyResult<Konfig> {
     })
 }
 
-
 fn lista_wartosci_py(obiekt: &Bound<'_, PyAny>) -> PyResult<Vec<serde_json::Value>> {
     let mut out = Vec::new();
     for x in obiekt.try_iter()? {
@@ -178,9 +166,7 @@ fn lista_wartosci_py(obiekt: &Bound<'_, PyAny>) -> PyResult<Vec<serde_json::Valu
     Ok(out)
 }
 
-fn opcjonalna_lista_wartosci(
-    obiekt: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Option<Vec<serde_json::Value>>> {
+fn opcjonalna_lista_wartosci(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<serde_json::Value>>> {
     match obiekt {
         Some(o) if !o.is_none() && o.is_truthy()? => Ok(Some(lista_wartosci_py(o)?)),
         _ => Ok(None),
@@ -200,11 +186,7 @@ fn opcjonalne_pliki(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<Pa
     }
 }
 
-fn getattr_domyslny<'py>(
-    py: Python<'py>,
-    obiekt: &Bound<'py, PyAny>,
-    nazwa: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn getattr_domyslny<'py>(py: Python<'py>, obiekt: &Bound<'py, PyAny>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     match obiekt.getattr(nazwa) {
         Ok(v) => Ok(v),
         Err(e) if e.is_instance_of::<PyAttributeError>(py) => Ok(py.None().into_bound(py)),
@@ -299,7 +281,7 @@ fn funkcja_skarbiec<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     let przestrzen = PyDict::new(py);
     przestrzen.set_item("__builtins__", builtins)?;
     builtins.getattr("exec")?.call1((kod, &przestrzen))?;
-    let funkcja = przestrzen.get_item("zrob")?;
+    let funkcja = przestrzen.call_method1("__getitem__", ("zrob",))?;
     let _ = SKARBIEC_FN.set(py, funkcja.clone().unbind());
     Ok(funkcja)
 }
@@ -349,12 +331,7 @@ impl Wiedza for SilnikPy {
         z_py(Python::attach(|py| mapa_module(py).map(|_| ())))
     }
 
-    fn nowy_skarbiec(
-        &self,
-        katalog: &Path,
-        stan: &Path,
-        pomin: &[String],
-    ) -> Result<Py<PyAny>, BladWywolania> {
+    fn nowy_skarbiec(&self, katalog: &Path, stan: &Path, pomin: &[String]) -> Result<Py<PyAny>, BladWywolania> {
         z_py(Python::attach(|py| {
             let lib = wiedza_module(py)?;
             let pomin_lista = PyList::new(py, pomin.iter().map(String::as_str))?;
@@ -443,11 +420,7 @@ impl Wiedza for SilnikPy {
         }))
     }
 
-    fn wiersz_pliku(
-        &self,
-        ix: &mut Py<PyAny>,
-        sciezka: &str,
-    ) -> Result<Option<WierszPliku>, BladWywolania> {
+    fn wiersz_pliku(&self, ix: &mut Py<PyAny>, sciezka: &str) -> Result<Option<WierszPliku>, BladWywolania> {
         z_py(Python::attach(|py| {
             let ix_obj = ix.bind(py);
             let db = ix_obj.getattr("db")?;
@@ -463,9 +436,7 @@ impl Wiedza for SilnikPy {
             if wiersz.is_none() {
                 return Ok(None);
             }
-            let pole = |nazwa: &str| -> PyResult<serde_json::Value> {
-                wartosc_py(&wiersz.get_item(nazwa)?)
-            };
+            let pole = |nazwa: &str| -> PyResult<serde_json::Value> { wartosc_py(&wiersz.get_item(nazwa)?) };
             Ok(Some(WierszPliku {
                 sciezka: pole("sciezka")?,
                 tytul: pole("tytul")?,
@@ -476,10 +447,7 @@ impl Wiedza for SilnikPy {
         }))
     }
 
-    fn streszczenia(
-        &self,
-        ix: &mut Py<PyAny>,
-    ) -> Result<Vec<(serde_json::Value, serde_json::Value)>, BladWywolania> {
+    fn streszczenia(&self, ix: &mut Py<PyAny>) -> Result<Vec<(serde_json::Value, serde_json::Value)>, BladWywolania> {
         z_py(Python::attach(|py| {
             let ix_obj = ix.bind(py);
             let db = ix_obj.getattr("db")?;
@@ -520,11 +488,9 @@ impl Wiedza for SilnikPy {
         z_py(Python::attach(|py| {
             let kw = PyDict::new(py);
             kw.set_item("czas_s", czas_s)?;
-            let wynik = ix.bind(py).call_method(
-                "odswiez_wektory",
-                (klient.bind(py).clone(),),
-                Some(&kw),
-            )?;
+            let wynik = ix
+                .bind(py)
+                .call_method("odswiez_wektory", (klient.bind(py).clone(),), Some(&kw))?;
             wartosc_py(&wynik)
         }))
     }
@@ -572,7 +538,7 @@ impl Wiedza for SilnikPy {
     }
 
     fn stan_wektorow_instalacji(&self) -> Result<PathBuf, BladWywolania> {
-        z_py(Python::attach(domyslny_stan_wektorow))
+        z_py(Python::attach(|py| domyslny_stan_wektorow(py)))
     }
 }
 
@@ -643,11 +609,7 @@ fn skarbiec(py: Python<'_>, cfg: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 }
 
 #[pyfunction]
-fn _ranking_zewnetrzny(
-    cfg: &Bound<'_, PyAny>,
-    q: &str,
-    wynik: &Bound<'_, PyAny>,
-) -> PyResult<()> {
+fn _ranking_zewnetrzny(cfg: &Bound<'_, PyAny>, q: &str, wynik: &Bound<'_, PyAny>) -> PyResult<()> {
     let cfg = konfig_arg(cfg)?;
     let mut vec: Vec<String> = Vec::new();
     for x in wynik.try_iter()? {
@@ -748,10 +710,7 @@ fn gdzie_link<'py>(
 fn _pliki_bazy<'py>(py: Python<'py>, cfg: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let cfg = konfig_arg(cfg)?;
     let pliki = rdzen::pliki_bazy(&cfg);
-    let elementy = pliki
-        .iter()
-        .map(|p| sciezka_py(py, p))
-        .collect::<PyResult<Vec<_>>>()?;
+    let elementy = pliki.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?;
     PyList::new(py, elementy)
 }
 
@@ -778,10 +737,7 @@ fn dopisz_wiersz(cfg: &Bound<'_, PyAny>, url: &str, kanal: &str, data: &str) -> 
 }
 
 #[pyfunction]
-fn _wiersz_rejestru(
-    cfg: &Bound<'_, PyAny>,
-    klucz: &str,
-) -> PyResult<Option<(usize, String)>> {
+fn _wiersz_rejestru(cfg: &Bound<'_, PyAny>, klucz: &str) -> PyResult<Option<(usize, String)>> {
     let cfg = konfig_arg(cfg)?;
     py_wynik(rdzen::wiersz_rejestru(&cfg, klucz))
 }
@@ -789,8 +745,7 @@ fn _wiersz_rejestru(
 #[pyfunction]
 fn _zmien_wiersz(cfg: &Bound<'_, PyAny>, i: i64, nowy: Option<&str>) -> PyResult<()> {
     let cfg = konfig_arg(cfg)?;
-    let i = usize::try_from(i)
-        .map_err(|_| pyo3::exceptions::PyValueError::new_err("negative shift count"))?;
+    let i = usize::try_from(i).map_err(|_| pyo3::exceptions::PyValueError::new_err("negative shift count"))?;
     py_wynik(rdzen::zmien_wiersz(&cfg, i, nowy))
 }
 
@@ -807,20 +762,11 @@ fn linki_wiadomosci<'py>(
 ) -> PyResult<Bound<'py, PyList>> {
     let cfg = konfig_arg(cfg)?;
     let oryginaly: Vec<Bound<'py, PyAny>> = wiadomosci.try_iter()?.collect::<PyResult<Vec<_>>>()?;
-    let wartosci: Vec<serde_json::Value> = oryginaly
-        .iter()
-        .map(wartosc_py)
-        .collect::<PyResult<Vec<_>>>()?;
+    let wartosci: Vec<serde_json::Value> = oryginaly.iter().map(wartosc_py).collect::<PyResult<Vec<_>>>()?;
     let pary = py_wynik(py, rdzen::linki_wiadomosci_indeksy(&cfg, &wartosci))?;
     let mut elementy = Vec::with_capacity(pary.len());
     for (url, idx) in pary {
-        let para = PyTuple::new(
-            py,
-            [
-                PyString::new(py, &url).into_any(),
-                oryginaly[idx].clone(),
-            ],
-        )?;
+        let para = PyTuple::new(py, [PyString::new(py, &url).into_any(), oryginaly[idx].clone()])?;
         elementy.push(para.into_any());
     }
     PyList::new(py, elementy)
@@ -919,12 +865,7 @@ fn sprawdz_linki<'py>(
     let cfg = konfig_arg(cfg)?;
     let wiad = lista_wartosci_py(wiadomosci)?;
     let mut przerwanie = przerwanie_py();
-    let wynik = wynik_rdzen(rdzen::sprawdz_linki(
-        &cfg,
-        &wiad,
-        odpowiedz,
-        &mut przerwanie,
-    ))?;
+    let wynik = wynik_rdzen(rdzen::sprawdz_linki(&cfg, &wiad, odpowiedz, &mut przerwanie))?;
     z_json(py, &wynik)
 }
 
@@ -1043,12 +984,7 @@ fn odswiez_po_turze<'py>(
     let cfg = konfig_arg(cfg)?;
     let wektory = prawdziwa_sciezka(wektory_stan)?;
     let silnik = SilnikPy;
-    let wynik = wynik_rdzen(rdzen::odswiez_po_turze(
-        &silnik,
-        &cfg,
-        wektory.as_deref(),
-        czas_s,
-    ))?;
+    let wynik = wynik_rdzen(rdzen::odswiez_po_turze(&silnik, &cfg, wektory.as_deref(), czas_s))?;
     z_json(py, &wynik)
 }
 
@@ -1059,7 +995,6 @@ fn graf<'py>(py: Python<'py>, ix: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyA
     let wynik = wynik_rdzen(rdzen::graf(&silnik, &mut ix_py))?;
     z_json(py, &wynik)
 }
-
 
 #[pyfunction]
 fn zapisz_graf(cfg: &Bound<'_, PyAny>, ix: &Bound<'_, PyAny>) -> PyResult<bool> {
@@ -1117,10 +1052,7 @@ fn zloz_tozsamosc<'py>(py: Python<'py>, t: &Bound<'py, PyAny>) -> PyResult<Bound
 }
 
 #[pyfunction]
-fn tozsamosc<'py>(
-    py: Python<'py>,
-    w: &Bound<'py, PyAny>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn tozsamosc<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let t_obj = getattr_domyslny(py, w, "tozsamosc")?;
     if !t_obj.is_instance_of::<PyDict>() || !t_obj.is_truthy()? {
         return Ok(None);
@@ -1188,7 +1120,6 @@ fn stan<'py>(py: Python<'py>, cfg: &Bound<'py, PyAny>) -> PyResult<Bound<'py, Py
     z_json(py, &wynik)
 }
 
-
 fn pole_dataclass<'py>(
     py: Python<'py>,
     nazwa: &str,
@@ -1196,10 +1127,8 @@ fn pole_dataclass<'py>(
     domyslne: Option<Bound<'py, PyAny>>,
     fabryka: Option<Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let mut elementy: Vec<Bound<'py, PyAny>> = vec![
-        PyString::new(py, nazwa).into_any(),
-        PyString::new(py, typ).into_any(),
-    ];
+    let mut elementy: Vec<Bound<'py, PyAny>> =
+        vec![PyString::new(py, nazwa).into_any(), PyString::new(py, typ).into_any()];
     if domyslne.is_some() || fabryka.is_some() {
         let kw = PyDict::new(py);
         if let Some(d) = domyslne {
@@ -1252,7 +1181,13 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let mut pola = Vec::new();
     pola.push(pole_dataclass(py, "katalog", "Path", None, None)?);
     pola.push(pole_dataclass(py, "stan", "Path", None, None)?);
-    pola.push(pole_dataclass(py, "pomin", "tuple[str, ...]", Some(puste.clone()), None)?);
+    pola.push(pole_dataclass(
+        py,
+        "pomin",
+        "tuple[str, ...]",
+        Some(puste.clone()),
+        None,
+    )?);
     pola.push(pole_dataclass(
         py,
         "pierwszenstwo",
@@ -1260,20 +1195,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         Some(puste.clone()),
         None,
     )?);
-    pola.push(pole_dataclass(
-        py,
-        "w_prompcie",
-        "tuple[str, ...]",
-        Some(puste),
-        None,
-    )?);
-    pola.push(pole_dataclass(
-        py,
-        "ranking",
-        "list[str]",
-        None,
-        Some(lista_typ),
-    )?);
+    pola.push(pole_dataclass(py, "w_prompcie", "tuple[str, ...]", Some(puste), None)?);
+    pola.push(pole_dataclass(py, "ranking", "list[str]", None, Some(lista_typ))?);
     pola.push(pole_dataclass(
         py,
         "ranking_prefiks",
