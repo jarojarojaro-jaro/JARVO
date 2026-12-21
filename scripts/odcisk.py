@@ -11,55 +11,16 @@ Odcisk = pierwsze 12 znaków SHA-256 z listy (ścieżka względna, zawartość) 
 Pliki systemowe (.DS_Store, __pycache__) nie wchodzą do odcisku.
 """
 
-from __future__ import annotations
+import os as _os, sys as _sys
+from pathlib import Path as _Path
+_tu = _Path(__file__).resolve()
+_app = _os.environ.get("JARVO_REPO")
+if _tu.parts[-2:] == ('scripts', 'odcisk.py') and (_tu.parents[1] / "jarvo").is_dir():
+    _app = str(_tu.parents[1])
+if _app and _app not in _sys.path:
+    _sys.path.append(_app)
 
-import argparse
-import hashlib
-import sys
-from pathlib import Path
-
-POMIN = {".DS_Store", "__pycache__", "Thumbs.db"}
-DLUGOSC = 12
-
-
-def pliki(sciezki: list[Path]) -> list[tuple[str, Path]]:
-    out = []
-    for s in sciezki:
-        if s.is_file():
-            out.append((s.name, s))
-        elif s.is_dir():
-            for p in s.rglob("*"):
-                if p.is_file() and not POMIN.intersection(p.relative_to(s).parts):
-                    out.append((f"{s.name}/{p.relative_to(s).as_posix()}", p))
-        else:
-            raise SystemExit(f"nie ma: {s}")
-    return sorted(out)
-
-
-def odcisk(sciezki: list[Path]) -> tuple[str, int]:
-    lista = pliki(sciezki)
-    h = hashlib.sha256()
-    for rel, p in lista:
-        h.update(rel.encode("utf-8") + b"\0")
-        h.update(hashlib.sha256(p.read_bytes()).digest())
-    return h.hexdigest()[:DLUGOSC], len(lista)
-
-
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("sciezki", nargs="+", type=Path, help="pliki albo katalogi objęte zgodą")
-    ap.add_argument("--sprawdz", metavar="ODCISK", help="odcisk z zgody: kod 0 = ta sama wersja, 1 = pliki się zmieniły")
-    a = ap.parse_args(argv)
-    wynik, n = odcisk(a.sciezki)
-    if a.sprawdz:
-        if wynik == a.sprawdz.strip().lower()[:DLUGOSC]:
-            print(f"✓ odcisk {wynik} zgodny ze zgodą ({n} plików)")
-            return 0
-        print(f"✗ odcisk {wynik} ≠ {a.sprawdz} ze zgody: pliki zmieniły się po zgodzie, potrzebna nowa zgoda")
-        return 1
-    print(f"odcisk: {wynik} ({n} plików)")
-    return 0
-
+from jarvo.jarvo_rdzen.scripts_odcisk import DLUGOSC, POMIN, main, odcisk, pliki  # noqa: F401
 
 if __name__ == "__main__":
-    sys.exit(main())
+    _sys.exit(main())
