@@ -158,11 +158,11 @@ zostaje blokadą. Projekt: [LEADY.md](LEADY.md).
 ### 2a'. jarvo-ads — szczegóły
 Specjalista Ads Managera dla **Meta (FB/IG) i Google**. Planuje kampanie, robi testy (jedna reklama,
 A/B, A/B/C), audytuje konta, optymalizuje i raportuje. Wyniki liczy **statystyką bayesowską**
-(P(best)). 11 skilli: `plan-kampanii`, `plan-testu`, `publikacja-reczna`, `start-kampanii`, `podlacz-konto`,
-`audyt-konta`, `optymalizacja`, `raport-reklam`, `wnioski-marki`, `sledzenie-konwersji`, `zgodnosc-reklam`.
+(P(best)). 8 skilli: `plan-kampanii`, `plan-testu`, `publikacja-reczna`,
+`audyt-konta`, `raport-reklam`, `wnioski-marki`, `sledzenie-konwersji`, `zgodnosc-reklam`.
 Skrypty: `planer.py`, `eksperyment.py`, `eksport.py`,
 `paczka.py` (paczka do publikacji: sprawdzenie limitów, budżetu ponad zgodę i daty końca, instrukcja krok po kroku).
-**Stan: BEZ kluczy, z wyboru.** Agent przygotowuje kampanię, właściciel ją publikuje. Sejf na tokeny (Skarbiec) odłożony — patrz §10.
+**Stan: BEZ kluczy, z wyboru.** Agent przygotowuje kampanię, właściciel ją publikuje.
 
 ### 2b. jarvo-wideo — szczegóły
 Pętla krytyki: film oceniany na **7 osiach** (hook, telefon, ruch, różnorodność, kompozycja, marka,
