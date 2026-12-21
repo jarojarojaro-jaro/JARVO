@@ -457,7 +457,9 @@ fn zbuduj_kwargs_popen<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     let sub = subprocess_modul(py)?;
     let kwargs = PyDict::new(py);
-    if let Some(cwd) = cwd.filter(|c| !c.is_none()) {
+    if let Some(cwd) = cwd
+        && !cwd.is_none()
+    {
         kwargs.set_item("cwd", cwd)?;
     }
     if let Some(env) = env {

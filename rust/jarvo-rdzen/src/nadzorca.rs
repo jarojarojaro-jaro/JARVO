@@ -2007,10 +2007,10 @@ fn http_get(
         }
         if let Some(k) = naglowki_koniec {
             let dlugosc_ciala = bufor.len() - k;
-            if let Some(wymagane) = tresc_dlugosc {
-                if dlugosc_ciala >= wymagane {
-                    break;
-                }
+            if let Some(wymagane) = tresc_dlugosc
+                && dlugosc_ciala >= wymagane
+            {
+                break;
             }
         }
     }
